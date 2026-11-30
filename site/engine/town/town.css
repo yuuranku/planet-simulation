@@ -1,0 +1,120 @@
+/* 城市地图窗口：浮在世界地图上的小窗（可拖动、可改大小、双击标题栏铺满），沿用工作台的主题变量；
+   城图本身保持纸面地图的写实色调。左侧“概况”可收起：人口、人口组成、基本情况、主要街道与建筑，布局设定收在折叠栏里 */
+.town-box { position: fixed; z-index: 9; display: flex; flex-direction: column; min-width: 360px; min-height: 260px;
+  background: var(--coal, #131519); color: var(--type, #f2efe6); border: 1px solid var(--rule, #464c56); box-shadow: var(--shadow, 0 10px 30px #0006);
+  font: 13px/1.45 var(--font, "Microsoft YaHei UI", sans-serif); }
+.town-box[hidden] { display: none; }
+.town-box.is-max { left: 8px; top: 8px; right: 8px; bottom: 8px; width: auto; height: auto; }
+.town-box.moving, .town-box.moving * { user-select: none; -webkit-user-select: none; }
+.town-box.moving .town-canvas { pointer-events: none; }
+
+/* 标题栏：拖动把手 */
+.town-bar { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 14px; border-bottom: 1px solid var(--soft-rule, #272b33); box-shadow: inset 3px 0 var(--signal, #ff4f00); cursor: move; flex: none; }
+.town-box.is-max .town-bar { cursor: default; }
+.town-title { min-width: 0; flex: 1 1 auto; }
+.town-eyebrow { margin: 0; font: 500 11px/1.3 var(--font, sans-serif); letter-spacing: .06em; color: var(--muted, #848990); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.town-name { margin: 1px 0 0; font-size: 16px; font-weight: 700; letter-spacing: .12em; cursor: text; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.town-actions { display: flex; gap: 4px; flex: none; }
+.town-actions button { all: unset; box-sizing: border-box; cursor: pointer; height: 30px; min-width: 30px; padding: 0 8px; display: inline-flex; align-items: center; justify-content: center; gap: 5px;
+  border: 1px solid var(--rule, #464c56); color: var(--secondary, #c2c3c2); font: 500 12px/1 var(--font, sans-serif); letter-spacing: .06em; position: relative; }
+.town-actions button:hover { background: var(--raised, #242830); color: var(--type, #fff); border-color: var(--type, #f2efe6); }
+.town-actions button:focus-visible { outline: 2px solid var(--signal, #ff4f00); outline-offset: 2px; }
+.town-actions button[aria-pressed="true"] { background: var(--selected, #3a1607); border-color: var(--signal, #ff4f00); color: var(--type, #f2efe6); }
+.town-actions button.town-x { border-color: transparent; }
+.town-actions svg, .town-route svg, .town-ix svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: square; }
+.town-count { position: absolute; top: -6px; right: -6px; min-width: 15px; height: 15px; padding: 0 3px; box-sizing: border-box; background: var(--signal, #ff4f00); color: var(--signal-dark, #0a0b0d); font: 600 10px/15px var(--mono, monospace); text-align: center; }
+.town-count[hidden] { display: none; }
+
+/* 改大小的把手：四边四角 */
+.town-rz { position: absolute; z-index: 3; }
+.town-rz[data-rz="n"], .town-rz[data-rz="s"] { left: 10px; right: 10px; height: 7px; cursor: ns-resize; }
+.town-rz[data-rz="n"] { top: -4px; } .town-rz[data-rz="s"] { bottom: -4px; }
+.town-rz[data-rz="e"], .town-rz[data-rz="w"] { top: 10px; bottom: 10px; width: 7px; cursor: ew-resize; }
+.town-rz[data-rz="e"] { right: -4px; } .town-rz[data-rz="w"] { left: -4px; }
+.town-rz[data-rz="ne"], .town-rz[data-rz="nw"], .town-rz[data-rz="se"], .town-rz[data-rz="sw"] { width: 14px; height: 14px; }
+.town-rz[data-rz="ne"] { top: -5px; right: -5px; cursor: nesw-resize; } .town-rz[data-rz="sw"] { bottom: -5px; left: -5px; cursor: nesw-resize; }
+.town-rz[data-rz="nw"] { top: -5px; left: -5px; cursor: nwse-resize; } .town-rz[data-rz="se"] { bottom: -5px; right: -5px; cursor: nwse-resize; }
+.town-rz[data-rz="se"]::after { content: ""; position: absolute; right: 7px; bottom: 7px; width: 7px; height: 7px; border-right: 1.5px solid var(--muted, #848990); border-bottom: 1.5px solid var(--muted, #848990); }
+.town-box.is-max .town-rz { display: none; }
+
+/* 城图 */
+.town-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.town-stage { position: relative; flex: 1; min-width: 0; min-height: 0; background: #d9d3b8; overflow: hidden; }
+.town-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; touch-action: none; cursor: grab; }
+.town-canvas.dragging { cursor: grabbing; }
+.town-canvas.on-label:not(.dragging) { cursor: text; }
+.town-info [data-town-label] { cursor: text; }
+.town-status { width: max-content; max-width: calc(100% - 12px); box-sizing: border-box; text-align: center; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); padding: 10px 16px; background: rgba(19, 21, 25, .9); border: 1px solid var(--rule, #464c56); color: var(--type, #f2efe6); pointer-events: none; z-index: 4; }
+.town-status:empty { display: none; }
+.town-zoom { position: absolute; right: 10px; bottom: 44px; display: grid; z-index: 3; border: 1px solid var(--rule, #464c56); }
+.town-zoom button { all: unset; box-sizing: border-box; width: 32px; height: 32px; display: grid; place-items: center; cursor: pointer; background: var(--coal, #131519); color: var(--secondary, #c2c3c2); font-size: 16px; border-bottom: 1px solid var(--soft-rule, #272b33); }
+.town-zoom button:last-child { border-bottom: 0; }
+.town-zoom button:hover { background: var(--raised, #242830); color: var(--type, #fff); }
+.town-scale { position: absolute; right: 12px; bottom: 12px; color: #4f4232; font: 11px var(--mono, monospace); text-shadow: 0 1px #f4eedc; pointer-events: none; z-index: 3; }
+.town-scale i { display: block; height: 5px; border: 1.5px solid #4f4232; border-top: 0; margin-top: 2px; }
+.town-compass { position: absolute; right: 16px; top: 10px; text-align: center; font: 600 11px Georgia, serif; color: #4f4232; pointer-events: none; text-shadow: 0 1px #f4eedc; z-index: 3; }
+.town-compass b { display: block; font-size: 22px; line-height: 1; }
+
+/* 概况：城图左侧的面板，可收起 */
+.town-info { flex: none; width: min(300px, 40%); overflow-y: auto; scrollbar-width: thin; z-index: 3; box-sizing: border-box; padding: 0 14px 14px;
+  background: color-mix(in srgb, var(--coal, #131519) 94%, transparent); border-right: 1px solid var(--rule, #464c56); color: var(--type, #f2efe6); font-size: 12px; }
+.town-info[hidden] { display: none; }
+.town-info-head { position: sticky; top: 0; display: flex; align-items: center; gap: 10px; margin: 0 -14px 4px; padding: 10px 10px 8px 14px; background: var(--coal, #131519); border-bottom: 1px solid var(--soft-rule, #272b33); z-index: 1; }
+.town-info-head b { font-size: 14px; letter-spacing: .2em; }
+.town-info-head span { font: 500 10px/1 var(--mono, monospace); letter-spacing: .28em; color: var(--muted, #848990); }
+.town-ix { all: unset; margin-left: auto; cursor: pointer; width: 26px; height: 26px; display: grid; place-items: center; color: var(--secondary, #c2c3c2); }
+.town-ix:hover { background: var(--raised, #242830); color: var(--type, #fff); }
+.town-pop { padding: 8px 0 10px; border-bottom: 1px solid var(--soft-rule, #272b33); }
+.town-pop p { margin: 0; color: var(--muted, #848990); font-size: 11px; letter-spacing: .12em; }
+.town-pop strong { display: block; font: 600 26px/1.15 var(--mono, monospace); letter-spacing: .02em; color: var(--type, #f2efe6); }
+.town-pop small { color: var(--muted, #848990); }
+.town-sec { padding: 8px 0 10px; border-bottom: 1px solid var(--soft-rule, #272b33); }
+.town-sec h4, .town-more summary { margin: 0 0 6px; font-size: 11px; font-weight: 600; letter-spacing: .16em; color: var(--muted, #848990); }
+.town-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 5px 12px; margin: 0; }
+.town-facts.one { grid-template-columns: 1fr; }
+.town-facts.one div { display: flex; justify-content: space-between; gap: 8px; }
+.town-facts dt { color: var(--muted, #848990); font-size: 11px; }
+.town-facts dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.town-mix { margin: 0 0 9px; }
+.town-mix p { margin: 0 0 3px; color: var(--secondary, #c2c3c2); font-size: 11px; }
+.town-bar-stack { display: flex; height: 6px; background: var(--raised, #242830); overflow: hidden; }
+.town-bar-stack i { display: block; height: 100%; }
+.town-mix ul { list-style: none; margin: 4px 0 0; padding: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 1px 10px; }
+.town-mix li { display: flex; align-items: center; gap: 5px; min-width: 0; color: var(--secondary, #c2c3c2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: 11px; }
+.town-mix li i { flex: none; width: 7px; height: 7px; }
+.town-mix li b { margin-left: auto; font: 500 11px var(--mono, monospace); color: var(--type, #f2efe6); }
+.town-note { margin: 4px 0 0; color: var(--muted, #848990); font-size: 11px; }
+.town-chips { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; }
+.town-chips span { padding: 2px 7px; border: 1px solid var(--soft-rule, #272b33); color: var(--secondary, #c2c3c2); }
+.town-chips span.main { border-color: var(--rule, #464c56); color: var(--type, #f2efe6); }
+.town-more { padding: 8px 0; border-bottom: 1px solid var(--soft-rule, #272b33); }
+.town-more summary { cursor: pointer; margin: 0; list-style: none; }
+.town-more summary::before { content: "+ "; color: var(--signal, #ff4f00); }
+.town-more[open] summary::before { content: "− "; }
+.town-more[open] summary { margin-bottom: 8px; }
+.town-axes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px 8px; margin-top: 8px; }
+.town-axis { display: grid; min-width: 0; gap: 2px; font-size: 11px; color: var(--muted, #848990); }
+.town-axis:has(select[data-axis="culture"]), .town-axis:has(select[data-axis="material"]) { grid-column: 1 / -1; }
+.town-axis select { box-sizing: border-box; width: 100%; min-width: 0; height: 28px; padding: 0 4px; border: 1px solid var(--rule, #464c56); background: var(--console, #1a1d22); color: var(--type, #f2efe6); font: inherit; font-size: 12px; border-radius: 0; }
+.town-notes { margin: 0; padding-left: 16px; color: var(--secondary, #c2c3c2); } .town-notes li { margin: 2px 0; }
+.town-route { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 10px; }
+.town-route:empty { display: none; }
+.town-route button { all: unset; box-sizing: border-box; cursor: pointer; height: 28px; padding: 0 10px; display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--rule, #464c56); color: var(--secondary, #c2c3c2); font-size: 12px; letter-spacing: .06em; }
+.town-route button:hover { background: var(--raised, #242830); color: var(--type, #fff); border-color: var(--type, #f2efe6); }
+.town-ver { margin-left: auto; font: 11px var(--mono, monospace); color: var(--muted, #848990); }
+.town-audit { white-space: pre-wrap; font: 11px/1.35 var(--mono, monospace); color: var(--secondary, #c2c3c2); margin: 8px 0 0; }
+
+/* 城图里的标签面板：和世界地图的标签面板同一个样子，开在城市窗口左边 */
+.ev-panel.ev-panel-town { z-index: 11; }
+.town-stage .ev-layer { z-index: 2; }
+
+html[data-theme="light"] .town-info { background: color-mix(in srgb, var(--coal, #fff) 95%, transparent); }
+
+@media (max-width: 760px), (max-height: 540px) {
+  .town-box, .town-box.is-max { left: 0 !important; top: 0 !important; right: 0; bottom: 0; width: auto !important; height: auto !important; min-width: 0; border: 0; z-index: 20; padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); }
+  .town-bar { cursor: default; padding-left: 10px; }
+  .town-actions button span { display: none; }
+  .town-actions button[data-act="max"], .town-rz { display: none; }
+  .town-body { flex-direction: column; }
+  .town-info { width: 100%; max-height: 48%; border-right: 0; border-bottom: 1px solid var(--rule, #464c56); }
+}

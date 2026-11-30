@@ -1,0 +1,30 @@
+/* 收起左侧所有栏：工具栏、搜索与世界卡、图层与图例、历史图例，地图铺满 */
+body.left-hide { --rail: 0px; }
+body.left-hide .rail, body.left-hide .topleft, body.left-hide .bottomleft, body.left-hide .tl-legend,
+body.left-hide #layerPanel, body.left-hide .style-panel, body.left-hide .menu { display: none !important; }
+body.left-hide .appbar { left: 0; padding-left: 18px; border-radius: 0; }
+body.left-hide .appbar::before { display: none; }
+@media (min-width: 761px) and (min-height: 541px) { body.left-hide #stage, body.left-hide .globe-wrap { left: 7px; } }
+
+.left-dock { position: fixed; left: calc(var(--rail) + 3px); top: 50%; transform: translateY(-50%); z-index: 21; width: 16px; height: 56px; padding: 0;
+  display: grid; place-items: center; border-radius: 0 9px 9px 0; color: #f2d48e; cursor: pointer;
+  background: linear-gradient(180deg, #154249, #0c2c31); border: 1px solid rgba(199, 161, 90, .62); border-left: 0;
+  box-shadow: 3px 2px 8px rgba(2, 14, 16, .35); opacity: .82; transition: opacity .15s, width .15s; }
+.left-dock:hover { opacity: 1; width: 20px; }
+.left-dock svg { width: 14px; height: 14px; stroke-width: 2.2; transition: transform .2s; }
+body.left-hide .left-dock { left: 7px; }
+body.left-hide .left-dock svg { transform: rotate(180deg); }
+body.home-on .left-dock { display: none; }
+@media (max-width: 760px) and (orientation: portrait) { .left-dock { display: none; } }
+
+/* 单独隐藏：左上搜索栏与星球卡 */
+.search-min { width: 30px; height: 40px; margin-right: 4px; display: grid; place-items: center; color: var(--ink2, #6f5f4e); border-radius: 8px; opacity: .75; transition: opacity .15s, background .15s; }
+.search-min:hover { opacity: 1; background: rgba(120, 100, 80, .1); }
+.search-min svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 2.2; }
+.top-expand { display: none; align-self: flex-start; align-items: center; gap: 7px; height: 40px; max-width: 100%; padding: 0 10px 0 13px; border-radius: 12px;
+  font: 600 13px var(--serif, inherit); color: var(--ink, #3b3127); }
+.top-expand svg { width: 17px; height: 17px; flex: none; fill: none; stroke: currentColor; stroke-width: 2; color: var(--ink2, #6f5f4e); }
+.top-expand span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; letter-spacing: .04em; }
+.top-expand:hover svg.chev { color: var(--accent, #0f9d98); }
+body.top-min .topleft > .search, body.top-min .topleft > .world-card { display: none !important; }
+body.top-min .top-expand { display: inline-flex; }

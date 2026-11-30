@@ -1,6 +1,6 @@
 const assert = require('node:assert/strict');
 globalThis.self=globalThis;globalThis.HistoryDate={ceil:x=>Math.ceil(x*12)/12};
-require('../site/core/history/polity.js');
+require('../site/engine/core/history/polity.js');
 const CE={NUM:['','一世','二世'],TEMPLE:[],ext:()=>({people:{surnames:['甲']},regnal:'simple',gov:{org:{king:'君主',rebel:'义军',republic:'共和'},style:'central'},ruler:{king:'王',rebel:'将',republic:'执政官',empire:'皇帝'},family:'',house:'{s}氏'}),personName:()=>({surname:'甲',given:'明'})};
 function run({start='founder',kind='king',roll=()=>1,houses=[[100,'甲','甲氏',0],[140,'乙','乙氏',1]],end=190}={}) {
   const q={id:1,born:100,died:end,parents:start==='dynasty'||start==='coup'||start==='revolution'?[{kind:'dynasty',id:0}]:[],foundingHow:start,houses,rulingCulture:[[100,0]],lin:1,children:[]};

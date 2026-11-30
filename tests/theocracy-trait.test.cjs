@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs'),path=require('node:path');
 const G={}; G.self=G; vm.createContext(G);
-for(const file of ['human-rules','religions','history/date','history/territory','history/polity']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../site/core/'+file+'.js'),'utf8'),G);
+for(const file of ['human-rules','religions','history/date','history/territory','history/polity']) vm.runInContext(fs.readFileSync(path.join(__dirname,'../site/engine/core/'+file+'.js'),'utf8'),G);
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-12,`${a} != ${b}`);
 test('地上天国 can be selected in a custom religion and remains distinct from holy war',()=>{
  const trait=G.HumanRules.TRAITS.find(t=>t.id==='earthly_kingdom');assert.ok(trait);assert.equal(trait.scope,'religion');

@@ -1,6 +1,6 @@
 # 安卓构建
 
-安卓应用使用仓库根目录的 `site/` 作为共享网页源码。构建时 Gradle 将其复制到 APK 的 `assets/site/`，无需手动复制。
+安卓应用使用仓库根目录的 `site/` 作为共享网页源码。构建时 Gradle 将其复制到 APK 的 `assets/site/`，并在应用入口插入系统下载桥接脚本。
 
 首次竖屏启动会显示可关闭的“建议横屏使用”提示；不会锁定方向，横屏启动不会显示提示。旋转时保留当前 WebView 页面，系统返回键先关闭网页内的面板。Android 15 的系统栏、刘海与输入法安全区由外层原生容器处理，导入与导出沿用系统文件选择器。
 
@@ -10,6 +10,6 @@
 gradle assembleDebug
 ```
 
-调试 APK 位于 `build/outputs/apk/debug/`。项目的包名为 `cn.planet.world`，最低支持 Android 8.0（API 26）。调试构建使用本机调试密钥签名，不能覆盖以其他密钥签名的旧应用。
+调试 APK 位于 `build/outputs/apk/debug/`。项目的包名为 `cn.planet.world.offline`，最低支持 Android 8.0（API 26）。本版的 versionCode 为 167。调试构建使用本机调试密钥签名。覆盖安装需要与现有应用使用相同的包名和签名。
 
 正式发布需要使用原发布密钥签名。密钥和密码必须保存在仓库外，切勿提交；必须先妥善备份原密钥，否则新的 APK 无法覆盖此前发布的版本。此项目没有内置发布签名配置；未签名的 release APK 可通过 `gradle assembleRelease` 构建，再使用 Android SDK 的 `zipalign` 和 `apksigner` 签名及验证。更新已有安装时还需提高 `versionCode`。

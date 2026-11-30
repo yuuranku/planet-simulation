@@ -1,0 +1,2857 @@
+/* 推演 Worker：生成世界、按视口渲染、悬浮查询、路线规划 */
+(function () {
+    'use strict';
+    const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
+    const RESOURCE_BUILD = '160-map-layers';
+    if (inWorker)
+        importScripts(...['noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'climate.js', 'hydro.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'society.js', 'borders.js', 'citysite.js', 'city-input.js', 'render.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/territory.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js'].map(src => src + '?build=' + RESOURCE_BUILD));
+    const G = self;
+    let world = null, R = null, preparedCurrent = null, rollbackCurrent = null, draftTerrain = null;
+    const terrainPreviews = new Map();
+    let brushLakes = null;
+    let editorNature = null;
+    let boundNature = null, natureSequence = 0;
+    const generatedSocieties = new WeakMap();
+    function humanConfigKey(cfg) {
+        // The physical inputs are checked by identity. Image import metadata is not a society parameter.
+        const { terrainInput, creationTerrain, ...settings } = cfg;
+        return JSON.stringify(settings);
+    }
+    const natureConfigKey = G.Creation.natureConfigKey;
+    function equalRaster(a, b) {
+        if (a === b)
+            return true;
+        if (!a || !b || a.length !== b.length)
+            return false;
+        for (let i = 0; i < a.length; i++)
+            if (a[i] !== b[i])
+                return false;
+        return true;
+    }
+    // ---------- 等值线（Marching Squares + 连线） ----------
+    function contours(field, W, H, levels, scale, wrap, exact) {
+        const out = [];
+        const HE = W * H;
+        for (const L of levels) {
+            const segA = [], segB = [], adj = new Map(), ex = new Map(), ey = new Map();
+            const ep = id => {
+                if (ex.has(id))
+                    return;
+                let x0, y0, x1, y1;
+                if (id < HE) {
+                    y0 = y1 = (id / W) | 0;
+                    x0 = id % W;
+                    x1 = x0 + 1;
+                }
+                else {
+                    const j = id - HE;
+                    x0 = x1 = j % W;
+                    y0 = (j / W) | 0;
+                    y1 = y0 + 1;
+                }
+                const e0 = field[y0 * W + (x0 % W)], e1 = field[y1 * W + (x1 % W)];
+                let t = (L - e0) / (e1 - e0 || 1e-9);
+                if (exact) { // 沿格边用 Catmull-Rom 三次曲线求交点，与显示用的三次插值地表一致
+                    const hz = x1 !== x0, at = (k) => hz ? field[y0 * W + (((x0 + k) % W) + W) % W] : field[Math.min(H - 1, Math.max(0, y0 + k)) * W + (x0 % W)];
+                    const p0 = at(-1), p3 = at(2);
+                    let a = 0, b = 1;
+                    const f = u => G.Noise.cr(p0, e0, e1, p3, u) - L, fa = f(0);
+                    for (let it = 0; it < 14; it++) {
+                        const m = (a + b) / 2;
+                        if ((f(m) > 0) === (fa > 0))
+                            a = m;
+                        else
+                            b = m;
+                    }
+                    t = (a + b) / 2;
+                }
+                ex.set(id, (x0 + (x1 - x0) * t + 0.5) * scale);
+                ey.set(id, (y0 + (y1 - y0) * t + 0.5) * scale);
+            };
+            const add = (a, b) => { const s = segA.length; segA.push(a); segB.push(b); ep(a); ep(b); (adj.get(a) || adj.set(a, []).get(a)).push(s); (adj.get(b) || adj.set(b, []).get(b)).push(s); };
+            // The seam is one topological edge. Trace the whole contour before the
+            // minimum-length test, then unfold its longitudes for smoothing/clipping.
+            const XN = wrap === false ? W - 1 : W;
+            for (let y = 0; y < H - 1; y++)
+                for (let x = 0; x < XN; x++) {
+                    const i = y * W + x, xr = x + 1 === W ? i + 1 - W : i + 1;
+                    const a = field[i] >= L, b = field[xr] >= L, c = field[xr + W] >= L, d = field[i + W] >= L;
+                    const code = (a ? 8 : 0) | (b ? 4 : 0) | (c ? 2 : 0) | (d ? 1 : 0);
+                    if (code === 0 || code === 15)
+                        continue;
+                    const T = i, Rr = HE + xr, B = i + W, Lf = HE + i;
+                    switch (code) {
+                        case 1:
+                        case 14:
+                            add(Lf, B);
+                            break;
+                        case 2:
+                        case 13:
+                            add(B, Rr);
+                            break;
+                        case 3:
+                        case 12:
+                            add(Lf, Rr);
+                            break;
+                        case 4:
+                        case 11:
+                            add(T, Rr);
+                            break;
+                        case 6:
+                        case 9:
+                            add(T, B);
+                            break;
+                        case 7:
+                        case 8:
+                            add(Lf, T);
+                            break;
+                        case 5:
+                        case 10: {
+                            const ctr = (field[i] + field[xr] + field[i + W] + field[xr + W]) / 4 >= L;
+                            if ((code === 5) === ctr) {
+                                add(Lf, T);
+                                add(B, Rr);
+                            }
+                            else {
+                                add(Lf, B);
+                                add(T, Rr);
+                            }
+                        }
+                    }
+                }
+            const used = new Uint8Array(segA.length);
+            for (let s0 = 0; s0 < segA.length; s0++) {
+                if (used[s0])
+                    continue;
+                used[s0] = 1;
+                const walk = (start) => { const arr = [start]; let cur = start; for (;;) {
+                    const l = adj.get(cur);
+                    let nx = -1;
+                    for (const s of l)
+                        if (!used[s]) {
+                            nx = s;
+                            break;
+                        }
+                    if (nx < 0)
+                        break;
+                    used[nx] = 1;
+                    cur = segA[nx] === cur ? segB[nx] : segA[nx];
+                    arr.push(cur);
+                } return arr; };
+                const f = walk(segB[s0]), b = walk(segA[s0]).reverse();
+                const ch = b.concat(f);
+                if (ch.length < 6)
+                    continue;
+                const pts = [], width = W * scale;
+                let prevX = ex.get(ch[0]);
+                for (const id of ch) {
+                    let x = ex.get(id);
+                    if (wrap !== false && Math.abs(x - prevX) > width / 2)
+                        x += Math.round((prevX - x) / width) * width;
+                    pts.push(x, ey.get(id));
+                    prevX = x;
+                }
+                // Chaikin 平滑
+                const np = [pts[0], pts[1]];
+                for (let k = 0; k < pts.length / 2 - 1; k++) {
+                    const ax = pts[2 * k], ay = pts[2 * k + 1], bx = pts[2 * k + 2], by = pts[2 * k + 3];
+                    np.push(ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25, ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75);
+                }
+                np.push(pts[pts.length - 2], pts[pts.length - 1]);
+                out.push({ level: L, pts: Float32Array.from(np) });
+            }
+        }
+        return out;
+    }
+    // 等高线按海岸地表裁剪：陆上等高线只留在陆上、海深线只留在海里。
+    // 设色海岸用 coastSurface（带格下小岬、小湾），等高线取自格网高程，二者在近岸会错开——不裁剪时低等高线会伸出海岸、漂在海面上。
+    function clipCoast(list, A, W, H, STEP) {
+        // 远景矢量等高线：全球批量裁剪，用格网距离快速估算（放大出图的栅格等高线另按精确岸距）
+        G.Noise.setCoastDistFast(true);
+        try {
+            return clipCoastRun(list, A, W, H, STEP);
+        }
+        finally {
+            G.Noise.setCoastDistFast(false);
+        }
+    }
+    function clipCoastRun(list, A, W, H, STEP) {
+        const out = [], cs = (x, y) => G.Noise.coastSurface(A, W, H, x, y, true);
+        for (const c of list) {
+            // 陆上等高线还要落在近岸收口后的地表上（与设色、晕渲的岸坡一致），不再一头扒到海岸线上
+            const a = c.pts, want = c.level > 0, L = c.level, ok = want ? (v, x, y) => G.Noise.coastKeeps(L, v, A, W, H, x, y) : v => v <= 0;
+            let run = null;
+            const flush = () => { if (run && run.length >= 4)
+                out.push(Object.assign({}, c, { pts: Float32Array.from(run) })); run = null; };
+            let px = a[0], py = a[1], pv = cs(px, py);
+            if (ok(pv, px, py))
+                run = [px, py];
+            for (let k = 2; k < a.length; k += 2) {
+                const qx = a[k], qy = a[k + 1], qv = cs(qx, qy);
+                if (run && (want ? pv > 90 && qv > 90 && ok(qv, qx, qy) : pv < -90 && qv < -90))
+                    run.push(qx, qy); // 两端都远离海岸：整段保留
+                else {
+                    const n = Math.max(1, Math.ceil(Math.hypot(qx - px, qy - py) / STEP));
+                    let lx = px, ly = py, lok = ok(pv, px, py);
+                    for (let j = 1; j <= n; j++) {
+                        const t = j / n, x = px + (qx - px) * t, y = py + (qy - py) * t, o = ok(j === n ? qv : cs(x, y), x, y);
+                        if (o !== lok) { // 二分求与海岸线的交点，线段恰好止于海岸
+                            let ax = lx, ay = ly, bx = x, by = y;
+                            for (let it = 0; it < 10; it++) {
+                                const mx = (ax + bx) / 2, my = (ay + by) / 2;
+                                if (ok(cs(mx, my), mx, my) === lok) {
+                                    ax = mx;
+                                    ay = my;
+                                }
+                                else {
+                                    bx = mx;
+                                    by = my;
+                                }
+                            }
+                            const cx = lok ? ax : bx, cy = lok ? ay : by;
+                            if (lok) {
+                                run.push(cx, cy);
+                                flush();
+                            }
+                            else
+                                run = [cx, cy];
+                            lok = o;
+                        }
+                        lx = x;
+                        ly = y;
+                    }
+                    if (lok)
+                        run.push(qx, qy);
+                }
+                px = qx;
+                py = qy;
+                pv = qv;
+            }
+            flush();
+        }
+        return out;
+    }
+    // ---------- 边界折线：标签格边 → 连线 → 抽稀 + Chaikin 平滑 ----------
+    function boundaryLines(lab, W, H, accept, scale, fine) {
+        const segs = [];
+        for (let y = 0; y < H; y++)
+            for (let x = 0; x < W; x++) {
+                const i = y * W + x, a = lab[i];
+                const r = y * W + (x + 1) % W;
+                if (accept(a, lab[r], i, r))
+                    segs.push(x + 1, y, x + 1, y + 1);
+                if (y < H - 1) {
+                    const d = i + W;
+                    if (accept(a, lab[d], i, d))
+                        segs.push(x, y + 1, x + 1, y + 1);
+                }
+            }
+        const key = (x, y) => y * W + (x % W), adj = new Map();
+        for (let k = 0; k < segs.length; k += 4)
+            for (const kk of [key(segs[k], segs[k + 1]), key(segs[k + 2], segs[k + 3])]) {
+                let l = adj.get(kk);
+                if (!l)
+                    adj.set(kk, l = []);
+                l.push(k);
+            }
+        const used = new Uint8Array(segs.length / 4), out = [];
+        for (let s0 = 0; s0 < segs.length; s0 += 4) {
+            if (used[s0 / 4])
+                continue;
+            used[s0 / 4] = 1;
+            const walk = (x, y) => { const pts = []; for (;;) {
+                const here = key(x, y), l = adj.get(here);
+                let nx = -1;
+                for (const s of l)
+                    if (!used[s / 4]) {
+                        nx = s;
+                        break;
+                    }
+                if (nx < 0)
+                    break;
+                used[nx / 4] = 1;
+                if (key(segs[nx], segs[nx + 1]) === here) {
+                    x = segs[nx + 2];
+                    y = segs[nx + 3];
+                }
+                else {
+                    x = segs[nx];
+                    y = segs[nx + 1];
+                }
+                pts.push([x, y]);
+            } return pts; };
+            let pts = walk(segs[s0], segs[s0 + 1]).reverse().concat([[segs[s0], segs[s0 + 1]], [segs[s0 + 2], segs[s0 + 3]]], walk(segs[s0 + 2], segs[s0 + 3]));
+            for (let k = 1; k < pts.length; k++) {
+                const dx = pts[k - 1][0] - pts[k][0];
+                if (Math.abs(dx) > W / 2)
+                    pts[k][0] += Math.round(dx / W) * W;
+            }
+            if (fine) { // 格边中点连线：与填色的“双线性多数”边界逐段重合，不做圆滑
+                let m = [pts[0]];
+                for (let k = 0; k < pts.length - 1; k++)
+                    m.push([(pts[k][0] + pts[k + 1][0]) / 2, (pts[k][1] + pts[k + 1][1]) / 2]);
+                m.push(pts[pts.length - 1]);
+                if (pts.length > 2 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1]) {
+                    m[0] = m[m.length - 2];
+                    m.pop();
+                    m.push(m[0]);
+                }
+                {
+                    const q = [m[0]];
+                    for (let k = 0; k < m.length - 1; k++) {
+                        const a = m[k], b = m[k + 1];
+                        q.push([a[0] * 0.75 + b[0] * 0.25, a[1] * 0.75 + b[1] * 0.25], [a[0] * 0.25 + b[0] * 0.75, a[1] * 0.25 + b[1] * 0.75]);
+                    }
+                    q.push(m[m.length - 1]);
+                    m = q;
+                } // 只削一格的台阶角，与 B 样条多数填色重合
+                const f = new Float32Array(m.length * 2);
+                m.forEach((p, k) => { f[2 * k] = p[0] * scale; f[2 * k + 1] = p[1] * scale; });
+                out.push(f);
+                continue;
+            }
+            if (pts.length > 5)
+                pts = pts.filter((p, k) => k % 2 === 0 || k === pts.length - 1);
+            for (let it = 0; it < 2; it++) {
+                const np = [pts[0]];
+                for (let k = 0; k < pts.length - 1; k++) {
+                    const p = pts[k], q = pts[k + 1];
+                    np.push([p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25], [p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]);
+                }
+                np.push(pts[pts.length - 1]);
+                pts = np;
+            }
+            const f = new Float32Array(pts.length * 2);
+            pts.forEach((p, k) => { f[2 * k] = p[0] * scale; f[2 * k + 1] = p[1] * scale; });
+            out.push(f);
+        }
+        return out;
+    }
+    // ---------- 专题注记：每个专题图把自己的类别（文明、语言、宗教、制度、气候带、群系、流域、分级区间）直接写在地图对应的区域里 ----------
+    // 同类相连成片：每片取离边缘最远处为锚点（可容纳注记的最大内切圆半径 d，单位为半分辨率格），并给出主轴方向与长短轴比
+    function zoneLabels(cls, cw, ch, minN, cap) {
+        const N = cw * ch, dist = new Int16Array(N).fill(-1), q = new Int32Array(N), lab = new Uint8Array(N);
+        const nb4 = (i, k) => { const y = (i / cw) | 0, x = i - y * cw; if (k === 0)
+            return y * cw + (x + 1) % cw; if (k === 1)
+            return y * cw + (x - 1 + cw) % cw; if (k === 2)
+            return y > 0 ? i - cw : -1; return y < ch - 1 ? i + cw : -1; };
+        let t = 0;
+        for (let i = 0; i < N; i++) {
+            const c = cls[i];
+            if (c < 0)
+                continue;
+            for (let k = 0; k < 4; k++) {
+                const j = nb4(i, k);
+                if (j < 0 || cls[j] !== c) {
+                    dist[i] = 0;
+                    q[t++] = i;
+                    break;
+                }
+            }
+        }
+        for (let h = 0; h < t; h++) {
+            const i = q[h];
+            for (let k = 0; k < 4; k++) {
+                const j = nb4(i, k);
+                if (j >= 0 && dist[j] < 0 && cls[j] === cls[i]) {
+                    dist[j] = dist[i] + 1;
+                    q[t++] = j;
+                }
+            }
+        }
+        const out = [], extra = [];
+        let gid = 0;
+        for (let s0 = 0; s0 < N; s0++) {
+            const c = cls[s0];
+            if (c < 0 || lab[s0])
+                continue;
+            let n = 0, h = 0, e = 0;
+            q[e++] = s0;
+            lab[s0] = 1;
+            const x0 = s0 % cw;
+            let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, best = s0;
+            while (h < e) {
+                const i = q[h++];
+                n++;
+                const y = (i / cw) | 0;
+                let x = i - y * cw;
+                if (x - x0 > cw / 2)
+                    x -= cw;
+                if (x0 - x > cw / 2)
+                    x += cw;
+                sx += x;
+                sy += y;
+                sxx += x * x;
+                syy += y * y;
+                sxy += x * y;
+                if (dist[i] > dist[best])
+                    best = i;
+                for (let k = 0; k < 4; k++) {
+                    const j = nb4(i, k);
+                    if (j >= 0 && !lab[j] && cls[j] === c) {
+                        lab[j] = 1;
+                        q[e++] = j;
+                    }
+                }
+            }
+            if (n < minN)
+                continue;
+            const mx = sx / n, my = sy / n, cxx = sxx / n - mx * mx, cyy = syy / n - my * my, cxy = sxy / n - mx * my;
+            const tr = (cxx + cyy) / 2, df = Math.sqrt(((cxx - cyy) / 2) ** 2 + cxy * cxy), l1 = tr + df, l2 = Math.max(0.25, tr - df);
+            const by = (best / cw) | 0, bx = best - by * cw;
+            const g = gid++, z0 = { c, g, x: (bx + 0.5) * 2, y: (by + 0.5) * 2, d: Math.max(0.5, dist[best]), n, a: Math.round(0.5 * Math.atan2(2 * cxy, cxx - cyy) * 1000) / 1000, el: Math.round(Math.sqrt(l1 / l2) * 100) / 100 };
+            out.push(z0);
+            // 大片区域再按 24 格分块各取一个内部锚点：放大后主锚点移出视野，区域里仍有注记（页面按同类间距去重）
+            if (n >= 300) {
+                const B = 24, blk = new Map();
+                for (let h2 = 0; h2 < e; h2++) {
+                    const i = q[h2];
+                    if (dist[i] < 4)
+                        continue;
+                    const y = (i / cw) | 0, x = i - y * cw, key = ((y / B) | 0) * 4096 + ((x / B) | 0), o = blk.get(key);
+                    if (o === undefined || dist[i] > dist[o])
+                        blk.set(key, i);
+                }
+                for (const i of blk.values()) {
+                    const y = (i / cw) | 0, x = i - y * cw;
+                    let dx = Math.abs(x - bx);
+                    dx = Math.min(dx, cw - dx);
+                    if (Math.hypot(dx, y - by) < B * 0.8)
+                        continue;
+                    extra.push({ c, g, x: (x + 0.5) * 2, y: (y + 0.5) * 2, d: dist[i], n, a: 0, el: 1, sub: 1 });
+                }
+            }
+        }
+        out.sort((a, b) => b.n - a.n);
+        const main = out.slice(0, cap);
+        extra.sort((a, b) => b.d - a.d);
+        return main.concat(extra.slice(0, 2500));
+    }
+    function blurPopulationGrid(F, cw, ch) {
+        const N = cw * ch;
+        let A = Float32Array.from(F);
+        const T = new Float32Array(N), r = 2;
+        for (let it = 0; it < 2; it++) {
+            for (let y = 0; y < ch; y++)
+                for (let x = 0; x < cw; x++) {
+                    let s = 0;
+                    for (let k = -r; k <= r; k++)
+                        s += A[y * cw + (x + k + cw) % cw];
+                    T[y * cw + x] = s / (2 * r + 1);
+                }
+            for (let y = 0; y < ch; y++)
+                for (let x = 0; x < cw; x++) {
+                    let s = 0, n = 0;
+                    for (let k = -r; k <= r; k++) {
+                        const yy = y + k;
+                        if (yy < 0 || yy >= ch)
+                            continue;
+                        s += T[yy * cw + x];
+                        n++;
+                    }
+                    A[y * cw + x] = s / n;
+                }
+        }
+        return A;
+    }
+    function populationDensityScale(Cv, settledCoasts, rowArea = Cv.hist?.area) {
+        // 同一世界以有人陆地的面积加权分位数分级；平滑时海洋、冰盖和无人区不参与平均。
+        const { W, H } = Cv, N = Cv.popDensity.length;
+        const smoothDensity = Cv.populationDensitySmoothed = new Float32Array(N), weights = new Float32Array(N);
+        const tmpDensity = new Float32Array(N), tmpWeights = new Float32Array(N);
+        const occupied = i => Cv.popDensity[i] > 0 && (Cv.land[i] && !Cv.ice[i] || settledCoasts?.has(i));
+        // 在对数域平滑（几何平均）：稠密核心与稀疏四野之间是等比的渐变，不会被几个极值格拉成一圈深色硬边
+        for (let i = 0; i < N; i++)
+            if (occupied(i)) {
+                smoothDensity[i] = Math.log(Cv.popDensity[i]);
+                weights[i] = 1;
+            }
+        // 滑动窗口一次处理人口和覆盖面积，复用四张网格，避免逐格重复求和与分配多组临时数组。
+        for (let it = 0; it < 2; it++) {
+            for (let y = 0; y < H; y++) {
+                const row = y * W;
+                let v = 0, w = 0;
+                for (let k = -2; k <= 2; k++) {
+                    const i = row + (k + W) % W;
+                    v += smoothDensity[i];
+                    w += weights[i];
+                }
+                for (let x = 0; x < W; x++) {
+                    const i = row + x;
+                    tmpDensity[i] = v / 5;
+                    tmpWeights[i] = w / 5;
+                    const a = row + (x >= 2 ? x - 2 : x - 2 + W), b = row + (x + 3 < W ? x + 3 : x + 3 - W);
+                    v += smoothDensity[b] - smoothDensity[a];
+                    w += weights[b] - weights[a];
+                }
+            }
+            for (let x = 0; x < W; x++) {
+                let v = 0, w = 0, n = 0;
+                for (let y = 0; y < Math.min(3, H); y++) {
+                    const i = y * W + x;
+                    v += tmpDensity[i];
+                    w += tmpWeights[i];
+                    n++;
+                }
+                for (let y = 0; y < H; y++) {
+                    const i = y * W + x;
+                    smoothDensity[i] = v / n;
+                    weights[i] = w / n;
+                    const a = y - 2, b = y + 3;
+                    if (a >= 0) {
+                        v -= tmpDensity[a * W + x];
+                        w -= tmpWeights[a * W + x];
+                        n--;
+                    }
+                    if (b < H) {
+                        v += tmpDensity[b * W + x];
+                        w += tmpWeights[b * W + x];
+                        n++;
+                    }
+                }
+            }
+        }
+        let minDensity = Infinity, maxDensity = 0, inhabitedArea = 0, inhabitants = 0;
+        for (let i = 0; i < smoothDensity.length; i++)
+            if (occupied(i)) {
+                smoothDensity[i] = Math.exp(smoothDensity[i] / weights[i]);
+                const v = smoothDensity[i], area = rowArea[(i / Cv.W) | 0];
+                minDensity = Math.min(minDensity, v);
+                maxDensity = Math.max(maxDensity, v);
+                inhabitedArea += area;
+                inhabitants += Cv.popDensity[i] * area;
+            }
+        for (let i = 0; i < smoothDensity.length; i++)
+            if (!occupied(i))
+                smoothDensity[i] = 0;
+        Cv.stats.populationDensityMean = inhabitedArea > 0 ? inhabitants / inhabitedArea : 0;
+        Cv.stats.populationDensityUniform = maxDensity > 0 && maxDensity - minDensity <= maxDensity * 1e-6;
+        Cv.stats.populationDensityBreaks = [];
+        Cv.stats.populationDensityHigh = maxDensity;
+        if (maxDensity > 0 && !Cv.stats.populationDensityUniform) {
+            // 对数直方图近似面积分位；格数固定，避免在手机上排序整个世界的栅格。
+            const bins = 2048, hist = new Float64Array(bins), lo = Math.log(minDensity), span = Math.log(maxDensity) - lo;
+            for (let i = 0; i < smoothDensity.length; i++)
+                if (occupied(i)) {
+                    const k = Math.min(bins - 1, Math.floor((Math.log(smoothDensity[i]) - lo) / span * bins));
+                    hist[k] += rowArea[(i / Cv.W) | 0];
+                }
+            // 最高一档的色带延伸到 99.5% 分位：最稠密的核心仍有由浅入深的层次，不会整片涂成同一种最深色
+            const percentiles = [0.1, 0.35, 0.65, 0.9, 0.995], values = [];
+            let sum = 0, next = 0;
+            for (let k = 0; k < bins && next < percentiles.length; k++) {
+                sum += hist[k];
+                while (next < percentiles.length && sum >= inhabitedArea * percentiles[next]) {
+                    values.push(k === 0 ? minDensity : Math.exp(lo + span * k / bins));
+                    next++;
+                }
+            }
+            // 上面几档至少相差一半（最深一档再翻近一倍）：人口在承载上限附近往往很平，4.3 与 5.0 只差一成多，
+            // 纯按面积分位会把这点差别拉成“中等 → 最深”的突变；有了最小倍差，深色只留给真正稠密得多的核心
+            const breaks = values.slice(0, 4);
+            for (let k = 2; k < breaks.length; k++)
+                breaks[k] = Math.max(breaks[k], breaks[k - 1] * 1.5);
+            Cv.stats.populationDensityBreaks = breaks;
+            Cv.stats.populationDensityHigh = Math.max(values[4] || maxDensity, (breaks[3] || maxDensity) * 1.8);
+        }
+    }
+    function weatherOverlays(K, W, D, push) {
+        // 风场 / 洋流（一项）与等压线（逐季）
+        const cW = K.cW, cH = K.cH, f = W / cW;
+        push(() => {
+            const winds = K.U.map((U, s) => { const a = []; for (let y = 3; y < cH; y += 7)
+                for (let x = 3; x < cW; x += 7) {
+                    const i = y * cW + x;
+                    a.push((x + 0.5) * f, (y + 0.5) * f, U[i], K.V[s][i]);
+                } return Float32Array.from(a); });
+            const cur = [];
+            for (let y = 4; y < cH; y += 8)
+                for (let x = 4; x < cW; x += 8) {
+                    const i = y * cW + x;
+                    if (K.isLand[i])
+                        continue;
+                    const u = K.curU[i], v = K.curV[i];
+                    if (Math.hypot(u, v) < 0.15)
+                        continue;
+                    cur.push((x + 0.5) * f, (y + 0.5) * f, u, v, K.anomaly[i]);
+                }
+            D.winds = winds;
+            D.currents = Float32Array.from(cur);
+        });
+        D.isobars = [];
+        K.Pr.forEach((Pp, si) => {
+            push(() => {
+                const sm = G.Climate.blur(Pp, cW, cH, 3, 2);
+                const lv = [];
+                for (let p = 984; p <= 1036; p += 4)
+                    lv.push(p);
+                const lines = contours(sm, cW, cH, lv, f).map(c => ({ level: c.level, pts: c.pts }));
+                const ext = [];
+                for (let y = 10; y < cH - 10; y += 3)
+                    for (let x = 0; x < cW; x += 3) {
+                        const v = sm[y * cW + x];
+                        let mx = true, mn = true;
+                        for (let dy = -12; dy <= 12 && (mx || mn); dy += 3)
+                            for (let dx = -12; dx <= 12; dx += 3) {
+                                if (!dx && !dy)
+                                    continue;
+                                const yy = y + dy;
+                                if (yy < 0 || yy >= cH)
+                                    continue;
+                                const w = sm[yy * cW + (x + dx + cW) % cW];
+                                if (w >= v)
+                                    mx = false;
+                                if (w <= v)
+                                    mn = false;
+                            }
+                        if (mx && v > 1016)
+                            ext.push((x + 0.5) * f, (y + 0.5) * f, 1, v);
+                        if (mn && v < 1006)
+                            ext.push((x + 0.5) * f, (y + 0.5) * f, -1, v);
+                    }
+                D.isobars[si] = { lines, ext: Float32Array.from(ext) };
+            });
+        });
+    }
+    function topicZones(P, Cl, Hy, Cv, riverNames, Z, push, geographyOnly = false) {
+        const cw = Cv.W, ch = Cv.H, N = cw * ch, FW = P.W, land = Cv.land, ice = Cv.ice;
+        const full = (A, none) => { const o = new Int16Array(N); for (let y = 0; y < ch; y++)
+            for (let x = 0; x < cw; x++) {
+                const v = A[(2 * y) * FW + 2 * x];
+                o[y * cw + x] = v === none || !land[y * cw + x] ? -1 : v;
+            } return o; };
+        const blur = F => blurPopulationGrid(F, cw, ch);
+        const binned = (F, th, mask) => { const B = blur(F), o = new Int16Array(N); for (let i = 0; i < N; i++) {
+            if (!mask(i)) {
+                o[i] = -1;
+                continue;
+            }
+            let c = 0;
+            while (c < th.length && B[i] >= th[c])
+                c++;
+            o[i] = c;
+        } return o; };
+        const cat = (A) => { const o = new Int16Array(N); for (let i = 0; i < N; i++)
+            o[i] = land[i] && A[i] >= 0 ? A[i] : -1; return o; };
+        const MIN = Math.max(6, Math.round(N / 90000));
+        const dry = i => land[i] && !ice[i]; // 干燥掩码：pop/agri/habit/veg 注记只落在无冰陆地上
+        // 每类注记一个任务：与其它覆盖层一起分块推进，避免一次性算完阻塞瓦片渲染
+        if (!geographyOnly) {
+            push(() => { Z.culture = zoneLabels(cat(Cv.culture), cw, ch, MIN, 160); });
+            if (Cv.dejure)
+                push(() => { Z.dejure = zoneLabels(cat(Cv.dejure), cw, ch, MIN, 200); });
+            if (Cv.dejureRoot)
+                push(() => { Z.dejureRoot = zoneLabels(cat(Cv.dejureRoot), cw, ch, MIN, 200); });
+            push(() => { Z.language = zoneLabels(cat(Cv.language), cw, ch, MIN, 200); });
+            push(() => { Z.religion = zoneLabels(cat(Cv.religion), cw, ch, MIN, 160); });
+            push(() => {
+                if (G.AdminSys) {
+                    const ord = G.AdminSys.ORDER, sysOf = Cv.countries.map(k => ord.indexOf(k.sys || G.AdminSys.classOfCountry(k))), o = new Int16Array(N);
+                    for (let i = 0; i < N; i++) {
+                        const k = Cv.country[i];
+                        o[i] = k >= 0 ? sysOf[k] : -1;
+                    }
+                    Z.system = zoneLabels(o, cw, ch, MIN, 200);
+                }
+            });
+            push(() => { const o = new Int16Array(N); for (let i = 0; i < N; i++) {
+                const k = Cv.country[i];
+                o[i] = k < 0 ? -1 : Cv.gov[i] >= 171 ? 0 : Cv.gov[i] >= 87 ? 1 : 2;
+            } Z.govern = zoneLabels(o, cw, ch, MIN * 2, 160); });
+            push(() => {
+                const F = Cv.populationDensitySmoothed, thresholds = Cv.stats.populationDensityBreaks;
+                const cls = new Int16Array(N);
+                for (let i = 0; i < N; i++) {
+                    if (!dry(i) || !(Cv.popDensity[i] > 0)) {
+                        cls[i] = -1;
+                        continue;
+                    }
+                    if (Cv.stats.populationDensityUniform) {
+                        cls[i] = 2;
+                        continue;
+                    }
+                    let c = 0;
+                    while (c < thresholds.length && (c === 0 ? F[i] > thresholds[c] : F[i] >= thresholds[c]))
+                        c++;
+                    cls[i] = c;
+                }
+                Z.pop = zoneLabels(cls, cw, ch, MIN * 2, 160);
+            });
+        }
+        push(() => { Z.agri = zoneLabels(binned(Cv.agri, [0.2, 0.45, 0.7], dry), cw, ch, MIN * 2, 160); });
+        push(() => { Z.habit = zoneLabels(binned(Cv.hab, [0.2, 0.45, 0.7], dry), cw, ch, MIN * 2, 160); });
+        push(() => { const v = new Float32Array(N); for (let y = 0; y < ch; y++)
+            for (let x = 0; x < cw; x++)
+                v[y * cw + x] = Cl.veg[(2 * y) * FW + 2 * x] / 255; Z.veg = zoneLabels(binned(v, [0.25, 0.5, 0.75], dry), cw, ch, MIN * 2, 160); });
+        push(() => { Z.koppen = zoneLabels(full(Cl.koppen, 255), cw, ch, MIN, 200); });
+        push(() => { Z.biome = zoneLabels(full(Cl.biome, 255), cw, ch, MIN, 200); });
+        push(() => {
+            const bas = full(Hy.basinId, 0), named = new Map(), RV = Hy.rivers;
+            (riverNames || []).forEach((rn, ri) => {
+                const st = RV.stems && rn.stem !== undefined ? RV.stems[rn.stem] : null;
+                if (!st)
+                    return;
+                const r = st.r[0], k = Math.max(RV.offs[r], RV.offs[r + 1] - 3);
+                const x = RV.pts[k * 7], y = RV.pts[k * 7 + 1], id = Hy.basinId[Math.min(P.H - 1, y | 0) * FW + ((x | 0) % FW + FW) % FW];
+                if (id && !named.has(id))
+                    named.set(id, ri);
+            });
+            for (let i = 0; i < N; i++)
+                if (bas[i] >= 0 && !named.has(bas[i]))
+                    bas[i] = -1;
+            Z.basin = zoneLabels(bas, cw, ch, MIN, 160).map(z => Object.assign(z, { ri: named.get(z.c) }));
+        });
+    }
+    // Hydrology keeps one overlapping flow cell on both sides of a longitude split.
+    // Its two independently meandered copies must become one centerline on the map.
+    function joinRiverWraps(rivers, wraps, W) {
+        if (!wraps.length)
+            return rivers;
+        const { pts, offs } = rivers, cuts = new Map();
+        const cut = r => {
+            if (!cuts.has(r))
+                cuts.set(r, { first: offs[r], stop: offs[r + 1] });
+            return cuts.get(r);
+        };
+        for (const r of wraps) {
+            let a = offs[r + 1] - 1, b = offs[r + 1];
+            if (a < offs[r] || b >= offs[r + 2])
+                continue;
+            const edge = pts[a * 7] > W / 2 ? W : 0, other = W - edge, dir = edge ? 1 : -1;
+            // A real lake/sea mouth may have been clipped back before the meridian.
+            if (dir * (pts[a * 7] - edge) < 0 || dir * (pts[b * 7] - other) > 0)
+                continue;
+            while (a >= offs[r] && dir * (pts[a * 7] - edge) >= 0)
+                a--;
+            while (b < offs[r + 2] && dir * (pts[b * 7] - other) <= 0)
+                b++;
+            if (a < offs[r] || b >= offs[r + 2])
+                continue;
+            const left = pts[a * 7] - edge, right = pts[b * 7] - other, t = -left / (right - left);
+            const end = new Float32Array(7);
+            end[0] = edge;
+            for (let c = 1; c < 7; c++)
+                end[c] = pts[a * 7 + c] + (pts[b * 7 + c] - pts[a * 7 + c]) * t;
+            const start = end.slice();
+            start[0] = other;
+            Object.assign(cut(r), { stop: a + 1, end });
+            Object.assign(cut(r + 1), { first: b, start });
+        }
+        if (!cuts.size)
+            return rivers;
+        const offsets = new Int32Array(offs.length);
+        for (let r = 0; r + 1 < offs.length; r++) {
+            const s = cuts.get(r);
+            offsets[r + 1] = offsets[r] + (s ? s.stop - s.first + Number(!!s.start) + Number(!!s.end) : offs[r + 1] - offs[r]);
+        }
+        const out = new Float32Array(offsets[offsets.length - 1] * 7);
+        for (let r = 0; r + 1 < offs.length; r++) {
+            const s = cuts.get(r);
+            let i = offsets[r] * 7;
+            if (s?.start) {
+                out.set(s.start, i);
+                i += 7;
+            }
+            out.set(pts.subarray((s?.first ?? offs[r]) * 7, (s?.stop ?? offs[r + 1]) * 7), i);
+            if (s?.end)
+                out.set(s.end, offsets[r + 1] * 7 - 7);
+        }
+        return { ...rivers, pts: out, offs: offsets };
+    }
+    // Every navigable section is a suffix of a physical reach. Only project an
+    // exact match, so a new terrain draft cannot reassign an old shipping lane.
+    function riverLaneViews(Hy, lines) {
+        const result = new Map(), raw = Hy.rivers, view = Hy.riversView;
+        if (!view || !Hy.riverWraps.length || !lines.length)
+            return result;
+        const candidates = new Map(), affected = new Set();
+        for (const r of Hy.riverWraps) {
+            affected.add(r);
+            affected.add(r + 1);
+        }
+        for (const r of affected) {
+            const end = (raw.offs[r + 1] - 1) * 7;
+            if (end < raw.offs[r] * 7 || view.offs[r + 1] <= view.offs[r])
+                continue;
+            const key = raw.pts[end] + ',' + raw.pts[end + 1];
+            if (!candidates.has(key))
+                candidates.set(key, []);
+            candidates.get(key).push(r);
+        }
+        for (const line of lines) {
+            const reaches = candidates.get(line.at(-2) + ',' + line.at(-1));
+            if (!reaches)
+                continue;
+            for (const r of reaches) {
+                const head = raw.offs[r + 1] - line.length / 2;
+                if (head < raw.offs[r] || !line.every((v, i) => raw.pts[(head + (i >> 1)) * 7 + (i % 2)] === v))
+                    continue;
+                const first = view.offs[r], stop = view.offs[r + 1], pts = view.pts;
+                let next = first, projected = [];
+                if (head !== raw.offs[r]) {
+                    // A port can start midway along a reach. Keep that precise position
+                    // when the duplicate cell at the upstream end has been cut away.
+                    let best = Infinity;
+                    for (let k = first + 1; k < stop; k++) {
+                        const a = (k - 1) * 7, b = k * 7, x = pts[a], y = pts[a + 1], dx = pts[b] - x, dy = pts[b + 1] - y;
+                        const t = Math.max(0, Math.min(1, ((line[0] - x) * dx + (line[1] - y) * dy) / (dx * dx + dy * dy || 1)));
+                        const px = x + t * dx, py = y + t * dy, d = (line[0] - px) ** 2 + (line[1] - py) ** 2;
+                        if (d < best) {
+                            best = d;
+                            projected = [px, py];
+                            next = t === 1 ? k + 1 : k;
+                        }
+                        if (d === 0)
+                            break;
+                    }
+                }
+                for (let k = next; k < stop; k++)
+                    projected.push(pts[k * 7], pts[k * 7 + 1]);
+                result.set(line, Float32Array.from(projected));
+                break;
+            }
+        }
+        return result;
+    }
+    // Match genuine mouths to the visible sea/lake shore. Physical hydrology
+    // and every social calculation retain the original reaches.
+    function riversForView(P, Hy) {
+        const R = Hy.rivers, W = P.W, H = P.H;
+        if (!Hy.lakeRel)
+            return joinRiverWraps(R, Hy.riverWraps, W);
+        const seaV = (x, y) => G.Noise.coastSurface(P.elev, W, H, x, y, true), lakeV = (x, y) => G.Noise.coastSurface(Hy.lakeRel, W, H, x, y, true);
+        const seaS = (x, y) => G.Noise.coastSurface(P.elev, W, H, x, y), lakeS = (x, y) => G.Noise.surface(Hy.lakeSoft, W, H, x, y);
+        const pts = R.pts, offs = R.offs, out = [], no = [0];
+        // 显示湖面：湖岸零线以内；只在湖附近查（lakeRel 在离湖 6 格外恒为 300）
+        const wetL = (x, y) => { const i = Math.min(H - 1, Math.max(0, y | 0)) * W + (((x | 0) % W) + W) % W; return Hy.lakeRel[i] < 300 && lakeV(x, y) <= 0; };
+        const nearL = (x, y) => { if (wetL(x, y))
+            return true; for (let a = 0; a < 8; a++)
+            if (wetL(x + Math.cos(a * Math.PI / 4) * 0.3, y + Math.sin(a * Math.PI / 4) * 0.3))
+                return true; return false; };
+        // 两点是否在同一片显示湖面里：从起点在半格网格上泛洪（限窗口），碰到终点附近即为同一片
+        const sameLake = (ax, ay, bx, by) => {
+            const S = 2, Rw = 40, ox = Math.floor(ax * S) - Rw, oy = Math.floor(ay * S) - Rw, n = 2 * Rw + 1, seen = new Uint8Array(n * n), q = [];
+            let tx = bx * S - ox;
+            tx -= Math.round((tx - Rw) / (W * S)) * W * S;
+            const ty = by * S - oy;
+            const wetC = (cx, cy) => wetL((ox + cx + 0.5) / S, (oy + cy + 0.5) / S);
+            for (let dy = -1; dy <= 1; dy++)
+                for (let dx = -1; dx <= 1; dx++) {
+                    const cx = Rw + dx, cy = Rw + dy;
+                    if (!seen[cy * n + cx] && wetC(cx, cy)) {
+                        seen[cy * n + cx] = 1;
+                        q.push(cx, cy);
+                    }
+                }
+            for (let h = 0; h < q.length && h < 2 * 6000; h += 2) {
+                const cx = q[h], cy = q[h + 1];
+                if (Math.abs(cx + 0.5 - tx) <= 1.6 && Math.abs(cy + 0.5 - ty) <= 1.6)
+                    return true;
+                for (let k = 0; k < 8; k++) {
+                    const nx = cx + [1, 1, 0, -1, -1, -1, 0, 1][k], ny = cy + [0, 1, 1, 1, 0, -1, -1, -1][k];
+                    if (nx < 0 || ny < 0 || nx >= n || ny >= n || seen[ny * n + nx])
+                        continue;
+                    seen[ny * n + nx] = 1;
+                    if (wetC(nx, ny))
+                        q.push(nx, ny);
+                }
+            }
+            return false;
+        };
+        // 不该画的河段：岸上部分不到 0.4 格（湖里冒出的一截），或两端都贴着同一片湖、岸上不足 8 格（出湖又绕回同一片湖的短河）
+        const strayInWater = V => {
+            let dry = 0, len = 0;
+            for (let k = 1; k < V.length; k++) {
+                const ax = V[k - 1][0], ay = V[k - 1][1], dx = V[k][0] - ax, dy = V[k][1] - ay, L = Math.hypot(dx, dy), m = Math.max(1, Math.ceil(L / 0.2));
+                len += L;
+                for (let t = 0; t < m; t++) {
+                    const u = (t + 0.5) / m, x = ax + dx * u, y = ay + dy * u;
+                    if (!wetL(x, y) && seaV(x, y) > 0)
+                        dry += L / m;
+                }
+            }
+            const a = V[0], b = V[V.length - 1], la = nearL(a[0], a[1]), lb = nearL(b[0], b[1]);
+            if (dry < 0.4 && dry < 0.5 * len && (la || lb))
+                return true;
+            return la && lb && dry < 8 && sameLake(a[0], a[1], b[0], b[1]);
+        };
+        const root = (f, ax, ay, bx, by) => { let a = 0, b = 1; for (let it = 0; it < 24; it++) {
+            const m = (a + b) / 2;
+            if (f(ax + (bx - ax) * m, ay + (by - ay) * m) > 0)
+                a = m;
+            else
+                b = m;
+        } const t = (a + b) / 2; return [ax + (bx - ax) * t, ay + (by - ay) * t]; };
+        // 入海河段的最后几格若贴着海岸平行走、或笔直横穿一道尖岖（推演河口沿流向延伸去够格下岸线留下的），
+        // 改从第一个“离海更近”的顶点直接顺坡入海：新的最后一段朝最近的海面，且不往回流。
+        const nearestSea = (x, y, hx, hy, maxD) => {
+            let best = Infinity, hit = null;
+            const hl = Math.hypot(hx, hy) || 1;
+            for (let a = 0; a < 24; a++) {
+                const ca = Math.cos(a * Math.PI / 12), sa = Math.sin(a * Math.PI / 12);
+                if ((ca * hx + sa * hy) / hl < -0.2)
+                    continue;
+                for (let t = 0.05; t <= Math.min(maxD, best); t += 0.05)
+                    if (seaV(x + ca * t, y + sa * t) <= 0) {
+                        if (t < best) {
+                            best = t;
+                            hit = root(seaV, x + ca * (t - 0.05), y + sa * (t - 0.05), x + ca * t, y + sa * t);
+                        }
+                        break;
+                    }
+            }
+            return hit && { d: best, p: hit };
+        };
+        const mouthShortcut = V => {
+            const n = V.length, e = V[n - 1];
+            if (Math.abs(seaV(e[0], e[1])) > 3)
+                return V; // 不是入海口
+            const rest = new Float64Array(n);
+            for (let k = n - 2; k >= 0; k--)
+                rest[k] = rest[k + 1] + Math.hypot(V[k + 1][0] - V[k][0], V[k + 1][1] - V[k][1]);
+            for (let k = 1; k < n - 1; k++) {
+                if (rest[k] > 4.5 || rest[k] < 0.7)
+                    continue;
+                const x = V[k][0], y = V[k][1];
+                if (seaV(x, y) > 70)
+                    continue; // 离岸尚远
+                const s = nearestSea(x, y, V[k + 1][0] - V[k - 1][0], V[k + 1][1] - V[k - 1][1], Math.min(1.4, rest[k] * 0.5));
+                if (!s || s.d + 0.2 > rest[k] * 0.55)
+                    continue;
+                const last = e.slice();
+                last[0] = s.p[0];
+                last[1] = s.p[1];
+                const out = V.slice(0, k + 1);
+                const L = Math.hypot(last[0] - x, last[1] - y), m = Math.max(2, Math.floor(L / 0.2));
+                // 新河段：二次贝塞尔，控制点沿原流向前伸——河道从原方向圆滑转向入海口；若弯进水里则退回直线
+                const tx = V[k][0] - V[k - 1][0], ty = V[k][1] - V[k - 1][1], tl = Math.hypot(tx, ty) || 1;
+                let cx = x + tx / tl * L * 0.4, cy = y + ty / tl * L * 0.4;
+                const curve = [];
+                for (let pass = 0; pass < 2; pass++) {
+                    curve.length = 0;
+                    let wet = false;
+                    for (let j = 1; j <= m; j++) {
+                        const u = j / (m + 1), a0 = (1 - u) * (1 - u), a1 = 2 * u * (1 - u), a2 = u * u, v = last.slice();
+                        v[0] = a0 * x + a1 * cx + a2 * last[0];
+                        v[1] = a0 * y + a1 * cy + a2 * last[1];
+                        if (seaV(v[0], v[1]) <= 0)
+                            wet = true;
+                        curve.push(v);
+                    }
+                    if (!wet)
+                        break;
+                    cx = (x + last[0]) / 2;
+                    cy = (y + last[1]) / 2;
+                }
+                for (const v of curve)
+                    out.push(v);
+                out.push(last);
+                return out;
+            }
+            return V;
+        };
+        for (let r = 0; r + 1 < offs.length; r++) {
+            let V = [];
+            for (let v = offs[r]; v < offs[r + 1]; v++)
+                V.push(Array.from(pts.subarray(v * 7, v * 7 + 7)));
+            for (let pass = 0; pass < 2 && V.length >= 2; pass++) {
+                if (pass)
+                    V.reverse(); // 第二遍处理起点（出湖河段从湖岸起笔）
+                const e = V[V.length - 1], x = e[0], y = e[1];
+                // 端点已落在显示水面里（海或湖，按显示岸线判断）时一律截回岸上；否则只有推演岸线上的端点才往岸边补齐
+                const f = seaV(x, y) <= 0 ? seaV : lakeV(x, y) <= 0 ? lakeV : Math.abs(seaS(x, y)) < 1 ? seaV : Math.abs(lakeS(x, y) - 0.5) < 0.02 ? lakeV : null;
+                if (!f)
+                    continue;
+                if (f(x, y) <= 0) { // 伸进水里：沿河道往回找到最后一个岸上顶点，截在岸线上
+                    let j = V.length - 2;
+                    while (j >= 0 && f(V[j][0], V[j][1]) <= 0)
+                        j--;
+                    if (j < 0) {
+                        V = [];
+                        break;
+                    } // 整段都在水面里（湖中冒出的一截河）：不画
+                    if (V.length - j > 12)
+                        continue;
+                    const nx = V[j + 1][0], q = root(f, V[j][0], V[j][1], nx, V[j + 1][1]), last = V[j + 1].slice();
+                    last[0] = q[0];
+                    last[1] = q[1];
+                    V = V.slice(0, j + 1);
+                    V.push(last);
+                }
+                else { // 差一点到岸：沿末段流向延伸（最多 1.2 格），找不到再就近找岸线
+                    const pv = V[V.length - 2], dx = x - pv[0], dy = y - pv[1], l = Math.hypot(dx, dy) || 1;
+                    let hit = null;
+                    for (let t = 0.03; t <= 1.2; t += 0.03) {
+                        const qx = x + dx / l * t, qy = y + dy / l * t;
+                        if (f(qx, qy) <= 0) {
+                            hit = root(f, x + dx / l * (t - 0.03), y + dy / l * (t - 0.03), qx, qy);
+                            break;
+                        }
+                    }
+                    if (!hit) {
+                        let bd = Infinity;
+                        for (let a = 0; a < 16; a++) {
+                            const ca = Math.cos(a * Math.PI / 8), sa = Math.sin(a * Math.PI / 8);
+                            if (ca * dx + sa * dy < -0.2 * l)
+                                continue;
+                            for (let t = 0.03; t <= 0.8; t += 0.03)
+                                if (f(x + ca * t, y + sa * t) <= 0) {
+                                    if (t < bd) {
+                                        bd = t;
+                                        hit = root(f, x + ca * (t - 0.03), y + sa * (t - 0.03), x + ca * t, y + sa * t);
+                                    }
+                                    break;
+                                }
+                        }
+                    }
+                    if (hit) {
+                        const nv = e.slice();
+                        nv[0] = hit[0];
+                        nv[1] = hit[1];
+                        V.push(nv);
+                    }
+                }
+            }
+            if (V.length >= 2)
+                V.reverse(); // 第二遍把河段反转过一次，恢复为上游 → 下游
+            if (V.length >= 3)
+                V = mouthShortcut(V);
+            if (V.length >= 2 && strayInWater(V))
+                V = []; // 河段序号不变（分级、河名按序号取），只是不画
+            for (const v of V)
+                for (let c = 0; c < 7; c++)
+                    out.push(v[c]);
+            no.push(out.length / 7);
+        }
+        return joinRiverWraps({ ...R, pts: Float32Array.from(out), offs: Int32Array.from(no) }, Hy.riverWraps, W);
+    }
+    const SALT = { t: 0x51ed27, c: 0x2c9277, w: 0x6a09e6, s: 0x3c6ef3, d: 0x1f83d9, h: 0x5be0cd };
+    function stageConfig(cfg, k) {
+        const roll = cfg.rolls?.[k];
+        if (!(roll > 0))
+            return cfg;
+        const o = { ...cfg, seed: ((cfg.seed | 0) + Math.imul(roll | 0, 0x9e3779b1) + SALT[k]) | 0 };
+        if (k === 'c') {
+            const r = G.Noise.mulberry32(o.seed ^ 0x7f4a7c15);
+            o.tempBias = cfg.tempBias + (r() * 2 - 1) * 1.6;
+            o.moisture = cfg.moisture * (0.86 + 0.28 * r());
+        }
+        return o;
+    }
+    // The world builder and the editor use the same present-day human geography.
+    function simulateHumanHistory(P, Cl, Hy, cfg, progress, creation) {
+        const scale = creation ? (P.W / 2) / creation.W : 1;
+        const sites = rows => rows?.map(c => ({ ...c, x: c.x * scale, y: c.y * scale,
+            existing: Number.isInteger(c.sourceIndex) || Number.isInteger(c.sourceCreation) }));
+        const fixedCities = sites(creation?.cities), preserveCities = sites(creation?.cityAnchors);
+        const countryDraft = creation?.layers.country && !creation.layers.province && creation.countries?.length
+            ? { countries: creation.countries.map(c => ({ creation: c.id, name: c.name })),
+                land: creation.human.land, country: creation.human.layers.country, cities: fixedCities || [] } : null;
+        const district = k => {
+            if (!creation?.layers[k])
+                return null;
+            const W = P.W / 2, H = P.H / 2, src = creation.layers[k];
+            const layer = creation.W === W && creation.H === H ? src : Int16Array.from({ length: W * H }, (_, i) => src[Math.floor((Math.floor(i / W) + 0.5) * creation.H / H) * creation.W + Math.floor((i % W + 0.5) * creation.W / W)]);
+            const rows = creation[G.Creation.TABLE[k]].map(r => r.origin ? { ...r, origin: [r.origin[0] * scale, r.origin[1] * scale] } : r);
+            return { rows, layer };
+        };
+        const culture = district('culture'), language = district('language');
+        const { generatedProvinces, ...Cv } = G.Society.run(P, Cl, Hy, stageConfig(cfg, 's'), progress, { transportCities: fixedCities, preserveCities, countryDraft,
+            draftCultures: culture && { cultures: culture.rows, layer: culture.layer }, siteRegions: { language } });
+        if (generatedProvinces) {
+            const plan = generatedProvinces;
+            const provinces = plan.provinces.map((p, id) => ({ id, name: p.name, country: plan.countries[p.country].creation }));
+            creation = { ...creation, provinces, layers: { ...creation.layers, province: plan.province } };
+        }
+        // 世界创作底稿：玩家确认的人文设定替换人文推演的同名结果，作为历史推演的初始依据（未设置的图层照常自动生成）
+        let cfgH = cfg;
+        if (creation && G.CreationBridge) {
+            progress('人文 · 载入创作设定', 0.958);
+            const rep = G.CreationBridge.society({ P, Cl, Hy, Cv, cfg }, creation);
+            if (rep.layers.includes('country'))
+                cfgH = Object.assign({}, cfg, { countries: Math.max(1, Cv.countries.length) });
+        }
+        if (Cv.hist && cfg.rolls?.h > 0) {
+            const h0 = Cv.hist.seed;
+            Cv.hist.seedDawn = (h0 + Math.imul(cfg.rolls?.h | 0, 0x9e3779b1) + SALT.d) | 0;
+            Cv.hist.seed = (h0 + Math.imul(cfg.rolls?.h | 0, 0x9e3779b1) + SALT.h) | 0;
+        } // 历史重摇：文明兴起的先后与列国兴亡一起换
+        // 历史与现在互为因果：从文明之初自由推演到现在，终局写回现在的地图（国家、省份、文化、宗教、国界省界）
+        const Hc = G.History.core({ P, Hy, Cl, Cv, cfg: cfgH }, progress);
+        if (creation && G.CreationBridge) {
+            progress('历史 · 对账到玩家确认的现在', 0.975);
+            G.CreationBridge.reconcile({ P, Hy, Cl, Cv, cfg: cfgH }, Hc, creation);
+        }
+        progress('历史 · 写入当代疆域与聚落', 0.976);
+        G.HistoryApply.apply({ P, Hy, Cl, Cv, cfg: cfgH }, Hc);
+        if (creation && G.CreationBridge)
+            G.CreationBridge.afterApply({ P, Hy, Cl, Cv, cfg: cfgH }, creation);
+        if (G.HistoryDejure && Hc.dejure)
+            G.HistoryDejure.present({ Cv }, Hc); // 法理疆域：历史终年的最高法理头衔
+        return { Cv, Hc, generatedProvinces };
+    }
+    function generate(cfg, post, terrainRaster, creation, current, creationFull) {
+        const t0 = Date.now();
+        G.Noise.setCoastVersion(cfg.terrainInput ? 1 : cfg.terrainV); // 海岸规则随世界版本：模拟（河口、港口、城址）与显示共用；作者画定的海岸不加扭曲
+        editorNature = null;
+        boundNature = null;
+        STRIP_JOBS.clear(); // 新世界作废所有在途条带
+        // Stage codes also serve single-stage editor tools. Weight them for a complete world here.
+        const milestones = [[0, 0], [0.865, 0.15], [0.955, 0.26], [0.968, 0.36], [0.971, 0.85], [0.972, 0.88], [0.976, 0.96], [1, 1]];
+        const progress = (stage, f) => {
+            let i = 1;
+            while (i < milestones.length - 1 && f > milestones[i][0])
+                i++;
+            const [begin, a] = milestones[i - 1], [end, b] = milestones[i];
+            post({ type: 'progress', stage, f: a + (b - a) * (f - begin) / (end - begin) });
+        };
+        // 专题图单独重摇：各推演阶段可用独立的种子偏移（rolls），上游阶段不变，下游随之重算
+        const cfgAt = k => stageConfig(cfg, k);
+        const authored = creation?.buildMode === 'authored';
+        if (authored)
+            cfg = { ...cfg, authoredPresent: true };
+        let P = G.Planet.build(cfgAt('t'), progress, terrainRaster), K, Cl, Hy, terrainBase = null;
+        // 重摇原地改过地势的世界：先按种子推出程序地形与水系，再像“应用地形修改”一样叠回编辑后的高程，没编辑过的人文在新地势上重新推演
+        if (!authored && creation?.overlayTerrain && creationFull?.currentElevation) {
+            const K0 = G.Climate.simulate(P, cfgAt('c'), progress), Cl0 = G.Climate.derive(P, K0, cfgAt('c'), progress), Hy0 = G.Hydro.simulate(P, Cl0, cfgAt('t'), progress);
+            Cl0.Ts = null;
+            Cl0.Ps = null;
+            progress('地形 · 载入编辑后的地势', 0.9);
+            const fields = editorNatureFields({ cfg, physicalElev: creationFull.currentElevation, outlineLakes: creationFull.outlineLakes, basePlanet: P, baseHydro: Hy0 }, progress);
+            terrainBase = { P, Hy: Hy0 };
+            ({ P, K, Cl, Hy } = fields);
+        }
+        if (authored) {
+            const mask = creationFull?.human?.land, lakes = P.terrainImport?.lakes;
+            if (!lakes || mask?.length !== P.elev.length)
+                throw Error('按当前编辑生成需要完整的地形和水陆底稿');
+            // A saved mountain lake can have a positive bed elevation.
+            for (let i = 0; i < lakes.length; i++)
+                if (P.elev[i] > 0 && !mask[i])
+                    lakes[i] = 1;
+        }
+        if (creation) {
+            // 预览只取已完成的地形，不携带上一版的河流、人文或标注。
+            const w = Math.min(1024, P.W), h = Math.round(w * P.H / P.W), pixels = new Uint8ClampedArray(w * h * 4);
+            for (let y = 0; y < h; y++)
+                for (let x = 0; x < w; x++) {
+                    const px = Math.floor((x + 0.5) * P.W / w), py = Math.floor((y + 0.5) * P.H / h), i = py * P.W + px;
+                    const e = P.elev[i], dx = P.elev[py * P.W + (px + 1) % P.W] - P.elev[py * P.W + (px + P.W - 1) % P.W];
+                    const dy = P.elev[Math.min(P.H - 1, py + 1) * P.W + px] - P.elev[Math.max(0, py - 1) * P.W + px];
+                    const shade = Math.max(-22, Math.min(22, (-dx - dy) / 90));
+                    let c;
+                    if (e <= 0) {
+                        const t = Math.min(1, -e / 6000);
+                        c = [161 - 75 * t, 205 - 80 * t, 223 - 61 * t];
+                    }
+                    else if (e < 1200) {
+                        const t = e / 1200;
+                        c = [177 + 35 * t, 205 - 25 * t, 133 - 27 * t];
+                    }
+                    else if (e < 3500) {
+                        const t = (e - 1200) / 2300;
+                        c = [212 - 64 * t, 180 - 76 * t, 106 - 45 * t];
+                    }
+                    else {
+                        const t = Math.min(1, (e - 3500) / 2500);
+                        c = [148 + 94 * t, 104 + 136 * t, 61 + 172 * t];
+                    }
+                    const o = (y * w + x) * 4;
+                    pixels[o] = c[0] + shade;
+                    pixels[o + 1] = c[1] + shade;
+                    pixels[o + 2] = c[2] + shade;
+                    pixels[o + 3] = 255;
+                }
+            post({ type: 'terrainPreview', width: w, height: h, pixels }, [pixels.buffer]);
+        }
+        if (!K) {
+            K = G.Climate.simulate(P, cfgAt('c'), progress);
+            Cl = G.Climate.derive(P, K, cfgAt('c'), progress);
+            Hy = G.Hydro.simulate(P, Cl, cfgAt('t'), progress);
+        }
+        let nextWorld = { P, K, Cl, Hy, cfg }, provincePlan;
+        if (terrainBase)
+            nextWorld.terrainBase = terrainBase;
+        if (authored) {
+            progress('地图 · 载入当前编辑', 0.976);
+            const geography = G.Society.run(P, Cl, Hy, cfgAt('s'), progress, { geographyOnly: true, authored: true });
+            nextWorld = G.CreationCurrent.fromDraft(nextWorld, creationFull, geography);
+            refreshAuthored(nextWorld);
+        }
+        else {
+            const { Cv, Hc, generatedProvinces } = simulateHumanHistory(P, Cl, Hy, cfg, progress, creation);
+            if (!creation || (!Object.keys(creation.layers || {}).length && !creation.cities && !creation.cityAnchors && !creation.roads && !creation.waterways)) {
+                generatedSocieties.set(P, { Cl, Hy, key: humanConfigKey(cfg), Cv });
+            }
+            populationDensityScale(Cv);
+            nextWorld = { ...nextWorld, Cv, Hc };
+            provincePlan = generatedProvinces;
+        }
+        Cl.Ts = null;
+        Cl.Ps = null; // 释放全分辨率四季场
+        Hy.riversView = riversForView(P, Hy); // 显示用河道（端点贴显示岸线），推演已用完原河道
+        nextWorld.generationMs = Date.now() - t0;
+        if (!authored && creation && creationFull)
+            nextWorld = G.CreationFinalize.apply(nextWorld, creation, creationFull, !!creation.recomputeAutoHuman, provincePlan);
+        if (current)
+            nextWorld = prepareCurrentWorld(nextWorld, current, progress);
+        else if (!authored && creation && creationFull)
+            refreshCurrentTopics(nextWorld);
+        progress('地图 · 准备图层与渲染', 0.99);
+        publishWorld(nextWorld, post, 'ready');
+    }
+    function climateLegend(Cl) {
+        const koppenUsed = new Set(), biomeUsed = new Set();
+        for (let i = 0; i < Cl.koppen.length; i++) {
+            if (Cl.koppen[i] !== 255)
+                koppenUsed.add(Cl.koppen[i]);
+            if (Cl.biome[i] !== 255)
+                biomeUsed.add(Cl.biome[i]);
+        }
+        return { koppenUsed: [...koppenUsed].sort((a, b) => a - b), biomeUsed: [...biomeUsed].sort((a, b) => a - b) };
+    }
+    function publishWorld(nextWorld, post, type, id, renderer) {
+        const { P, K, Cl, Hy, Cv, cfg } = nextWorld, nextRenderer = renderer || G.Render.create(nextWorld);
+        // 35 层等高线（档界按平方递增，低地加密；每 6 层一条计曲线，与原 23 层的计曲线同位）+ 海深线的档位
+        const landLevels = G.Render.contourLevels(P.maxE || 6000);
+        const pal = {};
+        for (const k in nextRenderer.pal)
+            pal[k] = Array.from(nextRenderer.pal[k]);
+        // 板块边界：格边连成折线并平滑（buildPaths 无守卫，随 ready 一起发）
+        const plateLines = P.bSegs.map(a => {
+            const key = (x, y) => Math.round((x % P.W) * 4) * 100000 + Math.round(y * 4);
+            const adj = new Map(), segs = [];
+            for (let k = 0; k < a.length; k += 4) {
+                const s = segs.length;
+                segs.push([a[k], a[k + 1], a[k + 2], a[k + 3]]);
+                for (const kk of [key(a[k], a[k + 1]), key(a[k + 2], a[k + 3])]) {
+                    if (!adj.has(kk))
+                        adj.set(kk, []);
+                    adj.get(kk).push(s);
+                }
+            }
+            const used = new Uint8Array(segs.length), out = [];
+            for (let s0 = 0; s0 < segs.length; s0++) {
+                if (used[s0])
+                    continue;
+                used[s0] = 1;
+                const walk = (x, y) => { const pts = []; for (;;) {
+                    const l = adj.get(key(x, y));
+                    let nx = -1;
+                    for (const s of l)
+                        if (!used[s]) {
+                            nx = s;
+                            break;
+                        }
+                    if (nx < 0)
+                        break;
+                    used[nx] = 1;
+                    const g = segs[nx];
+                    if (key(g[0], g[1]) === key(x, y)) {
+                        x = g[2];
+                        y = g[3];
+                    }
+                    else {
+                        x = g[0];
+                        y = g[1];
+                    }
+                    pts.push([x, y]);
+                } return pts; };
+                const g = segs[s0];
+                let pts = walk(g[0], g[1]).reverse().concat([[g[0], g[1]], [g[2], g[3]]], walk(g[2], g[3]));
+                for (let i = 1; i < pts.length; i++) {
+                    const dx = pts[i][0] - pts[i - 1][0];
+                    if (Math.abs(dx) > P.W / 2)
+                        pts[i][0] -= Math.round(dx / P.W) * P.W;
+                }
+                if (pts.length > 6)
+                    pts = pts.filter((p, k) => k % 3 === 0 || k === pts.length - 1);
+                for (let it = 0; it < 3; it++) {
+                    const np = [pts[0]];
+                    for (let k = 0; k < pts.length - 1; k++) {
+                        const p = pts[k], q = pts[k + 1];
+                        np.push([p[0] * 0.75 + q[0] * 0.25, p[1] * 0.75 + q[1] * 0.25], [p[0] * 0.25 + q[0] * 0.75, p[1] * 0.25 + q[1] * 0.75]);
+                    }
+                    np.push(pts[pts.length - 1]);
+                    pts = np;
+                }
+                out.push(Float32Array.from(pts.flat()));
+            }
+            return out;
+        });
+        const info = {
+            ms: nextWorld.generationMs, maxE: P.maxE, minE: P.minE, polar: P.polar, newWorld: P.newWorld,
+            hE: K.hE, fE: K.fE, plates: P.plates.length,
+            terrain: cfg.terrainInput && P.terrainImport ? { sourceHash: P.terrainImport.sourceHash, intervention: P.terrainImport.intervention, elevationSource: P.terrainImport.elevationSource } : null,
+            hasHistory: !!nextWorld.Hc, terrainEdited: !!(nextWorld.historySource || nextWorld.terrainBase),
+            geologyStatus: P.terrainImport?.geology || 'generated', lakeLandShare: Hy.lakeLandShare
+        };
+        const laneViews = riverLaneViews(Hy, Cv.roads.river);
+        const showLane = line => laneViews.get(line) || line;
+        const roads = laneViews.size ? { ...Cv.roads, river: Cv.roads.river.map(showLane), riverTrunk: Cv.roads.riverTrunk.map(showLane) } : Cv.roads;
+        // 地图先就绪：栅格瓦片不依赖覆盖层，越早发 ready 越早开始渲染
+        post({
+            type, id, W: P.W, H: P.H, info, stats: Cv.stats, pal,
+            species: Cv.speciesLibraries.map(s => ({ ...s, name: s.label })), forts: Cv.forts,
+            rivers: Hy.riversView || Hy.rivers, qth: Hy.qth, basinCount: Hy.basinCount, contourLevels: landLevels,
+            plateSegs: plateLines, plateMarks: P.bMarks, plates: Cv.plates,
+            cities: Cv.cities, countries: Cv.countries, provinces: Cv.provinces, cultures: Cv.cultures, languages: Cv.languages, religions: Cv.religions, heritage: Cv.heritage || [], dejure: Cv.dejureTitles || [], dejureKings: Cv.dejureKing ? Cv.dejureKing.names : [],
+            tribes: Cv.tribes, jimis: Cv.jimis, riverNames: Cv.riverNames, bridges: Cv.bridges,
+            smallLakes: Hy.smallLakes,
+            deltas: Hy.deltas.map(dl => ({ x: dl.x, y: dl.y, size: dl.size, q: dl.q })),
+            labels: Cv.labels, symbols: Cv.symbols, roads,
+            travel: G.Navigation.travelProfile(Cv.era, cfg),
+            ...climateLegend(Cl),
+            decl: K.decl
+        });
+        // 所有准备及消息复制成功后才切换世界；失败时页面和线程仍指向旧世界。
+        world = nextWorld;
+        R = nextRenderer;
+        roadNet = null;
+        draftTerrain = null;
+        editorNature = null;
+        boundNature = null;
+        terrainPreviews.clear();
+        STRIP_JOBS.clear();
+        OVERLAY_TASKS.length = 0;
+        OVERLAY_DATA = null;
+        overlayPost = null;
+        // —— 覆盖层后台补算：等高线、气象场、国界省界、专题注记，分块推进 ——
+        const D = OVERLAY_DATA = {};
+        overlayPost = post;
+        // 等高线（半分辨率，逐两层分块；湖面取湖水位，湖内不画等高线）
+        const eC = Float32Array.from(P.elev);
+        for (let i = 0; i < eC.length; i++)
+            if (Hy.lake[i])
+                eC[i] = Math.max(1, Hy.filled[i]);
+        const eH = P.downsample(eC, P.W, P.H, P.W / 2, P.H / 2);
+        const allLv = [-5000, -3000, -1000, -200].concat(landLevels);
+        D.contours = [];
+        for (let i = 0; i < allLv.length; i += 2) {
+            const lv = allLv.slice(i, i + 2);
+            OVERLAY_TASKS.push(() => {
+                const cs = contours(eH, P.W / 2, P.H / 2, lv, 2).map(c => ({ level: c.level, pts: c.pts, k: landLevels.indexOf(c.level) + 1 }));
+                D.contours.push(...clipCoast(cs, P.elev, P.W, P.H, 0.3)); // 全图级只用半分辨率线，粗步长足够
+            });
+        }
+        weatherOverlays(K, P.W, D, fn => OVERLAY_TASKS.push(fn));
+        // 国界与省界（逐类）
+        const cw = Cv.W, chh = Cv.H, st = Cv.country, pv = Cv.province, nm = Cv.nominal;
+        const cF = Cv.countryF, pF = Cv.provinceF, FW2 = P.W, iceAt = f => { const y = (f / FW2) | 0, x = f - y * FW2; return Cv.ice[(y >> 1) * cw + (x >> 1)]; };
+        D.borders = {};
+        // 国界、边疆线、省界：取自政区填色同一组界线曲线（edges.js，与历史时间线同一套算法），线与填色严丝合缝
+        OVERLAY_TASKS.push(() => {
+            const POL = R.political && R.political();
+            if (!POL) {
+                D.borders.country = boundaryLines(cF, P.W, P.H, (a, b) => a !== b && a >= 0 && b >= 0, 1, true);
+                D.borders.frontier = boundaryLines(cF, P.W, P.H, (a, b, i, j) => a !== b && (a >= 0) !== (b >= 0) && a > -2 && b > -2 && !iceAt(i) && !iceAt(j), 1, true);
+                D.borders.province = boundaryLines(pF, P.W, P.H, (a, b, i, j) => a !== b && a >= 0 && b >= 0 && cF[i] === cF[j], 1, true);
+                return;
+            }
+            const C = POL.C, cOf = m => m >= 0 ? POL.topicOf(m) : -1, country = [], frontier = [], province = [];
+            const soft = k => k >= 0 && Cv.countries[k] && Cv.countries[k].gradKm > 0; // 疆界松散的国家：与历史时间线一样，彼此之间、与部族之地之间不画硬线
+            for (let k = 0; k < C.A.length; k++) {
+                const a = C.A[k], b = C.B[k], ca = cOf(a), cb = cOf(b), o0 = C.off[k], o1 = C.off[k + 1];
+                if (ca >= 0 && cb >= 0) {
+                    if (ca !== cb) {
+                        if (!(soft(ca) && soft(cb)))
+                            country.push(C.pts.slice(o0, o1));
+                    }
+                    else if (a < 2000000 && b < 2000000)
+                        province.push(C.pts.slice(o0, o1));
+                    continue;
+                }
+                if ((ca >= 0) === (cb >= 0) || a === -4 || b === -4 || soft(ca) || soft(cb))
+                    continue;
+                const m = o0 + (((o1 - o0) >> 2) << 1), x = Math.floor(C.pts[m]), y = Math.min(P.H - 1, Math.max(0, Math.floor(C.pts[m + 1])));
+                if (!iceAt(y * FW2 + ((x % FW2) + FW2) % FW2))
+                    frontier.push(C.pts.slice(o0, o1));
+            }
+            Object.assign(D.borders, { country, frontier, province });
+        });
+        if (Cv.dejureF)
+            OVERLAY_TASKS.push(() => {
+                const dF = Cv.dejureF; // 法理疆界：头衔之间实线，法理与无法理之地之间虚线
+                D.borders.dejure = boundaryLines(dF, P.W, P.H, (a, b) => a !== b && a >= 0 && b >= 0, 1, true);
+                D.borders.dejureEdge = boundaryLines(dF, P.W, P.H, (a, b, i, j) => a !== b && (a >= 0) !== (b >= 0) && a > -2 && b > -2 && !iceAt(i) && !iceAt(j), 1, true);
+            });
+        if (Cv.dejureRootF)
+            OVERLAY_TASKS.push(() => { D.borders.dejureRoot = boundaryLines(Cv.dejureRootF, P.W, P.H, (a, b) => a !== b && a >= 0 && b >= 0, 1, true); });
+        OVERLAY_TASKS.push(() => { D.borders.claim = boundaryLines(nm, cw, chh, (a, b, i, j) => a !== b && Cv.land[i] && Cv.land[j] && (st[i] < 0 || st[j] < 0) && (a >= 0 || b >= 0), 2); });
+        // 专题注记（逐类）
+        const Z = D.zones = {};
+        topicZones(P, Cl, Hy, Cv, Cv.riverNames, Z, fn => OVERLAY_TASKS.push(fn));
+        scheduleOverlays();
+        // 全精度 35 层等高线已改由栅格按设色地表逐像素描出（render.js），不再补算矢量线
+        setTimeout(() => G.Noise.coastElev(1, 50, P.elev, P.W, P.H, 1, P.H / 2), 0); // 预热海岸距离场
+    }
+    // ---------- 球体自然地表：反照率 / 液态水遮罩 / 地形法线（供用户版球体着色器） ----------
+    // 综合地图的符号场：每格高程、起伏（5×5 窗口内高差）、群系、植被覆盖、到水边的距离与标记位，主线程据此摆放山、林、草、沙符号
+    function compoFields(fields) {
+        const { P, Cl, Hy, Cv } = fields, W = P.W, H = P.H, N = W * H, E = Hy.dispElev || P.elev;
+        const ev = new Int16Array(N), rg = new Uint8Array(N), bi = new Uint8Array(N), vg = new Uint8Array(N), fl = new Uint8Array(N), sd = new Uint8Array(N);
+        for (let i = 0; i < N; i++) {
+            ev[i] = Math.max(-32000, Math.min(32000, Math.round(E[i])));
+            bi[i] = Cl.biome[i];
+            vg[i] = Math.max(0, Math.min(255, Math.round(Cl.veg[i])));
+        }
+        // 起伏：可分离的最大 / 最小滤波（半径 2 格，经向环绕）
+        const R = 2, mx = new Float32Array(N), mn = new Float32Array(N);
+        for (let y = 0; y < H; y++)
+            for (let x = 0; x < W; x++) {
+                let a = -1e9, b = 1e9;
+                for (let k = -R; k <= R; k++) {
+                    const v = Math.max(0, E[y * W + ((x + k) % W + W) % W]);
+                    if (v > a)
+                        a = v;
+                    if (v < b)
+                        b = v;
+                }
+                mx[y * W + x] = a;
+                mn[y * W + x] = b;
+            }
+        for (let y = 0; y < H; y++)
+            for (let x = 0; x < W; x++) {
+                let a = -1e9, b = 1e9;
+                for (let k = -R; k <= R; k++) {
+                    const yy = Math.min(H - 1, Math.max(0, y + k)), j = yy * W + x;
+                    if (mx[j] > a)
+                        a = mx[j];
+                    if (mn[j] < b)
+                        b = mn[j];
+                }
+                rg[y * W + x] = Math.min(255, Math.round((a - b) / 16));
+            }
+        // 到水边（海或湖）的距离：两遍倒角距离变换，单位 1/16 格
+        const D = new Float32Array(N), INF = 1e6;
+        for (let i = 0; i < N; i++) {
+            const water = P.elev[i] <= 0 || Hy.lake[i];
+            D[i] = water ? 0 : INF;
+            if (water)
+                fl[i] |= 1;
+            if (Hy.lake[i])
+                fl[i] |= 8;
+            if ((Hy.wetSoft && Hy.wetSoft[i] > 0.42) || (Hy.deltaSoft && Hy.deltaSoft[i] > 0.42))
+                fl[i] |= 2;
+            if (Cl.snow[i] === 2 || Cl.snow[i] === 4)
+                fl[i] |= 4;
+        }
+        const pass = (fw) => {
+            for (let yy = 0; yy < H; yy++) {
+                const y = fw ? yy : H - 1 - yy;
+                for (let xx = 0; xx < W; xx++) {
+                    const x = fw ? xx : W - 1 - xx, i = y * W + x;
+                    if (!D[i])
+                        continue;
+                    let v = D[i];
+                    const dx = fw ? -1 : 1, yp = y - (fw ? 1 : -1);
+                    v = Math.min(v, D[y * W + ((x + dx + W) % W)] + 1);
+                    if (yp >= 0 && yp < H) {
+                        v = Math.min(v, D[yp * W + x] + 1, D[yp * W + ((x - 1 + W) % W)] + 1.4142, D[yp * W + ((x + 1) % W)] + 1.4142);
+                    }
+                    D[i] = v;
+                }
+            }
+        };
+        pass(true);
+        pass(false);
+        pass(true);
+        for (let i = 0; i < N; i++)
+            sd[i] = Math.min(255, Math.round(D[i] * 16));
+        // 到驿道 / 官道（含铁路）的距离：山与林在道路两侧让出一条路廊，路像是画进地形里的
+        const rd = new Uint8Array(N), RD = new Float32Array(N).fill(1e6), Rv = Cv.roads || {};
+        for (const key of ['trunk', 'regional', 'rail'])
+            for (const l of Rv[key] || [])
+                for (let k = 0; k + 3 < l.length; k += 2) {
+                    const ax = l[k], ay = l[k + 1];
+                    let bx = l[k + 2];
+                    const by = l[k + 3];
+                    bx -= Math.round((bx - ax) / W) * W;
+                    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) * 3));
+                    for (let t = 0; t <= n; t++) {
+                        const x = ax + (bx - ax) * t / n, y = ay + (by - ay) * t / n, yi = Math.floor(y);
+                        if (yi < 0 || yi >= H)
+                            continue;
+                        RD[yi * W + ((Math.floor(x) % W) + W) % W] = 0;
+                    }
+                }
+        const pass2 = (fw) => {
+            for (let yy = 0; yy < H; yy++) {
+                const y = fw ? yy : H - 1 - yy;
+                for (let xx = 0; xx < W; xx++) {
+                    const x = fw ? xx : W - 1 - xx, i = y * W + x;
+                    if (!RD[i])
+                        continue;
+                    let v = RD[i];
+                    const dx = fw ? -1 : 1, yp = y - (fw ? 1 : -1);
+                    v = Math.min(v, RD[y * W + ((x + dx + W) % W)] + 1);
+                    if (yp >= 0 && yp < H) {
+                        v = Math.min(v, RD[yp * W + x] + 1, RD[yp * W + ((x - 1 + W) % W)] + 1.4142, RD[yp * W + ((x + 1) % W)] + 1.4142);
+                    }
+                    RD[i] = v;
+                }
+            }
+        };
+        pass2(true);
+        pass2(false);
+        pass2(true);
+        for (let i = 0; i < N; i++)
+            rd[i] = Math.min(255, Math.round(RD[i] * 16));
+        return { W, H, ev, rg, bi, vg, fl, sd, rd };
+    }
+    function globeAssets(w, h) {
+        const { P, Cl, Hy } = world, W = P.W, H = P.H, N = W * H, e = P.elev;
+        const albedo = new Uint8ClampedArray(w * h * 4), water = new Uint8ClampedArray(w * h * 4), relief = new Uint8ClampedArray(w * h * 4);
+        const BIO = [[236, 240, 243], [138, 136, 112], [58, 86, 56], [146, 152, 92], [78, 118, 60], [44, 92, 52], [134, 132, 84], [184, 162, 122], [210, 180, 132], [162, 152, 92], [92, 124, 54], [40, 88, 40], [142, 130, 118]];
+        const SNOW = [0, 0.45, 1, 0.3, 1];
+        // 1) 每格地表色（含高山裸岩、积雪），只在陆地上做加权模糊：群系来自较粗的气候网格，直接取格会出现方块
+        let C = new Float32Array(N * 3), Wt = new Float32Array(N);
+        for (let i = 0; i < N; i++) {
+            if (e[i] <= 0 || Hy.lake[i])
+                continue;
+            const bi = Cl.biome[i] === 255 ? 3 : Cl.biome[i], c = BIO[bi];
+            let r = c[0], g = c[1], b = c[2];
+            if (e[i] > 2200 && bi !== 0) {
+                const t = Math.min(1, (e[i] - 2200) / 2600) * 0.6;
+                r += (128 - r) * t;
+                g += (120 - g) * t;
+                b += (112 - b) * t;
+            }
+            C[i * 3] = r;
+            C[i * 3 + 1] = g;
+            C[i * 3 + 2] = b;
+            Wt[i] = 1;
+        }
+        const blur = (S, ch, R) => {
+            const O = new Float32Array(S.length), T = new Float32Array(S.length);
+            for (let y = 0; y < H; y++)
+                for (let c = 0; c < ch; c++) {
+                    let acc = 0;
+                    for (let k = -R; k <= R; k++)
+                        acc += S[(y * W + ((k % W) + W) % W) * ch + c];
+                    for (let x = 0; x < W; x++) {
+                        T[(y * W + x) * ch + c] = acc;
+                        acc += S[(y * W + (x + R + 1) % W) * ch + c] - S[(y * W + ((x - R) % W + W) % W) * ch + c];
+                    }
+                }
+            for (let x = 0; x < W; x++)
+                for (let c = 0; c < ch; c++) {
+                    let acc = 0;
+                    for (let k = -R; k <= R; k++)
+                        acc += T[(Math.min(H - 1, Math.max(0, k)) * W + x) * ch + c];
+                    for (let y = 0; y < H; y++) {
+                        O[(y * W + x) * ch + c] = acc;
+                        acc += T[(Math.min(H - 1, y + R + 1) * W + x) * ch + c] - T[(Math.max(0, y - R) * W + x) * ch + c];
+                    }
+                }
+            return O;
+        };
+        const RB = Math.max(2, Math.round(W / 700));
+        for (let it = 0; it < 2; it++) {
+            C = blur(C, 3, RB);
+            Wt = blur(Wt, 1, RB);
+        }
+        const snowF = new Float32Array(N);
+        for (let i = 0; i < N; i++)
+            snowF[i] = SNOW[Cl.snow[i]] || 0;
+        const snowB = blur(blur(snowF, 1, 2), 1, 2);
+        const kS = 1 / 25 / 25;
+        const depthB = blur(blur(Float32Array.from(e, v => Math.min(0, v)), 1, 3), 1, 3);
+        const kD = 1 / 49 / 49;
+        const lakeF = blur(Float32Array.from(Hy.lake), 1, 1).map(v => v / 9);
+        const bil = (A, x, y, ch = 1, c = 0) => {
+            let sx = x - 0.5, sy = Math.min(H - 1.001, Math.max(0, y - 0.5));
+            sx = ((sx % W) + W) % W;
+            const x0 = sx | 0, tx = sx - x0, x1 = x0 + 1 === W ? 0 : x0 + 1, y0 = sy | 0, ty = sy - y0, y1 = Math.min(H - 1, y0 + 1);
+            return (A[(y0 * W + x0) * ch + c] * (1 - tx) + A[(y0 * W + x1) * ch + c] * tx) * (1 - ty) + (A[(y1 * W + x0) * ch + c] * (1 - tx) + A[(y1 * W + x1) * ch + c] * tx) * ty;
+        };
+        const n2 = G.Noise.simplex2(world.cfg.seed + 5150), R = world.cfg.radius * 1000, dyM = Math.PI * R / H;
+        const sx = W / w, sy = H / h;
+        for (let py = 0; py < h; py++) {
+            const gy = (py + 0.5) * sy, lat = (90 - gy / H * 180) * Math.PI / 180, dxM = Math.max(0.05, Math.cos(lat)) * 2 * Math.PI * R / W;
+            for (let px = 0; px < w; px++) {
+                const gx = (px + 0.5) * sx, o = (py * w + px) * 4;
+                // 轻微的域扭曲让群系过渡呈有机形状
+                const wx = gx + n2(gx * 0.11, gy * 0.11) * 0.9, wy = gy + n2(gy * 0.11 + 40, gx * 0.11) * 0.9;
+                const h0 = bil(e, gx, gy), lk = bil(lakeF, gx, gy) >= 0.5, isWater = h0 <= 0 || lk;
+                const sn = bil(snowB, gx, gy) * kS;
+                let r, g, b;
+                if (isWater) {
+                    const d = lk ? 900 : Math.max(-h0 * 0.35, -bil(depthB, gx, gy) * kD), t = Math.min(1, d / 4500); // 湖泊与外海同一水色（按深水处理）
+                    r = 46 - 34 * t;
+                    g = 112 - 70 * t;
+                    b = 142 - 62 * t;
+                    if (d < 160) {
+                        const s = 1 - d / 160;
+                        r += 18 * s;
+                        g += 34 * s;
+                        b += 22 * s;
+                    }
+                    if (sn > 0.55) {
+                        const a = Math.min(1, (sn - 0.55) / 0.3);
+                        r += (226 - r) * a;
+                        g += (233 - g) * a;
+                        b += (240 - b) * a;
+                    }
+                }
+                else {
+                    const wt = Math.max(1e-6, bil(Wt, wx, wy));
+                    // 多尺度颗粒：大片植被疏密 + 中尺度斑块 + 细颗粒，避免“平涂色块”
+                    const nz = n2(gx * 0.35, gy * 0.35) * 0.07 + n2(gx * 1.6, gy * 1.6) * 0.05 + n2(gx * 5.3, gy * 5.3) * 0.035 + n2(gx * 13, gy * 13) * 0.02;
+                    r = bil(C, wx, wy, 3, 0) / wt * (1 + nz);
+                    g = bil(C, wx, wy, 3, 1) / wt * (1 + nz * 1.1);
+                    b = bil(C, wx, wy, 3, 2) / wt * (1 + nz);
+                    // 坡度裸岩与高海拔碎石：陡坡露出岩石色，高山更灰
+                    const sl = Math.hypot((bil(e, gx + 0.5, gy) - bil(e, gx - 0.5, gy)) / dxM, (bil(e, gx, gy - 0.5) - bil(e, gx, gy + 0.5)) / dyM);
+                    const rock = Math.min(0.75, Math.max(0, (sl - 0.012) * 18) + Math.max(0, (h0 - 2600) / 3000));
+                    if (rock > 0) {
+                        const rr2 = 122 + 18 * n2(gx * 4, gy * 4);
+                        r += (rr2 - r) * rock;
+                        g += (rr2 - 8 - g) * rock;
+                        b += (rr2 - 16 - b) * rock;
+                    }
+                    if (sn > 0.05) {
+                        const a = Math.min(0.95, sn * 1.05);
+                        r += (240 - r) * a;
+                        g += (243 - g) * a;
+                        b += (246 - b) * a;
+                    }
+                }
+                albedo[o] = r;
+                albedo[o + 1] = g;
+                albedo[o + 2] = b;
+                albedo[o + 3] = 255;
+                const wv = isWater && sn < 0.85 ? 255 : 0;
+                water[o] = water[o + 1] = water[o + 2] = wv;
+                water[o + 3] = 255;
+                if (isWater) {
+                    relief[o] = 128;
+                    relief[o + 1] = 128;
+                    relief[o + 2] = 255;
+                    relief[o + 3] = 255;
+                    continue;
+                }
+                const ex = (Math.max(0, bil(e, gx + 0.6, gy)) - Math.max(0, bil(e, gx - 0.6, gy))) / (1.2 * dxM), ey = (Math.max(0, bil(e, gx, gy - 0.6)) - Math.max(0, bil(e, gx, gy + 0.6))) / (1.2 * dyM);
+                let tx = -ex * 12, ty = -ey * 12, tz = 1;
+                const l = Math.hypot(tx, ty, tz);
+                tx /= l;
+                ty /= l;
+                tz /= l;
+                relief[o] = Math.round(tx * 127 + 128);
+                relief[o + 1] = Math.round(ty * 127 + 128);
+                relief[o + 2] = Math.round(tz * 127 + 128);
+                relief[o + 3] = 255;
+            }
+        }
+        return { albedo, water, relief };
+    }
+    function basinOutlet(P, Hy, cell) {
+        const shown = Hy.basinOutlets[Hy.basinId[cell] - 1];
+        if (shown)
+            return shown;
+        const markedLakes = P.editedLakes || P.terrainImport?.lakes;
+        for (let steps = 0; steps < Hy.down.length; steps++) {
+            const next = Hy.down[cell];
+            if (next < 0)
+                return { cell, kind: Hy.lake[cell] ? 'lake' : 'inland' };
+            if (P.elev[next] <= 0 && !markedLakes?.[next])
+                return { cell, kind: 'ocean' };
+            cell = next;
+        }
+        return null;
+    }
+    function probe(gx, gy, season, fields = world, wantBasin = false) {
+        const { P, Cl, Hy, Cv, K } = fields;
+        const W = P.W, H = P.H;
+        gx = ((gx % W) + W) % W;
+        if (gy < 0 || gy >= H)
+            return null;
+        const fi = (gy | 0) * W + (gx | 0);
+        const vi = Math.min(Cv.H - 1, (gy / 2) | 0) * Cv.W + Math.min(Cv.W - 1, (gx / 2) | 0);
+        const ci = Math.min(P.cH - 1, (gy / H * P.cH) | 0) * P.cW + Math.min(P.cW - 1, (gx / W * P.cW) | 0);
+        const bed = P.elev[fi], lake = !!Hy.lake[fi], land = bed > 0 && !lake;
+        const e = lake ? Math.max(0, Hy.lakeLv?.[fi] ?? Hy.dispElev[fi]) : bed;
+        const lakeDepth = lake ? Math.max(0, bed <= 0 ? -bed : e - (bed + (Hy.lakeBedShift?.get(fi) || 0))) : null;
+        const outlet = wantBasin && (land || lake) ? basinOutlet(P, Hy, fi) : null;
+        const k = Cv.countryF ? Cv.countryF[fi] : Cv.country[vi], pr = Cv.provinceF ? Cv.provinceF[fi] : Cv.province[vi];
+        const human = fields.Hc?.Pol.human, snapshot = human?.snapshots.at(-1), region = fields.Hc ? Math.max(0, fields.Hc.regionF[fi]) : 0;
+        const govDays = G.HistoryAdministration.presentValue(fields, fi, vi, true);
+        const gov = G.HistoryAdministration.presentValue(fields, fi, vi, false);
+        const groups = [];
+        if (land && region)
+            for (let p = snapshot.offsets[region]; p < snapshot.offsets[region + 1]; p++) {
+                const culture = snapshot.culture[p];
+                const religion = snapshot.religion[p], source = world.historyCv || Cv;
+                groups.push({ species: snapshot.species[p], culture, cultureName: culture <= -2 ? world.Hc.D.ancient[-2 - culture].name : source.cultures[culture]?.name || null, religion, religionName: source.religions[religion]?.name || null, population: snapshot.population[p] });
+            }
+        const economy = human?.economy;
+        return {
+            human: snapshot ? { region, year: snapshot.year, calculatedThroughYear: snapshot.calculatedThroughYear, groups, economy: land && region ? {
+                    demand: economy.foodDemand[region], available: economy.foodAvailable[region],
+                    production: economy.foodProduction[region], imported: economy.foodImport[region], exported: economy.foodExport[region],
+                    hoursPerFoodYear: economy.unitCost[region], guards: economy.guards[region], afterFort: economy.foodAfterFort[region]
+                } : null } : null,
+            lat: 90 - gy / H * 180, lon: gx / W * 360 - 180, elev: Math.round(e), land, lake, lakeDepth: lake ? Math.round(lakeDepth) : null,
+            tann: Cl.Tann[fi], pann: Cl.Pann[fi], koppen: Cl.koppen[fi], biome: Cl.biome[fi],
+            ...G.Render.seasonalSample(P, Hy, K, gx, gy, season), pres: K.Pr[season][ci],
+            wind: [K.U[season][ci], K.V[season][ci]],
+            plate: P.plate[ci], basin: Hy.basinId[fi], flow: land ? Hy.q[fi] : 0,
+            basinOutlet: outlet ? { kind: outlet.kind, lat: 90 - (Math.floor(outlet.cell / W) + 0.5) / H * 180,
+                lon: (outlet.cell % W + 0.5) / W * 360 - 180 } : null,
+            country: k, province: pr, dejure: Cv.dejureF ? Cv.dejureF[fi] : -1, dejureRoot: Cv.dejureRootF ? Cv.dejureRootF[fi] : -1, dejureKing: Cv.dejureKing && region ? Cv.dejureKing.of[region] : -1, culture: Cv.cultureF ? Cv.cultureF[fi] : Cv.culture[vi], language: Cv.languageF ? Cv.languageF[fi] : Cv.language[vi], religion: Cv.religionF ? Cv.religionF[fi] : Cv.religion[vi], nominal: Cv.nominal[vi],
+            gov: gov / 255, govDays, tribe: Cv.tribe[vi], jimi: Cv.jimi ? Cv.jimi[vi] : -1, pop: Cv.popDensity[vi], agri: Cv.agri[vi], hab: Cv.hab[vi], snow: Cl.snow[fi], frost: Cl.frost[fi], veg: land && Cl.veg ? Cl.veg[fi] / 255 : -1
+        };
+    }
+    // ---------- 地图与人物共用的道路、渡运及越野导航 ----------
+    let roadNet = null;
+    function roadRoute(points, mode, year) {
+        if (year != null) {
+            if (!world.history)
+                throw Error('请先载入该世界已有历史。');
+            const navigate = G.Navigation.historyRouter(world.historySource || world);
+            if (points.length !== 2)
+                throw Error('历史旅程需要起点与终点。');
+            const place = p => ({ kind: p.city == null ? 'rural' : 'city', id: p.city, x: p.x, y: p.y });
+            return navigate(place(points[0]), place(points[1]), year, mode);
+        }
+        if (!roadNet)
+            roadNet = G.Navigation.buildNetwork(world);
+        return G.Navigation.route(roadNet, points, mode);
+    }
+    // ---------- 城市生成器：只读世界输入（town-input-v1），由城市 Worker 生成街区 ----------
+    // ---------- 渐进瓦片：先发预览帧（关闭缩放细节，快数倍），再按横条带补全细节 ----------
+    // 条带之间会让出控制权：取消的请求不再继续算，悬浮查询等消息也能及时处理
+    const STRIP_JOBS = new Map(); // id -> job
+    let stripTimer = 0;
+    const STRIP_ROWS = 64;
+    function scheduleStrips() { if (!stripTimer)
+        stripTimer = setTimeout(runStrips, 0); }
+    function runStrips() {
+        stripTimer = 0;
+        const job = STRIP_JOBS.values().next().value;
+        if (!job)
+            return;
+        STRIP_JOBS.delete(job.id);
+        try {
+            if (!job.previewed) {
+                job.previewed = true;
+                const buf = job.renderer.render(Object.assign({}, job.req, { preview: true }));
+                const mask = buf.surfaceMask;
+                job.post({ type: 'frame', id: job.id, req: job.req, buf, mask, preview: true }, mask ? [buf.buffer, mask.buffer] : [buf.buffer]);
+                STRIP_JOBS.set(job.id, job); // 预览已发，排到队尾继续细节条带
+            }
+            else {
+                const pad = job.req.pad || 0, s = job.req.s;
+                const n = Math.min(STRIP_ROWS, job.req.h - job.row);
+                let buf = job.renderer.render(Object.assign({}, job.req, { h: n + 2 * pad, y0: job.req.y0 + (job.row - pad) * s })); // 条带自带 pad 圈（render 会再向外扩一圈）提供接缝上下文，裁剪后与整幅逐位一致
+                let mask = buf.surfaceMask;
+                if (pad) { // render 返回的已是裁剪后（req.w 宽）的图，pad 圈落在首尾各 pad 行；取中间内容行
+                    const w2 = job.req.w, c2 = new Uint8ClampedArray(w2 * n * 4);
+                    for (let r = 0; r < n; r++)
+                        c2.set(buf.subarray((r + pad) * w2 * 4, (r + pad + 1) * w2 * 4), r * w2 * 4);
+                    if (mask) {
+                        const m2 = new Uint8ClampedArray(w2 * n * 4);
+                        for (let r = 0; r < n; r++)
+                            m2.set(mask.subarray((r + pad) * w2 * 4, (r + pad + 1) * w2 * 4), r * w2 * 4);
+                        mask = m2;
+                    }
+                    buf = c2;
+                }
+                job.post({ type: 'strip', id: job.id, y: job.row, h: n, buf, mask }, mask ? [buf.buffer, mask.buffer] : [buf.buffer]);
+                job.row += n;
+                if (job.row < job.req.h)
+                    STRIP_JOBS.set(job.id, job);
+                else
+                    job.post({ type: 'stripEnd', id: job.id });
+            }
+        }
+        catch (err) {
+            job.post({ type: 'error', id: job.id, requestType: 'render', message: String(err && err.stack || err) });
+        }
+        if (STRIP_JOBS.size)
+            scheduleStrips();
+    }
+    // ---------- 生成后的覆盖层（等高线 / 风场 / 洋流 / 等压线 / 国界省界 / 专题注记）----------
+    // 世界一建好就发 ready 让地图开始渲染，覆盖层拆成小块任务在后台分时推进：
+    // 每个任务之间让出控制权，且瓦片渲染（STRIP_JOBS）优先，全部完成后一次送达主线程
+    let OVERLAY_DATA = null, overlayPost = null;
+    const OVERLAY_TASKS = [];
+    let overlayTimer = 0;
+    function scheduleOverlays() { if (!overlayTimer && overlayPost)
+        overlayTimer = setTimeout(runOverlay, 0); }
+    function runOverlay() {
+        overlayTimer = 0;
+        if (!overlayPost)
+            return;
+        if (STRIP_JOBS.size) {
+            overlayTimer = setTimeout(runOverlay, 20);
+            return;
+        } // 瓦片优先，忙时稍后再来
+        if (!OVERLAY_TASKS.length) { // 全部完成：一次送达
+            const p = overlayPost, data = OVERLAY_DATA;
+            OVERLAY_DATA = null;
+            overlayPost = null;
+            if (p && data)
+                p({ type: 'overlays', data });
+            return;
+        }
+        try {
+            OVERLAY_TASKS.shift()();
+        }
+        catch (err) {
+            OVERLAY_TASKS.length = 0;
+            const p = overlayPost;
+            OVERLAY_DATA = null;
+            overlayPost = null;
+            if (p)
+                p({ type: 'error', message: String(err && err.stack || err) });
+            return;
+        }
+        scheduleOverlays();
+    }
+    // 历史军报可能很大；页面确认收到一批后再发下一批，避免一次克隆整份军报。
+    const historyJobs = new Map(), HISTORY_BATCH = 64;
+    function sendHistoryBatch(id, post) {
+        const job = historyJobs.get(id);
+        if (!job)
+            return;
+        while (job.field < job.fields.length) {
+            const key = job.fields[job.field], items = job.military[key];
+            if (job.offset >= items.length) {
+                job.field++;
+                job.offset = 0;
+                continue;
+            }
+            const data = items.slice(job.offset, job.offset + HISTORY_BATCH);
+            job.offset += data.length;
+            post({ type: 'historyChunk', id, key, data });
+            return;
+        }
+        historyJobs.delete(id);
+        post({ type: 'history', id, done: true });
+    }
+    // ---------- 世界创作台的推演服务（不改动当前世界） ----------
+    const half = (A, W, H) => {
+        const w = W >> 1, hh = H >> 1, o = new Float32Array(w * hh);
+        for (let y = 0; y < hh; y++)
+            for (let x = 0; x < w; x++) {
+                const a = A[2 * y * W + 2 * x], b = A[2 * y * W + 2 * x + 1], c = A[(2 * y + 1) * W + 2 * x], d = A[(2 * y + 1) * W + 2 * x + 1];
+                o[y * w + x] = (a + b + c + d) / 4;
+            }
+        return o;
+    };
+    const geographicPotential = new WeakMap();
+    function geographicFields(fields, cfg, progress) {
+        const key = humanConfigKey(cfg), cached = geographicPotential.get(fields.Cl);
+        if (cached?.key === key)
+            return cached.values;
+        const values = G.Society.run(fields.P, fields.Cl, fields.Hy, stageConfig(cfg, 's'), progress, { geographyOnly: true });
+        geographicPotential.set(fields.Cl, { key, values });
+        return values;
+    }
+    function currentCell(cv, city) {
+        return Math.max(0, Math.min(cv.H - 1, Math.floor(city.y / 2))) * cv.W +
+            ((Math.floor(city.x / 2) % cv.W) + cv.W) % cv.W;
+    }
+    // The recorded census already contains the original urban inhabitants.
+    // Remove only the difference at their original location, then put urban
+    // additions at today's actual site. Restart this calculation from history
+    // every time, including when restoring or reverting a saved edit.
+    function currentPopulation(world, base, geography) {
+        const cv = world.Cv, h = base.hist, R = world.Hc.R, delta = new Map();
+        function add(city, sign) {
+            if (!city.pop || city.tier === 'site')
+                return;
+            const i = currentCell(cv, city);
+            delta.set(i, (delta.get(i) || 0) + sign * city.pop);
+        }
+        for (const city of base.cities)
+            add(city, -1);
+        for (const city of cv.cities)
+            add(city, 1);
+        for (const [i, n] of delta)
+            if (!n)
+                delta.delete(i);
+        if (!delta.size && !geography) {
+            cv.popDensity = base.popDensity;
+            cv.populationDensitySmoothed = base.populationDensitySmoothed;
+            for (const key of Object.keys(base.stats))
+                if (key === 'population' || key.startsWith('populationDensity'))
+                    cv.stats[key] = base.stats[key];
+            return false;
+        }
+        const current = geography || h, regions = R.regionOf;
+        let additions = 0, removals = 0;
+        for (const n of delta.values()) {
+            if (n > 0)
+                additions += n;
+            else
+                removals -= n;
+        }
+        let remaining = Math.max(0, base.stats.population - removals);
+        cv.popDensity = geography ? new Float32Array(h.N) : base.popDensity.slice();
+        if (geography || removals) {
+            const totals = new Float64Array(R.nR + 1), census = world.Hc.Pol.human.snapshots.at(-1);
+            for (let r = 1; r <= R.nR; r++)
+                for (let j = census.offsets[r]; j < census.offsets[r + 1]; j++)
+                    totals[r] += census.population[j];
+            for (const [i, n] of delta)
+                if (n < 0 && regions[i])
+                    totals[regions[i]] = Math.max(0, totals[regions[i]] + n);
+            const weight = geography ? new Float64Array(R.nR + 1) : R.weight;
+            if (geography)
+                for (let i = 0; i < h.N; i++)
+                    if (regions[i] && current.land[i] && !current.ice[i])
+                        weight[regions[i]] += current.weight[i];
+            G.HistoryApply.distributePopulation(cv, { ...h, weight: current.weight, area: current.area }, { ...R, weight }, totals);
+            let distributed = 0;
+            for (let i = 0; i < h.N; i++) {
+                if (!current.land[i] || current.ice[i])
+                    cv.popDensity[i] = 0;
+                distributed += cv.popDensity[i] * current.area[Math.floor(i / h.W)];
+            }
+            if (!distributed)
+                remaining = 0;
+            const factor = distributed ? remaining / distributed : 0;
+            for (let i = 0; i < h.N; i++)
+                cv.popDensity[i] *= factor;
+        }
+        // Editor cities occupy the fine dry mask. A real coastal settlement may
+        // fall in a population cell whose sampled center lies offshore.
+        const settledCoasts = new Set();
+        for (const [i, n] of delta)
+            if (n > 0) {
+                cv.popDensity[i] += n / current.area[Math.floor(i / h.W)];
+                if (!current.land[i] || current.ice[i])
+                    settledCoasts.add(i);
+            }
+        cv.stats.population = Math.round(remaining + additions);
+        populationDensityScale(cv, settledCoasts);
+        return true;
+    }
+    function refreshAdministration(world, base, geography, affected, changedCells) {
+        const cv = world.Cv, h = base.hist || world.authoredGeography, current = geography || h, { N, W, cellKm } = h;
+        const D = G.HistoryAdministration, budget = cv.admin.response;
+        const tier = new Uint8Array(N), legs = new Map(), walk = new Float32Array(N), road = new Float32Array(N);
+        const cell = (x, y) => currentCell(cv, { x, y });
+        function trace(line, visit) {
+            let km = 0;
+            for (let i = 2; i < line.length; i += 2) {
+                let dx = line[i] - line[i - 2];
+                dx -= Math.round(dx / (W * 2)) * W * 2;
+                const dy = line[i + 1] - line[i - 1], n = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy))));
+                const row = Math.max(0, Math.min(h.H - 1, Math.floor((line[i - 1] + line[i + 1]) / 4)));
+                km += Math.hypot(dx * h.cosL[row], dy) * cellKm / 2;
+                if (visit)
+                    for (let j = 0; j <= n; j++)
+                        visit(cell(line[i - 2] + dx * j / n, line[i - 1] + dy * j / n));
+            }
+            return km;
+        }
+        for (const [k, v] of [['local', 1], ['regional', 2], ['trunk', 3]])
+            for (const line of cv.roads[k])
+                trace(line, i => { tier[i] = Math.max(tier[i], v); });
+        cv.roads.sea.forEach((line, i) => {
+            const s = cv.roadSources?.sea?.[i];
+            if (!s || s.needsRebuild || s.cityA == null || s.cityB == null)
+                return;
+            const a = cv.cities[s.cityA], b = cv.cities[s.cityB];
+            if (!a || !b)
+                return;
+            const x = currentCell(cv, a), y = currentCell(cv, b), days = trace(line) / cv.admin.sea;
+            for (const [from, to] of [[x, y], [y, x]]) {
+                if (!legs.has(from))
+                    legs.set(from, []);
+                legs.get(from).push([to, days]);
+            }
+        });
+        const days = cv.govDays = base.govDays.slice(), gov = cv.gov = base.gov.slice(), distance = new Float64Array(N).fill(Infinity);
+        const queue = new G.HistoryRegions.Heap(1024);
+        for (let i = 0; i < N; i++) {
+            const p = cv.province[i];
+            if (!geography && !affected.has(p) && !changedCells[i])
+                continue;
+            gov[i] = 0;
+            days[i] = Infinity;
+            if (!current.land[i] || current.ice[i] || p < 0 || cv.provinces[p]?.country !== cv.country[i])
+                continue;
+            const edge = { km: 1, rough: 4 * current.eN[i] + 20 * current.slopeN[i] };
+            walk[i] = D.landDays(edge, cv.admin, false);
+            road[i] = D.landDays(edge, cv.admin, true);
+        }
+        const seatCells = [], sites = new Map(cv.cities.filter(c => c.tier === 'site').map(c => [c.baseIndex, c]));
+        for (const p of affected) {
+            const provincial = cv.provinces[p];
+            let seat = cv.cities[provincial.seat];
+            if (!seat) {
+                const site = sites.get(base.provinces[provincial.baseIndex]?.seat);
+                if (!site)
+                    continue;
+                const x = (Math.floor(site.x) % world.P.W + world.P.W) % world.P.W, f = Math.floor(site.y) * world.P.W + x;
+                if (cv.provinceF[f] !== p)
+                    continue;
+                seat = site;
+            }
+            const i = currentCell(cv, seat);
+            seatCells.push(i);
+            if (cv.province[i] === p && current.land[i] && !current.ice[i]) {
+                distance[i] = 0;
+                queue.push(i, 0);
+                continue;
+            }
+            // A fine-grid promontory or small island can contain the seat although
+            // the coarse center falls offshore. Connect only across its actual land.
+            const y0 = Math.floor(i / W), FW = world.P.W;
+            for (let k = 0; k < 8; k++) {
+                const j = h.NB[i * 8 + k];
+                if (j < 0 || !walk[j] || cv.province[j] !== p)
+                    continue;
+                let dx = (j % W + .5) - seat.x / 2;
+                dx -= Math.round(dx / W) * W;
+                const dy = (Math.floor(j / W) + .5) - seat.y / 2;
+                const steps = Math.max(1, Math.ceil(4 * Math.max(Math.abs(dx), Math.abs(dy))));
+                let inside = true;
+                for (let n = 0; n <= steps; n++) {
+                    const x = (Math.floor(seat.x + 2 * dx * n / steps) % FW + FW) % FW, y = Math.floor(seat.y + 2 * dy * n / steps);
+                    if (cv.provinceF[y * FW + x] !== p) {
+                        inside = false;
+                        break;
+                    }
+                }
+                const cost = Math.hypot(dx * h.cosL[y0], dy) * cellKm * walk[j];
+                if (inside && cost <= budget && cost < distance[j]) {
+                    distance[j] = cost;
+                    queue.push(j, cost);
+                }
+            }
+        }
+        function relax(i, j, d) {
+            if (j < 0 || !current.land[j] || current.ice[j] || cv.country[j] !== cv.country[i] || cv.province[j] !== cv.province[i] || d > budget || d >= distance[j])
+                return;
+            distance[j] = d;
+            queue.push(j, d);
+        }
+        while (queue.n) {
+            const i = queue.pop(), d = queue.top;
+            if (d !== distance[i])
+                continue;
+            gov[i] = D.control(d, budget);
+            days[i] = d;
+            const cos = h.cosL[Math.floor(i / W)];
+            for (let k = 0; k < 8; k++) {
+                const j = h.NB[i * 8 + k];
+                if (j < 0)
+                    continue;
+                const len = cellKm * (k === 1 || k === 6 ? 1 : k === 3 || k === 4 ? cos : Math.hypot(1, cos));
+                const costs = tier[i] && tier[j] ? road : walk;
+                relax(i, j, d + len * .5 * (costs[i] + costs[j]));
+            }
+            for (const [j, days] of legs.get(i) || [])
+                relax(i, j, d + days);
+        }
+        for (const i of seatCells) {
+            gov[i] = 255;
+            days[i] = 0;
+        }
+        cv.roadTier = tier;
+    }
+    function refreshAuthored(world) {
+        const cv = world.Cv, geo = world.potential, metrics = world.authoredGeography;
+        for (const key of ['agri', 'hab', 'land', 'ice', 'oceanCoast'])
+            cv[key] = geo[key];
+        cv.popDensity = new Float32Array(metrics.N);
+        let population = 0, landArea = 0, freeLand = 0, inhabited = 0, independent = 0;
+        cv.countries.forEach(c => c.pop = 0);
+        const settled = new Set();
+        for (const city of cv.cities) {
+            const n = city.pop || 0, i = currentCell(cv, city);
+            if (n) {
+                settled.add(i);
+                cv.popDensity[i] += n / metrics.area[Math.floor(i / cv.W)];
+                population += n;
+            }
+            if (city.country >= 0)
+                cv.countries[city.country].pop += n;
+        }
+        const { P, Hy } = world;
+        for (let y = 0; y < P.H; y++) {
+            const area = 2 * Math.PI * metrics.R ** 2 / P.W * (Math.sin((.5 - y / P.H) * Math.PI) - Math.sin((.5 - (y + 1) / P.H) * Math.PI));
+            let dry = 0, free = 0;
+            for (let x = 0; x < P.W; x++) {
+                const i = y * P.W + x;
+                if (P.elev[i] > 0 && !Hy.lake[i]) {
+                    dry++;
+                    if (cv.countryF[i] < 0)
+                        free++;
+                }
+            }
+            landArea += area * dry;
+            freeLand += area * free;
+        }
+        for (const i of settled) {
+            const area = metrics.area[Math.floor(i / cv.W)];
+            inhabited += area;
+            if (cv.country[i] < 0)
+                independent += area;
+        }
+        for (const [field, rows] of [[cv.countryF, cv.countries], [cv.provinceF, cv.provinces]]) {
+            if (!rows.length)
+                continue;
+            G.Borders.anchors(field, world.P.W, rows.length).forEach((a, i) => {
+                if (a) {
+                    rows[i].lx = a.x;
+                    rows[i].ly = a.y;
+                    rows[i].lsize = a.size;
+                }
+                else {
+                    delete rows[i].lx;
+                    delete rows[i].ly;
+                    delete rows[i].lsize;
+                }
+            });
+        }
+        Object.assign(cv.stats, { population, popRange: [population, population], supportRange: geo.supportRange, landArea: Math.round(landArea),
+            tribalShare: freeLand / Math.max(1, landArea), independentInhabitedShare: independent / Math.max(1, inhabited),
+            cultures: cv.cultures.length, languages: cv.languages.length, religions: cv.religions.length,
+            roads: cv.roads.trunk.length + cv.roads.regional.length + cv.roads.local.length, seaRoutes: cv.roads.sea.length });
+        populationDensityScale(cv, settled, metrics.area);
+        refreshAdministration(world, cv, geo, new Set(cv.provinces.keys()));
+    }
+    function refreshCurrentTopics(world) {
+        const cv = world.Cv, base = world.historyCv;
+        if (!base)
+            return;
+        const geography = world.potential, h = base.hist;
+        if (geography)
+            for (const k of ['agri', 'hab', 'land', 'ice', 'oceanCoast'])
+                cv[k] = geography[k];
+        const populationChanged = currentPopulation(world, base, geography);
+        const affected = new Set(), changedCells = new Uint8Array(h.N);
+        const currentIndices = (rows, size) => {
+            const indices = new Int32Array(size).fill(-1);
+            rows.forEach((row, i) => { const k = row.baseIndex; if (Number.isInteger(k) && k >= 0 && indices[k] === -1)
+                indices[k] = i; });
+            return indices;
+        };
+        const oldToCountry = currentIndices(cv.countries, base.countries.length), oldToProvince = currentIndices(cv.provinces, base.provinces.length);
+        let countriesChanged = cv.countries.length !== base.countries.length;
+        for (let i = 0; i < cv.countryF.length; i++) {
+            const a = cv.countryF[i], b = base.countryF[i], p = cv.provinceF[i], q = base.provinceF[i];
+            const moved = b >= 0 ? oldToCountry[b] < 0 || oldToCountry[b] !== a : a !== b;
+            const provinceMoved = q >= 0 ? oldToProvince[q] < 0 || oldToProvince[q] !== p : p !== q;
+            if (moved)
+                countriesChanged = true;
+            if (moved || provinceMoved) {
+                const y = Math.floor(i / world.P.W), x = i - y * world.P.W;
+                changedCells[(y >> 1) * cv.W + (x >> 1)] |= moved ? 2 : 1;
+                if (p >= 0)
+                    affected.add(p);
+                if (q >= 0 && oldToProvince[q] >= 0)
+                    affected.add(oldToProvince[q]);
+            }
+        }
+        // Preserve recorded claims and coarse administration away from edited
+        // fine pixels. A new majority projection can differ along the old border.
+        for (let i = 0; i < h.N; i++) {
+            if (!changedCells[i]) {
+                const k = base.country[i], p = base.province[i];
+                cv.country[i] = k < 0 ? k : oldToCountry[k];
+                cv.province[i] = p < 0 ? p : oldToProvince[p];
+            }
+            if (!(changedCells[i] & 2)) {
+                const k = base.nominal[i];
+                cv.nominal[i] = k < 0 ? k : oldToCountry[k];
+            }
+        }
+        const roadsChanged = ['local', 'regional', 'trunk', 'sea'].some(k => cv.roads[k].length !== base.roads[k].length || cv.roads[k].some((line, i) => !equalRaster(line, base.roads[k][i])));
+        function movedPort(id) {
+            const city = cv.cities[id], previous = city && base.cities[city.baseIndex];
+            return city && (!previous || previous.x !== city.x || previous.y !== city.y);
+        }
+        const portsChanged = cv.roadSources?.sea?.some(s => s.needsRebuild || movedPort(s.cityA) || movedPort(s.cityB));
+        const presentCities = new Map(cv.cities.map(c => [c.baseIndex, c]));
+        cv.provinces.forEach((p, i) => {
+            const s = cv.cities[p.seat], old = base.provinces[p.baseIndex], before = base.cities[old?.seat];
+            // The historical engine can anchor a district at a site that isn't an
+            // editable city. Preserve its recorded governance on an untouched import.
+            const origin = presentCities.get(old?.seat);
+            const recordedOnly = !s && origin?.tier === 'site' && before && origin.x === before.x && origin.y === before.y;
+            const seatChanged = !recordedOnly && (s?.baseIndex !== (before ? old.seat : undefined) || s && before && currentCell(cv, s) !== currentCell(base, before));
+            if (geography || roadsChanged || portsChanged || !old || seatChanged)
+                affected.add(i);
+        });
+        cv.recalculatedProvinces = affected.size ? affected : null;
+        if (affected.size || countriesChanged || geography || roadsChanged)
+            refreshAdministration(world, base, geography, affected, changedCells);
+        else {
+            cv.govDays = base.govDays;
+            cv.gov = base.gov;
+            cv.roadTier = base.roadTier;
+        }
+        if (countriesChanged || populationChanged || geography) {
+            const area = new Float64Array(cv.countries.length), pop = new Float64Array(area.length), R = h.R, FW = world.P.W, FH = world.P.H;
+            for (let y = 0; y < FH; y++) {
+                const km = 2 * Math.PI * R * R / FW * (Math.sin((.5 - y / FH) * Math.PI) - Math.sin((.5 - (y + 1) / FH) * Math.PI));
+                for (let x = 0; x < FW; x++) {
+                    const k = cv.countryF[y * FW + x];
+                    if (k < 0)
+                        continue;
+                    area[k] += km;
+                    pop[k] += cv.popDensity[(y >> 1) * cv.W + (x >> 1)] * km;
+                }
+            }
+            cv.countries.forEach((c, i) => { c.area = Math.round(area[i]); c.pop = Math.round(pop[i]); });
+        }
+        else
+            for (const c of cv.countries) {
+                const old = base.countries[c.baseIndex];
+                if (old) {
+                    c.area = old.area;
+                    c.pop = old.pop;
+                }
+            }
+        if (!roadsChanged && !geography)
+            cv.bridges = base.bridges;
+        const domain = geography?.domain || h.domain, recount = countriesChanged || geography || populationChanged;
+        let claim = 0, tribal = 0, inhabited = 0, independent = 0;
+        if (recount)
+            for (let i = 0; i < h.N; i++)
+                if (domain[i]) {
+                    const a = h.area[Math.floor(i / h.W)], free = cv.country[i] < 0;
+                    claim += a;
+                    if (free)
+                        tribal += a;
+                    if (cv.popDensity[i] > 0) {
+                        inhabited += a;
+                        if (free)
+                            independent += a;
+                    }
+                }
+        for (const key of ['cultures', 'languages', 'religions'])
+            cv.stats[key] = cv[key].length === base[key].length ? base.stats[key] : cv[key].length;
+        Object.assign(cv.stats, {
+            roads: roadsChanged ? cv.roads.trunk.length + cv.roads.regional.length + cv.roads.local.length : base.stats.roads,
+            seaRoutes: roadsChanged ? cv.roads.sea.length : base.stats.seaRoutes, bridges: cv.bridges.length,
+            landArea: geography ? Math.round(claim) : base.stats.landArea, tribalShare: recount ? tribal / Math.max(1, claim) : base.stats.tribalShare,
+            independentInhabitedShare: recount ? independent / Math.max(1, inhabited) : base.stats.independentInhabitedShare
+        });
+    }
+    // A stem's numerical index belongs to one drainage network. Keep historical names
+    // at surviving outlets instead of assigning them to unrelated newly indexed rivers.
+    function updatedRiverNames(original, Hy) {
+        const old = original.Hy.rivers, rv = Hy.rivers, W = original.P.W;
+        const outlet = (network, stem) => {
+            const k = (network.offs[stem.r[0] + 1] - 1) * 7;
+            return [network.pts[k], network.pts[k + 1]];
+        };
+        const cells = new Map(), taken = new Set(), span = 4, nx = Math.ceil(W / span);
+        const key = (x, y) => y * nx + (x % nx + nx) % nx;
+        for (const [i, st] of rv.stems.entries()) {
+            const [x, y] = outlet(rv, st), k = key(Math.floor(x / span), Math.floor(y / span));
+            if (!cells.has(k))
+                cells.set(k, []);
+            cells.get(k).push({ i, x, y });
+        }
+        return original.Cv.riverNames.map(rn => {
+            const prior = old.stems[rn.stem], [x, y] = prior ? outlet(old, prior) : [rn.x, rn.y];
+            let target = -1, best = span * span;
+            const cx = Math.floor(x / span), cy = Math.floor(y / span);
+            for (let yy = cy - 1; yy <= cy + 1; yy++)
+                for (let xx = cx - 1; xx <= cx + 1; xx++) {
+                    for (const p of cells.get(key(xx, yy)) || []) {
+                        if (taken.has(p.i) || rv.stems[p.i].mouth !== (prior?.mouth || 'ocean'))
+                            continue;
+                        let dx = p.x - x;
+                        dx -= Math.round(dx / W) * W;
+                        const dist = dx * dx + (p.y - y) * (p.y - y);
+                        if (dist < best) {
+                            best = dist;
+                            target = p.i;
+                        }
+                    }
+                }
+            if (target < 0)
+                return { ...rn, offRiver: true, stem: undefined };
+            taken.add(target);
+            const st = rv.stems[target];
+            let [ax, ay] = outlet(rv, st);
+            if (rn.minor) {
+                let mid = Math.floor(st.r.reduce((n, r) => n + rv.offs[r + 1] - rv.offs[r], 0) / 2);
+                for (let j = st.r.length - 1; j >= 0; j--) {
+                    const r = st.r[j], n = rv.offs[r + 1] - rv.offs[r];
+                    if (mid < n) {
+                        const k = (rv.offs[r] + mid) * 7;
+                        ax = rv.pts[k];
+                        ay = rv.pts[k + 1];
+                        break;
+                    }
+                    mid -= n;
+                }
+            }
+            return { ...rn, stem: target, x: ax, y: ay, tier: st.tier, km: st.km };
+        });
+    }
+    function prepareCurrentWorld(base, input, progress = () => { }) {
+        const elev = input.currentElevation;
+        let physical = base;
+        if (elev && (!(elev instanceof Float32Array) || elev.length !== base.P.W * base.P.H || input.W * 2 !== base.P.W || input.H * 2 !== base.P.H || input.seed !== base.cfg.seed))
+            throw Error('当前地图与地形草稿不一致');
+        if (elev && (!equalRaster(elev, base.P.elev) || input.outlineLakes && !equalRaster(input.outlineLakes, base.P.outlineLakes || base.Hy.lake))) {
+            // Replay against the original hydrology, including lake edits, exactly as when first applied.
+            const original = base.historySource || base, ground = base.terrainBase || original; // terrainBase：重摇过的编辑世界，地势改动始终相对程序原图
+            const fields = editorNatureFields({ cfg: base.cfg, physicalElev: elev, outlineLakes: input.outlineLakes, basePlanet: ground.P, baseHydro: ground.Hy }, progress);
+            fields.Hy.riversView ||= riversForView(fields.P, fields.Hy);
+            const potential = geographicFields(fields, base.cfg, progress);
+            physical = { ...base, ...fields, potential, historySource: original };
+        }
+        const land = Uint8Array.from(physical.P.elev, (z, i) => +(z > 0 && !physical.Hy.lake[i]));
+        const next = G.CreationCurrent.prepare(physical, { ...input, human: { ...input.human, land } });
+        if (physical !== base)
+            next.Cv.riverNames = updatedRiverNames(physical.historySource, physical.Hy);
+        if (next.authoredGeography)
+            refreshAuthored(next);
+        else
+            refreshCurrentTopics(next);
+        return next;
+    }
+    function creationLakePreview(m, post) {
+        const C = G.Creation, source = m.base && world, W = m.doc.W * 2, H = m.doc.H * 2;
+        if (m.base && (!source || source.P.W !== W || source.P.H !== H || m.doc.seed !== source.cfg.seed))
+            throw Error('当前地图与湖泊草稿不一致');
+        const base = source && { ...m.base, full: source.P.elev, fullW: W, fullH: H, lakes: source.Hy.lake, display: source.Hy.dispElev };
+        const { elev } = base ? C.composite(m.doc, base) : C.fullRaster(m.doc);
+        const outline = !!(m.hasLakeOutline || m.doc.generatedLakes);
+        const marked = outline ? C.outlineLakes(m.doc, elev, base) : base ? G.TerrainImport.editedLakes(elev, W, H, base.full, base.lakes) : G.TerrainImport.inlandLakes(elev, W, H);
+        brushLakes = null;
+        if (!marked.some(Boolean) && !base?.lakes.some(Boolean)) {
+            post({ type: m.type, id: m.id, data: null });
+            return;
+        }
+        const origin = base && { before: base.full, lake: base.lakes, surface: base.display || base.full, bedShift: source.Hy.lakeBedShift };
+        const projection = G.Hydro.authoredLakePreview(elev, W, H, marked, origin, outline);
+        const { lake, surface, lakeRel, lakeNear, lakeLv } = projection;
+        G.Hydro.bindLakeGeometry(lakeRel);
+        // Drawn lakes use the full depth ramp at every scale, as in the published map.
+        const depth = G.Render.lakeDepth(lake, source?.Hy.lakeSize, W, H, marked);
+        let bounds = null;
+        if (base) {
+            let left = W, top = H, right = -1, bottom = -1;
+            for (let i = 0; i < lake.length; i++)
+                if (lake[i] !== base.lakes[i] || lake[i] && surface[i] !== base.display[i]) {
+                    const x = i % W, y = (i / W) | 0;
+                    left = Math.min(left, x);
+                    right = Math.max(right, x);
+                    top = Math.min(top, y);
+                    bottom = Math.max(bottom, y);
+                }
+            if (right >= left)
+                bounds = [(left - 4) / 2, (top - 4) / 2, (right + 5) / 2, (bottom + 5) / 2];
+            brushLakes = { base: world, key: m.id, lake, surface, rel: lakeRel, lakeNear, lakeLv, depth, outlineLakes: outline ? marked : null };
+        }
+        const data = { key: m.id, lake, surface, lakeRel, lakeNear, lakeLv, depth, bounds };
+        post({ type: m.type, id: m.id, data }, base ? [] : [...new Set([lake.buffer, surface.buffer, lakeRel.buffer, lakeNear.buffer, lakeLv.buffer, depth.buffer])]);
+    }
+    function creationRebuildTerrain(m, post) {
+        const d = m.doc, C = G.Creation;
+        if (!m.base) {
+            const { elev } = C.fullRaster(d), lakes = d.generatedLakes && C.outlineLakes(d, elev);
+            const land = lakes ? Uint8Array.from(elev, (z, i) => +(z > 0 && !lakes[i])) : Uint8Array.from(elev, z => +(z > 0));
+            post({ type: m.type, id: m.id, data: { elev, land } }, [elev.buffer, land.buffer]);
+            return;
+        }
+        const old = world?.P;
+        if (!old || old.W !== d.W * 2 || old.H !== d.H * 2 || m.base.T.length !== d.terrain.length || d.seed !== world.cfg.seed)
+            throw new Error('当前地图与地形草稿不一致，请重新打开编辑器。');
+        const { W, H } = old;
+        const cached = terrainPreviews.get(m.key);
+        const original = world.historySource || world, ground = world.terrainBase || original;
+        const progress = (stage, f) => post({ type: 'creationProgress', id: m.id, stage, f });
+        let fields = cached?.base === world ? cached.fields : null;
+        if (!fields) {
+            const base = { ...m.base, full: old.elev, fullW: W, fullH: H, lakes: world.Hy.lake, display: world.Hy.dispElev };
+            const physicalElev = C.composite(d, base).elev;
+            const outlineLakes = (m.hasLakeOutline || d.generatedLakes) ? C.outlineLakes(d, physicalElev, base) : undefined;
+            fields = editorNatureFields({ cfg: world.cfg, physicalElev, outlineLakes, basePlanet: ground.P, baseHydro: ground.Hy }, progress);
+        }
+        const { P: { elev }, Hy } = fields;
+        const land = Uint8Array.from(elev, (e, i) => +(e > 0 && !Hy.lake[i]));
+        if (m.forApply) {
+            draftTerrain = cached || { key: m.id, base: world, fields };
+            post({ type: m.type, id: m.id, data: { key: draftTerrain.key, elev, land, outlineLakes: fields.P.outlineLakes } }, [land.buffer]);
+            return;
+        }
+        Hy.riversView ||= riversForView(fields.P, Hy);
+        const riverNames = updatedRiverNames(original, Hy);
+        const Cv = { ...world.Cv, ...geographicFields(fields, world.cfg, progress), riverNames,
+            countryF: Int32Array.from(world.Cv.countryF, (id, i) => land[i] ? (id === -2 ? -3 : id) : -2) };
+        const previewWorld = { ...world, ...fields, Cv }, renderer = G.Render.create(previewWorld);
+        const sea = clipCoast(contours(half(elev, W, H), W / 2, H / 2, [-5000, -3000, -1000, -200], 2), elev, W, H, 0.3).map(c => c.pts);
+        const overlays = { zones: {} };
+        weatherOverlays(fields.K, W, overlays, fn => fn());
+        topicZones(fields.P, fields.Cl, Hy, Cv, riverNames, overlays.zones, fn => fn(), true);
+        draftTerrain = { key: m.id, renderer, base: world, fields, previewWorld };
+        terrainPreviews.set(m.id, draftTerrain);
+        post({ type: m.type, id: m.id, data: { key: m.id, elev: Hy.dispElev || elev, land, sea, smallLakes: Hy.smallLakes,
+                rivers: Hy.riversView, qth: Hy.qth, riverNames, basinCount: Hy.basinCount, basinPalette: renderer.pal.basin, ...climateLegend(fields.Cl), ...overlays } }, [land.buffer]);
+    }
+    // 保留生成或导入的原始物理格，编辑用的粗格从该高程派生。
+    function creationTerrain(m, post) {
+        const progress = (stage, f) => post({ type: 'creationProgress', id: m.id, stage, f });
+        const P = G.Planet.build(stageConfig(m.cfg, 't'), progress, m.terrainRaster);
+        const data = { full: P.elev, fullW: P.W, fullH: P.H };
+        const buffers = [data.full.buffer];
+        if (P.terrainImport?.lakes) {
+            data.lakes = P.terrainImport.lakes;
+            buffers.push(data.lakes.buffer);
+        }
+        post({ type: m.type, id: m.id, data }, buffers);
+    }
+    // 自然预演：按玩家的地形跑真实的气候与水文——河流、湖泊、年均温、年降水、生态群系都由计算得出
+    function creationNature(m, post) {
+        const progress = (stage, f) => post({ type: 'creationProgress', id: m.id, stage, f });
+        const preview = terrainPreviews.get(m.previewKey) || (draftTerrain?.key === m.previewKey ? draftTerrain : null);
+        if (m.previewKey && (preview?.base !== world || natureConfigKey(m.cfg) !== natureConfigKey(world.cfg)))
+            throw Error('地形预览已更新');
+        const fields = requestedNature(m, progress, preview?.fields), { P, Cl, Hy } = fields;
+        const { W, H } = P, rv = joinRiverWraps(Hy.rivers, Hy.riverWraps, W);
+        const land = Uint8Array.from(P.elev, (z, i) => +(z > 0 && !Hy.lake[i]));
+        const potential = geographicFields(fields, m.cfg, progress);
+        const data = { W, H, land, rivers: { pts: rv.pts, offs: rv.offs, qth: Hy.qth, tiers: rv.tiers },
+            tann: Cl.Tann, pann: Cl.Pann, biome: Cl.biome, lake: Hy.lake, lakeSurface: Hy.dispElev,
+            seatScores: G.Society.provinceSeatScores({ ...potential, pot: potential.agri }) };
+        post({ type: 'creationNature', id: m.id, data });
+    }
+    // 把当前世界导入创作台：地形与人文结果作为“自动生成”的底稿，玩家可以继续修改
+    function creationExport(m, post) {
+        if (!world) {
+            post({ type: 'creationExport', id: m.id, data: null });
+            return;
+        }
+        const data = m.elevOnly ? { W: world.P.W >> 1, H: world.P.H >> 1, seed: world.cfg.seed, radius: world.cfg.radius } : exportHuman(world.P, world.Cv, world.cfg, world.Hy);
+        // 编辑时的底图细节：整幅原分辨率高程。改动按“原高程 + 改动量”叠加，没改的地方与地图逐格一致，改过的地方保留原有起伏细节
+        data.full = Float32Array.from(world.P.elev);
+        data.fullW = world.P.W;
+        data.fullH = world.P.H;
+        const buffers = [data.full.buffer];
+        if (!m.elevOnly) {
+            data.lakes = world.Hy.lake.slice();
+            buffers.push(data.lakes.buffer);
+        }
+        if (!m.elevOnly) {
+            data.elev = half(world.P.elev, world.P.W, world.P.H);
+            buffers.push(data.elev.buffer, ...humanExportBuffers(data));
+        }
+        if (!m.elevOnly && world.Hy.dispElev && world.Hy.dispElev !== world.P.elev) {
+            data.display = Float32Array.from(world.Hy.dispElev);
+            buffers.push(data.display.buffer);
+        }
+        post({ type: 'creationExport', id: m.id, data }, buffers);
+    }
+    // 按轮廓生成地形：用世界生成器的地形引擎（受约束的假想板块 + 水力侵蚀），海岸线、岛屿、湖泊受保护，只重塑陆地起伏与海底
+    function creationRelief(m, post) {
+        const progress = (stage, f) => post({ type: 'creationProgress', id: m.id, stage, f });
+        const P = G.Planet.buildFromOutline(stageConfig(m.cfg, 't'), m.heightmap, progress);
+        post({ type: m.type, id: m.id, data: { full: P.elev, lakes: P.lakeSeed, fullW: P.W, fullH: P.H } }, [P.elev.buffer, P.lakeSeed.buffer]);
+    }
+    // 编辑器的自然阶段读取当前世界，或在草稿的物理高程上运行世界生成器。
+    function editorNatureFields(m, progress) {
+        const cfg = m.cfg;
+        if (m.useCurrentNature) {
+            if (!world || natureConfigKey(cfg) !== natureConfigKey(world.cfg))
+                throw Error('当前世界与编辑底稿的生成参数不一致，请重新打开编辑器');
+            if (!equalRaster(m.referenceElev, world.P.elev))
+                throw Error('当前世界地形已变化，请重新打开编辑器');
+            return { P: world.P, K: world.K, Cl: world.Cl, Hy: world.Hy, cfg };
+        }
+        const hm = m.heightmap, source = world?.terrainBase || world?.historySource || world;
+        const base = m.physicalElev ? (m.basePlanet || source?.P) : null;
+        const srcHy = m.physicalElev ? (m.baseHydro || source?.Hy) : null;
+        if (m.physicalElev && (!base || !srcHy || cfg.W !== base.W || cfg.H !== base.H ||
+            !m.basePlanet && (natureConfigKey(cfg) !== natureConfigKey(world.cfg) || !equalRaster(m.referenceElev, world.P.elev)))) {
+            throw Error('原始地图与地形草稿不一致，请重新打开编辑器');
+        }
+        const elev = m.physicalElev || hm?.elev, outlineLakes = m.outlineLakes || hm?.outlineLakes;
+        if (!(elev instanceof Float32Array) || elev.length !== cfg.W * cfg.H)
+            throw Error('缺少完整物理高程');
+        const naturalCfg = base ? (m.basePlanet ? cfg : world.cfg) : { ...cfg, creationTerrain: true,
+            terrainInput: G.Creation.heightmapManifest(hm, { hash: '0'.repeat(64), name: 'creation.png', mime: 'image/png', byteLength: 64 }) };
+        const key = JSON.stringify([natureConfigKey(naturalCfg), naturalCfg.creationTerrain, naturalCfg.terrainInput]);
+        if (editorNature && editorNature.base === base && editorNature.srcHy === srcHy && editorNature.key === key &&
+            equalRaster(editorNature.elev, elev) && equalRaster(editorNature.lakes, outlineLakes)) {
+            return { ...editorNature.fields, cfg };
+        }
+        editorNature = null;
+        let P;
+        if (base) {
+            let minE = Infinity, maxE = -Infinity;
+            for (const z of elev) {
+                if (!Number.isFinite(z))
+                    throw Error('地形包含无效高程');
+                minE = Math.min(minE, z);
+                maxE = Math.max(maxE, z);
+            }
+            P = { ...base, elev, minE, maxE, outlineLakes, editedLakes: outlineLakes || G.TerrainImport.editedLakes(elev, base.W, base.H, base.elev, srcHy.lake) };
+            G.TerrainImport.bind(P);
+        }
+        else
+            P = G.Planet.build(stageConfig(naturalCfg, 't'), progress, hm);
+        const climate = stageConfig(naturalCfg, 'c'), K = G.Climate.simulate(P, climate, progress);
+        const Cl = G.Climate.derive(P, K, climate, progress);
+        const lakeSource = base && { before: base.elev, lake: srcHy.lake, surface: srcHy.dispElev || base.elev, down: srcHy.down, bedShift: srcHy.lakeBedShift };
+        const Hy = G.Hydro.simulate(P, Cl, stageConfig(naturalCfg, 't'), progress, { lakeSource });
+        Cl.Ts = null;
+        Cl.Ps = null; // Seasonal physical rasters have been consumed by hydrology; K supplies the seasonal map layers.
+        const fields = { P, K, Cl, Hy };
+        editorNature = { base, srcHy, key, elev, lakes: outlineLakes, fields };
+        return { ...fields, cfg };
+    }
+    function requestedNature(m, progress, prepared) {
+        if (m.natureKey != null)
+            return { ...boundNature.fields, cfg: m.cfg };
+        const fields = prepared || editorNatureFields(m, progress);
+        if (m.bindNature) {
+            const key = m.id + '/' + ++natureSequence, current = !!world && fields.P === world.P;
+            boundNature = { key, current, fields, world, config: natureConfigKey(m.cfg) };
+        }
+        return fields;
+    }
+    function savedThemeHasGaps(cv, layer, P, Hy) {
+        const fine = cv[layer + 'F'], domain = world.potential?.domain || cv.hist?.domain;
+        // Hand-authored layers may have been applied with empty habitable regions.
+        // Those blanks require this theme's spread even when the terrain is identical.
+        if (!fine || !domain || !cv[G.Creation.TABLE[layer]].some(r => Number.isInteger(r.creation)))
+            return false;
+        for (let y = 0; y < P.H; y++)
+            for (let x = 0; x < P.W; x++) {
+                const i = y * P.W + x;
+                if (fine[i] !== -1 || P.elev[i] <= 0 || Hy.lake[i])
+                    continue;
+                const parent = (y >> 1) * cv.W + (x >> 1);
+                if (domain[parent])
+                    return true;
+                if (!cv.land[parent] && (fine[y * P.W + (x + 1) % P.W] >= 0 || fine[y * P.W + (x + P.W - 1) % P.W] >= 0 ||
+                    (y > 0 && fine[i - P.W] >= 0) || (y + 1 < P.H && fine[i + P.W] >= 0)))
+                    return true;
+            }
+        return false;
+    }
+    function creationTheme(m, post) {
+        const layer = m.layer, table = G.Creation.TABLE[layer];
+        if (!['country', 'culture', 'language', 'religion'].includes(layer))
+            throw Error('未知的人文专题');
+        const progress = (stage, f) => post({ type: 'creationProgress', id: m.id, stage, f });
+        const { P, Cl, Hy, cfg } = requestedNature(m, progress);
+        if (layer === 'country' && m.countryOwners) {
+            progress('按已有国界划入无主陆地', 0.5);
+            const field = G.Borders.claimUnowned(P, Hy, Cl, m.countryOwners, stageConfig(cfg, 's').seed);
+            post({ type: m.type, id: m.id, data: { field } }, [field.buffer]);
+            return;
+        }
+        const draftCultures = m.draftCultures, languageIds = m.languageCultures;
+        const languageScope = languageIds && new Set(languageIds);
+        if (languageScope && (layer !== 'language' || m.fineCultures?.length !== P.W * P.H || !draftCultures ||
+            languageIds.some(id => !draftCultures.cultures.some(c => c.id === id))))
+            throw Error('生成语言前请先选择地图上的文明');
+        const fromCurrent = !languageScope && m.readCurrent && m.useCurrentNature && world?.Cv[table].length && !savedThemeHasGaps(world.Cv, layer, P, Hy);
+        let cv;
+        if (fromCurrent) {
+            progress('读取当前世界的' + G.Creation.LAYER_NAME[layer] + '分布', 1);
+            cv = world.Cv;
+        }
+        else {
+            const labels = { '人文 · 自然地理': '读取地形与气候', '人文 · 承载人口': '计算聚居条件', '人文 · 自然分隔': '计算地形阻力',
+                '人文 · 山口与沿岸选址': '定位山口与沿岸通道' };
+            const report = (stage, f) => progress(G.Creation.LAYER_NAME[layer] + ' · ' + (labels[stage] || stage.replace(/^人文 · /, '')), f);
+            cv = G.Society.run(P, Cl, Hy, stageConfig(cfg, 's'), report, { theme: layer, draftCultures, languageScope, fineCultures: m.fineCultures, languageCount: m.languageCount, transportCities: m.transportCities,
+                languageUsedNames: m.languageUsedNames, siteCulture: m.siteCulture, countryRoads: m.countryRoads, siteRegions: m.siteRegions });
+        }
+        const land = Uint8Array.from(P.elev, (z, i) => +(z > 0 && !Hy.lake[i]));
+        const keys = layer === 'language' ? ['language', 'culture'] : layer === 'country' ? ['country', 'religion'] : [layer];
+        const layers = G.Borders.projectLayers(cv, land, P.W, keys);
+        const data = { human: { W: P.W, H: P.H, land, layers } };
+        for (const k of keys) {
+            const fine = cv[k + 'F'], rows = cv[G.Creation.TABLE[k]];
+            const colors = fromCurrent ? R.pal[k] : k === 'country' ? G.Render.countryPalette(cv).country : G.Render.themePalette(k, rows, !!fine);
+            data[G.Creation.TABLE[k]] = rows.map((r, index) => ({ name: r.name, creation: r.creation,
+                color: Array.from(colors.subarray(index * 3, index * 3 + 3)), culture: r.culture, type: r.type, subsistence: r.subsistence, library: r.library,
+                ...(k === 'country' && { religion: r.religion, regime: r.regime || r.govKey || null, gradKm: r.gradKm || 0 }) }));
+        }
+        post({ type: m.type, id: m.id, data }, [land.buffer, ...Object.values(layers).map(field => field.buffer)]);
+    }
+    function creationHuman(m, post) {
+        const progress = (stage, f) => post({ type: 'creationProgress', id: m.id, stage, f });
+        const fields = requestedNature(m, progress), { P, Cl, Hy, cfg } = fields;
+        if (m.type === 'creationTransport') {
+            if (m.routeCulture != null && m.fineCultures?.length !== P.W * P.H)
+                throw Error('缺少当前文明的完整范围');
+            const routes = G.Society.run(P, Cl, Hy, stageConfig(cfg, 's'), progress, {
+                transportKinds: m.kinds, transportCities: m.transportCities, draftCultures: m.draftCultures,
+                routeCulture: m.routeCulture, fineCultures: m.fineCultures
+            });
+            post({ type: m.type, id: m.id, data: { roads: exportRoads(routes) } });
+            return;
+        }
+        if (m.type === 'creationSeatScores') {
+            const potential = geographicFields(fields, cfg, progress);
+            const seatScores = G.Society.provinceSeatScores({ ...potential, pot: potential.agri });
+            post({ type: m.type, id: m.id, data: { seatScores } }, [seatScores.buffer]);
+            return;
+        }
+        if (m.type === 'creationCities' || m.type === 'creationSuitability' || m.type === 'creationProvinces') {
+            const sites = G.Society.run(P, Cl, Hy, stageConfig(cfg, 's'), progress, {
+                citiesOnly: m.type === 'creationCities', suitabilityOnly: m.type === 'creationSuitability',
+                provinceDraft: m.provinceDraft, preserveCities: m.preserveCities,
+                siteCulture: m.siteCulture, draftCultures: m.draftCultures, siteRegions: m.siteRegions
+            });
+            post({ type: m.type, id: m.id, data: sites });
+            return;
+        }
+        const recorded = generatedSocieties.get(P);
+        let Cv;
+        if (recorded && recorded.Cl === Cl && recorded.Hy === Hy && recorded.key === humanConfigKey(cfg)) {
+            progress('读取已推演的疆域与城市', 0.98);
+            Cv = recorded.Cv;
+        }
+        else
+            Cv = simulateHumanHistory(P, Cl, Hy, cfg, progress).Cv;
+        const data = exportHuman(P, Cv, cfg, Hy);
+        post({ type: 'creationHuman', id: m.id, data }, humanExportBuffers(data));
+    }
+    function humanExportBuffers(data) {
+        // exportHuman owns these arrays; the simulation's layers remain in the Worker.
+        const keys = Object.keys(data.human.layers);
+        return [data.human.land.buffer, data.seatScores.buffer, ...keys.map(k => data.human.layers[k].buffer), ...keys.map(k => data[k].buffer)];
+    }
+    function exportRoads(Cv) {
+        const exportedCityIndex = new Map();
+        let cityIndex = 0;
+        (Cv.cities || []).forEach((city, i) => { if (city.tier !== 'site')
+            exportedCityIndex.set(i, cityIndex++); });
+        return G.CreationCurrent.exportRoads(Cv, exportedCityIndex, world && world.Cv === Cv && world.historyCv ? 'unknown' : 'auto');
+    }
+    function exportHuman(P, Cv, cfg, Hy) {
+        const history = (world?.P === P && world.historySource) || { P, Hy };
+        const historicalLand = c => {
+            const x = ((Math.floor(c.x) % P.W) + P.W) % P.W, i = Math.floor(c.y) * P.W + x;
+            return history.P.elev[i] > 0 && !history.Hy?.lake?.[i];
+        };
+        const land = Uint8Array.from(P.elev, (e, i) => e > 0 && !(Hy && Hy.lake[i]) ? 1 : 0);
+        const layers = G.Borders.projectLayers(Cv, land, P.W, G.Creation.LABELS, Int32Array);
+        const coarse = { country: new Int16Array(Cv.W * Cv.H), province: new Int16Array(Cv.W * Cv.H) };
+        G.Creation.syncHumanCoarse({ W: Cv.W, H: Cv.H, layers: coarse, human: { W: P.W, H: P.H, land, layers },
+            provinces: Cv.provinces.map((p, id) => ({ id, country: p.country })) }, 'country');
+        const displayPal = world?.Cv === Cv && R ? R.pal : G.Render.humanPalette(Cv);
+        const displayColor = (k, i) => Array.from(displayPal[k].subarray(i * 3, i * 3 + 3));
+        const data = { human: { W: P.W, H: P.H, land, layers }, W: Cv.W, H: Cv.H, country: coarse.country, province: coarse.province, culture: Int16Array.from(Cv.culture), language: Int16Array.from(Cv.language), religion: Int16Array.from(Cv.religion),
+            countries: Cv.countries.map((c, sourceIndex) => ({ name: c.name, regime: c.regime || c.govKey || null, religion: Number.isInteger(c.religion) ? c.religion : -1, gradKm: c.gradKm || 0, color: displayColor('country', sourceIndex), creation: c.creation, sourceIndex: world && world.Cv === Cv && world.historyCv ? c.baseIndex : sourceIndex })), provinces: Cv.provinces.map((p, sourceIndex) => ({ name: p.name, country: p.country, color: displayColor('province', sourceIndex), creation: p.creation, sourceIndex: world && world.Cv === Cv && world.historyCv ? p.baseIndex : sourceIndex })),
+            cultures: Cv.cultures.map((c, sourceIndex) => ({ name: c.name, library: c.library, subsistence: c.subsistence || null, color: displayColor('culture', sourceIndex), creation: c.creation, sourceIndex: world && world.Cv === Cv && world.historyCv ? c.baseIndex : sourceIndex })), languages: Cv.languages.map((l, sourceIndex) => ({ name: l.name, culture: l.culture ?? null, color: displayColor('language', sourceIndex), creation: l.creation, sourceIndex: world && world.Cv === Cv && world.historyCv ? l.baseIndex : sourceIndex })), religions: Cv.religions.map((r, sourceIndex) => ({ name: r.name, type: r.type || null, color: displayColor('religion', sourceIndex), creation: r.creation, sourceIndex: world && world.Cv === Cv && world.historyCv ? r.baseIndex : sourceIndex })),
+            cities: Cv.cities.map((c, sourceIndex) => ({ ...c, sourceIndex })).filter(c => c.tier !== 'site').map(c => ({ sourceIndex: world && world.Cv === Cv && world.historyCv ? c.baseIndex : c.sourceIndex, creation: c.creation, name: c.name, x: c.x / 2, y: c.y / 2, size: c.tier === 'metropolis' ? 'metropolis' : c.tier === 'town' ? 'town' : 'city', pop: c.pop, type: c.type, capital: c.capital !== undefined, country: c.country, province: c.prov, historicalLand: historicalLand(c), seatProvince: c.seat !== undefined ? c.seat : null })),
+            roads: exportRoads(Cv),
+            seatScores: G.Society.provinceSeatScores(world?.Cv === Cv && world.potential ? { ...world.potential, pot: world.potential.agri } : Cv.hist),
+            seed: cfg.seed, radius: cfg.radius };
+        return data;
+    }
+    function handle(m, post) {
+        try {
+            if (m.natureKey != null && (!boundNature || boundNature.key !== m.natureKey || boundNature.world !== world ||
+                boundNature.current !== !!m.useCurrentNature || boundNature.config !== natureConfigKey(m.cfg))) {
+                post({ type: m.type, id: m.id, needsTerrain: true });
+                return;
+            }
+            if (m.bindNature) {
+                const send = post;
+                post = (message, buffers) => {
+                    if (message.type === m.type && boundNature)
+                        message.natureRef = { key: boundNature.key, current: boundNature.current };
+                    send(message, buffers);
+                };
+            }
+            // 编辑器的地形、湖泊与自然预览都是作者画定的海岸（应用后按 terrainInput 渲染）：海岸不加 v2 扭曲，预览与应用一致
+            if (/^creation(Terrain|LakePreview|RebuildTerrain|Nature|Relief)$/.test(m.type))
+                G.Noise.setCoastVersion(1);
+            if (m.type === 'generate')
+                generate(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull);
+            else if (m.type === 'creationPrepareCurrent') {
+                if (!world)
+                    throw Error('当前没有打开的世界');
+                if (preparedCurrent || rollbackCurrent)
+                    throw Error('已有待完成的修改');
+                const next = prepareCurrentWorld(world, m.input), renderer = G.Render.create(next);
+                renderer.political();
+                preparedCurrent = { base: world, next, renderer };
+                post({ type: m.type, id: m.id });
+            }
+            else if (m.type === 'creationCommitCurrent') {
+                if (!preparedCurrent || preparedCurrent.base !== world)
+                    throw Error('人文修改已过期');
+                const prior = world, next = preparedCurrent.next, renderer = preparedCurrent.renderer;
+                preparedCurrent = null;
+                publishWorld(next, post, m.type, m.id, renderer);
+                rollbackCurrent = prior;
+            }
+            else if (m.type === 'creationConfirmCurrent') {
+                rollbackCurrent = null;
+                preparedCurrent = null;
+                post({ type: m.type, id: m.id });
+            }
+            else if (m.type === 'creationRollbackCurrent') {
+                preparedCurrent = null;
+                if (!rollbackCurrent)
+                    throw Error('没有可撤回的人文提交');
+                const prior = rollbackCurrent;
+                rollbackCurrent = null;
+                publishWorld(prior, post, m.type, m.id);
+            }
+            else if (m.type === 'creationCancelCurrent') {
+                preparedCurrent = null;
+                post({ type: m.type, id: m.id });
+            }
+            else if (m.type === 'creationTerrain')
+                creationTerrain(m, post);
+            else if (m.type === 'creationLakePreview')
+                creationLakePreview(m, post);
+            else if (m.type === 'creationRebuildTerrain')
+                creationRebuildTerrain(m, post);
+            else if (m.type === 'creationRenderBrush') {
+                if (!R)
+                    throw Error('请先打开要编辑的地图');
+                const water = brushLakes?.base === world && brushLakes?.key === m.lakeKey ? brushLakes : null;
+                const pixels = R.renderTerrainPatch(m.req, m.patch, water);
+                post({ type: m.type, id: m.id, data: pixels || { empty: true } }, pixels ? [pixels.buffer] : []);
+            }
+            else if (m.type === 'creationClearTerrain') {
+                terrainPreviews.delete(m.key);
+                if (m.close || draftTerrain?.key === m.key)
+                    draftTerrain = null;
+                if (m.close) {
+                    brushLakes = null;
+                    editorNature = null;
+                    boundNature = null;
+                }
+                post({ type: m.type, id: m.id });
+            }
+            else if (m.type === 'creationNature')
+                creationNature(m, post);
+            else if (m.type === 'creationExport')
+                creationExport(m, post);
+            else if (m.type === 'creationRelief')
+                creationRelief(m, post);
+            else if (m.type === 'creationTheme')
+                creationTheme(m, post);
+            else if (['creationHuman', 'creationTransport', 'creationCities', 'creationSuitability', 'creationProvinces', 'creationSeatScores'].includes(m.type))
+                creationHuman(m, post);
+            else if (m.type === 'render') {
+                if (!R)
+                    return;
+                const renderer = m.req.terrainKey ? terrainPreviews.get(m.req.terrainKey)?.renderer : R;
+                if (!renderer)
+                    throw new Error('地形预览已更新');
+                if (m.req.strips && m.req.s > 0 && m.req.s < 0.9) { // 放大视图（需要缩放细节）才走预览 + 条带渐进
+                    STRIP_JOBS.set(m.id, { id: m.id, req: m.req, renderer, post, previewed: false, row: 0 });
+                    scheduleStrips();
+                }
+                else {
+                    const buf = renderer.render(m.req);
+                    const mask = buf.surfaceMask;
+                    post({ type: 'frame', id: m.id, req: m.req, buf, mask }, mask ? [buf.buffer, mask.buffer] : [buf.buffer]);
+                }
+            }
+            else if (m.type === 'exportHeight') { // 导出：按带取高程场（与地图同一张地表）
+                if (!R)
+                    throw new Error('当前没有打开的世界');
+                const f = R.render(Object.assign({}, m.req, { field: 'height' }));
+                post({ type: m.type, id: m.id, data: f }, [f.height.buffer, f.lake.buffer]);
+            }
+            else if (m.type === 'cancelRender') {
+                const j = STRIP_JOBS.get(m.id);
+                if (j) {
+                    j.cancelled = true;
+                    STRIP_JOBS.delete(m.id);
+                }
+            }
+            else if (m.type === 'compoFields') {
+                const fields = m.terrainKey ? terrainPreviews.get(m.terrainKey)?.previewWorld : world;
+                const f = fields ? compoFields(fields) : null;
+                post({ type: 'compoFields', id: m.id, data: f }, f ? [f.ev.buffer, f.rg.buffer, f.bi.buffer, f.vg.buffer, f.fl.buffer, f.sd.buffer, f.rd.buffer] : []);
+            }
+            else if (m.type === 'globeAssets') {
+                const a = globeAssets(m.w, m.h);
+                post({ type: 'globeAssets', id: m.id, ...a }, [a.albedo.buffer, a.water.buffer, a.relief.buffer]);
+            }
+            else if (m.type === 'probe') {
+                const fields = m.terrainKey ? terrainPreviews.get(m.terrainKey)?.previewWorld : world;
+                post({ type: 'probe', id: m.id, data: fields ? probe(m.gx, m.gy, m.season || 0, fields, m.wantBasin) : null });
+            }
+            else if (m.type === 'cityInput') {
+                const input = world ? G.CityInput.build(world, R, m.idx, m.worldKey) : null;
+                post({ type: 'cityInput', id: m.id, data: input }, input ? G.CityInput.transfers(input) : []);
+            }
+            else if (m.type === 'fortInput') {
+                const input = world ? G.CityInput.buildFort(world, R, m.fortId, m.year, m.worldKey) : null;
+                post({ type: 'fortInput', id: m.id, data: input }, input ? G.CityInput.transfers(input) : []);
+            }
+            else if (m.type === 'fortSite')
+                post({ type: 'fortSite', id: m.id, data: world ? G.CitySite.fortPayload(world, m.fortId, m.year) : null });
+            else if (m.type === 'history') { // 历史时间线：按需推演一次，结果缓存在本世界上
+                if (!world?.Hc)
+                    post({ type: 'history', id: m.id, data: null });
+                else {
+                    if (!world.history)
+                        world.history = G.History.run(world.historySource || (world.historyCv ? Object.assign({}, world, { Cv: world.historyCv }) : world), (stage, f) => post({ type: 'histProgress', stage, f }));
+                    if (world.historySource)
+                        world.historySource.history = world.history;
+                    const military = world.history.military;
+                    historyJobs.set(m.id, { military, fields: ['campaigns', 'effects', 'armies'], field: 0, offset: 0 });
+                    const historyWorld = world.historySource || world, lanes = world.history.lanes;
+                    const views = riverLaneViews(historyWorld.Hy, lanes.filter(l => l.kind === 'river').flatMap(l => l.lines));
+                    const visibleLanes = views.size ? lanes.map(l => l.kind === 'river' ? { ...l, lines: l.lines.map(line => views.get(line) || line) } : l) : lanes;
+                    post({ type: 'historyStart', id: m.id, data: { ...world.history, lanes: visibleLanes, military: { ...military, campaigns: [], effects: [], armies: [] } } });
+                }
+            }
+            else if (m.type === 'historyNext')
+                sendHistoryBatch(m.id, post);
+            else if (m.type === 'historyCancel')
+                historyJobs.delete(m.id);
+            else if (m.type === 'route')
+                post({ type: 'route', id: m.id, data: world ? roadRoute(m.points, m.mode || 'walk', m.year) : null });
+            else if (m.type === 'personGenerate') {
+                if (!world || !world.history)
+                    throw Error('请先载入该世界已有历史。');
+                const person = G.Life.generate(world.history, world.cfg, m.request, G.Navigation.historyRouter(world.historySource || world));
+                G.Life.validateRecord(person, m.request.worldKey);
+                post({ type: 'personGenerate', id: m.id, data: person });
+            }
+        }
+        catch (err) {
+            if (m.type === 'history' || m.type === 'historyNext')
+                historyJobs.delete(m.id);
+            const failure = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: String(err && err.message || err), stack: String(err && err.stack || err) };
+            if (err?.provinceSeat)
+                failure.provinceSeat = err.provinceSeat;
+            post(failure);
+        }
+    }
+    if (inWorker) {
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=' + RESOURCE_BUILD, self.location.href);
+        let nativeReady;
+        self.onmessage = async ({ data }) => {
+            try {
+                nativeReady ??= WebAssembly.instantiateStreaming(fetch(wasmUrl))
+                    .then(({ instance }) => {
+                        G.Hydro.bindPriorityFlood(instance);
+                        G.AtlasCoastField.bind(instance);
+                    });
+                await nativeReady;
+            }
+            catch (error) {
+                nativeReady = undefined;
+                const message = error instanceof Error ? error.message : String(error);
+                self.postMessage({ type: 'error', id: data.id, requestType: data.type, message: '水文计算内核加载失败：' + message });
+                return;
+            }
+            handle(data, (m, t) => self.postMessage(m, t || []));
+        };
+    }
+    else
+        G.TerrainWorkerShim = { handle, _world: () => world, _populationDensityScale: populationDensityScale };
+})();

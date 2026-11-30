@@ -1,0 +1,113 @@
+/* 手机横屏（安卓 App）：按屏幕高度计算界面缩放 --z，并标记原生应用界面。
+   放在 <head> 里最先执行，避免首帧以原尺寸闪一下。 */
+(function () {
+    'use strict';
+    var root = document.documentElement;
+    var LAND = matchMedia('(orientation: landscape) and (max-height: 540px)');
+    // 以 530px 的屏幕高度为“原尺寸”；412 高 ≈ 0.78，360 高 ≈ 0.68
+    function fit() {
+        var z = Math.max(0.66, Math.min(0.86, (window.innerHeight || 412) / 530));
+        root.style.setProperty('--z', z.toFixed(3));
+        root.classList.toggle('m-land', LAND.matches);
+    }
+    fit();
+    addEventListener('resize', fit);
+    if (LAND.addEventListener)
+        LAND.addEventListener('change', fit);
+    // 元素的有效缩放（地图之外的界面层被 CSS zoom 缩小时，用它把屏幕坐标换回布局坐标）
+    window.uiZoom = function (el) { return (el && el.currentCSSZoom) || 1; };
+    // ---- 安卓返回键：关掉最上层的东西；都关了就回首页；已在首页返回 false（由原生层处理退出） ----
+    window.__androidBack = function () {
+        var $ = function (id) { return document.getElementById(id); };
+        var vis = function (id) { var e = $(id); return !!e && !e.hidden; };
+        var tap = function (el) { if (el) {
+            el.click();
+            return true;
+        } return false; };
+        var dialog = document.querySelector('dialog[open]');
+        if (dialog) {
+            if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
+            return true;
+        }
+        var ed = document.querySelector('.name-editor');
+        if (ed) {
+            ed.remove();
+            return true;
+        }
+        if (vis('libModal')) {
+            return tap($('libModal').querySelector('[data-lm-close]')) || (($('libModal').hidden = true), true);
+        }
+        if (vis('wizard'))
+            return tap($('wizClose'));
+        if (vis('relPage'))
+            return tap($('relBack'));
+        if (vis('libPage'))
+            return tap($('libBack'));
+        if (vis('speciesPage'))
+            return tap($('speciesBack'));
+        if (vis('globeWrap')) {
+            try {
+                var gd = $('globeFrame').contentDocument, sb = gd.getElementById('globe-sidebar');
+                if (sb && !sb.hidden)
+                    return tap(gd.querySelector('[data-globe-sidebar-close]'));
+            }
+            catch (e) { /* */ }
+            return tap(document.querySelector('[data-tool=globe]'));
+        }
+        if (vis('cityGenBox'))
+            return tap($('cityGenClose'));
+        if (vis('townBox'))
+            return tap($('townBox').querySelector('[data-act=close]'));
+        if (vis('menu')) {
+            $('menu').hidden = true;
+            return true;
+        }
+        if (vis('results')) {
+            $('results').hidden = true;
+            return true;
+        }
+        if (vis('tip')) {
+            $('tip').hidden = true;
+            return true;
+        }
+        if (vis('stylePanel'))
+            return tap(document.querySelector('[data-tool=style]'));
+        if (vis('tipPanel'))
+            return tap(document.querySelector('[data-tool=hover]'));
+        var ps = ['layerPanel', 'infoPanel', 'savedPanel'];
+        for (var i = 0; i < ps.length; i++)
+            if (vis(ps[i]))
+                return tap($(ps[i]).querySelector('[data-close]'));
+        if (vis('tlRiver'))
+            return tap($('tlRiverX'));
+        if (vis('militaryPanel'))
+            return tap($('militaryPanel').querySelector('[data-military-close]'));
+        if (vis('personPanel'))
+            return tap($('personPanel').querySelector('[data-person-close]'));
+        if (vis('tlFocus'))
+            return tap($('tlFocus').querySelector('[data-act=x]'));
+        if (vis('tlCity'))
+            return tap($('tlCity').querySelector('[data-act=x]'));
+        if (vis('tlProv'))
+            return tap($('tlProv').querySelector('[data-act=x]'));
+        if (vis('tlDj'))
+            return tap($('tlDj').querySelector('[data-act=x]'));
+        if (vis('tlDrawer'))
+            return tap($('tlDrawerX'));
+        if (vis('timeline'))
+            return tap($('tlClose'));
+        var app = window.app;
+        if (app && app.tool)
+            return tap(document.querySelector('[data-tool=' + app.tool + ']'));
+        if (window.parent !== window || vis('progress'))
+            return false;
+        if (!vis('home') && window.Home && window.Home.show) {
+            window.Home.show();
+            return true;
+        }
+        return false;
+    };
+    // 原生层注入 AndroidDownload；文件导出统一由 /native-download.js 接管。
+    if (window.AndroidDownload)
+        root.classList.add('m-app');
+})();

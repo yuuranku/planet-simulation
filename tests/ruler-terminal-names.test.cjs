@@ -1,7 +1,7 @@
 'use strict';
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const G={};G.self=G;vm.createContext(G);
-for(const name of ['culture-ext','history/date','history/territory','history/polity'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../site/core',name+'.js'),'utf8'),G);
+for(const name of ['culture-ext','history/date','history/territory','history/polity'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../site/engine/core',name+'.js'),'utf8'),G);
 const lib={id:'terminal-fixture',x:{family:'sinitic',people:{surnames:['刘'],given:['昭'],twoChar:0}}};
 function rulers(kind,end,{conquer=true,dead=true}={}){
  const q={id:0,civ:0,parents:[],born:0,died:dead?end:null,rulingCulture:[[0,0]],houses:[[0,'刘','刘氏',0,undefined,0,false]],lin:0,children:conquer?[{kind:'conquer'}]:[]};

@@ -1,0 +1,233 @@
+/* 自动生成：tools/build-remap.py —— 引擎浅色界面到黑色工作台的映射。请勿手改。 */
+:where(.results button:hover), :where(.results button.on) { background: var(--console) !important; }
+:where(.tool-card .chip) { background: var(--console) !important; }
+:where(.layer-btn) { background: var(--console) !important; }
+:where(.zoom button:hover) { background: var(--console) !important; }
+:where(.scale) { color: var(--secondary) !important; }
+:where(.x) { color: var(--secondary) !important; }
+:where(.x:hover) { background: var(--console) !important; }
+:where(.tabs) { background: var(--console) !important; }
+:where(.panel-body h3) { color: var(--secondary) !important; }
+:where(.topic) { color: var(--secondary) !important; }
+:where(.aux-head) { color: var(--secondary) !important; }
+:where(.tg) { color: var(--secondary) !important; }
+:where(.seasons button) { color: var(--secondary) !important; }
+:where(.seasons button.on) { border-color: var(--soft-rule) !important; }
+:where(.list button:hover) { background: var(--console) !important; }
+:where(.menu button:hover) { background: var(--console) !important; }
+:where(.overlay) { background: var(--console) !important; }
+:where(.bar) { background: var(--console) !important; }
+:where(.wiz-steps button) { background: var(--console) !important; }
+:where(.opt:hover) { border-color: var(--soft-rule) !important; }
+:where(.opt .hint) { border-color: var(--soft-rule) !important; background: var(--console) !important; }
+:where(.opt .hint:hover) { background: var(--console) !important; }
+:where(.trend section) { background: var(--console) !important; }
+:where(.extra) { background: var(--console) !important; }
+:where(.seg2) { background: var(--console) !important; }
+:where(.dots i) { background: var(--console) !important; }
+:where(.btn.ghost) { background: var(--console) !important; }
+:where(.btn.ghost:hover) { background: var(--console) !important; }
+:where(.saved-item img) { background: var(--console) !important; }
+:where(.saved-item .chip) { background: var(--console) !important; }
+:where(.home) { background: var(--console) !important; }
+:where(.badge) { background: var(--console) !important; }
+:where(.lcard.on) { border-color: var(--soft-rule) !important; }
+:where(.city-x:hover) { background: var(--console) !important; }
+:where(.city-relief-key::before) { background: var(--console) !important; }
+:where(.city-key-building) { background: var(--console) !important; }
+:where(.city-key-water) { background: var(--console) !important; }
+:where(.city-key-field) { background: var(--console) !important; }
+:where(.tp-chip) { color: var(--secondary) !important; }
+:where(.tp-chip.def::after) { background: var(--console) !important; }
+:where(.nav-pick) { background: var(--console) !important; }
+:where(.city-card .chip) { background: var(--console) !important; }
+:where(.progress-card .prog-note) { background: var(--console) !important; }
+:where(.wiz-steps button i) { box-shadow: none !important; }
+:where(.wiz-steps button:hover) { background: var(--console) !important; }
+:where(.wz-prog) { background: var(--console) !important; }
+:where(.wiz .q) { border-color: var(--soft-rule) !important; }
+:where(.wiz .opt) { border-color: var(--soft-rule) !important; }
+:where(.wiz .opt .k) { background: var(--console) !important; }
+:where(.wiz .opt.on) { background: var(--console) !important; }
+:where(.wiz .extra) { background: var(--console) !important; }
+:where(.src-card[data-world-source=upload] em) { background: var(--console) !important; }
+:where(.mi-drop) { border-color: var(--soft-rule) !important; }
+:where(.mi-drop:hover) { background: var(--console) !important; }
+:where(.mi-group) { background: var(--console) !important; }
+:where(.wz-libs button) { border-color: var(--soft-rule) !important; }
+:where(.wiz .summary button) { background: var(--console) !important; }
+:where(.wiz .summary button:hover) { background: var(--console) !important; }
+:where(.lcard) { border-color: var(--soft-rule) !important; }
+:where(.lact) { border-color: var(--soft-rule) !important; }
+:where(.tchips span) { background: var(--console) !important; }
+:where(.tchips span.pos) { background: var(--console) !important; }
+:where(.tchips span.neg) { background: var(--console) !important; }
+:where(.sstats) { background: var(--console) !important; }
+:where(.tchip) { border-color: var(--soft-rule) !important; }
+:where(.tchip:hover) { border-color: var(--soft-rule) !important; }
+:where(.tbox) { box-shadow: none !important; }
+:where(.tchip:has(input:checked)) { border-color: var(--soft-rule) !important; }
+:where(.tchip.pos:has(input:checked)) { background: var(--console) !important; }
+:where(.tchip.mix:has(input:checked)) { background: var(--console) !important; }
+:where(.tview li) { background: var(--console) !important; border-color: var(--soft-rule) !important; }
+:where(.legend .dj-seg) { border-color: var(--soft-rule) !important; }
+:where(.legend .dj-card) { border-color: var(--soft-rule) !important; background: var(--console) !important; }
+:where(.legend .dj-hd button) { border-color: var(--soft-rule) !important; background: var(--console) !important; }
+:where(.dchip:has(input:checked)) { background: var(--console) !important; }
+:where(.ed-phead .st-name) { color: var(--type) !important; }
+:where(.ed-tab) { color: var(--secondary) !important; }
+:where(.st-icon) { background: var(--console) !important; color: var(--secondary) !important; }
+:where(.ed-go.pend) { box-shadow: none !important; }
+:where(.st-pend) { box-shadow: none !important; }
+:where(.ed-sliders b) { color: var(--secondary) !important; }
+:where(.ed-hint) { box-shadow: none !important; }
+:where(.st-busy i) { border-color: var(--soft-rule) !important; }
+:where(.chip.auto) { background: var(--console) !important; }
+:where(.st-phead h3) { color: var(--type) !important; }
+:where(.st-sec) { background: var(--console) !important; }
+:where(.st-sec h4) { color: var(--secondary) !important; }
+:where(.st-p) { color: var(--secondary) !important; }
+:where(.st-num) { color: var(--secondary) !important; }
+:where(.st-num input), :where(.st-num select) { border-color: var(--soft-rule) !important; color: var(--secondary) !important; }
+:where(.st-chk) { color: var(--secondary) !important; }
+:where(.st-ename) { color: var(--secondary) !important; }
+:where(.st-ename:hover), :where(.st-ename:focus) { border-color: var(--soft-rule) !important; }
+:where(.st-list) { color: var(--secondary) !important; }
+:where(.st-list b) { color: var(--secondary) !important; }
+:where(.st-issues li) { border-color: var(--soft-rule) !important; background: var(--console) !important; }
+:where(.st-ver) { background: var(--console) !important; }
+:where(.st-dlg) { box-shadow: none !important; }
+:where(.st-dlg h3) { color: var(--type) !important; }
+:where(.st-dlg h4) { color: var(--secondary) !important; }
+:where(.st-dlg p) { color: var(--secondary) !important; }
+:where(.st-card) { background: var(--console) !important; color: var(--secondary) !important; }
+:where(.st-draft) { background: var(--console) !important; }
+:where(.st-open-draft img), :where(.st-open-draft > i) { background: var(--console) !important; }
+:where(.st-terr li) { color: var(--secondary) !important; }
+:where(.st-search) { border-color: var(--soft-rule) !important; color: var(--secondary) !important; }
+:where(.st-entity-row), :where(.st-city-row) { color: var(--secondary) !important; }
+:where(.st-subhead) { color: var(--secondary) !important; }
+:where(.st-fold summary) { color: var(--secondary) !important; }
+:where(.st-gen-part + .st-gen-part) { border-top-color: var(--rule-2, rgba(255,255,255,.18)) !important; }
+:where(.st-gen > summary) { color: var(--type) !important; }
+:where(#stage), :where(.globe-wrap) { box-shadow: none !important; }
+:where(.card), :where(.tl-focus), :where(.citygen-box), :where(.name-editor), :where(.search) { box-shadow: none !important; }
+:where(.tl-bar) { box-shadow: none !important; }
+:where(.zoom), :where(.layer-btn), :where(#legendBtn), :where(.legend-btn), :where(.reroll-btn) { box-shadow: none !important; }
+:where(.btn), :where(.tl-city-acts button), :where(.tf-acts button), :where(.wr-acts button) { box-shadow: none !important; }
+:where(.btn.primary), :where(.btn.dark) { box-shadow: none !important; }
+:where(.left-dock) { border-color: var(--soft-rule) !important; }
+:where(.top-expand) { color: var(--secondary) !important; }
+:where(.tl-focus .wr-pill.win) { background: var(--console) !important; }
+:where(.tl-focus .wr-pill.lose) { background: var(--console) !important; color: var(--secondary) !important; }
+:where(.tl-focus .wr-fig) { background: var(--console) !important; }
+:where(.tl-focus .wr-naval) { background: var(--console) !important; }
+:where(.tl-focus .wr-result.win) { background: var(--console) !important; }
+:where(.tl-focus .wr-result.lose) { background: var(--console) !important; }
+:where(.tl-focus .wr-ideas span) { background: var(--console) !important; }
+:where(.tl-focus .ml-tabs) { background: var(--console) !important; }
+:where(.tl-focus .ml-filter input[type=search]), :where(.tl-focus .ml-filter select) { border-color: var(--soft-rule) !important; }
+:where(.tl-focus .ml-row:hover) { background: var(--console) !important; }
+:where(.tl-focus .ml-item.open .ml-row) { background: var(--console) !important; }
+:where(.tl-focus .ml-seal.win) { background: var(--console) !important; }
+:where(.tl-focus .ml-seal.lose) { color: var(--secondary) !important; background: var(--console) !important; }
+:where(.tl-city .tl-garrison) { color: var(--secondary) !important; }
+:where(.tl-city .tl-sieges li) { color: var(--secondary) !important; }
+:where(.tl-city .tl-sieges em.win) { background: var(--console) !important; }
+:where(.tl-city .tl-sieges em.lose) { background: var(--console) !important; color: var(--secondary) !important; }
+:where(.tl-focus .wr-allies span) { color: var(--secondary) !important; }
+:where(.home-head) { background: var(--console) !important; }
+:where(.pf-name input) { border-color: var(--soft-rule) !important; }
+:where(.pf-name button) { background: var(--console) !important; }
+:where(.pf-name button:hover) { background: var(--console) !important; }
+:where(.pf-path) { background: var(--console) !important; }
+:where(.pf-path-desc) { background: var(--console) !important; }
+:where(.pf-temper button) { background: var(--console) !important; }
+:where(.pf-temper button:hover) { background: var(--console) !important; }
+:where(.pp-now) { background: var(--console) !important; }
+:where(.pp-chip) { background: var(--console) !important; color: var(--secondary) !important; }
+:where(.pp-chip:hover) { background: var(--console) !important; }
+:where(.pp-chip.more) { background: var(--console) !important; }
+:where(.pp-chip.born) { background: var(--console) !important; }
+:where(.pp-pol .pp-chip) { background: var(--console) !important; color: var(--secondary) !important; }
+:where(.pp-pol .pp-chip.served) { background: var(--console) !important; }
+:where(.pp-filter button) { background: var(--console) !important; }
+:where(.pp-filter button:hover) { background: var(--console) !important; }
+:where(.pp-world) { background: var(--console) !important; }
+:where(.pp-del:hover) { background: var(--console) !important; }
+:where(.person-list li > button.pp-del:hover) { background: var(--console) !important; }
+:where(.pr-hero b) { color: var(--type) !important; }
+:where(.pr-bonus) { background: var(--console) !important; }
+:where(.pr-list > li:hover) { background: var(--console) !important; }
+:where(.pr-tag) { background: var(--console) !important; }
+:where(.sheet-roller) { background: var(--console) !important; }
+:where(.tl-city), :where(.tl-focus), :where(body.tl-on .tl-city) { box-shadow: none !important; }
+:where(.tl-focus h3) { color: var(--type) !important; }
+:where(.tl-focus .tf-kpis b) { color: var(--type) !important; }
+:where(.tl-focus .tf-fate dd) { color: var(--type) !important; }
+:where(.tf-grp > summary b) { color: var(--type) !important; }
+:where(.tf-grp[open] > summary i) { box-shadow: none !important; }
+:where(.tl-focus .tp-big b) { color: var(--type) !important; }
+:where(.tl-focus .tp-list li b) { color: var(--type) !important; }
+:where(.card), :where(.tl-focus), :where(.citygen-box), :where(.name-editor) { box-shadow: none !important; }
+:where(#stage) { background: var(--console) !important; }
+:where(.search) { box-shadow: none !important; }
+:where(.roll-btn) { box-shadow: none !important; }
+:where(.btn.primary) { box-shadow: none !important; }
+:where(.hsep) { background: var(--console) !important; }
+:where(.home-main .home-sep) { background: var(--console) !important; }
+:where(.hec-go) { box-shadow: none !important; }
+:where(.wcard) { box-shadow: none !important; }
+:where(.tl-play) { box-shadow: none !important; }
+:where(.tl-feed-row) { box-shadow: none !important; }
+:where(.tl-feed-row.c-city .tl-feed-dot) { background: var(--console) !important; }
+:where(.tl-feed-more) { box-shadow: none !important; }
+:where(.tf-acts button.pri) { box-shadow: none !important; }
+:where(.tl-tick) { box-shadow: none !important; }
+:where(.tl-chip) { background: var(--console) !important; }
+:where(.tl-chip:hover) { background: var(--console) !important; }
+:where(.tl-seg) { background: var(--console) !important; }
+:where(.tl-icon:hover) { background: var(--console) !important; }
+:where(.tl-plife i) { box-shadow: none !important; }
+:where(.tl-plife b) { color: var(--secondary) !important; }
+:where(.tl-loading .bar) { background: var(--console) !important; }
+:where(.tl-feedall li:hover) { background: var(--console) !important; }
+:where(.tl-legend small) { border-color: var(--soft-rule) !important; }
+:where(.tl-city h3 small) { border-color: var(--soft-rule) !important; }
+:where(.tl-city-acts button) { background: var(--console) !important; }
+:where(.tl-city-acts button:hover) { background: var(--console) !important; }
+:where(.tl-names) { border-color: var(--soft-rule) !important; }
+:where(.tl-names li::before) { box-shadow: none !important; }
+:where(.tl-names li:hover) { background: var(--console) !important; }
+:where(.tl-names li.cur) { background: var(--console) !important; }
+:where(.tl-prov .tl-ab) { border-color: var(--soft-rule) !important; }
+:where(.tl-pick:hover) { background: var(--console) !important; }
+:where(.pp-life) { background: var(--console) !important; }
+:where(.pp-dot) { box-shadow: none !important; }
+:where(.pp-story) { background: var(--console) !important; }
+:where(.pp-events::before) { background: var(--console) !important; }
+:where(.pp-ev i) { box-shadow: none !important; }
+:where(.pp-kin i) { background: var(--console) !important; }
+:where(.person-list button) { background: var(--console) !important; }
+:where(.person-list button:hover) { background: var(--console) !important; }
+:where(.person-journey) { background: var(--console) !important; }
+:where(.pf-place) { background: var(--console) !important; }
+:where(.pf-grid input), :where(.pf-grid select) { border-color: var(--soft-rule) !important; }
+:where(.tl-chip.tl-pre.on) { background: var(--console) !important; }
+:where(.tf-dyn-strip) { background: var(--console) !important; }
+:where(.tf-dyn-strip i) { box-shadow: none !important; }
+:where(.tf-dyn-strip u) { box-shadow: none !important; }
+:where(.tf-reign-now .tf-life-now) { background: var(--console) !important; }
+:where(.tl-rel .tf-life-btn:hover), :where(.tl-rel .tf-life-btn.on) { color: var(--type) !important; }
+:where(.tl-legend .tl-dj-feed > b) { color: var(--secondary) !important; }
+:where(.tl-legend .tl-dj-feed p) { color: var(--secondary) !important; }
+:where(.tl-dj .tl-dj-form) { color: var(--secondary) !important; }
+:where(.tl-dj-mem:hover) { background: var(--console) !important; }
+:where(.tl-dj-mem b small) { border-color: var(--soft-rule) !important; }
+:where(.tl-rel-doc dd small) { color: var(--secondary) !important; }
+:where(.tl-rel-tenets span.new) { background: var(--console) !important; color: var(--secondary) !important; }
+:where(.tl-rel-see) { color: var(--secondary) !important; }
+:where(.tl-rel-dio > li) { background: var(--console) !important; }
+:where(.tl-rel-kids i) { border-color: var(--soft-rule) !important; }
+:where(.tl-rel-kids i.heresy) { color: var(--secondary) !important; border-color: var(--soft-rule) !important; }
+:where(.tl-rel-kids em.big) { color: var(--secondary) !important; }

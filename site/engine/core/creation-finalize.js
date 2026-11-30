@@ -1,0 +1,177 @@
+/* Apply confirmed full-resolution creation layers after an explicit historical simulation. */
+(function (G) {
+    'use strict';
+    const K = ['country', 'province', 'culture', 'language', 'religion'];
+    const T = { country: 'countries', province: 'provinces', culture: 'cultures', language: 'languages', religion: 'religions' };
+    function apply(world, creation, full, recomputeAutoHuman, generatedProvinces) {
+        if (!creation || !full || !full.human)
+            throw new Error('历史重推缺少完整创作人文底稿');
+        const { P, Cv } = world, N = P.W * P.H, H = full.human;
+        if (H.W !== P.W || H.H !== P.H || !H.land || H.land.length !== N)
+            throw new Error('历史重推的人文网格与世界不一致');
+        const selected = (k) => { const m = full.modes && full.modes[k], present = K.includes(k) ? !!(creation.layers && Object.prototype.hasOwnProperty.call(creation.layers, k)) : Object.prototype.hasOwnProperty.call(creation, k); return m === 'manual' || m === 'edited' || (m === 'auto' && !recomputeAutoHuman && present); };
+        const land = Uint8Array.from(H.land);
+        if (P.elev)
+            for (let i = 0; i < N; i++)
+                land[i] = P.elev[i] > 0 && !(world.Hy && world.Hy.lake[i]) ? 1 : 0;
+        const input = { human: { W: P.W, H: P.H, land, layers: {} } };
+        const copied = (k, i) => Object.assign({}, Cv[T[k]][i], { id: i, sourceIndex: i, sourceCreation: Cv[T[k]][i].creation ?? null });
+        const matchHistory = (entries, e) => { const i = (entries || []).findIndex(x => x.creation === e.id); return Object.assign({}, e, { sourceIndex: i >= 0 ? i : null, sourceCreation: null }); };
+        const countrySelected = selected('country'), provinceSelected = selected('province');
+        const generated = K.filter(k => !selected(k) && (k !== 'province' || !countrySelected));
+        const fields = G.Borders.projectLayers(Cv, land, P.W, generated);
+        for (const k of K) {
+            if (k === 'province')
+                continue;
+            const list = full[T[k]], src = H.layers && H.layers[k];
+            if (selected(k)) {
+                if (!Array.isArray(list) || !src || src.length !== N)
+                    throw new Error('创作底稿缺少完整' + k + '图层');
+                input[T[k]] = list.map(e => matchHistory(Cv[T[k]], e));
+                input.human.layers[k] = Int16Array.from(src);
+            }
+            else {
+                input[T[k]] = (Cv[T[k]] || []).map((_, i) => copied(k, i));
+                input.human.layers[k] = fields[k];
+            }
+        }
+        const cultureSelected = selected('culture'), languageSelected = selected('language');
+        if (languageSelected && !cultureSelected) {
+            const cultureByCreation = new Map(Cv.cultures.map((c, i) => [c.creation, i]).filter(([id]) => id != null));
+            for (const l of input.languages)
+                if (l.culture != null) {
+                    const i = cultureByCreation.get(l.culture);
+                    if (i === undefined)
+                        throw new Error('语言「' + l.name + '」所属文明未对应到重推后的文明，请同时保留该文明图层');
+                    l.culture = i;
+                }
+        }
+        else if (!languageSelected && cultureSelected) {
+            const cultureBySource = new Map(input.cultures.filter(c => Number.isInteger(c.sourceIndex)).map(c => [c.sourceIndex, c.id]));
+            for (const l of input.languages)
+                l.culture = l.culture == null ? null : (cultureBySource.get(l.culture) ?? null);
+        }
+        if (countrySelected && !selected('religion')) {
+            const religion = new Map(Cv.religions.map((r, i) => [r.creation, i]).filter(([id]) => id != null));
+            for (const c of input.countries) {
+                if (c.currentReligion != null)
+                    c.currentReligion = religion.get(c.currentReligion) ?? null;
+                if (c.religionOverride != null) {
+                    if (!religion.has(c.religionOverride))
+                        throw Error('国家「' + c.name + '」指定的国教未参与推演');
+                    c.religionOverride = religion.get(c.religionOverride);
+                }
+            }
+        }
+        const originalCountry = new Map();
+        for (let i = 0; i < (Cv.countries || []).length; i++) {
+            const c = Cv.countries[i], byCreation = full.countries.find(e => e.id === c.creation);
+            if (byCreation)
+                originalCountry.set(byCreation.id, i);
+        }
+        if (provinceSelected) {
+            if (!H.layers.province || H.layers.province.length !== N || !Array.isArray(full.provinces))
+                throw new Error('创作底稿缺少完整省份图层');
+            input.provinces = full.provinces.map(e => { const p = matchHistory(Cv.provinces, e); if (!countrySelected) {
+                const k = originalCountry.get(p.country);
+                if (k === undefined)
+                    throw new Error('手工省份所属国家未对应到重推后的国家');
+                p.country = k;
+            } return p; });
+            input.human.layers.province = Int16Array.from(H.layers.province);
+            const owner = new Map(input.provinces.map(p => [p.id, p.country]));
+            for (let i = 0; i < N; i++) {
+                const p = input.human.layers.province[i];
+                if (land[i] && p >= 0 && owner.get(p) !== input.human.layers.country[i])
+                    throw new Error('手工省份与重推后的国界不一致，请同时保留国家图层或调整省界');
+            }
+        }
+        else if (!countrySelected) {
+            input.provinces = (Cv.provinces || []).map((_, i) => copied('province', i));
+            input.human.layers.province = fields.province;
+        }
+        else {
+            const plan = generatedProvinces;
+            if (!plan && input.countries.length)
+                throw Error('生成世界缺少当前国界下的省份划分');
+            input.provinces = plan ? plan.provinces.map((p, id) => matchHistory(Cv.provinces, { id, name: p.name, country: plan.countries[p.country].creation })) : [];
+            input.human.layers.province = plan ? plan.human.layers.province : new Int16Array(N).fill(-1);
+        }
+        const citySelected = selected('cities');
+        if (citySelected)
+            input.cities = (full.cities || []).map(e => matchHistory(Cv.cities, e));
+        else {
+            const anchors = new Map((creation.cityAnchors || []).map(c => [c.id, c]));
+            let next = Cv.cities.length;
+            for (const id of anchors.keys())
+                next = Math.max(next, id + 1);
+            input.cities = Cv.cities.map((c, i) => {
+                const a = anchors.get(c.creation);
+                return { id: i, sourceIndex: i, sourceCreation: c.creation ?? (anchors.has(i) ? next++ : i),
+                    name: a?.name ?? c.name, x: c.x / 2, y: c.y / 2, size: a?.size ?? (c.tier === 'metropolis' ? 'metropolis' : c.tier === 'town' ? 'town' : 'city'),
+                    capital: c.capital != null, ...(a && { pop: a.pop, type: a.type }) };
+            });
+        }
+        // 模拟省份的治所按原城市索引映射；手工治所在重算城市后必须仍有对应城市。
+        const cityBySource = new Map(input.cities.filter(c => Number.isInteger(c.sourceIndex)).map(c => [c.sourceIndex, c]));
+        if (!provinceSelected)
+            for (const p of input.provinces) {
+                const seat = Cv.provinces[p.sourceIndex]?.seat, c = cityBySource.get(seat);
+                p.seat = p.autoSeat = null;
+                if (c) {
+                    const x = ((Math.floor(c.x * 2) % P.W) + P.W) % P.W, y = Math.floor(c.y * 2);
+                    if (input.human.layers.province[y * P.W + x] === p.id)
+                        p.autoSeat = c.id;
+                }
+            }
+        if (provinceSelected && !citySelected)
+            for (const p of input.provinces)
+                for (const field of ['seat', 'autoSeat'])
+                    if (p[field] != null) {
+                        const old = (full.cities || []).find(c => c.id === p[field]), ci = old && (Cv.cities || []).findIndex(c => c.creation === old.id);
+                        if (ci == null || ci < 0) {
+                            if (field === 'seat')
+                                throw new Error('手工指定的省治所在重推后没有对应城市');
+                            p[field] = null;
+                        }
+                        else
+                            p[field] = ci;
+                    }
+        const nativeCityIds = new Map([...cityBySource].map(([i, c]) => [i, c.id]));
+        const lanes = !selected('roads') || !selected('waterways') ? G.CreationCurrent.exportRoads(Cv, nativeCityIds, 'auto') : [];
+        const draftToCity = new Map();
+        for (const [i, id] of nativeCityIds)
+            if (Cv.cities[i].creation != null)
+                draftToCity.set(Cv.cities[i].creation, id);
+        for (const [key, kind] of [['roads', 'land'], ['waterways', 'water']]) {
+            if (selected(key))
+                input[key] = citySelected ? full[key] : full[key].map(r => ({ ...r, a: draftToCity.get(r.a) ?? null, b: draftToCity.get(r.b) ?? null }));
+            else
+                input[key] = lanes.filter(r => r.kind === kind).map(r => ({ ...r, a: r.cityA, b: r.cityB }));
+        }
+        const next = G.CreationCurrent.prepare(world, input);
+        // 没有锁定的图层继续使用历史推演原始数据，不由导出/导入时的采样重建。
+        for (const k of K)
+            if (!selected(k) && !(k === 'province' && countrySelected)) {
+                next.Cv[k] = Cv[k];
+                if (Cv[k + 'F'])
+                    next.Cv[k + 'F'] = Cv[k + 'F'];
+                else
+                    delete next.Cv[k + 'F'];
+                if (k === 'country')
+                    next.Cv.countries = Cv.countries.map((old, i) => Object.assign({}, old, { creation: next.Cv.countries[i].creation, baseIndex: next.Cv.countries[i].baseIndex, capital: next.Cv.countries[i].capital, cities: next.Cv.countries[i].cities, area: next.Cv.countries[i].area, pop: next.Cv.countries[i].pop }));
+                else if (k === 'province')
+                    next.Cv.provinces = Cv.provinces.map((old, i) => Object.assign({}, old, { creation: next.Cv.provinces[i].creation, baseIndex: next.Cv.provinces[i].baseIndex, seat: next.Cv.provinces[i].seat }));
+                else
+                    next.Cv[T[k]] = Cv[T[k]].map((entry, i) => Object.assign({}, entry, { creation: next.Cv[T[k]][i].creation, baseIndex: next.Cv[T[k]][i].baseIndex }, k === 'language' ? { culture: next.Cv.languages[i].culture } : {}));
+            }
+        if (!countrySelected)
+            next.Cv.nominal = Cv.nominal;
+        if (!citySelected)
+            for (let i = 0; i < next.Cv.cities.length; i++)
+                if (Cv.cities[i] && Cv.cities[i].tier === 'site')
+                    next.Cv.cities[i].tier = 'site';
+        return next;
+    }
+    G.CreationFinalize = { apply };
+})(typeof self !== 'undefined' ? self : this);

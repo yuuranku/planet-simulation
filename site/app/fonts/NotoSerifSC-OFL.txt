@@ -1,0 +1,3 @@
+Noto Serif CJK SC Bold (subset: GB2312 level-1 + home page glyphs)
+Copyright 2017-2023 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+Licensed under the SIL Open Font License, Version 1.1 — https://openfontlicense.org

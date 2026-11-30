@@ -1,0 +1,303 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <script>
+    if (window.top === window) location.replace("../" + location.hash);
+  </script>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <title>星球推演 1.6.0</title>
+  <link rel="stylesheet" href="style.css?build=1531-20261128-mouths2">
+  <link rel="stylesheet" href="app/timeline.css?build=150-20261111pf1">
+  <link rel="stylesheet" href="app/power-rank.css?build=150-20261108b">
+  <link rel="stylesheet" href="app/military-map.css?build=150-20261108a">
+  <link rel="stylesheet" href="app/person.css?build=150-20261108a">
+  <link rel="stylesheet" href="app/mobile.css?build=151-20261121">
+  <link rel="stylesheet" href="app/theme.css?build=150-20261111hd1">
+  <link rel="stylesheet" href="app/sheet.css?build=150-20261108a">
+  <link rel="stylesheet" href="app/depth.css?build=150-20261108a">
+  <link rel="stylesheet" href="app/left-dock.css?build=150-20261111ld2">
+  <link rel="stylesheet" href="app/creation-studio.css?build=150-20261120alpine2">
+  <link rel="stylesheet" href="app/export-studio.css?build=160-map-layers">
+  <link rel="stylesheet" href="town/town.css?build=1532-20261128-creek-mouths">
+  <script src="../app/viewport.js?v=160"></script>
+  <script src="app/mobile.js?build=160-portable"></script>
+  <script src="app/sheet.js?build=1525-20261124"></script>
+<link rel="stylesheet" href="../app/engine-theme.css?v=150-20261120name1">
+  <link rel="stylesheet" href="app/android.css?build=160">
+</head>
+<body>
+  <!-- 顶栏：标志 · 标题 · 远山线描 · 罗盘 -->
+  <header class="appbar" id="appbar">
+    <div class="appbar-brand"><span class="appbar-logo" data-ui-icon="logo"></span><b>星球推演<i>·</i>1.6.0</b><em></em><span class="appbar-sub">构建世界 · 推演演化 · 绘制文明</span></div>
+    <span class="appbar-art" data-ui-icon="mountains" aria-hidden="true"></span>
+    <span class="appbar-compass" data-ui-icon="compass" aria-hidden="true"></span>
+  </header>
+  <main id="stage">
+    <canvas id="map" aria-label="世界地图"></canvas>
+    <div class="map-frame" aria-hidden="true"><i data-ui-icon="corner"></i><i data-ui-icon="corner"></i><i data-ui-icon="corner"></i><i data-ui-icon="corner"></i></div>
+    <div id="tip" class="tip" hidden></div>
+  </main>
+
+  <div id="globeWrap" class="globe-wrap" hidden></div>
+
+  <!-- 左侧工具栏 -->
+  <nav class="rail" id="rail">
+    <button class="rail-btn" data-tool="menu" title="菜单"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button>
+    <div class="rail-cap">视图</div>
+    <button class="rail-btn" data-tool="globe" title="以球体查看整颗星球"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/></svg><span>球体</span></button>
+    <button class="rail-btn" data-tool="history" title="历史视角：当前人文专题图回到过去，拖动时间轴看它从文明之初演变到现在"><svg viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3c0 5 5 6 5 9s-5 4-5 9M17 3c0 5-5 6-5 9s5 4 5 9"/></svg><span>历史</span></button>
+    <i class="rail-sep"></i>
+    <div class="rail-cap">工具</div>
+    <button class="rail-btn" data-tool="route" title="路线：两地之间怎么走、要走几天"><svg viewBox="0 0 24 24"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M9 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H15M13 8l2 2-2 2"/></svg><span>路线</span></button>
+    <button class="rail-btn" data-tool="measure" title="测距：在地图上量距离"><svg viewBox="0 0 24 24"><path d="M3.5 16.5 16.5 3.5l4 4-13 13z"/><path d="m7 13 1.5 1.5M10 10l1.5 1.5M13 7l1.5 1.5"/></svg><span>测距</span></button>
+    <button class="rail-btn" data-tool="marker" title="标记：在地图上做记号"><svg viewBox="0 0 24 24"><path d="M12 21s-6.5-6.2-6.5-11a6.5 6.5 0 0 1 13 0c0 4.8-6.5 11-6.5 11z"/><circle cx="12" cy="10" r="2.3"/></svg><span>标记</span></button>
+    <button class="rail-btn" data-tool="edit" title="编辑地图：当前看的是哪张图，就改哪张（地形、国家、省份、文化、语言、宗教、城市、道路）"><svg viewBox="0 0 24 24"><path d="M4 20l4-1 11-11-3-3L5 16z"/><path d="M14 6l3 3"/></svg><span>编辑</span></button>
+    <i class="rail-sep"></i>
+    <div class="rail-cap">显示</div>
+    <button class="rail-btn" data-tool="style" title="地图风格：古典、水墨、航海图……"><svg viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18c1.2 0 1.6-.9 1.2-1.8-.5-1-.1-2.2 1.2-2.2H17a4 4 0 0 0 4-4c0-5.5-4-10-9-10z"/><circle cx="7.5" cy="11" r="1.3"/><circle cx="10.5" cy="7" r="1.3"/><circle cx="15" cy="7.5" r="1.3"/></svg><span>风格</span></button>
+    <button class="rail-btn on" data-tool="hover" title="悬浮信息：鼠标停在地图上显示该处信息；点开可开关，并选择显示哪些内容"><svg viewBox="0 0 24 24"><path d="M5 3l13 7-6 1.5L9 18z"/></svg><span>悬浮信息</span></button>
+    <div class="rail-sp"></div>
+    <button class="rail-btn" data-tool="info" title="星球档案：这颗星球的各项数据"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/></svg><span>信息</span></button>
+  </nav>
+
+  <!-- 搜索 + 世界卡片 -->
+  <div class="topleft">
+    <div class="search">
+      <input id="q" type="search" placeholder="搜索城市、国家、省份或地貌" autocomplete="off" spellcheck="false">
+      <svg class="search-ico" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg>
+      <i class="search-sep"></i>
+      <button class="search-route" id="searchRoute" title="路线"><svg viewBox="0 0 24 24"><path d="M12 2.5 21.5 12 12 21.5 2.5 12z"/><path d="M9 14v-2.5a1.5 1.5 0 0 1 1.5-1.5H15M13 8l2 2-2 2"/></svg></button>
+      <button class="search-min" id="topMin" type="button" title="隐藏搜索栏与星球卡" aria-label="隐藏搜索栏与星球卡"><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>
+      <div class="results" id="results" hidden></div>
+    </div>
+    <div class="card world-card" id="worldCard">
+      <span class="world-vignette" data-ui-icon="vignette" aria-hidden="true"></span>
+      <b id="worldName" data-name-id="world" title="双击改名">尚未推演</b>
+      <span id="worldStats">回答 25 个问题，推演一颗新星球</span>
+    </div>
+    <button class="card top-expand" id="topExpand" type="button" title="展开搜索栏与星球卡" aria-label="展开搜索栏与星球卡"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m15.5 15.5 5 5"/></svg><span id="topExpandName">搜索</span><svg class="chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>
+    <div class="card tool-card" id="toolCard" hidden></div>
+  </div>
+
+  <!-- 底部：图层 + 图例 -->
+  <div class="bottomleft">
+    <button class="layer-btn" id="layerBtn"><img id="layerThumb" alt=""><span><svg viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5z"/><path d="m3 13 9 5 9-5"/></svg>辅助图层</span></button>
+    <div class="legend-wrap">
+      <button class="card legend-btn" id="legendBtn"><span id="legendTitle">地形与水系图例</span><svg viewBox="0 0 24 24"><path d="m7 10 5 5 5-5"/></svg></button>
+      <div class="card legend" id="legend" hidden></div>
+    </div>
+    <button class="card roll-chip" id="rollBtn" title="单独重摇当前这张专题图：上游的地形与环境不变" hidden><span data-ui-icon="dice"></span><b>重摇本图</b><small id="rollVer"></small></button>
+  </div>
+
+  <!-- 右下：缩放 + 比例尺 -->
+  <div class="bottomright">
+    <div class="card zoom">
+      <button id="zin" title="放大"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+      <button id="zout" title="缩小"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button>
+      <button id="zfit" class="zfit">全图</button>
+    </div>
+    <div class="scale"><span id="scaleText">2000 km</span><i id="scaleBar"></i></div>
+  </div>
+
+  <!-- 图层面板 -->
+  <section class="card panel" id="layerPanel" hidden>
+    <header><h2>辅助图层</h2><button class="x" data-close="layerPanel" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="tabs" id="tabs" hidden>
+      <button data-tab="geo" class="on">地理</button><button data-tab="human">人文</button><button data-tab="season">季风</button><button data-tab="plates">板块</button>
+    </div>
+    <div class="panel-body" id="panelBody"></div>
+  </section>
+
+  <!-- 信息抽屉 -->
+  <section class="card drawer" id="infoPanel" hidden>
+    <header><h2>星球档案</h2><button class="x" data-close="infoPanel" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="panel-body" id="infoBody"></div>
+  </section>
+
+  <!-- 已保存的世界 -->
+  <section class="card drawer saved" id="savedPanel" hidden>
+    <header><h2>我的世界</h2><button class="x" data-close="savedPanel" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header>
+    <div class="panel-body" id="savedBody"></div>
+  </section>
+  <input type="file" id="importFile" accept=".zip,application/zip" hidden>
+
+  <!-- 菜单 -->
+  <div class="card menu" id="menu" hidden>
+    <button data-act="home">首页 · 我的世界</button>
+    <button data-act="library">文化库</button>
+    <button data-act="religions">宗教库</button>
+    <button data-act="species">种族库</button>
+    <button data-act="wizard">创建世界…</button>
+    <button data-act="studio">编辑地图<small>切到哪张图就改哪张：地形、国家、省份、文化、城市、道路</small></button>
+    <button data-act="reseed">同样设定，换一颗星球</button>
+    <button data-act="png">导出地图…<small>高程图、专题图、透明图层</small></button>
+    <button data-act="share">复制分享链接</button>
+    <button data-act="export">保存到世界文件<small id="menuFile">设置 + 改名 + 标记，打开时重新推演</small></button>
+    <button data-act="saveAs">世界文件另存为…<small>自选保存位置</small></button>
+    <button data-act="import">导入世界文件…</button>
+  </div>
+
+  <!-- 推演进度 -->
+  <div class="overlay" id="progress" hidden>
+    <div class="card progress-card">
+      <canvas id="spinGlobe" width="120" height="120"></canvas>
+      <div id="terrainPreviewWrap" hidden><canvas id="terrainPreview"></canvas><p>地形已完成 · 气候、水系与人文正在重算</p></div>
+      <h3 id="progTitle">正在构思一颗新的星球</h3>
+      <div class="bar"><i id="progBar"></i></div>
+      <p id="progStage" class="prog-small">准备推演</p>
+      <p id="progNote" class="prog-note" hidden></p>
+    </div>
+  </div>
+
+  <!-- 21 题向导 -->
+  <div class="overlay wizard" id="wizard" hidden>
+    <div class="card wiz">
+      <header class="wiz-head">
+        <div><h2 id="wizTitle">创建世界</h2><p id="wizSub">上传自己的世界地图，或从生成设置开始</p></div>
+        <button class="x" id="wizClose" aria-label="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button>
+      </header>
+      <div class="wiz-steps" id="wizSteps"></div>
+      <div class="wiz-body" id="wizBody"></div>
+      <footer class="wiz-foot">
+        <button class="btn ghost" id="wizRandom">全部随机</button>
+        <button class="btn ghost" id="wizSaved">我的世界</button>
+        <div class="dots" id="wizDots"></div>
+        <button class="btn ghost" id="wizPrev">上一步</button>
+        <button class="btn primary" id="wizNext">下一步</button>
+      </footer>
+    </div>
+  </div>
+
+
+  <!-- 首页：生成任务 + 已保存的世界 -->
+  <section class="home home-main" id="home" hidden>
+    <div class="home-bg" aria-hidden="true"></div>
+    <div class="home-inner">
+      <header class="home-head">
+        <div class="home-logo"><span data-ui-icon="logo"></span><b>世界生成器</b></div>
+        <div class="home-actions"><button class="hbtn" id="homeLib"><svg viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2V19a1.6 1.6 0 0 0-1.6-1.6H4zM20 5.5h-6.5a2 2 0 0 0-2 2V19a1.6 1.6 0 0 1 1.6-1.6H20z"/></svg>文化库 <small id="homeLibCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeRel"><svg viewBox="0 0 24 24"><path d="M12 4c2.2 2.6 2.2 5.4 0 8-2.2-2.6-2.2-5.4 0-8zM12 12c3.2-1.6 6-1 8 1.6-3 1.8-5.8 1.2-8-1.6zM12 12c-3.2-1.6-6-1-8 1.6 3 1.8 5.8 1.2 8-1.6zM12 12v8M8 20h8"/></svg>宗教库 <small id="homeRelCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeSpecies"><svg viewBox="0 0 24 24"><circle cx="7" cy="9" r="1.9"/><circle cx="12" cy="6.6" r="1.9"/><circle cx="17" cy="9" r="1.9"/><path d="M12 12.5c3.3 0 5 3.6 3.6 5.6-1 1.4-2.4.6-3.6.6s-2.6.8-3.6-.6C7 16.1 8.7 12.5 12 12.5z"/></svg>种族库 <small id="homeSpeciesCount"></small></button><button class="btn primary" id="homeCreate">＋ 创建世界</button></div>
+      </header>
+      <div id="homeJobSec" hidden><h2>正在推演</h2><div class="home-sub"><span>推演完成后会出现在下方“已保存的世界”。</span><span id="homeJobCount"></span></div>
+      <div class="wgrid" id="homeJobs"></div>
+      <div class="home-sep"></div></div>
+      <h2 class="home-title">已保存的世界<span class="home-flourish" data-ui-icon="flourish" aria-hidden="true"></span></h2><div class="home-sub"><span>打开地图，继续探索。双击世界名称可改名。 <button class="link" id="homeDrafts" hidden>继续编辑草稿</button></span><span><button class="link" id="homeImport">导入世界文件</button> · <span id="homeCount"></span></span></div>
+      <div class="wgrid" id="homeSaved"></div>
+      <footer class="home-foot"><span>世界生成器 1.6.0 <a href="#" id="homeNotes" class="home-notes">更新说明</a></span><span>你的世界保存在本机浏览器中，可导出为文件。世界文件包含设定、原图、人物与标记，打开时重新推演；旧版本文件请用原版本打开。</span></footer>
+    </div>
+  </section>
+
+  <!-- 文化库 -->
+  <section class="home lib" id="libPage" hidden>
+    <div class="home-inner">
+      <header class="home-head">
+        <div class="home-logo"><button class="btn ghost" id="libBack">← 返回</button><b>文化库</b></div>
+        <div class="home-actions"><button class="btn ghost" id="libAll">全选</button><button class="btn ghost" id="libImport">导入 JSON</button><button class="btn ghost" id="libExport">导出所选</button><button class="btn primary" id="libNew">＋ 新建自定义库</button></div>
+      </header>
+      <p class="home-sub" id="libSummary"></p>
+      <div class="lib-tabs" id="libTabs"></div>
+      <div class="lgrid" id="libGrid"></div>
+    </div>
+    <input type="file" id="libFile" accept=".json,application/json" hidden>
+  </section>
+  <!-- 宗教库 -->
+  <section class="home lib" id="relPage" hidden>
+    <div class="home-inner">
+      <header class="home-head">
+        <div class="home-logo"><button class="btn ghost" id="relBack">← 返回</button><b>宗教库</b></div>
+        <div class="home-actions"><button class="btn ghost" id="relAll">全选</button><button class="btn ghost" id="relImport">导入 JSON</button><button class="btn ghost" id="relExport">导出所选</button><button class="btn primary" id="relNew">＋ 新建宗教</button></div>
+      </header>
+      <p class="home-sub" id="relSummary"></p>
+      <div class="lib-tabs" id="relTabs"></div>
+      <div class="lgrid" id="relGrid"></div>
+    </div>
+    <input type="file" id="relFile" accept=".json,application/json" hidden>
+  </section>
+  <!-- 种族库 -->
+  <section class="home lib" id="speciesPage" hidden>
+    <div class="home-inner">
+      <header class="home-head"><div class="home-logo"><button class="btn ghost" id="speciesBack">← 返回</button><b>种族库</b></div>
+        <div class="home-actions"><button class="btn ghost" id="speciesAll">全选</button><button class="btn ghost" id="speciesImport">导入 JSON</button><button class="btn ghost" id="speciesExport">导出所选</button><button class="btn primary" id="speciesNew">＋ 新建种族</button></div></header>
+      <p class="home-sub" id="speciesSummary"></p><div class="lgrid" id="speciesGrid"></div>
+    </div><input type="file" id="speciesFile" accept=".json,application/json" hidden>
+  </section>
+  <div class="overlay" id="libModal" hidden><div class="card libmodal" id="libModalBody"></div></div>
+
+  <div class="card style-panel" id="stylePanel" hidden>
+    <h4>地图风格</h4>
+    <div class="style-grid" id="styleGrid"></div>
+  </div>
+  <div class="card style-panel tip-panel" id="tipPanel" hidden></div>
+  <div class="card city-card" id="cityCard" hidden></div>
+  <div class="toast" id="toast" hidden></div>
+
+  <script src="app/ui-icons.js?build=1525-20261124"></script>
+  <script src="core/admin.js?build=1525-20261124"></script>
+  <script src="core/noise.js?build=1531-20261128-mouths"></script>
+  <script src="core/libraries.js?build=1525-20261124"></script>
+  <script src="city/city-libraries.js?build=1525-20261124"></script>
+  <script src="core/culture-ext.js?build=1525-20261124"></script>
+  <script src="core/naming.js?build=1525-20261124"></script>
+  <script src="core/human-rules.js?build=1525-20261124"></script>
+  <script src="core/history/date.js?build=1525-20261124"></script>
+  <script src="core/military.js?build=1525-20261124"></script>
+  <script src="core/terrain-coast.js?build=1525-20261124"></script>
+  <script src="core/terrain-import.js?build=1525-20261124"></script>
+  <script src="core/hydro.js?build=1525-20261124"></script>
+  <script src="app/world-assets.js?build=1525-20261124"></script>
+  <script src="app/world-package.js?build=1525-20261124"></script>
+  <script src="app/png-decoder.js?build=1525-20261124"></script>
+  <script src="app/map-import.js?build=1525-20261124"></script>
+  <script src="app/military-settings.js?build=1525-20261124"></script>
+  <script src="app/trait-editor.js?build=1525-20261124"></script>
+  <script src="app/config.js?build=160-20261128-release"></script>
+  <script src="app/wizard.js?build=1525-20261124"></script>
+  <script src="app/icons.js?build=1525-20261124"></script>
+  <script src="app/fort-lifecycle.js?build=1525-20261124"></script>
+  <script src="app/map.js?build=160-viewport"></script>
+  <script src="app/compo-map.js?build=1525-20261124"></script>
+  <script src="app/home.js?build=160-20261128-release"></script>
+  <script src="app/religion-lib.js?build=1525-20261124"></script>
+  <script src="app/species-lib.js?build=1525-20261124"></script>
+  <script src="app/library-desk.js?build=1525-20261124"></script>
+  <script src="town/institution-art.js?build=160-civic-courts"></script>
+  <script src="town/town-view.js?build=160-original-road-style"></script>
+  <script src="app/city.js?build=1525-town-20261124"></script>
+  <script src="core/history/query.js?build=1525-20261124"></script>
+  <script src="core/history/dejure.js?build=1525-20261124"></script>
+  <script src="core/navigation-overland.js?build=1525-20261124"></script>
+  <script src="core/navigation.js?build=1525-20261124"></script>
+  <script src="core/life-paths.js?build=1525-20261124"></script>
+  <script src="core/life-story.js?build=1525-20261124"></script>
+  <script src="core/life.js?build=1525-20261124"></script>
+  <script src="core/life-text.js?build=1525-20261124"></script>
+  <script src="app/person.js?build=1525-20261124"></script>
+  <script src="app/military-panel.js?build=1525-20261124"></script>
+  <script src="app/military-map.js?build=1525-20261124"></script>
+  <script src="app/ruler-life.js?build=1525-20261124"></script>
+  <script src="app/power-rank.js?build=1525-20261124"></script>
+  <script src="app/religion-card.js?build=1525-20261124"></script>
+  <script src="app/pontiff-life.js?build=1525-20261124"></script>
+  <script src="app/timeline.js?build=1524-20261125-country-capitals"></script>
+  <script src="app/world-store.js?build=1525-20261124"></script>
+  <script src="core/render.js?build=160-map-layers"></script>
+  <script src="core/coast-noise.js?build=160"></script>
+<script src="core/coast-field.js?build=160"></script>
+<script src="core/creation.js?build=160"></script>
+  <script src="core/borders.js?build=1525-20261124"></script>
+  <script src="core/creation-human.js?build=1525-20261124"></script>
+  <script src="core/edges.js?build=1525-20261124"></script>
+  <script src="app/creation-human-preview.js?build=1525-20261124"></script>
+  <script src="app/terrain-analysis.js?build=160-coast"></script>
+  <script src="app/creation-studio.js?build=160-viewport"></script>
+  <link rel="stylesheet" href="evidence/evidence-fonts.css?build=150-20261118ev6">
+  <link rel="stylesheet" href="evidence/evidence.css?build=1525-20261124">
+  <script src="evidence/evidence.js?build=1525-20261124"></script>
+  <script src="app/main.js?build=160-map-layers"></script>
+  <script src="app/map-image-export.js?build=160-map-formats"></script>
+  <script src="app/map-layer-export.js?build=160-map-layers"></script>
+  <script src="app/export-studio.js?build=160-map-layers"></script>
+  <script src="app/left-dock.js?build=1525-20261124"></script>
+<script src="../app/engine-bridge.js?v=1525-20261124"></script>
+</body>
+</html>

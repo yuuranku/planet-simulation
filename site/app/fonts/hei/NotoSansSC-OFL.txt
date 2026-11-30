@@ -1,0 +1,4 @@
+Atlas Hei 为 Noto Sans SC（思源黑体 Regular / Medium / Bold）按码段裁切的子集。
+Copyright 2014-2021 Adobe (http://www.adobe.com/), with Reserved Font Name 'Source'.
+This Font Software is licensed under the SIL Open Font License, Version 1.1.
+https://openfontlicense.org

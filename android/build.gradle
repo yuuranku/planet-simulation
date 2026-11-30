@@ -8,17 +8,18 @@ android {
     buildToolsVersion '35.0.0'
 
     defaultConfig {
-        applicationId 'cn.planet.world'
+        applicationId 'cn.planet.world.offline'
         minSdk 26
         targetSdk 35
-        versionCode 24
-        versionName '1.4.5.3'
+        versionCode 167
+        versionName '1.6.0'
     }
 
     sourceSets {
         main {
             manifest.srcFile 'AndroidManifest.xml'
             java.srcDirs = ['src']
+            res.srcDirs = ['res']
             assets.srcDirs = ['assets', layout.buildDirectory.dir('generated/site-assets')]
         }
     }
@@ -36,6 +37,13 @@ dependencies {
 def copySite = tasks.register('copySite', Sync) {
     from '../site'
     into layout.buildDirectory.dir('generated/site-assets/site')
+    filteringCharset = 'UTF-8'
+    filesMatching(["engine/citygen/index.html","engine/globe/globe.html"]) {
+        filter { String line -> line.replace('<head>', '<head><script src="/native-download.js"></script>') }
+    }
+    filesMatching(["engine/index.html","engine/town/lab.html","index.html"]) {
+        filter { String line -> line.replace('<head>', '<head>\n<script src="/native-download.js"></script>') }
+    }
     doFirst {
         if (!file('../site/index.html').isFile()) {
             throw new GradleException('Shared site/index.html is missing')

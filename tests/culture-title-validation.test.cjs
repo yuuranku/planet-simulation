@@ -8,7 +8,7 @@ const G = {};
 G.self = G;
 vm.createContext(G);
 for (const file of ['human-rules', 'libraries']) {
-  vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/core', file + '.js'), 'utf8'), G);
+  vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/engine/core', file + '.js'), 'utf8'), G);
 }
 
 function copiedCulture(titles) {

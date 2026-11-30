@@ -4,7 +4,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const path = require('node:path');
 const G = {}; G.self = G; vm.createContext(G);
-vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/core/history/polity.js'), 'utf8'), G);
+vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/engine/core/history/polity.js'), 'utf8'), G);
 const polity = (id, born, died = null, parents = []) => ({ id, born, died, parents, children: [], restored: false });
 const restore = (p, child, target, year, owner = Int32Array.from([-1, child]), minShare = 0) => { if (p[target] && !p[target].coreAtDeath) p[target].coreAtDeath = [1]; return G.HistoryPolity.linkRestoration(p, child, target, year, owner, minShare); };
 

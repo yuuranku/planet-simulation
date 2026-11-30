@@ -1,6 +1,6 @@
 const test=require('node:test'),assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
 const G={};G.self=G;vm.createContext(G);
-for(const f of ['culture-ext','history/date','history/territory','history/polity'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../site/core',f+'.js'),'utf8'),G,{filename:f});
+for(const f of ['culture-ext','history/date','history/territory','history/polity'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../site/engine/core',f+'.js'),'utf8'),G,{filename:f});
 const french={id:'fixture-french',x:{family:'romance',house:'{s}王朝',people:{surnames:['卡佩','瓦卢瓦'],given:['路易','腓力']},ruler:{king:'国王'},gov:{org:{king:'王廷与伯爵'}}}};
 const japanese={id:'fixture-japanese',x:{family:'japanese',house:'{s}氏',people:{surnames:['源','平'],given:['赖朝','义经']},ruler:{king:'大王'},gov:{org:{king:'氏姓制度与大王'}}}};
 const libs=[french,japanese],libAt=(q,y)=>libs[G.HistoryPolity.rulingCultureAt(q,y)],random=()=>.1;
@@ -56,7 +56,7 @@ test('jitter cannot move a ruler or government record across its original cultur
  assert.equal(map(old,refined,99,99),92);assert.equal(map(old,refined,100,90),93);assert.equal(map(old,refined,140,137),137);
 });
 test('real history output keeps ruler, house and government provenance aligned to its refined culture timeline',()=>{
- for(const f of ['noise','society','human-rules','human-anchors','human-population','human-economy','human-fortifications','holy-war','military','history/regions','history/administration','history/cities'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../site/core',f+'.js'),'utf8'),G,{filename:f});
+ for(const f of ['noise','society','human-rules','human-anchors','human-population','human-economy','human-fortifications','holy-war','military','history/regions','history/administration','history/cities'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../site/engine/core',f+'.js'),'utf8'),G,{filename:f});
  const nn=3,R={nR:2,center:new Int32Array(nn),cx:Float64Array.from([0,1,2]),cy:Float64Array.from([0,1,1]),weight:Float64Array.from([0,.5,.5]),pot:Float64Array.from([0,1,1]),T:Float64Array.from([0,20,20]),pasture:new Float32Array(nn),arid:new Float32Array(nn),semiArid:new Float32Array(nn),river:new Uint8Array(nn),coast:new Uint8Array(nn),newW:new Float32Array(nn),landComp:new Int32Array(nn),zoneOfRegion:new Int32Array(nn),country:new Int16Array(nn).fill(-1),prov:new Int16Array(nn).fill(-1),civ:Int16Array.from([-1,0,0]),rel:new Int16Array(nn).fill(-1),off:Uint32Array.from([0,0,1,2]),nbr:Int32Array.from([2,1]),eid:Int32Array.from([0,0]),edges:[{a:1,b:2,km:24,rough:0,river:0,sea:0}],regionOf:Int32Array.from([1])};
  const Y=new Float64Array(nn*9).fill(1e9);for(let s=1;s<=3;s++)for(let r=1;r<=2;r++)Y[s*nn+r]=0;
  const D={NN:nn,E:500,Y,cradles:[],ancient:[],ancientOf:new Int16Array(nn).fill(-1),ancientEnd:new Float64Array(nn),civArr:new Float64Array(nn).fill(200),civType:['agrarian'],relFounded:[],relOrigin:[],IDEAS:[],ideaA:new Float64Array(),NAV:-1,usedNames:new Set()};

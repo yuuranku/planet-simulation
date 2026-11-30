@@ -1,6 +1,6 @@
 const assert=require('node:assert/strict');
 globalThis.HumanRules={multiplier:()=>1};globalThis.HumanAnchors={travelDays:()=>2};
-require('../site/core/military.js');
+require('../site/engine/core/military.js');
 const R={nR:2,off:[0,0,1,2],nbr:[2,1],eid:[0,0],edges:[{a:1,b:2,km:10,rough:0,sea:false}],cx:[0,1,2],cy:[0,1,1]};
 function fixture(a,b){
   const pop=[0,a,b];

@@ -1,0 +1,238 @@
+/* ==========================================================================
+   球体页 · 与工作台同一套 NASA 朋克界面
+   近黑底、米白细线与小字、直角；地图工作区的国际橙只标当前与主操作。
+   跟随工作台的黑色 / 白色切换（html[data-theme]，由 globe-shell.js 同步）。
+   盖在旧版“古籍星图”样式（globe.css / globe-theme.css）之上。
+   ========================================================================== */
+@import url("fonts-hei.css");
+@font-face { font-family: "Plex Mono"; src: url("fonts/IBMPlexMono-Regular.ttf") format("truetype"); font-weight: 400; font-display: swap; }
+@font-face { font-family: "Plex Mono"; src: url("fonts/IBMPlexMono-Medium.ttf") format("truetype"); font-weight: 500 700; font-display: swap; }
+@font-face { font-family: "Gothic Expanded"; src: url("fonts/SpecialGothicExpandedOne-Regular.ttf") format("truetype"); font-display: swap; }
+
+:root { color-scheme: dark; }
+html[data-theme="light"] { color-scheme: light; }
+/* 旧主题在 body.globe-page 上定义了同名变量：这里用更高的选择器权重盖过它 */
+html body.globe-page {
+  --ground: #0c0d10;
+  --plate: #131519;
+  --plate-2: #1a1d22;
+  --plate-3: #242830;
+  --rule: #272b33;
+  --rule-2: #464c56;
+  --ink: #f2efe6;
+  --ink-2: #c2c3c2;
+  --ink-3: #848990;
+  --mode: #ff4f00;
+  --mode-text: #ff4f00;
+  --on-mode: #0c0d10;
+  --warn: #ffb81c;
+  --space: #05060a;
+  --sans: "Atlas Hei", "Noto Sans SC", "Source Han Sans SC", "PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei", sans-serif;
+  --mono: "Plex Mono", "IBM Plex Mono", Consolas, monospace;
+  --ext: "Gothic Expanded", "Arial Black", sans-serif;
+  --screen: radial-gradient(circle at 50% 50%, #0c0d1033 0 .7px, transparent 1px) 0 0 / 3px 3px;
+}
+html[data-theme="light"] body.globe-page {
+  --ground: #f1eee6;
+  --plate: #e8e4da;
+  --plate-2: #dfdacf;
+  --plate-3: #d4cfc2;
+  --rule: #cfc9bc;
+  --rule-2: #a39d90;
+  --ink: #111214;
+  --ink-2: #42454a;
+  --ink-3: #797b7e;
+  --mode: #e64600;
+  --mode-text: #b23600;
+  --on-mode: #111214;
+  --warn: #9a6a00;
+  --screen: radial-gradient(circle at 50% 50%, #1212121f 0 .7px, transparent 1px) 0 0 / 3px 3px;
+}
+
+body.globe-page {
+  --map-ink: var(--ink); --map-muted: var(--ink-3); --map-accent: var(--mode); --map-panel: var(--plate);
+  --map-field: var(--ground); --map-border: var(--rule-2); --map-highlight: var(--plate-3); --map-radius: 0;
+  --globe-sidebar-width: 300px;
+  background: var(--space);
+  color: var(--ink);
+  font: 14px/1.5 var(--sans);
+  font-variant-numeric: tabular-nums slashed-zero;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  color-scheme: inherit;
+}
+.globe-page :is(button, input, select) { font-family: var(--sans); }
+.globe-page :is(button, a, input, select, summary, h1, h2):focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+
+/* ---------- 竖轨：与工作台图标轨同一块近黑底板 ---------- */
+.globe-rail {
+  background: var(--ground);
+  border-right: 1px solid var(--rule);
+  box-shadow: none;
+}
+.globe-rail .globe-menu {
+  width: 40px !important; height: 40px !important; margin: 12px 0 8px;
+  border-radius: 0 !important; background: transparent; border: 1px solid var(--rule-2);
+  box-shadow: none; color: var(--ink);
+}
+.globe-rail .globe-menu:hover { background: var(--plate-3); }
+.globe-rail .globe-menu svg { color: var(--ink); width: 20px; height: 20px; }
+.globe-page .globe-rail-item {
+  width: 100%; min-height: 64px; gap: 7px; border-radius: 0;
+  color: var(--ink-2); font: 400 12px/1 var(--sans); letter-spacing: .08em;
+  transition: background .2s, color .2s;
+}
+.globe-rail-item svg { color: currentColor; width: 20px; height: 20px; stroke-width: 1.5; }
+.globe-rail-item:hover, .globe-rail .globe-icon-button:hover { background: var(--plate-3); color: var(--ink); }
+.globe-rail-item[aria-pressed="true"] {
+  background: var(--mode) var(--screen); color: var(--on-mode); font-weight: 700; box-shadow: none;
+}
+.globe-rail .globe-reset { margin-bottom: 0; border-top: 1px solid var(--rule); }
+
+/* ---------- 控制栏：工作台抽屉的同款底板 ---------- */
+.globe-sidebar {
+  background: var(--plate);
+  border-right: 1px solid var(--rule);
+  box-shadow: none;
+  color: var(--ink);
+  scrollbar-width: none;
+}
+.globe-sidebar::-webkit-scrollbar { display: none; }
+.globe-sidebar-heading {
+  align-items: center; gap: 10px; padding: 14px 8px 14px 14px;
+  border-bottom: 2px solid var(--mode);
+}
+.globe-sidebar-heading::after, .globe-control-section::after { display: none; }
+.globe-sidebar .eyebrow {
+  margin: 0 0 4px; color: var(--ink-3);
+  font: 400 9px/1 var(--ext); letter-spacing: .28em; text-transform: uppercase;
+}
+.globe-sidebar h1 { font: 700 18px/1.3 var(--sans); letter-spacing: .04em; color: var(--ink); }
+.globe-sidebar .globe-icon-button { width: 34px; height: 34px; padding: 7px; margin: 0; border-radius: 0; color: var(--ink-2); }
+.globe-sidebar .globe-icon-button:hover { background: var(--plate-3); color: var(--ink); }
+
+.globe-control-section { padding: 14px 14px 12px; border-bottom: 0; }
+.globe-control-section + .globe-control-section,
+.globe-live-status + .globe-control-section,
+.globe-selection + .globe-control-section { border-top: 1px solid var(--rule); }
+.globe-control-section h2 {
+  display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; margin: 0 0 4px;
+  font: 700 11px/20px var(--sans); letter-spacing: .2em; color: var(--ink-3);
+}
+.globe-control-section h2::before {
+  content: "G1"; margin: 0; vertical-align: 0;
+  font: 700 11px/1 var(--sans); letter-spacing: .06em; color: var(--mode-text);
+}
+#celestial-heading::before { content: "G2"; }
+.globe-control-section h2::after { content: ""; flex: 1; height: 1px; background: var(--rule); }
+.section-heading { align-items: center; flex-wrap: nowrap; gap: 10px; }
+.section-heading .inventory { flex: 0 0 auto; font: 400 10px/1 var(--mono); color: var(--ink-3); letter-spacing: .02em; }
+
+/* 字段与下拉 */
+.field { margin: 12px 0; color: var(--ink-3); font: 400 12px/1.4 var(--sans); letter-spacing: .04em; }
+.globe-page .field select, .globe-page select {
+  margin-top: 6px; min-height: 38px; padding: 7px 30px 7px 10px;
+  border: 1px solid var(--rule-2); border-radius: 0; box-shadow: none;
+  background: var(--ground); color: var(--ink); color-scheme: inherit;
+  font: 400 13px/1.4 var(--sans);
+}
+.globe-page select:hover { border-color: var(--ink-3); }
+.globe-page select option, .globe-page select optgroup { background: var(--plate-2); color: var(--ink); color-scheme: inherit; }
+.globe-page select option:disabled { color: var(--ink-3); }
+
+/* 开关：直角滑槽，打开时为模式色 */
+.switch-row { min-height: 38px; color: var(--ink-2); font: 400 13px/1.4 var(--sans); }
+.switch-row input {
+  width: 34px; height: 18px; border-radius: 0;
+  background: var(--ground); border: 1px solid var(--rule-2); box-shadow: none;
+}
+.switch-row input::before { top: 3px; left: 3px; width: 10px; height: 10px; border-radius: 0; background: var(--ink-3); box-shadow: none; }
+.switch-row input:checked { background: var(--mode) var(--screen); border-color: var(--mode); box-shadow: none; }
+.switch-row input:checked::before { transform: translateX(16px); background: var(--on-mode); }
+
+/* 按钮：次操作是描线平板，主操作是模式色实块 */
+.globe-page .globe-action {
+  min-height: 38px; padding: 7px 14px; gap: 8px; border-radius: 0;
+  border: 1px solid var(--rule-2); background: var(--plate-2); box-shadow: none;
+  color: var(--ink); font: 400 13px/1.3 var(--sans); letter-spacing: .04em;
+  transition: background .2s, color .2s, border-color .2s;
+}
+.globe-page .globe-action:hover { background: var(--plate-3); border-color: var(--ink-3); }
+.globe-page .globe-action:active { transform: none; box-shadow: none; }
+.globe-page .globe-action svg { width: 18px; height: 18px; color: var(--mode-text); }
+.globe-page .globe-action:disabled { opacity: .45; background: var(--plate-2); border-color: var(--rule); }
+.globe-page .globe-action:disabled svg { color: var(--ink-3); }
+.globe-page .globe-action.primary {
+  min-width: 76px; border-color: var(--mode); background: var(--mode) var(--screen);
+  color: var(--on-mode); font-weight: 700;
+}
+.globe-page .globe-action.primary:hover { background: var(--ink); border-color: var(--ink); color: var(--ground); }
+.globe-page #globe-labels-toggle[aria-pressed="false"] { color: var(--ink-2); }
+.moon-overview { margin-top: 10px; }
+.orbit-toggle { margin: 6px 0; }
+.playback-row { margin-top: 14px; gap: 12px; }
+#globe-time { font: 400 12px/1 var(--mono); color: var(--ink-2); letter-spacing: .02em; }
+
+/* 说明与状态小字 */
+.control-note, .globe-note, .globe-gesture-note,
+.globe-live-status:not(:empty), .globe-selection:not(:empty) { color: var(--ink-3); font-size: 11px; line-height: 1.7; }
+.control-note { margin: 6px 0 10px; }
+.globe-live-status:not(:empty), .globe-selection:not(:empty) { margin: 12px 14px; }
+#celestial-status:not(:empty) { color: var(--warn); border-left: 2px solid var(--warn); padding-left: 8px; }
+.globe-note { padding: 12px 14px 0; border-top: 1px solid var(--rule); margin-top: 4px; }
+.globe-note a { color: var(--ink-2); text-decoration: underline; text-decoration-color: var(--rule-2); text-underline-offset: 3px; }
+.globe-note a:hover { color: var(--mode-text); }
+.globe-gesture-note { padding: 10px 14px 16px; font: 400 10px/1.6 var(--mono); letter-spacing: .04em; }
+
+/* ---------- 球面上的注记 ---------- */
+#celestial-labels span {
+  padding: 3px 7px; border-radius: 0; box-shadow: none;
+  background: var(--plate); color: var(--ink); border: 1px solid var(--rule-2); border-left: 2px solid var(--mode);
+  font: 500 11px/1.3 var(--sans); letter-spacing: .04em;
+}
+#globe-place-labels .place { font-family: var(--sans); }
+#globe-place-labels .place.state { color: #fff3dc; letter-spacing: .24em; }
+#globe-place-labels .place.city::before { border-radius: 0; width: 5px; height: 5px; background: #f2efe6; border-color: #0c0d10; }
+#globe::after { box-shadow: none; display: none; }
+
+/* ---------- 载入与出错遮罩 ---------- */
+#atlas-map-loading {
+  background-color: var(--ground) !important; color: var(--ink) !important; font-family: var(--sans) !important;
+  background-image: linear-gradient(color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1px), linear-gradient(90deg, color-mix(in srgb, var(--ink) 5%, transparent) 1px, transparent 1px) !important;
+  background-size: 24px 24px !important;
+}
+#atlas-map-loading h1 { color: var(--ink) !important; font: 700 18px/1.4 var(--sans) !important; letter-spacing: .12em; }
+#atlas-map-loading p { color: var(--ink-3) !important; font-size: 13px !important; }
+#atlas-map-loading .map-loading-spinner { border-radius: 0 !important; border: 2px solid var(--rule-2) !important; border-top-color: var(--mode) !important; width: 28px !important; height: 28px !important; }
+#atlas-map-loading button {
+  border-radius: 0 !important; border: 1px solid var(--rule-2) !important; background: var(--plate-2) !important;
+  color: var(--ink) !important; font-family: var(--sans) !important;
+}
+#atlas-map-loading button:first-child { background: var(--mode) !important; border-color: var(--mode) !important; color: var(--on-mode) !important; font-weight: 700; }
+
+/* ---------- 手机竖屏：顶部工具条 + 底部控制抽屉 ---------- */
+@media (max-width:700px) and (min-height:541px), (max-width:700px) and (orientation:portrait) {
+  .globe-rail { background: var(--ground); border-bottom: 1px solid var(--rule); border-right: 0; gap: 0; padding: 0 4px; }
+  .globe-rail .globe-menu { margin: 0 6px 0 2px; width: 36px !important; height: 36px !important; }
+  .globe-page .globe-rail-item { min-height: 52px; gap: 4px; font-size: 11px; border-radius: 0; }
+  .globe-rail .globe-reset { border-top: 0; border-left: 1px solid var(--rule); }
+  .globe-sidebar { border: 0; border-top: 2px solid var(--mode); border-radius: 0; box-shadow: 0 -10px 30px #0006; }
+  .globe-sidebar-heading { border-bottom: 1px solid var(--rule); padding: 10px 8px 10px 14px; }
+  .globe-sidebar h1 { font-size: 17px; }
+  .globe-control-section { padding: 12px 14px; }
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .globe-rail .globe-menu { margin: 8px 0 4px; }
+  .globe-rail-item { min-height: 56px; }
+  .globe-sidebar { box-shadow: none; }
+  .globe-sidebar-heading { padding: 10px 8px 10px 14px; }
+  .globe-control-section { padding: 12px 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .globe-rail-item, .globe-page .globe-action { transition: none; } }
+
+/* 载入遮罩是程序聚焦的提示，不画浏览器默认焦点框；球面用键盘聚焦时画一圈细线 */
+#atlas-map-loading:focus { outline: none; }
+#globe:focus { outline: none; }
+#globe:focus-visible { outline: 1px solid var(--rule-2); outline-offset: -1px; }
+/* 标题只是程序聚焦的落点，不是可操作控件 */
+.globe-sidebar :is(h1, h2):focus { outline: none; }

@@ -19,7 +19,7 @@ function sample() {
 }
 
 function harness(history, options = {}) {
-  const source = fs.readFileSync(path.join(__dirname, '../site/core/worker.js'), 'utf8');
+  const source = fs.readFileSync(path.join(__dirname, '../site/engine/core/worker.js'), 'utf8');
   const marker = '  let world = null, R = null;';
   assert.ok(source.includes(marker));
   const messages = [];

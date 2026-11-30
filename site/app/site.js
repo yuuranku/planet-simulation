@@ -1,0 +1,1453 @@
+(() => {
+    'use strict';
+    const $ = id => document.getElementById(id);
+    const shell = $('shell');
+    const engine = $('engine');
+    const channel = 'daylight-atlas';
+    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const { android, compactPortrait, compactLandscape: phoneMQ, navigationTiming, oncePerFrame } = window.AtlasViewport;
+    const motion = navigationTiming(reduced);
+    /* 手机横屏（高 ≤ 540）与窄屏一样：抽屉盖在地图上，选完就收起 */
+    const narrow = () => innerWidth <= 820 || phoneMQ.matches;
+    /* ---------- 工作区目录 ---------- */
+    const MODES = {
+        overview: { name: '世界总览', code: 'O', en: 'OVERVIEW' },
+        map: { name: '地图', code: 'M', en: 'SURVEY', tabs: [['topics', '专题'], ['tools', '工具'], ['search', '搜索'], ['archive', '档案']] },
+        history: { name: '历史', code: 'H', en: 'CHRONO', tabs: [['history', '时代'], ['search', '搜索'], ['archive', '档案']] },
+        edit: { name: '编辑', code: 'E', en: 'BUILD', tabs: [['steps', '步骤']] },
+    };
+    const topicGroups = [
+        ['A', '地理', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖']]],
+        ['B', '人文', [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['heritage', '遗迹地图']]],
+        ['C', '季风', [['sprecip', '季节降水'], ['stemp', '季节气温']]],
+        ['D', '板块', [['plates', '板块构造']]],
+    ];
+    /* 编辑步骤在右侧细条里只露两个字，悬停再展开全名 */
+    const stepShort = { outline: '海陆', terrain: '地势', water: '水系', country: '国家', province: '省市', roads: '道路', culture: '文明', language: '语言', religion: '宗教', check: '检查', history: '历史' };
+    const editGroups = [
+        ['1', '自然环境', [['outline', '海陆轮廓'], ['terrain', '地势起伏'], ['water', '湖泊与水系']]],
+        ['2', '文明与语言', [['culture', '文明'], ['language', '语言'], ['religion', '宗教']]],
+        ['3', '行政与聚落', [['country', '国家'], ['province', '省份与城市'], ['roads', '陆路与水路']]],
+        ['4', '世界推演', [['check', '检查世界'], ['history', '生成历史']]],
+    ];
+    const mapTools = [['globe', '球体', 'g-globe'], ['route', '路线', 'g-arrowplane'], ['measure', '测距', 'g-tally'], ['marker', '标记', 'g-cross'], ['style', '风格', 'g-circles'], ['hover', '悬浮信息', 'g-eyeg'], ['info', '星球档案', 'g-alert'], ['layers', '辅助图层', 'g-layers']];
+    const worldActs = [['export', '保存到文件', 'g-boxarrow'], ['saveAs', '另存为', 'g-enter'], ['png', '导出地图', 'g-steps'], ['reseed', '换一颗星球', 'g-cycle10']];
+    const historyTools = [['tlPowerBtn', '国力', 'g-steps'], ['tlWar', '战事', 'g-burst'], ['tlRiverBtn', '世系', 'g-waves'], ['tlPeople', '人物', 'g-head'], ['tlRows', '脉络', 'g-tally'], ['tlPrefix', '去前缀', 'g-diamond']];
+    const codeOf = (groups, key) => { for (const [g, , list] of groups) {
+        const i = list.findIndex(([k]) => k === key);
+        if (i >= 0)
+            return g + (i + 1);
+    } return ''; };
+    const topics = Object.fromEntries(topicGroups.flatMap(([, , list]) => list));
+    const steps = Object.fromEntries(editGroups.flatMap(([, , list]) => list));
+    const seasons = ['春分', '夏至', '秋分', '冬至'];
+    const seasonal = () => topic === 'sprecip' || topic === 'stemp';
+    /* ---------- 状态 ---------- */
+    let mode = 'overview';
+    let topic = 'terrain';
+    let step = 'terrain';
+    let season = 0;
+    let nativeMode = 'map';
+    let world = null;
+    let records = [];
+    let homeInfo = null;
+    let controls = null, lastRolls = '';
+    let job = null;
+    let progress = { active: false };
+    let failure = null;
+    let draft = null;
+    let sheet = false;
+    let drawerOpen = !narrow();
+    let theme = document.documentElement.dataset.theme === 'light' ? 'light' : 'dark';
+    let uiHidden = false;
+    let evidenceOpen = false; // 标签面板（侦探墙）在地图里是否展开
+    let evidenceHidden = false, evidenceCount = 0; // 地图上的标签是否被隐藏、一共有几件
+    const tabs = { map: 'topics', history: 'history', edit: 'steps' };
+    let searchQuery = '';
+    let pendingNav = null;
+    let gateBusy = false;
+    let searchRows = null;
+    let ready = false;
+    let bootFailed = false;
+    let shownKey = null;
+    const dropped = new Set();
+    let bootPromise, bootResolve, bootReject, bootTimer;
+    let sequence = 0;
+    let navigation = 0;
+    let navigating = false;
+    let toastTimer;
+    const requests = new Map();
+    const el = (tag, props = {}, ...kids) => {
+        const node = document.createElement(tag);
+        for (const [k, v] of Object.entries(props)) {
+            if (v == null || v === false)
+                continue;
+            if (k === 'class')
+                node.className = v;
+            else if (k === 'text')
+                node.textContent = v;
+            else if (k === 'data')
+                Object.assign(node.dataset, v);
+            else
+                node.setAttribute(k, v === true ? '' : v);
+        }
+        node.append(...kids.filter(k => k != null));
+        return node;
+    };
+    const glyph = id => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'g'); s.setAttribute('aria-hidden', 'true'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#' + id); s.append(u); return s; };
+    const icon = id => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('class', 'icon'); const u = document.createElementNS('http://www.w3.org/2000/svg', 'use'); u.setAttribute('href', '#' + id); s.append(u); return s; };
+    const pad = (n, w = 2) => String(n).padStart(w, '0');
+    const fmt = n => Number.isFinite(n) ? n.toLocaleString('zh-CN') : '—';
+    function toast(message) {
+        clearTimeout(toastTimer);
+        $('toast').textContent = message;
+        $('toast').classList.add('visible');
+        toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 3600);
+    }
+    /* ---------- 引擎通讯 ---------- */
+    function ensureEngine() {
+        if (ready)
+            return Promise.resolve();
+        if (bootPromise)
+            return bootPromise;
+        bootPromise = new Promise((resolve, reject) => {
+            bootResolve = resolve;
+            bootReject = reject;
+            bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
+            const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
+            engine.src = 'engine/index.html?v=1532-20261128-creek-mouths' + worldHash;
+        });
+        bootPromise.catch(() => { });
+        return bootPromise;
+    }
+    function failBoot(message) {
+        if (ready || !bootPromise)
+            return;
+        clearTimeout(bootTimer);
+        bootReject(new Error(message));
+        bootPromise = null;
+    }
+    function post(fields) { engine.contentWindow.postMessage({ channel, type: 'command', ...fields }, location.origin); }
+    async function command(fields) {
+        await ensureEngine();
+        const requestId = ++sequence;
+        return new Promise((resolve, reject) => { requests.set(requestId, { resolve, reject }); post({ ...fields, requestId }); });
+    }
+    const issue = fields => command(fields).catch(error => toast(error.message));
+    /* ---------- 阶段 ---------- */
+    const isWizard = () => job?.action === 'create' && !job.started;
+    function phase() {
+        if (failure && mode !== 'overview')
+            return 'error';
+        if (isWizard() && ready)
+            return 'wizard';
+        if (mode === 'overview')
+            return sheet ? 'sheet' : 'cover';
+        if (job || progress.active)
+            return 'busy';
+        return world || draft ? 'live' : 'cover';
+    }
+    /* ---------- 抽屉开合：抽屉盖在静止的地图上滑动，地图只在一端改一次尺寸，且右缘锚定、画面不动 ---------- */
+    let mapTimer = 0;
+    function syncMapWidth(full, state) {
+        const cur = shell.dataset.mapfull === '1';
+        clearTimeout(mapTimer);
+        mapTimer = 0;
+        if (full === cur)
+            return;
+        const live = state === 'live' && (mode === 'map' || mode === 'history');
+        if (!live || reduced) {
+            shell.dataset.mapfull = full ? '1' : '0';
+            return;
+        }
+        const apply = () => { post({ action: 'anchor' }); requestAnimationFrame(() => { shell.dataset.mapfull = full ? '1' : '0'; }); };
+        if (full)
+            apply(); // 收起：地图先铺到抽屉底下，抽屉再退去
+        else
+            mapTimer = setTimeout(() => { mapTimer = 0; if (drawerOpen)
+                apply(); }, 560); // 展开：抽屉先盖过来，再让出位置
+    }
+    /* ---------- 渲染 ---------- */
+    function render() {
+        const state = phase();
+        shell.dataset.mode = mode;
+        shell.dataset.engine = state;
+        shell.dataset.drawer = drawerOpen ? 'open' : 'closed';
+        syncMapWidth(!drawerOpen, state);
+        if (mode === 'overview' || state !== 'live')
+            uiHidden = false;
+        shell.dataset.ui = uiHidden ? 'hidden' : 'shown';
+        for (const rail of $('rails').querySelectorAll('[data-mode]')) {
+            rail.setAttribute('aria-pressed', String(rail.dataset.mode === mode));
+        }
+        const info = MODES[mode];
+        const label = mode === 'edit' ? steps[step] : mode === 'history' ? '历史时间轴' : topics[topic];
+        $('topicStatus').textContent = mode === 'map' && seasonal() ? label + ' · ' + seasons[season] : label || '';
+        $('sbCode').textContent = info.code + '·' + (mode === 'map' ? codeOf(topicGroups, topic) : mode === 'edit' ? codeOf(editGroups, step) : 'T');
+        $('worldStats').textContent = draft ? draft.name : world?.summary || '';
+        $('drawerCode').textContent = info.code;
+        $('drawerTitle').textContent = info.name;
+        $('drawerEn').textContent = info.en;
+        $('drawerWorld').textContent = draft?.name || world?.name || '—';
+        $('drawerStats').textContent = draft || world ? 'SEED ' + (draft || world).seed : '';
+        $('pullLabel').textContent = info.tabs ? (info.tabs.find(([k]) => k === tabs[mode]) || info.tabs[0])[1] : '';
+        for (const b of $('spine').querySelectorAll('[data-tab]'))
+            b.setAttribute('aria-pressed', String(drawerOpen && tabs[mode] === b.dataset.tab));
+        renderHome();
+        renderStrip();
+        renderBoot(state);
+        $('failure').hidden = state !== 'error';
+        if (failure)
+            $('failure').querySelector('p').textContent = failure.message;
+    }
+    /* ---------- 首页：观测窗 ---------- */
+    let globe = null;
+    const factAngles = [-40, -13, 14, 41];
+    function placeFacts(geo) {
+        const stage = $('obStage');
+        stage.classList.toggle('compact', geo.compact);
+        stage.classList.toggle('tight', !!geo.tight);
+        stage.classList.toggle('phone', !!geo.phone);
+        const facts = [...$('obFacts').children];
+        const svg = $('obLeaders');
+        if (geo.phone || android && compactPortrait.matches) {
+            svg.replaceChildren();
+            fitName();
+            return;
+        }
+        if (geo.compact || geo.tight) {
+            const top = Math.round(geo.cy + geo.R + 66);
+            stage.style.setProperty('--facts-top', top + 'px');
+            if (geo.compact) {
+                const want = top + 86 + ($('obStage').querySelector('.ob-base').offsetHeight || 140) + 28;
+                if (Math.abs(stage.offsetHeight - want) > 2)
+                    stage.style.setProperty('--stage-h', want + 'px');
+            }
+            svg.replaceChildren();
+            return;
+        }
+        const col = Math.min(geo.W - 150, geo.cx + geo.R + 44);
+        const ns = 'http://www.w3.org/2000/svg';
+        const parts = [];
+        facts.forEach((f, i) => {
+            const a = factAngles[i] * Math.PI / 180;
+            const ex = geo.cx + Math.cos(a) * geo.R, ey = geo.cy + Math.sin(a) * geo.R;
+            f.style.setProperty('--x', col + 'px');
+            f.style.setProperty('--y', ey + 'px');
+            const line = document.createElementNS(ns, 'line');
+            line.setAttribute('x1', String(ex + 4));
+            line.setAttribute('y1', String(ey));
+            line.setAttribute('x2', String(col));
+            line.setAttribute('y2', String(ey));
+            const dot = document.createElementNS(ns, 'circle');
+            dot.setAttribute('cx', String(ex));
+            dot.setAttribute('cy', String(ey));
+            dot.setAttribute('r', '2.5');
+            const ring = document.createElementNS(ns, 'circle');
+            ring.setAttribute('class', 'ring');
+            ring.setAttribute('cx', String(ex));
+            ring.setAttribute('cy', String(ey));
+            ring.setAttribute('r', '6');
+            parts.push(line, ring, dot);
+        });
+        svg.replaceChildren(...parts);
+        fitName();
+    }
+    function fitName() {
+        const stage = $('obStage'), name = $('currentName').textContent || '';
+        const h = stage.clientHeight || 600;
+        const len = Math.max(1, [...name].length);
+        /* 手机横屏：名字横排在左栏，按左栏宽度定字号 */
+        if (android && compactPortrait.matches)
+            return;
+        const size = phoneMQ.matches ? Math.max(22, Math.min(stage.clientWidth * .44 / len, h * .14, 40)) : Math.max(40, Math.min(h * .6 / len, h * .17, 150));
+        const next = Math.round(size) + 'px';
+        if (stage.style.getPropertyValue('--name-size') !== next) {
+            stage.style.setProperty('--name-size', next);
+            if (globe)
+                requestAnimationFrame(() => globe.layout());
+        }
+    }
+    function ensureGlobe() {
+        if (globe || !window.AtlasPlanet)
+            return globe;
+        globe = new AtlasPlanet.Globe($('planet'), { reduced, onDemand: android, onLayout: placeFacts });
+        return globe;
+    }
+    const popText = v => v >= 1e8 ? [(v / 1e8).toFixed(2), '亿'] : v >= 1e4 ? [String(Math.round(v / 1e4)), '万'] : [fmt(v), ''];
+    /* 重新播放一次 CSS 入场动画 */
+    function replay(node, cls) { if (reduced)
+        return; node.classList.remove(cls); void node.offsetWidth; node.classList.add(cls); }
+    function setName(name) {
+        const node = $('currentName');
+        if (node.textContent === name)
+            return;
+        node.textContent = name;
+        fitName();
+        if (name.trim())
+            replay(node, 'swap');
+    }
+    /* 数字从 0 走到读数；单位跟着淡入 */
+    function setStat(dd, text, unit, animate) {
+        const sig = text + '|' + unit;
+        if (dd.dataset.sig === sig)
+            return;
+        dd.dataset.sig = sig;
+        cancelAnimationFrame(dd._raf);
+        const target = Number(String(text).replace(/,/g, ''));
+        const paint = v => dd.replaceChildren(v, unit ? el('span', { class: 'u', text: unit }) : '');
+        if (!animate || reduced || android || !Number.isFinite(target)) {
+            paint(text);
+            return;
+        }
+        const dec = (String(text).split('.')[1] || '').length;
+        const t0 = performance.now(), dur = 900 + Math.min(500, String(text).length * 60);
+        const step = now => {
+            const p = Math.min(1, (now - t0) / dur), e = 1 - Math.pow(1 - p, 4);
+            paint(p < 1 ? (target * e).toLocaleString('zh-CN', { minimumFractionDigits: dec, maximumFractionDigits: dec }) : text);
+            if (p < 1)
+                dd._raf = requestAnimationFrame(step);
+        };
+        dd._raf = requestAnimationFrame(step);
+    }
+    function renderHome() {
+        const latest = world ? null : latestRecord();
+        /* 引擎回话之前不知道本机有没有世界：先不猜，等它答了再一次性过渡到结果 */
+        const pending = !world && !ready && !bootFailed && !records.length;
+        const empty = !pending && !world && !latest;
+        /* 等待时用四个全角空格占住名字那一栏，星球不会先占位再让开 */
+        const name = pending ? '\u3000\u3000\u3000\u3000' : world?.name || latest?.name || '尚无星球';
+        const key = pending ? null : world?.key || latest?.key || '';
+        const swap = key !== shownKey;
+        shownKey = key;
+        setName(name);
+        $('obStage').classList.toggle('pending', pending);
+        $('obStage').classList.toggle('empty', empty);
+        if (swap && !pending)
+            replay($('obStage'), 'arrive');
+        $('currentSeed').textContent = world?.seed ?? latest?.seed ?? '—';
+        $('currentSeed').parentElement.hidden = empty;
+        $('enterLabel').textContent = empty ? '推演第一颗星球' : '进入地图';
+        $('currentName').title = empty ? '推演第一颗星球' : '打开地图';
+        $('enterLabel').closest('button').dataset.go = $('currentName').dataset.go = empty ? 'create' : 'map';
+        const st = $('currentState');
+        st.textContent = world ? '已推演' : job || progress.active ? '推演中' : !ready ? '正在连接本机引擎' : latest ? '上次打开的世界 · 进入地图后在本机推演' : (android && compactPortrait.matches ? '本机还没有世界' : '本机还没有世界，从右侧选一种起点');
+        st.classList.toggle('live', !!world);
+        const es = $('engineState'), esText = ready ? '本机引擎就绪' : bootFailed ? '引擎未连接' : '正在连接本机引擎';
+        if (es.textContent !== esText) {
+            es.textContent = esText;
+            if (ready)
+                replay(es, 'flip');
+        }
+        es.classList.toggle('on', ready);
+        es.classList.toggle('wait', !ready && !bootFailed);
+        const fromSummary = latest ? summaryStats(latest.summary) : null;
+        for (const dd of document.querySelectorAll('[data-stat]')) {
+            const k = dd.dataset.stat;
+            if (!world && fromSummary?.[k]) {
+                const [n, u] = fromSummary[k];
+                setStat(dd, n, u, swap);
+                continue;
+            }
+            const v = world?.[k];
+            if (!world || !Number.isFinite(v)) {
+                setStat(dd, '—', '', false);
+                continue;
+            }
+            if (k === 'population') {
+                const [n, u] = popText(v);
+                setStat(dd, n, u, swap);
+            }
+            else
+                setStat(dd, fmt(v), '', swap);
+        }
+        const rec = world ? records.find(r => r.key === world.key) : latest;
+        const src = world?.preview || rec?.thumb || '';
+        const g = ensureGlobe();
+        if (g) {
+            g.setPending(pending);
+            g.setSource(src);
+            if (mode === 'overview' && !sheet && !document.hidden)
+                g.start();
+            else
+                g.stop();
+        }
+        $('worldGrid').textContent = world ? '地图 ' + world.width + ' × ' + world.height : '';
+        const busy = !!job || progress.active;
+        $('exportCurrent').disabled = !world || busy;
+        for (const b of $('obStage').querySelectorAll('.ob-actions button, #currentName'))
+            b.inert = pending;
+        for (const b of document.querySelectorAll('[data-create]'))
+            b.disabled = busy;
+        $('importWorld').disabled = busy;
+        const drafts = !!homeInfo?.drafts;
+        $('homeDrafts').disabled = !drafts || busy;
+        $('draftNote').textContent = drafts ? '回到编辑器里的草稿' : '暂无草稿';
+        for (const s of document.querySelectorAll('[data-count]')) {
+            const n = (homeInfo?.counts?.[s.dataset.count] || '').match(/\d+/);
+            const text = n ? n[0] : '—';
+            if (s.textContent !== text) {
+                s.textContent = text;
+                if (n)
+                    replay(s, 'arrive');
+            }
+        }
+        renderCatalog();
+        const n = records.length;
+        $('savedCount').textContent = String(n);
+        $('worldTally').textContent = '本机 ' + n + ' 颗星球';
+    }
+    function renderCatalog() {
+        const box = $('savedWorlds');
+        const busy = !!job || progress.active;
+        if (!ready && !records.length && !bootFailed) {
+            if (box.dataset.sig !== 'wait') {
+                box.dataset.sig = 'wait';
+                box.replaceChildren(el('p', { class: 'saved-empty wait', text: '正在连接本机世界存档' }));
+            }
+            return;
+        }
+        const rows = records;
+        const sig = JSON.stringify([rows.map(r => [r.key, r.name, r.updated, (r.thumb || '').length]), world?.key, busy]);
+        if (sig === box.dataset.sig)
+            return;
+        const arriving = box.dataset.sig === 'wait' || !box.dataset.sig;
+        box.dataset.sig = sig;
+        if (arriving)
+            replay(box, 'arrive');
+        if (!rows.length) {
+            box.replaceChildren(el('p', { class: 'saved-empty', text: '还没有保存的世界。推演完成的星球会自动出现在这里。' }));
+            return;
+        }
+        box.replaceChildren(...rows.map((r, i) => {
+            const date = r.updated ? new Date(r.updated).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+            const sph = el('span', { class: 'sph', 'aria-hidden': 'true' });
+            const cv = el('canvas');
+            sph.append(cv);
+            const acts = el('span', { class: 'acts' });
+            if (!r.builtin)
+                acts.append(actBtn('settings', r.key, 'i-gear', '查看生成设置'), actBtn('export', r.key, 'i-export', '保存到文件'), actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
+            const current = world ? world.key : latestRecord()?.key;
+            const card = el('div', { class: 'orb', style: '--i:' + i, role: 'listitem', 'aria-current': String(r.key === current), title: [r.name, r.seed != null ? '种子 ' + r.seed : '', date].filter(Boolean).join(' · ') }, sph, el('b', { text: r.name }), el('small', { text: r.seed != null ? String(r.seed) : '—' }), acts, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, 'aria-label': '打开「' + r.name + '」' }));
+            if (window.AtlasPlanet)
+                AtlasPlanet.mini(cv, r.thumb || '', { size: 64, host: card, rot: 120 + i * 47, onDemand: android });
+            return card;
+        }));
+    }
+    /* 存档摘要形如「12 国 · 86 省 · 1204 聚落 · 3.2亿人 · 2048×1024」 */
+    function summaryStats(text) {
+        if (!text)
+            return null;
+        const num = re => { const m = text.match(re); return m ? [Number(m[1]).toLocaleString('zh-CN'), ''] : null; };
+        const pop = text.match(/([\d.,]+)\s*(亿|万)?\s*人/);
+        return { countries: num(/(\d+)\s*国/), provinces: num(/(\d+)\s*省/), settlements: num(/(\d+)\s*聚落/), population: pop ? [pop[1], pop[2] || ''] : null };
+    }
+    /* 没有打开中的世界时，首页显示最近一次保存的世界 */
+    function latestRecord() {
+        return records.reduce((a, r) => !a || (r.updated || 0) > (a.updated || 0) ? r : a, null);
+    }
+    function renderRecords(box, withThumb) {
+        const busy = !!job || progress.active;
+        const rows = records;
+        if (!ready && !records.length) {
+            box.replaceChildren(el('p', { class: 'saved-empty', text: '正在连接本机世界存档…' }));
+            return;
+        }
+        box.replaceChildren(...rows.map((r, i) => {
+            const date = r.updated ? new Date(r.updated).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
+            const meta = [r.seed != null ? 'SEED ' + r.seed : '', date, r.summary || ''].filter(Boolean).join(' · ');
+            const thumb = withThumb ? el('span', { class: 'thumb', 'aria-hidden': 'true' }) : null;
+            if (thumb && r.thumb)
+                thumb.style.backgroundImage = `url("${r.thumb}")`;
+            const acts = el('span', { class: 'acts' });
+            if (!r.builtin) {
+                acts.append(actBtn('settings', r.key, 'i-gear', '查看生成设置'), actBtn('export', r.key, 'i-export', '保存到文件'), actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
+            }
+            return el('div', { class: 'wrow', role: 'listitem', 'aria-current': String(r.key === world?.key) }, el('span', { class: 'idx', text: pad(i + 1) }), thumb, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, title: '打开「' + r.name + '」' }, el('b', { text: r.name }), el('small', { text: meta })), acts);
+        }));
+    }
+    function actBtn(op, key, ic, title, cls) {
+        const b = el('button', { type: 'button', class: cls, title, 'aria-label': title, data: { op, key } });
+        b.append(icon(ic));
+        return b;
+    }
+    /* ---------- 抽屉 ---------- */
+    let lastDrawerKey = '';
+    function renderDrawer(animate) {
+        const info = MODES[mode];
+        if (!info.tabs)
+            return;
+        const tab = tabs[mode];
+        $('drawerTabs').replaceChildren(...info.tabs.map(([k, label]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(k === tab), data: { tab: k } }, label)));
+        const body = $('drawerBody');
+        const parts = tab === 'topics' ? drawTopics() : tab === 'tools' ? drawTools() : tab === 'history' ? drawHistory()
+            : tab === 'steps' ? drawSteps() : tab === 'search' ? drawSearch() : drawArchive();
+        const key = mode + ':' + tab;
+        const fresh = animate || key !== lastDrawerKey;
+        /* 同一页里按按钮只换状态：不重播入场动画、不跳滚动、焦点留在刚按的那一格 */
+        const scroll = body.scrollTop;
+        const focused = !fresh && body.contains(document.activeElement) ? focusKey(document.activeElement) : null;
+        body.classList.remove('enter');
+        body.replaceChildren(...parts);
+        if (fresh) {
+            void body.offsetWidth;
+            body.classList.add('enter');
+            body.scrollTop = 0;
+        }
+        else {
+            body.scrollTop = scroll;
+            if (focused)
+                body.querySelector(focused)?.focus({ preventScroll: true });
+        }
+        lastDrawerKey = key;
+        if (tab === 'search')
+            requestAnimationFrame(() => body.querySelector('input')?.focus());
+    }
+    function focusKey(node) {
+        if (node.id)
+            return '#' + CSS.escape(node.id);
+        if (node.dataset?.seasonOverlay)
+            return `[data-season-overlay="${CSS.escape(node.dataset.seasonOverlay)}"]`;
+        for (const k of ['topic', 'season', 'step', 'tool', 'act', 'hlayer', 'htool', 'result']) {
+            if (node.dataset?.[k] !== undefined)
+                return `[data-${k}="${CSS.escape(node.dataset[k])}"]`;
+        }
+        return null;
+    }
+    const sec = (code, title, ...kids) => el('section', { class: 'd-sec' }, el('h3', {}, el('span', { class: 'code', text: code }), title, el('i', { class: 'h3-rule', 'aria-hidden': 'true' })), ...kids);
+    function rowBtn(code, label, pressed, data, tail) {
+        return el('button', { type: 'button', class: 'd-row', 'aria-pressed': String(!!pressed), data }, el('span', { class: 'code', text: code }), el('span', { text: label }), tail || null);
+    }
+    /* 综合地图的人文叠图：选一张人文图，拖不透明度（0 只看地理；拉满 = 灰度底图上的人文图） */
+    const humLayers = [['country', '国家'], ['province', '省份'], ['govern', '治理'], ['culture', '文明'], ['language', '语言'], ['religion', '宗教'], ['species', '种族'], ['dejure', '法理']];
+    let compoState = null, compoDragging = false, compoTimer = 0;
+    function drawCompo() {
+        const st = compoState || { hum: 'country', humA: 0 }, pct = Math.round(st.humA * 100);
+        const range = el('input', { type: 'range', id: 'cmHumA', min: '0', max: '100', step: '1', value: String(pct), 'aria-label': '人文叠图不透明度' });
+        return sec('A·L', '人文叠图', el('div', { class: 'd-seg d-seg-wrap' }, ...humLayers.map(([k, label]) => el('button', { type: 'button', 'aria-pressed': String(k === st.hum), data: { hum: k } }, label))), el('label', { class: 'd-range' }, el('span', { text: '不透明度' }), range, el('b', { id: 'cmHumPct', text: pct + '%' })), el('p', { class: 'd-note', text: '0% 只看地形、水系与植被；越往右，地理底色越褪成灰度、人文颜色越浓，拉满就是灰度底图上的人文图。山林符号始终保留。' }));
+    }
+    /* 专题图重摇：每张能重摇的图行尾一枚骰子（第 2 版起标版本号）；编辑过的图上一把锁，重摇时保留 */
+    function rollTail(k) {
+        const r = controls?.rolls?.[k];
+        if (!r || !world || job)
+            return null;
+        if (r.locked) {
+            const t = el('span', { class: 'd-roll locked', title: r.note || '', 'aria-label': r.note || '' });
+            t.append(icon('i-lock'));
+            return t;
+        }
+        const t = el('span', { class: 'd-roll', title: `单独重摇这张图（当前第 ${r.ver} 版）`, 'aria-label': '重摇' + (topics[k] || ''), data: { roll: k } });
+        t.append(icon('i-dice'));
+        if (r.ver > 1)
+            t.append(el('em', { text: String(r.ver) }));
+        return t;
+    }
+    function drawRoll() {
+        const r = controls?.rolls?.[topic];
+        if (!r || !world || job)
+            return null;
+        if (r.locked)
+            return sec('R', '重摇本图', el('p', { class: 'd-note', text: r.note }));
+        const b = el('button', { type: 'button', class: 'd-tile act d-roll-go', data: { roll: topic } }, `重摇「${topics[topic] || ''}」` + (r.ver > 1 ? ` · 第 ${r.ver} 版` : ''));
+        b.prepend(icon('i-dice'));
+        return sec('R', '重摇本图', el('div', { class: 'd-tiles one' }, b), el('p', { class: 'd-note', text: '只换这一环节的随机：上游的地形与环境不变，下游随之重算。编辑过的图保留不动；可以回到上一版。' }));
+    }
+    function drawTopics() {
+        const out = topicGroups.map(([g, title, list]) => sec(g, title, el('div', { class: 'd-list' }, ...list.map(([k, label], i) => rowBtn(g + (i + 1), label, k === topic, { topic: k }, rollTail(k))))));
+        const roll = drawRoll();
+        if (roll)
+            out.push(roll);
+        if (topic === 'compo')
+            out.splice(1, 0, drawCompo());
+        if (seasonal()) {
+            out.splice(3, 0, sec('C·S', '季节', el('div', { class: 'd-seg' }, ...seasons.map((s, i) => el('button', { type: 'button', 'aria-pressed': String(i === season), data: { season: String(i) } }, s)))));
+            if (controls?.seasonOverlays?.length) {
+                out.splice(4, 0, sec('C·L', '季风图层', el('div', { class: 'd-seg' }, ...controls.seasonOverlays.map(({ key, label, on }) => el('button', { type: 'button', 'aria-pressed': String(on), data: { seasonOverlay: key } }, label)))));
+            }
+        }
+        return out;
+    }
+    function drawTools() {
+        const on = controls?.tools || {};
+        const tiles = mapTools.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile', 'aria-pressed': String(!!on[k]), data: { tool: k } }, label); b.prepend(glyph(ic)); return b; });
+        const acts = worldActs.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile act', data: { act: k } }, label); b.prepend(glyph(ic)); return b; });
+        return [
+            sec('T1', '地图工具', el('div', { class: 'd-tiles' }, ...tiles), el('p', { class: 'd-note', text: '路线、测距、标记在地图上点选；再次点击同一工具即可关闭。' })),
+            sec('T2', '当前世界', el('div', { class: 'd-tiles' }, ...acts), el('p', { class: 'd-note', text: '「换一颗星球」沿用同样设定、换一个种子重新推演。' })),
+        ];
+    }
+    function drawHistory() {
+        const h = controls?.history;
+        if (!h || !h.layers?.length)
+            return [el('p', { class: 'd-empty', text: '历史正在推演，完成后可在这里切换历史专题与时间轴工具。' })];
+        return [
+            sec('H1', '历史专题', el('div', { class: 'd-list' }, ...h.layers.map((l, i) => rowBtn('H' + (i + 1), l.label, l.on, { hlayer: l.key })))),
+            sec('H2', '时间轴工具', el('div', { class: 'd-tiles' }, ...historyTools.map(([id, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile', 'aria-pressed': String(!!h.tools?.[id]), data: { htool: id } }, label); b.prepend(glyph(ic)); return b; }))),
+            el('p', { class: 'd-note', style: 'padding:0 12px', text: '播放与拖动年份在画布底部的时间轴上进行。' }),
+        ];
+    }
+    function drawSteps() {
+        const dots = controls?.strips || {};
+        return editGroups.map(([g, title, list]) => sec('E' + g, title, el('div', { class: 'd-list' }, ...list.map(([k, label], i) => {
+            const strip = k === 'outline' || k === 'water' ? 'terrain' : k;
+            const dot = el('i', { class: 'dot ' + (dots[strip] || ''), 'aria-hidden': 'true' });
+            return rowBtn('E' + g + '.' + (i + 1), label, k === step, { step: k }, dot);
+        }))));
+    }
+    /* 编辑步骤细条：贴在画布右缘，一格一步 */
+    let stripSig = '';
+    function renderStrip() {
+        const box = $('stepStrip');
+        const dots = controls?.strips || {};
+        const sig = JSON.stringify([step, dots]);
+        if (sig === stripSig)
+            return;
+        stripSig = sig;
+        const kids = [el('span', { class: 'ss-head', 'aria-hidden': 'true' }, el('b', { class: 'x-ext', text: 'E' }))];
+        for (const [g, title, list] of editGroups) {
+            kids.push(el('span', { class: 'ss-group', title, 'aria-hidden': 'true', text: 'E' + g }));
+            list.forEach(([k, label], i) => {
+                const strip = k === 'outline' || k === 'water' ? 'terrain' : k;
+                kids.push(el('button', { type: 'button', class: 'ss-step', 'aria-pressed': String(k === step), 'aria-label': label, data: { step: k } }, el('span', { class: 'code', text: g + '.' + (i + 1) }), el('b', { text: stepShort[k] || label }), el('i', { class: 'dot ' + (dots[strip] || ''), 'aria-hidden': 'true' }), el('span', { class: 'ss-tip', 'aria-hidden': 'true' }, el('span', { class: 'code', text: 'E' + g + '.' + (i + 1) }), label)));
+            });
+        }
+        box.replaceChildren(...kids);
+        requestAnimationFrame(() => box.querySelector('[aria-pressed="true"]')?.scrollIntoView({ block: 'nearest' }));
+    }
+    $('stepStrip').addEventListener('click', event => {
+        const b = event.target.closest('[data-step]');
+        if (!b || b.dataset.step === step && nativeMode === 'edit')
+            return;
+        driveMode('edit', b.dataset.step);
+    });
+    /* 黑白两套界面；隐藏界面只留地图 */
+    function applyTheme(next) {
+        theme = next;
+        document.documentElement.dataset.theme = theme;
+        try {
+            localStorage.setItem('atlas-theme', theme);
+        }
+        catch (_) { }
+        document.querySelector('meta[name="theme-color"]').content = theme === 'light' ? '#f4f4f1' : '#0b0c0b';
+        for (const b of document.querySelectorAll('[data-theme-toggle]')) {
+            b.setAttribute('aria-pressed', String(theme === 'light'));
+            b.title = theme === 'light' ? '切换到黑色界面' : '切换到白色界面';
+            const n = b.querySelector('.theme-name');
+            if (n)
+                n.textContent = theme === 'light' ? '黑色' : '白色';
+        }
+        if (ready)
+            post({ action: 'theme', theme });
+    }
+    function setUiHidden(hidden) {
+        if (hidden && (mode === 'overview' || phase() !== 'live'))
+            return;
+        uiHidden = hidden;
+        render();
+        if (ready)
+            post({ action: 'ui', hidden: uiHidden });
+        if (!hidden)
+            $('uiHide').focus({ preventScroll: true });
+        else
+            $('uiShow').focus({ preventScroll: true });
+    }
+    document.addEventListener('click', event => { if (event.target.closest('[data-theme-toggle]'))
+        applyTheme(theme === 'light' ? 'dark' : 'light'); });
+    $('uiHide').addEventListener('click', () => setUiHidden(true));
+    $('uiShow').addEventListener('click', () => setUiHidden(false));
+    applyTheme(theme);
+    function drawSearch() {
+        const input = el('input', { type: 'search', id: 'searchInput', placeholder: '城市、国家、省份或地貌', autocomplete: 'off', 'aria-label': '搜索地名' });
+        input.value = searchQuery;
+        const box = el('label', { class: 'd-search' }, icon('i-search'), input);
+        const results = el('div', { class: 'd-results', id: 'searchResults' });
+        fillResults(results);
+        return [box, results];
+    }
+    function fillResults(box) {
+        if (!searchQuery) {
+            box.replaceChildren(el('p', { class: 'd-empty', text: '输入地名，结果会在地图上定位。快捷键 Ctrl+K。' }));
+            return;
+        }
+        if (!world || job || progress.active) {
+            box.replaceChildren(el('p', { class: 'd-empty', text: '正在载入世界，稍后显示搜索结果。' }));
+            return;
+        }
+        if (!searchRows) {
+            box.replaceChildren(el('p', { class: 'd-empty', text: '检索中…' }));
+            return;
+        }
+        if (!searchRows.length) {
+            box.replaceChildren(el('p', { class: 'd-empty', text: '没有找到相关地名。' }));
+            return;
+        }
+        box.replaceChildren(...searchRows.map(row => el('button', { type: 'button', class: 'd-row', data: { result: String(row.index) } }, el('span', { text: row.name }), el('small', { text: row.kind }))));
+    }
+    function drawArchive() {
+        const list = el('div', { class: 'd-list' });
+        renderRecords(list, false);
+        const busy = !!job || progress.active;
+        const actions = el('div', { class: 'd-actions' }, el('button', { type: 'button', class: 'key key-build wide', data: { home: 'create' }, disabled: busy }, '＋ 创建世界'), el('button', { type: 'button', class: 'key key-line', data: { home: 'import' }, disabled: busy }, '导入存档'), el('button', { type: 'button', class: 'key key-line', data: { home: 'export' }, disabled: !world || busy }, '导出当前'));
+        return [sec('A1', '已保存的世界', list), actions];
+    }
+    /* ---------- 加载：逐步记录真实的推演阶段与用时 ---------- */
+    const boot = { shown: false, last: '', t0: 0, stepT: 0, n: 0, timer: 0 };
+    function renderBoot(state) {
+        const show = state === 'busy';
+        if (show && !boot.shown)
+            startBoot();
+        if (!show && boot.shown)
+            stopBoot();
+        if (!show)
+            return;
+        const stage = progress.active && progress.stage ? progress.stage : ready ? '正在打开世界' : '正在载入地图引擎';
+        const percent = progress.active ? Math.max(0, Math.min(100, progress.percent | 0)) : 0;
+        $('bootStage').textContent = stage;
+        $('bootPercent').textContent = String(percent);
+        $('bootFill').style.width = percent + '%';
+        $('bootFill').parentElement.classList.toggle('wait', !progress.active);
+        const target = job?.action === 'open' ? records.find(r => r.key === job.fields.key) : job ? null : world;
+        $('bootWorld').textContent = target?.name || '新世界';
+        $('bootSeed').textContent = target?.seed != null ? 'SEED ' + target.seed : 'SEED —';
+        if (stage !== boot.last) {
+            logStage(stage);
+            boot.last = stage;
+        }
+    }
+    function clockText(ms) {
+        const s = ms / 1000;
+        const seconds = android ? pad(Math.floor(s % 60)) : (s % 60).toFixed(1).padStart(4, '0');
+        return pad(Math.floor(s / 60)) + ':' + seconds;
+    }
+    function logStage(stage) {
+        const log = $('bootLog');
+        const now = performance.now();
+        const prev = log.querySelector('li.run');
+        if (prev) {
+            prev.classList.replace('run', 'ok');
+            prev.querySelector('.s').textContent = '完成';
+            prev.querySelector('.t').textContent = ((now - boot.stepT) / 1000).toFixed(1) + 's';
+        }
+        boot.stepT = now;
+        boot.n += 1;
+        log.append(el('li', { class: 'run' }, el('span', { class: 'n', text: pad(boot.n) }), el('span', { text: stage }), el('span', { class: 't', text: '' }), el('span', { class: 's', text: '进行中' })));
+        while (log.children.length > 12)
+            log.firstElementChild.remove();
+        $('bootPost').textContent = 'STEP ' + pad(boot.n);
+    }
+    function startBoot() {
+        boot.shown = true;
+        boot.last = '';
+        boot.n = 0;
+        boot.t0 = boot.stepT = performance.now();
+        const node = $('boot');
+        node.classList.remove('off');
+        node.hidden = false;
+        $('bootLog').replaceChildren();
+        $('bootTime').textContent = clockText(0);
+        syncBootClock();
+    }
+    function stopBoot() {
+        boot.shown = false;
+        syncBootClock();
+        const prev = $('bootLog').querySelector('li.run');
+        if (prev) {
+            prev.classList.replace('run', 'ok');
+            prev.querySelector('.s').textContent = '完成';
+        }
+        const node = $('boot');
+        if (reduced) {
+            node.hidden = true;
+            return;
+        }
+        node.classList.add('off');
+        setTimeout(() => { if (!boot.shown) {
+            node.hidden = true;
+            node.classList.remove('off');
+        } }, 470);
+    }
+    function syncBootClock() {
+        clearInterval(boot.timer);
+        if (!boot.shown || document.hidden)
+            return;
+        const update = () => { $('bootTime').textContent = clockText(performance.now() - boot.t0); };
+        update();
+        boot.timer = setInterval(update, android ? 1000 : 100);
+    }
+    /* ---------- 导航 ---------- */
+    const wait = ms => ms ? new Promise(r => setTimeout(r, ms)) : Promise.resolve();
+    /* 闸门：两扇门合拢，门缝里写着要去的工作区，工作区在门后切换 */
+    const gateNames = { overview: ['00', '总览', 'Overview'], map: ['01', '地图', 'Survey'], history: ['02', '历史', 'Chrono'], edit: ['03', '编辑', 'Build'] };
+    /* 闸门颜色直接取样式表里的任务色，黑白两版各自对得上 */
+    const gateVar = { overview: '--ink', map: '--survey', history: '--chrono', edit: '--build' };
+    async function gateClose(next) {
+        const g = $('gate');
+        g.style.setProperty('--g', `var(${gateVar[next]})`);
+        $('gateNo').textContent = gateNames[next][0];
+        $('gateName').textContent = gateNames[next][1];
+        $('gateEn').textContent = gateNames[next][2];
+        if (reduced)
+            return;
+        g.classList.remove('opening');
+        g.classList.add('shut');
+        await wait(motion.gateClose);
+    }
+    let gateOpening = null;
+    function gateOpen() {
+        if (gateOpening)
+            return gateOpening;
+        const g = $('gate');
+        gateOpening = (async () => {
+            g.classList.add('opening');
+            g.classList.remove('shut');
+            await wait(motion.gateOpen);
+            g.classList.remove('opening');
+        })();
+        gateOpening.then(() => { gateOpening = null; }, () => { gateOpening = null; });
+        return gateOpening;
+    }
+    function setWorkspace(next) {
+        const changed = next !== mode;
+        if (changed && uiHidden) {
+            uiHidden = false;
+            if (ready)
+                post({ action: 'ui', hidden: false });
+        }
+        mode = next;
+        render();
+        if (next !== 'overview')
+            renderDrawer(changed);
+        if (next === 'edit' && changed)
+            requestAnimationFrame(() => post({ action: 'editor-layout' }));
+    }
+    async function driveMode(target = mode, requestedStep) {
+        const id = ++navigation;
+        if (!world && !draft || job || progress.active)
+            return;
+        const fields = target === 'overview' ? { action: 'suspend' }
+            : target === 'map' ? { action: 'mode', mode: 'map', topicKey: topic, season }
+                : target === 'edit' ? { action: 'mode', mode: 'edit', step: requestedStep }
+                    : { action: 'mode', mode: 'history' };
+        navigating = true;
+        try {
+            await command(fields);
+            return id === navigation;
+        }
+        catch (error) {
+            if (id === navigation)
+                toast(error.message);
+            return false;
+        }
+        finally {
+            if (id === navigation)
+                navigating = false;
+        }
+    }
+    function navigate(next) {
+        if (isWizard()) {
+            pendingNav = next;
+            post({ action: 'cancel' });
+            return;
+        }
+        if (sheet)
+            closeSheet();
+        if (gateBusy)
+            return;
+        if (job && !failure) {
+            job.destination = next;
+            if (next === 'overview') {
+                setWorkspace(next);
+                refreshHomeInfo();
+            }
+            else if (mode === 'overview')
+                setWorkspace('map');
+            return;
+        }
+        if (next === mode) {
+            if (next !== 'overview' && next !== 'edit')
+                setDrawer(!drawerOpen);
+            return;
+        }
+        if (draft && (next === 'map' || next === 'history')) {
+            toast('请先生成这个草稿的世界，或返回总览保存草稿。');
+            return;
+        }
+        if ((world || draft) && !job && !progress.active && !failure) {
+            gated(next);
+            return;
+        }
+        if (next === 'overview') {
+            setWorkspace(next);
+            refreshHomeInfo();
+            return;
+        }
+        if (!world && !draft && !job && !failure) {
+            const latest = latestRecord();
+            if (latest)
+                begin({ action: 'open', key: latest.key }, next);
+            else
+                toast(ready ? '请先从总览创建、导入世界，或打开创作草稿。' : '正在读取本机存档，请稍候。');
+        }
+    }
+    async function gated(next) {
+        gateBusy = true;
+        try {
+            await gateClose(next);
+            const hadActiveEditor = nativeMode === 'edit';
+            if (next === 'overview') {
+                if (nativeMode !== 'map' && !await driveMode('overview'))
+                    return;
+                draft = null;
+                setWorkspace(next);
+                refreshHomeInfo();
+                await wait(motion.workspaceSlide);
+            }
+            else if (next === 'edit' || hadActiveEditor) {
+                /* 进出编辑器要在引擎里搬整张地形与人文图层，前后要几秒：这期间门就是加载页（扫描线），
+                   引擎备好后轨道竖条再扫过去，然后开门；开关不会卡在半途。 */
+                $('gate').classList.add('loading');
+                const done = await driveMode(next);
+                $('gate').classList.remove('loading');
+                if (done) {
+                    setWorkspace(next);
+                    await wait(motion.workspaceSlide);
+                }
+            }
+            else {
+                if (await driveMode(next))
+                    setWorkspace(next);
+                await wait(motion.workspaceSlide);
+            }
+        }
+        finally {
+            gateBusy = false;
+            $('gate').classList.remove('loading');
+            gateOpen();
+            render();
+        }
+    }
+    function openTab(tab) {
+        if (mode === 'overview') {
+            if (tab === 'search' || tab === 'archive') {
+                tabs.map = tab;
+                navigate('map');
+                drawerOpen = true;
+                render();
+                renderDrawer(true);
+            }
+            return;
+        }
+        const fresh = !drawerOpen || tabs[mode] !== tab;
+        if (MODES[mode].tabs.some(([k]) => k === tab))
+            tabs[mode] = tab;
+        drawerOpen = true;
+        render();
+        renderDrawer(fresh);
+    }
+    function setDrawer(open) { drawerOpen = open; render(); if (open)
+        renderDrawer(true); }
+    function jobFailure(operation, message, context) {
+        if (job !== operation)
+            return;
+        if ((world || draft || operation.action === 'create' || operation.action === 'import') &&
+            !operation.started && context !== 'boot' && context !== 'generation') {
+            job = null;
+            failure = null;
+            setWorkspace(operation.previous);
+            toast(message);
+            return;
+        }
+        failure = { message, context, fields: operation.fields, destination: operation.destination };
+        render();
+    }
+    function begin(fields, destination = 'map') {
+        if (job)
+            return;
+        if (sheet)
+            closeSheet();
+        const op = { fields, action: fields.action, previous: mode, destination, started: false, incoming: null };
+        job = op;
+        failure = null;
+        progress = { active: false };
+        setWorkspace('map');
+        command(fields).catch(error => jobFailure(op, error.message, ready ? 'command' : 'boot'));
+    }
+    async function acceptWorld(data) {
+        if (!job && dropped.has(data.key))
+            return;
+        dropped.delete(data.key);
+        if (job?.action === 'open' && job.fields.key !== data.key)
+            return;
+        if ((job?.action === 'create' || job?.action === 'import') && !job.started)
+            return;
+        const destination = job?.destination;
+        world = data;
+        job = null;
+        failure = null;
+        render();
+        if (mode !== 'overview')
+            renderDrawer();
+        if (destination && await driveMode(destination))
+            setWorkspace(destination);
+        if (searchQuery)
+            querySearch();
+    }
+    /* ---------- 首页：库与草稿以整页方式展开 ---------- */
+    function openSheet(target, key) {
+        if (job || progress.active) {
+            toast('请等本次推演完成。');
+            return;
+        }
+        ensureEngine().then(() => {
+            sheet = true;
+            render();
+            return command({ action: 'sheet', target, key });
+        }).catch(error => { sheet = false; render(); toast(error.message); });
+    }
+    function closeSheet() { if (!sheet)
+        return; sheet = false; render(); refreshHomeInfo(); }
+    function refreshHomeInfo() { if (ready)
+        post({ action: 'homeinfo' }); }
+    /* ---------- 搜索 ---------- */
+    function querySearch() {
+        searchRows = null;
+        const box = $('searchResults');
+        if (box)
+            fillResults(box);
+        if (searchQuery && world && !job && !progress.active)
+            post({ action: 'search', query: searchQuery });
+    }
+    function shortcuts(key) {
+        if (key === 'search' && mode !== 'edit' && !uiHidden)
+            openTab('search');
+        if (key === 'escape' && uiHidden) {
+            setUiHidden(false);
+            return;
+        }
+        if (key === 'escape') {
+            if (sheet)
+                return;
+            if (mode !== 'overview' && drawerOpen && narrow())
+                setDrawer(false);
+        }
+    }
+    /* ---------- 消息 ---------- */
+    window.addEventListener('message', event => {
+        const msg = event.data;
+        if (event.origin !== location.origin || event.source !== engine.contentWindow || msg?.channel !== channel)
+            return;
+        if (msg.type === 'ready') {
+            ready = true;
+            bootFailed = false;
+            clearTimeout(bootTimer);
+            bootResolve?.();
+            post({ action: 'theme', theme });
+            post({ action: 'ui', hidden: uiHidden });
+            render();
+            refreshHomeInfo();
+        }
+        else if (msg.type === 'ack' || (msg.type === 'error' && requests.has(msg.requestId))) {
+            const request = requests.get(msg.requestId);
+            requests.delete(msg.requestId);
+            if (msg.type === 'error')
+                request?.reject(new Error(msg.message));
+            else
+                request?.resolve();
+        }
+        else if (msg.type === 'worlds') {
+            const before = new Set(records.map(r => r.key));
+            records = msg.worlds;
+            /* 正在看的世界的存档被删掉了：首页不再挂着它 */
+            if (world && !job && !progress.active && before.has(world.key) && !records.some(r => r.key === world.key)) {
+                dropped.add(world.key);
+                world = null;
+            }
+            render();
+            if (mode !== 'overview' && tabs[mode] === 'archive')
+                renderDrawer();
+        }
+        else if (msg.type === 'homeinfo') {
+            homeInfo = msg.info;
+            renderHome();
+        }
+        else if (msg.type === 'controls') {
+            const seasonOverlaysChanged = msg.controls.seasonOverlays?.some(({ on }, i) => on !== controls?.seasonOverlays?.[i]?.on);
+            controls = msg.controls;
+            shell.toggleAttribute('data-aux-open', !!controls.tools?.layers); // 辅助图层面板开着时，「标签」拉手让到面板右边，不压住面板
+            if (controls.compo && !compoDragging) {
+                const c = controls.compo, changed = !compoState || compoState.hum !== c.hum || Math.abs(compoState.humA - c.humA) > 0.005;
+                compoState = { hum: c.hum, humA: c.humA };
+                if (changed && mode === 'map' && tabs.map === 'topics' && topic === 'compo')
+                    renderDrawer();
+            }
+            renderStrip();
+            const rollKey = JSON.stringify(controls.rolls || null), rollsChanged = rollKey !== lastRolls;
+            lastRolls = rollKey;
+            if (mode !== 'overview' && (['tools', 'history', 'steps'].includes(tabs[mode]) || mode === 'map' && tabs.map === 'topics' && (rollsChanged || seasonal() && seasonOverlaysChanged)))
+                renderDrawer();
+        }
+        else if (msg.type === 'evidence') {
+            evidenceOpen = !!msg.open;
+            $('tagPull').setAttribute('aria-pressed', String(evidenceOpen));
+            evidenceHidden = !!msg.hidden;
+            evidenceCount = msg.count || 0;
+            const eye = $('tagEye');
+            eye.hidden = !evidenceHidden && !evidenceCount;
+            eye.setAttribute('aria-pressed', String(evidenceHidden));
+            eye.querySelector('use').setAttribute('href', evidenceHidden ? '#i-eye-off' : '#i-eye');
+            eye.querySelector('span').textContent = evidenceHidden ? '显示标签' : '隐藏标签';
+            eye.title = evidenceHidden ? '把地图上的标签显示回来' : '隐藏地图上的全部标签（不会删除）';
+        }
+        else if (msg.type === 'editor-prompt') {
+            if (msg.open && gateBusy)
+                gateOpen();
+            if (mode === 'overview') {
+                sheet = msg.open;
+                render();
+            }
+        }
+        else if (msg.type === 'sheet') {
+            if (!msg.open)
+                closeSheet();
+        }
+        else if (msg.type === 'world') {
+            if (progress.active && job)
+                job.incoming = msg.world;
+            else
+                acceptWorld(msg.world);
+        }
+        else if (msg.type === 'progress') {
+            const startedInEngine = msg.active && !progress.active && !job;
+            progress = msg;
+            if (startedInEngine) {
+                sheet = false;
+                draft = null;
+                setWorkspace('map');
+            }
+            if (msg.active && job)
+                job.started = true;
+            if (!msg.active && job?.incoming)
+                acceptWorld(job.incoming);
+            else
+                render();
+        }
+        else if (msg.type === 'cancel') {
+            if (job && job.action === msg.action) {
+                const previous = job.previous;
+                job = null;
+                failure = null;
+                setWorkspace(previous);
+                if (world && previous !== 'overview')
+                    driveMode();
+                if (pendingNav) {
+                    const n = pendingNav;
+                    pendingNav = null;
+                    if (n !== mode)
+                        navigate(n);
+                }
+            }
+        }
+        else if (msg.type === 'mode') {
+            const enteringEditor = nativeMode !== 'edit' && msg.mode === 'edit';
+            nativeMode = msg.mode;
+            if (msg.step && steps[msg.step])
+                step = msg.step;
+            if (msg.mode === 'edit')
+                draft = msg.draft;
+            if (job?.action === 'create' && draft && msg.mode === 'edit' && !progress.active) {
+                job = null;
+                setWorkspace('edit');
+                return;
+            }
+            if (enteringEditor && !job && !navigating && (sheet || mode === 'overview')) {
+                sheet = false;
+                setWorkspace('edit');
+                return;
+            }
+            if (job || navigating || mode === 'overview') {
+                if (msg.mode === 'edit' && mode === 'edit') {
+                    render();
+                    renderDrawer();
+                }
+                return;
+            }
+            if (draft && msg.mode === 'map') {
+                draft = null;
+                setWorkspace(progress.active ? 'map' : 'overview');
+                refreshHomeInfo();
+                return;
+            }
+            if (msg.mode === 'map' && topics[msg.topicKey])
+                topic = msg.topicKey;
+            if (Number.isInteger(msg.season))
+                season = msg.season;
+            if (world || draft) {
+                setWorkspace(msg.mode);
+                renderDrawer();
+            }
+        }
+        else if (msg.type === 'results') {
+            if (msg.query === searchQuery) {
+                searchRows = msg.results;
+                const box = $('searchResults');
+                if (box)
+                    fillResults(box);
+            }
+        }
+        else if (msg.type === 'shortcut') {
+            shortcuts(msg.key);
+        }
+        else if (msg.type === 'error') {
+            if (msg.context === 'boot')
+                failBoot(msg.message);
+            else if (msg.context === 'generation') {
+                if (!job)
+                    job = { fields: { action: 'retry' }, action: 'retry', previous: mode, started: true };
+                jobFailure(job, msg.message, 'generation');
+            }
+            else if (job && !progress.active)
+                jobFailure(job, msg.message, 'command');
+            else
+                toast(msg.message);
+        }
+    });
+    /* ---------- 交互 ---------- */
+    $('rails').addEventListener('click', event => {
+        const rail = event.target.closest('[data-mode]');
+        if (!rail)
+            return;
+        navigate(rail.dataset.mode);
+    });
+    document.addEventListener('click', event => {
+        const go = event.target.closest('[data-go]');
+        if (go) {
+            if (go.dataset.go === 'create')
+                begin({ action: 'create' });
+            else
+                navigate(go.dataset.go);
+            return;
+        }
+        const tab = event.target.closest('#spine [data-tab]');
+        if (tab) {
+            if (drawerOpen && tabs[mode] === tab.dataset.tab)
+                setDrawer(false);
+            else
+                openTab(tab.dataset.tab);
+            return;
+        }
+        const sh = event.target.closest('[data-sheet]');
+        if (sh) {
+            openSheet(sh.dataset.sheet);
+            return;
+        }
+        const open = event.target.closest('button[data-world]');
+        if (open && !open.disabled) {
+            const key = open.dataset.world;
+            if (world?.key === key)
+                navigate(mode === 'overview' ? 'map' : mode);
+            else
+                begin({ action: 'open', key });
+            return;
+        }
+        const op = event.target.closest('button[data-op]');
+        if (op) {
+            if (op.dataset.op === 'settings')
+                openSheet('settings', op.dataset.key);
+            else
+                issue({ action: 'record', op: op.dataset.op, key: op.dataset.key });
+            return;
+        }
+        const home = event.target.closest('[data-home]');
+        if (home) {
+            if (home.dataset.home === 'create')
+                begin({ action: 'create' });
+            if (home.dataset.home === 'import')
+                $('worldFile').click();
+            if (home.dataset.home === 'export' && world)
+                issue({ action: 'export' });
+        }
+    });
+    $('drawerFold').addEventListener('click', () => setDrawer(false));
+    $('scrim').addEventListener('click', () => setDrawer(false));
+    $('wizardExit').addEventListener('click', () => { pendingNav = 'overview'; post({ action: 'cancel' }); });
+    $('drawerPull').addEventListener('click', () => setDrawer(true));
+    $('tagPull').addEventListener('click', () => { if (ready)
+        post({ action: 'evidence', open: !evidenceOpen }); });
+    $('tagEye').addEventListener('click', () => { if (ready)
+        post({ action: 'evidence-hidden', hidden: !evidenceHidden }); });
+    $('drawerTabs').addEventListener('click', event => {
+        const b = event.target.closest('[data-tab]');
+        if (b) {
+            const fresh = tabs[mode] !== b.dataset.tab;
+            tabs[mode] = b.dataset.tab;
+            render();
+            renderDrawer(fresh);
+        }
+    });
+    $('drawerBody').addEventListener('click', event => {
+        const rb = event.target.closest('[data-roll]');
+        if (rb) {
+            event.stopPropagation();
+            if (!world || job)
+                return;
+            issue({ action: 'roll', topicKey: rb.dataset.roll });
+            if (narrow())
+                setDrawer(false);
+            return;
+        }
+        const b = event.target.closest('button');
+        if (!b)
+            return;
+        const d = b.dataset;
+        if (d.topic) {
+            topic = d.topic;
+            render();
+            renderDrawer();
+            driveMode();
+            if (narrow())
+                setDrawer(false);
+        }
+        else if (d.season) {
+            season = Number(d.season);
+            render();
+            renderDrawer();
+            driveMode();
+        }
+        else if (d.seasonOverlay)
+            issue({ action: 'press', target: 'season-overlay', key: d.seasonOverlay });
+        else if (d.hum) {
+            if (!world || job)
+                return;
+            compoState = { hum: d.hum, humA: compoState && compoState.humA > 0 ? compoState.humA : 0.6 };
+            renderDrawer();
+            issue({ action: 'compo', hum: compoState.hum, humA: compoState.humA });
+        }
+        else if (d.step)
+            driveMode('edit', d.step);
+        else if (d.tool) {
+            if (!world || job) {
+                toast('地图就绪后可使用工具。');
+                return;
+            }
+            issue({ action: 'tool', tool: d.tool });
+            if (narrow())
+                setDrawer(false);
+        }
+        else if (d.act) {
+            if (!world || job)
+                return;
+            if (d.act === 'png' && narrow())
+                setDrawer(false);
+            issue({ action: 'act', act: d.act });
+        }
+        else if (d.hlayer)
+            issue({ action: 'press', target: 'hlayer', key: d.hlayer });
+        else if (d.htool)
+            issue({ action: 'press', target: 'htool', key: d.htool });
+        else if (d.result) {
+            issue({ action: 'locate', query: searchQuery, index: Number(d.result) });
+            if (narrow())
+                setDrawer(false);
+            engine.focus();
+        }
+    });
+    $('drawerBody').addEventListener('pointerdown', event => { if (event.target.id === 'cmHumA')
+        compoDragging = true; });
+    addEventListener('pointerup', () => { compoDragging = false; });
+    $('drawerBody').addEventListener('input', event => {
+        if (event.target.id === 'cmHumA') {
+            const v = Number(event.target.value) / 100;
+            compoState = { hum: compoState?.hum || 'country', humA: v };
+            const p = $('cmHumPct');
+            if (p)
+                p.textContent = event.target.value + '%';
+            clearTimeout(compoTimer);
+            compoTimer = setTimeout(() => { if (world && !job)
+                issue({ action: 'compo', humA: v }); }, 120);
+            return;
+        }
+        if (event.target.id !== 'searchInput')
+            return;
+        searchQuery = event.target.value.trim();
+        querySearch();
+    });
+    $('importWorld').addEventListener('click', () => $('worldFile').click());
+    for (const b of document.querySelectorAll('[data-create]'))
+        b.addEventListener('click', () => begin({ action: 'create', source: b.dataset.create }));
+    $('homeDrafts').addEventListener('click', () => openSheet('drafts'));
+    $('exportCurrent').addEventListener('click', () => { if (world)
+        issue({ action: 'export' }); });
+    $('worldFile').addEventListener('change', () => {
+        const input = $('worldFile');
+        const file = input.files[0];
+        input.value = '';
+        if (file)
+            begin({ action: 'import', file });
+    });
+    if (android) {
+        window.__androidBack = () => {
+            if (uiHidden) {
+                setUiHidden(false);
+                return true;
+            }
+            if (isWizard()) {
+                navigate('overview');
+                return true;
+            }
+            if (gateBusy || job || progress.active)
+                return true;
+            if (sheet && engine.contentWindow?.__androidBack?.())
+                return true;
+            if (sheet) {
+                closeSheet();
+                return true;
+            }
+            if ((mode === 'map' || mode === 'history') && drawerOpen && narrow()) {
+                setDrawer(false);
+                return true;
+            }
+            if (mode === 'overview')
+                return false;
+            if (!draft && mode !== 'history' && engine.contentWindow?.__androidBack?.())
+                return true;
+            if (mode === 'edit' && engine.contentWindow?.__atlasCloseEditorPanel?.())
+                return true;
+            navigate('overview');
+            return true;
+        };
+    }
+    document.addEventListener('keydown', event => {
+        if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+            event.preventDefault();
+            shortcuts('search');
+        }
+        if (event.key === 'Escape')
+            shortcuts('escape');
+    });
+    $('retry').addEventListener('click', () => {
+        if (!failure)
+            return;
+        const { fields, context, destination } = failure;
+        failure = null;
+        if (context === 'generation') {
+            render();
+            command({ action: 'retry' }).catch(error => jobFailure(job, error.message, context));
+        }
+        else {
+            job = null;
+            begin(fields, destination);
+        }
+    });
+    /* 开场：标题逐字、操作台逐块 */
+    document.querySelectorAll('.way').forEach((s, i) => s.style.setProperty('--i', String(i)));
+    document.querySelectorAll('.ob-facts > div').forEach((s, i) => s.style.setProperty('--i', String(i)));
+    document.addEventListener('visibilitychange', () => { render(); syncBootClock(); });
+    addEventListener('resize', oncePerFrame(fitName));
+    if (document.fonts)
+        document.fonts.ready.then(fitName);
+    document.querySelectorAll('.rail').forEach((s, i) => s.style.setProperty('--i', String(i)));
+    setTimeout(() => { shell.dataset.intro = 'done'; }, reduced || android ? 0 : 1000);
+    /* 首页安静地连上本机存档，不触发推演 */
+    setTimeout(() => ensureEngine().catch(() => { bootFailed = true; render(); }), motion.preload);
+    render();
+})();

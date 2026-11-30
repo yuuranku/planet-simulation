@@ -6,16 +6,33 @@ import sys
 
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT.parent / 'site'
-PORT = 18768
-URL = f'http://127.0.0.1:{PORT}/'
+PORT = 18860
+APP_VERSION = '1.6.0'
+URL = f'http://127.0.0.1:{PORT}/?v={APP_VERSION}'
 
 class Server(ThreadingHTTPServer):
     allow_reuse_address = False
     daemon_threads = True
+    request_queue_size = 128  # Absorb parallel connections while the browser loads the engine scripts.
 
 class Handler(SimpleHTTPRequestHandler):
+    # 长连接：浏览器加载六十多个引擎脚本时复用连接，不再每个文件新开一次
+    protocol_version = 'HTTP/1.1'
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".wasm": "application/wasm"}
+
     def log_message(self, format, *args):
         pass
+
+    def end_headers(self):
+        # 构建标记随发布刷新，版本化资源可以长期缓存；
+        # 其余文件（页面、字体表、素材清单）每次向本机校验，没改动时只回 304
+        if self.command in ('GET', 'HEAD'):
+            path, _, query = self.path.partition('?')
+            if ('v=' in query or 'build=' in query) and not path.endswith(('.html', '/')):
+                self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
+            else:
+                self.send_header('Cache-Control', 'no-cache')
+        super().end_headers()
 
 if not (SITE / 'index.html').is_file():
     print('未找到网页文件。请完整解压压缩包，不要移动或删除其中的文件。')
@@ -29,7 +46,7 @@ except OSError as error:
     print(f'详细信息：{error}')
     sys.exit(1)
 
-print('星球推演已启动。请保持此窗口打开；关闭窗口即可停止。', flush=True)
+print(f'星球推演 {APP_VERSION} 已启动。请保持此窗口打开，关闭窗口即可停止。', flush=True)
 print(f'如果浏览器没有自动打开，请访问：{URL}', flush=True)
 if '--no-browser' not in sys.argv:
     try:

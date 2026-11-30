@@ -1,0 +1,41 @@
+{
+  "status": "ready",
+  "sourceSessionId": "0f20d7b7-675d-4c31-b0e6-916fbc1e3060",
+  "sourceTurnId": "37e31adc-8053-4820-9999-9cd142e1a9f1",
+  "title": "星球推演 · 世界生成器",
+  "serve": {
+    "kind": "static",
+    "entry": "index.html"
+  },
+  "cohubWorkId": "a0ac501b-9824-4a51-b2d5-8851736a578a",
+  "cohubWorkSlug": "terrain-lab",
+  "cohubWorkScopes": [
+    "space.view",
+    "session.view",
+    "file.view",
+    "taskrun.view"
+  ],
+  "cohubAllowedViewerScopes": [
+    "session.prompt.readonly"
+  ],
+  "preview": {
+    "kind": "cohub-work",
+    "workId": "a0ac501b-9824-4a51-b2d5-8851736a578a",
+    "publishedAt": "2026-11-28T21:51:50.476Z",
+    "sourceVersion": "terrain-lab#sha256:a31e6bb7494dbda73d830488dca3e15812fd080de8ad164858d1944a9d89e451"
+  },
+  "thumbnail": {
+    "status": "ready",
+    "url": "https://public.cohub.live/p/dc90b3ba-a6c7-4a65-9149-57c936dd863b/thumbnail/terrain-lab/a31e6bb7494dbda73d830488dca3e15812fd080de8ad164858d1944a9d89e451.png",
+    "path": "thumbnail/terrain-lab/a31e6bb7494dbda73d830488dca3e15812fd080de8ad164858d1944a9d89e451.png",
+    "publicPath": "thumbnail/terrain-lab/a31e6bb7494dbda73d830488dca3e15812fd080de8ad164858d1944a9d89e451.png",
+    "width": 1440,
+    "height": 1200,
+    "type": "image/png",
+    "source": "screenshot",
+    "sourceUrl": "https://neta.art/w/a0ac501b-9824-4a51-b2d5-8851736a578a",
+    "sourceVersion": "terrain-lab#sha256:a31e6bb7494dbda73d830488dca3e15812fd080de8ad164858d1944a9d89e451",
+    "generatedAt": "2026-11-28T21:51:53.016Z",
+    "updatedAt": "2026-11-28T21:51:53.016Z"
+  }
+}

@@ -1,0 +1,375 @@
+/* ==========================================================================
+   星球推演 · 首页「观测窗」
+   左边是当前世界本身：一颗用它自己的地形图投影、网点渲染的星球，名字竖排，
+   数字像标本标签一样用引线挂在球边。右边是控制台：新星球的三种起点、星图。
+   ========================================================================== */
+@font-face { font-family: "Atlas Song"; src: url("fonts/NotoSerifSC-Bold-home.woff2") format("woff2"); font-weight: 700; font-display: swap; }
+:root { --song: "Atlas Song", "Noto Serif CJK SC", "Source Han Serif SC", "Songti SC", "STSong", serif; }
+
+#home {
+  position: absolute; z-index: 2; inset: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(360px, 31vw, 468px);
+  grid-template-rows: 56px minmax(0, 1fr) 44px;
+  background: var(--ground);
+}
+
+/* ---------- 顶栏 ---------- */
+.ob-top { grid-column: 1 / -1; display: flex; align-items: center; gap: 16px; padding: 0 clamp(20px, 2.4vw, 40px); border-bottom: 1px solid var(--rule); }
+.brand { display: inline-flex; align-items: center; gap: 10px; }
+.brand .g { width: 22px; height: 22px; }
+.brand b { font: 700 15px/1 var(--sans); letter-spacing: .22em; }
+.brand .x-ext { font-size: 10px; letter-spacing: .26em; color: var(--ink-3); padding-left: 10px; border-left: 1px solid var(--rule-2); }
+.ob-top-r { margin-left: auto; display: flex; align-items: center; gap: 20px; font-size: 12px; color: var(--ink-3); }
+#engineState { position: relative; display: inline-flex; align-items: center; transition: color .5s; }
+#engineState::before { content: ""; flex: none; width: 6px; height: 6px; margin-right: 8px; border-radius: 50%; box-sizing: border-box; border: 1px solid var(--ink-3); transition: background .5s, border-color .5s, box-shadow .5s; }
+#engineState.wait::before { border-color: var(--survey); animation: engine-wait 1.2s ease-in-out infinite; }
+#engineState.wait::after { content: "…"; display: inline-block; width: 1.2em; overflow: hidden; vertical-align: bottom; animation: engine-dots 1.2s steps(4) infinite; clip-path: inset(0 100% 0 0); }
+#engineState.on { color: var(--ink-2); }
+#engineState.on::before { border-color: var(--survey); background: var(--survey); box-shadow: 0 0 0 3px color-mix(in srgb, var(--survey) 22%, transparent); }
+#engineState.flip { animation: engine-flip 620ms var(--ease-out) both; }
+#engineState.flip::before { animation: engine-ping 900ms var(--ease-out) both; }
+@keyframes engine-wait { 50% { opacity: .25; transform: scale(.7); } }
+@keyframes engine-dots { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0 -10% 0 0); } }
+@keyframes engine-flip { from { opacity: 0; transform: translateY(6px); filter: blur(2px); } }
+@keyframes engine-ping { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--survey) 70%, transparent); } 70% { box-shadow: 0 0 0 9px color-mix(in srgb, var(--survey) 0%, transparent); } 100% { box-shadow: 0 0 0 3px color-mix(in srgb, var(--survey) 22%, transparent); } }
+.theme-btn .theme-name { font-size: 12px; }
+
+/* ---------- 观测台：星球、名字、标签 ---------- */
+.ob-stage { grid-column: 1; grid-row: 2; position: relative; min-width: 0; min-height: 0; overflow: hidden; }
+/* 制图纸：稀疏的十字定位点 */
+.ob-stage::before { content: ""; position: absolute; inset: 0; pointer-events: none; background: var(--rule-2); opacity: .55;
+  -webkit-mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cpath d='M48 44v8M44 48h8' stroke='black' stroke-width='1'/%3E%3C/svg%3E") 0 0 / 96px 96px;
+          mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96'%3E%3Cpath d='M48 44v8M44 48h8' stroke='black' stroke-width='1'/%3E%3C/svg%3E") 0 0 / 96px 96px; }
+#planet { position: absolute; left: 0; top: 0; display: block; touch-action: pan-y; }
+#planet.grab { cursor: grab; }
+#planet.grabbing { cursor: grabbing; }
+.ob-leaders { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+.ob-leaders line { stroke: var(--rule-2); stroke-width: 1; }
+.ob-leaders circle { fill: var(--survey); }
+.ob-leaders circle.ring { fill: none; stroke: var(--survey); stroke-width: 1; opacity: .5; }
+
+.ob-name { position: absolute; z-index: 1; top: clamp(24px, 4.5vh, 44px); left: clamp(20px, 2.4vw, 40px); display: flex; flex-direction: row-reverse; align-items: flex-start; gap: 14px; pointer-events: none; }
+.ob-name::after { content: "当前世界"; writing-mode: vertical-rl; font: 400 12px/1 var(--sans); letter-spacing: .5em; color: var(--ink-3); padding-top: .3em; }
+.w-name { pointer-events: auto; writing-mode: vertical-rl; font: 700 var(--name-size, 120px)/1 var(--song); letter-spacing: .04em; color: var(--ink); white-space: nowrap; transition: color .2s; }
+.w-name:hover { color: var(--survey); }
+
+.ob-facts { position: absolute; inset: 0; margin: 0; pointer-events: none; }
+.ob-facts > div { position: absolute; left: 0; top: 0; transform: translate(var(--x, -999px), calc(var(--y, 0px) - 50%)); display: grid; gap: 4px; padding-left: 12px; white-space: nowrap; }
+.ob-facts dt { font-size: 12px; letter-spacing: .3em; color: var(--ink-3); }
+.ob-facts dd { margin: 0; font: 400 clamp(18px, 1.6vw, 24px)/1 var(--ext); letter-spacing: .02em; color: var(--ink); }
+.ob-facts dd .u { font: 700 .62em/1 var(--sans); margin-left: .2em; color: var(--ink-2); }
+
+.ob-base { position: absolute; z-index: 1; left: clamp(20px, 2.4vw, 40px); bottom: clamp(20px, 3.4vh, 36px); display: grid; gap: 14px; justify-items: start; }
+.ob-meta { margin: 0; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12px; color: var(--ink-3); }
+.ob-meta b { font: 500 12px/1 var(--mono); color: var(--ink-2); letter-spacing: .04em; }
+#currentState { color: var(--ink-2); }
+#currentState.live { color: var(--survey); }
+#currentState.live::before { content: "●"; margin-right: 6px; font-size: 9px; vertical-align: 2px; }
+#worldGrid:empty { display: none; }
+#worldGrid { font: 400 12px/1 var(--mono); }
+.ob-actions { display: flex; align-items: center; gap: 22px; }
+.btn-primary { display: inline-flex; align-items: center; justify-content: space-between; gap: 40px; height: 50px; min-width: 232px; padding: 0 18px 0 22px; background: var(--survey); color: var(--on-mode); font: 700 15px/1 var(--sans); letter-spacing: .24em; transition: background .2s, color .2s; }
+.btn-primary .icon { transition: transform .3s var(--ease-out); }
+.btn-primary:hover { background-color: var(--ink); color: var(--ground); }
+.btn-primary:hover .icon { transform: translateX(4px); }
+.btn-quiet { display: inline-flex; align-items: center; gap: 8px; height: 50px; font-size: 13px; letter-spacing: .08em; color: var(--ink-2); }
+.btn-quiet .icon { width: 14px; height: 14px; }
+.btn-quiet:not(:disabled):hover { color: var(--ink); text-decoration: underline; text-underline-offset: 5px; }
+.ob-hint { margin: 0; font-size: 11px; color: var(--ink-3); letter-spacing: .1em; }
+
+/* ---------- 控制台 ---------- */
+.ob-console { grid-column: 2; grid-row: 2; min-height: 0; display: flex; flex-direction: column; border-left: 1px solid var(--rule); background: color-mix(in srgb, var(--plate) 55%, var(--ground)); }
+.ob-create { padding: clamp(22px, 4vh, 40px) clamp(20px, 2vw, 32px) 0; }
+.ob-create h2, .ob-atlas h2 { margin: 0; font: 700 clamp(24px, 2vw, 30px)/1.1 var(--song); letter-spacing: .08em; color: var(--ink); }
+.ways { margin-top: clamp(14px, 2.6vh, 24px); border-top: 1px solid var(--rule-2); }
+.way { position: relative; isolation: isolate; width: 100%; display: grid; grid-template-columns: 30px minmax(0, 1fr) 18px; grid-template-rows: auto auto; column-gap: 14px; row-gap: 6px; align-items: center; padding: clamp(14px, 2.2vh, 20px) 4px clamp(14px, 2.2vh, 20px) 18px; text-align: left; border-bottom: 1px solid var(--rule); overflow: hidden; }
+.way::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 3px; background: var(--c); transition: width .34s var(--ease); z-index: -1; }
+.way:not(:disabled):hover::before { width: 100%; opacity: .1; }
+.way > .g { grid-row: 1 / 3; width: 24px; height: 24px; color: var(--c); }
+.way-t { display: flex; align-items: baseline; gap: 10px; min-width: 0; }
+.way-t b { font: 700 clamp(16px, 1.25vw, 19px)/1.2 var(--sans); letter-spacing: .1em; color: var(--ink); transition: transform .3s var(--ease-out); }
+.way-t i { font-style: normal; font-size: 11px; letter-spacing: .14em; color: var(--c); }
+.way-t i::before { content: "— "; }
+.way small { grid-column: 2; font-size: 12.5px; line-height: 1.5; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.way .go { grid-column: 3; grid-row: 1 / 3; width: 16px; height: 16px; color: var(--ink-3); transition: transform .3s var(--ease-out), color .2s; }
+.way-art { position: absolute; z-index: -1; right: 0; top: 0; bottom: 0; width: 46%; background: center / cover no-repeat; opacity: 0; transform: translateX(14px); transition: opacity .3s, transform .45s var(--ease-out); -webkit-mask: linear-gradient(90deg, transparent, #000 45%); mask: linear-gradient(90deg, transparent, #000 45%); mix-blend-mode: lighten; }
+.way-art.proc { background-image: url(../engine/app/ui/wiz-proc.webp?v=3); }
+.way-art.up { background-image: url(../engine/app/ui/wiz-map.webp?v=3); }
+.way-art.blank { background-image: url(../engine/app/ui/wiz-blank.webp?v=3); }
+.way:not(:disabled):hover .way-art { opacity: .75; transform: none; }
+.way:not(:disabled):hover .way-t b { transform: translateX(3px); }
+.way:not(:disabled):hover .go { color: var(--c); transform: translateX(3px); }
+.way:disabled { opacity: .45; cursor: default; }
+
+.ob-more { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; margin-top: 14px; background: var(--rule); border: 1px solid var(--rule); }
+.ob-more button { display: grid; grid-template-columns: auto 1fr; grid-template-rows: auto auto; column-gap: 10px; row-gap: 3px; align-items: center; padding: 12px 14px; text-align: left; background: var(--ground); transition: background .2s; min-width: 0; }
+.ob-more .icon { grid-row: 1 / 3; width: 16px; height: 16px; color: var(--ink-2); }
+.ob-more b { font-size: 14px; letter-spacing: .1em; }
+.ob-more small { font-size: 11px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ob-more button:not(:disabled):hover { background: var(--plate-2); }
+
+.ob-atlas { flex: 1; min-height: 0; display: flex; flex-direction: column; padding: clamp(18px, 3.4vh, 32px) clamp(20px, 2vw, 32px) 0; }
+.ob-atlas > header { display: flex; align-items: baseline; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--rule-2); }
+.ob-atlas > header span { font-size: 12px; color: var(--ink-3); letter-spacing: .14em; }
+.ob-atlas > header .ob-count { margin-left: auto; font: 500 14px/1 var(--mono); color: var(--ink-2); letter-spacing: 0; }
+.orbs { flex: 1; min-height: 0; overflow: auto; scrollbar-width: none; display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); align-content: start; padding: 6px 0 16px; }
+.orbs::-webkit-scrollbar { display: none; }
+.orb { position: relative; display: grid; justify-items: center; gap: 4px; padding: 16px 4px 12px; border-radius: 2px; transition: background .2s; }
+.orb > .open { position: absolute; inset: 0; z-index: 0; }
+.orb > :not(.open) { position: relative; z-index: 1; pointer-events: none; }
+.orb .sph { position: relative; display: grid; place-items: center; width: 76px; height: 76px; margin-bottom: 6px; }
+.orb .sph canvas { image-rendering: pixelated; border-radius: 50%; }
+.orb .sph::after { content: ""; position: absolute; inset: 0; border-radius: 50%; border: 1px dashed transparent; transition: border-color .2s, transform .5s var(--ease-out); }
+.orb b { max-width: 100%; font-size: 13px; letter-spacing: .08em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.orb small { font: 400 10px/1 var(--mono); color: var(--ink-3); letter-spacing: .04em; }
+.orb:hover { background: var(--plate-2); }
+.orb:hover .sph::after { border-color: var(--rule-2); transform: rotate(40deg); }
+.orb[aria-current="true"] .sph::after { border: 1px solid var(--survey); }
+.orb[aria-current="true"] .sph::before { content: "当前"; position: absolute; z-index: 1; right: -6px; top: -2px; padding: 2px 5px; font-size: 10px; letter-spacing: .1em; color: var(--on-mode); background: var(--survey); }
+.orb .acts { pointer-events: auto; position: absolute; top: 4px; left: 4px; display: flex; gap: 0; opacity: 0; transition: opacity .2s; }
+.orb .acts button { width: 24px; height: 24px; display: grid; place-items: center; color: var(--ink-2); background: var(--ground); }
+.orb .acts .icon { width: 13px; height: 13px; }
+.orb .acts button:hover { color: var(--ground); background: var(--ink); }
+.orb .acts button.danger:hover { background: var(--build); }
+.orb:hover .acts, .orb:focus-within .acts { opacity: 1; }
+.saved-empty { padding: 14px 0; font-size: 12px; color: var(--ink-3); grid-column: 1 / -1; }
+
+/* ---------- 底栏 ---------- */
+.ob-foot { grid-column: 1 / -1; display: flex; align-items: center; gap: 24px; padding: 0 clamp(20px, 2.4vw, 40px); border-top: 1px solid var(--rule); font-size: 12px; color: var(--ink-3); }
+.libs { display: flex; height: 100%; }
+.libs button { display: inline-flex; align-items: center; gap: 9px; padding: 0 18px 0 0; margin-right: 18px; border-right: 1px solid var(--rule); color: var(--ink); }
+.libs .g { width: 16px; height: 16px; color: var(--ink-2); }
+.libs b { font-size: 13px; letter-spacing: .1em; }
+.libs span { font: 400 11px/1 var(--mono); color: var(--ink-3); }
+.libs button:hover b { text-decoration: underline; text-underline-offset: 4px; }
+.ob-foot .note { margin-left: auto; }
+.ob-foot .ver { font: 400 11px/1 var(--mono); color: var(--ink-3); }
+
+/* ---------- 白色版 ---------- */
+html[data-theme="light"] .way-art { mix-blend-mode: multiply; filter: invert(1) grayscale(.3); }
+html[data-theme="light"] #currentState.live { color: #c43c00; }
+html[data-theme="light"] .way-t i { color: color-mix(in srgb, var(--c) 70%, #000); }
+html[data-theme="light"] .ob-console { background: color-mix(in srgb, var(--plate) 45%, var(--ground)); }
+
+/* ---------- 首次进入 ---------- */
+#shell[data-intro="run"] .ob-top { animation: rule-in 700ms var(--ease) both 100ms; }
+#shell[data-intro="run"] .w-name { animation: name-in 1100ms var(--ease) both 420ms; }
+#shell[data-intro="run"] .ob-name::after { animation: fade 600ms ease both 900ms; }
+#shell[data-intro="run"] .ob-facts > div { animation: fade 500ms ease both; animation-delay: calc(1100ms + var(--i, 0) * 110ms); }
+#shell[data-intro="run"] .ob-leaders { animation: fade 600ms ease both 1000ms; }
+#shell[data-intro="run"] .ob-base { animation: rise 640ms var(--ease-out) both 760ms; }
+#shell[data-intro="run"] .ob-console { animation: console-in 760ms var(--ease) both 200ms; }
+#shell[data-intro="run"] .way { animation: rise 520ms var(--ease-out) both; animation-delay: calc(560ms + var(--i, 0) * 80ms); }
+#shell[data-intro="run"] .ob-more, #shell[data-intro="run"] .ob-atlas { animation: rise 600ms var(--ease-out) both 860ms; }
+#shell[data-intro="run"] .ob-foot { animation: fade 600ms ease both 1000ms; }
+@keyframes name-in { from { clip-path: inset(0 0 100% 0); } to { clip-path: inset(0 -10% -2% -10%); } }
+@keyframes console-in { from { clip-path: inset(0 0 0 100%); } to { clip-path: inset(0); } }
+
+/* ---------- 尺寸 ---------- */
+@media (max-height: 720px) and (min-width: 821px) { .way small { display: none; } .way { row-gap: 0; } .ob-hint { display: none; } }
+@media (max-width: 1100px) and (min-width: 821px) { .ob-foot .note { display: none; } .ob-more small { display: none; } }
+@media (max-width: 820px) and (min-height: 541px), (max-width: 820px) and (orientation: portrait) {
+  #home { display: flex; flex-direction: column; overflow-y: auto; overflow-x: hidden; scrollbar-width: none; }
+  #home::-webkit-scrollbar { display: none; }
+  .ob-top { flex: none; height: 52px; padding: 0 18px; } .ob-top-r > :not(.theme-btn) { display: none; }
+  .ob-stage { flex: none; height: var(--stage-h, 640px); }
+  .ob-name { flex-direction: column; gap: 6px; top: 22px; left: 18px; }
+  .ob-name::after { writing-mode: horizontal-tb; order: -1; letter-spacing: .3em; padding: 0; }
+  .w-name { writing-mode: horizontal-tb; font-size: clamp(36px, 11vw, 52px); max-width: calc(100vw - 3 * var(--rail) - 36px); overflow: hidden; text-overflow: ellipsis; }
+  .ob-facts { inset: auto 18px auto 18px; top: var(--facts-top, 70%); display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border-top: 1px solid var(--rule); }
+  .ob-facts > div { position: static; transform: none; padding: 12px 0 0; }
+  .ob-stage.compact .ob-base { bottom: 24px; }
+  .ob-facts dt { letter-spacing: .1em; }
+  .ob-facts dd { font-size: 16px; }
+  .ob-leaders { display: none; }
+  .ob-base { left: 18px; right: 18px; bottom: 20px; }
+  .ob-actions { width: 100%; gap: 14px; }
+  .btn-primary { flex: 1; min-width: 0; gap: 12px; }
+  .ob-hint { display: none; }
+  .ob-console { flex: none; border-left: 0; border-top: 1px solid var(--rule); }
+  .ob-create, .ob-atlas { padding-left: 18px; padding-right: 18px; }
+  .way small { white-space: normal; }
+  .way-art { display: none; }
+  .orbs { overflow: visible; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); }
+  .ob-foot { flex: none; flex-wrap: wrap; height: auto; padding: 14px 18px 24px; gap: 12px; }
+  .libs { flex-wrap: wrap; height: auto; gap: 10px; }
+  .ob-foot .note { margin-left: 0; }
+}
+
+/* 本机还没有世界：只留一颗空球与经纬网 */
+.ob-stage.empty .ob-facts, .ob-stage.empty .ob-leaders, .ob-stage.empty .ob-hint, .ob-stage.empty #exportCurrent { display: none; }
+.ob-stage.empty .w-name { color: var(--ink-3); }
+.ob-stage.empty .ob-name::after { content: "推演之前"; }
+
+/* 中等宽度：数字收成右上角的读数格，不拉引线 */
+@media (min-width: 821px) {
+  .ob-stage.tight .ob-facts { inset: auto; top: clamp(24px, 4.5vh, 44px); right: 24px; display: grid; grid-template-columns: repeat(2, auto); gap: 14px 26px; }
+  .ob-stage.tight .ob-facts > div { position: static; transform: none; padding-left: 0; }
+  .ob-stage.tight .ob-leaders { display: none; }
+}
+@media (max-width: 1180px) and (min-width: 821px) { #home { grid-template-columns: minmax(0, 1fr) clamp(320px, 34vw, 400px); } }
+@media (max-width: 820px) and (min-height: 541px), (max-width: 820px) and (orientation: portrait) {
+  .brand .x-ext, .theme-btn .theme-name { display: none; }
+  .ob-stage { height: var(--stage-h, 680px); }
+}
+
+/* ---------- 等引擎回话：不猜结果，只留经纬网和一条扫描子午线 ---------- */
+.ob-stage.pending .ob-facts, .ob-stage.pending .ob-leaders, .ob-stage.pending .ob-hint, .ob-stage.pending #exportCurrent { display: none; }
+.ob-stage.pending .ob-name::after { content: "正在读取星图"; color: var(--survey); animation: engine-wait 1.6s ease-in-out infinite; }
+.ob-actions { transition: opacity .5s; }
+.ob-stage.pending .ob-actions { opacity: .32; }
+
+/* ---------- 引擎答复后：名字擦入、读数逐个落下、引线展开 ---------- */
+#shell[data-intro] .w-name.swap { animation: name-in 900ms var(--ease) both; }
+.ob-stage.arrive .ob-name::after { animation: fade 500ms ease both 200ms; }
+.ob-stage.arrive .ob-facts > div { animation: fade 420ms ease both; animation-delay: calc(380ms + var(--i, 0) * 110ms); }
+.ob-stage.arrive .ob-facts dd { animation: rise 520ms var(--ease-out) both; animation-delay: calc(380ms + var(--i, 0) * 110ms); }
+.ob-stage.arrive .ob-leaders { animation: wipe 700ms var(--ease) both 300ms; }
+.ob-stage.arrive .ob-meta { animation: fade 500ms ease both 150ms; }
+#enterLabel { display: inline-block; }
+.ob-stage.arrive #enterLabel { animation: rise 420ms var(--ease-out) both 250ms; }
+.orbs.arrive > * { animation: rise 520ms var(--ease-out) both; animation-delay: calc(120ms + var(--i, 0) * 70ms); }
+.libs span.arrive { animation: fade 500ms ease both 200ms; }
+.saved-empty.wait { position: relative; padding-bottom: 18px; }
+.saved-empty.wait::after { content: ""; position: absolute; left: 0; bottom: 10px; width: 22%; height: 1px; background: var(--survey); animation: wait 1.3s var(--ease) infinite alternate; }
+.atlas-android :is(#engineState.wait, .ob-stage.pending .ob-name, .saved-empty.wait)::after,
+.atlas-android #engineState.wait::before { animation: none; }
+.atlas-android #engineState.wait::after { clip-path: none; }
+@media (prefers-reduced-motion: reduce) {
+  #engineState.wait::before, #engineState.wait::after, .ob-stage.pending .ob-name::after, .saved-empty.wait::after { animation: none; }
+}
+
+/* ==========================================================================
+   手机横屏（高 ≤ 540）：左栏是名字、读数与「进入地图」，星球在右侧；
+   控制台整栏可上下滑（三种起点、导入、星图都在里面），底栏只留三个库。
+   ========================================================================== */
+@media (orientation: landscape) and (max-height: 540px) {
+  #home { grid-template-columns: minmax(0, 1fr) clamp(260px, 39%, 380px); grid-template-rows: 42px minmax(0, 1fr) 40px; }
+  .ob-top { padding: 0 14px 0 16px; gap: 12px; }
+  .brand .g { width: 19px; height: 19px; }
+  .brand b { font-size: 14px; letter-spacing: .18em; }
+  .brand .x-ext { font-size: 9px; }
+  .ob-top-r { gap: 14px; font-size: 11px; }
+  .theme-btn { height: 30px; padding: 0 10px; }
+
+  .ob-stage::before { -webkit-mask-size: 64px 64px; mask-size: 64px 64px; }
+  .ob-name { top: 14px; left: 16px; flex-direction: column; gap: 5px; max-width: 46%; }
+  .ob-name::after { writing-mode: horizontal-tb; order: -1; font-size: 10.5px; letter-spacing: .3em; padding: 0; }
+  .w-name { writing-mode: horizontal-tb; max-width: 100%; overflow: hidden; text-overflow: ellipsis; letter-spacing: .02em; }
+  .ob-leaders { display: none; }
+  .ob-stage.phone .ob-facts { inset: auto; left: 16px; top: calc(var(--name-size, 34px) + 46px); width: min(46%, 300px); display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; padding-top: 10px; border-top: 1px solid var(--rule); }
+  .ob-stage.phone .ob-facts > div { position: static; transform: none; padding-left: 0; gap: 3px; }
+  .ob-facts dt { font-size: 10.5px; letter-spacing: .2em; }
+  .ob-facts dd { font-size: 17px; }
+  .ob-base { left: 16px; bottom: 12px; width: min(46%, 300px); gap: 8px; }
+  .ob-meta { flex-wrap: nowrap; gap: 12px; font-size: 11px; max-width: 100%; overflow: hidden; white-space: nowrap; }
+  .ob-meta > span { overflow: hidden; text-overflow: ellipsis; }
+  .ob-meta b { font-size: 11px; }
+  #worldGrid { display: none; }
+  .ob-actions { width: 100%; gap: 8px; }
+  .btn-primary { flex: 1; min-width: 0; height: 44px; gap: 10px; padding: 0 14px 0 16px; font-size: 14px; letter-spacing: .18em; }
+  .btn-quiet { flex: none; width: 44px; height: 44px; justify-content: center; gap: 0; font-size: 0; border: 1px solid var(--rule-2); }
+  .btn-quiet .icon { width: 16px; height: 16px; }
+  .ob-hint { display: none; }
+
+  .ob-console { grid-row: 2 / 4; display: block; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: none; }
+  .ob-console::-webkit-scrollbar { display: none; }
+  .ob-create { padding: 14px 14px 0; }
+  .ob-create h2, .ob-atlas h2 { font-size: 19px; }
+  .ways { margin-top: 10px; }
+  .way { min-height: 48px; padding: 0 4px 0 14px; grid-template-columns: 22px minmax(0, 1fr) 16px; column-gap: 12px; row-gap: 0; }
+  .way > .g { width: 20px; height: 20px; }
+  .way-t b { font-size: 15px; letter-spacing: .08em; }
+  .way small, .way-art { display: none; }
+  .ob-more { margin-top: 10px; }
+  .ob-more button { min-height: 46px; padding: 0 12px; row-gap: 0; }
+  .ob-more b { font-size: 13px; }
+  .ob-more small { display: none; }
+  .ob-atlas { padding: 16px 14px 18px; }
+  .ob-atlas > header { padding-bottom: 8px; }
+  .orbs { overflow: visible; grid-template-columns: repeat(auto-fill, minmax(86px, 1fr)); padding-bottom: 4px; }
+  .orb { padding: 12px 2px 10px; }
+  .orb .sph { width: 60px; height: 60px; }
+  .orb b { font-size: 12px; }
+
+  .ob-foot { grid-column: 1; grid-row: 3; gap: 0; padding: 0 12px 0 16px; }
+  .libs button { gap: 7px; padding: 0 12px 0 0; margin-right: 12px; }
+  .libs .g { width: 14px; height: 14px; }
+  .libs b { font-size: 12px; letter-spacing: .06em; }
+  .libs span { font-size: 10px; }
+  .ob-foot .note, .ob-foot .ver { display: none; }
+  .ob-foot .link { margin-left: auto; font-size: 11px; white-space: nowrap; padding: 10px 0; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 860px) {
+  .brand .x-ext, #worldTally { display: none; }
+  .libs span { display: none; }
+}
+/* 触屏没有悬停：星图里每颗星球的「设置 / 保存 / 删除」常亮 */
+@media (hover: none) {
+  .orb .acts { opacity: 1; }
+  .orb .acts button { width: 30px; height: 30px; }
+}
+/* 更矮的横屏（高 ≤ 380，例如 720×320、800×360 带地址栏）：去掉「当前世界」小字与状态行，读数收小 */
+@media (orientation: landscape) and (max-height: 380px) {
+  .ob-name { top: 10px; }
+  .ob-name::after { display: none; }
+  .ob-stage.phone .ob-facts { top: calc(var(--name-size, 34px) + 20px); gap: 6px 12px; padding-top: 8px; }
+  .ob-facts dt { font-size: 10px; }
+  .ob-facts dd { font-size: 15px; }
+  .ob-meta { display: none; }
+  .ob-base { bottom: 10px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .btn-primary { white-space: nowrap; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 760px) {
+  .btn-primary { letter-spacing: .1em; padding: 0 12px; }
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  .ob-stage.phone:is(.empty, .pending) .ob-facts { display: none; }
+
+  .atlas-android #home { grid-template-rows: 38px minmax(0, 1fr) 44px; }
+  .atlas-android .ob-console { touch-action: pan-y; scrollbar-width: thin; scrollbar-color: var(--rule-2) transparent; }
+  .atlas-android .ob-console::-webkit-scrollbar { display: block; width: 4px; }
+  .atlas-android .ob-console::-webkit-scrollbar-thumb { background: var(--rule-2); }
+  .atlas-android .ob-create { padding: 6px 10px 0; }
+  .atlas-android .ob-create h2, .atlas-android .ob-atlas h2 { font-size: 18px; }
+  .atlas-android .ways { margin-top: 4px; }
+  .atlas-android .way { min-height: 44px; grid-template-rows: 1fr; column-gap: 8px; padding-left: 10px; }
+  .atlas-android .way > .g, .atlas-android .way .go { grid-row: 1; }
+  .atlas-android .ob-more { margin-top: 4px; }
+  .atlas-android .ob-more button { min-height: 44px; grid-template-rows: 1fr; padding-inline: 8px; }
+  .atlas-android .ob-more .icon { grid-row: 1; }
+  .atlas-android .ob-atlas { padding: 4px 10px 10px; }
+  .atlas-android .ob-atlas > header { gap: 8px; padding-bottom: 2px; }
+  .atlas-android .orbs { display: block; padding-block: 0; }
+  .atlas-android .saved-empty { margin: 0; padding-block: 8px; }
+  .atlas-android .orb { grid-template-columns: 32px minmax(0, 1fr) auto; grid-template-rows: repeat(2, auto);
+    justify-items: stretch; align-items: center; gap: 0 8px; min-height: 44px; padding: 3px 2px; border-bottom: 1px solid var(--rule); }
+  .atlas-android .orb .sph { grid-area: 1 / 1 / 3 / 2; display: block; width: 32px; height: 32px; margin: 0; }
+  .atlas-android .orb .sph canvas { display: block; max-width: 100%; max-height: 100%; }
+  .atlas-android .orb b { grid-area: 1 / 2; align-self: end; }
+  .atlas-android .orb small { grid-area: 2 / 2; align-self: start; }
+  .atlas-android .orb[aria-current="true"] .sph::before { display: none; }
+  .atlas-android .orb .acts { position: relative; inset: auto; grid-area: 1 / 3 / 3 / 4; }
+  .atlas-android .orb .acts button { width: 32px; height: 36px; }
+  .atlas-android .ob-foot { padding-inline: 8px; }
+  .atlas-android .libs { flex: 1; min-width: 0; }
+  .atlas-android .libs button { flex: 1; justify-content: center; gap: 5px; margin: 0; padding-inline: 4px; white-space: nowrap; }
+  .atlas-android .ob-foot .link { align-self: stretch; display: grid; place-items: center; margin-left: 8px; }
+}
+@media (orientation: landscape) and (max-height: 540px) and (max-width: 730px) {
+  .atlas-android .libs .g { display: none; }
+  .atlas-android .ob-base { width: max(46%, 138px); }
+  .atlas-android .btn-primary { justify-content: center; padding-inline: 6px; }
+  .atlas-android .btn-primary .icon { display: none; }
+}
+@media (orientation: landscape) and (max-height: 315px) {
+  .atlas-android .ways { display: grid; grid-template-columns: 1fr auto; }
+  .atlas-android .way:first-child { grid-column: 1 / -1; }
+  .atlas-android .way:not(:first-child) { grid-template-columns: 18px minmax(0, 1fr); gap: 6px; padding-inline: 8px; }
+  .atlas-android .way:not(:first-child) .g { width: 16px; height: 16px; }
+  .atlas-android .way:not(:first-child) .go { display: none; }
+  .atlas-android .way:last-child { border-left: 1px solid var(--rule); }
+}

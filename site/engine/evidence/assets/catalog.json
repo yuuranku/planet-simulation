@@ -1,0 +1,1126 @@
+{
+ "version": 1,
+ "light": "upper-left",
+ "note": "素材本身不带投影，阴影由程序统一添加；纸面不含文字，文字由程序排版。",
+ "eras": {
+  "ancient": "古代",
+  "age-of-sail": "中世纪 · 大航海",
+  "19th-century": "十九世纪",
+  "archive-era": "1920–1950 档案年代",
+  "institution-era": "1960–1990 机构年代",
+  "modern": "现代 · 近未来"
+ },
+ "papers": [
+  {
+   "id": "parchment",
+   "name": "羊皮纸",
+   "kind": "paper",
+   "era": "ancient",
+   "file": "paper/parchment.webp",
+   "w": 1204,
+   "h": 1800,
+   "thumb": "thumbs/parchment.webp"
+  },
+  {
+   "id": "typed-1940",
+   "name": "打字档案纸",
+   "kind": "paper",
+   "era": "archive-era",
+   "file": "paper/typed-1940.webp",
+   "w": 1315,
+   "h": 1800,
+   "thumb": "thumbs/typed-1940.webp"
+  },
+  {
+   "id": "greenbar",
+   "name": "穿孔打印纸",
+   "kind": "paper",
+   "era": "institution-era",
+   "file": "paper/greenbar.webp",
+   "w": 1219,
+   "h": 1800,
+   "thumb": "thumbs/greenbar.webp"
+  },
+  {
+   "id": "tracing",
+   "name": "硫酸纸",
+   "kind": "paper",
+   "era": "institution-era",
+   "file": "paper/tracing.webp",
+   "w": 1374,
+   "h": 1800,
+   "translucent": true,
+   "thumb": "thumbs/tracing.webp"
+  },
+  {
+   "id": "papyrus",
+   "name": "莎草纸",
+   "kind": "paper",
+   "era": "ancient",
+   "file": "paper/papyrus.webp",
+   "w": 1198,
+   "h": 1800,
+   "thumb": "thumbs/papyrus.webp"
+  },
+  {
+   "id": "xuan",
+   "name": "宣纸",
+   "kind": "paper",
+   "era": "ancient",
+   "file": "paper/xuan.webp",
+   "w": 1248,
+   "h": 1800,
+   "thumb": "thumbs/xuan.webp"
+  },
+  {
+   "id": "bamboo",
+   "name": "竹简",
+   "kind": "paper",
+   "era": "ancient",
+   "file": "paper/bamboo.webp",
+   "w": 1379,
+   "h": 1800,
+   "thumb": "thumbs/bamboo.webp"
+  },
+  {
+   "id": "sealed-letter",
+   "name": "火漆封缄信",
+   "kind": "paper",
+   "era": "ancient",
+   "file": "paper/sealed-letter.webp",
+   "w": 1498,
+   "h": 1060,
+   "thumb": "thumbs/sealed-letter.webp"
+  },
+  {
+   "id": "ship-log",
+   "name": "航海日志页",
+   "kind": "paper",
+   "era": "age-of-sail",
+   "file": "paper/ship-log.webp",
+   "w": 1293,
+   "h": 1800,
+   "thumb": "thumbs/ship-log.webp"
+  },
+  {
+   "id": "burnt-fragment",
+   "name": "烧焦残页",
+   "kind": "paper",
+   "era": "age-of-sail",
+   "file": "paper/burnt-fragment.webp",
+   "w": 1384,
+   "h": 1800,
+   "thumb": "thumbs/burnt-fragment.webp"
+  },
+  {
+   "id": "telegram",
+   "name": "电报单",
+   "kind": "paper",
+   "era": "19th-century",
+   "file": "paper/telegram.webp",
+   "w": 1800,
+   "h": 1172,
+   "thumb": "thumbs/telegram.webp"
+  },
+  {
+   "id": "laid-letter",
+   "name": "信笺",
+   "kind": "paper",
+   "era": "19th-century",
+   "file": "paper/laid-letter.webp",
+   "w": 1156,
+   "h": 1800,
+   "thumb": "thumbs/laid-letter.webp"
+  },
+  {
+   "id": "newsprint",
+   "name": "报纸残片",
+   "kind": "paper",
+   "era": "19th-century",
+   "file": "paper/newsprint.webp",
+   "w": 1263,
+   "h": 1800,
+   "thumb": "thumbs/newsprint.webp"
+  },
+  {
+   "id": "envelope",
+   "name": "旧信封",
+   "kind": "paper",
+   "era": "19th-century",
+   "file": "paper/envelope.webp",
+   "w": 1800,
+   "h": 1186,
+   "thumb": "thumbs/envelope.webp"
+  },
+  {
+   "id": "manila-folder",
+   "name": "牛皮纸档案夹",
+   "kind": "paper",
+   "era": "archive-era",
+   "file": "paper/manila-folder.webp",
+   "w": 1800,
+   "h": 1306,
+   "thumb": "thumbs/manila-folder.webp"
+  },
+  {
+   "id": "kraft-envelope",
+   "name": "牛皮纸文件袋",
+   "kind": "paper",
+   "era": "archive-era",
+   "file": "paper/kraft-envelope.webp",
+   "w": 1283,
+   "h": 1800,
+   "thumb": "thumbs/kraft-envelope.webp"
+  },
+  {
+   "id": "index-card",
+   "name": "索引卡",
+   "kind": "paper",
+   "era": "archive-era",
+   "file": "paper/index-card.webp",
+   "w": 1800,
+   "h": 1032,
+   "thumb": "thumbs/index-card.webp"
+  },
+  {
+   "id": "carbon-paper",
+   "name": "复写纸",
+   "kind": "paper",
+   "era": "archive-era",
+   "file": "paper/carbon-paper.webp",
+   "w": 1319,
+   "h": 1800,
+   "thumb": "thumbs/carbon-paper.webp"
+  },
+  {
+   "id": "graph-paper",
+   "name": "方格纸",
+   "kind": "paper",
+   "era": "institution-era",
+   "file": "paper/graph-paper.webp",
+   "w": 1265,
+   "h": 1800,
+   "thumb": "thumbs/graph-paper.webp"
+  },
+  {
+   "id": "notebook-page",
+   "name": "笔记本撕页",
+   "kind": "paper",
+   "era": "institution-era",
+   "file": "paper/notebook-page.webp",
+   "w": 1345,
+   "h": 1800,
+   "thumb": "thumbs/notebook-page.webp"
+  },
+  {
+   "id": "receipt",
+   "name": "热敏小票",
+   "kind": "paper",
+   "era": "institution-era",
+   "file": "paper/receipt.webp",
+   "w": 363,
+   "h": 1800,
+   "thumb": "thumbs/receipt.webp"
+  },
+  {
+   "id": "black-card",
+   "name": "黑卡纸",
+   "kind": "paper",
+   "era": "modern",
+   "file": "paper/black-card.webp",
+   "w": 1347,
+   "h": 1800,
+   "thumb": "thumbs/black-card.webp"
+  },
+  {
+   "id": "blueprint",
+   "name": "蓝晒图纸",
+   "kind": "paper",
+   "era": "modern",
+   "file": "paper/blueprint.webp",
+   "w": 1303,
+   "h": 1800,
+   "thumb": "thumbs/blueprint.webp"
+  },
+  {
+   "id": "crumpled",
+   "name": "揉皱白纸",
+   "kind": "paper",
+   "era": "modern",
+   "file": "paper/crumpled.webp",
+   "w": 1295,
+   "h": 1800,
+   "thumb": "thumbs/crumpled.webp"
+  }
+ ],
+ "frames": [
+  {
+   "id": "frame-polaroid",
+   "name": "宝丽来相框",
+   "kind": "frame",
+   "era": "institution-era",
+   "file": "frame/frame-polaroid.webp",
+   "w": 1488,
+   "h": 1675,
+   "window": {
+    "x": 0.11693548387096774,
+    "y": 0.06208955223880597,
+    "w": 0.8145161290322581,
+    "h": 0.728955223880597
+   },
+   "thumb": "thumbs/frame-polaroid.webp"
+  },
+  {
+   "id": "frame-deckle",
+   "name": "锯齿白边照片框",
+   "kind": "frame",
+   "era": "archive-era",
+   "file": "frame/frame-deckle.webp",
+   "w": 1305,
+   "h": 1756,
+   "window": {
+    "x": 0.06283524904214559,
+    "y": 0.049544419134396354,
+    "w": 0.871264367816092,
+    "h": 0.9014806378132119
+   },
+   "thumb": "thumbs/frame-deckle.webp"
+  },
+  {
+   "id": "frame-filmstrip",
+   "name": "底片条",
+   "kind": "frame",
+   "era": "institution-era",
+   "file": "frame/frame-filmstrip.webp",
+   "w": 401,
+   "h": 1800,
+   "window": {
+    "x": 0.17955112219451372,
+    "y": 0.025,
+    "w": 0.6483790523690773,
+    "h": 0.9294444444444444
+   },
+   "thumb": "thumbs/frame-filmstrip.webp"
+  }
+ ],
+ "props": [
+  {
+   "id": "clip-01-large-black-binder-clip",
+   "name": "large black binder clip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-01-large-black-binder-clip.webp",
+   "w": 343,
+   "h": 431,
+   "thumb": "thumbs/clip-01-large-black-binder-clip.webp"
+  },
+  {
+   "id": "clip-02-small-black-binder-clip",
+   "name": "small black binder clip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-02-small-black-binder-clip.webp",
+   "w": 222,
+   "h": 307,
+   "thumb": "thumbs/clip-02-small-black-binder-clip.webp"
+  },
+  {
+   "id": "clip-03-gold-binder-clip",
+   "name": "gold binder clip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-03-gold-binder-clip.webp",
+   "w": 274,
+   "h": 353,
+   "thumb": "thumbs/clip-03-gold-binder-clip.webp"
+  },
+  {
+   "id": "clip-04-silver-binder-clip",
+   "name": "silver binder clip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-04-silver-binder-clip.webp",
+   "w": 268,
+   "h": 360,
+   "thumb": "thumbs/clip-04-silver-binder-clip.webp"
+  },
+  {
+   "id": "clip-05-brass-bulldog-clip",
+   "name": "brass bulldog clip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-05-brass-bulldog-clip.webp",
+   "w": 386,
+   "h": 374,
+   "thumb": "thumbs/clip-05-brass-bulldog-clip.webp"
+  },
+  {
+   "id": "clip-06-silver-steel-paperclip",
+   "name": "silver steel paperclip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-06-silver-steel-paperclip.webp",
+   "w": 160,
+   "h": 620,
+   "thumb": "thumbs/clip-06-silver-steel-paperclip.webp"
+  },
+  {
+   "id": "clip-07-gold-paperclip",
+   "name": "gold paperclip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-07-gold-paperclip.webp",
+   "w": 159,
+   "h": 620,
+   "thumb": "thumbs/clip-07-gold-paperclip.webp"
+  },
+  {
+   "id": "clip-08-red-vinyl-coated-paperclip",
+   "name": "red vinyl-coated paperclip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-08-red-vinyl-coated-paperclip.webp",
+   "w": 160,
+   "h": 620,
+   "thumb": "thumbs/clip-08-red-vinyl-coated-paperclip.webp"
+  },
+  {
+   "id": "clip-09-blue-vinyl-coated-paperclip",
+   "name": "blue vinyl-coated paperclip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-09-blue-vinyl-coated-paperclip.webp",
+   "w": 165,
+   "h": 620,
+   "thumb": "thumbs/clip-09-blue-vinyl-coated-paperclip.webp"
+  },
+  {
+   "id": "clip-10-jumbo-silver-paperclip",
+   "name": "jumbo silver paperclip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-10-jumbo-silver-paperclip.webp",
+   "w": 168,
+   "h": 760,
+   "thumb": "thumbs/clip-10-jumbo-silver-paperclip.webp"
+  },
+  {
+   "id": "clip-11-wooden-clothes-peg-clip-with-steel-sprin",
+   "name": "wooden clothes-peg clip with steel spring",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-11-wooden-clothes-peg-clip-with-steel-sprin.webp",
+   "w": 169,
+   "h": 452,
+   "thumb": "thumbs/clip-11-wooden-clothes-peg-clip-with-steel-sprin.webp"
+  },
+  {
+   "id": "clip-12-brass-two-prong-split-pin-paper-fastener",
+   "name": "brass two-prong split-pin paper fastener",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-12-brass-two-prong-split-pin-paper-fastener.webp",
+   "w": 182,
+   "h": 289,
+   "thumb": "thumbs/clip-12-brass-two-prong-split-pin-paper-fastener.webp"
+  },
+  {
+   "id": "clip-13-single-steel-staple",
+   "name": "single steel staple",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-13-single-steel-staple.webp",
+   "w": 239,
+   "h": 134,
+   "thumb": "thumbs/clip-13-single-steel-staple.webp"
+  },
+  {
+   "id": "clip-14-steel-two-prong-file-fastener",
+   "name": "steel two-prong file fastener",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-14-steel-two-prong-file-fastener.webp",
+   "w": 372,
+   "h": 281,
+   "thumb": "thumbs/clip-14-steel-two-prong-file-fastener.webp"
+  },
+  {
+   "id": "clip-15-copper-round-head-brad",
+   "name": "copper round-head brad",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-15-copper-round-head-brad.webp",
+   "w": 183,
+   "h": 266,
+   "thumb": "thumbs/clip-15-copper-round-head-brad.webp"
+  },
+  {
+   "id": "clip-16-black-bulldog-clip",
+   "name": "black bulldog clip",
+   "kind": "prop",
+   "group": "clip",
+   "file": "prop/clip/clip-16-black-bulldog-clip.webp",
+   "w": 390,
+   "h": 367,
+   "thumb": "thumbs/clip-16-black-bulldog-clip.webp"
+  },
+  {
+   "id": "attach-01-short-torn-strip-of-beige-washi-tape",
+   "name": "short torn strip of beige washi tape",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-01-short-torn-strip-of-beige-washi-tape.webp",
+   "w": 406,
+   "h": 228,
+   "thumb": "thumbs/attach-01-short-torn-strip-of-beige-washi-tape.webp"
+  },
+  {
+   "id": "attach-02-short-torn-strip-of-brown-kraft-paper-ta",
+   "name": "short torn strip of brown kraft paper tape",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-02-short-torn-strip-of-brown-kraft-paper-ta.webp",
+   "w": 413,
+   "h": 216,
+   "thumb": "thumbs/attach-02-short-torn-strip-of-brown-kraft-paper-ta.webp"
+  },
+  {
+   "id": "attach-03-short-torn-strip-of-white-grid-patterned",
+   "name": "short torn strip of white grid-patterned washi tape",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-03-short-torn-strip-of-white-grid-patterned.webp",
+   "w": 421,
+   "h": 229,
+   "thumb": "thumbs/attach-03-short-torn-strip-of-white-grid-patterned.webp"
+  },
+  {
+   "id": "attach-04-short-torn-strip-of-red-washi-tape",
+   "name": "short torn strip of red washi tape",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-04-short-torn-strip-of-red-washi-tape.webp",
+   "w": 415,
+   "h": 229,
+   "thumb": "thumbs/attach-04-short-torn-strip-of-red-washi-tape.webp"
+  },
+  {
+   "id": "attach-05-short-strip-of-clear-glossy-cellophane-t",
+   "name": "short strip of clear glossy cellophane tape",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-05-short-strip-of-clear-glossy-cellophane-t.webp",
+   "w": 414,
+   "h": 236,
+   "thumb": "thumbs/attach-05-short-strip-of-clear-glossy-cellophane-t.webp"
+  },
+  {
+   "id": "attach-06-short-strip-of-frosted-matte-invisible-t",
+   "name": "short strip of frosted matte invisible tape",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-06-short-strip-of-frosted-matte-invisible-t.webp",
+   "w": 402,
+   "h": 229,
+   "thumb": "thumbs/attach-06-short-strip-of-frosted-matte-invisible-t.webp"
+  },
+  {
+   "id": "attach-07-red-sealing-wax-seal-with-blank-rosette",
+   "name": "red sealing-wax seal with blank rosette impression",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-07-red-sealing-wax-seal-with-blank-rosette.webp",
+   "w": 385,
+   "h": 398,
+   "thumb": "thumbs/attach-07-red-sealing-wax-seal-with-blank-rosette.webp"
+  },
+  {
+   "id": "attach-08-black-sealing-wax-seal-with-blank-rosett",
+   "name": "black sealing-wax seal with blank rosette impression",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-08-black-sealing-wax-seal-with-blank-rosett.webp",
+   "w": 375,
+   "h": 388,
+   "thumb": "thumbs/attach-08-black-sealing-wax-seal-with-blank-rosett.webp"
+  },
+  {
+   "id": "attach-09-black-paper-photo-corner",
+   "name": "black paper photo corner",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-09-black-paper-photo-corner.webp",
+   "w": 344,
+   "h": 354,
+   "thumb": "thumbs/attach-09-black-paper-photo-corner.webp"
+  },
+  {
+   "id": "attach-10-kraft-paper-photo-corner",
+   "name": "kraft paper photo corner",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-10-kraft-paper-photo-corner.webp",
+   "w": 348,
+   "h": 363,
+   "thumb": "thumbs/attach-10-kraft-paper-photo-corner.webp"
+  },
+  {
+   "id": "attach-11-white-paper-hole-reinforcement-ring",
+   "name": "white paper hole reinforcement ring",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-11-white-paper-hole-reinforcement-ring.webp",
+   "w": 332,
+   "h": 333,
+   "thumb": "thumbs/attach-11-white-paper-hole-reinforcement-ring.webp"
+  },
+  {
+   "id": "attach-12-loose-red-rubber-band",
+   "name": "loose red rubber band",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-12-loose-red-rubber-band.webp",
+   "w": 378,
+   "h": 359,
+   "thumb": "thumbs/attach-12-loose-red-rubber-band.webp"
+  },
+  {
+   "id": "attach-13-black-ink-fingerprint-on-a-tiny-scrap-of",
+   "name": "black ink fingerprint on a tiny scrap of white paper",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-13-black-ink-fingerprint-on-a-tiny-scrap-of.webp",
+   "w": 340,
+   "h": 398,
+   "thumb": "thumbs/attach-13-black-ink-fingerprint-on-a-tiny-scrap-of.webp"
+  },
+  {
+   "id": "attach-14-brown-coffee-cup-ring-stain-on-a-scrap-o",
+   "name": "brown coffee-cup ring stain on a scrap of white paper",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-14-brown-coffee-cup-ring-stain-on-a-scrap-o.webp",
+   "w": 443,
+   "h": 432,
+   "thumb": "thumbs/attach-14-brown-coffee-cup-ring-stain-on-a-scrap-o.webp"
+  },
+  {
+   "id": "attach-15-small-coil-of-red-cotton-string",
+   "name": "small coil of red cotton string",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-15-small-coil-of-red-cotton-string.webp",
+   "w": 411,
+   "h": 403,
+   "thumb": "thumbs/attach-15-small-coil-of-red-cotton-string.webp"
+  },
+  {
+   "id": "attach-16-torn-piece-of-cream-masking-tape",
+   "name": "torn piece of cream masking tape",
+   "kind": "prop",
+   "group": "attach",
+   "file": "prop/attach/attach-16-torn-piece-of-cream-masking-tape.webp",
+   "w": 420,
+   "h": 262,
+   "thumb": "thumbs/attach-16-torn-piece-of-cream-masking-tape.webp"
+  },
+  {
+   "id": "smallpaper-01-square-yellow-sticky-note",
+   "name": "square yellow sticky note",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-01-square-yellow-sticky-note.webp",
+   "w": 396,
+   "h": 384,
+   "thumb": "thumbs/smallpaper-01-square-yellow-sticky-note.webp"
+  },
+  {
+   "id": "smallpaper-02-square-pink-sticky-note",
+   "name": "square pink sticky note",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-02-square-pink-sticky-note.webp",
+   "w": 397,
+   "h": 390,
+   "thumb": "thumbs/smallpaper-02-square-pink-sticky-note.webp"
+  },
+  {
+   "id": "smallpaper-03-square-pale-blue-sticky-note",
+   "name": "square pale blue sticky note",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-03-square-pale-blue-sticky-note.webp",
+   "w": 408,
+   "h": 391,
+   "thumb": "thumbs/smallpaper-03-square-pale-blue-sticky-note.webp"
+  },
+  {
+   "id": "smallpaper-04-kraft-luggage-tag-with-a-loop-of-string",
+   "name": "kraft luggage tag with a loop of string",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-04-kraft-luggage-tag-with-a-loop-of-string.webp",
+   "w": 395,
+   "h": 442,
+   "thumb": "thumbs/smallpaper-04-kraft-luggage-tag-with-a-loop-of-string.webp"
+  },
+  {
+   "id": "smallpaper-05-round-white-label-sticker",
+   "name": "round white label sticker",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-05-round-white-label-sticker.webp",
+   "w": 373,
+   "h": 378,
+   "thumb": "thumbs/smallpaper-05-round-white-label-sticker.webp"
+  },
+  {
+   "id": "smallpaper-06-red-ticket-stub-with-perforated-edge",
+   "name": "red ticket stub with perforated edge",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-06-red-ticket-stub-with-perforated-edge.webp",
+   "w": 460,
+   "h": 264,
+   "thumb": "thumbs/smallpaper-06-red-ticket-stub-with-perforated-edge.webp"
+  },
+  {
+   "id": "smallpaper-07-blank-postage-stamp-with-perforated-edge",
+   "name": "blank postage stamp with perforated edges and a plain engraved border",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-07-blank-postage-stamp-with-perforated-edge.webp",
+   "w": 340,
+   "h": 366,
+   "thumb": "thumbs/smallpaper-07-blank-postage-stamp-with-perforated-edge.webp"
+  },
+  {
+   "id": "smallpaper-08-white-barcode-label-sticker-with-only-ba",
+   "name": "white barcode label sticker with only barcode bars",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-08-white-barcode-label-sticker-with-only-ba.webp",
+   "w": 415,
+   "h": 246,
+   "thumb": "thumbs/smallpaper-08-white-barcode-label-sticker-with-only-ba.webp"
+  },
+  {
+   "id": "smallpaper-09-torn-strip-of-ruled-notebook-paper",
+   "name": "torn strip of ruled notebook paper",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-09-torn-strip-of-ruled-notebook-paper.webp",
+   "w": 423,
+   "h": 306,
+   "thumb": "thumbs/smallpaper-09-torn-strip-of-ruled-notebook-paper.webp"
+  },
+  {
+   "id": "smallpaper-10-torn-strip-of-yellowed-newsprint",
+   "name": "torn strip of yellowed newsprint",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-10-torn-strip-of-yellowed-newsprint.webp",
+   "w": 440,
+   "h": 284,
+   "thumb": "thumbs/smallpaper-10-torn-strip-of-yellowed-newsprint.webp"
+  },
+  {
+   "id": "smallpaper-11-manila-index-divider-tab",
+   "name": "manila index divider tab",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-11-manila-index-divider-tab.webp",
+   "w": 434,
+   "h": 307,
+   "thumb": "thumbs/smallpaper-11-manila-index-divider-tab.webp"
+  },
+  {
+   "id": "smallpaper-12-small-kraft-coin-envelope",
+   "name": "small kraft coin envelope",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-12-small-kraft-coin-envelope.webp",
+   "w": 381,
+   "h": 410,
+   "thumb": "thumbs/smallpaper-12-small-kraft-coin-envelope.webp"
+  },
+  {
+   "id": "smallpaper-13-old-computer-punch-card-with-punched-rec",
+   "name": "old computer punch card with punched rectangular holes",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-13-old-computer-punch-card-with-punched-rec.webp",
+   "w": 434,
+   "h": 336,
+   "thumb": "thumbs/smallpaper-13-old-computer-punch-card-with-punched-rec.webp"
+  },
+  {
+   "id": "smallpaper-14-red-embossed-label-maker-tape-strip",
+   "name": "red embossed label-maker tape strip",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-14-red-embossed-label-maker-tape-strip.webp",
+   "w": 426,
+   "h": 144,
+   "thumb": "thumbs/smallpaper-14-red-embossed-label-maker-tape-strip.webp"
+  },
+  {
+   "id": "smallpaper-15-cream-cinema-ticket",
+   "name": "cream cinema ticket",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-15-cream-cinema-ticket.webp",
+   "w": 453,
+   "h": 257,
+   "thumb": "thumbs/smallpaper-15-cream-cinema-ticket.webp"
+  },
+  {
+   "id": "smallpaper-16-torn-square-of-graph-paper",
+   "name": "torn square of graph paper",
+   "kind": "prop",
+   "group": "smallpaper",
+   "file": "prop/smallpaper/smallpaper-16-torn-square-of-graph-paper.webp",
+   "w": 416,
+   "h": 396,
+   "thumb": "thumbs/smallpaper-16-torn-square-of-graph-paper.webp"
+  },
+  {
+   "id": "pin-01-red",
+   "name": "red",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-01-red.webp",
+   "w": 237,
+   "h": 415,
+   "anchor": {
+    "x": 0.5021,
+    "y": 0.8499
+   },
+   "tip": {
+    "x": 0.5021,
+    "y": 0.9831
+   },
+   "headBottom": 0.7928,
+   "thumb": "thumbs/pin-01-red.webp"
+  },
+  {
+   "id": "pin-02-yellow",
+   "name": "yellow",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-02-yellow.webp",
+   "w": 233,
+   "h": 416,
+   "anchor": {
+    "x": 0.5064,
+    "y": 0.8486
+   },
+   "tip": {
+    "x": 0.5064,
+    "y": 0.9832
+   },
+   "headBottom": 0.7909,
+   "thumb": "thumbs/pin-02-yellow.webp"
+  },
+  {
+   "id": "pin-03-blue",
+   "name": "blue",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-03-blue.webp",
+   "w": 234,
+   "h": 415,
+   "anchor": {
+    "x": 0.5043,
+    "y": 0.8465
+   },
+   "tip": {
+    "x": 0.5043,
+    "y": 0.9831
+   },
+   "headBottom": 0.788,
+   "thumb": "thumbs/pin-03-blue.webp"
+  },
+  {
+   "id": "pin-04-white",
+   "name": "white",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-04-white.webp",
+   "w": 235,
+   "h": 416,
+   "anchor": {
+    "x": 0.5021,
+    "y": 0.8469
+   },
+   "tip": {
+    "x": 0.5021,
+    "y": 0.9832
+   },
+   "headBottom": 0.7885,
+   "thumb": "thumbs/pin-04-white.webp"
+  },
+  {
+   "id": "pin-05-black",
+   "name": "black",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-05-black.webp",
+   "w": 238,
+   "h": 424,
+   "anchor": {
+    "x": 0.4979,
+    "y": 0.8448
+   },
+   "tip": {
+    "x": 0.4979,
+    "y": 0.9835
+   },
+   "headBottom": 0.7854,
+   "thumb": "thumbs/pin-05-black.webp"
+  },
+  {
+   "id": "pin-06-green",
+   "name": "green",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-06-green.webp",
+   "w": 236,
+   "h": 428,
+   "anchor": {
+    "x": 0.5021,
+    "y": 0.8357
+   },
+   "tip": {
+    "x": 0.5021,
+    "y": 0.9813
+   },
+   "headBottom": 0.7734,
+   "thumb": "thumbs/pin-06-green.webp"
+  },
+  {
+   "id": "pin-07-brass-dome",
+   "name": "brass-dome",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-07-brass-dome.webp",
+   "w": 322,
+   "h": 344,
+   "anchor": {
+    "x": 0.4984,
+    "y": 0.7334
+   },
+   "tip": {
+    "x": 0.4984,
+    "y": 0.9797
+   },
+   "headBottom": 0.6279,
+   "thumb": "thumbs/pin-07-brass-dome.webp"
+  },
+  {
+   "id": "pin-08-chrome-dome",
+   "name": "chrome-dome",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-08-chrome-dome.webp",
+   "w": 317,
+   "h": 350,
+   "anchor": {
+    "x": 0.4968,
+    "y": 0.7251
+   },
+   "tip": {
+    "x": 0.4968,
+    "y": 0.9771
+   },
+   "headBottom": 0.6171,
+   "thumb": "thumbs/pin-08-chrome-dome.webp"
+  },
+  {
+   "id": "pin-09-brass-flat",
+   "name": "brass-flat",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-09-brass-flat.webp",
+   "w": 310,
+   "h": 301,
+   "anchor": {
+    "x": 0.4839,
+    "y": 0.7163
+   },
+   "tip": {
+    "x": 0.4839,
+    "y": 0.9767
+   },
+   "headBottom": 0.6047,
+   "thumb": "thumbs/pin-09-brass-flat.webp"
+  },
+  {
+   "id": "pin-10-steel-flat",
+   "name": "steel-flat",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-10-steel-flat.webp",
+   "w": 318,
+   "h": 308,
+   "anchor": {
+    "x": 0.4874,
+    "y": 0.7136
+   },
+   "tip": {
+    "x": 0.4874,
+    "y": 0.9773
+   },
+   "headBottom": 0.6006,
+   "thumb": "thumbs/pin-10-steel-flat.webp"
+  },
+  {
+   "id": "pin-11-rusty-flat",
+   "name": "rusty-flat",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-11-rusty-flat.webp",
+   "w": 320,
+   "h": 306,
+   "anchor": {
+    "x": 0.5016,
+    "y": 0.7278
+   },
+   "tip": {
+    "x": 0.5016,
+    "y": 0.9771
+   },
+   "headBottom": 0.6209,
+   "thumb": "thumbs/pin-11-rusty-flat.webp"
+  },
+  {
+   "id": "pin-12-flag-red",
+   "name": "flag-red",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-12-flag-red.webp",
+   "w": 302,
+   "h": 393,
+   "anchor": {
+    "x": 0.1076,
+    "y": 0.6252
+   },
+   "tip": {
+    "x": 0.1076,
+    "y": 0.9796
+   },
+   "headBottom": 0.4733,
+   "thumb": "thumbs/pin-12-flag-red.webp"
+  },
+  {
+   "id": "pin-13-flag-white",
+   "name": "flag-white",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-13-flag-white.webp",
+   "w": 305,
+   "h": 451,
+   "anchor": {
+    "x": 0.1098,
+    "y": 0.5931
+   },
+   "tip": {
+    "x": 0.1098,
+    "y": 0.9889
+   },
+   "headBottom": 0.4235,
+   "thumb": "thumbs/pin-13-flag-white.webp"
+  },
+  {
+   "id": "pin-14-pearl-red",
+   "name": "pearl-red",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-14-pearl-red.webp",
+   "w": 140,
+   "h": 457,
+   "anchor": {
+    "x": 0.4929,
+    "y": 0.4821
+   },
+   "tip": {
+    "x": 0.4929,
+    "y": 0.9891
+   },
+   "headBottom": 0.2648,
+   "thumb": "thumbs/pin-14-pearl-red.webp"
+  },
+  {
+   "id": "pin-15-pearl-white",
+   "name": "pearl-white",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-15-pearl-white.webp",
+   "w": 138,
+   "h": 449,
+   "anchor": {
+    "x": 0.4964,
+    "y": 0.4837
+   },
+   "tip": {
+    "x": 0.4964,
+    "y": 0.9889
+   },
+   "headBottom": 0.2673,
+   "thumb": "thumbs/pin-15-pearl-white.webp"
+  },
+  {
+   "id": "pin-16-dressmaker",
+   "name": "dressmaker",
+   "kind": "prop",
+   "group": "pin",
+   "file": "prop/pin/pin-16-dressmaker.webp",
+   "w": 107,
+   "h": 449,
+   "anchor": {
+    "x": 0.5,
+    "y": 0.4437
+   },
+   "tip": {
+    "x": 0.5,
+    "y": 0.9955
+   },
+   "headBottom": 0.2071,
+   "thumb": "thumbs/pin-16-dressmaker.webp"
+  }
+ ],
+ "walls": [
+  {
+   "id": "wall-cork",
+   "name": "软木板",
+   "kind": "wall",
+   "file": "wall/wall-cork.webp",
+   "tile": 1024,
+   "thumb": "thumbs/wall-cork.webp"
+  },
+  {
+   "id": "wall-felt",
+   "name": "深色毛毡",
+   "kind": "wall",
+   "file": "wall/wall-felt.webp",
+   "tile": 1024,
+   "thumb": "thumbs/wall-felt.webp"
+  },
+  {
+   "id": "wall-plaster",
+   "name": "旧石膏墙",
+   "kind": "wall",
+   "file": "wall/wall-plaster.webp",
+   "tile": 1024,
+   "thumb": "thumbs/wall-plaster.webp"
+  },
+  {
+   "id": "wall-desk",
+   "name": "深色木桌面",
+   "kind": "wall",
+   "file": "wall/wall-desk.webp",
+   "tile": 1024,
+   "thumb": "thumbs/wall-desk.webp"
+  }
+ ]
+}

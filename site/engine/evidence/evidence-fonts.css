@@ -1,0 +1,26 @@
+/* 标签系统字库：全部为 SIL OFL 1.1 / Apache 2.0 开源字体，许可见同目录 fonts/OFL.txt 与 fonts/Apache-LICENSE.txt。
+   中文字体按 GB2312 一级常用字 3755 字裁切；缺字时按字体栈回退到思源宋体或霞鹜文楷。只有用到的字体才会被浏览器下载。 */
+@font-face { font-family: "ev-SpecialElite"; src: url("fonts/SpecialElite.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-CourierPrime"; src: url("fonts/CourierPrime.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-CutiveMono"; src: url("fonts/CutiveMono.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-Caveat"; src: url("fonts/Caveat.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-ReenieBeanie"; src: url("fonts/ReenieBeanie.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-Kalam"; src: url("fonts/Kalam.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-HomemadeApple"; src: url("fonts/HomemadeApple.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-PinyonScript"; src: url("fonts/PinyonScript.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-MrsSaintDelafield"; src: url("fonts/MrsSaintDelafield.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-EBGaramond"; src: url("fonts/EBGaramond.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-IMFellEnglish"; src: url("fonts/IMFellEnglish.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-OldStandard"; src: url("fonts/OldStandard.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-PlayfairDisplay"; src: url("fonts/PlayfairDisplay.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-UnifrakturMaguntia"; src: url("fonts/UnifrakturMaguntia.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-StardosStencil"; src: url("fonts/StardosStencil.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-BlackOpsOne"; src: url("fonts/BlackOpsOne.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-NotoSerifSC"; src: url("fonts/NotoSerifSC.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-LXGWWenKai"; src: url("fonts/LXGWWenKai.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-ZCOOLXiaoWei"; src: url("fonts/ZCOOLXiaoWei.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-LongCang"; src: url("fonts/LongCang.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-MaShanZheng"; src: url("fonts/MaShanZheng.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-ZhiMangXing"; src: url("fonts/ZhiMangXing.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-LiuJianMaoCao"; src: url("fonts/LiuJianMaoCao.woff2") format("woff2"); font-display: swap; }
+@font-face { font-family: "ev-ZCOOLQingKe"; src: url("fonts/ZCOOLQingKe.woff2") format("woff2"); font-display: swap; }

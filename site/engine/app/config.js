@@ -192,7 +192,7 @@
         };
     }
     const VERSION = '1.4.7'; // 历史日期与开通条件联动，四季径流共用年度预算。
-    const APP_VERSION = '1.6.1';
+    const APP_VERSION = '1.6.2';
     const verOf = f => f && f.engineVersion ? String(f.engineVersion) : '';
     const verCmp = (a, b) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); for (let k = 0; k < 3; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);

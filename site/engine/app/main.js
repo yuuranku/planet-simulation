@@ -626,8 +626,8 @@
             }
             const note = $('progNote');
             if (note) {
-                note.hidden = true;
-                note.textContent = '';
+                note.hidden = !restore?.upgradedFrom;
+                note.textContent = restore?.upgradedFrom ? '正在按新版规则重新推演旧存档。原存档文件保留，可另存新版世界文件。' : '';
             }
             if (restore || (opts && opts.reroll))
                 funKey = 'restore';
@@ -2717,31 +2717,39 @@
         }
         $('importFile').click();
     }
+    function bindPersonToWorld(person, key) {
+        return G.Life.validateRecord({ ...person, worldKey: key, request: person.request ? { ...person.request, worldKey: key } : person.request }, key);
+    }
     async function importWorld(fileObj, handle) {
         try {
-            const f = await G.WorldPackage.decode(fileObj, { engineVersion: VER, rulesVersion: G.HumanRules.VERSION, validateState: G.Config.validateState, validatePeople: (people, state) => {
+            const f = await G.WorldPackage.decode(fileObj, { engineVersion: VER, rulesVersion: G.HumanRules.VERSION, validateState: G.Config.validateState, validatePeople: (people, state, upgradedFrom) => {
                     if (people.length > 10000)
                         throw new Error('人物数量超过本版存档上限');
                     const ids = new Set(), key = G.Config.encode(state);
-                    for (const p of people) {
-                        G.Life.validateRecord(p, key);
-                        if (ids.has(p.id))
+                    const sourceKey = upgradedFrom ? people[0]?.worldKey : key;
+                    for (let i = 0; i < people.length; i++) {
+                        const person = people[i];
+                        if (upgradedFrom && (!sourceKey || person?.worldKey !== sourceKey))
+                            throw new Error('人物的世界归属与旧存档不一致');
+                        const validated = upgradedFrom ? bindPersonToWorld(person, key) : G.Life.validateRecord(person, key);
+                        if (ids.has(validated.id))
                             throw new Error('人物编号重复');
-                        ids.add(p.id);
+                        ids.add(validated.id);
+                        people[i] = validated;
                     }
                 }, assets: G.WorldAssets });
-            const st = G.Config.validateState(f.state), key = G.Config.encode(st), name = f.name || '导入的世界';
+            const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
             const list = loadSaved();
             if (G.Evidence)
                 await G.Evidence.importPhotos(f.evidencePhotos);
             const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
             if (!await storeSaved([{ key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion }, ...list.filter(w => w.key !== key || !currentRecord(w))]))
                 return;
-            if (handle)
+            if (handle && !f.upgradedFrom)
                 await files.set(key, handle);
             $('savedPanel').hidden = true;
             G.Wizard.close();
-            await generate(st, { name, ms: f.ms }, terrainRaster);
+            await generate(st, { name, ms: f.ms, upgradedFrom: f.upgradedFrom }, terrainRaster);
         }
         catch (e) {
             toast('导入失败：' + e.message, 8000);
@@ -2753,7 +2761,7 @@
       <small class="file-info" data-fileinfo="${w.key}" hidden>世界文件：<b></b></small>
       <div class="row"><button class="chip primary" data-open="${i}">打开</button><button class="chip" data-rename="${i}">改名</button><button class="chip" data-export="${i}">保存到文件</button><button class="chip" data-saveas="${i}">另存为…</button><button class="chip" data-delete="${i}">删除</button></div></div></div>`).join('')
             : '<p class="saved-empty">还没有保存的世界。每次推演完成都会自动保存在这个浏览器里；也可以从菜单导入之前导出的世界文件。</p>')
-            + '<p class="saved-note">世界文件包含生成设置、原始地图、人物、改名与标记；打开时按同版规则重新推演世界。保存到文件时可以自选位置。</p>'
+            + '<p class="saved-note">世界文件包含生成设置、原始地图、人物、改名与标记；打开时按当前规则重新推演世界。保存到文件时可以自选位置。</p>'
             + '<div class="row" style="display:flex;gap:8px;margin-top:6px"><button class="btn ghost" id="savedImport">导入世界文件…</button></div>';
         renderFileInfo();
     }
@@ -2898,10 +2906,7 @@
             makeThumbs();
         };
         try {
-            const key = G.Config.encode(st), people = oldPeople.map(p => {
-                const next = { ...p, worldKey: key, request: p.request ? { ...p.request, worldKey: key } : p.request };
-                return G.Life.validateRecord(next, key);
-            });
+            const key = G.Config.encode(st), people = oldPeople.map(person => bindPersonToWorld(person, key));
             await call('creationPrepareCurrent', { input });
             const m = await call('creationCommitCurrent', {});
             committed = true;

@@ -2,7 +2,8 @@
   "name": "planet-simulation",
   "private": true,
   "scripts": {
-    "build:globe": "esbuild src/globe/entry.js --bundle --minify --format=esm --outfile=site/engine/globe/globe-bundle.js"
+    "build:globe": "esbuild src/globe/entry.js --bundle --minify --format=esm --outfile=site/engine/globe/globe-bundle.js",
+    "build:world-package": "esbuild src/world-package.ts --bundle --format=iife --global-name=WorldPackage --outfile=site/engine/app/world-package.js"
   },
   "dependencies": {
     "fast-png": "8.0.0",

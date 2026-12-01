@@ -17,14 +17,14 @@ var WorldPackage = (() => {
   };
   var __toCommonJS = (mod) => __copyProps(__defProp({}, "__esModule", { value: true }), mod);
 
-  // src/site/engine/app/world-package-src.ts
-  var world_package_src_exports = {};
-  __export(world_package_src_exports, {
+  // src/world-package.ts
+  var world_package_exports = {};
+  __export(world_package_exports, {
     decode: () => decode,
     encode: () => encode
   });
 
-  // node_modules/fflate/esm/browser.js
+  // ../.work/world-editor-integrated/node_modules/fflate/esm/browser.js
   var ch2 = {};
   var wk = (function(c, id, msg, transfer, cb) {
     var w = new Worker(ch2[id] || (ch2[id] = URL.createObjectURL(new Blob([
@@ -1207,40 +1207,74 @@ var WorldPackage = (() => {
     return tAll;
   }
 
-  // src/site/engine/app/world-package-src.ts
+  // src/world-package.ts
   var LIMIT = 160 * 1024 * 1024;
-  var schema = "planet-forge-world";
-  var format = 5;
-  var extensions = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp", "image/bmp": "bmp", "application/octet-stream": "bin" };
+  var FORMAT = 5;
+  var SCHEMA = "planet-forge-world";
+  var LEGACY_ENGINES = /* @__PURE__ */ new Set(["1.4.3", "1.4.6"]);
+  var extensions = {
+    "image/png": "png",
+    "image/jpeg": "jpg",
+    "image/webp": "webp",
+    "image/bmp": "bmp",
+    "application/octet-stream": "bin"
+  };
   function imageResources(state) {
-    const input = state.terrainInput, byHash = /* @__PURE__ */ new Map(), refs = [];
+    const refs = [];
+    const input = state.terrainInput;
     if (input) {
       refs.push(input.asset);
       if (input.source) refs.push(input.source.asset);
     }
     if (state.creation?.pack) refs.push(state.creation.pack);
     if (state.humanEdit?.pack) refs.push(state.humanEdit.pack);
+    const byHash = /* @__PURE__ */ new Map();
     for (const meta of refs) {
-      if (!meta || !/^[a-f0-9]{64}$/.test(meta.hash) || !Object.hasOwn(extensions, meta.mime) || !Number.isInteger(meta.byteLength) || meta.byteLength < 1 || meta.byteLength > 128 * 1024 * 1024) throw new Error("\u4E16\u754C\u8D44\u6E90\u6E05\u5355\u65E0\u6548");
+      if (!meta || !/^[a-f0-9]{64}$/.test(meta.hash) || !Object.hasOwn(extensions, meta.mime) || !Number.isInteger(meta.byteLength) || meta.byteLength < 1 || meta.byteLength > 128 * 1024 * 1024) {
+        throw new Error("\u4E16\u754C\u8D44\u6E90\u6E05\u5355\u65E0\u6548");
+      }
       const previous = byHash.get(meta.hash);
-      if (previous && (previous.mime !== meta.mime || previous.byteLength !== meta.byteLength)) throw new Error("\u540C\u4E00\u4E16\u754C\u8D44\u6E90\u7684\u5F15\u7528\u4E0D\u4E00\u81F4");
+      if (previous && (previous.mime !== meta.mime || previous.byteLength !== meta.byteLength)) {
+        throw new Error("\u540C\u4E00\u4E16\u754C\u8D44\u6E90\u7684\u5F15\u7528\u4E0D\u4E00\u81F4");
+      }
       if (!previous) byHash.set(meta.hash, { ...meta, path: `assets/${meta.hash}.${extensions[meta.mime]}` });
     }
     return byHash;
   }
-  var pack = (files) => new Promise((resolve, reject) => zip(files, { level: 1 }, (error, bytes) => error ? reject(error) : resolve(bytes)));
-  var unpack = (bytes) => new Promise((resolve, reject) => {
-    let total = 0, rejected = false;
-    const seen = /* @__PURE__ */ new Set();
-    unzip(bytes, { filter: (entry) => {
-      total += entry.originalSize;
-      if (entry.originalSize > LIMIT || total > LIMIT || seen.has(entry.name) || !/^(world\.json|assets\/[a-f0-9]{64}\.(png|jpg|webp|bmp|bin))$/.test(entry.name)) rejected = true;
-      seen.add(entry.name);
-      return !rejected;
-    } }, (error, files) => error ? reject(error) : rejected ? reject(new Error("\u4E16\u754C\u6587\u4EF6\u5927\u5C0F\u6216\u8D44\u6E90\u8DEF\u5F84\u65E0\u6548")) : resolve(files));
-  });
+  function pack(files) {
+    return new Promise((resolve, reject) => {
+      zip(files, { level: 1 }, (error, bytes) => error ? reject(error) : resolve(bytes));
+    });
+  }
+  function unpack(bytes) {
+    return new Promise((resolve, reject) => {
+      let total = 0;
+      let rejected = false;
+      const seen = /* @__PURE__ */ new Set();
+      unzip(bytes, { filter: (entry) => {
+        total += entry.originalSize;
+        if (total > LIMIT || seen.has(entry.name) || !/^(world\.json|assets\/[a-f0-9]{64}\.(png|jpg|webp|bmp|bin))$/.test(entry.name)) {
+          rejected = true;
+        }
+        seen.add(entry.name);
+        return !rejected;
+      } }, (error, files) => {
+        if (rejected) reject(new Error("\u4E16\u754C\u6587\u4EF6\u5927\u5C0F\u6216\u8D44\u6E90\u8DEF\u5F84\u65E0\u6548"));
+        else if (error) reject(new Error("\u65E0\u6CD5\u8BFB\u53D6\u4E16\u754C\u5B58\u6863 ZIP\uFF0C\u6587\u4EF6\u53EF\u80FD\u4E0D\u5B8C\u6574\u6216\u5DF2\u635F\u574F"));
+        else resolve(files);
+      });
+    });
+  }
   async function encode(record, assets) {
-    const manifest = { ...record, schema, format, markers: record.markers || [], names: record.names || {}, resources: [] }, entries = {};
+    const manifest = {
+      ...record,
+      schema: SCHEMA,
+      format: FORMAT,
+      markers: record.markers || [],
+      names: record.names || {},
+      resources: []
+    };
+    const entries = {};
     let resourceBytes = 0;
     for (const meta of imageResources(record.state).values()) {
       const blob = await assets.get(meta.hash);
@@ -1250,39 +1284,63 @@ var WorldPackage = (() => {
       resourceBytes += blob.size;
       manifest.resources.push(meta);
     }
-    entries["world.json"] = strToU8(JSON.stringify(manifest));
-    if (entries["world.json"].byteLength + resourceBytes > LIMIT - 4096) throw new Error("\u4E16\u754C\u8F93\u5165\u5305\u8D85\u8FC7 160 MB\uFF0C\u8BF7\u51CF\u5C11\u4FDD\u5B58\u7684\u4EBA\u7269\u6216\u56FE\u7EB8\u5927\u5C0F");
+    const manifestBytes = strToU8(JSON.stringify(manifest));
+    if (manifestBytes.byteLength + resourceBytes > LIMIT - 4096) throw new Error("\u4E16\u754C\u8F93\u5165\u5305\u8D85\u8FC7 160 MB\uFF0C\u8BF7\u51CF\u5C11\u4FDD\u5B58\u7684\u4EBA\u7269\u6216\u56FE\u7EB8\u5927\u5C0F");
+    entries["world.json"] = manifestBytes;
     const bytes = await pack(entries);
     if (bytes.byteLength > LIMIT) throw new Error("\u4E16\u754C\u8F93\u5165\u5305\u8D85\u8FC7 160 MB");
     return new Blob([bytes], { type: "application/zip" });
   }
   async function decode(file, { engineVersion, rulesVersion, validateState, validatePeople, assets }) {
     if (!file.size || file.size > LIMIT) throw new Error("\u4E16\u754C\u6587\u4EF6\u8FC7\u5927\u6216\u4E3A\u7A7A");
-    const files = await unpack(new Uint8Array(await file.arrayBuffer()));
-    if (!files["world.json"]) throw new Error("\u7F3A\u5C11\u4E16\u754C\u6E05\u5355\uFF0C\u8BF7\u4F7F\u7528\u672C\u7248\u5BFC\u51FA\u7684 .planet.zip \u6587\u4EF6");
-    const world = JSON.parse(strFromU8(files["world.json"]));
-    if (world.schema !== schema || world.format !== format || world.engineVersion !== engineVersion || world.rulesVersion !== rulesVersion) throw new Error("\u6B64\u6587\u4EF6\u4F7F\u7528\u5176\u4ED6\u89C4\u5219\u7248\u672C\uFF0C\u8BF7\u7528\u5BF9\u5E94\u7248\u672C\u6253\u5F00");
-    validateState(world.state);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const header = new TextDecoder().decode(bytes.subarray(0, 256));
+    if (/^\s*\{\s*"schema"\s*:\s*"planet-forge-world-v1"/.test(header)) {
+      throw new Error("\u68C0\u6D4B\u5230\u65E9\u671F .planet.json \u5B58\u6863\uFF0C\u8BF7\u7528\u4FDD\u5B58\u8BE5\u6587\u4EF6\u7684\u7248\u672C\u6253\u5F00");
+    }
+    const files = await unpack(bytes);
+    if (!files["world.json"]) throw new Error("\u538B\u7F29\u5305\u91CC\u7F3A\u5C11\u4E16\u754C\u6E05\u5355\uFF0C\u8BF7\u9009\u62E9\u7A0B\u5E8F\u5BFC\u51FA\u7684 .planet.zip \u5B58\u6863");
+    let world;
+    try {
+      world = JSON.parse(strFromU8(files["world.json"]));
+    } catch {
+      throw new Error("\u4E16\u754C\u5B58\u6863\u6E05\u5355\u65E0\u6CD5\u8BFB\u53D6");
+    }
+    if (!world || world.schema !== SCHEMA || world.format !== FORMAT) throw new Error("\u6B64\u4E16\u754C\u5B58\u6863\u683C\u5F0F\u9700\u8981\u7528\u5BF9\u5E94\u7248\u672C\u6253\u5F00");
+    const upgradedFrom = world.engineVersion === engineVersion ? null : world.engineVersion;
+    if (world.rulesVersion !== rulesVersion || world.engineVersion !== engineVersion && !LEGACY_ENGINES.has(world.engineVersion)) {
+      throw new Error("\u6B64\u6587\u4EF6\u4F7F\u7528\u5176\u4ED6\u89C4\u5219\u7248\u672C\uFF0C\u8BF7\u7528\u5BF9\u5E94\u7248\u672C\u6253\u5F00");
+    }
+    const state = world.state;
+    if (upgradedFrom && state) delete state.engine;
+    validateState(state);
     if (!Array.isArray(world.people) || !Array.isArray(world.resources)) throw new Error("\u4EBA\u7269\u6216\u8D44\u6E90\u6E05\u5355\u65E0\u6548");
-    validatePeople(world.people, world.state);
-    if (!Array.isArray(world.markers) || world.markers.length > 1e4 || world.markers.some((m) => !m || !Number.isFinite(m.x) || !Number.isFinite(m.y) || typeof m.n !== "string" || m.n.length > 1e3)) throw new Error("\u5730\u56FE\u6807\u8BB0\u65E0\u6548");
-    if (!world.names || typeof world.names !== "object" || Array.isArray(world.names) || Object.entries(world.names).some(([k, v]) => !/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+)$/.test(k) || typeof v !== "string" || v.length > 1e3)) throw new Error("\u5730\u56FE\u547D\u540D\u65E0\u6548");
-    const expected = imageResources(world.state);
+    validatePeople(world.people, state, upgradedFrom);
+    if (!Array.isArray(world.markers) || world.markers.length > 1e4 || world.markers.some((m) => !m || !Number.isFinite(m.x) || !Number.isFinite(m.y) || typeof m.n !== "string" || m.n.length > 1e3)) {
+      throw new Error("\u5730\u56FE\u6807\u8BB0\u65E0\u6548");
+    }
+    if (!world.names || typeof world.names !== "object" || Array.isArray(world.names) || Object.entries(world.names).some(([key, name]) => !/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+)$/.test(key) || typeof name !== "string" || name.length > 1e3)) {
+      throw new Error("\u5730\u56FE\u547D\u540D\u65E0\u6548");
+    }
+    const expected = imageResources(state);
     if (world.resources.length !== expected.size) throw new Error("\u56FE\u7EB8\u8D44\u6E90\u6570\u91CF\u4E0D\u4E00\u81F4");
-    const validated = [], seen = /* @__PURE__ */ new Set();
+    const validated = [];
+    const seen = /* @__PURE__ */ new Set();
     for (const meta of world.resources) {
       const ref = meta && expected.get(meta.hash);
-      if (!ref || seen.has(meta.hash) || meta.mime !== ref.mime || meta.byteLength !== ref.byteLength || meta.path !== ref.path) throw new Error("\u56FE\u7EB8\u8D44\u6E90\u5F15\u7528\u4E0D\u4E00\u81F4");
+      if (!ref || seen.has(meta.hash) || meta.mime !== ref.mime || meta.byteLength !== ref.byteLength || meta.path !== ref.path) {
+        throw new Error("\u56FE\u7EB8\u8D44\u6E90\u5F15\u7528\u4E0D\u4E00\u81F4");
+      }
       seen.add(meta.hash);
-      const bytes = files[meta.path];
-      if (!bytes || bytes.byteLength !== meta.byteLength) throw new Error("\u56FE\u7EB8\u8D44\u6E90\u4E22\u5931\u6216\u4E0D\u5B8C\u6574");
-      const blob = new Blob([bytes], { type: meta.mime });
+      const bytes2 = files[meta.path];
+      if (!bytes2 || bytes2.byteLength !== meta.byteLength) throw new Error("\u56FE\u7EB8\u8D44\u6E90\u4E22\u5931\u6216\u4E0D\u5B8C\u6574");
+      const blob = new Blob([bytes2], { type: meta.mime });
       if (await assets.digest(blob) !== meta.hash) throw new Error("\u56FE\u7EB8\u8D44\u6E90\u6821\u9A8C\u5931\u8D25");
       validated.push([blob, meta.hash]);
     }
     if (Object.keys(files).length !== 1 + validated.length) throw new Error("\u4E16\u754C\u6587\u4EF6\u542B\u6709\u672A\u767B\u8BB0\u7684\u8D44\u6E90");
     for (const [blob, hash] of validated) await assets.put(blob, hash);
-    return world;
+    return { ...world, engineVersion, state, upgradedFrom };
   }
-  return __toCommonJS(world_package_src_exports);
+  return __toCommonJS(world_package_exports);
 })();

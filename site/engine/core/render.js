@@ -1870,7 +1870,7 @@
             const inputLakeField = water?.inputLakes || inputLakes;
             const pad = req.pad || 0, s = req.s, w = req.w + 2 * pad, h = req.h + 2 * pad, x0 = req.x0 - pad * s, y0 = req.y0 - pad * s;
             const { topic, season = 0, aux = {}, transparentWater } = req;
-            const hideSea = transparentWater?.sea === true, hideLakes = transparentWater?.lakes === true;
+            const transparentSea = transparentWater?.sea === true, transparentLakes = transparentWater?.lakes === true;
             const seasonal = topic === 'stemp' || topic === 'sprecip';
             const seasonLake = water?.lake || Hy.lake, seasonLakeSurface = water?.lakeLv || Hy.lakeLv || elevD;
             let openDepthField = edit?.open;
@@ -2376,7 +2376,7 @@
                     out[oo] = r;
                     out[oo + 1] = g;
                     out[oo + 2] = b;
-                    out[oo + 3] = (hideLakes && isLake || hideSea && !isLake && !land) ? 0 : 255;
+                    out[oo + 3] = (transparentLakes && isLake || transparentSea && !isLake && !land) ? 0 : 255;
                 }
             }
             // The editor uses the exact same continuous coast and lake classification as this raster.

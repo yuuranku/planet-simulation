@@ -7,7 +7,7 @@ import sys
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT.parent / 'site'
 PORT = 18860
-APP_VERSION = '1.6.0'
+APP_VERSION = '1.6.1'
 URL = f'http://127.0.0.1:{PORT}/?v={APP_VERSION}'
 
 class Server(ThreadingHTTPServer):

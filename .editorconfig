@@ -1,0 +1,23 @@
+root = true
+
+[*]
+charset = utf-8
+end_of_line = lf
+insert_final_newline = true
+trim_trailing_whitespace = true
+
+[*.{js,ts,cjs,css,html,json,md,py,java,rs,gradle,toml,properties}]
+indent_style = space
+indent_size = 2
+
+[*.java]
+indent_size = 4
+
+[*.rs]
+indent_size = 4
+
+[*.{png,jpg,jpeg,webp,wasm,ttf,woff,woff2}]
+charset = unset
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

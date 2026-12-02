@@ -97,6 +97,55 @@ Android 构建需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools�
 
 调试 APK 位于 <code>android/build/outputs/apk/debug/</code>。正式发布需要使用项目原发布密钥签名，密钥和密码必须保存在仓库之外。
 
+## 开发环境基线
+
+项目的网页运行文件已经提交到仓库，直接运行 Windows 本地服务不需要 Node.js。修改源码、重新生成发布文件或执行完整验证时，建议使用以下环境。
+
+| 工具 | 基线版本 | 用途 |
+| --- | --- | --- |
+| Windows | Windows 10 或更高版本 | 本地服务和 Android 开发环境 |
+| Node.js | 20 LTS 或更高版本 | npm 依赖、esbuild 和 Node 测试 |
+| npm | 随 Node.js 提供的版本 | 按 `package-lock.json` 安装依赖 |
+| Python | Python 3.10 或更高版本 | Windows 本地 HTTP 服务 |
+| Rust | stable 工具链 | Rust 地形分析模块 |
+| Rust target | `wasm32-unknown-unknown` | 生成地形分析 WebAssembly |
+| JDK | 17 | Android 构建 |
+| Android SDK Platform | 35 | Android 编译 |
+| Android Build Tools | 35.x | Android 打包 |
+| Gradle | 8.9 | Android 构建 |
+
+首次配置 Node 环境时执行
+
+    npm ci
+
+验证网页构建和测试环境
+
+    npm run build:globe
+    npm run build:world-package
+    node --test tests/*.test.cjs
+
+Rust/WASM 环境需要安装目标工具链
+
+    rustup target add wasm32-unknown-unknown
+
+Rust 模块当前没有接入顶层 npm 构建脚本。修改 Rust 源码时，需要根据 [<code>docs/source-runtime-map.md</code>](docs/source-runtime-map.md) 生成并检查对应的 `site/engine/app/terrain-analysis.wasm`。
+
+Android 环境的详细 SDK、签名和 WebView 说明仍以 [<code>android/README.md</code>](android/README.md) 为准。正式签名密钥、密码和本地 SDK 路径不能提交到仓库。
+
+## 持续集成
+
+GitHub Actions 配置位于 [<code>.github/workflows/ci.yml</code>](.github/workflows/ci.yml)。每次向 `main` 推送或创建 Pull Request 时，CI 会执行以下检查
+
+- 使用 Node.js 20 安装锁定依赖。
+- 检查仓库中的 JavaScript 和 CommonJS 测试文件语法。
+- 构建三维地球 bundle 和世界存档 bundle。
+- 检查 Rust 地形分析 crate 能否通过 `wasm32-unknown-unknown` 目标的编译检查。
+- 执行 Node.js 回归测试并上传原始日志。
+
+当前历史规则测试存在已知失败项，详细记录在 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。在这些失败修复前，CI 会执行测试并保留日志，但测试基线任务允许失败。构建、语法检查和 Rust 编译检查仍会阻断 Pull Request。测试恢复后，应移除工作流中的非阻断设置。
+
+CI 不保存 Android 发布签名，也不生成正式 APK。Android Debug 构建需要 JDK、Android SDK 和 Gradle 环境，发布包按照 [<code>docs/release-checklist.md</code>](docs/release-checklist.md) 执行。
+
 ## 面向开发者的项目结构
 
     planet-simulation-main/
@@ -107,6 +156,14 @@ Android 构建需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools�
     ├─ .editorconfig                编辑器编码、换行和缩进约定
     ├─ .gitignore                   构建产物、本地状态和敏感文件忽略规则
     ├─ .gitattributes               文本和二进制文件属性
+    ├─ .github/workflows/ci.yml     GitHub Actions 构建、语法、Rust 和测试检查
+    ├─ docs/                        测试基线、源码映射和发布清单
+    │  ├─ test-baseline.md          测试基线和已知失败项
+    │  ├─ source-runtime-map.md     源码、运行文件和构建产物映射
+    │  ├─ release-checklist.md      Windows、Android 和 GitHub Release 清单
+    │  ├─ manual-validation.md      浏览器、地图、城市和 Android 手工验证
+    │  ├─ performance-baseline.md   固定场景性能记录方法
+    │  └─ troubleshooting.md        常见故障排查
     │
     ├─ site/                        可直接运行的网页发布树
     │  ├─ index.html                首页入口
@@ -223,6 +280,8 @@ Android 构建会把根目录的 <code>site/</code> 复制到 APK 的 <code>asse
 
 部分 <code>site/engine/</code> 核心 JavaScript 目前只以发布树中的运行文件形式存在，修改时应直接阅读对应的 <code>site/engine/</code> 文件，并在 PR 中说明验证方式。
 
+完整的源码、运行文件和构建产物关系见 [<code>docs/source-runtime-map.md</code>](docs/source-runtime-map.md)。
+
 ## 测试
 
 项目使用 Node.js 内置测试运行器。可以在仓库根目录执行
@@ -232,6 +291,8 @@ Android 构建会把根目录的 <code>site/</code> 复制到 APK 的 <code>asse
 测试覆盖文明建国、文化标题、历史 Worker 数据传输、人物生涯、军事、政权复兴、统治者命名、宗教特征和世界存档导入。
 
 部分历史规则测试仍依赖旧版生成数据夹具。提交代码时请记录完整测试命令、通过数量、失败数量和失败原因。涉及地图、城市、Android 或三维地球的改动，还需要补充对应的手工验证步骤。
+
+测试基线和已知失败项见 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。测试基线变化时，应先更新该文档，再在 Pull Request 中说明原因。
 
 ## 存档和兼容性
 
@@ -249,11 +310,25 @@ Android 构建会把根目录的 <code>site/</code> 复制到 APK 的 <code>asse
 - [<code>site/app/fonts/</code>](site/app/fonts/)
 - [<code>site/engine/evidence/fonts/</code>](site/engine/evidence/fonts/)
 
-当前仓库没有统一的根目录 <code>LICENSE</code> 文件，项目其余源码的授权条款需要由项目维护者另行确认。贡献者提交第三方代码、字体、图片、纹理或其他资源前，必须确认许可证允许项目使用和再分发，并在对应目录补充许可说明。
+项目源码使用根目录的 <code>LICENSE</code> 文件中的 PolyForm Noncommercial License 1.0.0。项目其余第三方源码、字体、图片、纹理和其他资源仍然受各自许可证约束。贡献者提交第三方代码、字体、图片、纹理或其他资源前，必须确认许可证允许项目使用和再分发，并在对应目录补充许可说明。
+
+## 许可证和署名
+
+项目源码使用 [<code>PolyForm Noncommercial License 1.0.0</code>](LICENSE)。项目允许协议范围内的非商业使用、研究、修改和分发。商业用途需要获得版权所有者的单独书面授权。
+
+基于本项目源码制作并公开发布的软件、网站、视频、文章、教程、演示或其他宣传材料，应在明显位置注明项目名称和源码地址。具体署名要求见 [<code>NOTICE.md</code>](NOTICE.md)。第三方字体、纹理、图片、代码和依赖仍然受各自许可证约束。
+
+## 验证、性能和故障排查
+
+- 浏览器、地图、城市、三维地球和 Android 手工验证见 [<code>docs/manual-validation.md</code>](docs/manual-validation.md)。
+- 性能记录方法和固定场景见 [<code>docs/performance-baseline.md</code>](docs/performance-baseline.md)。
+- 常见运行、构建、存档和 Android 问题见 [<code>docs/troubleshooting.md</code>](docs/troubleshooting.md)。
 
 ## 参与贡献
 
 提交代码前请阅读 [<code>CONTRIBUTING.md</code>](CONTRIBUTING.md)。其中包含提交署名、Conventional Commits、分支、Issue、Pull Request、代码风格、代码审查、版本发布和自动化检查规范。
+
+版本发布按照 [<code>docs/release-checklist.md</code>](docs/release-checklist.md) 执行。该清单覆盖版本号、构建产物、存档兼容性、Windows 包、Android APK、许可文件和发布说明。
 
 ## 项目链接
 

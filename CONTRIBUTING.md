@@ -125,7 +125,7 @@
 4. 根据修改范围执行测试、构建和手工验证。
 5. 推送工作分支并创建 Pull Request，填写变更范围、测试结果和兼容性影响。
 6. 根据代码审查意见更新分支，保持后续提交能够清楚反映修改过程。
-7. 由维护者审核并合并，发布分支和版本标签由维护者统一管理。
+7. 由项目所有者 `@yuuranku` 审核并合并，发布分支和版本标签由维护者统一管理。
 
 ## Issue 提交规范
 
@@ -160,7 +160,7 @@ Bug Issue 至少包含以下内容
 
 ## Pull Request 规范
 
-Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参与本次开发的维护者能够理解修改内容和验证结果。
+Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参与本次开发的维护者能够理解修改内容和验证结果。仓库通过 `.github/CODEOWNERS` 将 `@yuuranku` 设置为默认审核人，Pull Request 应主动请求其审核。
 
 推荐结构
 
@@ -208,7 +208,7 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 
 ### 合并前检查
 
-- 至少一名维护者审核通过。
+- `@yuuranku` 已审核通过，或项目所有者明确指定了替代审核人。
 - 必要的 CI 检查已经通过，或维护者已记录例外原因。
 - 不存在未解决的合并冲突。
 - 必须处理的审查意见已经解决。
@@ -234,6 +234,34 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 | 测试 | 新功能和缺陷修复根据影响范围添加或更新必要测试 |
 
 <code>site/</code> 是发布树，仓库通过 <code>.gitattributes</code> 保留其中已有的文件字节和换行。修改 <code>site/</code> 时需要避免编辑器自动转换大量无关文件。
+
+### 依赖和构建产物
+
+提交依赖、源码或发布文件时，必须遵守以下规则。
+
+可以提交的内容包括
+
+- `package.json` 和 `package-lock.json`。
+- `src/terrain-analysis/Cargo.toml` 和 `src/terrain-analysis/Cargo.lock`。
+- 必须随网页运行的 `site/` 发布文件。
+- 必须随应用运行的 `site/engine/app/terrain-analysis.wasm`。
+- 项目自有或已经确认许可证允许使用的字体、图片、纹理和其他资源。
+- 构建、Android 和 CI 配置文件。
+
+以下内容不得提交
+
+- `node_modules/`。
+- Android `build/`、Gradle 缓存和本地构建目录。
+- APK、AAB、临时安装包和本地导出的发布包。
+- 调试日志、测试输出、临时地图和临时图片。
+- 用户存档、个人设备数据和从受限制来源提取的素材。
+- 密钥、签名文件、密码、令牌和本地 SDK 路径配置。
+
+修改具有对应构建入口的 `src/` 文件后，必须执行对应构建命令，并将需要随网页运行的发布产物作为同一变更提交。修改没有对应源文件的 `site/engine/` 运行文件时，必须在提交或 Pull Request 中写明运行文件路径、是否存在对应源文件、是否需要重新生成其他 bundle，以及执行过的测试和手工验证。
+
+新增、删除或升级依赖时，必须同步更新锁文件，并在提交说明中写明依赖用途、版本变化、许可证和对构建产物的影响。第三方资源必须在对应目录保留许可证或来源说明。
+
+提交前应确认工作区没有未跟踪的依赖目录、构建目录、日志、用户数据或个人配置。发布产物的生成和检查按照 [<code>docs/source-runtime-map.md</code>](docs/source-runtime-map.md) 与 [<code>docs/release-checklist.md</code>](docs/release-checklist.md) 执行。
 
 ### 图片、字体、纹理和其他资源
 
@@ -311,6 +339,6 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 
 ## 许可和贡献者责任
 
-提交代码和资源即表示提交者有权将其贡献提供给项目，并同意维护者按照项目后续确定的许可证处理这些贡献。项目当前没有根目录 <code>LICENSE</code> 文件，贡献者协议、版权归属和统一许可证仍需由项目维护者确认。
+提交代码和资源即表示提交者有权将其贡献提供给项目，并同意维护者按照根目录 <code>LICENSE</code> 中的 PolyForm Noncommercial License 1.0.0 处理这些贡献。贡献者仍需确认自己有权提交相关代码和资源，并遵守第三方许可证要求。
 
 提交第三方依赖、字体、纹理、图片或其他素材时，必须保留原始许可证要求，并在对应目录添加来源和声明。

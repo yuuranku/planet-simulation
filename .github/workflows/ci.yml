@@ -1,0 +1,95 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  node-build:
+    name: Node build and syntax
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Check JavaScript syntax
+        shell: bash
+        run: |
+          set -euo pipefail
+          while IFS= read -r file; do
+            node --check "$file"
+          done < <(git ls-files '*.js' '*.cjs')
+
+      - name: Build globe bundle
+        run: npm run build:globe
+
+      - name: Build world package
+        run: npm run build:world-package
+
+      - name: Verify generated files
+        run: |
+          test -s site/engine/globe/globe-bundle.js
+          test -s site/engine/app/world-package.js
+
+  rust-check:
+    name: Rust WASM check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Check terrain analysis
+        run: cargo check --manifest-path src/terrain-analysis/Cargo.toml --target wasm32-unknown-unknown
+
+  test-baseline:
+    name: Node test baseline
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests and save log
+        shell: bash
+        run: |
+          set +e
+          node --test tests/*.test.cjs 2>&1 | tee test-baseline.log
+          exit "${PIPESTATUS[0]}"
+
+      - name: Upload test log
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-baseline-log
+          path: test-baseline.log
+          if-no-files-found: error

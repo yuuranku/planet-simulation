@@ -1,4 +1,4 @@
-importScripts("institution-placement.js?build=160-civic-plots", "institution-grounds.js?build=160-civic-courts", "bridge-water.js?build=160-city-crossings");
+importScripts("institution-placement.js?build=160-civic-plots", "institution-grounds.js?build=1641-courtyard-links", "bridge-water.js?build=160-city-crossings");
 (() => {
   // 星球推演 · 城市生成器源码/src/landscape-art.js
   var colors = {
@@ -9420,7 +9420,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         else builder.roof(side, rear, side + 0.09, rear + 0.15, "shed", 1, 1);
       }
     }
-    return { roofs, yards, walls, walks: appearance.civicGround ? clear : void 0 };
+    return { roofs, yards, walls, walks: appearance.civicGround ? paths : void 0 };
   }
 
   // 星球推演 · 城市生成器源码/src/sacred-kits.ts
@@ -9448,12 +9448,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   }
   function steps(left, right, back, front) {
     return (p) => {
-      p.court(left, back, right, front, "stone");
-      const rise = (front - back) / 4;
-      for (let i = 1; i <= 3; i++) {
-        const edge = back + rise * i;
-        p.wall(left + i * 0.018, edge, right - i * 0.018, edge);
-      }
+      p.court(left, back, right, front, "steps");
     };
   }
   function kit(name, features, options = {}) {
@@ -9564,8 +9559,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       tower([0.15, 0.55, 0.29, 0.72], 8),
       tower([0.71, 0.55, 0.85, 0.72], 8),
       stone([0.33, 0.38, 0.67, 0.84]),
-      wing([0.38, 0.85, 0.62, 0.91], 0),
-      approach([0.5, 0.98], [0.71, 0.91], [0.55, 0.8], [0.5, 0.38])
+      wing([0.21, 0.85, 0.35, 0.91], 0),
+      wing([0.65, 0.85, 0.79, 0.91], 0),
+      approach([0.5, 0.98], [0.5, 0.38])
     ], { minWidth: 31, minDepth: 29 }),
     kit("\u4E3B\u6BBF\u4E0E\u5854\u9662\u4FA7\u5E76", [
       fullEnclosure,
@@ -9797,7 +9793,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       arcade([0.57, 0.76, 0.77, 0.84], 0),
       stone([0.25, 0.34, 0.75, 0.74]),
       water([0.47, 0.52, 0.56, 0.62]),
-      tower([0.12, 0.84, 0.21, 0.93], 9),
+      tower([0.25, 0.855, 0.34, 0.935], 9),
       approach([0.5, 0.98], [0.51, 0.72], [0.59, 0.68], [0.59, 0.42])
     ], { minWidth: 34, minDepth: 32 }),
     kit("\u5230\u8FBE\u4E0E\u793C\u62DC\u53CC\u9662", [
@@ -10559,6 +10555,271 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       a[1] - ty * 0.15 - ny
     ];
   }
+  // Courtyard paving and roof access share the gate's connected pavement network.
+  function finishCastleWalks(gate, boundary, frame, site, roofs, yards, walls, lanes, sidePassage) {
+    const bounds = (poly) => {
+      let l = Infinity,
+        t = Infinity,
+        r = -Infinity,
+        b = -Infinity;
+      for (let i = 0; i < poly.length; i += 2) {
+        l = Math.min(l, poly[i]);
+        r = Math.max(r, poly[i]);
+        t = Math.min(t, poly[i + 1]);
+        b = Math.max(b, poly[i + 1]);
+      }
+      return [l, t, r, b];
+    };
+    const overlaps = (a, b, margin = 0) =>
+      a[2] + margin >= b[0] && b[2] + margin >= a[0] && a[3] + margin >= b[1] && b[3] + margin >= a[1];
+    const obstacle = (poly) => ({ poly, box: bounds(poly) });
+    const blocked = roofs
+      .map((r) => r.poly)
+      .concat(yards.filter((y) => y.kind === 4).map((y) => y.poly))
+      .map(obstacle);
+    const fences = walls.map(obstacle);
+    const safe = (q) => {
+      if (!q) return false;
+      const box = bounds(q);
+      for (let i = 0; i < q.length; i += 2) {
+        const j = (i + 2) % q.length;
+        if (
+          !pointInPoly(q[i], q[i + 1], boundary) ||
+          !pointInPoly((q[i] + q[j]) * 0.5, (q[i + 1] + q[j + 1]) * 0.5, boundary)
+        )
+          return false;
+      }
+      return (
+        !blocked.some((o) => overlaps(box, o.box) && polysOverlap(q, o.poly, 0)) &&
+        !fences.some((o) => overlaps(box, o.box, 0.25) && distPolySeg(q, ...o.poly) < 0.25) &&
+        (!site || site.polyDry(q, 0.15, 4))
+      );
+    };
+    const mid = (q, i, j) => [(q[i] + q[j]) / 2, (q[i + 1] + q[j + 1]) / 2];
+    const stroke = (q) => ({ poly: q, box: bounds(q), a: mid(q, 0, 6), b: mid(q, 2, 4) });
+    const distance = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]);
+    const on = (p, s) => {
+      const x = s.b[0] - s.a[0],
+        y = s.b[1] - s.a[1];
+      const t = Math.max(0, Math.min(1, ((p[0] - s.a[0]) * x + (p[1] - s.a[1]) * y) / (x * x + y * y || 1)));
+      return [s.a[0] + x * t, s.a[1] + y * t];
+    };
+    const touches = (s, t) =>
+      overlaps(s.box, t.box, 0.18) &&
+      (polysOverlap(s.poly, t.poly, 0) ||
+        distPolySeg(s.poly, ...t.a, ...t.b) < 0.18 ||
+        distPolySeg(t.poly, ...s.a, ...s.b) < 0.18);
+    const available = lanes.filter(safe).map(stroke),
+      network = [],
+      pending = available.slice();
+    // Every retained spur must be reachable from the street-side landing.
+    function flood() {
+      for (let i = pending.length - 1; i >= 0; i--) {
+        const s = pending[i];
+        if (distPolySeg(s.poly, ...gate, ...gate) < 0.35 || network.some((t) => touches(s, t))) {
+          network.push(s);
+          pending.splice(i, 1);
+          i = pending.length;
+        }
+      }
+    }
+    flood();
+    const maxLink = Math.min(105, Math.max(15, Math.sqrt(Math.abs(area(boundary))) * 0.48));
+    function connect(stops, width) {
+      // The final short leg approaches a facade squarely. Check its entire width.
+      const candidates = [];
+      for (const [target, door] of stops) {
+        const foot = door && distance(target, door) > 0.15 ? strip(target, door, width) : null;
+        if (foot && !safe(foot)) continue;
+        const ways = network.length ? network : [{ a: gate, b: gate }];
+        const nearest = [];
+        for (const s of ways) {
+          const start = on(target, s),
+            d = distance(target, start);
+          if (d <= maxLink) nearest.push({ start, target, foot, d });
+        }
+        nearest.sort((a, b) => a.d - b.d);
+        candidates.push(...nearest.slice(0, 5));
+      }
+      candidates.sort((a, b) => a.d - b.d);
+      for (const { start, target, foot, d } of candidates) {
+        if (d < 0.25 && network.length) {
+          if (foot) network.push(stroke(foot));
+          return true;
+        }
+        const dx = target[0] - start[0],
+          dy = target[1] - start[1];
+        const along = dx * frame.rx + dy * frame.ry;
+        const corners = [
+          [start[0] + along * frame.rx, start[1] + along * frame.ry],
+          [target[0] - along * frame.rx, target[1] - along * frame.ry]
+        ];
+        for (const vertices of [[start, target], ...corners.map((c) => [start, c, target])]) {
+          const pieces = [];
+          for (let i = 1; i < vertices.length; i++) {
+            if (distance(vertices[i - 1], vertices[i]) < 0.12) continue;
+            pieces.push(strip(vertices[i - 1], vertices[i], width));
+          }
+          if (!pieces.length || !pieces.every(safe)) continue;
+          for (const q of pieces) network.push(stroke(q));
+          if (foot) network.push(stroke(foot));
+          return true;
+        }
+      }
+      return false;
+    }
+    // Reconnect curtain walks and internal ward lanes before laying short paths to doors.
+    for (const s of available) {
+      if (!pending.includes(s)) continue;
+      const to = [s.a, s.b, mid(s.poly, 0, 4)].map((p) => [p, null]);
+      if (connect(to, 2.4)) flood();
+    }
+    const priority = ["entrance-porch", "great-hall", "keep", "residence", "chapel", "kitchen", "stable"];
+    const rank = (r) => {
+      const i = priority.indexOf(r.use);
+      return i < 0 ? priority.length : i;
+    };
+    const unresolved = [];
+    function connectRoof(roof, trySides = false) {
+      const poly = roof.poly,
+        stops = [],
+        width = rank(roof) < 3 ? 2.65 : 1.85,
+        sign = Math.sign(area(poly));
+      const box = bounds(poly);
+      if (network.some((s) => overlaps(s.box, box, 0.8) && distPolySeg(poly, ...s.a, ...s.b) < 0.26))
+        return true;
+      for (let i = 0; i < poly.length; i += 2) {
+        const j = (i + 2) % poly.length,
+          dx = poly[j] - poly[i],
+          dy = poly[j + 1] - poly[i + 1],
+          len = Math.hypot(dx, dy);
+        if (len < width + 1) continue;
+        const x = (dy * sign) / len,
+          y = (-dx * sign) / len;
+        for (const t of trySides && len > width * 3 ? [0.22, 0.5, 0.78] : [0.5]) {
+          const p = [poly[i] + dx * t, poly[i + 1] + dy * t];
+          stops.push([
+            [p[0] + x * (width * 0.6 + 1), p[1] + y * (width * 0.6 + 1)],
+            [p[0] + x * 0.22, p[1] + y * 0.22]
+          ]);
+        }
+      }
+      if (connect(stops, width)) return true;
+      if (!trySides) return false;
+      // In narrow wings the courtyard may be hidden behind a neighbouring roof.
+      // Try the clear side of nearby building corners before adding a short approach.
+      const w = 1.45,
+        pivots = [];
+      for (const o of blocked) {
+        if (!overlaps(box, o.box, 30)) continue;
+        const p = o.poly,
+          sign = Math.sign(area(p));
+        for (let i = 0; i < p.length; i += 2) {
+          const prev = (i + p.length - 2) % p.length,
+            next = (i + 2) % p.length;
+          const ax = p[i] - p[prev],
+            ay = p[i + 1] - p[prev + 1],
+            bx = p[next] - p[i],
+            by = p[next + 1] - p[i + 1];
+          const al = Math.hypot(ax, ay),
+            bl = Math.hypot(bx, by);
+          if (al && bl)
+            pivots.push([
+              p[i] + (ay / al + by / bl) * sign * (w * 0.5 + 0.55),
+              p[i + 1] - (ax / al + bx / bl) * sign * (w * 0.5 + 0.55)
+            ]);
+        }
+      }
+      const turns = [];
+      for (const [target, door] of stops) {
+        const foot = strip(target, door, w);
+        if (!safe(foot)) continue;
+        for (const pivot of pivots) {
+          const d = distance(pivot, target);
+          if (d < 0.8 || d > 34) continue;
+          const end = strip(pivot, target, w);
+          if (safe(end))
+            turns.push({
+              pivot,
+              end,
+              foot,
+              d: d + Math.min(...network.map((s) => distance(on(pivot, s), pivot)))
+            });
+        }
+      }
+      turns.sort((a, b) => a.d - b.d);
+      const tried = new Set();
+      for (const turn of turns) {
+        if (tried.has(turn.pivot)) continue;
+        tried.add(turn.pivot);
+        if (connect([[turn.pivot, null]], w)) {
+          network.push(stroke(turn.end), stroke(turn.foot));
+          return true;
+        }
+        if (tried.size >= 48) break;
+      }
+      return false;
+    }
+    for (const roof of roofs.slice().sort((a, b) => rank(a) - rank(b)))
+      if (!connectRoof(roof)) unresolved.push(roof);
+    for (const roof of unresolved) connectRoof(roof, true);
+    flood();
+    // A branch already on the same paved court needs no second strip of stones.
+    const courtFloors = yards.filter((y) => y.kind === 5 || y.kind === 7).map((y) => y.poly);
+    const designed = new Set(available.map((s) => s.poly));
+    const walks = network
+      .filter(
+        (s) =>
+          designed.has(s.poly) ||
+          !courtFloors.some((q) => s.poly.every((x, i) => i % 2 || pointInPoly(x, s.poly[i + 1], q)))
+      )
+      .map((s) => ({ poly: s.poly, kind: 5, surface: "walk" }));
+    return {
+      roofs,
+      yards: [...yards, ...walks],
+      walls,
+      sidePassage: network.some((s) => s.poly === sidePassage) ? sidePassage : undefined
+    };
+  }
+
+  // Store the same gate aperture used by the wall painter and the walkable approach.
+  function connectCastleGate(layout, block, fort, sideGate, site) {
+    const seat = block.entry || block.gatePoint;
+    const gates = (fort?.features || []).filter((f) => f.seatGate && f.access);
+    const primary =
+      seat &&
+      gates.find(
+        (f) =>
+          Math.min(
+            Math.hypot(f.access[4] - seat[0], f.access[5] - seat[1]),
+            Math.hypot(f.x - seat[0], f.y - seat[1])
+          ) < 0.25
+      );
+    const approaches = [
+      primary || (block.seatAccess ? { access: block.seatAccess, s: 6 } : null),
+      sideGate
+    ].filter(Boolean);
+    for (const gate of approaches) {
+      const a = gate.access;
+      const width = gate.passageWidth || Math.min(4.6, Math.max(2.2, gate.s * 0.36));
+      const points = [a.slice(0, 2), a.slice(2, 4), a.slice(4, 6)];
+      const approach = [strip(points[0], points[1], width), strip(points[1], points[2], width)].filter(Boolean);
+      if (!approach.length || !approach.every((poly) => site.polyDry(poly, 0.15, 4))) continue;
+      for (const poly of approach) layout.yards.push({ poly, kind: 5, surface: "walk", streetLink: true });
+      if (!Number.isFinite(gate.x)) continue;
+      gate.passageWidth = width;
+      for (const wall of fort.walls) {
+        if (wall.kind !== "citadel" && !block.stronghold) continue;
+        for (let i = 2; i < wall.pts.length; i += 2) {
+          if (distPtSeg(gate.x, gate.y, wall.pts[i - 2], wall.pts[i - 1], wall.pts[i], wall.pts[i + 1]) > 0.3)
+            continue;
+          wall.openings ||= [];
+          if (!wall.openings.some((g) => g.edge === i / 2 - 1 && Math.hypot(g.x - gate.x, g.y - gate.y) < 0.25))
+            wall.openings.push({ edge: i / 2 - 1, x: gate.x, y: gate.y, width });
+        }
+      }
+    }
+  }
   function lordSeatPlan(block, poly, F, wood, culture) {
     const roofs = [], yards = [], walls = [], lanes = [];
     const { W: W2, D } = F, variant = block.kitVariant ?? 0;
@@ -10608,7 +10869,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       roof2(u, v, wide2 ? len : depth2, wide2 ? depth2 : len, "great-hall", principal, accent, 4);
       court2(0.015, 0.985, 0.035, 0.965, 7);
       walk(gate, at2(center - side * (len / 2 + 0.22) / long), Math.max(1.35, Math.min(2.3, short * 0.22)));
-      return { roofs, yards: [...yards, ...lanes.map((poly2) => ({ poly: poly2, kind: 5 }))], walls, sidePassage: void 0 };
+      return finishCastleWalks(gate, poly, F, block.pathSite, roofs, yards, walls, lanes);
     }
     if (small) {
       const towered = !block.seatAccess && Math.min(W2, D) >= 18;
@@ -10629,7 +10890,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         roof2(0.85, 0.74, Math.min(7, W2 * 0.16), Math.min(15, D * 0.21), "guardhouse", range, 3, 2);
         court2(0.68, 0.92, 0.48, 0.57, 6);
       }
-      return { roofs, yards: [...yards, ...lanes.map((poly2) => ({ poly: poly2, kind: 5 }))], walls, sidePassage: void 0 };
+      return finishCastleWalks(gate, poly, F, block.pathSite, roofs, yards, walls, lanes);
     }
     const wide = W2 >= 120 && D >= 105, spacious = W2 >= 195 && D >= 150;
     const length = Math.min(W2 * 0.44, spacious ? 83 : 52), depth = Math.min(D * 0.16, Math.max(10, length * 0.31), 26);
@@ -10928,7 +11189,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
       }
     }
-    return { roofs, yards: [...yards, ...lanes.map((poly2) => ({ poly: poly2, kind: 5 }))], walls, sidePassage };
+    return finishCastleWalks(gate, poly, F, block.pathSite, roofs, yards, walls, lanes, sidePassage);
   }
 
   // 星球推演 · 城市生成器源码/src/assemble-institutions.js
@@ -11012,6 +11273,14 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const layout = clean2 && strongholdPlan(b, clean2, wood);
         if (layout) {
           layout.roofs = layout.roofs.filter((r) => fits(ctx2, clean2, r.poly));
+          if (b.stronghold === "castle") {
+            const frame = instFrame(ctx2, clean2, b.front);
+            const gate = [b.gatePoint[0] - b.front[0] * b.gateDepth, b.gatePoint[1] - b.front[1] * b.gateDepth];
+            const lanes = layout.yards.filter(y => y.kind === 5).map(y => y.poly);
+            if (frame) Object.assign(layout, finishCastleWalks(gate, clean2, frame, st.site, layout.roofs,
+              layout.yards.filter(y => y.kind !== 5), layout.walls, lanes));
+            connectCastleGate(layout, b, st.skeleton.fort, null, st.site);
+          }
           b.assembly = validPaths(st, layout);
         }
         continue;
@@ -11048,7 +11317,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const castle = b.role === "castle";
         let sideGate = null, layout;
         if (castle) {
-          const seat = { ...b, front, kitVariant: i };
+          const seat = { ...b, front, kitVariant: i, pathSite: st.site };
           if (i === 4 && b.entry && b.area >= 16e3 && ["coast", "estuary", "river", "lake"].includes(terrain)) {
             const gates = castleSideGates(b, st.skeleton.fort, st.graph, st.site, clean);
             for (const gate of gates) {
@@ -11068,7 +11337,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         if (!layout.roofs.length && (needsRoof || !layout.yards.some((y2) => y2.kind === 4 || y2.kind === 6 || y2.kind === 7))) continue;
         const name = castle && i === 4 && !sideGate ? "\u504F\u8F74\u5821\u9662" : kit2.name;
         validPaths(st, layout);
-        if (civicGround) TownCivicGrounds.finish(layout, frame, clean, q => fits(ctx, clean, q), polysOverlap, pathQuad);
+        if (castle) connectCastleGate(layout, b, st.skeleton.fort, sideGate, st.site);
+        if (civicGround) TownCivicGrounds.finish(layout, frame, q => fits(ctx, clean, q), polysOverlap, pathQuad, ctx, blocks, distPolySeg);
         b.assembly = { key, variant: i, name, ...layout };
         if (!b.assembly.roofs.length && !b.assembly.yards.length) {
           delete b.assembly;
@@ -11108,7 +11378,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           layout.walls = [];
         }
         validPaths(st, layout);
-        if (civicGround) TownCivicGrounds.finish(layout, compactFrame, original, q => fits(ctx, original, q), polysOverlap, pathQuad);
+        if (civicGround) TownCivicGrounds.finish(layout, compactFrame, q => fits(ctx, original, q), polysOverlap, pathQuad, ctx, blocks, distPolySeg);
         b.assembly = { key, variant: i, name: compactKit.name, parcel: polygon, ...layout };
         const main = layout.roofs.reduce((a, r) => Math.abs(area(r.poly)) > Math.abs(area(a.poly)) ? r : a);
         for (const l of labels) {
@@ -18084,8 +18354,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       pushLot(o, plan2.parcel || poly, role === "castle" || b.role === "palace" || role === "palace-wing" && b.estateUse !== "garden" ? 5 : 2);
       o.civicSurfaces = [];
       const paths = plan2.yards.filter(y => y.estateLink || y.kind === 4 || y.surface === "walk");
-      for (const { poly: q, kind, estateLink, surface } of plan2.yards) {
-        if (!(estateLink && b.estateEntry) && !q.every((value, i) => i % 2 || pointInPoly(value, q[i + 1], poly))) continue;
+      for (const { poly: q, kind, estateLink, streetLink, surface } of plan2.yards) {
+        if (!streetLink && !(estateLink && b.estateEntry) && !q.every((value, i) => i % 2 || pointInPoly(value, q[i + 1], poly))) continue;
+        if (streetLink) (o.civicStreetLinks ??= []).push(o.yardKind.length);
         o.yards.push(...q);
         o.yardKind.push(kind);
         o.civicSurfaces.push(surface ?? null);
@@ -18100,6 +18371,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           }
         }
       }
+      if (plan2.doors) o.doors.push(...plan2.doors);
       for (const wall of plan2.walls) o.walls.push(...wall);
       if (o.parts.length > parts) o.nb++;
       return true;
@@ -18859,6 +19131,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       yards: Float32Array.from(o.yards),
       yardKind: Uint8Array.from(o.yardKind),
       ...(o.civicSurfaces ? { civicSurfaces: o.civicSurfaces } : {}),
+      ...(o.civicStreetLinks ? { civicStreetLinks: o.civicStreetLinks } : {}),
       trees: Float32Array.from(blockTreesClear(st, o.trees)),
       lanes: Float32Array.from(o.lanes),
       stalls: Float32Array.from(o.stalls),

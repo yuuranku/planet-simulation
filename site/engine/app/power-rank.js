@@ -144,7 +144,6 @@
         return ['群雄并立', '强国之间互有短长'];
     }
     function nameOf(p, y, x) { return T.polName(p, y, Math.max(1, x ? x.reg : 1)); }
-    function swatch(p, y) { const H = T.H, L = T.realmAt(p, y); return L !== p ? T.vassalTint(H.polities[L].color, p) : H.polities[p].color; }
     function render(force) {
         if (!on || !T || !T.H)
             return;
@@ -172,7 +171,7 @@
             const pos = sort === 'all' ? x.rank : i + 1;
             return `<li data-p="${p}" class="${p === T.focus ? 'on' : ''}${pos <= 3 ? ' top' + pos : ''}">
         <span class="pr-rank"><b>${pos}</b>${sort === 'all' ? tr : ''}</span>
-        <div class="pr-main"><div class="pr-name"><i style="background:rgb(${swatch(p, y)})"></i><span>${esc(nm)}</span>${tag}</div>
+        <div class="pr-main"><div class="pr-name"><i style="background:rgb(${H.polities[p].color})"></i><span>${esc(nm)}</span>${tag}</div>
         <div class="pr-bar">${bar}</div>
         <div class="pr-sub"><span>人口 ${big(x.pop)}</span><span>兵 ${big(x.standing)}<small>常备</small></span><span>${areaTxt(x.area)}</span><span>城 ${x.cities}</span></div></div>
         <span class="pr-val${dim ? ' dim' : ''}">${val}${dim ? `<small>${dim.k === 'all' ? '' : '指数 ' + x.score.toFixed(1)}</small>` : `<small>${(x.score / Math.max(1e-9, total) * 100).toFixed(1)}%</small>`}</span></li>`;

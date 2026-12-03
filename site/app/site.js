@@ -17,9 +17,9 @@
         edit: { name: '编辑', code: 'E', en: 'BUILD', tabs: [['steps', '步骤']] },
     };
     const topicGroups = [
-        ['A', '地理', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖']]],
+        ['A', '地理', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖']]],
         ['B', '人文', [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['heritage', '遗迹地图']]],
-        ['C', '季风', [['sprecip', '季节降水'], ['stemp', '季节气温']]],
+        ['C', '季风与洋流', [['sprecip', '季节降水'], ['stemp', '季节气温'], ['smonsoon', '季风风场'], ['scurrent', '洋流与沿岸气温']]],
         ['D', '板块', [['plates', '板块构造']]],
     ];
     /* 编辑步骤在右侧细条里只露两个字，悬停再展开全名 */
@@ -41,7 +41,7 @@
     const topics = Object.fromEntries(topicGroups.flatMap(([, , list]) => list));
     const steps = Object.fromEntries(editGroups.flatMap(([, , list]) => list));
     const seasons = ['春分', '夏至', '秋分', '冬至'];
-    const seasonal = () => topic === 'sprecip' || topic === 'stemp';
+    const seasonal = () => topicGroups[2][2].some(([key]) => key === topic);
     /* ---------- 状态 ---------- */
     let mode = 'overview';
     let topic = 'terrain';
@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1532-20261128-creek-mouths' + worldHash;
+            engine.src = 'engine/index.html?v=1641-river-width-live' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -182,7 +182,7 @@
         }
         const info = MODES[mode];
         const label = mode === 'edit' ? steps[step] : mode === 'history' ? '历史时间轴' : topics[topic];
-        $('topicStatus').textContent = mode === 'map' && seasonal() ? label + ' · ' + seasons[season] : label || '';
+        $('topicStatus').textContent = mode === 'map' && seasonal() ? label + ' · ' + (topic === 'scurrent' ? '全年' : seasons[season]) : label || '';
         $('sbCode').textContent = info.code + '·' + (mode === 'map' ? codeOf(topicGroups, topic) : mode === 'edit' ? codeOf(editGroups, step) : 'T');
         $('worldStats').textContent = draft ? draft.name : world?.summary || '';
         $('drawerCode').textContent = info.code;
@@ -559,11 +559,12 @@
             out.push(roll);
         if (topic === 'compo')
             out.splice(1, 0, drawCompo());
-        if (seasonal()) {
+        if (seasonal() && topic !== 'scurrent') {
             out.splice(3, 0, sec('C·S', '季节', el('div', { class: 'd-seg' }, ...seasons.map((s, i) => el('button', { type: 'button', 'aria-pressed': String(i === season), data: { season: String(i) } }, s)))));
-            if (controls?.seasonOverlays?.length) {
-                out.splice(4, 0, sec('C·L', '季风图层', el('div', { class: 'd-seg' }, ...controls.seasonOverlays.map(({ key, label, on }) => el('button', { type: 'button', 'aria-pressed': String(on), data: { seasonOverlay: key } }, label)))));
-            }
+        }
+        if (seasonal() && controls?.seasonOverlays?.length) {
+            const currents = topic === 'scurrent';
+            out.splice(currents ? 3 : 4, 0, sec('C·L', currents ? '洋流线束' : '风场与水文叠图', el('div', { class: 'd-seg' }, ...controls.seasonOverlays.map(({ key, label, on }) => el('button', { type: 'button', 'aria-pressed': String(on), data: { seasonOverlay: key } }, label)))));
         }
         return out;
     }
@@ -1071,7 +1072,8 @@
             renderHome();
         }
         else if (msg.type === 'controls') {
-            const seasonOverlaysChanged = msg.controls.seasonOverlays?.some(({ on }, i) => on !== controls?.seasonOverlays?.[i]?.on);
+            const nextOverlays = msg.controls.seasonOverlays, previousOverlays = controls?.seasonOverlays;
+            const seasonOverlaysChanged = nextOverlays?.length !== previousOverlays?.length || nextOverlays?.some(({ key, on }, i) => key !== previousOverlays?.[i]?.key || on !== previousOverlays?.[i]?.on);
             controls = msg.controls;
             shell.toggleAttribute('data-aux-open', !!controls.tools?.layers); // 辅助图层面板开着时，「标签」拉手让到面板右边，不压住面板
             if (controls.compo && !compoDragging) {
@@ -1083,7 +1085,7 @@
             renderStrip();
             const rollKey = JSON.stringify(controls.rolls || null), rollsChanged = rollKey !== lastRolls;
             lastRolls = rollKey;
-            if (mode !== 'overview' && (['tools', 'history', 'steps'].includes(tabs[mode]) || mode === 'map' && tabs.map === 'topics' && (rollsChanged || seasonal() && seasonOverlaysChanged)))
+            if (mode !== 'overview' && (['tools', 'history', 'steps'].includes(tabs[mode]) || mode === 'map' && tabs.map === 'topics' && (rollsChanged || (seasonal() || topic === 'koppen') && seasonOverlaysChanged)))
                 renderDrawer();
         }
         else if (msg.type === 'evidence') {

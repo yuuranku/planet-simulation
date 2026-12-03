@@ -199,8 +199,12 @@ function build(m) {
     // 河流：按流量分五档线宽。图层顺序 分层设色 → 河流 → 湖泊 → 海岸线：河流按本图的海岸裁齐（只画在陆地上），
     // 末端离水不到半格时顺流补到水边——入海、入湖处与本图描出的岸线严丝合缝，不伸进海里，也不在岸前断开
     if (opts.rivers) {
-        const { pts, offs, tiers, qth, maxTier } = opts.rivers, cls = ['', '', '', '', ''];
+        const { pts, offs, tiers, qth, maxTier, widths, measuredStrokes } = opts.rivers, cls = ['', '', '', '', ''];
+        const metres = Object.keys(measuredStrokes || {}).map(Number);
+        const measuredClasses = new Map(metres.map((m, i) => [m, 5 + i]));
+        cls.push(...metres.map(() => ''));
         const clsOf = q => { const r = q / qth; return r < 3 ? 0 : r < 10 ? 1 : r < 40 ? 2 : r < 150 ? 3 : 4; };
+        const strokeClass = (sample, i) => measuredClasses.get(widths?.[sample]) ?? clsOf(pts[i * 7 + 2]);
         const fieldAt = (x, y) => { // SVG 坐标处的地表（双线性；像素中心在 i + 0.5）
             const fx = Math.max(0, Math.min(w - 1.001, x - 0.5)), fy = Math.max(0, Math.min(h - 1.001, y - 0.5)), i = fx | 0, j = fy | 0, tx = fx - i, ty = fy - j, o = j * w + i;
             return (field[o] * (1 - tx) + field[o + 1] * tx) * (1 - ty) + (field[o + w] * (1 - tx) + field[o + w + 1] * tx) * ty;
@@ -221,8 +225,8 @@ function build(m) {
             return null;
         };
         for (let r = 0; r < offs.length - 1; r++) {
-            if (tiers && tiers[r] > maxTier)
-                continue;
+            const visible = !tiers || tiers[r] <= maxTier;
+            if (!visible && !widths?.subarray(offs[r], offs[r + 1]).some(Boolean)) continue;
             const k0 = offs[r], k1 = offs[r + 1] - 1;
             if (k1 <= k0)
                 continue;
@@ -230,12 +234,13 @@ function build(m) {
             const P = k => [wrapX(pts[k * 7]) * sc, pts[k * 7 + 1] * sc];
             const head = (() => { const a = P(k0), b = P(k0 + 1); return Math.abs(a[0] - b[0]) > w / 2 ? null : reachWater(a[0], a[1], a[0] - b[0], a[1] - b[1]); })();
             const tail = (() => { const a = P(k1), b = P(k1 - 1); return Math.abs(a[0] - b[0]) > w / 2 ? null : reachWater(a[0], a[1], a[0] - b[0], a[1] - b[1]); })();
-            if (head)
-                cls[clsOf(pts[k0 * 7 + 2])] += 'M' + num(head[0]) + ' ' + num(head[1]) + 'L' + num(P(k0)[0]) + ' ' + num(P(k0)[1]);
-            if (tail)
-                cls[clsOf(pts[k1 * 7 + 2])] += 'M' + num(P(k1)[0]) + ' ' + num(P(k1)[1]) + 'L' + num(tail[0]) + ' ' + num(tail[1]);
+            if (head && (visible || widths?.[k0]))
+                cls[strokeClass(k0, k0)] += 'M' + num(head[0]) + ' ' + num(head[1]) + 'L' + num(P(k0)[0]) + ' ' + num(P(k0)[1]);
+            if (tail && (visible || widths?.[k1 - 1]))
+                cls[strokeClass(k1 - 1, k1)] += 'M' + num(P(k1)[0]) + ' ' + num(P(k1)[1]) + 'L' + num(tail[0]) + ' ' + num(tail[1]);
             for (let k = offs[r]; k < offs[r + 1]; k++) {
-                const x = wrapX(pts[k * 7]) * sc, y = pts[k * 7 + 1] * sc, c = clsOf(pts[k * 7 + 2]);
+                const x = wrapX(pts[k * 7]) * sc, y = pts[k * 7 + 1] * sc, c = strokeClass(Math.max(k0, k - 1), k);
+                if (!visible && c < 5) { prev = -1; px = x; py = y; continue; }
                 if (k === offs[r])
                     cls[c] += 'M' + num(x) + ' ' + num(y);
                 else if (Math.abs(x - px) > w / 2) { // 跨过图幅接缝：两侧各画一段，由裁切框截齐
@@ -256,7 +261,7 @@ function build(m) {
             out.push(`<clipPath id="landClip"><path d="${coast}" clip-rule="evenodd"/></clipPath>\n`);
         out.push(`<g id="rivers" inkscape:groupmode="layer" inkscape:label="河流" clip-path="url(#${coast ? 'landClip' : 'mapClip'})" fill="none" stroke="#4b8fc6" stroke-linecap="round" stroke-linejoin="round">\n`);
         cls.forEach((d, i) => { if (d)
-            out.push(`<path d="${d}" stroke-width="${num(opts.riverW * (0.45 + i * 0.4))}"/>\n`); });
+            out.push(`<path d="${d}" stroke-width="${i < 5 ? num(opts.riverW * (0.45 + i * 0.4)) : Number(measuredStrokes[metres[i - 5]].toFixed(5))}"${i < 5 ? '' : ` data-width-metres="${metres[i - 5]}"`}/>\n`); });
         out.push('</g>\n');
     }
     tick('河流');

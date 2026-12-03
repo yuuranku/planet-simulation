@@ -590,7 +590,7 @@
                 const B = Math.min(E - 1, Math.max(yrIn(E - span, E - span * 0.35), heir >= 0 ? (Pol.polities[heir].born || 0) + 1 : 0));
                 const p = Pol.polities.length, lastT = tpl.titlesLog && tpl.titlesLog.length ? tpl.titlesLog[tpl.titlesLog.length - 1][1] : {};
                 Object.assign(q, { short: e.short, bare: undefined, names: [[B, e.short, e.short]], titlesLog: [[B, lastT]], born: B, died: null, parents: heir >= 0 ? [{ id: heir, kind: Pol.polities[heir].died == null || Pol.polities[heir].died > B ? 'secede' : 'restore' }] : [], children: [], caps: [], vas: [], peakN: 0, peakYear: B,
-                    color: e.color, heirOf: undefined, ext: undefined, restoreOf: -1, restoreYear: undefined, restoreRegions: [], restoreOrigin: -1, coreAtDeath: [], loose: null, looseUntil: null, pops: [], ideaAdopt: [], msys: [], rulers: [], houses: [], emp: null, king: undefined,
+                    colorParent: -1, heirOf: undefined, ext: undefined, restoreOf: -1, restoreYear: undefined, restoreRegions: [], restoreOrigin: -1, coreAtDeath: [], loose: null, looseUntil: null, pops: [], ideaAdopt: [], msys: [], rulers: [], houses: [], emp: null, king: undefined,
                     gov: tpl.gov && tpl.gov.length ? [[B].concat(tpl.gov[tpl.gov.length - 1].slice(1))] : [], houseName: undefined, org: null, outcome: undefined, colonialFrom: undefined, theo: undefined, theoRel: undefined, settled: undefined, rtype: undefined, rebelName: undefined, rebelGoal: undefined, rebelTargets: undefined, rebelSince: undefined, rebelUntil: undefined, creation: e.creation });
                 Pol.polities.push(q);
                 if (heir >= 0)
@@ -673,7 +673,6 @@
             const mapped = new Set(match);
             for (let k = 0; k < K; k++) {
                 const q = Pol.polities[match[k]], e = Cv.countries[k];
-                q.color = e.color;
                 q.creation = e.creation;
             }
             // 不在玩家地图上的政权：在失去最后一片土地的那一年退出历史舞台
@@ -836,6 +835,7 @@
             end.provIdx = new Int32Array(PV.length).fill(-1);
             pm.forEach((v, j) => { end.provIdx[v] = j; });
             end.provinces = Cv.provinces.map((pv, j) => ({ pv: pm[j], name: pv.name, country: pv.country, seatRegion: seatRegion(j), seat: pv.seat, creation: pv.creation }));
+            G.HistoryApply.colorCountries(R, Pol);
             rep.matched = K - created;
             rep.created = created;
             rep.transfers = ownExtra.size;

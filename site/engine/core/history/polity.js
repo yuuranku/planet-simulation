@@ -7013,68 +7013,6 @@
                 }
             });
         }
-        // ---------- 配色：同时代相邻的政权不同色；王朝更替、复国沿用前代色相 ----------
-        const adj = Array.from({ length: P.length }, () => new Set());
-        {
-            const own = new Int32Array(nR + 1).fill(-1);
-            let li = 0;
-            const ord = [];
-            for (let i = 0; i < log.length; i += 3)
-                ord.push(i);
-            ord.sort((a, b) => log[a + 1] - log[b + 1] || a - b);
-            const ticks = [];
-            for (let y = ys; y <= E; y += TICK * 5)
-                ticks.push(y);
-            for (const y of ticks) {
-                while (li < ord.length && log[ord[li] + 1] <= y) {
-                    const i = ord[li++];
-                    own[log[i]] = log[i + 2];
-                }
-                for (const ed of R.edges) {
-                    const a = own[ed.a], b = own[ed.b];
-                    if (a >= 0 && b >= 0 && a !== b) {
-                        adj[a].add(b);
-                        adj[b].add(a);
-                    }
-                }
-            }
-        }
-        const HUES = [8, 32, 52, 88, 128, 160, 188, 212, 238, 268, 292, 320]; // 与人文地图原有的国家配色同一套：柔和的地图色
-        const hsl = (hh, s, l) => { hh = ((hh % 360) + 360) % 360 / 360; const f = n => { const k = (n + hh * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; };
-        const slot = new Int16Array(P.length).fill(-1);
-        for (const id of order) {
-            const q = P[id], used2 = new Set();
-            for (const o of adj[id])
-                if (slot[o] >= 0)
-                    used2.add(slot[o]);
-            const pref = [];
-            const pa = q.parents.find(x => x.kind === 'dynasty' || x.kind === 'restore');
-            if (pa && slot[pa.id] >= 0)
-                pref.push(slot[pa.id]);
-            const sp = q.parents.find(x => x.kind === 'split' || x.kind === 'secede');
-            if (sp && slot[sp.id] >= 0) {
-                const s0 = slot[sp.id];
-                pref.push((s0 % 12) + 12 * ((Math.floor(s0 / 12) + 1) % 3), (s0 % 12) + 12 * ((Math.floor(s0 / 12) + 2) % 3));
-            }
-            let s = pref.find(x => !used2.has(x));
-            if (s === undefined)
-                for (let t = 0; t < 36; t++) {
-                    const c = ((id * 7 + t * 5) % 12) + 12 * ((id + Math.floor(t / 12)) % 3);
-                    if (!used2.has(c)) {
-                        s = c;
-                        break;
-                    }
-                }
-            if (s === undefined)
-                s = id % 36;
-            slot[id] = s;
-            q.color = hsl(HUES[s % 12] + ((id * 13) % 9) - 4, [0.5, 0.46, 0.44][Math.floor(s / 12)], [0.74, 0.8, 0.66][Math.floor(s / 12)]);
-            {
-                const A = sameRealm(q);
-                if (A && A.short === q.short && A.color && slot[A.id] === s)
-                    q.color = A.color.slice();
-            }
-        } // 西方式同一国家：换了王朝也不换颜色
         // ---------- 月份细化：沿用十年宏观轮次，关联事务在同一月份生效 ----------
         // 每个政权在每一步里有自己的“月份”：它的易手、迁都、称臣、建国与灭亡都落在同一个细化月份；同一件事的当事者（灭国者与被灭者、分裂出的诸国与母国）对齐到同一月
         {
@@ -7479,8 +7417,10 @@
             }
         }
         const polities = P.map(q => {
-            const archive = { short: q.short, bare: q.bare && q.bare !== q.short ? q.bare : undefined, names: q.names, rulingCulture: q.rulingCulture, titles: q.titles, titlesLog: q.titlesLog, type: q.type, nomad: !!q.nomad, civ: q.civ, theoRel: q.theoRel, born: q.born, died: q.died, parents: q.parents, children: q.children,
-                caps: q.caps.map(c => [c.year, c.city, c.r]), vas: q.vas.slice(), peakN: q.peakN, peakYear: q.peakYear, color: q.color, heirOf: q.heirOf, ext: q.ext, restoreOf: q.restoreOf === undefined ? -1 : q.restoreOf, restoreYear: q.restoreYear, restoreRegions: q.restoreRegions || [], restoreOrigin: q.rtype === 'loyalist' && q.restoreOf !== undefined ? q.memoryRegion : -1, coreAtDeath: q.coreAtDeath || [], loose: q.loose || null, looseUntil: q.looseUntil === undefined ? null : q.looseUntil, pops: q.pops || [] };
+            const previous = sameRealm(q);
+            const colorParent = q.restoreOf ?? (previous && previous.short === q.short ? previous.id : -1);
+            const archive = { colorParent, short: q.short, bare: q.bare && q.bare !== q.short ? q.bare : undefined, names: q.names, rulingCulture: q.rulingCulture, titles: q.titles, titlesLog: q.titlesLog, type: q.type, nomad: !!q.nomad, civ: q.civ, theoRel: q.theoRel, born: q.born, died: q.died, parents: q.parents, children: q.children,
+                caps: q.caps.map(c => [c.year, c.city, c.r]), vas: q.vas.slice(), peakN: q.peakN, peakYear: q.peakYear, heirOf: q.heirOf, ext: q.ext, restoreOf: q.restoreOf === undefined ? -1 : q.restoreOf, restoreYear: q.restoreYear, restoreRegions: q.restoreRegions || [], restoreOrigin: q.rtype === 'loyalist' && q.restoreOf !== undefined ? q.memoryRegion : -1, coreAtDeath: q.coreAtDeath || [], loose: q.loose || null, looseUntil: q.looseUntil === undefined ? null : q.looseUntil, pops: q.pops || [] };
             return archive;
         });
         const csr = L => {
@@ -7522,6 +7462,8 @@
                 }
             }
         }
+        const HUES = [8, 32, 52, 88, 128, 160, 188, 212, 238, 268, 292, 320];
+        const hsl = (hh, s, l) => { hh = ((hh % 360) + 360) % 360 / 360; const f = n => { const k = (n + hh * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; };
         const pslot = new Int16Array(PV.length).fill(-1);
         for (const X of PV) {
             const usedS = new Set();
@@ -7582,7 +7524,7 @@
         const nowCountries = aliveNow.map(q => {
             const f = q.republic ? 'republic' : FORMS[formOf(q, nAt(q, E), stageAt(capAt(q, E).r, E), vasAt(q, E), E)] || 'monarchy'; // 与国名（nameAt）用同一套输入，国名与政体一致
             const lk = looseKind(q);
-            return { p: q.id, loose: lk, name: nameAt(q.id, E), short: q.short, bare: q.bare && q.bare !== q.short ? q.bare : undefined, form: f, formLabel: f === 'republic' ? '共和国' : formLabelOf(q, E), regime: regimeOf(q, E), imperial: empAt(q, E), capRegion: q.cap, capital: settleIdx(q.caps.at(-1).city), civ: rulingCultureAt(q, E), religion: q.theoRel !== undefined ? q.theoRel : rel[q.cap], n: q.n, color: q.color, liegeP: q.liege >= 0 && P[q.liege].died === null ? topLiege(q.id) : -1, liegeD: q.liege >= 0 && P[q.liege].died === null ? q.liege : -1, gov: q.gov.length ? q.gov[q.gov.length - 1][1] : '', govKey: q.gov.length ? q.gov[q.gov.length - 1][2] : '', govStyle: q.govStyle, ruler: q.rulers.length ? q.rulers[q.rulers.length - 1] : null, house: q.houseName, rulers: q.rulers.length, ideas: D.IDEAS.map((I, k) => D.ideaA[k * NN + q.cap] <= E ? I.name : null).filter(Boolean), mil: milAt(q.cap, E), adm: admAt(q.cap, E) };
+            return { p: q.id, loose: lk, name: nameAt(q.id, E), short: q.short, bare: q.bare && q.bare !== q.short ? q.bare : undefined, form: f, formLabel: f === 'republic' ? '共和国' : formLabelOf(q, E), regime: regimeOf(q, E), imperial: empAt(q, E), capRegion: q.cap, capital: settleIdx(q.caps.at(-1).city), civ: rulingCultureAt(q, E), religion: q.theoRel !== undefined ? q.theoRel : rel[q.cap], n: q.n, liegeP: q.liege >= 0 && P[q.liege].died === null ? topLiege(q.id) : -1, liegeD: q.liege >= 0 && P[q.liege].died === null ? q.liege : -1, gov: q.gov.length ? q.gov[q.gov.length - 1][1] : '', govKey: q.gov.length ? q.gov[q.gov.length - 1][2] : '', govStyle: q.govStyle, ruler: q.rulers.length ? q.rulers[q.rulers.length - 1] : null, house: q.houseName, rulers: q.rulers.length, ideas: D.IDEAS.map((I, k) => D.ideaA[k * NN + q.cap] <= E ? I.name : null).filter(Boolean), mil: milAt(q.cap, E), adm: admAt(q.cap, E) };
         });
         const provIdx = new Int32Array(PV.length).fill(-1), nowProvinces = [];
         for (const X of PV) {

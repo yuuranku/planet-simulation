@@ -4,15 +4,15 @@
     const POLE = [['land', '有大陆', '极地被陆地覆盖'], ['ocean', '以海洋为主', '极点处为开阔海洋'], ['random', '随机', '由推演决定'], ['separate', '单独大陆', '与宜居大陆隔海']];
     const Q = [
         { id: 'north', t: '北极是否有大陆', o: POLE, d: 'ocean' },
-        { id: 'south', t: '南极是否有大陆', o: POLE, d: 'land' },
+        { id: 'south', t: '南极是否有大陆', o: POLE, d: 'separate' },
         { id: 'star', t: '恒星与光照', o: [['1260', '暖橙恒星、柔和光照', '1260 W/m²'], ['1361', '黄色恒星、类地光照', '1361 W/m²'], ['1460', '偏亮恒星、较强光照', '1460 W/m²']], d: '1361' },
         { id: 'radius', t: '星球大小', o: [['5200', '较小类地星球', '半径 5200 公里'], ['6400', '约地球大小', '半径 6400 公里'], ['8000', '较大类地星球', '半径 8000 公里']], d: '6400' },
-        { id: 'day', t: '一天多长', o: [['20', '20 小时', '环流带更窄'], ['26', '26 小时', '接近地球'], ['32', '32 小时', '哈德来环流更宽']], d: '26' },
+        { id: 'day', t: '一天多长', o: [['20', '20 小时', '环流带更窄'], ['26', '26 小时', '环流带略宽'], ['32', '32 小时', '哈德来环流更宽'], ['24', '24 小时', '地球平均太阳日']], d: '24' },
         { id: 'spin', t: '自转方向', o: [['pro', '顺行', '盛行西风带'], ['retro', '逆行', '风带与洋流反向'], ['random', '随机', '由推演决定']], d: 'pro' },
-        { id: 'orbit', t: '公转与季节', o: [['A', '一年 360 日', '轴倾角 12°'], ['B', '一年 320 日', '轴倾角 18°'], ['C', '一年 420 日', '轴倾角 28°']], d: 'B' },
+        { id: 'orbit', t: '公转与季节', o: [['A', '一年 360 日', '轴倾角 12°'], ['B', '一年 320 日', '轴倾角 18°'], ['C', '一年 420 日', '轴倾角 28°'], ['earth', '一年 365.25 日', '类地四季 · 轴倾角 23.4°']], d: 'earth' },
         { id: 'moons', t: '卫星与星环', o: [['one', '一颗主要卫星', '潮差大 · 河口多三角湾与潮滩'], ['many', '多颗小卫星', '潮差中等'], ['none', '无卫星', '几乎无潮汐 · 河口三角洲发育'], ['ring', '仅主星环', '无卫星 · 星环投影降温']], d: 'one' },
         { id: 'plates', t: '板块与构造', o: [['8', '8 块', '偏稳定'], ['14', '14 块', '中等活动'], ['20', '20 块', '活动较强']], d: '14' },
-        { id: 'land', t: '陆地占比', o: [['0.25', '25%', '海洋世界'], ['0.35', '35%', '接近地球'], ['0.45', '45%', '大陆世界']], d: '0.35' },
+        { id: 'land', t: '陆地占比', o: [['0.25', '25%', '海洋世界'], ['0.35', '35%', '大陆稍多'], ['0.45', '45%', '大陆世界'], ['0.29', '29%', '类地海陆比例']], d: '0.29' },
         { id: 'structure', t: '大陆总体结构', o: [['A', '偏聚合', '3–5 个大陆核心'], ['B', '相对分散', '6–8 个大陆核心'], ['C', '裂解附属陆块丰富', '9–12 个核心']], d: 'B' },
         { id: 'coast', t: '海岸与岛屿倾向', o: [['A', '完整陆缘', '岛链适量'], ['B', '海湾半岛与岛弧均衡', '介于两者之间'], ['C', '破碎陆缘', '丰富岛链和群岛']], d: 'B' },
         { id: 'interior', t: '内陆地形倾向', o: [['A', '低地较广', '平原与缓丘'], ['B', '山系、高原与盆地多样', '起伏丰富'], ['C', '山地较多', '崎岖多山']], d: 'B' },
@@ -22,7 +22,7 @@
         { id: 'politics', t: '政治格局（国家数量）', o: [['S', '约 120 国', '少数大国 · 含游牧与部落政体'], ['M', '约 210 国', '列国并立 · 含游牧与部落政体'], ['L', '约 320 国', '列国林立 · 含游牧与部落政体']], d: 'M' },
         { id: 'towns', t: '城市、省份与交通', o: [['A', '疏朗', '480 城镇 · 行政粗分 · 基础交通'], ['B', '标准', '720 城镇 · 标准行政与交通'], ['C', '密集', '1080 城镇 · 行政细分 · 完善交通']], d: 'B', extra: 'towns' },
         { id: 'climate', t: '气候调节——冷热与水汽', o: [['A', '类地平均', '参考温偏 ±0 °C · 水汽 1.0×'], ['B', '偏热偏湿润', '+3 °C · 1.1×'], ['C', '更热更湿润', '+6 °C · 1.2×'], ['D', '偏冷偏干燥', '−3 °C · 0.9×'], ['E', '很冷很干燥', '−6 °C · 0.8×']], d: 'A', extra: 'climate' },
-        { id: 'newWorld', t: '是否有新大陆', o: [['yes', '有新大陆', '远隔大洋、晚接触的陆块'], ['no', '没有新大陆', '所有大陆同属旧世界'], ['random', '随机', '由推演决定']], d: 'random' },
+        { id: 'newWorld', t: '是否有新大陆', o: [['yes', '有新大陆', '远隔大洋、晚接触的陆块'], ['no', '没有新大陆', '所有大陆同属旧世界'], ['random', '随机', '由推演决定']], d: 'yes' },
         { id: 'lakes', t: '湖泊与内陆水体', o: [['A', '湖泊稀少', '洼地较少蓄水'], ['B', '类地', '按盆地容量与当地水量蓄水'], ['C', '湖泊众多', '能蓄水的洼地更易成湖']], d: 'B' },
         { id: 'age', t: '文明时代（现在是文明纪元第几年）', o: [['classical', '古典时代', '约第 2700–3500 年 · 相当于公元前 300 – 公元 500 年'], ['medieval', '中世纪', '约第 3500–4450 年 · 相当于公元 500 – 1450 年'], ['preind', '前工业时代', '约第 4450–4760 年 · 相当于公元 1450 – 1760 年']], d: 'preind' },
         // 第 22 题：国家总数中游牧汗国、部落联盟等松散政体所占比例。
@@ -49,9 +49,10 @@
             8000: [['地理', '+', '表面积约为地球的 1.56 倍'], ['地形', '-', '山地起伏略低'], ['气候', '+', '大陆腹地离海更远，大陆性与内陆干旱'], ['文明', '-', '人口与国家更稀，单国疆域更大'], ['推演', '·', '网格较大，推演更慢']]
         },
         day: {
-            20: [['环流', '·', '副热带高压移到约 26°、极锋约 54°，风带整体向赤道收拢'], ['群系', '-', '热带与稀树草原带变窄'], ['气候', '·', '副热带荒漠带更靠近赤道']],
-            26: [['环流', '·', '副热带高压约 30°、极锋约 60°，接近地球']],
-            32: [['环流', '·', '副热带高压推到约 34°、极锋约 66°，风带整体向极地推'], ['群系', '+', '热带与稀树草原带变宽'], ['气候', '·', '荒漠带、地中海气候与西风带往高纬移']]
+            20: [['环流', '·', '副热带高压移到约 27°、极锋约 56°，风带整体向赤道收拢'], ['群系', '-', '热带与稀树草原带变窄'], ['气候', '·', '副热带荒漠带更靠近赤道']],
+            24: [['环流', '·', '类地风带：副热带高压约 30°、极锋约 60°']],
+      26: [['环流', '·', '副热带高压约 31°、极锋约 62°']],
+            32: [['环流', '·', '副热带高压推到约 35°、极锋约 68°，风带整体向极地推'], ['群系', '+', '热带与稀树草原带变宽'], ['气候', '·', '荒漠带、地中海气候与西风带往高纬移']]
         },
         spin: {
             pro: [['风带', '·', '与地球相同：中纬西风；大洋西侧暖流、东侧寒流'], ['气候', '·', '副热带大陆西岸贴寒流偏干，东岸偏湿润']],
@@ -61,6 +62,7 @@
         orbit: {
             A: [['季节', '-', '轴倾角 12°，四季平缓，内陆冬夏温差小'], ['温度', '-', '极地年均更冷（极区全年日照少）'], ['群系', '+', '冰盖'], ['气候', '-', '雨带随季节南北摆动小，季风弱']],
             B: [['季节', '·', '轴倾角 18°，季节比地球（23.4°）略弱']],
+      earth: [['季节', '·', '类地季节节律与南北半球相反的冷暖季']],
             C: [['季节', '+', '轴倾角 28°，季节强烈，内陆冬冷夏热'], ['温度', '+', '极地年均更暖，热带年均略凉'], ['群系', '-', '冰盖'], ['气候', '+', '季风与大陆性气候']]
         },
         moons: {
@@ -76,7 +78,8 @@
         },
         land: {
             0.25: [['地理', '-', '陆地 25%，海洋世界'], ['气候', '-', '大陆性与内陆干旱（处处离海近）'], ['群系', '-', '温带荒漠与草原'], ['文明', '+', '沿海、航海生计文明']],
-            0.35: [['地理', '·', '陆地 35%，接近地球']],
+            0.29: [['地理', '·', '类地基准：陆地约 29%，海洋约 71%']],
+      0.35: [['地理', '+', '陆地 35%，海洋调节较弱，内陆偏干']],
             0.45: [['地理', '+', '陆地 45%，大陆世界'], ['气候', '+', '大陆性气候与内陆干旱'], ['群系', '+', '温带荒漠与草原'], ['文明', '+', '游牧生计文明']]
         },
         structure: {
@@ -124,10 +127,10 @@
         },
         climate: {
             A: [['温度', '·', '温偏 ±0 °C，水汽 1.0×（类地）']],
-            B: [['温度', '+', '全球 +3 °C'], ['水汽', '+', '海面蒸发 ×1.1，降水增多'], ['群系', '+', '热带雨林、季雨林'], ['群系', '-', '冰盖、荒漠']],
-            C: [['温度', '+', '全球 +6 °C'], ['水汽', '+', '海面蒸发 ×1.2，降水明显增多'], ['群系', '+', '热带雨林、季雨林、湿润森林'], ['群系', '-', '冰盖、苔原、荒漠'], ['文明', '+', '高纬可耕地']],
-            D: [['温度', '-', '全球 −3 °C'], ['水汽', '-', '海面蒸发 ×0.9，降水减少'], ['群系', '+', '苔原、北方针叶林、荒漠与草原'], ['群系', '-', '热带雨林'], ['文明', '+', '游牧与部族生计']],
-            E: [['温度', '-', '全球 −6 °C，接近冰期'], ['水汽', '-', '海面蒸发 ×0.8，降水明显减少'], ['群系', '+', '冰盖、苔原、冷荒漠'], ['群系', '-', '热带雨林'], ['文明', '-', '可耕地，人口挤向中低纬'], ['文明', '+', '游牧与部族生计']]
+            B: [['温度', '+', '全球 +3 °C'], ['水汽', '+', '可用水汽 ×1.1，降水增多'], ['群系', '+', '热带雨林、季雨林'], ['群系', '-', '冰盖、荒漠']],
+            C: [['温度', '+', '全球 +6 °C'], ['水汽', '+', '可用水汽 ×1.2，降水明显增多'], ['群系', '+', '热带雨林、季雨林、湿润森林'], ['群系', '-', '冰盖、苔原、荒漠'], ['文明', '+', '高纬可耕地']],
+            D: [['温度', '-', '全球 −3 °C'], ['水汽', '-', '可用水汽 ×0.9，降水减少'], ['群系', '+', '苔原、北方针叶林、荒漠与草原'], ['群系', '-', '热带雨林'], ['文明', '+', '游牧与部族生计']],
+            E: [['温度', '-', '全球 −6 °C，接近冰期'], ['水汽', '-', '可用水汽 ×0.8，降水明显减少'], ['群系', '+', '冰盖、苔原、冷荒漠'], ['群系', '-', '热带雨林'], ['文明', '-', '可耕地，人口挤向中低纬'], ['文明', '+', '游牧与部族生计']]
         },
         newWorld: {
             yes: [['地理', '·', '在旧大陆的另一面另放 1–2 个大陆，旧大陆彼此更靠拢'], ['文明', '-', '新大陆人口承载低，起源文明也较少'], ['历史', '·', '学会远洋航海前，新旧大陆互不相通；远洋航海要到前工业时代才出现']],
@@ -152,11 +155,11 @@
         south: [N_('areaPercent', '南极大陆占星球表面积（%）', 3.5, 0.5, 10, 0.1)],
         star: [N_('solarConstantWm2', '辐照度（W/m²）', 1361, 800, 1800, 0.1)],
         radius: [N_('radiusKm', '星球半径（公里）', 6400, 3000, 10000)],
-        day: [N_('rotationPeriodHours', '一天长度（小时）', 26, 6, 96, 0.1)],
-        orbit: [N_('orbitalPeriodDays', '一年长度（世界日）', 320, 60, 1200, 0.1), N_('axialTiltDegrees', '轴倾角（°）', 18, 0, 90, 0.1)],
-        moons: [N_('moonCount', '卫星数量（无主星环）', 3, 0, 8)],
+        day: [N_('rotationPeriodHours', '一天长度（小时）', 24, 6, 96, 0.1)],
+        orbit: [N_('orbitalPeriodDays', '一年长度（世界日）', 365.25, 60, 1200, 0.01), N_('axialTiltDegrees', '轴倾角（°）', 23.4, 0, 90, 0.1)],
+        moons: [N_('moonCount', '卫星数量（无主星环）', 1, 0, 8)],
         plates: [N_('plateCount', '板块数量', 14, 4, 32), N_('tectonicActivity', '构造活动程度', 0.34, 0, 1, 0.01)],
-        land: [N_('landPercent', '陆地占比（%）', 35, 5, 80, 0.1)],
+        land: [N_('landPercent', '陆地占比（%）', 29, 5, 80, 0.1)],
         structure: [N_('continentCount', '大陆核心数量', 7, 3, 12)],
         culture: [N_('civilizationCount', '文化圈数量', 14, 1, 40), N_('languageCount', '语言数量', 24, 1, 80), N_('religionCount', '宗教数量', 10, 1, 40)],
         politics: [N_('stateCount', '现存国家数量目标（含游牧、部落等松散政体）', 210, 1, 480)],
@@ -180,25 +183,81 @@
     // 地形规则版本：2 = 岛屿分型、沿岸性格、分形海岸与内陆起伏分区（新世界默认）。
     // 旧存档的设置里没有 tv（视为 1），仍按原地形规则逐字节复现，存档里的人物、标注与历史不会错位。
     const TERRAIN_V = 2;
+    const SOIL_V = 1; // 1.6.3：土壤肥力计入农业潜力。没有 sv 的旧世界按原规则（柯本带粗估）重放
+    // 类地季节、纬向热量与海陆水汽收支共用此版本的物理缓存。
+    const CLIMATE_V = 3;
     function defaults() {
         const a = {};
         for (const q of Q)
             a[q.id] = q.d;
         return {
-            a, seed: (Math.random() * 1e9) | 0, res: null, tv: TERRAIN_V,
+            a, seed: (Math.random() * 1e9) | 0, res: null, tv: TERRAIN_V, sv: SOIL_V, cv: CLIMATE_V,
             popMode: 'env', popLo: null, popHi: null,
             townsCustom: false, townsN: 720, admin: 1, transport: 1,
             climateCustom: false, tempBias: 0, moisture: 1, custom: {}
         };
     }
     const VERSION = '1.4.7'; // 历史日期与开通条件联动，四季径流共用年度预算。
-    const APP_VERSION = '1.6.2';
+    const APP_VERSION = '1.6.4.1';
     const verOf = f => f && f.engineVersion ? String(f.engineVersion) : '';
     const verCmp = (a, b) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); for (let k = 0; k < 3; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);
         if (d)
             return d;
     } return 0; };
+    // 手绘河流（1.6.3）：坐标是占全图宽、高的比例（0–1），与网格精度无关。st.rivers 是推演历史时就有的河流（编辑器“生成历史”时写入）；
+    // 在现有地图上原地应用的河流存在人文编辑底稿里，像地形修改一样叠在既有历史之上。
+    // k: draw 画河（沿笔迹强制流向，起点不足时补泉水）| cut 截断（河水在此渗入地下）；s: 1 小河 2 中河 3 大河 4 巨川（截断时为宽度 1–3）
+    // 曲线河（1.6.4，可选）：j 各节点在 p 里的点序号（节点之间为一段，p 是穿过节点的平滑曲线），w 每段宽度（米，0 表示随流量自动计算）
+    function validateRivers(list) {
+        if (!Array.isArray(list) || list.length > 400)
+            throw new Error('手绘河流记录无效');
+        const unit = v => Number.isFinite(v) && v >= 0 && v <= 1;
+        for (const r of list) {
+            if (!r || (r.k !== 'draw' && r.k !== 'cut') || !(r.k === 'cut' ? [1, 2, 3] : [1, 2, 3, 4]).includes(r.s) || typeof r.id !== 'string' || r.id.length > 40 ||
+                !Array.isArray(r.p) || r.p.length < 4 || r.p.length > 4000 || r.p.length % 2 || !r.p.every(unit))
+                throw new Error('手绘河流记录无效');
+            if (r.channel !== undefined) {
+                const n = r.channel, maxCell = n && n.width * n.width / 2;
+                if (r.k !== 'draw' || !Number.isInteger(n?.width) || n.width < 2 || n.width > 10000 || !Number.isInteger(n.start) || n.start < 0 || n.start >= maxCell ||
+                    (n.reshaped !== undefined && n.reshaped !== true) ||
+                    (n.cells !== undefined && (!Array.isArray(n.cells) || n.cells.length < 2 || n.cells.length > 2000 ||
+                        (!n.reshaped && n.cells.length !== r.p.length / 2) || n.cells.some(c => !Number.isInteger(c) || c < 0 || c >= maxCell))))
+                    throw new Error('天然河道连接无效');
+            }
+            if (r.cutCells !== undefined) {
+                const cut = r.cutCells;
+                if (r.k !== 'cut' || !Number.isInteger(cut?.width) || cut.width < 2 || cut.width > 10000 ||
+                    !Array.isArray(cut.cells) || cut.cells.length > 2000 ||
+                    cut.cells.some(c => !Number.isInteger(c) || c < 0 || c >= cut.width * cut.width / 2))
+                    throw new Error('河流截断位置无效');
+            }
+            if (r.outlet !== undefined) {
+                const o = r.outlet;
+                if (r.k !== 'draw' || !o || !['sea', 'lake', 'river'].includes(o.kind) ||
+                    !Array.isArray(o.cell) || o.cell.length !== 2 || !o.cell.every(v => unit(v) && v < 1) ||
+                    (o.river !== undefined && (o.kind !== 'river' || typeof o.river !== 'string' || o.river === r.id || !unit(o.at))))
+                    throw new Error('河流下游连接无效');
+            }
+            if (r.j === undefined && r.w === undefined)
+                continue;
+            if (r.k !== 'draw' || !Array.isArray(r.j) || r.j.length < 2 || r.j.length > 400 || r.j[0] !== 0 || r.j[r.j.length - 1] !== r.p.length / 2 - 1 ||
+                r.j.some((v, i) => !Number.isInteger(v) || i && v <= r.j[i - 1]) ||
+                !Array.isArray(r.w) || r.w.length !== r.j.length - 1 || r.w.some(v => !Number.isFinite(v) || (v !== 0 && v < 0.1) || v > 50000) || (!r.w[0] && !r.channel))
+                throw new Error('手绘河流记录无效');
+        }
+        const byId = new Map(list.map(r => [r.id,r])), done = new Set();
+        if (byId.size !== list.length) throw new Error('河流标识重复');
+        for (const r of list) {
+            const path = new Set();
+            for (let current = r; current && !done.has(current.id); current = byId.get(current.outlet?.river)) {
+                if (path.has(current.id) || current.outlet?.river && !byId.has(current.outlet.river)) throw new Error('河流下游连接无效');
+                path.add(current.id);
+            }
+            for (const id of path) done.add(id);
+        }
+        return list;
+    }
     // 世界文件必须包含可复现的完整设定；缺项或无效值明确报错，不重写用户的数据。
     function validateState(st) {
         if (!st || typeof st !== 'object' || !st.a || typeof st.a !== 'object')
@@ -212,6 +271,12 @@
             throw new Error('地图网格无效');
         if (st.tv !== undefined && st.tv !== 1 && st.tv !== 2)
             throw new Error('地形规则版本无效');
+        if (st.sv !== undefined && st.sv !== 1)
+            throw new Error('土壤规则版本无效');
+        if (st.cv !== undefined && ![2, CLIMATE_V].includes(st.cv))
+            throw new Error('气候规则版本无效');
+        if (st.rivers !== undefined)
+            validateRivers(st.rivers);
         if (!st.custom || typeof st.custom !== 'object' || Array.isArray(st.custom))
             throw new Error('自定义设置无效');
         for (const [key, entry] of Object.entries(st.custom)) {
@@ -293,6 +358,9 @@
             st.a[q.id] = q.o[(r() * q.o.length) | 0][0];
         st.seed = (r() * 1e9) | 0;
         st.tv = TERRAIN_V;
+        st.sv = SOIL_V;
+        st.cv = CLIMATE_V;
+        delete st.rivers;
         st.townsCustom = false;
         st.climateCustom = false;
         st.popMode = 'env';
@@ -308,7 +376,7 @@
         const tw = idx('towns');
         const cl = CLIMATE[a.climate];
         let W = 0, H = 0;
-        const orbit = { A: [360, 12], B: [320, 18], C: [420, 28] }[a.orbit];
+        const orbit = { A: [360, 12], B: [320, 18], C: [420, 28], earth: [365.25, 23.4] }[a.orbit];
         const cult = { A: [8, 12, 6], B: [14, 24, 10], C: [20, 36, 16] }[a.culture];
         const pol = { S: 120, M: 210, L: 320 }[a.politics];
         const range = ERA_RANGE[era];
@@ -338,8 +406,10 @@
             tempBias: st.climateCustom ? +st.tempBias : cl[0], moisture: st.climateCustom ? +st.moisture : cl[1],
             lakeFactor: { A: 0.45, B: 1, C: 2.2 }[a.lakes || 'B'],
             newWorld: a.newWorld === 'yes' ? true : a.newWorld === 'no' ? false : 'random',
-            rolls: rollsOf(st)
+            rolls: rollsOf(st), soilV: st.sv >= 1 ? st.sv : 0, climateV: CLIMATE_V
         };
+        if (Array.isArray(st.rivers) && st.rivers.length)
+            out.riverEdits = st.rivers;
         // 文化库快照（所选内置库 id + 自定义库内容）
         if (st.libs) {
             out.cultureSelection = st.libs.ids;
@@ -440,6 +510,10 @@
             q.set('r', st.res);
         if (st.tv >= 2)
             q.set('v', String(st.tv));
+        if (st.sv >= 1)
+            q.set('o', String(st.sv));
+        if (st.cv >= 2)
+            q.set('k', String(st.cv));
         if (x)
             q.set('x', x);
         q.set('h', libraryDigest(st));
@@ -467,6 +541,19 @@
             if (v !== 2)
                 return null;
             st.tv = v;
+        }
+        delete st.sv; // 没有 o 参数：1.6.3 以前的世界，农业潜力不计土壤
+        if (q.has('o')) {
+            if (q.get('o') !== '1')
+                return null;
+            st.sv = 1;
+        }
+        delete st.cv;
+        if (q.has('k')) {
+            const version = Number(q.get('k'));
+            if (![2, CLIMATE_V].includes(version))
+                return null;
+            st.cv = version;
         }
         if (q.has('r')) {
             const r = Number(q.get('r'));
@@ -521,5 +608,5 @@
     // 选项查找：含只为旧存档保留的档位（问卷只显示 q.o）
     function optOf(q, v) { return q.o.find(x => x[0] === v) || null; }
     // 用旧存档的设置重新打开问卷时，把旧档位换成新问卷里对应的档位（重新推演会生成新世界，原存档不变）
-    G.Config = { TERRAIN_V, optOf, ROLL_KEYS, rollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
+    G.Config = { TERRAIN_V, SOIL_V, CLIMATE_V, validateRivers, optOf, ROLL_KEYS, rollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
 })(window);

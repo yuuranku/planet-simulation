@@ -223,12 +223,14 @@
         const land = new Uint8Array(N), sea = new Uint8Array(N), lake = new Uint8Array(N), ice = new Uint8Array(N);
         const e = new Float32Array(N), eN = new Float32Array(N), T = new Float32Array(N), Pr = new Float32Array(N), q = new Float32Array(N);
         const kop = new Uint8Array(N), biome = new Uint8Array(N), seaIce = new Uint8Array(N);
+        const dryStress = new Uint8Array(N), wetStress = new Uint8Array(N), thermalStress = new Uint8Array(N), irrigationReliability = new Uint8Array(N);
         const PE = P.elev, HQ = Hy.q, HL = Hy.lake, CTa = Cl.Tann, CP = Cl.Pann, CS = Cl.snow;
         const settlementTerrain = { FW, H, fineSnow: CS, fineElevation: PE, snowLine: Cl.snowLine };
         for (let y = 0; y < H; y++)
             for (let x = 0; x < W; x++) {
                 const i = y * W + x, f = (2 * y) * FW + 2 * x;
                 let lc = 0, es = 0, ts = 0, ps = 0, qm = 0, lk = 0, ic = 0;
+                let dryLand = 0, landTemp = 0, landRain = 0, deficit = 0, excess = 0, thermal = 0, landSample = -1;
                 for (let k = 0; k < 4; k++) {
                     const j = f + (k & 1) + (k >> 1) * FW;
                     const h = PE[j];
@@ -236,11 +238,22 @@
                         lc++;
                         es += h;
                         const qq = HQ[j];
-                        if (qq > qm && !HL[j])
+                        if (qq > qm && !HL[j]) {
                             qm = qq;
+                            irrigationReliability[i] = Hy.irrigationReliability[j];
+                        }
                     }
                     ts += CTa[j];
                     ps += CP[j];
+                    if (h > 0 && !HL[j]) {
+                      if (landSample < 0) landSample = j;
+                      dryLand++;
+                      landTemp += CTa[j];
+                      landRain += CP[j];
+                      deficit += Cl.dryStress[j];
+                      excess += Cl.wetStress[j];
+                      thermal += Cl.thermalStress[j];
+                    }
                     lk += HL[j];
                     const sn = CS[j];
                     if (sn === 2)
@@ -254,12 +267,16 @@
                 ice[i] = land[i] && ic >= 2 ? 1 : 0;
                 e[i] = lc ? es / lc : 0;
                 eN[i] = land[i] ? clamp(e[i] / 6500, 0, 1) : 0;
-                T[i] = ts / 4;
-                Pr[i] = ps / 4;
+                T[i] = dryLand && land[i] ? landTemp / dryLand : ts / 4;
+                Pr[i] = dryLand && land[i] ? landRain / dryLand : ps / 4;
+                if (dryLand) {
+                  dryStress[i] = Math.round(deficit / dryLand);
+                  wetStress[i] = Math.round(excess / dryLand);
+                  thermalStress[i] = Math.round(thermal / dryLand);
+                }
                 q[i] = qm;
-                const kk = Cl.koppen[f + FW + 1] !== 255 ? f + FW + 1 : f;
-                kop[i] = Cl.koppen[kk];
-                biome[i] = Cl.biome[kk];
+                kop[i] = land[i] && landSample >= 0 ? Cl.koppen[landSample] : 255;
+                biome[i] = land[i] && landSample >= 0 ? Cl.biome[landSample] : 255;
             }
         const qth = Hy.qth;
         const order = new Uint8Array(N); // 河流等级（地图尺度）
@@ -354,20 +371,30 @@
             return out;
         }
         // 宜居度 / 土地潜力
+        // 1.6.3 土壤：新世界（sv ≥ 1）按土类肥力计入农业潜力——冲积土、黑土、火山灰土最肥，盐碱、冻土、泥炭与石质薄土最瘦；
+        // 旧世界仍按柯本带粗估，原样重放
+        const soilF = cfg.soilV >= 1 && G.Soil ? G.Soil.coarseFertility({ P, Cl, Hy, cfg }, W, H) : null;
         const pot = new Float32Array(N), hab = new Float32Array(N);
         for (let i = 0; i < N; i++) {
             if (!land[i] || ice[i])
                 continue;
             const riv = order[i] ? Math.min(1, 0.45 + 0.15 * order[i]) : 0;
+            const waterSupply = riv * irrigationReliability[i] / 255;
             const ft = smoothstep(-1, 12, T[i]) * (1 - 0.3 * smoothstep(27, 33, T[i]));
             let fw = smoothstep(120, 750, Pr[i]) * (1 - 0.4 * smoothstep(2600, 5000, Pr[i]));
-            if (riv)
-                fw = Math.max(fw, 0.5 + 0.35 * riv);
+            if (waterSupply)
+                fw = Math.max(fw, (0.5 + 0.35 * riv) * irrigationReliability[i] / 255);
             const fs = 1 - smoothstep(0.03, 0.14, slopeN[i]), fe = 1 - smoothstep(0.42, 0.72, eN[i]);
-            const k = kop[i], soil = k === 0 ? 0.6 : k >= 20 ? 0.2 : 1;
-            pot[i] = ft * fw * fs * fe * soil;
-            const comfort = smoothstep(-6, 8, T[i]) * (1 - smoothstep(27, 33, T[i]));
-            hab[i] = clamp(0.55 * pot[i] + 0.15 * oceanCoast[i] + 0.12 * riv + 0.18 * comfort * (0.4 + 0.6 * fs) * smoothstep(60, 300, Pr[i] + (riv ? 400 : 0)), 0, 1);
+            const k = kop[i], soil = soilF ? Math.min(1, 0.15 + 0.95 * soilF[i]) : k === 0 ? 0.6 : G.Climate.isPolar(k) ? 0.2 : 1;
+            const dry = dryStress[i] / 255, excess = wetStress[i] / 255, thermal = thermalStress[i] / 255;
+            // 灌溉可缓冲暖季缺水；湿季盈水在平坦河漫滩更容易积涝。
+            const drought = dry * (1 - 0.65 * waterSupply), flooding = excess * fs * (0.6 + 0.4 * riv);
+            const harvest = (1 - 0.30 * drought) * (1 - 0.20 * flooding) * (1 - 0.12 * thermal);
+            pot[i] = ft * fw * fs * fe * soil * harvest;
+            const comfort = smoothstep(-6, 8, T[i]) * (1 - smoothstep(27, 33, T[i])) * (1 - 0.65 * thermal);
+            const freshwater = smoothstep(60, 300, Pr[i] + 400 * waterSupply) * (1 - 0.35 * drought);
+            const settlement = 0.55 * pot[i] + 0.15 * oceanCoast[i] + 0.12 * riv + 0.18 * comfort * (0.4 + 0.6 * fs) * freshwater;
+            hab[i] = clamp(settlement * (1 - 0.12 * flooding), 0, 1);
         }
         // 新大陆
         const newW = new Uint8Array(N);

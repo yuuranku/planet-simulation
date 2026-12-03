@@ -1,14 +1,18 @@
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from urllib.request import urlopen
+import errno
 import os
 import sys
 
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT.parent / 'site'
 PORT = 18860
-APP_VERSION = '1.6.2'
-URL = f'http://127.0.0.1:{PORT}/?v={APP_VERSION}'
+APP_VERSION = '1.6.4.1'
+PORT_FILE = ROOT / '本机端口.txt'
+BUILD = b'1641-river-width-live'
+IDENTITY = '/__planet_atlas_build__'
 
 class Server(ThreadingHTTPServer):
     allow_reuse_address = False
@@ -19,6 +23,15 @@ class Handler(SimpleHTTPRequestHandler):
     # 长连接：浏览器加载六十多个引擎脚本时复用连接，不再每个文件新开一次
     protocol_version = 'HTTP/1.1'
     extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".wasm": "application/wasm"}
+
+    def do_GET(self):
+        if self.path != IDENTITY:
+            return super().do_GET()
+        self.send_response(200)
+        self.send_header('Content-Type', 'text/plain')
+        self.send_header('Content-Length', str(len(BUILD)))
+        self.end_headers()
+        self.wfile.write(BUILD)
 
     def log_message(self, format, *args):
         pass
@@ -38,21 +51,52 @@ if not (SITE / 'index.html').is_file():
     print('未找到网页文件。请完整解压压缩包，不要移动或删除其中的文件。')
     sys.exit(1)
 
+def start_local():
+    entry = (SITE / 'index.html').read_bytes()
+    try:
+        preferred = int(PORT_FILE.read_text(encoding='ascii').strip())
+    except (OSError, ValueError):
+        preferred = PORT
+    ports = list(range(PORT, PORT + 25))
+    if preferred in ports:
+        ports.remove(preferred)
+        ports.insert(0, preferred)
+    for port in ports:
+        try:
+            return port, Server(('127.0.0.1', port), partial(Handler, directory=str(SITE)))
+        except OSError as error:
+            if error.errno not in (errno.EADDRINUSE, errno.EACCES):
+                raise
+        try:
+            with urlopen(f'http://127.0.0.1:{port}/index.html', timeout=0.35) as response:
+                if response.read(len(entry) + 1) == entry:
+                    return port, None
+        except OSError:
+            pass
+    raise OSError('预留的本机端口都在使用中')
+
 try:
-    server = Server(('127.0.0.1', PORT), partial(Handler, directory=str(SITE)))
+    port, server = start_local()
 except OSError as error:
-    print(f'启动失败：本机端口 {PORT} 已被占用或无法使用。')
-    print('如果已经启动过本程序，请使用之前打开的页面；否则请关闭占用该端口的程序后重试。')
-    print(f'详细信息：{error}')
+    print(f'本机服务启动失败，{error}')
     sys.exit(1)
 
-print(f'星球推演 {APP_VERSION} 已启动。请保持此窗口打开，关闭窗口即可停止。', flush=True)
-print(f'如果浏览器没有自动打开，请访问：{URL}', flush=True)
+if port != PORT or PORT_FILE.exists():
+    try:
+        PORT_FILE.write_text(str(port), encoding='ascii')
+    except OSError:
+        print('本目录不可写，本次使用的端口无法保存。')
+url = f'http://127.0.0.1:{port}/?v={APP_VERSION}'
+print(f'星球推演 {APP_VERSION} 已启动。', flush=True)
+print(url, flush=True)
 if '--no-browser' not in sys.argv:
     try:
-        os.startfile(URL)
+        os.startfile(url)
     except OSError:
-        print('浏览器未能自动打开，请手动访问上面的地址。', flush=True)
+        print('请在浏览器中打开上面的地址。', flush=True)
+if server is None:
+    sys.exit(0)
+print('请保持此窗口打开，关闭窗口即可停止。', flush=True)
 try:
     server.serve_forever()
 except KeyboardInterrupt:

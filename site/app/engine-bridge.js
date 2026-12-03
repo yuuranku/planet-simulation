@@ -6,9 +6,9 @@
     const byId = id => document.getElementById(id);
     const send = (type, fields = {}) => parent.postMessage({ channel, type, ...fields }, location.origin);
     const topics = new Map(Object.entries({
-        geo: 'terrain compo koppen biome basin agri habit veg',
+        geo: 'terrain compo koppen biome soil basin agri habit veg',
         human: 'pop species culture language religion country govern system province dejure heritage',
-        season: 'sprecip stemp',
+        season: 'sprecip stemp smonsoon scurrent',
         plates: 'plates',
     }).flatMap(([tab, keys]) => keys.split(' ').map(key => [key, tab])));
     const steps = new Set('outline terrain water country province roads culture language religion check history'.split(' '));

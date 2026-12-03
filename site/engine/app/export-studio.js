@@ -4,9 +4,9 @@
     'use strict';
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const TOPICS = [
-        ['geo', '地理专题', [['terrain', '地形与水系'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖']]],
+        ['geo', '地理专题', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖']]],
         ['human', '人文专题', [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['heritage', '遗迹地图']]],
-        ['season', '季节与板块', [...[0, 1, 2, 3].map(s => ['sprecip:' + s, '降水 · ' + SEASONS[s]]), ...[0, 1, 2, 3].map(s => ['stemp:' + s, '气温 · ' + SEASONS[s]]), ['plates', '板块构造']]]
+        ['season', '季节与板块', [...[0, 1, 2, 3].map(s => ['sprecip:' + s, '降水 · ' + SEASONS[s]]), ...[0, 1, 2, 3].map(s => ['stemp:' + s, '气温 · ' + SEASONS[s]]), ...[0, 1, 2, 3].map(s => ['smonsoon:' + s, '季风风场 · ' + SEASONS[s]]), ['scurrent', '洋流与沿岸气温 · 全年'], ['plates', '板块构造']]]
     ];
     const TOPIC_NAME = Object.fromEntries(TOPICS.flatMap(g => g[2]));
     const LAND = [[0, '#a9d18a'], [150, '#bcd98f'], [450, '#dfe29c'], [900, '#efd796'], [1500, '#e6b878'], [2200, '#d09062'], [3000, '#ae7452'], [3900, '#94705e'], [4800, '#d9d2cc'], [5600, '#f7f5f2']];
@@ -237,12 +237,12 @@
             svg: Object.assign({ levels: 'standard', step: 250, detail: touchDevice ? 1 : 2, sea: true, lines: true, smooth: true, lakes: true, rivers: true, coast: true, graticule: false, legend: true }, p.svg),
             gray: Object.assign({ kind: 'relief', sea: 'navy', rivers: true, coast: true, borders: false, graticule: false, depth: 16, range: 'full', m: defaultScale }, p.gray),
             layers: Object.assign({ country: true, province: false, roads: false, cities: false }, p.layers),
-            topics: Object.assign({ m: defaultScale, rivers: true, borders: false, graticule: false, transparentSea: false, transparentLakes: false }, p.topics, { picked: new Set(p.topics?.picked || [app().topic() === 'sprecip' || app().topic() === 'stemp' ? app().topic() + ':' + app().season : app().topic()]) })
+            topics: Object.assign({ m: defaultScale, rivers: true, borders: false, graticule: false, transparentSea: false, transparentLakes: false }, p.topics, { picked: new Set(p.topics?.picked || [app().tab === 'season' && app().topic() !== 'scurrent' ? app().topic() + ':' + app().season : app().topic()]) })
         };
         S.gray.format = imageExport.normalize(S.gray.format);
         S.topics.format = imageExport.normalize(S.topics.format);
         S.shift = p.shift?.key === worldKey() ? ((Math.round(+p.shift.x) % w.W) + w.W) % w.W || 0 : 0;
-        S.topics.picked = new Set([...S.topics.picked].filter(k => TOPIC_NAME[k])); // 综合地图不再导出；旧设置里勾过的不留
+        S.topics.picked = new Set([...S.topics.picked].filter(k => TOPIC_NAME[k]));
         if (!S.topics.picked.size)
             S.topics.picked.add('terrain');
     }
@@ -428,6 +428,48 @@
                 `黑 = <b>${fmtM(lo)}</b> · 白 = <b>${fmtM(hi)}</b> · 每级约 ${((hi - lo) / steps).toFixed(o.depth === 16 ? 2 : 1)} m。对应关系同时写进 PNG 文字信息与文件名。`)
             + row('分辨率', resList('gray', o.m, 1, rate.height), '高于网格的分辨率会补上缩放细节（与地图放大后看到的山体一致），不是简单拉伸。');
     }
+    let loadingThumbs = null;
+    async function loadTopicThumbs() {
+      const a = app(), d = a.data;
+      if (!d || loadingThumbs === d) return;
+      loadingThumbs = d;
+      try {
+        for (const [group, , entries] of TOPICS) {
+          if (group === 'season') continue;
+          for (const [topic] of entries) {
+            if (!dlg.open || S.tab !== 'topics' || job || a.data !== d) return;
+            if (a.thumbs[topic]) continue;
+            const aux = { ...a.auxObj(), ...a.auxForTopic(topic), gray: false,
+              humA: topic === 'compo' ? a.aux.humA : 0 };
+            const img = await a.render({ w: 192, h: 96, x0: 0, y0: 0, s: d.W / 192, topic, season: 0, aux });
+            try {
+              if (a.data !== d) return;
+              const cv = document.createElement('canvas');
+              cv.width = 192;
+              cv.height = 96;
+              cv.getContext('2d').drawImage(img, 0, 0);
+              const url = a.thumbs[topic] = cv.toDataURL('image/jpeg', 0.82);
+              const tile = dlg.querySelector(`[data-topic="${topic}"] + .xp-th`);
+              if (tile) {
+                const preview = document.createElement('img');
+                preview.alt = '';
+                preview.src = url;
+                tile.replaceChildren(preview);
+              }
+            } finally { img.close?.(); }
+          }
+        }
+      } finally { if (loadingThumbs === d) loadingThumbs = null; }
+    }
+    function weatherPending() {
+      if (app().data?.isobars) return false;
+      return Array.from(S.topics.picked).some(key => {
+        const t = key.split(':')[0];
+        if (!['sprecip', 'stemp', 'smonsoon', 'scurrent'].includes(t)) return false;
+        const flags = app().weatherForTopic(t);
+        return flags.pressure;
+      });
+    }
     function paneTopics() {
         const o = S.topics, thumbs = app().thumbs || {};
         const grid = TOPICS.map(([g, title, list]) => `<div class="xp-tg"><div class="xp-tgh"><b>${title}</b><button type="button" class="xp-link" data-all="${g}">全选</button></div><div class="xp-tiles">${list.map(([k, n]) => { const base = k.split(':')[0]; return g !== 'season' ? `<label class="xp-tile"><input type="checkbox" data-topic="${k}"${o.picked.has(k) ? ' checked' : ''}><span class="xp-th">${thumbs[base] ? `<img src="${thumbs[base]}" alt="">` : ''}</span><span class="xp-tn">${esc(n)}</span></label>` : `<label class="xp-tile bare"><input type="checkbox" data-topic="${k}"${o.picked.has(k) ? ' checked' : ''}><span class="xp-tn">${esc(n)}</span></label>`; }).join('')}</div></div>`).join('');
@@ -437,7 +479,7 @@
             + chk('topics', 'transparentLakes', '湖泊透明', o.transparentLakes) + '</div>') : '';
         return formatRow('topics') + water + panRow(false) + `<div class="xp-topics">${grid}</div>`
             + row('分辨率', resList('topics', o.m, Math.max(1, n), rate.map), n > 1 ? `共 ${n} 张，导出后打包成一个 ZIP。时间按全部张数估算。` : '')
-            + row('叠加', '<div class="xp-chks">' + chk('topics', 'rivers', '河流', o.rivers) + chk('topics', 'borders', '国界', o.borders) + chk('topics', 'graticule', '经纬网 30°', o.graticule) + '</div>', '专题底图沿用当前地图风格。城市点位可在「独立图层」导出。');
+            + row('叠加', '<div class="xp-chks">' + chk('topics', 'rivers', '河流', o.rivers) + chk('topics', 'borders', '国界', o.borders) + chk('topics', 'graticule', '经纬网 30°', o.graticule) + '</div>', weatherPending() ? '正在准备本世界的等压线。' : '风场、洋流和等压线沿用各专题的叠图开关。城市点位可在「独立图层」导出。');
     }
     const pickedLayers = () => layerExport.layers.filter(([key]) => S.layers[key]);
     const borderLayersPending = () => (S.layers.country || S.layers.province) && !world().d.borders;
@@ -466,12 +508,13 @@
         const body = $('.xp-body', dlg);
         body.innerHTML = { svg: paneSvg, gray: paneGray, topics: paneTopics, layers: paneLayers }[S.tab]();
         paintPan();
+        if (S.tab === 'topics') queueMicrotask(() => loadTopicThumbs().catch(console.warn));
         dlg.querySelectorAll('.xp-tabs button').forEach(b => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
         const go = $('[data-xp="go"]', dlg);
         go.textContent = goLabel();
         const w = world();
         const sizeAvailable = S.tab === 'svg' || sizes(w.W, w.H, null, rasterFormat(S.tab)).length > 0;
-        go.disabled = !!job || !sizeAvailable || (S.tab === 'topics' && !S.topics.picked.size)
+        go.disabled = !!job || !sizeAvailable || (S.tab === 'topics' && (!S.topics.picked.size || weatherPending()))
             || (S.tab === 'layers' && (!pickedLayers().length || borderLayersPending()));
         dlg.querySelectorAll('.xp-tabs button').forEach(b => { b.disabled = !!job; });
         body.classList.toggle('busy', !!job);
@@ -493,7 +536,7 @@
 </form>`;
         document.body.append(dlg);
         G.addEventListener('planet-map-overlays', () => {
-            if (dlg.open && !job && S.tab === 'layers') draw();
+            if (dlg.open && !job && (S.tab === 'layers' || S.tab === 'topics')) draw();
         });
         dlg.addEventListener('click', e => {
             const t = e.target.closest('button,[data-topic]');
@@ -669,6 +712,10 @@
         const { levels, base } = svgLevels(), d = w.d;
         const use = levels.filter(l => l.v === 0 || (l.v < mx && l.v > mn));
         const lineW = Math.max(0.35, ow / 6000);
+        const measuredStrokes = {};
+        if (o.rivers && d.rivers?.widths)
+            for (const metres of new Set(d.rivers.widths))
+                if (metres) measuredStrokes[metres] = G.Hydro.riverWidthPixels(metres, w.km * 1000 / m);
         const opts = {
             scale: m, tol: 0.3, minArea: 1.5 * m, smooth: o.smooth, lines: o.lines, lineW, coast: o.coast, legend: o.legend,
             graticule: o.graticule ? 30 : 0, lakeColor: '#a7d3ea', baseColor: base.color, baseLabel: base.label,
@@ -677,10 +724,10 @@
             desc: `${w.name}；等距圆柱投影 ${ow}×${oh}；中心经度 ${centerLon()}；每像素约 ${(w.km / m).toFixed(2)} km；海拔 ${Math.round(mn)} 至 ${Math.round(mx)} m；${use.length} 个高度档。`,
             scaleNote: `等距圆柱投影 · 每像素约 ${(w.km / m).toFixed(2)} km · 海拔 ${fmtM(mn)} 至 ${fmtM(mx)}`,
             smallLakes: o.lakes ? d.smallLakes : null,
-            rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
+            rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1531-20261128-mouths');
+        const worker = new Worker('app/export-worker.js?build=1641-river-atlas');
         const blob = await new Promise((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; worker.terminate(); reject(CANCEL); };
             worker.onmessage = ({ data }) => {
@@ -757,13 +804,14 @@
     }
     function overlayPainter(w, o, ow) {
         const map = app().map, k = ow / w.W, paths = map?.paths;
-        const rivers = o.rivers && paths && map.riverPaths ? map.riverPaths(null) : null;
+        const rivers = o.rivers && paths && map.riverPaths ? map.riverPaths(o.weather?.srivers ? o.weather.season : null) : null;
         const borders = o.borders && paths?.borders ? paths.borders : null;
-        if (!rivers && !borders && !o.graticule)
+        const weather = o.weather, flags = weather && (weather.wind || weather.currents || weather.pressure);
+        if (!rivers && !borders && !o.graticule && !flags)
             return null;
         const zoom = Math.max(1, ow / 2048) ** 0.7;
         const sh = o.shift || 0;
-        return (ctx, y) => { for (const dx of sh ? [-sh, w.W - sh] : [0]) {
+        return (ctx, y, height) => { for (const dx of sh ? [-sh, w.W - sh] : [0]) {
             ctx.setTransform(k, 0, 0, k, dx * k, -y);
             ctx.lineCap = 'round';
             ctx.lineJoin = 'round';
@@ -774,6 +822,14 @@
                         ctx.lineWidth = (0.35 + i * 0.42) * zoom * (t ? 0.8 : 1) * (o.riverK || 1) / k;
                         ctx.stroke(rivers.byTier[t].cls[i]);
                     }
+                map.strokeMeasuredRivers(ctx, rivers, k, o.riverK || 1);
+                if (weather?.srivers) {
+                  ctx.setLineDash([2 / k, 2.5 / k]);
+                  ctx.lineWidth = 0.75 / k;
+                  ctx.strokeStyle = '#497fa4';
+                  for (let t = 0; t < 3; t++) ctx.stroke(rivers.byTier[t].dry);
+                  ctx.setLineDash([]);
+                }
             }
             if (borders) {
                 ctx.strokeStyle = o.borderColor || 'rgba(70,52,52,.85)';
@@ -784,6 +840,11 @@
                 ctx.setLineDash([4 * zoom / k, 3 * zoom / k]);
                 borders.frontier && ctx.stroke(borders.frontier);
                 ctx.setLineDash([]);
+            }
+            if (weather?.pressure && paths.isobars[weather.season]) {
+              ctx.strokeStyle = 'rgba(90,100,120,.5)';
+              ctx.lineWidth = 0.9 / k;
+              ctx.stroke(paths.isobars[weather.season]);
             }
             if (o.graticule) {
                 ctx.strokeStyle = o.gratColor || 'rgba(255,255,255,.6)';
@@ -800,11 +861,24 @@
                 ctx.stroke();
             }
             ctx.setTransform(1, 0, 0, 1, 0, 0);
-        } };
+        }
+          if (flags) {
+            const view = { W: w.W, H: w.H, vw: ow, vh: height, dpr: 1, view: { x: -sh * k, y: -y, s: k } };
+            const copies = sh ? [0, 1] : [-1, 0, 1], data = w.d;
+            if (weather.currents) G.MapView.drawCurrentPaths(ctx, view, data.currents);
+            if (weather.wind) G.MapView.drawWindArrows(ctx, view, copies, data.winds[weather.season], data.weatherGridWidth);
+            if (weather.pressure) G.MapView.drawPressureMarks(ctx, view, data.isobars[weather.season]?.ext, copies);
+          }
+        };
     }
     // The worker renders the same strips for previews and all raster formats.
     async function rasterImage(j, w, ow, oh, topic, season, aux, ov, onProgress, output = 'png') {
-        const s = w.W / ow, rows = bandRows(ow), paint = overlayPainter(w, ov, ow);
+        const s = w.W / ow, rows = bandRows(ow), lines = overlayPainter(w, ov, ow);
+        const symbols = topic === 'compo' ? await G.CompoMap.exportSymbols(app(), ow, ov.shift || 0, aux.humA) : null;
+        const paint = symbols || lines ? (ctx, y, height) => {
+          symbols?.(ctx, y, height);
+          lines?.(ctx, y, height);
+        } : null;
         const fullCanvas = output !== 'png', preview = output === 'preview';
         const transparentWater = !fullCanvas && ov.transparentWater;
         const cv = fullCanvas || paint ? document.createElement('canvas') : null;
@@ -828,7 +902,7 @@
                 if (png) {
                     let px = source;
                     if (paint) {
-                        paint(ctx, y);
+                        paint(ctx, y, n);
                         px = ctx.getImageData(0, 0, ow, n).data;
                     }
                     if (transparentWater) {
@@ -853,7 +927,7 @@
                 check(j);
                 return result;
             }
-            paint?.(ctx, 0);
+            paint?.(ctx, 0, oh);
             if (preview)
                 return cv;
             const blob = await imageExport.encode(cv, output);
@@ -893,11 +967,15 @@
             ? { sea: o.transparentSea, lakes: o.transparentLakes } : null;
         const waterTag = transparentWater ? (o.transparentSea && o.transparentLakes ? '-水域透明' : o.transparentSea ? '-海洋透明' : '-湖泊透明') : '';
         const a = app(), baseAux = Object.assign(a.auxObj(), { dpr: 1, gray: false });
-        if (transparentWater) baseAux.lakes = true;
         for (const [index, key] of picked.entries()) {
-            const [topic, season] = key.split(':'), label = TOPIC_NAME[key];
-            const aux = Object.assign({}, baseAux, { humA: topic === 'compo' ? a.aux.humA : 0 });
-            const ov = { ...o, shift: S.shift, transparentWater, text: rasterText(w, label) };
+            const [topic, seasonKey] = key.split(':');
+            const season = topic === 'scurrent' ? a.season : Number(seasonKey) || 0;
+            const weather = topic === 'scurrent' ? { currents: a.weatherForTopic(topic).currents, season } :
+              ['sprecip', 'stemp', 'smonsoon'].includes(topic) ? { ...a.weatherForTopic(topic), currents: false, season } : null;
+            const label = TOPIC_NAME[key];
+            const aux = { ...baseAux, ...a.auxForTopic(topic), dpr: 1, gray: false, humA: topic === 'compo' ? a.aux.humA : 0 };
+            if (transparentWater) aux.lakes = true;
+            const ov = { ...o, shift: S.shift, transparentWater, weather, riverColor: topic === 'compo' ? '#4d7590' : undefined, text: rasterText(w, label) };
             const file = await rasterImage(j, w, ow, oh, topic, +season || 0, aux, ov, fraction => {
                 const progress = (index + fraction) / picked.length;
                 const batch = picked.length > 1 ? '第 ' + (index + 1) + '/' + picked.length + ' 张 · ' : '';

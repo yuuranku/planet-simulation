@@ -106,7 +106,7 @@
             views.pop();
         return w.p;
     }
-    let vasCol = null, rkey = null, vasN = {}, vasEdgePath = null, provEdgePath = null, stripe = null, pkey = null, segPath = [], edgePath = null, ovCtx = null, img = null, buf = null, pxOff = null, pxList = null, pxBox = null, prevCol = null; // 全分辨率区块编号图着色 + 矢量界线
+    let rkey = null, vasN = {}, vasEdgePath = null, provEdgePath = null, stripe = null, pkey = null, segPath = [], edgePath = null, ovCtx = null, img = null, buf = null, pxOff = null, pxList = null, pxBox = null, prevCol = null; // 全分辨率区块编号图着色 + 矢量界线
     let djCard = null, djPath = null, djMemo = null, fvas = null, fvEdgePath = null; // 法理头衔卡：{ t }；单国视角下与本国同显的附庸区块
     let relCard = null; // 宗教卡：{ f }
     let provCard = null, provPath = null, provCount = 0; // 省份卡：{ r: 点到的区块, v: 正在看的省 }
@@ -479,7 +479,7 @@
         $('tlRiverBtn').onclick = () => toggleRiver();
         $('tlPowerBtn').onclick = () => G.PowerRank && G.PowerRank.toggle();
         if (G.PowerRank)
-            G.PowerRank.init({ get H() { return H; }, get year() { return year; }, get focus() { return focusP; }, regPopAt, ownerAt, countryOf, isRebel, capAt, stageAt, alive, popAt, liegeAt, realmAt, vassalTint, polName, dateLabel, snapshotAt: humanSnapshotAt, setFocus: p => setFocus(p), closeOthers: () => { if (feedAllOpen)
+            G.PowerRank.init({ get H() { return H; }, get year() { return year; }, get focus() { return focusP; }, regPopAt, ownerAt, countryOf, isRebel, capAt, stageAt, alive, popAt, liegeAt, realmAt, polName, dateLabel, snapshotAt: humanSnapshotAt, setFocus: p => setFocus(p), closeOthers: () => { if (feedAllOpen)
                     toggleFeedAll(false); toggleRiver(false); } });
         const rv = document.createElement('section');
         rv.className = 'card tl-river';
@@ -675,30 +675,9 @@
     function progress(m) { if (!on)
         return; $('tlLoadText').textContent = '正在推演历史 · ' + m.stage; $('tlLoadBar').style.width = Math.round(m.f * 100) + '%'; }
     // ---------- 配色：相邻者不同色 ----------
-    const HUES = [4, 28, 48, 92, 140, 168, 190, 212, 236, 262, 292, 326];
-    function hsl(h, s, l) { h = ((h % 360) + 360) % 360 / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
-    function colorGraph(n, adj, salt) {
-        const out = new Array(n), hue = new Int16Array(n).fill(-1), order = [...Array(n).keys()].sort((a, b) => adj[b].size - adj[a].size || a - b);
-        for (const k of order) {
-            const used = new Set();
-            for (const o of adj[k])
-                if (hue[o] >= 0)
-                    used.add(hue[o] % 12);
-            let h = -1;
-            for (let t = 0; t < 12; t++) {
-                const c = (k * 5 + salt + t) % 12;
-                if (!used.has(c)) {
-                    h = c;
-                    break;
-                }
-            }
-            if (h < 0)
-                h = (k * 5 + salt) % 12;
-            const tier = (k + salt) % 3;
-            hue[k] = h + 12 * tier;
-            out[k] = hsl(HUES[h], [0.62, 0.55, 0.6][tier], [0.54, 0.66, 0.44][tier]);
-        }
-        return out;
+    function historyColors(adjacency, fixedColors) {
+        const order = Array.from(adjacency.keys()).sort((a, b) => adjacency[b].size - adjacency[a].size || a - b);
+        return G.Render.assignCountryColors(adjacency, order, fixedColors);
     }
     function buildPalettes() {
         const nC = H.civs.length, nA = H.ancient.length, nRel = H.religions.length;
@@ -732,12 +711,11 @@
             }
         for (let r = 1; r <= H.nR; r++)
             link(cAdj, nodeA(r), nodeC(r)); // 古文明与继承它故地的文明前后相接，也要分得开
-        const cp = colorGraph(nC + nA, cAdj, 1);
+        const cp = historyColors(cAdj);
         civPal = cp.slice(0, nC);
         ancPal = cp.slice(nC);
-        relPal = colorGraph(nRel, rAdj, 7);
-        H.religions.forEach((r, f) => { if (r.color)
-            relPal[f] = r.color.map(v => Math.round(v * 0.8 + 255 * 0.2)); }); // 宗教库的象征色
+        const fixed = H.religions.map(r => r.color?.map(v => Math.round(v * 0.8 + 255 * 0.2)));
+        relPal = historyColors(rAdj, fixed);
     }
     const civColor = c => civPal[c] || [180, 170, 150];
     const ancColor = a => ancPal[a] || [160, 130, 100];
@@ -745,6 +723,17 @@
     // ---------- 数据准备 ----------
     let rows = [], NAME_W = 120;
     function prepare() {
+        // 当代编辑可单独改国色。按政权身份映射到已生成的历史快照，选年无需重新配色。
+        const edited = new Map();
+        for (const country of app.data.countries) {
+            const p = H.polities[country.fromHistory];
+            if (p && country.color && p.color.some((v, i) => v !== country.color[i]))
+                edited.set(p.colorIdentity, country.color);
+        }
+        if (edited.size) for (const p of H.polities) {
+            const color = edited.get(p.colorIdentity);
+            if (color) p.color = color;
+        }
         regionLabelPoints = new Map();
         ov = document.createElement('canvas');
         ov.width = H.FW;
@@ -756,7 +745,6 @@
         key = new Int32Array(H.nR + 1);
         prevCol = new Uint32Array(H.nR + 1).fill(1);
         stripe = new Uint8Array(H.nR + 1);
-        vasCol = new Uint32Array(H.nR + 1);
         fvas = new Uint8Array(H.nR + 1);
         pkey = new Int32Array(H.nR + 1);
         prepGradient();
@@ -884,19 +872,6 @@
     const overVeil = (rgb, a) => { const ao = a + VA * (1 - a); return pack([0, 1, 2].map(k => (rgb[k] * a + VC[k] * VA * (1 - a)) / ao), ao); };
     const pack = (rgb, a) => ((Math.round(a * 255) & 255) << 24 | (rgb[2] & 255) << 16 | (rgb[1] & 255) << 8 | (rgb[0] & 255)) >>> 0;
     const VEIL = pack(VC, VA);
-    const vassalTint = (L, id) => {
-        const r = L[0] / 255, g = L[1] / 255, b = L[2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-        let h = 0, s = 0;
-        if (d) {
-            s = d / (1 - Math.abs(2 * l - 1));
-            h = 60 * (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4);
-        }
-        const a = ((id * 2654435761) >>> 0) % 4, dh = [-5, 4, -3, 6][a], dl = (l > 0.7 ? -1 : 1) * (0.075 + 0.025 * (a % 2)); // 附庸：沿用宗主色相（仅微调），只调深浅——一眼看出同属一个宗藩体系
-        h = (((h + dh) % 360) + 360) % 360 / 360;
-        const s2 = Math.max(0.18, Math.min(0.66, s * 0.82)), l2 = Math.max(0.42, Math.min(0.86, l + dl));
-        const f = n => { const k = (n + h * 12) % 12, aa = s2 * Math.min(l2, 1 - l2); return Math.round(255 * (l2 - aa * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
-        return [f(0), f(8), f(4)];
-    };
     const mix = (c, w, t) => [c[0] + (w[0] - c[0]) * t, c[1] + (w[1] - c[1]) * t, c[2] + (w[2] - c[2]) * t];
     // ---------- 查表：某区块在某年的状态 ----------
     function stageAt(r, y) { const NN = H.nR + 1, Y = H.Y; let s = 0; for (let k = 1; k <= 8; k++)
@@ -1436,7 +1411,7 @@
             for (const [c, w] of M)
                 if (realmAt(c, yc) === hRealm)
                     held += w;
-        const swatch = c => { const L = realmAt(c, yc); return L !== c ? vassalTint(H.polities[L].color, c) : H.polities[c].color; };
+        const swatch = c => H.polities[c].color;
         const memHtml = M.length ? `<div class="tl-dj-mems">${M.slice(0, 8).map(([c, w]) => { const lg = liegeAt(c, yc); return `<a class="tl-dj-mem" data-focus="${c}" title="单独看这个国家"><i style="background:rgb(${swatch(c)})"></i><b>${esc(polName(c, yc, Math.max(1, countAt(c, yc))))}${c === hd || (hd >= 0 && countryOf(hd, y) === c) ? '<small>持有者</small>' : lg >= 0 && lg !== c ? '<small>附庸</small>' : ''}</b><span><s style="width:${(w / mx * 100).toFixed(1)}%;background:rgb(${swatch(c)})"></s></span><u>${pct(w, tot)}</u></a>`; }).join('')}${M.length > 8 ? `<p class="tl-none">另有 ${M.length - 8} 国</p>` : ''}${none > 0 ? `<p class="tl-none">无国家的部族之地 ${pct(none, tot)}</p>` : ''}</div>` : '<p class="tl-none">法理之内已没有国家。</p>';
         // 下辖王国、承继帝国、上层法统、所属帝国
         const kings = emp ? T.filter(K => K.rank === 'k' && djLive(K, yy) && HD.empAt(K, yy) === t) : [];
@@ -2784,7 +2759,7 @@
             const s = stageAt(r, y), cu = cultureAt(r, y, s), cuSince = LOG_SINCE;
             let rgb = null, a = 0, grad = false;
             key[r] = cu === null ? -9 : cu; // 发展阶段图层里，不同文明之间也画界线（国家图层按政权）
-            let strp = 0, vasL = null;
+            let strp = 0;
             pkey[r] = -1;
             const fv = focusP >= 0 && FOCUS_LAYERS.has(layer) ? (() => { const o = ownerAt(r, y); return o >= 0 && !inFocus(o, y) && focusVassal(o, y); })() : false;
             fvas[r] = fv ? 1 : 0;
@@ -2794,9 +2769,6 @@
                 rkey[r] = country >= 0 ? realmAt(country, y) : -9;
                 if (p >= 0) {
                     rgb = H.polities[country].color;
-                    if (rkey[r] !== country) {
-                        rgb = vassalTint(H.polities[rkey[r]].color, country);
-                    } /* 附庸：取宗主的色相（不加斜纹），与宗主之间以虚线为界 */
                     if (layer === 'state' && (inFocus(p, y) || fv))
                         addLab('p' + p + ':' + H.landComp[r], '', r, H.area[r], s);
                     polN[p]++;
@@ -2813,7 +2785,7 @@
                         a = (layer === 'prov' ? 0.4 : 0.88) * Math.max(0.3, Math.min(1, 1.25 - kmR(cp ? cp[2] : r, r) / (cs <= 3 ? 320 : 900)));
                     } // 只有游牧、部落、落后政体与酋邦画成由都城向外渐淡；城邦、王国已是成形的国家，画实色（古典时代的列国不是“落后文明”）
                     else {
-                        a = 0.74;
+                        a = layer === 'state' ? 1 : 0.74;
                         const v = orgAt(p, y) ? provAt(r, y) : -2;
                         pkey[r] = v;
                         if (v === -1) {
@@ -2995,7 +2967,6 @@
                     rgb = mix(rgb, [208, 203, 194], 0.82);
                     a = Math.min(a, 0.32);
                     strp = 0;
-                    vasL = null;
                 }
             } // 单国视角：其他国家变灰
             if (grad) {
@@ -3014,11 +2985,6 @@
             if (strp)
                 col[r] = (col[r] & 0x00ffffff) | (((col[r] >>> 24) - 1) << 24) >>> 0;
             stripe[r] = strp; // 斜纹区块颜色略作区分以便增量重涂
-            vasCol[r] = 0;
-            if (vasL && !grad && !strp) {
-                vasCol[r] = overVeil(vasL, Math.min(0.95, a + 0.2));
-                col[r] = (col[r] & 0x00ffffff) | (((col[r] >>> 24) - 2) << 24) >>> 0;
-            } // 附庸：宗主色细斜纹（改了颜色才会重涂）
             if (layer !== 'pop' && layer !== 'religion' && layer !== 'state' && layer !== 'sys' && layer !== 'army' && layer !== 'dejure' && cu !== null && cu !== -1)
                 addLab(cu >= 0 ? 'c' + cu : 'a' + (-2 - cu), cu >= 0 ? H.civs[cu].name : H.ancient[-2 - cu].name, r, H.area[r], s);
         }
@@ -3030,14 +2996,7 @@
                 if (c === prevCol[r])
                     continue;
                 prevCol[r] = c;
-                if (vasCol[r]) {
-                    const c2 = vasCol[r], FW = H.FW;
-                    for (let i = pxOff[r]; i < pxOff[r + 1]; i++) {
-                        const px = pxList[i], yy = (px / FW) | 0, xx = px - yy * FW;
-                        buf[px] = (((xx - yy) % 6) + 6) % 6 < 1 ? c2 : c;
-                    }
-                }
-                else if (stripe[r]) {
+                if (stripe[r]) {
                     const c2 = VEIL, FW = H.FW;
                     for (let i = pxOff[r]; i < pxOff[r + 1]; i++) {
                         const px = pxList[i], yy = (px / FW) | 0;
@@ -3444,7 +3403,7 @@
         /* 行军棋子：军制图总是显示；国家图放大到区域级才显示；单国视角只显示本国参与的战役；其他专题图不显示 */
         const milOn = layer === 'army' || ((layer === 'state' || layer === 'sys') && (map.zoomRel() >= 2.5 || focusP >= 0)), milFilter = focusP >= 0 ? cp => inFocus(cp.attacker, year) || inFocus(cp.defender, year) : null;
         if (milOn)
-            G.MilitaryMap?.draw(c, map, ks, year, H, (p, y) => { const lord = realmAt(p, y); return `rgb(${lord !== p ? vassalTint(H.polities[lord].color, p) : H.polities[p].color})`; }, milFilter);
+            G.MilitaryMap?.draw(c, map, ks, year, H, null, milFilter);
         else
             G.MilitaryMap?.draw(c, map, ks, year, H, null, () => false);
         drawPulses(c, map, ks);
@@ -3903,9 +3862,9 @@
                     }
                 }
             top.sort((a, b) => ownedN[b] - ownedN[a] || a - b); // 附庸也是独立的国家：单独列出
-            const swatch = p => { const L = realmAt(p, year); return L !== p ? vassalTint(H.polities[L].color, p) : H.polities[p].color; };
+            const swatch = p => H.polities[p].color;
             const shown = top.slice(0, legMore ? 8 : 6), totO = Math.max(1, top.reduce((n, p) => n + ownedN[p], 0)), mxO = Math.max(1, ...shown.map(p => ownedN[p])); // 条形图：各国疆域占天下的份额
-            h = '<div class="lg-rows">' + shown.map(p => `<span class="tl-pick lg-row${p === focusP ? ' on' : ''}" data-focus="${p}" title="${lg[p] !== undefined ? esc('附庸 · 奉' + polName(lg[p], year, Math.max(1, ownedN[lg[p]])) + '为宗主') : '单独看这个国家'} · 占当世诸国疆域 ${pct(ownedN[p], totO)}"><i style="background:rgb(${swatch(p)})"></i><b>${esc(polName(p, year, ownedN[p]))}${lg[p] !== undefined ? '<small>附庸</small>' : nV[p] ? `<small>${nV[p]} 附庸</small>` : ''}</b><span class="lg-bar"><s style="width:${(ownedN[p] / mxO * 100).toFixed(1)}%;background:rgb(${swatch(p)})"></s></span><u>${pct(ownedN[p], totO)}</u></span>`).join('') + '</div>' + `<span><i style="background:rgb(${FARMER})"></i>部族地带</span><em>当世 ${top.length} 国${vs ? `（其中 ${vs} 个附庸）` : ''} · <span style="display:inline-flex;align-items:center;gap:2px;white-space:nowrap">${G.MapIcons.svgCity('capital')}都城</span> · 附庸自成一国，与宗主同色系、以虚线相隔，国名下注明宗主 · 城邦与王国时代按实际治理由都城向外渐淡 · 红色斜纹为起义军</em>`;
+            h = '<div class="lg-rows">' + shown.map(p => `<span class="tl-pick lg-row${p === focusP ? ' on' : ''}" data-focus="${p}" title="${lg[p] !== undefined ? esc('附庸 · 奉' + polName(lg[p], year, Math.max(1, ownedN[lg[p]])) + '为宗主') : '单独看这个国家'} · 占当世诸国疆域 ${pct(ownedN[p], totO)}"><i style="background:rgb(${swatch(p)})"></i><b>${esc(polName(p, year, ownedN[p]))}${lg[p] !== undefined ? '<small>附庸</small>' : nV[p] ? `<small>${nV[p]} 附庸</small>` : ''}</b><span class="lg-bar"><s style="width:${(ownedN[p] / mxO * 100).toFixed(1)}%;background:rgb(${swatch(p)})"></s></span><u>${pct(ownedN[p], totO)}</u></span>`).join('') + '</div>' + `<span><i style="background:rgb(${FARMER})"></i>部族地带</span><em>当世 ${top.length} 国${vs ? `（其中 ${vs} 个附庸）` : ''} · <span style="display:inline-flex;align-items:center;gap:2px;white-space:nowrap">${G.MapIcons.svgCity('capital')}都城</span> · 各国沿用自己的国色，附庸与宗主以虚线相隔，国名下注明宗主 · 城邦与王国时代按实际治理由都城向外渐淡 · 红色斜纹为起义军</em>`;
         }
         else if (layer === 'sys') {
             if (!G.AdminSys || !sysTally)

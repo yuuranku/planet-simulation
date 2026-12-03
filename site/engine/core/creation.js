@@ -15,7 +15,8 @@
         const keys = ['seed', 'W', 'H', 'rules', 'radius', 'northPole', 'southPole', 'polarArea', 'flux', 'day', 'retro',
             'yearDays', 'tilt', 'moons', 'moonCount', 'plates', 'activity', 'land', 'cores', 'coreSpread', 'coast', 'interior',
             'structIdx', 'newWorld', 'tempBias', 'moisture', 'lakeFactor'];
-        return JSON.stringify([...keys.map(k => cfg[k]), cfg.rolls?.t || 0, cfg.rolls?.c || 0]);
+        // 气候规则 2 起才追加版本号，旧世界的键保持原样
+        return JSON.stringify([...keys.map(k => cfg[k]), cfg.rolls?.t || 0, cfg.rolls?.c || 0, ...(cfg.climateV >= 2 ? [cfg.climateV] : [])]);
     };
     C.TABLE = { country: 'countries', province: 'provinces', culture: 'cultures', language: 'languages', religion: 'religions' };
     C.LAYER_NAME = { terrain: '地形', country: '国家', province: '省份', culture: '文化', language: '语言', religion: '宗教', cities: '城市', roads: '陆路', waterways: '水路' };
@@ -90,7 +91,7 @@
         return {
             version: C.VERSION, coastV: C.COAST_V, id: C.newId(), name: name || '未命名世界', seed: seed | 0, W, H, radius: radius || 6400,
             terrain: new Float32Array(N).fill(oceanLevel), coastStrength: new Uint8Array(N).fill(255), reliefStrength: new Uint8Array(N).fill(255), layers,
-            countries: [], provinces: [], cultures: [], languages: [], religions: [], cities: [], roads: [],
+            countries: [], provinces: [], cultures: [], languages: [], religions: [], cities: [], roads: [], rivers: [],
             modes: { terrain: 'empty', country: 'empty', province: 'empty', culture: 'empty', language: 'empty', religion: 'empty', cities: 'empty', roads: 'empty', waterways: 'empty' },
             nextId: 1, created: Date.now(), updated: Date.now(), terrainRev: 0
         };
@@ -134,7 +135,7 @@
     // ---------- 配色与起名 ----------
     function hsl(h, s, l) { h = ((h % 360) + 360) % 360 / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
     C.hsl = hsl;
-    C.color = (k, kind) => { const L = { country: [0.5, 0.74], province: [0.38, 0.8], culture: [0.55, 0.66], language: [0.5, 0.7], religion: [0.6, 0.62] }[kind] || [0.5, 0.72]; return hsl(k * 137.508 + (kind === 'religion' ? 20 : kind === 'culture' ? 200 : 0), L[0], L[1]); };
+    C.color = (k, kind) => { if (kind === 'country') return G.Render.countryInk(k); const L = { province: [0.38, 0.8], culture: [0.55, 0.66], language: [0.5, 0.7], religion: [0.6, 0.62] }[kind] || [0.5, 0.72]; return hsl(k * 137.508 + (kind === 'religion' ? 20 : kind === 'culture' ? 200 : 0), L[0], L[1]); };
     const SYL = '安巴岑达厄法冈赫伊嘉喀岚玛纳欧帕奇若萨塔乌瓦西雅泽澜苍青云临洛溟璃翎曜昭衡渊梧桐蓟芮沧汐岱峦黎珂瑟琅邬楚荆陵弥罗诺丹夏伦图卡兰索维塞'.split('');
     const SUFFIX = {
         country: ['王国', '王国', '王国', '帝国', '公国', '联邦', '共和国', '汗国', '城邦'], province: ['州', '郡', '道', '府', '领', '邑', '州'],
@@ -2905,7 +2906,7 @@
         for (const k of C.LABELS)
             if (!doc.layers[k])
                 doc.layers[k] = new Int16Array(doc.W * doc.H).fill(-1);
-        for (const k of ['countries', 'provinces', 'cultures', 'languages', 'religions', 'cities', 'roads'])
+        for (const k of ['countries', 'provinces', 'cultures', 'languages', 'religions', 'cities', 'roads', 'rivers'])
             if (!Array.isArray(doc[k]))
                 doc[k] = [];
         return doc;
@@ -2949,6 +2950,10 @@
         for (const language of doc.languages)
             if (language.culture != null && !C.entity(doc, 'culture', language.culture))
                 throw new Error('语言关联的文明不存在');
+        if (doc.rivers !== undefined && G.Config?.validateRivers)
+            doc.rivers = G.Config.validateRivers(doc.rivers);
+        if (doc.rivers && G.Hydro)
+            doc.rivers = G.Hydro.uniqueRiverEdits(doc.rivers);
         const validCoords = pts => Array.isArray(pts) && pts.length >= 4 && pts.length % 2 === 0 &&
             pts.every((v, i) => Number.isFinite(v) && (i % 2 ? v >= 0 && v < doc.H : Number.isSafeInteger(Math.floor(v * 2))));
         for (const road of doc.roads) {
@@ -2967,6 +2972,9 @@
         // 地形发生变化时，旧世界自动导入的人文数据是派生结果，必须重新推演；玩家亲自设置的图层仍作为约束。
         const set = (k) => opt.selected ? opt.selected.has(k) : opt.current || (doc.modes[k] && doc.modes[k] !== 'empty' && !(opt.recomputeAutoHuman && doc.modes[k] === 'auto'));
         const out = { version: C.VERSION, W: doc.W, H: doc.H, seed: doc.seed, modes: Object.assign({}, doc.modes), layers: {} };
+        // 手绘河流（全图比例坐标）：随“当前地图”一起交给推演，水系按它重算
+        if (opt.current)
+            out.riverEdits = JSON.parse(JSON.stringify(doc.rivers || []));
         if (opt.current) {
             if (doc.currentLakes)
                 out.outlineLakes = doc.currentLakes;

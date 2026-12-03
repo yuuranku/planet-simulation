@@ -1125,7 +1125,25 @@
       for (const m of F.moats) (m.water ? out.moatWater : out.moatDry).push({ p: line2(m.pts, m.closed !== false), w: m.w });
       for (const w of F.walls) {
         const p = line2(w.pts, w.closed);
-        out.walls.push({ p, w: w.w, kind: w.kind });
+        let visible = p;
+        if (w.openings?.length) {
+          visible = new Path2D();
+          visible.moveTo(w.pts[0], w.pts[1]);
+          for (let i = 2; i < w.pts.length; i += 2) {
+            const ax = w.pts[i-2], ay = w.pts[i-1], x = w.pts[i], y = w.pts[i+1];
+            const dx = x-ax, dy = y-ay, length = Math.hypot(dx,dy);
+            const openings = w.openings.filter(g => g.edge === i/2-1)
+              .map(g => ({at: ((g.x-ax)*dx+(g.y-ay)*dy)/length, half:g.width/2}))
+              .sort((a,b) => a.at-b.at);
+            for(const g of openings) {
+              const left=Math.max(0,g.at-g.half)/length, right=Math.min(length,g.at+g.half)/length;
+              visible.lineTo(ax+dx*left,ay+dy*left);
+              visible.moveTo(ax+dx*right,ay+dy*right);
+            }
+            visible.lineTo(x,y);
+          }
+        }
+        out.walls.push({ p: visible, w: w.w, kind: w.kind, open: visible !== p });
         if (w.seatPerimeter) {
           const h = sk.half * 2;
           out.publicStreetArea = new Path2D();
@@ -1741,15 +1759,24 @@
         c.save();
         c.clip(FT.publicStreetArea, "evenodd");
       }
-      for (const outline2 of [true, false]) for (const road of P2.roadBands) {
-        const min = road.rural ? 2 * px : minW[road.cls];
-        if (!min) continue;
-        c.lineWidth = Math.max(road.w, min);
-        if (outline2) {
-          c.strokeStyle = road.rural ? "rgba(150,128,90,.9)" : "rgba(132,112,80,.85)";
-          c.lineWidth += road.rural ? 1.2 * px : Math.max(1.4 * px, road.w * 0.18);
-        } else c.strokeStyle = road.rural ? "#e2d3ae" : road.cls === 0 ? "#efe4c8" : "#e9ddbf";
-        c.stroke(road.path);
+      for (const outline2 of [true, false]) {
+        // 接街铺面覆盖路缘，再由街面盖住接头末端，门口与大路之间不留横线。
+        if (!outline2 && !far) {
+          for (const id of ids) {
+            const art = this.blocks.get(id)?.civicArt;
+            if (art?.streetMouths) TownCivicArt.entrance(c, art, s, this.culture);
+          }
+        }
+        for (const road of P2.roadBands) {
+          const min = road.rural ? 2 * px : minW[road.cls];
+          if (!min) continue;
+          c.lineWidth = Math.max(road.w, min);
+          if (outline2) {
+            c.strokeStyle = road.rural ? "rgba(150,128,90,.9)" : "rgba(132,112,80,.85)";
+            c.lineWidth += road.rural ? 1.2 * px : Math.max(1.4 * px, road.w * 0.18);
+          } else c.strokeStyle = road.rural ? "#e2d3ae" : road.cls === 0 ? "#efe4c8" : "#e9ddbf";
+          c.stroke(road.path);
+        }
       }
       if (FT?.publicStreetArea) c.restore();
       c.strokeStyle = "#d4c99f";
@@ -1952,6 +1979,8 @@
         const east = this.culture === "east", mid = this.culture === "mideast";
         const { stone, dark, top } = this.fortInk.wall;
         for (const w of FT.walls) {
+          const lineCap = c.lineCap;
+          if (w.open) c.lineCap = "butt";
           const ww = Math.max(w.w, 2.2 * px), pal2 = w.kind === "palace";
           c.lineJoin = "miter";
           c.strokeStyle = "rgba(40,34,26,.35)";
@@ -1979,6 +2008,7 @@
             }
           }
           c.lineJoin = "round";
+          c.lineCap = lineCap;
         }
         if (s > 0.38) {
           c.fillStyle = top;
@@ -3286,7 +3316,7 @@
     }
     return worker;
   }
-  var BUILD = "160-original-road-style";
+  var BUILD = "1641-courtyard-links";
   function onWorker(m) {
     if (m.job !== job) return;
     if (m.type === "error") {

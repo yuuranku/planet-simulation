@@ -13,6 +13,8 @@
     const LEVELS = ['world', 'region', 'local', 'detail'];
     const AREA_MAJOR = { plain: 900, plateau: 450, basin: 40 }; // 全图即显示的大片地貌（半格数）
     const PHONE_W = w => w < 600;
+    const touchDisplay = G.AtlasViewport.android || matchMedia('(hover: none), (pointer: coarse)').matches;
+    const compactRaster = width => touchDisplay || width < 700;
     const cityIconBox = (x, y, r, port) => [x - r - 1, y - r - 1, x + r + 1, y + r + 1 + (port ? 10 : 0)];
     const levelOf = ratio => ratio < 2.5 ? 0 : ratio < 7 ? 1 : ratio < 18 ? 2 : 3;
     const routeVisible = (imp, lv, mode) => { const rank = { trunk: 0, regional: 1, local: 2 }[imp]; const min = mode === 'sea' ? rank : mode === 'rail' ? rank + 1 : Math.max(1, rank); return min <= lv; };
@@ -115,6 +117,11 @@
     }
     MP.newPath = function () { return SPath ? new SPath(this.W, this.H) : new Path2D(); };
     MP.setData = function (d) {
+        this.previousOverview?.img.close?.();
+        this.previousOverview = null;
+        for (const canvas of this.overviewPreviews?.values() || []) canvas.width = canvas.height = 0;
+        this.overviewPreviews = new Map();
+        this.waitingOverview = false;
         this.d = d;
         this.W = d.W;
         this.H = d.H;
@@ -248,13 +255,14 @@
         if (cache[key])
             return cache[key];
         const data = draft?.source || this.d;
-        const { pts, offs, tiers } = data.rivers, qth = data.qth;
+        const { pts, offs, tiers, widths } = data.rivers, qth = data.qth;
+        const measured = new Map();
         const np = () => this.newPath(), mk = () => ({ cls: [np(), np(), np(), np(), np()], dry: np() });
         const byTier = [mk(), mk(), mk(), mk()], all = mk();
         const clsOf = q => { const r = q / qth; return r < 3 ? 0 : r < 10 ? 1 : r < 40 ? 2 : r < 150 ? 3 : 4; };
         for (let r = 0; r < offs.length - 1; r++) {
             const T = byTier[tiers ? Math.min(3, tiers[r]) : 3];
-            let prevC = -1, prevDry = false;
+            let prevC = -1, prevDry = false, prevMetres = 0;
             for (let k = offs[r]; k < offs[r + 1]; k++) {
                 const x = pts[k * 7], y = pts[k * 7 + 1], qa = pts[k * 7 + 2], q = season == null ? qa : pts[k * 7 + 3 + season];
                 const c = clsOf(season == null ? qa : Math.max(q, qth * 0.5)), isDry = season != null && q < qa * 0.25;
@@ -266,17 +274,33 @@
                     continue;
                 }
                 const px = pts[(k - 1) * 7], py = pts[(k - 1) * 7 + 1];
+                const metres = widths?.[k - 1] || 0;
+                if (metres) {
+                    let path = measured.get(metres);
+                    if (!path) measured.set(metres, path = np());
+                    if (metres !== prevMetres) path.moveTo(px, py);
+                    path.lineTo(x, y);
+                    prevMetres = metres;
+                    continue;
+                }
                 for (const S of [T, all]) {
                     const target = isDry ? S.dry : S.cls[c];
-                    if (c !== prevC || isDry !== prevDry)
+                    if (prevMetres || c !== prevC || isDry !== prevDry)
                         target.moveTo(px, py);
                     target.lineTo(x, y);
                 }
                 prevC = c;
                 prevDry = isDry;
+                prevMetres = 0;
             }
         }
-        return (cache[key] = { cls: all.cls, dry: all.dry, byTier });
+        return (cache[key] = { cls: all.cls, dry: all.dry, byTier, measured });
+    };
+    MP.strokeMeasuredRivers = function (ctx, rivers, scale, factor = 1, visiblePath = path => path) {
+        for (const [metres, path] of rivers.measured) {
+            ctx.lineWidth = G.Hydro.riverWidthPixels(metres, this.kmPerGrid * 1000 / scale) * factor / scale;
+            ctx.stroke(visiblePath(path));
+        }
     };
     // ---------- 视图 ----------
     // 改尺寸会清空画布：先把上一帧拷下来、立刻贴回新画布，新的一帧算好前也不会露出黑底。
@@ -449,7 +473,7 @@
     MP.rasterTopic = function () {
         return G.Studio?.territoryDraft ? 'terrain' : this.app.topic();
     };
-    MP.rasterKey = function () { const a = this.app, x = a.aux; return JSON.stringify([this.gen || 0, this.rasterTopic(), a.season, x.elev, x.depth, x.lakes, x.snow, x.frost, x.landform, x.coast, x.nominal, x.style, !!x.gray, !!this.surfaceEnabled, G.Studio?.terrainPreview?.key, a.topic() === 'compo' ? [x.hum, x.humA, !!a.djRoot] : 0]); };
+    MP.rasterKey = function () { const a = this.app, x = a.aux; return JSON.stringify([this.gen || 0, this.rasterTopic(), a.tab === 'season' && (this.rasterTopic() !== 'scurrent' || x.snow) ? a.season : 0, x.elev, x.depth, x.lakes, x.snow, x.frost, x.landform, x.coast, x.nominal, G.Render.analyticalTopics.has(this.rasterTopic()) ? 'thematic' : x.style, !!x.gray, !!this.surfaceEnabled, G.Studio?.terrainPreview?.key, a.topic() === 'compo' ? [x.hum, x.humA, !!a.djRoot] : 0]); };
     MP.setSurfaceMaskEnabled = function (enabled, refresh = true) {
         enabled = !!enabled;
         if (this.surfaceEnabled === enabled)
@@ -473,12 +497,41 @@
             this.draw();
         }
     };
+    // Fit the global sheet to the screen. At regional scales spend the same pixels on the visible ground.
+    MP.overviewLayout = function () {
+        const phone = compactRaster(this.vw), cap = phone ? 1536 : 3072;
+        const native = this.view.s * this.dpr, worldPixels = this.W * native;
+        const base = Math.min(cap, Math.max(512, Math.ceil(this.W * this.fitScale() * this.dpr / 64) * 64));
+        if (worldPixels <= Math.min(cap, base * 1.2)) {
+            const w = Math.min(cap, Math.max(384, Math.ceil(worldPixels / 32) * 32));
+            return { base: Math.max(base, w), first: { w, h: w / 2, x0: 0, y0: 0, s: this.W / w } };
+        }
+        const v = this.view, x0 = -v.x / v.s, y0 = Math.max(0, -v.y / v.s);
+        const worldW = Math.min(this.W, this.vw / v.s), worldH = Math.max(1, Math.min(this.H, (this.vh - v.y) / v.s) - y0);
+        const density = Math.min(native, Math.sqrt((phone ? 1600000 : 3800000) / (worldW * worldH)));
+        return { base, first: { w: Math.ceil(worldW * density), h: Math.ceil(worldH * density),
+            x0, y0, s: 1 / density, clipped: true } };
+    };
+    MP.retainPreview = function (key, image) {
+        const cache = this.overviewPreviews, budget = (compactRaster(this.vw) ? 12 : 40) * 1024 * 1024;
+        cache.delete(key);
+        cache.set(key, image);
+        let bytes = 0;
+        for (const item of cache.values()) bytes += item.width * item.height * 4;
+        while (bytes > budget && cache.size > 1) {
+            const oldest = cache.keys().next().value, item = cache.get(oldest);
+            bytes -= item.width * item.height * 4;
+            cache.delete(oldest);
+            item.width = item.height = 0;
+        }
+    };
     MP.refreshRaster = function () {
         if (!this.d)
             return;
         const key = this.rasterKey();
         if (key !== this.texKey) {
             this.texKey = key;
+            this.waitingOverview = false;
             if (this.tiles) {
                 for (const o of this.tiles.values()) {
                     o.img.close && o.img.close();
@@ -489,28 +542,107 @@
             this.cancelTiles();
             if (this.textureRequest)
                 this.app.cancelRender(this.textureRequest);
-            const request = this.app.render({ w: 2048, h: 1024, pad: 1, surfaceMask: this.surfaceEnabled, terrainKey: G.Studio?.terrainPreview?.key, x0: 0, y0: 0, s: this.W / 2048, topic: this.rasterTopic(), season: this.app.season, aux: this.app.auxObj() });
+            this.textureRequest = null;
+            const reuse = !this.surfaceEnabled && !G.Studio?.isOpen && !G.Studio?.terrainPreview && !this.app.aux.gray;
+            if (!reuse && this.previousOverview) {
+              this.previousOverview.img.close?.();
+              this.previousOverview = null;
+            }
+            const layout = this.overviewLayout(), first = layout.first;
+            this.fullOverviewWidth = reuse ? layout.base : 2048;
+            const previews = this.overviewPreviews;
+            let cached = reuse && previews.get(key);
+            if (cached && (cached.region.s > first.s * 1.04 || (cached.region.clipped &&
+                (!first.clipped || Math.abs(cached.region.x0 - first.x0) > first.s || Math.abs(cached.region.y0 - first.y0) > first.s
+                    || cached.width < first.w || cached.height < first.h)))) {
+                previews.delete(key);
+                cached = null;
+            }
+            const install = img => {
+              if (this.tex && this.tex !== img) {
+                if (reuse && this.overviewReusable) {
+                  this.previousOverview?.img.close?.();
+                  this.previousOverview = { key: this.texDataKey, img: this.tex };
+                } else {
+                  this.tex.close?.();
+                  this.tex.surfaceMask?.close?.();
+                }
+              }
+              this.tex = img;
+              this.texDataKey = key;
+              this.waitingOverview = false;
+              this.overviewReusable = reuse;
+              this.draw();
+              G.Studio?.onMapDraw?.();
+              this.app.onTexture?.(img, key);
+            };
+            if (reuse && this.previousOverview?.key === key) {
+              const img = this.previousOverview.img;
+              this.previousOverview = null;
+              install(img);
+              if ((first.clipped ? cached : img.width >= layout.base * .96)) {
+                  this.updateTiles();
+                  return;
+              }
+            }
+            // A rapid A → B → A switch can return before B's overview arrives.
+            if (reuse && this.tex && this.texDataKey === key && (first.clipped ? cached : this.tex.width >= layout.base * .96)) {
+              this.draw();
+              this.updateTiles();
+              return;
+            }
+            if (cached) {
+                previews.delete(key);
+                previews.set(key, cached);
+                this.draw();
+            }
+            this.waitingOverview = reuse && !cached;
+            const width = this.fullOverviewWidth;
+            const opts = { w: width, h: width / 2, pad: 1, surfaceMask: this.surfaceEnabled, terrainKey: G.Studio?.terrainPreview?.key,
+                x0: 0, y0: 0, s: this.W / width, topic: this.rasterTopic(), season: this.app.season, aux: this.app.auxObj() };
+            const receive = frame => {
+                if (this.texKey !== key || this.textureRequest !== request.renderId)
+                    return;
+                const canvas = document.createElement('canvas');
+                canvas.width = frame.w;
+                canvas.height = frame.h;
+                canvas.getContext('2d').putImageData(new ImageData(frame.buf, frame.w, frame.h), 0, 0);
+                if (frame.preview) {
+                    canvas.region = first;
+                    this.retainPreview(key, canvas);
+                    this.waitingOverview = false;
+                    this.draw();
+                    this.updateTiles();
+                } else {
+                    install(canvas);
+                }
+            };
+            if (reuse) {
+                opts.overview = true;
+                opts.firstFrame = cached ? null : first;
+                opts.terrainBudget = (compactRaster(this.vw) ? 18 : 40) * 1024 * 1024;
+                opts.firstOnly = this.texDataKey === key && this.tex?.width === width;
+            }
+            const request = this.app.render(opts, reuse ? receive : undefined);
             this.textureRequest = request.renderId;
             const done = () => { if (this.textureRequest === request.renderId)
                 this.textureRequest = null; };
             request.then(img => {
+                const current = this.textureRequest === request.renderId && this.texKey === key;
                 done();
-                if (this.texKey !== key) {
+                if (reuse) return;
+                if (!current) {
                     img.close?.();
                     img.surfaceMask?.close?.();
                     return;
                 }
-                if (this.tex && this.tex !== img)
-                    this.tex.close?.();
-                this.tex = img;
-                this.texDataKey = key;
-                this.draw();
-                G.Studio?.onMapDraw?.();
-                this.app.onTexture && this.app.onTexture(img, key);
+                install(img);
             }, error => {
+                const current = this.textureRequest === request.renderId;
                 done();
-                if (error.name !== 'AbortError') {
-                    if (this.texKey === key)
+                if (current && error.name !== 'AbortError') {
+                    this.waitingOverview = false;
+                    if (this.texKey === key && !previews.has(key))
                         this.texKey = '';
                     console.warn(error);
                 }
@@ -522,7 +654,7 @@
     const TILE = 256;
     MP.tileZoom = function () {
         const need = this.view.s * this.dpr * this.W / 2048;
-        if (need <= 1.05)
+        if (this.view.s * this.dpr * this.W <= (this.fullOverviewWidth || 2048) * 1.05)
             return 0;
         return Math.max(1, Math.min(7, Math.ceil(Math.log2(need) - 0.05)));
     };
@@ -548,7 +680,7 @@
         this.inflight.clear();
     };
     MP.updateTiles = function () {
-        if (!this.d || !this.texKey)
+        if (!this.d || !this.texKey || this.waitingOverview)
             return;
         this.tiles ||= new Map();
         this.inflight ||= new Map();
@@ -571,13 +703,15 @@
                 continue;
             const { g, span, nx } = this.tileGeom(t.z);
             const canvas = () => { const cv = document.createElement('canvas'); cv.width = cv.height = TILE; return cv; };
-            const tile = { img: canvas(), mask: this.surfaceEnabled ? canvas() : null, t: null };
+            const nativeBands = this.rasterTopic() === 'soil' && !this.surfaceEnabled;
+            const tile = { img: canvas(), mask: this.surfaceEnabled ? canvas() : null, t: null, nativeBands, rows: 0 };
             const color = tile.img.getContext('2d'), mask = tile.mask?.getContext('2d');
             const onPixels = m => {
                 const y = m.y || 0, rows = m.h || TILE;
                 color.putImageData(new ImageData(new Uint8ClampedArray(m.buf.buffer || m.buf), TILE, rows), 0, y);
                 if (m.mask)
                     mask.putImageData(new ImageData(new Uint8ClampedArray(m.mask.buffer || m.mask), TILE, rows), 0, y);
+                tile.rows = Math.max(tile.rows, y + rows);
                 tile.t ??= performance.now();
                 const v = this.view, width = span * v.s, first = Math.floor(-v.x / width);
                 const tx = first + ((t.txm - first) % nx + nx) % nx;
@@ -586,7 +720,7 @@
             };
             const job = this.app.render({ w: TILE, h: TILE, pad: 1, surfaceMask: this.surfaceEnabled,
                 terrainKey: G.Studio?.terrainPreview?.key, x0: t.txm * span, y0: t.ty * span, s: g,
-                topic: this.rasterTopic(), season: this.app.season, aux: this.app.auxObj(), strips: 1 }, onPixels);
+                topic: this.rasterTopic(), season: this.app.season, aux: this.app.auxObj(), strips: 1, nativeBands }, onPixels);
             tile.id = job.renderId;
             this.inflight.set(key, tile);
             job.then(() => {
@@ -594,7 +728,8 @@
                     return;
                 this.inflight.delete(key);
                 this.tiles.set(key, tile);
-                if (this.tiles.size > 260)
+                const tileLimit = compactRaster(this.vw) ? (this.surfaceEnabled ? 40 : 80) : 260;
+                if (this.tiles.size > tileLimit)
                     this.tiles.delete(this.tiles.keys().next().value);
                 this.pump();
             }, error => {
@@ -619,8 +754,8 @@
             const { span } = this.tileGeom(z), x = v.x + t.tx * span * s, y = v.y + t.ty * span * s, sz = span * s;
             const key = this.tileKey(z, t.txm, t.ty);
             const own = this.tiles.get(key) || this.inflight.get(key);
-            const alpha = own?.t != null ? Math.min(1, (now - own.t) / 180) : 0;
-            if (alpha < 1) { // 先用已缓存的上级瓦片裁切占位
+            const alpha = own?.t == null ? 0 : own.nativeBands ? 1 : Math.min(1, (now - own.t) / 180);
+            if (alpha < 1 || own?.nativeBands && own.rows < TILE) { // 先用已缓存的上级瓦片裁切占位
                 for (let pz = z - 1; pz >= 1; pz--) {
                     const f = Math.pow(2, z - pz), ptx = Math.floor(t.txm / f), pty = Math.floor(t.ty / f), p = this.tiles.get(this.tileKey(pz, ptx, pty));
                     if (!p)
@@ -645,6 +780,12 @@
                     c.globalCompositeOperation = 'lighter';
                     c.drawImage(own.mask, x, y, sz + 0.5, sz + 0.5);
                     c.restore();
+                }
+                else if (own.nativeBands && !surface) {
+                    // Adjacent tiles share an integer device-pixel edge. Draw only the native rows received.
+                    const left = Math.round(x * dpr) / dpr, top = Math.round(y * dpr) / dpr;
+                    const width = Math.round((x + sz) * dpr) / dpr - left, height = Math.round((y + sz) * dpr) / dpr - top;
+                    c.drawImage(own.img, 0, 0, TILE, own.rows, left, top, width, height * own.rows / TILE);
                 }
                 else if (!surface) {
                     if (alpha < 1) {
@@ -700,7 +841,7 @@
             main.drawImage(this.vcv, 0, 0);
             main.filter = 'none';
         }
-        this.drawDecor(main, this.app.aux.style || 'default');
+        if (!G.Render.analyticalTopics.has(this.app.topic())) this.drawDecor(main, this.app.aux.style || 'default');
     };
     MP.copies = function () { const v = this.view, W = this.W * v.s, out = []; if (!(W > 0) || !isFinite(v.x))
         return [0]; const k0 = Math.floor(-v.x / W), k1 = Math.floor((this.vw - v.x) / W); for (let k = k0; k <= k1; k++)
@@ -751,8 +892,10 @@
     MP.render = function () {
         let c = this.ctx;
         const dpr = this.dpr, v = this.view, mainCtx = this.ctx;
-        const VS = VSTYLE[this.app.aux.style] || VSTYLE.default;
+        const VS = G.Render.analyticalTopics.has(this.app.topic()) ? VSTYLE.default : VSTYLE[this.app.aux.style] || VSTYLE.default;
         FONT = VS.font || SERIF;
+        // Keep the last complete screen until the selected topic has its own pixels.
+        if (this.waitingOverview && (this.tex || this.overviewPreviews?.size)) return;
         const frameKey = this.frameKey();
         if (this.d && this.baseKey === frameKey) {
             this.presentFrame(this.copies(), VS, true);
@@ -779,11 +922,21 @@
             this.motionFrame = false;
         c.imageSmoothingEnabled = true;
         c.imageSmoothingQuality = moving ? 'low' : 'high';
-        if (this.tex)
+        const editing = this.surfaceEnabled || G.Studio?.isOpen || this.app.aux.gray;
+        const first = this.overviewPreviews?.get(this.texKey);
+        const overview = this.texDataKey === this.texKey || editing ? this.tex : first?.region.clipped ? null : first;
+        if (overview)
             for (const k of ks) {
                 c.setTransform(dpr, 0, 0, dpr, 0, 0);
-                c.drawImage(this.tex, v.x + k * W * s, v.y, W * s, H * s);
+                c.drawImage(overview, v.x + k * W * s, v.y, W * s, H * s);
             }
+        if (!editing && first?.region.clipped && (this.texDataKey !== this.texKey || W * s * dpr > this.tex.width * 1.05)) {
+            const { x0, y0, s: step } = first.region, span = first.width * step;
+            const start = Math.ceil((-v.x / s - x0 - span) / W), end = Math.floor(((this.vw - v.x) / s - x0) / W);
+            c.setTransform(dpr, 0, 0, dpr, 0, 0);
+            for (let k = start; k <= end; k++)
+                c.drawImage(first, v.x + (x0 + k * W) * s, v.y + y0 * s, span * s, first.height * step * s);
+        }
         this.drawTiles(c, ks);
         if (this.surfaceEnabled)
             this.renderSurfaceMask(ks, moving);
@@ -817,7 +970,7 @@
         c.lineCap = 'round';
         const POL = !!VS.political; // 政区图：不画陆地等高线，始终显示国界与经纬网
         const draftGeo = this.draftGeography(), smallLakes = draftGeo?.smallLakes || this.paths.smallLakes;
-        if (aux.coast && !POL && topic !== 'compo')
+        if (aux.coast && !POL && topic !== 'compo' && !G.Render.analyticalTopics.has(topic))
             each(() => {
                 c.strokeStyle = VS.coast || 'rgba(110,150,185,.3)';
                 c.lineWidth = 0.7 * px;
@@ -874,6 +1027,8 @@
                         c.setLineDash([]);
                     }
                 }
+                c.strokeStyle = compo ? '#4d7590' : (VSTYLE[this.app.aux.style] || VSTYLE.default).river || '#4b8fc6';
+                this.strokeMeasuredRivers(c, rp, s, 1, V);
             });
         }
         // 边界（矢量）：省界 < 名义宣称 < 部族边疆 < 国界
@@ -1035,15 +1190,17 @@
             this.drawPlateMarks(ks);
         }
         if (tab === 'season') {
-            const weather = draftGeo?.source || this.d, isobars = (draftGeo || this.paths).isobars[app.season];
-            if (app.sx.pressure && isobars)
+            const weather = draftGeo?.source || this.d;
+            const pressure = topic !== 'scurrent' && app.sx.pressure;
+            const isobars = pressure && (draftGeo || this.paths).isobars[app.season];
+            if (isobars)
                 each(() => { c.strokeStyle = 'rgba(90,100,120,.5)'; c.lineWidth = 0.9 * px; c.stroke(V(isobars)); });
-            if (app.sx.currents && weather.currents)
-                this.drawArrows(weather.currents, 5, ks, true);
-            if (app.sx.wind && weather.winds)
-                this.drawArrows(weather.winds[app.season], 4, ks, false);
-            if (app.sx.pressure)
-                this.drawPressureMarks(weather.isobars?.[app.season]?.ext, ks);
+            if (topic === 'scurrent' && app.sx.currents)
+                MapView.drawCurrentPaths(c, this, weather.currents);
+            if (topic !== 'scurrent' && app.sx.wind && weather.winds)
+                MapView.drawWindArrows(c, this, ks, weather.winds[app.season], weather.weatherGridWidth);
+            if (pressure)
+                MapView.drawPressureMarks(c, this, weather.isobars?.[app.season]?.ext, ks);
         }
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
         if (aux.grid || POL)
@@ -1115,49 +1272,208 @@
             }
         }
     };
-    MP.drawArrows = function (arr, stride, ks, current) {
-        const c = this.ctx, v = this.view, s = v.s;
-        const minPx = current ? 40 : 46, lat = current ? 32 : 28, off = current ? 4.5 : 3.5;
-        const step = Math.max(1, Math.ceil(minPx / (s * lat))), f = this.W / 544;
-        c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-        for (let i = 0; i < arr.length; i += stride) {
-            const gx = arr[i], gy = arr[i + 1], u = arr[i + 2], w = arr[i + 3];
-            const ix = Math.round((gx / f - off) / (lat / 4)), iy = Math.round((gy / f - off) / (lat / 4));
-            if (step > 1 && (ix % step || iy % step))
-                continue;
-            const sp = Math.hypot(u, w);
-            if (sp < 0.3)
-                continue;
-            for (const k of ks) {
-                const sx = v.x + (gx + k * this.W) * s, sy = v.y + gy * s;
-                if (sx < -20 || sy < -20 || sx > this.vw + 20 || sy > this.vh + 20)
-                    continue;
-                const L = current ? 13 : Math.min(22, 5 + sp * 1.6), dx = u / sp, dy = -w / sp;
-                const x1 = sx + dx * L / 2, y1 = sy + dy * L / 2;
-                c.strokeStyle = current ? (arr[i + 4] > 0.3 ? '#d9534f' : arr[i + 4] < -0.3 ? '#2f7fc1' : '#7a8a96') : 'rgba(55,70,90,.72)';
-                c.lineWidth = current ? 1.8 : 1.2;
-                c.beginPath();
-                c.moveTo(sx - dx * L / 2, sy - dy * L / 2);
-                c.lineTo(x1, y1);
-                c.moveTo(x1, y1);
-                c.lineTo(x1 - dx * 5 - dy * 3, y1 - dy * 5 + dx * 3);
-                c.moveTo(x1, y1);
-                c.lineTo(x1 - dx * 5 + dy * 3, y1 - dy * 5 - dx * 3);
-                c.stroke();
+    const currentPaths = new WeakMap();
+    function currentCurves(data) {
+        if (currentPaths.has(data)) return currentPaths.get(data);
+        const { xy, anomaly, offsets, tier, lane, smooth, speed } = data;
+        const threshold = G.Render.CURRENT_INK.threshold;
+        const kindOf = value => value > threshold ? 1 : value < -threshold ? 2 : 0;
+        const lengths = new Float64Array(anomaly.length), lines = [];
+        for (let i = 0; i < tier.length; i++) {
+            const start = offsets[i], end = offsets[i + 1];
+            if (end - start < 2) continue;
+            let x = xy[start * 2], y = xy[start * 2 + 1], x0 = x, x1 = x, y0 = y, y1 = y;
+            const paths = [null, null, null], runs = [];
+            let run, points = [];
+            function finishStroke() {
+                if (points.length < 2) return;
+                const p = paths[run.kind] || (paths[run.kind] = new Path2D());
+                p.moveTo(points[0][0], points[0][1]);
+                for (let h = 1; h < points.length - 1; h++) {
+                    const node = points[h], next = points[h + 1];
+                    if (points[h - 1][2] && node[2] && next[2])
+                        p.quadraticCurveTo(node[0], node[1], (node[0] + next[0]) / 2, (node[1] + next[1]) / 2);
+                    else p.lineTo(node[0], node[1]);
+                }
+                const last = points[points.length - 1];
+                p.lineTo(last[0], last[1]);
+            }
+            for (let j = start + 1; j < end; j++) {
+                const nx = xy[j * 2], ny = xy[j * 2 + 1], dx = nx - x, dy = ny - y;
+                const segment = Math.hypot(dx, dy);
+                lengths[j] = lengths[j - 1] + segment;
+                x0 = Math.min(x0, nx); x1 = Math.max(x1, nx);
+                y0 = Math.min(y0, ny); y1 = Math.max(y1, ny);
+                const a = anomaly[j - 1], b = anomaly[j];
+                let prev = 0;
+                const append = t => {
+                    const kind = kindOf(a + (b - a) * (prev + t) * 0.5);
+                    if (kind !== run?.kind) {
+                        finishStroke();
+                        points = [[x + dx * prev, y + dy * prev, smooth[j - 1]]];
+                        run = { kind, from: j, d0: lengths[j - 1] + segment * prev };
+                        runs.push(run);
+                    }
+                    points.push([x + dx * t, y + dy * t, smooth[j - 1] && smooth[j]]);
+                    run.to = j;
+                    run.d1 = lengths[j - 1] + segment * t;
+                    prev = t;
+                };
+                if (kindOf(a) !== kindOf(b)) {
+                    for (const limit of (b > a ? [-threshold, threshold] : [threshold, -threshold])) {
+                        const t = (limit - a) / (b - a);
+                        if (t > 0 && t < 1) append(t);
+                    }
+                }
+                append(1);
+                x = nx; y = ny;
+            }
+            finishStroke();
+            lines.push({ tier: tier[i], strand: lane[i], speed: speed[i], runs, paths, x0, x1, y0, y1 });
+        }
+        lines.sort((a, b) => b.tier - a.tier || b.strand - a.strand);
+        const cached = { lines, lengths };
+        currentPaths.set(data, cached);
+        return cached;
+    }
+    MapView.drawCurrentPaths = function (ctx, map, data) {
+        if (!data?.tier?.length) return;
+        const { W, vw, vh, dpr, view } = map, s = view.s, worldPixels = W * s;
+        if (!(worldPixels > 0)) return;
+        const inks = G.Render.CURRENT_INK, colors = [inks.neutral, inks.warm, inks.cold];
+        const { lines, lengths } = currentCurves(data), { xy } = data;
+        const level = worldPixels >= 2700 ? 2 : worldPixels >= 1250 ? 1 : 0;
+        const scale = Math.max(.87, Math.min(1.45, (worldPixels / 1150) ** .16));
+        const widths = [2.35 * scale, 1.55 * scale, 1.0 * scale];
+        const left = (-9 - view.x) / s, right = (vw + 9 - view.x) / s;
+        const top = (-9 - view.y) / s, bottom = (vh + 9 - view.y) / s;
+        const heads = Array(9), alpha = ctx.globalAlpha;
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.lineJoin = ctx.lineCap = 'round';
+        for (const line of lines) {
+            const { tier, strand, paths } = line;
+            if (tier > level || (strand && worldPixels < 505) || line.y1 < top || line.y0 > bottom) continue;
+            const coloredMin = tier ? 28 : 20, coloredGap = tier ? 110 : 95, coloredHead = tier ? 7.8 : 10.1;
+            const first = Math.ceil((left - line.x1) / W), last = Math.floor((right - line.x0) / W);
+            for (let k = first; k <= last; k++) {
+                const tx = view.x + k * worldPixels;
+                ctx.setTransform(dpr * s, 0, 0, dpr * s, dpr * tx, dpr * view.y);
+                for (let kind = 0; kind < 3; kind++) {
+                    const path = paths[kind];
+                    if (!path) continue;
+                    if (strand && !kind) continue;
+                    const speedWeight = Math.max(.80, Math.min(1.24, .79 + .55 * line.speed));
+                    const width = widths[tier] * (strand ? .44 : kind ? speedWeight : .52);
+                    ctx.globalAlpha = alpha * (strand ? .79 : kind ? 1 : .45);
+                    if (!strand && kind) {
+                        ctx.strokeStyle = 'rgba(255,252,243,.83)';
+                        ctx.lineWidth = (width + 1.10 * scale) / s;
+                        ctx.stroke(path);
+                    }
+                    ctx.strokeStyle = colors[kind];
+                    ctx.lineWidth = width / s;
+                    ctx.stroke(path);
+                }
+                if (strand) continue;
+                // One set of arrowheads describes the entire bundle. Anchor them to
+                // warm/cold stretches so a short boundary current still shows its direction.
+                for (const run of line.runs) {
+                    const kind = run.kind, distance = run.d1 - run.d0, pixels = distance * s;
+                    if (pixels < (kind ? coloredMin : 64) * scale) continue;
+                    const gap = (kind ? coloredGap : 136) * scale;
+                    const count = Math.max(1, Math.floor(pixels / gap));
+                    const step = distance / count, phase = run.d0 + step * .55;
+                    for (let j = run.from; j <= run.to; j++) {
+                        const x = xy[2 * j - 2], y = xy[2 * j - 1], nx = xy[2 * j], ny = xy[2 * j + 1];
+                        if (Math.max(x, nx) + k * W < left || Math.min(x, nx) + k * W > right ||
+                            Math.max(y, ny) < top || Math.min(y, ny) > bottom) continue;
+                        const d0 = lengths[j - 1], d1 = lengths[j], seg = d1 - d0;
+                        if (seg <= 0) continue;
+                        const dx = (nx - x) / seg, dy = (ny - y) / seg;
+                        const firstHead = Math.max(0, Math.ceil((d0 - phase) / step));
+                        for (let h = firstHead; h < count && phase + h * step < d1; h++) {
+                            const along = phase + h * step - d0;
+                            const sx = tx + (x + along * dx) * s, sy = view.y + (y + along * dy) * s;
+                            if (sx < -9 || sx > vw + 9 || sy < -9 || sy > vh + 9) continue;
+                            const id = tier * 3 + kind, p = heads[id] || (heads[id] = new Path2D());
+                            const length = (kind ? coloredHead : 5.8) * scale, half = length * .36;
+                            const ex = sx + dx * length * .45, ey = sy + dy * length * .45;
+                            const bx = ex - dx * length, by = ey - dy * length;
+                            p.moveTo(ex, ey);
+                            p.lineTo(bx - dy * half, by + dx * half);
+                            p.lineTo(bx + dx * length * .20, by + dy * length * .20);
+                            p.lineTo(bx + dy * half, by - dx * half);
+                            p.closePath();
+                        }
+                    }
+                }
             }
         }
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        for (let id = heads.length - 1; id >= 0; id--) {
+            if (!heads[id]) continue;
+            const kind = id % 3;
+            ctx.globalAlpha = alpha * (kind ? 1 : .57);
+            ctx.lineWidth = .85 * scale;
+            ctx.strokeStyle = 'rgba(255,255,249,.78)';
+            ctx.stroke(heads[id]);
+            ctx.fillStyle = colors[kind];
+            ctx.fill(heads[id]);
+        }
+        ctx.restore();
     };
-    MP.drawPressureMarks = function (ext, ks) {
+    MapView.drawWindArrows = function (ctx, map, copies, arr, gridWidth) {
+      if (!arr?.length) return;
+      const { W, H, vw, vh, dpr, view } = map;
+      const spacing = 7 * W / gridWidth;
+      const every = Math.max(1, Math.ceil(42 / (view.s * spacing)));
+      const path = new Path2D();
+      for (let i = 0; i < arr.length; i += 4) {
+        const gx = arr[i], gy = arr[i + 1];
+        if (Math.floor(gx / spacing) % every || Math.floor(gy / spacing) % every) continue;
+        const sy = view.y + gy * view.s;
+        if (sy < -24 || sy > vh + 24) continue;
+        const u = arr[i + 2], v = arr[i + 3], speed = Math.hypot(u, v);
+        if (speed < 0.3) continue;
+        // Equirectangular projection stretches an eastward kilometre at high latitude.
+        const east = u / Math.max(.12, Math.sin(Math.PI * gy / H));
+        const projected = Math.hypot(east, v), dx = east / projected, dy = -v / projected;
+        const length = Math.min(23, 7 + speed * 1.35);
+        for (const copy of copies) {
+          const sx = view.x + (gx + copy * W) * view.s;
+          if (sx < -24 || sx > vw + 24) continue;
+          const ex = sx + dx * length / 2, ey = sy + dy * length / 2;
+          path.moveTo(sx - dx * length / 2, sy - dy * length / 2);
+          path.lineTo(ex, ey);
+          path.moveTo(ex - dx * 4 - dy * 2.5, ey - dy * 4 + dx * 2.5);
+          path.lineTo(ex, ey);
+          path.lineTo(ex - dx * 4 + dy * 2.5, ey - dy * 4 - dx * 2.5);
+        }
+      }
+      ctx.save();
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.lineJoin = 'round';
+      ctx.lineCap = 'round';
+      ctx.lineWidth = 3.1;
+      ctx.strokeStyle = 'rgba(255,255,250,.65)';
+      ctx.stroke(path);
+      ctx.lineWidth = 1.35;
+      ctx.strokeStyle = '#37465a';
+      ctx.stroke(path);
+      ctx.restore();
+    };
+    MapView.drawPressureMarks = function (c, map, ext, ks) {
         if (!ext?.length)
             return;
-        const c = this.ctx, v = this.view, s = v.s;
-        c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        const v = map.view, s = v.s;
+        c.setTransform(map.dpr, 0, 0, map.dpr, 0, 0);
         c.textAlign = 'center';
         c.textBaseline = 'middle';
         for (let i = 0; i < ext.length; i += 4)
             for (const k of ks) {
-                const sx = v.x + (ext[i] + k * this.W) * s, sy = v.y + ext[i + 1] * s;
-                if (sx < 0 || sy < 0 || sx > this.vw || sy > this.vh)
+                const sx = v.x + (ext[i] + k * map.W) * s, sy = v.y + ext[i + 1] * s;
+                if (sx < -20 || sy < -24 || sx > map.vw + 20 || sy > map.vh + 24)
                     continue;
                 const mark = ext[i + 2] > 0 ? 'H' : 'L';
                 c.font = `700 16px ${FONT}`;

@@ -10,19 +10,18 @@
     'use strict';
     const S = { data: null, F: null, pending: null, tiles: new Map(), sprites: new Map(), cache: null };
     // ---------- 场 ----------
-    function fields(app) {
-        const preview = G.Studio?.terrainPreview, d = preview || app.data;
+    function fields(app, d = G.Studio?.terrainPreview || app.data) {
         if (!d)
             return null;
         if (S.data === d)
             return S.F;
         if (S.pending !== d) {
             S.pending = d;
-            app.call('compoFields', { terrainKey: preview?.key }).then(m => {
+            S.loading = app.call('compoFields', { terrainKey: d === app.data ? undefined : d.key }).then(m => {
                 if (S.pending !== d)
                     return;
                 S.pending = null;
-                if ((G.Studio?.terrainPreview || app.data) !== d || !m.data)
+                if ((app.data !== d && G.Studio?.terrainPreview !== d) || !m.data)
                     return;
                 S.data = d;
                 S.F = m.data;
@@ -392,7 +391,7 @@
             return;
         const v = mv.view, dpr = mv.dpr, key = [S.F.W, Math.round((app.aux.humA || 0) * 4), mv.vw, mv.vh, dpr, app.aux.roads !== false, mv.level()].join(':'), C = S.cache;
         // 拖动 / 缩放中：用上一张精画的符号层（四周带边距）按新视图缩放平移顶替
-        if (mv.motionFrame && C && C.key === key) {
+        if (C && C.key === key && (mv.motionFrame || (!G.Studio?.isOpen && v.s === C.s && v.x === C.x && v.y === C.y && app.aux.humA === C.humA))) {
             const k = v.s / C.s;
             if (k > 0.55 && k < 1.9) {
                 c.save();
@@ -415,11 +414,25 @@
         cc.setTransform(1, 0, 0, 1, 0, 0);
         cc.clearRect(0, 0, cv.width, cv.height);
         paint(mv, cc, app, -M, -M, W2, H2);
-        S.cache = { cv, key, s: v.s, x: v.x, y: v.y, ox: -M, oy: -M };
+        S.cache = { cv, key, humA: app.aux.humA, s: v.s, x: v.x, y: v.y, ox: -M, oy: -M };
         c.save();
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.drawImage(cv, -M * dpr, -M * dpr);
         c.restore();
+    }
+    // Use the display's symbol placement for exported raster strips as well.
+    async function exportSymbols(app, width, shift, humA) {
+      const world = app.data;
+      if (!fields(app, world)) await S.loading;
+      if (!ok()) await Promise.all(Object.values(IMG).map(img => img.decode()));
+      if (!S.F || S.data !== world) throw Error('综合地图符号数据未就绪。');
+      const scale = width / world.W, zoom = Math.max(1, width / 1400);
+      const view = { view: { x: -shift * scale, y: 0, s: scale }, dpr: 1, zoomRel: () => zoom };
+      const style = { aux: { roads: false, humA } };
+      return (ctx, y, height) => {
+        if (S.data !== world) throw Error('导出期间世界已切换。');
+        paint(view, ctx, style, 0, y, width, height);
+      };
     }
     // ---------- 聚落与点景（地图上的城市、要塞、遗迹、火山都用聚落图集） ----------
     const PLACE = { capital: 0, metro: 1, city: 2, town: 3, site: 4, port: 5, holy: 6, fort: 7, ruin: 8, volcano: 9 };
@@ -537,5 +550,5 @@
     }
     function refreshLegend() { if (G.app && G.app.topic && G.app.topic() === 'compo' && G.app.refreshLegend)
         G.app.refreshLegend(); }
-    G.CompoMap = { draw, legend, fields, roadPaths, drawBridge, roadIcon, drawPlace, placeBox, landformAt, ready: ok, _S: S, _classify: classify };
+    G.CompoMap = { draw, legend, fields, exportSymbols, roadPaths, drawBridge, roadIcon, drawPlace, placeBox, landformAt, ready: ok, _S: S, _classify: classify };
 })(window);

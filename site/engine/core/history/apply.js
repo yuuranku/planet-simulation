@@ -8,19 +8,66 @@
 (function (G) {
     'use strict';
     const FORM_LABEL = { monarchy: '君主制王国', empire: '帝国', republic: '共和国', cityRepublic: '城邦', nomadic: '游牧政体（松散）', tribal: '部落政体（松散）', primitive: '落后政体（松散）', chiefdom: '酋邦', league: '联盟', theocracy: '神权政体（政教合一）', vassal: '附庸国（自有疆土与朝廷，向宗主称臣）' };
-    // 附庸配色：与宗主同色系（色相相近），但深浅、色相明显不同——附庸是另一个国家；与历史时间线同一公式
-    function vassalTint(L, id) {
-        const r = L[0] / 255, g = L[1] / 255, b = L[2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
-        let h = 0, s = 0;
-        if (d) {
-            s = d / (1 - Math.abs(2 * l - 1));
-            h = 60 * (mx === r ? ((g - b) / d + 6) % 6 : mx === g ? (b - r) / d + 2 : (r - g) / d + 4);
+    // 同一国家的历代政权共用一个色标；完成当代对账后，再为各时代相邻的国家分色。
+    function colorCountries(R, Pol) {
+        const { polities, own, end } = Pol, count = polities.length;
+        const adj = Array.from({ length: count }, () => new Set());
+        function connect(p, q) {
+            if (p >= 0 && q >= 0 && p !== q) { adj[p].add(q); adj[q].add(p); }
         }
-        const a = ((id * 2654435761) >>> 0) % 4, dh = [-5, 4, -3, 6][a], dl = (l > 0.7 ? -1 : 1) * (0.075 + 0.025 * (a % 2)); // 附庸：沿用宗主色相（仅微调），只调深浅——一眼看出同属一个宗藩体系
-        h = (((h + dh) % 360) + 360) % 360 / 360;
-        const s2 = Math.max(0.18, Math.min(0.66, s * 0.82)), l2 = Math.max(0.42, Math.min(0.86, l + dl));
-        const f = n => { const k = (n + h * 12) % 12, aa = s2 * Math.min(l2, 1 - l2); return Math.round(255 * (l2 - aa * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); };
-        return [f(0), f(8), f(4)];
+        // 同月的所有权变更一并生效，只查看领土易手处的邻边，短暂存续的古国也参与分色。
+        const changes = new Map(), owners = new Int32Array(R.nR + 1).fill(-1);
+        for (let r = 1; r <= R.nR; r++) for (let k = own.off[r]; k < own.off[r + 1]; k++) {
+            const year = own.year[k];
+            let list = changes.get(year);
+            if (!list) changes.set(year, list = []);
+            list.push(r, own.owner[k]);
+        }
+        for (const year of [...changes.keys()].sort((a, b) => a - b)) {
+            const list = changes.get(year);
+            for (let i = 0; i < list.length; i += 2) owners[list[i]] = list[i + 1];
+            for (let i = 0; i < list.length; i += 2) {
+                const r = list[i], p = owners[r];
+                if (p >= 0) for (let j = R.off[r]; j < R.off[r + 1]; j++) connect(p, owners[R.nbr[j]]);
+            }
+        }
+        const current = Int32Array.from(end.owner, p => p >= 0 && end.countryOfP[p] >= 0 ? end.countries[end.countryOfP[p]].p : -1);
+        for (const edge of R.edges) connect(current[edge.a], current[edge.b]);
+        const parent = Int32Array.from(polities, (_, i) => i), fixed = [];
+        const root = p => {
+            while (parent[p] !== p) { parent[p] = parent[parent[p]]; p = parent[p]; }
+            return p;
+        };
+        for (const c of end.countries)
+            if (c.color) fixed[c.p] = c.color;
+        for (let p = 0; p < count; p++) {
+            const previous = polities[p].colorParent;
+            if (!(previous >= 0)) continue;
+            const a = root(p), b = root(previous);
+            if (a === b) continue;
+            // 有共同边境的两个集团曾经并立，不能把它们合为同一国家。
+            if (adj[a].has(b)) continue;
+            // 同时存在且由作者分别指定颜色的国家具有独立身份。
+            if (fixed[a] && fixed[b] && fixed[a].some((v, i) => v !== fixed[b][i])) continue;
+            parent[a] = b;
+            for (const neighbor of adj[a]) {
+                adj[neighbor].delete(a);
+                adj[neighbor].add(b);
+                adj[b].add(neighbor);
+            }
+            adj[a].clear();
+            if (fixed[a]) { fixed[b] = fixed[a]; delete fixed[a]; }
+        }
+        const identity = Int32Array.from(parent, (_, p) => root(p));
+        const present = new Set(end.countries.map(c => identity[c.p]));
+        const order = [...new Set(identity)].sort((a, b) => Number(present.has(b)) - Number(present.has(a)) || adj[b].size - adj[a].size || a - b);
+        const colors = G.Render.assignCountryColors(adj, order, fixed);
+        for (let p = 0; p < count; p++) {
+            polities[p].colorIdentity = identity[p];
+            polities[p].color = colors[identity[p]];
+            delete polities[p].colorParent;
+        }
+        for (const c of end.countries) c.color = polities[c.p].color;
     }
     const LOOSE_UNIT = { nomadic: ['nomad', 'pastoral'], tribal: ['tribe', 'forest'], primitive: ['clan', 'foraging'] };
     function looseUnits(Cv, h, R, Hc, countries, state, regionPopulation, tribe, tribes) {
@@ -473,7 +520,7 @@
                 }
             });
         }
-        // 附庸：记下宗主，配色染上宗主的色调（与历史时间线一致）
+        // 附庸独立着色，记录宗主以绘制虚线和显示宗藩关系。
         {
             const kOfP = new Map(end.countries.map((c, k) => [c.p, k]));
             end.countries.forEach((c, k) => {
@@ -481,10 +528,7 @@
                 if (L === undefined || L === k)
                     return;
                 const Ld = c.liegeD >= 0 ? kOfP.get(c.liegeD) : undefined;
-                countries[k].liege = Ld !== undefined ? Ld : L; // 显示直接宗主；配色取最上层宗主的色系
-                const b = end.countries[L].color;
-                if (b)
-                    countries[k].color = vassalTint(b, c.p);
+                countries[k].liege = Ld !== undefined ? Ld : L;
             });
         }
         // 盟约：现在仍有效的同盟（与历史时间线同源）
@@ -653,5 +697,5 @@
             Cv.heritage = [];
         }
     }
-    G.HistoryApply = { apply, completeCountrySeats, distributePopulation };
+    G.HistoryApply = { apply, colorCountries, completeCountrySeats, distributePopulation };
 })(typeof self !== 'undefined' ? self : this);

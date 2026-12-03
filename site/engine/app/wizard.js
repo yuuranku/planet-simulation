@@ -56,9 +56,9 @@
     }
     function close() { G.MapImport.cancel(st); preparing(false); hideTip(); $('wizard').hidden = true; }
     function optBtn(st, q, o, i) {
-        const on = st.a[q.id] === o[0];
+        const on = st.a[q.id] === o[0] && !st.custom?.[q.id]?.on && !(q.id === 'climate' && st.climateCustom);
         const h = G.Config.hintOf(q.id, o[0]);
-        return `<button class="opt${on ? ' on' : ''}${h ? ' has-hint' : ''}" data-q="${q.id}" data-v="${o[0]}"><span class="k">${'ABCDE'[i]}</span><b>${o[1]}</b>${o[2] ? `<small>${o[2]}</small>` : ''}${h ? `<span class="hint" data-hq="${q.id}" data-hv="${o[0]}" role="note" aria-label="大致影响">i</span>` : ''}</button>`;
+        return `<button class="opt${on ? ' on' : ''}${h ? ' has-hint' : ''}" aria-pressed="${on}" data-q="${q.id}" data-v="${o[0]}"><span class="k">${'ABCDE'[i]}</span><b>${o[1]}</b>${o[2] ? `<small>${o[2]}</small>` : ''}${h ? `<span class="hint" data-hq="${q.id}" data-hv="${o[0]}" role="note" aria-label="大致影响">i</span>` : ''}</button>`;
     }
     // 选项影响提示：悬浮（触屏点按）灰色小标记显示，浮层挂在 body 上，避免被滚动区裁切
     let tipEl = null, tipFor = null;
@@ -72,19 +72,19 @@
         const polarIce = ['north', 'south'].reduce((s, k) => s + (a[k] === 'land' || a[k] === 'separate' ? 1 : a[k] === 'random' ? 0.67 : 0), 0);
         const ring = c.moons === 'ring';
         const sc = {
-            cold: -dT / 3 + 0.3 * polarIce + (18 - c.tilt) / 10 * 0.6 + (ring ? 0.3 : 0),
+            cold: -dT / 3 + 0.3 * (polarIce - 1) + (23.4 - c.tilt) / 10 * 0.6 + (ring ? 0.3 : 0),
             tropic: dT / 3 + (m - 1) * 5,
-            arid: (c.land - 0.35) * 10 + cl((7 - coreMean) / 3, 1.2) + (c.radius - 6400) / 3200 + (1 - m) * 10 - dT / 8,
+            arid: (c.land - 0.29) * 10 + cl((7 - coreMean) / 3, 1.2) + (c.radius - 6400) / 3200 + (1 - m) * 10 - dT / 8,
             mount: (c.activity - 1) * 4 + (c.interior - 1) + (6400 - c.radius) / 6400,
-            coast: (0.35 - c.land) * 10 + cl((coreMean - 7) / 3, 1.2) + (c.coast - 1)
+            coast: (0.29 - c.land) * 10 + cl((coreMean - 7) / 3, 1.2) + (c.coast - 1)
         };
         const lv = v => v >= 1.6 ? ['↑↑', 'up', '明显偏多'] : v >= 0.6 ? ['↑', 'up', '偏多'] : v <= -1.6 ? ['↓↓', 'dn', '明显偏少'] : v <= -0.6 ? ['↓', 'dn', '偏少'] : ['·', 'mid', '接近类地'];
         const row = (k, v, note) => { const [ar, cls, t] = lv(v); return `<div><span>${k}</span><i class="ar ${cls}">${ar}</i><b>${t}</b>${note ? `<small>${note}</small>` : ''}</div>`; };
         const fact = (k, ar, cls, t, note) => `<div><span>${k}</span><i class="ar ${cls}">${ar}</i><b>${t}</b>${note ? `<small>${note}</small>` : ''}</div>`;
         const t1 = Math.abs(dT) < 1 ? fact('温度', '·', 'mid', '接近类地', `约 ${dT >= 0 ? '+' : '−'}${Math.abs(dT).toFixed(1)} °C`) : fact('温度', dT > 0 ? (dT >= 4 ? '↑↑' : '↑') : (dT <= -4 ? '↓↓' : '↓'), dT > 0 ? 'up' : 'dn', dT > 0 ? '整体偏热' : '整体偏冷', `约 ${dT > 0 ? '+' : '−'}${Math.abs(dT).toFixed(1)} °C（恒星 + 气候调节）`);
-        const w1 = Math.abs(m - 1) < 0.03 ? fact('水汽', '·', 'mid', '接近类地', `${m.toFixed(2)}×`) : fact('水汽', m > 1 ? '↑' : '↓', m > 1 ? 'up' : 'dn', m > 1 ? '偏湿润' : '偏干燥', `海面蒸发 ${m.toFixed(2)}×`);
+        const w1 = Math.abs(m - 1) < 0.03 ? fact('水汽', '·', 'mid', '接近类地', `${m.toFixed(2)}×`) : fact('水汽', m > 1 ? '↑' : '↓', m > 1 ? 'up' : 'dn', m > 1 ? '偏湿润' : '偏干燥', `相对类地水汽 ${m.toFixed(2)}×`);
         const s1 = c.tilt < 15 ? fact('季节', '↓', 'dn', '四季平缓', `轴倾角 ${c.tilt}°`) : c.tilt > 24 ? fact('季节', '↑', 'up', '季节强烈', `轴倾角 ${c.tilt}°`) : fact('季节', '·', 'mid', '接近类地', `轴倾角 ${c.tilt}°${ring ? ' · 星环让低纬冬季更冷' : ''}`);
-        const hE = Math.max(18, Math.min(42, 30 + (c.day - 26) * 4 / 6));
+        const hE = Math.max(18, Math.min(42, 30 + (c.day - 24) * 4 / 6));
         const b1 = fact('风带', '·', 'mid', `副热带高压约 ${hE.toFixed(0)}°`, (c.retro ? '自转逆行：' : '') + (c.retro ? '东西两岸气候对调' : '与地球同向') + (a.spin === 'random' ? '（随机，本种子结果）' : ''));
         const tide = { one: '潮滩湿地多、三角洲少', many: '潮滩与三角洲都有', none: '三角洲多、无潮滩', ring: '三角洲多、潮滩少' }[c.moons] || '';
         const lakes = c.lakeFactor < 0.8 ? ['↓', 'dn', '湖泊偏少'] : c.lakeFactor > 1.5 ? ['↑', 'up', '湖泊偏多'] : ['·', 'mid', '接近类地'];
@@ -158,14 +158,31 @@
         <label>交通 <select data-f="transport">${['基础', '标准', '完善'].map((t, i) => `<option value="${i}" ${+st.transport === i ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}</div>`;
         }
         if (q.extra === 'climate') {
-            return `<div class="extra"><label><input type="checkbox" data-c="climateCustom" ${st.climateCustom ? 'checked' : ''}> 分别自定义</label>
+            return `<div class="extra"><label><input type="checkbox" data-c="climateCustom" ${st.climateCustom ? 'checked' : ''}> 分别调节冷热与水汽（类地基准 0 °C、1.00×）</label>
         ${st.climateCustom ? `<label>冷热偏置 <input type="range" data-f="tempBias" min="-6" max="6" step="0.1" value="${st.tempBias}"> <b>${st.tempBias > 0 ? '+' : ''}${st.tempBias} °C</b></label>
-        <label>海洋水汽 <input type="range" data-f="moisture" min="0.8" max="1.2" step="0.01" value="${st.moisture}"> <b>${(+st.moisture).toFixed(2)}×</b></label>` : ''}</div>`;
+        <label>水汽倍率 <input type="range" data-f="moisture" min="0.8" max="1.2" step="0.01" value="${st.moisture}"> <b>${(+st.moisture).toFixed(2)}×</b></label>` : ''}</div>`;
         }
         return '';
     }
+    const optionOrder = {
+      day: ['20', '24', '26', '32'],
+      land: ['0.25', '0.29', '0.35', '0.45'],
+      orbit: ['A', 'B', 'earth', 'C'],
+      climate: ['E', 'D', 'A', 'B', 'C']
+    };
+    function summaryChoice(st, q) {
+      if (q.id === 'climate' && st.climateCustom)
+        return ['', '自定义冷热与水汽', `${Number(st.tempBias) >= 0 ? '+' : ''}${Number(st.tempBias)} °C · ${Number(st.moisture).toFixed(2)}×`];
+      if (st.custom?.[q.id]?.on) {
+        const values = G.Config.CUSTOM[q.id].map(f => Number(st.custom[q.id].v[f.key] ?? f.def));
+        return ['', '自定义数值', values.join(' / ')];
+      }
+      return G.Config.optOf(q, st.a[q.id]) || q.o[0];
+    }
     function questions(st, P) {
-        let html = P.q.map(qi => { const q = Q[qi]; return `<div class="q"><h4><em>${qi + 1}</em>${q.t}</h4><div class="opts">${q.o.map((o, i) => optBtn(st, q, o, i)).join('')}</div>${extra(st, q)}${customBlock(st, q)}</div>`; }).join('');
+        let html = P.q.map(qi => { const q = Q[qi];
+            const options = optionOrder[q.id]?.map(value => G.Config.optOf(q, value)) || q.o;
+            return `<div class="q"><h4><em>${qi + 1}</em>${q.t}</h4><div class="opts">${options.map((o, i) => optBtn(st, q, o, i)).join('')}</div>${extra(st, q)}${customBlock(st, q)}</div>`; }).join('');
         if (P.military && G.MilitarySettings)
             html += G.MilitarySettings.html(st);
         return html;
@@ -192,6 +209,10 @@
             const o = e.target.closest('[data-q]');
             if (o) {
                 st.a[o.dataset.q] = o.dataset.v;
+                if (st.custom?.[o.dataset.q])
+                  delete st.custom[o.dataset.q];
+                if (o.dataset.q === 'climate')
+                  st.climateCustom = false;
                 redraw();
                 return;
             }
@@ -214,9 +235,18 @@
                 st.custom = st.custom || {};
                 const q = t.dataset.cu, fields = G.Config.CUSTOM[q];
                 const o = st.custom[q] || { on: false, v: {} };
+                if (t.checked && !Object.keys(o.v).length) {
+                  const c = G.Config.toCfg(st);
+                  const selected = {
+                    solarConstantWm2: c.flux, radiusKm: c.radius, rotationPeriodHours: c.day,
+                    orbitalPeriodDays: c.yearDays, axialTiltDegrees: c.tilt, landPercent: Math.round(c.land * 100),
+                    plateCount: c.plates, tectonicActivity: +((c.activity - 0.55) / 1.3).toFixed(2),
+                    moonCount: c.moons === 'one' ? 1 : c.moons === 'many' ? 3 : 0
+                  };
+                  for (const field of fields)
+                    o.v[field.key] = selected[field.key] ?? field.def;
+                }
                 o.on = t.checked;
-                fields.forEach(f => { if (o.v[f.key] === undefined)
-                    o.v[f.key] = f.def; });
                 st.custom[q] = o;
                 redraw();
                 return;
@@ -231,6 +261,8 @@
                 return;
             }
             if (t.dataset.c) {
+                if (t.dataset.c === 'climateCustom' && t.checked)
+                  [st.tempBias, st.moisture] = G.Config.CLIMATE[st.a.climate];
                 st[t.dataset.c] = t.checked;
                 redraw();
             }
@@ -277,7 +309,7 @@
             hideTip();
             $('wizSub').textContent = page === -2 ? '交给程序生成、用自己的图纸，或者亲手创作。' : '上传图片后，可以继续设置世界，也可以直接编辑。';
             $('wizBody').innerHTML = page === -2
-                ? '<div class="world-source-options"><button class="opt src-card" data-world-source="procedural"><span class="src-art proc has-img"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22"/><path d="M14 26c8 4 14-6 22-2s10 10 16 8M12 40c10-3 14 4 24 1s12-8 18-6"/><circle cx="48" cy="14" r="4"/></svg></span><b>程序生成</b><small>回答 25 个问题——星球、气候、大陆与文明——由程序推演出地形、历史与城市。</small><em>推荐 · 从零开始</em></button><button class="opt src-card" data-world-source="upload"><span class="src-art up has-img"><svg viewBox="0 0 64 64"><rect x="10" y="14" width="44" height="34" rx="4"/><path d="M10 40l12-12 10 9 8-6 14 11"/><path d="M32 6v14M26 12l6-6 6 6"/></svg></span><b>上传世界地图</b><small>用你画好的地图或高度图。自动识别海陆、估算高程，再接着设定气候、种族与文明。</small><em>保留你的大陆轮廓</em></button><button class="opt src-card src-mini" data-world-source="blank"><span class="src-art2 blank"></span><b>空世界</b><small>一片汪洋。从画第一块大陆开始，所有内容都由你来画，没画的部分可以随时自动补全。</small><em>从空白画布开始</em></button></div>'
+                ? '<div class="world-source-options"><button class="opt src-card" data-world-source="procedural"><span class="src-art proc has-img"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22"/><path d="M14 26c8 4 14-6 22-2s10 10 16 8M12 40c10-3 14 4 24 1s12-8 18-6"/><circle cx="48" cy="14" r="4"/></svg></span><b>程序生成</b><small>按类地条件预选，可调整星球、大陆、气候与文明，再生成地形、历史与城市。</small><em>推荐 · 从零开始</em></button><button class="opt src-card" data-world-source="upload"><span class="src-art up has-img"><svg viewBox="0 0 64 64"><rect x="10" y="14" width="44" height="34" rx="4"/><path d="M10 40l12-12 10 9 8-6 14 11"/><path d="M32 6v14M26 12l6-6 6 6"/></svg></span><b>上传世界地图</b><small>用你画好的地图或高度图。自动识别海陆、估算高程，再接着设定气候、种族与文明。</small><em>保留你的大陆轮廓</em></button><button class="opt src-card src-mini" data-world-source="blank"><span class="src-art2 blank"></span><b>空世界</b><small>一片汪洋。从画第一块大陆开始，所有内容都由你来画，没画的部分可以随时自动补全。</small><em>从空白画布开始</em></button></div>'
                 : nameBlock() + `<div class="extra"><label><input type="checkbox" data-geography-only ${geographyOnly ? 'checked' : ''}> 仅导入地理</label></div>` + G.MapImport.html(st);
             if (page === -1)
                 G.MapImport.bind($('wizBody'), st);
@@ -285,7 +317,7 @@
             return;
         }
         const P = PAGES[page];
-        $('wizSteps').innerHTML = PAGES.map((p, i) => `<button data-p="${i}" class="${i === page ? 'on' : ''} ${i < page ? 'done' : ''}"><i>${i < page ? '✓' : i + 1}</i><span><b>${p.t}</b><small>${p.final ? '总览倾向 · 开始推演' : p.q.map(qi => qi + 1).join('、') + (p.military && G.MilitarySettings ? `、${G.MilitarySettings.first}–${G.MilitarySettings.first + G.MilitarySettings.count - 1}` : '') + ' 题'}</small></span></button>`).join('') + `<div class="wiz-steps-note">每题都已预选；第 6 步总结整体倾向，可从那里回到任意一题修改。</div>`;
+        $('wizSteps').innerHTML = PAGES.map((p, i) => `<button data-p="${i}" class="${i === page ? 'on' : ''} ${i < page ? 'done' : ''}"><i>${i < page ? '✓' : i + 1}</i><span><b>${p.t}</b><small>${p.final ? '总览倾向 · 开始推演' : p.q.map(qi => qi + 1).join('、') + (p.military && G.MilitarySettings ? `、${G.MilitarySettings.first}–${G.MilitarySettings.first + G.MilitarySettings.count - 1}` : '') + ' 题'}</small></span></button>`).join('') + `<div class="wiz-steps-note">新世界预选类地天文与海陆条件。第 6 步可查看温度和水汽相对地球的偏移。</div>`;
         let html = (page === 0 && !mapMode ? nameBlock() : '') + questions(st, P);
         if (P.final) {
             html += trends(st);
@@ -300,7 +332,7 @@
         <button type="button" data-act="rlibs"><b>宗教库</b><span>已选 ${G.RelLib ? G.RelLib.selectedCount() : ''} 个</span><small>按发源地文明匹配；类型与传播方式影响推演</small></button>
         <button type="button" data-act="slibs"><b>种族库</b><span>已选 ${G.SpeciesLib ? G.SpeciesLib.selectedCount() : 0} 个</span><small>体质、寿命与天赋词条</small></button>
       </div>
-      <h5 class="wz-sumtitle">设定一览 <small>点任意一项回到那一步修改</small></h5><div class="summary">${Q.map((q, i) => { const o = G.Config.optOf(q, st.a[q.id]) || q.o[0]; return `<button type="button" data-p="${PAGES.findIndex(pg => pg.q.includes(i))}"><span>${i + 1}. ${q.t}</span><b>${o[1]}</b>${o[2] && o[2].length < 18 ? `<small>${o[2]}</small>` : ''}</button>`; }).join('')}${G.MilitarySettings ? G.MilitarySettings.summary(st).map(m => `<button type="button" data-p="${PAGES.findIndex(pg => pg.military)}"><span>${m.n}. ${m.t}</span><b>${m.b}</b><small>${m.s}</small></button>`).join('') : ''}</div></div>`;
+      <h5 class="wz-sumtitle">设定一览 <small>点任意一项回到那一步修改</small></h5><div class="summary">${Q.map((q, i) => { const o = summaryChoice(st, q); return `<button type="button" data-p="${PAGES.findIndex(pg => pg.q.includes(i))}"><span>${i + 1}. ${q.t}</span><b>${o[1]}</b>${o[2] && o[2].length < 18 ? `<small>${o[2]}</small>` : ''}</button>`; }).join('')}${G.MilitarySettings ? G.MilitarySettings.summary(st).map(m => `<button type="button" data-p="${PAGES.findIndex(pg => pg.military)}"><span>${m.n}. ${m.t}</span><b>${m.b}</b><small>${m.s}</small></button>`).join('') : ''}</div></div>`;
         }
         hideTip();
         $('wizBody').innerHTML = html;

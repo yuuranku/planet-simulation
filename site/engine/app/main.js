@@ -4,15 +4,13 @@
     const $ = id => document.getElementById(id);
     const esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     const fmtPop = n => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
-    const KOPPEN = [['Af', '热带雨林气候', '#2f5fd6'], ['Am', '热带季风气候', '#3d8bf0'], ['Aw', '热带草原气候', '#74b8f4'], ['BWh', '热带沙漠气候', '#e8584c'], ['BWk', '温带沙漠气候', '#f2a39a'], ['BSh', '热带半干旱气候', '#eab04a'], ['BSk', '温带半干旱气候', '#f4d77a'], ['Csa', '地中海气候（炎夏）', '#e8e04a'], ['Csb', '地中海气候（温夏）', '#c8c45a'], ['Cwa', '亚热带季风气候', '#93db8a'], ['Cwb', '高原季风气候', '#6cbf6a'], ['Cfa', '亚热带湿润气候', '#bfe36a'], ['Cfb', '温带海洋性气候', '#7fd45a'], ['Cfc', '亚寒带海洋性气候', '#4cb04a'], ['Ds', '夏干大陆性气候', '#d878d8'], ['Dw', '冬干大陆性气候', '#a9b0f0'], ['Dfa', '温带大陆性气候（炎夏）', '#53d6d6'], ['Dfb', '温带大陆性气候（温夏）', '#58b8e8'], ['Dfc', '亚寒带针叶林气候', '#2f8d8c'], ['Dfd', '极寒亚寒带气候', '#2b5d6e'], ['ET', '苔原气候', '#b4b8bc'], ['EF', '冰原气候', '#8a8f96']];
-    const BIOMES = [['冰盖', '#eef3f6'], ['苔原', '#bfc6b4'], ['北方针叶林', '#5f8f6e'], ['温带草原', '#c9d38c'], ['温带落叶林', '#7fb069'], ['温带雨林', '#3f8f6a'], ['地中海灌丛', '#b9b96a'], ['温带荒漠', '#dccb9a'], ['热带荒漠', '#ecd29a'], ['稀树草原', '#d6c66c'], ['热带季雨林', '#8cbf5a'], ['热带雨林', '#3f9a4c'], ['高山草甸与裸岩', '#b3a79a']];
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const SEASON_OVERLAYS = [['wind', '风向'], ['pressure', '气压'], ['currents', '冷暖洋流'], ['srivers', '季节河流']];
     const TOPICS = {
-        geo: [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖']],
+        geo: [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖']],
         human: [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['heritage', '遗迹地图']]
     };
-    const TOPIC_NAME = Object.fromEntries([...TOPICS.geo, ...TOPICS.human, ['sprecip', '季节降水'], ['stemp', '季节气温'], ['plates', '板块构造']]);
+    const TOPIC_NAME = Object.fromEntries([...TOPICS.geo, ...TOPICS.human, ['sprecip', '季节降水'], ['stemp', '季节气温'], ['smonsoon', '季风风场'], ['scurrent', '洋流与沿岸气温'], ['plates', '板块构造']]);
     const AUX = [['elev', '高程'], ['depth', '海深'], ['grid', '经纬线'], ['coast', '海岸与等高线'], ['lakes', '湖泊'], ['snow', '积雪与海冰（估计）'], ['landform', '地貌符号'], ['frost', '冻土潜势'], ['polar', '极圈与极点'], ['rivers', '河流'], ['names', '地理名称（山脉、湖海、河流）'], ['cities', '城市聚落'], ['roads', '交通网络'], ['borders', '国界与国名'], ['nominal', '名义势力范围']];
     const app = {
         data: null, tab: 'geo', topics: { geo: 'terrain', human: 'country', season: 'sprecip', plates: 'plates' }, season: 0,
@@ -44,9 +42,9 @@
     // ---------- 专题注记文字：类别名 + 小字说明 + 注记颜色（取该类配色加深）+ 可改名的对象 ----------
     const BINS = {
         pop: [['人烟稀少'], ['人口稀疏'], ['人口中等'], ['人口稠密'], ['人口密集']],
-        agri: [['不宜农耕', '潜力 < 0.2'], ['农业潜力低', '0.2–0.45'], ['农业潜力中等', '0.45–0.7'], ['农业潜力高', '> 0.7']],
-        habit: [['不宜居', '宜居度 < 0.2'], ['宜居度低', '0.2–0.45'], ['宜居度中等', '0.45–0.7'], ['宜居度高', '> 0.7']],
-        veg: [['荒漠裸地', '覆盖 < 25%'], ['植被稀疏', '25–50%'], ['植被中等', '50–75%'], ['植被茂密', '> 75%']],
+        agri: [['不宜农耕', '低于 20 分'], ['农业潜力低', '20–45 分'], ['农业潜力中等', '45–70 分'], ['农业潜力高', '70 分及以上']],
+        habit: [['不宜居', '低于 20 分'], ['宜居度低', '20–45 分'], ['宜居度中等', '45–70 分'], ['宜居度高', '70 分及以上']],
+        veg: [['低覆盖地表', '覆盖低于 25%'], ['植被稀疏', '25–50%'], ['植被中等', '50–75%'], ['植被茂密', '覆盖 ≥ 75%']],
         govern: [['直接治理', '朝廷直辖'], ['间接治理', '委托地方'], ['名义统治', '宣称而难以控制']]
     };
     const BIN_INK = { pop: ['#7a6a52', '#8a6a3a', '#9a5a2a', '#8a2f24', '#5a1430'], agri: ['#7a6a52', '#7a6a2a', '#4f6a2a', '#1f5a32'], habit: ['#7a6a52', '#8a5a2a', '#6a6a2a', '#1f6a52'], veg: ['#7a6a52', '#7a6a3a', '#3f6a2f', '#1f5a32'], govern: ['#3f3a36', '#5a524a', '#7a6e62'] };
@@ -84,12 +82,16 @@
             return k ? [G.AdminSys.NAME[k], '', col ? `rgb(${col.map(v => Math.round(v * 0.55)).join(',')})` : null] : [];
         }
         if (t === 'koppen') {
-            const k = KOPPEN[c];
+            const k = d.koppenTypes[c];
             return k ? [k[1], k[0], hexInk(k[2], 0.48)] : [];
         }
         if (t === 'biome') {
-            const k = BIOMES[c];
+            const k = d.biomeTypes[c];
             return k ? [k[0], '', hexInk(k[1], 0.45)] : [];
+        }
+        if (t === 'soil') {
+            const k = G.Soil.TYPES[c];
+            return k ? [k[1], '', hexInk(k[2], c === 1 || c === 6 || c === 11 ? 0.42 : 0.5)] : [];
         }
         if (t === 'basin') {
             const preview = G.Studio?.terrainPreview, r = (preview?.riverNames || d.riverNames)[z.ri];
@@ -101,8 +103,21 @@
         return [];
     };
     // ---------- 辅助图层按专题记忆：地形图默认全开，国家专题默认显示城市，其余专题默认关闭这些辅助项，打开后各专题分别记住 ----------
-    const TOPIC_AUX = ['cities', 'roads', 'names', 'borders'];
-    const auxDefault = (t) => t === 'terrain' || t === 'compo' ? { cities: true, roads: true, names: true, borders: false } : { cities: t === 'country', roads: false, names: false, borders: false };
+    const TOPIC_AUX = ['cities', 'roads', 'names', 'borders', 'landform', 'snow', 'rivers'];
+    const auxDefault = t => {
+      const physical = t === 'terrain' || t === 'compo';
+      const analytic = G.Render.analyticalTopics.has(t);
+      return { cities: physical || t === 'country', roads: physical, names: physical, borders: false,
+        landform: !analytic, snow: !analytic, rivers: !analytic || t === 'basin' };
+    };
+    app.auxForTopic = t => t === app._auxTopic ? app.aux : app.auxMem[t] || auxDefault(t);
+    const weatherTopics = new Set(['sprecip', 'stemp', 'smonsoon', 'scurrent']);
+    const weatherSettings = new Map();
+    const usesWeatherOverlays = t => weatherTopics.has(t);
+    const allowsWeatherOverlay = (topic, key) => weatherTopics.has(topic) && (topic === 'scurrent' ? key === 'currents' : key !== 'currents');
+    app.weatherForTopic = t => t === app._auxTopic ? app.sx : weatherSettings.get(t) || {
+      wind: t === 'smonsoon', currents: t === 'scurrent', pressure: false, srivers: t === 'sprecip' || t === 'stemp'
+    };
     app.auxMem = {};
     app._auxTopic = 'terrain';
     app.syncAux = () => {
@@ -115,6 +130,8 @@
         for (const k of TOPIC_AUX)
             m[k] = app.aux[k];
         Object.assign(app.aux, app.auxMem[t] || auxDefault(t));
+        if (usesWeatherOverlays(app._auxTopic)) weatherSettings.set(app._auxTopic, { ...app.sx });
+        if (usesWeatherOverlays(t)) app.sx = { ...app.weatherForTopic(t) };
         app._auxTopic = t;
     };
     // ---------- 名称：任何地名、国名、自然名都可双击改名（按世界保存） ----------
@@ -271,7 +288,7 @@
     let worker = null, seq = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=161-map-import');
+        worker = new Worker('core/worker.js?build=1641-river-width-live');
         worker.onmessage = e => onMsg(e.data);
         worker.onerror = e => {
             const error = new Error('推演线程失败：' + e.message);
@@ -702,6 +719,7 @@
             G.Timeline.reset();
         m.cfg = genCfg;
         app.data = m;
+        app.thumbs = {};
         app.names = creationBuild ? { world: creationBuild.name } : stored?.names || (reroll?.name ? { world: reroll.name } : {});
         {
             const picked = typeof app.state.worldName === 'string' ? app.state.worldName.trim() : '';
@@ -735,7 +753,6 @@
         syncRollBtn();
         app.editInfo = null;
         app.loadEditInfo().catch(console.warn);
-        makeThumbs();
         if (creationBuild) {
             const cs = m.stats && m.stats.creation;
             const extra = cs ? (cs.layers.includes('country') ? `：${cs.matched} 国承袭历史政权、${cs.created} 国在终年立国，${cs.transfers} 片土地按你的国界定界` : `：采用了你设定的${cs.layers.map(k => ({ cities: '城市', country: '国家', province: '省份', culture: '文化', language: '语言', religion: '宗教', roads: '陆路', waterways: '水路' })[k]).join('、')}`) + (cs.notes && cs.notes.length ? `。注意：${cs.notes.join('；')}` : '') : '';
@@ -784,6 +801,7 @@
         map.buildPaths();
         map.draw();
         map.scheduleFrame();
+        if (app.topic() === 'basin') renderLegend();
         window.dispatchEvent(new Event('planet-map-overlays'));
     }
     // ---------- 地图 / 球体 ----------
@@ -791,7 +809,7 @@
     app.map = map;
     // 把主要河流画进球体纹理
     const paintRivers = (x, w) => { if (!(app.aux.rivers && map.paths))
-        return; const k = w / app.data.W; x.setTransform(k, 0, 0, k, 0, 0); x.strokeStyle = '#4b8fc6'; x.lineCap = 'round'; const rp = map.riverPaths(null); [0, 1].forEach(t => [1, 2, 3, 4].forEach(i => { x.lineWidth = (0.5 + i * 0.35) / k; x.stroke(rp.byTier[t].cls[i]); })); x.setTransform(1, 0, 0, 1, 0, 0); };
+        return; const k = w / app.data.W; x.setTransform(k, 0, 0, k, 0, 0); x.strokeStyle = '#4b8fc6'; x.lineCap = 'round'; const rp = map.riverPaths(null); [0, 1].forEach(t => [1, 2, 3, 4].forEach(i => { x.lineWidth = (0.5 + i * 0.35) / k; x.stroke(rp.byTier[t].cls[i]); })); map.strokeMeasuredRivers(x, rp, k); x.setTransform(1, 0, 0, 1, 0, 0); };
     // 首页星球与星图小星球靠海色分陆海、描海岸线，所以它们的纹理固定按默认地形风格出，
     // 不随所选地图风格（羊皮纸、水墨……海不是蓝的）、专题或历史里的灰度走。
     const PLANET_THUMB_V = 2;
@@ -844,17 +862,19 @@
             console.warn(error); });
     }
     app.onTexture = (img) => {
-        const c = document.createElement('canvas');
-        c.width = img.width;
-        c.height = img.height;
-        const x = c.getContext('2d');
-        x.drawImage(img, 0, 0);
-        paintRivers(x, img.width);
-        app.texCanvas = c;
-        if (app.topic() === 'terrain' && (app.aux.style || 'default') === 'default' && !app.aux.gray)
-            setPlanet(c);
-        else
-            ensurePlanet();
+      let source = img;
+      if (app.topic() === 'terrain' && app.aux.style === 'default' && !app.aux.gray) {
+        const cv = document.createElement('canvas');
+        cv.width = img.width;
+        cv.height = img.height;
+        const ctx = cv.getContext('2d');
+        ctx.drawImage(img, 0, 0);
+        paintRivers(ctx, img.width);
+        setPlanet(cv);
+        source = cv;
+      } else {
+        ensurePlanet();
+      }
         if (app.state && app.topic() === 'terrain') {
             const rec = loadSaved().find(w => w.key === G.Config.encode(app.state) && currentRecord(w));
             if (rec && !rec.thumb) {
@@ -866,7 +886,7 @@
         t.width = 152;
         t.height = 152;
         const tx = t.getContext('2d');
-        tx.drawImage(c, c.width * 0.18, 0, c.height * 1.0, c.height, 0, 0, 152, 152);
+        tx.drawImage(source, source.width * 0.18, 0, source.height, source.height, 0, 0, 152, 152);
         $('layerThumb').src = t.toDataURL('image/jpeg', 0.8);
     };
     new ResizeObserver(() => { map.resize(); }).observe($('stage'));
@@ -891,7 +911,7 @@
     $('zout').onclick = () => map.zoomAt(map.vw / 2, map.vh / 2, 1 / 1.6);
     $('zfit').onclick = () => { map.fit(); map.draw(); map.scheduleFrame(); };
     // ---------- 专题图单独重摇：每张专题图都可在生成后单独重新随机；上游不变，下游随之重算 ----------
-    const ROLL_GROUP = { terrain: 't', plates: 't', basin: 't', koppen: 'c', biome: 'c', agri: 'c', habit: 'c', veg: 'c', sprecip: 'c', stemp: 'c', pop: 's', species: 's', culture: 's', language: 's', religion: 's', country: 'h', govern: 'h', system: 'h', province: 'h', dejure: 'h', heritage: 'h' };
+    const ROLL_GROUP = { terrain: 't', plates: 't', basin: 't', koppen: 'c', biome: 'c', soil: 'c', agri: 'c', habit: 'c', veg: 'c', sprecip: 'c', stemp: 'c', smonsoon: 'c', scurrent: 'c', pop: 's', species: 's', culture: 's', language: 's', religion: 's', country: 'h', govern: 'h', system: 'h', province: 'h', dejure: 'h', heritage: 'h' };
     const ROLL_INFO = {
         t: ['地形与水系', '大陆、山川、海岸与河流整体重塑；气候、人文与历史随新地形重新推演。'],
         c: ['气候', '地形与河流不变；重摇大气环流与降水格局，气候带、植被、农业潜力随之改变，人文与历史据此重新推演。'],
@@ -1025,9 +1045,11 @@
     app.rollDialog = rollDialog;
     // ---------- 图层面板 ----------
     function toggle(key, label, on, group) { return `<button class="tg${on ? ' on' : ''}" data-${group}="${key}"><span>${label}</span><i class="sw-ui"></i></button>`; }
-    app.seasonOverlays = () => SEASON_OVERLAYS.map(([key, label]) => ({ key, label, on: app.sx[key] }));
+    app.seasonOverlays = () => SEASON_OVERLAYS
+      .filter(([key]) => allowsWeatherOverlay(app.topic(), key))
+      .map(([key, label]) => ({ key, label, on: app.sx[key] }));
     app.toggleSeasonOverlay = (key) => {
-        if (!Object.hasOwn(app.sx, key))
+        if (!Object.hasOwn(app.sx, key) || !allowsWeatherOverlay(app.topic(), key))
             return;
         app.sx[key] = !app.sx[key];
         if (!$('layerPanel').hidden)
@@ -1051,9 +1073,14 @@
         const tab = app.tab;
         document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
         let h = `<p class="ax-now">当前专题 <b>${esc(TOPIC_NAME[app.topic()] || '')}</b></p>`;
+        if (usesWeatherOverlays(app.topic())) {
+            h += '<h3>' + (app.topic() === 'scurrent' ? '洋流线束' : '风场与水文叠图') + '</h3>';
+            h += '<div class="ax-grid">' + app.seasonOverlays().map(({ key, label, on }) =>
+                '<button class="ax-tg' + (on ? ' on' : '') + '" data-sx="' + key + '" aria-pressed="' + on + '"><span class="ax-t"><b>' + label + '</b></span><i class="sw-ui"></i></button>').join('') + '</div>';
+        }
         for (const [title, list] of AUX_GROUPS)
-            h += `<h3>${title}</h3><div class="ax-grid">${list.map(([k, n, sub]) => auxTile(k, n, sub)).join('')}</div>`;
-        h += `<p class="note">地名、城市、交通、国界每张专题图分别记住；地形图默认全开，其余专题默认只留本专题的内容。</p>`;
+            h += `<h3>${title}</h3><div class="ax-grid">${list.map(([k, n, sub]) => auxTile(k, k === 'coast' && G.Render.analyticalTopics.has(app.topic()) ? '海岸与湖岸' : n, sub)).join('')}</div>`;
+        h += `<p class="note">地貌、冰雪、河流、地名、城市、交通和国界的开关按专题分别记忆。</p>`;
         $('panelBody').innerHTML = h;
     }
     // ---------- 综合地图：人文叠图（选一张人文图 + 不透明度）----------
@@ -1179,34 +1206,6 @@
         renderPanel(); };
     document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => { $(b.dataset.close).hidden = true; if (b.dataset.close === 'infoPanel')
         setTool(null, 'info'); });
-    async function makeThumbs() {
-        const d = app.data;
-        const list = [...TOPICS.geo, ...TOPICS.human].map(t => t[0]);
-        for (const k of list) {
-            if (app.data !== d)
-                return;
-            const img = await app.render({ w: 192, h: 96, x0: 0, y0: 0, s: d.W / 192, topic: k, season: 0, aux: { elev: true, depth: true, lakes: true, snow: true, coast: true, borders: false } });
-            if (app.data !== d) {
-                if (img.close)
-                    img.close();
-                return;
-            }
-            const c = document.createElement('canvas');
-            c.width = 192;
-            c.height = 96;
-            c.getContext('2d').drawImage(img, 0, 0);
-            app.thumbs[k] = c.toDataURL('image/jpeg', 0.82);
-            if (img.close)
-                img.close();
-            c.width = 0;
-            c.height = 0;
-            if (!$('layerPanel').hidden) {
-                const el = document.querySelector(`[data-topic="${k}"] .th`);
-                if (el)
-                    el.innerHTML = `<img src="${app.thumbs[k]}" alt="">`;
-            }
-        }
-    }
     // ---------- 图例 ----------
     const grad = (stops, lo, hi) => `linear-gradient(90deg,${stops.map(([v, c]) => `${c} ${((v - lo) / (hi - lo) * 100).toFixed(1)}%`).join(',')})`;
     const palColor = (arr, i) => `rgb(${arr[i * 3]},${arr[i * 3 + 1]},${arr[i * 3 + 2]})`;
@@ -1234,46 +1233,108 @@
       <p style="margin-top:8px">世界级显示首都、大都会与一级道路；区域级加入城市与二级道路；地方级加入城镇、三级道路与桥梁；细节级显示全部聚落。</p>`;
     }
     app.refreshLegend = () => renderLegend();
+    const shareText = share => (share < 0.001 ? '<0.1' : (100 * share).toFixed(1).replace(/\.0$/, '')) + '%';
+    const outletType = { ocean: '入海河口', lake: '内陆湖', inland: '内流洼地' };
+    const basinLabel = (geo, id) => {
+      const zone = geo.zones?.basin?.find(z => z.c === id);
+      const river = zone && geo.riverNames?.[zone.ri];
+      return river ? river.name + '流域' : id + ' 号流域';
+    };
+    function scaleLegend(title, ramp, ticks) {
+      const labels = ticks.map(([v, label]) => {
+        const p = (v - ramp.lo) / (ramp.hi - ramp.lo) * 100;
+        return `<span style="left:${p}%">${label}</span>`;
+      }).join('');
+      return `<h5>${title}</h5><div class="ramp" style="background:${grad(ramp.stops, ramp.lo, ramp.hi)}"></div><div class="geo-ticks">${labels}</div>`;
+    }
+    function areaLegend(types, shares, climate) {
+      const groups = new Map(), groupNames = { A: '热带', B: '干旱带', C: '温带', D: '冷温带', E: '极地与高山寒带' };
+      const ids = shares.map((_, i) => i).filter(i => shares[i] > 0);
+      if (!climate) ids.sort((a, b) => shares[b] - shares[a]);
+      for (const i of ids) {
+        const [name, color] = climate ? [types[i][0] + ' · ' + types[i][1], types[i][2]] : types[i];
+        const group = climate ? groupNames[types[i][0][0]] : '生物群系';
+        if (!groups.has(group)) groups.set(group, []);
+        groups.get(group).push(`<div class="geo-row"><i style="background:${color}"></i><span>${name}</span><b>${esc(shareText(shares[i]))}</b></div>`);
+      }
+      return groups.size ? Array.from(groups, ([k, rows]) => `<h5>${k}</h5>${rows.join('')}`).join('') : '<p>当前世界没有可分类的陆地。</p>';
+    }
+    function soilLegend(geo, d) {
+        const share = geo.soilShare || d.soilShare || [], T = G.Soil.TYPES;
+        const rows = T.map((t, i) => [i, share[i] || 0]).filter(([, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+        let h = `<p>土类交界处会融入邻近土色。指向地图可查看当地的主要土类。</p><h5>土类（占陆地面积 · 肥力）</h5><div class="soil-leg">${rows.map(([i, v]) => `<div class="soil-row" title="${esc(T[i][6])}"><i style="background:${T[i][2]}"></i><em>${esc(T[i][1])}</em><span>${esc(shareText(v))}</span><b title="典型肥力 ${Math.round(T[i][3] * 100)} 分"><u style="width:${Math.round(T[i][3] * 100)}%"></u></b></div>`).join('')}</div>`;
+        h += `<p>按成土因素推出：母质（火山灰、河流冲积、盐湖与海滨）、气候（年均温、年降水）、地形（坡度、海拔、洼地）、植被与水文（河漫滩、三角洲、沼泽、冻土）。改地形、画河流后随之变化。</p>`;
+        h += (d.soilV || 0) >= 1 ? '<p>土壤肥力已计入农业潜力：冲积土、黑土、火山灰土最肥，盐碱土、冻土、泥炭与石质薄土最瘦，人口与城市随之分布。</p>'
+            : '<p>这颗星球按 1.6.3 以前的规则推演，农业潜力里的土壤仍按气候带粗估；用“同样设定，换一颗星球”或新建世界即可用上土壤规则。</p>';
+        return h;
+    }
     function renderLegend() {
         if (!app.data)
             return;
         const d = app.data, t = app.topic(), pal = d.pal, geo = G.Studio?.terrainPreview || d;
         $('legendTitle').textContent = (TOPIC_NAME[t] || '图') + '图例';
+        const key = $('currentKey');
+        key.hidden = !(t === 'scurrent' && app.sx.currents);
+        if (!key.hidden && !key.firstChild) {
+            const { warm, cold } = G.Render.CURRENT_INK;
+            key.innerHTML = '<span style="--flow-ink:' + warm + '">暖流</span><span style="--flow-ink:' + cold + '">寒流</span>';
+        }
         let h = '';
         if (t === 'terrain') {
-            h += `<h5>海拔（米）</h5><div class="ramp" style="background:${grad([[0, '#a9d18a'], [450, '#dfe29c'], [1500, '#e6b878'], [3000, '#ae7452'], [4800, '#d9d2cc'], [5600, '#f7f5f2']], 0, 6000)}"></div><div class="ramp-l"><span>0</span><span>1500</span><span>3000</span><span>6000</span></div>`;
-            h += `<h5>海深（米）</h5><div class="ramp" style="background:${grad([[-7000, '#86bcdc'], [-2500, '#a6d2ea'], [-180, '#d8eef6'], [0, '#e8f6fa']], -7000, 0)}"></div><div class="ramp-l"><span>7000</span><span>2500</span><span>大陆架</span></div>`;
+            const style = G.Render.STYLES[app.aux.style] || G.Render.STYLES.default;
+            if (style.political) h += '<h5>政区底色</h5><p>陆地按国家着色，河流与海岸叠绘其上。</p>';
+            else if (app.aux.elev) h += scaleLegend('海拔（米）', style.land || G.Render.RAMPS.land, [[0, '0'], [1500, '1500'], [3000, '3000'], [6000, '≥6000']]);
+            if (app.aux.depth) h += scaleLegend('海深（米）', style.sea || G.Render.RAMPS.sea, [[-7000, '≥7000'], [-3500, '3500'], [0, '0']]);
             h += symLegend();
         }
         else if (t === 'compo') {
             const L = G.CompoMap ? G.CompoMap.legend() : '';
             h += `<p>地形水系与植被覆盖画在一张图上：分层淡彩与晕渲看高低，群系水彩看植被，符号按真实的起伏与植被落笔——山越高画得越大，雪线以上是雪山，林越密林冠挤得越紧。放大逐级加密。</p>`;
             h += typeof L === 'string' ? L : `<h5>地貌与植被</h5><div class="cm-legs">${L.t}</div><h5>聚落</h5><div class="cm-legs">${L.p}</div>`;
-            h += `<h5>海拔（分层淡彩）</h5><div class="ramp" style="background:linear-gradient(90deg,#c3cd9b 0%,#c3cd9b 12%,#d8c49a 27%,#c7ab84 47%,#b7a690 70%,#f3f1ea 100%)"></div><div class="ramp-l"><span>低地</span><span>1600</span><span>2800</span><span>雪线</span></div>`;
+            h += '<h5>高程底色</h5><p>海拔 700 米以下以群系淡彩为主。向上逐渐叠加海拔色，积雪另由当地雪线决定。</p><div class="sw">' + G.Render.COMPO.hyp.slice(1).map(([m, color]) => `<span><i style="background:${color}"></i><em>${m} 米</em></span>`).join('') + '</div>';
             h += `<h5>交通</h5><div class="cm-legs">${typeof L === 'string' ? '' : L.r}</div><div class="sym"><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#4678a5" stroke-dasharray="3 3"/></svg>海运航线</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#4b8fc6" stroke-width="1.6"/><path d="M1 7h26" stroke="#103e70" stroke-width="1.7" stroke-dasharray="5 3.2"/></svg>内河航道</span></div>`;
             h += `<h5>水系与界线</h5><div class="sym"><span><svg viewBox="0 0 28 14"><path d="M1 7c6-5 10 5 26 0" stroke="#4d7590" stroke-width="1.3" fill="none"/></svg>河流（放大逐级显示支流）</span><span><svg viewBox="0 0 28 14"><rect width="28" height="14" fill="#c3d5cf"/><path d="M1 3h26" stroke="#5a4a32" stroke-width="1.4"/><path d="M1 7h26" stroke="#5b7c80" stroke-width=".8" opacity=".75"/><path d="M1 10.5h26" stroke="#5b7c80" stroke-width=".8" opacity=".5"/></svg>海岸线与离岸水线</span><span><svg viewBox="0 0 28 14"><rect width="28" height="14" rx="3" fill="#aec7c4" stroke="#5a4a32" stroke-width=".8"/></svg>湖泊</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#efe6cf" stroke-width="2.6"/><path d="M1 7h26" stroke="#5c3e28" stroke-width="1"/></svg>国界（叠人文图时）</span></div>`;
             if (app.aux.humA > 0)
                 h += `<h5>人文叠图</h5><p>${esc((HUM_LAYERS.find(x => x[0] === app.aux.hum) || [])[1] || '')} · 不透明度 ${Math.round(app.aux.humA * 100)}%。颜色与「人文」里的同名专题图一致；叠图时符号褪成棕墨，只写够大的国名，放大后再显示部众与小国。</p>`;
         }
-        else if (t === 'koppen')
-            h += `<h5>柯本气候带（按四季近似）</h5><div class="sw">${geo.koppenUsed.map(k => `<span><i style="background:${KOPPEN[k][2]}"></i><em>${KOPPEN[k][0]} ${KOPPEN[k][1]}</em></span>`).join('')}</div>`;
-        else if (t === 'biome')
-            h += `<h5>生物群系</h5><div class="sw">${geo.biomeUsed.map(k => `<span><i style="background:${BIOMES[k][1]}"></i><em>${BIOMES[k][0]}</em></span>`).join('')}</div>`;
-        else if (t === 'basin')
-            h += `<p>同色表示同一流域，终点可以是入海河口、内陆湖或内流洼地。按面积给最大的 ${geo.basinCount} 个流域着色，灰色流域也能悬浮查看终点。</p>` + symLegend();
+        else if (t === 'koppen') {
+          h += '<p>按四季温雨近似划分。冬干大陆性与冬干亚寒带按暖季长短和冬季严寒程度细分。指向陆地可查暖月数及夏冬雨量。表中列出各类占本世界陆地的面积比例。</p>';
+          h += areaLegend(d.koppenTypes, geo.koppenShare, true);
+        }
+        else if (t === 'biome') {
+          h += '<p>按热量、水分与海拔划分。颜色在相邻群系间渐变，各群系按其占陆地面积排序。</p>';
+          h += areaLegend(d.biomeTypes, geo.biomeShare, false);
+        }
+        else if (t === 'soil') h += soilLegend(geo, d);
+        else if (t === 'basin') {
+          const colors = geo.basinPalette || pal.basin;
+          const rows = geo.basins.map((outlet, i) => `<div class="geo-row"><i style="background:${palColor(colors, i + 1)}"></i><span>${esc(basinLabel(geo, i + 1))}<small>${outletType[outlet.kind]}</small></span><b>${outlet.areaKm2.toLocaleString()}</b></div>`);
+          h += '<h5>主要流域 · 汇水面积（km²）</h5>' + rows.slice(0, 8).join('');
+          if (rows.length > 8) h += `<details class="geo-more"><summary>其余 ${rows.length - 8} 个流域</summary>${rows.slice(8).join('')}</details>`;
+          h += `<div class="geo-row"><i style="background:${palColor(colors, 0)}"></i><span>其他小流域</span></div><p>同色区域汇向同一终点。指向陆地可查出口与本地产流；河道流量还包含来自上游的水。</p>`;
+        }
         else if (t === 'agri' || t === 'habit' || t === 'veg') {
-            const st = { agri: [[0, '#f3eedf'], [0.2, '#eadb9c'], [0.45, '#b9d27c'], [0.7, '#6fb35f'], [1, '#2f7d45']], habit: [[0, '#f2ece4'], [0.2, '#f1c98c'], [0.45, '#e8e08a'], [0.7, '#8fcf86'], [1, '#2f9a7a']], veg: [[0, '#f1e9d2'], [0.25, '#dccf92'], [0.5, '#9ccc6e'], [0.75, '#5aa85a'], [1, '#2d7a46']] }[t];
-            const note = { agri: '综合积温、水分（含灌溉河流）、坡度与土壤', habit: '农业潜力、淡水与海岸可达性、气温舒适度', veg: '由年均温与年降水推算的净初级生产力' }[t];
-            h += `<h5>${TOPIC_NAME[t]}</h5><div class="ramp" style="background:${grad(st, 0, 1)}"></div><div class="ramp-l"><span>低</span><span>高</span></div><p>${note}</p>`;
+          const cover = t === 'veg', ramp = G.Render.RAMPS[t], unit = cover ? '%' : '分';
+          h += scaleLegend(TOPIC_NAME[t] + '（' + unit + '）', ramp, ramp.stops.map(([v]) => [v, Math.round(v * 100)]));
+          h += '<p>' + { agri: '作物受积温、水分、灌溉、坡度和土壤影响；点读可比较旱季缺水、湿季积涝和冷热压力。', habit: '综合农业潜力、淡水、海岸可达性及季节水热压力。', veg: '根据热量和水分估算地表植被覆盖比例。' }[t] + '</p>';
         }
         else if (t === 'pop') {
             const mean = d.stats.populationDensityMean, stops = [[0, '#f6f1e8'], [1, '#f4dfb4'], [2, '#f2b46a'], [3, '#e07a46'], [4, '#b8403c'], [5, '#6e1d3c']];
             h += `<h5>人口密度（人/km²）</h5><div class="ramp" style="background:${grad(stops, 0, 5)}"></div><div class="ramp-l"><span>少</span><span>多</span></div><p>按本世界有人居住陆地的密度分布分级（地图区域经过平滑），无人区不参与分级。有人陆地平均密度 ${fmtDensity(mean)} 人/km²；总人口 ${fmtPop(d.stats.population)}</p>`;
         }
-        else if (t === 'sprecip')
-            h += `<h5>${SEASONS[app.season]} · 季节降水（mm/季）</h5><div class="ramp" style="background:${grad([[0, '#f3e6c4'], [40, '#ece0a4'], [120, '#c4df9c'], [260, '#7cc8ae'], [500, '#4c9ad4'], [900, '#3561bd'], [1500, '#2b3f93']], 0, 1500)}"></div><div class="ramp-l"><span>0</span><span>260</span><span>900</span><span>≥1500</span></div>` + seasonSym();
-        else if (t === 'stemp')
-            h += `<h5>${SEASONS[app.season]} · 季节气温（°C）</h5><div class="ramp" style="background:${grad([[-45, '#323a8f'], [-25, '#5774cc'], [-8, '#9fc4ec'], [3, '#d8ecf2'], [12, '#f4f1c6'], [20, '#f6cd82'], [28, '#ec8d55'], [36, '#c9433d'], [44, '#8a1b35']], -45, 44)}"></div><div class="ramp-l"><span>≤−45</span><span>0</span><span>20</span><span>≥44</span></div>` + seasonSym();
+        else if (weatherTopics.has(t)) {
+          const scales = {
+            sprecip: ['降水（mm/季）', [[0, '0'], [500, '500'], [1000, '1000'], [1500, '≥1500']]],
+            stemp: ['近地气温（°C）', [[-45, '≤−45'], [0, '0'], [20, '20'], [44, '≥44']]],
+            smonsoon: ['季风分量（m/s）', [[-6, '≤−6'], [-3, '−3'], [0, '0'], [3, '+3'], [6, '≥+6']]],
+            scurrent: ['洋流热量贡献（°C）', [[-5, '≤−5'], [-2, '−2'], [0, '0'], [2, '+2'], [5, '≥+5']]]
+          };
+          const [title, ticks] = scales[t];
+          h += scaleLegend((t === 'scurrent' ? '全年' : SEASONS[app.season]) + ' · ' + title, G.Render.RAMPS[t], ticks);
+          if (t === 'smonsoon') h += '<p>青色为向陆分量，棕色为离岸分量，近白处海陆热差产生的季风较弱。箭头是含盛行风在内的实际风向。切换冬夏可比较风向逆转和降水变化。</p>';
+          if (t === 'scurrent') h += '<p>底色表示全年洋流对海温和沿岸气温的影响。粗线描绘主要环流，细线沿邻近海水的真实流向展开。放大可查看区域支流。</p>';
+          h += seasonSym();
+        }
         else if (t === 'plates') {
             if (d.info.geologyStatus === 'not-generated')
                 h += '<p>这张图纸未定义板块构造；当前仅展示地图范围。</p>';
@@ -1363,13 +1424,24 @@
             if (pk === 'country') {
                 const vas = d.countries.map((k, i) => [k, i]).filter(([k]) => k.liege !== undefined && d.countries[k.liege]);
                 if (vas.length)
-                    h += `<h5>附庸国 <small>${vas.length} 国 · 与宗主同色系</small></h5><div class="sw">${vas.slice(0, 12).map(([k, i]) => { const L = d.countries[k.liege], c = palColor(pal.country, i), lc = palColor(pal.country, k.liege); return `<span data-name-id="country:${i}" title="${esc(k.name)} 奉 ${esc(L.name)} 为宗主"><i style="background:${c};box-shadow:inset 0 0 0 1.5px ${lc}"></i><em>${esc(k.short || k.name)} → ${esc(L.short || L.name)}</em></span>`; }).join('')}</div>`;
+                    h += `<h5>附庸国 <small>${vas.length} 国 · 内填国色，边框为宗主色</small></h5><div class="sw">${vas.slice(0, 12).map(([k, i]) => { const L = d.countries[k.liege], c = palColor(pal.country, i), lc = palColor(pal.country, k.liege); return `<span data-name-id="country:${i}" title="${esc(k.name)} 奉 ${esc(L.name)} 为宗主"><i style="background:${c};box-shadow:inset 0 0 0 1.5px ${lc}"></i><em>${esc(k.short || k.name)} → ${esc(L.short || L.name)}</em></span>`; }).join('')}</div>`;
             }
         }
         $('legend').innerHTML = h;
     }
     function seasonSym() {
-        return `<p>湖面用湖泊色显示，悬浮可查看气温和降水。</p><h5>季风图层</h5><div class="sym"><span><svg viewBox="0 0 28 14"><path d="M3 7h20M23 7l-5-3M23 7l-5 3" stroke="#37465a" stroke-width="1.4"/></svg>风向（长度示风速）</span><span><svg viewBox="0 0 28 14"><path d="M3 7h20M23 7l-5-3M23 7l-5 3" stroke="#d9534f" stroke-width="1.8"/></svg>暖流</span><span><svg viewBox="0 0 28 14"><path d="M3 7h20M23 7l-5-3M23 7l-5 3" stroke="#2f7fc1" stroke-width="1.8"/></svg>寒流</span><span><b style="color:#2f6fb3;width:28px;text-align:center">H</b>高压 <b style="color:#c4473f;margin-left:10px">L</b>低压</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#4b8fc6" stroke-width="1" stroke-dasharray="2 2.5"/></svg>季节性断流河段</span></div>`;
+      const { wind, pressure, currents, srivers } = app.sx;
+      const arrow = (color, text) => `<span><svg viewBox="0 0 28 14"><path d="M3 7h20M23 7l-5-3M23 7l-5 3" fill="none" stroke="${color}" stroke-width="1.7"/></svg>${text}</span>`;
+      let symbols = wind ? arrow('#37465a', '箭头指向风吹去的方向，长度表示风速') : '';
+      if (currents) {
+        const ink = G.Render.CURRENT_INK;
+        const stream = (color, name) => `<span><svg viewBox="0 0 28 14" aria-hidden="true"><g fill="none" stroke="${color}" stroke-linecap="round"><path d="M1 9C10 10 13 3 20 4" stroke-width="1.8"/><path d="M2 6C10 7 12 1 18 2M4 12C11 12 15 6 19 7" stroke-width=".75"/></g><path d="m26 4-7-3 1 3-1 3z" fill="${color}"/></svg>${name}</span>`;
+        symbols += stream(ink.warm, '暖流') + stream(ink.cold, '寒流') + stream(ink.neutral, '近中性洋流');
+      }
+      if (pressure) symbols += '<span><b>H / L</b>高压 / 低压中心，等压距 4 hPa</span>';
+      if (srivers) symbols += '<span>蓝色虚线 · 当季流量低于该河段年平均的四分之一</span>';
+      const note = currents ? '<p>箭头指向下游。流经海水的温度偏差超过 +' + G.Render.CURRENT_INK.threshold + ' °C 标为暖流，低于 −' + G.Render.CURRENT_INK.threshold + ' °C 标为寒流。</p>' : '';
+      return (symbols ? '<h5>当前叠图</h5><div class="sym">' + symbols + '</div>' + note : '') + '<p>指向地图可查看当地读数。</p>';
     }
     $('legend').addEventListener('change', e => { const c = e.target.closest('[data-her]'); if (!c)
         return; app.herCat = app.herCat || { religious: 1, war: 1, culture: 1 }; app.herCat[c.dataset.her] = c.checked ? 1 : 0; map.draw(); }); // 遗迹类别开关
@@ -1457,6 +1529,7 @@
         catch (er) { /* */ }
         document.body.dataset.mapStyle = app.aux.style;
         renderStyles();
+        renderLegend();
         map.refreshRaster();
         map.draw();
     });
@@ -1755,6 +1828,7 @@
                 x.strokeStyle = '#4b8fc6';
                 const rp = map.riverPaths(null);
                 [0, 1].forEach(t => [1, 2, 3, 4].forEach(i => { x.lineWidth = (0.5 + i * 0.3) / k; x.stroke(rp.byTier[t].cls[i]); }));
+                map.strokeMeasuredRivers(x, rp, k);
             }
             themes[key] = { label, bitmap: await createImageBitmap(c, { imageOrientation: 'flipY' }) };
         }
@@ -2182,20 +2256,20 @@
     // 悬浮信息显示哪些内容：默认跟随当前专题图，只显示该专题相关的几项；可在「悬浮信息」面板里按专题自定义（本机记住）
     const TIP_FIELDS = [
         ['coord', '经纬度', '位置'], ['landform', '地貌', '地理'], ['elev', '海拔 / 水深', '地理'], ['basin', '流域终点', '地理'], ['flow', '全年估计流量', '地理'], ['frost', '冻土潜势', '地理'], ['plate', '板块构造', '地理'],
-        ['koppen', '气候类型', '气候'], ['tann', '年均气温', '气候'], ['pann', '年降水', '气候'], ['sst', '海表气温', '气候'], ['seaice', '海冰', '气候'],
-        ['season', '季节气温与降水', '季节'], ['wind', '气压与风', '季节'],
-        ['biome', '生物群系', '生态'], ['veg', '植被覆盖', '生态'], ['agri', '农业潜力', '生态'], ['hab', '宜居度', '生态'],
+        ['koppen', '气候类型', '气候'], ['climateLimits', '气候分类依据', '气候'], ['localRunoff', '本地产流', '水文'], ['tann', '年均气温', '气候'], ['pann', '年降水', '气候'], ['sst', '海表气温', '气候'], ['seaice', '海冰', '气候'],
+        ['season', '季节气温与降水', '季节'], ['wind', '气压与风', '季节'], ['monsoon', '向陆／离岸季风分量', '季节'], ['current', '洋流热量与流向', '季节'],
+        ['biome', '生物群系', '生态'], ['veg', '植被覆盖', '生态'], ['soil', '土壤', '生态'], ['soilfert', '土壤肥力', '生态'], ['soilph', '酸碱度', '生态'], ['soildepth', '土层厚度', '生态'], ['stress', '季节水热胁迫', '生态'], ['agri', '农业潜力', '生态'], ['hab', '宜居度', '生态'],
         ['pop', '人口密度', '人口'], ['food', '粮食供需', '人口'], ['speciesMix', '种族构成', '人口'], ['fortGuard', '要塞驻守', '人口'],
         ['culture', '文明', '文化'], ['cultureMix', '文化构成', '文化'], ['language', '语言', '文化'], ['religion', '宗教', '文化'], ['religionMix', '信仰构成', '文化'],
         ['province', '省份 / 部众 / 羁縻', '政治'], ['nominal', '名义宣称', '政治'], ['polity', '政体与盟约', '政治'], ['admin', '行政制度与政府', '政治'], ['ideas', '思潮与国力', '政治'], ['ruler', '在位君主', '政治'], ['govern', '实际治理', '政治'], ['dejure', '法理头衔', '政治']
     ];
     const TIP_LABEL = Object.fromEntries(TIP_FIELDS.map(([k, n]) => [k, n]));
     const TIP_DEFAULT = {
-        terrain: ['coord', 'elev', 'flow', 'frost', 'seaice'], compo: ['coord', 'landform', 'elev', 'flow', 'biome', 'veg', 'koppen', 'tann', 'pann', 'province', 'culture', 'religion', 'pop'], koppen: ['coord', 'koppen', 'tann', 'pann', 'sst', 'seaice'], biome: ['coord', 'biome', 'veg', 'koppen'],
-        basin: ['coord', 'basin', 'flow', 'elev'], agri: ['coord', 'agri', 'koppen', 'pann'], habit: ['coord', 'hab', 'tann', 'pann'], veg: ['coord', 'veg', 'biome', 'pann'],
+        terrain: ['coord', 'elev', 'flow', 'frost', 'seaice'], compo: ['coord', 'landform', 'elev', 'flow', 'biome', 'veg', 'koppen', 'tann', 'pann', 'province', 'culture', 'religion', 'pop'], koppen: ['coord', 'koppen', 'climateLimits', 'tann', 'pann', 'sst', 'seaice'], biome: ['coord', 'biome', 'veg', 'koppen', 'soil'], soil: ['coord', 'soil', 'soilfert', 'soilph', 'soildepth', 'stress', 'agri', 'koppen', 'elev'],
+        basin: ['coord', 'basin', 'flow', 'localRunoff', 'pann', 'elev'], agri: ['coord', 'agri', 'soil', 'soilfert', 'stress', 'koppen', 'pann'], habit: ['coord', 'hab', 'agri', 'stress', 'tann', 'pann'], veg: ['coord', 'veg', 'biome', 'stress', 'pann'],
         pop: ['coord', 'pop', 'food'], species: ['coord', 'speciesMix', 'pop'], culture: ['coord', 'culture', 'cultureMix'], language: ['coord', 'language', 'culture'],
         religion: ['coord', 'religion', 'religionMix'], country: ['coord', 'province', 'polity', 'ruler'], govern: ['coord', 'govern', 'polity'], system: ['coord', 'admin', 'polity'],
-        province: ['coord', 'province', 'govern'], dejure: ['coord', 'dejure', 'province'], heritage: ['coord', 'province', 'religion', 'culture'], season: ['coord', 'season', 'wind', 'seaice'], plates: ['coord', 'plate', 'elev']
+        province: ['coord', 'province', 'govern'], dejure: ['coord', 'dejure', 'province'], heritage: ['coord', 'province', 'religion', 'culture'], sprecip: ['coord', 'season', 'wind', 'monsoon'], stemp: ['coord', 'season', 'wind', 'current'], smonsoon: ['coord', 'monsoon', 'wind', 'season'], scurrent: ['coord', 'current', 'season', 'wind'], plates: ['coord', 'plate', 'elev']
     };
     // 历史地图另有一套：按当年的国家、法理、文明……分组，每个历史图层默认只显示两三项
     const TL_TIP_FIELDS = [
@@ -2217,7 +2291,7 @@
     catch (er) {
         return {};
     } })();
-    const tipTopic = () => histTip() ? 'tl-' + (G.Timeline.layer || 'state') : app.tab === 'plates' ? 'plates' : app.tab === 'season' ? 'season' : app.topic();
+    const tipTopic = () => histTip() ? 'tl-' + (G.Timeline.layer || 'state') : app.tab === 'plates' ? 'plates' : app.topic();
     const tipTopicName = t => t.startsWith('tl-') ? '历史地图 · ' + (TL_LAYER_NAME[t.slice(3)] || '') : t === 'season' ? '季节' : TOPIC_NAME[t] || t;
     function tipFields() { const t = tipTopic(), c = tipCustom[t], L = tipLabel(); return new Set(Array.isArray(c) ? c.filter(k => L[k]) : tipDefaults(t).length ? tipDefaults(t) : ['coord', 'elev']); }
     function saveTipCustom() { try {
@@ -2235,8 +2309,9 @@
             put('elev', [p.land ? '海拔' : '水深', Math.abs(p.elev) + ' m']);
         if (p.basinOutlet) {
             const { kind, lat, lon } = p.basinOutlet;
-            const name = { ocean: '入海河口', lake: '内陆湖', inland: '内流洼地' }[kind];
-            put('basin', ['流域终点', `${name} · ${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`]);
+            const geo = G.Studio?.terrainPreview || d, name = outletType[kind];
+            const basin = geo.basins[p.basin - 1];
+            put('basin', ...(basin ? [['流域', basinLabel(geo, p.basin)], ['汇水面积', basin.areaKm2.toLocaleString() + ' km²']] : []), ['流域终点', `${name} · ${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`]);
         }
         if (p.land && G.CompoMap && p.gx !== undefined) {
             const lf = G.CompoMap.landformAt(p.gx, p.gy);
@@ -2252,6 +2327,16 @@
             put('plate', ['构造来源', '依据导入地形生成的假想板块']);
         put('season', ['季节', SEASONS[app.season]], [p.land || p.lake ? '气温' : '海表气温', p.ts.toFixed(1) + ' °C'], ['降水', Math.round(p.ps) + ' mm/季']);
         put('wind', ['气压', p.pres.toFixed(0) + ' hPa'], ['风', windStr(p.wind)]);
+        const signed = n => (Math.abs(n) < 0.05 ? '0.0' : (n > 0 ? '+' : '−') + Math.abs(n).toFixed(1));
+        put('monsoon', ['季风分量', signed(p.monsoon) + ' m/s' + (Math.abs(p.monsoon) < 0.05 ? '' : p.monsoon > 0 ? ' · 向陆' : ' · 离岸')]);
+        if (!p.lake) {
+          put('current', [p.land ? '洋流对陆地气温贡献' : '洋流海温异常', signed(p.currentHeat) + ' °C']);
+          if (p.current && Math.hypot(...p.current) >= 0.08) {
+            const towards = Math.atan2(p.current[0], p.current[1]) * 180 / Math.PI;
+            const direction = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'][Math.round((towards + 360) / 45) % 8];
+            put('current', ['表层洋流', '向' + direction + ' · ' + Math.hypot(...p.current).toFixed(2) + ' m/s']);
+          }
+        }
         if (p.lake)
             return F;
         if (!p.land) {
@@ -2260,14 +2345,39 @@
                 put('seaice', ['海冰', p.snow === 4 ? '常年海冰' : '季节性海冰']);
             return F;
         }
-        put('koppen', ['气候', p.koppen < 255 ? KOPPEN[p.koppen][0] + ' ' + KOPPEN[p.koppen][1] : '—']);
-        put('biome', ['群系', p.biome < 255 ? BIOMES[p.biome][0] : '—']);
+        put('koppen', ['气候', p.koppen < 255 ? d.koppenTypes[p.koppen][0] + ' ' + d.koppenTypes[p.koppen][1] : '—']);
+        if (p.climateCell) {
+            const c = p.climateCell;
+            put('climateLimits', ['估计最暖月 / 最冷月', c.tmax.toFixed(1) + ' / ' + c.tmin.toFixed(1) + ' °C'],
+                ['月均温 > 10 °C', c.warmMonths + ' 个月（四季推估）'],
+                ['夏 / 冬代表季降水', Math.round(c.summerRain) + ' / ' + Math.round(c.winterRain) + ' mm']);
+            if (typeof c.monsoonReversal === 'boolean') {
+                put('climateLimits', ['季风证据', c.monsoonReversal ? '夏季向陆、冬季离岸，主风向反转' : '当地冬夏主风向未出现明显季风反转']);
+            }
+            put('localRunoff', ['本地产流（全年）', Math.round(c.annualRunoff) + ' mm'],
+                ['本地产流（' + SEASONS[app.season] + '）', Math.round(c.seasonRunoff) + ' mm']);
+        }
+        put('biome', ['群系', p.biome < 255 ? d.biomeTypes[p.biome][0] : '—']);
         if (p.veg >= 0)
             put('veg', ['植被覆盖', Math.round(p.veg * 100) + '%']);
+        if (p.soil && G.Soil) {
+            const t = G.Soil.TYPES[p.soil.type];
+            put('soil', ['土壤', t[1]]);
+            if (p.soil.type) {
+              const stresses = [['旱季缺水', p.soil.dryStress], ['湿季积涝', p.soil.wetStress], ['冷热胁迫', p.soil.thermalStress]];
+              for (const [label, value] of stresses) {
+                if (Number.isFinite(value)) put('stress', [label, Math.round(value * 100) + ' / 100']);
+              }
+                put('soilfert', ['土壤肥力', Math.round(p.soil.fert * 100) + '%']);
+                put('soilph', ['酸碱度', 'pH ' + p.soil.ph.toFixed(1) + (p.soil.ph < 5.5 ? '（酸性）' : p.soil.ph > 8 ? '（碱性）' : '（近中性）')]);
+                put('soildepth', ['土层厚度', '约 ' + (p.soil.depth >= 100 ? (p.soil.depth / 100).toFixed(1) + ' m' : p.soil.depth + ' cm')]);
+            }
+        }
         put('tann', ['年均气温', p.tann.toFixed(1) + ' °C']);
         put('pann', ['年降水', Math.round(p.pann) + ' mm']);
-        put('agri', ['农业潜力', Math.round(p.agri * 100) + '%']);
-        put('hab', ['宜居度', Math.round(p.hab * 100) + '%']);
+        put('agri', ['农业潜力', Math.round(p.agri * 100) + ' 分']);
+        put('hab', ['宜居度', Math.round(p.hab * 100) + ' 分']);
+        if (p.irrigation != null) put('flow', ['生长季缺水时河水可用度', Math.round(100 * p.irrigation) + '%']);
         if (p.flow > (G.Studio?.terrainPreview?.qth ?? d.qth) * 0.5)
             put('flow', ['全年估计流量', Math.round(p.flow).toLocaleString() + ' m³/s']);
         if (p.frost)
@@ -2311,7 +2421,8 @@
                 put('religion', ['教义', [o('head') && o('head').label, o('structure') && o('structure').label, o('theocracy') && o('theocracy').label, o('appointment') && '任命权' + o('appointment').label].filter(Boolean).join(' · ') + '（历史地图的宗教图层可看宗座、教区与异端）']);
             }
         }
-        put('pop', ['人口密度', p.pop < 1 ? '< 1 人/km²' : Math.round(p.pop) + ' 人/km²']);
+        put('pop', ['本格人口密度', fmtDensity(p.pop) + ' 人/km²']);
+        if (p.populationMap != null) put('pop', ['图面邻域密度', fmtDensity(p.populationMap) + ' 人/km²']);
         if (p.human && p.human.groups.length) {
             const total = p.human.groups.reduce((s, g) => s + g.population, 0);
             for (const [key, field, label, defs] of [['speciesMix', 'species', '区域种族', d.species], ['cultureMix', 'culture', '区域文化', d.cultures], ['religionMix', 'religion', '区域信仰', d.religions]]) {
@@ -2435,7 +2546,7 @@
             return;
         hoverBusy = true;
         const [gx, gy] = map.toGrid(e.offsetX, e.offsetY);
-        const m = await call('probe', { gx, gy, season: app.season, wantBasin: tipFields().has('basin'), terrainKey: G.Studio?.terrainPreview?.key });
+        const m = await call('probe', { gx, gy, season: app.season, topic: app.topic(), wantBasin: tipFields().has('basin'), terrainKey: G.Studio?.terrainPreview?.key });
         hoverBusy = false;
         const p = m.data;
         if (p) {
@@ -2582,10 +2693,11 @@
         throw new Error('该世界使用旧版或未知规则，请用原版本打开；原记录已保留'); };
     const stateOf = w => { requireCurrent(w); return G.Config.validateState(JSON.parse(JSON.stringify(w.state))); };
     const freshRules = st => { delete st.humanEdit; if (st.creation && !st.terrainInput)
-        delete st.creation; st.tv = G.Config.TERRAIN_V; return st; }; // 新推演的世界用最新地形规则
+        delete st.creation; if (!st.creation)
+        delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
     // 创建向导从当前世界的设置起步：编辑器做出来的世界（带创作底稿与它的地形图）不把底稿和编辑地形带进新世界，新世界照常按设置推演
     const wizardState = () => { if (!app.state)
-        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(app.state)); delete st.humanEdit; if (st.creation) {
+        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(app.state)); delete st.humanEdit; delete st.rivers; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; if (st.creation) {
         delete st.creation;
         delete st.terrainInput;
     } return st; };
@@ -2903,7 +3015,6 @@
             app.editInfo = null;
             app.loadEditInfo().then(syncRollBtn, console.warn);
             syncRollBtn();
-            makeThumbs();
         };
         try {
             const key = G.Config.encode(st), people = oldPeople.map(person => bindPersonToWorld(person, key));

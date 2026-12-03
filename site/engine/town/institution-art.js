@@ -1,7 +1,8 @@
 "use strict";
 function civicArtPoint(q, u, v) {
-    return [q[0] + (q[2] - q[0]) * u + (q[6] - q[0]) * v,
-        q[1] + (q[3] - q[1]) * u + (q[7] - q[1]) * v];
+    const back = (1 - u) * (1 - v), right = u * (1 - v), front = u * v, left = (1 - u) * v;
+    return [q[0] * back + q[2] * right + q[4] * front + q[6] * left,
+        q[1] * back + q[3] * right + q[5] * front + q[7] * left];
 }
 function civicArtRect(path, q, u0 = 0, v0 = 0, u1 = 1, v1 = 1) {
     path.moveTo(...civicArtPoint(q, u0, v0));
@@ -14,22 +15,36 @@ function civicArtLine(path, q, u0, v0, u1, v1) {
     path.moveTo(...civicArtPoint(q, u0, v0));
     path.lineTo(...civicArtPoint(q, u1, v1));
 }
-function civicArtSlabs(path, q, width, depth, tile) {
-    const rows = Math.max(1, Math.min(13, Math.round(depth / tile)));
-    const columns = Math.max(1, Math.min(15, Math.round(width / (tile * 1.24))));
-    for (let row = 0; row < rows; row++) {
-        const v = row / rows, next = (row + 1) / rows;
-        if (row)
-            civicArtLine(path, q, .025, v, .975, v);
-        const offset = row % 2 ? .5 : 0;
-        for (let col = 1; col < columns + offset; col++) {
-            const u = (col - offset) / columns;
-            civicArtLine(path, q, u, Math.max(.028, v), u, Math.min(.972, next));
-        }
+// One winding gives overlapping aprons and lanes a continuous silhouette.
+function civicPavingOutline(path, q) {
+    const forward = (q[2] - q[0]) * (q[7] - q[1]) >= (q[3] - q[1]) * (q[6] - q[0]);
+    path.moveTo(q[0], q[1]);
+    for (const i of forward ? [2, 4, 6] : [6, 4, 2]) path.lineTo(q[i], q[i + 1]);
+    path.closePath();
+}
+const civicTilePatterns = new WeakMap();
+function civicPavingGrout(ctx, art, body) {
+    let pattern = civicTilePatterns.get(ctx);
+    if (!pattern) {
+        const tile = document.createElement("canvas");
+        tile.width = 48;
+        tile.height = 56;
+        const ink = tile.getContext("2d");
+        ink.fillStyle = "rgba(115,95,68,.34)";
+        ink.fillRect(0, 0, 48, 1.6);
+        ink.fillRect(0, 28, 48, 1.6);
+        ink.fillRect(0, 1.6, 1.6, 26.4);
+        ink.fillRect(24, 29.6, 1.6, 26.4);
+        pattern = ctx.createPattern(tile, "repeat");
+        civicTilePatterns.set(ctx, pattern);
     }
+    pattern.setTransform(art.pavingGrid);
+    ctx.fillStyle = pattern;
+    ctx.fill(body);
 }
 function buildCivicArt(d, roofTypes) {
-    const grounds = new Map();
+    const grounds = new Map(), paving = new Path2D();
+    let axisArea = 0, pavingGrid;
     const layers = { 4: "pool", 5: "stone", 6: "planting", 7: "earth" };
     for (let i = 0; i < d.yardKind.length; i++) {
         const layer = d.civicSurfaces[i] ?? layers[d.yardKind[i]];
@@ -44,7 +59,19 @@ function buildCivicArt(d, roofTypes) {
             group = { body: new Path2D(), lines: new Path2D(), inset: new Path2D() };
             grounds.set(layer, group);
         }
-        civicArtRect(group.body, q);
+        civicPavingOutline(group.body, q);
+        if (["walk", "stone", "earth", "terrace", "steps"].includes(layer)) {
+            civicPavingOutline(paving, q);
+        }
+        if (layer === "walk" || layer === "stone") {
+            // Align every joint to the same court, including angled and branching lanes.
+            const area = width * depth;
+            if (area > axisArea) {
+                axisArea = area;
+                const ux = (q[2] - q[0]) / width, uy = (q[3] - q[1]) / width, unit = 1 / 14;
+                pavingGrid = new DOMMatrix([ux * unit, uy * unit, -uy * unit, ux * unit, q[0], q[1]]);
+            }
+        }
         if (layer === "pool" || layer === "terrace" || layer === "planting") {
             const edge = layer === "pool" ? .74 : .55;
             const u = Math.min(.19, edge / width), v = Math.min(.19, edge / depth);
@@ -58,9 +85,6 @@ function buildCivicArt(d, roofTypes) {
             const treads = Math.min(7, Math.max(2, Math.round(depth / .78)));
             for (let r = 1; r < treads; r++)
                 civicArtLine(group.lines, q, .025, r / treads, .975, r / treads);
-        }
-        else if (layer === "stone" || layer === "walk") {
-            civicArtSlabs(group.lines, q, width, depth, layer === "walk" ? 2.45 : 3.7);
         }
         else if (layer === "earth") {
             civicArtLine(group.lines, q, .08, .14, .92, .14);
@@ -87,7 +111,12 @@ function buildCivicArt(d, roofTypes) {
             civicArtRect(path, q, .24, .24, .76, .76);
         }
     }
-    return { grounds, eaves, prominent };
+    let streetMouths;
+    if (d.civicStreetLinks?.length) {
+        streetMouths = new Path2D();
+        for (const i of d.civicStreetLinks) civicPavingOutline(streetMouths, d.yards.subarray(i * 8, i * 8 + 8));
+    }
+    return { grounds, paving, pavingGrid, streetMouths, eaves, prominent };
 }
 function paintCivicGround(ctx, art, scale, culture, bare) {
     const court = culture === "mideast" ? "#d9c6a0" : culture === "east" ? "#cbbfa3" : "#d6c6ad";
@@ -96,24 +125,43 @@ function paintCivicGround(ctx, art, scale, culture, bare) {
         earth: "#cfb78b", stone: court, planting: bare ? "#bdad86" : "#9eae75", pool: "#ac9b79",
         walk, terrace: "#c8b99a", steps: "#e4d8bb",
     };
-    const order = ["earth", "stone", "planting", "pool", "walk", "terrace", "steps"];
+    const order = ["earth", "walk", "stone", "planting", "pool", "terrace", "steps"];
     const detail = scale >= .88;
     ctx.save();
     ctx.lineJoin = "round";
+    // Draw curbs first. The common base covers shared edges at T junctions and thresholds.
+    if (scale >= .46) {
+        ctx.strokeStyle = "rgba(104,82,56,.58)";
+        ctx.lineWidth = .64;
+        ctx.stroke(art.paving);
+    }
+    ctx.fillStyle = court;
+    ctx.fill(art.paving);
     for (const layer of order) {
         const group = art.grounds.get(layer);
         if (!group)
             continue;
         ctx.fillStyle = shades[layer];
         ctx.fill(group.body);
-        if (scale >= .46) {
+        if (detail && (layer === "stone" || layer === "walk")) civicPavingGrout(ctx, art, group.body);
+        if (scale >= .46 && (layer === "pool" || layer === "planting")) {
             ctx.strokeStyle = layer === "planting" ? "rgba(89,102,62,.52)" : "rgba(104,82,56,.58)";
-            ctx.lineWidth = layer === "steps" || layer === "terrace" ? .46 : .34;
+            ctx.lineWidth = .34;
             ctx.stroke(group.body);
         }
         if (layer === "pool" || layer === "terrace" || layer === "planting") {
             ctx.fillStyle = layer === "pool" ? "#7599a6" : layer === "terrace" ? "#ddd0b0" : bare ? "#ccbe97" : "#aebb83";
             ctx.fill(group.inset);
+        }
+        // Garden beds can surround a branch of the path. Leave a paved passage through the bed.
+        if (layer === "planting" && art.grounds.has("walk")) {
+            const footpath = art.grounds.get("walk").body;
+            ctx.save();
+            ctx.clip(group.body);
+            ctx.fillStyle = walk;
+            ctx.fill(footpath);
+            if (detail) civicPavingGrout(ctx, art, footpath);
+            ctx.restore();
         }
         if (detail || (layer === "steps" && scale > .5)) {
             ctx.strokeStyle = layer === "pool" ? "rgba(229,242,228,.60)"
@@ -128,6 +176,11 @@ function paintCivicGround(ctx, art, scale, culture, bare) {
         }
     }
     ctx.restore();
+}
+function paintCivicEntrance(ctx, art, scale, culture) {
+    ctx.fillStyle = culture === "mideast" ? "#e7d6b1" : "#e9dec2";
+    ctx.fill(art.streetMouths);
+    if (scale >= .88 && art.pavingGrid) civicPavingGrout(ctx, art, art.streetMouths);
 }
 function paintCivicRoof(ctx, art, scale, ridge, texture) {
     if (scale < .58)
@@ -153,5 +206,5 @@ function paintCivicRoof(ctx, art, scale, ridge, texture) {
     }
     ctx.restore();
 }
-const townCivicArt = { build: buildCivicArt, ground: paintCivicGround, roof: paintCivicRoof };
+const townCivicArt = { build: buildCivicArt, ground: paintCivicGround, entrance: paintCivicEntrance, roof: paintCivicRoof };
 Object.defineProperty(globalThis, "TownCivicArt", { value: townCivicArt });

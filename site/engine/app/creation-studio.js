@@ -29,7 +29,7 @@
     const STEPS = [
         { id: 'outline', t: '世界轮廓', d: '画出大陆与岛屿，或让系统生成', layer: 'terrain' },
         { id: 'terrain', t: '地形', d: '抬高、降低、山脉、高原、平原、盆地', layer: 'terrain' },
-        { id: 'water', t: '湖泊与河流', d: '画湖泊；河流与气候由计算得出', layer: 'terrain' },
+        { id: 'water', t: '湖泊与河流', d: '画湖泊、画河流或截断河流；气候由计算得出', layer: 'terrain' },
         { id: 'people', t: '文明 · 语言 · 宗教', d: '文明分布与当地语言、宗教', layer: 'culture' },
         { id: 'country', t: '国家', d: '染色、圈地画界，或自动划分', layer: 'country' },
         { id: 'province', t: '省份', d: '划定省界，设置治所，编辑本省城市', layer: 'province' },
@@ -40,7 +40,7 @@
     const TOOLS = {
         outline: [['land', '画陆地', 'M4 17c3-1 4-6 8-6s5 4 8 3'], ['sea', '画海洋', 'M3 14c2-2 4 2 6 0s4 2 6 0 4 2 6 0'], ['lassoLand', '圈出陆地', 'M6 7c4-4 12-3 13 2s-5 8-9 7-7-6-4-9z'], ['lassoSea', '圈出海洋', 'M6 7c4-4 12-3 13 2s-5 8-9 7-7-6-4-9zM9 12h6'], ['eraseT', '橡皮擦', 'M5 15l8-8 6 6-5 5H8z'], ['pan', '移动视图', 'M12 3v18M3 12h18']],
         terrain: [['raise', '抬高', 'M12 5v14M6 11l6-6 6 6'], ['lower', '降低', 'M12 5v14M6 13l6 6 6-6'], ['smooth', '平滑', 'M3 12c3-3 6 3 9 0s6 3 9 0'], ['mountain', '山脉', 'M3 19l6-10 4 6 3-4 5 8z'], ['hills', '丘陵', 'M2 18c2-7 5-8 8-2 3-8 8-7 12 2z'], ['peak', '孤峰', 'M3 19L12 5l9 14z'], ['valley', '山谷', 'M3 6l5 10 4-6 4 6 5-10'], ['plateau', '高原', 'M3 18l4-7h10l4 7z'], ['plain', '平原', 'M3 15h18M3 11h18'], ['basin', '盆地', 'M3 8c2 9 16 9 18 0'], ['eraseT', '橡皮擦', 'M5 15l8-8 6 6-5 5H8z'], ['pan', '移动视图', 'M12 3v18M3 12h18']],
-        water: [['lake', '画湖泊', 'M5 13c0-4 4-6 7-6s7 2 7 6-4 5-7 5-7-1-7-5z'], ['land', '填湖为陆', 'M4 17c3-1 4-6 8-6s5 4 8 3'], ['smooth', '平滑湖岸', 'M3 12c3-3 6 3 9 0s6 3 9 0'], ['eraseT', '橡皮擦', 'M5 15l8-8 6 6-5 5H8z'], ['pan', '移动视图', 'M12 3v18M3 12h18']],
+        water: [['lake', '画湖泊', 'M5 13c0-4 4-6 7-6s7 2 7 6-4 5-7 5-7-1-7-5z'], ['riverDraw', '画河流', 'M4 4c4 1 3 6 7 7s3 6 9 9M17 20h3v-3'], ['riverEdit', '编辑河流', 'M4 18c3-1 4-6 8-7s5-5 8-6M7 15.5a1.6 1.6 0 1 0 0 .1M16 8a1.6 1.6 0 1 0 0 .1'], ['riverCut', '截断河流', 'M4 6c4 1 4 4 8 5s4 4 8 5M9 15l6-6M9 9l6 6'], ['riverErase', '删除手绘河', 'M4 6c4 1 4 4 8 5s4 4 8 5M5 19l14-14'], ['land', '填湖为陆', 'M4 17c3-1 4-6 8-6s5 4 8 3'], ['smooth', '平滑湖岸', 'M3 12c3-3 6 3 9 0s6 3 9 0'], ['eraseT', '橡皮擦', 'M5 15l8-8 6 6-5 5H8z'], ['pan', '移动视图', 'M12 3v18M3 12h18']],
         label: [['pick', '选择', 'M5 3l12 8-6 1-3 6z'], ['paint', '涂抹改界', 'M4 20l4-1 11-11-3-3L5 16z'], ['lasso', '圈地改界', 'M6 7c4-4 12-3 13 2s-5 8-9 7-7-6-4-9z'], ['fill', '整片填色', 'M5 12l7-7 7 7-7 7zM19 15c1 2 2 3 1 4'], ['erase', '擦除', 'M5 15l8-8 6 6-5 5H8z'], ['annexProvince', '吞并整省', 'M3 15h7M7 12l3 3-3 3M12 5l7-2 2 7-5 4-4-4z'], ['annex', '吞并整国', 'M3 12h8M8 9l3 3-3 3M17 12a4 4 0 1 0 0-.1'], ['origin', '设发源地', 'M12 21s-6-6-6-11a6 6 0 0 1 12 0c0 5-6 11-6 11zM12 10h.01'], ['pan', '移动视图', 'M12 3v18M3 12h18']],
         roads: [['road', '画陆路', 'M5 21L10 3M14 3l5 18M12 6v2M12 11v2M12 16v2'], ['waterway', '画水路', 'M3 9c3-2 5 2 9 0s6 2 9 0M3 15c3-2 5 2 9 0s6 2 9 0'], ['select', '编辑路线', 'M5 3l12 8-6 1-3 6z'], ['pan', '移动视图', 'M12 3v18M3 12h18']]
     };
@@ -119,7 +119,8 @@
     let S = null, app = null, on = false, ui = null, openSequence = 0;
     const brushDefaults = { outline: { size: 10, strength: 0.5, jitter: 0.6, algorithm: 0.6 }, terrain: { size: 6, strength: 0.45, jitter: 0.55, algorithm: 0.6, protectCoast: true }, water: { size: 4, strength: 0.4, jitter: 0.4 }, label: { size: 6, strength: 1, jitter: 0.35 } };
     function freshState(doc) {
-        const land = +(100 * G.Config.toCfg(doc.baseState || G.Config.defaults()).land).toFixed(1);
+        const cfg = G.Config.toCfg(doc.baseState || G.Config.defaults());
+        const land = +(100 * cfg.land).toFixed(1);
         return { doc, step: 'outline', sub: 'culture', tool: 'land', sel: { country: null, province: null, culture: null, language: null, religion: null }, city: null, road: null, roadNode: null,
             brushes: JSON.parse(JSON.stringify(brushDefaults)), palClosed: (() => { try {
                 const v = localStorage.getItem('ed-pal-closed');
@@ -128,7 +129,7 @@
             }
             catch (err) { /* */ } return G.AtlasViewport.android || G.AtlasViewport.compactLandscape.matches; })(), fillOnly: true, undo: [], redo: [], view: { scale: 1, ox: 0, oy: 0 }, nat: null, natRev: -1, A: null, ov: { rivers: true, borders: true, cities: true, roads: true, suit: false, nature: 'none' },
             stroke: null, lasso: null, draft: null, dirty: false, saveT: 0, busy: null, hover: null, baseDirty: true, labelDirty: true, rect: null,
-            opt: { land, reliefScope: 'changed' }, roadGrade: { land: 'auto', water: 'regional' }, follow: false, baseT: null, compare: false, panelOpen: !G.AtlasViewport.android };
+            opt: { land, reliefScope: 'changed' }, metresPerCell: 2000 * Math.PI * cfg.radius / doc.W, riverWidth: 120, riverSize: 2, riverGesture: null, roadGrade: { land: 'auto', water: 'regional' }, follow: false, baseT: null, compare: false, panelOpen: !G.AtlasViewport.android };
     }
     const doc = () => S.doc;
     const curLayer = () => { const st = STEPS.find(s => s.id === S.step); return S.step === 'people' ? S.sub : st && st.layer; };
@@ -136,6 +137,8 @@
     const brush = () => S.brushes[brushKey()];
     // 无精确海陆图层与全零图层等价（旧底稿可能没有此字段）。
     function terrainDiffers(d, terrain, baseline, tolerance = 0) {
+        if (baseline && riverKey(d) !== riverKey(baseline))
+            return true;
         if (d.generatedLakes !== baseline?.generatedLakes && (d.generatedLakes || baseline?.generatedLakes))
             return true;
         if (d.generatedElevation !== baseline?.generatedElevation && (d.generatedElevation || baseline?.generatedElevation))
@@ -169,6 +172,19 @@
         { id: 'history', t: '历史', d: '按改好的地图重新推演历史', icon: STEP_ICON.history }
     ];
     const GEO_STEPS = ['outline', 'terrain', 'water'], PEOPLE = ['culture', 'language', 'religion'];
+    // ---------- 手绘河流（1.6.3）：笔迹存成全图比例坐标；改动总是换一个新数组，按数组身份缓存比较键 ----------
+    const CUT_SIZE = [['1', '窄'], ['2', '中'], ['3', '宽']];
+    function riverWidthField(kind, metres, automatic, segment) {
+        const label = kind === 'source' ? '新河起点宽度' : '第 ' + (segment + 1) + ' 段河宽';
+        return `<label class="st-num"><span>${label}（米）</span><input type="number" inputmode="decimal" min="0.1" max="50000" step="any" data-river-width="${kind}" aria-label="${label}（米）" value="${metres || ''}" placeholder="自动"></label>${automatic ? '<button class="btn ghost" data-seg-size="0">随流量自动</button>' : ''}`;
+    }
+    const riverKeys = new WeakMap(), NO_RIVERS = [];
+    const riverKey = d => { const list = d?.rivers || NO_RIVERS; let k = riverKeys.get(list); if (k === undefined) {
+        k = JSON.stringify(list);
+        riverKeys.set(list, k);
+    } return k; };
+    // 水系预览是否对应当前的地形与河流
+    const natFresh = d => !!(S.nat && S.natRev === d.terrainRev && S.natRivers === riverKey(d));
     const stripOf = () => S.ro ? null : GEO_STEPS.includes(S.step) ? 'terrain' : S.step === 'people' ? S.sub : S.step;
     // 地图专题图 → 编辑内容；没有对应的（人口、气候……）是推演结果，不能直接画
     function stepForTopic(tab, topic) {
@@ -275,7 +291,8 @@
             doc: { W, H, seed, terrain, generatedElevation, generatedLakes, coastStrength, reliefStrength, sculptOrigin, substrateStrength, preciseOutline, preciseHeight, preciseOrigin, fineOutline },
             base: st.full && { T: st.baseT, fineOutline: st.full.fineOutline, preciseOutline: st.full.preciseOutline,
                 preciseHeight: st.full.preciseHeight, preciseOrigin: st.full.preciseOrigin },
-            hasLakeOutline: !!(st.doc.generatedLakes || st.baseDoc?.currentLakes), forApply, key: forApply && st.terrainComputedRev === st.doc.terrainRev ? st.terrainPreview?.key : null
+            hasLakeOutline: !!(st.doc.generatedLakes || st.baseDoc?.currentLakes), forApply, key: forApply && st.terrainComputedRev === st.doc.terrainRev && st.terrainComputedRivers === riverKey(st.doc) ? st.terrainPreview?.key : null,
+            riverEdits: st.doc.rivers || []
         });
     }
     function scheduleLakePreview(st) {
@@ -295,6 +312,7 @@
                     return;
                 const previous = st.lakePreview;
                 st.lakePreview = data;
+                st.lakePaintCells = data?.affectedLakes?.length ? new Set(data.affectedLakes) : null;
                 st.lakePreviewRev = rev;
                 if (st.doc.generatedLakes || st.doc.currentLakes || st.baseDoc?.currentLakes) {
                     if (!sameLakeMask(data?.lake, st.analysisLakeMask))
@@ -308,7 +326,6 @@
                 if (data)
                     G.Hydro.bindLakeGeometry(data.lakeRel);
                 st.scrKey = '';
-                st.brushFrame = null;
                 st.cameraAnchor = null;
                 draw();
             }
@@ -351,16 +368,24 @@
             lakeTiles.set(key, found);
             return found;
         }
+        const settled = !S.stroke && S.lakePreviewRev === doc().terrainRev;
         function cellDepth(i, h) {
-            if (!stillLake(original, i, h))
-                return -1;
             const d = live?.depth.get(i);
-            return d !== undefined ? d : water ? (water.lake[i] ? water.depth[i] : -1) : original?.lakes?.[i] ? 0 : -1;
+            if (d !== undefined) return d;
+            if (water && settled) return water.lake[i] ? water.depth[i] : -1;
+            if (!stillLake(original, i, h)) return -1;
+            return water ? (water.lake[i] ? water.depth[i] : -1) : original?.lakes?.[i] ? 0 : -1;
         }
-        const generated = doc().generatedLakes, outline = generated || S.baseDoc?.currentLakes;
-        const signedZ = outline ? new Float64Array(4) : z;
-        const shoreAt = G.Noise.drawnShoreSampler(W, H, outline ? (x, y) => { const i = y * W + x, h = raw(x, y); return outline[i] && cellDepth(i, h) >= 0 ? -1 : h; } : raw, (x, y) => cellDepth(y * W + x, raw(x, y)) >= 0);
-        let lastX = -1, lastY = -1, possible = false, marine = false, natural = false, outlined = false;
+        const generated = doc().generatedLakes;
+        const signedBed = (x, y) => {
+            const height = raw(x, y);
+            return cellDepth(y * W + x, height) >= 0 ? Math.min(-0.01, height) : height;
+        };
+        // Natural lake beds can sit above sea level, so both old and newly
+        // painted lake cells must carry the same sign in the shoreline spline.
+        const shoreAt = G.Noise.drawnShoreSampler(W, H, signedBed,
+            (x, y) => cellDepth(y * W + x, raw(x, y)) >= 0);
+        let lastX = -1, lastY = -1, possible = false, marine = false;
         const sample = (x, y, tx, ty) => {
             sample.shore = 1;
             sample.level = 0;
@@ -382,33 +407,22 @@
                     z[2] = raw(x, yn);
                     z[3] = raw(xn, yn);
                     marine = false;
-                    natural = false;
-                    outlined = false;
                     for (let i = 0; i < 4; i++) {
                         depth[i] = cellDepth(native[i], z[i]);
-                        if (outline) {
-                            const wet = outline[native[i]] && depth[i] >= 0;
-                            signedZ[i] = wet ? -1 : z[i];
-                            outlined ||= !!wet;
-                        }
                         marine ||= z[i] <= 0 && depth[i] < 0;
-                        natural ||= z[i] > 0 && depth[i] >= 0;
+                        if (depth[i] >= 0) z[i] = Math.min(-0.01, z[i]);
                     }
                 }
             }
             if (!possible)
                 return 0;
             const shore = shoreAt(x, y, tx, ty);
-            if (shoreAt.nearLake && ((!marine && !natural) || G.Render.drawnLakeAt(signedZ[0], signedZ[1], signedZ[2], signedZ[3], depth[0] >= 0, depth[1] >= 0, depth[2] >= 0, depth[3] >= 0, tx, ty))) {
-                const k = shoreAt.lakeCell;
-                const level = live?.level.get(k) ?? (water?.lakeLv && water.lake[k] ? mixFour(water.lakeLv[native[0]], water.lakeLv[native[1]], water.lakeLv[native[2]], water.lakeLv[native[3]], tx, ty) : original?.display?.[k]);
-                sample.shore = shore;
-                sample.level = Math.max(.5, level || .5);
-                if (shore >= 0)
-                    return 0;
-            }
-            else if (outlined || !natural || (water ? G.Noise.coastSurface(water.lakeRel, W, H, x + .5 + tx, y + .5 + ty, true) >= 0 : depth[(ty >= .5 ? 2 : 0) + (tx >= .5 ? 1 : 0)] < 0))
-                return 0;
+            if (!shoreAt.nearLake || marine && !G.Render.drawnLakeAt(
+                z[0], z[1], z[2], z[3], depth[0] >= 0, depth[1] >= 0, depth[2] >= 0, depth[3] >= 0, tx, ty)) return 0;
+            const k = shoreAt.lakeCell;
+            sample.shore = shore;
+            sample.level = Math.max(0.5, live?.level.get(k) ?? water?.lakeLv?.[k] ?? original?.display?.[k] ?? 0.5);
+            if (shore >= 0) return 0;
             if (!water && !live && S.follow && !generated)
                 return -1; // The underlying published tile already contains this lake.
             const d = mixFour(Math.max(0, depth[0]), Math.max(0, depth[1]), Math.max(0, depth[2]), Math.max(0, depth[3]), tx, ty);
@@ -426,12 +440,16 @@
         if (h <= 0 || width <= 0)
             return;
         const elev = new Float32Array(w * h).fill(1), wet = new Uint8Array(elev.length), outside = new Uint8Array(elev.length);
-        const base = terrainBase(), previous = S.lakePreview?.lake || base.lakes, local = S.liveLakeCells || { depth: new Map(), level: new Map(), tiles: new Set() }, sampled = editedElevation();
+        const base = terrainBase(), projected = S.lakePreview, previous = projected?.lake || base.lakes;
+        const local = S.liveLakeCells || { depth: new Map(), level: new Map(), tiles: new Set() }, sampled = editedElevation();
         const worldX = x => ((left + x - guard) % W + W) % W;
         for (let y = 0; y < h; y++)
             for (let x = guard; x < width + guard; x++) {
                 const gx = worldX(x), gy = y + top, i = y * w + x, k = gy * W + gx;
-                elev[i] = sampled(gx, gy);
+                const height = sampled(gx, gy);
+                // Retained lake cells have a positive physical bed in some worlds.
+                // Classify them together with newly painted water for one shoreline.
+                elev[i] = previous?.[k] && height > 0 && stillLake(base, k, height) ? -0.01 : height;
                 if (elev[i] <= 0 && (guard && (x === guard || x === width) || y === 0 && top > 0 || y === h - 1 && bottom < H)) {
                     const known = local.depth.get(k);
                     outside[i] = +(known === undefined ? !previous?.[k] : known < 0);
@@ -444,7 +462,6 @@
         });
         const depth = wet.includes(1) ? G.Render.lakeDepth(wet, null, w, h) : null;
         // Reuse the minimax spill solver on the active patch for a newly enclosed lake.
-        const projected = S.lakePreview;
         const needsLevel = depth && wet.some((v, i) => v && !projected?.lake[(top + Math.floor(i / w)) * W + worldX(i % w)]);
         const spill = needsLevel && G.Hydro.authoredLakeSpills(elev, w, h, wet);
         if (depth) {
@@ -462,7 +479,10 @@
             for (let x = guard ? 5 : 0; x < w - (guard ? 5 : 0); x++) {
                 const i = y * w + x, k = (top + y) * W + worldX(x), beforeDepth = local.depth.get(k), beforeLevel = local.level.get(k);
                 if (wet[i]) {
-                    const level = Math.max(.5, projected?.lake[k] ? projected.surface[k] : spill[i]);
+                    let level = spill?.[i] || 0;
+                    if (projected?.lake[k]) level = projected.surface[k];
+                    else if (previous?.[k] && base.display) level = base.display[k];
+                    level = Math.max(.5, level);
                     if (projected?.lake[k] && depth[i] === projected.depth[k] && level === projected.surface[k]) {
                         local.depth.delete(k);
                         local.level.delete(k);
@@ -497,8 +517,8 @@
         return st.lakePreviewRev !== st.doc.terrainRev || st.stroke?.kind === 'terrain' && !st.stroke.lockCoast;
     }
     async function rebuildTerrainRevision(st) {
-        const d = st.doc, rev = d.terrainRev;
-        if (st.terrainComputedRev === rev)
+        const d = st.doc, rev = d.terrainRev, rivers = riverKey(d);
+        if (st.terrainComputedRev === rev && st.terrainComputedRivers === rivers)
             return true;
         if (st.baseT && !terrainDiffers(d, st.baseT, st.baseDoc)) {
             updateHumanLand();
@@ -509,7 +529,7 @@
         else {
             const { W, H } = d;
             const result = await terrainRequest(st);
-            if (!on || S !== st || d.terrainRev !== rev || st.stroke) {
+            if (!on || S !== st || d.terrainRev !== rev || riverKey(d) !== rivers || st.stroke) {
                 if (result.data.key)
                     app.call('creationClearTerrain', { key: result.data.key }).catch(console.warn);
                 return false;
@@ -525,6 +545,7 @@
                 st.terrainPreview.elev = elev;
         }
         st.terrainComputedRev = rev;
+        st.terrainComputedRivers = rivers;
         return true;
     }
     async function finishTerrainEdit(commit) {
@@ -764,7 +785,7 @@
         if (id === 'outline' || id === 'terrain')
             return m.terrain;
         if (id === 'water')
-            return S.nat && S.natRev === d.terrainRev ? 'auto' : m.terrain === 'empty' ? 'empty' : 'stale';
+            return natFresh(d) ? 'auto' : m.terrain === 'empty' ? 'empty' : 'stale';
         if (id === 'people') {
             const a = ['culture', 'language', 'religion'].map(k => m[k]);
             return a.every(x => x === 'empty') ? 'empty' : a.some(x => x === 'manual' || x === 'edited') ? 'edited' : 'auto';
@@ -812,6 +833,10 @@
         S.roadGesture = null;
         S.roadHover = null;
         S.lasso = null;
+        S.riverDraft = null;
+        S.riverSel = null;
+        S.riverGesture = null;
+        S.riverWidthPreview = null;
         if (GEO_STEPS.includes(id))
             S.geoStep = id;
         if (!fromMap)
@@ -838,8 +863,8 @@
             app.map.refreshRaster?.();
             app.map.draw();
         }
-        if (id === 'water' && S.natRev !== doc().terrainRev && doc().modes.terrain !== 'empty')
-            hint('地形有改动：点右侧“预览水系与气候”，按当前地形推出河流、气温、降水与生态。');
+        if (id === 'water' && !natFresh(doc()) && doc().modes.terrain !== 'empty')
+            hint(S.nat && S.natRev === doc().terrainRev ? '河流有改动：点右侧“预览水系与气候”，看新河道汇入哪里、两岸的土壤和农业怎样变化。' : '地形有改动：点右侧“预览水系与气候”，按当前地形推出河流、气温、降水与生态。');
     }
     function showDrawingMap(showCities) {
         if (showCities)
@@ -882,14 +907,16 @@
         // 画笔收进一扇可以折叠的小窗：窗头留在底栏左端（显示当前笔与大小），窗身向上展开
         const curTool = tl.find(t => t[0] === S.tool), stepInfo = STEPS.find(x => x.id === S.step), stepNo = String(STEPS.findIndex(x => x.id === S.step) + 1).padStart(2, '0');
         const palHead = `<button class="ed-pal-head" data-pal="1" aria-expanded="${!S.palClosed}" title="${S.palClosed ? '展开画笔窗' : '收起画笔窗'}"><span class="ed-pal-no">${stepNo}</span>${curTool ? `<svg viewBox="0 0 24 24"><path d="${curTool[2]}"/></svg>` : ''}<b>${curTool ? esc(toolName(curTool[0], curTool[1])) : esc(stepInfo ? stepInfo.t : '')}</b>${isBrush ? `<em>${fineLine ? '细笔 ' : ''}${b.size}</em>` : ''}<i aria-hidden="true"></i></button>`;
-        ui.bar.innerHTML = `<div class="ed-left ed-palette${S.palClosed ? ' closed' : ''}">${palHead}<div class="ed-pal-body"><header class="ed-pal-cap"><span>${esc(stepInfo ? stepInfo.t : '')}</span><small>${tl.length} 支笔</small></header>${roadActions}${tools}${fillMode}${coastLock}${sliders}${newRoadGrade}</div></div><div class="ed-acts"><button class="st-icon" data-act="undo" title="撤销（Ctrl+Z）">↶</button><button class="st-icon" data-act="redo" title="重做（Ctrl+Y）">↷</button>${prev}
+        ui.bar.innerHTML = `<div class="ed-left ed-palette${S.palClosed ? ' closed' : ''}">${palHead}<div class="ed-pal-body"><header class="ed-pal-cap"><span>${esc(stepInfo ? stepInfo.t : '')}</span><small>${tl.length} 支笔</small></header>${roadActions}${S.step === 'water' ? riverActionsHtml() : ''}${tools}${fillMode}${coastLock}${sliders}${newRoadGrade}</div></div><div class="ed-acts"><button class="st-icon" data-act="undo" title="撤销（Ctrl+Z）">↶</button><button class="st-icon" data-act="redo" title="重做（Ctrl+Y）">↷</button>${prev}
       ${actButtons()}</div>`;
         if (S.step === 'roads') {
             syncRoadActions();
             return;
         }
         const labelHelp = S.tool === 'erase' ? selected ? `只将「${selected.name}」擦为空白；其他区域保留` : '先选择要擦除的对象' : ['paint', 'lasso', 'fill'].includes(S.tool) ? (S.fillOnly ? '只填空白：已有归属保持不变' : '覆盖改界：将经过的区域划入所选对象') + (S.tool === 'fill' ? '；点选一片连通区域' : '') + (S.step === 'province' ? '；仅限所属国家境内' : '') : '';
-        hint(labelHelp || (S.tool === 'eraseT' ? eraserHelp() : BRUSH_HELP[S.tool] || { lassoLand: '按住拖出一个圈，圈内全部变成陆地', lassoSea: '按住拖出一个圈，圈内全部变成海洋', annexProvince: '点另一国的省份，将全省划入当前国家', annex: '先选吞并方，再点地图上要吞并的国家', placeSeat: '点本省城市设为治所，点省内空地可建城并设为治所', placeCity: '点陆地连续放置城市，按位置自动归属省份', citySelect: '点城市编辑，拖动可迁城。跨省迁移后按新位置更新归属和治所', pick: S.step === 'province' ? '点省份选区，点城市标记编辑城市' : '点地图选择对象；选择不会改变边界', origin: '点地图，设为所选文化 / 语言 / 宗教的发源地', pan: '拖动平移，滚轮缩放' }[S.tool] || ''));
+        hint(labelHelp || (S.tool === 'eraseT' ? eraserHelp() : BRUSH_HELP[S.tool] || { lassoLand: '按住拖出一个圈，圈内全部变成陆地', lassoSea: '按住拖出一个圈，圈内全部变成海洋', annexProvince: '点另一国的省份，将全省划入当前国家', annex: '先选吞并方，再点地图上要吞并的国家', placeSeat: '点本省城市设为治所，点省内空地可建城并设为治所', placeCity: '点陆地连续放置城市，按位置自动归属省份', citySelect: '点城市编辑，拖动可迁城。跨省迁移后按新位置更新归属和治所', pick: S.step === 'province' ? '点省份选区，点城市标记编辑城市' : '点地图选择对象；选择不会改变边界', origin: '点地图，设为所选文化 / 语言 / 宗教的发源地', pan: '拖动平移，滚轮缩放', riverDraw: '点源头和下游位置画出自然河曲；可加必经节点，也可按住拖动徒手画', riverEdit: '点选一段天然河或手绘河，编辑节点或逐段设宽度', riverCut: '按住拖过河道，河水在这里渗入地下，下游断流', riverErase: '点手绘河道或截断处的笔迹删除它' }[S.tool] || ''));
+        if (S.step === 'water')
+            riverHint();
     }
     function actButtons() {
         const pend = S.pending;
@@ -983,7 +1010,7 @@
         cv.addEventListener('pointercancel', onUp);
         // 道路手势由指针事件处理，避免触屏浏览器在快速拖绘后吞掉首次工具栏点击。
         cv.addEventListener('touchstart', e => {
-            if (S?.step === 'roads' && S.tool !== 'pan' && e.cancelable)
+            if ((S?.step === 'roads' && S.tool !== 'pan' || S?.step === 'water' && ['riverDraw', 'riverEdit', 'riverCut'].includes(S.tool)) && e.cancelable)
                 e.preventDefault();
         }, { passive: false });
         cv.addEventListener('lostpointercapture', e => { if (S?.roadGesture?.pointerId === e.pointerId)
@@ -1316,13 +1343,19 @@
             }
         };
         // 河流预览：湖面之上、城市边界之下。视图不动时（塑形、涂色）直接贴上一帧画好的河流层
-        if (S.ov.rivers && riverPreview()) {
+        const layer = riverPreview();
+        if (layer?.field && S.ov.rivers) {
             const lakesFirst = !follow() && paintNatLakes();
             if (lakesFirst)
                 drawCopies(sc => { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(lakesFirst, 0, 0, W, H); ctx.imageSmoothingEnabled = sm; });
-            drawRiverLayer(riverPreview(), p, s, k0, k1, W, !!(panning || pinch));
+            if (S.step === 'water') drawRiverOverlay(p, true);
+            drawRiverLayer(layer, p, s, k0, k1, W, !!(panning || pinch));
+        } else if (S.step === 'water') {
+            drawRiverOverlay(p, true);
         }
         drawCopies(drawVectors);
+        if (layer && S.step === 'water')
+            drawCopies(sc => drawRiverEdits(sc, layer));
         if (S.ov.roads && (editingCities() || ['roads', 'check', 'history'].includes(S.step)))
             drawVisibleRoads(p);
         drawCopies(drawMapObjects);
@@ -1721,9 +1754,12 @@
         let frame = st.brushFrame;
         if (!frame || frame.style !== style)
             frame = st.brushFrame = { style, rev: -1, heights: st.full.full.slice(), display: st.full.display?.slice(), tiles: new Map() };
-        // Use the published renderer immediately whenever it knows the water bodies.
-        // A newly enclosed lake gets local ink until its water projection is ready.
-        frame.native = !st.liveLakeCells;
+        const projection = st.lakePreview, waterChanged = frame.projection !== projection;
+        const lakeInk = !!(st.liveLakeCells || projection?.bounds || waterChanged && frame.projection?.bounds);
+        // Keep lake edits on the same screen-resolution surface for the whole
+        // viewport. Terrain tiles can refine independently elsewhere.
+        frame.native = !lakeInk;
+        frame.projection = projection;
         frame.bounds = unionBounds(frame.bounds, standaloneBounds());
         const lakeBounds = S.lakePreview?.bounds;
         if (lakeBounds)
@@ -1759,15 +1795,19 @@
             }
             surface = frame.surface = { canvas, graphics, fast, ink, x, y, right, bottom, g, scale, refined: false };
         }
-        if (moved || camera || frame.rev !== st.rev) {
+        if (moved || camera || frame.rev !== st.rev || waterChanged) {
             const sameGrid = old && frame.previousG === g;
             const exposed = !old || !sameGrid ? [visible] : newlyVisible(old, visible);
             // Pending native work has its own queue. Physical feedback uses the fine
             // height field immediately in this animation frame, even during a long drag.
             const dirty = st.dirtyBox;
             let bounds = dirty && frame.rev !== st.rev ? reliefBounds(dirty, true) : null;
-            if (exposed.length || !bounds && frame.rev !== st.rev)
+            if (exposed.length || waterChanged || !bounds && frame.rev !== st.rev)
                 bounds = frame.bounds;
+            if (waterChanged) {
+                exposed.push(visible);
+                surface.refined = false;
+            }
             if (waterBounds) {
                 bounds = unionBounds(bounds, waterBounds);
                 exposed.push(waterBounds.map(v => 2 * v));
@@ -1779,7 +1819,7 @@
                 updateBrushInk(st, frame, surface, bounds, exposed);
             frame.refineAfter = frame.native ? 0 : performance.now() + (st.stroke ? 120 : 70);
         }
-        if (!st.brushRequest && frame.tiles.size && !st.liveLakeCells) {
+        if (frame.native && !st.brushRequest && frame.tiles.size) {
             const delay = frame.refineAfter - performance.now();
             if (delay <= 0)
                 refineBrushTile(st, frame);
@@ -1787,12 +1827,12 @@
                 frame.timer = setTimeout(() => { frame.timer = null; if (on && S === st && st.brushFrame === frame)
                     draw(); }, delay + 1);
         }
-        if (!frame.tiles.size && !st.brushRequest)
+        if (frame.native && !frame.tiles.size && !st.brushRequest)
             surface.refined = true;
         ctx.imageSmoothingEnabled = true;
         ctx.imageSmoothingQuality = 'high';
         const dx = p.x0 * dpr + x * g * scale, dy = p.y0 * dpr + y * g * scale;
-        if (frame.native || surface.refined)
+        if (frame.native)
             ctx.drawImage(surface.canvas, dx, dy, (right - x) * g * scale, (bottom - y) * g * scale);
         else
             ctx.drawImage(surface.fast, dx, dy);
@@ -1811,7 +1851,9 @@
         const y0 = Math.max(0, Math.floor(bounds[1] * 2), Math.floor(visible[1]) - 8), y1 = Math.min(H, Math.ceil(bounds[3] * 2) + 1, Math.ceil(visible[3]) + 8);
         if (k1 < k0 || x1 <= x0 || y1 <= y0)
             return;
-        const raw = frame.heights, base = st.full.full, sample = frame.sample, lakes = S.lakePreview, halo = 4 + Math.ceil(2 * g);
+        const raw = frame.heights, base = st.full.full, sample = frame.sample, lakes = st.lakePreview;
+        const settled = !st.stroke && st.lakePreviewRev === st.doc.terrainRev;
+        const halo = (frame.native ? 4 : 14) + Math.ceil(2 * g);
         let l = x1, r = x0, t = y1, b = y0;
         for (let yy = y0; yy < y1; yy++) {
             let start = -Infinity;
@@ -1819,9 +1861,9 @@
                 let changed = false;
                 if (xx < x1) {
                     const col = (xx % W + W) % W, i = yy * W + col, value = sample(col, yy);
-                    const wet = lakes && !!lakes.lake[i] && stillLake(st.full, i, value);
+                    const wet = lakes && !!lakes.lake[i] && (settled || stillLake(st.full, i, value));
                     const waterChange = lakes && (wet !== !!st.full.lakes[i] || wet && lakes.surface[i] !== st.full.display?.[i]);
-                    changed = value !== raw[i] || exposed.length > 0 && (value !== base[i] || waterChange || st.liveLakeCells?.depth.has(i)) && exposed.some(q => xx >= q[0] - halo && xx <= q[2] + halo && yy >= q[1] - halo && yy <= q[3] + halo);
+                    changed = value !== raw[i] || exposed.length > 0 && (value !== base[i] || waterChange || st.lakePaintCells?.has(i) || st.liveLakeCells?.depth.has(i)) && exposed.some(q => xx >= q[0] - halo && xx <= q[2] + halo && yy >= q[1] - halo && yy <= q[3] + halo);
                     if (frame.display && (raw[i] !== value || waterChange)) {
                         const old = base[i], surface = st.full.display[i], wasLake = !!st.full.lakes[i];
                         frame.display[i] = wet ? lakes.surface[i] : lakes && wasLake ? value : G.TerrainImport.editedDisplay(old, value, surface, wasLake, G.TerrainImport.retainsLake(old, value, wasLake, surface));
@@ -1835,7 +1877,7 @@
                     r = Math.max(r, xx);
                     t = Math.min(t, yy);
                     b = Math.max(b, yy + 1);
-                    queueBrushArea(frame, surface, start - halo, yy - halo, xx + halo, yy + 1 + halo);
+                    if (frame.native) queueBrushArea(frame, surface, start - halo, yy - halo, xx + halo, yy + 1 + halo);
                     start = -Infinity;
                 }
             }
@@ -1872,6 +1914,24 @@
         const sampled = shaded ? new Float32Array(shaded.length) : null, lakeInk = lakeAt && new Int16Array(shaded.length);
         const bankPixels = lakeAt && !precise && new Uint8Array(shaded.length), live = st.liveLakeCells;
         const heightAt = live ? (x, y) => live.level.get(y * W + x) ?? display[y * W + x] : (x, y) => display[y * W + x];
+        const coverage = new Map();
+        function cover(x, y) {
+            if (coverage.has(y * W + x)) return coverage.get(y * W + x);
+            let nearest = 5;
+            for (let row = Math.max(0, y - 4); row <= Math.min(H - 1, y + 4) && nearest; row++) {
+                for (let col = -4; col <= 4; col++) {
+                    const k = row * W + (x + col + W) % W;
+                    const distance = Math.max(Math.abs(row - y), Math.abs(col));
+                    if (distance >= nearest) continue;
+                    if (raw[k] !== base[k] || st.lakePaintCells?.has(k) || live?.depth.has(k) || water &&
+                        (!!water.lake[k] !== !!st.full.lakes[k] || water.lake[k] && water.surface[k] !== st.full.display?.[k]))
+                        nearest = distance;
+                }
+            }
+            const amount = clamp((5 - nearest) / 2, 0, 1);
+            coverage.set(y * W + x, amount);
+            return amount;
+        }
         if (shaded) {
             const at = precise && G.Noise.reliefSampler(W, H, heightAt);
             for (let j = 0; j < h + 2; j++) {
@@ -1899,24 +1959,17 @@
         for (let j = 0; j < h; j++) {
             const gy = clamp(oy + (t + j + .5) / scale - .5, 0, H - 1), iy = Math.floor(gy), ty = gy - iy, row = iy * W, next = Math.min(iy + 1, H - 1) * W;
             const slopeX = relief / Math.max(.05, Math.cos((gy / H - .5) * Math.PI));
-            let last = -1, visible = false;
+            let last = -1, a0 = 0, a1 = 0;
             for (let i = 0; i < w; i++) {
                 const x = cols[i + 1], xn = x + 1 === W ? 0 : x + 1, fx = tx[i + 1];
                 if (last !== x) {
                     last = x;
-                    visible = false;
-                    const pad = lakeAt ? 3 : precise ? 1 : 0;
-                    for (let yy = Math.max(0, iy - pad); yy <= Math.min(H - 1, iy + 1 + pad) && !visible; yy++)
-                        for (let xx = x - pad; xx <= x + 1 + pad; xx++) {
-                            const k = yy * W + (xx + W) % W;
-                            if (raw[k] !== base[k] || live?.depth.has(k) || water && (!!water.lake[k] !== !!st.full.lakes[k] || water.lake[k] && water.surface[k] !== st.full.display?.[k])) {
-                                visible = true;
-                                break;
-                            }
-                        }
+                    const yn = Math.min(H - 1, iy + 1);
+                    a0 = cover(x, iy) * (1 - ty) + cover(x, yn) * ty;
+                    a1 = cover(xn, iy) * (1 - ty) + cover(xn, yn) * ty;
                 }
-                if (!visible)
-                    continue;
+                const alpha = 255 * (a0 + (a1 - a0) * fx);
+                if (alpha < 1) continue;
                 const center = (j + 1) * stride + i + 1, lake = lakeInk && lakeInk[center];
                 if (lake) {
                     if (lake > 0) {
@@ -1924,7 +1977,7 @@
                         out[o] = ink[k];
                         out[o + 1] = ink[k + 1];
                         out[o + 2] = ink[k + 2];
-                        out[o + 3] = 255;
+                        out[o + 3] = alpha;
                     }
                     continue;
                 }
@@ -1980,7 +2033,7 @@
                 out[index] = rr;
                 out[index + 1] = gg;
                 out[index + 2] = bb;
-                out[index + 3] = 255;
+                out[index + 3] = alpha;
             }
         }
         ink.putImageData(image, l, t);
@@ -2345,55 +2398,1154 @@
     function editingCities() {
         return S.step === 'province' && ['citySelect', 'placeCity', 'placeSeat'].includes(S.tool);
     }
+    // ---------- 手绘河流：面板、笔迹、绘制 ----------
+    // 1.6.4 曲线河：像画路线一样按节点画（或徒手画后自动抽成节点），河道是穿过节点的平滑曲线；节点之间为一段，每段可单独定宽度
+    function riverSection(d) {
+        const list = d.rivers || [], drawn = list.filter(r => r.k === 'draw').length, cuts = list.length - drawn;
+        const cutting = S.tool === 'riverCut';
+        let h = sec('手绘河流', `<p class="st-p">点源头和下游位置就能画河。节点之间自动形成河曲，平原弯得更开，狭谷收窄。加节点可指定必经位置，也可按住拖动徒手画。靠近海岸、湖岸或已有河道时，末节点会吸附到河口或汇流处并收笔。也可双击、按回车或点“完成”。从现有河道起笔可改道，“截断河流”可让水在截断处渗入地下。</p>
+        ${cutting ? `<div class="st-seg" role="group" aria-label="截断宽度">${CUT_SIZE.map(([v, t]) => `<button class="${String(S.riverSize) === v ? 'on' : ''}" data-river-size="${v}">${t}</button>`).join('')}</div>` : S.tool === 'riverDraw' ? riverWidthField('source', S.riverWidth, false) : ''}
+        <p class="st-note">${cutting ? '截断宽度：笔迹两侧各 1–3 格。' : '起点河宽用米填写。下游各段默认随流量变化，画好后可逐段改宽。'}河道两旁会淤出冲积土，农业潜力随之变化。</p>
+        <p class="st-p">已画 ${drawn} 条河道 · ${cuts} 处截断${list.length ? ` <button class="st-link" data-act="riverClear">全部清除</button>` : ''}</p>`, list.length ? chip('manual') : chip('empty'));
+        const dr = S.tool === 'riverDraw' && S.riverDraft;
+        if (dr) {
+            const n = dr.knots.length / 2;
+            h += sec('正在画河流', `<p class="st-p">已点 ${n} 个节点。继续点下一个转折点，靠近海岸、湖岸或已有河道时自动汇入。</p>
+        <div class="st-row"><button class="btn primary" data-act="riverFinish" ${n < 2 ? 'disabled' : ''}>完成</button><button class="btn ghost" data-act="riverUndoPt">撤回一点</button><button class="btn ghost" data-act="riverCancel">取消</button></div>`);
+        }
+        const sel = S.tool === 'riverEdit' && selRiver();
+        if (sel) {
+            const { v, seg, node } = sel, N = v.w.length, n = v.knots.length / 2;
+            const segLabel = i => v.w[i] ? v.w[i] + ' 米' : '随流量自动';
+            const chips = N <= 30 ? `<p class="st-p st-segs">${v.w.map((x, i) => `<button class="st-link${i === seg ? ' on' : ''}" data-river-seg="${i}"${i === seg ? ' style="font-weight:700"' : ''}>${i + 1}·${x ? x + ' m' : '自动'}</button>`).join(' ')}</p>` : '';
+            h += sec('选中的河流', `<div class="st-subhead">第 ${seg + 1} 段 / 共 ${N} 段 · <span data-river-segment-width>${esc(segLabel(seg))}</span></div>
+        ${riverWidthField('segment', v.w[seg], seg > 0 || !!sel.r.channel, seg)}
+        <div class="st-row"><button class="btn ghost" data-act="riverSegPrev" ${seg ? '' : 'disabled'}>‹ 上游一段</button><button class="btn ghost" data-act="riverSegNext" ${seg < N - 1 ? '' : 'disabled'}>下游一段 ›</button></div>
+        ${chips}
+        ${(() => { const P = riverPaths(v); return P.wet != null && v.j[seg] >= P.wet ? '<p class="st-note"><b>这一段在河流入海（入湖）之后，不成河道。</b>可以删掉后面的节点，或把它们拖回陆地。</p>' : ''; })()}
+        <p class="st-note">输入米数时地图实时预览。按回车或点到别处保存这一段的宽度。</p>
+        <div class="st-subhead">节点（${n}）</div>
+        <p class="st-note">拖动节点调弯；在线上按住拖动即加一个节点。${v.legacy ? '这条河是徒手画的旧笔迹，拖动节点后会变成平滑曲线。' : ''}</p>
+        <div class="st-row"><button class="btn ghost" data-act="riverAddNode">本段中点加节点</button><button class="btn ghost" data-act="riverDelNode" ${node != null && n > 2 ? '' : 'disabled'}>删除节点</button></div>
+        <div class="st-row"><button class="btn ghost" data-act="riverNaturalize">按地形重塑河曲</button><button class="btn ghost" data-act="riverDelete">删除这条河</button></div>`);
+        }
+        else if (S.tool === 'riverEdit')
+            h += sec('编辑河流', '<p class="st-p">点选地图上可见的天然河段或手绘河道，再拖节点调弯，或选择某一段设宽度。天然河段在第一次修改后加入草稿。</p>');
+        return h;
+    }
+    // 画笔窗里的快捷按钮（右侧面板收起时用）
+    function riverActionsHtml() {
+        if (S.panelOpen)
+            return '';
+        if (S.tool === 'riverDraw' && S.riverDraft)
+            return `<div data-road-actions><button class="btn primary" data-act="riverFinish" ${S.riverDraft.knots.length < 4 ? 'disabled' : ''}>完成</button><button class="btn ghost" data-act="riverUndoPt">撤回</button><button class="btn ghost" data-act="riverCancel">取消</button></div>`;
+        if (S.tool === 'riverDraw') return `<div data-road-actions>${riverWidthField('source', S.riverWidth, false)}</div>`;
+        const sel = S.tool === 'riverEdit' && selRiver();
+        if (!sel)
+            return '';
+        return `<div data-road-actions>${riverWidthField('segment', sel.v.w[sel.seg], sel.seg > 0 || !!sel.r.channel, sel.seg)}<button class="btn ghost" data-act="riverDelNode" ${sel.node != null && sel.v.knots.length > 4 ? '' : 'disabled'}>删节点</button></div>`;
+    }
+    function riverHint() {
+        if (S.tool === 'riverDraw')
+            hint(S.riverDraft ? `已点 ${S.riverDraft.knots.length / 2} 个节点：继续点转折点，接近海岸、湖岸或已有河道即吸附完成，也可双击或回车；Esc 取消` : '点源头和下游位置画出自然河曲；可加必经节点，也可按住拖动徒手画');
+        else if (S.tool === 'riverEdit')
+            { const sel = selRiver(), outlet = sel?.r.outlet;
+              const name = outlet?.kind === 'sea' ? '海岸' : outlet?.kind === 'lake' ? '湖岸' : outlet?.river ? '手绘主河' : '生成河道';
+              hint(sel ? (outlet ? '河口已接入' + name + '。' : '') + '拖动末节点可改接下游，拖其他节点可调弯。' : '点选一段天然河或手绘河，编辑节点或逐段设宽度'); }
+    }
+    // 屏幕上 9 像素以内的手绘河流（笔迹按全图比例存，东西向环绕）
+    function riverAt(d, x, y, kind) {
+        const p = vp(), tol = Math.max(0.6, 9 / p.s), W = d.W, H = d.H;
+        let best = null, bd = tol;
+        for (const r of d.rivers || []) {
+            if (kind && r.k !== kind)
+                continue;
+            for (let k = 0; k + 3 < r.p.length; k += 2) {
+                const ax = r.p[k] * W, ay = r.p[k + 1] * H;
+                let bx = r.p[k + 2] * W - ax;
+                if (bx > W / 2)
+                    bx -= W;
+                else if (bx < -W / 2)
+                    bx += W;
+                const by = r.p[k + 3] * H - ay;
+                let px = x - ax;
+                px -= Math.round(px / W) * W;
+                const py = y - ay, L = bx * bx + by * by, t = L ? clamp((px * bx + py * by) / L, 0, 1) : 0;
+                const dd = Math.hypot(px - bx * t, py - by * t);
+                if (dd < bd) {
+                    bd = dd;
+                    best = r;
+                }
+            }
+        }
+        return best;
+    }
+    function setRivers(d, next, message) {
+        const before = C.snapshotState(d, ['rivers']);
+        const connected = reattachTributaries(G.Hydro.uniqueRiverEdits(next));
+        if (!connected) { hint('这次移动会使已连接的支流绕回上游，请缩小移动距离'); return false; }
+        d.rivers = connected;
+        push({ type: 'state', before, after: C.snapshotState(d, ['rivers']) });
+        changed('objects');
+        if (message)
+            hint(message);
+        return true;
+    }
+    // 折线抽稀（点序号，含首尾）
+    function simplifyIdx(pts, tol) {
+        const n = pts.length / 2, keep = new Uint8Array(n);
+        keep[0] = keep[n - 1] = 1;
+        const stack = [[0, n - 1]];
+        while (stack.length) {
+            const [a, b] = stack.pop();
+            let far = -1, fd = tol;
+            const ax = pts[a * 2], ay = pts[a * 2 + 1], dx = pts[b * 2] - ax, dy = pts[b * 2 + 1] - ay, L = Math.hypot(dx, dy);
+            for (let k = a + 1; k < b; k++) {
+                const dd = L ? Math.abs((pts[k * 2] - ax) * dy - (pts[k * 2 + 1] - ay) * dx) / L : Math.hypot(pts[k * 2] - ax, pts[k * 2 + 1] - ay);
+                if (dd > fd) {
+                    fd = dd;
+                    far = k;
+                }
+            }
+            if (far >= 0) {
+                keep[far] = 1;
+                stack.push([a, far], [far, b]);
+            }
+        }
+        const out = [];
+        for (let k = 0; k < n; k++)
+            if (keep[k])
+                out.push(k);
+        return out;
+    }
+    // 河的节点视图：坐标展开成连续的格坐标（跨日界线不折返）；旧版徒手河从笔迹抽出节点，改动节点后才换成曲线
+    const riverViews = new WeakMap();
+    function riverView(r) {
+        const d = doc(), W = d.W, H = d.H;
+        let v = riverViews.get(r);
+        if (v && v.W === W && v.H === H)
+            return v;
+        const pts = new Array(r.p.length);
+        for (let k = 0, px = null; k < r.p.length; k += 2) {
+            let x = r.p[k] * W;
+            if (px != null)
+                x += Math.round((px - x) / W) * W;
+            pts[k] = x;
+            pts[k + 1] = r.p[k + 1] * H;
+            px = x;
+        }
+        const legacy = !(Array.isArray(r.j) && Array.isArray(r.w) && r.w.length === r.j.length - 1);
+        const j = legacy ? simplifyIdx(pts, 0.5) : r.j.slice();
+        const w = legacy ? j.slice(1).map((_, k) => k ? 0 : r.s) : r.w.slice();
+        const knots = [];
+        for (const i of j)
+            knots.push(pts[i * 2], pts[i * 2 + 1]);
+        v = { r, W, H, pts, j, w, knots, legacy, paths: null };
+        riverViews.set(r, v);
+        return v;
+    }
+  // 节点限定河道走向，距离按河长计算。弯幅在节点和陡岸收窄。
+  function naturalRiverTrace(knots, d, ground) {
+    const spans = [], count = knots.length / 2;
+    let total = 0;
+    for (let i = 0; i < count - 1; i++) {
+      const line = C.roadCurve(knots, d.H, i, i + 1);
+      const distances = [0];
+      for (let j = 2; j < line.length; j += 2) {
+        distances.push(distances.at(-1) + Math.hypot(line[j] - line[j - 2], line[j + 1] - line[j - 1]));
+      }
+      const length = distances.at(-1);
+      total += length;
+      spans.push({ line, distances, length });
+    }
+    const points = knots.slice(0, 2), guide = points.slice(), indices = [0];
+    // 从每段分配额外样点，始终为全部节点留位，最多保存 2,000 个点。
+    const spacing = Math.max(0.42, total / (2000 - count));
+    for (const { line, distances, length } of spans) {
+      const steps = 1 + Math.floor(length / spacing);
+      const cx = line.at(-2) - line[0], cy = line.at(-1) - line[1], chord2 = cx * cx + cy * cy;
+      const phase = G.Hydro.bendPhase(d.seed, ((line[0] % d.W) + d.W) % d.W, line[1]);
+      const scale = Math.max(0.85, Math.min(2.4, length / 18));
+      let j = 0, previousHeight = ground(line[0], line[1]);
+      const interval = length / steps;
+      for (let k = 1; k < steps; k++) {
+        const distance = length * k / steps;
+        while (j < distances.length - 2 && distances[j + 1] <= distance) j++;
+        const span = distances[j + 1] - distances[j];
+        if (span < 1e-8) continue;
+        const dx = line[j * 2 + 2] - line[j * 2], dy = line[j * 2 + 3] - line[j * 2 + 1];
+        const t = (distance - distances[j]) / span;
+        const x = line[j * 2] + t * dx, y = line[j * 2 + 1] + t * dy;
+        const envelope = Math.min(1, distance / (2.4 * scale), (length - distance) / (2.4 * scale));
+        let offset = G.Hydro.riverBend(distance / scale, phase) * scale * envelope * envelope;
+        const nx = -dy / span, ny = dx / span, height = ground(x, y);
+        if (height > 0) {
+          const bank = ground(x + nx * offset, y + ny * offset);
+          const grade = Math.abs(height - previousHeight) / Math.max(0.1, interval);
+          if (bank <= 0) offset = 0;
+          else offset /= 1 + Math.max(Math.abs(bank - height) / 24, grade / 45);
+        } else {
+          offset = 0;
+        }
+        previousHeight = height;
+        const along = chord2 ? clamp(((x - line[0]) * cx + (y - line[1]) * cy) / chord2, 0, 1) : 0;
+        guide.push(line[0] + cx * along, line[1] + cy * along);
+        points.push(x + nx * offset, clamp(y + ny * offset, 0, d.H - 0.001));
+      }
+      points.push(line.at(-2), line.at(-1));
+      guide.push(line.at(-2), line.at(-1));
+      indices.push(points.length / 2 - 1);
+    }
+    G.Hydro.constrainRiverBends(points, guide, [0, points.length / 2], 2, d.W);
+    return { points, indices };
+  }
+
+  function validRiverKnots(knots) {
+    if (G.Hydro.simpleRiverGuide(knots, doc().W)) return true;
+    hint('这条河会绕回上游。请移开交叉节点，或撤回最后一点再画。');
+    return false;
+  }
+
+  function riverFromKnots(id, knots, w, outlet = undefined) {
+    const before = doc().rivers?.find(r => r.id === id) || (S.generatedSelection?.id === id && S.generatedSelection);
+    if (outlet === undefined) outlet = before?.outlet;
+    const channel = before?.channel && { ...before.channel, reshaped: true };
+    const d = doc(), { points, indices } = naturalRiverTrace(knots, d, riverGround());
+    const p = points.map((v, i) => {
+      const unit = i % 2 ? v / d.H : ((v % d.W) + d.W) % d.W / d.W;
+      return Math.min(0.999999, Math.max(0, Math.round(unit * 1e6) / 1e6));
+    });
+    const widths = w.slice();
+    if (!widths[0] && !channel) widths[0] = S.riverWidth;
+    return { id, k: 'draw', s: 1, p, j: indices, w: widths, ...(channel && { channel }), ...(outlet && { outlet }) };
+  }
+    // 每段实际宽度：“自动”段沿用上游最近一段设过的宽度（预览水系前的示意）
+    function riverLevels(w, channel) {
+        const out = [];
+        let last = w[0] || 1;
+        for (const x of w) {
+            if (x)
+                last = x;
+            out.push(channel ? x : last);
+        }
+        return out;
+    }
+    function selRiver() {
+        const sel = S.riverSel;
+        if (!sel)
+            return null;
+        const r = (doc().rivers || []).find(x => x.id === sel.id && x.k === 'draw') || (S.generatedSelection?.id === sel.id && S.generatedSelection);
+        if (!r)
+            return null;
+        const v = riverView(r), N = v.w.length, n = v.knots.length / 2;
+        const seg = clamp(sel.seg ?? 0, 0, N - 1), node = sel.node != null && sel.node < n ? sel.node : null;
+        return { r, v, seg, node };
+    }
+    function segOfPoint(v, pi) {
+        let s = 0;
+        while (s < v.w.length - 1 && v.j[s + 1] <= pi)
+            s++;
+        return s;
+    }
+    function projectRiver(v, x, y, limit) {
+        const W = doc().W, P = v.pts;
+        let best = null, bd = limit;
+        for (let i = 1; i < P.length / 2; i++) {
+            const ax = P[i * 2 - 2], ay = P[i * 2 - 1], bx = P[i * 2], by = P[i * 2 + 1];
+            if (y < Math.min(ay, by) - limit || y > Math.max(ay, by) + limit)
+                continue;
+            const shift = Math.round((x - (ax + bx) / 2) / W) * W;
+            const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? clamp(((x - shift - ax) * dx + (y - ay) * dy) / L, 0, 1) : 0;
+            const qx = ax + dx * t, qy = ay + dy * t, dist = Math.hypot(qx + shift - x, qy - y);
+            if (dist <= bd) {
+                bd = dist;
+                best = { i, t, x: qx, y: qy, dist, shift };
+            }
+        }
+        if (best)
+            best.seg = segOfPoint(v, best.i - 1);
+        return best;
+    }
+    function nearKnot(v, x, y, radius) {
+        const W = doc().W, k = v.knots;
+        let best = null, bd = radius;
+        for (let i = 0; i < k.length / 2; i++) {
+            const dx = k[i * 2] - x, dd = Math.hypot(dx - Math.round(dx / W) * W, k[i * 2 + 1] - y);
+            if (dd <= bd) {
+                bd = dd;
+                best = i;
+            }
+        }
+        return best;
+    }
+    const riverRadius = pointerType => (pointerType === 'touch' ? 12 : 9) / vp().s;
+  function riverGround() {
+    const d = doc(), sample = editedElevation(), width = d.W * 2;
+    const lakes = S.A?.lake, nativeLakes = S.natRev === d.terrainRev && S.nat?.lake;
+    return (x, y) => {
+      if (y < 0 || y >= d.H) return 0;
+      const fx = Math.floor(wrapX(x) * 2), fy = Math.floor(y * 2);
+      if (lakes?.[(fy >> 1) * d.W + (fx >> 1)] || nativeLakes?.[fy * width + fx]) return 0;
+      return sample(fx, fy);
+    };
+  }
+
+  function waterAt(x, y) {
+    return y >= 0 && y < doc().H && riverGround()(x, y) <= 0;
+  }
+    const snapIndexes = new WeakMap();
+    function nearbyGenerated(d, x, y, limit, exclude) {
+        const layer = riverPreview(), r = layer?.field;
+        if (!r?.cells) return null;
+        let index = snapIndexes.get(r);
+        const side = 12, cols = Math.ceil(d.W / side);
+        if (!index) {
+            index = new Map();
+            for (let reach = 0; reach < r.offs.length - 1; reach++) {
+                for (let i = r.offs[reach] + 1; i < r.offs[reach + 1]; i++) {
+                    const j = i * 7, ax = r.pts[j - 7] / 2, ay = r.pts[j - 6] / 2;
+                    let bx = r.pts[j] / 2; bx += Math.round((ax - bx) / d.W) * d.W;
+                    const by = r.pts[j + 1] / 2, seg = { i, reach, ax, ay, dx: bx - ax, dy: by - ay };
+                    for (let by0 = Math.floor(Math.min(ay, by) / side); by0 <= Math.floor(Math.max(ay, by) / side); by0++)
+                        for (let bx0 = Math.floor(Math.min(ax, bx) / side); bx0 <= Math.floor(Math.max(ax, bx) / side); bx0++) {
+                            const key = by0 * cols + (bx0 % cols + cols) % cols;
+                            if (!index.has(key)) index.set(key, []);
+                            index.get(key).push(seg);
+                        }
+                }
+            }
+            snapIndexes.set(r, index);
+        }
+        let best = null, dist = limit;
+        const maxTier = riverLevel(), W = d.W * 2, H = d.H * 2;
+        for (const sx of [wrapX(x) - d.W, wrapX(x), wrapX(x) + d.W]) {
+            for (let by = Math.floor((y - limit) / side); by <= Math.floor((y + limit) / side); by++)
+                for (let bx = Math.floor((sx - limit) / side); bx <= Math.floor((sx + limit) / side); bx++) {
+                    if (bx < 0 || bx >= cols) continue;
+                    for (const seg of index.get(by * cols + bx) || []) {
+                        if (r.tiers?.[seg.reach] > maxTier || hiddenRiverEdge(layer, seg.reach, seg.i)) continue;
+                        const { i, ax, ay, dx, dy } = seg, px = x - ax - Math.round((x - ax) / d.W) * d.W;
+                        const t = clamp((px * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+                        const ex = x - px + t * dx, ey = ay + t * dy, dd = Math.hypot(ex - x, ey - y);
+                        if (dd >= dist || (exclude && projectRiver(riverView(exclude), ex, ey, .6))) continue;
+                        const cell = r.cells[t < .5 ? i - 1 : i];
+                        dist = dd;
+                        best = { x: ex, y: ey, dist, cell, point: i, reach: seg.reach, field: r, outlet: { kind: 'river', cell: [(cell % W + .5) / W, (Math.floor(cell / W) + .5) / H] } };
+                    }
+                }
+        }
+        return best;
+    }
+    function selectGenerated(hit, d) {
+        const r = hit.field, lo = r.offs[hit.reach], hi = r.offs[hit.reach + 1], W = d.W * 2, H = d.H * 2;
+        const owner = r.editIds?.[(r.owners?.[hit.point - 1] || 0) - 1];
+        const existing = d.rivers?.find(edit => edit.id === owner || edit.channel?.width === W && edit.channel.start === r.cells[lo]);
+        if (existing) return existing;
+        if (hi - lo < 2) return null;
+        const pts = [], p = [], cells = [], stride = Math.ceil((hi - lo - 1) / 1999);
+        for (let i = lo; ; i = Math.min(hi - 1, i + stride)) {
+            let x = r.pts[i*7]/2, y = r.pts[i*7+1]/2;
+            if (pts.length) x += Math.round((pts.at(-2)-x)/d.W)*d.W;
+            pts.push(x,y); p.push(wrapX(x)/d.W,clamp(y/d.H,0,.999999)); cells.push(r.cells[i]);
+            if (i === hi - 1) break;
+        }
+        const j = simplifyIdx(pts,.32);
+        if (j.length > 400) {
+            const sparse = j.filter((v,i) => i === j.length-1 || i % Math.ceil(j.length/399) === 0);
+            j.splice(0,j.length,...sparse);
+        }
+        const end = r.outlets[hit.reach], kind = r.ends[hit.reach];
+        const cell = kind ? end : cells.at(-1);
+        return { id: C.newId(), k: 'draw', s: 1, p, j, w: j.slice(1).map(() => 0),
+            channel: { width: W, start: cells[0], cells },
+            outlet: { kind: kind === 1 ? 'sea' : kind === 2 ? 'lake' : 'river', cell: [(cell % W+.5)/W,(Math.floor(cell/W)+.5)/H] } };
+    }
+    function arcOf(v) {
+        if (v.arc) return v.arc;
+        const arc = new Float64Array(v.pts.length / 2);
+        for (let i = 1; i < arc.length; i++)
+            arc[i] = arc[i - 1] + Math.hypot(v.pts[i * 2] - v.pts[i * 2 - 2], v.pts[i * 2 + 1] - v.pts[i * 2 - 1]);
+        return v.arc = arc;
+    }
+    function atRiverFraction(v, fraction) {
+        const arc = arcOf(v), d = fraction * arc.at(-1);
+        let i = 1;
+        while (i < arc.length - 1 && arc[i] < d) i++;
+        const t = clamp((d - arc[i - 1]) / (arc[i] - arc[i - 1] || 1), 0, 1);
+        return [v.pts[2*i-2] + (v.pts[2*i] - v.pts[2*i-2])*t, v.pts[2*i-1] + (v.pts[2*i+1] - v.pts[2*i-1])*t, i, t];
+    }
+    function unitCell(d, x, y) {
+        const W = d.W * 2, H = d.H * 2;
+        return [(Math.floor(wrapX(x) * 2) + .5) / W, (clamp(Math.floor(y * 2), 0, H - 1) + .5) / H];
+    }
+    function receiverCell(d, v, i, t, x, y) {
+        const n = v.r.channel;
+        if (n?.cells && !n.reshaped && n.width === d.W * 2) {
+            const c = n.cells[t < .5 ? i-1 : i];
+            return [(c % n.width + .5)/n.width,(Math.floor(c/n.width)+.5)/(d.H*2)];
+        }
+        return unitCell(d,x,y);
+    }
+    function outletWater(d) {
+        const ground = editedElevation(), base = terrainBase(), fresh = (S.natRev === d.terrainRev && S.nat?.lake) ||
+            (S.lakePreviewRev === d.terrainRev && S.lakePreview?.lake);
+        return (x,y) => {
+            if (y < 0 || y >= d.H) return '';
+            const fx = Math.floor(wrapX(x) * 2), fy = Math.floor(y * 2), i = fy * d.W * 2 + fx, h = ground(fx, fy);
+            if (fresh?.[i] || base.lakes?.[i] && stillLake(base, i, h) || S.A?.lake[(fy >> 1) * d.W + (fx >> 1)]) return 'lake';
+            return h <= 0 ? 'sea' : '';
+        };
+    }
+    function waterConnection(d,x,y,up,limit) {
+        const wet = outletWater(d);
+        let wx=x, wy=y, ax=x, ay=y, kind=wet(x,y);
+        const direct = !!kind;
+        if (kind && up) {
+            ax=up[0]; ay=up[1];
+            const dx=x-ax, dy=y-ay, n=Math.max(1,Math.ceil(Math.hypot(dx,dy)*4));
+            for (let i=1;i<=n;i++) {
+                const px=ax+dx*i/n, py=ay+dy*i/n, w=wet(px,py);
+                if (w) { wx=px; wy=py; kind=w; ax+=dx*(i-1)/n; ay+=dy*(i-1)/n; break; }
+            }
+        } else if (!kind) {
+            let nearest=limit;
+            const fx=Math.floor(x*2), fy=Math.floor(y*2), radius=Math.ceil(limit*2);
+            for(let iy=Math.max(0,fy-radius);iy<=Math.min(d.H*2-1,fy+radius);iy++)
+                for(let ix=fx-radius;ix<=fx+radius;ix++){
+                    const tx=(ix+.5)/2, ty=(iy+.5)/2, dist=Math.hypot(tx-x,ty-y);
+                    if(dist>nearest)continue;
+                    const w=wet(tx,ty);
+                    if(w){nearest=dist;wx=tx;wy=ty;kind=w;}
+                }
+            if(!kind)return null;
+        }
+        // Store the first wet physical cell while displaying the shore crossing.
+        for(let n=0;n<12;n++){
+            const mx=(ax+wx)/2,my=(ay+wy)/2;
+            if(wet(mx,my)===kind){wx=mx;wy=my;}else{ax=mx;ay=my;}
+        }
+        return {x:wx,y:wy,direct,dist:Math.hypot(wx-x,wy-y),outlet:{kind,cell:unitCell(d,wx,wy)}};
+    }
+    function riverConnection(x,y,pointerType,exclude,up) {
+        const d=doc(), radius=Math.min(6,riverRadius(pointerType));
+        const water=waterConnection(d,x,y,up,radius);
+        if (water?.direct) return water;
+        let best=water, dist=water ? Math.min(radius,water.dist) : radius;
+        const list=d.rivers||[], byId=new Map(list.map(r=>[r.id,r]));
+        for(const r of list){
+            if(r.k!=='draw'||r===exclude)continue;
+            let parent=r;const seen=new Set();
+            while(parent && parent!==exclude && !seen.has(parent)){seen.add(parent);parent=byId.get(parent.outlet?.river);}
+            if(exclude && parent===exclude)continue;
+            const v=riverView(r),hit=projectRiver(v,x,y,dist);
+            if(!hit)continue;
+            const arc=arcOf(v),at=(arc[hit.i-1]+hit.t*(arc[hit.i]-arc[hit.i-1]))/(arc.at(-1)||1);
+            dist=hit.dist;best={x:hit.x+hit.shift,y:hit.y,dist,outlet:{kind:'river',river:r.id,at,cell:receiverCell(d,v,hit.i,hit.t,hit.x,hit.y)}};
+        }
+        // A saved hand-drawn line overrides its old generated preview in the same cell.
+        return nearbyGenerated(d,x,y,Math.max(0,dist-(best?.outlet.river?.length ? .65 : 0)),exclude) || best;
+    }
+    function reattachTributaries(list) {
+        const d=doc(), byId=new Map(list.map(r=>[r.id,r])), resolved=new Map();
+        let invalid = false;
+        function resolve(r) {
+            if(resolved.has(r.id))return resolved.get(r.id);
+            resolved.set(r.id,r);
+            if(!r.outlet?.river)return r;
+            const recipient=byId.get(r.outlet.river);
+            if(!recipient){const {outlet,...rest}=r;resolved.set(r.id,rest);return rest;}
+            const receivingView = riverView(resolve(recipient));
+            const [x,y,i,t]=atRiverFraction(receivingView,r.outlet.at);
+            const tip=r.p.length-2,ex=r.p[tip]*d.W,ey=r.p[tip+1]*d.H;
+            const nx=x+Math.round((ex-x)/d.W)*d.W;
+            if(Math.hypot(nx-ex,y-ey)<Math.max(d.W,d.H)*1.1e-6)return r;
+            const v=riverView(r),knots=v.knots.slice();
+            knots[knots.length-2]=nx+Math.round((knots.at(-2)-nx)/d.W)*d.W;knots[knots.length-1]=y;
+            if (!G.Hydro.simpleRiverGuide(knots,d.W)) { invalid = true; return r; }
+            const next=riverFromKnots(r.id,knots,v.w,{...r.outlet,cell:receiverCell(d,receivingView,i,t,x,y)});
+            resolved.set(r.id,next);return next;
+        }
+        const result = list.map(resolve);
+        return invalid ? null : result;
+    }
+    function riverUi() {
+        renderTools();
+        renderPanel();
+        draw();
+    }
+    function addRiver(item, message) {
+        const d = doc();
+        if ((d.rivers || []).length >= 400) {
+            toast('手绘河流最多 400 条，请先删除一些');
+            return false;
+        }
+        return setRivers(d, [...(d.rivers || []), item], message);
+    }
+    function replaceRiver(old, item, message) {
+        const d = doc();
+        if ((d.rivers || []).includes(old)) setRivers(d, d.rivers.map(r => r === old ? item : r), message);
+        else if (addRiver(item, message)) S.generatedSelection = null;
+    }
+    function riverDraftLength(k) {
+        let len = 0;
+        for (let i = 2; i < k.length; i += 2)
+            len += Math.hypot(k[i] - k[i - 2], k[i + 1] - k[i - 1]);
+        return len;
+    }
+    function finishRiverDraft(hit) {
+        const dr = S.riverDraft;
+        if (!dr)
+            return;
+        const k = dr.knots;
+        if (k.length < 4 || riverDraftLength(k) < 1.5) {
+            hint('至少再点一个节点：河要从源头一路通到海边或湖边');
+            return;
+        }
+        const w = new Array(k.length / 2 - 1).fill(0);
+        w[0] = dr.size;
+        const snapped = hit || riverConnection(k.at(-2), k.at(-1), dr.pointerType, null, k.slice(-4,-2));
+        if (snapped) { k[k.length-2] = snapped.x; k[k.length-1] = snapped.y; }
+        if (!validRiverKnots(k)) return;
+        const item = riverFromKnots(C.newId(), k, w, snapped?.outlet);
+        S.riverDraft = null;
+        if (!addRiver(item, '已画好一条河：拖节点调弯，点某一段改它的宽度；点右侧“预览水系与气候”看它汇入哪里'))
+            return;
+        S.tool = 'riverEdit';
+        S.riverSel = { id: item.id, node: null, seg: 0 };
+        riverUi();
+        riverHint();
+    }
+    // 画河：点一下加一个节点；同一处再点一下（双击）即完成
+    function riverDraftTap(x, y, pointerType) {
+        const d = doc();
+        y = clamp(y, 0, d.H - 0.001);
+        const dr = S.riverDraft;
+        if (!dr) {
+            if (outletWater(d)(x,y)) { hint('请从陆地或现有河道开始，再向下游绘制'); return; }
+            S.riverDraft = { knots: [x, y], size: S.riverWidth, pointerType };
+            riverUi();
+            riverHint();
+            return;
+        }
+        const k = dr.knots, lx = k[k.length - 2], ly = k[k.length - 1];
+        x += Math.round((lx - x) / d.W) * d.W;
+        if (Math.hypot(x - lx, y - ly) <= riverRadius(pointerType)) {
+            finishRiverDraft();
+            return;
+        }
+        if (k.length >= 800) {
+            toast('一条河最多 400 个节点');
+            return;
+        }
+        const hit = riverConnection(x, y, pointerType, null, [lx, ly]);
+        k.push(hit?.x ?? x, hit?.y ?? y);
+        if (hit && riverDraftLength(k) >= 1.5) {
+            finishRiverDraft(hit);
+            return;
+        }
+        riverUi();
+        riverHint();
+    }
+    // 徒手笔迹（画河）→ 节点：误差 0.8 格抽稀。没有在画的河时一笔即一条河；正在画时接到后面
+    function commitRiverStroke(g) {
+        const d = doc(), pts = g.pts;
+        if (pts.length < 4)
+            return;
+        const idx = simplifyIdx(pts, 0.8), knots = [];
+        for (const i of idx)
+            knots.push(pts[i * 2], clamp(pts[i * 2 + 1], 0, d.H - 0.001));
+        const dr = S.riverDraft;
+        if (dr) {
+            const k = dr.knots;
+            let start = 0;
+            const sh = Math.round((k[k.length - 2] - knots[0]) / d.W) * d.W;
+            if (Math.hypot(knots[0] + sh - k[k.length - 2], knots[1] - k[k.length - 1]) < 1.2)
+                start = 2;
+            for (let i = start; i < knots.length && k.length < 800; i += 2)
+                k.push(knots[i] + sh, knots[i + 1]);
+            const ex = k[k.length - 2], ey = k[k.length - 1];
+            const hit = riverConnection(ex, ey, g.pointerType, null, k.slice(-4,-2));
+            if (hit && riverDraftLength(k) >= 1.5)
+                finishRiverDraft(hit);
+            else {
+                riverUi();
+                riverHint();
+            }
+            return;
+        }
+        if (riverDraftLength(knots) < 1.5) {
+            hint('按住从源头拖到入海或入湖处，或者一个一个点出节点');
+            return;
+        }
+        if (outletWater(d)(knots[0],knots[1])) { hint('请从陆地或现有河道开始，再向下游绘制'); return; }
+        S.riverDraft = { knots: knots.slice(0, 800), size: S.riverWidth, pointerType: g.pointerType };
+        finishRiverDraft();
+    }
+    // 截断：松手抽稀笔迹（误差 0.2 格），存成全图比例
+    function commitRiverGesture(g) {
+        const d = doc(), pts = g.pts;
+        let len = 0;
+        for (let k = 2; k < pts.length; k += 2)
+            len += Math.hypot(pts[k] - pts[k - 2], pts[k + 1] - pts[k - 1]);
+        if (pts.length < 4 || len < 0.5) {
+            hint('截断时按住拖过河道');
+            return;
+        }
+        let out = [];
+        for (const k of simplifyIdx(pts, 0.2))
+            out.push(+(wrapX(pts[k * 2]) / d.W).toFixed(6), +(clamp(pts[k * 2 + 1], 0, d.H - 0.001) / d.H).toFixed(6));
+        if (out.length > 4000)
+            out = out.filter((_, i) => (i >> 1) % Math.ceil(out.length / 4000) === 0 || i >= out.length - 2);
+        const size = Math.min(3, S.riverSize), W = d.W * 2, cells = new Set();
+        const drafts = d.rivers.filter(r => r.k === 'draw').map(riverView);
+        let hitDraft = false;
+        // The displayed bend can lie outside its physical drainage cell.
+        for (let i = 2; i < pts.length; i += 2) {
+            const ax = pts[i - 2], ay = pts[i - 1], dx = pts[i] - ax, dy = pts[i + 1] - ay;
+            const steps = Math.ceil(Math.hypot(dx, dy) * 4);
+            for (let step = 0; step <= steps; step++) {
+                const ratio = steps ? step / steps : 0, x = ax + dx * ratio, y = ay + dy * ratio;
+                const hit = nearbyGenerated(d, x, y, size / 2 + 0.25);
+                if (hit && cells.size < 2000) cells.add(hit.cell);
+                if (!hitDraft) hitDraft = drafts.some(v => projectRiver(v, x, y, size / 2 + 0.25));
+            }
+        }
+        if (!cells.size && !hitDraft) { hint('请把截断笔迹拖过一条可见河流'); return; }
+        const item = { id: C.newId(), k: 'cut', s: size, p: out,
+            ...(cells.size && { cutCells: { width: W, cells: [...cells] } }) };
+        addRiver(item, '河道已断开。点右侧“预览水系与气候”可重算下游来水');
+    }
+    // 编辑：按下时判断是拖节点、在线上加节点（拖动）、选一段（轻点）还是改选别的河
+    function beginRiverEdit(e, x, y) {
+        const d = doc(), sel = selRiver(), radius = riverRadius(e.pointerType);
+        const g = { pointerId: e.pointerId, kind: 'edit', sx: e.offsetX, sy: e.offsetY, x, y, tolerance: e.pointerType === 'touch' ? 8 : 4, moved: false };
+        if (sel) {
+            g.river = sel.r;
+            g.view = sel.v;
+            g.node = nearKnot(sel.v, x, y, radius);
+            if (g.node == null)
+                g.hit = projectRiver(sel.v, x, y, radius);
+        }
+        if (g.node == null && !g.hit) {
+            g.pick = riverAt(d, x, y, 'draw');
+            if (!g.pick) {
+                const hit = nearbyGenerated(d,x,y,radius);
+                if (hit) {
+                    g.pick = selectGenerated(hit, d);
+                    g.generated = !!g.pick && !d.rivers.includes(g.pick);
+                }
+            }
+        }
+        S.riverGesture = g;
+    }
+    function moveRiverEdit(g, e, x, y) {
+        if (!g.moved && Math.hypot(e.offsetX - g.sx, e.offsetY - g.sy) < g.tolerance)
+            return;
+        g.moved = true;
+        if (!g.view || (g.node == null && !g.hit))
+            return;
+        const d = doc();
+        if (g.node == null && g.view.knots.length >= 800) {
+          if (!g.hitLimit) toast('一条河最多 400 个节点');
+          g.hitLimit = true;
+          return;
+        }
+        if (!g.knots) {
+            g.knots = g.view.knots.slice();
+            g.w = g.view.w.slice();
+            if (g.node == null) {
+                const at = g.hit.seg + 1;
+                g.knots.splice(at * 2, 0, g.hit.x, g.hit.y);
+                g.w.splice(at, 0, g.w[at - 1]);
+                g.node = at;
+            }
+            g.ox = g.knots[g.node * 2];
+            g.oy = g.knots[g.node * 2 + 1];
+        }
+        g.knots[g.node * 2] = g.ox + (x - g.x);
+        g.knots[g.node * 2 + 1] = clamp(g.oy + (y - g.y), 0, d.H - 0.001);
+        let outlet = g.river.outlet;
+        if (g.node === g.knots.length / 2 - 1) {
+            g.snap = riverConnection(g.knots.at(-2), g.knots.at(-1), e.pointerType, g.river, g.knots.slice(-4,-2));
+            if (g.snap) { g.knots[g.knots.length-2] = g.snap.x; g.knots[g.knots.length-1] = g.snap.y; }
+            outlet = g.snap?.outlet || null;
+        }
+        g.preview = validRiverKnots(g.knots) ? riverFromKnots(g.river.id, g.knots, g.w, outlet) : null;
+        draw();
+    }
+    function completeRiverEdit(g, e) {
+        const d = doc();
+        if (e.type !== 'pointerup') {
+            draw();
+            return;
+        }
+        const [x, y] = toCell(e.offsetX, e.offsetY);
+        moveRiverEdit(g, e, x, y);
+        if (g.preview) {
+            const seg = g.node > 0 ? g.node - 1 : 0;
+            S.riverSel = { id: g.river.id, node: g.node, seg: S.riverSel?.seg != null && g.knots.length === g.view.knots.length ? S.riverSel.seg : seg };
+            replaceRiver(g.river, g.preview, '已调整河道：重新预览水系后按新河道计算');
+            riverUi();
+            return;
+        }
+        if (g.moved) {
+            draw();
+            return;
+        }
+        if (g.node != null) {
+            S.riverSel = { id: g.river.id, node: g.node, seg: g.node > 0 ? g.node - 1 : 0 };
+        }
+        else if (g.hit) {
+            S.riverSel = { id: g.river.id, node: null, seg: g.hit.seg };
+        }
+        else if (g.pick) {
+            if (g.generated) S.generatedSelection = g.pick;
+            const v = riverView(g.pick), hit = projectRiver(v, x, y, riverRadius(e.pointerType));
+            S.riverSel = { id: g.pick.id, node: null, seg: hit ? hit.seg : 0 };
+            if (!matchMedia('(max-width: 980px)').matches) {
+                S.panelOpen = true;
+                ui.panel.hidden = false;
+                ui.tab.hidden = true;
+            }
+        }
+        else
+            S.riverSel = null;
+        riverUi();
+        riverHint();
+    }
+    function syncRiverWidthLabel(metres) {
+        const label = ui.panel.querySelector('[data-river-segment-width]');
+        if (label) label.textContent = metres ? metres + ' 米' : '随流量自动';
+        const seg = S.riverSel?.seg;
+        const button = ui.panel.querySelector('[data-river-seg].on');
+        if (button && seg != null) button.textContent = (seg + 1) + '·' + (metres ? metres + ' m' : '自动');
+    }
+    function riverWidthValue(field, automatic) {
+        if (!field.validity.valid) return NaN;
+        return !field.value && automatic ? 0 : field.valueAsNumber;
+    }
+    function previewRiverWidth(field) {
+        const selected = selRiver();
+        if (!selected) return;
+        const { r, v, seg } = selected, metres = riverWidthValue(field, seg > 0 || !!r.channel);
+        const valid = Number.isFinite(metres);
+        if (valid && metres !== v.w[seg]) {
+            const widths = v.w.slice();
+            widths[seg] = metres;
+            S.riverWidthPreview = { river: r, widths };
+        } else {
+            S.riverWidthPreview = null;
+        }
+        syncRiverWidthLabel(valid ? metres : v.w[seg]);
+        draw();
+    }
+    // Changing a width keeps the original centerline and creates one undo step.
+    function setSegWidth(level) {
+        const previewed = S.riverWidthPreview;
+        S.riverWidthPreview = null;
+        const sel = selRiver();
+        if (!sel)
+            return;
+        const { r, v, seg } = sel;
+        if (seg === 0 && !level && !r.channel) {
+            hint('第一段决定源头水量，不能设为自动');
+            return;
+        }
+        if (v.w[seg] === level) {
+            if (previewed) { syncRiverWidthLabel(level); draw(); }
+            return;
+        }
+        const w = v.w.slice();
+        w[seg] = level;
+        const item = { ...r, j: v.j.slice(), w };
+        replaceRiver(r, item, `第 ${seg + 1} 段设为${level ? level + ' 米' : '自动'}，地图已更新河线`);
+        riverUi();
+    }
+    function riverAddNode() {
+        const sel = selRiver();
+        if (!sel)
+            return;
+        const { r, v, seg } = sel, P = v.pts, a = v.j[seg], b = v.j[seg + 1];
+        if (v.j.length >= 400) {
+          toast('一条河最多 400 个节点');
+          return;
+        }
+        let len = 0;
+        for (let i = a + 1; i <= b; i++)
+            len += Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]);
+        if (len < 0.5) {
+            hint('这一段太短，放大地图再加节点');
+            return;
+        }
+        let rest = len / 2, mx = P[a * 2], my = P[a * 2 + 1];
+        for (let i = a + 1; i <= b; i++) {
+            const l = Math.hypot(P[i * 2] - P[i * 2 - 2], P[i * 2 + 1] - P[i * 2 - 1]);
+            if (l && rest <= l) {
+                mx = P[i * 2 - 2] + (P[i * 2] - P[i * 2 - 2]) * rest / l;
+                my = P[i * 2 - 1] + (P[i * 2 + 1] - P[i * 2 - 1]) * rest / l;
+                break;
+            }
+            rest -= l;
+        }
+        const knots = v.knots.slice(), w = v.w.slice();
+        knots.splice((seg + 1) * 2, 0, mx, my);
+        w.splice(seg + 1, 0, w[seg]);
+        if (!validRiverKnots(knots)) return;
+        const item = riverFromKnots(r.id, knots, w);
+        S.riverSel = { id: r.id, node: seg + 1, seg };
+        replaceRiver(r, item, '已加节点：拖动它调弯；新分出的下半段宽度为“自动”');
+        riverUi();
+    }
+    function riverDelNode() {
+        const sel = selRiver();
+        if (!sel || sel.node == null)
+            return;
+        const { r, v, node } = sel, n = v.knots.length / 2;
+        if (n <= 2) {
+            hint('河至少要保留源头和河口两个节点');
+            return;
+        }
+        const knots = v.knots.slice(), w = v.w.slice();
+        knots.splice(node * 2, 2);
+        if (node === 0) {
+            const first = w.shift();
+            if (!w[0])
+                w[0] = first;
+        }
+        else if (node === n - 1)
+            w.pop();
+        else
+            w.splice(node, 1);
+        if (!validRiverKnots(knots)) return;
+        const item = riverFromKnots(r.id, knots, w, node === n - 1 ? null : r.outlet);
+        S.riverSel = { id: r.id, node: null, seg: Math.max(0, Math.min(node - 1, w.length - 1)) };
+        replaceRiver(r, item, '已删除节点');
+        riverUi();
+    }
+    function riverDelete() {
+        const sel = selRiver(), d = doc();
+        if (!sel)
+            return;
+        S.riverSel = null;
+        if (sel.r === S.generatedSelection) { S.generatedSelection = null; riverUi(); riverHint(); return; }
+        setRivers(d, d.rivers.filter(r => r !== sel.r), '已删除一条手绘河道：重新预览水系后恢复原来的流向');
+        riverUi();
+        riverHint();
+    }
+    // 预览水系里河道的线宽（按流量 / 门槛）；编辑时的示意宽度与之一致
+    const riverStroke = q => Math.min(3.2, 0.5 + Math.log2(Math.max(0.5, q)) * 0.35) * 1.4 + 0.25;
+    const authoredStroke = (m, px) => G.Hydro.riverWidthPixels(m, S.metresPerCell * px);
+    const nativeRiverStrokes = new WeakMap();
+    function nativeAutoStrokes(v, layer) {
+        const channel = v.r.channel, R = layer?.field;
+        if (!channel || channel.reshaped || !R) return null;
+        const cached = nativeRiverStrokes.get(v.r.p);
+        if (cached?.field === R) return cached.strokes;
+        const x = Math.fround(v.pts[0] * 2), y = Math.fround(v.pts[1] * 2);
+        const reach = R.offs.findIndex(i => R.cells[i] === channel.start && R.pts[i * 7] === x && R.pts[i * 7 + 1] === y);
+        let strokes = null;
+        if (reach >= 0) {
+            const a = R.offs[reach], last = R.offs[reach + 1] - 1;
+            const stride = Math.ceil((last - a) / 1999);
+            strokes = v.j.slice(1).map((j, i) => {
+                const k = Math.min(last, a + Math.round((v.j[i] + j) / 2) * stride);
+                return Math.round(riverStroke(R.pts[k * 7 + 2] / layer.qth) * 5) / 5;
+            });
+        }
+        nativeRiverStrokes.set(v.r.p, { field: R, strokes });
+        return strokes;
+    }
+    const RIVER_INK = 'rgba(40,110,170,.9)';
+    // 笔迹第一次进入海或湖的点序号（之后的部分不成河）；没进水为 null
+    function riverWetFrom(v) {
+        const d = doc(), key = d.terrainRev + '|' + (S.natRev === d.terrainRev && S.nat ? 'n' : '-');
+        if (v.wetKey === key)
+            return v.wet;
+        const P = v.pts, n = P.length / 2;
+        let a = 0;
+        while (a < n && waterAt(P[a * 2], P[a * 2 + 1]))
+            a++;
+        let wet = null;
+        for (let i = a + 1; i < n; i++)
+            if (waterAt(P[i * 2], P[i * 2 + 1])) {
+                wet = i;
+                break;
+            }
+        v.wetKey = key;
+        v.wet = wet;
+        return wet;
+    }
+    function riverPaths(v) {
+        const wet = riverWetFrom(v), cut = riverPreview()?.cut;
+        if (v.paths && v.paths.wet === wet && v.paths.cut === cut) return v.paths;
+        const dry = [], P = v.pts, stop = wet == null ? Infinity : wet;
+        const intersectsCut = cut?.size ? (ax, ay, bx, by) => {
+            const dx = bx - ax, dy = by - ay, steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 4));
+            for (let n = 0; n <= steps; n++) {
+                const x = Math.floor(2 * wrapX(ax + dx * n / steps)), y = Math.floor(2 * (ay + dy * n / steps));
+                if (cut.has(y * v.W * 2 + x)) return true;
+            }
+            return false;
+        } : null;
+        for (let s = 0; s + 1 < v.j.length; s++) {
+            const path = new Path2D();
+            let open = false, drawn = false;
+            for (let i = v.j[s] + 1; i <= Math.min(stop, v.j[s + 1]); i++) {
+                const ax = P[i * 2 - 2], ay = P[i * 2 - 1], bx = P[i * 2], by = P[i * 2 + 1];
+                if (intersectsCut?.(ax, ay, bx, by)) { open = false; continue; }
+                if (!open) path.moveTo(ax, ay);
+                path.lineTo(bx, by);
+                open = drawn = true;
+            }
+            dry.push(drawn ? path : null);
+        }
+        let tail = null;
+        if (wet != null) {
+            tail = new Path2D();
+            tail.moveTo(P[wet * 2], P[wet * 2 + 1]);
+            for (let i = wet + 1; i < P.length / 2; i++) tail.lineTo(P[i * 2], P[i * 2 + 1]);
+        }
+        return v.paths = { dry, tail, wet, cut };
+    }
+    function paintRiver(v, px, layer, widths = v.w) {
+        const { dry, tail } = riverPaths(v);
+        if (tail && (S.tool === 'riverEdit' || S.tool === 'riverDraw')) {
+            ctx.strokeStyle = 'rgba(70,80,92,.55)';
+            ctx.lineWidth = px;
+            ctx.setLineDash([3 * px, 3 * px]);
+            ctx.stroke(tail);
+            ctx.setLineDash([]);
+        }
+        const levels = riverLevels(widths, v.r.channel);
+        const auto = levels.includes(0) ? nativeAutoStrokes(v, layer) : null;
+        ctx.strokeStyle = RIVER_INK;
+        dry.forEach((path, i) => {
+            if (!path) return;
+            ctx.lineWidth = (levels[i] ? authoredStroke(levels[i], px) : (auto?.[i] ?? 1.25)) * px;
+            ctx.stroke(path);
+        });
+    }
+    function drawRiverEdits(sc, layer) {
+        const d = doc(), px = 1 / sc, W = d.W, H = d.H, g = S.riverGesture, widthPreview = S.riverWidthPreview;
+        if (!layer.draw.length && !layer.cuts.length && !g && !widthPreview)
+            return;
+        const line = (p, scaled) => {
+            const P = new Path2D();
+            let x = scaled ? p[0] * W : p[0], y = scaled ? p[1] * H : p[1];
+            P.moveTo(x, y);
+            for (let k = 2; k + 1 < p.length; k += 2) {
+                let dx = (scaled ? p[k] * W : p[k]) - (scaled ? p[k - 2] * W : p[k - 2]);
+                if (scaled && dx > W / 2)
+                    dx -= W;
+                else if (scaled && dx < -W / 2)
+                    dx += W;
+                x += dx;
+                y = scaled ? p[k + 1] * H : p[k + 1];
+                P.lineTo(x, y);
+            }
+            return P;
+        };
+        const paintCut = (P, size, live) => {
+            ctx.setLineDash([2.5 * px, 2 * px]);
+            ctx.strokeStyle = 'rgba(255,250,240,.85)';
+            ctx.lineWidth = (3.5 + 2 * size) * px;
+            ctx.stroke(P);
+            ctx.strokeStyle = live ? 'rgba(176,35,28,.9)' : 'rgba(150,52,40,.85)';
+            ctx.lineWidth = (1.6 + 1.4 * size) * px;
+            ctx.stroke(P);
+            ctx.setLineDash([]);
+        };
+        const replacing = g?.preview || widthPreview?.river;
+        for (const r of layer.draw) {
+            if (r.id !== replacing?.id) paintRiver(riverView(r), px, layer);
+        }
+        if (g?.preview) paintRiver(riverView(g.preview), px, layer);
+        else if (widthPreview) paintRiver(riverView(widthPreview.river), px, layer, widthPreview.widths);
+        if (S.tool === 'riverCut')
+            for (const r of layer.cuts) paintCut(line(r.p, true), r.s, false);
+        if (g && g.kind === 'cut' && g.pts.length >= 4)
+            paintCut(line(g.pts, false), Math.min(3, S.riverSize), true);
+        else if (g && g.kind === 'draw' && g.moved && g.pts.length >= 4) {
+            const P = line(g.pts, false), w = authoredStroke(S.riverDraft?.size || S.riverWidth, px) * px;
+            ctx.strokeStyle = RIVER_INK;
+            ctx.lineWidth = w;
+            ctx.stroke(P);
+        }
+    }
+    // 覆盖层：正在画的河（含跟着指针的下一段）、选中河的节点与选中段
+    function drawRiverOverlay(p, highlight = false) {
+        const d = doc(), W = d.W, H = d.H, s = p.s * dpr, px = 1 / p.s;
+        let knots = null, curve = null, v = null, segPath = null, active = null, snap = null, width = 2.2;
+        if (!highlight && S.tool === 'riverDraw' && S.riverDraft && !(S.riverGesture?.kind === 'draw' && S.riverGesture.moved)) {
+            knots = S.riverDraft.knots.slice();
+            width = authoredStroke(S.riverDraft.size, px);
+            if (S.hover && S.hoverType !== 'touch') {
+                const lx = knots[knots.length - 2], hx = S.hover[0] + Math.round((lx - S.hover[0]) / W) * W;
+                if (S.hover[1] >= 0 && S.hover[1] < H)
+                    {
+                        snap = riverConnection(hx, S.hover[1], S.hoverType, null, knots.slice(-2));
+                        knots.push(snap?.x ?? hx, snap?.y ?? S.hover[1]);
+                    }
+            }
+            curve = new Path2D();
+            const c = knots.length >= 4 ? naturalRiverTrace(knots, d, riverGround()).points : knots;
+            curve.moveTo(c[0], c[1]);
+            for (let i = 2; i < c.length; i += 2)
+                curve.lineTo(c[i], c[i + 1]);
+            knots = S.riverDraft.knots;
+        }
+        else if (S.tool === 'riverEdit') {
+            const sel = selRiver();
+            if (!sel)
+                return;
+            const g = S.riverGesture;
+            v = g?.preview && g.river === sel.r ? riverView(g.preview) : sel.v;
+            snap = g?.snap;
+            knots = v.knots;
+            active = g?.preview ? g.node : sel.node;
+            const seg = g?.preview ? null : sel.seg, pendingWidth = S.riverWidthPreview;
+            const lv = riverLevels(pendingWidth?.river === sel.r ? pendingWidth.widths : v.w, v.r.channel);
+            if (highlight && seg != null && seg < v.w.length) {
+                segPath = riverPaths(v).dry[seg];
+                width = lv[seg] ? authoredStroke(lv[seg], px) : (nativeAutoStrokes(v, riverPreview())?.[seg] ?? 1.25);
+            }
+        }
+        else
+            return;
+        if (highlight && !segPath) return;
+        const margin = 8 * px, first = Math.floor((-p.x0 / p.s - margin) / W) - 1, last = Math.floor(((ui.cv.width / dpr - p.x0) / p.s + margin) / W) + 1;
+        ctx.save();
+        ctx.lineJoin = ctx.lineCap = 'round';
+        for (let k = first; k <= last; k++) {
+            ctx.setTransform(s, 0, 0, s, p.x0 * dpr + k * W * s, p.y0 * dpr);
+            if (curve) {
+                ctx.strokeStyle = RIVER_INK;
+                ctx.lineWidth = width * px;
+                ctx.stroke(curve);
+            }
+            if (highlight) {
+                ctx.strokeStyle = 'rgba(255,196,60,.45)';
+                ctx.lineWidth = (width + 4) * px;
+                ctx.stroke(segPath);
+                continue;
+            }
+            if (snap) {
+                ctx.beginPath(); ctx.arc(snap.x, snap.y, 7 * px, 0, Math.PI * 2);
+                ctx.strokeStyle = '#126b77'; ctx.lineWidth = 2 * px; ctx.stroke();
+            }
+            // 节点：屏幕上挤在一起的只画一个（首尾与选中节点总在）
+            const occupied = new Set(), n = knots.length / 2;
+            const order = [0, n - 1, ...(active != null ? [active] : []), ...Array.from({ length: n }, (_, i) => i)];
+            const done = new Set();
+            for (const i of order) {
+                if (done.has(i) || i < 0 || i >= n)
+                    continue;
+                done.add(i);
+                const x = knots[i * 2], y = knots[i * 2 + 1], cell = Math.floor(x * p.s / 12) + ',' + Math.floor(y * p.s / 12);
+                const must = i === 0 || i === n - 1 || i === active;
+                if (!must && occupied.has(cell))
+                    continue;
+                occupied.add(cell);
+                const on = i === active, r = (on ? 5 : 4) * px;
+                ctx.fillStyle = on ? '#17616a' : '#fff9e8';
+                ctx.strokeStyle = on ? '#fff9e8' : '#1c4f86';
+                ctx.lineWidth = 1.5 * px;
+                ctx.beginPath();
+                if (i === 0)
+                    ctx.rect(x - r, y - r, r * 2, r * 2);
+                else
+                    ctx.arc(x, y, r, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.stroke();
+            }
+        }
+        ctx.restore();
+    }
+    const editKeys = new WeakMap();
+    function riverEditKey(edit) {
+        if (!editKeys.has(edit)) editKeys.set(edit, JSON.stringify(edit));
+        return editKeys.get(edit);
+    }
     function riverPreview() {
-        if (!on || S.compare || S.ro || !S.nat || S.natRev !== doc().terrainRev)
-            return null;
-        if (!['water', 'province', 'roads', 'terrain'].includes(S.step))
-            return null;
-        // On a rebuilt map the cartographic layer already owns this revision.
-        return follow() && G.Studio.terrainPreview ? null : S.nat.rivers;
+        if (!on || S.compare || S.ro || !['water', 'province', 'roads', 'terrain'].includes(S.step)) return null;
+        const d = doc(), fresh = natFresh(d), editing = S.step === 'water', fol = follow();
+        if (!editing && (!fresh || fol && G.Studio.terrainPreview)) return null;
+        const nat = fresh || !fol ? S.nat : null;
+        const field = nat?.rivers || (fol ? app.data?.rivers : null);
+        const base = nat?.edits || (fol ? S.baseDoc?.rivers : null) || NO_RIVERS;
+        const edits = d.rivers || NO_RIVERS;
+        const replacing = (S.riverGesture?.preview && S.riverGesture.river) || S.riverWidthPreview?.river || null;
+        const cache = S.riverLayers;
+        if (cache && cache.field === field && cache.base === base && cache.edits === edits && cache.replacing === replacing) return cache;
+        const prior = new Map(base.filter(r => r.k === 'draw').map(r => [r.id, r]));
+        const current = new Map(edits.filter(r => r.k === 'draw').map(r => [r.id, r]));
+        const draft = [...current.values()].filter(r => !prior.has(r.id) || riverEditKey(r) !== riverEditKey(prior.get(r.id)));
+        const hidden = new Set([...prior.values()].filter(r => !current.has(r.id) || riverEditKey(r) !== riverEditKey(current.get(r.id))).map(r => r.id));
+        const starts = new Set(), cells = new Set();
+        for (const r of replacing ? [...draft, replacing] : draft) {
+            if (r.channel?.width !== d.W * 2) continue;
+            starts.add(r.channel.start);
+            if (r.channel.reshaped)
+                for (const c of r.channel.cells?.slice(0, -1) || []) cells.add(c);
+        }
+        if (replacing) hidden.add(replacing.id);
+        const cuts = edits.filter(r => r.k === 'cut');
+        const cut = G.Hydro.riverCutCells(cuts, d.W * 2, d.H * 2);
+        return S.riverLayers = { field, base, edits, replacing, draw: draft, hidden, starts, cells, cuts, cut, qth: field?.qth || app.data?.qth };
+    }
+    function hiddenRiverEdge(layer, reach, point) {
+        const r = layer.field, from = r.cells[point - 1];
+        if (layer.cut.has(from) || layer.cut.has(r.cells[point])) return true;
+        const owner = r.editIds?.[(r.owners?.[point - 1] || 0) - 1];
+        return owner ? layer.hidden.has(owner) : layer.cells.has(from) || layer.starts.has(r.cells[r.offs[reach]]);
     }
     const riverPathCache = new WeakMap();
-    function riverPathList(R, W) {
-        const hit = riverPathCache.get(R);
-        if (hit && hit.W === W)
-            return hit.list;
-        const list = [], q0 = R.qth, TR = R.tiers;
+    function riverPathList(layer, W) {
+        const R = layer.field, hit = riverPathCache.get(layer);
+        if (hit) return hit;
+        const list = [], q0 = layer.qth, tiers = R.tiers;
         for (let r = 0; r + 1 < R.offs.length; r++) {
             const a = R.offs[r], b = R.offs[r + 1];
-            if (b - a < 2)
-                continue;
-            const q = R.pts[(b - 1) * 7 + 2] / q0, path = new Path2D();
-            let lx = null;
-            for (let k = a; k < b; k++) {
+            if (b - a < 2) continue;
+            const q = R.pts[(b - 1) * 7 + 2] / q0, tier = tiers ? tiers[r] : 0;
+            let path = null, previousWidth = null, previousX = R.pts[a * 7] / 2, previousY = R.pts[a * 7 + 1] / 2;
+            for (let k = a + 1; k < b; k++) {
                 const x = R.pts[k * 7] / 2, y = R.pts[k * 7 + 1] / 2;
-                if (k === a || (lx != null && Math.abs(x - lx) > W / 2))
-                    path.moveTo(x, y);
-                else
+                if (hiddenRiverEdge(layer, r, k) || Math.abs(x - previousX) > W / 2) {
+                    previousWidth = null;
+                } else {
+                    const metres = R.widths?.[k - 1] || 0;
+                    const width = metres ? -metres : Math.round(riverStroke(R.pts[k * 7 + 2] / q0) * 5) / 5;
+                    if (width !== previousWidth) {
+                        path = new Path2D();
+                        path.moveTo(previousX, previousY);
+                        list.push({ q, tier, w: width, path });
+                        previousWidth = width;
+                    }
                     path.lineTo(x, y);
-                lx = x;
+                }
+                previousX = x;
+                previousY = y;
             }
-            list.push({ q, tier: TR ? TR[r] : 0, w: Math.min(3.2, 0.5 + Math.log2(q) * 0.35) * 1.4 + 0.25, path });
         }
-        riverPathCache.set(R, { W, list });
+        riverPathCache.set(layer, list);
         return list;
     }
-    function strokeRivers(c, R, W, sc) {
-        const TR = R.tiers, tMax = riverLevel(), px = 1 / sc;
-        c.strokeStyle = 'rgba(40,110,170,.9)';
-        for (const e of riverPathList(R, W)) {
-            if (TR ? e.tier > tMax : e.q < 2)
-                continue;
-            c.lineWidth = e.w * px;
+    function strokeRivers(c, layer, W, sc) {
+        const tiers = layer.field.tiers, tMax = riverLevel(), px = 1 / sc;
+        c.strokeStyle = RIVER_INK;
+        for (const e of riverPathList(layer, W)) {
+            if (e.w > 0 && (tiers ? e.tier > tMax : e.q < 2)) continue;
+            c.lineWidth = (e.w < 0 ? authoredStroke(-e.w, px) : e.w) * px;
             c.stroke(e.path);
         }
     }
     let riverLayer = null;
-    function drawRiverLayer(R, p, s, k0, k1, W, moving) {
+    function drawRiverLayer(layer, p, s, k0, k1, W, moving) {
         const cv = ui.cv, paint = c => { for (let k = k0; k <= k1; k++) {
             c.save();
             c.translate(k * W, 0);
-            strokeRivers(c, R, W, p.s);
+            strokeRivers(c, layer, W, p.s);
             c.restore();
         } };
         if (moving) {
@@ -2401,7 +3553,7 @@
             return;
         } // 平移、缩放时每帧视图都变，直接画
         const key = [cv.width, cv.height, s, p.x0, p.y0, k0, k1, riverLevel()].join();
-        if (!riverLayer || riverLayer.R !== R || riverLayer.key !== key) {
+        if (!riverLayer || riverLayer.layer !== layer || riverLayer.key !== key) {
             const c = riverLayer?.cv || document.createElement('canvas');
             if (c.width !== cv.width || c.height !== cv.height) {
                 c.width = cv.width;
@@ -2413,7 +3565,7 @@
             x.setTransform(s, 0, 0, s, p.x0 * dpr, p.y0 * dpr);
             x.lineJoin = x.lineCap = 'round';
             paint(x);
-            riverLayer = { cv: c, R, key };
+            riverLayer = { cv: c, layer, key };
         }
         ctx.save();
         ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -2421,7 +3573,7 @@
         ctx.restore();
     }
     function drawVectors(sc) {
-        const d = doc(), px = 1 / sc, rivers = riverPreview();
+        const px = 1 / sc;
         // 1.5.0：湖面与河流在 drawNow 里先画（河流见 drawRiverLayer），这里只画城市边界
         const cityContext = editingCities();
         if (cityContext && S.ov.borders && S.cityCountryPath) {
@@ -2714,6 +3866,8 @@
             if (road && !road.needsRebuild)
                 drawRoadOverlay(p, road, !!draft);
         }
+        if (S.step === 'water' && !S.compare && !S.ro)
+            drawRiverOverlay(p);
         if (!S.hover)
             return;
         const [x, y] = S.hover, b = brush(), cl = Math.max(0.05, Math.cos((90 - (y / doc().H) * 180) * Math.PI / 180));
@@ -3103,6 +4257,7 @@
             provinceTap = null;
             panning = null;
             S.lasso = null;
+            S.riverGesture = null;
             const [a, b] = [...ptrs.values()];
             pinch = { d: Math.hypot(a[0] - b[0], a[1] - b[1]), c: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2] };
             return;
@@ -3126,6 +4281,27 @@
             setCompare(false);
         if (S.terrainPreview && !GEO_STEPS.includes(S.step) && app.map.texDataKey !== app.map.texKey) {
             toast('地形底图正在绘制…');
+            return;
+        }
+        if (t === 'riverDraw' || t === 'riverCut') {
+            S.riverGesture = { pointerId: e.pointerId, pointerType: e.pointerType, kind: t === 'riverCut' ? 'cut' : 'draw', pts: [x, y], sx: e.offsetX, sy: e.offsetY, tolerance: e.pointerType === 'touch' ? 8 : 4, moved: t === 'riverCut' };
+            draw();
+            return;
+        }
+        if (t === 'riverEdit') {
+            const field = document.activeElement;
+            if (field?.matches('[data-river-width=segment]')) field.blur();
+            beginRiverEdit(e, x, y);
+            return;
+        }
+        if (t === 'riverErase') {
+            const hit = riverAt(d, x, y);
+            if (hit && S.riverSel?.id === hit.id)
+                S.riverSel = null;
+            if (hit)
+                setRivers(d, d.rivers.filter(r => r !== hit), hit.k === 'cut' ? '已删除一处截断：重新预览水系后下游恢复' : '已删除一条手绘河道：重新预览水系后恢复原来的流向');
+            else
+                hint('点手绘河道或截断处的笔迹即可删除；推演出的河流请用“截断河流”');
             return;
         }
         if (['land', 'sea', 'raise', 'lower', 'smooth', 'mountain', 'hills', 'peak', 'valley', 'plateau', 'plain', 'basin', 'lake', 'eraseT'].includes(t)) {
@@ -3306,6 +4482,23 @@
             return;
         }
         S.roadHover = kind && !S.busy && !S.ro && !S.compare && y >= 0 && y < d.H ? roadTarget(x, y, kind, e.pointerType) : null;
+        if (S.riverDraft && S.tool === 'riverDraw' && !S.riverGesture)
+            draw(true);
+        if (S.riverGesture && S.riverGesture.pointerId === e.pointerId) {
+            const g = S.riverGesture;
+            if (g.kind === 'edit') {
+                moveRiverEdit(g, e, x, y);
+                return;
+            }
+            if (!g.moved && Math.hypot(e.offsetX - g.sx, e.offsetY - g.sy) >= g.tolerance)
+                g.moved = true;
+            const lx = g.pts[g.pts.length - 2], ly = g.pts[g.pts.length - 1];
+            if (Math.hypot(x - lx, y - ly) >= 0.3) {
+                g.pts.push(x, clamp(y, 0, d.H - 0.001));
+                draw();
+            }
+            return;
+        }
         if (S.stroke && S.stroke.kind === 'terrain') {
             const last = S.stroke.last;
             C.strokeTo(d, S.stroke, x, y);
@@ -3373,6 +4566,32 @@
         }
         if (S.roadGesture && S.roadGesture.pointerId === e.pointerId) {
             completeRoadGesture(S.roadGesture, e);
+            return;
+        }
+        if (S.riverGesture && S.riverGesture.pointerId === e.pointerId) {
+            const g = S.riverGesture;
+            S.riverGesture = null;
+            if (g.kind === 'edit') {
+                if (!S.busy)
+                    completeRiverEdit(g, e);
+                else
+                    draw();
+                return;
+            }
+            if (e.type === 'pointerup' && !S.busy) {
+                if (g.kind === 'draw' && !g.moved)
+                    riverDraftTap(g.pts[0], g.pts[1], e.pointerType);
+                else {
+                    const [x, y] = toCell(e.offsetX, e.offsetY), lx = g.pts[g.pts.length - 2], ly = g.pts[g.pts.length - 1];
+                    if (Math.hypot(x - lx, y - ly) >= 0.1)
+                        g.pts.push(x, clamp(y, 0, doc().H - 0.001));
+                    if (g.kind === 'cut')
+                        commitRiverGesture(g);
+                    else
+                        commitRiverStroke(g);
+                }
+            }
+            draw();
             return;
         }
         if (provinceTap && provinceTap.pointerId === e.pointerId) {
@@ -3938,10 +5157,11 @@
             h += hover();
         }
         else if (step === 'water') {
-            const fresh = S.nat && S.natRev === d.terrainRev;
-            h += sec('河流与气候', `<p class="st-p">河流不需要手画：按最终的地形高度、坡度和湖泊，用世界生成器的气候与水文模型推出水系、气温、降水与生态群系。</p>
+            const fresh = natFresh(d), riverOnly = !fresh && S.nat && S.natRev === d.terrainRev;
+            h += sec('河流与气候', `<p class="st-p">按最终的地形高度、坡度和湖泊，用世界生成器的气候与水文模型推出水系、气温、降水与生态群系；你画的河道、截断的河段一并算进去。</p>
         <div class="st-row"><button class="btn ${fresh ? 'ghost' : 'primary'}" data-act="nature">${fresh ? '重新预览' : '预览水系与气候'}</button></div>
-        <p class="st-note">${fresh ? `已按当前地形计算：${S.nat.riverN} 段主要河流（放大可看到更多支流）。` : S.nat ? '地形已改动，河流需要重新计算。' : '大约需要十几秒到半分钟。'}</p>`, fresh ? chip('auto') : chip(S.nat ? 'stale' : 'empty'));
+        <p class="st-note">${fresh ? `已按当前地形计算：${S.nat.riverN} 段主要河流（放大可看到更多支流）。` : riverOnly ? '河流已改动，需要重新计算水系。' : S.nat ? '地形已改动，河流需要重新计算。' : '大约需要十几秒到半分钟。'}</p>`, fresh ? chip('auto') : chip(S.nat ? 'stale' : 'empty'));
+            h += riverSection(d);
             h += sec('显示', `<div class="st-seg">${[['none', '地形'], ['biome', '生态群系'], ['pann', '年降水'], ['tann', '年均温']].map(([k, t]) => `<button class="${S.ov.nature === k ? 'on' : ''}" data-nature="${k}" ${k !== 'none' && !S.nat ? 'disabled' : ''}>${t}</button>`).join('')}</div>`);
             h += sec('湖泊', `<p class="st-p">当前有 ${S.A ? S.A.lakeN : 0} 格内陆水面${fresh && S.nat.lake ? `；按水量平衡还会积水成湖 ${S.nat.lake.reduce((a, v) => a + v, 0)} 格（地图上浅蓝色）` : ''}。用“画湖泊”在陆地上画出湖盆；与外海相连会变成海湾。</p>`);
             h += hover();
@@ -4255,7 +5475,7 @@
     function checkPanel() {
         const d = doc(), list = checked(), sm = C.summary(d, S.A);
         renderSteps();
-        const rows = [['地形', d.modes.terrain, `陆地 ${(sm.land * 100).toFixed(0)}%`], ['河流与气候', S.nat && S.natRev === d.terrainRev ? 'auto' : 'empty', S.nat && S.natRev === d.terrainRev ? '已预演' : '生成历史时自动计算'], ['国家', d.modes.country, sm.countries + ' 个'], ['省份', d.modes.province, sm.provinces + ' 个'], ['文化', d.modes.culture, sm.cultures + ' 种'], ['语言', d.modes.language, sm.languages + ' 种'], ['宗教', d.modes.religion, sm.religions + ' 种'], ['城市', d.modes.cities, sm.cities + ' 座'], ['陆路', d.modes.roads, sm.roads + ' 条'], ['水路', d.modes.waterways, sm.waterways + ' 条']];
+        const rows = [['地形', d.modes.terrain, `陆地 ${(sm.land * 100).toFixed(0)}%`], ['河流与气候', natFresh(d) ? 'auto' : 'empty', natFresh(d) ? '已预演' : '生成历史时自动计算'], ['国家', d.modes.country, sm.countries + ' 个'], ['省份', d.modes.province, sm.provinces + ' 个'], ['文化', d.modes.culture, sm.cultures + ' 种'], ['语言', d.modes.language, sm.languages + ' 种'], ['宗教', d.modes.religion, sm.religions + ' 种'], ['城市', d.modes.cities, sm.cities + ' 座'], ['陆路', d.modes.roads, sm.roads + ' 条'], ['水路', d.modes.waterways, sm.waterways + ' 条']];
         let h = sec('世界设定一览', `<table class="st-tab">${rows.map(([t, m, v]) => `<tr><td>${t}</td><td>${chip(m)}</td><td>${v}</td></tr>`).join('')}</table><p class="st-note">${!S.follow || d.buildMode ? '生成时可选择保留人文空白，或推演并填充细节。' : '未设置的部分由历史模拟按地理自动生成。'}</p>`);
         h += sec(`检查结果（${list.length}）`, list.length ? `<ul class="st-issues">${list.map((x, k) => `<li class="${x.level}"><span>${esc(x.text)}</span>${(x.fix || x.fixLayer) ? `<button class="st-link" data-fix="${k}">${x.fixLabel || '修复'}</button>` : ''}</li>`).join('')}</ul>` : '<p class="st-p">没有发现问题。</p>');
         h += sec('一键补全', `<p class="st-p">为草稿中未设置或有空白的图层补全内容，保留已画部分。</p><div class="st-row"><button class="btn ghost" data-act="completeAll">补全所有空白</button></div>`);
@@ -4361,7 +5581,7 @@
         while (S.undo.length > 80 || total > limit)
             total -= recBytes(S.undo.shift());
     }
-    const kindOf = r => (r.type === 'cityMove' || r.type === 'provinceCity' || r.type === 'roadClass' || r.type === 'roadEdit') || (r.type === 'state' && r.before && r.before.parts.every(p => p === 'cities' || p === 'roads')) ? 'objects' : r.type === 'terrain' || (r.type === 'state' && r.before && r.before.parts.includes('terrain')) ? 'terrain' : 'label';
+    const kindOf = r => (r.type === 'cityMove' || r.type === 'provinceCity' || r.type === 'roadClass' || r.type === 'roadEdit') || (r.type === 'state' && r.before && r.before.parts.every(p => p === 'cities' || p === 'roads' || p === 'rivers')) ? 'objects' : r.type === 'terrain' || (r.type === 'state' && r.before && r.before.parts.includes('terrain')) ? 'terrain' : 'label';
     function refreshAfterUndo(r, dir) {
         if (kindOf(r) === 'terrain')
             S.liveLakeCells = null;
@@ -4819,6 +6039,10 @@
         const st = d.baseState ? JSON.parse(JSON.stringify(d.baseState)) : G.Config.defaults();
         st.seed = d.seed | 0;
         st.res = d.W * 2;
+        if (d.rivers?.length)
+            st.rivers = JSON.parse(JSON.stringify(d.rivers));
+        else
+            delete st.rivers;
         delete st.terrainInput;
         delete st.creation;
         delete st.humanEdit;
@@ -4841,22 +6065,23 @@
         changed('terrain');
     }
     async function loadGeography(st, preparedKey) {
-        const d = st.doc, rev = d.terrainRev, cfg = cfgFor(d), config = C.natureConfigKey(cfg);
-        if (st.nat && st.natRev === rev && st.natConfig === config)
+        const d = st.doc, rev = d.terrainRev, cfg = cfgFor(d), config = C.natureConfigKey(cfg), rivers = riverKey(d);
+        if (st.nat && st.natRev === rev && st.natConfig === config && st.natRivers === rivers)
             return;
         busy('正在按当前地形推演气候、水系和农业适宜度…');
-        const key = preparedKey || (st.terrainComputedRev === rev && st.terrainPreview?.key);
+        const key = preparedKey || (st.terrainComputedRev === rev && st.terrainComputedRivers === rivers && st.terrainPreview?.key);
         const { data: r } = await callWithNature('creationNature', { cfg, ...(key ? { previewKey: key, bindNature: true } : humanTerrainInput(d)) });
-        if (!on || S !== st || rev !== d.terrainRev)
-            throw Error('地形在推演过程中已变化，请重试');
+        if (!on || S !== st || rev !== d.terrainRev || rivers !== riverKey(d))
+            throw Error('地形或河流在推演过程中已变化，请重试');
         C.setHumanLand(d, r.land, r.W, r.H);
         keepSeatScores(d, r.seatScores);
         let n = 0;
         for (let k = 0; k + 1 < r.rivers.offs.length; k++)
             if (r.rivers.tiers ? r.rivers.tiers[k] <= 1 : r.rivers.pts[(r.rivers.offs[k + 1] - 1) * 7 + 2] / r.rivers.qth >= 2)
                 n++;
-        st.nat = { ...r, riverN: n };
+        st.nat = { ...r, riverN: n, edits: d.rivers };
         st.natRev = rev;
+        st.natRivers = rivers;
         st.natConfig = config;
         st.natPainted = null;
         if (follow())
@@ -4866,7 +6091,8 @@
         try {
             await loadGeography(S);
             renderAll();
-            toast('水系与气候已更新，主要河段 ' + S.nat.riverN + ' 条');
+            const unresolved = S.nat.rejectedRiverEdits?.length || 0;
+            toast(unresolved ? '有 ' + unresolved + ' 处下游连接被地形阻隔或会形成回流，请调整末节点' : '水系与气候已更新，主要河段 ' + S.nat.riverN + ' 条');
         }
         finally {
             busy(null);
@@ -4889,12 +6115,13 @@
             assertCurrent();
         }
         if (response.natureRef)
-            state.natureBinding = { ...response.natureRef, rev, config, base: state.baseDoc, full: state.full?.full };
+            state.natureBinding = { ...response.natureRef, rev, config, rivers: riverKey(d), base: state.baseDoc, full: state.full?.full };
         return response;
     }
     function humanTerrainInput(d, fullInput = false) {
         const ref = S.natureBinding;
-        if (!fullInput && ref && d.terrain === S.doc.terrain && ref.rev === d.terrainRev && ref.base === S.baseDoc &&
+        // 绑定的水系是按当时的手绘河流算的：河流改了（加河、拖节点、改段宽）就要重算，不能沿用
+        if (!fullInput && ref && d.terrain === S.doc.terrain && ref.rev === d.terrainRev && ref.rivers === riverKey(d) && ref.base === S.baseDoc &&
             ref.full === S.full?.full && ref.config === C.natureConfigKey(cfgFor(d)))
             return { bindNature: true, natureKey: ref.key, useCurrentNature: ref.current };
         const base = S.baseDoc;
@@ -5480,6 +6707,7 @@
             // Persist the exact physical raster for replay after a reopen or export. A later
             // human-only edit carries it forward without running the natural simulation.
             const packed = C.pack({ ...d, sculptOrigin: undefined, substrateStrength: undefined }, currentElevation, currentLakes), appliedDoc = C.unpack(packed), bytes = await gzip(packed), asset = await G.WorldAssets.put(new File([bytes], d.name + '.creation', { type: 'application/octet-stream' }));
+            // 原地应用：手绘河流随底稿（humanEdit）保存，像地形修改一样叠在既有历史之上；st.rivers 只记生成历史时用过的河流
             const st = JSON.parse(JSON.stringify(app.state)), rev = (st.humanEdit?.rev || 0) + 1;
             st.humanEdit = { version: 1, draft: d.id, name: d.name, rev, at: Date.now(), pack: { hash: asset.hash, name: asset.name, mime: asset.mime, byteLength: asset.byteLength } };
             const input = C.engineInput(appliedDoc, { current: true });
@@ -5675,6 +6903,7 @@
                 }
         C.installGeneratedTerrain(d, full, r.lakes);
         S.lakePreview = null;
+        S.lakePaintCells = null;
         S.liveLakeCells = null;
         d.terrainRev++;
         C.touch(d, 'terrain');
@@ -5805,6 +7034,7 @@
             const packBytes = await gzip(C.pack(publication, hm.elev, (d.generatedLakes || S.baseDoc?.currentLakes) ? hm.outlineLakes : undefined)), pack = await G.WorldAssets.put(new File([packBytes], `${d.name}.creation`, { type: 'application/octet-stream' }));
             const st = baseState(d), rev = (S.follow && app.state?.creation?.rev || 0) + 1;
             delete st.humanEdit;
+            st.sv = G.Config.SOIL_V; // 重新推演历史的世界用 1.6.3 的土壤规则
             st.terrainInput = C.heightmapManifest(hm, asset);
             st.creation = { version: 1, draft: d.id, name: d.name, rev, at: Date.now(), ...(d.buildMode ? { buildMode: d.buildMode } : {}), recomputeAutoHuman, pack: { hash: pack.hash, name: pack.name, mime: pack.mime, byteLength: pack.byteLength } };
             busy(null);
@@ -5881,6 +7111,11 @@
                 syncRoadActions();
                 return;
             }
+            if (tool !== S.tool) {
+                S.riverDraft = null;
+                S.riverGesture = null;
+                S.riverWidthPreview = null;
+            }
             S.tool = tool;
             /* 手机横屏：选好笔就收起画笔窗，把地图让出来；点窗头可再展开（不改记住的开合） */
             if (S.step !== 'roads' && t.closest('.ed-pal-body') && matchMedia('(orientation: landscape) and (max-height: 540px)').matches)
@@ -5935,6 +7170,24 @@
             S.fillOnly = t.dataset.fillMode === 'empty';
             renderTools();
             draw();
+            return;
+        }
+        if (t.dataset.riverSize) {
+            S.riverSize = +t.dataset.riverSize;
+            renderPanel();
+            draw();
+            return;
+        }
+        if (t.dataset.segSize != null) {
+            setSegWidth(+t.dataset.segSize);
+            return;
+        }
+        if (t.dataset.riverSeg != null) {
+            if (S.riverSel) {
+                S.riverSel.seg = +t.dataset.riverSeg;
+                S.riverSel.node = null;
+            }
+            riverUi();
             return;
         }
         if (t.dataset.nature) {
@@ -6147,6 +7400,63 @@
         }
         if (act === 'nature') {
             nature().catch(err => toast('计算失败：' + err.message));
+            return;
+        }
+        if (act === 'riverFinish') {
+            finishRiverDraft();
+            return;
+        }
+        if (act === 'riverUndoPt' || act === 'riverCancel') {
+            if (S.riverDraft) {
+                if (act === 'riverCancel')
+                    S.riverDraft = null;
+                else {
+                    S.riverDraft.knots.length -= 2;
+                    if (!S.riverDraft.knots.length)
+                        S.riverDraft = null;
+                }
+            }
+            riverUi();
+            riverHint();
+            return;
+        }
+        if (act === 'riverSegPrev' || act === 'riverSegNext') {
+            const sel = selRiver();
+            if (sel) {
+                S.riverSel.seg = clamp(sel.seg + (act === 'riverSegNext' ? 1 : -1), 0, sel.v.w.length - 1);
+                S.riverSel.node = null;
+            }
+            riverUi();
+            return;
+        }
+        if (act === 'riverNaturalize') {
+          const selected = selRiver();
+          if (selected) {
+            const { r, v } = selected;
+            if (!validRiverKnots(v.knots)) return;
+            const item = riverFromKnots(r.id, v.knots, v.w);
+            if (r.p.length !== item.p.length || r.p.some((point, i) => point !== item.p[i])) {
+              replaceRiver(r, item, '河曲已按地形更新，节点和分段宽度保留');
+              riverUi();
+            } else hint('这条河已经按当前地形形成河曲');
+          }
+          return;
+        }
+        if (act === 'riverAddNode') {
+            riverAddNode();
+            return;
+        }
+        if (act === 'riverDelNode') {
+            riverDelNode();
+            return;
+        }
+        if (act === 'riverDelete') {
+            riverDelete();
+            return;
+        }
+        if (act === 'riverClear') {
+            if ((d.rivers || []).length && await confirmBox('清除全部手绘河流？', '画的河道和截断都会移除，水系回到按地形推演的样子。此操作可以撤销。', '全部清除'))
+                setRivers(d, [], '已清除全部手绘河流');
             return;
         }
         if (act === 'humanSim') {
@@ -6390,6 +7700,10 @@
         const t = e.target, d = doc();
         if (!S)
             return;
+        if (t.dataset.riverWidth === 'segment') {
+            previewRiverWidth(t);
+            return;
+        }
         if (t.dataset.search) {
             const key = t.dataset.search, q = t.value.trim().toLocaleLowerCase();
             (S.uiSearch ||= {})[key] = t.value;
@@ -6542,6 +7856,28 @@
         if (!S)
             return;
         const t = e.target, d = doc();
+        if (t.dataset.riverWidth) {
+            const isSource = t.dataset.riverWidth === 'source';
+            const selected = isSource ? null : selRiver();
+            const metres = riverWidthValue(t, selected?.seg > 0 || !!selected?.r.channel);
+            if (!Number.isFinite(metres)) {
+                toast('河宽可输入 0.1 至 50000 米');
+                const width = isSource ? S.riverWidth : selected?.v.w[selected.seg];
+                t.value = width || '';
+                if (!isSource) {
+                    S.riverWidthPreview = null;
+                    syncRiverWidthLabel(width);
+                    draw();
+                }
+                return;
+            }
+            if (isSource) {
+                S.riverWidth = metres;
+                if (S.riverDraft) S.riverDraft.size = metres;
+                draw();
+            } else setSegWidth(metres);
+            return;
+        }
         if (t.dataset.opt === 'land') {
             const { min, max } = G.Config.CUSTOM.land[0];
             if (!Number.isFinite(t.valueAsNumber)) {
@@ -6694,6 +8030,21 @@
     function onKey(e) {
         if (!S || !on || S.busy || ui.modal.querySelector('.st-publish'))
             return;
+        if (e.target.dataset?.riverWidth === 'segment' && e.key === 'Escape') {
+            const selected = selRiver();
+            const width = selected?.v.w[selected.seg];
+            e.preventDefault();
+            e.target.value = width || '';
+            S.riverWidthPreview = null;
+            syncRiverWidthLabel(width);
+            draw();
+            return;
+        }
+        if (e.target.matches('[data-river-width]') && e.key === 'Enter') {
+            e.preventDefault();
+            e.target.blur();
+            return;
+        }
         if (e.target.matches('input, select, textarea'))
             return;
         if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') {
@@ -6712,6 +8063,36 @@
             else
                 redo();
             return;
+        }
+        if (S.step === 'water' && (S.riverDraft && S.tool === 'riverDraw' || S.tool === 'riverEdit' && selRiver()) && ['Escape', 'Enter', 'Delete', 'Backspace'].includes(e.key)) {
+            e.preventDefault();
+            if (e.repeat || S.riverGesture || S.ro || S.compare)
+                return;
+            if (S.riverDraft && S.tool === 'riverDraw') {
+                if (e.key === 'Enter')
+                    finishRiverDraft();
+                else if (e.key === 'Escape')
+                    S.riverDraft = null;
+                else {
+                    S.riverDraft.knots.length -= 2;
+                    if (!S.riverDraft.knots.length)
+                        S.riverDraft = null;
+                }
+                riverUi();
+                riverHint();
+                return;
+            }
+            if (S.tool === 'riverEdit' && selRiver()) {
+                if (e.key === 'Escape' || e.key === 'Enter')
+                    S.riverSel = null;
+                else if (S.riverSel.node != null)
+                    riverDelNode();
+                else
+                    riverDelete();
+                riverUi();
+                riverHint();
+                return;
+            }
         }
         if (e.key === 'Escape' && S.step === 'roads') {
             S.roadNode = null;
@@ -7364,6 +8745,7 @@
             fresh.terrain.set(x.elev);
             fresh.modes.terrain = 'auto';
             fresh.baseState = JSON.parse(JSON.stringify(state));
+            fresh.rivers = JSON.parse(JSON.stringify(state.rivers || []));
             importHuman(fresh, x, 'auto');
             let d = null;
             const id = key && worldDrafts()[key];

@@ -64,6 +64,9 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; strok
 .layer-btn span { position: absolute; left: 0; right: 0; bottom: 0; padding: 14px 6px 5px; background: linear-gradient(transparent, rgba(0, 0, 0, .55)); color: #fbf6ea; font-size: 12px; display: flex; align-items: center; justify-content: center; gap: 4px; }
 .layer-btn span svg { width: 14px; height: 14px; }
 .legend-wrap { position: relative; }
+.current-key:not([hidden]) { display: inline-flex; gap: .4em; align-items: center; }
+.current-key > span { display: inline-flex; align-items: center; gap: .25em; white-space: nowrap; font-size: .86em; }
+.current-key > span::before { content: ""; width: 1em; height: .3em; background: var(--flow-ink); border: 1px solid #faf7ef; border-radius: 1em; }
 .legend-btn { height: 40px; padding: 0 12px 0 16px; border-radius: 12px; display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--ink2); }
 .legend-btn svg { width: 18px; height: 18px; transition: transform .2s; }
 .legend-btn.open svg { transform: rotate(180deg); }
@@ -73,10 +76,27 @@ svg { display: block; fill: none; stroke: currentColor; stroke-width: 1.8; strok
 .legend h5:first-child { margin-top: 0; }
 .legend .ramp { height: 10px; border-radius: 5px; }
 .legend .ramp-l { display: flex; justify-content: space-between; margin-top: 3px; font-size: 11px; }
+.legend .geo-ticks { position: relative; height: 16px; margin-top: 3px; font-size: 11px; font-variant-numeric: tabular-nums; }
+.legend .geo-ticks span { position: absolute; transform: translateX(-50%); }
+.legend .geo-ticks span:first-child { transform: none; }
+.legend .geo-ticks span:last-child { transform: translateX(-100%); }
+.legend .geo-row { display: grid; grid-template-columns: 12px 1fr auto; align-items: center; gap: 7px; padding: 3px 0; }
+.legend .geo-row i { width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.15); }
+.legend .geo-row b { font-weight: 500; font-variant-numeric: tabular-nums; }
+.legend .geo-row small { display: block; opacity: .78; }
+.legend .geo-more { margin: 5px 0; }
+.legend .geo-more summary { cursor: pointer; }
 .legend .sw { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; }
 .legend .sw span { display: flex; align-items: center; gap: 6px; min-width: 0; }
 .legend .sw span em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .legend .sw i { width: 12px; height: 12px; border-radius: 3px; flex: none; }
+.legend .soil-leg { display: flex; flex-direction: column; gap: 4px; }
+.legend .soil-row { display: grid; grid-template-columns: 12px minmax(0, 1fr) 34px 54px; align-items: center; gap: 6px; }
+.legend .soil-row i { width: 12px; height: 12px; border-radius: 3px; box-shadow: inset 0 0 0 1px rgba(0,0,0,.12); }
+.legend .soil-row em { font-style: normal; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.legend .soil-row span { text-align: right; font-variant-numeric: tabular-nums; }
+.legend .soil-row b { display: block; height: 5px; border-radius: 3px; background: rgba(0,0,0,.08); overflow: hidden; }
+.legend .soil-row u { display: block; height: 100%; background: currentColor; opacity: .55; }
 .legend .sym { display: flex; flex-direction: column; gap: 5px; }
 .legend .sym span { display: flex; align-items: center; gap: 8px; }
 .legend .sym svg { width: 28px; height: 14px; flex: none; }

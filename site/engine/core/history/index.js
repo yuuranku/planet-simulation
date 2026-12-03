@@ -2,7 +2,7 @@
  * 第一次打开时间线时，再把同一次推演的结果打包交给页面。 */
 (function (G) {
     'use strict';
-    const VERSION = 26;
+    const VERSION = 27;
     function hsl(h, s, l) { h = ((h % 360) + 360) % 360 / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
     function alignCapitals(Pol, cities, end) {
         const { own, polities, events } = Pol, appointments = new Map();
@@ -79,6 +79,7 @@
         const Pol = G.HistoryPolity.run(h, R, D, C, { progress, targetCountries: world.cfg.countries, targetTribal: world.cfg.tribal, nomadShare: world.cfg.nomadShare, provinces: Cv.provinces, religions: Cv.religions, cultureNames: Cv.cultures.map(c => c.name), admin: Cv.admin, militaryRules: world.cfg.militaryRules, yearDays: world.cfg.yearDays, fullTerrain: { P: world.P, Cl: world.Cl, Hy: world.Hy, cfg: world.cfg } });
         // 只发布城邑真实存在且归属于该政权的都城任期。同月迁任后失守没有任期。
         alignCapitals(Pol, C.cities, D.E);
+        if (!Cv.creation?.countryCells) G.HistoryApply.colorCountries(R, Pol);
         for (const list of [D.events, C.events, Pol.events])
             for (const event of list)
                 G.HistoryCities.resolveEvent(event, C.cities);

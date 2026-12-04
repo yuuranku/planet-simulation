@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1641-river-width-live' + worldHash;
+            engine.src = 'engine/index.html?v=1642-terrain-apply' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;

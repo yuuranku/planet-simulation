@@ -6036,7 +6036,10 @@
     }
     function cfgFor(d) { const st = baseState(d); return G.Config.toCfg(st); }
     function baseState(d) {
-        const st = d.baseState ? JSON.parse(JSON.stringify(d.baseState)) : G.Config.defaults();
+        const current = S?.follow ? app.state : null;
+        const st = JSON.parse(JSON.stringify(d.baseState || current || G.Config.defaults()));
+        // A linked draft follows the active map’s rerolled geography.
+        if (current) st.rolls = G.Config.rollsOf(current);
         st.seed = d.seed | 0;
         st.res = d.W * 2;
         if (d.rivers?.length)
@@ -6064,12 +6067,12 @@
         push({ type: 'state', before, after: C.snapshotState(d, ['terrain']) });
         changed('terrain');
     }
-    async function loadGeography(st, preparedKey) {
+    async function loadGeography(st) {
         const d = st.doc, rev = d.terrainRev, cfg = cfgFor(d), config = C.natureConfigKey(cfg), rivers = riverKey(d);
         if (st.nat && st.natRev === rev && st.natConfig === config && st.natRivers === rivers)
             return;
         busy('正在按当前地形推演气候、水系和农业适宜度…');
-        const key = preparedKey || (st.terrainComputedRev === rev && st.terrainComputedRivers === rivers && st.terrainPreview?.key);
+        const key = st.terrainComputedRev === rev && st.terrainComputedRivers === rivers && st.terrainPreview?.key;
         const { data: r } = await callWithNature('creationNature', { cfg, ...(key ? { previewKey: key, bindNature: true } : humanTerrainInput(d)) });
         if (!on || S !== st || rev !== d.terrainRev || rivers !== riverKey(d))
             throw Error('地形或河流在推演过程中已变化，请重试');
@@ -6684,12 +6687,13 @@
         renderTools();
         try {
             let currentElevation = S.baseDoc?.currentElevation, currentLakes = S.baseDoc?.currentLakes;
+            let surface = null;
             if (terrainChanged) {
                 const { data } = await terrainRequest(S, true);
-                currentElevation = data.elev;
-                currentLakes = data.outlineLakes;
-                await loadGeography(S, data.key);
-                C.setHumanLand(d, S.nat.land, d.W * 2, d.H * 2);
+                surface = data;
+                currentElevation = surface.elev;
+                currentLakes = surface.outlineLakes;
+                C.setHumanLand(d, surface.land, d.W * 2, d.H * 2);
             }
             else
                 updateHumanLand();
@@ -6730,8 +6734,8 @@
             S.baseDoc = appliedDoc;
             S.baseL = appliedDoc.layers;
             S.baseT = appliedDoc.terrain;
-            S.full = { ...S.full, full: currentElevation || S.full.full, T: S.baseT, display: terrainChanged ? S.nat.lakeSurface : S.full.display,
-                lakes: terrainChanged ? S.nat.lake : S.full.lakes, fineOutline: appliedDoc.fineOutline,
+            S.full = { ...S.full, full: currentElevation || S.full.full, T: S.baseT, display: surface ? surface.display : S.full.display,
+                lakes: surface ? surface.lakes : S.full.lakes, fineOutline: appliedDoc.fineOutline,
                 preciseOutline: appliedDoc.preciseOutline, preciseHeight: appliedDoc.preciseHeight, preciseOrigin: appliedDoc.preciseOrigin };
             S.pending = false;
             S.applying = false;

@@ -6,7 +6,7 @@
     if (inWorker)
         importScripts(...['noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'society.js', 'borders.js', 'citysite.js', 'city-input.js', 'render.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/territory.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js'].map(src => src + '?build=' + RESOURCE_BUILD));
     const G = self;
-    let world = null, R = null, preparedCurrent = null, rollbackCurrent = null, draftTerrain = null;
+    let world = null, R = null, preparedCurrent = null, rollbackCurrent = null;
     const terrainPreviews = new Map();
     let brushLakes = null;
     let editorNature = null;
@@ -1545,7 +1545,6 @@
         world = nextWorld;
         R = nextRenderer;
         roadNet = null;
-        draftTerrain = null;
         editorNature = null;
         boundNature = null;
         terrainPreviews.clear();
@@ -2734,8 +2733,9 @@
         const { P: { elev }, Hy } = fields;
         const land = Uint8Array.from(elev, (e, i) => +(e > 0 && !Hy.lake[i]));
         if (m.forApply) {
-            draftTerrain = cached || { key: m.id, base: world, fields };
-            post({ type: m.type, id: m.id, data: { key: draftTerrain.key, elev, land, outlineLakes: fields.P.outlineLakes } }, [land.buffer]);
+            // Applying uses the computed surface directly. Preview keys are for drawing.
+            const data = { elev, land, outlineLakes: fields.P.outlineLakes, display: Hy.dispElev, lakes: Hy.lake };
+            post({ type: m.type, id: m.id, data }, [land.buffer]);
             return;
         }
         Hy.riversView ||= riversForView(fields.P, Hy);
@@ -2747,8 +2747,7 @@
         const overlays = { zones: {} };
         pressureOverlays(fields.K, W, overlays, fn => fn());
         topicZones(fields.P, fields.Cl, Hy, Cv, riverNames, overlays.zones, fn => fn(), true, world.cfg);
-        draftTerrain = { key: m.id, renderer, base: world, fields, previewWorld };
-        terrainPreviews.set(m.id, draftTerrain);
+        terrainPreviews.set(m.id, { renderer, base: world, fields, previewWorld });
         post({ type: m.type, id: m.id, data: { key: m.id, elev: Hy.dispElev || elev, land, sea, smallLakes: Hy.smallLakes,
                 rivers: Hy.riversView, qth: Hy.qth, riverNames, basinCount: Hy.basinCount, basinPalette: renderer.pal.basin, ...weatherVectors(fields.K, fields.P, Hy), ...climateLegend(fields.P, fields.Cl, Hy), soilShare: Array.from(G.Soil.of({ P: fields.P, Cl: fields.Cl, Hy, cfg: world.cfg }).used), ...overlays } }, [land.buffer]);
     }
@@ -2767,7 +2766,7 @@
     // 自然预演：按玩家的地形跑真实的气候与水文——河流、湖泊、年均温、年降水、生态群系都由计算得出
     function creationNature(m, post) {
         const progress = (stage, f) => post({ type: 'creationProgress', id: m.id, stage, f });
-        const preview = terrainPreviews.get(m.previewKey) || (draftTerrain?.key === m.previewKey ? draftTerrain : null);
+        const preview = terrainPreviews.get(m.previewKey);
         if (m.previewKey && (preview?.base !== world || natureConfigKey(m.cfg) !== natureConfigKey(world.cfg)))
             throw Error('地形预览已更新');
         if (preview && JSON.stringify(preview.fields.cfg?.riverEdits || null) !== JSON.stringify(m.cfg.riverEdits || null))
@@ -3092,8 +3091,6 @@
             }
             else if (m.type === 'creationClearTerrain') {
                 terrainPreviews.delete(m.key);
-                if (m.close || draftTerrain?.key === m.key)
-                    draftTerrain = null;
                 if (m.close) {
                     brushLakes = null;
                     editorNature = null;

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c0d10">
-  <title>星球推演 1.6.4.1</title>
+  <title>星球推演 1.6.4.2</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' fill='%230c0d10'/%3E%3Ccircle cx='23' cy='18' r='11' fill='none' stroke='%23f2efe6' stroke-width='2'/%3E%3Cpath d='M4 38 30 4' stroke='%23ff4f00' stroke-width='5'/%3E%3C/svg%3E">
   <script>try{document.documentElement.dataset.theme=localStorage.getItem("atlas-theme")==="light"?"light":"dark"}catch(e){document.documentElement.dataset.theme="dark"}</script>
   <link rel="preload" href="app/fonts/NotoSerifSC-Bold-home.woff2" as="font" type="font/woff2" crossorigin>
@@ -13,7 +13,7 @@
   <link rel="stylesheet" href="app/android.css?v=160">
   <script src="app/viewport.js?v=160"></script>
   <script defer src="app/planet.js?v=160-portable"></script>
-  <script defer src="app/site.js?v=1641-river-width-live"></script>
+  <script defer src="app/site.js?v=1642-terrain-apply"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -237,8 +237,8 @@
     <!-- 首页：观测窗 -->
     <section id="home" aria-label="世界总览">
       <header class="ob-top">
-        <button type="button" class="brand" data-go="overview" aria-label="星球推演 1.6.4.1">
-          <svg class="g" aria-hidden="true"><use href="#g-globe"/></svg><b>星球推演 1.6.4.1</b><span class="x-ext" lang="en">Fault Atlas</span>
+        <button type="button" class="brand" data-go="overview" aria-label="星球推演 1.6.4.2">
+          <svg class="g" aria-hidden="true"><use href="#g-globe"/></svg><b>星球推演 1.6.4.2</b><span class="x-ext" lang="en">Fault Atlas</span>
         </button>
         <span class="ob-top-r"><span id="engineState">引擎未连接</span><span id="worldTally">—</span><button type="button" class="theme-btn" data-theme-toggle title="切换黑白界面" aria-label="切换黑白界面"><svg class="icon"><use href="#i-contrast"/></svg><span class="theme-name">白色</span></button></span>
       </header>
@@ -291,7 +291,7 @@
         </nav>
         <span class="note">世界保存在本机浏览器中，可导出为文件带走。</span>
         <button type="button" class="link" data-sheet="notes">更新说明</button>
-        <span class="ver">v1.6.4.1</span>
+        <span class="ver">v1.6.4.2</span>
       </footer>
     </section>
 

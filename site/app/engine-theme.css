@@ -954,8 +954,53 @@ body .tip-panel .tp-chip.def::after { border-radius: 0; background: var(--signal
 /* 1.5.0 重摇对话框：遮罩压暗而不盖住地图，能看着当前这张图决定 */
 #rollDialog.overlay { background: #0b0c0b8c !important; background-image: none !important; }
 html[data-theme="light"] #rollDialog.overlay { background: #f1eee699 !important; }
+#rollDialog .roll-card { width: min(500px, 94vw); }
+#rollDialog .roll-opt { border-radius: 2px; background: var(--inset); box-shadow: none; border: 1px solid var(--soft-rule); }
+#rollDialog .roll-opt-head b { color: var(--type); }
+#rollDialog .roll-opt-head em { border-radius: 1px; background: var(--raised); color: var(--secondary); font-family: var(--mono); }
+#rollDialog .roll-opt.off { background: transparent; border-style: dashed; }
+#rollDialog .roll-opt.off .roll-opt-head b { color: var(--secondary); }
+#rollDialog .roll-same { border-radius: 2px; background: var(--console); border: 1px solid var(--soft-rule); box-shadow: none; }
+#rollDialog .roll-rel-btn { border-color: var(--rule) !important; color: var(--type) !important; }
 
 /* 创建向导：三种起点最上面的世界名字 */
 body .wiz .wz-name .extra { flex-wrap: nowrap; gap: 10px; }
 body .wiz .wz-name .wz-namein { flex: 1 1 auto; min-width: 0; width: auto; height: 36px; padding: 0 12px; font-size: 15px; letter-spacing: .04em; }
 body .wiz .wz-name .wz-namedice { flex: none; height: 36px; padding: 0 16px; font-size: 13px; }
+
+/* 地图嵌字控制台：覆盖 engine-remap.css 的 .tool-card .chip 强制底色，保证深/浅主题下高对比、方角一致 */
+body #toolCard .ins-lv { border-radius: 1px !important; background: var(--raised) !important; color: var(--signal) !important; border: 1px solid var(--soft-rule) !important; font-family: var(--mono); }
+body #toolCard .ins-tabs { border-radius: 1px !important; background: var(--inset) !important; border: 1px solid var(--soft-rule) !important; padding: 2px; }
+body #toolCard .ins-tab { border-radius: 1px !important; background: transparent !important; color: var(--secondary) !important; opacity: 1; }
+body #toolCard .ins-tab:hover { background: var(--raised) !important; color: var(--type) !important; }
+body #toolCard .ins-tab.on { background: var(--signal) !important; color: var(--signal-dark) !important; font-weight: 700; }
+body #toolCard .ins-tab em { border-radius: 1px !important; font-family: var(--mono); background: var(--raised); color: var(--type); }
+body #toolCard .ins-tab.on em { background: rgba(0,0,0,.22); color: var(--signal-dark); }
+body #toolCard .chip { border-radius: 1px !important; background: var(--console) !important; color: var(--type) !important; border: 1px solid var(--rule) !important; }
+body #toolCard .chip:hover { background: var(--raised) !important; color: var(--type) !important; border-color: var(--type) !important; }
+body #toolCard .chip.primary,
+body #toolCard .chip.on { background: var(--signal) !important; color: var(--signal-dark) !important; border-color: var(--signal) !important; font-weight: 700; }
+body #toolCard .chip.primary:hover,
+body #toolCard .chip.on:hover { background: var(--type) !important; color: var(--inset) !important; border-color: var(--type) !important; }
+body #toolCard .chip.danger { color: #f48374 !important; border-color: rgba(244,131,116,.48) !important; }
+body #toolCard .chip.danger:hover { background: #c93b2b !important; color: #fff !important; border-color: #c93b2b !important; }
+body #toolCard .ins-field input,
+body #toolCard .ins-search { border-radius: 1px !important; background: var(--inset) !important; border: 1px solid var(--rule) !important; color: var(--type) !important; }
+body #toolCard .ins-field input::placeholder,
+body #toolCard .ins-search::placeholder { color: var(--muted); }
+body #toolCard .ins-tier { border-radius: 1px !important; background: var(--console) !important; border: 1px solid var(--soft-rule) !important; color: var(--type) !important; }
+body #toolCard .ins-tier:hover { background: var(--raised) !important; border-color: var(--rule) !important; }
+body #toolCard .ins-tier b { color: var(--type); }
+body #toolCard .ins-tier small { color: var(--muted); }
+body #toolCard .ins-tier.on { border-color: var(--signal) !important; background: var(--selected) !important; }
+body #toolCard .ins-tier.now { box-shadow: inset 0 -2px 0 var(--signal); }
+body #toolCard .ins-item { border-radius: 1px !important; background: var(--console) !important; border: 1px solid var(--soft-rule) !important; color: var(--type) !important; }
+body #toolCard .ins-item:hover { background: var(--raised) !important; border-color: var(--rule) !important; }
+body #toolCard .ins-item.on { border-color: var(--signal) !important; box-shadow: inset 3px 0 var(--signal); background: var(--selected) !important; }
+body #toolCard .ins-item-main b { color: var(--type); }
+body #toolCard .ins-item-main small { color: var(--secondary); }
+body #toolCard .ins-empty { border-radius: 1px !important; border-color: var(--rule); color: var(--secondary); background: var(--inset); }
+body #toolCard .ins-link-btn { color: var(--signal) !important; }
+body #toolCard .ins-warn { color: var(--signal) !important; }
+body #toolCard .ins-lbl, body #toolCard .ins-chk, body #toolCard .ins-color-inline, body #toolCard .ins-grid label { color: var(--type); }
+body #toolCard .ins-tip, body #toolCard .ins-kbd-tip { color: var(--secondary); }

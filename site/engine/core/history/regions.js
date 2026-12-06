@@ -270,7 +270,7 @@
                 regionOf[i] = remap[lab[i]];
         // ---- 4. 区块属性 ----
         const A = (n) => new Float32Array(nR + 1);
-        const R = { nR, regionOf, cells: new Int32Array(nR + 1), area: A(), weight: A(), pot: A(), hab: A(), eN: A(), slope: A(), T: A(), Pr: A(), arid: A(), semiArid: A(), pasture: A(), river: new Uint8Array(nR + 1), riverCells: A(),
+        const R = { nR, regionOf, cells: new Int32Array(nR + 1), area: A(), weight: A(), pot: A(), hab: A(), eN: A(), slope: A(), T: A(), Pr: A(), arid: A(), semiArid: A(), pasture: A(), woodland: A(), river: new Uint8Array(nR + 1), riverCells: A(),
             coast: new Uint8Array(nR + 1), cx: A(), cy: A(), civCost: A(), relCost: A(), frontier: A(), newW: A(),
             country: new Int16Array(nR + 1).fill(-1), prov: new Int16Array(nR + 1).fill(-1), civ: new Int16Array(nR + 1).fill(-1), rel: new Int16Array(nR + 1).fill(-1), relRaw: new Int16Array(nR + 1).fill(-1),
             landComp: new Int32Array(nR + 1), center: new Int32Array(nR + 1), cities: Array.from({ length: nR + 1 }, () => []) };
@@ -297,12 +297,8 @@
                 R.arid[r]++;
             else if (k === 5 || k === 6)
                 R.semiArid[r]++;
-            {
-                let pv = (k === 5 || k === 6) ? 1 : (h.biome[i] === 3 && k > 6) ? 0.7 : k === 4 ? 0.3 : k === 3 ? 0.2 : 0;
-                if (pv && (h.order[i] >= 2 || h.pot[i] > 0.5))
-                    pv *= 0.3;
-                R.pasture[r] += pv;
-            } // 牧场适宜度（与 society 的判定一致）
+            R.pasture[r] += a * h.grazing[i] / 255;
+            R.woodland[r] += a * h.woodland[i] / 255;
             if (h.order[i] > R.river[r])
                 R.river[r] = h.order[i];
             if (h.order[i] >= 3)
@@ -340,8 +336,10 @@
         }
         for (let r = 1; r <= nR; r++) {
             const n = R.cells[r] || 1;
-            for (const key of ['pot', 'hab', 'eN', 'slope', 'T', 'Pr', 'arid', 'semiArid', 'pasture', 'civCost', 'relCost', 'frontier', 'newW'])
+            for (const key of ['pot', 'hab', 'eN', 'slope', 'T', 'Pr', 'arid', 'semiArid', 'civCost', 'relCost', 'frontier', 'newW'])
                 R[key][r] /= n;
+            R.pasture[r] /= R.area[r];
+            R.woodland[r] /= R.area[r];
             R.riverCells[r] /= n;
             let ang = Math.atan2(sxs[r], cxs[r]);
             if (ang < 0)
@@ -426,6 +424,8 @@
                     hq.push(i, 0);
                 }
             const seaLink = new Map();
+            // Longitude contracts toward the poles. Store the same precision in the queue and distance field.
+            const coastDiag = Float64Array.from(h.cosL, v => Math.hypot(1,v));
             while (hq.n) {
                 const i = hq.pop(), c = hq.top;
                 if (c !== sd[i])
@@ -434,6 +434,8 @@
                     const j = NB[i * 8 + d];
                     if (j < 0)
                         continue;
+                    const row=Math.floor(i/W);
+                    const step = DX[d] === 0 ? 1 : DY[d] === 0 ? h.cosL[row] : coastDiag[row];
                     if (h.land[j] || h.ice[j]) {
                         const b = regionOf[j];
                         if (b && b !== sl[i] && h.oceanCoast[j] && sd[j] === 0) {
@@ -446,7 +448,7 @@
                         }
                         continue;
                     }
-                    const nc = c + DL[d];
+                    const nc = Math.fround(c + step);
                     if (nc > maxD)
                         continue;
                     if (nc < sd[j]) {
@@ -456,7 +458,7 @@
                     }
                     else if (sl[j] !== sl[i] && isFinite(sd[j])) {
                         const a = sl[i], b = sl[j], key = a < b ? a * 65536 + b : b * 65536 + a;
-                        const km = (c + DL[d] + sd[j]) * cellKm;
+                        const km = (c + step + sd[j]) * cellKm;
                         const o = seaLink.get(key);
                         if (o === undefined || km < o)
                             seaLink.set(key, km);

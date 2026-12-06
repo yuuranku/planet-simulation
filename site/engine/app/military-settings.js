@@ -1,4 +1,4 @@
-/* 军事四题：放在「文明」一步，与其他推演题同样的选项卡样式。
+/* 军事三题：放在「文明」一步，与其他推演题同样的选项卡样式。
  * 选项直接写入 state.militaryRules（每个数值均参与实际军事结算），不改动问卷编码。 */
 (function (G) {
     'use strict';
@@ -13,6 +13,7 @@
         { key: 'equipment', t: '军备与装备', unit: v => `装备投入 ${(+v).toFixed(2)}`, min: 0, max: 1, step: 0.05, label: '装备投入（0–1）',
             o: [[0.25, '简陋装备', '装备投入 0.25'], [0.5, '标准装备', '装备投入 0.50'], [0.8, '精良装备', '0.80 · 工坊负担重']] }
     ];
+    const groups = [{ title: MQ[0].t, items: [0] }, { title: MQ[1].t, items: [1] }, { title: "训练与装备", items: [2, 3] }];
     // 每条提示都对应 core/military.js 中的实际结算
     const HINTS = {
         mobilizationRate: {
@@ -49,11 +50,12 @@
         return null; const k = Object.keys(h).find(x => same(+x, +v)); return k ? h[k] : null; };
     function html(st) {
         const r = rulesOf(st), open = customFields(st);
-        return MQ.map((q, n) => {
+        const controls = MQ.map(q => {
             const v = r[q.key], idx = optOf(q, v), custom = idx < 0 || open.has(q.key);
             const opts = q.o.map((o, i) => `<button class="opt${i === idx && !custom ? ' on' : ''} has-hint" data-mil="${q.key}" data-mv="${o[0]}"><span class="k">${'ABC'[i]}</span><b>${o[1]}</b><small>${o[2]}</small><span class="hint" data-hq="mil:${q.key}" data-hv="${o[0]}" role="note" aria-label="大致影响">i</span></button>`).join('');
-            return `<div class="q"><h4><em>${FIRST + n}</em>${q.t}</h4><div class="opts">${opts}</div><div class="extra"><label><input type="checkbox" data-milcu="${q.key}" ${custom ? 'checked' : ''}> 自定义数值</label>${custom ? `<label>${q.label} <input type="number" data-military="${q.key}" min="${q.min}" max="${q.max}" step="${q.step}" value="${v}" style="width:96px"></label>` : ''}</div></div>`;
-        }).join('');
+            return `<div class="opts">${opts}</div><div class="extra"><label><input type="checkbox" data-milcu="${q.key}" ${custom ? 'checked' : ''}> 自定义数值</label>${custom ? `<label>${q.label} <input type="number" data-military="${q.key}" min="${q.min}" max="${q.max}" step="${q.step}" value="${v}" style="width:96px"></label>` : ''}</div>`;
+        });
+        return groups.map((g, n) => `<div class="q"><h4><em>${FIRST + n}</em>${g.title}</h4>${g.items.map(i => (g.items.length > 1 ? `<h5>${MQ[i].t}</h5>` : '') + controls[i]).join('')}</div>`).join('');
     }
     // 返回 true 表示需要重绘
     function click(target, st) {
@@ -99,7 +101,13 @@
     // 设定一览中的条目
     function summary(st) {
         const r = rulesOf(st);
-        return MQ.map((q, n) => { const i = optOf(q, r[q.key]); return { n: FIRST + n, t: q.t, b: i < 0 ? '自定义' : q.o[i][1], s: q.unit(r[q.key]) }; });
+        return groups.map((g, i) => {
+            const choices = g.items.map(j => {
+                const q = MQ[j], opt = optOf(q, r[q.key]);
+                return opt < 0 ? '自定义' : q.o[opt][1];
+            });
+            return { n: FIRST + i, t: g.title, b: choices.join(' · '), s: g.items.map(j => MQ[j].unit(r[MQ[j].key])).join(' · ') };
+        });
     }
     // 世界总结中的军事倾向
     function trend(st, fact) {
@@ -112,5 +120,5 @@
             + row('战力', (r.training + r.equipment) / 2, (d.training + d.equipment) / 2, .4, { up: '偏精锐', dn: '偏民兵', mid: '常规' }, `训练 ${r.training.toFixed(2)} · 装备 ${r.equipment.toFixed(2)}，上限受科技阶段限制`)
             + row('战争负担', load, 1, .8, { up: load > 1.8 ? '明显偏重' : '偏重', dn: load < 1 / 1.8 ? '明显偏轻' : '偏轻', mid: '接近常态' }, '额外军粮与误工对粮产的拖累');
     }
-    G.MilitarySettings = { MQ, HINTS, hintOf, html, click, change, randomize, summary, trend, count: MQ.length, first: FIRST };
+    G.MilitarySettings = { MQ, HINTS, hintOf, html, click, change, randomize, summary, trend, count: groups.length, first: FIRST };
 })(window);

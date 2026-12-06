@@ -16,7 +16,7 @@
     const ideasOf = (r, y) => { const out = []; if (!H.ideas)
         return out; H.ideas.forEach((I, k) => { if (I.born !== null && ideaAt(k, r) <= y)
         out.push(k); }); return out; };
-    const KIND_COL = { eraCrisis: '#7a3b2e', hegemony: '#b8860b', imperium: '#b8860b', imperialFall: '#7a3b2e', subjugate: '#8a6d1f', apoikia: '#1f6f8b', looseForm: '#8a6a4a', looseRise: '#b07a3a', looseJoin: '#8a6a4a', islandSettle: '#1f6f8b', islandAnnex: '#1f6f8b', alliance: '#2f6f8f', allianceJoin: '#2f6f8f', allianceLeave: '#6b7d86', allianceEnd: '#6b7d86', fortStatus: '#8a5a00', holyWarStart: '#9e4c36', holyWarWon: '#9e4c36', holyWarFail: '#795b5b', heresy: '#7b3f8c', heresyMajor: '#7b3f8c', heresyEnd: '#8a7a8e', heresyRevive: '#8a7a8e', faithEnd: '#7a3b2e', seeMove: '#5a4a9a', seeReturn: '#5a4a9a', seeVacant: '#8a7a8e', headTransfer: '#5a4a9a', investiture: '#6b3fa0', idea: '#c08a00', adopt: '#b9a26a', settle: '#8a5a00', theocracy: '#6b3fa0', vassal: '#8a6d2f', vassalFree: '#5d7d3a', vassalAnnex: '#7b3b2a', colonyCity: '#1f6f8b', cradle: '#2f7d4f', city: '#e0a030', kingdom: '#d54e3a', empire: '#9e2c7a', fall: '#555', civ: '#3b6ea8', stage: '#9aa3ab', religion: '#7a4fa0', found: '#b07a3a', ruin: '#7a6a58', plague: '#3d3d3d', milestone: '#c08a00', leader: '#c08a00', unify: '#d54e3a', annex: '#7b3b2a', sack: '#b03030', nomad: '#8a5a00', split: '#6a4c93', dynasty: '#4a6fa5', house: '#4a6fa5', restore: '#2e8b57', capital: '#888', secede: '#3b6ea8', rise: '#3b6ea8', revolt: '#c0392b', suppress: '#7f8c8d', rebelState: '#d35400', overthrow: '#8e1b1b', coup: '#5d6d7e', revolution: '#b03a2e', disaster: '#9a7d0a', depop: '#6b4a3a', prosper: '#5a7d3a', provRedraw: '#8a6d2f', provSplit: '#8a6d2f', transfer: '#8a6d2f', migrate: '#8a5a00', convert: '#7a4fa0', organize: '#4a6fa5', fromState: '#4a6fa5', provSecede: '#d35400', crown: '#9e2c7a', uncrown: '#6d4c63', regal: '#d54e3a', wane: '#7d6b5a', decay: '#8c6d46', defeat: '#a04030', perish: '#444' };
+    const KIND_COL = { eraCrisis: '#7a3b2e', hegemony: '#b8860b', imperium: '#b8860b', imperialFall: '#7a3b2e', subjugate: '#8a6d1f', apoikia: '#1f6f8b', looseForm: '#8a6a4a', looseRise: '#b07a3a', looseJoin: '#8a6a4a', islandSettle: '#1f6f8b', islandAnnex: '#1f6f8b', alliance: '#2f6f8f', allianceJoin: '#2f6f8f', allianceLeave: '#6b7d86', allianceEnd: '#6b7d86', fortStatus: '#8a5a00', holyWarStart: '#9e4c36', holyWarWon: '#9e4c36', holyWarFail: '#795b5b', heresy: '#7b3f8c', heresyMajor: '#7b3f8c', heresyEnd: '#8a7a8e', heresyRevive: '#8a7a8e', faithEnd: '#7a3b2e', seeMove: '#5a4a9a', seeReturn: '#5a4a9a', seeVacant: '#8a7a8e', headTransfer: '#5a4a9a', investiture: '#6b3fa0', idea: '#c08a00', adopt: '#b9a26a', settle: '#8a5a00', theocracy: '#6b3fa0', vassal: '#8a6d2f', vassalFree: '#5d7d3a', vassalAnnex: '#7b3b2a', colonyCity: '#1f6f8b', nwLane: '#1f6f8b', cradle: '#2f7d4f', city: '#e0a030', kingdom: '#d54e3a', empire: '#9e2c7a', fall: '#555', civ: '#3b6ea8', stage: '#9aa3ab', religion: '#7a4fa0', found: '#b07a3a', ruin: '#7a6a58', plague: '#3d3d3d', milestone: '#c08a00', leader: '#c08a00', unify: '#d54e3a', annex: '#7b3b2a', sack: '#b03030', nomad: '#8a5a00', split: '#6a4c93', dynasty: '#4a6fa5', house: '#4a6fa5', restore: '#2e8b57', capital: '#888', secede: '#3b6ea8', rise: '#3b6ea8', revolt: '#c0392b', suppress: '#7f8c8d', rebelState: '#d35400', overthrow: '#8e1b1b', coup: '#5d6d7e', revolution: '#b03a2e', disaster: '#9a7d0a', depop: '#6b4a3a', prosper: '#5a7d3a', provRedraw: '#8a6d2f', provSplit: '#8a6d2f', transfer: '#8a6d2f', migrate: '#8a5a00', convert: '#7a4fa0', organize: '#4a6fa5', fromState: '#4a6fa5', provSecede: '#d35400', crown: '#9e2c7a', uncrown: '#6d4c63', regal: '#d54e3a', wane: '#7d6b5a', decay: '#8c6d46', defeat: '#a04030', perish: '#444' };
     const ROAD_STYLE = { trunk: ['rgba(112,72,44,.8)', 1.7], regional: ['rgba(124,88,58,.62)', 1.15], local: ['rgba(136,106,78,.45)', 0.8] };
     const SERIF = '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif';
     const SANS_UI = '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif';
@@ -574,6 +574,7 @@
             }
         } // 当前人文专题图进入它自己的历史视角
         on = true;
+        if (app.historyShore) app.map.setSurfaceMaskEnabled(true);
         $('timeline').hidden = false;
         document.body.classList.add('tl-on');
         const btn = document.querySelector('[data-tool=history]');
@@ -653,6 +654,7 @@
         focusP = -1;
         ghostPath = null;
         document.body.classList.remove('tl-on');
+        if (app.historyShore) app.map.setSurfaceMaskEnabled(false);
         app.onHistory && app.onHistory(false);
         const root = document.documentElement.style;
         root.setProperty('--tlh', '0px');
@@ -750,7 +752,8 @@
         prepGradient();
         // 每个区块的像素表与外框：换年份时只重涂变了颜色的区块
         {
-            const F = H.regionF, n = H.nR + 1, cnt = new Int32Array(n + 1);
+            const F = H.shoreRegions?.length ? H.regionF.slice() : H.regionF, n = H.nR + 1, cnt = new Int32Array(n + 1);
+            for (let i=0;i<(H.shoreRegions?.length || 0);i+=2) F[H.shoreRegions[i]]=H.shoreRegions[i+1];
             for (let i = 0; i < F.length; i++)
                 cnt[F[i]]++;
             pxOff = new Int32Array(n + 1);
@@ -822,6 +825,8 @@
         buildPalettes();
         roadPaths = (H.roads || []).map(roadPathEntry);
         lanePaths = (H.lanes || []).map(laneEntry);
+        laneDates = [...new Set(lanePaths.flatMap(ln => ln.spans.flat()).filter(Number.isFinite))].sort((a, b) => a - b);
+        roadDates = [...new Set(roadPaths.flatMap(rd => [rd.year, rd.until]).filter(Number.isFinite))].sort((a, b) => a - b);
         laneCache = { n: -1 };
         roadCache = { n: -1 };
         cityOrder = null;
@@ -930,7 +935,9 @@
     const provAt = (r, y) => H.provLog ? logAt(H.provLog, r, y) : -1;
     function regionAtPoint(x, y) {
         const gx = ((Math.floor(x) % H.FW) + H.FW) % H.FW, gy = Math.floor(y);
-        return gy >= 0 && gy < H.FH ? H.regionF[gy * H.FW + gx] : 0;
+        if (gy < 0 || gy >= H.FH) return 0;
+        const f = app.historyShore ? app.historyShore(x,y) : gy*H.FW+gx;
+        return f>=0 ? H.regionF[f] : 0;
     }
     const orgAt = (p, y) => { const o = H.polities[p].org; return o !== null && o !== undefined && y >= o; };
     function liegeAt(p, y) { const V = H.polities[p].vas; if (!V || !V.length)
@@ -1492,29 +1499,33 @@
         const p = new Path2D();
         for (const line of rd.lines)
             app.map.addLine(p, line);
-        return { year: rd.year, imp: rd.imp, p };
+        return { year: rd.year, until: Math.min(H.cities[rd.sa]?.ruined ?? Infinity, H.cities[rd.sb]?.ruined ?? Infinity), imp: rd.imp, p };
     }
     // 航路：海运航线与内河航道（开通年代由港口建城与时代决定），按年代排序取前缀
-    let lanePaths = [], laneCache = { n: -1 };
+    let lanePaths = [], laneDates = [], roadDates = [], laneCache = { n: -1 };
     function laneEntry(ln) {
         const p = new Path2D();
         for (const line of ln.lines)
             app.map.addLine(p, line);
-        return { year: ln.year, kind: ln.kind, imp: ln.imp, p };
+        const spans = ln.kind === 'sea' ? [[ln.year, Math.min(H.cities[ln.sa]?.ruined ?? Infinity, H.cities[ln.sb]?.ruined ?? Infinity)]] :
+            ln.sas.map(i => H.cities[i]).filter(Boolean).map(c => [Math.max(ln.year, c.founded, H.Y[3 * (H.nR + 1) + c.r]), c.ruined ?? Infinity]);
+        return { kind: ln.kind, imp: ln.imp, spans: spans.filter(([open, close]) => open < close), p };
     }
-    function lanePathsAt(y) {
-        let lo = 0, hi = lanePaths.length;
+    function transportDate(dates, year) {
+        let lo = 0, hi = dates.length;
         while (lo < hi) {
             const m = (lo + hi) >> 1;
-            if (lanePaths[m].year <= y)
-                lo = m + 1;
-            else
-                hi = m;
+            if (dates[m] <= year) lo = m + 1;
+            else hi = m;
         }
+        return lo;
+    }
+    function lanePathsAt(y) {
+        const lo = transportDate(laneDates, y);
         if (laneCache.n !== lo) {
             const out = { sea: { trunk: new Path2D(), regional: new Path2D() }, river: { trunk: new Path2D(), regional: new Path2D() } };
-            for (let k = 0; k < lo; k++) {
-                const ln = lanePaths[k];
+            for (const ln of lanePaths) {
+                if (!ln.spans.some(([open, close]) => y >= open && y < close)) continue;
                 out[ln.kind === 'river' ? 'river' : 'sea'][ln.imp === 'trunk' ? 'trunk' : 'regional'].addPath(ln.p);
             }
             laneCache = { n: lo, paths: out };
@@ -1523,11 +1534,14 @@
     }
     function drawHistoryLanes(c, lp, s, lv) {
         const levels = lv ? ['regional', 'trunk'] : ['trunk'];
+        c.setLineDash([3 / s, 3 / s]);
+        c.strokeStyle = lv ? 'rgba(52,104,152,.62)' : 'rgba(39,85,129,.51)';
+        c.lineWidth = (lv ? 1 : 0.78) / s;
+        c.stroke(lp.sea.regional);
         c.setLineDash([5 / s, 4 / s]);
-        c.strokeStyle = 'rgba(52,104,152,.62)';
-        c.lineWidth = 1 / s;
-        for (const imp of levels)
-            c.stroke(lp.sea[imp]);
+        c.strokeStyle = 'rgba(36,88,140,.76)';
+        c.lineWidth = 1.4 / s;
+        c.stroke(lp.sea.trunk);
         c.setLineDash([5 / s, 3.2 / s]);
         c.strokeStyle = 'rgba(16,62,112,.85)';
         c.lineWidth = 1.6 / s;
@@ -1536,18 +1550,11 @@
         c.setLineDash([]);
     }
     function roadPathsAt(y) {
-        let lo = 0, hi = roadPaths.length;
-        while (lo < hi) {
-            const m = (lo + hi) >> 1;
-            if (roadPaths[m].year <= y)
-                lo = m + 1;
-            else
-                hi = m;
-        }
+        const lo = transportDate(roadDates, y);
         if (roadCache.n !== lo) {
             const paths = { trunk: new Path2D(), regional: new Path2D(), local: new Path2D() };
-            for (let k = 0; k < lo; k++)
-                paths[roadPaths[k].imp].addPath(roadPaths[k].p);
+            for (const road of roadPaths)
+                if (road.year <= y && y < road.until) paths[road.imp].addPath(road.p);
             roadCache = { n: lo, paths };
         }
         return roadCache.paths;
@@ -3198,6 +3205,7 @@
             }
         }
     }
+    let shoreOverlay;
     function drawOverlay(c, map, ks) {
         if (!on || !H || !ov)
             return;
@@ -3211,9 +3219,23 @@
             x.setTransform(dpr * s, 0, 0, dpr * s, dpr * (v.x + k * W * s), dpr * v.y);
             fn(k);
         } };
-        each(c, () => c.drawImage(ov, 0, 0, W, Hh));
-        each(c, () => c.drawImage(gv, 0, 0, W, Hh)); // 渐变层（半分辨率，插值放大后更柔和）
-        each(c, k => {
+        const canvas = app.historyShore ? (shoreOverlay ||= document.createElement('canvas')) : null;
+        if (canvas && (canvas.width !== c.canvas.width || canvas.height !== c.canvas.height)) {
+            canvas.width = c.canvas.width;
+            canvas.height = c.canvas.height;
+        }
+        const paint = canvas ? canvas.getContext('2d') : c;
+        if (canvas) {
+            paint.setTransform(1, 0, 0, 1, 0, 0);
+            paint.clearRect(0, 0, canvas.width, canvas.height);
+            paint.imageSmoothingQuality = c.imageSmoothingQuality;
+        }
+        each(paint, () => {
+            paint.drawImage(ov, 0, 0, W, Hh);
+            paint.drawImage(gv, 0, 0, W, Hh);
+        });
+        each(paint, k => {
+            const c = paint;
             const edgePath_ = culledEdges(edgePath, map, k), vasEdgePath_ = culledEdges(vasEdgePath, map, k), provEdgePath_ = culledEdges(provEdgePath, map, k);
             c.lineJoin = 'round';
             c.lineCap = 'round';
@@ -3274,6 +3296,16 @@
                 c.setLineDash([]);
             }
         }); // 单国视角：鼎盛时的疆域
+        if (canvas) {
+            paint.setTransform(1, 0, 0, 1, 0, 0);
+            paint.globalCompositeOperation = 'destination-in';
+            const masked = map.drawSurfaceMask(paint, canvas.width, canvas.height);
+            paint.globalCompositeOperation = 'source-over';
+            if (masked) {
+                c.setTransform(1, 0, 0, 1, 0, 0);
+                c.drawImage(canvas, 0, 0);
+            }
+        }
         c.restore();
     }
     function drawTop(c, map, ks) {
@@ -3290,10 +3322,11 @@
                 return false; boxes.push([x0, y0, x1, y1]); return true; };
         if (layer === 'stage' && H.ideas)
             H.ideas.forEach((I, k) => {
-                if (I.born === null || year < I.born || (ideaSel !== k && year > I.born + 300))
+                if (I.born === null || year < I.born)
                     return; /* 思潮兴起之地：兴起后三百年内标出；选中的思潮一直标出 */
                 for (const [ox, oy, orr] of I.origins) {
-                    if (ideaAt(k, orr) > year)
+                    const localYear = ideaAt(k, orr);
+                    if (year < localYear || (ideaSel !== k && year > localYear + 300))
                         continue;
                     for (const kk of ks) {
                         const sx = v.x + (kk * W + ox) * s, sy = v.y + oy * s;
@@ -3539,7 +3572,7 @@
         put('revolt', 'revolt suppress rebelDisperse');
         put('idea', 'idea adopt');
         put('faith', 'religion convert schism theocracy heresy heresyEnd heresyRevive heresyMajor faithEnd seeMove seeReturn seeVacant headTransfer investiture');
-        put('city', 'city found ruin milestone leader colonyCity colony discovery migrate');
+        put('city', 'city found ruin milestone leader colonyCity colony discovery nwLane migrate');
         put('woe', 'plague disaster');
         put('people', 'depop prosper');
         put('civ', 'cradle civ stage kingdom empire fall');

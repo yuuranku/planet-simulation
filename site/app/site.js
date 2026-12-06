@@ -30,7 +30,7 @@
         ['3', '行政与聚落', [['country', '国家'], ['province', '省份与城市'], ['roads', '陆路与水路']]],
         ['4', '世界推演', [['check', '检查世界'], ['history', '生成历史']]],
     ];
-    const mapTools = [['globe', '球体', 'g-globe'], ['route', '路线', 'g-arrowplane'], ['measure', '测距', 'g-tally'], ['marker', '标记', 'g-cross'], ['style', '风格', 'g-circles'], ['hover', '悬浮信息', 'g-eyeg'], ['info', '星球档案', 'g-alert'], ['layers', '辅助图层', 'g-layers']];
+    const mapTools = [['globe', '球体', 'g-globe'], ['route', '路线', 'g-arrowplane'], ['measure', '测距', 'g-tally'], ['marker', '标记', 'g-cross'], ['inscribe', '嵌字', 'g-inscribe'], ['style', '风格', 'g-circles'], ['hover', '悬浮信息', 'g-eyeg'], ['info', '星球档案', 'g-alert'], ['layers', '辅助图层', 'g-layers']];
     const worldActs = [['export', '保存到文件', 'g-boxarrow'], ['saveAs', '另存为', 'g-enter'], ['png', '导出地图', 'g-steps'], ['reseed', '换一颗星球', 'g-cycle10']];
     const historyTools = [['tlPowerBtn', '国力', 'g-steps'], ['tlWar', '战事', 'g-burst'], ['tlRiverBtn', '世系', 'g-waves'], ['tlPeople', '人物', 'g-head'], ['tlRows', '脉络', 'g-tally'], ['tlPrefix', '去前缀', 'g-diamond']];
     const codeOf = (groups, key) => { for (const [g, , list] of groups) {
@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1642-terrain-apply' + worldHash;
+            engine.src = 'engine/index.html?v=1651-geohistory-2' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -331,7 +331,7 @@
         $('currentName').title = empty ? '推演第一颗星球' : '打开地图';
         $('enterLabel').closest('button').dataset.go = $('currentName').dataset.go = empty ? 'create' : 'map';
         const st = $('currentState');
-        st.textContent = world ? '已推演' : job || progress.active ? '推演中' : !ready ? '正在连接本机引擎' : latest ? '上次打开的世界 · 进入地图后在本机推演' : (android && compactPortrait.matches ? '本机还没有世界' : '本机还没有世界，从右侧选一种起点');
+        st.textContent = world ? '已推演' : job || progress.active ? '推演中' : !ready ? '正在连接本机引擎' : latest?.builtin ? (latest.updated ? '个人地球已保存在本机' : '首次打开将推演并保存个人地球') : latest ? '上次打开的世界 · 进入地图后在本机推演' : (android && compactPortrait.matches ? '本机还没有世界' : '本机还没有世界，从右侧选一种起点');
         st.classList.toggle('live', !!world);
         const es = $('engineState'), esText = ready ? '本机引擎就绪' : bootFailed ? '引擎未连接' : '正在连接本机引擎';
         if (es.textContent !== esText) {
@@ -425,8 +425,8 @@
             const cv = el('canvas');
             sph.append(cv);
             const acts = el('span', { class: 'acts' });
-            if (!r.builtin)
-                acts.append(actBtn('settings', r.key, 'i-gear', '查看生成设置'), actBtn('export', r.key, 'i-export', '保存到文件'), actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
+            acts.append(actBtn('settings', r.key, 'i-gear', r.builtin ? '编辑地球生成设置' : '查看生成设置'), actBtn('export', r.key, 'i-export', r.builtin ? '导出地球存档' : '保存到文件'));
+            if (!r.builtin) acts.append(actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
             const current = world ? world.key : latestRecord()?.key;
             const card = el('div', { class: 'orb', style: '--i:' + i, role: 'listitem', 'aria-current': String(r.key === current), title: [r.name, r.seed != null ? '种子 ' + r.seed : '', date].filter(Boolean).join(' · ') }, sph, el('b', { text: r.name }), el('small', { text: r.seed != null ? String(r.seed) : '—' }), acts, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, 'aria-label': '打开「' + r.name + '」' }));
             if (window.AtlasPlanet)
@@ -460,9 +460,8 @@
             if (thumb && r.thumb)
                 thumb.style.backgroundImage = `url("${r.thumb}")`;
             const acts = el('span', { class: 'acts' });
-            if (!r.builtin) {
-                acts.append(actBtn('settings', r.key, 'i-gear', '查看生成设置'), actBtn('export', r.key, 'i-export', '保存到文件'), actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
-            }
+            acts.append(actBtn('settings', r.key, 'i-gear', r.builtin ? '编辑地球生成设置' : '查看生成设置'), actBtn('export', r.key, 'i-export', r.builtin ? '导出地球存档' : '保存到文件'));
+            if (!r.builtin) acts.append(actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
             return el('div', { class: 'wrow', role: 'listitem', 'aria-current': String(r.key === world?.key) }, el('span', { class: 'idx', text: pad(i + 1) }), thumb, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, title: '打开「' + r.name + '」' }, el('b', { text: r.name }), el('small', { text: meta })), acts);
         }));
     }
@@ -550,7 +549,7 @@
             return sec('R', '重摇本图', el('p', { class: 'd-note', text: r.note }));
         const b = el('button', { type: 'button', class: 'd-tile act d-roll-go', data: { roll: topic } }, `重摇「${topics[topic] || ''}」` + (r.ver > 1 ? ` · 第 ${r.ver} 版` : ''));
         b.prepend(icon('i-dice'));
-        return sec('R', '重摇本图', el('div', { class: 'd-tiles one' }, b), el('p', { class: 'd-note', text: '只换这一环节的随机：上游的地形与环境不变，下游随之重算。编辑过的图保留不动；可以回到上一版。' }));
+        return sec('R', '重摇本图', el('div', { class: 'd-tiles one' }, b), el('p', { class: 'd-note', text: '点击可选择「只重置本图」或「相关图一起重摇」；编辑过的图保留不动，并可回到上一版。' }));
     }
     function drawTopics() {
         const out = topicGroups.map(([g, title, list]) => sec(g, title, el('div', { class: 'd-list' }, ...list.map(([k, label], i) => rowBtn(g + (i + 1), label, k === topic, { topic: k }, rollTail(k))))));
@@ -571,10 +570,11 @@
     function drawTools() {
         const on = controls?.tools || {};
         const tiles = mapTools.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile', 'aria-pressed': String(!!on[k]), data: { tool: k } }, label); b.prepend(glyph(ic)); return b; });
-        const acts = worldActs.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile act', data: { act: k } }, label); b.prepend(glyph(ic)); return b; });
+        const acts = worldActs.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile act', data: { act: k } }, world?.builtin && k === 'reseed' ? '保留底图，重掷地球' : label); b.prepend(glyph(ic)); return b; });
+        if (world?.builtin) { const settings = el('button', { type: 'button', class: 'd-tile act', data: { op: 'settings', key: world.key } }, '编辑地球生成设置'); settings.prepend(icon('i-gear')); acts.unshift(settings); }
         return [
-            sec('T1', '地图工具', el('div', { class: 'd-tiles' }, ...tiles), el('p', { class: 'd-note', text: '路线、测距、标记在地图上点选；再次点击同一工具即可关闭。' })),
-            sec('T2', '当前世界', el('div', { class: 'd-tiles' }, ...acts), el('p', { class: 'd-note', text: '「换一颗星球」沿用同样设定、换一个种子重新推演。' })),
+            sec('T1', '地图工具', el('div', { class: 'd-tiles' }, ...tiles), el('p', { class: 'd-note', text: '路线、测距、标记、嵌字在地图上点选；再次点击同一工具即可关闭。' })),
+            sec('T2', '当前世界', el('div', { class: 'd-tiles' }, ...acts), el('p', { class: 'd-note', text: world?.builtin ? '重掷会沿用实测底图和已编辑的人文图层。' : '「换一颗星球」沿用同样设定、换一个种子重新推演。' })),
         ];
     }
     function drawHistory() {
@@ -600,12 +600,13 @@
     function renderStrip() {
         const box = $('stepStrip');
         const dots = controls?.strips || {};
-        const sig = JSON.stringify([step, dots]);
+        const sig = JSON.stringify([step, dots, !!world?.builtin]);
         if (sig === stripSig)
             return;
         stripSig = sig;
         const kids = [el('span', { class: 'ss-head', 'aria-hidden': 'true' }, el('b', { class: 'x-ext', text: 'E' }))];
         for (const [g, title, list] of editGroups) {
+            if (world?.builtin && g === '1') continue;
             kids.push(el('span', { class: 'ss-group', title, 'aria-hidden': 'true', text: 'E' + g }));
             list.forEach(([k, label], i) => {
                 const strip = k === 'outline' || k === 'water' ? 'terrain' : k;
@@ -1332,6 +1333,8 @@
                 return;
             }
             issue({ action: 'tool', tool: d.tool });
+            if (d.tool === 'inscribe')
+                setTimeout(() => { try { engine.contentWindow?.focus?.(); } catch (_) { } }, 60);
             if (narrow())
                 setDrawer(false);
         }
@@ -1419,12 +1422,35 @@
         };
     }
     document.addEventListener('keydown', event => {
+        if (event.isComposing)
+            return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
             event.preventDefault();
             shortcuts('search');
+            return;
         }
-        if (event.key === 'Escape')
+        if (event.key === 'Escape') {
             shortcuts('escape');
+            return;
+        }
+        const ae = document.activeElement;
+        if (ae && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || ae.isContentEditable))
+            return;
+        if (ready && world && !job && mode === 'map') {
+            const k = event.key.toLowerCase();
+            if ((event.ctrlKey || event.metaKey) && k === 'z') {
+                event.preventDefault();
+                post({ action: 'key-action', op: event.shiftKey ? 'redo' : 'undo' });
+            }
+            else if ((event.ctrlKey || event.metaKey) && k === 'y') {
+                event.preventDefault();
+                post({ action: 'key-action', op: 'redo' });
+            }
+            else if (event.key === 'Delete' || event.key === 'Backspace') {
+                event.preventDefault();
+                post({ action: 'key-action', op: 'delete' });
+            }
+        }
     });
     $('retry').addEventListener('click', () => {
         if (!failure)

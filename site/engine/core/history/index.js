@@ -2,7 +2,7 @@
  * 第一次打开时间线时，再把同一次推演的结果打包交给页面。 */
 (function (G) {
     'use strict';
-    const VERSION = 27;
+    const VERSION = 28;
     function hsl(h, s, l) { h = ((h % 360) + 360) % 360 / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
     function alignCapitals(Pol, cities, end) {
         const { own, polities, events } = Pol, appointments = new Map();
@@ -130,6 +130,18 @@
         const P = world.P, lakeF = world.Hy.lake, FW = P.W, FH = P.H, landF = new Uint8Array(FW * FH);
         for (let i = 0; i < landF.length; i++)
             landF[i] = P.elev[i] > 0 && !lakeF[i] ? 1 : 0;
+        const shoreRegions = [];
+        if (P.surveyedAnchor) {
+            for (const f of P.shoreCells) {
+                if (landF[f]) continue;
+                const x=f%FW, y=Math.floor(f/FW);
+                for (const [dx,dy] of [[.5,.5],[.25,.25],[.75,.25],[.25,.75],[.75,.75],[.5,.1],[.5,.9],[.1,.5],[.9,.5]]) {
+                    if(P.surveyedShore(x+dx,y+dy)<=0 || P.surveyedLake?.(x+dx,y+dy)>0) continue;
+                    const a=P.surveyedAnchor(x+dx,y+dy);
+                    if(a>=0 && Hc.regionF[a]>0) {shoreRegions.push(f,Hc.regionF[a]);break;}
+                }
+            }
+        }
         const O = G.HistoryOutline.segments(Hc.regionF, FW, FH);
         const regionF = new Uint16Array(Hc.regionF.length);
         for (let f = 0; f < regionF.length; f++) {
@@ -193,7 +205,7 @@
             cx: R.cx, cy: R.cy, weight: R.weight, area: R.area, newW: R.newW, finalStage: D.finalStage, landComp: R.landComp,
             ideas: D.IDEAS.map((I, k) => ({ id: I.id, name: I.name, s: I.s, desc: I.desc, opt: !!I.opt, mil: !!I.mil, born: D.ideaBorn[k] < 1e8 ? G.HistoryDate.ceil(D.ideaBorn[k]) : null, origins: D.ideaOrigins[k].filter(r => D.ideaA[k * NN + r] < 1e8).map(r => [R.cx[r], R.cy[r], r]) })), ideaA: Float64Array.from(D.ideaA, v => v >= 1e8 ? 1e9 : v),
             civs, ancient, cradles, religions, events: events.map(G.HistoryDate.event), eraStep: D.eraStep, eraAt: D.eraAt, eraNames: D.ERA_NAME,
-            outline: O, regionF, landF, FW, FH,
+            outline: O, regionF, landF, shoreRegions: Int32Array.from(shoreRegions), FW, FH,
             church: church ? church.faiths : null, dejure: Hc.dejure || null, polities: Pol.polities, alliances: Pol.alliances || [], forts: Pol.forts, holyWars: Pol.holyWars, own: Pol.own, cultLog: Pol.cultLog, relLog: Pol.relLog, provinces: Pol.provinces, provLog: Pol.provLog, unrest: Pol.unrest, human: Pol.human, Rkm: h.R, EMPN: Pol.EMPN, T0: Pol.T0,
             cities: C.cities, cityPop: C.popF || C.pop, popStep: C.popF ? C.popStepF : C.popStep, popN: C.popF ? C.popNF : C.popN, regionPop: C.popF ? C.regionPopF : C.regionPop, /* 面板曲线用 10 年一档的细采样 */ pasture: R.pasture, popTotal: h.popTotal, roads: C.roads, lanes: C.lanes || [], plagues: C.plagues, tiers: C.tiers,
             stats: { domesticRoads: Hc.roadFix || null, alliances: (Pol.alliances || []).length, regions: R.nR, edges: R.edges.length, core: Hc.ms, polity: Pol.stats, cities: C.cities.length, lost: C.cities.filter(c => c.lost).length, roads: C.roads.length, ms: Date.now() - t0 }

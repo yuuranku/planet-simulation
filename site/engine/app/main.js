@@ -144,7 +144,7 @@
     app.nameOf = (id, def) => app.names[id] || def;
     function applyNames() {
         for (const [id, v] of Object.entries(app.names)) {
-            if (id === 'world')
+            if (id === 'world' || fixedEarthName(id))
                 continue;
             const o = objOf(id);
             if (o) {
@@ -199,7 +199,9 @@
             G.Timeline.prefixChanged();
         toast(app.noPrefix ? '已关闭国号前缀：后唐帝国显示为唐帝国' : '已恢复国号前缀', 2200);
     };
+    const fixedEarthName = id => app.isBuiltinEarth() && /^(plate|river|label|lake):/.test(id);
     function setName(id, value) {
+        if (fixedEarthName(id)) return;
         value = (value || '').trim();
         if (id === 'world') {
             if (value)
@@ -237,7 +239,8 @@
     app.objName = id => { if (id === 'world')
         return $('worldName').textContent; const o = objOf(id); return o ? o.name : null; };
     app.worldKey = () => G.Config.encode(app.state);
-    app.setRaw = (id, v) => { app.names[id] = v; saveWorld(); };
+    app.isBuiltinEarth = () => app.state?.earthReference === true;
+    app.setRaw = (id, v) => { if (!fixedEarthName(id)) { app.names[id] = v; saveWorld(); } };
     app.editName = (current, cx, cy, onSave) => {
         if (nameEditor)
             nameEditor.remove();
@@ -261,6 +264,11 @@
         inp.addEventListener('blur', () => finish(true));
     };
     app.onRename = (id, current, cx, cy) => {
+        if (fixedEarthName(id)) { toast('这个名称属于实测底图'); return; }
+        if (id && id.startsWith('custom:') && G.Inscribe) {
+            G.Inscribe.openFor(id.slice(7));
+            return;
+        }
         if (nameEditor)
             nameEditor.remove();
         const box = document.createElement('div');
@@ -288,7 +296,7 @@
     let worker = null, seq = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1642-terrain-apply');
+        worker = new Worker('core/worker.js?build=1651-geohistory-2');
         worker.onmessage = e => onMsg(e.data);
         worker.onerror = e => {
             const error = new Error('推演线程失败：' + e.message);
@@ -427,6 +435,15 @@
             if (m.requestType === 'generate' && pendingGeneration) {
                 console.error(m.stack || m.message);
                 generationFailed(new Error(m.message));
+                return;
+            }
+            // 只重置本图没算完：推演内核已把这张图放回原来的版本，地图保持原样
+            if (m.requestType === 'soloReroll' && pendingGeneration) {
+                console.error(m.stack || m.message);
+                pendingGeneration = null;
+                G.Home.setJob(null);
+                $('progress').hidden = true;
+                toast('这张图没能重摇成功，地图保持原样：' + m.message, 8000);
                 return;
             }
             // 人物条件错误由人物表单呈现，不应误报为整个世界推演失败。
@@ -611,7 +628,7 @@
                 creation.recomputeAutoHuman = recompute;
                 if (partial)
                     delete creation.buildMode;
-                if (editRef && !st.terrainInput && creationFull?.currentElevation)
+                if (!st.earthReference && editRef && !st.terrainInput && creationFull?.currentElevation)
                     creation.overlayTerrain = true; // 原地改过地势的程序世界：在程序地形上叠回编辑后的高程
             }
             let terrainRaster;
@@ -620,12 +637,14 @@
                     ? { width: st.terrainInput.width, height: st.terrainInput.height, elev: creationFull.currentElevation, outlineLakes: creationFull.outlineLakes }
                     : preparedTerrain || await G.MapImport.prepare(st.terrainInput);
             }
+            const earthReference = st.earthReference ? opts?.earthReference ?? await G.BuiltinEarth.load() : undefined;
             const current = st.humanEdit && !editRef ? G.Studio.engineInputFor(await G.Studio.docFromAsset(st.humanEdit.pack), { current: true }) : undefined;
             delete st.requiresLibraries;
             G.Home.hide();
             $('libPage').hidden = true;
             genCfg = G.Config.toCfg(st);
             pendingGeneration.cfg = genCfg;
+            pendingGeneration.earthGeography = earthReference;
             G.Home.setJob({ name: st.worldName || '新世界', seed: st.seed, stage: '准备推演', f: 0 });
             $('progress').hidden = false;
             $('terrainPreviewWrap').hidden = true;
@@ -635,7 +654,7 @@
             $('progBar').style.width = '0%';
             $('progStage').textContent = '准备推演…';
             funKey = '';
-            $('progTitle').textContent = restore ? `正在还原「${restore.name}」` : opts && opts.reroll ? `正在重摇「${opts.reroll.label}」` : opts && opts.creationBuild ? (draft?.buildMode === 'authored' ? `正在按当前编辑生成「${opts.creationBuild.name}」` : `正在根据「${opts.creationBuild.name}」推演历史`) : '正在构思一颗新的星球';
+            $('progTitle').textContent = st.earthReference && restore && !recordOf(G.BuiltinEarth.record.key)?.updated && !opts?.importedRecord ? '首次推演个人地球' : restore ? `正在还原「${restore.name}」` : opts && opts.reroll ? `正在重摇「${opts.reroll.label}」` : opts && opts.creationBuild ? (draft?.buildMode === 'authored' ? `正在按当前编辑生成「${opts.creationBuild.name}」` : `正在根据「${opts.creationBuild.name}」推演历史`) : '正在构思一颗新的星球';
             const actions = $('generationErrorActions');
             if (actions) {
                 actions.hidden = true;
@@ -650,7 +669,8 @@
                 funKey = 'restore';
             spinT = performance.now();
             spinGlobe(pendingGeneration);
-            post({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current });
+            const earthCacheKey = st.earthReference ? G.Config.encode({ ...st, earthReference: false, soloRolls: {}, humanEdit: editRef || undefined }) : undefined;
+            post({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current, earthReference, earthCacheKey });
         }
         catch (error) {
             generationFailed(error);
@@ -705,13 +725,30 @@
     async function onReady(m) {
         if (!pendingGeneration)
             return;
-        const { reroll, creationBuild, editAfterLoad } = pendingGeneration.opts || {};
+        const { reroll, creationBuild, editAfterLoad, importedRecord, earthArchive } = pendingGeneration.opts || {};
         app.state = pendingGeneration.state;
+        const reference = pendingGeneration.earthGeography;
+        app.historyShore = reference ? (() => {
+            const {width:w,height:h,elev,outlineLakes:lakes,shoreline,lakeShore,shoreSubdivisions:size=32} = reference;
+            let sample;
+            return (x,y) => {
+                if(!sample) {
+                    const shore=G.TerrainImport.surveyedMask(w,h,size,shoreline,i=>elev[i]>0 || !!lakes[i]);
+                    const lake=lakeShore && G.TerrainImport.surveyedMask(w,h,size,lakeShore,i=>!!lakes[i]);
+                    const anchor=G.TerrainImport.shoreAnchor(w,h,elev,lakes,shore,lake);
+                    sample=(x,y)=>shore(x,y)>0 && !(lake?.(x,y)>0) ? anchor(x,y) : -1;
+                }
+                return sample(x,y);
+            };
+        })() : null;
         genCfg = pendingGeneration.cfg;
         pendingGeneration = null;
         const newKey = G.Config.encode(app.state);
-        const stored = recordOf(creationBuild?.replacesKey || newKey);
-        app.people = (stored?.people || []).map(person => G.Life.validateRecord({ ...person, worldKey: newKey,
+        const previous = importedRecord || recordOf(creationBuild?.replacesKey || newKey);
+        const stored = app.isBuiltinEarth() && reroll ? null : previous;
+        // 只重置本图：国家、城市与历史都没变，已保存的人物与改过的名字照旧带过来（被重摇的那张图自己的改名除外）
+        const soloKeep = reroll?.scope === 'only' && !stored ? reroll.keep : null;
+        app.people = (stored?.people || soloKeep?.people || []).map(person => G.Life.validateRecord({ ...person, worldKey: newKey,
             request: person.request ? { ...person.request, worldKey: newKey } : person.request }, newKey));
         app.history = null;
         history.replaceState(null, '', '#' + G.Config.encode(app.state));
@@ -720,7 +757,7 @@
         m.cfg = genCfg;
         app.data = m;
         app.thumbs = {};
-        app.names = creationBuild ? { world: creationBuild.name } : stored?.names || (reroll?.name ? { world: reroll.name } : {});
+        app.names = creationBuild ? { world: creationBuild.name } : stored?.names || soloKeep?.names || (reroll?.name ? { world: reroll.name } : {});
         {
             const picked = typeof app.state.worldName === 'string' ? app.state.worldName.trim() : '';
             delete app.state.worldName; // 创建向导里填的或随机抽的世界名字
@@ -733,17 +770,31 @@
             app.names.world = stored.name;
         $('worldName').textContent = app.names.world || s.worldName + '星';
         $('worldStats').textContent = `${s.countries} 个国家${s.looseCountries ? `（含 ${s.looseCountries} 个游牧与部落政体）` : ''} · ${s.provinces} 个省份 · ${s.settlements} 处聚落`;
-        document.title = $('worldName').textContent + ' · 星球推演';
+        document.title = $('worldName').textContent + ' · 星球推演 ' + G.Config.APP_VERSION;
         applyNames();
         applyPrefix();
         buildIndex();
+        const keepGeoOverlays = reroll && (reroll.scope === 'only' || reroll.group !== 't');
         tools.markers = stored?.markers || [];
-        if (reroll && !stored && reroll.markers && reroll.group !== 't')
-            tools.markers = reroll.markers; // 地形没变：标记照旧
+        if (keepGeoOverlays && !stored && reroll.markers)
+            tools.markers = reroll.markers; // 海陆轮廓没变：标记照旧
+        const rawCustomLabels = reroll && !stored ? (keepGeoOverlays ? reroll.customLabels : []) : stored?.customLabels;
+        app.customLabels = G.Inscribe ? G.Inscribe.normalizeList(rawCustomLabels) : (Array.isArray(rawCustomLabels) ? rawCustomLabels : []);
+        app.activeCustomLabelId = null;
+        if (G.Inscribe && G.Inscribe.resetHistory)
+            G.Inscribe.resetHistory();
+        buildIndex();
         if (G.Evidence)
-            G.Evidence.load(reroll && !stored ? (reroll.group !== 't' ? reroll.evidence : null) : stored?.evidence, tools.markers);
+            G.Evidence.load(reroll && !stored ? (keepGeoOverlays ? reroll.evidence : null) : stored?.evidence, tools.markers);
         clearTools();
+        const prevView = reroll?.scope === 'only' && reroll.view ? reroll.view : null;
         map.setData(m);
+        if (prevView) {
+            Object.assign(map.view, prevView);
+            map.clamp();
+            map.draw();
+            map.scheduleFrame();
+        }
         globeSent = false;
         if (!$('globeWrap').hidden)
             showGlobe(false);
@@ -758,7 +809,7 @@
             const extra = cs ? (cs.layers.includes('country') ? `：${cs.matched} 国承袭历史政权、${cs.created} 国在终年立国，${cs.transfers} 片土地按你的国界定界` : `：采用了你设定的${cs.layers.map(k => ({ cities: '城市', country: '国家', province: '省份', culture: '文化', language: '语言', religion: '宗教', roads: '陆路', waterways: '水路' })[k]).join('、')}`) + (cs.notes && cs.notes.length ? `。注意：${cs.notes.join('；')}` : '') : '';
             setTimeout(() => toast(`历史已按你的世界重新推演${extra}`, 7000), 3400);
         }
-        const savedRec = await saveWorld(true, creationBuild?.replacesKey);
+        const savedRec = await saveWorld(true, creationBuild?.replacesKey, earthArchive);
         if (creationBuild && savedRec && app._lastSaveSucceeded) {
             if (creationBuild.replacesKey && creationBuild.replacesKey !== newKey) {
                 const linked = await files.get(creationBuild.replacesKey);
@@ -787,8 +838,19 @@
                 console.warn('重摇后未能带上草稿关联', e);
             }
         }
-        G.Home.setJob({ name: $('worldName').textContent, seed: app.state.seed, stage: '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
-        toast(reroll ? `「${reroll.label}」已重摇 · 第 ${(G.Config.rollsOf(app.state)[reroll.group] || 0) + 1} 版 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒` : `推演完成 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒 · 网格 ${m.W}×${m.H}`);
+        G.Home.setJob({ name: $('worldName').textContent, seed: app.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
+        const rollToast = () => {
+            if (m.info.cacheWarning) return '已保存个人设置。浏览器空间不足或写入失败，下次打开需重新推演：' + m.info.cacheWarning;
+            if (!reroll && m.info.fromEarthCache) return '已打开本机保存的个人地球';
+            if (!reroll)
+                return `推演完成 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒 · 网格 ${m.W}×${m.H}`;
+            if (reroll.scope === 'only') {
+                const sv = (G.Config.soloRollsOf(app.state)[reroll.topic] || 0) + 1;
+                return sv === 1 ? `「${reroll.label}」已恢复为初始版本 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒` : `「${reroll.label}」已仅重摇本图 · 本图第 ${sv} 版 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒`;
+            }
+            return `「${reroll.label}」及相关图已重摇 · 环节第 ${(G.Config.rollsOf(app.state)[reroll.group] || 0) + 1} 版 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒`;
+        };
+        toast(rollToast(), m.info.cacheWarning ? 9000 : 3200);
         renderFileInfo();
         if (editAfterLoad)
             G.Studio.editWorld(app.state, $('worldName').textContent);
@@ -893,11 +955,22 @@
     app.persistEvidence = () => saveWorld();
     if (G.Evidence)
         G.Evidence.init(app);
+    if (G.Inscribe)
+        G.Inscribe.init({
+            app, map,
+            save: () => saveWorld(),
+            rebuildIndex: () => buildIndex(),
+            updateCard: (focus) => updateToolCard(focus),
+            activateTool: () => setTool('inscribe'),
+            toast
+        });
     app.onViewChange = () => {
         if (!app.data)
             return;
         if (G.Evidence)
             G.Evidence.sync();
+        if (G.Inscribe)
+            G.Inscribe.syncZoom();
         const kmPerPx = map.kmPerGrid / map.view.s;
         const nice = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
         let km = nice[0];
@@ -957,6 +1030,8 @@
     };
     app.rollGroupOf = t => {
         const g = ROLL_GROUP[t] || null, st = app.state;
+        if (app.isBuiltinEarth() && (t === 'terrain' || t === 'plates')) return null;
+        if (app.isBuiltinEarth() && t === 'basin') return 'c';
         if (!g || !st)
             return g;
         if (g === 't' && st.humanEdit)
@@ -980,6 +1055,8 @@
             const g = app.rollGroupOf(k), lock = app.rollLock(k);
             if (g)
                 out[k] = { ver: app.rollVersion(k) };
+            else if (app.isBuiltinEarth() && (k === 'terrain' || k === 'plates'))
+                out[k] = { locked: true, note: k === 'plates' ? '固定的实测板块' : '固定的实测地形地貌、河流和湖泊' };
             else if (lock)
                 out[k] = { locked: true, note: `「${lock}」是你编辑过的图：重摇其他专题图时保留不动` };
             else if (ROLL_GROUP[k] === 't')
@@ -987,19 +1064,131 @@
         }
         return out;
     };
-    app.rollVersion = t => { const g = ROLL_GROUP[t]; return g && app.state ? (G.Config.rollsOf(app.state)[g] || 0) + 1 : 1; };
-    app.rerollTopic = (topic, delta = 1) => {
+    // 「只重置本图」：只换这张图自己的随机，其余专题图、国家、城市与标注原样保留
+    const SOLO_DESC = {
+        plates: '在现在的地形上重新划分板块与板块边界；地形、气候、人文与历史都不变。',
+        koppen: '换一种大气环流下的气候分区；生物群系、季节图与人文、历史都不变。',
+        biome: '换一种气候格局下的群系分布；柯本气候、季节图与人文、历史都不变。',
+        soil: '换一种气候格局下的成土结果；其余气候图与人文、历史都不变。',
+        agri: '换一种气候格局下的农业潜力；人口、城市、国家与历史都不变。',
+        habit: '换一种气候格局下的宜居度；人口、城市、国家与历史都不变。',
+        veg: '换一种气候格局下的植被覆盖；其余气候图与人文、历史都不变。',
+        sprecip: '换一种季风与水汽输送下的四季降水；其余气候图与人文、历史都不变。',
+        stemp: '换一种环流下的四季气温；其余气候图与人文、历史都不变。',
+        smonsoon: '换一组冬夏季风与风场；洋流、航线与人文、历史都不变。',
+        scurrent: '换一组表层洋流与沿岸水温；季风、航线与人文、历史都不变。',
+        pop: '重新分配各地人口的疏密；总人口、城市、国家与历史都不变。',
+        species: '重新划分各种族的分布；文明、语言、宗教、国家与历史都不变。',
+        culture: '重新推演文明影响范围；语言、宗教、国家与历史都不变。',
+        language: '重新推演语言影响范围；文明、宗教、国家与历史都不变。',
+        religion: '重新推演宗教影响范围；文明、语言、国家与历史都不变。',
+        province: '国家疆域、城市与历史不变，只在各国境内重新划分省份。'
+    };
+    // 不能单独重摇的图：换掉它，别的图就会和它对不上
+    const SOLO_NO = {
+        terrain: '地形是整颗星球的底座：河流、气候、城市与国家都建在它上面，单独换掉会让山河与城市错位。',
+        basin: '河流与流域决定了农田、城市、道路与桥梁的位置，单独换掉会让城市和桥梁落在没有河的地方。',
+        country: '国家疆域是整部列国历史推演出的结果，省份、治理、制度、法理与遗迹都出自同一段历史，单独换掉会和历史时间线对不上。',
+        govern: '实际治理由国家疆域、都城与道路算出，没有自己的随机成分；要换，只能让列国历史一起重摇。',
+        system: '行政制度是各国在历史中走出来的结果，与时间线上的政体演变一一对应；要换，只能让列国历史一起重摇。',
+        dejure: '法理疆域记录的是历史上真实存在过的王国与帝国，没有自己的随机成分；要换，只能让列国历史一起重摇。',
+        heritage: '遗迹来自历史上真实发生过的建城、战争与朝圣，没有自己的随机成分；要换，只能让列国历史一起重摇。'
+    };
+    const GROUP_ORDER = ['t', 'c', 's', 'h'];
+    app.groupRollVersion = t => { const g = app.isBuiltinEarth() && t === 'basin' ? 'c' : ROLL_GROUP[t]; return g && app.state ? (G.Config.rollsOf(app.state)[g] || 0) + 1 : 1; };
+    app.soloRollVersion = t => app.state && G.Config.soloRollsOf ? (G.Config.soloRollsOf(app.state)[t] || 0) + 1 : 1;
+    app.rollVersion = t => {
+        const gv = app.groupRollVersion(t), sv = app.soloRollVersion(t);
+        return gv + (sv - 1);
+    };
+    function soloRerollActive(st, topic, count, rerollMeta) {
+        if (pendingGeneration) {
+            toast('当前世界仍在推演，请等待完成');
+            return;
+        }
+        G.Timeline?.cancelLoading();
+        if (G.City && G.City.current !== null)
+            G.City.close();
+        map.cancelTiles();
+        G.Config.validateState(st);
+        const cfg = G.Config.toCfg(st);
+        pendingGeneration = { state: st, cfg, opts: { reroll: rerollMeta } };
+        genCfg = cfg;
+        G.Home.setJob({ name: rerollMeta.name || '世界', seed: st.seed, stage: `正在仅重摇「${rerollMeta.label}」`, f: 0.25 });
+        $('progress').hidden = false;
+        $('terrainPreviewWrap').hidden = true;
+        $('spinGlobe').hidden = false;
+        $('progress').querySelector('.progress-card').classList.remove('has-terrain-preview');
+        progMax = 0;
+        $('progBar').style.width = '20%';
+        $('progStage').textContent = `正在仅重摇「${rerollMeta.label}」…`;
+        funKey = 'restore';
+        $('progTitle').textContent = `正在仅重摇「${rerollMeta.label}」`;
+        const actions = $('generationErrorActions');
+        if (actions) {
+            actions.hidden = true;
+            actions.style.display = 'none';
+        }
+        spinT = performance.now();
+        spinGlobe(pendingGeneration);
+        post({ type: 'soloReroll', topic, count, cfg });
+    }
+    app.rerollTopic = (topic, delta = 1, scope = 'related') => {
         if (!app.state || !app.data)
             return;
         const g = app.rollGroupOf(topic);
         if (!g)
             return;
-        const st = JSON.parse(JSON.stringify(app.state)), r = G.Config.rollsOf(st), n = Math.max(0, (r[g] || 0) + delta);
+        const st = JSON.parse(JSON.stringify(app.state));
+        const label = TOPIC_NAME[topic] || ROLL_INFO[g][0];
+        const baseMeta = {
+            group: g, topic, scope, label,
+            oldKey: G.Config.encode(app.state),
+            name: app.names.world || $('worldName').textContent,
+            markers: tools.markers.slice(),
+            customLabels: (app.customLabels || []).slice(),
+            evidence: G.Evidence ? G.Evidence.snapshot() : null,
+            view: { ...map.view }
+        };
+        if (G.Timeline && G.Timeline.on)
+            G.Timeline.close();
+        if (scope === 'only') {
+            const ownKind = { plates: 'plate:', culture: 'culture:', language: 'language:', religion: 'religion:', province: 'province:' }[topic];
+            baseMeta.keep = {
+                people: JSON.parse(JSON.stringify(app.people || [])),
+                names: Object.fromEntries(Object.entries(app.names || {}).filter(([id]) => !ownKind || !id.startsWith(ownKind)))
+            };
+            const sr = G.Config.soloRollsOf(st);
+            const n = Math.max(0, (sr[topic] || 0) + delta);
+            if (n)
+                sr[topic] = n;
+            else
+                delete sr[topic];
+            if (Object.keys(sr).length)
+                st.soloRolls = sr;
+            else
+                delete st.soloRolls;
+            soloRerollActive(st, topic, n, baseMeta);
+            return;
+        }
+        const r = G.Config.rollsOf(st), n = Math.max(0, (r[g] || 0) + delta);
         if (n)
             r[g] = n;
         else
             delete r[g];
         st.rolls = r;
+        // 关联重摇时清理本环节及下游环节的旧单图覆写，避免旧单图结果遮盖新推演
+        const gi = GROUP_ORDER.indexOf(g);
+        const sr = G.Config.soloRollsOf(st);
+        for (const k of Object.keys(sr)) {
+            const kg = ROLL_GROUP[k];
+            if (kg && GROUP_ORDER.indexOf(kg) >= gi)
+                delete sr[k];
+        }
+        if (Object.keys(sr).length)
+            st.soloRolls = sr;
+        else
+            delete st.soloRolls;
         // 编辑过的世界：重摇只换没编辑过的图；所有重摇都退回到 0 时，回到原来那张图
         const ref = st.humanEdit || st.creation;
         if (ref && g !== 't') {
@@ -1008,9 +1197,7 @@
             else
                 delete ref.partial;
         }
-        if (G.Timeline && G.Timeline.on)
-            G.Timeline.close();
-        generate(st, null, undefined, { reroll: { group: g, topic, label: TOPIC_NAME[topic] || ROLL_INFO[g][0], oldKey: G.Config.encode(app.state), name: app.names.world || $('worldName').textContent, markers: tools.markers.slice(), evidence: G.Evidence ? G.Evidence.snapshot() : null } });
+        generate(st, null, undefined, { reroll: baseMeta });
     };
     function rollDialog(topic) {
         const g = app.rollGroupOf(topic);
@@ -1020,26 +1207,73 @@
                 toast(s.note);
             return;
         }
-        const ver = app.rollVersion(topic), name = TOPIC_NAME[topic] || ROLL_INFO[g][0];
+        const soloVer = app.soloRollVersion(topic), groupVer = app.groupRollVersion(topic);
+        const name = TOPIC_NAME[topic] || ROLL_INFO[g][0];
         const same = Object.entries(ROLL_GROUP).filter(([k, v]) => v === g && k !== topic && TOPIC_NAME[k] && !app.rollLock(k)).map(([k]) => TOPIC_NAME[k]);
         const info = app.editInfo, kept = info ? [...info.edited].map(k => LAYER_LABEL[k]) : [];
         if (info && info.terrain)
             kept.unshift('地形');
         const editNote = editRefOf(app.state) ? `<p class="roll-same">这颗星球编辑过：${kept.length ? '你画过、改过的' + kept.map(esc).join('、') + '保留不动，' : ''}其余没编辑过的专题图按新的随机重新推演。</p>` : '';
+        const singleSpecies = topic === 'species' && (app.data?.species?.length || 0) <= 1;
+        const soloOk = G.Config.SOLO_ROLL_TOPICS.includes(topic) && !singleSpecies;
+        const soloDesc = singleSpecies
+            ? '这个世界只启用了 1 个种族，在「文化与物种库」里开启多个种族后，才能单独重摇种族分布。'
+            : soloOk ? SOLO_DESC[topic] : (SOLO_NO[topic] || '这张图和其他图连在一起，只能连同相关图一起重摇。');
         let box = $('rollDialog');
         if (!box) {
             box = document.createElement('div');
             box.className = 'overlay roll-overlay';
             box.id = 'rollDialog';
             document.body.appendChild(box);
-            box.addEventListener('click', e => { const b = e.target.closest('[data-roll-act]'); if (e.target === box || (b && b.dataset.rollAct === 'x')) {
+            box.addEventListener('click', e => {
+                const b = e.target.closest('[data-roll-act]');
+                if (e.target === box || (b && b.dataset.rollAct === 'x')) {
+                    box.hidden = true;
+                    return;
+                }
+                if (!b)
+                    return;
+                const act = b.dataset.rollAct;
+                const target = box.dataset.topic;
                 box.hidden = true;
-                return;
-            } if (!b)
-                return; box.hidden = true; app.rerollTopic(box.dataset.topic, b.dataset.rollAct === 'back' ? -1 : 1); });
+                if (act === 'solo-go')
+                    app.rerollTopic(target, 1, 'only');
+                else if (act === 'solo-back')
+                    app.rerollTopic(target, -1, 'only');
+                else if (act === 'group-back')
+                    app.rerollTopic(target, -1, 'related');
+                else
+                    app.rerollTopic(target, 1, 'related');
+            });
         }
         box.dataset.topic = topic;
-        box.innerHTML = `<div class="card roll-card"><div class="roll-ico">${G.UIIcons ? G.UIIcons.dice : ''}</div><h3>重摇「${esc(name)}」</h3><p class="roll-ver">当前为第 ${ver} 版 · 重摇环节：${ROLL_INFO[g][0]}</p><p>${ROLL_INFO[g][1]}</p>${same.length ? `<p class="roll-same">同一环节的专题图也会一起变化：${same.map(esc).join('、')}</p>` : ''}${editNote}<p class="roll-note">世界名称${g === 't' ? '' : '与地图标签'}保留；改过的地名与已保存人物不会带到新版本。</p><div class="roll-acts"><button class="btn ghost" data-roll-act="x">取消</button>${ver > 1 ? '<button class="btn ghost" data-roll-act="back">回到上一版</button>' : ''}<button class="btn primary" data-roll-act="go">重摇这张图</button></div></div>`;
+        box.innerHTML = `<div class="card roll-card">
+          <div class="roll-ico">${G.UIIcons ? G.UIIcons.dice : ''}</div>
+          <h3>重摇「${esc(name)}」</h3>
+          <p class="roll-ver">选择重摇范围 · ${soloVer > 1 ? `本图第 ${soloVer} 版` : '本图初始版'} · ${ROLL_INFO[g][0]}第 ${groupVer} 版</p>
+          <div class="roll-choices">
+            <div class="roll-opt${soloOk ? '' : ' off'}">
+              <div class="roll-opt-head"><b>只重置本图</b><em>${soloOk ? '其余图不变' : '这张图不能单独重摇'}</em></div>
+              <p>${esc(soloDesc)}</p>
+              ${soloOk ? `<div class="roll-opt-acts">
+                <button class="btn primary" data-roll-act="solo-go">只重摇本图</button>
+                ${soloVer > 1 ? '<button class="btn ghost" data-roll-act="solo-back">回到本图上一版</button>' : ''}
+              </div>` : ''}
+            </div>
+            <div class="roll-opt">
+              <div class="roll-opt-head"><b>相关图一起重摇</b><em>${esc(ROLL_INFO[g][0])}</em></div>
+              <p>${esc(ROLL_INFO[g][1])}</p>
+              ${same.length ? `<p class="roll-same">一起变化：${same.map(esc).join('、')}</p>` : ''}
+              <div class="roll-opt-acts">
+                <button class="btn ${soloOk ? 'ghost' : 'primary'} roll-rel-btn" data-roll-act="group-go">相关图一起重摇</button>
+                ${groupVer > 1 ? '<button class="btn ghost" data-roll-act="group-back">回到上一版</button>' : ''}
+              </div>
+            </div>
+          </div>
+          ${editNote}
+          <p class="roll-note">${soloOk ? '只重置本图时，国家、城市、地名、人物与标注都原样保留。' : ''}相关图一起重摇时，世界名称${g === 't' ? '' : '与地图标签'}保留；改过的地名与已保存人物不会带到新版本。</p>
+          <div class="roll-acts"><button class="btn ghost" data-roll-act="x">取消</button></div>
+        </div>`;
         box.hidden = false;
     }
     app.rollDialog = rollDialog;
@@ -1061,7 +1295,7 @@
     // 辅助图层面板：专题图在左侧栏里切换，这里只管叠在专题图上的辅助内容，按用途分四组
     const AUX_GROUPS = [
         ['地表', [['elev', '高程'], ['depth', '海深'], ['coast', '海岸与等高线'], ['landform', '地貌符号', '火山、湿地']]],
-        ['水与冰', [['rivers', '河流'], ['lakes', '湖泊'], ['snow', '积雪与海冰', '估计'], ['frost', '冻土潜势', '按气温推算']]],
+        ['水与冰', [['rivers', '河流'], ['lakes', '湖泊'], ['snow', '积雪与海冰', '估计'], ['frost', '冻土潜势', '按四季冻融与积雪估算']]],
         ['经纬', [['grid', '经纬线'], ['polar', '极圈与极点']]],
         ['注记与人文', [['names', '地理名称', '山脉湖海河流'], ['cities', '城市聚落'], ['roads', '交通网络'], ['borders', '国界与国名'], ['nominal', '名义势力范围', '宣称地画条纹'], ['nopre', '去掉国号前缀', '后唐 → 唐']]],
     ];
@@ -1223,7 +1457,8 @@
       <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#c2462f" stroke-width="2"/></svg>一级道路</span>
       <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#d68845" stroke-width="1.3"/></svg>二级道路</span>
       <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#b08056" stroke-width="1"/></svg>三级道路</span>
-      <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#4678a5" stroke-dasharray="3 3"/></svg>海运航线</span>
+      <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#24588c" stroke-width="1.5" stroke-dasharray="5 3.5"/><path d="M12 4.2l4 2.8-4 2.8" fill="none" stroke="#1c4e84" stroke-width="1.3"/></svg>${app.data?.travel?.maritime ? `海运航线 · ${app.data.travel.maritime.shipName}（${app.data.travel.maritime.label}）` : '洋流 / 远洋航线（顺流顺风，箭头示航向）'}</span>
+      <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#1a707e" stroke-width="1.4" stroke-dasharray="6 2.5 2 2.5"/></svg>季风航线（冬夏换季往返）</span>
       <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#4b8fc6" stroke-width="1.6"/><path d="M1 7h26" stroke="#103e70" stroke-width="1.7" stroke-dasharray="5 3.2"/></svg>内河航道</span>
       ${app.data && app.data.travel.era === 'industrial' ? '<span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#3a3f46" stroke-width="2.5"/><path d="M1 7h26" stroke="#fff" stroke-dasharray="3 3"/></svg>铁路</span>' : ''}
       <span>${G.MapIcons.svgCity('capital')}首都</span>
@@ -1292,7 +1527,7 @@
             h += `<p>地形水系与植被覆盖画在一张图上：分层淡彩与晕渲看高低，群系水彩看植被，符号按真实的起伏与植被落笔——山越高画得越大，雪线以上是雪山，林越密林冠挤得越紧。放大逐级加密。</p>`;
             h += typeof L === 'string' ? L : `<h5>地貌与植被</h5><div class="cm-legs">${L.t}</div><h5>聚落</h5><div class="cm-legs">${L.p}</div>`;
             h += '<h5>高程底色</h5><p>海拔 700 米以下以群系淡彩为主。向上逐渐叠加海拔色，积雪另由当地雪线决定。</p><div class="sw">' + G.Render.COMPO.hyp.slice(1).map(([m, color]) => `<span><i style="background:${color}"></i><em>${m} 米</em></span>`).join('') + '</div>';
-            h += `<h5>交通</h5><div class="cm-legs">${typeof L === 'string' ? '' : L.r}</div><div class="sym"><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#4678a5" stroke-dasharray="3 3"/></svg>海运航线</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#4b8fc6" stroke-width="1.6"/><path d="M1 7h26" stroke="#103e70" stroke-width="1.7" stroke-dasharray="5 3.2"/></svg>内河航道</span></div>`;
+            h += `<h5>交通</h5><div class="cm-legs">${typeof L === 'string' ? '' : L.r}</div><div class="sym"><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#34546a" stroke-dasharray="4 3"/><path d="M12 4.5l3.5 2.5-3.5 2.5" fill="none" stroke="#2a4a62" stroke-width="1.2"/></svg>洋流 / 远洋航线</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#226872" stroke-dasharray="5 2.5 2 2.5"/></svg>季风往返航线</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#4b8fc6" stroke-width="1.6"/><path d="M1 7h26" stroke="#103e70" stroke-width="1.7" stroke-dasharray="5 3.2"/></svg>内河航道</span></div>`;
             h += `<h5>水系与界线</h5><div class="sym"><span><svg viewBox="0 0 28 14"><path d="M1 7c6-5 10 5 26 0" stroke="#4d7590" stroke-width="1.3" fill="none"/></svg>河流（放大逐级显示支流）</span><span><svg viewBox="0 0 28 14"><rect width="28" height="14" fill="#c3d5cf"/><path d="M1 3h26" stroke="#5a4a32" stroke-width="1.4"/><path d="M1 7h26" stroke="#5b7c80" stroke-width=".8" opacity=".75"/><path d="M1 10.5h26" stroke="#5b7c80" stroke-width=".8" opacity=".5"/></svg>海岸线与离岸水线</span><span><svg viewBox="0 0 28 14"><rect width="28" height="14" rx="3" fill="#aec7c4" stroke="#5a4a32" stroke-width=".8"/></svg>湖泊</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#efe6cf" stroke-width="2.6"/><path d="M1 7h26" stroke="#5c3e28" stroke-width="1"/></svg>国界（叠人文图时）</span></div>`;
             if (app.aux.humA > 0)
                 h += `<h5>人文叠图</h5><p>${esc((HUM_LAYERS.find(x => x[0] === app.aux.hum) || [])[1] || '')} · 不透明度 ${Math.round(app.aux.humA * 100)}%。颜色与「人文」里的同名专题图一致；叠图时符号褪成棕墨，只写够大的国名，放大后再显示部众与小国。</p>`;
@@ -1440,7 +1675,7 @@
       }
       if (pressure) symbols += '<span><b>H / L</b>高压 / 低压中心，等压距 4 hPa</span>';
       if (srivers) symbols += '<span>蓝色虚线 · 当季流量低于该河段年平均的四分之一</span>';
-      const note = currents ? '<p>箭头指向下游。流经海水的温度偏差超过 +' + G.Render.CURRENT_INK.threshold + ' °C 标为暖流，低于 −' + G.Render.CURRENT_INK.threshold + ' °C 标为寒流。</p>' : '';
+      const note = currents ? '<p>箭头指向下游。流经海水的温度偏差超过 +' + G.Render.CURRENT_INK.threshold + ' °C 标为暖流，低于 −' + G.Render.CURRENT_INK.threshold + ' °C 标为寒流。在辅助图层中开启「道路与航线」，可对照观察航线如何顺应洋流与季风展开。</p>' : '';
       return (symbols ? '<h5>当前叠图</h5><div class="sym">' + symbols + '</div>' + note : '') + '<p>指向地图可查看当地读数。</p>';
     }
     $('legend').addEventListener('change', e => { const c = e.target.closest('[data-her]'); if (!c)
@@ -1491,16 +1726,17 @@
         const pal = d.pal;
         const topK = d.countries.map((k, i) => [k, i]).sort((a, b) => b[0].pop - a[0].pop).slice(0, 12);
         $('infoBody').innerHTML = `
-      <h3>${s.worldName}星</h3>
+      <h3>${app.isBuiltinEarth() ? esc(app.names.world || G.BuiltinEarth.record.name) : s.worldName + "星"}</h3>
       ${kv([['种子', c.seed], ['网格', `${d.W} × ${d.H}`], ['推演用时', (d.info.ms / 1000).toFixed(1) + ' 秒']])}
       <h3>天文</h3>
       ${kv([['恒星', q('star')], ['半径', c.radius + ' km'], ['一天', c.day + ' 小时'], ['自转', c.retro ? '逆行' : '顺行'], ['公转', `${c.yearDays} 日 · 轴倾角 ${c.tilt}°`], ['卫星与星环', q('moons')], ['环流带', `哈德来 ${d.info.hE}° · 费雷尔 ${d.info.fE}°`]])}
       <h3>地质</h3>
       ${d.info.terrainEdited ? kv([['当前地形', '按编辑后的高程更新气候与水系']]) : ''}
+      ${app.isBuiltinEarth() ? kv([['底图', '实测板块、地形、河流与湖泊'], ['其余图层', '按当前引擎推演']]) : ''}
       ${d.info.terrain ? kv([['原始图纸', esc((st.terrainInput.source?.asset || st.terrainInput.asset).name)], ['算法介入', d.info.terrain.intervention + ' / 100'], ['高程依据', st.terrainInput.processing ? '根据上传图片自动估算' : '原始灰度高度图']]) : ''}
-      ${kv([['板块', d.info.geologyStatus === 'not-generated' ? '图纸未提供构造信息' : d.info.geologyStatus === 'hypothetical' ? `${d.info.plates} 块 · 假想构造` : `${d.info.plates} 块 · ${q('plates').split(' · ')[1]}`], ['陆地占比', c.terrainInput ? '依导入图纸及介入设置' : Math.round(c.land * 100) + '%'], ['湖面占陆域（含湖）', (d.info.lakeLandShare * 100).toFixed(2) + '%'], ['北极', polarName[d.info.polar.N]], ['南极', polarName[d.info.polar.S]], ['新大陆', d.info.newWorld ? '有' : '无'], ['最高峰', Math.round(d.info.maxE) + ' m'], ['最深海沟', Math.round(-d.info.minE) + ' m']])}
+      ${kv([['板块', app.isBuiltinEarth() ? d.info.plates + ' 块 · 实测' : d.info.geologyStatus === 'not-generated' ? '图纸未提供构造信息' : d.info.geologyStatus === 'hypothetical' ? `${d.info.plates} 块 · 假想构造` : `${d.info.plates} 块 · ${q('plates').split(' · ')[1]}`], ['陆地占比', app.isBuiltinEarth() ? '依实测地形' : c.terrainInput ? '依导入图纸及介入设置' : Math.round(c.land * 100) + '%'], ['湖面占陆域（含湖）', (d.info.lakeLandShare * 100).toFixed(2) + '%'], ['北极', polarName[d.info.polar.N]], ['南极', polarName[d.info.polar.S]], ['新大陆', d.info.newWorld ? (app.isBuiltinEarth() ? '北美洲、南美洲及其附属岛屿' : '有') : '无'], ['最高峰', Math.round(d.info.maxE) + ' m'], ['最深海沟', Math.round(-d.info.minE) + ' m']])}
       <h3>文明</h3>
-      ${kv([['时代', s.endYear ? `文明纪元第 ${s.endYear} 年 · ${G.Config.ageLabel(s.endYear)}` : q('era')], ['人口规模', q('era')], ['总人口', fmtPop(s.population)], ['环境承载区间', fmtPop(s.supportRange[0]) + ' – ' + fmtPop(s.supportRange[1])], ['道路 / 海运航线 / 桥梁', `${s.roads} / ${s.seaRoutes} / ${s.bridges}`], ['边疆部族', s.tribes], ['国家', s.countries], ...(s.looseCountries !== undefined ? [['其中游牧、部落等松散政体', s.looseCountries]] : []), ['省份', s.provinces], ['聚落', s.settlements], ['文化圈 / 语言 / 宗教', `${s.cultures} / ${s.languages} / ${s.religions}`], ['无国家管辖陆地（含无人区）', Math.round(s.tribalShare * 100) + '%'], ['有人陆地中的无国家管辖区', (s.independentInhabitedShare * 100).toFixed(1) + '%']])}
+      ${kv([['时代', s.endYear ? `文明纪元第 ${s.endYear} 年 · ${G.Config.ageLabel(s.endYear)}` : q('era')], ...(d.travel?.maritime ? [['航海能力', `${d.travel.maritime.shipName} · ${d.travel.maritime.label}（单程约 ${d.travel.maritime.maxKm.toLocaleString()} km）`]] : []), ['人口规模', q('era')], ['总人口', fmtPop(s.population)], ['环境承载区间', fmtPop(s.supportRange[0]) + ' – ' + fmtPop(s.supportRange[1])], ['道路 / 海运航线 / 桥梁', `${s.roads} / ${s.seaRoutes} / ${s.bridges}`], ['边疆部族', s.tribes], ['国家', s.countries], ...(s.looseCountries !== undefined ? [['其中游牧、部落等松散政体', s.looseCountries]] : []), ['省份', s.provinces], ['聚落', s.settlements], ['文化圈 / 语言 / 宗教', `${s.cultures} / ${s.languages} / ${s.religions}`], ['无国家管辖陆地（含无人区）', Math.round(s.tribalShare * 100) + '%'], ['有人陆地中的无国家管辖区', (s.independentInhabitedShare * 100).toFixed(1) + '%']])}
       <h3>人口最多的国家</h3>
       <div class="list">${topK.map(([k, i]) => `<button data-fly="country:${i}" data-name-id="country:${i}"><i style="background:${palColor(pal.country, i)}"></i><em>${k.name}</em><small>${k.formLabel} · ${fmtPop(k.pop)}</small></button>`).join('')}</div>
       <h3>文明</h3>
@@ -1554,6 +1790,15 @@
         (d.jimis || []).forEach(t => index.push({ n: t.name, t: '羁縻', x: t.x, y: t.y, z: 5 }));
         (d.riverNames || []).forEach(r => { if (!r.offRiver)
             index.push({ n: r.name, t: '河流', x: r.x, y: r.y, z: r.tier >= 2 ? 9 : r.tier === 1 ? 6 : 5 }); });
+        (app.customLabels || []).forEach(cl => {
+            if (!cl?.text || !cl.pts?.length)
+                return;
+            const c = G.Inscribe ? G.Inscribe.centerOf(cl, d.W) : cl.pts[0];
+            if (c) {
+                const flyZ = G.Inscribe?.LEVELS?.[cl.minLv ?? 0]?.fly || 2.5;
+                index.push({ n: cl.text, t: '嵌字', x: c[0], y: c[1], z: flyZ, customLabel: cl.id });
+            }
+        });
     }
     let resSel = 0, resList = [];
     $('q').addEventListener('input', () => {
@@ -1609,7 +1854,7 @@
             app.aux.rivers = true;
             renderPanel();
         }
-        if (/山|高原|平原|盆地|半岛|海|湾|湖|岛|大陆|大洋|丘陵|岭|地貌/.test(r.t) && !app.aux.names) {
+        if ((r.customLabel || /山|高原|平原|盆地|半岛|海|湾|湖|岛|大陆|大洋|丘陵|岭|地貌/.test(r.t)) && !app.aux.names) {
             app.aux.names = true;
             renderPanel();
         }
@@ -1650,12 +1895,15 @@
         if (t !== null)
             tools.parked = null;
         app.tool = app.tool === t ? null : t;
+        if (app.tool !== 'inscribe')
+            app.activeCustomLabelId = null;
         document.querySelectorAll('.rail-btn').forEach(b => { if (b.dataset.tool !== 'hover')
             b.classList.toggle('on', b.dataset.tool === app.tool || (b.dataset.tool === 'globe' && !$('globeWrap').hidden) || (b.dataset.tool === 'info' && !$('infoPanel').hidden)); });
         $('map').classList.toggle('crosshair', !!app.tool && app.tool !== 'info');
         updateToolCard();
+        map.draw();
     }
-    function clearTools() { tools.route = [null, null]; tools.routeRes = null; tools.pick = -1; tools.measure = []; app.tool = null; $('toolCard').hidden = true; document.querySelectorAll('.rail-btn').forEach(b => { if (b.dataset.tool !== 'hover')
+    function clearTools() { tools.route = [null, null]; tools.routeRes = null; tools.pick = -1; tools.measure = []; app.tool = null; app.activeCustomLabelId = null; $('toolCard').hidden = true; document.querySelectorAll('.rail-btn').forEach(b => { if (b.dataset.tool !== 'hover')
         b.classList.remove('on'); }); }
     $('rail').addEventListener('click', e => {
         const b = e.target.closest('.rail-btn');
@@ -1918,6 +2166,9 @@
             updateToolCard();
             map.draw();
         }
+        else if (app.tool === 'inscribe' && G.Inscribe) {
+            G.Inscribe.onMapClick(gx, gy, sx, sy);
+        }
         else if (app.tool === 'marker') {
             tools.markers.push({ x: ((gx % d.W) + d.W) % d.W, y: gy, n: '标记 ' + (tools.markers.length + 1) });
             saveMarkers();
@@ -2044,6 +2295,9 @@
                 km += gc(m[i - 1], m[i]);
             card.innerHTML = `<h4>测距</h4>${m.length < 2 ? '点击地图添加测量点（按大圆航线计算）。' : `<div class="big">${Math.round(km).toLocaleString()} km</div>${m.length} 个点 · 星球周长 ${Math.round(2 * Math.PI * app.data.cfg.radius).toLocaleString()} km`}<div class="row"><button class="chip" data-tc="undo">撤销</button><button class="chip" data-tc="clear">清除</button></div>`;
         }
+        else if (app.tool === 'inscribe' && G.Inscribe) {
+            G.Inscribe.renderCard(card, focusName);
+        }
         else if (app.tool === 'marker') {
             const ms = tools.markers;
             card.innerHTML = `<h4>标记</h4>${ms.length ? '' : '点击地图放置标记，可在此改名。'}<div class="list">${ms.map((m, i) => `<div style="display:flex;gap:6px;align-items:center"><input data-mk="${i}" value="${m.n.replace(/"/g, '&quot;')}" style="flex:1;height:30px;border:1px solid #e3e8ec;border-radius:8px;padding:0 8px;font:13px inherit"><button class="chip" data-go="${i}">定位</button><button class="chip" data-del="${i}">删除</button></div>`).join('')}</div>`;
@@ -2058,6 +2312,8 @@
         }
     }
     $('toolCard').addEventListener('click', e => {
+        if (G.Inscribe && G.Inscribe.handleCardClick(e))
+            return;
         const md = e.target.closest('[data-mode]');
         if (md) {
             tools.mode = md.dataset.mode;
@@ -2141,11 +2397,18 @@
         if (tools.route.every(Boolean))
             runRoute();
     });
-    $('toolCard').addEventListener('input', e => { const i = e.target.dataset.mk; if (i !== undefined) {
+    $('toolCard').addEventListener('input', e => {
+        if (G.Inscribe && G.Inscribe.handleCardInput(e))
+            return;
+        const i = e.target.dataset.mk; if (i !== undefined) {
         tools.markers[+i].n = e.target.value;
         saveMarkers();
         map.draw();
     } });
+    $('toolCard').addEventListener('change', e => {
+        if (G.Inscribe && e.target.dataset.insProp && G.Inscribe.handleCardInput(e))
+            return;
+    });
     function saveMarkers() { saveWorld(); }
     function loadMarkers() { tools.markers = recordOf(G.Config.encode(app.state))?.markers || []; }
     app.drawTools = (c, mv, ks) => {
@@ -2212,6 +2475,8 @@
             m.forEach((p, i) => { if (i)
                 acc += gc(m[i - 1], p); dot(p[0], p[1], '#e8710a', i ? Math.round(acc).toLocaleString() + ' km' : ''); });
         }
+        if (G.Inscribe)
+            G.Inscribe.drawOverlay(c, mv, ks);
         if (!G.Evidence)
             for (const mk of tools.markers)
                 for (const k of ks) { // 有标签系统时，标记由它画成图钉
@@ -2454,7 +2719,7 @@
             if (k.ideas && k.ideas.length)
                 put('ideas', ['思潮', `已接纳 ${k.ideas.length} 条 · 最新：${k.ideas[k.ideas.length - 1]}${k.ideas.includes('远洋航海') ? ' · 可远洋殖民' : ''}`], ['军事 / 治理', `${'●'.repeat(Math.round(k.mil * 2))}${'○'.repeat(Math.max(0, 7 - Math.round(k.mil * 2)))} / ${'●'.repeat(Math.round(k.adm * 2))}${'○'.repeat(Math.max(0, 6 - Math.round(k.adm * 2)))}`]);
             if (k.ruler && !k.rulerUnresolved)
-                put('ruler', ['在位君主', k.ruler[2] + ' ' + k.ruler[1] + (k.house ? ' · ' + k.house : '') + ' · 第 ' + k.ruler[0] + ' 年即位']);
+                put('ruler', ['在位君主', k.ruler[2] + ' ' + k.ruler[1] + (k.house ? ' · ' + k.house : '') + ' · ' + G.HistoryDate.label(k.ruler[0]) + '即位']);
             put('govern', ['实际治理', Math.round(p.gov * 100) + '%' + (isFinite(p.govDays) ? ` · 距首都 ${p.govDays < 1 ? '<1' : Math.round(p.govDays)} 日` : '')]);
         }
         else if (p.tribe >= 0 && d.tribes[p.tribe])
@@ -2691,13 +2956,13 @@
     }
     const requireCurrent = w => { if (!currentRecord(w))
         throw new Error('该世界使用旧版或未知规则，请用原版本打开；原记录已保留'); };
-    const stateOf = w => { requireCurrent(w); return G.Config.validateState(JSON.parse(JSON.stringify(w.state))); };
+    const stateOf = w => { requireCurrent(w); return w.builtin && !w.updated ? G.BuiltinEarth.state(w.state.seed) : G.Config.validateState(JSON.parse(JSON.stringify(w.state))); };
     const freshRules = st => { delete st.humanEdit; if (st.creation && !st.terrainInput)
         delete st.creation; if (!st.creation)
-        delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
+        delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
     // 创建向导从当前世界的设置起步：编辑器做出来的世界（带创作底稿与它的地形图）不把底稿和编辑地形带进新世界，新世界照常按设置推演
-    const wizardState = () => { if (!app.state)
-        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(app.state)); delete st.humanEdit; delete st.rivers; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; if (st.creation) {
+    const wizardState = () => { if (!app.state || app.isBuiltinEarth())
+        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(app.state)); delete st.humanEdit; delete st.rivers; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (st.creation) {
         delete st.creation;
         delete st.terrainInput;
     } return st; };
@@ -2709,17 +2974,28 @@
         toast(e.message, 8000);
         return false;
     } };
+    function rebuildEarth(record, state) {
+        const edited = state.humanEdit || state.creation;
+        if (edited) edited.partial = true;
+        delete state.rolls;
+        delete state.soloRolls;
+        generate(state, null, undefined, { reroll: {
+            scope: 'related', group: 'c', label: '地球', name: record.name, oldKey: record.key,
+            markers: record.markers || [], customLabels: record.customLabels || [], evidence: record.evidence
+        } });
+    }
     function worldThumb() { const c = planetCurrent() ? app.planetCanvas : null; if (!c)
         return ''; const t = document.createElement('canvas'); t.width = 224; t.height = 112; t.getContext('2d').drawImage(c, 0, 0, 224, 112); return t.toDataURL('image/jpeg', 0.72); }
-    async function saveWorld(silent = true, replacesKey) {
+    async function saveWorld(silent = true, replacesKey, earthArchive) {
         if (!app.data || !app.state)
             return;
         const key = G.Config.encode(app.state), list = loadSaved(), s = app.data.stats;
         const existing = recordOf(replacesKey || key, list);
-        const rec = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: app.state, names: app.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: app.people, name: app.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
+        const rec = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: app.state, names: app.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: app.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: app.people, name: app.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPop(s.population)}人 · ${app.data.W}×${app.data.H}`, ms: app.data.info.ms, ver: VER };
+        if (app.isBuiltinEarth()) rec.builtin = true;
         const next = [rec, ...list.filter(w => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
-        app._lastSaveSucceeded = await storeSaved(next);
+        app._lastSaveSucceeded = rec.builtin ? await G.WorldStore.saveEarth(rec, earthArchive).catch(error => { toast('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
         if (app._lastSaveSucceeded && !silent)
             toast('已保存到“我的世界”');
         if (!$('savedPanel').hidden)
@@ -2743,11 +3019,12 @@
         await w.close();
     }
     async function worldFile(rec, extra) {
+        if (rec.builtin && !rec.updated) return { blob: await G.BuiltinEarth.archive(), markers: [], names: {} };
         stateOf(rec);
-        const markers = rec.markers || [], names = rec.names || {};
-        const file = Object.assign({ engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion, name: rec.name, note: RESTORE_NOTE, state: rec.state, people: rec.people || [], markers, names, evidence: rec.evidence || null, evidencePhotos: G.Evidence ? await G.Evidence.photosFor(rec.evidence) : {}, summary: rec.summary, created: rec.created, exported: Date.now(), ms: rec.ms || null,
+        const markers = rec.markers || [], customLabels = rec.customLabels || [], names = rec.names || {};
+        const file = Object.assign({ engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion, name: rec.name, note: RESTORE_NOTE, state: rec.state, people: rec.people || [], markers, customLabels, names, evidence: rec.evidence || null, evidencePhotos: G.Evidence ? await G.Evidence.photosFor(rec.evidence) : {}, summary: rec.summary, created: rec.created, exported: Date.now(), ms: rec.ms || null,
             engine: `星球推演 ${APP_VER} · 规则移植自世界生成器 1.4.0.dev164` }, extra || {}, { engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion });
-        return { blob: await G.WorldPackage.encode(file, G.WorldAssets), markers, names };
+        return { blob: await G.WorldPackage.encode(file, G.WorldAssets, rec.builtin ? await G.BuiltinEarth.archive() : null), markers, names };
     }
     const secs = ms => Math.max(1, Math.round(ms / 1000));
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
@@ -2762,7 +3039,7 @@
         }
         const { blob, markers, names } = data;
         const what = ['生成设置与种子', rec.state.terrainInput ? '原始地图' : '', rec.people?.length ? `${rec.people.length} 位人物` : '', Object.keys(names).length ? '改名' : '', markers.length ? `${markers.length} 个标记` : ''].filter(Boolean).join('、');
-        const tail = `记录了${what}；打开时会按同样设置重新推演${rec.ms ? `（约 ${secs(rec.ms)} 秒）` : ''}。`;
+        const tail = G.BuiltinEarth.matches(rec.key) ? "已包含实测底图。个人档案同时保存推演设置、编辑和标注。" : `记录了${what}；打开时会按同样设置重新推演${rec.ms ? `（约 ${secs(rec.ms)} 秒）` : ''}。`;
         const linked = mode === 'saveAs' ? null : await files.get(rec.key);
         if (linked) {
             try {
@@ -2849,19 +3126,27 @@
                         ids.add(validated.id);
                         people[i] = validated;
                     }
-                }, assets: G.WorldAssets });
+                }, assets: G.WorldAssets, decodeEarth: G.BuiltinEarth.decode });
+            if (f.earthReference) {
+                const earth = recordOf(G.BuiltinEarth.record.key);
+                $('savedPanel').hidden = true;
+                G.Wizard.close();
+                await generate(stateOf(earth), { name: earth.name }, undefined, { earthReference: f.earthReference, earthArchive: fileObj });
+                return;
+            }
             const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
             const list = loadSaved();
             if (G.Evidence)
                 await G.Evidence.importPhotos(f.evidencePhotos);
             const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
-            if (!await storeSaved([{ key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion }, ...list.filter(w => w.key !== key || !currentRecord(w))]))
+            const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
+            if (!st.earthReference && !await storeSaved([importedRecord, ...list.filter(w => w.key !== key || !currentRecord(w))]))
                 return;
             if (handle && !f.upgradedFrom)
                 await files.set(key, handle);
             $('savedPanel').hidden = true;
             G.Wizard.close();
-            await generate(st, { name, ms: f.ms, upgradedFrom: f.upgradedFrom }, terrainRaster);
+            await generate(st, { name, ms: f.ms, upgradedFrom: f.upgradedFrom }, terrainRaster, st.earthReference ? { importedRecord, earthReference: f.earthData, earthArchive: f.earthArchive } : undefined);
         }
         catch (e) {
             toast('导入失败：' + e.message, 8000);
@@ -2869,9 +3154,9 @@
     }
     function renderSaved() {
         const list = loadSaved();
-        $('savedBody').innerHTML = (list.length ? list.map((w, i) => `<div class="saved-item"><img src="${esc(/^data:image\/(jpeg|png);base64,/.test(w.thumb || '') ? w.thumb : '')}" alt=""><div><b>${esc(w.name)}</b><small>${esc(w.summary || '')}<br>种子 ${w.state.seed} · 保存于 ${new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}</small>
+        $('savedBody').innerHTML = (list.length ? list.map((w, i) => `<div class="saved-item"><img src="${esc(w.builtin || /^data:image\/(jpeg|png);base64,/.test(w.thumb || '') ? w.thumb : '')}" alt=""><div><b>${esc(w.name)}</b><small>${esc(w.summary || '')}<br>种子 ${w.state.seed}${w.builtin ? (w.updated ? ' · 本机个人地球' : ' · 待推演') : ' · 保存于 ' + new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}</small>
       <small class="file-info" data-fileinfo="${w.key}" hidden>世界文件：<b></b></small>
-      <div class="row"><button class="chip primary" data-open="${i}">打开</button><button class="chip" data-rename="${i}">改名</button><button class="chip" data-export="${i}">保存到文件</button><button class="chip" data-saveas="${i}">另存为…</button><button class="chip" data-delete="${i}">删除</button></div></div></div>`).join('')
+      <div class="row"><button class="chip primary" data-open="${i}">打开</button>${w.builtin ? `<button class="chip" data-export="${i}">导出地球存档</button>` : `<button class="chip" data-rename="${i}">改名</button><button class="chip" data-export="${i}">保存到文件</button><button class="chip" data-saveas="${i}">另存为…</button><button class="chip" data-delete="${i}">删除</button>`}</div></div></div>`).join('')
             : '<p class="saved-empty">还没有保存的世界。每次推演完成都会自动保存在这个浏览器里；也可以从菜单导入之前导出的世界文件。</p>')
             + '<p class="saved-note">世界文件包含生成设置、原始地图、人物、改名与标记；打开时按当前规则重新推演世界。保存到文件时可以自选位置。</p>'
             + '<div class="row" style="display:flex;gap:8px;margin-top:6px"><button class="btn ghost" id="savedImport">导入世界文件…</button></div>';
@@ -2884,7 +3169,7 @@
             return;
         record.name = name;
         record.names = { ...record.names, world: name };
-        if (!await storeSaved(list))
+        if (record.builtin ? !await G.WorldStore.saveEarth(record) : !await storeSaved(list))
             return;
         if (app.state && G.Config.encode(app.state) === w.key) {
             app.names.world = name;
@@ -2909,7 +3194,7 @@
             G.Wizard.close();
             generate(stateOf(w), { name: w.name, ms: w.ms });
         }
-        if (b.dataset.rename !== undefined) {
+        if (!w.builtin && b.dataset.rename !== undefined) {
             const n = prompt('新的名称', w.name);
             if (n?.trim()) {
                 await renameSavedWorld(w, n.trim());
@@ -2920,7 +3205,7 @@
             exportWorld(w);
         if (b.dataset.saveas !== undefined)
             exportWorld(w, 'saveAs');
-        if (b.dataset.delete !== undefined && confirm(`删除「${w.name}」？`)) {
+        if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？`)) {
             storeSaved(list.filter((_, k) => k !== i));
             files.del(w.key);
             renderSaved();
@@ -2960,9 +3245,17 @@
         if (act === 'wizard')
             G.Wizard.open(wizardState(), st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs = G.SpeciesLib.snapshot(); generate(st); }, true);
         if (act === 'reseed' && app.state) {
+            if (app.isBuiltinEarth()) {
+                const record = recordOf(G.BuiltinEarth.record.key);
+                const st = stateOf(record);
+                st.seed = G.BuiltinEarth.newSeed();
+                rebuildEarth(record, st);
+                return;
+            }
             const st = freshRules(JSON.parse(JSON.stringify(app.state)));
             st.seed = (Math.random() * 1e9) | 0;
             delete st.rolls;
+            delete st.soloRolls;
             generate(st);
         }
         if (act === 'png' && app.data) {
@@ -3096,16 +3389,20 @@
         if (G.Studio)
             G.Studio.init(app);
         G.Home.init({
-            loadSaved, exportWorld, pickImport, fileInfo, currentRecord, checkWorld,
+            loadSaved, exportWorld, pickImport, fileInfo, currentRecord, checkWorld, rebuildEarth,
             openWorld: w => { if (!checkWorld(w))
                 return false; generate(stateOf(w), { name: w.name, ms: w.ms }); return true; },
             recreate: w => { if (!checkWorld(w))
-                return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; generate(st); return true; },
-            deleteWorld: w => { files.del(w.key); storeSaved(loadSaved().filter(x => x.key !== w.key)); },
+                return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
+            deleteWorld: w => { if (w.builtin) return; files.del(w.key); storeSaved(loadSaved().filter(x => x.key !== w.key)); },
             renameWorld: renameSavedWorld,
             createWorld: () => G.Wizard.open(wizardState(), st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs = G.SpeciesLib.snapshot(); generate(st); }, true)
         });
-        if (fromHash) {
+        if (G.BuiltinEarth.matches(location.hash.slice(1))) {
+            const rec = recordOf(G.BuiltinEarth.record.key);
+            await generate(stateOf(rec), { name: rec.name });
+        }
+        else if (fromHash) {
             const records = loadSaved().filter(w => w.key === G.Config.encode(fromHash));
             const rec = records.find(currentRecord) || records[0];
             if (rec && checkWorld(rec))
@@ -3116,6 +3413,10 @@
                 G.Home.show();
                 toast('此链接缺少本机世界设定，请导入完整世界文件或创建世界', 8000);
             }
+        }
+        else if (!location.hash && loadSaved().length === 1 && !loadSaved()[0].updated) {
+            const earth = loadSaved()[0];
+            await generate(stateOf(earth), { name: earth.name });
         }
         else {
             G.Home.show();

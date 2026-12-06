@@ -4,11 +4,121 @@ const exportMapLayers = [
     ["province", "省界"],
     ["roads", "道路"],
     ["cities", "城市点位"],
+    ["customLabels", "自定义嵌字"],
 ];
-function exportLayerPainter(key, grid, paths, cities) {
+function exportLayerPainter(key, grid, paths, cities, customLabels = []) {
     const { width, outputWidth, shift } = grid;
     const scale = outputWidth / width;
     const weight = Math.pow(Math.max(1, outputWidth / 2048), 0.7);
+    if (key === "customLabels") {
+        const SERIF = '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif';
+        const items = (Array.isArray(customLabels) ? customLabels : []).filter(cl => cl && cl.text && Array.isArray(cl.pts) && cl.pts.length);
+        return (ctx, start) => {
+            ctx.save();
+            ctx.setTransform(1, 0, 0, 1, 0, -start);
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.lineJoin = "round";
+            for (const cl of items) {
+                const str = String(cl.text).trim();
+                if (!str)
+                    continue;
+                const size = Math.max(8, Math.min(48, Number(cl.size) || 14)) * weight;
+                const fontStyle = cl.italic ? "italic " : "";
+                ctx.font = `${fontStyle}${cl.weight || 600} ${size}px ${SERIF}`;
+                const halo = (cl.halo ?? 3.2) * weight;
+                const ls = (Number.isFinite(cl.ls) ? cl.ls : 2) * weight;
+                const color = cl.color || "#3f3a36";
+                if (cl.pts.length === 1) {
+                    const x = ((((cl.pts[0][0] - shift) % width) + width) % width) * scale;
+                    const y = cl.pts[0][1] * scale;
+                    const ang = ((Number(cl.angle) || 0) * Math.PI) / 180;
+                    for (const off of [0, -outputWidth, outputWidth]) {
+                        ctx.save();
+                        ctx.translate(x + off, y);
+                        ctx.rotate(ang);
+                        if ("letterSpacing" in ctx)
+                            ctx.letterSpacing = ls + "px";
+                        ctx.lineWidth = halo;
+                        ctx.strokeStyle = "rgba(255,255,255,.88)";
+                        ctx.strokeText(str, 0, 0);
+                        ctx.fillStyle = color;
+                        ctx.fillText(str, 0, 0);
+                        ctx.restore();
+                    }
+                    if ("letterSpacing" in ctx)
+                        ctx.letterSpacing = "0px";
+                    continue;
+                }
+                const sampled = window.MapView?.sampleCurve ? window.MapView.sampleCurve(cl.pts, width, 24) : null;
+                if (!sampled || sampled.length < 4)
+                    continue;
+                const chars = [...str], n = chars.length;
+                const cw = chars.map(ch => Math.max(size * 0.25, ctx.measureText(ch).width));
+                const tw = cw.reduce((a, b) => a + b, 0);
+                const fitCurve = cl.fitCurve !== false;
+                const fillRatio = Math.max(0.25, Math.min(0.96, Number(cl.curveFill) || 0.78));
+                for (const copy of [-1, 0, 1]) {
+                    const pts = [], cum = [0];
+                    for (let i = 0; i < sampled.length; i += 2) {
+                        const sx = (sampled[i] - shift + copy * width) * scale, sy = sampled[i + 1] * scale;
+                        if (pts.length) {
+                            const prev = pts[pts.length - 1];
+                            const dl = Math.hypot(sx - prev[0], sy - prev[1]);
+                            if (dl < 0.5)
+                                continue;
+                            cum.push(cum[cum.length - 1] + dl);
+                        }
+                        pts.push([sx, sy]);
+                    }
+                    const L = cum[cum.length - 1];
+                    if (pts.length < 2 || L < 4)
+                        continue;
+                    const at = d0 => {
+                        const dd = Math.max(0, Math.min(L, d0));
+                        let lo = 0, hi = cum.length - 1;
+                        while (hi - lo > 1) {
+                            const m = (lo + hi) >> 1;
+                            if (cum[m] <= dd) lo = m; else hi = m;
+                        }
+                        const t = (dd - cum[lo]) / Math.max(1e-6, cum[hi] - cum[lo]);
+                        return [pts[lo][0] + (pts[hi][0] - pts[lo][0]) * t, pts[lo][1] + (pts[hi][1] - pts[lo][1]) * t];
+                    };
+                    let gap = ls;
+                    if (fitCurve && n > 1)
+                        gap = Math.max(ls, Math.min(size * 3.8, (L * fillRatio - tw) / (n - 1)));
+                    const span = tw + gap * Math.max(0, n - 1), dStart = (L - span) * 0.5;
+                    const pStart = pts[0], pEnd = pts[pts.length - 1];
+                    const steep = Math.abs(pEnd[1] - pStart[1]) > Math.abs(pEnd[0] - pStart[0]) * 1.45;
+                    let rev = cl.autoOrient !== false ? (steep ? pEnd[1] < pStart[1] : pEnd[0] < pStart[0]) : false;
+                    if (cl.flip) rev = !rev;
+                    let pos = 0;
+                    const tanStep = Math.max(size * 0.55, 3);
+                    for (let j = 0; j < n; j++) {
+                        const mid = rev ? dStart + span - (pos + cw[j] * 0.5) : dStart + pos + cw[j] * 0.5;
+                        const [x, y] = at(mid), p0 = at(mid - tanStep), p1 = at(mid + tanStep);
+                        let ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+                        if (rev) ang += Math.PI;
+                        while (ang > Math.PI / 2) ang -= Math.PI;
+                        while (ang < -Math.PI / 2) ang += Math.PI;
+                        const maxTilt = steep ? 0.55 : 1.15;
+                        ang = Math.max(-maxTilt, Math.min(maxTilt, ang));
+                        ctx.save();
+                        ctx.translate(x, y);
+                        ctx.rotate(ang);
+                        ctx.lineWidth = halo;
+                        ctx.strokeStyle = "rgba(255,255,255,.88)";
+                        ctx.strokeText(chars[j], 0, 0);
+                        ctx.fillStyle = color;
+                        ctx.fillText(chars[j], 0, 0);
+                        ctx.restore();
+                        pos += cw[j] + gap;
+                    }
+                }
+            }
+            ctx.restore();
+        };
+    }
     if (key === "cities") {
         const icons = window.MapIcons;
         // Keep each symbol centered on its world coordinate, even across the seam.

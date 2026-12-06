@@ -64,7 +64,7 @@
     const COMPO = {
         paper: '#ebe1c8',
         // 群系水彩（与 BIOMES 同序）：手绘地图集的淡彩，绿是林、黄是草、赭是沙，冷灰是冻原与高山
-        bio: ['#f3f1ea', '#d6d8c2', '#b4c2a0', '#e2dcab', '#c3cd9b', '#a8bb93', '#d9d2a0', '#e8d8aa', '#efd59c', '#e3d196', '#c2cc8f', '#a3b884', '#d2cab8'],
+        bio: ['#f3f1ea', '#d6d8c2', '#b4c2a0', '#e2dcab', '#c3cd9b', '#a8bb93', '#d9d2a0', '#e8d8aa', '#efd59c', '#e3d196', '#c2cc8f', '#a3b884', '#d2cab8', '#94ad85', '#c3c394'],
         // 分层设色：低处随群系，抬升后渐入暖赭、再入岩灰
         hyp: [[700, null], [1600, '#d8c49a'], [2800, '#c7ab84'], [4200, '#b7a690']],
         sea: lut([[-7000, '#93adb3'], [-3500, '#a2bbbd'], [-1200, '#b2c8c6'], [-200, '#c3d5cf'], [0, '#d1dfd6']], -7000, 0),
@@ -917,7 +917,8 @@
         const W = P.W, H = P.H, cW = P.cW, cH = P.cH, vW = Cv.W, vH = Cv.H;
         const elev = P.elev, elevD = Hy.dispElev || P.elev; // elevD：与水系对齐的显示地表（湖面齐平、洼地填平、湖口开谷），只用于设色、晕渲与等高线
         const faithful = !!(P.terrainImport && !P.terrainImport.editor); // 上传图纸：逐像素忠实；编辑器地形：按程序世界渲染
-        const authoredLakes = !!(P.editedLakes || P.terrainImport?.editor);
+        const surveyed = !!P.surveyedShore;
+        const authoredLakes = surveyed || !!(P.editedLakes || P.terrainImport?.editor);
         // Negative authored lake samples encode depth below their local water surface.
         // Only the marine field may be tested against sea level to draw the ocean.
         const liftedBeds = authoredLakes && Hy.lakeLv && Hy.lake.some((wet, i) => wet && elev[i] <= 0);
@@ -927,6 +928,7 @@
             G.TerrainImport.bind(P);
             for (const field of [elevD, Hy.lakeSoft, Hy.lakeView])
                 G.Noise.bindTerrain(field, P.terrainImport);
+            if (surveyed) G.Noise.bindSurveyedShore(marineElev, P.surveyedShore);
         }
         const n2 = G.Noise.simplex2(world.cfg.seed + 4242), j2 = G.Noise.simplex2(world.cfg.seed + 4343);
         // 缩放细节：低地是柔和的分形起伏；起伏越大（山地）越多换成“脊状”多重分形——尖脊、支脊与其间的冲沟，
@@ -1475,7 +1477,8 @@
         }
         const snowField = new Float32Array(W * H);
         for (let i = 0; i < W * H; i++)
-            snowField[i] = SNOW_AMT[Cl.snow[i]] || 0;
+            snowField[i] = Cl.snow[i] === 1 ? .08 + .14 * Math.max(0, Math.min(1, -Cl.Tann[i]/12)) :
+                SNOW_AMT[Cl.snow[i]] || 0;
         const frostField = Float32Array.from(Cl.frost);
         function bl3(t, gx, gy) {
             const gw = t.gw, gh = t.gh, A = t.arr;
@@ -1495,6 +1498,13 @@
         const bspW = (t, o4) => { const u = 1 - t; o4[0] = u * u * u / 6; o4[1] = (3 * t * t * t - 6 * t * t + 4) / 6; o4[2] = (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6; o4[3] = t * t * t / 6; };
         let crispLab = -9; // 最近一次 crisp() 取到的标签（松散国家的软层要知道这一像素归谁）
         function crisp(t, gx, gy) {
+            if (surveyed) {
+                const at = Math.floor(gy) * W + ((Math.floor(gx) % W + W) % W);
+                if (elev[at] <= 0 || Hy.lake[at]) {
+                    const f = P.surveyedAnchor(gx,gy);
+                    if (f >= 0) { crispLab=t.lab[f]; for(let j=0;j<3;j++) acc[j]=t.arr[3*f+j]; return acc; }
+                }
+            }
             const fx = gx - 0.5, fy = Math.min(H - 1.001, Math.max(0, gy - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), L = t.lab, A = t.arr;
             bspW(fx - x0, wx4);
             bspW(fy - y0, wy4);
@@ -2094,14 +2104,21 @@
                         e = (elevD[r0 + xi] * (1 - tx) + elevD[r0 + xj] * tx) * (1 - ty) + (elevD[r1 + xi] * (1 - tx) + elevD[r1 + xj] * tx) * ty;
                         lv = (LV[r0 + xi] * (1 - tx) + LV[r0 + xj] * tx) * (1 - ty) + (LV[r1 + xi] * (1 - tx) + LV[r1 + xj] * tx) * ty;
                     }
+                    if (P.surveyedRelief && !edit && s < 1.5) {
+                        const blend = Math.min(1, 1.5 - s);
+                        e += (P.surveyedRelief(gx, gy) - e) * blend;
+                    }
                     const atShore = fastCoast && (Math.abs(fastCoast[r0 + xi]) < 1 || Math.abs(fastCoast[r0 + xj]) < 1
                       || Math.abs(fastCoast[r1 + xi]) < 1 || Math.abs(fastCoast[r1 + xj]) < 1);
-                    let cv = octs || atShore ? G.Noise.coastSurface(marine, W, H, gx, gy, true) : e; // 海陆判断
+                    let cv = surveyed || octs || atShore ? G.Noise.coastSurface(marine, W, H, gx, gy, true) : e; // 海陆判断
                     const o = py * w + px;
                     // 校准高度图的海拔零线直接给出水岸；有水文湖面的世界使用相对湖面。
                     const physicalLake = physicalLakes && (physicalLakes[o] = inputLakeAt(inputLakeField, gx, gy) ? 1 : 0);
                     let lkv = 100, Lp = 0, nearLk = false, lkw = 0, signedShore = false;
-                    if (LR && !physicalLake) {
+                    if (P.surveyedLake && !edit) {
+                        lkv = -P.surveyedLake(gx, gy);
+                        if (lkv < 0) cv = Math.max(.5, cv);
+                    } else if (LR && !physicalLake) {
                         const q = lakeAt(LR, gx, gy, octs > 0 || !!fastCoast, water?.lakeNear, water?.lakeLv, edit || authoredLakes ? elev : null, water?.lake, drawnShore, outline);
                         lkv = q[0];
                         Lp = q[1];
@@ -2165,7 +2182,7 @@
                         cs[o] = k[2];
                     }
                     eb[o] = e;
-                    lb[o] = physicalLake ? 0 : LR ? Math.max(0, Math.min(1, 0.5 - lkv / 200)) : lv > 0.02 ? lv : 0;
+                    lb[o] = P.surveyedLake && !edit ? Math.max(0,Math.min(1,.5-lkv/200)) : physicalLake ? 0 : LR ? Math.max(0, Math.min(1, 0.5 - lkv / 200)) : lv > 0.02 ? lv : 0;
                 }
             }
             if (firstFrame && !terrainBand) {
@@ -2428,10 +2445,9 @@
                         }
                         if (aux.frost) {
                             const fr = bilinR(frostField, gx, rpW, W);
-                            if (fr > 0.3 && (Math.floor(gxr / s) + Ys + 2 * pad) % (fr > 1.4 ? 4 : 7) === 0) {
-                                r = r * 0.6 + 48;
-                                g = g * 0.6 + 44;
-                                b = b * 0.6 + 64;
+                            if (fr > .05) {
+                                const tint = Math.min(1,fr/2) * .27;
+                                r += (111-r)*tint; g += (123-g)*tint; b += (155-b)*tint;
                             }
                         }
                         if (humEnabled) { // 人文叠图：不透明度越高，底图越褶成暖灰（山体明暗保留），人文颜色越浓；拉满即灰度底图上的人文图
@@ -2594,7 +2610,7 @@
                             v = cs[py * w + px];
                         else {
                             const gx = x0 + (px + 0.5) * s;
-                            if (octs)
+                            if (surveyed || octs)
                                 v = G.Noise.coastSurface(marine, W, H, gx, gy, true);
                             else {
                                 let sx = gx - 0.5;
@@ -2995,6 +3011,7 @@
         // 与 render 相同的带细节起伏的地表高程（城市图等高线用，保证与晕渲一致）
         function sampleElev(gx, gy, s, detail) {
             G.Noise.setCoastVersion(coastV);
+            if (P.surveyedRelief) return P.surveyedRelief(gx, gy);
             if (faithful)
                 return G.Noise.terrainSurface(elevD, W, H, gx, gy);
             let cv = G.Noise.coastSurface(marineElev, W, H, gx, gy, true);

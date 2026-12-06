@@ -432,6 +432,15 @@
         { cap: 1.3, reach: 1.1, over: 0.75, coh: 0.004, split: 0.6, frag: 0.8, att: 1.1, wild: 1.1, kin: 1.45, imp: 0.8 }, // 前近代：诸侯整合，近代国家成形，几个大国称雄
         { cap: 1.4, reach: 1.15, over: 0.7, coh: 0.004, split: 0.6, frag: 0.8, att: 1.1, wild: 1.1, kin: 1.45, imp: 0.8 }];
     const eraOf = cs => ERA[cs <= 2 ? 4 : Math.min(8, cs)]; // 酋邦、部落联盟沿用王国时代的常数
+    // 1.6.5：时代气质拉开差距（参照地球史：秦汉、罗马、孔雀式的古典大一统 ↔ 中世纪的封建割据 ↔ 近代早期的大国兼并），
+    // 古典与近代更容易出现横跨一方的大国，封建时代更碎、更容易裂成诸侯；地图上一眼能看出“合”与“分”的年代
+    const ERA2 = [null, null, null,
+        { cap: 0.3, reach: 0.75, over: 1.6, coh: 0, split: 1, frag: 1, att: 0.85, wild: 1.6, kin: 0.9, imp: 0 },
+        { cap: 1, reach: 1, over: 1, coh: 0, split: 1, frag: 1, att: 1.05, wild: 1.35, kin: 1.4, imp: 0 },
+        { cap: 2.5, reach: 1.55, over: 0.38, coh: 0.006, split: 0.35, frag: 0.7, att: 1.35, wild: 1.1, kin: 1.35, imp: 1 },
+        { cap: 0.55, reach: 0.72, over: 1.8, coh: -0.007, split: 1.8, frag: 1.65, att: 0.85, wild: 0.95, kin: 1.0, imp: 0.45 },
+        { cap: 1.7, reach: 1.3, over: 0.6, coh: 0.005, split: 0.45, frag: 0.75, att: 1.2, wild: 1.15, kin: 1.65, imp: 0.85 },
+        { cap: 1.9, reach: 1.35, over: 0.55, coh: 0.006, split: 0.4, frag: 0.7, att: 1.2, wild: 1.15, kin: 1.7, imp: 0.85 }];
     const REBEL_HOLD = 20, REBEL_MAX = 40; // 起义军据地二十年可割据成国；四十年仍无结果必散
     // 起义要有可反抗的朝廷：编户、赋役、官府。部落联盟、游牧部族、酋邦没有这些，诸部不满只是离散，不成“起义”；
     // 城邦一城一国、民众就在城下，多是僭主政变而少有民变；王国开始编户征役，古典帝国与封建王朝才是民变频发的年代。
@@ -444,6 +453,8 @@
     function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
     function run(h, R, D, C, opt) {
         const { NN, E, Y } = D, nR = R.nR, rnd = mulberry32((h.seed | 0) + 7777);
+        const v2 = h.histV >= 2, ERA_T = v2 ? ERA2 : ERA;
+        const eraOf = cs => ERA_T[cs <= 2 ? 4 : Math.min(8, cs)];
         const scale = clamp(nR / 1400, 0.6, 3);
         const targetCountries = opt.targetCountries;
         if (!Number.isInteger(targetCountries) || targetCountries < 1)
@@ -507,6 +518,23 @@
         const rndMandate = mulberry32((h.seed | 0) + 60607), rndX = mulberry32((h.seed | 0) + 70717); // rndX：飞地与小岛
         const drawMandate = () => { const u = Math.max(1e-9, rndMandate()), v = rndMandate(), g = Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v); return clamp(165 * Math.exp(0.42 * g), 45, 430); };
         const dynWear = (q, age) => { const M = q.mandate || 165, x = (age - 0.5 * M) / (0.5 * M); return x > 0 ? 0.2 * x : 0; }; // 过了天命的一半，每十年的损耗线性增大；到天命之年约每十年 -0.2
+        const economyPrior = 0.65 + 1.4 * nomadShare;
+        const forestCommunity = r => R.woodland[r] * (1 - 0.3 * Math.min(1, R.riverCells[r] * 4));
+        // A herding confederation depends on both people and the land they range over.
+        function frontierGovernment(regions, stages) {
+            let population = 0, land = 0, populatedPasture = 0, grazingLand = 0, forestLand = 0, stage = 0;
+            for (const r of regions) {
+                const w = R.weight[r], a = R.area[r];
+                population += w;
+                land += a;
+                populatedPasture += w * R.pasture[r];
+                grazingLand += a * R.pasture[r];
+                forestLand += a * forestCommunity(r);
+                stage = Math.max(stage, stages[r]);
+            }
+            const pasture = 0.55 * grazingLand / land + 0.45 * (population ? populatedPasture / population : grazingLand / land);
+            return pasture >= 0.43 ? 'nomadic' : forestLand / land > 0.45 || stage >= 2 ? 'tribal' : 'primitive';
+        }
         const pastureFit0 = r => clamp((R.pasture[r] - 0.3) / 0.5, 0, 1);
         const nomadAt = (q, y) => !!q.nomad && !(q.settled !== undefined && (y === undefined || y >= q.settled));
         // 松散政体（部落联盟、游牧部族、落后诸部）：looseUntil 起出现城邑、诸部归一，成为有都城的国家（同一政权，国统延续）
@@ -674,6 +702,21 @@
         for (let r = 1; r <= nR; r++)
             if (isNW(r) && R.coast[r] && R.weight[r] > 0)
                 nwCoast.push(r);
+        // 新大陆航线：现世海运网里连接旧大陆与新大陆的跨洋航线（ow 旧大陆端港区块、nw 新大陆端港区块、km 实际航程）
+        let nwLanes = null;
+        const nwLaneHeads = () => {
+            if (nwLanes)
+                return nwLanes;
+            nwLanes = [];
+            for (const ln of h.seaLanes || []) {
+                const a = C.cities[ln.sa], b = C.cities[ln.sb];
+                if (!a?.r || !b?.r || isNW(a.r) === isNW(b.r))
+                    continue;
+                const na = isNW(a.r);
+                nwLanes.push({ ow: na ? b.r : a.r, nw: na ? a.r : b.r, km: ln.km > 0 ? ln.km : kmBetween(a.r, b.r) });
+            }
+            return nwLanes;
+        };
         // 新大陆：大片土地到现在仍是无主的部族之地（现在的地图上只注部族名），本土政权少而晚——到近代也不过十个上下，越近现在越多；
         // 它们不占开局所选的国家名额（名额留给旧大陆），扩张也有限度；殖民者只能从殖民据点一步步向内陆推进
         let nwHab = 0;
@@ -703,7 +746,7 @@
                 const lc = R.landComp[b], cb = q.colBase && q.colBase.get(lc);
                 if (cb === undefined)
                     return true;
-                return kmBetween(cb, b) > 140 + (sg[q.cap] >= 8 ? 2.6 : 1.1) * (y - q.colSince.get(lc));
+                return kmBetween(cb, b) > 140 + (sg[q.cap] >= 8 || (D.STEAM >= 0 && D.ideaA[D.STEAM * NN + q.cap] <= y) ? 2.6 : 1.1) * (y - q.colSince.get(lc));
             }
             return kmBetween(q.cap, b) > 220 + 1.2 * (y - q.born);
         };
@@ -1445,6 +1488,11 @@
                         const rc = rulingCultureAt(P[p], y);
                         if (rc !== cult[r] && civilized(rc) && !(rc <= -2 && ancientFallen.has(-2 - rc))) { // 被异族长期统治，慢慢同化
                             let pr = isNW(r) && (!isNW(P[p].cap) || P[p].colonialFrom !== undefined) ? 0.07 : 0.009 * clamp((y - linOwnSince[r] - 100) / 300, 0, 1) * (sg[r] >= 5 ? 1.4 : 1);
+                            if (v2 && pr > 0 && !isNW(r)) {
+                                // 1.6.5 文化入侵更显著：长期统治（六十年起）开始同化；统治者更开化、或身为帝国、首都文化强势时同化更快（希腊化、汉化、阿拉伯化、拉丁化式的文化圈扩张）
+                                const lead = Math.max(0, sg[P[p].cap] - sg[r]), em = imperial.has(p) ? 1.5 : 1;
+                                pr = 0.016 * clamp((y - linOwnSince[r] - 60) / 240, 0, 1) * (sg[r] >= 5 ? 1.3 : 1) * (1 + 0.45 * lead) * em;
+                            }
                             pr *= G.HumanRules.multiplier(influenceAt(P[p].cap).assimilation) / G.HumanRules.multiplier(influenceAt(r).culturalResistance);
                             if (rc === fin)
                                 pr *= 1 + 3 * gf;
@@ -1529,7 +1577,7 @@
                 if (p >= 0) {
                     const sr = P[p].theoRel !== undefined ? P[p].theoRel : rel[P[p].cap];
                     if (sr >= 0) {
-                        let pr = (P[p].theo !== undefined ? 1.8 : 1) * (SPREAD_S[relSpreadOf(sr)] || 1) * ethnicMul(sr, r) * (isNW(r) && (!isNW(P[p].cap) || P[p].colonialFrom !== undefined) ? 0.15 : 0.04 * clamp((y - linOwnSince[r]) / 200, 0.25, 1) * (cur === -1 ? 2.5 : 1));
+                        let pr = (P[p].theo !== undefined ? 1.8 : 1) * (SPREAD_S[relSpreadOf(sr)] || 1) * ethnicMul(sr, r) * (isNW(r) && (!isNW(P[p].cap) || P[p].colonialFrom !== undefined) ? 0.15 : (v2 ? (imperial.has(p) ? 0.085 : 0.065) * clamp((y - linOwnSince[r]) / 150, 0.3, 1) : 0.04 * clamp((y - linOwnSince[r]) / 200, 0.25, 1)) * (cur === -1 ? 2.5 : 1)); // 1.6.5 国教随征服推行得更快：宗教版图跟着帝国的疆界走
                         pr *= G.HumanRules.multiplier(influenceAt(P[p].cap).religiousSpread) / resistance;
                         if (sr === rf)
                             pr *= 1 + 3 * gf;
@@ -1720,7 +1768,11 @@
                     Q.leftSteppe = true;
                 } // 草原之外建立的国家：生来就是定居王朝（用当地文明的称号）
                 else
-                    Q.nomad = pa >= 0.45 ? u < (past ? 0.88 : 0.3) : pa >= 0.3 && u < (past ? 0.5 : 0.04);
+                    Q.nomad = u < Math.min(0.94, clamp((pa - 0.20) / 0.53, 0, 1) * (past ? 0.94 : 0.80) * economyPrior);
+                if (!Q.nomad && forestCommunity(cap) > 0.40 && stageAt(cap, y) <= 4 && bigCity(cap, y) < 0) {
+                    const chance = (forestCommunity(cap) - 0.34) * economyPrior;
+                    if (u > 1 - chance) Q.loose = 'tribal';
+                }
             }
             for (const pa of P[id].parents)
                 if (P[pa.id])
@@ -2089,8 +2141,60 @@
         // 古典帝国至多约抵八到十个寻常国家，近代大国二十来个；所选国家越多、世界越分裂，大国的绝对上限随之收紧。另有一道按全世界可居土地计的上限
         const ADM_KM_K = 0.5, ADM_RPC = [0, 0, 2, 3, 5, 10, 7, 20, 26], ADM_SHARE = [0, 0, 0.02, 0.025, 0.04, 0.065, 0.045, 0.1, 0.14];
         const admShareK = clamp(Math.pow(80 / targetCountries, 0.35), 0.75, 1.6);
+        // 1.6.5 治国之能：每个政权各有一份长期的组织能力（对数正态，少数政权远胜常人），官僚传统与帝国名分再加一层。
+        // 同样的时代与地理里，于是有横跨一方的大国，也有许多守着一两省的小国——参照地球上大国与小邦并存的规模分布
+        const craftOf = q => {
+            if (q.craft === undefined) {
+                const r1 = mulberry32((h.seed | 0) ^ Math.imul(q.id + 1, 0x9e3779b1)), u = Math.max(1e-9, r1()), v = r1();
+                q.craft = clamp(Math.exp(0.7 * Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v)), 0.4, 3.5);
+            }
+            return q.craft;
+        };
         const IMP_SEP = 1250 * geographicScale; // 帝国的都城彼此相距（太近的两强只能争霸，不能并立）
         const imperial = new Map(), impLog = []; // p → { since, life, kind: 'classical' | 'reunify', n, peak }
+        const partitions = [], bids = new Map();
+        const bidRoll = mulberry32((h.seed | 0) + 90247);
+        function reunionStep(y) {
+            for (let i = partitions.length - 1; i >= 0; i--) {
+                const part = partitions[i];
+                if (y < part.from + 30) continue;
+                const expired = y >= part.from + 520;
+                if (!part.bid && !expired && worldEra(y) < 6 && sg[part.seat] < 6) continue;
+                const shares = new Map();
+                for (const r of part.land) {
+                    const ruler = owner[r];
+                    if (ruler >= 0) shares.set(ruler, 1 + (shares.get(ruler) || 0));
+                }
+                if (part.bid) {
+                    const bid = part.bid, q = P[bid.p], n = shares.get(bid.p) || 0;
+                    const done = q.died === null && q.liege < 0 &&
+                        n >= Math.max(bid.initial + 2, Math.ceil(.68 * part.land.size));
+                    if (!done && q.died === null && q.liege < 0 && n && !expired && y < bid.year + 280) continue;
+                    bids.delete(bid.p);
+                    ev(y, done ? 'reunionWon' : 'reunionFailed', { p: bid.p, q: part.realm, r: part.seat,
+                        regions: [...part.land].filter(r => owner[r] === bid.p), n, target: part.land.size });
+                    if (done && !imperial.has(bid.p) && n >= EMPN) {
+                        imperial.set(bid.p, { since: y, life: 210 + 180 * bidRoll(), kind: 'reunify', n: q.n, peak: q.n, shown: true });
+                    }
+                    partitions.splice(i, 1);
+                } else if (expired) {
+                    partitions.splice(i, 1);
+                } else {
+                    let best = -1, power = 0;
+                    for (const [p, n] of shares) {
+                        const q = P[p];
+                        if (q.rebel || q.died !== null || q.liege >= 0 || !part.heirs.has(p) || bids.has(p) ||
+                            n < 2 || n > .64 * part.land.size || q.coh < .37) continue;
+                        const score = n * (.5 + q.coh) * (.8 + .2 * craftOf(q)) * (.7 + .6 * bidRoll());
+                        if (score > power) { best = p; power = score; }
+                    }
+                    if (best < 0 || bidRoll() > .18 + .16 * P[best].coh) continue;
+                    part.bid = { p: best, year: y, initial: shares.get(best) };
+                    bids.set(best, part);
+                    ev(y, 'reunionBid', { p: best, q: part.realm, r: P[best].cap, n: shares.get(best), target: part.land.size });
+                }
+            }
+        }
         const rndImp = mulberry32((h.seed | 0) + 60607);
         const impB = p => { const I = imperial.get(p); return !I ? 0 : I.kind === 'reunify' ? 0.85 : 1; }; // 帝国之势
         function imperialStep(y, alivePs, pw, cs, modP) {
@@ -2349,10 +2453,12 @@
         const recordPop = y => { const j = pIdx(y); for (let r = 1; r <= nR; r++)
             popRec[r * nTp + j] = human.total(r); };
         const recPopAt = (r, y) => popRec[r * nTp + pIdx(y)];
+        // Sparse tribal leagues can emerge before the first city-state.
         for (let y = 0; y < ys; y += TICK) {
             stepStage(y);
             stepHuman(y);
             stepCR(y, 0);
+            if (y > 0 && y % 30 === 0) formLoose(y, false);
             flushShocks(y);
             recordPop(y);
             if (y % 100 === 0)
@@ -2770,6 +2876,11 @@
                     const X = eraOf(cs[p]);
                     reach[p] *= X.reach;
                     cap[p] *= X.cap;
+                    if (v2) { // 1.6.5：治国之能也决定规模上限与投送距离——善治之国能守住更大的疆土
+                        const k = craftOf(q);
+                        cap[p] *= k;
+                        reach[p] *= Math.sqrt(k);
+                    }
                 }
                 if (q.horde !== undefined) {
                     pw[p] *= 1.8;
@@ -2873,8 +2984,9 @@
                     q.admFill = 0;
                     if (q.rebel || looseAt(q, y) || !(admLoad[p] > 0))
                         continue;
-                    const share = ADM_SHARE[clamp(cs[p], 2, 8)] * admShareK * (q.horde !== undefined || ptype[p] === 'pastoral' ? 1.6 : 1) * (polStyle(q) === 'bureaucratic' ? 1.15 : 1) * (1 + 0.05 * Math.min(4, adm[p]));
-                    const k = clamp(cs[p], 2, 8), admCap = Math.max(regionsPerCountry * 0.85, Math.min(cap[p], habN * share, ADM_RPC[k] * regionsPerCountry * share / (ADM_SHARE[k] * admShareK))), fill = admLoad[p] / admCap;
+                    const share = ADM_SHARE[clamp(cs[p], 2, 8)] * admShareK * (q.horde !== undefined || ptype[p] === 'pastoral' ? 1.6 : 1) * (polStyle(q) === 'bureaucratic' ? 1.15 : 1) * (1 + 0.05 * Math.min(4, adm[p]))
+                        * (v2 ? craftOf(q) * (imperial.has(p) ? 1.35 : 1) * (polStyle(q) === 'bureaucratic' ? 1.15 : 1) : 1);
+                    const k = clamp(cs[p], 2, 8), admCap = Math.max(regionsPerCountry * 0.85, Math.min(cap[p], habN * share, ADM_RPC[k] * regionsPerCountry * share * (bids.has(p) ? 1.22 : 1) / (ADM_SHARE[k] * admShareK))), fill = admLoad[p] / admCap;
                     q.admFill = fill;
                     cap[p] = Math.min(cap[p], Math.max(1, admCap * q.n / admLoad[p])); // 折回区块数：同样的容量，疆域越狭长、越分散，能管的区块越少
                     if (fill > 1)
@@ -3061,6 +3173,8 @@
                     } // 军事思潮的差距：有优势，但不决定胜负
                     if (q >= 0 && P[q].theo !== undefined && rel[capOf[p]] >= 0 && rel[capOf[p]] === rel[P[q].cap] && !P[p].rebel)
                         att *= 0.4; // 同信仰的国家不愿攻打本教的教国
+                    const bid = bids.get(p);
+                    if (bid) att *= bid.land.has(b) ? 1.85 + .4 * P[p].coh : .68;
                     if (P[p].claimLin >= 0 && coreLin[b] === P[p].claimLin && y < P[p].claimUntil)
                         att *= 1.5; // 法统宣称
                     if (coreLin[b] === P[p].lin)
@@ -3706,6 +3820,7 @@
                 fortPopulation[r] = human.total(r);
             fortManager.step({ year: y, owner, population: fortPopulation, food: lastFood, allowBuild: false, refreshOnly: true });
             military.endTick();
+            if (partitions.length) reunionStep(y);
             flushShocks(y);
             recordPop(y);
             trackPolityPop(y);
@@ -3718,7 +3833,7 @@
         //            前近代农耕国家直辖的草原诸部容易叛离，多半只能册封为藩 ----------
         function steppeKid(c, y, parentNomad) {
             const Q = P[c];
-            if (typeOfCult(Q.civ) !== 'pastoral' && !parentNomad)
+            if (typeOfCult(Q.civ) !== 'pastoral' && !parentNomad && R.pasture[Q.cap] < 0.45)
                 return;
             let sw = 0, aw = 0, best = -1, bp = -1;
             for (let r = 1; r <= nR; r++)
@@ -3985,28 +4100,23 @@
                         continue;
                     }
                 } // 游牧政权的王庭逐水草而居，不必定都城邑
-                // 2. 游牧政权入主农耕之地：人口多半已在定居地区，迁都最大的农耕城市，改行定居王朝
-                //    判定看土地而不看文化：游牧部族迁入农耕区、森林后，那里的文化虽随之改变，但已不是草原——
-                //    都城离开草原，或人口过半住在草原之外，就定居下来、改行封建王朝，不再称汗国
+                // 农耕腹地、人口和能承担行政的城邑共同推动定居。草原上的一座贸易城也能服务游牧王庭。
                 if (ptype[p] === 'pastoral' && q.settled === undefined) {
-                    let offW = 0, allW = 0, best = -1, bp = 0;
+                    let farmPeople = 0, people = 0, rangeArea = 0, landArea = 0, best = -1, biggest = 0;
                     for (const r of own) {
-                        const w = R.weight[r] + 1e-6;
-                        allW += w;
-                        if (R.pasture[r] < 0.35) {
-                            offW += w;
-                            if (sg[r] >= 3) {
-                                const v = regionPop(r, y);
-                                if (v > bp) {
-                                    bp = v;
-                                    best = r;
-                                }
-                            }
-                        }
+                        const a = R.area[r], residents = human.total(r);
+                        people += residents;
+                        landArea += a;
+                        rangeArea += a * R.pasture[r];
+                        if (R.pot[r] < 0.30 || R.pasture[r] >= 0.40 || sg[r] < 3) continue;
+                        farmPeople += residents;
+                        const urban = regionPop(r, y);
+                        if (urban > biggest) { biggest = urban; best = r; }
                     }
-                    const capOff = R.pasture[q.cap] < 0.3;
-                    if ((capOff || (offW > 0.5 * allW && best >= 0)) && rnd() < (capOff ? 0.5 : 0.3)) {
-                        const at = capOff ? q.cap : best;
+                    const cultivatedMajority = people > 0 && farmPeople / people > 0.55;
+                    const grazingShare = landArea ? rangeArea / landArea : 0;
+                    if (best >= 0 && cultivatedMajority && rnd() < (grazingShare < 0.32 ? 0.45 : 0.16)) {
+                        const at = best;
                         q.settled = y;
                         q.settledCiv = settleCivOf(at, q.civ);
                         if (q.settledCiv !== q.civ && q.settledCiv === cult[at])
@@ -4426,6 +4536,10 @@
                     steppeKid(c, y, nomadAt(q, y)); // 分出去的一方若多半是草原牧地：退回草原，复归游牧
             if (owner[q.cap] !== p && q.n > 0)
                 moveCapital(p, y, 'split');
+            if (kids.length && q.peakN >= EMPN && own.length >= Math.max(6, Math.ceil(EMPN * .6)) &&
+                lost.length >= own.length * .25 && sg[q.cap] >= 5 && !partitions.some(v => v.realm === p)) {
+                partitions.push({ realm: p, seat: seeds[0], from: y, heirs: new Set([p, ...kids]), land: new Set(own) });
+            }
             return { kids };
         }
         function crisis(p, y, capP, foreignFrac) {
@@ -4543,36 +4657,146 @@
         function colonize(y, alivePs, cs) {
             if (!nwCoast.length)
                 return;
-            const coastal = new Uint8Array(P.length);
+            const coastRegs = new Map();
             for (let r = 1; r <= nR; r++) {
                 const p = owner[r];
-                if (p >= 0 && R.coast[r] && !isNW(r))
-                    coastal[p] = 1;
+                if (p >= 0 && R.coast[r] && !isNW(r)) {
+                    let arr = coastRegs.get(p);
+                    if (!arr)
+                        coastRegs.set(p, arr = []);
+                    arr.push(r);
+                }
             }
-            // 只有接纳了“远洋航海”思潮的旧大陆沿海国家，才能远渡重洋
-            const navOk = p => D.NAV >= 0 && D.ideaA[D.NAV * NN + P[p].cap] <= y;
-            const can = alivePs.filter(p => P[p].died === null && !P[p].rebel && navOk(p) && coastal[p] && !isNW(P[p].cap) && P[p].n >= 3);
+            // 科技决定跨洋能力与殖民先后：只有掌握“远洋航海”思潮的旧大陆沿海国家才能远渡重洋，
+            // 越早掌握远洋航海、具备海洋传统或率先进入蒸汽时代的国家，跨洋航程越远、越先抵达并殖民新大陆。
+            const navYearOf = p => {
+                if (D.NAV < 0)
+                    return INF;
+                let best = D.ideaA[D.NAV * NN + P[p].cap];
+                const regs = coastRegs.get(p);
+                if (regs)
+                    for (const r of regs) {
+                        const t = D.ideaA[D.NAV * NN + r];
+                        if (t < best)
+                            best = t;
+                    }
+                return best;
+            };
+            const hasSteamOf = p => {
+                if (cs[p] >= 8)
+                    return true;
+                if (D.STEAM < 0)
+                    return false;
+                if (D.ideaA[D.STEAM * NN + P[p].cap] <= y)
+                    return true;
+                const regs = coastRegs.get(p);
+                if (regs)
+                    for (const r of regs)
+                        if (D.ideaA[D.STEAM * NN + r] <= y)
+                            return true;
+                return false;
+            };
+            const info = new Map();
+            const can = [];
+            for (const p of alivePs) {
+                const q = P[p];
+                if (q.died !== null || q.rebel || isNW(q.cap) || q.n < 3)
+                    continue;
+                const regs = coastRegs.get(p);
+                if (!regs || !regs.length)
+                    continue;
+                const navY = navYearOf(p);
+                if (!(navY <= y))
+                    continue;
+                const steam = hasSteamOf(p);
+                const maritime = typeOfCult(q.civ) === 'maritime';
+                // 随掌握远洋航海后的经验积累与蒸汽动力提升跨洋航程
+                const sailRange = (3200 + Math.min(3600, Math.max(0, y - navY) * 24)) * (maritime ? 1.25 : 1);
+                const reach = steam ? Math.max(sailRange, 11500) : sailRange;
+                let minKm = Infinity;
+                for (const a of regs)
+                    for (const b of nwCoast) {
+                        const d = kmBetween(a, b);
+                        if (d < minKm)
+                            minKm = d;
+                    }
+                // 新大陆航线：本国揧有跨洋航线的旧大陆端港，船队顺着这条航道去（航程按实际航路计），并在航线的新大陆一端登陆
+                let laneKm = Infinity;
+                const laneNW = [];
+                for (const ln of nwLaneHeads())
+                    if (owner[ln.ow] === p) {
+                        laneNW.push(ln.nw);
+                        if (ln.km < laneKm)
+                            laneKm = ln.km;
+                    }
+                const hasLane = laneNW.length > 0;
+                // 没有航线时只能估直线距离；真实航路要绕开半岛、顺风顺流，按 1.3 倍计
+                const seaKm = hasLane ? Math.min(laneKm, minKm * 1.3) : minKm * 1.3;
+                // 跨洋能力须足以到达新大陆海岸（若海洋极宽，掌握远洋航海 180 年后或蒸汽时代后也可远征）
+                if (seaKm > reach && !steam && y - navY < 180)
+                    continue;
+                // 科技领先度（越小越优先）：越早习得远洋航海、越早进入蒸汽/高阶段、越具海洋传统、揧有新大陆航线端港，越先开启殖民
+                const techLead = navY - (steam ? 140 : 0) - (maritime ? 40 : 0) - (hasLane ? 60 : 0) - Math.max(0, cs[p] - 7) * 45;
+                info.set(p, { regs, navY, steam, maritime, reach, minKm: seaKm, techLead, laneNW });
+                can.push(p);
+            }
             if (!can.length)
                 return;
-            can.sort((a, b) => (P[b].colBase ? 1 : 0) - (P[a].colBase ? 1 : 0) || P[b].n - P[a].n || a - b);
-            can.length = Math.min(can.length, 4 + Math.round(NW_MAX / 2)); // 远渡重洋的只是少数几个海上强国
+            can.sort((a, b) => {
+                const ia = info.get(a), ib = info.get(b);
+                if (Math.abs(ia.techLead - ib.techLead) > 20)
+                    return ia.techLead - ib.techLead;
+                if (Math.abs(ia.minKm - ib.minKm) > 350)
+                    return ia.minKm - ib.minKm;
+                return (P[b].colBase ? 1 : 0) - (P[a].colBase ? 1 : 0) || P[b].n - P[a].n || a - b;
+            });
+            can.length = Math.min(can.length, 4 + Math.round(NW_MAX / 2)); // 远渡重洋的只是少数几个航海科技领先的强国
             if (colonialAge === null) {
                 colonialAge = y;
                 ev(y, 'discovery', { p: can[0], r: P[can[0]].cap });
             }
             for (const p of can) {
-                const q = P[p];
-                if (rndK() > 0.16 * q.coh)
+                const q = P[p], meta = info.get(p);
+                const prob = (meta.steam ? 0.24 : 0.16) * (meta.maritime ? 1.2 : 1) * q.coh;
+                if (rndK() > prob)
                     continue;
-                // 选登陆点：新大陆沿岸，无主或本地政权弱小处；靠近自己已有的殖民地更可能
+                // 选登陆点：优先选择己方跨洋航程可及、距离更近的新大陆沿岸，无主或本地政权弱小处；靠近已有据点更可能
                 let tot = 0;
-                const w = nwCoast.map(r => { const o = owner[r]; if (o === p)
-                    return 0; let v = 0.2 + R.hab[r]; if (o >= 0) {
-                    if (!isNW(P[o].cap) || cs[o] >= 6)
+                const w = nwCoast.map(r => {
+                    const o = owner[r];
+                    if (o === p)
                         return 0;
-                    v *= 0.35;
-                } if (q.colBase && q.colBase.has(R.landComp[r]))
-                    v *= 2.5; tot += v; return v; });
+                    let v = 0.2 + R.hab[r];
+                    if (o >= 0) {
+                        if (!isNW(P[o].cap) || cs[o] >= 6)
+                            return 0;
+                        v *= 0.35;
+                    }
+                    let d = Infinity;
+                    for (const a of meta.regs) {
+                        const dd = kmBetween(a, r);
+                        if (dd < d)
+                            d = dd;
+                    }
+                    if (d > meta.reach)
+                        v *= meta.steam ? 0.45 : 0.08;
+                    v /= 0.65 + d / Math.max(1200, meta.reach);
+                    // 航线的新大陆端港附近最容易登陆
+                    if (meta.laneNW.length) {
+                        let dl = Infinity;
+                        for (const n of meta.laneNW) {
+                            const dd = kmBetween(n, r);
+                            if (dd < dl)
+                                dl = dd;
+                        }
+                        if (dl < 900)
+                            v *= 3 - 2 * dl / 900;
+                    }
+                    if (q.colBase && q.colBase.has(R.landComp[r]))
+                        v *= 2.5;
+                    tot += v;
+                    return v;
+                });
                 if (!tot)
                     continue;
                 let pick = rndK() * tot, b = 0;
@@ -5155,7 +5379,8 @@
                 frontierBreakaway(y, Math.ceil(-fgap * (lastTick ? 1 : 0.35)));
             if (gap < -0.5) {
                 let quota = Math.ceil(-gap * (lastTick ? 1 : 0.35));
-                const key = q => q.n * (1.3 - q.coh) * (0.6 + (q.rugNow || 0.5)); // 先裂山地与人心离散的大国；称雄一方的大国排在最后
+                const key = h.histV >= 2 ? q => Math.sqrt(q.n) * Math.pow(1.3 - q.coh, 2) * (0.6 + (q.rugNow || 0.5)) / (q.craft || 1) // 1.6.5：先裂人心离散、治理薄弱的国家，治理得好的大国不因“国家数不够”被拆
+                    : q => q.n * (1.3 - q.coh) * (0.6 + (q.rugNow || 0.5)); // 先裂山地与人心离散的大国；称雄一方的大国排在最后
                 const big = P.filter(q => live(q.id) && !faded(q) && q.liege < 0 && q.n >= Math.max(6, 1.8 * regionsPerCountry)).sort((a, b) => (imperial.has(a.id) ? 1 : 0) - (imperial.has(b.id) ? 1 : 0) || key(b) - key(a) || a.id - b.id);
                 for (const q of big) {
                     if (quota <= 0 || !splitSlots())
@@ -5190,7 +5415,7 @@
         // 当地诸部恢复自治，结成游牧部族或部落联盟（史书里的“失其边地、诸部自立”）。只取成片的边地，城邑与都城一带不动
         function frontierBreakaway(y, quota) {
             const live = p => p >= 0 && P[p].died === null && !P[p].rebel && P[p].n > 0;
-            const wild = r => !isNW(r) && habitable(r) && human.total(r) > 0 && (R.pasture[r] >= 0.45 || (R.frontier[r] >= 0.5 && !cityIn[r].some(i => alive(C.cities[i], y))));
+            const wild = r => !isNW(r) && habitable(r) && human.total(r) > 0 && (R.pasture[r] >= 0.45 || ((R.frontier[r] >= 0.5 || forestCommunity(r) > 0.53) && !cityIn[r].some(i => alive(C.cities[i], y))));
             const minN = Math.max(2, Math.round(looseSize / 2)), cand = [];
             for (const q of P) {
                 if (!live(q.id) || faded(q) || q.n < minN + 2 || imperial.has(q.id))
@@ -5228,14 +5453,7 @@
                 if (!civilized(civ))
                     continue;
                 releaseTribes(p, piece, y);
-                let pw0 = 0, ww = 0, st = 0;
-                for (const r of piece) {
-                    const w = R.weight[r] + 1e-6;
-                    pw0 += w * R.pasture[r];
-                    ww += w;
-                    st = Math.max(st, sg[r]);
-                }
-                const type = pw0 / ww >= 0.4 ? 'nomadic' : st >= 2 ? 'tribal' : 'primitive';
+                const type = frontierGovernment(piece, sg);
                 const id = newPolity(y, cap, [], civ), Q = P[id];
                 Q.loose = type;
                 Q.coh = 0.6;
@@ -5329,7 +5547,7 @@
         function formLoose(y, final) {
             const live = p => p >= 0 && P[p].died === null && !P[p].rebel && P[p].n > 0, rndL = final ? mulberry32((h.seed | 0) + 91019) : rndLoose;
             const cityNow = r => cityIn[r].some(i => alive(C.cities[i], y));
-            const ok = r => owner[r] < 0 && habitable(r) && human.total(r) > 0 && (final || (sg[r] < 3 ? Y[3 * NN + r] > y + 150 : !cityNow(r)));
+            const ok = r => owner[r] < 0 && habitable(r) && human.total(r) > 0 && (final || y >= D.settlementYear[r] + 40 || sg[r] >= 3) && (final || (sg[r] < 3 ? Y[3 * NN + r] > y + 150 : !cityNow(r)));
             const seen = new Uint8Array(nR + 1), comps = [];
             for (let r0 = 1; r0 <= nR; r0++) {
                 if (seen[r0] || !ok(r0))
@@ -5382,7 +5600,8 @@
                 let st = 0;
                 for (const r of g)
                     st = Math.max(st, sg[r]);
-                if (rndL() > (st >= 2 ? 0.3 : st === 1 ? 0.1 : 0.05))
+                const localEconomy = g.reduce((v, r) => v + Math.max(R.pasture[r], forestCommunity(r)), 0) / g.length;
+                if (rndL() > (st >= 2 ? 0.3 : st === 1 ? 0.1 : 0.05) + 0.28 * localEconomy * economyPrior)
                     continue; // 酋邦阶段的诸部很快结盟；仍以采集渔猎为生的散居部族要久得多
                 const nwG = g.filter(isNW).length * 2 > g.length, islG = g.every(isle); // 群岛上的诸部结成的联盟更大（跨岛酋邦），一岛一部的情形少
                 cand.push({ g, nw: nwG ? 1 : 0, score: st * 1e7 + folk, want: Math.max(1, Math.round(g.length / (looseSize * (islG ? 2.2 : 1)))) });
@@ -5419,7 +5638,7 @@
             const nwCap = nwCapAt(y);
             for (const c of cand) {
                 const g = c.g, inG = new Set(g);
-                let k, capSize = Infinity;
+                let k, capSize = y < ys ? 2 + Math.floor(3 * y / Math.max(1, ys)) : Infinity;
                 if (c.nw) {
                     k = Math.min(c.want, nwCap - nwN);
                     if (k <= 0)
@@ -5432,7 +5651,7 @@
                     if (slots <= 0)
                         continue;
                     looseShort -= Math.min(c.want, slots);
-                    k = Math.min(c.want, slots);
+                    k = Math.min(c.want, slots, y < ys ? 1 : Infinity);
                 }
                 // 分成 k 部：各以人烟最盛、彼此相距最远的地方为中心
                 const seeds = [bigRegion(g, y)];
@@ -5476,17 +5695,10 @@
                     if (piece.reduce((sum, r) => sum + human.total(r), 0) < 3000)
                         continue;
                     const cap = bigRegion(piece, y);
-                    let pw0 = 0, ww = 0, st = 0;
-                    for (const r of piece) {
-                        const w = R.weight[r] + 1e-6;
-                        pw0 += w * R.pasture[r];
-                        ww += w;
-                        st = Math.max(st, sg[r]);
-                    }
                     const civ = civilized(cult[cap]) ? cult[cap] : civNear(cap);
                     if (civ === -1 || !civilized(civ))
                         continue;
-                    const type = pw0 / ww >= 0.4 ? 'nomadic' : st >= 2 ? 'tribal' : 'primitive';
+                    const type = frontierGovernment(piece, sg);
                     const id = newPolity(y, cap, [], civ), Q = P[id];
                     Q.loose = type;
                     Q.coh = 0.6;
@@ -5573,7 +5785,11 @@
                     const c = bigCity(r, y);
                     if (c < 0)
                         continue;
-                    const v = popAt(c, y) * (r === q.cap ? 1.5 : 1);
+                    const population = popAt(c, y);
+                    // A small forest trading post can coexist with dispersed village government.
+                    if (forestCommunity(r) > 0.43 && R.pot[r] < 0.45 && sg[r] < 7 &&
+                        population < Math.max(1400, human.total(r) * 0.10)) continue;
+                    const v = population * (r === q.cap ? 1.5 : 1);
                     if (v > bp) {
                         bp = v;
                         best = r;
@@ -6222,7 +6438,7 @@
                     e.year = o.founded;
                     e.text = `${G.HistoryCities.reference(o.i)}建城（殖民地）`;
                 }
-            C.lanes = G.HistoryCities.shipping(h, D, C.cities);
+            C.lanes = G.HistoryCities.shipping(h, D, C.cities, R, colonialAge);
             // 首批殖民港口记入编年史（每个宗主国一条）
             const firstC = new Map();
             for (const o of colonial.cities) {
@@ -6232,6 +6448,18 @@
             }
             for (const o of firstC.values())
                 ev(o.founded, 'colonyCity', { p: o.metro, city: o.i, r: C.cities[o.i].r, port: o.port });
+            // 新大陆航线开通记入编年史：每座旧大陆港口第一次开出通往新大陆的跨洋航线时记一条
+            const nwCity = i => !!(C.cities[i]?.r && isNW(C.cities[i].r)), laneSeen = new Set();
+            for (const ln of C.lanes) {
+                if (ln.kind !== 'sea' || nwCity(ln.sa) === nwCity(ln.sb))
+                    continue;
+                const ow = nwCity(ln.sa) ? ln.sb : ln.sa, nw = ow === ln.sa ? ln.sb : ln.sa;
+                if (laneSeen.has(ow))
+                    continue;
+                laneSeen.add(ow);
+                const r = C.cities[ow].r;
+                ev(ln.year, 'nwLane', { p: ownerAtYear(r, ln.year), city: ow, city2: nw, r, km: Math.round(ln.km || 0) });
+            }
         }
         // ---------- 城市人口归入人口账本（在殖民地城市定下建城年份之后）：城市只是所在区块人口里住在城里的那一部分 ----------
         // 城市化的高低（发展阶段、首都、破城后的萧条、古城盛衰）沿用城市推演给出的城乡比；人口多寡则一律读区块的户口——
@@ -6421,7 +6649,9 @@
                 return g[2];
             if (g && g[3] === 'bureaucratic' && (g[2] === 'king' || g[2] === 'empire'))
                 return 'central';
-        } return cs >= 7 ? 'central' : cs === 6 ? 'feudal' : 'monarchy'; };
+            if (v2 && g && (g[2] === 'king' || g[2] === 'empire'))
+                return 'monarchy'; // 1.6.5：君主亲政、贵族辅政，既非郡县官僚也非分封
+        } return cs >= 7 && !v2 ? 'central' : cs >= 7 ? 'monarchy' : cs === 6 ? 'feudal' : 'monarchy'; };
         const REGW = { monarchy: '君主制', feudal: '封建', central: '集权', clan: '氏族', nomad: '游牧', theo: '神权' };
         const formLabelOf = (q, y) => {
             const g = regimeOf(q, y);
@@ -6655,9 +6885,20 @@
                     t = `古典秩序崩解：${nameAt(e.p, Math.max(P[e.p].born, y - 1))}${{ barbarian: '边地诸族大举内侵', plague: '大疫流行、户口锐减', warlord: '地方豪强拥兵自重、赋税不入中央' }[e.why] || '内外交困'}，大一统的帝国体制难以为继`;
                     major = true;
                     break;
+                case 'reunionBid':
+                    t = nameAt(e.p, y) + '以故国继承者自居，谋求重统一度分裂的' + nameAt(e.q, Math.min(y, P[e.q].died ?? y)) + '故地';
+                    major = true;
+                    break;
+                case 'reunionWon':
+                    t = nameAt(e.p, y) + '重建了故国的统治，已直接控制原有 ' + e.target + ' 个区块中的 ' + e.n + ' 个';
+                    major = true;
+                    break;
+                case 'reunionFailed':
+                    t = nameAt(e.p, Math.min(y, P[e.p].died ?? y)) + '的统一尝试告终，此时仍直接控制 ' + e.n + ' 个故国区块';
+                    break;
                 case 'imperium': {
                     const cn = (e.sc || []).map(c => cultName(c).replace(/文明$/, '')), sw = cn.length <= 2 ? cn.join('、') : cn.slice(0, 2).join('、') + '等';
-                    t = e.form === 'reunify' ? `${nameAt(e.p, y)}重整${sw}诸侯，再造一统，帝国复兴` : e.form === 'modern' ? `${nameAt(e.p, y)}整合诸侯、厉行集权，成为称雄一方的近代大国` : `${nameAt(e.p, y)}四出征伐、广置行省，崛起为雄踞一方的古典帝国`;
+                    t = e.form === 'reunify' ? `${nameAt(e.p, y)}重整${sw}诸侯，形成区域性强国` : e.form === 'modern' ? `${nameAt(e.p, y)}整合诸侯、厉行集权，成为称雄一方的近代大国` : `${nameAt(e.p, y)}四出征伐、广置行省，崛起为雄踞一方的古典帝国`;
                     major = true;
                     break;
                 }
@@ -6845,6 +7086,9 @@
                     t = `${nameAt(e.q, y - 1)}爆发革命，改建${nameAt(e.p, y)}`;
                     major = true;
                     break;
+                case 'nwLane':
+                    t = `${e.p >= 0 ? nameAt(e.p, y) + '的' : ''}${cityName(e.city)}开出通往新大陆${cityName(e.city2)}的跨洋航线${e.km ? `（约 ${e.km.toLocaleString()} 公里）` : ''}`;
+                    break;
                 case 'colonyCity':
                     t = `${nameAt(e.p, y)}在新大陆建起第一座殖民${e.port ? '港口' : '城市'}${cityName(e.city)}`;
                     major = true;
@@ -6950,6 +7194,31 @@
                     return 'clan';
                 return cs === 6 ? 'feudal' : emp ? 'empire' : 'king';
             };
+            // 1.6.5：近代早期的政府不再一律“集权”：疆域大、建了省、有官僚传统或称帝已久的国家集权；
+            // 疆域大而人心离散、封建或氏族传统的国家仍是分封诸侯（神圣罗马式、波兰立陶宛式）；小国多是公国、侯国。
+            // 参照地球 1700 年前后：清、奥斯曼、莫卧儿、俄罗斯、法兰西集权；神圣罗马帝国、日本幕藩、诸多德意志与印度邦国分权。
+            const modernRoad = (q, y, cs, fm) => {
+                const lib = dynastyLibAt(q, y);
+                if (!lib || rulingCultureAt(q, y) === -1)
+                    return 'central';
+                const X = CE.ext(lib), fam = X.family, sty = q.settled !== undefined && y >= q.settled ? polStyle(q) : X.gov.style;
+                const n = nAt(q, y), org = q.org !== null && q.org !== undefined && y >= q.org, emp = fm === 'empire';
+                const coh = q.coh === undefined ? 0.6 : q.coh, big = n >= 0.5 * EMPN, small = n <= 3;
+                const clan = CLAN_FAM.has(fam) || sty === 'tribal';
+                const old = emp && empSince(q, y) !== null && y - empSince(q, y) >= 120;
+                const roll = ((Math.imul(q.id + 1, 2654435761) >>> 0) % 1000) / 1000; // 每国固定的一点偶然
+                if (cs >= 8 && (big || org) && coh >= 0.45)
+                    return 'central';
+                if (big || emp)
+                    return (sty === 'bureaucratic' || old) && org && coh >= 0.4 ? 'central' : clan ? 'clan' : coh < 0.55 || roll < 0.35 ? 'feudal' : 'central';
+                if (small)
+                    return clan ? 'clan' : sty === 'bureaucratic' && org && roll < 0.5 ? 'central' : 'feudal';
+                if (clan)
+                    return 'clan';
+                if (sty === 'bureaucratic')
+                    return org || roll < 0.6 ? 'central' : 'king';
+                return coh < 0.5 ? 'feudal' : roll < 0.45 ? 'central' : 'king';
+            };
             const govKey = (q, y) => {
                 if (q.rtype && y >= q.rebelSince && (q.rebelUntil === undefined || y < q.rebelUntil))
                     return 'rebel';
@@ -6971,7 +7240,7 @@
                 if (fm === 'city')
                     return 'city';
                 if (cs >= 7)
-                    return 'central';
+                    return v2 ? modernRoad(q, y, cs, fm) : 'central';
                 return adminRoad(q, y, cs, fm);
             };
             // 每国的战事：君主的结局要与战史对得上（战殁的那一年本国必在交兵；兵败失地、都城被破的那一年记为败）
@@ -6990,10 +7259,10 @@
                 const yb = D.ideaBorn[k];
                 if (!(yb < INF) || yb > E)
                     return;
-                const o = D.ideaOrigins[k].filter(r => D.ideaA[k * NN + r] <= yb + 60)[0] || D.ideaOrigins[k][0];
-                if (!o)
-                    return;
-                ev(G.HistoryDate.ceil(yb), 'idea', { k, r: o, city: bigCity(o, G.HistoryDate.ceil(yb)) });
+                for (const r of D.ideaOrigins[k]) {
+                    const date = D.ideaA[k * NN + r];
+                    if (date <= E) ev(date, 'idea', { k, r, city: bigCity(r, date) });
+                }
                 // 大国接纳：都城所在之地接纳的那一年
                 for (const q of P) {
                     if (q.rtype)
@@ -7647,7 +7916,7 @@
                     region[i] = shockLog[4 * i + 1];
                     cause[i] = shockLog[4 * i + 2];
                     dead[i] = shockLog[4 * i + 3];
-                } return { causes: SHOCK, year, region, cause, dead }; })() }, unrest: { years: uYears, data: uData }, provinces, provLog: csr(pvLog), cultLog: csr(cLog), relLog: csr(rLog), polities, alliances: alliances.map(A => ({ id: A.id, from: A.from, to: A.to, against: A.against, founders: A.founders, members: [...new Set(A.roster.map(x => x[0]).concat([...A.members]))], roster: A.roster.concat([...A.members].map(m => [m, A.joined.get(m), null])) })), own: { off, year: chgY, owner: chgO }, events: texts, campaignEvents, EMPN, T0, stats: { imperial: impLog, pcap: Math.round(PCAP), popSplits: PV.filter(X => X.why === 'pop').length, maxPP: Math.round(maxPP), polities: P.length, alive: aliveNow.length, changes: chgY.length } };
+                } return { causes: SHOCK, year, region, cause, dead }; })() }, unrest: { years: uYears, data: uData }, provinces, provLog: csr(pvLog), cultLog: csr(cLog), relLog: csr(rLog), polities, alliances: alliances.map(A => ({ id: A.id, from: A.from, to: A.to, against: A.against, founders: A.founders, members: [...new Set(A.roster.map(x => x[0]).concat([...A.members]))], roster: A.roster.concat([...A.members].map(m => [m, A.joined.get(m), null])) })), own: { off, year: chgY, owner: chgO }, colonialAge, events: texts, campaignEvents, EMPN, T0, stats: { imperial: impLog, pcap: Math.round(PCAP), popSplits: PV.filter(X => X.why === 'pop').length, maxPP: Math.round(maxPP), polities: P.length, alive: aliveNow.length, changes: chgY.length } };
     }
     G.HistoryPolity = { run, historicalCores, theocracyProbability, attemptTheocracy, linkRestoration, splitStateName, rulingCultureAt, cultureRollbackLimit, datedName, drawRulingName, advancePlaceName, inheritedStateName, buildDynastyHouses, buildDynastyRulers, alignCultureYear };
 })(typeof self !== 'undefined' ? self : this);

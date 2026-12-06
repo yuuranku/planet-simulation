@@ -1000,7 +1000,7 @@
         if (!ctx) throw new Error('无法创建图层画布，请降低分辨率后重试');
         try {
             for (const [index, [key, label]] of picked.entries()) {
-                const paint = layerExport.painter(key, { width: w.W, outputWidth: ow, shift: S.shift }, paths, w.d.cities || []);
+                const paint = layerExport.painter(key, { width: w.W, outputWidth: ow, shift: S.shift }, paths, w.d.cities || [], app().customLabels || []);
                 const png = new PngStream(ow, oh, { depth: 8, color: 6, text: rasterText(w, label) });
                 try {
                     for (let y = 0; y < oh; y += rows) {

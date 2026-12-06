@@ -187,7 +187,7 @@
         }
         const anchor = at(row, column);
         const seed = hash(cfg.seed >>> 0, context.id || 'city-' + idx);
-        const newWorld = P.newWorld && P.newWorld[anchor];
+        const newWorld = Cv.hist?.newW?.[Math.floor(row * Cv.H / H) * Cv.W + Math.floor(column * Cv.W / W)];
         const era = context.era || (Cv.era === 'industrial' && newWorld && city.country >= 0 ? 'preindustrial' : Cv.era);
         const profile = ERA[era];
         const siteType = SITE[city.type] || city.type;

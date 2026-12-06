@@ -33,7 +33,7 @@
         const lake = Hy.lake, q = Hy.q, qth = Hy.qth || 1, filled = Hy.filled, wet = Hy.wetland, delta = Hy.deltaSoft;
         const land = new Uint8Array(N);
         for (let i = 0; i < N; i++)
-            land[i] = e[i] > 0 && !lake[i] ? 1 : 0;
+            land[i] = e[i] > 0 && !lake[i] && Cl.koppen[i] !== NONE ? 1 : 0;
         const cosL = new Float32Array(H);
         for (let y = 0; y < H; y++)
             cosL[y] = Math.max(0.05, Math.cos((90 - (y + 0.5) / H * 180) * Math.PI / 180));
@@ -122,7 +122,7 @@
                 c = T.ice;
             else if (k === 20 || (code[0] === 'D' && code[2] === 'd') || frost[i] === 2)
                 c = T.cryosol;
-            else if (s > 12 || h > 3000 || (B[i] === 12 && s > 6))
+            else if (s > 12 || (h > 3000 && (s > 5 || B[i] === 12)))
                 c = T.leptosol;
             else if (wet && wet[i] && (t < 8 || p > 1800) && dry < 0.55)
                 c = T.histosol;
@@ -137,7 +137,7 @@
             else if (arid)
                 c = T.aridisol;
             else if (k === 5)
-                c = s < 4 && p >= 450 ? T.vertisol : T.aridisol;
+                c = s < 3 && p >= 450 && dry > 0.42 && excess > 0.28 ? T.vertisol : p >= 350 ? T.kastanozem : T.aridisol;
             else if (k === 6)
                 c = T.kastanozem;
             else if (t > 14 && s < 2.5 && p >= 550 && p <= 2000 && dry > 0.48 && excess > 0.42)
@@ -147,7 +147,7 @@
             else if (k === 1)
                 c = p > 2000 ? T.ferralsol : T.acrisol;
             else if (k === 2)
-                c = s < 2.5 && p >= 650 && p < 1200 ? T.vertisol : p > 1600 ? T.ferralsol : T.acrisol;
+                c = s < 2.5 && p >= 650 && p < 1200 && dry > 0.42 && excess > 0.28 ? T.vertisol : p > 1600 ? T.ferralsol : T.acrisol;
             else if ((code[0] === 'D' || code[0] === 'C') && code[2] === 'c')
                 c = T.podzol;
             else if (code[0] === 'D')
@@ -164,7 +164,14 @@
             const salt = c === T.solonchak || c === T.aridisol ? dry * 0.16 : 0;
             fert[i] = Math.round(255 * D[3] * thin * (1 - erosion - leaching - salt));
             depth[i] = Math.round(D[5] * thin * (1 - erosion));
-            ph[i] = Math.round((D[4] + salt * 2 - leaching * 3) * 10);
+            // Surface pH responds to climatic leaching and base accumulation even within one soil group.
+            // Parent material remains a first-order influence in peat, saline soils and volcanic ash.
+            if (c !== T.ice) {
+                const moistureRatio = p / (400 + 19 * Math.max(0, t));
+                const regionalPh = 7.8 - 2.45 * smooth(0.30, 1.65, moistureRatio);
+                const material = c === T.histosol || c === T.solonchak || c === T.andosol ? 0.56 : 0.36;
+                ph[i] = Math.round(10 * (material * D[4] + (1 - material) * regionalPh + salt * 0.55 - leaching));
+            }
         }
         function coastal(x, y) {
             for (let dy = -1; dy <= 1; dy++)
@@ -190,6 +197,8 @@
     }
     // 同一水系结果只算一次（地图、农业潜力、悬停查询共用）
     function of(world) {
+        if (world && world.soloSoil)
+            return world.soloSoil;
         const radius = world.cfg?.radius || 6400;
         let r = cache.get(world.Hy);
         if (!r || r.P !== world.P || r.Cl !== world.Cl || r.radius !== radius) {

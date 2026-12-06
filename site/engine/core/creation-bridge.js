@@ -511,7 +511,7 @@
                 c.name = name;
             }
             if (datesChanged)
-                Hc.C.lanes = G.HistoryCities.shipping(h, Hc.D, Hc.C.cities);
+                Hc.C.lanes = G.HistoryCities.shipping(h, Hc.D, Hc.C.cities, Hc.R, Hc.Pol?.colonialAge ?? null);
         }
         // 文化、宗教：终年按玩家分布（区块多数）改写
         const cultExtra = new Map(), relExtra = new Map();

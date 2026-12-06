@@ -11,7 +11,7 @@
     const hex = c => '#' + (c || [200, 200, 200]).map(v => Math.round(v).toString(16).padStart(2, '0')).join('');
     const unhex = s => [1, 3, 5].map(k => parseInt(s.slice(k, k + 2), 16));
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-    const BIOMES = [['冰盖', '#eef3f6'], ['苔原', '#bfc6b4'], ['北方针叶林', '#5f8f6e'], ['温带草原', '#c9d38c'], ['温带落叶林', '#7fb069'], ['温带雨林', '#3f8f6a'], ['地中海灌丛', '#b9b96a'], ['温带荒漠', '#dccb9a'], ['热带荒漠', '#ecd29a'], ['稀树草原', '#d6c66c'], ['热带季雨林', '#8cbf5a'], ['热带雨林', '#3f9a4c'], ['高山草甸与裸岩', '#b3a79a']];
+    const BIOMES = [['冰盖', '#eef3f6'], ['苔原', '#bfc6b4'], ['北方针叶林', '#5f8f6e'], ['温带草原', '#c9d38c'], ['温带落叶林', '#7fb069'], ['温带雨林', '#3f8f6a'], ['地中海灌丛', '#b9b96a'], ['温带荒漠', '#dccb9a'], ['热带荒漠', '#ecd29a'], ['稀树草原', '#d6c66c'], ['热带季雨林', '#8cbf5a'], ['热带雨林', '#3f9a4c'], ['高山草甸与裸岩', '#b3a79a'], ['山地常绿林', '#648c62'], ['山地疏林与草地', '#a6af73']];
     const SUBSIST = [['', '按地理推断'], ['agrarian', '农耕'], ['pastoral', '游牧'], ['maritime', '海洋'], ['highland', '山地'], ['tribal', '部落']];
     const RELTYPE = [['', '按宗教库推断'], ['monotheist', '一神信仰'], ['polytheist', '多神信仰'], ['dualist', '二元信仰'], ['dharmic', '轮回与法'], ['ancestral', '祖先崇拜'], ['shamanic', '萨满与自然'], ['philosophy', '哲学与教化']];
     const SIZES = [['metropolis', '大都会'], ['city', '城市'], ['town', '城镇']];
@@ -221,7 +221,7 @@
     function onMapTopic(tab, topic) {
         if (!on || !S || S.syncing || !S.follow)
             return;
-        if (tab === 'geo' && topic !== 'terrain') {
+        if (tab === 'geo' && (topic !== 'terrain' || S.follow && app.isBuiltinEarth())) {
             S.ro = (app.topicName && app.topicName(topic)) || '这张专题图';
             S.lasso = null;
             S.draft = null;
@@ -805,7 +805,7 @@
     const CHIP = { empty: ['未设置', ''], auto: ['自动', 'auto'], manual: ['手绘', 'manual'], edited: ['已修改', 'edited'], stale: ['待计算', 'warn'], unchecked: ['待检查', ''], error: ['有问题', 'error'], warn: ['可补全', 'warn'], ok: ['就绪', 'auto'], done: ['已生成', 'auto'] };
     function renderSteps() {
         const cur = stripOf();
-        ui.strip.innerHTML = STRIP.map(it => {
+        ui.strip.innerHTML = STRIP.filter(it => !(S.follow && app.isBuiltinEarth() && it.id === 'terrain')).map(it => {
             if (it.sep)
                 return '<i class="ed-sep"></i>';
             const st = PEOPLE.includes(it.id) ? doc().modes[it.id] : stepState(it.id), ch = CHIP[st] || CHIP.empty;
@@ -813,6 +813,7 @@
         }).join('');
     }
     function setStep(id, fromMap, labelTool = 'pick') {
+        if (S.follow && app.isBuiltinEarth() && GEO_STEPS.includes(id)) { toast('地球的实测地形和河湖已固定'); return; }
         if (!GEO_STEPS.includes(id)) {
             ensureAnalysis();
             updateHumanLand();
@@ -881,7 +882,7 @@
     function renderTools() {
         const tl = toolsOf(S.step).filter(t => t[0] !== 'pan' || matchMedia('(pointer: coarse)').matches), b = brush(), isBrush = BRUSH_TOOLS.includes(S.tool), terrainish = ['outline', 'terrain', 'water'].includes(S.step);
         if (S.ro) {
-            ui.bar.innerHTML = `<div class="ed-left"><div class="ed-note">「${esc(S.ro)}」是推演结果，不能直接画。切到可以改的图：</div><div class="ed-tools">${STRIP.filter(it => !it.sep && !['check', 'history'].includes(it.id)).map(it => `<button class="st-tool" data-strip="${it.id}" title="${it.d}"><svg viewBox="0 0 24 24"><path d="${it.icon}"/></svg><span>${it.t}</span></button>`).join('')}</div></div><div class="ed-acts">${actButtons()}</div>`;
+            ui.bar.innerHTML = `<div class="ed-left"><div class="ed-note">「${esc(S.ro)}」是推演结果，不能直接画。切到可以改的图：</div><div class="ed-tools">${STRIP.filter(it => !it.sep && !['check', 'history'].includes(it.id) && !(S.follow && app.isBuiltinEarth() && it.id === 'terrain')).map(it => `<button class="st-tool" data-strip="${it.id}" title="${it.d}"><svg viewBox="0 0 24 24"><path d="${it.icon}"/></svg><span>${it.t}</span></button>`).join('')}</div></div><div class="ed-acts">${actButtons()}</div>`;
             hint('');
             return;
         }
@@ -5128,7 +5129,7 @@
             $('stName').value = d.name;
         const head = STEPS.find(s => s.id === step);
         if (S.ro) {
-            P.innerHTML = `<div class="st-phead"><h3>${esc(S.ro)}</h3><p>这张图由历史推演得出，不能直接画</p></div>` + sec('可以改的图', `<p class="st-p">切到下面任意一张图，地图会换成那张专题图，工具也随之换成改它的工具。</p><div class="st-row">${STRIP.filter(it => !it.sep && !['check', 'history'].includes(it.id)).map(it => `<button class="btn ghost" data-strip="${it.id}">${it.t}</button>`).join('')}</div>`);
+            P.innerHTML = `<div class="st-phead"><h3>${esc(S.ro)}</h3><p>这张图由历史推演得出，不能直接画</p></div>` + sec('可以改的图', `<p class="st-p">切到下面任意一张图，地图会换成那张专题图，工具也随之换成改它的工具。</p><div class="st-row">${STRIP.filter(it => !it.sep && !['check', 'history'].includes(it.id) && !(S.follow && app.isBuiltinEarth() && it.id === 'terrain')).map(it => `<button class="btn ghost" data-strip="${it.id}">${it.t}</button>`).join('')}</div>`);
             return;
         }
         const geo = GEO_STEPS.includes(step);
@@ -6682,6 +6683,7 @@
             return;
         }
         const terrainChanged = terrainDiffers(d, S.baseT, S.baseDoc);
+        if (terrainChanged && app.isBuiltinEarth()) { toast('地球存档只接受人文修改'); return; }
         S.applying = true;
         busy(terrainChanged ? '正在保存地形…' : '正在应用人文修改…');
         renderTools();
@@ -7033,13 +7035,16 @@
                 throw new Error('草稿保存失败：' + S.saveErr);
             const publication = choice?.mode === 'complete' ? await fillPublication(d, recomputeAutoHuman) : d;
             busy('正在保存创作底稿…');
-            const hm = C.heightmap(d, S.full), png = G.PngDecoder.encodeHeightmap(hm.width, hm.height, hm.gray);
-            const asset = await G.WorldAssets.put(new File([png], `${d.name}·地形.png`, { type: 'image/png' }));
-            const packBytes = await gzip(C.pack(publication, hm.elev, (d.generatedLakes || S.baseDoc?.currentLakes) ? hm.outlineLakes : undefined)), pack = await G.WorldAssets.put(new File([packBytes], `${d.name}.creation`, { type: 'application/octet-stream' }));
             const st = baseState(d), rev = (S.follow && app.state?.creation?.rev || 0) + 1;
+            const hm = st.earthReference ? null : C.heightmap(d, S.full);
+            if (hm) {
+                const png = G.PngDecoder.encodeHeightmap(hm.width, hm.height, hm.gray);
+                const asset = await G.WorldAssets.put(new File([png], `${d.name}·地形.png`, { type: 'image/png' }));
+                st.terrainInput = C.heightmapManifest(hm, asset);
+            }
+            const packBytes = await gzip(C.pack(publication, hm?.elev, hm && (d.generatedLakes || S.baseDoc?.currentLakes) ? hm.outlineLakes : undefined)), pack = await G.WorldAssets.put(new File([packBytes], `${d.name}.creation`, { type: 'application/octet-stream' }));
             delete st.humanEdit;
-            st.sv = G.Config.SOIL_V; // 重新推演历史的世界用 1.6.3 的土壤规则
-            st.terrainInput = C.heightmapManifest(hm, asset);
+            st.sv = G.Config.SOIL_V; st.hv = G.Config.HISTORY_V; // 重新推演历史的世界用最新的土壤与历史规则
             st.creation = { version: 1, draft: d.id, name: d.name, rev, at: Date.now(), ...(d.buildMode ? { buildMode: d.buildMode } : {}), recomputeAutoHuman, pack: { hash: pack.hash, name: pack.name, mime: pack.mime, byteLength: pack.byteLength } };
             busy(null);
             const oldKey = S.follow ? (S.worldKey || curWorldKey()) : null, returnStep = S.step, savedAt = S.savedAt;
@@ -8438,6 +8443,7 @@
         }
         else { // 跟随世界地图：当前看的是哪张图，就改哪张；人口、气候这类推演结果图换到最接近的可编辑图
             let r = st.follow && app ? (pendingTerrain || app.tab === 'geo' ? { step: 'terrain' } : stepForTopic(app.tab, app.topic())) : null;
+            if (st.follow && app.isBuiltinEarth() && (!r || GEO_STEPS.includes(r.step))) r = { step: 'country' };
             if (!r && st.follow)
                 r = { step: app.tab === 'human' ? 'country' : 'terrain' };
             st.step = (r && r.step) || opt.step || 'terrain';
@@ -8755,6 +8761,8 @@
             const id = key && worldDrafts()[key];
             if (id) {
                 d = await loadDraft(id);
+                if (state.earthReference && d?.baseState &&
+                    G.Config.encode({ ...state, earthReference: false }) !== G.Config.encode({ ...d.baseState, earthReference: false })) d = null;
                 if (d && !draftFits(d, x)) {
                     if (!await keepDraftAndEditMap(d, x))
                         return;
@@ -8774,7 +8782,7 @@
             const opened = await open(d, { follow: true, baseT: fresh.terrain, baseL: fresh.layers, full, baseDoc: fresh, worldKey: key });
             ui.busy.hidden = true;
             if (opened)
-                toast(resumed && S.pending ? '接着上次的改动继续编辑：这些改动已保存在草稿里，还没应用到地图。' : '可以直接在当前地图上画陆地、海洋或调整起伏，完成后点击应用。');
+                toast(resumed && S.pending ? '接着上次的改动继续编辑：这些改动已保存在草稿里，还没应用到地图。' : state.earthReference ? '选择国家、省市、文明或道路，完成后点击应用。' : '可以直接在当前地图上画陆地、海洋或调整起伏，完成后点击应用。');
         }
         catch (e) {
             ui.busy.hidden = true;

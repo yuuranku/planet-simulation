@@ -2827,7 +2827,10 @@
         const where = it => it.on ? `贴在「${sheetTitle(itemById(it.on) || {})}」上` : '地图上';
         const pinNo = new Map(pins().map((p, i) => [p.id, i + 1]));
         const pinLabel = p => p ? `${p.label || pinName(p)} #${pinNo.get(p.id)}` : '?';
+        const customLabels = (!cfg.noWall && app && Array.isArray(app.customLabels)) ? app.customLabels : [];
+        const insTier = (cl) => G0.Inscribe ? `${G0.Inscribe.presetLabel(cl.preset)} · ${G0.Inscribe.tierLabel(cl.minLv, cl.maxLv)} · ${cl.pts?.length >= 2 ? '曲线' + cl.pts.length + '点' : '单点'}` : '';
         const html = [
+            ...(!cfg.noWall ? [sec('地图嵌字', customLabels.map(cl => row('inscribe', cl.id, `<i style="--c:${cl.color || '#5f88a8'}"></i>`, cl.text || '（未命名）', insTier(cl))), '还没有自定义嵌字，可在左侧工具栏打开「嵌字」添加。')] : []),
             sec('纸张与照片', sheets.map(it => { const pinned = pins().some(p => p.on === it.id), clipped = items().some(c => c.binds && c.binds.includes(it.id)); return row('item', it.id, '<i class="sq"></i>', sheetTitle(it), [it.kind === 'photo' ? '照片' : assetOf(it)?.name, clipped ? '夹在一叠里' : '', pinned ? '已钉住' : ''].filter(Boolean).join(' · ')); }), '地图上还没有纸张。'),
             sec('图钉', pins().map(p => { const n = threads().filter(t => t.a === p.id || t.b === p.id).length, host = p.on && itemById(p.on); return row('pin', p.id, `<i style="--c:${COLOR_OF(p.style)}"></i>`, pinLabel(p), [host ? `钉在「${sheetTitle(host)}」上` : '地图上', n ? `${n} 根线` : '', Math.round((p.size || 1) * 100) + '%'].filter(Boolean).join(' · ')); }), '还没有图钉。'),
             sec('线', threads().map(t => row('thread', t.id, `<i class="ln" style="--c:${(THREAD[t.color] || THREAD.red)[1]}"></i>`, t.label || `${pinLabel(pinById(t.a))} — ${pinLabel(pinById(t.b))}`, t.label ? `${pinLabel(pinById(t.a))} — ${pinLabel(pinById(t.b))}` : '')), '还没有拉线。'),
@@ -2838,6 +2841,11 @@
         foot();
     }
     function goTo(k, id) {
+        if (k === 'inscribe') {
+            if (G0.Inscribe)
+                G0.Inscribe.openFor(id, true);
+            return;
+        }
         const m = M();
         let x, y, sel;
         if (k === 'pin') {
@@ -2884,6 +2892,12 @@
         render();
     }
     function removeEntry(k, id) {
+        if (k === 'inscribe') {
+            if (G0.Inscribe)
+                G0.Inscribe.removeById(id);
+            renderList();
+            return;
+        }
         commit();
         if (k === 'pin') {
             const p = pinById(id);
@@ -3058,7 +3072,7 @@
     else
         delete TOWNS[key]; clearTimeout(saveT); saveT = setTimeout(() => { persistNow(); }, 500); }
     let onOpenHook = null;
-    return { init, toggle, load, setHidden, snapshot: () => Object.assign(clone(S.doc), Object.keys(TOWNS).length ? { towns: clone(TOWNS) } : {}), markers, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = t && typeof t === 'object' ? clone(t) : {}; }, sync: () => render(), get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, _S: S };
+    return { init, toggle, load, setHidden, snapshot: () => Object.assign(clone(S.doc), Object.keys(TOWNS).length ? { towns: clone(TOWNS) } : {}), markers, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = t && typeof t === 'object' ? clone(t) : {}; }, sync: () => render(), refreshList: () => renderList(), handleShortcut: op => { if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, _S: S };
     }
     G0.makeEvidence = makeEvidence;
     G0.Evidence = makeEvidence(G0, {});

@@ -1,25 +1,89 @@
 /* Shared road/ferry navigation and travel clock for map routes and historical lives. */
 (function (G) {
     'use strict';
-    function travelProfile(era, cfg) {
+    // 按所选历史时代（文明纪元年份）决定船只技术、航程上限与风流抗性
+    function maritimeEra(endYear, era) {
+        const y = Number.isFinite(endYear) && endYear > 0 ? endYear : (era === 'industrial' || era === 2 ? 4810 : 4650);
+        if (y >= 4780 || era === 'industrial' || era === 2) {
+            return {
+                tier: 4, key: 'steam', label: '近现代远洋汽轮', shipName: '蒸汽远洋轮船',
+                speed: 22, daily: 22, maxKm: 9600, maxOceanHubKm: 13800, hubLimit: 28,
+                curWeight: 0.22, windWeight: 0.11, calmPen: 0, stormPen: 0,
+                openPenBase: 0, openCoastBand: 0, openDeepMul: 0.92,
+                flowMin: 0.58, flowMax: 1.75, rejectAvgMul: 1.38,
+                gyreSplit: false, hubCrossLand: true, hWeight: 0.52, maxIter: 420000,
+                steam: true, desc: '动力远洋船抗风浪且无惧无风带，可跨洋直航全球枢纽港'
+            };
+        }
+        if (y >= 4450) {
+            return {
+                tier: 3, key: 'sail', label: '大航海远洋帆航', shipName: '远洋盖伦帆船',
+                speed: 12, daily: 18, maxKm: 5000, maxOceanHubKm: 6600, hubLimit: 20,
+                curWeight: 0.62, windWeight: 0.50, calmPen: 0.42, stormPen: 0.045,
+                openPenBase: 0.022, openCoastBand: 5, openDeepMul: 0.95,
+                flowMin: 0.30, flowMax: 3.6, rejectAvgMul: 1.32,
+                gyreSplit: true, hubCrossLand: true, hWeight: 0.32, maxIter: 320000,
+                steam: false, desc: '顺信风、西风与洋流环流远渡大洋'
+            };
+        }
+        if (y >= 3500) {
+            return {
+                tier: 2, key: 'medieval', label: '中世纪区域帆航', shipName: '中世纪商帆船',
+                speed: 9, daily: 16, maxKm: 3100, maxOceanHubKm: 3400, hubLimit: 14,
+                curWeight: 0.66, windWeight: 0.55, calmPen: 0.48, stormPen: 0.056,
+                openPenBase: 0.042, openCoastBand: 4, openDeepMul: 0.98,
+                flowMin: 0.30, flowMax: 3.9, rejectAvgMul: 1.26,
+                gyreSplit: true, hubCrossLand: false, hWeight: 0.28, maxIter: 260000,
+                steam: false, desc: '跨内海与区域季风航道，深海远洋仍受限'
+            };
+        }
+        if (y >= 2500) {
+            return {
+                tier: 1, key: 'classical', label: '古典近海航运', shipName: '古典桨帆船',
+                speed: 7, daily: 14, maxKm: 1900, maxOceanHubKm: 1850, hubLimit: 8,
+                curWeight: 0.68, windWeight: 0.58, calmPen: 0.52, stormPen: 0.062,
+                openPenBase: 0.065, openCoastBand: 3, openDeepMul: 1.04,
+                flowMin: 0.32, flowMax: 4.1, rejectAvgMul: 1.22,
+                gyreSplit: false, hubCrossLand: false, hWeight: 0.26, maxIter: 220000,
+                steam: false, desc: '以近海、内海与季节性季风短航为主'
+            };
+        }
+        return {
+            tier: 0, key: 'bronze', label: '青铜近岸航运', shipName: '木桨帆艇',
+            speed: 5, daily: 12, maxKm: 900, maxOceanHubKm: 0, hubLimit: 0,
+            curWeight: 0.72, windWeight: 0.62, calmPen: 0.56, stormPen: 0.070,
+            openPenBase: 0.095, openCoastBand: 2, openDeepMul: 1.15,
+            flowMin: 0.34, flowMax: 4.4, rejectAvgMul: 1.18,
+            gyreSplit: false, hubCrossLand: false, hWeight: 0.24, maxIter: 180000,
+            steam: false, desc: '仅限近岸与岛链短程接驳'
+        };
+    }
+    function travelProfile(era, cfg, yearOverride) {
         const dayHours = cfg.day;
         if (!(dayHours > 0))
             throw Error('缺少世界日长，无法计算旅程。');
-        const ship = era === 'industrial' ? ['动力船', 18, 20] : ['帆船', 8, 16];
+        const mEra = maritimeEra(yearOverride ?? cfg?.endYear, era);
+        const ship = [mEra.shipName, mEra.speed, mEra.daily];
         const modes = [{ id: 'walk', label: '步行', speed: 5, daily: 8, grade: .45 }, { id: 'horse', label: '骑马', speed: 7, daily: 8, grade: .25 }, { id: 'carriage', label: '马车', speed: 6, daily: 8, grade: .1 }];
-        if (era === 'industrial')
+        if (era === 'industrial' || mEra.steam)
             modes.push({ id: 'train', label: '步行＋火车', speed: 40, daily: 18, grade: .45, rail: true });
         for (const m of modes) {
             m.daily = Math.min(m.daily, dayHours);
             m.ship = ship[1];
             m.shipDaily = Math.min(ship[2], dayHours);
             m.shipName = ship[0];
+            m.shipSteam = mEra.steam;
+            m.shipTier = mEra.tier;
         }
-        return { era, modes, dayHours, note: `地面交通每世界日最多行进 ${Math.min(8, dayHours)} 小时；马车避开超过 10% 的坡度。船程按${ship[0]}平均 ${ship[1]} km/h、每世界日最多航行 ${Math.min(ship[2], dayHours)} 小时估算，在实际渡运或港口换乘。` + (era === 'industrial' ? `火车沿干线与区域铁路，平均 40 km/h、每世界日最多运营 ${Math.min(18, dayHours)} 小时。` : '') };
+        return {
+            era, maritime: { tier: mEra.tier, key: mEra.key, label: mEra.label, shipName: mEra.shipName, speed: mEra.speed, maxKm: mEra.maxOceanHubKm || mEra.maxKm, desc: mEra.desc },
+            modes, dayHours,
+            note: `地面交通每世界日最多行进 ${Math.min(8, dayHours)} 小时；马车避开超过 10% 的坡度。船程按${ship[0]}平均 ${ship[1]} km/h、每世界日最多航行 ${Math.min(ship[2], dayHours)} 小时估算（${mEra.label}，${mEra.desc}），在实际渡运或港口换乘。` + (era === 'industrial' || mEra.steam ? `火车沿干线与区域铁路，平均 40 km/h、每世界日最多运营 ${Math.min(18, dayHours)} 小时。` : '')
+        };
     }
     const exists = (c, y) => !!c && c.founded <= y && !(c.ruined > 0 && y >= c.ruined);
     function profileFor(net, year, travelSpeed = 1) { if (!Number.isFinite(travelSpeed) || travelSpeed < .25 || travelSpeed > 2)
-        throw Error('人物通行速度修正无效。'); const h = net.world.history, stage = net.historical ? (h.eraAt?.[Math.floor(year / h.eraStep)] || 0) : null, profile = travelProfile(net.historical ? (stage >= 8 ? 'industrial' : 'preindustrial') : net.world.Cv.era, net.world.cfg); if (net.historical)
+        throw Error('人物通行速度修正无效。'); const h = net.world.history, stage = net.historical ? (h.eraAt?.[Math.floor(year / h.eraStep)] || 0) : null, profile = travelProfile(net.historical ? (stage >= 8 ? 'industrial' : 'preindustrial') : net.world.Cv.era, net.world.cfg, net.historical ? year : net.world.cfg?.endYear); if (net.historical)
         profile.modes = profile.modes.filter(m => !m.rail); for (const m of profile.modes) {
         m.speed *= travelSpeed;
         m.ship *= travelSpeed;
@@ -49,6 +113,43 @@
             ny.push(y);
             adj.push([]);
         } return id; };
+        const weather = world.K || world.Cl?.weather || null;
+        const seaSpeedFactor = (pts, forward) => {
+            if (!weather || !weather.curU || !weather.U || weather.U.length < 4)
+                return 1;
+            const cW = weather.cW, cH = weather.cH;
+            let sumS1 = 0, sumS3 = 0, sumKm = 0;
+            const nPts = pts.length / 2;
+            const step = Math.max(1, Math.floor(nPts / 32));
+            for (let idx = 0; idx < nPts - 1; idx += step) {
+                const j = Math.min(nPts - 1, idx + step);
+                const x0 = pts[(forward ? idx : j) * 2], y0 = pts[(forward ? idx : j) * 2 + 1];
+                const x1 = pts[(forward ? j : idx) * 2], y1 = pts[(forward ? j : idx) * 2 + 1];
+                let dx = wrap(x1) - wrap(x0);
+                if (dx > W / 2) dx -= W;
+                if (dx < -W / 2) dx += W;
+                const dy = y1 - y0;
+                const lat = (90 - (y0 + y1) / 2 / H * 180) * Math.PI / 180;
+                const dxp = dx * Math.max(0.12, Math.cos(lat)), nrm = Math.hypot(dxp, dy);
+                if (nrm < 1e-4)
+                    continue;
+                const hx = dxp / nrm, hy = dy / nrm;
+                const mx = wrap((x0 + x1) * 0.5), my = Math.max(0, Math.min(H - 1, (y0 + y1) * 0.5));
+                const cx = Math.floor(mx * cW / W) % cW, cy = Math.min(cH - 1, Math.floor(my * cH / H)), ci = cy * cW + cx;
+                const cAlong = weather.curU[ci] * hx + (-weather.curV[ci]) * hy;
+                const w1Along = weather.U[1][ci] * hx + (-weather.V[1][ci]) * hy;
+                const w3Along = weather.U[3][ci] * hx + (-weather.V[3][ci]) * hy;
+                const curM = Math.exp(0.36 * Math.max(-1.5, Math.min(1.6, cAlong / 0.5)));
+                const m1 = curM * Math.exp(0.28 * Math.max(-1.3, Math.min(1.3, w1Along / 8.5)));
+                const m3 = curM * Math.exp(0.28 * Math.max(-1.3, Math.min(1.3, w3Along / 8.5)));
+                sumS1 += m1 * nrm;
+                sumS3 += m3 * nrm;
+                sumKm += nrm;
+            }
+            if (!(sumKm > 0))
+                return 1;
+            return Math.max(0.55, Math.min(1.55, Math.max(sumS1, sumS3) / sumKm));
+        };
         function addLine(pts, cls, record = null) {
             if (pts.length < 4)
                 return;
@@ -66,7 +167,9 @@
             const a = node(pts[0], pts[1]), b = node(pts.at(-2), pts.at(-1));
             if (a === b)
                 return;
-            const ed = { a, b, pts, cls, km, climb, descent, lengths, up, down, record };
+            const seaFactorFwd = cls === 'sea' ? seaSpeedFactor(pts, true) : 1;
+            const seaFactorRev = cls === 'sea' ? seaSpeedFactor(pts, false) : 1;
+            const ed = { a, b, pts, cls, km, climb, descent, lengths, up, down, record, seaFactorFwd, seaFactorRev };
             adj[a].push(ed);
             adj[b].push(ed);
         }
@@ -233,8 +336,12 @@
                 }
                 return pair[key];
             }
-            if (ed.cls === 'sea')
-                return { hours: ed.km / mode.ship + 2, daily: mode.shipDaily, speed: mode.ship, wait: 2, climbRate: Infinity };
+            if (ed.cls === 'sea') {
+                const rawMul = reverse ? (ed.seaFactorRev || 1) : (ed.seaFactorFwd || 1);
+                const mul = mode.shipSteam ? (1 + (rawMul - 1) * 0.35) : rawMul;
+                const speed = mode.ship * mul;
+                return { hours: ed.km / speed + 2, daily: mode.shipDaily, speed, wait: 2, climbRate: Infinity };
+            }
             if (ed.cls === 'rail')
                 return mode.rail ? { hours: ed.km / mode.speed + .5, daily: mode.daily, speed: mode.speed, wait: .5, climbRate: Infinity } : null;
             const climb = reverse ? ed.descent : ed.climb;
@@ -381,5 +488,5 @@
         else
             hi = m - 1;
     } const next = Math.min(lo + 1, times.length - 1), f = times[next] > times[lo] ? (elapsed - times[lo]) / (times[next] - times[lo]) : 0, x = j.pts[lo * 2] + (j.pts[next * 2] - j.pts[lo * 2]) * f, y = j.pts[lo * 2 + 1] + (j.pts[next * 2 + 1] - j.pts[lo * 2 + 1]) * f; return { x, y, progress: j.days ? elapsed / j.days : 1, elapsedDays: elapsed, remainingDays: j.days - elapsed, date: dateAfter(j.departure, elapsed, j.calendar) }; }
-    G.Navigation = { territory, travelProfile, buildNetwork, route, historyRouter, dateAfter, journey, journeyAt };
+    G.Navigation = { maritimeEra, territory, travelProfile, buildNetwork, route, historyRouter, dateAfter, journey, journeyAt };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -213,6 +213,8 @@
             for (const line of d.roads[k] || [])
                 this.addLine(path, line);
         }
+        roads.seaMonsoon = toPath(d.seaFlow?.monsoon || [], this);
+        roads.seaGyre = toPath(d.seaFlow?.gyre || [], this);
         const BD = d.borders || {}, borders = {};
         for (const k of ['country', 'frontier', 'province', 'claim', 'dejure', 'dejureEdge', 'dejureRoot'])
             borders[k] = toPath(BD[k] || [], this);
@@ -1127,9 +1129,10 @@
             c.lineJoin = 'round';
             const st = (P, col, w, d, cap, op) => { c.globalCompositeOperation = op || 'source-over'; c.lineCap = cap || 'round'; c.setLineDash(d ? d.map(x => x * rw * px) : []); c.strokeStyle = col; c.lineWidth = w * rw * px; c.stroke(V(P)); c.setLineDash([]); c.globalCompositeOperation = 'source-over'; };
             each(() => {
-                if (routeVisible('regional', lv, 'sea'))
-                    st(R.sea, 'rgba(60,92,112,.7)', 0.8, [3, 3.5]);
-                st(R.seaTrunk, 'rgba(52,84,106,.8)', 1.2, [5, 3.5]);
+                st(R.sea, lv ? 'rgba(60,92,112,.68)' : 'rgba(48,84,107,.50)', lv ? 0.8 : 0.75, lv ? [3, 3.5] : [2.5, 3]);
+                st(R.seaTrunk, 'rgba(52,84,106,.82)', 1.25, [5, 3.5]);
+                if (R.seaMonsoon)
+                    st(R.seaMonsoon, 'rgba(34,104,114,.82)', 1.15, [6, 2.5, 2, 2.5]);
                 st(routeVisible('regional', lv, 'sea') ? R.river : R.riverTrunk, 'rgba(46,78,104,.75)', 1.2, [4, 3]);
                 // 驿道、官道、乡道用生成的手绘路面贴图，画在山林符号层里（见 compo-map.js）；这里只留航线与内河航道
             });
@@ -1140,21 +1143,26 @@
             c.globalAlpha = 0.92;
             c.drawImage(L, 0, 0);
             c.restore();
+            this.drawSeaArrows(ks, lv, true);
         }
-        if (showTransport && !compo)
+        if (showTransport && !compo) {
             each(() => {
                 const R = this.paths.roads;
-                // 海运航线：区域航线细虚线，干线航线（大港之间、汇成一束的主航道）粗一些
-                if (routeVisible('regional', lv, 'sea')) {
-                    c.setLineDash([4 * px, 3.5 * px]);
-                    c.strokeStyle = 'rgba(47,100,152,.62)';
-                    c.lineWidth = 1 * px;
-                    c.stroke(V(R.sea));
-                }
+                // 海运航线：区域航线细虚线，干线航线（顺洋流/信风主航道）粗一些，季风航道以青碧点划线区分
+                c.setLineDash(lv ? [4 * px, 3.5 * px] : [2.5 * px, 3 * px]);
+                c.strokeStyle = lv ? 'rgba(47,100,152,.58)' : 'rgba(39,85,129,.51)';
+                c.lineWidth = (lv ? 1 : 0.78) * px;
+                c.stroke(V(R.sea));
                 c.setLineDash([6 * px, 4 * px]);
-                c.strokeStyle = 'rgba(36,88,140,.72)';
-                c.lineWidth = 1.5 * px;
+                c.strokeStyle = 'rgba(36,88,140,.76)';
+                c.lineWidth = 1.55 * px;
                 c.stroke(V(R.seaTrunk));
+                if (R.seaMonsoon) {
+                    c.setLineDash([6.5 * px, 2.6 * px, 2 * px, 2.6 * px]);
+                    c.strokeStyle = 'rgba(26,112,126,.82)';
+                    c.lineWidth = 1.45 * px;
+                    c.stroke(V(R.seaMonsoon));
+                }
                 c.setLineDash([]);
                 {
                     const RV = routeVisible('regional', lv, 'sea') ? R.river : R.riverTrunk, k = lv >= 2 ? 1.25 : 1; // 内河航道：压在通航河道上的深蓝长虚线（比河流本身更深更粗，一眼可辨）
@@ -1183,6 +1191,8 @@
                     c.setLineDash([]);
                 }
             });
+            this.drawSeaArrows(ks, lv, false);
+        }
         if (showTransport && lv >= 1)
             this.drawBridges(ks, lv);
         if (tab === 'plates') {
@@ -1223,6 +1233,67 @@
         app.onViewChange && app.onViewChange();
         clearTimeout(this.tileTimer);
         this.tileTimer = setTimeout(() => this.updateTiles(), 90);
+    };
+    // 海运航线沿线航向标：环流/顺流单向航道画单向航标，季风往返航道画双向换季标
+    MP.drawSeaArrows = function (ks, lv, compo) {
+        const arr = this.d.seaFlow?.arrows;
+        if (!arr || !arr.length)
+            return;
+        const c = this.ctx, v = this.view, s = v.s;
+        c.save();
+        c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+        c.lineCap = 'round';
+        c.lineJoin = 'round';
+        const minGap = lv === 0 ? 48 : lv === 1 ? 36 : 26;
+        const placed = [];
+        for (let i = 0; i < arr.length; i += 5) {
+            const gx = arr[i], gy = arr[i + 1], ang = arr[i + 2], kind = arr[i + 3], imp = arr[i + 4];
+            if (imp > 0 && !routeVisible('regional', lv, 'sea'))
+                continue;
+            for (const k of ks) {
+                const sx = v.x + (gx + k * this.W) * s, sy = v.y + gy * s;
+                if (sx < -12 || sy < -12 || sx > this.vw + 12 || sy > this.vh + 12)
+                    continue;
+                if (placed.some(p => Math.abs(p[0] - sx) < minGap && Math.abs(p[1] - sy) < minGap))
+                    continue;
+                placed.push([sx, sy]);
+                const sz = (imp === 0 ? 4.4 : 3.6) * (lv >= 2 ? 1.15 : 1);
+                c.save();
+                c.translate(sx, sy);
+                c.rotate(ang);
+                if (kind === 1) {
+                    // 单向洋流/信风航标 ›
+                    c.beginPath();
+                    c.moveTo(-sz * 0.65, -sz * 0.65);
+                    c.lineTo(sz * 0.55, 0);
+                    c.lineTo(-sz * 0.65, sz * 0.65);
+                    c.strokeStyle = compo ? 'rgba(240,233,214,.85)' : 'rgba(255,255,255,.85)';
+                    c.lineWidth = 2.6;
+                    c.stroke();
+                    c.strokeStyle = compo ? 'rgba(42,74,98,.92)' : 'rgba(28,78,132,.9)';
+                    c.lineWidth = 1.35;
+                    c.stroke();
+                }
+                else {
+                    // 季风冬夏往返航标 ‹ ›
+                    c.beginPath();
+                    c.moveTo(-sz * 0.2, -sz * 0.55);
+                    c.lineTo(sz * 0.75, 0);
+                    c.lineTo(-sz * 0.2, sz * 0.55);
+                    c.moveTo(sz * 0.2, -sz * 0.55);
+                    c.lineTo(-sz * 0.75, 0);
+                    c.lineTo(sz * 0.2, sz * 0.55);
+                    c.strokeStyle = compo ? 'rgba(240,233,214,.85)' : 'rgba(255,255,255,.82)';
+                    c.lineWidth = 2.4;
+                    c.stroke();
+                    c.strokeStyle = compo ? 'rgba(30,96,108,.9)' : 'rgba(22,108,124,.88)';
+                    c.lineWidth = 1.2;
+                    c.stroke();
+                }
+                c.restore();
+            }
+        }
+        c.restore();
     };
     // 桥梁：在道路与河流的实际交点，沿道路方向画两道护栏；只在该级道路与该级河流都显示时出现
     MP.drawBridges = function (ks, lv) {
@@ -1772,6 +1843,7 @@
                     minLv = l.size >= 60 ? 1 : 2; // 湖名随湖显示：区域级只注大湖，小湖放大到地方级（湖面清楚可见）再注
                 if (t === 'island')
                     minLv = l.size >= 30 || l.arch && l.size >= 12 ? 1 : 2;
+                if (l.referenceLevel !== undefined) minLv = l.referenceLevel;
                 if (hist) {
                     if (t === 'ocean')
                         minLv = Math.max(minLv, 0);
@@ -1853,6 +1925,21 @@
             d.heritage.forEach((o, i) => { if (!on[o.cat] || !pointInView(o.x, o.y))
                 return; if (o.imp < 2 && lv < 1)
                 return; items.push([o.imp >= 3 ? 22 : o.imp === 2 ? 34 : 55, 'heritage', o, 'heritage:' + i]); });
+        }
+        // 自定义地图嵌字：与原生注记共用字体、描边与四级缩放体系，高优先级写入并让自动注记礼貌避让
+        if ((aux.names || app.tool === 'inscribe') && tab !== 'plates' && !terrainDraft && Array.isArray(app.customLabels) && app.customLabels.length) {
+            for (const cl of app.customLabels) {
+                if (!cl || !cl.text || !Array.isArray(cl.pts) || !cl.pts.length)
+                    continue;
+                if (hist && cl.showInHistory === false && app.tool !== 'inscribe')
+                    continue;
+                const minLv = cl.minLv ?? 0, maxLv = cl.maxLv ?? 3;
+                const inTier = lv >= minLv && lv <= maxLv;
+                const editingGhost = !inTier && app.tool === 'inscribe' && app.activeCustomLabelId === cl.id;
+                if (!inTier && !editingGhost)
+                    continue;
+                items.push([3, 'custom', { cl, ghost: editingGhost }, 'custom:' + cl.id]);
+            }
         }
         items.sort((a, b) => a[0] - b[0] || (b[2].pop || b[2].size || 0) - (a[2].pop || a[2].size || 0));
         const PH = this.vw < 600, LS = PH ? 1.12 : 1, LP = PH ? 4 : 2; // 手机：标注放大 12%、避让间距加倍，字更清楚、不挤
@@ -2052,9 +2139,169 @@
             }
             return placed;
         };
+        const drawCustomLabel = ({ cl, ghost }, id) => {
+            const str = String(cl.text || '').trim();
+            if (!str || !cl.pts?.length)
+                return;
+            const size = Math.max(8, Math.min(48, Number(cl.size) || 14)) * (PH ? LS : 1);
+            const weight = cl.weight || 600;
+            const fontStyle = cl.italic ? 'italic ' : '';
+            const color = cl.color || '#3f3a36';
+            const halo = cl.halo ?? 3.2;
+            const ls = Number.isFinite(cl.ls) ? cl.ls : 2;
+            const prevAlpha = c.globalAlpha;
+            if (ghost)
+                c.globalAlpha = 0.36;
+            c.font = `${fontStyle}${weight} ${size}px ${FONT}`;
+            if (cl.pts.length === 1) {
+                const [gx, gy] = cl.pts[0];
+                const ang = ((Number(cl.angle) || 0) * Math.PI) / 180;
+                if ('letterSpacing' in c)
+                    c.letterSpacing = ls + 'px';
+                const w = c.measureText(str).width, h = size;
+                const bw = Math.abs(Math.cos(ang)) * w + Math.abs(Math.sin(ang)) * h;
+                const bh = Math.abs(Math.sin(ang)) * w + Math.abs(Math.cos(ang)) * h;
+                each(gx, gy, (sx, sy) => {
+                    const bx0 = sx - bw / 2 - LP, by0 = sy - bh / 2 - LP, bx1 = sx + bw / 2 + LP, by1 = sy + bh / 2 + LP;
+                    if (!ghost)
+                        reserve([bx0, by0, bx1, by1]);
+                    this.hits.push({ id, box: [bx0, by0, bx1, by1], name: str, x: sx, y: sy });
+                    c.save();
+                    c.translate(sx, sy);
+                    c.rotate(ang);
+                    c.textAlign = 'center';
+                    c.textBaseline = 'middle';
+                    c.lineJoin = 'round';
+                    c.lineWidth = halo;
+                    c.strokeStyle = HALO;
+                    c.strokeText(str, 0, 0);
+                    c.fillStyle = color;
+                    c.fillText(str, 0, 0);
+                    c.restore();
+                });
+                if ('letterSpacing' in c)
+                    c.letterSpacing = '0px';
+                c.globalAlpha = prevAlpha;
+                return;
+            }
+            // 沿自定义平滑曲线排字（支持 2 点直线或 3+ 点 Catmull-Rom 样条曲线）
+            const sampled = MapView.sampleCurve(cl.pts, this.W, 24);
+            if (!sampled || sampled.length < 4) {
+                c.globalAlpha = prevAlpha;
+                return;
+            }
+            const box = pathBounds(sampled);
+            if (v.y + box[3] * s < -40 || v.y + box[1] * s > this.vh + 40) {
+                c.globalAlpha = prevAlpha;
+                return;
+            }
+            const chars = [...str], n = chars.length;
+            const cw = chars.map(ch => Math.max(size * 0.25, c.measureText(ch).width));
+            const tw = cw.reduce((a, b) => a + b, 0);
+            const fitCurve = cl.fitCurve !== false;
+            const fillRatio = Math.max(0.25, Math.min(0.96, Number(cl.curveFill) || 0.78));
+            for (const k of MapView.lineCopies(this.W, box[0], box[2], left, right)) {
+                const pts = [];
+                const cum = [0];
+                for (let i = 0; i < sampled.length; i += 2) {
+                    const sx = v.x + (sampled[i] + k * this.W) * s, sy = v.y + sampled[i + 1] * s;
+                    if (pts.length) {
+                        const prev = pts[pts.length - 1];
+                        const dl = Math.hypot(sx - prev[0], sy - prev[1]);
+                        if (dl < 0.35)
+                            continue;
+                        cum.push(cum[cum.length - 1] + dl);
+                    }
+                    pts.push([sx, sy]);
+                }
+                if (pts.length < 2)
+                    continue;
+                const L = cum[cum.length - 1];
+                if (L < 4)
+                    continue;
+                const at = (d0) => {
+                    const dd = Math.max(0, Math.min(L, d0));
+                    let lo = 0, hi = cum.length - 1;
+                    while (hi - lo > 1) {
+                        const m = (lo + hi) >> 1;
+                        if (cum[m] <= dd)
+                            lo = m;
+                        else
+                            hi = m;
+                    }
+                    const t = (dd - cum[lo]) / Math.max(1e-6, cum[hi] - cum[lo]);
+                    return [pts[lo][0] + (pts[hi][0] - pts[lo][0]) * t, pts[lo][1] + (pts[hi][1] - pts[lo][1]) * t];
+                };
+                // 自动字距：铺满曲线时随曲线实际屏幕长度优雅舒展，或使用固定字距居中排布
+                let gap = ls;
+                if (fitCurve && n > 1) {
+                    const targetGap = (L * fillRatio - tw) / (n - 1);
+                    gap = Math.max(ls, Math.min(size * 3.8, targetGap));
+                }
+                const span = tw + gap * Math.max(0, n - 1);
+                const dStart = (L - span) * 0.5;
+                const pStart = pts[0], pEnd = pts[pts.length - 1];
+                const steep = Math.abs(pEnd[1] - pStart[1]) > Math.abs(pEnd[0] - pStart[0]) * 1.45;
+                let rev = cl.autoOrient !== false ? (steep ? pEnd[1] < pStart[1] : pEnd[0] < pStart[0]) : false;
+                if (cl.flip)
+                    rev = !rev;
+                let ux0 = 1e9, uy0 = 1e9, ux1 = -1e9, uy1 = -1e9, anyVisible = false;
+                const glyphs = [];
+                let pos = 0;
+                const tanStep = Math.max(size * 0.55, 3);
+                for (let j = 0; j < n; j++) {
+                    const mid = rev ? dStart + span - (pos + cw[j] * 0.5) : dStart + pos + cw[j] * 0.5;
+                    const [x, y] = at(mid);
+                    const p0 = at(mid - tanStep), p1 = at(mid + tanStep);
+                    let ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
+                    if (rev)
+                        ang += Math.PI;
+                    while (ang > Math.PI / 2)
+                        ang -= Math.PI;
+                    while (ang < -Math.PI / 2)
+                        ang += Math.PI;
+                    const maxTilt = steep ? 0.55 : 1.15;
+                    ang = Math.max(-maxTilt, Math.min(maxTilt, ang));
+                    const r = size * 0.58;
+                    const bx = [x - r, y - r, x + r, y + r];
+                    if (x > -size * 2 && x < this.vw + size * 2 && y > -size * 2 && y < this.vh + size * 2)
+                        anyVisible = true;
+                    ux0 = Math.min(ux0, bx[0]);
+                    uy0 = Math.min(uy0, bx[1]);
+                    ux1 = Math.max(ux1, bx[2]);
+                    uy1 = Math.max(uy1, bx[3]);
+                    glyphs.push([chars[j], x, y, ang, bx]);
+                    pos += cw[j] + gap;
+                }
+                if (!anyVisible)
+                    continue;
+                c.textAlign = 'center';
+                c.textBaseline = 'middle';
+                c.lineJoin = 'round';
+                for (const [ch, x, y, ang, bx] of glyphs) {
+                    if (!ghost)
+                        reserve(bx);
+                    c.save();
+                    c.translate(x, y);
+                    c.rotate(ang);
+                    c.lineWidth = halo;
+                    c.strokeStyle = HALO;
+                    c.strokeText(ch, 0, 0);
+                    c.fillStyle = color;
+                    c.fillText(ch, 0, 0);
+                    c.restore();
+                }
+                this.hits.push({ id, box: [ux0, uy0, ux1, uy1], name: str, x: (ux0 + ux1) / 2, y: (uy0 + uy1) / 2 });
+            }
+            c.globalAlpha = prevAlpha;
+        };
         const zoneSeen = new Map();
         const ZONE_FONT = (z) => Math.max(11, Math.min(26, 2 * z.d * s * 0.42));
         for (const [pr, kind, o, id] of items) {
+            if (kind === 'custom') {
+                drawCustomLabel(o, id);
+                continue;
+            }
             if (kind === 'plate')
                 each(o.x, o.y, (sx, sy) => {
                     if (!text(N_(id, o.name), sx, sy, { size: 14, weight: 700, color: '#2a3a46', id }))
@@ -2391,7 +2638,7 @@
     // ---------- 相机手势（原版：滚轮累积、捏合、惯性、键盘） ----------
     MP.bindInput = function () {
         const cv = this.cv, ptrs = new Map(), samples = [];
-        let moved = false, multi = false, downAt = null, wheelExp = 0, wheelXY = [0, 0], wheelFrame = 0, wheelCommit = 0;
+        let moved = false, multi = false, downAt = null, customDrag = null, wheelExp = 0, wheelXY = [0, 0], wheelFrame = 0, wheelCommit = 0;
         const commit = () => this.scheduleFrame();
         const record = () => { const t = performance.now(); samples.push([t, this.view.x, this.view.y]); while (samples.length && t - samples[0][0] > 160)
             samples.shift(); };
@@ -2424,6 +2671,12 @@
         };
         cv.addEventListener('pointerdown', e => {
             this.stopMotion();
+            if (e.button === 0 && !ptrs.size && this.app.onCanvasPointerDown && this.app.onCanvasPointerDown(e, this)) {
+                customDrag = e.pointerId;
+                cv.setPointerCapture(e.pointerId);
+                cv.focus({ preventScroll: true });
+                return;
+            }
             cv.setPointerCapture(e.pointerId);
             if (!ptrs.size) {
                 moved = false;
@@ -2440,9 +2693,14 @@
         const gesture = () => { const p = [...ptrs.values()].slice(0, 2); if (p.length === 1)
             return [p[0][0], p[0][1], 0]; return [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])]; };
         cv.addEventListener('pointermove', e => {
+            if (customDrag === e.pointerId) {
+                this.app.onCanvasPointerMove && this.app.onCanvasPointerMove(e, this);
+                return;
+            }
             const p = ptrs.get(e.pointerId);
             if (!p) {
-                cv.style.cursor = !this.app.tool && this.cityAt(e.offsetX, e.offsetY) ? 'pointer' : '';
+                const customCur = this.app.getCanvasCursor ? this.app.getCanvasCursor(e, this) : '';
+                cv.style.cursor = customCur || (!this.app.tool && this.cityAt(e.offsetX, e.offsetY) ? 'pointer' : '');
                 this.app.onHover && this.app.onHover(e);
                 return;
             }
@@ -2470,6 +2728,11 @@
                 record();
         });
         const up = e => {
+            if (customDrag === e.pointerId) {
+                customDrag = null;
+                this.app.onCanvasPointerUp && this.app.onCanvasPointerUp(e, this);
+                return;
+            }
             if (!ptrs.has(e.pointerId))
                 return;
             ptrs.delete(e.pointerId);
@@ -2486,6 +2749,10 @@
         };
         cv.addEventListener('pointerup', up);
         cv.addEventListener('pointercancel', up);
+        cv.addEventListener('contextmenu', e => {
+            if (this.app.onCanvasContextMenu && this.app.onCanvasContextMenu(e, this))
+                e.preventDefault();
+        });
         cv.addEventListener('pointerleave', () => this.app.onHover && this.app.onHover(null));
         cv.addEventListener('wheel', e => {
             e.preventDefault();
@@ -2536,6 +2803,52 @@
                 commit();
             }
         });
+    };
+    // 穿过控制点的平滑 Centripetal Catmull-Rom 曲线采样（经度跨接缝连续展开）
+    MapView.sampleCurve = function (rawPts, W, stepsPerSeg = 24) {
+        if (!Array.isArray(rawPts) || rawPts.length < 2)
+            return null;
+        const pts = [[rawPts[0][0], rawPts[0][1]]];
+        for (let i = 1; i < rawPts.length; i++) {
+            let x = rawPts[i][0], y = rawPts[i][1];
+            const px = pts[pts.length - 1][0];
+            if (W > 0)
+                x += Math.round((px - x) / W) * W;
+            pts.push([x, y]);
+        }
+        if (pts.length === 2)
+            return [pts[0][0], pts[0][1], pts[1][0], pts[1][1]];
+        const out = [];
+        const n = pts.length;
+        // 端点外推虚拟控制点，确保曲线首尾自然顺滑
+        const ext = i => {
+            if (i < 0)
+                return [2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1]];
+            if (i >= n)
+                return [2 * pts[n - 1][0] - pts[n - 2][0], 2 * pts[n - 1][1] - pts[n - 2][1]];
+            return pts[i];
+        };
+        const alpha = 0.5;
+        for (let seg = 0; seg < n - 1; seg++) {
+            const p0 = ext(seg - 1), p1 = ext(seg), p2 = ext(seg + 1), p3 = ext(seg + 2);
+            const d01 = Math.pow(Math.max(1e-4, Math.hypot(p1[0] - p0[0], p1[1] - p0[1])), alpha);
+            const d12 = Math.pow(Math.max(1e-4, Math.hypot(p2[0] - p1[0], p2[1] - p1[1])), alpha);
+            const d23 = Math.pow(Math.max(1e-4, Math.hypot(p3[0] - p2[0], p3[1] - p2[1])), alpha);
+            const t0 = 0, t1 = d01, t2 = t1 + d12, t3 = t2 + d23;
+            const steps = seg === n - 2 ? stepsPerSeg : stepsPerSeg - 1;
+            for (let k = 0; k <= steps; k++) {
+                const t = t1 + (t2 - t1) * (k / stepsPerSeg);
+                const lerp = (a, b, ta, tb) => {
+                    const f = (t - ta) / Math.max(1e-6, tb - ta);
+                    return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
+                };
+                const A1 = lerp(p0, p1, t0, t1), A2 = lerp(p1, p2, t1, t2), A3 = lerp(p2, p3, t2, t3);
+                const B1 = lerp(A1, A2, t0, t2), B2 = lerp(A2, A3, t1, t3);
+                const C = lerp(B1, B2, t1, t2);
+                out.push(C[0], C[1]);
+            }
+        }
+        return out;
     };
     MapView.LEVELS = LEVELS;
     MapView.levelOf = levelOf;

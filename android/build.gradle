@@ -11,8 +11,8 @@ android {
         applicationId 'cn.planet.world.offline'
         minSdk 26
         targetSdk 35
-        versionCode 1060409
-        versionName '1.6.4.2'
+        versionCode 1060501
+        versionName '1.6.5.1'
     }
 
     sourceSets {
@@ -43,6 +43,18 @@ def copySite = tasks.register('copySite', Sync) {
     }
     filesMatching(["engine/index.html","engine/town/lab.html","index.html"]) {
         filter { String line -> line.replace('<head>', '<head>\n<script src="/native-download.js"></script>') }
+    }
+    filesMatching("engine/app/main.js") {
+        filter { String line -> line == '        const { blob, markers, names } = data;' ? line + '''
+        if (window.AndroidDownload) {
+            const url = URL.createObjectURL(blob);
+            try {
+                await window.top.__atlasSaveBlob(url, `${rec.name}.planet.zip`);
+            } finally {
+                URL.revokeObjectURL(url);
+            }
+            return true;
+        }''' : line }
     }
     doFirst {
         if (!file('../site/index.html').isFile()) {

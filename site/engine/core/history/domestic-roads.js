@@ -135,25 +135,28 @@
                 const G0 = [...groups.values()], gp = G0.map((_, i) => i), gf = i => { while (gp[i] !== i)
                     i = gp[i] = gp[gp[i]]; return i; };
                 const pairs = [];
+                const demand = i => {
+                    const city = cities[i], r = city.r;
+                    return 0.60 + (city.tier === 'metropolis' ? 0.42 : city.tier === 'city' ? 0.25 : 0.12) + 0.42 * Hc.R.pot[r];
+                };
                 for (let a = 0; a < G0.length; a++)
                     for (let b = a + 1; b < G0.length; b++) {
                         let best = null;
                         for (const i of G0[a])
                             for (const j of G0[b]) {
                                 const d = km(cities[i], cities[j]);
-                                if (!best || d < best[0])
-                                    best = [d, i, j];
+                                if (d > 2600) continue;
+                                const cost = d / Math.sqrt(demand(i) * demand(j));
+                                if (!best || cost < best[3]) best = [d, i, j, cost];
                             }
-                        pairs.push([best[0], a, b, best[1], best[2]]);
+                        if (best) pairs.push([best[0], a, b, best[1], best[2], best[3]]);
                     }
-                pairs.sort((x, y) => x[0] - y[0]);
+                pairs.sort((x, y) => x[5] - y[5] || x[0] - y[0]);
                 let tries = 0;
                 for (const [d, a, b, i, j] of pairs) {
                     if (gf(a) === gf(b))
                         continue;
                     if (tries >= PER_POLITY || searches >= MAX_SEARCH)
-                        break;
-                    if (d > 2600)
                         break;
                     tries++;
                     searches++;

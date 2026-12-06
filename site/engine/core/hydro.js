@@ -731,9 +731,10 @@
         let e = P.elev;
         const seed = P.lakeSeed;
         const imported = P.terrainImport, inputLakes = P.editedLakes || (imported && imported.lakes);
+        const surveyed = imported?.surveyed === true;
         // 编辑器画出的地形（创作底稿 → 高度图）：笔刷与量化留下的封闭小洼不是真实的内流盆地。水系按程序生成世界的规则处理——
         // 小洼填平、湿润洼地被流水切穿、干旱洼地成尾闾湖、有余水的成外流湖；不再把每个小坑都当作“只进不出”的终点（断头河）
-        const editorTerrain = !!(imported && cfg.creationTerrain), locked = imported && !editorTerrain && imported.lock;
+        const editorTerrain = !!(imported && cfg.creationTerrain), locked = imported && !editorTerrain && !surveyed && imported.lock;
         if (imported)
             G.TerrainImport.bind(P);
         const nb = neighborsOf(W, H);
@@ -781,7 +782,7 @@
             if (track)
                 nPop = n;
         }
-        const authored = !!(P.editedLakes || imported?.editor);
+        const authored = surveyed || !!(P.editedLakes || imported?.editor);
         priorityFlood(i => ocean[i] ? e[i] : !authored && inputLakes && inputLakes[i] ? 0 : NaN, true);
         // ---- 湖泊：水量平衡（参照真实湖泊：湖面约占无冰陆地 1.8%，≥1 万 km² 的湖约 20 个） ----
         // 集水区来水：沿填洼排水树（水流向淹没父格）累积年径流；单位 mm·km²
@@ -810,6 +811,10 @@
                         endo[i] = +(lakeSource.down[i] < 0);
                     if (bedShift?.has(i))
                         e[i] += bedShift.get(i);
+                    if (surveyed) {
+                        e[i] = lakeLevel[i];
+                        if (imported.terminalLakes.has(i)) endo[i] = 1;
+                    }
                 }
         }
         else if (inputLakes)
@@ -898,7 +903,7 @@
                     continue;
                 // 编辑器地形：笔刷与画陆地时的低地起伏留下的封闭洼地，除非够大够深（约 10 万平方公里以上、深 40 米以上，才像真实的内流盆地），
                 // 一律不成湖，被流水切穿，河流照常流向下游入海；玩家用“画湖泊”画的湖不受影响
-                if (cfg.authoredPresent || editorTerrain && (list.length < Math.max(60, N * 0.00012) || depth < 40)) {
+                if (surveyed || cfg.authoredPresent || editorTerrain && (list.length < Math.max(60, N * 0.00012) || depth < 40)) {
                     carvedLake.push({ low, L: emin + 0.2, lv, list, keep: false });
                     continue;
                 }
@@ -993,7 +998,7 @@
                 x = from[x];
             }
         } // 只在离开本洼地、到达更低处后停止
-        priorityFlood(i => ocean[i] ? e[i] : endo[i] || (authored && inputLakes[i] && lake[i]) ? lakeLevel[i] : NaN, false);
+        priorityFlood(i => ocean[i] ? e[i] : endo[i] || (!surveyed && authored && inputLakes[i] && lake[i]) ? lakeLevel[i] : NaN, surveyed);
         if (G.LAKEDBG)
             for (const c of carvedLake)
                 if (c.list.length > 900)
@@ -1085,7 +1090,7 @@
               // 只有邻接等高格的出口需要进入平地传播堆。
               if (touchesFlat) fh.push(i, 0);
             }
-            else if (editorTerrain) { // 与相邻的海面、尾闾湖面齐平（湖周填平的浅滩、下切到海平面以下的近岸河道）：直接汇入水面，不在岸边断流
+            else if (editorTerrain || surveyed) { // 与相邻的海面、尾闾湖面齐平（湖周填平的浅滩、下切到海平面以下的近岸河道）：直接汇入水面，不在岸边断流
                 let wj = -1;
                 for (let k = 0; k < 8; k++) {
                     const j = nb(i, k);
@@ -1144,10 +1149,22 @@
             down[i] = bj;
         }
         drawnBanks = null;
+        let floodRank;
+        if (surveyed) {
+            // Preserve the geographic surface and use the final flood tree to
+            // connect dry flats that lack a downhill D8 exit. Ranks prevent loops.
+            floodRank = new Int32Array(N).fill(-1);
+            for (let k = 0; k < nPop; k++) floodRank[popOrder[k]] = k;
+            for (let k = 0; k < nPop; k++) {
+                const i = popOrder[k], j = down[i];
+                if (!ocean[i] && !lake[i] && (j < 0 || !ocean[j] && floodRank[j] >= k)) down[i] = from[i];
+            }
+        }
         // A fixed water surface drains as one body. Select a bank that already
         // drains below the lowest flood rank of the whole lake. Its downstream
         // chain therefore cannot return through a different part of the shoreline.
-        const lower = (a, b) => filled[a] < filled[b] || (filled[a] === filled[b] && flatDist[a] < flatDist[b]);
+        const lower = (a, b) => floodRank ? floodRank[a] < floodRank[b]
+            : filled[a] < filled[b] || (filled[a] === filled[b] && flatDist[a] < flatDist[b]);
         for (const cells of fixedLakes) {
             let lowest = cells[0], terminal = -1, outlet = -1;
             for (const i of cells) {
@@ -1164,6 +1181,10 @@
                     if (outlet < 0 || e[j] < e[down[outlet]] || (e[j] === e[down[outlet]] && lower(j, down[outlet])))
                         outlet = i;
                 }
+            if (surveyed && outlet < 0 && terminal < 0 && from[lowest] >= 0 && !lake[from[lowest]]) {
+                outlet = lowest;
+                down[outlet] = from[outlet];
+            }
             const root = outlet >= 0 ? outlet : terminal >= 0 ? terminal : lowest, next = outlet >= 0 ? down[outlet] : -1;
             for (const i of cells)
                 down[i] = -2;
@@ -2103,7 +2124,7 @@
         // ---------- 9. 小型湖泊（亚网格，矢量绘制）：冰蚀湖区、河漫滩牛轭湖、湿润小洼地、湿地水塘 ----------
         // 每项 [x, y, 半径(格), 种子, 层级]：层级 1 = 区域级起显示，2 = 地方级起显示
         const small = [];
-        {
+        if (!surveyed) {
             const rr = G.Noise.mulberry32(cfg.seed + 4040), nL = G.Noise.simplex2(cfg.seed + 4041), lf = cfg.lakeFactor || 1;
             const okAt = (x, y, r) => { for (let k = 0; k < 8; k++) {
                 const a = k / 8 * 6.283, px = x + Math.cos(a) * r * 1.2, py = y + Math.sin(a) * r * 1.2;
@@ -2355,7 +2376,7 @@
             rivers: { pts: Float32Array.from(out), cells: Int32Array.from(outCells), offs: Int32Array.from(offs), tiers, stems,
                 outlets: Int32Array.from(meta, m => m.cell ?? -1), ends: Uint8Array.from(meta, m => ({ ocean: 1, lake: 2, conf: 3 })[m.kind] || 0),
                 fixedMouths: edits ? Uint8Array.from(meta, m => +!!m.fixedMouth) : null }, riverWraps,
-            mouths, order: null
+            mouths, order: null, referenceDischarge: surveyed ? qs : null
         };
     }
     // Metres on the ground; the symbol stays legible at atlas scale.

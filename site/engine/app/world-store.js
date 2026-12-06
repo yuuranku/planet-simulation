@@ -1,8 +1,10 @@
 /* 1.4.3 专用世界记录；完整库快照保存在 IndexedDB，不占用 localStorage 配额。 */
 (function (G) {
     'use strict';
+    let earth = null, initialSeed = 0;
     let db = null, cache = [], committed = [], revision = 0, initPromise = null, writes = Promise.resolve();
     const copy = value => JSON.parse(JSON.stringify(value));
+    const userRecords = list => list.filter(w => !G.BuiltinEarth.matches(w.key));
     function init() {
         if (initPromise)
             return initPromise;
@@ -18,8 +20,14 @@
             request.onsuccess = () => {
                 db = request.result;
                 db.onversionchange = () => { db.close(); db = null; };
-                const tx = db.transaction('state', 'readonly'), get = tx.objectStore('state').get('worlds');
-                get.onsuccess = () => { cache = Array.isArray(get.result) ? get.result : []; committed = copy(cache); };
+                const tx = db.transaction('state', 'readwrite'), store = tx.objectStore('state'), get = store.get('worlds');
+                const personal = store.get('earth-world'), seed = store.get('earth-seed');
+                personal.onsuccess = () => { earth = personal.result || null; };
+                seed.onsuccess = () => {
+                    initialSeed = seed.result ?? G.BuiltinEarth.newSeed();
+                    if (seed.result == null) store.add(initialSeed, 'earth-seed');
+                };
+                get.onsuccess = () => { cache = Array.isArray(get.result) ? userRecords(get.result) : []; committed = copy(cache); };
                 tx.oncomplete = () => resolve();
                 tx.onerror = () => reject(tx.error || new Error('无法读取世界记录'));
                 tx.onabort = () => reject(tx.error || new Error('读取世界记录中断'));
@@ -28,13 +36,13 @@
         return initPromise;
     }
     function list() { if (!db)
-        throw new Error('世界存储尚未初始化'); return copy(cache); }
+        throw new Error('世界存储尚未初始化'); return copy([earth || { ...G.BuiltinEarth.record, state: G.BuiltinEarth.state(initialSeed) }, ...cache]); }
     function save(list) {
         if (!db)
             return Promise.reject(new Error('世界存储尚未初始化'));
         if (!Array.isArray(list))
             return Promise.reject(new Error('世界记录必须是数组'));
-        const value = copy(list), current = ++revision;
+        const value = copy(userRecords(list)), current = ++revision;
         cache = value;
         const op = writes.catch(() => { }).then(() => new Promise((resolve, reject) => {
             if (!db) {
@@ -51,5 +59,24 @@
         writes = op;
         return op;
     }
-    G.WorldStore = { init, list, save };
+    function saveEarth(rec, archive) {
+        const value = copy({ ...rec, builtin: true, key: G.BuiltinEarth.record.key });
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('state', 'readwrite');
+            tx.objectStore('state').put(value, 'earth-world');
+            if (archive) tx.objectStore('state').put(archive, 'earth-reference');
+            tx.oncomplete = () => { earth = value; resolve(true); };
+            tx.onerror = tx.onabort = () => reject(tx.error || new Error('无法保存个人地球'));
+        });
+    }
+    function earthArchive(blob) {
+        return new Promise((resolve, reject) => {
+            const tx = db.transaction('state', blob ? 'readwrite' : 'readonly');
+            const store = tx.objectStore('state');
+            const request = blob ? store.put(blob, 'earth-reference') : store.get('earth-reference');
+            tx.oncomplete = () => resolve(request.result);
+            tx.onerror = tx.onabort = () => reject(tx.error || new Error('无法读写地球档案'));
+        });
+    }
+    G.WorldStore = { init, list, save, saveEarth, earthArchive };
 })(window);

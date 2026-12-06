@@ -25,8 +25,8 @@
     let importDialog;
     let commandQueue = Promise.resolve();
     function summary(record) {
-        const { key, name, updated, thumb, summary } = record;
-        return { key, name, updated, thumb, summary, seed: record.state?.seed };
+        const { key, name, updated, thumb, summary, builtin } = record;
+        return { key, name, updated, thumb, summary, builtin, seed: record.state?.seed };
     }
     function publishWorlds() {
         send('worlds', { worlds: WorldStore.list().map(summary) });
@@ -71,7 +71,7 @@
             setTimeout(() => publishCurrentWorld(true), 1500);
         if (preview)
             previewTries = 0;
-        send('world', { world: { preview, key, name, summary: byId('worldStats').textContent, seed: app.state.seed,
+        send('world', { world: { preview, key, name, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
                 width: app.data.W, height: app.data.H, countries: stats.countries, provinces: stats.provinces,
                 settlements: stats.settlements, population: stats.population } });
     }
@@ -187,6 +187,8 @@
         return card;
     }
     function recordAction(op, key) {
+        if (window.BuiltinEarth.matches(key) && op === 'delete')
+            throw new Error('默认地球固定保留。');
         const card = recordCard(key);
         if (op === 'export')
             card.querySelector('[data-export]').click();
@@ -312,6 +314,8 @@
         initialized = true;
         bootObserver.disconnect();
         themeTimelineCharts();
+        const saveEarth = WorldStore.saveEarth;
+        WorldStore.saveEarth = async (record, archive) => { const saved = await saveEarth(record, archive); publishWorlds(); publishCurrentWorld(); return saved; };
         const save = WorldStore.save;
         WorldStore.save = async (list) => {
             await save(list);
@@ -521,6 +525,13 @@
         }
         if (action === 'theme') {
             applyTheme(command.theme);
+            return;
+        }
+        if (action === 'key-action') {
+            if (app.tool === 'inscribe' && window.Inscribe && window.Inscribe.handleShortcut(command.op))
+                return;
+            if (window.Evidence && window.Evidence.isOpen && window.Evidence.handleShortcut && window.Evidence.handleShortcut(command.op))
+                return;
             return;
         }
         if (action === 'evidence-hidden') {

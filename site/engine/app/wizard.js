@@ -74,8 +74,8 @@
         const sc = {
             cold: -dT / 3 + 0.3 * (polarIce - 1) + (23.4 - c.tilt) / 10 * 0.6 + (ring ? 0.3 : 0),
             tropic: dT / 3 + (m - 1) * 5,
-            arid: (c.land - 0.29) * 10 + cl((7 - coreMean) / 3, 1.2) + (c.radius - 6400) / 3200 + (1 - m) * 10 - dT / 8,
-            mount: (c.activity - 1) * 4 + (c.interior - 1) + (6400 - c.radius) / 6400,
+            arid: (c.land - 0.29) * 10 + cl((7 - coreMean) / 3, 1.2) + (c.radius - 6371) / 3200 + (1 - m) * 10 - dT / 8,
+            mount: (c.activity - 1) * 4 + (c.interior - 1) + (6371 - c.radius) / 6371,
             coast: (0.29 - c.land) * 10 + cl((coreMean - 7) / 3, 1.2) + (c.coast - 1)
         };
         const lv = v => v >= 1.6 ? ['↑↑', 'up', '明显偏多'] : v >= 0.6 ? ['↑', 'up', '偏多'] : v <= -1.6 ? ['↓↓', 'dn', '明显偏少'] : v <= -0.6 ? ['↓', 'dn', '偏少'] : ['·', 'mid', '接近类地'];
@@ -89,12 +89,13 @@
         const tide = { one: '潮滩湿地多、三角洲少', many: '潮滩与三角洲都有', none: '三角洲多、无潮滩', ring: '三角洲多、潮滩少' }[c.moons] || '';
         const lakes = c.lakeFactor < 0.8 ? ['↓', 'dn', '湖泊偏少'] : c.lakeFactor > 1.5 ? ['↑', 'up', '湖泊偏多'] : ['·', 'mid', '接近类地'];
         const nw = c.newWorld === true ? '有' : c.newWorld === false ? '无' : '随机';
-        const contact = c.newWorld === false ? '' : c.endYear >= 4450 ? '前工业时代：若有，可能已被远洋航海接触' : '远洋航海尚未出现：若有，仍与旧大陆隔绝';
+        const contact = c.newWorld === false ? '' : c.endYear >= 4780 ? '早期工业时代：蒸汽远洋轮与铁路连通全球，新大陆多已被深入开发' : c.endYear >= 4450 ? '前工业时代：若有，可能已被远洋航海接触' : '远洋航海尚未出现：若有，仍与旧大陆隔绝';
         const age = G.Config.ageLabel(c.endYear), M = G.MilitarySettings;
-        const yr = G.Config.CUSTOM && st.custom && st.custom.age && st.custom.age.on ? `第 ${c.endYear} 年` : `约第 ${G.Config.AGE[a.age].join('–')} 年`;
+        const yr = G.Config.CUSTOM && st.custom && st.custom.age && st.custom.age.on ? `第 ${c.endYear} 年` : `约第 ${(G.Config.AGE[a.age] || G.Config.AGE.preind).join('–')} 年`;
         const pop = st.popMode === 'range' && c.popRange ? `${(c.popRange[0] / 1e8).toFixed(1)}–${(c.popRange[1] / 1e8).toFixed(1)} 亿` : `参考 ${G.Config.ERA_RANGE[c.popIdx].join('–')} 亿`;
         const step3 = (v, lo, hi) => v < lo ? ['↓', 'dn'] : v > hi ? ['↑', 'up'] : ['·', 'mid'];
-        const civ = fact('时代', '·', 'mid', age, yr + (c.endYear >= 4450 ? ' · 已有火药与远洋航海' : c.endYear >= 3500 ? ' · 尚无印刷、火药与远洋航海' : ' · 尚无封建契约与远洋航海'))
+        const ageTech = c.endYear >= 4780 ? ' · 已有蒸汽远洋轮船与铁路，跨洋直航全球枢纽港' : c.endYear >= 4450 ? ' · 已有火药与远洋帆船航海' : c.endYear >= 3500 ? ' · 区域商帆船航运，尚无远洋航海与火药' : c.endYear >= 2500 ? ' · 古典近海桨帆船，尚无封建契约与远洋航海' : ' · 青铜近岸桨帆艇，仅限近岸航行';
+        const civ = fact('时代', '·', 'mid', age, yr + ageTech)
             + fact('人口基线', ...step3(c.popIdx, 1, 1), ['较低', '中等', '较高'][c.popIdx], pop + '，实际人口随历史演化')
             + fact('文化', ...step3(c.cultures, 11, 17), c.cultures > 17 ? '多元细碎' : c.cultures < 11 ? '大文化圈' : '中等', `${c.cultures} 个文化圈 · ${c.languages} 种语言 · ${c.religions} 个宗教`)
             + fact('国家', ...step3(c.countries, 160, 260), c.countries > 260 ? '列国林立' : c.countries < 160 ? '少数大国' : '列国并立', `约 ${c.countries} 国（其中约 ${Math.round((c.nomadShare || 0) * 100)}% 为游牧、部落等松散政体）`)
@@ -102,7 +103,7 @@
         return `<div class="q"><h4><em>≈</em>世界总结 <small class="trend-sub">这些选择叠加出的整体倾向</small></h4><div class="trend">
       <section><h6>气候</h6>${t1}${w1}${s1}${b1}</section>
       <section><h6>地貌与群系</h6>${st.terrainInput ? fact('地形', '·', 'mid', '以导入图纸为准', `介入 ${st.terrainInput.intervention} / 100，保护规则优先`) + fact('板块', '·', 'mid', st.terrainInput.intervention > 50 ? '受图纸约束的假想构造' : '未生成') : row('冰盖苔原', sc.cold) + row('热带雨林', sc.tropic) + row('荒漠草原', sc.arid) + row('山地高原', sc.mount) + row('海岸与群岛', sc.coast) + fact('河口', '·', 'mid', tide) + fact('湖泊', ...lakes)}</section>
-      <section><h6>文明生计</h6>${st.terrainInput ? fact('分布', '·', 'mid', '由图纸地形及气候推演', '图纸未标注旧／新大陆，不按问卷随机指定') : row('游牧', sc.arid) + row('高地', sc.mount) + row('沿海航海', sc.coast) + row('农耕', -(sc.cold + sc.arid) / 2) + fact('新大陆', '·', 'mid', nw, contact)}</section>
+      <section><h6>文明生计</h6>${st.terrainInput ? fact('分布', '·', 'mid', '由图纸地形及气候推演', '图纸未标注旧／新大陆，不按问卷随机指定') : row('游牧', sc.arid) + row('高地', sc.mount) + row('沿海航海', sc.coast) + row('农耕', -(sc.cold + sc.arid) / 2) + fact('新大陆', '·', 'mid', st.earthReference ? '美洲' : nw, contact)}</section>
       <section><h6>文明格局</h6>${civ}</section>
       ${M ? `<section><h6>军事</h6>${M.trend(st, fact)}</section>` : ''}
     </div><p class="trend-note">${st.terrainInput ? '导入图纸替代问卷中的海陆比例、极地与大陆布局；天文、气候和人文设置继续生效。' : '按所选参数（含自定义数值）粗略叠加出的倾向，用来对照各选项的提示；具体分布由种子与推演决定。'}</p></div>`;
@@ -165,12 +166,15 @@
         return '';
     }
     const optionOrder = {
+      radius: ['5200', '6371', '6400', '8000'],
       day: ['20', '24', '26', '32'],
       land: ['0.25', '0.29', '0.35', '0.45'],
       orbit: ['A', 'B', 'earth', 'C'],
       climate: ['E', 'D', 'A', 'B', 'C']
     };
     function summaryChoice(st, q) {
+      if (st.earthReference && q.id === 'plates') return ['', '52 块实测板块', '含微板块，PB2002'];
+      if (st.earthReference && q.id === 'newWorld') return ['', '美洲为新大陆', '北美洲、南美洲及其附属岛屿'];
       if (q.id === 'climate' && st.climateCustom)
         return ['', '自定义冷热与水汽', `${Number(st.tempBias) >= 0 ? '+' : ''}${Number(st.tempBias)} °C · ${Number(st.moisture).toFixed(2)}×`];
       if (st.custom?.[q.id]?.on) {
@@ -276,6 +280,14 @@
             st[t.dataset.f] = +t.value;
             t.nextElementSibling.textContent = t.dataset.f === 'tempBias' ? `${t.value > 0 ? '+' : ''}${t.value} °C` : `${(+t.value).toFixed(2)}×`;
         } });
+    }
+    function editEarth(root, state) {
+        const fixed = new Set(['north', 'south', 'radius', 'plates', 'land', 'structure', 'coast', 'interior', 'lakes']);
+        const climate = Q.findIndex(q => q.id === 'climate');
+        const q = [climate, ...Q.map((_, i) => i).filter(i => i !== climate && !fixed.has(Q[i].id))];
+        const redraw = () => { root.innerHTML = questions(state, { q, military: true }); };
+        bindQuestions(root, () => state, redraw);
+        redraw();
     }
     function editCivilization(root, state) {
         const page = PAGES.find(p => p.military);
@@ -519,5 +531,5 @@
         $('wizClose').addEventListener('click', () => { close(); if (!G.app || !G.app.data)
             G.Home.show(); });
     });
-    G.Wizard = { open, close, editCivilization };
+    G.Wizard = { open, close, editCivilization, editEarth };
 })(window);

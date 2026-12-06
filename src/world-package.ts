@@ -25,6 +25,7 @@ interface Resource extends Asset {
 }
 
 interface WorldState {
+    earthReference?: boolean;
     engine?: string;
     terrainInput?: { asset: Asset; source?: { asset: Asset } };
     creation?: { pack: Asset };
@@ -38,12 +39,14 @@ interface WorldRecord {
     people: unknown[];
     markers?: { x: number; y: number; n: string }[];
     names?: Record<string, string>;
+    customLabels?: { text: string; pts: number[][] }[];
 }
 
 interface Manifest extends WorldRecord {
     schema: string;
     format: number;
     resources: Resource[];
+    earthBase?: Asset;
 }
 
 interface Assets {
@@ -58,10 +61,17 @@ interface DecodeOptions {
     validateState(state: WorldState): unknown;
     validatePeople(people: unknown[], state: WorldState, upgradedFrom: string | null): void;
     assets: Assets;
+    decodeEarth?(manifest: unknown, files: Unzipped): Promise<unknown>;
 }
 
-function imageResources(state: WorldState) {
-    const refs: Asset[] = [];
+type Decoded = { earthReference: unknown } | (Manifest & {
+    upgradedFrom: string | null;
+    earthArchive?: Blob;
+    earthData?: unknown;
+});
+
+function imageResources(state: WorldState, earthBase?: Asset) {
+    const refs: Asset[] = earthBase ? [earthBase] : [];
     const input = state.terrainInput;
     if (input) {
         refs.push(input.asset);
@@ -111,14 +121,20 @@ function unpack(bytes: Uint8Array) {
     });
 }
 
-export async function encode(record: WorldRecord, assets: Pick<Assets, "get" | "digest">) {
+export async function encode(record: WorldRecord, assets: Pick<Assets, "get" | "digest">, earthArchive?: Blob) {
     const manifest: Manifest = {
-        ...record, schema: SCHEMA, format: FORMAT, markers: record.markers || [], names: record.names || {}, resources: [],
+        ...record, schema: SCHEMA, format: FORMAT, markers: record.markers || [],
+        customLabels: Array.isArray(record.customLabels) ? record.customLabels : [], names: record.names || {}, resources: [],
     };
+    if (earthArchive) {
+        manifest.earthBase = { hash: await assets.digest(earthArchive), name: "earth.planet.zip",
+            mime: "application/octet-stream", byteLength: earthArchive.size };
+    }
     const entries: Zippable = {};
     let resourceBytes = 0;
-    for (const meta of imageResources(record.state).values()) {
-        const blob = await assets.get(meta.hash);
+    for (const meta of imageResources(record.state, manifest.earthBase).values()) {
+        const blob = earthArchive && meta.hash === manifest.earthBase?.hash
+            ? earthArchive.slice(0, earthArchive.size, meta.mime) : await assets.get(meta.hash);
         if (blob.size !== meta.byteLength || blob.type !== meta.mime) throw new Error("图纸资源大小或格式与设置不一致");
         if (await assets.digest(blob) !== meta.hash) throw new Error("图纸资源校验失败");
         entries[meta.path] = [new Uint8Array(await blob.arrayBuffer()), { level: 0 }];
@@ -130,10 +146,10 @@ export async function encode(record: WorldRecord, assets: Pick<Assets, "get" | "
     entries["world.json"] = manifestBytes;
     const bytes = await pack(entries);
     if (bytes.byteLength > LIMIT) throw new Error("世界输入包超过 160 MB");
-    return new Blob([bytes], { type: "application/zip" });
+    return new Blob([bytes as BlobPart], { type: "application/zip" });
 }
 
-export async function decode(file: Blob, { engineVersion, rulesVersion, validateState, validatePeople, assets }: DecodeOptions) {
+export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOptions, "decodeEarth">): Promise<Decoded> {
     if (!file.size || file.size > LIMIT) throw new Error("世界文件过大或为空");
     const bytes = new Uint8Array(await file.arrayBuffer());
     const header = new TextDecoder().decode(bytes.subarray(0, 256));
@@ -149,6 +165,11 @@ export async function decode(file: Blob, { engineVersion, rulesVersion, validate
     } catch {
         throw new Error("世界存档清单无法读取");
     }
+    if (world?.schema === "planet-forge-earth" && options.decodeEarth) {
+        return { earthReference: await options.decodeEarth(world, files) };
+    }
+    if (!("assets" in options)) throw new Error("个人地球存档的实测底图无效");
+    const { engineVersion, rulesVersion, validateState, validatePeople, assets, decodeEarth } = options;
     if (!world || world.schema !== SCHEMA || world.format !== FORMAT) throw new Error("此世界存档格式需要用对应版本打开");
     const upgradedFrom = world.engineVersion === engineVersion ? null : world.engineVersion;
     if (world.rulesVersion !== rulesVersion || (world.engineVersion !== engineVersion && !LEGACY_ENGINES.has(world.engineVersion))) {
@@ -165,12 +186,19 @@ export async function decode(file: Blob, { engineVersion, rulesVersion, validate
         || world.markers.some(m => !m || !Number.isFinite(m.x) || !Number.isFinite(m.y) || typeof m.n !== "string" || m.n.length > 1000)) {
         throw new Error("地图标记无效");
     }
+    if (world.customLabels !== undefined && (!Array.isArray(world.customLabels) || world.customLabels.length > 500
+        || world.customLabels.some(label => !label || typeof label.text !== "string" || label.text.length > 200
+            || !Array.isArray(label.pts) || label.pts.length > 64 || label.pts.some(point => !Array.isArray(point)
+                || point.length < 2 || !Number.isFinite(+point[0]) || !Number.isFinite(+point[1]))))) {
+        throw new Error("地图嵌字无效");
+    }
     if (!world.names || typeof world.names !== "object" || Array.isArray(world.names)
         || Object.entries(world.names).some(([key, name]) => !/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+)$/.test(key) || typeof name !== "string" || name.length > 1000)) {
         throw new Error("地图命名无效");
     }
 
-    const expected = imageResources(state);
+    if (Boolean(world.earthBase) !== (state.earthReference === true)) throw new Error("个人地球存档缺少实测底图或设置不匹配");
+    const expected = imageResources(state, world.earthBase);
     if (world.resources.length !== expected.size) throw new Error("图纸资源数量不一致");
     const validated: [Blob, string][] = [];
     const seen = new Set<string>();
@@ -188,6 +216,16 @@ export async function decode(file: Blob, { engineVersion, rulesVersion, validate
     }
     if (Object.keys(files).length !== 1 + validated.length) throw new Error("世界文件含有未登记的资源");
     // 完整校验后才写入资源库，失败不覆盖当前世界。
-    for (const [blob, hash] of validated) await assets.put(blob, hash);
-    return { ...world, engineVersion, state, upgradedFrom };
+    let earthArchive: Blob | undefined;
+    let earthData: unknown;
+    if (world.earthBase) {
+        earthArchive = validated.find(([, hash]) => hash === world.earthBase!.hash)![0];
+        const decoded = await decode(earthArchive, { decodeEarth });
+        if (!("earthReference" in decoded) || !decoded.earthReference) throw new Error("个人地球存档的实测底图无效");
+        earthData = decoded.earthReference;
+    }
+    for (const [blob, hash] of validated) {
+        if (hash !== world.earthBase?.hash) await assets.put(blob, hash);
+    }
+    return { ...world, engineVersion, state, upgradedFrom, earthArchive, earthData };
 }

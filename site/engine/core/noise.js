@@ -211,7 +211,8 @@
     function cr(p0, p1, p2, p3, t) { const v = p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0))); const lo = p1 < p2 ? p1 : p2, hi = p1 < p2 ? p2 : p1; return v < lo ? lo : v > hi ? hi : v; }
     let sLo = 0, sHi = 0;
     const crRaw = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
-    const terrainBindings = new WeakMap();
+    const terrainBindings = new WeakMap(), surveyedShore = new WeakMap();
+    const bindSurveyedShore = (elev, sample) => surveyedShore.set(elev, sample);
     function bindTerrain(A, policy) { if (A && policy)
         terrainBindings.set(A, policy); }
     function terrainSurface(A, W, H, x, y) {
@@ -603,6 +604,11 @@
     }
     function coastClearance(A, W, H, x, y) { return shoreValue(A, W, H, x, y, true); }
     function coastSurface(A, W, H, x, y, view) {
+        const surveyed = surveyedShore.get(A);
+        if (surveyed) {
+            const coast = surveyed(x, y);
+            if (coast !== null) return coast;
+        }
         const bank = shoreValue(A, W, H, x, y, view, view);
         if (!view || terrainBindings.has(A) || Math.abs(bank) >= 100)
             return bank;
@@ -1166,5 +1172,5 @@
         const t = shore * shore * (3 - 2 * shore);
         return level + (e - level) * t;
     }
-    G.Noise = { mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, terrainSurface, reliefSampler };
+    G.Noise = { mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler };
 })(typeof self !== 'undefined' ? self : this);

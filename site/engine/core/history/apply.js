@@ -313,7 +313,8 @@
             if (!city || ownerOf(h.settlements[city.idx].cell) !== k || city.tier === 'site' || people[city.idx] < minTownPopulation)
                 pending.add(k);
         });
-        if (!pending.size)
+        const fillTowns = h.histV >= 2 && !Cv.creation?.countryCells;
+        if (!pending.size && !fillTowns)
             return people;
         const land = G.HistoryAdministration.seatLand(h, R, C, D.E, P, Hy, regionF);
         const best = new Map();
@@ -329,6 +330,28 @@
         C.cities.forEach((city, i) => { if (city.r > 0)
             citiesByRegion[city.r].push(i); });
         const added = [];
+        // 在区块 r 新建一座城镇（名称取当地文化库；人口来自本区乡村，已分给其他城镇的居民不重复计算）
+        function foundTown(k, r, spot, since, pop) {
+            const { cell, x, y } = spot;
+            const culture = end.cult[r], lib = (culture <= -2 ? D.ancient[-2 - culture]?.libObj : h.civLib[culture]) || h.civLib[h.civ[cell] - 1] || h.LIBS[0];
+            const rand = G.Noise.mulberry32(h.seed ^ Math.imul(cell + 1, 7919));
+            const name = G.NameGen.make(lib, 'city', used, rand), idx = Cv.cities.length;
+            const type = h.order[cell] >= 3 ? 'river-city' : 'market', tier = 'town', role = 'urban';
+            const rural = ruralIn[r];
+            people.push(pop);
+            ruralIn[r] = Math.max(0, rural - pop);
+            Cv.cities.push({ x, y, name, pop, tier, type, role, country: k, prov: -1, coastal: !!h.oceanCoast[cell], lib: lib.id, lang: Cv.language[cell], civ: Cv.culture[cell], rel: Cv.religion[cell] });
+            // h.settlements 使用基础人口；时间线与当前地图记录同一批实际居民。
+            const baseline = R.weight[r] * h.popTotal;
+            const basePop = population[r] > 0 && baseline > 0 ? pop * baseline / population[r] : pop;
+            h.settlements.push({ cell, name, pop: basePop, type, tier, role, score: h.hab[cell] });
+            R.cities[r].push(idx);
+            const ci = C.cities.length;
+            C.cities.push({ name, x, y, r, founded: since, ruined: null, cause: null, type, tier, fort: false, lost: false, ancient: -1, idx, peakPop: pop, peakYear: D.E, final: pop });
+            added.push({ ci, r, since, pop, rural, others: citiesByRegion[r] });
+            citiesByRegion[r] = citiesByRegion[r].concat(ci);
+            return ci;
+        }
         for (const k of pending) {
             const country = end.countries[k], q = Pol.polities[country.p];
             // 本国已有城镇优先，其次是有人居住的据点。保留名称、位置及历史索引。
@@ -364,25 +387,8 @@
             for (let i = Pol.own.off[r]; i < Pol.own.off[r + 1]; i++)
                 if (Pol.own.owner[i] === country.p && (i === Pol.own.off[r] || Pol.own.owner[i - 1] !== country.p))
                     since = Math.max(since, Pol.own.year[i]);
-            if (ci < 0) {
-                const { cell, x, y } = candidate;
-                const culture = end.cult[r], lib = (culture <= -2 ? D.ancient[-2 - culture]?.libObj : h.civLib[culture]) || h.civLib[h.civ[cell] - 1] || h.LIBS[0];
-                const rand = G.Noise.mulberry32(h.seed ^ Math.imul(cell + 1, 7919));
-                const name = G.NameGen.make(lib, 'city', used, rand), idx = Cv.cities.length;
-                const type = h.order[cell] >= 3 ? 'river-city' : 'market', tier = 'town', role = 'urban';
-                // 建镇人口来自本区乡村；已分配给其他城镇的居民不能重复计算。
-                const rural = ruralIn[r], pop = seatResidents(0, rural);
-                people.push(pop);
-                Cv.cities.push({ x, y, name, pop, tier, type, role, country: k, prov: -1, coastal: !!h.oceanCoast[cell], lib: lib.id, lang: Cv.language[cell], civ: Cv.culture[cell], rel: Cv.religion[cell] });
-                // h.settlements 使用基础人口；时间线与当前地图记录同一批实际居民。
-                const baseline = R.weight[r] * h.popTotal;
-                const basePop = population[r] > 0 && baseline > 0 ? pop * baseline / population[r] : pop;
-                h.settlements.push({ cell, name, pop: basePop, type, tier, role, score: h.hab[cell] });
-                R.cities[r].push(idx);
-                ci = C.cities.length;
-                C.cities.push({ name, x, y, r, founded: since, ruined: null, cause: null, type, tier, fort: false, lost: false, ancient: -1, idx, peakPop: pop, peakYear: D.E, final: pop });
-                added.push({ ci, r, since, pop, rural, others: citiesByRegion[r] });
-            }
+            if (ci < 0)
+                ci = foundTown(k, r, candidate, since, seatResidents(0, ruralIn[r]));
             else {
                 const city = C.cities[ci], oldPop = people[city.idx];
                 if (oldPop < minTownPopulation) {
@@ -406,6 +412,66 @@
             q.caps.push([since, ci, r]);
             country.capital = C.cities[ci].idx;
             country.capRegion = r;
+        }
+        if (fillTowns) {
+            // 1.6.5：城镇数随国土与人口增长——参照地球前工业时代“城镇数大致与人口、其次与国土成正比”的分布，
+            // 低于全世界平均份额的国家在本国有人烟、尚无城镇的区块补设集镇（优先离现有城镇远的地方，城网铺开而不扎堆）。
+            const nK = end.countries.length, areaK = new Float64Array(nK), popK = new Float64Array(nK), towns = new Int32Array(nK);
+            const regsK = Array.from({ length: nK }, () => []), liveIn = new Int32Array(R.nR + 1), cityRegs = Array.from({ length: nK }, () => []);
+            C.cities.forEach(c => { if (c.r > 0 && c.idx >= 0 && G.HistoryCities.cityExists(c, D.E))
+                liveIn[c.r]++; });
+            for (let r = 1; r <= R.nR; r++) {
+                const p = end.owner[r], k = p >= 0 ? end.countryOfP[p] : -1;
+                if (k < 0)
+                    continue;
+                areaK[k] += R.area[r];
+                popK[k] += population[r];
+                regsK[k].push(r);
+                towns[k] += liveIn[r];
+                if (liveIn[r])
+                    cityRegs[k].push(r);
+            }
+            let sA = 0, sP = 0, sT = 0;
+            end.countries.forEach((c, k) => { if (!c.loose) {
+                sA += areaK[k];
+                sP += popK[k];
+                sT += towns[k];
+            } });
+            const perArea = sA / Math.max(1, sT), perPop = sP / Math.max(1, sT);
+            const km = (a, b) => h.gdist(R.center[a], R.center[b]) * h.cellKm;
+            end.countries.forEach((country, k) => {
+                const fair = 0.4 * areaK[k] / perArea + 0.6 * popK[k] / perPop;
+                const want = Math.min(towns[k] + 12, Math.round(fair * (country.loose ? 0.3 : 0.8)));
+                let need = want - towns[k];
+                if (need <= 0)
+                    return;
+                const cand = regsK[k].filter(r => !liveIn[r] && land[r] && seatResidents(0, ruralIn[r]) >= minTownPopulation);
+                const have = cityRegs[k].slice();
+                while (need > 0 && cand.length) {
+                    let bi = -1, bs = -Infinity;
+                    cand.forEach((r, i) => {
+                        let d = 4000;
+                        for (const o of have)
+                            d = Math.min(d, km(r, o));
+                        const v = Math.log1p(ruralIn[r]) + 2 * land[r].score + 1.2 * Math.log1p(d / 150);
+                        if (v > bs) {
+                            bs = v;
+                            bi = i;
+                        }
+                    });
+                    const r = cand.splice(bi, 1)[0];
+                    let since = D.E;
+                    for (let i = Pol.own.off[r]; i < Pol.own.off[r + 1]; i++)
+                        if (Pol.own.owner[i] === country.p && (i === Pol.own.off[r] || Pol.own.owner[i - 1] !== country.p))
+                            since = Pol.own.year[i];
+                    since = Math.min(D.E, Math.max(since, D.E - 400));
+                    const pop = Math.max(minTownPopulation, Math.round(seatResidents(0, ruralIn[r]) * 0.6));
+                    foundTown(k, r, land[r], since, pop);
+                    liveIn[r]++;
+                    have.push(r);
+                    need--;
+                }
+            });
         }
         if (added.length) {
             for (const [key, n, step, regions] of [['pop', C.popN, C.popStep, C.regionPop], ['popF', C.popNF, C.popStepF, C.regionPopF]]) {

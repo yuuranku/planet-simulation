@@ -42,7 +42,30 @@
     // ---------- 更新说明（最新在前） ----------
     // 第一条是当前版本，展开显示；其余折叠
     const NOTES = [
-      ['1.6.4.2', '地形草稿应用修复', [
+      ['1.6.5.1', '海岸与岛屿、冻土和历史推演', [
+        '地球采用更细的实测海岸、湖岸和地形。疆域着色、时间线与地图查询共用水陆边界。',
+        '冻土潜势由全年冻结、融化和冬季积雪估算，地图单独标出多年积雪和冰盖。',
+        '早期部落沿适宜的迁徙路线形成。思潮可以在多个地区独立出现，分裂后的继承国可以尝试收复旧疆。',
+        '地图上的君主即位日期显示到年、月。'
+      ]],
+      ['1.6.5', '人口与城市分布 · 大国小邦 · 政体与时代 · 文化宗教扩张', [
+        '人口分布按气候与河流重新校准：以地球前工业时代的人口分布为参照，规则只看气候、河流与地势，对所有世界通用。干旱区大河的冲积平原靠灌溉成为粮仓，湿热雨林人口稀疏，亚热带夏雨低地可种水稻、人口最密。最早的文明摇篮因此多出现在干旱、半干旱地区的大河两岸，同一条大河的上下游只算一个摇篮。',
+        '城镇数量随国土与人口：一国的城镇数低于世界平均份额时，会在本国有人烟、尚无城镇的地方补设集镇，优先离现有城镇较远的地方。大国不再只有一座都城，城网铺得更均匀。',
+        '大国与小邦：每个政权各有一份长期的治国之能，少数政权远胜常人，官僚传统与帝国名分再加一层。同一个时代里既有横跨一方的大国，也有许多守着一两省的小邦；国家数不够时先拆人心离散、治理薄弱的国家。',
+        '时代气质拉开差距：古典时代更容易出现一统一方的大帝国，封建时代更碎、诸侯割据，近代早期大国兼并小国，时间线上能看出分合的节奏。',
+        '政体不再一律集权：近代早期疆域大、建了省、有官僚传统的国家行集权；疆域大而人心离散，或有封建、氏族传统的国家仍分封诸侯；中小国家按传统分为君主、封建、氏族。「行政制度」专题与国家面板随之区分。',
+        '文化与宗教随征服扩张：异族统治六十年起开始同化，统治者更开化、或身为帝国时同化更快；国教随征服推行得更快。「文明影响范围」与「宗教影响范围」专题能看出帝国留下的文化圈与宗教版图。',
+        '1.6.5 以前保存的世界按原规则重放，地图与历史不变；新建的世界和个人地球使用新规则，个人地球第一次打开时会按新规则重新推演一次。'
+      ]],
+      ['1.6.4.3', '单图重摇 · 时代船型与航程 · 新大陆航线与殖民', [
+        '重摇时可以选范围：「只重置本图」只换这一张图，国家、城市、改过的地名、人物与标注都原样保留，可以回到本图上一版；「相关图一起重摇」照旧按因果链重算本环节与下游的图。板块、气候类各图、人口、种族、文明、语言、宗教与省份可以单独重摇；地形、水系、国家疆域、实际治理、行政制度、法理疆域与遗迹和其他图连在一起，弹窗里会说明原因，只能连同相关图一起重摇。',
+        '航线随时代换船：新增「近现代（早期工业）」时代档位。海运从青铜近岸艇、古典桨帆船、中世纪商帆船、大航海远洋帆船到蒸汽远洋轮船逐代换代，航速、单程航程与抗风能力一代比一代强，近现代可以直航跨洋枢纽；地图图例与世界总结标出当前时代的船型与航程。历史时间线上，每条航线按航程等到两端港口进入对应时代才开通。',
+        '新大陆航线：进入大航海时代后，新大陆沿岸的主要港口各自与跨洋最近的旧大陆大港开辟跨洋航线。这些航线要等有船队抵达新大陆之后才开通，开通时记入编年史。',
+        '谁先殖民新大陆：先看科技，越早掌握远洋航海、越早进入蒸汽时代、海洋传统越深的国家越先出海；其次看航线，掌握新大陆航线端港的国家抢先一步，并多在航线另一端登陆。古典与中世纪的世界没有远洋航海，新旧大陆之间不通航。'
+      ]],
+      ['1.6.4.2', '地形草稿修复 · 地图嵌字 · 季风与洋流航线', [
+        '地图嵌字：新增「嵌字」工具，可在地图上直接嵌入自定义地名或注记；单点可调倾角，连续点选或拖动线段中点即可沿平滑曲线排布文字，支持四级缩放显示层级（全图、区域、地方、详图）与多种原生图名风格预设，并与地图字体、描边及风格滤镜融为一体，随世界与存档一同保存。',
+        '季风与洋流航线：海运航线改由表层洋流与冬夏季风共同驱动——顺流顺风的远洋不再被强制贴岸，信风与西风环流带可自然分出带航向标的去返双轨环线，季风海区形成冬夏换季往返航道，中小港口汇入主航道而非简单两两直连；路线导航的航速也随洋流与风向调整。',
         '重摇气候后，可以继续应用原地图的地形和水系草稿。应用会使用当前世界的设置和重算出的地形。'
       ]],
       ['1.6.4.1', '河曲、气候与地图着色', [
@@ -287,11 +310,11 @@
             G.RelLib.load().then(() => { $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`; });
         }
         $('homeSaved').innerHTML = list.length ? list.map((w, i) => `<div class="wcard"><div class="wthumb">${w.thumb ? `<img src="${w.thumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
-      <div class="wbody"><span class="badge">${hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${i}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
-      <p class="wmeta">${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
+      <div class="wbody"><span class="badge">${w.builtin ? (w.updated ? '个人地球 · 已保存' : '地球 · 待推演') : hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${i}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
+      <p class="wmeta">${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
       <p class="wfile" data-fileinfo="${esc(w.key)}" hidden>世界文件：<b></b></p>
       <button class="wlink" data-open="${i}">打开世界地图 ↗</button></div>
-      <div class="wfoot"><button data-settings="${i}">查看生成设置</button><button data-export="${i}" title="保存设置、种子、改名与标记；首次保存可自选位置，之后直接更新同一个文件">保存到文件</button><button class="danger" data-delete="${i}">删除世界</button></div></div>`).join('')
+      <div class="wfoot"><button data-settings="${i}">查看生成设置</button><button data-export="${i}">${w.builtin ? "导出地球存档" : "保存到文件"}</button>${w.builtin ? '' : `<button class="danger" data-delete="${i}">删除世界</button>`}</div></div>`).join('')
             : `<div class="home-empty-card"><span class="hec-ico">${G.UIIcons ? G.UIIcons.logo : ''}</span><h3>还没有保存的世界</h3><p>推演完成后会自动保存在这里；<br>也可以导入之前导出的世界文件。</p><button class="btn primary hec-go" data-home-create="1">＋ 创建你的第一个世界</button><button class="link hec-imp" data-home-import="1"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>导入世界文件 · ${list.length} 个世界</button></div>`;
         if (hooks.fileInfo)
             $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el) => { const n = await hooks.fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
@@ -448,11 +471,25 @@
                 return;
             if (b.dataset.open !== undefined && hooks.openWorld(w))
                 hide();
-            if (b.dataset.settings !== undefined && hooks.checkWorld(w))
-                modal('生成设置 · ' + esc(w.name), settingsHtml(w.state), `<button class="btn ghost" data-lm-close>关闭</button><button class="btn primary" data-recreate="${i}">用此设置换种子再推演</button>`);
+            if (b.dataset.settings !== undefined && hooks.checkWorld(w)) {
+                if (w.builtin) {
+                    const state = JSON.parse(JSON.stringify(w.state));
+                    modal('地球生成设置', '<p>板块、地形地貌、河流和湖泊沿用实测底图。修改以下设置可重新推演个人地球。</p><div id="earthQuestions" class="wiz"></div>',
+                        '<button class="btn ghost" data-lm-close>关闭</button><button class="btn ghost" id="earthReseed">换种子推演</button><button class="btn primary" id="earthApplySettings">应用设置并推演</button>');
+                    G.Wizard.editEarth($('earthQuestions'), state);
+                    const apply = changeSeed => {
+                        if (changeSeed) state.seed = G.BuiltinEarth.newSeed();
+                        closeModal(); hide(); hooks.rebuildEarth(w, state);
+                    };
+                    $('earthReseed').onclick = () => apply(true);
+                    $('earthApplySettings').onclick = () => apply(false);
+                } else {
+                modal('生成设置 · ' + esc(w.name), settingsHtml(w.state), `<button class="btn ghost" data-lm-close>关闭</button><button class="btn primary" data-recreate="${i}">${w.builtin ? '保留地球底图，换种子推演' : '用此设置换种子再推演'}</button>`);
+                }
+            }
             if (b.dataset.export !== undefined)
                 hooks.exportWorld(w);
-            if (b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界的标记与改名也会一起删除。`)) {
+            if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界的标记与改名也会一起删除。`)) {
                 hooks.deleteWorld(w);
                 renderHome();
             }

@@ -32,14 +32,58 @@
     function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
     const fmtPop = p => p >= 1e6 ? (p / 1e6).toFixed(p >= 1e7 ? 0 : 1) + ' 百万' : p >= 1e4 ? Math.round(p / 1e4) + ' 万' : Math.round(p) + '';
     const cityExists = (city, year) => !!city && city.founded <= year && (city.ruined == null || year < city.ruined);
-    function shipping(h, D, cities) {
+    function shipping(h, D, cities, R, colonialAge) {
         const portReady = city => city?.r ? Math.max(city.founded, D.Y[3 * D.NN + city.r]) : INF;
+        const stageAt = (city, s) => city?.r ? D.Y[s * D.NN + city.r] : INF;
         const navAt = city => city?.r && D.NAV >= 0 ? D.ideaA[D.NAV * D.NN + city.r] : INF;
+        const steamAt = city => {
+            if (!city?.r)
+                return INF;
+            const st = D.STEAM >= 0 ? D.ideaA[D.STEAM * D.NN + city.r] : INF;
+            return Math.min(st, D.Y[8 * D.NN + city.r]);
+        };
+        const isNW = city => !!(R && R.newW && city?.r && R.newW[city.r] > 0.5);
         const lanes = [];
         for (const [k, ln] of (h.seaLanes || []).entries()) {
-            const a = cities[ln.sa], b = cities[ln.sb], delay = 20 + 120 * hash(k * 4099 + 7 + (h.seed | 0));
-            const nav = ln.km > 900 ? Math.min(navAt(a), navAt(b)) : 0;
-            const year = G.HistoryDate.ceil(Math.max(portReady(a), portReady(b), nav) + delay);
+            const a = cities[ln.sa], b = cities[ln.sb], q = hash(k * 4099 + 7 + (h.seed | 0));
+            const km = ln.km || 0;
+            const crossNW = !ln.sheltered && isNW(a) !== isNW(b);
+            // 航线开通年代与造船、航海技术挂钩：按航程检查可用的船型与技术，近岸通航还取决于沿岸聚落的建立时间。
+            // 青铜近岸艇 ≤900 km · 古典桨帆船 ≤2400 km · 中世纪商帆船 ≤4350 km · 远洋帆船 ≤8450 km · 更远的跨洋直航要蒸汽轮船
+            let techYear = 0, delay = 20 + 110 * q;
+            if (km > 8450) {
+                techYear = Math.min(steamAt(a), steamAt(b));
+                delay = 6 + 22 * q;
+            }
+            else if (km > 4350) {
+                techYear = Math.min(navAt(a), navAt(b));
+                delay = 14 + 52 * q;
+            }
+            else if (km > 2400) {
+                techYear = Math.min(stageAt(a, 6), stageAt(b, 6), navAt(a), navAt(b));
+                delay = 18 + 75 * q;
+            }
+            else if (km > 900) {
+                techYear = Math.min(stageAt(a, 5), stageAt(b, 5));
+                delay = 20 + 90 * q;
+            }
+            // 跨新旧大陆的外海航线在远洋接触后开通，受庇护的短程沿岸航行可以先于远洋接触。
+            // 旧大陆端港口自己掌握远洋航海的，发现后数十年内开通；还没有的，随远洋航海知识与殖民往来在一两百年内跟上
+            if (crossNW) {
+                if (colonialAge == null)
+                    continue;
+                const ow = isNW(a) ? b : a, own = navAt(ow);
+                const reach = Math.min(own, colonialAge + 40 + 110 * q);
+                techYear = km > 8450 ? Math.max(techYear, colonialAge) : Math.max(colonialAge, reach); // 超过帆船航程的直航仍要等蒸汽轮船
+                delay = 8 + 40 * q;
+            }
+            // 新大陆一端多是部落聚落，到不了建港的发展阶段；船队抵达后，现成的沿岸聚落就是登陆港
+            if (!a?.r || !b?.r) continue;
+            // Local coasting can link two inhabited landings. A long trading voyage
+            // needs one equipped home port and an existing settlement at the other end.
+            const tradePort = crossNW ? portReady(isNW(a) ? b : a) : Math.min(portReady(a), portReady(b));
+            const ready = Math.max(a.founded, b.founded, ln.sheltered ? 0 : tradePort);
+            const year = G.HistoryDate.ceil(Math.max(ready, techYear) + (ln.sheltered ? delay * 0.45 : delay));
             if (year <= D.E && cityExists(a, year) && cityExists(b, year)) {
                 lanes.push({ id: 'sea' + k, kind: 'sea', imp: ln.imp, year, delay, lines: ln.lines, sa: ln.sa, sb: ln.sb, km: ln.km });
             }
@@ -329,7 +373,7 @@
             return roadRecord(rd, k, G.HistoryDate.ceil(Math.max(lo, Math.min(y, E - 5))));
         }).filter(r => r.lines.length && r.year <= E && (r.sa < 0 || cityExists(cities[r.sa], r.year))
             && (r.sb < 0 || cityExists(cities[r.sb], r.year))).sort((a, b) => a.year - b.year);
-        const lanes = shipping(h, D, cities);
+        const lanes = shipping(h, D, cities, R);
         // ---------- 6. 编年史 ----------
         const real = cities.map((c, i) => [c, i]).filter(([c]) => !c.fort);
         // 最古老的城市

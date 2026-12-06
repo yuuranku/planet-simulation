@@ -288,15 +288,107 @@
         return { manifest: m, elev, lock, lakes, coast };
     }
     // 编辑器画的地形不是需要逐像素还原的图纸：不绑定双线性取样，放大时与程序生成的世界一样用三次插值、格下海岸与分形细节
-    function bind(P) { if (P.terrainImport && !P.terrainImport.editor)
-        G.Noise.bindTerrain(P.elev, P.terrainImport); }
+    // A missing record means that the entire block agrees with its measured base cell.
+    function surveyedMask(W, H, size, bytes, baseAt) {
+        const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+        const offsets = new Int32Array(W * H), words = size / 32, stride = 4 + size * words * 4;
+        for (let p = 0; p < data.byteLength; p += stride) offsets[data.getUint32(p, true)] = p + 4;
+        const w = W * size, h = H * size;
+        const bit = (x, y) => {
+            const f = Math.floor(y / size) * W + Math.floor(x / size), p = offsets[f];
+            return p ? (data.getUint32(p + 4 * ((y % size) * words + ((x % size) >>> 5)), true) >>> (x & 31)) & 1 : +baseAt(f);
+        };
+        return (x, y) => {
+            const fx = ((x * size - .5) % w + w) % w, fy = Math.max(0, Math.min(h - 1, y * size - .5));
+            const ix = Math.floor(fx), iy = Math.floor(fy), jx = ix + 1 === w ? 0 : ix + 1, jy = Math.min(h - 1, iy + 1);
+            const i = Math.floor(iy / size) * W + Math.floor(ix / size);
+            if (!offsets[i] && (ix % size) < size - 1 && (iy % size) < size - 1) return baseAt(i) ? 100 : -100;
+            const tx = fx - ix, ty = fy - iy;
+            return 200 * ((1 - ty) * ((1 - tx) * bit(ix, iy) + tx * bit(jx, iy)) +
+                ty * ((1 - tx) * bit(ix, jy) + tx * bit(jx, jy)) - .5);
+        };
+    }
+    function reliefSampler(data, rw, rh, W, H) {
+        return (x, y) => {
+            const fx = ((x * rw / W - .5) % rw + rw) % rw, fy = Math.max(0, Math.min(rh - 1, y * rh / H - .5));
+            const a = Math.floor(fx), b = (a + 1) % rw, y0 = Math.floor(fy) * rw, y1 = Math.min(y0 + rw, (rh - 1) * rw);
+            const tx = fx - a, ty = fy % 1;
+            return (1-ty) * ((1-tx)*data[y0+a]+tx*data[y0+b]) + ty * ((1-tx)*data[y1+a]+tx*data[y1+b]);
+        };
+    }
+    // A small peninsula should inherit its landward district. Prefer continuous
+    // land to a closer coast across a strait. Only sub-grid islets use a short sea crossing.
+    function shoreAnchor(W, H, elev, wet, shore, lake) {
+        const memo = new Map(), wrap = x => (x % W + W) % W;
+        return (x, y) => {
+            const col = wrap(Math.floor(x)), row = Math.max(0, Math.min(H-1, Math.floor(y))), cell = row*W+col;
+            if (elev[cell] > 0 && !wet[cell]) return cell;
+            const u = Math.floor(wrap(x)*8), v = Math.min(H*8-1,Math.max(0,Math.floor(y*8))), key = v*W*8+u;
+            if (memo.has(key)) return memo.get(key);
+            const px = (u+.5)/8, py = (v+.5)/8, east = Math.max(.12,Math.cos((py/H-.5)*Math.PI));
+            let best = -1, distance = Infinity;
+            for (let dy=-3;dy<=3;dy++) {
+                const yy=row+dy;
+                if (yy<0 || yy>=H) continue;
+                for (let dx=-3;dx<=3;dx++) {
+                    const f=yy*W+wrap(col+dx);
+                    if (elev[f]<=0 || wet[f]) continue;
+                    const ax=col+dx+.5-px, ay=yy+.5-py, d=(east*ax)**2+ay**2;
+                    if (d>9 || d>=distance) continue;
+                    let cost=d;
+                    for (let j=1;j<=5;j++) {
+                        const sx=px+ax*j/6, sy=py+ay*j/6;
+                        if (shore(sx,sy)<=0 || lake?.(sx,sy)>0) cost+=2;
+                    }
+                    if(cost<distance) {best=f;distance=cost;}
+                }
+            }
+            if (memo.size>=65536) memo.clear();
+            memo.set(key,best);
+            return best;
+        };
+    }
+    function bind(P) {
+        if (P.terrainImport && !P.terrainImport.editor) G.Noise.bindTerrain(P.elev, P.terrainImport);
+        if (P.surveyedShore) G.Noise.bindSurveyedShore(P.elev, P.surveyedShore);
+    }
+    // Ocean-side divider, independent of political borders. Unwrap at the Pacific so
+    // both sides of the Aleutian chain are continuous on the geographic grid.
+    function markAmericanContinents(P) {
+        const boundary = [
+            [-169, 89], [-169, 72], [-168.9, 65.8], [-171.5, 63.5], [-176, 56],
+            [-189, 54], [-189, 49], [-142, 42], [-109, 12], [-99, -5], [-98, -38],
+            [-84, -59.8], [-24, -59.8], [-20, -48], [-27, -15], [-29, 8],
+            [-34, 35], [-31, 60], [-27, 66], [-18, 69], [-11, 74], [-3, 81], [-3, 89]
+        ];
+        P.newWorld = true;
+        P.cores = [{ isNew: false }, { isNew: true }];
+        for (let y = 0; y < P.cH; y++) {
+            const lat = P.C.lat[y], crossings = [];
+            for (let j = 0, k = boundary.length - 1; j < boundary.length; k = j++) {
+                const [ax, ay] = boundary[k], [bx, by] = boundary[j];
+                if ((ay > lat) !== (by > lat))
+                    crossings.push(ax + (bx - ax) * (lat - ay) / (by - ay));
+            }
+            crossings.sort((a, b) => a - b);
+            for (let x = 0; x < P.cW; x++) {
+                const longitude = (x + 0.5) * 360 / P.cW - 180;
+                const lon = longitude > 0 ? longitude - 360 : longitude;
+                for (let k = 0; k + 1 < crossings.length; k += 2)
+                    if (lon >= crossings[k] && lon < crossings[k + 1]) P.coreOf[y * P.cW + x] = 1;
+            }
+        }
+    }
     function build(cfg, raster, progress = () => { }) {
         progress('校准图纸地形', 0.02);
         const { W, H } = cfg, F = G.Planet.grid(W, H), cW = Math.min(W, 544), cH = cW / 2, C = G.Planet.grid(cW, cH);
-        const authored = cfg.creationTerrain && raster?.elev != null;
+        const surveyed = raster?.surveyed === true;
+        const authored = (cfg.creationTerrain || surveyed) && raster?.elev != null;
         let base;
         if (authored) {
-            const manifest = validateInput(cfg.terrainInput), elev = raster.elev;
+            const manifest = surveyed ? { width: W, height: H, intervention: 0, protectLakes: true, asset: { hash: raster.sourceHash } }
+                : validateInput(cfg.terrainInput);
+            const elev = raster.elev;
             if (!(elev instanceof Float32Array) || elev.length !== W * H || raster.width !== W || raster.height !== H || manifest.width !== W || manifest.height !== H)
                 fail('创作高程与世界的物理网格不一致');
             let land = 0;
@@ -458,12 +550,24 @@
                     base.lakes[i] = 1; });
         }
         const P = { W, H, F, C, cW, cH, elev, maxE, minE, plate: tectonic ? tectonic.plate : new Int16Array(cW * cH).fill(-1), crust: tectonic ? tectonic.crust : new Float32Array(cW * cH), coreOf: new Uint8Array(cW * cH), cores: [], plates: tectonic ? tectonic.plates : [], polar: { N: 'imported', S: 'imported' }, newWorld: false, bSegs: tectonic ? tectonic.bSegs : [new Float32Array(), new Float32Array(), new Float32Array()], bMarks: tectonic ? tectonic.bMarks : new Float32Array(), volcanoes: [], upsample: G.Planet.upsample, downsample: G.Planet.downsample,
-            terrainImport: { editor: !!cfg.creationTerrain, version: VERSION, sourceHash: m.source ? m.source.asset.hash : m.asset.hash, heightmapHash: m.asset.hash, intervention: m.intervention, geology: tectonic ? 'hypothetical' : 'not-generated', elevationSource: authored ? 'editor-float32' : m.processing ? `estimated-${m.processing.method}` : `calibrated-${m.bitDepth}bit`, lock: base.lock, lakes: base.lakes, coast: base.coast, protectLakes: m.protectLakes, faithful: m.intervention === 0 } };
+            terrainImport: { editor: !!cfg.creationTerrain, surveyed, version: VERSION, sourceHash: m.source ? m.source.asset.hash : m.asset.hash, heightmapHash: m.asset.hash, intervention: m.intervention, geology: tectonic ? 'hypothetical' : 'not-generated', elevationSource: surveyed ? 'earth-float32' : authored ? 'editor-float32' : m.processing ? `estimated-${m.processing.method}` : `calibrated-${m.bitDepth}bit`, lock: base.lock, lakes: base.lakes, coast: base.coast, protectLakes: m.protectLakes, faithful: m.intervention === 0 } };
+        if (surveyed) {
+            if (cfg.newWorld === true) markAmericanContinents(P);
+            const size = raster.shoreSubdivisions || 32;
+            const stride = 4 + size * size / 8;
+            const records = new DataView(raster.shoreline.buffer,raster.shoreline.byteOffset,raster.shoreline.byteLength);
+            P.shoreCells = Int32Array.from({length: records.byteLength / stride}, (_,i) => records.getUint32(i*stride,true));
+            P.surveyedShore = surveyedMask(W,H,size,raster.shoreline,i => elev[i] > 0 || !!base.lakes[i]);
+            if (raster.lakeShore) P.surveyedLake = surveyedMask(W,H,size,raster.lakeShore,i => !!base.lakes[i]);
+            if (raster.relief) P.surveyedRelief = reliefSampler(raster.relief, 4320, 2160, W, H);
+            P.surveyedAnchor = shoreAnchor(W,H,elev,base.lakes,P.surveyedShore,P.surveyedLake);
+            P.terrainImport.terminalLakes = new Set(raster.geo.terminalLakes);
+        }
         bind(P);
         progress('图纸地形完成', 0.52);
         if (authored && raster.outlineLakes)
             return Object.assign(P, { outlineLakes: base.lakes });
         return P;
     }
-    G.TerrainImport = { VERSION, components, validateInput, inspectPNG, decodePixels, grayElevation, prepareGrid, build, bind, inlandLakes, editedLakes, retainsLake, editedDisplay };
+    G.TerrainImport = { surveyedMask, shoreAnchor, VERSION, components, validateInput, inspectPNG, decodePixels, grayElevation, prepareGrid, build, bind, inlandLakes, editedLakes, retainsLake, editedDisplay };
 })(typeof self !== 'undefined' ? self : this);

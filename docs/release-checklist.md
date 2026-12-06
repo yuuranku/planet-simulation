@@ -62,6 +62,6 @@
 - [ ] 检查 `site/engine/licenses/` 和 `android/assets/licenses/` 内容完整。
 - [ ] 检查新加入的字体、纹理、图片、代码和依赖都有来源及许可说明。
 - [ ] 发布包不包含密码、签名文件、个人路径、用户存档、调试日志和临时文件。
-- [ ] GitHub Release 附件名称包含版本号和平台信息。
+- [ ] GitHub Release 只上传 Windows 便携版 ZIP 和 Android APK。附件名称包含版本号和平台信息，校验值使用 GitHub 在附件旁显示的 SHA-256。
 - [ ] 发布说明包含变更、兼容性、已知问题、构建提交和验证结果。
 - [ ] 发布后从 Release 下载文件，做一次干净环境安装验证。

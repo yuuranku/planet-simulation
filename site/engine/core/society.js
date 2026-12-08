@@ -3748,36 +3748,11 @@
                     provSeeds.push({ cell });
                     provState.push(st);
                 }
-            const provinceF = new Int32Array(fine.length).fill(-1), fringe = [];
-            for (let f = 0; f < fine.length; f++) {
-                const st = fine[f];
-                if (st < 0)
-                    continue;
-                const i = (Math.floor(f / FW) >> 1) * W + ((f % FW) >> 1);
-                if (coarse[i] === st && province[i] >= 0)
-                    provinceF[f] = province[i];
-                else
-                    fringe.push(f);
-            }
-            // Thin border strips and peninsulas inherit the adjoining province in
-            // their own country. Straight-line distance alone can put a far-side
-            // province into a string of one-cell enclaves along the national border.
-            G.Borders.assignShore(provinceF, FW, fringe, (from, to) => fine[to] === fine[from] && provinceF[from] >= 0);
-            for (const f of fringe)
-                if (provinceF[f] < 0) {
-                    const st = fine[f], i = (Math.floor(f / FW) >> 1) * W + ((f % FW) >> 1);
-                    let distance = Infinity;
-                    for (const k of byCountry[st]) {
-                        const d = gdist(provSeeds[k].cell, i);
-                        if (d < distance) {
-                            distance = d;
-                            provinceF[f] = k;
-                        }
-                    }
-                }
-            G.Borders.joinProvinceFringes(provinceF, fine, FW, provSeeds);
-            return { human: { W: FW, H: P.H, land: draft.land, layers: { country: fine, province: provinceF } }, countries, province, seatScores,
-                provinces: provSeeds.map((s, k) => ({ name: nameAt(s.cell), country: provState[k] })), cities: [] };
+            const provinces = provSeeds.map((s, k) => ({ name: nameAt(s.cell), country: provState[k], cell: s.cell }));
+            const fixed = draft.cities.map(c => ({ x: c.x * 2, y: c.y * 2 }));
+            const provinceF = G.Borders.provinceBoundaries(P, Hy, fine, province, provinces, fixed, cfg.seed, new Int32Array(fine.length));
+            return { human: { W: FW, H: P.H, land: draft.land, layers: { country: fine, province: provinceF } },
+                countries, province, seatScores, provinces, cities: [] };
         }
         const generatedProvinces = options.countryDraft && provincesWithin(options.countryDraft, { stateFr, stateTrans }, accessFinal, urban, siteScore, cell => draw(libAt(cell), 'provinces'), provinceSeatScores({ hab, pot, oceanCoast, order }));
         const { province, provSeeds, provState, provSeat, newSeats, sCities } = partitionProvinces(state, nK, urban, { stateFr, stateTrans }, accessFinal);

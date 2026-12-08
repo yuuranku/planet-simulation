@@ -298,7 +298,7 @@
     }
     // Both simulated borders and an explicit claim grow into -3 cells from
     // fixed neighbours using identical full-resolution relief and river costs.
-    function growTerritories(P, Hy, seed, out, connected = false) {
+    function growTerritories(P, Hy, seed, out, connected = false, country = null) {
         const FW = P.W, FH = P.H, FN = out.length, e = P.elev, q = Hy.q, qth = Hy.qth;
         const n2 = G.Noise.simplex2((seed | 0) + 903);
         const dist = new Float32Array(FN).fill(Infinity), hp = new G.Hydro.Heap(1 << 16);
@@ -308,11 +308,11 @@
         else if (xx >= FW)
             xx -= FW; return yy * FW + xx; };
         for (let f = 0; f < FN; f++) {
-            if (out[f] < -1)
+            if (out[f] < (country ? 0 : -1))
                 continue;
             for (let k = 0; k < 8; k += 2) {
                 const j = nb(f, k);
-                if (j >= 0 && out[j] === -3) {
+                if (j >= 0 && out[j] === -3 && (!country || country[j] === country[f])) {
                     dist[f] = 0;
                     hp.push(f, 0);
                     break;
@@ -335,7 +335,7 @@
                 const j = nb(i, k);
                 if (j < 0 || out[j] !== -3 && !(dist[j] > 0 && dist[j] < Infinity))
                     continue;
-                if (out[j] === -2 || out[j] === -4)
+                if (country && country[i] !== country[j])
                     continue;
                 if (connected && (k & 1)) {
                     const a = nb(i, (k + 7) % 8), b = nb(i, (k + 1) % 8);
@@ -914,17 +914,125 @@
         widenCountryNecks(fine, P.W, cities);
         return fine;
     }
+    // 先在本国陆地上投影省域，再在省界两侧最多四个细格内按实际地势划线。
+    function provinceBoundaries(P, Hy, country, coarse, provinces, cities, seed, field) {
+        const W = P.W, H = P.H, halfW = W >> 1, n = country.length;
+        const byCountry = new Map(), shore = [];
+        provinces.forEach((p, id) => {
+            if (!byCountry.has(p.country))
+                byCountry.set(p.country, []);
+            byCountry.get(p.country).push(id);
+        });
+        const coarseAt = f => (Math.floor(f / W) >> 1) * halfW + ((f % W) >> 1);
+        for (let f = 0; f < n; f++) {
+            const k = country[f], p = coarse[coarseAt(f)];
+            field[f] = k < 0 ? k : -1;
+            if (k < 0 || !byCountry.has(k))
+                continue;
+            if (p >= 0 && provinces[p].country === k)
+                field[f] = p;
+            else
+                shore.push(f);
+        }
+        assignShore(field, W, shore, (a, b) => field[a] >= 0 && country[a] === country[b]);
+        // 整座小岛都落在粗格之外时，仍由同国最近的治所管辖。
+        const distance = G.Society.gridDistance(halfW);
+        for (const f of shore) {
+            if (field[f] >= 0)
+                continue;
+            const c = coarseAt(f);
+            let nearest = Infinity;
+            for (const id of byCountry.get(country[f])) {
+                const d = distance(c, provinces[id].cell);
+                if (d < nearest) {
+                    nearest = d;
+                    field[f] = id;
+                }
+            }
+        }
+
+        // 从同一国家的省界向内量距离。海岸、国界和未设省地区不参与竞争。
+        const band = 4, depth = new Uint8Array(n).fill(255), queue = new Int32Array(n);
+        let head = 0, tail = 0;
+        function mark(f, d) {
+            if (depth[f] === 255) {
+                depth[f] = d;
+                queue[tail++] = f;
+            }
+        }
+        function boundary(a, b) {
+            if (field[a] >= 0 && field[b] >= 0 && field[a] !== field[b] && country[a] === country[b]) {
+                mark(a, 0);
+                mark(b, 0);
+            }
+        }
+        for (let y = 0, f = 0; y < H; y++)
+            for (let x = 0; x < W; x++, f++) {
+                boundary(f, x + 1 < W ? f + 1 : f + 1 - W);
+                if (y + 1 < H)
+                    boundary(f, f + W);
+            }
+        if (!tail)
+            return field;
+        while (head < tail) {
+            const i = queue[head++], d = depth[i] + 1;
+            if (d >= band)
+                continue;
+            const x = i % W, p = field[i];
+            for (const j of [i - W, i + W, x ? i - 1 : i - 1 + W, x + 1 < W ? i + 1 : i + 1 - W])
+                if (field[j] === p)
+                    mark(j, d);
+        }
+        // 最深处保住小省，城镇与治所所在点保住归属。孤立岛屿没有相邻省界时自然保留。
+        const deepest = new Int32Array(provinces.length).fill(-1);
+        for (let f = 0; f < n; f++) {
+            const p = field[f];
+            if (p >= 0 && (deepest[p] < 0 || depth[f] > depth[deepest[p]]))
+                deepest[p] = f;
+        }
+        for (const f of deepest)
+            if (f >= 0)
+                depth[f] = 255;
+        for (const c of cities) {
+            const x = ((Math.floor(c.x) % W) + W) % W, f = Math.floor(c.y) * W + x;
+            if (field[f] >= 0)
+                depth[f] = 255;
+        }
+        provinces.forEach((p, id) => {
+            const f = Math.floor(p.cell / halfW) * 2 * W + (p.cell % halfW) * 2;
+            for (const j of [f + W + 1, f, f + 1, f + W])
+                if (field[j] === id) {
+                    depth[j] = 255;
+                    break;
+                }
+        });
+        const original = field.slice();
+        for (let t = 0; t < tail; t++) {
+            const f = queue[t];
+            if (depth[f] < band)
+                field[f] = -3;
+        }
+        growTerritories(P, Hy, seed, field, true, country);
+        for (let t = 0; t < tail; t++) {
+            const f = queue[t];
+            if (field[f] === -3)
+                field[f] = original[f];
+        }
+        joinProvinceFringes(field, country, W, provinces, cities);
+        return field;
+    }
     // An eight-way expansion can reach the other side of a corner without
     // sharing an edge. Only reconcile detached slivers near their own province
     // when a short path on the same country's land confirms a local split.
-    function joinProvinceFringes(field, country, width, seeds) {
+    function joinProvinceFringes(field, country, width, seeds, cities) {
+        const fixed = new Set(cities.map(c => Math.floor(c.y) * width + Math.floor(c.x)));
         const { comp, cs, main } = components(field, width, field.length / width, id => id >= 0);
         const fringe = [], search = new Set();
         for (let k = 0; k < cs.length; k++) {
             const { cells, k: id } = cs[k];
             // Both distances are relative to the two-pixel generating grid: at
             // most three coarse cells of area and three coarse steps from a core.
-            if (main.get(id) === k || cells.length > 12 || cells.some(i => (Math.floor(i / width) >> 1) * (width >> 1) + ((i % width) >> 1) === seeds[id].cell))
+            if (main.get(id) === k || cells.length > 12 || cells.some(i => fixed.has(i) || (Math.floor(i / width) >> 1) * (width >> 1) + ((i % width) >> 1) === seeds[id].cell))
                 continue;
             const owner = country[cells[0]], queue = cells.slice();
             search.clear();
@@ -1064,5 +1172,5 @@
         }
         return Array.from({ length: nProv }, (_, k) => best[k] < 0 ? null : { x: best[k] % FW + 0.5, y: ((best[k] / FW) | 0) + 0.5, size: dd[best[k]] });
     }
-    G.Borders = { terrainBoundaries, countryBoundaries, connectCountries, anchors, assignShore, projectLayers, joinProvinceFringes, claimUnowned };
+    G.Borders = { terrainBoundaries, countryBoundaries, provinceBoundaries, connectCountries, anchors, assignShore, projectLayers, claimUnowned };
 })(typeof self !== 'undefined' ? self : this);

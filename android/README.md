@@ -10,6 +10,6 @@
 gradle assembleDebug
 ```
 
-调试 APK 位于 `build/outputs/apk/debug/`。项目的包名为 `cn.planet.world.offline`，最低支持 Android 8.0（API 26）。本版为 1.6.5.1，versionCode 为 1060501，默认横屏并支持向左右翻转。调试构建使用本机调试密钥签名。覆盖安装需要与现有应用使用相同的包名和签名。
+调试 APK 位于 `build/outputs/apk/debug/`。项目的包名为 `cn.planet.world.offline`，最低支持 Android 8.0（API 26）。本版为 1.6.5.5，versionCode 为 1060505，默认横屏并支持向左右翻转。调试构建使用本机调试密钥签名。覆盖安装需要与现有应用使用相同的包名和签名。
 
 正式发布需要使用原发布密钥签名。密钥和密码必须保存在仓库外，切勿提交；必须先妥善备份原密钥，否则新的 APK 无法覆盖此前发布的版本。此项目没有内置发布签名配置；未签名的 release APK 可通过 `gradle assembleRelease` 构建，再使用 Android SDK 的 `zipalign` 和 `apksigner` 签名及验证。更新已有安装时还需提高 `versionCode`。

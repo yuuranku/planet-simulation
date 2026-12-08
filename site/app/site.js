@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1651-geohistory-2' + worldHash;
+            engine.src = 'engine/index.html?v=1655-terrain-provinces' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -173,7 +173,8 @@
         shell.dataset.mode = mode;
         shell.dataset.engine = state;
         shell.dataset.drawer = drawerOpen ? 'open' : 'closed';
-        syncMapWidth(!drawerOpen, state);
+        // 安卓横屏的抽屉覆盖在地图上，开合时保持画布尺寸与视角。
+        syncMapWidth(!drawerOpen || (android && phoneMQ.matches), state);
         if (mode === 'overview' || state !== 'live')
             uiHidden = false;
         shell.dataset.ui = uiHidden ? 'hidden' : 'shown';
@@ -309,6 +310,28 @@
                 dd._raf = requestAnimationFrame(step);
         };
         dd._raf = requestAnimationFrame(step);
+    }
+    /* 推演线程悄无声息（没崩、也没再报进度）时，别让首页一直停在灰色：给出错误与重试 */
+    let watchdog = 0, lastSignal = 0;
+    function checkStall() {
+        if (!progress.active) {
+            clearInterval(watchdog);
+            watchdog = 0;
+            return;
+        }
+        if (document.hidden || performance.now() - lastSignal < 240000)
+            return;
+        clearInterval(watchdog);
+        watchdog = 0;
+        progress = { active: false };
+        const note = '本机推演线程长时间没有响应，这一次推演没有完成。';
+        if (job)
+            jobFailure(job, note, 'generation');
+        else {
+            setWorkspace('map');
+            failure = { message: note, context: 'generation', fields: { action: 'open', key: world?.key }, destination: 'map' };
+        }
+        render();
     }
     function renderHome() {
         const latest = world ? null : latestRecord();
@@ -846,6 +869,15 @@
         }
     }
     function navigate(next) {
+        // 推演失败后回到总览：把这次没跑完的推演放下（引擎那边也收起失败卡），首页恢复可用
+        if (next === 'overview' && failure) {
+            failure = null;
+            job = null;
+            post({ action: 'dismiss' });
+            setWorkspace('overview');
+            refreshHomeInfo();
+            return;
+        }
         if (isWizard()) {
             pendingNav = next;
             post({ action: 'cancel' });
@@ -863,6 +895,11 @@
             }
             else if (mode === 'overview')
                 setWorkspace('map');
+            return;
+        }
+        // 引擎自己开始的推演（例如首页的「进入地图」）：没有 job，进度已经在跑，直接切去看进度
+        if (progress.active && mode === 'overview' && (next === 'map' || next === 'history')) {
+            setWorkspace(next);
             return;
         }
         if (next === mode) {
@@ -949,6 +986,13 @@
     function setDrawer(open) { drawerOpen = open; render(); if (open)
         renderDrawer(true); }
     function jobFailure(operation, message, context) {
+        if (mode === 'overview' && context === 'generation') {
+            job = null;
+            setWorkspace('map');
+            failure = { message, context, fields: operation.fields, destination: 'map' };
+            render();
+            return;
+        }
         if (job !== operation)
             return;
         if ((world || draft || operation.action === 'create' || operation.action === 'import') &&
@@ -1122,6 +1166,9 @@
         else if (msg.type === 'progress') {
             const startedInEngine = msg.active && !progress.active && !job;
             progress = msg;
+            lastSignal = performance.now();
+            if (msg.active && !watchdog)
+                watchdog = setInterval(checkStall, 15000);
             if (startedInEngine) {
                 sheet = false;
                 draft = null;

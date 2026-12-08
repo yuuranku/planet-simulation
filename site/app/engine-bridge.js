@@ -517,7 +517,7 @@
     }
     async function handle(command) {
         const { action } = command;
-        if (['open', 'create', 'import', 'mode', 'overview', 'topic', 'step'].includes(action))
+        if (['open', 'create', 'import', 'mode', 'overview', 'topic', 'step', 'dismiss'].includes(action))
             closeSheets();
         if (action === 'list') {
             publishWorlds();
@@ -630,6 +630,16 @@
                 byId('wizClose').click();
             return;
         }
+        if (action === 'dismiss') {
+            // 外层放弃这次没跑完的推演（推演失败后从首页回到总览）：收起失败卡与进度卡，首页恢复可用。
+            // 推演若仍在跑，它下一次报进度时会重新占住进度卡。
+            const actions = byId('generationErrorActions');
+            if (actions)
+                actions.hidden = true;
+            byId('progress').hidden = true;
+            byId('home').hidden = false;
+            return;
+        }
         if (action === 'overview')
             return changeMode({ mode: 'map', topicKey: 'terrain', overview: true });
         if (action === 'mode')
@@ -698,7 +708,9 @@
             if (command.requestId !== undefined)
                 send('ack', { action: command.action, requestId: command.requestId });
         }).catch(error => {
-            send('error', { message: error.message, action: command.action, requestId: command.requestId });
+            // 推演本身抛错（不是进度卡里的失败）：告诉外层这是推演失败，首页与地图都能显示错误并可重试
+            const generation = ['generate', 'soloReroll'].includes(command.action);
+            send('error', { message: error.message, action: command.action, context: generation ? 'generation' : undefined, requestId: command.requestId });
             lastMode = '';
             publishMode();
         });

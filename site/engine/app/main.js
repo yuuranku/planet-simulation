@@ -296,7 +296,7 @@
     let worker = null, seq = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1651-geohistory-2');
+        worker = new Worker('core/worker.js?build=1655-terrain-provinces');
         worker.onmessage = e => onMsg(e.data);
         worker.onerror = e => {
             const error = new Error('推演线程失败：' + e.message);
@@ -844,6 +844,7 @@
             if (!reroll && m.info.fromEarthCache) return '已打开本机保存的个人地球';
             if (!reroll)
                 return `推演完成 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒 · 网格 ${m.W}×${m.H}`;
+            if (reroll.scope === 'upgrade-climate') return '已在同一种子与地形上重新计算气候及相关图层';
             if (reroll.scope === 'only') {
                 const sv = (G.Config.soloRollsOf(app.state)[reroll.topic] || 0) + 1;
                 return sv === 1 ? `「${reroll.label}」已恢复为初始版本 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒` : `「${reroll.label}」已仅重摇本图 · 本图第 ${sv} 版 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒`;
@@ -1171,6 +1172,7 @@
             soloRerollActive(st, topic, n, baseMeta);
             return;
         }
+        if (g === 'c' && (scope === 'upgrade-climate' || delta > 0)) st.cv = G.Config.CLIMATE_V;
         const r = G.Config.rollsOf(st), n = Math.max(0, (r[g] || 0) + delta);
         if (n)
             r[g] = n;
@@ -1192,7 +1194,7 @@
         // 编辑过的世界：重摇只换没编辑过的图；所有重摇都退回到 0 时，回到原来那张图
         const ref = st.humanEdit || st.creation;
         if (ref && g !== 't') {
-            if (['c', 's', 'h'].some(k => r[k]))
+            if (scope === 'upgrade-climate' || ['c', 's', 'h'].some(k => r[k]))
                 ref.partial = true;
             else
                 delete ref.partial;
@@ -1240,6 +1242,8 @@
                     app.rerollTopic(target, 1, 'only');
                 else if (act === 'solo-back')
                     app.rerollTopic(target, -1, 'only');
+                else if (act === 'upgrade-climate')
+                    app.rerollTopic(target, 0, 'upgrade-climate');
                 else if (act === 'group-back')
                     app.rerollTopic(target, -1, 'related');
                 else
@@ -1265,6 +1269,7 @@
               <p>${esc(ROLL_INFO[g][1])}</p>
               ${same.length ? `<p class="roll-same">一起变化：${same.map(esc).join('、')}</p>` : ''}
               <div class="roll-opt-acts">
+                ${g === 'c' && !app.state.earthReference && (app.state.cv || 1) < G.Config.CLIMATE_V ? '<button class="btn primary" data-roll-act="upgrade-climate">同种子重算新版气候</button>' : ''}
                 <button class="btn ${soloOk ? 'ghost' : 'primary'} roll-rel-btn" data-roll-act="group-go">相关图一起重摇</button>
                 ${groupVer > 1 ? '<button class="btn ghost" data-roll-act="group-back">回到上一版</button>' : ''}
               </div>
@@ -1635,7 +1640,7 @@
             const A = G.AdminSys, cnt = {}, area = {}, list = {};
             let tot = 0;
             d.countries.forEach((k, i) => { const c = k.sys || A.classOfCountry(k); cnt[c] = (cnt[c] || 0) + 1; area[c] = (area[c] || 0) + (k.area || 0); tot += k.area || 0; (list[c] = list[c] || []).push([k, i]); });
-            h += `<p>每个国家按它实际的统治方式着色，一种制度一种颜色：官僚郡县的<b>行政制</b>（官僚传统的国家建省以后，或称帝已久、建省治民的大帝国）、分封世袭的<b>封建制</b>、宗亲分领的<b>氏族制</b>、随畜迁徙的<b>游牧制</b>……同色相邻的国家靠国界区分，附庸画成宗主的制度色、略浅。打开历史时间线的“制度”图层，可以看制度如何随时代更替。</p>`;
+            h += `<p>每个国家按它实际的统治方式着色，一种制度一种颜色：官僚郡县的<b>行政制</b>（官僚传统的国家建省以后，或称帝已久、建省治民的大帝国）、分封世袭的<b>封建制</b>、宗亲分领的<b>氏族制</b>、随畜迁徙的<b>游牧制</b>、王畿直领加委任总督的<b>君主亲政</b>……附庸不是一种制度：附庸国按它自己的制度着色、分省，只是向宗主称臣。同色相邻的国家靠国界区分。打开历史时间线的“制度”图层，可以看制度如何随时代更替。</p>`;
             for (const c of A.ORDER) {
                 if (!cnt[c])
                     continue;
@@ -2647,8 +2652,14 @@
             put('flow', ['全年估计流量', Math.round(p.flow).toLocaleString() + ' m³/s']);
         if (p.frost)
             put('frost', ['冻土潜势', p.frost === 2 ? '连续' : '不连续']);
-        if (p.province >= 0)
-            put('province', ['省份', d.provinces[p.province].name]);
+        if (p.province >= 0) {
+            // 省名已带政体后缀（伯爵领、郡、总督区……），这里只标都城那一块与封臣
+            const ROYAL = { feudal: '王室直领', admin: '京畿', monarchy: '王畿', clan: '王族本支', city: '主城', republic: '首府', theo: '圣城直辖', rebel: '大本营', tribal: '酋长直辖', unspecified: '首府' };
+            const kw = pv.royal && ROYAL[pv.kind];
+            put('province', ['省份', pv.name + (kw ? ' · ' + kw : '')]);
+            if (pv.holder)
+                put('province', [pv.kind === 'clan' ? '支系' : '封臣', pv.holder + '家']);
+        }
         else if (p.country >= 0 && p.tribe >= 0 && d.tribes[p.tribe] && d.tribes[p.tribe].unit)
             put('province', ['所属部众', nm('tribe', p.tribe, d.tribes[p.tribe]) + '（松散政体，不设省份）']);
         if (p.jimi >= 0 && d.jimis && d.jimis[p.jimi])
@@ -2720,7 +2731,7 @@
                 put('ideas', ['思潮', `已接纳 ${k.ideas.length} 条 · 最新：${k.ideas[k.ideas.length - 1]}${k.ideas.includes('远洋航海') ? ' · 可远洋殖民' : ''}`], ['军事 / 治理', `${'●'.repeat(Math.round(k.mil * 2))}${'○'.repeat(Math.max(0, 7 - Math.round(k.mil * 2)))} / ${'●'.repeat(Math.round(k.adm * 2))}${'○'.repeat(Math.max(0, 6 - Math.round(k.adm * 2)))}`]);
             if (k.ruler && !k.rulerUnresolved)
                 put('ruler', ['在位君主', k.ruler[2] + ' ' + k.ruler[1] + (k.house ? ' · ' + k.house : '') + ' · ' + G.HistoryDate.label(k.ruler[0]) + '即位']);
-            put('govern', ['实际治理', Math.round(p.gov * 100) + '%' + (isFinite(p.govDays) ? ` · 距首都 ${p.govDays < 1 ? '<1' : Math.round(p.govDays)} 日` : '')]);
+            put('govern', ['实际治理', Math.round(p.gov * 100) + '%' + (isFinite(p.govDays) ? ` · 距治所 ${p.govDays < 1 ? '<1' : Math.round(p.govDays)} 日` : '')]);
         }
         else if (p.tribe >= 0 && d.tribes[p.tribe])
             put('polity', ['生计', { pastoral: '游牧', highland: '山地', forest: '林地狩猎', maritime: '海岸', foraging: '采集渔猎' }[d.tribes[p.tribe].livelihood] || '—']);
@@ -3414,10 +3425,8 @@
                 toast('此链接缺少本机世界设定，请导入完整世界文件或创建世界', 8000);
             }
         }
-        else if (!location.hash && loadSaved().length === 1 && !loadSaved()[0].updated) {
-            const earth = loadSaved()[0];
-            await generate(stateOf(earth), { name: earth.name });
-        }
+        // 本机只有一颗待推演的地球时，不再一打开就自动推演：首页应当立刻可用，
+        // 由「进入地图」开始推演，推演中回首页也不会卡住。
         else {
             G.Home.show();
             if (location.hash)

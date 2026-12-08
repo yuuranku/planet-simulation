@@ -188,8 +188,10 @@
     const TERRAIN_V = 2;
     const SOIL_V = 1; // 1.6.3：土壤肥力计入农业潜力。没有 sv 的旧世界按原规则（柯本带粗估）重放
     // 类地季节、纬向热量与海陆水汽收支共用此版本的物理缓存。
-    const CLIMATE_V = 3;
-    const HISTORY_V = 2; // 1.6.5：参照地球史校准的通用人口、城市与列国史规则。没有 hv 的旧世界按原规则重放（个人地球总按最新规则）
+    const CLIMATE_V = 6; // 6：季风按大陆尺度输送、湿润地面回供；5 及以前按海岸尺度重放旧世界。
+    // 1.6.5：参照地球史校准的通用人口、城市与列国史规则；1.6.5.2：按政体分省（hv=3）。旧世界按它自己的版本重放。
+    const HISTORY_V = 3;
+    const HISTORY_V_MIN = 2;
     function defaults() {
         const a = {};
         for (const q of Q)
@@ -202,7 +204,7 @@
         };
     }
     const VERSION = '1.4.11'; // 区域生计、市场路网与海运。
-    const APP_VERSION = '1.6.5.1';
+    const APP_VERSION = '1.6.5.5';
     const verOf = f => f && f.engineVersion ? String(f.engineVersion) : '';
     const verCmp = (a, b) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); for (let k = 0; k < 3; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);
@@ -277,9 +279,9 @@
             throw new Error('地形规则版本无效');
         if (st.sv !== undefined && st.sv !== 1)
             throw new Error('土壤规则版本无效');
-        if (st.cv !== undefined && ![2, CLIMATE_V].includes(st.cv))
+        if (st.cv !== undefined && ![2, 3, 4, 5, CLIMATE_V].includes(st.cv))
             throw new Error('气候规则版本无效');
-        if (st.hv !== undefined && st.hv !== HISTORY_V)
+        if (st.hv !== undefined && ![HISTORY_V_MIN, HISTORY_V].includes(st.hv))
             throw new Error('历史规则版本无效');
         if (st.earthReference === true && (st.res !== 2176 || st.terrainInput || st.rivers?.length || st.soloRolls?.plates))
             throw new Error('个人地球必须使用完整的实测地形、板块和河湖');
@@ -430,7 +432,7 @@
             tempBias: st.climateCustom ? +st.tempBias : cl[0], moisture: st.climateCustom ? +st.moisture : cl[1],
             lakeFactor: { A: 0.45, B: 1, C: 2.2 }[a.lakes || 'B'],
             newWorld: a.newWorld === 'yes' ? true : a.newWorld === 'no' ? false : 'random',
-            rolls: rollsOf(st), soloRolls: soloRollsOf(st), soilV: st.sv >= 1 ? st.sv : 0, climateV: CLIMATE_V, histV: st.hv >= 2 || st.earthReference === true ? HISTORY_V : 0
+            rolls: rollsOf(st), soloRolls: soloRollsOf(st), soilV: st.sv >= 1 ? st.sv : 0, climateV: st.cv || 1, histV: st.earthReference === true ? HISTORY_V : st.hv >= 2 ? st.hv : 0
         };
         if (st.earthReference === true) out.earthReference = true;
         if (!st.earthReference && Array.isArray(st.rivers) && st.rivers.length)
@@ -578,14 +580,14 @@
         }
         delete st.hv; // 没有 y 参数：1.6.5 以前的世界，人口、城市与列国史按原规则
         if (q.has('y')) {
-            if (q.get('y') !== String(HISTORY_V))
+            if (![String(HISTORY_V_MIN), String(HISTORY_V)].includes(q.get('y')))
                 return null;
-            st.hv = HISTORY_V;
+            st.hv = Number(q.get('y'));
         }
         delete st.cv;
         if (q.has('k')) {
             const version = Number(q.get('k'));
-            if (![2, CLIMATE_V].includes(version))
+            if (![2, 3, 4, 5, CLIMATE_V].includes(version))
                 return null;
             st.cv = version;
         }
@@ -653,5 +655,5 @@
     // 选项查找：含只为旧存档保留的档位（问卷只显示 q.o）
     function optOf(q, v) { return q.o.find(x => x[0] === v) || null; }
     // 用旧存档的设置重新打开问卷时，把旧档位换成新问卷里对应的档位（重新推演会生成新世界，原存档不变）
-    G.Config = { TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
+    G.Config = { TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
 })(window);

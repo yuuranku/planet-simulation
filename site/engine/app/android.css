@@ -8,6 +8,9 @@
 @media (orientation: landscape) and (max-height: 540px) {
   .m-app body .wiz .wiz-foot .btn,
   .m-app body .wiz #wizClose { min-height: calc(44px / var(--z)); }
+  .m-app body .wiz #wizClose,
+  .m-app body .zoom, .m-app body .zoom button { min-width: calc(44px / var(--z)); }
+  .m-app body .zoom button { min-height: calc(44px / var(--z)); }
   .m-app body #edBar .ed-acts button { min-height: 42px; }
   .m-app body #edTab { min-height: 44px; }
 }

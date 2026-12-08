@@ -2,9 +2,9 @@
 (function () {
     'use strict';
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1651-geohistory-2';
+    const RESOURCE_BUILD = '1655-terrain-provinces';
     if (inWorker)
-        importScripts(...['noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'society.js', 'borders.js', 'citysite.js', 'city-input.js', 'render.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/territory.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + RESOURCE_BUILD));
+        importScripts(...['noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'society.js', 'borders.js', 'citysite.js', 'city-input.js', 'render.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + RESOURCE_BUILD));
     const G = self;
     let world = null, R = null, preparedCurrent = null, rollbackCurrent = null;
     const terrainPreviews = new Map();
@@ -1577,7 +1577,7 @@
             case 'culture': return [[Cv, ['culture', 'cultureF', 'cultures', 'civInf']], [Cv.stats, ['cultures']]];
             case 'language': return [[Cv, ['language', 'languageF', 'languages', 'langInf']], [Cv.stats, ['languages']]];
             case 'religion': return [[Cv, ['religion', 'religionF', 'religions']], [Cv.stats, ['religions']]];
-            case 'province': return [[Cv, ['province', 'provinceF', 'provinces']], [Cv.stats, ['provinces']]];
+            case 'province': return [[Cv, ['province', 'provinceF', 'provinces', 'cities', 'gov', 'govDays', 'recalculatedProvinces']], [Cv.stats, ['provinces']]];
         }
         throw Error('「' + topic + '」不能单独重摇');
     }
@@ -1778,6 +1778,34 @@
             Cv.provinceF = plan.human.layers.province;
             Cv.provinces = plan.provinces;
             Cv.stats.provinces = plan.provinces.length;
+            // 1.6.5.2：只重划省份也按各国的政体来（封建一城一堡一封、行政统筹犬牙交错……）
+            if ((cfg.histV | 0) >= 3 && G.RegimeProvinces && Cv.hist && !(Cv.creation && Cv.creation.provinceCells)) {
+                const h = Cv.hist, W = h.W, H = h.H, state = Cv.country;
+                const rp = G.RegimeProvinces.partition({ h, state, countryF: Cv.countryF, countries: Cv.countries, pop: G.RegimeProvinces.cellPopulation(Cv, h), forts: Cv.forts || [], cities: Cv.cities,
+                    capital: Cv.countries.map(c => c.capital | 0), seed: sSeed, creation: Cv.stats && Cv.stats.endYear, classOf: G.AdminSys && G.AdminSys.classOfCountry });
+                if (rp && rp.provinces.length) {
+                    Cv.province = rp.province;
+                    Cv.provinces = rp.provinces;
+                    Cv.stats.provinces = rp.provinces.length;
+                    const budget = (w.Hc && w.Hc.Pol && w.Hc.Pol.end && w.Hc.Pol.end.adminBudget) || 80;
+                    Cv.govDays = Float32Array.from(rp.days);
+                    Cv.gov = Uint8Array.from(rp.days, d => G.HistoryAdministration.control(d, budget));
+                    Cv.provinceF = G.Borders.provinceBoundaries(P, Hy, Cv.countryF, rp.province, rp.provinces,
+                        Cv.cities, sSeed, new Int16Array(Cv.countryF.length));
+                    Cv.cities = Cv.cities.map(c => {
+                        const city = { ...c, prov: Cv.provinceF[Math.floor(c.y) * P.W + Math.floor(c.x)] };
+                        delete city.seat;
+                        return city;
+                    });
+                    const anchors = G.Borders.anchors(Cv.provinceF, P.W, rp.provinces.length);
+                    rp.provinces.forEach((p, i) => {
+                        const a = anchors[i];
+                        if (a) Object.assign(p, { lx: a.x, ly: a.y, lsize: a.size });
+                        if (p.seat >= 0) Cv.cities[p.seat].seat = i;
+                    });
+                    Cv.recalculatedProvinces = new Set(rp.provinces.map((_, i) => i));
+                }
+            }
             return;
         }
         throw Error('「' + topic + '」不能单独重摇');

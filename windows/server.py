@@ -9,9 +9,9 @@ import sys
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT.parent / 'site'
 PORT = 18860
-APP_VERSION = '1.6.5.1'
+APP_VERSION = '1.6.5.5'
 PORT_FILE = ROOT / '本机端口.txt'
-BUILD = b'1651-geohistory-2'
+BUILD = b'1655-terrain-provinces'
 IDENTITY = '/__planet_atlas_build__'
 
 class Server(ThreadingHTTPServer):

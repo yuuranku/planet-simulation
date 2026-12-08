@@ -527,7 +527,8 @@
         }
         Cv.species = new Int16Array(N).fill(-1);
         Cv.speciesLibraries = human.species;
-        const state = new Int16Array(N).fill(-1), province = new Int16Array(N).fill(-1);
+        const state = new Int16Array(N).fill(-1);
+        let province = new Int16Array(N).fill(-1);
         for (let i = 0; i < N; i++) {
             const r = R.regionOf[i];
             if (!r)
@@ -649,7 +650,7 @@
                 c.lsize = dd[best[k]];
             } });
         }
-        const provinces = end.provinces.map(pv => ({ name: pv.name, country: pv.country, seat: pv.seat, creation: pv.creation }));
+        let provinces = end.provinces.map(pv => ({ name: pv.name, country: pv.country, seat: pv.seat, creation: pv.creation }));
         // 城市的归属、首都与省会
         // 与历史终局选治所使用同一份逐区人口分配和累计取整。
         Cv.cities.forEach((ct, k) => { const s = h.settlements[k]; if (!s)
@@ -663,6 +664,42 @@
             } // 所有城市使用历史终局名称。
         countries.forEach((c, k) => { if (c.capital >= 0 && Cv.cities[c.capital])
             Cv.cities[c.capital].capital = k; });
+        // 1.6.5.2 政体分省：按各国政体重划省份（hv ≥ 3 的新世界；玩家手绘省界的世界不动）
+        const F = Hc.regionF, P = world.P, FN = F.length, countryF = new Int16Array(FN), provinceF = new Int16Array(FN);
+        for (let f = 0; f < FN; f++) {
+            const r = F[f], owner = r > 0 ? end.owner[r] : -1;
+            countryF[f] = owner >= 0 ? end.countryOfP[owner] : Math.min(-1, r);
+        }
+        let regimeDays = null;
+        if (((world.cfg && world.cfg.histV) | 0) >= 3 && G.RegimeProvinces && !(Cv.creation && Cv.creation.provinceCells)) {
+            const capital = countries.map(c => c.capital | 0);
+            const plan = G.RegimeProvinces.partition({ h, state, countryF, countries, pop: G.RegimeProvinces.cellPopulation(Cv, h), forts: Cv.forts || end.forts || [], cities: Cv.cities, capital,
+                seed: (world.cfg && world.cfg.seed | 0) || h.seed | 0, creation: Hc.D && Hc.D.E, classOf: G.AdminSys && G.AdminSys.classOfCountry });
+            if (plan && plan.provinces.length) {
+                province = plan.province;
+                provinces = plan.provinces;
+                regimeDays = plan.days;
+                Cv.recalculatedProvinces = new Set(provinces.map((_, i) => i));
+            }
+        }
+        if (regimeDays) {
+            Cv.cities.forEach((ct, k) => { const s2 = h.settlements[k]; if (s2)
+                ct.prov = province[s2.cell]; });
+            // 每个历史区块现在归哪一省：取区块内格数最多的省（时间线「如今」与之同源）
+            const tally = new Map(), regionProvince = new Int32Array(R.nR + 1).fill(-1), bestN = new Int32Array(R.nR + 1);
+            for (let i = 0; i < N; i++) {
+                const r = R.regionOf[i], p = province[i];
+                if (!r || p < 0)
+                    continue;
+                const key = r * 65536 + p, n = (tally.get(key) || 0) + 1;
+                tally.set(key, n);
+                if (n > bestN[r]) {
+                    bestN[r] = n;
+                    regionProvince[r] = p;
+                }
+            }
+            end.regionProvince = regionProvince;
+        }
         provinces.forEach((pv, i) => { if (pv.seat >= 0 && Cv.cities[pv.seat] && Cv.cities[pv.seat].seat === undefined)
             Cv.cities[pv.seat].seat = i; });
         // 已设省区以到真实治所的交通日数表达治理；无支撑的土地保持未设省。
@@ -670,7 +707,15 @@
         const controlByRegion = G.HistoryAdministration.regionControl(end);
         for (let i = 0; i < N; i++) {
             const r = R.regionOf[i];
-            if (!r || province[i] < 0 || !Number.isFinite(end.adminDays[r]))
+            if (!r || province[i] < 0)
+                continue;
+            if (regimeDays) {
+                const d = regimeDays[i];
+                govDays[i] = d;
+                gov[i] = G.HistoryAdministration.control(d, end.adminBudget);
+                continue;
+            }
+            if (!Number.isFinite(end.adminDays[r]))
                 continue;
             govDays[i] = end.adminDays[r];
             gov[i] = controlByRegion[r];
@@ -699,18 +744,12 @@
         // 国家总数含松散政体（游牧、部落、落后政体与酋邦，由都城向外渐淡）；另记其中松散政体的数目
         const looseK = countries.filter(c => c.gradKm).length;
         Object.assign(Cv.stats, { population: Math.round(regionPopulation.reduce((a, b) => a + b, 0)), countries: nK, settlements: Cv.cities.length, looseCountries: looseK, provinces: provinces.length, tribalShare: tribalArea / Math.max(1, claimArea), independentInhabitedShare: independentInhabitedArea / Math.max(1, inhabitedArea), jimis: 0, endYear: Hc.D.E });
-        // 全分辨率国界与省界：取历史区块的细化边界
-        const F = Hc.regionF, P = world.P, FN = F.length, countryF = new Int16Array(FN), provinceF = new Int16Array(FN);
-        for (let f = 0; f < FN; f++) {
-            const r = F[f];
-            if (r > 0) {
-                const p = end.owner[r], k = p >= 0 ? end.countryOfP[p] : -1, v = p >= 0 ? end.prov[r] : -1;
-                countryF[f] = k;
-                provinceF[f] = k >= 0 && v >= 0 ? end.provIdx[v] : -1;
-            }
-            else {
-                countryF[f] = r < -1 ? r : -1;
-                provinceF[f] = r < -1 ? r : -1;
+        if (regimeDays) {
+            G.Borders.provinceBoundaries(P, world.Hy, countryF, province, provinces, Cv.cities, world.cfg.seed, provinceF);
+        } else {
+            for (let f = 0; f < FN; f++) {
+                const r = F[f], v = countryF[f] >= 0 ? end.prov[r] : -1;
+                provinceF[f] = v >= 0 ? end.provIdx[v] : Math.min(-1, countryF[f]);
             }
         }
         // 玩家在创作台画下的飞地、内陆小块领土是有意为之：按玩家国界（人文网格）核对，多数格属于该国的碎块不当作碎屑并入邻国
@@ -748,6 +787,9 @@
         }
         Cv.countryF = countryF;
         Cv.provinceF = provinceF;
+        if (regimeDays)
+            for (const c of Cv.cities)
+                c.prov = provinceF[Math.floor(c.y) * P.W + Math.floor(c.x)];
         const anchors = G.Borders.anchors(provinceF, P.W, provinces.length);
         provinces.forEach((p, k) => { const a = anchors[k]; if (a) {
             p.lx = a.x;

@@ -193,7 +193,7 @@
             if (p >= 0) {
                 country[r] = end.countryOfP[p];
                 const v = end.prov[r];
-                prov[r] = v >= 0 ? end.provIdx[v] : -1;
+                prov[r] = end.regionProvince ? end.regionProvince[r] : v >= 0 ? end.provIdx[v] : -1;
             }
             civNow[r] = end.cult[r];
             relNow[r] = end.rel[r];

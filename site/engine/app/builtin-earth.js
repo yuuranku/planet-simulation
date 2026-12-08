@@ -18,7 +18,7 @@
   async function archive() {
     const saved = await G.WorldStore.earthArchive();
     if (saved) return saved;
-    const response = await fetch('data/earth/earth.planet.zip?build=1651-geohistory-2');
+    const response = await fetch('data/earth/earth.planet.zip?build=1652-regime-provinces-3');
     if (!response.ok) throw new Error('地球档案读取失败');
     return response.blob();
   }

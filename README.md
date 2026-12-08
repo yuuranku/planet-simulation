@@ -12,13 +12,13 @@
 
 ## 当前版本
 
-当前版本为 **1.6.5.1**。发布页提供 Windows 便携版和 Android 横屏安装包。
+当前版本为 **1.6.5.5**。发布页提供 Windows 便携版和 Android 横屏安装包。
 
-- 地球底图细化海岸、湖岸与地形起伏，国家疆域和历史时间线共用海陆判定。
-- 气候区分常年表面冰雪、季节积雪和冻土潜势。史前部落逐步向外结盟，思潮有更多独立发源地，帝国继承国可争取重建。
-- 地球预置固定实测板块、地形、河流和湖泊。首次打开使用类地问卷与个人种子推演并保存，其余专题仍由通用算法生成。
+- 省份扩张会考虑坡度、山脊和河流。沿谷地扩张更容易，翻山或横跨干流更难，减少连续笔直的省界。
+- 省界细化到地图格点，省会归属和国界参与约束。
+- Android 小屏横屏重新排布首页操作区，主要按钮的可点高度至少为 44 像素。
 
-[下载 1.6.5.1](https://github.com/yuuranku/planet-simulation/releases/tag/v1.6.5.1) · [地球数据来源](site/engine/data/earth/SOURCES.md)
+[下载 1.6.5.5](https://github.com/yuuranku/planet-simulation/releases/tag/v1.6.5.5) · [地球数据来源](site/engine/data/earth/SOURCES.md)
 
 ## 功能
 

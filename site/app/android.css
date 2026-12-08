@@ -9,7 +9,15 @@
 .atlas-android #shell[data-engine="wizard"] :is(#rails, #spine, #wizardExit, #statusbar) { display: none; }
 
 @media (orientation: landscape) and (max-height: 540px) {
-  .atlas-android #shell { --rail: 40px; }
+  .atlas-android #shell {
+    --rail: clamp(36px, 12.5vh, 44px);
+    --drawer: clamp(224px, 33vw, 292px);
+  }
+  .atlas-android #shell[data-ui="hidden"] { --rail: 0px; }
+  .atlas-android #shell :is(.drawer-tabs button, .d-row, .dh-fold, #uiShow) { min-height: 44px; }
+  .atlas-android #shell :is(.d-roll, #drawerPull, #tagPull, #tagEye) { min-width: 44px; min-height: 44px; }
+  .atlas-android .drawer-body { touch-action: pan-y; }
+  .atlas-android #drawer { transition: none; }
   .atlas-android .ss-step { min-height: 44px; }
   .atlas-android .ss-step > b { display: inline; }
   .atlas-android .ss-step .code { display: none; }

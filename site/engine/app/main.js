@@ -296,7 +296,7 @@
     let worker = null, seq = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1655-terrain-provinces');
+        worker = new Worker('core/worker.js?build=1656-settlements-climate');
         worker.onmessage = e => onMsg(e.data);
         worker.onerror = e => {
             const error = new Error('推演线程失败：' + e.message);

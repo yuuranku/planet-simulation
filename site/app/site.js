@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1655-terrain-provinces' + worldHash;
+            engine.src = 'engine/index.html?v=1656-settlements-climate' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;

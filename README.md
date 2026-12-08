@@ -12,13 +12,13 @@
 
 ## 当前版本
 
-当前版本为 **1.6.5.5**。发布页提供 Windows 便携版和 Android 横屏安装包。
+当前版本为 **1.6.5.6**。发布页提供 Windows 便携版和 Android 横屏安装包。
 
-- 省份扩张会考虑坡度、山脊和河流。沿谷地扩张更容易，翻山或横跨干流更难，减少连续笔直的省界。
-- 省界细化到地图格点，省会归属和国界参与约束。
-- Android 小屏横屏重新排布首页操作区，主要按钮的可点高度至少为 44 像素。
+- 创建世界时，城市数量随人口和宜居陆地面积变化。生成省份时会在省内选择或补建城市作为省会。
+- 气候与植被分布随海陆、地形和区域温湿差异变化，减少沿赤道和回归线出现的笔直分界。
+- 在「省份 → 专题维护」中可以清空全世界的城市，同时保留国界、省界和交通线。支持撤销和重做。
 
-[下载 1.6.5.5](https://github.com/yuuranku/planet-simulation/releases/tag/v1.6.5.5) · [地球数据来源](site/engine/data/earth/SOURCES.md)
+[下载 1.6.5.6](https://github.com/yuuranku/planet-simulation/releases/tag/v1.6.5.6) · [地球数据来源](site/engine/data/earth/SOURCES.md)
 
 ## 功能
 

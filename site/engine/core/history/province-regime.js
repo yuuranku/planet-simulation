@@ -1,14 +1,14 @@
 /* 1.6.5.2 政体分省：按政体把一个国家的国土重划为省份，地图上只有这一层。
  * 两条总原则：
  *  1. 疏密随人口。省份按「人口 + 少量面积」的分量来切：膏腴稠密之地切得细，地广人稀之地划成大块；
- *     麻雀虽小五脏俱全，小国也按政体分出几个省，不出现一国一省。
+ *     城镇不足的国家由现有城镇管辖，未形成城镇的地区暂不设省。
  *  2. 分法随政体。封建制最碎（王领 + 公、伯、男爵领，边地设边伯领），行政制统筹划一（府、郡/州，边地都护府），
  *     君主亲政是王畿加总督区，氏族、城邦、共和、神权、部落、起义政权各按自己的中心分；
  *     省名带后缀，后缀随政体（伯爵领、郡、总督区、教区……）。
  * 游牧与松散部落仍由「部、旗、盟」图层表达，不进省份图层。分省在人文网格上做。 */
 (function (G) {
     'use strict';
-    const VERSION = 3;
+    const VERSION = 4;
     const KM_DAY = 24;        // 前工业步行速度
     const MIN_CELLS = 4;      // 一个省至少占几个细格，太小的并入邻省
     const AREA_W = 0.04;      // 面积分量：每 km² 折合世界平均人口密度的 12%，人烟稀少的地方因此也有分量、但省份大得多
@@ -31,17 +31,17 @@
         rebel: [1.2, 1.3, 1.5, .9, 1.5, 1.5, 1, 1]
     };
     // 各政体的分法：q 每省分量（相对行政制，越小越细）；min 至少几省（国土放得下时）；max 上限；
-    // bal 均衡轮数（越多各省分量越接近，行政制最整齐，封建、氏族保留大小不一）；forts 城堡是否算据点；cap 省内行程上限（天）
+    // bal 均衡轮数（越多各省分量越接近，行政制最整齐，封建、氏族保留大小不一）；cap 省内行程上限（天）
     const PROFILE = {
-        feudal: { q: .42, min: 3, max: 160, bal: 2, forts: true, cap: 30 },
-        clan: { q: .6, min: 3, max: 90, bal: 2, forts: true, cap: 30 },
+        feudal: { q: .42, min: 3, max: 160, bal: 2, cap: 30 },
+        clan: { q: .6, min: 3, max: 90, bal: 2, cap: 30 },
         city: { q: .4, min: 1, max: 6, bal: 2, cap: 20 },
         admin: { q: 1, min: 2, max: 90, bal: 6, cap: 40 },
         republic: { q: .85, min: 2, max: 70, bal: 5, cap: 40 },
         theo: { q: 1.05, min: 2, max: 40, bal: 4, cap: 40 },
         monarchy: { q: 1.35, min: 2, max: 50, bal: 4, cap: 45 },
         tribal: { q: 1.6, min: 2, max: 12, bal: 2, cap: 30 },
-        rebel: { q: 1.2, min: 2, max: 30, bal: 3, forts: true, cap: 40 },
+        rebel: { q: 1.2, min: 2, max: 30, bal: 3, cap: 40 },
         unspecified: { q: 1.2, min: 2, max: 60, bal: 4, cap: 40 }
     };
     // 省名后缀：都城那一块（君主直领）与其余各省；封建制再按封地大小分公、伯、男爵领，边地设边伯领
@@ -66,15 +66,15 @@
 
     function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
 
-    // 政体分省的主入口。o: { h, state, countries, pop, forts, cities, capital, seed, creation, classOf, usedNames }
-    // 返回 null 表示不改（全是松散政体）。
+    // 政体分省的主入口。o: { h, state, countries, pop, cities, capital, seed, creation, classOf, usedNames }
+    // 空的规划表示没有可正式设省的地区。
     function partition(o) {
         const h = o.h, W = h.W, N = h.N, state = o.state, countries = o.countries;
         if (!N)
             return null;
         const pop = o.pop || new Float32Array(N), NB = h.NB, gdist = h.gdist || G.Society.gridDistance(W), cellKm = h.cellKm || 20;
         const cosL = h.cosL || new Float32Array(1).fill(1), areaRow = h.area || new Float32Array(1).fill(cellKm * cellKm);
-        const forts = o.forts || [], cities = o.cities || [], capital = o.capital || [];
+        const cities = o.cities || [], capital = o.capital || [];
         const areaOf = i => areaRow[(i / W) | 0] || cellKm * cellKm;
         const nK = countries.length, cPop = new Float64Array(nK), cArea = new Float64Array(nK);
         const fine = o.countryF, visible = new Uint8Array(N);
@@ -102,7 +102,7 @@
             }
         }
         if (!sArea)
-            return null;
+            return { province: new Int16Array(N).fill(-1), provinces: [], days: new Float32Array(N).fill(Infinity) };
         // 分量 = 人口 + 面积 × 0.15 × 世界平均密度：稠密处一省小，稀疏处一省大，荒地也不至于无边无际
         const rhoBar = sPop / sArea, areaW = AREA_W * rhoBar;
         const wt = new Float32Array(N);
@@ -158,25 +158,17 @@
                 }
             }
         }
-        // 据点：城镇与在用、停用的要塞
-        const townsOf = Array.from({ length: nK }, () => []), fortOf = Array.from({ length: nK }, () => []);
-        (h.settlements || []).forEach((s, idx) => {
-            const city = cities[idx], cell = city ? Math.floor(city.y / 2) * W + Math.floor(city.x / 2) : s.cell;
-            const k = state[cell];
-            if (!visible[cell] || k < 0 || s.tier === 'site' || !h.domain[cell])
+        // 省会使用终局仍有人口且实际坐标位于本国陆地的城镇。
+        const townsOf = Array.from({ length: nK }, () => []);
+        cities.forEach((city, idx) => {
+            if (!city || city.tier === 'site' || !(city.pop > 0))
                 return;
-            townsOf[k].push({ cell, city: idx, pop: (pop[s.cell] || 0) + (s.pop || 0), tier: s.tier });
+            const x = Math.floor(city.x), y = Math.floor(city.y);
+            const cell = (y >> 1) * W + (x >> 1), k = state[cell];
+            if (k < 0 || fine[y * 2 * W + x] !== k || !h.domain[cell])
+                return;
+            townsOf[k].push({ cell, city: idx, pop: city.pop });
         });
-        for (const f of forts) {
-            const st = f.statusLog && f.statusLog.length ? f.statusLog[f.statusLog.length - 1][1] : 'active';
-            if (st !== 'active' && st !== 'inactive')
-                continue;
-            const cell = ((f.y / 2) | 0) * W + ((f.x / 2) | 0);
-            const k = state[cell];
-            if (k < 0 || !visible[cell] || !h.domain[cell])
-                continue;
-            fortOf[k].push({ cell, city: -1, pop: 0, fort: true, name: f.name });
-        }
         // 复用的工作数组（每国只重置本国的格，免得两百多国各开一份全图数组）
         const province = new Int16Array(N).fill(-1), days = new Float32Array(N).fill(Infinity);
         const dist = new Float64Array(N).fill(Infinity), tdist = new Float64Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), near = new Float32Array(N);
@@ -189,7 +181,7 @@
                 continue;
             const cls = PROFILE[cls0] ? cls0 : 'monarchy', prof = PROFILE[cls];
             const land = cellsOf[k].filter(i => h.domain[i]);
-            if (!land.length)
+            if (!land.length || !townsOf[k].length)
                 continue;
             const mul = cls === 'admin' ? adminMul(k) : TERRAIN[cls] || TERRAIN.feudal;
             prepareTravel(k, land, mul);
@@ -204,57 +196,28 @@
                 n = Math.max(n, Math.min(towns.length, 5));
             n = Math.max(n, prof.min, prof.max > 1 ? Math.ceil(cArea[k] / PROV_AREA_MAX) : 1);
             n = Math.min(n, prof.max, Math.max(1, Math.floor(land.length / MIN_CELLS)));
-            // —— 席位：都城先占，其余按「分量 × 距离²」挑最空的稠密处，再就近落到城镇或城堡上 ——
-            const capCity = capital[k];
-            const capCell = capCity >= 0 && cities[capCity] ? ((cities[capCity].y / 2) | 0) * W + ((cities[capCity].x / 2) | 0) : -1;
-            const seats = [];
-            const strong = towns.map(t => ({ ...t, score: 2 + t.pop }));
-            if (prof.forts)
-                for (const f of fortOf[k])
-                    strong.push({ ...f, score: 1 });
-            const usedCell = new Set();
-            if (capCell >= 0 && state[capCell] === k && visible[capCell] && h.domain[capCell])
-                seats.push({ cell: capCell, city: capCity, pop: pop[capCell], cap: true });
-            else if (towns.length)
-                seats.push({ cell: towns[0].cell, city: towns[0].city, pop: towns[0].pop, cap: true });
-            else {
-                let best = land[0];
-                for (const i of land)
-                    if (pop[i] > pop[best])
-                        best = i;
-                seats.push({ cell: best, city: -1, pop: pop[best], cap: true });
+            // 在有常住人口的城镇中选省会，先保留首都，再兼顾相距里程和城镇规模。
+            const first = towns.find(t => t.city === capital[k]) || towns[0];
+            const seats = [first], usedCell = new Set([first.cell]);
+            for (const t of towns) near[t.cell] = Infinity;
+            function spaceFrom(seat) {
+                for (const t of towns)
+                    near[t.cell] = Math.min(near[t.cell], gdist(seat.cell, t.cell) * cellKm);
             }
-            usedCell.add(seats[0].cell);
-            for (const i of land)
-                near[i] = Infinity;
-            const updNear = s => { for (const i of land) {
-                const d = gdist(s.cell, i) * cellKm;
-                if (d < near[i])
-                    near[i] = d;
-            } };
-            updNear(seats[0]);
+            spaceFrom(first);
             while (seats.length < n) {
-                let best = -1, bs = 0;
-                for (const i of land) {
-                    const sc = wt[i] * near[i] * near[i] / texture[i];
-                    if (sc > bs) {
-                        bs = sc;
-                        best = i;
-                    }
+                let best = null, bestScore = 0;
+                for (const town of towns) {
+                    if (usedCell.has(town.cell)) continue;
+                    const score = near[town.cell] * Math.log1p(town.pop);
+                    if (score > bestScore) { best = town; bestScore = score; }
                 }
-                if (best < 0)
-                    break;
-                const s = snap(best, near[best] * .45, strong, usedCell) || { cell: best, city: -1, pop: pop[best] };
-                usedCell.add(s.cell);
-                seats.push(s);
-                updNear(s);
+                if (!best) break;
+                seats.push(best);
+                usedCell.add(best.cell);
+                spaceFrom(best);
             }
-            // 只校正一次席位，保留原有城镇和地势造成的疏密差异。
             const scale = new Float64Array(seats.length).fill(1);
-            if (seats.length > 1) {
-                grow(k, land, seats, scale);
-                recentre(land, seats, strong, usedCell);
-            }
             // —— 均衡：分量偏大的省收缩、偏小的扩张；行政制轮数多、最整齐 ——
             const target = Wk / seats.length;
             for (let r = 0; r < (seats.length > 1 ? prof.bal : 0); r++) {
@@ -264,31 +227,25 @@
                     if (from[i] >= 0)
                         sum[from[i]] += wt[i];
                 for (let p = 0; p < seats.length; p++)
-                    if (!seats[p].cap || r > 0)
+                    if (p !== 0 || r > 0)
                         scale[p] *= clamp(Math.sqrt(Math.max(sum[p], target * .05) / target), .75, 1.35);
             }
             grow(k, land, seats, scale);
             // —— 行程上限：边地太远、又有人烟的地方另立一省（只动真正远的，稀疏区仍是大省） ——
             for (let r = 0; r < 2 && seats.length < prof.max; r++) {
                 const real = travel(k, land, seats);
-                const pp = land.map(i => pop[i]).filter(v => v > 0).sort((a, b) => a - b);
-                const floor = pp.length ? pp[Math.floor(pp.length * .5)] : Infinity;
                 const worst = new Map();
-                for (const i of land) {
-                    if (from[i] < 0 || pop[i] < floor || real[i] <= prof.cap * KM_DAY)
-                        continue;
-                    const w0 = worst.get(from[i]);
-                    if (!w0 || real[i] > w0.d)
-                        worst.set(from[i], { d: real[i], i });
+                for (const town of towns) {
+                    const i = town.cell, parent = from[i];
+                    if (parent < 0 || usedCell.has(i) || real[i] <= prof.cap * KM_DAY) continue;
+                    const prior = worst.get(parent);
+                    if (!prior || real[i] > real[prior.cell]) worst.set(parent, town);
                 }
-                if (!worst.size)
-                    break;
-                for (const w0 of [...worst.values()].sort((a, b) => b.d - a.d).slice(0, Math.max(2, Math.ceil(seats.length * .2)))) {
-                    if (seats.length >= prof.max)
-                        break;
-                    const s = snap(w0.i, prof.cap * KM_DAY * .3, strong, usedCell) || { cell: w0.i, city: -1, pop: pop[w0.i] };
-                    usedCell.add(s.cell);
-                    seats.push(s);
+                if (!worst.size) break;
+                for (const town of [...worst.values()].sort((a, b) => real[b.cell] - real[a.cell]).slice(0, Math.max(2, Math.ceil(seats.length * .2)))) {
+                    if (seats.length >= prof.max) break;
+                    seats.push(town);
+                    usedCell.add(town.cell);
                 }
                 const sc2 = new Float64Array(seats.length).fill(1);
                 sc2.set(scale.subarray(0, Math.min(scale.length, seats.length)));
@@ -308,8 +265,6 @@
                     province[i] = nearestSeat(seats, base, i, gdist);     // 海岛与隔海地块：归同国最近的省
             }
         }
-        if (!provinces.length)
-            return null;
         // 太小的省并入邻省（同国、共边最长）；一省只留最大的一块（海岛原样保留）
         mergeSmall(province, provinces, state, h, N, W, NB);
         compact(province, provinces, state, N, W, NB);
@@ -347,23 +302,6 @@
         }
         return { province, provinces: out, days, meta: { regime: true, version: VERSION } };
 
-        // 在 radius（km）以内找最好的、还没用过的据点
-        function snap(cell, radius, strong, usedCell) {
-            let best = null, bs = -1;
-            for (const s of strong) {
-                if (usedCell.has(s.cell))
-                    continue;
-                const d = gdist(cell, s.cell) * cellKm;
-                if (d > radius)
-                    continue;
-                const sc = s.score / (1 + d / Math.max(1, radius));
-                if (sc > bs) {
-                    bs = sc;
-                    best = s;
-                }
-            }
-            return best && { cell: best.cell, city: best.city, pop: best.pop, fort: best.fort, name: best.name };
-        }
         // 多源扩张：代价 = 里程 × 地物乘数 × 本省的均衡系数；只顺着本省已占的格往外长，省因此连成一片
         function grow(k, land, seats, scale) {
             for (const i of land) {
@@ -413,40 +351,6 @@
                 }
             }
             return tdist;
-        }
-        // 席位挪到本省分量重心：重心落在本省里就用它附近的据点（找不到据点就用重心格）
-        function recentre(land, seats, strong, usedCell) {
-            const sx = new Float64Array(seats.length), sy = new Float64Array(seats.length), sw = new Float64Array(seats.length), cnt = new Int32Array(seats.length);
-            for (const i of land) {
-                const p = from[i];
-                if (p < 0)
-                    continue;
-                const s = seats[p].cell, x0 = s % W, y0 = (s / W) | 0;
-                let dx = i % W - x0;
-                if (dx > W / 2)
-                    dx -= W;
-                else if (dx < -W / 2)
-                    dx += W;
-                sx[p] += dx * wt[i];
-                sy[p] += (((i / W) | 0) - y0) * wt[i];
-                sw[p] += wt[i];
-                cnt[p]++;
-            }
-            for (let p = 1; p < seats.length; p++) {
-                if (!sw[p])
-                    continue;
-                const s = seats[p].cell, x0 = s % W, y0 = (s / W) | 0;
-                const cx = ((Math.round(x0 + sx[p] / sw[p]) % W) + W) % W, cy = Math.round(y0 + sy[p] / sw[p]);
-                const c = cy * W + cx;
-                if (cy < 0 || cy * W >= N || state[c] !== state[s] || !visible[c] || !h.domain[c] || from[c] !== p)
-                    continue;
-                usedCell.delete(s);
-                const r = Math.sqrt(cnt[p]) * cellKm * .45;
-                const t = snap(c, r, strong, usedCell);
-                const ns = t && from[t.cell] === p ? t : { cell: c, city: -1, pop: pop[c] };
-                usedCell.add(ns.cell);
-                seats[p] = ns;
-            }
         }
         // 最终行程：每省从治所出发，只在本省内走（海岛与飞地保持「到不了」）
         function seatDays(list, province, stat) {
@@ -552,7 +456,7 @@
         const small = [...cellsBy.keys()].filter(p => cellsBy.get(p).length < MIN_CELLS).sort((a, b) => cellsBy.get(a).length - cellsBy.get(b).length || a - b);
         for (const p of small) {
             const cells = cellsBy.get(p);
-            if (!cells || cells.length >= MIN_CELLS)
+            if (!cells || provinces[p].royal || cells.length >= MIN_CELLS)
                 continue;
             const border = new Map();
             for (const i of cells)

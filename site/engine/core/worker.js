@@ -2,7 +2,7 @@
 (function () {
     'use strict';
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1655-terrain-provinces';
+    const RESOURCE_BUILD = '1656-settlements-climate';
     if (inWorker)
         importScripts(...['noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'society.js', 'borders.js', 'citysite.js', 'city-input.js', 'render.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + RESOURCE_BUILD));
     const G = self;
@@ -1760,30 +1760,12 @@
             return;
         }
         if (topic === 'province') {
-            const mask = landMask();
-            const draft = {
-                land: mask,
-                country: Cv.countryF,
-                countries: Cv.countries.map((c, i) => ({ name: c.name, creation: i })),
-                cities: (Cv.cities || []).filter(c => c.tier !== 'site').map(c => ({ x: c.x / 2, y: c.y / 2, capital: c.capital !== undefined })),
-                cultures: (Cv.cultures || []).map((c, i) => ({ id: i, library: c.library, subsistence: c.subsistence })),
-                languages: (Cv.languages || []).map((l, i) => ({ id: i, culture: l.culture })),
-                culture: Cv.culture,
-                language: Cv.language,
-                roads: [],
-                usedNames: []
-            };
-            const plan = G.Society.run(P, Cl, Hy, { ...cfg, seed: sSeed }, f => report('省份 · 仅重划本图', f), { provinceDraft: draft });
-            Cv.province = plan.province;
-            Cv.provinceF = plan.human.layers.province;
-            Cv.provinces = plan.provinces;
-            Cv.stats.provinces = plan.provinces.length;
             // 1.6.5.2：只重划省份也按各国的政体来（封建一城一堡一封、行政统筹犬牙交错……）
             if ((cfg.histV | 0) >= 3 && G.RegimeProvinces && Cv.hist && !(Cv.creation && Cv.creation.provinceCells)) {
                 const h = Cv.hist, W = h.W, H = h.H, state = Cv.country;
-                const rp = G.RegimeProvinces.partition({ h, state, countryF: Cv.countryF, countries: Cv.countries, pop: G.RegimeProvinces.cellPopulation(Cv, h), forts: Cv.forts || [], cities: Cv.cities,
+                const rp = G.RegimeProvinces.partition({ h, state, countryF: Cv.countryF, countries: Cv.countries, pop: G.RegimeProvinces.cellPopulation(Cv, h), cities: Cv.cities,
                     capital: Cv.countries.map(c => c.capital | 0), seed: sSeed, creation: Cv.stats && Cv.stats.endYear, classOf: G.AdminSys && G.AdminSys.classOfCountry });
-                if (rp && rp.provinces.length) {
+                if (rp) {
                     Cv.province = rp.province;
                     Cv.provinces = rp.provinces;
                     Cv.stats.provinces = rp.provinces.length;
@@ -1805,6 +1787,26 @@
                     });
                     Cv.recalculatedProvinces = new Set(rp.provinces.map((_, i) => i));
                 }
+            }
+            else {
+                const mask = landMask();
+                const draft = {
+                    land: mask,
+                    country: Cv.countryF,
+                    countries: Cv.countries.map((c, i) => ({ name: c.name, creation: i })),
+                    cities: (Cv.cities || []).filter(c => c.tier !== 'site').map(c => ({ x: c.x / 2, y: c.y / 2, capital: c.capital !== undefined })),
+                    cultures: (Cv.cultures || []).map((c, i) => ({ id: i, library: c.library, subsistence: c.subsistence })),
+                    languages: (Cv.languages || []).map((l, i) => ({ id: i, culture: l.culture })),
+                    culture: Cv.culture,
+                    language: Cv.language,
+                    roads: [],
+                    usedNames: []
+                };
+                const plan = G.Society.run(P, Cl, Hy, { ...cfg, seed: sSeed }, f => report('省份 · 仅重划本图', f), { provinceDraft: draft });
+                Cv.province = plan.province;
+                Cv.provinceF = plan.human.layers.province;
+                Cv.provinces = plan.provinces;
+                Cv.stats.provinces = plan.provinces.length;
             }
             return;
         }

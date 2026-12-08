@@ -170,44 +170,49 @@
     const thermalBias = cfg.tempBias + 80 * (cfg.flux / 1361 - 1);
     const rainScale = Math.max(0.04, cfg.moisture);
     for (let y = 0; y < H; y++) {
-        const lat = C.lat[y], pole = lat >= 0 ? -1 : 1, phase = pole < 0 ? 0 : 2;
+        const lat = C.lat[y], northWeight = Math.max(0, Math.min(1, (lat + 12) / 24));
         const cosine = Math.max(0.17, C.cosLat[y]);
-        const shifts = [650, 1800].map(length => {
+        const shiftsFor = pole => [650, 1800].map(length => {
             const dy = Math.max(1, Math.round(length / km)), dx = spin * Math.min(W >> 2, Math.round(dy / cosine));
             return [dx, Math.max(0, Math.min(H - 1, y + dy * pole)) * W, Math.max(0, Math.min(H - 1, y - dy * pole)) * W];
         });
+        const orientations = [[-1, 0, northWeight], [1, 2, 1 - northWeight]]
+            .filter(([, , weight]) => weight > 0).map(([pole, phase, weight]) => ({ pole, phase, weight, shifts: shiftsFor(pole) }));
         for (let x = 0; x < W; x++) {
             const i = y * W + x;
             if (coast[i] < 0.02) continue;
-            let k = 0;
-            features[k++] = Math.abs(lat) / Math.max(18, hE);
-            features[k++] = height[i] / 2000;
-            features[k++] = relief[i] / 2000;
-            features[k++] = plateau[i] / 2000;
-            features[k++] = Math.log1p(distOcean[i] / 150);
-            features[k++] = current[i] / 4;
-            features[k++] = localLand[i]; features[k++] = basin[i];
-            for (let s = 0; s < 4; s++) {
-                const season = (s + phase) % 4;
-                features[k++] = (T0[season][i] - thermalBias) / 24;
-                features[k++] = Math.log1p(Ps[season][i] / (rainScale * 80));
-            }
-            for (let s = 1; s < 4; s += 2) {
-                const season = (s + phase) % 4;
-                features[k++] = spin * U[season][i] / 6;
-                features[k++] = -pole * V[season][i] / 6;
-            }
-            for (let scale = 0; scale < shifts.length; scale++) {
-                const [dx, outer, inner] = shifts[scale], row = y * W;
-                const e = (x + dx + W) % W, w = (x - dx + W) % W;
-                const mask = scale ? basin : localLand, terrain = scale ? plateau : relief;
-                const samples = [row + e, row + w, outer + x, inner + x, outer + e, outer + w, inner + e, inner + w];
-                for (const cell of samples) {
-                    features[k++] = mask[cell];
-                    features[k++] = terrain[cell] / 2000;
+            for (const orientation of orientations) {
+                const { pole, phase, weight, shifts } = orientation;
+                let k = 0;
+                features[k++] = Math.abs(lat) / Math.max(18, hE);
+                features[k++] = height[i] / 2000;
+                features[k++] = relief[i] / 2000;
+                features[k++] = plateau[i] / 2000;
+                features[k++] = Math.log1p(distOcean[i] / 150);
+                features[k++] = current[i] / 4;
+                features[k++] = localLand[i]; features[k++] = basin[i];
+                for (let s = 0; s < 4; s++) {
+                    const season = (s + phase) % 4;
+                    features[k++] = (T0[season][i] - thermalBias) / 24;
+                    features[k++] = Math.log1p(Ps[season][i] / (rainScale * 80));
                 }
+                for (let s = 1; s < 4; s += 2) {
+                    const season = (s + phase) % 4;
+                    features[k++] = spin * U[season][i] / 6;
+                    features[k++] = -pole * V[season][i] / 6;
+                }
+                for (let scale = 0; scale < shifts.length; scale++) {
+                    const [dx, outer, inner] = shifts[scale], row = y * W;
+                    const e = (x + dx + W) % W, w = (x - dx + W) % W;
+                    const mask = scale ? basin : localLand, terrain = scale ? plateau : relief;
+                    const samples = [row + e, row + w, outer + x, inner + x, outer + e, outer + w, inner + e, inner + w];
+                    for (const cell of samples) {
+                        features[k++] = mask[cell];
+                        features[k++] = terrain[cell] / 2000;
+                    }
+                }
+                visit(i, phase, features, weight, orientation === orientations[orientations.length - 1]);
             }
-            visit(i, phase, features, k);
         }
     }
 }
@@ -227,7 +232,7 @@
     const W=C.W,H=C.H,landCover=blur(mask,W,H,Math.max(1,Math.round(450/km)),1);
     const offsets=Array.from({length:H},(_,y)=>{
         const d=Math.max(1,Math.round(1250/km)),dx=spin*Math.round(d/Math.max(0.2,C.cosLat[y]));
-        const pole=C.lat[y]>=0?-d:d;
+        const pole=-Math.round(d * Math.tanh(C.lat[y] / 9));
         return [dx, Math.max(0,Math.min(H-1,y+pole))*W,Math.max(0,Math.min(H-1,y-pole))*W];
     });
     return function sample(y,x,out) {
@@ -275,7 +280,8 @@
     const range = Math.abs(cfg.tilt - 23.44) / 50 + Math.abs(Math.log(Math.max(0.05, cfg.day / 24))) * 0.38 + Math.abs(cfg.flux / 1361 - 1);
     const strength = 0.97 / (1 + range * range);
     const input = new Float32Array(center.length);
-    seasonalTerrainRows(C,coast,height,km,hE,cfg,T0,rain,U,V,distOcean,current,blur,(i,phase,values)=>{
+    const heatSum = new Float64Array(4), logRain = new Float64Array(4);
+    seasonalTerrainRows(C,coast,height,km,hE,cfg,T0,rain,U,V,distOcean,current,blur,(i,phase,values,weight,last)=>{
         for (let j=0;j<input.length;j++) input[j]=Math.max(-4.5,Math.min(4.5,(values[j]-center[j])*scale[j]));
         denseLayer(input,hidden,layers[0],true); denseLayer(hidden,middle,layers[1],true); denseLayer(middle,delta,layers[2],false);
         const landEffect = strength*Math.min(1,coast[i]*1.6);
@@ -285,18 +291,25 @@
         for (let q=0;q<4;q++) {
             const s=(q+phase)%4, dt=dtMean+(delta[q*2]-dtMean)*seasonEffect, dp=dpMean+(delta[q*2+1]-dpMean)*seasonEffect;
             const heat=landEffect*Math.max(-11,Math.min(11,dt*5));
-            T0[s][i]+=heat; T0ann[i]+=heat/4;
+            heatSum[s] += weight * heat;
             // The rain fit is trained on Earth's geography. On another continent it can
             // suppress a summer monsoon that the circulation already carries inland, so a
             // diagnosed onshore summer monsoon is never dried by the fit (it may still be wetter).
-            // 夏季在南北半球的季不同；旧规则只认北半球。季风是否向陆，以当季气流经过的海面为准。
-            const north = C.lat[Math.floor(i / C.W)] >= 0;
-            const localSummer = V6 ? (north ? q === 1 : q === 3) : q === 1;
+            // q 已按当地半球对齐，s 为同一季在世界日历中的索引。
+            const localSummer = q === 1;
             const onshore = (monsoon && monsoon[s] && monsoon[s][i] > 0.5) ||
                 (V6 && monsoonSea && monsoonSea[s] && monsoonSea[s][i] > 0.42);
             const dpRain=localSummer&&onshore?Math.max(0,dp):dp;
-            const ratio=Math.exp(landEffect*Math.max(-2.75,Math.min(2.75,dpRain*0.85)));
-            rain[s][i]=Math.max(0,(rain[s][i]+20*rainScale)*ratio-20*rainScale);
+            logRain[s] += weight * landEffect * Math.max(-2.75, Math.min(2.75, dpRain * .85));
+        }
+        if (last) {
+            for (let s = 0; s < 4; s++) {
+                T0[s][i] += heatSum[s];
+                T0ann[i] += heatSum[s] / 4;
+                rain[s][i] = Math.max(0, (rain[s][i] + 20 * rainScale) * Math.exp(logRain[s]) - 20 * rainScale);
+            }
+            heatSum.fill(0);
+            logRain.fill(0);
         }
     });
 }

@@ -5278,8 +5278,12 @@
         h += sec(`${name}列表（${shown.length}）`, `<input class="st-search" data-search="${layer}" value="${esc(search)}" placeholder="搜索${name}" aria-label="搜索${name}"><div class="st-ents">${shown.map(e => `<button class="st-entity-row${e.id === sel ? ' on' : ''}" data-ent="${e.id}" data-search-name="${esc(e.name.toLocaleLowerCase())}" ${search && !e.name.toLocaleLowerCase().includes(search.toLocaleLowerCase()) ? 'hidden' : ''}><i style="background:${hex(e.color)}"></i><span>${esc(e.name)}</span><small>${e.src === 'auto' ? '自动' : e.src === 'edited' ? '已改' : ''}</small></button>`).join('') || `<p class="st-note">${layer === 'province' && countrySel != null ? '当前国家' : ''}还没有${name}。</p>`}</div><div class="st-row"><button class="btn ghost" data-act="addEnt" ${(layer === 'province' && countrySel == null || scopedLanguage && !culture) ? 'disabled' : ''}>＋ 新建${name}</button></div>`);
         if (layer === 'country' && d.countries.length)
             h += sec('修整', '<div class="st-row"><button class="btn ghost" data-act="repairCountryShore">补齐岸边归属</button></div><p class="st-note">只修复周围陆地同属一国的海岸和湖岸空缺，并从该国已有省份接续省界。可撤销。</p>');
-        if (list.length)
-            h += sec('专题维护', `<div class="st-row"><button class="btn ghost" data-act="clearTopic">清空所有${name}</button></div><p class="st-note">${layer === 'country' ? '各国领土变为无主之地，其下省份一并移除。' : `删除世界地图上的所有${name}及其范围。`}可撤销。</p>`);
+        if (list.length || layer === 'province') {
+            let actions = list.length ? `<div class="st-row"><button class="btn ghost" data-act="clearTopic">清空所有${name}</button></div><p class="st-note">${layer === 'country' ? '各国领土变为无主之地，其下省份一并移除。' : `删除世界地图上的所有${name}及其范围。`}可撤销。</p>` : '';
+            if (layer === 'province')
+                actions += `<div class="st-row"><button class="btn ghost" data-act="clearCities" ${d.cities.length ? '' : 'disabled'}>清空所有城市</button></div><p class="st-note">删除全世界的城市，包括首都和省会。保留国家和省界，可撤销。</p>`;
+            h += sec('专题维护', actions);
+        }
         if (layer === 'country' && S.log && S.log.length)
             h += sec('最近的领土变动', `<ul class="st-terr">${S.log.slice(0, 4).map(x => `<li class="${x.annex ? 'annex' : ''}">${esc(x.t)}</li>`).join('')}</ul>`);
         return h;
@@ -5398,8 +5402,8 @@
     }
     function citiesPanel() {
         const d = doc(), c = S.city != null ? d.cities.find(x => x.id === S.city) : null;
-        const world = `${num('cityCount', '全世界城市数量', S.opt.cityCount || cfgFor(d).towns, 1, 2000)}<div class="st-row"><button class="btn ghost" data-act="autoCities" data-mode="fill">只补充</button><button class="btn ghost" data-act="autoCities" data-mode="all">全部重新生成</button></div><p class="st-note">全部重新生成会替换自动城市，保留手工创建和修改过的城市，可撤销。</p>`;
-        const local = d.cultures.length ? cultureSelector(d) + (C.entity(d, 'culture', S.sel.culture) ? num('regionCityCount', '本文明城市目标数', S.opt.regionCityCount || '', 1, 2000) + '<div class="st-row"><button class="btn ghost" data-act="autoCities" data-scope="culture" data-mode="fill">补充本文明的城市</button></div>' : '<p class="st-note">先选择要编辑的文明。</p>') : '';
+        const world = `<div class="st-row"><button class="btn ghost" data-act="autoCities" data-mode="fill">只补充</button><button class="btn ghost" data-act="autoCities" data-mode="all">全部重新生成</button></div><p class="st-note">全部重新生成会替换自动城市，保留手工创建和修改过的城市，可撤销。</p>`;
+        const local = d.cultures.length ? cultureSelector(d) + (C.entity(d, 'culture', S.sel.culture) ? '<div class="st-row"><button class="btn ghost" data-act="autoCities" data-scope="culture" data-mode="fill">补充本文明的城市</button></div>' : '<p class="st-note">先选择要编辑的文明。</p>') : '';
         // 自动生成城市与省份的自动生成一起放在步骤最上面（见 renderPanel），这里是城市属性与列表
         const gen = genBlock('cities', '城市', world, local, '本文明', !d.cities.length);
         let h = `<div class="st-part-head">城市 · ${d.cities.length} 座</div>`;
@@ -6299,7 +6303,7 @@
                 state.suitPending = null;
         }
     }
-    async function regenerateCities(d, mode = 'fill', target = S.opt.cityCount, culture = null) {
+    async function regenerateCities(d, mode = 'fill', target = null, culture = null) {
         const cfg = cfgFor(d);
         let sites = d.cities;
         if (culture != null) {
@@ -6313,16 +6317,16 @@
                 }
             if (!area)
                 throw Error('请先画出当前文明的范围');
-            if (!target)
-                target = Math.max(2, Math.round(cfg.towns * area / land));
             sites = sites.filter(city => C.humanAt(d, 'culture', city.x, city.y) === culture);
         }
         if (target)
-            cfg.towns = clamp(Math.round(target), 1, 2000);
-        if (mode === 'fill' && sites.length >= cfg.towns)
+            cfg.towns = Math.max(1, Math.round(target));
+        else if (culture != null)
+            cfg.towns = null;
+        if (cfg.towns && mode === 'fill' && sites.length >= cfg.towns)
             return { added: 0, removed: 0, reached: true };
         const preserved = mode === 'all' ? sites.filter(c => c.src !== 'auto') : sites;
-        if (mode === 'all' && preserved.length >= cfg.towns)
+        if (cfg.towns && mode === 'all' && preserved.length >= cfg.towns)
             return C.mergeGeneratedCities(d, [], mode, cfg.towns);
         const r = await work('世界生成器正在推演城市…', 'creationCities', { cfg, ...humanTerrainInput(d), ...cityRegionInput(d),
             siteCulture: culture, preserveCities: preserved.map(c => ({ name: c.name, x: c.x, y: c.y })) });
@@ -6333,7 +6337,7 @@
         const candidates = culture == null ? r.cities : r.cities.filter(c => C.humanAt(d, 'culture', c.x, c.y) === culture);
         if (!candidates.length)
             return { added: 0, removed: 0 };
-        return C.mergeGeneratedCities(d, candidates, mode, cfg.towns + d.cities.length - sites.length);
+        return C.mergeGeneratedCities(d, candidates, mode, r.target + d.cities.length - sites.length);
     }
     async function humanSim() {
         const d = doc();
@@ -6600,6 +6604,8 @@
     }
     // 旧地图可能已有无治所省份；只要求新增或受边界、城市位置变动影响的省份具备治所。
     function requiredSeatIds(d, base) {
+        if (!d.cities.length)
+            return [];
         const current = new Set(d.provinces.map(p => p.id)), prior = new Set((base?.provinces || []).map(p => p.id)), required = new Set();
         for (const id of current)
             if (!prior.has(id))
@@ -6613,20 +6619,27 @@
                     if (current.has(after[i]))
                         required.add(after[i]);
                 }
-        const oldCities = new Map((base?.cities || []).map(c => [c.id, c]));
+        const oldCities = new Map((base?.cities || []).map(c => [c.id, c])), occupied = new Set();
         const addCityProvince = (world, c) => { if (!world || !c)
             return; const id = C.cityAffiliation(world, c).province; if (current.has(id))
             required.add(id); };
         for (const c of d.cities) {
             const old = oldCities.get(c.id);
+            occupied.add(C.cityAffiliation(d, c).province);
             if (!old || old.x !== c.x || old.y !== c.y) {
                 addCityProvince(base, old);
                 addCityProvince(d, c);
             }
             oldCities.delete(c.id);
         }
-        for (const c of oldCities.values())
-            addCityProvince(base, c);
+        // 清空后只重建部分城市时，允许其余已清空的省份暂时没有治所。
+        for (const c of oldCities.values()) {
+            const id = C.cityAffiliation(base, c).province;
+            if (occupied.has(id) && current.has(id))
+                required.add(id);
+            else
+                required.delete(id);
+        }
         return [...required];
     }
     // ---------- 应用到地图 / 放弃改动 ----------
@@ -6975,7 +6988,7 @@
         // The country simulation uses settlements as seeds. Complete those first
         // when a player has placed only a few towns in one corner of the map.
         if (retained('cities') || roads.length)
-            await regenerateCities(copy, 'fill', cfgFor(copy).towns);
+            await regenerateCities(copy, 'fill');
         for (const layer of layers.filter(k => k === 'country' || k === 'province'))
             await regenerateLayer(copy, layer, { publish: true });
         if (copy.cities.length > 1 && roads.length)
@@ -7518,7 +7531,7 @@
                 const regional = t.dataset.scope === 'culture';
                 if (regional && !C.entity(d, 'culture', S.sel.culture))
                     throw Error('请先选择文明');
-                const result = await regenerateCities(d, t.dataset.mode, regional ? (S.opt.regionCityCount || null) : S.opt.cityCount, regional ? S.sel.culture : null);
+                const result = await regenerateCities(d, t.dataset.mode, null, regional ? S.sel.culture : null);
                 if (result.added || result.removed) {
                     if (!regional)
                         C.ensureProvinceSeats(d, d.provinces.map(p => p.id));
@@ -7591,44 +7604,61 @@
             }
             return;
         }
-        if (act === 'delCity') {
-            const city = d.cities.find(c => c.id === S.city);
-            if (!city || !await confirmBox(`删除「${esc(city.name)}」？`, '关联的自动路线需要重算。若这座城是治所，将在省内重新选址。此操作可以撤销。', '删除'))
+        if (act === 'delCity' || act === 'clearCities') {
+            const all = act === 'clearCities';
+            const city = all ? null : d.cities.find(c => c.id === S.city);
+            if (all ? !d.cities.length : !city)
                 return;
-            const seats = d.provinces.filter(p => p.seat === city.id || p.autoSeat === city.id);
-            if (seats.length && !await prepareSeatScores(d))
+            const confirmed = all
+                ? await confirmBox(`清空全世界的 ${d.cities.length} 座城市？`, '首都和省会也会清空。国家、省界和已有交通线都会保留。可一次撤销。', '清空所有城市')
+                : await confirmBox(`删除「${esc(city.name)}」？`, '关联的自动路线需要重算。若这座城是治所，将在省内重新选址。此操作可以撤销。', '删除');
+            if (!confirmed)
+                return;
+            const ids = new Set(all ? d.cities.map(c => c.id) : [city.id]);
+            const seats = d.provinces.filter(p => ids.has(p.seat) || ids.has(p.autoSeat));
+            if (!all && seats.length && !await prepareSeatScores(d))
                 return;
             const parts = ['cities', 'roads', 'provinces'], before = C.snapshotState(d, parts);
-            const capitalProvince = city.capital && seats.find(p => provinceSeat(d, p) === city);
-            d.cities = d.cities.filter(c => c.id !== city.id);
+            const capitalProvince = city?.capital && seats.find(p => provinceSeat(d, p) === city);
+            d.cities = d.cities.filter(c => !ids.has(c.id));
             for (const r of d.roads) {
-                if (r.a !== city.id && r.b !== city.id)
+                if (!ids.has(r.a) && !ids.has(r.b) && !(all && r.needsRebuild))
                     continue;
-                if (r.a === city.id)
+                if (ids.has(r.a))
                     r.a = null;
-                if (r.b === city.id)
+                if (ids.has(r.b))
                     r.b = null;
-                if (r.src === 'auto')
+                if (all) {
+                    // 保留线形。已解除城市端点的路线可独立应用到地图。
+                    if (r.src === 'auto')
+                        r.src = 'edited';
+                    delete r.needsRebuild;
+                }
+                else if (r.src === 'auto')
                     r.needsRebuild = true;
                 C.touch(d, r.kind === 'land' ? 'roads' : 'waterways');
             }
             for (const p of seats) {
-                if (p.seat === city.id) {
+                if (ids.has(p.seat)) {
                     p.seat = null;
                     C.touch(d, 'province');
                 }
-                if (p.autoSeat === city.id)
+                if (ids.has(p.autoSeat))
                     p.autoSeat = null;
             }
-            C.ensureProvinceSeats(d, seats.map(p => p.id));
-            const capitalSeat = capitalProvince && provinceSeat(d, capitalProvince);
-            if (capitalSeat)
-                setCityCapital(d, capitalSeat, capitalProvince.country);
-            S.city = null;
-            C.assignCapitals(d);
+            if (!all) {
+                C.ensureProvinceSeats(d, seats.map(p => p.id));
+                const capitalSeat = capitalProvince && provinceSeat(d, capitalProvince);
+                if (capitalSeat)
+                    setCityCapital(d, capitalSeat, capitalProvince.country);
+                C.assignCapitals(d);
+            }
+            S.city = S.roadResult = null;
             C.touch(d, 'cities');
             push({ type: 'state', before, after: C.snapshotState(d, parts) });
             changed('objects');
+            if (all)
+                toast(`已清空 ${ids.size} 座城市，可以撤销`);
             return;
         }
         if (act === 'addRoadMidpoint') {

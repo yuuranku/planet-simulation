@@ -6,7 +6,7 @@
     if (window.top === window) location.replace("../" + location.hash);
   </script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-  <title>星球推演 1.6.5.5</title>
+  <title>星球推演 1.6.5.6</title>
   <link rel="stylesheet" href="style.css?build=1642-inscribe-ui2">
   <link rel="stylesheet" href="app/timeline.css?build=150-20261111pf1">
   <link rel="stylesheet" href="app/power-rank.css?build=150-20261108b">
@@ -24,12 +24,12 @@
   <script src="app/mobile.js?build=160-portable"></script>
   <script src="app/sheet.js?build=1525-20261124"></script>
 <link rel="stylesheet" href="../app/engine-theme.css?v=1643-reroll-sea-era">
-  <link rel="stylesheet" href="app/android.css?build=1655-landscape">
+  <link rel="stylesheet" href="app/android.css?build=1656-settlements-climate">
 </head>
 <body>
   <!-- 顶栏：标志 · 标题 · 远山线描 · 罗盘 -->
   <header class="appbar" id="appbar">
-    <div class="appbar-brand"><span class="appbar-logo" data-ui-icon="logo"></span><b>星球推演<i>·</i>1.6.5.5</b><em></em><span class="appbar-sub">构建世界 · 推演演化 · 绘制文明</span></div>
+    <div class="appbar-brand"><span class="appbar-logo" data-ui-icon="logo"></span><b>星球推演<i>·</i>1.6.5.6</b><em></em><span class="appbar-sub">构建世界 · 推演演化 · 绘制文明</span></div>
     <span class="appbar-art" data-ui-icon="mountains" aria-hidden="true"></span>
     <span class="appbar-compass" data-ui-icon="compass" aria-hidden="true"></span>
   </header>
@@ -184,7 +184,7 @@
       <div class="home-sep"></div></div>
       <h2 class="home-title">已保存的世界<span class="home-flourish" data-ui-icon="flourish" aria-hidden="true"></span></h2><div class="home-sub"><span>打开地图，继续探索。双击世界名称可改名。 <button class="link" id="homeDrafts" hidden>继续编辑草稿</button></span><span><button class="link" id="homeImport">导入世界文件</button> · <span id="homeCount"></span></span></div>
       <div class="wgrid" id="homeSaved"></div>
-      <footer class="home-foot"><span>世界生成器 1.6.5.5 <a href="#" id="homeNotes" class="home-notes">更新说明</a></span><span>你的世界保存在本机浏览器中，可导出为文件。世界文件包含设定、原图、人物与标记，打开时重新推演；支持的旧版 ZIP 存档可以在本版重新推演。</span></footer>
+      <footer class="home-foot"><span>世界生成器 1.6.5.6 <a href="#" id="homeNotes" class="home-notes">更新说明</a></span><span>你的世界保存在本机浏览器中，可导出为文件。世界文件包含设定、原图、人物与标记，打开时重新推演；支持的旧版 ZIP 存档可以在本版重新推演。</span></footer>
     </div>
   </section>
 
@@ -243,22 +243,22 @@
   <script src="core/history/date.js?build=1525-20261124"></script>
   <script src="core/military.js?build=1525-20261124"></script>
   <script src="core/terrain-coast.js?build=1525-20261124"></script>
-  <script src="core/terrain-import.js?build=1655-terrain-provinces"></script>
+  <script src="core/terrain-import.js?build=1656-settlements-climate"></script>
   <script src="core/hydro.js?build=1641-river-width-live"></script>
   <script src="core/soil.js?build=1643-reroll-sea-era"></script>
   <script src="app/world-assets.js?build=1525-20261124"></script>
-  <script src="app/world-package.js?build=1655-terrain-provinces"></script>
+  <script src="app/world-package.js?build=1656-settlements-climate"></script>
   <script src="app/png-decoder.js?build=1525-20261124"></script>
   <script src="app/map-import.js?build=1525-20261124"></script>
-  <script src="app/military-settings.js?build=1655-terrain-provinces"></script>
+  <script src="app/config.js?build=1656-settlements-climate"></script>
+  <script src="app/military-settings.js?build=1656-settlements-climate"></script>
   <script src="app/trait-editor.js?build=1525-20261124"></script>
-  <script src="app/config.js?build=1655-terrain-provinces"></script>
-  <script src="app/wizard.js?build=1655-terrain-provinces"></script>
+  <script src="app/wizard.js?build=1656-settlements-climate"></script>
   <script src="app/icons.js?build=1525-20261124"></script>
   <script src="app/fort-lifecycle.js?build=1525-20261124"></script>
-  <script src="app/map.js?build=1655-terrain-provinces"></script>
+  <script src="app/map.js?build=1656-settlements-climate"></script>
   <script src="app/compo-map.js?build=1641-river-atlas"></script>
-  <script src="app/home.js?build=1655-terrain-provinces"></script>
+  <script src="app/home.js?build=1656-settlements-climate"></script>
   <script src="app/religion-lib.js?build=1525-20261124"></script>
   <script src="app/species-lib.js?build=1525-20261124"></script>
   <script src="app/library-desk.js?build=1525-20261124"></script>
@@ -280,10 +280,10 @@
   <script src="app/power-rank.js?build=1641-history-ink"></script>
   <script src="app/religion-card.js?build=1525-20261124"></script>
   <script src="app/pontiff-life.js?build=1525-20261124"></script>
-  <script src="app/timeline.js?build=1655-terrain-provinces"></script>
-  <script src="app/builtin-earth.js?build=1655-terrain-provinces"></script>
-  <script src="app/world-store.js?build=1655-terrain-provinces"></script>
-  <script src="core/render.js?build=1655-terrain-provinces"></script>
+  <script src="app/timeline.js?build=1656-settlements-climate"></script>
+  <script src="app/builtin-earth.js?build=1656-settlements-climate"></script>
+  <script src="app/world-store.js?build=1656-settlements-climate"></script>
+  <script src="core/render.js?build=1656-settlements-climate"></script>
   <script src="core/coast-noise.js?build=160"></script>
 <script src="core/coast-field.js?build=160"></script>
 <script src="core/creation.js?build=1641-water-edit"></script>
@@ -292,16 +292,16 @@
   <script src="core/edges.js?build=1525-20261124"></script>
   <script src="app/creation-human-preview.js?build=1525-20261124"></script>
   <script src="app/terrain-analysis.js?build=160-coast"></script>
-  <script src="app/creation-studio.js?build=1655-terrain-provinces"></script>
+  <script src="app/creation-studio.js?build=1656-city-maintenance"></script>
   <link rel="stylesheet" href="evidence/evidence-fonts.css?build=150-20261118ev6">
   <link rel="stylesheet" href="evidence/evidence.css?build=1525-20261124">
   <script src="evidence/evidence.js?build=1642-inscribe-ui2"></script>
   <script src="app/inscribe.js?build=1642-inscribe-ui2"></script>
-  <script src="app/main.js?build=1655-terrain-provinces"></script>
+  <script src="app/main.js?build=1656-settlements-climate"></script>
   <script src="app/map-image-export.js?build=160-map-formats"></script>
   <script src="app/map-layer-export.js?build=1642-inscribe-routes"></script>
   <script src="app/export-studio.js?build=1642-inscribe-routes"></script>
   <script src="app/left-dock.js?build=1525-20261124"></script>
-<script src="../app/engine-bridge.js?v=1655-terrain-provinces"></script>
+<script src="../app/engine-bridge.js?v=1656-settlements-climate"></script>
 </body>
 </html>

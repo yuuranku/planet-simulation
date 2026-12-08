@@ -673,9 +673,9 @@
         let regimeDays = null;
         if (((world.cfg && world.cfg.histV) | 0) >= 3 && G.RegimeProvinces && !(Cv.creation && Cv.creation.provinceCells)) {
             const capital = countries.map(c => c.capital | 0);
-            const plan = G.RegimeProvinces.partition({ h, state, countryF, countries, pop: G.RegimeProvinces.cellPopulation(Cv, h), forts: Cv.forts || end.forts || [], cities: Cv.cities, capital,
+            const plan = G.RegimeProvinces.partition({ h, state, countryF, countries, pop: G.RegimeProvinces.cellPopulation(Cv, h), cities: Cv.cities, capital,
                 seed: (world.cfg && world.cfg.seed | 0) || h.seed | 0, creation: Hc.D && Hc.D.E, classOf: G.AdminSys && G.AdminSys.classOfCountry });
-            if (plan && plan.provinces.length) {
+            if (plan) {
                 province = plan.province;
                 provinces = plan.provinces;
                 regimeDays = plan.days;

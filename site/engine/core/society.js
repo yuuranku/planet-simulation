@@ -1773,13 +1773,21 @@
                     values[i] = 0.01 + 0.99 * (siteScore[i] - low) / (high - low || 1);
             return { values, seatScores: provinceSeatScores({ hab, pot, oceanCoast, order }) };
         }
-        const lateReserve = Math.round(cfg.towns * 0.07), preservedCells = new Set();
+        let eligibleCells = 0, settledArea = 0, residents = 0;
+        for (let i = 0; i < N; i++) {
+            eligibleCells += urbanValid[i];
+            if (!domain[i] || (options.siteCulture != null && options.draftCultures.layer[i] !== options.siteCulture))
+                continue;
+            const people = weight[i] * popTotal;
+            residents += people;
+            // 极稀疏的土地按实际供养人口折算服务范围。面积以平方公里计，与地图分辨率无关。
+            settledArea += Math.min(area[Math.floor(i / W)], people / 2);
+        }
+        const estimate = residents / 125000 + settledArea / 100000;
+        const target = Math.min(eligibleCells, Math.max(1, Math.round(cfg.towns || estimate)));
+        const lateReserve = Math.round(target * .07), preservedCells = new Set();
         function selectSettlements() {
-            let nValid = 0;
-            for (let i = 0; i < N; i++)
-                nValid += urbanValid[i];
-            const target = Math.max(1, Math.min(nValid, cfg.towns));
-            const spacing = Math.max(1, Math.sqrt(nValid / (target * Math.PI)) * 0.58 * Math.sqrt(4)); // 本网格更粗，按 4 倍格面积补偿
+            const spacing = Math.max(1, Math.sqrt(eligibleCells / (Math.max(1, target) * Math.PI)) * 0.58 * Math.sqrt(4)); // 本网格更粗，按 4 倍格面积补偿
             const strategic = target >= 40;
             const qn = f => strategic ? Math.round(target * f) : 0;
             const gatewayN = qn(0.025), coastN = qn(0.075), riverN = qn(0.035), lakeN = qn(0.04), valleyN = qn(0.065), plainN = qn(0.39);
@@ -2175,7 +2183,7 @@
             const sites = settlements.filter(st => !preservedCells.has(st.cell));
             nameSettlements(sites);
             populateSettlements(settlements);
-            return { cities: sites.map(st => ({ x: st.fx / 2, y: st.fy / 2, size: st.tier, name: st.name, type: st.type, pop: st.pop })) };
+            return { target, cities: sites.map(st => ({ x: st.fx / 2, y: st.fy / 2, size: st.tier, name: st.name, type: st.type, pop: st.pop })) };
         }
         function transportNetwork(settlements, landRoutes, waterRoutes) {
             progress(options.transportKinds?.length === 1 ? (landRoutes ? '人文 · 陆路选线' : '人文 · 水路选线') : '人文 · 道路与海运', 0.91);
@@ -5378,7 +5386,7 @@
         const stats = {
             worldName: draw(LIBS[(cfg.seed >>> 0) % LIBS.length] || LIBS[0], 'regions').replace(/(地区|平原|高原)$/, ''),
             population: Math.round(popTotal), popRange: [popMin, popMax], supportRange: [capMin, capMax], countries: nK, provinces: provinces.length,
-            settlements: cityOut.length, cultures: cultures.length, languages: languages.length, religions: religions.length, tribalShare: tribalArea / Math.max(1, claimArea),
+            settlements: cityOut.length, townTarget: target, cultures: cultures.length, languages: languages.length, religions: religions.length, tribalShare: tribalArea / Math.max(1, claimArea),
             landArea: Math.round(claimArea), cellKm, era, eraLabel: AD.label, tribes: tribes.length, jimis: jimis.length, roads: routeList.length - builtSea.length, seaRoutes: builtSea.length, bridges: bridges.length, roadBuild: Object.assign({}, refineStats, weldStats)
         };
         // ---- 细部自然地名（放在所有原有命名之后，不改变已有地名）：支脉、丘陵、各级河流 ----

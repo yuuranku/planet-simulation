@@ -99,7 +99,7 @@
             + fact('人口基线', ...step3(c.popIdx, 1, 1), ['较低', '中等', '较高'][c.popIdx], pop + '，实际人口随历史演化')
             + fact('文化', ...step3(c.cultures, 11, 17), c.cultures > 17 ? '多元细碎' : c.cultures < 11 ? '大文化圈' : '中等', `${c.cultures} 个文化圈 · ${c.languages} 种语言 · ${c.religions} 个宗教`)
             + fact('国家', ...step3(c.countries, 160, 260), c.countries > 260 ? '列国林立' : c.countries < 160 ? '少数大国' : '列国并立', `约 ${c.countries} 国（其中约 ${Math.round((c.nomadShare || 0) * 100)}% 为游牧、部落等松散政体）`)
-            + fact('城镇', ...step3(c.towns, 600, 900), c.towns > 900 ? '城镇密集' : c.towns < 600 ? '城镇疏朗' : '标准', `约 ${c.towns} 座城镇`);
+            + fact('城镇', '·', 'mid', '自动选址', '城镇数随人口与宜居面积变化');
         return `<div class="q"><h4><em>≈</em>世界总结 <small class="trend-sub">这些选择叠加出的整体倾向</small></h4><div class="trend">
       <section><h6>气候</h6>${t1}${w1}${s1}${b1}</section>
       <section><h6>地貌与群系</h6>${st.terrainInput ? fact('地形', '·', 'mid', '以导入图纸为准', `介入 ${st.terrainInput.intervention} / 100，保护规则优先`) + fact('板块', '·', 'mid', st.terrainInput.intervention > 50 ? '受图纸约束的假想构造' : '未生成') : row('冰盖苔原', sc.cold) + row('热带雨林', sc.tropic) + row('荒漠草原', sc.arid) + row('山地高原', sc.mount) + row('海岸与群岛', sc.coast) + fact('河口', '·', 'mid', tide) + fact('湖泊', ...lakes)}</section>
@@ -151,12 +151,6 @@
         <span class="seg2" data-x="popMode"><button data-v="env" class="${st.popMode === 'env' ? 'on' : ''}">按环境估算基线</button><button data-v="range" class="${st.popMode === 'range' ? 'on' : ''}">按指定基线区间</button></span>
         ${st.popMode === 'range' ? `<label>下限 <input type="number" step="0.1" data-f="popLo" value="${st.popLo ?? r[0]}" min="${r[0]}" max="${r[1]}"> 亿</label><label>上限 <input type="number" step="0.1" data-f="popHi" value="${st.popHi ?? r[1]}" min="${r[0]}" max="${r[1]}"> 亿</label>` : ''}
         <span style="width:100%;font-size:12px;color:#8b96a0">基线参数不超过本档上限（${r[1]} 亿）；实际人口会随历史演化。</span></div>`;
-        }
-        if (q.extra === 'towns') {
-            return `<div class="extra"><label><input type="checkbox" data-c="townsCustom" ${st.townsCustom ? 'checked' : ''}> 分别自定义</label>
-        ${st.townsCustom ? `<label>城镇数 <input type="number" data-f="townsN" value="${st.townsN}" min="100" max="2000" step="20"></label>
-        <label>行政 <select data-f="admin">${['粗分', '标准', '细分'].map((t, i) => `<option value="${i}" ${+st.admin === i ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
-        <label>交通 <select data-f="transport">${['基础', '标准', '完善'].map((t, i) => `<option value="${i}" ${+st.transport === i ? 'selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}</div>`;
         }
         if (q.extra === 'climate') {
             return `<div class="extra"><label><input type="checkbox" data-c="climateCustom" ${st.climateCustom ? 'checked' : ''}> 分别调节冷热与水汽（类地基准 0 °C、1.00×）</label>

@@ -1,4 +1,4 @@
-/* 22 道推演题与参数映射（另有 3 题见 military-settings.js） */
+/* 21 道推演题与参数映射（另有 3 题见 military-settings.js） */
 (function (G) {
     'use strict';
     const POLE = [['land', '有大陆', '极地被陆地覆盖'], ['ocean', '以海洋为主', '极点处为开阔海洋'], ['random', '随机', '由推演决定'], ['separate', '单独大陆', '与宜居大陆隔海']];
@@ -20,12 +20,11 @@
         { id: 'culture', t: '文化与宗教复杂度', o: [['A', '8 个文化圈', '12 种语言 · 6 个宗教'], ['B', '14 个文化圈', '24 种语言 · 10 个宗教'], ['C', '20 个文化圈', '36 种语言 · 16 个宗教']], d: 'B' },
         // 国家数量按类地星球估算：有国家治理的陆地约 1.4 亿 km²。旧下限 45 国时中位国家直径约 1600 km、最大帝国超过 4000 km，偏大；
         { id: 'politics', t: '政治格局（国家数量）', o: [['S', '约 120 国', '少数大国 · 含游牧与部落政体'], ['M', '约 210 国', '列国并立 · 含游牧与部落政体'], ['L', '约 320 国', '列国林立 · 含游牧与部落政体']], d: 'M' },
-        { id: 'towns', t: '城市、省份与交通', o: [['A', '疏朗', '480 城镇 · 行政粗分 · 基础交通'], ['B', '标准', '720 城镇 · 标准行政与交通'], ['C', '密集', '1080 城镇 · 行政细分 · 完善交通']], d: 'B', extra: 'towns' },
         { id: 'climate', t: '气候调节——冷热与水汽', o: [['A', '类地平均', '参考温偏 ±0 °C · 水汽 1.0×'], ['B', '偏热偏湿润', '+3 °C · 1.1×'], ['C', '更热更湿润', '+6 °C · 1.2×'], ['D', '偏冷偏干燥', '−3 °C · 0.9×'], ['E', '很冷很干燥', '−6 °C · 0.8×']], d: 'A', extra: 'climate' },
         { id: 'newWorld', t: '是否有新大陆', o: [['yes', '有新大陆', '远隔大洋、晚接触的陆块'], ['no', '没有新大陆', '所有大陆同属旧世界'], ['random', '随机', '由推演决定']], d: 'yes' },
         { id: 'lakes', t: '湖泊与内陆水体', o: [['A', '湖泊稀少', '洼地较少蓄水'], ['B', '类地', '按盆地容量与当地水量蓄水'], ['C', '湖泊众多', '能蓄水的洼地更易成湖']], d: 'B' },
         { id: 'age', t: '文明时代（现在是文明纪元第几年）', o: [['classical', '古典时代', '约第 2700–3500 年 · 古典近海桨帆船 · 相当于公元前 300 – 公元 500 年'], ['medieval', '中世纪', '约第 3500–4450 年 · 区域商帆船 · 相当于公元 500 – 1450 年'], ['preind', '前工业时代', '约第 4450–4760 年 · 远洋盖伦帆船 · 相当于公元 1450 – 1760 年'], ['industrial', '近现代（早期工业）', '约第 4780–4840 年 · 蒸汽远洋轮与铁路 · 相当于公元 1780 – 1840 年']], d: 'preind' },
-        // 第 22 题：国家总数中游牧汗国、部落联盟等松散政体所占比例。
+        // 第 21 题：国家总数中游牧汗国、部落联盟等松散政体所占比例。
         { id: 'nomad', t: '游牧与部落政体占比', o: [['A', '约 35%', '游牧广布 · 草原与边疆多汗国、部落联盟'], ['B', '约 25%', '定居与游牧并存'], ['C', '约 15%', '定居国家为主 · 游牧部落退居边缘']], d: 'B' }
     ];
     // 选项影响提示：每个选项右侧灰色小标记，悬浮可见。行格式 [类别, 方向, 说明]，方向 '+' 变多/变强、'-' 变少/变弱、'·' 说明或位置变化。
@@ -39,9 +38,9 @@
     const HINTS = {
         north: poleHint('北'), south: poleHint('南'),
         star: {
-            1260: [['温度', '-', '全球约 −6 °C（与第 18 题叠加）'], ['群系', '+', '冰盖、苔原、北方针叶林'], ['群系', '-', '热带雨林、热带季雨林'], ['水汽', '-', '海面蒸发随温度降低，整体偏干'], ['文明', '-', '高纬可耕地，人口更集中到中低纬']],
+            1260: [['温度', '-', '全球约 −6 °C（与第 17 题叠加）'], ['群系', '+', '冰盖、苔原、北方针叶林'], ['群系', '-', '热带雨林、热带季雨林'], ['水汽', '-', '海面蒸发随温度降低，整体偏干'], ['文明', '-', '高纬可耕地，人口更集中到中低纬']],
             1361: [['温度', '·', '类地基准，各气候带比例接近地球']],
-            1460: [['温度', '+', '全球约 +6 °C（与第 18 题叠加）'], ['群系', '+', '热带雨林、季雨林、稀树草原'], ['群系', '-', '冰盖、苔原'], ['水汽', '+', '海面蒸发增强，整体偏湿'], ['文明', '+', '高纬可耕地']]
+            1460: [['温度', '+', '全球约 +6 °C（与第 17 题叠加）'], ['群系', '+', '热带雨林、季雨林、稀树草原'], ['群系', '-', '冰盖、苔原'], ['水汽', '+', '海面蒸发增强，整体偏湿'], ['文明', '+', '高纬可耕地']]
         },
         radius: {
             5200: [['地理', '-', '表面积约为地球的 0.66 倍'], ['地形', '+', '山地起伏略高'], ['气候', '-', '大陆腹地离海较近，大陆性与内陆干旱'], ['文明', '+', '人口基线与国家分布较密（受第 14、16 题影响）'], ['推演', '·', '网格较小，推演更快']],
@@ -110,9 +109,9 @@
             C: [['文化', '+', '20 个文化圈、36 种语言、16 个宗教'], ['文化', '-', '每个文化圈覆盖范围更小，语言区更细碎']]
         },
         politics: {
-            S: [['政治', '-', '约 120 个有明确疆界的国家，类地星球上中位国家直径约 1000 km，最大的帝国约 2700 km'], ['政治', '·', '游牧汗国、部落联盟与落后政体也各算一国，占几成见第 22 题'], ['边疆', '·', '草原、荒漠、密林、冻原上有多少松散政体，由地理决定']],
-            M: [['政治', '·', '约 210 个有明确疆界的国家，类地星球上中位国家直径约 700 km（近似前近代的欧亚格局）'], ['政治', '·', '游牧汗国、部落联盟与落后政体也各算一国，占几成见第 22 题'], ['边疆', '·', '草原、荒漠、密林、冻原上有多少松散政体，由地理决定']],
-            L: [['政治', '+', '约 320 个有明确疆界的国家，类地星球上中位国家直径约 600 km，最大的国家约 1900 km，小邦林立'], ['政治', '·', '游牧汗国、部落联盟与落后政体也各算一国，占几成见第 22 题'], ['边疆', '·', '草原、荒漠、密林、冻原上有多少松散政体，由地理决定']],
+            S: [['政治', '-', '约 120 个有明确疆界的国家，类地星球上中位国家直径约 1000 km，最大的帝国约 2700 km'], ['政治', '·', '游牧汗国、部落联盟与落后政体也各算一国，占几成见第 21 题'], ['边疆', '·', '草原、荒漠、密林、冻原上有多少松散政体，由地理决定']],
+            M: [['政治', '·', '约 210 个有明确疆界的国家，类地星球上中位国家直径约 700 km（近似前近代的欧亚格局）'], ['政治', '·', '游牧汗国、部落联盟与落后政体也各算一国，占几成见第 21 题'], ['边疆', '·', '草原、荒漠、密林、冻原上有多少松散政体，由地理决定']],
+            L: [['政治', '+', '约 320 个有明确疆界的国家，类地星球上中位国家直径约 600 km，最大的国家约 1900 km，小邦林立'], ['政治', '·', '游牧汗国、部落联盟与落后政体也各算一国，占几成见第 21 题'], ['边疆', '·', '草原、荒漠、密林、冻原上有多少松散政体，由地理决定']],
             A: [['政治', '-', '约 45 个有明确疆界的国家，游牧汗国、部落联盟与落后政体也各算一国'], ['边疆', '·', '草原、荒漠、密林、冻原上有多少松散政体，由地理决定']],
             B: [['政治', '·', '约 80 个有明确疆界的国家，游牧汗国、部落联盟与落后政体也各算一国'], ['边疆', '·', '草原、荒漠、密林、冻原上有多少松散政体，由地理决定']],
             C: [['政治', '+', '约 120 个有明确疆界的国家，游牧汗国、部落联盟与落后政体也各算一国'], ['边疆', '·', '草原、荒漠、密林、冻原上有多少松散政体，由地理决定']]
@@ -121,11 +120,6 @@
             A: [['政治', '+', '国家总数里约 35% 是游牧汗国、部落联盟与落后政体'], ['边疆', '+', '草原、荒漠、密林、冻原上多松散政体，地图上由都城向外渐淡'], ['政治', '-', '有明确疆界的定居国家相应变少']],
             B: [['政治', '·', '国家总数里约 25% 是游牧汗国、部落联盟与落后政体'], ['边疆', '·', '定居国家与游牧部落并存']],
             C: [['政治', '-', '国家总数里约 15% 是游牧汗国、部落联盟与落后政体'], ['政治', '+', '有明确疆界的定居国家更多'], ['边疆', '·', '松散政体多退居草原深处与冻原']]
-        },
-        towns: {
-            A: [['城镇', '-', '约 480 座城镇'], ['行政', '-', '省份数量少，单省更大'], ['交通', '-', '道路网较稀']],
-            B: [['城镇', '·', '约 720 座城镇，标准行政与路网']],
-            C: [['城镇', '+', '约 1080 座城镇'], ['行政', '+', '省份数量多，单省更小'], ['交通', '+', '道路网更密']]
         },
         climate: {
             A: [['温度', '·', '温偏 ±0 °C，水汽 1.0×（类地）']],
@@ -173,8 +167,8 @@
         { t: '星球与恒星', q: [0, 1, 2, 3, 4] },
         { t: '运转与卫星', q: [5, 6, 7] },
         { t: '地质与大陆', q: [8, 9, 10, 11, 12] },
-        { t: '文明与军事', q: [20, 13, 14, 15, 16, 21], military: true },
-        { t: '气候、水体与新大陆', q: [17, 19, 18] },
+        { t: '文明与军事', q: [19, 13, 14, 15, 20], military: true },
+        { t: '气候、水体与新大陆', q: [16, 18, 17] },
         { t: '世界总结', q: [], final: true }
     ];
     const CLIMATE = { A: [0, 1], B: [3, 1.1], C: [6, 1.2], D: [-3, 0.9], E: [-6, 0.8] };
@@ -188,7 +182,7 @@
     const TERRAIN_V = 2;
     const SOIL_V = 1; // 1.6.3：土壤肥力计入农业潜力。没有 sv 的旧世界按原规则（柯本带粗估）重放
     // 类地季节、纬向热量与海陆水汽收支共用此版本的物理缓存。
-    const CLIMATE_V = 6; // 6：季风按大陆尺度输送、湿润地面回供；5 及以前按海岸尺度重放旧世界。
+    const CLIMATE_V = 7; // 跨赤道输送与地形季节校正。
     // 1.6.5：参照地球史校准的通用人口、城市与列国史规则；1.6.5.2：按政体分省（hv=3）。旧世界按它自己的版本重放。
     const HISTORY_V = 3;
     const HISTORY_V_MIN = 2;
@@ -199,12 +193,11 @@
         return {
             a, seed: (Math.random() * 1e9) | 0, res: null, tv: TERRAIN_V, sv: SOIL_V, cv: CLIMATE_V, hv: HISTORY_V,
             popMode: 'env', popLo: null, popHi: null,
-            townsCustom: false, townsN: 720, admin: 1, transport: 1,
             climateCustom: false, tempBias: 0, moisture: 1, custom: {}
         };
     }
     const VERSION = '1.4.11'; // 区域生计、市场路网与海运。
-    const APP_VERSION = '1.6.5.5';
+    const APP_VERSION = '1.6.5.6';
     const verOf = f => f && f.engineVersion ? String(f.engineVersion) : '';
     const verCmp = (a, b) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); for (let k = 0; k < 3; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);
@@ -279,7 +272,7 @@
             throw new Error('地形规则版本无效');
         if (st.sv !== undefined && st.sv !== 1)
             throw new Error('土壤规则版本无效');
-        if (st.cv !== undefined && ![2, 3, 4, 5, CLIMATE_V].includes(st.cv))
+        if (st.cv !== undefined && ![2, 3, 4, 5, 6, CLIMATE_V].includes(st.cv))
             throw new Error('气候规则版本无效');
         if (st.hv !== undefined && ![HISTORY_V_MIN, HISTORY_V].includes(st.hv))
             throw new Error('历史规则版本无效');
@@ -386,7 +379,6 @@
         st.cv = CLIMATE_V;
         st.hv = HISTORY_V;
         delete st.rivers;
-        st.townsCustom = false;
         st.climateCustom = false;
         st.popMode = 'env';
         st.custom = {};
@@ -398,7 +390,6 @@
         const a = st.a, rnd = mulberry(st.seed ^ 0x5bd1e995);
         const idx = (id) => ({ A: 0, B: 1, C: 2, D: 3, E: 4 })[a[id]];
         const era = idx('era');
-        const tw = idx('towns');
         const cl = CLIMATE[a.climate];
         let W = 0, H = 0;
         const orbit = { A: [360, 12], B: [320, 18], C: [420, 28], earth: [365.242, 23.44] }[a.orbit];
@@ -426,9 +417,8 @@
             era, popIdx: era, popMode: st.popMode, popRange,
             cultures: cult[0], languages: cult[1], religions: cult[2],
             countries: pol, // 国家总数（含游牧、部落等松散政体）
-            nomadShare: { A: 0.35, B: 0.25, C: 0.15 }[a.nomad], // 其中松散政体所占的比例（第 22 题）
-            towns: st.townsCustom ? Math.max(100, Math.min(2000, +st.townsN || 720)) : [480, 720, 1080][tw],
-            admin: st.townsCustom ? +st.admin : tw, transport: st.townsCustom ? +st.transport : tw,
+            nomadShare: { A: 0.35, B: 0.25, C: 0.15 }[a.nomad], // 其中松散政体所占的比例（第 21 题）
+            admin: 1, transport: 1,
             tempBias: st.climateCustom ? +st.tempBias : cl[0], moisture: st.climateCustom ? +st.moisture : cl[1],
             lakeFactor: { A: 0.45, B: 1, C: 2.2 }[a.lakes || 'B'],
             newWorld: a.newWorld === 'yes' ? true : a.newWorld === 'no' ? false : 'random',
@@ -532,7 +522,7 @@
         if (st.earthReference === true) return G.BuiltinEarth.record.key;
         const ans = Q.map(q => q.o.findIndex(o => o[0] === st.a[q.id])).join('');
         const cj = Object.entries(st.custom || {}).filter(([, o]) => o.on).map(([q, o]) => q + ':' + Object.entries(o.v || {}).map(([k, v]) => k + '=' + v).join(',')).join(';');
-        const x = [cj ? 'u' + encodeURIComponent(cj) : '', st.popMode === 'range' ? `p${st.popLo}-${st.popHi}` : '', st.townsCustom ? `t${st.townsN}-${st.admin}-${st.transport}` : '', st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st))].filter(Boolean).join('~');
+        const x = [cj ? 'u' + encodeURIComponent(cj) : '', st.popMode === 'range' ? `p${st.popLo}-${st.popHi}` : '', st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st))].filter(Boolean).join('~');
         const q = new URLSearchParams({ w: ans, s: st.seed });
         if (st.res)
             q.set('r', st.res);
@@ -587,7 +577,7 @@
         delete st.cv;
         if (q.has('k')) {
             const version = Number(q.get('k'));
-            if (![2, 3, 4, 5, CLIMATE_V].includes(version))
+            if (![2, 3, 4, 5, 6, CLIMATE_V].includes(version))
                 return null;
             st.cv = version;
         }
@@ -616,13 +606,6 @@
                 st.popMode = 'range';
                 st.popLo = +lo;
                 st.popHi = +hi;
-            }
-            if (part[0] === 't') {
-                const [n, ad, tr] = part.slice(1).split('-');
-                st.townsCustom = true;
-                st.townsN = +n;
-                st.admin = +ad;
-                st.transport = +tr;
             }
             if (part[0] === 'c') {
                 const [tb, mo] = part.slice(1).split('_');

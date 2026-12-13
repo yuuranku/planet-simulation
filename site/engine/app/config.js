@@ -183,7 +183,7 @@
     const TERRAIN_V = 2;
     const SOIL_V = 1; // 1.6.3：土壤肥力计入农业潜力。没有 sv 的旧世界按原规则（柯本带粗估）重放
     // 类地季节、纬向热量与海陆水汽收支共用此版本的物理缓存。
-    const CLIMATE_V = 7; // 跨赤道输送与地形季节校正。
+    const CLIMATE_V = 8; // 暖湿环境下的大陆水汽输送。
     // 1.6.5：参照地球史校准的通用人口、城市与列国史规则；1.6.5.2：按政体分省（hv=3）；1.6.6：重大工程实时反哺历史数值（hv=4）。旧世界按它自己的版本重放。
     const HISTORY_V = 4;
     const HISTORY_V_MIN = 2;
@@ -215,7 +215,7 @@
         };
     }
     const VERSION = '1.4.11'; // 区域生计、市场路网与海运。
-    const APP_VERSION = '1.7.0.1';
+    const APP_VERSION = '1.7.0.2';
     const verOf = f => f && f.engineVersion ? String(f.engineVersion) : '';
     const verCmp = (a, b) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); for (let k = 0; k < 3; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);
@@ -290,7 +290,7 @@
             throw new Error('地形规则版本无效');
         if (st.sv !== undefined && st.sv !== 1)
             throw new Error('土壤规则版本无效');
-        if (st.cv !== undefined && ![2, 3, 4, 5, 6, CLIMATE_V].includes(st.cv))
+        if (st.cv !== undefined && ![2, 3, 4, 5, 6, 7, CLIMATE_V].includes(st.cv))
             throw new Error('气候规则版本无效');
         if (st.hv !== undefined && (!Number.isInteger(st.hv) || st.hv < HISTORY_V_MIN || st.hv > HISTORY_V))
             throw new Error('历史规则版本无效');
@@ -611,7 +611,7 @@
         delete st.cv;
         if (q.has('k')) {
             const version = Number(q.get('k'));
-            if (![2, 3, 4, 5, 6, CLIMATE_V].includes(version))
+            if (![2, 3, 4, 5, 6, 7, CLIMATE_V].includes(version))
                 return null;
             st.cv = version;
         }

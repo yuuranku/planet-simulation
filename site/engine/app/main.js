@@ -337,7 +337,7 @@
     let worker = null, seq = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1701');
+        worker = new Worker('core/worker.js?build=1702');
         worker.onmessage = e => onMsg(e.data);
         worker.onerror = e => {
             const error = new Error('推演线程失败：' + e.message);

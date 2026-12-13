@@ -4,20 +4,22 @@
 
 ## 当前版本
 
-**星球推演 1.7.0.1 · 球体地图与筑城人口门槛修复**
+**星球推演 1.7.0.2 · 暖湿气候下的荒漠分布修复**
 
-修复再次打开球体地图时的黑屏，以及文化库中数字文本格式的筑城人口门槛导致的计算失败。
+修复暖湿设定下大陆内陆降水偏少、荒漠连成大片的问题。水汽从海洋到达内陆的距离、沿途山脉和风向都会影响降雨。
+
+已有的程序生成世界可在 A3「柯本气候分类」或 A4「生物群系」的重摇菜单中选择「同种子重算新版气候」。重算会影响水系和人文等关联图层，建议先导出存档。
 
 新建世界时，第六步可以开启「魔法与奥秘」。在 B11「兴趣点地图」找到奇观和重大工程，点击城名就能从世界地图进入城市实景。
 
-**[1.7.0.1 发布说明](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.1)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [地球数据来源](site/engine/data/earth/SOURCES.md)
+**[1.7.0.2 发布说明](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.2)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [地球数据来源](site/engine/data/earth/SOURCES.md)
 
 ### 下载与运行
 
 | 平台 | 使用方法 |
 | --- | --- |
-| [Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.1/planet-simulation-1.7.0.1-windows-portable.zip) | 完整解压 ZIP，双击 `启动世界生成器.cmd`。已内置运行环境，使用期间请保留启动窗口。 |
-| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.1/planet-simulation-1.7.0.1-android.apk) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
+| [Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.2/planet-simulation-1.7.0.2-windows-portable.zip) | 完整解压 ZIP，双击 `启动世界生成器.cmd`。已内置运行环境，使用期间请保留启动窗口。 |
+| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.2/planet-simulation-1.7.0.2-android.apk) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
 
 **更新前请先导出重要存档和资料库。** Windows 版默认端口从 `18860` 改为 `18971`，旧版世界不会自动出现在新端口的列表中。请在旧版导出世界文件，再到新版总览选择「导入存档」。Android 版沿用上一版的包名和签名，建议直接覆盖安装，避免卸载时清除本地数据。
 
@@ -90,7 +92,7 @@
 
 ### Node.js 构建
 
-**1.7.0.1 构建提示**　直接运行请使用仓库中的 `site/`。下面两条构建命令会覆盖三维地球和存档模块。当前开发源码重新生成的文件与 1.7.0.1 发布包有差异，调试构建请在独立目录进行。
+**1.7.0.2 构建提示**　直接运行请使用仓库中的 `site/`。下面两条构建命令会覆盖三维地球和存档模块。当前开发源码重新生成的文件与 1.7.0.2 发布包有差异，调试构建请在独立目录进行。
 
 需要 Node.js 和 npm。安装依赖
 

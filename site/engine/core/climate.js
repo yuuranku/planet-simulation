@@ -363,13 +363,13 @@
     // Maritime exposure of passing weather systems, independent of a quarter's mean wind.
     // Integrate finite ocean fetch along eight bearings. Water behind a divide is discounted;
     // the same ocean-free interior cannot recharge itself. Sample on physical km scales.
-    function transientFetch(C, land, height, km) {
+    function transientFetch(C, land, height, km, reachKm) {
         const W=C.W, H=C.H, dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
         const fields=dirs.map(()=>new Float32Array(W*H));
-        const step=190, decay=Math.exp(-step/2400);
+        const step=190, decay=Math.exp(-step/reachKm);
         for (let y=0;y<H;y++) for(let d=0;d<8;d++) {
             const [dx,dy]=dirs[d], len=Math.hypot(dx,dy), offsets=[];
-            for(let k=1,w=1;k<=30;k++,w*=decay){
+            for(let k=1,w=1;k<=50;k++,w*=decay){
                 const yy=y+Math.round(dy*k*step/(len*km)); if(yy<0||yy>=H) break;
                 offsets.push([yy*W,Math.round(dx*k*step/(len*km*Math.max(.12,(C.cosLat[y]+C.cosLat[yy])/2))),w*(1-decay)]);
             }
@@ -443,8 +443,10 @@
             for (let s = 0; s < 4; s++) {
                 const rain = Ps[s][i];
                 const wet = rain / (rain + 150);
-                const mix = land[i] * weight[s][i] * wet;
-                base[s] = rain + mix * (fronts[s][i] - rain);
+                // 过境系统有独立的海洋水源，不用当地已下的雨限制补给。
+                // 只补足未解析的降水，避免重复计算季均风场已带来的雨量。
+                const missing = Math.max(0, fronts[s][i] - rain);
+                base[s] = rain + land[i] * weight[s][i] * missing;
                 const t = T0[s][i] - 0.0065 * h;
                 share[s] = (0.13 + 0.20 * humid * smoothstep(20, 26, t)) * land[i] * wet * smoothstep(2, 22, t);
                 Ps[s][i] = base[s];
@@ -568,7 +570,13 @@
         const influence = circulationContext(C, regionalLand, eC, cellKm, retro);
         const coastLand = nearestCoastLand(C, isLand, distLand, cellKm);
         const fetch = marineExposure(C, isLand, eC, cellKm, retro);
-        const transient = transientFetch(C, landC, eC, cellKm);
+        // 问卷中 1.0× 到 1.2× 的额外水汽延长天气系统的输送距离。
+        // 仍沿八个方向追溯实际海面，途中最高山脊削弱背风侧的补给。
+        const extraMoisture = Math.max(0, Math.min(1, (cfg.moisture - 1) / 0.2));
+        const transient = transientFetch(C, landC, eC, cellKm, 2400 * (1 + extraMoisture));
+        const warming = Math.max(0, cfg.tempBias + 80 * (S0 / EARTH_FLUX - 1));
+        // 暖空气能携带更多水汽，只放大海洋输送项，增益不超过一倍。
+        const vapourGain = 1 + Math.min(1, 0.07 * warming);
         const fronts = [], frontWeight = [];
         const normalValues = new Float64Array(32), pathValues = new Float64Array(MOISTURE_PATH.length);
         const normalBands = Array.from(C.lat, latitude => {
@@ -1035,9 +1043,12 @@
                     const transientMm=(150+830*conv+370*front+340*inflow)*capacity*
                         Math.pow(vapour/weights,.78)*(1-.82*fallingAir)*marineStability;
                     // 只估算未分辨的锋面与对流，不把已计算的输送降水再加一次。
-                    passing[i] = cfg.moisture * transientMm;
+                    passing[i] = cfg.moisture * vapourGain * transientMm;
                     const lift = Math.max(conv, front, inflow);
-                    weightsByCell[i] = 0.18 * lift * (1 - fallingAir) * marineStability;
+                    // 季均风场越难覆盖的大陆腹地，越依赖过境天气系统。
+                    // 这里改变两者的权重，实际雨量仍受海洋来流、下沉气流和寒流约束。
+                    const inlandMix = extraMoisture * (0.10 + (0.50 + 0.20 * conv) * contin[i]);
+                    weightsByCell[i] = (0.15 * lift + inlandMix) * (1 - fallingAir) * marineStability;
                     // 季风补水必须同时有抬升和经过地形衰减的海洋来流。
                     passing[i] += 340 * cfg.moisture * inflow * windSea[i] * capacity;
                 }

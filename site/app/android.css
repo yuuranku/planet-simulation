@@ -161,3 +161,10 @@
   .atlas-android #home .ob-stage:not(.empty) { height: 214px; }
   .atlas-android .ob-stage:not(.empty) .ob-facts { top: 61px; }
 }
+
+.atlas-android #cameraBar { white-space: nowrap; min-height: 36px; width: auto; font: 600 12px sans-serif; padding: 0 10px; color: var(--ink); }
+.atlas-android #cameraBar[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
+@media (max-width: 900px) {
+  .atlas-android .ob-top-r { gap: 8px; }
+  .atlas-android .ob-top-r :is(#engineState,#worldTally) { display:none; }
+}

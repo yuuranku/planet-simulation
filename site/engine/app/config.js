@@ -23,7 +23,7 @@
         { id: 'climate', t: '气候调节——冷热与水汽', o: [['A', '类地平均', '参考温偏 ±0 °C · 水汽 1.0×'], ['B', '偏热偏湿润', '+3 °C · 1.1×'], ['C', '更热更湿润', '+6 °C · 1.2×'], ['D', '偏冷偏干燥', '−3 °C · 0.9×'], ['E', '很冷很干燥', '−6 °C · 0.8×']], d: 'A', extra: 'climate' },
         { id: 'newWorld', t: '是否有新大陆', o: [['yes', '有新大陆', '远隔大洋、晚接触的陆块'], ['no', '没有新大陆', '所有大陆同属旧世界'], ['random', '随机', '由推演决定']], d: 'yes' },
         { id: 'lakes', t: '湖泊与内陆水体', o: [['A', '湖泊稀少', '洼地较少蓄水'], ['B', '类地', '按盆地容量与当地水量蓄水'], ['C', '湖泊众多', '能蓄水的洼地更易成湖']], d: 'B' },
-        { id: 'age', t: '文明时代（现在是文明纪元第几年）', o: [['classical', '古典时代', '约第 2700–3500 年 · 古典近海桨帆船 · 相当于公元前 300 – 公元 500 年'], ['medieval', '中世纪', '约第 3500–4450 年 · 区域商帆船 · 相当于公元 500 – 1450 年'], ['preind', '前工业时代', '约第 4450–4760 年 · 远洋盖伦帆船 · 相当于公元 1450 – 1760 年'], ['industrial', '近现代（早期工业）', '约第 4780–4840 年 · 蒸汽远洋轮与铁路 · 相当于公元 1780 – 1840 年']], d: 'preind' },
+        { id: 'age', t: '文明时代（现在是文明纪元第几年）', o: [['classical', '古典时代', '约第 2700–3500 年 · 古典近海桨帆船 · 相当于公元前 300 – 公元 500 年'], ['medieval', '中世纪', '约第 3500–4450 年 · 区域商帆船 · 相当于公元 500 – 1450 年'], ['preind', '前工业时代', '约第 4450–4760 年 · 远洋盖伦帆船 · 相当于公元 1450 – 1760 年'], ['industrial', '早期工业时代', '约第 4780–4840 年 · 蒸汽远洋轮与铁路 · 相当于公元 1780 – 1840 年']], d: 'preind' },
         // 第 21 题：国家总数中游牧汗国、部落联盟等松散政体所占比例。
         { id: 'nomad', t: '游牧与部落政体占比', o: [['A', '约 35%', '游牧广布 · 草原与边疆多汗国、部落联盟'], ['B', '约 25%', '定居与游牧并存'], ['C', '约 15%', '定居国家为主 · 游牧部落退居边缘']], d: 'B' }
     ];
@@ -142,7 +142,7 @@
             classical: [['时代', '·', '现在约第 2700–3500 年'], ['科技', '·', '上限：文字、城邑、成文法、冶铁、官僚驿传、货币'], ['航运', '-', '古典桨帆船为主，航线限于近海、内海与季风陆缘海'], ['科技', '-', '还没有封建契约、印刷、火药、远洋航海'], ['历史', '·', '若有新大陆，仍与旧大陆隔绝']],
             medieval: [['时代', '·', '现在约第 3500–4450 年'], ['科技', '+', '新增封建契约、经院与书院'], ['航运', '·', '中世纪商帆船可通跨内海与区域季风干线，深海远洋仍受限'], ['科技', '-', '还没有印刷、火药、远洋航海'], ['历史', '·', '若有新大陆，仍与旧大陆隔绝']],
             preind: [['时代', '·', '现在约第 4450–4760 年'], ['科技', '+', '新增印刷术、火药与常备军、远洋航海'], ['航运', '+', '远洋盖伦帆船可借信风、西风与洋流环流跨越大洋'], ['历史', '+', '若有新大陆，可能已被航海国家接触']],
-            industrial: [['时代', '·', '现在约第 4780–4840 年（早期工业 / 近现代）'], ['科技', '+', '新增启蒙思想、工场与蒸汽、铁路干线'], ['航运', '+', '蒸汽远洋轮船无惧无风带与逆风，航速更快、航程更远，直连跨洋枢纽大港'], ['历史', '+', '全球海陆交通连通，新大陆多已被深入接触']]
+            industrial: [['时代', '·', '现在约第 4780–4840 年（早期工业）'], ['科技', '+', '工场与蒸汽动力兴起，少数城市间率先通车'], ['航运', '+', '蒸汽远洋轮船无惧无风带与逆风，航速更快、航程更远，直连跨洋枢纽大港'], ['历史', '+', '陆运仍以公路为主，港口之间依靠水运']]
         }
     };
     const hintOf = (qid, v) => (HINTS[qid] || {})[v] || null;
@@ -169,6 +169,7 @@
         { t: '地质与大陆', q: [8, 9, 10, 11, 12] },
         { t: '文明与军事', q: [19, 13, 14, 15, 20], military: true },
         { t: '气候、水体与新大陆', q: [16, 18, 17] },
+        { t: '魔法与奥秘', q: [], magic: true },
         { t: '世界总结', q: [], final: true }
     ];
     const CLIMATE = { A: [0, 1], B: [3, 1.1], C: [6, 1.2], D: [-3, 0.9], E: [-6, 0.8] };
@@ -183,9 +184,25 @@
     const SOIL_V = 1; // 1.6.3：土壤肥力计入农业潜力。没有 sv 的旧世界按原规则（柯本带粗估）重放
     // 类地季节、纬向热量与海陆水汽收支共用此版本的物理缓存。
     const CLIMATE_V = 7; // 跨赤道输送与地形季节校正。
-    // 1.6.5：参照地球史校准的通用人口、城市与列国史规则；1.6.5.2：按政体分省（hv=3）。旧世界按它自己的版本重放。
-    const HISTORY_V = 3;
+    // 1.6.5：参照地球史校准的通用人口、城市与列国史规则；1.6.5.2：按政体分省（hv=3）；1.6.6：重大工程实时反哺历史数值（hv=4）。旧世界按它自己的版本重放。
+    const HISTORY_V = 4;
     const HISTORY_V_MIN = 2;
+    const POI_DEFAULTS = { workScale: 'normal', wonderDensity: 'normal', wonderSurvival: 'normal', wonderMyth: 'legend' };
+    const POI_OPTS = {
+        workScale:      [['off', '关闭', '经典无工程推演'], ['modest', '节制', '工程较少，历史影响温和'], ['normal', '常见', '平衡的长城、运河与灌区（默认）'], ['grand', '宏大', '更多史诗工程与显著历史影响']],
+        wonderDensity:  [['sparse', '稀少', '奇观更为珍稀'], ['normal', '常见', '地球尺度约 30–50 座（默认）'], ['rich', '繁多', '列国争奇斗艳，奇观更密']],
+        wonderSurvival: [['low', '多毁于历史', '劫难频繁，遗址众多'], ['normal', '默认', '约半数留存至今（默认）'], ['high', '多数留存', '更多古构完好传世']],
+        wonderMyth:     [['realistic', '写实', '纯史实考据句式'], ['legend', '传说', '写实原型配民间志异传说（默认）'], ['fantasy', '奇幻', '开放浮空城与神异词条']]
+    };
+    function normalizePoi(p) {
+        const o = { ...POI_DEFAULTS };
+        if (p && typeof p === 'object') {
+            for (const k of Object.keys(POI_DEFAULTS)) {
+                if (POI_OPTS[k].some(x => x[0] === p[k])) o[k] = p[k];
+            }
+        }
+        return o;
+    }
     function defaults() {
         const a = {};
         for (const q of Q)
@@ -193,11 +210,12 @@
         return {
             a, seed: (Math.random() * 1e9) | 0, res: null, tv: TERRAIN_V, sv: SOIL_V, cv: CLIMATE_V, hv: HISTORY_V,
             popMode: 'env', popLo: null, popHi: null,
-            climateCustom: false, tempBias: 0, moisture: 1, custom: {}
+            climateCustom: false, tempBias: 0, moisture: 1, custom: {},
+            poi: { ...POI_DEFAULTS }
         };
     }
     const VERSION = '1.4.11'; // 区域生计、市场路网与海运。
-    const APP_VERSION = '1.6.5.6';
+    const APP_VERSION = '1.7.0';
     const verOf = f => f && f.engineVersion ? String(f.engineVersion) : '';
     const verCmp = (a, b) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); for (let k = 0; k < 3; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);
@@ -274,7 +292,7 @@
             throw new Error('土壤规则版本无效');
         if (st.cv !== undefined && ![2, 3, 4, 5, 6, CLIMATE_V].includes(st.cv))
             throw new Error('气候规则版本无效');
-        if (st.hv !== undefined && ![HISTORY_V_MIN, HISTORY_V].includes(st.hv))
+        if (st.hv !== undefined && (!Number.isInteger(st.hv) || st.hv < HISTORY_V_MIN || st.hv > HISTORY_V))
             throw new Error('历史规则版本无效');
         if (st.earthReference === true && (st.res !== 2176 || st.terrainInput || st.rivers?.length || st.soloRolls?.plates))
             throw new Error('个人地球必须使用完整的实测地形、板块和河湖');
@@ -339,6 +357,8 @@
                 throw new Error('人文编辑重摇设置无效');
         }
         G.Military.validateRules(st.militaryRules);
+        if (st.magic !== undefined)
+            G.MagicSettings.validate(st.magic);
         if (st.rolls !== undefined && st.rolls !== null) {
             if (typeof st.rolls !== 'object' || Array.isArray(st.rolls))
                 throw new Error('专题重摇记录无效');
@@ -356,10 +376,11 @@
         return st;
     }
     // 专题图单独重摇：t 地形与水系 · c 气候 · s 人文分布 · h 列国历史；soloRolls 记录仅重摇本图的独立版本
-    const ROLL_KEYS = ['t', 'c', 's', 'h'];
-    // 能单独重摇的图：地形与水系是整颗星球的底座，国家疆域、实际治理、行政制度、法理疆域与遗迹是同一部列国历史的结果，只能连同相关图一起重摇
-    const SOLO_ROLL_TOPICS = ['plates', 'koppen', 'biome', 'soil', 'agri', 'habit', 'veg', 'sprecip', 'stemp', 'smonsoon', 'scurrent', 'pop', 'species', 'culture', 'language', 'religion', 'province'];
+    const ROLL_KEYS = ['t', 'c', 's', 'h', 'm'];
+    // 能单独重摇的图：地形与水系是整颗星球的底座，重大工程内嵌于列国历史；奇观拥有独立种子（poi）支持单独重摇
+    const SOLO_ROLL_TOPICS = ['plates', 'koppen', 'biome', 'soil', 'agri', 'habit', 'veg', 'sprecip', 'stemp', 'smonsoon', 'scurrent', 'pop', 'species', 'culture', 'language', 'religion', 'province', 'poi'];
     const rollsOf = st => { const r = {}; for (const k of ROLL_KEYS) {
+        if (k === 'm' && !st?.magic) continue;
         const v = st && st.rolls && st.rolls[k];
         if (Number.isInteger(v) && v > 0)
             r[k] = v;
@@ -384,6 +405,8 @@
         st.custom = {};
         if (G.MilitarySettings)
             G.MilitarySettings.randomize(st);
+        if (st.magic)
+            G.MagicSettings.randomize(st);
         return st;
     }
     function toCfg(st) {
@@ -422,7 +445,8 @@
             tempBias: st.climateCustom ? +st.tempBias : cl[0], moisture: st.climateCustom ? +st.moisture : cl[1],
             lakeFactor: { A: 0.45, B: 1, C: 2.2 }[a.lakes || 'B'],
             newWorld: a.newWorld === 'yes' ? true : a.newWorld === 'no' ? false : 'random',
-            rolls: rollsOf(st), soloRolls: soloRollsOf(st), soilV: st.sv >= 1 ? st.sv : 0, climateV: st.cv || 1, histV: st.earthReference === true ? HISTORY_V : st.hv >= 2 ? st.hv : 0
+            rolls: rollsOf(st), soloRolls: soloRollsOf(st), soilV: st.sv >= 1 ? st.sv : 0, climateV: st.cv || 1, histV: st.earthReference === true ? HISTORY_V : st.hv >= 2 ? st.hv : 0,
+            ...normalizePoi(st.poi)
         };
         if (st.earthReference === true) out.earthReference = true;
         if (!st.earthReference && Array.isArray(st.rivers) && st.rivers.length)
@@ -441,6 +465,10 @@
         if (st.terrainInput)
             out.terrainInput = G.TerrainImport.validateInput(st.terrainInput);
         out.militaryRules = G.Military.validateRules(st.militaryRules);
+        if (st.magic) {
+            out.magic = G.MagicSettings.validate(st.magic);
+            out.wonderMyth = 'magic';
+        }
         // 自定义数值覆盖（与原版问卷的“自定义”字段一致）
         out.polarArea = { N: cu('north', 'areaPercent'), S: cu('south', 'areaPercent') };
         out.flux = pick(cu('star', 'solarConstantWm2'), out.flux);
@@ -522,7 +550,10 @@
         if (st.earthReference === true) return G.BuiltinEarth.record.key;
         const ans = Q.map(q => q.o.findIndex(o => o[0] === st.a[q.id])).join('');
         const cj = Object.entries(st.custom || {}).filter(([, o]) => o.on).map(([q, o]) => q + ':' + Object.entries(o.v || {}).map(([k, v]) => k + '=' + v).join(',')).join(';');
-        const x = [cj ? 'u' + encodeURIComponent(cj) : '', st.popMode === 'range' ? `p${st.popLo}-${st.popHi}` : '', st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st))].filter(Boolean).join('~');
+        const poiP = normalizePoi(st.poi);
+        const poiTag = Object.keys(POI_DEFAULTS).some(k => poiP[k] !== POI_DEFAULTS[k])
+            ? 'w' + [poiP.workScale, poiP.wonderDensity, poiP.wonderSurvival, poiP.wonderMyth].join('-') : '';
+        const x = [cj ? 'u' + encodeURIComponent(cj) : '', st.popMode === 'range' ? `p${st.popLo}-${st.popHi}` : '', st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.filter(k => k !== 'm' || r.m).map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st)), poiTag].filter(Boolean).join('~');
         const q = new URLSearchParams({ w: ans, s: st.seed });
         if (st.res)
             q.set('r', st.res);
@@ -536,6 +567,8 @@
             q.set('y', String(st.hv));
         if (x)
             q.set('x', x);
+        if (st.magic)
+            q.set('m', G.MagicSettings.encode(st.magic));
         q.set('h', libraryDigest(st));
         return q.toString();
     }
@@ -570,9 +603,10 @@
         }
         delete st.hv; // 没有 y 参数：1.6.5 以前的世界，人口、城市与列国史按原规则
         if (q.has('y')) {
-            if (![String(HISTORY_V_MIN), String(HISTORY_V)].includes(q.get('y')))
+            const hvNum = Number(q.get('y'));
+            if (!Number.isInteger(hvNum) || hvNum < HISTORY_V_MIN || hvNum > HISTORY_V)
                 return null;
-            st.hv = Number(q.get('y'));
+            st.hv = hvNum;
         }
         delete st.cv;
         if (q.has('k')) {
@@ -588,6 +622,13 @@
             st.res = r;
         }
         st.requiresLibraries = digest;
+        if (q.has('m')) {
+            try {
+                st.magic = G.MagicSettings.decode(q.get('m'));
+            } catch {
+                return null;
+            }
+        }
         for (const part of (q.get('x') || '').split('~')) {
             if (part[0] === 'u') {
                 st.custom = {};
@@ -632,11 +673,15 @@
                 if (Object.keys(sr).length)
                     st.soloRolls = sr;
             }
+            if (part[0] === 'w') {
+                const [ws, wd, wsv, wm] = part.slice(1).split('-');
+                st.poi = normalizePoi({ workScale: ws, wonderDensity: wd, wonderSurvival: wsv, wonderMyth: wm });
+            }
         }
         return st;
     }
     // 选项查找：含只为旧存档保留的档位（问卷只显示 q.o）
     function optOf(q, v) { return q.o.find(x => x[0] === v) || null; }
     // 用旧存档的设置重新打开问卷时，把旧档位换成新问卷里对应的档位（重新推演会生成新世界，原存档不变）
-    G.Config = { TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
+    G.Config = { TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
 })(window);

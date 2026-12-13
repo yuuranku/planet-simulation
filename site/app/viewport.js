@@ -4,7 +4,8 @@
     const compactPortrait = matchMedia("(orientation: portrait) and (max-width: 820px)");
     const compactLandscape = matchMedia("(orientation: landscape) and (max-height: 540px)");
     const pixelRatio = (desktopMaximum = 2) => {
-        const limit = android ? 1.5 : desktopMaximum;
+        const limit = android ? Math.min(desktopMaximum, 1.25,
+            Math.max(1, Math.sqrt(480000 / Math.max(1, innerWidth * innerHeight)))) : desktopMaximum;
         return Math.min(limit, window.devicePixelRatio || 1);
     };
     const navigationTiming = (reducedMotion) => {

@@ -91,10 +91,14 @@
         panel.querySelectorAll('[data-temper]').forEach(b => b.onclick = () => { form.temperament = b.dataset.temper; panel.querySelectorAll('[data-temper]').forEach(x => x.classList.toggle('on', x === b)); });
         $('personName').oninput = e => { form.name = e.target.value; };
         $('personNameRoll').onclick = () => { try {
-            const culture = $('personCulture').value !== '' ? Number($('personCulture').value) : lastGroups.length ? lastGroups.reduce((a, b) => b.population > a.population ? b : a).culture : null, region = lastGroups[0]?.region;
-            if (culture == null)
+            const candidates = lastGroups.filter(g => ['species','culture','religion'].every(k => {
+                const v = $('person' + k[0].toUpperCase() + k.slice(1)).value;
+                return v === '' || Number(v) === g[k];
+            }));
+            const group = candidates.reduce((best,g) => !best || g.population > best.population ? g : best, null);
+            if (!group)
                 throw Error('当地还没有可用的人口记录。');
-            $('personName').value = form.name = G.Life.rollName(H, cfg(), culture, crypto.randomUUID(), $('personSex').value, region, selection.year);
+            $('personName').value = form.name = G.Life.rollName(H, cfg(), group.culture, crypto.randomUUID(), $('personSex').value, group.region, selection.year, H.human.species[group.species].id);
             $('personError').textContent = '';
         }
         catch (error) {
@@ -110,12 +114,12 @@
             try {
                 const r = request(), choices = G.Life.choices(H, cfg(), { ...r, species: null, culture: null, religion: null }), groups = choices.groups;
                 lastGroups = groups;
-                for (const [field, node, name] of [['species', 'personSpecies', id => H.human.species[id].label], ['culture', 'personCulture', id => G.HistoryQuery.culture(H, id)?.name || '尚未形成文化'], ['religion', 'personReligion', id => id >= 0 ? H.religions[id].name : '原始宗教']]) {
-                    const old = $(node).value, ids = [...new Set(groups.map(g => g[field]))];
+                for (const [field, node, name] of [['species', 'personSpecies', id => H.human.species[id].label], ['culture', 'personCulture', id => id === -1 ? '尚未形成文化' : H.human.species.find(s => s.id === G.HistoryQuery.culture(H,id).species).label + ' · ' + G.HistoryQuery.culture(H,id).name], ['religion', 'personReligion', id => id >= 0 ? H.religions[id].name : '原始宗教']]) {
+                const eligible = groups.filter(g => (field === 'species' || $('personSpecies').value === '' || g.species === Number($('personSpecies').value)) &&
+                    (field !== 'religion' || $('personCulture').value === '' || g.culture === Number($('personCulture').value)));
+                const old = $(node).value, ids = [...new Set(eligible.map(g => g[field]))];
                     $(node).innerHTML = option('', '按本地联合人口随机') + ids.map(id => option(id, name(id))).join('');
-                    if (old !== '' && !ids.includes(Number(old)))
-                        $(node).insertAdjacentHTML('beforeend', option(old, '已锁定条件不在当前人口记录中'));
-                    $(node).value = old;
+                $(node).value = old !== '' && ids.includes(Number(old)) ? old : '';
                 }
                 $('personEvidence').textContent = `出身依据：第 ${choices.population.year} 年人口采样（计算至第 ${choices.population.calculatedThroughYear} 年），${groups.length} 个联合身份组。${resident ? '在世居民的远行从所选月份之后开始。' : ''}`;
                 $('personError').textContent = '';
@@ -129,7 +133,7 @@
                         $(node).innerHTML = option('', '随机');
             }
         }
-        for (const id of ['personMode', 'personBirthYear', 'personAge', 'personRural'])
+        for (const id of ['personMode', 'personBirthYear', 'personAge', 'personRural', 'personSpecies', 'personCulture'])
             if ($(id))
                 $(id).onchange = refresh;
         $('personForm').onsubmit = async (e) => {

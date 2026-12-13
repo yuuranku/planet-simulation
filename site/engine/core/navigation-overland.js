@@ -12,9 +12,21 @@
     // the detailed bank's clearance. The displayed shore lies in that envelope.
     function surface(P, Hy, landAllowed) {
         const { W, H, elev } = P, lake = Hy.lake, lv = Hy.lakeView || Hy.lakeSoft || lake, rel = Hy.lakeRel;
-        const wrap = x => ((x % W) + W) % W, index = (x, y) => Math.floor(y) * W + wrap(Math.floor(x));
+        const wrap = x => ((x % W) + W) % W;
+        const index = (x, y) => Math.floor(y) * W + (x >= 0 && x < W ? Math.floor(x) : wrap(Math.floor(x)));
         const physical = i => lake[i] ? 2 : elev[i] > 0 ? (landAllowed && !landAllowed(i) ? 3 : 0) : 1;
         const uniform = new Uint8Array(W * H);
+        // 路径通常沿海，离湖很远。湖面插值及岸线扭曲的取样区全为同一干地值时，
+        // 湖岸判定恒为干地。把该事实存到已有的岸格标记，海岸细节照常逐点判定。
+        // 7×7 覆盖四个双线性格点及其两轮 3×3 平滑，符号一致时扭曲幅度为零。
+        function noLake(cx,cy) {
+            const field=rel || lv, empty=rel ? 300 : 0;
+            for(let dy=-3;dy<=3;dy++) {
+                const row=Math.max(0,Math.min(H-1,cy+dy))*W;
+                for(let dx=-3;dx<=3;dx++)if(field[row+wrap(cx+dx)]!==empty)return false;
+            }
+            return true;
+        }
         function medium(x, y) {
             if (y < 0 || y >= H)
                 return -1;
@@ -32,6 +44,7 @@
                             break;
                         }
                 }
+                if (uniform[i] === 2 && noLake(cx,cy)) uniform[i] = 3;
             }
             if (uniform[i] === 1)
                 return m;
@@ -39,11 +52,14 @@
             const xi = Math.floor(sx), yi = Math.floor(sy), xj = (xi + 1) % W, yj = Math.min(H - 1, yi + 1);
             const tx = sx - xi, ty = sy - yi, a = yi * W, b = yj * W;
             const bil = field => (field[a + xi] * (1 - tx) + field[a + xj] * tx) * (1 - ty) + (field[b + xi] * (1 - tx) + field[b + xj] * tx) * ty;
-            const overviewLake = rel ? bil(rel) < 0 : bil(lv) > .5;
-            const detailLake = rel ? G.Noise.coastClearance(rel, W, H, x, y) < 0 : G.Noise.surfaceRaw(lv, W, H, x, y) > .5;
-            const overview = overviewLake ? 2 : bil(elev) > 0 ? 0 : 1;
-            const detail = detailLake ? 2 : G.Noise.coastClearance(elev, W, H, x, y) > 0 ? 0 : 1;
-            return overview === m && detail === m ? m : -1;
+            const checkLake = uniform[i] === 2;
+            const overviewLake = checkLake && (rel ? bil(rel) < 0 : bil(lv) > .5);
+            if ((overviewLake ? 2 : bil(elev) > 0 ? 0 : 1) !== m) return -1;
+            if (checkLake) {
+                const detailLake = rel ? G.Noise.coastClearance(rel, W, H, x, y) < 0 : G.Noise.surfaceRaw(lv, W, H, x, y) > .5;
+                if (detailLake || m === 2) return detailLake && m === 2 ? 2 : -1;
+            }
+            return (G.Noise.coastClearance(elev, W, H, x, y) > 0 ? 0 : 1) === m ? m : -1;
         }
         const delta = x => x - Math.round(x / W) * W;
         function segment(ax, ay, bx, by, m) {
@@ -83,7 +99,7 @@
                 const px = ax + dx * k / n, py = ay + dy * k / n;
                 if (medium(px, py) !== m)
                     return false;
-                if (uniform[index(px, py)] === 2 && (medium(px + nx, py + ny) !== m || medium(px - nx, py - ny) !== m))
+                if (uniform[index(px, py)] >= 2 && (medium(px + nx, py + ny) !== m || medium(px - nx, py - ny) !== m))
                     return false;
             }
             return true;

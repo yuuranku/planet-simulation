@@ -9,7 +9,18 @@
     const date = t => `第 ${Math.floor(month(t) / 12)} 年 · ${month(t) % 12 + 1} 月`;
     const dateShort = t => `${Math.floor(month(t) / 12)}.${String(month(t) % 12 + 1).padStart(2, '0')}`;
     const cutoff = t => (month(t) + 1) / 12 - 1e-7;
-    const atMonth = (c, t, options) => G.Military.atTime(c, cutoff(t), options);
+    function atMonth(c, t, options) {
+        if (c.motion) {
+            const m = c.motion;
+            c.timeline = [];
+            for (let i = 0; i < m.length; i += 6)
+                c.timeline.push({ at: m[i], phase: m[i + 1], attacker: { progress: m[i + 2], active: m[i + 3] },
+                    defender: { progress: m[i + 4], active: m[i + 5] } });
+            c.motion = null;
+            c.events = [];
+        }
+        return G.Military.atTime(c, cutoff(t), options);
+    }
     const OBJECTIVES = { border: '边境争夺', city: '夺取城邑', homeland: '收复故土', 'holy-war': '宗教战争' };
     const REASONS = { objective: '达成作战目标', repelled: '攻势被击退', supply: '军需不足，停止进攻', mobilization: '可征召人口已用尽，未能出兵', unreachable: '无法在战役期限内往返', 'changed-control': '目标或出发地已经易主', naval: '海战失利，未能登陆' };
     const PHASES = { muster: '集结', march: '行军', naval: '渡海', encounter: '接敌', siege: '围城', battle: '交战', retreat: '撤退', occupation: '占领', ended: '收兵', aborted: '取消' };
@@ -238,16 +249,32 @@
         }
         return m.get(c.id) || baseTitle(H, c);
     }
-    function verdict(c, state, perspective) {
+    function participantSide(c, matches) {
+        if (matches(c.attacker)) return 'attacker';
+        if (c.defender >= 0 && matches(c.defender)) return 'defender';
+        if (c.allies?.attacker.some(a => matches(a.p))) return 'attacker';
+        if (c.allies?.defender.some(a => matches(a.p))) return 'defender';
+        return null;
+    }
+    const involves = (c, matches) => participantSide(c, matches) !== null;
+    const wonBy = (c, side) => (side === 'attacker') === (c.status === 'won');
+    // 盟军损失已计入本方合计，分国数字仅在收兵后入账。
+    function nationalDeaths(c, side, p) {
+        const allies = c.allies?.[side] || [];
+        if (c[side] !== p)
+            return allies.find(a => a.p === p).deaths;
+        const d = c.forces[side].deaths;
+        return d.combat + d.disease + d.starvation - allies.reduce((sum, a) => sum + a.deaths, 0);
+    }
+    function verdict(c, state, side) {
         if (!state?.finished)
             return { k: 'live', t: state?.phase === 'naval' ? (c.naval?.fought ? '海战中' : '渡海中') : state?.phase === 'muster' || state?.phase === 'march' ? (c.naval ? '舰队航行中' : '进军中') : c.battle?.kind === 'siege' ? '围城中' : '交战中' };
         if (!c.battle)
             return { k: 'void', t: '未战' };
         const attackerWon = c.status === 'won';
-        if (perspective === undefined)
+        if (!side)
             return attackerWon ? { k: 'win', t: c.siege ? SIEGE_OUT[c.siege.outcome] || '攻克' : '攻克' } : { k: 'lose', t: c.siege ? SIEGE_OUT[c.siege.outcome] || '击退' : '击退' };
-        const won = perspective === c.attacker ? attackerWon : !attackerWon;
-        return won ? { k: 'win', t: '胜' } : { k: 'lose', t: '败' };
+        return wonBy(c, side) ? { k: 'win', t: '胜' } : { k: 'lose', t: '败' };
     }
     // ---------- 对阵图 ----------
     // 把一方的部队排成 左翼 / 中军 / 右翼 / 后军：骑兵居两翼，常备精兵居中军，素质最差的应召兵为后军
@@ -480,8 +507,10 @@
     function sideHead(H, c, side, state, time) {
         const force = c.forces[side], s = state[side], p = c[side];
         const dead = s.deaths || { combat: 0, disease: 0, starvation: 0 }, lost = dead.combat + dead.disease + dead.starvation;
+        const allies = c.allies?.[side], settled = c.endTime <= cutoff(time);
+        const aid = allies?.length ? `<p class="wr-allies" title="下方兵力和损失含盟军">盟军 ${allies.map(a => `<span style="--ac:${colorOf(H, a.p)}">${esc(name(H, a.p, time))} ${count(a.mobilized)} 人${settled ? ' · 损失 ' + count(a.deaths) : ''}</span>`).join('')}</p>` : '';
         return `<div class="wr-side ${side}" style="--sc:${colorOf(H, p)}"><p class="wr-who"><i></i><b>${esc(name(H, p, time))}</b></p>
-      <p class="wr-role">${side === 'attacker' ? '进攻' : '防守'} · ${esc(sysName(force.sys))}</p>${c.allies?.[side]?.length ? `<p class="wr-allies" title="盟军与主力合为一军">盟军 ${c.allies[side].map(a => `<span style="--ac:${colorOf(H, a.p)}">${esc(name(H, a.p, time))} ${count(a.mobilized)}</span>`).join('')}</p>` : ''}
+      <p class="wr-role">${side === 'attacker' ? '进攻' : '防守'} · ${esc(sysName(force.sys))}${aid ? ' · 含盟军' : ''}</p>${aid}
       <p class="wr-num"><b>${count(s.remaining)}</b><span>/ ${count(s.mobilized)}</span></p>
       <p class="wr-loss">${lost ? `损失 ${count(lost)} <small>战 ${short(dead.combat)} · 病 ${short(dead.disease)} · 饥 ${short(dead.starvation)}</small>` : '<small>尚无损失</small>'}</p></div>`;
     }
@@ -499,23 +528,28 @@
         const ROLE = { standing: '常备', garrison: '守城', local: '本地应召', field: '应召' };
         return `<ul>${force.groups.map(g => {
             const species = H.human?.species[g.species]?.label || '种族 ' + g.species, culture = g.culture >= 0 ? H.civs?.[g.culture]?.name : g.culture <= -2 ? H.ancient?.[-2 - g.culture]?.name : '文化未形成', faith = g.religion >= 0 ? H.religions?.[g.religion]?.name : '无已记载信仰';
-            return `<li><b>${count(g.mobilized)}</b><span>${esc(unitName(g.unit || 'levy'))}<em>${ROLE[g.role] || ''}</em> · ${esc(placeName(H, g.source, time, '驻地'))}<small>${esc(species)} · ${esc(culture || '文化未详')} · ${esc(faith || '信仰未详')}</small></span></li>`;
+            const ally = g.ally !== undefined ? ' · ' + esc(name(H, g.ally, time)) + '援军' : '';
+            return `<li><b>${count(g.mobilized)}</b><span>${esc(unitName(g.unit || 'levy'))}<em>${ROLE[g.role] || ''}${ally}</em> · ${esc(placeName(H, g.source, time, '驻地'))}<small>${esc(species)} · ${esc(culture || '文化未详')} · ${esc(faith || '信仰未详')}</small></span></li>`;
         }).join('')}</ul>`;
     }
-    function campaign(H, c, { open = false, time, perspective } = {}) {
-        if (!Number.isFinite(time))
-            return '';
-        const state = atMonth(c, time, { includeEnded: true });
-        if (!state)
-            return '';
-        state.time = time;
-        const v = verdict(c, state, perspective), stamp = Math.min(time, c.endTime), events = state.events, A = c.attacker, D = c.defender;
+    function reportBody(H, c, state, time, v) {
+        const events = state.events;
         const ratio = c.battle ? c.battle.attack / Math.max(1, c.battle.defense) : 0;
-        const kind = c.battle ? (c.battle.kind === 'naval' ? '海战' : (c.naval ? '渡海 · ' : '') + (c.battle.kind === 'siege' ? (c.siege?.fort && !c.siege?.walls ? '关堡' : '围城') : '野战')) : '';
         const result = state.finished ? `<p class="wr-result ${v.k}"><b>${esc(c.siege ? SIEGE_OUT[c.siege.outcome] : REASONS[c.reason] || c.reason)}</b>${c.battle ? ` · ${c.control.to !== c.control.from ? '战后归属 ' + esc(name(H, c.control.to, c.resultTime)) : '地区归属未变'}${c.control.kind === 'vassal' || c.control.kind === 'tributary' ? '，并建立臣属关系' : ''}` : ''}</p>` : '';
         const tactics = c.tactics?.length && events.some(e => e.type === 'tactic') ? `<div class="wr-tactics">${c.tactics.map(t => `<span class="${t.side}" title="${esc(t.detail)}"><i>${t.side === 'attacker' ? '攻' : '守'}</i>${esc(t.label)}</span>`).join('')}</div>` : '';
         const log = events.length ? `<ol class="wr-log">${events.map(e => `<li class="t-${e.type} s-${e.side}${month(e.at) === month(time) ? ' cur' : ''}"><time>${dateShort(e.at)}</time><div><b>${esc(e.label)}</b>${e.detail ? `<p>${esc(e.detail)}</p>` : ''}</div></li>`).join('')}</ol>` : '<p class="wr-empty">部队正在集结，尚未出发。</p>';
-        const body = c.forces && c.battle ? `
+        const power=c.arcana;
+        let arcaneNote='';
+        if (power && (state.finished || ['battle','occupation','retreat'].includes(state.phase))) {
+            const remaining=power.stock-power.share-power.spend;
+            const part=(side,spent,boost)=>`<span>${side}用 ${spent} 点 <b>+${(boost/10).toFixed(1)}%</b></span>`;
+            arcaneNote=power.blocked ? '<div class="wr-mana">禁魔区 · 双方均无法调用灵脉</div>' :
+                `<div class="wr-mana"><div><strong>${esc(power.wind)}</strong><span>当地魔力　${power.stock} → ${remaining}</span></div>
+                <div class="wr-energy" aria-hidden="true"><i style="width:${100*power.share/Math.max(1,power.stock)}%"></i><i style="width:${100*power.spend/Math.max(1,power.stock)}%"></i></div>
+                <div>${part('攻方',power.share,power.attack)}${part('守方',power.spend,power.defense)}</div></div>`;
+        }
+        return c.forces && c.battle ? `
+        ${arcaneNote}
         ${navalStrip(H, c, state)}${c.battle.kind === 'naval' ? '' : formation(H, c, state)}
         <div class="wr-sides">${sideHead(H, c, 'attacker', state, time)}<div class="wr-vs"><b>${ratio.toFixed(2)}</b><small>战力比</small></div>${sideHead(H, c, 'defender', state, time)}</div>
         ${compareRows(c, state)}${tactics}
@@ -524,10 +558,59 @@
         ${log}${result}
         <details class="wr-more"><summary>部队构成与军需</summary><div class="wr-groups"><h6>进攻 · ${esc(sysName(c.forces.attacker.sys))} · ${c.forces.attacker.groups.length} 支</h6>${groupsHtml(H, c.forces.attacker, time)}<h6>防守 · ${esc(sysName(c.forces.defender.sys))} · ${c.forces.defender.groups.length} 支</h6>${groupsHtml(H, c.forces.defender, time)}</div><p class="wr-tiny">额外军粮：进攻 ${count(state.attacker?.supply?.extraFood)} · 防守 ${count(state.defender?.supply?.extraFood)} 人年粮；民用产出减少：进攻 ${count(state.attacker?.supply?.lostProduction)} · 防守 ${count(state.defender?.supply?.lostProduction)} 人年粮</p></details>`
             : `${log}${result}`;
-        return `<details class="wr-card v-${v.k}" data-military-campaign="${esc(c.id)}"${open ? ' open' : ''}>
-      <summary><span class="wr-title"><b>${esc(title(H, c))}</b><em class="wr-pill ${v.k}">${esc(v.t)}</em></span>
+    }
+    // 国家页、月报和战史共用原生 details。按历史隔离请求，避免换档后沿用同编号的旧战报。
+    const reportCache = new WeakMap();
+    async function openReport(event) {
+        const card = event.target, data = card.dataset;
+        if (!card.open || !data?.reportTime || data.loading) return;
+        const H = G.Timeline?.data, time = Number(data.reportTime), campaignId = data.militaryCampaign;
+        if (!H || String(H.military.historyId) !== data.historyId) return;
+        const body = card.querySelector('.wr-body');
+        data.loading = '1';
+        let reports = reportCache.get(H);
+        if (!reports) reportCache.set(H, reports = new Map());
+        try {
+            if (!reports.has(campaignId)) {
+                if (reports.size >= 80) reports.delete(reports.keys().next().value);
+                const request = G.app.call('historyCampaign', { campaignId, historyId: H.military.historyId });
+                reports.set(campaignId, request);
+            }
+            const { data: c } = await reports.get(campaignId);
+            if (!card.isConnected || G.Timeline.data !== H) return;
+            const state = atMonth(c, time, { includeEnded: true });
+            state.time = time;
+            body.innerHTML = reportBody(H, c, state, time, verdict(c, state, data.reportSide || null));
+            delete data.reportTime;
+        } catch (error) {
+            reports.delete(campaignId);
+            body.textContent = '战报读取失败，请收起后重新展开。';
+        } finally {
+            delete data.loading;
+        }
+    }
+    if (typeof document !== 'undefined') document.addEventListener('toggle', openReport, true);
+    function campaign(H, c, { open = false, time, perspective } = {}) {
+        if (!Number.isFinite(time))
+            return '';
+        time = Math.min(time, c.endTime);
+        const state = atMonth(c, time, { includeEnded: true });
+        if (!state)
+            return '';
+        state.time = time;
+        const side = perspective === undefined ? null : participantSide(c, p => p === perspective);
+        const v = verdict(c, state, side), stamp = Math.min(time, c.endTime), A = c.attacker, D = c.defender;
+        const aid = side && c.allies?.[side].find(a => a.p === perspective);
+        const role = !side ? '' : side === 'attacker' ? (aid ? '援攻' : '主攻') : (aid ? '援守' : '主守');
+        const aidLine = aid ? `<span class="wr-vsline"><i style="background:${colorOf(H, perspective)}"></i>${esc(name(H, perspective, time))}派援军 ${count(aid.mobilized)} 人${c.endTime <= cutoff(time) ? ' · 损失 ' + count(aid.deaths) + ' 人' : ''}</span>` : '';
+        const kind = c.battle ? (c.battle.kind === 'naval' ? '海战' : (c.naval ? '渡海 · ' : '') + (c.battle.kind === 'siege' ? (c.siege?.fort && !c.siege?.walls ? '关堡' : '围城') : '野战')) : '';
+        const lazy = H.military.historyId != null;
+        const attrs = lazy ? ` data-report-time="${time}" data-report-side="${side || ''}" data-history-id="${H.military.historyId}"` : '';
+        const body = lazy ? '<p class="wr-empty">正在读取战报…</p>' : reportBody(H, c, state, time, v);
+        return `<details class="wr-card v-${v.k}" data-military-campaign="${esc(c.id)}"${attrs}${open ? ' open' : ''}>
+      <summary><span class="wr-title"><b>${esc(state.finished ? title(H, c) : placeName(H, c.target, time, '边地') + '战事')}</b><em class="wr-pill ${v.k}">${role ? role + ' · ' : ''}${esc(v.t)}</em></span>
       <small class="wr-meta">${dateShort(c.startTime)}–${dateShort(stamp)} · ${esc(OBJECTIVES[c.objective] || c.objective)}${kind ? ' · ' + kind : ''}</small>
-      <span class="wr-vsline"><i style="background:${colorOf(H, A)}"></i>${esc(name(H, A, time))}<em>攻</em><i style="background:${colorOf(H, D)}"></i>${esc(name(H, D, time))}<em>守</em></span></summary>
+      <span class="wr-vsline"><i style="background:${colorOf(H, A)}"></i>${esc(name(H, A, time))}<em>攻</em><i style="background:${colorOf(H, D)}"></i>${esc(name(H, D, time))}<em>守</em></span>${aidLine}</summary>
       <div class="wr-body">${body}</div></details>`;
     }
     // ---------- 国家详情：军制 + 战史 ----------
@@ -554,28 +637,33 @@
     function render(H, { polityId, region, year }) {
         if (!H.military)
             return '';
-        const through = cutoff(year), rows = H.military.campaigns.filter(c => c.startTime <= through && (polityId === undefined || c.attacker === polityId || c.defender === polityId || (c.resultTime <= through && c.control.to === polityId)) && (region === undefined || c.source === region || c.target === region));
-        let win = 0, lose = 0, dead = 0, att = 0, sieges = 0;
-        for (const c of rows) {
-            if (!c.battle || c.resultTime > through)
+        const through = cutoff(year), rows = [], matches = p => p === polityId;
+        let win = 0, lose = 0, dead = 0, sieges = 0, aidAttack = 0, aidDefense = 0;
+        for (const c of H.military.campaigns) {
+            if (!c.battle || c.startTime > through || (region !== undefined && c.source !== region && c.target !== region))
                 continue;
-            const mine = c.attacker === polityId ? 'attacker' : c.defender === polityId ? 'defender' : null;
-            if (!mine)
+            const side = participantSide(c, matches);
+            if (polityId !== undefined && !side)
                 continue;
-            if (mine === 'attacker')
-                att++;
+            rows.push(c);
+            if (side && c[side] !== polityId)
+                side === 'attacker' ? aidAttack++ : aidDefense++;
+            if (c.resultTime > through)
+                continue;
             if (c.siege)
                 sieges++;
-            const won = mine === 'attacker' ? c.status === 'won' : c.status !== 'won';
-            won ? win++ : lose++;
-            const d = c.forces?.[mine]?.deaths;
-            if (d)
-                dead += d.combat + d.disease + d.starvation;
+            if (side) {
+                wonBy(c, side) ? win++ : lose++;
+                if (c.endTime <= through)
+                    dead += nationalDeaths(c, side, polityId);
+            }
         }
-        const recent = rows.slice(-20).reverse();
+        const recent = rows.sort((a, b) => b.startTime - a.startTime).slice(0, 20);
+        const aid = aidAttack + aidDefense;
         return `${polityId !== undefined ? systemHtml(H, polityId, year) : ''}<section class="tf-sec mr-sec"><h4><span>战史</span><small>截至${date(year)}</small></h4>
-      <div class="tf-kpis wr-kpis"><div><small>战役</small><b>${rows.length}</b></div><div><small>胜 / 负</small><b>${win}<em>/ ${lose}</em></b></div><div><small>攻守城</small><b>${sieges}</b></div><div><small>伤亡</small><b>${short(dead)}</b></div></div>
+      <div class="tf-kpis wr-kpis"><div><small>战役</small><b>${rows.length}</b></div><div><small>胜 / 负</small><b>${win}<em>/ ${lose}</em></b></div><div><small>攻守城</small><b>${sieges}</b></div><div title="仅统计已收兵的战役，含战死、病亡与饥亡"><small>本国损失</small><b>${short(dead)}</b></div></div>
+      ${aid ? `<p class="wr-tiny">主力参战 ${rows.length - aid} 场 · 出兵援盟 ${aid} 场（援攻 ${aidAttack}，援守 ${aidDefense}）</p>` : ''}
       ${recent.map(c => campaign(H, c, { time: year, perspective: polityId })).join('') || '<p class="tf-none">截至此月没有战役记录。</p>'}${rows.length > 20 ? '<p class="tf-none">只列最近 20 场；拖动时间轴可查看更早的战报。</p>' : ''}</section>`;
     }
-    G.MilitaryUI = { render, campaign, name, date, dateShort, phaseLabel, atMonth, title, placeName, short, colorOf, msysAt, armyAt, movesAt, siegesOf, garrisonOf, sysName, unitName, SIEGE_OUT, POSTURE };
+    G.MilitaryUI = { render, campaign, involves, name, date, dateShort, phaseLabel, atMonth, title, placeName, short, colorOf, msysAt, armyAt, movesAt, siegesOf, garrisonOf, sysName, unitName, SIEGE_OUT, POSTURE };
 })(typeof window !== 'undefined' ? window : globalThis);

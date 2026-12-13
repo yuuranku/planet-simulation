@@ -10,8 +10,8 @@
         if (!h || !h.roads || !C || !C.roads || !Pol || !Pol.own || !regionF || !G.NavigationOverland)
             return { added: 0 };
         // 重复推演时先去掉上一次补修的路（它们总在列表末尾）
-        if (h.roads.some(r => r.domestic))
-            h.roads = h.roads.filter(r => !r.domestic);
+        if (h.roads.some(r => r.domestic != null))
+            h.roads = h.roads.filter(r => r.domestic == null);
         if (Cv.domesticLines) {
             for (const k in Cv.domesticLines) {
                 const set = new Set(Cv.domesticLines[k]);
@@ -19,7 +19,7 @@
             }
             Cv.domesticLines = null;
         }
-        C.roads = C.roads.filter(r => r.id < h.roads.length && !h.roads[r.id].domestic);
+        C.roads = C.roads.filter(r => r.id < h.roads.length && h.roads[r.id].domestic == null);
         const W = P.W, H = P.H, R = cfg.radius, Q = G.HistoryQuery, overland = G.NavigationOverland.create({ P, Cl, Hy, cfg });
         const wrapD = d => d > W / 2 ? d - W : d < -W / 2 ? d + W : d;
         const km = (a, b) => { const la = (.5 - a.y / H) * Math.PI, lb = (.5 - b.y / H) * Math.PI, dl = wrapD(b.x - a.x) * 2 * Math.PI / W; const s = Math.sin((lb - la) / 2) ** 2 + Math.cos(la) * Math.cos(lb) * Math.sin(dl / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(Math.min(1, s))); };
@@ -32,7 +32,12 @@
         // 城市挂到附近的道路端点上（与导航同样的 1/20 格取整）
         const keyOf = (x, y) => (Math.round((((x % W) + W) % W) * 20) % (W * 20)) + ',' + Math.round(y * 20);
         let searches = 0, added = 0;
-        const newLines = { regional: [] };
+        const newLines = { regional: [], local: [] };
+        const surface = G.NavigationOverland.surface(P, Hy);
+        const dry = (ax,ay,bx,by) => surface.segment(ax,ay,bx,by,0);
+        const approaches = G.Society.roadApproaches(W,dry);
+        for (const k of ['trunk','regional','local'])
+            for (const l of Cv.roads[k]) approaches.remember(l);
         const snapshots = [Math.round(E * 0.6), Math.round(E * 0.8), E].filter((y, i, a) => y > 0 && a.indexOf(y) === i);
         for (const [index, T] of snapshots.entries()) {
             if (searches >= MAX_SEARCH)
@@ -121,7 +126,8 @@
                         bd = d;
                         best = k;
                     }
-                } return best ? find(best) : 'solo:' + i; };
+                // 重合城址属于同一路口。零距离无需向寻路器申请只有一个顶点的道路。
+                } return best ? find(best) : 'solo:' + keyOf(c.x, c.y); };
                 const groups = new Map();
                 for (const i of list) {
                     const k = comp(i);
@@ -182,59 +188,53 @@
         }
         // 只走本国领土（无主荒野略贵）；他国领土不可通行
         function connect(A, B, p, d, T) {
-            const byRegion = new Map(), cp = i => { const r = regionF[i]; if (!(r > 0))
-                return 1.6; let v = byRegion.get(r); if (v === undefined) {
-                const o = Q.logAt(Pol.own, r, T, 'owner');
-                v = o === p ? 1 : o < 0 ? 1.6 : Infinity;
-                byRegion.set(r, v);
-            } return v; };
-            cp.max = 1.6;
+            const byRegion = new Map(), cp = i => {
+                const r = regionF[i];
+                if (!(r > 0)) return 1.6 * 1.45;
+                let v = byRegion.get(r);
+                if (v === undefined) {
+                    const o = Q.logAt(Pol.own, r, T, 'owner');
+                    v = o === p ? 1 : o < 0 ? 1.6 : Infinity;
+                    byRegion.set(r, v);
+                }
+                const cell = (Math.floor(i / P.W) >> 1) * h.W + ((i % P.W) >> 1);
+                return v * (1 + .45 * (1 - Hc.R.improvements.access[cell]));
+            };
+            cp.max = 1.6 * 1.45;
             const segmentCost = ({ km: k, climb, terrainFactor, grade }) => k * terrainFactor * (grade > 0.12 ? 3 : 1) + climb / 250;
             // The historical city itself is the road endpoint. A detached land cell
             // across a narrow lake or inlet cannot substitute for this city.
             const a = { x: A.x, y: A.y }, b = { x: B.x, y: B.y };
             const r = overland.route({ from: a, to: b, segmentCost, maxKmPerDay: 1, maxDays: d * 2.6 + 150, cellPen: cp });
             if (r)
-                return simplify(r.pts);
+                return approaches.add(G.Society.shapeRoad(P, Hy, r.pts, 'regional', dry));
             return null;
         }
-        // 抽稀：保持每一段都落在干地上
-        function simplify(pts) {
-            const n = pts.length / 2;
-            if (n <= 2)
-                return Float32Array.from(pts);
-            const keep = new Uint8Array(n);
-            keep[0] = keep[n - 1] = 1;
-            const st = [[0, n - 1]];
-            while (st.length) {
-                const [a, b] = st.pop();
-                if (b - a < 2)
-                    continue;
-                const ax = pts[2 * a], ay = pts[2 * a + 1], bx = pts[2 * b], by = pts[2 * b + 1], L = Math.hypot(bx - ax, by - ay) || 1e-9;
-                let md = -1, mi = -1;
-                for (let k = a + 1; k < b; k++) {
-                    const dd = Math.abs((bx - ax) * (ay - pts[2 * k + 1]) - (ax - pts[2 * k]) * (by - ay)) / L;
-                    if (dd > md) {
-                        md = dd;
-                        mi = k;
-                    }
-                }
-                if (md > 0.55 || !overland.dryLine({ x: ax, y: ay }, { x: bx, y: by })) {
-                    keep[mi] = 1;
-                    st.push([a, mi], [mi, b]);
-                }
+        // 终局才出现的治所和集镇也要通路。只使用当前仍开通的边，玩家确认的道路不代改。
+        let access=0;
+        if (!Cv.creation?.layers.includes('roads')) {
+            const live = i => i<0 || (cityByIdx.has(i) && exists(cities[cityByIdx.get(i)], E));
+            const open = C.roads.filter(r=>r.year<=E && live(r.sa) && live(r.sb));
+            const sites = Cv.cities.map((c,i)=>live(i) ? c : null);
+            for (const edge of G.Society.connectRoads(P, Hy, sites, open, surface)) {
+                const {sa,sb,imp,lines}=edge;
+                lines[0]=approaches.add(lines[0]);
+                const A=cities[cityByIdx.get(sa)], B=cities[cityByIdx.get(sb)];
+                const year=Math.min(E,Math.max(A.founded,B.founded)+12);
+                const raw={...edge, a:h.settlements[sa].cell, b:h.settlements[sb].cell, cells:[], domestic:true};
+                C.roads.push(G.HistoryCities.roadRecord(raw,h.roads.length,year));
+                h.roads.push(raw);
+                newLines[imp].push(...lines);
+                access++;
             }
-            const out = [];
-            for (let k = 0; k < n; k++)
-                if (keep[k])
-                    out.push(pts[2 * k], pts[2 * k + 1]);
-            return Float32Array.from(out);
+            C.roads.sort((a,b)=>a.year-b.year);
         }
-        if (newLines.regional.length) {
-            Cv.roads.regional = (Cv.roads.regional || []).concat(newLines.regional);
+        if (newLines.regional.length || newLines.local.length) {
+            for (const [grade,lines] of Object.entries(newLines))
+                Cv.roads[grade] = (Cv.roads[grade] || []).concat(lines);
             Cv.domesticLines = newLines;
         }
-        return { added, searches };
+        return { added:added+access, access, searches };
     }
     G.HistoryRoads = { build };
 })(typeof self !== 'undefined' ? self : globalThis);

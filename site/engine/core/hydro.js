@@ -703,27 +703,9 @@
         }
         return { paths, cut: cut.size ? cut : null, replaced, exact, mouths, rejected };
     }
-    // 单格每季产生的径流深（mm）。从最暖季结束处起算一整年，让冬季积雪进入下一次解冻季。
-    // 降雨、融雪和蒸散共用四季温雨。年末仍冻结的存量不计入当年河流或湖泊来水。
+    // 汇流和点读共享气候场的周期储水与融雪计算。
     function runoffSeasons(Cl, i, elevation, seasonal) {
-      const lapse = 0.0065 * Math.max(0, elevation);
-      let warmest = 0;
-      for (let s = 1; s < 4; s++) if (Cl.Ts[s][i] > Cl.Ts[warmest][i]) warmest = s;
-      let snow = 0, annual = 0;
-      for (let step = 1; step <= 4; step++) {
-        const s = (warmest + step) % 4, t = Cl.Ts[s][i] - lapse;
-        const p = Math.max(0, Cl.Ps[s][i]);
-        const snowfall = p * Math.max(0, Math.min(1, (2 - t) / 4));
-        snow += snowfall;
-        const melt = Math.min(snow, Math.max(0, t) * 180);
-        snow -= melt;
-        const water = p - snowfall + melt;
-        const demand = Math.max(0, Math.min(375, 13.75 * t + 95)) * 0.72;
-        const runoff = water - Math.min(0.88 * water, demand);
-        if (seasonal) seasonal[s] = runoff;
-        annual += runoff;
-      }
-      return annual;
+        return G.Climate.waterYear(Cl.Ts, Cl.Ps, i, elevation, seasonal);
     }
 
     function simulate(P, Cl, cfg, progress, { annualOnly = false, lakeSource = null } = {}) {

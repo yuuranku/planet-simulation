@@ -53,13 +53,15 @@
         return d;
     } };
     const put = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+    const source = new URL('../core/religions.js', document.currentScript.src);
+    source.search = new URL(document.currentScript.src).search;
     let builtin = null, tab = 'all';
     function load() {
         if (builtin)
             return Promise.resolve(builtin);
         if (window.RELIGION_LIBRARIES)
             return Promise.resolve(builtin = window.RELIGION_LIBRARIES);
-        return new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'core/religions.js?build=152-20261121'; s.onload = () => res(builtin = window.RELIGION_LIBRARIES); s.onerror = rej; document.head.appendChild(s); });
+        return new Promise((res, rej) => { const s = document.createElement('script'); s.src = source.href; s.onload = () => res(builtin = window.RELIGION_LIBRARIES); s.onerror = rej; document.head.appendChild(s); });
     }
     function all() { const o = get(OVR, {}), hid = new Set(get(HID, [])); return (builtin || []).filter(l => !hid.has(l.id)).map(l => normalize(o[l.id] ? { ...o[l.id], builtin: true, edited: true } : { ...l, builtin: true })).concat(get(CUS, []).map(l => normalize({ ...l, builtin: false }))); }
     function getSel() { const v = get(SEL, null); return Array.isArray(v) ? v : null; }

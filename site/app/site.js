@@ -17,16 +17,16 @@
         edit: { name: '编辑', code: 'E', en: 'BUILD', tabs: [['steps', '步骤']] },
     };
     const topicGroups = [
-        ['A', '地理', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖']]],
-        ['B', '人文', [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['heritage', '遗迹地图']]],
+        ['A', '地理', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖'], ['magic', '魔法之风']]],
+        ['B', '人文', [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['poi', '兴趣点地图']]],
         ['C', '季风与洋流', [['sprecip', '季节降水'], ['stemp', '季节气温'], ['smonsoon', '季风风场'], ['scurrent', '洋流与沿岸气温']]],
         ['D', '板块', [['plates', '板块构造']]],
     ];
     /* 编辑步骤在右侧细条里只露两个字，悬停再展开全名 */
-    const stepShort = { outline: '海陆', terrain: '地势', water: '水系', country: '国家', province: '省市', roads: '道路', culture: '文明', language: '语言', religion: '宗教', check: '检查', history: '历史' };
+    const stepShort = { outline: '海陆', terrain: '地势', water: '水系', magic: '魔法', country: '国家', province: '省市', roads: '道路', culture: '文明', language: '语言', religion: '宗教', check: '检查', history: '历史' };
     const editGroups = [
-        ['1', '自然环境', [['outline', '海陆轮廓'], ['terrain', '地势起伏'], ['water', '湖泊与水系']]],
-        ['2', '文明与语言', [['culture', '文明'], ['language', '语言'], ['religion', '宗教']]],
+        ['1', '自然环境', [['outline', '海陆轮廓'], ['terrain', '地势起伏'], ['water', '湖泊与水系'], ['magic', '魔法地貌']]],
+        ['2', '文明、语言与宗教', [['culture', '文明'], ['language', '语言'], ['religion', '宗教']]],
         ['3', '行政与聚落', [['country', '国家'], ['province', '省份与城市'], ['roads', '陆路与水路']]],
         ['4', '世界推演', [['check', '检查世界'], ['history', '生成历史']]],
     ];
@@ -41,7 +41,7 @@
     const topics = Object.fromEntries(topicGroups.flatMap(([, , list]) => list));
     const steps = Object.fromEntries(editGroups.flatMap(([, , list]) => list));
     const seasons = ['春分', '夏至', '秋分', '冬至'];
-    const seasonal = () => topicGroups[2][2].some(([key]) => key === topic);
+    const seasonal = () => topic === 'magic' ? !!controls?.magic : topicGroups[2][2].some(([key]) => key === topic);
     /* ---------- 状态 ---------- */
     let mode = 'overview';
     let topic = 'terrain';
@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1656-settlements-climate' + worldHash;
+            engine.src = 'engine/index.html?v=170-2' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -168,6 +168,19 @@
                 apply(); }, 560); // 展开：抽屉先盖过来，再让出位置
     }
     /* ---------- 渲染 ---------- */
+    function renderStatus() {
+        const info = MODES[mode], deep = (mode === 'map' || mode === 'history') && controls?.deep;
+        if (deep) {
+            $('topicStatus').textContent = deep.label + (mode === 'history' ? '历史' : deep.title);
+            $('sbCode').textContent = info.code + '·' + (deep.label === '地下' ? 'C' : 'S');
+            $('worldStats').textContent = deep.summary;
+            return;
+        }
+        const label = mode === 'edit' ? steps[step] : mode === 'history' ? '历史时间轴' : topics[topic];
+        $('topicStatus').textContent = mode === 'map' && seasonal() ? label + ' · ' + (topic === 'scurrent' ? '全年' : seasons[season]) : label || '';
+        $('sbCode').textContent = info.code + '·' + (mode === 'map' ? codeOf(topicGroups, topic) : mode === 'edit' ? codeOf(editGroups, step) : 'T');
+        $('worldStats').textContent = draft ? draft.name : world?.summary || '';
+    }
     function render() {
         const state = phase();
         shell.dataset.mode = mode;
@@ -182,10 +195,7 @@
             rail.setAttribute('aria-pressed', String(rail.dataset.mode === mode));
         }
         const info = MODES[mode];
-        const label = mode === 'edit' ? steps[step] : mode === 'history' ? '历史时间轴' : topics[topic];
-        $('topicStatus').textContent = mode === 'map' && seasonal() ? label + ' · ' + (topic === 'scurrent' ? '全年' : seasons[season]) : label || '';
-        $('sbCode').textContent = info.code + '·' + (mode === 'map' ? codeOf(topicGroups, topic) : mode === 'edit' ? codeOf(editGroups, step) : 'T');
-        $('worldStats').textContent = draft ? draft.name : world?.summary || '';
+        renderStatus();
         $('drawerCode').textContent = info.code;
         $('drawerTitle').textContent = info.name;
         $('drawerEn').textContent = info.en;
@@ -389,7 +399,7 @@
         const g = ensureGlobe();
         if (g) {
             g.setPending(pending);
-            g.setSource(src);
+            g.setSource(src, world?.realms);
             if (mode === 'overview' && !sheet && !document.hidden)
                 g.start();
             else
@@ -523,14 +533,14 @@
         }
         lastDrawerKey = key;
         if (tab === 'search')
-            requestAnimationFrame(() => body.querySelector('input')?.focus());
+            requestAnimationFrame(() => body.querySelector('input')?.focus({ preventScroll: true }));
     }
     function focusKey(node) {
         if (node.id)
             return '#' + CSS.escape(node.id);
         if (node.dataset?.seasonOverlay)
             return `[data-season-overlay="${CSS.escape(node.dataset.seasonOverlay)}"]`;
-        for (const k of ['topic', 'season', 'step', 'tool', 'act', 'hlayer', 'htool', 'result']) {
+        for (const k of ['topic', 'season', 'magic', 'step', 'tool', 'act', 'hlayer', 'htool', 'deep', 'result']) {
             if (node.dataset?.[k] !== undefined)
                 return `[data-${k}="${CSS.escape(node.dataset[k])}"]`;
         }
@@ -541,7 +551,7 @@
         return el('button', { type: 'button', class: 'd-row', 'aria-pressed': String(!!pressed), data }, el('span', { class: 'code', text: code }), el('span', { text: label }), tail || null);
     }
     /* 综合地图的人文叠图：选一张人文图，拖不透明度（0 只看地理；拉满 = 灰度底图上的人文图） */
-    const humLayers = [['country', '国家'], ['province', '省份'], ['govern', '治理'], ['culture', '文明'], ['language', '语言'], ['religion', '宗教'], ['species', '种族'], ['dejure', '法理']];
+    const humLayers = [['country', '国家'], ['province', '省份'], ['govern', '治理'], ['system', '行政制度'], ['culture', '文明'], ['language', '语言'], ['religion', '宗教'], ['species', '种族'], ['dejure', '法理']];
     let compoState = null, compoDragging = false, compoTimer = 0;
     function drawCompo() {
         const st = compoState || { hum: 'country', humA: 0 }, pct = Math.round(st.humA * 100);
@@ -574,17 +584,67 @@
         b.prepend(icon('i-dice'));
         return sec('R', '重摇本图', el('div', { class: 'd-tiles one' }, b), el('p', { class: 'd-note', text: '点击可选择「只重置本图」或「相关图一起重摇」；编辑过的图保留不动，并可回到上一版。' }));
     }
+    function magicPanel(m) {
+        const option = (key, label, active) => el('button', { type: 'button', 'aria-pressed': String(active), data: { magic: key } }, label);
+        const buttons = (...items) => el('div', { class: 'd-seg d-seg-wrap magic-seg' }, ...items);
+        const winds = m.schools.map(({name, color}, i) => {
+            const b = option('mode:' + i, name, m.mode === String(i));
+            b.style.setProperty('--wind', color);
+            return b;
+        });
+        const layers = [['flows','流线'], ['ley','灵脉'], ['labels','标注']];
+        if (m.sites) layers.push(['marks','异境']);
+        const visits = [['node','节点'], ['city','城市'], ['natural','胜景'], ['wonder','奇观']];
+        return sec('A·10', '魔法之风', el('div', {class:'magic-panel'},
+            buttons(option('mode:total','魔力强度',m.mode === 'total'), option('mode:dominant','主导风系',m.mode === 'dominant')),
+            el('div', {class:'magic-winds'}, ...winds),
+            el('div', { class: 'd-seg' }, ...seasons.map((s,i) => el('button',{ type:'button','aria-pressed':String(i===season),data:{season:String(i)} },s))),
+            buttons(...layers.map(([k,n]) => option(k,n,m[k]))),
+            buttons(option('monsoon','季风',m.monsoon),option('currents','冷暖洋流',m.currents)),
+            m.monsoon || m.currents ? el('p',{class:'d-note',text:[m.monsoon?'箭头表示当季盛行风':'', m.currents?'红色为暖流，蓝色为寒流':''].filter(Boolean).join(' · ')}) : null,
+            el('p',{class:'d-note',text:m.source + ' · ' + m.count.node + ' 处节点 · ' + m.leys + ' 条灵脉'}),
+            el('b',{text:'循迹探访'}),
+            buttons(...visits.filter(([k]) => m.count[k]).map(([k,n]) => option('visit:' + k, n + ' ' + m.count[k], false))),
+            el('p',{class:'d-note',text: m.focus || '点选一类地点，再点一次前往下一处。'})));
+    }
+    function deepCities(d) {
+        return sec('D', d.label + '聚落', el('div', { class: 'd-list' },
+            ...d.cities.map((c, i) => rowBtn(pad(i + 1), c.name, false, { deep: 'city:' + c.id }, el('small', { text: c.species + ' · ' + fmt(c.pop) + ' 人' })))),
+            el('p', { class: 'd-note', text: d.empty || '总人口 ' + fmt(d.population) + ' 人' }));
+    }
+    function deepTopics(d) {
+        return topicGroups.slice(0,2).map(([g, title, list]) => {
+            const rows = list.flatMap(([k, label], i) => ['terrain', 'species', 'country', 'province'].includes(k)
+                ? [rowBtn(g + (i + 1), label, d.topic === k, { topic: k })] : []);
+            const notes = g === 'B' ? d.residents.map(s =>
+                el('p', { class: 'd-note', text: s.name + '　' + fmt(s.pop) + ' 人 · ' + (s.pop * 100 / d.population).toFixed(1) + '%' })) : [];
+            return sec(g, title, el('div', { class: 'd-list' }, ...rows), ...notes);
+        });
+    }
+    function deepHistory(d) {
+        const rows = d.groups.map((g, i) => rowBtn('H' + (i + 1), g.name, d.filter === g.key, { deep: 'event:' + g.key }, el('small', { text: fmt(g.count) + ' 条' })));
+        return [
+            sec('H', d.label + '纪事', el('div', { class: 'd-list' }, ...rows),
+                el('p', { class: 'd-note', text: '选择事件类别，在底部时间轴定位。再点一次可查看全部。' })),
+            ...deepTopics(d),
+            deepCities(d),
+            sec('M', '空间', rowBtn('01', '切换到地表历史', false, { deep: 'surface' })),
+        ];
+    }
     function drawTopics() {
-        const out = topicGroups.map(([g, title, list]) => sec(g, title, el('div', { class: 'd-list' }, ...list.map(([k, label], i) => rowBtn(g + (i + 1), label, k === topic, { topic: k }, rollTail(k))))));
+        if (controls?.deep) return [...deepTopics(controls.deep), deepCities(controls.deep)];
+        const out = topicGroups.map(([g, title, list]) => sec(g, title, el('div', { class: 'd-list' }, ...list.filter(([k]) => k !== 'magic' || controls?.magic).map(([k, label], i) => rowBtn(g + (i + 1), label, k === topic, { topic: k }, rollTail(k))))));
         const roll = drawRoll();
         if (roll)
             out.push(roll);
         if (topic === 'compo')
             out.splice(1, 0, drawCompo());
-        if (seasonal() && topic !== 'scurrent') {
+        if (topic === 'magic' && controls?.magic)
+            out.splice(1, 0, magicPanel(controls.magic));
+        if (topic !== 'magic' && seasonal() && topic !== 'scurrent') {
             out.splice(3, 0, sec('C·S', '季节', el('div', { class: 'd-seg' }, ...seasons.map((s, i) => el('button', { type: 'button', 'aria-pressed': String(i === season), data: { season: String(i) } }, s)))));
         }
-        if (seasonal() && controls?.seasonOverlays?.length) {
+        if (topic !== 'magic' && seasonal() && controls?.seasonOverlays?.length) {
             const currents = topic === 'scurrent';
             out.splice(currents ? 3 : 4, 0, sec('C·L', currents ? '洋流线束' : '风场与水文叠图', el('div', { class: 'd-seg' }, ...controls.seasonOverlays.map(({ key, label, on }) => el('button', { type: 'button', 'aria-pressed': String(on), data: { seasonOverlay: key } }, label)))));
         }
@@ -601,6 +661,7 @@
         ];
     }
     function drawHistory() {
+        if (controls?.deep) return deepHistory(controls.deep);
         const h = controls?.history;
         if (!h || !h.layers?.length)
             return [el('p', { class: 'd-empty', text: '历史正在推演，完成后可在这里切换历史专题与时间轴工具。' })];
@@ -613,8 +674,7 @@
     function drawSteps() {
         const dots = controls?.strips || {};
         return editGroups.map(([g, title, list]) => sec('E' + g, title, el('div', { class: 'd-list' }, ...list.map(([k, label], i) => {
-            const strip = k === 'outline' || k === 'water' ? 'terrain' : k;
-            const dot = el('i', { class: 'dot ' + (dots[strip] || ''), 'aria-hidden': 'true' });
+            const dot = el('i', { class: 'dot ' + (dots[k]?.tone || ''), 'aria-hidden': 'true' });
             return rowBtn('E' + g + '.' + (i + 1), label, k === step, { step: k }, dot);
         }))));
     }
@@ -632,8 +692,9 @@
             if (world?.builtin && g === '1') continue;
             kids.push(el('span', { class: 'ss-group', title, 'aria-hidden': 'true', text: 'E' + g }));
             list.forEach(([k, label], i) => {
-                const strip = k === 'outline' || k === 'water' ? 'terrain' : k;
-                kids.push(el('button', { type: 'button', class: 'ss-step', 'aria-pressed': String(k === step), 'aria-label': label, data: { step: k } }, el('span', { class: 'code', text: g + '.' + (i + 1) }), el('b', { text: stepShort[k] || label }), el('i', { class: 'dot ' + (dots[strip] || ''), 'aria-hidden': 'true' }), el('span', { class: 'ss-tip', 'aria-hidden': 'true' }, el('span', { class: 'code', text: 'E' + g + '.' + (i + 1) }), label)));
+                const state = dots[k];
+                const tip = state ? label + ' · ' + state.label : label;
+                kids.push(el('button', { type: 'button', class: 'ss-step', 'aria-pressed': String(k === step), 'aria-label': label, 'aria-description': state?.label, data: { step: k } }, el('span', { class: 'code', text: g + '.' + (i + 1) }), el('b', { text: stepShort[k] || label }), el('i', { class: 'dot ' + (state?.tone || ''), 'aria-hidden': 'true' }), el('span', { class: 'ss-tip', 'aria-hidden': 'true' }, el('span', { class: 'code', text: 'E' + g + '.' + (i + 1) }), tip)));
             });
         }
         box.replaceChildren(...kids);
@@ -682,7 +743,7 @@
     $('uiShow').addEventListener('click', () => setUiHidden(false));
     applyTheme(theme);
     function drawSearch() {
-        const input = el('input', { type: 'search', id: 'searchInput', placeholder: '城市、国家、省份或地貌', autocomplete: 'off', 'aria-label': '搜索地名' });
+        const input = el('input', { type: 'search', id: 'searchInput', placeholder: controls?.deep ? controls.deep.label + '城市、国家或省份' : '地名、种族、文明、语言或宗教', autocomplete: 'off', 'aria-label': '搜索地名' });
         input.value = searchQuery;
         const box = el('label', { class: 'd-search' }, icon('i-search'), input);
         const results = el('div', { class: 'd-results', id: 'searchResults' });
@@ -691,7 +752,7 @@
     }
     function fillResults(box) {
         if (!searchQuery) {
-            box.replaceChildren(el('p', { class: 'd-empty', text: '输入地名，结果会在地图上定位。快捷键 Ctrl+K。' }));
+            box.replaceChildren(el('p', { class: 'd-empty', text: '输入地名或人文名称，选择结果即可定位。快捷键 Ctrl+K。' }));
             return;
         }
         if (!world || job || progress.active) {
@@ -703,7 +764,7 @@
             return;
         }
         if (!searchRows.length) {
-            box.replaceChildren(el('p', { class: 'd-empty', text: '没有找到相关地名。' }));
+            box.replaceChildren(el('p', { class: 'd-empty', text: '没有找到相关名称。' }));
             return;
         }
         box.replaceChildren(...searchRows.map(row => el('button', { type: 'button', class: 'd-row', data: { result: String(row.index) } }, el('span', { text: row.name }), el('small', { text: row.kind }))));
@@ -850,7 +911,7 @@
         if (!world && !draft || job || progress.active)
             return;
         const fields = target === 'overview' ? { action: 'suspend' }
-            : target === 'map' ? { action: 'mode', mode: 'map', topicKey: topic, season }
+            : target === 'map' ? { action: 'mode', mode: 'map', topicKey: controls?.deep ? undefined : topic, season }
                 : target === 'edit' ? { action: 'mode', mode: 'edit', step: requestedStep }
                     : { action: 'mode', mode: 'history' };
         navigating = true;
@@ -1119,7 +1180,15 @@
         else if (msg.type === 'controls') {
             const nextOverlays = msg.controls.seasonOverlays, previousOverlays = controls?.seasonOverlays;
             const seasonOverlaysChanged = nextOverlays?.length !== previousOverlays?.length || nextOverlays?.some(({ key, on }, i) => key !== previousOverlays?.[i]?.key || on !== previousOverlays?.[i]?.on);
+            const magicChanged = JSON.stringify(controls?.magic) !== JSON.stringify(msg.controls.magic);
+            const deepChanged = JSON.stringify(controls?.deep) !== JSON.stringify(msg.controls.deep);
             controls = msg.controls;
+            if (deepChanged) renderStatus();
+            if (deepChanged && $('searchInput')) {
+                $('searchInput').placeholder = controls.deep ? controls.deep.label + '城市、国家或省份' : '城市、国家、省份或地貌';
+                querySearch();
+            }
+            if (!controls.magic && topic === 'magic') topic = 'terrain';
             shell.toggleAttribute('data-aux-open', !!controls.tools?.layers); // 辅助图层面板开着时，「标签」拉手让到面板右边，不压住面板
             if (controls.compo && !compoDragging) {
                 const c = controls.compo, changed = !compoState || compoState.hum !== c.hum || Math.abs(compoState.humA - c.humA) > 0.005;
@@ -1130,12 +1199,17 @@
             renderStrip();
             const rollKey = JSON.stringify(controls.rolls || null), rollsChanged = rollKey !== lastRolls;
             lastRolls = rollKey;
-            if (mode !== 'overview' && (['tools', 'history', 'steps'].includes(tabs[mode]) || mode === 'map' && tabs.map === 'topics' && (rollsChanged || (seasonal() || topic === 'koppen') && seasonOverlaysChanged)))
+            if (mode !== 'overview' && (['tools', 'history', 'steps'].includes(tabs[mode]) || mode === 'map' && tabs.map === 'topics' && (deepChanged || magicChanged || rollsChanged || (seasonal() || topic === 'koppen') && seasonOverlaysChanged)))
                 renderDrawer();
         }
         else if (msg.type === 'evidence') {
             evidenceOpen = !!msg.open;
-            $('tagPull').setAttribute('aria-pressed', String(evidenceOpen));
+            const pull=$('tagPull'), label=msg.scope ? (msg.scope==='city' ? '城市标签' : '实景标签') : '标签';
+            pull.setAttribute('aria-pressed',String(evidenceOpen));
+            pull.toggleAttribute('data-local',!!msg.scope);
+            pull.firstElementChild.textContent=label;
+            pull.title=msg.scope ? label+' · '+msg.place : '在世界地图上添加纸条、照片、图钉和连线';
+            pull.setAttribute('aria-label',msg.scope ? pull.title : label);
             evidenceHidden = !!msg.hidden;
             evidenceCount = msg.count || 0;
             const eye = $('tagEye');
@@ -1143,7 +1217,7 @@
             eye.setAttribute('aria-pressed', String(evidenceHidden));
             eye.querySelector('use').setAttribute('href', evidenceHidden ? '#i-eye-off' : '#i-eye');
             eye.querySelector('span').textContent = evidenceHidden ? '显示标签' : '隐藏标签';
-            eye.title = evidenceHidden ? '把地图上的标签显示回来' : '隐藏地图上的全部标签（不会删除）';
+            eye.title = (evidenceHidden ? '显示' : '隐藏') + (msg.scope ? msg.place+'的标签' : '世界地图的标签');
         }
         else if (msg.type === 'editor-prompt') {
             if (msg.open && gateBusy)
@@ -1152,6 +1226,9 @@
                 sheet = msg.open;
                 render();
             }
+        }
+        else if (msg.type === 'wizard-library') {
+            $('wizardExit').style.display=msg.open?'none':'';
         }
         else if (msg.type === 'sheet') {
             if (!msg.open)
@@ -1349,10 +1426,16 @@
         if (!b)
             return;
         const d = b.dataset;
-        if (d.topic) {
+        if (d.topic && controls?.deep) {
+            issue({ action: 'press', target: 'deep', key: 'topic:' + d.topic });
+            if (narrow()) setDrawer(false);
+        }
+        else if (d.topic) {
             topic = d.topic;
             render();
             renderDrawer();
+            if (topic === 'magic' && !narrow())
+                $('drawerBody').querySelector('.magic-panel')?.scrollIntoView({block:'nearest'});
             driveMode();
             if (narrow())
                 setDrawer(false);
@@ -1362,6 +1445,10 @@
             render();
             renderDrawer();
             driveMode();
+        }
+        else if (d.magic) {
+            issue({ action: 'press', target: 'magic', key: d.magic });
+            if (narrow() && d.magic.startsWith('visit:')) setDrawer(false);
         }
         else if (d.seasonOverlay)
             issue({ action: 'press', target: 'season-overlay', key: d.seasonOverlay });
@@ -1392,6 +1479,10 @@
                 setDrawer(false);
             issue({ action: 'act', act: d.act });
         }
+        else if (d.deep) {
+            issue({ action: 'press', target: 'deep', key: d.deep });
+            if (narrow()) setDrawer(false);
+        }
         else if (d.hlayer)
             issue({ action: 'press', target: 'hlayer', key: d.hlayer });
         else if (d.htool)
@@ -1400,7 +1491,7 @@
             issue({ action: 'locate', query: searchQuery, index: Number(d.result) });
             if (narrow())
                 setDrawer(false);
-            engine.focus();
+            engine.focus({ preventScroll: true });
         }
     });
     $('drawerBody').addEventListener('pointerdown', event => { if (event.target.id === 'cmHumA')
@@ -1526,3 +1617,22 @@
     setTimeout(() => ensureEngine().catch(() => { bootFailed = true; render(); }), motion.preload);
     render();
 })();
+
+if (window.AndroidDownload) {
+    const bar = document.createElement('button');
+    bar.id = 'cameraBar';
+    bar.className = 'theme-btn';
+    bar.type = 'button';
+    bar.title = '开启后在摄像头一侧留出黑边';
+    document.querySelector('.ob-top-r [data-theme-toggle]').before(bar);
+    function showCameraMode() {
+        const enabled = window.AndroidDownload.isCameraBarEnabled();
+        bar.setAttribute('aria-pressed', String(enabled));
+        bar.textContent = enabled ? '摄像头条 · 开' : '摄像头条 · 关';
+    }
+    bar.onclick = () => {
+        window.AndroidDownload.setCameraBarEnabled(bar.getAttribute('aria-pressed') !== 'true');
+        showCameraMode();
+    };
+    showCameraMode();
+}

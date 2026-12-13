@@ -4,7 +4,8 @@
     return { footprint: new Path2D(), borders: new Path2D(), joints: new Path2D(), posts: new Path2D(), freight: new Path2D(), bindings: new Path2D() };
   }
   function harborPaths(docks, stoneQuay) {
-    const paths = { timber: layers(), stone: layers(), mole: layers() };
+    const paths = { timber: layers(), stone: layers(), mole: layers(),
+      awning: new Path2D(), awningShade: new Path2D(), awningRidge: new Path2D() };
     for (const dock of docks) {
       let point = function(t, v) {
         const ax = q[0] + (q[2] - q[0]) * t, ay = q[1] + (q[3] - q[1]) * t;
@@ -41,9 +42,27 @@
         }
       }
       if (pier && width >= 6.5 && length >= 29) {
+        // 装卸棚靠栈桥一侧，按固定开间放置。另一侧至少留出三米给搬运和通行。
+        const span = width >= 8 ? 8 : 6, depthM = span / 2;
+        const covered = width - depthM - 1 >= 3 && length >= 36;
+        if (covered) {
+          const a = 3 / length, b = (3+span) / length;
+          const u = 1 / width, v = (1 + depthM) / width, ridge = (u+v)/2;
+          const roof = (path, near, far) => {
+            path.moveTo(...point(a, near));
+            path.lineTo(...point(b, near));
+            path.lineTo(...point(b, far));
+            path.lineTo(...point(a, far));
+            path.closePath();
+          };
+          roof(paths.awning, u, v);
+          roof(paths.awningShade, ridge, v);
+          paths.awningRidge.moveTo(...point(a,ridge));
+          paths.awningRidge.lineTo(...point(b,ridge));
+        }
         const stacks = length >= 50 ? 2 : 1;
         for (let j = 0; j < stacks; j++) {
-          const t = 0.26 + 0.3 * j, depth = Math.min(0.25, 1.7 / width);
+          const t = Math.max(covered ? (4.5+span)/length : 0, 0.26 + 0.3 * j), depth = Math.min(0.25, 1.7 / width);
           for (let k = 0; k < (j === 0 ? 2 : 1); k++) {
             const start = t + k * 2.7 / length, end = start + 2.1 / length;
             const crate = group.freight;
@@ -101,6 +120,17 @@
       ctx.lineWidth = 0.3;
       ctx.stroke(layer.freight);
       ctx.stroke(layer.bindings);
+    }
+    if (scale >= .48) {
+      ctx.fillStyle = "#c68651";
+      ctx.fill(paths.awning);
+      ctx.fillStyle = "#8a5139";
+      ctx.fill(paths.awningShade);
+      ctx.strokeStyle = "#573e31";
+      ctx.lineWidth = .4;
+      ctx.stroke(paths.awning);
+      ctx.strokeStyle = "#e0b37d";
+      ctx.stroke(paths.awningRidge);
     }
     ctx.restore();
   }
@@ -337,8 +367,21 @@
       park: "#" + garden
     }];
   }));
-  function landscapeArt({ zone, cover }) {
-    return palettes[cover] || palettes[zone];
+  // 院落裸地、树冠和幸存耕地沿用同一地方材料，保持与城外地表的过渡。
+  const realmPaint = {
+    "永燃火原":["946844","a59058","69523b","b78c6e"],
+    "霜魂冰原":["618582","b4c7b5","819d96","d0dce0"],
+    "结晶荒原":["676375","aaa78e","90839c","b6adbc"],
+    "古灵森林":["255847","8eb481","609060","b0b395"],
+    "虚空裂隙":["51435b","aaa18e","88728c","b6a7ad"],
+    "魔瘴沼泽":["4d5c44","97a778","747e60","aaa389"],
+    "禁魔区":["676956","b9b08e","94937c","c2baa8"]
+  };
+  function landscapeArt({ zone, cover, realm, realmShare }) {
+    const art=palettes[cover] || palettes[zone], ink=realmPaint[realm];
+    if (!ink || realmShare < .2) return art;
+    const [wood,leaf,park,bare]=ink;
+    return {...art, wood:"#"+wood,leaf:"#"+leaf,park:"#"+park,bare:"#"+bare,garden:rgb(leaf)};
   }
   function cropColors(traditional, landscape) {
     const art = landscapeArt(landscape);
@@ -384,6 +427,364 @@
       p.arc(x, y, r, 0, 2 * Math.PI);
     }
   }
+  // 每个穹室用分区的实际外接半径封边。相邻壳体截在中间接缝，避免多层玻璃遮住街坊。
+  function drawDeepDomes(c,shells,px) {
+    const arc=(x,y,r,a=0,b=2*Math.PI)=>{
+      c.beginPath(); c.arc(x,y,r,a,b); c.stroke();
+    };
+    for(const q of shells) {
+      const {x,y,r}=q;
+      c.save();
+      c.translate(x,y);
+      for(const other of shells) {
+        if(other===q)continue;
+        const dx=other.x-x,dy=other.y-y,d=Math.hypot(dx,dy);
+        if(d>=r+other.r)continue;
+        const angle=Math.atan2(dy,dx),edge=(r*r-other.r*other.r+d*d)/(2*d);
+        c.rotate(angle);
+        c.beginPath();c.rect(-r-9,-r-9,Math.max(0,r+9+edge),2*r+18);c.clip();
+        c.rotate(-angle);
+      }
+      const glass=c.createRadialGradient(-r*.21,-r*.3,r*.06,0,0,r);
+      glass.addColorStop(0,"rgba(235,255,240,.16)");
+      glass.addColorStop(.54,"rgba(127,225,219,.04)");
+      glass.addColorStop(.84,"rgba(85,208,222,.13)");
+      glass.addColorStop(.94,"rgba(183,254,246,.31)");
+      glass.addColorStop(1,"rgba(28,114,136,.50)");
+      c.fillStyle=glass;
+      c.beginPath();c.arc(0,0,r,0,Math.PI*2);c.fill();
+      c.strokeStyle="rgba(12,56,79,.71)";c.lineWidth=Math.max(6,3.2*px);arc(0,0,r);
+      c.strokeStyle="#85ccd0";c.lineWidth=Math.max(3,2*px);arc(0,0,r);
+      c.strokeStyle="#e0fff0";c.lineWidth=Math.max(1.25,.93*px);arc(0,0,r-1.5);
+      c.lineCap="round";
+      c.strokeStyle="rgba(229,255,252,.56)";c.lineWidth=Math.max(1,r*.035);
+      arc(0,0,r*.91,3.59,4.32);arc(0,0,r*.91,4.42,4.51);
+      c.strokeStyle="rgba(229,255,252,.50)";c.lineWidth=Math.max(1.1,.74*px);
+      arc(0,0,r*.96,3.22,4.84);arc(0,0,r*.93,.36,1.34);
+      c.strokeStyle="rgba(245,255,244,.30)";c.lineWidth=r*.067;
+      arc(0,0,r*.8,3.94,4.27);
+      for(const t of q.gates){
+        c.save();c.rotate(t);c.translate(r,0);
+        c.fillStyle="#345560";c.fillRect(-5,-9,10,18);
+        c.fillStyle="#e2e3bc";c.fillRect(-6,-4.4,12,8.8);
+        c.fillStyle="#ffcc75";
+        for(const y of [-7,7])c.fillRect(-2.6,y-1.6,5.2,3.2);
+        c.restore();
+      }
+      c.restore();
+    }
+  }
+  // 苔地或礁岩上的群落。预制件只在本层第一次绘制时制版，随地表林木一起分块裁剪。
+  const deepArt=new Map();
+  function colonyArt(cave,index){
+    const id=index+(cave?36:0);
+    if(deepArt.has(id))return deepArt.get(id);
+    const cv=document.createElement("canvas");
+    cv.width=cv.height=88;
+    const c=cv.getContext("2d"),kind=Math.floor(index/6),v=index%6;
+    const ink=cave?"#413333":"#1a4248",light=cave?"#f1dbac":"#f3ebcb";
+    let seed=701+id*133;
+    const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    c.translate(44,44);c.scale(v%2?-2:2,2);c.rotate((rand()-.5)*.57);
+    c.lineJoin=c.lineCap="round";
+    const fill=(color,stroke,w=1.2)=>{
+      c.fillStyle=color;c.fill();
+      if(stroke){c.strokeStyle=stroke;c.lineWidth=w;c.stroke();}
+    };
+    const oval=(x,y,a,b,col,pen,ang=0)=>{
+      c.beginPath();c.ellipse(x,y,a,b,ang,0,Math.PI*2);fill(col,pen);
+    };
+    const path=(p,col,pen)=>{
+      c.beginPath();c.moveTo(...p[0]);
+      for(const pt of p.slice(1))c.lineTo(...pt);
+      c.closePath();fill(col,pen);
+    };
+    oval(.8,3.9,16,11,cave?"#22131b57":"#072c426b");
+    const stone=cave?["#806863","#987c63","#766164"]:["#558588","#779a85","#527c73"];
+    for(let i=0;i<9;i++){
+      const a=i*2.4,r=i*1.72,x=r*Math.cos(a),y=.73*r*Math.sin(a)+2;
+      oval(x,y,3+rand()*3,2+rand()*2,stone[i%3],ink,a);
+      oval(x-1,y-1,1.6,.8,"#fff4c078",null,a);
+    }
+    if(kind===0||kind===1&&cave){
+      const colors=kind?["#8a7392","#67a09e","#957d8d"]:stone;
+      for(let i=0;i<5;i++){
+        const x=(i%2?1:-1)*i*2.9,y=i*2.7-2,h=(15-i*2)*(.7+rand()*.53),w=3+rand()*2.3;
+        const t=x+rand()*5-2.5;
+        path([[x-w,y],[x-w*.72,y-h*.56],[t,y-h],[x+w,y-1],[x+.8,y+3]],colors[v%3],ink);
+        path([[x-w,y],[x-w*.72,y-h*.56],[t,y-h],[x,y-1]],kind?"#c6ebd9":"#fff0cb9c");
+        path([[x,y-1],[t,y-h],[x+w,y-1],[x+.8,y+3]],"#1d26344c");
+      }
+    }else if(kind===2){
+      // 海带或地下蕨丛，叶片错生。
+      for(let i=0;i<10;i++){
+        c.save();c.rotate(i*2.4);
+        const l=10+rand()*8,w=1.7+rand()*2.5;
+        c.beginPath();c.moveTo(0,4);c.bezierCurveTo(-w*2,-3,-w,-l+2,3,-l);
+        c.bezierCurveTo(-.6,-l+3,w*2,-3,0,4);
+        fill((cave?["#88925f","#778566","#a2a067"]:["#43987c","#568662","#8ba557"])[(v+i)%3],ink,1);
+        c.beginPath();c.moveTo(0,1);c.quadraticCurveTo(-1,-6,1,-l+3);c.strokeStyle="#dfefb878";c.lineWidth=.85;c.stroke();
+        c.restore();
+      }
+    }else if(!cave&&kind===5){
+      // 扇形鹿角珊瑚
+      const fan=new Path2D(),tips=[];
+      function branch(x,y,a,len,depth){
+        const u=x+Math.sin(a)*len,w=y-Math.cos(a)*len;
+        fan.moveTo(x,y);fan.lineTo(u,w);
+        if(!depth){tips.push([u,w]);return;}
+        branch(u,w,a-.28-.48*rand(),len*.78,depth-1);
+        branch(u,w,a+.3+.48*rand(),len*.78,depth-1);
+      }
+      for(const angle of [-.98,-.08,1.08])branch(0,8,angle,6.4,3);
+      c.lineWidth=3.7;c.strokeStyle=ink;c.stroke(fan);
+      c.lineWidth=2.1;c.strokeStyle=["#e68767","#cc8974","#d99865"][v%3];c.stroke(fan);
+      for(const p of tips)oval(...p,1.1,1.1,light);
+    }else{
+      const tint=cave?[["#b57755","#d99864"],["#53988e","#93c1a0"],["#946275","#c98c87"]]:
+        [["#be7266","#e9a476"],["#b78d56","#e1bc74"],["#987280","#ce928c"]];
+      const colors=tint[(v+kind)%3],num=kind===4?8:5;
+      for(let i=0;i<num;i++){
+        const x=(rand()-.5)*21,y=-5+i*15/num,r=(kind===4?2.4:4.2)+rand()*3;
+        if(!cave&&kind===4){
+          oval(x,y,r*.86,r,colors[0],ink);
+          oval(x,y-r*.74,r*.76,r*.54,"#654235",light);
+        }else{
+          oval(x+1,y+1,r,.73*r,ink);
+          if(cave){
+            oval(x,y-1,1.9,r*.93,"#ead9af",ink,.13);
+            oval(x,y-r*.85,r,r*.78,colors[0],ink);
+            oval(x-1,y-r*1.07,r*.76,r*.49,colors[1]);
+            for(let j=0;j<3;j++)oval(x+(rand()-.5)*r,y-r*(.87+rand()*.45),.69,.55,light);
+          }else{
+            c.beginPath();
+            for(let j=0;j<26;j++){
+              const a=j*2*Math.PI/26,z=(j%2?.85:1.18)*r;
+              c.lineTo(x+Math.cos(a)*z,y-1+Math.sin(a)*z*.8);
+            }
+            c.closePath();fill(colors[1],ink,.95);
+            oval(x,y-1,r*.61,r*.49,colors[0]);
+            oval(x-.8,y-2,r*.26,r*.17,light);
+          }
+        }
+      }
+    }
+    deepArt.set(id,cv);
+    return cv;
+  }
+  function paintColonies(c,deep,tiles){
+    const p=deep.colonies;
+    c.imageSmoothingQuality="low";
+    for(const tile of tiles)if(tile.colonies)for(const i of tile.colonies){
+      const r=p[i+2];
+      c.drawImage(colonyArt(deep.cave,p[i+3]),p[i]-r,p[i+1]-r,2*r,2*r);
+    }
+    c.imageSmoothingQuality="high";
+  }
+  // 树干的内壁交给树城。低枝沿外缘抽生，板根由同一条米制骨架收进根颈。
+  // 取景可跨城图边缘，所有路径只按世界树种子构造一次。
+  function treeStem({cx,cy,seed,arms,squeeze},roads) {
+    const R=()=>((seed=Math.imul(1664525,seed)+1013904223)>>>0)/4294967296;
+    // 低枝与叶片按绘制顺序分色合并。近景才绘制叶脉、花蕊。
+    const inks=[];
+    const layer=(color,fine=false)=>{
+      const path=new Path2D();
+      inks.push({path,color,fine});
+      return path;
+    };
+    const dark=layer("#41291845"),oak=layer("#7544214b"),fold=layer("#361e1666"),rim=layer("#d4935669");
+    const tau=2*Math.PI;
+    const lip=(a)=>630+22*Math.sin(3*a+.6)+13*Math.sin(5*a+1.3)+9*Math.cos(8*a+1);
+    const edge=(a)=>830+20*Math.cos(a*9)+34*Math.sin(a*5+.3)+12*Math.sin(a*31)+7*Math.cos(a*43+2);
+    const point=(a,r)=>[cx+squeeze*r*Math.cos(a),cy+r*Math.sin(a)];
+    function ring(p,radius,reverse=false) {
+      for(let j=0;j<640;j++){
+        const a=(reverse?-1:1)*j*tau/640,pt=point(a,radius(a));
+        if(j)p.lineTo(...pt);else p.moveTo(...pt);
+      }
+      p.closePath();
+    }
+    const mask=new Path2D();
+    mask.rect(cx-1820,cy-1820,3640,3640);
+    ring(mask,()=>535,true);
+    function contour(p,points,flip) {
+      const a=flip?points.reverse():points;
+      if(!flip)p.moveTo(...a[0]);else p.lineTo(...a[0]);
+      for(let i=1;i<a.length-1;i++) {
+        p.quadraticCurveTo(...a[i],(a[i][0]+a[i+1][0])*.5,(a[i][1]+a[i+1][1])*.5);
+      }
+      p.lineTo(...a.at(-1));
+      if(flip)p.closePath();
+    }
+    // 根颈沿实有板根的弧线隆起。每条树皮沟在不同距离变细，避免中心出现对称的尖角。
+    for(const arm of arms) {
+      if(arm.length<2)continue;
+      function flute(p,offset,size,n) {
+        n=Math.min(n,arm.length);
+        const a=[],b=[],phase=R()*6.28;
+        for(let i=0;i<n;i++){
+          const q=arm[i],before=arm[i-1]||q,after=arm[i+1]||q;
+          const dx=after.x-before.x,dy=after.y-before.y,L=Math.hypot(dx,dy)||1;
+          const f=i/(n-1),w=q.w*Math.min(1,i/12);
+          const e=w*(offset+.035*Math.sin(i*.57+phase))*(1-.29*f*f);
+          const r=w*size*(1-f*f)**2*(.9+.1*Math.cos(i*.85+phase));
+          a.push([q.x-dy*(e+r)/L,q.y+dx*(e+r)/L]);
+          b.push([q.x-dy*(e-r)/L,q.y+dx*(e-r)/L]);
+        }
+        contour(p,a,false);contour(p,b,true);
+      }
+      flute(dark,.05,.91,arm.length);
+      flute(oak,-.1,.75,arm.length-2);
+      for(let i=-6;i<=6;i++){
+        const offset=i*.082+.032*R(),n=29+Math.floor(17*R());
+        flute(fold,offset,.025+R()*.08,n);
+        flute(rim,offset-.04,.035+R()*.04,n);
+      }
+    }
+    // 木质外壁的亮棱并不闭合成同心环。纵沟从凹口延至根颈，随根脊起伏。
+    const trunk=layer(null),bark=layer("#51321eb5"),raised=layer("#a2754783"),groove=layer("#462d1b80");
+    ring(trunk,()=>915);ring(trunk,()=>530,true);
+    // 两侧的切线在木纹末梢汇合，树壁向板根过渡的地方保留细碎的亮纹。
+    for(let j=0;j<236;j++) {
+      const a=tau*(j+R()*.45)/236,delta=.004+.021*R(),end=edge(a)+R()*42;
+      const t=lip(a)-R()*85,curve=.016+R()*.043;
+      const p1=t+.34*(end-t),p2=t+.68*(end-t);
+      const u1=a+curve*.82,u2=a+curve*.28;
+      for(const [p,u,w] of [[bark,0,delta],[raised,-delta*.73,delta*.69],[groove,delta*.57,.0023]]) {
+        p.moveTo(...point(a+u,t));
+        p.bezierCurveTo(...point(u1+u-w,p1),...point(u2+u-w*.63,p2),...point(a+u+curve,end));
+        p.bezierCurveTo(...point(u2+u+w*.66,p2),...point(u1+u+w,p1),...point(a+u,t));
+        p.closePath();
+      }
+    }
+    const wood=layer("#583720a6"),grain=layer("#b8814f8c");
+    const split=inks.length,shadow=layer("#251e187c");
+    const tiers=Array.from({length:3},(_,i)=>({
+      base:layer(["#243823","#2a462c","#335132"][i]),
+      mid:layer(["#395a35","#4a6937","#54753d"][i]),
+      shade:layer("#233d2499"),
+      light:layer(["#61833f","#759446","#8fa850"][i]),
+      twig:layer("#433522aa",true),underside:layer("#2c512dbb",true),
+      leaves:layer(["#80a454","#90ae5a","#acbc5f"][i],true),
+      veins:layer("#d3d785a8",true),flowers:layer("#e1ac45"),pollen:layer("#ffe997",true)
+    }));
+    function blade(path,x,y,a,l,w) {
+      const dx=Math.cos(a)*l,dy=Math.sin(a)*l,ex=dy*w,ey=-dx*w;
+      path.moveTo(x,y);
+      path.quadraticCurveTo(x+.55*dx+ex,y+.55*dy+ey,x+dx,y+dy);
+      path.quadraticCurveTo(x+.56*dx-.74*ex,y+.56*dy-.74*ey,x,y);
+      path.closePath();
+    }
+    function tuft(ink,x,y,r,a) {
+      const clump=(path,x,y,size)=>drawCanopy(path,x,y,size,"broad");
+      clump(shadow,x+r*.43+13,y+r*.55+20,r*1.13);
+      clump(ink.base,x,y,r*1.06);
+      clump(ink.mid,x-r*.13,y-r*.16,r*.91);
+      const bloom=R()<.16;
+      for(let j=0;j<14;j++) {
+        const angle=j*2.4+a,d=r*Math.sqrt(R()),s=r*(.15+.28*R());
+        const u=x+d*Math.cos(angle),v=y+d*Math.sin(angle);
+        clump(ink.shade,u+s*.12,v+s*.22,s*1.1);
+        clump(ink.light,u-s*.14,v-s*.18,s*.83);
+        const t=angle+R()*.5,dx=s*Math.cos(t),dy=s*Math.sin(t);
+        blade(ink.twig,u-.55*dx,v-.55*dy,t,s*1.4,.045);
+        for(let l=0;l<8;l++){
+          const A=t+(l%2?-1:1)*(.33+.94*R());
+          const px=u+dx*(l*.15-.6),py=v+dy*(l*.15-.6),size=s*(.39+.42*R());
+          blade(ink.underside,px+size*.08,py+size*.13,A,size*1.03,.48);
+          blade(ink.leaves,px,py,A,size,.38);
+          blade(ink.veins,px,py,A,size*.85,.037);
+        }
+        if(bloom && j%3===0) {
+          for(let m=0;m<5;m++)blade(ink.flowers,u,v,m*1.2566+t,2.2+.42*s,.57);
+          clump(ink.pollen,u,v,1.1+s*.1);
+        }
+      }
+    }
+    // 以实际栈道的最近点为准，低枝及其叶片都绕开入口。
+    function clear(x,y,pad) {
+      if(roads)for(const {pts:[ax,ay,bx,by]} of roads) {
+        const dx=bx-ax,dy=by-ay,t=Math.max(0,Math.min(1,((x-ax)*dx+(y-ay)*dy)/(dx*dx+dy*dy||1)));
+        const u=x-ax-dx*t,v=y-ay-dy*t,d=Math.hypot(u,v);
+        if(d<pad && d>0){x+=u*(pad/d-1);y+=v*(pad/d-1);}
+      }
+      return [x,y];
+    }
+    for(let k=0;k<37;k++) {
+      const angle=tau*(k+R()*.61)/37;
+      const level=k%3,base=lip(angle)+81,reach=180+260*R();
+      const turn=(R()-.5)*.46;
+      const center=clear(...point(angle,base),38);
+      const joint=clear(...point(angle+.7*turn,base+reach*.57),92);
+      const tip=clear(...point(angle+turn,base+reach),95);
+      const tangent=Math.atan2(joint[1]-center[1],joint[0]-center[0]);
+      const dx=Math.sin(tangent),dy=-Math.cos(tangent);
+      // 枝条从树壁里逐渐隆起，起笔也收成尖端，避免树干上出现平直的切口。
+      const baseX=center[0]-dy*83,baseY=center[1]+dx*83;
+      wood.moveTo(baseX,baseY);
+      wood.quadraticCurveTo(center[0]-dy*39-dx*19,center[1]+dx*39-dy*19,center[0]-dx*22,center[1]-dy*22);
+      wood.quadraticCurveTo(joint[0]-dx*15,joint[1]-dy*15,...tip);
+      wood.quadraticCurveTo(joint[0]+dx*15,joint[1]+dy*15,center[0]+dx*22,center[1]+dy*22);
+      wood.quadraticCurveTo(center[0]-dy*39+dx*19,center[1]+dx*39+dy*19,baseX,baseY);
+      wood.closePath();
+      blade(grain,baseX,baseY,tangent,reach*.48+75,.072);
+      for(let j=0;j<5;j++){
+        const a=angle+j*2.4,r=21+R()*72,q=j<2?joint:tip;
+        const radius=36+R()*51;
+        const [x,y]=clear(q[0]+r*Math.cos(a),q[1]+r*Math.sin(a),radius*1.64+14);
+        tuft(tiers[level],x,y,radius,a);
+      }
+    }
+    return {cx,cy,sx:squeeze,mask,wood:inks.slice(0,split),shade:[inks[split]],leaves:inks.slice(split+1)};
+  }
+  function drawRootWalks(c,tiles,px) {
+    c.save();
+    c.lineCap="butt";
+    for(const tile of tiles)if(tile.walks)for(const [w,path] of tile.walks) {
+      c.lineWidth=Math.max(2*px,w)+1.3;
+      c.strokeStyle="#513823";c.stroke(path);
+      c.lineWidth-=1.3;
+      c.strokeStyle="#c7a474";c.stroke(path);
+      if(px<1.9) {
+        c.setLineDash([.21,1.15]);
+        c.strokeStyle="#81613f";c.stroke(path);
+        c.setLineDash([]);
+      }
+    }
+    c.restore();
+  }
+  function drawButtress(c,tiles,px,cam) {
+    for(const [name,color] of [["moss","rgba(64,82,36,.67)"],["bark","rgba(63,42,25,.65)"],["rib","rgba(218,172,103,.48)"]]) {
+      c.fillStyle=color;
+      for(const tile of tiles)if(tile[name])c.fill(tile[name]);
+    }
+    drawStem(c,tiles,px,cam,"wood");
+  }
+  // 树影落在林下小树上，露出栈道，最后画高处枝叶。区域和城图共用此顺序。
+  function drawStem(c,tiles,px,cam,part) {
+    for(const tile of tiles)if(tile.stem) {
+      const {cx,cy,sx}=tile.stem;
+      if(Math.hypot((Math.abs(cx-cam.cx)+cam.w*px*.5)/sx,Math.abs(cy-cam.cy)+cam.h*px*.5)<531)continue;
+      c.save();
+      c.clip(tile.stem.mask,"evenodd");
+      for(const ink of tile.stem[part]) {
+        if(ink.fine && px>3)continue;
+        c.globalAlpha=ink.fine?Math.min(1,3-px):1;
+        if(ink.color)c.fillStyle=ink.color;
+        else {
+          // 木质由实心树壁收进隆起的板根，不在两者之间套一圈暗色硬边。
+          const g=c.createRadialGradient(cx,cy,602,cx,cy,892);
+          g.addColorStop(0,"#704529");
+          g.addColorStop(.38,"#785232ed");
+          g.addColorStop(.75,"#6940246b");
+          g.addColorStop(1,"#613d2500");
+          c.fillStyle=g;
+        }
+        c.fill(ink.path);
+      }
+      c.restore();
+    }
+  }
   function ruralPaths(sk) {
     const tiles = /* @__PURE__ */ new Map(), span = 384;
     const tile = (l, t, r, b) => {
@@ -400,6 +801,13 @@
       }
       return item;
     };
+    if(sk.deep){
+      const p=sk.deep.colonies;
+      for(let i=0;i<p.length;i+=4){
+        const x=p[i],y=p[i+1],r=p[i+2],cell=tile(x-r,y-r,x+r,y+r);
+        (cell.colonies??=[]).push(i);
+      }
+    }
     const { pts, off, tone } = sk.fields;
     for (let k = 0; k < tone.length; k++) {
       const a = off[k] * 2, z = k + 1 < off.length ? off[k + 1] * 2 : pts.length;
@@ -411,10 +819,48 @@
         t = Math.min(t, pts[i + 1]);
         b = Math.max(b, pts[i + 1]);
       }
+      if(sk.deep?.cave) {
+        const group=tile(l,t,r,b);
+        const shelf=group.fields[tone[k]] ??= new Path2D();
+        const lip=group.lip ??= new Path2D(), clusters=group.clusters ??= new Path2D();
+        const spores=group.spores ??= new Path2D();
+        let seed=Math.imul(k+1,2654435761);
+        const R=()=>((seed=Math.imul(1664525,seed)+1013904223)>>>0)/4294967296;
+        const mid=(z+a)/2;
+        shelf.moveTo((pts[a]+pts[z-2])/2,(pts[a+1]+pts[z-1])/2);
+        for(let i=a;i<z;i+=2){
+          const j=i+2<z?i+2:a;
+          shelf.quadraticCurveTo(pts[i],pts[i+1],(pts[i]+pts[j])/2,(pts[i+1]+pts[j+1])/2);
+        }
+        shelf.closePath();
+        for(let i=a+2;i<mid-2;i+=2) {
+          const j=z-2-(i-a);
+          const ratio=pts[i+1]<pts[j+1] ? .88 : .12;
+          const L=pts[j]+ratio*(pts[i]-pts[j]), T=pts[j+1]+ratio*(pts[i+1]-pts[j+1]);
+          if(i===a+2)lip.moveTo(L,T); else lip.lineTo(L,T);
+          if (R()>.68)continue;
+          // 成簇分布在湿润基质上，仅近景显出菌盖与亮边。
+          const n=1+Math.floor(R()*4);
+          for(let m=0;m<n;m++){
+            const u=.14+R()*.72, x=pts[j]+u*(pts[i]-pts[j])+R()*2-1, y=pts[j+1]+u*(pts[i+1]-pts[j+1])+R()*2-1;
+            const radius=.72+R()*2.23;
+            clusters.moveTo(x+radius,y);
+            clusters.ellipse(x,y,radius,radius*.82,0,0,2*Math.PI);
+            spores.moveTo(x+.39*radius,y-.28*radius);
+            spores.arc(x-.15*radius,y-.28*radius,radius*.54,0,2*Math.PI);
+          }
+        }
+        continue;
+      }
       const paths = tile(l, t, r, b).fields, p = paths[tone[k]] ??= new Path2D();
       p.moveTo(pts[a], pts[a + 1]);
       for (let i = a + 2; i < z; i += 2) p.lineTo(pts[i], pts[i + 1]);
       p.closePath();
+      if (sk.siteGeo?.fieldDistrict?.terrace) for(const hole of sk.siteGeo.fieldDistrict.fields[k].holes) {
+        p.moveTo(hole[0],hole[1]);
+        for(let i=2;i<hole.length;i+=2) p.lineTo(hole[i],hole[i+1]);
+        p.closePath();
+      }
     }
     const segments = (layer, a) => {
       for (let i = 0; i < a.length; i += 4) {
@@ -425,8 +871,60 @@
         p.lineTo(u, v);
       }
     };
+    const roots=sk.terrainImage.buttress;
+    if (roots) {
+      for(const name of ["bark","rib","moss"]) {
+        const p=roots[name];
+        for(let i=0;i<p.length;i+=8) {
+          const x=p[i],y=p[i+1],u=p[i+4],v=p[i+5];
+          const cell=tile(Math.min(x,u)-9,Math.min(y,v)-9,Math.max(x,u)+9,Math.max(y,v)+9);
+          const path=cell[name]??=new Path2D();
+          path.moveTo(x,y);path.lineTo(p[i+2],p[i+3]);
+          path.lineTo(u,v);path.lineTo(p[i+6],p[i+7]);path.closePath();
+        }
+      }
+      const walks=roots.walks;
+      if(walks)for(let i=0;i<walks.length;i+=5) {
+        const x=walks[i],y=walks[i+1],u=walks[i+2],v=walks[i+3],w=walks[i+4];
+        const cell=tile(Math.min(x,u),Math.min(y,v),Math.max(x,u),Math.max(y,v));
+        const list=cell.walks??=new Map();
+        if(!list.has(w))list.set(w,new Path2D());
+        const path=list.get(w);
+        path.moveTo(x,y);path.lineTo(u,v);
+      }
+      if(roots.stem) {
+        const {cx,cy}=roots.stem;
+        tile(cx-1750,cy-1750,cx+1750,cy+1750).stem=treeStem(roots.stem,sk.treeGates && sk.roads);
+      }
+    }
+    const basalt=sk.terrainImage.basalt;
+    if (basalt) {
+      segments("crust",basalt.veins);
+      segments("ember",basalt.hot);
+      segments("fault",basalt.ribs);
+      const stones=basalt.chips;
+      for(let k=0;k<stones.length;k+=4) {
+        const x=stones[k],y=stones[k+1],r=stones[k+2],a=stones[k+3];
+        const dx=r*Math.cos(a),dy=r*Math.sin(a),tileAt=tile(x-r,y-r,x+r,y+r);
+        const shadow=tileAt.basaltShadow ??= new Path2D(),light=tileAt.basaltFacet ??= new Path2D();
+        shadow.moveTo(x-dx,y-dy);
+        shadow.lineTo(x-dx*.43+dy*.58,y-dy*.43-dx*.58);
+        shadow.lineTo(x+dx*.57+dy*.33,y+dy*.57-dx*.33);
+        shadow.lineTo(x+dx,y+dy);
+        shadow.lineTo(x+dx*.24-dy*.44,y+dy*.24+dx*.44);
+        shadow.lineTo(x-dx*.65-dy*.32,y-dy*.65+dx*.32);
+        shadow.closePath();
+        const side=dx>dy?1:-1;
+        light.moveTo(x-dx,y-dy);
+        light.lineTo(x-dx*.38+dy*side*.48,y-dy*.38-dx*side*.48);
+        light.lineTo(x+dx*.86,y+dy*.86);
+        light.lineTo(x-dx*.2,y-dy*.2);
+        light.closePath();
+      }
+    }
     segments("hedges", sk.hedges);
     segments("furrow", sk.furrows);
+    if(sk.siteGeo?.fieldDistrict?.terrace) segments("bund",sk.siteGeo.fieldDistrict.bunds);
     const trees = sk.trees;
     for (let i = 0; i < trees.length; i += 3) {
       const x = trees[i], y = trees[i + 1], r = trees[i + 2], group = tile(x - r * 1.25, y - r * 1.25, x + r * 1.7, y + r * 1.7);
@@ -763,8 +1261,13 @@
         lintels.addPath(box(side * (roofDepth + 0.035), jamb * (opening + 0.045), 0.043, 0.041));
       }
     }
-    const roof = hipRoof(roofDepth, roofSpan, eaves);
-    const upper = eaves && stateGate && f.s >= 16 ? hipRoof(roofDepth * 0.51, roofSpan * 0.72, true) : null;
+    // 大街的过街楼按开间分亭，正楼居中；窄街保留单座门楼。
+    const pairs = Math.max(0, Math.ceil((roofSpan / (2.6 * roofDepth) - 1) / 2));
+    const pitch = 2 * roofSpan / (2 * pairs + 1);
+    const mainSpan = pairs ? pitch * .5 : roofSpan;
+    const roof = hipRoof(roofDepth, mainSpan, eaves);
+    const sideRoof = pairs ? hipRoof(roofDepth * .78, pitch * .46, eaves) : null;
+    const upper = eaves && stateGate && f.s >= 16 ? hipRoof(roofDepth * 0.51, mainSpan * 0.72, true) : null;
     const clip = new Path2D();
     clip.addPath(stone);
     clip.addPath(stones);
@@ -780,6 +1283,7 @@
       caps,
       edge,
       roof,
+      sideRoof, pairs, pitch,
       upper,
       lintels,
       litSide: Math.cos(f.ang) + Math.sin(f.ang) < 0 ? 1 : 0
@@ -845,6 +1349,12 @@
         if (px < 0.15) stroke(r.crest, col.ridge, 0.046);
         if (px < 0.065) fill(r.finials, col.ridge);
       };
+      for (let i = 1; i <= g.pairs; i++) for (const sign of [-1,1]) {
+        ctx.save();
+        ctx.translate(0, sign * i * g.pitch);
+        roof(g.sideRoof);
+        ctx.restore();
+      }
       roof(g.roof);
       if (g.upper && px < 0.18) roof(g.upper);
       ctx.restore();
@@ -868,10 +1378,177 @@
     const f = (v) => Math.max(0, Math.min(255, Math.round(k >= 1 ? v + (255 - v) * (k - 1) : v * k)));
     return `rgb(${f(r)},${f(g)},${f(b)})`;
   }
+  // District art is assembled once, in the same road-inset parcels used by the
+  // housing pass. Keeping it in world coordinates also keeps detail at overview zoom.
+  function drawUrbanAqueduct(c,a){
+    const stroke=(p,color,w)=>{c.beginPath();c.moveTo(p[0],p[1]);c.lineTo(p[2],p[3]);c.strokeStyle=color;c.lineWidth=w;c.stroke();};
+    c.save();c.lineCap="round";
+    for(const p of a.feed){stroke(p,"#ab9675",4.8);stroke(p,"#659ba4",2.5);}
+    for(const {line:p,arc,pier} of a.spans){
+      const dx=p[2]-p[0],dy=p[3]-p[1],len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len;
+      if(arc){const s=ny<0?-1:1;
+        stroke([p[0]+nx*s*5,p[1]+ny*s*5,p[2]+nx*s*5,p[3]+ny*s*5],"rgba(91,71,46,.29)",7);
+        c.beginPath();c.moveTo(p[0]+nx*s*9,p[1]+ny*s*9);
+        c.quadraticCurveTo((p[0]+p[2])/2-nx*s*7,(p[1]+p[3])/2-ny*s*7,p[2]+nx*s*9,p[3]+ny*s*9);
+        c.strokeStyle="#a78b67";c.lineWidth=3.2;c.stroke();
+        if(pier)stroke([p[0],p[1],p[0]+nx*s*10,p[1]+ny*s*10],"#c6af85",5.2);
+      }
+      stroke(p,"#7e6d56",8);stroke(p,"#e9d9b4",6.4);stroke(p,"#769c9e",2.8);
+    }
+    const [x,y]=a.src;
+    c.fillStyle="#decdab";c.strokeStyle="#927c5d";c.lineWidth=2;c.beginPath();c.ellipse(x,y,16,12,0,0,Math.PI*2);c.fill();c.stroke();
+    c.fillStyle="#78a6a7";c.beginPath();c.ellipse(x,y,11.5,7.5,0,0,Math.PI*2);c.fill();
+    if(a.lift>1){
+      c.beginPath();c.arc(x-12,y,6,0,Math.PI*2);c.strokeStyle='#986b46';c.lineWidth=1.8;c.stroke();
+      for(let i=0;i<4;i++){const u=6*Math.cos(i*Math.PI/4),v=6*Math.sin(i*Math.PI/4);stroke([x-12-u,y-v,x-12+u,y+v],'#8d6545',1);}
+    }
+    c.restore();
+  }
+  function drawCivicAssembly(c,b,px) {
+    const f=b.courtFrame, parts=b.civicAssembly;
+    const options={px,culture:parts.culture,mat:parts.mat,seed:b.id+1};
+    const kit=self.TownPrefabKit.createKit(c,{...options,state:b.remains?.state});
+    const plot=new Path2D();
+    polyPath(plot,b.poly);
+    c.save();
+    const planted=b.remains || b.wonderQuarter==="old-garden" || ["camp","grove","veranda","water","hearth"].includes(parts.layout);
+    c.fillStyle=b.wonderQuarter==="rail-station"?"#cabb9f":planted?"#a5b47e":"#dfd2b3";
+    c.fill(plot);
+    c.lineWidth=1.2;c.strokeStyle="#8e8065";c.stroke(plot);
+    kit.pushFrame(f.x,f.y,f.angle);
+    kit.assemble(parts.ops);
+    kit.popFrame();
+    kit.flush();
+    if(parts.kept.length){
+      const intact=self.TownPrefabKit.createKit(c,options);
+      intact.pushFrame(f.x,f.y,f.angle);
+      intact.assemble(parts.kept);
+      intact.popFrame();
+      intact.flush();
+    }
+    c.restore();
+  }
+
+  function drawStationTracks(c,st,s) {
+    c.save();c.lineJoin="round";c.lineCap="butt";
+    if(st.bridges.length){
+      const deck=new Path2D();
+      for(const [x,y,u,v] of st.bridges){deck.moveTo(x,y);deck.lineTo(u,v);}
+      c.lineCap="round";
+      for(const [ink,width] of [["#524b41",9.2],["#e3d5b5",7.9],["#786554",6.2]]){
+        c.strokeStyle=ink;c.lineWidth=width;c.stroke(deck);
+      }
+      c.lineCap="butt";
+    }
+    const lines=new Path2D(), rails=new Path2D();
+    for(const points of st.tracks) {
+      lines.moveTo(...points[0]);
+      for(const p of points.slice(1))lines.lineTo(...p);
+      for(const side of [-.87,.87])for(let i=0;i<points.length;i++){
+        const a=points[Math.max(0,i-1)],b=points[Math.min(i+1,points.length-1)];
+        const dx=b[0]-a[0],dy=b[1]-a[1],u=side/Math.hypot(dx,dy);
+        const x=points[i][0]-u*dy,y=points[i][1]+u*dx;
+        if(i===0)rails.moveTo(x,y);else rails.lineTo(x,y);
+      }
+    }
+    c.strokeStyle="#a2957d";c.lineWidth=4.6;c.stroke(lines);
+    if(s>.32){c.strokeStyle="#564938";c.lineWidth=3.45;c.setLineDash([.52,1.07]);c.stroke(lines);c.setLineDash([]);}
+    c.strokeStyle="#303739";c.lineWidth=Math.max(.59,Math.min(.92,.8/s));c.stroke(rails);
+    if(s>1.2){c.strokeStyle="#e6e2cb";c.lineWidth=.22;c.stroke(rails);}
+    // 尽端的短机走线越过道岔，留出换向空间。
+    if(!st.through) {
+      c.translate(st.x,st.y);c.rotate(st.angle);
+      c.fillStyle="#613b2d";c.fillRect(-77,-2.2,1.4,4.4);
+      c.fillStyle="#efe6ce";c.fillRect(-76.7,-1,.8,2);
+    }
+    c.restore();
+  }
   function polyPath(p, a, off = 0, len = a.length) {
     p.moveTo(a[off], a[off + 1]);
     for (let i = off + 2; i < off + len; i += 2) p.lineTo(a[i], a[i + 1]);
     p.closePath();
+  }
+  function remnantPaths(site) {
+    const paths = {};
+    for (const name of ["courts", "plots", "foundations", "roofs", "walls", "streets", "lanes"])
+      paths[name] = new Path2D();
+    for (const p of site.plots) polyPath(p.civic ? paths.courts : paths.plots, p.poly);
+    for (const key of ["foundations", "roofs"])
+      for (let i = 0; i < site[key].length; i += 8) polyPath(paths[key], site[key], i, 8);
+    const w = site.walls;
+    for (let i = 0; i < w.length; i += 4) {
+      paths.walls.moveTo(w[i], w[i + 1]);
+      paths.walls.lineTo(w[i + 2], w[i + 3]);
+    }
+    for (const road of site.lanes) {
+      const p = road.cls === 0 ? paths.streets : paths.lanes;
+      p.moveTo(road.pts[0], road.pts[1]);
+      for (let i = 2; i < road.pts.length; i += 2) p.lineTo(road.pts[i], road.pts[i + 1]);
+    }
+    return paths;
+  }
+  function drawRemnants(c, paths, site, px) {
+    const { decay } = site;
+    const stroke = (p, color, width) => {
+      c.strokeStyle = color;
+      c.lineWidth = width;
+      c.stroke(p);
+    };
+    c.save();
+    c.lineCap = "butt";
+    c.globalAlpha = .77 - .5 * decay;
+    c.fillStyle = "#baaa81";
+    c.fill(paths.plots);
+    c.fillStyle = "#d3bd8f";
+    c.fill(paths.courts);
+    stroke(paths.streets, "#efdfba", 9);
+    stroke(paths.lanes, "#e3ceaa", 4);
+    c.globalAlpha = .91 - .35 * decay;
+    stroke(paths.courts, "#837053", 2.4);
+    c.fillStyle = "#a89979";
+    c.fill(paths.foundations);
+    c.setLineDash([13 - decay * 10, 1 + decay * 4]);
+    stroke(paths.foundations, "#615646", Math.max(px * .76, 1.6));
+    stroke(paths.foundations, "#e6d2a7", .75);
+    c.setLineDash([]);
+    c.fillStyle = "#9a6952";
+    c.fill(paths.roofs);
+    stroke(paths.roofs, "#5e4433", 1);
+    c.globalAlpha = .95;
+    const width = Math.max(4, site.width || 0);
+    stroke(paths.walls, "#564c3b", width + 2);
+    stroke(paths.walls, "#bca57c", width);
+    c.setLineDash([3.4, .65]);
+    stroke(paths.walls, "#e1cba0", width * .48);
+    c.restore();
+  }
+  function drawHeritageGrounds(c, sk, record, px) {
+    const plan = sk.sitePlan;
+    const [fx, fy] = plan.front || [0, 1];
+    const kit = self.TownPrefabKit.createKit(c, { culture: sk.axes.culture, mat: "stone", seed: sk.params.seed, px });
+    kit.pushFrame(plan.cx, plan.cy, Math.atan2(-fx, fy));
+    const tomb = record.kind === "mausoleum";
+    kit.road([0, 0, 0, 78], 6, "paved", false);
+    if (tomb) {
+      kit.terrace(-36, -66, 72, 72, { steps: 5, h: 8 });
+      kit.dome(0, -30, 23, { h: 16, ribs: 10 });
+      kit.terrace(-24, 8, 48, 22, { steps: 2, h: 2 });
+      kit.hall(-19, 11, 38, 15, { h: 9, doubleEave: true });
+      kit.hall(-10, 68, 20, 10, { h: 6 });
+    } else {
+      kit.terrace(-16, -23, 32, 32, { steps: 3, h: 3 });
+      kit.terrace(-6, -13, 12, 12, { steps: 2, h: 4 });
+      kit.monolith(0, -7, 3, 14, "stone");
+    }
+    for (const side of [-1, 1]) {
+      if (tomb) kit.hall(side * 31 - 5, 30, 10, 30, { h: 5 });
+      for (let i = 0; i < 5; i++) {
+        kit.terrace(side * 9 - 1.4, 32 + i * 7, 2.8, 2.8, { h: 3 });
+        kit.treeRaw(side * 17, 34 + i * 8, 3.2);
+      }
+    }
+    kit.popFrame();
+    kit.flush();
   }
   var DBG = typeof location !== "undefined" && location.search ? new URLSearchParams(location.search).get("dbg") || "" : "";
   var TownRenderer = class {
@@ -892,6 +1569,10 @@
     labelNames = {};
     cityName = "";
     labelHits = [];
+    wonderInput = null;
+    underground = false;
+    focusWonderId = null;
+    focusAt = 0;
     labelAt(x, y) {
       let best = null, area = Infinity;
       for (const h of this.labelHits) {
@@ -907,18 +1588,19 @@
       }
       return best;
     }
-    constructor(canvas2) {
+    constructor(canvas2, alpha = false) {
       this.canvas = canvas2;
-      this.ctx = canvas2.getContext("2d", { alpha: false });
+      this.ctx = canvas2.getContext("2d", { alpha });
     }
     setSkeleton(sk) {
       this.sk = sk;
+      this.hollow=sk.treeGates ? self.HollowCity.plan(sk,this.wonderInput) : null;
       this.blocks.clear();
       this.bgrid = new Grid(160);
       this.culture = (sk.params && sk.params.axes || sk.axes).culture;
       this.palette = sk.params && Array.isArray(sk.params.palette) && sk.params.palette.length >= 6 ? sk.params.palette.slice(0, 6) : null;
       this.wood = (sk.params && sk.params.axes || sk.axes).material === "wood";
-      this.fortInk = fortMaterialInk(sk.city?.palisade ? "log" : sk.axes.material, this.culture);
+      this.fortInk = (sk.params && sk.params.wonderWallInk) || fortMaterialInk(sk.city?.palisade ? "log" : sk.axes.material, this.culture);
       const im = sk.terrainImage, cv = document.createElement("canvas");
       cv.width = im.w;
       cv.height = im.h;
@@ -941,7 +1623,7 @@
         else polyPath(P2.water, w.pts);
       }
       P2.river = new Path2D();
-      for (const r of sk.rivers) ribbon(P2.river, r);
+      if (!sk.siteGeo) for (const r of sk.rivers) ribbon(P2.river, r);
       P2.openWater = null;
       for (const w of sk.water) if (w.kind === 1 || w.kind === 2) polyPath(P2.openWater ??= new Path2D(), w.pts);
       P2.shore = [];
@@ -995,7 +1677,10 @@
       }
       this.groundArt = landscapeArt(sk.landscape);
       const crops = this.culture === "east" ? FIELD_EAST : this.culture === "mideast" ? FIELD_MID : FIELD;
-      this.fieldPal = cropColors(crops, sk.landscape);
+      const fallow=sk.siteGeo?.fieldDistrict && ["ruin","abandoned","breach"].includes(sk.siteGeo.fieldDistrict.state);
+      this.fieldPal = cropColors(fallow ? ["#b4aa80","#a59d72","#b7ad81","#989773","#afa481","#b0a883"] : crops, sk.landscape);
+      if (sk.siteGeo?.fieldDistrict?.terrace && !fallow)
+        this.fieldPal=["#a3b06a","#c1b774","#96a460","#b3b774","#b6a86a","#90aa92"];
       P2.rural = ruralPaths(sk);
       P2.creeks = [new Path2D(), new Path2D(), new Path2D()];
       P2.creekW = creekWidths;
@@ -1025,7 +1710,9 @@
         const tip = creekTip.get(ci);
         if (!tip || cr.length < 3) return;
         const n = cr.length, w = creekWidths[creekBand(cr[n - 1])];
-        mouthDiscs.push([tip[0], tip[1], w + 2.5, w * 2 + 5, cr[n - 3], cr[n - 2]]);
+        // tip 是为防止断缝而伸到水下的点，浪线应在实际入水处让开。
+        const x=cr[n-3], y=cr[n-2];
+        mouthDiscs.push([x,y,w + 2.5,w * 2 + 5,x,y]);
       });
       for (const m of sk.fort?.moats || []) if (m.water && m.closed === false && m.pts.length >= 4) {
         const q = m.pts, n = q.length, [ax, ay] = backFrom(q[0], q[1], q[2], q[3], m.w * 0.6), [bx, by] = backFrom(q[n - 2], q[n - 1], q[n - 4], q[n - 3], m.w * 0.6);
@@ -1058,7 +1745,8 @@
             return m.closed !== false && !!segX(ax2, ay2, bx2, by2, pts.at(-2), pts.at(-1), pts[0], pts[1]);
           });
           const form = bridgeForm(r, bridgeStone, !!moat, r.approachElevation);
-          const reverse = form === "ramp" && r.approachElevation[0] > r.approachElevation[1];
+      const shortSpan = !moat && span <= Math.max(38, r.w * 2.6);
+      const reverse = form === "ramp" && r.approachElevation[0] > r.approachElevation[1];
           const heading = Math.atan2(by2 - ay2, bx2 - ax2), ux = (bx2 - ax2) / span, uy = (by2 - ay2) / span;
           const heads = bridgePieces(form, r.w, span).filter(([end2]) => r.abutments[reverse ? 1 - end2 : end2]).map(([end2, advance, halfWidth, depth]) => {
             const where = reverse ? 1 - end2 : end2, d = advance * depth * (reverse ? -1 : 1);
@@ -1069,20 +1757,26 @@
             const x = r.pts[end2 * 2], y = r.pts[end2 * 2 + 1], key = x + "/" + y;
             if (!bridgeJoints.has(key) || bridgeJoints.get(key).w < r.w) bridgeJoints.set(key, { x, y, w: r.w });
           }
-          P2.bridges.push({ ...r, heading, heads });
+      P2.bridges.push({ ...r, heading, heads, span, shortSpan });
           continue;
         }
-        const [ax, ay, bx, by] = r.pts, [start, end] = r.widths || [r.w, r.w];
-        const count = Math.max(1, Math.ceil(Math.abs(end - start) / 0.4));
-        for (let i = 0; i < count; i++) {
-          const t = i / count, u = (i + 1) / count;
-          const w = Math.round((start + (end - start) * (t + u) / 2) * 4) / 4;
-          const rural = r.cls === 0 && w < sk.params.wArterial * 0.7;
-          const key = r.cls + "/" + w;
-          if (!roadBands.has(key)) roadBands.set(key, { cls: r.cls, w, rural, path: new Path2D() });
-          const path = roadBands.get(key).path;
-          path.moveTo(ax + (bx - ax) * t, ay + (by - ay) * t);
-          path.lineTo(ax + (bx - ax) * u, ay + (by - ay) * u);
+        const [start, end] = r.widths || [r.w, r.w];
+        const segCount = Math.max(1, (r.pts.length >> 1) - 1);
+        for (let seg = 0; seg < segCount; seg++) {
+          const ax = r.pts[seg * 2], ay = r.pts[seg * 2 + 1], bx = r.pts[seg * 2 + 2], by = r.pts[seg * 2 + 3];
+          const s0 = start + (end - start) * (seg / segCount);
+          const s1 = start + (end - start) * ((seg + 1) / segCount);
+          const count = Math.max(1, Math.ceil(Math.abs(s1 - s0) / 0.4));
+          for (let i = 0; i < count; i++) {
+            const t = i / count, u = (i + 1) / count;
+            const w = Math.round((s0 + (s1 - s0) * (t + u) / 2) * 4) / 4;
+            const rural = r.cls === 0 && w < sk.params.wArterial * 0.7;
+            const key = r.cls + "/" + w + (r.marketStreet ? "/market" : "");
+            if (!roadBands.has(key)) roadBands.set(key, { cls: r.cls, w, rural, market:r.marketStreet, path: new Path2D() });
+            const path = roadBands.get(key).path;
+            path.moveTo(ax + (bx - ax) * t, ay + (by - ay) * t);
+            path.lineTo(ax + (bx - ax) * u, ay + (by - ay) * u);
+          }
         }
       }
       P2.bridgeJoints = [...bridgeJoints.values()];
@@ -1107,7 +1801,52 @@
         if (b.landmarkDetail) this.addDetail(b.landmarkDetail);
         this.bgrid.insertBox(b.id, b.bbox[0], b.bbox[1], b.bbox[2], b.bbox[3]);
       }
+      P2.skyTerrace=null;
+      if(sk.params.wonderCityForm==="city-floating"){
+        const loops=(sk.fort?.walls||[]).filter(w=>w.closed && w.pts.length>5);
+        const area=w=>{let sum=0,p=w.pts;for(let i=0,j=p.length-2;i<p.length;j=i,i+=2)sum+=p[j]*p[i+1]-p[i]*p[j+1];return Math.abs(sum);};
+        let ring=loops.sort((a,b)=>area(b)-area(a))[0]?.pts;
+        if (sk.params.skyIsland) {
+          // 无墙浮岛按各方向最外侧街坊的支撑线求交，给街道和屋檐留出崖边余量。
+          const [cx,cy]=sk.center, steps=48, da=2*Math.PI/steps;
+          const support=[];
+          for (let i=0;i<steps;i++) {
+            const x=Math.cos(i*da), y=Math.sin(i*da);
+            let extent=sk.sitePlan.radius*.68;
+            for (const b of sk.blocks) {
+              const box=b.bbox;
+              extent=Math.max(extent,(box[x>0?2:0]-cx)*x+(box[y>0?3:1]-cy)*y);
+            }
+            support.push(extent+Math.max(18,sk.sitePlan.radius*.045));
+          }
+          ring=[];
+          for (let i=0;i<steps;i++) {
+            const x=Math.cos(i*da),y=Math.sin(i*da),r=support[i];
+            const t=(support[(i+1)%steps]-r*Math.cos(da))/Math.sin(da);
+            ring.push(cx+r*x-t*y,cy+r*y+t*x);
+          }
+        }
+        if(ring){
+          const rim=new Path2D();polyPath(rim,ring);
+          const lift=Math.min(160,Math.max(38,sk.sitePlan.radius*.12)), faces=[];
+          const core=sk.center;
+          for(let i=0,j=ring.length-2;i<ring.length;j=i,i+=2){
+            const ax=ring[j],ay=ring[j+1],bx=ring[i],by=ring[i+1];
+            const lower=(x,y)=>[core[0]+(x-core[0])*.95+lift*.25,core[1]+(y-core[1])*.95+lift*(.82+.20*Math.sin(x*.024+y*.019))];
+            const a=lower(ax,ay),b=lower(bx,by),q=new Path2D();q.moveTo(ax,ay);q.lineTo(bx,by);q.lineTo(...b);q.lineTo(...a);q.closePath();
+            faces.push({q,color:Math.sin(Math.atan2(by-ay,bx-ax)-.58)>.14?'#85938c':'#a8afa0'});
+          }
+          // Only the lower cliff is exposed. Keep the town streets above the cliff face.
+          const outside=new Path2D(P2.mapFrame);outside.addPath(rim);
+          P2.skyTerrace={rim,outside,faces,lift};
+        }
+      }
+      P2.crags = sk.hachures && Object.fromEntries(Object.entries(sk.hachures).map(([key,pts])=>{
+        const path=new Path2D();for(let i=0;i<pts.length;i+=6){path.moveTo(pts[i],pts[i+1]);path.lineTo(pts[i+2],pts[i+3]);path.lineTo(pts[i+4],pts[i+5]);}return [key,path];
+      }));
+      P2.wonderQuarters = sk.blocks.filter(b=>b.civicAssembly);
       P2.mass = this.massPaths(sk);
+      if (sk.remnants) P2.remnants = remnantPaths(sk.remnants);
       P2.fort = this.fortPaths(sk);
     }
     /** 城防：城墙、塔楼、门楼、瓮城、护城河、鼓楼、城堡 */
@@ -1132,13 +1871,17 @@
           for (let i = 2; i < w.pts.length; i += 2) {
             const ax = w.pts[i-2], ay = w.pts[i-1], x = w.pts[i], y = w.pts[i+1];
             const dx = x-ax, dy = y-ay, length = Math.hypot(dx,dy);
+            if (!length) continue;
             const openings = w.openings.filter(g => g.edge === i/2-1)
               .map(g => ({at: ((g.x-ax)*dx+(g.y-ay)*dy)/length, half:g.width/2}))
               .sort((a,b) => a.at-b.at);
+            let cut = 0;
             for(const g of openings) {
               const left=Math.max(0,g.at-g.half)/length, right=Math.min(length,g.at+g.half)/length;
-              visible.lineTo(ax+dx*left,ay+dy*left);
+              if (right <= cut) continue;
+              if (left > cut) visible.lineTo(ax+dx*left,ay+dy*left);
               visible.moveTo(ax+dx*right,ay+dy*right);
+              cut = right;
             }
             visible.lineTo(x,y);
           }
@@ -1159,13 +1902,36 @@
         path.lineTo(x - ux * hu + vx * hv, y - uy * hu + vy * hv);
         path.closePath();
       };
+      // 墙台的边界仍取实测占地。近看时方台加四坡顶，圆台加一圈女墙和内坪。
+      out.towerCaps = new Path2D();
+      out.towerHips = new Path2D();
+      out.towerRings = new Path2D();
+      out.turrets = new Path2D();
+      out.ward = sk.city?.kind==="fort" || sk.city?.kind==="pass";
       const T = F.towers;
       for (let i = 0; i < T.length; i += 5) {
         const x = T[i], y = T[i + 1], r = T[i + 2] * 0.62;
-        if (T[i + 3] === 1) rect(out.towers, x, y, r, r, T[i + 4]);
-        else {
+        if (T[i + 3] === 1) {
+          const ang = T[i + 4], a = r * .78;
+          rect(out.towers, x, y, r, r, ang);
+          rect(out.towerCaps, x, y, a, a, ang);
+          for (const s of [-1,1]) {
+            const dx = a * (Math.cos(ang) - s * Math.sin(ang)), dy = a * (Math.sin(ang) + s * Math.cos(ang));
+            out.towerHips.moveTo(x-dx, y-dy);
+            out.towerHips.lineTo(x+dx, y+dy);
+          }
+        } else {
           out.towerRound.moveTo(x + r, y);
           out.towerRound.arc(x, y, r, 0, 6.2832);
+          out.towerRings.moveTo(x + r * .64, y);
+          out.towerRings.arc(x, y, r * .64, 0, 2 * Math.PI);
+          if(out.ward) {
+            const count=Math.max(7,Math.min(18,Math.round(r*2)));
+            for(let j=0;j<count;j++){
+              const a=j*2*Math.PI/count;
+              rect(out.turrets,x+.82*r*Math.cos(a),y+.82*r*Math.sin(a),r*.126,r*1.62/count,a);
+            }
+          }
         }
       }
       out.wallSteps = new Path2D();
@@ -1191,15 +1957,7 @@
           rect(out.wallSteps, f.x - ux * s * 0.17, f.y - uy * s * 0.17, s * 0.18, s * 0.48, f.ang);
           rect(out.wallSteps, f.x + ux * s * 0.17, f.y + uy * s * 0.17, s * 0.18, s * 0.36, f.ang);
         } else if (f.kind === "barbican") {
-          const a = f.ang, ux = Math.cos(a), uy = Math.sin(a), h = f.s / 2;
-          const halfOpening = (f.passageWidth ?? f.s * 0.38) / 2;
-          const wing = Math.max(h, halfOpening + 3.5);
-          for (const side of [-1, 1]) {
-            const v = side * wing, jamb = side * (halfOpening + 1.1);
-            out.barb.moveTo(f.x - ux * h * 0.9 - uy * v, f.y - uy * h * 0.9 + ux * v);
-            out.barb.lineTo(f.x + ux * h * 0.6 - uy * v, f.y + uy * h * 0.6 + ux * v);
-            out.barb.lineTo(f.x + ux * h * 0.6 - uy * jamb, f.y + uy * h * 0.6 + ux * jamb);
-          }
+          for (const wing of f.cheeks) out.barb.addPath(line2(wing, false));
         } else if (f.kind === "drumtower") {
           rect(out.drum, f.x, f.y, f.s / 2, f.s / 2, f.ang);
           const a = f.ang, ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux, h = f.s / 2;
@@ -1267,8 +2025,8 @@
       const b = sk.blocks[d.id];
       if (!b) return;
       const pal = this.palette || PAL[this.culture][this.wood ? "wood" : "stone"];
-      const B = { d, bareCourt: b.bareCourt, bbox: b.bbox, shadow: new Path2D(), roofs: /* @__PURE__ */ new Map(), outline: new Path2D(), flat: new Path2D(), parapet: new Path2D(), domes: [], lots: new Path2D(), yards: /* @__PURE__ */ new Map(), walls: new Path2D(), trees: new Path2D(), treeShadow: new Path2D(), lanes: new Path2D(), laneW: 3, stalls: new Path2D(), doors: new Path2D(), posts: new Path2D(), ridges: new Path2D(), texture: new Path2D(), eaves: new Path2D(), plaza: null, civic: null, parts: d.partBld.length };
-      if (d.civicSurfaces) B.civicArt = TownCivicArt.build(d, ROOF);
+      const B = { d, bareCourt: b.bareCourt, bbox: b.bbox, shadow: new Path2D(), roofs: /* @__PURE__ */ new Map(), outline: new Path2D(), flat: new Path2D(), parapet: new Path2D(), domes: [], lots: new Path2D(), yards: /* @__PURE__ */ new Map(), walls: new Path2D(), trees: new Path2D(), treeShadow: new Path2D(), lanes: new Map(), stalls: new Path2D(), doors: new Path2D(), posts: new Path2D(), ridges: new Path2D(), texture: new Path2D(), eaves: new Path2D(), plaza: null, civic: null, parts: d.partBld.length };
+      if (d.civicSurfaces) B.civicArt = TownCivicArt.build(d, ROOF, b.stronghold || b.fortCourt);
       const roof = (color, k) => {
         const key = color + "|" + k.toFixed(2);
         let p = B.roofs.get(key);
@@ -1467,9 +2225,15 @@
         B.walls.moveTo(d.walls[i], d.walls[i + 1]);
         B.walls.lineTo(d.walls[i + 2], d.walls[i + 3]);
       }
+      let shopIndex = 0;
       for (let i = 0; i < d.doors.length; i += 4) {
         const x = d.doors[i], y = d.doors[i + 1], a = d.doors[i + 2], w = d.doors[i + 3], ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux;
         polyPath(B.doors, [x - ux * w / 2, y - uy * w / 2, x + ux * w / 2, y + uy * w / 2, x + ux * w / 2 + vx * 0.7, y + uy * w / 2 + vy * 0.7, x - ux * w / 2 + vx * 0.7, y - uy * w / 2 + vy * 0.7]);
+        if (d.shopDoors?.[shopIndex] === i) {
+          shopIndex++;
+          const at=(u,v)=>[x+ux*u+vx*v,y+uy*u+vy*v], span=w*.61;
+          polyPath(B.awnings ||= new Path2D(), [...at(-span,.55),...at(span,.55),...at(span,1.85),...at(-span,1.85)]);
+        }
       }
       for (let i = 0; i < d.trees.length; i += 3) {
         const x = d.trees[i], y = d.trees[i + 1], r = d.trees[i + 2];
@@ -1478,9 +2242,11 @@
         B.treeShadow.arc(x + r * 0.5, y + r * 0.5, r, 0, 6.2832);
       }
       for (let i = 0; i < d.lanes.length; i += 5) {
-        B.lanes.moveTo(d.lanes[i], d.lanes[i + 1]);
-        B.lanes.lineTo(d.lanes[i + 2], d.lanes[i + 3]);
-        B.laneW = d.lanes[i + 4];
+        const width=Math.round(d.lanes[i+4]*10)/10;
+        if(!B.lanes.has(width)) B.lanes.set(width,new Path2D());
+        const line=B.lanes.get(width);
+        line.moveTo(d.lanes[i],d.lanes[i+1]);
+        line.lineTo(d.lanes[i+2],d.lanes[i+3]);
       }
       for (let i = 0; i < d.stalls.length; i += 8) polyPath(B.stalls, d.stalls, i, 8);
       this.blocks.set(d.id, B);
@@ -1490,20 +2256,199 @@
       this.bgrid.query(cam2.cx - hw, cam2.cy - hh, cam2.cx + hw, cam2.cy + hh, out, null, 0);
       return [...new Set(out)];
     }
+    setRegion(r) {
+      const R=r.half, H=this.sk?.half || 0;
+      if(!this.sk)this.fieldPal=FIELD;
+      this.region=r;
+      r.rural=ruralPaths({fields:r.fields,terrainImage:{buttress:r.buttress},trees:[],furrows:[],hedges:[],wetlands:[]});
+      r.pattern=this.ctx.createPattern(r.crowns,'repeat');
+      r.pattern.setTransform(new DOMMatrix().scale(2));
+      r.river=new Path2D();
+      for(const line of r.rivers) ribbon(r.river,line.flatMap(p=>[p.x,p.y,p.w]));
+      r.coast=new Path2D();
+      for(const line of r.coastlines) {
+        r.coast.moveTo(line[0],line[1]);
+        for(let i=2;i<line.length;i+=2)r.coast.lineTo(line[i],line[i+1]);
+      }
+      const proto=this.wonderInput?.naturalSite?.proto;
+      r.rockField=proto==="magic-rift" || proto==="magic-ember";
+      r.throughRoads=r.rockField && !this.sk?.roads.length;
+      r.tracks=new Map();
+      for(const line of r.roads) {
+        if(line.length<2)continue;
+        const {x,y,w}=line[0];
+        if(!r.tracks.has(w))r.tracks.set(w,new Path2D());
+        const path=r.tracks.get(w);
+        path.moveTo(x,y);
+        for(const p of line)path.lineTo(p.x,p.y);
+      }
+      r.access=new Path2D();
+      for(const line of r.paths){
+        r.access.moveTo(line[0].x,line[0].y);
+        for(let i=1;i<line.length;i++)r.access.lineTo(line[i].x,line[i].y);
+      }
+      r.outside=new Path2D();
+      r.outside.rect(-R,-R,2*R,2*R);
+      const B=H*.995;
+      r.outside.rect(-B,-B,2*B,2*B);
+      r.ground=document.createElement('canvas');
+    }
+    composeRegion(ctx,cam,px) {
+      const r=this.region, H=this.sk.half, cv=this.canvas;
+      const k=cam.s*cam.dpr;
+      const land=r.ground;
+      if(land.width!==cv.width)land.width=cv.width;
+      if(land.height!==cv.height)land.height=cv.height;
+      const c=land.getContext("2d");
+      c.clearRect(0,0,cv.width,cv.height);
+      c.save();
+      c.setTransform(k,0,0,k,cam.dpr*(cam.w/2-cam.cx*cam.s),cam.dpr*(cam.h/2-cam.cy*cam.s));
+      this.drawRegion(c,cam,px);
+      c.restore();
+      ctx.save();
+      ctx.setTransform(k,0,0,k,cam.dpr*(cam.w/2-cam.cx*cam.s),cam.dpr*(cam.h/2-cam.cy*cam.s));
+      ctx.globalCompositeOperation='destination-in';
+      ctx.drawImage(r.detail,-H,-H,2*H,2*H);
+      ctx.setTransform(1,0,0,1,0,0);
+      ctx.globalCompositeOperation='destination-over';
+      ctx.drawImage(land,0,0);
+      ctx.restore();
+    }
+    drawRegion(c,cam,px) {
+      const r=this.region, R=r.half;
+      c.save();
+      c.drawImage(r.density,-R,-R,2*R,2*R);
+      c.globalCompositeOperation='source-in';
+      c.fillStyle=r.pattern;
+      c.fillRect(-R,-R,2*R,2*R);
+      c.globalCompositeOperation='destination-over';
+      if(r.texture && r.texture.cam.s<=cam.s*1.5) {
+        const {image,cam:t}=r.texture;
+        const w=t.w/t.s, h=t.h/t.s;
+        if(2*Math.abs(t.cx-cam.cx)+cam.w/cam.s<=w && 2*Math.abs(t.cy-cam.cy)+cam.h/cam.s<=h)
+          c.drawImage(image,t.cx-w/2,t.cy-h/2,w,h);
+      }
+      c.drawImage(r.image,-R,-R,2*R,2*R);
+      c.globalCompositeOperation='source-over';
+      c.lineJoin=c.lineCap='round';
+      if(r.relief.length && cam.s>.012) {
+        const dx=cam.w/(2*cam.s),dy=cam.h/(2*cam.s);
+        c.strokeStyle="rgba(100,76,45,.32)";
+        c.lineWidth=Math.max(.8,px*.73);
+        c.globalAlpha=Math.min(1,(cam.s-.012)/.03);
+        for(const tile of r.relief) {
+          const {x,y,size}=tile;
+          if(x>cam.cx+dx || y>cam.cy+dy || x+size<cam.cx-dx || y+size<cam.cy-dy)continue;
+          if(!tile.path) {
+            const path=tile.path=new Path2D(), pts=tile.points;
+            for(let i=0;i<pts.length;) {
+              if(pts[i]===-1) {i++;path.moveTo(x+pts[i++],y+pts[i++]);}
+              else path.lineTo(x+pts[i++],y+pts[i++]);
+            }
+            delete tile.points;
+          }
+          c.stroke(tile.path);
+        }
+        c.globalAlpha=1;
+      }
+      const tiles=visibleRuralPaths(r.rural,cam);
+      if(r.buttress) {
+        drawButtress(c,tiles,px,cam);
+        drawStem(c,tiles,px,cam,"shade");
+      }
+      this.fieldPal.forEach((col,i)=>{
+        c.fillStyle=col;
+        for(const tile of tiles)if(tile.fields[i])c.fill(tile.fields[i]);
+      });
+      if(cam.s>.12) {
+        c.strokeStyle=this.culture==="east"?"rgba(214,206,160,.55)":"rgba(196,186,130,.5)";
+        c.lineWidth=Math.max(.5*px,this.culture==="east"?.9:.7);
+        for(const tile of tiles)for(const field of tile.fields)if(field)c.stroke(field);
+      }
+      c.save();
+      c.strokeStyle='rgba(255,248,218,.86)';
+      c.lineWidth=Math.max(4,px*1.35); c.stroke(r.coast);
+      if(this.sk) {
+        c.clip(this.P.mapFrame);
+        for(const outline of [true,false])for(const road of this.P.roadBands) {
+          c.lineWidth=Math.max(road.w,(road.cls===0?2:1.2)*px)+(outline?.8*px:0);
+          c.strokeStyle=outline?'rgba(150,128,90,.68)':road.rural?'#e2d3ae':'#efe4c8';
+          c.stroke(road.path);
+        }
+        // 内外两层都先画溪流，再填干流。两层混合时不能让水下延长段透出来。
+        c.fillStyle=c.strokeStyle='#6795ab';
+        this.P.creeks.forEach((path,i)=>{
+          c.lineWidth=Math.max(this.P.creekW[i],.9*px);
+          c.stroke(path);
+        });
+        if(!this.P.openWater || this.sk.siteGeo?.dam)c.fill(this.P.water);
+        c.fill(this.P.river);
+        if(this.P.ponds)c.fill(this.P.ponds);
+      }
+      c.restore();
+      // 没有独立街道的断层和熔岩台地沿用原路。只裁水系，不能在地貌边框处截路。
+      if(!r.throughRoads)c.clip(r.outside,'evenodd');
+      // 支路连续描边，避免逐段圆帽在弯道出现白点。
+      const service=!!this.sk?.siteGeo?.dam;
+      const width=Math.max(service ? 4 : 3.5,px*(service ? 1.25 : 1.72));
+      c.strokeStyle='rgba(150,128,90,.58)';c.lineWidth=width+.8*px;c.stroke(r.access);
+      c.strokeStyle=service ? '#e4d6b3' : '#eadfbe';c.lineWidth=width;c.stroke(r.access);
+      for(const line of r.streams) {
+        c.strokeStyle='#537d93';
+        for(let i=1;i<line.length;i++) {
+          const a=line[i-1],b=line[i],f=i/line.length;
+          // 溪谷往高处收窄。泉水与坡地相接，避免每个源头都是相同的水塘符号。
+          const flow=Math.min(1,(1-f)*3.2);
+          c.globalAlpha=flow;
+          c.lineWidth=Math.max(a.w,px*.95*(1-f*.34))*(.3+.7*flow);
+          c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);c.stroke();
+        }
+        c.globalAlpha=1;
+      }
+      for(const p of r.springs) {
+        c.save();c.translate(p.x,p.y);c.rotate(p.angle);
+        const damp=c.createRadialGradient(0,0,0,0,0,150);
+        damp.addColorStop(0,"rgba(78,117,68,.28)");damp.addColorStop(1,"rgba(110,134,70,0)");
+        c.scale(1,.5);c.fillStyle=damp;c.fillRect(-150,-150,300,300);c.restore();
+      }
+      for(const outline of [true,false])for(const [w,path] of r.tracks) {
+        c.lineWidth=Math.max(w,(w<3?1.1:2)*px)+(outline?.8*px:0);
+        c.strokeStyle=outline?'rgba(150,128,90,.68)':w<3?'#e2d3ae':'#efe4c8';
+        c.stroke(path);
+      }
+      if(r.buttress)drawRootWalks(c,tiles,px);
+      if(r.throughRoads)c.clip(r.outside,'evenodd');
+      c.strokeStyle='rgba(212,201,159,.67)';c.lineWidth=Math.max(5,2.5*px);c.stroke(r.river);
+      c.strokeStyle='rgba(52,86,104,.50)';c.lineWidth=Math.max(1.5,1.1*px);c.stroke(r.river);
+      c.fillStyle='#6795ab';c.fill(r.river);
+      c.restore();
+      if(r.buttress)drawStem(c,tiles,px,cam,"leaves");
+      self.RegionWorks.draw(c,r,cam,px);
+    }
     draw(cam2) {
       const t0 = performance.now(), c = this.ctx, sk = this.sk, P2 = this.P, cv = this.canvas;
       c.setTransform(1, 0, 0, 1, 0, 0);
-      c.fillStyle = "#d9d3b8";
-      c.fillRect(0, 0, cv.width, cv.height);
-      if (!sk) return;
+      if(this.region || this.overlayMask)c.clearRect(0,0,cv.width,cv.height);
+      else {
+        c.fillStyle = "#d9d3b8";
+        c.fillRect(0, 0, cv.width, cv.height);
+      }
       const s = cam2.s, k = cam2.dpr * s, px = 1 / s;
       c.setTransform(k, 0, 0, k, cam2.dpr * (cam2.w / 2 - cam2.cx * s), cam2.dpr * (cam2.h / 2 - cam2.cy * s));
+      if(!sk)return this.region && this.drawRegion(c,cam2,px);
       const H = sk.half;
       c.save();
-      c.clip(P2.mapFrame);
       c.imageSmoothingEnabled = true;
+      c.clip(P2.mapFrame);
       c.imageSmoothingQuality = "high";
-      c.drawImage(this.img, -H, -H, 2 * H, 2 * H);
+      // 区域尺度的坝区共用整条河谷的地表，近看时才显出工程测图的等高线和树木。
+      const damMap=this.region && sk.siteGeo?.dam;
+      // 熔岩和断层由屏幕地纹覆盖全视野，近景只叠阴影、等高线及真实的岩石出露。
+      const rockField=this.region?.rockField;
+      const localLand=rockField ? .10 : damMap ? Math.max(0,Math.min(1,(s-.15)/.32)) :
+        this.region && this.wonderInput?.naturalSite ? Math.max(.09,Math.min(1,(s-.035)/.235)) : 1;
+      c.globalAlpha=localLand;
+      if(localLand)c.drawImage(this.img, -H, -H, 2 * H, 2 * H);
       c.lineJoin = "round";
       c.lineCap = "round";
       const far = s < 0.33, near = s >= 1, close2 = s >= 3;
@@ -1513,22 +2458,116 @@
       c.strokeStyle = "rgba(112,88,52,.45)";
       c.lineWidth = Math.max(1.1 * px, 1.4);
       c.stroke(P2.cMajor);
-      const FP = this.fieldPal || FIELD;
+      if(P2.crags){
+        c.lineWidth=Math.max(.65,px*.52);c.strokeStyle="rgba(57,65,70,.40)";c.stroke(P2.crags.ink);
+        c.strokeStyle="rgba(250,246,223,.53)";c.stroke(P2.crags.chalk);
+      }
+      c.globalAlpha=1;
+      const FP = sk.deep ? ["#705554","#776056","#665154","#836951"] : this.fieldPal || FIELD;
       const visibleRural = visibleRuralPaths(P2.rural, cam2);
+      if(sk.deep){
+        // 拉远时按当前城镇缓存一张群落图。放大后只画视窗内的高精度预制件。
+        if(s<.36){
+          if(!P2.colonyMap){
+            const m=document.createElement("canvas"),size=Math.min(2048,Math.ceil(H*.9));
+            m.width=m.height=size;
+            const g=m.getContext("2d");
+            g.setTransform(size/(2*H),0,0,size/(2*H),size/2,size/2);
+            paintColonies(g,sk.deep,P2.rural);
+            P2.colonyMap=m;
+          }
+          c.drawImage(P2.colonyMap,-H,-H,2*H,2*H);
+        }else paintColonies(c,sk.deep,visibleRural);
+      }
+      if(sk.terrainImage.buttress)drawButtress(c,visibleRural,px,cam2);
+      if (sk.terrainImage.basalt) {
+        // 熔沟的冷壳、炽热内壁和断续亮芯沿同一条实际裂谷绘制，放大后仍保留锐利边缘。
+        const stroke = (name,color,width) => {
+          c.strokeStyle=color;
+          c.lineWidth=width;
+          for(const tile of visibleRural) if(tile[name]) c.stroke(tile[name]);
+        };
+        stroke("crust","rgba(52,36,32,.68)",5.8);
+        stroke("fault","rgba(61,41,38,.8)",1.42);
+        stroke("crust","#aa4228",3.4);
+        stroke("ember","#f18439",2.13);
+        if(s>.3) {
+          stroke("ember","#ffca66",.79);
+          c.fillStyle="rgba(51,40,37,.48)";
+          for(const tile of visibleRural) if(tile.basaltShadow)c.fill(tile.basaltShadow);
+          c.fillStyle="rgba(211,156,108,.56)";
+          for(const tile of visibleRural) if(tile.basaltFacet)c.fill(tile.basaltFacet);
+        }
+      }
+      const terrace=sk.siteGeo?.fieldDistrict?.terrace;
+      if(sk.deep?.cave) {
+        c.save();
+        c.globalAlpha=.23;
+        c.lineJoin="round";
+        c.strokeStyle="#877152"; c.lineWidth=8;
+        for(const tile of visibleRural)for(const p of tile.fields)if(p)c.stroke(p);
+        c.globalAlpha=.55;
+        c.strokeStyle="#4c3831";c.lineWidth=1.65;
+        for(const tile of visibleRural)for(const p of tile.fields)if(p)c.stroke(p);
+      }
+      if(terrace) { c.save(); c.globalAlpha*=.86; }
       FP.forEach((col, i) => {
         c.fillStyle = col;
         for (const tile of visibleRural) if (tile.fields[i]) c.fill(tile.fields[i]);
       });
-      if (s > 0.3) {
+      if(terrace) c.restore();
+      if(sk.deep?.cave) {
+        c.lineCap="round";c.lineJoin="round";
+        c.lineWidth=1.5;c.strokeStyle="#af9368";
+        c.fillStyle="#ca9967";
+        c.globalAlpha=.75;
+        for(const tile of visibleRural) if(tile.lip){
+          c.stroke(tile.lip);
+          if(s>.25)c.fill(tile.clusters);
+        }
+        if(s>.56) {
+          c.fillStyle="#f6dba3";
+          for(const tile of visibleRural)if(tile.spores)c.fill(tile.spores);
+        }
+        c.restore();
+      }
+      if (s > 0.3 && !terrace) {
         c.strokeStyle = "rgba(110,100,50,.26)";
         c.lineWidth = Math.max(0.45 * px, 0.5);
         for (const tile of visibleRural) if (tile.furrow) c.stroke(tile.furrow);
       }
       c.strokeStyle = this.culture === "east" ? "rgba(214,206,160,.55)" : "rgba(196,186,130,.5)";
       c.lineWidth = Math.max(0.5 * px, this.culture === "east" ? 0.9 : 0.7);
-      if (s > 0.12) FP.forEach((_, i) => {
+      if (!sk.deep && s > 0.12) FP.forEach((_, i) => {
         for (const tile of visibleRural) if (tile.fields[i]) c.stroke(tile.fields[i]);
       });
+      if (terrace) {
+        // 顺等高带压出背光坎壁和向阳坎顶，近看能见到沿田边弯曲的种植行。
+        c.save();
+        c.lineJoin="round";
+        const edge=(dx,dy,width,color)=>{
+          c.save(); c.translate(dx,dy); c.lineWidth=width; c.strokeStyle=color;
+          for (const tile of visibleRural) for (const path of tile.fields) if (path) c.stroke(path);
+          c.restore();
+        };
+        if (s>.24) {
+          const grain=new Path2D(), wet=new Path2D();
+          for (const tile of visibleRural) tile.fields.forEach((path,i)=>(i===5?wet:grain).addPath(path));
+          for (const [path,ink] of [[grain,"rgba(77,97,40,.27)"],[wet,"rgba(218,244,232,.43)"]]) {
+            c.save(); c.clip(path); c.strokeStyle=ink; c.lineWidth=Math.max(.85,.6*px);
+            for (const tile of visibleRural) if(tile.furrow) c.stroke(tile.furrow);
+            c.strokeStyle="rgba(98,78,39,.54)"; c.lineWidth=Math.max(1.85,px*.67);
+            for(const tile of visibleRural) if(tile.bund) c.stroke(tile.bund);
+            c.strokeStyle="#d2c086"; c.lineWidth=Math.max(1.13,px*.41);
+            for(const tile of visibleRural) if(tile.bund) c.stroke(tile.bund);
+            c.restore();
+          }
+        }
+        edge(.85,1.32,Math.max(2.4,.63*px),"rgba(78,67,38,.46)");
+        edge(0,0,Math.max(2.05,.54*px),"#908154");
+        edge(-.30,-.54,Math.max(1.1,.34*px),"#d7c990");
+        c.restore();
+      }
       c.strokeStyle = "rgba(96,118,64,.7)";
       c.lineWidth = Math.max(1 * px, 1.6);
       for (const tile of visibleRural) if (tile.hedges) c.stroke(tile.hedges);
@@ -1538,7 +2577,9 @@
         for (const tile of visibleRural) if (tile.wet) c.stroke(tile.wet);
       }
       const FT = P2.fort;
-      if (!DBG.includes("notrees")) {
+      if (sk.remnants) drawRemnants(c, P2.remnants, sk.remnants, px);
+      c.globalAlpha=localLand;
+      if (localLand && !DBG.includes("notrees")) {
         c.fillStyle = "rgba(40,46,24,.28)";
         for (const tile of visibleRural) if (tile.treeSh) c.fill(tile.treeSh);
         c.fillStyle = this.groundArt.wood;
@@ -1547,20 +2588,24 @@
         c.lineWidth = Math.max(0.5, 0.4 * px);
         for (const tile of visibleRural) if (tile.trees) c.stroke(tile.trees);
         if (s > 0.3) {
-          c.globalAlpha = 0.55;
+          c.globalAlpha = localLand*.55;
           c.fillStyle = this.groundArt.leaf;
           for (const tile of visibleRural) if (tile.treeHi) c.fill(tile.treeHi);
           c.globalAlpha = 1;
         }
       }
-      if (this.shadeImg && !DBG.includes("noshade")) c.drawImage(this.shadeImg, -H, -H, 2 * H, 2 * H);
+      c.globalAlpha=localLand;
+      if (localLand && this.shadeImg && !DBG.includes("noshade")) c.drawImage(this.shadeImg, -H, -H, 2 * H, 2 * H);
+      c.globalAlpha=1;
+      if(sk.terrainImage.buttress)drawStem(c,visibleRural,px,cam2,"shade");
+      if (sk.pastures?.length && s > .07) paintPastures(c, sk.pastures, cam2);
       const pal = this.palette || PAL[this.culture][this.wood ? "wood" : "stone"];
       if (FT) {
         c.fillStyle = "#c3b789";
         c.fill(FT.estateGround);
       }
       const camp = ["nomad", "primitive", "tribal"].includes(this.sk.city?.regime) || this.sk.params?.fantasy === "sylvan";
-      c.fillStyle = this.culture === "mideast" ? "#ddd0b0" : "#cfc49a";
+      c.fillStyle = sk.deep ? (sk.deep.cave ? "#97816d" : "#7da6ab") : this.culture === "mideast" ? "#ddd0b0" : "#cfc49a";
       if (camp) {
         // 营地与部落聚落没有铺满的街坊：只在草地上压一层踩实的浅土色
         c.globalAlpha = 0.38;
@@ -1572,7 +2617,7 @@
       c.fill(P2.blockMarket);
       c.fillStyle = this.groundArt.park;
       c.fill(P2.blockGarden);
-      c.fillStyle = this.sk.landscape.zone === "desert" ? "#cfb88e" : "#bdb99d";
+      c.fillStyle = sk.deep ? (sk.deep.cave ? "#897661" : "#709699") : this.groundArt.bare || (this.sk.landscape.zone === "desert" ? "#cfb88e" : "#bdb99d");
       c.fill(P2.bareCourts);
       if (FT) {
         c.fillStyle = "#e2d3ae";
@@ -1634,7 +2679,7 @@
         for (const B of list) for (const [key, p] of B.yards) {
           if (B.civicArt && ["y4", "y5", "y6", "y7"].includes(key)) continue;
           const planted = key === "g" || key === "y0" || key === "y2" || key === "y6";
-          c.fillStyle = planted && B.bareCourt ? sk.landscape.zone === "desert" ? "#cfb88e" : "#bdb99d" : key === "g" || key === "y6" ? this.groundArt.park : YARD[+key.slice(1)] || YARD[0];
+          c.fillStyle = planted && B.bareCourt ? this.groundArt.bare || (sk.landscape.zone === "desert" ? "#cfb88e" : "#bdb99d") : key === "g" || key === "y6" ? this.groundArt.park : YARD[+key.slice(1)] || YARD[0];
           c.fill(p);
         }
         for (const B of list) if (B.civicArt) TownCivicArt.ground(c, B.civicArt, s, this.culture, B.bareCourt);
@@ -1666,9 +2711,9 @@
           for (const B of list) c.stroke(B.stalls);
         }
         c.strokeStyle = "#ddd0b2";
-        for (const B of list) {
-          c.lineWidth = Math.max(B.laneW, 1.2 * px);
-          c.stroke(B.lanes);
+        for (const B of list) for (const [width,line] of B.lanes) {
+          c.lineWidth = Math.max(width, 1.2 * px);
+          c.stroke(line);
         }
         for (const B of list) {
           c.fillStyle = "rgba(40,36,24,.22)";
@@ -1733,7 +2778,13 @@
           c.fillStyle = this.wood ? "rgba(232,214,170,.95)" : "rgba(46,34,28,.85)";
           for (const B of list) c.fill(B.doors);
         }
-        for (const B of list) if (B.civicArt) TownCivicArt.roof(c, B.civicArt, s, B.ridges, B.texture);
+        if (near) {
+          c.fillStyle = "#d3a054";
+          c.strokeStyle = "#88592f";
+          c.lineWidth = .25;
+          for (const B of list) if (B.awnings) { c.fill(B.awnings); c.stroke(B.awnings); }
+        }
+        for (const B of list) if (B.civicArt) TownCivicArt.roof(c, B.civicArt, s, B.ridges, B.texture, this.culture);
       }
       if (FT) {
         c.lineCap = "round";
@@ -1753,7 +2804,13 @@
         c.lineWidth = m.w * 0.55;
         c.stroke(m.p);
       }
-      const minW = [2.4 * px, 1.5 * px, far ? 0 : px];
+      if(sk.aqueduct)drawUrbanAqueduct(c,sk.aqueduct);
+      for(const b of P2.wonderQuarters) {
+        const [x0,y0,x1,y1]=b.bbox;
+        if(x1<cam2.cx-cam2.w/(2*s)||x0>cam2.cx+cam2.w/(2*s)||y1<cam2.cy-cam2.h/(2*s)||y0>cam2.cy+cam2.h/(2*s))continue;
+        drawCivicAssembly(c,b,px);
+      }
+      const minW = [2.1 * px, 1.25 * px, far ? 0 : px];
       c.lineCap = "round";
       if (FT?.publicStreetArea) {
         c.save();
@@ -1772,13 +2829,30 @@
           if (!min) continue;
           c.lineWidth = Math.max(road.w, min);
           if (outline2) {
-            c.strokeStyle = road.rural ? "rgba(150,128,90,.9)" : "rgba(132,112,80,.85)";
-            c.lineWidth += road.rural ? 1.2 * px : Math.max(1.4 * px, road.w * 0.18);
-          } else c.strokeStyle = road.rural ? "#e2d3ae" : road.cls === 0 ? "#efe4c8" : "#e9ddbf";
+            c.strokeStyle = road.rural || road.cls === 2 ? "rgba(150,128,90,.68)" : "rgba(132,112,80,.78)";
+            c.lineWidth += road.rural || road.cls === 2 ? .8 * px : Math.max(1.1 * px, road.w * 0.15);
+          } else c.strokeStyle = road.rural ? "#e2d3ae" : road.market ? "#f2d8a5" : road.cls === 0 ? "#efe4c8" : road.cls === 1 ? "#e9ddbf" : "#dccda9";
+          if(sk.deep) {
+            c.strokeStyle=sk.deep.cave ? (outline2?"#382a34":road.cls===0?"#d7ac75":"#b69978") :
+              (outline2?"#174960":road.cls===0?"#c1e8de":"#83c6c5");
+            if(outline2 && sk.deep.sealed)c.lineWidth+=2.8;
+          }
           c.stroke(road.path);
+          if(!outline2 && sk.deep?.sealed && road.cls<2) {
+            c.save();
+            c.lineWidth=Math.max(1.1,.4*px);c.strokeStyle="#538999";c.setLineDash([1.4,9]);
+            c.stroke(road.path);c.restore();
+          }
         }
       }
       if (FT?.publicStreetArea) c.restore();
+      if(sk.terrainImage.buttress)drawRootWalks(c,visibleRural,px);
+      if (sk.aqueduct && s>.20) {
+        c.save(); c.beginPath();
+        for(const [ax,ay,bx,by] of sk.aqueduct.pipes){c.moveTo(ax,ay);c.lineTo(bx,by);}
+        c.strokeStyle="#648e8e"; c.lineWidth=Math.min(1.6,Math.max(.9,1.05/s));
+        c.setLineDash([4,2.8]); c.stroke(); c.restore();
+      }
       c.strokeStyle = "#d4c99f";
       c.lineWidth = Math.max(6, 4 * px);
       c.stroke(P2.water);
@@ -1830,7 +2904,7 @@
       c.fillStyle = c.strokeStyle = "#6795ab";
       c.fill(P2.water, "nonzero");
       c.fill(P2.river, "nonzero");
-      if (sk.landscape.archipelago) {
+      if (sk.siteGeo || sk.landscape.archipelago) {
         c.save();
         c.clip(P2.water, "nonzero");
         c.globalAlpha = 0.82;
@@ -1838,6 +2912,8 @@
         c.restore();
       } else if (P2.openWater && !DBG.includes("noocean")) {
         c.save();
+        // 海岸与内河可以共用一个外轮廓。河道围出的陆地也必须从海面纹理中扣掉。
+        c.clip(P2.water, "nonzero");
         c.clip(P2.openWater, "nonzero");
         c.globalAlpha = 0.9;
         c.drawImage(this.img, -H, -H, 2 * H, 2 * H);
@@ -1865,7 +2941,11 @@
       }
       if ((P2.shore.length || P2.rock) && !DBG.includes("noshore")) {
         c.save();
-        if (P2.openWater) c.clip(P2.openWater, "nonzero");
+        if (damMap) c.globalAlpha=.17+.83*localLand;
+        if (P2.openWater) {
+          c.clip(P2.water, "nonzero");
+          c.clip(P2.openWater, "nonzero");
+        }
         if (P2.mouths) c.clip(P2.mouths, "evenodd");
         const ripple = [0.62, 0.36, 0.26, 0.17, 0.11];
         for (let d = P2.shore.length - 1; d >= 0; d--) {
@@ -1910,6 +2990,10 @@
       }
       for (const r of P2.bridges) {
         const w = Math.max(r.w, 2.4 * px), stone = sk.params.bridgeKind === "stone";
+        if (r.shortSpan) {
+          drawShortBridge(c, r, w, stone, px);
+          continue;
+        }
         c.fillStyle = stone ? "#c8ba9b" : "#aa8c68";
         c.strokeStyle = stone ? "#98856a" : "#74573a";
         c.lineWidth = Math.max(0.55, px * 0.55);
@@ -1980,13 +3064,14 @@
         const { stone, dark, top } = this.fortInk.wall;
         for (const w of FT.walls) {
           const lineCap = c.lineCap;
-          if (w.open) c.lineCap = "butt";
+          if (w.open || FT.ward) c.lineCap = "butt";
           const ww = Math.max(w.w, 2.2 * px), pal2 = w.kind === "palace";
           c.lineJoin = "miter";
           c.strokeStyle = "rgba(40,34,26,.35)";
           c.lineWidth = ww + 2.4 * px;
           c.save();
-          c.translate(ww * 0.25, ww * 0.25);
+          const drop=FT.ward ? ww*.43 : ww*.25;
+          c.translate(drop,drop);
           c.stroke(w.p);
           c.restore();
           c.strokeStyle = pal2 ? "#6e2a22" : dark;
@@ -1996,16 +3081,35 @@
           c.lineWidth = ww;
           c.stroke(w.p);
           if (s > 0.45 && !pal2) {
+            if(FT.ward && s*ww>5) {
+              c.strokeStyle=top;
+              c.lineWidth=ww*.87;
+              c.stroke(w.p);
+              c.strokeStyle=dark;
+              c.lineWidth=ww*.73;
+              c.stroke(w.p);
+              c.strokeStyle=stone;
+              c.lineWidth=ww*.66;
+              c.stroke(w.p);
+            }
             c.strokeStyle = top;
             c.lineWidth = ww * 0.42;
             c.stroke(w.p);
             if (s > 1.1) {
               c.strokeStyle = dark;
-              c.lineWidth = Math.max(0.3, ww * 0.06);
-              c.setLineDash(this.fortInk.dash.map((k2) => ww * k2));
+              c.lineWidth = Math.max(0.3, ww * (FT.ward ? .38 : .06));
+              c.setLineDash(FT.ward ? [.054*ww,.57*ww] : this.fortInk.dash.map((k2) => ww * k2));
               c.stroke(w.p);
               c.setLineDash([]);
             }
+          }
+          if(sk.params.wardColor && !pal2){
+            c.save();
+            c.strokeStyle=sk.params.wardColor;
+            c.lineWidth=ww+4*px; c.globalAlpha=.34; c.stroke(w.p);
+            c.globalAlpha=.95; c.strokeStyle="#ffedb2"; c.lineWidth=ww*.58;
+            c.setLineDash([ww*.7,ww*1.6,ww*.2,ww*1.6]); c.stroke(w.p);
+            c.restore();
           }
           c.lineJoin = "round";
           c.lineCap = lineCap;
@@ -2018,21 +3122,38 @@
           c.stroke(FT.wallSteps);
         }
         c.strokeStyle = dark;
-        c.lineWidth = Math.max(east ? 6 : 3, 2 * px);
-        c.lineJoin = "miter";
+        c.lineWidth = Math.max(4.2, 1.45 * px);
+        c.lineJoin = "round";
         c.stroke(FT.barb);
         c.strokeStyle = stone;
-        c.lineWidth = Math.max(east ? 4.5 : 2, 1.4 * px);
+        c.lineWidth = Math.max(3, px);
         c.stroke(FT.barb);
-        c.lineJoin = "round";
         c.fillStyle = stone;
         c.strokeStyle = dark;
         c.lineWidth = Math.max(0.65 * px, sk.fort.wallW * 0.16);
         c.stroke(FT.waterSpan);
         c.lineWidth = Math.max(0.8, px);
         for (const tp of [FT.towers, FT.towerRound, FT.keep, FT.water]) {
+          if(FT.ward) {
+            c.save();c.translate(sk.fort.wallW*.43,sk.fort.wallW*.48);
+            c.fillStyle="rgba(46,36,27,.32)";c.fill(tp);c.restore();
+          }
           c.fill(tp);
           c.stroke(tp);
+        }
+        if (s * sk.fort.wallW > 4) {
+          c.lineWidth = Math.max(.32, px * .65);
+          c.fillStyle = top;
+          c.fill(FT.towerRings);
+          c.stroke(FT.towerRings);
+          if(FT.ward) {
+            c.lineWidth=Math.max(.19,px*.53);c.fill(FT.turrets);c.stroke(FT.turrets);
+          }
+          c.fillStyle = gateColors[this.culture].roof;
+          c.fill(FT.towerCaps);
+          c.stroke(FT.towerCaps);
+          c.strokeStyle = gateColors[this.culture].ridge;
+          c.stroke(FT.towerHips);
         }
         c.strokeStyle = "#e2d3ae";
         c.lineWidth = Math.max(3.2, px);
@@ -2044,7 +3165,36 @@
         c.stroke(FT.drum);
         c.stroke(FT.drumRidge);
       }
+      if(P2.skyTerrace){
+        const {outside,rim,faces,lift}=P2.skyTerrace;
+        c.save();c.clip(outside,"evenodd");c.save();c.translate(lift*.48,lift*1.34);
+        c.fillStyle="rgba(67,74,76,.26)";c.fill(rim);c.restore();
+        for(const face of faces){c.fillStyle=face.color;c.fill(face.q);c.strokeStyle="rgba(82,88,78,.36)";c.lineWidth=1;c.stroke(face.q);}
+        c.restore();
+      }
+      if(sk.terrainImage.buttress)drawStem(c,visibleRural,px,cam2,"leaves");
+      if(this.hollow)self.HollowCity.draw(c,this.hollow,cam2);
+      if (sk.station) drawStationTracks(c,sk.station,s);
+      if(sk.deep&&!sk.deep.cave) drawDeepDomes(c,sk.deep.shield?[sk.deep.shield]:sk.deep.shells,px);
+      if (self.TownWonderGrounds && this.wonderInput) {
+        self.TownWonderGrounds.drawWorldLayer(c, sk, this.wonderInput, s, px, this);
+      }
+      if (self.TownWorkGrounds && this.wonderInput && this.wonderInput.workSite) {
+        self.TownWorkGrounds.drawWorldLayer(c, sk, this.wonderInput, s, px, this);
+      }
+    if (sk.sitePlan?.kind === "heritage") drawHeritageGrounds(c, sk, this.wonderInput.heritage, px);
+    if (self.TownNaturalGrounds && this.wonderInput && this.wonderInput.naturalSite) {
+        self.TownNaturalGrounds.drawWorldLayer(c, sk, this.wonderInput, s, px, this);
+      }
       c.restore();
+      if(rockField || this.region && Math.max(Math.abs(cam2.cx)+cam2.w*px/2,Math.abs(cam2.cy)+cam2.h*px/2)>.22*H)
+        this.composeRegion(c,cam2,px);
+      if(this.overlayMask) {
+        c.save();
+        c.globalCompositeOperation='destination-in';
+        c.drawImage(this.overlayMask,-H,-H,2*H,2*H);
+        c.restore();
+      }
       c.setTransform(cam2.dpr, 0, 0, cam2.dpr, 0, 0);
       const font = '"Songti SC","Noto Serif SC","SimSun",serif';
       const boxes = [];
@@ -2054,32 +3204,57 @@
         return true;
       };
       const hits = this.labelHits = [];
-      const shown = (l) => l.kind === "city" && this.cityName ? this.cityName : this.labelNames[l.kind + "|" + l.text] || l.text;
-      for (const l of sk.labels) {
+      const shown = (l) => displayLabel(l, this.cityName, this.labelNames);
+      const replacedSeat = !!(sk.wonderPrecincts && sk.wonderPrecincts.some((pr) => pr && pr.replacedSeat));
+      const isSpecialSite = !!(this.wonderInput && (this.wonderInput.workSite || this.wonderInput.naturalSite));
+      if (!this.underground) for (const l of sk.labels) {
+        if (l.kind==="gate" && sk.city.wall==="none") continue;
+        if (replacedSeat && (l.seat || l.role === "seat" || l.kind === "seat-room")) continue;
+        if (isSpecialSite && (l.kind === "city" || l.kind === "gate" || l.kind === "landmark" || l.kind === "seat-room")) continue;
+        if (l.kind !== "city" && l.kind !== "river" && self.TownWonderGrounds && self.TownWonderGrounds.isInsideWonder(this, l.x, l.y)) continue;
         if (!this.showLandmarkLabels && (l.kind === "landmark" || l.kind === "seat-room")) continue;
-        if (l.kind === "street" || l.kind === "seat-room" && s < 0.85) continue;
-        const sx = cam2.w / 2 + (l.x - cam2.cx) * s, sy = cam2.h / 2 + (l.y - cam2.cy) * s;
+        if (l.kind === "street") continue;
+        if (this.region && s<.17 && (l.seat || l.signature)) continue;
+        if (l.kind === "seat-room" && s < (sk.city.kind === "fort" ? (sk.params.capacity < 80 ? 10 : 2.7) : .85)) continue;
+        const sx = cam2.w / 2 + (l.x - cam2.cx) * s;
+        let sy = cam2.h / 2 + (l.y - cam2.cy) * s - (l.signature ? Math.min(78,12*s+8) : 0);
+        // 名称让出树中城屋面。定位仍用建筑中心，点选框跟随名称。
+        if (l.roofRadius) {
+          if (l.roofRadius * s < 19) continue;
+          sy -= l.roofRadius * s + 10;
+        }
         if (sx < -100 || sy < -40 || sx > cam2.w + 100 || sy > cam2.h + 40) continue;
         const big = l.kind === "city", size = big ? Math.max(18, Math.min(30, 16 + s * 10)) : l.kind === "river" ? 14 : l.kind === "gate" || l.kind === "landmark" ? 12 : 13;
         const district = l.role === "daughter-city";
-        if (!big && !l.seat && !district && s < 0.2) continue;
-        if (l.kind === "landmark" && !l.seat && !district && s < 0.45 || l.kind === "gate" && s < 0.3) continue;
+        if (!big && !l.seat && !district && !l.signature && s < 0.2) continue;
+        if (l.kind === "landmark" && !l.seat && !district && !l.signature && s < 0.45 || l.kind === "gate" && s < 0.3) continue;
         c.font = `${big ? 700 : 500} ${l.kind === "seat-room" ? 11 : size}px ${font}`;
         const text = shown(l), tw = c.measureText(text).width;
         if (district && l.len * s < tw + 8) continue;
-        if ((district || l.kind === "seat-room") && !free(sx - tw / 2 - 4, sy - 8, sx + tw / 2 + 4, sy + 8)) continue;
+        // 所有地标先占位。相邻院落的长名错一行，命中框和后续道路避让使用同一坐标。
+        if (!isSpecialSite) {
+          const margin = size / 2 + 3, step = 2 * margin + 1;
+          const fits = y => free(sx - tw/2 - 4, y - margin, sx + tw/2 + 4, y + margin);
+          if (!fits(sy)) {
+            if (l.kind !== "landmark" || district) continue;
+            if (fits(sy-step)) sy-=step;
+            else if (fits(sy+step)) sy+=step;
+            else continue;
+          }
+        }
         c.textAlign = "center";
         c.textBaseline = "middle";
         c.lineWidth = big ? 5 : 3.5;
         c.strokeStyle = "rgba(250,244,226,.92)";
         c.strokeText(text, sx, sy);
         c.fillStyle = l.kind === "river" ? "#2f5f7a" : big ? "#5a2a1a" : "#5a4630";
-        if (!district && l.kind !== "seat-room") free(sx - tw / 2 - 2, sy - size / 2 - 2, sx + tw / 2 + 2, sy + size / 2 + 2);
+        if (isSpecialSite) free(sx - tw / 2 - 2, sy - size / 2 - 2, sx + tw / 2 + 2, sy + size / 2 + 2);
         c.fillText(text, sx, sy);
         hits.push({ l, text, x0: sx - tw / 2 - 3, y0: sy - size / 2 - 3, x1: sx + tw / 2 + 3, y1: sy + size / 2 + 3 });
       }
-      if (s >= 0.42) for (const l of sk.labels) {
+      if (!this.underground && s >= (this.hollow ? .82 : .42)) for (const l of sk.labels) {
         if (l.kind !== "street") continue;
+        if (self.TownWonderGrounds && self.TownWonderGrounds.isInsideWonder(this, l.x, l.y)) continue;
         const sx = cam2.w / 2 + (l.x - cam2.cx) * s, sy = cam2.h / 2 + (l.y - cam2.cy) * s;
         if (sx < -100 || sy < -40 || sx > cam2.w + 100 || sy > cam2.h + 40) continue;
         const size = l.cls === 0 ? 12 : 11;
@@ -2101,11 +3276,56 @@
         c.fillText(text, 0, 0);
         c.restore();
       }
+      if (self.TownWonderGrounds && this.wonderInput) {
+        self.TownWonderGrounds.drawScreenLayer(c, sk, this.wonderInput, cam2, this, boxes, hits);
+      }
+      if (self.TownWorkGrounds && this.wonderInput?.workSite && (!this.region || s>.34)) {
+        self.TownWorkGrounds.drawScreenLayer(c, sk, this.wonderInput, cam2, this, boxes, hits);
+      }
+      if (self.TownNaturalGrounds && this.wonderInput && this.wonderInput.naturalSite) {
+        self.TownNaturalGrounds.drawScreenLayer(c, sk, this.wonderInput, cam2, this, boxes, hits);
+      }
       this.visibleBuildings = vb;
       this.visibleBlocks = vbl;
       this.lastFrame = performance.now() - t0;
     }
   };
+  function drawShortBridge(c, r, w, stone, px) {
+    const len = r.span, rail = Math.max(1.45, Math.min(2.6, px * 1.45));
+    const shade = stone ? "#605649" : "#61442d";
+    const cap = stone ? "#f5e5bf" : "#d8af79";
+    c.save();
+    c.translate(r.pts[0], r.pts[1]);
+    c.rotate(r.heading);
+    c.fillStyle = "rgba(44,39,28,.32)";
+    c.fillRect(0, -w/2, len, w + rail * 2);
+    c.fillStyle = stone ? "#dac8a6" : "#b69267";
+    c.fillRect(-.2, -w/2, len+.4, w);
+    if (px < 1.6) {
+      c.fillStyle = stone ? "#a5957c" : "#76583b";
+      const n = Math.ceil(len / (stone ? 2.5 : 1.2));
+      for (let i = 1; i < n; i++) c.fillRect(i * len / n, -w/2, .25, w);
+    }
+    // 在连续桥段的接点留出转弯面，只有真正落岸的端点有桥柱。
+    const x0 = r.abutments[0] ? 0 : w/2, x1 = r.abutments[1] ? len : len-w/2;
+    for (const sign of [-1, 1]) {
+      const y = sign * w / 2;
+      if (x1 > x0) {
+        c.fillStyle = shade;
+        c.fillRect(x0, y-rail*.7, x1-x0, rail*1.4);
+        c.fillStyle = cap;
+        c.fillRect(x0, y-rail*.45, x1-x0, rail*.55);
+      }
+      for (let i = 0; i < 2; i++) if (r.abutments[i]) {
+        const x = i * len;
+        c.fillStyle = shade;
+        c.fillRect(x-rail, y-rail, 2*rail, 2*rail);
+        c.fillStyle = cap;
+        c.fillRect(x-.55*rail, y-.65*rail, 1.1*rail, 1.1*rail);
+      }
+    }
+    c.restore();
+  }
   function line(c, p) {
     c.beginPath();
     c.moveTo(p[0], p[1]);
@@ -2160,7 +3380,14 @@
       include(b.bbox[2], b.bbox[3]);
     };
     for (const b of sk.blocks) if (!b.village) includeBlock(b);
-    for (const w of sk.fort?.walls || []) includePath(w.pts);
+    if (sk.spring) {
+      const {x,y,r,heading}=sk.spring;
+      const rx = (1.15 + .75*Math.abs(Math.sin(heading)))*r;
+      const ry = (1.15 + .75*Math.abs(Math.cos(heading)))*r;
+      include(x-rx,y-ry); include(x+rx,y+ry);
+    }
+    // 关城初始视野围绕两道门和街坊，远端山脊翼墙可缩小查看。
+    for (const w of sk.fort?.walls || []) if (sk.city?.kind!=="pass" || w.kind!=="wing") includePath(w.pts);
     for (const dock of sk.docks) includePath(dock.poly);
     if (!Number.isFinite(left)) include(sk.center[0], sk.center[1]);
     const reach = Math.max(40, Math.min(right - left, bottom - top) * 0.08);
@@ -2173,9 +3400,43 @@
     return {
       cx: (left + right) / 2,
       cy: (top + bottom) / 2,
-      width: Math.max(120, right - left),
-      height: Math.max(120, bottom - top)
+      width: Math.max(sk.city?.kind==="fort"?78:120, right - left),
+      height: Math.max(sk.city?.kind==="fort"?78:120, bottom - top)
     };
+  }
+  function layoutBounds(skeleton, input) {
+    if(skeleton.treeGates)return {cx:0,cy:0,width:1060,height:1060};
+    const { wonderSite, workSite, naturalSite } = input.city;
+    const sp = skeleton.sitePlan;
+    const cx = sp?.cx ?? skeleton.center[0], cy = sp?.cy ?? skeleton.center[1];
+    if (skeleton.remnants || sp?.kind === "heritage") {
+      const span = Math.max(300, sp.radius * 2.7);
+      return { cx, cy, width: span, height: span };
+    }
+    if (wonderSite) {
+      const radius = sp?.radius || wonderSite.compoundRadius || Math.max(wonderSite.size?.w || 140, wonderSite.size?.d || 140);
+      const span = Math.max(660, Math.min(skeleton.half * 1.45, radius * 3.2));
+      return { cx, cy, width: span, height: span };
+    }
+    if (workSite && skeleton.siteGeo?.fieldDistrict) {
+      const { focus, extent: [l, t, r, b] } = skeleton.siteGeo.fieldDistrict;
+      return { cx: focus[0], cy: focus[1], width: Math.max(160, r - l), height: Math.max(160, b - t) };
+    }
+    if (workSite) {
+      const coast = skeleton.siteGeo?.landward || skeleton.siteGeo?.coast;
+      const atCoast = coast && ["work-levee", "work-seawall", "work-breakwater", "work-coast-defense"].includes(workSite.proto);
+      const span = workSite.proto === "work-coast-defense" ? 730 : Math.max(680, Math.min(skeleton.half * 1.45, (sp?.radius || 260) * 3.1));
+      return { cx: atCoast ? coast.x : cx, cy: atCoast ? coast.y : cy, width: span, height: span };
+    }
+    if (naturalSite) {
+      const span = Math.max(820, Math.min(skeleton.half * 1.55, (sp?.radius || 320) * 3.1));
+      return { cx, cy, width: span, height: span };
+    }
+    if (skeleton.navigation) {
+      const { center, radius } = skeleton.navigation;
+      return { cx: center[0], cy: center[1], width: radius * 2.22, height: radius * 1.54 };
+    }
+    return cityBounds(skeleton);
   }
   function cityFitScale(bounds, w, h) {
     return 0.88 * Math.min(w / bounds.width, h / bounds.height);
@@ -2183,10 +3444,65 @@
 
   // 星球推演 · 城市生成器源码/src/city-landscape.js
   var coverNames = { ice: "\u51B0\u539F", tundra: "\u82D4\u539F", taiga: "\u9488\u53F6\u6797", grassland: "\u8349\u539F", deciduous: "\u6E29\u5E26\u6797\u5730", temperateRainforest: "\u6E29\u5E26\u96E8\u6797", scrub: "\u5730\u4E2D\u6D77\u704C\u4E1B", desert: "\u8352\u6F20", savanna: "\u7A00\u6811\u8349\u539F", monsoon: "\u70ED\u5E26\u5B63\u96E8\u6797", rainforest: "\u70ED\u5E26\u96E8\u6797", alpine: "\u9AD8\u5C71\u8349\u7538\u4E0E\u88F8\u5CA9" };
+  function paintPastures(c, fields, cam) {
+    const s = cam.s, w = cam.w / (2 * s), h = cam.h / (2 * s);
+    const coats = ["#995930", "#683b23", "#443634", "#b47a42", "#e0d4b9", "#865235"];
+    const horse = new Path2D("M-1 0 Q-1.01 -.46 -.49 -.42 L.37 -.38 Q.6 -.39 .73 -.2 L1.16 -.35 1.56 -.28 1.56 -.07 .99 .08 .56 .32 Q.31 .43 -.48 .4 Q-.99 .46 -1 0");
+    const mane = new Path2D("M-.99 -.05 Q-1.58 -.33 -1.78 .26 Q-1.52 .02 -.9 .12 Z M.2 0 Q.64 -.21 1.11 -.23 L1 -.39 1.22 -.25 1.14 -.11 1.02 .04 1.03 -.09 Q.8 .06 .2 0");
+    function paddock(a,b) {
+      c.lineCap = "round";
+      c.lineJoin = "round";
+      c.fillStyle = "#aca769";
+      c.beginPath(); c.roundRect(-a,-b,2*a,2*b,2); c.fill();
+      c.strokeStyle = "#d1b982";
+      c.lineWidth = 1.5;
+      c.beginPath(); c.roundRect(2-a,2-b,2*a-4,2*b-4,Math.min(5,b*.55)); c.stroke();
+      c.fillStyle = "#d4bb87";
+      c.beginPath(); c.ellipse(0,b-1,4,2.3,0,0,Math.PI*2); c.fill();
+      // 带开口的矮木栏和两段短拴马栏。
+      const rails = new Path2D(), posts = new Path2D();
+      const row = (x0,y0,x1,y1) => {
+        rails.moveTo(x0,y0); rails.lineTo(x1,y1);
+        const n = Math.round(Math.hypot(x1-x0,y1-y0)/3);
+        for (let j=0;j<=n;j++) posts.rect(x0+(x1-x0)*j/n-.32, y0+(y1-y0)*j/n-.32,.64,.64);
+      };
+      row(-a,b,-a,-b); row(-a,-b,a,-b); row(a,-b,a,b); row(-a,b,-3,b); row(3,b,a,b);
+      row(-a+2,b+2,-a+8,b+2); row(a-8,b+2,a-2,b+2);
+      c.save(); c.translate(.46,.74); c.strokeStyle = "#62422760"; c.lineWidth = .74; c.stroke(rails); c.restore();
+      c.strokeStyle = "#563f28"; c.lineWidth = Math.max(.65, .84/s); c.stroke(rails);
+      if (s > 1.2) {
+        c.strokeStyle = "#e2b879"; c.lineWidth = .29; c.stroke(rails);
+        c.fillStyle = "#543821"; c.fill(posts);
+        c.fillStyle = "#66432b"; c.fillRect(-3,1-b,6,1.3);
+        c.fillStyle = "#85a6a4"; c.fillRect(-2.75,1.24-b,5.5,.82);
+      }
+    }
+    const scale = Math.min(1.62,Math.max(1.14,3.1/s));
+    for (const {x,y,a,b,r,angle,horses,open} of fields) {
+      if (Math.abs(x-cam.cx) > w+r || Math.abs(y-cam.cy) > h+r) continue;
+      c.save();
+      c.translate(x,y);
+      c.rotate(angle);
+      if (!open) paddock(a,b);
+      for (const [u,v,turn,tone,size] of horses) {
+        c.save(); c.translate(u,v); c.rotate(turn); c.scale(size*scale,size*scale);
+        c.save(); c.translate(.33*Math.sin(turn+angle)+.18*Math.cos(turn+angle),.33*Math.cos(turn+angle)-.18*Math.sin(turn+angle));
+        c.fillStyle = "#51352670"; c.fill(horse); c.restore();
+        c.fillStyle = coats[tone]; c.fill(horse);
+        if (s > 1.1) {
+          c.fillStyle = "#3a2922"; c.fill(mane); c.fillRect(1.4,-.245,.19,.19);
+          c.fillStyle = "#f8daac9e"; c.beginPath(); c.ellipse(-.53,-.16,.25,.085,0,0,Math.PI*2); c.fill();
+        }
+        c.restore();
+      }
+      c.restore();
+    }
+  }
   function landscapeLabel(profile, terrain) {
+    if(profile.deep)return profile.deep;
     const ground = profile.oasis ? "\u7EFF\u6D32" : coverNames[profile.cover];
     const shape2 = profile.archipelago ? "\u7FA4\u5C9B" : { plain: "\u5E73\u539F", river: "\u6CB3\u5CB8", hill: "\u4E18\u9675", valley: "\u6CB3\u8C37", mountain: "\u5C71\u5730", pass: "\u5C71\u53E3", estuary: "\u6D77\u5CB8" }[terrain];
-    return [ground, shape2, profile.wetland ? "\u6E7F\u5730" : ""].filter(Boolean).join(" \xB7 ");
+    return [profile.ancient, profile.realm, ground, shape2, profile.wetland ? "\u6E7F\u5730" : ""].filter(Boolean).join(" \xB7 ");
   }
 
   // 星球推演 · 城市生成器源码/src/building-traditions.js
@@ -2773,7 +4089,10 @@
   var opts = null;
   var input = null;
   var skeleton = null;
-  var axes = { culture: "auto", material: "auto", terrain: "auto", kind: "auto", plan: "auto" };
+  function defaultAxes() {
+    return { culture: "auto", material: "auto", terrain: "auto", kind: "auto", plan: "auto" };
+  }
+  var axes = defaultAxes();
   var variant = 0;
   var cam = { cx: 0, cy: 0, s: 0.2, w: 800, h: 600, dpr: 1 };
   var fitted = true;
@@ -2784,7 +4103,17 @@
   var lru = [];
   var frames = [];
   var metrics = {};
-  var cacheSk = /* @__PURE__ */ new Map();
+  // 独立实景没有分块详情，重访可直接复用地形和构筑物。每个世界只保留最近三幅。
+  const siteCache = new WeakMap();
+  let siteKey = null;
+  function viewKind() {
+    if(opts?.inputType==="deepCityInput")return opts.inputArgs.layerKind==="cave"?"地下城镇":"海底城镇";
+    if (opts?.inputType === "naturalInput") return "自然奇观";
+    if (opts?.inputType === "workInput") return "重大工程";
+    if (opts?.inputType === "wonderInput" || opts?.wonderView || input?.city.wonderCity) return "奇观";
+    if (opts?.inputType === "fortInput") return "要塞";
+    return "街区";
+  }
   function el(html) {
     const t = document.createElement("template");
     t.innerHTML = html.trim();
@@ -2803,6 +4132,7 @@
   var labelNames = {};
   var SVG = (d) => `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}"/></svg>`;
   var ICON = {
+    under: SVG("M4 8l8-4 8 4-8 4zM4 13l8 4 8-4M4 18l8 4 8-4"),
     info: SVG("M3 3h18v18H3zM12 10v7M12 6.5v.5"),
     tag: SVG("M3 3h8l10 10-8 8L3 11zM7.5 7.5h.01"),
     landmark: SVG("M3 20h18M5 20V8l7-4 7 4v12M9 20v-6h6v6"),
@@ -2920,6 +4250,7 @@
     <header class="town-bar" title="\u62D6\u52A8\u79FB\u52A8\u7A97\u53E3\uFF0C\u53CC\u51FB\u94FA\u6EE1\u6216\u8FD8\u539F">
       <div class="town-title"><p class="town-eyebrow"></p><h2 class="town-name" title="\u53CC\u51FB\u6539\u540D"></h2></div>
       <div class="town-actions">
+        <button data-act="underground" hidden aria-pressed="false" title="\u5207\u6362\u5730\u4E0B\u57CE\u591A\u5C42\u5CA9\u5385\u6D4B\u7ED8\u89C6\u56FE">${ICON.under}<span>\u5730\u4E0B\u5C42</span></button>
         <button data-act="info" aria-pressed="true" title="\u57CE\u5E02\u6982\u51B5\uFF1A\u4EBA\u53E3\u3001\u4EBA\u53E3\u7EC4\u6210\u4E0E\u57FA\u672C\u60C5\u51B5">${ICON.info}<span>\u6982\u51B5</span></button>
         <button data-act="tags" aria-pressed="false" title="\u5728\u8FD9\u5F20\u57CE\u56FE\u4E0A\u8D34\u6807\u7B7E\uFF08\u6309\u57CE\u4FDD\u5B58\uFF09">${ICON.tag}<span>\u6807\u7B7E</span><b class="town-count" hidden></b></button>
         <button data-act="landmarks" aria-label="\u5730\u6807\u6807\u6CE8" aria-pressed="true" title="\u663E\u793A\u5730\u6807\u53CA\u5EFA\u7B51\u540D\u79F0">${ICON.landmark}<span>\u5730\u6807</span></button>
@@ -2968,10 +4299,74 @@
         saveState();
         regenerate();
       } else if (act === "resetLayout") {
-        axes = { culture: "auto", material: "auto", terrain: "auto", kind: "auto", plan: "auto" };
+        axes = defaultAxes();
         variant = 0;
         saveState();
         regenerate();
+      } else if (act === "underground") {
+        renderer.underground = !renderer.underground;
+        b.setAttribute("aria-pressed", String(renderer.underground));
+        b.querySelector("span").textContent = renderer.underground ? "\u5730\u8868\u57CE" : "\u5730\u4E0B\u5C42";
+        schedule();
+      } else if (act === "linkedCity") {
+        const city = Number(b.dataset.city);
+        close();
+        self.City.open(city);
+      } else if (act === "iceFort" && opts.idx>=0) {
+        self.City.openFort({refugeIndex:opts.idx});
+      } else if (act === "focusCivic") {
+        const l=skeleton?.labels[Number(b.dataset.index)];
+        if(l){
+          fitted=false;cam.cx=l.x;cam.cy=l.y;
+          if(l.ruinSite){
+            const b=skeleton.blocks.find(b=>b.remains),[x,y,r,h]=b.bbox;
+            cam.cx=(x+r)/2;cam.cy=(y+h)/2;
+            cam.s=Math.max(fitS(),Math.min(cam.w/(r-x+80),cam.h/(h-y+80)));
+          }else cam.s=Math.max(fitS(),Math.min(cam.w,cam.h)/150);
+          schedule();
+        }
+      } else if (act === "stationView") {
+        focusWonder("station");
+      } else if (act === "focusWonder") {
+        focusWonder(b.dataset.wid);
+        renderInfo();
+      } else if (act === "wonderTimeline") {
+        const w = opts.host && opts.host.data && (opts.host.data.wonders || []).find((x) => x.id === b.dataset.wid);
+        if (w && opts.host && opts.host.jumpToHistoryYear) {
+          close();
+          opts.host.jumpToHistoryYear(w.done || w.start, w.x, w.y);
+        }
+      } else if (act === "wonderPin") {
+        const w = opts.host && opts.host.data && (opts.host.data.wonders || []).find((x) => x.id === b.dataset.wid);
+        if (w && opts.host && opts.host.addPoiMarker) {
+          opts.host.addPoiMarker(w.x, w.y, `${w.name} \xB7 ${w.form || "\u5947\u89C2"}`);
+          opts.host.toast && opts.host.toast(`\u5DF2\u5728\u5730\u56FE\u4E0A\u6807\u8BB0\u300C${w.name}\u300D`);
+        }
+      } else if (act === "workSeg") {
+        const wk = opts.host && opts.host.data && (opts.host.data.works || []).find((x) => x.id === b.dataset.wkid);
+        const segIdx = Number(b.dataset.seg || 0);
+        if (wk && self.City && self.City.openWorkSite) self.City.openWorkSite(wk, segIdx, Infinity);
+      } else if (act === "workTimeline") {
+        const wk = opts.host && opts.host.data && (opts.host.data.works || []).find((x) => x.id === b.dataset.wkid);
+        const ws = input && input.city && input.city.workSite;
+        if (wk && opts.host && opts.host.jumpToHistoryYear) {
+          close();
+          opts.host.jumpToHistoryYear((ws && ws.start) || (wk.segs && wk.segs[0] && wk.segs[0].start) || 2000, wk.x, wk.y);
+        }
+      } else if (act === "workPin") {
+        const wk = opts.host && opts.host.data && (opts.host.data.works || []).find((x) => x.id === b.dataset.wkid);
+        if (wk && opts.host && opts.host.addPoiMarker) {
+          const nm = opts.host.nameOf ? opts.host.nameOf("work:" + wk.id, wk.name) : wk.name;
+          opts.host.addPoiMarker(wk.x, wk.y, `${nm} \xB7 \u91CD\u5927\u5DE5\u7A0B`);
+          opts.host.toast && opts.host.toast(`\u5DF2\u5728\u5730\u56FE\u4E0A\u6807\u8BB0\u300C${nm}\u300D`);
+        }
+      } else if (act === "naturalPin") {
+        const nat = opts.host && opts.host.data && (opts.host.data.naturals || []).find((x) => x.id === b.dataset.nid);
+        if (nat && opts.host && opts.host.addPoiMarker) {
+          const nm = opts.host.nameOf ? opts.host.nameOf("natural:" + nat.id, nat.name) : nat.name;
+          opts.host.addPoiMarker(nat.x, nat.y, `${nm} \xB7 \u81EA\u7136\u80DC\u666F`);
+          opts.host.toast && opts.host.toast(`\u5DF2\u5728\u5730\u56FE\u4E0A\u6807\u8BB0\u300C${nm}\u300D`);
+        }
       } else if (act === "info") {
         infoOpen = !infoOpen;
         syncInfo();
@@ -3030,6 +4425,18 @@
     const h = box2 && $(box2, ".town-name");
     renderer.cityName = h ? h.textContent : "";
   }
+  function displayLabel(l, name, edits) {
+    if (l.kind === "city" && name) return name;
+    const edited = edits?.[l.kind + "|" + l.text];
+    if (edited || !name || !l.citySuffix) return edited || l.text;
+    const overlap = /[市镇府县]$/.test(name) && l.citySuffix.startsWith(name.at(-1));
+    return name + (overlap ? l.citySuffix.slice(1) : l.citySuffix);
+  }
+  function refreshCityName() {
+    syncLabelNames();
+    renderInfo();
+    schedule();
+  }
   function labelText(kind, text) {
     return labelNames[kind + "|" + text] || text;
   }
@@ -3040,10 +4447,13 @@
       if (host && host.onRename) host.onRename(id, cur, cx, cy);
       return;
     }
-    const key = kind + "|" + text, cur = labelNames[key] || text;
+    const key = kind + "|" + text;
+    const l = skeleton.labels.find(l=>l.kind===kind && l.text===text);
+    const original = l ? displayLabel(l, renderer.cityName) : text;
+    const cur = labelNames[key] || original;
     const save = (v) => {
       v = String(v || "").trim().slice(0, 40);
-      if (!v || v === text) delete labelNames[key];
+      if (!v || v === original) delete labelNames[key];
       else labelNames[key] = v;
       saveState();
       renderInfo();
@@ -3052,16 +4462,93 @@
     if (host && host.editName) host.editName(cur, cx, cy, save);
     else {
       const v = prompt("\u65B0\u540D\u79F0\uFF08\u7559\u7A7A\u6062\u590D\u539F\u540D\uFF09", cur);
-      if (v !== null) save(v || text);
+      if (v !== null) save(v);
     }
   }
   function saveState() {
     if (!opts || !opts.store) return;
     try {
-      opts.store.set({ v: TOWN_STATE_V, axes: { ...axes }, variant, names: { ...labelNames }, at: Date.now() });
+      opts.store.set({ v: TOWN_STATE_V, axes: { ...axes }, variant, names: { ...labelNames }, wonderSig: input && input.city ? input.city.wonderSig || "" : "", at: Date.now() });
     } catch (e) {
       console.warn("\u57CE\u5E02\u5E03\u5C40\u672A\u80FD\u4FDD\u5B58", e);
     }
+  }
+  function syncUndergroundBtn() {
+    if (!box2) return;
+    const ub = $(box2, '[data-act="underground"]');
+    if (!ub) return;
+    const isUg = !!(input && input.city && input.city.wonderCity && input.city.wonderCity.kind === "underground");
+    ub.hidden = !isUg;
+    if (!isUg) renderer.underground = false;
+    ub.setAttribute("aria-pressed", String(!!renderer.underground));
+    ub.querySelector("span").textContent = renderer.underground ? "\u5730\u8868\u57CE" : "\u5730\u4E0B\u5C42";
+  }
+  function fitLock() {
+    const half=skeleton.half;
+    cam.s=Math.max(cam.s,cam.w/(2*half),cam.h/(2*half));
+    const mx=Math.max(0,half-cam.w/(2*cam.s)), my=Math.max(0,half-cam.h/(2*cam.s));
+    cam.cx=Math.max(-mx,Math.min(mx,cam.cx));
+    cam.cy=Math.max(-my,Math.min(my,cam.cy));
+  }
+  function focusWonder(wid) {
+    if (!wid || !skeleton) return;
+    const str = String(wid);
+    if (str==="station" && skeleton.station) {
+      const st=skeleton.station;
+      fitted=false;cam.cx=st.x;cam.cy=st.y;
+      cam.s=Math.max(fitS(),Math.min(cam.w,cam.h)/285);
+      schedule();return;
+    }
+    if (str.startsWith("work:")) {
+      if (skeleton.siteGeo?.fieldDistrict) {
+        fit();
+      } else {
+        const anc = self.TownWorkGrounds?.anchorOf(renderer, str) || {
+          x: cityExtent.cx, y: cityExtent.cy, radius: skeleton.sitePlan?.radius || 220
+        };
+        fitted=false;
+        cam.cx=anc.x;
+        cam.cy=anc.y;
+        const span=Math.max(240,(anc.radius||220)*2.1);
+        cam.s=Math.max(fitS()*1.05,Math.min(1.55,Math.min(cam.w,cam.h)*.85/span));
+        if (skeleton.siteGeo?.lock) fitLock();
+      }
+      schedule();
+      return;
+    }
+    if (str.startsWith("natural:")) {
+      const anc = (self.TownNaturalGrounds && self.TownNaturalGrounds.anchorOf(renderer, str)) || (skeleton.sitePlan ? { x: skeleton.sitePlan.cx, y: skeleton.sitePlan.cy, radius: skeleton.sitePlan.radius || 260 } : { x: skeleton.center[0], y: skeleton.center[1], radius: 260 });
+      fitted = false;
+      cam.cx = anc.x;
+      cam.cy = anc.y;
+      const span = Math.max(300, (anc.radius || 260) * 2.1);
+      const ns=input?.city?.naturalSite;
+      const extent=ns?.proto==="nat-mesa"?1.39:ns?.proto==="nat-summit"?1.38:ns?.geoMeta?.isIce?1.57:0;
+      cam.s = extent ? Math.min(cam.w/(skeleton.half*extent*1.24),cam.h/(skeleton.half*extent)) :
+        Math.max(fitS()*1.02, Math.min(1.35,Math.min(cam.w,cam.h)*.56/span));
+      schedule();
+      return;
+    }
+    if (!self.TownWonderGrounds) return;
+    const clean = str.replace(/^wonder:/, "");
+    self.TownWonderGrounds.ensurePlacements(renderer, skeleton, input && input.city);
+    const p = self.TownWonderGrounds.placementOf(renderer, clean);
+    renderer.focusWonderId = clean;
+    renderer.focusAt = performance.now();
+    if (p) {
+      renderer.underground = false;
+      syncUndergroundBtn();
+      fitted = false;
+      cam.cx = p.x;
+      cam.cy = p.y;
+      const isWildSite = !!(input && input.city && input.city.wonderSite);
+      // 野外奇观按自身真实尺度合理取景（小尺度巨石圈/石墓不再缩成屏幕中央一粒芝麻，兼顾主体与周边自然地貌）
+      const span = isWildSite ? Math.max(Math.max(p.bw, p.bd) * 1.9, Math.min(p.compoundR || 180, 260) * 1.35) : Math.max(p.bw, p.bd);
+      cam.s = isWildSite
+        ? Math.max(fitS() * 1.25, Math.min(4.8, Math.min(cam.w, cam.h) * 0.89 / span))
+        : Math.max(fitS() * 1.65, Math.min(5.2, Math.min(cam.w, cam.h) * 0.56 / span));
+    }
+    schedule();
   }
   function tagAdapter() {
     return {
@@ -3103,7 +4590,13 @@
   }
   function fitS() {
     if (!cityExtent) return 0.3;
-    return cityFitScale(cityExtent, cam.w, cam.h);
+    if (skeleton?.siteGeo?.fieldDistrict) {
+      const w=cam.w/cityExtent.width, h=cam.h/cityExtent.height;
+      // 适配宽屏时先保全田区，再用可用的外圈地形填满画框。
+      const cover=Math.max(cam.w,cam.h)/(2*skeleton.half);
+      return Math.min(1.55,w,h,Math.max(cover,Math.min(.91*w,.89*h)));
+    }
+    return cityFitScale(cityExtent, cam.w, cam.h)*(skeleton?.city?.kind==="pass" ? .84 : 1);
   }
   function ensureTags() {
     if (tagsUI || !self.makeEvidence || !self.Evidence || !opts) return tagsUI;
@@ -3176,6 +4669,7 @@
     cam.w = st.clientWidth || 800;
     cam.h = st.clientHeight || 600;
     cam.dpr = dpr;
+    if (skeleton?.siteGeo?.lock && !fitted) fitLock();
     const w = Math.round(cam.w * dpr), h = Math.round(cam.h * dpr);
     if (canvas.width !== w) canvas.width = w;
     if (canvas.height !== h) canvas.height = h;
@@ -3185,6 +4679,12 @@
     cam.s = fitS();
     cam.cx = cityExtent.cx;
     cam.cy = cityExtent.cy;
+    if (skeleton.siteGeo?.fieldDistrict) {
+      const limit=px=>Math.max(0,skeleton.half-px/(2*cam.s));
+      const mx=limit(cam.w),my=limit(cam.h);
+      cam.cx=Math.max(-mx,Math.min(mx,cam.cx));
+      cam.cy=Math.max(-my,Math.min(my,cam.cy));
+    }
     fitted = true;
   }
   function clampCam() {
@@ -3208,6 +4708,7 @@
     updateScale();
     requestDetails();
     if (tagsUI) tagsUI.sync();
+    if (renderer.focusWonderId && performance.now() - renderer.focusAt < 2600) schedule();
   }
   function updateScale() {
     const mPerPx = 1 / cam.s, nice = [5, 10, 20, 50, 100, 200, 500, 1e3, 2e3, 5e3];
@@ -3301,46 +4802,66 @@
       if (e.key === "-") zoomAt(1 / 1.5, cam.w / 2, cam.h / 2);
     });
   }
+  function createRenderer(canvas) {
+    return new TownRenderer(canvas, true);
+  }
+  function createWorker() {
+    return new Worker(new URL("town/town-worker.js?build=" + BUILD, document.baseURI).href);
+  }
   function getWorker() {
     if (worker && busy) {
       worker.terminate();
       worker = null;
     }
     if (!worker) {
-      worker = new Worker(new URL("town/town-worker.js?build=" + BUILD, document.baseURI).href);
+      worker = createWorker();
       worker.onmessage = (e) => onWorker(e.data);
       worker.onerror = (e) => {
         busy = false;
-        status("\u57CE\u5E02\u751F\u6210\u5931\u8D25\uFF1A" + (e.message || "\u7EBF\u7A0B\u9519\u8BEF"));
+        status(viewKind() + "生成失败：" + (e.message || "线程错误"));
       };
     }
     return worker;
   }
-  var BUILD = "1641-courtyard-links";
+  var BUILD = "170-2";
   function onWorker(m) {
     if (m.job !== job) return;
     if (m.type === "error") {
       busy = false;
-      status("\u57CE\u5E02\u751F\u6210\u5931\u8D25\uFF1A" + m.message.split("\n")[0]);
+      status(viewKind() + "生成失败：" + m.message.split("\n")[0]);
       console.error(m.message);
       return;
     }
     if (m.type === "skeleton") {
       busy = false;
       skeleton = m.skeleton;
-      cityExtent = cityBounds(skeleton);
-      metrics.workerSkeletonMs = skeleton.timings.total;
+      cityExtent = layoutBounds(skeleton, input);
+      metrics.workerSkeletonMs = metrics.cacheHit ? 0 : skeleton.timings.total;
       metrics.skeletonTimings = skeleton.timings;
       metrics.skeletonMsg = performance.now() - metrics.tSkeletonSent;
+      renderer.wonderInput = input && input.city || null;
       renderer.setSkeleton(skeleton);
+      syncUndergroundBtn();
       requested.clear();
       lru = [];
-      const key = skeleton.key;
-      cacheSk.set(key, { input, skeleton, details: /* @__PURE__ */ new Map() });
-      while (cacheSk.size > 3) cacheSk.delete(cacheSk.keys().next().value);
+      if (siteKey) {
+        const cache = siteCache.get(opts.host.data);
+        cache.delete(siteKey);
+        cache.set(siteKey, skeleton);
+        if (cache.size > 3) cache.delete(cache.keys().next().value);
+      }
       syncAxes();
       resize();
       fit();
+      if (opts && opts.focus) {
+        focusWonder(opts.focus);
+      } else if (input && input.city && input.city.wonderSite) {
+        focusWonder(input.city.wonderSite.id);
+      } else if (input && input.city && input.city.workSite) {
+        focusWonder("work:" + input.city.workSite.id);
+      } else if (input && input.city && input.city.naturalSite) {
+        focusWonder("natural:" + input.city.naturalSite.id);
+      }
       syncLabelNames();
       renderer.draw(cam);
       updateScale();
@@ -3363,14 +4884,12 @@
       });
       schedule();
     } else if (m.type === "details") {
-      const c = skeleton && cacheSk.get(skeleton.key);
       let ms = 0;
       for (const d of m.details) {
         requested.delete(d.id);
         renderer.addDetail(d);
         lru.push(d.id);
         ms += d.ms;
-        if (c) c.details.set(d.id, d);
       }
       metrics.detailBlocks = (metrics.detailBlocks || 0) + m.details.length;
       metrics.detailWorkerMs = +((metrics.detailWorkerMs || 0) + ms).toFixed(1);
@@ -3421,6 +4940,7 @@
     return x * x + y * y;
   }
   async function attachPlan(inp, load) {
+    if(inp?.city?.deep)return;
     const lib = inp && inp.city && inp.city.lib;
     if (!lib) return;
     const H = self.Home && self.Home.desk, CE = self.CultureExt;
@@ -3433,10 +4953,11 @@
         L = null;
       }
     }
+    if (!L && lib.plan) return;
     const base = L ? JSON.parse(JSON.stringify(L)) : { id: lib.id, cat: lib.cat, label: lib.label };
     const x = CE ? CE.ext(base) : base.x || {};
     const explicit = !!(CE && CE.FAMILY_OF && CE.FAMILY_OF[lib.id]) || !!(L && L.x && (L.x.family || L.x.city)) || !!(self.CITY_LIBRARIES && self.CITY_LIBRARIES[lib.id]);
-    lib.plan = explicit && x && x.city ? { ...x.city } : null;
+    lib.plan = explicit && x && x.city ? { ...x.city, custom: !!L && (!L.builtin || L.edited) } : null;
     lib.family = x && x.family || "";
     if (L && L.label) lib.label = L.label;
     const nm = inp.city.naming;
@@ -3446,20 +4967,54 @@
       else if (CL && CL.streets && CL.streets.length) nm.streets = CL.streets.slice(0, 220);
     }
   }
+  async function prepareLayout(input, saved) {
+    const axes = defaultAxes();
+    const labelNames = saved?.names && typeof saved.names === "object" ? { ...saved.names } : {};
+    const restored = !!saved?.axes && (saved.wonderSig === undefined || saved.wonderSig === (input.city.wonderSig || ""));
+    if (restored) {
+      for (const k of Object.keys(axes)) {
+        const choice = saved.axes[k];
+        if (choice === "auto" || AXIS_LABEL[k]?.[choice]) axes[k] = choice;
+      }
+    }
+    try {
+      await attachPlan(input, true);
+    } catch (err) {
+      console.warn("文化库城市规划读取失败", err);
+    }
+    return { axes, variant: restored ? Math.max(0, saved.variant | 0) : 0, labelNames, restored };
+  }
   function regenerate() {
     if (!input || !opts) return;
     try {
       attachPlan(input, false);
     } catch (e) {
     }
+    submitLayout();
+  }
+  function submitLayout() {
     metrics.t0 = performance.now();
-    status("\u6B63\u5728\u751F\u6210\u8857\u533A\u2026");
-    const w = getWorker();
+    status("正在生成" + viewKind() + "…");
     job++;
-    busy = true;
     metrics.tSkeletonSent = performance.now();
     metrics.detailBlocks = 0;
     metrics.detailWorkerMs = 0;
+    const city = input.city, site = city.heritage || city.naturalSite || city.workSite || city.wonderSite;
+    siteKey = null;
+    metrics.cacheHit = false;
+    if (site && opts.host.data) {
+      const world = opts.host.data;
+      if (!siteCache.has(world)) siteCache.set(world, new Map());
+      siteKey = JSON.stringify([input.key, site, city.lib, axes, variant]);
+      const cached = siteCache.get(world).get(siteKey);
+      if (cached) {
+        metrics.cacheHit = true;
+        onWorker({ type: "skeleton", job, skeleton: cached });
+        return;
+      }
+    }
+    const w = getWorker();
+    busy = true;
     w.postMessage({ type: "skeleton", job, input, axes, variant });
   }
   function syncAxes() {
@@ -3496,6 +5051,58 @@
     if (rest > 1e-3) top.push(["\u5176\u4ED6", rest]);
     return `<div class="town-mix"><p><span>${esc(label)}</span></p><div class="town-bar-stack">${top.map(([, v], i) => `<i style="width:${(v * 100).toFixed(2)}%;background:${MIX_COLORS[i % MIX_COLORS.length]}"></i>`).join("")}</div><ul>${top.map(([n, v], i) => `<li><i style="background:${MIX_COLORS[i % MIX_COLORS.length]}"></i>${esc(n)}<b>${(v * 100).toFixed(v < 0.1 ? 1 : 0)}%</b></li>`).join("")}</ul></div>`;
   }
+  function heritageSummary(sk) {
+    const b=sk?.blocks.find(b=>b.remains);
+    if(!b)return "";
+    return '<p class="town-poi-prose">旧宫城 · 残损　约 '+(b.area/10000).toFixed(1)+' 公顷<br>正殿只余台基和柱础。断墙内仍留有御道、院址和后苑遗池。</p>';
+  }
+  function housingPanel(h, population, fact) {
+    if (!h) return "";
+    const number = n => n.toLocaleString("zh-CN");
+    const use = h.capacity>=population ? fact("估算空置率", Math.round(h.vacancy*100)+"%") :
+      fact("人均楼面",(h.floorArea/population).toFixed(1)+" m²");
+    return `<section class="town-sec"><h4>城内住宅</h4><dl class="town-facts">
+      ${fact("住宅楼栋",number(h.buildings))}${fact("平均层数",h.meanFloors.toFixed(1))}
+      ${fact("住宅占地",number(h.footprint)+" m²")}${fact("住宅楼面",number(h.floorArea)+" m²")}
+      ${fact("参考容量",number(h.capacity)+" 人")}${use}
+      </dl><p class="town-poi-prose">按每户 ${h.household} 人、${h.unitArea} 平方米楼面估算。只计城内和沿街近郊住宅，扣除店面、货栈及公共建筑。${h.capacity<population?"居民较密，图内住宅低于参考面积标准。":""}</p></section>`;
+  }
+  function refugePanel(r) {
+    if (!r?.rows) return "";
+    const heat={mana:"魔力炉井",geothermal:"地热泉",ley:"灵脉暖塔"}[r.heatSource];
+    const supply=r.supplySource==="coast"?"海岸":"谷地";
+    const name={monastery:"白昼隐修城",geothermal:"地热谷城",dome:"冰穹城"}[r.kind];
+    const rows=r.rows.map(a=>`<tr><td>${a.month}</td><td>${a.production}</td><td>${a.arrival}</td><td>${a.stock}</td><td>${a.heat}</td><td style="color:${a.displaced?'#ff995f':'inherit'}">${a.displaced}</td></tr>`).join("");
+    return `<section class="town-sec"><h4>${name}</h4><p class="town-poi-prose">${heat} · ${supply}补给地距此 ${r.supplyKm} km</p>
+        <p class="town-poi-prose">每月需粮 ${r.rows[0].demand} 份，最低可供暖 ${Math.min(...r.rows.map(a=>a.heat))} 人。全年单月最多有 ${r.peakDisplaced} 人需要救济。</p>
+        ${opts.idx>=0?'<div class="town-poi-list"><button type="button" data-act="iceFort">霜晶守望堡</button></div>':''}
+        <details><summary style="cursor:pointer;color:#ecc796">越冬收支 · 十二个月</summary>
+        <div style="overflow:auto"><table style="width:100%;font-size:11px;text-align:right;font-variant-numeric:tabular-nums"><thead><tr><th>月</th><th>自给</th><th>到货</th><th>余粮</th><th>暖位</th><th>缺口</th></tr></thead><tbody>${rows}</tbody></table></div>
+        <p class="town-poi-prose">按本区当年粮食分配估算。一份供一人一月，缺粮与缺暖人数合并去重。</p></details></section>`;
+  }
+  function magicPanel(m,sk) {
+    if (!m) return "";
+    const line=[m.legendary?"传说方位":"",m.level,m.wind,"本地魔力 "+m.mana+"/100",m.node].filter(Boolean).map(esc).join(" · ");
+    const colleges=sk?.labels.filter(l=>l.magicKey==="college").length;
+    const count=colleges ? " · 魔法学院 "+colleges+" 所" : "";
+    const lore=sk && !sk.labels.some(l=>l.magicKey===m.key) ? "没有可供"+m.institution+"独立建院的临街地块。" : m.lore;
+    return '<section class="town-sec"><h4>'+esc(m.kind)+count+'</h4><p class="town-poi-prose">'+line+'</p><p class="town-poi-prose">'+esc(lore)+'</p></section>';
+  }
+  const isService = l => l.kind==="landmark" && (l.municipal || l.role==="townhall" || l.role==="yamen");
+  function municipalList(sk) {
+    if (!sk) return "";
+    const services=sk.labels.map((l,index)=>({l,index})).filter(({l})=>isService(l));
+    if (!services.length) return "";
+    const seen=new Map();
+    const buttons=services.map(({l,index})=>{
+      let name=displayLabel(l, renderer.cityName, labelNames);
+      if(services.some(q=>q.index!==index && q.l.text===l.text)){
+        const n=(seen.get(l.text)||0)+1;seen.set(l.text,n);name+=" "+n;
+      }
+      return '<button type="button" data-act="focusCivic" data-index="'+index+'" title="'+esc(l.generic || name)+'">'+esc(name)+'</button>';
+    }).join("");
+    return '<section class="town-sec"><h4>公共建筑</h4><div class="town-route">'+buttons+'</div></section>';
+  }
   function renderInfo() {
     if (!box2 || !opts) return;
     const inf = $(box2, ".town-info");
@@ -3512,16 +5119,178 @@
     const popTitle = garrison ? "\u5F53\u671F\u9A7B\u519B" : isFort && fort?.status === "settlement" ? "\u805A\u843D\u4EBA\u53E3" : "\u4EBA\u53E3";
     const popValue = isFort ? Number.isFinite(pop) ? pop.toLocaleString("zh-CN") + " \u4EBA" : "\u2026" : popRow ? popRow[1] : fmtN(pop || 0);
     const popNote = garrison ? "\u7B2C " + fort.recordedYear + " \u5E74\u9A7B\u9632\u8BB0\u5F55 \xB7 \u5386\u5E74\u6700\u9AD8 " + fort.capacity.toLocaleString("zh-CN") + " \u4EBA" : X.popNote;
-    const wallLabel = sk && sk.city ? { rect: "\u65B9\u57CE", follow: "\u987A\u5730\u5F62\u57CE\u5899", round: "\u5706\u57CE", bastion: "\u68F1\u5821", ring: "\u73AF\u57CE\u5927\u8857", none: "\u4E0D\u7B51\u57CE" }[sk.city.wall] || sk.city.wall : "";
-    const lm = sk ? sk.labels.filter((l) => l.kind === "landmark" && l.generic) : [];
+    const wallLabel = sk && sk.city ? { rect: "\u65B9\u57CE", follow: "\u987A\u5730\u5F62\u57CE\u5899", round: "\u5706\u57CE", bastion: "\u68F1\u5821", none: "\u4E0D\u7B51\u57CE" }[sk.city.wall] || sk.city.wall : "";
+    const lm = sk ? sk.labels.filter((l) => l.kind === "landmark" && l.generic && !isService(l)) : [];
     const axesHtml = $(box2, ".town-axes-src").innerHTML;
+    const wc = input && input.city && input.city.wonderCity;
+    const ws = input && input.city && input.city.wonderSite;
+    const cwList = (input && input.city && input.city.wonders || []).filter((w) => w && w.base !== "city");
+    const mwList = input && input.city && input.city.microWorks || [];
+    const stLabel = self.PoiUI && self.PoiUI.STATE_LABEL || { whole: "\u5B8C\u597D", hurt: "\u6B8B\u635F", ruin: "\u5E9F\u589F", lost: "\u6E6E\u706D", unfinished: "\u672A\u7ADF", convert: "\u6539\u5B97" };
+    const fmtD = (y) => self.HistoryDate ? self.HistoryDate.shortLabel(y) : "\u7B2C " + y + " \u5E74";
+    // 城外奇观圣域：与城市同款极简暗黑侧栏（概况 WONDER），加载阶段即进入 WONDER 骨架，绝不闪现人口/堡垒/城门等无关项
+    if (ws || opts.inputType === "wonderInput") {
+      if (!ws) {
+        const preFacts = (opts.facts || []).filter(([k]) => k !== "\u4EBA\u53E3");
+        inf.innerHTML = `<header class="town-info-head"><b>\u6982\u51B5</b><span lang="en">WONDER</span><button class="town-ix" data-act="info" title="\u6536\u8D77\u6982\u51B5">${ICON.close}</button></header>
+        <section class="town-pop"><p>\u5947\u89C2\u5723\u57DF</p><strong>\u2026</strong><small>\u6B63\u5728\u6D4B\u7ED8\u5730\u8C8C\u4E0E\u5EFA\u7B51\u2026</small></section>
+        ${preFacts.length ? `<section class="town-sec"><h4>\u57FA\u672C\u60C5\u51B5</h4><dl class="town-facts">${preFacts.map(([k, v]) => f(esc(k), esc(v))).join("")}</dl></section>` : ""}`;
+        inf.scrollTop = scroll;
+        return;
+      }
+      const wFacts = [
+        ["\u5F62\u5236", ws.form || "\u5947\u89C2"],
+        ["\u72B6\u6001", stLabel[ws.now] || ws.now || "\u5B8C\u597D"],
+        ["\u8425\u9020\u56FD", (ws.builder && ws.builder.country || "\u53E4\u56FD") + (ws.builder && ws.builder.ruler ? " \xB7 " + ws.builder.ruler : "")],
+        ["\u8425\u9020\u5E74\u4EE3", `${fmtD(ws.start)} \u2013 ${ws.done ? fmtD(ws.done) : "\u672A\u7ADF"}`],
+        ["\u4E3B\u4F53\u5C3A\u5EA6", ws.size ? `${ws.size.w}\xD7${ws.size.d} m \xB7 \u9AD8 ${ws.size.h} m` : "\u2014"],
+        ["\u603B\u8425\u9020\u5E08", ws.builder && ws.builder.architect && ws.builder.architect.name || "\u65E0\u540D\u5DE7\u5320"]
+      ];
+      if (sk && input && input.climate && input.climate.koppenName) wFacts.push(["\u6C14\u5019", input.climate.koppenName]);
+      if (sk) wFacts.push(["\u5730\u8C8C", landscapeLabel(sk.landscape, sk.axes.terrain)]);
+      const trChips = (ws.traits || []).map((t) => `<span>${esc(t.name || t.id)}</span>`).join("");
+      const logHtml = (ws.log || []).map(([yr, , txt]) => `<li><b>${esc(fmtD(yr))}</b>${esc(txt)}</li>`).join("");
+      inf.innerHTML = `<header class="town-info-head"><b>\u6982\u51B5</b><span lang="en">WONDER</span><button class="town-ix" data-act="info" title="\u6536\u8D77\u6982\u51B5">${ICON.close}</button></header>
+      <section class="town-pop"><p>\u58F0\u671B\u8BC4\u5B9A</p><strong>${esc(String(ws.prestige || 80))} <small style="font-size:13px;font-weight:400">/ 100</small></strong><small>${esc(ws.core || ws.form || "")}</small></section>
+      <section class="town-sec"><h4>\u57FA\u672C\u60C5\u51B5</h4><dl class="town-facts">${wFacts.map(([k, v]) => f(esc(k), esc(v))).join("")}</dl></section>
+      ${trChips ? `<section class="town-sec"><h4>\u5EFA\u7B51\u7279\u5F81</h4><p class="town-chips">${trChips}</p></section>` : ""}
+      ${ws.legend ? `<section class="town-sec"><h4>\u53F2\u5FD7\u4E0E\u4F20\u8BF4</h4><p class="town-poi-prose">${esc(ws.legend)}</p></section>` : ""}
+      ${logHtml ? `<details class="town-more" data-k="wlog"${keepOpen.has("wlog") ? " open" : ""}><summary>\u4E00\u751F\u6CBF\u9769\uFF08${ws.log.length}\uFF09</summary><ul class="poi-log">${logHtml}</ul></details>` : ""}
+      <div class="town-route"><button data-act="wonderTimeline" data-wid="${esc(ws.id)}">\u65F6\u95F4\u7EBF\u56DE\u671B</button><button data-act="wonderPin" data-wid="${esc(ws.id)}">\u6807\u8BB0</button></div>
+      ${sk ? `<details class="town-more" data-k="notes"${keepOpen.has("notes") ? " open" : ""}><summary>\u63A8\u5BFC\u8BF4\u660E</summary><ul class="town-notes">${sk.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}`;
+      inf.scrollTop = scroll;
+      return;
+    }
+    // 重大工程微观测绘实景侧栏（概况 WORK）
+    const wSite = input && input.city && input.city.workSite;
+    if (wSite || opts.inputType === "workInput") {
+      if (!wSite) {
+        const preFacts = (opts.facts || []).filter(([k]) => k !== "\u4EBA\u53E3");
+        inf.innerHTML = `<header class="town-info-head"><b>\u6982\u51B5</b><span lang="en">WORK</span><button class="town-ix" data-act="info" title="\u6536\u8D77\u6982\u51B5">${ICON.close}</button></header>
+        <section class="town-pop"><p>\u91CD\u5927\u5DE5\u7A0B\u5B9E\u666F</p><strong>\u2026</strong><small>\u6B63\u5728\u6D4B\u7ED8\u5730\u8C8C\u4E0E\u5DE5\u7A0B\u6784\u7B51\u7269\u2026</small></section>
+        ${preFacts.length ? `<section class="town-sec"><h4>\u57FA\u672C\u60C5\u51B5</h4><dl class="town-facts">${preFacts.map(([k, v]) => f(esc(k), esc(v))).join("")}</dl></section>` : ""}`;
+        inf.scrollTop = scroll;
+        return;
+      }
+      const DW = self.DataWorks || { CATS: {}, BY_ID: {} };
+      const proto = DW.BY_ID[wSite.proto] || { name: wSite.proto };
+      const cat = DW.CATS[wSite.cat] || { name: "\u5DE5\u7A0B" };
+      const kpiLabel = wSite.geom === "line" ? "全线总长" : wSite.areaKm2 ? "影响范围" : "工程定位";
+      const kpiVal = wSite.geom === "line"
+        ? `${(wSite.lenKm || 0).toLocaleString("zh-CN")} km`
+        : wSite.areaKm2 ? `${wSite.areaKm2.toLocaleString("zh-CN")} km\xB2` : (proto.name || "\u6838\u5FC3\u67A2\u7EBD");
+      const effChips = self.PoiUI.workEffects(wSite.effect, wSite.now);
+      const links = self.PoiUI.cityLinks(opts.host, wSite.cities, "关联城镇");
+      const wkFacts = [
+        ["\u7C7B\u522B", `${cat.name} \xB7 ${proto.name || wSite.proto}`],
+        ["\u72B6\u6001", stLabel[wSite.now] || wSite.now || "\u901A\u7545\u4F7F\u7528"],
+        ["\u4E3B\u4FEE\u56FD", (wSite.builder && wSite.builder.country) || "\u5386\u4EE3\u738B\u671D"],
+        ["\u59CB\u4FEE\u5E74\u4EE3", wSite.start != null ? fmtD(wSite.start) : "\u2014"]
+      ];
+      if (wSite.proto === "work-coast-defense" && sk) wkFacts.push(["实景范围", "沿岸聚落与附近岸段（图幅宽 " + (sk.half * .002).toFixed(1) + " 公里）"]);
+      if (wSite.locks) wkFacts.push(["\u8239\u95F8\u6570", `${wSite.locks} \u5EA7`]);
+      if (wSite.riverW > 0) wkFacts.push(["\u6CB3\u9053\u5BBD\u5EA6", `${Math.round(wSite.riverW)} m`]);
+      if (sk && input && input.climate && input.climate.koppenName) wkFacts.push(["\u6C14\u5019", input.climate.koppenName]);
+      if (sk) wkFacts.push(["\u5730\u8C8C", landscapeLabel(sk.landscape, sk.axes.terrain)]);
+      const segBtns = (wSite.segsMeta || []).length > 1
+        ? `<section class="town-sec"><h4>\u5DE5\u7A0B\u5206\u6BB5\u5207\u6362\uFF08${wSite.segsMeta.length}\uFF09</h4><div class="town-poi-list">${wSite.segsMeta.map((sm, idx) => `<button class="town-poi-item${idx === (wSite.segIndex | 0) ? " on" : ""}" data-act="workSeg" data-wkid="${esc(wSite.id)}" data-seg="${idx}"><span>\u7B2C ${idx + 1} \u6BB5 \xB7 ${esc(sm.country || "\u53E4\u56FD")}</span><em>${esc(stLabel[sm.now] || sm.now || "")}</em></button>`).join("")}</div></section>`
+        : "";
+      inf.innerHTML = `<header class="town-info-head"><b>\u6982\u51B5</b><span lang="en">WORK</span><button class="town-ix" data-act="info" title="\u6536\u8D77\u6982\u51B5">${ICON.close}</button></header>
+      <section class="town-pop"><p>${esc(kpiLabel)}</p><strong>${esc(kpiVal)}</strong><small>${esc((wSite.segCount || 1) > 1 ? `\u5F53\u524D\u7B2C ${(wSite.segIndex | 0) + 1} / ${wSite.segCount} \u6BB5 \xB7 ` : "")}${esc(stLabel[wSite.now] || wSite.now || "")}</small></section>
+      <section class="town-sec"><h4>\u57FA\u672C\u60C5\u51B5</h4><dl class="town-facts">${wkFacts.map(([k, v]) => f(esc(k), esc(v))).join("")}</dl></section>
+      ${effChips.length ? `<section class="town-sec"><h4>\u5DE5\u7A0B\u6548\u7528</h4><p class="town-chips">${effChips.map((t) => `<span class="main">${esc(t)}</span>`).join("")}</p></section>` : ""}
+      ${links ? `<div class="town-route" style="align-items:center;flex-wrap:wrap">${links}</div>` : ""}
+      ${segBtns}
+      ${(wSite.legend || proto.desc) ? `<section class="town-sec"><h4>\u5DE5\u7A0B\u5FD7\u7565</h4><p class="town-poi-prose">${esc(wSite.legend || proto.desc)}</p></section>` : ""}
+      <div class="town-route"><button data-act="workTimeline" data-wkid="${esc(wSite.id)}">\u65F6\u95F4\u7EBF\u56DE\u671B</button><button data-act="workPin" data-wkid="${esc(wSite.id)}">\u6807\u8BB0</button></div>
+      ${sk && sk.notes && sk.notes.length ? `<details class="town-more" data-k="notes"${keepOpen.has("notes") ? " open" : ""}><summary>\u63A8\u5BFC\u8BF4\u660E</summary><ul class="town-notes">${sk.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}`;
+      inf.scrollTop = scroll;
+      return;
+    }
+    // 地理奇观/自然胜景微观测绘实景侧栏（概况 NATURAL）
+    const nSite = input && input.city && input.city.naturalSite;
+    if (nSite || opts.inputType === "naturalInput") {
+      if (!nSite) {
+        const preFacts = (opts.facts || []).filter(([k]) => k !== "\u4EBA\u53E3");
+        inf.innerHTML = `<header class="town-info-head"><b>\u6982\u51B5</b><span lang="en">NATURAL</span><button class="town-ix" data-act="info" title="\u6536\u8D77\u6982\u51B5">${ICON.close}</button></header>
+        <section class="town-pop"><p>\u81EA\u7136\u80DC\u666F\u5B9E\u666F</p><strong>\u2026</strong><small>\u6B63\u5728\u6D4B\u7ED8\u5730\u8C8C\u7B49\u9AD8\u7EBF\u4E0E\u6C34\u7CFB\u2026</small></section>
+        ${preFacts.length ? `<section class="town-sec"><h4>\u57FA\u672C\u60C5\u51B5</h4><dl class="town-facts">${preFacts.map(([k, v]) => f(esc(k), esc(v))).join("")}</dl></section>` : ""}`;
+        inf.scrollTop = scroll;
+        return;
+      }
+      const DN = self.DataNaturals || { CATS: {}, BY_ID: {} };
+      const cat = DN.CATS[nSite.cat] || { name: "\u81EA\u7136\u80DC\u666F" };
+      const proto = DN.BY_ID[nSite.proto] || { name: nSite.proto };
+      const m = nSite.metrics || {};
+      let kpiLabel = "\u6D4B\u7ED8\u58F0\u671B", kpiVal = `${Math.round(nSite.prestige || 80)} / 100`;
+      if (m.drop > 0) {
+        kpiLabel = nSite.proto === "nat-canyon" ? "\u5CE1\u8C37\u6DF1\u5207" : "\u5782\u76F4\u843D\u5DEE";
+        kpiVal = `${Math.round(m.drop).toLocaleString("zh-CN")} m`;
+      } else if (m.areaKm2 > 0) {
+        kpiLabel = nSite.proto === "magic-maelstrom" ? "涡流范围" :
+          nSite.siteMode === "magic-ground" ? "地貌面积" : nSite.proto === "nat-delta" ? "\u6D32\u57DF\u9762\u79EF" : nSite.proto === "nat-reef" ? "\u7901\u6D77\u9762\u79EF" : "\u6C34\u57DF\u9762\u79EF";
+        kpiVal = `${Math.round(m.areaKm2).toLocaleString("zh-CN")} km\xB2`;
+      } else if (m.elev > 0) {
+        kpiLabel = nSite.proto === "nat-rift" ? "\u8C37\u5E95\u6D77\u62D4" : "\u6D4B\u7ED8\u6D77\u62D4";
+        kpiVal = `${Math.round(m.elev).toLocaleString("zh-CN")} m`;
+      }
+      const links = self.PoiUI.naturalLinks(opts.host, nSite);
+      const nFacts = [
+        ["\u5730\u8C8C\u5206\u7C7B", `${cat.name} \xB7 ${nSite.proto === "nat-forest" && m.isIce ? "\u6781\u5883\u51B0\u5DDD" : (proto.name || "\u81EA\u7136\u5947\u89C2")}`],
+        ["\u58F0\u671B", `${Math.round(nSite.prestige || 80)} / 100`]
+      ];
+      if (m.elev > 0) nFacts.push(["\u6D77\u62D4", `${Math.round(m.elev).toLocaleString("zh-CN")} m`]);
+      if (m.drop > 0) nFacts.push(["\u843D\u5DEE", `${Math.round(m.drop).toLocaleString("zh-CN")} m`]);
+      if (nSite.holyName) nFacts.push(["\u5B97\u6559\u5723\u5730", nSite.holyName]);
+      if (sk && input && input.climate && input.climate.koppenName) nFacts.push(["\u6C14\u5019", input.climate.koppenName]);
+      if (sk) nFacts.push(["\u5730\u8C8C", landscapeLabel(sk.landscape, sk.axes.terrain)]);
+      inf.innerHTML = `<header class="town-info-head"><b>\u6982\u51B5</b><span lang="en">NATURAL</span><button class="town-ix" data-act="info" title="\u6536\u8D77\u6982\u51B5">${ICON.close}</button></header>
+      <section class="town-pop"><p>${esc(kpiLabel)}</p><strong>${esc(kpiVal)}</strong><small>${esc(nSite.holyName ? `\u5723\u5730 \xB7 ${nSite.holyName}` : `${cat.name} \xB7 \u539F\u751F\u5730\u8C8C\u6D4B\u7ED8`)}</small></section>
+      <section class="town-sec"><h4>\u57FA\u672C\u60C5\u51B5</h4><dl class="town-facts">${nFacts.map(([k, v]) => f(esc(k), esc(v))).join("")}</dl></section>
+      ${nSite.impact ? `<section class="town-sec"><h4>对周边的影响</h4><p class="town-poi-prose">${esc(nSite.impact)}</p></section>` : ""}
+      ${(nSite.text || nSite.legend) ? `<section class="town-sec"><h4>\u5C71\u5DDD\u5FD7\u7565</h4><p class="town-poi-prose">${esc(nSite.text || nSite.legend)}</p></section>` : ""}
+      ${links ? `<div class="town-route" style="align-items:center;flex-wrap:wrap">${links}</div>` : ""}
+      <div class="town-route"><button data-act="naturalPin" data-nid="${esc(nSite.id)}">\u6807\u8BB0</button></div>
+      ${sk && sk.notes && sk.notes.length ? `<details class="town-more" data-k="notes"${keepOpen.has("notes") ? " open" : ""}><summary>\u63A8\u5BFC\u8BF4\u660E</summary><ul class="town-notes">${sk.notes.map((n) => `<li>${esc(n)}</li>`).join("")}</ul></details>` : ""}`;
+      inf.scrollTop = scroll;
+      return;
+    }
+    const selW = cwList.find((w) => w.id === renderer.focusWonderId) || cwList[0] || null;
+    const selectedPlot = sk?.wonderPrecincts?.find(pr => pr.wonderId === selW?.id);
+    const plotDimensions = selectedPlot && ['urban', 'suburban', 'harbor'].includes(selectedPlot.mode)
+      ? f("园区用地", Math.round(selectedPlot.bw) + " × " + Math.round(selectedPlot.bd) + " m") : "";
+    const wonderBlock = cwList.length || mwList.length ? `<section class="town-sec">
+      ${cwList.length ? `<h4>\u57CE\u4E2D\u5947\u89C2</h4><div class="town-poi-list">${cwList.map((w) => `<button class="town-poi-item${selW && selW.id === w.id ? " on" : ""}" data-act="focusWonder" data-wid="${esc(w.id)}"><span>${esc(w.name)}</span><em>${esc(stLabel[w.now] || w.form || "")}</em></button>`).join("")}</div>` : ""}
+      ${selW ? `<dl class="town-facts" style="margin-top:8px">${f("\u5F62\u5236", esc(selW.form || "\u5947\u89C2"))}${f("\u8425\u9020\u5E74\u4EE3", esc(`${fmtD(selW.start)}\u2013${selW.done ? fmtD(selW.done) : "\u672A\u7ADF"}`))}${f("\u8425\u9020\u56FD", esc(selW.builder && selW.builder.country || "\u2014"))}${f("史载主体尺度", esc(selW.size ? `${selW.size.w}\xD7${selW.size.d}m \xB7 \u9AD8${selW.size.h}m` : "\u2014"))}${plotDimensions}</dl>${selW.legend ? `<p class="town-poi-prose">${esc(selW.legend)}</p>` : ""}<div class="town-route" style="margin-top:6px"><button data-act="wonderTimeline" data-wid="${esc(selW.id)}">\u65F6\u95F4\u7EBF\u56DE\u671B</button><button data-act="wonderPin" data-wid="${esc(selW.id)}">\u6807\u8BB0</button></div>` : ""}
+      ${mwList.length ? `<h4 style="margin-top:8px">\u4F34\u751F\u57CE\u57DF\u5DE5\u7A0B</h4><p class="town-chips">${mwList.map((m) => `<span class="main">${esc(m.name)}</span>`).join("")}</p>` : ""}
+    </section>` : "";
+    const nearby = [];
+    if (!isFort && opts.idx >= 0) {
+      for (const nat of opts.host.data.naturals || []) {
+        if (nat.cities?.includes(opts.idx)) nearby.push([nat.name, nat.impact]);
+      }
+      for (const work of opts.host.data.works || []) {
+        const seg = work.segs.find(s => s.cities?.includes(opts.idx) && self.DataWorks.strength(s.now));
+        if (!seg) continue;
+        const effect = self.DataWorks.effects(self.DataWorks.BY_ID[work.proto], seg.now, seg);
+        nearby.push([work.name, self.PoiUI.workEffects(effect, seg.now).join("，")]);
+      }
+    }
+    const factsWithWc = wc ? [["\u5947\u89C2\u57CE", (wc.nick || wc.name) + (wc.kind === "underground" ? "\uFF08\u53EF\u5207\u6362\u5730\u4E0B\u5C42\uFF09" : "")], ...facts] : facts;
     inf.innerHTML = `<header class="town-info-head"><b>\u6982\u51B5</b><span lang="en">CITY</span><button class="town-ix" data-act="info" title="\u6536\u8D77\u6982\u51B5">${ICON.close}</button></header>
     <section class="town-pop"><p>${popTitle}</p><strong>${esc(popValue)}</strong>${popNote ? `<small>${esc(popNote)}</small>` : ""}</section>
+    ${sk?.station ? '<section class="town-sec"><h4>铁路车站</h4><p class="town-poi-prose">'+esc(sk.station.line)+' · '+esc(sk.station.name)+'<br>'+(sk.station.through?'中途站 · 双向贯通':'终点站 · 到发线与机车折返线')+'</p><div class="town-route"><button data-act="stationView">查看站区</button></div></section>' : ''}
+    ${input?.city?.formerCapital ? '<section class="town-sec"><h4>'+esc(input.city.formerCapital.name)+'</h4><p class="town-poi-prose">'+esc(input.city.formerCapital.history)+'</p>'+heritageSummary(sk)+'</section>' : ''}
+    ${refugePanel(input?.city?.refuge)}${magicPanel(input?.city?.magicCity,sk)}
+    ${wonderBlock}
+    ${municipalList(sk)}
+    ${nearby.length ? `<section class="town-sec"><h4>周边山川与工程</h4>${nearby.map(([name, impact]) => `<p class="town-poi-prose"><b>${esc(name)}</b> · ${esc(impact)}</p>`).join("")}</section>` : ""}
     ${X.mix ? `<section class="town-sec"><h4>\u4EBA\u53E3\u7EC4\u6210</h4>${mixBar("\u79CD\u65CF", X.mix.species)}${mixBar("\u6587\u5316", X.mix.culture)}${mixBar("\u4FE1\u4EF0", X.mix.religion)}${X.mixNote ? `<p class="town-note">${esc(X.mixNote)}</p>` : ""}</section>` : X.mixPending ? `<section class="town-sec"><h4>\u4EBA\u53E3\u7EC4\u6210</h4><p class="town-note">\u6B63\u5728\u8BFB\u53D6\u2026</p></section>` : ""}
-    <section class="town-sec"><h4>\u57FA\u672C\u60C5\u51B5</h4><dl class="town-facts">${facts.map(([k, v]) => f(esc(k), esc(v))).join("")}</dl></section>
-    ${sk ? `<section class="town-sec"><h4>\u57CE\u5E02</h4><dl class="town-facts">${sk.city ? f("\u7C7B\u578B", AXIS_LABEL.kind[sk.city.kind]) + (input.climate.koppenName ? f("\u6C14\u5019", esc(input.climate.koppenName)) : "") + f("\u5730\u8C8C", landscapeLabel(sk.landscape, sk.axes.terrain)) + f("\u5F62\u5236", AXIS_LABEL.plan[sk.city.plan]) + f("\u5EFA\u7B51\u4F20\u7EDF", esc(AXIS_LABEL.culture[sk.axes.culture])) + f("\u4E3B\u8981\u5EFA\u6750", esc(AXIS_LABEL.material[sk.axes.material])) + f("\u57CE\u9632", sk.city.daughterCity ? "\u5B50\u6BCD\u57CE \xB7 " + wallLabel : wallLabel) + f("\u57CE\u95E8", (sk.fort?.gates.length || 0) + (sk.city.daughterCity?.addedGateCount ?? 0)) : ""}${f("\u8857\u5ED3", st.blocks)}${f("\u5EFA\u6210\u533A", (sk.params.builtArea / 1e6).toFixed(2) + " km\xB2")}${f("\u6865", st.bridges)}${f("\u7801\u5934", st.docks)}${f("\u90CA\u5916\u6751\u843D", (st.villages || 0) + (st.hamlets ? " \xB7 \u5C0F\u805A\u843D " + st.hamlets : ""))}</dl></section>` : ""}
+    <section class="town-sec"><h4>\u57FA\u672C\u60C5\u51B5</h4><dl class="town-facts">${factsWithWc.map(([k, v]) => f(esc(k), esc(v))).join("")}</dl></section>
+    ${sk ? `<section class="town-sec"><h4>\u57CE\u5E02</h4><dl class="town-facts">${sk.city ? f("\u7C7B\u578B", AXIS_LABEL.kind[sk.city.kind]) + (input.climate.koppenName ? f("\u6C14\u5019", esc(input.climate.koppenName)) : "") + f("\u5730\u8C8C", landscapeLabel(sk.landscape, sk.axes.terrain)) + f("\u5F62\u5236", AXIS_LABEL.plan[sk.city.plan]) + f("\u5EFA\u7B51\u4F20\u7EDF", esc(AXIS_LABEL.culture[sk.axes.culture])) + f("\u4E3B\u8981\u5EFA\u6750", esc(AXIS_LABEL.material[sk.axes.material])) + f("\u57CE\u9632", sk.city.daughterCity ? "\u5B50\u6BCD\u57CE \xB7 " + wallLabel : wallLabel) + f("\u57CE\u95E8", (sk.fort?.gates.length || 0) + (sk.city.daughterCity?.addedGateCount ?? 0)) : ""}${f("\u8857\u5ED3", st.blocks)}${f("\u5EFA\u6210\u533A", sk.params.builtArea<1e4 ? Math.round(sk.params.builtArea).toLocaleString("zh-CN")+" m²" : (sk.params.builtArea / 1e6).toFixed(2) + " km\xB2")}${f("\u6865", st.bridges)}${f("\u7801\u5934", st.docks)}${f("\u90CA\u5916\u6751\u843D", (st.villages || 0) + (st.hamlets ? " \xB7 \u5C0F\u805A\u843D " + st.hamlets : ""))}</dl></section>` : ""}
+    ${housingPanel(st.housing, input?.city.population, f)}
     ${sk && sk.streets && sk.streets.length ? `<section class="town-sec"><h4>\u4E3B\u8981\u8857\u9053</h4><p class="town-chips">${sk.streets.slice(0, 14).map((t) => `<span${t.cls === 0 ? ' class="main"' : ""} data-town-label="street|${esc(t.name)}" title="\u53CC\u51FB\u6539\u540D">${esc(labelText("street", t.name))}</span>`).join("")}</p></section>` : ""}
-    ${lm.length ? `<section class="town-sec"><h4>\u5EFA\u7B51${sk.faith ? ` \xB7 ${esc(sk.faith.name)}` : ""}</h4><dl class="town-facts one">${lm.slice(0, 12).map((l) => f(esc(l.generic), `<span data-town-label="${esc(l.kind + "|" + l.text)}" title="\u53CC\u51FB\u6539\u540D">${esc(labelText(l.kind, l.text))}</span>`)).join("")}</dl></section>` : ""}
+    ${lm.length ? `<section class="town-sec"><h4>\u5EFA\u7B51${sk.faith ? ` \xB7 ${esc(sk.faith.name)}` : ""}</h4><dl class="town-facts one">${lm.slice(0, 12).map((l) => f(esc(l.generic), `<span data-town-label="${esc(l.kind + "|" + l.text)}" title="\u53CC\u51FB\u6539\u540D">${esc(displayLabel(l, renderer.cityName, labelNames))}</span>`)).join("")}</dl></section>` : ""}
     <div class="town-route">${opts.onRoute ? `<button data-act="route0">\u4ECE\u8FD9\u91CC\u51FA\u53D1</button><button data-act="route1">\u5230\u8FD9\u91CC\u53BB</button>` : ""}</div>
     <details class="town-more" data-k="layout"${keepOpen.has("layout") ? " open" : ""}><summary>\u5E03\u5C40\u8BBE\u5B9A</summary>
       <p class="town-note">\u8FD9\u5F20\u57CE\u56FE\u7B2C\u4E00\u6B21\u751F\u6210\u65F6\u5C31\u8BB0\u8FDB\u4E86\u4E16\u754C\u5B58\u6863\uFF0C\u4E0B\u6B21\u6253\u5F00\u8FD8\u662F\u8FD9\u4E00\u7248\u3002\u6539\u4E86\u4EE5\u4E0B\u8BBE\u5B9A\u6216\u6362\u4E00\u7248\uFF0C\u4F1A\u8BB0\u6210\u65B0\u7684\u4E00\u7248\u3002</p>
@@ -3578,8 +5347,13 @@
     h.dataset.nameId = o.nameId || "city:" + o.idx;
     resize();
     renderer.sk = null;
+    renderer._workAnchor = renderer._naturalAnchor = null;
+    renderer.wonderInput = null;
+    renderer.underground = false;
+    renderer.focusWonderId = null;
+    syncUndergroundBtn();
     renderer.draw(cam);
-    status("\u6B63\u5728\u8BFB\u53D6\u4E16\u754C\u8F93\u5165\u2026");
+    status("正在读取" + viewKind() + "地形…");
     renderInfo();
     const myJob = ++job;
     if (worker && busy) {
@@ -3594,27 +5368,16 @@
     metrics.inputMs = +(performance.now() - t1).toFixed(1);
     metrics.adapterMs = input && input.adapterMs;
     if (!input) {
-      status("\u8BE5\u57CE\u5E02\u6CA1\u6709\u53EF\u7528\u7684\u4E16\u754C\u8F93\u5165");
+      status(viewKind() + "缺少地形数据");
       return;
     }
     renderInfo();
-    axes = { culture: "auto", material: "auto", terrain: "auto", kind: "auto", plan: "auto" };
-    variant = 0;
-    const saved = o.store && o.store.get();
-    labelNames = saved && saved.names && typeof saved.names === "object" ? { ...saved.names } : {};
-    if (saved && saved.axes) {
-      for (const k of Object.keys(axes)) if (saved.axes[k] && (saved.axes[k] === "auto" || AXIS_LABEL[k] && AXIS_LABEL[k][saved.axes[k]])) axes[k] = saved.axes[k];
-      variant = Math.max(0, saved.variant | 0);
-      o._stored = true;
-    }
-    try {
-      await attachPlan(input, true);
-    } catch (err) {
-      console.warn("\u6587\u5316\u5E93\u57CE\u5E02\u89C4\u5212\u8BFB\u53D6\u5931\u8D25", err);
-    }
+    const layout = await prepareLayout(input, o.store?.get());
     if (myJob !== job || opts !== o) return;
+    ({ axes, variant, labelNames } = layout);
+    o._stored = layout.restored;
     for (const s2 of box2.querySelectorAll("select[data-axis]")) s2.value = axes[s2.dataset.axis];
-    regenerate();
+    submitLayout();
   }
   function close() {
     if (!box2 || box2.hidden) return;
@@ -3635,7 +5398,7 @@
   async function classify(host, idx) {
     const m = await host.call("cityInput", { idx, worldKey: host.worldKey() });
     if (!m || !m.data) return null;
-    const w = new Worker(new URL("town/town-worker.js?build=" + BUILD, document.baseURI).href);
+    const w = createWorker();
     try {
       return await new Promise((res, rej) => {
         w.onmessage = (e) => res(e.data.result);
@@ -3662,7 +5425,7 @@
   function frameStats() {
     return { p95: p95(frames), mean: frames.reduce((s, v) => s + v, 0) / (frames.length || 1), n: frames.length };
   }
-  var TownView = { open, close, classify, get isOpen() {
+  var TownView = { open, close, classify, refreshCityName, createRenderer, createWorker, layoutBounds, prepareLayout, landscapeLabel, displayLabel, AXIS_LABEL, get isOpen() {
     return !!box2 && !box2.hidden;
   }, get skeleton() {
     return skeleton;

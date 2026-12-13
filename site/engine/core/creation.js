@@ -16,10 +16,53 @@
             'yearDays', 'tilt', 'moons', 'moonCount', 'plates', 'activity', 'land', 'cores', 'coreSpread', 'coast', 'interior',
             'structIdx', 'newWorld', 'tempBias', 'moisture', 'lakeFactor'];
         // 气候规则 2 起才追加版本号，旧世界的键保持原样
-        return JSON.stringify([...keys.map(k => cfg[k]), cfg.rolls?.t || 0, cfg.rolls?.c || 0, ...(cfg.climateV >= 2 ? [cfg.climateV] : [])]);
+        return JSON.stringify([...keys.map(k => cfg[k]), cfg.rolls?.t || 0, cfg.rolls?.c || 0, cfg.magic, cfg.rolls?.m || 0, ...(cfg.climateV >= 2 ? [cfg.climateV] : [])]);
     };
     C.TABLE = { country: 'countries', province: 'provinces', culture: 'cultures', language: 'languages', religion: 'religions' };
-    C.LAYER_NAME = { terrain: '地形', country: '国家', province: '省份', culture: '文化', language: '语言', religion: '宗教', cities: '城市', roads: '陆路', waterways: '水路' };
+    // 草稿用实体 ID，发布后的世界用各表的下标。国家属性与居民分布独立。
+    C.COUNTRY_LINKS = [
+        ['culture', 'culture', 'civ', '主体文明'],
+        ['language', 'language', 'language', '官方语言'],
+        ['religion', 'religion', 'religion', '国教'],
+        ['liege', 'country', 'liege', '宗主国']
+    ].map(([key,layer,field,label]) => ({key,layer,field,label,
+        selected:key+'Override', current:'current'+key[0].toUpperCase()+key.slice(1)}));
+    C.exportCountry = c => {
+        const result = G.AdminSys.exportRegime(c);
+        for (const {field,current,selected} of C.COUNTRY_LINKS) {
+            result[field] = c[field] ?? -1;
+            if (c[selected] != null) {
+                result[selected] = c[selected];
+                result[current] = c[current] ?? -1;
+            }
+        }
+        return result;
+    };
+    C.importCountry = (e, row, tables, initial) => {
+        e.gradKm = row.gradKm || 0;
+        if (initial || e.currentRegime == null) e.currentRegime = row.regime || null;
+        if (initial && row.regimeOverride) e.regimeOverride = row.regimeOverride;
+        for (const {field,layer,current,selected} of C.COUNTRY_LINKS) {
+            const id = n => tables[layer][n]?.id ?? null;
+            if (initial || e[selected] == null)
+                e[current] = id(row[current] ?? row[field]);
+            if (initial && row[selected] != null)
+                e[selected] = row[selected] === -1 ? -1 : id(row[selected]);
+        }
+    };
+    C.liegeCycle = countries => {
+        const visited = new Set(), next = new Map(countries.map(e=>[e.id,e.liegeOverride ?? e.currentLiege]));
+        for (const e of countries) {
+            const path = new Set();
+            for (let id=e.id;next.has(id) && !visited.has(id);id=next.get(id)) {
+                if (path.has(id)) return id;
+                path.add(id);
+            }
+            for (const id of path) visited.add(id);
+        }
+        return null;
+    };
+    C.LAYER_NAME = { terrain: '地形', country: '国家', province: '省份', culture: '文明', language: '语言', religion: '宗教', cities: '城市', roads: '陆路', waterways: '水路' };
     C.MODE_NAME = { empty: '未设置', auto: '自动生成', manual: '手绘', edited: '自动生成后修改' };
     const D2R = Math.PI / 180;
     const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
@@ -139,7 +182,7 @@
     const SYL = '安巴岑达厄法冈赫伊嘉喀岚玛纳欧帕奇若萨塔乌瓦西雅泽澜苍青云临洛溟璃翎曜昭衡渊梧桐蓟芮沧汐岱峦黎珂瑟琅邬楚荆陵弥罗诺丹夏伦图卡兰索维塞'.split('');
     const SUFFIX = {
         country: ['王国', '王国', '王国', '帝国', '公国', '联邦', '共和国', '汗国', '城邦'], province: ['州', '郡', '道', '府', '领', '邑', '州'],
-        city: ['城', '堡', '京', '都', '原', '关', '阳', '城', '城'], port: ['港', '湾', '津', '渡'], culture: ['文明', '人', '族'], language: ['语'], religion: ['教', '圣教', '神道', '天教']
+        city: ['城', '堡', '京', '都', '原', '关', '阳', '城', '城'], port: ['港', '湾', '津', '渡'], culture: ['文明', '人', '族'], language: ['语']
     };
     function namer(seed, used) {
         const r = rng(seed ^ 0x5bd1e995);
@@ -164,9 +207,40 @@
     }
     C.namer = namer;
     C.usedNames = doc => new Set([].concat(...C.LABELS.map(k => doc[C.TABLE[k]].map(e => e.name)), doc.cities.map(c => c.name)));
+    C.cultureSpecies = doc => G.HumanRules.species({ speciesLibraries: (doc.baseState?.slibs || G.SpeciesLib?.snapshot())?.libraries });
+    C.cultureLibraries = doc => {
+        const settings = doc.baseState?.libs || G.Home?.snapshot();
+        return G.NameGen.libraries({ cultureSelection: settings?.ids, customLibraries: settings?.custom, rules: doc.baseState?.rules });
+    };
+    C.religionLibraries = doc => {
+        const settings = doc.baseState?.rlibs || G.RelLib?.snapshot();
+        return G.ReligionLibrary.selected({religionSelection: settings?.ids, customReligions: settings?.custom});
+    };
+    C.religionName = (doc, library, id) => {
+        const used = C.usedNames(doc), random = rng(doc.seed + id * 7919);
+        const offset = doc.religions.filter(r => r.id !== id && r.lib === library.id).length;
+        const draw = G.NameGen.drawer(used, random);
+        const stem = () => G.NameGen.shortDraw(draw, G.NameGen.draftLibrary({id}, C.cultureLibraries(doc), doc.seed), 'regions', 3);
+        return G.ReligionLibrary.nameFor(library, used, offset, stem, random);
+    };
     C.addEntity = (doc, kind, props) => {
         const list = doc[C.TABLE[kind]], parent = kind === 'language' && C.entity(doc, 'culture', props?.culture);
-        const name = props?.name || (parent ? C.placeNamer(doc)(kind, 0, 0, parent) : namer(doc.seed + doc.nextId * 7919, C.usedNames(doc))(kind));
+        if (kind === 'culture') {
+            const species = C.cultureSpecies(doc);
+            if (!species.length) throw Error('请先在种族库中启用至少一个可在地表生活的种族。');
+            const lib = G.NameGen.draftLibrary({ ...props, id: doc.nextId }, C.cultureLibraries(doc), doc.seed);
+            props = { ...props, species: props?.species ?? species[0].id, library: lib.label, libraryId: lib.id };
+            G.HumanRules.cultureSpecies(species, props);
+        }
+        let religion;
+        if (kind === 'religion') {
+            const libraries = C.religionLibraries(doc);
+            if (!libraries.length) throw Error('请先在宗教库中启用至少一个宗教。');
+            religion = props?.lib ? G.ReligionLibrary.resolve(libraries, props) : libraries[list.length % libraries.length];
+            props = { ...(religion.color && { color: [...religion.color] }), ...props, lib: religion.id, type: props?.type || religion.type };
+        }
+        const subject = kind === 'culture' ? props : parent;
+        const name = props?.name || (religion ? C.religionName(doc, religion, doc.nextId) : subject ? C.placeNamer(doc)(kind, 0, 0, subject) : namer(doc.seed + doc.nextId * 7919, C.usedNames(doc))(kind));
         const e = Object.assign({ id: C.nextId(doc), name, color: C.color(list.length + doc.nextId, kind), src: 'manual' }, props && props.name ? {} : { provisional: true }, props || {}, { name });
         list.push(e);
         return e;
@@ -178,15 +252,13 @@
         const cultures = new Map(doc.cultures.map(c => [c.id, c])), languages = new Map(doc.languages.map(l => [l.id, l.culture]));
         let libraries;
         return (kind, x, y, subject) => {
-            const language = C.humanAt(doc, 'language', x, y), local = C.humanAt(doc, 'culture', x, y);
-            const culture = subject || cultures.get(languages.get(language)) || cultures.get(local);
+            const culture = subject || cultures.get(languages.get(C.humanAt(doc, 'language', x, y))) ||
+                cultures.get(C.humanAt(doc, 'culture', x, y));
             if (!culture)
                 return generic(kind);
-            if (!libraries) {
-                const settings = doc.baseState?.libs || G.Home?.snapshot();
-                libraries = G.NameGen.libraries({ cultureSelection: settings?.ids, customLibraries: settings?.custom, rules: doc.baseState?.rules });
-            }
+            if (!libraries) libraries = C.cultureLibraries(doc);
             const lib = G.NameGen.draftLibrary(culture, libraries, doc.seed);
+            if (kind === 'culture') return G.NameGen.shortDraw(draw, lib, 'states', 4) + '文明';
             if (kind === 'country') {
                 const suffix = lib.t.monarchy[Math.floor(random() * lib.t.monarchy.length)];
                 for (let i = 0; i < 12; i++) {
@@ -394,11 +466,11 @@
     function footprint(doc, st, cx, cy, fn) {
         const { W, H } = doc, g = doc._g || (doc._g = grid(W, H)), o = st.opt, R = Math.max(0.45, o.size), strength = st.coastBase ? clamp(o.algorithm ?? 0.6, 0, 1) : 1, jit = clamp(o.jitter || 0, 0, 1);
         // 最小海陆笔始终只有一个格宽：自然介入沿笔画法线轻微摆动笔尖，而不是扩大足迹。
-        if ((st.tool === 'land' || st.tool === 'sea') && o.size <= 0.5) {
+        if ((st.tool === 'land' || st.tool === 'sea' || st.kind === 'label') && o.size <= 0.5) {
             let px = cx, py = cy;
             if (st.precisePhase == null)
                 st.precisePhase = hash2(Math.floor(((cx % W + W) % W) * 64), Math.floor(cy * 64), doc.seed) * Math.PI * 2;
-            if (st.last && strength > 0 && !st.finishPrecise) {
+            if (st.kind !== 'label' && st.last && strength > 0 && !st.finishPrecise) {
                 const dx = cx - st.last[0], dy = cy - st.last[1], len = Math.hypot(dx, dy);
                 if (len > 1e-9) {
                     const wave = 0.8 * Math.sin(st.along * 2 * Math.PI / 7 + st.precisePhase) + 0.2 * Math.sin(st.along * 2 * Math.PI / 13 + st.precisePhase * 1.37);
@@ -466,7 +538,10 @@
                     continue;
                 // 自然抖动：足迹半径随方位角与位置起伏，边缘不再是正圆
                 let wob = 1, edge = 0;
-                if (jit) {
+                if (jit && st.kind === 'label') {
+                    wob += .42 * jit * fbm(x*p1/W,y*f1,st.seed+17,3,p1);
+                }
+                else if (jit) {
                     const ang = Math.atan2(oy, ox);
                     wob += jit * 0.9 * fbm(Math.cos(ang) * 1.6 + cx * (outline ? wobPeriod / W : 0.21), Math.sin(ang) * 1.6 + cy * 0.21, st.seed, 3, outline ? wobPeriod : 0);
                     edge = jit * 0.6 * fbm(outline ? x * edgePeriod / W : xx * 0.45, y * 0.45, st.seed + 17, 2, outline ? edgePeriod : 0);
@@ -817,7 +892,7 @@
     C.labelStamp = (doc, st, cx, cy) => {
         const h = C.humanView(doc), L = h.layers[st.layer], view = { W: h.W, H: h.H, seed: doc.seed, _g: h._g || (h._g = grid(h.W, h.H)) };
         const fine = { ...st, opt: { ...st.opt, size: st.opt.size * 2 }, last: st.last && st.last.map(v => v * 2), rect: null };
-        footprint(view, fine, cx * 2, cy * 2, (i, w) => { if (w <= 0.08 || !h.land[i])
+        footprint(view, fine, cx * 2, cy * 2, (i, w) => { if (w <= 0.08 && fine.opt.size >= 1 || !h.land[i])
             return; if (!labelAllowed(doc, st.layer, i, st.value, st.opt)) {
             if ((st.opt.onlyId == null || L[i] === st.opt.onlyId) && (!st.opt.fillOnly || L[i] === -1))
                 st.blocked++;
@@ -825,6 +900,7 @@
         } L[i] = st.value; });
         if (fine.rect)
             grow(st, ...fine.rect);
+        st.preciseLast = fine.preciseLast;
         st.dir = fine.dir;
         st.last = [cx, cy];
     };
@@ -1131,6 +1207,15 @@
         }
         else if (rec.type === 'state')
             C.restoreState(doc, dir < 0 ? rec.before : rec.after);
+        else if (rec.type === 'countryAttr') {
+            const e = C.entity(doc,'country',rec.id);
+            if (e) {
+                if (v.value == null) delete e[rec.key];
+                else e[rec.key] = v.value;
+                e.src = v.src;
+                doc.modes.country = v.mode;
+            }
+        }
         else if (rec.type === 'entityName') {
             const entity = C.entity(doc, rec.layer, rec.id);
             if (entity) {
@@ -1240,6 +1325,7 @@
         for (const p of parts) {
             if (p === 'name')
                 s.name = doc.name;
+            if (p === 'magic') s.magic=structuredClone(doc.baseState?.magic);
             if (p === 'terrain') {
                 C.brushWeights(doc);
                 s.generatedLakes = doc.generatedLakes;
@@ -1272,6 +1358,10 @@
         for (const p of s.parts) {
             if (p === 'name')
                 doc.name = s.name;
+            if (p === 'magic') {
+                if (s.magic) doc.baseState.magic=structuredClone(s.magic);
+                else delete doc.baseState.magic;
+            }
             if (p === 'terrain') {
                 C.brushWeights(doc);
                 doc.generatedLakes = s.generatedLakes;
@@ -1882,10 +1972,25 @@
             }
         return lakes;
     };
-    C.heightmap = (doc, base, withLakes = !!(doc.generatedLakes || base?.explicitLakeOutline)) => {
+    C.heightmap = (doc, base, withLakes = !!(doc.generatedLakes || base?.explicitLakeOutline), beforeMagic = false) => {
         if (base && (base.fullW !== doc.W * 2 || base.fullH !== doc.H * 2 || base.T?.length !== doc.terrain.length || base.full?.length !== base.fullW * base.fullH))
             throw new Error('地图原始高程与编辑网格不一致');
         const f = base ? C.composite(doc, base) : C.fullRaster(doc), e = f.elev;
+        const original=beforeMagic && base?.magicBase;
+        let outlineLakes;
+        if(original) {
+            // 用户手绘过的高程优先，未改动处还原到塑形前。
+            for(let i=0;i<e.length;i++)
+                if(e[i]===base.full[i]) e[i]=original.elev[i];
+            if(original.lakes) {
+                outlineLakes=G.TerrainImport.editedLakes(e,f.W,f.H,original.elev,original.lakes);
+                for(let i=0;i<e.length;i++) if(original.lakes[i] && e[i]===original.elev[i]) outlineLakes[i]=1;
+            }
+        } else if(withLakes) outlineLakes=C.outlineLakes(doc,e,base);
+        return C.rasterHeightmap(f, outlineLakes);
+    };
+    C.rasterHeightmap = (f, outlineLakes) => {
+        const e = f.elev;
         let mn = -1, mx = 1;
         for (const v of e) {
             if (v < mn)
@@ -1900,7 +2005,7 @@
             const v = e[i];
             gray[i] = v > 0 ? clamp(sea + Math.max(1, Math.round((MAX - sea) * v / mx)), sea + 1, MAX) : clamp(Math.round(sea * (1 - v / mn)), 0, sea - 1);
         }
-        return { width: f.W, height: f.H, elev: e, outlineLakes: withLakes ? C.outlineLakes(doc, e, base) : undefined, gray, seaGray: sea, minElevation: mn, maxElevation: mx };
+        return { width: f.W, height: f.H, elev: e, outlineLakes, gray, seaGray: sea, minElevation: mn, maxElevation: mx };
     };
     C.heightmapManifest = (hm, asset) => ({ version: 1, kind: 'heightmap-png', bitDepth: 16, asset, width: hm.width, height: hm.height, projection: 'equirectangular', seaGray: hm.seaGray, minElevation: hm.minElevation, maxElevation: hm.maxElevation, invert: false, intervention: 0, protectCoast: true, protectIslands: true, protectLakes: true, regions: [] });
     // ---------- 城市 ----------
@@ -2105,7 +2210,8 @@
             const prior = reusable.get(i);
             const sameSite = prior && prior.x === candidate.x && prior.y === candidate.y;
             const c = { ...(sameSite ? prior : { id: C.nextId(doc) }), name: candidate.name, x: candidate.x, y: candidate.y,
-                size: candidate.size, pop: candidate.pop, type: candidate.type, capital: !!candidate.capital, src: 'auto' };
+                size: candidate.size, pop: candidate.pop, type: candidate.type, capital: !!candidate.capital, src: 'auto',
+                generated: { pop: candidate.pop, type: candidate.type, size: candidate.size } };
             keep.push(c);
             added.push(c);
         }
@@ -2591,20 +2697,21 @@
         if (layer === 'religion')
             return ['religion', 'countries'];
         if (layer === 'culture')
-            return ['culture', 'languages'];
+            return ['culture', 'languages', 'countries'];
+        if (layer === 'language') return ['language', 'countries'];
         return [layer];
     };
     function clearMissingEntityLinks(doc, layer) {
-        if (layer === 'religion') {
-            const valid = new Set(doc.religions.map(e => e.id));
+        const ref = C.COUNTRY_LINKS.find(r => r.layer === layer);
+        if (ref) {
+            const valid = new Set(doc[C.TABLE[layer]].map(e => e.id));
             for (const country of doc.countries) {
-                if (country.currentReligion != null && !valid.has(country.currentReligion))
-                    country.currentReligion = null;
-                if (country.religionOverride == null || valid.has(country.religionOverride))
+                if (country[ref.current] != null && !valid.has(country[ref.current]))
+                    country[ref.current] = null;
+                if (country[ref.selected] == null || country[ref.selected] === -1 || valid.has(country[ref.selected]))
                     continue;
-                delete country.religionOverride;
-                if (country.src === 'auto')
-                    country.src = 'edited';
+                delete country[ref.selected];
+                if (country.src === 'auto') country.src = 'edited';
                 C.touch(doc, 'country');
             }
         }
@@ -2665,11 +2772,10 @@
             const count = k => { const s = new Map(), h = C.humanView(doc), L = h.layers[k]; for (let i = 0; i < L.length; i++)
                 if (L[i] >= 0 && h.land[i])
                     s.set(L[i], (s.get(L[i]) || 0) + 1); return s; };
-            let relCells;
+            const distribution = {};
             for (const k of C.LABELS) {
                 const tab = doc[C.TABLE[k]], cnt = count(k), lost = tab.filter(e => !cnt.get(e.id));
-                if (k === 'religion')
-                    relCells = cnt;
+                distribution[k] = cnt;
                 if (k === 'language') {
                     let blank = 0;
                     const regions = new Set();
@@ -2717,10 +2823,18 @@
                 else if (k !== 'language' && un > fineLandN * 0.01)
                     add('info', `${(un / fineLandN * 100).toFixed(0)}% 的陆地还没有${C.LAYER_NAME[k]}，可一键补全空白。`, null, '补全空白', k);
             }
-            // 指定国教必须能映射到世界中的宗教；不悄悄退回随机结果。
-            const missingFaith = doc.countries.filter(c => c.religionOverride != null && (!doc.religions.some(r => r.id === c.religionOverride) || !relCells.get(c.religionOverride)));
-            if (missingFaith.length)
-                add('error', `${missingFaith.length} 个国家指定的国教已不存在或没有分布：${missingFaith.slice(0, 4).map(c => c.name).join('、')}。请重新选择国教，或先在地图上画出该宗教。`);
+            for (const {layer,label,selected} of C.COUNTRY_LINKS) {
+                const ids = new Set(doc[C.TABLE[layer]].map(e=>e.id));
+                const missing = doc.countries.filter(e=> e[selected] != null && e[selected] !== -1 &&
+                    (!ids.has(e[selected]) || !distribution[layer].get(e[selected])));
+                if (missing.length)
+                    add('error', missing.length+' 个国家指定的'+label+'已不存在或没有分布：'+missing.slice(0,4).map(e=>e.name).join('、')+'。请重新选择或先画出范围。');
+            }
+            const cycle = C.liegeCycle(doc.countries);
+            if (cycle != null)
+                add('error','「'+C.entity(doc,'country',cycle).name+'」存在循环宗主关系，请将其中一国改为独立。');
+            if (!doc.baseState?.magic?.enabled && doc.countries.some(e=>e.regimeOverride?.startsWith('arcane-')))
+                add('error','有国家选用了魔法政体，请从右侧魔法地貌调整设置。');
             // 改过分布或海岸后，原发源地可能已不在所属区域内；避免推演时悄悄改成自动位置。
             for (const k of ['culture', 'language', 'religion']) {
                 const invalid = doc[C.TABLE[k]].filter(e => e.origin && (!C.humanView(doc).land[C.cellOf(C.humanView(doc), e.origin[0] * 2, e.origin[1] * 2)] || C.humanAt(doc, k, e.origin[0], e.origin[1]) !== e.id));
@@ -2760,9 +2874,21 @@
                 add('info', '陆路未设置：历史模拟会按城市与地形自动修路。');
             if (!authored && doc.modes.waterways === 'empty')
                 add('info', '水路未设置：历史模拟会自动开辟航线。');
-            const dangling = doc.roads.filter(r => r.a == null || r.b == null).length;
-            if (dangling)
-                add('info', `${dangling} 条道路没有连到城市两端：仍作为交通线参与模拟。`);
+            let junctions = 0, loose = 0;
+            for (const road of doc.roads) {
+                if (road.a != null && road.b != null) continue;
+                // 支路可以接在另一条路的中段，跨经线和坐标精度与画路时一致。
+                const meets = i => doc.roads.some(other => other !== road && other.kind === road.kind &&
+                    !other.needsRebuild && roadProjection(other, road.pts[i], road.pts[i + 1], doc.W, roadEpsilon));
+                if ((road.a != null || meets(0)) && (road.b != null || meets(road.pts.length - 2)))
+                    junctions++;
+                else
+                    loose++;
+            }
+            if (junctions)
+                add('info', `${junctions} 条线路通过路口接入其他线路。`);
+            if (loose)
+                add('warn', `${loose} 条线路有端点未接入城市或其他线路。可在「道路」中调整端点，也可保留为尽头路。`);
         }
         return out;
     };
@@ -2968,6 +3094,15 @@
         return doc;
     };
     // 交给推演引擎的人文输入：只带“已设置”的图层（未设置的由引擎自动生成）；数据是底稿的副本
+    C.retainedLayers = (doc,set) => {
+        const keep = new Set(C.LABELS.filter(set));
+        if (keep.has('province')) keep.add('country');
+        if (keep.has('country'))
+            for (const {layer,selected} of C.COUNTRY_LINKS)
+                if (doc.countries.some(e=>Number.isInteger(e[selected]) && e[selected]>=0)) keep.add(layer);
+        if (keep.has('language') && doc.languages.some(l=>l.culture!=null)) keep.add('culture');
+        return keep;
+    };
     C.engineInput = (doc, opt = {}) => {
         // 地形发生变化时，旧世界自动导入的人文数据是派生结果，必须重新推演；玩家亲自设置的图层仍作为约束。
         const set = (k) => opt.selected ? opt.selected.has(k) : opt.current || (doc.modes[k] && doc.modes[k] !== 'empty' && !(opt.recomputeAutoHuman && doc.modes[k] === 'auto'));
@@ -2987,16 +3122,10 @@
         }
         if (doc.human)
             out.human = { W: doc.human.W, H: doc.human.H, land: Uint8Array.from(doc.human.land), layers: {} };
-        for (const k of C.LABELS)
-            if (set(k) || (k === 'country' && set('province')) || (k === 'culture' && set('language') && doc.languages.some(l => l.culture != null)) || (k === 'religion' && set('country') && doc.countries.some(c => c.religionOverride != null))) {
-                out.layers[k] = Int16Array.from(doc.layers[k]);
-                if (out.human)
-                    out.human.layers[k] = Int16Array.from(doc.human.layers[k]);
-                out[C.TABLE[k]] = JSON.parse(JSON.stringify(doc[C.TABLE[k]]));
-            }
-        if (out.layers.province && !out.layers.country) {
-            delete out.layers.province;
-            delete out.provinces;
+        for (const k of C.retainedLayers(doc,set)) {
+            out.layers[k] = Int16Array.from(doc.layers[k]);
+            if (out.human) out.human.layers[k] = Int16Array.from(doc.human.layers[k]);
+            out[C.TABLE[k]] = structuredClone(doc[C.TABLE[k]]);
         }
         const land = doc.roads.filter(r => r.kind === 'land'), water = doc.roads.filter(r => r.kind === 'water');
         if (set('cities'))

@@ -64,16 +64,38 @@ public final class MainActivity extends Activity {
         }).build();
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
-        content.setBackgroundColor(0xff141619);
+        content.setBackgroundColor(0xff000000);
         webView = new WebView(this);
         webView.setBackgroundColor(0xff141619);
-        if (Build.VERSION.SDK_INT >= 35) {
-            content.setOnApplyWindowInsetsListener((view, windowInsets) -> {
-                int types = WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout() | WindowInsets.Type.ime();
-                Insets insets = windowInsets.getInsets(types);
-                view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
-                // The outer container owns these insets; the WebView gets a usable viewport.
-                return new WindowInsets.Builder(windowInsets).setInsets(types, Insets.NONE).build();
+        Window window = getWindow();
+        if (Build.VERSION.SDK_INT >= 28) {
+            android.view.WindowManager.LayoutParams params = window.getAttributes();
+            params.layoutInDisplayCutoutMode = Build.VERSION.SDK_INT >= 30
+                    ? android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    : android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+            window.setAttributes(params);
+            if (Build.VERSION.SDK_INT >= 30) window.setDecorFitsSystemWindows(false);
+            content.setOnApplyWindowInsetsListener((view, insets) -> {
+                android.view.DisplayCutout cutout = insets.getDisplayCutout();
+                int left = 0, right = 0, top = 0, bottom = 0;
+                if (Build.VERSION.SDK_INT >= 30) {
+                    Insets bars = insets.getInsets(WindowInsets.Type.systemBars() | WindowInsets.Type.ime());
+                    left = bars.left;
+                    right = bars.right;
+                    top = bars.top;
+                    bottom = bars.bottom;
+                } else {
+                    bottom = insets.getSystemWindowInsetBottom();
+                }
+                if (cutout != null && downloadBridge.isCameraBarEnabled()) {
+                    left = Math.max(left, cutout.getSafeInsetLeft());
+                    right = Math.max(right, cutout.getSafeInsetRight());
+                    top = Math.max(top, cutout.getSafeInsetTop());
+                    bottom = Math.max(bottom, cutout.getSafeInsetBottom());
+                }
+                view.setPadding(left, top, right, bottom);
+                return Build.VERSION.SDK_INT >= 30 ? WindowInsets.CONSUMED
+                        : insets.consumeDisplayCutout().consumeSystemWindowInsets();
             });
         }
         content.addView(webView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
@@ -104,12 +126,12 @@ public final class MainActivity extends Activity {
             WindowInsetsController controller = window.getInsetsController();
             if (controller != null) {
                 controller.setSystemBarsBehavior(WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
-                if (landscape) controller.hide(WindowInsets.Type.statusBars());
-                else controller.show(WindowInsets.Type.statusBars());
+                if (landscape) controller.hide(WindowInsets.Type.systemBars());
+                else controller.show(WindowInsets.Type.systemBars());
             }
         } else {
             View decor = window.getDecorView();
-            int flags = View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
+            int flags = View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY;
             int current = decor.getSystemUiVisibility();
             decor.setSystemUiVisibility(landscape ? current | flags : current & ~flags);
         }
@@ -213,6 +235,15 @@ public final class MainActivity extends Activity {
         webView.evaluateJavascript("window." + function + "(" + JSONObject.quote(token) + ")", null);
     }
     private final class DownloadBridge {
+        @JavascriptInterface public boolean isCameraBarEnabled() {
+            return getSharedPreferences("display", MODE_PRIVATE).getBoolean("cameraBar", false);
+        }
+
+        @JavascriptInterface public void setCameraBarEnabled(boolean enabled) {
+            getSharedPreferences("display", MODE_PRIVATE).edit().putBoolean("cameraBar", enabled).apply();
+            runOnUiThread(() -> content.requestApplyInsets());
+        }
+
         @JavascriptInterface public void open(String token, String filename, String type) {
             runOnUiThread(() -> {
                 if (saveToken != null) { callJs("__atlasCancelSave", token); Toast.makeText(MainActivity.this, "请先完成当前文件保存", Toast.LENGTH_SHORT).show(); return; }

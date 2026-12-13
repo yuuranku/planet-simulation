@@ -1,0 +1,39 @@
+/* 沿用向导的古籍星图纸面，风玫瑰使用各风系的图例颜色。 */
+.wiz .magic-intro .opts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.wiz .magic-intro .opt { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; }
+.magic-compass {
+    margin: 16px 0 8px;
+    display: flex;
+    align-items: center;
+    gap: 20px;
+    padding: 12px 24px;
+    border: 1px solid var(--gold-2);
+    box-shadow: inset 0 0 0 4px var(--navy), inset 0 0 0 5px var(--gold-a);
+    border-radius: 12px;
+    background: var(--navy);
+    color: var(--navy-ink);
+}
+.magic-compass svg { width: 104px; height: 104px; flex: none; color: var(--gold); }
+.magic-compass b { color: var(--gold-l); font: 700 17px/1.5 var(--serif); }
+.wiz .magic-compass p { margin: 6px 0 0; color: var(--navy-ink); font-size: 13px; line-height: 1.7; }
+body .wiz .magic-question button.opt.on .k { background: var(--build, #ffb81c) !important; color:#181818 !important; }
+.magic-question .extra small { font-size: 12px; }
+.magic-question .extra button { padding: 5px 10px; font-size: 13px; }
+.magic-question input[data-magic-number="seed"] { width: 112px; }
+.magic-question .ancient-choice { margin: 14px 0 8px; font-weight: 700; font-size: 13px; }
+.wiz .magic-question .opts.ancient-options { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.magic-question [data-ancient-count] { min-width: 80px; }
+.magic-question .magic-custom > div { display: grid; width: 100%; grid-template-columns: repeat(auto-fit, minmax(152px, 1fr)); gap: 10px; }
+.magic-custom input[type="color"] { flex: none; width: 32px; height: 32px; border: 1px solid var(--line); border-radius: 6px; background: var(--paper); cursor: pointer; }
+.magic-custom input[type="text"] { width: 100%; min-width: 0; padding: 6px; font-size: 13px; color: var(--ink); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; }
+.magic-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.magic-legend i { width: 11px; height: 11px; transform: rotate(45deg); box-shadow: inset 0 0 0 1px rgba(25, 42, 46, .28); }
+.wiz :is(.magic-intro,.magic-question) :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (max-width: 560px) {
+    .magic-compass { gap: 10px; padding: 16px; }
+    .magic-compass svg { width: 60px; height: 60px; }
+    .magic-compass b { font-size: 15px; }
+    .wiz .magic-question .opts, .wiz .magic-question .opts.ancient-options { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wiz .magic-question .opt { padding: 10px; }
+    .magic-question .opt .hint { top: 20px; }
+}

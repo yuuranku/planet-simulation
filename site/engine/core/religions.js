@@ -89,3 +89,43 @@ for (const library of self.RELIGION_LIBRARIES) {
         library.clergy.bishop = p[3];
     }
 })();
+
+// 手绘、自动分配和历史推演共用同一个宗教库快照。
+self.ReligionLibrary = (() => {
+    function selected(cfg) {
+        const keys = cfg.religionSelection;
+        const base = Array.isArray(keys) ? self.RELIGION_LIBRARIES.filter(l => keys.includes(l.id)) : self.RELIGION_LIBRARIES;
+        return base.concat(cfg.customReligions || []);
+    }
+    function resolve(libraries, row) {
+        const lib = row.lib ? libraries.find(l => l.id === row.lib) :
+            libraries.find(l => l.type === row.type) || libraries[0];
+        if (!lib) throw Error('宗教「' + row.name + '」使用的宗教库未启用，请重新选择。');
+        return lib;
+    }
+    function nameFor(library, used, offset, stem, random) {
+        const {faiths = [], suffix = []} = library.names;
+        for (let i = 0; i < faiths.length; i++) {
+            const name = faiths[(offset + i) % faiths.length];
+            if (!used.has(name)) return name;
+        }
+        let name;
+        for (let i = 0; i < 20; i++) {
+            name = stem() + (suffix.length ? suffix[Math.floor(random() * suffix.length)] : '教');
+            if (!used.has(name)) return name;
+        }
+        for (let i = 2; ; i++) if (!used.has(name + i)) return name + i;
+    }
+    function attributes(library, requestedType, index = 0) {
+        const type = requestedType || library.type, names = library.names;
+        const doctrines = type === library.type && library.doctrines || self.HumanRules.doctrineDefaults(type);
+        return {
+            lib: library.id, libLabel: library.label, type, spread: library.spread,
+            traits: (library.traits || []).map(t => ({...t})), doctrines: {...doctrines},
+            symbol: library.symbol || '✦', relic: library.relic || '', clergy: {...library.clergy},
+            holy: names.holy?.length ? names.holy[index % names.holy.length] : '',
+            holyList: names.holy || [], branches: names.branches || [], heresies: names.heresies || [], pontiffs: names.pontiffs || []
+        };
+    }
+    return {selected, resolve, nameFor, attributes};
+})();

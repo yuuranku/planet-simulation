@@ -1,9 +1,9 @@
 <!doctype html>
 <html lang="zh-CN"><head><meta charset="utf-8"><link rel="icon" href="data:,"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark light"><title>球体</title>
-<script src="../../app/globe-shell.js?v=1531-globe1"></script>
+<script src="../../app/globe-shell.js?v=170-2"></script>
 
-<link rel="stylesheet" href="map-design.css"><link rel="stylesheet" href="globe.css"><link rel="stylesheet" href="globe-extra.css"><link rel="stylesheet" href="globe-theme.css?build=150-20261107a"><link rel="stylesheet" href="../../app/globe-shell.css?v=1531-globe3"></head>
+<link rel="stylesheet" href="map-design.css"><link rel="stylesheet" href="globe.css"><link rel="stylesheet" href="globe-extra.css"><link rel="stylesheet" href="globe-theme.css?build=170-2"><link rel="stylesheet" href="../../app/globe-shell.css?v=170-2"><link rel="stylesheet" href="globe-magic.css?build=170-2"></head>
 <body class="globe-page map-ui">
 <script data-map-loading="globe" src="map-loading.js"></script>
 <nav id="globe-rail" class="globe-rail" aria-label="地图工具">
@@ -21,7 +21,8 @@
   <section id="globe-layers-section" class="globe-control-section" aria-labelledby="globe-layers-heading">
     <h2 id="globe-layers-heading" tabindex="-1">地图图层</h2>
     <label class="field" for="globe-theme">专题着色<select id="globe-theme" aria-label="球体专题"><option value="terrain">地形</option></select></label>
-    <button id="globe-labels-toggle" class="globe-action" type="button" aria-pressed="true">隐藏标签</button>
+    <label class="field" for="globe-clouds">地表云层<select id="globe-clouds"><option value="1">原始云量</option><option value="0.32">薄云</option><option value="0">晴空</option></select></label>
+<button id="globe-labels-toggle" class="globe-action" type="button" aria-pressed="true">隐藏标签</button>
     <label class="switch-row" for="globe-graticule"><span>经纬网</span><input type="checkbox" id="globe-graticule"></label>
   </section>
   
@@ -44,4 +45,4 @@
   <p class="globe-gesture-note">拖动旋转 · 滚轮或双指缩放</p>
 </aside>
 <main id="globe" tabindex="0" aria-label="世界球体，可拖动旋转和缩放"></main>
-<script src="globe-sidebar.js"></script><script type="module" src="globe-bundle.js"></script></body></html>
+<script src="globe-sidebar.js"></script><script src="globe-magic.js?build=170-2"></script><script type="module" src="globe-bundle.js?build=170-2"></script></body></html>

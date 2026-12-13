@@ -253,11 +253,14 @@
     }
     function applyTransport(Cv, { C, D }) {
         const h = Cv.hist, E = D.E;
-        const present = index => index < 0 || G.HistoryCities.cityExists(C.cities[index], E);
+        // 道路端点存的是地图城址编号，历史列表中还插有已消亡的古城。
+        const bySite = [];
+        for (const c of C.cities) if (c.idx >= 0) bySite[c.idx] = c;
+        const present = index => index < 0 || G.HistoryCities.cityExists(bySite[index], E);
         const roads = C.roads.filter(r => r.year <= E && present(r.sa) && present(r.sb));
         const lanes = C.lanes.filter(l => l.year <= E && (l.kind === 'sea'
             ? present(l.sa) && present(l.sb)
-            : l.sas.some(i => present(i) && D.Y[3 * D.NN + C.cities[i].r] <= E)));
+            : l.sas.some(i => present(i) && D.Y[3 * D.NN + bySite[i].r] <= E)));
         const closed = new Set();
         for (const r of [...h.roads, ...h.seaLanes, ...h.riverLanes]) {
             if (r.creation === undefined)
@@ -291,7 +294,7 @@
         const ownerOf = cell => { const r = R.regionOf[cell], p = r > 0 ? end.owner[r] : -1; return p >= 0 ? end.countryOfP[p] : -1; };
         const { minTownPopulation, seatResidents } = G.HistoryAdministration;
         const people = Array.from(end.cityPopulation ?? G.HistoryAdministration.cityPopulations(h, R, population));
-        const ruralIn = Float64Array.from(population);
+        const ruralIn = Float64Array.from(population, G.HistoryAdministration.townCapacity);
         h.settlements.forEach((site, i) => { ruralIn[R.regionOf[site.cell]] -= people[i]; });
         const bySite = new Map(), local = end.countries.map(() => []);
         const used = new Set();
@@ -393,6 +396,7 @@
                 const city = C.cities[ci], oldPop = people[city.idx];
                 if (oldPop < minTownPopulation) {
                     const pop = seatResidents(oldPop, ruralIn[r]);
+                    ruralIn[r] -= pop - oldPop;
                     people[city.idx] = pop;
                     city.final = pop;
                     if (pop > city.peakPop) {
@@ -473,6 +477,33 @@
                 }
             });
         }
+        // 在役水利和垦殖工程需要附近的常住人口。用本区乡村人口设集镇，随后与普通城镇一起接入路网和时间线。
+        if (fillTowns && Pol.worksRaw?.length) {
+            const site = G.HistoryAdministration.townSites(h, R, C, D.E, P, Hy, regionF);
+            for (const work of Pol.worksRaw) {
+                if (work.geom !== 'area' && !['work-levee', 'work-seawall', 'work-dam'].includes(work.proto)) continue;
+                for (const seg of work.segs) {
+                    const cell = seg.siteCell;
+                    if (!Number.isInteger(cell) || !G.DataWorks.strength(seg.state)) continue;
+                    const close = c => c.idx >= 0 && seg.regions.includes(c.r) && c.tier !== 'site' && people[c.idx] > 0 &&
+                        G.HistoryCities.cityExists(c, D.E) && h.gdist(cell, h.settlements[c.idx].cell) * h.cellKm <= 55;
+                    if (C.cities.some(close)) continue;
+                    const candidates = [cell, ...h.NB.subarray(cell * 8, cell * 8 + 8)]
+                        .filter(i => i >= 0 && seg.regions.includes(R.regionOf[i]));
+                    const score = i => i === cell ? -Infinity : h.hab[i] - .3 * h.gdist(cell, i);
+                    candidates.sort((a,b) => score(b) - score(a));
+                    for (const i of candidates) {
+                        const r = R.regionOf[i], k = ownerOf(i);
+                        const pop = seatResidents(0, ruralIn[r]);
+                        if (k < 0 || !pop || h.gdist(cell,i) * h.cellKm > 55) continue;
+                        const spot = site(i);
+                        if (!spot) continue;
+                        foundTown(k, r, spot, seg.done ?? seg.start, pop);
+                        break;
+                    }
+                }
+            }
+        }
         if (added.length) {
             for (const [key, n, step, regions] of [['pop', C.popN, C.popStep, C.regionPop], ['popF', C.popNF, C.popStepF, C.regionPopF]]) {
                 const old = C[key];
@@ -484,7 +515,7 @@
                     for (let j = 0; j < n; j++) {
                         if (Math.min(D.E, j * step) < since)
                             continue;
-                        const available = Math.max(0, regions[r * n + j] - others.reduce((sum, i) => sum + old[i * n + j], 0));
+                        const available = Math.max(0, G.HistoryAdministration.townCapacity(regions[r * n + j]) - others.reduce((sum, i) => sum + next[i * n + j], 0));
                         next[ci * n + j] = Math.round(available * pop / Math.max(1, rural));
                     }
                     next[ci * n + n - 1] = pop;
@@ -499,25 +530,32 @@
         const Cv = world.Cv, h = Cv.hist, R = Hc.R, end = Hc.Pol.end, N = h.N, W = h.W, H = h.H, NB = h.NB;
         Cv.forts = Hc.Pol.forts;
         applyTransport(Cv, Hc);
+        if (!Cv.creation?.layers.includes('roads')) {
+            Cv.bridges = G.Society.roadBridges(world.P, world.Hy, Cv.roads);
+            Cv.stats.bridges = Cv.bridges.length;
+        }
         const human = Hc.Pol.human, latest = human.snapshots[human.snapshots.length - 1];
         // 时间线的负 ID 表示古文明；若古文明延续至终局，为当前地图创建对应的真实文化实例。
         const ancientCulture = new Map();
         const registerAncient = c => { if (c > -2 || ancientCulture.has(c))
             return; const a = Hc.D.ancient[-2 - c]; if (!a)
-            throw new Error('历史文化引用无效'); ancientCulture.set(c, Cv.cultures.length); Cv.cultures.push({ name: a.name, style: a.libObj && a.libObj.label || a.lib, subsistence: a.type, library: a.libObj && a.libObj.label || a.lib, ancient: -2 - c }); };
+            throw new Error('历史文化引用无效'); ancientCulture.set(c, Cv.cultures.length); Cv.cultures.push({ name: a.name, species: a.species, libraryId: a.libId, style: a.libObj && a.libObj.label || a.lib, subsistence: a.type, library: a.libObj && a.libObj.label || a.lib, ancient: -2 - c }); };
         for (let r = 1; r <= R.nR; r++)
             registerAncient(end.cult[r]);
         for (const country of end.countries)
             registerAncient(country.civ); // 统治者文化可能没有成为任何地区的人口主体。
         const currentCulture = c => c >= 0 ? c : c <= -2 ? ancientCulture.get(c) : -1;
         const regionPopulation = new Float64Array(R.nR + 1), regionSpecies = new Int16Array(R.nR + 1).fill(-1);
+        const ruralSpecies = Array(R.nR+1), ruralPopulation = new Float64Array(R.nR+1);
         for (let r = 1; r <= R.nR; r++) {
             const counts = new Map();
+            ruralSpecies[r] = counts;
             for (let i = latest.offsets[r]; i < latest.offsets[r + 1]; i++) {
                 const s = latest.species[i], n = latest.population[i];
                 regionPopulation[r] += n;
                 counts.set(s, (counts.get(s) || 0) + n);
             }
+            ruralPopulation[r] = regionPopulation[r];
             let best = 0;
             for (const [s, n] of counts)
                 if (n > best) {
@@ -550,6 +588,7 @@
         if (Cv.popDensity)
             distributePopulation(Cv, h, R, regionPopulation);
         const cityPopulation = Hc.seatPeople ??= completeCountrySeats(world, Hc);
+        G.HistoryCities.settlePeaks(Hc.C);
         // 国家
         const nK = end.countries.length, kPop = new Float64Array(nK), kArea = new Float64Array(nK), kCities = new Int32Array(nK);
         for (let i = 0; i < N; i++) {
@@ -560,13 +599,22 @@
             kPop[k] += R.weight[r] > 0 ? h.weight[i] * regionPopulation[r] / R.weight[r] : 0;
             kArea[k] += h.area[(i / W) | 0];
         }
-        h.settlements.forEach(s => { const k = state[s.cell]; if (k >= 0 && s.tier !== 'site')
+        h.settlements.forEach((s, i) => { const k = state[s.cell]; if (k >= 0 && cityPopulation[i] >= G.HistoryAdministration.minTownPopulation)
             kCities[k]++; });
         const toFull = i => { const y = (i / W) | 0, x = i - y * W; return [(x + 0.5) * 2, (y + 0.5) * 2]; };
         const countries = end.countries.map((c, k) => {
             const capCell = c.capital >= 0 ? h.settlements[c.capital].cell : R.center[c.capRegion];
-            return { name: c.name, short: c.short, bare: c.bare, form: c.form, formLabel: c.formLabel || FORM_LABEL[c.form] || '王国', regime: c.regime, imperial: !!c.imperial, capital: c.capital, civ: currentCulture(c.civ), culture: currentCulture(c.civ),
-                language: Cv.language[capCell], religion: c.religion, pop: Math.round(kPop[k]), area: Math.round(kArea[k]), cities: kCities[k], strength: 1, fromHistory: c.p, creation: c.creation, color: c.color, gov: c.gov, govKey: c.govKey, govStyle: c.govStyle, ruler: c.ruler, rulerUnresolved: !!c.rulerUnresolved, house: c.house, ideas: c.ideas || [], mil: c.mil || 0, adm: c.adm || 0, loose: c.loose || null }; // 配色与历史时间线一致
+            const links = {};
+            if (c.creation != null) {
+                for (const {selected,current,field} of G.Creation.COUNTRY_LINKS) {
+                    if (c[selected] == null) continue;
+                    links[selected] = c[selected];
+                    links[current] = field === 'civ' ? currentCulture(c[current]) :
+                        field === 'language' ? Cv.language[capCell] : c[current];
+                }
+            }
+            return { ...links, name: c.name, short: c.short, bare: c.bare, form: c.form, formLabel: c.formLabel || FORM_LABEL[c.form] || '王国', regime: c.regime, ...(c.regimeOverride && { regimeOverride:c.regimeOverride, regimeBase:c.regimeBase }), imperial: !!c.imperial, capital: c.capital, civ: currentCulture(c.civ), culture: currentCulture(c.civ),
+                language: c.language ?? Cv.language[capCell], religion: c.religion, pop: Math.round(kPop[k]), area: Math.round(kArea[k]), cities: kCities[k], strength: 1, fromHistory: c.p, community: Hc.Pol.polities[c.p].community.at(-1), creation: c.creation, color: c.color, gov: c.gov, govKey: c.govKey, govStyle: c.govStyle, ruler: c.ruler, rulerUnresolved: !!c.rulerUnresolved, house: c.house, ideas: c.ideas || [], mil: c.mil || 0, adm: c.adm || 0, loose: c.loose || null }; // 配色与历史时间线一致
         });
         // 疆界松散的国家（都城一带仍在酋邦阶段及以前，或游牧、部落、落后政体；城邦、王国已是成形的国家）：专题图的国家图层与历史时间线一样画成由都城向外渐淡的渐变，
         // 不画硬国界——规则与时间线同一套（都城阶段 ≤ 2 或松散政体；都城阶段 ≤ 3 时 320 km、更高时 900 km 内由浓到淡）
@@ -581,8 +629,10 @@
                 if (!(cr > 0))
                     return;
                 const cs = stE(cr);
-                if (cs <= 2 || c.loose) {
-                    countries[k].gradKm = cs <= 3 ? 320 : 900;
+                if(c.regimeBase && (cs<=2 || c.regimeBase.loose))
+                    Object.assign(c.regimeBase,{gradKm:cs<=3?320:900,gradCell:R.center[cr]});
+                if (cs <= 2 && !c.regimeOverride || c.loose) {
+                    countries[k].gradKm = c.gradKm || (cs <= 3 ? 320 : 900);
                     countries[k].gradCell = R.center[cr];
                 }
             });
@@ -654,12 +704,39 @@
         // 城市的归属、首都与省会
         // 与历史终局选治所使用同一份逐区人口分配和累计取整。
         Cv.cities.forEach((ct, k) => { const s = h.settlements[k]; if (!s)
-            return; ct.pop = cityPopulation[k]; ct.civ = Cv.culture[s.cell]; ct.rel = Cv.religion[s.cell]; ct.country = state[s.cell]; ct.prov = province[s.cell]; delete ct.capital; delete ct.seat; });
+            return;
+            ct.pop = cityPopulation[k];
+            // 同一批居民只能分给一座城。按该区剩余各族人口比例累计取整，乡村保留余量。
+            const district=R.regionOf[s.cell], available=ruralPopulation[district], mix=[];
+            if (ct.pop && available>0) {
+                let sum=0, assigned=0;
+                for(const [group,n] of ruralSpecies[district]) {
+                    sum+=n;
+                    const count=Math.round(sum/available*ct.pop)-assigned;
+                    if(!count)continue;
+                    ruralSpecies[district].set(group,n-count);
+                    mix.push([group,count]);
+                    assigned+=count;
+                }
+                ruralPopulation[district]-=assigned;
+            }
+            ct.speciesMix=mix.sort((a,b)=>b[1]-a[1] || a[0]-b[0]);
+            if (ct.refuge && ct.pop>0) {
+                const r=R.regionOf[s.cell], food=human.economy;
+                const available=food.foodAvailable[r], demand=food.foodDemand[r];
+                const budget=G.IceRefuge.year(ct.refuge,ct.pop,Hc.D.E,Hc.D.E,world.M.settings.era,ct.y<world.P.H/2,
+                    demand>0 ? available/demand : 0, available>0 ? Math.min(1,food.foodImport[r]/available) : 0);
+                ct.refuge={...ct.refuge,...budget};
+            }
+            ct.populationTier = G.HistoryAdministration.populationTier(ct.pop);
+            if (ct.ancientPort || ct.refuge) ct.tier = ct.populationTier;
+            ct.civ = Cv.culture[s.cell]; ct.rel = Cv.religion[s.cell]; ct.country = state[s.cell]; ct.prov = province[s.cell]; delete ct.capital; delete ct.seat; });
         if (end.religions)
             Cv.religions = end.religions.map(r => Object.assign({}, r)); // 宗教库生成的宗教（含推演中分裂出的教派）
         for (const c of Hc.C.cities)
             if (c.idx >= 0 && Cv.cities[c.idx]) {
                 Cv.cities[c.idx].name = c.name;
+                Cv.cities[c.idx].peakPop = Math.max(Cv.cities[c.idx].pop, c.peakPop || 0);
                 h.settlements[c.idx].name = c.name;
             } // 所有城市使用历史终局名称。
         countries.forEach((c, k) => { if (c.capital >= 0 && Cv.cities[c.capital])
@@ -674,7 +751,7 @@
         if (((world.cfg && world.cfg.histV) | 0) >= 3 && G.RegimeProvinces && !(Cv.creation && Cv.creation.provinceCells)) {
             const capital = countries.map(c => c.capital | 0);
             const plan = G.RegimeProvinces.partition({ h, state, countryF, countries, pop: G.RegimeProvinces.cellPopulation(Cv, h), cities: Cv.cities, capital,
-                seed: (world.cfg && world.cfg.seed | 0) || h.seed | 0, creation: Hc.D && Hc.D.E, classOf: G.AdminSys && G.AdminSys.classOfCountry });
+                seed: (world.cfg && world.cfg.seed | 0) || h.seed | 0, classOf: G.AdminSys && G.AdminSys.classOfCountry });
             if (plan) {
                 province = plan.province;
                 provinces = plan.provinces;
@@ -700,8 +777,6 @@
             }
             end.regionProvince = regionProvince;
         }
-        provinces.forEach((pv, i) => { if (pv.seat >= 0 && Cv.cities[pv.seat] && Cv.cities[pv.seat].seat === undefined)
-            Cv.cities[pv.seat].seat = i; });
         // 已设省区以到真实治所的交通日数表达治理；无支撑的土地保持未设省。
         const gov = new Uint8Array(N), govDays = new Float32Array(N).fill(Infinity);
         const controlByRegion = G.HistoryAdministration.regionControl(end);
@@ -787,9 +862,7 @@
         }
         Cv.countryF = countryF;
         Cv.provinceF = provinceF;
-        if (regimeDays)
-            for (const c of Cv.cities)
-                c.prov = provinceF[Math.floor(c.y) * P.W + Math.floor(c.x)];
+        bindProvinceSeats(Cv,P,provinces,regimeDays);
         const anchors = G.Borders.anchors(provinceF, P.W, provinces.length);
         provinces.forEach((p, k) => { const a = anchors[k]; if (a) {
             p.lx = a.x;
@@ -804,6 +877,67 @@
             console.warn('遗迹提取失败', e);
             Cv.heritage = [];
         }
+        // 自然胜景（物理地理层）、重大工程终局细化（历史因果层）与奇观（后置演绎层）
+        buildPoiLayers(world, Hc, world.cfg && world.cfg.soloRolls ? world.cfg.soloRolls.poi | 0 : 0);
     }
-    G.HistoryApply = { apply, colorCountries, completeCountrySeats, distributePopulation };
+    function buildPoiLayers(world, Hc, soloCount) {
+        const Cv = world.Cv;
+        if (!Cv) return;
+        const shortFn = Hc && Hc._shortFn;
+        try {
+            Cv.naturals = G.NaturalWonders ? G.NaturalWonders.build(world, Hc) : [];
+        } catch (e) { console.warn('自然胜景提取失败', e); Cv.naturals = []; }
+        try {
+            Cv.works = G.HistoryWorksGeo ? G.HistoryWorksGeo.build(world, Hc, shortFn) : [];
+        } catch (e) { console.warn('重大工程细化失败', e); Cv.works = []; }
+        G.HistoryWorksGeo.earlyRail(world, Hc);
+        rebuildWondersOnly(world, Hc, soloCount);
+    }
+    function rebuildWondersOnly(world, Hc, soloCount) {
+        const Cv = world.Cv;
+        if (!Cv) return;
+        // 清理上一次奇观重摇留下的遗迹吸收标记和伴生微工程，保留自然胜景吸收与历史主体工程
+        if (Array.isArray(Cv.heritage)) {
+            for (const hi of Cv.heritage) {
+                if (hi && hi.absorbedBy && String(hi.absorbedBy).startsWith('w_')) delete hi.absorbedBy;
+            }
+        }
+        if (Array.isArray(Cv.works)) {
+            Cv.works = Cv.works.filter(w => w && w.geom !== 'micro');
+        }
+        const shortFn = Hc && Hc._shortFn;
+        try {
+            const res = G.HistoryWonders ? G.HistoryWonders.build(world, Hc, shortFn, soloCount) : { wonders: [], wonderLists: [], extraEvents: [] };
+            Cv.wonders = res.wonders || [];
+            Cv.wonderLists = res.wonderLists || [];
+            Cv.wonderEvents = res.extraEvents || [];
+            G.HistoryWorksGeo.equipHarbor(world, Hc);
+        } catch (e) {
+            console.warn('奇观推演失败', e);
+            Cv.wonders = [];
+            Cv.wonderLists = [];
+            Cv.wonderEvents = [];
+        }
+    }
+    function bindProvinceSeats(Cv,P,provinces,generated) {
+        const {countryF,provinceF} = Cv;
+        // 先校对治所落点，再从最终细图写回城市和反向索引，保留玩家绘制的疆界。
+        const cityPixel = c => Math.floor(c.y) * P.W + (Math.floor(c.x) % P.W + P.W) % P.W;
+        provinces.forEach((pv, i) => {
+            const seat = Cv.cities[pv.seat];
+            if (!seat) return;
+            const f = cityPixel(seat);
+            if (pv.country !== seat.country || countryF[f] !== pv.country || seat.seat !== undefined) {
+                pv.seat = -1;
+                return;
+            }
+            if (generated) provinceF[f] = i;
+            if (provinceF[f] === i) seat.seat = i;
+            else pv.seat = -1;
+        });
+        if (generated)
+            for (const c of Cv.cities)
+                c.prov = provinceF[cityPixel(c)];
+    }
+    G.HistoryApply = { bindProvinceSeats, apply, buildPoiLayers, rebuildWondersOnly, colorCountries, completeCountrySeats, distributePopulation };
 })(typeof self !== 'undefined' ? self : this);

@@ -12,10 +12,12 @@
         if (!Number.isInteger(W) || !Number.isInteger(H) || W !== H * 2 || H < 2 || W > 8192)
             throw new Error('世界高程网格无效。');
     }
-    function describe(image) {
+    function describe(image, requested) {
+        if (!['auto', 'grayscale', 'color-map'].includes(requested))
+            throw new Error('请选择按高程读取或按彩色地图估算。');
         const { width: w, height: h, data, bitDepth } = image, unit = bitDepth === 16 ? 257 : 1;
         let opaque = 0, gray = 0, white = 0, dark = 0, seas = 0, edgeBlue = 0, lo = MAX, hi = 0, alphaLo = MAX, alphaHi = 0;
-        const edge = [], tones = new Uint8Array(256);
+        const edge = [];
         let firstColor = null, varied = false;
         for (let i = 0; i < w * h; i++) {
             const k = i * 4, a = data[k + 3] / unit;
@@ -29,10 +31,8 @@
             else if (r !== firstColor[0] || g !== firstColor[1] || b !== firstColor[2])
                 varied = true;
             opaque++;
-            if (r === g && g === b) {
+            if (r === g && g === b)
                 gray++;
-                tones[Math.round(r)] = 1;
-            }
             lo = Math.min(lo, r, g, b);
             hi = Math.max(hi, r, g, b);
             if (Math.min(r, g, b) > 235)
@@ -52,11 +52,9 @@
         }
         if (!opaque || (!varied && alphaHi - alphaLo < 1))
             throw new Error('这张图片没有可辨认的海陆或高低变化，请换一张有地图内容的图片。');
-        let toneCount = 0;
-        for (const used of tones)
-            toneCount += used;
-        const lineArt = bitDepth === 8 && (hi === lo || (toneCount <= 4 && opaque > 16) || (white > opaque * .70 && dark > opaque * .002 && dark < opaque * .22));
-        const method = gray === opaque && !lineArt ? 'grayscale' : 'color-map';
+        // 几档灰度也能表示真实的陆地与封闭水面。只由纸色和墨线推断线稿。
+        const lineArt = hi === lo || (white > opaque * .70 && dark > opaque * .002 && dark < opaque * .22);
+        const method = requested === 'auto' ? (gray === opaque && !lineArt ? 'grayscale' : 'color-map') : requested;
         // Only infer paper as the sea when there is no clear coloured ocean at the edge.
         let paper = null;
         if (method === 'color-map' && alphaLo >= 128 && edge.length > (w + h) * .30 && edgeBlue < (w + h) * .02) {
@@ -71,7 +69,8 @@
         for (let i = 0; i < N; i++) {
             const k = i * 4, r = data[k] / unit, g = data[k + 1] / unit, b = data[k + 2] / unit;
             if (method === 'grayscale') {
-                value[i] = data[k + 3] / unit < 128 ? 4096 : unit === 257 ? data[k] : data[k] * 257;
+                const tone = r === g && g === b ? r : .2126*r + .7152*g + .0722*b;
+                value[i] = data[k + 3] / unit < 128 ? 4096 : Math.round(tone * 257);
                 land[i] = value[i] > SEA ? 1 : 0;
             }
             else {
@@ -281,9 +280,9 @@
             }
         }
     }
-    function convert(image, target) {
+    function convert(image, target, method = 'auto') {
         validate(image, target);
-        const description = describe(image), source = sourceFields(image, description), { W, H } = target;
+        const description = describe(image, method), source = sourceFields(image, description), { W, H } = target;
         const { land, value, sourceRect } = fit(image, target, source);
         let count = 0;
         for (const on of land)

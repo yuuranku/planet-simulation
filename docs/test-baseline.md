@@ -13,7 +13,21 @@ node --test tests/*.test.cjs
 
 CI 使用同一条 Node 测试命令，并将完整输出作为构建产物上传。
 
-## 当前基线
+## 1.7.0 验证记录
+
+Windows，Node.js 22.21.0。执行 `npm ci --offline --no-audit --no-fund` 和 `node --test tests/*.test.cjs`，共 58 项，36 项通过，22 项失败。存档导入的 5 项测试均通过。
+
+| 测试文件 | 失败项 | 观察结果 |
+| --- | ---: | --- |
+| civilization-statehood、ruler-culture-history | 12 | 推演政体时读取未定义对象的索引 1 |
+| history-worker-transfer | 3 | 测试环境没有找到预期的 Worker 源码标记 |
+| life-vassal | 4 | 人物历史测试读取未定义对象的 works 属性 |
+| military-release、rulers-release | 2 | 人口数组及统治者来源标记与预期不符 |
+| theocracy-trait | 1 | 实际权重 1.6，断言预期 1 |
+
+以下为此前记录，测试数量和覆盖范围不同。
+
+## 1.6.2 基线
 
 基线版本：`1.6.2`
 

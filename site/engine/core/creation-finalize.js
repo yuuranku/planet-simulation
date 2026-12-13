@@ -9,7 +9,17 @@
         const { P, Cv } = world, N = P.W * P.H, H = full.human;
         if (H.W !== P.W || H.H !== P.H || !H.land || H.land.length !== N)
             throw new Error('历史重推的人文网格与世界不一致');
-        const selected = (k) => { const m = full.modes && full.modes[k], present = K.includes(k) ? !!(creation.layers && Object.prototype.hasOwnProperty.call(creation.layers, k)) : Object.prototype.hasOwnProperty.call(creation, k); return m === 'manual' || m === 'edited' || (m === 'auto' && !recomputeAutoHuman && present); };
+        const retained = G.Creation.retainedLayers(full, k => {
+            const mode = full.modes[k];
+            return mode === 'manual' || mode === 'edited' ||
+                (mode === 'auto' && !recomputeAutoHuman && Object.hasOwn(creation.layers,k));
+        });
+        const selected = k => {
+            if (K.includes(k)) return retained.has(k);
+            const mode = full.modes[k];
+            return mode === 'manual' || mode === 'edited' ||
+                (mode === 'auto' && !recomputeAutoHuman && Object.hasOwn(creation,k));
+        };
         const land = Uint8Array.from(H.land);
         if (P.elev)
             for (let i = 0; i < N; i++)
@@ -51,15 +61,15 @@
             for (const l of input.languages)
                 l.culture = l.culture == null ? null : (cultureBySource.get(l.culture) ?? null);
         }
-        if (countrySelected && !selected('religion')) {
-            const religion = new Map(Cv.religions.map((r, i) => [r.creation, i]).filter(([id]) => id != null));
-            for (const c of input.countries) {
-                if (c.currentReligion != null)
-                    c.currentReligion = religion.get(c.currentReligion) ?? null;
-                if (c.religionOverride != null) {
-                    if (!religion.has(c.religionOverride))
-                        throw Error('国家「' + c.name + '」指定的国教未参与推演');
-                    c.religionOverride = religion.get(c.religionOverride);
+        if (countrySelected) {
+            for (const {layer,selected:key,current,label} of G.Creation.COUNTRY_LINKS) {
+                if (selected(layer)) continue;
+                const lookup = new Map(input[T[layer]].filter(e=>e.creation!=null).map(e=>[e.creation,e.id]));
+                for (const c of input.countries) {
+                    if (c[current] != null) c[current] = lookup.get(c[current]) ?? null;
+                    if (c[key] == null || c[key] === -1) continue;
+                    if (!lookup.has(c[key])) throw Error('国家「'+c.name+'」指定的'+label+'未参与推演');
+                    c[key] = lookup.get(c[key]);
                 }
             }
         }
@@ -98,8 +108,30 @@
             input.human.layers.province = plan ? plan.human.layers.province : new Int16Array(N).fill(-1);
         }
         const citySelected = selected('cities');
-        if (citySelected)
-            input.cities = (full.cities || []).map(e => matchHistory(Cv.cities, e));
+        input.inheritCapitals = true;
+        if (citySelected) {
+            input.cities = (full.cities || []).map(e => {
+                const row = matchHistory(Cv.cities, e), city = Cv.cities[row.sourceIndex];
+                if (city && (e.src === 'auto' || e.generated)) {
+                    // 补全阶段只确定城址。没有手工修改的候选值应随历史结算。
+                    if (e.src === 'auto' || e.pop === e.generated.pop) delete row.pop;
+                    if (e.src === 'auto' || e.type === e.generated.type) delete row.type;
+                    if (e.src === 'auto' || e.size === e.generated.size) row.size = city.tier;
+                    if (e.src === 'auto') row.capital = false;
+                }
+                return row;
+            });
+            // 补全历史期间还会新建治所、都城。它们没有草稿 ID，仍须与终年城镇一同发布。
+            if (recomputeAutoHuman) {
+                const matched = new Set(input.cities.map(c => c.sourceIndex));
+                let next = input.cities.reduce((n,c) => Math.max(n, c.id + 1), 0);
+                Cv.cities.forEach((c,i) => {
+                    if (matched.has(i) || c.tier === 'site') return;
+                    input.cities.push({ id: next++, sourceIndex: i, name: c.name,
+                        x: c.x / 2, y: c.y / 2, size: c.tier });
+                });
+            }
+        }
         else {
             const anchors = new Map((creation.cityAnchors || []).map(c => [c.id, c]));
             let next = Cv.cities.length;
@@ -109,7 +141,7 @@
                 const a = anchors.get(c.creation);
                 return { id: i, sourceIndex: i, sourceCreation: c.creation ?? (anchors.has(i) ? next++ : i),
                     name: a?.name ?? c.name, x: c.x / 2, y: c.y / 2, size: a?.size ?? (c.tier === 'metropolis' ? 'metropolis' : c.tier === 'town' ? 'town' : 'city'),
-                    capital: c.capital != null, ...(a && { pop: a.pop, type: a.type }) };
+                    capital: !!a?.capital && a.src !== 'auto', ...(a && a.src !== 'auto' && { pop: a.pop, type: a.type }) };
             });
         }
         // 模拟省份的治所按原城市索引映射；手工治所在重算城市后必须仍有对应城市。

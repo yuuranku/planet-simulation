@@ -28,15 +28,24 @@
 .tl-focus .wr-fig { margin: 4px 0 0; padding: 8px 6px 6px; border-radius: 10px; background: #f8f5ee; box-shadow: inset 0 0 0 1px var(--hair); }
 .tl-focus .wr-fig svg { display: block; width: 100%; height: auto; overflow: visible; stroke: none; stroke-width: 1; fill: none; }
 .tl-focus .wr-fig svg text { stroke: none; }
-.tl-focus .wr-fig .fb-n { font: 600 10.5px var(--num); fill: #241f1a; }
-.tl-focus .wr-fig .fb-l { font: 500 9.5px var(--font); fill: #6d5d4d; }
-.tl-focus .wr-fig .fb-u { font: 400 9px var(--font); fill: #ac9e8c; }
-.tl-focus .wr-fig .fb-in { font: 500 9px var(--font); fill: #4a3f34; }
-.tl-focus .wr-fig .fb-side { font: 600 10px var(--font); fill: #241f1a; }
-.tl-focus .wr-fig .fb-note { font: 500 9.5px var(--font); fill: #8a2f24; }
-.tl-focus .wr-fig .fb.fade { opacity: .45; }
-.tl-focus .wr-fig figcaption { display: flex; flex-wrap: wrap; gap: 4px; margin: 6px 0 0; }
-.tl-focus .wr-fig figcaption span { font-size: 10.5px; line-height: 18px; padding: 0 6px; border-radius: 4px; background: #fbf6ea; color: var(--t2); box-shadow: inset 0 0 0 1px var(--hair); }
+.tl-focus .wr-fig svg .fb-n { font: 700 11px var(--num); fill: #191c22; }
+.tl-focus .wr-fig svg .fb-l { font: 600 10.2px var(--font); fill: var(--t1); }
+.tl-focus .wr-fig svg .fb-u { font: 500 9.6px var(--font); fill: var(--t2); }
+.tl-focus .wr-fig svg .fb-in { font: 600 9px var(--font); fill: #29272b; }
+.tl-focus .wr-fig svg .fb-side { font: 700 11px var(--font); fill: var(--t1); }
+.tl-focus .wr-fig svg .fb-note { font: 600 9.5px var(--font); fill: var(--t1); stroke:var(--console,#f8f5ee); stroke-width:3px; paint-order:stroke; }
+.tl-focus .wr-fig .fb.fade rect { opacity: .78; }
+.tl-focus .wr-fig figcaption { display:flex; flex-wrap:wrap; gap:6px; margin:8px 1px 2px; }
+.tl-focus .wr-fig figcaption span { font-size:11.5px; line-height:20px; padding:0 7px; background:var(--hover); color:var(--t1); border:1px solid var(--hair); }
+.tl-focus .wr-mana { margin:6px 0 10px; padding:8px 10px; font-size:12px; color:var(--t2); background:var(--hover); font-variant-numeric:tabular-nums; border:1px solid var(--hair); }
+.tl-focus .wr-mana div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:4px; }
+.tl-focus .wr-mana strong,.tl-focus .wr-mana b { color:var(--t1); }
+.tl-focus .wr-mana .wr-energy { height:5px; background:var(--hair); margin:7px 0; gap:0; flex-wrap:nowrap; justify-content:start; }
+.wr-energy i:first-child {background:#449f9a;}
+.wr-energy i+i {background:#cb7494;}
+.wr-energy+div span {border-inline-start:3px solid #449f9a; padding-left:6px;}
+.wr-energy+div span+span {border-color:#cb7494;}
+
 
 /* 渡海：舰队与海战 */
 .tl-focus .wr-naval { margin: 10px 0 0; padding: 8px 10px; border-radius: 8px; background: linear-gradient(180deg, #eef4f8, #e6eef4); box-shadow: inset 0 0 0 1px rgba(47,111,166,.18); }

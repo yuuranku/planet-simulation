@@ -52,24 +52,24 @@
         }
         return { given, surname, full, source: 'custom' };
     }
-    // 出生群体尚未形成文化时，借用当地或最近文明的人名库，免得出现“无名居民”
-    function borrowedLib(h, cfg, region, t) {
+    // 尚未形成文明的居民只借用同一种族的姓名库。
+    function borrowedLib(h, cfg, region, t, speciesId) {
         const local = Q().logAt(h.cultLog, region, t);
-        if (local >= 0 || local <= -2) {
+        if (Q().culture(h, local)?.species === speciesId) {
             const l = definition(h, cfg, local);
             if (l)
                 return l;
         }
         let best = null, bd = Infinity;
         const W = h.FW || h.W * 2;
-        (h.civs || []).forEach((c, i) => { if (!c || c.start == null)
+        (h.civs || []).forEach((c, i) => { if (c.species !== speciesId || c.start == null)
             return; let dx = Math.abs(c.hx - h.cx[region]); dx = Math.min(dx, W - dx); const d = dx * dx + (c.hy - h.cy[region]) ** 2; if (d < bd) {
             bd = d;
             best = i;
         } });
         return best != null ? definition(h, cfg, best) : null;
     }
-    function rollName(h, cfg, culture, seed, sex, region, t) { const lib = definition(h, cfg, Number(culture)) || (region != null ? borrowedLib(h, cfg, region, t) : null); return nameOf(lib, random(String(seed) + ':name:' + (sex || ''))).full; }
+    function rollName(h, cfg, culture, seed, sex, region, t, speciesId) { const lib = definition(h, cfg, Number(culture)) || (region != null ? borrowedLib(h, cfg, region, t, speciesId) : null); return nameOf(lib, random(String(seed) + ':name:' + (sex || ''))).full; }
     function rollNameUnused(h, cfg, culture, seed, sex) { const lib = definition(h, cfg, Number(culture)); return nameOf(lib, random(String(seed) + ':name:' + (sex || ''))).full; }
     const birthYearOf = request => request.mode === 'resident' ? Math.floor(request.year) - request.age : request.birthYear ?? Math.floor(request.year);
     function chooseBirthday(h, req, cal) {
@@ -228,7 +228,7 @@
     function simulate(h, cfg, req, opts, attempt, navigate) {
         const rnd = random(req.seed + ':life:' + attempt), { cal, birthYear, population } = opts, idx = worldIndex(h), group = draw(opts.groups, rnd), species = h.human.species[group.species];
         G.HumanRules.validateLibrary(species, 'species');
-        const biology = species.life, lib = definition(h, cfg, group.culture) || borrowedLib(h, cfg, group.region, opts.birthTime), custom = customName(req.name), personName = custom || nameOf(lib, rnd);
+        const biology = species.life, lib = definition(h, cfg, group.culture) || borrowedLib(h, cfg, group.region, opts.birthTime, species.id), custom = customName(req.name), personName = custom || nameOf(lib, rnd);
         const day = Number(req.birthDay);
         if (!Number.isInteger(day) || day < 1 || day > Math.ceil(cal.daysPerYear))
             throw Error(`生日须在世界年的第 1～${Math.ceil(cal.daysPerYear)} 日之间。`);
@@ -1516,10 +1516,13 @@
             }
             // 成家与子女：在哪里遇见就娶哪里的人
             if (!married && age >= biology.maturity + 2 && age < biology.oldAge && rnd() < (.07 + (['merchant', 'official', 'artisan'].includes(role) ? .03 : 0)) * cal.earthYearsPerYear) {
-                const info = Q().district(h, place.region, Math.max(clock, year)), plib = info.culture !== -1 ? definition(h, cfg, info.culture) : lib, partner = { id: p.id + ':partner', role: 'partner', name: nameOf(plib, rnd).full, species: group.species, culture: info.culture, ageAtMeeting: +Math.max(biology.maturity, age + (rnd() - .5) * 6).toFixed(1), year, inferred: true };
+                const info = Q().district(h, place.region, Math.max(clock, year));
+                const culture = Q().culture(h, info.culture)?.species === species.id ? info.culture : currentCulture;
+                const plib = definition(h, cfg, culture) || lib;
+                const partner = { id: p.id + ':partner', role: 'partner', name: nameOf(plib, rnd).full, species: group.species, culture, ageAtMeeting: +Math.max(biology.maturity, age + (rnd() - .5) * 6).toFixed(1), year, inferred: true };
                 p.relations.push(partner);
                 married = true;
-                const foreign = info.culture !== currentCulture && info.culture !== -1;
+                const foreign = culture !== currentCulture;
                 note('partnership', Math.max(clock, year + rnd() * .9), '成家', `在${place.name}与${foreign ? '当地的' + (Q().culture(h, info.culture)?.name || '异乡') + '人' : place.region === p.birth.place.region ? '同乡' : '流寓此地的同族人'}${partner.name}结为夫妻。`, { partner: partner.id, participants: [p.id, partner.id] });
             }
             if (married && children < 4 && age < biology.oldAge * .8 && rnd() < .05 * cal.earthYearsPerYear) {
@@ -1570,7 +1573,7 @@
             // 身份在长期接触中改变
             if (age >= biology.maturity && rnd() < .05 * cal.earthYearsPerYear) {
                 const info = Q().district(h, place.region, Math.max(clock, year));
-                if (info.culture !== currentCulture && info.culture !== -1 && Math.max(clock, year) - lastStay > 4 / cal.earthYearsPerYear) {
+                if (info.culture !== currentCulture && Q().culture(h, info.culture)?.species === species.id && Math.max(clock, year) - lastStay > 4 / cal.earthYearsPerYear) {
                     const old2 = currentCulture;
                     currentCulture = info.culture;
                     add('culture', Math.max(clock, year + .5), { title: '入乡随俗', text: `在${place.name}久居，渐渐习惯了${Q().culture(h, currentCulture)?.name || '当地'}的语言与风俗。`, fromCulture: old2, toCulture: currentCulture, cultureName: Q().culture(h, currentCulture)?.name || '地方文化' });

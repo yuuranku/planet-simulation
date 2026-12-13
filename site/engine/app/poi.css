@@ -1,0 +1,680 @@
+/* 星球推演 1.6.6 · 兴趣点界面样式
+ * 严格承袭原版 engine-theme.css / town.css 暗黑精密测绘控制台设计语言，并完整适配 html[data-theme="light"]：
+ *   底色 --coal / --console / --raised / --inset，边框 --rule / --soft-rule，
+ *   直角边界（1px / 0），任务信号色 --signal（向导区沿用 --build），等宽数字 --mono，极简高对比零冗余。 */
+
+/* 1. 重大工程 / 自然胜景 精简暗黑测绘详情卡（对齐原版 .card / #cityCard / .tl-city） */
+.poi-card {
+  position: fixed;
+  right: 12px;
+  top: 12px;
+  width: min(336px, calc(100vw - 24px));
+  max-height: calc(100vh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule, #464c56) transparent;
+  z-index: 56;
+  background: var(--coal, #131519);
+  color: var(--type, #f2efe6);
+  border: 1px solid var(--rule, #464c56);
+  border-top: 2px solid var(--signal, #ff4f00);
+  border-radius: 1px;
+  box-shadow: var(--shadow, 0 10px 30px #0006);
+  padding: 0 0 12px;
+  font: 13px/1.5 var(--font, sans-serif);
+}
+.poi-card[hidden] { display: none !important; }
+body:has(#timeline:not([hidden])) .poi-card { max-height: calc(100vh - 104px); }
+html.ui-hidden .poi-card,
+html.ui-hidden #wonderListsModal { display: none !important; }
+
+.poi-head {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  background: var(--coal, #131519);
+  border-bottom: 1px solid var(--soft-rule, #272b33);
+  padding: 10px 36px 9px 14px;
+}
+.poi-close {
+  all: unset;
+  box-sizing: border-box;
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 26px;
+  height: 26px;
+  display: grid;
+  place-items: center;
+  border: 1px solid transparent;
+  border-radius: 0;
+  color: var(--secondary, #c2c3c2);
+  cursor: pointer;
+  font-size: 16px;
+  line-height: 1;
+}
+.poi-close:hover {
+  background: var(--raised, #242830);
+  border-color: var(--rule, #464c56);
+  color: var(--type, #f2efe6);
+}
+
+.poi-eyebrow {
+  margin: 0 0 2px;
+  font-size: 11px;
+  letter-spacing: .08em;
+  color: var(--muted, #848990);
+}
+.poi-title {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: var(--type, #f2efe6);
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.poi-title small {
+  font-size: 12px;
+  font-weight: 400;
+  color: var(--muted, #848990);
+}
+
+.poi-body { padding: 10px 14px 0; }
+
+/* 顶部核心读数（与城图 .town-pop 保持一致） */
+.poi-kpi {
+  padding: 0 0 9px;
+  margin-bottom: 9px;
+  border-bottom: 1px solid var(--soft-rule, #272b33);
+}
+.poi-kpi span {
+  display: block;
+  font-size: 11px;
+  letter-spacing: .1em;
+  color: var(--muted, #848990);
+}
+.poi-kpi strong {
+  display: block;
+  font: 600 22px/1.2 var(--mono, monospace);
+  color: var(--type, #f2efe6);
+  margin-top: 2px;
+}
+
+/* 干净键值对表（与城图 .town-facts 完全一致） */
+.poi-facts {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px 12px;
+  margin: 0 0 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--soft-rule, #272b33);
+}
+.poi-facts div { min-width: 0; }
+.poi-facts dt {
+  font-size: 11px;
+  color: var(--muted, #848990);
+  margin: 0;
+}
+.poi-facts dd {
+  font-size: 12.5px;
+  color: var(--type, #f2efe6);
+  font-weight: 600;
+  margin: 1px 0 0;
+  word-break: break-word;
+}
+
+/* 状态与实效极简直角细标签 */
+.poi-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 9px;
+}
+.poi-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  font-size: 11px;
+  line-height: 1.35;
+  border-radius: 0;
+  background: var(--console, #1a1d22);
+  color: var(--secondary, #c2c3c2);
+  border: 1px solid var(--soft-rule, #272b33);
+  white-space: nowrap;
+}
+.poi-tag.state-whole,
+.poi-tag.state-active {
+  color: var(--good, #9cceac);
+  border-color: color-mix(in srgb, var(--good, #9cceac) 42%, transparent);
+}
+.poi-tag.state-hurt,
+.poi-tag.state-decay,
+.poi-tag.state-build {
+  color: var(--build, #ffb81c);
+  border-color: color-mix(in srgb, var(--build, #ffb81c) 42%, transparent);
+}
+.poi-tag.state-breach {
+  color: #f48374;
+  border-color: rgba(244, 131, 116, .46);
+}
+.poi-tag.state-convert {
+  color: var(--chrono-text, #8fb0ee);
+  border-color: color-mix(in srgb, var(--chrono-text, #8fb0ee) 42%, transparent);
+}
+.poi-tag.state-ruin,
+.poi-tag.state-lost,
+.poi-tag.state-unfinished,
+.poi-tag.state-abandoned {
+  color: var(--muted, #848990);
+  border-color: var(--rule, #464c56);
+}
+
+/* 简明史志文字（克制无多余底框） */
+.poi-prose {
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  line-height: 1.55;
+  color: var(--secondary, #c2c3c2);
+}
+
+/* 折叠明细（与城图 .town-more 完全一致） */
+.poi-more {
+  padding: 7px 0;
+  border-top: 1px solid var(--soft-rule, #272b33);
+}
+.poi-more summary {
+  cursor: pointer;
+  list-style: none;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: .12em;
+  color: var(--muted, #848990);
+}
+.poi-more summary::-webkit-details-marker { display: none; }
+.poi-more summary::before { content: "+ "; color: var(--signal, #ff4f00); }
+.poi-more[open] summary::before { content: "− "; }
+.poi-more[open] summary { margin-bottom: 6px; }
+
+.poi-bar {
+  display: flex;
+  height: 5px;
+  background: var(--raised, #242830);
+  margin: 4px 0 6px;
+}
+.poi-bar span { display: block; height: 100%; }
+
+.poi-log {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: 12px;
+  color: var(--secondary, #c2c3c2);
+}
+.poi-log li {
+  padding: 3px 0 3px 8px;
+  border-left: 2px solid var(--soft-rule, #272b33);
+  margin-bottom: 3px;
+}
+.poi-log li.active { border-left-color: var(--signal, #ff4f00); color: var(--type, #f2efe6); }
+.poi-log b {
+  font-family: var(--mono, monospace);
+  font-size: 11px;
+  color: var(--muted, #848990);
+  font-weight: 500;
+  margin-right: 6px;
+}
+
+.poi-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--soft-rule, #272b33);
+}
+.poi-actions button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  height: 28px;
+  padding: 0 10px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  background: var(--console, #1a1d22);
+  color: var(--type, #f2efe6);
+  border: 1px solid var(--rule, #464c56);
+  border-radius: 0;
+  font-size: 12px;
+  letter-spacing: .04em;
+}
+.poi-actions button:hover {
+  background: var(--raised, #242830);
+  border-color: var(--type, #f2efe6);
+}
+.poi-actions button.pri {
+  background: var(--signal, #ff4f00);
+  color: var(--signal-dark, #0a0b0d);
+  border-color: var(--signal, #ff4f00);
+  font-weight: 700;
+}
+.poi-actions button.pri:hover {
+  background: var(--type, #f2efe6);
+  color: var(--inset, #0c0d10);
+  border-color: var(--type, #f2efe6);
+}
+
+/* 2. 兴趣点图例两级树（完全融入原版 #legend，右移避开左侧浮签、底行不裁切） */
+body #legend:has(.poi-leg-bar) {
+  left: 34px;
+  margin-left: 0;
+  width: min(344px, calc(100vw - 60px));
+  max-height: calc(100vh - 80px);
+  padding: 10px 13px 14px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule, #464c56) transparent;
+}
+body #legend:has(.poi-leg-bar)::-webkit-scrollbar {
+  display: block;
+  width: 5px;
+}
+body #legend:has(.poi-leg-bar)::-webkit-scrollbar-thumb {
+  background: var(--rule, #464c56);
+}
+body:has(#timeline:not([hidden])) #legend:has(.poi-leg-bar) {
+  max-height: calc(100vh - 156px);
+}
+@media (orientation: landscape) and (max-height: 540px) {
+  body #legend:has(.poi-leg-bar) {
+    max-height: calc(100vh - 70px);
+  }
+}
+
+body #legend .poi-leg-sum {
+  margin: 0 0 6px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--secondary, #c2c3c2);
+}
+body #legend .poi-leg-sum b {
+  color: var(--type, #f2efe6);
+  font-family: var(--mono, monospace);
+}
+body #legend .poi-leg-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 7px;
+  align-items: center;
+}
+body #legend .poi-seg-btn,
+body #legend .poi-list-btn {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  height: 24px;
+  padding: 0 8px;
+  display: inline-flex;
+  align-items: center;
+  font-size: 11.5px;
+  letter-spacing: .04em;
+  border-radius: 0;
+  background: var(--console, #1a1d22);
+  color: var(--secondary, #c2c3c2);
+  border: 1px solid var(--rule, #464c56);
+}
+body #legend .poi-seg-btn:hover,
+body #legend .poi-list-btn:hover {
+  background: var(--raised, #242830);
+  border-color: var(--type, #f2efe6);
+  color: var(--type, #f2efe6);
+}
+body #legend .poi-seg-btn.on {
+  background: var(--signal, #ff4f00);
+  color: var(--signal-dark, #0a0b0d);
+  border-color: var(--signal, #ff4f00);
+  font-weight: 700;
+}
+body #legend .poi-list-btn {
+  margin-left: auto;
+  border-color: var(--signal, #ff4f00);
+  color: var(--type, #f2efe6);
+  font-weight: 600;
+}
+body #legend .poi-list-btn:hover {
+  background: var(--signal, #ff4f00);
+  color: var(--signal-dark, #0a0b0d);
+  border-color: var(--signal, #ff4f00);
+}
+body #legend .poi-group {
+  margin: 4px 0;
+  border-top: 1px solid var(--soft-rule, #272b33);
+  padding-top: 5px;
+}
+body #legend .poi-group:last-child {
+  margin-bottom: 0;
+}
+body #legend .poi-group summary {
+  list-style: none;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 600;
+  font-size: 12.5px;
+  line-height: 1.35;
+  color: var(--type, #f2efe6);
+  user-select: none;
+}
+body #legend .poi-group summary::-webkit-details-marker { display: none; }
+body #legend .poi-group summary small {
+  margin-left: auto;
+  font: 500 11px/1 var(--mono, monospace);
+  color: var(--muted, #848990);
+}
+body #legend .poi-group svg.mi {
+  margin-right: 1px !important;
+  vertical-align: middle !important;
+  flex: none;
+}
+body #legend .poi-subgrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 9px;
+  padding: 4px 0 2px 17px;
+  font-size: 11.5px;
+  line-height: 1.35;
+}
+body #legend .poi-subgrid label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  cursor: pointer;
+  font-size: 11.5px;
+  color: var(--secondary, #c2c3c2);
+}
+body #legend .poi-subgrid label:hover {
+  color: var(--type, #f2efe6);
+}
+body #legend .poi-subgrid label small {
+  font: 400 10.5px/1 var(--mono, monospace);
+  color: var(--muted, #848990);
+}
+body #legend .poi-subgrid input,
+body #legend .poi-group summary input {
+  margin: 0;
+  accent-color: var(--signal, #ff4f00);
+}
+
+/* 3. 世界奇观榜弹窗（完全对齐原版 .st-dlg / 导出台深色控制台弹窗） */
+.wlist-modal {
+  width: min(520px, calc(100vw - 28px));
+  max-height: 82vh;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--rule, #464c56) transparent;
+  background: var(--coal, #131519);
+  color: var(--type, #f2efe6);
+  border: 1px solid var(--rule, #464c56);
+  border-top: 2px solid var(--signal, #ff4f00);
+  border-radius: 1px;
+  box-shadow: var(--shadow, 0 10px 30px #0006);
+  padding: 14px 16px 16px;
+}
+.wlist-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--soft-rule, #272b33);
+}
+.wlist-head h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: var(--type, #f2efe6);
+}
+.wlist-sub {
+  margin: 6px 0 10px;
+  font-size: 12px;
+  color: var(--muted, #848990);
+}
+.wlist-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 10px;
+  flex-wrap: wrap;
+}
+.wlist-tabs button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  height: 26px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 0;
+  background: var(--console, #1a1d22);
+  color: var(--secondary, #c2c3c2);
+  border: 1px solid var(--rule, #464c56);
+}
+.wlist-tabs button:hover {
+  background: var(--raised, #242830);
+  border-color: var(--type, #f2efe6);
+  color: var(--type, #f2efe6);
+}
+.wlist-tabs button.on {
+  background: var(--signal, #ff4f00);
+  color: var(--signal-dark, #0a0b0d);
+  border-color: var(--signal, #ff4f00);
+  font-weight: 700;
+}
+.wlist-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 9px;
+  margin-bottom: 4px;
+  background: var(--console, #1a1d22);
+  border: 1px solid var(--soft-rule, #272b33);
+  border-radius: 0;
+  cursor: pointer;
+}
+.wlist-row:hover {
+  background: var(--raised, #242830);
+  border-color: var(--rule, #464c56);
+  box-shadow: inset 2px 0 var(--signal, #ff4f00);
+}
+.wlist-rank {
+  width: 22px;
+  height: 22px;
+  background: var(--raised, #242830);
+  color: var(--type, #f2efe6);
+  border: 1px solid var(--rule, #464c56);
+  font: 600 11px/20px var(--mono, monospace);
+  text-align: center;
+  flex: none;
+}
+.wlist-meta { flex: 1; min-width: 0; }
+.wlist-meta b {
+  font-size: 13px;
+  color: var(--type, #f2efe6);
+  display: block;
+}
+.wlist-meta small {
+  font-size: 11px;
+  color: var(--muted, #848990);
+}
+
+/* 4. 向导 1.6.6 奇观与工程设置条（100% 沿用 .wiz 原生暗黑方形选项与 --build 任务色） */
+body .wiz .poi-wiz-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  background: var(--console, #1a1d22);
+  border: 1px solid var(--soft-rule, #272b33);
+  border-left: 2px solid var(--build, #ffb81c);
+  border-radius: 0;
+}
+body .wiz .poi-wiz-box h4 {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: .06em;
+  color: var(--type, #f2efe6);
+}
+body .wiz .poi-wiz-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 10px 14px;
+}
+@media (max-width: 640px) {
+  body .wiz .poi-wiz-grid { grid-template-columns: 1fr; }
+}
+body .wiz .poi-wiz-item label {
+  display: block;
+  font-size: 12px;
+  color: var(--secondary, #c2c3c2);
+  margin-bottom: 5px;
+}
+body .wiz .poi-wiz-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+body .wiz .poi-wiz-chips button {
+  all: unset;
+  box-sizing: border-box;
+  cursor: pointer;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+  border-radius: 0;
+  background: var(--coal, #131519);
+  color: var(--secondary, #c2c3c2);
+  border: 1px solid var(--rule, #464c56);
+}
+body .wiz .poi-wiz-chips button:hover {
+  background: var(--raised, #242830);
+  border-color: var(--type, #f2efe6);
+  color: var(--type, #f2efe6);
+}
+body .wiz .poi-wiz-chips button.on {
+  background: color-mix(in srgb, var(--build, #ffb81c) 18%, var(--coal, #131519));
+  color: var(--type, #f2efe6);
+  border-color: var(--build, #ffb81c);
+  box-shadow: inset 2px 0 var(--build, #ffb81c);
+  font-weight: 700;
+}
+
+/* 5. 城图与奇观窗口内奇观清单（完全融入 town.css 原生极简暗黑侧栏） */
+.town-poi-list { display: flex; flex-direction: column; gap: 4px; }
+.town-poi-item {
+  all: unset;
+  box-sizing: border-box;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  background: var(--console, #1a1d22);
+  border: 1px solid var(--soft-rule, #272b33);
+  border-radius: 0;
+  color: var(--type, #f2efe6);
+  font-size: 12px;
+  cursor: pointer;
+}
+.town-poi-item:hover {
+  background: var(--raised, #242830);
+  border-color: var(--rule, #464c56);
+  box-shadow: inset 2px 0 var(--signal, #ff4f00);
+}
+.town-poi-item.on {
+  background: var(--selected, #3a1607);
+  border-color: var(--signal, #ff4f00);
+  box-shadow: inset 2px 0 var(--signal, #ff4f00);
+}
+.town-poi-item span {
+  flex: 1;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.town-poi-item em {
+  font-style: normal;
+  font-size: 11px;
+  color: var(--muted, #848990);
+}
+.town-poi-prose {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--secondary, #c2c3c2);
+}
+
+/* 6. 时间线「奇观大工」事件分类配色与筛选高亮 */
+.c-wonder { --c: #d69d2c; }
+.tl-feed-row.c-wonder .tl-feed-dot { background: var(--c, var(--signal, #2f67d6)); }
+.tl-feedall li i.c-wonder {
+  background: var(--c, var(--signal, #2f67d6));
+  color: var(--signal-dark, #0a0b0d);
+}
+.tl-fa-sum span.c-wonder {
+  background: color-mix(in srgb, var(--c, var(--signal, #2f67d6)) 18%, transparent);
+  color: var(--type, #f2efe6);
+  border: 1px solid color-mix(in srgb, var(--c, var(--signal, #2f67d6)) 55%, transparent);
+}
+.tl-fa-sum span[data-cat] { cursor: pointer; }
+.tl-fa-sum span[data-cat].on { box-shadow: 0 0 0 1px currentColor; font-weight: 700; }
+
+/* 7. 亮色模式（html[data-theme="light"]）高对比精校 */
+html[data-theme="light"] .poi-tag.state-whole,
+html[data-theme="light"] .poi-tag.state-active {
+  color: #1f6b3e;
+  border-color: rgba(31, 107, 62, .42);
+  background: color-mix(in srgb, #1f6b3e 8%, var(--console, #e8e4da));
+}
+html[data-theme="light"] .poi-tag.state-hurt,
+html[data-theme="light"] .poi-tag.state-decay,
+html[data-theme="light"] .poi-tag.state-build {
+  color: #8f5b00;
+  border-color: rgba(143, 91, 0, .42);
+  background: color-mix(in srgb, #8f5b00 8%, var(--console, #e8e4da));
+}
+html[data-theme="light"] .poi-tag.state-breach {
+  color: #b52b1d;
+  border-color: rgba(181, 43, 29, .42);
+  background: color-mix(in srgb, #b52b1d 8%, var(--console, #e8e4da));
+}
+html[data-theme="light"] .poi-tag.state-convert {
+  color: #0b3d91;
+  border-color: rgba(11, 61, 145, .38);
+  background: color-mix(in srgb, #0b3d91 8%, var(--console, #e8e4da));
+}
+html[data-theme="light"] .poi-tag.state-ruin,
+html[data-theme="light"] .poi-tag.state-lost,
+html[data-theme="light"] .poi-tag.state-unfinished,
+html[data-theme="light"] .poi-tag.state-abandoned {
+  color: var(--secondary, #42454a);
+  border-color: var(--rule, #b7b1a4);
+}
+html[data-theme="light"] body .wiz .poi-wiz-box {
+  border-left-color: #c98600;
+}
+html[data-theme="light"] body .wiz .poi-wiz-chips button.on {
+  background: #f6e6bf;
+  color: var(--type, #111214);
+  border-color: #c98600;
+  box-shadow: inset 2px 0 #c98600;
+}
+html[data-theme="light"] .c-wonder { --c: #9a6508; }
+html[data-theme="light"] .tl-feedall li i.c-wonder { color: #f7f5ef; }

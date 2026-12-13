@@ -17,7 +17,8 @@
     const pick = (r, a) => a[Math.floor(r() * a.length) % a.length];
     const HD = G.HistoryDate, mon = y => HD.time(y), D = y => HD.label(y); // 生平按月记，同一年里的先后一目了然
     // 生月：独立的随机流，不扰动原有的文字抽签；保证即位时的岁数正好是记载的即位年龄
-    const bornOf = (p, k, r, W) => mon(r[0] - (r[7] || 30) - rng((p + 1) * 15485863 + k * 32452843 + (W || 0) + 1)() * 0.9);
+    const calendarRate=(H,r)=>r[11]===undefined ? 1 : H.calendar.yearDays*H.calendar.dayHours/(365.25*24);
+    const bornOf = (p, k, r, H) => mon(r[0] - ((r[7] || 30) + rng((p + 1) * 15485863 + k * 32452843 + (H.W || 0) + 1)() * .9)/calendarRate(H,r));
     // 一位君主的生平。T：时间线提供的查询（国名、城名、都城、疆土、日期格式）
     function build(H, p, i, T) {
         const q = H.polities[p], R = q.rulers || [], r = R[i];
@@ -28,8 +29,10 @@
         const acc = r[6] || (i ? 'son' : 'found'), accAge = r[7] || 30, fate = r[8] || (nx ? 'ill' : q.died === null || q.died === undefined ? 'reigning' : 'ill'), after = r[9] || 0;
         const start = r[0], stop = nx ? nx[0] : end, reign = Math.max(0, stop - start);
         const currentUnknown = !!q.creationCurrent?.rulerUnresolved && i === R.length - 1 && fate === 'reigning';
-        const birth = bornOf(p, i, r, H.W), death = fate === 'reigning' ? null : mon(Math.min(H.E + 11 / 12, stop + after));
-        const ageAt = y => Math.max(0, Math.floor(y - birth)), house = q.houses && q.houses[r[3]] ? q.houses[r[3]][1] : '', houseName = (q.houses && q.houses.find(x => x[1] === house) || [])[2] || house;
+        const before=calendarRate(H,r), maturity=H.human?.species?.[r[10]]?.life?.maturity || 16;
+        const birth = bornOf(p, i, r, H), death = fate === 'reigning' ? null : mon(Math.min(H.E + 11 / 12, stop + after));
+        const mage=q.mageReigns?.find(m=>m.i===i), rate=r[11]??1;
+        const ageAt = y => Math.max(0, Math.floor(y<start ? (y-birth)*before : accAge+(y-start)*rate)), house = q.houses && q.houses[r[3]] ? q.houses[r[3]][1] : '', houseName = (q.houses && q.houses.find(x => x[1] === house) || [])[2] || house;
         const state = y => T.nameWhen(p, Math.max(q.born, Math.min(end, y)));
         const capCity = y => { const c = T.capAt(p, Math.max(q.born, Math.min(end, y))); return c && c[1] >= 0 ? T.cityName(c[1], y) : ''; };
         const nomad = q.nomad && !(q.settled != null && start >= q.settled), style = (() => { let g = null; for (const x of q.gov || []) {
@@ -51,11 +54,11 @@
         ev(birth, 'birth', `${D(birth)}生于${bornAt || (loose ? '部落的营地' : '国中')}，是${parent}。`);
         // 二、少年
         const youth = nomad ? '自幼在马背上长大，习骑射、通部族谱系' : style === 'bureaucratic' ? '少年时从名师读经史律令，熟悉朝廷典章' : style === 'temple' ? '少年时在神庙中学习祭仪与经卷' : style === 'mercantile' ? '少年时随家族商队往来各地，通晓账目与诸国言语' : style === 'tribal' ? '少年时随长辈狩猎、主持部族祭祀' : '少年时习武艺、学礼仪，随父辈出入宫廷';
-        const y15 = birth + 15;
+        const y15 = birth + (maturity-1)/before;
         const war15 = H.events.find(e => e.kind === 'campaign' && e.time >= y15 - 3 && e.time <= y15 + 5 && (e.p === p || e.q === p) && e.gain > 0);
         ev(y15, 'youth', `${youth}${['rebel', 'rebel2', 'coup', 'usurp', 'secede', 'independence', 'revolution'].includes(acc) && war15 ? `；目睹${T.unpre(war15.brief || '')}，自此留心兵事` : ''}。`);
-        if (accAge >= 18) {
-            const y = birth + 16 + Math.floor(rand() * 8);
+        if (accAge >= maturity+2) {
+            const y = birth + (maturity + Math.floor(rand() * 8))/before;
             if (y < start || acc === 'regency')
                 ev(y, 'marry', `${ageAt(y)} 岁成婚，${pick(rand, loose ? ['娶邻近部落首领的女儿', '与盟部联姻', '迎娶同族女子'] : ['娶名门之女为妻', '与邻邦贵族联姻', '娶一位大臣的女儿', '迎娶同族贵女'])}。`);
         }
@@ -77,7 +80,7 @@
         }[acc] || `${D(start)}即位`;
         ev(start, 'accession', `${accText}，时年 ${accAge} 岁。`);
         if (acc === 'regency') {
-            const y = start + Math.max(1, 16 - accAge);
+            const y = start + Math.max(1,(maturity - accAge)/rate);
             if (y < stop)
                 ev(y, 'rule', `${ageAt(y)} 岁亲政，${pick(rand, ['罢黜摄政的权臣', '收回朝政', '诛除专权的外戚'])}。`);
         }
@@ -102,10 +105,22 @@
             for (const [k, t] of ideas.slice(0, 2))
                 ev(t, 'idea', `${ageAt(t)} 岁，朝廷接纳${H.ideas[k].name}思潮${ideas.length > 2 && k === ideas[1][0] ? `；在位期间共接纳${cnNum(ideas.length)}种新思潮` : ''}。`);
         }
+        // 奇观与重大工程营建记述（1.6.6）
+        const appData = G.app && G.app.data;
+        const allWonders = (H.wonders || (appData && appData.wonders) || []);
+        const allWorks = (H.works || (appData && appData.works) || []);
+        const builtWonders = allWonders.filter(w => w.builder && w.builder.p === p && w.start >= start && w.start < (nx ? stop : end + 1));
+        const builtWorks = allWorks.filter(wk => wk.geom !== 'micro' && wk.builder && wk.builder.p === p && wk.start >= start && wk.start < (nx ? stop : end + 1));
+        for (const w of builtWonders.slice(0, 2)) {
+            ev(w.start, 'reign', `${ageAt(w.start)} 岁，诏建奇观「${w.name}」（${w.form || '奇观'}）${w.builder.architect ? `，命大匠${w.builder.architect}主持营造` : ''}。`);
+        }
+        for (const wk of builtWorks.slice(0, 2)) {
+            ev(wk.start, 'reign', `${ageAt(wk.start)} 岁，发民兴修重大工程「${wk.name}」${wk.lenKm ? `（全长约 ${wk.lenKm} 公里）` : ''}。`);
+        }
         // 子嗣
         if (nx && ['son', 'son2', 'regency', 'abdicated', 'grandson'].includes(nx[6])) {
-            const by = bornOf(p, i + 1, [nx[0], 0, 0, 0, 0, 0, 0, nx[7] || 20], H.W);
-            if (by > birth + 14 && by < stop)
+            const by = bornOf(p, i + 1, nx, H);
+            if (by > birth + (maturity-2)/before && by < stop)
                 ev(by, 'child', `${ageAt(by)} 岁时，${nx[6] === 'grandson' ? '长孙' : nx[6] === 'son2' ? '庶子' : '儿子'}${nx[1]}出生。`);
         }
         else if (nx && nx[6] === 'brother')
@@ -143,14 +158,22 @@
         else if (dN <= -0.3)
             mark = ['丧师失地', `在位 ${Math.round(reign)} 年，疆土减少${Math.round(-dN * 100)}%`];
         else if (revs.length >= 2)
-            mark = ['内乱频仍', `在位期间民变迭起`];
+            mark = builtWonders.length + builtWorks.length > 0 ? ['大兴土木', `在位期间兴修大工、役重民怨，民变迭起`] : ['内乱频仍', `在位期间民变迭起`];
+        else if (builtWonders.length >= 1 && revs.length === 0)
+            mark = ['盛世营建', `在位期间兴建「${builtWonders[0].name}」等传世伟构`];
         else if (reign < 3)
             mark = ['在位短暂', '未及有所作为'];
         else if (reign >= 35)
             mark = ['享国长久', `在位 ${Math.round(reign)} 年，国势平稳`];
         else
             mark = ['守成之君', '守成而已，国势大体如旧'];
-        const summary = `${who}，${houseName ? houseName + '，' : ''}${state(start)}第 ${i + 1} 位${title}。${ACC[acc] || '即位'}，在位 ${Math.round(reign)} 年${fate === 'reigning' ? (currentUnknown ? '（至终局调整前）' : '（至今）') : ''}；${mark[1]}${won || lostW ? `；在位期间${won ? '得地' + cnNum(won) + '处' : ''}${won && lostW ? '，' : ''}${lostW ? '失地' + cnNum(lostW) + '处' : ''}` : ''}。`;
+        const origin=H.human?.species?.[r[10]]?.label;
+        const gift=mage ? '法师君主，借风脉延缓衰老。每过十年约衰老 '+(rate*10).toFixed(1)+' 个生理年，在位期间护国法术抵消了 '+mage.wardYears+' 年的王朝衰老。下文年龄按生理年计。' : '';
+        const titleLine=`${who}，${origin?origin+'，':''}${houseName?houseName+'，':''}${state(start)}第 ${i+1} 位${title}。`;
+        const termLine=`${ACC[acc]||'即位'}，在位 ${Math.round(reign)} 年${fate==='reigning'?(currentUnknown?'（至终局调整前）':'（至今）'):''}。`;
+        const result=mark[1].replace(/^在位 \d+ 年，/,'');
+        const territory=won||lostW ? `在位期间${won?'得地'+cnNum(won)+'处':''}${won&&lostW?'，':''}${lostW?'失地'+cnNum(lostW)+'处':''}。` : '';
+        const summary=titleLine+termLine+gift+result+'。'+territory;
         return { who, title, house: houseName, state: state(start), birth: HD.year(birth), death: death === null ? null : HD.year(death), reign, accAge, acc, accLabel: ACC[acc] || '即位', fate, fateLabel: FATE[fate] || '', mark: mark[0], summary, events: out, start, stop, territory: nT };
     }
     G.RulerLife = { build, ACC, FATE };

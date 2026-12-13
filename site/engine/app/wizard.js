@@ -1,4 +1,4 @@
-/* 推演向导：五步问卷 + 第六步世界总结 */
+/* 推演向导：星球、文明、气候与可选魔法设置。 */
 (function (G) {
     'use strict';
     const { Q, PAGES } = G.Config;
@@ -106,10 +106,12 @@
       <section><h6>文明生计</h6>${st.terrainInput ? fact('分布', '·', 'mid', '由图纸地形及气候推演', '图纸未标注旧／新大陆，不按问卷随机指定') : row('游牧', sc.arid) + row('高地', sc.mount) + row('沿海航海', sc.coast) + row('农耕', -(sc.cold + sc.arid) / 2) + fact('新大陆', '·', 'mid', st.earthReference ? '美洲' : nw, contact)}</section>
       <section><h6>文明格局</h6>${civ}</section>
       ${M ? `<section><h6>军事</h6>${M.trend(st, fact)}</section>` : ''}
+      ${st.magic ? `<section><h6>魔法与奥秘</h6>${G.MagicSettings.trend(st, fact)}</section>` : ''}
     </div><p class="trend-note">${st.terrainInput ? '导入图纸替代问卷中的海陆比例、极地与大陆布局；天文、气候和人文设置继续生效。' : '按所选参数（含自定义数值）粗略叠加出的倾向，用来对照各选项的提示；具体分布由种子与推演决定。'}</p></div>`;
     }
     function showTip(mark) {
-        const hq = mark.dataset.hq, h = hq.startsWith('mil:') ? G.MilitarySettings.hintOf(hq.slice(4), mark.dataset.hv) : G.Config.hintOf(hq, mark.dataset.hv);
+        const hq = mark.dataset.hq, h = hq.startsWith('mil:') ? G.MilitarySettings.hintOf(hq.slice(4), mark.dataset.hv) :
+            hq.startsWith('magic:') ? G.MagicSettings.hintOf(hq.slice(6), mark.dataset.hv) : G.Config.hintOf(hq, mark.dataset.hv);
         if (!h)
             return;
         if (!tipEl) {
@@ -183,6 +185,16 @@
             return `<div class="q"><h4><em>${qi + 1}</em>${q.t}</h4><div class="opts">${options.map((o, i) => optBtn(st, q, o, i)).join('')}</div>${extra(st, q)}${customBlock(st, q)}</div>`; }).join('');
         if (P.military && G.MilitarySettings)
             html += G.MilitarySettings.html(st);
+        if (P.military && G.Config && G.Config.POI_OPTS) {
+            const p = G.Config.normalizePoi(st.poi);
+            const labels = { workScale: '重大工程规模（实时影响历史）', wonderDensity: '奇观密度', wonderSurvival: '奇观与工程留存率', wonderMyth: '传说与神异度' };
+            html += `<div class="poi-wiz-box"><h4>奇观与重大工程</h4><div class="poi-wiz-grid">` +
+                Object.entries(labels).map(([k, title]) => `<div class="poi-wiz-item"><label>${title}</label><div class="poi-wiz-chips">` +
+                    (k === 'wonderMyth' && st.magic ? '<span>魔法（随「魔法与奥秘」开启）</span>' : G.Config.POI_OPTS[k].map(([val, lab, tip]) => `<button type="button" class="${p[k] === val ? 'on' : ''}" data-poik="${k}" data-poiv="${val}" title="${tip}">${lab}</button>`).join('')) +
+                    `</div></div>`).join('') + `</div></div>`;
+        }
+        if (P.magic)
+            html += G.MagicSettings.html(st);
         return html;
     }
     function bindQuestions(root, state, redraw) {
@@ -200,7 +212,22 @@
                 showTip(m);
                 return;
             } // 点标记只看说明，不改选项
-            if (G.MilitarySettings && G.MilitarySettings.click(e.target, st)) {
+            if (e.target.closest('[data-magic-species]')) {
+                window.addEventListener('library-close', () => {
+                    st.slibs=G.SpeciesLib.snapshot();
+                    redraw();
+                }, {once:true});
+                G.SpeciesLib.show();
+                return;
+            }
+            if (G.MagicSettings.click(e.target, st) || (G.MilitarySettings && G.MilitarySettings.click(e.target, st))) {
+                redraw();
+                return;
+            }
+            const pb = e.target.closest('[data-poik]');
+            if (pb) {
+                st.poi = G.Config.normalizePoi(st.poi);
+                st.poi[pb.dataset.poik] = pb.dataset.poiv;
                 redraw();
                 return;
             }
@@ -224,6 +251,10 @@
         });
         root.addEventListener('change', e => {
             const t = e.target, st = state();
+            if (G.MagicSettings.change(t, st)) {
+                redraw();
+                return;
+            }
             if (t.dataset.milcu || t.dataset.military) {
                 if (G.MilitarySettings.change(t, st))
                     redraw();
@@ -279,13 +310,13 @@
         const fixed = new Set(['north', 'south', 'radius', 'plates', 'land', 'structure', 'coast', 'interior', 'lakes']);
         const climate = Q.findIndex(q => q.id === 'climate');
         const q = [climate, ...Q.map((_, i) => i).filter(i => i !== climate && !fixed.has(Q[i].id))];
-        const redraw = () => { root.innerHTML = questions(state, { q, military: true }); };
+        const redraw = () => { root.innerHTML = questions(state, { q, military: true, magic: true }); };
         bindQuestions(root, () => state, redraw);
         redraw();
     }
     function editCivilization(root, state) {
         const page = PAGES.find(p => p.military);
-        const redraw = () => { root.innerHTML = questions(state, page); };
+        const redraw = () => { root.innerHTML = questions(state, { ...page, magic: true }); };
         bindQuestions(root, () => state, redraw);
         redraw();
     }
@@ -303,11 +334,13 @@
         if (page === BLANK_SIZE) {
             hideTip();
             const radius = Q.find(q => q.id === 'radius'), grid = G.Config.gridOf(blankState);
+            const magicOpen = $('wizBody').querySelector('#blankMagic')?.open;
             $('wizTitle').textContent = '选择世界大小';
             $('wizSub').textContent = '确定星球半径和网格后，从空白海洋开始绘制。';
             $('wizBody').innerHTML = nameBlock() + `<div class="q"><h4 id="blankSizeLabel">星球大小</h4><div class="opts" role="group" aria-labelledby="blankSizeLabel">${radius.o.map(([value, name, detail]) => `<button type="button" class="opt${blankState.a.radius === value ? ' on' : ''}" data-q="radius" data-v="${value}" aria-pressed="${blankState.a.radius === value}"><b>${esc(name)}</b><small>${esc(detail)}</small></button>`).join('')}</div></div>
         <div class="q"><h4><label for="blankGrid">绘图网格</label></h4><div class="extra"><select id="blankGrid"><option value="">随星球大小</option>${G.Config.GRID_WIDTHS.map(w => `<option value="${w}" ${blankState.res === w ? 'selected' : ''}>${w} × ${w / 2}</option>`).join('')}</select>
-          <span class="gridinfo" aria-live="polite">${grid.W} × ${grid.H} 格 · 赤道每格约 ${grid.km.toFixed(1)} 公里</span></div></div>`;
+          <span class="gridinfo" aria-live="polite">${grid.W} × ${grid.H} 格 · 赤道每格约 ${grid.km.toFixed(1)} 公里</span></div></div>
+            <details id="blankMagic" ${magicOpen?'open':''}><summary>魔法与地貌 · ${blankState.magic?'已开启':'关闭'}</summary>${G.MagicSettings.html(blankState)}</details>`;
             $('wizNext').textContent = '进入空世界';
             return;
         }
@@ -315,7 +348,7 @@
             hideTip();
             $('wizSub').textContent = page === -2 ? '交给程序生成、用自己的图纸，或者亲手创作。' : '上传图片后，可以继续设置世界，也可以直接编辑。';
             $('wizBody').innerHTML = page === -2
-                ? '<div class="world-source-options"><button class="opt src-card" data-world-source="procedural"><span class="src-art proc has-img"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22"/><path d="M14 26c8 4 14-6 22-2s10 10 16 8M12 40c10-3 14 4 24 1s12-8 18-6"/><circle cx="48" cy="14" r="4"/></svg></span><b>程序生成</b><small>按类地条件预选，可调整星球、大陆、气候与文明，再生成地形、历史与城市。</small><em>推荐 · 从零开始</em></button><button class="opt src-card" data-world-source="upload"><span class="src-art up has-img"><svg viewBox="0 0 64 64"><rect x="10" y="14" width="44" height="34" rx="4"/><path d="M10 40l12-12 10 9 8-6 14 11"/><path d="M32 6v14M26 12l6-6 6 6"/></svg></span><b>上传世界地图</b><small>用你画好的地图或高度图。自动识别海陆、估算高程，再接着设定气候、种族与文明。</small><em>保留你的大陆轮廓</em></button><button class="opt src-card src-mini" data-world-source="blank"><span class="src-art2 blank"></span><b>空世界</b><small>一片汪洋。从画第一块大陆开始，所有内容都由你来画，没画的部分可以随时自动补全。</small><em>从空白画布开始</em></button></div>'
+                ? '<div class="world-source-options"><button class="opt src-card" data-world-source="procedural"><span class="src-art proc has-img"><svg viewBox="0 0 64 64"><circle cx="32" cy="32" r="22"/><path d="M14 26c8 4 14-6 22-2s10 10 16 8M12 40c10-3 14 4 24 1s12-8 18-6"/><circle cx="48" cy="14" r="4"/></svg></span><b>程序生成</b><small>调整星球、大陆、气候与文明，也可以加入魔法元素，再推演地形、历史与城市。</small><em>推荐 · 从零开始</em></button><button class="opt src-card" data-world-source="upload"><span class="src-art up has-img"><svg viewBox="0 0 64 64"><rect x="10" y="14" width="44" height="34" rx="4"/><path d="M10 40l12-12 10 9 8-6 14 11"/><path d="M32 6v14M26 12l6-6 6 6"/></svg></span><b>上传世界地图</b><small>用你画好的地图或高度图。自动识别海陆、估算高程，再接着设定气候、种族与文明。</small><em>保留你的大陆轮廓</em></button><button class="opt src-card src-mini" data-world-source="blank"><span class="src-art2 blank"></span><b>空世界</b><small>一片汪洋。从画第一块大陆开始，所有内容都由你来画，没画的部分可以随时自动补全。</small><em>从空白画布开始</em></button></div>'
                 : nameBlock() + `<div class="extra"><label><input type="checkbox" data-geography-only ${geographyOnly ? 'checked' : ''}> 仅导入地理</label></div>` + G.MapImport.html(st);
             if (page === -1)
                 G.MapImport.bind($('wizBody'), st);
@@ -323,7 +356,7 @@
             return;
         }
         const P = PAGES[page];
-        $('wizSteps').innerHTML = PAGES.map((p, i) => `<button data-p="${i}" class="${i === page ? 'on' : ''} ${i < page ? 'done' : ''}"><i>${i < page ? '✓' : i + 1}</i><span><b>${p.t}</b><small>${p.final ? '总览倾向 · 开始推演' : p.q.map(qi => qi + 1).join('、') + (p.military && G.MilitarySettings ? `、${G.MilitarySettings.first}–${G.MilitarySettings.first + G.MilitarySettings.count - 1}` : '') + ' 题'}</small></span></button>`).join('') + `<div class="wiz-steps-note">新世界预选类地天文与海陆条件。第 6 步可查看温度和水汽相对地球的偏移。</div>`;
+        $('wizSteps').innerHTML = PAGES.map((p, i) => `<button data-p="${i}" class="${i === page ? 'on' : ''} ${i < page ? 'done' : ''}"><i>${i < page ? '✓' : i + 1}</i><span><b>${p.t}</b><small>${p.final ? '总览倾向 · 开始推演' : p.magic ? (st.magic ? '已开启 · M1–M10' : '可选 · 已关闭') : p.q.map(qi => qi + 1).join('、') + (p.military && G.MilitarySettings ? `、${G.MilitarySettings.first}–${G.MilitarySettings.first + G.MilitarySettings.count - 1}` : '') + ' 题'}</small></span></button>`).join('') + `<div class="wiz-steps-note">新世界预选类地天文与海陆条件。在世界总结中可查看温度和水汽相对地球的偏移。</div>`;
         let html = (page === 0 && !mapMode ? nameBlock() : '') + questions(st, P);
         if (P.final) {
             html += trends(st);
@@ -338,7 +371,8 @@
         <button type="button" data-act="rlibs"><b>宗教库</b><span>已选 ${G.RelLib ? G.RelLib.selectedCount() : ''} 个</span><small>按发源地文明匹配；类型与传播方式影响推演</small></button>
         <button type="button" data-act="slibs"><b>种族库</b><span>已选 ${G.SpeciesLib ? G.SpeciesLib.selectedCount() : 0} 个</span><small>体质、寿命与天赋词条</small></button>
       </div>
-      <h5 class="wz-sumtitle">设定一览 <small>点任意一项回到那一步修改</small></h5><div class="summary">${Q.map((q, i) => { const o = summaryChoice(st, q); return `<button type="button" data-p="${PAGES.findIndex(pg => pg.q.includes(i))}"><span>${i + 1}. ${q.t}</span><b>${o[1]}</b>${o[2] && o[2].length < 18 ? `<small>${o[2]}</small>` : ''}</button>`; }).join('')}${G.MilitarySettings ? G.MilitarySettings.summary(st).map(m => `<button type="button" data-p="${PAGES.findIndex(pg => pg.military)}"><span>${m.n}. ${m.t}</span><b>${m.b}</b><small>${m.s}</small></button>`).join('') : ''}</div></div>`;
+      <h5 class="wz-sumtitle">设定一览 <small>点任意一项回到那一步修改</small></h5><div class="summary">${Q.map((q, i) => { const o = summaryChoice(st, q); return `<button type="button" data-p="${PAGES.findIndex(pg => pg.q.includes(i))}"><span>${i + 1}. ${q.t}</span><b>${o[1]}</b>${o[2] && o[2].length < 18 ? `<small>${o[2]}</small>` : ''}</button>`; }).join('')}${G.MilitarySettings ? G.MilitarySettings.summary(st).map(m => `<button type="button" data-p="${PAGES.findIndex(pg => pg.military)}"><span>${m.n}. ${m.t}</span><b>${m.b}</b><small>${m.s}</small></button>`).join('') : ''}
+      ${G.MagicSettings.summary(st).map(m => `<button type="button" data-p="${PAGES.findIndex(pg => pg.magic)}"><span>${m.n}. ${m.t}</span><b>${m.b}</b>${m.s ? `<small>${m.s}</small>` : ''}</button>`).join('')}</div></div>`;
         }
         hideTip();
         $('wizBody').innerHTML = html;
@@ -427,6 +461,10 @@
                 G.RelLib.show();
             }
             if (e.target.closest('[data-act=slibs]')) {
+                window.addEventListener('library-close', () => {
+                    st.slibs=G.SpeciesLib.snapshot();
+                    draw();
+                }, {once:true});
                 G.SpeciesLib.show();
             }
         });
@@ -521,9 +559,14 @@
             draw();
             $('wizBody').scrollTop = 0;
         });
-        $('wizRandom').addEventListener('click', () => { G.Config.randomize(st); page = PAGES.length - 1; draw(); });
+        $('wizRandom').addEventListener('click', () => { G.Config.randomize(st); page = PAGES.length - 1; draw(); $('wizBody').scrollTop = 0; });
         $('wizClose').addEventListener('click', () => { close(); if (!G.app || !G.app.data)
             G.Home.show(); });
     });
-    G.Wizard = { open, close, editCivilization, editEarth };
+    function editMagic(root,state) {
+        const redraw=()=>{root.innerHTML=G.MagicSettings.html(state);};
+        bindQuestions(root,()=>state,redraw);
+        redraw();
+    }
+    G.Wizard = { open, close, editCivilization, editEarth, editMagic };
 })(window);

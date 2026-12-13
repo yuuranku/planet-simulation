@@ -17,7 +17,7 @@ function mimeOf(b) {
         return 'image/webp';
     throw new Error('无法读取这张图片，请选择 PNG、JPG、WebP 或 BMP 文件。');
 }
-self.onmessage = async ({ data: { file, grid } }) => {
+self.onmessage = async ({ data: { file, grid, method } }) => {
     try {
         progress('正在读取图片…');
         const bytes = new Uint8Array(await file.arrayBuffer()), mime = mimeOf(bytes);
@@ -44,7 +44,7 @@ self.onmessage = async ({ data: { file, grid } }) => {
             }
         }
         progress('正在识别海陆并估算高程…');
-        const result = ImageHeightmap.convert(decoded, grid);
+        const result = ImageHeightmap.convert(decoded, grid, method);
         progress('正在生成高度图…');
         const png = PngDecoder.encodeHeightmap(result.width, result.height, result.gray);
         postMessage({ ...result, type: 'ready', bytes: png, mime, sourceWidth: decoded.width, sourceHeight: decoded.height }, [png.buffer, result.gray.buffer]);

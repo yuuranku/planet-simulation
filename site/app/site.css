@@ -72,7 +72,7 @@ button:disabled { cursor: default; opacity: .38; }
 #shell[data-mode="map"] { --shift: var(--rail); --mode: var(--survey); }
 #shell[data-mode="history"] { --shift: calc(2 * var(--rail)); --mode: var(--chrono); --on-mode: var(--on-blue); }
 #shell[data-mode="edit"] { --shift: calc(3 * var(--rail)); --mode: var(--build); }
-#surface { position: absolute; inset: 0 auto 0 0; width: calc(100% - 3 * var(--rail)); transform: translateX(var(--shift)); transition: transform var(--slide); overflow: hidden; background: var(--ground); }
+#surface { position: absolute; inset: 0 auto 0 0; width: calc(100% - 3 * var(--rail)); transform: translateX(var(--shift)); transition: transform var(--slide); overflow: clip; background: var(--ground); }
 #rails { position: absolute; inset: 0; pointer-events: none; z-index: 3; }
 .rail { --mark: var(--survey); position: absolute; top: 0; bottom: 0; width: var(--rail); pointer-events: auto; overflow: hidden; border-left: 1px solid var(--rule-2); background: var(--ground); color: var(--ink); transition: left var(--slide), color .25s; }
 .rail[data-mode="history"] { --mark: var(--chrono); }
@@ -244,6 +244,8 @@ button:disabled { cursor: default; opacity: .38; }
 #tagEye:hover { background: var(--mode); color: var(--ground); }
 #tagEye[aria-pressed="true"] { background: var(--mode); color: var(--ground); }
 @media (min-width: 761px) { #shell[data-engine="live"][data-mode="map"][data-aux-open] #tagPull { transform: translate(390px, 0); transition-delay: 0s; } }
+#tagPull[data-local] { padding-top: 4px; padding-bottom: 4px; letter-spacing: .1em; white-space: nowrap; }
+.atlas-android #tagPull[data-local] span { font-size: 10px; letter-spacing: 0; }
 #tagPull:hover { background: var(--ink); color: var(--ground); }
 #tagPull[aria-pressed="true"] { background: var(--mode); color: var(--ground); box-shadow: none; }
 #wizardExit { position: absolute; z-index: 6; left: 16px; top: 16px; display: none; align-items: center; gap: 10px; height: 36px; padding: 0 16px 0 12px; border: 1px solid var(--rule-2); border-radius: 18px; background: var(--plate); color: var(--ink); font-size: 13px; font-weight: 700; letter-spacing: .12em; }
@@ -379,7 +381,7 @@ button:disabled { cursor: default; opacity: .38; }
 .ss-step { position: relative; flex: 1 1 0; min-height: 30px; max-height: 50px; display: grid; align-content: center; justify-items: center; gap: 3px; color: var(--ink-2); }
 .ss-step .code { font: 400 9px/1 var(--mono); color: var(--ink-3); letter-spacing: .02em; }
 .ss-step > b { font: 700 12px/1 var(--sans); letter-spacing: .04em; }
-.ss-step .dot { position: absolute; top: 6px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--rule-2); }
+:where(.ss-step) .dot { position: absolute; top: 6px; right: 6px; width: 5px; height: 5px; border-radius: 50%; background: var(--rule-2); }
 .ss-step:hover { background: var(--plate-3); color: var(--ink); }
 .ss-step[aria-pressed="true"] { background: var(--mode) var(--screen); color: var(--on-mode); }
 .ss-step[aria-pressed="true"] .code { color: color-mix(in srgb, var(--on-mode) 60%, transparent); }
@@ -387,7 +389,12 @@ button:disabled { cursor: default; opacity: .38; }
 .ss-tip { position: absolute; right: calc(100% + 6px); top: 50%; transform: translate(6px, -50%); display: flex; align-items: center; gap: 8px; padding: 7px 10px; white-space: nowrap; background: var(--ink); color: var(--ground); font: 700 12px/1 var(--sans); letter-spacing: .08em; pointer-events: none; opacity: 0; transition: opacity .16s, transform .22s var(--ease-out); }
 .ss-tip .code { color: color-mix(in srgb, var(--ground) 60%, transparent); }
 .ss-step:hover .ss-tip, .ss-step:focus-visible .ss-tip { opacity: 1; transform: translate(0, -50%); }
-@media (max-height: 640px) { .ss-step > b { display: none; } .ss-step { min-height: 24px; } }
+@media (max-height: 640px) {
+  .ss-step > .code { display: none; }
+  .ss-step { min-height: 26px; }
+  .ss-group { padding: 5px 0 3px; }
+  .ss-step .dot { top: 3px; right: 3px; }
+}
 
 /* 外壳的两个通用键：黑白、隐藏界面 */
 #spine .sp-util .icon { width: 17px; height: 17px; }
@@ -578,6 +585,17 @@ html[data-theme="light"] .boot-orbit .moon { fill: color-mix(in srgb, var(--mode
 
 /* 综合地图 · 人文叠图 */
 .d-seg-wrap { border-radius: 10px; }
+.magic-panel { display:grid; gap:9px; font-size: 12px; margin:0 2px; }
+.magic-panel .magic-seg { grid-template-columns:repeat(auto-fit,minmax(54px,1fr)); border-radius:9px; }
+.magic-panel .d-note { margin:0; }
+.magic-panel .magic-winds { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:2px 5px; }
+.magic-winds button {
+ display:flex; align-items:center; text-align:left; gap:7px; min-height:30px; padding:4px 7px;
+ border:1px solid transparent; border-radius:7px; color:var(--ink-2); overflow-wrap:anywhere;
+}
+.magic-winds button::before { content:""; flex:none; width:9px; height:9px; background:var(--wind); transform:rotate(45deg); border:1px solid var(--rule-2); }
+.magic-winds button:hover, .magic-winds button[aria-pressed="true"] { border-color:var(--wind); background:var(--plate-3); color:var(--ink); }
+.magic-panel button:focus-visible { outline:2px solid var(--mode); outline-offset:-2px; }
 .d-seg-wrap button:nth-child(4n+1) { border-left: 0; }
 .d-seg-wrap button:nth-child(n+5) { border-top: 1px solid var(--rule); }
 .d-range { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 12px; color: var(--ink-2, inherit); }

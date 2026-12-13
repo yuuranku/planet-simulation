@@ -24,7 +24,7 @@
         });
         return event;
     }
-    const FSTEP = 10; // 展示用的细采样（年）：只给面板上的曲线与读数，末点正好落在“今年”
+    const FSTEP = 10; // 城市编年和面板共用的细采样（年），末点正好落在“今年”
     const SF = [0.006, 0.03, 0.07, 0.16, 0.3, 0.48, 0.56, 0.78, 1]; // 各发展阶段的城市规模（相对）
     const RF = [0.03, 0.12, 0.2, 0.3, 0.4, 0.5, 0.58, 0.74, 1]; // 各发展阶段的人口密度（相对，乡村比城市增长平缓）
     const CAUSE = { sand: '被黄沙掩埋', river: '因河流改道而荒废', war: '毁于战火', abandon: '人去城空' };
@@ -399,63 +399,84 @@
         const tierMin = t => { let m = Infinity; S.forEach(s => { if (s.tier === t && s.pop < m)
             m = s.pop; }); return m < Infinity ? m : null; };
         return {
-            cities: cities.map(c => ({ name: c.name, x: c.x, y: c.y, r: c.r, founded: c.founded, ruined: c.ruined, cause: c.cause ? CAUSE[c.cause] : null, type: c.type, tier: c.tier, fort: c.fort, lost: c.lost, ancient: c.lost ? c.ancient : -1, idx: c.k, peakPop: c.peakPop, peakYear: c.peakYear, final: c.final })),
+            cities: cities.map(c => ({ name: c.name, x: c.x, y: c.y, r: c.r, founded: c.founded, ruined: c.ruined, cause: c.cause ? CAUSE[c.cause] : null, type: c.type, tier: c.tier, ...(S[c.k]?.treeCity && {treeCity:true}), fort: c.fort, lost: c.lost, ancient: c.lost ? c.ancient : -1, idx: c.k, peakPop: c.peakPop, peakYear: c.peakYear, final: c.final })),
             pop, popStep: STEP, popN: nT, E, roads, lanes, regionPop, popF, popStepF: FSTEP, popNF: nTf, regionPopF, plagues: plagues.map(p => ({ year: p.year, x: R.cx[p.r], y: R.cy[p.r], cont: p.cont })), plagueRaw: plagues.map(p => ({ year: p.year, r: p.r, radius: p.radius, sev: p.sev, cont: p.cont })), events,
             tiers: { metropolis: tierMin('metropolis'), city: tierMin('city') }
         };
     }
-    // 人口里程碑与世界第一大城（在政权推演改完人口曲线之后统计）；同时刷新各城的鼎盛年份
-    function milestones(C) {
-        const out = [], nT = C.popN, pop = C.pop, T = j => Math.min(C.E, j * C.popStep), cities = C.cities;
-        cities.forEach((c, i) => { let mx = 0, my = 0; for (let j = 0; j < nT; j++)
-            if (pop[i * nT + j] > mx) {
-                mx = pop[i * nT + j];
-                my = T(j);
-            } c.peakPop = Math.round(mx); c.peakYear = my; });
-        const real = cities.map((c, i) => [c, i]).filter(([c]) => !c.fort);
-        const marks = [[1e5, '十万'], [5e5, '五十万'], [1e6, '百万']];
-        let lead = -1, leadSince = 0;
-        for (let j = 0; j < nT; j++) {
-            const y = T(j);
-            let b = -1, bv = 0;
-            for (const [, i] of real) {
-                const v = pop[i * nT + j];
-                if (v > bv) {
-                    bv = v;
-                    b = i;
+    // 先结算峰值，供奇观选址、教会和时间线共享。打开地图时不再改写城市。
+    function settlePeaks({ cities, popF, popNF, popStepF, E }) {
+        cities.forEach((c, i) => {
+            c.peakPop = 0;
+            c.peakYear = c.founded;
+            for (let j = 0; j < popNF; j++) {
+                const year = Math.min(E, j * popStepF), v = popF[i * popNF + j];
+                if (v > c.peakPop && cityExists(c, year)) {
+                    c.peakPop = v;
+                    c.peakYear = year;
                 }
             }
-            const at = (i, v) => { if (!j)
-                return y; const a = pop[i * nT + j - 1], b = pop[i * nT + j]; return G.HistoryDate.ceil(T(j - 1) + (y - T(j - 1)) * Math.max(0, Math.min(1, b > a ? (v - a) / (b - a) : 1))); }; // 采样之间按人口曲线插值出确切的年份
-            const cross = (i, k) => { if (!j)
-                return y; const d0 = pop[i * nT + j - 1] - pop[k * nT + j - 1], d1 = pop[i * nT + j] - pop[k * nT + j]; return G.HistoryDate.ceil(T(j - 1) + (y - T(j - 1)) * (d1 > d0 && d0 < 0 ? Math.max(0, Math.min(1, -d0 / (d1 - d0))) : 1)); };
-            for (const m of marks)
-                if (!m.done && bv >= m[0]) {
-                    m.done = true;
-                    out.push({ year: at(b, m[0]), kind: 'milestone', text: `${reference(b)}人口突破${m[1]}，是世上第一座这样的城市`, r: cities[b].r, city: b });
-                }
-            if (b >= 0 && b !== lead && bv > 2e4) {
-                if (lead >= 0 && y - leadSince < 150) {
-                    lead = b;
-                    leadSince = y;
-                    continue;
-                }
-                if (lead >= 0)
-                    out.push({ year: cross(b, lead), kind: 'leader', text: `${reference(b)}超过${reference(lead)}，成为世界第一大城（约 ${fmtPop(bv)}）`, r: cities[b].r, city: b });
-                lead = b;
-                leadSince = y;
-            }
-        }
-        // 面板上的鼎盛按细采样重算（与城市曲线一致）；上面的编年史仍按推演用的粗采样，同一颗星球的大事不变
-        if (C.popF) {
-            const n = C.popNF, F = C.popF, Tf = j => Math.min(C.E, j * C.popStepF);
-            cities.forEach((c, i) => { let mx = 0, my = 0; for (let j = 0; j < n; j++)
-                if (F[i * n + j] > mx) {
-                    mx = F[i * n + j];
-                    my = Tf(j);
-                } c.peakPop = Math.round(mx); c.peakYear = my; });
-        }
-        return out;
+        });
     }
-    G.HistoryCities = { cityExists, roadRecord, reference, resolveEvent, run, milestones, shipping };
+    // 以最终人口账本的十年采样为准。最后一个区间可能不足十年。
+    function milestones(C) {
+        const { cities, popF: pop, popNF: n, popStepF: step, E } = C;
+        const out = [], marks = [[1e5, '十万'], [5e5, '五十万'], [1e6, '百万']];
+        let lead = -1, leadSince = 0, next = 0;
+        for (let j = 0; j < n; j++) {
+            const y = Math.min(E, j * step), from = j ? (j - 1) * step : y;
+            let best = -1, max = 0;
+            for (let i = 0; i < cities.length; i++) {
+                const c = cities[i], v = pop[i * n + j];
+                if (v <= 0 || !cityExists(c, y))
+                    continue;
+                if (!c.fort && (v > max || (v === max && i === lead))) {
+                    max = v;
+                    best = i;
+                }
+            }
+            // 在本段内比较所有达到门槛的城市。期末最大的一座可能更晚才越线。
+            const crossing = (a, b) => a >= 0 ? from : from + (y - from) * (-a / (b - a));
+            while (next < marks.length && max >= marks[next][0]) {
+                const [target, label] = marks[next++];
+                let first = -1, at = Infinity;
+                for (let i = 0; i < cities.length; i++) {
+                    const c = cities[i], k = i * n + j;
+                    if (c.fort || pop[k] < target || !cityExists(c, y))
+                        continue;
+                    const t = Math.max(c.founded, j ? crossing(pop[k - 1] - target, pop[k] - target) : y);
+                    if (t < at) {
+                        first = i;
+                        at = t;
+                    }
+                }
+                out.push({ year: G.HistoryDate.ceil(at), kind: 'milestone', text: `${reference(first)}人口达到${label}，是世上第一座这样的城市`, r: cities[first].r, city: first });
+            }
+            if (max <= 2e4) {
+                lead = -1;
+                continue;
+            }
+            if (best === lead)
+                continue;
+            // 仅记长期居首后的更替。新城要越过同期所有竞争者，不能只和上届首城比。
+            if (lead >= 0 && y - leadSince >= 150) {
+                const c = cities[best], before = pop[best * n + j - 1];
+                let at = Math.max(c.founded, crossing(before - 2e4, max - 2e4));
+                for (let i = 0; i < cities.length; i++) {
+                    const rival = cities[i], k = i * n + j;
+                    if (rival.fort || !cityExists(rival, from) || pop[k - 1] <= before)
+                        continue;
+                    const caught = pop[k] <= max ? crossing(before - pop[k - 1], max - pop[k]) : y;
+                    at = Math.max(at, Math.min(caught, rival.ruined ?? y));
+                }
+                const year = G.HistoryDate.ceil(at);
+                const count = before + (max - before) * (year - from) / (y - from);
+                out.push({ year, kind: 'leader', text: `${reference(best)}成为世界第一大城（约 ${fmtPop(count)} 人）`, r: c.r, city: best });
+            }
+            lead = best;
+            leadSince = y;
+        }
+        return out.sort((a, b) => a.year - b.year);
+    }
+    G.HistoryCities = { cityExists, roadRecord, reference, resolveEvent, run, settlePeaks, milestones, shipping };
 })(typeof self !== 'undefined' ? self : this);

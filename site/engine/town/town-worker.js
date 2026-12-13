@@ -1,4 +1,6 @@
-importScripts("institution-placement.js?build=160-civic-plots", "institution-grounds.js?build=1641-courtyard-links", "bridge-water.js?build=160-city-crossings");
+importScripts("institution-placement.js?build=170-2", "institution-grounds.js?build=170-2", "bridge-water.js?build=170-2");
+importScripts("../data/wonders.js?build=170-2", "civic-prefabs.js?build=170-2");
+importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=170-2", "fort-courts.js?build=170-2", "region-biomes.js?build=170-2", "region-naturals.js?build=170-2", "region-landscape.js?build=170-2", "region-texture.js?build=170-2");
 (() => {
   // 星球推演 · 城市生成器源码/src/landscape-art.js
   var colors = {
@@ -75,7 +77,18 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   }
   function supportsTrees(site, x, y) {
     const { zone, cover } = site.landscape;
+    if(site.fine?.deep) return false;
+    if (site.fine?.realm) {
+      const soil = magicCover(site,x,y);
+      if (soil === COVER.rock || soil === COVER.barren || soil === COVER.marsh) return false;
+      if (soil === COVER.forest) return !site.snowAt(x,y);
+    }
     if (cover === "ice" || cover === "tundra") return false;
+    if (site.fine?.ancient) {
+      const a=site.fine.ancient;
+      if(site.fbil(a.ridge,x,y)>83) return false;
+      if(a.forest && site.fbil(a.forest,x,y)>150) return !site.snowAt(x,y);
+    }
     if (site.groundAt(x, y) >= site.input.climate.snowLineM - 700) return false;
     return zone !== "desert" || site.freshWaterDistance(x, y) < 385;
   }
@@ -91,7 +104,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   }
 
   // 星球推演 · 城市生成器源码/src/contract.js
-  var TOWN_ALGO = "town-1.2.29";
+  var TOWN_ALGO = "town-1.2.44";
   var BLOCK_KIND = { res: 0, market: 1, civic: 2, harbor: 3, garden: 4, ribbon: 5 };
   var ROOF = { gable: 0, hip: 1, flat: 2, dome: 3, tower: 4, shed: 5, stall: 6, ger: 7, hut: 8 };
 
@@ -441,14 +454,14 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return out;
     }
   };
-  function marching(v, n, level) {
+  function marching(v, n, level, span) {
     const segs = [];
     const at2 = (i, j) => v[j * n + i] - level;
     const ip = (x0, y0, x1, y1, a, b) => {
       const t = a / (a - b);
       return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
     };
-    for (let j = 0; j < n - 1; j++) for (let i = 0; i < n - 1; i++) {
+    for (let j = 0; j < n - 1; j++) for (let i = span ? span.start[j] : 0, end = span ? span.end[j] : n - 1; i < end; i++) {
       const a = at2(i, j), b = at2(i + 1, j), c = at2(i + 1, j + 1), d = at2(i, j + 1);
       const code = (a > 0 ? 8 : 0) | (b > 0 ? 4 : 0) | (c > 0 ? 2 : 0) | (d > 0 ? 1 : 0);
       if (code === 0 || code === 15) continue;
@@ -770,6 +783,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         bx = this.x[endN];
         by = this.y[endN];
       }
+      if (this.roadClear && !this.roadClear(ax, ay, bx, by, w / 2)) return na;
       const hits = [];
       for (const e of this.edgesNear(Math.min(ax, bx) - 1, Math.min(ay, by) - 1, Math.max(ax, bx) + 1, Math.max(ay, by) + 1)) {
         const a = this.ea[e], b = this.eb[e];
@@ -820,6 +834,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
         return ex;
       }
+      if (this.roadClear && !this.roadClear(this.x[a], this.y[a], this.x[b], this.y[b], w / 2)) return -1;
       return this.pushEdge(a, b, w, cls, bridge);
     }
     /** 新边与端点处既有边的最小夹角（弧度） */
@@ -1084,7 +1099,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const { input } = site, climate = input.climate;
     const zone = climateZone(climate), cover = covers[climate.biome] || "deciduous";
     const archipelago = input.region?.archipelago === true;
-    const oasis = zone === "desert" && cover === "desert" && nearFreshGround(site);
+    const oasis = !!input.spring || zone === "desert" && cover === "desert" && nearFreshGround(site);
     const wet = input.wetland;
     let wetLand = 0, valid = 0;
     if (wet?.length && wet.some((v) => v > 0.25)) {
@@ -1095,7 +1110,15 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         if (wet[k] >= 0.25 && site.slope[k] < 0.1) wetLand++;
       }
     }
-    return { zone, cover, archipelago, oasis, wetland: valid > 0 && wetLand / valid >= 0.24 };
+    if (input.city.refuge) return {zone:"tundra",cover:"ice",archipelago,oasis:false,wetland:false,realm:"霜魂冰原",realmShare:1};
+    const profile = { zone, cover, archipelago, oasis, wetland: valid > 0 && wetLand / valid >= 0.24 };
+    if (site.fine?.realm) {
+      profile.realm = magicGroundNames[site.fine.realm.dominant];
+      profile.realmShare = site.fine.realm.share;
+    }
+    if(input.city.deep) profile.deep=input.city.deep.terrain;
+    if(site.fine?.ancient) profile.ancient=site.input.city.treeCity ? "母树中的城镇" : site.fine.ancient.forest ? "世界树根带" : "环海岩台";
+    return profile;
   }
   function nearFreshGround(site) {
     const radius = Math.min(site.half * 0.55, Math.max(300, Math.sqrt(site.input.city.population / 0.011 / Math.PI)));
@@ -1303,9 +1326,17 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const i = fx | 0, j = fy | 0, tx = fx - i, ty = fy - j, k = j * nf + i;
       return (F[k] * (1 - tx) + F[k + 1] * tx) * (1 - ty) + (F[k + nf] * (1 - tx) + F[k + nf + 1] * tx) * ty;
     }
-    /** 精细地面高程（米） */
+    // 炉井近旁有可住的融雪台地，范围受人口、热源与地形共同限制。
+    warmth(x,y) {
+      const r=this.input.city.refuge;
+      if(!r) return 0;
+      if(this.hearth) { x-=this.hearth[0]; y-=this.hearth[1]; }
+      const radius=Math.min(this.half*.74,130+Math.sqrt(Math.min(r.capacity*r.heat,this.input.city.population*2))*5.5);
+      const d=Math.hypot((x+24*Math.sin(y/92))*.89,(y+32*Math.sin(x/80))*1.14);
+      return 1-lfStep(.5*radius,1.2*radius,d);
+    }
     snowAt(x, y) {
-      return this.hasSnow && this.groundAt(x, y) > this.input.climate.snowLineM;
+      return this.hasSnow && this.groundAt(x, y) > this.input.climate.snowLineM && this.warmth(x,y)<.16;
     }
     groundAt(x, y) {
       return this.fine ? this.fbil(this.fine.dem, x, y) : this.elevAt(x, y);
@@ -1369,6 +1400,23 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const kind = this.waterKindAt(x, y);
       return kind === 1 || kind === 2 || kind === 4;
     }
+    // 只将露出地面的板根设为禁建区。道路可跨浅埋细根，屋基必须让开整条根背。
+    rootAt(x,y) {
+      const a=this.fine?.ancient;
+      return a?.forest ? this.fbil(a.ridge,x,y) : 0;
+    }
+    rootFree(poly) {
+      if(!this.fine?.ancient?.forest)return true;
+      const [x0,y0,x1,y1]=bboxOf(poly),step=Math.min(5,this.fine.cf);
+      for(let j=poly.length-2,i=0;i<poly.length;j=i,i+=2) {
+        const dx=poly[i]-poly[j],dy=poly[i+1]-poly[j+1],n=Math.ceil(Math.hypot(dx,dy)/step)||1;
+        for(let k=0;k<n;k++)if(this.rootAt(poly[j]+dx*k/n,poly[j+1]+dy*k/n)>30)return false;
+      }
+      for(let y=y0+step;y<y1;y+=step)for(let x=x0+step;x<x1;x+=step) {
+        if(this.rootAt(x,y)>30 && pointInPoly(x,y,poly))return false;
+      }
+      return true;
+    }
     /** 线段是否全程在陆上（不含河槽），步长 step */
     segDry(ax, ay, bx, by, buffer = 0, step = 3) {
       const L = Math.hypot(bx - ax, by - ay), k = Math.max(1, Math.ceil(L / step));
@@ -1380,6 +1428,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     /** 多边形（含边上加密点）全在陆上 */
     polyDry(p, buffer = 0, step = 3) {
+      if(this.fine?.ancient?.forest && !this.rootFree(p))return false;
       const n = p.length;
       if (this.fine && this.fine.cd) {
         const cd = this.fine.cd;
@@ -1559,6 +1608,22 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
       const rd = site.riverD[k], s = site.slope[k];
       let c = 1 + p.slopeCost * (s / s0) * (s / s0);
+      if(site.fine?.deep) {
+        const d=site.fine.deep,x=site.X(k%n),y=site.Y(k/n|0);
+        c+=(forBuild ? 6.2 : 4.8)*site.fbil(d.ridge,x,y)/255;
+        if(d.sealed) c+=(forBuild ? 6 : 2)*site.fbil(d.reserve,x,y)/255;
+      }
+      if(site.fine?.ancient) {
+        const height=site.fbil(site.fine.ancient.ridge,site.X(k%n),site.Y(k/n|0))/255;
+        if(site.fine.ancient.forest) {
+          c+=height*(forBuild?24:14);
+        } else c+=height*height*(forBuild?5.1:2.7);
+      }
+      if (site.fine?.realm) {
+        const soil = magicCover(site,site.X(k % n),site.Y(k / n | 0));
+        // 选址优先选避开热缝、沼地的地块，保留沿岸交通。
+        if (soil === COVER.rock || soil === COVER.marsh) c += forBuild ? 1.4 : .65;
+      }
       if (forBuild) {
         if (s > p.maxSlope * 1.25) c += 30;
         if (rd < 0) {
@@ -1781,15 +1846,12 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const dx = x - c.x, dy = y - c.y, u = (dx * ca + dy * sa) / r, v = (-dx * sa + dy * ca) / (r * squash);
         const wob = 1 + 0.3 * nz(x / (r * 0.9) + phase, y / (r * 0.9) - phase) + 0.12 * nz(x / (r * 0.3) - phase, y / (r * 0.3) + 3.3);
         const rr = Math.hypot(u, v) / Math.max(0.35, wob);
-        if (rr < 1) {
-          const z = 0.35 + top * Math.pow(1 - rr * rr, 0.75);
-          dem[k] = Math.max(dem[k], z);
+        const profile = top * (1 - lfStep(0.12, 1, rr)) - 2.4 * lfStep(1, 1.85, rr);
+        dem[k] += Math.max(0, profile - dem[k]) * (1 - lfStep(1, 1.85, rr));
+        if (dem[k] >= 0) {
           kind[k] = 0;
           level[k] = -1e9;
           landCells++;
-        } else if (rr < 1.85) {
-          const s = (rr - 1) / 0.85, shoal = -0.25 - 1.6 * s * s;
-          dem[k] = Math.max(dem[k], shoal);
         }
       });
       if (landCells < 4) continue;
@@ -1816,8 +1878,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       stamp(x, y, r * 1.6, (kk, px, py) => {
         if (!open[kk]) return;
         const rr = Math.hypot(px - x, py - y) / (r * (1 + 0.35 * nz(px / (r * 0.7) + phase, py / (r * 0.7))));
-        if (rr < 1) dem[kk] = Math.max(dem[kk], -0.3 - 0.9 * rr * rr);
-        else if (rr < 1.6) dem[kk] = Math.max(dem[kk], -1.2 - 2.2 * (rr - 1));
+        const profile = -0.45 - 2.7 * lfStep(0.15, 1.6, rr);
+        dem[kk] += Math.max(0, profile - dem[kk]) * (1 - lfStep(0.72, 1.6, rr));
       });
       reefs.push(x, y, r);
       placed.push({ x, y, r: r * 0.6 });
@@ -2413,39 +2475,76 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   var LfLine = class {
     P;
     acc;
-    grid;
-    stamp;
-    mark = 1;
-    constructor(P2, cellSize = 60) {
+    constructor(P2) {
       this.P = P2;
       const m = P2.length / 2;
       this.acc = new Float64Array(m);
       for (let i = 1; i < m; i++) this.acc[i] = this.acc[i - 1] + Math.hypot(P2[i * 2] - P2[i * 2 - 2], P2[i * 2 + 1] - P2[i * 2 - 1]);
-      this.grid = new Grid(cellSize);
-      for (let i = 0; i < m - 1; i++) this.grid.insertBox(i, Math.min(P2[i * 2], P2[i * 2 + 2]), Math.min(P2[i * 2 + 1], P2[i * 2 + 3]), Math.max(P2[i * 2], P2[i * 2 + 2]), Math.max(P2[i * 2 + 1], P2[i * 2 + 3]));
-      this.stamp = new Int32Array(m + 1);
+      // 地形会为每个像素查询整条河。按连续河段建立包围盒树，查询半径再大也不用扫空网格。
+      const bounds = (start, end) => {
+        if (end - start <= 8) {
+          let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+          for (let i = start; i <= end; i++) {
+            const x = P2[2*i], y = P2[2*i+1];
+            left = Math.min(left, x);
+            right = Math.max(right, x);
+            top = Math.min(top, y);
+            bottom = Math.max(bottom, y);
+          }
+          return { left, top, right, bottom, start, end };
+        }
+        const mid = (start + end) >> 1;
+        const a = bounds(start, mid), b = bounds(mid, end);
+        return { left: Math.min(a.left, b.left), top: Math.min(a.top, b.top),
+          right: Math.max(a.right, b.right), bottom: Math.max(a.bottom, b.bottom), a, b };
+      };
+      this.bounds = bounds(0, m - 1);
     }
     get length() {
       return this.acc[this.acc.length - 1];
     }
     near(x, y, r) {
-      const ids = [];
-      this.mark++;
-      this.grid.query(x - r, y - r, x + r, y + r, ids, this.stamp, this.mark);
-      const P2 = this.P;
-      let best = null, bd = r;
-      for (const i of ids) {
-        const ax = P2[i * 2], ay = P2[i * 2 + 1], bx = P2[i * 2 + 2], by = P2[i * 2 + 3], dx = bx - ax, dy = by - ay, L2 = dx * dx + dy * dy;
-        let t = L2 > 0 ? ((x - ax) * dx + (y - ay) * dy) / L2 : 0;
-        t = t < 0 ? 0 : t > 1 ? 1 : t;
-        const px = ax + dx * t, py = ay + dy * t, d = Math.hypot(x - px, y - py);
-        if (d < bd) {
-          bd = d;
-          const L = Math.sqrt(L2) || 1, side = dx * (y - ay) - dy * (x - ax) >= 0 ? 1 : -1;
-          best = { d, s: this.acc[i] + t * L, i, t, tx: dx / L, ty: dy / L, side };
+      const pts = this.P;
+      let best = -1, bestT = 0, closest = r * r;
+      function distance2(box) {
+        const dx = Math.max(box.left - x, 0, x - box.right);
+        const dy = Math.max(box.top - y, 0, y - box.bottom);
+        return dx * dx + dy * dy;
+      }
+      function visit(box, distance) {
+        if (distance > closest) return;
+        if (box.a) {
+          const da = distance2(box.a), db = distance2(box.b);
+          if (da <= db) {
+            visit(box.a, da);
+            visit(box.b, db);
+          } else {
+            visit(box.b, db);
+            visit(box.a, da);
+          }
+          return;
+        }
+        for (let i = box.start; i < box.end; i++) {
+          const ax = pts[i*2], ay = pts[i*2+1];
+          const dx = pts[i*2+2] - ax, dy = pts[i*2+3] - ay;
+          const length2 = dx * dx + dy * dy;
+          const t = length2 ? Math.max(0, Math.min(1, ((x-ax)*dx + (y-ay)*dy) / length2)) : 0;
+          const ex = x - (ax + dx*t), ey = y - (ay + dy*t);
+          const d2 = ex*ex + ey*ey;
+          if (d2 < closest || (d2 === closest && i < best)) {
+            closest = d2;
+            best = i;
+            bestT = t;
+          }
         }
       }
-      return best;
+      if (r > 0) visit(this.bounds, distance2(this.bounds));
+      if (best < 0) return null;
+      const ax = pts[best*2], ay = pts[best*2+1];
+      const dx = pts[best*2+2]-ax, dy = pts[best*2+3]-ay;
+      const length = Math.sqrt(dx*dx + dy*dy) || 1;
+      return { d: Math.sqrt(closest), s: this.acc[best] + bestT * length, i: best, t: bestT,
+        tx: dx / length, ty: dy / length, side: dx * (y-ay) - dy * (x-ax) >= 0 ? 1 : -1 };
     }
     /** 里程 s 处的点与走向 */
     at(s) {
@@ -2805,11 +2904,19 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     const mean = cnt ? sum / cnt : 0;
     const reg = input.region || {};
-    let sigma = reg.sigma > 0 ? reg.sigma : Math.max(12, (hi - lo) * 1.6 + mean * 0.05);
+    let sigma = reg.sigma > 0 ? reg.sigma : Math.max(12, (cnt ? hi - lo : 0) * 1.6 + mean * 0.05);
     const wantT = want && want.terrain && want.terrain !== "auto" ? want.terrain : null;
     if (wantT === "plain" || wantT === "river") sigma = Math.min(sigma, 40);
     if (wantT === "hill") sigma = Math.max(sigma, 160);
     if (wantT === "valley" || wantT === "mountain" || wantT === "pass") sigma = Math.max(sigma, 480);
+    const special = input.city.wonderSite || input.city.workSite || input.city.naturalSite;
+    const passTown = wantT === "pass" && !input.city.fort && !special;
+    // 手选山口的窗口已经带有原始山脊高差。避免再以整幅高差叠加一座雪山。
+    if (passTown && !reg.sigma) sigma = Math.min(650, sigma);
+    if (special) {
+      const lowland = ["nat-delta", "work-qanat", "work-irrigation", "work-marsh-drain", "work-polder"].includes(special.proto);
+      sigma = Math.max(38, lowland ? Math.min(72, sigma) : sigma);
+    }
     const Lref = cellM * 4;
     const ampAt = (L) => sigma * Math.pow(L / Lref, LF_HURST);
     const rough = lfStep(70, 380, sigma);
@@ -3142,7 +3249,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const mc = simAxis.length >= 10 ? meanderChannel(simAxis, w, { belt: (u) => floorAt(u + s00) - w * 0.9, sinu, seed: hash32(seed, "meander", ri), damp: dampAt, tEnd }) : { pts: Array.from(axis), scars: [] };
       const ch = simAxis.length >= 10 ? Array.from(axis.slice(0, i0)).concat(mc.pts, Array.from(axis.slice(i1 + 2))) : mc.pts;
       const bank = 1.4 + confine * 1.6 + Math.min(2, w * 0.012);
-      rivers.push({ F, axisPts: axis, wl, w, floorAt, floorMax, bank, mouth: r.mouth, src: r, ch, mc, regAt, line: new LfLine(ch, Math.max(40, w * 1.2)) });
+      rivers.push({ F, axisPts: axis, wl, w, floorAt, floorMax, bank, mouth: r.mouth, src: r, ch, mc, regAt, line: new LfLine(ch) });
     }
     for (const rv of rivers) {
       const r = rv.src;
@@ -3388,9 +3495,23 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     if (passU) {
       const zc = pbil(Z, 0, 0);
+      // 独立关塞只需一块小鞍部。居民城市还需要沿谷方向连续的缓坡，
+      // 按建成区半径给山口留出谷底，两侧山脊仍沿原高程抬升。
+      const basin = want?.kind === "fort" || want?.kind === "pass" ? 185 : Math.max(220,builtR);
       for (const k of landK) {
-        const x = X(k % n), y = X(k / n | 0), wgt = 0.85 * Math.exp(-(x * x + y * y) / (170 * 170));
-        Z[k] = Z[k] * (1 - wgt) + (zc + (Z[k] - zc) * 0.25) * wgt;
+        const x = X(k % n), y = X(k / n | 0);
+        if (passTown) {
+          const along = (x*passU[0]+y*passU[1]) / (basin*1.45);
+          const across = (x*passU[1]-y*passU[0]) / (basin*.88);
+          const t = lfStep(.83,1.95,Math.hypot(along,across));
+          const rise = Z[k]-zc;
+          const floor = Math.max(-.035*basin,Math.min(.035*basin,rise*.075));
+          Z[k] = zc + floor + (rise-floor)*t;
+          if (t < .5) floorMask[k] = 1;
+        } else {
+          const wgt = .85 * Math.exp(-(x*x+y*y)/(170*170));
+          Z[k] = Z[k] * (1-wgt) + (zc+(Z[k]-zc)*.25)*wgt;
+        }
       }
     }
     const H = new Float32Array(N);
@@ -3413,7 +3534,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     lap("drainage");
     const creeks = [];
-    {
+    if (!input.city.deep && input.city.workSite?.proto !== "work-dam" && !["magic-ember","magic-frost"].includes(input.city.naturalSite?.proto)) {
       const pr = input.climate ? input.climate.precipMm : 760, dry3 = Math.max(0.6, Math.min(3, 760 / Math.max(120, pr))) * (pr < 300 ? 2.5 : 1);
       const threshold = (3e5 + 45e4 * (1 - rough)) * dry3 * Math.max(1, (half / 2400) ** 1.6);
       const candidates = [];
@@ -3488,11 +3609,19 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
             }
           }
         }
+        // 原生河网保留。格下生成的小溪只能在根谷中起流，避免横穿母树干心。
+        if(input.city.treeCity) {
+          const [tx,ty]=input.ancientGround.center;
+          let inside=false;
+          for(let i=0;i<out2.length;i+=3)if(Math.hypot(out2[i]-tx,out2[i+1]-ty)<900){inside=true;break;}
+          if(inside)continue;
+        }
         creeks.push({ pts: out2, end });
       }
     }
     lap("creeks");
-    const cf = Math.max(3, 2 * half / 1150), nf = Math.round(2 * half / cf) + 1, NF = nf * nf, cfx = 2 * half / (nf - 1);
+    const fineIntervals = input.city.wonderCity?.proto === "city-canal" ? 1600 : 1150;
+    const cf = Math.max(3, 2 * half / fineIntervals), nf = Math.round(2 * half / cf) + 1, NF = nf * nf, cfx = 2 * half / (nf - 1);
     const XF = (i) => -half + i * cfx;
     const dem = new Float32Array(NF), lvl = new Float32Array(NF).fill(-1e9), wkind = new Uint8Array(NF);
     const nzF = noise2(hash32(seed, "fine"));
@@ -3604,7 +3733,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const start2 = rv.src.mouthStart ? connectMouth(rv, true) : null;
       const end = rv.mouth ? connectMouth(rv, false) : null;
       const ch = start2 || end ? [...start2 ? [start2.x, start2.y] : [], ...rv.ch, ...end ? [end.x, end.y] : []] : rv.ch;
-      const line = start2 || end ? new LfLine(ch, Math.max(40, rv.w * 1.2)) : rv.line;
+      const line = start2 || end ? new LfLine(ch) : rv.line;
       const L = line.length, mc = rv.mc;
       const kPass = Math.max(4, Math.round(0.5 * Math.pow(rv.w / Math.max(5, Math.min(40, rv.w * 0.5)), 2)));
       const kap = lfCurv(ch, kPass);
@@ -3633,7 +3762,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       };
       mark(ch, reach + rv.w * 1.2, 1);
       for (const sc of mc.scars) mark(sc, rv.w, 2);
-      const scarLines = mc.scars.map((p) => new LfLine(p, Math.max(40, rv.w * 2)));
+      const scarLines = mc.scars.map((p) => new LfLine(p));
       const band = rv.floorMax * 1.4 + rv.w * 2;
       for (let j = 0; j < nf; j++) {
         const y = XF(j);
@@ -3729,8 +3858,15 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         for (let j = 1; j <= steps2; j++) {
           const t = j / steps2, x = ax + t * (bx - ax), y = ay + t * (by - ay), width = wa + t * (wb - wa);
           if (isWater(x, y)) {
-            pts.push(x, y, width);
-            length += distance4 * t;
+            // 固定真实入水口，给岸线留缺口。水面下的重叠段单独放在 creekTips。
+            let land = (j - 1) / steps2, water = t;
+            for (let q=0; q<7; q++) {
+              const mid=(land+water)*.5;
+              if (isWater(ax+mid*(bx-ax), ay+mid*(by-ay))) water=mid;
+              else land=mid;
+            }
+            pts.push(ax+water*(bx-ax),ay+water*(by-ay),wa+water*(wb-wa));
+            length += distance4 * water;
             return true;
           }
           for (const line of receivingLines) {
@@ -3785,17 +3921,17 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const dl = Math.hypot(dx, dy) || 1;
         dx /= dl;
         dy /= dl;
-        let tip = null;
-        for (let d = 2; d <= 10; d += 2) {
+        let tip = 0;
+        for (let d = 1; d <= Math.max(4,cfx,w0); d++) {
           if (!isWater(ex + dx * d, ey + dy * d)) break;
           tip = d;
         }
-        if (tip) creekTips.push(creekOut.length, ex + dx * tip, ey + dy * tip);
+        creekTips.push(creekOut.length, ex + dx * tip, ey + dy * tip);
       }
       creekOut.push(Float32Array.from(pts));
       const xy = [];
       for (let i = 0; i < pts.length; i += 3) xy.push(pts[i], pts[i + 1]);
-      receivingLines.push(new LfLine(xy, Math.max(30, cell * 2)));
+      receivingLines.push(new LfLine(xy));
     }
     const creekM = new Uint8Array(NF);
     for (const c of creekOut) for (let i = 0; i < c.length; i += 3) {
@@ -4485,6 +4621,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   };
   function chooseTradition(lib) {
     if (!lib || typeof lib !== "object") return "east";
+    const choice = lib.plan?.tradition;
+    if (Object.hasOwn(TRADITIONS, choice)) return choice;
     if (typeof lib.id === "string" && BY_ID[lib.id]) return BY_ID[lib.id];
     const s = Number(lib.style);
     if (Number.isInteger(s) && s > 0 && s < BY_STYLE.length) return BY_STYLE[s];
@@ -4754,6 +4892,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const manual = (k) => k && k !== "auto";
     const lib = input.city.lib;
     const worldCulture = chooseTradition(lib);
+    if(input.city.deep)return {axes:{culture:worldCulture,material:"stone",terrain:input.city.deep.kind==="cave"?"valley":"plain"},
+      why:{culture:lib.label,material:"就地采石并按岩层走向修筑台基",terrain:input.city.deep.terrain}};
     const W2 = TRADITIONS[worldCulture];
     const actualCulture = manual(want.culture) ? want.culture : worldCulture;
     const T = TRADITIONS[actualCulture];
@@ -4840,10 +4980,13 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     p.palette = T.palette ? T.palette.slice(0, 6) : M.palette ? M.palette.slice(0, 6) : null;
     p.fantasy = T.fantasy || null;
     p.tradition = axes.culture;
+    [p.civicCulture, p.civicMaterial] = self.TownCivicPrefabs.traditions[axes.culture];
     p.materialKey = axes.material;
     axes = p.axes;
     const k = input.key;
     p.seed = hash32(TOWN_SEED_TAG, k.worldSeed, k.gridW, k.cityIndex, k.year, variant);
+    // 建筑轮廓不因切换历史年份、镜头或缓存键而重新抽签。
+    p.architectureSeed = hash32(k.worldSeed, k.cityIndex, input.city.lib.id, variant);
     if (axes.material === "wood") {
       p.plans.detached += 0.1;
       p.plans.row *= 0.85;
@@ -4880,15 +5023,47 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     p.density = ind ? 15e3 : 11e3;
     if (axes.culture === "mideast") p.density *= 1.25;
     if (axes.material === "stone") p.density *= 1.1;
+    // 岩洞和穹室内住房集中，按人口调节小城公共用地所占的比例。
+    if(input.city.deep) p.density=deepDensity(input.city);
     const pop = input.city.population;
     p.builtArea = Math.min(Math.PI * 2800 * 2800, pop / p.density * 1e6);
-    p.builtArea = Math.max(p.builtArea, 12e4);
+    // 取景范围保留过境道路与河岸，居住街坊只按本镇人口生长。
+    // 旧都和奇观城保留原城址，治所及魔法机构各留一处公共院落的用地。
+    const c = input.city, reserve = c.wonderCity || c.formerCapital ? 12e4 :
+      c.seat || c.capital || c.magicCity ? 2e4 : 5200;
+    p.builtArea = Math.max(p.builtArea, reserve);
+    p.settlementScale = clamp(pop / 1400, 0, 1);
+    // 宅地达到取景可承载的上限后，增加住宅楼层，仍保留原来的商铺与仓储层。
+    p.extraStoreys = Math.min(8, Math.max(0, Math.round(pop * 1e6 / (p.density * p.builtArea) - 1)));
     const tierW = { site: 0.75, town: 0.9, city: 1, metropolis: 1.15 }[input.city.tier] || 1;
     p.wArterial = (axes.culture === "east" ? 12 : axes.culture === "mideast" ? 8 : 10) * tierW * (ind ? 1.4 : 1);
     p.wStreet *= ind ? 1.3 : 1;
     p.wLane *= ind ? 1.2 : 1;
     if (ind) {
       p.storeys = [p.storeys[0] + 1, p.storeys[1] + 1];
+    }
+    // 1.6.6 奇观城原生材质、屋顶色板、楼层高度与城墙墨色深度嵌入
+    const wc = input.city && input.city.wonderCity;
+    if (wc) {
+      if (wc.kind === "gleam") {
+        const isGold = /金/.test(wc.name || "") || /金/.test(wc.nick || "");
+        if (isGold) {
+          p.palette = ["#dfb44c", "#cfa036", "#ebd07a", "#c29228", "#e4c264", "#b88720"];
+          p.wonderWallInk = { base: "#d6ab48", edge: "#725216", crown: "#f2d478", rhythm: "ashlar", dash: [0.18, 0.18], wall: { stone: "#d2a642", dark: "#6b4b14", top: "#f0d072" } };
+        } else {
+          p.palette = ["#f4f1e8", "#ebe6da", "#fbf9f3", "#e2dcd0", "#f0ece1", "#ded7c8"];
+          p.wonderWallInk = { base: "#f2eee3", edge: "#989080", crown: "#fbf9f3", rhythm: "ashlar", dash: [0.18, 0.18], wall: { stone: "#ede8dc", dark: "#7a7366", top: "#faf8f2" } };
+        }
+      } else if (wc.kind === "mudtower") {
+        p.palette = ["#c99d6f", "#bc8d5e", "#d4ab7d", "#ad7e50", "#c29566", "#b58557"];
+        p.storeys = [4, 7];
+        p.coverage = Math.min(0.88, p.coverage * 1.18);
+        p.wonderWallInk = { base: "#c49664", edge: "#6b4a26", crown: "#dec094", rhythm: "course", dash: [0.18, 0.18], wall: { stone: "#bf9160", dark: "#634422", top: "#dac096" } };
+      } else if (wc.kind === "cliff") {
+        p.terraces = true;
+        p.maxSlope = Math.max(p.maxSlope, 0.50);
+        p.slopeCost = Math.min(p.slopeCost, 2.4);
+      }
     }
     return p;
   }
@@ -5015,7 +5190,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     return { add, overlaps };
   }
   function countryside(c) {
-    const { site, p, input, g, blocks, M, builtR, docks, fort, trackClear } = c;
+    const { site, p, input, g, blocks, M, builtR, docks, fort, trackClear, precincts = [] } = c;
+    const nomad = p.regime === "nomad";
     const half = site.half, axes = p.axes, cl = input.climate, seed = hash32(p.seed, "rural");
     const R = rng(seed), notes = [], nzO0 = noise2(hash32(seed, "farmOrient"));
     const { zone, cover: biomeCover, archipelago } = site.landscape;
@@ -5025,10 +5201,11 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const humidTropics = [zone, biomeCover].includes("rainforest");
     const rainwood = humidTropics || zone === "monsoon" || biomeCover === "monsoon";
     const forestBiome = rainwood ? 0.4 : zone === "boreal" || cl.biome === 4 || cl.biome === 5 ? 0.25 : 0;
-    const habitableOutlyingLand = (x, y) => !arid || site.freshWaterDistance(x, y) < 380;
+    const habitableOutlyingLand = (x, y) => !input.city.deep && (!arid || site.freshWaterDistance(x, y) < 380);
     const snowLine = cl.snowLineM, treeLine = snowLine - 700;
     const bc = Math.max(5, 2 * half / 1300), bn = Math.ceil(2 * half / bc) + 1, built = new Uint8Array(bn * bn);
     for (const b of blocks) rasterPoly(built, bn, bc, half, b.face || b.poly, 1);
+    for (const pr of precincts) rasterPoly(built, bn, bc, half, pr.ring, 1);
     for (const park of fort?.features || []) if (park.kind === "palacePark")
       rasterPoly(built, bn, bc, half, park.poly, 1);
     for (let e = 0; e < g.ea.length; e++) if (g.alive[e]) rasterLine(built, bn, bc, half, g.x[g.ea[e]], g.y[g.ea[e]], g.x[g.eb[e]], g.y[g.eb[e]], g.ew[e] / 2 + 1.5, 1);
@@ -5040,7 +5217,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       for (let i = 2; i < track.length; i += 2)
         rasterLine(built, bn, bc, half, track[i - 2], track[i - 1], track[i], track[i + 1], 2.5, 1);
     };
-    const villages = [], plotsInUse = plotOccupancy(blocks);
+    const villages = [], plotsInUse = plotOccupancy([...blocks, ...precincts.map(pr => ({ poly: pr.ring, bbox: pr.bounds }))]);
     {
       const spacing = 1050 + 500 * R(), cand = [];
       for (let e = 0; e < g.ea.length; e++) {
@@ -5051,7 +5228,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           cand.push({ x, y, ang: Math.atan2(g.y[b] - g.y[a], g.x[b] - g.x[a]), e });
         }
       }
-      const villageMax = Math.max(2, Math.round(2 * half * (2 * half) / 32e5));
+      const villageMax = Math.floor(Math.max(2, Math.round(2 * half * (2 * half) / 32e5))*p.settlementScale);
       cand.sort((A, B) => hash32(seed, "vc", Math.round(A.x), Math.round(A.y)) - hash32(seed, "vc", Math.round(B.x), Math.round(B.y)));
       for (const q of cand) {
         if (villages.length >= villageMax) break;
@@ -5060,10 +5237,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         if (villages.some((v) => Math.hypot(v.x - q.x, v.y - q.y) < spacing)) continue;
         if (site.slopeAt(q.x, q.y) > 0.09 || site.wet(q.x, q.y, 40) || site.groundAt(q.x, q.y) > treeLine - 150) continue;
         if (!habitableOutlyingLand(q.x, q.y)) continue;
-        villages.push(q);
-      }
-      for (const v of villages) {
-        const ux = Math.cos(v.ang), uy = Math.sin(v.ang), vx = -uy, vy = ux, len = 90 + 130 * R(), dep = 34 + 18 * R(), off = 6;
+        // 路肩随实际路宽退让。至少一侧有可建宅地，才占用村距和耕作半径。
+        const v = q, firstPlot = blocks.length, off = g.ew[v.e] / 2 + 1.5 + bc;
+        const ux = Math.cos(v.ang), uy = Math.sin(v.ang), vx = -uy, vy = ux, len = 90 + 130 * R(), dep = 34 + 18 * R();
         for (const sg of [1, -1]) {
           if (R() < 0.2) continue;
           const a0 = -len / 2 + (R() - 0.5) * 30, a1 = len / 2 + (R() - 0.5) * 30;
@@ -5081,13 +5257,15 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           plotsInUse.add(blocks[blocks.length - 1]);
           rasterPoly(built, bn, bc, half, pp, 1);
         }
+        if (blocks.length > firstPlot) villages.push(v);
       }
-      if (villages.length) notes.push(`\u57CE\u5916\u6CBF\u8DEF\u6709 ${villages.length} \u5904\u6751\u843D\uFF0C\u5404\u81EA\u5E26\u4E00\u5708\u83DC\u56ED\u4E0E\u7530\u5730\u3002`);
+      if (villages.length && nomad) notes.push("营地外沿路有 " + villages.length + " 处小聚落。");
+      else if (villages.length) notes.push(`\u57CE\u5916\u6CBF\u8DEF\u6709 ${villages.length} \u5904\u6751\u843D\uFF0C\u5404\u81EA\u5E26\u4E00\u5708\u83DC\u56ED\u4E0E\u7530\u5730\u3002`);
     }
     let hamlets = 0;
     {
       const tm = new Uint8Array(bn * bn);
-      for (const b of blocks) if (!b.village) rasterPoly(tm, bn, bc, half, b.face || b.poly, 1);
+      for (const b of blocks) if (!b.village || b.suburb) rasterPoly(tm, bn, bc, half, b.face || b.poly, 1);
       if (fort) for (const s2 of fort.mask) rasterLine(tm, bn, bc, half, s2[0], s2[1], s2[2], s2[3], s2[4], 1);
       let anyTown = false;
       for (let k = 0; k < tm.length; k += 7) if (tm[k]) {
@@ -5101,7 +5279,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           return i < 0 || j < 0 || i >= bn || j >= bn ? 1e9 : F[j * bn + i];
         };
         const RH = rng(hash32(seed, "hamlet")), pop = input.city.population;
-        const want = Math.max(3, Math.min(26, Math.round(2 * Math.PI * builtR / 230 * Math.min(1.3, 0.55 + Math.sqrt(pop) / 400))));
+        const want = Math.floor(p.settlementScale*Math.max(3, Math.min(26, Math.round(2 * Math.PI * builtR / 230 * Math.min(1.3, 0.55 + Math.sqrt(pop) / 400)))));
         const cand = [];
         const sp2 = Math.max(30, bc * 6);
         for (let y = -half + 200; y < half - 200; y += sp2) for (let x = -half + 200; x < half - 200; x += sp2) {
@@ -5184,7 +5362,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return d;
     };
     const townM = new Uint8Array(bn * bn);
-    for (const b of blocks) if (!b.village) rasterPoly(townM, bn, bc, half, b.face || b.poly, 1);
+    for (const b of blocks) if (!b.village || b.suburb) rasterPoly(townM, bn, bc, half, b.face || b.poly, 1);
     if (fort) for (const s2 of fort.mask) rasterLine(townM, bn, bc, half, s2[0], s2[1], s2[2], s2[3], s2[4], 1);
     const dTown = lfDist(townM, bn, bn, bc);
     const tAt = (x, y) => {
@@ -5210,12 +5388,19 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const h = Math.max(20, cc), G = (a, b) => site.groundAt(a, b);
       return Math.hypot(G(x + h, y) - G(x - h, y), G(x, y + h) - G(x, y - h)) / (2 * h);
     };
-    let nField = 0, nForest = 0;
+    let nForest = 0;
     const wildCand = [], wildScore = [];
     for (let j = 0; j < cn; j++) for (let i = 0; i < cn; i++) {
       const x = -half + i * cc, y = -half + j * cc, k = j * cn + i;
       if (site.wet(x, y, 2)) continue;
       const db = bAt(x, y);
+      if(fz?.deep){
+        if(db<4) continue;
+        const d=fz.deep, sl=slopeF(x,y), stone=site.fbil(d.ridge,x,y);
+        const fertile=d.cave && site.fbil(d.food,x,y)>111 && db<half*.56 && sl<.13;
+        cover[k]=stone>76||sl>.19 ? COVER.rock : fertile ? COVER.field : COVER.barren;
+        continue;
+      }
       if (wetland && fz && !arid && biomeCover !== "ice") {
         const distance4 = site.fbil(fz.wd, x, y);
         if (distance4 < 53 && site.bil(wetland, x, y) >= 0.3 && slopeF(x, y) < 0.065) {
@@ -5299,7 +5484,17 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       for (let q = 0; q < Math.round(ord.length * fr); q++) cover[wildCand[ord[q]]] = COVER.forest;
     }
     for (let k = 0; k < cover.length; k++) {
-      if (cover[k] === COVER.field) nField++;
+      if (fz?.realm && cover[k] && cover[k] !== COVER.strand && cover[k] !== COVER.rock) {
+        const soil = magicCover(site,(k%cn)*cc-half,Math.floor(k/cn)*cc-half);
+        if (soil) cover[k] = soil;
+      }
+      if(fz?.ancient && cover[k] && cover[k]!==COVER.strand && cover[k]!==COVER.marsh) {
+        const x=(k%cn)*cc-half,y=Math.floor(k/cn)*cc-half;
+        if(site.fbil(fz.ancient.ridge,x,y)>89) cover[k]=COVER.rock;
+        else if(fz.ancient.forest && site.fbil(fz.ancient.forest,x,y)>142 && cover[k]!==COVER.rock) cover[k]=COVER.forest;
+      }
+      if (input.city.refuge && cover[k] && cover[k] !== COVER.rock) cover[k]=COVER.barren;
+      if (nomad && (cover[k] === COVER.field || cover[k] === COVER.garden || cover[k] === COVER.terrace)) cover[k] = COVER.meadow;
       if (cover[k] === COVER.forest) nForest++;
     }
     for (let pass = 0; pass < 2; pass++) {
@@ -5320,8 +5515,13 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return i < 0 || j < 0 || i >= cn || j >= cn ? 0 : cover[j * cn + i];
     };
     let farms = 0;
+    const fp = [], foff = [], ftone = [], furrows = [], hedges = [], trees = [], wet = [];
+    if(fz?.deep) {
+      if(!nomad && fz.deep.cave) growMushroomBeds(site, seed, coverAt, bAt, rAt, half, cc, cn, cover, fp, foff, ftone);
+      return landscape();
+    }
     const hamletLinks = tracks.length;
-    {
+    if (!nomad) {
       const spF = east ? 165 : mid ? 240 : 210, fr0 = rng(hash32(seed, "farms"));
       const gi0 = Math.floor(-half / spF), gi1 = Math.ceil(half / spF);
       const okCell = (x, y) => {
@@ -5334,7 +5534,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         if (coverAt(x, y) !== COVER.field && coverAt(x, y) !== COVER.terrace) continue;
         const dt = tAt(x, y), dv = villageD(x, y);
         if (dt < 140 || dv < 200) continue;
-        const pr = 0.62 * Math.exp(-Math.max(0, Math.min(dt, dv * 1.2) - 250) / 1500);
+        const pr = p.settlementScale * 0.62 * Math.exp(-Math.max(0, Math.min(dt, dv * 1.2) - 250) / 1500);
         if ((h >>> 20) / 4096 > pr) continue;
         if (site.slopeAt(x, y) > 0.08 || site.wet(x, y, 25) || bAt(x, y) < 22) continue;
         const ae = nearestArterialAngle(g, x, y, 260), a = ae ? ae[0] : nzO0(x / 1400, y / 1400) * Math.PI;
@@ -5350,7 +5550,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
             break;
           }
         }
-        if (!clear || !site.polyDry(q, 3, 6)) continue;
+        if (!clear || !site.polyDry(q, 3, 6) || precinctOverlap(precincts, q)) continue;
         const ec = [255, 255, 255, 255];
         let front = 0;
         if (ae) {
@@ -5402,10 +5602,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
             if (cover[k] === COVER.field || cover[k] === COVER.meadow) cover[k] = COVER.garden;
           }
         }
-        notes.push(`\u7530\u91CE\u91CC\u6563\u843D\u7740 ${farms} \u6237\u519C\u5BB6\u9662\u843D\uFF0C${tracks.length - hamletLinks} \u6237\u6709\u7530\u95F4\u5C0F\u8DEF\u901A\u5230\u8DEF\u7F51\u3002`);
+        notes.push(`周边有 ${farms} 处农庄用地，其中 ${tracks.length - hamletLinks} 处通过田间小路接入路网。`);
       }
     }
-    const fp = [], foff = [], ftone = [], furrows = [], hedges = [], trees = [], wet = [];
     const S0 = east ? 150 + 60 * R() : mid ? 130 : 240 + 80 * R(), S = S0 * (arid || rainwood ? 0.41 : 0.62), jit = 0.45;
     const gx0 = Math.floor(-half / S) - 2, gx1 = Math.ceil(half / S) + 2;
     const nzS = noise2(hash32(seed, "size"));
@@ -5422,7 +5621,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const nzO = noise2(hash32(seed, "orient"));
     const isArable = (v) => v === COVER.field || v === COVER.terrace;
     const furlongs = [];
-    for (let b = gx0; b <= gx1; b++) for (let a = gx0; a <= gx1; a++) {
+    for (let b = gx0; !nomad && b <= gx1; b++) for (let a = gx0; a <= gx1; a++) {
       const [sx, sy, h, keep] = seedPt(a, b);
       if (!keep || Math.abs(sx) > half + S || Math.abs(sy) > half + S) continue;
       const E = S * 3.2;
@@ -5448,7 +5647,6 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (!tot || good / tot < 0.3) continue;
       furlongs.push({ poly, sx, sy, h, terr: terr / Math.max(1, good) > 0.5 });
     }
-    const balk = east ? 1.6 : 1.1;
     for (const F of furlongs) {
       const { poly, sx, sy, h } = F, fr = rng(h);
       let ang;
@@ -5462,90 +5660,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         ang = Math.atan2(G(sx, sy + hh) - G(sx, sy - hh), G(sx + hh, sy) - G(sx - hh, sy)) + Math.PI / 2;
       } else if (ae && fr() < 0.75) ang = ae[0] + (fr() < 0.5 ? 0 : Math.PI / 2);
       else ang = nzO(sx / 1400, sy / 1400) * Math.PI * 1.5 + (fr() < 0.3 ? Math.PI / 2 : 0);
-      const ux = Math.cos(ang), uy = Math.sin(ang), vx = -uy, vy = ux;
-      let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
-      for (let i = 0; i < poly.length; i += 2) {
-        const du = (poly[i] - sx) * ux + (poly[i + 1] - sy) * uy, dv = (poly[i] - sx) * vx + (poly[i + 1] - sy) * vy;
-        u0 = Math.min(u0, du);
-        u1 = Math.max(u1, du);
-        v0 = Math.min(v0, dv);
-        v1 = Math.max(v1, dv);
-      }
-      const shrink = [];
-      {
-        const [cx, cy] = centroidOf(poly);
-        for (let i = 0; i < poly.length; i += 2) {
-          const dx = poly[i] - cx, dy = poly[i + 1] - cy, L = Math.hypot(dx, dy) || 1, m = Math.min(L * 0.3, east ? 2.2 : 3);
-          shrink.push(poly[i] - dx / L * m, poly[i + 1] - dy / L * m);
-        }
-      }
-      const clip = area(shrink) > 0 ? shrink : rev(shrink);
-      const base = (h >>> 3) % 5, terrace = F.terr;
-      let sw, segL;
-      if (arid || rainwood) {
-        sw = 13 + 14 * fr();
-        segL = 27 + 28 * fr();
-      } else if (east) {
-        sw = terrace ? 10 + 6 * fr() : 20 + 14 * fr();
-        segL = terrace ? 1e9 : 38 + 40 * fr();
-      } else if (mid) {
-        sw = 26 + 16 * fr();
-        segL = 34 + 20 * fr();
-      } else if (enclosed) {
-        sw = 70 + 50 * fr();
-        segL = 1e9;
-      } else {
-        sw = 12 + 10 * fr();
-        segL = 1e9;
-      }
-      for (let v = v0; v < v1; v += sw) {
-        const vw = Math.min(sw, v1 - v);
-        if (vw < sw * 0.35) break;
-        for (let u = u0; u < u1; u += segL) {
-          const ue = Math.min(u1, u + segL), a0 = u + balk / 2, a1 = ue - balk / 2, b0 = v + balk / 2, b1 = v + vw - balk / 2;
-          if (a1 - a0 < 8) continue;
-          const P2 = (aa, bb2) => [sx + ux * aa + vx * bb2, sy + uy * aa + vy * bb2];
-          let rect = [...P2(a0, b0), ...P2(a1, b0), ...P2(a1, b1), ...P2(a0, b1)];
-          if (area(rect) < 0) rect = rev(rect);
-          let q = clipConvex(rect, clip);
-          if (q.length < 6 || Math.abs(area(q)) < 90) continue;
-          const okAt = (x, y) => isArable(coverAt(x, y)) && bAt(x, y) > 5 && !site.wet(x, y, 3);
-          const test = (poly2) => {
-            for (let k = 0, j = poly2.length - 2; k < poly2.length; j = k, k += 2) {
-              const x = poly2[j], y = poly2[j + 1], dx = poly2[k] - x, dy = poly2[k + 1] - y;
-              const samples = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 7));
-              for (let i = 0; i < samples; i++) if (!okAt(x + dx * i / samples, y + dy * i / samples)) return false;
-            }
-            const [mx, my] = centroidOf(poly2);
-            return okAt(mx, my);
-          };
-          let parts = [q];
-          if (!test(q)) {
-            parts = [];
-            const n2 = Math.max(2, Math.min(8, Math.round((a1 - a0) / Math.max(25, sw * 1.2))));
-            for (let s = 0; s < n2; s++) {
-              const c0 = a0 + (a1 - a0) * s / n2 + (s ? balk / 2 : 0), c1 = a0 + (a1 - a0) * (s + 1) / n2 - (s < n2 - 1 ? balk / 2 : 0);
-              let r2 = [...P2(c0, b0), ...P2(c1, b0), ...P2(c1, b1), ...P2(c0, b1)];
-              if (area(r2) < 0) r2 = rev(r2);
-              const q2 = clipConvex(r2, clip);
-              if (q2.length >= 6 && Math.abs(area(q2)) > 60 && test(q2)) parts.push(q2);
-            }
-          }
-          for (const pp of parts) {
-            foff.push(fp.length / 2);
-            fp.push(...pp);
-            const tone = terrace ? 5 : (base + (fr() < 0.55 ? 0 : 1 + (fr() * 3 | 0))) % 5;
-            ftone.push(tone);
-            if (tone % 2 === 0 || terrace) {
-              const step = terrace ? 3.5 : east ? 4.5 : mid ? 5 : 3.2, [mx, my] = centroidOf(pp);
-              for (let off = -vw / 2; off < vw / 2; off += step) {
-                const ch = chordConvex(pp, mx + vx * off, my + vy * off, ux, uy);
-                if (ch) furrows.push(...ch);
-              }
-            }
-          }
-        }
-      }
+      const okAt = (x,y) => isArable(coverAt(x,y)) && bAt(x,y)>5 && !site.wet(x,y,3);
+      subdivideFurlong(poly,sx,sy,h,fr,ang,F.terr,{east,mid,arid,rainwood,enclosed},okAt,{fp,foff,ftone,furrows});
       if (axes.culture === "west" && enclosed) {
         for (let i = 0, k = poly.length - 2; i < poly.length; k = i, i += 2) {
           if (fr() < 0.62) continue;
@@ -5580,7 +5696,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       } else if (v === COVER.meadow && !treeless && tn(jx * 0.11, jy * 0.13) > (dry3 || biomeCover === "grassland" ? 0.72 : 0.42) && bAt(jx, jy) > 8) trees.push(jx, jy, 3 + 2 * R());
       else if (v === COVER.marsh && R() < 0.5) wet.push(jx, jy, 5 + R() * 8);
     }
-    {
+    if (!nomad) {
       const gs = mid ? 9 : 7;
       for (let y = -half; y < half; y += gs) for (let x = -half; x < half; x += gs) {
         if (coverAt(x, y) !== COVER.garden) continue;
@@ -5655,23 +5771,73 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         trees.push(x, y, 2.6 + R() * 2.2);
       }
     }
-    const counts = {};
-    for (const v of cover) counts[v] = (counts[v] || 0) + 1;
-    const share = (k) => ((counts[k] || 0) / cover.length * 100).toFixed(0) + "%";
-    notes.push(`\u57CE\u5916\u7528\u5730\uFF1A\u8015\u5730 ${share(1)}\u3001\u6797\u5730 ${share(3)}\u3001\u8349\u7538\u7267\u573A ${share(2)}\u3001\u83DC\u56ED\u679C\u56ED ${share(4)}\u3001\u6E7F\u5730 ${share(5)}\u3001\u68AF\u7530 ${share(7)}\u3001\u65F1\u8352\u5730 ${share(8)}\u3001\u6D77\u6EE8\u6EE9\u5730 ${share(9)}\u3002`);
-    return {
-      fields: { pts: Float32Array.from(fp), off: Uint32Array.from(foff), tone: Uint8Array.from(ftone) },
-      farms,
-      farmTracks: tracks,
-      hamlets,
-      furrows: Float32Array.from(furrows),
-      hedges,
-      trees,
-      wet,
-      notes,
-      villages: villages.length,
-      cover: { n: cn, c: cc, v: cover }
-    };
+    return landscape();
+    function landscape(){
+      const counts = {};
+      for (const v of cover) counts[v] = (counts[v] || 0) + 1;
+      const share = (k) => ((counts[k] || 0) / cover.length * 100).toFixed(0) + "%";
+      if (nomad) notes.push("营地周围的草甸约占图内面积的 " + share(COVER.meadow) + "，水草丰茂处用来放牧。");
+      else if(fz?.deep) notes.push(fz.deep.cave ?
+        "沿渗水缓坡经营 "+ftone.length+" 畦菌床，岩脊占 "+share(6)+"。" :
+        "海床沿水流分布着天然藻丛和礁群，礁台占 "+share(6)+"。");
+      else notes.push(`\u57CE\u5916\u7528\u5730\uFF1A\u8015\u5730 ${share(1)}\u3001\u6797\u5730 ${share(3)}\u3001\u8349\u7538\u7267\u573A ${share(2)}\u3001\u83DC\u56ED\u679C\u56ED ${share(4)}\u3001\u6E7F\u5730 ${share(5)}\u3001\u68AF\u7530 ${share(7)}\u3001\u65F1\u8352\u5730 ${share(8)}\u3001\u6D77\u6EE8\u6EE9\u5730 ${share(9)}\u3002`);
+      return {
+        fields: { pts: Float32Array.from(fp), off: Uint32Array.from(foff), tone: Uint8Array.from(ftone) },
+        farms,
+        farmTracks: tracks,
+        hamlets,
+        furrows: Float32Array.from(furrows),
+        hedges,
+        trees,
+        wet,
+        notes,
+        villages: villages.length,
+        cover: { n: cn, c: cc, v: cover }
+      };
+    }
+  }
+
+  // 一丛菌床沿洞壁或等高线分叉。中心线和两侧同时验地，留出道路、水岸和采收间隙。
+  function growMushroomBeds(site, seed, coverAt, bAt, rAt, half, cc, cn, cover, fp, foff, ftone) {
+    const random=rng(hash32(seed,"mushroom")), occupied=new Set(), pitch=6, stride=Math.ceil(half*2/pitch)+2;
+    const cell=(x,y)=>Math.floor((x+half)/pitch)+stride*Math.floor((y+half)/pitch);
+    const ok=(x,y)=>coverAt(x,y)===COVER.field && bAt(x,y)>7 && rAt(x,y)>8 &&
+      !occupied.has(cell(x,y)) && !site.wet(x,y,4);
+    const G=(x,y)=>site.groundAt(x,y);
+    const candidates=[];
+    for(let k=0;k<cover.length;k++) if(cover[k]===COVER.field && random()<Math.min(.65,cc*cc/4750)) candidates.push(k);
+    for(const k of candidates){
+      const x=(k%cn+random()-.5)*cc-half,y=((k/cn|0)+random()-.5)*cc-half;
+      if(!ok(x,y)) continue;
+      const dx=G(x+27,y)-G(x-27,y),dy=G(x,y+27)-G(x,y-27);
+      const a=Math.atan2(dy,dx)+Math.PI/2+(random()-.5)*.43;
+      const cs=Math.cos(a),sn=Math.sin(a), bend=(random()-.5)*.019;
+      const count=2+Math.floor(random()*2), hue=Math.floor(random()*4);
+      for(let i=0;i<count;i++){
+        const length=16+random()*37, width=6+random()*6.5, bias=(random()-.5)*22;
+        const offset=i===0?0:i===1?21:-21, rim=[], base=[], stamps=[];
+        const steps=Math.ceil(length/3);
+        for(let j=0;j<=steps;j++){
+          const q=2*j/steps-1, u=q*length+bias, v=offset+bend*u*u+1.9*Math.sin(q*3+i);
+          const w=(.85+.32*random()+.16*Math.sin(7*q+offset))*width*Math.sqrt(Math.max(.02,1-q*q));
+          const X=x+cs*u-sn*v,Y=y+sn*u+cs*v;
+          if(!ok(X,Y)||!ok(X-sn*w,Y+cs*w)||!ok(X+sn*w,Y-cs*w)){
+            if(stamps.length>=6)break;
+            rim.length=base.length=stamps.length=0;
+            continue;
+          }
+          rim.push(X-sn*w,Y+cs*w);
+          base.push(X+sn*w,Y-cs*w);
+          stamps.push([X,Y,w]);
+        }
+        if(stamps.length<6)continue;
+        foff.push(fp.length/2);
+        ftone.push((hue+i)%4);
+        fp.push(...rim);
+        for(let j=base.length-2;j>=0;j-=2)fp.push(base[j],base[j+1]);
+        for(const [X,Y,w] of stamps)for(let v=-w-1;v<=w+2;v+=3)occupied.add(cell(X-sn*v,Y+cs*v));
+      }
+    }
   }
 
   // 星球推演 · 城市生成器源码/src/government.ts
@@ -6089,7 +6255,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   }
   function vacantSeat(c, fort, blocks, g) {
     const { site, M, p, builtR } = c;
-    const range = Math.max(100, builtR * 1.12), walled = fort && fort.wall !== "open" && fort.wall !== "ring";
+    const range = Math.max(100, builtR * 1.12), walled = fort && fort.wall !== "open";
     let best;
     for (const e of g.edgesNear(M[0] - range, M[1] - range, M[0] + range, M[1] + range)) {
       if (!g.alive[e] || g.ebridge[e] || g.ecls[e] > 2) continue;
@@ -6124,7 +6290,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const role = c.CP.seat;
     if (!role) return;
     const enclosed = role === "palace" || role === "castle";
-    const walled = fort && fort.wall !== "open" && fort.wall !== "ring";
+    const walled = fort && fort.wall !== "open";
     const P2 = c.input.city.population, small = P2 < 1e4;
     const { targetArea, maxArea, imperial } = seatScale(enclosed ? role : "townhall", c.input.city.realm, P2, c.p.builtArea);
     const candidates = [];
@@ -6504,6 +6670,77 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     return best && area(best) < 0 ? reverseRing(best) : best || [];
   }
+  // 粗网格的城廓可能正好沿着河槽延伸。用精细水岸重取干地边界，只在
+  // 两岸都有足够街区、确实能架桥时合并两岸。跨河处随后再截墙、设水门。
+  function bankWallRing(poly, site, center, width, span) {
+    const fine = site.fine;
+    if (!fine) return poly;
+    const step = fine.cf, reserve = width / 2 + 5 + 2 * step;
+    const samples = resampleRing(poly, step);
+    let wet = false, creekRun = 0, nearCreek = false;
+    for (let i = 0; i < samples.length; i += 2) {
+      const x = samples[i], y = samples[i+1];
+      if (site.wet(x,y,width/2 + 2)) wet = true;
+      creekRun = fine.cd && site.fbil(fine.cd,x,y) < width/2 + 2 ? creekRun + step : 0;
+      if (creekRun > 55) nearCreek = true;
+    }
+    if (!wet && !nearCreek) return poly;
+    const [left, top, right, bottom] = bbox(poly);
+    const radius = span || nearCreek ? Math.max(12, span * .5) + reserve + 3 * step : 0;
+    const pad = Math.ceil(radius / step) + 4;
+    const x0 = left - pad * step, y0 = top - pad * step;
+    const n = Math.ceil(Math.max(right - left, bottom - top) / step) + pad * 2 + 1;
+    const mask = cityMask(poly, n, x0, y0, step);
+    for (let k = 0; k < mask.length; k++) if (mask[k]) {
+      const x = x0 + k % n * step, y = y0 + Math.floor(k/n) * step;
+      if (site.wet(x,y,reserve) || nearCreek && site.fbil(fine.cd,x,y) < reserve) mask[k] = 0;
+    }
+    // 先剔除宽度不足以容纳墙身与巡道的细岬，再闭合可跨越的河道。
+    const lane = Math.max(2 * step, width + 6);
+    const inland = lfDist(mask.map(v => 1-v), n, n, step);
+    const core = Uint8Array.from(inland, d => Number(d > lane));
+    // 河汊之间孤立的小块干地容不下街坊，不从它向两岸接墙。
+    if (radius) {
+      const minimum = Math.min(2e4, Math.abs(area(poly)) * .02) / (step*step);
+      for (let k = 0; k < core.length; k++) {
+        if (core[k] !== 1) continue;
+        const group = [k];
+        core[k] = 2;
+        for (let i = 0; i < group.length; i++) {
+          const a = group[i];
+          for (const b of [a-1,a+1,a-n,a+n]) if (core[b] === 1) {
+            group.push(b);
+            core[b] = 2;
+          }
+        }
+        if (group.length < minimum) for (const j of group) core[j] = 0;
+      }
+    }
+    const distance = lfDist(core, n, n, step);
+    const land = distance.map(d => Number(d <= lane));
+    if (radius) {
+      const outside = distance.map(d => Number(d > lane + radius));
+      const inside = lfDist(outside, n, n, step);
+      for (let k = 0; k < land.length; k++) if (!land[k] && inside[k] > radius) {
+        const x = x0 + k % n * step, y = y0 + Math.floor(k/n) * step;
+        if (span && site.riverDist(x,y) < reserve + 2 * step ||
+            nearCreek && site.fbil(fine.cd,x,y) < reserve + 2 * step) land[k] = 1;
+      }
+    }
+    let best = null, score = 0;
+    for (const line of marching(blur(blur(land,n),n), n, .5)) {
+      if (line.length < 8) continue;
+      const q = douglas(line, 1.2).slice(0,-2).map((v,i) => (i%2 ? y0 : x0) + v * step);
+      const size = Math.abs(area(q));
+      if (size <= score || !isSimple(q) || !pointInPoly(center[0], center[1], q) && size < Math.abs(area(poly)) * .6) continue;
+      best = q;
+      score = size;
+    }
+    if (!best || score < Math.abs(area(poly)) * .35) return poly;
+    const routed = ringOrient(best);
+    routed.corners = douglas(closeRing(routed), Math.max(step * 3, Math.sqrt(score) * .018)).slice(0,-2);
+    return routed;
+  }
   function reverseRing(poly) {
     const result = [];
     for (let i = poly.length - 2; i >= 0; i -= 2) result.push(poly[i], poly[i + 1]);
@@ -6734,7 +6971,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     };
     const left = Math.min(...[-46, 0, 46].map((u) => shoulder(u, -1)));
     const right = Math.min(...[-46, 0, 46].map((u) => shoulder(u, 1)));
-    const type = Math.max(left, right) >= 48 && Math.min(left, right) < Math.max(left, right) * 0.49 ? "flank" : Math.min(left, right) >= 67 ? "stepped" : "strait";
+    const type = p.routeGate ? "strait" : Math.max(left, right) >= 48 && Math.min(left, right) < Math.max(left, right) * 0.49 ? "flank" : Math.min(left, right) >= 67 ? "stepped" : "strait";
     const halfLength = Math.max(35, targetRadius * (type === "flank" ? 0.48 : 0.55));
     const sample = [-halfLength, -halfLength / 2, 0, halfLength / 2, halfLength];
     const heights = sample.map((u) => site.groundAt(...W2(u, routeV(u))));
@@ -6756,7 +6993,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return null;
     };
     for (const factor of [1, 0.82, 0.64]) {
-      const a = halfLength * factor, b = Math.sqrt(p.builtArea) * 0.34 * factor;
+      const a = halfLength * factor, b = Math.sqrt(p.builtArea) * (p.routeGate ? .42 : .36) * factor;
       let leftBank, rightBank, gates, street;
       if (type === "flank") {
         const side = right > left ? 1 : -1, front = routeV(0) + side * Math.max(22, p.wStreet * 2.3);
@@ -6796,7 +7033,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         gates,
         street,
         drive: drive.inner,
-        wings: type === "flank" ? [] : [[leftBank[type === "stepped" ? 1 : 2], -uy, ux, -1], [rightBank[2], -uy, ux, 1]],
+        compact: type !== "flank" && (p.capacity < 1250 || Math.min(left, right, b) < 41),
+        wings: type === "flank" || p.routeGate ? [] : [[leftBank[type === "stepped" ? 1 : 2], -uy, ux, -1], [rightBank[2], -uy, ux, 1]],
         frame: { cx: x, cy: y, ux, uy, a, b }
       };
     }
@@ -6816,8 +7054,10 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         nd = g.addSegment(nd, ...b, w, cls, false, 1.6);
       }
     };
-    append([...road, road[0], road[1]], width, 1);
+    // 两道门之间太窄时只留过境街，街边直接分院，避免环路占完谷底。
+    if (!plan2.compact) append([...road, road[0], road[1]], width, 1);
     append(plan2.street.flat(), p.wArterial, 0);
+    if (plan2.compact) return;
     const { cx, cy, ux, uy, a } = plan2.frame;
     const crossCount = Math.min(4, Math.floor(a / 52));
     if (p.capacity >= 1200 && crossCount > 0) {
@@ -6860,6 +7100,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       for (const depth of [14, 18, 22, 26, 32, 40]) {
         const a = x + nx * depth, b = y + ny * depth;
         const front = clipHalf(p, a, b, -nx, -ny), back = clipHalf(p, a, b, nx, ny);
+        // 一条分界线应只交两次，每个交点在前后两块地各出现一次。
+        // 横穿院落凹口会分出孤块，单环裁剪会把它们跨过邻院连起来。
+        if (front.length + back.length !== p.length + 8) continue;
         const frontArea = area(front), backArea = area(back);
         if (frontArea < minArea || frontArea > maxArea || backArea < 260 || Math.abs(frontArea + backArea - block.area) > 0.1 || !isSimple(front) || !isSimple(back) || !site.polyDry(front, 0.3, 4)) continue;
         const score = frontArea - Math.abs(w - depth) * 3;
@@ -6905,7 +7148,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     return wetLength > 0 && wetLength <= maxSpan ? { a, b, x: hit.x, y: hit.y, w: wetLength } : null;
   }
   function landingAccess(fort, ax, ay, bx, by) {
-    if (!fort || fort.wall === "open" || fort.wall === "ring") return true;
+    if (!fort || fort.wall === "open") return true;
     const dx = bx - ax, dy = by - ay, length = Math.hypot(dx, dy);
     for (const gate of fort.gates) {
       if (!gate.depart) continue;
@@ -6929,7 +7172,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     return found;
   }
-  function installLandingGate(fort, gate) {
+  function installSideGate(fort, gate) {
     fort.gates.push(gate);
     fort.features.push({ kind: "gatehouse", x: gate.x, y: gate.y, s: fort.wallW * 1.6, main: false, ang: Math.atan2(gate.oy, gate.ox) });
   }
@@ -7205,7 +7448,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   // 星球推演 · 城市生成器源码/src/fortify.js
   var CITY_KIND_LABEL = { town: "\u5E02\u9547", seat: "\u6CBB\u6240", capital: "\u90FD\u57CE", port: "\u6E2F\u57CE", fort: "\u5821\u5792", pass: "\u5173\u9698" };
   var CITY_PLAN_LABEL = { axial: "\u4E2D\u8F74\u65B9\u57CE", grid: "\u65B9\u683C", organic: "\u4F9D\u5730\u5F62", radial: "\u73AF\u5F62\u653E\u5C04", maze: "\u9662\u843D\u5DF7\u57CE" };
-  var WALL_LABEL = { rect: "\u65B9\u57CE", follow: "\u987A\u5730\u5F62\u57CE\u5899", round: "\u5706\u57CE", bastion: "\u68F1\u5821", ring: "\u62C6\u57CE\u4E3A\u73AF\u8DEF", none: "\u4E0D\u7B51\u57CE" };
+  var WALL_LABEL = { rect: "\u65B9\u57CE", follow: "\u987A\u5730\u5F62\u57CE\u5899", round: "\u5706\u57CE", bastion: "\u68F1\u5821", none: "\u4E0D\u7B51\u57CE" };
   function resolveCity(input, want, axes, p, site, R) {
     const c = input.city, L = (!want.culture || want.culture === "auto") && c.lib && c.lib.plan || {}, notes = [];
     const pick = (v, d) => v && v !== "auto" ? v : d;
@@ -7219,6 +7462,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     let kind = want.kind && want.kind !== "auto" ? want.kind : null;
     if (!kind) {
       if (c.capital) kind = "capital";
+      else if (c.refuge && !c.fort) kind = "town";
+      else if (c.ancientPort && hasSea) kind = "port";
+      else if (c.fort?.siteType === "route-gate" || c.fort?.siteType === "mountain-pass") kind = "pass";
       else if (c.type === "fort") kind = "fort";
       else if (axes.terrain === "pass" || c.type === "pass") kind = axes.terrain === "plain" || axes.terrain === "river" || axes.terrain === "estuary" ? "fort" : "pass";
       else if (c.tier === "site") kind = "fort";
@@ -7252,16 +7498,15 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       defWall = h < pRect ? "rect" : h < pRect + pRound ? "round" : "follow";
     }
     let wall = pick(L.wall, defWall);
-    const wallFrom = +L.wallFrom > 0 ? +L.wallFrom : cul === "east" ? 1500 : cul === "west" ? 1200 : 2e3;
-    if (kind === "town" && c.population < wallFrom && wall !== "none") {
+    const medieval = c.era === "medieval";
+    const wallFrom = medieval && !L.custom ? 1000 : +L.wallFrom > 0 ? +L.wallFrom : cul === "east" ? 1500 : cul === "west" ? 1200 : 2e3;
+    const smallTown = kind === "town" && c.tier === "town";
+    if (medieval && wall === "none" && !L.custom) wall = defWall;
+    if (smallTown && c.population < wallFrom && wall !== "none") {
       wall = "none";
       notes.push(`\u4EBA\u53E3 ${c.population} \u4F4E\u4E8E\u7B51\u57CE\u95E8\u69DB ${wallFrom}\uFF1A\u4E0D\u7B51\u57CE\u5899\u3002`);
     }
     if ((kind === "fort" || kind === "pass") && wall === "none") wall = defWall === "round" ? "follow" : defWall;
-    if (wall !== "none" && c.era === "industrial") {
-      wall = "ring";
-      notes.push("\u5DE5\u4E1A\u65F6\u4EE3\uFF1A\u65E7\u57CE\u5899\u62C6\u6210\u73AF\u57CE\u5927\u8857\u3002");
-    }
     if (wall === "follow" && !L.wall && cul === "west" && c.population > 4e4 && R() < 0.5) wall = "bastion";
     let hasLake = false;
     if (site.fine) {
@@ -7273,7 +7518,6 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const portCity = /port/.test(c.type || "") && (hasSea || hasLake);
     if (portCity && kind !== "capital" && kind !== "pass" && kind !== "fort" && (wall === "rect" || wall === "round")) {
       wall = "follow";
-      notes.push("\u6E2F\u57CE\uFF1A\u57CE\u5899\u987A\u5CB8\u7EBF\u800C\u7B51\uFF0C\u7801\u5934\u5C31\u5728\u57CE\u6839\u4E0B\u3002");
     }
     let moat = L.moat && L.moat !== "auto" ? L.moat : null;
     if (moat === "ditch") moat = "none";
@@ -7292,7 +7536,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (moat === "none") notes.push(wetSrc ? "\u57CE\u5899\u5916\u672A\u6316\u62A4\u57CE\u6CB3\u3002" : "\u57CE\u5740\u7F3A\u6C34\uFF1A\u57CE\u5899\u5916\u4E0D\u6316\u62A4\u57CE\u6CB3\u3002");
     }
     if (kind === "pass") moat = "none";
-    const gates = pick(L.gates, kind === "pass" ? "2" : cul === "east" && kind !== "capital" && R() < 0.3 ? "3" : grade === 3 ? "many" : "4");
+    let gates = pick(L.gates, kind === "pass" ? "2" : cul === "east" && kind !== "capital" && R() < 0.3 ? "3" : grade === 3 ? "many" : "4");
     const localCore = pick(L.core, cul === "east" ? "yamen" : cul === "mideast" ? "mosque" : kind === "fort" ? "castle" : "cathedral");
     const ceremonialCore = localCore === "palace" || localCore === "townhall" && governmentCore !== "townhall";
     const core = seat || (ceremonialCore ? cul === "east" ? "yamen" : cul === "mideast" ? "mosque" : "cathedral" : localCore);
@@ -7307,8 +7551,6 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const regime = kind === "fort" || kind === "pass" ? null : gov === "nomad" || form === "nomadic" ? "nomad" : form === "primitive" ? "primitive" : gov === "tribal" || form === "tribal" || form === "chiefdom" ? "tribal" : gov === "city" || form === "cityRepublic" || form === "league" ? "cityState" : null;
     const manualPlan = want.plan && want.plan !== "auto";
     if (regime === "nomad") {
-      wall = "none";
-      moat = "none";
       if (!manualPlan) plan2 = "radial";
       notes.push("\u6E38\u7267\u653F\u6743\uFF1A\u4E0D\u7B51\u57CE\u90ED\uFF0C\u6BE1\u5E10\u6309\u90E8\u4F17\u56F4\u7ED5\u6C57\u5EF7\u800C\u5C45\uFF08\u65A1\u8033\u6735\uFF09\uFF0C\u5E10\u95E8\u671D\u5357\uFF0C\u5E10\u5916\u662F\u7F8A\u5708\u4E0E\u9A6C\u6869\u3002");
     } else if (regime === "primitive") {
@@ -7319,20 +7561,86 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     } else if (regime === "tribal") {
       moat = "none";
       if (!manualPlan) plan2 = "organic";
-      wall = c.population >= 5e3 && wall !== "none" ? "follow" : "none";
+      wall = (medieval || c.population >= 5e3) && wall !== "none" ? "follow" : "none";
       notes.push(wall === "none" ? "\u90E8\u843D\u8054\u76DF\uFF1A\u9152\u957F\u5385\u524D\u7559\u51FA\u96C6\u4F1A\u573A\uFF0C\u5404\u6C0F\u65CF\u7684\u957F\u5C4B\u4E0E\u5706\u5C4B\u6210\u7EC4\u6563\u5C45\uFF0C\u4E0D\u7B51\u57CE\u5899\u3002" : "\u90E8\u843D\u8054\u76DF\uFF1A\u5927\u805A\u843D\u53EA\u56F4\u4E00\u9053\u6728\u6805\u571F\u5792\uFF0C\u4E0D\u7B51\u7816\u77F3\u57CE\u5899\u3002");
     } else if (regime === "cityState") {
       if (!manualPlan && (plan2 === "axial" || plan2 === "grid")) plan2 = "organic";
       if (wall === "rect" || wall === "none") wall = "follow";
       notes.push("\u57CE\u90A6\uFF1A\u6CA1\u6709\u738B\u5BAB\uFF0C\u8BAE\u4E8B\u5385\u4E0E\u5E02\u573A\u5E7F\u573A\u5C45\u57CE\u5FC3\uFF0C\u8857\u5DF7\u987A\u5730\u5F62\u4E0E\u6C34\u5CB8\u751F\u957F\u3002");
     }
+    if (c.oasis && !manualPlan) {
+      plan2 = "organic";
+      if (wall === "rect") wall="follow";
+      notes.push(c.oasis.name+"的泉水流入两侧灌渠，街巷沿泉岸和可建地展开。");
+    } else if (c.formerCapital && !manualPlan && !c.wonderCity) {
+      plan2 = cul === "east" ? "axial" : "radial";
+      if (wall === "none") wall = "follow";
+      notes.push(c.formerCapital.history);
+    }
+    const wonder = c.wonderCity;
+    if (c.refuge && !c.fort && !wonder && !manualPlan) {
+      plan2 = c.refuge.kind==="dome" ? "radial" : "organic";
+      wall = c.refuge.kind==="monastery" ? "follow" : "round";
+      notes.push("冰原岩台上，住区与温室共用炉井，暖廊避开冰隙。");
+    } else if (c.magicCity && !wonder && !manualPlan && kind !== "pass" && kind !== "fort") {
+      const forms = {
+        tower:["radial","round"], college:["grid","rect"], cloud:["radial","none"],
+        shrine:["axial","rect"], ward:["radial","bastion"], mine:["organic","follow"],
+        port:["organic","follow"], veil:["maze","follow"]
+      };
+      [plan2, wall] = forms[c.magicCity.key];
+      notes.push(c.magicCity.kind+"依"+c.magicCity.wind+"的风势布局，沿街预留"+c.magicCity.institution+"用地。");
+    }
+    if (wonder && !manualPlan) {
+      const forms = {
+        "city-aqueduct":["grid","follow"], "city-round":["radial","round"], "city-planned":["axial","rect"], "city-temples":["radial","follow"],
+        "city-gleam":["axial","rect"], "city-mudtower":["maze","follow"], "city-floating":["radial","round"],
+        "city-cliff":["organic","follow"], "city-peak":["radial","follow"], "city-under":["maze","follow"],
+        "city-reef":["organic","none"], "city-lake":["radial","follow"]
+      };
+      if (forms[wonder.proto]) [plan2, wall] = forms[wonder.proto];
+      if (wonder.proto==="city-lake") moat="water";
+      notes.push(wonder.name+"："+wonder.nick+"的城区按其形制布置街路、街坊和公共建筑。");
+    }
+    // 开放街区沿出城路和岸线生长。独立宫墙与专门的要塞不等于外城墙。
+    const magicWalls = !manualPlan && !wonder && ["tower","ward","college","shrine"].includes(c.magicCity?.key);
+    if (c.wonderCity?.proto==="city-canal" || !magicWalls && (c.era==="industrial" || c.era==="contemporary") && kind!=="fort" && kind!=="pass") {
+      wall="none";
+      notes.push("开放城镇的街路随地形和既有道路延伸。");
+    }
+    // 小镇的防御开支和路网随人口渐变。治所保留城防，关隘、旧都和奇观城沿用专门规制。
+    const ordinary = !wonder && !c.formerCapital && !["fort","pass"].includes(kind) &&
+      !["nomad","primitive","tribal"].includes(regime);
+    const smallScale = ordinary ? clamp((10000-c.population)/8000,0,1)*(kind==="capital" ? .55 : 1) : 0;
+    if (smallScale && !L.custom) {
+      if (!manualPlan && !c.deep && !c.magicCity && (kind==="town" || kind==="port") && smallScale>.38 && regime!=="cityState") {
+        plan2="organic";
+        if (c.population < 4200 && !c.seat && !c.capital) wall="none";
+        else if(wall==="rect" || wall==="round" || wall==="bastion") wall="follow";
+      }
+      if (smallScale>.45) {
+        if (kind!=="capital") moat="none";
+        if (gates==="4" || gates==="many") gates="3";
+      }
+    }
+    if (c.magicCity?.key==="cloud" && kind!=="pass" && kind!=="fort") {
+      wall="none";
+      notes.push("外沿以悬崖为界，传送阵连通城内外，不设城墙和护城河。");
+    }
+    // 特殊城镇可改变营地的街路布局，但游牧聚落仍保持开放。
+    if (regime === "nomad") wall = "none";
+    if(wall==="none")moat="none";
     const big = kind === "capital" ? [1.15, 1.4, 1.7][grade - 1] : kind === "seat" ? 1.1 : 1;
-    const wallW = regime === "tribal" ? 2.6 : (cul === "east" ? 9 : cul === "mideast" ? 5 : 4) * big * (kind === "pass" ? 1.2 : 1);
+    const scale = Math.sqrt(Math.max(0,c.fort?.capacity ?? c.population));
+    const fortWidth = kind === "pass" ? Math.min(7.5,4.2+scale*.08)
+      : kind === "fort" ? Math.min(9,(cul==="east"?5.8:4.1)+scale*.09) : 0;
+    const wallW = fortWidth || (regime === "tribal" ? 2.6 : (cul === "east" ? 9 : cul === "mideast" ? 5 : 4) * big * (1-.29*smallScale));
     const towerSp = cul === "east" ? 85 : cul === "mideast" ? 38 : 55;
-    const planLight = plan2 === "axial" && (kind !== "capital" || grade === 1) && kind !== "pass";
+    if (portCity && wall==="follow") notes.push("港区城墙依岸线选址，保留码头通道。");
+    const planLight = plan2 === "axial" && c.magicCity?.key !== "shrine" && (kind !== "capital" || grade === 1) && kind !== "pass";
     const countryName = typeof c.country === "string" ? c.country : c.country?.name;
     const seatTitle = seat && politicalSeatTitle(seat, c.realm, grade, countryName);
-    return { kind, plan: plan2, wall, moat, gates, core, seat, seatTitle, republic: governmentCore === "townhall", suburb, orient, wallW, towerSp, notes, cross: false, planLight, portCity, grade, regime, palisade: regime === "tribal" && wall !== "none" };
+    return { kind, smallScale, plan: plan2, wall, moat, gates, core, seat, seatTitle, republic: governmentCore === "townhall", suburb, orient, wallW, towerSp, notes, cross: false, planLight, portCity, grade, regime, palisade: regime === "tribal" && wall !== "none" };
   }
   function pickStrongSite(site, CP, M, input, p) {
     if (CP.kind === "pass") {
@@ -7437,6 +7745,18 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           if (badScore >= 0.08) continue;
           const cornerGap = urban ? Math.max(0, 0.8 - Math.min(...corners) / 25) + corners.reduce((gap, c) => gap + Math.max(0, 0.8 - c / 25), 0) / 4 : 0;
           const s = cornerGap * 3 + bad / tot + pw / pt * 4 + 0.12 * Math.hypot(ox, oy) / (4 * subdivisions) + Math.abs(dr) * 0.05 + (1 - sc) * 0.6 + gapPen;
+          // 海湾不能当作一段可开水门的河道。沿四边检查，避免大城漏掉两个采样点之间的海汊。
+          if (wallWidth && pw && (!best || s < best.s)) {
+            const ring = resampleRing(rectRing({cx,cy,ux,uy,a,b}), 8);
+            let coast = false;
+            for (let i=0;i<ring.length;i+=2) {
+              if (site.wet(ring[i],ring[i+1],wallWidth/2+1) && site.riverDist(ring[i],ring[i+1]) > wallWidth) {
+                coast = true;
+                break;
+              }
+            }
+            if (coast) continue;
+          }
           if ((!best || s < best.s) && wallClearsLakes({ cx, cy, ux, uy, a, b }, site, wallWidth))
             best = { s, bad: badScore, cornerGap, cx, cy, ux, uy, a, b, th };
         }
@@ -7484,7 +7804,16 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (opt.allow && !opt.allow[k]) continue;
       cand.push(k);
     }
-    cand.sort((a, b) => dist[a] - dist[b] || a - b);
+    // 可达代价以格为单位。远离市心时加入巡行成本，避免沿一条便宜的
+    // 岸路无限拉长城廓。陡坡、宽河等不可通行的地段仍由原路径筛掉。
+    const radius = Math.sqrt(A / Math.PI);
+    const rank = k => {
+      const d = Math.hypot(site.X(k%n)-M[0],site.Y(k/n|0)-M[1]);
+      return dist[k] + Math.max(0, d - radius) ** 2 / (radius * cell);
+    };
+    const scores = new Float32Array(N);
+    for (const k of cand) scores[k] = rank(k);
+    cand.sort((a, b) => scores[a] - scores[b] || a - b);
     const mask = new Float32Array((n + 2) * (n + 2)), m = n + 2;
     let acc = 0;
     for (const k of cand) {
@@ -7498,7 +7827,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const dIn = lfDist(M8, m, m, cell), band = Math.max(220, Math.sqrt(A / Math.PI) * 0.35);
       for (let j = 3; j < n - 3; j++) for (let i = 3; i < n - 3; i++) {
         const k = j * n + i, km = (j + 1) * m + i + 1;
-        if (mask[km] > 0.5 || site.land[k] <= 0 || site.riverD[k] < 0) continue;
+        if (mask[km] > 0.5 || site.land[k] <= 0 || site.riverD[k] < 0 || !isFinite(dist[k]) ||
+            site.slope[k] > p.maxSlope * 1.2 || Math.hypot(site.X(i)-M[0],site.Y(j)-M[1]) > 1.8 * radius) continue;
         if (opt.clip && !opt.clip(site.X(i), site.Y(j))) continue;
         if (site.shoreD[k] < band && dIn[km] < band + cell && dIn[km] <= site.shoreD[k] * 1.6 + cell * 2) mask[km] = 1;
       }
@@ -7739,7 +8069,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     for (const r of circularRuns(front, 1)) if (r.len * ds < Math.min(160, Math.max(60, n * ds * 0.045)))
       for (let j = 0; j < r.len; j++) front[(r.start + j) % n] = 0;
     function viable(pts, closed, firstLevel, lastLevel, slack = 0) {
-      let low = Infinity, high = -Infinity, creekLow = Infinity, creekHigh = -Infinity, length = 0;
+      let low = Infinity, high = -Infinity, creekLow = Infinity, creekHigh = -Infinity, length = 0, alongRiver = 0;
       for (let i = 2; i < pts.length; i += 2) {
         const x = pts[i - 2], y = pts[i - 1], dx = pts[i] - x, dy = pts[i + 1] - y;
         const span = Math.hypot(dx, dy), steps2 = Math.max(1, Math.ceil(span / step));
@@ -7747,6 +8077,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         for (let j = 1; j <= steps2; j++) {
           const px = x + dx * j / steps2, py = y + dy * j / steps2;
           if (Math.max(Math.abs(px), Math.abs(py)) + width / 2 >= site.half || pointInPoly(px, py, poly)) return null;
+          // 近岸濠口可以汇入天然河，但不得沿着同一条河再挖出一条窄水带。
+          alongRiver = site.riverDist(px,py) < width / 2 + 5 ? alongRiver + span / steps2 : 0;
+          if (alongRiver > width * 3) return null;
           const z = site.groundAt(px, py);
           if (site.wet(px, py)) {
             if (closed) {
@@ -7871,7 +8204,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   }
   function splitWallAtWater(fort, site, inCreek) {
     const { line, ring, wallW } = fort, length = line.length;
-    const clearance = Math.max(1, wallW * 0.22);
+    const clearance = wallW / 2 + 1;
     const at2 = (s) => line.at((s % length + length) % length);
     const wet = (s) => {
       const [x, y] = at2(s);
@@ -7889,7 +8222,6 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (run.len * step >= Math.max(22, wallW * 3.2)) continue;
       const start = (run.start - 0.5) * step;
       if (gates.some((s) => (s - start + length) % length <= run.len * step)) continue;
-      if (!site.wet(...at2((run.start - 1) * step).slice(0, 2), clearance) || !site.wet(...at2((run.start + run.len) * step).slice(0, 2), clearance)) continue;
       for (let j = 0; j < run.len; j++) flags[(run.start + j) % n] = 1;
     }
     const cut = (i) => {
@@ -7931,7 +8263,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       });
       const [x, y] = at2((from + to) / 2), span = to - from;
       const chord = Math.hypot(banks[1][0] - banks[0][0], banks[1][1] - banks[0][1]);
-      const crossing = span <= Math.max(34, wallW * 8) && chord > span * 0.94 && (inCreek?.(x, y) || site.riverDist(x, y) < clearance);
+      const river = site.riverDist(x,y) < 0;
+      const limit = river ? Math.min(115, site.riverWidthAt(x,y) * 1.55 + clearance * 2) : Math.max(34, wallW * 4);
+      const crossing = span <= limit && chord > span * .94 && (river || inCreek?.(x,y));
       fort.features.push({ kind: crossing ? "watergate" : "shoreEnds", x, y, s: span / 2, banks });
     }
   }
@@ -7944,10 +8278,10 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return null;
     }
     const open = CP.wall === "none";
-    if (open && CP.plan !== "axial" && CP.plan !== "grid") return null;
+    if (open && (input.navigation || input.city.era==="industrial" || input.city.era==="contemporary" || CP.plan !== "axial" && CP.plan !== "grid")) return null;
     const pop = input.city.population;
     const Ain = p.builtArea * (CP.suburb === "none" ? 1 : CP.kind === "capital" ? 0.85 : 0.78);
-    const inCreek = open || CP.wall === "ring" ? null : creekWater(site, Math.max(1, CP.wallW * 0.22));
+    const inCreek = open ? null : creekWater(site, CP.wallW / 2 + 1);
     let poly = stronghold?.points || null, frame = null, wall = stronghold ? "follow" : open ? "rect" : CP.wall;
     if (stronghold) {
       CP.plan = "organic";
@@ -7982,14 +8316,27 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
     }
     if (wall === "round") {
-      poly = roundRing(site, M, Ain, R);
+      if (p.wonderCityForm === "city-round") {
+        // 古圆城内环必须完整容纳在半岛或河湾里，外郭可以越过内环继续生长。
+        const expected=Math.sqrt(Ain/Math.PI);
+        for(let r=expected;r>=expected*.28;r*=.91) {
+          const ring=[];
+          for(let i=0;i<72;i++){
+            const a=i*Math.PI/36;
+            const x=M[0]+r*Math.cos(a),y=M[1]+r*Math.sin(a);
+            if(site.wet(x,y,12)||Math.max(Math.abs(x),Math.abs(y))>half*.93){ring.length=0;break;}
+            ring.push(x,y);
+          }
+          if (ring.length) {poly=ringOrient(ring);break;}
+        }
+      } else poly = roundRing(site, M, Ain, R);
       if (!poly) wall = "follow";
     }
-    if (!poly && (wall === "follow" || wall === "bastion" || wall === "ring")) {
-      poly = followRing(site, dist, Ain, M, p, !!CP.portCity, { cross: CP.cross, smooth: wall === "ring", allow: c.allowMask, margin: CP.wallW / 2 + (CP.portCity ? 10 : 6) });
+    if (!poly && (wall === "follow" || wall === "bastion")) {
+      poly = followRing(site, dist, Ain, M, p, !!CP.portCity, { cross: CP.cross, allow: c.allowMask, margin: CP.wallW / 2 + (CP.portCity ? 10 : 6) });
       if (poly && wall === "bastion") poly = bastionRing(poly, site.cell);
     }
-    if (poly && !open && !frame && !stronghold && wall !== "ring") {
+    if (poly && !open && !frame && !stronghold) {
       const reserve = CP.wallW / 2 + 5;
       const around2 = routeWallPastLakes(poly, site, reserve, M);
       const routed = wall === "follow" ? encloseLakePockets(around2, site, reserve, p.maxSlope * 1.3) : around2;
@@ -8001,6 +8348,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
       }
     }
+    if (poly && !open && !frame && !stronghold)
+      poly = bankWallRing(poly, site, M, CP.wallW, CP.cross ? p.maxBridgeSpan : 0);
     if (!poly || open && !frame) {
       if (!open) CP.notes.push("\u672A\u80FD\u5708\u51FA\u57CE\u5899\uFF1A\u6309\u65E0\u57CE\u5899\u5904\u7406\u3002");
       CP.wall = "none";
@@ -8011,7 +8360,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const shore = wall === "rect" && !passPlan ? trimBankCorners(poly, site, CP.wallW, inCreek, p.maxSlope * 1.6) : null;
     if (shore) poly = shore.points;
     const bankCuts = shore?.cuts || [];
-    const ring = closeRing(poly), line = new LfLine(ring, 40);
+    const ring = closeRing(poly), line = new LfLine(ring);
     const fort = {
       wall,
       poly,
@@ -8104,7 +8453,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
       }
     }
-    if (wall === "ring" || wall === "open") return fort;
+    if (wall === "open") return fort;
     splitWallAtWater(fort, site, inCreek);
     if (CP.moat === "water") {
       const moat = planWetMoat(site, poly, CP.wallW, CP.kind === "capital" ? 30 : 18, 14);
@@ -8134,7 +8483,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   }
   function buildInnerWall(c, fort, g) {
     const { site, p, CP, M, input, dist } = c;
-    if (!fort || fort.frame || fort.wall === "ring" || fort.wall === "open" || CP.kind === "fort" || CP.kind === "pass") return null;
+    if (!fort || fort.frame || fort.wall === "open" || CP.kind === "fort" || CP.kind === "pass") return null;
     const pop = input.city.population, h = hash32(p.seed, "inner");
     if (!(pop >= 45e3 || pop >= 22e3 && (h & 3) !== 0 || CP.kind === "capital" && pop >= 14e3)) return null;
     const Aout = Math.abs(area(fort.poly)), frac = 0.22 + (h >>> 8 & 255) / 255 * 0.13;
@@ -8206,7 +8555,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           joinInnerWallEnd(W2, start, fort, site, inCreek, bridgeDecks, wW, reach, p.maxSlope * 1.5);
       }
       inner.runs.push(W2);
-      inner.lines.push(new LfLine(W2, 40));
+      inner.lines.push(new LfLine(W2));
       addRoad(douglas(pick(IN, idx), 2));
       addRoad(douglas(pick(OUT, idx), 2));
       fort.walls.push({ pts: Float32Array.from(W2), closed: false, w: wW, kind: "inner" });
@@ -8238,7 +8587,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         if (!r) continue;
         const x = ax + (bx - ax) * r[0], y = ay + (by - ay) * r[0];
         const crossing = { x, y, ang: Math.atan2(by - ay, bx - ax), main: g.ecls[e] === 0, passageWidth: g.ew[e] };
-        const nearby = groups.find(([first]) => Math.hypot(first.x - x, first.y - y) < 10);
+        // 门位取组内最宽道路，故任意两处交点都应能共用这一座门楼。
+        const nearby = groups.find(group => group.every(q => Math.hypot(q.x-x,q.y-y) < Math.min(10, inner.wW*2)));
         if (nearby) nearby.push(crossing);
         else groups.push([crossing]);
       }
@@ -8273,7 +8623,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   }
   function finishFort(c, fort, g) {
     const { CP, site } = c;
-    if (!fort || fort.wall === "ring" || fort.wall === "open") return;
+    if (!fort || fort.wall === "open") return;
     const ring = fort.ring;
     if (!fort.frame && !fort.stronghold) {
       for (let e = 0; e < g.ea.length; e++) {
@@ -8299,31 +8649,41 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const gateNear = (x, y, r) => fort.gates.some((gt) => Math.hypot(gt.x - x, gt.y - y) < r);
     const towerDry = (x, y) => fort.hasMainWall(x, y, CP.wallW * 1.2) && !site.wet(x, y, CP.wallW * 0.6);
     const P2 = fort.ring, sp = CP.towerSp, east = c.p.axes.culture === "east";
-    let acc = sp * 0.5;
-    for (let i = 2; i < P2.length; i += 2) {
-      const ax = P2[i - 2], ay = P2[i - 1], bx = P2[i], by = P2[i + 1], L = Math.hypot(bx - ax, by - ay);
-      const ang = Math.atan2(by - ay, bx - ax);
-      if (fort.frame && towerDry(ax, ay)) fort.towers.push(ax, ay, CP.wallW * 1.25, 1, ang);
-      for (let s = acc; s < L; s += sp) {
-        const x = ax + (bx - ax) * s / L, y = ay + (by - ay) * s / L;
-        if (gateNear(x, y, 26) || !towerDry(x, y)) continue;
-        fort.towers.push(x, y, CP.wallW * (east ? 0.95 : 1.1), east || fort.wall === "rect" ? 1 : 0, ang);
+    // Reserve the actual bends before putting intermediate towers on the curtains.
+    const addTower = (x, y, size, shape, angle, wing = false) => {
+      if (gateNear(x, y, Math.max(12, size * 2.3)) || (wing ? site.wet(x, y, size * .6) : !towerDry(x, y))) return;
+      const towers = fort.towers;
+      for (let i = 0; i < towers.length; i += 5) {
+        const separation = size + towers[i + 2] + 2;
+        if (Math.hypot(x - towers[i], y - towers[i + 1]) < separation) return;
       }
-      acc = (acc - L % sp + sp) % sp || sp;
-    }
-    for (const w of fort.wings) {
-      for (let i = 0; i < w.length; i += 2 * 4) fort.towers.push(w[i], w[i + 1], CP.wallW * 1.1, 1, 0);
-    }
+      towers.push(x, y, size, shape, angle);
+    };
     if (fort.corners) for (let i = 0; i < fort.corners.length; i += 2) {
       const q = fort.line.near(fort.corners[i], fort.corners[i + 1], 30);
       if (!q) continue;
       const LP = fort.line.P, qx = LP[q.i * 2] + (LP[q.i * 2 + 2] - LP[q.i * 2]) * q.t, qy = LP[q.i * 2 + 1] + (LP[q.i * 2 + 3] - LP[q.i * 2 + 1]) * q.t;
-      if (gateNear(qx, qy, 30) || !towerDry(qx, qy)) continue;
-      fort.towers.push(qx, qy, CP.wallW * (east ? 1.25 : 1.35), east ? 1 : 0, Math.atan2(q.ty, q.tx));
+      if (gateNear(qx, qy, fort.stronghold ? 14 : 30) || !towerDry(qx, qy)) continue;
+      addTower(qx, qy, CP.wallW * (fort.stronghold ? 1.56 : east ? 1.25 : 1.35), east ? 1 : 0, Math.atan2(q.ty, q.tx));
+    }
+    let acc = sp * 0.5;
+    for (let i = 2; i < P2.length; i += 2) {
+      const ax = P2[i - 2], ay = P2[i - 1], bx = P2[i], by = P2[i + 1], L = Math.hypot(bx - ax, by - ay);
+      const ang = Math.atan2(by - ay, bx - ax);
+      if (fort.frame) addTower(ax, ay, CP.wallW * 1.25, 1, ang);
+      for (let s = acc; s < L; s += sp) {
+        const x = ax + (bx - ax) * s / L, y = ay + (by - ay) * s / L;
+        if (gateNear(x, y, 26) || !towerDry(x, y)) continue;
+        addTower(x, y, CP.wallW * (east ? 0.95 : 1.1), east || fort.wall === "rect" ? 1 : 0, ang);
+      }
+      acc = (acc - L % sp + sp) % sp || sp;
+    }
+    for (const w of fort.wings) {
+      for (let i = 0; i < w.length; i += 2 * 4) addTower(w[i], w[i + 1], CP.wallW * 1.1, 1, 0, true);
     }
     for (const wall of fort.walls) {
       if (wall.kind !== "main" && wall.kind !== "wing") continue;
-      const line = new LfLine(wall.pts, 40);
+      const line = new LfLine(wall.pts);
       const clear = (x, y) => !gateNear(x, y, Math.max(15, wall.w * 2.2)) && !site.wet(x, y, wall.w * 0.52);
       fort.features.push(...wallStepLevels(line, wall.w, (x, y) => site.groundAt(x, y), clear));
     }
@@ -8340,9 +8700,27 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const { cx, cy, ux, uy, a, b } = F, vx = -uy, vy = ux;
     const inset = CP.wallW / 2 + 7 + p.wStreet / 2, A = a - inset, B = b - inset;
     const W2 = (u, v) => [cx + ux * u + vx * v, cy + uy * u + vy * v];
-    let added = 0;
-    const lineUV = (u0, v0, u1, v1, w, cls, minLength = 14) => {
-      let [x0, y0] = W2(u0, v0), [x1, y1] = W2(u1, v1);
+    const cityWonders = (c.input.city.wonders || []).filter(w => w.base !== "city");
+    const seatWonder = cityWonders.filter(w => wonderPlotSlot(self.DataWonders?.PROTO_BY_ID[w.proto]) === "seat")
+      .sort((a, b) => Number(b.proto === "palace-grand") - Number(a.proto === "palace-grand") || b.prestige - a.prestige)[0];
+    let districtRings = [];
+    function lineUV(u0, v0, u1, v1, w, cls, minLength = 14) {
+      const a = W2(u0, v0), b = W2(u1, v1);
+      if (!districtRings.length) return drawStreet(...a, ...b, w, cls, minLength);
+      // Stop each neighbourhood street at the surveyed boundary road of a reserved district.
+      const stops = [0, 1];
+      for (const ring of districtRings) for (let i = 0, j = ring.length - 2; i < ring.length; j = i, i += 2) {
+        const cross = segX(...a, ...b, ring[j], ring[j + 1], ring[i], ring[i + 1]);
+        if (cross && cross[0] > 0 && cross[0] < 1) stops.push(cross[0]);
+      }
+      stops.sort((a, b) => a - b);
+      const pos = t => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+      for (let i = 1; i < stops.length; i++) {
+        if (districtRings.some(r => pointInPoly(...pos((stops[i - 1] + stops[i]) / 2), r))) continue;
+        drawStreet(...pos(stops[i - 1]), ...pos(stops[i]), w, cls, minLength);
+      }
+    }
+    function drawStreet(x0, y0, x1, y1, w, cls, minLength) {
       if (fort.bankCuts.length) {
         const clipped = clipBankStreet(fort.bankCuts, x0, y0, x1, y1, CP.wallW / 2 + 7 + w / 2);
         if (!clipped) return;
@@ -8364,7 +8742,6 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
             }
           }
           previousEnd = end;
-          added++;
         } else previousEnd = -1;
         run = null;
       };
@@ -8392,27 +8769,38 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const ringUV = ringStreet ? Array.from({ length: ringStreet.length / 2 }, (_, i) => uv(ringStreet[2 * i], ringStreet[2 * i + 1])) : [[-A, -B], [A, -B], [A, B], [-A, B]];
     for (let i = 0; i < ringUV.length; i++) lineUV(...ringUV[i], ...ringUV[(i + 1) % ringUV.length], p.wStreet, 1);
     let pal = null;
-    if ((CP.seat === "palace" || CP.seat === "castle") && !CP.planLight && c.input.city.population >= 1e4) {
+    if (seatWonder || (CP.seat === "palace" || CP.seat === "castle") && !CP.planLight && c.input.city.population >= 1e4) {
       const scale = seatScale(CP.seat, c.input.city.realm, c.input.city.population, Math.min(p.builtArea, 4 * A * B));
       const imperial = scale.imperial && CP.seat === "palace";
-      const target = scale.targetArea * (imperial ? 0.74 : 1);
+      const grand = seatWonder?.proto === "palace-grand";
+      const target = seatWonder
+        ? Math.max(scale.targetArea * (grand ? 3.45 : 1.65), seatWonder.size.w * seatWonder.size.d * (grand ? 5.5 : 3.6))
+        : scale.targetArea * (imperial ? 0.74 : 1);
       for (const fraction of [1, 0.8, 0.64, 0.5]) {
-        const pa = Math.min(A * 0.4, Math.sqrt(target * fraction * 1.12) / 2);
-        const depth = Math.min(B * 0.69, target * fraction / (pa * 2));
-        for (const front of [-0.24, -0.36, -0.47]) {
+        const depthLimit = B * (seatWonder ? 0.84 : 0.69);
+        const requestedWidth = Math.sqrt(target * fraction * 1.12);
+        const width = seatWonder ? Math.max(requestedWidth, Math.min(depthLimit * 1.74, target * fraction / depthLimit)) : requestedWidth;
+        const pa = Math.min(A * (seatWonder ? 0.70 : 0.4), width / 2);
+        const depth = Math.min(depthLimit, target * fraction / (pa * 2));
+        for (const front of (seatWonder ? [-0.12, -0.22, -0.32] : [-0.24, -0.36, -0.47])) {
           const pb1 = B * front, pb0 = pb1 - depth;
           if (pb0 < -B) continue;
           const footprint2 = [...W2(-pa, pb0), ...W2(pa, pb0), ...W2(pa, pb1), ...W2(-pa, pb1)];
           if (!site.polyDry(footprint2, CP.wallW / 2, 6)) continue;
+          if (seatWonder) {
+            const bounds = bbox(footprint2);
+            if (g.edgesNear(...bounds).some(e => g.alive[e] && distPolySeg(footprint2,
+              g.x[g.ea[e]], g.y[g.ea[e]], g.x[g.eb[e]], g.y[g.eb[e]]) < g.ew[e] / 2 + 1)) continue;
+          }
           let suitable = true, lastLake = -Infinity, lakeWater = false;
-          const lake = CP.seat === "palace" && site.fine?.lakeDistance;
+          const lake = !seatWonder && CP.seat === "palace" && site.fine?.lakeDistance;
           for (let u = -pa; u <= pa && suitable; u += 18) for (let v = pb0; v <= pb1; v += 18) {
             const [x, y] = W2(u, v);
             if (site.fine?.cd && site.fbil(site.fine.cd, x, y) < 4) {
               suitable = false;
               break;
             }
-            if (!site.wet(x, y, 4) && site.slopeAt(x, y) <= p.maxSlope) continue;
+            if (!site.wet(x, y, 4) && site.slopeAt(x, y) <= p.maxSlope && (!seatWonder || !site.snowAt(x, y))) continue;
             if (!lake || site.fbil(lake, x, y) > Math.max(7, site.fine.cf) || v > pb1 - depth * 0.38) {
               suitable = false;
               break;
@@ -8424,7 +8812,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           if (!suitable || Number.isFinite(lastLake) && !lakeWater) continue;
           const courtBack = Number.isFinite(lastLake) ? lastLake + Math.max(24, site.fine.cf * 2) : null;
           if (courtBack !== null && (pb1 - courtBack < Math.max(86, depth * 0.31) || !site.segDry(...W2(-pa, courtBack), ...W2(pa, courtBack), 7, 3))) continue;
-          pal = fort.palace = { u0: -pa, u1: pa, v0: pb0, v1: pb1, role: CP.seat, courtBack };
+          pal = fort.palace = { u0: -pa, u1: pa, v0: pb0, v1: pb1, role: CP.seat, courtBack, wonderId: seatWonder?.id };
           break;
         }
         if (pal) break;
@@ -8435,74 +8823,82 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     lineUV(-A, 0, A, 0, wMain * (grid ? 1 : 0.9), 0);
     if (CP.gates !== "3" && pal) lineUV(0, pal.v0, 0, -B, wMain, 0);
     for (const gt of fort.gates) lineUV(gt.u - gt.nu * inset, gt.v - gt.nv * inset, gt.u, gt.v, wMain, 0, 1);
-    if (CP.planLight) {
-      const hh = hash32(p.seed, "light");
-      if (hh & 1) lineUV(A * (0.45 + (hh >> 3 & 7) / 40), -B, A * (0.45 + (hh >> 3 & 7) / 40), B, p.wStreet, 1);
-      if (hh & 2) lineUV(-A, B * (0.4 + (hh >> 6 & 7) / 40), A, B * (0.4 + (hh >> 6 & 7) / 40), p.wStreet, 1);
-      if (hh & 4) lineUV(-A * (0.5 + (hh >> 9 & 7) / 40), -B, -A * (0.5 + (hh >> 9 & 7) / 40), B * 0.2, p.wStreet, 1);
-      return added;
-    }
-    const su = grid ? p.blockLen * 0.85 : east ? p.blockLen * 1.55 : p.blockLen * 1.2, sv = grid ? p.blockDepth * 1.05 : east ? p.blockDepth * 1.9 : p.blockDepth * 1.3;
-    const skip = (u, v) => pal && u > pal.u0 - 4 && u < pal.u1 + 4 && v < pal.v1 + 4 && v > pal.v0 - 4;
-    for (let k = 1; k * su < A - su * 0.35; k++) for (const sg of [1, -1]) {
-      const u = k * su * sg;
-      if (pal && Math.abs(u) < pal.u1 + 4) {
-        lineUV(u, B, u, pal.v1, p.wStreet, 1);
-        lineUV(u, pal.v0, u, -B, p.wStreet, 1);
-      } else lineUV(u, B, u, -B, p.wStreet, 1);
-    }
-    for (let k = 1; k * sv < B - sv * 0.35; k++) for (const sg of [1, -1]) {
-      const v = k * sv * sg;
-      if (skip(0, v)) {
-        lineUV(-A, v, pal.u0, v, p.wStreet, 1);
-        lineUV(pal.u1, v, A, v, p.wStreet, 1);
-      } else lineUV(-A, v, A, v, p.wStreet, 1);
-    }
-    if (pal) {
+    function palaceRoads() {
+      if (!pal) return;
       lineUV(pal.u0, pal.v0, pal.u1, pal.v0, p.wStreet, 1);
       lineUV(pal.u0, pal.v0, pal.u0, pal.v1, p.wStreet, 1);
       lineUV(pal.u0, pal.v1, pal.u1, pal.v1, p.wStreet, 1);
       lineUV(pal.u1, pal.v1, pal.u1, pal.v0, p.wStreet, 1);
     }
-    if (pal?.role === "palace" && gradeK === 3) {
-      const side = Math.max(36, Math.min(155, pal.u1 * 0.36));
-      const depth = Math.max(30, Math.min(125, (pal.v1 - pal.v0) * 0.25));
-      const iu = pal.u1 + side, iv = Math.min(-14, pal.v1 + depth), north = Math.max(-B, pal.v0 - depth);
-      const outline = [...W2(-iu, north), ...W2(iu, north), ...W2(iu, iv), ...W2(-iu, iv)];
-      if (iu < A - 24 && site.polyDry(outline, CP.wallW / 2, 6)) {
-        const wImp = p.wStreet + 14;
-        for (const sg of [1, -1]) lineUV(sg * iu, north, sg * iu, iv, wImp, 1);
-        lineUV(-iu, iv, iu, iv, wImp, 1);
-        if (north > -B + 6) lineUV(-iu, north, iu, north, wImp, 1);
-        fort.imperial = { u0: -iu, u1: iu, v0: north, v1: iv, w: wImp };
-        for (let e = 0; e < g.ea.length; e++) {
-          if (!g.alive[e]) continue;
-          const ma = g.ea[e], mb = g.eb[e];
-          let on = 0;
-          for (const nd of [ma, mb]) {
-            const du = (g.x[nd] - cx) * ux + (g.y[nd] - cy) * uy, dv = (g.x[nd] - cx) * vx + (g.y[nd] - cy) * vy;
-            if (Math.abs(Math.abs(du) - iu) < 2 && dv < iv + 2 || Math.abs(dv - iv) < 2 && Math.abs(du) < iu + 2) on++;
+    if (cityWonders.length) palaceRoads();
+    function drawDistricts(precincts = []) {
+      districtRings = precincts.filter(pr => pr.mode === "urban" || pr.mode === "harbor" || pr.mode === "heritage")
+        .map(pr => pr.street || pr.ring);
+      if (CP.planLight) {
+        const hh = hash32(p.seed, "light");
+        if (hh & 1) lineUV(A * (0.45 + (hh >> 3 & 7) / 40), -B, A * (0.45 + (hh >> 3 & 7) / 40), B, p.wStreet, 1);
+        if (hh & 2) lineUV(-A, B * (0.4 + (hh >> 6 & 7) / 40), A, B * (0.4 + (hh >> 6 & 7) / 40), p.wStreet, 1);
+        if (hh & 4) lineUV(-A * (0.5 + (hh >> 9 & 7) / 40), -B, -A * (0.5 + (hh >> 9 & 7) / 40), B * 0.2, p.wStreet, 1);
+        return;
+      }
+      const su = grid ? p.blockLen * 0.85 : east ? p.blockLen * 1.55 : p.blockLen * 1.2, sv = grid ? p.blockDepth * 1.05 : east ? p.blockDepth * 1.9 : p.blockDepth * 1.3;
+      const skip = (u, v) => pal && u > pal.u0 - 4 && u < pal.u1 + 4 && v < pal.v1 + 4 && v > pal.v0 - 4;
+      for (let k = 1; k * su < A - su * 0.35; k++) for (const sg of [1, -1]) {
+        const u = k * su * sg;
+        if (pal && Math.abs(u) < pal.u1 + 4) {
+          lineUV(u, B, u, pal.v1, p.wStreet, 1);
+          lineUV(u, pal.v0, u, -B, p.wStreet, 1);
+        } else lineUV(u, B, u, -B, p.wStreet, 1);
+      }
+      for (let k = 1; k * sv < B - sv * 0.35; k++) for (const sg of [1, -1]) {
+        const v = k * sv * sg;
+        if (skip(0, v)) {
+          lineUV(-A, v, pal.u0, v, p.wStreet, 1);
+          lineUV(pal.u1, v, A, v, p.wStreet, 1);
+        } else lineUV(-A, v, A, v, p.wStreet, 1);
+      }
+      if (!cityWonders.length) palaceRoads();
+      if (pal?.role === "palace" && gradeK === 3) {
+        const side = Math.max(36, Math.min(155, pal.u1 * 0.36));
+        const depth = Math.max(30, Math.min(125, (pal.v1 - pal.v0) * 0.25));
+        const iu = pal.u1 + side, iv = Math.min(-14, pal.v1 + depth), north = Math.max(-B, pal.v0 - depth);
+        const outline = [...W2(-iu, north), ...W2(iu, north), ...W2(iu, iv), ...W2(-iu, iv)];
+        if (iu < A - 24 && site.polyDry(outline, CP.wallW / 2, 6)) {
+          const wImp = p.wStreet + 14;
+          for (const sg of [1, -1]) lineUV(sg * iu, north, sg * iu, iv, wImp, 1);
+          lineUV(-iu, iv, iu, iv, wImp, 1);
+          if (north > -B + 6) lineUV(-iu, north, iu, north, wImp, 1);
+          fort.imperial = { u0: -iu, u1: iu, v0: north, v1: iv, w: wImp };
+          for (let e = 0; e < g.ea.length; e++) {
+            if (!g.alive[e]) continue;
+            const ma = g.ea[e], mb = g.eb[e];
+            let on = 0;
+            for (const nd of [ma, mb]) {
+              const du = (g.x[nd] - cx) * ux + (g.y[nd] - cy) * uy, dv = (g.x[nd] - cx) * vx + (g.y[nd] - cy) * vy;
+              if (Math.abs(Math.abs(du) - iu) < 2 && dv < iv + 2 || Math.abs(dv - iv) < 2 && Math.abs(du) < iu + 2) on++;
+            }
+            if (on < 2) continue;
+            const mx = (g.x[ma] + g.x[mb]) / 2 - cx, my = (g.y[ma] + g.y[mb]) / 2 - cy, mu = mx * ux + my * uy, mv = mx * vx + my * vy;
+            if (Math.abs(Math.abs(mu) - iu) < 2 && mv < iv + 2 || Math.abs(mv - iv) < 2 && Math.abs(mu) < iu + 2) g.ew[e] = Math.max(g.ew[e], wImp);
           }
-          if (on < 2) continue;
-          const mx = (g.x[ma] + g.x[mb]) / 2 - cx, my = (g.y[ma] + g.y[mb]) / 2 - cy, mu = mx * ux + my * uy, mv = mx * vx + my * vy;
-          if (Math.abs(Math.abs(mu) - iu) < 2 && mv < iv + 2 || Math.abs(mv - iv) < 2 && Math.abs(mu) < iu + 2) g.ew[e] = Math.max(g.ew[e], wImp);
+        }
+      }
+      if (east && !grid) {
+        const lane = p.blockDepth * 0.72;
+        for (let v = -B + lane; v < B - lane * 0.5; v += lane) {
+          if (Math.abs(v) < 8) continue;
+          for (let k = -Math.ceil(A / su); k < Math.ceil(A / su); k++) {
+            const u0 = Math.max(-A, k * su) + 3, u1 = Math.min(A, (k + 1) * su) - 3;
+            if (u1 - u0 < 30 || skip((u0 + u1) / 2, v)) continue;
+            const onStreet = Math.abs(v % sv) < 10 || Math.abs(Math.abs(v % sv) - sv) < 10;
+            if (onStreet) continue;
+            lineUV(u0, v, u1, v, p.wLane, 2);
+          }
         }
       }
     }
-    if (east && !grid) {
-      const lane = p.blockDepth * 0.72;
-      for (let v = -B + lane; v < B - lane * 0.5; v += lane) {
-        if (Math.abs(v) < 8) continue;
-        for (let k = -Math.ceil(A / su); k < Math.ceil(A / su); k++) {
-          const u0 = Math.max(-A, k * su) + 3, u1 = Math.min(A, (k + 1) * su) - 3;
-          if (u1 - u0 < 30 || skip((u0 + u1) / 2, v)) continue;
-          const onStreet = Math.abs(v % sv) < 10 || Math.abs(Math.abs(v % sv) - sv) < 10;
-          if (onStreet) continue;
-          lineUV(u0, v, u1, v, p.wLane, 2);
-        }
-      }
-    }
-    return added;
+    if (cityWonders.length) return drawDistricts;
+    drawDistricts();
   }
   function wallRingRoad(c, fort, g) {
     const { p, CP, site } = c;
@@ -8513,7 +8909,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (run && run.length >= 4) {
         let nd = -1;
         for (let i = 2; i < run.length; i += 2) {
-          if (!site.segDry(run[i - 2], run[i - 1], run[i], run[i + 1], p.wStreet / 2 + 1, 3)) {
+          if (fort.crosses(run[i-2], run[i-1], run[i], run[i+1]) ||
+              !site.segDry(run[i - 2], run[i - 1], run[i], run[i + 1], p.wStreet / 2 + 1, 3)) {
             nd = -1;
             continue;
           }
@@ -8555,6 +8952,35 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const order = same.slice().sort((a, b) => off(a) - off(b) || a.x - b.x || a.y - b.y), k = order.indexOf(gt);
     return k === 0 ? "\u5927" + dir + "\u95E8" : k === 1 ? "\u5C0F" + dir + "\u95E8" : dir + "\u4FBF\u95E8" + (k > 2 ? "\u4E8C\u4E09\u56DB\u4E94\u516D".charAt(k - 3) : "");
   }
+  function fortCourts(c,fort,blocks,g,labels) {
+    const {p,site}=c, plots=[];
+    const clear=(q,outside)=>{
+      const [x,y]=centroidOf(q);
+      if (fort.inside(x,y)===outside || Math.max(Math.abs(x),Math.abs(y))>site.half-35) return false;
+      if (site.slopeAt(x,y)>p.maxSlope || !site.polyDry(q,2,3)) return false;
+      if (fort.mask.some(([a,b,u,v,w])=>distPolySeg(q,a,b,u,v)<w-1.6)) return false;
+      const [l,t,r,z]=bbox(q);
+      for(const e of g.edgesNear(l-15,t-15,r+15,z+15)) {
+        const a=g.ea[e],b=g.eb[e];
+        if(distPolySeg(q,g.x[a],g.y[a],g.x[b],g.y[b])<g.ew[e]/2+.9)return false;
+      }
+      return !blocks.some(b=>b.bbox[0]<r && b.bbox[2]>l && b.bbox[1]<z && b.bbox[3]>t && polysOverlap(q,b.poly,0));
+    };
+    const insert=(q,role,outside)=>{
+      const b={id:blocks.length,poly:Float32Array.from(q),edgeCls:Uint8Array.of(0,255,255,255),
+        kind:BLOCK_KIND.civic,role,fortCourt:true,area:area(q),bbox:bbox(q),density:.75,wealth:.4,
+        village:outside,suburb:outside};
+      blocks.push(b);plots.push(b);
+    };
+    self.TownFortCourts.frontage({p,site,fort,blocks,g,clear,insert});
+    const names={barracks:"营舍",yamen:"关署",caravanserai:"驿院",warehouse:"转运仓"};
+    const seen=new Set();
+    for(const b of plots) if(names[b.role] && !seen.has(b.role) && (p.capacity>=340 || b.role==="barracks")) {
+      const [x,y]=centroidOf(b.poly);
+      labels.push({text:names[b.role],x,y,kind:"landmark",role:b.role,municipal:true});
+      seen.add(b.role);
+    }
+  }
   function coreBlocks(c, fort, blocks, g) {
     if (fort?.passPlan) return fort.gates.map((gate, i) => ({
       text: gate.waterfront ? "\u7801\u5934\u4FBF\u95E8" : fort.gates.filter((g2) => !g2.waterfront).length === 1 ? "\u5173\u95E8" : i === 0 ? "\u524D\u5173\u95E8" : "\u540E\u5173\u95E8",
@@ -8580,7 +9006,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     };
     const out = [];
     let seatPlaced = false;
-    if (fort && fort.frame && (fort.palace || east && !CP.seat && CP.core === "yamen")) {
+    if (!c.wonderReplacedSeat && fort && fort.frame && (fort.palace || east && !CP.seat && CP.core === "yamen")) {
       const { cx, cy, ux, uy, a, b } = fort.frame, vx = -uy, vy = ux, W2 = (u, v) => [cx + ux * u + vx * v, cy + uy * u + vy * v];
       const resBlock = (bb) => bb.kind === BLOCK_KIND.res || bb.kind === BLOCK_KIND.market;
       const pl = fort.palace;
@@ -8761,7 +9187,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
       }
     }
-    if (!c.estate && !seatPlaced) placeSeat(c, fort, blocks, g, out);
+    if (!c.estate && !seatPlaced && !c.wonderReplacedSeat) placeSeat(c, fort, blocks, g, out);
     return out;
   }
   function input_pop(c) {
@@ -11267,20 +11693,38 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const faith = input.city.naming?.faith?.lib;
     for (const b of blocks) {
       if (b.kind !== BLOCK_KIND.civic || !b.role) continue;
+      if (b.fortCourt) {
+        const ctx={st,p,b,wallSegments:wallsNearBlock(st,b)};
+        const flat=culture==="mideast";
+        const plan=self.TownFortCourts.roadCourt(b.poly,b.role,{roof:ROOF,roofTone:wood?3:flat?12:4,
+          tile:flat?ROOF.flat:ROOF.gable,flat,subRect});
+        plan.roofs=plan.roofs.filter(r=>fits(ctx,b.poly,r.poly));
+        b.assembly=validPaths(st,plan);
+        continue;
+      }
       if (b.stronghold) {
         const ctx2 = { st, p, b, wallSegments: wallsNearBlock(st, b) };
         const clean2 = clearRoads(ctx2, { poly: Array.from(b.poly) })?.poly;
         const layout = clean2 && strongholdPlan(b, clean2, wood);
         if (layout) {
-          layout.roofs = layout.roofs.filter((r) => fits(ctx2, clean2, r.poly));
-          if (b.stronghold === "castle") {
-            const frame = instFrame(ctx2, clean2, b.front);
-            const gate = [b.gatePoint[0] - b.front[0] * b.gateDepth, b.gatePoint[1] - b.front[1] * b.gateDepth];
-            const lanes = layout.yards.filter(y => y.kind === 5).map(y => y.poly);
-            if (frame) Object.assign(layout, finishCastleWalks(gate, clean2, frame, st.site, layout.roofs,
-              layout.yards.filter(y => y.kind !== 5), layout.walls, lanes));
-            connectCastleGate(layout, b, st.skeleton.fort, null, st.site);
+          const frame=instFrame(ctx2,clean2,b.front);
+          const flat=culture==="mideast" || b.stronghold==="qasr";
+          const abandoned=input.city.fort?.status==="abandoned";
+          self.TownFortCourts.furnish(layout,b,frame,{
+            roof:ROOF,tile:flat?ROOF.flat:ROOF.gable,flat,roofTone:wood?3:flat?12:4,
+            subRect,valid:q=>fits(ctx2,clean2,q),distance:distPolySeg,
+            blocked:(a,b,gap)=>polysOverlap(a,b,gap?-gap:.01),
+            seed:hash32(p.seed,b.id,"ward")>>>0,abandoned
+          });
+          const gate=[b.gatePoint[0]-b.front[0]*b.gateDepth,b.gatePoint[1]-b.front[1]*b.gateDepth];
+          const floors=[],lanes=[];
+          for(const y of layout.yards) {
+            const [w,d]=parcelDimensions(y.poly);
+            if(y.kind!==5 || y.surface || Math.max(w,d)<Math.min(w,d)*1.65) floors.push(y);
+            else lanes.push(w>=d?y.poly:[...y.poly.slice(2),...y.poly.slice(0,2)]);
           }
+          Object.assign(layout,finishCastleWalks(gate,clean2,frame,st.site,layout.roofs,floors,layout.walls,lanes));
+          connectCastleGate(layout,b,st.skeleton.fort,null,st.site);
           b.assembly = validPaths(st, layout);
         }
         continue;
@@ -11585,7 +12029,10 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const x1 = (bx - x) * ux + (by - y) * uy, y1 = (by - y) * ux - (bx - x) * uy;
         if (Math.min(y0, y1) > half + radius + margin || Math.max(y0, y1) < -half - radius - margin) continue;
         const deck = footprint(x0, y0, x1, y1, radius + margin, half);
-        const lo = Math.max(0, deck.lo / len), hi = Math.min(1, deck.hi / len);
+        // 桥台沿道路方向退到岸上。横向仍取真实河宽，避免把沿溪路抬成桥。
+        if (deck.hi <= 0 || deck.lo >= len || deck.hi < deck.lo) continue;
+        const landing = Math.min(6, Math.max(2.5, half * .65));
+        const lo = Math.max(0, (deck.lo - landing) / len), hi = Math.min(1, (deck.hi + landing) / len);
         if (hi - lo < 1e-5) continue;
         const axis = footprint(x0, y0, x1, y1, radius, 0);
         const crosses = axis.hi >= 0 && axis.lo <= len && axis.hi >= axis.lo;
@@ -11754,13 +12201,29 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         let j = i + 1;
         while (j < hits.length && hits[j].distance - first.distance < spacing) j++;
         const group = hits.slice(i, j).filter((h) => g.alive[h.edge]);
-        if (group.length > 1 || group.some((h) => h.angle < 0.55)) arrangeCrossing(g, site, creek, group, maxSpan, clear);
+        // 岸线内有转弯或交叉口时，先把各支路汇到岸上，再用一段连续的桥面过溪。
+        const atBend = ({edge,angle}) => {
+          if (angle < .65) return true;
+          const setback = g.ew[edge] / 2 + 4;
+          return [g.ea[edge],g.eb[edge]].some(n => site.fbil(site.fine.cd,g.x[n],g.y[n]) < setback);
+        };
+        if (group.length > 1 || group.some(atBend)) arrangeCrossing(g, site, creek, group, maxSpan, clear);
         i = j;
       }
     }
   }
 
   // 星球推演 · 城市生成器源码/src/wharf-roads.ts
+  // 清理岔路、合并路口后，图中仍可能保留已无道路的原市心节点。
+  function liveMarketNode(g,node,x,y) {
+    if (g.degree(node)) return node;
+    let best=node, distance=Infinity;
+    for (let n=0;n<g.nodeCount;n++) if (g.degree(n)) {
+      const d=Math.hypot(g.x[n]-x,g.y[n]-y);
+      if (d<distance) { best=n; distance=d; }
+    }
+    return best;
+  }
   function connectedNodes(g, start) {
     const nodes = /* @__PURE__ */ new Set([start]), stack = [start];
     while (stack.length) {
@@ -11776,7 +12239,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     return nodes;
   }
-  function roadConnection(c, connected, x, y, radius) {
+  function roadConnection(c, connected, x, y, radius, width) {
     const g = c.g;
     let best = null;
     for (const e of g.edgesNear(x - radius, y - radius, x + radius, y + radius)) {
@@ -11785,7 +12248,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const t = projSeg(x, y, g.x[a], g.y[a], g.x[b], g.y[b]);
       const rx = g.x[a] + (g.x[b] - g.x[a]) * t, ry = g.y[a] + (g.y[b] - g.y[a]) * t;
       const d = Math.hypot(x - rx, y - ry);
-      if (d > radius || best && d >= best.d || !c.site.segDry(rx, ry, x, y, 0, 2) || !c.clearOfMoat(rx, ry, x, y, 2)) continue;
+      if (d > radius || best && d >= best.d || !c.site.segDry(rx, ry, x, y, width / 2, 2) || !c.clearOfMoat(rx, ry, x, y, width / 2)) continue;
       const access = landingAccess(c.fort, rx, ry, x, y);
       if (access) best = { x: rx, y: ry, d, gate: access };
     }
@@ -11796,14 +12259,17 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     let node2 = g.locate(source.x, source.y, 0.03);
     if (typeof source.gate === "object") {
       node2 = g.addSegment(node2, source.gate.x, source.gate.y, w, 2, false, 0.03);
-      installLandingGate(c.fort, source.gate);
+      installSideGate(c.fort, source.gate);
     }
     if (Math.hypot(g.x[node2] - x, g.y[node2] - y) > 0.03) node2 = g.addSegment(node2, x, y, w, 2, false, 0.03);
     g.nodeKeep[node2] = 3;
     return node2;
   }
-  function connectWharves(c, shore, normals, built, square, quayWidth) {
-    const g = c.g, width = c.p.wStreet, offset = quayWidth * 0.5 + 9;
+  function connectWharves(c, shore, normals, built, square, quayWidth, cargo) {
+    const g = c.g, width = square ? c.p.wStreet : clamp(c.p.wStreet*.74,4,5.5);
+    // 港镇腹地可能在根脊或岩坡另一侧。延长可勘察的接驳路，沿用相同的陆路净空和城门检查。
+    const feeder = c.input.city.ancientPort ? 420 : 105;
+    const offset = square ? quayWidth * 0.5 + 9 : width/2 + 3.8;
     let connected = connectedNodes(g, c.marketNode);
     const land = (i, d) => [shore[2 * i] - normals[2 * i] * d, shore[2 * i + 1] - normals[2 * i + 1] * d];
     const quays = [];
@@ -11814,20 +12280,33 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
       let end = first + 1;
       while (end < built.length && built[end]) end++;
-      if (square) {
+      // 城墙与海岸间有多个货位时共用一条短驳街，避免每座栈桥各穿一道城墙。
+      const anchors = cargo.filter(i => i > first && i < end);
+      if (square || anchors.length > 1) {
         let i = first;
         while (i < end) {
           const strip3 = [land(i, offset)];
           for (; i < end; i++) {
             const a = strip3[strip3.length - 1], b = land(i + 1, offset);
-            if (!c.site.segDry(a[0], a[1], b[0], b[1], 2, 3) || !c.clearOfMoat(a[0], a[1], b[0], b[1], width / 2) || landingAccess(c.fort, a[0], a[1], b[0], b[1]) !== true) break;
+            if (!c.site.segDry(...a,...b,width/2,3) || !c.clearOfMoat(...a,...b,width/2) || landingAccess(c.fort,...a,...b) !== true) break;
+            if (!square) {
+              const pad = width/2 + c.wallW/2 + .6;
+              if (c.fort && c.fort.wall !== "open" && (c.fort.dWall(...a, pad+2) < pad || c.fort.dWall(...b, pad+2) < pad)) break;
+              const dx=b[0]-a[0], dy=b[1]-a[1];
+              const parallel = g.edgesNear(a[0]-16, a[1]-16, a[0]+16, a[1]+16).some(e => {
+                const u=g.ea[e], v=g.eb[e], x=g.x[u], y=g.y[u], xx=g.x[v], yy=g.y[v];
+                return Math.abs(dx*(xx-x)+dy*(yy-y)) > .86*Math.hypot(dx,dy)*Math.hypot(xx-x,yy-y)
+                  && distSegSeg(...a,...b,x,y,xx,yy) < (g.ew[e]+width)/2+6;
+              });
+              if (parallel) break;
+            }
             strip3.push(b);
           }
           i++;
-          if (strip3.length < 2) continue;
+          if (strip3.length < (square ? 2 : 8)) continue;
           let tie = null, centre = 0;
           for (let k = 0; k < strip3.length; k++) {
-            const at2 = strip3[k], link = roadConnection(c, connected, at2[0], at2[1], Math.min(tie?.d ?? 360, 360));
+            const at2 = strip3[k], link = roadConnection(c, connected, at2[0], at2[1], tie?.d ?? (square ? 360 : feeder), width);
             if (link && (!tie || link.d < tie.d)) {
               tie = link;
               centre = k;
@@ -11846,25 +12325,35 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           connected = connectedNodes(g, c.marketNode);
         }
       }
-      const count = Math.max(1, Math.ceil((end - first) / 15));
+      // 先看实际可装卸的泊位，再按岸线分段接街。货运优先对正栈桥，普通渡头就近接入。
+      const count = Math.max(1, Math.ceil((end - first) / 15), anchors.length);
       let reached = false;
       for (let zone = 0; zone < count; zone++) {
-        const a = first + Math.floor((end - first) * zone / count), b = first + Math.floor((end - first) * (zone + 1) / count);
-        const middle = (a + b - 1) / 2;
+        const cut = k => anchors.length === count ? Math.floor((anchors[k-1] + anchors[k]) / 2) : first + Math.floor((end-first)*k/count);
+        const a = zone ? cut(zone) : first, b = zone+1 < count ? cut(zone+1) : end;
+        const berth = anchors.find(i => i >= a && i < b);
+        const roadWidth = berth === undefined ? 4.5 : clamp(width, 4.5, 6.5);
         let best = null;
         for (let i = a; i < b; i++) {
-          for (const inset of [1.5, 2.5, 3]) {
+          for (const inset of [roadWidth / 2 + 1.15, roadWidth / 2]) {
             const left = land(i, inset), right = land(i + 1, inset);
-            const x = (left[0] + right[0]) / 2, y = (left[1] + right[1]) / 2;
-            const link = roadConnection(c, connected, x, y, square ? 55 : 105);
+            const [x, y] = i === berth ? left : [(left[0]+right[0])/2, (left[1]+right[1])/2];
+            const link = roadConnection(c, connected, x, y, square ? 55 : feeder, roadWidth);
             if (!link) continue;
-            const score = link.d + Math.abs(i - middle) * 0.8;
+            const transfer = berth === undefined ? Math.abs(i - (a+b-1)/2) * 0.8 : Math.hypot(x-shore[2*berth], y-shore[2*berth+1]);
+            const score = link.d + transfer;
             if (!best || score < best.score) best = { link, x, y, score };
             break;
           }
         }
         if (!best) continue;
-        attach(c, best.link, best.x, best.y, 4.5);
+        attach(c, best.link, best.x, best.y, roadWidth);
+        // 无墙渡镇沿现成接驳路布置靠岸街坊，桥根十米留给上下船和装卸。
+        if (c.p.smallScale && (!c.fort || c.fort.wall === "open") && best.link.d >= 32) {
+          const {x,y,link} = best;
+          const at = d => [x+(link.x-x)*d/link.d, y+(link.y-y)*d/link.d];
+          quays.push({pts:[...at(10),...at(Math.min(72,link.d-3))],w:roadWidth});
+        }
         reached = true;
       }
       if (!reached) built.fill(0, first, end);
@@ -12210,7 +12699,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return k1;
     };
     const wantLake = input.city.type === "lake-port";
-    const fortF = c.fort && c.fort.frame && c.fort.wall !== "open" && c.fort.wall !== "ring" ? c.fort : null;
+    const fortF = c.fort && c.fort.frame && c.fort.wall !== "open" ? c.fort : null;
     let ref = M, refGate = null;
     if (fortF) {
       let bestG = null;
@@ -12255,12 +12744,13 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const stone3 = p.quayKind === "quay", wq = stone3 ? 9 : 6;
     const shoreLength = fortF ? Math.min(1e3, 140 + Math.sqrt(pop) * 2.3) : Math.min(1600, 160 + Math.sqrt(pop) * 3.2);
     const Lq = harborForm(best.kn === 1, pop, shoreLength, 0, stone3) === "landing" ? 100 : best.kn === 3 ? Math.min(shoreLength, 180 + Math.sqrt(pop) * 1.4) : shoreLength;
-    const reach = fortF ? 300 + Math.sqrt(pop) * 1.3 : builtR * 1.15 + 120;
-    const fortB = c.fort && c.fort.wall !== "open" && c.fort.wall !== "ring" ? c.fort : null;
+    const reach = fortF ? 300 + Math.sqrt(pop) * 1.3 : builtR * 1.15 + (input.city.ancientPort ? 415 : 120);
+    const fortB = c.fort && c.fort.wall !== "open" ? c.fort : null;
     const cityShore = (i) => {
       const x = ring[i * 2], y = ring[i * 2 + 1];
       if (!c.clearOfMoat(x, y, x, y, 15 + p.wStreet / 2)) return false;
       if (fortF) return Math.hypot(x - ref[0], y - ref[1]) < reach;
+      if(input.city.ancientPort && kindNear(x,y)===1 && Math.hypot(x-ref[0],y-ref[1])<reach) return true;
       if (fortB) return fortB.inside(x, y) || fortB.dWall(x, y, 120) < 75;
       if (!c.urbanAt) return true;
       for (const r of [20, 50, 80]) for (let a2 = 0; a2 < 8; a2++) if (c.urbanAt(x + Math.cos(a2 * 0.785) * r, y + Math.sin(a2 * 0.785) * r) > 0.45) return true;
@@ -12354,11 +12844,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       apronBuilt[i - 1] = 1;
       quayParts[i - 1] = { poly: Float32Array.from(area(q) > 0 ? q : [q[6], q[7], q[4], q[5], q[2], q[3], q[0], q[1]]), kind: "quay" };
     }
-    const quays = connectWharves(c, line, nrm, apronBuilt, !!fortF, wq);
-    for (let i = 0; i < apronBuilt.length; i++) if (apronBuilt[i]) docks.push(quayParts[i]);
-    if (!docks.length) return null;
-    const mid = Math.floor(n / 2);
     const pierSpots = planPiers(form, scores, reaches, alongBank, apronBuilt, pop, R);
+    // 验过可用水面、桥梁净空和栈桥间距后才接街，未成形的栈桥不引入货运路。
+    const piers = [];
     for (const { i, cargo } of pierSpots) {
       const x = line[i * 2], y = line[i * 2 + 1], nx = nrm[i * 2], ny = nrm[i * 2 + 1];
       const wp = form === "landing" ? 4 : cargo ? stone3 ? 9.5 : 7 : 4.2;
@@ -12375,11 +12863,22 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const flare = form === "landing" ? 1.7 : 1;
       const bx = x + nx * foot, by = y + ny * foot, ex = x + nx * len, ey = y + ny * len, ox = -ny * wp / 2, oy = nx * wp / 2;
       const q = [bx + ox * flare, by + oy * flare, ex + ox, ey + oy, ex - ox, ey - oy, bx - ox * flare, by - oy * flare];
-      if (!clearOfBridge(q, c.bridges) || docks.some((d) => d.kind === "pier" && satDepth(d.poly, q) > 0)) continue;
-      berthLocations.push({ i, x, y, nx, ny, start: foot, len, wp });
-      docks.push({ poly: Float32Array.from(area(q) > 0 ? q : [q[6], q[7], q[4], q[5], q[2], q[3], q[0], q[1]]), kind: "pier" });
+      if (!clearOfBridge(q, c.bridges) || piers.some(d => satDepth(d.poly,q) > 0)) continue;
+      const poly = Float32Array.from(area(q)>0 ? q : [q[6],q[7],q[4],q[5],q[2],q[3],q[0],q[1]]);
+      piers.push({ i, x, y, nx, ny, start: foot, len, wp, poly, cargo });
+    }
+    const cargo = (form === "quay" ? piers.slice(0,1) : piers).filter(s => s.cargo).map(s => s.i).sort((a,b) => a-b);
+    const quays = connectWharves(c, line, nrm, apronBuilt, !!fortF, wq, cargo);
+    for (let i = 0; i < apronBuilt.length; i++) if (apronBuilt[i]) docks.push(quayParts[i]);
+    if (!docks.length) return null;
+    for (const pier of piers) {
+      if (!apronBuilt[pier.i-1] || !apronBuilt[pier.i]) continue;
+      berthLocations.push(pier);
+      docks.push({poly:pier.poly, kind:"pier"});
       if (form === "landing" || form === "quay") break;
     }
+    let mid = Math.floor(n/2);
+    if (!apronBuilt[mid]) mid = apronBuilt.findIndex(Boolean);
     let fairway = null;
     if (form === "basin") {
       const basin = planBreakwater({ site, bridges: c.bridges, docks, line, nrm, reaches, apronBuilt, alongBank, stone: stone3, bayDepth });
@@ -12467,6 +12966,53 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
     }
     return best;
+  }
+  // 从市集往外逐排闭合街坊。只长出接在已有路网上、四边都能落地的街坊。
+  function marketStreets(g, origin, angle, p, radius, site, urbanAt, segOK) {
+    const dx = Math.min(p.blockLen, radius * (.34+.052*p.smallScale));
+    const dy = Math.min(p.blockDepth, radius * (.28-.022*p.smallScale));
+    const ux = Math.cos(angle), uy = Math.sin(angle);
+    const pad = p.wStreet / 2 + 1.5;
+    const points = new Map();
+    function corner(i, j) {
+      const key = i + ',' + j;
+      if (!points.has(key)) {
+        const jitter = rng(hash32(p.seed, "market", i, j));
+        const irregular=.22+.19*p.smallScale;
+        const u = i ? dx * (i + (jitter() - .5) * irregular) : 0;
+        const v = j ? dy * (j + (jitter() - .5) * irregular) : 0;
+        points.set(key, [g.x[origin] + ux*u - uy*v, g.y[origin] + uy*u + ux*v]);
+      }
+      return points.get(key);
+    }
+    const connected = new Map([[corner(0,0), origin]]);
+    function street(a, b) {
+      if (!segOK(...a, ...b, pad, 3)) return false;
+      for (let k = 0; k <= 8; k++) {
+        const x = a[0] + (b[0] - a[0]) * k/8, y = a[1] + (b[1] - a[1]) * k/8;
+        if (urbanAt(x,y) < .36 || site.slopeAt(x,y) > p.maxSlope * 1.2 ||
+            site.fine?.cd && site.fbil(site.fine.cd, x, y) < pad) return false;
+      }
+      return true;
+    }
+    // 小镇先在主要来路两旁各留一排市宅，优先向纵深延长主街。
+    const rows=p.smallScale>.25 ? 1 : 2;
+    for (let row = 0; row <= rows; row++) for (const i of [-1,1]) for (const j of [-1,1]) {
+      for (let col = 0; col <= row; col++) {
+        // 背街只在有空间的一侧继续一进，保留另一侧的菜地和边路。
+        if (p.smallScale>.25 && row!==col && j!==((p.seed&1) ? 1 : -1)) continue;
+        const x = col*i, y = (row-col)*j;
+        const path = [corner(x,y), corner(x+i,y), corner(x+i,y+j), corner(x,y+j), corner(x,y)];
+        let node = connected.get(path[0]);
+        if (node == null || !path.slice(1).every((b,k) => street(path[k], b))) continue;
+        for (const b of path.slice(1)) {
+          const next = connected.get(b);
+          if (next != null && g.edgeBetween(node, next) >= 0) node = next;
+          else node = g.addSegment(node, ...b, p.wStreet, 1, false, 2);
+          connected.set(b, node);
+        }
+      }
+    }
   }
   function completeWalledDistrict(wall, g, site, p, segOK) {
     const typical = p.blockLen * p.blockDepth;
@@ -13159,7 +13705,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   }
   function oppositeBankWards(opts) {
     const { site, g, fort, blocks, marketNode, builtR, kind, urbanComponents } = opts;
-    if (!fort || ["open", "ring", "none"].includes(fort.wall) || ["pass", "fort"].includes(kind) || !site.rivers.length || marketNode < 0 || !g.degree(marketNode)) return [];
+    if (!fort || ["open", "none"].includes(fort.wall) || ["pass", "fort"].includes(kind) || !site.rivers.length || marketNode < 0 || !g.degree(marketNode)) return [];
     const { crossings, deck } = riverBridges(site, g);
     if (!crossings.length) return [];
     const network = bankNetwork(site, g, deck), main = network[marketNode];
@@ -13460,8 +14006,99 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   function around(ring, setback) {
     return insetEdges(ring, Array(ring.length / 2).fill(-setback))?.inner;
   }
+  // 与现役宫城共用用地估算和分院。城市缩小后，旧都仍需保留一组完整院落。
+  function reserveOldCapital(c,g,fort,inner,estate,precincts) {
+    const {input,p,site,M,builtR}=c, city=input.city;
+    if(!city.formerCapital)return null;
+    const scale=seatScale("palace",city.realm,city.population,p.builtArea);
+    const target=Math.max(41000+17000*scale.power,scale.targetArea);
+    const reach=Math.min(site.half*.91,Math.max(930,builtR*1.65)),roads=[];
+    for(let e=0;e<g.ea.length;e++){
+      if(!g.alive[e] || g.ebridge[e] || g.ecls[e]>2)continue;
+      const a=g.ea[e],b=g.eb[e],dx=g.x[b]-g.x[a],dy=g.y[b]-g.y[a],len=Math.hypot(dx,dy);
+      if(len<6)continue;
+      const steps=Math.ceil(len/74);
+      for(let j=0;j<steps;j++){
+        const t=(j+.5)/steps,x=g.x[a]+dx*t,y=g.y[a]+dy*t,dist=Math.hypot(x-M[0],y-M[1]);
+        if(dist>reach)continue;
+        roads.push({x,y,tx:dx/len,ty:dy/len,e,cost:Math.abs(dist/Math.max(300,builtR)-1.03)+g.ecls[e]*.12});
+      }
+    }
+    roads.sort((a,b)=>a.cost-b.cost);
+    const barriers=[...fort?.walls||[],...fort?.moats||[],...inner?.walls||[]];
+    function detached(ring){
+      for(const w of barriers)for(let i=2;i<w.pts.length;i+=2)
+        if(distPolySeg(ring,w.pts[i-2],w.pts[i-1],w.pts[i],w.pts[i+1])<w.w*.5+5)return false;
+      return true;
+    }
+    const hill=p.axes.terrain==="mountain" || p.axes.terrain==="hill";
+    let best=null;
+    for(const gap of [0,55,128,224,350]){
+      for(const fraction of [1,.8,.62,.46]){
+        const size=Math.max(41000,target*fraction);
+        for(const r of roads) {
+          if(best && r.cost>best.score+.32)break;
+          for(const sign of [-1,1])for(const angle of gap?[0,.52,-.52,1.04,-1.04]:[0])for(const aspect of [.86,1.12,.66]){
+            const w=Math.sqrt(size*aspect)*.5,d=size/(4*w);
+            if(w<91 || d<102)continue;
+            const ux=(r.tx*Math.cos(angle)-r.ty*Math.sin(angle))*sign;
+            const uy=(r.ty*Math.cos(angle)+r.tx*Math.sin(angle))*sign,entry=d+g.ew[r.e]*.5+5+gap;
+            const x=r.x+uy*entry,y=r.y-ux*entry;
+            if(site.wet(x,y,6) || site.slopeAt(x,y)>.2)continue;
+            const ring=box(x,y,ux,uy,2*w,2*d),bounds=bbox(ring);
+            if(bounds.some(t=>Math.abs(t)>site.half-24))continue;
+            const inside=fort && fort.wall!=="open" && fort.inside(x,y);
+            const score=r.cost+site.slopeAt(x,y)*1.6+(inside ? .21 : 0)+Math.abs(aspect-.86)*.3;
+            if(best && score>=best.score)continue;
+            if(precinctOverlap(precincts,ring,bounds) || estate && polysOverlap(ring,estate.ring,6))continue;
+            if(g.edgesNear(bounds[0]-28,bounds[1]-28,bounds[2]+28,bounds[3]+28).some(e=>{
+              const i=g.ea[e],j=g.eb[e];
+              return distPolySeg(ring,g.x[i],g.y[i],g.x[j],g.y[j])<g.ew[e]*.5+2;
+            }))continue;
+            if(!detached(ring) || !site.polyDry(ring,2,5) || !site.segDry(r.x,r.y,x-uy*d,y+ux*d,4,3))continue;
+            if(fort && fort.wall!=="open" && (fort.crosses(r.x,r.y,x-uy*d,y+ux*d) ||
+              ring.some((v,i)=>!(i%2) && fort.crosses(v,ring[i+1],ring[(i+2)%8],ring[(i+3)%8]))))continue;
+            let dry=true;
+            for(let u=-w;u<=w && dry;u+=12)for(let v=-d;v<=d;v+=12){
+              const px=x+u*ux-v*uy,py=y+u*uy+v*ux;
+              if(site.wet(px,py,4) || site.slopeAt(px,py)>(hill ? .34 : .26) || site.fine?.cd && site.fbil(site.fine.cd,px,py)<7){dry=false;break;}
+            }
+            if(!dry)continue;
+            if(gap && (!wonderClear(precincts,r.x,r.y,x-uy*d,y+ux*d,4) || !estateClear(estate,r.x,r.y,x-uy*d,y+ux*d,4)))continue;
+            const courts=planCapitalCourts(box(0,0,1,0,2*w-12,2*d-12),[0,1],0,scale.imperial,p.axes.culture,capitalCourtForm(p.axes,p.seed),[0,d]);
+            if(!courts)continue;
+            best={mode:"heritage",hill,ring,bounds,score,target,frame:{x,y,w,d,angle:Math.atan2(uy,ux),entry:entry-gap},courts,access:gap?[r.x,r.y,r.x+uy*gap,r.y-ux*gap]:null};
+          }
+        }
+        if(best || size===41000)break;
+      }
+      if(best)break;
+    }
+    if(best?.access){
+      const [ax,ay,bx,by]=best.access,nd=g.locate(ax,ay,.1);
+      const end=g.addSegment(nd,bx,by,5,2,false,.2);
+      g.nodeKeep[end]=1;
+    }
+    return best;
+  }
+  function placeOldCapital(pr,blocks,labels,notes) {
+    if(!pr)return;
+    const {frame:f,ring,bounds,courts}=pr;
+    const rooms=courts.parts.map(b=>({box:b.bbox,use:b.estateUse||"palace",entry:b.estateEntry}));
+    const b={id:blocks.length,kind:BLOCK_KIND.civic,poly:Float32Array.from(ring),face:Float32Array.from(ring),
+      area:area(ring),bbox:bounds,edgeCls:Uint8Array.of(255,255,1,255),density:.22,wealth:.8,
+      wonderQuarter:"old-court",courtFrame:f,remains:{state:"ruin",years:pr.years,terraces:pr.hill,rooms,paths:courts.paving,target:pr.target}};
+    blocks.push(b);
+    const mark=(u,v,text)=>labels.unshift({kind:"landmark",signature:true,municipal:true,text,ruinSite:text==="旧宫城遗址",
+      x:f.x+u*Math.cos(f.angle)-v*Math.sin(f.angle),y:f.y+u*Math.sin(f.angle)+v*Math.cos(f.angle)});
+    for(const [use,name] of [["garden","御苑遗池"],["office","历代祠堂"],["palace","旧宫城遗址"]]){
+      const room=rooms.find(r=>r.use===use);
+      if(room){const [l,t,r,h]=room.box;mark((l+r)/2,(t+h)/2,name);}
+    }
+    notes.push("旧宫沿既有街道保留约 "+(b.area/10000).toFixed(1)+" 公顷，按宫城格局分出前朝、内廷与后苑。");
+  }
   function reserveCapitalEstate(c, g, fort, inner) {
-    const { CP, input, site, p, M, builtR, urbanAt } = c;
+    const { CP, input, site, p, M, builtR, urbanAt, precincts = [] } = c;
     const role = CP.seat;
     if (role !== "palace" && role !== "castle" || fort?.palace) return null;
     const scale = seatScale(role, input.city.realm, input.city.population, p.builtArea);
@@ -13474,7 +14111,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     ).targetArea;
     const streetW = p.wStreet, setback = 5 + streetW / 2;
     const wallW = Math.min(11, Math.max(4, CP.wallW * 0.7));
-    const walled = fort && fort.wall !== "ring" && fort.wall !== "open";
+    const walled = fort && fort.wall !== "open";
     const range = Math.max(180, builtR * 0.74), maxGrade = Math.min(0.26, p.maxSlope);
     const centerHeight = site.groundAt(M[0], M[1]);
     const urbanRoads = [];
@@ -13511,6 +14148,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
             })) continue;
             const ring = estateOutline(c, fort, inner, x, y, ux, uy, a, b), street2 = around(ring, setback);
             if (!street2) continue;
+            if (precincts.some(pr => polysOverlap(street2, pr.street || pr.ring))) continue;
             const checks = bbox(street2);
             const spacing = 20 + streetW / 2;
             if (g.edgesNear(checks[0] - spacing, checks[1] - spacing, checks[2] + spacing, checks[3] + spacing).some((j) => {
@@ -13548,7 +14186,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
               street2[(i + 3) % street2.length]
             ))) continue;
             const sx2 = x + uy * (b + setback), sy2 = y - ux * (b + setback);
-            if (!site.segDry(rx2, ry2, sx2, sy2, streetW / 2 + 2, 3) || fort?.crosses(rx2, ry2, sx2, sy2) || inner?.crosses(rx2, ry2, sx2, sy2)) continue;
+            if (!site.segDry(rx2, ry2, sx2, sy2, streetW / 2 + 2, 3) || !wonderClear(precincts, rx2, ry2, sx2, sy2, streetW / 2) ||
+                fort?.crosses(rx2, ry2, sx2, sy2) || inner?.crosses(rx2, ry2, sx2, sy2)) continue;
             best = { score, x, y, ux, uy, a, b, ring, street: street2, wallW, e, rx: rx2, ry: ry2, sx: sx2, sy: sy2, scale, role };
           }
         }
@@ -13602,6 +14241,264 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const [l, t, r, b] = estate.bounds;
     return Math.min(ax, bx) - distance4 >= r || Math.max(ax, bx) + distance4 <= l || Math.min(ay, by) - distance4 >= b || Math.max(ay, by) + distance4 <= t || distPolySeg(estate.ring, ax, ay, bx, by) >= distance4;
   }
+  function wonderClear(precincts, ax, ay, bx, by, margin = 0) {
+    for (const pr of precincts) {
+      if (pr.mode === "bridge" || pr.mode === "gate") continue; // the named bridge/gate already carries its own right of way
+      const [l, t, r, b] = pr.bounds;
+      if (Math.min(ax, bx) - margin >= r || Math.max(ax, bx) + margin <= l ||
+          Math.min(ay, by) - margin >= b || Math.max(ay, by) + margin <= t) continue;
+      if (distPolySeg(pr.ring, ax, ay, bx, by) < Math.max(0.05, margin)) return false;
+    }
+    return true;
+  }
+  function precinctOverlap(precincts, poly, bounds = bbox(poly)) {
+    let center;
+    return precincts.some(pr => {
+      const [l, t, r, b] = pr.bounds;
+      if (!(bounds[0] < r && bounds[2] > l && bounds[1] < b && bounds[3] > t)) return false;
+      center ||= centroid(poly);
+      return pointInPoly(center[0], center[1], pr.ring) || polysOverlap(poly, pr.ring, 0);
+    });
+  }
+  // 水上宫等仍有各自的建筑类型，但用地要先对准岸线，不能提前占用城心宫址。
+  function wonderPlotSlot(def) {
+    return def?.roadPolicy === "water" ? "harbor" : def?.urbanSlot;
+  }
+  function reserveWonderPrecincts(c, g, fort, inner, estate) {
+    const { CP, input, site, p, M, builtR, urbanAt, axisAng } = c;
+    const wonders = (input.city.wonders || []).filter(w => w.base !== "city")
+      .sort((a, b) => b.prestige - a.prestige || a.id.localeCompare(b.id));
+    const precincts = [];
+    if (!wonders.length) return precincts;
+    const walled = fort && fort.wall !== "open";
+    const wall = walled ? fort : null;
+    const wallGap = (CP.wallW || 0) / 2;
+    const moatOK = moatClearance(fort?.moats || []);
+    const cityR = builtR * 0.9;
+    const envelope = wall?.poly, innerDiam = envelope ? 2 * Math.sqrt(Math.abs(area(envelope)) / Math.PI) : 2 * cityR;
+    const [xl, yl, xr, yr] = envelope ? bbox(envelope) : [M[0] - cityR, M[1] - cityR, M[0] + cityR, M[1] + cityR];
+    let dry = 0, cells = 0;
+    for (let j = 0; j < 16; j++) for (let i = 0; i < 16; i++) {
+      const x = xl + (xr - xl) * (i + 0.5) / 16, y = yl + (yr - yl) * (j + 0.5) / 16;
+      if (wall ? !wall.inside(x, y) : Math.hypot(x - M[0], y - M[1]) > cityR) continue;
+      cells++;
+      if (!site.wet(x, y)) dry++;
+    }
+    const innerArea = Math.PI * (innerDiam / 2) ** 2 * dry / Math.max(1, cells);
+    const maxSide = Math.min(site.half*.9,innerDiam*.56), maxArea = innerArea*.24;
+    // An imperial precinct includes courts, gates, service ranges and gardens.
+    // Size the district in metres against the normal palace of the same city.
+    const palaceArea=seatScale("palace",input.city.realm,input.city.population,p.builtArea).targetArea;
+    const gates = (wall?.gates || []).slice().sort((a, b) => Number(!!b.main) - Number(!!a.main));
+    const pack = (w, mode, x, y, angle, bw, bd, front, portal, street = null, replacedSeat = false) => {
+      const ring = Float32Array.from(box(x, y, Math.cos(angle), Math.sin(angle), bw, bd));
+      return { wonderId: w.id, mode, x, y, angle, bw, bd, ring, portal, front, replacedSeat, street, bounds: bbox(ring) };
+    };
+    const pl = fort?.palace, frame = fort?.frame;
+    const palacePos = (u, v) => [frame.cx + frame.ux * u - frame.uy * v, frame.cy + frame.uy * u + frame.ux * v];
+    const palaceLot = pl && frame && [...palacePos(pl.u0, pl.v0), ...palacePos(pl.u1, pl.v0), ...palacePos(pl.u1, pl.v1), ...palacePos(pl.u0, pl.v1)];
+    function nativeSlot(w, slot) {
+      if (slot === "seat" && pl?.wonderId === w.id && palaceLot) {
+        const gap = p.wStreet / 2 + 5;
+        const bw = pl.u1 - pl.u0 - 2 * gap, bd = pl.v1 - pl.v0 - 2 * gap;
+        if (bw < 30 || bd < 30) return null;
+        const u = (pl.u0 + pl.u1) / 2, v = (pl.v0 + pl.v1) / 2;
+        const portal = palacePos(u, pl.v1 - gap).map(Math.fround);
+        const mouth = g.locate(...palacePos(u, pl.v1), 3);
+        const end = g.addSegment(mouth, ...portal, p.wStreet, 1, false, 0.03);
+        g.nodeKeep[mouth] = g.nodeKeep[end] = 1;
+        return pack(w, "urban", ...palacePos(u, v), Math.atan2(frame.uy, frame.ux), bw, bd,
+          [-frame.uy, frame.ux], portal, null, true);
+      }
+      if (slot === "gate" && gates.length) {
+        const { x, y, ox, oy } = gates[0], angle = Math.atan2(oy, ox) - Math.PI / 2;
+        if (![x, y, angle].every(Number.isFinite)) return null;
+        const bw = clamp(w.size.w, 44, 96), bd = clamp(w.size.d, 24, 66);
+        return pack(w, "gate", x, y, angle, bw, bd, [ox, oy], [x + ox * bd / 2, y + oy * bd / 2]);
+      }
+      if (slot === "bridge") {
+        let best = null;
+        for (let e = 0; e < g.ea.length; e++) {
+          if (!g.alive[e] || !g.ebridge[e]) continue;
+          const a = g.ea[e], b = g.eb[e], dx = g.x[b] - g.x[a], dy = g.y[b] - g.y[a];
+          const len = Math.hypot(dx, dy);
+          if (len < 15 || !site.riverCrossings(g.x[a], g.y[a], g.x[b], g.y[b]).some(h => h.w >= 14)) continue;
+          const rank = g.ew[e] * 5 + len * 0.5 - g.ecls[e] * 20;
+          if (!best || rank > best.rank) best = { rank, a, b, dx, dy, len, width: g.ew[e] };
+        }
+        if (best) {
+          const { a, b, dx, dy, len, width } = best;
+          return pack(w, "bridge", (g.x[a] + g.x[b]) / 2, (g.y[a] + g.y[b]) / 2, Math.atan2(dy, dx),
+            len, clamp(width * 1.7, 12, 34), [dx / len, dy / len], [g.x[b], g.y[b]]);
+        }
+      }
+      return null;
+    }
+    function candidates(shore) {
+      // 未连到城内路网的孤立街段会在清理时移除，不能作为奇观正门的接入点。
+      const connected = connectedNodes(g, c.marketNode), out = [];
+      for (let e = 0; e < g.ea.length; e++) {
+        if (!g.alive[e] || g.ebridge[e] || g.ecls[e] > 1 || !connected.has(g.ea[e])) continue;
+        const a = g.ea[e], b = g.eb[e], dx = g.x[b] - g.x[a], dy = g.y[b] - g.y[a];
+        const len = Math.hypot(dx, dy);
+        if (len < 7) continue;
+        const samples = Math.min(16, Math.max(1, Math.ceil(len / 25)));
+        for (let k = 0; k < samples; k++) {
+          const t = (k + 0.5) / samples;
+          const x = g.x[a] + dx * t, y = g.y[a] + dy * t;
+          const d = Math.hypot(x - M[0], y - M[1]);
+          if ((!shore && d > Math.max(cityR + 400, 470)) || site.wet(x, y, 1)) continue;
+          out.push({ e, x, y, d, tx: dx / len, ty: dy / len, main: g.ecls[e] === 0 });
+        }
+      }
+      const align = s => Math.abs(Math.sin(2 * (Math.atan2(s.ty, s.tx) - axisAng)));
+      return out.sort((a, b) => a.d - b.d || Number(b.main) - Number(a.main) || align(a) - align(b));
+    }
+    const junctions = g.x.flatMap((x, i) => g.adj[i].filter(e => g.alive[e] && g.ecls[e] === 0).length >= 3 ? [[x, g.y[i]]] : []);
+    const crossesWall = (ax, ay, bx, by) => wall?.crosses(ax, ay, bx, by) || inner?.crosses(ax, ay, bx, by);
+    function fit(w, slot, stations, mode, limit, capacity, compact, remote = false, minFraction = 0) {
+      const urban = mode !== "suburban";
+      let rawD = Math.max(44,w.size.d || w.size.w || 80);
+      // If there is no genuine river span, reserve an abutment-sized plot, not an unplaceable full deck.
+      let rawW = Math.min(Math.max(44,w.size.w || 80), slot === "bridge" ? rawD*2.5 : Infinity);
+      if (slot!=="bridge" && slot!=="gate" && slot!=="harbor") {
+        const grand=w.proto==="palace-grand", seat=slot==="seat";
+        const compound=grand?2.75:seat?2.05:1.48;
+        const factor=Math.max(compound,seat ? Math.sqrt(palaceArea*(grand?2.8:1.65)/(rawW*rawD)) : 1);
+        rawW*=factor; rawD*=factor;
+      }
+      const scale = Math.min(1, limit / Math.max(rawW, rawD), Math.sqrt(capacity / (rawW * rawD)));
+      const minimum = compact ? 26 : urban ? 44 : 36, floor = Math.max(minFraction/scale,minimum/(Math.min(rawW,rawD)*scale));
+      if (floor > 1) return null;
+      const streetW = compact ? 4 : clamp(p.wStreet, 4, 8), gap = streetW / 2 + 4;
+      for (const unit of new Set([1, 0.8, 0.64, 0.51, 0.4].filter(f => f >= floor).concat(floor))) {
+        const bw = rawW * scale * unit, bd = rawD * scale * unit;
+        for (const road of stations) {
+          const { e, x: rx, y: ry } = road;
+          if (urban && (wall ? !wall.inside(rx, ry) : road.d > cityR + 12)) continue;
+          if (!urban && wall?.inside(rx, ry)) continue;
+          const quay = slot === "harbor" && !urban;
+          const inland = quay ? gradAngle(site,rx,ry) : null;
+          for (const sign of inland === null ? [-1, 1] : [-1,1,0]) {
+            const front = sign ? [-road.ty * sign, road.tx * sign] : [Math.cos(inland),Math.sin(inland)];
+            const [fx, fy] = front;
+            const angle = Math.atan2(fy, fx) - Math.PI / 2;
+            let offset = bd / 2 + gap + g.ew[e] / 2 + streetW / 2 + (compact ? 3 : 7);
+            if (!sign) {
+              // 滨海城墙退离岸线时，沿岸坡向从城外道路接到码头陆侧。
+              offset=Math.max(offset,site.bil(site.shoreD,rx,ry)-bd/2-38);
+              if(offset>site.half)continue;
+            }
+            const x = rx - fx * offset, y = ry - fy * offset, d = Math.hypot(x - M[0], y - M[1]);
+            if (urban) {
+              if (!wall && d > cityR + 12 || urbanAt(x, y) < (compact ? 0.23 : 0.32)) continue;
+            } else if (quay) {
+              if (wall?.inside(x,y)) continue;
+            } else if (wall) {
+              if (wall.inside(x, y)) continue;
+              const wallDist = wall.dWall(x, y, 600);
+              if (wallDist < (compact ? 26 : 40) || !gates.some(gt => {
+                const r = Math.hypot(x - gt.x, y - gt.y);
+                return r >= 75 && r <= (remote ? 300 : 180);
+              }) && (!remote || wallDist > 185)) continue;
+            } else if (d < cityR + (remote ? 25 : 75) || d > cityR + (remote ? 300 : 180)) continue;
+            if (junctions.some(([u, v]) => Math.hypot(u - x, v - y) < bw * 0.55 + 16)) continue;
+            if (site.wet(x, y, 5) || site.snowAt(x, y) || site.slopeAt(x, y) > p.maxSlope * 1.25) continue;
+            // 城门、道路在陆侧，船坞或灯塔可以从地块的另一面临水。
+            if (slot === "harbor" && mode !== "urban") {
+              const reach = Math.min(bw,bd)/2+80;
+              if (site.bil(site.shoreD,x,y) > reach && (w.proto !== "palace-water" || site.riverDist(x,y,reach+10) > reach)) continue;
+            }
+            const portal = [x + fx * bd / 2, y + fy * bd / 2].map(Math.fround);
+            const street = box(x, y, Math.cos(angle), Math.sin(angle), bw + gap * 2, bd + gap * 2);
+            const bb = bbox(street), pad = streetW / 2 + 2;
+            if (bb.some(v => Math.abs(v) + pad >= site.half)) continue;
+            if (palaceLot && polysOverlap(street, palaceLot)) continue;
+            if (precincts.some(pr => polysOverlap(street, pr.street || pr.ring)) || estate && polysOverlap(street, estate.street || estate.ring)) continue;
+            if (g.edgesNear(bb[0] - 24, bb[1] - 24, bb[2] + 24, bb[3] + 24).some(q => {
+              const a = g.ea[q], b = g.eb[q];
+              return distPolySeg(street, g.x[a], g.y[a], g.x[b], g.y[b]) < (g.ew[q] + streetW) / 2 + 1;
+            })) continue;
+            if (!site.polyDry(street, pad, 4)) continue;
+            let legal = true, grade = 0, samples = 0;
+            const tx = Math.cos(angle), ty = Math.sin(angle), cols = Math.ceil(bw / 7), rows = Math.ceil(bd / 7);
+            for (let j = 0; j <= rows && legal; j++) for (let i = 0; i <= cols; i++) {
+              const u = (i / cols - 0.5) * bw, v = (j / rows - 0.5) * bd;
+              const px = x + tx * u - ty * v, py = y + ty * u + tx * v;
+              if (site.wet(px, py, 2) || site.snowAt(px, py)) { legal = false; break; }
+              grade += site.slopeAt(px, py); samples++;
+            }
+            if (!legal || grade > p.maxSlope * 1.25 * samples) continue;
+            for (let i = 0; i < 8 && legal; i += 2) {
+              const ax = street[i], ay = street[i + 1], bx = street[(i + 2) % 8], by = street[(i + 3) % 8];
+              legal = !crossesWall(ax, ay, bx, by) && moatOK(ax, ay, bx, by, urban ? pad : pad + 26);
+              if (wall) for (let t = 0; legal && t <= 4; t++) {
+                const px = ax + (bx - ax) * t / 4, py = ay + (by - ay) * t / 4;
+                legal = wall.inside(px, py) === urban && wall.dWall(px, py, 300) >= wallGap + streetW + 2;
+              }
+            }
+            if (!legal || !site.segDry(rx, ry, ...portal, pad, 3) || crossesWall(rx, ry, ...portal) ||
+                !moatOK(rx, ry, ...portal, pad) || !wonderClear(precincts, rx, ry, ...portal, pad)) continue;
+            const replaced = slot === "seat" && !!CP.seat && !precincts.some(p => p.replacedSeat);
+            const pr = pack(w, mode, x, y, angle, bw, bd, front, portal, street, replaced);
+            const mouth = [portal[0] + fx * gap, portal[1] + fy * gap];
+            const from = g.splitEdge(e, rx, ry);
+            const joint = g.addSegment(from, ...mouth, streetW, 1, false, 0.03);
+            g.nodeKeep[joint] = g.nodeKeep[from] = 1;
+            const end = g.addSegment(joint, ...portal, streetW, 1, false, 0.03);
+            g.nodeKeep[end] = 1;
+            // box() orders corners around the footprint, with local +Y on the edge 2→3.
+            let node = joint;
+            for (const i of [6, 0, 2, 4]) {
+              node = g.addSegment(node, street[i], street[i + 1], streetW, 1, false, 0.03);
+              g.nodeKeep[node] = 1;
+            }
+            g.addSegment(node, ...mouth, streetW, 1, false, 0.03);
+            return pr;
+          }
+        }
+      }
+      return null;
+    }
+    for (const wonder of wonders) {
+      const def = self.DataWonders.PROTO_BY_ID[wonder.proto];
+      if (!def || def.urbanSlot === "city-wide") continue;
+      if(wonder.proto==="fort-sea"){
+        const seat=input.fortIslet;
+        if(seat){const {cx,cy,angle:a}=seat;precincts.push(pack(wonder,"offshore",cx,cy,a,1.32*wonder.size.w,1.32*wonder.size.d,[Math.cos(a),Math.sin(a)],null));}
+        continue;
+      }
+      const slot = wonderPlotSlot(def);
+      let pr = nativeSlot(wonder, slot);
+      if (pr && precinctOverlap(precincts, pr.ring, pr.bounds)) pr = null;
+      const stations = pr ? [] : candidates(slot === "harbor");
+      if (!pr && !["harbor","bridge","gate"].includes(slot)) {
+        // Try a full district along the city streets and approach roads before reducing its size.
+        for (const fraction of [1,.78,.59]) {
+          if (slot!=="suburban") pr=fit(wonder,slot,stations,"urban",maxSide,maxArea,false,false,fraction);
+          if (!pr && def.allowSuburbanFallback)
+            pr=fit(wonder,slot,stations,"suburban",site.half*.95,site.half**2*.68,false,true,fraction);
+          if (pr) break;
+        }
+      }
+      if (!pr && slot === "harbor") {
+        pr = fit(wonder, slot, stations, "harbor", maxSide, maxArea, false)
+          || fit(wonder, slot, stations, "suburban", 220, 42000, false, true)
+          || fit(wonder, slot, stations, "harbor", maxSide, maxArea, true)
+          || fit(wonder, slot, stations, "suburban", 116, 12800, true, true);
+        if (pr) pr.mode = "harbor";
+      }
+      if (!pr && slot !== "suburban") pr = fit(wonder, slot, stations, "urban", maxSide, maxArea, false);
+      if (!pr && def.allowSuburbanFallback) {
+        pr = fit(wonder, slot, stations, "suburban", 220, 42000, false) ||
+          fit(wonder, slot, stations, "suburban", 116, 12800, true) ||
+          fit(wonder, slot, stations, "urban", maxSide, maxArea, true) ||
+          fit(wonder, slot, stations, "suburban", 116, 12800, true, true);
+      }
+      if (pr) precincts.push(pr);
+    }
+    return precincts;
+  }
   function buildCapitalEstate(c, fort, blocks, estate) {
     if (!estate) return;
     const { role, ring, wallW, x, y, ux, uy, b, sx, sy, scale } = estate;
@@ -13649,7 +14546,416 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
 
   // 星球推演 · 城市生成器源码/src/skeleton.js
   var now = () => typeof performance !== "undefined" ? performance.now() : Date.now();
+  // 同一套地表作用于城、关塞、奇观、工程和胜景。坡度、等高线和用地都读取修改后的高程。
+  const magicGroundNames = ["","大漩涡","永燃火原","霜魂冰原","结晶荒原","古灵森林","虚空裂隙","魔瘴沼泽","禁魔区"];
+  // 霜魂冰原取本地高程的下坡方向，平坦处由霜风决定冰舌朝向。与自然冰川共用剖面。
+  function frostValley(input, angle, seed) {
+    const { n, half }=input.frame, { dem }=input.fine;
+    let east=0, south=0, count=0;
+    for (let j=1;j<n-1;j+=3) for (let i=1;i<n-1;i+=3) {
+      const k=j*n+i;
+      if (input.waterKind[k] || input.waterKind[k+1] || input.waterKind[k+n]) continue;
+      east+=input.elevation[k]-input.elevation[k+1];
+      south+=input.elevation[k]-input.elevation[k+n];
+      count++;
+    }
+    const bias=.012*input.frame.cell*count;
+    const heading=Math.atan2(south+bias*Math.sin(angle),east+bias*Math.cos(angle));
+    const basis=siteBasis(heading), random=rng(hash32(seed,"ice-stream"));
+    const wide=(.55+.23*random())*(random()<.5?-1:1), along=.76+.15*random();
+    const drift=noise2(hash32(seed,"rime")), ice=new Uint8Array(dem.length),
+      moraine=new Uint8Array(dem.length), blue=new Uint8Array(dem.length);
+    function section(k,x,y,grain,fleck) {
+      const a=basis.along(x,y), b=basis.cross(x,y);
+      const u=a*along/half+.048*drift(a/450,b/620)+.006*grain;
+      const v=b*wide/half+.079*drift(a/650+2,b/580)+.011*grain+.003*fleck;
+      const g=glacierSection(u,v,1,true);
+      const {margin,head,flowBand,fall,lane}=g;
+      const merge=lfStep(.005,.28,Math.abs(g.branch-g.main));
+      const firn=clamp(.86*head+.14*fall+.18*grain,0,1);
+      const glacier=g.ice;
+      // 加速段与两侧剪切带出现张裂，裂面顺冰流弯折，背光面露出蓝冰。
+      let crack=0;
+      if(glacier>0){
+        const rime=drift(2.7*u,lane*7+.34*grain);
+        const bend=lane*lane*.57-.14*lane+.15*grain, stress=clamp(fall+.38*lfStep(.47,.83,Math.abs(lane)),0,1);
+        const slit=drift(24*u+bend,1.02*lane+.018*fleck)+.16*grain+.045*fleck;
+        const rim=lfStep(.08,.34,slit)*(1-lfStep(.34,.51,slit));
+        crack=(1-lfStep(.022,.15,Math.abs(slit)))*stress*glacier*merge*lfStep(-.33,.47,drift(5*u,4*lane)+.32*grain+.35*fall);
+        const trace=drift(7*u+2,23*lane+.68*grain);
+        blue[k]=255*clamp((.55+merge*(.12*flowBand+.31*rime+.135*trace-.15*rim*stress)-.13*fleck)*(1-firn),0,1);
+      }
+      ice[k]=255*glacier;
+      moraine[k]=255*clamp(g.moraine*(.72+.47*grain+.42*fleck),0,1);
+      const escarpment=lfStep(.90,2.25,margin);
+      const ridge=1-Math.abs(drift(a/414+grain*.1,b/276)+.22*grain+.07*fleck);
+      const peak=bell((margin-1.93)/1.61);
+      const rim=escarpment*(11+9*peak+(13+17*peak)*ridge*ridge+10*grain+4*fleck);
+      const layers=glacier*(8-5*margin+4*fall+3*g.moraine-4*crack);
+      return {relief:Math.max(0,17-16*u+12*head+layers+rim),cut:crack};
+    }
+    return {section,ice,moraine,blue};
+  }
+  function siteRift(input) {
+    const site=input.city.naturalSite;
+    return site?.proto==="magic-rift" && self.RegionNaturals.riftField(
+      noise2(hash32(site.id,"landform")),input.magicSurface.phase ?? 0);
+  }
+  function sculptMagicGround(input) {
+    const src = input.magicSurface, f = input.fine;
+    if (!src || f.realm) return;
+    const { n, cell, half } = input.frame, { nf, cf, dem, kind, depth, wd, cd } = f;
+    const seed = hash32(input.key.worldSeed, src.seed, "realm", input.frame.gx, input.frame.gy);
+    const noise = noise2(seed), angle = src.phase ?? (seed % 6283) * .001;
+    const ca = Math.cos(angle), sa = Math.sin(angle);
+    const landmark = input.city.naturalSite?.proto, atSite = landmark?.startsWith("magic-");
+    const [eyeX,eyeY] = src.eye || [0,0];
+    const zone = new Uint8Array(dem.length), power = new Uint8Array(dem.length), seam = new Uint8Array(dem.length);
+    const counts = new Float64Array(9);
+    const rift=siteRift(input);
+    const frost = landmark==="magic-frost" && src.zone.includes(3) ? frostValley(input,angle,seed) : null;
+    const fault = src.zone.includes(2) ? new Float32Array(dem.length) : null;
+    const town = input.city.population > 0;
+    let dominant = 0;
+    for (let j = 0; j < nf; ++j) for (let i = 0; i < nf; ++i) {
+      const k = j*nf+i, x = i*cf-half, y = j*cf-half;
+      const a = ca*x+sa*y, b = ca*y-sa*x;
+      // 世界格间的边缘受山脊侵蚀，按同类格的权重收窄，避免在混合边界跳变高程。
+      const bend = noise(a/275+1.3,b/239+4.2), fold = noise(a/540+12,b/404-7);
+      const u = clamp((x+half+42*bend)/cell,0,n-1.001), v = clamp((y+half+39*fold)/cell,0,n-1.001);
+      const q = (v|0)*n+(u|0), tu = u%1, tv = v%1;
+      const z = src.zone[q+(tu>=.5?1:0)+(tv>=.5?n:0)];
+      if (!z || (z === 1 ? kind[k] !== 1 : kind[k] || depth[k] > 0)) continue;
+      const Z=src.zone, S=src.strength;
+      const top=(Z[q]===z ? S[q]*(1-tu) : 0)+(Z[q+1]===z ? S[q+1]*tu : 0);
+      const bottom=(Z[q+n]===z ? S[q+n]*(1-tu) : 0)+(Z[q+n+1]===z ? S[q+n+1]*tu : 0);
+      const strength = ((1-tv)*top+tv*bottom)/255;
+      const grain = noise(a/91+19,b/79-9), fleck = noise(a/31-3,b/34+11);
+      const exposure = clamp(.84+.37*bend+.26*fold+.18*grain+.07*fleck,.12,1.12);
+      let intensity = Math.min(1, Math.sqrt(strength)*exposure);
+      if (z === 1) {
+        // 只向下刻蚀海床，保持自由水面和海岸。远离真正涡眼的窗口只出现外围浪带。
+        const dx = x-eyeX, dy = y-eyeY, r = Math.hypot(dx,dy)/half;
+        const theta=Math.atan2(dy,dx)+angle;
+        const phase=theta*5+(src.spin || 1)*Math.log1p(7*r)*(17+2.75*ca)+1.37*bend+.47*grain+.11*fleck;
+        const strand=.5+.5*Math.cos(phase*2+theta+fold*3);
+        const spiral = Math.pow(.5+.5*Math.sin(phase),4)*(.61+.39*strand);
+        const drop = intensity*(180*bell(r/.24)+34*spiral)*lfStep(5,115,-wd[k]);
+        dem[k] -= drop;
+        depth[k] += drop;
+        seam[k] = 255*spiral;
+      } else {
+        const U = a+82*fold+31*bend+9*grain, V = b+62*bend-42*fold+11*grain+3*fleck;
+        const ridge = .5+.5*Math.cos(V/49+U/204+1.7*grain);
+        const fracture = noise(U/246,V/207)+.19*grain+.06*fleck;
+        const broken = Math.abs(fracture);
+        let cut = 0, relief = 0;
+        switch (z) {
+          case 2: // 玄武岩台地与分叉的热裂缝
+            fault[k] = fracture;
+            cut = 1-lfStep(.008,.105,broken);
+            relief = 17*lfStep(.1,.58,broken)+5*grain+2*fleck-5*cut;
+            break;
+          case 3: { // 冰流槽、冰碛脊和横向冰隙
+            if (frost) {
+              const g=frost.section(k,x,y,grain,fleck);
+              intensity=Math.sqrt(strength);
+              relief=g.relief;
+              cut=g.cut;
+              break;
+            }
+            const band = Math.sin(V/52+.65*grain+U/690);
+            cut = (1-lfStep(.035,.28,Math.abs(Math.sin(U/38+V/185+1.9*grain))))*lfStep(-.6,.5,band);
+            relief = 12+8*band+4*ridge+4*fold-5*cut;
+            break;
+          }
+          case 4:
+            cut = Math.pow(Math.max(0,1-1.1*broken),3)*lfStep(-.45,.35,grain);
+            relief = 7*ridge+21*cut+4*fleck;
+            break;
+          case 5:
+            cut = lfStep(-.42,.48,bend+.52*grain);
+            relief = 7*fold+4*cut+2*grain;
+            break;
+          case 6: {
+            const wall=rift && rift(x,y,cf);
+            cut=wall ? wall.cut : 0;
+            relief=(wall ? wall.height*.76 : 0)+6*grain+4*fold;
+            break;
+          }
+          case 7:
+            cut = 1-lfStep(-.46,.23,grain+.52*bend+.33*fleck);
+            relief = 1.9*grain+1.2*fleck-2.6*cut;
+            break;
+          case 8: // 失去灌溉的灰砾坡与风蚀浅沟
+            cut = 1-lfStep(.04,.24,broken);
+            relief = 8*fold+3*grain+2*ridge-3.8*cut;
+            break;
+        }
+        // 避让世界河床、溪线、岸滩与城心。仅在未被占用的坡面上发生显著起伏。
+        const bank = Math.min(wd[k], cd[k]);
+        const clear = lfStep(6,z===3 && frost ? 180 : 94,bank);
+        const core = town ? .065+.38*lfStep(.15,.76,Math.hypot(x,y)/half) : atSite ? 1.3 : .56;
+        const dz = relief*intensity*clear*core;
+        dem[k] += dz;
+        if (depth[k] > -900) depth[k] = Math.min(-.001,depth[k]-dz);
+        intensity *= z===2 ? .22+.78*lfStep(2,34+12*grain,bank) : .61+.39*lfStep(1,32,bank);
+        seam[k] = 255*cut*clear;
+      }
+      zone[k]=z;
+      power[k]=255*intensity;
+      counts[z] += power[k];
+      if (counts[z] > counts[dominant]) dominant=z;
+    }
+    if (!dominant) return;
+    f.realm = {zone,power,seam,dominant,eyeX,eyeY,share:counts[dominant]/(255*dem.length)};
+    if (counts[2]) f.realm.fault=fault;
+    if (frost) f.realm.frost=frost;
+    const read = fineSampler(input);
+    input.wetland = input.wetland.slice();
+    for (let j=0; j<n; ++j) for (let i=0; i<n; ++i) {
+      const x=i*cell-half,y=j*cell-half,q=j*n+i;
+      const k=Math.round(j*cell/cf)*nf+Math.round(i*cell/cf);
+      if (!zone[k]) continue;
+      input.elevation[q]=read(dem,x,y);
+      const h=power[k]/255;
+      if (zone[k]===7) input.wetland[q]=Math.max(input.wetland[q],h*(.5+.5*seam[k]/255));
+      else if (zone[k]===2 || zone[k]===3 || zone[k]===8) input.wetland[q]*=1-h;
+    }
+  }
+  function magicCover(site,x,y) {
+    const { nf, cf, realm } = site.fine;
+    const k = clamp(Math.round((y+site.half)/cf),0,nf-1)*nf+clamp(Math.round((x+site.half)/cf),0,nf-1);
+    const h=realm.power[k]/255, seam=realm.seam[k]/255;
+    switch (realm.zone[k]) {
+      case 2: return h>.66 || h*seam>.25 ? COVER.rock : h>.44 ? COVER.barren : 0;
+      case 3: return h>.68 || h*seam>.31 ? COVER.rock : h>.46 ? COVER.barren : 0;
+      case 4: return h*(.65+.75*seam)>.47 ? COVER.rock : 0;
+      case 5: return h*(.84+.6*seam)>.54 ? COVER.forest : 0;
+      case 6: return h*seam>.09 || h>.84 ? COVER.rock : 0;
+      case 7: return h*(.48+.73*seam)>.46 ? COVER.marsh : 0;
+      case 8: return h*(.83+.45*seam)>.65 ? COVER.barren : 0;
+      default: return 0;
+    }
+  }
+  // 深层使用本层的岩台、矿脊、流速和对外交通方向，不读取地表陆海掩膜。
+  function deepDensity(city) {
+    return 12000 + 27000*lfStep(1000,16500,city.population);
+  }
+  function sculptDeepCity(input) {
+    const d=input.city.deep, f=input.fine;
+    if(!d || f.deep) return;
+    const {half,n,cell}=input.frame, {nf,cf,dem,kind,depth,wd}=f, read=fineSampler(input);
+    const cave=d.kind==="cave", sealed=!cave&&!d.aquatic;
+    const seed=hash32(d.seed,d.kind,"bed"), noise=noise2(seed), R=rng(seed);
+    const phase=d.directions[0]??R()*Math.PI*2, cs=Math.cos(phase),sn=Math.sin(phase);
+    const radius=clamp(Math.sqrt(input.city.population/deepDensity(input.city)/Math.PI)*1000,96,half*.48);
+    const shells=[], count=sealed ? d.domes : 0;
+    if(count) {
+      const core=count>=5||count===1;
+      if(core)shells.push({x:0,y:0,r:radius*(count===1?1.32:.55)});
+      const ring=count-shells.length, offset=ring===2 ? .56:ring===3 ? .69:ring===4 ? .77:.91;
+      for(let i=0;i<ring;i++){
+        const angle=phase+i*Math.PI*2/ring;
+        shells.push({x:Math.cos(angle)*radius*offset,y:Math.sin(angle)*radius*offset,r:radius*1.29/Math.sqrt(count)});
+      }
+    }
+    const ridge=new Uint8Array(dem.length), food=new Uint8Array(dem.length), glow=new Uint8Array(dem.length);
+    const reserve=new Uint8Array(dem.length), pillars=[];
+    if(cave) {
+      const number=d.geology===3 ? 28 : d.geology===2 ? 21 : 15;
+      for(let i=0;i<number;i++) {
+        const angle=phase+Math.PI*2*(i+R()*.62)/number, dist=radius*(.68+R()*.86);
+        if(d.directions.some(a=>Math.cos(angle-a)>.984)) continue;
+        pillars.push({x:Math.cos(angle)*dist,y:Math.sin(angle)*dist,r:clamp(radius*(.04+.095*R()),28,132)});
+      }
+    }
+    const columns=new Float32Array(dem.length);
+    for(const p of pillars){
+      const scale=p.r/cf, dist=1.35*scale, x=(p.x+half)/cf,y=(p.y+half)/cf;
+      // 岩柱沿层理被水蚀开，柱顶留台面，柱脚融入附近岩坡。
+      const axis=phase+1.2*noise(p.x/227,p.y/227), dx=Math.cos(axis)/scale, dy=Math.sin(axis)/scale;
+      for(let i=Math.max(0,Math.floor(y-dist));i<=Math.min(nf-1,y+dist);i++)for(let j=Math.max(0,Math.floor(x-dist));j<=Math.min(nf-1,x+dist);j++){
+        const k=i*nf+j;
+        const u=(j-x)*dx+(i-y)*dy, v=(i-y)*dx-(j-x)*dy;
+        const edge=Math.max(Math.abs(u),1.33*Math.abs(v),.79*Math.abs(u+v),.71*Math.abs(u-1.37*v));
+        const cut=edge+.17*noise(j/scale*1.6,i/scale*1.6)+.055*noise(j*.14,i*.14);
+        const column=.24*(1-lfStep(.76,1.21,cut))+.76*(1-lfStep(.41,.85,cut));
+        columns[k]=Math.max(columns[k],column);
+      }
+    }
+    for(let j=0;j<nf;j++)for(let i=0;i<nf;i++) {
+      const k=j*nf+i;
+      if(kind[k] || depth[k]>0) continue;
+      const x=i*cf-half,y=j*cf-half,r=Math.hypot(x,y);
+      const a=x*cs+y*sn,b=y*cs-x*sn;
+      const cloud=noise(a/320,b/287), band=noise(a/153+11,b/81),grain=noise(x/31,y/36+8);
+      const outside=lfStep(radius*.7,radius*1.73+135,r), clear=lfStep(4,48,wd[k]);
+      let stone, bloom, height;
+      // 宽阔台地与低槽由同一组倾斜岩层分出。大尺度褶皱限定轮廓，局部风化只切削崖缘。
+      const bedding=noise((a+51*cloud+9*band)/576+3.4,(b+48*cloud)/344-6.2)+.24*cloud+.12*band+.027*grain;
+      if(cave) {
+        const lip=.60*lfStep(.08,.24,bedding)+.28*lfStep(.27,.45,bedding)+.12*lfStep(.52,.69,bedding);
+        stone=Math.max(lip*outside,columns[k]*(.92+.23*grain));
+        bloom=lfStep(.15,.7,cloud+.56*band+.22*grain+d.ore*.003);
+        height=(23+39*outside)*stone+(.24+outside)*(cloud*6+band*1.4+grain*.31);
+      } else {
+        const tide=d.flow/100, abyss=clamp(-d.level/5600,0,1);
+        const shelf=bedding+(d.geology===3 ? .19:0);
+        const coral=.47*lfStep(-.09,.18,shelf)+.39*lfStep(.24,.39,shelf)+.14*lfStep(.49,.73,shelf);
+        const channel=lfStep(.12,.67,-shelf);
+        stone=coral*(.26+.72*outside);
+        bloom=lfStep(.1,.75,cloud-.44*band+.68*grain+.4*coral);
+        height=(.12+outside)*(24*stone+3*cloud+band*(.9+tide)-channel*(9+8*abyss));
+        if(sealed) {
+          // 穹基削平海床，穹室间的辐射通廊保留通路。
+          let min=Infinity;
+          for(const q of shells)min=Math.min(min,Math.hypot(x-q.x,y-q.y)-q.r);
+          const away=lfStep(-15,46,min);
+          reserve[k]=255*away;
+          stone*=away;
+          height=height*away+(.9+.24*band)*(1-away);
+        }
+      }
+      const dz=height*clear;
+      dem[k]+=dz;
+      if(depth[k]>-900)depth[k]=Math.min(-.001,depth[k]-dz);
+      ridge[k]=clamp(255*stone*clear,0,255);
+      glow[k]=255*bloom*clear;
+      food[k]=255*clamp(.23+d.food*.006+cloud*.43-band*.28+grain*.1-stone*.54,0,1)*clear;
+    }
+    f.deep={ridge,glow,food,reserve,shells,cave,sealed,cs,sn};
+    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+      const k=j*n+i;
+      if(input.land[k]>0) input.elevation[k]=read(dem,i*cell-half,j*cell-half);
+    }
+    input.landform.notes=[cave?"承顶岩柱之间挖出街巷，地热与渗水滋养菌田。":sealed?"海床上的穹室共用密封进出口，通廊沿本层航路展开。":"潮流在海床刻出波纹，居民依礁台营建。"];
+    if(cave) input.landform.kind=input.rivers.length?"river":input.waterKind.includes(2)?"estuary":"valley";
+  }
+  // 穹基先定选址，封顶时用落成街坊回算穹室中心及半径。开放礁城只设外部护泡。
+  function cityBubbles(deep,blocks,roads) {
+    if(deep.cave || !blocks.length)return [];
+    const groups=(deep.sealed?deep.shells:[{x:0,y:0}]).map(({x,y})=>({x,y,lots:[]}));
+    for(const b of blocks){
+      const [x,y]=centroidOf(b.poly);
+      let best,dist=Infinity;
+      for(const g of groups){
+        const l=(g.x-x)**2+(g.y-y)**2;
+        if(l<dist){best=g;dist=l;}
+      }
+      best.lots.push({x,y,poly:b.poly});
+    }
+    // 没有街坊的预留舱改由最靠近它的已建街区分担。
+    for(const g of groups)if(!g.lots.length){
+      let src,index,d=Infinity;
+      for(const p of groups)if(p.lots.length>1)p.lots.forEach(({x,y},i)=>{
+        const l=(g.x-x)**2+(g.y-y)**2;
+        if(l<d){d=l;src=p;index=i;}
+      });
+      if(src)g.lots.push(src.lots.splice(index,1)[0]);
+    }
+    const bubbles=[];
+    for(const {lots} of groups){
+      if(!lots.length)continue;
+      let l=Infinity,t=Infinity,r=-Infinity,b=-Infinity;
+      for(const {poly} of lots)for(let i=0;i<poly.length;i+=2){
+        l=Math.min(l,poly[i]);r=Math.max(r,poly[i]);t=Math.min(t,poly[i+1]);b=Math.max(b,poly[i+1]);
+      }
+      const q={x:(l+r)/2,y:(t+b)/2,r:0,gates:[]};
+      for(const {poly} of lots)for(let i=0;i<poly.length;i+=2)
+        q.r=Math.max(q.r,Math.hypot(q.x-poly[i],q.y-poly[i+1]));
+      q.r+=deep.sealed?16:28;
+      bubbles.push(q);
+    }
+    // 外层通道只在道路真正穿过泡壁处开口。相邻舱室共用的内墙不设外闸。
+    for(const q of bubbles)for(const {pts:[x,y,u,v]} of roads){
+      const dx=u-x,dy=v-y,ax=x-q.x,ay=y-q.y,a=dx*dx+dy*dy;
+      const b=dx*ax+dy*ay,k=b*b-a*(ax*ax+ay*ay-q.r*q.r);
+      if(k<=0)continue;
+      for(const s of [(-b-Math.sqrt(k))/a,(-b+Math.sqrt(k))/a]){
+        if(s<0||s>1)continue;
+        const gx=x+s*dx,gy=y+s*dy;
+        if(bubbles.some(o=>o!==q && (gx-o.x)**2+(gy-o.y)**2<(o.r+7)**2))continue;
+        const angle=Math.atan2(gy-q.y,gx-q.x);
+        if(!q.gates.some(t=>Math.cos(t-angle)>Math.cos(16/q.r)))q.gates.push(angle);
+      }
+    }
+    return bubbles;
+  }
+  // 与地表林木一样，按高程材质和水分播种。留出街坊、道路、菌床与防护泡的净空。
+  function deepLandscape(site,blocks,roads,fields,seed){
+    const deep=site.fine.deep,half=site.half;
+    const bubbles=cityBubbles(deep,blocks,roads);
+    const n=Math.min(961,Math.ceil(2*half/6)+1),step=2*half/(n-1),mask=new Uint8Array(n*n);
+    for(const b of blocks)rasterPoly(mask,n,step,half,b.poly,1);
+    for(const road of roads)rasterLine(mask,n,step,half,...road.pts,road.w/2+2,1);
+    const {pts,off,tone}=fields;
+    for(let i=0;i<tone.length;i++)
+      rasterPoly(mask,n,step,half,pts.subarray(2*off[i],i+1<off.length?2*off[i+1]:pts.length),1);
+    const dist=lfDist(mask,n,n,step),rnd=rng(hash32(seed,"colonies")),noise=noise2(hash32(seed,"patches"));
+    const spacing=Math.max(15,half/168),colonies=[];
+    for(let j=-half+20;j<half-20;j+=spacing)for(let i=-half+20;i<half-20;i+=spacing){
+      const x=i+spacing*rnd(),y=j+spacing*rnd();
+      if(x>half-20||y>half-20)continue;
+      const ridge=site.fbil(deep.ridge,x,y)/255, wet=site.fbil(deep.food,x,y)/255;
+      const bloom=site.fbil(deep.glow,x,y)/255;
+      const patch=noise(x/134,y/134)+.6*noise(x/47,y/47);
+      const growth=.52*patch+.36*bloom+.21*wet+.13*ridge;
+      if(rnd()>.04+clamp(growth-.18,0,.88))continue;
+      const r=(6+9*rnd())*(.8+.54*clamp(growth,0,1));
+      const cell=Math.round((x+half)/step)+n*Math.round((y+half)/step);
+      if(dist[cell]<r+step||site.wet(x,y,r+2)||bubbles.some(q=>(q.x-x)**2+(q.y-y)**2<(q.r+r+5)**2))continue;
+      const local=noise(x/89+7,y/94-5)+rnd()*.46;
+      // 同一材质的石柱、矿簇、丛生植被、菌伞或桌状珊瑚、海绵或菌环、枝状群落。
+      const kind=ridge>.30 ? (bloom>.5?1:0) : wet>.61 && local<.65 ? 2 :
+        local<-.16 ? 0 : local<.19 ? 3 : local<.55 ? 5 : bloom>.58 ? 4 : 1;
+      colonies.push(x,y,r,kind*6+rnd.int(6));
+    }
+    return {cave:deep.cave,sealed:deep.sealed,shells:deep.sealed?bubbles:[],shield:deep.sealed?null:bubbles[0],colonies:Float32Array.from(colonies)};
+  }
+  // 将同一组根脊交给高程、街路代价、地表材质与木纹线。岩台沿环海内壁的切线展开。
+  function sculptAncientGround(input) {
+    const src=input.ancientGround, f=input.fine;
+    if (!src || f.ancient) return;
+    const {n,cell,half}=input.frame, {nf,cf,kind,dem,depth,wd,cd}=f;
+    const root=src.kind==="root",read=fineSampler(input);
+    const noise=noise2(hash32(input.key.worldSeed,"ancient",input.frame.gx,input.frame.gy));
+    const theta=Math.atan2(-src.center[1],-src.center[0]), ca=Math.cos(theta), sa=Math.sin(theta);
+    const bankAt=(x,y)=>lfStep(1,18,read(wd,x,y));
+    const data=root ? self.TreeGround.build(src,half,nf,cf,false,bankAt,{rng,hash32,noise2})
+      : {ridge:new Uint8Array(dem.length)};
+    const {ridge}=data;
+    for(let j=0;j<nf;j++)for(let i=0;i<nf;i++){
+      const k=j*nf+i, x=i*cf-half,y=j*cf-half;
+      const bank=lfStep(7,58,Math.min(wd[k],cd[k]));
+      if ((!root && !bank) || kind[k] || depth[k]>0) {ridge[k]=0;continue;}
+      const grain=noise(x/73,y/66), fold=noise(x/241-10,y/232+4);
+      let dz;
+      if(root) {
+        const h=ridge[k]/255;
+        dz=h*(14+6*fold+2*grain)+bank*(1.8*fold+grain)*data.forest[k]/255;
+      } else {
+        const a=x*ca+y*sa, b=y*ca-x*sa;
+        const layer=a+78*fold+22*grain+4*noise(b/30,a/27);
+        const terrace=Math.pow(.5+.5*Math.sin(layer/29),3);
+        const rock=bank*terrace*clamp(.62+.43*fold+.28*grain,.12,1);
+        ridge[k]=255*rock;
+        dz=rock*10+bank*(4*fold+1.8*grain);
+      }
+      dz*=input.city.population>0 ? .34+.66*lfStep(.12,.65,Math.hypot(x,y)/half) : 1;
+      dem[k]+=dz;
+      if(depth[k]>-900) depth[k]=Math.min(-.001,depth[k]-dz);
+    }
+    f.ancient=data;
+    for(let j=0;j<n;j++) for(let i=0;i<n;i++) {
+      const k=j*n+i;
+      if(input.land[k]>0) input.elevation[k]=read(dem,i*cell-half,j*cell-half);
+    }
+  }
   function analyse(input, site) {
+    if (input.magicSurface) sculptMagicGround(input);
+    if (input.ancientGround) sculptAncientGround(input);
+    if(input.city.deep) sculptDeepCity(input);
     site = site || new Site(input);
     const n = site.n, c = site.cell, builtR0 = Math.sqrt(Math.min(Math.PI * 2800 * 2800, input.city.population / 11e3 * 1e6) / Math.PI);
     let waterNear = 1e9, riverNear = 1e9, riverW = 0, lo = Infinity, hi = -Infinity, ss = 0, sn = 0;
@@ -13743,7 +15049,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
   }
   // 斜穿城濠的路改成正交过濠：近城一端先垂直跨过濠水，再沿外岸接回原来的路
-  function straightenMoatCrossings(g, moats, fort) {
+  function straightenMoatCrossings(g, moats, fort, site) {
     for (const m of moats) {
       if (!m.water) continue;
       const P = m.pts, n = P.length / 2, segs = m.closed !== false ? n : n - 1, half = m.w / 2;
@@ -13833,7 +15139,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           nx /= d;
           ny /= d;
           const qx = qi.qx + nx * (half + 5), qy = qi.qy + ny * (half + 5);
-          if (crosses(qx, qy, qx + nx * 4, qy + ny * 4)) {
+          if (crosses(qx, qy, qx + nx * 4, qy + ny * 4) || !site.segDry(g.x[nd],g.y[nd],qx,qy,w/2,2)) {
             ports.length = 0;
             break;
           }
@@ -13844,7 +15150,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           let best = null;
           for (const pt of ports) {
             const d = Math.hypot(pt[1] - g.x[O], pt[2] - g.y[O]);
-            if (!crosses(pt[1], pt[2], g.x[O], g.y[O]) && (!best || d < best.d)) best = { pt, d };
+            if (!crosses(pt[1],pt[2],g.x[O],g.y[O]) && site.segDry(pt[1],pt[2],g.x[O],g.y[O],w/2,2) && (!best || d < best.d)) best = { pt, d };
           }
           return best && [O, best.pt];
         });
@@ -13886,10 +15192,10 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (node2 !== b) g.pushEdge(node2, b, g.ew[e], g.ecls[e], false);
     }
   }
-  function trimUnlandedBridgeEnds(g) {
+  function trimDeadEnds(g) {
     const ends = [];
     for (let n = 0; n < g.nodeCount; n++) {
-      if (g.degree(n) === 1 && g.ebridge[g.adj[n][0]]) ends.push(n);
+      if (g.degree(n) === 1) ends.push(n);
     }
     for (const end of ends) {
       let node = end;
@@ -13902,7 +15208,4213 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
     }
   }
+  const COAST_WORKS = new Set(["work-seawall", "work-polder", "work-coast-defense", "work-breakwater"]);
+  const CANAL_WORKS = new Set(["work-grand-canal", "work-isthmus-canal"]);
+  const RIDGE_WORKS = new Set(["work-great-wall", "work-beacon-line"]);
+  const RIVER_WORKS = new Set(["work-irrigation", "work-marsh-drain", "work-dam", "work-bridge", "work-levee", "work-aqueduct", ...CANAL_WORKS]);
+  const SITE_CROSSINGS = new Set(["work-bridge", "work-imperial-road", "work-plank-road", "work-railway", "work-aqueduct"]);
+  const mixNumber = (a, b, t) => a + (b - a) * t;
+  const bell = (x) => Math.exp(-x * x);
+  const acrossFrame = (heading) => Math.atan(clamp(Math.tan(heading), -0.78, 0.78));
+  function siteBasis(heading) {
+    const c = Math.cos(heading), s = Math.sin(heading);
+    return {
+      along: (x, y) => c * x + s * y,
+      cross: (x, y) => c * y - s * x,
+      point: (a, b) => [c * a - s * b, s * a + c * b]
+    };
+  }
+  function fineSampler(input) {
+    const { nf, cf } = input.fine, half = input.frame.half;
+    return (field, x, y) => {
+      const u = clamp((x + half) / cf, 0, nf - 1), v = clamp((y + half) / cf, 0, nf - 1);
+      const i = Math.min(nf - 2, Math.floor(u)), j = Math.min(nf - 2, Math.floor(v)), k = j * nf + i;
+      return mixNumber(mixNumber(field[k], field[k + 1], u - i), mixNumber(field[k + nf], field[k + nf + 1], u - i), v - j);
+    };
+  }
+  function siteRiverLine(rivers, reach) {
+    let best = null;
+    for (const river of rivers) {
+      const points = [];
+      for (let i = 0; i < river.pts.length; i += 3) points.push(river.pts[i], river.pts[i + 1]);
+      const line = new LfLine(points);
+      const near = line.near(0, 0, reach);
+      if (!near) continue;
+      const width = mixNumber(river.pts[near.i * 3 + 2], river.pts[near.i * 3 + 5], near.t);
+      const score = near.d - Math.min(200, width) * 0.35;
+      if (!best || score < best.score) best = { river, line, near, width, score };
+    }
+    return best;
+  }
+  function siteRiverPoints(line, widthAt) {
+    return { shaped: true, mouth: false,
+      pts: Float32Array.from(line.P.flatMap((x, i) => i % 2 ? [x, widthAt(line.acc[i >> 1])] : [x])) };
+  }
+  function siteWaterDistances(fine) {
+    const { nf: n, cf: cell, kind } = fine;
+    const toWater = lfDist(kind, n, n, cell);
+    const toLand = lfDist(kind.map(k => Number(k === 0)), n, n, cell);
+    const toRiver = lfDist(kind.map(k => Number(k === 3)), n, n, cell);
+    fine.wd = toWater.map((d, k) => kind[k] ? -toLand[k] : d);
+    fine.rd = toRiver.map((d, k) => kind[k] === 3 ? -toLand[k] : d);
+    const lakes = kind.map(k => Number(k === 2 || k === 4));
+    fine.lakeDistance = lakes.some(Boolean) ? lfDist(lakes, n, n, cell) : null;
+  }
+  // Local coordinates shared by the glacier height field and the painted ice.
+  // Two accumulation basins converge above a single valley tongue.
+  function glacierSection(a, b, h, frost=false) {
+    const u = a / h, v = b / h;
+    const axis = .12 * Math.sin(3.8*u + .3) + .038 * Math.sin(7*u);
+    const head = bell((u + .55)/.34), taper = lfStep(.14,.68,u);
+    const cross = (v-axis) / (.135 + .16*head - .046*taper);
+    const sideAxis = axis + .94*Math.max(0,-u-.02);
+    const side = (v-sideAxis)/(.086 + .064*bell((u+.48)/.22));
+    const main = Math.hypot(cross, Math.max(0,u-.22)/.42, Math.max(0,-u-.65)/.37);
+    const branch = Math.hypot(side,Math.max(0,u+.1)/.18,Math.max(0,-u-.52)/.27);
+    const margin = Math.min(main,branch) + .022*Math.sin(23*u+7*v) + .011*Math.sin(51*u-5*v);
+    const ice = 1-lfStep(.94,1.075,margin);
+    const lane = branch < main ? side : cross;
+    const flowBand = Math.sin(23*lane + 2.3*Math.sin(u*5)+.65*Math.sin(13*lane+u*7));
+    const shear = lfStep(.52,.94,Math.abs(lane))*.52;
+    const fall = bell((u+.10)/.13) + .76*bell((u-.39)/.105);
+    let fissure=0;
+    if (!frost) {
+      const slit = Math.abs(Math.sin(97*u+16*u*u + 3.1*lane*lane + 1.4*Math.sin(27*u-3*lane)+.8*Math.sin(13*v+4*u)));
+      const cracks = 1-lfStep(.045,.28,slit);
+      fissure = ice*cracks*clamp(shear+fall,0,1)*lfStep(-.14,.53,Math.sin(11*lane+19*u)+.65*Math.cos(7*lane-26*u));
+    }
+    const seam = Math.abs(cross-(.24-.36*u+.1*Math.sin(4.5*u)+.045*Math.sin(19*u)));
+    const moraine = (1-lfStep(.025,.13,seam))*lfStep(-.25,-.04,u) + .86*lfStep(.78,1.02,margin) + .52*taper*lfStep(.2,1,main);
+    return {ice,margin,main,cross,fissure,moraine,flowBand,head,fall,lane,branch};
+  }
+  // 各岩台独立生成前、后缘和岩根断面。溢水口与地面的受水点共用坐标。
+  function cloudIsles(h, heading, seed) {
+    const rnd = rng(hash32(seed, "cloud-isles")), islands = [];
+    const slant = .32*Math.sin(heading)+rnd()*.46-.23;
+    function place(x, y, r) {
+      if (Math.abs(x)+r*1.45>h || y-r*1.04 < -h || y+r*1.98 > h) return false;
+      if (islands.some(q=>Math.hypot(x-q.x,(y-q.y+.26*(r-q.r))*.93)<(r+q.r)*1.06)) return false;
+      const grain = hash32(seed, "sky-rock", islands.length), field = noise2(grain);
+      const n = Math.max(38,Math.round(r*.35)), phase=rnd()*6.28;
+      const tilt=slant*.63+(rnd()-.5)*.36, aspect=.45+.22*rnd(), root=.31+.25*rnd();
+      const north=[],south=[],toe=[];
+      for (let i=0;i<=n;i++) {
+        const u=i/n*2-1, sideScale=Math.pow(1-u*u,.46);
+        const rough=(t)=>field(u*3.4,t)*.14+field(u*9,t)*.052+field(u*25,t)*.019;
+        const spine=u*tilt+.079*Math.sin(u*4+phase)+.055*Math.cos(8*u-phase);
+        const bank=.84+.21*Math.cos(6*u+phase)+.08*Math.sin(u*12+phase);
+        north.push(r*(spine-sideScale*Math.max(.14,aspect*bank+rough(3))));
+        south.push(r*(spine+sideScale*Math.max(.14,aspect*bank+rough(10))));
+        const base=sideScale*(root+.093*Math.sin(6*u-phase)+.072*Math.cos(u*13)+rough(27));
+        toe.push(Math.max(south[i]+r*sideScale*.085,r*(aspect*.83+u*tilt*.65+base-.1*Math.abs(u))));
+      }
+      const island={x,y,r,grain,north,south,toe};
+      if(r>125 && (!islands.length || rnd()<.41)) {
+        // 先在岛顶找一段横跨整个出水沟的缓岸，再把集水盆地放入两岸之间。
+        // 固定的池心会被背缘切断；断口过陡又会让溪流在一侧提前跌入山谷。
+        const prefer=n*(.31+.38*rnd()), margin=Math.ceil(n*.112);
+        const channel=Math.min(12,Math.max(3.6,r*(.017+.016*rnd()))), mouth=Math.ceil(n*channel/r);
+        let best=-Infinity, index, back, front;
+        for(let j=Math.ceil(n*.255);j<=n*.745;j++){
+          let lo=-Infinity, hi=Infinity, steep=0;
+          for(let i=j-margin;i<=j+margin;i++){
+            lo=Math.max(lo,north[i]); hi=Math.min(hi,south[i]);
+            if(Math.abs(j-i)<=mouth)steep=Math.max(steep,Math.abs(south[i]-south[j]));
+          }
+          const score=(hi-lo)-2.2*steep-r*1.55*Math.abs(j-prefer)/n;
+          if(score>best){best=score;index=j;back=lo;front=hi;}
+        }
+        const dx=r*(2*index/n-1);
+        const fallSeed=rng(hash32(grain,"pool")), span=front-back;
+        const poolY=back+span*(.35+.09*fallSeed()), poolRY=Math.min(r*(.083+.07*fallSeed()),span*.215);
+        const poolRX=Math.min(r*(.095+.064*fallSeed()),poolRY*1.54);
+        // 侵蚀瀑口的崖唇。两侧沿原生断面过渡，出口宽度和崖面绘图共用同一测线。
+        const lipY=south[index]-.018*r;
+        for(let i=index-margin;i<=index+margin;i++){
+          const d=(i-index)*2*r/n;
+          const f=1-lfStep(1.05,3.4,Math.max(0,Math.abs(d)-2*r/n)/channel);
+          south[i]+=f*(lipY+.17*channel*Math.sin(d/channel*2)-south[i]);
+          toe[i]=Math.max(toe[i],south[i]+r*.075);
+        }
+        const drop=Math.max(south[index]+.75*r,Math.max(...toe)+r*(.28+.26*rnd()));
+        const drift=r*(rnd()-.5)*.11;
+        if(span>r*.285) island.fall={dx,lip:south[index],drop:Math.min(h-y-85,drop),drift,
+          poolY,poolRX,poolRY,channel,bend:r*(fallSeed()-.5)*.168};
+      }
+      islands.push(island);
+      return true;
+    }
+    place((rnd()-.5)*.14*h,-h*(.09+.075*rnd()),h*(.25+.042*rnd()));
+    // 同一道风脉分出数块主岛，次生碎岩靠近母岛而非按圆环等距排布。
+    const major=5+rnd.int(3);
+    for(let i=1;i<major;i++) {
+      const r=h*(.089+.07*rnd());
+      for(let k=0;k<38;k++){
+        const x=h*(rnd()-.5)*1.55, y=h*(rnd()-.5)*1.47+x*slant;
+        if(place(x,y,r))break;
+      }
+    }
+    const parents=islands.slice();
+    for(const q of parents)for(let i=0;i<1+rnd.int(3);i++){
+      const r=(.17+.35*rnd())*Math.min(212,q.r);
+      for(let k=0;k<15;k++){
+        const a=rnd()*2*Math.PI, d=(q.r+r)*(1.14+.45*rnd());
+        if(place(q.x+Math.cos(a)*d,q.y+Math.sin(a)*d,r))break;
+      }
+    }
+    return islands;
+  }
+  // 局部走向取世界灵脉的出入方向。每条支脉在同一份高程上开槽，矿化沿崖面断续出露。
+  function leyRelief(fine,h,angles,seed) {
+    const {nf:n,cf,dem,depth,wd,cd,kind}=fine;
+    const R=rng(seed), N=noise2(seed), strength=new Float32Array(dem.length);
+    const core=h*.124, points=[];
+    const stamps=(x,y,r,amp)=>{
+      const a=(x+h)/cf,b=(y+h)/cf,z=2*r/cf;
+      for(let j=Math.max(0,Math.floor(b-z));j<=Math.min(n-1,b+z);j++){
+        const row=(j-b)**2;
+        for(let i=Math.max(0,Math.floor(a-z));i<=Math.min(n-1,a+z);i++){
+          const t=1-((i-a)**2+row)/(z*z);
+          if(t>0)strength[j*n+i]=Math.max(strength[j*n+i],t*t*t*amp);
+        }
+      }
+    };
+    const paths=[];
+    function trace(x0,y0,a,len,width,branch) {
+      const ux=Math.cos(a),uy=Math.sin(a),off=R()*24,sub=R()*.32+.3;
+      const step=Math.max(cf*.75,2.5);
+      let fork=false, line=[];
+      for(let u=0;u<len;u+=step){
+        const t=u/len;
+        const side=lfStep(0,core,u)*width*(2.9*N(u/340,off)+1.25*N(u/135,off+5)+.29*N(u/53,off+8));
+        const x=x0+ux*u-uy*side,y=y0+uy*u+ux*side;
+        if(Math.max(Math.abs(x),Math.abs(y))>=h-cf) break;
+        const r=width*(.91+.52*N(x/94,y/89)-.44*t);
+        const amp=(branch?.76:1)*(1-lfStep(.78,1,t));
+        stamps(x,y,r,amp);
+        const k=Math.round((y+h)/cf)*n+Math.round((x+h)/cf);
+        const clear=kind[k]===1||Math.min(wd[k],cd[k])>14;
+        if(clear&&Math.hypot(x,y)>core*.6&&amp>.18&&N(x/91,y/113)+.17*N(x/21,y/19)>-.31){
+          line.push(x,y);
+          if(!branch && R()<.026)points.push(x,y,r);
+        } else if(line.length){if(line.length>6)paths.push(line);line=[];}
+        if(!branch && !fork && t>sub) {
+          fork=true;
+          trace(x,y,a+(R()<.5?-1:1)*(.45+R()*.65),len*(.2+R()*.23),width*.52,true);
+        }
+      }
+      if(line.length>6)paths.push(line);
+    }
+    const dirs=angles.slice().sort((a,b)=>a-b);
+    for(let i=0;i<dirs.length;i++){
+      const next=dirs[(i+1)%dirs.length]+(i===dirs.length-1?2*Math.PI:0);
+      const prev=dirs[(i+dirs.length-1)%dirs.length]-(i===0?2*Math.PI:0);
+      trace(0,0,.58*dirs[i]+.21*(prev+next),h*(.88+R()*.37),h*(.027+R()*.022),false);
+    }
+    const strata=new Uint8Array(dem.length);
+    for(let k=0;k<dem.length;k++){
+      const x=(k%n)*cf-h,y=Math.floor(k/n)*cf-h;
+      const f=N(x/110,y/112), micro=N(x/24,y/23);
+      const r=Math.hypot(x,y)/core+.21*f+.05*micro;
+      const lobe=bell((r-1)/.24),neck=bell((r-.6)/.19);
+      const s=strength[k], edge=Math.min(1,(h-Math.max(Math.abs(x),Math.abs(y)))/86);
+      const clear=kind[k]===1?lfStep(0,32,-wd[k]):lfStep(2,40,Math.min(wd[k],cd[k]));
+      const power=edge*clear;
+      const rel=(29*lobe+13*neck-25*bell(r/.69)+25*s-42*s**3+5*s*f+3*micro*s)*power;
+      const dz=kind[k] ? Math.min(depth[k]*.45,rel) : rel;
+      dem[k]+=dz;
+      if(kind[k] || depth[k]>-900)depth[k]=kind[k]?depth[k]-dz:Math.min(-.01,depth[k]-dz);
+      strata[k]=255*clamp((s*(.84+.3*f+.21*micro)+.72*neck+.37*lobe+.7*bell(r/.34))*power,0,1);
+    }
+    fine.ley={paths,points,degree:angles.length};
+    fine.mineral=strata;
+  }
+  function refineSiteTerrain(input, meta) {
+    const fine = input.fine, { nf: n, cf: cell, dem, depth, kind } = fine;
+    const { half } = input.frame, id = meta.proto === "magic-fall" ? "nat-waterfall" : meta.proto, natural = meta.geoMeta;
+    const heading = natural?.heading ?? meta.heading ?? meta.entryHeading ?? 0;
+    const seed = hash32(input.key.worldSeed, input.key.cityIndex, "site-landform");
+    const noise = noise2(seed), warp = noise2(hash32(seed, "warp")), read = fineSampler(input);
+    const datum = read(dem, 0, 0), h = half;
+    const sea = kind.includes(1), dry = kind.includes(0);
+    const distortion = (x, y) => fbm(warp, x / 510 + 4.2, y / 510 - 7.7, 3);
+    const ridged = (x, y) => {
+      const ridge = (a, b) => 1 - Math.hypot(noise(a, b), 0.13);
+      return 0.67 * ridge(x, y) ** 2 + 0.24 * ridge(x * 2.1 + 7, y * 2.1) ** 2 + 0.09 * ridge(x * 4.3, y * 4.3 - 8) ** 2 - 0.5;
+    };
+    const edgeFade = (x, y) => (1 - lfStep(h * 0.77, h, Math.abs(x))) * (1 - lfStep(h * 0.77, h, Math.abs(y)));
+    const visit = (angle, fn) => {
+      const basis = siteBasis(angle);
+      for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+        const x = i * cell - h, y = j * cell - h;
+        fn(j * n + i, basis.along(x, y), basis.cross(x, y), x, y);
+      }
+    };
+    let edited = false, waterChanged = false;
+    function flood(k, z, level, type) {
+      const old = kind[k];
+      dem[k] = z;
+      depth[k] = level - z;
+      kind[k] = depth[k] > 0 ? type : 0;
+      waterChanged ||= old !== kind[k];
+    }
+    const drySculpt = (angle, profile, strength = 1) => {
+      edited = true;
+      visit(angle, (k, a, b, x, y) => {
+        if (kind[k]) return;
+        const edge = edgeFade(x, y);
+        if (!edge) return;
+        const fade = edge * lfStep(0, 82, fine.wd[k]);
+        const u = a + 105 * distortion(a, b), v = b + 92 * distortion(b + 800, a - 320);
+        dem[k] += profile(u, v, dem[k]) * fade * strength;
+      });
+    };
+    const nearRiver = siteRiverLine(input.rivers, h * 0.68);
+    if (id==="magic-crater") {
+      drySculpt(heading,(a,b) => {
+        const r=Math.hypot(a,b*.93)/h;
+        return 66*bell((r-.37)/.073) - 72*bell(r/.29) + 9*ridged(a/120,b/150);
+      });
+    } else if (id==="magic-hub") {
+      leyRelief(fine,h,meta.leyAngles,seed);
+      edited=true;
+    } else if (id==="magic-isle") {
+      const isles=fine.isles=cloudIsles(h,heading,seed);
+      // 岩台取水汇入原河湖。远离岸线才在山麓开小潭，原河道与海岸不改。
+      for(const q of isles){
+        const f=q.fall;
+        if(!f)continue;
+        const x=q.x+f.dx+f.drift,y=q.y+f.drop;
+        // 小溪会在塑形后改道。只有常驻水面可以代替落水潭，支流随最终地势汇入。
+        const radius=Math.min(15+f.channel*4.6,read(fine.wd,x,y)*.46);
+        if(radius < 2*cell) {
+          // 岸边本来就有河湖时，把水帘的落脚点接入近水，避免溅在半山腰。
+          const range=6,u=Math.round((x+h)/cell),v=Math.round((y+h)/cell);
+          let best=Infinity;
+          for(let j=Math.max(0,v-range);j<=Math.min(n-1,v+range);j++)for(let i=Math.max(0,u-range);i<=Math.min(n-1,u+range);i++){
+            if(!kind[j*n+i])continue;
+            const du=i*cell-h-x,dv=j*cell-h-y,d=du*du+dv*dv;
+            if(d<best) {
+              best=d;
+              f.drift=i*cell-h-q.x-f.dx;
+              f.drop=j*cell-h-q.y;
+            }
+          }
+          continue;
+        }
+        const level=read(dem,x,y)-.9;
+        const reach=Math.ceil(2.2*radius/cell);
+        const ix=Math.round((x+h)/cell),iy=Math.round((y+h)/cell);
+        for(let j=Math.max(0,iy-reach);j<=Math.min(n-1,iy+reach);j++)for(let i=Math.max(0,ix-reach);i<=Math.min(n-1,ix+reach);i++){
+          const k=j*n+i;
+          if(kind[k])continue;
+          const u=(i*cell-h-x)/radius,v=(j*cell-h-y)/radius;
+          const d=Math.hypot(u+.17*v,v*1.27)+.135*noise(u*2+x,v*2+y)+.046*noise(u*6,v*6);
+          if(d>1.85)continue;
+          const z=mixNumber(level+5*Math.tanh((d-1)*1.8),dem[k],lfStep(1.17,1.85,d));
+          if(d<1.17) flood(k,z,level,2); else dem[k]=z;
+          edited=true;
+        }
+      }
+    } else if (id==="magic-spring") {
+      // 泉口落在实地，顺天然坡降长出钙华阶地。临河时将泉眼移到近岸，保留原水体与河床。
+      let cx=0,cy=0,best=-Infinity;
+      for(let j=0;j<n;j+=5)for(let i=0;i<n;i+=5){
+        const k=j*n+i,x=i*cell-h,y=j*cell-h;
+        if(kind[k] || Math.abs(x)>h*.42 || Math.abs(y)>h*.42) continue;
+        const score=Math.min(183,fine.wd[k])-.49*Math.hypot(x,y);
+        if(score>best){best=score;cx=x;cy=y;}
+      }
+      if(best===-Infinity)return;
+      if(read(fine.wd,0,0)>181)cx=cy=0;
+      const rand=rng(seed),top=read(dem,cx,cy)-.8;
+      let angle=heading,slope=-Infinity;
+      for(let i=0;i<16;i++){
+        const a=heading+i*Math.PI/8,dx=Math.cos(a),dy=Math.sin(a);
+        const x=cx+310*dx,y=cy+310*dy;
+        const score=top-read(dem,x,y)+.5*(top-read(dem,cx+157*dx,cy+157*dy))
+          -.11*Math.max(0,130-read(fine.wd,x,y))+rand()*2;
+        if(score>slope){slope=score;angle=a;}
+      }
+      const spring=fine.spring=new Uint8Array(n*n), side=rand()<.5?-1:1;
+      const step=clamp(slope/5,2.6,13), lips=[];
+      for(let u=rand.range(76,108);u<355;u+=rand.range(51,86))
+        lips.push({u,drop:step*rand.range(.7,1.2),gap:rand.range(-.53,.53),arc:rand.range(.12,.38)});
+      input._siteStyle={proto:id,cx,cy};
+      const B=siteBasis(angle);
+      visit(0,(k,a,b,x,y)=>{
+        const dx=x-cx,dy=y-cy;
+        if(kind[k]||Math.abs(dx)>670||Math.abs(dy)>670||fine.wd[k]<10)return;
+        // 两岸共用弯曲中线，受岩脊约束，陡坎在各自的缺口连通上下游。
+        const t=B.along(dx,dy),r=B.cross(dx,dy);
+        if(t< -360||t>650||Math.abs(r)>465)return;
+        const grit=noise(dx/12,dy/12),fold=warp(dx/46,dy/42);
+        const u=t+24*noise(dx/100,dy/85)+7*fold+1.8*grit;
+        const v=r+side*(.19*t+37*Math.sin(t/61))+31*warp(dx/81,dy/90)+11*noise(dx/25,dy/31)+3*grit;
+        const width=91+54*bell((u-151)/82)+34*bell((u+45)/84)-50*lfStep(225,395,u);
+        const head=Math.max(0,-u-15)/135,end=Math.max(0,u-312)/93;
+        const bank=(Math.hypot(v/width,head,end)-1)*width;
+        if(bank>140)return;
+        let level=top,shore=bank;
+        for(const lip of lips){
+          const offset=u-lip.u+lip.arc*v*v/width+6*fold;
+          const cut=Math.abs(v-lip.gap*width)-9+1.2*grit;
+          const crest=10+.24*lip.drop+3*grit-Math.abs(offset);
+          const wall=Math.min(crest,cut),blend=Math.max(0,1-Math.abs(wall-shore)/24);
+          shore=Math.max(shore,wall)+6*blend*blend;
+          level-=lip.drop*lfStep(-9,10,offset);
+        }
+        const dry=fine.wd[k]-10;
+        shore=Math.max(shore,22-dry);
+        const fade=(1-lfStep(18,140,bank))*lfStep(0,21,dry)*edgeFade(x,y);
+        if(!fade)return;
+        const vent=bell((u+12)/38)*bell((v-15*side)/29);
+        const basin=2.9+2.8*bell(u/98)+10.5*vent+.50*fold+.24*grit;
+        const rim=1.55*bell((shore-5)/4)+1.12*bell((shore-17-3*fold)/5);
+        const bed=shore<0?basin*Math.tanh(shore/25):2.2*Math.tanh(shore/10)+rim+.41*fold+.18*grit;
+        const z=mixNumber(dem[k],level+bed,fade);
+        if(fade===1)flood(k,z,level,2);else dem[k]=z;
+        spring[k]=Math.round(255*fade*(1-lfStep(21,95,bank)));
+        edited=true;
+      });
+    } else if(id==="fort-sea"){
+      const offshore=kind.some((v,k)=>v===1 && fine.wd[k]<-270 && Math.max(Math.abs((k%n)*cell-h),Math.abs(Math.floor(k/n)*cell-h))<h-235);
+      if(!offshore){edited=true;visit(meta.entryHeading||heading,(k,u,v)=>{
+        const shore=h*.29+45*Math.sin(v/260)+30*noise(v/250,2);
+        const z=clamp((u-shore)*.13,-36,22);
+        flood(k,z,0,1);
+      });}
+    }else if (CANAL_WORKS.has(id)) {
+      edited=true;
+      const isthmus=id==="work-isthmus-canal";
+      const near=meta.junction ? null : nearRiver?.near, axis=near?Math.atan2(near.ty,near.tx):heading, B=siteBasis(axis);
+      const offset=near?B.cross(...nearRiver.line.at(near.s)) : 0;
+      const center=clamp(offset,-h*.28,h*.28);
+      const breadth=isthmus?57:39, lockHalf=isthmus?110:85;
+      const reach=lockHalf+74;
+      const lateral=u=>{
+        const t=lfStep(reach,reach+h*.46,Math.abs(u));
+        return center+t*(h*.10*Math.sin(u/(h*.62)) + h*.075*noise(u/415,2.9));
+      };
+      const coastWidth=u=>breadth + (isthmus?h*.37*lfStep(h*.55,h*1.12,Math.abs(u)):14*lfStep(reach,reach+180,Math.abs(u)));
+      const xy=B.point(0,center);
+      const stage=read(dem,...xy)+Math.max(0,read(depth,...xy));
+      const mouth=-h*.35;
+      if (meta.junction) {
+        const diff=meta.junction.angle-axis;
+        const skew=clamp(Math.cos(diff)/(Math.sin(diff)||.001),-.72,.72);
+        const width=clamp(meta.junction.width/2,56,132);
+        const course=v=>mouth + v*skew + 45*Math.sin(v/172) + 18*noise(v/90,4);
+        visit(axis,(k,u,v)=>{
+          const bank=Math.abs(u-course(v))-width*(1+.11*noise(v/104,u/123));
+          const z=stage+7*Math.tanh(bank/24)+lfStep(25,200,bank)*(4*noise(u/147,v/135)+5);
+          flood(k,z,stage,3);
+        });
+        input.rivers=[];
+        const channel=[];
+        for(let v=-h*1.55;v<h*1.55;v+=12)channel.push(...B.point(course(v),v),width*2);
+        input.rivers.push({pts:Float32Array.from(channel),shaped:true,mouth:false});
+      }
+      visit(axis,(k,u,v)=>{
+        if(meta.junction && u<mouth) return;
+        const dist=Math.abs(v-lateral(u)), bank=coastWidth(u), buffer=1-lfStep(bank+28,bank+140,dist);
+        if(!buffer)return;
+        const level=stage-.00038*u;
+        const z=level+clamp((dist-bank)*.34,-8,6);
+        const local=mixNumber(dem[k],z,buffer);
+        if(dist<=bank+27)flood(k,z,level,isthmus&&Math.abs(u)>h*.8?1:3);
+        else if(!kind[k])dem[k]=local;
+      });
+      const samples=[];
+      for(let u=meta.junction?mouth:-1.52*h;u<=1.52*h;u+=12)samples.push(...B.point(u,lateral(u)));
+      const line=new LfLine(samples);
+      input.rivers=[siteRiverPoints(line,s=>2*coastWidth(B.along(...line.at(s)))),...(meta.junction?input.rivers:[])];
+      input._lock={x:xy[0],y:xy[1],angle:axis,width:2*breadth,lockHalf};
+    } else if (id === "nat-delta") {
+      // A parent channel feeds staggered distributaries. Water and bed share one surface profile.
+      edited = true;
+      const basis = siteBasis(heading), shore = h * 0.46;
+      const parent = nearRiver?.line;
+      const axis = [];
+      if (parent) for (let i = 0; i < parent.P.length; i += 2) {
+        const x = parent.P[i], y = parent.P[i + 1];
+        if (Math.hypot(x, y) < h * 1.45) axis.push([basis.along(x, y), basis.cross(x, y)]);
+      }
+      axis.sort((a, b) => a[0] - b[0]);
+      const main = a => {
+        let b = 35 * fbm(noise, a / 370, 4.3, 3) + 56 * Math.sin(a / 310 + 0.4);
+        if (axis.length >= 2) {
+          let wSum = 0, vSum = 0, nearest = 3.2;
+          const bw = 260;
+          for (let i = 0; i < axis.length; i++) {
+            const d = Math.abs(a - axis[i][0]) / bw;
+            if (d >= 3.2) continue;
+            nearest = Math.min(nearest,d);
+            const w = Math.exp(-0.5 * d * d)*lfStep(3.2,2.7,d);
+            wSum += w;
+            vSum += w * axis[i][1];
+          }
+          // 上游样点用尽前逐渐收回横向偏移，避免最后一个样点消失时整段河床横跳。
+          if (wSum > 0) b += clamp(vSum / wSum, -h * 0.44, h * 0.44)*lfStep(3.2,1.5,nearest);
+        }
+        return b;
+      };
+      const mainW = clamp(natural.widthM, 65, 154);
+      const fanRng = rng(hash32(seed, "distributaries"));
+      const spreadScale = (.86 + .22 * fanRng()) * (fanRng() < .5 ? -1 : 1);
+      const reaches = [
+        { start: -h * 1.46, spread: 0, width: mainW, mouth: shore + h * 0.53 },
+        { start: -h * 0.58, spread: -0.46, width: mainW * 0.69, mouth: shore + h * 0.48 },
+        { start: -h * 0.39, spread: 0.27, width: mainW * 0.57, mouth: shore + h * 0.47 },
+        { start: -h * .12, parent: 2, spread: .55, width: mainW*.42, mouth: shore + h*.50 },
+        { start: -h * .04, parent: 1, spread: -.20, width: mainW*.25, mouth: shore + h*.41 },
+        { start:  h * .11, parent: 1, spread: -.66, width: mainW*.21, mouth: shore + h*.43 }
+      ];
+      // 同一条干流的分汊按层级分开，流量较小的河口少发育一条潮沟。
+      if (mainW < 114 || fanRng() < .3) reaches.pop();
+      for (const reach of reaches.slice(1)) {
+        reach.spread *= spreadScale;
+        reach.start += h * .13 * (fanRng() - .5);
+      }
+      const side = (r, a) => {
+        if (!r.spread) return main(a);
+        const parent = r.parent ? side(reaches[r.parent],a) : main(a);
+        const t = lfStep(r.start, shore + h*.035, a);
+        const sweep = 114 * fbm(noise, a/250, 4 + r.spread*17, 3) + 33*Math.sin(a/101+11*r.spread);
+        return mixNumber(parent, main(a) + h*r.spread + sweep, t);
+      };
+      const widthAt = (r, a) => r.width * mixNumber(1, r.spread ? 0.72 : 0.44, lfStep(-h * 0.47, shore, a)) *
+        (0.92 + 0.24 * noise(a / 165, 19 + r.spread * 4));
+      const seaLevel = a => 5 * (1 - lfStep(-h * 0.6, shore, a));
+      // Tabulate cross-sections along the flow. Every reach uses the same stations at a fork.
+      const step = 4, start = -Math.SQRT2 * h - step, count = Math.ceil(-2 * start / step) + 1;
+      const mouthMid = main(shore);
+      const stations = reaches.map(r => ({
+        b: Float32Array.from({ length: count }, (_, i) => side(r, start + i * step)),
+        w: Float32Array.from({ length: count }, (_, i) => widthAt(r, start + i * step))
+      }));
+      visit(heading, (k, a, b, x, y) => {
+        const wx = a + 113 * distortion(a, b), wy = b + 87 * distortion(b, a + 820);
+        // 岸线由入海方向、各汊口的堆积扇与潮沟决定，不沿局部画布四边混合海底高程。
+        const lateral = (b - mouthMid) / h;
+        const lobes = .10 * Math.cos(12*lateral + .7) + .042 * Math.sin(28*lateral + wx/310);
+        const coast = shore - a + h * (lobes - .33*lateral*lateral) +
+          184 * fbm(noise, wx / 385, wy / 402, 4) + 29 * noise(wx / 94, wy / 102);
+        const inland = lfStep(75, h*.88, coast);
+        const intertidal = bell((coast+20)/104);
+        const bars = 4.6*fbm(noise,wx/83,wy/151,3) + 2.3*noise(wx/44,wy/80);
+        const flats = 17*Math.tanh(coast/206)+2.8*ridged(wx/155,wy/190)+intertidal*bars;
+        const z = flats + inland * clamp(dem[k] - datum, -5, 22) * .55;
+        let level = seaLevel(a), type = 3;
+        let valley = 0;
+        const d = (a - start) / step, i = Math.floor(d), t = d - i;
+        for (const [j, r] of reaches.entries()) {
+          const s = stations[j], mid = mixNumber(s.b[i], s.b[i + 1], t), width = mixNumber(s.w[i], s.w[i + 1], t);
+          const off = Math.abs(b - mid), radius = width / 2;
+          const weight = lfStep(r.start - 55, r.start + 28, a) * (1 - lfStep(r.mouth - 18, r.mouth + 100, a));
+          const bank = (1 - lfStep(radius * 0.54, radius + Math.max(32, width*.8), off)) * weight;
+          if (!bank) continue;
+          const bed = level + 5.2 * Math.tanh((off - radius) / Math.max(5, radius * 0.72));
+          valley = Math.max(valley, Math.max(0, z - bed) * bank);
+        }
+        if (z < 0) { level = 0; type = 1; }
+        flood(k, z - valley, level, type);
+      });
+      input.rivers = reaches.map(r => {
+        const xy = [];
+        for (let a = r.start; a < r.mouth; a += 16) xy.push(...basis.point(a, side(r, a)));
+        xy.push(...basis.point(r.mouth, side(r, r.mouth)));
+        const line = new LfLine(xy);
+        return siteRiverPoints(line, s => widthAt(r, basis.along(...line.at(s))));
+      });
+    } else if (id === "nat-reef") {
+      const reefs = [...fine.coast?.reefs || []], sampleEvery = Math.max(4, Math.round(42 / cell));
+      edited = true;
+      visit(heading, (k, a, b, x, y) => {
+        if (kind[k] !== 1) return;
+        const fade = edgeFade(x, y);
+        if (!fade) return;
+        const u = a + 125 * distortion(a, b), v = b + 95 * distortion(b + 360, a);
+        const center=.14*h*Math.sin(u/(h*.44))+.06*h*Math.sin(6*u/h);
+        const cross=(v-center)/h;
+        const seaShelf=bell((cross+.02)/.57)*(.82+.18*bell(u/(h*.79)));
+        const passage=bell((u/h+.24+.15*cross)/.094);
+        const outer=bell((cross-.23-.053*Math.sin(5*u/h))/.105)*(1-.88*passage);
+        const inner=bell((cross+.26+.10*Math.sin(4*u/h))/.15)*(.62+.30*Math.sin(7*u/h+.45));
+        const patch=clamp(.77+.32*noise(u/140,v/86)+.14*noise(u/54,v/47),.28,1.16);
+        const shoal=clamp((outer+inner)*patch,0,1);
+        const shelfDepth=48-30*seaShelf-17*shoal+4*noise(u/150,v/130);
+        const z=mixNumber(dem[k],Math.max(dem[k],-Math.max(.6,shelfDepth)),fade);
+        flood(k, z, 0, 1);
+        if (k % n % sampleEvery === 0 && Math.floor(k / n) % sampleEvery === 0 && depth[k] < 19 && shoal > 0.51) {
+          reefs.push(x, y, (11 + 13 * shoal) * fade);
+        }
+      });
+      input._siteStyle={proto:id};
+      fine.coast = { ...fine.coast, reefs: Float32Array.from(reefs) };
+    } else if (id === "nat-strait" || COAST_WORKS.has(id) || meta.roadPolicy === "water") {
+      const strait = id === "nat-strait", waterWonder = meta.roadPolicy === "water";
+      // Select from existing banks first, including inland water at waterborne wonders.
+      let nativeBank = dry && (sea || waterWonder && (kind.includes(2) || kind.includes(3)));
+      if (nativeBank && COAST_WORKS.has(id)) {
+        // 独立小礁或仅占一角的海面都不足以容纳沿海工程。
+        let seaSamples = 0, landSamples = 0;
+        for (let k = 0; k < kind.length; k += 37) {
+          if (kind[k] === 1) seaSamples++;
+          if (kind[k] === 0) landSamples++;
+        }
+        nativeBank = Math.min(seaSamples, landSamples) >= .16 * kind.length / 37;
+      }
+      if (strait || !nativeBank) {
+        edited = true;
+        const angle = strait ? heading : natural?.seaHeading ?? heading;
+        visit(angle, (k, a, b, x, y) => {
+          const u = a + 150 * distortion(a, b), v = b + 120 * distortion(b + 820, a);
+          const bend = 105 * fbm(noise, v / 440, u / 640, 4) + 24 * noise(v / 135 + 7, u / 168);
+          const throat = clamp(natural?.widthM / 2 || 100, h*.085, h*.18);
+          const headland = h*.27*lfStep(0,h*.74,Math.abs(u + (v>0?h*.11:-h*.08)));
+          const bank = strait ? Math.abs(v + bend + h*.087*Math.sin(u/(h*.34))) - throat - headland : -u + bend + h*.09;
+          const apron = strait ? 68 : id === "work-polder" ? 25 : 49;
+          const coast = apron * Math.tanh(bank / 235) + 8 * ridged(u / 280, v / 210) * lfStep(22, 240, bank);
+          // 海峡水道必须贯通画布两端直连外海，绝不套 edgeFade 封口！
+          const transition = strait ? 0.92 : 1 - lfStep(h * 0.32, h * 1.16, -u) * Number(dry);
+          const z = strait ? coast + lfStep(0,210,bank)*(39+25*noise(u/205,v/240)+28*bell((u/h+.21*Math.sign(v))/.27))
+            : mixNumber(dem[k], coast, transition);
+          flood(k, z, 0, 1);
+        });
+      }
+    } else if (id === "work-causeway") {
+      // 以实测两岸的方位展开湖颈。保留岸外起伏，给堤头和引道留出旱地。
+      edited = true;
+      input.rivers = [];
+      const level = datum + Math.max(0, read(depth,0,0));
+      visit(heading, (k,a,b,x,y) => {
+        const bend = 42*Math.sin(b/153) + 22*noise(a/124,b/148);
+        const beach = Math.abs(a-bend) - (h*.305 + 92*lfStep(20,530,Math.abs(b)) + 29*noise(x/161,y/107));
+        const bank = 12*Math.tanh(beach/112) + lfStep(30,210,beach)*(6+4*noise(x/180,y/150));
+        flood(k,level+bank,level,2);
+      });
+    } else if (RIVER_WORKS.has(id) || id === "nat-canyon" || id === "nat-waterfall" || id === "work-plank-road") {
+      const plank = id === "work-plank-road";
+      const width = clamp(meta.riverW || natural?.widthM || (id === "work-isthmus-canal" ? 93 : plank ? 66 : 64), 22, 250);
+      const canal = CANAL_WORKS.has(id), nativeLine = nearRiver?.line;
+      const river = nativeLine && (!canal || clippedSiteAxis(nativeLine, h)) ? nativeLine : null;
+      const native = !!river;
+      let line = river;
+      // 若世界河流在画布内部起止（例如河流源头就在大峡谷画布正中！），自动沿两端切线叠加自然河曲延展至穿出画布边界，杜绝“半截死胡同热狗峡谷”！
+      if (line && (id === "nat-canyon" || id === "nat-waterfall" || id === "work-dam" || plank)) {
+        const P0 = line.P;
+        const atBorder = (x, y) => Math.max(Math.abs(x), Math.abs(y)) >= h * 1.02;
+        const startIn = !atBorder(P0[0], P0[1]);
+        const endIn = !atBorder(P0[P0.length - 2], P0[P0.length - 1]);
+        if (startIn || endIn) {
+          const ext = [];
+          const extendEnd = (x0, y0, dx, dy) => {
+            const L = Math.hypot(dx, dy) || 1;
+            const ux = dx / L, uy = dy / L, nx = -uy, ny = ux;
+            const pts = [];
+            for (let d = 28; d <= h * 1.85; d += 28) {
+              const wig = (45 * fbm(noise, (x0 + ux * d) / 340, (y0 + uy * d) / 340, 3) + 22 * Math.sin(d / 240)) * lfStep(0, 180, d);
+              const px = x0 + ux * d + nx * wig, py = y0 + uy * d + ny * wig;
+              pts.push(px, py);
+              if (Math.max(Math.abs(px), Math.abs(py)) > h * 1.48) break;
+            }
+            return pts;
+          };
+          if (startIn) {
+            const pre = extendEnd(P0[0], P0[1], P0[0] - P0[2], P0[1] - P0[3]);
+            for (let i = pre.length - 2; i >= 0; i -= 2) ext.push(pre[i], pre[i + 1]);
+          }
+          for (let i = 0; i < P0.length; i++) ext.push(P0[i]);
+          if (endIn) {
+            const nP = P0.length;
+            const suf = extendEnd(P0[nP - 2], P0[nP - 1], P0[nP - 2] - P0[nP - 4], P0[nP - 1] - P0[nP - 3]);
+            for (let i = 0; i < suf.length; i++) ext.push(suf[i]);
+          }
+          line = new LfLine(ext);
+        }
+      }
+      if (!line) {
+        const basis = siteBasis(id === "work-aqueduct" ? heading + Math.PI / 2 : heading);
+        const pts = [];
+        for (let a = -1.55 * h; a <= 1.55 * h + 20; a += 20) {
+          pts.push(...basis.point(a, (plank ? 115 : 145) * fbm(noise, a / 440, 6.1, 4) + (plank ? 42 : 47) * Math.sin(a / 390)));
+        }
+        line = new LfLine(pts);
+      }
+      const center = line.near(0, 0, h * 0.83);
+      const off = center?.s ?? line.length / 2;
+      const centerPoint = line.at(off);
+      if(id==="nat-canyon")input._canyonCenter=centerPoint.slice(0,2);
+      if (id === "nat-waterfall") {
+        const [x,y] = centerPoint;
+        const back = line.at(off-76), front = line.at(off+76);
+        input._waterfall = {x,y,heading: Math.atan2(front[1]-back[1],front[0]-back[0])};
+      }
+      const naturalLevel = read(dem, ...centerPoint) + Math.max(0, read(depth, ...centerPoint));
+      const riverW = clamp(nearRiver?.width || width, 24, 230);
+      const dam = id === "work-dam", pool = dam && (meta.now === "active" || meta.now === "decay");
+      if (dam) {
+        // 沿原有河道上游扩宽库区，原河曲和坝址共用一条中心线。
+        const radiusAt = s => riverW*(.5+(pool?1.22:0)*lfStep(32,210,off-s)*
+          (1-lfStep(h*.52,h*.95,off-s)))*(1+.08*noise(s/132,7));
+        const reach = Math.min(.78*h, riverW*2.2+100);
+        visit(heading, (k, a, b, x, y) => {
+          const q=line.near(x,y,reach);
+          if (!q || kind[k]===1 || kind[k]===2) return;
+          const radius=radiusAt(q.s), level=naturalLevel-.002*(q.s-off);
+          const bed=level+8*Math.tanh((q.d-radius)/Math.max(10,radius*.29));
+          if(q.d<=radius) flood(k,Math.min(bed,kind[k]?dem[k]:level),level,3);
+          else if(!kind[k]) dem[k]=mixNumber(dem[k],bed,1-lfStep(radius,radius+72,q.d));
+        });
+        edited=true;
+        const shaped=siteRiverPoints(line,s=>2*radiusAt(s));
+        input.rivers=[shaped,...input.rivers.filter(r=>r!==nearRiver?.river)];
+      }
+      const canyon = id === "nat-canyon", waterfall = id === "nat-waterfall";
+      const widthAt = s => riverW * (1 + 0.15 * noise((s - off) / 205, 9.1));
+      if (!dam && (!native || canyon || waterfall || canal || plank)) {
+        edited = true;
+        const reach = canyon || waterfall ? h * 1.45 : plank ? h * 0.95 : Math.min(h * 0.66, Math.max(riverW * 2.6, 230));
+        const drop = clamp(natural?.reliefM || (plank ? 155 : 130), 65, 260);
+        const fallsFrame = waterfall && siteBasis(input._waterfall.heading);
+        if (waterfall) input._siteStyle = {proto:id, baseZ:naturalLevel};
+        if (plank) input._siteStyle = {proto:id, baseZ:naturalLevel};
+        if (canyon) input._siteStyle = { proto: "nat-canyon", baseZ: naturalLevel, relief: drop };
+        if (plank) input._plankRiver = { line, off, widthAt, riverW };
+        visit(heading, (k, a, b, x, y) => {
+          if (kind[k] === 1 || kind[k] === 2) return;
+          const q = line.near(x, y, reach);
+          if (!q && !canyon && !waterfall) return;
+          const bankWiggle = 1 + 0.13 * fbm(noise, x / 128, y / 145, 3);
+          if (canyon) {
+            // 真正的大峡谷：整幅画布均为辽阔起伏的沉积岩高原，主河道从画布一端深切下蚀贯通至另一端（绝无 edgeFade 虎头蛇尾！）
+            const qFull = q || line.near(x, y, h * 2.8);
+            const dist = qFull ? qFull.d : h * 1.5;
+            const bank = (qFull ? widthAt(qFull.s) : riverW) * 0.5 * bankWiggle;
+            const wallSpan = Math.max(155, Math.min(265, riverW * 2.2));
+            const rawDist = dist + 28 * fbm(noise, x / 140, y / 140, 3) + 12 * noise(x / 52, y / 52);
+            const norm = clamp((rawDist - bank * 0.95) / wallSpan, 0, 1);
+            // 3 级清晰沉积岩阶梯绝壁
+            const stepped = norm * 0.62 + (Math.floor(norm * 3) + lfStep(0.16, 0.84, (norm * 3) % 1)) / 3 * 0.38;
+            const sideGully = Math.max(0, ridged(x / 195 + 3.1, y / 195 - 2.4) - 0.18) * 32 * lfStep(0.25, 0.85, norm);
+            const plateau = drop * 1.05 * stepped + (18 + 26 * ridged(x / 230, y / 230)) * lfStep(0.18, 0.75, norm) - sideGully;
+            const level = naturalLevel - (qFull ? (qFull.s - off) * 0.0012 : 0);
+            const bed = level + 5.2 * Math.tanh((dist - bank) / Math.max(8, bank * 0.45));
+            const zTarget = dist <= bank * 1.15 ? bed : level + 5.5 + plateau;
+            const z = mixNumber(dem[k] + plateau * 0.55, zTarget, 0.86);
+            if (dist <= bank + cell * 0.8) flood(k, Math.min(z, bed), level, 3);
+            else {
+              dem[k] = Math.max(level + 1.5, z);
+              if (kind[k] === 3) { kind[k] = 0; depth[k] = 0; waterChanged = true; }
+            }
+            return;
+          }
+          if (waterfall) {
+            if (!q) return;
+            // 用连续的局部轴计算落差，弯道两侧的最近河段切换不会产生尖刺。
+            const along=fallsFrame.along(x-centerPoint[0],y-centerPoint[1]);
+            const cross=fallsFrame.cross(x-centerPoint[0],y-centerPoint[1]);
+            const lip=-16*bell(cross/79)+6*Math.sin(cross/36)+3*Math.sin(cross/17);
+            const position=along-lip;
+            const bank=(riverW*.5+Math.max(0,108-riverW*.5)*bell(along/212))*
+              (1+.052*fbm(noise,x/118,y/126,3)) + 29*bell((along-72)/106);
+            const shoulder=Math.max(0,q.d-bank), distance=lfStep(0,225,shoulder);
+            const shelter=1-lfStep(15,390+45*noise(x/201,y/187),shoulder);
+            if(!shelter) return;
+            const shelf=position+distance*(42*noise(x/164,y/160)+18*noise(x/71,y/80));
+            const upper=1-lfStep(-12-distance*105,48+distance*128,shelf);
+            const shift=drop*(upper-.43)*(1-lfStep(95,590,Math.abs(along)));
+            const level=naturalLevel-along*.002+shift;
+            const bed=level+(7+riverW*.018)*Math.tanh((q.d-bank)/Math.max(9,bank*.29));
+            const bluff=(40+19*noise(x/95,y/87))*lfStep(0,60,shoulder)*bell((position-51)/155);
+            const plain=dem[k]+(shift+bluff)*shelter;
+            const z=mixNumber(plain,bed,1-lfStep(0,49,shoulder));
+            if(q.d<=bank+cell || kind[k]===3 && shoulder<64) flood(k,z,level,3);
+            else dem[k]=z;
+            return;
+          }
+          if (plank) {
+            // 绝壁栈道：北岸（side < 0）陡起 140~185m 裸岩绝壁，南岸（side > 0）深切峡谷急流与对岸山坡，北岸崖脚留出自然栈道贴崖高差带！
+            const bank = widthAt(q.s) * 0.5 * bankWiggle;
+            const side = q.side; // -1 北岸绝壁侧, +1 南岸峡谷侧
+            const wallStart = bank + 12;
+            const rockDetail = 18 * ridged(x / 145, y / 165) + 7 * fbm(noise, x / 72, y / 72, 3);
+            const cliffH = side < 0
+              ? drop * 1.05 * lfStep(wallStart, wallStart + 115, q.d) + rockDetail * lfStep(wallStart, wallStart + 80, q.d)
+              : drop * 0.58 * lfStep(bank + 26, bank + 240, q.d) + rockDetail * 0.65 * lfStep(bank + 26, bank + 160, q.d);
+            // 在北岸栈道轴线（q.d ≈ bank + 18m）轻微修出一道贴崖狭窄挑台，便于木栈道顺滑贴壁！
+            const ledgeMask = side < 0 ? bell((q.d - (bank + 18)) / 14) : 0;
+            const level = naturalLevel - (q.s - off) * 0.0012;
+            const bed = level + 6.0 * Math.tanh((q.d - bank) / Math.max(7, bank * 0.45));
+            const baseZ = mixNumber(dem[k], level + 4 + cliffH, 0.82);
+            const z = mixNumber(baseZ, level + 22, ledgeMask * 0.55);
+            if (q.d <= bank + cell * 0.6) flood(k, Math.min(z, bed), level, 3);
+            else {
+              dem[k] = Math.max(level + 2, z);
+              if (kind[k] === 3) { kind[k] = 0; depth[k] = 0; waterChanged = true; }
+            }
+            return;
+          }
+          const s = q.s - off;
+          const bank = widthAt(q.s) * 0.5 * bankWiggle;
+          if (native && !canal) return;
+          const level = naturalLevel - s * 0.001;
+          const bed = level + (5.7 + riverW * 0.017) * Math.tanh((q.d - bank) / Math.max(9, bank * 0.55));
+          const influence = (1 - lfStep(bank, bank + Math.max(75, riverW * 0.98), q.d));
+          if (influence <= 0) return;
+          const z = mixNumber(dem[k], bed, influence);
+          if (kind[k] === 3) flood(k, Math.min(dem[k], z), Math.max(level, dem[k] + depth[k]), 3);
+          else if (q.d <= bank + cell) flood(k, z, level, 3);
+          else dem[k] = z;
+        });
+        if (!native || canal || canyon || waterfall || plank) {
+          const shaped = siteRiverPoints(line, widthAt);
+          if (canyon || waterfall || plank) {
+            // 大峡谷与绝壁栈道仅保留贯穿峡谷的主河道，清除画布角落擦边无关杂河
+            input.rivers = [shaped];
+          } else {
+            if (native || canal) input.rivers = input.rivers.filter(r => r.pts.length !== shaped.pts.length ||
+              r.pts[0] !== shaped.pts[0] || r.pts[1] !== shaped.pts[1]);
+            input.rivers.unshift(shaped);
+          }
+        }
+      }
+    } else if (id === "nat-forest" && natural?.isIce) {
+      edited=true;
+      input._siteStyle={proto:"nat-glacier",heading,baseZ:datum};
+      visit(heading,(k,a,b,x,y)=>{
+        if(kind[k]===1) return;
+        const {ice,margin,fissure,head,fall}=glacierSection(a,b,h);
+        // Ice occupies inland hollows in this cirque. Change the water mask and
+        // depth together so the shoreline and ripple passes see the same surface.
+        if(kind[k]!==0) {kind[k]=0; waterChanged=true;}
+        depth[k]=-1000;
+        const u=a/h, v=b/h;
+        const trough=34-92*u+22*(1-lfStep(-.23,-.04,u));
+        // The valley is cut into separate summits and cirque headwalls. Outside
+        // the ice margin the high ground continues into the surrounding range.
+        const lobe=(cx,cy,rx,ry)=>bell(Math.hypot((u-cx)/rx,(v-cy)/ry));
+        const mountains=217*lobe(-.53,-.46,.38,.33)+168*lobe(-.11,.49,.36,.32)+
+          154*lobe(.43,-.39,.42,.26)+128*lobe(-.68,.53,.46,.27)+86*lobe(.56,.32,.32,.28);
+        const ridge=1-Math.abs(noise(a/186+2,b/136));
+        const outside=dem[k]+mountains*(.79+.21*ridge)+19*lobe(-.34,0,.8,.8);
+        const crown=ice*(16-6*Math.min(1,margin)) + 5*fall-3.4*fissure;
+        const valley=1-lfStep(.87,1.86,margin);
+        dem[k]=mixNumber(dem[k],mixNumber(outside,datum+trough+crown,valley),edgeFade(x,y));
+      });
+    } else if (id === "city-oasis") {
+      // 同一泉系朝世界地图上绿洲的方位展开，先改水体和坡面，再计算道路与可建地。
+      edited=true;
+      const r=clamp(Math.sqrt(input.city.population)*4,94,235);
+      const off=1.73*r, H=siteBasis(heading);
+      const [x,y]=H.point(off,0);
+      const level=read(dem,x,y)-3;
+      input.spring={x,y,r,heading,name:input.city.oasis.name};
+      input._siteStyle={proto:"nat-oasis",baseZ:level};
+      visit(heading,(k,a,b,X,Y)=>{
+        if(kind[k]===1 || kind[k]===3)return;
+        const u=(a-off)/r,v=b/r;
+        if(Math.abs(u)>3.3 || Math.abs(v)>4.5)return;
+        const edge=Math.hypot((u+.14*Math.sin(2*v)+.09*noise(X/54,Y/63))/.73,
+          (v+.16*noise(Y/100,X/87))/1.53) - 1;
+        // 泉池的两条引水沟绕向绿洲外围，居民区与果园共用水源。
+        const lateral=Math.abs(v)-1.46-.23*Math.sin(2*u);
+        const channel=Math.hypot(Math.max(0,-2.14-u,u),lateral)*r-3.4;
+        const margin=Math.min(edge*r,channel);
+        const z=level+clamp(margin*.109,-5,5)+noise(X/86,Y/94)*lfStep(5,48,margin)*1.8;
+        const fade=1-lfStep(r*.94,r*1.62,margin);
+        if (fade>0) flood(k,mixNumber(dem[k],z,fade),level,2);
+      });
+      input.wonderCitySeat=[0,0];
+    } else if (id === "nat-oasis") {
+      edited = true;
+      input._siteStyle = {proto:id,baseZ:datum};
+      visit(heading, (k,a,b,x,y) => {
+        if(kind[k] === 1) return;
+        const u = a + 45*distortion(a,b), v = b+32*distortion(b+601,a);
+        const spine = 70*Math.sin(u/(h*.21)) + 36*noise(u/140,2.9);
+        const radius = Math.hypot(u/(h*.57),(v-spine)/(h*(.145+.038*Math.cos(4*u/h))));
+        const dunes = Math.pow(.5+.5*Math.cos(v/44+u/105+2*distortion(a,b)),3)*29;
+        const shore = 12*Math.tanh((radius-1)*1.4)+2.8*noise(u/98,v/70);
+        const z = mixNumber(datum-6+shore, dem[k]+dunes, lfStep(1.06,2.65,radius));
+        if(radius < 2.65) flood(k,z,datum-6,2);
+        else if(!kind[k]) dem[k] += dunes*edgeFade(x,y);
+      });
+    } else if (id === "nat-summit" || id === "nat-volcano" || id === "nat-mesa" || id === "nat-rift") {
+      edited = true;
+      const lift = clamp((natural.reliefM || 260) * 1.05, 260, 480);
+      if (id === "nat-volcano") {
+        // 巨型活火山：连绵火山山脉基座 + 5 条放射状熔岩岭脊 + 寄生次峰 + 复合层状主火山锥 + 深陷破火山口（绝非平地孤峰！）
+        const craterR = clamp(h * 0.125, 105, 145);
+        const rimR = craterR * 1.25;
+        let peakZ = datum + 380;
+        visit(heading, (k, a, b, x, y) => {
+          if (kind[k]) return;
+          const wetFade = lfStep(0, 78, fine.wd[k]);
+          const u = a + 92 * distortion(a, b), v = b + 84 * distortion(b + 720, a - 290);
+          const r = Math.hypot(u, v), ang = Math.atan2(v, u);
+          // 贯通画布的连绵火山岭带 + 放射状熔岩岭脉与寄生次峰
+          const rangeRidge = (78 + 52 * ridged(u / 310, v / 290)) * bell((v + 120 * fbm(noise, u / 480, 2.3, 3)) / (h * 0.56));
+          const spokes = (0.5 + 0.5 * Math.cos(ang * 5 + 1.4 * fbm(noise, u / 260, v / 260, 2))) * 68 * lfStep(rimR * 0.9, rimR * 2.2, r) * (1 - lfStep(h * 0.65, h * 1.15, r));
+          const satPeak1 = 155 * bell(Math.hypot(u + h * 0.48, v - h * 0.34) / (h * 0.28)) * (0.72 + 0.45 * ridged(u / 170, v / 170));
+          const satPeak2 = 128 * bell(Math.hypot(u - h * 0.52, v + h * 0.38) / (h * 0.25)) * (0.72 + 0.45 * ridged(u / 160 + 4, v / 160));
+          // 主火山锥 + 放射侵蚀冲沟 + 锯齿破碎火山口缘（用多尺度噪声打破正圆黑胶唱片！）+ 深陷破火山口
+          const gully = Math.sin(ang * 11 + 2.1 * fbm(noise, u / 130, v / 130, 2)) * 18 * lfStep(rimR, rimR * 2.8, r) * (1 - lfStep(h * 0.55, h * 0.95, r));
+          const coneR = Math.hypot(a + 58 * distortion(a, b) + 18 * fbm(noise, a / 95, b / 95, 3), b + 54 * distortion(b + 410, a - 180) + 18 * fbm(noise, a / 95 + 4.7, b / 95 - 2.9, 3));
+          const craterJitter = 1 + 0.24 * fbm(noise, Math.cos(ang) * 2.4 + 3.1, Math.sin(ang) * 2.4 - 1.7, 3) + 0.11 * ridged(a / 110, b / 110);
+          const locCraterR = craterR * craterJitter, locRimR = rimR * craterJitter;
+          const cone = (365 + 78 * ridged(u / 185, v / 185)) * Math.pow(Math.max(0, 1 - coneR / (h * 0.88)), 1.38);
+          const rimLift = (44 + 22 * ridged(a / 88, b / 88)) * bell((coneR - locRimR) / (craterR * 0.44));
+          const craterCut = 225 * (1 - lfStep(locCraterR * 0.55, locRimR * 1.06, coneR));
+          const addZ = (rangeRidge + spokes + satPeak1 + satPeak2 + cone + gully + rimLift - craterCut) * wetFade;
+          dem[k] += addZ;
+          if (dem[k] > peakZ) peakZ = dem[k];
+        });
+        input._siteStyle = { proto: "nat-volcano", baseZ: datum, peakZ, craterR, rimR };
+      } else if (id === "nat-summit") {
+        let peakZ = datum;
+        // Shared saddles connect the summit, subsidiary peaks and descending arêtes.
+        const ridges = [
+          [-.73,-.25,.15,-.43,-.14,.63],[-.43,-.14,.63,-.22,-.06,.56],[-.22,-.06,.56,-.055,-.015,1.10],
+          [-.055,-.015,1.10,.12,.11,.65],[.12,.11,.65,.37,.19,.81],[.37,.19,.81,.69,.40,.21],
+          [-.055,-.015,1.10,-.17,.19,.66],[-.17,.19,.66,-.39,.46,.25],[-.39,.46,.25,-.47,.68,.08],
+          [-.055,-.015,1.10,.025,-.24,.56],[.025,-.24,.56,.21,-.57,.18],
+          [-.43,-.14,.63,-.38,-.43,.23],[.37,.19,.81,.46,-.18,.36],[.46,-.18,.36,.63,-.44,.12]
+        ].map(([x,y,z,X,Y,Z])=>({x,y,z,dx:X-x,dy:Y-y,dz:Z-z,l:(X-x)**2+(Y-y)**2}));
+        visit(heading,(k,a,b,x,y)=>{
+          if(kind[k]) return;
+          const u=a/h+.055*distortion(a,b)+.008*noise(a/75,b/63), v=b/h+.053*distortion(b+377,a)+.008*noise(a/82+3,b/67);
+          let crest=0;
+          for(const arm of ridges){
+            const t=clamp(((u-arm.x)*arm.dx+(v-arm.y)*arm.dy)/arm.l,0,1);
+            const off=Math.hypot(u-arm.x-t*arm.dx,v-arm.y-t*arm.dy);
+            const z=arm.z+t*arm.dz;
+            const spine=z*Math.exp(-off/(.082+.13*z));
+            const dv=spine-crest, blend=Math.max(0,.043-Math.abs(dv));
+            crest=Math.max(crest,spine)+blend*blend/.172;
+          }
+          const foot=.22*bell(Math.hypot(u/.86,v/.65));
+          const field=fbm(noise,a/185+1,b/128,3);
+          const rib=1-Math.min(1,Math.abs(field)*2.2);
+          const texture=(15*noise(a/195,b/144)+5*noise(a/64+4,b/58)+22*rib*rib)*(.35+.8*crest);
+          dem[k]+=(lift*(1.58*crest+foot)+texture)*lfStep(0,78,fine.wd[k])*edgeFade(x,y);
+          peakZ=Math.max(peakZ,dem[k]);
+        });
+        input._siteStyle={proto:id,baseZ:datum,peakZ};
+      } else if (id === "nat-mesa") {
+        const topElev=clamp(lift*.85,210,310);
+        visit(heading,(k,a,b,x,y)=>{
+          if(kind[k]) return;
+          const u=a/h+.047*distortion(a,b), v=b/h+.047*distortion(b+431,a);
+          // A jointed cap with two coves, a projecting prow and a detached butte.
+          const r=Math.pow(Math.pow(Math.abs((u+.055)/.59),3.6)+Math.pow(Math.abs((v-.09*u)/.37),3.6),1/3.6);
+          const notch=.32*bell((u+.10)/.093)*lfStep(.03,.32,v) + .24*bell((u-.24)/.076)*lfStep(.04,.31,-v);
+          const lip=(1-r-notch)*.37+.014*noise(a/73,b/81);
+          const butte=(1-Math.hypot((u-.79)/.092,(v+.255)/.13))*.11;
+          const edge=Math.max(lip,butte), outlier=butte>lip;
+          const mantle=.28*lfStep(-.22,.016,edge);
+          const bench=.19*lfStep(-.088,-.055,edge);
+          const face=.41*lfStep(-.029,.005,edge), cap=.12*lfStep(.005,.017,edge);
+          const relief=topElev*(outlier?.73:1);
+          const wash=bell((v-.02-.09*Math.sin(5*u)-.045*Math.sin(12*u))/.038)*lfStep(-.52,.42,u);
+          const top=datum+relief+13*u+6*noise(a/131,b/141)-8*wash;
+          const rise=relief*(mantle+bench+face+cap);
+          const z=mixNumber(dem[k]+rise,top,lfStep(.016,.062,edge));
+          dem[k]=mixNumber(dem[k],z,edgeFade(x,y)*lfStep(0,65,fine.wd[k]));
+        });
+        input._siteStyle={proto:id,baseZ:datum,topZ:datum+topElev};
+      } else {
+        visit(heading,(k,a,b,x,y)=>{
+          if(kind[k])return;
+          const u=a/h,phase=noise(5,9),axis=h*(.085*Math.sin(3.7*u+phase)+.055*Math.sin(6*u));
+          const v=(b-axis)/h;
+          const gully=bell((u+.28+.44*v)/.14)+.7*bell((u-.53-.32*v)/.11);
+          const left=-.17-.08*Math.sin(4*u+.2)-.11*gully;
+          const right=.23+.07*Math.cos(3*u-1)+.13*gully;
+          const low=lfStep(left-.14,left+.085,v)*(1-lfStep(right-.11,right+.27,v));
+          const toe=(24+12*noise(a/145,b/170))*bell((v-right+.06)/.21);
+          dem[k]+=(-lift*.56*low+toe+18*noise(a/270,b/220))*lfStep(0,82,fine.wd[k]);
+        });
+        input._siteStyle = { proto: "nat-rift", baseZ: datum, relief: lift };
+      }
+    } else if (id === "work-tunnel" || RIDGE_WORKS.has(id)) {
+      const tunnel = id === "work-tunnel", ang = acrossFrame(heading), basis = siteBasis(ang);
+      const z = (a, b) => read(dem, ...basis.point(a, b));
+      const relief = tunnel
+        ? z(0, 0) - Math.max(z(-h * 0.62, 0), z(h * 0.62, 0))
+        : (z(-h * 0.43, 0) + z(h * 0.43, 0) - z(0, -h * 0.6) - z(0, h * 0.6)) / 2;
+      if (relief < (tunnel ? 78 : 47)) drySculpt(ang, (u, v) => {
+        const facets = ridged(u / 230, v / 201);
+        if (tunnel) {
+          const thrust = bell(u / (h * 0.34)) * bell(v / (h * 0.71));
+          const north = bell((u - 61) / (h * 0.28)) * bell((v + h * 0.44) / (h * 0.23));
+          const south = bell((u + 84) / (h * 0.31)) * bell((v - h * 0.43) / (h * 0.25));
+          return (108 + 27 * facets) * thrust + 80 * north + 94 * south;
+        }
+        const west = bell((u + h * 0.42) / (h * 0.36)) * bell((v + h * 0.045) / (h * 0.28));
+        const east = bell((u - h * 0.38) / (h * 0.38)) * bell((v - h * 0.08) / (h * 0.3));
+        const spur = bell((u - h * 0.59) / (h * 0.28)) * bell((v + h * 0.19) / (h * 0.22));
+        return 29 * bell(v / (h * 0.33)) + (63 + 15 * facets) * west + 66 * east + 21 * spur;
+      }, clamp(1 - relief / 230, 0.62, 1.1));
+    } else if (id === "work-terraces") {
+      // 地形较平时补足延伸到画幅以外的起伏山脊与支沟。原有山地、水面、溪岸仍决定坡向。
+      const relief = Math.abs(read(dem,0,740)-read(dem,0,-740))+Math.abs(read(dem,740,0)-read(dem,-740,0));
+      drySculpt(heading,(u,v)=>{
+        const valley=v+.24*u+166*noise(u/590+2,v/920)+155*Math.sin(u/470+1.5);
+        const folds=34*noise(u/515,v/630)+14*noise(u/240+7,v/380);
+        const spur=29*noise((u+.38*v)/225,v/850)*bell((valley-20)/850);
+        return 74*Math.tanh((220-valley)/610)+folds+spur+80;
+      },clamp(1-relief/380,.10,1));
+    } else if (id === "work-marsh-drain") {
+      drySculpt(heading, (u,v) => -3*(.7+noise(u/230,v/215))*bell(u/630)*bell(v/440));
+    } else if (id === "palace-rock" || ["sanc-cliff", "sanc-grotto", "tomb-rockcut", "monu-buddha", "monu-relief"].includes(id)) {
+      drySculpt(0, (u, v) => {
+        if (id === "palace-rock") return 106 * (1 - lfStep(91, 159, Math.hypot(u * 0.83, v * 1.25))) * (1 + 0.15 * ridged(u / 115, v / 158));
+        return (112 + 28 * ridged(u / 170, v / 200)) * bell(u / (h * 0.67)) * bell((v + 185) / 227) *
+          (1 - lfStep(-135, -41, v + 39 * noise(u / 178, v / 158)));
+      });
+    }
+    if (!edited) {
+      // 巨林等保留原始高程的胜景也按实测水系处理，不能沿用城图的边界出水口。
+      if (input.city.naturalSite) recomputeSiteHydro(input,meta);
+      return;
+    }
+    if (waterChanged) siteWaterDistances(fine);
+    // 三角洲已有连续的分汊、潮滩与河床，再套用海岸侵蚀会在河口形成断坎。
+    if (id !== "nat-delta" && !sea && fine.kind.includes(1) && fine.kind.includes(0)) {
+      const level = fine.depth.map((d, k) => kind[k] ? d + dem[k] : -1e9);
+      fine.coast = dressCoast(input, { nf: n, cf: cell, dem, kind, level }, [], seed, 0, input.landform.rough) || fine.coast;
+      for (let k = 0; k < dem.length; k++) if (level[k] > -1e8 || kind[k]) {
+        depth[k] = level[k] - dem[k];
+        if (depth[k] <= 0) kind[k] = 0;
+      }
+      siteWaterDistances(fine);
+    }
+    const f = input.frame;
+    input.wetland = input.wetland.slice();
+    input.freshLake = input.freshLake.slice();
+    for (let j = 0; j < f.n; j++) for (let i = 0; i < f.n; i++) {
+      const x = i * f.cell - h, y = j * f.cell - h, k = j * f.n + i;
+      const q = Math.round(j * f.cell / cell) * n + Math.round(i * f.cell / cell);
+      input.elevation[k] = read(dem, x, y);
+      input.land[k] = fine.wd[q];
+      input.waterKind[k] = kind[q];
+      if ((id === "nat-oasis" || id === "city-oasis" || id === "magic-spring" || id === "magic-isle") && kind[q] === 2) input.freshLake[k] = 1;
+      if (input._siteStyle?.proto === "nat-glacier") input.freshLake[k]=0;
+      if (kind[q] || input._siteStyle?.proto === "nat-glacier") input.wetland[k] = 0;
+      else if (id === "nat-delta" || id === "work-marsh-drain") {
+        const moisture = (1 - lfStep(18, 135, fine.wd[q])) * (0.58 + 0.38 * noise(x / 113, y / 141));
+        input.wetland[k] = Math.max(input.wetland[k], moisture);
+      }
+    }
+    // 关键物理铁律：高程/水体雕刻后，必须按最终真实高程场重算严格遵循重力的溪流水文（杜绝水往高山流、溪穿 200m 绝壁顶！）
+    recomputeSiteHydro(input, meta);
+  }
+  function recomputeSiteHydro(input, meta) {
+    const f = input.frame, n = f.n, N = n * n, cell = f.cell, half = f.half;
+    const fine = input.fine, nf = fine.nf, cfx = fine.cf, NF = nf * nf;
+    const E = input.elevation, wk = input.waterKind;
+    const id = meta?.proto || "";
+    // 坝区按实际河网和蓄水范围布水，微型取景窗口的边缘不构成上游汇水区。
+    const noCreeks = id === "work-dam" || id === "nat-reef" || id === "nat-delta" ||
+        id === "magic-ember" || id === "magic-frost" || id === "nat-waterfall" || id === "magic-fall" ||
+        input._siteStyle?.proto === "nat-glacier" ||
+        (input.city.naturalSite && !input.rivers.length);
+    if (noCreeks) {
+      input.hydro = { creeks: [], creekTips: [] };
+      fine.cd = new Float32Array(NF).fill(1e6);
+      return;
+    }
+    // 1. Priority-Flood：从所有水体格与画布四边界向内灌水填平微洼坑，同时生成 100% 无环、严格顺重力下泄的 D8 汇水树 rec[]！
+    const heap = lfHeap(N * 2 + 64);
+    const vis = new Uint8Array(N), filled = new Float32Array(N), rec = new Int32Array(N).fill(-1);
+    const order = new Int32Array(N);
+    let ordLen = 0;
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i;
+      const isEdge = i === 0 || j === 0 || i === n - 1 || j === n - 1;
+      if (wk[k] > 0 || isEdge) {
+        vis[k] = 1;
+        filled[k] = E[k];
+        heap.push(k, E[k]);
+      }
+    }
+    const DI = [1, -1, 0, 0, 1, 1, -1, -1], DJ = [0, 0, 1, -1, 1, -1, 1, -1];
+    while (heap.size()) {
+      const k = heap.pop();
+      order[ordLen++] = k;
+      const i = k % n, j = (k / n) | 0, zk = filled[k];
+      for (let d = 0; d < 8; d++) {
+        const ii = i + DI[d], jj = j + DJ[d];
+        if (ii < 0 || jj < 0 || ii >= n || jj >= n) continue;
+        const q = jj * n + ii;
+        if (vis[q]) continue;
+        vis[q] = 1;
+        rec[q] = k;
+        filled[q] = Math.max(E[q], zk + 0.02);
+        heap.push(q, filled[q]);
+      }
+    }
+    // 2. 沿拓扑逆序（高 -> 低）累加真实汇水面积（排除火山口内部闭合洼地）
+    const acc = new Float64Array(N);
+    for (let k = 0; k < N; k++) acc[k] = wk[k] > 0 ? 0 : cell * cell;
+    for (let t = ordLen - 1; t >= 0; t--) {
+      const k = order[t], r = rec[k];
+      if (r >= 0 && wk[k] === 0) acc[r] += acc[k];
+    }
+    // 3. 筛选真实山谷汇水溪流（水永远严格从高向低流动，绝不爬山、绝不穿火山口/绝壁顶！）
+    const pr = input.climate ? input.climate.precipMm : 760;
+    const dryFac = clamp(760 / Math.max(120, pr), 0.7, 3.2) * (pr < 300 ? 2.4 : 1);
+    const areaThr = (22e4 + 14e4 * dryFac) * Math.max(0.55, (half / 1200) ** 1.4);
+    const maxCreeks = pr < 220 ? 1 : clamp(Math.round(4 / Math.sqrt(dryFac)), 1, 4);
+    const isFineWater = (x, y) => {
+      const ii = Math.round((x + half) / cfx), jj = Math.round((y + half) / cfx);
+      if (ii < 0 || jj < 0 || ii >= nf || jj >= nf) return false;
+      return fine.kind[jj * nf + ii] > 0;
+    };
+    const fineDemAt = (x, y) => {
+      const u = clamp((x + half) / cfx, 0, nf - 1.001), v = clamp((y + half) / cfx, 0, nf - 1.001);
+      const ii = u | 0, jj = v | 0, tx = u - ii, ty = v - jj, q = jj * nf + ii;
+      return (fine.dem[q] * (1 - tx) + fine.dem[q + 1] * tx) * (1 - ty) + (fine.dem[q + nf] * (1 - tx) + fine.dem[q + nf + 1] * tx) * ty;
+    };
+    // 从河湖汇入口沿汇水树逆向追踪主干。
+    const outlets = [];
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      const k = j * n + i, r = rec[k];
+      if (wk[k] > 0 || r < 0 || acc[k] < areaThr) continue;
+      // 计算窗口的边界不是受纳水体。溪流只从真实汇入口反向追溯。
+      if (wk[r] > 0) outlets.push({ k, score: acc[k] });
+    }
+    outlets.sort((a, b) => b.score - a.score);
+    // 构建每个格的最大上游输入格（主干逆向指针），便于从谷口回溯完整主干溪流
+    const bestUp = new Int32Array(N).fill(-1);
+    for (let k = 0; k < N; k++) {
+      const r = rec[k];
+      if (r >= 0 && wk[k] === 0) {
+        if (bestUp[r] < 0 || acc[k] > acc[bestUp[r]]) bestUp[r] = k;
+      }
+    }
+    const used = new Uint8Array(N), creekOut = [], creekTips = [];
+    const minUpArea = areaThr * 0.14;
+    const style = input._siteStyle || null;
+    for (const { k: mouthK } of outlets) {
+      if (creekOut.length >= maxCreeks) break;
+      if (used[mouthK]) continue;
+      const mx = (mouthK % n) * cell - half, my = ((mouthK / n) | 0) * cell - half;
+      if (creekOut.some(cr => Math.hypot(cr[cr.length - 3] - mx, cr[cr.length - 2] - my) < half * 0.34)) continue;
+      // 向上游回溯真实下坡主干（遇火山口填坑区、高崖绝顶或汇水不足即自然止步为泉源！）
+      const rev = [rec[mouthK], mouthK];
+      let cur = mouthK, steps = 0;
+      while (steps++ < n * 3) {
+        const up = bestUp[cur];
+        if (up < 0 || used[up] || acc[up] < minUpArea) break;
+        // 严禁溪流穿过填洼坑（如火山口内凹）或逆坡爬行！
+        if (filled[up] - E[up] > 1.5 || E[up] < E[cur] - 0.5) break;
+        const ux = (up % n) * cell - half, uy = ((up / n) | 0) * cell - half;
+        if (style?.proto === "nat-volcano" && Math.hypot(ux, uy) < style.rimR * 1.45) break;
+        if (style?.proto === "nat-mesa" && E[up] > style.baseZ + 110) break;
+        if (style?.proto === "nat-summit" && E[up] > Math.max(input.climate.snowLineM, style.baseZ + 0.34 * (style.peakZ - style.baseZ))) break;
+        rev.push(up);
+        cur = up;
+      }
+      if (rev.length < 7) continue;
+      rev.reverse(); // 现在严格从上游高处 -> 下游低处排列！
+      let rawXY = [], len = 0;
+      for (let idx = 0; idx < rev.length; idx++) {
+        const g = rev[idx];
+        const px = (g % n) * cell - half, py = ((g / n) | 0) * cell - half;
+        if (idx > 0) len += Math.hypot(px - rawXY[rawXY.length - 2], py - rawXY[rawXY.length - 1]);
+        rawXY.push(px, py);
+      }
+      if (len < half * 0.36) continue;
+      for (const g of rev) used[g] = 1;
+      const smoothXY = chaikin(rawXY, 2);
+      // 逐点校验：确保平滑后不出现高程大幅倒爬，遇真实大河/湖海则平滑接入并记录 creekTips
+      const pts = [];
+      let prevZ = fineDemAt(smoothXY[0], smoothXY[1]);
+      for (let i = 0; i < smoothXY.length; i += 2) {
+        const px = smoothXY[i], py = smoothXY[i + 1];
+        const t = i / Math.max(2, smoothXY.length - 2);
+        const w = 1.3 + 2.4 * t;
+        const z = fineDemAt(px, py);
+        if (i > 0 && z > prevZ + 6.5) break; // 若平滑误偏入悬崖侧壁，安全截断避免爬崖
+        if (z < prevZ) prevZ = z;
+        pts.push(px, py, w);
+        if (i > 0 && isFineWater(px, py)) {
+          const ax = smoothXY[i - 2], ay = smoothXY[i - 1], dx = px - ax, dy = py - ay, dl = Math.hypot(dx, dy) || 1;
+          let lo=0, hi=1;
+          for(let pass=0;pass<9;pass++){
+            const t=(lo+hi)*.5;
+            if(isFineWater(ax+t*dx,ay+t*dy))hi=t;
+            else lo=t;
+          }
+          pts[pts.length-3]=ax+dx*hi;
+          pts[pts.length-2]=ay+dy*hi;
+          const overlap=Math.min(1,hi+Math.min(w,cfx)/dl);
+          if(pts.length>=12)creekTips.push(creekOut.length, ax+dx*overlap,ay+dy*overlap);
+          break;
+        }
+      }
+      if (creekTips.length > 3*creekOut.length) creekOut.push(Float32Array.from(pts));
+    }
+    input.hydro = { creeks: creekOut, creekTips };
+    // 4. 重建高精溪流距离场 fine.cd
+    const creekM = new Uint8Array(NF);
+    for (const c of creekOut) for (let i = 0; i < c.length; i += 3) {
+      const hw = c[i + 2] / 2 + 1.5, rc = Math.ceil(hw / cfx);
+      const nx = i + 3 < c.length ? c[i + 3] : c[i], ny = i + 3 < c.length ? c[i + 4] : c[i + 1];
+      const L = Math.hypot(nx - c[i], ny - c[i + 1]), st = Math.max(1, Math.ceil(L / cfx));
+      for (let t = 0; t < st; t++) {
+        const x = c[i] + (nx - c[i]) * t / st, y = c[i + 1] + (ny - c[i + 1]) * t / st;
+        const ii0 = Math.round((x + half) / cfx), jj0 = Math.round((y + half) / cfx);
+        for (let dj = -rc; dj <= rc; dj++) for (let di = -rc; di <= rc; di++) {
+          const ii = ii0 + di, jj = jj0 + dj;
+          if (ii >= 0 && jj >= 0 && ii < nf && jj < nf && Math.hypot(di, dj) * cfx <= hw + cfx * 0.5) creekM[jj * nf + ii] = 1;
+        }
+      }
+    }
+    fine.cd = creekOut.length ? lfDist(creekM, nf, nf, cfx) : new Float32Array(NF).fill(1e6);
+  }
+  function fortIslet(input,wonder){
+    const {fine,frame}=input, {nf:n,cf:step,dem,depth,kind}=fine,h=frame.half;
+    const size=Math.max(wonder.size?.w||140,wonder.size?.d||140)*1.32, radius=size*.73;
+    let candidate=null,score=Infinity;
+    for(let j=2;j<n-2;j+=2)for(let i=2;i<n-2;i+=2){
+      const k=j*n+i,x=i*step-h,y=j*step-h;
+      if(kind[k]!==1 || Math.max(Math.abs(x),Math.abs(y))>h-radius-30 || fine.wd[k]>-radius-38)continue;
+      const cost=Math.hypot(x,y)*.25+Math.abs(fine.wd[k]+radius+99);
+      if(cost<score){candidate=[x,y];score=cost;}
+    }
+    if(!candidate)return null;
+    const [cx,cy]=candidate,read=fineSampler(input);
+    const z=read(dem,cx,cy)+read(depth,cx,cy);
+    const wind=Math.atan2(read(fine.wd,cx,cy+24)-read(fine.wd,cx,cy-24),read(fine.wd,cx+24,cy)-read(fine.wd,cx-24,cy));
+    const B=siteBasis(wind), phase=hash32(wonder.id,'reef')%61/10;
+    for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+      const k=j*n+i;if(kind[k]!==1)continue;
+      const dx=i*step-h-cx,dy=j*step-h-cy;
+      const u=B.along(dx,dy),v=B.cross(dx,dy),a=Math.atan2(v,u);
+      const rim=radius*(1+.06*Math.sin(3*a+phase)+.045*Math.sin(7*a-phase));
+      const edge=rim-Math.hypot(u/1.11,v/.97);
+      if(edge < -32)continue;
+      const top=z+Math.min(10,edge*.58);
+      if(dem[k]>=top)continue;
+      dem[k]=top;depth[k]=z-top;if(depth[k]<=0)kind[k]=0;
+    }
+    siteWaterDistances(fine);
+    for(let j=0;j<frame.n;j++)for(let i=0;i<frame.n;i++){
+      const x=i*frame.cell-h,y=j*frame.cell-h;
+      if(Math.hypot(x-cx,y-cy)>radius*1.4)continue;
+      const k=j*frame.n+i,q=Math.round((y+h)/step)*n+Math.round((x+h)/step);
+      input.elevation[k]=read(dem,x,y);input.waterKind[k]=kind[q];input.land[k]=fine.wd[q];
+    }
+    return {cx,cy,angle:wind,radius};
+  }
+  function shapeSiteLand(input, want, meta) {
+    const shaped = shapeLand(input, want);
+    refineSiteTerrain(shaped, meta);
+    if(meta.proto==="fort-sea")shaped.fortIslet=fortIslet(shaped,meta);
+    return shaped;
+  }
+  // Site roads terminate only at a matching structure or at the frame.
+  function frameRoadEnds(pts, half) {
+    const out = [];
+    for (let i = 2; i < pts.length; i += 2) {
+      const ax = pts[i - 2], ay = pts[i - 1], dx = pts[i] - ax, dy = pts[i + 1] - ay;
+      for (const side of [-half, half]) for (const vertical of [true, false]) {
+        const v = vertical ? dx : dy;
+        if (!v) continue;
+        const t = (side - (vertical ? ax : ay)) / v;
+        if (t < 0 || t > 1) continue;
+        const x = vertical ? side : ax + dx * t, y = vertical ? ay + dy * t : side;
+        if (Math.max(Math.abs(x), Math.abs(y)) <= half + 0.01 && !out.some(p => Math.hypot(p[0] - x, p[1] - y) < 1))
+          out.push([x, y]);
+      }
+    }
+    return out;
+  }
+  function pickSitePad(site, radius, shore = false, anchor = [0, 0], extent = .35) {
+    const { half, cell, fine } = site, limit = half * extent;
+    const clearance = Math.min(82, radius * 0.45), reach = Math.max(15, clearance), step = Math.max(16, cell);
+    const heights = [];
+    for (let y = -limit; y <= limit; y += step) for (let x = -limit; x <= limit; x += step) {
+      if (Math.hypot(x, y) <= limit && !site.wet(x, y)) heights.push(site.groundAt(x, y));
+    }
+    heights.sort((a, b) => a - b);
+    const highWater = heights[heights.length >> 2] ?? site.groundAt(...anchor);
+    let best = null, cost = Infinity;
+    for (let y = -limit; y <= limit; y += step) for (let x = -limit; x <= limit; x += step) {
+      if (Math.hypot(x, y) > limit) continue;
+      const water = site.fbil(fine.wd, x, y), z = site.groundAt(x, y);
+      if (water < 6) continue;
+      let slope = site.slopeAt(x, y), total = slope, dry = water;
+      for (let k = 0; k < 8; k++) {
+        const angle = k * Math.PI / 4, px = x + reach * Math.cos(angle), py = y + reach * Math.sin(angle);
+        dry = Math.min(dry, site.fbil(fine.wd, px, py));
+        const s = site.slopeAt(px, py);
+        slope = Math.max(slope, s, Math.abs(site.groundAt(px, py) - z) / reach);
+        total += s;
+      }
+      if (dry < 3) continue;
+      const stream = site.fbil(fine.cd, x, y);
+      let minStream = stream;
+      for (let k = 0; k < 8; k++) {
+        const angle = k * Math.PI / 4;
+        minStream = Math.min(minStream, site.fbil(fine.cd, x + reach * 0.72 * Math.cos(angle), y + reach * 0.72 * Math.sin(angle)));
+      }
+      const distance = Math.hypot(x - anchor[0], y - anchor[1]);
+      const bank = shore ? Math.min(2.4, Math.abs(water - (reach + 20)) / 100) : 0.4 * (1 - lfStep(reach, reach + 70, water));
+      // 强避让溪流直穿奇观核心院区，从源头杜绝建筑盖在小溪正中央！
+      const creekPen = 3.8 * (1 - lfStep(12, reach * 0.85, minStream)) + 2.2 * (1 - lfStep(10, reach * 0.65, stream));
+      const score = total * 0.32 + slope * 3.2 + bank + distance / half * 0.23 +
+        Math.max(0, highWater + 1 - z) * 0.036 + creekPen;
+      if (score < cost) { cost = score; best = [x, y]; }
+    }
+    return best;
+  }
+  function measureSiteShore(site, waterKind) {
+    const { nf: n, cf: cell, wd, kind } = site.fine, half = site.half;
+    let best = null, score = Infinity;
+    for (let j = 1; j < n - 1; j++) for (let i = 1; i < n - 1; i++) {
+      const k = j * n + i;
+      if (kind[k] !== waterKind || kind[k - 1] && kind[k + 1] && kind[k - n] && kind[k + n]) continue;
+      const x = i * cell - half, y = j * cell - half, d = x * x + y * y;
+      if (d >= score) continue;
+      // The tangent's positive local Y points into the water.
+      const r = 4 * cell;
+      const dx = site.fbil(wd, x + r, y) - site.fbil(wd, x - r, y);
+      const dy = site.fbil(wd, x, y + r) - site.fbil(wd, x, y - r);
+      const len = Math.hypot(dx, dy);
+      if (len < cell) continue;
+      const vx = dx / len, vy = dy / len;
+      let lo = -cell, hi = r;
+      if (site.fbil(wd, x + vx * hi, y + vy * hi) <= 0) continue;
+      for (let s = 0; s < 8; s++) {
+        const m = (lo + hi) / 2;
+        if (site.fbil(wd, x + vx * m, y + vy * m) > 0) hi = m; else lo = m;
+      }
+      const t = (hi + lo) / 2;
+      best = { x: x + vx * t, y: y + vy * t, heading: Math.atan2(-vy, -vx) - Math.PI / 2, seaSide: 1 };
+      score = d;
+    }
+    return best;
+  }
+  function measureRiverSpan(site, river, id) {
+    const dam = id === "work-dam";
+    if (!river) return null;
+    const { line, near, width } = river, { half } = site, step = site.fine.cf;
+    let best = null, cost = Infinity;
+    const range = dam ? 300 : Math.min(280, half * .35);
+    for (let d = -range; d <= range; d += 12) {
+      if (dam && (near.s + d < 36 || near.s + d > line.length-36)) continue;
+      const [x, y] = line.at(near.s + d);
+      if (Math.max(Math.abs(x), Math.abs(y)) > half * (dam ? .82 : .6) || !site.wet(x, y)) continue;
+      const [ax, ay] = line.at(near.s + d - 32), [bx, by] = line.at(near.s + d + 32);
+      const heading = Math.atan2(by - ay, bx - ax), vx = -Math.sin(heading), vy = Math.cos(heading);
+      const limit = dam || id === "work-bridge" ? half * .83 : Math.min(half * .55, Math.max(180, width * 3));
+      const banks = [-1, 1].map(sign => {
+        let r = step;
+        while (r <= limit && site.wet(x + vx * r * sign, y + vy * r * sign)) r += step;
+        if (site.wet(x + vx * r * sign, y + vy * r * sign, -0.01)) return Infinity;
+        let lo = r - step, hi = r;
+        for (let i = 0; i < 7; i++) {
+          const p = (lo + hi) / 2;
+          if (site.wet(x + vx * p * sign, y + vy * p * sign)) lo = p; else hi = p;
+        }
+        return (hi + lo) / 2;
+      });
+      const riverW = banks[0] + banks[1];
+      if (!Number.isFinite(riverW) || riverW < 10) continue;
+      const shift = (banks[1] - banks[0]) / 2, px = x + vx * shift, py = y + vy * shift;
+      const span = riverW + 2 * (dam ? 27 : clamp(riverW * 0.17, 12, 38));
+      const p1 = [px - vx * span / 2, py - vy * span / 2], p2 = [px + vx * span / 2, py + vy * span / 2];
+      if (site.wet(...p1, 5) || site.wet(...p2, 5) || !site.wet(px, py)) continue;
+      if (dam && [p1, p2].some(([bx,by]) => Math.max(Math.abs(bx),Math.abs(by))>half-28 || [-18, 0, 18].some(t =>
+        site.wet(bx + vy*t, by - vx*t, 10)))) continue;
+      const score = (dam ? Math.abs(d)*.48 : Math.hypot(px, py)*.38) + riverW * (dam ? 1.1 : 0.38) +
+        (site.slopeAt(...p1) + site.slopeAt(...p2)) * (dam ? 40 : 190);
+      if (score < cost) {
+        best = { x: px, y: py, heading, riverW, span, shore: [p1, p2], station: near.s + d };
+        cost = score;
+      }
+    }
+    return best;
+  }
+  function traceSiteRidge(site, heading) {
+    const { half: h } = site, slices = Math.ceil(2 * h / 21), rows = Math.ceil(2 * h / 10) + 1;
+    const dx = 2 * h / slices, dy = 2 * h / (rows - 1), dyGuide = Math.tan(acrossFrame(heading));
+    const from = new Int16Array((slices + 1) * rows).fill(-1);
+    const step = (i, j) => {
+      const x = i * dx - h, y = j * dy - h, z = site.groundAt(x, y);
+      if (site.wet(x, y, 6)) return -Infinity;
+      const back = site.groundAt(x, y - 39), front = site.groundAt(x, y + 39);
+      const crest = z - Math.max(back, front);
+      const prominence = z - (back + front) * 0.5;
+      return z * 0.26 + crest * 2.8 + prominence * 0.6 - 0.037 * Math.abs(y - dyGuide * x) - 0.21 * Math.max(0, Math.abs(y) - h * 0.68);
+    };
+    let before = Float64Array.from({ length: rows }, (_, j) => step(0, j));
+    for (let i = 1; i <= slices; i++) {
+      const next = new Float64Array(rows).fill(-Infinity);
+      for (let j = 0; j < rows; j++) {
+        const s = step(i, j);
+        if (!Number.isFinite(s)) continue;
+        for (let k = Math.max(0, j - 4); k <= Math.min(rows - 1, j + 4); k++) {
+          const v = before[k] + s - 0.33 * (j - k) ** 2;
+          if (v > next[j]) {
+            next[j] = v;
+            from[i * rows + j] = k;
+          }
+        }
+      }
+      before = next;
+    }
+    let j = before.reduce((best, v, i) => v > before[best] ? i : best, 0);
+    if (!Number.isFinite(before[j])) return null;
+    const pts = new Float32Array((slices + 1) * 2), height = new Float32Array(slices + 1);
+    for (let i = slices; i >= 0; i--) {
+      pts[2 * i] = i * dx - h;
+      pts[2 * i + 1] = j * dy - h;
+      j = from[i * rows + j];
+    }
+    // Suppress sampling zigzags without shifting the line off its crest.
+    for (let i = 1; i < slices; i++) {
+      const x = pts[2 * i], y = pts[2 * i + 1], smooth = (pts[2 * i - 1] + 2 * y + pts[2 * i + 3]) / 4;
+      if (!site.wet(x, smooth, 6) && site.groundAt(x, smooth) > site.groundAt(x, y) - 1.2) pts[2 * i + 1] = smooth;
+    }
+    for (let i = 0; i <= slices; i++) height[i] = site.groundAt(pts[2 * i], pts[2 * i + 1]);
+    const side = Math.max(3, Math.round(145 / dx)), candidates = [];
+    for (let i = side + 2; i < slices - side - 2; i++) {
+      const x = pts[2 * i], y = pts[2 * i + 1];
+      if (Math.abs(x) > h * 0.48 || Math.abs(y) > h * 0.65) continue;
+      const west = Math.max(...height.subarray(i - side - 2, i - side + 2));
+      const east = Math.max(...height.subarray(i + side - 1, i + side + 3));
+      const saddle = Math.min(west, east) - height[i];
+      const tangent = Math.atan2(pts[2 * (i + 2) + 1] - pts[2 * (i - 2) + 1], 4 * dx);
+      candidates.push({ pos: [x, y, tangent], z: height[i], saddle, slope: site.slopeAt(x, y) });
+    }
+    candidates.sort((a, b) => Number(b.saddle >= 3) - Number(a.saddle >= 3) || a.z - b.z || a.slope - b.slope || b.saddle - a.saddle);
+    return { pts, candidates, height, dx };
+  }
+  function findSiteTunnel(site, heading) {
+    const h = site.half, basis = siteBasis(acrossFrame(heading));
+    let best = null, score = -Infinity;
+    for (let b = -h * 0.39; b <= h * 0.39; b += 26) {
+      const scan = Array.from({ length: 73 }, (_, i) => basis.point((i - 36) * h / 36, b));
+      const heights = scan.map(p => site.groundAt(...p));
+      const mid = heights.slice(25, 48), crest = Math.max(...mid), i = 25 + mid.indexOf(crest);
+      const portals = [-1, 1].map(sign => {
+        const edge = sign < 0 ? 3 : 69;
+        const valley = Math.min(...heights.slice(Math.min(edge, i), Math.max(edge, i)));
+        let foot = -1, merit = Infinity;
+        for (let k = i + 5 * sign; sign * (k - edge) < 0; k += sign) {
+          if (site.wet(...scan[k], 10) || Math.abs(scan[k][0]) > h * 0.79) continue;
+          const cover = crest - heights[k];
+          if (cover < 24) continue;
+          const outside = Math.abs(heights[k] - heights[k + 2 * sign]) / (h / 18);
+          const grade = Math.abs(heights[k] - heights[k - 2 * sign]) / (h / 18);
+          const cost = Math.abs(heights[k] - (valley + (crest - valley) * 0.155)) * 0.16 + outside * 8 -
+            Math.min(0.32, grade) * 1.6;
+          if (cost < merit) { foot = k; merit = cost; }
+        }
+        return foot;
+      });
+      const [p, q] = portals;
+      if (p < 0 || q < 0 || q - p < 10) continue;
+      const p1 = scan[p].map(Math.fround), p2 = scan[q].map(Math.fround);
+      const cover = site.groundAt((p1[0] + p2[0]) * 0.5, (p1[1] + p2[1]) * 0.5) - Math.max(heights[p], heights[q]);
+      const grade = Math.max(site.slopeAt(...p1), site.slopeAt(...p2));
+      const fit = Math.min(100, cover) - Math.abs(b / h) * 23 - grade * 15 - (q - p) * 0.17;
+      if (cover > 21 && fit > score) {
+        score = fit;
+        best = { p1, p2, heading: Math.atan2(p2[1] - p1[1], p2[0] - p1[0]), width: 20 };
+      }
+    }
+    return best;
+  }
+  function findSiteQanat(site) {
+    const h = site.half, r = h * 0.34;
+    let result = null, cost = -Infinity;
+    for (let y = -r; y <= r; y += 36) for (let x = -r; x <= r; x += 36) {
+      if (Math.hypot(x, y) > r || site.wet(x, y, 32) || site.fbil(site.fine.cd,x,y)<42) continue;
+      const z = site.groundAt(x, y), slope = site.slopeAt(x, y);
+      for (let i = 0; i < 20; i++) {
+        const a = (i / 20) * 2 * Math.PI, dx = Math.cos(a), dy = Math.sin(a);
+        const length = h * 0.64, x0 = x + length * dx, y0 = y + length * dy;
+        if (Math.max(Math.abs(x0), Math.abs(y0)) > h * 0.86 || site.wet(x0, y0, 14)) continue;
+        let previous = z, uphill = 0;
+        for (let j = 1; j <= 5; j++) {
+          const p = length * j / 5;
+          const next = site.groundAt(x + dx * p, y + dy * p);
+          uphill += Math.max(0, previous - next);
+          previous = next;
+        }
+        const drop = previous - z;
+        const score = Math.min(drop, 43) - 120 * slope - 2.75 * uphill - Math.max(0, drop - 75) * 0.21 - Math.hypot(x, y) / h * 8;
+        if (drop > 0 && score > cost) {
+          cost = score;
+          result = { x0, y0, x1: x, y1: y, heading: Math.atan2(-dy, -dx), oasisX: x, oasisY: y };
+        }
+      }
+    }
+    return result;
+  }
+  function buildSiteGeo(site) {
+    const { nf: n, cf: cell, dem: elev, wd: land, cd: creekDist } = site.fine, half = site.half;
+    const slope = new Float32Array(elev.length);
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i, w = i ? k - 1 : k, e = i < n - 1 ? k + 1 : k;
+      const a = j ? k - n : k, b = j < n - 1 ? k + n : k;
+      slope[k] = Math.hypot((elev[e] - elev[w]) / ((e - w) * cell), (elev[b] - elev[a]) / ((b - a) / n * cell));
+    }
+    return { n, half, cell, elev, land, slope, creekDist, ridgePts: null, passPos: null, tunnel: null, qanat: null,
+      dam: null, bridge: null, coast: null, corridorPts: null };
+  }
+  function siteFramePoint(half, p, angle) {
+    const c = Math.cos(angle), s = Math.sin(angle);
+    const tx = c ? (Math.sign(c) * half - p[0]) / c : Infinity;
+    const ty = s ? (Math.sign(s) * half - p[1]) / s : Infinity;
+    return tx < ty ? [Math.sign(c) * half, p[1] + tx * s] : [p[0] + ty * c, Math.sign(s) * half];
+  }
+  function makeSiteRouter(site, params, width) {
+    const { n, cell, half } = site, at = k => [site.X(k % n), site.Y(Math.floor(k / n))];
+    const margin = width / 2 + 1, dry = (a, b) => site.segDry(...a, ...b, margin, Math.min(5, cell / 3));
+    const cost = buildCost(site, params, false);
+    for (let k = 0; k < cost.length; k++) if (site.wet(...at(k), margin)) cost[k] = Infinity;
+    function route(a, b, within = () => true, cap = 0.25) {
+      if (site.wet(...a, margin) || site.wet(...b, margin)) return null;
+      const clear = (p, q) => {
+        if (!within(p, q)) return false;
+        const length = Math.hypot(q[0] - p[0], q[1] - p[1]);
+        const count = Math.max(1, Math.ceil(length / 11));
+        let z = site.groundAt(...p);
+        for (let k = 1; k <= count; k++) {
+          const t = k / count, next = site.groundAt(mixNumber(p[0], q[0], t), mixNumber(p[1], q[1], t));
+          if (Math.abs(next - z) > length / count * cap + 0.08) return false;
+          z = next;
+        }
+        return dry(p, q);
+      };
+      function snap(p) {
+        const i = Math.round((p[0] + half) / cell), j = Math.round((p[1] + half) / cell);
+        let best = -1, dist = Infinity;
+        for (let y = Math.max(0, j - 2); y <= Math.min(n - 1, j + 2); y++) for (let x = Math.max(0, i - 2); x <= Math.min(n - 1, i + 2); x++) {
+          const k = y * n + x, q = at(k), d = Math.hypot(p[0] - q[0], p[1] - q[1]);
+          if (d < dist && Number.isFinite(cost[k]) && clear(p, q)) { best = k; dist = d; }
+        }
+        return best;
+      }
+      const start = snap(a), goal = snap(b);
+      if (start < 0 || goal < 0) return null;
+      const path = astar(n, cost, start, goal, 1, n * n, (u, v) => clear(at(u), at(v)));
+      if (!path) return null;
+      const points = [a, ...path.map(at), b], out = [a];
+      for (let i = 0; i < points.length - 1;) {
+        let j = Math.min(points.length - 1, i + 11);
+        while (j > i + 1 && !clear(points[i], points[j])) j--;
+        const q = points[j];
+        if (Math.hypot(q[0] - out.at(-1)[0], q[1] - out.at(-1)[1]) > 0.01) out.push(q);
+        if (j === points.length - 1) out[out.length - 1] = b;
+        i = j;
+      }
+      return out;
+    }
+    const imported = [];
+    for (const [line, road] of site.input.roads.entries()) for (const point of frameRoadEnds(road.pts, half)) {
+      if (!imported.some(e => Math.hypot(e.point[0] - point[0], e.point[1] - point[1]) < cell)) imported.push({ line, point });
+    }
+    function toEdge(p, angle, axis, within, cap) {
+      const aim = siteFramePoint(half, p, angle);
+      const k = axis ?? (Math.abs(aim[0]) === half ? 0 : 1), j = 1 - k;
+      const along = [Math.cos(angle), Math.sin(angle)];
+      const side = Math.sign(along[k]) || 1;
+      const atSide = side * half, dir = clamp(along[j] / Math.max(0.13, Math.abs(along[k])), -1.2, 1.2);
+      const target = clamp(p[j] + Math.abs(atSide - p[k]) * dir, -half, half);
+      const candidates = imported.filter(e => Math.abs(e.point[k] - atSide) < 0.01 &&
+        Math.abs(e.point[j] - target) < half * 0.38).map(e => e.point);
+      candidates.sort((a, b) => Math.abs(a[j] - target) - Math.abs(b[j] - target));
+      for (const off of [0, 0.10, -0.10, 0.23, -0.23, 0.43, -0.43, 0.68, -0.68, 1.04, -1.04, 1.7, -1.7]) {
+        const edge = [0, 0];
+        edge[k] = atSide;
+        edge[j] = clamp(target + off * half, -half + cell, half - cell);
+        if (!candidates.some(e => Math.abs(edge[j] - e[j]) < cell)) candidates.push(edge);
+      }
+      for (const edge of candidates) {
+        const path = route(edge, p, within, cap);
+        if (path?.length >= 2) return path;
+      }
+      return null;
+    }
+    return { route, toEdge, imported, margin };
+  }
+  function clippedSiteAxis(line, half) {
+    const inside = (x, y) => Math.max(Math.abs(x), Math.abs(y)) < half - 0.001;
+    const runs = [], p = line.P;
+    let run = [];
+    for (let i = 2; i < p.length; i += 2) {
+      const a = p.slice(i - 2, i), b = p.slice(i, i + 2);
+      const ends = frameRoadEnds([...a, ...b], half)
+        .sort((u, v) => Math.hypot(u[0] - a[0], u[1] - a[1]) - Math.hypot(v[0] - a[0], v[1] - a[1]));
+      if (!run.length && ends.length) run.push(...ends.shift());
+      if (!run.length) continue;
+      if (inside(...b)) run.push(...b);
+      else if (ends.length) {
+        run.push(...ends[0]);
+        runs.push(run);
+        run = [];
+      }
+    }
+    let best = null, span = 0;
+    for (const pts of runs) {
+      const d = Math.hypot(pts[0] - pts.at(-2), pts[1] - pts.at(-1));
+      if (d > span) { span = d; best = pts; }
+    }
+    return best ? Float32Array.from(best) : null;
+  }
+  function planSiteAccess(site, params, kind, meta, geo) {
+    const { half, cell } = site, id = meta.proto;
+    const policy = kind === "work" ? meta.roadMode : meta.roadPolicy;
+    const radius = kind === "wonder" ? meta.compoundRadius : kind === "natural" ? Math.min(300, half * 0.28) : Math.min(215, half * 0.26);
+    const heading = meta.entryHeading ?? meta.geoMeta?.heading ?? meta.heading ?? 0;
+    const plan = { kind, cx: 0, cy: 0, heading, portal: null, front: null, roadPolicy: policy, radius }, roads = [];
+    if (meta.siteMode === "magic-ground" && id !== "magic-fall") {
+      if(id==="magic-spring" && site.input._siteStyle){
+        plan.cx=site.input._siteStyle.cx;
+        plan.cy=site.input._siteStyle.cy;
+      }
+      plan.radius = half * (id === "magic-spring" ? .24 : .46);
+      return {plan,roads};
+    }
+    if (id === "nat-summit" || id === "nat-forest" && meta.geoMeta?.isIce)
+      plan.radius = half * 0.49;
+    if (id === "nat-summit" || id === "nat-mesa" || id === "nat-forest" && meta.geoMeta?.isIce) return {plan,roads};
+    const setCenter = ([x, y]) => { plan.cx = x; plan.cy = y; };
+    if(id==="fort-sea" && site.input.fortIslet){const q=site.input.fortIslet;setCenter([q.cx,q.cy]);plan.heading=q.angle;plan.radius=q.radius*1.8;return {plan,roads};}
+    const width = policy === "trail" ? 3.8 : policy === "processional" ? 8 : policy === "corridor" ? 10 : 7.5;
+    // 严格遵守原版城图 sk.roads 单线段契约（每项 4 元素 [ax, ay, bx, by]），并在跨越溪流处自动切分出真实石桥段（杜绝断路与碾压小溪！）
+    const creeks = site.input.hydro?.creeks || [];
+    function pushRoadPath(path, cls, forceBridge = false) {
+      if (!path || path.length < 2) return;
+      const emitSeg = (ax, ay, bx, by, isBridge) => {
+        if (ax === bx && ay === by) return;
+        if (isBridge) {
+          const za = site.groundAt(ax, ay), zb = site.groundAt(bx, by);
+          roads.push({ pts: Float32Array.from([ax, ay, bx, by]), w: width, cls, bridge: true, abutments: [true, true], approachElevation: [za, zb] });
+        } else {
+          roads.push({ pts: Float32Array.from([ax, ay, bx, by]), w: width, cls, bridge: false });
+        }
+      };
+      for (let i = 1; i < path.length; i++) {
+        const [ax, ay] = path[i - 1], [bx, by] = path[i];
+        const segLen = Math.hypot(bx - ax, by - ay);
+        if (!segLen) continue;
+        if (forceBridge || !creeks.length) {
+          emitSeg(ax, ay, bx, by, forceBridge);
+          continue;
+        }
+        // 检测该路段跨越哪些溪流线段，按交点前后扩展桥跨
+        const spans = [];
+        for (const cr of creeks) {
+          for (let j = 3; j < cr.length; j += 3) {
+            const cx0 = cr[j - 3], cy0 = cr[j - 2], cx1 = cr[j], cy1 = cr[j + 1];
+            const denom = (bx - ax) * (cy1 - cy0) - (by - ay) * (cx1 - cx0);
+            if (Math.abs(denom) < 1e-6) continue;
+            const t = ((cx0 - ax) * (cy1 - cy0) - (cy0 - ay) * (cx1 - cx0)) / denom;
+            const u = ((cx0 - ax) * (by - ay) - (cy0 - ay) * (bx - ax)) / denom;
+            if (t >= 0 && t <= 1 && u >= 0 && u <= 1) {
+              const cw = Math.max(cr[j - 1], cr[j + 2]) || 3;
+              const pad = (cw * 0.75 + 5.5) / segLen;
+              spans.push([Math.max(0, t - pad), Math.min(1, t + pad)]);
+            }
+          }
+        }
+        if (!spans.length) {
+          emitSeg(ax, ay, bx, by, false);
+          continue;
+        }
+        spans.sort((a, b) => a[0] - b[0]);
+        const merged = [];
+        for (const sp of spans) {
+          const last = merged[merged.length - 1];
+          if (last && sp[0] <= last[1] + 0.02) last[1] = Math.max(last[1], sp[1]);
+          else merged.push(sp.slice());
+        }
+        let cursor = 0;
+        const ptAt = (t) => [ax + (bx - ax) * t, ay + (by - ay) * t];
+        for (const [s0, s1] of merged) {
+          if (s0 > cursor) emitSeg(...ptAt(cursor), ...ptAt(s0), false);
+          if (s1 > s0) emitSeg(...ptAt(s0), ...ptAt(s1), true);
+          cursor = s1;
+        }
+        if (1 > cursor) emitSeg(...ptAt(cursor), bx, by, false);
+      }
+    }
+    if(kind==="city") {
+      // 门道沿实际外路接入树干。选择近旁两根之间的低地，最后一段垂直穿过树壁。
+      plan.radius=830;
+      const router=makeSiteRouter(site,params,width),gates=plan.treeGates=[];
+      for(const {point} of router.imported) {
+        const heading=Math.atan2(point[1],point[0]);
+        const options=[];
+        for(let i=-10;i<=10;i++){
+          const angle=heading+i*.046,dx=Math.cos(angle),dy=Math.sin(angle);
+          if(gates.some(([x,y])=>Math.hypot(x-530*dx,y-530*dy)<83))continue;
+          const score=21*Math.abs(i)+site.rootAt(1010*dx,1010*dy)+site.rootAt(1260*dx,1260*dy)*.6;
+          options.push({dx,dy,score});
+        }
+        options.sort((a,b)=>a.score-b.score);
+        for(const {dx,dy} of options) {
+          const path=router.route(point,[920*dx,920*dy],(a,b)=>Math.hypot(...a)>885 && Math.hypot(...b)>885,.53);
+          if(!path)continue;
+          const gate=[530*dx,530*dy];
+          path.push(gate);
+          pushRoadPath(path,0);
+          gates.push([...gate,width]);
+          break;
+        }
+      }
+      return {plan,roads};
+    }
+    const rivers = CANAL_WORKS.has(id) || id==="work-dam" ? site.input.rivers.slice(0, 1) : site.input.rivers;
+    const river = RIVER_WORKS.has(id) ? siteRiverLine(rivers, half * 0.72) : null;
+    if (COAST_WORKS.has(id) || id === "nat-delta" || id === "nat-strait" || policy === "water") geo.coast = measureSiteShore(site, 1);
+    if (policy === "water" && !geo.coast) geo.coast = measureSiteShore(site, 2) || measureSiteShore(site, 3);
+    if (id === "work-levee") geo.coast = measureSiteShore(site, 3);
+    if (id === "work-coast-defense" && geo.coast) {
+      const shore = geo.coast, frame = siteBasis(shore.heading);
+      // 在局部岸线后方寻找可完整容纳院落的连续干地，沿岸逐段量测。
+      const at = (u,v) => {
+        const [x,y] = frame.point(u,v);
+        return [x+shore.x,y+shore.y];
+      };
+      const room = (u,v) => {
+        const [x,y] = at(u,v);
+        return Math.min(half-Math.max(Math.abs(x),Math.abs(y)),site.fbil(site.fine.wd,x,y));
+      };
+      let pad, score=Infinity;
+      for (let v = -85; v > -half*.7; v -= 12) for (let u = -300; u <= 300; u+=12) {
+        const cost = Math.hypot(u*1.3,v);
+        if (cost < score && room(u,v)>83) { pad=[u,v];score=cost; }
+      }
+      if (pad) {
+        const [u,v] = pad, [x,y] = at(u,v);
+        const paths=[];
+        for (const side of [-1,1]) {
+          const path = [side*42,0];
+          let y0=0;
+          for (let d=72; d<=295; d+=10) {
+            let z=y0;
+            while(z>y0-23 && room(u+side*d,v+z)<19)z-=2;
+            if(room(u+side*d,v+z)<19) break;
+            while(z<y0+6 && room(u+side*d,v+z)>26)z+=2;
+            path.push(side*d,z);y0=z;
+          }
+          if(path.length>2)paths.push(path);
+        }
+        // 沿海街市采用同一岸线坐标。每个街坊和巷口都必须落在连续干地上。
+        const lots = [];
+        const toWorld = (a,b) => at(u+a,v+b);
+        const depth = (a,b) => room(u+a,v+b);
+        const lane = (a,b,c,d) => pushRoadPath([toWorld(a,b),toWorld(c,d)],2);
+        const rows = [];
+        for (const z of [-136,-202,-258]) {
+          if (depth(0,z) < 34) break;
+          lane(0,rows.at(-1) ?? -72,0,z);
+          rows.push(z);
+        }
+        let pier = null;
+        const mix = rng(hash32(params.seed, "coastal-town"));
+        const homes = ["village-cluster","courtyard-L","village-cluster","courtyard-u","twin-bar"];
+        for (const side of [-1,1]) {
+          let previous = 0;
+          for (const [j,z] of rows.entries()) {
+            let end = 0;
+            for (let k=0; k<5; k++) {
+              const a = side*(k*60+30);
+              if (depth(a,z) < 35) break;
+              end += 60;
+              if (j && end <= previous && (k%2 || end === previous)) lane(side*end,rows[j-1],side*end,z);
+              if (j && end > previous) continue;
+              const b = j ? (z+rows[j-1])/2 : z+32;
+              const d = j === 2 ? 36 : 44;
+              if (depth(a,b)<38 || (!j && paths.some(path => {
+                for (let i=0;i<path.length;i+=2) if (Math.hypot(a-path[i],b-path[i+1])<45) return true;
+                return false;
+              }))) continue;
+              const type = j ? homes[Math.floor(mix()*homes.length)] :
+                k===0 ? "market" : k===1 ? "coastal-depot" : k===2 ? "toll-inn" : "warehouse";
+              const w = j ? 39 + Math.floor(mix()*9) : 46;
+              lots.push({a,b,w,d,type});
+            }
+            if (end) lane(0,z,side*end,z);
+            previous = end;
+            if (j || end < 120 || pier) continue;
+            const a = side*end;
+            const wing = paths.find(path=>path[0]*side>0);
+            if (wing && Math.abs(wing.at(-2))+7 > end) continue;
+            let b=z;
+            while (b<240 && depth(a,b)>6) b+=3;
+            const tip = b+62;
+            if (b < z+36 || b>=240 || depth(a,tip)>-12 ||
+                toWorld(a,tip).some(t=>Math.abs(t)>half-48)) continue;
+            const water = (dx,dy) => site.fbil(site.fine.wd,...toWorld(a+dx,b+dy)) < -6;
+            if (![30,48,62].every(d=>water(0,d)) || !water(17,55) || !water(-17,55)) continue;
+            const boats = [];
+            for (const side of [-1,1]) {
+              if ([25,39,54].every(d=>water(side*15,d))) boats.push([side*15,39,side*.09]);
+            }
+            if ([-17,0,12].every(dx=>water(dx,79))) boats.push([-3,79,Math.PI/2]);
+            lane(a,z,a,b);
+            pier={a,b,boats};
+          }
+        }
+        geo.landward={x,y,heading:shore.heading,paths,lots,pier};
+        setCenter([x,y]);plan.radius=276;
+        const gate=toWorld(0,rows.at(-1) ?? -76), router=makeSiteRouter(site,params,width);
+        const path=router.toEdge(gate,shore.heading-Math.PI/2,Math.abs(Math.sin(shore.heading))>.71?0:1);
+        if(path)pushRoadPath(path,1);
+        return {plan,roads};
+      }
+    }
+    if (id === "work-causeway") {
+      const ux = Math.cos(heading), uy = Math.sin(heading);
+      const ends = [-1,1].map(side => {
+        let d=0;
+        while (d<half*.8 && site.wet(side*d*ux, side*d*uy, 28)) d+=2;
+        return side*d;
+      });
+      const points = ends.map(d=>[ux*d,uy*d]);
+      const router=makeSiteRouter(site, params, width);
+      const approaches=points.map((pt,i)=>router.toEdge(pt,heading+(i?0:Math.PI),Math.abs(ux)>Math.abs(uy)?0:1));
+      for (const path of approaches) pushRoadPath(path,0);
+      pushRoadPath(points,0,true);
+      geo.causeway={heading,ends};
+      geo.corridorPts=Float32Array.from([...approaches[0],...approaches[1].reverse()].flat());
+      plan.radius=(ends[1]-ends[0])*.67;
+      return {plan,roads};
+    }
+    if (id === "nat-oasis" && Number.isFinite(meta.cityHeading)) {
+      const router = makeSiteRouter(site, params, width);
+      const angle = meta.cityHeading;
+      // 从邻城方向沿干地接至泉边。保留泉眼周围的湿地。
+      for (let r = half * .14; r < half * .8; r += cell) {
+        const portal = [Math.cos(angle) * r, Math.sin(angle) * r].map(Math.fround);
+        if (site.wet(...portal, 12)) continue;
+        const trail = router.toEdge(portal, angle);
+        if (!trail) continue;
+        plan.portal = portal;
+        pushRoadPath(trail, 2);
+        break;
+      }
+      return { plan, roads };
+    }
+    if(kind==="natural" && ["nat-canyon","nat-rift","nat-reef","nat-delta"].includes(id)){
+      setCenter(site.input._canyonCenter||[0,0]);
+      plan.radius=half*(id==="nat-reef"||id==="nat-delta"?.41:.32);
+      return {plan,roads};
+    }
+    if (id==="nat-strait") {
+      plan.radius=half*.39;
+      return {plan,roads};
+    }
+    if (site.input._waterfall) {
+      const fall = site.input._waterfall;
+      const nx = -Math.sin(fall.heading), ny = Math.cos(fall.heading);
+      const bank = side => {
+        let d = 0;
+        while (d < half * .7 && site.fbil(site.fine.wd,fall.x+side*nx*d,fall.y+side*ny*d) < -1) d += 2;
+        return d;
+      };
+      const left = bank(-1), right = bank(1);
+      geo.waterfall = {...fall, x:fall.x+nx*(right-left)/2, y:fall.y+ny*(right-left)/2, width:left+right};
+      // 每个横断面的两端都量至湿岸内侧，供水幕、白沫和尾流共用。
+      const profile=[];
+      for(let t=-92;t<=172;t+=4){
+        const x=geo.waterfall.x+ny*t, y=geo.waterfall.y-nx*t;
+        const limits=[1,-1].map(sign=>{
+          let d=0;
+          while(d<half*.6 && site.wet(x+nx*sign*d,y+ny*sign*d,-3)) d+=2;
+          return -sign*Math.max(0,d-2);
+        });
+        profile.push([t,...limits]);
+      }
+      geo.waterfall.profile=profile;
+      setCenter([geo.waterfall.x,geo.waterfall.y]);
+      plan.radius = Math.max(145, Math.min(340,(right+left)*1.45));
+      plan.heading = fall.heading;
+      // The trail ends at a viewpoint on a bank, away from the lip.
+      if (policy === "trail") {
+        const router = makeSiteRouter(site,params,width);
+        for (const sign of [-1,1]) {
+          const reach = (sign < 0 ? left : right) + 42;
+          const overlook = [fall.x+nx*sign*reach,fall.y+ny*sign*reach];
+          const direction = fall.heading+sign*Math.PI/2;
+          if (site.wet(...overlook,9)) continue;
+          const path = router.toEdge(overlook,direction,Math.abs(nx)>Math.abs(ny)?0:1);
+          if (path) { pushRoadPath(path,2); plan.portal=overlook; break; }
+        }
+      }
+      return {plan,roads};
+    }
+    if (RIDGE_WORKS.has(id)) {
+      const ridge = traceSiteRidge(site, heading);
+      if (ridge) {
+        geo.ridgePts = ridge.pts;
+        const { candidates, dx, pts } = ridge;
+        const at = x => {
+          const k = clamp((x + half) / dx, 0, pts.length / 2 - 1.001), i = Math.floor(k);
+          return mixNumber(pts[i * 2 + 1], pts[i * 2 + 3], k - i);
+        };
+        geo.passPos = candidates[0]?.pos || null;
+        if (policy !== "none") {
+          const router = makeSiteRouter(site, params, width);
+          for (const pass of candidates.slice(0, 18)) {
+            const p = pass.pos.slice(0, 2), normal = Math.PI / 2 + clamp(pass.pos[2], -0.59, 0.59);
+            const tracks = [-1, 1].map((s, i) => router.toEdge(p, normal + (i ? 0 : Math.PI), 1,
+              (a, b) => [a, b, [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]].every(([x, y]) => (y - at(x)) * s >= -cell * 0.75), 0.36));
+            if (!tracks.every(Boolean)) continue;
+            const path = tracks[0].concat(tracks[1].reverse().slice(1));
+            geo.passPos = pass.pos;
+            pushRoadPath(path, policy === "trail" ? 2 : 0);
+            geo.corridorPts = Float32Array.from(path.flat());
+            break;
+          }
+        }
+        if (geo.passPos) setCenter(geo.passPos);
+      }
+      return { plan, roads };
+    }
+    if (id === "work-tunnel") {
+      geo.tunnel = findSiteTunnel(site, heading);
+      if (geo.tunnel) {
+        const router = makeSiteRouter(site, params, width);
+        const { p1, p2, heading: angle } = geo.tunnel;
+        setCenter([(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2]);
+        const west = router.toEdge(p1, angle + Math.PI, 0, (a, b) => Math.max(a[0], b[0]) <= p1[0] + cell * 1.15, 0.28);
+        const east = router.toEdge(p2, angle, 0, (a, b) => Math.min(a[0], b[0]) >= p2[0] - cell * 1.15, 0.28);
+        if (west && east) {
+          pushRoadPath(west, 0);
+          pushRoadPath(east.slice().reverse(), 0);
+          geo.corridorPts = Float32Array.from(west.concat(east.reverse()).flat());
+        }
+      }
+      return { plan, roads };
+    }
+    if (id === "work-plank-road") {
+      // 绝壁栈道：沿北岸绝壁崖脚贴壁平滑追踪贯通全画幅走廊（零硬折角、零压河，两端精准触及画布边界 ±half！）
+      const pr = site.input._plankRiver;
+      if (pr && pr.line) {
+        const raw = [];
+        for (let s = 0; s <= pr.line.length; s += 28) {
+          const [rx, ry, tx, ty] = pr.line.at(s);
+          const offset = pr.widthAt(s) * 0.5 + 18;
+          raw.push(rx + ty * offset, ry - tx * offset);
+        }
+        if (raw.length >= 6) {
+          const smooth = chaikin(raw, 3);
+          const clipped = clippedSiteAxis(new LfLine(smooth), half);
+          if (clipped && clipped.length >= 4) {
+            geo.corridorPts = clipped;
+            const midI = ((clipped.length / 4) | 0) * 2;
+            setCenter([clipped[midI], clipped[midI + 1]]);
+            if (midI + 3 < clipped.length) plan.heading = Math.atan2(clipped[midI + 3] - clipped[midI + 1], clipped[midI + 2] - clipped[midI]);
+          }
+        }
+      }
+      return { plan, roads };
+    }
+    if (CANAL_WORKS.has(id)) {
+      const lock=site.input._lock;
+      setCenter([lock.x,lock.y]);plan.heading=lock.angle;plan.radius=lock.lockHalf*2.25;
+      if(meta.junction) {setCenter(siteBasis(heading).point(-half*.125,0));plan.radius=half*.49;}
+      const line=new LfLine(site.input.rivers[0].pts.filter((_,i)=>i%3!==2));
+      geo.corridorPts=meta.junction?Float32Array.from(line.P):clippedSiteAxis(line,half);
+      geo.lock={...lock,tows:[],boats:[]};
+      const center=line.near(lock.x,lock.y,30).s;
+      for(const side of [-1,1]){
+        let path=[];
+        for(let s=0;s<=line.length;s+=12){
+          const [x,y,tx,ty]=line.at(s);
+          let d=0;
+          while(d<lock.width*7 && site.fbil(site.fine.wd,x-ty*d*side,y+tx*d*side)<5)d+=2;
+          if (meta.junction && d>lock.width*1.12) { if(path.length>=4)geo.lock.tows.push(path);path=[];continue; }
+          const q=[x-ty*(d+5)*side,y+tx*(d+5)*side];
+          if(Math.max(Math.abs(q[0]),Math.abs(q[1]))>half-6 || !site.segDry(...q,...q,3,2) || site.fbil(site.fine.cd,...q)<5 ||
+             path.length && !site.segDry(...path.slice(-2),...q,3,2)){
+            if(path.length>=4)geo.lock.tows.push(path);path=[];continue;
+          }
+          path.push(...q);
+        }
+        if(path.length>=4)geo.lock.tows.push(path);
+      }
+      for(const dist of [-260,-170,220]){const [x,y,tx,ty]=line.at(center+dist);if(site.fbil(site.fine.wd,x,y)<-12)geo.lock.boats.push([x,y,Math.atan2(ty,tx)]);}
+      
+      return { plan, roads };
+    }
+    const crossing = id === "work-dam" || id === "work-bridge" || id === "work-aqueduct"
+      ? measureRiverSpan(site, river, id) : null;
+    if (crossing) {
+      const { x, y, heading, riverW, span } = crossing;
+      if (id === "work-dam") {
+        geo.dam = { x, y, heading, riverW, span, shore: crossing.shore };
+        setCenter([x,y]);
+        plan.radius = Math.max(145, span*.9);
+        const router = makeSiteRouter(site, params, width);
+        if (router.imported.length) {
+          // 河道转弯时，直线距离最近的坝肩可能在对岸。
+          for (const bank of crossing.shore) {
+            const portal = bank.map(Math.fround);
+            for (const { point } of router.imported) {
+              const approach = router.route(point, portal);
+              if (!approach || approach.length < 2) continue;
+              plan.portal = portal;
+              pushRoadPath(approach, 2);
+              break;
+            }
+            if (plan.portal) break;
+          }
+        }
+        // 无干道穿过这幅详图时，从坝肩向外找一条能接入区域路网的陆路。
+        // 水工署与坝身已在同一坝肩上，沿法线略偏上游出发，避免穿过院落。
+        if (!plan.portal) for (const bank of crossing.shore) {
+          const portal=bank.map(Math.fround);
+          const bearing=Math.atan2(portal[1]-y,portal[0]-x);
+          const approach=router.toEdge(portal,bearing-.38);
+          if (!approach) continue;
+          plan.portal=portal;
+          const smooth=chaikin(approach.flat(),2);
+          const bends=[];
+          for(let i=0;i<smooth.length;i+=2)bends.push([smooth[i],smooth[i+1]]);
+          const clear=bends.every((pt,i)=>!i || site.segDry(...bends[i-1],...pt,router.margin,4));
+          pushRoadPath(clear ? bends : approach,2);
+          break;
+        }
+        return { plan, roads };
+      }
+      if (id === "work-bridge") {
+        geo.bridge = { x, y, heading: heading + Math.PI / 2, riverW, span };
+        plan.radius = Math.max(160, span * .72);
+      }
+    }
+    if (SITE_CROSSINGS.has(id)) {
+      const router = makeSiteRouter(site, params, width);
+      if (crossing) {
+        const { x, y, heading, shore } = crossing, bearing = heading + Math.PI / 2;
+        const axis = Math.abs(Math.cos(bearing)) >= Math.abs(Math.sin(bearing)) ? 0 : 1;
+        const inRoad = router.toEdge(shore[0], bearing + Math.PI, axis);
+        const outRoad = router.toEdge(shore[1], bearing, axis)?.reverse();
+        setCenter([x, y]);
+        plan.heading = bearing;
+        if (inRoad && outRoad) {
+          geo.corridorPts = Float32Array.from(inRoad.concat(outRoad).flat());
+          if (id !== "work-aqueduct") {
+            pushRoadPath(inRoad, 0);
+            pushRoadPath(shore, 0, true);
+            pushRoadPath(outRoad, 0);
+          }
+        }
+      } else {
+        const pivot = pickSitePad(site, 50);
+        if (pivot) {
+          const axis = Math.abs(Math.cos(heading)) >= Math.abs(Math.sin(heading)) ? 0 : 1;
+          const a = router.toEdge(pivot, heading + Math.PI, axis), b = router.toEdge(pivot, heading, axis)?.reverse();
+          if (a && b) {
+            const full = a.concat(b.slice(1));
+            pushRoadPath(full, 0);
+            geo.corridorPts = Float32Array.from(full.flat());
+            setCenter(pivot);
+          }
+        }
+      }
+      return { plan, roads };
+    }
+    if (id === "work-qanat") geo.qanat = findSiteQanat(site);
+    const intake = (id === "work-irrigation" || id === "work-marsh-drain") && measureSiteShore(site,3);
+    if (intake) geo.intake = intake;
+    const q = geo.qanat, coast = geo.coast;
+    const shorePad = coast && [
+      coast.x + Math.sin(coast.heading) * Math.min(108, radius * 0.55),
+      coast.y - Math.cos(coast.heading) * Math.min(108, radius * 0.55)
+    ];
+    const pad = (id === "nat-strait" || id === "nat-oasis" || id === "nat-volcano" || id === "nat-summit" || id === "nat-mesa") ? [0, 0]
+      : intake ? [intake.x+Math.sin(intake.heading)*44,intake.y-Math.cos(intake.heading)*44]
+      : q ? [q.oasisX, q.oasisY] : crossing ? crossing.shore.reduce((a, b) => site.slopeAt(...a) < site.slopeAt(...b) ? a : b) :
+      pickSitePad(site, radius, policy === "water", shorePad || undefined, id==="work-polder"?.94:.35);
+    if (pad) setCenter(pad);
+    if (policy === "water" && coast) plan.heading = coast.heading + Math.PI / 2;
+    if (!pad || meta.skipDerivedGates || policy === "none" || policy === "water" || kind === "work" && !site.input.roads.length)
+      return { plan, roads };
+    const router = makeSiteRouter(site, params, width), center = [plan.cx, plan.cy];
+    const compact = kind !== "wonder" && kind !== "heritage";
+    const portalR = kind === "heritage" ? 78 : radius + 11, avoidR = portalR + 9;
+    const angleTo = p => Math.atan2(p[1] - center[1], p[0] - center[0]);
+    const bypass = (a, b) => distPtSeg(...center, ...a, ...b) >= avoidR;
+    const target = coast ? coast.heading - Math.PI / 2 : crossing
+      ? Math.atan2(center[1] - crossing.y, center[0] - crossing.x) : heading;
+    const real = router.imported.slice().sort((a, b) => Math.abs(angDiff(angleTo(a.point), target)) - Math.abs(angDiff(angleTo(b.point), target)));
+    const trial = Array.from({ length: 24 }, (_, i) => ({
+      point: siteFramePoint(half, center, target + (i % 2 ? 1 : -1) * Math.ceil(i / 2) * Math.PI / 12)
+    }));
+    let main = null, used = null;
+    for (const entry of [...real, ...trial]) {
+      const angle = angleTo(entry.point), front = [Math.cos(angle), Math.sin(angle)];
+      const portal = compact ? center.map(Math.fround) : [
+        Math.fround(center[0] + front[0] * portalR), Math.fround(center[1] + front[1] * portalR)
+      ];
+      const inApproach = (a, b) => compact || bypass(a, b) || [a, b].every(([x, y]) => {
+        const dx = x - center[0], dy = y - center[1];
+        return dx * front[0] + dy * front[1] >= portalR - cell * 0.34 &&
+          Math.abs(dx * front[1] - dy * front[0]) <= cell * 1.56;
+      });
+      main = router.route(entry.point, portal, inApproach, 0.25);
+      if (!main || main.length < 2) continue;
+      plan.portal = portal;
+      plan.front = front;
+      if (kind === "wonder") plan.heading = angle;
+      used = entry;
+      pushRoadPath(main, policy === "trail" ? 2 : 0);
+      break;
+    }
+    if (kind === "wonder" && used) {
+      const rest = real.filter(e => e !== used);
+      for (let i = 0; i < rest.length; i++) {
+        const a = rest[i];
+        if (!a) continue;
+        const mate = rest.findIndex((b, j) => j > i && b?.line === a.line);
+        const targets = mate < 0 ? [] : [{ point: rest[mate].point, mate }];
+        for (const point of main) if (Math.hypot(point[0] - center[0], point[1] - center[1]) > avoidR)
+          targets.push({ point, mate: -1 });
+        for (const b of targets) {
+          if (Math.hypot(a.point[0] - b.point[0], a.point[1] - b.point[1]) < cell) continue;
+          const path = router.route(a.point, b.point, bypass, 0.25);
+          if (!path || path.length < 2) continue;
+          pushRoadPath(path, 2);
+          if (b.mate >= 0) rest[b.mate] = null;
+          break;
+        }
+      }
+    }
+    return { plan, roads };
+  }
+  // Plan a connected distributor with laterals on buildable ground. The same polygons
+  // drive crop rendering and vegetation clearance, including in abandoned schemes.
+  // Both city farmland and irrigated basins use the same strip subdivision and plough lines.
+  function subdivideFurlong(poly,sx,sy,h,fr,ang,terrace,{east,mid,arid,rainwood,enclosed,holdings,rowLength},okAt,{fp,foff,ftone,furrows}) {
+    const balk=east ? 1.6 : 1.1;
+    const ux = Math.cos(ang), uy = Math.sin(ang), vx = -uy, vy = ux;
+    let u0 = Infinity, u1 = -Infinity, v0 = Infinity, v1 = -Infinity;
+    for (let i = 0; i < poly.length; i += 2) {
+      const du = (poly[i] - sx) * ux + (poly[i + 1] - sy) * uy, dv = (poly[i] - sx) * vx + (poly[i + 1] - sy) * vy;
+      u0 = Math.min(u0, du);
+      u1 = Math.max(u1, du);
+      v0 = Math.min(v0, dv);
+      v1 = Math.max(v1, dv);
+    }
+    const shrink = [];
+    {
+      const [cx, cy] = centroidOf(poly);
+      for (let i = 0; i < poly.length; i += 2) {
+        const dx = poly[i] - cx, dy = poly[i + 1] - cy, L = Math.hypot(dx, dy) || 1, m = Math.min(L * 0.3, east ? 2.2 : 3);
+        shrink.push(poly[i] - dx / L * m, poly[i + 1] - dy / L * m);
+      }
+    }
+    const clip = area(shrink) > 0 ? shrink : rev(shrink);
+    const base = (h >>> 3) % 5;
+    let sw, segL;
+    if (arid || rainwood) {
+      sw = 13 + 14 * fr();
+      segL = 27 + 28 * fr();
+    } else if (east) {
+      sw = terrace ? 10 + 6 * fr() : 20 + 14 * fr();
+      segL = terrace ? 1e9 : 38 + 40 * fr();
+    } else if (mid) {
+      sw = 26 + 16 * fr();
+      segL = 34 + 20 * fr();
+    } else if (enclosed) {
+      sw = 70 + 50 * fr();
+      segL = 1e9;
+    } else {
+      sw = 12 + 10 * fr();
+      segL = 1e9;
+    }
+    if(rowLength)segL=rowLength;
+    if(holdings){sw*=terrace?1.15:1.45+fr()*.72;segL=fr()<.62?1e9:44+fr()*85;}
+    for (let v = v0; v < v1; v += sw) {
+      if(holdings)sw=clamp(sw*(.79+.42*fr()),terrace?9:17,terrace?32:68);
+      const vw = Math.min(sw, v1 - v);
+      if (vw < sw * 0.35) break;
+      for (let u = u0; u < u1; u += segL) {
+        const ue = Math.min(u1, u + segL), a0 = u + balk / 2, a1 = ue - balk / 2, b0 = v + balk / 2, b1 = v + vw - balk / 2;
+        if (a1 - a0 < 8) continue;
+        const P2 = (aa, bb2) => [sx + ux * aa + vx * bb2, sy + uy * aa + vy * bb2];
+        let rect = [...P2(a0, b0), ...P2(a1, b0), ...P2(a1, b1), ...P2(a0, b1)];
+        if (area(rect) < 0) rect = rev(rect);
+        let q = clipConvex(rect, clip);
+        if (q.length < 6 || Math.abs(area(q)) < 90) continue;
+        const test = (poly2) => {
+          for (let k = 0, j = poly2.length - 2; k < poly2.length; j = k, k += 2) {
+            const x = poly2[j], y = poly2[j + 1], dx = poly2[k] - x, dy = poly2[k + 1] - y;
+            const samples = Math.max(1, Math.ceil(Math.hypot(dx, dy) / 7));
+            for (let i = 0; i < samples; i++) if (!okAt(x + dx * i / samples, y + dy * i / samples)) return false;
+          }
+          const [mx, my] = centroidOf(poly2);
+          return okAt(mx, my);
+        };
+        let parts = [q];
+        if (!test(q)) {
+          parts = [];
+          const n2 = Math.max(2, Math.min(8, Math.round((a1 - a0) / Math.max(25, sw * 1.2))));
+          for (let s = 0; s < n2; s++) {
+            const c0 = a0 + (a1 - a0) * s / n2 + (s ? balk / 2 : 0), c1 = a0 + (a1 - a0) * (s + 1) / n2 - (s < n2 - 1 ? balk / 2 : 0);
+            let r2 = [...P2(c0, b0), ...P2(c1, b0), ...P2(c1, b1), ...P2(c0, b1)];
+            if (area(r2) < 0) r2 = rev(r2);
+            const q2 = clipConvex(r2, clip);
+            if (q2.length >= 6 && Math.abs(area(q2)) > 60 && test(q2)) parts.push(q2);
+          }
+        }
+        for (const pp of parts) {
+          foff.push(fp.length / 2);
+          fp.push(...pp);
+          const tone = terrace ? (fr()<.55?5:base) : (base + (fr() < 0.55 ? 0 : 1 + (fr() * 3 | 0))) % 5;
+          ftone.push(tone);
+          if (furrows && (tone % 2 === 0 || terrace)) {
+            const step = terrace ? 3.5 : east ? 4.5 : mid ? 5 : 3.2, [mx, my] = centroidOf(pp);
+            for (let off = -vw / 2; off < vw / 2; off += step) {
+              const ch = chordConvex(pp, mx + vx * off, my + vy * off, ux, uy);
+              if (ch) furrows.push(...ch);
+            }
+          }
+        }
+      }
+    }
+  }
+  // 梯田以高程带为地块。先消去比田坎更小的地表起伏，再用相邻等高线围出同一层台面。
+  function planTerraces(site,plan,roads,meta,seed) {
+    const origin=[plan.cx,plan.cy];
+    const R=rng(hash32(seed,"terrace-harvest")), noise=noise2(hash32(seed,"terrace-headlands"));
+    const radius=Math.min(1860,site.half*.76), n=407, cell=2*radius/(n-1);
+    const x0=origin[0]-radius, y0=origin[1]-radius;
+    let z=new Float32Array(n*n);
+    const mask=new Float32Array(n*n), band=new Float32Array(n*n);
+    const fields=[], channels=[], paths=[],furrows=[];
+    for(const road of roads) for(let i=2;i<road.pts.length;i+=2) paths.push([...road.pts.slice(i-2,i+2),road.w/2+6]);
+    // 村寨沿入山路错落布置。先确定院落与支巷，再让各级田头分别收拢到它们旁边。
+    let angle=plan.heading, nearest=Infinity;
+    for(const [ax,ay,bx,by] of paths) for(const [x,y,tx,ty] of [[ax,ay,bx,by],[bx,by,ax,ay]]) {
+      const d=Math.hypot(x-origin[0],y-origin[1]);
+      if(d<nearest){nearest=d;angle=Math.atan2(ty-y,tx-x);}
+    }
+    const basis=siteBasis(angle), local=(x,y)=>basis.point(x,y).map((v,i)=>v+origin[i]);
+    const yards=[], lanes=[];
+    for(const [u,v] of [[-12,44],[5,-47],[56,38],[-67,-37]]) {
+      const [cx,cy]=local(u,v), sign=Math.sign(v);
+      const pts=[[-25,-13],[25,-13],[25,13],[-25,13]].flatMap(([x,y])=>local(u+x,v+y));
+      if(site.wet(cx,cy,30) || paths.some(([ax,ay,bx,by,w])=>distPolySeg(pts,ax,ay,bx,by)<w)) continue;
+      const lane=[...local(Math.min(18,Math.max(-18,u)),sign*13),...local(u,sign*21),...local(u,v-sign*12)];
+      if(site.wet(lane[2],lane[3],5)) continue;
+      yards.push({cx,cy,w:50,d:26,angle,service:"village-cluster",pts,door:sign>0?"north":"south"});
+      lanes.push(lane);
+      paths.push([...lane.slice(0,4),4],[...lane.slice(2),4]);
+    }
+    for(let j=0;j<n;j++) for(let i=0;i<n;i++) {
+      const k=j*n+i,x=x0+i*cell,y=y0+j*cell,dx=x-origin[0],dy=y-origin[1];
+      const u=basis.along(dx,dy),v=basis.cross(dx,dy);
+      z[k]=site.groundAt(x,y);
+      // 田寨和入山路保留真实宽度，不用统一轮廓裁切所有梯级。
+      let village=Math.hypot(u,v)-30;
+      if(Math.abs(u)<120 && Math.abs(v)<104) for(const {cx,cy} of yards) {
+        village=Math.min(village,Math.max(Math.abs(basis.along(x-cx,y-cy))-32,Math.abs(basis.cross(x-cx,y-cy))-20));
+      }
+      let clear=Math.min(site.half-35-Math.max(Math.abs(x),Math.abs(y)),village,
+        site.fbil(site.fine.wd,x,y)-12,site.fbil(site.fine.cd,x,y)-10);
+      if(clear>0) for(const [ax,ay,bx,by,w] of paths) {
+        if(x<Math.min(ax,bx)-w-16 || x>Math.max(ax,bx)+w+16 || y<Math.min(ay,by)-w-16 || y>Math.max(ay,by)+w+16) continue;
+        clear=Math.min(clear,distPtSeg(x,y,ax,ay,bx,by)-w);
+      }
+      mask[k]=clear;
+    }
+    for(let pass=0;pass<6;pass++) z=blur(z,n);
+    let low=Infinity, high=-Infinity, total=0, count=0;
+    const suitability=new Float32Array(z.length).fill(-1);
+    const reach=Math.round(145/cell);
+    for(let j=reach;j<n-reach;j++) for(let i=reach;i<n-reach;i++){
+      const k=j*n+i;
+      if(mask[k]<=0) continue;
+      const gx=(z[k+1]-z[k-1])/(2*cell), gy=(z[k+n]-z[k-n])/(2*cell);
+      const slope=Math.hypot(gx,gy);
+      if(slope<.006 || slope>.50) continue;
+      const dx=i*cell-radius,dy=j*cell-radius;
+      const a=reach,b=reach*n;
+      const position=z[k]-(z[k-a]+z[k+a]+z[k-b]+z[k+b])*.25;
+      const patch=noise(dx/385,dy/370)+.41*noise(dx/173+5,dy/186);
+      const effort=Math.hypot(dx,dy)/radius;
+      // 远离村寨、坡顶、坡脚及汇水凹地逐渐退耕，坡腰留成连续田带。
+      const grade=Math.min(1,(slope-.029)*15,(.46-slope)*8);
+      const value=.39+.48*grade+.47*patch-1.17*effort*effort-.063*Math.abs(position);
+      suitability[k]=Math.min(value,(slope-.029)*18,(.46-slope)*10,(Math.min(i,j,n-1-i,n-1-j)-reach)/10-.18);
+      if(suitability[k]<-.16) continue;
+      low=Math.min(low,z[k]); high=Math.max(high,z[k]); total+=slope; count++;
+    }
+    const interval=Math.max(1.9,23*total/Math.max(1,count),(high-low)/82);
+    const first=Math.floor(low/interval);
+    const planted=new Uint8Array(n*n), bunds=[], split=rng(hash32(seed,"terrace-bunds"));
+    const span={start:new Int16Array(n),end:new Int16Array(n)};
+    for(let level=first;level*interval<high;level++) {
+      const base=level*interval, trim=(R()-.5)*.22;
+      // 每一级只追踪包含台面的行段，插值需要上下两行的边界。
+      span.start.fill(n); span.end.fill(0);
+      for(let k=0;k<band.length;k++) {
+        const t=(z[k]-base)/interval;
+        band[k]=Math.min(t,1-t,mask[k]/24,(suitability[k]-trim)*2.8);
+        if(band[k]<=0) continue;
+        planted[k]=1;
+        const i=k%n,j=(k/n)|0;
+        for(let row=j-1;row<=j;row++) {
+          span.start[row]=Math.min(span.start[row],i-1);
+          span.end[row]=Math.max(span.end[row],i+1);
+        }
+      }
+      const rings=marching(band,n,0,span), shelves=[], holes=[];
+      for(const line of rings) {
+        if(line.length<10 || Math.hypot(line[0]-line.at(-2),line[1]-line.at(-1))>.001) continue;
+        const pts=chaikinClosed(line.slice(0,-2),1).map((v,k)=>(k%2?y0:x0)+v*cell);
+        const size=area(pts);
+        if(size<0) { holes.push(pts); continue; }
+        if(size<980) continue;
+        const bounds=bbox(pts), cx=(bounds[0]+bounds[2])/2, cy=(bounds[1]+bounds[3])/2;
+        const wet=site.landscape.zone!=="desert" && noise(cx/345,cy/290)+R()*.46>.74;
+        const tone=wet ? 5 : Math.floor(R()*5);
+        shelves.push({pts,bounds,level,tone,holes:[]});
+      }
+      for (const hole of holes) {
+        const outer=shelves.find(f=>pointInPoly(hole[0],hole[1],f.pts));
+        if(outer) outer.holes.push(hole);
+      }
+      fields.push(...shelves);
+      // 种植行与同一级台面共用高程和遮罩，行尾收在田埂内。
+      for(const part of [.27,.52,.77]) for(const row of marching(z,n,base+part*interval,span)){
+        let prev, next=38+split()*88;
+        for(let i=0;i<row.length;i+=2){
+          const u=row[i],v=row[i+1],x=x0+u*cell,y=y0+v*cell;
+          const k=Math.round(v)*n+Math.round(u), inside=mask[k]>cell && suitability[k]>trim;
+          if(inside && prev) {
+            furrows.push(...prev,x,y);
+            // 沿台面累积长度分户，短埂顺局部坡降跨过一级田面。
+            if(part===.52 && (next-=Math.hypot(x-prev[0],y-prev[1]))<=0) {
+              const gx=(z[k+1]-z[k-1])/(2*cell), gy=(z[k+n]-z[k-n])/(2*cell);
+              const slope=Math.hypot(gx,gy), scale=Math.min(35,interval*.53/slope)/slope;
+              bunds.push(x-gx*scale,y-gy*scale,x+gx*scale,y+gy*scale);
+              next=76+split()*117;
+            }
+          }
+          prev=inside?[x,y]:null;
+        }
+      }
+    }
+    const bounds=fields.reduce((b,f)=>[Math.min(b[0],f.bounds[0]),Math.min(b[1],f.bounds[1]),
+      Math.max(b[2],f.bounds[2]),Math.max(b[3],f.bounds[3])],[...origin,...origin]);
+    const [l,t,r,b]=bounds;
+    const distance=lfDist(planted,n,n,cell);
+    const occupied=(x,y,r)=>{
+      const i=Math.round((x-x0)/cell),j=Math.round((y-y0)/cell);
+      return i>=0 && i<n && j>=0 && j<n && distance[j*n+i]<r+cell*.8;
+    };
+    const district={fields,channels,lanes,furrows:Float32Array.from(furrows),bunds:Float32Array.from(bunds),shafts:[],yards,origin,angle,extent:bounds,interval,terrace:true,state:meta.now,
+      focus:[(l+r)*.5,(t+b)*.5],radius:Math.max(180,(r-l)*.5,(b-t)*.5)};
+    return {district,occupied};
+  }
+  function planFieldDistrict(site, plan, geo, roads, meta, seed, turn) {
+    const R = rng(hash32(seed, "field-district")), intake = geo.intake, well = geo.qanat;
+    const origin = [plan.cx,plan.cy];
+    const angle = (well?.heading ?? (meta.proto==="work-polder" ? geo.coast?.heading : null) ?? (intake ? intake.heading-Math.PI/2 : meta.heading ?? 0)) + turn;
+    const basis = siteBasis(angle);
+    const polder=meta.proto==="work-polder";
+
+      const h=site.half, noise=noise2(hash32(seed,"holdings")), stations=[{u:0,v:0}],step=42;
+      const at=(u,v)=>{const [x,y]=basis.point(u,v);return [origin[0]+x,origin[1]+y];};
+      const level=(pt)=>site.groundAt(...pt);
+      // Walk the main leat through gentle land, taking a contour or river-bank bearing at each station.
+      for(const sign of [-1,1]){
+        let v=0,prev=0;const list=[];
+        for(let u=sign*step;Math.abs(u)<h*2.8;u+=sign*step){
+          const last=at(u-sign*step,v),z=level(last);
+          let best=Infinity,dy=0;
+          for(const dv of [-30,-18,-8,0,8,18,30]){
+            const pt=at(u,v+dv),dist=site.fbil(site.fine.wd,...pt),change=level(pt)-z;
+            const cost=Math.abs(change)*2+Math.max(0,change)*2+Math.max(0,22-dist)*1.7+
+              Math.abs(dv-prev)*.12+Math.abs(dv-18*noise(u/410,sign*3))*.14;
+            if(cost<best){best=cost;dy=dv;}
+          }
+          v+=dy;prev=dy;list.push({u,v});
+        }
+        if(sign<0)stations.unshift(...list.reverse());else stations.push(...list);
+      }
+      const low=stations[0].u;
+      const position=(u,v)=>{
+        const s=clamp((u-low)/step,0,stations.length-1.00001),i=Math.floor(s);
+        const bend=mixNumber(stations[i].v,stations[i+1].v,s-i);
+        const drift=clamp(v/230,-1,1);
+        const p=at(u,bend+v),z=level(p);
+        const du=level(at(u+36,bend+v))-level(at(u-36,bend+v));
+        const cross=level(at(u,bend+v+36))-level(at(u,bend+v-36));
+        const slopeTurn=clamp(-du*cross/(18+cross*cross),-.64,.64);
+        const bankDrift=(polder?.47:1)*(48*noise(u/310,v/440)+26*Math.sin(v/190+u/620));
+        return at(u+drift*(bankDrift+48*slopeTurn),bend+v+
+          drift*(36*noise(u/315+6,v/392)+clamp((z-level(at(u,bend)))*.34,-40,40)));
+      };
+    
+    const land=(x,y)=> Math.max(Math.abs(x),Math.abs(y))<site.half-20 &&
+      site.fbil(site.fine.wd,x,y)>5 && site.fbil(site.fine.cd,x,y)>7 && site.slopeAt(x,y)<.39;
+    const roadSegs=[];
+    for(const road of roads) for(let i=2;i<road.pts.length;i+=2)roadSegs.push([...road.pts.slice(i-2,i+2),road.w/2+3]);
+    const clear=(x,y)=>land(x,y)&&!roadSegs.some(([ax,ay,bx,by,w])=>
+      x>=Math.min(ax,bx)-w&&x<=Math.max(ax,bx)+w&&y>=Math.min(ay,by)-w&&y<=Math.max(ay,by)+w&&distPtSeg(x,y,ax,ay,bx,by)<w);
+    const segment = (a,b,check) => {
+      const steps = Math.max(1,Math.ceil(Math.hypot(a[0]-b[0],a[1]-b[1])/7));
+      for(let i=0;i<=steps;i++) if(!check(mixNumber(a[0],b[0],i/steps),mixNumber(a[1],b[1],i/steps))) return false;
+      return true;
+    };
+    const fields=[], channels=[], shafts=[], bound = (pts) => bbox(pts.flat());
+    const channel = (a,b,width) => channels.push({pts:[...a,...b],width});
+    const source = intake ? [intake.x,intake.y] : origin;
+    if(intake) channel(source,origin,8);
+    if(well) {
+      for(let i=0;i<=18;i++){
+        const t=i/18, x=mixNumber(well.x0,origin[0],t),y=mixNumber(well.y0,origin[1],t);
+        if(land(x,y)) shafts.push([x,y]);
+      }
+    }
+
+
+    let u=0; const ends=[];
+    const canal=meta.proto==="work-tuntian"?new Map([[0,{xy:origin,at:origin}]]):null;
+    for(const sign of [-1,1]){
+      let p=origin,tip=0;
+      for(let s=42;s<site.half*2.25;s+=42){
+        const next=position(sign*s,0);
+        if(!segment(p,next,land))break;
+        const width=Math.max(5,10-s/site.half*2);
+        channel(p,next,width);
+        if(canal)canal.set(sign*s,{xy:next,from:canal.get(sign*tip),width});
+        p=next;tip=s;
+      }
+      ends.push(sign*tip);u=Math.max(u,sign*tip);
+    }
+    // Adjacent holdings share a watershed boundary. Trace supply along connected
+    // edges back to the main leat. The far margin and plot lengths respond to the bank and slope.
+    const pitch=polder?182:160;
+    for(const side of [-1,1]){
+      const seeds=[],vertices=new Map(),cells=[];
+      for(let col=Math.floor(ends[0]/pitch)-1;col<=Math.ceil(ends[1]/pitch)+1;col++){
+        const along=col*pitch,atBank=position(along,0);
+        const width=site.half*clamp(.60+.30*noise(along/490,side*11)+.12*Math.cos(along/355+side)-.55*site.slopeAt(...atBank),.22,.97);
+        const spacing=pitch*.91*(.80+.45*R());
+        for(let row=0;row<Math.ceil(width/spacing)+1;row++){
+          const a=along+(R()-.5)*pitch*.9,b=(row+.18+.64*R())*spacing;
+          seeds.push({a,b,outer:b>width,scale:.8+.4*R()});
+        }
+      }
+      function vertex(a,b){
+        const key=Math.round(a*100)+','+Math.round(b*100);
+        if(!vertices.has(key))vertices.set(key,{a,b,xy:position(a,side*b),edges:[],fed:false});
+        return vertices.get(key);
+      }
+      for(const seed of seeds){
+        if(seed.outer || seed.a<ends[0]-pitch || seed.a>ends[1]+pitch)continue;
+        // 边缘缺少邻田时仍把地块限制在本地，防止半平面越过空白山地。
+        const left=Math.max(ends[0],seed.a-pitch), right=Math.min(ends[1],seed.a+pitch);
+        const reach=pitch;
+        const near=Math.max(0,seed.b-reach), far=Math.min(site.half*1.05,seed.b+reach);
+        if(right<=left || far<=near) continue;
+        let poly=[left,near,right,near,right,far,left,far];
+        for(const other of seeds){
+          const da=seed.a-other.a,db=seed.b-other.b;
+          if(other===seed||Math.abs(da)>pitch*3.5||Math.abs(db)>pitch*3.5)continue;
+          const k=polder?1.35:1.12;
+          poly=clipHalf(poly,(seed.a+other.a)/2,(seed.b+other.b)/2,da,db*k);
+          if(poly.length<6)break;
+        }
+        if(poly.length<6)continue;
+        const nodes=[];
+        for(let i=0;i<poly.length;i+=2) nodes.push(vertex(poly[i],poly[i+1]));
+        const world=nodes.flatMap(node=>node.xy);
+        const size=Math.abs(area(world)), boundary=perimeter(world);
+        if(size<860 || size>pitch*pitch*2.7 || 4*Math.PI*size<.24*boundary*boundary || !isSimple(world)) continue;
+        for(let i=0;i<nodes.length;i++){
+          const a=nodes[i],b=nodes[(i+1)%nodes.length];
+          if(!a.edges.includes(b) && segment(a.xy,b.xy,land)){a.edges.push(b);b.edges.push(a);}
+        }
+        cells.push(nodes);
+      }
+      const queue=[];
+      for(const node of vertices.values())if(node.b<.05&&land(...node.xy)){
+        node.fed=true;queue.push(node);
+        if(canal)node.bank=canal.get(clamp(Math.round(node.a/step)*step,ends[0],ends[1]));
+      }
+      for(let i=0;i<queue.length;i++){
+        const a=queue[i];
+        a.edges.sort((l,r)=>site.groundAt(...l.xy)-site.groundAt(...r.xy));
+        for(const b of a.edges){
+          if(b.fed)continue;b.fed=true;queue.push(b);
+          const width=Math.max(2.3,5.4-b.b/site.half*3);
+          channel(a.xy,b.xy,width);
+          if(canal)b.bank={xy:b.xy,from:a.bank,width};
+        }
+      }
+      for(const nodes of cells){
+        if(!nodes.some(n=>n.fed))continue;
+        const ring=nodes.flatMap(n=>n.xy),mid=centroidOf(ring);
+        if(!clear(...mid)||Math.hypot(mid[0]-origin[0],mid[1]-origin[1])<46)continue;
+        let p=ring;
+        for(const n of nodes){
+          if(!segment(mid,n.xy,clear)){
+            let lo=0,hi=1;
+            for(let s=0;s<8;s++){const t=(lo+hi)/2;const q=n.xy.map((v,i)=>mixNumber(mid[i],v,t));if(segment(mid,q,clear))lo=t;else hi=t;}
+            const dx=mid[0]-n.xy[0],dy=mid[1]-n.xy[1];
+            p=clipHalf(p,mid[0]-dx*lo*.95,mid[1]-dy*lo*.95,dx,dy);
+          }
+        }
+        for(let factor=.93;factor>=.39;factor-=.13){
+          const pts=p.map((v,i)=>mixNumber(mid[i%2],v,factor));
+          if(pts.length<6 || Math.abs(area(pts))<820)break;
+          let ok=true;
+          for(let i=0;i<pts.length&&ok;i+=2){
+            const q=pts.slice(i,i+2),r=[pts[(i+2)%pts.length],pts[(i+3)%pts.length]];
+            ok=segment(q,r,clear)&&segment(mid,q,clear)&&segment(mid,[(q[0]+r[0])/2,(q[1]+r[1])/2],clear);
+          }
+          if(!ok)continue;
+          const bounds=bbox(pts), [x0,y0,x1,y1]=bounds;
+          if(fields.some(f=>{
+            const [l,t,r,b]=f.bounds;
+            return l<x1 && r>x0 && t<y1 && b>y0 && polysOverlap(pts,f.pts,0);
+          }))continue;
+          fields.push({pts,bounds});
+          if(canal)fields.at(-1).banks=nodes.map(n=>n.bank).filter(Boolean);
+          break;
+        }
+      }
+    }
+  
+    // Reserve a dry service yard beside the headworks. Test its entire footprint
+    // against irrigation lines, crops, roads and the chain of inspection shafts.
+    const yards=[];
+    const freeForYard=(x,y)=>clear(x,y) && Math.hypot(x-origin[0],y-origin[1])>30 &&
+      !channels.some(ch=>distPtSeg(x,y,...ch.pts)<ch.width/2+5) &&
+      !shafts.some(([a,b])=>Math.hypot(x-a,y-b)<14) &&
+      !fields.some(({pts})=>pointInPoly(x,y,pts));
+    const service=meta.proto==="work-qanat" ? "village-cluster" :
+      meta.proto==="work-marsh-drain" ? "levee-yard" : "hydraulic-works";
+    if(!canal) for (const [yardU,yardV] of [[-34,54],[-34,-54],[-56,90],[-56,-90],[15,210],[15,-210],[-110,44],[-110,-44],[u+52,37],[u+52,-37],[u+71,0],[u+24,160],[u+24,-160]]) {
+      const [cx,cy]=position(yardU,yardV), w=64, d=48;
+      const point=(x,y)=>{const [dx,dy]=basis.point(x,y);return [cx+dx,cy+dy];};
+      let valid=true;
+      for(let i=0;valid && i<=8;i++)valid=segment(point(-w/2+w*i/8,-d/2),point(-w/2+w*i/8,d/2),freeForYard);
+      if (!valid) continue;
+      const pts=[point(-w/2,-d/2),point(w/2,-d/2),point(w/2,d/2),point(-w/2,d/2)].flat();
+      yards.push({cx,cy,w,d,angle,service,pts,door:yardV>0?'north':'south'});
+      break;
+    }
+    const points = [origin, ...shafts, ...channels.flatMap(ch => [ch.pts.slice(0, 2), ch.pts.slice(2)]),
+      ...yards.flatMap(yard => Array.from({length: 4}, (_, i) => yard.pts.slice(i * 2, i * 2 + 2))),
+      ...fields.flatMap(f => [[f.bounds[0], f.bounds[1]], [f.bounds[2], f.bounds[3]]])];
+    const [x0,y0,x1,y1]=bound(points);
+    return {fields,channels,shafts,yards,origin,angle,extent:[x0,y0,x1,y1],polder,state:meta.now,focus:[(x0+x1)/2,(y0+y1)/2],radius:Math.max(150,(x1-x0)/2,(y1-y0)/2)};
+  }
+  // 田间路沿真实灌渠的干岸通往渠首；只保留有村院使用的支段。
+  function settleFrontier(site, plan, district, roads, seed) {
+    const {fields,channels,yards,origin}=district, tracks=district.tracks=[], spans=district.spans=[];
+    const {fine}=site, random=rng(hash32(seed,"frontier-holdings"));
+    // 岸路沿用渠堤坡限，完整房基另行检查更严格的坡度。
+    const dry=(x,y,limit=.39)=>site.fbil(fine.wd,x,y)>4 && site.fbil(fine.cd,x,y)>5 && site.slopeAt(x,y)<limit;
+    function pass(a,b,limit) {
+      const n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/5));
+      for(let i=0;i<=n;i++) if(!dry(mixNumber(a[0],b[0],i/n),mixNumber(a[1],b[1],i/n),limit)) return false;
+      return true;
+    }
+    const streams=new Grid(105), near=[];
+    for(const ch of channels) streams.insertBox(ch,...bbox(ch.pts));
+    function across(pts) {
+      const [l,t,r,b]=bbox(pts);
+      near.length=0;
+      streams.query(l-12,t-12,r+12,b+12,near);
+      return near;
+    }
+    function track(a,b) {
+      const ax=a[0],ay=a[1],dx=b[0]-ax,dy=b[1]-ay,len=Math.hypot(dx,dy);
+      if(len<.001)return;
+      const pts=[...a,...b];
+      tracks.push(pts);
+      // 狭渠交叉处架短板桥；河流、湿地与溪谷已在选路时排除。
+      for(const {pts:[x,y,u,v],width} of new Set(across(pts))) {
+        const cross=dx*(v-y)-dy*(u-x);
+        if(Math.abs(cross)<1e-6)continue;
+        const t=((x-ax)*(v-y)-(y-ay)*(u-x))/cross, s=((x-ax)*dy-(y-ay)*dx)/cross;
+        if(t<0||t>=1||s<0||s>=1)continue;
+        const h=Math.min(10,(width/2+2)*len*Math.hypot(v-y,u-x)/Math.abs(cross))/len;
+        spans.push([ax+dx*Math.max(0,t-h),ay+dy*Math.max(0,t-h),ax+dx*Math.min(1,t+h),ay+dy*Math.min(1,t+h)]);
+      }
+    }
+    // 各支渠共享上游路径。从已连通的岸侧走，不以渠心代替道路。
+    function bank(node) {
+      if(node.at!==undefined)return node.at;
+      const a=bank(node.from), [x,y]=node.xy, [u,v]=node.from.xy;
+      if(!a)return node.at=null;
+      const dx=x-u,dy=y-v,len=Math.hypot(dx,dy);
+      if(len<2)return node.at=a;
+      const side=(a[1]-v)*dx<(a[0]-u)*dy ? -1 : 1;
+      for(const k of [side,-side]) {
+        const off=k*(node.width/2+3.2)/len, b=[x-dy*off,y+dx*off];
+        if(pass(a,b))return node.at=b;
+      }
+      return node.at=null;
+    }
+    const candidates=[];
+    let total=0;
+    for(const field of fields) {
+      const banks=field.banks;
+      delete field.banks;
+      const size=Math.abs(area(field.pts)), [cx,cy]=centroidOf(field.pts);
+      if(site.fine.realm && magicCover(site,cx,cy)===COVER.rock)continue;
+      total+=size;
+      if(size<6000 || !banks.length || !dry(cx,cy) || site.slopeAt(cx,cy)>.21)continue;
+      const distance=Math.hypot(cx-origin[0],cy-origin[1]);
+      if(distance<90)continue;
+      const score=random()+Math.min(1,size/30000)*.46-site.slopeAt(cx,cy);
+      candidates.push({field,banks,cx,cy,score,distance});
+    }
+    const count=Math.min(75,Math.max(1,Math.round(total/365000)));
+    const spacing=clamp(Math.sqrt(total/count)*.76,180,675);
+    candidates.sort((a,b)=>(a.distance<340?0:1)-(b.distance<340?0:1)||b.score-a.score);
+    const replaced=new Set(),remainder=[], groups=[];
+    for(const {field,banks,cx,cy} of candidates) {
+      // 管理所与粮仓旁优先聚居，田区外围保留零星的农舍。
+      const group=groups.find(q=>Math.hypot(cx-q.cx,cy-q.cy)<spacing);
+      if(!group && groups.length>=count)continue;
+      if(group && (!group.free || Math.hypot(cx-group.cx,cy-group.cy)>247))continue;
+      if(yards.some(q=>Math.hypot(cx-q.cx,cy-q.cy)<122))continue;
+      const index=groups.length, service=group?"village-cluster":!index?"barracks":index%5===2?"warehouse":
+        index%7===5?"horse-yard":index%4===3?"courtyard-u":"village-cluster";
+      const large=service==="barracks"||service==="warehouse";
+      const width=large?(count===1?78:105):74+random()*20, depth=large?width*.74:53+random()*18;
+      banks.sort((a,b)=>Math.hypot(a.xy[0]-cx,a.xy[1]-cy)-Math.hypot(b.xy[0]-cx,b.xy[1]-cy));
+      for(const node of banks) {
+        const target=bank(node);
+        if(!target)continue;
+        const angle=Math.atan2(cy-target[1],cx-target[0])+Math.PI/2;
+        const ux=Math.cos(angle),uy=Math.sin(angle);
+        const point=(x,y)=>[cx+ux*x-uy*y,cy+uy*x+ux*y];
+        let placed=false;
+        for(const scale of [1,.82,.68]) {
+          const w=width*scale,d=depth*scale;
+          const pts=[point(-w/2,-d/2),point(w/2,-d/2),point(w/2,d/2),point(-w/2,d/2)].flat();
+          if(!pts.every((x,j)=>j%2||pointInPoly(x,pts[j+1],field.pts)))continue;
+          if(across(pts).some(ch=>distPolySeg(pts,...ch.pts)<ch.width/2+8))continue;
+          if(roads.some(r=>distPolySeg(pts,...r.pts)<r.w/2+5))continue;
+          const gate=point(0,d/2);
+          let clear=pass(gate,target);
+          const n=Math.ceil(w/6);
+          for(let i=0;i<=n&&clear;i++)clear=pass(point(w*(i/n-.5),-d/2),point(w*(i/n-.5),d/2),.33);
+          if(!clear)continue;
+          yards.push({cx,cy,w,d,angle,service,pts,door:"south"});
+          if(group)group.free--;
+          else groups.push({cx,cy,free:large?3:service==="horse-yard"||index%4===1?1:0});
+          track(gate,target);
+          for(let q=node;q.from&&!q.used;q=q.from){track(q.at,q.from.at);q.used=true;}
+          // 院墙与出入口留白，两侧及院后仍种作物，避免删掉整块耕地。
+          replaced.add(field);
+          const cut=(poly,x,y,u,v)=>clipHalf(poly,...point(x,y),u*ux-v*uy,u*uy+v*ux);
+          const s=w/2+5, mid=cut(cut(field.pts,-s,0,1,0),s,0,-1,0);
+          for(const poly of [cut(field.pts,-s,0,-1,0),cut(field.pts,s,0,1,0),cut(mid,0,-d/2-5,0,-1)]) {
+            if(poly.length>=6 && Math.abs(area(poly))>=820) remainder.push({pts:poly,bounds:bbox(poly)});
+          }
+          placed=true;
+          break;
+        }
+        if(placed)break;
+      }
+    }
+    district.fields=fields.filter(f=>!replaced.has(f)).concat(remainder);
+    if(plan.portal&&tracks.length&&Math.hypot(plan.portal[0]-origin[0],plan.portal[1]-origin[1])>.1) {
+      const [x,y]=plan.portal, dist=q=>Math.hypot(x-q[0],y-q[1]);
+      const nearest=tracks.map(q=>q.slice(2)).sort((a,b)=>dist(a)-dist(b)).find(q=>pass(plan.portal,q));
+      if(nearest)track(plan.portal,nearest);
+    }
+  }
+  // Extend only supplied branch tips near the district's receiving river.
+  // Use the final wet mask for the mouth, and keep its berms on dry ground.
+  function connectFieldBanks(site,district,roads,proto){
+    if(!["work-irrigation","work-marsh-drain","work-tuntian"].includes(proto))return;
+    const river=siteRiverLine(site.input.rivers,site.half*1.2);
+    if(!river)return;
+    const {fields,channels}=district,vertices=new Map(),fine=site.fine;
+    for(const ch of channels)for(const i of [0,2]){
+      const a=ch.pts.slice(i,i+2),key=a.join(",");
+      const vertex=vertices.get(key);
+      if(vertex)vertex.degree++;
+      else vertices.set(key,{a,from:ch.pts.slice(2-i,4-i),width:ch.width,degree:1});
+    }
+    const cleared=(x,y)=>!fields.some(f=>x>f.bounds[0]&&x<f.bounds[2]&&y>f.bounds[1]&&y<f.bounds[3]&&pointInPoly(x,y,f.pts))
+      && !district.yards.some(q=>pointInPoly(x,y,q.pts))
+      && !roads.some(r=>{for(let j=2;j<r.pts.length;j+=2)if(distPtSeg(x,y,r.pts[j-2],r.pts[j-1],r.pts[j],r.pts[j+1])<r.w/2+1.5)return true;return false;});
+    const mouths=[],reach=155,cell=fine.cf;
+    const tips=[...vertices.values()].filter(v=>v.degree===1&&v.width<6&&site.fbil(fine.rd,...v.a)<reach);
+    tips.sort((a,b)=>site.fbil(fine.rd,...a.a)-site.fbil(fine.rd,...b.a));
+    for(const {a,from,width} of tips){
+      const [x,y]=a,riverPoint=river.line.near(x,y,reach+river.width*1.9);
+      if(!riverPoint)continue;
+      const [rx,ry]=river.line.at(riverPoint.s);
+      const angle=Math.atan2(ry-y,rx-x),incoming=Math.atan2(y-from[1],x-from[0]);
+      const z=site.groundAt(x,y);
+      let best=null;
+      const dryRun=(bx,by)=>{
+        const l=Math.hypot(bx-x,by-y),steps=Math.max(1,Math.ceil(l/3.5));let crest=z;
+        for(let i=1;i<steps;i++){
+          const tx=mixNumber(x,bx,i/steps),ty=mixNumber(y,by,i/steps);
+          if(site.fbil(fine.wd,tx,ty)<-1 || !cleared(tx,ty))return Infinity;
+          crest=Math.max(crest,site.groundAt(tx,ty));
+        }
+        return crest;
+      };
+      for(const da of [0,.24,-.24,.49,-.49,.74,-.74,1.02,-1.02]){
+        const dx=Math.cos(angle+da),dy=Math.sin(angle+da);
+        let bank=0,wet=false;
+        for(let t=2;t<reach;t+=3){
+          const px=x+dx*t,py=y+dy*t;
+          if(Math.max(Math.abs(px),Math.abs(py))>=site.half-cell*2)break;
+          const sd=site.fbil(fine.wd,px,py);
+          if(sd>0){bank=t;continue;}
+          if(site.waterKindAt(px+dx*cell,py+dy*cell)!==3 || !river.line.near(px,py,river.width*2+cell))break;
+          wet=true;break;
+        }
+        if(!wet||bank<2)continue;
+        const bx=x+bank*dx,by=y+bank*dy,ex=bx+dx*(cell+4),ey=by+dy*(cell+4);
+        if(site.waterKindAt(ex,ey)!==3)continue;
+        const crest=dryRun(bx,by);
+        const riverZ=site.fbil(fine.dem,ex,ey)+site.fbil(fine.depth,ex,ey);
+        if(!Number.isFinite(crest)||crest>Math.max(z,riverZ)+2.3 || Math.abs(z-riverZ)>4+bank*.035)continue;
+        const score=bank+14*(1-Math.cos(angle+da-incoming))+8*Math.max(0,crest-z);
+        if(!best||score<best.score)best={bank:[bx,by],end:[ex,ey],score};
+      }
+      if(!best)continue;
+      const neighbor=mouths.find(q=>Math.hypot(q.bank[0]-best.bank[0],q.bank[1]-best.bank[1])<42);
+      if(neighbor && Number.isFinite(dryRun(...neighbor.bank))){
+        channels.push({pts:[...a,...neighbor.bank],width});continue;
+      }
+      channels.push({pts:[...a,...best.bank],width},{pts:[...best.bank,...best.end],width,openEnd:true});
+      mouths.push(best);
+    }
+  }
+  function districtCrops(site,district,axes,seed) {
+    const out={fp:[],foff:[],ftone:[],furrows:[]}, hedges=[];
+    const style={holdings:true,east:axes.culture==="east",mid:axes.culture==="mideast",
+      arid:site.landscape.zone==="desert",rainwood:site.landscape.zone==="rainforest",enclosed:false};
+    for (let i=0;i<district.fields.length;i++) {
+      const {pts,tone}=district.fields[i];
+      if (district.terrace) {
+        out.foff.push(out.fp.length/2);
+        out.fp.push(...pts);
+        out.ftone.push(tone);
+        continue;
+      }
+      const [x,y]=centroidOf(pts);
+      if (site.fine.realm && magicCover(site,x,y)===COVER.rock) continue;
+      const key=hash32(seed,"irrigated-strips",i), rand=rng(key);
+      const gx=site.groundAt(x+10,y)-site.groundAt(x-10,y),gy=site.groundAt(x,y+10)-site.groundAt(x,y-10);
+      const bank=Math.atan2(pts[3]-pts[1],pts[2]-pts[0]),cross=rand()<.28?Math.PI/2:0;
+      const slope=Math.hypot(gx,gy)/20,ang=slope>.065 ? Math.atan2(gy,gx)+Math.PI/2 : bank+cross;
+      subdivideFurlong(pts,x,y,key,rand,ang,slope>.13,style,(u,v)=>!site.wet(u,v,2),out);
+      if (!style.arid && i%4===1) hedges.push(pts[0],pts[1],pts.at(-2),pts.at(-1));
+    }
+    return {fields:{pts:Float32Array.from(out.fp),off:Uint32Array.from(out.foff),tone:Uint8Array.from(out.ftone)},
+      furrows:district.terrace?district.furrows:Float32Array.from(out.furrows),hedges:Float32Array.from(hedges)};
+  }
+  function plantSiteLandscape(site, plan, roads, meta, seed, siteGeo, terraceOccupied) {
+    const { input, n, cell, half, fine } = site, R = rng(hash32(seed, "site-trees")), nz = noise2(hash32(seed, "woodland"));
+    const cover = { n, c: cell, v: new Uint8Array(n * n) }, trees = [], wet = [];
+    const forest = meta.proto === "magic-grove" || meta.proto === "nat-forest" && !meta.geoMeta.isIce;
+    const giants = [];
+    if (forest) siteGeo.oldGrowth=giants;
+    const desert = site.landscape.zone === "desert", greenness = input.climate.veg;
+    const clearStream = channelClearance(input.hydro.creeks, []);
+    const treeBlock = plan.kind==="city" ? 840 : terraceOccupied ? 30 : plan.kind === "wonder" ? plan.radius * 0.72 : plan.kind === "work" || plan.kind === "heritage" ? plan.radius * 0.55 : 0;
+    const style = input._siteStyle || null;
+    const roadSegments = roads.flatMap(({ pts, w }) => {
+      const lines = [];
+      for (let i = 2; i < pts.length; i += 2) lines.push([pts[i - 2], pts[i - 1], pts[i], pts[i + 1], w / 2]);
+      return lines;
+    });
+    if (siteGeo?.corridorPts && meta.proto === "work-plank-road") {
+      const cp = siteGeo.corridorPts;
+      for (let i = 2; i < cp.length; i += 2) roadSegments.push([cp[i - 2], cp[i - 1], cp[i], cp[i + 1], 18]);
+    }
+    // 按地块范围索引避让物。植被只需精算树冠附近的田界、水渠、院落和道路。
+    const district = siteGeo.fieldDistrict;
+    const obstacles = new Grid(80), nearby = [];
+    function index(points, margin, test) {
+      const [l,t,r,b] = bbox(points);
+      obstacles.insertBox(test, l-margin, t-margin, r+margin, b+margin);
+    }
+    function pathSegment(ax, ay, bx, by, width) {
+      index([ax,ay,bx,by], width, (x,y,r) => distPtSeg(x,y,ax,ay,bx,by) < width+r);
+    }
+    function plot(pts, margin) {
+      index(pts, margin, (x,y,r) => pointInPoly(x,y,pts) || distPolySeg(pts,x,y,x,y) < r+margin);
+    }
+    for (const [ax,ay,bx,by,width] of roadSegments) pathSegment(ax,ay,bx,by,width);
+    if (siteGeo.landward) {
+      const {x,y,heading,lots,paths} = siteGeo.landward;
+      const frame = siteBasis(heading);
+      const point = (a,b) => {
+        const [dx,dy] = frame.point(a,b);
+        return [x+dx,y+dy];
+      };
+      for (const {a,b,w,d} of lots)
+        plot([-1,1].flatMap(s=>[...point(a+s*w/2,b+s*d/2),...point(a-s*w/2,b+s*d/2)]), 2);
+      for (const p of paths)
+        for (let i=2;i<p.length;i+=2) pathSegment(...point(p[i-2],p[i-1]),...point(p[i],p[i+1]),6);
+    }
+    if (district) {
+      if (!terraceOccupied) for (const field of district.fields) plot(field.pts, 0);
+      for (const yard of district.yards) plot(yard.pts, 2);
+      for (const ch of district.channels) pathSegment(...ch.pts, ch.width/2+2);
+      for (const p of district.tracks || []) pathSegment(...p,3.5);
+      for (const [x,y] of district.shafts) pathSegment(x,y,x,y,8);
+      for (const [a,b,c,d,e,f] of district.lanes || []) {
+        pathSegment(a,b,c,d,2);
+        pathSegment(c,d,e,f,2);
+      }
+    }
+    function occupied(x, y, r) {
+      if (terraceOccupied && terraceOccupied(x,y,r)) return true;
+      nearby.length = 0;
+      obstacles.query(x-r, y-r, x+r, y+r, nearby);
+      for (const test of nearby) if (test(x,y,r)) return true;
+      return false;
+    }
+    for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+      const k = j * n + i, x = site.X(i), y = site.Y(j);
+      const bank = site.fbil(fine.wd, x, y), stream = site.fbil(fine.cd, x, y), slope = site.slope[k];
+      if (bank < 0) continue;
+      const z = site.groundAt(x, y);
+      // 垂直自然带谱与地质禁林判定：火山上部与火山口内、高山雪线/裸岩带、方山绝壁禁树禁绿草！
+      let rockyZone = false, noTreeZone = style?.proto === "nat-glacier";
+      if (style?.proto === "nat-volcano") {
+        const rel = z - style.baseZ;
+        const r = Math.hypot(x, y);
+        if (r < style.rimR * 1.55 || rel > 105 || slope > 0.30) { rockyZone = true; noTreeZone = true; }
+      } else if (style?.proto === "nat-summit") {
+        const spanZ = Math.max(180, style.peakZ - style.baseZ);
+        const rel = z - style.baseZ;
+        if (rel > spanZ * 0.25 || slope > 0.35 || z >= input.climate.snowLineM || site.landscape.cover==="ice") { rockyZone = true; noTreeZone = true; }
+      } else if (style?.proto === "nat-mesa") {
+        const rel = z - style.baseZ;
+        if (slope > 0.30 || (rel > 95 && slope > 0.16)) { rockyZone = true; noTreeZone = true; }
+        else if (rel > 120) noTreeZone = true;
+      } else if (style?.proto === "nat-canyon" || style?.proto === "nat-rift") {
+        if (slope > 0.32) { rockyZone = true; noTreeZone = true; }
+      }
+      const grove = 0.57 * fbm(nz, x / 236, y / 243, 3) + 0.27 * nz(x / 88 + 3.1, y / 99) +
+        0.31 * (1 - lfStep(22, 175, Math.min(bank, stream)));
+      const riparian = (1 - lfStep(4, 32, bank)) * (1 - lfStep(0.035, 0.15, slope));
+      const marsh = (Math.max(input.wetland[k], riparian * 0.76) + grove * 0.25) * (1 - lfStep(0.06, 0.19, slope));
+      const inCore = Math.hypot(x - plan.cx, y - plan.cy) < treeBlock;
+      const woodland = !inCore && !noTreeZone && slope < 0.4 && bank > 11 && (grove > (input.city.treeCity ? -.39 : forest ? -0.09 : 0.2 - 0.23 * greenness) ||
+        desert && site.freshWaterDistance(x, y) < 230 && grove > 0.03);
+      const oasisGrove = meta.proto === "nat-oasis" && bank>6 && bank<143 && grove>-.05 && slope<.26;
+      const terraceGrove=district?.terrace && !desert && slope<.42 && !site.snowAt(x,y) &&
+        (grove+.4*nz(x/162-7,y/168)>.01 || Math.hypot(x-plan.cx,y-plan.cy)<186);
+      const soil = fine.realm ? magicCover(site,x,y) : 0;
+      if (soil === COVER.rock || soil === COVER.barren) {
+        cover.v[k] = soil;
+        continue;
+      }
+      const supports = terraceGrove || oasisGrove || (woodland || soil === COVER.forest) && supportsTrees(site,x,y);
+      cover.v[k] = (rockyZone || slope > 0.48) ? COVER.rock : marsh > 0.53 ? COVER.marsh :
+        supports ? COVER.forest : bank < 13 ? COVER.strand : desert ? COVER.barren : COVER.meadow;
+      if (soil === COVER.marsh || (soil === COVER.forest && supports)) cover.v[k] = soil;
+      if (inCore || noTreeZone || bank < 3 || slope > 0.38) continue;
+      const px = clamp(x + (R() - 0.5) * cell * 0.83, -half + 2, half - 2);
+      const py = clamp(y + (R() - 0.5) * cell * 0.83, -half + 2, half - 2);
+      if(input.city.treeCity && supports) {
+        for(let i=0;i<5;i++){
+          const u=x+(R()-.5)*cell,v=y+(R()-.5)*cell,r=3.4+R()*5.6;
+          if(Math.abs(u)>half || Math.abs(v)>half)continue;
+          if(site.rootAt(u,v)>22 || site.wet(u,v,r+1) || occupied(u,v,r) || !clearStream(u,v,r))continue;
+          trees.push(u,v,r);
+        }
+        continue;
+      }
+      if (forest && slope<.31 && !site.snowAt(px,py)) {
+        // 在湿润河谷与低坡形成连片上层树冠，中间留出溪谷和疏林空隙。
+        const local = Math.hypot((px-plan.cx)/610,(py-plan.cy)/490);
+        const stand = grove + .33*bell(local) + .16*nz(px/342-4,py/333+3);
+        if(stand>.15 && R()<.28+.38*stand){
+          const radius=18+15*R()+20*lfStep(.23,.67,stand);
+          const pad=radius*1.08;
+          if(!site.wet(px,py,pad) && clearStream(px,py,pad) &&
+             !occupied(px,py,pad) &&
+             !giants.some(([gx,gy,gr])=>Math.abs(gx-px)<100 && Math.hypot(gx-px,gy-py)<.72*(gr+radius))){
+            giants.push([px,py,radius,Math.floor(R()*32768)]);
+            continue;
+          }
+        }
+      }
+      const r = forest ? 5.2 + R()*8.4 + lfStep(.12,.43,grove)*10 : 2.4 + R()*4.5;
+      if (occupied(px,py,r) || site.wet(px, py, r + 1) || !clearStream(px, py, r)) continue;
+      if (soil === COVER.marsh) {
+        if (R()<.71) wet.push(px,py,r*1.5);
+        continue;
+      }
+      if (fine.realm && !supportsTrees(site,px,py)) continue;
+      if (marsh > 0.53 && R() < 0.44) wet.push(px, py, r);
+      else if (supports && R() < clamp(0.22 + greenness * 0.6 + grove * 0.48, 0.06, 0.89)) trees.push(px, py, r);
+      else if (desert && grove > 0.26 && R() < 0.11 && !site.snowAt(px, py)) trees.push(px, py, Math.min(2.4, r));
+    }
+    return { cover, trees: Float32Array.from(trees), wetlands: Float32Array.from(wet) };
+  }
+  // 冰碛、蓝冰擦痕与裂隙的刻线直接取自冰面材质梯度，沿岩壁的碎石则按坡向排布。
+  function frostHachures(site,seed) {
+    const {nf,cf,realm,wd,cd,dem}=site.fine;
+    const {ice,moraine,blue}=realm.frost, {zone,power,seam}=realm;
+    const random=rng(hash32(seed,"frost-engraving")), ink=[], chalk=[];
+    const step=Math.max(3,Math.round(10/cf));
+    for(let j=6;j<nf-step-6;j+=step)for(let i=6;i<nf-step-6;i+=step){
+      const u=i+random.int(step), v=j+random.int(step), k=u+v*nf;
+      if(zone[k]!==3 || power[k]<73 || wd[k]<22 || cd[k]<22)continue;
+      const stream=ice[k]>84, crack=stream && seam[k]>53, debris=stream && !crack && moraine[k]>74;
+      const f=stream ? (crack ? seam : debris ? moraine : blue) : dem;
+      const gx=f[k+1]-f[k-1], gy=f[k+nf]-f[k-nf], len=Math.hypot(gx,gy);
+      if(len<(stream?23:cf*.67))continue;
+      if(!crack && !debris && random()>(stream ? .23 : .12)) continue;
+      const x=u*cf-site.half,y=v*cf-site.half, dx=stream?-gy/len:gx/len,dy=stream?gx/len:gy/len;
+      const size=(debris?3:crack?6:9)*(.48+random()*.83), bend=(random()-.5)*1.8;
+      const px=dx*size, py=dy*size;
+      const strokes=crack || debris || (!stream && gx+gy<0) ? ink : chalk;
+      strokes.push(x-px,y-py,x-dy*bend,y+dx*bend,x+px,y+py);
+      if(crack || debris) chalk.push(x-px+2*dy,y-py-2*dx,x+dy*(2-bend),y-dx*(2-bend),x+px+2*dy,y+py-2*dx);
+    }
+    return {ink:Float32Array.from(ink),chalk:Float32Array.from(chalk)};
+  }
+  function cragHachures(site,style,seed) {
+    if(site.fine?.realm?.frost)return frostHachures(site,seed);
+    if(!style || !["nat-summit","nat-mesa","nat-glacier","nat-waterfall"].includes(style.proto))return null;
+    const rng2=rng(hash32(seed,"crag-engraving")), ink=[], chalk=[], half=site.half,step=half/92;
+    const z=(x,y)=>site.groundAt(x,y), spacing=Math.max(4,site.fine.cf);
+    for(let j=-half+step;j<half-step;j+=step)for(let i=-half+step;i<half-step;i+=step){
+      const x=i+(rng2()-.5)*step,y=j+(rng2()-.5)*step;
+      if(site.wet(x,y))continue;
+      const gx=(z(x+spacing,y)-z(x-spacing,y))/(2*spacing),gy=(z(x,y+spacing)-z(x,y-spacing))/(2*spacing);
+      const slope=Math.hypot(gx,gy), exposure=(gx*.75+gy*.5)/Math.max(.1,slope);
+      const threshold=style.proto==="nat-mesa"?.37:style.proto==="nat-waterfall"?.65:.49;
+      if(slope<threshold || rng2()>.65*Math.min(1,slope))continue;
+      if(style.proto==="nat-glacier"){
+        const B=siteBasis(style.heading);
+        if(glacierSection(B.along(x,y),B.cross(x,y),half).ice>.3)continue;
+      }
+      const d=step*(.48+.95*rng2()),ux=-gx/slope,uy=-gy/slope;
+      const dest=exposure>.1?chalk:ink;
+      for(let n=0;n<2;n++){
+        const sx=x+n*step*.19*uy,sy=y-n*step*.19*ux,sz=d*(1-n*.32);
+        if(!site.wet(sx+ux*sz,sy+uy*sz))
+          dest.push(sx,sy,sx+ux*sz*.46-uy*.7,sy+uy*sz*.46+ux*.7,sx+ux*sz,sy+uy*sz);
+      }
+    }
+    return {ink:Float32Array.from(ink),chalk:Float32Array.from(chalk)};
+  }
+  function buildSiteSkeleton(input, want, variant, kind, meta) {
+    const t0 = now();
+    input = kind==="city" ? shapeLand(input,want) : shapeSiteLand(input, want, meta);
+    const { site, stats } = analyse(input), auto = autoAxes(input, stats, want);
+    auto.axes.terrain = input.landform.kind;
+    if(kind==="city"){auto.axes.culture="sylvan";auto.axes.material="wood";}
+    const axes = resolveAxes(want, auto.axes, input), p = resolveParams(axes, input, variant);
+    const siteGeo = kind==="city" ? {} : buildSiteGeo(site), { plan, roads } = planSiteAccess(site, p, kind, meta, siteGeo);
+    if (site.fine.spring){
+      const {nf,cf,dem,wd,depth,spring}=site.fine,rand=rng(hash32(p.seed,"travertine")),points=[];
+      // 只传递钙华陡坎与溢流处的稀疏采样。岸上沿坡刻画，水中按水面落差决定流向。
+      for(let j=4;j<nf-7;j+=4)for(let i=4;i<nf-7;i+=4){
+        const q=(j+rand.int(4))*nf+i+rand.int(4);
+        if(spring[q]<170 || Math.abs(wd[q])>32)continue;
+        const water=wd[q]<0;
+        if(water ? wd[q]>-6 : wd[q]<4 || rand()>.53)continue;
+        const gx=dem[q-1]-dem[q+1]+(water?depth[q-1]-depth[q+1]:0);
+        const gy=dem[q-nf]-dem[q+nf]+(water?depth[q-nf]-depth[q+nf]:0);
+        if(Math.hypot(gx,gy)<cf*(water?.13:.19))continue;
+        points.push(q%nf*cf-site.half-plan.cx,Math.floor(q/nf)*cf-site.half-plan.cy,Math.atan2(gy,gx),wd[q]);
+      }
+      siteGeo.spring=Float32Array.from(points);
+    }
+    if (site.fine.ley) siteGeo.ley=site.fine.ley;
+    if (site.fine.isles) siteGeo.isles = site.fine.isles;
+    if (kind === "natural" && site.fine.realm && ["magic-crystal","magic-ember","magic-miasma"].includes(meta.proto)) {
+      const { nf,cf,realm,wd,cd } = site.fine;
+      const rnd=rng(hash32(p.seed,"outcrop")), points=[];
+      for(let j=12;j<nf-12;j+=14) for(let i=12;i<nf-12;i+=14) {
+        const q=(j+rnd.int(14))*nf+i+rnd.int(14);
+        if (wd[q]<18 || cd[q]<10 || realm.seam[q]<138 || realm.power[q]<90) continue;
+        points.push((q%nf)*cf-site.half,Math.floor(q/nf)*cf-site.half,realm.seam[q]/255);
+      }
+      siteGeo.outcrops=Float32Array.from(points);
+      if(meta.proto==="magic-ember"){
+        const vents=[],used=new Set(),d=site.half*.119;
+        for(let i=0;i<points.length;i+=3){
+          const x=points[i],y=points[i+1],cell=Math.floor(x/d)+':'+Math.floor(y/d);
+          if(used.has(cell)||rnd()>.105)continue;
+          const k=Math.round((y+site.half)/cf)*nf+Math.round((x+site.half)/cf);
+          const r=Math.min(wd[k]*.63,cd[k]*.65,10+23*rnd()**2);
+          if(r<9 || k<nf || k>=realm.fault.length-nf)continue;
+          const F=realm.fault;
+          const theta=Math.atan2(F[k+nf]-F[k-nf],F[k+1]-F[k-1])+Math.PI*.5;
+          vents.push(x,y,r,theta);used.add(cell);
+        }
+        siteGeo.vents=Float32Array.from(vents);
+      }
+    }
+    let terraceOccupied;
+    if (meta.proto==="work-terraces") {
+      ({district:siteGeo.fieldDistrict,occupied:terraceOccupied}=planTerraces(site,plan,roads,meta,p.seed));
+    } else if (["work-qanat","work-irrigation","work-marsh-drain","work-tuntian","work-polder"].includes(meta.proto)) {
+      const turns = siteGeo.intake ? [0,-.42,.42,-.83,.83] : [0,-.47,.47,-.95,.95,-1.52,1.52,Math.PI];
+      let best;
+      for (const turn of turns) {
+        const layout = planFieldDistrict(site,plan,siteGeo,roads,meta,p.seed,turn);
+        if (!best || layout.fields.length>best.fields.length) best=layout;
+        if(best.fields.length>=115)break;
+      }
+      connectFieldBanks(site,best,roads,meta.proto);
+      if(meta.proto==="work-tuntian")settleFrontier(site,plan,best,roads,p.seed);
+      siteGeo.fieldDistrict=best;
+    }
+    const { cover, trees, wetlands } = plantSiteLandscape(site, plan, roads, meta, p.seed, siteGeo, terraceOccupied);
+    const { half, n } = site;
+    const urban = new Float32Array(n * n);
+    const center = [plan.cx, plan.cy];
+    const skeleton = {
+      algo: TOWN_ALGO, key: [TOWN_ALGO, input.key.worldKey, input.key.cityIndex, input.key.year, meta.now || "", meta.segIndex ?? "", variant].join("|"),
+      axes: { ...axes, kind: "town", plan: "organic" },
+      autoAxes: { ...auto.axes, kind: "town", plan: "organic" },
+      landscape: { ...site.landscape, canopy: canopyForm(site.landscape, input.climate.tempC) },
+      center, half, params: p, sitePlan: plan, ...(kind==="city"?{treeGates:plan.treeGates}:{siteGeo}), hachures:cragHachures(site,input._siteStyle,p.seed), wonderPrecincts: [],
+      city: { kind: "town", plan: "organic", wall: "none", moat: "none", core: "none", suburb: "none", cross: "none", daughterCity: null },
+      fort: null, roads, nodes: new Float32Array(0), bridges: [], docks: [], blocks: [],
+      terrainImage: terrainImageFine(site, p, input, cover), contours: contourLines(site), water: waterRingsFine(site),
+      rivers: site.rivers.map(r => Float32Array.from(r)), creeks: input.hydro.creeks, creekTips: input.hydro.creekTips,
+      shoreLines: shoreRipples(site, true), coastRocks: site.fine.coast?.rocks || new Float32Array(0), reefs: site.fine.coast?.reefs || new Float32Array(0),
+      boats: new Float32Array(0), lights: new Float32Array(0), trees, wetlands,
+      fields: { pts: new Float32Array(0), off: new Uint32Array(0), tone: new Uint8Array(0) },
+      furrows: new Float32Array(0), hedges: new Float32Array(0), labels: [], streets: [],
+      waterSide: { riverW: siteGeo.dam?.riverW || siteGeo.bridge?.riverW || stats.riverW, riverNear: stats.riverNear, waterNear: stats.waterNear, builtR: 0, harbor: false, docks: 0 },
+      faith: null, stats: { edges: roads.length, blocks: 0, fields: 0, trees: trees.length / 3, windowHalf: half },
+      timings: { landform: input.landform.ms, site: +(now() - t0).toFixed(1) }, notes: [...input.derived, ...input.landform.notes]
+    };
+
+    if(kind==="city") {
+      skeleton.city.treeCity=true;
+      skeleton.bridges=roads.filter(r=>r.bridge);
+      skeleton.waterSide.builtR=630;
+      Object.assign(skeleton.stats,{gates:skeleton.treeGates.length,bridges:skeleton.bridges.length,nodes:0});
+      addRootWalks(site,roads);
+    }
+    if(input.fortIslet){
+      const q=input.fortIslet,B=siteBasis(q.angle),at=(u,v)=>{const d=B.point(u,v);return [q.cx+d[0],q.cy+d[1]];};
+      let u=q.radius*.55;while(u<q.radius*1.55&&site.fbil(site.fine.wd,...at(u,0))>0)u+=2;
+      const poly=Float32Array.from([...at(u-12,-4),...at(u+27,-4),...at(u+27,4),...at(u-12,4)]);
+      skeleton.docks.push({poly,kind:"pier"});
+      const boat=at(u+20,10);if(site.fbil(site.fine.wd,...boat)<-5)skeleton.boats=Float32Array.from([...boat,q.angle,17,4,0]);
+    }
+    if (siteGeo.fieldDistrict) {
+      Object.assign(skeleton,districtCrops(site,siteGeo.fieldDistrict,axes,p.seed));
+      skeleton.stats.fields=skeleton.fields.tone.length;
+    }
+    return { site, params: p, graph: new RoadGraph(), skeleton, urban, market: center, builtR: 0, fortRaw: null };
+  }
+  // Cut the inhabited bank before street planning. Endpoints are sampled on
+  // existing open water, so bridges, parcels and fleets see the same channel.
+  // Preserve each original river entrance through the part of the receiving water
+  // that may become island or causeway. Follow open water to the edge of the site.
+  function islandMouthClearance(input, shoreKind, bounds) {
+    const {nf:n, cf, kind, wd} = input.fine;
+    const [left,top,right,bottom] = bounds, cols=right-left+1, rows=bottom-top+1, size=cols*rows;
+    const index=i=>(top+Math.floor(i/cols))*n+left+i%cols;
+    const contact=new Uint8Array(size), water=new Uint8Array(size);
+    let count=0;
+    for(let i=0;i<size;i++){
+      const k=index(i);
+      if(kind[k]!==shoreKind)continue;
+      water[i]=1;
+      if((k%n>0 && kind[k-1]===3)||(k%n+1<n && kind[k+1]===3)||kind[k-n]===3||kind[k+n]===3){
+        contact[i]=1;count++;
+      }
+    }
+    if(!count)return null;
+    const distance=new Float64Array(size).fill(Infinity), next=new Int32Array(size).fill(-1);
+    const heap=lfHeap(size*3), directions=[[-1,0],[1,0],[0,-1],[0,1],[-1,-1],[-1,1],[1,-1],[1,1]];
+    for(let i=0;i<size;i++)if(water[i] && (i<cols||i>=size-cols||i%cols===0||i%cols===cols-1)){
+      distance[i]=0;heap.push(i,0);
+    }
+    // An entire lake can fit inside the window. Its deepest open cell receives the inflow.
+    if(!heap.size()){
+      let deep=-1;
+      for(let i=0;i<size;i++)if(water[i]&&(deep<0||wd[index(i)]<wd[index(deep)]))deep=i;
+      if(deep>=0){distance[deep]=0;heap.push(deep,0);}
+    }
+    while(heap.size()){
+      const cost=heap.topV(),i=heap.pop();if(cost>distance[i])continue;
+      const x=i%cols,y=Math.floor(i/cols);
+      for(const [dx,dy] of directions){
+        if(x+dx<0||x+dx>=cols||y+dy<0||y+dy>=rows)continue;
+        const j=i+dx+dy*cols;
+        if(!water[j] || (dx&&dy&&(!water[i+dx]||!water[i+dy*cols])))continue;
+        const shoreDepth=Math.max(cf,-wd[index(j)]);
+        const d=cost+(dx&&dy?Math.SQRT2:1)*(1+35/shoreDepth);
+        if(d>=distance[j])continue;
+        distance[j]=d;next[j]=i;heap.push(j,d);
+      }
+    }
+    const clearance=new Float32Array(size).fill(Infinity),h=input.frame.half;
+    function protect(i,r){
+      const x=i%cols,y=Math.floor(i/cols),reach=Math.ceil((r+24)/cf);
+      for(let v=Math.max(0,y-reach);v<=Math.min(rows-1,y+reach);v++)for(let u=Math.max(0,x-reach);u<=Math.min(cols-1,x+reach);u++){
+        const j=v*cols+u;
+        clearance[j]=Math.min(clearance[j],Math.hypot(u-x,v-y)*cf-r);
+      }
+    }
+    for(let i=0;i<size;i++)if(contact[i]){
+      const cells=[i];contact[i]=0;
+      for(let j=0;j<cells.length;j++){
+        const k=cells[j],x=k%cols,y=Math.floor(k/cols);
+        for(const [dx,dy] of directions){
+          const q=k+dx+dy*cols;
+          if(x+dx<0||x+dx>=cols||y+dy<0||y+dy>=rows||!contact[q])continue;
+          contact[q]=0;cells.push(q);
+        }
+      }
+      const cx=cells.reduce((s,p)=>s+p%cols,0)/cells.length,cy=cells.reduce((s,p)=>s+Math.floor(p/cols),0)/cells.length;
+      const center=cells.reduce((a,b)=>Math.hypot(a%cols-cx,Math.floor(a/cols)-cy)<Math.hypot(b%cols-cx,Math.floor(b/cols)-cy)?a:b);
+      const px=(left+center%cols)*cf-h,py=(top+Math.floor(center/cols))*cf-h;
+      let width=4*cf,near=Infinity,riverAxis=null;
+      for(const river of input.rivers)for(let k=0;k<river.pts.length;k+=3){
+        const d=Math.hypot(river.pts[k]-px,river.pts[k+1]-py);
+        if(d<near){near=d;width=river.pts[k+2];riverAxis=river.pts;}
+      }
+      const radius=clamp(width*.56,2*cf,Math.max(2*cf,140));
+      for(const k of cells)protect(k,radius*.60);
+      // Continue the approach bearing offshore when the original coast allows it.
+      // A gently curving fairway takes precedence over the raster's eight grid directions.
+      let from=null,score=Infinity;
+      if(riverAxis)for(let j=0;j<riverAxis.length;j+=3){
+        const x=riverAxis[j],y=riverAxis[j+1],gx=Math.round((x+h)/cf),gy=Math.round((y+h)/cf);
+        if(gx<0||gx>=n||gy<0||gy>=n||kind[gy*n+gx]!==3)continue;
+        const e=Math.abs(Math.hypot(x-px,y-py)-radius*5);
+        if(e<score){score=e;from=[x,y];}
+      }
+      let smooth=null;
+      if(from){
+        const bearing=Math.atan2(py-from[1],px-from[0]);
+        for(const turn of [0,-.24,.24,-.49,.49,-.79,.79,-1.1,1.1]){
+          let x=center%cols,y=Math.floor(center/cols);const line=[];
+          for(let s=0;s<Math.hypot(cols,rows)*2;s+=.6){
+            const ix=Math.round(x),iy=Math.round(y);
+            if(ix<0||ix>=cols||iy<0||iy>=rows){smooth=line;break;}
+            const p=iy*cols+ix;if(!water[p])break;
+            line.push(p);
+            const a=bearing+turn*lfStep(0,radius*6,s*cf);
+            x+=.6*Math.cos(a);y+=.6*Math.sin(a);
+          }
+          if(smooth)break;
+        }
+      }
+      if(smooth){
+        for(let j=0;j<smooth.length;j++)protect(smooth[j],radius*(1+.36*lfStep(0,radius*5,j*cf*.6)));
+        continue;
+      }
+      let along=0;
+      for(let p=center;p>=0;p=next[p]){
+        protect(p,radius*(1+.36*lfStep(0,radius*5,along)));
+        along+=cf;
+      }
+    }
+    return clearance;
+  }
+  // 原生河流转弯时，岸线会多次穿过同一条规划线。只开挖本岸连通的渠段。
+  function shoreCanals(drafts,fine,h) {
+    const {kind,nf:n,cf:step}=fine;
+    const cell=([x,y])=>Math.round((y+h)/step)*n+Math.round((x+h)/step);
+    const wet=k=>kind[k]===1 || kind[k]===3;
+    const at=k=>[k%n*step-h,Math.floor(k/n)*step-h];
+    const spans=[];
+    for(const {pts,w,rank} of drafts){
+      let line=[],lastWet=-1;
+      function add(p){
+        const k=cell(p);
+        if(wet(k)){
+          if(line.length){
+            line.push(at(k));
+            spans.push({pts:line,w,rank});
+            line=[];
+          }
+          lastWet=k;
+        }else{
+          if(lastWet>=0)line.push(at(lastWet));
+          line.push(p);lastWet=-1;
+        }
+      }
+      add(pts[0]);
+      for(let i=1;i<pts.length;i++){
+        const a=pts[i-1],b=pts[i],d=distance2(a,b);
+        const steps=Math.ceil(d/(step*.6));
+        for(let j=1;j<steps;j++){
+          const p=[mixNumber(a[0],b[0],j/steps),mixNumber(a[1],b[1],j/steps)];
+          if(wet(cell(p)) || lastWet>=0)add(p);
+        }
+        add(b);
+      }
+      if(line.length>1)spans.push({pts:line,w,rank});
+    }
+    // 交汇点用同一对坐标连接，河口两侧不隔水相连。
+    const links=new Map();
+    for(const span of spans)for(const p of span.pts){
+      if(wet(cell(p)))continue;
+      const key=p.join(",");
+      if(!links.has(key))links.set(key,[]);
+      links.get(key).push(span);
+    }
+    const visited=new Set();
+    let routes=[],best=0;
+    for(const start of spans){
+      if(visited.has(start))continue;
+      const group=[start];
+      visited.add(start);
+      let length=0;
+      for(const s of group)for(let i=0;i<s.pts.length;i++){
+        const p=s.pts[i];
+        if(i)length+=distance2(p,s.pts[i-1]);
+        for(const q of links.get(p.join(","))||[]){
+          if(!visited.has(q)){visited.add(q);group.push(q);}
+        }
+      }
+      if(length>best){best=length;routes=group;}
+    }
+    const mouths=new Map();
+    for(const s of routes)for(const p of [s.pts[0],s.pts.at(-1)]){
+      const k=cell(p);
+      if(wet(k))mouths.set(k,{x:p[0],y:p[1],kind:kind[k]});
+    }
+    return {routes,mouths:[...mouths.values()]};
+  }
+  function shapeWonderBank(input, proto, variant) {
+    const fine=input.fine, {nf:n, cf:step,kind,dem,depth}=fine, h=input.frame.half;
+    const townRadius=Math.sqrt(input.city.population/11000/Math.PI);
+    const radius=proto==="city-canal" ? Math.min(h*.34,clamp(townRadius*915,310,1610)) : Math.min(h*.57,Math.max(260,townRadius*770));
+    // 先从开渠前的水域取岸点。池塘、湖泊和稍后挖出的人工水道均不能算入河口。
+    const canalCity=proto==="city-canal", banks=[];
+    let k0=-1, best=Infinity;
+    for(let j=2;j<n-2;j++) for(let i=2;i<n-2;i++){
+      const k=j*n+i;
+      if(!kind[k] || fine.wd[k]<-step*2 || proto==="city-reef" && kind[k]!==1 || proto==="city-lake" && kind[k]!==2) continue;
+      if(canalCity){
+        if(kind[k]!==1 && kind[k]!==3)continue;
+        banks.push(k);
+      }
+      const dist=Math.hypot(i*step-h,j*step-h);
+      if(dist<best){k0=k;best=dist;}
+    }
+    if(k0<0 || best>h*.82) return;
+    const x0=k0%n*step-h,y0=Math.floor(k0/n)*step-h;
+    const read=fineSampler(input), d=step*3;
+    let nx=read(fine.wd,x0+d,y0)-read(fine.wd,x0-d,y0), ny=read(fine.wd,x0,y0+d)-read(fine.wd,x0,y0-d);
+    const mag=Math.hypot(nx,ny);if(mag<.1) return;nx/=mag;ny/=mag;
+    const level=dem[k0]+depth[k0];
+    const world=(a,b)=>[x0-ny*a+nx*b,y0+nx*a+ny*b];
+    if(proto==="city-reef" || proto==="city-lake"){
+      const lakeCity=proto==="city-lake", shoreKind=lakeCity?2:1;
+      // Masonry islands have flat habitable decks, battered seawalls and narrow
+      // causeways. Build these into both water grids before any parcel is selected.
+      const islands=lakeCity?[[0,-1.00,.97,.73],[-.65,-.80,.42,.40],[.53,-1.13,.46,.47]]:[[0,-.35,.69,.39],[-.75,-.54,.20,.15],[.76,-.46,.22,.21],[.31,-.91,.29,.18]];
+      const links=lakeCity?[[.12,.26,0,-1.00,.062]]:[[0,.27,0,-.35,.052],[0,-.35,-.76,-.55,.035],[0,-.35,.75,-.46,.035],[.13,-.45,.31,-.91,.031]];
+      const shoreExtent=radius*(lakeCity?2.3:1.3);
+      const left=Math.max(0,Math.floor((x0-shoreExtent+h)/step)),right=Math.min(n-1,Math.ceil((x0+shoreExtent+h)/step));
+      const top=Math.max(0,Math.floor((y0-shoreExtent+h)/step)),bottom=Math.min(n-1,Math.ceil((y0+shoreExtent+h)/step));
+      const fairway=islandMouthClearance(input,shoreKind,[left,top,right,bottom]);
+      let landAdded=0;
+      for(let j=top;j<=bottom;j++)for(let i=left;i<=right;i++){
+          const k=j*n+i;if(kind[k]!==shoreKind)continue;
+          const dx=(i*step-h-x0)/radius,dy=(j*step-h-y0)/radius,a=-ny*dx+nx*dy,b=nx*dx+ny*dy;
+          let edge=-Infinity;
+          for(const [u,v,w,d] of islands){
+            const ax=Math.abs((a-u)/w),ay=Math.abs((b-v)/d);
+            const rim=lakeCity?Math.hypot(ax,ay)+.026*Math.sin(7*a+5*b)+.019*Math.cos(13*b-3*a):Math.max(ax,ay,(ax+ay)*.635);
+            edge=Math.max(edge,(1-rim)*Math.min(w,d));
+          }
+          for(const [ax,ay,bx,by,hw] of links){
+            const x=bx-ax,y=by-ay,t=clamp(((a-ax)*x+(b-ay)*y)/(x*x+y*y),0,1);
+            edge=Math.max(edge,hw-Math.hypot(a-ax-t*x,b-ay-t*y));
+          }
+          const dist=edge*radius;if(dist < -step*2)continue;
+          let z=level+Math.min(lakeCity?21:6.2,dist*(lakeCity?.12:.66)+1.2);
+          if(fairway){
+            const margin=fairway[(j-top)*(right-left+1)+i-left];
+            z=Math.min(z,level-2.5+margin*.22);
+          }
+          if(z<=dem[k])continue;
+          dem[k]=z;depth[k]=level-z;if(depth[k]<=0){kind[k]=0;landAdded++;}
+        }
+      if(!landAdded)return;
+      siteWaterDistances(fine);
+      const {frame}=input;
+      // Coarse land in a town represents shore distance and excludes riverbeds.
+      const open=Uint8Array.from(kind,k=>Number(k===1||k===2));
+      const shore=lfDist(open,n,n,step);
+      for(let j=0;j<frame.n;j++)for(let i=0;i<frame.n;i++){
+        const k=j*frame.n+i,x=i*frame.cell-h,y=j*frame.cell-h;
+        const q=Math.round((y+h)/step)*n+Math.round((x+h)/step);
+        input.elevation[k]=read(dem,x,y);input.land[k]=open[q]?-50:clamp(shore[q]/3,.1,100);
+        input.waterKind[k]=kind[q]===3?0:kind[q];
+      }
+      input.wonderCitySeat=world(0,-radius*(lakeCity?1:.35));
+      input.landform.notes.push(lakeCity?"城区依湖中高地展开，长堤穿过浅滩连接岸上街路。":"近岸礁盘垒成石台，主岛经石堤通岸并连接外围岛台。");
+      return;
+    }
+    const channels=[],drafts=[];
+    const baseSeed=hash32(input.key.worldSeed,input.key.cityIndex,"water-streets");
+    const seed=variant?hash32(baseSeed,variant):baseSeed, R=rng(seed);
+    // 选可用低地多、离现有城址近的河岸。局部岸线有弯折时，不沿单个栅格的法向开渠。
+    const shoreAngle=Math.atan2(ny,nx);
+    let bestAngle=shoreAngle,bestBank=-Infinity;
+    for(let k=-5;k<=5;k++){
+      const a=shoreAngle+k*.195,dx=Math.cos(a),dy=Math.sin(a);
+      let score=-Math.abs(k)*.22;
+      for(const u of [-.85,-.48,0,.48,.85])for(const v of [.22,.65,1.15,1.65]){
+        const x=x0+radius*(v*dx-u*dy),y=y0+radius*(v*dy+u*dx);
+        if(Math.max(Math.abs(x),Math.abs(y))>h*.94){score-=3;continue;}
+        const height=read(dem,x,y)-level;
+        score+=read(fine.wd,x,y)>10?1-Math.min(1.5,Math.abs(height)/32):-.5;
+        score-=Math.hypot(x,y)*.18/radius;
+      }
+      if(score>bestBank){bestBank=score;bestAngle=a;}
+    }
+    nx=Math.cos(bestAngle);ny=Math.sin(bestAngle);
+    const breadth=1.04+R()*.30, inland=1.85+R()*.36, shear=(R()-.5)*.56;
+    const phase=R()*6.28, bend=.046+R()*.077, sweep=.08+R()*.11;
+    // 共享曲面使不同等级支汊在同一坐标准确汇合。岸侧伸入原河，远岸顺地势收束。
+    function pos(u,v) {
+      const bank=u*(1-.24*(v/inland)**3)+shear*v+sweep*Math.sin(v*2.67+phase)
+        +bend*Math.sin(4.4*v+1.8*u+phase)+.026*Math.sin(9*v-3*u+phase);
+      const rise=v+.14*Math.sin(2.1*u+phase+v)+bend*Math.sin(5*u-1.6*v+phase)+.032*Math.cos(9*u+v);
+      const q=world(radius*bank,radius*rise);
+      return q.map(value=>clamp(value,-h+step*6,h-step*6));
+    }
+    // 先在岸线坐标中确定渠段和交汇点，再对相邻街坊共用的河岸一起采样。
+    const cuts=[];
+    function cut(ax,ay,bx,by,rank) {
+      const w=Math.max(step*2.15,rank===0?24+R()*12:rank<3?15+R()*7:8+R()*5);
+      const vertical=ax===bx, fixed=vertical?ax:ay, start=vertical?ay:ax, end=vertical?by:bx;
+      const stops=new Set([start,end]);
+      for(const other of cuts){
+        if(vertical===other.vertical || other.fixed<start || other.fixed>end || fixed<other.start || fixed>other.end)continue;
+        other.stops.add(fixed);stops.add(other.fixed);
+      }
+      cuts.push({vertical,fixed,start,end,stops,w,rank});
+    }
+    // 每条支渠只切开已有水路围出的地块，两端必落在两条水路上，或一端直接通向河海。
+    const blockSpan=clamp(radius*.32,126,330),first=(R()-.5)*.44;
+    function branch(l,t,r,b,rank){
+      const width=(r-l)*radius,depth=(b-t)*radius;
+      if(rank>6 || Math.min(width,depth)<95 || width*depth<blockSpan*blockSpan*(1.05+R()*1.64))return;
+      const vertical=width>depth*(.72+R()*.65);
+      const f=.34+.32*R();
+      if(vertical){
+        const u=mixNumber(l,r,f);
+        cut(u,t,u,b,rank);
+        branch(l,t,u,b,rank+1);branch(u,t,r,b,rank+1);
+      }else{
+        const v=mixNumber(t,b,f);
+        cut(l,v,r,v,rank);
+        branch(l,t,r,v,rank+1);branch(l,v,r,b,rank+1);
+      }
+    }
+    // 相邻河口的干渠在内陆交汇。按河岸宽度、地势和种子错开回水路径，避免外围渠头伸进田野。
+    const arms=[first], reaches=[];
+    for(const sign of [-1,1]){
+      const span=breadth-sign*first, count=clamp(Math.round(span*radius/(480+R()*270)),1,3);
+      for(let j=1;j<=count;j++){
+        const u=first+sign*span*(j===count?1:(j+R()*.38-.19)/count);
+        const reach=inland*(.79+.21*R()-.35*(j-1)/count);
+        if(sign<0){arms.unshift(u);reaches.unshift(reach);}
+        else{arms.push(u);reaches.push(reach);}
+      }
+    }
+    const inner=arms.indexOf(first);
+    reaches[R()<.5?inner-1:inner]=inland;
+    for(let i=0;i<arms.length;i++){
+      const u=arms[i],end=Math.max(reaches[i-1]||0,reaches[i]||0);
+      cut(u,0,u,end,i===inner?0:Math.abs(i-inner));
+    }
+    for(let i=0;i<reaches.length;i++){
+      const l=arms[i],r=arms[i+1],v=reaches[i];
+      cut(l,v,r,v,v===inland?0:2);
+      branch(l,0,r,v,2);
+    }
+    const target=pos(first+.09,inland*.46);
+    // 只从未改动的海水和河床选河口，同一弯道上的相邻水巷优先使用不同的入水点。
+    const anchors=[];
+    function anchor(pts,w){
+      const [x,y]=pts[0];
+      let nearest,best=Infinity;
+      for(const k of banks){
+        const a=k%n*step-h,b=Math.floor(k/n)*step-h;
+        const d=Math.hypot(a-x,b-y);
+        if(d>=best)continue;
+        const score=d+Math.max(0,1.8*step+fine.wd[k])*2+
+          (anchors.some(m=>Math.hypot(m.x-a,m.y-b)<Math.max(2*w,step*6))?radius:0);
+        if(score<best){best=score;nearest={x:a,y:b};}
+      }
+      anchors.push(nearest);
+      if(nearest.x!==x || nearest.y!==y)pts.unshift([nearest.x,nearest.y]);
+    }
+    for(const {vertical,fixed,start,stops,w,rank} of cuts){
+      const pts=[],coord=t=>vertical?pos(fixed,t):pos(t,fixed);
+      let prev=start;
+      pts.push(coord(start));
+      for(const t of [...stops].sort((a,b)=>a-b)){
+        if(t===start)continue;
+        const n=Math.max(1,Math.ceil((t-prev)*radius/24));
+        for(let j=1;j<n;j++)pts.push(coord(mixNumber(prev,t,j/n)));
+        pts.push(coord(t));prev=t;
+      }
+      if(vertical && start===0)anchor(pts,w);
+      drafts.push({pts,w,rank});
+    }
+    const {routes,mouths}=shoreCanals(drafts,fine,h);
+    if(mouths.length<2)return;
+    // Keep one shore distance across bends and junctions before cutting the inhabited quay terrace.
+    const quayDistance=new Float32Array(n*n).fill(Infinity), quayWidth=32, blendWidth=38;
+    for(const route of routes){
+      const pts=route.pts.flat(),w=route.w,line=new LfLine(pts);
+      channels.push({line,w});
+      // Rasterise the short channel sections in their local bounding boxes.
+      for(let i=2;i<pts.length;i+=2){
+        const ax=pts[i-2],ay=pts[i-1],dx=pts[i]-ax,dy=pts[i+1]-ay,dd=dx*dx+dy*dy,reach=w*.5+quayWidth+blendWidth;
+        if(!dd)continue;
+        const i0=Math.max(0,Math.floor((Math.min(ax,ax+dx)-reach+h)/step)), i1=Math.min(n-1,Math.ceil((Math.max(ax,ax+dx)+reach+h)/step));
+        const j0=Math.max(0,Math.floor((Math.min(ay,ay+dy)-reach+h)/step)), j1=Math.min(n-1,Math.ceil((Math.max(ay,ay+dy)+reach+h)/step));
+        for(let j=j0;j<=j1;j++)for(let ix=i0;ix<=i1;ix++){
+          const k=j*n+ix, x=ix*step-h-ax, y=j*step-h-ay;
+          const t=clamp((x*dx+y*dy)/dd,0,1), off=Math.hypot(x-dx*t,y-dy*t);
+          if(off>reach) continue;
+          // Interpolate the bank at the specified half-width between grid vertices.
+          // Adjacent segments take the union, including at junctions and bends.
+          const bank=w*.5-off, waterDepth=clamp(bank*.50,-6,3.2);
+          if(bank<=0)quayDistance[k]=Math.min(quayDistance[k],-bank);
+          if(kind[k] && kind[k]!==3)continue;
+          if(bank>0){
+            const d=Math.max(waterDepth,kind[k]===3?depth[k]:0);
+            dem[k]=Math.min(dem[k],level-d);depth[k]=d;kind[k]=3;
+          }
+        }
+      }
+    }
+    for(let k=0;k<quayDistance.length;k++){
+      const off=quayDistance[k];
+      if(kind[k] || !Number.isFinite(off))continue;
+      const shoulder=Math.min(off*.48,1.45)+off*.019;
+      const blend=lfStep(quayWidth,quayWidth+blendWidth,off);
+      dem[k]=mixNumber(level+shoulder,dem[k],blend);
+      depth[k]=Math.min(-.01,level-dem[k]);
+    }
+    let siteCost=Infinity;
+    const inset=Math.max(step*1.55,Math.min(48,radius*.037));
+    for(let j=2;j<n-2;j+=2)for(let i=2;i<n-2;i+=2){
+      const k=j*n+i;if(kind[k])continue;
+      const x=i*step-h,y=j*step-h,dist=Math.hypot(x-target[0],y-target[1]);
+      if(dist>radius*.5 || dist>siteCost)continue;
+      if([[-inset,0],[inset,0],[0,-inset],[0,inset]].some(([dx,dy])=>read(kind,x+dx,y+dy)>.1))continue;
+      const slope=Math.hypot(dem[k+1]-dem[k-1],dem[k+n]-dem[k-n])/(2*step);
+      const score=dist+radius*slope*2;
+      if(slope<.20 && score<siteCost){siteCost=score;input.wonderCitySeat=[x,y];}
+    }
+    input.navigation={center:target,radius,seed,mouths,routes:routes.map(r=>({pts:Float32Array.from(r.pts.flat()),w:r.w,rank:r.rank}))};
+    input.wonderCanalSpan=Math.max(...channels.map(ch=>ch.w))*1.35;
+    input.rivers=[...input.rivers,...channels.map(({line,w})=>siteRiverPoints(line,()=>w))];
+    siteWaterDistances(fine);
+    const f=input.frame;
+    for(let j=0;j<f.n;j++)for(let i=0;i<f.n;i++){
+      const k=j*f.n+i, x=i*f.cell-h,y=j*f.cell-h;
+      input.elevation[k]=read(dem,x,y);
+    }
+    const waters=[mouths.some(m=>m.kind===3)?"河流":"",mouths.some(m=>m.kind===1)?"海域":""].filter(Boolean).join("和");
+    input.landform.notes.push("主支渠穿过街坊，经"+mouths.length+"处水口与"+waters+"相通。");
+  }
+  function shapeHighCity(input,proto) {
+    const {fine,frame}=input,{cf,nf,dem,kind}=fine,h=frame.half;
+    const read=fineSampler(input), r=Math.min(.72*h,Math.max(320,7.2*Math.sqrt(input.city.population)));
+    const angle=Math.atan2(read(dem,0,r*.36)-read(dem,0,-r*.36),read(dem,r*.36,0)-read(dem,-r*.36,0));
+    const B=siteBasis(angle),cliff=proto==="city-cliff", nz=noise2(hash32(input.key.worldSeed,input.key.cityIndex,"citadel"));
+    for(let j=0;j<nf;j++)for(let i=0;i<nf;i++){
+      const k=j*nf+i;if(kind[k])continue;
+      const x=i*cf-h,y=j*cf-h,a=B.along(x,y)/r,b=B.cross(x,y)/r;
+      const radial=Math.hypot(a,b*.78), v=cliff?a+.095*Math.sin(4*b)+.04*nz(x/210,y/230):1-radial+.04*nz(x/235,y/228);
+      const fade=(1-lfStep(.85,1.43,radial))*lfStep(0,95,fine.wd[k]);
+      const shelves=cliff? .20*lfStep(-.46,-.36,v)+.52*lfStep(-.12,-.055,v)+.28*lfStep(.27,.35,v):
+        .35*lfStep(.04,.14,v)+.32*lfStep(.35,.45,v)+.33*lfStep(.64,.72,v);
+      dem[k]+=r*.125*shelves*fade;
+    }
+    for(let j=0;j<frame.n;j++)for(let i=0;i<frame.n;i++)input.elevation[j*frame.n+i]=read(dem,i*frame.cell-h,j*frame.cell-h);
+    recomputeSiteHydro(input, {proto});
+  }
+  function aqueductCourt(st, block, kit, role) {
+    const ctx = {st, p:st.params, b:block, wallSegments:wallsNearBlock(st, block)};
+    const clean = clearRoads(ctx, {poly:Array.from(block.poly)})?.poly;
+    const frame = clean && instFrame(ctx, clean, streetFront(block));
+    if (!frame) return null;
+    const {culture, material, terrain} = st.params.axes;
+    const layout = buildInstitutionKit(kit, frame, clean, {culture, wood:material === "wood", terrain, seed:hash32(st.params.seed, role, block.id), civicGround:true});
+    if (!layout) return null;
+    layout.roofs = layout.roofs.filter(r => fits(ctx, clean, r.poly));
+    const pool = layout.yards.find(y => y.kind === 4 && fits(ctx, clean, y.poly));
+    if (!pool || !layout.roofs.length) return null;
+    return {point:centroidOf(pool.poly), assembly:{key:role, name:kit.name, ...validPaths(st, layout)}};
+  }
+  function urbanDistribution(st, blocks, center, radius, tank, head) {
+    const {graph:g,site} = st, facilities = [], pipes = [], segments = new Set();
+    function connection(point) {
+      const [x,y] = point, reach = 95;
+      let best = null;
+      for (const e of g.edgesNear(x-reach,y-reach,x+reach,y+reach)) {
+        if (!g.alive[e] || g.ebridge[e]) continue;
+        const a = node(g,g.ea[e]), b = node(g,g.eb[e]), t = projSeg(x,y,...a,...b);
+        const end = [mixNumber(a[0],b[0],t),mixNumber(a[1],b[1],t)], d = distance2(point,end);
+        if (d >= (best?.d ?? reach) || site.groundAt(...end) > head || !site.segDry(x,y,...end,0,4)) continue;
+        best = {e,end,d};
+      }
+      return best;
+    }
+    const source = connection(tank);
+    if (!source) return {facilities,pipes};
+    const cost = new Float64Array(g.nodeCount).fill(Infinity), parent = new Int32Array(g.nodeCount).fill(-1);
+    const heap = lfHeap(2*g.ea.length+4);
+    for (const n of [g.ea[source.e],g.eb[source.e]]) {
+      const p = node(g,n);
+      if(site.groundAt(...p)>head)continue;
+      cost[n] = distance2(source.end,p); heap.push(n,cost[n]);
+    }
+    while (heap.size()) {
+      const d = heap.topV(), n = heap.pop();
+      if (cost[n] !== d) continue;
+      const a = node(g,n);
+      for (const e of g.adj[n]) {
+        if (!g.alive[e] || g.ebridge[e]) continue;
+        const m = g.other(e,n), b = node(g,m), nd = d+distance2(a,b);
+        if (nd >= cost[m] || nd > radius*3 || site.groundAt(...b)>head || site.groundAt((a[0]+b[0])/2,(a[1]+b[1])/2)>head || !site.segDry(...a,...b,0,5)) continue;
+        cost[m]=nd; parent[m]=n; heap.push(m,nd);
+      }
+    }
+    function outlet(point) {
+      const end = connection(point);
+      if (!end) return null;
+      if (end.e === source.e) return [tank,source.end,end.end,point];
+      const choices = [g.ea[end.e],g.eb[end.e]].filter(n=>Number.isFinite(cost[n]));
+      if (!choices.length) return null;
+      let n = choices.sort((a,b)=>cost[a]+distance2(node(g,a),end.end)-cost[b]-distance2(node(g,b),end.end))[0];
+      const spine=[];
+      while(n>=0){spine.push(node(g,n)); n=parent[n];}
+      return [tank,source.end,...spine.reverse(),end.end,point];
+    }
+    const fountain = plan("街坊泉院",[wing2([.15,.13,.70,.30])],
+      [stone2([.13,.36,.87,.88]),water2([.30,.46,.70,.67])],[[[.51,.98],[.51,.82]]]);
+    const roles = [{key:"hammam",title:"公共浴场",kit:hammam[0],cap:2800,min:420},
+      ...Array.from({length:radius>500?3:2},()=>({key:"fountain",title:"街坊取水泉",kit:fountain,cap:630,min:155}))];
+    for(const role of roles){
+      const candidates = blocks.filter(b=>b.kind===BLOCK_KIND.res&&!b.village&&!b.role&&!b.assembly&&!b.riverFrontage)
+        .map(b=>({b,xy:centroidOf(b.poly)})).filter(({xy})=>distance2(xy,center)<radius*.95 && distance2(xy,tank)>35
+          && site.groundAt(...xy)<head && facilities.every(f=>distance2(xy,f.point)>Math.min(110,radius*.17)))
+        .sort((a,b)=>{const rank=o=>Math.abs(distance2(o.xy,center)-radius*(role.key==="hammam"?.24:.50))+.16*distance2(tank,o.xy);return rank(a)-rank(b);});
+      for(const {b} of candidates){
+        const parcel=planFrontage(b,role.min,role.cap,site);
+        if(!parcel)continue;
+        const fit=aqueductCourt(st,parcel.lot,role.kit,role.key);
+        if(!fit || site.groundAt(...fit.point)>head)continue;
+        const route=outlet(fit.point);
+        if(!route)continue;
+        const lot=commitFrontage(blocks,b,parcel);
+        Object.assign(lot,{kind:BLOCK_KIND.civic,role:role.key,assembly:fit.assembly});
+        facilities.push({block:lot.id,role:role.key,title:role.title,point:fit.point,route});
+        for(let i=1;i<route.length;i++){const a=route[i-1],b=route[i],key=[a.join(","),b.join(",")].sort().join("|");
+          if(distance2(a,b)>.2&&!segments.has(key)){segments.add(key);pipes.push([...a,...b]);}}
+        break;
+      }
+    }
+    return {facilities,pipes};
+  }
+  function planUrbanAqueduct(site,blocks,roads,fields,center,radius,fort,g,p){
+    const st={site,graph:g,params:p,skeleton:{fort}};
+    const cistern=plan("分水池院",[hall2([.12,.11,.82,.27]),shed([.10,.43,.26,.78],1)],
+      [water2([.35,.37,.85,.73]),stone2([.29,.77,.88,.88])],[[[.52,.98],[.52,.83]]]);
+    const courts=blocks.filter(b=>b.kind===BLOCK_KIND.res && !b.role && !b.assembly && !b.stronghold && !b.village && !b.riverFrontage && b.area>=440)
+      .map(b=>{const [x,y]=centroidOf(b.poly);return {b,offset:Math.abs(Math.hypot(x-center[0],y-center[1])/radius-.78)};})
+      .sort((a,b)=>a.offset-b.offset).slice(0,48).map(q=>q.b)
+      .map(b=>{const parcel=planFrontage(b,300,2600,site);const fit=parcel&&aqueductCourt(st,parcel.lot,cistern,"cistern");
+        return fit&&{b,parcel,fit,xy:fit.point};}).filter(Boolean)
+      .sort((a,b)=>Math.hypot(b.xy[0]-center[0],b.xy[1]-center[1])-Math.hypot(a.xy[0]-center[0],a.xy[1]-center[1]));
+    if(!courts.length)return null;
+    const wet=(x,y)=>site.fbil(site.fine.wd,x,y);
+    const developed=(x,y)=>blocks.some(b=>x>=b.bbox[0]-3&&x<=b.bbox[2]+3&&y>=b.bbox[1]-3&&y<=b.bbox[3]+3&&pointInPoly(x,y,b.poly));
+    let best=null;
+    for(const court of courts.slice(0,9)){
+      const [cx,cy]=court.xy,bearing=Math.atan2(cy-center[1],cx-center[0]),target=site.groundAt(cx,cy);
+      for(const reach of [.68,1.05,1.42])for(let ray=-5;ray<=5;ray++){
+        const a=bearing+ray*.19, dist=Math.max(330,Math.min(radius,site.half*.6))*reach;
+        const x=cx+Math.cos(a)*dist,y=cy+Math.sin(a)*dist;
+        if(Math.max(Math.abs(x),Math.abs(y))>site.half-48 || wet(x,y)<14 || developed(x,y))continue;
+        const z=site.groundAt(x,y),head=z-target-dist*.001;
+const water=site.fbil(site.fine.cd,x,y);
+        const hollow=Math.max(0,(site.groundAt(x+32,y)+site.groundAt(x-32,y)+site.groundAt(x,y+32)+site.groundAt(x,y-32))/4-site.groundAt(x,y));
+        const lift=Math.max(0,8-head);
+        const relief=Math.min(head,22);
+        let open=0;for(let i=1;i<13;i++){const t=i/13;if(!developed(x+(cx-x)*t,y+(cy-y)*t))open++;}
+        const score=open*2.4+relief*1.7+Math.min(dist/95,15)-Math.min(26,water*.15)-lift*4+Math.min(hollow,4)*2;
+        if(!best||score>best.score)best={score,court,src:[x,y],z,target,dist,lift};
+      }
+    }
+    if(!best)return null;
+    const {court,src,z,target,dist}=best, tank=court.xy;
+    const blocked=(x,y)=>developed(x,y)||roads.some(r=>distPtSeg(x,y,...r.pts)<r.w*.5+3)||
+      (fort?.walls||[]).some(w=>{for(let i=2;i<w.pts.length;i+=2)if(distPtSeg(x,y,...w.pts.slice(i-2,i+2))<w.w*.5+5)return true;return false;});
+    const spans=[], feed=[], count=Math.max(2,Math.ceil(dist/18));
+    const z0=z+best.lift+1,z1=Math.min(z0-dist*.001,target+8);
+    const stations=Array.from({length:count+1},(_,i)=>{
+      const t=i/count,x=mixNumber(src[0],tank[0],t),y=mixNumber(src[1],tank[1],t);
+      return {x,y,height:mixNumber(z0,z1,t)-site.groundAt(x,y),pier:!blocked(x,y)&&wet(x,y)>2};
+    });
+    for(let i=1;i<=count;i++){
+      const a=stations[i-1],b=stations[i],x=(a.x+b.x)/2,y=(a.y+b.y)/2;
+      if(developed(x,y)||Math.min(a.height,b.height)<-.3)continue;
+      spans.push({line:[a.x,a.y,b.x,b.y],arc:Math.max(a.height,b.height)>2.4,pier:a.pier});
+    }
+    const plots=[];
+    for(let i=0;i<fields.off.length;i++){
+      const p=fields.pts.subarray(fields.off[i]*2,(fields.off[i+1]??fields.pts.length/2)*2);
+      if(p.length<6)continue;
+      let bestVertex=null,d=Infinity;
+      for(let j=0;j<p.length;j+=2){const len=Math.hypot(p[j]-tank[0],p[j+1]-tank[1]);if(len<d){d=len;bestVertex=[p[j],p[j+1],p[(j+2)%p.length],p[(j+3)%p.length]];}}
+      if(d<radius*1.55 && site.groundAt(bestVertex[0],bestVertex[1])<z1-.2)plots.push({d,edge:bestVertex});
+    }
+    plots.sort((a,b)=>a.d-b.d);const outlets=[];
+    for(const {edge} of plots){
+      if(outlets.some(p=>Math.hypot(p[0]-edge[0],p[1]-edge[1])<85))continue;
+      const end=edge.slice(0,2),n=Math.max(1,Math.ceil(Math.hypot(end[0]-tank[0],end[1]-tank[1])/12));
+      let prev=tank;
+      for(let i=1;i<=n;i++){const next=[mixNumber(tank[0],end[0],i/n),mixNumber(tank[1],end[1],i/n)],x=(prev[0]+next[0])/2,y=(prev[1]+next[1])/2;
+        if(!blocked(x,y)&&wet(x,y)>3&&site.groundAt(x,y)<z1)feed.push([...prev,...next]);
+        prev=next;}
+      feed.push(edge);outlets.push(end);if(outlets.length===3)break;
+    }
+    const tankLot=commitFrontage(blocks,court.b,court.parcel);
+    Object.assign(tankLot,{kind:BLOCK_KIND.civic, role:"cistern", assembly:court.fit.assembly});
+    const network=urbanDistribution(st,blocks,center,radius,tank,z1);
+    return {src,tank,tankBlock:tankLot.id,spans,feed,outlets,...network,lift:best.lift,grade:[z0,z1]};
+  }
+  // 岸线先成街，街与街之间落桥，再把每块可建的陆地交还普通城市分坊程序。
+  function weaveQuays(site,nav,g,p,segOK,reservedClear,urbanAt) {
+    const {nf,cf,wd}=site.fine,[cx,cy]=nav.center,R=nav.radius;
+    const lane=clamp(p.wLane,3.2,5.2),margin=lane/2+.55;
+    const active=(x,y)=>Math.hypot(x-cx,y-cy)<R*1.46 && urbanAt(x,y)>.19;
+    const parallel=(x,y,a,b)=>{
+      const dx=a-x,dy=b-y,len=Math.hypot(dx,dy);
+      for(const e of g.edgesNear(Math.min(a,x)-12,Math.min(b,y)-12,Math.max(a,x)+12,Math.max(b,y)+12)){
+        const i=g.ea[e],j=g.eb[e],vx=g.x[j]-g.x[i],vy=g.y[j]-g.y[i];
+        if(Math.abs(vx*dy-vy*dx)>len*Math.hypot(vx,vy)*.36)continue;
+        if(distPtSeg((x+a)/2,(y+b)/2,g.x[i],g.y[i],g.x[j],g.y[j])<g.ew[e]*.5+margin+1.7)return true;
+      }
+      return false;
+    };
+    const startNode=g.nodeCount;
+    for(const shore of marching(wd,nf,Math.max(8.5,cf*1.95))){
+      if(shore.length<12)continue;
+      const pts=douglas(shore.map(a=>a*cf-site.half),Math.max(2,cf*.72));
+      let prev=-1;
+      for(let i=2;i<pts.length;i+=2){
+        const x=pts[i-2],y=pts[i-1],u=pts[i],v=pts[i+1];
+        if(!active((x+u)/2,(y+v)/2) || !segOK(x,y,u,v,margin,3) || parallel(x,y,u,v)){
+          prev=-1;continue;
+        }
+        if(prev<0)prev=g.locate(x,y,2);
+        prev=g.addSegment(prev,u,v,lane,2,false,1.5);
+      }
+    }
+    // 沿河街遇旧街错开时用短巷接通，切勿跨水把两块陆地平接在一起。
+    const anchors=g.nodeCount;
+    for(let i=startNode;i<anchors;i++){
+      const dead=g.degree(i)===1;
+      if(!dead && (i%4 || g.degree(i)!==2))continue;
+      const x=g.x[i],y=g.y[i],reach=dead?64:46;
+      let best=null;
+      for(const e of g.edgesNear(x-reach,y-reach,x+reach,y+reach)){
+        const a=g.ea[e],b=g.eb[e];
+        if(g.ebridge[e] || i===a || i===b || !dead && a>=startNode && b>=startNode)continue;
+        if(g.edgeBetween(i,a)>=0 || g.edgeBetween(i,b)>=0)continue;
+        const t=projSeg(x,y,g.x[a],g.y[a],g.x[b],g.y[b]);
+        const u=g.x[a]+t*(g.x[b]-g.x[a]),v=g.y[a]+t*(g.y[b]-g.y[a]),d=Math.hypot(x-u,y-v);
+        if(d<2 || d>reach || best && d>=best.d || g.minAngleAt(i,u-x,v-y)<.57 || !segOK(x,y,u,v,margin,3))continue;
+        best={u,v,d};
+      }
+      if(best)g.addSegment(i,best.u,best.v,lane,2,false,.15);
+    }
+    // 只有两端已有堤街且跨距覆盖真实水面时才能落桥。先接孤岛，再补街口缺口。
+    const crossings=[],chosen=[];
+    for(let e=0;e<g.ea.length;e++)if(g.alive[e] && g.ebridge[e])
+      chosen.push([(g.x[g.ea[e]]+g.x[g.eb[e]])/2,(g.y[g.ea[e]]+g.y[g.eb[e]])/2]);
+    for(const r of nav.routes){
+      const line=new LfLine(Array.from(r.pts));
+      for(let s=24;s<line.length-16;s+=24){
+        const [x,y,dx,dy]=line.at(s);
+        if(!active(x,y) || site.fbil(wd,x,y)>-1)continue;
+        const length=r.w*.5+22,near=g.edgesNear(x-length,y-length,x+length,y+length);
+        const bank=sign=>{
+          let first=null;
+          for(const e of near){
+            if(g.ebridge[e])continue;
+            const a=g.ea[e],b=g.eb[e],ax=g.x[a],ay=g.y[a],bx=g.x[b],by=g.y[b];
+            const hit=segX(x,y,x-dy*sign*length,y+dx*sign*length,ax,ay,bx,by);
+            if(!hit || first && hit[0]>=first.t)continue;
+            const u=x-dy*sign*length*hit[0],v=y+dx*sign*length*hit[0];
+            if(site.fbil(wd,u,v)<2.1)continue;
+            first={t:hit[0],u,v,a,corner:Math.min(Math.hypot(u-ax,v-ay),Math.hypot(u-bx,v-by))};
+          }
+          return first;
+        };
+        const a=bank(-1),b=bank(1);
+        if(!a || !b || !reservedClear(a.u,a.v,b.u,b.v,3.5))continue;
+        const length2=Math.hypot(a.u-b.u,a.v-b.v);
+        if(length2>r.w+31 || length2<r.w*.68)continue;
+        crossings.push({a,b,x,y,w:r.rank<2?6.8:4.6,score:length2-r.w+Math.min(12,Math.min(a.corner,b.corner))+Math.hypot(x-cx,y-cy)/R*6});
+      }
+    }
+    crossings.sort((a,b)=>a.score-b.score);
+    const parent=Array.from({length:g.nodeCount},(_,i)=>i);
+    const root=n=>{while(parent[n]!==n)n=parent[n]=parent[parent[n]];return n;};
+    for(let i=0;i<g.ea.length;i++)if(g.alive[i])parent[root(g.ea[i])]=root(g.eb[i]);
+    let count=0;
+    for(const {a,b,x,y,w} of crossings){
+      const isolated=root(a.a)!==root(b.a);
+      if(chosen.some(([u,v])=>Math.hypot(u-x,v-y)<(isolated?48:156)))continue;
+      const i=g.locate(a.u,a.v,.25),j=g.locate(b.u,b.v,.25);
+      if(i===j || !g.degree(i) || !g.degree(j) || g.firstHit(i,g.x[j],g.y[j])?.t<.999)continue;
+      if(g.link(i,j,w,2,true)<0)continue;
+      parent[root(a.a)]=root(b.a);chosen.push([x,y]);count++;
+    }
+    // 堤街靠近既有街网时接回最近的可达边。只有真正隔着一条窄水巷时才上桥。
+    const joined=new Set();
+    const components=[];
+    for(let i=0;i<g.nodeCount;i++)if(g.degree(i) && !joined.has(i)){
+      const group=connectedNodes(g,i);
+      for(const node of group)joined.add(node);
+      components.push(group);
+    }
+    components.sort((a,b)=>b.size-a.size);
+    const main=components[0];
+    for(let pass=0;pass<2;pass++)for(const group of components.slice(1)){
+      let best=null;
+      for(const i of group){
+        const x=g.x[i],y=g.y[i];
+        if(main.has(i) || !active(x,y))continue;
+        for(const e of g.edgesNear(x-115,y-115,x+115,y+115)){
+          const a=g.ea[e],b=g.eb[e];
+          if(g.ebridge[e] || !main.has(a) || !main.has(b))continue;
+          const t=projSeg(x,y,g.x[a],g.y[a],g.x[b],g.y[b]);
+          const u=g.x[a]+(g.x[b]-g.x[a])*t,v=g.y[a]+(g.y[b]-g.y[a])*t;
+          const len=Math.hypot(u-x,v-y);
+          if(len<1 || len>115 || best && len>=best.score || g.minAngleAt(i,u-x,v-y)<.50)continue;
+          if(!reservedClear(x,y,u,v,3) || g.firstHit(i,u,v)?.t<.999)continue;
+          const bridge=!segOK(x,y,u,v,margin,3);
+          if(bridge){
+            if(len>58 || site.fbil(wd,x,y)<2 || site.fbil(wd,u,v)<2 || site.fbil(wd,(x+u)/2,(y+v)/2)>-1)continue;
+            if(!nav.routes.some(r=>r.pts.some((px,k)=>k%2===0 && Math.hypot(px-(x+u)/2,r.pts[k+1]-(y+v)/2)<18)))continue;
+          }
+          const score=len+(bridge?16:0);
+          if(!best || score<best.score)best={i,u,v,bridge,score};
+        }
+      }
+      if(!best)continue;
+      const j=g.locate(best.u,best.v,.15);
+      if(!g.degree(j) || g.link(best.i,j,best.bridge?4.6:lane,2,best.bridge)<0)continue;
+      if(best.bridge)count++;
+      main.add(j);for(const n of group)main.add(n);
+    }
+    // 无法接入且只由新堤街组成的碎段不铺路；独立的既有村路和渡口不动。
+    for(const group of components.slice(1)){
+      if([...group].some(i=>main.has(i) || i<startNode))continue;
+      for(const i of group)for(const e of [...g.adj[i]]){
+        if(g.ebridge[e])count--;
+        g.removeEdge(e);
+      }
+    }
+    nav.bridges=count;
+    // 按可建面实际长边拆坊。桥面、水面和保留地不参与分户。
+    const typical=clamp(p.blockLen*p.blockDepth,2500,5500);
+    for(let pass=0;pass<7;pass++){
+      let split=0;
+      for(const nodes of g.faces()){
+        if(nodes.length<3 || nodes.length>150 || !nodes.some(i=>i>=startNode))continue;
+        const poly=nodes.flatMap(i=>[g.x[i],g.y[i]]),size=area(poly);
+        if(size<typical*2.28 || size>R*R*.44)continue;
+        const [u,v]=centroid(poly);
+        if(!active(u,v) || site.fbil(wd,u,v)<2)continue;
+        const cut=streetAcross({poly,nodes,area:size},g,(x,y,a,b)=>segOK(x,y,a,b,margin,3),typical);
+        if(!cut)continue;
+        const {a,b}=cut,from=g.locate(a.x,a.y,.15);
+        if(g.addSegment(from,b.x,b.y,lane,2,false,.15)!==from)split++;
+      }
+      if(!split)break;
+    }
+  }
+  function buildCanalFrontages(site,navigation,blocks,nearRoad,precincts,fort,wealthAt,urbanAt){
+    const index=new Grid(72),parcels=[],walls=[];
+    function reserve(poly){const id=parcels.length;parcels.push(poly);index.insertBox(id,...bbox(poly));}
+    for(const block of blocks)reserve(block.poly);
+    for(const p of precincts)reserve(p.ring);
+    for(const wall of fort?.walls||[])for(let i=2;i<wall.pts.length;i+=2)walls.push([wall.pts[i-2],wall.pts[i-1],wall.pts[i],wall.pts[i+1],wall.w]);
+    const seen=new Int32Array(parcels.length+14000);let mark=0,created=0;
+    for(const [i,r] of navigation.routes.entries()){
+      const line=new LfLine(Array.from(r.pts)),R=rng(hash32(navigation.seed,"quays",i));
+      for(const sign of [-1,1])for(let station=13;station<line.length-12;){
+        const frontage=8+R()*16,depth=12+R()*17;
+        const [x,y,tx,ty]=line.at(station),nx=-sign*ty,ny=sign*tx;station+=frontage+1.2+2*R();
+        let bank=r.w*.34;
+        while(bank<r.w*1.7&&site.fbil(site.fine.wd,x+nx*bank,y+ny*bank)<4)bank+=2;
+        if(bank>=r.w*1.7)continue;
+        const cx=x+nx*(bank+depth/2+2),cy=y+ny*(bank+depth/2+2);
+        if(Math.max(Math.abs(cx),Math.abs(cy))>site.half-35 || urbanAt(cx,cy)<.17)continue;
+        const poly=Float32Array.from(box(cx,cy,tx,ty,frontage,depth)),bb=bbox(poly);
+        if(!site.polyDry(poly,.5,2) || nearRoad(poly,2))continue;
+        if(walls.some(([ax,ay,bx,by,w])=>distPolySeg(poly,ax,ay,bx,by)<w/2+2))continue;
+        const hits=[];index.query(bb[0]-2,bb[1]-2,bb[2]+2,bb[3]+2,hits,seen,++mark);
+        if(hits.some(id=>polysOverlap(poly,parcels[id],2)||pointInPoly(cx,cy,parcels[id])))continue;
+        reserve(poly);
+        const wharfEdge = sign === 1 ? 0 : 2;
+        const cargo = r.w >= 13 && frontage >= 17 && hash32(i,sign,Math.round(station)) % 5 === 0;
+        const edgeCls = new Uint8Array(4).fill(255);
+        edgeCls[wharfEdge] = r.w >= 13 ? 0 : 1;
+        blocks.push({id:blocks.length,kind:cargo ? BLOCK_KIND.harbor : BLOCK_KIND.res,poly,face:poly,bbox:bb,edgeCls,area:frontage*depth,
+          density:clamp(urbanAt(cx,cy),.25,.98),wealth:wealthAt(cx,cy),wonderQuarter:"city-canal",wharfEdge,front:[-nx,-ny]});
+        created++;
+      }
+    }
+    navigation.houses=created;
+  }
+  // 站场需要一整块临街用地，站前一侧接道路，轨道一侧保留连续的出城通道。
+  function planRailStation(info, site, blocks, roads, center, radius, fort, precincts, trees) {
+    if (!info) return null;
+    const [mx,my]=center, along=Math.cos(info.heading), down=Math.sin(info.heading);
+    const obstacles=[];
+    for (const o of [...roads,...fort?.walls||[],...fort?.moats||[]]) {
+      const p=o.pts, pad=Math.max(o.w,...o.widths||[])*.5;
+      for(let i=0;i<p.length-2+(o.closed?2:0);i+=2){
+        const j=(i+2)%p.length, a=p[i],b=p[i+1],c=p[j],d=p[j+1];
+        obstacles.push({a,b,c,d,pad,l:Math.min(a,c)-pad,r:Math.max(a,c)+pad,t:Math.min(b,d)-pad,h:Math.max(b,d)+pad});
+      }
+    }
+    function clear(ax,ay,bx,by,pad) {
+      const l=Math.min(ax,bx)-pad,r=Math.max(ax,bx)+pad,t=Math.min(ay,by)-pad,h=Math.max(ay,by)+pad;
+      for(const o of obstacles) if(o.l<r && o.r>l && o.t<h && o.h>t &&
+        distSegSeg(ax,ay,bx,by,o.a,o.b,o.c,o.d)<pad+o.pad)return false;
+      for(const b of blocks) if(b.bbox[0]<r && b.bbox[2]>l && b.bbox[1]<h && b.bbox[3]>t &&
+        distPolySeg(b.poly,ax,ay,bx,by)<pad)return false;
+      if(!wonderClear(precincts,ax,ay,bx,by,pad)||!site.segDry(ax,ay,bx,by,pad,5))return false;
+      const n=Math.ceil(Math.hypot(ax-bx,ay-by)/12);
+      for(let i=0;i<=n;i++) if(site.slopeAt(ax+(bx-ax)*i/n,ay+(by-ay)*i/n)>.38)return false;
+      return true;
+    }
+    const candidates=[];
+    for (const rd of roads) {
+      if (rd.bridge) continue;
+      let [ax,ay,bx,by]=rd.pts;
+      const len=Math.hypot(ax-bx,ay-by);
+      if(len<14)continue;
+      if((bx-ax)*along+(by-ay)*down<0){[ax,bx]=[bx,ax];[ay,by]=[by,ay];}
+      const ux=(bx-ax)/len,uy=(by-ay)/len;
+      for(const t of len>115?[.5,.18,.82]:[.5])for(const side of [-1,1]){
+        const offset=Math.max(rd.w,...rd.widths||[])*.5+25;
+        const x=ax+(bx-ax)*t-uy*side*offset,y=ay+(by-ay)*t+ux*side*offset;
+        const d=Math.hypot(x-mx,y-my);
+        if(d>radius*1.9+150 || Math.max(Math.abs(x),Math.abs(y))>site.half-125)continue;
+        const dir=((x-mx)*along+(y-my)*down)/Math.max(1,d);
+        const outward=((x-mx)*ux+(y-my)*uy)/Math.max(1,d);
+        const score=2.1*dir+1.35*(ux*along+uy*down)+outward-1.8*Math.abs(d/radius-.93)-.35*rd.cls;
+        candidates.push({x,y,ux,uy,side,offset,score,rd});
+      }
+    }
+    candidates.sort((a,b)=>b.score-a.score);
+    // 优先贴街。街口容不下双向咽喉时，只能通过完整的干地短路接回原街。
+    function findSite(gap) {
+      let best=null;
+      for(const q of candidates) {
+        if(best && q.score<=best.score)break;
+        const {ux,uy,side}=q;
+        const x=q.x-uy*side*gap,y=q.y+ux*side*gap,offset=q.offset+gap;
+        if(Math.max(Math.abs(x),Math.abs(y))>site.half-125)continue;
+        const at=(u,v)=>[x+u*ux-v*uy,y+u*uy+v*ux];
+        if(gap && !clear(...at(0,-side*22),...at(0,-side*(gap+22)),2.6))continue;
+        const poly=Float32Array.from([...at(-56,-22),...at(56,-22),...at(56,22),...at(-56,22)]);
+        const bb=bbox(poly),[l,t,r,h]=bb;
+        if(obstacles.some(o=>o.l<r && o.r>l && o.t<h && o.h>t && distPolySeg(poly,o.a,o.b,o.c,o.d)<o.pad+.6) ||
+          blocks.some(b=>b.bbox[0]<r && b.bbox[2]>l && b.bbox[1]<h && b.bbox[3]>t && polysOverlap(b.poly,poly,0)) ||
+          !site.polyDry(poly,1,4) || precinctOverlap(precincts,poly,bb))continue;
+        const near=blocks.reduce((d,b)=>b.village?d:Math.min(d,Math.hypot(Math.max(0,b.bbox[0]-x,x-b.bbox[2]),Math.max(0,b.bbox[1]-y,y-b.bbox[3]))),Infinity);
+        if(near>Math.max(165,radius*.31))continue;
+        if(!clear(...at(-76,0),...at(82,0),7.2))continue;
+        // 道岔以外的接轨线应一直通到城图边界，不能在遇到房屋时直接截断。
+        function approach(sign,bearing) {
+          const a0=Math.atan2(sign*uy,sign*ux);
+          const start=at(sign>0?82:-76,0);
+          // 从道岔以外转弯，按目标方向试算不同半径。遇到街道时先绕行，再顺地形转出。
+          const turns=[0,.16,-.16,.33,-.33,.54,-.54,.78,-.78];
+          if(info.otherHeading!=null)turns.push(1.04,-1.04,1.31,-1.31,1.56,-1.56,1.82,-1.82,2.07,-2.07);
+          turns.sort((a,b)=>Math.cos(bearing-a0-b)-Math.cos(bearing-a0-a));
+          function toEdge(a,b,angle){
+            const dx=Math.cos(angle),dy=Math.sin(angle);
+            const reach=Math.min((site.half-Math.sign(dx)*a)/Math.abs(dx||1e-10),(site.half-Math.sign(dy)*b)/Math.abs(dy||1e-10));
+            if(reach<=0)return null;
+            const x=a+dx*reach,y=b+dy*reach;
+            return clear(a,b,x,y,3.5)?[x,y]:null;
+          }
+          for(const turn of turns){
+            const path=[start];
+            const steps=Math.max(6,Math.ceil(Math.abs(turn)*7));
+            for(let k=1;k<=steps;k++){
+              const [x,y]=path.at(-1),dir=a0+turn*(k-.5)/steps;
+              const c=x+Math.cos(dir)*19,d=y+Math.sin(dir)*19;
+              if(!clear(x,y,c,d,3.5))break;
+              path.push([c,d]);
+            }
+            if(path.length!==steps+1)continue;
+            const goal=toEdge(...path.at(-1),a0+turn);
+            if(goal)return [...path,goal];
+          }
+          return null;
+        }
+        const entry=approach(1,info.heading);
+        if(!entry)continue;
+        const exit=info.otherHeading==null?null:approach(-1,info.otherHeading);
+        if(info.otherHeading!=null && !exit)continue;
+        const score=q.score-2.9*near/Math.max(120,radius*.24);
+        if(!best||score>best.score)best={...q,x,y,offset,poly,bb,entry,exit,score};
+      }
+      return best;
+    }
+    let best;
+    for(const gap of [0,20,42,66]){best=findSite(gap);if(best)break;}
+    if(!best)return null;
+    const {x,y,ux,uy,side,offset,poly,bb,entry,exit,rd}=best, angle=Math.atan2(uy,ux);
+    // 固定轨距。端站在站台后留出机车折返段，两条到发线经两端道岔汇入单线。
+    const at=(u,v)=>[x+u*ux-v*uy,y+u*uy+v*ux];
+    const tracks=[entry,exit||[at(-76,0),at(-58,0)]];
+    if(exit)tracks[1].unshift(at(-58,0));
+    for(const sign of [-1,1]){
+      const path=[at(-58,0)];
+      for(let i=1;i<=8;i++)path.push(at(-58+i*3.5,sign*4.1*(1-Math.cos(Math.PI*i/8))*.5));
+      path.push(at(40,sign*4.1));
+      for(let i=1;i<=8;i++)path.push(at(40+i*5.25,sign*4.1*(1+Math.cos(Math.PI*i/8))*.5));
+      tracks.push(path);
+    }
+    // 支流比水陆栅格更细。用道路同一套溪岸宽度求出每段桥面，保留弯轨节点。
+    const bridges=[];
+    if(site.input.hydro?.creeks.length){
+      const rail=new RoadGraph();
+      for(const path of tracks){
+        let from=rail.addNode(...path[0]);
+        for(const p of path.slice(1)){
+          const to=rail.addNode(...p);
+          rail.pushEdge(from,to,6.6,0,false);
+          from=to;
+        }
+      }
+      for(const [e,runs] of creekBridgeSpans(rail,site.input.hydro.creeks)){
+        const i=rail.ea[e],j=rail.eb[e];
+        const pos=t=>[rail.x[i]+t*(rail.x[j]-rail.x[i]),rail.y[i]+t*(rail.y[j]-rail.y[i])];
+        for(const [lo,hi] of runs)bridges.push([...pos(lo),...pos(hi)]);
+      }
+    }
+    const lot=blocks.length;
+    const edgeCls=Uint8Array.of(255,255,255,255);edgeCls[side===1?0:2]=rd.cls;
+    blocks.push({id:lot,kind:BLOCK_KIND.res,poly,face:poly,area:area(poly),bbox:bb,edgeCls,density:.6,wealth:.75,
+      wonderQuarter:"rail-station",courtFrame:{x,y,angle:angle+(side===1?Math.PI:0),w:56,d:22,entry:offset}});
+    const segments=tracks.flatMap(path=>path.slice(1).map((p,i)=>[...path[i],...p]));
+    let n=0;
+    for(let i=0;i<trees.length;i+=3) {
+      const ax=trees[i],ay=trees[i+1],r=trees[i+2],u=(ax-x)*ux+(ay-y)*uy,v=(ay-y)*ux-(ax-x)*uy;
+      if(Math.abs(u)<56+r && Math.abs(v)<22+r)continue;
+      if(Math.abs(u)<3+r && -side*v>=22-r && -side*v<=offset+r)continue;
+      if(segments.some(([a,b,c,d])=>ax>=Math.min(a,c)-r-4 && ax<=Math.max(a,c)+r+4 && ay>=Math.min(b,d)-r-4 && ay<=Math.max(b,d)+r+4 && distPtSeg(ax,ay,a,b,c,d)<r+3))continue;
+      trees[n++]=ax;trees[n++]=ay;trees[n++]=r;
+    }
+    trees.length=n;
+    return {...info,x,y,lot,angle,through:!!exit,tracks,bridges,access:[...at(0,-side*22),...at(0,-side*offset)]};
+  }
+  // 以实际沿街边定门轴。按进深挑选标准院落，转角和狭地保留给正常分户。
+  function streetCourts(blocks,site,roads,center,radius) {
+    const [mx,my]=center, lots=[];
+    for(const b of blocks) {
+      if (b.kind!==BLOCK_KIND.res || b.role || b.village || b.assembly || b.stronghold || b.estateMember ||
+          b.wharfEdge!==undefined || b.riverFrontage || b.wonderQuarter || b.area<460)continue;
+      const [cx,cy]=centroidOf(b.poly);
+      if(Math.hypot(cx-mx,cy-my)>radius*1.4 || !site.polyDry(b.poly,1,4))continue;
+      const parcel=planFrontage(b,460,6800,site);
+      if(!parcel)continue;
+      const {poly:p,edgeCls}=parcel.lot;
+      for(let i=0;i<p.length;i+=2){
+        if(edgeCls[i/2]===255)continue;
+        const j=(i+2)%p.length,vx=p[j]-p[i],vy=p[j+1]-p[i+1],len=Math.hypot(vx,vy);
+        if(len<17)continue;
+        const ux=-vx/len,uy=-vy/len,nx=-uy,ny=ux;
+        const fx=p[i]+vx*.5,fy=p[i+1]+vy*.5;
+        let street,reach=Infinity;
+        for(const rd of roads) {
+          const [a,b0,c,d]=rd.pts;
+          if(rd.bridge || fx<Math.min(a,c)-24 || fx>Math.max(a,c)+24 || fy<Math.min(b0,d)-24 || fy>Math.max(b0,d)+24)continue;
+          const hit=segX(fx,fy,fx+nx*24,fy+ny*24,a,b0,c,d);
+          if(!hit || hit[0]*24>=reach || Math.abs((c-a)*ux+(d-b0)*uy)<Math.hypot(c-a,d-b0)*.85)continue;
+          street=rd;reach=hit[0]*24;
+        }
+        if(!street)continue;
+        const at=(u,v)=>[fx+ux*u-nx*v,fy+uy*u-ny*v];
+        const sizes=[[38,32],[32,36],[31,26],[25,29],[25,21],[20,24],[21,17],[16,20],[16,15],[13,16],[12,11],[9,10],[7,8]];
+        for(const [w,d] of sizes) {
+          if(w*2+2>len)continue;
+          const rect=[...at(-w,2),...at(w,2),...at(w,2+2*d),...at(-w,2+2*d)];
+          if(!withinLot(p,rect))continue;
+          const [x,y]=at(0,d+2),dist=Math.hypot(x-mx,y-my);
+          const quality=Math.min(1.35,4*w*d/3200)+Math.min(1,4*w*d/parcel.lot.area)+
+            (2-street.cls)*.39+Math.min(.55,street.w/28)-dist/radius*1.35;
+          lots.push({b,parcel,street,dist,quality,frame:{x,y,w,d,angle:Math.atan2(uy,ux),entry:d+2+reach},
+            door:[fx,fy],front:[nx,ny],axis:[ux,uy]});
+          break;
+        }
+      }
+    }
+    return lots;
+  }
+
+  function planDeepCourts(city,site,blocks,center,radius,labels,roads) {
+    const d=city.deep, cave=d.kind==="cave";
+    const lots=streetCourts(blocks,site,roads,center,radius), seen=new Set();
+    const courts=cave?[["vault","承顶柱院"],["cistern",d.heat>65?"热泉浴堂":"蓄水窟院"],["beds","菌种窖"]]:
+      d.aquatic?[["reef","珊瑚议庭"],["beds",d.source==="采贝渔业"?"采贝行会":"采藻作坊"]]:
+      [["seal","穹顶气闸"],["pump","调压泵房"],["beds",d.source==="采贝渔业"?"采贝行会":"采藻作坊"]];
+    for(const [kind,text] of courts) {
+      let pick,quality=-Infinity;
+      for(const q of lots) {
+        if(seen.has(q.b) || q.b.wonderQuarter)continue;
+        const {x,y,w,d}=q.frame;
+        const score=q.quality+Math.min(1.3,w*d/280)+
+          (kind==="beds" ? site.fbil(site.fine.deep.food,x,y)/155+q.dist/radius :
+           kind==="pump"||kind==="seal" ? q.dist/radius*1.7 : -q.dist/radius);
+        if(score>quality){pick=q;quality=score;}
+      }
+      if(!pick)break;
+      seen.add(pick.b);
+      const b=commitFrontage(blocks,pick.b,pick.parcel);
+      b.courtFrame=pick.frame;
+      b.wonderQuarter="deep-"+kind;
+      labels.unshift({kind:"landmark",text,x:pick.frame.x,y:pick.frame.y,municipal:true,signature:true,deepCourt:kind});
+    }
+  }
+  function planCityLandmarks(city,site,blocks,center,radius,labels,roads,fort) {
+    if(!city.wonderCity && !city.oasis && !city.magicCity && !city.ancientPort && !city.refuge)return;
+    const lots=streetCourts(blocks,site,roads,center,radius), used=new Set();
+    const gates=fort?.gates||[];
+    function choose(kind,text,merit) {
+      let best=null,score=-Infinity;
+      for(const q of lots) {
+        if(used.has(q.b))continue;
+        const value=merit(q);
+        if(value>score){score=value;best=q;}
+      }
+      if(!best)return null;
+      used.add(best.b);
+      const b=commitFrontage(blocks,best.b,best.parcel);
+      b.wonderQuarter=kind;b.courtFrame=best.frame;
+      const label={x:best.frame.x,y:best.frame.y,kind:"landmark",text,municipal:true,signature:true};
+      if(kind.startsWith("magic-")) {
+        b.windColor=city.magicCity.color;
+        label.magicKey=kind.slice(6);
+        labels.splice(magicLots.length,0,label);
+        magicLots.push(best.frame);
+      } else labels.unshift(label);
+      return b;
+    }
+    const magicLots=[];
+    const gateFacing=q=>{
+      let bonus=0;
+      for(const g of gates){
+        const dx=g.x-q.door[0],dy=g.y-q.door[1],d=Math.max(1,Math.hypot(dx,dy));
+        bonus=Math.max(bonus,(dx*q.front[0]+dy*q.front[1])/d-Math.abs(dx*q.axis[0]+dy*q.axis[1])/radius);
+      }
+      return bonus;
+    };
+    if(city.refuge) {
+      choose("ice-hearth",city.refuge.kind==="monastery"?"白昼隐修院与炉井":"暖塔与炉井",q=>q.quality-q.dist/radius*2+Math.min(1,q.frame.w*q.frame.d/240));
+      choose("ice-garden","融水温室",q=>q.quality+q.frame.y/radius*(site.input.frame.gy<site.input.key.gridH/2?1:-1));
+      choose("ice-store","越冬粮仓",q=>q.quality+gateFacing(q));
+    }
+    const magic=city.magicCity;
+    if (magic) {
+      if(magic.key!=="college") choose("magic-"+magic.key,magic.institution,q=>{
+        const {x,y,w,d}=q.frame;
+        let score=q.quality+Math.min(w,d)/20;
+        if (magic.key==="port") score-=Math.min(5,site.fbil(site.fine.wd,x,y)/55);
+        else if (magic.key==="ward") score+=gateFacing(q)+q.dist/radius;
+        else if (magic.key==="shrine") score+=gateFacing(q);
+        else if (magic.key==="mine") score+=Math.min(1.8,site.slopeAt(x,y)*12);
+        else score-=q.dist/radius*(magic.key==="tower"?3:1);
+        return score;
+      });
+      // 各院分占临路的完整院落。地块不够时只登记已落实的建筑。
+      const spacing=q=>{
+        if(!magicLots.length)return 0;
+        const gap=Math.min(...magicLots.map(f=>Math.hypot(f.x-q.frame.x,f.y-q.frame.y)));
+        return gap<Math.max(85,radius*.17) ? -Infinity : Math.min(2,3*gap/radius);
+      };
+      const colleges=["魔法学院","观风魔法学院","地脉魔法学院","符文魔法学院"];
+      for(let i=0;i<magic.colleges;i++) {
+        const b=choose("magic-college",colleges[i],q=>{
+          const {w,d}=q.frame;
+          return q.quality+Math.min(w,d)/12+Math.min(2,w*d/3500)+spacing(q);
+        });
+        if(!b)break;
+        b.college=i;
+      }
+      if(magic.workshop) choose(magic.workshop==="炼金工坊"?"magic-alchemy":"magic-forge",magic.workshop,
+        q=>q.quality+Math.min(q.dist/radius,.6)+.45*gateFacing(q)+spacing(q));
+    }
+    if(city.ancientPort) {
+      const root=city.ancientPort==="root";
+      choose(city.ancientPort+"-port",root?"根港林货栈":"海峡引航所",q=>{
+        const {x,y,w,d}=q.frame;
+        return q.quality+Math.min(1.3,w*d/230)-Math.max(0,site.fbil(site.fine.wd,x,y))/65
+          +(root ? -1 : 1)*Math.min(.75,site.slopeAt(x,y)*8);
+      });
+    }
+    if(city.oasis)choose("oasis-inn","商队客栈",q=>q.quality+.45*gateFacing(q));
+    const proto=city.wonderCity?.proto;
+    if(!proto || proto==="city-aqueduct")return;
+    const names={"city-gleam":"琉光大庭","city-round":"环城议事庭","city-temples":"千塔寺院","city-mudtower":"高楼坊","city-cliff":"崖上台院","city-peak":"山巅圣殿","city-floating":"云台庭院","city-lake":"湖心宫","city-reef":"礁港市集","city-planned":"中轴礼庭","city-under":"地下城入口","city-canal":"水巷会馆"};
+    if(!names[proto])return;
+    choose(proto,names[proto],q=>{
+      const {x,y,w,d}=q.frame;
+      let score=q.quality+Math.min(1,Math.min(w,d)/25);
+      if (["city-lake","city-reef","city-canal"].includes(proto))score-=Math.min(4,Math.max(0,site.fbil(site.fine.wd,x,y))/65);
+      else if(proto==="city-cliff" || proto==="city-peak")score+=Math.min(1.6,site.slopeAt(x,y)*10);
+      else if(proto==="city-round")score+=Math.min(w,d)/Math.max(w,d)-q.dist/radius*2.8;
+      else score+=.7*gateFacing(q)-q.dist/radius*.65;
+      return score;
+    });
+  }
+  // 在已建成且能通到镇心的街道上找铺面。隔河、隔墙的街坊按实际路程计算。
+  function marketFrontages(g,marketNode,blocks,site,fort,CP,people,labels) {
+    const streets=new Set();
+    if (!g.degree(marketNode) || CP.kind==="pass" || CP.kind==="fort" ||
+        ["nomad","primitive","tribal"].includes(CP.regime)) return streets;
+    const connected=connectedNodes(g,marketNode);
+    function frontage(b) {
+      const [x,y]=centroidOf(b.poly), [l,t,r,u]=b.bbox;
+      let best=null;
+      for(const e of g.edgesNear(l-24,t-24,r+24,u+24)) {
+        const a=g.ea[e], z=g.eb[e];
+        if (!g.alive[e] || g.ebridge[e] || !connected.has(a)) continue;
+        const ax=g.x[a], ay=g.y[a], bx=g.x[z], by=g.y[z];
+        if(distPolySeg(b.poly,ax,ay,bx,by)>g.ew[e]*.5+(b.suburb?10:5)) continue;
+        const d=distPtSeg(x,y,ax,ay,bx,by);
+        const score=d+g.ecls[e]*15;
+        if(!best || score<best.score) best={e,a,z,x,y,score};
+      }
+      return best;
+    }
+    const shops=[], markets=[];
+    for(const b of blocks) {
+      if(b.kind===BLOCK_KIND.market) {
+        const f=frontage(b);
+        if(f) markets.push(f);
+      } else if(b.kind===BLOCK_KIND.res && (!b.village || b.suburb) &&
+                !b.role && !b.estateMember && !b.riverFrontage && !b.courtFrame && !b.daughterCity) {
+        const f=frontage(b);
+        if(f) shops.push({...f,b});
+      }
+    }
+    // 只有人口、居住用地都足够的大城才产生第二个市集，优先挑桥头和城门内的主街岔口。
+    const limit=Math.min(3,Math.floor(people/20500),Math.floor(shops.length/65));
+    if(limit>0 && markets.length) {
+      const candidates=[];
+      for(const f of shops) {
+        const {b,x,y,a,z,e}=f;
+        if(b.village || b.area<940 || b.density<.34 || g.ecls[e]>1 || site.slopeAt(x,y)>.095) continue;
+        const crossing=[a,z].some(n=>g.adj[n].some(i=>g.alive[i] && g.ebridge[i]));
+        const gate=fort?.gates?.some(gt=>Math.hypot(x-gt.x,y-gt.y)<145);
+        const crowd=g.degree(a)+g.degree(z);
+        if(!crossing && !gate && crowd<6) continue;
+        f.rank=b.density+crowd*.17+(crossing ? .9:0)+(gate ? .68:0)-g.ecls[e]*.24;
+        candidates.push(f);
+      }
+      let count=0;
+      for(const {b} of candidates.sort((a,b)=>b.rank-a.rank || a.b.id-b.b.id)) {
+        const parcel=planFrontage(b,440,1850,site);
+        if(!parcel) continue;
+        const f=frontage(parcel.lot);
+        if(!f || g.ecls[f.e]>1 || markets.some(m=>Math.hypot(m.x-f.x,m.y-f.y)<380)) continue;
+        const market=commitFrontage(blocks,b,parcel);
+        market.kind=BLOCK_KIND.market;
+        market.localMarket=true;
+        markets.push(f);
+        const dx=f.x-g.x[marketNode],dy=f.y-g.y[marketNode];
+        const direction=Math.abs(dx)>Math.abs(dy) ? dx>0?"东":"西" : dy>0?"南":"北";
+        let name=direction+"市";
+        for(let n=2;labels.some(l=>l.text===name);n++) name=direction+(['二','三','四'][n-2] || n)+"市";
+        labels.push({kind:"landmark",text:name,x:f.x,y:f.y,municipal:true});
+        if(++count>=limit) break;
+      }
+    }
+    const dist=new Float64Array(g.nodeCount).fill(Infinity), heap=lfHeap(2*g.ea.length+g.nodeCount+1);
+    const seed=(n,d)=>{if(d<dist[n]){dist[n]=d;heap.push(n,d);}};
+    for(const m of markets) {
+      streets.add(m.e);
+      seed(m.a,0);seed(m.z,0);
+    }
+    if(!markets.length) seed(marketNode,0);
+    for(const gt of fort?.gates || []) {
+      const n=g.nearestNode(gt.x,gt.y,26);
+      if(n>=0 && connected.has(n)) seed(n,50);
+    }
+    while(heap.size()) {
+      const d=heap.topV(), n=heap.pop();
+      if(d!==dist[n]) continue;
+      for(const e of g.adj[n]) {
+        if(!g.alive[e]) continue;
+        const z=g.other(e,n);
+        const nd=d+Math.hypot(g.x[z]-g.x[n],g.y[z]-g.y[n])*(1+.23*g.ecls[e]);
+        if(nd<175) seed(z,nd);
+      }
+    }
+    for(const {b,e,a,z} of shops) {
+      if(b.kind!==BLOCK_KIND.res || g.ecls[e]>1) continue;
+      const d=Math.min(dist[a],dist[z]);
+      if(d<175) b.trade=1-d/175;
+      if(d<72 && !g.ebridge[e]) streets.add(e);
+    }
+    return streets;
+  }
+
+  function addRootWalks(site,roads) {
+    if(!site.fine?.ancient?.fibers)return;
+    const walks=site.fine.ancient.fibers.walks=[],read=site.rootAt.bind(site);
+    for(const road of roads)if(!road.bridge)self.TreeGround.walks(walks,read,...road.pts,road.w);
+  }
   function buildSkeleton(input, want, variant) {
+    want ||= {};
+    if (input.city.treeCity) return buildSiteSkeleton(input,want,variant,"city",{proto:"tree-hollow",roadPolicy:"city"});
+    if (input.city.workSite) return buildSiteSkeleton(input, want, variant, "work", input.city.workSite);
+    if (input.city.naturalSite) return buildSiteSkeleton(input, want, variant, "natural", input.city.naturalSite);
+    if (input.city.heritage?.proto) return buildSiteSkeleton(input, want, variant, "heritage", input.city.heritage);
+    if (input.city.wonderSite) return buildSiteSkeleton(input, want, variant, "wonder", input.city.wonderSite);
     const T = {};
     let t = now();
     const lap = (k) => {
@@ -13911,6 +19423,11 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       t = t2;
     };
     if (!input.fine) input = shapeLand(input, want);
+    const offshore=(input.city.wonders||[]).find(w=>w.proto==="fort-sea");
+    if(offshore)input.fortIslet=fortIslet(input,offshore);
+    if(input.city.oasis) refineSiteTerrain(input,{proto:"city-oasis",heading:input.city.oasis.heading});
+    if (["city-canal","city-lake","city-reef"].includes(input.city.wonderCity?.proto)) shapeWonderBank(input,input.city.wonderCity.proto,variant);
+    if (["city-cliff","city-peak"].includes(input.city.wonderCity?.proto))shapeHighCity(input,input.city.wonderCity.proto);
     lap("landform");
     const { site, stats: an } = analyse(input);
     const auto = autoAxes(input, an, want);
@@ -13919,6 +19436,11 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       auto.why.terrain = input.landform.notes[input.landform.notes.length - 1];
     }
     const axes = resolveAxes(want, auto.axes, input);
+    const fortEnv = self.TownFortCourts.environments[input.city.fort?.environment];
+    if (fortEnv && (!want.material || want.material === "auto")) {
+      axes.material = fortEnv.material;
+      auto.why.material = MATERIALS[axes.material].label + "，按关塞所在的地貌取材";
+    }
     const p = resolveParams(axes, input, variant);
     const R = rng(p.seed), nz = noise2(hash32(p.seed, "field")), notes = [...input.derived, ...input.landform ? input.landform.notes.slice(0, -1) : []];
     notes.push(`\u6587\u5316\uFF1A${auto.why.culture}`, `\u6750\u6599\uFF1A${auto.why.material}`, `\u5730\u5F62\uFF1A${auto.why.terrain}`);
@@ -13927,6 +19449,83 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const CP = resolveCity(input, want, axes, p, site, rng(hash32(p.seed, "city")));
     const CPauto = resolveCity(input, { ...want, kind: "auto", plan: "auto" }, axes, p, site, rng(hash32(p.seed, "city")));
     planParams(p, CP);
+    const small=CP.smallScale;
+    p.smallScale=small;
+    if (small) {
+      p.wArterial*=1-.28*small;
+      p.wStreet*=1-.30*small;
+      p.wLane*=1-.22*small;
+      p.blockLen*=1+.23*small;
+      p.lotFront*=1+.13*small;
+      p.branchProb*=1-.49*small;
+      p.continueProb*=1-.24*small;
+      p.plans.detached*=1+small;
+      p.storeys[0]=1;
+      p.storeys[1]=Math.max(2,Math.round(p.storeys[1]*(1-.36*small)));
+      p.builtArea*=1-.11*small;
+    }
+    if(input.city.refuge && !input.city.fort) {
+      // 温室、炉井院和公共粮仓各留一处街坊。住户在地面层之上合住，缩短供热距离。
+      p.builtArea+=3*8000;
+      p.blockLen*=.84;
+      p.blockDepth*=.84;
+      if(input.city.population>=200)p.extraStoreys++;
+    }
+    if(input.spring) {
+      p.palette=["#b68b60","#d3ab78","#b78251","#c69969","#d4b78c","#ab7454"];
+      p.roof="flat"; p.wArterial*=.7; p.wStreet*=.75; p.wLane*=.84;
+      p.blockLen*=.83; p.blockDepth*=.84;
+    }
+    if(input.city.ancientPort && input.city.population<500) {
+      // 给小渔港留出栈桥到街口的空间，房屋户数仍由人口限制。
+      p.builtArea=Math.max(8800,p.builtArea);
+      p.blockLen*=.84;
+      p.blockDepth*=.84;
+    }
+    if(site.fine?.ancient) {
+      p.contourWeight*=1.55;
+      if(site.fine.ancient.forest) {p.gridWeight*=.75; p.wLane*=.86;}
+      else p.shoreWeight*=1.38;
+    }
+    if(input.city.formerCapital) { p.wArterial*=1.42; p.wStreet*=1.08; }
+    if(input.city.deep) {
+      const d=input.city.deep, cave=d.kind==="cave";
+      p.palette=cave ? ["#c58854","#96674e","#a88265","#c4a07d","#ac7a59","#7a5851"] :
+        ["#609fa9","#658699","#cfb17e","#87b4bd","#56969c","#d7876d"];
+      p.contourWeight*=cave?1.65:1.1;
+      p.radialWeight*=cave ? .64:1.65;
+      p.gridWeight*=cave ? .4:.82;
+      p.wArterial*=cave ? .78:1.23;
+      p.wLane*=cave ? .76:1.15;
+      p.jitter*=cave?1.46:.65;
+    }
+    const magicKind=input.city.magicCity?.key;
+    const form = magicKind==="cloud" ? "city-floating" : input.city.wonderCity?.proto;
+    if (magicKind==="cloud") p.skyIsland=true;
+    if (magicKind==="ward") p.wardColor=input.city.magicCity.color;
+    if (magicKind && !input.city.wonderCity && (!want.plan || want.plan==="auto")) {
+      if (magicKind==="shrine") p.wArterial*=1.8;
+      if (magicKind==="college") { p.blockLen*=1.24; p.blockDepth*=1.22; }
+      if (magicKind==="tower") { p.radialWeight*=1.4; p.jitter*=.72; }
+      if (magicKind==="mine") p.contourWeight*=1.5;
+      if (magicKind==="port") p.wStreet*=1.18;
+      if (magicKind==="veil") { p.wLane*=.8; p.patchScale*=.74; }
+    }
+    if (form) {
+      p.wonderCityForm=form;
+      if(form==="city-canal"){p.floodBand=Math.min(p.floodBand,7);p.wArterial*=.65;p.wStreet*=.78;p.wLane*=.80;}
+      if(form==="city-floating")p.palette=["#7e9897","#91aaa4","#a2b4a7","#708882","#adb9ab","#b9a974"];
+      if(form==="city-gleam")p.palette=["#b29652","#c9b580","#eee2c0","#a98c45","#d4c39b","#a5b7a6"];
+      if(form==="city-temples")p.palette=["#b36b47","#bb7d4c","#805140","#b55538","#d4b282","#8f5735"];
+      if(form==="city-round")p.palette=["#a97352","#c29565","#8d6749","#bc955b","#8e6452","#d2b985"];
+      if(form==="city-mudtower")p.palette=["#a0714e","#b58860","#b89367","#936647","#c5a477","#bd9472"];
+      const broad = ["city-planned","city-gleam","city-round","city-temples","city-floating"].includes(form);
+      p.wArterial *= broad ? 1.85 : 1.27;
+      p.blockLen *= form === "city-planned" ? 1.62 : broad ? 1.22 : .92;
+      p.blockDepth *= form === "city-planned" ? 1.38 : broad ? 1.12 : .95;
+      if (form==="city-mudtower") { p.wLane*=.78; p.wStreet*=.85; }
+      if (form==="city-peak" || form==="city-cliff") { p.contourWeight*=1.8; p.maxSlope*=1.22; }
+    }
     p.regime = CP.regime || null;
     if (p.regime === "nomad" || p.regime === "primitive" || p.regime === "tribal") {
       // 帐幕与圆屋之间留出畜圈和空场：同样的人口铺得更开
@@ -13944,9 +19543,10 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       p.capacity = Math.max(p.garrison, garrison?.capacity ?? p.garrison);
       const areaPerGuard = CP.kind === "pass" ? 23 : 38;
       p.builtArea = Math.min(site.half * site.half * 0.5, Math.max(CP.kind === "pass" ? 7800 + p.capacity * 7 : 2300, 2300 + p.capacity * areaPerGuard));
-      if (CP.kind === "pass" && p.capacity < 220) {
-        p.wArterial = Math.min(p.wArterial, 6);
-        p.wStreet = Math.min(p.wStreet, 3.8);
+      if (CP.kind === "pass") {
+        p.routeGate = garrison?.siteType === "route-gate";
+        p.wArterial = Math.min(p.wArterial, 5 + Math.min(5, p.capacity / 280));
+        p.wStreet = Math.min(p.wStreet, 3.6 + Math.min(3, p.capacity / 650));
       }
       p.maxSlope *= 1.7;
       p.blockLen *= 0.6;
@@ -13978,6 +19578,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const climateCosts = settlementCosts(site, builtR);
     const island = settlementIsland(site, p.maxSlope);
     site.cityIsland = island?.mask;
+    const onCreek = (x,y) => site.fine?.cd && site.fbil(site.fine.cd,x,y) < p.wArterial / 2 + 7;
     let M = island ? [site.X(island.anchor % n), site.Y(Math.floor(island.anchor / n))] : [0, 0];
     {
       let best = Infinity;
@@ -13993,7 +19594,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const rWant = 70 + builtR * 0.1;
       for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
         const k = j * n + i, x = site.X(i), y = site.Y(j), d = Math.hypot(x, y);
-        if (d > r || island && !island.mask[k] || site.land[k] <= 0 || site.riverD[k] < p.floodBand || site.snowAt(x, y)) continue;
+        if (d > r || island && !island.mask[k] || site.land[k] <= 0 || site.riverD[k] < p.floodBand || site.snowAt(x, y) || onCreek(x,y)) continue;
         let s = d / r + site.slope[k] * 10 + (climateCosts ? 2.4 * climateCosts[k] : 0);
         if (site.shoreD[k] < p.shoreBuffer * 2) s += 2;
         if (riverCity) s += Math.abs(Math.min(Math.max(0, site.riverD[k]), 4e3) - rWant) / 320;
@@ -14010,12 +19611,12 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     let dryN = 0;
     for (let dy = -300; dy <= 300; dy += 60) for (let dx = -300; dx <= 300; dx += 60) if (!site.wet(M[0] + dx, M[1] + dy, 10)) dryN++;
-    if (site.snowAt(M[0], M[1]) || site.wet(M[0], M[1], 30) || site.slopeAt(M[0], M[1]) > p.maxSlope || dryN < 80) {
+    if (site.snowAt(M[0], M[1]) || site.wet(M[0], M[1], 30) || onCreek(...M) || site.slopeAt(M[0], M[1]) > p.maxSlope || dryN < 80) {
       let bd = Infinity;
       const roomR = Math.min(450, Math.max(250, builtR * 0.5));
       for (let j = 3; j < n - 3; j += 2) for (let i = 3; i < n - 3; i += 2) {
         const x = site.X(i), y = site.Y(j), k = j * n + i;
-        if (island && !island.mask[k] || site.land[k] <= 0 || site.snowAt(x, y) || site.wet(x, y, 40) || site.slope[k] > p.maxSlope * 1.2) continue;
+        if (island && !island.mask[k] || site.land[k] <= 0 || site.snowAt(x, y) || site.wet(x, y, 40) || onCreek(x,y) || site.slope[k] > p.maxSlope * 1.2) continue;
         if (Math.abs(x) > half - roomR || Math.abs(y) > half - roomR) continue;
         let dry3 = 0;
         for (let dy = -4; dy <= 4; dy++) for (let dx = -4; dx <= 4; dx++) if (!site.wet(x + dx * roomR / 4, y + dy * roomR / 4, 5)) dry3++;
@@ -14062,8 +19663,19 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const c0 = comp[j * n + i];
         if (c0 < 0) return 0;
         const i0 = Math.max(0, i - rr), j0 = Math.max(0, j - rr), i1 = Math.min(n, i + rr + 1), j1 = Math.min(n, j + rr + 1);
-        return Math.min(compN[c0], ok[j1 * (n + 1) + i1] - ok[j0 * (n + 1) + i1] - ok[j1 * (n + 1) + i0] + ok[j0 * (n + 1) + i0]);
+        const available=ok[j1 * (n + 1) + i1] - ok[j0 * (n + 1) + i1] - ok[j1 * (n + 1) + i0] + ok[j0 * (n + 1) + i0];
+        return input.navigation ? available : Math.min(compN[c0],available);
       };
+      if(form==="city-canal" && input.wonderCitySeat){
+        const [tx,ty]=input.wonderCitySeat;let bestCost=Infinity;
+        for(let j=2;j<n-2;j++)for(let i=2;i<n-2;i++){
+          const k=j*n+i,capacity=room(i,j)/need;if(capacity<.48)continue;
+          const x=site.X(i),y=site.Y(j),distance=Math.hypot(x-tx,y-ty);
+          if(distance>builtR*1.6 || site.wet(x,y,Math.max(25,p.floodBand)))continue;
+          const cost=distance/builtR + 2.4*Math.max(0,.81-capacity)+site.slope[k]*3;
+          if(cost<bestCost){bestCost=cost;M=[x,y];}
+        }
+      }
       const mi = Math.max(0, Math.min(n - 1, Math.round((M[0] - site.X(0)) / cell))), mj = Math.max(0, Math.min(n - 1, Math.round((M[1] - site.Y(0)) / cell)));
       let have = 0;
       {
@@ -14081,7 +19693,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
         if (c0 >= 0) for (let j = Math.max(0, mj - rr); j <= Math.min(n - 1, mj + rr); j++) for (let i = Math.max(0, mi - rr); i <= Math.min(n - 1, mi + rr); i++) if (comp[j * n + i] === c0) have++;
       }
-      if (have < need * 0.4) {
+      if (!input.navigation && have < need * 0.4) {
         let best = null;
         for (let j = 2; j < n - 2; j++) for (let i = 2; i < n - 2; i++) {
           const k = j * n + i;
@@ -14097,9 +19709,40 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
       }
     }
+    if (form==="city-round" && !want.center) {
+      const target=.91*builtR;
+      let best=-Infinity, proposed=M;
+      for (let j=2;j<n-2;j++) for(let i=2;i<n-2;i++) {
+        const x=site.X(i), y=site.Y(j);
+        const d=Math.hypot(x-M[0],y-M[1]);
+        if(d>builtR*.9 || site.slopeAt(x,y)>.18 || site.wet(x,y,18))continue;
+        const radius=Math.min(target,site.fbil(site.fine.wd,x,y),half*.92-Math.max(Math.abs(x),Math.abs(y)));
+        const score=radius-d*.29;
+        if(score>best){best=score;proposed=[x,y];}
+      }
+      M=proposed;
+    }
+    if(input.wonderCitySeat && !site.snowAt(...input.wonderCitySeat) && !site.wet(...input.wonderCitySeat,14))
+      M=input.wonderCitySeat.slice();
+    // 借河岸或坡地调整城址后，炉井随城心落地，宅基检验和融雪材质共用这一位置。
+    if(site.fine?.ancient?.forest && site.rootAt(...M)>25) {
+      // 其它城市只在原城心压根时挪到邻近空地。
+      const [ox,oy]=M;
+      let best=Infinity;
+      for(let k=0;k<N;k++) {
+        const x=site.X(k%n),y=site.Y(k/n|0),d=Math.hypot(x-ox,y-oy);
+        if(d>=best || site.rootAt(x,y)>12 || site.wet(x,y,22) || onCreek(x,y) ||
+            site.slope[k]>p.maxSlope || site.snowAt(x,y) || island&&!island.mask[k])continue;
+        const cost=d+site.slope[k]*310;
+        if(cost<best){M=[x,y];best=cost;}
+      }
+    }
+    if(input.city.refuge) site.hearth=M;
     if (CP.kind === "fort" || CP.kind === "pass") M = pickStrongSite(site, CP, M, input, p);
+    const bridgeWonder = input.city.wonders?.find(w => self.DataWonders.PROTO_BY_ID[w.proto]?.urbanSlot === "bridge");
+    if (bridgeWonder) p.maxBridgeSpan = Math.max(p.maxBridgeSpan, bridgeWonder.size.w);
     const costB = buildCost(site, p, true);
-    if (CP.kind !== "fort" && CP.kind !== "pass" && site.rivers.length && (input.city.population > 9e3 || R() < 0.4)) {
+    if (CP.kind !== "fort" && CP.kind !== "pass" && site.rivers.length && (input.navigation || input.city.population > 9e3 || R() < 0.4)) {
       const ws = [], cells = [];
       for (let k = 0; k < N; k++) if (site.riverD[k] < 0 && site.land[k] > 0) {
         const x = site.X(k % n), y = site.Y(k / n | 0);
@@ -14110,11 +19753,22 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
       ws.sort((a, b) => a - b);
       const wTyp = ws.length ? ws[ws.length >> 1] : Infinity;
-      if (wTyp <= p.maxBridgeSpan * 0.8) {
+      if(form==="city-canal" && input.wonderCanalSpan){
+        p.maxBridgeSpan=Math.max(p.maxBridgeSpan,input.wonderCanalSpan);
+        for(const k of cells){
+          const w=site.riverWidthAt(site.X(k%n),site.Y(Math.floor(k/n)));
+          if(w>0 && w<=p.maxBridgeSpan){costB[k]=5+w*.06;CP.cross=true;CP.crossW=input.wonderCanalSpan/1.35;}
+        }
+      }
+      if (!input.navigation && wTyp <= p.maxBridgeSpan * 0.8) {
         p.maxBridgeSpan = Math.max(p.maxBridgeSpan, wTyp * 1.6);
-        for (const k of cells) costB[k] = 5 + site.riverWidthAt(site.X(k % n), site.Y(k / n | 0)) * 0.06;
-        CP.cross = true;
-        CP.crossW = wTyp;
+        for (const k of cells) {
+          const width=site.riverWidthAt(site.X(k%n),site.Y(k/n|0));
+          if(width<=0 || width>p.maxBridgeSpan) continue;
+          costB[k]=5+width*.06;
+          CP.cross=true;
+          CP.crossW=wTyp;
+        }
       }
     }
     if (!CP.cross && site.rivers.length) {
@@ -14149,7 +19803,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
         a1 = Math.atan2(r0[bi + 1] - r0[bi - 1], r0[bi] - r0[bi - 2]);
       }
-      const e1 = 0.07 + 0.13 * SR(), e2 = 0.04 + 0.07 * SR(), e3 = 0.02 + 0.04 * SR(), a2 = SR() * 6.2832, a3 = SR() * 6.2832;
+      const e1 = 0.07 + 0.13 * SR() + (input.roads.length ? small*.245 : 0), e2 = 0.04 + 0.07 * SR(), e3 = 0.02 + 0.04 * SR(), a2 = SR() * 6.2832, a3 = SR() * 6.2832;
       for (let k = 0; k < N; k++) {
         if (!isFinite(dist[k])) continue;
         const th = Math.atan2(site.Y(k / n | 0) - M[1], site.X(k % n) - M[0]);
@@ -14216,7 +19870,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const keepC = new Uint8Array(sizes.length);
       if (main >= 0) keepC[main] = 1;
       for (let c2 = 0; c2 < sizes.length; c2++) {
-        if (c2 === main) continue;
+        if (c2 === main || input.navigation && sizes[c2]>=3) continue;
         if (CP.cross && sizes[c2] >= tot * 0.1) {
           keepC[c2] = 1;
           let bk = -1, bd = Infinity;
@@ -14247,6 +19901,17 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (!farComps.length) CP.cross = false;
     }
     const urban = blur(blur(urbanRaw, n), n);
+    if(input.navigation){
+      const {center:[cx,cy],radius}=input.navigation;
+      const rough=noise2(hash32(p.seed,"canal-wards"));
+      for(let k=0;k<N;k++){
+        const x=site.X(k%n),y=site.Y(k/n|0);
+        if(site.slope[k]>.35 || site.snowAt(x,y))continue;
+        const dist=Math.hypot(x-cx,y-cy)/radius+.13*rough(x/260,y/260);
+        const amt=1-lfStep(.76,1.39,dist);
+        urban[k]=Math.max(urban[k],amt*.93);
+      }
+    }
     const urbanAt = (x, y) => site.bil(urban, x, y);
     let axisAng = 0;
     {
@@ -14260,7 +19925,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (axisAng > Math.PI / 4) axisAng -= Math.PI / 2;
     }
     const plan0 = CP.plan;
-    let fort = buildFort({ site, p, CP, M, dist, R, input, half, axisAng, allowMask, urban });
+    let fort = CP.regime === "nomad" ? null : buildFort({ site, p, CP, M, dist, R, input, half, axisAng, allowMask, urban });
     if (CP.plan !== plan0) planParams(p, CP);
     for (const t2 of CP.notes) notes.push(t2);
     CP.notes.length = 0;
@@ -14272,13 +19937,13 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const bb = bbox(fort.poly);
       for (let y = bb[1]; y < bb[3]; y += cell) for (let x = bb[0]; x < bb[2]; x += cell) {
         const k = site.idx(x, y);
-        if (island && !island.mask[k] || !fort.inside(x, y) || site.wet(x, y, 15)) continue;
+        if (island && !island.mask[k] || !fort.inside(x, y) || site.wet(x, y, 15) || onCreek(x,y)) continue;
         const sc = fort.dWall(x, y, 900) - site.slopeAt(x, y) * 900 - Math.hypot(x - M[0], y - M[1]) * 0.08 - (climateCosts ? Math.min(220, builtR * 0.32) * climateCosts[k] : 0);
         if (!best || sc > best.sc) best = { sc, x, y };
       }
       if (best) M = [best.x, best.y];
     }
-    if (fort && fort.wall !== "ring" && fort.wall !== "open") {
+    if (fort && fort.wall !== "open") {
       for (let k = 0; k < N; k++) {
         const x = site.X(k % n), y = site.Y(k / n | 0);
         urban[k] = fort.inside(x, y) ? 1 : 0;
@@ -14286,7 +19951,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       urban.set(blur(urban, n));
       for (let k = 0; k < N; k++) if (fort.inside(site.X(k % n), site.Y(k / n | 0))) urban[k] = Math.max(urban[k], 0.95);
     }
-    if (CP.cross) notes.push(fort && fort.wall !== "open" && fort.wall !== "ring" ? "\u57CE\u5899\u8DE8\u6CB3\u800C\u7B51\uFF1A\u4E24\u5CB8\u540C\u5728\u57CE\u5185\uFF0C\u8FC7\u6CB3\u5904\u8BBE\u6C34\u95E8\u3002" : "\u57CE\u533A\u8DE8\u6CB3\uFF1A\u4E24\u5CB8\u90FD\u662F\u8857\u5E02\uFF0C\u6865\u628A\u4E24\u5CB8\u8FDE\u8D77\u6765\u3002");
+    if (CP.cross) notes.push(fort && fort.wall !== "open" ? "\u57CE\u5899\u8DE8\u6CB3\u800C\u7B51\uFF1A\u4E24\u5CB8\u540C\u5728\u57CE\u5185\uFF0C\u8FC7\u6CB3\u5904\u8BBE\u6C34\u95E8\u3002" : "\u57CE\u533A\u8DE8\u6CB3\uFF1A\u4E24\u5CB8\u90FD\u662F\u8857\u5E02\uFF0C\u6865\u628A\u4E24\u5CB8\u8FDE\u8D77\u6765\u3002");
     lap("urban");
     const g = new RoadGraph(1.5);
     const edgeS = half - cell * 2;
@@ -14357,14 +20022,15 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
       opts.sort((a, b) => a.c - b.c);
       for (const o of opts) {
-        if (gates.length >= (fort?.stronghold ? 1 : 2)) break;
+        if (gates.length >= (fort?.stronghold || !fort && input.city.population<100 ? 1 : 2)) break;
         if (gates.some((gg) => Math.abs(angDiff(Math.atan2(gg.y, gg.x), o.a)) < 1.6)) continue;
         gates.push({ x: o.x, y: o.y, cls: 2, derived: true });
       }
       if (gates.length) notes.push("\u4E16\u754C\u9053\u8DEF\u7F51\u6CA1\u6709\u7ECF\u8FC7\u672C\u57CE\u7A97\u53E3\uFF1A\u57CE\u95E8\u65B9\u5411\u6309\u5730\u5F62\u4EE3\u4EF7\u6700\u4F4E\u7684\u51FA\u53E3\u63A8\u5BFC\u3002");
     } else if (gates.some((gg) => gg.derived)) notes.push("\u90E8\u5206\u4E16\u754C\u9053\u8DEF\u53EA\u5728\u57CE\u56FE\u7A97\u53E3\u5916\u64E6\u8FC7\uFF1A\u6309\u5176\u6700\u8FD1\u70B9\u65B9\u5411\u63A8\u5BFC\u57CE\u95E8\u3002");
     {
-      const wantGates = CP.kind === "fort" ? 1 : CP.kind === "pass" ? 2 : Math.max(3, Math.min(7, Math.round(2 + Math.sqrt(input.city.population) / 110)));
+      const wantGates = CP.kind === "fort" ? 1 : CP.kind === "pass" ? 2 :
+        !fort && input.city.population<500 ? 2 : Math.max(3, Math.min(7, Math.round(2 + Math.sqrt(input.city.population) / 110)));
       if (gates.length && gates.length < wantGates && !(CP.kind === "pass")) {
         const opts = [];
         let cmax = 0;
@@ -14392,6 +20058,23 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         if (added) notes.push(`\u4E16\u754C\u9053\u8DEF\u53EA\u6709 ${gates.length - added} \u6761\u8FDB\u57CE\uFF1A\u987A\u5730\u5F62\u8865\u4E86 ${added} \u6761\u901A\u5F80\u56DB\u4E61\u7684\u8DEF\u3002`);
       }
     }
+    // 奇观桥须有通往对岸的道路。普通城镇的郊外出口只按同岸可达性推导，
+    // 在城墙约束和寻路前，给桥城补一个从对岸进入的方向。
+    if (bridgeWonder && site.rivers.length && !fort?.stronghold) {
+      let best;
+      for (let i=0;i<64;i++) {
+        const a=i*Math.PI/32, dx=Math.cos(a), dy=Math.sin(a);
+        const scale=edgeS/Math.max(Math.abs(dx),Math.abs(dy)), x=dx*scale, y=dy*scale;
+        if (!isFinite(costA[site.idx(x,y)]) || site.wet(x,y,20) || !canExit(x,y)) continue;
+        const hits=site.riverCrossings(...M,x,y);
+        if (hits.length!==1 || hits[0].w<14 || hits[0].w>p.maxBridgeSpan) continue;
+        const hit=hits[0], distance=Math.hypot(hit.x-M[0],hit.y-M[1]);
+        const score=distance+Math.abs((hit.x-M[0])*hit.tx+(hit.y-M[1])*hit.ty);
+        if (!best || score<best.score) best={x,y,score};
+      }
+      if (best && !gates.some(gt=>Math.hypot(best.x-gt.x,best.y-gt.y)<edgeS*.25))
+        gates.push({x:best.x,y:best.y,cls:1,derived:true});
+    }
     for (const gt of gates) {
       let k = site.idx(gt.x, gt.y);
       if (k >= 0 && isFinite(costA[k]) && canExit(gt.x, gt.y)) continue;
@@ -14409,7 +20092,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (!found) gt.cls = -1;
     }
     gates = gates.filter((gt) => gt.cls >= 0);
-    if (fort && fort.wall !== "ring" && fort.wall !== "open") {
+    if (fort && fort.wall !== "open") {
       const fixedGates = fixedFortApproach ? fort.gates : null;
       for (const P2 of [fort.ring, ...fort.wings]) for (let i = 2; i < P2.length; i += 2) {
         const L2 = Math.hypot(P2[i] - P2[i - 2], P2[i + 1] - P2[i - 1]), st = Math.max(1, Math.ceil(L2 / (cell * 0.35)));
@@ -14427,12 +20110,12 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
     }
     const costStitch = costA.slice();
-    if (fixedFortApproach && fort.wall !== "ring") {
+    if (fixedFortApproach) {
       for (let k = 0; k < N; k++) if (fort.inside(site.X(k % n), site.Y(k / n | 0))) costA[k] = Infinity;
     }
     lap("gates");
     const bridges = [];
-    if (fixedFortApproach && fort.wall !== "open" && fort.wall !== "ring") {
+    if (fixedFortApproach && fort.wall !== "open") {
       for (const gt of fort.gates) {
         const start = g.locate(gt.x, gt.y, 1);
         const end = g.addSegment(start, gt.x + gt.ox * gt.reach, gt.y + gt.oy * gt.reach, p.wArterial, 0, false, 1);
@@ -14474,7 +20157,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           if (!g.degree(nd) || nd === marketNode) continue;
           const dm = Math.hypot(g.x[nd] - M[0], g.y[nd] - M[1]);
           if (dm < 60 || urbanAt(g.x[nd], g.y[nd]) < 0.5) continue;
-          if (fort && fort.wall !== "open" && fort.wall !== "ring" && !fort.inside(g.x[nd], g.y[nd])) continue;
+          if (fort && fort.wall !== "open" && !fort.inside(g.x[nd], g.y[nd])) continue;
           const d = Math.hypot(g.x[nd] - gt.x, g.y[nd] - gt.y) + 0.6 * dm;
           if (d < bd) {
             bd = d;
@@ -14503,7 +20186,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
       }
       let entry = null;
-      if (fort && !fixedFortApproach && fort.wall !== "ring" && fort.wall !== "open" && !fort.inside(gt.x, gt.y)) {
+      if (fort && !fixedFortApproach && fort.wall !== "open" && !fort.inside(gt.x, gt.y)) {
         const ga = Math.atan2(gt.y - M[1], gt.x - M[0]), RP = fort.ring;
         let best = null;
         for (let i = 0; i < RP.length - 2; i += 2) {
@@ -14591,126 +20274,91 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
       routes.push({ a: Math.atan2(raw[1] - M[1], raw[0] - M[0]), pts: raw });
     }
+    let drawPlannedDistricts;
     if (failedGates) notes.push(`${failedGates} \u4E2A\u4E16\u754C\u9053\u8DEF\u5165\u53E3\u4E0E\u57CE\u5FC3\u4E4B\u95F4\u6CA1\u6709\u53EF\u901A\u884C\u7684\u9646\u8DEF\uFF08\u5BBD\u6C34\u9762\u6216\u9661\u5D16\uFF09\uFF0C\u672A\u8FDE\u901A\u3002`);
     if (fort) {
-      if (fort.wall === "ring") {
-        const P2 = offsetRing(resampleRing(fort.poly, 20), 0);
-        let run = null;
-        const flush = () => {
-          if (run && run.length >= 4) {
-            let nd = g.locate(run[0], run[1], 3);
-            for (let i = 2; i < run.length; i += 2) {
-              if (!site.segDry(run[i - 2], run[i - 1], run[i], run[i + 1], p.wArterial * 0.7, 3)) {
-                nd = g.locate(run[i], run[i + 1], 3);
-                continue;
-              }
-              nd = g.addSegment(nd, run[i], run[i + 1], p.wArterial * 1.4, 0, false, 3);
-            }
-          }
-          run = null;
-        };
-        for (let i = 0; i <= P2.length / 2; i++) {
-          const k = i % (P2.length / 2), x = P2[k * 2], y = P2[k * 2 + 1];
-          if (!site.wet(x, y, p.wArterial)) {
-            if (!run) run = [];
-            run.push(x, y);
-          } else flush();
+      if (fort.passPlan) planPassStreets(fort.passPlan, site, p, g);
+      else if (fort.frame && (CP.plan === "axial" || CP.plan === "grid")) drawPlannedDistricts = plannedStreets({ p, CP, site, input, bridges }, fort, g);
+      else if (fort.frame) {
+        for (const fg of fort.gates) {
+          if (!site.segDry(fg.x, fg.y, M[0], M[1], p.wArterial / 2 + 1, 3)) continue;
+          const nd = g.locate(fg.x, fg.y, 3);
+          g.addSegment(nd, M[0], M[1], p.wArterial, 0, false, 3);
         }
-        flush();
-      } else {
-        if (fort.passPlan) planPassStreets(fort.passPlan, site, p, g);
-        else if (fort.frame && (CP.plan === "axial" || CP.plan === "grid")) plannedStreets({ p, CP, site, input, bridges }, fort, g);
-        else if (fort.frame) {
-          for (const fg of fort.gates) {
-            if (!site.segDry(fg.x, fg.y, M[0], M[1], p.wArterial / 2 + 1, 3)) continue;
-            const nd = g.locate(fg.x, fg.y, 3);
-            g.addSegment(nd, M[0], M[1], p.wArterial, 0, false, 3);
-          }
-        } else if (!fort.stronghold) wallRingRoad({ p, CP, site }, fort, g);
-        finishFort({ CP, site, p }, fort, g);
-        if (fort.wall !== "open") {
-          let portZone = null;
-          if (fort.frame && fort.wall !== "open" && fort.gates.length && CP.kind !== "pass" && CP.kind !== "fort" && (CP.portCity || input.city.type === "river-city" || axes.terrain === "estuary")) {
-            let bg = null;
-            for (const gt of fort.gates) {
-              const ol = Math.hypot(gt.ox, gt.oy) || 1;
-              for (let d = 30; d < 760; d += 6) if (site.wet(gt.x + gt.ox / ol * d, gt.y + gt.oy / ol * d, 0)) {
-                if (d >= 70 && (!bg || d < bg.d)) bg = { d, gt, ox: gt.ox / ol, oy: gt.oy / ol };
-                break;
-              }
+      } else if (!fort.stronghold) wallRingRoad({ p, CP, site }, fort, g);
+      finishFort({ CP, site, p }, fort, g);
+      if (fort.wall !== "open") {
+        let portZone = null;
+        if (fort.frame && fort.wall !== "open" && fort.gates.length && CP.kind !== "pass" && CP.kind !== "fort" && (CP.portCity || input.city.type === "river-city" || axes.terrain === "estuary")) {
+          let bg = null;
+          for (const gt of fort.gates) {
+            const ol = Math.hypot(gt.ox, gt.oy) || 1;
+            for (let d = 30; d < 760; d += 6) if (site.wet(gt.x + gt.ox / ol * d, gt.y + gt.oy / ol * d, 0)) {
+              if (d >= 70 && (!bg || d < bg.d)) bg = { d, gt, ox: gt.ox / ol, oy: gt.oy / ol };
+              break;
             }
-            if (bg) {
-              const Lq = Math.min(1e3, 140 + Math.sqrt(input.city.population) * 2.3), w1 = Lq / 2 + 50, w0 = Math.min(w1, 110 + Math.sqrt(input.city.population) * 0.25), clear = fort.moats.length ? 52 : 34;
-              portZone = new Uint8Array(N);
-              let cnt2 = 0;
-              for (let k = 0; k < N; k++) {
-                const x = site.X(k % n), y = site.Y(k / n | 0), px = x - bg.gt.x, py = y - bg.gt.y, t2 = px * bg.ox + py * bg.oy, b = Math.abs(-px * bg.oy + py * bg.ox);
-                if (t2 < 12 || t2 > bg.d + 60 || b > w1) continue;
-                const wd = site.fine ? site.fbil(site.fine.wd, x, y) : site.shoreD[k];
-                if (b > w0 + (w1 - w0) * Math.min(1, t2 / bg.d) && wd > 150) continue;
-                if (fort.inside(x, y) || fort.dWall(x, y, 90) < clear || site.wet(x, y, 5) || site.slope[k] > p.maxSlope) continue;
-                portZone[k] = 1;
-                cnt2++;
-              }
-              if (cnt2 * cell * cell < 12e3) portZone = null;
-              else {
-                CP.portGate = bg.gt;
-                CP.portSeeds = [];
-                for (let d = (bg.gt.depart ?? bg.gt.reach) + 12, st = Math.max(44, Math.min(p.blockDepth * 0.95, (bg.d - 80) / 2)); d < bg.d - 26; d += st) CP.portSeeds.push([bg.gt.x + bg.ox * d, bg.gt.y + bg.oy * d, Math.atan2(bg.oy, bg.ox)]);
-                {
-                  const nd = g.locate(bg.gt.exitX, bg.gt.exitY, 3);
-                  let dd = bg.d - 16;
-                  while (dd > 40 && !site.segDry(g.x[nd], g.y[nd], bg.gt.x + bg.ox * dd, bg.gt.y + bg.oy * dd, p.wArterial / 2 + 1, 3)) dd -= 12;
-                  if (dd > (bg.gt.depart ?? bg.gt.reach) + 8) {
-                    CP.portLanding = g.addSegment(nd, bg.gt.x + bg.ox * dd, bg.gt.y + bg.oy * dd, p.wArterial, 0, false, 3);
-                    g.nodeKeep[CP.portLanding] = 3;
-                  }
+          }
+          if (bg) {
+            const Lq = Math.min(1e3, 140 + Math.sqrt(input.city.population) * 2.3), w1 = Lq / 2 + 50, w0 = Math.min(w1, 110 + Math.sqrt(input.city.population) * 0.25), clear = fort.moats.length ? 52 : 34;
+            portZone = new Uint8Array(N);
+            let cnt2 = 0;
+            for (let k = 0; k < N; k++) {
+              const x = site.X(k % n), y = site.Y(k / n | 0), px = x - bg.gt.x, py = y - bg.gt.y, t2 = px * bg.ox + py * bg.oy, b = Math.abs(-px * bg.oy + py * bg.ox);
+              if (t2 < 12 || t2 > bg.d + 60 || b > w1) continue;
+              const wd = site.fine ? site.fbil(site.fine.wd, x, y) : site.shoreD[k];
+              if (b > w0 + (w1 - w0) * Math.min(1, t2 / bg.d) && wd > 150) continue;
+              if (fort.inside(x, y) || fort.dWall(x, y, 90) < clear || site.wet(x, y, 5) || site.slope[k] > p.maxSlope) continue;
+              portZone[k] = 1;
+              cnt2++;
+            }
+            if (cnt2 * cell * cell < 12e3) portZone = null;
+            else {
+              CP.portGate = bg.gt;
+              CP.portSeeds = [];
+              for (let d = (bg.gt.depart ?? bg.gt.reach) + 12, st = Math.max(44, Math.min(p.blockDepth * 0.95, (bg.d - 80) / 2)); d < bg.d - 26; d += st) CP.portSeeds.push([bg.gt.x + bg.ox * d, bg.gt.y + bg.oy * d, Math.atan2(bg.oy, bg.ox)]);
+              {
+                const nd = g.locate(bg.gt.exitX, bg.gt.exitY, 3);
+                let dd = bg.d - 16;
+                while (dd > 40 && !site.segDry(g.x[nd], g.y[nd], bg.gt.x + bg.ox * dd, bg.gt.y + bg.oy * dd, p.wArterial / 2 + 1, 3)) dd -= 12;
+                if (dd > (bg.gt.depart ?? bg.gt.reach) + 8) {
+                  CP.portLanding = g.addSegment(nd, bg.gt.x + bg.ox * dd, bg.gt.y + bg.oy * dd, p.wArterial, 0, false, 3);
+                  g.nodeKeep[CP.portLanding] = 3;
                 }
               }
             }
           }
-          const F = fort.frame;
-          const spareArea = CP.suburb !== "none" ? F?.outerArea || 0 : 0;
-          const depth = Math.min(p.blockDepth * 4, Math.sqrt(spareArea / Math.max(1, fort.gates.length)) * 0.45);
-          const reach = Math.min(builtR * 0.85, depth * 4);
-          for (let k = 0; k < N; k++) {
-            const x = site.X(k % n), y = site.Y(k / n | 0);
-            if (fort.inside(x, y)) continue;
-            let occupied = !!portZone?.[k] || !!bridgeLand?.[k];
-            if (!occupied && urbanRaw[k] && depth > p.blockDepth && fort.gates.some((gt) => {
-              const dx = x - gt.x, dy = y - gt.y, outward = dx * gt.ox + dy * gt.oy;
-              return outward > gt.depart && Math.hypot(dx, dy) < reach;
-            })) occupied = !!nearestArterialAngle(g, x, y, depth);
-            urban[k] = occupied ? 1 : 0;
-          }
-          const ub = blur(urban, n);
-          for (let k = 0; k < N; k++) urban[k] = fort.inside(site.X(k % n), site.Y(k / n | 0)) ? Math.max(0.95, ub[k]) : portZone && portZone[k] ? Math.max(0.9, ub[k]) : ub[k];
         }
+        const F = fort.frame;
+        const spareArea = CP.suburb !== "none" ? F?.outerArea || 0 : 0;
+        const depth = Math.min(p.blockDepth * 4, Math.sqrt(spareArea / Math.max(1, fort.gates.length)) * 0.45);
+        const reach = Math.min(builtR * 0.85, depth * 4);
+        for (let k = 0; k < N; k++) {
+          const x = site.X(k % n), y = site.Y(k / n | 0);
+          if (fort.inside(x, y)) continue;
+          let occupied = !!portZone?.[k] || !!bridgeLand?.[k];
+          if (!occupied && urbanRaw[k] && depth > p.blockDepth && fort.gates.some((gt) => {
+            const dx = x - gt.x, dy = y - gt.y, outward = dx * gt.ox + dy * gt.oy;
+            return outward > gt.depart && Math.hypot(dx, dy) < reach;
+          })) occupied = !!nearestArterialAngle(g, x, y, depth);
+          urban[k] = occupied ? 1 : 0;
+        }
+        const ub = blur(urban, n);
+        for (let k = 0; k < N; k++) urban[k] = fort.inside(site.X(k % n), site.Y(k / n | 0)) ? Math.max(0.95, ub[k]) : portZone && portZone[k] ? Math.max(0.9, ub[k]) : ub[k];
       }
       if (g.degree(marketNode) === 0) {
-        const near = g.locate(M[0], M[1], 12);
-        if (g.degree(near) > 0) marketNode = near;
-        else {
-          let best = -1, bd = Infinity;
-          for (let nd = 0; nd < g.nodeCount; nd++) if (g.degree(nd)) {
-            const d = Math.hypot(g.x[nd] - M[0], g.y[nd] - M[1]);
-            if (d < bd) {
-              bd = d;
-              best = nd;
-            }
-          }
-          if (best >= 0) marketNode = best;
-        }
+        marketNode = liveMarketNode(g, g.locate(M[0], M[1], 12), M[0], M[1]);
         g.nodeKeep[marketNode] = 1;
       }
     }
     const planned = !!(fort && fort.frame && (CP.plan === "axial" || CP.plan === "grid") && !CP.planLight);
     let innerW = null;
-    let estate = null;
-    const clearOfMoat = moatClearance(fort?.moats || []);
+    let estate = null, precincts = [];
+    const moatClear = moatClearance(fort?.moats || []);
+    const clearOfMoat = (ax, ay, bx, by, buf) => moatClear(ax, ay, bx, by, buf) && wonderClear(precincts, ax, ay, bx, by, buf);
+    const reservedClear = (ax, ay, bx, by, buf) => estateClear(estate, ax, ay, bx, by, buf) && wonderClear(precincts, ax, ay, bx, by, buf);
     const fortOK = (x, y, w, waterfront2 = false) => {
-      if (!estateClear(estate, x, y, x, y, w / 2 + 1)) return false;
-      if (!fort || fort.wall === "ring") return true;
+      if (!reservedClear(x, y, x, y, w / 2 + 1)) return false;
+      if (!fort) return true;
       if (fort.wall === "open") return waterfront2 || !(planned && fort.inside(x, y));
       const dw = fort.dWall(x, y, 80), ins = fort.inside(x, y);
       if (fort.passPlan && ins) return false;
@@ -14724,8 +20372,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (planned && ins && !waterfront2) return false;
       return true;
     };
-    const segOK = (ax, ay, bx, by, buf, step) => estateClear(estate, ax, ay, bx, by, buf) && clearOfMoat(ax, ay, bx, by, buf) && site.segDry(ax, ay, bx, by, buf, step) && !(fort && fort.wall !== "ring" && fort.wall !== "open" && fort.crosses(ax, ay, bx, by)) && !(innerW && innerW.crosses(ax, ay, bx, by));
-    const walled = !!(fort && fort.wall !== "ring" && fort.wall !== "open");
+    const segOK = (ax, ay, bx, by, buf, step) => (!site.fine?.ancient?.forest ||
+      Math.max(site.rootAt(ax,ay),site.rootAt((ax+bx)*.5,(ay+by)*.5),site.rootAt(bx,by))<95) && reservedClear(ax, ay, bx, by, buf) && moatClear(ax, ay, bx, by, buf) && site.segDry(ax, ay, bx, by, buf, step) && !(fort && fort.wall !== "open" && fort.crosses(ax, ay, bx, by)) && !(innerW && innerW.crosses(ax, ay, bx, by));
+    const walled = !!(fort && fort.wall !== "open");
     const WF = new Float32Array(N);
     {
       const nzW = noise2(hash32(p.seed, "wealth")), hW = hash32(p.seed, "wealthPole");
@@ -14906,24 +20555,47 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         if (quayLen > 100) notes.push(`\u6EE8\u6CB3\u8857\uFF1A\u6CBF\u6CB3\u5CB8\u4FEE\u4E86 ${(quayLen / 1e3).toFixed(1)} \u516C\u91CC\u7684\u6CB3\u8857\uFF0C\u8857\u5DF7\u987A\u7740\u6CB3\u5CB8\u6392\u5F00\u3002`);
       }
     }
-    estate = reserveCapitalEstate({ CP, input, site, p, M, builtR, urbanAt }, g, fort, innerW);
+    // 滨水街可能早于市集支路生成。先从市集接上最近的可达街段，再预留沿街的奇观用地。
+    if (!g.degree(marketNode) && (!fort || input.city.wonders?.length)) {
+      const x=g.x[marketNode], y=g.y[marketNode];
+      let best=null;
+      for (const e of g.edgesNear(x-builtR,y-builtR,x+builtR,y+builtR)) {
+        if (!g.alive[e] || g.ebridge[e] || g.ecls[e]>1) continue;
+        const a=g.ea[e], b=g.eb[e], t=projSeg(x,y,g.x[a],g.y[a],g.x[b],g.y[b]);
+        const u=g.x[a]+t*(g.x[b]-g.x[a]), v=g.y[a]+t*(g.y[b]-g.y[a]);
+        const d=Math.hypot(u-x,v-y);
+        if (d>builtR || best && d>=best.d || !segOK(x,y,u,v,p.wStreet/2+1,3)) continue;
+        best={e,u,v,d};
+      }
+      if (best) {
+        const join=g.splitEdge(best.e,best.u,best.v);
+        if (best.d<.03) marketNode=join;
+        else g.addSegment(marketNode,g.x[join],g.y[join],p.wStreet,1,false,.03);
+        g.nodeKeep[join]=1;
+      }
+    }
+    precincts = reserveWonderPrecincts({ CP, input, site, p, M, builtR, urbanAt, axisAng, marketNode }, g, fort, innerW, estate);
+    const wonderReplacedSeat = precincts.some(pr => pr.replacedSeat);
+    if (!wonderReplacedSeat && CP.regime !== "nomad") estate = reserveCapitalEstate({ CP, input, site, p, M, builtR, urbanAt, precincts }, g, fort, innerW);
+    const former=reserveOldCapital({input,p,site,M,builtR},g,fort,innerW,estate,precincts);
+    if(former)precincts.push(former);
+    if (precincts.length) g.roadClear = (ax, ay, bx, by, margin) => wonderClear(precincts, ax, ay, bx, by, margin);
+    if (drawPlannedDistricts) drawPlannedDistricts(precincts);
     const estateRouteClear = (pts, margin) => {
-      if (!estate) return true;
-      for (let i = 2; i < pts.length; i += 2) if (!estateClear(estate, pts[i - 2], pts[i - 1], pts[i], pts[i + 1], margin)) return false;
+      if (!estate && !precincts.length) return true;
+      for (let i = 2; i < pts.length; i += 2) if (!reservedClear(pts[i - 2], pts[i - 1], pts[i], pts[i + 1], margin)) return false;
       return true;
     };
     let estateCosts = costA;
-    if (estate) {
+    if (estate || precincts.length) {
       estateCosts = costA.slice();
       const margin = p.wArterial / 2 + 2;
-      const [l, t2, r, b] = estate.bounds;
-      for (let j = 0; j < n; j++) {
-        const y = site.Y(j);
-        if (y < t2 - margin || y > b + margin) continue;
-        for (let i = 0; i < n; i++) {
-          const x = site.X(i);
-          if (x < l - margin || x > r + margin || estateClear(estate, x, y, x, y, margin)) continue;
-          estateCosts[j * n + i] = costStitch[j * n + i] = Infinity;
+      for (const { bounds: [l, t, r, b] } of [...precincts, ...(estate ? [estate] : [])]) {
+        const i0 = Math.max(0, Math.floor((l - margin + half) / cell)), i1 = Math.min(n - 1, Math.ceil((r + margin + half) / cell));
+        const j0 = Math.max(0, Math.floor((t - margin + half) / cell)), j1 = Math.min(n - 1, Math.ceil((b + margin + half) / cell));
+        for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
+          const x = site.X(i), y = site.Y(j);
+          if (!reservedClear(x, y, x, y, margin)) estateCosts[j * n + i] = costStitch[j * n + i] = Infinity;
         }
       }
     }
@@ -14963,6 +20635,10 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
       return bd < 0.75 ? best : want2;
     };
+    if (input.city.population>=100 && !fort && !input.navigation && !["nomad", "primitive"].includes(CP.regime)) {
+      const approach=small ? nearestArterialAngle(g,...M,Math.min(120,builtR*.48)) : null;
+      marketStreets(g, marketNode, approach?.[0] ?? gridAng, p, builtR, site, urbanAt, segOK);
+    }
     const heap = [];
     let seq = 0;
     const hpush = (q) => {
@@ -15001,11 +20677,14 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         RJ.urban++;
         return;
       }
-      hpush({ x, y, n: nn, ang, kind, gen, pri: Math.hypot(x - M[0], y - M[1]) + gen * 35, seq: seq++ });
+      const distance=Math.hypot(x-M[0],y-M[1]);
+      if (small && distance>builtR*(1.22-.54*small) && gen>0 && !bridgeLand?.[site.idx(x,y)]) return;
+      hpush({ x, y, n: nn, ang, kind, gen, pri: distance+gen*(35+small*45),seq:seq++ });
     };
     const L = p.blockLen, D = p.blockDepth, wS = p.wStreet, wL = p.wLane;
     for (let e = 0; e < g.ea.length; e++) {
       if (!g.alive[e] || g.ebridge[e]) continue;
+      if (small && g.ecls[e]>0 && !fort && (hash32(p.seed,"back-street",e)&7)<Math.min(4,Math.round(small*11))) continue;
       const a = g.ea[e], b = g.eb[e], ax = g.x[a], ay = g.y[a], bx = g.x[b], by = g.y[b], len = Math.hypot(bx - ax, by - ay);
       if (len < 1) continue;
       const ang = Math.atan2(by - ay, bx - ax);
@@ -15041,14 +20720,17 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         if (b - a > 1.4) propose(M[0], M[1], marketNode, (a + b) / 2, 0, 0);
       }
     }
-    const maxEdges = Math.min(12e3, Math.round(p.builtArea / (L * D) * 3.2) + 400);
-    const valid = (x, y, w) => Math.abs(x) < edgeS && Math.abs(y) < edgeS && urbanAt(x, y) > 0.32 && site.slopeAt(x, y) < p.maxSlope * 1.35 && !site.wet(x, y, w / 2 + 2) && (!site.fine?.cd || site.fbil(site.fine.cd, x, y) > w / 2 + 2) && fortOK(x, y, w) && !(innerW && innerW.dWall(x, y, 30) < innerW.wW / 2 + w / 2 + 3);
+    const streetBudget=p.builtArea/(L*D);
+    // 无墙集镇有些住户直接依附过境路和背街，无需为每户再围出新街坊。
+    const ribbonShare=!fort && CP.suburb!=="none" ? Math.min(.46, small*1.4, (1-small)*.95) : 0;
+    const maxEdges=Math.min(12e3, Math.round((streetBudget*(3.2-small*.6)+(400*(1-small)**3+42*small)*p.settlementScale)*(1-ribbonShare)));
+    const valid = (x, y, w) => (!site.fine?.ancient?.forest || site.rootAt(x,y)<65) && Math.abs(x) < edgeS && Math.abs(y) < edgeS && urbanAt(x, y) > 0.32 && site.slopeAt(x, y) < p.maxSlope * 1.35 && !site.wet(x, y, w / 2 + 2) && (!site.fine?.cd || site.fbil(site.fine.cd, x, y) > w / 2 + 2) && fortOK(x, y, w) && !(innerW && innerW.dWall(x, y, 30) < innerW.wW / 2 + w / 2 + 3);
     let accepted = 0, rejected = 0;
     const edge0 = g.ea.length;
     while (heap.length && g.ea.length - edge0 < maxEdges) {
       const q = hpop();
       const thru = q.gen <= 3 && (hash32(p.seed, "thru", Math.round(q.x / 40), Math.round(q.y / 40)) & 1023) < 260;
-      const cls = q.gen <= 1 || thru ? 1 : 2, w = cls === 1 ? wS : wL;
+      const cls = q.gen === 0 || small<.3 && (q.gen === 1 || thru) ? 1 : 2, w = cls === 1 ? wS : wL;
       const len = (q.kind === 0 ? D : L) * (1 + (R() - 0.5) * p.jitter * 0.5) * blockScale(q.x, q.y);
       const dx = Math.cos(q.ang), dy = Math.sin(q.ang);
       let s = q.n >= 0 && g.adj[q.n] ? q.n : -1;
@@ -15100,7 +20782,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         g.nmark++;
         g.ng.query(ex - rN, ey - rN, ex + rN, ey + rN, cand, g.nstamp, g.nmark);
         for (const nd of cand) {
-          if (nd === s || !g.degree(nd)) continue;
+          if (nd === s || !g.degree(nd) || g.degree(nd)>=4 || g.adj[nd].some(e=>g.alive[e] && g.ebridge[e] && g.degree(nd)<2)) continue;
           const d = Math.hypot(g.x[nd] - ex, g.y[nd] - ey);
           if (d >= bd) continue;
           const vx = g.x[nd] - sx, vy = g.y[nd] - sy, vl = Math.hypot(vx, vy);
@@ -15122,7 +20804,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           let be = -1, bdist = rE, px = 0, py = 0;
           for (const e of g.edgesNear(ex - rE, ey - rE, ex + rE, ey + rE)) {
             const a = g.ea[e], b = g.eb[e];
-            if (a === s || b === s) continue;
+            if (g.ebridge[e] || a === s || b === s) continue;
             const d = distPtSeg(ex, ey, g.x[a], g.y[a], g.x[b], g.y[b]);
             if (d >= bdist) continue;
             const tq = Math.max(0.02, Math.min(0.98, ((ex - g.x[a]) * (g.x[b] - g.x[a]) + (ey - g.y[a]) * (g.y[b] - g.y[a])) / ((g.x[b] - g.x[a]) ** 2 + (g.y[b] - g.y[a]) ** 2 || 1)));
@@ -15154,7 +20836,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           break;
         }
       }
-      if (!ok || !estateClear(estate, sx, sy, ex, ey, w / 2 + 2) || !clearOfMoat(sx, sy, ex, ey, w / 2 + 2)) {
+      if (!ok || !reservedClear(sx, sy, ex, ey, w / 2 + 2) || !moatClear(sx, sy, ex, ey, w / 2 + 2)) {
         rejected++;
         RJ.sep++;
         continue;
@@ -15377,7 +21059,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       // 断头路补桥：路正对着河道断开时，找对岸最近的路口或街道，修桥接过去；没有桥位的干道就近并入路网
       const pop = input.city.population || 0;
       const spanFor = (cls) => p.maxBridgeSpan * (cls === 0 ? 1 + 0.7 * Math.max(0, Math.min(1, (pop - 2e4) / 12e4)) : 1);
-      const bridgeOK = (ax, ay, bx, by, buf) => bridgeAvoidsOpenWater(site, ax, ay, bx, by) && estateClear(estate, ax, ay, bx, by, buf) && clearOfMoat(ax, ay, bx, by, buf) && !(fort && fort.wall !== "ring" && fort.wall !== "open" && fort.crosses(ax, ay, bx, by)) && !(innerW && innerW.crosses(ax, ay, bx, by));
+      const bridgeOK = (ax, ay, bx, by, buf) => bridgeAvoidsOpenWater(site, ax, ay, bx, by) && reservedClear(ax, ay, bx, by, buf) && moatClear(ax, ay, bx, by, buf) && !(fort && fort.wall !== "open" && fort.crosses(ax, ay, bx, by)) && !(innerW && innerW.crosses(ax, ay, bx, by));
       const lim = half * 0.96;
       const chainDir = (nd) => {
         let cur = nd, prev = -1, len = 0, x = g.x[nd], y = g.y[nd];
@@ -15523,24 +21205,27 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       void merged;
     }
     lap("prune");
-    if (walled && !planned && CP.kind !== "fort" && CP.kind !== "pass") completeWalledDistrict(fort, g, site, p, segOK);
-    if (fort && fort.wall !== "ring" && fort.wall !== "open" && fort.gates.length) {
+    if (small<.55 && walled && !planned && CP.kind !== "fort" && CP.kind !== "pass") completeWalledDistrict(fort, g, site, p, segOK);
+    if (fort && fort.wall !== "open" && fort.gates.length) {
       const moatW0 = fort.moats.length ? fort.moats.reduce((m2, mo) => Math.max(m2, mo.w || 0), 0) : 0;
       const buf = CP.wallW / 2 + (moatW0 ? 14 + moatW0 + 8 : 10);
       const districtFaces = new Uint8Array(g.nodeCount);
       for (const face of g.faces()) {
-        if (face.some((nd) => fort.inside(g.x[nd], g.y[nd]) || fort.dWall(g.x[nd], buf + 1) < buf)) continue;
+        if (face.some((nd) => fort.inside(g.x[nd], g.y[nd]) || fort.dWall(g.x[nd], g.y[nd], buf + 1) < buf)) continue;
         const poly = face.flatMap((nd) => [g.x[nd], g.y[nd]]), a = area(poly);
         if (a < 500 || a > p.blockLen * p.blockDepth * 5) continue;
         const [x, y] = centroidOf(poly);
         if (urbanAt(x, y) < 0.65 || site.wet(x, y, 5) || site.slopeAt(x, y) > p.maxSlope) continue;
         for (const nd of new Set(face)) districtFaces[nd]++;
       }
+      // 城外水岸奇观也是出城路的有效终点，否则清理“无去处”的城门会连带删掉整条接入路。
+      const harborPortals = new Set(precincts.filter(pr => pr.mode === "harbor" && pr.portal)
+        .map(pr => g.nearestNode(...pr.portal, 0.1)));
       const countryNetwork = () => {
         const reached = new Uint8Array(g.nodeCount), stack = [];
         for (let nd = 0; nd < g.nodeCount; nd++) {
           if (!g.degree(nd) || fort.inside(g.x[nd], g.y[nd])) continue;
-          if (!outlets.has(nd) && !(districtFaces[nd] >= 2) && nd !== CP.portLanding) continue;
+          if (!outlets.has(nd) && !(districtFaces[nd] >= 2) && nd !== CP.portLanding && !harborPortals.has(nd)) continue;
           reached[nd] = 1;
           stack.push(nd);
         }
@@ -15704,6 +21389,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (madeG) notes.push(`\u57CE\u95E8\u51FA\u8DEF\uFF1A${madeG} \u5EA7\u57CE\u95E8\u5916\u539F\u672C\u6CA1\u6709\u8DEF\uFF0C\u987A\u5730\u5F62\u4FEE\u4E86\u51FA\u57CE\u8DEF\uFF0C\u63A5\u5230\u6700\u8FD1\u7684\u8DEF\u7F51\u6216\u901A\u5F80\u56FE\u5916\u3002`);
       if (droppedG) notes.push(`${droppedG} \u5EA7\u57CE\u95E8\u95E8\u5916\u4FEE\u4E0D\u51FA\u8DEF\uFF08\u6C34\u9762\u6216\u9661\u5761\uFF09\uFF1A\u4E0D\u5F00\u8FD9\u51E0\u5EA7\u95E8\u3002`);
     }
+    if(input.navigation)weaveQuays(site,input.navigation,g,p,segOK,reservedClear,urbanAt);
     const docks = [], builtBridges = [];
     for (let e = 0; e < g.ea.length; e++) {
       if (!g.alive[e] || !g.ebridge[e]) continue;
@@ -15716,7 +21402,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       for (const d of HB.docks) docks.push(d);
       notes.push(`\u6E2F\u53E3\uFF1A\u6CBF${HB.waterKind === 1 ? "\u6D77" : HB.waterKind === 2 ? "\u6E56" : "\u6CB3"}\u5CB8\u7B51\u7801\u5934\u5CB8\u58C1${HB.lights.length ? "\u3001\u9632\u6CE2\u5824\u4E0E\u706F\u5854" : ""}\uFF0C\u5171 ${HB.docks.filter((d) => d.kind === "pier").length} \u5EA7\u6808\u6865\u3002`);
     } else HB = null;
-    if (!HB && (axes.terrain === "estuary" || axes.terrain === "river" || an.riverW >= 28 && an.riverNear < builtR * 1.5)) {
+    if (!HB && (input.city.ancientPort || axes.terrain === "estuary" || axes.terrain === "river" || an.riverW >= 28 && an.riverNear < builtR * 1.5)) {
       const creekAtLanding = creekWater(site, 3.5);
       const want2 = Math.min(10, 2 + Math.round(Math.sqrt(input.city.population / 4e3)));
       const cands = [];
@@ -15766,14 +21452,14 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const poly = Float32Array.from([rx + nx, ry + ny, ex2 + nx, ey2 + ny, ex2 - nx, ey2 - ny, rx - nx, ry - ny]);
         if (!clearOfBridge(poly, builtBridges)) continue;
         const access = landingAccess(fort, x0, y0, rx, ry);
-        if (!access || fort && fort.wall !== "ring" && fort.wall !== "open" && fort.crosses(rx, ry, ex2, ey2)) continue;
+        if (!access || fort && fort.wall !== "open" && fort.crosses(rx, ry, ex2, ey2)) continue;
         if (!roadTouchesDock(g, poly, p.wArterial + 2)) {
           if (!site.segDry(x0, y0, rx, ry, 1, 2) || g.firstHit(cd.nd, rx, ry) || !estateClear(estate, x0, y0, rx, ry, 3) || innerW && innerW.crosses(x0, y0, rx, ry)) continue;
           const entrance = typeof access === "object" ? g.addSegment(cd.nd, access.x, access.y, 4, 2, false, 0.05) : cd.nd;
           const rn = g.addSegment(entrance, rx, ry, 4, 2, false, 0.3);
           g.nodeKeep[rn] = 3;
         }
-        if (typeof access === "object") installLandingGate(fort, access);
+        if (typeof access === "object") installSideGate(fort, access);
         docks.push({ poly, kind: p.quayKind + (onRiver ? "-river" : "") });
         roots.push([rx, ry]);
       }
@@ -15781,6 +21467,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     lap("docks");
     organizeCreekCrossings(g, site, p.maxBridgeSpan, (a, b, w) => segOK(...a, ...b, w / 2 + 1, 3));
+    // 接港、撤门与溪桥调整会切断短引道。街坊只能沿可从集市抵达的道路生成。
+    const linked = connectedNodes(g, liveMarketNode(g,marketNode,M[0],M[1]));
+    for (let e=0; e<g.ea.length; e++) if (g.alive[e] && !linked.has(g.ea[e])) g.removeEdge(e);
     const blocks = [];
     let degenerate = 0, rural = 0;
     {
@@ -15835,8 +21524,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           const [pcx, pcy] = centroidOf(poly), F2 = fort.frame, du = (pcx - F2.cx) * F2.ux + (pcy - F2.cy) * F2.uy, dv = (pcx - F2.cx) * -F2.uy + (pcy - F2.cy) * F2.ux, pl = fort.palace;
           palaceFace = du > pl.u0 && du < pl.u1 && dv > pl.v0 && dv < pl.v1;
         }
-        if (!palaceFace && (su / st < 0.5 || A > typical * 14)) {
-          if (globalThis.DBGF) DBGF.push({ poly, A, why: su / st < 0.5 ? "rural" : "big", info: [su, st] });
+        const minCover = .5 - (A < typical * 2.2 ? .18 * p.smallScale : 0);
+        if (!palaceFace && (su / st < minCover || A > typical * 14)) {
+          if (globalThis.DBGF) DBGF.push({ poly, A, why: su / st < minCover ? "rural" : "big", info: [su, st] });
           rural++;
           continue;
         }
@@ -15859,8 +21549,10 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           degenerate++;
           continue;
         }
-        if (estate && bb[0] < estate.bounds[2] && bb[2] > estate.bounds[0] && bb[1] < estate.bounds[3] && bb[3] > estate.bounds[1] && polysOverlap(inner, estate.ring)) continue;
+        if (precincts.length && precinctOverlap(precincts, inner) ||
+            estate && bb[0] < estate.bounds[2] && bb[2] > estate.bounds[0] && bb[1] < estate.bounds[3] && bb[3] > estate.bounds[1] && polysOverlap(inner, estate.ring)) continue;
         if (outerDefenses.some(([ax, ay, bx, by, width]) => bb[0] <= Math.max(ax, bx) + width && bb[2] >= Math.min(ax, bx) - width && bb[1] <= Math.max(ay, by) + width && bb[3] >= Math.min(ay, by) - width && distPolySeg(inner, ax, ay, bx, by) < width)) continue;
+        if(site.fine?.ancient?.forest && !site.rootFree(inner))continue;
         const edgeCls = Uint8Array.from(ins.edges.map((e) => cl[e]));
         const [cx, cy] = centroidOf(inner), dm = Math.hypot(cx - M[0], cy - M[1]);
         const d0 = Math.max(0.15, Math.min(1, 1.15 - Math.pow(dm / (builtR * 1.05), 1.4) * p.densityFalloff * 0.8 - site.slopeAt(cx, cy) * (axes.terrain === "valley" ? 2.5 : 1)));
@@ -15902,10 +21594,11 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         if (docks.some((d) => d.kind !== "mole" && Math.hypot(d.poly[0] - cx, d.poly[1] - cy) < (d.kind === "quay" ? 70 : 130))) b.kind = BLOCK_KIND.harbor;
       }
     }
-    const coreCtx = { CP, p, M, site, input, R, builtR, extraFort: null, inner: innerW, estate };
+    const coreCtx = { CP, p, M, site, input, R, builtR, extraFort: null, inner: innerW, estate, wonderReplacedSeat };
     const coreLabels = coreBlocks(coreCtx, fort, blocks, g);
+    if(fort?.passPlan || fort?.stronghold)fortCourts(coreCtx,fort,blocks,g,coreLabels);
     buildCapitalEstate(coreCtx, fort, blocks, estate);
-    for (const t2 of institutions(coreCtx, fort, blocks)) coreLabels.push(t2);
+    if(!fort?.passPlan?.compact)for (const t2 of institutions(coreCtx, fort, blocks)) coreLabels.push(t2);
     {
       const posh = /* @__PURE__ */ new Set(["palace", "yamen", "castle", "cathedral", "residenz", "saray", "temple", "jami", "townhall"]);
       const anchors = blocks.filter((b) => b.role && posh.has(b.role)).map((b) => centroidOf(b.poly));
@@ -15919,7 +21612,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         b.density = Math.max(0.12, b.density - 0.12 * k);
       }
     }
-    const fortOut = fort && fort.wall !== "ring" && fort.wall !== "open" ? fort : fort && fort.walls && fort.walls.length ? fort : coreCtx.extraFort;
+    const fortOut = fort && fort.wall !== "open" ? fort : fort && fort.walls && fort.walls.length ? fort : coreCtx.extraFort;
     lap("blocks");
     const roadIdx = { segs: [] };
     for (let e = 0; e < g.ea.length; e++) if (g.alive[e]) roadIdx.segs.push(e);
@@ -15932,8 +21625,11 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return false;
     };
     {
-      const nr = ribbonSuburbs({ site, p, input, g, blocks, fort: walled ? fort : null, CP, docks, edgeS, cell, quays: HB && HB.quays ? HB.quays : [] });
-      if (nr) notes.push(`\u5173\u53A2\uFF1A\u57CE\u95E8\u5916\u6CBF\u51FA\u57CE\u8DEF\u4E24\u4FA7\u6392\u5F00 ${nr} \u6BB5\u4E34\u8857\u623F\u5C4B\uFF0C\u79BB\u57CE\u8D8A\u8FDC\u8D8A\u758F\u3002`);
+      marketNode = liveMarketNode(g,marketNode,M[0],M[1]);
+      const nr = ribbonSuburbs({ site, p, input, g, blocks, M, builtR, marketNode, fort: walled ? fort : null, CP, docks, edgeS, cell, quays: HB && HB.quays ? HB.quays : [] });
+      if (nr && CP.regime === "nomad") notes.push("沿主要来路分布着成片的毡帐，帐外留出牧草地。");
+      else if (nr && !walled) notes.push(`沿主要来路加建 ${nr} 段临街宅地，屋后留出菜园和田地。`);
+      else if (nr) notes.push(`\u5173\u53A2\uFF1A\u57CE\u95E8\u5916\u6CBF\u51FA\u57CE\u8DEF\u4E24\u4FA7\u6392\u5F00 ${nr} \u6BB5\u4E34\u8857\u623F\u5C4B\uFF0C\u79BB\u57CE\u8D8A\u8FDC\u8D8A\u758F\u3002`);
     }
     const gateApproaches = [];
     for (const gt of fixedFortApproach ? fort.gates : []) {
@@ -15977,7 +21673,16 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       g.nodeKeep[end] = 2;
       if (g.nodeKeep[node2] === 2 && g.degree(node2) > 1) g.nodeKeep[node2] = 1;
     }
-    const RU = countryside({ site, p, input, g, blocks, M, builtR, docks, fort, trackClear });
+    if (precincts.length) {
+      let count = 0;
+      for (const block of blocks) if (!precinctOverlap(precincts, block.poly)) {
+        block.id = count;
+        blocks[count++] = block;
+      }
+      blocks.length = count;
+    }
+    if(input.navigation)buildCanalFrontages(site,input.navigation,blocks,nearRoad,precincts,fortOut,wealthAt,urbanAt);
+    const RU = countryside({ site, p, input, g, blocks, M, builtR, docks, fort, trackClear, precincts });
     for (const t2 of RU.notes) notes.push(t2);
     const hedges = RU.hedges, trees = RU.trees, wet = RU.wet;
     for (const track of RU.farmTracks) {
@@ -16025,19 +21730,26 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const contours = contourLines(site);
     const water3 = site.fine ? waterRingsFine(site) : waterRings(site);
     lap("terrain");
-    straightenMoatCrossings(g, fortOut?.moats || [], fort);
+    straightenMoatCrossings(g, fortOut?.moats || [], fort, site);
     spanWaterCrossings(g, input.hydro?.creeks || [], fortOut?.moats || []);
-    trimUnlandedBridgeEnds(g);
+    trimDeadEnds(g);
     const labels = [...coreLabels];
+    if (innerW && fort) finishInner(coreCtx, fort, innerW, g, labels);
     assembleInstitutions({ site, graph: g, params: p, skeleton: { fort: fortOut, water: water3 } }, blocks, labels, input);
-    const shoreWidths = shoreApproachWidths(g, shoreBends);
-    const gateWidths = gateApproachWidths(g, fort);
-    measureGatePassages(g, fortOut, gateWidths);
+    if (fort?.passPlan) for (const b of blocks) {
+      if (b.assembly && !b.fortCourt) b.assembly.roofs = self.TownFortCourts.splitBays(b.assembly.roofs, subRect);
+    }
+    const marketRoads=marketFrontages(g,liveMarketNode(g,marketNode,M[0],M[1]),blocks,site,fortOut,CP,input.city.population,labels);
+    if (fort && fort.wall !== "open") connectWallStreets(fort, g);
+    const roadWidths = gateApproachWidths(g, fort, shoreBends);
+    measureGatePassages(g, fortOut, roadWidths);
+    if (fortOut) fitWallFrontage(fortOut, g, roadWidths, site, blocks);
     const roads = [];
     for (let e = 0; e < g.ea.length; e++) if (g.alive[e]) {
-      const widths = gateWidths.get(e) || shoreWidths.get(e);
+      const widths = roadWidths.get(e);
       const w = widths ? (widths[0] + widths[1]) / 2 : g.ew[e];
       const road = { pts: Float32Array.from([g.x[g.ea[e]], g.y[g.ea[e]], g.x[g.eb[e]], g.y[g.eb[e]]]), w, cls: g.ecls[e], bridge: g.ebridge[e] };
+      if(marketRoads.has(e)) road.marketStreet=true;
       if (widths && !road.bridge) road.widths = widths;
       if (road.bridge) {
         road.approachElevation = [site.groundAt(road.pts[0], road.pts[1]), site.groundAt(road.pts[2], road.pts[3])];
@@ -16052,7 +21764,6 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     const cityName = input.city.name + (CP.kind === "pass" && !/\u5173$/.test(input.city.name) ? "\u5173" : CP.kind === "fort" && !/(\u5821|\u5BE8|\u57CE)$/.test(input.city.name) ? "\u5821" : "");
     void cityName;
-    if (innerW && fort) finishInner(coreCtx, fort, innerW, g, labels);
     if (HB) labels.push({ text: input.city.name.slice(0, 2) + (HB.waterKind === 1 ? "\u6E2F" : HB.waterKind === 2 ? "\u6E56\u6E2F" : "\u6CB3\u6E2F"), x: HB.label[0], y: HB.label[1], kind: "harbor" });
     else if (docks.length) {
       const ferry = ferryLanding(site, docks, builtBridges), dock = docks[Math.max(0, ferry)];
@@ -16072,6 +21783,20 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const nm = input.names.rivers.slice().sort((a, b) => Math.hypot(a.x, a.y) - Math.hypot(b.x, b.y))[0];
       if (bi >= 0 && nm) labels.push({ text: nm.name, x: rv[bi], y: rv[bi + 1], kind: "river" });
     }
+    const aqueduct=form==="city-aqueduct"?planUrbanAqueduct(site,blocks,roads,RU.fields,M,builtR,fortOut,g,p):null;
+    if(aqueduct){ labels.push({text:aqueduct.lift>1?"扬水渠首":"泉源集水池",x:aqueduct.src[0],y:aqueduct.src[1],kind:"civic"},{text:"城内分水池",x:aqueduct.tank[0],y:aqueduct.tank[1],kind:"landmark",municipal:true},...aqueduct.facilities.map(f=>({text:f.title,x:f.point[0],y:f.point[1],kind:"landmark",municipal:true}))); }
+    const station=planRailStation(input.city.station,site,blocks,roads,M,builtR,fortOut,precincts,trees);
+    if(station)labels.unshift({x:station.x,y:station.y,kind:"landmark",text:station.name,municipal:true,signature:true});
+    if (former) former.years = input.city.formerCapital.years;
+    placeOldCapital(former,blocks,labels,notes);
+    if(input.city.deep) planDeepCourts(input.city,site,blocks,M,builtR,labels,roads);
+    else if (fortEnv && (CP.kind === "fort" || CP.kind === "pass")) {
+      if (input.city.fort.status === "active" || input.city.fort.status === "ward")
+        self.TownFortCourts.adapt(blocks,fortEnv,labels,ROOF,subRect);
+    } else planCityLandmarks(input.city,site,blocks,M,builtR,labels,roads,fortOut);
+    const fitsTree=(poly,x,y,r)=>pointInPoly(x,y,poly)&&rimDistance([x,y],poly)>=r;
+    for (const b of blocks) if (b.courtFrame) b.civicAssembly=self.TownCivicPrefabs.assemble(b,fitsTree,axes.culture,p.architectureSeed);
+    addRootWalks(site,roads);
     const streetNames = townNames({ g, labels, input, p, fort: walled ? fort : null, urbanAt, blocks, CP, daughterCity });
     const cnt = (k) => blocks.filter((b) => b.kind === k).length;
     const stats = {
@@ -16103,10 +21828,33 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       windowHalf: half
     };
     const key = `${TOWN_ALGO}|${input.key.worldKey}|${input.key.cityIndex}|${axes.culture}-${axes.material}-${axes.terrain}-${CP.kind}-${CP.plan}|${variant}|${input.city.lib && input.city.lib.plan ? JSON.stringify(input.city.lib.plan) : ""}`;
+    if (input.spring) {
+      const {x,y,r,name}=input.spring;
+      labels.unshift({kind:"river",text:name+"泉",x,y});
+      const rand=rng(hash32(p.seed,"oasis-grove"));
+      for(let i=0;i<1100;i++) {
+        const tx=x+(rand()-.5)*r*5.5, ty=y+(rand()-.5)*r*5.5;
+        const dry=site.fbil(site.fine.wd,tx,ty);
+        if(dry<7||dry>72||rand()>1-dry/98)continue;
+        if(blocks.some(b=>tx>=b.bbox[0]-4 && tx<=b.bbox[2]+4 && ty>=b.bbox[1]-4 && ty<=b.bbox[3]+4))continue;
+        if(roads.some(l=>distPtSeg(tx,ty,...l.pts)<l.w/2+5))continue;
+        trees.push(tx,ty,3.8+rand()*3.5);
+      }
+    }
     plantPalacePark(site, fortOut, blocks, trees, p.seed);
     const waterClear = channelClearance(input.hydro?.creeks || [], fortOut?.moats || []);
+    const pastures = CP.regime === "nomad" && !input.city.heritage && !input.city.deep ?
+      campPastures(site, M, builtR, RU.cover, p.seed, blocks, nearRoad, waterClear, precincts) : null;
+    if (pastures?.length) {
+      const field = pastures[0];
+      labels.push({kind:"landmark", text:"牧马场", x:field.x, y:field.y - field.r});
+      const pens = pastures.filter(f => !f.open).length;
+      notes.push("营地附近有 " + pens + " 处牧马场。" + (pastures.length > pens ? "更远的草地上还有散放的马群。" : ""));
+    }
     let treeEnd = 0;
-    for (let i = 0; i < trees.length; i += 3) if (supportsTrees(site, trees[i], trees[i + 1]) && waterClear(trees[i], trees[i + 1], trees[i + 2])) {
+    for (let i = 0; i < trees.length; i += 3) if (supportsTrees(site, trees[i], trees[i + 1]) && waterClear(trees[i], trees[i + 1], trees[i + 2]) &&
+      !pastures?.some(f => Math.abs(trees[i] - f.x) < f.r + trees[i + 2] && Math.hypot(trees[i] - f.x, trees[i + 1] - f.y) < f.r + trees[i + 2]) &&
+      wonderClear(precincts, trees[i], trees[i + 1], trees[i], trees[i + 1], trees[i + 2])) {
       trees[treeEnd++] = trees[i];
       trees[treeEnd++] = trees[i + 1];
       trees[treeEnd++] = trees[i + 2];
@@ -16124,6 +21872,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       landscape: { ...site.landscape, canopy: canopyForm(site.landscape, input.climate.tempC) },
       autoAxes: { ...auto.axes, kind: CPauto.kind, plan: CPauto.plan },
       center: [M[0], M[1]],
+      ...(pastures && {pastures}),
+      wonderPrecincts: precincts.filter(pr=>pr.mode!=="heritage").map(({ street, bounds, ...pr }) => pr),
+      sitePlan: { kind: "city", cx: M[0], cy: M[1], heading: gridAng, portal: null, front: null, roadPolicy: "city", radius: builtR },
       city: { kind: CP.kind, plan: CP.plan, wall: CP.wall, moat: CP.moat, core: CP.core, suburb: CP.suburb, cross: CP.cross, daughterCity, regime: CP.regime || null, palisade: !!CP.palisade && CP.wall !== "none" },
       fort: fortOut ? { wall: fortOut.wall, walls: fortOut.walls, towers: Float32Array.from(fortOut.towers), moats: fortOut.moats, features: fortOut.features, gates: fortOut.wall === "open" ? [] : fortOut.gates.map((gg) => ({ x: gg.x, y: gg.y, ox: gg.ox, oy: gg.oy })), wallW: CP.wallW } : null,
       params: p,
@@ -16141,7 +21892,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       boats: Float32Array.from(HB ? HB.boats : planLandingFleet(site, docks, builtBridges, p.seed)),
       lights: HB ? Float32Array.from(HB.lights) : new Float32Array(0),
       blocks,
-      fields: RU.fields,
+      ...(site.fine?.deep && {deep:deepLandscape(site,blocks,roads,RU.fields,p.seed)}),
+      station, spring:input.spring, navigation:input.navigation, aqueduct, fields: RU.fields,
       furrows: RU.furrows,
       hedges: Float32Array.from(hedges),
       trees: Float32Array.from(trees),
@@ -16158,6 +21910,19 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       timings: T,
       notes
     };
+    if(input.navigation){
+      const fleet=Array.from(skeleton.boats);
+      for(const [index,route] of input.navigation.routes.entries()){
+        const line=new LfLine(Array.from(route.pts)), gap=145+index%4*24;
+        for(let s=gap*(.4+.17*(index%3));s<line.length-30;s+=gap){
+          const [x,y,tx,ty]=line.at(s);
+          if(site.fbil(site.fine.wd,x,y)>-Math.min(5,route.w*.25) || skeleton.bridges.some(b=>distPtSeg(x,y,...b.pts)<17+b.w/2))continue;
+          if(fleet.some((u,k)=>k%6===0&&Math.hypot(x-u,y-fleet[k+1])<23))continue;
+          fleet.push(x,y,Math.atan2(ty,tx),route.w>=18?9+index%4:6+index%3,route.w>=18?2.2:1.45,index%3);
+        }
+      }
+      skeleton.boats=Float32Array.from(fleet);
+    }
     return { site, params: p, graph: g, skeleton, urban, market: M, builtR, fortRaw: fort };
   }
   var FAITH_WORDS = {
@@ -16181,11 +21946,67 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   var FAITH_MAIN = /* @__PURE__ */ new Set(["cathedral", "jami"]);
   var FAITH_MINOR = /* @__PURE__ */ new Set(["church", "masjid", "buddhist", "daoist"]);
   var FAITH_HOUSE = /* @__PURE__ */ new Set(["monastery", "madrasa"]);
+  // 机构类型仍供建筑生成和说明使用。市政设施随城名，分院和工坊取实际相邻街名或本文化词根。
+  function nameInstitutions(city, labels, roads, used, seed, CP) {
+    const {roots=[], suffixes=[]} = city.naming;
+    const town = city.name.trim();
+    const named = new Set();
+    function district(l) {
+      let nearest = "", limit = 220;
+      for (const {stem,pts} of roads) {
+        if (named.has(stem) || stem === town) continue;
+        for (let k = 2; k < pts.length; k += 2) {
+          const d = distPtSeg(l.x,l.y,pts[k-2],pts[k-1],pts[k],pts[k+1]);
+          if (d < limit) { nearest = stem; limit = d; }
+        }
+      }
+      if (nearest) return nearest;
+      const h = hash32(seed, "institution", l.text);
+      for (let i=0; i<roots.length; i++) {
+        let stem = roots[(h+i)%roots.length];
+        if (stem.length===1 && suffixes.length) stem+=suffixes[((h>>>8)+i)%suffixes.length];
+        if (stem && stem!==town && !named.has(stem)) return stem;
+      }
+      return town;
+    }
+    for (const l of labels) {
+      if (l.kind!=="landmark" || l.generic || !l.text) continue;
+      const role=l.role, magic=l.magicKey;
+      const office=role==="townhall" || role==="yamen" || l.text==="政权驻地";
+      const service=l.municipal && (role==="hospital" || role==="academy");
+      const corps=["barracks","arsenal","guild","guildhall","warehouse","hammam"].includes(role);
+      if (!office && !service && !magic && !corps && !l.deepCourt) continue;
+      if (CP.kind==="pass" || CP.kind==="fort") continue;
+      let suffix=l.text;
+      if (role==="yamen" && suffix==="衙署") {
+        suffix = ["early-modern","industrial","contemporary"].includes(city.era) ? "市政厅" : city.capital || city.seat ? "府署" : "县署";
+      }
+      if (suffix==="政权驻地") suffix="议政厅";
+      if (suffix==="地方治所") suffix="治所";
+      if (magic==="college" && suffix!=="魔法学院") suffix=suffix.replace("魔法学院","学院");
+      const local=corps || service && (role==="academy" || suffix==="公共诊所") ||
+        magic==="college" && l.text!=="魔法学院" || magic==="forge" || magic==="alchemy" ||
+        l.deepCourt==="beds" || l.deepCourt==="cistern" || l.deepCourt==="pump";
+      let stem=local?district(l):town;
+      if (used.has(stem+suffix)) stem=district(l);
+      // 保留全称，改名时按新城名重新合并“市立医院”等地名后缀。
+      const overlap=stem===town && /[市镇府县]$/.test(town) && suffix.startsWith(town.at(-1));
+      let title=suffix, text=stem+(overlap ? title.slice(1) : title);
+      for (let n=2;used.has(text);n++) {
+        title="第"+(["","","二","三","四","五","六"][n]||n)+suffix;
+        text=stem+title;
+      }
+      if (stem===town) l.citySuffix=title;
+      else named.add(stem);
+      l.generic=l.text;
+      l.text=text;
+      used.add(text);
+    }
+  }
   function townNames(c) {
     const { g, labels, input, p, fort, urbanAt, CP } = c, N0 = input.city.naming;
     if (!N0) return [];
     const R = rng(hash32(p.seed, "names")), used = new Set(labels.map((l) => l.text));
-    const pick = (arr) => arr && arr.length ? arr[Math.floor(R() * arr.length)] : "";
     const shuffle = (arr) => {
       const a = (arr || []).slice();
       for (let i = a.length - 1; i > 0; i--) {
@@ -16213,7 +22034,6 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
       return "";
     };
-    const short = String(input.city.name).length > 3 ? String(input.city.name).slice(0, 2) : String(input.city.name);
     const F = N0.faith || null, words = F ? FAITH_WORDS[F.lib] || FAITH_TYPE_WORDS[F.type] || FAITH_TYPE_WORDS.polytheist : null;
     const holyRoot = (h) => String(h || "").replace(/(\u4E4B\u57CE|\u57CE|\u5C71|\u8C37|\u6797|\u5C9B|\u82D1|\u5BFA|\u5E99|\u6BBF|\u4E4B\u5C9B)$/, "");
     const saints = F && F.pontiffs && F.pontiffs.length ? shuffle(F.pontiffs) : null, holy = F ? shuffle([F.holy, ...F.holyList || []].filter(Boolean)) : [];
@@ -16228,16 +22048,15 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return root() + (t > 7 ? root() : "") + w;
     });
     for (const l of labels) {
-      if (l.kind !== "landmark" || !l.role || l.seat) continue;
+      if (l.kind !== "landmark" || !l.role || l.seat || l.municipal) continue;
       const r = l.role;
       let nm = "";
       if (F && FAITH_MAIN.has(r)) nm = faithName(0);
       else if (F && FAITH_MINOR.has(r)) nm = faithName(1);
       else if (F && FAITH_HOUSE.has(r)) nm = faithName(2);
-      else if (r === "yamen") nm = uniq(() => short + (CP.kind === "pass" ? "\u5B88\u5907\u7F72" : input.city.capital || input.city.seat ? "\u5E9C\u7F72" : "\u53BF\u7F72"));
       else if (r === "academy") nm = uniq(() => root() + "\u5C71\u4E66\u9662");
       else if (r === "granary") nm = uniq(() => root() + "\u4E30\u4ED3");
-      else if (r === "castle") nm = uniq(() => root() + (p.axes.culture === "mideast" ? "\u536B\u57CE" : "\u5821"));
+      else if (r === "castle") nm = CP.kind === "fort" ? input.city.name : uniq(() => root() + (p.axes.culture === "mideast" ? "\u536B\u57CE" : "\u5821"));
       else if (r === "residenz" || r === "saray") nm = uniq(() => root() + "\u5BAB");
       else if (r === "caravanserai") nm = uniq(() => root() + "\u5BA2\u6808");
       else if (r === "hospital") nm = uniq(() => (saints && F.type === "monotheist" ? "\u5723" + saints[si++ % saints.length] : root()) + "\u6D4E\u8D2B\u9662");
@@ -16247,9 +22066,14 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
     }
     const roadSuffix = /(?:大街|大道|大路|街道|小路|小径|小巷|巷子|胡同|弄堂|[街巷路道径弄坊里通]|\s+(?:street|avenue|road|lane|alley|boulevard))$/i;
-    const stems = shuffle(N0.streets || []).filter((name) => typeof name === "string").map((name) => name.trim().replace(roadSuffix, "").trim()).filter(Boolean);
+    // 深层的廊、巷和栈道都已有全名，邻近院落只取地名。
+    const deep = input.city.deep;
+    const stems = shuffle(N0.streets || []).filter((name) => typeof name === "string").map((name) => deep ? name : name.trim().replace(roadSuffix, "").trim()).filter(Boolean);
     const streets = [...new Set(stems)];
-    if (!streets.length) return [];
+    if (!streets.length) {
+      nameInstitutions(input.city,labels,[],used,p.seed,CP);
+      return [];
+    }
     const inTown = (x, y) => fort ? fort.inside(x, y) || !!(c.daughterCity && pointInPoly(x, y, c.daughterCity.ring)) : urbanAt(x, y) > 0.5;
     const seenE = new Uint8Array(g.ea.length), chains = [];
     const okE = (e) => g.alive[e] && !g.ebridge[e] && g.ecls[e] <= 1 && inTown((g.x[g.ea[e]] + g.x[g.eb[e]]) / 2, (g.y[g.ea[e]] + g.y[g.eb[e]]) / 2);
@@ -16288,13 +22112,15 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     chains.sort((A, B) => A.cls - B.cls || B.L - A.L);
     const want = Math.min(streets.length, Math.round(4 + Math.sqrt(input.city.population) / 18), 36);
-    const out = [];
+    const out = [], namedRoads=[];
     for (const ch of chains) {
       if (out.length >= want) break;
-      const suffix = ch.cls === 0 ? "\u5927\u9053" : "\u8DEF";
+      const suffix = deep ? "" : ch.cls === 0 ? "\u5927\u9053" : "\u8DEF";
       const index = streets.findIndex((stem) => !used.has(stem + suffix));
       if (index < 0) continue;
-      const name = streets.splice(index, 1)[0] + suffix;
+      const entry=streets.splice(index,1)[0], name=entry+suffix;
+      const stem=deep ? N0.roots.find(root => entry.startsWith(root)) : entry;
+      namedRoads.push({stem,pts:ch.pts});
       used.add(name);
       const nL = ch.L > 1100 ? 3 : ch.L > 600 ? 2 : 1;
       for (let k = 0; k < nL; k++) {
@@ -16316,8 +22142,30 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
       out.push({ name, cls: ch.cls, len: Math.round(ch.L) });
     }
-    void pick;
+    nameInstitutions(input.city,labels,namedRoads,used,p.seed,CP);
     return out;
+  }
+  // 接港路和城外道路在主门之后才接通。只沿实际保留的墙段检查路口，
+  // 用道路方向开偏门，水门之间的通航面不参与开门。
+  function connectWallStreets(fort, g) {
+    for (const wall of fort.walls) {
+      if (wall.kind !== "main") continue;
+      const p = wall.pts;
+      for (let i = 2; i < p.length; i += 2) {
+        const ax = p[i-2], ay = p[i-1], bx = p[i], by = p[i+1];
+        for (const e of g.edgesNear(Math.min(ax,bx),Math.min(ay,by),Math.max(ax,bx),Math.max(ay,by))) {
+          if (!g.alive[e]) continue;
+          const u = g.ea[e], v = g.eb[e];
+          const hit = segX(ax,ay,bx,by,g.x[u],g.y[u],g.x[v],g.y[v],0);
+          if (!hit) continue;
+          const x = ax + (bx-ax)*hit[0], y = ay + (by-ay)*hit[0];
+          if (fort.gates.some(q => Math.hypot(q.x-x,q.y-y) < Math.max(8,wall.w))) continue;
+          const dx = g.x[v]-g.x[u], dy = g.y[v]-g.y[u];
+          const len = Math.hypot(dx,dy) * (fort.inside(g.x[v],g.y[v]) ? -1 : 1);
+          installSideGate(fort, {x,y,ox:dx/len,oy:dy/len});
+        }
+      }
+    }
   }
   function measureGatePassages(g, fort, widths) {
     if (!fort) return;
@@ -16351,8 +22199,110 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (widest) gate.passageWidth = widest;
     }
   }
-  function gateApproachWidths(g, fort) {
-    const widths = /* @__PURE__ */ new Map();
+  // 城门跨越转角时，门洞可能同时截到两段墙。沿实测通道切开墙身，保留原墙线供地块判定。
+  function cutGateOpening(wall, gate) {
+    const { x, y, ang, s, passageWidth } = gate, P = wall.pts;
+    const ux = Math.cos(ang), uy = Math.sin(ang);
+    const axes = [[ux, uy, .54 * s], [-uy, ux, passageWidth / 2]];
+    for (let i = 2; i < P.length; i += 2) {
+      const ax = P[i-2], ay = P[i-1], dx = P[i]-ax, dy = P[i+1]-ay;
+      let lo = 0, hi = 1;
+      for (const [u, v, half] of axes) {
+        const d = (ax-x)*u + (ay-y)*v, slope = dx*u + dy*v;
+        if (Math.abs(slope) < 1e-8) {
+          if (Math.abs(d) > half) hi = -1;
+          continue;
+        }
+        const mid = -d / slope, range = half / Math.abs(slope);
+        lo = Math.max(lo, mid-range);
+        hi = Math.min(hi, mid+range);
+      }
+      const width = (hi-lo)*Math.hypot(dx,dy);
+      if (width < .001) continue;
+      const t = (hi+lo)/2;
+      (wall.openings ||= []).push({edge:i/2-1, x:ax+t*dx, y:ay+t*dy, width});
+    }
+  }
+
+  function fitWallFrontage(fort, g, widths, site, blocks) {
+    const gates = fort.features.filter(f => f.kind === "gatehouse" && f.passageWidth > 0 && !f.seatGate && !f.courtGate);
+    const outer = gates.filter(f => !f.innerGate && f.main !== undefined);
+    if (outer.length && !outer.some(f => f.main))
+      outer.reduce((best, gate) => gate.passageWidth > best.passageWidth ? gate : best).main = true;
+    // 小巷和偏门的门楼只需覆盖墙厚与街宽，主门仍按城制建造。
+    for (const gate of outer) if (!gate.main && fort.wallW)
+      gate.s = Math.min(gate.s, Math.max(1.5 * fort.wallW, gate.passageWidth + .8 * fort.wallW));
+    for (const gate of gates) for (const wall of fort.walls) {
+      if (wall.kind === (gate.innerGate ? "inner" : "main")) cutGateOpening(wall, gate);
+    }
+
+    // 城外接路、滨水路和桥头收束以后，按最终街宽再核对两侧的空地。
+    let maxWidth = 0;
+    for (let e=0; e<g.ea.length; e++) if (g.alive[e]) maxWidth = Math.max(maxWidth, g.ew[e]);
+    const clearStreet = (x, y, u, v, space) => {
+      const r = space + maxWidth/2;
+      for (const e of g.edgesNear(Math.min(x,u)-r, Math.min(y,v)-r, Math.max(x,u)+r, Math.max(y,v)+r)) {
+        if (!g.alive[e]) continue;
+        const a = g.ea[e], b = g.eb[e], ends = widths.get(e);
+        const half = (ends ? Math.max(...ends) : g.ew[e])/2;
+        if (distSegSeg(x,y,u,v,g.x[a],g.y[a],g.x[b],g.y[b]) < half + space) return false;
+      }
+      return true;
+    };
+    const courtRoofs = fort.stronghold || fort.passPlan ? blocks.flatMap(b => b.assembly?.roofs || []) : [];
+    const towers = fort.towers;
+    let count = 0;
+    for (let i = 0; i < towers.length; i += 5) {
+      const x = towers[i], y = towers[i+1], size = towers[i+2], square = towers[i+3];
+      const r = size * .62 * (square ? Math.SQRT2 : 1) + .45;
+      if (!clearStreet(x,y,x,y,r) || site.wet(x,y,r)) continue;
+      if (courtRoofs.some(roof => distPolySeg(roof.poly,x,y,x,y) < r)) continue;
+      if (gates.some(f => Math.hypot(x-f.x,y-f.y) < f.passageWidth/2 + f.s*.58 + r)) continue;
+      for (let j=0;j<5;j++) towers[count++] = towers[i+j];
+    }
+    towers.length = count;
+
+    // 瓮城两翼自城墙外沿起，给道路留出净宽。临水或临街无地时只保留门楼。
+    if (!fort.features.some(f => f.kind === "barbican")) return;
+    const dry = moatClearance(fort.moats);
+    fort.features = fort.features.filter(f => {
+      if (f.kind !== "barbican") return true;
+      if (!f.passageWidth) return false;
+      const ux = Math.cos(f.ang), uy = Math.sin(f.ang), gap = f.passageWidth/2 + 2.4;
+      const point = (u,v) => [f.x+ux*(u-f.s/2)-uy*v, f.y+uy*(u-f.s/2)+ux*v];
+      const wing = Math.max(12,gap+5);
+      for (const d of [21,15,10]) {
+        const cheeks = [-1,1].map(side => [...point(0,side*wing), ...point(d,side*wing), ...point(d,side*gap)]);
+        const clear = (x,y,u,v) => site.segDry(x,y,u,v,2.25,2) && dry(x,y,u,v,2.25) &&
+          clearStreet(x,y,u,v,2.25) && !blocks.some(b => distPolySeg(b.poly,x,y,u,v)<2.25);
+        if (cheeks.every(([x,y,a,b,u,v]) => clear(x,y,a,b) && clear(a,b,u,v))) {
+          f.cheeks = cheeks;
+          return true;
+        }
+      }
+      return false;
+    });
+  }
+  function gateApproachWidths(g, fort, bends) {
+    // 随形城门没有预设的引道。在门外直行路段查找大街接乡道的位置，
+    // 共用滨水街的渐窄算法，避开岔路与桥面，不把整条城外道路扩宽。
+    for (const gt of fort?.gates || []) {
+      if (gt.fixed) continue;
+      const ang = gt.passageAngle ?? Math.atan2(gt.oy,gt.ox);
+      const dx = Math.cos(ang), dy = Math.sin(ang);
+      const ahead = n => (g.x[n]-gt.x)*dx + (g.y[n]-gt.y)*dy;
+      for (const e of g.edgesNear(gt.x-80,gt.y-80,gt.x+80,gt.y+80)) {
+        if (!g.alive[e] || g.ebridge[e] || g.ecls[e] !== 0) continue;
+        const a = g.ea[e], b = g.eb[e], node = ahead(a) > ahead(b) ? a : b;
+        const along = ahead(node);
+        if (along < fort.wallW || along > 80 || g.degree(node) !== 2) continue;
+        if (Math.abs((g.x[node]-gt.x)*dy - (g.y[node]-gt.y)*dx) > along*.6) continue;
+        const out = g.adj[node].find(k => k !== e && g.alive[k]);
+        if (out === undefined || g.ebridge[out] || g.ecls[out] !== 0 || ahead(g.other(out,node)) <= along) continue;
+        if (g.ew[e] > g.ew[out]*1.35) bends.set(node,g.ew[out]);
+      }
+    }
+    const widths = shoreApproachWidths(g, bends);
     if (fort?.wall !== "rect") return widths;
     for (const gt of fort.gates) {
       if (!gt.fixed || !(gt.depart > 0)) continue;
@@ -16366,6 +22316,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const mainWidth = (nd, inside) => {
         let best = -Infinity, w = 0;
         for (const e of g.adj[nd]) {
+          if (!g.alive[e]) continue;
           const n = g.other(e, nd), dx = g.x[n] - g.x[nd], dy = g.y[n] - g.y[nd];
           if (onApproach(n) || inside && !fort.inside(g.x[n], g.y[n])) continue;
           const dot = (dx * gt.ox + dy * gt.oy) / (Math.hypot(dx, dy) || 1);
@@ -16413,20 +22364,23 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   }
   function ribbonSuburbs(c) {
     const { site, p, input, g, blocks, fort, CP, docks, edgeS } = c;
-    if (!fort || !fort.gates || !fort.gates.length || CP.suburb === "none") return 0;
+    // 无郊区的微型港也要在码头和主街安置居民。只铺镇心第一排，不延伸到外围。
+    const pierHomes=!fort && input.city.ancientPort && input.city.population<500 && CP.suburb==="none";
+    if ((CP.suburb==="none" && !pierHomes) || (!fort?.gates?.length && !p.smallScale)) return 0;
     const half = site.half, pop = input.city.population, R = rng(hash32(p.seed, "ribbon"));
-    const Lsub = 220 + Math.sqrt(pop) * 2.8;
+    const Lsub = (220 + Math.sqrt(pop) * 2.8)*(1-.48*p.smallScale);
     const bc = Math.max(4, 2 * half / 1500), bn = Math.ceil(2 * half / bc) + 1, built = new Uint8Array(bn * bn);
     for (const b of blocks) rasterPoly(built, bn, bc, half, b.face || b.poly, 1);
     for (let e = 0; e < g.ea.length; e++) if (g.alive[e]) rasterLine(built, bn, bc, half, g.x[g.ea[e]], g.y[g.ea[e]], g.x[g.eb[e]], g.y[g.eb[e]], g.ew[e] / 2 + 1, 1);
     for (const d of docks) rasterPoly(built, bn, bc, half, d.poly, 1);
-    for (const s2 of fort.mask) rasterLine(built, bn, bc, half, s2[0], s2[1], s2[2], s2[3], s2[4] + 4, 1);
+    for (const s2 of fort?.mask || []) rasterLine(built, bn, bc, half, s2[0], s2[1], s2[2], s2[3], s2[4] + 4, 1);
     const hit = (x, y) => {
       const i = Math.round((x + half) / bc), j = Math.round((y + half) / bc);
       return i < 0 || j < 0 || i >= bn || j >= bn || built[j * bn + i] === 1;
     };
-    const moatW = fort.moats.reduce((m2, mo) => Math.max(m2, mo.w || 0), 0);
+    const moatW = (fort?.moats || []).reduce((m2, mo) => Math.max(m2, mo.w || 0), 0);
     const clear0 = CP.wallW / 2 + (moatW ? 14 + moatW + 10 : 14);
+    const nearWall=(x,y)=>fort && (fort.inside(x,y) || fort.dWall(x,y,clear0+2)<clear0);
     let made = 0;
     const strips2 = (line, cls, wMax, kind, fromWall) => {
       const L = lfLength(line);
@@ -16461,7 +22415,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
               const x0 = ax + (bx - ax) * t, y0 = ay + (by - ay) * t;
               for (let d = bend + bc; d <= dep; d += 2) {
                 const x = x0 + nx * (rw + d), y = y0 + ny * (rw + d);
-                if (hit(x, y) || site.wet(x, y, 2) || fort.inside(x, y) || fort.dWall(x, y, clear0 + 2) < clear0) {
+                if (hit(x, y) || site.wet(x, y, 2) || nearWall(x,y)) {
                   free = Math.min(free, d - 3);
                   break;
                 }
@@ -16475,7 +22429,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
             let ok = dep >= 10 && site.polyDry(cand, 3, 6);
             for (let t = 0.08; t <= 0.92 && ok; t += 0.12) for (let w2 = 0.15; w2 <= 1 && ok; w2 += 0.28) {
               const x = ax + (bx - ax) * t + nx * (rw + bend + bc + (dep - bend - bc) * w2), y = ay + (by - ay) * t + ny * (rw + bend + bc + (dep - bend - bc) * w2);
-              if (hit(x, y) || site.slopeAt(x, y) > p.maxSlope * 1.3 || Math.abs(x) > edgeS || Math.abs(y) > edgeS || fort.inside(x, y) || fort.dWall(x, y, clear0 + 2) < clear0) ok = false;
+              if (hit(x, y) || site.slopeAt(x, y) > p.maxSlope * 1.3 || Math.abs(x) > edgeS || Math.abs(y) > edgeS || nearWall(x,y)) ok = false;
             }
             if (ok) {
               const bb = bbox(cand);
@@ -16494,7 +22448,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
                 fe = e2;
               }
             }
-            ec[fe] = Math.max(1, cls[Math.min(cls.length - 1, sIdx * 4 / Math.max(1, L) * cls.length | 0)] || 2);
+            ec[fe] = Math.max(1, cls[Math.min(cls.length - 1, sIdx * 4 / Math.max(1, L) * cls.length | 0)] ?? 2);
             blocks.push({ id: blocks.length, poly: Float32Array.from(pp), edgeCls: Uint8Array.from(ec), kind, density: Math.min(0.85, 0.2 + 0.7 * fall), wealth: 0.22 + 0.1 * R(), bbox: bbox(pp), area: area(pp), face: Float32Array.from(pp), village: true, suburb: true });
             rasterPoly(built, bn, bc, half, pp, 1);
             made++;
@@ -16503,6 +22457,27 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
       }
     };
+    if (!fort) {
+      // 开放集镇沿连通的过境大路逐段生长，宅后直接接田园，无须先围成完整街坊。
+      const connected=connectedNodes(g,c.marketNode);
+      for (const qs of c.quays) strips2(qs.pts,[2],qs.w,BLOCK_KIND.harbor,false);
+      // 先占主街两侧，再在镇心补临街短排宅，外缘小道保持稀疏。
+      const ranges = pierHomes ? [1,.8] : [1.24, .72 + .3*p.smallScale, .48 + .32*p.smallScale];
+      for(let cls=0;cls<ranges.length;cls++) for(let e=0;e<g.ea.length;e++) {
+        const a=g.ea[e], b=g.eb[e];
+        if(!g.alive[e] || g.ecls[e]!==cls || g.ebridge[e] || !connected.has(a)) continue;
+        const ax=g.x[a], ay=g.y[a], dx=g.x[b]-ax, dy=g.y[b]-ay;
+        const len=Math.hypot(dx,dy), range=c.builtR*ranges[cls];
+        if(len<18) continue;
+        const t=projSeg(...c.M,ax,ay,ax+dx,ay+dy);
+        const offset=Math.hypot(ax+t*dx-c.M[0],ay+t*dy-c.M[1]);
+        if(offset>=range) continue;
+        const radius=Math.sqrt(range*range-offset*offset)/len;
+        const lo=Math.max(0,t-radius),hi=Math.min(1,t+radius);
+        if((hi-lo)*len>18) strips2([ax+lo*dx,ay+lo*dy,ax+hi*dx,ay+hi*dy],[cls],g.ew[e],BLOCK_KIND.res,false);
+      }
+      return made;
+    }
     const usedEdge = /* @__PURE__ */ new Set();
     for (const gt of fort.gates) {
       const [start] = gateRoadNodes(g, fort, gt);
@@ -16845,7 +22820,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     }
     if (!isFinite(lo) || hi - lo < 2) return [];
     const steps2 = [1, 2, 5, 10, 20, 25, 50, 100];
-    const iv = steps2.find((v) => (hi - lo) / v <= 28) || 100;
+    const iv = steps2.find((v) => (hi - lo) / v <= (site.fine?.realm?.frost ? 7 : site.fine?.realm ? 13 : 28)) || 100;
     const out = [];
     for (let L = Math.ceil(lo / iv) * iv; L < hi; L += iv) {
       for (const line of marching(site.elev, n, L)) {
@@ -16882,6 +22857,108 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     void chaikinClosed;
     return out;
   }
+  // 从熔沟刻蚀使用的同一个有符号断层场取零线。碎屑沿坡脚聚集，河滩与溪床留白。
+  function basaltDetails(site, fault, seed) {
+    const { nf, cf, dem, realm, wd, cd }=site.fine;
+    const { zone, power, seam }=realm, half=site.half;
+    const veins=[], hot=[], chips=[], ribs=[], rnd=rng(seed), noise=noise2(seed);
+    for (const line of marching(fault,nf,0)) {
+      let ax, ay;
+      for (let i=0;i<line.length;i+=2) {
+        const u=line[i],v=line[i+1],k=Math.round(v)*nf+Math.round(u);
+        if (zone[k]!==2 || power[k]<68 || seam[k]<70 || wd[k]<34 || cd[k]<22) {
+          ax=undefined;
+          continue;
+        }
+        const x=u*cf-half+(rnd()-.5)*2.8, y=v*cf-half+(rnd()-.5)*2.8;
+        if (ax!==undefined) {
+          veins.push(ax,ay,x,y);
+          if (noise(x/42,y/47)+.35*rnd()>-.23) hot.push(ax,ay,x,y);
+          if (rnd()<.095) {
+            const tx=x-ax,ty=y-ay,side=rnd()<.5?-1:1;
+            const r=(7+13*rnd())/Math.max(1,Math.hypot(tx,ty));
+            const mx=x+(.5*tx-side*ty)*r*.45,my=y+(.5*ty+side*tx)*r*.45;
+            ribs.push(x,y,mx,my,mx,my,mx+tx*r*.52,my+ty*r*.52);
+          }
+        }
+        ax=x;ay=y;
+      }
+    }
+    const spacing=Math.max(13,half/154);
+    for(let y=-half+18;y<half-18;y+=spacing) for(let x=-half+18;x<half-18;x+=spacing) {
+      const u=x+(rnd()-.5)*spacing,v=y+(rnd()-.5)*spacing;
+      const i=clamp(Math.round((u+half)/cf),1,nf-2),j=clamp(Math.round((v+half)/cf),1,nf-2),k=j*nf+i;
+      if(zone[k]!==2 || power[k]<69 || wd[k]<16 || cd[k]<12) continue;
+      const dx=dem[k+1]-dem[k-1],dy=dem[k+nf]-dem[k-nf];
+      const fall=Math.hypot(dx,dy)/(2*cf), belt=noise(u/107,v/126)+.5*noise(u/47+16,v/59);
+      if(rnd()>.21+.34*belt+.52*seam[k]/255+fall) continue;
+      const angle=Math.atan2(dx,-dy)+(rnd()-.5)*.92;
+      const r=Math.min(8,1.3+5.2*rnd()**2+fall*8);
+      chips.push(u,v,r,angle);
+      if(rnd()<.47) {
+        const tx=Math.cos(angle),ty=Math.sin(angle), L=3+r;
+        chips.push(u-tx*L+ty*3,v-ty*L-tx*3,r*.41,angle+.35);
+        chips.push(u+tx*L+ty*2,v+ty*L-tx*2,r*.27,angle-.21);
+      }
+    }
+    return {veins:Float32Array.from(veins),hot:Float32Array.from(hot),ribs:Float32Array.from(ribs),chips:Float32Array.from(chips)};
+  }
+  // 由实际地脊、裂谷、冰缝、湿土和坡向决定地表材质。
+  const magicRock = [
+    null, null,
+    [[159,100,70],[63,53,53],[198,78,30]],
+    [[220,238,241],[132,178,201],[52,112,149]],
+    [[165,156,173],[101,92,142],[204,211,251]],
+    [[98,151,106],[47,97,82],[145,182,116]],
+    [[145,128,148],[83,72,105],[37,23,63]],
+    [[135,145,104],[74,97,91],[114,86,128]],
+    [[192,182,159],[123,128,127],[95,99,103]]
+  ];
+  function frostSoil(c,realm,k,sl,noise,grit) {
+    const g=realm.frost, ice=g.ice[k]/255, dust=g.moraine[k]/255;
+    const blue=g.blue[k]/255, crack=realm.seam[k]/255;
+    const rock=lfStep(.29,1.12,sl+.15*noise+.15*grit);
+    const mix=lfStep(0,.58,realm.power[k]/255);
+    const debris=clamp(dust*(.82+.47*grit),0,.98);
+    const grain=grit*(5+9*rock+12*debris)+noise*13;
+    const tone=(cliff,snow,exposed,silt,depth)=>{
+      const base=mixNumber(snow,cliff,rock);
+      const stream=mixNumber(snow,exposed,blue)-depth*crack;
+      return mixNumber(base,mixNumber(stream,silt,debris),ice)+grain;
+    };
+    c[0]=mixNumber(c[0],tone(119,217,97,112,82),mix);
+    c[1]=mixNumber(c[1],tone(128,231,180,117,66),mix);
+    c[2]=mixNumber(c[2],tone(135,236,196,118,45),mix);
+  }
+  function realmSoil(c,realm,k,sl,nv,grain) {
+    const z = realm.zone[k], h = realm.power[k]/255;
+    if (z<2 || !h) return;
+    const cut = realm.seam[k]/255, [high,low,line] = magicRock[z];
+    const dark = clamp(.29+.95*sl-.95*nv+.19*grain+.42*cut,0,1);
+    const crack = z === 2 ? cut**3 * (.46+.19*grain) :
+      z === 4 ? cut**2 : z === 3 ? cut**1.7 : cut;
+    const mix = lfStep(0,.72,h)*.93, grainLight=grain*7+nv*16;
+    for (let q=0;q<3;q++) {
+      const base = mixNumber(high[q],low[q],dark);
+      const edge = line[q];
+      c[q] = mixNumber(c[q],mixNumber(base,edge,crack)+grainLight,mix);
+    }
+  }
+  function realmSea(px,o,realm,k,x,y,half,storm,noise) {
+    const dx=x-(storm?0:realm.eyeX),dy=y-(storm?0:realm.eyeY);
+    const r=Math.hypot(dx,dy)/half, spray=noise(x/49,y/55), chop=noise(x/12,y/13);
+    const h=storm?1:Math.max(realm.power[k]/255,1-lfStep(.01,.41,r));
+    const wind=storm ? noise(x/271+3,y/233-2) : 0;
+    const ring=storm ? Math.sin(28*Math.log1p(2.5*r)+Math.atan2(y,x)*4+1.65*wind+.45*spray)*(.8+.31*wind) : realm.seam[k]/255;
+    const eye=lfStep(storm?.18:.05,storm?.51:.46,r);
+    const foam=lfStep(.48,1.05,ring+.19*spray+.32*chop)*eye*(storm?.8:1);
+    const deep=storm?[76,136,155]:[13,36,65];
+    const surf=[81,151,175], white=[230,248,247];
+    for (let q=0;q<3;q++) {
+      const sea=mixNumber(deep[q],surf[q],eye*(.55+.21*ring+.13*spray));
+      px[o+q]=mixNumber(px[o+q],mixNumber(sea,white[q],foam),h);
+    }
+  }
   function terrainImageFine(site, p, input, cover) {
     const fz = site.fine, nf = fz.nf, W2 = Math.min(nf, 1150), H = W2, px = new Uint8ClampedArray(W2 * H * 4), sh2 = new Uint8ClampedArray(W2 * H * 4), half = site.half, s = 2 * half / W2;
     const cl = input.climate, { low, mid, high, forest, garden: garden4, dry: dry3 } = landscapeArt(site.landscape);
@@ -16891,6 +22968,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const islandSea = site.landscape.archipelago;
     const warmSea = islandSea && cl.tempC > 18;
     const dem = fz.dem, depth = fz.depth;
+    const rift=fz.realm && siteRift(input);
+    const realm=fz.realm, storm=input.city.naturalSite?.proto==="magic-storm";
     const shelfW = Math.max(120, Math.min(420, half * 0.07));
     const seaShallow = warmSea || cl.tempC > 20 ? [152, 196, 188] : cl.tempC < 4 ? [150, 176, 182] : [146, 186, 184], seaDeep = cl.tempC < 4 ? [86, 118, 142] : [84, 128, 156];
     const lakeShallow = [148, 182, 170], lakeDeep = [90, 134, 156];
@@ -16914,7 +22993,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const x = -half + (i + 0.5) * s, y = -half + (j + 0.5) * s, dp = site.fbil(depth, x, y);
       Eo[j * W2 + i] = dp > 0 ? G(x, y) + dp : G(x, y);
     }
-    const rad = Math.max(1, Math.round(14 / s));
+    const rad = Math.max(1, Math.round((input._siteStyle ? 4 : 14) / s));
     const boxB = (A, r) => {
       const T2 = new Float32Array(A.length);
       for (let j = 0; j < H; j++) {
@@ -16979,6 +23058,18 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           px[o] = 143 - 40 * submergence;
           px[o + 1] = 165 - 16 * submergence;
           px[o + 2] = 144 + 27 * submergence;
+        } else if (fz.spring && site.fbil(fz.spring,x,y)>125) {
+          // 薄水透出浅色矿物，唯有出水口深蓝见底。
+          const drift=nz(x/27,y/21)+.38*nz(x/7,y/8), deep=lfStep(2.8,13,dp);
+          const aqua=lfStep(0,3.4,dp+.36*drift),fall=lfStep(.055,.37,sl);
+          const light=drift*13+fall*39;
+          px[o]=171-106*aqua-37*deep+light;
+          px[o+1]=224-47*aqua-105*deep+light;
+          px[o+2]=209-29*aqua-55*deep+light;
+        } else if (input._siteStyle?.proto==="nat-reef" && wetKind===1) {
+          const pale=1-lfStep(.6,9,dp), shelf=1-lfStep(10,45,dp), fleck=nz(x/24,y/28);
+          const shallow=[100+fleck*7,170+fleck*5,162+fleck*4];
+          for(let j=0;j<3;j++)px[o+j]=mixNumber(mixNumber(seaDeep[j],shallow[j],shelf),[198,210,179][j],pale*.85);
         } else if (islandSea && wetKind === 1) {
           const shoreDistance = Math.min(1, -site.fbil(fz.wd, x, y) / 95);
           const t2 = Math.sqrt(Math.min(1, dp / 9) * Math.max(0, shoreDistance));
@@ -17015,6 +23106,14 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
               }
             }
           }
+        }
+        if (fz.mineral) {
+          const gold=site.fbil(fz.mineral,x,y)/255;
+          px[o]+=gold*48;px[o+1]+=gold*37;px[o+2]-=gold*12;
+        }
+        if (wetKind===1 && (realm || storm)) {
+          const k=Math.round((y+half)/fz.cf)*nf+Math.round((x+half)/fz.cf);
+          if (storm || realm.zone[k]===1) realmSea(px,o,realm,k,x,y,half,storm,nz);
         }
         px[o + 3] = 255;
         continue;
@@ -17084,12 +23183,215 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
         if (tw > 0) c = [c[0] * (1 - tw) + tr, c[1] * (1 - tw) + tg, c[2] * (1 - tw) + tb];
       }
-      if ((e > snowLine || site.landscape.cover === "ice") && sl < 0.9) c = snowC.slice();
-      const sh = 0.79 + 0.38 * shade;
+      if(input.city.naturalSite && (e>snowLine-60 || site.landscape.cover==="ice")){
+        const high=site.landscape.cover==="ice"?1:lfStep(-60,60,e-snowLine);
+        const powder=high*(1-.74*lfStep(.32,1.35,sl));
+        c=c.map((v,i)=>mixNumber(v,snowC[i],powder));
+      }else if ((e > snowLine || site.landscape.cover === "ice") && sl < 0.9) c = snowC.slice();
+      // 专属地理奇观地质垂直带谱着色（火山玄武岩+熔岩口 / 世界高峰冰川雪顶 / 方山与峡谷沉积岩地层）
+      const st = input._siteStyle;
+      if (st) {
+        if (st.proto === "nat-volcano") {
+          const rel = e - st.baseZ, rV = Math.hypot(x, y);
+          const ashMix = smooth01((rel - 65) / 175) * .56;
+          const basalt = [145,133,115], darkLavaRock = [99,91,83];
+          if (ashMix > 0.01) c = c.map((v, q) => v + (basalt[q] - v) * ashMix);
+          const steepLava = smooth01((sl - 0.22) / 0.35) * smooth01((rel - 40) / 150) * .50;
+          if (steepLava > 0.01) c = c.map((v, q) => v + (darkLavaRock[q] - v) * steepLava);
+          // 破火山口内壁炭岩 + 暗黑玄武岩冷却硬壳间蜿蜒炽热熔岩脉（彻底告别生硬正圆黑胶唱片！）
+          const vWarpR = Math.hypot(x + 28 * fbm(nz, x / 95, y / 95, 3), y + 28 * fbm(nz, x / 95 + 5.1, y / 95 - 3.3, 3));
+          if (vWarpR < st.rimR * 1.35) {
+            const inRim = 1 - smooth01((vWarpR - st.craterR * 0.50) / (st.rimR * 0.80));
+            c = c.map((v, q) => v + (darkLavaRock[q] - v) * inRim * 0.88);
+            const lavaPool = 1 - smooth01(vWarpR / (st.craterR * 0.58));
+            if (lavaPool > 0.02) {
+              const crack = Math.max(0, 1 - Math.abs(fbm(nz, x / 38, y / 38, 3)) * 2.6);
+              const glow = Math.min(1, lavaPool * (0.48 + 0.85 * crack));
+              const hot = glow > 0.62 ? [232, 96, 36] : [168, 54, 28];
+              c = c.map((v, q) => v + (hot[q] - v) * glow);
+              shade = Math.max(shade, 0.70 + 0.30 * glow);
+            }
+          }
+        } else if (st.proto === "nat-summit") {
+          const aspect=(gx*.79+gy*.52)/Math.sqrt(.20+sl*sl);
+          const grain=nz(x/9,y/11), drift=nz(x/84,y/91), rel=(e-st.baseZ)/Math.max(160,st.peakZ-st.baseZ);
+          const exposed=lfStep(.27,.92,sl-.36*aspect+.28*drift+.07*grain);
+          const flutes=Math.cos((x*.71-y*.43)/6.5+3*drift+1.8*nz(x/34,y/29));
+          const rock=[123+23*aspect,135+23*aspect,143+19*aspect];
+          const snow=[218+22*aspect,229+18*aspect,233+13*aspect];
+          const turf=1-lfStep(.035,.19,rel+.038*drift);
+          c=snow.map((v,i)=>mixNumber(mixNumber(v,rock[i],exposed),[172,183,175][i],turf*.57)+3*grain+exposed*(6*flutes+7*drift));
+        } else if (st.proto === "nat-glacier") {
+          const cs=Math.cos(st.heading),sn=Math.sin(st.heading),a=cs*x+sn*y,b=cs*y-sn*x;
+          const {ice,margin,main,fissure,moraine,flowBand,head,fall}=glacierSection(a,b,half);
+          const grain=nz(x/8,y/7), drift=nz(a/71,b/59);
+          const aspect=(gx*.77+gy*.48)/Math.sqrt(.22+sl*sl);
+          const scree=lfStep(.17,.70,sl-aspect*.20+.24*drift);
+          const rock=[220-63*scree+10*aspect,228-62*scree+8*aspect,229-60*scree+7*aspect];
+          const dark=clamp((moraine-.05)*(.78+.37*drift+.36*grain),0,.94);
+          const ribbon=(.5+.5*flowBand)*(.51+.49*lfStep(.09,.88,main));
+          const snow=clamp(head*.87+.28*drift+.21*fall,0,1);
+          const iceColor=[156-22*ribbon,201-13*ribbon,205-9*ribbon].map((v,i)=>mixNumber(v,[227,237,235][i],snow)-[81,64,44][i]*fissure);
+          c=rock.map((v,i)=>mixNumber(v,mixNumber(iceColor[i],[103,111,105][i],dark),ice)+4*grain+3*drift);
+        } else if (st.proto === "nat-oasis") {
+          const near = 1-lfStep(7,150+36*nz(x/96,y/110),site.fbil(fz.wd,x,y));
+          c = c.map((v,i)=>mixNumber(v,[93,137,79][i],near*.75));
+        } else if (st.proto === "work-plank-road" || st.proto === "nat-waterfall") {
+          const rockMix = st.proto === "nat-waterfall"
+            ? lfStep(.24,.87,sl) * (.48 + .16*nz(x/84,y/78) + .24*(1-lfStep(20,185,site.fbil(fz.wd,x,y))))
+            : lfStep(.19,.73,sl)*.86;
+          const strata = 3*Math.sin(e*.064 + 2*nz(x/92,y/101));
+          c = c.map((v,i)=>mixNumber(v,[119+strata,113+strata,98+strata][i],rockMix));
+        } else if (st.proto === "nat-mesa" || st.proto === "nat-canyon" || st.proto === "nat-rift") {
+          // 柔和连续沉积岩层理（仅作用于 sl > 0.38 的真正陡峭悬崖，平缓地形保持原版素雅色调，彻底消灭斑马硬条纹！）
+          const band = 0.5 + 0.5 * Math.sin(e * 0.14 + fbm(nz, x / 160, y / 160, 2) * 2.2);
+          const cliffTint = [164 + 14 * band, 128 + 10 * band, 98 + 8 * band];
+          const cliffMix = smooth01((sl-.21)/.65)*(st.proto==="nat-mesa"?.96:site.landscape.cover==="ice"?.24:.52);
+          if (cliffMix > 0.01) c = c.map((v, q) => v + (cliffTint[q] - v) * cliffMix);
+          if (st.proto === "nat-mesa" && e > st.baseZ + 85) {
+            const soil=nz(x/77,y/61)*7+nz(x/29+5,y/42)*3;
+            const scrub=lfStep(.08,.61,nz(x/147,y/116)+.45*nz(x/48,y/44))*(1-lfStep(.08,.33,sl));
+            const capRock=[195+soil-29*scrub,171+soil-5*scrub,135+soil-16*scrub];
+            c = c.map((v, q) => v + (capRock[q] - v) * .82 * lfStep(85,170,e-st.baseZ));
+          }
+        }
+      }
+      if (realm) {
+        const k=Math.round((y+half)/fz.cf)*nf+Math.round((x+half)/fz.cf);
+        if (realm.zone[k]===2) {
+          const ash=nz(x/36+11,y/41-7), block=nz((x+7*ash)/10,(y+8*ash)/8), grit=nz(x/4,y/4);
+          const shelf=lfStep(-.12,.09,block+.38*grit+.46*ash)-.5;
+          realmSoil(c,realm,k,sl,nv+.19*ash,.66*block+.44*grit+.72*shelf);
+          if(input.city.naturalSite?.proto==="magic-ember"){
+            const t=site.fbil(realm.seam,x,y)/255, hot=lfStep(.63,1,t+.13*ash+.09*block)*(.54+.38*ash+.16*grit);
+            const char=lfStep(.24,.73,t)*(1-hot)*.61;
+            c[0]=mixNumber(mixNumber(c[0],65+ash*21,char),239,hot);
+            c[1]=mixNumber(mixNumber(c[1],48+ash*18,char),103,hot);
+            c[2]=mixNumber(mixNumber(c[2],45+ash*13,char),38,hot);
+          }
+        } else if (realm.zone[k]===6 && rift) {
+          realmSoil(c,realm,k,sl,nv,nz(x/14,y/13));
+          const wall=rift(x,y,s);
+          if(wall) {
+            const bank=Math.min(site.fbil(fz.wd,x,y),site.fbil(fz.cd,x,y));
+            const f=wall.mix*lfStep(6,94,bank)*lfStep(0,.52,realm.power[k]/255);
+            const grit=nz(x/2.8,y/2.8)*7*(1-wall.cut);
+            c[0]=mixNumber(c[0],wall.r+grit,f);
+            c[1]=mixNumber(c[1],wall.g+grit,f);
+            c[2]=mixNumber(c[2],wall.b+grit,f);
+            shade=.56+(shade-.56)*(1-.72*f);
+          }
+        } else if (realm.zone[k]===3 && realm.frost) {
+          shade=.56+.76*(shade-.56);
+          frostSoil(c,realm,k,sl,nv,nz(x/7,y/8));
+        } else if (realm.zone[k]===4 && input.city.naturalSite?.proto==="magic-crystal") {
+          // 沿实际出露带刻画风化断口，坡向、石床及已算好的近景晕渲仍来自原地表。
+          const seam=site.fbil(realm.seam,x,y)/255, power=site.fbil(realm.power,x,y)/255;
+          const plate=nz(x/68+nv,y/50), grit=nz(x/6-1.9,y/5+2.3);
+          const drift=4*plate+2*grit;
+          const shear=nz((x+.4*y+drift)/32,(y-.25*x)/14);
+          const split=Math.abs(shear+.25*grit+.16*plate);
+          const face=lfStep(-.12,.17,shear+.13*grit);
+          const crack=1-lfStep(.015,.12,split);
+          const spark=lfStep(.56,.98,seam+.18*grit)*(1-lfStep(.08,.32,split));
+          const shade=15*nv+12*plate+14*grit+11*face-21*crack-23*sl;
+          const tint=lfStep(.04,.81,power)*.86;
+          c[0]=mixNumber(c[0],150-43*seam+shade+56*spark,tint);
+          c[1]=mixNumber(c[1],143-46*seam+shade+59*spark,tint);
+          c[2]=mixNumber(c[2],149-19*seam+shade+75*spark,tint);
+        } else if(realm.zone[k]===7 && input.city.naturalSite?.proto==="magic-miasma"){
+          const cut=site.fbil(realm.seam,x,y)/255, d=nz(x/31,y/23)+.33*nz(x/11,y/14);
+          const flood=lfStep(.52,.68,cut+.21*d),glint=lfStep(.82,.95,cut+.09*d);
+          const light=nv*34+d*11-21*sl;
+          c[0]=mixNumber(145+light,66+light+17*glint,flood);
+          c[1]=mixNumber(149+light,94+light+13*glint,flood);
+          c[2]=mixNumber(98+light,100+light+24*glint,flood);
+        } else realmSoil(c,realm,k,sl,nv,nz(x/14,y/13));
+      }
+      if(fz.spring){
+        const apron=site.fbil(fz.spring,x,y)/255;
+        if(apron>0){
+          const dist=site.fbil(fz.wd,x,y), rust=nz(x/33,y/27),grain=nz(x/6,y/6);
+          const chalk=1-lfStep(3,12,dist+3*rust+2*grain);
+          const vein=bell((dist-15-5*rust)/4),scree=lfStep(.08,.36,sl);
+          const tint=rust*15+grain*12-32*scree+23*chalk-12*vein;
+          c[0]=mixNumber(c[0],209+tint+9*vein,apron);
+          c[1]=mixNumber(c[1],187+tint+15*chalk-11*vein,apron);
+          c[2]=mixNumber(c[2],150+tint+36*chalk-15*vein,apron);
+        }
+      }
+      if(fz.mineral){
+        const w=site.fbil(fz.mineral,x,y)/255, grit=nz(x/12,y/13), cut=lfStep(.52,.9,w+.1*grit);
+        const shine=lfStep(.88,1.05,w+grit*.23);
+        const light=17*grit+58*shine;
+        c[0]=mixNumber(c[0],193-67*cut+light,w);
+        c[1]=mixNumber(c[1],156-68*cut+light,w);
+        c[2]=mixNumber(c[2],91-35*cut+light,w);
+      }
+      if(input.city.refuge) {
+        const h=site.warmth(x,y);
+        const rock=lfStep(.06,.87,h+.28*nz(x/48+nv,y/37)+.14*nz(x/16,y/15));
+        const moraine=nv*25+12*nz(x/22,y/18)+10*nz(x/5,y/5);
+        c[0]=mixNumber(c[0],164+moraine,rock);
+        c[1]=mixNumber(c[1],153+moraine,rock);
+        c[2]=mixNumber(c[2],133+moraine,rock);
+      }
+      if(fz.deep) {
+        const d=fz.deep, h=site.fbil(d.ridge,x,y)/255, glow=site.fbil(d.glow,x,y)/255;
+        const rel=clamp((e-lo)/span,0,1), grit=nz(x/8+1,y/7);
+        const a=x*d.cs+y*d.sn, b=y*d.cs-x*d.sn;
+        const grain=2.7*grit+2.9*nz(a/43,b/22)+5*nv;
+        if(d.cave){
+          // 岩棚、台缘和谷底的明度分层，河岸的冲积带只出现在伏流水面附近。
+          const terrace=.45*lfStep(.10,.15,h)+.35*lfStep(.56,.61,h)+.2*lfStep(.84,.9,h);
+          const cliff=lfStep(.13,.64,sl);
+          const seam=h+.024*grit+.025*nv;
+          const ledge=lfStep(.35,.40,seam)*(1-lfStep(.41,.48,seam))+lfStep(.70,.74,seam)*(1-lfStep(.77,.82,seam));
+          const bank=1-lfStep(9,52+nv*45,site.fbil(fz.wd,x,y));
+          const joint=Math.abs(nz(a/108+nv,b/51)+.18*grit);
+          const slab=(1-lfStep(.018,.104,joint))*lfStep(.19,.68,h);
+          const tint=grain+10*rel-22*cliff+19*ledge+8*glow-16*slab;
+          c[0]=92+tint+61*terrace+31*bank;
+          c[1]=86+tint+45*terrace+28*bank;
+          c[2]=89+tint+29*terrace+14*bank;
+          shade=.56+.77*(shade-.56);
+        } else {
+          // 深槽、流沙、浅滩、青玉色礁冠各顺实际海床高度过渡；流痕沿海床主轴延伸。
+          const shoal=.46*lfStep(.07,.15,h)+.36*lfStep(.39,.47,h)+.18*lfStep(.79,.86,h);
+          const drift=nz(a/174+nv,b/36+nv);
+          const sand=lfStep(.51,.86,h+.1*drift+.04*grit)*(1-lfStep(.14,.58,sl));
+          const kelp=lfStep(.55,.84,site.fbil(d.food,x,y)/255+.10*drift-.24*h);
+          const scour=lfStep(.14,.51,drift+.17*grit)*(.9-.65*shoal);
+          const tint=grain+18*rel+6*glow+3*drift+6*scour;
+          c[0]=37+tint+29*shoal+71*sand;
+          c[1]=94+tint+54*shoal+20*sand+10*kelp;
+          c[2]=128+tint+20*shoal-14*sand-12*kelp;
+          shade=.56+.69*(shade-.56);
+        }
+      }
+      if(fz.ancient) {
+        const a=fz.ancient,h=site.fbil(a.ridge,x,y)/255,facets=nz(x/21,y/16)*16+nz(x/7,y/5)*12;
+        if(a.forest) {
+          const moss=site.fbil(a.forest,x,y)/255;
+          c[0]=mixNumber(c[0],97+facets,.46*moss);
+          c[1]=mixNumber(c[1],132+facets,.41*moss);
+          c[2]=mixNumber(c[2],69+facets,.45*moss);
+        }
+        if(h>.03){
+          const exposed=lfStep(.03,.43,h)*.86, tint=facets+38*h;
+          c[0]=mixNumber(c[0],(a.forest ? 105 : 126)+tint,exposed);
+          c[1]=mixNumber(c[1],(a.forest ? 77 : 122)+tint,exposed);
+          c[2]=mixNumber(c[2],(a.forest ? 45 : 117)+tint,exposed);
+        }
+      }
+      const alpine = st?.proto === "nat-summit" || st?.proto === "nat-glacier";
+      const naturalScene=st?.proto?.startsWith("nat-");
+      const sh = alpine ? .968+.057*shade : naturalScene ? .88+.22*shade : .79+.38*shade;
       px[o] = c[0] * sh;
       px[o + 1] = c[1] * sh;
       px[o + 2] = c[2] * sh;
       px[o + 3] = 255;
+      if (naturalScene) continue; // Alpine palettes already include aspect and snow cover.
       const d = shade - 0.62;
       if (d < 0) {
         sh2[o] = 40;
@@ -17103,16 +23405,31 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         sh2[o + 3] = Math.min(46, d * 130);
       }
     }
-    return { w: W2, h: H, px, shade: sh2 };
+    const image={ w: W2, h: H, px, shade: sh2 };
+    if(fz.ancient?.fibers)image.buttress=fz.ancient.fibers;
+    if (realm?.fault) {
+      image.basalt=basaltDetails(site,realm.fault,hash32(p.seed,"basalt"));
+      delete realm.fault;
+    }
+    return image;
   }
   /** 开阔水面（海、大湖）的离岸等距线：第一条是贴岸浪花，往外几条水线渐淡 */
-  function shoreRipples(site) {
+  function shoreRipples(site, includeInland = false) {
     const fz = site.fine, nf = fz.nf, c = fz.cf, half = site.half;
+    const openWater = k => fz.depth[k] > 0 && (includeInland || fz.kind[k] === 1 || fz.kind[k] === 2);
     let open = 0;
-    for (let k = 0; k < nf * nf; k += 3) if (fz.depth[k] > 0 && (fz.kind[k] === 1 || fz.kind[k] === 2)) open++;
-    if (open < nf * nf / 3 * 0.015) return [];
+    for (let k = 0; k < nf * nf; k += 3) if (openWater(k)) open++;
+    if (open < (includeInland ? 1 : nf * nf / 3 * 0.015)) return [];
+    if (includeInland && !fz.kind.includes(0)) {
+      // Submerged reef rims have bathymetric lines, with no shoreline around the square frame.
+      if (!fz.coast?.reefs.length) return [];
+      return [7, 12, 18, 24].flatMap((level, d) => marching(fz.depth, nf, level)
+        .filter(line => line.length >= 12)
+        .map(line => ({ d, closed: Math.hypot(line[0] - line.at(-2), line[1] - line.at(-1)) < 0.1,
+          pts: Float32Array.from(douglas(line.map(value => value * c - half), c * 0.33)) })));
+    }
     const F = new Float32Array(nf * nf), open2 = new Uint8Array(nf * nf);
-    for (let k = 0; k < nf * nf; k++) open2[k] = fz.depth[k] > 0 && (fz.kind[k] === 1 || fz.kind[k] === 2) ? 1 : 0;
+    for (let k = 0; k < nf * nf; k++) open2[k] = Number(openWater(k));
     const dOpen = lfDist(open2, nf, nf, c);
     // 河口：河水不是岸，离岸线顺着河口弯进去再收拢，不再横着把河口封住
     for (let k = 0; k < nf * nf; k++) F[k] = open2[k] || fz.depth[k] > 0 && fz.kind[k] === 3 ? -fz.wd[k] : -c;
@@ -17121,7 +23438,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return dOpen[j * nf + i] < c * 1.6;
     };
     const sc = Math.max(0.8, Math.min(1.9, Math.sqrt(half / 2400)));
-    const levels = [Math.max(c * 0.7, 3.5), 15 * sc, 34 * sc, 62 * sc, 100 * sc];
+    const levels = [includeInland ? c * 0.66 : Math.max(c * 0.7, 3.5), 15 * sc, 34 * sc, 62 * sc, 100 * sc];
     const out = [];
     levels.forEach((lv, d) => {
       const pieces = [];
@@ -17144,7 +23461,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const closed = Math.hypot(pts[0] - pts[pts.length - 2], pts[1] - pts[pts.length - 1]) < c * 0.5;
         let len = 0;
         for (let i = 2; i < pts.length; i += 2) len += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
-        if (len < Math.max(40, lv * 3)) continue;
+        if (len < Math.max(includeInland ? 17 : 40, lv * 3)) continue;
         pts = douglas(pts, c * 0.35);
         for (let pass = 0; pass < 2; pass++) {
           const q = pts.slice();
@@ -17182,10 +23499,13 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const n = pts.length;
         shore = pts.map((v, i) => 0.75 * v + 0.125 * (pts[(i + n - 2) % n] + pts[(i + 2) % n]));
       }
-      const tolerance = c * (kind === 4 ? 0.22 : 0.45);
+      // 先在原始格距内修圆细渠，再简化轮廓。长边先简化会在转角切掉窄渠的水面。
+      const canal=site.input.navigation && kind!==4;
+      if(canal)shore=chaikinClosed(shore,1);
+      const tolerance = c * (canal ? .16 : kind === 4 ? 0.22 : 0.45);
       let simp = douglas(shore.concat([shore[0], shore[1]]), tolerance).slice(0, -2);
       if (simp.length < 6) continue;
-      if (kind !== 4) simp = chaikinClosed(simp, 2);
+      if (!canal && kind !== 4) simp = chaikinClosed(simp, 2);
       out.push({ kind, pts: Float32Array.from(simp) });
     }
     return out;
@@ -17204,14 +23524,14 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const allowed = (q) => q.every((x, i) => i % 2 || pointInPoly(x, q[i + 1], poly));
     const clear = (q) => allowed(q) && !layout.roofs.some((r) => polysOverlap(r.poly, q, 0));
     const entry = [gx - ox * block.gateDepth, gy - oy * block.gateDepth];
-    const courts = layout.yards.filter((y) => y.kind === 5 || y.kind === 7);
+    const courts = layout.yards.filter((y) => !y.surface && (y.kind === 5 || y.kind === 7));
     const entrances = courts.flatMap((y) => {
       const q = y.poly, x = (q[0] + q[4]) / 2, yy = (q[1] + q[5]) / 2;
       return [[x, yy], ...q.flatMap((v, i) => i % 2 ? [] : [[v * 0.86 + x * 0.14, q[i + 1] * 0.86 + yy * 0.14]])];
     }).sort((a, b) => Math.hypot(a[0] - gx, a[1] - gy) - Math.hypot(b[0] - gx, b[1] - gy));
-    const approach2 = entrances.map(([x, y]) => strip2(entry[0], entry[1], x, y, 2.2)).find((q) => q && clear(q));
+    const approach2 = block.stronghold !== "motte" && entrances.map(([x, y]) => strip2(entry[0], entry[1], x, y, 2.2)).find((q) => q && clear(q));
     if (approach2) layout.yards.push({ poly: approach2, kind: 5 });
-    if (block.capacity < 240 || area(poly) < 5500 || ["junbao", "post", "castrum", "castle", "qasr", "motte"].includes(block.stronghold)) return layout;
+    if (block.capacity < 240 || area(poly) < 5500 || ["junbao", "post", "castrum", "castle", "qasr"].includes(block.stronghold)) return layout;
     const rim = insetEdges(poly, Array(poly.length / 2).fill(4.5))?.inner;
     if (!rim) return layout;
     const ranges = layout.roofs, tone = wood ? 3 : block.culture === "east" ? 8 : block.culture === "mideast" ? 12 : 4;
@@ -17220,16 +23540,18 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const length = Math.hypot(dx, dy), ux = dx / length, uy = dy / length;
       const lane = strip2(ax, ay, rim[j], rim[j + 1], 1.65);
       if (!lane || !clear(lane)) continue;
-      layout.yards.push({ poly: lane, kind: 5 });
+      if (block.stronghold !== "motte") layout.yards.push({ poly: lane, kind: 5 });
       const nx = -uy, ny = ux, F = (u, v) => [ax + ux * u + nx * v, ay + uy * u + ny * v];
       const t = projSeg(gx, gy, ax, ay, rim[j], rim[j + 1]);
       const gateEdge = Math.hypot(gx - ax - dx * t, gy - ay - dy * t) < block.gateDepth + 4;
       const service = gateEdge || block.stronghold === "ridge";
-      const unit3 = service ? 18 : 25, depth = service ? 7.5 : 9.5;
-      const count = Math.floor((length - 12) / (unit3 + 5));
+      const motte = block.stronghold === "motte";
+      const unit3 = motte ? Math.min(17, length * .52) : service ? 18 : 25, depth = motte ? 7 : service ? 7.5 : 9.5;
+      const count = motte ? Number(length > 20) : Math.floor((length - 12) / (unit3 + 5));
       for (let k = 0; k < count; k++) {
         const c = length * (k + 0.5) / count, half = unit3 / 2;
         const q = [...F(c - half, 3.3), ...F(c + half, 3.3), ...F(c + half, 3.3 + depth), ...F(c - half, 3.3 + depth)];
+        if (motte && (layout.yards.some(y => y.surface && polysOverlap(y.poly, q, 1)) || layout.roofs.some(r => polysOverlap(r.poly, q, 2)))) continue;
         if (!clear(q) || distPolySeg(q, gx, gy, entry[0], entry[1]) < 5 || approach2 && polysOverlap(q, approach2, 0) || layout.walls.some((w) => distPolySeg(q, w[0], w[1], w[2], w[3]) < 1.5)) continue;
         ranges.push({
           poly: q,
@@ -17266,7 +23588,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     };
     const east = block.culture === "east", mid = block.culture === "mideast";
     const local = mid ? ROOF.flat : ROOF.gable, range = east ? ROOF.hip : local;
-    const stocked = block.capacity >= 135 && W2 >= 28 && D >= 28;
+    const stocked = W2 >= 25 && D >= 25;
     const tower2 = Math.min(18, W2 * 0.25, D * 0.27);
     roof2(0.75, 0.23, tower2, tower2, ROOF.tower, wood ? 3 : mid ? 2 : 15, 7, "keep");
     const hallW = Math.min(stocked ? 26 : 19, W2 * 0.39), hallD = Math.min(12, D * 0.22);
@@ -17787,7 +24109,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const out = [], taken = /* @__PURE__ */ new Set();
     const cen = (b) => centroidOf(b.poly);
     const free = (b) => !b.village && !b.role && !b.estateMember && b.kind === BLOCK_KIND.res;
-    const walled = fort && fort.wall !== "open" && fort.wall !== "ring";
+    const walled = fort && fort.wall !== "open";
     const inTown = (b) => !walled || fort.inside(...cen(b));
     const gates = fort && fort.gates && fort.gates.length ? fort.gates : [];
     const dGate = (x, y) => gates.reduce((d, gg) => Math.min(d, Math.hypot(gg.x - x, gg.y - y)), 1e9);
@@ -17830,16 +24152,17 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const place = (role, n, score, opt = {}) => {
       const placed = [];
       for (let k = 0; k < n; k++) {
-        if (slots <= 0 || budget <= 0) break;
+        if (!opt.publicService && (slots <= 0 || budget <= 0)) break;
         let best = null;
         for (const relax of [1, 2.5]) {
           const maxA = (opt.maxA || ROLE_MAX[role] || 4e5) * relax;
           for (const b of blocks) {
-            if (!free(b) || taken.has(b) || opt.inside !== false && !inTown(b)) continue;
+            if (!free(b) || taken.has(b) || opt.inside !== false && !inTown(b) && !(opt.publicService && relax > 1)) continue;
             const minA = opt.minA || 1500;
-            const parcelCap = Math.min(budget, Math.max(650, P2 * (CP.kind === "pass" ? 1.25 : 0.65)), maxA);
-            const parcel = fitParcel ? planFrontage(b, minA, parcelCap, site) || (CP.kind === "pass" ? passFrontage(b, minA, parcelCap, site) : null) : null;
-            if (fitParcel && !parcel) continue;
+            const parcelCap = Math.min(opt.publicService ? Infinity : budget, Math.max(650, P2 * (CP.kind === "pass" ? 1.25 : 0.65)), maxA);
+            const needsFrontage = fitParcel || opt.publicService;
+            const parcel = needsFrontage ? planFrontage(b, minA, parcelCap, site) || (CP.kind === "pass" ? passFrontage(b, minA, parcelCap, site) : null) : null;
+            if (needsFrontage && !parcel) continue;
             const lot = parcel ? parcel.lot : b;
             if (lot.area < minA || lot.area > Math.max(maxA, minA * 1.5)) continue;
             const [x, y] = cen(lot);
@@ -17862,7 +24185,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         best.b.front = opt.front ? opt.front(best.x, best.y) : null;
         taken.add(best.b);
         placed.push([best.x, best.y]);
-        out.push({ role, x: best.x, y: best.y, text: opt.text, label: opt.label !== false && (opt.label === "all" || k === 0) });
+        out.push({ role, municipal: !!opt.publicService, x: best.x, y: best.y, text: opt.text, label: opt.label !== false && (opt.label === "all" || k === 0) });
       }
     };
     const toward = (tx, ty) => (x, y) => {
@@ -17900,16 +24223,30 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           { minA: 380, maxA: 2600, front, text: cul === "east" ? "\u9A7F\u9662" : "\u5546\u65C5\u5BA2\u6808" }
         );
       }
-      return out.map((o) => ({ role: o.role, text: o.text, x: o.x, y: o.y, kind: "landmark" }));
+      return out.map((o) => ({ role: o.role, municipal: o.municipal, text: o.text, x: o.x, y: o.y, kind: "landmark" }));
+    }
+    const modern = ["early-modern", "industrial", "contemporary"].includes(input.city.era) && CP.kind !== "fort";
+    if (modern && (P2>=500 || CP.kind==="seat" || CP.kind==="capital")) {
+      const central = (x, y, b) => dMkt(x, y) + b.area * .012;
+      const publicLot = {publicService: true, minA: 290, maxA: P2 < 9000 ? 1550 : 3600, jit: 8};
+      if (!blocks.some(b => b.role === "townhall" || b.role === "yamen"))
+        place("townhall", 1, central, {...publicLot, text: P2 < 4500 && !input.city.seat ? "镇公所" : "市政厅"});
+      const district = (x, y) => Math.abs(dMkt(x, y) - Math.min(240, c.builtR * .36));
+      if (P2>=500) place("academy", 1, district, {...publicLot, text: "公立学校"});
+      if (P2 >= 3500 || P2>=500 && (input.city.seat || input.city.capital))
+        place("hospital", 1, (x, y) => district(x, y) + .24 * dMkt(x, y), {...publicLot, text: P2 < 10000 ? "公共诊所" : "市立医院"});
     }
     if (small) {
       const central = (x, y, b) => dMkt(x, y) + b.area / 80;
       if (CP.kind === "fort") place(cul === "east" ? "barracks" : "arsenal", 1, central, { minA: 380 });
-      else if (CP.republic && !CP.seat && (CP.kind === "seat" || P2 >= 4500)) place("townhall", 1, central, { minA: 380 });
-      else if (CP.kind === "seat" && cul === "east") place("yamen", 1, central, { minA: 380, front: () => south });
-      else if (CP.portCity && P2 >= 4500) place(cul === "east" ? "granary" : "warehouse", 1, (x, y) => dWater(x, y), { minA: 350 });
-      if (P2 >= 4500) place(cul === "east" ? "shrine" : cul === "west" ? "church" : "masjid", 1, central, { minA: 380, sepAll: 70 });
-      return out.map((o) => ({ role: o.role, text: o.text || ROLE_LABEL[o.role], x: o.x, y: o.y, kind: "landmark" }));
+      else if (!modern && CP.kind==="seat" && P2<500)
+        place(cul==="east" ? "yamen" : "townhall", 1, central, {publicService:true,minA:240,maxA:650,text:"地方治所"});
+      else if (!modern && CP.republic && !CP.seat && (CP.kind === "seat" || P2 >= 4500)) place("townhall", 1, central, { minA: 380 });
+      else if (!modern && CP.kind === "seat" && cul === "east") place("yamen", 1, central, { minA: 380, front: () => south });
+      else if (CP.portCity && P2 >= 2100) place(cul === "east" ? "granary" : "warehouse", 1, (x, y) => dWater(x, y), { minA: 350 });
+      if (P2>=4500 || P2>=1800 && !modern && !out.length && !CP.seat)
+        place(cul === "east" ? "shrine" : cul === "west" ? "church" : "masjid", 1, central, { minA: 380, maxA:P2<4500 ? 1020 : 0, sepAll: 70 });
+      return out.map((o) => ({ role: o.role, municipal: o.municipal, text: o.text || ROLE_LABEL[o.role], x: o.x, y: o.y, kind: "landmark" }));
     }
     if (CP.kind === "fort") {
       place(cul === "west" ? "arsenal" : cul === "east" ? "barracks" : "arsenal", 1 + (P2 > 4e3 ? 1 : 0), (x, y) => dGate(x, y) * 0.3 + dMkt(x, y) * 0.2, { minA: 900, sep: 120 });
@@ -17926,7 +24263,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         if (P2 > 8e3) place("granary", P2 > 5e4 ? 3 : 2, (x, y) => inPort(x, y) ? dWater(x, y) : Infinity, { inside: false, minA: 900, maxA: 9e3, sep: 90, sepAll: 30, front: () => south, text: "\u6808\u623F", label: false, jit: 8 });
       }
       const gr = CP.kind === "capital" ? CP.grade || 2 : 0;
-      if (!CP.seat && !blocks.some((b) => b.role === "yamen")) place("yamen", 1, (x, y) => dMkt(x, y), { minA: 1500, maxA: 8e3, front: () => south });
+      if (!modern && !CP.seat && !blocks.some((b) => b.role === "yamen")) place("yamen", 1, (x, y) => dMkt(x, y), { minA: 1500, maxA: 8e3, front: () => south });
       if (CP.seat === "palace" && gr === 3 && !planned) {
         place("temple", 1, (x, y) => Math.abs(dMkt(x, y) - 220) - Math.max(0, x - M[0]) * 0.2, { minA: 5e3, front: () => south, sepAll: 120, text: "\u592A\u5E99" });
         place("shrine", 1, (x, y) => Math.abs(dMkt(x, y) - 220) - Math.max(0, M[0] - x) * 0.2, { minA: 5e3, front: () => south, sepAll: 120, text: "\u793E\u7A37\u575B" });
@@ -17964,8 +24301,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (P2 > 6e3) place("hammam", nR(12e3, 7, 1), (x, y) => Math.abs(dMkt(x, y) - c.builtR * 0.3), { minA: 600, sep: 300, sepAll: 70, label: false, front: () => qibla });
       if (walled && P2 > 2e4) place("arsenal", 1, (x, y) => dGate(x, y) * 0.5 + dWall(x, y) * 0.5, { minA: 3e3, sepAll: 150 });
     }
-    if (CP.republic && !CP.seat) place("townhall", 1, (x, y) => dMkt(x, y), { minA: 900, front: toward(M[0], M[1]), jit: 5 });
-    return out.filter((o) => o.label).map((o) => ({ text: o.text || ROLE_LABEL[o.role], x: o.x, y: o.y, kind: "landmark", role: o.role }));
+    if (!modern && CP.republic && !CP.seat) place("townhall", 1, (x, y) => dMkt(x, y), { minA: 900, front: toward(M[0], M[1]), jit: 5 });
+    return out.filter((o) => o.label).map((o) => ({ text: o.text || ROLE_LABEL[o.role], x: o.x, y: o.y, kind: "landmark", role: o.role, municipal: o.municipal }));
   }
   function instFrame(c, poly, front) {
     const ob = obb(poly);
@@ -18083,13 +24420,6 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         walls.push([...P3, ...g0], [...g1, ...P2]);
       }
     };
-    const disk = (cu, cv, r, kind2) => {
-      const n = 6;
-      for (let i = 0; i < n; i++) {
-        const t0 = -1 + 2 * i / n, t1 = -1 + 2 * (i + 1) / n, w0 = Math.sqrt(Math.max(0, 1 - t0 * t0)) * r, w1 = Math.sqrt(Math.max(0, 1 - t1 * t1)) * r;
-        yard([...F.P(cu - u(w0), cv + v(t0 * r)), ...F.P(cu + u(w0), cv + v(t0 * r)), ...F.P(cu + u(w1), cv + v(t1 * r)), ...F.P(cu - u(w1), cv + v(t1 * r))], kind2);
-      }
-    };
     const ring = (cu, cv, r, gapAngle) => {
       const n = Math.max(12, Math.round(r * 1.2));
       for (let k = 0; k < n; k++) {
@@ -18203,18 +24533,25 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return true;
     }
     if (kind === "motte") {
-      // 土丘外庭堡：后部土丘（圆台）+ 丘顶木塔与环栅；外庭里大厅、马厩与仆役屋
-      const r = Math.max(10, Math.min(22, Math.min(W2, D) * 0.2)), cu = 0.5, cv = 0.06 + v(r);
-      disk(cu, cv, r + 4, 4);
-      disk(cu, cv, r, 7);
-      ring(cu, cv, r * 0.82, Math.PI / 2);
-      roof2(F.RM(cu, cv, r * 0.75, r * 0.75), ROOF.tower, 3, 7);
-      street(0.48, 0.52, cv + v(r) - 0.01, cv + v(r + 6));
-      box(0.14, 0.46, cv + v(r + 9), cv + v(r + 9) + v(10), ROOF.gable, 3, 3, 0);
-      box(0.6, 0.88, cv + v(r + 8), cv + v(r + 8) + v(8), ROOF.shed, 3, 2, 0);
-      rows(0.12, 0.88, 0.8, 0.94, 10, 7, 4, ROOF.gable, 3, 2);
-      yard(F.R(0.2, 0.8, cv + v(r + 21), 0.78), 7);
-      street(0.47, 0.53, 0.78, 0.985);
+      // The upper ward has one dry earthwork and a timber keep. Its opening faces the lower ward.
+      const r = Math.min(W2 * .265, D * .25, 32), cu = .44, cv = .065 + v(r);
+      const crown = r * .70, rampWidth = Math.min(r * .34, 5);
+      K.yards.push({ poly: F.RM(cu, cv, r * 2, r * 2), kind: 7, surface: "motte" });
+      ring(cu, cv, crown, Math.PI / 2);
+      roof2(F.RM(cu, cv - v(r * .10), r * .88, r * .85), ROOF.tower, 3, 9);
+      const foot = cv + v(r * 1.12), door = cv + v(r * .32);
+      K.yards.push({ poly: F.R(cu - u(rampWidth / 2), cu + u(rampWidth / 2), door, foot), kind: 5, surface: "ramp" });
+      const courtBack = Math.max(foot, .54);
+      K.yards.push({ poly: F.R(.27, .67, courtBack, .88), kind: 7, surface: "bailey" });
+      const junction = F.P(cu, .77), gate = block.gatePoint, front = block.front;
+      const threshold = [gate[0] - front[0] * block.gateDepth, gate[1] - front[1] * block.gateDepth];
+      const axis = strip2(...F.P(cu, foot), ...junction, rampWidth / 2);
+      const access = strip2(...junction, ...threshold, rampWidth / 2);
+      for (const track of [axis, access]) if (track) K.yards.push({ poly: track, kind: 5, surface: "track" });
+      box(.74, .94, .10, .49, ROOF.gable, 1, 4, 1);
+      box(.75, .92, .53, .70, ROOF.hip, 3, 2);
+      box(.06, .22, courtBack, .91, ROOF.gable, 4, 3, 1);
+      box(.65, .93, .80, .95, ROOF.shed, 3, 2);
       return true;
     }
     return false;
@@ -18279,7 +24616,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const size = Math.min(W2 * 0.31, D * 0.29, 36);
       roof2(F.RM(0.64, 0.28, size, size), ROOF.tower, stone3, 8);
       yard(F.R(0.27, 0.76, 0.45, 0.95), 7);
-      yard(F.R(0.42, 0.57, 0.49, 0.97), 5);
+      // 大堡的入口通街经隔院墙正中的留口进入内院，尺度由街宽控制。
+      const halfStreet = Math.min(.055, 4.5 / W2);
+      yard(F.R(.5 - halfStreet, .5 + halfStreet, .445, .93), 5);
       strip3(0.1, 0.34, 0.56, 0.85, 22, 43, ROOF.gable, stone3, 2);
       strip3(0.68, 0.91, 0.57, 0.83, 22, 41, ROOF.gable, stone3, 2);
       strip3(0.13, 0.47, 0.16, 0.36, 55, 24, ROOF.hip, stone3, 4);
@@ -18400,6 +24739,45 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     return true;
   }
   // ---- 松散政体的居住与王庭：毡帐营地、圆屋院落、长屋，以及汗廷斡耳朵 / 酋长厅 ----
+  // 在营帐之间或营地边缘找平坦的空地，单独取随机数，不改变街坊布局。
+  function campPastures(site, M, builtR, cover, seed, blocks, nearRoad, waterClear, precincts) {
+    const rand = rng(hash32(seed, "camp-pastures")), fields = [];
+    const half = site.half, start = rand() * Math.PI * 2, count = Math.min(7, Math.max(4, Math.round(builtR / 95)));
+    const reach = Math.max(180, builtR);
+    const landAt = (x,y) => cover.v[Math.round((y+half)/cover.c)*cover.n + Math.round((x+half)/cover.c)];
+    for (let i = 0; i < 760 && fields.length < count * 3; i++) {
+      const open = fields.length >= count;
+      const bearing = start + i * 2.39996, d = reach * (.73 + rand() * (open ? 1.45 : .92));
+      const x = M[0] + d * Math.cos(bearing), y = M[1] + d * Math.sin(bearing);
+      const a = (23 + rand() * (open ? 20 : 12)) * (i < 320 ? 1 : .68), b = a * (.52 + rand() * .22);
+      const r = Math.hypot(a,b) + 2, angle = bearing + Math.PI / 2 + (rand() - .5) * .4;
+      // 马群活动范围留在能够居中查看的城图内侧，避开远景林冠的混合带。
+      if (Math.hypot(x,y) + r > half * .61 || site.wet(x,y,r) || site.slopeAt(x,y) > .16) continue;
+      const land = landAt(x,y);
+      if (land !== COVER.meadow && (open || i < 420 || land !== COVER.barren)) continue;
+      if (fields.some(f => Math.hypot(x - f.x, y - f.y) < f.r + r + reach * (i < 230 ? .48 : .16))) continue;
+      if (!open && i < 120 && !site.segDry(M[0],M[1],x,y,0,9)) continue;
+      const poly = box(x, y, Math.cos(angle), Math.sin(angle), a * 2, b * 2);
+      if (open && poly.some((u,k) => !(k%2) && landAt(u,poly[k+1]) !== COVER.meadow)) continue;
+      if (!site.polyDry(poly, 3, 4) || nearRoad(poly, 4) || precinctOverlap(precincts, poly)) continue;
+      if (blocks.some(({bbox:q, poly:p}) => q[0] < x+r && q[1] < y+r && q[2] > x-r && q[3] > y-r &&
+        (pointInPoly(x,y,p) || rimDistance([x,y],p) < r))) continue;
+      // 支流按网格查询，覆盖整个圈场，不能只检查中心点。
+      let clear = true;
+      for (let u = -r; clear && u < r + 5; u += 5) for (let v = -r; v < r + 5; v += 5) {
+        if (!waterClear(x+u, y+v, 6)) { clear = false; break; }
+      }
+      if (!clear) continue;
+      const horses = [], heading = rand() * Math.PI * 2, n = Math.round(4 + a * b / 55);
+      for (let j = 0; j < n * 6 && horses.length < n; j++) {
+        const u = (2 * rand() - 1) * (a - 4), v = (2 * rand() - 1) * (b - 4);
+        if (horses.some(h => Math.hypot(u-h[0], v-h[1]) < 5)) continue;
+        horses.push([u, v, heading + (rand() - .5) * (rand() < .7 ? 1.9 : 6.28), Math.floor(rand()*6), .87 + rand()*.25]);
+      }
+      fields.push({x, y, a, b, r, angle, horses, open});
+    }
+    return fields;
+  }
   function roundCamp(c, poly) {
     const { o, R, p, st, b } = c, site = st.site, regime = p.fantasy === "sylvan" ? "sylvan" : p.regime;
     const inner = insetEdges(poly, Array(poly.length / 2).fill(3))?.inner;
@@ -18418,8 +24796,12 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const sq = (x, y, r) => [x - r, y - r, x + r, y - r, x + r, y + r, x - r, y + r];
     const round = (x, y, r, kind, tone) => {
       if (!free(x, y, r)) return false;
+      // 圆舍的基座是正方形。圆心间距足够时，对角相邻的基座仍可能相交。
+      for (const [px, py, pr, hut] of placed) {
+        if (hut && Math.max(Math.abs(x - px), Math.abs(y - py)) < r + pr + 0.1) return false;
+      }
       if (!addIn(c, poly, sq(x, y, r), kind, 0, tone, 1)) return false;
-      placed.push([x, y, r]);
+      placed.push([x, y, r, true]);
       o.nb++;
       return true;
     };
@@ -18543,7 +24925,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
     };
     const south = Math.PI / 2;
-    ring(rad, south);
+    if (!nomad) ring(rad, south);
     // 南门到大帐的御道与集会场
     o.yards.push(cx - 3, cy, cx + 3, cy, cx + 3, cy + rad, cx - 3, cy + rad);
     o.yardKind.push(5);
@@ -18996,8 +25378,83 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (kind[y * nf + x] === 4 && pointInPoly(x * cf - site.half, y * cf - site.half, block.poly)) return true;
     return false;
   }
+  // 从原有街坊和逐户建筑的占地推演遗存。时间只改变保存程度，城廓与街址固定。
+  function weatherCity(state, record) {
+    const { site, skeleton: sk } = state;
+    const { decay, years } = record;
+    const rand = rng(hash32(sk.params.seed, "weathering"));
+    const plots = [], foundations = [], roofs = [], walls = [], lanes = [], trees = Array.from(sk.trees);
+    const labels = sk.labels.filter(l => l.kind === "river");
+    const radius = sk.sitePlan.radius;
+    for (const block of sk.blocks) {
+      if (block.village) continue;
+      const civic = block.kind === BLOCK_KIND.civic || block.estateMember;
+      const poly = block.poly;
+      plots.push({ poly, civic });
+      const parts = block.housingRoofs?.parts || block.landmarkDetail?.parts || [];
+      for (let i = 0; i < parts.length; i += 8) {
+        const survival = rand(), growth = rand(), size = rand();
+        const x = (parts[i] + parts[i+4]) / 2, y = (parts[i+1] + parts[i+5]) / 2;
+        if (years < 120 && survival > .64 + years * .003) roofs.push(...parts.subarray(i,i+8));
+        else if (survival > decay * (civic ? .35 : .74)) foundations.push(...parts.subarray(i,i+8));
+        if (growth < decay * .55 && supportsTrees(site,x,y) && !site.wet(x,y,6))
+          trees.push(x,y,2.1+size*4);
+      }
+    }
+    for (const wall of sk.fort?.walls || []) {
+      const q = wall.pts;
+      for (let i=0; i < q.length - (wall.closed ? 0 : 2); i+=2) {
+        const j = (i+2)%q.length;
+        const dx = q[j]-q[i], dy = q[j+1]-q[i+1], len = Math.hypot(dx,dy);
+        const count = Math.ceil(len/10);
+        for (let k=0; k<count; k++) {
+          const a=k/count, b=(k+1)/count;
+          const x=q[i]+a*dx, y=q[i+1]+a*dy;
+          const preservation = rand() + .2*Math.sin(x*.056+y*.029);
+          if (preservation < .06 + .54*decay || site.wet(x,y,2)) continue;
+          walls.push(x,y,q[i]+b*dx,q[i+1]+b*dy);
+        }
+      }
+    }
+    for (const road of sk.roads) {
+      const [x,y] = road.pts;
+      if (!road.bridge && Math.hypot(x-sk.center[0],y-sk.center[1]) < radius*1.4 &&
+          (road.cls === 0 || rand() > decay*.72)) lanes.push(road);
+    }
+    const central = plots.filter(p => p.civic).sort((a,b) => area(b.poly)-area(a.poly))[0];
+    if (central) {
+      const [x,y] = centroidOf(central.poly);
+      labels.push({kind:"landmark",signature:true,x,y,text:record.wasCapital ? "宫殿台基" : "公廨遗址"});
+    }
+    if (sk.fort?.gates.length) {
+      const {x,y} = sk.fort.gates[0];
+      labels.push({kind:"landmark",signature:true,x,y,text:"城门遗址"});
+    }
+    sk.remnants = { plots, foundations: Float32Array.from(foundations), roofs: Float32Array.from(roofs),
+      walls: Float32Array.from(walls), width: sk.fort?.wallW, lanes, decay };
+    sk.trees = Float32Array.from(trees);
+    sk.fields = { pts: new Float32Array(), off: new Uint32Array(), tone: new Uint8Array() };
+    sk.furrows = new Float32Array();
+    sk.hedges = new Float32Array();
+    sk.boats = new Float32Array();
+    sk.lights = new Float32Array();
+    sk.fort = null;
+    sk.labels = labels;
+    sk.blocks = [];
+    sk.bridges = [];
+    sk.roads = [];
+    sk.docks = [];
+    sk.streets = [];
+  }
   function prepareOverview(state2) {
     const details = /* @__PURE__ */ new Map();
+    const sk=state2.skeleton, city=state2.site.input.city;
+    const residential=sk.sitePlan?.kind==="city" && !city.heritage && !city.fort && !city.treeCity;
+    // 户均按 4 人、每户 44 平方米楼面估算。统计以实际绘出的住宅为准，不改写推演人口。
+    const household=4, unitArea=44;
+    let homesLeft=residential && city.population<500 ? Math.ceil(city.population/household) : Infinity;
+    const seaHomes=city.deep?.kind==="seabed"?[]:null;
+    let footprint=0, floorArea=0, buildings=0;
     for (const block of state2.skeleton.blocks) {
       if (block.kind === BLOCK_KIND.civic && (block.assembly || block.stronghold)) {
         const detail2 = blockDetail(state2, block);
@@ -19006,10 +25463,50 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         continue;
       }
       if (block.kind !== BLOCK_KIND.res && block.kind !== BLOCK_KIND.harbor && block.kind !== BLOCK_KIND.ribbon) continue;
+      const local = residential && (!block.village || block.suburb);
+      if(local && Number.isFinite(homesLeft)) block.homeLimit=Math.max(0,homesLeft);
       const detail = blockDetail(state2, block);
+      if (local) {
+        const q=detail.parts;
+        let last=-1;
+        for (let i=0,k=0;i<q.length;i+=8,k++) {
+          if (detail.partTone[k]===6) continue; // 货栈
+          const floors=detail.partH[k]-(detail.shopFronts?.includes(k) ? 1 : 0);
+          if(floors<1) continue;
+          const a=Math.abs((q[i+2]-q[i])*(q[i+7]-q[i+1])-(q[i+3]-q[i+1])*(q[i+6]-q[i]));
+          footprint+=a;
+          floorArea+=a*floors;
+          if(last!==detail.partBld[k]) {
+            last=detail.partBld[k]; buildings++; homesLeft--;
+            if(seaHomes)seaHomes.push({heights:detail.partH,parts:[],area:0});
+          }
+          if(seaHomes){
+            const home=seaHomes.at(-1);
+            home.parts.push(k);
+            home.area+=a;
+          }
+        }
+      }
       block.housingRoofs = { parts: detail.parts, tone: detail.partTone };
       if (block.openRiverbank || containsLake(block, state2.site)) block.bankLots = { pts: detail.lots, off: detail.lotOff, kind: detail.lotKind };
       details.set(block.id, detail);
+    }
+    if(residential) {
+      // 礁台被深沟切开，平面不足时在既有住宅上整幢增建，仓库和独立店铺不变。
+      const required=city.population*unitArea/household;
+      if(seaHomes && floorArea<required){
+        for(let level=0;level<2 && floorArea<required;level++){
+          for(const home of seaHomes){
+            for(const k of home.parts)home.heights[k]++;
+            floorArea+=home.area;
+            if(floorArea>=required)break;
+          }
+        }
+      }
+      const capacity=Math.round(floorArea*household/unitArea);
+      sk.stats.housing={buildings,footprint:Math.round(footprint),floorArea:Math.round(floorArea),
+        meanFloors:footprint?floorArea/footprint:0,capacity,household,unitArea,
+        vacancy:capacity?Math.max(0,1-city.population/capacity):0};
     }
     return details;
   }
@@ -19058,11 +25555,30 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const o = { parts: [], bld: [], roof: [], axis: [], tone: [], h: [], walls: [], doors: [], yards: [], yardKind: [], trees: [], lanes: [], stalls: [], lots: [], lotOff: [], lotKind: [], nb: 0 };
     const blockPoly = Array.from(b.poly);
     const ctx = { st, p, R, o, b, wallSegments: wallsNearBlock(st, b) };
-    const singleLot = b.kind === BLOCK_KIND.civic || b.kind === BLOCK_KIND.market || b.kind === BLOCK_KIND.garden;
+    if (b.kind === BLOCK_KIND.harbor) {
+      const [x,y] = centroidOf(b.poly);
+      let distance = Infinity;
+      for (const {kind,poly:q} of st.skeleton.docks) {
+        if (kind !== "pier" || Math.hypot(q[4]-q[2],q[5]-q[3]) < 6.5) continue;
+        distance = Math.min(distance,Math.hypot(x-(q[0]+q[6])/2,y-(q[1]+q[7])/2));
+      }
+      // 大货栈就近成组，普通渡头和港区边缘以商铺、住宅为主。
+      ctx.storageShare = .24 + .56*clamp((155-distance)/95,0,1);
+    }
+    const singleLot = b.courtFrame || b.kind === BLOCK_KIND.civic || b.kind === BLOCK_KIND.market || b.kind === BLOCK_KIND.garden;
     const ground = singleLot && !b.assembly?.parcel ? clearRoads(ctx, { poly: blockPoly })?.poly : blockPoly;
     const poly = ground && (b.kind === BLOCK_KIND.civic || b.kind === BLOCK_KIND.garden) ? dryPublicParcel(st.site, ground) : ground;
-    if (poly) {
-      if (b.riverFrontage) {
+    if (poly && b.homeLimit!==0) {
+      if (b.wharfEdge !== undefined) {
+        // This parcel already has a surveyed frontage. Hand it directly to the city's house builder.
+        const i = b.wharfEdge * 2, j = (i + 2) % 8, dx = poly[j] - poly[i], dy = poly[j + 1] - poly[i + 1];
+        const fw = Math.hypot(dx, dy), ux = dx / fw, uy = dy / fw;
+        const lot = {poly, ox:poly[i], oy:poly[i+1], ux, uy, vx:-uy, vy:ux, fw, fd:b.area/fw, cls:b.edgeCls[b.wharfEdge], kind:0};
+        pushLot(o, poly, 0);
+        building(ctx, lot);
+      } else if (b.courtFrame) {
+        pushLot(o,poly,2);
+      } else if (b.riverFrontage) {
         const { roof: roof2, door: door2, pathEnd, angle } = b.riverFrontage;
         pushLot(o, blockPoly, 0);
         const style = p.roof === "flat" ? ROOF.flat : p.roof === "hip" ? ROOF.hip : ROOF.gable;
@@ -19093,7 +25609,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         }
         for (const lot of lots) {
           pushLot(o, lot.poly, lot.kind);
-          if (lot.kind === 2) {
+          if (lot.kind === 2 || o.nb>=b.homeLimit) {
             garden3(ctx, lot.poly);
             continue;
           }
@@ -19103,6 +25619,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           const plan2 = bankHousing(ctx, lots.map((l) => l.poly), fits);
           const roof2 = p.roof === "flat" ? ROOF.flat : p.roof === "hip" ? ROOF.hip : ROOF.gable;
           for (const house of plan2) {
+            if (o.nb>=b.homeLimit) break;
             if (!house.sharesLot) pushLot(o, house.poly, 0);
             addPart(ctx, house.poly, roof2, 0, house.tone, b.density > 0.62 ? 2 : 1);
             o.doors.push(...house.door, house.angle, 1.7);
@@ -19128,8 +25645,10 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       partH: Uint8Array.from(o.h),
       walls: Float32Array.from(o.walls),
       doors: Float32Array.from(o.doors),
+      ...(o.shopDoors ? { shopDoors: o.shopDoors, shopFronts:o.shopFronts } : {}),
       yards: Float32Array.from(o.yards),
-      yardKind: Uint8Array.from(o.yardKind),
+      // 游牧聚落里，沿街房屋和寺院后院也保留草地，不绘菜畦。
+      yardKind: Uint8Array.from(o.yardKind, p.regime === "nomad" ? kind => kind === 0 ? 6 : kind : undefined),
       ...(o.civicSurfaces ? { civicSurfaces: o.civicSurfaces } : {}),
       ...(o.civicStreetLinks ? { civicStreetLinks: o.civicStreetLinks } : {}),
       trees: Float32Array.from(blockTreesClear(st, o.trees)),
@@ -19253,8 +25772,25 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     o.lots.push(...poly);
     o.lotKind.push(kind);
   }
+  function parcelDimensions(q) {
+    return [Math.hypot(q[2]-q[0],q[3]-q[1]), Math.hypot(q[6]-q[0],q[7]-q[1])];
+  }
   function subdivide(c, poly) {
     const { p, R, b } = c, A = area(poly), per = perimeter(poly), inr = 2 * A / per;
+    // 小镇沿街的单排矩形地块从街面分户，后院与正屋同属一户。
+    if (p.smallScale && b.suburb && b.kind === BLOCK_KIND.res && poly.length === 8) {
+      const front = b.edgeCls.findIndex(cls => cls !== 255);
+      if (front >= 0 && b.edgeCls.every((cls,i) => i === front || cls === 255)) {
+        const q = Array.from({length:8}, (_,i) => poly[(front * 2 + i) % 8]);
+        const [w,d] = parcelDimensions(q);
+        const count = Math.max(1, Math.round(w / Math.max(10, p.lotFront * 1.12)));
+        const ux = (q[2]-q[0])/w, uy = (q[3]-q[1])/w;
+        return Array.from({length:count}, (_,i) => {
+          const house = subRect(q, i/count, (i+1)/count, 0, 1);
+          return {poly:house,ox:house[0],oy:house[1],ux,uy,vx:-uy,vy:ux,fw:w/count,fd:d,cls:b.edgeCls[front],kind:0};
+        });
+      }
+    }
     const dens = b.density, harbor = b.kind === BLOCK_KIND.harbor, WL = b.wealth === void 0 ? 0.5 : b.wealth;
     let D = Math.min(p.lotDepth * (harbor ? 1.1 : 0.8 + 0.4 * dens) * (0.85 + 0.45 * WL), inr * 0.97);
     let ins = null;
@@ -19500,14 +26036,17 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const a = W(lot, u0, v0), b = W(lot, u1, v0), cc = W(lot, u1, v1), d = W(lot, u0, v1);
     return [a[0], a[1], b[0], b[1], cc[0], cc[1], d[0], d[1]];
   }
-  function fits(c, lot, q) {
+  function withinLot(lot, q) {
     for (let i = 0; i < 8; i += 2) if (!pointInPoly(q[i], q[i + 1], lot)) return false;
     const n = lot.length;
     for (let i = 0; i < 8; i += 2) {
       const j = (i + 2) % 8;
       for (let k = 0, l = n - 2; k < n; l = k, k += 2) if (segX(q[i], q[i + 1], q[j], q[j + 1], lot[l], lot[l + 1], lot[k], lot[k + 1], -1e-6)) return false;
     }
-    return legal(c, q);
+    return true;
+  }
+  function fits(c, lot, q) {
+    return withinLot(lot,q) && legal(c,q);
   }
   function legal(c, q) {
     for (const [ax, ay, bx, by, clearance] of c.wallSegments || []) {
@@ -19519,7 +26058,12 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (s.snowAt(q[i], q[i + 1])) return false;
     }
     let sl = 0;
-    for (let i = 0; i < 8; i += 2) sl = Math.max(sl, s.slopeAt(q[i], q[i + 1]));
+    if (c.b.wharfEdge !== undefined && s.fine) {
+      // A coarse slope cell straddles the shipping channel. Sample the actual dry roof footprint.
+      const center=centroidOf(q), z=s.groundAt(...center);
+      for(let i=0;i<8;i+=2){const d=Math.hypot(q[i]-center[0],q[i+1]-center[1]);
+        sl=Math.max(sl,Math.abs(s.groundAt(q[i],q[i+1])-z)/Math.max(1,d));}
+    } else for (let i = 0; i < 8; i += 2) sl = Math.max(sl, s.slopeAt(q[i], q[i + 1]));
     if (sl > c.p.maxSlope * 1.25) return false;
     const g = c.st.graph;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -19549,7 +26093,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     o.roof.push(roof2);
     o.axis.push(axis);
     o.tone.push(tone);
-    o.h.push(h);
+    const home = tone!==6 && (c.b.kind===BLOCK_KIND.res || c.b.kind===BLOCK_KIND.harbor || c.b.kind===BLOCK_KIND.ribbon);
+    o.h.push(c.p.extraStoreys && home && (!c.b.village || c.b.suburb) ? h+c.p.extraStoreys : h);
   }
   function storeys(c, dens) {
     const [a, b] = c.p.storeys;
@@ -19567,6 +26112,13 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       return;
     }
     const harbor = b.kind === BLOCK_KIND.harbor, dens = b.density, culture = p.axes.culture, wood = p.axes.material === "wood", WL = b.wealth === void 0 ? 0.5 : b.wealth;
+    if (p.smallScale && !harbor && (b.suburb || !b.village)) {
+      const edge=Math.min(1,Math.hypot(lot.ox-c.st.skeleton.center[0],lot.oy-c.st.skeleton.center[1])/Math.sqrt(p.builtArea/Math.PI));
+      if(R()<p.smallScale*edge*edge*(lot.cls<=1 ? .12 : .36)) {
+        garden3(c,lot.poly);
+        return;
+      }
+    }
     if (p.newTradition && !harbor && R() > Math.min(1, p.coverage + 0.45)) {
       garden3(c, lot.poly);
       return;
@@ -19583,11 +26135,51 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       u1 = Math.min(u1, hi - g);
       if (u1 - u0 < 2.4) return null;
       const q = rectW(lot, u0, u1, v0, v1);
-      return fits(c, lot.poly, q) ? q : null;
+      return roofFits(q) ? q : null;
     };
+    // 长屋的分段角点也要落在可建坡面上。确定门位与院落前，按实际分段逐一校验。
+    const roofParts = q => {
+      const [w,d] = parcelDimensions(q), along = w>=d;
+      const count = Math.ceil(Math.max(w,d)/(3*Math.min(w,d)));
+      if (count===1) return null;
+      const pitch=1/count, gap=Math.min(.18/Math.max(w,d),pitch*.034);
+      const parts=Array.from({length:count},(_,k)=>{
+        const start=pitch*k+(k ? gap : 0), end=pitch*(k+1)-(k<count-1 ? gap : 0);
+        return along ? subRect(q,start,end,0,1) : subRect(q,0,1,start,end);
+      });
+      return {parts,along};
+    };
+    const roofFits = q => fits(c,lot.poly,q) && !roofParts(q)?.parts.some(part=>!legal(c,part));
     const place = (q, roof2, axis, tone, hh = h) => {
-      addPart(c, q, roof2, axis, tone, hh);
+      const split=roofParts(q);
+      if (!split) addPart(c,q,roof2,axis,tone,hh);
+      else {
+        const {parts,along}=split;
+        for(const [k,part] of parts.entries()) {
+          addPart(c,part,roof2,along ? 0 : 1,tone<6 ? (tone+k%2)%6 : tone,hh);
+        }
+      }
       placed.push(q);
+    };
+    // 异形地块退界后，门必须落在实际临街檐口。退台较深的住宅补一条入户小径。
+    const frontageDoor = (q,position,width,shop=false) => {
+      const [w,d]=parcelDimensions(q), n=Math.ceil(w/(3*d)), pitch=w/n;
+      const u=(q[0]-lot.ox)*lot.ux+(q[1]-lot.oy)*lot.uy;
+      const v=(q[0]-lot.ox)*lot.vx+(q[1]-lot.oy)*lot.vy;
+      const size=Math.min(width,pitch*.67), margin=size/2+.24;
+      for(let k=0;k<n;k++) {
+        const at=u+k*pitch+Math.min(pitch-margin,Math.max(margin,pitch*position));
+        const [x,y]=W(lot,at,v);
+        if (shop) (c.o.shopDoors ||= []).push(c.o.doors.length);
+        c.o.doors.push(x,y,Math.atan2(lot.uy,lot.ux),size);
+        const r=Math.min(.8,size*.42);
+        // 小径用圆头描边，中心线在门槛和地界前各退半个路宽。
+        if(v>2*r+.5 && fits(c,lot.poly,rectW(lot,at-r,at+r,.12,v))) {
+          const start=W(lot,at,r+.12), end=W(lot,at,v-r-.04);
+          if(placed.every(roof=>distPolySeg(roof,...start,...end)>=r))
+            c.o.lanes.push(...start,...end,r*2);
+        }
+      }
     };
     const put = (u0, u1, v0, v1, roof2, axis, tone, hh = h) => {
       const q = footprint2(u0, u1, v0, v1);
@@ -19595,8 +26187,21 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       place(q, roof2, axis, tone, hh);
       return true;
     };
+    // 极小渔庄与冰缘村落按一户一屋安置。地块再大也不把整片空地盖成多层合院。
+    const village=c.st.site.input.city;
+    if(village.population<100 && (village.refuge || village.ancientPort) && (!b.village || b.suburb)){
+      const depth=Math.min(6.9,fd-sb-.2),[lo,hi]=usable(lot,sb,sb+depth);
+      const mid=(lo+hi)/2,hw=Math.min(4.2,(hi-lo)*.5);
+      const q=footprint2(mid-hw,mid+hw,sb,sb+depth);
+      if(q) {
+        place(q,mainRoof,0,R.int(6),1);
+        frontageDoor(q,.5,1.5);
+        c.o.nb++;
+      } else garden3(c,lot.poly);
+      return;
+    }
     let plan2 = "row";
-    if (harbor && R() < 0.75) plan2 = "warehouse";
+    if (harbor && R() < c.storageShare && lot.fw >= 6 && fd >= 8) plan2 = "warehouse";
     else {
       const w = { ...p.plans };
       if (lot.fw < 11 || fd < 15) w.court = 0;
@@ -19622,10 +26227,11 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         w.court *= 0.25;
         w.detached *= dens > 0.5 ? 0.3 : 1.2;
       }
-      const canShop = lot.cls <= 1 && lot.fw >= 9 && fd >= 20 && !b.village;
+      const trade = b.trade || 0;
+      const canShop = lot.cls <= 1 && lot.fw >= 9 && fd >= 20 && (!b.village || b.suburb && trade>0);
       const groundAt = c.st.site.groundAt?.bind(c.st.site);
       const rise = groundAt && fd >= 20 && lot.fw >= 8 ? groundAt(...W(lot, lot.fw / 2, fd * 0.8)) - groundAt(...W(lot, lot.fw / 2, fd * 0.2)) : 0;
-      const shop = canShop ? w.row * 0.58 + w.L * 0.28 : 0;
+      const shop = canShop ? (w.row*.58+w.L*.28)*(.65+2.6*trade) : 0;
       const terrace = Math.abs(rise) > 2.6 ? 0.44 + Math.min(0.5, Math.abs(rise) / 10) : 0;
       const tot = w.row + w.L + w.court + w.detached + shop + terrace;
       let r = R() * tot;
@@ -19640,7 +26246,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const middle = rectW(lot, side * 0.45, lot.fw * 0.91, frontEnd + 0.45, rear - 0.45);
         if (front && back && rear - frontEnd > 2 && fits(c, lot.poly, middle)) {
           const tone = R.int(6);
+          const first=c.o.h.length;
           place(front, wingRoof, plan2 === "shop" ? 0 : 1, tone, h);
+          if(plan2==="shop") for(let i=first;i<c.o.h.length;i++) (c.o.shopFronts ||= []).push(i);
           place(back, mainRoof, 0, (tone + 1) % 6, plan2 === "terrace" && rise > 0 ? Math.min(4, h + 1) : h);
           c.o.yards.push(...middle);
           c.o.yardKind.push(plan2 === "shop" ? 5 : 3);
@@ -19649,7 +26257,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           const lane = rectW(lot, laneU - laneHalf, laneU + laneHalf, 1.05, laneEnd);
           if (fits(c, lot.poly, lane)) c.o.lanes.push(...W(lot, laneU, 1.05), ...W(lot, laneU, laneEnd), laneHalf * 2);
           if (plan2 === "terrace") c.o.walls.push(...W(lot, side * 0.45, rear - 0.4), ...W(lot, lot.fw * 0.91, rear - 0.4));
-          door(c, lot, (side + lot.fw) / 2, sb, plan2 === "shop" ? 2.8 : 1.5);
+      frontageDoor(front,.5,plan2==="shop" ? 2.8 : 1.5,plan2==="shop");
           c.o.nb++;
           return;
         }
@@ -19660,9 +26268,48 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     let ok = false, yardFrom = sb, vmaxCut = null;
     const across = (wid) => culture === "west" && wid <= S * 1.05 && R() < p.ridgeAcross;
     if (plan2 === "warehouse") {
-      const dd = Math.min(fd - sb - 1, 30, S * 2.6);
-      ok = put(0, lot.fw, sb, sb + dd, ROOF.gable, lot.fw > dd ? 0 : 1, 6, 1);
-      yardFrom = sb + dd;
+      // 临街先留装卸场，按当地开间并排分仓。每座仓房的门与实际落地的前檐对齐。
+      const front = fd >= 13 ? Math.min(5.5, fd * .235) : sb;
+      const end = Math.min(fd - 1, front + S * 2.3);
+      const [lo, hi] = usable(lot, front, end);
+      const left = Math.max(0,lo+g), right = Math.min(lot.fw,hi-g);
+      const count = Math.max(1, Math.round((right-left) / Math.max(7.25,S*.97)));
+      const gap = wood ? 1.55 : .9;
+      const pitch = (right-left+gap)/count, depth = Math.min(end-front,(pitch-gap)*2.35);
+      // 深窄地块改作前后两进。后仓门对着前仓右侧的运货通道。
+      if (count===1 && right-left>=8.5 && depth>=17) {
+        const cross = front+(depth-3)*.45;
+        const first = rectW(lot,left,right-3.4,front,cross);
+        const back = rectW(lot,left,right,cross+3,front+depth);
+        const court = rectW(lot,left,right,cross+.15,cross+2.85);
+        if (roofFits(first) && roofFits(back) && fits(c,lot.poly,court)) {
+          place(first,wingRoof,1,6,1);
+          place(back,wingRoof,0,6,1);
+          frontageDoor(first,.5,2.4);
+          frontageDoor(back,1-1.7/(right-left),2.4);
+          c.o.yards.push(...court);
+          c.o.yardKind.push(5);
+          ok=true;
+        }
+      }
+      if (!ok) for (let j=0; j<count; j++) {
+        const u=left+j*pitch;
+        const q=footprint2(u,u+pitch-gap,front,front+depth);
+        if (!q) continue;
+        place(q,wingRoof,pitch-gap>depth ? 0 : 1,6,1);
+        frontageDoor(q,.5,3);
+        ok=true;
+      }
+      if (ok) {
+        yardFrom = front + depth;
+        if (front >= 3) {
+          const yard = rectW(lot,left,right,.6,front-.25);
+          if (fits(c,lot.poly,yard)) {
+            c.o.yards.push(...yard);
+            c.o.yardKind.push(5);
+          }
+        }
+      }
     } else if (plan2 === "court") {
       const isE = culture === "east", wf = (isE ? 0.55 : 0.6) * S, wb = (isE ? 1 : 0.62) * S, ws = (isE ? 0.68 : 0.6) * S;
       const depth = Math.min(fd - sb - (wood ? 2.5 : 1), isE ? S * 3.6 : S * 2.9);
@@ -19670,6 +26317,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       if (depth > wf + wb + 3.5) {
         const tone = tone0;
         ok = put(0, lot.fw, sb, sb + wf, isE ? ROOF.gable : wingRoof, 0, tone, Math.max(1, h - 1));
+        const frontRoof=placed[0];
         ok = put(0, lot.fw, vb - wb, vb, isE ? mainRoof : wingRoof, 0, tone, h) || ok;
         const [lo, hi] = usable(lot, sb + wf, vb - wb), cw = hi - lo - 2 * g;
         if (cw > 2 * ws + 3.5) {
@@ -19683,8 +26331,9 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
             c.o.yardKind.push(3);
             if (R() < (isE ? 0.7 : 0.85)) tree(c, ...W(lot, (cu0 + cu1) / 2 + (R() - 0.5) * 2, (sb + wf + vb - wb) / 2), Math.min(3.2, (cu1 - cu0) / 3));
           }
-          const du = culture === "mideast" ? lot.fw * (0.2 + 0.15 * R()) : lot.fw / 2;
-          door(c, lot, du, sb, wood ? 3.2 : 2.6);
+          const entrance=culture==="mideast" ? .2+.15*R() : .5;
+          if (frontRoof) frontageDoor(frontRoof,entrance,wood ? 3.2 : 2.6);
+          else frontageDoor(placed[0],.5,1.7);
           if (isE && wood) put(lot.fw * 0.18, lot.fw * 0.82, vb - wb - 1.6, vb - wb - 0.05, ROOF.shed, 0, 7, 1);
         }
         yardFrom = vb;
@@ -19697,7 +26346,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       ok = put(0, lot.fw, sb, sb + dm, ac ? ROOF.gable : mainRoof === ROOF.hip && lot.fw < 10 ? ROOF.gable : mainRoof, ac ? 1 : 0, tone0, h);
       yardFrom = sb + dm;
       if (ok) {
-        door(c, lot, lot.fw * (0.3 + 0.4 * R()), sb, wood ? 2.8 : 1.8);
+        frontageDoor(placed[0],.3+.4*R(),wood ? 2.8 : 1.8);
         if (wood && culture !== "mideast" && lot.cls <= 1 && R() < 0.45) put(lot.fw * 0.08, lot.fw * 0.92, Math.max(0.2, sb - 1.5), sb - 0.05, ROOF.shed, 0, 7, 1);
         if (plan2 === "L") {
           const [lo, hi] = usable(lot, yardFrom, yardFrom + 4), ww = Math.min(S * 0.75, (hi - lo - 2 * g) * 0.45), wl = Math.min(S * 1.5, fd - dm - sb - 2.5);
@@ -19705,7 +26354,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
             const left = R() < 0.5;
             if (left) put(lo, lo + g + ww, yardFrom + 0.05, yardFrom + wl, wingRoof, 1, tone0, Math.max(1, h - 1));
             else put(hi - g - ww, hi, yardFrom + 0.05, yardFrom + wl, wingRoof, 1, tone0, Math.max(1, h - 1));
-            yardFrom += wl * 0.5;
+            yardFrom += wl;
           }
         }
       }
@@ -19715,7 +26364,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       const [lo, hi] = usable(lot, v0, v0 + dd), mid = (lo + hi) / 2 + (R() - 0.5) * Math.max(0, hi - lo - ww - 2 * g) * 0.6;
       ok = put(mid - ww / 2, mid + ww / 2, v0, v0 + dd, wood && culture !== "mideast" ? ROOF.gable : mainRoof, ww >= dd ? 0 : 1, tone0, Math.max(1, h - 1));
       if (ok) {
-        door(c, lot, mid, v0, 1.6);
+        frontageDoor(placed[0],.5,1.6);
         yardFrom = v0 + dd;
         if (v0 > 2.5) {
           c.o.yards.push(...rectW(lot, Math.max(lo, 0) + 0.4, Math.min(hi, lot.fw) - 0.4, 0.4, v0 - 0.4));
@@ -19748,10 +26397,6 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       }
     }
     void fence;
-  }
-  function door(c, lot, u, v, w) {
-    const [x, y] = W(lot, u, v);
-    c.o.doors.push(x, y, Math.atan2(lot.uy, lot.ux), w);
   }
   function tree(c, x, y, r) {
     const site = c.st.site;
@@ -19854,7 +26499,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
     const ob = obb(poly);
     if (!ob) return;
     const culture = p.axes.culture, wood = p.axes.material === "wood";
-    const compact = c.st.site.input.city.population < 1e4 && area(poly) < 1500;
+    const compact = c.b.localMarket || c.st.site.input.city.population < 1e4 && area(poly) < 1500;
     const form = marketForm(ob.hu, ob.hv, area(poly) / (4 * ob.hu * ob.hv), hash32(p.seed, "market-form", c.b.id) >>> 0);
     const hallDepth = wood ? 9 : 11;
     const vHall = form === "aisle" || form === "nodes" ? ob.hv * 0.63 : 0;
@@ -20200,7 +26845,8 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
           const id = segs.length;
           segs.push([P2[i - 2], P2[i - 1], P2[i], P2[i + 1], w.w / 2, w.kind]);
           wg.insertBox(id, Math.min(P2[i - 2], P2[i]) - w.w, Math.min(P2[i - 1], P2[i + 1]) - w.w, Math.max(P2[i - 2], P2[i]) + w.w, Math.max(P2[i - 1], P2[i + 1]) + w.w);
-          if (w.kind !== "wing" && site.wet((P2[i - 2] + P2[i]) / 2, (P2[i - 1] + P2[i + 1]) / 2, -1)) wallInWater++;
+          const margin = w.kind === "main" ? w.w / 2 : 0;
+          if (!site.segDry(P2[i-2],P2[i-1],P2[i],P2[i+1],margin,1.5)) wallInWater++;
         }
       }
       const ws = new Int32Array(segs.length + 1);
@@ -20254,7 +26900,7 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
       walls: { bldOnWall, roadThroughWall, wallInWater },
       ms: 0
     };
-    rep.ok = crossings === 0 && wetEdges === 0 && badBridges === 0 && overSea === 0 && comps <= 1 && dangling === 0 && lotWet === 0 && lotRoad === 0 && lotOver === 0 && bWet === 0 && bRoad === 0 && bOver === 0 && steep === 0 && outside === 0 && onLane === 0 && blockOverlaps === 0 && dockBad === 0 && dockDry === 0 && bldOnWall === 0 && roadThroughWall === 0;
+    rep.ok = crossings === 0 && wetEdges === 0 && badBridges === 0 && overSea === 0 && comps <= 1 && dangling === 0 && lotWet === 0 && lotRoad === 0 && lotOver === 0 && bWet === 0 && bRoad === 0 && bOver === 0 && steep === 0 && outside === 0 && onLane === 0 && blockOverlaps === 0 && dockBad === 0 && dockDry === 0 && bldOnWall === 0 && roadThroughWall === 0 && wallInWater === 0;
     rep.ms = +((typeof performance !== "undefined" ? performance.now() : 0) - t0).toFixed(1);
     void BLOCK_KIND;
     return rep;
@@ -20295,7 +26941,73 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
   var queue = [];
   var timer = 0;
   var cache = /* @__PURE__ */ new Map();
+  // 城郊交界遇到横穿的水道时，以真实河道分界。沿水道的法向判别城内侧，
+  // 径直穿城的河段、街区和贴近图框的区域不参与分割。
+  function bankMask(detail, site, sk) {
+    if (sk.siteGeo?.dam || site.input.city.naturalSite?.proto==='nat-delta') return detail;
+    const H=sk.half, size=detail.width, unit=2*H/size, band=H*.32;
+    const channels=[];
+    for(const pts of [...sk.creeks,...site.rivers]) {
+      if(pts.length<6)continue;
+      const xy=[];
+      for(let i=0;i<pts.length;i+=3)xy.push(pts[i],pts[i+1]);
+      const line=new LfLine(xy);
+      if(line.length>H*.24)channels.push(line);
+    }
+    if(!channels.length)return detail;
+    const source=new OffscreenCanvas(size,size).getContext('2d',{willReadFrequently:true});
+    source.drawImage(detail,0,0);
+    const base=source.getImageData(0,0,size,size).data;
+    const gain=new Float32Array(size*size), distance=new Float32Array(size*size);
+    let count=0;
+    for(let j=0,k=0;j<size;j++)for(let i=0;i<size;i++,k++){
+      const a=base[k*4+3]/255;
+      if(!a || a===1)continue;
+      const x=(i+.5)*unit-H,y=(j+.5)*unit-H;
+      let inside=0, outside=0, nearest=band;
+      for(const line of channels){
+        const p=line.near(x,y,band);
+        if(!p)continue;
+        // 用稍长的弦定朝向，避免小弯道之间里外岸互换。
+        const [ax,ay]=line.at(p.s-H*.15),[bx,by]=line.at(p.s+H*.15);
+        const side=(ax*by-ay*bx)/(Math.hypot(bx-ax,by-ay)||1);
+        const strength=lfStep(.18,.44,Math.abs(side)/H)*lfStep(band,H*.17,p.d)*
+            lfStep(0,H*.14,Math.min(p.s,line.length-p.s));
+        if(!strength)continue;
+        if(p.side*side>0)inside=Math.max(inside,strength);
+        else outside=Math.max(outside,strength);
+        nearest=Math.min(nearest,p.d);
+      }
+      if(!inside&&!outside)continue;
+      // 两条溪流夹出的地块归同一侧，不能沿两河等距线再切一刀。
+      const change=(a+(1-a)*inside)*(1-outside)-a;
+      gain[k]=(change>0 ? change/(1-a) : -change/a)*lfStep(0,.06,a)*lfStep(1,.94,a);
+      distance[k]=Math.sign(change)*nearest/unit;
+      count++;
+    }
+    if(!count)return detail;
+    // 先内插有符号距离，再按岸别取舍，避免把小溪附近的田块和树林混成透明层。
+    const N=size*3, canvas=new OffscreenCanvas(N,N), ctx=canvas.getContext('2d',{willReadFrequently:true});
+    ctx.drawImage(detail,0,0,N,N);
+    const image=ctx.getImageData(0,0,N,N), data=image.data;
+    for(let y=1;y<N-2;y++)for(let x=1;x<N-2;x++){
+      const u=(x-1)/3,v=(y-1)/3,i=u|0,j=v|0,k=i+j*size;
+      if(!gain[k]&&!gain[k+1]&&!gain[k+size]&&!gain[k+size+1])continue;
+      const f=u-i,g=v-j, a=(1-f)*(1-g),b=f*(1-g),c=(1-f)*g,d=f*g;
+      const amount=gain[k]*a+gain[k+1]*b+gain[k+size]*c+gain[k+size+1]*d;
+      const inside=distance[k]*a+distance[k+1]*b+distance[k+size]*c+distance[k+size+1]*d;
+      const t=4*(x+y*N)+3;
+      data[t]+=((inside>0?255:0)-data[t])*amount;
+    }
+    ctx.putImageData(image,0,0);
+    detail.close();
+    return canvas.transferToImageBitmap();
+  }
+  let groundTexture;
   var post = (m, tr = []) => self.postMessage(m, tr);
+  function rootTransfers(roots) {
+    return roots ? [roots.bark.buffer,roots.rib.buffer,roots.moss.buffer] : [];
+  }
   function detailTransfers(d) {
     return [d.lots, d.lotOff, d.lotKind, d.parts, d.partBld, d.partRoof, d.partAxis, d.partTone, d.partH, d.walls, d.doors, d.yards, d.yardKind, d.trees, d.lanes, d.stalls].map((a) => a.buffer);
   }
@@ -20339,11 +27051,27 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         const t0 = performance.now();
         state = buildSkeleton(m.input, m.axes, m.variant);
         cache = prepareOverview(state);
+        if (m.input.city.heritage?.ruined != null) {
+          weatherCity(state, m.input.city.heritage);
+          cache.clear();
+        }
         const sk = state.skeleton;
         sk.timings.total = +(performance.now() - t0).toFixed(1);
         const out = { ...sk, terrainImage: { ...sk.terrainImage }, fields: { pts: sk.fields.pts.slice(), off: sk.fields.off.slice(), tone: sk.fields.tone.slice() }, furrows: sk.furrows.slice(), trees: sk.trees.slice() };
-        post({ type: "skeleton", job, skeleton: out }, [out.terrainImage.px.buffer, ...out.terrainImage.shade ? [out.terrainImage.shade.buffer] : [], out.fields.pts.buffer, out.furrows.buffer, out.trees.buffer]);
+        // siteGeo shares the DEM and water-distance buffers with the worker's Site. Clone those arrays.
+        post({ type: "skeleton", job, skeleton: out }, [...rootTransfers(out.terrainImage.buttress), out.terrainImage.px.buffer, ...out.terrainImage.shade ? [out.terrainImage.shade.buffer] : [], out.fields.pts.buffer, out.furrows.buffer, out.trees.buffer]);
         sk.terrainImage = { w: 0, h: 0, px: new Uint8ClampedArray(0) };
+      } else if (m.type === "region") {
+        if (!m.area && (m.job !== job || !state)) return;
+        const {climate}=m.input;
+        const surface=m.area ? {zone:climateZone(climate),cover:covers[climate.biome]} : null;
+        const {texture,...out} = self.RegionLandscape.paint(m.input,state,{rng,noise2,hash32,landscapeArt,lfDist,clipHalf,subdivideFurlong,marching,astar,dijkstra,chaikin,magicRock},surface);
+        groundTexture=texture;
+        if(!m.area)out.detail = bankMask(out.detail,state.site,state.skeleton);
+        post({type:"region",job,half:m.input.frame.half,...out},[...rootTransfers(out.buttress),out.detail,out.image,out.density,out.crowns,...out.relief.map(t=>t.points.buffer),out.fields.pts.buffer,out.fields.off.buffer,out.fields.tone.buffer]);
+      } else if (m.type === "texture") {
+        const image=self.RegionTexture.draw(groundTexture,m.cam,noise2);
+        post({type:"texture",image,cam:m.cam},[image]);
       } else if (m.type === "detail") {
         if (m.job !== job || !state) return;
         queue = m.ids.slice();
@@ -20357,7 +27085,10 @@ importScripts("institution-placement.js?build=160-civic-plots", "institution-gro
         rep.blocks.detailed = all.length;
         post({ type: "audit", job, report: rep });
       } else if (m.type === "classify") {
-        const inp = m.input.fine ? m.input : shapeLand(m.input, null), an = analyse(inp), a = autoAxes(inp, an.stats);
+        const c = m.input.city;
+        const special = c.wonderSite || c.workSite || c.naturalSite;
+        const inp = m.input.fine ? m.input : special ? shapeSiteLand(m.input, null, special) : shapeLand(m.input, null);
+        const an = analyse(inp), a = autoAxes(inp, an.stats);
         if (inp.landform) a.axes.terrain = inp.landform.kind;
         post({ type: "classify", job: m.job, result: { axes: a.axes, why: a.why, stats: an.stats, population: m.input.city.population, lib: m.input.city.lib } });
       } else if (m.type === "cancel") {

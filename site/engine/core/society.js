@@ -28,7 +28,9 @@
         if (!(y >= 0 && y < height)) return false;
         const i = Math.floor(y) * width + ((Math.floor(x) % width + width) % width);
         const snow = h.fineSnow[i];
-        if (snow === 2 || snow === 4) return false;
+        if (i === h.treePixel) return true;
+        if (snow === 2) return i === h.refugeCell;
+        if (snow === 4) return false;
         // The detailed terrain fades into snow over a 120 m relief band. Keep the
         // settlement below that fringe, including on slopes between cell centres.
         return G.Noise.surface(h.fineElevation, width, height, x, y) + 120 <
@@ -181,6 +183,516 @@
         v[i] = lv;
         return top;
     };
+    // 以终局开通的路线与河道求交，补修道路也在同一处生成桥位。
+    function roadBridges(P, Hy, roadOut) {
+        const FW=P.W, qth=Hy.qth, bridges=[];
+        const rv = Hy.rivers, cellH = new Map(), key = (x, y) => (Math.floor(y / 4) * 4096 + Math.floor(((x % FW) + FW) % FW / 4));
+        for (let s0 = 0; s0 < rv.offs.length - 1; s0++)
+            for (let v = rv.offs[s0] + 1; v < rv.offs[s0 + 1]; v++) {
+                const q = rv.pts[v * 7 + 2] / qth;
+                if (q < 3)
+                    continue;
+                const ax = rv.pts[v * 7 - 7], ay = rv.pts[v * 7 - 6], bx = rv.pts[v * 7], by = rv.pts[v * 7 + 1];
+                if (Math.abs(bx - ax) > 8)
+                    continue;
+                const k1 = key(ax, ay), k2 = key(bx, by);
+                for (const kk of new Set([k1, k2])) {
+                    (cellH.get(kk) || cellH.set(kk, []).get(kk)).push([ax, ay, bx, by, q, rv.tiers ? rv.tiers[s0] : 3]);
+                }
+            }
+        const seen = [];
+        for (const [cls, imp] of [['trunk', 0], ['regional', 1], ['local', 2]])
+            for (const [index, l] of roadOut[cls].entries())
+                for (let i = 2; i < l.length; i += 2) {
+                    const px0 = l[i - 2], py0 = l[i - 1], px1 = l[i], py1 = l[i + 1];
+                    if (Math.abs(px1 - px0) > 8)
+                        continue;
+                    const cand = new Set([key(px0, py0), key(px1, py1)]);
+                    for (const kk of cand)
+                        for (const [ax, ay, bx, by, q, tier] of cellH.get(kk) || []) {
+                            const d1x = px1 - px0, d1y = py1 - py0, d2x = bx - ax, d2y = by - ay, den = d1x * d2y - d1y * d2x;
+                            if (Math.abs(den) < 1e-9)
+                                continue;
+                            const t = ((ax - px0) * d2y - (ay - py0) * d2x) / den, u = ((ax - px0) * d1y - (ay - py0) * d1x) / den;
+                            if (t < 0 || t > 1 || u < 0 || u > 1)
+                                continue;
+                            const x = px0 + d1x * t, y = py0 + d1y * t;
+                            if (seen.some(o => Math.abs(o[0] - x) < 0.6 && Math.abs(o[1] - y) < 0.6))
+                                continue;
+                            seen.push([x, y]);
+                            if (bridges.length < 8000)
+                                bridges.push([x, y, Math.atan2(d1y, d1x), imp, Math.min(4, Math.floor(Math.log2(q))), tier, index, i]);
+                        }
+                }
+        return bridges;
+    }
+    // 保留细网格选出的山口和渡口。只在相邻断面内选路心，转弯以外不作整段拟合。
+    function shapeRoad(P, Hy, line, imp, clear) {
+        if (line.length < 6) return line;
+        const { W, H, elev } = P, local = imp === 'local';
+        const height = (x, y) => G.Noise.surfaceRaw(elev, W, H, x, y);
+        const flow = (x, y) => Hy.q[Math.floor(y) * W + ((Math.floor(x) % W + W) % W)] / Hy.qth;
+        const points = [line[0], line[1]];
+        for (let i = 2; i < line.length - 2; i += 2) {
+            const ax = line[i-2], ay = line[i-1], bx = line[i+2], by = line[i+3];
+            const x = line[i], y = line[i+1], dx = bx-ax, dy = by-ay, len = Math.hypot(dx,dy);
+            if (len < .001) { points.push(x,y); continue; }
+            // 平原上化开八方向网格的台阶。陡坡、谷底和涉水点保留更多原始偏转。
+            const left = points.at(-2), top = points.at(-1);
+            const ha = local ? height(left,top) : height(ax,ay), hb = height(bx,by), h = height(x,y);
+            const relief = Math.abs(ha-h) + Math.abs(hb-h);
+            const ford = flow(x,y) > 1;
+            const blend = ford ? .08 : (local ? .46 : .61) / (1 + relief / 125);
+            const mx = x + ((ax+bx)*.5-x)*blend, my = y + ((ay+by)*.5-y)*blend;
+            const options = [];
+            const offsets = local ? [0, -.12, .12, -.24, .24, -.4, .4, -.55, .55] : [0, -.16, .16, -.32, .32];
+            for (const offset of ford ? [0] : offsets) {
+                const u = mx - dy*offset/len, v = my + dx*offset/len;
+                if (v < 0 || v >= H || (!ford && flow(u,v) > 1)) continue;
+                const z = height(u,v), l = height(((local ? left : ax)+u)*.5,((local ? top : ay)+v)*.5), r = height((bx+u)*.5,(by+v)*.5);
+                const climb = Math.abs(l-ha)+Math.abs(z-l)+Math.abs(r-z)+Math.abs(hb-r);
+                // 局部起伏相近时优先平顺延伸，保留真正绕坡的拐点。
+                const bend = local ? Math.hypot(2*u-left-bx, 2*v-top-by) : 0;
+                if (local && !ford && (Math.hypot(u-left,v-top) < .15 || Math.hypot(u-bx,v-by) < .15)) continue;
+                const cost = climb + Math.abs(z-(ha+hb)*.5)*.36 + offset*offset*(local ? 15 : 38) + bend * 6;
+                if (cost < Infinity) options.push({u,v,cost});
+            }
+            // 候选只依赖相邻断面。按代价稳定排序，找到最优可行路心后停止岸线检测。
+            options.sort((a,b)=>a.cost-b.cost);
+            const best = options.find(p=>clear(left,top,p.u,p.v) && clear(p.u,p.v,bx,by));
+            if (best) points.push(best.u,best.v);
+            else points.push(x,y);
+        }
+        points.push(line.at(-2),line.at(-1));
+        // 在干燥的缓坡上拉直不必要的格点绕行。比较新旧路段的真实断面，
+        // 不能抄近道穿过水体、另开渡口或切上山脊。正反交替，避免偏向一端。
+        const gradeCost = (ax,ay,bx,by) => {
+            const dx=bx-ax,dy=by-ay, length=Math.hypot(dx,dy);
+            const steps=Math.max(2,Math.ceil(length*4));
+            let h=height(ax,ay), climb=0;
+            for(let k=1;k<=steps;k++) {
+                const x=ax+dx*k/steps, y=ay+dy*k/steps;
+                if (flow(x,y)>1) return Infinity;
+                const z=height(x,y);
+                climb+=Math.abs(z-h);
+                h=z;
+            }
+            return length+climb/(local?67:105);
+        };
+        for (let pass=0;pass<3;pass++) {
+            const step=pass%2 ? -2 : 2, start=step<0 ? points.length-4 : 2;
+            for(let i=start;i>=2 && i<points.length-2;i+=step) {
+                const ax=points[i-2],ay=points[i-1],x=points[i],y=points[i+1],bx=points[i+2],by=points[i+3];
+                const l=Math.hypot(x-ax,y-ay), r=Math.hypot(x-bx,y-by);
+                if (l+r<.01 || flow(x,y)>1 || flow(ax,ay)>1 || flow(bx,by)>1) continue;
+                const t=Math.max(.25,Math.min(.75,l/(l+r)));
+                const dx=ax+(bx-ax)*t-x,dy=ay+(by-ay)*t-y;
+                if (dx*dx+dy*dy<.00004) continue;
+                const old=gradeCost(ax,ay,x,y)+gradeCost(x,y,bx,by);
+                if(!Number.isFinite(old))continue;
+                for (const pull of [local ? .54 : .74,.26]) {
+                    const u=x+dx*pull,v=y+dy*pull;
+                    if (gradeCost(ax,ay,u,v)+gradeCost(u,v,bx,by)>old+.002 ||
+                        !clear(ax,ay,u,v) || !clear(u,v,bx,by))continue;
+                    points[i]=u; points[i+1]=v;
+                    break;
+                }
+            }
+        }
+        // 在弯心两侧有限距离内圆角。较长直段、城址和路口保持不动。
+        const result = [points[0],points[1]];
+        for (let i=2; i<points.length-2; i+=2) {
+            const x=points[i], y=points[i+1], ax=points[i-2]-x, ay=points[i-1]-y;
+            const bx=points[i+2]-x, by=points[i+3]-y;
+            const l=Math.hypot(ax,ay), r=Math.hypot(bx,by);
+            // 紧贴等高线时少切弯，避免圆角越过刚绕开的山肩。
+            const cut=Math.min(l*.46, r*.46, local ? .49/(1+Math.abs(height(x,y)-height(x+(ax+bx)*.16,y+(ay+by)*.16))/18) : .64);
+            if (cut<.01 || Math.abs(ax*by-ay*bx)<.025*l*r) { result.push(x,y); continue; }
+            const u=ax*cut/l, v=ay*cut/l, p=bx*cut/r, q=by*cut/r;
+            // 岸边单个转弯不能切角时，只保留这一处折点。
+            const cx=x+.25*(u+p), cy=y+.25*(v+q);
+            if (clear(x+u,y+v,cx,cy) && clear(cx,cy,x+p,y+q))
+                result.push(x+u,y+v,cx,cy,x+p,y+q);
+            else result.push(x,y);
+        }
+        result.push(points.at(-2),points.at(-1));
+        const out = Float32Array.from(result);
+        for (let i=2; i<out.length; i+=2)
+            if (!clear(out[i-2],out[i-1],out[i],out[i+1])) {
+                const sharp=Float32Array.from(points);
+                for(let k=2;k<sharp.length;k+=2)
+                    if(!clear(sharp[k-2],sharp[k-1],sharp[k],sharp[k+1]))return line;
+                return sharp;
+            }
+        return out;
+    }
+    // 同一城外的两条路若在几格内再次相交，沿先建的道路共用进城段，过交点再分岔。
+    function roadApproaches(width, clear) {
+        const paths = new Map();
+        function anchor(line, end) {
+            const i = end ? line.length-2 : 0;
+            return Math.round((line[i]+width)*1000)%(width*1000) + ',' + Math.round(line[i+1]*1000);
+        }
+        function remember(line) {
+            for (const end of [false,true]) {
+                const key=anchor(line,end);
+                if (!paths.has(key)) paths.set(key,[]);
+                paths.get(key).push({line,end});
+            }
+        }
+        function prefix(line,end) {
+            const pts=[];
+            let len=0;
+            for (let k=0; k<line.length; k+=2) {
+                const i=end ? line.length-k-2 : k, x=line[i], y=line[i+1];
+                if (k) len+=Math.hypot(x-pts.at(-1).x,y-pts.at(-1).y);
+                pts.push({x,y,len,i});
+                if (len>=4) break;
+            }
+            return pts;
+        }
+        function share(line,end,branch) {
+            const near=paths.get(anchor(line,end));
+            if (!near) return line;
+            const a=prefix(line,end);
+            for (const prev of near) {
+                const b=prefix(prev.line,prev.end);
+                const shift=width*Math.round((a[0].x-b[0].x)/width);
+                // 同向并行的进城路不一定相交。先合用旧线，到分路处才离开。
+                for(let j=b.length-1;j>0;j--) {
+                    const t=b[j];
+                    if(t.len<.55)break;
+                    const x=t.x+shift, y=t.y;
+                    for(let i=a.length-2;i>0;i--) {
+                        const s=a[i], tail=a[i+1];
+                        if (s.len<t.len-.25 || s.len>t.len+.25 ||
+                            Math.hypot(s.x-x,s.y-y)>Math.min(.22,t.len*.16))continue;
+                        const dx=tail.x-x, dy=tail.y-y;
+                        if (Math.hypot(dx,dy)<.12 || dx*(tail.x-s.x)+dy*(tail.y-s.y)<=0 ||
+                            !clear(x,y,tail.x,tail.y))continue;
+                        const stub=b.slice(0,j+1);
+                        if (!end)return Float32Array.from([...stub.flatMap(p=>[p.x+shift,p.y]),...line.subarray(tail.i)]);
+                        return Float32Array.from([...line.subarray(0,tail.i+2),...stub.reverse().flatMap(p=>[p.x+shift,p.y])]);
+                    }
+                }
+                // 两条乡道同向离城，借一段已经通行的路，在平缓处才分岔。
+                // 新建里程至少减少 16%，往来聚落的行程最多增加 14%。
+                if(branch) {
+                    const tail=a.find(p=>p.len>=1.85) || a.at(-1);
+                    for(let j=b.length-1;j>0 && tail.len>1.3;j--) {
+                        const t=b[j],x=t.x+shift,y=t.y;
+                        if(t.len>tail.len*.58 || t.len<.38)continue;
+                        const gap=Math.hypot(x-tail.x,y-tail.y);
+                        if (gap>.84*tail.len || gap+t.len>1.14*tail.len || gap<.48*tail.len) continue;
+                        const path=branch(x,y,tail.x,tail.y);
+                        if(!path)continue;
+                        const joined=b.slice(0,j).map(p=>[p.x+shift,p.y]).concat(path);
+                        if(!end)return Float32Array.from([...joined.flat(),...line.subarray(tail.i)]);
+                        return Float32Array.from([...line.subarray(0,tail.i+2),...joined.reverse().flat()]);
+                    }
+                }
+                for (let i=a.length-1; i>=1; i--) {
+                    const s=a[i-1], dx=a[i].x-s.x, dy=a[i].y-s.y;
+                    for (let j=b.length-1; j>=1; j--) {
+                        const t=b[j-1], ux=b[j].x-t.x, uy=b[j].y-t.y, det=dx*uy-dy*ux;
+                        if (Math.abs(det)<1e-7) continue;
+                        const rx=t.x+shift-s.x, ry=t.y-s.y;
+                        const f=(rx*uy-ry*ux)/det, g=(rx*dy-ry*dx)/det;
+                        if (f<=0 || f>=.99999 || g<=0 || g>1) continue;
+                        const x=Math.fround(s.x+dx*f), y=Math.fround(s.y+dy*f);
+                        const d=s.len+f*Math.hypot(dx,dy), old=t.len+g*Math.hypot(ux,uy);
+                        if (d<.3 || d>4 || old>d*1.28 || Math.hypot(x-a[0].x,y-a[0].y)<.2) continue;
+                        if (!clear(t.x+shift,t.y,x,y) || !clear(x,y,a[i].x,a[i].y)) continue;
+                        const points=b.slice(0,j).flatMap(p=>[p.x+shift,p.y]);
+                        points.push(x,y);
+                        const k=a[i].i;
+                        if (!end) return Float32Array.from([...points,...line.subarray(k)]);
+                        const out=Array.from(line.subarray(0,k+2));
+                        for (let m=points.length-2; m>=0; m-=2) out.push(points[m],points[m+1]);
+                        return Float32Array.from(out);
+                    }
+                }
+            }
+            return line;
+        }
+        function add(line,branch) {
+            const path=share(share(line,false,branch),true,branch);
+            remember(path);
+            return path;
+        }
+        return {remember,add};
+    }
+    // 细化结束后再按实际端点查连通性。小路网从已有城址同时出发，沿最便宜的陆路
+    // 并入另一个路网。每次只合并两个原本不相通的分组，孤岛不会向对岸画线。
+    function connectRoads(P, Hy, cities, roads, surface) {
+        const { W, H, elev } = P;
+        const wrap = x => (x % W + W) % W;
+        const center = j => [j % W + .5, Math.floor(j / W) + .5];
+        const clear = (x,y,u,v) => surface.segment(x,y,u,v,0);
+        const parent = new Map();
+        function root(i) {
+            let a=i;
+            while (parent.has(a)) a=parent.get(a);
+            if (a!==i) parent.set(i,a);
+            return a;
+        }
+        const key = (x,y) => Math.round(wrap(x)*20)%(W*20) + ',' + Math.round(y*20);
+        for (const r of roads) {
+            for (const line of r.lines) {
+                const a=root(key(line[0],line[1])), b=root(key(line.at(-2),line.at(-1)));
+                if (a!==b) parent.set(a,b);
+            }
+        }
+        const groups = new Map(), target = new Map(), entries = [], turns = new Map();
+        cities.forEach((c,i) => {
+            if (!c || c.tier==='site') return;
+            const x=Math.fround(c.x), y=Math.fround(c.y);
+            const group=root(key(x,y)), base=Math.floor(y)*W+wrap(Math.floor(x));
+            let entry=base;
+            if (!clear(x,y,...center(entry))) {
+                // 玩家放在岸边的城址不移动，从临近可达的陆格接出。
+                let best=Infinity;
+                for (let d=0; d<8; d++) {
+                    const px=Math.floor(x)+DX[d]+.5, py=Math.floor(y)+DY[d]+.5;
+                    const cost=(px-x)**2+(py-y)**2;
+                    if (cost<best && clear(x,y,px,py)) {
+                        best=cost;
+                        entry=Math.floor(py)*W+wrap(Math.floor(px));
+                    }
+                }
+                // 紧贴曲折岸线时，先沿岸走一小段再转向内陆。两段都要留出实际路宽。
+                if (!isFinite(best)) {
+                    for (const radius of [.12,.35,.7]) {
+                        for (let k=0; k<32; k++) {
+                            const angle=k*Math.PI/16;
+                            const u=Math.fround(x+Math.cos(angle)*radius), v=Math.fround(y+Math.sin(angle)*radius);
+                            if (!clear(x,y,u,v)) continue;
+                            for (let d=-1; d<8; d++) {
+                                const px=Math.floor(x)+(d<0?0:DX[d])+.5, py=Math.floor(y)+(d<0?0:DY[d])+.5;
+                                const cost=radius+Math.hypot(u-px,v-py);
+                                if (cost>=best || !clear(u,v,px,py)) continue;
+                                best=cost;
+                                entry=Math.floor(py)*W+wrap(Math.floor(px));
+                                turns.set(i,[u,v]);
+                            }
+                        }
+                        if (isFinite(best)) break;
+                    }
+                }
+                if (!isFinite(best)) return;
+            }
+            entries[i]=entry;
+            if (!groups.has(group)) groups.set(group,[]);
+            groups.get(group).push(i);
+            if (!target.has(entry)) target.set(entry,[]);
+            target.get(entry).push(i);
+        });
+        if (groups.size<2) return [];
+        const pending = Array.from(groups.values()).sort((a,b)=>a.length-b.length);
+        const owner = [];
+        for (const group of pending)
+            for (const i of group) owner[i]=group;
+        const dist = new Float64Array(W*H), pred = new Int32Array(W*H), visited = [];
+        const queue = new Heap(256), links = [];
+        function relax(j, cost, from) {
+            if (!dist[j]) visited.push(j);
+            dist[j]=cost;
+            pred[j]=from;
+            queue.push(j,cost);
+        }
+        function closest(group) {
+            for (const j of visited) dist[j]=0;
+            visited.length=queue.n=0;
+            for (const i of group) relax(entries[i],1,-i-1);
+            while (queue.n) {
+                const a=queue.pop(), cost=queue.top;
+                if (cost!==dist[a]) continue;
+                const next=target.get(a)?.find(i=>owner[i]!==group);
+                if (next!==undefined) {
+                    const path=[];
+                    let at=a;
+                    while (at>=0) { path.push(at); at=pred[at]; }
+                    return { sa:-at-1, sb:next, path:path.reverse() };
+                }
+                const x=a%W, y=Math.floor(a/W);
+                for (let d=0; d<8; d++) {
+                    const yy=y+DY[d];
+                    if (yy<0 || yy>=H) continue;
+                    const b=yy*W+wrap(x+DX[d]);
+                    if (elev[b]<=0 || Hy.lake[b] || (dist[b] && dist[b]<=cost)) continue;
+                    const flow=Hy.q[b]/Hy.qth;
+                    const step=DL[d]*(1+Math.max(0,elev[b]-2200)/750) + Math.abs(elev[b]-elev[a])/86
+                        + (flow>1 ? .6+Math.min(5,Math.log2(flow)*.85) : 0);
+                    if (dist[b] && cost+step>=dist[b]) continue;
+                    if (clear(x+.5,y+.5,x+DX[d]+.5,yy+.5)) relax(b,cost+step,a);
+                }
+            }
+            return null;
+        }
+        for (let n=0; n<pending.length-1; n++) {
+            const group=pending[n], match=closest(group);
+            if (!match) continue;
+            const { sa,sb,path }=match, a=cities[sa], b=cities[sb], pts=[a.x,a.y];
+            const append = (x,y) => {
+                x+=Math.round((pts.at(-2)-x)/W)*W;
+                if (x!==pts.at(-2) || y!==pts.at(-1)) pts.push(x,y);
+            };
+            if (turns.has(sa)) append(...turns.get(sa));
+            for (let k=0; k<path.length; k++) {
+                if (k===0 && path.length>1 && clear(pts.at(-2),pts.at(-1),...center(path[1]))) continue;
+                if (k===path.length-1 && clear(pts.at(-2),pts.at(-1),b.x,b.y)) continue;
+                append(...center(path[k]));
+            }
+            if (turns.has(sb) && !clear(pts.at(-2),pts.at(-1),b.x,b.y)) append(...turns.get(sb));
+            append(b.x,b.y);
+            const imp=a.tier==='town' && b.tier==='town' ? 'local' : 'regional';
+            const line=shapeRoad(P,Hy,Float32Array.from(pts),imp,clear);
+            if (line.length<4) continue;
+            links.push({sa,sb,imp,lines:[line]});
+            const other=owner[sb];
+            for (const i of group) { other.push(i); owner[i]=other; }
+        }
+        return links;
+    }
+    function nearbyRouteTest(graph) {
+        // 用实际山口、坡度与渡河代价比较绕行；只搜索直达成本数倍以内的路段。
+        const distance = new Float64Array(graph.length);
+        const visited = new Uint32Array(graph.length);
+        let search = 0;
+        return function hasNearbyRoute(start, goal, limit) {
+            const queue = new Heap(32);
+            search++;
+            queue.push(start, 0);
+            distance[start] = 0;
+            visited[start] = search;
+            while (queue.n) {
+                const at = queue.pop(), cost = queue.top;
+                if (at === goal) return true;
+                if (cost !== distance[at]) continue;
+                for (const [to, step] of graph[at]) {
+                    const total = cost + step;
+                    if (total > limit || (visited[to] === search && total >= distance[to])) continue;
+                    distance[to] = total;
+                    visited[to] = search;
+                    queue.push(to, total);
+                }
+            }
+            return false;
+        };
+    }
+
+    // 国家、县治形成以后，按当地需求补市场之间的横路。候选沿用地形寻路产生的相邻走廊。
+    // 不改变决定早期聚落和疆域的骨干网，也不让尚未修通的线路参与绕行计算。
+    function marketRoads(nodes, built, reserve, density, meanDensity, level, width, build) {
+        const graph = Array.from(nodes, () => []);
+        const link = r => {
+            graph[r.a].push([r.b, r.cost]);
+            graph[r.b].push([r.a, r.cost]);
+        };
+        for (const r of built) link(r);
+        const nearby = nearbyRouteTest(graph);
+        const demand = nodes.map(({s,cell}) => {
+            if (!s) return 0;
+            const people = density[cell] / Math.max(.01,meanDensity);
+            const hub = s.tier === 'metropolis' ? .28 : s.tier === 'city' ? .14 : 0;
+            return Math.min(1, smoothstep(.55,3.5,people) + hub);
+        });
+        const limit = nodes.map(({s},i) => 2 + (demand[i] >= .25) + (demand[i] >= .65) +
+            (demand[i] >= .8 && s.tier !== 'town'));
+        // 不沿已有出城方向再挤一条平行路。跨经度接缝的相邻聚落取短弧。
+        const position = ({s,cell}) => s?.fx!==undefined ? [s.fx/2,s.fy/2] : [cell%width+.5,Math.floor(cell/width)+.5];
+        const positions = nodes.map(position);
+        const angle = (a,b) => {
+            const [x,y]=positions[a], [u,v]=positions[b], dx=u-x;
+            return Math.atan2(v-y,dx-Math.round(dx/width)*width);
+        };
+        function openSide(a,b) {
+            if (graph[a].length >= limit[a]) return false;
+            const heading=angle(a,b);
+            return !graph[a].some(([u]) => Math.cos(angle(a,u)-heading)>.83);
+        }
+        const pairs = [];
+        for (const r of reserve) {
+            const {a,b,cost}=r;
+            if (!nodes[a].s || !nodes[b].s || !(cost>0)) continue;
+            const trade = Math.sqrt(demand[a]*demand[b]);
+            if (trade < .17) continue;
+            const steps = Math.max(1,r.cells.length-1);
+            const friction = cost/steps;
+            // 陡坡、湿地、大河和过远的联络线需要更大的绕行收益。
+            if (friction > 5 + trade*2 || cost > (4+level*2)*(1+trade)) continue;
+            const ratio = [2.3,1.87,1.62][level] + 1.6*(1-trade) + .25*Math.max(0,friction-2);
+            const access = graph[a].length===1 || graph[b].length===1 ? .78 : 1;
+            pairs.push({r, ratio, priority:cost*access/(.4+trade)});
+        }
+        pairs.sort((a,b)=>a.priority-b.priority || a.r.a-b.r.a || a.r.b-b.r.b);
+        for (const {r,ratio} of pairs) {
+            const {a,b}=r;
+            // 两个小镇已有多条出口时，需要更明显的绕行才值得单铺一条路。
+            const busy = Math.min(graph[a].length,graph[b].length);
+            const secondary = nodes[a].s.tier==='town' && nodes[b].s.tier==='town';
+            const hurdle = ratio + (secondary ? .48 : .22)*Math.max(0,busy-1);
+            if (!openSide(a,b) || !openSide(b,a) || nearby(a,b,r.cost*hurdle)) continue;
+            if (build(r)) link(r);
+        }
+    }
+
+    // 初期干线先占用走廊，乡道先接通聚落，保留能大幅缩短行程的次通道。
+    function localRoadPlan(nodes, backbone, candidates, limitRatio, busy) {
+        const graph = Array.from(nodes, () => []);
+        const parent = nodes.map((_, i) => i);
+        const root = n => {
+            while (n !== parent[n]) {
+                parent[n] = parent[parent[n]];
+                n = parent[n];
+            }
+            return n;
+        };
+        const selected = new Set();
+        function retain(r) {
+            selected.add(r);
+            parent[root(r.a)] = root(r.b);
+            graph[r.a].push([r.b, r.cost, r]);
+            graph[r.b].push([r.a, r.cost, r]);
+        }
+        const local = candidates.slice().sort((a, b) => a.cost - b.cost || a.a - b.a || a.b - b.b);
+        for (const r of backbone) retain(r);
+        // 同一市镇已有两条通道时，先尝试沿线城镇接力。山口唯一可行的路仍然保留。
+        // 度数只增不减，出堆时再计入路口代价，不需要重排所有候选。
+        const pending = new Heap(Math.max(1, local.length));
+        local.forEach((r, i) => pending.push(i, r.cost));
+        const junctionCost = n => Math.max(0, graph[n].length - 1) * (busy?.[n] ? .52 : .16);
+        while (pending.n) {
+            const i = pending.pop(), r = local[i];
+            if (root(r.a) === root(r.b)) continue;
+            const cost = r.cost * (1 + junctionCost(r.a) + junctionCost(r.b));
+            if (cost > pending.top) pending.push(i, cost);
+            else retain(r);
+        }
+
+        const hasNearbyRoute = nearbyRouteTest(graph);
+        for (const r of limitRatio ? local : []) {
+            if (selected.has(r) || !nodes[r.a].s || !nodes[r.b].s) continue;
+            const a = graph[r.a], b = graph[r.b];
+            const crowded = busy[r.a] || busy[r.b];
+            const maxDegree = crowded ? 2 : 3;
+            if (a.length >= maxDegree || b.length >= maxDegree) continue;
+            if (a.some(([u]) => b.some(([v]) => u === v))) continue;
+            if (!hasNearbyRoute(r.a, r.b, r.cost * limitRatio * (crowded ? 1.65 : 1))) retain(r);
+        }
+        // 候选路撤下后，山口或汇流点有时会成为没有聚落的尽头。从末梢向内修剪。
+        const degree = graph.map(edges => edges.length);
+        const tips = [];
+        for (let n = 0; n < nodes.length; n++)
+            if (!nodes[n].s && degree[n] === 1) tips.push(n);
+        for (const n of tips) {
+            for (const [next, , r] of graph[n]) {
+                if (r.imp !== 'local' || !selected.delete(r)) continue;
+                if (--degree[next] === 1 && !nodes[next].s) tips.push(next);
+            }
+        }
+        return selected;
+    }
     function gridDistance(W) {
         return (a, b) => {
             const ya = (a / W) | 0, yb = (b / W) | 0;
@@ -189,6 +701,102 @@
             return Math.hypot(dx, ya - yb);
         };
     }
+    // 城址、路网和地名采用同一组有明显相对高度的山峰。
+    function representativePeaks(P, Hy, R) {
+        const FE = P.elev, FH = P.H, FWd = P.W, peaks = [];
+        for (let y = 2; y < FH - 2; y++)
+            for (let x = 0; x < FWd; x++) {
+                const i = y * FWd + x, h = FE[i];
+                if (h < 700 || Hy.lake[i])
+                    continue;
+                let ok = true;
+                for (let dy = -2; dy <= 2 && ok; dy++)
+                    for (let dx = -2; dx <= 2; dx++) {
+                        const j = (y + dy) * FWd + ((x + dx) % FWd + FWd) % FWd;
+                        if (Hy.lake[j] || FE[j] <= 0) {
+                            ok = false;
+                            break;
+                        }
+                    } // 不标在湖中小岛、海中礁石上
+                if (!ok)
+                    continue;
+                for (let dy = -1; dy <= 1 && ok; dy++)
+                    for (let dx = -1; dx <= 1; dx++) {
+                        if (!dx && !dy)
+                            continue;
+                        if (FE[(y + dy) * FWd + ((x + dx) % FWd + FWd) % FWd] >= h) {
+                            ok = false;
+                            break;
+                        }
+                    }
+                if (!ok)
+                    continue;
+                let base0 = -1e9;
+                for (const [dx, dy] of [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]]) {
+                    let m = 1e9;
+                    for (let r = 1; r <= 6; r++) {
+                        const yy = y + dy * r;
+                        if (yy < 0 || yy >= FH)
+                            break;
+                        const v = FE[yy * FWd + ((x + dx * r) % FWd + FWd) % FWd];
+                        if (v < m)
+                            m = v;
+                    }
+                    if (m > base0)
+                        base0 = m;
+                }
+                if (h - base0 >= 150)
+                    peaks.push([h, x, y]);
+            }
+        peaks.sort((a, b) => b[0] - a[0]);
+        const sel = [], spacing = 250 / (2 * Math.PI * R / FWd);
+        for (const p of peaks) {
+            if (sel.length >= 260)
+                break;
+            const cl = Math.cos((90 - p[2] / FH * 180) * Math.PI / 180);
+            if (sel.some(q => { let dx = Math.abs(q[1] - p[1]); dx = Math.min(dx, FWd - dx); return Math.hypot(dx * cl, q[2] - p[2]) < spacing; }))
+                continue;
+            sel.push(p);
+        }
+        return sel;
+    }
+    // 每个地块只取一次地貌修正。面状地貌读取实际覆盖区域，灵泉在原有影响半径内衰减。
+    function magicLandUse(M, { W, H, cellKm, cosL }) {
+        if (!M?.settings.terrain || M.settings.enabled === false || !M.sites.length) return null;
+        const rates = [], springs = new Map();
+        for (const s of M.sites) {
+            const effect = G.DataNaturals.BY_ID[s.proto].effect;
+            if (s.metrics.region && s.proto !== 'magic-maelstrom') {
+                // 承载损失或蓄水收益的一半折算为适耕面积变化。
+                rates[s.metrics.region] = ((effect.carry || 0) - (effect.drought || 0)) / 200;
+            }
+            if (s.proto !== 'magic-spring') continue;
+            const cx = s.x * W / M.W, cy = s.y * H / M.H, radius = effect.radius / cellKm;
+            for (let y = Math.max(0, Math.floor(cy-radius)); y < H && y <= cy+radius; y++) {
+                const span = Math.min(W/2, radius / cosL[y]);
+                for (let x = Math.floor(cx-span); x <= cx+span; x++) {
+                    const d = Math.hypot((x+.5-cx)*cosL[y], y+.5-cy);
+                    if (d >= radius) continue;
+                    const i = y*W + (x+W)%W, gain = (1-d/radius) * effect.carry/100;
+                    springs.set(i, Math.max(springs.get(i) || 0, gain));
+                }
+            }
+        }
+        const {zone,strength} = M.surface;
+        return (i,y) => {
+            const j = 2*y*M.W + 2*(i%W);
+            // 一个聚落格对应四格地表。荒地边缘保留耕地，灼热、冻土和裂隙核心大幅减产。
+            let rate = 0;
+            for (let k=0;k<4;k++) {
+                const p=j+(k&1)+(k>>1)*M.W, id=zone[p], a=strength[p]/255;
+                if (!id) continue;
+                const barren = id===2 || id===3 || id===6 ? .72 : id===4 ? .45 : id===8 ? .22 : 0;
+                rate += ((rates[id] || 0)*a - barren*a*a)*.25;
+            }
+            return rate < 0 ? rate : Math.max(rate, springs.get(i) || 0);
+        };
+    }
+
     function run(P, Cl, Hy, cfg, progress, options = {}) {
         const speciesLibraries = G.HumanRules.species(cfg);
         const rnd = mulberry32(cfg.seed + 3030);
@@ -287,6 +895,15 @@
         // water/ice majority. Represent each disconnected area at its land anchor.
         const unresolved = new Uint8Array(FW * P.H);
         const coarse = f => (Math.floor(f / FW) >> 1) * W + ((f % FW) >> 1);
+        const worldTree = P.ancient?.tree, ringSea = P.ancient?.ring;
+        const treePixel = worldTree ? worldTree.y * FW + worldTree.x : -1;
+        const treeCell = worldTree ? coarse(treePixel) : -1;
+        // 巨树干心是隆起的陆地。海岸或积雪占粗格多数时，保留板根遮护的这一个细格。
+        if (worldTree && PE[treePixel] > 0 && !HL[treePixel]) {
+            settlementTerrain.treePixel = treePixel;
+            land[treeCell] = 1;
+            sea[treeCell] = lake[treeCell] = ice[treeCell] = 0;
+        }
         for (let f=0; f<unresolved.length; f++) {
             const cell = coarse(f);
             if (PE[f]>0 && !HL[f] && CS[f]!==2 && (!land[cell] || ice[cell])) unresolved[f]=1;
@@ -432,6 +1049,8 @@
         // 旧世界仍按柯本带粗估，原样重放
         const soilF = cfg.soilV >= 1 && G.Soil ? G.Soil.coarseFertility({ P, Cl, Hy, cfg }, W, H) : null;
         const pot = new Float32Array(N), hab = new Float32Array(N);
+        const magicLand = magicLandUse(options.M, { W, H, cellKm, cosL });
+        const canopyCover = worldTree ? new Uint8Array(N) : null;
         for (let i = 0; i < N; i++) {
             if (!land[i] || ice[i])
                 continue;
@@ -472,6 +1091,24 @@
                 const paddy = smoothstep(12, 18, T[i]) * smoothstep(700, 1300, Pr[i]) * lowland * (0.45 + 0.55 * Math.max(floodplain, oceanCoast[i] ? 0.6 : 0));
                 if (k >= 7) // 水稻精耕：亚热带、暖温带的夏雨低地（热带的高温多病另计在上面）
                     pot[i] = Math.min(1, pot[i] * (1 + 0.45 * paddy));
+            }
+            if (magicLand) {
+                // 蓄水能改善旱地，仍受热量、坡度和土壤限制。宜居度只经下方食物供给项计入一次。
+                const gain = magicLand(i, fy);
+                const base = gain > 0 ? Math.max(pot[i], .28 * fs * fe * soilResponse * fitHeat/cells) : pot[i];
+                pot[i] = clamp(pot[i] + gain * base, 0, 1);
+            }
+            if (worldTree) {
+                const forest = G.WorldTree.sample(worldTree, 2*(i%W)+.5,2*fy+.5);
+                if (forest) {
+                    // 林缘保水，浓荫与木质板根挤占耕地。可采食的林下物产仍受气候限制。
+                    const {root,crown,shade}=forest;
+                    canopyCover[i]=Math.round(255*crown);
+                    const shelter=clamp(.18*crown+.12*shade,0,.28)*drought;
+                    const crops=pot[i]*(1+shelter)*(1-.42*root)*(1-.29*shade);
+                    const understory=crown*(1-.52*root)*fs*fe*soilResponse*(fitHeat/cells)*.34;
+                    pot[i]=clamp(Math.max(crops,understory),0,1);
+                }
             }
             const comfort = smoothstep(-6, 8, T[i]) * (1 - smoothstep(27, 33, T[i])) * (1 - 0.65 * thermal) * (histV >= 2 && k <= 1 ? 0.7 : 1);
             const freshwater = smoothstep(60, 300, Pr[i] + 400 * waterSupply) * (1 - 0.35 * drought);
@@ -526,10 +1163,18 @@
             lab.count = id;
             return lab;
         }
+        const terrainPeaks = representativePeaks(P, Hy, R);
+        const terrainSites = G.NaturalWonders.survey(P, Cl, Hy, cfg,
+            terrainPeaks.map(([h, x, y]) => ({ type: 'peak', x: x + .5, y: y + .5, h: Math.round(h) })));
+        const siting = G.NaturalWonders.siting(terrainSites,
+            { W, H, cellKm, cosL, land, oceanCoast, lakeCoast, slopeN, e, order, wetStress, pot });
         // ================= 1. 自然承载人口（粮食当量模型） =================
         progress('人文 · 承载人口', 0.87);
         const yearEarthDays = cfg.yearDays * cfg.day / 24;
         const idealDensity = YIELD[era] * 100 * 1000 * 3340 * 0.25 * 0.5 / (2100 * yearEarthDays); // 人/km²·单位潜力面积
+        // 先按生境形成相连的原始聚居区。此时尚未选定任何文明、语言或宗教。
+        const founders = new Int16Array(N).fill(-1);
+        const habitats = speciesLibraries.map((_, k) => simplex2((cfg.seed | 0) + 12719 + k * 1879));
         const support = new Float64Array(N);
         let total = 0;
         for (let i = 0; i < N; i++) {
@@ -545,22 +1190,53 @@
             const coastal = oceanCoast[i] ? (seaIce[i] ? 0.4 : 1) : 0;
             for (const [o, dens] of [[forag, 0.06], [past, 0.22], [coastal, 0.18]])
                 s = Math.max(s, o * dens / idealDensity * res * a);
+            if (worldTree || ringSea && !ringSea.basin) {
+                // 板根林果、潮间带贝场和海峡渔场也是食物来源。与农作竞争劳力，仍只取收益最高的一项。
+                const x=2*(i%W)+.5, yy=y*2+.5;
+                const reach=(cx,cy,radius)=>{
+                    const dx=Math.abs(x-cx);
+                    return 1-smoothstep(.4,1,Math.hypot(Math.min(dx,FW-dx)*cosL[y],yy-cy)/radius);
+                };
+                const forest=canopyCover ? canopyCover[i]/255 : 0;
+                const estuary=worldTree && coastal ? reach(worldTree.portX,worldTree.portY,Math.max(4,.52*worldTree.radius)) : 0;
+                const strait=ringSea && !ringSea.basin && coastal ? reach(ringSea.mouthX,ringSea.mouthY,Math.max(4,.38*ringSea.radius)) : 0;
+                const food=Math.max(forest*(.72+.64*forag),coastal*(4.8*estuary+3.6*strait));
+                if(food>0) {
+                    const warm=smoothstep(-8,12,T[i]);
+                    s=Math.max(s,food*(.32+.68*warm)*a*(.38+.62*res)/idealDensity);
+                }
+            }
             if (newW[i])
                 s *= histV >= 2 ? 0.12 + 0.3 * pot[i] * hab[i] : 0.18 + 0.32 * pot[i] * hab[i];
             // Shared land has one food budget: species do not each get a copy.
             // The best feasible physiology sets the initial potential; actual consumption
             // and allocation by population are resolved by HumanEconomy in history.
-            let physiology = 0;
-            for (const species of speciesLibraries)
-                physiology = Math.max(physiology, G.HumanAnchors.temperatureFit(species, T[i]));
+            let physiology = 0, bestFit = 0;
+            for (let k = 0; k < speciesLibraries.length; k++) {
+                const fit = G.HumanAnchors.temperatureFit(speciesLibraries[k], T[i]);
+                if (fit <= .02) continue;
+                const score = fit * (speciesLibraries.length === 1 ? 1 : 1 + .74 * habitats[k]((i % W) * 15 / W, y * 15 / W));
+                if (score > bestFit) {
+                    bestFit = score;
+                    founders[i] = k;
+                    physiology = fit;
+                }
+            }
             if (physiology <= 0.02)
                 continue;
             support[i] = s * physiology;
             total += support[i];
         }
+        // 树心周围的菌圃、林果和根下蓄水供养一个小镇。只补足本格欠缺的承载量。
+        if (worldTree && domain[treeCell]) {
+            const extra = Math.max(0, 8000 / idealDensity - support[treeCell]);
+            support[treeCell] += extra;
+            total += extra;
+        }
         if (options.geographyOnly) {
             const weight = Float32Array.from(support, value => total > 0 ? value / total : 0);
             return { agri: pot, hab, land, ice, oceanCoast, order, weight, domain, area, eN, slopeN,
+                aridity: dryStress, excessWater: wetStress,
                 supportRange: [Math.floor(total * idealDensity * .75), Math.ceil(total * idealDensity * 1.25)],
                 ...(options.authored && { W, H, N, R, cellKm, NB, cosL, era, admin: AD }) };
         }
@@ -813,10 +1489,14 @@
                 .map(c => Math.floor(c.y) * W + (Math.floor(c.x) % W + W) % W);
             return accessibility(draftLandRoutes(roads), ports);
         }
+        // 自动划省早于全世界选城。两条入口共用同一套城址占用规则。
+        const sitePixel = (x,y) => Math.floor(y)*FW+((Math.floor(x)%FW)+FW)%FW;
+        const occupiedSites = new Set();
         let routeSurface;
         if (options.provinceDraft) {
             progress('人文 · 按现有国界和交通划省', 0.93);
             const draft = options.provinceDraft;
+            for (const c of draft.cities) occupiedSites.add(sitePixel(c.x*2,c.y*2));
             routeSurface = G.NavigationOverland.surface(P, Hy);
             const access = draftAccessibility(draft.roads || [], draft.cities);
             const movement = administrativeCosts(access, draft.language);
@@ -837,10 +1517,18 @@
             civScore[i] = domain[i] ? 0.5 * popRel[i] + 0.25 * pot[i] + 0.15 * hab[i] + 0.1 * (order[i] ? 1 : 0) + 0.04 * n2((i % W) * 0.2, ((i / W) | 0) * 0.2) : -Infinity;
         const buildable = new Uint8Array(N);
         for (let i = 0; i < N; i++)
-            buildable[i] = urbanPhysical[i] && popRel[i] >= popFloor * 0.6 ? 1 : 0;
+            buildable[i] = urbanPhysical[i] && founders[i] >= 0 && popRel[i] >= popFloor * 0.6 ? 1 : 0;
         let nBuild = 0;
         for (let i = 0; i < N; i++)
             nBuild += buildable[i];
+        // 生境交界处减慢文明扩张。跨种族贸易和迁徙仍由独立的交通与人口模拟处理。
+        if (speciesLibraries.length > 1)
+            for (let i = 0; i < N; i++) {
+                if (founders[i] < 0) continue;
+                const west = i % W ? i - 1 : i + W - 1, north = i < W ? i : i - W;
+                if (founders[west] >= 0 && founders[i] !== founders[west] || founders[north] >= 0 && founders[i] !== founders[north])
+                    civFriction[i] *= 1.22;
+            }
         const civOrder = byScore(buildable, civScore);
         let validCount = 0;
         for (let i = 0; i < N; i++)
@@ -864,6 +1552,7 @@
             const market = density[i] / (density[i] + Math.max(0.01, meanDensity));
             const riverMarket = order[i] >= 3 ? 0.18 : 0;
             woodland[i] = Math.round(255 * canopy * (1 - 0.76 * farm) * (1 - 0.40 * market - riverMarket));
+            if (canopyCover?.[i]) woodland[i] = Math.max(woodland[i], canopyCover[i]);
         }
         const pastureOf = i => grazing[i] / 255;
         function generateCultureOrigins() {
@@ -930,13 +1619,24 @@
                 hearthCells.push(selected[0]);
                 placed.set(best, (placed.get(best) || 0) + 1);
             }
+        // 各聚居带先有种族，再形成文明。没有发源地的种族从自己的宜居格中选址。
+        if (speciesLibraries.length > 1) {
+            const represented = new Set(hearthCells.map(i => founders[i]));
+            for (const cell of civOrder) {
+                const s = founders[cell];
+                if (s < 0 || represented.has(s)) continue;
+                hearthCells.push(cell);
+                represented.add(s);
+                if (represented.size === speciesLibraries.length) break;
+            }
+        }
             const civSeeds = hearthCells.map((c, k) => ({ cell: c, strength: 0.88 + 0.2 * civScore[c], primary: true }));
             let CV = territory(civSeeds, { valid: domain, friction: civFriction, trans: phys });
             // 未被触及的有人口陆块：独立地方文化
             {
                 const unreached = new Uint8Array(N);
                 for (let i = 0; i < N; i++)
-                    unreached[i] = domain[i] && !CV.labels[i] && weight[i] > 0 ? 1 : 0;
+                    unreached[i] = domain[i] && !CV.labels[i] && founders[i] >= 0 && weight[i] > 0 ? 1 : 0;
                 const comp = components(unreached), best = new Map();
                 for (let i = 0; i < N; i++)
                     if (comp[i]) {
@@ -1013,7 +1713,7 @@
                         break;
                     const cand = [];
                     for (let i = 0; i < N; i++)
-                        if (comp[i] === k && inner[i])
+                        if (comp[i] === k && inner[i] && founders[i] >= 0)
                             cand.push(i);
                     cand.sort((p, q) => weight[q] - weight[p] || p - q);
                     const sp = spacedSelect(cand, 1, minHD * 0.8, occ);
@@ -1179,7 +1879,16 @@
         const libAt = cell => (siteLanguage && langLib[language[cell] - 1]) || civLib[civ[cell] - 1] || langLib[language?.[cell] - 1] || LIBS[0];
         const shortDraw = (lib, key, max) => G.NameGen.shortDraw(draw, lib, key, max);
         function cultureRows() {
-            return civSeeds.map((s, k) => s.row ? { ...s.row, library: civLib[k].label, creation: s.row.id } : { name: shortDraw(civLib[k], 'states', 4) + '文明', style: civLib[k].label, subsistence: subsistence[k], primary: s.primary, library: civLib[k].label });
+            return civSeeds.map((s, k) => {
+                const lib = civLib[k];
+                const row = s.row ? { ...s.row, creation: s.row.id } : {
+                    name: shortDraw(lib, 'states', 4) + '文明', style: lib.label,
+                    subsistence: subsistence[k], primary: s.primary,
+                    species: speciesLibraries[founders[s.cell]].id
+                };
+                G.HumanRules.cultureSpecies(speciesLibraries, row);
+                return { ...row, library: lib.label, libraryId: lib.id };
+            });
         }
         function languageRows() {
             const used = new Set(options.languageUsedNames), pools = new Map();
@@ -1200,8 +1909,7 @@
         }
         function religionRows() {
             // 宗教：从所选宗教库生成；按发源地文明的生计大类与写实 / 架空风格匹配库，尽量不重复
-            const RLIBS_ALL = (G.RELIGION_LIBRARIES || []), RCHOSEN = (Array.isArray(cfg.religionSelection) ? RLIBS_ALL.filter(l => cfg.religionSelection.includes(l.id)) : RLIBS_ALL.slice()).concat(cfg.customReligions || []);
-            const RLIBS = RCHOSEN.length ? RCHOSEN : RLIBS_ALL, usedR = new Map();
+            const RLIBS = G.ReligionLibrary.selected(cfg), usedR = new Map();
             return relSeeds.map((s, k) => {
                 const lib = libAt(s.cell), cat = civ[s.cell] > 0 ? subsistence[civ[s.cell] - 1] : lib.cat, fantasy = lib.mode === 'fantasy';
                 const score = rl => (rl.cats && rl.cats.includes(cat) ? 2 : 0) + ((rl.mode === 'fantasy') === fantasy ? 1.5 : 0) - 2.5 * (usedR.get(rl.id) || 0) + nr() * 0.8;
@@ -1217,23 +1925,10 @@
                     return { name: shortDraw(lib, 'regions', 3) + '教', type: 'polytheist', spread: 'missionary' };
                 const nUsed = usedR.get(rl.id) || 0;
                 usedR.set(rl.id, nUsed + 1);
-                const faiths = (rl.names && rl.names.faiths) || [], suf = (rl.names && rl.names.suffix) || ['教'];
-                let name = '';
-                for (let t = 0; t < faiths.length; t++) {
-                    const f0 = faiths[(nUsed + t) % faiths.length];
-                    if (!usedNames.has(f0)) {
-                        name = f0;
-                        break;
-                    }
-                }
-                if (!name) {
-                    for (let t = 0; t < 20 && (!name || usedNames.has(name)); t++)
-                        name = shortDraw(lib, 'regions', 3) + suf[Math.floor(nr() * suf.length)];
-                }
+                const name = G.ReligionLibrary.nameFor(rl, usedNames, nUsed, () => shortDraw(lib, 'regions', 3), nr);
                 usedNames.add(name);
-                const holyL = (rl.names && rl.names.holy) || [], holy = holyL.length ? holyL[(nUsed + k) % holyL.length] : '';
                 const col = rl.color ? rl.color.map((v, i) => Math.max(0, Math.min(255, Math.round(v + (nUsed ? (i === nUsed % 3 ? 38 : -14) * Math.min(2, nUsed) : 0))))) : null;
-                return { name, lib: rl.id, libLabel: rl.label, type: rl.type, spread: rl.spread, traits: (rl.traits || []).map(t => ({ ...t })), color: col, symbol: rl.symbol || '✦', relic: rl.relic || '', holy, holyList: (rl.names && rl.names.holy) || [], clergy: rl.clergy || {}, branches: (rl.names && rl.names.branches) || [], heresies: (rl.names && rl.names.heresies) || [], ...(rl.doctrines ? { doctrines: { ...rl.doctrines }, pontiffs: (rl.names && rl.names.pontiffs) || [] } : {}) };
+                return { name, ...G.ReligionLibrary.attributes(rl, rl.type, nUsed + k), color: col };
             });
         }
         const theme = options.theme;
@@ -1586,7 +2281,7 @@
                 const pull = density[i] / (density[i] + Math.max(0.01, meanDensity));
                 const marsh = wetStress[i] / 255 * (1 - smoothstep(0.01, 0.055, slopeN[i]));
                 const upkeep = 0.65 * woodland[i] / 255 + 0.70 * marsh + 0.45 * (1 - pull);
-                roadFr[i] = Math.max(0.72, 1 + upkeep - 0.60 * pull + 12 * clamp(h - 0.25, 0, 0.75) + 60 * Math.pow(clamp(h - 0.42, 0, 0.58), 2) + 76 * slopeN[i] * 0.45 + 30 * clamp(h - broad[i], 0, 1) + 1.6 * (1 - pot[i]) - 0.48 * riverCorr[i] - 0.42 * clamp(order[i] / 3, 0, 1));
+                roadFr[i] = Math.max(0.72, 1 + upkeep - 0.60 * pull + 12 * clamp(h - 0.25, 0, 0.75) + 60 * Math.pow(clamp(h - 0.42, 0, 0.58), 2) + 76 * slopeN[i] * 0.45 + 30 * clamp(h - broad[i], 0, 1) + 1.6 * (1 - pot[i]) - 0.48 * riverCorr[i] - 0.42 * clamp(order[i] / 3, 0, 1)) * siting.roads[i];
             }
         }
         if (theme !== 'religion')
@@ -1632,6 +2327,13 @@
             const sites = locatedCities(options.transportCities).filter(s => !inRouteCulture || inRouteCulture(s.fcell));
             const network = transportNetwork(sites, options.transportKinds.includes('land'), options.transportKinds.includes('water'));
             const routes = refineTransport(sites, network, sites, [], null);
+            if (options.transportKinds.includes('land')) {
+                const cities = sites.map(s=>({ x:s.fx, y:s.fy, tier:s.tier }));
+                for (const r of connectRoads(P, Hy, cities, routes.roadRecords, routeSurface)) {
+                    routes.roadRecords.push({...r, a:sites[r.sa].cell, b:sites[r.sb].cell, cells:[]});
+                    routes.roadOut[r.imp].push(...r.lines);
+                }
+            }
             return { cities: sites, roads: routes.roadOut, hist: { roads: routes.roadRecords, seaLanes: routes.seaLanes } };
         }
         // ================= 6. 信仰 =================
@@ -1744,6 +2446,7 @@
                 layout[i] = b[i] / (m || 1);
         }
         const siteScore = new Float32Array(N);
+        if (options.M) G.MagicCivil.attract(options.M, W, H, siting.towns);
         for (let i = 0; i < N; i++) {
             if (!domain[i] || !civ[i] || (options.siteCulture != null && options.draftCultures.layer[i] !== options.siteCulture)) {
                 siteScore[i] = -Infinity;
@@ -1754,7 +2457,7 @@
             const terrainPen = 0.62 * clamp(slopeN[i] / 0.06, 0, 1) + 0.38 * clamp((eN[i] - 0.48) / 0.3, 0, 1);
             const human = 0.16 * access[i] + 0.05 * influence[i] / 3 + 0.08 * pSacred[i] + 0.07 * pJunction[i] + 0.04 * pLanding[i];
             siteScore[i] = 0.4 * popRel[i] + 0.15 * pot[i] + 0.14 * hab[i] + 0.1 * fresh[i] + 0.03 * riverScore + 0.03 * confluence[i] + 0.05 * oceanCoast[i] + 0.06 * lakeCoast[i] + 0.1 * hab[i]
-                - 0.18 * dryNeed * (1 - fresh[i]) - 0.22 * terrainPen + human + 0.035 * layout[i];
+                - 0.18 * dryNeed * (1 - fresh[i]) - 0.22 * terrainPen + human + 0.035 * layout[i] + siting.towns[i];
         }
         const watered = (i) => (oceanCoast[i] || lakeCoast[i] || fresh[i] >= 0.26) && popRel[i] >= popFloor * 0.45;
         const urbanValid = new Uint8Array(N);
@@ -1786,6 +2489,132 @@
         const estimate = residents / 125000 + settledArea / 100000;
         const target = Math.min(eligibleCells, Math.max(1, Math.round(cfg.towns || estimate)));
         const lateReserve = Math.round(target * .07), preservedCells = new Set();
+        // 海峡先由两岸地形确定。预留成对的港址后，其余城市按同一套间距、人口与供养规则生成。
+        const straitSites = [], straitPorts = new Map();
+        const oasisSites = new Map();
+        // 远古地貌优先在有居民供养、确有临海陆格的岸段留出港址。
+        // 城市仍由通常的文明、政权、人口、道路与历史流程生成。
+        const ancientPorts = new Map();
+        function reserveHarbor(kind, ax, ay, radius) {
+            if (!Number.isFinite(ax) || !Number.isFinite(ay) || straitPorts.size >= target) return;
+            const reach = Math.max(5, Math.min(36, Math.ceil(radius*.56)));
+            const cos = Math.max(.22,Math.sin(Math.PI*(ay+.5)/P.H));
+            let best;
+            for (let dy=-reach; dy<=reach; dy++) {
+                const y=ay+dy;
+                if (y<=0 || y>=P.H-1) continue;
+                const range=Math.ceil(reach/cos);
+                for (let dx=-range; dx<=range; dx++) {
+                    const x=(ax+dx+FW)%FW, j=y*FW+x, i=coarse(j), d=Math.hypot(dx*cos,dy);
+                    if (d>reach || PE[j]<=0 || HL[j] || !domain[i] || !civ[i] || !Number.isFinite(siteScore[i]) ||
+                    i===treeCell || ancientPorts.has(i) || !oceanCoast[i] || !settlementClimateAt(settlementTerrain,x+.5,y+.5)) continue;
+                    let open=false, inland=0;
+                    for (const k of [j-FW,j+FW,y*FW+(x+1)%FW,y*FW+(x+FW-1)%FW]) {
+                        if (PE[k]<=0 && !HL[k] && CS[k]!==4) open=true;
+                        if (PE[k]>0 && !HL[k] && CS[k]!==2) inland++;
+                    }
+                    if (!open || !inland || !supportsTown(i)) continue;
+                    // 窗口里的水格必须能驶向海面，不能只数近旁四格。
+                    let landing=false;
+                    for(let k=0;k<8;k++) {
+                        const q=NB[i*8+k];
+                        if(q>=0 && sea[q] && !seaIce[q]) {landing=true;break;}
+                    }
+                    // 岛外隔水的耕地不能算进港址的陆路腹地。
+                    const row=(i/W)|0,col=i%W;
+                    let food=0;
+                    for(let v=Math.max(0,row-2);v<=Math.min(H-1,row+2);v++)for(let u=-2;u<=2;u++) {
+                        const q=v*W+(col+u+W)%W;
+                        if(landComp[q]===landComp[i]) food+=weight[q]*popTotal/(1+Math.hypot(u,v-row));
+                    }
+                    const quality=2*hab[i]+pot[i]+.38*inland-.005*PE[j]-9*slopeN[i]-.77*d+
+                        (landing ? 2.6 : 0)+Math.log1p(food/800)+.55*Math.log1p(weight[i]*popTotal/200);
+                    if (!best || quality>best.quality) best={i,j,quality};
+                }
+            }
+            if (!best) return;
+            straitPorts.set(best.i,best.j);
+            ancientPorts.set(best.i,kind);
+            siteScore[best.i] += .24;
+        }
+        // 沙漠水源和城址在修路前配对。保留水边的可居住陆格，城镇仍须满足最低供养条件。
+        function selectOasisTowns(limit) {
+            if (!limit) return;
+            const candidates = [];
+            const desert = i => Cl.biome[i] === 7 || Cl.biome[i] === 8;
+            for (let y = 4; y < P.H - 4; y++) for (let x = 0; x < FW; x++) {
+                const i = y * FW + x;
+                if (!desert(i) || HQ[i] <= qth * .35 || PE[i] <= 0 || HL[i]) continue;
+                const cell = (y >> 1) * W + (x >> 1);
+                if (!urbanPhysical[cell] || !Number.isFinite(siteScore[cell]) || oceanCoast[cell] || lakeCoast[cell]) continue;
+                let dry = 0;
+                for (let dy = -3; dy <= 3; dy += 2) for (let dx = -3; dx <= 3; dx += 2)
+                    if (desert((y + dy) * FW + (x + dx + FW) % FW)) dry++;
+                if (dry < 9 || !supportsTown(cell)) continue;
+                const px = (x ^ 1) + .5, py = (y ^ 1) + .5;
+                if (!settlementClimateAt(settlementTerrain, px, py) || !routeSurface.segment(px, py, x+.5, y+.5, 0)) continue;
+                candidates.push({ cell, x: x+.5, y: y+.5, px, py, q: HQ[i], elev: PE[i],
+                    score: dry * Math.log1p(HQ[i] / qth) * (1 + Math.max(0, siteScore[cell])) });
+            }
+            candidates.sort((a,b) => b.score - a.score);
+            const spacing = G.DataNaturals.BY_ID['nat-oasis'].minSpacingKm * clamp(R / 6371, .55, 1.6);
+            for (const site of candidates) {
+                if ([...straitPorts.keys()].some(c => gdist(c, site.cell) * cellKm < 360)) continue;
+                if ([...oasisSites.keys()].some(c => gdist(c, site.cell) * cellKm < spacing)) continue;
+                oasisSites.set(site.cell, site);
+                if (oasisSites.size >= limit) break;
+            }
+        }
+        function selectStraitPorts(limit) {
+            if (!limit) return;
+            const wrap = x => (x + FW) % FW;
+            const at = (x, y) => y * FW + wrap(x);
+            const open = i => PE[i] <= 0 && !HL[i] && CS[i] !== 2;
+            const viable = c => oceanCoast[c] && urbanValid[c] && domain[c] && supportsTown(c);
+            const candidates = [];
+            for (let a = 0; a < N; a++) {
+                if (!viable(a)) continue;
+                const x0 = (a % W) * 2, y0 = Math.floor(a / W) * 2;
+                if (y0 < 8 || y0 >= P.H - 16) continue;
+                for (let y = y0; y < y0 + 2; y++) for (let x = x0; x < x0 + 2; x++) {
+                    const i = at(x, y);
+                    if (PE[i] <= 0 || HL[i] || CS[i] === 2) continue;
+                    for (const [dx, dy] of [[1, 0], [0, 1]]) {
+                        let d = 1;
+                        while (d <= 8 && open(at(x + d*dx, y + d*dy))) d++;
+                        if (d < 3 || d > 8) continue;
+                        const bx = wrap(x + d*dx), by = y + d*dy, j = at(bx, by);
+                        const b = Math.floor(by / 2)*W + Math.floor(bx / 2);
+                        if (PE[j] <= 0 || HL[j] || CS[j] === 2 || !viable(b)) continue;
+                        const mx = x + dx*Math.floor(d/2), my = y + dy*Math.floor(d/2);
+                        // 沿水道纵向须通海，两个出口还要向侧方展开，排除狭长海湾的尽头。
+                        let clear = true, spread = 0;
+                        for (const side of [-1, 1]) {
+                            for (let k = 1; k <= 6; k++)
+                                if (!open(at(mx - side*k*dy, my + side*k*dx))) { clear = false; break; }
+                            if (!clear) break;
+                            let width = 0;
+                            for (let t = -5; t <= 5; t++)
+                                if (open(at(mx - side*6*dy + t*dx, my + side*6*dx + t*dy))) width++;
+                            if (width <= d - 1) { clear = false; break; }
+                            spread += width;
+                        }
+                        if (!clear) continue;
+                        const score = Math.min(siteScore[a], siteScore[b]) + .02*(spread - 2*d) - .0004*(PE[i]+PE[j]);
+                        candidates.push({ x: wrap(mx)+.5, y: my+.5, heading: dx ? Math.PI/2 : 0,
+                            cells: [a,b], banks: [i,j], score, width: d-1 });
+                    }
+                }
+            }
+            candidates.sort((a,b) => b.score - a.score);
+            for (const s of candidates) {
+                if (s.cells.some(cell=>ancientPorts.has(cell))) continue;
+                if (straitSites.some(o => gdist(o.cells[0], s.cells[0])*cellKm < 1250)) continue;
+                straitSites.push(s);
+                s.cells.forEach((cell,k) => straitPorts.set(cell,s.banks[k]));
+                if (straitSites.length >= limit) break;
+            }
+        }
         function selectSettlements() {
             const spacing = Math.max(1, Math.sqrt(eligibleCells / (Math.max(1, target) * Math.PI)) * 0.58 * Math.sqrt(4)); // 本网格更粗，按 4 倍格面积补偿
             const strategic = target >= 40;
@@ -1808,7 +2637,24 @@
             const resolved = occupied.map((cell) => [cell, siteScore[cell], null, 'urban']);
             const push = (cells, scoreArr, forced, cat) => cells.forEach(c => resolved.push([c, scoreArr[c], forced, cat]));
             const budget = count => options.preserveCities?.length ? Math.max(0, Math.min(count, target - resolved.length)) : count;
-            push(spacedSelect(byScore(urbanValid, siteScore), budget(baseN), spacing, occupied), siteScore, null, 'urban');
+            if (!preservedCells.size && !options.citiesOnly) {
+                if (worldTree) reserveHarbor('root',worldTree.portX,worldTree.portY,worldTree.radius);
+                if (ringSea && !ringSea.basin) reserveHarbor('strait',ringSea.mouthX,ringSea.mouthY,ringSea.radius);
+            }
+            if (!preservedCells.size && strategic) selectStraitPorts(Math.min(9, Math.max(1,Math.floor(target*.0125))));
+            for (const cell of straitPorts.keys()) {
+                occupied.push(cell);
+                resolved.push([cell, siteScore[cell], 'port', 'urban']);
+            }
+            if (!preservedCells.size && routeSurface && G.DataNaturals) {
+                const quota = Math.round(G.DataNaturals.BY_ID['nat-oasis'].quota[1] * clamp(R / 6371, .55, 1.6));
+                selectOasisTowns(Math.min(quota, Math.floor(target / 30), Math.max(0, baseN - straitPorts.size)));
+            }
+            for (const cell of oasisSites.keys()) {
+                occupied.push(cell);
+                resolved.push([cell, siteScore[cell], 'oasis', 'urban']);
+            }
+            push(spacedSelect(byScore(urbanValid, siteScore), budget(baseN - straitPorts.size - oasisSites.size), spacing, occupied), siteScore, null, 'urban');
             // 海峡/内海出口的门户港
             const narrow = new Uint8Array(N);
             for (let i = 0; i < N; i++)
@@ -1994,9 +2840,9 @@
             const settlements = [];
             urbanR.concat(plainR).forEach((r, rank) => {
                 const [c, score, forced, cat] = r;
-                let type = forced || (oceanCoast[c] ? 'port' : lakeCoast[c] ? 'lake-port' : riverBank[c] ? 'river-city' : annualN[c] < 0.065 ? 'oasis' : 'market');
+                let type = ancientPorts.has(c) ? 'port' : oasisSites.has(c) ? 'oasis' : forced || (oceanCoast[c] ? 'port' : lakeCoast[c] ? 'lake-port' : riverBank[c] ? 'river-city' : annualN[c] < 0.065 ? 'oasis' : 'market');
                 let tier = cat === 'plain-town' ? 'town' : rank < metroN ? 'metropolis' : rank < cityLimit ? 'city' : 'town';
-                if (tier === 'town' && ((type === 'port' || type === 'island-port') && gatewayReach[c] >= 0.32 || strategicRiver.has(c) || strategicCoast.has(c) || adminCentres.has(c)))
+                if (tier === 'town' && ((type === 'port' || type === 'island-port') && gatewayReach[c] >= 0.32 || straitPorts.has(c) || oasisSites.has(c) || strategicRiver.has(c) || strategicCoast.has(c) || adminCentres.has(c)))
                     tier = 'city';
                 const prior = preservedCities.get(c);
                 if (prior)
@@ -2004,11 +2850,32 @@
                         settlements.push({ cell: c, score, type: site.type ?? type, tier: site.size ?? tier,
                             role: 'urban', creation: site.id, existing: site.existing, editX: site.x * 2, editY: site.y * 2 });
                 else
-                    settlements.push({ cell: c, score, type, tier, role: 'urban' });
+                    settlements.push({ cell: c, score, type, tier, role: 'urban',
+                        ...(ancientPorts.has(c) && { ancientPort: ancientPorts.get(c) }) });
             });
             return settlements;
         }
         const settlements = options.transportCities ? locatedCities(options.transportCities, siteScore) : selectSettlements();
+        // 树城的城心就是中空树干的圆心。外缘的根港仍使用自己的岸线坐标。
+        if (worldTree) {
+            const fx = worldTree.x+.5, fy = worldTree.y+.5, cell = treeCell, fcell = treePixel;
+            const existing = settlements.find(s=>s.cell===cell && (s.editX===undefined || (s.editX===fx && s.editY===fy)));
+            // 手工锁定整张城市清单时只关联已有城镇，其余世界保留唯一树城。
+            if (existing || !options.transportCities) {
+                const town = existing || {cell,score:Number.isFinite(siteScore[cell]) ? siteScore[cell] : .35};
+                if (!existing) settlements.push(town);
+                if (town.editX === undefined) Object.assign(town,{fx,fy,fcell});
+                Object.assign(town,{treeCity:true,type:'market',tier:'town',role:'urban'});
+            }
+        }
+        if (options.M?.settings.terrain && options.M.settings.enabled && !options.transportCities && !options.citiesOnly && !options.authored && !preservedCells.size) {
+            const refuge = G.IceRefuge.select({ P, Cl, Hy, M:options.M, domain, civ, weight, popTotal, pot, oceanCoast, seaIce,
+                cosL, cellKm, supportsTown, settlements, surface:routeSurface });
+            if (refuge) {
+                settlementTerrain.refugeCell = refuge.fcell;
+                settlements.push(refuge);
+            }
+        }
         // A permanent island harbour must exist before the shipping graph is built.
         // Fishing camps remain map sites. Use support and physical area at all resolutions.
         const islandCamps = [];
@@ -2047,6 +2914,24 @@
         {
             const FHh = P.H, PEe = P.elev, HQq = Hy.q, HLk = Hy.lake, HLs = Hy.lakeSoft;
             const isSeaF = j => PEe[j] <= 0 && !HLk[j];
+            // 港口靠岸时优先选有陆侧出口的岸段。邻近的离岸岩礁不能抢走大陆城址。
+            const outlets = new Map();
+            function shorePenalty(start) {
+                if (outlets.has(start)) return outlets.get(start);
+                const cells = new Set([start]);
+                for (const i of cells) {
+                    const x=i%FW, y=Math.floor(i/FW);
+                    for (const d of [1,3,4,6]) {
+                        const xx=(x+DX[d]+FW)%FW, yy=y+DY[d], j=yy*FW+xx;
+                        if (yy<0 || yy>=FHh || cells.has(j) || PEe[j]<=0 || HLk[j]) continue;
+                        if (routeSurface.segment(x+.5,y+.5,xx+.5,yy+.5,0)) cells.add(j);
+                    }
+                    if (cells.size>=8) break;
+                }
+                const penalty=Math.max(0,8-cells.size)*1.4;
+                outlets.set(start,penalty);
+                return penalty;
+            }
             const bilF = (A, x, y) => A === PEe ? G.Noise.coastSurface(A, FW, FHh, x, y) : G.Noise.surface(A, FW, FHh, x, y);
             for (const st of settlements) {
                 if (st.editX !== undefined) {
@@ -2054,6 +2939,14 @@
                     st.fy = st.editY;
                     st.fcell = Math.floor(st.fy) * FW + Math.floor(st.fx);
                     st.coastalTrue = !!oceanCoast[st.cell];
+                    continue;
+                }
+            if (st.refuge || st.treeCity) continue;
+                const oasis = oasisSites.get(st.cell);
+                if (oasis) {
+                    st.fx = oasis.px;
+                    st.fy = oasis.py;
+                    st.fcell = Math.floor(st.fy) * FW + Math.floor(st.fx);
                     continue;
                 }
                 const y0 = ((st.cell / W) | 0) * 2, x0 = (st.cell % W) * 2, cx = x0 + 1, cy = y0 + 1;
@@ -2089,7 +2982,8 @@
                                             else
                                                 lo = m;
                                         }
-                                        let t = Math.max(0, lo - 0.22);
+                                        const margin = st.ancientPort ? Math.min(.22, 1.8 / cellKm) : .22;
+                                        let t = Math.max(0, lo - margin);
                                         while (t > 0 && (wet(t) || (want === 'sea' && bilF(PEe, xx + 0.5 + ox * t, yy + 0.5 + oy * t) < 0.2)))
                                             t -= 0.05;
                                         tx = xx + 0.5 + ox * Math.max(0, t);
@@ -2099,7 +2993,9 @@
                                 }
                             if (tx === null || !settlementClimateAt(settlementTerrain, tx, ty))
                                 continue;
-                            const d = (dx + 0.5 - 1) ** 2 + (dy + 0.5 - 1) ** 2;
+                            const delta=(dx-.5)**2+(dy-.5)**2;
+                            const d = straitPorts.get(st.cell) === j ? -1 : delta +
+                                (want!=='river' && st.role!=='island' && delta<bd ? shorePenalty(j) : 0);
                             if (d < bd) {
                                 bd = d;
                                 best = [tx, ty, j];
@@ -2120,19 +3016,48 @@
             }
         }
         // Resolve the shared map/transport shoreline before any road takes its endpoints.
+        // 两个城址若吸附到同一像素，后写入的区块会抹掉先前的国籍。先给手绘锚点留位。
+        for (const s of settlements)
+            if (s.editX !== undefined || s.treeCity) occupiedSites.add(s.fcell);
         function settleOnLand(st) {
-            if (st.editX !== undefined)
+            if (st.editX !== undefined || st.treeCity)
                 return true;
             const [x, y] = st.fx === undefined ? toFull(st.cell) : [st.fx, st.fy];
-            const dry = (px, py) => py >= 0 && py < P.H && routeSurface.medium(px, py) === 0 && settlementClimateAt(settlementTerrain, px, py);
+            const dry = (px, py) => py >= 0 && py < P.H && !occupiedSites.has(sitePixel(px,py)) && settlementClimateAt(settlementTerrain, px, py)
+                && routeSurface.segment(px, py, Math.floor(px)+.5, Math.floor(py)+.5, 0);
             function place(px, py) {
                 st.fx = (px % FW + FW) % FW;
                 st.fy = py;
                 st.fcell = Math.floor(py) * FW + Math.floor(st.fx);
+                occupiedSites.add(st.fcell);
                 return true;
             }
-            if (dry(x, y))
+            if (dry(x, y)) {
+                const c = st.cell;
+                // 普通内陆市镇在原社会格内择平缓低地。每格独立取样，方向均匀，不推进其他推演的随机序列。
+                if (st.type === 'market' && st.role === 'urban' && st.creation == null && !st.refuge && !st.ancientPort &&
+                    !oceanCoast[c] && !lakeCoast[c] && !riverBank[c] && !oasisSites.has(c) &&
+                    x === (c % W) * 2 + 1 && y === Math.floor(c / W) * 2 + 1) {
+                    const random = mulberry32(cfg.seed ^ Math.imul(c + 1, 0x9e3779b1));
+                    const phase = random() * Math.PI * 2;
+                    const height = (u, v) => G.Noise.surface(P.elev, FW, P.H, u, v);
+                    let bx = x, by = y, best = Infinity;
+                    for (let k = 0; k < 6; k++) {
+                        const a = phase + k * Math.PI / 3, r = .2 + .55 * random();
+                        const px = x + r * Math.cos(a), py = y + r * Math.sin(a), f = sitePixel(px, py);
+                        if (Hy.q[f] >= qth || Hy.lake[f] || P.elev[f] <= 0 || !dry(px, py) ||
+                            !routeSurface.segment(x, y, px, py, 0) || G.Noise.coastSurface(P.elev, FW, P.H, px, py, true) <= 0 ||
+                            G.Noise.surface(Hy.lakeView || Hy.lakeSoft, FW, P.H, px, py) >= .35) continue;
+                        const z = height(px, py);
+                        const relief = Math.hypot(height(px + .15, py) - height(px - .15, py),
+                            height(px, py + .15) - height(px, py - .15));
+                        const score = relief + .08 * z;
+                        if (score < best) { best = score; bx = px; by = py; }
+                    }
+                    return place(bx, by);
+                }
                 return place(x, y);
+            }
             for (let step = 1; step <= 40; step++) {
                 const r = step / 10;
                 for (let k = 0; k < 24; k++) {
@@ -2177,6 +3102,7 @@
             for (const site of sites) {
                 const population = totalWeight ? popTotal * urbanShare * site.lw / totalWeight : 0;
                 site.pop = Math.max(site.tier === 'site' ? 300 : 500, Math.round(population / 100) * 100);
+                if (site.treeCity) site.pop = 4500 + Math.round(2000 * mulberry32(worldTree.seed ^ 0x238f7b17)());
             }
         }
         if (options.citiesOnly) {
@@ -2201,12 +3127,8 @@
             for (let i = 0; i < cityNodes.length; i++)
                 citiesInComponent[net.component[i]]++;
             const tierRank = s => !s ? -1 : s.tier === 'metropolis' ? 2 : s.tier === 'city' ? 1 : 0;
-            const roads = net.routes.filter(r => citiesInComponent[net.component[r.a]] >= 2).map((r) => {
-                const A = allNodes[r.a], B = allNodes[r.b];
-                const ta = tierRank(A.s), tb = tierRank(B.s);
-                const imp = (A.kind === 'hearth' && B.kind === 'hearth') || (ta === 2 && tb === 2) || (Math.min(ta, tb) >= 1 && Math.max(ta, tb) === 2) ? 'trunk' : (ta >= 1 || tb >= 1 || A.kind === 'hearth' || B.kind === 'hearth' || A.kind === 'coastal-landing' || B.kind === 'coastal-landing') ? 'regional' : 'local';
-                return { a: r.a, b: r.b, cells: r.cells, imp, mode: 'road', cost: r.cost };
-            });
+            const roads = net.routes.filter(r => citiesInComponent[net.component[r.a]] >= 2)
+                .map(r => ({ ...r, imp: 'local', mode: 'road' }));
             // 剪掉通向无人锚点的断头路：发源地、登陆点、河口、山口只是选线的中途点；没有城镇、又只连着一条路的锚点，连同这条路一起删掉（反复剪，直到每条路的两端都是城镇或路口）
             {
                 const isTown = n => !!allNodes[n].s;
@@ -2232,30 +3154,36 @@
             // 网络分级：干道连通所有大都会与发源地；每座城市以区域道路接入干道；其余为地方道路（各级显示时均连通）
             {
                 const nN = allNodes.length, adjR = Array.from({ length: nN }, () => []);
-                roads.forEach((r, k) => { adjR[r.a].push([r.b, k, r.cost]); adjR[r.b].push([r.a, k, r.cost]); r.imp = 'local'; });
+                roads.forEach((r, k) => { adjR[r.a].push([r.b, k, r.cost]); adjR[r.b].push([r.a, k, r.cost]); });
                 const isTrunkNode = n => (allNodes[n].s && allNodes[n].s.tier === 'metropolis') || allNodes[n].kind === 'hearth';
                 const lab = new Int32Array(nN).fill(-1), dist = new Float64Array(nN).fill(Infinity), predE = new Int32Array(nN).fill(-1), predN = new Int32Array(nN).fill(-1), hp = new Heap(64);
-                for (let n = 0; n < nN; n++)
-                    if (isTrunkNode(n)) {
-                        lab[n] = n;
-                        dist[n] = 0;
-                        hp.push(n, 0);
-                    }
-                while (hp.n) {
-                    const u = hp.pop(), du = hp.top;
-                    if (du !== dist[u])
-                        continue;
-                    for (const [v, k, c] of adjR[u]) {
-                        const nd = du + c;
-                        if (nd < dist[v]) {
-                            dist[v] = nd;
-                            lab[v] = lab[u];
-                            predE[v] = k;
-                            predN[v] = u;
-                            hp.push(v, nd);
+                function seedRoute(n) {
+                    if (dist[n] === 0) return;
+                    lab[n] = n;
+                    dist[n] = 0;
+                    predN[n] = predE[n] = -1;
+                    hp.push(n, 0);
+                }
+                function propagateRoutes() {
+                    while (hp.n) {
+                        const u = hp.pop(), du = hp.top;
+                        if (du !== dist[u])
+                            continue;
+                        for (const [v, k, c] of adjR[u]) {
+                            const nd = du + c;
+                            if (nd < dist[v]) {
+                                dist[v] = nd;
+                                lab[v] = lab[u];
+                                predE[v] = k;
+                                predN[v] = u;
+                                hp.push(v, nd);
+                            }
                         }
                     }
                 }
+                for (let n = 0; n < nN; n++)
+                    if (isTrunkNode(n)) seedRoute(n);
+                propagateRoutes();
                 const markPath = (n, imp) => { let g = 0; while (n >= 0 && predE[n] >= 0 && g++ < 10000) {
                     const r = roads[predE[n]];
                     if (imp === 'trunk' || r.imp === 'local')
@@ -2285,7 +3213,21 @@
                     markPath(r.a, 'trunk');
                     markPath(r.b, 'trunk');
                 }
-                // 区域道路：每个城市（及以上）沿最短路接入最近的干道节点
+                // 没有都会或发源地的陆块也要有区域中心，避免全岛城市只在三级路层可见。
+                const centers = new Map();
+                for (let i=0; i<cityNodes.length; i++) {
+                    if (lab[i]>=0) continue;
+                    const group = net.component[i], old = centers.get(group);
+                    if (old === undefined || (allNodes[i].s.pop || 0) > (allNodes[old].s.pop || 0)) centers.set(group, i);
+                }
+                for (const i of centers.values()) seedRoute(i);
+                // 区域道路就近汇入已经选定的整条干线。
+                for (const r of roads) {
+                    if (r.imp !== 'trunk') continue;
+                    seedRoute(r.a);
+                    seedRoute(r.b);
+                }
+                propagateRoutes();
                 for (let n = 0; n < nN; n++) {
                     const st = allNodes[n].s;
                     if (st && st.tier !== 'town')
@@ -2311,6 +3253,12 @@
                     }
                 }
             }
+            const backbone = roads.filter(r => r.imp !== 'local');
+            const local = roads.filter(r => r.imp === 'local');
+            const busy = allNodes.map(n => density[n.cell] > meanDensity * 1.5);
+            const plan = localRoadPlan(allNodes, backbone, local, [4.5, 3.6, 2.9][cfg.transport], busy);
+            const reserveRoads = roads.filter(r => !plan.has(r));
+            const retainedRoads = roads.filter(r => plan.has(r));
             // 海运：受季风风场与表层洋流共同塑造的航道网（顺洋流/信风形成环流双轨干线，季风海区形成夏去冬返季风航道，支线港口汇入主航道而非简单港口直连）
             const shippingWater = Uint8Array.from(sea, (v, i) => v || (lake[i] ? 2 : 0));
             const ports = settlements.map((s, k) => [s, k]).filter(([s]) => s.type === 'port' || s.type === 'island-port' || s.type === 'lake-port' || s.coastalTrue || (oceanCoast[s.cell] && s.tier !== 'town') || lakeCoast[s.cell] || s.isolated);
@@ -2553,7 +3501,7 @@
                     const hubPorts = [];
                     if (shipEra.hubLimit && maxOceanHubKm) {
                         const pool = portWater.map((p, idx) => ({ p, idx, distance: Infinity,
-                            rank: 0.65 + tierRank(p.s) * 0.36 + 0.45 * pot[p.s.cell] +
+                            rank: 0.65 + tierRank(p.s) * 0.36 + 0.45 * pot[p.s.cell] + (p.s.ancientPort ? .75 : 0) +
                                 (p.s.type === 'port' || p.s.type === 'island-port' ? 0.24 : 0) }))
                             .filter(h => !h.p.lake && seaBody[h.p.cell] >= 0);
                         const radius = Math.min(2400, maxOceanHubKm * 0.45);
@@ -2892,7 +3840,7 @@
                     }
                 }
             }
-            return { allNodes, roads, ports, seaRoutes, coastalAlternatives };
+            return { allNodes, roads: retainedRoads, reserveRoads, ports, seaRoutes, coastalAlternatives };
         }
         function countryTransport(draft) {
             const ports = settlements.map((site, i) => [site, i]).filter(([s]) => s.type === 'port' || s.type === 'island-port' || s.type === 'lake-port' || s.coastalTrue);
@@ -4411,61 +5359,7 @@
             // 雪山：山脉中有常年积雪的高峰（不含极地冰盖）
             // 山峰：全分辨率严格局部极大、局地相对高度 ≥ 150 m，同一陆块内间距 ≥ 250 km（原版 representative_summits）
             {
-                const FE = P.elev, FH = P.H, FWd = P.W, peaks = [];
-                for (let y = 2; y < FH - 2; y++)
-                    for (let x = 0; x < FWd; x++) {
-                        const i = y * FWd + x, h = FE[i];
-                        if (h < 700 || Hy.lake[i])
-                            continue;
-                        let ok = true;
-                        for (let dy = -2; dy <= 2 && ok; dy++)
-                            for (let dx = -2; dx <= 2; dx++) {
-                                const j = (y + dy) * FWd + ((x + dx) % FWd + FWd) % FWd;
-                                if (Hy.lake[j] || FE[j] <= 0) {
-                                    ok = false;
-                                    break;
-                                }
-                            } // 不标在湖中小岛、海中礁石上
-                        if (!ok)
-                            continue;
-                        for (let dy = -1; dy <= 1 && ok; dy++)
-                            for (let dx = -1; dx <= 1; dx++) {
-                                if (!dx && !dy)
-                                    continue;
-                                if (FE[(y + dy) * FWd + ((x + dx) % FWd + FWd) % FWd] >= h) {
-                                    ok = false;
-                                    break;
-                                }
-                            }
-                        if (!ok)
-                            continue;
-                        let base0 = -1e9;
-                        for (const [dx, dy] of [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]]) {
-                            let m = 1e9;
-                            for (let r = 1; r <= 6; r++) {
-                                const yy = y + dy * r;
-                                if (yy < 0 || yy >= FH)
-                                    break;
-                                const v = FE[yy * FWd + ((x + dx * r) % FWd + FWd) % FWd];
-                                if (v < m)
-                                    m = v;
-                            }
-                            if (m > base0)
-                                base0 = m;
-                        }
-                        if (h - base0 >= 150)
-                            peaks.push([h, x, y]);
-                    }
-                peaks.sort((a, b) => b[0] - a[0]);
-                const sel = [], spacing = 250 / (2 * Math.PI * R / FWd);
-                for (const p of peaks) {
-                    if (sel.length >= 260)
-                        break;
-                    const cl = Math.cos((90 - p[2] / FH * 180) * Math.PI / 180);
-                    if (sel.some(q => { let dx = Math.abs(q[1] - p[1]); dx = Math.min(dx, FWd - dx); return Math.hypot(dx * cl, q[2] - p[2]) < spacing; }))
-                        continue;
-                    sel.push(p);
-                }
+                const FWd = P.W, FH = P.H, sel = terrainPeaks;
                 const snowy = [];
                 sel.forEach((p, rank) => {
                     const ci = Math.min(H - 1, (p[2] / 2) | 0) * W + Math.min(W - 1, (p[1] / 2) | 0), lib = libAt(ci), fi = p[2] * FWd + p[1];
@@ -4648,7 +5542,7 @@
             }
         // ================= 14. 城市人口与输出 =================
         populateSettlements(allSettlements);
-        const cityOut = allSettlements.map((s, k) => { const [x, y] = s.fx !== undefined ? [s.fx, s.fy] : toFull(s.cell); return { x, y, ...(s.creation != null && { creation: s.creation }), name: s.name, pop: s.pop, tier: s.tier, type: s.type, role: s.role, country: state[s.cell], capital: s.capital, seat: s.seat, prov: state[s.cell] >= 0 ? province[s.cell] : -1, gate: s.gate, coastal: !!(s.coastalTrue || oceanCoast[s.cell]), lib: libAt(s.cell).id, civ: civ[s.cell] - 1, lang: language[s.cell] - 1, rel: religion[s.cell] }; });
+        const cityOut = allSettlements.map((s, k) => { const [x, y] = s.fx !== undefined ? [s.fx, s.fy] : toFull(s.cell); return { x, y, ...(s.creation != null && { creation: s.creation }), ...(s.ancientPort && {ancientPort:s.ancientPort}), ...(s.refuge && {refuge:s.refuge}), ...(s.treeCity && {treeCity:true}), name: s.name, pop: s.pop, tier: s.tier, type: s.type, role: s.role, country: state[s.cell], capital: s.capital, seat: s.seat, prov: state[s.cell] >= 0 ? province[s.cell] : -1, gate: s.gate, coastal: !!(s.coastalTrue || oceanCoast[s.cell]), lib: libAt(s.cell).id, civ: civ[s.cell] - 1, lang: language[s.cell] - 1, rel: religion[s.cell] }; });
         function refineTransport(settlements, network, allSettlements, cityOut, state) {
             const { roads, allNodes, seaRoutes } = network;
             const roadOut = { trunk: [], regional: [], local: [], sea: [], rail: [], seaTrunk: [] };
@@ -4658,6 +5552,8 @@
             const FH = P.H, FN = FW * FH, fcellKm = 2 * Math.PI * R / FW, fe = P.elev;
             const stamp = new Int32Array(FN), dstamp = new Int32Array(FN), fdist = new Float64Array(FN), fpred = new Int32Array(FN);
             const fqth = qth;
+            const eastWidth = Float64Array.from({ length: FH }, (_, y) =>
+                Math.max(.12, Math.cos(Math.PI * ((y + .5) / FH - .5))));
             const segDry = (ax, ay, bx, by) => routeSurface.segment(ax, ay, bx, by, 0);
             const ptWet = (x, y) => routeSurface.medium(x, y) !== 0;
             const fullCenter = (j) => [j % FW + .5, Math.floor(j / FW) + .5];
@@ -4670,23 +5566,50 @@
                 const bit = 1 << d;
                 if (!(edgeSeen[i] & bit)) {
                     const a = fullCenter(i), b = fullCenter(j), back = 1 << (7 - d);
-                    const ok = routeSurface.segment(...a, ...b, medium);
+                    // 未判定的边只标记首次访问的方向。延后检测仍从原端点逐点取样，
+                    // 避免跨日界线和对角线反向取样时产生不同的浮点舍入。
+                    const ok = edgeOpen[j] & back ? routeSurface.segment(...b, ...a, medium) : routeSurface.segment(...a, ...b, medium);
                     edgeSeen[i] |= bit;
                     edgeSeen[j] |= back;
                     if (ok) {
                         edgeOpen[i] |= bit;
                         edgeOpen[j] |= back;
+                    } else {
+                        edgeOpen[i] &= ~bit;
+                        edgeOpen[j] &= ~back;
                     }
                 }
                 return !!(edgeOpen[i] & bit);
             }
-            const ffr = (j) => { const h = fe[j]; if (h <= 0 || Hy.lake[j] || cWet(j))
-                return Infinity; const y = (j / FW) | 0, x = j - y * FW; const r_ = y * FW + (x + 1) % FW, d_ = y < FH - 1 ? j + FW : j; const sl = (Math.abs(fe[r_] - h) + Math.abs(fe[d_] - h)) / (fcellKm * 1000); let f = 1 + sl * 60 + (h > 2600 ? (h - 2600) / 900 : 0) + (Cl.snow[j] === 2 ? 6 : 0); const qv = Hy.q[j]; if (qv > fqth * 5)
-                f += 2.5;
-            else if (qv > fqth)
-                f += 0.6; return f; };
+            // 缓存四邻高差。沿谷底和缓坡的代价低于横切山脊，沿大河走岸边比反复过河便宜。
+            const roadFactor = j => siting.roads[(Math.floor(j / FW) >> 1) * W + ((j % FW) >> 1)];
+            const groundCost = new Float32Array(FN);
+            function ffr(j) {
+                if (groundCost[j]) return groundCost[j];
+                const h = fe[j];
+                if (h <= 0 || Hy.lake[j] || cWet(j)) return groundCost[j] = Infinity;
+                const x = j % FW;
+                const west = x ? j-1 : j+FW-1, east = x+1 < FW ? j+1 : j-FW+1;
+                const north = j >= FW ? j-FW : j, south = j+FW < FN ? j+FW : j;
+                const across = Math.max(0, h-Math.max(0, fe[west])) + Math.max(0, h-Math.max(0, fe[east]));
+                const along = Math.max(0, h-Math.max(0, fe[north])) + Math.max(0, h-Math.max(0, fe[south]));
+                const river = Hy.q[j] / fqth;
+                const ford = river > 1 ? .45 + Math.min(5, Math.log2(river)*.84) : 0;
+                return groundCost[j] = roadFactor(j) * (1 + Math.min(6,(across+along)/(fcellKm*12)) + ford
+                    + Math.max(0,h-2400)/850 + (Cl.snow[j] === 2 ? 6 : 0));
+            }
+            // 主路保持原有坡度和渡河选择，支路对坡脊与沿河绕行更敏感。
+            const mainCost = new Float32Array(FN);
+            function mainGround(j) {
+                if (mainCost[j]) return mainCost[j];
+                if (!isFinite(ffr(j))) return Infinity;
+                const h = fe[j], east = (j+1)%FW ? j+1 : j+1-FW, south = j+FW<FN ? j+FW : j;
+                const rise = Math.abs(fe[east]-h) + Math.abs(fe[south]-h);
+                const flow = Hy.q[j] / fqth;
+                return mainCost[j] = roadFactor(j) * (1 + .06*rise/fcellKm + Math.max(0,h-2600)/900
+                    + (Cl.snow[j] === 2 ? 6 : 0) + (flow>5 ? 2.5 : flow>1 ? .6 : 0));
+            }
             let routeId = 0;
-            const keepF = new Uint8Array(FN); // 抽稀取舍：1 保留 / 2 略过（首条经过的道路决定）
             const fineOn = new Uint8Array(FN); // 已细化道路经过的全分辨率格：后修的路就近并入旧路（共线不再并排两条），支路以它为终点
             // 走廊：沿折线盖章（全分辨率，半径 rad）
             function corridor(pts, rad) {
@@ -4729,14 +5652,13 @@
                 const x = point[0] + Math.round((line[end] - point[0]) / FW) * FW, y = point[1];
                 let at = end;
                 for (let k = end + direction; k >= 0 && k < line.length; k += direction) {
-                    if (Math.hypot(line[k] - x, line[k + 1] - y) > 3 || !segDry(x, y, line[k], line[k + 1]))
+                    if (Math.hypot(line[k] - x, line[k + 1] - y) > 1.45 || !segDry(x, y, line[k], line[k + 1]))
                         break;
                     at = k;
                 }
                 return Float32Array.from(start ? [x, y, ...line.subarray(at)] : [...line.subarray(0, at + 2), x, y]);
             }
-            // 圆滑：两次 Chaikin 切角（端点不动），去掉 8 方向寻路的 45° 锯齿
-            // 三次切角（第三次原在前端做，挪到这里统一校验）：切下的角若会落进水面就保留原拐点，圆滑后的线不比原线更靠水
+            // 航线沿用水域切角，每一步都检查陆地和海冰。
             const chaikin = (a0, clear) => {
                 let a = Array.from(a0);
                 for (let it = 0; it < 3; it++) {
@@ -4764,6 +5686,11 @@
             function refine(cells, pa, pb, imp, water, toNet) {
                 if (!cells.length)
                     return null;
+                const main = !water && imp !== 'local';
+                const local = !water && !main;
+                // 乡道可借用低代价谷道，直线距离会高估。按累计地形代价选路和入网点。
+                const estimate = (dx, dy) => local ? 0 : Math.hypot(dx, dy);
+                const ground = main ? mainGround : ffr;
                 const medium = water ? (water === 'lake' ? 2 : 1) : 0;
                 const passable = water ? (j => centerMedium(j) === medium && Cl.snow[j] !== 4) : null;
                 const clear = water ? (ax, ay, bx, by) => {
@@ -4853,7 +5780,7 @@
                         const y = (i / FW) | 0, x = i - y * FW;
                         let ddx = Math.abs(x - gx);
                         ddx = Math.min(ddx, FW - ddx);
-                        if (fv - Math.hypot(ddx, y - gy) > fdist[i] + 1e-9)
+                        if (fv - estimate(ddx, y - gy) > fdist[i] + 1e-9)
                             continue;
                         if (i === goal) {
                             if (!toNet) {
@@ -4870,7 +5797,7 @@
                                 break;
                             }
                         }
-                        const fi = passable ? 1 : ffr(i);
+                        const fi = passable ? 1 : ground(i) * (local && fineOn[i] ? .74 : 1);
                         for (let d = 0; d < 8; d++) {
                             const yy = y + DY[d];
                             if (yy < 0 || yy >= FH)
@@ -4883,8 +5810,13 @@
                             const j = yy * FW + xx;
                             if (stamp[j] !== routeId)
                                 continue;
-                            if (!clearEdge(i, j, d, medium))
-                                continue;
+                            // 已有路径更短时，无须为这条边再做逐点岸线检测。尚未写入
+                            // 地表代价缓存的陆格仍沿用原检查顺序，保留首次取值的精度。
+                            const deferred = dstamp[j] === routeId && (passable || (main ? mainCost[j] : groundCost[j]));
+                            if (deferred) {
+                                if (!(edgeSeen[i] & (1<<d)) && !(edgeOpen[j] & (1<<(7-d)))) edgeOpen[i] |= 1<<d;
+                                if (fdist[j] <= fdist[i]) continue;
+                            } else if (!clearEdge(i, j, d, medium)) continue;
                             let fj;
                             if (passable) {
                                 if (!passable(j))
@@ -4892,20 +5824,34 @@
                                 fj = 1 + (dCoastF(j) < 2 ? .6 : 0);
                             }
                             else {
-                                fj = ffr(j);
+                                fj = ground(j);
                                 if (fj === Infinity)
                                     continue;
                                 if (fineOn[j])
-                                    fj *= .55;
+                                    fj *= main ? .69 : .74;
                             }
-                            const nd = fdist[i] + 0.5 * (fi + fj) * DL[d] + (passable ? 0 : Math.abs(fe[j] - fe[i]) / 120);
+                            const rise = passable ? 0 : Math.abs(fe[j] - fe[i]);
+                            let step = .5 * (fi + fj) * DL[d] + rise / 120;
+                            if (local) {
+                                // 按当地经度格宽计算坡降。对角线也采样中点，避免切过窄脊或深沟。
+                                const km = fcellKm * Math.hypot(DX[d] * eastWidth[y], DY[d]);
+                                let climb = rise;
+                                if (DX[d] && DY[d]) {
+                                    const mid = (fe[i] + fe[j] + fe[y * FW + xx] + fe[yy * FW + x]) * .25;
+                                    climb = Math.abs(mid - fe[i]) + Math.abs(fe[j] - mid);
+                                }
+                                const grade = climb / km;
+                                step = .5 * (fi + fj) * km / fcellKm + climb / 68 + Math.max(0, grade - 6) * .44;
+                            }
+                            const nd = fdist[i] + step;
                             if (dstamp[j] !== routeId || nd < fdist[j]) {
+                                if (deferred && !clearEdge(i, j, d, medium)) continue;
                                 dstamp[j] = routeId;
                                 fdist[j] = nd;
                                 fpred[j] = i;
                                 let hx = Math.abs(xx - gx);
                                 hx = Math.min(hx, FW - hx);
-                                hp.push(j, nd + Math.hypot(hx, yy - gy));
+                                hp.push(j, nd + estimate(hx, yy - gy));
                             }
                         }
                     }
@@ -4922,8 +5868,8 @@
                     path.reverse();
                     return path;
                 };
-                let path = search(toNet ? 5 : 3), how = 'fine';
-                if (!path) {
+                let path = search(local ? 7 : 3), how = 'fine';
+                if (!path && !local) {
                     path = search(7);
                     how = 'wide';
                 }
@@ -4935,18 +5881,16 @@
                 const merged = toNet && path[path.length - 1] !== goal;
                 if (merged)
                     refineStats.merged++;
-                // Reuse shared road vertices when simplifying. Keep the entire route in
+                // Keep the entire route in
                 // one continuous longitude interval so crossing the dateline cannot split
                 // the relationship between a line and its terminal cities.
                 const coords = [];
                 let since = 2, previous = -1;
                 for (const [k, c] of path.entries()) {
                     const end = k === 0 || k === path.length - 1;
-                    let keep = end || (!water && keepF[c] ? keepF[c] === 1 : since >= 2);
+                    let keep = !water || end || since >= 2;
                     if (!keep && previous >= 0)
                         keep = !clear(...fullCenter(previous), ...fullCenter(path[k + 1]));
-                    if (!water && !keepF[c])
-                        keepF[c] = keep ? 1 : 2;
                     if (!keep) {
                         since++;
                         continue;
@@ -4961,10 +5905,11 @@
                     line = attach(line, pa, true);
                     line = attach(line, merged ? null : pb, false);
                 }
-                const smooth = chaikin(line, clear);
-                if (allClear(smooth))
+                const smooth = water ? chaikin(line, clear) : shapeRoad(P, Hy, line, imp, clear);
+                // shapeRoad 仅在整条细化线通过同一 clear 时返回新对象。
+                if ((!water && smooth !== line) || allClear(smooth))
                     line = smooth;
-                else if (!allClear(line))
+                else if (smooth === line || !allClear(line))
                     return null;
                 if (water) {
                     const ax = pa[0] + Math.round((line[0] - pa[0]) / FW) * FW;
@@ -4977,7 +5922,61 @@
                 }
                 return line.length >= 4 ? [line] : null;
             }
-            const fineByRoute = new Map();
+            // 道路在缩放图的局部起伏上复核。只在省下爬坡时向两侧择线，
+            // 干线优先直行，乡道多沿谷地。城址、过水点和每段的通行性不变。
+            const relief=G.Noise.reliefSampler(FW,simplex2(cfg.seed+4242),simplex2(cfg.seed+4343));
+            function followTerrain(line,imp) {
+                const local=imp==='local', step=local ? .30 : .38;
+                const pts=[line[0],line[1]];
+                for(let i=2;i<line.length;i+=2) {
+                    const ax=line[i-2],ay=line[i-1],dx=line[i]-ax,dy=line[i+1]-ay;
+                    const n=Math.ceil(Math.hypot(dx,dy)/step);
+                    for(let k=1;k<=n;k++)pts.push(ax+dx*k/n,ay+dy*k/n);
+                }
+                const height=(x,y)=>{
+                    const z=G.Noise.surfaceRaw(fe,FW,FH,x,y);
+                    return z+relief(x,y,2,Math.min(70,16+Math.max(0,z)*.04));
+                };
+                const river=(x,y)=>Hy.q[Math.floor(y)*FW+((Math.floor(x)%FW+FW)%FW)]>=fqth;
+                const cost=local?12:imp==='regional'?20:32;
+                const out=Float32Array.from(pts);
+                for(let i=2;i<out.length-2;i+=2) {
+                    const x=out[i],y=out[i+1],ax=out[i-2],ay=out[i-1],bx=out[i+2],by=out[i+3];
+                    const dx=bx-ax,dy=by-ay,len=Math.hypot(dx,dy);
+                    if(len<.18 || river(x,y) || river(ax,ay) || river(bx,by))continue;
+                    const ha=height(ax,ay),hb=height(bx,by);
+                    const offset=Math.min(.13,len*.21);
+                    let best=Infinity,u=x,v=y;
+                    for(const f of [0,-.45,.45,-1,1]) {
+                        const px=x-f*offset*dy/len, py=y+f*offset*dx/len;
+                        if(py<0 || py>=FH || river(px,py))continue;
+                        const z=height(px,py),bend=Math.hypot(2*px-ax-bx,2*py-ay-by)/len;
+                        const score=Math.abs(z-ha)+Math.abs(z-hb)+cost*(f*f*.58+bend*bend*5);
+                        if(score<best) {best=score;u=px;v=py;}
+                    }
+                    if(u===x && v===y)continue;
+                    const px=Math.fround((x+u)*.5),py=Math.fround((y+v)*.5);
+                    if(segDry(ax,ay,px,py) && segDry(px,py,bx,by)){
+                        out[i]=px;out[i+1]=py;
+                    }
+                }
+                return out.length>=4 ? out : line;
+            }
+            function branchOnPlain(ax,ay,bx,by) {
+                if(!segDry(ax,ay,bx,by))return null;
+                const n=Math.ceil(Math.hypot(bx-ax,by-ay)*4);
+                let previous=G.Noise.surfaceRaw(fe,FW,FH,ax,ay);
+                const path=[];
+                for(let k=0;k<=n;k++) {
+                    const x=ax+(bx-ax)*k/n,y=ay+(by-ay)*k/n;
+                    const h=G.Noise.surfaceRaw(fe,FW,FH,x,y);
+                    if(Math.abs(h-previous)>1.1*fcellKm || Hy.q[cellAtF([x,y])]>=fqth)return null;
+                    if(k<n)path.push([x,y]);
+                    previous=h;
+                }
+                return path;
+            }
+            const fineByRoute = new Map(), approaches = roadApproaches(FW, segDry);
             const dCoastF = j => { const y = (j / FW) | 0, x = j - y * FW; for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
                 const yy = y + oy;
                 if (yy < 0 || yy >= FH)
@@ -5003,14 +6002,59 @@
             {
                 const rank = r => (allNodes[r.b] && allNodes[r.b].kind === 'junction') ? 3 : r.imp === 'trunk' ? 0 : r.imp === 'regional' ? 1 : 2;
                 const order = roads.map((r, k) => k).sort((p, q2) => rank(roads[p]) - rank(roads[q2]) || p - q2);
-                for (const k of order) {
-                    const r = roads[k], A = allNodes[r.a], B = allNodes[r.b], pa = posOfNode(A), pb = posOfNode(B);
-                    const junction = B && B.kind === 'junction';
-                    const f = pa && (pb || junction) ? refine(r.cells, pa, pb, r.imp, false, junction) : null;
-                    if (!f?.length)
-                        refineStats.unreachable++;
-                    fineByRoute.set(k, f || []);
+                function buildRoad(r, k) {
+                    const A = allNodes[r.a], B = allNodes[r.b], pa = posOfNode(A), pb = posOfNode(B);
+                    const junction = B?.kind === 'junction';
+                    const lines = pa && (pb || junction) ? refine(r.cells, pa, pb, r.imp, false, junction) : null;
+                    if (!lines?.length) refineStats.unreachable++;
+                    else {
+                        const aligned=followTerrain(lines[0],r.imp);
+                        lines[0]=junction ? aligned : approaches.add(aligned,r.imp==='local' ? branchOnPlain : null);
+                    }
+                    fineByRoute.set(k, lines || []);
+                    return !!lines?.length;
                 }
+                const built = [], branches = [];
+                let failed = false;
+                for (const k of order) {
+                    const r = roads[k];
+                    if (allNodes[r.b].kind === 'junction') branches.push(k);
+                    else if (buildRoad(r, k)) built.push(r);
+                    else failed = true;
+                }
+                // 粗格上相邻的两岸在细地形上可能隔水。只为断掉的通路换线，然后才接入新城和关隘。
+                let reserve = network.reserveRoads;
+                while (failed && reserve?.length) {
+                    failed = false;
+                    const repairs = localRoadPlan(allNodes, built, reserve, 0);
+                    const pending = [];
+                    for (const r of reserve) {
+                        if (!repairs.has(r)) {
+                            pending.push(r);
+                            continue;
+                        }
+                        const k = roads.length;
+                        if (buildRoad(r, k)) {
+                            roads.push(r);
+                            built.push(r);
+                        }
+                        else {
+                            fineByRoute.delete(k);
+                            failed = true;
+                        }
+                    }
+                    reserve = pending;
+                }
+                // 细化失败的候选不能记入历史或导航。手绘道路没有自动候选。
+                if (reserve?.length) marketRoads(allNodes, built, reserve, density, meanDensity, cfg.transport, W, r => {
+                    if (!buildRoad(r, roads.length)) {
+                        fineByRoute.delete(roads.length);
+                        return false;
+                    }
+                    roads.push(r);
+                    return true;
+                });
+                for (const k of branches) buildRoad(roads[k], k);
             }
             // 焊接：每条路两端必须落在城址或另一条路上；端点离路网还有缝（含经度接缝外的端点）就补一段接上
             refineStats.ms = Date.now() - tRoad0;
@@ -5136,48 +6180,6 @@
             weldStats.unresolved = weldLinks.filter(x => x.status !== 'connected').length;
             roads.forEach((r, k) => { for (const l of fineByRoute.get(k))
                 roadOut[r.imp].push(l); });
-            // 桥梁：按最终绘制的道路线与河流线求交点（河流流量 ≥ 显示阈值的 3 倍），桥沿道路方向
-            const bridges = [];
-            if (state) {
-                const rv = Hy.rivers, cellH = new Map(), key = (x, y) => (Math.floor(y / 4) * 4096 + Math.floor(((x % FW) + FW) % FW / 4));
-                for (let s0 = 0; s0 < rv.offs.length - 1; s0++)
-                    for (let v = rv.offs[s0] + 1; v < rv.offs[s0 + 1]; v++) {
-                        const q = rv.pts[v * 7 + 2] / qth;
-                        if (q < 3)
-                            continue;
-                        const ax = rv.pts[v * 7 - 7], ay = rv.pts[v * 7 - 6], bx = rv.pts[v * 7], by = rv.pts[v * 7 + 1];
-                        if (Math.abs(bx - ax) > 8)
-                            continue;
-                        const k1 = key(ax, ay), k2 = key(bx, by);
-                        for (const kk of new Set([k1, k2])) {
-                            (cellH.get(kk) || cellH.set(kk, []).get(kk)).push([ax, ay, bx, by, q, rv.tiers ? rv.tiers[s0] : 3]);
-                        }
-                    }
-                const seen = [];
-                for (const [cls, imp] of [['trunk', 0], ['regional', 1], ['local', 2]])
-                    for (const l of roadOut[cls])
-                        for (let i = 2; i < l.length; i += 2) {
-                            const px0 = l[i - 2], py0 = l[i - 1], px1 = l[i], py1 = l[i + 1];
-                            if (Math.abs(px1 - px0) > 8)
-                                continue;
-                            const cand = new Set([key(px0, py0), key(px1, py1)]);
-                            for (const kk of cand)
-                                for (const [ax, ay, bx, by, q, tier] of cellH.get(kk) || []) {
-                                    const d1x = px1 - px0, d1y = py1 - py0, d2x = bx - ax, d2y = by - ay, den = d1x * d2y - d1y * d2x;
-                                    if (Math.abs(den) < 1e-9)
-                                        continue;
-                                    const t = ((ax - px0) * d2y - (ay - py0) * d2x) / den, u = ((ax - px0) * d1y - (ay - py0) * d1x) / den;
-                                    if (t < 0 || t > 1 || u < 0 || u > 1)
-                                        continue;
-                                    const x = px0 + d1x * t, y = py0 + d1y * t;
-                                    if (seen.some(o => Math.abs(o[0] - x) < 0.6 && Math.abs(o[1] - y) < 0.6))
-                                        continue;
-                                    seen.push([x, y]);
-                                    if (bridges.length < 8000)
-                                        bridges.push([x, y, Math.atan2(d1y, d1x), imp, Math.min(4, Math.floor(Math.log2(q))), tier]);
-                                }
-                        }
-            }
             // 集镇吸附到实际路线上（全分辨率）。
             {
                 const lines = roadOut.trunk.concat(roadOut.regional, roadOut.local);
@@ -5201,7 +6203,9 @@
                             }
                         }
                     }
-                    if (bd < 7 && settlementClimateAt(settlementTerrain, bx, by) && G.Noise.coastSurface(P.elev, FW, P.H, bx, by) > 0.2 && G.Noise.surface(Hy.lakeSoft, FW, P.H, bx, by) < 0.35) {
+                    if (bd < 7 && (sitePixel(bx,by)===sitePixel(c.x,c.y) || !occupiedSites.has(sitePixel(bx,by))) && settlementClimateAt(settlementTerrain, bx, by) && G.Noise.coastSurface(P.elev, FW, P.H, bx, by) > 0.2 && G.Noise.surface(Hy.lakeSoft, FW, P.H, bx, by) < 0.35) {
+                        occupiedSites.delete(sitePixel(c.x,c.y));
+                        occupiedSites.add(sitePixel(bx,by));
                         c.x = bx;
                         c.y = by;
                     }
@@ -5325,19 +6329,6 @@
                     riverLanes.push({ imp, lines: [line], sas: users[r].slice(0, 8), q: Math.round(rp[(ro[r + 1] - 1) * 7 + 2] / Hy.qth) });
                 }
             }
-            // 工业时代：国内主要城市之间的铁路（沿干线/区域道路走廊）
-            if (state && era === 'industrial') {
-                for (const r of roads) {
-                    if (r.imp === 'local')
-                        continue;
-                    const A = allNodes[r.a], B = allNodes[r.b];
-                    if (!A.s || !B.s)
-                        continue;
-                    if (state[A.cell] >= 0 && state[A.cell] === state[B.cell] && (A.s.tier !== 'town' && B.s.tier !== 'town'))
-                        for (const l of fineByRoute.get(roads.indexOf(r)))
-                            roadOut.rail.push(l);
-                }
-            }
             // 导航图：节点 = 城市/锚点，边 = 道路/海路（含长度与地形）
             function traceRoute(r, lines, a, b) {
                 const cells = [];
@@ -5373,9 +6364,15 @@
                 lane.km = Math.round(traceRoute(r, lane.lines, settlements[r.a].cell, settlements[r.b].cell));
             }
             const roadRecords = (() => { const idxOf = new Map(allSettlements.map((s, k) => [s, k])); return roads.map((r, k) => { const A = allNodes[r.a], B = allNodes[r.b]; return { imp: r.imp, a: A ? A.cell : -1, b: B ? B.cell : -1, sa: A && A.s && idxOf.has(A.s) ? idxOf.get(A.s) : -1, sb: B && B.s && idxOf.has(B.s) ? idxOf.get(B.s) : -1, cells: r.cells, lines: fineByRoute.get(k) }; }).filter(r => r.lines.length); })();
-            return { roadOut, routeList, seaLanes, builtSea, riverLanes, refineStats, weldStats, weldLinks, roadRecords, bridges };
+            return { roadOut, routeList, seaLanes, builtSea, riverLanes, refineStats, weldStats, weldLinks, roadRecords };
         }
-        const { roadOut, routeList, seaLanes, builtSea, riverLanes, refineStats, weldStats, weldLinks, roadRecords, bridges } = refineTransport(settlements, network, allSettlements, cityOut, state);
+        const { roadOut, routeList, seaLanes, builtSea, riverLanes, refineStats, weldStats, weldLinks, roadRecords } = refineTransport(settlements, network, allSettlements, cityOut, state);
+        // 早期划区用粗路网，现世交通表只登记实际成路经过的格子。
+        roadTier.fill(0);
+        for (const r of routeList) if (r.mode==='road') {
+            const rank = r.imp==='trunk' ? 1 : r.imp==='regional' ? 2 : 3;
+            for (const c of r.cells) if (!roadTier[c] || rank<roadTier[c]) roadTier[c]=rank;
+        }
         let tribalArea = 0, claimArea = 0;
         for (let i = 0; i < N; i++)
             if (domain[i]) {
@@ -5387,7 +6384,7 @@
             worldName: draw(LIBS[(cfg.seed >>> 0) % LIBS.length] || LIBS[0], 'regions').replace(/(地区|平原|高原)$/, ''),
             population: Math.round(popTotal), popRange: [popMin, popMax], supportRange: [capMin, capMax], countries: nK, provinces: provinces.length,
             settlements: cityOut.length, townTarget: target, cultures: cultures.length, languages: languages.length, religions: religions.length, tribalShare: tribalArea / Math.max(1, claimArea),
-            landArea: Math.round(claimArea), cellKm, era, eraLabel: AD.label, tribes: tribes.length, jimis: jimis.length, roads: routeList.length - builtSea.length, seaRoutes: builtSea.length, bridges: bridges.length, roadBuild: Object.assign({}, refineStats, weldStats)
+            landArea: Math.round(claimArea), cellKm, era, eraLabel: AD.label, tribes: tribes.length, jimis: jimis.length, roads: routeList.length - builtSea.length, seaRoutes: builtSea.length, bridges: 0, roadBuild: Object.assign({}, refineStats, weldStats)
         };
         // ---- 细部自然地名（放在所有原有命名之后，不改变已有地名）：支脉、丘陵、各级河流 ----
         {
@@ -5513,13 +6510,13 @@
         }
         // 历史推演（core/history.js）所需的中间量：只留在 Worker 内，不随 ready 消息发往页面
         const hist = {
-            ...settlementTerrain, speciesLibraries,
+            ...settlementTerrain, speciesLibraries, founders, terrainSites, aridity: dryStress, excessWater: wetStress, straitSites, oasisSites: Array.from(oasisSites.values()),
             W, H, N, FW, R, cellKm, lat, cosL, area, NB, gdist, era: cfg.era | 0, seed: cfg.seed, endYear: cfg.endYear || 0,
             land, ice, domain, oceanCoast, dCoast, e, eN, slopeN, T, Pr, kop, biome, order, grazing, woodland, pot, hab, weight, density, newW, stateFr,
             histV, basin: histV >= 2 ? riverBasins() : null, civ, civCost: CV.cost, civSeeds: civSeeds.map(s => ({ cell: s.cell, primary: s.primary })), civLib, subsistence,
             relSeeds: relSeeds.map(s => s.cell), relRaw: religionRaw, relCost: RG.cost, religion, culture,
             country: state, province, frontier, claimed,
-            settlements: allSettlements.map(s => ({ cell: s.cell, ...(s.creation != null && { creation: s.creation }), name: s.name, pop: s.pop, score: s.score || 0, tier: s.tier, type: s.type, role: s.role, capital: s.capital, seat: s.seat, newSeat: !!s.newSeat })),
+            settlements: allSettlements.map(s => ({ cell: s.cell, ...(s.ancientPort && {ancientPort:s.ancientPort}), ...(s.creation != null && { creation: s.creation }), ...(s.refuge && {refuge:s.refuge}), ...(s.treeCity && {treeCity:true}), name: s.name, pop: s.pop, score: s.score || 0, tier: s.tier, type: s.type, role: s.role, capital: s.capital, seat: s.seat, newSeat: !!s.newSeat })),
             LIBS, usedNames, popTotal,
             // 道路：两端的格与聚落（用于推算修建年代），以及最终绘制的全分辨率折线
             ...(G.debugSociety && G.debugSociety.roadConnections ? { roadConnections: weldLinks } : {}),
@@ -5529,7 +6526,7 @@
         return {
             hist, ...(generatedProvinces && { generatedProvinces }),
             W, H, country: state, province, culture, language: langOut, religion, gov, nominal: claimed, tribe, jimi, popDensity: density, agri: pot, hab,
-            countries, provinces, cultures, languages, religions, tribes, jimis, cities: cityOut, roads: roadOut, bridges, labels, riverNames,
+            countries, provinces, cultures, languages, religions, tribes, jimis, cities: cityOut, roads: roadOut, bridges: [], labels, riverNames,
             plates: P.plates.map(p => { const x = (p.lon + 180) / 360 * P.W, y = (90 - p.lat) / 180 * P.H; const ci = Math.min(H - 1, (y / 2) | 0) * W + Math.min(W - 1, (x / 2) | 0); const lib = land[ci] && civ[ci] > 0 ? libAt(ci) : LIBS[p.id % LIBS.length]; const desc = !p.continental ? (p.area > 0.06 * 4 * Math.PI ? '大洋' : '海') : (T[ci] < -4 ? '冻原' : e[ci] > 1500 ? '高原' : '平原'); return { name: draw(lib, 'regions').replace(/(地区|平原|高原)$/, '') + desc + '板块', x, y, ve: p.ve, vn: p.vn, speed: p.speed, continental: p.continental }; }),
             symbols: P.volcanoes.filter(([x, y]) => P.elev[Math.floor(y) * P.W + Math.floor(x)] > -400).map(([x, y]) => ['volcano', x, y]),
             // 文明 / 语言影响强度：到本文明（语言）起源核心的扩散代价，按各自 90% 分位归一 → 核心浓、边缘淡（与实际治理同样的渐变）
@@ -5555,9 +6552,9 @@
                 };
                 return { civInf: inf(culture, CV.cost), langInf: inf(langOut, LG.cost) };
             })(),
-            libs: LIBS.map(l => ({ id: l.id, label: l.label, style: l.style, cat: l.cat, base: l.base, c: l.c, cities: l.n.cities, rivers: l.n.rivers, lakes: l.n.lakes, mountains: l.n.mountains, regions: l.n.regions, streets: l.n.streets || [] })), civ, oceanCoast,
+            libs: LIBS.map(l => ({ id: l.id, label: l.label, style: l.style, mode: l.mode, x: l.x?.city ? { city: l.x.city } : undefined, cat: l.cat, base: l.base, c: l.c, cities: l.n.cities, rivers: l.n.rivers, lakes: l.n.lakes, mountains: l.n.mountains, regions: l.n.regions, streets: l.n.streets || [] })), civ, oceanCoast,
             stats, routes: routeList, cost: roadFr, roadTier, land, ice, cellKm, govDays, era, admin: AD
         };
     }
-    G.Society = { run, gridDistance, repairRoadLinks, landRoadAnchor, provinceSeatScores, settlementClimateAt };
+    G.Society = { run, marketRoads, roadApproaches, roadBridges, connectRoads, shapeRoad, gridDistance, repairRoadLinks, landRoadAnchor, provinceSeatScores, settlementClimateAt };
 })(typeof self !== 'undefined' ? self : this);

@@ -4,10 +4,11 @@
     'use strict';
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const TOPICS = [
-        ['geo', '地理专题', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖']]],
-        ['human', '人文专题', [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['heritage', '遗迹地图']]],
+        ['geo', '地理专题', [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖'], ['magic', '魔法之风']]],
+        ['human', '人文专题', [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['poi', '兴趣点地图']]],
         ['season', '季节与板块', [...[0, 1, 2, 3].map(s => ['sprecip:' + s, '降水 · ' + SEASONS[s]]), ...[0, 1, 2, 3].map(s => ['stemp:' + s, '气温 · ' + SEASONS[s]]), ...[0, 1, 2, 3].map(s => ['smonsoon:' + s, '季风风场 · ' + SEASONS[s]]), ['scurrent', '洋流与沿岸气温 · 全年'], ['plates', '板块构造']]]
     ];
+    const available = ([key]) => key !== 'magic' || !!app().data?.magic;
     const TOPIC_NAME = Object.fromEntries(TOPICS.flatMap(g => g[2]));
     const LAND = [[0, '#a9d18a'], [150, '#bcd98f'], [450, '#dfe29c'], [900, '#efd796'], [1500, '#e6b878'], [2200, '#d09062'], [3000, '#ae7452'], [3900, '#94705e'], [4800, '#d9d2cc'], [5600, '#f7f5f2']];
     const SEA = [[-7000, '#86bcdc'], [-4500, '#93c6e2'], [-2500, '#a6d2ea'], [-900, '#b9ddee'], [-180, '#cbe7f3'], [0, '#d7eef6']];
@@ -242,7 +243,7 @@
         S.gray.format = imageExport.normalize(S.gray.format);
         S.topics.format = imageExport.normalize(S.topics.format);
         S.shift = p.shift?.key === worldKey() ? ((Math.round(+p.shift.x) % w.W) + w.W) % w.W || 0 : 0;
-        S.topics.picked = new Set([...S.topics.picked].filter(k => TOPIC_NAME[k]));
+        S.topics.picked = new Set([...S.topics.picked].filter(k => TOPIC_NAME[k] && available([k])));
         if (!S.topics.picked.size)
             S.topics.picked.add('terrain');
     }
@@ -438,10 +439,10 @@
           if (group === 'season') continue;
           for (const [topic] of entries) {
             if (!dlg.open || S.tab !== 'topics' || job || a.data !== d) return;
-            if (a.thumbs[topic]) continue;
+            if (!available([topic]) || a.thumbs[topic]) continue;
             const aux = { ...a.auxObj(), ...a.auxForTopic(topic), gray: false,
               humA: topic === 'compo' ? a.aux.humA : 0 };
-            const img = await a.render({ w: 192, h: 96, x0: 0, y0: 0, s: d.W / 192, topic, season: 0, aux });
+            const img = await a.render({ w: 192, h: 96, x0: 0, y0: 0, s: d.W / 192, topic, season: topic === 'magic' ? a.season : 0, aux });
             try {
               if (a.data !== d) return;
               const cv = document.createElement('canvas');
@@ -472,7 +473,7 @@
     }
     function paneTopics() {
         const o = S.topics, thumbs = app().thumbs || {};
-        const grid = TOPICS.map(([g, title, list]) => `<div class="xp-tg"><div class="xp-tgh"><b>${title}</b><button type="button" class="xp-link" data-all="${g}">全选</button></div><div class="xp-tiles">${list.map(([k, n]) => { const base = k.split(':')[0]; return g !== 'season' ? `<label class="xp-tile"><input type="checkbox" data-topic="${k}"${o.picked.has(k) ? ' checked' : ''}><span class="xp-th">${thumbs[base] ? `<img src="${thumbs[base]}" alt="">` : ''}</span><span class="xp-tn">${esc(n)}</span></label>` : `<label class="xp-tile bare"><input type="checkbox" data-topic="${k}"${o.picked.has(k) ? ' checked' : ''}><span class="xp-tn">${esc(n)}</span></label>`; }).join('')}</div></div>`).join('');
+        const grid = TOPICS.map(([g, title, list]) => `<div class="xp-tg"><div class="xp-tgh"><b>${title}</b><button type="button" class="xp-link" data-all="${g}">全选</button></div><div class="xp-tiles">${list.filter(available).map(([k, n]) => { const base = k.split(':')[0]; return g !== 'season' ? `<label class="xp-tile"><input type="checkbox" data-topic="${k}"${o.picked.has(k) ? ' checked' : ''}><span class="xp-th">${thumbs[base] ? `<img src="${thumbs[base]}" alt="">` : ''}</span><span class="xp-tn">${esc(n)}</span></label>` : `<label class="xp-tile bare"><input type="checkbox" data-topic="${k}"${o.picked.has(k) ? ' checked' : ''}><span class="xp-tn">${esc(n)}</span></label>`; }).join('')}</div></div>`).join('');
         const n = o.picked.size;
         const water = o.format === 'png' ? row('水域', '<div class="xp-chks">'
             + chk('topics', 'transparentSea', '海洋透明', o.transparentSea)
@@ -532,7 +533,7 @@
     <button type="button" role="tab" data-tab="layers"><b>独立图层</b><small>透明 PNG · 可批量</small></button>
   </nav>
   <div class="xp-body"></div>
-  <footer class="xp-foot"><div class="xp-prog" hidden><i></i></div><span class="xp-status" aria-live="polite"></span><span class="xp-sp"></span><button type="button" class="btn ghost" data-xp="cancel" hidden>停止</button><button type="button" class="btn primary" data-xp="go"></button></footer>
+  <footer class="xp-foot"><div class="xp-prog" hidden><i></i></div><span class="xp-status" aria-live="polite"></span><span class="xp-sp"></span><button type="button" class="btn ghost" data-xp="poiDoc" title="导出本世界奇观、重大工程与自然胜景Markdown典籍总表">奇观大工志</button><button type="button" class="btn ghost" data-xp="cancel" hidden>停止</button><button type="button" class="btn primary" data-xp="go"></button></footer>
 </form>`;
         document.body.append(dlg);
         G.addEventListener('planet-map-overlays', () => {
@@ -551,6 +552,8 @@
             }
             if (t.dataset.xp === 'cancel')
                 return job && job.cancel();
+            if (t.dataset.xp === 'poiDoc')
+                return exportPoiGazetteer();
             if (t.dataset.xp === 'go')
                 return run();
             if (job)
@@ -570,7 +573,7 @@
                 return draw();
             }
             if (t.dataset.all) {
-                const list = TOPICS.find(g => g[0] === t.dataset.all)[2].map(x => x[0]), all = list.every(k => S.topics.picked.has(k));
+                const list = TOPICS.find(g => g[0] === t.dataset.all)[2].filter(available).map(x => x[0]), all = list.every(k => S.topics.picked.has(k));
                 list.forEach(k => all ? S.topics.picked.delete(k) : S.topics.picked.add(k));
                 return draw();
             }
@@ -727,7 +730,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1641-river-atlas');
+        const worker = new Worker('app/export-worker.js?build=170-2');
         const blob = await new Promise((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; worker.terminate(); reject(CANCEL); };
             worker.onmessage = ({ data }) => {
@@ -807,7 +810,7 @@
         const rivers = o.rivers && paths && map.riverPaths ? map.riverPaths(o.weather?.srivers ? o.weather.season : null) : null;
         const borders = o.borders && paths?.borders ? paths.borders : null;
         const weather = o.weather, flags = weather && (weather.wind || weather.currents || weather.pressure);
-        if (!rivers && !borders && !o.graticule && !flags)
+        if (!rivers && !borders && !o.graticule && !flags && !o.magic)
             return null;
         const zoom = Math.max(1, ow / 2048) ** 0.7;
         const sh = o.shift || 0;
@@ -862,6 +865,7 @@
             }
             ctx.setTransform(1, 0, 0, 1, 0, 0);
         }
+          if (o.magic) G.MagicMap.draw(ctx, w.d, {x: -sh*k, y: -y, s:k}, ow, height, ow >= 4096 ? 2 : 1, o.magic, o.season);
           if (flags) {
             const view = { W: w.W, H: w.H, vw: ow, vh: height, dpr: 1, view: { x: -sh * k, y: -y, s: k } };
             const copies = sh ? [0, 1] : [-1, 0, 1], data = w.d;
@@ -875,9 +879,32 @@
     async function rasterImage(j, w, ow, oh, topic, season, aux, ov, onProgress, output = 'png') {
         const s = w.W / ow, rows = bandRows(ow), lines = overlayPainter(w, ov, ow);
         const symbols = topic === 'compo' ? await G.CompoMap.exportSymbols(app(), ow, ov.shift || 0, aux.humA) : null;
-        const paint = symbols || lines ? (ctx, y, height) => {
+        const poiLayer = topic === 'poi' && (G.PoiRender || G.MapIcons) ? (ctx, y, height) => {
+            const k = ow / w.W, sh = ov.shift || 0, d = w.d, scaleMul = Math.max(1, ow / 2048);
+            const view = { W: w.W, vx: -sh * k, vy: -y, s: k, vw: ow, vh: height, lv: 2 };
+            ctx.save();
+            if (G.PoiRender && d.works && d.works.length) G.PoiRender.drawWorks(ctx, view, d.works, { detailed: true });
+            if (G.MapIcons) {
+                for (const cp of (sh ? [0, 1] : [-1, 0, 1])) {
+                    for (const n of d.naturals || []) {
+                        const px = (n.x + cp * w.W - sh) * k, py = n.y * k - y;
+                        if (px < -30 || px > ow + 30 || py < -30 || py > height + 30) continue;
+                        G.MapIcons.drawNatural(ctx, px, py, n, { size: 8.5 * scaleMul });
+                    }
+                    for (const wn of d.wonders || []) {
+                        if (wn.now === 'lost') continue;
+                        const px = (wn.x + cp * w.W - sh) * k, py = wn.y * k - y;
+                        if (px < -30 || px > ow + 30 || py < -30 || py > height + 30) continue;
+                        G.MapIcons.drawWonder(ctx, px, py, wn, { size: 10.5 * scaleMul });
+                    }
+                }
+            }
+            ctx.restore();
+        } : null;
+        const paint = symbols || lines || poiLayer ? (ctx, y, height) => {
           symbols?.(ctx, y, height);
           lines?.(ctx, y, height);
+          poiLayer?.(ctx, y, height);
         } : null;
         const fullCanvas = output !== 'png', preview = output === 'preview';
         const transparentWater = !fullCanvas && ov.transparentWater;
@@ -969,13 +996,13 @@
         const a = app(), baseAux = Object.assign(a.auxObj(), { dpr: 1, gray: false });
         for (const [index, key] of picked.entries()) {
             const [topic, seasonKey] = key.split(':');
-            const season = topic === 'scurrent' ? a.season : Number(seasonKey) || 0;
+            const season = topic === 'scurrent' || topic === 'magic' ? a.season : Number(seasonKey) || 0;
             const weather = topic === 'scurrent' ? { currents: a.weatherForTopic(topic).currents, season } :
               ['sprecip', 'stemp', 'smonsoon'].includes(topic) ? { ...a.weatherForTopic(topic), currents: false, season } : null;
             const label = TOPIC_NAME[key];
             const aux = { ...baseAux, ...a.auxForTopic(topic), dpr: 1, gray: false, humA: topic === 'compo' ? a.aux.humA : 0 };
             if (transparentWater) aux.lakes = true;
-            const ov = { ...o, shift: S.shift, transparentWater, weather, riverColor: topic === 'compo' ? '#4d7590' : undefined, text: rasterText(w, label) };
+            const ov = { ...o, shift: S.shift, transparentWater, weather, magic: topic === 'magic' && a.magic, season, riverColor: topic === 'compo' ? '#4d7590' : undefined, text: rasterText(w, label) };
             const file = await rasterImage(j, w, ow, oh, topic, +season || 0, aux, ov, fraction => {
                 const progress = (index + fraction) / picked.length;
                 const batch = picked.length > 1 ? '第 ' + (index + 1) + '/' + picked.length + ' 张 · ' : '';
@@ -1050,6 +1077,52 @@
                 save(f.blob, f.name);
             status(`已分别导出 ${files.length} 个文件 · 共 ${fmtBytes(total2)}`, 1);
         }
+    }
+    function exportPoiGazetteer() {
+        const a = app(), d = a && a.data;
+        if (!d) return;
+        const wn = d.wonders || [], wk = d.works || [], nt = d.naturals || [], wl = d.wonderLists || [];
+        const st = G.PoiUI && G.PoiUI.STATE_LABEL || {};
+        const fmtY = y => G.HistoryDate ? G.HistoryDate.label(y) : `第 ${y} 年`;
+        const wName = (document.getElementById('worldName')?.textContent || '未命名世界').trim();
+        const md = [`# ${wName} · 奇观、重大工程与自然胜景志`, '', `> 生成自 星球推演 1.7.0 · 共收录奇观 ${wn.length} 座、重大工程 ${wk.length} 项、自然胜景 ${nt.length} 处。`, ''];
+        const row = (...cells) => md.push('| ' + cells.map(v => String(v ?? '').replace(/\|/g, '｜').replace(/[\r\n]+/g, ' ').trim() || '—').join(' | ') + ' |');
+        if (wl.length) {
+            md.push('## 一、历代世界奇观榜', '');
+            for (const ls of wl) {
+                md.push(`### ${ls.title || '世界奇观榜'}（${fmtY(ls.year)}）`, '');
+                (ls.items || []).forEach(({ id }, i) => {
+                    const o = wn.find(x => x.id === id);
+                    if (o) md.push(`${i + 1}. **${o.name}**（${o.form || o.base} · ${st[o.now] || o.now} · 营造国：${o.builder?.country || '古国'}）`);
+                });
+                md.push('');
+            }
+        }
+        md.push('## 二、奇观总录', '', '| 名称 | 形制 | 状态 | 营造国 | 年代 | 声望 | 传说 / 备注 |', '|---|---|---|---|---|---:|---|');
+        for (const o of wn) {
+            row(o.name, o.form || o.base, st[o.now] || o.now, o.builder?.country || '古国',
+                `${fmtY(o.start)}–${Number.isFinite(o.done) ? fmtY(o.done) : '未完工'}`, o.prestige ?? 70, o.legend || o.core);
+        }
+        md.push('', '## 三、重大工程总录', '', '| 名称 | 类别 | 状态 | 主修国 | 长度/规模 | 年代 | 历史实效 |', '|---|---|---|---|---|---|---|');
+        for (const k of wk) {
+            // 工程段按地理走向排列，始修段不一定排在首位。
+            const parts = k.segs.map((seg, i) => G.PoiUI.workProfile(k, i));
+            const first = parts.reduce((a, b) => a.seg0.start <= b.seg0.start ? a : b);
+            const effects = parts.map(({ seg0, effTags }, i) =>
+                (parts.length > 1 ? `第${i + 1}段：` : '') + (seg0.siteLost ? '原址已失效' : effTags.join('、')));
+            row(k.name, `${first.cat.name} · ${first.proto.name}`, st[k.now] || k.now,
+                first.seg0.builder?.country || '历代王朝', first.kpiVal, fmtY(first.seg0.start), effects.join('。'));
+        }
+        md.push('', '## 四、自然胜景总录', '', '| 名称 | 类别 | 规模参数 | 圣地 / 概述 |', '|---|---|---|---|');
+        for (const n of nt) {
+            const { facts, metricLabel, metricVal, prose } = G.PoiUI.naturalProfile(a, n);
+            const info = Object.fromEntries(facts);
+            const holy = info['宗教圣地'] ? `宗教圣地：${info['宗教圣地']}。` : '';
+            row(n.name, info['地貌分类'], `${metricLabel} ${metricVal}`, holy + prose);
+        }
+        const blob = new Blob([md.join('\n')], { type: 'text/markdown;charset=utf-8' });
+        save(blob, `${wName.replace(/[\\/:*?"<>|]/g, '_')}-奇观大工志.md`);
+        status(`已导出《${esc(wName)} · 奇观大工志.md》`, 1);
     }
     G.ExportStudio = { open, _png: PngStream, _zip: zipStore, _state: () => S };
 })(window);

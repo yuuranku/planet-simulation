@@ -1,7 +1,7 @@
-/* 区块稀疏联合人口：种族、文化、宗教分别是独立维度。 */
+/* 联合人口账本：文明从属于种族，信仰可以独立改变。 */
 (function (G) {
     'use strict';
-    function create(nRegions) {
+    function create(nRegions, speciesOf) {
         const regions = Array.from({ length: nRegions + 1 }, () => new Map());
         const totals = new Float64Array(nRegions + 1);
         const key = (s, c, f) => `${s},${c},${f}`;
@@ -10,6 +10,8 @@
                 throw new Error('非法人口或区块');
             if (!population)
                 return;
+            if (culture !== -1 && speciesOf(culture) !== species)
+                throw Error('人口所属的文明和种族不一致');
             const k = key(species, culture, religion), map = regions[r], old = map.get(k);
             if (old)
                 old.population += population;
@@ -53,10 +55,11 @@
                 throw new Error('非法认同维度');
             if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1)
                 throw new Error('非法转化比例');
+            const owner = field === 'culture' && target !== -1 ? speciesOf(target) : null;
             let changed = 0;
             // All additions have the target identity. They can never become a source in this pass.
             for (const [k, g] of regions[r]) {
-                if (g[field] === target || (source !== undefined && g[field] !== source))
+                if ((owner !== null && owner !== g.species) || g[field] === target || (source !== undefined && g[field] !== source))
                     continue;
                 const n = Math.min(g.population, Math.floor(g.population * fraction));
                 if (!n)

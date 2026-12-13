@@ -223,7 +223,7 @@
     // Reconstruct the visible relief between the original height samples. Monotone
     // Hermite slopes keep every sampled summit and valley, with no extra extrema.
     // Four cached columns are enough when scanning a screen row at high zoom.
-    function reliefSampler(W, H, read) {
+    function reliefHeightSampler(W, H, read) {
         const columnId = [-1, -1, -1, -1], z = [0, 0, 0, 0], linear = [0, 0, 0, 0], normal = [0, 0, 0, 0];
         const tangent = (left, right) => left * right > 0 ? 2 * left * right / (left + right) : 0;
         let row = -1, fy = -1, last = -1, start = 0, span = 0, m0 = 0, m1 = 0, a = 0, b = 0;
@@ -1172,5 +1172,45 @@
         const t = shore * shore * (3 - 2 * shore);
         return level + (e - level) * t;
     }
-    G.Noise = { mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler };
+    // 地形设色与道路断面使用同一组局部起伏，避免两种比例尺下山谷错位。
+    function reliefSampler(W, n2, j2) {
+        // 缩放细节：低地是柔和的分形起伏；起伏越大（山地）越多换成“脊状”多重分形——尖脊、支脊与其间的冲沟，
+        // 坐标先做一次轻微域扭曲，山脊不再是均匀的圆团。均值为零，不整体抬高或压低地表。
+        function reliefNoise(x, y, octaves, amplitude) {
+            let sum = 0, frequency = 0.9, a = amplitude;
+            for (let octave = 0; octave < octaves; octave++) {
+                sum += n2(x * frequency, y * frequency) * a;
+                frequency *= 2.1;
+                a *= 0.5;
+            }
+            const rugged = Math.max(0, Math.min(1, (amplitude - 40) / 140));
+            if (!(rugged > 0))
+                return sum;
+            // 山地：两到三层“脊状”起伏（波长约 2–3 格起），坐标先轻微扭曲，主脊连贯、支脊变细，脊间自然成沟
+            const wx = x + 0.6 * j2(x * 0.22 + 11.3, y * 0.22), wy = y + 0.6 * j2(x * 0.22, y * 0.22 - 7.9);
+            let ridge = 0, f2 = 0.42, a2 = amplitude * 1.6, weight = 1;
+            for (let octave = 0; octave < Math.min(3, octaves); octave++) {
+                let r = 1 - Math.abs(n2(wx * f2 + 3.7, wy * f2 - 1.3));
+                r *= r;
+                ridge += (r * weight - 0.4) * a2;
+                weight = Math.min(1, r * 1.8);
+                f2 *= 2.2;
+                a2 *= 0.42;
+            }
+            return sum * (1 - 0.5 * rugged) + ridge * rugged;
+        }
+        function wrappedReliefNoise(x, y, octaves, amplitude) {
+            if (x < 0 || x >= W)
+                x = ((x % W) + W) % W;
+            const detail = reliefNoise(x, y, octaves, amplitude);
+            // Continue the western noise field through the last two native columns.
+            // Smoothstep matches its slope at the join and the existing relief inland.
+            if (x <= W - 2)
+                return detail;
+            const t = (x - (W - 2)) / 2;
+            return detail + (reliefNoise(x - W, y, octaves, amplitude) - detail) * t * t * (3 - 2 * t);
+        }
+        return wrappedReliefNoise;
+    }
+    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler };
 })(typeof self !== 'undefined' ? self : this);

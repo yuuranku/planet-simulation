@@ -50,6 +50,10 @@
       <p data-map-message role="status" aria-live="polite" class="mi-msg${d.failed ? ' bad' : ''}">${esc(d.message || (m ? '已处理：可以继续设置世界。' : ''))}</p>
       ${m ? `<div data-map-ready>
         <p class="mi-file">${esc((m.source?.asset || m.asset).name)}</p>
+        ${m.source ? `<label>原图解读方式 <select data-map-method ${d.pending ? 'disabled' : ''}>
+          <option value="grayscale" ${m.processing.method === 'grayscale' ? 'selected' : ''}>按高程读取</option>
+          <option value="color-map" ${m.processing.method === 'color-map' ? 'selected' : ''}>按彩色地图估算</option>
+        </select></label><p class="mi-foot">使用灰度高度图时请选择高程，线稿与彩色地图请选择估算。切换时用原图重算，保留海平面与地形设置。</p>` : ''}
         <div class="mi-previews"><figure><canvas data-map-preview width="512" height="256"></canvas><figcaption>地形预览</figcaption></figure><figure><canvas data-map-gray-preview width="512" height="256"></canvas><figcaption>自动高度图 · 越亮越高</figcaption></figure></div>
         <p data-map-coverage role="status" aria-live="polite" class="mi-cov">正在更新地形预览…</p>
         <div class="mi-group"><h6>海陆与高程</h6>
@@ -60,7 +64,7 @@
         <p class="mi-foot">彩色图的高程由画面估算。原图完整保留，非宽幅图片会保持比例补齐海域。</p>
         <button class="btn ghost mi-alt" data-map-remove type="button">不用图纸，改为程序生成</button></div>` : `<button class="btn ghost mi-alt" data-map-remove type="button">不用图纸，改为程序生成</button>`}</div>`;
     }
-    function processFile(file, grid, { signal, onProgress = () => { } } = {}) {
+    function processFile(file, grid, { signal, method = 'auto', onProgress = () => { } } = {}) {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise((resolve, reject) => {
@@ -105,7 +109,7 @@
                     done(error);
                 }
             };
-            worker.postMessage({ file, grid: { W: grid.W, H: grid.H } });
+            worker.postMessage({ file, grid: { W: grid.W, H: grid.H }, method });
         });
     }
     async function read(blob) {
@@ -140,6 +144,7 @@
                 if (selector === '[data-map-gray-preview]' && d.grayCanvas === canvas && d.grayPainted === gray)
                     continue;
                 const ctx = canvas.getContext('2d'), image = ctx.createImageData(canvas.width, canvas.height);
+                const mask = selector === '[data-map-preview]' ? new Uint8Array(canvas.width * canvas.height) : null;
                 for (let y = 0; y < canvas.height; y++)
                     for (let x = 0; x < canvas.width; x++) {
                         const i = Math.min(m.height - 1, Math.floor((y + .5) * m.height / canvas.height)) * m.width + Math.min(m.width - 1, Math.floor((x + .5) * m.width / canvas.width)), k = (y * canvas.width + x) * 4;
@@ -154,6 +159,7 @@
                                 image.data[k + 2] = 201 - 45 * depth;
                             }
                             else {
+                                mask[k >> 2] = 1;
                                 const t = Math.min(1, h / 6000);
                                 image.data[k] = 133 + 108 * t;
                                 image.data[k + 1] = 167 + 69 * t;
@@ -162,6 +168,17 @@
                         }
                         image.data[k + 3] = 255;
                     }
+                if (mask) {
+                    // 与推演共用环绕连通规则，标注按预览尺寸估算的内湖与小岛。
+                    const W = canvas.width, H = canvas.height, lakes = G.TerrainImport.inlandLakes(mask, W, H);
+                    const color = (i,r,g,b) => { image.data[i*4]=r; image.data[i*4+1]=g; image.data[i*4+2]=b; };
+                    for (let i = 0; i < lakes.length; i++)
+                        if (lakes[i]) color(i, 48, 211, 222);
+                    G.TerrainImport.components(mask, W, H, true, cells => {
+                        if (cells.length <= Math.max(8, mask.length * .0012))
+                            for (const i of cells) color(i, 255, 202, 83);
+                    });
+                }
                 ctx.putImageData(image, 0, 0);
                 if (selector === '[data-map-gray-preview]') {
                     d.grayCanvas = canvas;
@@ -170,7 +187,7 @@
                 else {
                     const coverage = root.querySelector('[data-map-coverage]'), fraction = land / gray.length;
                     if (coverage)
-                        coverage.textContent = `预览陆地约 ${(fraction * 100).toFixed(1)}% · 水域约 ${((1 - fraction) * 100).toFixed(1)}% · 高程 ${meters(m.minElevation)} 至 ${meters(m.maxElevation)}`;
+                        coverage.textContent = `预览陆地约 ${(fraction * 100).toFixed(1)}% · 水域约 ${((1 - fraction) * 100).toFixed(1)}% · 高程 ${meters(m.minElevation)} 至 ${meters(m.maxElevation)} · 亮青为内湖，金黄为小岛`;
                 }
             }
         }
@@ -222,6 +239,18 @@
         d.container = container;
         root.addEventListener('change', async (event) => {
             const t = event.target;
+            if (t.matches('[data-map-method]')) {
+                t.disabled = true;
+                try {
+                    await ensureGrid(st, t.value);
+                }
+                catch (error) {
+                    if (error.name === 'AbortError') return;
+                    d.message = '原图重算失败，已保留上次结果。' + error.message;
+                }
+                if (root.isConnected) redraw(st);
+                return;
+            }
             if (!t.matches('[data-map-file]'))
                 return;
             const file = t.files?.[0];
@@ -303,9 +332,9 @@
         });
         paint(st, root);
     }
-    async function ensureGrid(st) {
+    async function ensureGrid(st, method = st.terrainInput?.processing?.method) {
         const m = st.terrainInput, grid = G.Config.gridOf(st);
-        if (!m?.source || (m.width === grid.W && m.height === grid.H))
+        if (!m?.source || (m.width === grid.W && m.height === grid.H && method === m.processing.method))
             return;
         const d = state(st), controller = new AbortController(), serial = ++d.serial;
         d.controller?.abort();
@@ -314,7 +343,7 @@
         try {
             message(st, '正在按世界设置适配高度图…');
             const blob = await G.WorldAssets.get(m.source.asset.hash);
-            const result = await processFile(new File([blob], m.source.asset.name, { type: m.source.asset.mime }), grid, { signal: controller.signal, onProgress: text => { if (serial === d.serial)
+            const result = await processFile(new File([blob], m.source.asset.name, { type: m.source.asset.mime }), grid, { method, signal: controller.signal, onProgress: text => { if (serial === d.serial)
                     message(st, text); } });
             if (serial !== d.serial)
                 throw new DOMException('图片处理已取消', 'AbortError');

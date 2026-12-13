@@ -155,7 +155,12 @@
             while (hk + 1 < HS.length && year >= HS[hk + 1][0])
                 house = HS[++hk][1];
             const k = govKey(q, year), rep = k === 'republic', civ = rulingCultureAt(q, year), lib = libAt(q, year), X = CE.ext(lib);
-            let len = rep ? 4 + rnd() * 8 : k === 'rebel' ? 15 + rnd() * 30 : 6 + rnd() * rnd() * 48;
+            const term = !rep && k !== 'rebel' && context.terms?.get(year);
+            let len = term ? term.until - y : rep ? 4 + rnd() * 8 : k === 'rebel' ? 15 + rnd() * 30 : 6 + rnd() * rnd() * 48;
+            if (term) term.i = idx;
+            // 若叛军转为正式政权，在转正之年开始正常继承。
+            if (k === 'rebel' && q.rebelUntil > y && context.terms?.has(q.rebelUntil))
+                len = Math.min(len, q.rebelUntil - y);
             if (hk + 1 < HS.length && y + len > HS[hk + 1][0])
                 len = Math.max(1, HS[hk + 1][0] - y);
             let nm = CE.personName(lib, rnd, { surname: rep || k === 'rebel' ? undefined : house });
@@ -187,7 +192,7 @@
             q.rulers.push([year, disp.trim(), title, hk, civ, civ === -1 ? '姓名未详' : nm.given]);
             y += len;
             idx++;
-            if (idx > 400)
+            if (idx > 400 && !context.terms?.size)
                 break;
         }
         if (q.died !== null && q.rulers.length > 1 && q.children.some(c => c.kind === 'conquer')) {
@@ -198,12 +203,12 @@
                 L[1] = '末帝 ' + (temple ? L[1].slice(temple.length + 1) : L[1]);
             }
         }
-        rulerLives(q, polities || [], context.rnd, context.govKey, end, context.warAt);
+        rulerLives(q, polities || [], context.rnd, context.govKey, end, context.warAt, context.terms);
     }
     // 君主怎样上位、怎样结束：[6] 上位方式 [7] 即位年龄 [8] 结局 [9] 退位或被废后又活了几年。
     // 由世系推出：开国之君看建国方式；同一王朝里多半父死子继，偶有兄终弟及、叔侄相承、幼主即位；换王朝看是政变还是绝嗣入继；
     // 结局由下一位怎样上位反推（被篡、被废、禅让），末代之君看国家怎样终结；其余寿终或病逝，偶有遇刺、战殁、意外。
-    function rulerLives(q, polities, rnd, govKey, end, warAt) {
+    function rulerLives(q, polities, rnd, govKey, end, warAt, terms) {
         const R = q.rulers;
         if (!R || !R.length)
             return;
@@ -319,7 +324,12 @@
                 }
             }
             r[6] = acc;
-            r[7] = Math.round(Math.max(1, Math.min(78, age)));
+            const term = terms?.get(y);
+            r[7] = term?.i === i ? term.age : Math.round(Math.max(1, Math.min(78, age)));
+            if (term?.i === i) {
+                r[10] = term.species;
+                r[11] = term.rate;
+            }
             r[8] = null;
             r[9] = 0;
         }
@@ -574,7 +584,11 @@
                 b = i;
             }
         } return b; };
-        const administration = G.HistoryAdministration.create({ h, R, D, C, admin: Object.assign({}, opt.admin, { response: opt.admin.response * geographicScale }) });
+        const P = []; // 政权（前置声明供重大工程因果核绑定）
+        const worksSim = G.HistoryWorksSim ? G.HistoryWorksSim.create({ h, R, D, C, P, opt }) : null;
+        const administration = G.HistoryAdministration.create({ h, R, D, C, admin: Object.assign({}, opt.admin, { response: opt.admin.response * geographicScale }), workEdgeSpeed: worksSim && worksSim.enabled ? worksSim.edgeSpeed : null });
+        const routesAtSea=G.HumanEconomy.harborRoutes(h,C,opt.admin.sea);
+        const tradingPorts=G.HistoryAdministration.tradingPorts(h,C);
         let terminalCityPopulation = null;
         const seatPopulation = (i, y) => y === E && terminalCityPopulation ? terminalCityPopulation[C.cities[i].idx] || 0 : popAt(i, y);
         const seatCity = (r, y) => administration.city(r, y, seatPopulation), seatRegion = (regs, y, preferred = -1) => administration.seat(regs, y, seatPopulation, preferred);
@@ -612,7 +626,6 @@
                     rug[r] = 0.5;
         }
         // ---------- 状态 ----------
-        const P = []; // 政权
         // 起义军是军事控制方，独立之前仍计入其反叛的国家。
         const activeCountryActors = new Map();
         function trackCountry(q, delta) {
@@ -1227,38 +1240,19 @@
         const rndC = mulberry32((h.seed | 0) + 8888);
         const rndP = mulberry32((h.seed | 0) + 70709); // 人口账本里灾情轻重的随机流   // 独立的随机流：不扰动政权推演
         const cult = new Int32Array(nR + 1).fill(-1), rel = new Int32Array(nR + 1).fill(-1), cLog = [], rLog = [];
-        const human = G.HumanPopulation.create(nR), species = h.speciesLibraries;
+        const species = h.speciesLibraries;
+        const ancientSpecies = D.ancient.map(c => G.HumanRules.cultureSpecies(species, c));
+        const speciesOf = c => c >= 0 ? h.civSpecies[c] : c <= -2 ? ancientSpecies[-2 - c] : -1;
+        const human = G.HumanPopulation.create(nR, speciesOf);
         if (!Array.isArray(species) || !species.length)
             throw new Error('人文人口缺少选中的种族库');
-        const habitat = species.map(s => Float64Array.from({ length: nR + 1 }, (_, r) => r ? G.HumanAnchors.habitat(s, R, r) : 0));
-        // 时代的承载之限：同一片土地在采集、农耕、城邦……各阶段能养活的人口（相对现今承载权重），阶段之间按进度等比过渡。
-        // 人口账本以它为天花板：太平时人口向上限滋长，战乱、饥荒、瘟疫、民变直接从账上减人，之后再慢慢恢复。
+        const {habitat,founder,population:initial} = opt.origin;
+        // 先民已有种族和家园，文化与宗教在此后的传播和认同变化中形成。
         const CAPK = [0.03, 0.08, 0.14, 0.22, 0.31, 0.42, 0.6, 0.76, 1];
         const capK = new Float64Array(nR + 1).fill(CAPK[0]), govK = new Float64Array(nR + 1).fill(1);
-        const carryOf = r => Math.max(1, R.weight[r] * h.popTotal * capK[r] * govK[r]);
-        // 初始人口是采集时代承载之限的八成；以后按明确的出生死亡参数推演，不是年龄结构复原。
-        const rndH = mulberry32((h.seed | 0) + 12913);
-        for (let r = 1; r <= nR; r++) {
-            const pop = Math.round(Math.max(0, R.weight[r]) * h.popTotal * CAPK[0] * 0.8);
-            if (!pop)
-                continue;
-            const weights = habitat.map(a => a[r] > 0.02 ? a[r] : 0);
-            const total = weights.reduce((a, b) => a + b, 0);
-            let chosen = 0;
-            if (!total)
-                continue;
-            {
-                let draw = rndH() * total;
-                for (let i = 0; i < weights.length; i++) {
-                    draw -= weights[i];
-                    if (draw <= 0) {
-                        chosen = i;
-                        break;
-                    }
-                }
-            }
-            human.add(r, chosen, -1, -1, pop);
-        }
+        const carryOf = r => Math.max(1, R.weight[r] * h.popTotal * capK[r] * govK[r] * R.nature.carry[r] * (worksSim ? worksSim.carryK[r] : 1));
+        for (let r = 1; r <= nR; r++)
+            if (initial[r]) human.add(r, founder[r], -1, -1, initial[r]);
         const sync = (r, y) => {
             const c = human.dominant(r, 'culture'), f = human.dominant(r, 'religion');
             if (cult[r] !== c) {
@@ -1277,7 +1271,7 @@
                 return 0;
             let n = 0;
             for (const g of human.groups(from))
-                if (g.culture === culture && G.HumanAnchors.migration(species[g.species], R, from, to, edge, effectiveCulture(from, culture)).viable)
+                if (g.culture === culture && peoples.allows(to,g.species,g.culture) && G.HumanAnchors.migration(species[g.species], R, from, to, edge, effectiveCulture(from, culture)).viable)
                     n += human.move(from, to, g.species, g.culture, g.religion, Math.floor(g.population * 0.04));
             if (n) {
                 migrated += n;
@@ -1298,7 +1292,7 @@
         function effectiveCulture(r, c) {
             if (!localRegion[r])
                 return cultureDef(c);
-            const key = `${r},${c}`, base = cultureDef(c), extra = localTraits.get(key);
+            const key = c*(nR+1)+r, base = cultureDef(c), extra = localTraits.get(key);
             if (!base || !extra)
                 return base;
             if (localEffective.has(key))
@@ -1317,7 +1311,7 @@
         }
         let initialPopulation = 0, births = 0, deaths = 0, migrated = 0, foodSummary = null, lastFood = null, snapshotBytes = 0, peakGroups = 0, lastHumanTick = 0;
         // ---------- 人口账本的非常之死：战乱、破城、饥荒、瘟疫、民变——每一笔都记在当年当地，编年史与人口图读同一本账 ----------
-        const SHOCK = ['war', 'sack', 'famine', 'plague', 'revolt'], NS = SHOCK.length;
+        const SHOCK = ['war', 'sack', 'famine', 'plague', 'revolt', 'persecution', 'genocide', 'magic'], NS = SHOCK.length;
         const shockAcc = new Map(), shockLog = [], cumShock = new Float64Array((nR + 1) * NS);
         const noteShock = (r, n, c) => { if (!(n > 0))
             return; const k = r * NS + c; shockAcc.set(k, (shockAcc.get(k) || 0) + n); cumShock[k] += n; };
@@ -1442,9 +1436,8 @@
         const ethnicMul = (f, r) => relSpreadOf(f) === 'ethnic' && RELS[f].cult >= 0 && cult[r] !== RELS[f].cult ? 0.25 : 1; // 民族宗教：难以传给外族
         function stepCR(y, gf) {
             const started = Date.now();
-            const influence = new Map(), influenceAt = r => { if (!influence.has(r))
-                influence.set(r, regionEffects(r)); return influence.get(r); };
-            const changeCulture = (r, c, fraction) => { setCult(r, c, y, fraction); influence.delete(r); };
+            const influence = new Array(nR+1), influenceAt = r => influence[r] ||= regionEffects(r);
+            const changeCulture = (r, c, fraction) => { setCult(r, c, y, fraction); influence[r]=null; };
             for (let f = 0; f < nRel; f++)
                 if (!relOn[f] && y >= RELS[f].founded && RELS[f].origin) {
                     relOn[f] = 1;
@@ -1486,7 +1479,7 @@
                     const p = owner[r];
                     if (p >= 0) {
                         const rc = rulingCultureAt(P[p], y);
-                        if (rc !== cult[r] && civilized(rc) && !(rc <= -2 && ancientFallen.has(-2 - rc))) { // 被异族长期统治，慢慢同化
+                        if (rc !== cult[r] && civilized(rc) && !(rc <= -2 && ancientFallen.has(-2 - rc))) { // 同一种族内部可以随长期统治改变文明认同
                             let pr = isNW(r) && (!isNW(P[p].cap) || P[p].colonialFrom !== undefined) ? 0.07 : 0.009 * clamp((y - linOwnSince[r] - 100) / 300, 0, 1) * (sg[r] >= 5 ? 1.4 : 1);
                             if (v2 && pr > 0 && !isNW(r)) {
                                 // 1.6.5 文化入侵更显著：长期统治（六十年起）开始同化；统治者更开化、或身为帝国、首都文化强势时同化更快（希腊化、汉化、阿拉伯化、拉丁化式的文化圈扩张）
@@ -1508,7 +1501,7 @@
                     if (cult[r] !== -1 && human.share(r, 'culture', -1) > 0) {
                         human.convert(r, 'culture', cult[r], 0.2, -1);
                         sync(r, y);
-                        influence.delete(r);
+                        influence[r]=null;
                     }
                     if (gf > 0 && cult[r] !== fin && fin >= 0) {
                         let nb = 0, nf = 0;
@@ -1591,31 +1584,41 @@
                 }
                 if (best >= 0 && rndC() < bp) {
                     setRel(r, best, y, cur === -1 ? 0.3 : 0.15);
-                    influence.delete(r);
+                    influence[r]=null;
                 }
             }
             humanMs.cultureReligion += Date.now() - started;
         }
         // 对相邻区块比较迁移阻力与生存条件；同一轮先规划再执行，避免一轮走过多条边。
+        const sg = new Int8Array(nR + 1);
+        const peoples=G.HistoryPeoples.create({h,R,D,P,owner,human,species,origin:opt.origin,stage:sg,
+            magic:opt.magic,speciesOf,cfg:opt.fullTerrain.cfg,carryOf,effectiveCulture,regionEffects,unrest,famine,sync,cultureNames:opt.cultureNames,
+            onMove:n=>{migrated+=n;},onDeath:(r,n,cause)=>{deaths+=n;noteShock(r,n,SHOCK.indexOf(cause));}});
+        let firstWinter;
         function stepHuman(y) {
             lastHumanTick = y;
             applyPlagues(y);
-            const started = Date.now(), moves = [], dirty = new Set(), food = G.HumanEconomy.allocate({ R, human, species, popTotal: h.popTotal, stage: sg, potentialAt: carryOf, effectsAt: groupEffects });
+            const tide = opt.magic && opt.magic.start(y,capK,human,bigCity,owner);
+            peoples.advance(y,tide);
+            const started = Date.now(), moves = [], dirty = new Set(), food = G.HumanEconomy.allocate({ R, human, species, popTotal: h.popTotal, stage: sg, potentialAt: carryOf, effectsAt: groupEffects, routesAtSea, year:y });
             const afterFood = Date.now();
             humanMs.food += afterFood - started;
             foodSummary = food.summary;
             lastFood = food;
+            const winter=opt.magic && opt.magic.winter(y,C,human,food);
+            if(winter && !firstWinter) firstWinter={city:winter.city,year:y};
             const shortages = new Float64Array(nR + 1);
             for (let r = 1; r <= nR; r++)
                 shortages[r] = food.foodDemand[r] > 0 ? Math.max(0, 1 - food.foodAvailable[r] / food.foodDemand[r]) : 0;
             for (let r = 1; r <= nR; r++) {
                 if (!human.total(r))
                     continue;
-                const shortage = shortages[r];
+                const shortage = shortages[r], exposed=winter && winter.r===r;
                 // 占用率：当地人口 / 这个时代、这种治理下能养活的人口。空余越多，孩子越容易养大（战乱、瘟疫之后的恢复）；超过上限则死亡率上升
                 const occupancy = human.total(r) / carryOf(r), room = Math.max(0, 1 - occupancy);
                 const u = Math.min(1, Math.max(0, unrest[r] || 0)), fam = Math.min(1, famine[r] || 0); // 民怨与灾年：少生、多死
-                const choices = new Map();
+                // 单组区块只计算一次迁移意向，避免为每个区块每轮分配两级表。
+                const choices = human.groupCount(r)>1 ? new Map() : null;
                 for (const g of human.view(r)) {
                     const oldPopulation = g.population;
                     const s = species[g.species];
@@ -1633,11 +1636,12 @@
                     let byCulture = migrationRoutes.get(def);
                     if (!byCulture)
                         migrationRoutes.set(def, byCulture = new Map());
-                    let choiceBySpecies = choices.get(def);
-                    if (!choiceBySpecies)
+                    let choiceBySpecies = choices?.get(def);
+                    if (choices && !choiceBySpecies)
                         choices.set(def, choiceBySpecies = new Map());
-                    let choice = choiceBySpecies.get(g.species);
+                    let choice = choiceBySpecies?.get(g.species);
                     if (!choice) {
+                        let shelter;
                         const pressure = Math.min(1, Math.max(0, occupancy - 0.7)) * 0.3;
                         for (let k = R.off[r]; k < R.off[r + 1]; k++) {
                             const b = R.nbr[k], edge = R.edges[R.eid[k]];
@@ -1650,8 +1654,14 @@
                                 route = G.HumanAnchors.migration(s, R, r, b, edge, def, border ? { risk: 0.03, tollDays: 1 } : null);
                                 byCulture.set(routeKey, route);
                             }
-                            if (!route.viable)
+                            if (!route.viable || peoples.plural && (!R.weight[b] || !peoples.allows(b,g.species,g.culture)))
                                 continue;
+                            // 越冬迁徙与常规迁徙共用实际可走的陆路。邻区须有空间、食物和适宜的栖居条件。
+                            if(exposed && shortages[b]<=shortage && R.weight[b]>0 && habitat[g.species][b]>.2) {
+                                const free=Math.floor(carryOf(b)-human.total(b));
+                                const merit=(habitat[g.species][b]+1-shortages[b])/(1+route.cost/30);
+                                if(free>0 && (!shelter || merit>shelter.merit)) shelter={b,route,free,merit};
+                            }
                             const gain = habitat[g.species][b] - here + pressure + (shortage - shortages[b]) * 0.4;
                             const score = gain / (1 + route.cost / 30);
                             if (score > bestScore) {
@@ -1660,31 +1670,52 @@
                                 bestRoute = route;
                             }
                         }
-                        choice = { best, bestScore, bestRoute };
-                        choiceBySpecies.set(g.species, choice);
+                        choice = { best, bestScore, bestRoute, shelter };
+                        choiceBySpecies?.set(g.species, choice);
                     }
                     else {
                         best = choice.best;
                         bestScore = choice.bestScore;
                         bestRoute = choice.bestRoute;
                     }
-                    if (best > 0)
-                        moves.push([r, best, { species: g.species, culture: g.culture, religion: g.religion }, Math.floor(oldPopulation * Math.min(0.02, bestScore * 0.01)), bestRoute]);
+                    const normal=best>0 ? Math.floor(oldPopulation * Math.min(0.02, bestScore * 0.01)) : 0;
+                    if(!normal && !choice.shelter) continue;
+                    const group={species:g.species,culture:g.culture,religion:g.religion};
+                    if(normal) moves.push([r,best,group,normal,bestRoute]);
+                    if(exposed && choice.shelter) {
+                        const {b,route,free}=choice.shelter;
+                        const reserved=winter.destinations.get(b)||0;
+                        const n=Math.min(Math.floor(oldPopulation*winter.rate),Math.floor(.02*oldPopulation)-normal,
+                            free-reserved-(best===b ? normal : 0));
+                        if(n>0) {
+                            winter.destinations.set(b,reserved+n);
+                            moves.push([r,b,group,n,route,true]);
+                        }
+                    }
                 }
                 if (human.groupCount(r) > 1)
                     sync(r, y);
             }
             const evidence = [];
-            for (const [a, b, g, n, route] of moves)
+            if(winter) winter.destinations.clear();
+            for (const [a, b, g, n, route, overwinter] of moves)
                 if (n) {
                     const moved = human.move(a, b, g.species, g.culture, g.religion, n);
                     migrated += moved;
+                    if(overwinter && moved) {
+                        winter.moved+=moved;
+                        winter.destinations.set(b,(winter.destinations.get(b)||0)+moved);
+                    }
+                    if (tide) {
+                        if (a === tide.r) tide.left += moved;
+                        if (b === tide.r) tide.arrived += moved;
+                    }
                     if (moved) {
                         dirty.add(a);
                         dirty.add(b);
                     }
                     if (moved) {
-                        evidence.push({ year: y, from: a, to: b, species: g.species, culture: g.culture, religion: g.religion, population: moved, costDays: route.cost, travelDays: route.days, risk: route.risk, reason: route.reason });
+                        evidence.push({ year: y, from: a, to: b, species: g.species, culture: g.culture, religion: g.religion, population: moved, costDays: route.cost, travelDays: route.days, risk: route.risk, reason: overwinter ? "冰缘越冬" : route.reason });
                         evidence.sort((a, b) => b.population - a.population || a.from - b.from || a.to - b.to);
                         if (evidence.length > 4)
                             evidence.pop();
@@ -1692,6 +1723,8 @@
                 }
             for (const r of dirty)
                 sync(r, y);
+            if (tide) opt.magic.record(tide,human,food);
+            if (winter) opt.magic.recordWinter(winter);
             humanMigration.push(...evidence); // 记录规模最大的迁移用于解释；人口账本包含所有迁移
             // 邻地往来可带来文化特征：记录接收地、双方文化、来源及年代；不创建新文化。
             const exchangeInfluence = new Map(), exchangeInfluenceAt = r => { if (!exchangeInfluence.has(r))
@@ -1705,7 +1738,7 @@
                         if (eSea[k])
                             continue;
                         const b = R.nbr[k], source = cult[b];
-                        if (source === -1 || source === target)
+                        if (source === -1 || source === target || speciesOf(source) !== speciesOf(target))
                             continue;
                         const edge = R.edges[R.eid[k]], src = effectiveCulture(b, source), dst = effectiveCulture(r, target);
                         if (!src || !dst)
@@ -1733,7 +1766,7 @@
                             const strength = G.HumanRules.strength(src, id);
                             if (strength <= G.HumanRules.strength(dst, id))
                                 continue;
-                            const key = `${r},${target}`, marker = `${key},${id}`;
+                            const key = target*(nR+1)+r, marker = `${key},${id}`;
                             if (exchanged.has(marker))
                                 continue;
                             if (!localTraits.has(key))
@@ -1777,6 +1810,7 @@
             for (const pa of P[id].parents)
                 if (P[pa.id])
                     P[pa.id].children.push({ id, kind: pa.kind });
+            peoples.register(P[id]);
             P[id].creole = P[id].parents.some(pa => P[pa.id] && (P[pa.id].creole || P[pa.id].colonialFrom !== undefined));
             return id;
         }
@@ -1915,8 +1949,25 @@
                     moves.push([r, to]);
             inheritRegions(moves, y);
         }
+        // 城陷、分裂或旧城消失时不能等待下一次复核。先在尚存的本土核心内找能供养朝廷的城镇。
+        function coreRefuge(q, regions, y, finalSeats) {
+            let choice = -1, residents = G.HistoryAdministration.minTownPopulation - 1;
+            for (const r of regions) {
+                if (!coreDistrict(q, r, y)) continue;
+                const i = finalSeats ? finalSeats[r] : bigCity(r, y);
+                if (i < 0 || C.cities[i].tier === 'site') continue;
+                const n = capitalPopulation(i, y);
+                if (n > residents) { choice = i; residents = n; }
+            }
+            return choice;
+        }
         function moveCapital(p, y, why, to) {
             const q = P[p];
+            if (to === undefined) {
+                const city = coreRefuge(q, ownedRegions(p), y);
+                if (city >= 0)
+                    return recordCapital(q, y, why, C.cities[city].r, city);
+            }
             let best = to === undefined ? -1 : to, bv = -1;
             if (best < 0)
                 for (let r = 1; r <= nR; r++)
@@ -1927,18 +1978,18 @@
                             best = r;
                         }
                     }
-            if (best < 0 || (best === q.cap && (why !== 'found' || q.caps[q.caps.length - 1].city >= 0)))
+            if (best < 0 || (best === q.cap && why !== 'found'))
                 return;
             recordCapital(q, y, why, best, bigCity(best, y));
         }
-        function recordCapital(q, y, why, r, city) {
+        function recordCapital(q, y, why, r, city, move) {
             if (q.cap === r && q.caps.at(-1).city === city)
                 return;
             q.lastCapMove = y;
             q.cap = r;
             q.caps.push({ year: y, city, r });
             if (q.peakN >= 3 && city >= 0)
-                ev(y, 'capital', { p: q.id, city, r, why });
+                ev(y, 'capital', { p: q.id, city, r, why, move });
         }
         function kill(q, y, by, kind) {
             const Q = P[q];
@@ -1970,7 +2021,11 @@
         const EMPMAX = clamp(Math.round(((opt.cultureNames && opt.cultureNames.length) || 12) / 3), 2, 7);
         // 法理圈 = 文化库（文化组）× 大陆：用同一个文化库的各文明共享一套名号与法统，同一块大陆上只容一个帝号（自定义世界常让几个文明共用一个库）；
         // 隔海的另一块大陆、海岛自成一圈（如日本之于中国）。入主定居的政权争的是所入主之地的帝统
-        const libKeyOf = c => { const L = c >= 0 ? h.civLib[c] : c <= -2 && D.ancient[-2 - c] ? D.ancient[-2 - c].libObj : null; return L && L.id ? 'lib:' + L.id : 'civ:' + c; };
+        // 不同种族可以使用同一套姓名，不能因此合并文明圈或继承王朝。
+        const libKeyOf = c => {
+            const lib = cultureDef(c);
+            return lib ? 'lib:' + speciesOf(c) + ':' + lib.id : 'civ:' + c;
+        };
         const civOfSphere = q => q.settled !== undefined && q.settledCiv !== undefined && q.settledCiv !== -1 ? q.settledCiv : q.civ;
         const sphereOf = q => { const c = civOfSphere(q); return c === -1 ? -1 : libKeyOf(c) + '@' + R.landComp[q.cap]; };
         const sphereCivs = q => { const c = civOfSphere(q), key = libKeyOf(c), lc = R.landComp[q.cap], out = []; if (c < 0)
@@ -2428,8 +2483,8 @@
         convStart = Math.max(ys + TICK, Math.floor((E - Math.max(300, Math.round((E - ys) * 0.15))) / TICK) * TICK);
         // 历史一路自由推演到现在：不再向事先生成的地图收拢；现在的政治地图由历史的终局写回（见 apply.js）
         const T0 = E + TICK, TG = Infinity;
-        const sg = new Int8Array(nR + 1), v = new Float64Array(nR + 1);
-        const habitable = r => R.weight[r] > 0;
+        const v = new Float64Array(nR + 1);
+        const habitable = r => R.weight[r] > 0 && !peoples.closed[r];
         const ancientFallen = new Set();
         const NAMEBIG = 8 * scale;
         const EMPN = Math.round(20 * scale); // 称帝所需的规模
@@ -2450,8 +2505,14 @@
         // 区块人口逐十年记账（与展示用的细采样同一套年份：0、10、20 …… 现在）：人口图、城市人口、国家户口都读这一本
         const PSTEP = 10, nTp = Math.ceil(E / PSTEP) + 1, popRec = new Float32Array((nR + 1) * nTp);
         const pIdx = y => y >= E ? nTp - 1 : Math.max(0, Math.min(nTp - 1, Math.round(y / PSTEP))); // 末点是“现在”（现在不一定是十的整数倍）
-        const recordPop = y => { const j = pIdx(y); for (let r = 1; r <= nR; r++)
-            popRec[r * nTp + j] = human.total(r); };
+        const recordPop = y => {
+            const j = pIdx(y);
+            for (let r = 1; r <= nR; r++) {
+                if (peoples.closed[r] && human.total(r)) throw Error('魔灾封闭区出现居民');
+                popRec[r * nTp + j] = human.total(r);
+            }
+            if (y < E) peoples.census(y);
+        };
         const recPopAt = (r, y) => popRec[r * nTp + pIdx(y)];
         // Sparse tribal leagues can emerge before the first city-state.
         for (let y = 0; y < ys; y += TICK) {
@@ -2461,7 +2522,7 @@
             if (y > 0 && y % 30 === 0) formLoose(y, false);
             flushShocks(y);
             recordPop(y);
-            if (y % 100 === 0)
+            if (y % 100 === 0 || peoples.changed(y))
                 recordHuman(y);
         }
         // ---------- 国家的户口：每十年按当年疆域合计；同一片疆土上的户口大增大减写进编年史，并写明是谁、为什么 ----------
@@ -2538,6 +2599,7 @@
         const IDX = {};
         D.IDEAS.forEach((I, k) => IDX[I.id] = k);
         const MILW = { iron: 1, feudal: 0.5, gunpowder: 1.5, manufactory: 0.5 }, ADMW = { bureau: 1, law: 0.5, coin: 0.5, academy: 0.5, print: 0.5 };
+        if (opt.magic) ADMW.mageGuild = .35;
         const has = (id, r, y) => IDX[id] !== undefined && D.ideaA[IDX[id] * NN + r] <= y;
         const milAt = (r, y) => { let m = 0; for (const id in MILW)
             if (has(id, r, y))
@@ -2558,46 +2620,72 @@
             const t = ruinYears[ruinCursor++];
             enforceProvinces(t, null, administration.seaChanges.get(t));
         } };
-        // ---------- 盟约：受同一强邻威胁的国家结盟；盟国互不攻伐，遇袭相援，出征时就近的盟国可联合进军 ----------
-        const rndA = mulberry32((h.seed | 0) + 31337), alliances = [], allyOf = new Map(), recentWar = new Map(), pactEnd = new Map(), warKey = (a, b) => a < b ? a * 65536 + b : b * 65536 + a;
-        const allianceOf = p => { const i = allyOf.get(p); return i === undefined ? null : alliances[i]; };
-        const alliesOf = p => { const A = allianceOf(p); return A ? [...A.members].filter(m => m !== p) : []; };
-        function endAlliance(A, y, why) { if (A.to !== null)
-            return; const fm = [...A.members]; for (let i = 0; i < fm.length; i++)
-            for (let j = i + 1; j < fm.length; j++)
-                pactEnd.set(warKey(fm[i], fm[j]), y); for (const m of A.members) {
-            allyOf.delete(m);
-            A.roster.push([m, A.joined.get(m), y]);
-        } A.members.clear(); A.to = y; ev(y, 'allianceEnd', { p: A.founders[0], q: A.founders[1], a: A.id, why, r: P[A.founders[0]].cap }); }
-        function leaveAlliance(p, y, why) { const A = allianceOf(p); if (!A)
-            return; A.members.delete(p); allyOf.delete(p); A.roster.push([p, A.joined.get(p), y]); if (A.members.size < 2)
-            endAlliance(A, y, why);
-        else
-            ev(y, 'allianceLeave', { p, a: A.id, why, r: P[p].cap }); }
+        // 同盟在本轮战事与政局尘埃落定之后缔结，下轮起适用。名单按入盟、退盟月份查询。
+        const rndA = mulberry32((h.seed | 0) + 31337), alliances = [], allyOf = new Map(), recentWar = new Map(), pactEnd = new Map();
+        const warKey = (a, b) => a < b ? a * 65536 + b : b * 65536 + a;
+        const allianceOf = p => alliances[allyOf.get(p)];
+        const allied = (a, b) => allyOf.has(a) && allyOf.get(a) === allyOf.get(b);
+        function closeMember(A, p, y) {
+            for (const m of A.members)
+                if (m !== p)
+                    pactEnd.set(warKey(m, p), y);
+            A.members.delete(p);
+            allyOf.delete(p);
+            A.roster.findLast(x => x[0] === p)[2] = y;
+        }
+        function endAlliance(A, y, why) {
+            const [p, q] = A.members;
+            for (const m of A.members)
+                closeMember(A, m, y);
+            A.to = y;
+            ev(y, 'allianceEnd', { p, q, a: A.id, why, r: P[p].cap });
+        }
+        function signAlliance(a, b, against, y) {
+            const A = { id: alliances.length, from: y, to: null, against, members: new Set([a, b]), roster: [[a, y, null], [b, y, null]], founders: [a, b] };
+            alliances.push(A);
+            allyOf.set(a, A.id);
+            allyOf.set(b, A.id);
+            ev(y, 'alliance', { p: a, q: b, a: A.id, against, r: P[a].cap });
+        }
         function allianceStep(y, alivePs, pw, reach) {
-            for (const A of alliances) {
-                if (A.to !== null)
-                    continue;
-                for (const m of [...A.members]) {
-                    const q = P[m];
-                    if (q.died !== null || q.n === 0)
-                        leaveAlliance(m, y, 'perish');
-                    else if (q.liege >= 0 && !A.members.has(q.liege))
-                        leaveAlliance(m, y, 'vassal');
-                    if (A.to !== null)
+            const free = p => P[p].died === null && P[p].n > 0 && P[p].liege < 0;
+            const left = new Set();
+            for (const id of new Set(allyOf.values())) {
+                const A = alliances[id], T = A.against;
+                for (const m of A.members) {
+                    if (free(m))
+                        continue;
+                    const why = P[m].died !== null || !P[m].n ? 'perish' : 'vassal';
+                    if (A.members.size === 2) {
+                        for (const p of A.members) left.add(p);
+                        endAlliance(A, y, why);
                         break;
+                    }
+                    closeMember(A, m, y);
+                    ev(y, 'allianceLeave', { p: m, a: A.id, why, r: P[m].cap });
                 }
                 if (A.to !== null)
                     continue;
-                let sum = 0;
-                for (const m of A.members)
-                    sum += pw[m] || 0;
-                const T = A.against, gone = T < 0 || P[T].died !== null || P[T].n === 0 || (pw[T] || 0) < 0.55 * sum, age = y - A.from;
-                if ((gone && rndA() < 0.25) || (age > 100 && (pw[T] || 0) < 1.3 * sum && rndA() < 0.06 * age / 100))
-                    endAlliance(A, y, gone ? 'threat' : 'age'); // 强敌仍在则不轻易散盟
+                const age = y - A.from;
+                let why;
+                if (T >= 0 && !free(T))
+                    why = 'threat';
+                else if (y < E) {
+                    let sum = 0;
+                    for (const m of A.members)
+                        sum += pw[m] || 0;
+                    if (T >= 0 && pw[T] < .55 * sum && rndA() < .25)
+                        why = 'threat';
+                    else if (age > 100 && (T < 0 || pw[T] < 1.3 * sum) && rndA() < .06 * age / 100)
+                        why = 'age';
+                }
+                if (why) {
+                    for (const p of A.members) left.add(p);
+                    endAlliance(A, y, why);
+                }
             }
-            if ((y - ys) % 20)
-                return; // 每二十年议一次新盟
+            if (y === E || (y - ys) % 20)
+                return;
             const nb = new Map();
             for (let a = 1; a <= nR; a++) {
                 const p = owner[a];
@@ -2615,93 +2703,111 @@
                     st.add(q);
                 }
             }
-            const ok = p => { const q = P[p]; return q && q.died === null && q.n > 0 && !q.rebel && q.liege < 0 && q.horde === undefined && q.born < y; };
+            const ok = p => free(p) && !P[p].rebel && P[p].horde === undefined && P[p].born < y && !left.has(p);
+            const friendly = (a, b) => {
+                const key = warKey(a, b);
+                return y - (recentWar.get(key) ?? -Infinity) >= 40 && y - (pactEnd.get(key) ?? -Infinity) >= 80;
+            };
+            const affinity = (a, b) => {
+                const faith = rel[P[a].cap];
+                return (faith >= 0 && faith === rel[P[b].cap] ? 1.5 : 1) * (P[a].civ === P[b].civ ? 1.25 : 1);
+            };
+            // 强邻压境时，选有共同边境、文化纽带或互援距离合适的伙伴。扩盟时核对全体成员和共同对手。
             const threats = alivePs.filter(t => ok(t) && P[t].n >= 4).sort((a, b) => pw[b] - pw[a] || a - b).slice(0, 12);
             for (const T of threats) {
-                const near = [...(nb.get(T) || [])].filter(p => ok(p) && pw[p] < 0.7 * pw[T] && !(allianceOf(p) && allianceOf(p).members.has(T))).sort((a, b) => a - b);
-                if (near.length < 2)
-                    continue;
+                const near = [...(nb.get(T) || [])].filter(p => ok(p) && pw[p] < .7 * pw[T] && (!allyOf.has(p) || allianceOf(p).against === T));
                 let best = null;
                 for (let i = 0; i < near.length; i++)
                     for (let j = i + 1; j < near.length; j++) {
-                        const a = near[i], b = near[j], A = allianceOf(a), B = allianceOf(b);
-                        if ((A && B) || (A && A.members.has(b)))
+                        const a = near[i], b = near[j], A = allianceOf(a) || allianceOf(b);
+                        if (A) {
+                            const newcomer = A.members.has(a) ? b : a;
+                            if (allyOf.has(newcomer) || A.members.size >= 5 || [...A.members].some(m => !friendly(m, newcomer)))
+                                continue;
+                        }
+                        else if (!friendly(a, b))
                             continue;
-                        if ((A && A.members.size >= 5) || (B && B.members.size >= 5))
+                        const adj = nb.get(a)?.has(b);
+                        if (!adj && kmBetween(P[a].cap, P[b].cap) > 2.2 * Math.max(reach[a], reach[b]))
                             continue;
-                        const lw = recentWar.get(warKey(a, b));
-                        if (lw !== undefined && y - lw < 40)
-                            continue;
-                        const pe = pactEnd.get(warKey(a, b));
-                        if (pe !== undefined && y - pe < 80)
-                            continue; // 刚散的盟不会马上重订
-                        const adj = nb.get(a)?.has(b), d = kmBetween(P[a].cap, P[b].cap);
-                        if (!adj && d > 2.2 * Math.max(reach[a] || 0, reach[b] || 0))
-                            continue;
-                        let sc = Math.min(2.5, pw[T] / Math.max(1e-6, pw[a] + pw[b])) * (adj ? 1 : 0.6);
-                        if (rel[P[a].cap] >= 0 && rel[P[a].cap] === rel[P[b].cap])
-                            sc *= 1.5;
-                        if (P[a].civ === P[b].civ)
-                            sc *= 1.25;
+                        const sc = Math.min(2.5, pw[T] / Math.max(1e-6, pw[a] + pw[b])) * (adj ? 1 : .6) * affinity(a, b);
                         if (!best || sc > best.sc)
                             best = { a, b, sc };
                     }
-                if (!best || rndA() > 0.12 * best.sc)
+                if (!best || rndA() > .16 * best.sc)
                     continue;
                 const { a, b } = best, A = allianceOf(a) || allianceOf(b);
                 if (A) {
-                    const j = A.members.has(a) ? b : a;
-                    A.members.add(j);
-                    A.joined.set(j, y);
-                    allyOf.set(j, A.id);
-                    ev(y, 'allianceJoin', { p: j, q: A.founders.find(m => A.members.has(m)) ?? [...A.members][0], a: A.id, against: T, r: P[j].cap });
+                    const [p, q] = A.members.has(a) ? [b, a] : [a, b];
+                    A.members.add(p);
+                    A.roster.push([p, y, null]);
+                    allyOf.set(p, A.id);
+                    ev(y, 'allianceJoin', { p, q, a: A.id, against: T, r: P[p].cap });
                 }
-                else {
-                    const N = { id: alliances.length, from: y, to: null, against: T, members: new Set([a, b]), joined: new Map([[a, y], [b, y]]), roster: [], founders: [a, b] };
-                    alliances.push(N);
-                    allyOf.set(a, N.id);
-                    allyOf.set(b, N.id);
-                    ev(y, 'alliance', { p: a, q: b, a: N.id, against: T, r: P[a].cap });
-                }
+                else
+                    signAlliance(a, b, T, y);
             }
-        }
-        // 出征时随行的盟军：盟国在目标地旁有接壤的领土才能出兵（进攻方的盟国针对共同的敌人才一定出兵）
-        function allyForces(me, foe, b, attacking, stageOf) {
-            const out = [];
-            if (me < 0)
-                return out;
-            const A = allianceOf(me);
-            if (!A)
-                return out;
-            for (const a of A.members) {
-                if (a === me || P[a].died !== null || !(P[a].n > 0))
+            // 即使没有世界强权，势均力敌的邻国也会互保。边境多事时更有动力，同宗同源者优先。
+            for (const a of alivePs) {
+                if (!ok(a) || allyOf.has(a) || !nb.has(a))
                     continue;
-                if (attacking && foe !== A.against && rndA() > 0.35)
+                const near = [...nb.get(a)];
+                const embattled = near.some(b => y - (recentWar.get(warKey(a, b)) ?? -Infinity) < 40);
+                if (rndA() > (embattled ? .06 : .025))
                     continue;
-                let src = -1, edge = -1;
-                for (let k = R.off[b]; k < R.off[b + 1]; k++) {
-                    if (eSea[k])
+                let partner = -1, best = 0;
+                for (const b of near) {
+                    if (!ok(b) || allyOf.has(b) || !friendly(a, b))
                         continue;
-                    if (owner[R.nbr[k]] === a) {
-                        src = R.nbr[k];
-                        edge = R.eid[k];
-                        break;
+                    const ratio = Math.min(pw[a], pw[b]) / Math.max(pw[a], pw[b]);
+                    if (ratio < .25)
+                        continue;
+                    const score = Math.sqrt(ratio) * affinity(a, b);
+                    if (score > best) {
+                        best = score;
+                        partner = b;
                     }
                 }
-                if (src < 0)
+                if (partner >= 0)
+                    signAlliance(a, partner, -1, y);
+            }
+        }
+        // 互保只响应防守，攻守同盟也仅联手进攻约定的共同对手。援军从仍有兵可调的接壤地区出发。
+        function allyForces(me, foe, b, attacking, stageOf, startOwner) {
+            const out = [], A = allianceOf(me);
+            if (!A || foe < 0 || (attacking && foe !== A.against))
+                return out;
+            for (const a of A.members) {
+                if (a === me || P[a].died !== null || !P[a].n || P[a].liege >= 0 || a === topLiege(foe))
                     continue;
-                out.push({ p: a, source: src, edge, stage: stageOf(a), cohesion: P[a].coh });
+                let src = -1, edge = -1, strongest = 0;
+                for (let k = R.off[b]; k < R.off[b + 1]; k++) {
+                    const r = R.nbr[k];
+                    if (eSea[k] || owner[r] !== a || startOwner[r] !== a)
+                        continue;
+                    const strength = military.frontierStrength(r);
+                    if (strength > strongest) {
+                        strongest = strength;
+                        src = r;
+                        edge = R.eid[k];
+                    }
+                }
+                if (src >= 0)
+                    out.push({ p: a, source: src, edge, stage: stageOf(a), cohesion: P[a].coh });
                 if (out.length >= 3)
                     break;
             }
             return out;
         }
+        let setbacks = new Map();
         const reportEvery = TICK * Math.max(1, Math.ceil((E - ys) / (60 * TICK)));
         for (let y = ys; y <= E; y += TICK) {
             if (opt.progress && (y - ys) % reportEvery === 0) {
                 opt.progress(`历史 · 列国演变（第 ${y} / ${E} 年）`, 0.968 + 0.003 * (y - ys) / Math.max(1, E - ys));
             }
             curY = y;
+            // 新占领地在本轮结算时才移交，不能倒过来当作数月前的集结地。
+            const startOwner = owner.slice();
             {
                 let n = 0;
                 for (const q of P)
@@ -2736,7 +2842,7 @@
                     } // 新附之地田亩未复，久治之地垦殖尽辟
                     else if (sg[r] >= 3)
                         k = 0.85;
-                    govK[r] = k;
+                    govK[r] = k * (1 + peoples.strength(p));
                 }
             }
             stepHuman(y);
@@ -2910,8 +3016,8 @@
                 lag[p] = lagAt(c, y);
                 P[p].milNow = mil[p];
                 P[p].admNow = adm[p];
-                pw[p] *= 1 + 0.04 * adm[p]; // 治理思潮：赋税与动员
-                reach[p] *= 1 + 0.08 * adm[p];
+                pw[p] *= 1 + 0.04 * adm[p] + peoples.strength(p); // 治理思潮：赋税与动员
+                reach[p] *= 1 + 0.08 * adm[p] + peoples.strength(p);
                 cap[p] *= 1 + 0.08 * adm[p];
             } // 官僚与驿传：管得更远、更大
             for (const p of alivePs) {
@@ -3017,7 +3123,7 @@
             const candidates = new Map();
             for (let a = 1; a <= nR; a++) {
                 const p = owner[a];
-                if (p < 0 || P[p].rebel)
+                if (p < 0 || P[p].rebel || startOwner[a] !== p)
                     continue;
                 const f = P[p].theoRel !== undefined ? P[p].theoRel : rel[P[p].cap];
                 if (f < 0 || !RELS[f] || !(G.HumanRules.effects(RELS[f]).holyWar > 0))
@@ -3029,7 +3135,7 @@
                     if (eSea[k])
                         continue;
                     const b = R.nbr[k], q = owner[b];
-                    if (q < 0 || q === p || realm[p] === realm[q] || P[q].rebel)
+                    if (q < 0 || q === p || realm[p] === realm[q] || P[q].rebel || startOwner[b] !== q || allied(p, q))
                         continue;
                     const pop = human.total(b);
                     if (!pop)
@@ -3056,9 +3162,12 @@
                         ev(y, 'holyWarStart', { p: x.p, q: x.q, r: x.b, f: x.f, war: w.id });
                     }
                 }
-            allianceStep(y, alivePs, pw, reach);
             // 3. 进攻：每个政权在边界上找最有把握的目标
-            // 每个政权只保留把握最大的 KB 个目标（定长槽位，插入排序）
+            // 同一目标只保留一条最合适的进军路线。国力决定远征能力，边境兵源和道路决定哪一线能打。
+            const strength = new Float64Array(nR + 1).fill(-1), lastSetbacks = setbacks;
+            setbacks = new Map();
+            const estimate = r => strength[r] >= 0 ? strength[r] : (strength[r] = military.frontierStrength(r));
+            const localOdds = (a, b, guards, days) => (estimate(a) + 1) / (estimate(b) + guards + 1) / (1 + days / 30);
             const KB = 8, nP = P.length, pw7 = new Float64Array(nP), bestB = new Int32Array(nP * KB), bestPriority = new Float64Array(nP * KB), bestA = new Int32Array(nP * KB), bestN = new Uint8Array(nP);
             const attackFactor = new Float64Array(nR + 1), defenseFactor = new Float64Array(nR + 1);
             for (let r = 1; r <= nR; r++) {
@@ -3099,12 +3208,12 @@
             const fleetOf = p => p < 0 || !coastN[p] ? 0 : Math.min(600, Math.round(coastPop[p] * (0.12 + marOf[p]) * 0.0005 * (0.6 + 0.08 * cs[p]))); // 可出海作战的船只
             for (let a = 1; a <= nR; a++) {
                 const p = owner[a];
-                if (p < 0)
+                if (p < 0 || startOwner[a] !== p)
                     continue;
                 for (let kk = R.off[a]; kk < R.off[a + 1]; kk++) {
                     const b = R.nbr[kk], sea = eSea[kk];
                     const q = owner[b];
-                    if (q === p || R.weight[b] <= 0 || sg[b] < 1)
+                    if (q === p || startOwner[b] !== q || R.weight[b] <= 0 || sg[b] < 1)
                         continue;
                     if (sea && (q < 0 || P[q].rebel || P[p].rebel || marOf[p] < 0.25 || R.edges[R.eid[kk]].km > seaReach[p]))
                         continue; // 渡海作战：须有舰队、在航程以内，只打有主之地（无主的海岛另由拓殖收入版图）
@@ -3116,7 +3225,7 @@
                         continue; // 独立派争取地方自治，不攻击母国都城。
                     if (q >= 0 && realm[p] === realm[q] && realm[p] >= 0)
                         continue; // 宗主与附庸、同一宗主的附庸之间互不攻伐
-                    if (q >= 0 && allyOf.has(p) && allyOf.get(p) === allyOf.get(q))
+                    if (q >= 0 && allied(p, q))
                         continue; // 盟国互不攻伐
                     const cb = P[p].colBase, lcB = R.landComp[b], dk = cb && cb.has(lcB) && R.landComp[capOf[p]] !== lcB ? Math.min(kmBetween(capOf[p], b), kmBetween(cb.get(lcB), b)) : kmBetween(capOf[p], b); // 海外殖民地：从殖民据点向内陆投送
                     let att = pw7[p] * Math.exp(-dk / reach[p]) * (sea ? 0.4 + 0.5 * Math.min(1, marOf[p]) : 1); // 渡海登陆：海上力量越强越善于跨海投送
@@ -3129,7 +3238,8 @@
                     } // 朝廷越虚弱越难挡；农民军向都城推进
                     else if (q >= 0 && P[q].rebel)
                         att *= 0.6 + P[p].coh;
-                    if (q >= 0 && allyOf.has(p)) {
+                    const jointAttack = q >= 0 && allianceOf(p)?.against === q;
+                    if (jointAttack) {
                         const AL = allianceOf(p);
                         for (const al of AL.members) {
                             if (al === p || !(pw7[al] > 0))
@@ -3141,7 +3251,7 @@
                                     break;
                                 }
                             if (touch)
-                                att += (q === AL.against ? 0.35 : 0.15) * pw7[al] * Math.exp(-kmBetween(capOf[al], b) / Math.max(1, reach[al]));
+                                att += 0.35 * pw7[al] * Math.exp(-kmBetween(capOf[al], b) / Math.max(1, reach[al]));
                         }
                     } // 盟军夹击
                     {
@@ -3195,8 +3305,8 @@
                             def += 0.5 * pw7[L] * Math.exp(-kmBetween(capOf[L] || P[L].cap, b) / Math.max(1, reach[L]));
                         } // 宗主出兵相护
                         if (allyOf.has(q))
-                            for (const al of alliesOf(q))
-                                if (pw7[al] > 0)
+                            for (const al of allianceOf(q).members)
+                                if (al !== q && pw7[al] > 0)
                                     def += 0.4 * pw7[al] * Math.exp(-kmBetween(capOf[al] || P[al].cap, b) / Math.max(1, reach[al])); // 盟国来援
                         if (ptype[p] === 'pastoral' && ptype[q] !== 'pastoral' && cs[p] >= 4 && cs[p] <= 6 && !has('gunpowder', capOf[q], y))
                             att *= 1.3;
@@ -3208,12 +3318,26 @@
                     const guards = fortManager.effect(b, R.eid[kk]);
                     if (guards)
                         def *= 1 + 20 * guards / Math.max(1, human.total(b));
+                    const routeDays = G.HumanAnchors.travelDays(R.edges[R.eid[kk]], null, null);
+                    const support = localOdds(a, b, guards, routeDays);
+                    const holy = holyWars.goal(p, a, b, q);
+                    const committed = holy || P[p].rebel || coreLin[b] === P[p].lin || bid?.land.has(b);
+                    // 惨败后若局势未改，先休整一轮。收复故土、起义和已有明确目标的战争仍可冒险。
+                    const setback = lastSetbacks.get(p * (nR + 1) + b);
+                    if (!committed && !jointAttack && q >= 0 && (support < .15 || (setback?.foe === q && support < Math.max(1, setback.support * 1.5))))
+                        continue;
                     const ratio = att / Math.max(1e-6, def), base = p * KB;
                     let n = bestN[p];
-                    const priority = ratio * (holyWars.goal(p, a, b, q) ? 1.5 : 1);
+                    const priority = ratio * (holy ? 1.5 : 1) * Math.sqrt(clamp(support, .1, 4)) / (1 + routeDays / 30);
                     if (n === KB && priority <= bestPriority[base + KB - 1])
                         continue;
-                    let i = n < KB ? n++ : KB - 1;
+                    let i = 0;
+                    while (i < n && bestB[base + i] !== b)
+                        i++;
+                    if (i < n && priority <= bestPriority[base + i])
+                        continue;
+                    if (i === n)
+                        i = n < KB ? n++ : KB - 1;
                     while (i > 0 && (bestPriority[base + i - 1] < priority || (bestPriority[base + i - 1] === priority && bestB[base + i - 1] > b))) {
                         bestPriority[base + i] = bestPriority[base + i - 1];
                         bestB[base + i] = bestB[base + i - 1];
@@ -3244,10 +3368,9 @@
                     const b = bestB[p * KB + t];
                     if (flipped[b] || owner[b] === p)
                         continue;
-                    done++;
                     const q = owner[b];
                     const source = bestA[p * KB + t];
-                    if (owner[source] !== p || q0.born >= y || (q >= 0 && P[q].born >= y))
+                    if (owner[source] !== p || q0.born >= y || startOwner[b] !== q || (q >= 0 && (P[q].born >= y || P[q].died !== null || topLiege(p) === topLiege(q))))
                         continue;
                     let edge = -1;
                     for (let k = R.off[source]; k < R.off[source + 1]; k++)
@@ -3255,19 +3378,36 @@
                             edge = R.eid[k];
                             break;
                         }
-                    const holy = holyWars.objective(p, source, b, q), objective = holy ? 'holy-war' : coreLin[b] === q0.lin ? 'homeland' : bigCity(b, y) >= 0 ? 'city' : 'border';
-                    const ci = bigCity(b, y), cpop = ci >= 0 ? popAt(ci, y) : 0, isCap = q >= 0 && P[q].cap === b;
+                    const candidate = bigCity(b, y), ci = candidate >= 0 && alive(C.cities[candidate], y - TICK) ? candidate : -1;
+                    const holy = holyWars.objective(p, source, b, q), objective = holy ? 'holy-war' : coreLin[b] === q0.lin ? 'homeland' : ci >= 0 ? 'city' : 'border';
+                    const cpop = ci >= 0 ? popAt(ci, y) : 0, isCap = q >= 0 && P[q].cap === b;
                     const city = ci >= 0 ? { i: ci, pop: cpop, capital: isCap, walls: sg[b] >= 3 && (cpop >= 3000 || isCap) } : null;
-                    const stageOf = a => Math.max(2, sg[P[a].cap]), allies = { attacker: q0.rebel ? [] : allyForces(p, q, b, true, stageOf), defender: q >= 0 && !P[q].rebel ? allyForces(q, p, b, false, stageOf) : [] };
+                    const stageOf = a => Math.max(2, sg[P[a].cap]), allies = { attacker: q0.rebel ? [] : allyForces(p, q, b, true, stageOf, startOwner), defender: q >= 0 && !P[q].rebel ? allyForces(q, p, b, false, stageOf, startOwner) : [] };
+                    // 本轮此前的攻守可能已征走同一地区的人。按尚可调动的实数复核，不能把同一批兵算给几支队伍。
+                    const available = military.frontierStrength(source) + allies.attacker.reduce((n, a) => n + military.frontierStrength(a.source), 0);
+                    if (available < 1 || (!holy && !q0.rebel && q >= 0 && available < .2 * military.frontierStrength(b)))
+                        continue;
+                    done++;
                     const seaEdge = edge >= 0 && R.edges[edge].sea, naval = seaEdge ? { attacker: { mar: marOf[p], ships: fleetOf(p) }, defender: { mar: q >= 0 ? marOf[q] : 0, ships: fleetOf(q) } } : undefined;
-                    const campaign = military.resolve({ year: y, attacker: p, defender: q, source, target: b, edge, naval, cede: q >= 0 && !q0.rebel && !P[q].rebel && pw[p] >= 3 * pw[q], stage: cs[p], defenderStage: q >= 0 ? cs[q] : sg[b], cohesion: q0.coh, defenderCohesion: q >= 0 ? P[q].coh : .6, objective, religion: holy ? holy.religion : undefined, city, allies });
-                    if (q >= 0)
+                    const campaign = military.resolve({ year: y, attacker: p, defender: q, source, target: b, edge, naval, contest: opt.magic?.contest, cede: q >= 0 && !isCap && !holy && !q0.rebel && !P[q].rebel && pw[p] >= 3 * pw[q], stage: cs[p], defenderStage: q >= 0 ? cs[q] : sg[b], cohesion: q0.coh, defenderCohesion: q >= 0 ? P[q].coh : .6, objective, religion: holy ? holy.religion : undefined, city, allies });
+                    // 未能出征不结怨；盟军也必须有实际参战记录。
+                    if (q >= 0 && (campaign.battle || campaign.status === 'won')) {
                         recentWar.set(warKey(p, q), y);
-                    for (const al of allies.attacker)
-                        if (q >= 0)
+                        for (const al of campaign.allies?.attacker || [])
                             recentWar.set(warKey(al.p, q), y);
-                    for (const al of allies.defender)
-                        recentWar.set(warKey(al.p, p), y);
+                        for (const al of campaign.allies?.defender || []) {
+                            recentWar.set(warKey(al.p, p), y);
+                            for (const other of campaign.allies.attacker)
+                                recentWar.set(warKey(al.p, other.p), y);
+                        }
+                        if (campaign.status === 'failed') {
+                            const army = campaign.forces.attacker;
+                            if (army.deaths.combat >= .1 * army.mobilized || army.mobilized < campaign.forces.defender.mobilized * .5) {
+                                const support = localOdds(source, b, fortManager.effect(b, edge), G.HumanAnchors.travelDays(R.edges[edge], null, null));
+                                setbacks.set(p * (nR + 1) + b, { foe: q, support });
+                            }
+                        }
+                    }
                     holyWars.battle(campaign);
                     if (campaign.status !== 'won')
                         continue;
@@ -3276,7 +3416,6 @@
                             flipped[b] = 1;
                             setLiege(q, p, y, 'tributary');
                             military.setControl(campaign, q, 'tributary');
-                            done++;
                             continue;
                         }
                     }
@@ -3285,14 +3424,15 @@
                             flipped[b] = 1;
                             setLiege(q, p, y, 'submit');
                             military.setControl(campaign, q, 'vassal');
-                            done++;
                             continue;
                         }
                     }
                     flipped[b] = 1;
                     setOwner(b, p, y);
                     won[p]++;
-                    shock(b, ptype[p] === 'pastoral' && ptype[q] !== 'pastoral' ? 0.05 : 0.025, 'war', y); // 兵锋所至：屠戮、逃亡、田地荒芜
+                    const resist = worksSim ? worksSim.borderResist(edge, b, ptype[p] === 'pastoral' && ptype[q] !== 'pastoral', !!seaEdge) : 0;
+                    if (campaign.battle)
+                        shock(b, (ptype[p] === 'pastoral' && ptype[q] !== 'pastoral' ? 0.05 : 0.025) * (1 - resist), 'war', y);
                     if (isNW(b) && !isNW(P[p].cap) && cs[p] >= 7) {
                         if (rndK() < 0.4)
                             setCult(b, P[p].civ, y);
@@ -3322,12 +3462,14 @@
                             continue;
                         } // 起义军攻入都城：推翻王朝
                         if (b === Q.cap) { // 攻破都城
-                            const city = bigCity(b, y);
-                            if (city >= 0) {
+                            const city = ci;
+                            if (city >= 0 && campaign.battle) {
                                 sacks.push(city, y, 0.45);
                                 const dead = shock(b, 0.07, 'sack', y);
                                 if (Q.peakN >= 3)
                                     ev(y, 'sack', { p, q, city, r: b, dead, gun: has('gunpowder', capOf[p], y) && !has('gunpowder', capOf[q], y) });
+                                if (worksSim && worksSim.enabled)
+                                    worksSim.onSack(y, b, ev);
                             }
                             if (ptype[p] === 'pastoral' && ptype[q] !== 'pastoral' && Q.n >= 4 && cs[q] >= 4) { // 外族入主
                                 const inherited = [];
@@ -3372,8 +3514,8 @@
                                 moveCapital(q, y, 'sack');
                         }
                         else {
-                            const city = bigCity(b, y);
-                            if (city >= 0 && rnd() < 0.3) {
+                            const city = ci;
+                            if (city >= 0 && campaign.battle && rnd() < 0.3) {
                                 sacks.push(city, y, 0.25);
                                 shock(b, 0.035, 'sack', y);
                             }
@@ -3439,7 +3581,8 @@
                     continue;
                 }
                 const foreign = foreignN[p];
-                const over = q.n / cap[p] - 1, age = y - q.dynStart;
+                const saved = peoples.govern(q,y,lost[p]);
+                const over = q.n / cap[p] - 1, age = Math.max(0,y - q.dynStart - saved);
                 q.coh += 0.0015 * adm[p] + 0.0035 * adm[p] * Math.max(0, over) - 0.003 * Math.min(4, lag[p]); // 治理思潮使国家稳固、减轻疆域过大之累；落后于时代的思潮则人心浮动
                 {
                     const ov = Math.max(0, (q.admFill || 0) - 1);
@@ -3618,6 +3761,9 @@
                 seaStep(y, pw, cs);
             convergeStep(y, pw, cs);
             admin(y);
+            if (worksSim && worksSim.enabled && y % 25 === 0) {
+                worksSim.step(y, { owner, alivePs, cs, sg, ptype, has, ev, bigCity, popOf: r => human.total(r), TICK: 25, nomadAt, looseAt });
+            }
             unrestStep(y, alivePs, cs, cap, reach);
             colonize(y, alivePs, cs);
             nwTrim(y);
@@ -3821,10 +3967,11 @@
             fortManager.step({ year: y, owner, population: fortPopulation, food: lastFood, allowBuild: false, refreshOnly: true });
             military.endTick();
             if (partitions.length) reunionStep(y);
+            if (y < E) allianceStep(y, alivePs, pw, reach);
             flushShocks(y);
             recordPop(y);
             trackPolityPop(y);
-            if (y < E && (y % 100 === 0 || y + TICK > E))
+            if (y < E && (y % 100 === 0 || peoples.changed(y) || y + TICK > E))
                 recordHuman(y);
         }
         if (E % PSTEP)
@@ -4068,8 +4215,42 @@
                 }
             }
         }
-        // ---------- 迁都：都城须有城邑；疆域广阔时迁往居中的大城以便统治；游牧入主农耕之地后定居 ----------
-        function reachOf(p) { return P[p].reachNow || 600; }
+        // ---------- 迁都：都城须有城邑；长期核心区的治理负担明显降低后才主动迁都；游牧入主农耕之地后定居 ----------
+        // 沿用统治满 150 年的国统核心。重占故土也须重新站稳，海外殖民据点单独治理。
+        function coreDistrict(q,r,y) {
+            return owner[r]===q.id && coreLin[r]===q.lin && y-linOwnSince[r]>=150 &&
+                !peoples.closed[r] && human.total(r)>0 &&
+                !(R.landComp[r]!==R.landComp[q.cap] && q.colBase?.has(R.landComp[r]));
+        }
+        // 历史城镇曲线是估算，灾荒、战乱后不能把超过辖区实际供养上限的人口算入候选。
+        function capitalPopulation(i, y) {
+            return Math.min(seatPopulation(i, y), G.HistoryAdministration.townCapacity(human.total(C.cities[i].r)));
+        }
+        function reviewSeat(q, own, y, finalSeats) {
+            // 新国先站稳脚跟，主动再迁须相隔一百二十年，另留一个十年步长给编年细化。
+            if(q.n<5 || owner[q.cap]!==q.id || looseAt(q,y) || nomadAt(q,y) ||
+                q.theo!==undefined && holyOf[q.cap]===q.theoRel ||
+                y-q.born<60 || q.lastCapMove!==undefined && y-q.lastCapMove<130)return;
+            const current=q.caps.at(-1).city;
+            if(current<0 || !G.HistoryCities.cityExists(C.cities[current],y))return;
+            const oldPop=capitalPopulation(current,y), civ=rulingCultureAt(q,y), candidates=[],core=new Set();
+            for(const r of own) {
+                if(!coreDistrict(q,r,y))continue;
+                core.add(r);
+                if(r===q.cap)continue;
+                const city=finalSeats ? finalSeats[r] : bigCity(r,y);
+                if(city<0)continue;
+                const c=C.cities[city], pop=capitalPopulation(city,y);
+                if(c.fort || c.tier==='site' || y-c.founded<50 ||
+                    pop<Math.max(1500,Math.min(10000,oldPop*.18)))continue;
+                // 迁往较小的城或异地要额外安置百官。优势不明确时沿用旧都。
+                const penalty=1+Math.min(.15,.043*Math.log(Math.max(1,oldPop/pop)))+(cult[r]!==civ ? .05 : 0);
+                candidates.push({city,r,penalty});
+            }
+            const next=administration.capital({seat:q.cap,owner,year:y,people:r=>human.total(r),
+                km:kmBetween,range:Math.max(150,ADM_KM_K*(q.reachNow||600)),core,candidates});
+            if(next)recordCapital(q,y,'center',next.r,next.city,{fromCity:current,coreCount:next.coreCount,before:next.before,after:next.after});
+        }
         // 曾经持有的土地已有索引。筛回现有疆域并按网格序遍历，保持历史选择及随机顺序。
         function ownedRegions(p) {
             const regions = [];
@@ -4087,6 +4268,11 @@
                 const lastCity = q.caps[q.caps.length - 1].city;
                 // 1. 都城没有城邑：换到本国有城的地方（城建起来了就补记）
                 if ((lastCity < 0 || !alive(C.cities[lastCity], y)) && ptype[p] !== 'pastoral') {
+                    const city = coreRefuge(q, own, y);
+                    if (city >= 0) {
+                        recordCapital(q, y, 'found', C.cities[city].r, city);
+                        continue;
+                    }
                     let best = -1, bp = 0;
                     for (const r of own) {
                         const v = regionPop(r, y);
@@ -4139,31 +4325,8 @@
                     ev(y, 'sedent', { p, r: q.cap });
                     continue;
                 } // 草原腹地的游牧部族到近代仍多保持游牧
-                // 3. 疆域广阔、都城偏居一隅：迁往离全国人口更近的大城（每三十年评估一次，两次迁都至少相隔一百二十年）
-                if (q.n < 8 || (y / TICK) % 3 !== p % 3 || y - (q.lastCapMove || q.born) < 120)
-                    continue;
-                const cand = own.filter(r => regionPop(r, y) > 0).sort((a, b) => regionPop(b, y) - regionPop(a, y) || a - b).slice(0, 10);
-                if (!cand.includes(q.cap))
-                    cand.push(q.cap);
-                const step = Math.max(1, Math.floor(own.length / 60)), meanD = r => { let s0 = 0, w0 = 0; for (let i = 0; i < own.length; i += step) {
-                    const o = own[i], w = R.weight[o] + 1e-4;
-                    s0 += w * kmBetween(r, o);
-                    w0 += w;
-                } return s0 / Math.max(1e-9, w0); };
-                const pref = r => (cult[r] === q.civ ? 1 : 1.3) * (q.settled !== undefined && typeOfCult(cult[r]) === 'pastoral' ? 1.4 : 1);
-                const curD = meanD(q.cap) * pref(q.cap), curP = regionPop(q.cap, y);
-                let best = -1, bs = curD;
-                for (const r of cand) {
-                    if (r === q.cap || regionPop(r, y) < 0.35 * curP)
-                        continue;
-                    const d = meanD(r) * pref(r);
-                    if (d < bs) {
-                        bs = d;
-                        best = r;
-                    }
-                }
-                if (best >= 0 && curD > 1.4 * bs && curD > 0.35 * reachOf(p) && rnd() < 0.35)
-                    moveCapital(p, y, 'center', best);
+                // 3. 各国错开复核，每三十年一次，按核心辖区居民和交通评估。
+                if((y/TICK)%3===p%3)reviewSeat(q,own,y);
             }
         }
         // ---------- 神权：圣城为都、奉本教为国教的国家，可能由祭司掌权，政教合一 ----------
@@ -4220,7 +4383,7 @@
                 const name = D.usedNames.has(b0) ? F0.name.slice(0, 2) + b0 : b0;
                 D.usedNames.add(name);
                 const g = nRel++, q = P[best], col = F0.color ? F0.color.map((v, i) => Math.max(0, Math.min(255, v + [40, -30, 20][(g + i) % 3]))) : null;
-                const NF = Object.assign({}, F0, { name, founded: y, origin: q.cap, parent: f, depth: F0.depth + 1, color: col, usedBr: new Set([b0]), lastSchism: y, cult: q.civ, kind: 'branch', root: F0.root, nHeresy: 0 });
+                const NF = Object.assign({}, F0, { creation: undefined, name, founded: y, origin: q.cap, parent: f, depth: F0.depth + 1, color: col, usedBr: new Set([b0]), lastSchism: y, cult: q.civ, kind: 'branch', root: F0.root, nHeresy: 0 });
                 if (F0.doctrines)
                     reformFaith(NF, F0, 'branch');
                 RELS.push(NF);
@@ -4387,7 +4550,7 @@
                     continue;
                 D.usedNames.add(name);
                 const g = nRel++, col = F0.color ? F0.color.map((v, i) => Math.max(0, Math.min(255, Math.round(v * 0.72 + [70, 20, 40][(g + i) % 3])))) : null;
-                const NF = Object.assign({}, F0, { name, founded: y, origin: best, parent: f, depth: F0.depth + 1, color: col, usedBr: new Set(), lastSchism: y, lastHeresy: y, cult: cult[best], kind: 'heresy', root: F0.root, nHeresy: 0, nSchism: 2, extinct: undefined, overtook: undefined });
+                const NF = Object.assign({}, F0, { creation: undefined, name, founded: y, origin: best, parent: f, depth: F0.depth + 1, color: col, usedBr: new Set(), lastSchism: y, lastHeresy: y, cult: cult[best], kind: 'heresy', root: F0.root, nHeresy: 0, nSchism: 2, extinct: undefined, overtook: undefined });
                 reformFaith(NF, F0, 'heresy');
                 RELS.push(NF);
                 relOn[g] = 1;
@@ -4587,7 +4750,8 @@
         function dynasty(p, y, how) {
             const q = P[p], civ = civilized(civOfNew(q.cap)) ? civOfNew(q.cap) : rulingCultureAt(q, y); // 王朝更替延续既有文明统治集团，不借用未来当地文化。
             // 国祚过久：即便是换家族不换国号的文化，旧国号也终会随一场大乱终结，新朝另立国号（法兰克 → 法兰西；基辅罗斯 → 莫斯科大公国）；法统仍在这片土地上延续
-            const renew = how !== 'revolution' && y - q.born > 280 && rnd() < clamp((y - q.born - 280) / 400, 0, 0.75);
+            const realmAge = y - q.born - peoples.saved(q);
+            const renew = how !== 'revolution' && realmAge > 280 && rnd() < clamp((realmAge - 280) / 400, 0, 0.75);
             if (how !== 'revolution' && !renew && succOf(rulingCultureAt(q, y)) === 'house' && succOf(civ) === 'house') { // 西方式：还是同一个国家，只是换了王朝（家族）
                 (q.dyn = q.dyn || []).push(y, how === 'coup' ? 1 : 0);
                 q.dynStart = y;
@@ -4610,8 +4774,10 @@
             if (renew)
                 P[nd].newRealm = true;
             P[nd].bornHow = how || 'dynasty';
-            if (q.theo !== undefined && rnd() < 0.7)
+            if (q.theo !== undefined && rnd() < 0.7) {
                 P[nd].theo = y;
+                P[nd].theoRel = q.theoRel;
+            }
             if (q.settled !== undefined) {
                 P[nd].settled = y;
                 P[nd].settledCiv = q.settledCiv;
@@ -4635,6 +4801,10 @@
             P[nd].claimLin = q.claimLin;
             P[nd].claimUntil = q.claimUntil;
             P[nd].org = q.org;
+            // 国统未断时沿用旧都及上一次迁都的时间。海外辖区仍由原殖民据点治理。
+            P[nd].lastCapMove = q.lastCapMove;
+            P[nd].colBase = q.colBase;
+            P[nd].colSince = q.colSince;
             inheritOwned(p, nd, y);
             q.died = y;
             q.coreAtDeath = [];
@@ -4646,7 +4816,11 @@
                 uncrown(p, y);
                 crown(nd, y, null, -1, s);
             } // 改朝换代：新朝承继帝统
-            moveCapital(nd, y, 'dynasty');
+            const former = q.caps.at(-1).city;
+            if (owner[q.cap] !== nd || peoples.closed[q.cap] || !human.total(q.cap))
+                moveCapital(nd, y, 'dynasty');
+            else if (former >= 0 && alive(C.cities[former], y))
+                P[nd].caps[0].city = former;
             if (how === 'revolution')
                 P[nd].republic = true;
             if (q.peakN >= 2)
@@ -4924,6 +5098,10 @@
             if (city >= 0)
                 sacks.push(city, y, 0.35);
             const dead = shock(capR, 0.06, 'sack', y);
+            // 先承继国统再交割辖区，避免 setOwner 把全境误记为刚征服。
+            Rb.lin = Q.lin;
+            Rb.colBase = Q.colBase;
+            Rb.colSince = Q.colSince;
             inheritRegions(Array.from({ length: nR }, (_, i) => i + 1).filter(r => owner[r] === q || r === capR).map(r => [r, rb]), y);
             if (Q.king !== undefined)
                 Rb.king = y;
@@ -4942,13 +5120,13 @@
                 trackCountry(Rb, 1);
             Rb.rebelUntil = y;
             redirectRebels(q, rb, y, rb);
-            Rb.lin = Q.lin;
             Rb.org = Q.org;
             Rb.dynStart = y;
             Rb.mandate = drawMandate();
             Rb.coh = 0.85;
             Rb.cap = capR;
             Rb.caps.push({ year: y, city, r: capR });
+            Rb.lastCapMove = y;
             const restoreOf = Rb.rtype === 'loyalist' && Rb.memoryOf >= 0 && linkRestoration(P, rb, Rb.memoryOf, y, owner, 0) ? Rb.memoryOf : -1;
             Rb.outcome = 'overthrow';
             ev(y, 'overthrow', { p: rb, q, city, r: capR, restoreOf, dead });
@@ -5059,9 +5237,12 @@
                 let main = comps.find(g => g.includes(q.cap)) || comps.reduce((a, b) => b.length > a.length ? b : a);
                 const largest = comps.reduce((a, b) => b.length > a.length ? b : a);
                 if (main !== largest && main.length < 0.5 * largest.length && R.landComp[main[0]] === R.landComp[largest[0]]) {
-                    const to = bigRegion(largest, y);
-                    if (bigCity(to, y) >= 0) {
-                        moveCapital(p, y, 'center', to);
+                    // 失去陆上联系时也不能让短期攻占的新地取代本土。
+                    const body=largest.filter(r=>coreDistrict(q,r,y));
+                    const residents=regs=>regs.reduce((s,r)=>s+human.total(r),0);
+                    const city=body.length>2*main.length && residents(body)>residents(main)*1.5 ? coreRefuge(q,body,y) : -1;
+                    if (city>=0 && y-C.cities[city].founded>=50) {
+                        recordCapital(q,y,'exclave',C.cities[city].r,city);
                         main = largest;
                     }
                 } // 都城困在一小块孤地上：迁回疆土主体
@@ -5185,7 +5366,7 @@
                         if (!eSea[k])
                             continue;
                         const o = owner[R.nbr[k]];
-                        if (o === v || !live(o) || done.has(o) || topLiege(o) === topLiege(v) || (allyOf.has(o) && allyOf.get(o) === allyOf.get(v)))
+                        if (o === v || !live(o) || done.has(o) || topLiege(o) === topLiege(v) || allied(o, v))
                             continue;
                         if (R.edges[R.eid[k]].km > range(o))
                             continue;
@@ -5860,9 +6041,14 @@
                     let dead = 0;
                     for (const r of cl) {
                         const o = owner[r], relief = o >= 0 && P[o].org != null && has('bureau', P[o].cap, y) ? 0.7 : 1, full = Math.min(1.2, human.total(r) / carryOf(r));
-                        dead += shock(r, base * relief * (0.5 + 0.6 * full) * (0.7 + 0.6 * rndP()), 'famine', y);
+                        const terrainLoss = R.nature[kind]?.[r] ?? 1;
+                        const wMit = terrainLoss * (worksSim ? worksSim.disasterFactor(r, kind) : 1) *
+                            (opt.magic && has('arcaneRelief',r,y) ? .85 : 1);
+                        dead += shock(r, base * relief * wMit * (0.5 + 0.6 * full) * (0.7 + 0.6 * rndP()), 'famine', y);
                     }
                     ev(y, 'disaster', { p: owner[r0], r: r0, dk: kind, n: cl.length, dead, regions: cl.slice() });
+                    if (worksSim && worksSim.enabled)
+                        worksSim.onDisaster(y, kind, cl, ev, shock, unrest);
                 }
             }
             // 民怨：赋役、灾荒、异族统治、信仰不合、王朝末年、新近征服、遗民记忆；近都城、太平久则回落
@@ -5887,7 +6073,8 @@
                 const foreign = cult[r] === -1 ? 0 : Math.max(0, 1 - culturalShare) * governance.friction, heresy = sr >= 0 && human.total(r) ? Math.max(0, 1 - human.share(r, 'religion', sr) - human.share(r, 'religion', -1)) : 0;
                 const fresh = y - linOwnSince[r] < 60 ? 1 : 0, mem = coreLin[r] >= 0 && coreLin[r] !== q.lin && !aliveLin.has(coreLin[r]) ? 1 : 0, near = kmBetween(r, q.cap) < reach[p] * 0.3 ? 1 : 0;
                 const hw = heresy * (relSpreadOf(sr) === 'syncretic' || relSpreadOf(rel[r]) === 'syncretic' ? 0.09 : relSpreadOf(sr) === 'missionary' && (relTypeOf(sr) === 'monotheist' || relTypeOf(sr) === 'dualist') ? 0.27 : 0.2);
-                const parts = [0.4 * over, 0.55 * famine[r], 0.28 * foreign * (1 - tolerance), hw * (1 - tolerance), tribal ? 0 : 0.4 * Math.max(0, 0.55 - q.coh), 0.15 * fresh, 0.25 * mem];
+                const laborU = worksSim && worksSim.enabled ? (worksSim.laborUnrest[r] || 0) : 0;
+                const parts = [0.4 * over + laborU, 0.55 * famine[r], 0.28 * foreign * (1 - tolerance), hw * (1 - tolerance), tribal ? 0 : 0.4 * Math.max(0, 0.55 - q.coh), 0.15 * fresh, 0.25 * mem];
                 const target = Math.max(0, parts.reduce((a, b) => a + b, 0) - 0.15 * near);
                 unrest[r] = 0.8 * (Number.isFinite(unrest[r]) ? unrest[r] : 0) + 0.2 * (Number.isFinite(target) ? target : 0);
                 let bi = 0;
@@ -6017,7 +6204,39 @@
             }
         }
         enforceRuinsThrough(E);
-        terminalCityPopulation = G.HistoryAdministration.cityPopulations(h, R, Float64Array.from({ length: nR + 1 }, (_, r) => human.total(r)));
+        // 树中城在终局留足常住人口。若本区曾因战乱等凋敝，先从近邻迁入真实住户，保留来源族群。
+        const treeTown = h.settlements.find(s=>s.treeCity);
+        if (treeTown) {
+            const home = R.regionOf[treeTown.cell];
+            const needed = G.HistoryAdministration.residentsNeeded;
+            let missing = needed(treeTown.pop) - human.total(home);
+            if (missing>0) {
+                const sources = [];
+                let available = 0;
+                for (let r=1; r<=nR; r++) {
+                    if (r===home || human.total(r)<=1) continue;
+                    sources.push(r);
+                    available += human.total(r)-1;
+                }
+                // 人口稀少时，未达到普通建镇门槛的乡村也可迁入；每处来源都保留原居民。
+                const share = Math.min(1,Math.max(.1,missing/Math.max(1,available)));
+                sources.sort((a,b)=>kmBetween(home,a)-kmBetween(home,b));
+                for (const r of sources) {
+                    let spare = Math.min(missing,Math.ceil((human.total(r)-1)*share));
+                    for (const g of human.groups(r)) {
+                        const n = human.move(r, home, g.species, g.culture, g.religion, Math.min(spare,g.population));
+                        migrated += n;
+                        missing -= n;
+                        spare -= n;
+                        if (spare<=0) break;
+                    }
+                    sync(r,E);
+                    if (missing<=0) break;
+                }
+                sync(home,E);
+            }
+        }
+        terminalCityPopulation = G.HistoryAdministration.cityPopulations(h, R, Float64Array.from({ length: nR + 1 }, (_, r) => human.total(r)),tradingPorts,E);
         // 终局：仍在进行的起义一并了结——据地成片、有城可守者割据成国，其余散去、土地归还朝廷（现在的地图上不留起义军控制区）
         for (const q of P)
             if (q.rebel && q.died === null) {
@@ -6051,6 +6270,7 @@
             occSince[r] = -1e9;
         admin(E);
         separateFragments(E);
+        allianceStep(E);
         // 松散政体（游牧部族、部落联盟、落后政体）不设省份：境内各部各领其地，现在的地图上只标“某某部、某某旗、某某盟”
         {
             const hit = new Set();
@@ -6071,12 +6291,14 @@
         }
         const adminDays = new Float64Array(nR + 1).fill(Infinity);
         enforceProvinces(E, adminDays);
-        const { minTownPopulation, seatLand } = G.HistoryAdministration;
+        if (worksSim.enabled) worksSim.finish(E, owner, ev);
+        R.improvements = G.HistoryWorksSim.shapeLand(h, R, worksSim.exportRaw());
+        const { minTownPopulation, seatLand, townCapacity, residentsNeeded } = G.HistoryAdministration;
         const land = seatLand(h, R, C, E, opt.fullTerrain.P, opt.fullTerrain.Hy);
-        const rural = Float64Array.from({length: nR + 1}, (_, r) => human.total(r));
+        const urban = new Float64Array(nR + 1);
         const localSeat = new Int32Array(nR + 1).fill(-1);
-        h.settlements.forEach((s, i) => { rural[R.regionOf[s.cell]] -= terminalCityPopulation[i]; });
-        const canSeat = c => c && c.idx >= 0 && !c.lost && G.HistoryCities.cityExists(c, E) && G.Society.settlementClimateAt(h, c.x, c.y);
+        h.settlements.forEach((s, i) => { urban[R.regionOf[s.cell]] += terminalCityPopulation[i]; });
+        const canSeat = c => c && !peoples.closed[c.r] && c.idx >= 0 && !c.lost && G.HistoryCities.cityExists(c, E) && G.Society.settlementClimateAt(h, c.x, c.y);
         C.cities.forEach((c, i) => {
             if (!canSeat(c))
                 return;
@@ -6084,72 +6306,74 @@
             if (last < 0 || terminalCityPopulation[c.idx] > terminalCityPopulation[C.cities[last].idx])
                 localSeat[c.r] = i;
         });
-        const capacity = r => rural[r] + (localSeat[r] < 0 ? 0 : terminalCityPopulation[C.cities[localSeat[r]].idx]);
-        // A very dispersed population may concentrate at the seat. Transfer actual
-        // people and their identities, using the nearby rural population first.
+        const otherTowns = r => urban[r] - (localSeat[r] < 0 ? 0 : terminalCityPopulation[C.cities[localSeat[r]].idx]);
+        const capacity = r => townCapacity(human.total(r)) - otherTowns(r);
+        // 小国迁民设治时，迁出地和接收地都要给乡村留足人口。
         function concentrate(regions, seat) {
-            let need = minTownPopulation - capacity(seat);
             const nearest = regions.filter(r => r !== seat).sort((a, b) => kmBetween(a, seat) - kmBetween(b, seat));
-            function transfer(r, n) {
-                if (r === seat || n === 0)
-                    return;
+            const need = () => Math.max(0, residentsNeeded(minTownPopulation + otherTowns(seat)) - human.total(seat));
+            function transfer(r) {
+                const n = Math.min(need(), human.total(r) - residentsNeeded(urban[r]));
+                if (n <= 0) return;
                 let left = n;
                 for (const group of human.groups(r)) {
                     left -= human.move(r, seat, group.species, group.culture, group.religion, Math.min(left, group.population));
-                    if (!left)
-                        break;
+                    if (!left) break;
                 }
                 sync(r, E);
                 sync(seat, E);
-                migrated += n;
-                rural[r] -= n;
-                rural[seat] += n;
-                need -= n;
+                migrated += n - left;
             }
             for (const r of nearest) {
-                transfer(r, Math.min(need, rural[r]));
-                if (!need)
-                    return;
+                transfer(r);
+                if (!need()) return;
             }
-            // Tiny settlements make up the remainder only when their rural
-            // hinterland is exhausted. Release their urban allocation exactly once.
+            // 乡村可迁人口不足时，再释放小聚落的必要份额，不重复计入。
             const seatIdx = localSeat[seat] < 0 ? -1 : C.cities[localSeat[seat]].idx;
-            for (const r of [seat, ...nearest])
+            for (const r of [seat, ...nearest]) {
+                let release = r === seat ? minTownPopulation - capacity(seat)
+                    : urban[r] - townCapacity(Math.max(0, human.total(r) - need()));
                 for (const i of R.cities[r]) {
-                    if (i === seatIdx || terminalCityPopulation[i] <= 0)
-                        continue;
-                    const n = Math.min(need, terminalCityPopulation[i]);
+                    if (release <= 0) break;
+                    if (i === seatIdx || terminalCityPopulation[i] <= 0 || h.settlements[i].treeCity) continue;
+                    const n = Math.min(release, terminalCityPopulation[i]);
                     terminalCityPopulation[i] -= n;
-                    rural[r] += n;
-                    if (r === seat)
-                        need -= n;
-                    else
-                        transfer(r, n);
-                    if (!need)
-                        return;
+                    urban[r] -= n;
+                    release -= n;
                 }
+                if (r !== seat) transfer(r);
+                if (!need()) return;
+            }
         }
         for (const q of P) {
             if (q.died !== null || q.n <= 0 || q.rebel)
                 continue;
             const current = q.caps.at(-1).city, old = C.cities[current];
-            if (owner[q.cap] === q.id && canSeat(old) && old.tier !== 'site' && terminalCityPopulation[old.idx] >= minTownPopulation)
+            if (owner[q.cap] === q.id && canSeat(old) && old.tier !== 'site' && terminalCityPopulation[old.idx] >= minTownPopulation) {
+                // 最后一轮合并、失地和人口结算也可能改变治理中心。沿用历代相同的迁都门槛。
+                if(q.n>=5)reviewSeat(q,ownedRegions(q.id),E,localSeat);
                 continue;
+            }
             const regions = ownedRegions(q.id);
+            const refuge = coreRefuge(q, regions, E, localSeat);
+            if (refuge >= 0) {
+                recordCapital(q, E, 'final', C.cities[refuge].r, refuge);
+                continue;
+            }
             let bestTown = -1, siteRegion = 0;
             for (const r of regions) {
                 const i = localSeat[r];
                 if (i >= 0 && C.cities[i].tier !== 'site' && terminalCityPopulation[C.cities[i].idx] >= minTownPopulation &&
                     (bestTown < 0 || terminalCityPopulation[C.cities[i].idx] > terminalCityPopulation[C.cities[bestTown].idx]))
                     bestTown = i;
-                if ((land[r] || i >= 0) && (!siteRegion || capacity(r) > capacity(siteRegion)))
+                if (!peoples.closed[r] && (land[r] || i >= 0) && (!siteRegion || capacity(r) > capacity(siteRegion)))
                     siteRegion = r;
             }
             if (bestTown >= 0) {
                 recordCapital(q, E, 'final', C.cities[bestTown].r, bestTown);
                 continue;
             }
-            if (!siteRegion || regions.reduce((sum, r) => sum + human.total(r), 0) < minTownPopulation) {
+            if (!siteRegion || townCapacity(regions.reduce((sum, r) => sum + human.total(r), 0)) < minTownPopulation) {
                 releaseTribes(q.id, regions, E);
                 for (const v of P)
                     if (v.died === null && v.liege === q.id)
@@ -6164,6 +6388,7 @@
             recordCapital(q, E, 'final', siteRegion, -1);
         }
         recordPop(E);
+        peoples.census(E,true);
         recordHuman(E, lastHumanTick);
         for (const q of P)
             if (q.crown !== undefined && q.died !== null)
@@ -6307,6 +6532,8 @@
                         mustBy[c.city] = Math.min(mustBy[c.city], c.year);
             G.HistoryAdministration.protectSeatCities(mustBy, PV);
             administration.protectTransportCities(mustBy);
+            // 参与过冬季结算的聚落在该时点已存在，后续殖民本地化不能把它改成更晚才建成。
+            if(firstWinter) mustBy[firstWinter.city]=Math.min(mustBy[firstWinter.city],firstWinter.year);
             for (const e of events)
                 if (e.city !== undefined && e.city >= 0)
                     mustBy[e.city] = Math.min(mustBy[e.city], e.year);
@@ -6471,11 +6698,28 @@
                     continue;
                 for (let j = 0; j < nT; j++) {
                     const yy = Math.min(E, j * st), hp = humanAt(yy), sum = new Float64Array(nR + 1);
-                    C.cities.forEach((c, i) => { const r = c.r; if (!r)
-                        return; const old = RA[r * nT + j], v = A[i * nT + j]; const nv = old > 0 && v > 0 ? v / old * hp(r) : 0; A[i * nT + j] = nv; sum[r] += nv; });
-                    C.cities.forEach((c, i) => { const r = c.r; if (!r)
-                        return; const lim = 0.85 * hp(r); if (sum[r] > lim)
-                        A[i * nT + j] *= lim / sum[r]; A[i * nT + j] = Math.round(A[i * nT + j]); });
+                    C.cities.forEach((c, i) => {
+                        const r = c.r;
+                        if (!r) return;
+                        const old = RA[r * nT + j], v = A[i * nT + j];
+                        A[i * nT + j] = old > 0 && v > 0 ? v / old * hp(r) : 0;
+                        sum[r] += A[i * nT + j];
+                    });
+                    // 按区块累计取整，互补余数不重复计为居民。
+                    const exact = new Float64Array(nR + 1);
+                    C.cities.forEach((c, i) => {
+                        const r = c.r;
+                        if (!r || !sum[r]) return;
+                        const before = Math.round(exact[r]), limit = townCapacity(hp(r));
+                        exact[r] += A[i * nT + j] * Math.min(1, limit / sum[r]);
+                        A[i * nT + j] = Math.round(exact[r]) - before;
+                    });
+                    for(const port of tradingPorts) {
+                        const r=port.city.r;
+                        const n=G.HistoryAdministration.settleHarbor(port,yy,townCapacity(hp(r))-Math.round(exact[r]));
+                        A[port.index*nT+j]+=n;
+                        exact[r]+=n;
+                    }
                 }
                 C.cities.forEach((c, i) => { if (!c.lost && c.idx >= 0)
                     c.final = A[i * nT + nT - 1] = Math.round(terminalCityPopulation[c.idx] || 0); });
@@ -6767,7 +7011,7 @@
                     major = big(e.p) && P[e.q].peakN >= 3;
                     break;
                 case 'alliance':
-                    t = `${nameAt(e.p, y)}与${nameAt(e.q, y)}${e.against >= 0 && P[e.against].died !== y ? '为抗衡' + nameAt(e.against, y) : ''}结为同盟`;
+                    t = `${nameAt(e.p, y)}与${nameAt(e.q, y)}${e.against >= 0 ? '为抗衡' + nameAt(e.against, y) + '结为同盟' : '订立互保盟约，一方遇袭，另一方出兵相援'}`;
                     major = big(e.p) || big(e.q) || (e.against >= 0 && big(e.against));
                     break;
                 case 'allianceJoin':
@@ -6779,7 +7023,7 @@
                     major = false;
                     break;
                 case 'allianceEnd':
-                    t = `${nameAt(e.p, Math.max(P[e.p].born, y - 1))}与${nameAt(e.q, Math.max(P[e.q].born, y - 1))}的盟约${e.why === 'threat' ? '因强敌已去' : e.why === 'age' ? '年久' : ''}解散`;
+                    t = `${nameAt(e.p, Math.max(P[e.p].born, y - 1))}与${nameAt(e.q, Math.max(P[e.q].born, y - 1))}的盟约${({ threat: '因强敌势衰而解除', age: '到期未续', vassal: '因一方称臣而解除', perish: '因一方覆亡而终止' })[e.why]}`;
                     major = big(e.p) && big(e.q);
                     break;
                 case 'vassalFree':
@@ -6937,7 +7181,7 @@
                         break;
                     {
                         const nm = nameAt(e.p, y), cn = cityName(e.city);
-                        t = e.why === 'final' || e.why === 'found' ? `${nm}定都${cn}` : e.why === 'center' ? `${nm}疆域日广，为便于统治，迁都${cn}` : e.why === 'sack' ? `都城失陷，${nm}迁都${cn}` : e.why === 'split' ? `${nm}分裂后迁都${cn}` : e.why === 'dynasty' ? `新朝${nm}迁都${cn}` : `${nm}迁都${cn}`;
+                        t = e.why === 'final' || e.why === 'found' ? `${nm}定都${cn}` : e.why === 'center' ? `${nm}自${cityName(e.move.fromCity)}迁都${cn}，前往核心辖区的平均行程由${e.move.before}日缩短至${e.move.after}日` : e.why === 'exclave' ? `${nm}旧都与本土隔绝，迁都${cn}` : e.why === 'sack' ? `都城失陷，${nm}迁都${cn}` : e.why === 'split' ? `${nm}分裂后迁都${cn}` : e.why === 'dynasty' ? `新朝${nm}迁都${cn}` : `${nm}迁都${cn}`;
                     }
                     major = e.why === 'center' && big(e.p);
                     break;
@@ -7037,9 +7281,23 @@
                     t = `${{ drought: '大旱', flood: '大水', locust: '蝗灾', famine: '饥荒' }[e.kind2 || e.dk] || '饥荒'}${e.p >= 0 ? '席卷' + nameAt(e.p, y) : ''}，${e.n} 地颗粒无收${toll(e.dead, '饿殍')}`;
                     major = e.dead >= 5e5;
                     break;
+                case 'workStart':
+                case 'workSeg':
+                case 'workDone':
+                case 'workDecay':
+                case 'workAbandon':
+                case 'workRepair':
+                case 'workBreach': {
+                    const pn = (G.DataWorks && G.DataWorks.BY_ID[e.proto] && G.DataWorks.BY_ID[e.proto].name) || '重大工程';
+                    const sn = e.p >= 0 ? nameAt(e.p, y) : '当地';
+                    const verb = { workStart: `兴工修筑${pn}`, workSeg: `延伸扩建${pn}新段`, workDone: `历年大工「${pn}」告成启用`, workDecay: `境内${pn}失修颓败`, workAbandon: `境内${pn}渐趋废弃`, workRepair: `拨帑重修${pn}，复归畅用`, workBreach: `失修之${pn}逢大水决口，波及周边` }[e.kind];
+                    t = `${sn}${verb}`;
+                    major = e.kind === 'workDone' || e.kind === 'workBreach';
+                    break;
+                }
                 case 'depop': {
-                    const c = e.c || [], war = (c[0] || 0) + (c[1] || 0), parts = [[war, '战乱'], [c[2] || 0, '饥荒'], [c[3] || 0, '瘟疫'], [c[4] || 0, '民变']].sort((a, b) => b[0] - a[0]).filter((x, i, L) => x[0] >= 1000 && x[0] >= 0.2 * L[0][0]); // 只写占得上分量的死因
-                    const why = parts.length ? parts.slice(0, 2).map(x => ({ 战乱: '兵连祸结', 饥荒: '饥馑荐臻', 瘟疫: '疫疠流行', 民变: '民变四起' }[x[1]])).join('，') : '赋役繁重，流民四散';
+                    const c = e.c || [], war = (c[0] || 0) + (c[1] || 0), parts = [[war, '战乱'], [c[2] || 0, '饥荒'], [c[3] || 0, '瘟疫'], [c[4] || 0, '民变'], [c[5] || 0, '迫害'], [c[6] || 0, '种族灭绝'], [c[7] || 0, '魔灾']].sort((a, b) => b[0] - a[0]).filter((x, i, L) => x[0] >= 1000 && x[0] >= 0.2 * L[0][0]); // 只写占得上分量的死因
+                    const why = parts.length ? parts.slice(0, 2).map(x => ({ 战乱: '兵连祸结', 饥荒: '饥馑荐臻', 瘟疫: '疫疠流行', 民变: '民变四起', 迫害: '政府迫害居民', 种族灭绝: '发生种族灭绝', 魔灾: '遭受魔灾' }[x[1]])).join('，') : '境内人口减少';
                     t = `${nameAt(e.p, y)}${why}，${e.span} 年间户口由 ${fmtHead(e.a)} 减至 ${fmtHead(e.b)}${parts.length ? `（${parts.map(x => `死于${x[1]}约 ${fmtHead(x[0])}`).join('、')}）` : ''}`;
                     major = big(e.p) && e.a - e.b >= 1e6;
                     break;
@@ -7136,8 +7394,18 @@
                     major = big(e.p);
                     break;
             }
-            if (t)
-                texts.push({ year: y, kind: e.kind === 'secede' ? 'secede' : e.kind, text: t, r: e.r || 0, city: e.city !== undefined ? e.city : undefined, p: e.p, q: e.q, restoreOf: e.kind === 'restore' ? e.q : e.restoreOf, war: e.war, religion: e.f, religion2: e.kind === 'schism' ? e.g : e.pf, reason: e.reason, regions: e.regions, kids: e.kids, pv: e.pv, nv: e.nv, pvs: e.olds ? e.olds.concat(e.news) : undefined, dead: e.dead || undefined, popA: e.a, popB: e.b, major });
+            if (t) {
+                const details = e.workSegmentId
+                    ? { workSegmentId: e.workSegmentId, workSeq: e.workId }
+                    : e.kind==='capital' ? {reason:e.why,...e.move}
+                    : e.kind.startsWith('alliance')
+                    ? { allianceId: e.a, against: alliances[e.a].against, reason: e.why }
+                    : { popA: e.a, popB: e.b, reason: e.reason };
+                texts.push({ year: y, kind: e.kind, text: t, r: e.r || 0, city: e.city, p: e.p, q: e.q,
+                    restoreOf: e.kind === 'restore' ? e.q : e.restoreOf, war: e.war, religion: e.f, religion2: e.kind === 'schism' ? e.g : e.pf,
+                    regions: e.regions, kids: e.kids, pv: e.pv, nv: e.nv, pvs: e.olds ? e.olds.concat(e.news) : undefined,
+                    dead: e.dead || undefined, major, ...details });
+            }
         }
         // 每国的战事年表：君主的结局要与战史对得上（战殁的那一年本国必在交兵；兵败失地、都城被破的那一年记为败）
         function warTable() {
@@ -7250,12 +7518,14 @@
                 q.gov = [];
                 if (!CE || !q.houses.length)
                     continue;
-                buildDynastyRulers(q, { CE, warAt, libAt: dynastyLibAt, rnd: rndR, polities: P, end: q.died === null ? E : q.died, govKey, governmentStyle: (p, y, X) => p.settled !== undefined && y >= p.settled ? polStyle(p) : X.gov.style, formAt: (p, y) => formOf(p, nAt(p, y), stageAt(capAt(p, y).r, y), vasAt(p, y), y), religions: RELS, regCount, firstOf });
+                buildDynastyRulers(q, { CE, warAt, terms:peoples.terms(q.id), libAt: dynastyLibAt, rnd: rndR, polities: P, end: q.died === null ? E : q.died, govKey, governmentStyle: (p, y, X) => p.settled !== undefined && y >= p.settled ? polStyle(p) : X.gov.style, formAt: (p, y) => formOf(p, nAt(p, y), stageAt(capAt(p, y).r, y), vasAt(p, y), y), religions: RELS, regCount, firstOf });
             }
         }
         // ---------- 思潮：兴起与大国接纳（写进编年史） ----------
         {
             D.IDEAS.forEach((I, k) => {
+                // 魔法思潮按人口与灾害实际结算，不提前到这些事实之前的月份。
+                if (I.arcane) return;
                 const yb = D.ideaBorn[k];
                 if (!(yb < INF) || yb > E)
                     return;
@@ -7297,6 +7567,24 @@
             const union = (y, a, b) => { if (a === undefined || b === undefined || a < 0 || b < 0 || a === b)
                 return; const ra = find(K(y, a)), rb = find(K(y, b)); if (ra !== rb)
                 par.set(rb, ra); };
+            // 盟约双方同月签订、同月散盟。派出援军的国家与该次交战同步结算，避免亡国后才来援。
+            for (const A of alliances) {
+                union(A.from, ...A.founders);
+                if (A.to === null)
+                    continue;
+                const last = A.roster.filter(x => x[2] === A.to);
+                for (const [m] of last)
+                    union(A.to, last[0][0], m);
+                if (A.against >= 0 && P[A.against].died === A.to)
+                    union(A.to, last[0][0], A.against);
+            }
+            const milOut = military.output();
+            for (const c of milOut.campaigns)
+                if (c.battle && c.allies) {
+                    union(c.year, c.attacker, c.defender);
+                    for (const al of [...c.allies.attacker, ...c.allies.defender])
+                        union(c.year, c.attacker, al.p);
+                }
             const LINK = new Set(['vassal', 'vassalFree', 'vassalAnnex', 'crown', 'uncrown']);
             for (const e of events) {
                 const y = e.year;
@@ -7360,7 +7648,6 @@
                     const key = find(K(year, q.id));
                     maxRollback.set(key, Math.min(maxRollback.get(key) ?? (TICK - 1), allowed));
                 }
-            const milOut = military.output();
             for (const c of milOut.campaigns) {
                 if (!isTick(c.year))
                     continue;
@@ -7416,6 +7703,7 @@
                 }
             }
             // 区块易手：按新主人（弃地按旧主人）；同一区块同一步里的先后不变
+            const firstHandover = new Map();
             {
                 const cur = new Int32Array(nR + 1).fill(-1), last = new Float64Array(nR + 1).fill(-Infinity);
                 for (let i = 0; i < log.length; i += 3) {
@@ -7424,6 +7712,9 @@
                     if (ny < last[r])
                         ny = last[r];
                     log[i + 1] = ny;
+                    const key = y * (nR + 1) + r;
+                    if (!firstHandover.has(key))
+                        firstHandover.set(key, ny);
                     last[r] = ny;
                     cur[r] = o;
                 }
@@ -7529,16 +7820,31 @@
                         g[0] = G.HistoryDate.ceil(Math.max(q.born, alignCultureYear(govPeriods, refinedGovPeriods, old, atChange ? J(id, old) : old + db)));
                     }
             }
-            for (const w of holyWars.records) {
-                w.started = J(w.attacker, w.started);
-                if (w.ended !== null)
-                    w.ended = J(w.attacker, w.ended);
-                if (w.capturedYear !== undefined)
-                    w.capturedYear = J(w.attacker, w.capturedYear);
-                for (const entry of w.supply)
-                    entry.year = J(w.attacker, entry.year);
+            for (const A of alliances) {
+                A.from = J(A.founders[0], A.from);
+                for (const entry of A.roster) {
+                    entry[1] = J(entry[0], entry[1]);
+                    if (entry[2] !== null)
+                        entry[2] = J(entry[0], entry[2]);
+                }
+                if (A.to !== null)
+                    A.to = Math.max(...A.roster.map(x => x[2]));
             }
-            military.refineYears(J, { earliest: c => Math.max(P[c.attacker].born, c.defender >= 0 ? P[c.defender].born : 0) });
+            // 攻占和臣服跟随交接月。遭击退的战役必须在原守方仍控制目标时结束，
+            // 允许各条战线在十年间分别发生，避免把同一国家的战报全部挤在一月。
+            const earliest = c => Math.max(P[c.attacker].born, c.defender >= 0 ? P[c.defender].born : 0);
+            const battleDate = (p, y, c) => {
+                const at = J(p, y);
+                if (!c || c.status === 'won')
+                    return at;
+                const leave = Math.min(firstHandover.get(y * (nR + 1) + c.target) ?? Infinity, firstHandover.get(y * (nR + 1) + c.source) ?? Infinity,
+                    P[c.attacker].died ?? Infinity, P[c.defender]?.died ?? Infinity);
+                const first = Math.ceil((Math.max(earliest(c), y - TICK) + c.preResultDays / milOut.yearDays) * 12 - 1e-7);
+                const last = Math.min(G.HistoryDate.index(at), G.HistoryDate.index(leave) - 1);
+                const fraction = hj(h.seed + y * 7919 + c.target * 131 + c.source);
+                return (first + Math.floor(fraction * Math.max(1, last - first + 1))) / 12;
+            };
+            military.refineYears(battleDate, { earliest });
             // 年份细化之后再对一次战史：战殁的君主，驾崩那一年本国必在交兵，否则改记病逝或寿终
             {
                 const wa = warTable();
@@ -7557,12 +7863,19 @@
                     }
                 }
             }
-            const campaignById = new Map(military.output().campaigns.map(c => [c.id, c]));
+            const campaignById = new Map(milOut.campaigns.map(c => [c.id, c]));
             const warStart = new Map();
             for (const w of holyWars.records) {
-                const c = campaignById.get(w.campaignId);
-                if (c)
+                w.started = J(w.attacker, w.started);
+                if (w.ended !== null)
+                    w.ended = J(w.attacker, w.ended);
+                if (w.capturedYear !== undefined)
+                    w.capturedYear = J(w.attacker, w.capturedYear);
+                for (const entry of w.supply) {
+                    const c = campaignById.get(entry.campaignId);
+                    entry.year = c.resultTime;
                     w.started = Math.min(w.started, G.HistoryDate.time(c.startTime));
+                }
                 warStart.set(w.id, w.started);
             }
             // 编年史：跟着当事的政权（没有政权的按地点）
@@ -7575,6 +7888,38 @@
                 }
             }
         }
+        // 人口结算按实记年份，不随政权年表的月度细化提前。
+        texts.push(...peoples.written(nameAt),...peoples.chronicles(nameAt,E));
+        if (opt.magic) D.IDEAS.forEach((I,k)=>{
+            const born=D.ideaBorn[k];
+            if(!I.arcane || born>E)return;
+            for(const r of D.ideaOrigins[k]){
+                const year=D.ideaA[k*NN+r], city=bigCity(r,year), p=owner0(r,year);
+                const where=cityName(city) || (p>=0 ? nameAt(p,year) : '当地聚落');
+                texts.push({kind:'idea',arcane:'idea',year,r,k,city,p:p>=0?p:undefined,major:true,
+                    text:where+'兴起「'+I.name+'」思潮。'+I.cause+I.desc});
+            }
+            // 迁都也可能令一个国家接纳当地施行的制度，按细化后的真实都城任期记账。
+            for(const q of P){
+                if(q.rebel)continue;
+                for(let i=0;i<q.caps.length;i++){
+                    const c=q.caps[i], r=c.r, next=q.caps[i+1]?.year ?? q.died ?? E+1;
+                    const localYear=D.ideaA[k*NN+r];
+                    const year=Math.max(c.year,q.born,q.rebelUntil??q.born,localYear);
+                    if(year>=next || year>E)continue;
+                    (q.ideaAdopt ||= []).push([k,year]);
+                    if(year>q.born && year>born) {
+                        const sourceRegion=year===localYear?I.via[r]:0;
+                        const source=sourceRegion && cityName(bigCity(sourceRegion,year));
+                        const spread=sourceRegion ? '从'+(source||'邻区')+'引入' : year===c.year?'迁都后接纳':'接纳';
+                        texts.push({kind:'adopt',arcane:'idea',year,r,k,p:q.id,major:q.peakN>=NAMEBIG,
+                            ...(sourceRegion && {sourceRegion,regions:[sourceRegion,r]}),
+                            text:nameAt(q.id,year)+spread+'「'+I.name+'」思潮。'+I.desc});
+                    }
+                    break;
+                }
+            }
+        });
         // ---------- 地名按当时的统治文化正向命名，同库易主保留原名 ----------
         {
             const rndM = mulberry32((h.seed | 0) + 7373), cityUsed = new Set(), provUsed = new Set();
@@ -7688,7 +8033,7 @@
         const polities = P.map(q => {
             const previous = sameRealm(q);
             const colorParent = q.restoreOf ?? (previous && previous.short === q.short ? previous.id : -1);
-            const archive = { colorParent, short: q.short, bare: q.bare && q.bare !== q.short ? q.bare : undefined, names: q.names, rulingCulture: q.rulingCulture, titles: q.titles, titlesLog: q.titlesLog, type: q.type, nomad: !!q.nomad, civ: q.civ, theoRel: q.theoRel, born: q.born, died: q.died, parents: q.parents, children: q.children,
+            const archive = { community:peoples.history(q.id), mageReigns:peoples.mageReigns(q.id), colorParent, short: q.short, bare: q.bare && q.bare !== q.short ? q.bare : undefined, names: q.names, rulingCulture: q.rulingCulture, titles: q.titles, titlesLog: q.titlesLog, type: q.type, nomad: !!q.nomad, civ: q.civ, theoRel: q.theoRel, born: q.born, died: q.died, parents: q.parents, children: q.children,
                 caps: q.caps.map(c => [c.year, c.city, c.r]), vas: q.vas.slice(), peakN: q.peakN, peakYear: q.peakYear, heirOf: q.heirOf, ext: q.ext, restoreOf: q.restoreOf === undefined ? -1 : q.restoreOf, restoreYear: q.restoreYear, restoreRegions: q.restoreRegions || [], restoreOrigin: q.rtype === 'loyalist' && q.restoreOf !== undefined ? q.memoryRegion : -1, coreAtDeath: q.coreAtDeath || [], loose: q.loose || null, looseUntil: q.looseUntil === undefined ? null : q.looseUntil, pops: q.pops || [] };
             return archive;
         });
@@ -7811,9 +8156,9 @@
             provIdx[X.id] = nowProvinces.length;
             nowProvinces.push({ pv: X.id, name: X.name, country: own >= 0 ? countryOfP[own] : -1, seatRegion: seatR, seat: settleIdx(seatCity(seatR, E)) });
         }
-        const religionsOut = RELS.map((F0, f) => ({ name: F0.name, lib: F0.lib, libLabel: F0.libLabel, type: F0.type, spread: F0.spread, color: F0.color, symbol: F0.symbol, relic: F0.relic, holy: F0.holy, holyList: F0.holyList, clergy: F0.clergy, branches: F0.branches, heresies: F0.heresies, traits: F0.traits, doctrines: F0.doctrines, pontiffs: F0.pontiffs, kind: F0.kind || (F0.parent >= 0 ? 'branch' : 'root'), root: F0.root, diff: F0.diff, extinct: F0.extinct, overtook: F0.overtook, founded: G.HistoryDate.ceil(F0.founded), origin: F0.origin, parent: F0.parent }));
+        const religionsOut = RELS.map((F0, f) => ({ ...(F0.creation != null && { creation: F0.creation }), name: F0.name, lib: F0.lib, libLabel: F0.libLabel, type: F0.type, spread: F0.spread, color: F0.color, symbol: F0.symbol, relic: F0.relic, holy: F0.holy, holyList: F0.holyList, clergy: F0.clergy, branches: F0.branches, heresies: F0.heresies, traits: F0.traits, doctrines: F0.doctrines, pontiffs: F0.pontiffs, kind: F0.kind || (F0.parent >= 0 ? 'branch' : 'root'), root: F0.root, diff: F0.diff, extinct: F0.extinct, overtook: F0.overtook, founded: G.HistoryDate.ceil(F0.founded), origin: F0.origin, parent: F0.parent }));
         const end = { cityPopulation: terminalCityPopulation, religions: religionsOut, owner: Int32Array.from(owner), prov: Int32Array.from(prov), adminDays, adminBudget: administration.budget, cult: Int32Array.from(cult), rel: Int32Array.from(rel), countryOfP, provIdx, countries: nowCountries, provinces: nowProvinces };
-        const finalFood = G.HumanEconomy.allocate({ R, human, species, popTotal: h.popTotal, stage: sg, potentialAt: carryOf, effectsAt: groupEffects }), guards = new Float64Array(nR + 1);
+        const finalFood = G.HumanEconomy.allocate({ R, human, species, popTotal: h.popTotal, stage: sg, potentialAt: carryOf, effectsAt: groupEffects, routesAtSea, year:E }), guards = new Float64Array(nR + 1);
         const finalPopulation = new Float64Array(nR + 1);
         for (let r = 1; r <= nR; r++)
             finalPopulation[r] = human.total(r);
@@ -7828,45 +8173,49 @@
         const economy = { foodDemand: finalFood.foodDemand, foodProduction: finalFood.foodProduction, foodImport: finalFood.foodImport, foodExport: finalFood.foodExport, foodExportLoss: finalFood.foodExportLoss, foodAvailable: finalFood.foodAvailable, foodAfterFort, militaryExtra: finalFood.militaryExtra, militaryLaborLoss: finalFood.militaryLaborLoss, unitCost: finalFood.unitCost, guards, summary: finalFood.summary, guardModel: '道路边界要塞按区域图绕行和本区当期粮食余量维持驻守，不模拟精确山口。' };
         // 编年史只记战争的结局：同一对交战方前后相隔不过五年的连续战役合为一场战争，一条记下谁与谁、几年、几战、得失何地；
         // 集结、行军、接敌、战术与伤亡这些过程留在战事簿（军事面板）里，不进大事记
-        const campaignEvents = [];
+        const campaignEvents = [], ownership = { off, year: chgY, owner: chgO };
         {
             const EP = new Map(), episodes = [], GAP = 5;
-            const camps = military.output().campaigns.filter(c => Number.isFinite(c.resultTime) && c.timeline && c.timeline.length && c.timeline[0].phase !== 'aborted').sort((a, b) => a.resultTime - b.resultTime);
+            const camps = military.output().campaigns.filter(c => c.battle).sort((a, b) => a.resultTime - b.resultTime);
             for (const c of camps) {
+                // 同月还可能分封、改朝或转交第三国。战场胜负不变，战事簿按月末实控方记载。
+                if (c.status === 'won') {
+                    const settled = G.HistoryQuery.logAt(ownership, c.target, c.resultTime, 'owner');
+                    if (settled !== c.control.to)
+                        military.setControl(c, settled, 'transfer');
+                }
                 const a = c.attacker, d = c.defender, key = d < 0 ? 'L' + a : (a < d ? a + ':' + d : d + ':' + a);
                 let ep = EP.get(key);
                 if (!ep || c.startTime - ep.end > GAP) {
-                    ep = { a, d, start: c.startTime, end: c.resultTime, n: 0, gains: new Map(), held: 0, first: c.id, r: c.target, allies: new Set(), sub: null };
+                    ep = { a, d, start: c.startTime, end: c.resultTime, n: 0, conquests: new Map(), winsA: 0, first: c.id, r: c.target, allies: new Set(), sub: false };
                     EP.set(key, ep);
                     episodes.push(ep);
                 }
                 ep.n++;
+                if (c.startTime < ep.start) {
+                    ep.start = c.startTime;
+                    ep.first = c.id;
+                }
                 ep.end = Math.max(ep.end, c.resultTime);
+                if (c.battle.winner === ep.a)
+                    ep.winsA++;
                 if (c.naval) {
                     ep.sea = true;
                     if (c.naval.fought)
                         ep.navalN = (ep.navalN || 0) + 1;
                 }
-                if (c.status === 'won' && c.control) {
+                if (c.status === 'won') {
                     if (c.control.kind === 'tributary' || c.control.kind === 'vassal')
-                        ep.sub = { p: a, q: d, kind: c.control.kind };
-                    else if (c.control.to === a) {
-                        let L = ep.gains.get(a);
-                        if (!L)
-                            ep.gains.set(a, L = []);
-                        if (!L.includes(c.target))
-                            L.push(c.target);
-                        ep.r = c.target;
-                    }
+                        ep.sub = true;
+                    else if (c.control.to === a && !ep.conquests.has(c.target))
+                        ep.conquests.set(c.target, d);
                 }
-                else
-                    ep.held++;
                 if (c.allies)
                     for (const side of ['attacker', 'defender'])
                         for (const x of c.allies[side] || [])
                             ep.allies.add(x.p);
             }
-            const placeIn = (r, y) => { const ci = bigCity(r, Math.floor(y)); return ci >= 0 ? cityName(ci) : ''; };
+            const placeIn = (r, y) => { const ci = bigCity(r, y); return ci >= 0 ? cityName(ci) : ''; };
             const CN = n => n <= 10 ? '〇一二三四五六七八九十'[n] : String(n);
             const places = (regs, y) => {
                 const named = [...new Set(regs.map(r => placeIn(r, y)).filter(Boolean))];
@@ -7877,7 +8226,17 @@
             const nm = (p, t) => nameAt(p, Math.max(P[p].born, Math.min(P[p].died === null ? E : P[p].died, t)));
             const yr = t => Math.floor(t);
             for (const ep of episodes) {
-                const t = ep.end, gA = ep.gains.get(ep.a) || [], gD = ep.d >= 0 ? (ep.gains.get(ep.d) || []) : [], gain = gA.length + gD.length;
+                // 按战争结束时实际保有的土地记功。同一地反复易手、收复原地或转交第三国都不重复计入。
+                const t = ep.end, gA = [], gD = [];
+                for (const [r, from] of ep.conquests) {
+                    const to = G.HistoryQuery.logAt(ownership, r, t, 'owner');
+                    if (to === ep.a && from === ep.d)
+                        gA.push(r);
+                    else if (ep.d >= 0 && to === ep.d && from === ep.a)
+                        gD.push(r);
+                }
+                const gain = gA.length + gD.length;
+                ep.r = (gD.length > gA.length ? gD : gA)[0] ?? ep.r;
                 const range = yr(ep.start) < yr(ep.end) ? `（${yr(ep.start)}—${yr(ep.end)} 年）` : '';
                 let text, brief, major = false;
                 if (ep.d < 0) { // 向无主的部族之地用兵：零星拓地不记，成片收服才记一笔
@@ -7888,7 +8247,7 @@
                     brief = `${A}拓地${CN(gA.length)}处`;
                 }
                 else {
-                    const namedGain = [...(ep.gains.values())].some(L => L.some(r => placeIn(r, t)));
+                    const namedGain = gain === 1 && placeIn(ep.r, t);
                     if (!ep.sub && !(gain >= 2 || (gain === 1 && (namedGain || big(ep.a) || big(ep.d))) || (!gain && ep.n >= 4)))
                         continue; // 零星的边境摩擦、一两场无果的冲突不入大事记
                     const [W, Lz, gw, gl] = gD.length > gA.length ? [ep.d, ep.a, gD, gA] : [ep.a, ep.d, gA, gD], Wn = nm(W, t), Ln = nm(Lz, t);
@@ -7898,25 +8257,26 @@
                     const seaT = ep.navalN ? `（其中海战${CN(ep.navalN)}场）` : '', crossT = ep.sea ? '隔海' : '';
                     if (gain) {
                         text = `${Wn}与${Ln}${crossT}交兵${range}，${fights(ep.n)}${seaT}，${Wn}取${places(gw, t)}${gl.length ? `，${Ln}亦得${places(gl, t)}` : ''}${alT}`;
-                        brief = `${Wn}自${Ln}手中取得${CN(gw.length)}地`;
+                        brief = gl.length ? `${Wn}取${CN(gw.length)}地，${Ln}得${CN(gl.length)}地` : `${Wn}自${Ln}手中取得${CN(gw.length)}地`;
                         major = gw.length >= 4 || (gw.length >= 2 && (big(W) || big(Lz)));
                     }
                     else {
                         const A = nm(ep.a, t), B = nm(ep.d, t);
-                        text = `${A}与${B}${crossT}交兵${range}，${fights(ep.n)}${seaT}，互有胜负，疆界未改${alT}`;
-                        brief = `${A}与${B}交兵无果`;
+                        const outcome = ep.winsA === 0 ? B + '连战皆捷' : ep.winsA === ep.n ? A + '连战皆捷' : '双方互有胜负';
+                        text = `${A}与${B}${crossT}交兵${range}，${fights(ep.n)}${seaT}，${outcome}，双方均未拓地${alT}`;
+                        brief = `${A}与${B}交兵，双方均未拓地`;
                     }
                 }
-                const win = ep.d < 0 ? ep.a : gD.length > gA.length ? ep.d : gain ? ep.a : -1;
-                campaignEvents.push({ year: G.HistoryDate.time(t), kind: 'campaign', campaign: ep.first, p: ep.a, q: ep.d, r: ep.r, n: ep.n, gain, w: win, wn: Math.max(gA.length, gD.length), text, brief, major });
+                const win = gD.length === gA.length ? -1 : gD.length > gA.length ? ep.d : ep.a;
+                campaignEvents.push({ year: G.HistoryDate.time(t), kind: 'campaign', campaign: ep.first, p: ep.a, q: ep.d, r: ep.r, n: ep.n, gain, w: win, wn: win < 0 ? 0 : Math.max(gA.length, gD.length), text, brief, major });
             }
         }
-        return { end, military: military.output(), forts: fortManager.forts, holyWars: holyWars.records, human: { species, snapshots: humanSnapshots, exchange: humanExchange, migration: humanMigration, economy, ledger: { initial: initialPopulation, births, deaths, migrated }, stats: { snapshotBytes, peakSampledGroups: peakGroups, ms: humanMs }, model: '区块人口以采集时代承载之限的八成为初值；按十年一轮计算出生、死亡、迁徙与相邻陆路粮食，承载之限随发展阶段与治理抬高；战乱、破城、饥荒、瘟疫、民变直接从账上减员。区块总人口逐十年记账，族群构成每百年采样。粮食是当轮估算，不含库存和海贸。', shocks: (() => { const n = shockLog.length / 4, year = new Int32Array(n), region = new Int32Array(n), cause = new Uint8Array(n), dead = new Float64Array(n); for (let i = 0; i < n; i++) {
+        return { end, worksRaw: worksSim ? worksSim.exportRaw() : [], military: military.output(), forts: fortManager.forts, holyWars: holyWars.records, human: { peoples:peoples.archive, species, snapshots: humanSnapshots, exchange: humanExchange, migration: humanMigration, economy, ledger: { initial: initialPopulation, births, deaths, migrated }, stats: { snapshotBytes, peakSampledGroups: peakGroups, ms: humanMs }, model: '区块人口以采集时代承载之限的八成为初值；按十年一轮计算出生、死亡、迁徙与相邻陆路粮食，承载之限随发展阶段与治理抬高；战乱、破城、饥荒、瘟疫、民变、迫害和魔灾直接从账上减员。区块总人口逐十年记账，族群构成每百年采样，魔灾撤离、重开时加记。粮食是当轮估算，不含库存和海贸。', shocks: (() => { const n = shockLog.length / 4, year = new Int32Array(n), region = new Int32Array(n), cause = new Uint8Array(n), dead = new Float64Array(n); for (let i = 0; i < n; i++) {
                     year[i] = shockLog[4 * i];
                     region[i] = shockLog[4 * i + 1];
                     cause[i] = shockLog[4 * i + 2];
                     dead[i] = shockLog[4 * i + 3];
-                } return { causes: SHOCK, year, region, cause, dead }; })() }, unrest: { years: uYears, data: uData }, provinces, provLog: csr(pvLog), cultLog: csr(cLog), relLog: csr(rLog), polities, alliances: alliances.map(A => ({ id: A.id, from: A.from, to: A.to, against: A.against, founders: A.founders, members: [...new Set(A.roster.map(x => x[0]).concat([...A.members]))], roster: A.roster.concat([...A.members].map(m => [m, A.joined.get(m), null])) })), own: { off, year: chgY, owner: chgO }, colonialAge, events: texts, campaignEvents, EMPN, T0, stats: { imperial: impLog, pcap: Math.round(PCAP), popSplits: PV.filter(X => X.why === 'pop').length, maxPP: Math.round(maxPP), polities: P.length, alive: aliveNow.length, changes: chgY.length } };
+                } return { causes: SHOCK, year, region, cause, dead }; })() }, unrest: { years: uYears, data: uData }, provinces, provLog: csr(pvLog), cultLog: csr(cLog), relLog: csr(rLog), polities, alliances: alliances.map(A => ({ id: A.id, from: A.from, to: A.to, against: A.against, founders: A.founders, members: [...new Set(A.roster.map(x => x[0]))], roster: A.roster })), own: { off, year: chgY, owner: chgO }, colonialAge, events: texts, campaignEvents, EMPN, T0, stats: { imperial: impLog, pcap: Math.round(PCAP), popSplits: PV.filter(X => X.why === 'pop').length, maxPP: Math.round(maxPP), polities: P.length, alive: aliveNow.length, changes: chgY.length } };
     }
     G.HistoryPolity = { run, historicalCores, theocracyProbability, attemptTheocracy, linkRestoration, splitStateName, rulingCultureAt, cultureRollbackLimit, datedName, drawRulingName, advancePlaceName, inheritedStateName, buildDynastyHouses, buildDynastyRulers, alignCultureYear };
 })(typeof self !== 'undefined' ? self : this);

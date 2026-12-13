@@ -1,12 +1,12 @@
-/* 城市：点地图上的城市，打开新版城市生成器（src/town，TownView + town-worker）。
- * 世界 Worker 只读输出 town-input-v1（core/city-input.js）；关塞也用同一个生成器（fortInput：按驻军生成堡垒或关城）。 */
+/* 地表地点由主地图定位。历史、关塞和地下层等专用视图在这里组织资料和布局。 */
 (function (G) {
     'use strict';
     const $ = id => document.getElementById(id);
     const TIER = { metropolis: '大都会', city: '城市', town: '城镇', site: '聚落' };
     const TYPE = { port: '海港', 'island-port': '岛港', 'lake-port': '湖港', 'river-city': '河港', oasis: '绿洲', market: '集镇' };
     const ERA = { preindustrial: '前工业时代', industrial: '早期工业时代', tribal: '部落时代', ancient: '古典时代', medieval: '中世纪', 'early-modern': '近代早期', contemporary: '当代' };
-    let app = null, current = null, currentFort = null, currentLocation = null, pendingToken = 0;
+    const WONDER_STATE = { whole: '完好传世', hurt: '历劫残损', convert: '改作他用', unfinished: '中途未竟', ruin: '沧桑废墟', lost: '传说旧址', build: '兴建之中' };
+    let app = null, current = null, currentFort = null, currentWonder = null, currentWork = null, currentNatural = null, currentLocation = null, pendingToken = 0;
     // 本文化库的组合词根与街道名（关塞布局页使用）
     function ownNaming(lib) {
         const CE = window.CultureExt, nlib = { id: lib.id, n: lib.n || { cities: lib.cities, rivers: lib.rivers, lakes: lib.lakes, mountains: lib.mountains, regions: lib.regions } };
@@ -159,13 +159,95 @@
         app.map.draw();
         frame.contentWindow.postMessage({ type: 'planet-city', payload, label: subtitle }, targetOrigin());
     }
-    function open(idx) {
-        const d = app.data, c = d && d.cities[idx];
-        if (!c)
-            return;
+    function openDeep(layerKind,index) {
+        const layer=G.DeepMap.layer;
+        if(!layer || layer.kind!==layerKind) return;
+        const c=layer.cities[index];
+        if(!c)return;
+        const cave=layerKind==='cave', state=layer.countries[c.country-1], q=c.y*layer.W+c.x;
         G.Person?.hide();
         G.MilitaryMap?.hide();
+        G.PoiUI?.closeCard?.();
+        close();
+        const token=++pendingToken, key='deep:'+layerKind+':'+index;
+        currentLocation={deepLayer:layerKind};
+        const fmt=v=>Math.round(v).toLocaleString('zh-CN');
+        const facts=[['人口',fmtPop(c.pop)],['国家',state.name],['城型',c.type],
+            ['地形',layer.legend[layer.terrain[q]].name],[cave?'岩床标高':'海深',fmt(cave?layer.height[q]:-layer.height[q])+' 米'],
+            ['建城','第 '+c.year+' 年'],['本地产粮',fmt(c.food)+' 人年'],['口粮需求',fmt(c.need)+' 人年'],
+            ['运入',fmt(c.imports)+' 人年'],['运出',fmt(c.exports)+' 人年']];
+        facts.splice(6,0,['主要食源',c.source],['居住容量',fmt(c.capacity)+' 人']);
+        if(!cave)facts.splice(5,0,c.aquatic?['居民','水生族群']:['耐压穹顶',fmt(c.domes)+' 座']);
+        const civ=layer.cultures[c.civ];
+        facts.push(['建城文明',civ.name],['所属种族',layer.species[c.founder].label],['文化库',civ.library]);
+        const eyebrowParts=[cave?'地下文明':'海底文明',c.type,c.capital?'首都':'',state.name].filter(Boolean);
+        document.body.classList.add('city-open');
+        G.TownView.open({host:app,idx:-1,t0:performance.now(),nameId:key,store:townStore('town:'+key),tagKey:key,
+            inputType:'deepCityInput',inputArgs:{layerKind,idx:index},eyebrowParts,eyebrow:eyebrowParts.join(' · '),
+            title:c.name,facts,population:c.pop,onClose:()=>{if(token===pendingToken)close();},
+            onLocate:()=>{close(); if(G.DeepMap.kind===layerKind)G.DeepMap.locate(index);}});
+    }
+    // 地表实景和专用测绘窗口读取同一份现世资料。主地图外仍由所在视图处理。
+    function cityProfile(d,idx) {
+        const c=d.cities[idx];
+        const k = c.country >= 0 ? d.countries[c.country] : null, pv = c.prov >= 0 ? d.provinces[c.prov] : null, role = c.capital !== undefined ? '首都' : c.seat !== undefined ? '省会' : TIER[c.tier] || '城镇';
+        const wc = (d.wonders || []).find(w => w && w.base === 'city' && w.city === idx);
+        const nm = (arr, i) => (i >= 0 && arr && arr[i] ? arr[i].name : '—');
+        const facts = [['人口', fmtPop(c.pop)], ['等级', TIER[c.tier] || ''], ['国家', k ? k.name : '无国家统治'], ['省份', pv ? pv.name : '—'], ['文明', nm(d.cultures, c.civ)], ['语言', nm(d.languages, c.lang)], ['宗教', nm(d.religions, c.rel)], ['时代', d.stats.endYear ? G.Config.ageLabel(d.stats.endYear) : ERA[d.stats.era] || d.stats.eraLabel || '']];
+        if(c.speciesMix?.length) {
+            const mix=c.speciesMix.map(([s,n])=>d.species[s].label+' '+n.toLocaleString('zh-CN')+' 人');
+            facts.splice(2,0,['居民种族',mix.join('、')]);
+        }
+        const oldCapital = d.heritage?.find(o => o.kind === 'capital' && o.city === idx);
+        const eyebrowParts = [wc ? (wc.nick || '奇观城') : '', oldCapital ? '古都' : '', role, TYPE[c.type] || '', k ? k.name : '无国家统治'].filter(Boolean);
+        if (c.magicCity && eyebrowParts[0] !== c.magicCity.kind) eyebrowParts.unshift(c.magicCity.kind);
+        if (c.refuge) eyebrowParts.unshift(({monastery:'白昼隐修城',geothermal:'地热谷城',dome:'冰穹城'})[c.refuge.kind]);
+        if (c.treeCity) eyebrowParts.unshift('树中城');
+        if (c.ancientPort) {
+            const title = c.ancientPort === 'root' ? '世界树根港' : '神陨海峡港';
+            eyebrowParts.unshift(title);
+            facts.splice(2,0,['港址', title]);
+        }
+        if (c.magicCity?.legendary) eyebrowParts.unshift("传说方位");
+        return {facts,eyebrowParts};
+    }
+    function wonderProfile(w) {
+        const stLabel = (G.PoiUI && G.PoiUI.STATE_LABEL && G.PoiUI.STATE_LABEL[w.now]) || WONDER_STATE[w.now] || w.now || '存世';
+        const fmtY = y => G.HistoryDate ? G.HistoryDate.shortLabel(y) : String(y);
+        const span = `${fmtY(w.start)} — ${w.done != null ? fmtY(w.done) : '未竟'}`;
+        const eyebrowParts = ['奇观', w.form || w.nick || '', stLabel].filter(Boolean);
+        const facts = [
+            ['形制', w.form || w.nick || '奇观'],
+            ['状态', stLabel],
+            ['营造国', (w.builder && w.builder.country) || '古国'],
+            ['营造年代', span],
+            ['尺幅', w.size && (w.size.w || w.size.h) ? `${w.size.w}×${w.size.d} 米 · 高 ${w.size.h} 米` : '—'],
+            ['声望', `${w.prestige || 70} / 100`]
+        ];
+        return {facts,eyebrowParts};
+    }
+    function inspect(target,year=Infinity) {
+        if (Number.isFinite(year) || !app.map.detail.supported || G.TownView.isOpen) return false;
+        G.Person?.hide();
+        G.MilitaryMap?.hide();
+        G.PoiUI.closeCard();
+        return app.map.detail.inspect(target);
+    }
+    function open(idx, extraOpts) {
+        const d = app.data, c = d && d.cities[idx];
+        if (!c) return;
+        if (extraOpts?.wonder) {
+            if (inspect({kind:'wonder',id:extraOpts.wonder.id},extraOpts.year)) return;
+        } else if (!extraOpts?.focus && inspect({kind:'city',id:idx},extraOpts?.year)) return;
+        G.Person?.hide();
+        G.MilitaryMap?.hide();
+        G.PoiUI?.closeCard?.();
         if (c.pop === 0) {
+            // 若是从奇观入口进入零人古城，改走独立奇观圣域实景，不退化为无人聚落小卡
+            if (extraOpts && extraOpts.wonder) {
+                openWonderSite(extraOpts.wonder, Infinity);
+                return;
+            }
             close();
             openEmptySite(idx);
             return;
@@ -174,21 +256,184 @@
         ++pendingToken;
         current = idx;
         currentFort = null;
+        currentWonder = null;
+        currentWork = null;
+        currentNatural = null;
         currentLocation = { column: c.x, row: c.y };
         if ($('cityGenBox'))
             $('cityGenBox').hidden = true;
         if ($('cityCard'))
             $('cityCard').hidden = true;
-        const k = c.country >= 0 ? d.countries[c.country] : null, pv = c.prov >= 0 ? d.provinces[c.prov] : null, role = c.capital !== undefined ? '首都' : c.seat !== undefined ? '省会' : TIER[c.tier] || '城镇';
-        const nm = (arr, i) => (i >= 0 && arr && arr[i] ? arr[i].name : '—');
-        const facts = [['人口', fmtPop(c.pop)], ['等级', TIER[c.tier] || ''], ['国家', k ? k.name : '无国家统治'], ['省份', pv ? pv.name : '—'], ['文明', nm(d.cultures, c.civ)], ['语言', nm(d.languages, c.lang)], ['宗教', nm(d.religions, c.rel)], ['时代', ERA[d.stats.era] || d.stats.eraLabel || '']];
+        const {facts,eyebrowParts} = cityProfile(d,idx);
+        // 奇观城本身保持全城总览，仅城内单体奇观聚焦到对应建筑位置
+        const focusId = extraOpts && extraOpts.focus && !(extraOpts.wonder && extraOpts.wonder.base === 'city') ? extraOpts.focus : null;
         document.body.classList.add('city-open');
-        G.TownView.open({ host: app, idx, t0, eyebrow: [role, TYPE[c.type] || '', k ? k.name : '无国家统治'].filter(Boolean).join(' · '), eyebrowParts: [role, TYPE[c.type] || '', k ? k.name : '无国家统治'], riverPort: c.type === 'river-city' ? TYPE[c.type] : '', title: c.name, facts, population: c.pop,
+        G.TownView.open({ host: app, idx, t0, eyebrow: eyebrowParts.join(' · '), eyebrowParts, riverPort: c.type === 'river-city' ? TYPE[c.type] : '', title: c.name, facts, population: c.pop,
+            focus: focusId, wonderView: !!extraOpts?.wonder,
             store: townStore('town:c:' + idx), tagKey: 'c:' + idx, extra: () => townMix(c),
             onClose: () => { if (current === idx)
                 close(); }, onLocate: () => app.map.flyTo(c.x, c.y, 10),
             onRoute: slot => { close(); if (app.routeFromCity)
                 app.routeFromCity(idx, slot); } });
+        app.map.draw();
+    }
+    // 独立奇观实景入口（城外奇观、遗迹/要塞独立奇观、已荒废奇观城）
+    function openWonderSite(w, year = Infinity) {
+        if (!w) return;
+        G.Person?.hide();
+        G.MilitaryMap?.hide();
+        G.PoiUI?.closeCard?.();
+        ++pendingToken;
+        current = null;
+        currentFort = null;
+        currentWonder = w.id;
+        currentWork = null;
+        currentNatural = null;
+        currentLocation = { column: w.x, row: w.y };
+        if (G.TownView && G.TownView.isOpen) G.TownView.close();
+        if ($('cityGenBox')) $('cityGenBox').hidden = true;
+        if ($('cityCard')) $('cityCard').hidden = true;
+        const {facts,eyebrowParts} = wonderProfile(w);
+        const dispTitle = app.nameOf('wonder:' + w.id,w.name);
+        document.body.classList.add('city-open');
+        G.TownView.open({
+            host: app, idx: -1, t0: performance.now(),
+            nameId: 'wonder:' + w.id,
+            store: townStore('town:w:' + w.id),
+            tagKey: 'w:' + w.id,
+            inputType: 'wonderInput',
+            inputArgs: Number.isFinite(year) ? { wonderId: w.id, year } : { wonderId: w.id },
+            focus: 'wonder:' + w.id,
+            eyebrow: eyebrowParts.join(' · '),
+            eyebrowParts,
+            title: dispTitle,
+            facts,
+            onClose: () => { if (currentWonder === w.id) close(); },
+            onLocate: () => app.map.flyTo(w.x, w.y, 10)
+        });
+        app.map.draw();
+    }
+    function openWonder(w, year = Infinity) {
+        if (!w || inspect({kind:'wonder',id:w.id},year)) return;
+        const d = app.data;
+        if (w.proto !== "fort-sea" && w.city >= 0 && d && d.cities && d.cities[w.city] && d.cities[w.city].pop > 0 && (!w.host || w.host.kind !== 'wild')) {
+            open(w.city, { focus: w.base === 'city' ? null : 'wonder:' + w.id, wonder: w, year });
+            return;
+        }
+        openWonderSite(w, year);
+    }
+    // 重大工程微观测绘实景入口（全部 22 种重大工程均可打开）
+    function openWorkSite(work, segIndex = 0, year = Infinity) {
+        if (!work || inspect({kind:'work',id:work.id,segIndex},year)) return;
+        if (work.proto === 'work-railway') {
+            const leg = work.segs[segIndex] || work.segs[0];
+            const idx = leg?.cities.find(i => app.data.cities[i]?.pop > 0);
+            if (idx != null) open(idx, { focus:'station' });
+            return;
+        }
+        G.Person?.hide();
+        G.MilitaryMap?.hide();
+        G.PoiUI?.closeCard?.();
+        ++pendingToken;
+        current = null;
+        currentFort = null;
+        currentWonder = null;
+        currentWork = work.id;
+        currentNatural = null;
+        const segs = Array.isArray(work.segs) ? work.segs : [];
+        const safeIdx = segs.length ? Math.max(0, Math.min(segs.length - 1, segIndex | 0)) : 0;
+        const seg = segs[safeIdx] || null;
+        const fx = (seg && Number.isFinite(seg.x)) ? seg.x : work.x;
+        const fy = (seg && Number.isFinite(seg.y)) ? seg.y : work.y;
+        currentLocation = { column: fx, row: fy };
+        if (G.TownView && G.TownView.isOpen) G.TownView.close();
+        if ($('cityGenBox')) $('cityGenBox').hidden = true;
+        if ($('cityCard')) $('cityCard').hidden = true;
+        const DW = G.DataWorks || { CATS: {}, BY_ID: {} };
+        const cat = DW.CATS[work.cat] || { name: '工程' };
+        const proto = DW.BY_ID[work.proto] || { name: work.proto };
+        const stLabel = (G.PoiUI && G.PoiUI.STATE_LABEL && G.PoiUI.STATE_LABEL[(seg && seg.now) || work.now]) || work.now || '通畅使用';
+        const dispTitle = app.nameOf ? app.nameOf('work:' + work.id, work.name) : work.name;
+        const eyebrowParts = ['重大工程', cat.name, proto.name, stLabel].filter(Boolean);
+        const facts = [
+            ['类别', `${cat.name} · ${proto.name}`],
+            ['状态', stLabel],
+            ['主修国', (seg && seg.builder && seg.builder.country) || '历代王朝'],
+            ['始修年代', seg && seg.start != null && G.HistoryDate ? G.HistoryDate.shortLabel(seg.start) : '—']
+        ];
+        if (work.geom === 'line' && work.lenKm) facts.push(['总长度', `${work.lenKm.toLocaleString('zh-CN')} km`]);
+        if (work.areaKm2) facts.push(['影响范围', `${work.areaKm2.toLocaleString('zh-CN')} km²`]);
+        document.body.classList.add('city-open');
+        G.TownView.open({
+            host: app, idx: -1, t0: performance.now(),
+            nameId: 'work:' + work.id,
+            store: townStore(`town:wk:${work.id}:s${safeIdx}`),
+            tagKey: `wk:${work.id}:s${safeIdx}`,
+            inputType: 'workInput',
+            inputArgs: Number.isFinite(year) ? { workId: work.id, segIndex: safeIdx, year } : { workId: work.id, segIndex: safeIdx },
+            focus: 'work:' + work.id,
+            eyebrow: eyebrowParts.join(' · '),
+            eyebrowParts,
+            title: dispTitle,
+            facts,
+            onClose: () => { if (currentWork === work.id) close(); },
+            onLocate: () => app.map.flyTo(fx, fy, work.geom === 'line' ? 6.5 : 9.5)
+        });
+        app.map.draw();
+    }
+    // 世界地图内连续放大，独立场景入口保留本身的编辑和测绘功能。
+    function openNaturalSite(nat) {
+        if (!nat) return;
+        const DN0 = G.DataNaturals || { BY_ID: {} };
+        const proto0 = DN0.BY_ID[nat.proto];
+        if (inspect({kind:'natural',id:nat.id})) return;
+        if (!proto0?.hasSiteView) {
+            if (G.PoiUI && G.PoiUI.openNatural) G.PoiUI.openNatural(app, nat);
+            return;
+        }
+        G.Person?.hide();
+        G.MilitaryMap?.hide();
+        G.PoiUI?.closeCard?.();
+        ++pendingToken;
+        current = null;
+        currentFort = null;
+        currentWonder = null;
+        currentWork = null;
+        currentNatural = nat.id;
+        currentLocation = { column: nat.x, row: nat.y };
+        if (G.TownView && G.TownView.isOpen) G.TownView.close();
+        if ($('cityGenBox')) $('cityGenBox').hidden = true;
+        if ($('cityCard')) $('cityCard').hidden = true;
+        const DN = G.DataNaturals || { CATS: {}, BY_ID: {} };
+        const cat = DN.CATS[nat.cat] || { name: '自然胜景' };
+        const proto = DN.BY_ID[nat.proto] || { name: nat.proto };
+        const dispTitle = app.nameOf ? app.nameOf('natural:' + nat.id, nat.name) : nat.name;
+        const m = nat.metrics || {};
+        const protoLabel = nat.proto === 'nat-forest' && m.isIce ? '极境冰川' : (proto.name || '自然奇观');
+        const eyebrowParts = ['自然胜景', cat.name, protoLabel].filter(Boolean);
+        const facts = [
+            ['地貌分类', `${cat.name} · ${protoLabel}`],
+            ['声望', `${Math.round(nat.prestige || 80)} / 100`]
+        ];
+        if (m.elev > 0) facts.push(['测绘海拔', `${Math.round(m.elev).toLocaleString('zh-CN')} m`]);
+        if (m.drop > 0) facts.push(['落差深度', `${Math.round(m.drop).toLocaleString('zh-CN')} m`]);
+        if (m.areaKm2 > 0) facts.push(['测绘面积', `${Math.round(m.areaKm2).toLocaleString('zh-CN')} km²`]);
+        document.body.classList.add('city-open');
+        G.TownView.open({
+            host: app, idx: -1, t0: performance.now(),
+            nameId: 'natural:' + nat.id,
+            store: townStore('town:nat:' + nat.id),
+            tagKey: 'nat:' + nat.id,
+            inputType: 'naturalInput',
+            inputArgs: { naturalId: nat.id },
+            focus: 'natural:' + nat.id,
+            eyebrow: eyebrowParts.join(' · '),
+            eyebrowParts,
+            title: dispTitle,
+            facts,
+            onClose: () => { if (currentNatural === nat.id) close(); },
+            onLocate: () => app.map.flyTo(nat.x, nat.y, 9)
+        });
         app.map.draw();
     }
     function lastActiveYear(fort, year) {
@@ -211,18 +456,41 @@
         const info = app.fortInfo(fort, year), safe = x => String(x ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
         const previous = lastActiveYear(fort, year);
         const box = $('cityCard');
-        box.innerHTML = `<button class="city-x" id="cityCardX" title="关闭">×</button><p class="city-eyebrow">关塞沿革</p><h3>${safe(info.title)}</h3><dl class="city-facts">${info.rows.map(([a, b]) => fact(safe(a), safe(b))).join('')}</dl><div class="row" style="gap:6px;margin-top:8px"><button class="chip" id="cityZoom">地图定位</button>${previous !== null ? '<button class="chip" id="fortPrevious">查看撤守前布局</button>' : ''}</div>`;
+        box.innerHTML = `<button class="city-x" id="cityCardX" title="关闭">×</button><p class="city-eyebrow">关塞沿革</p><h3>${safe(info.title)}</h3><dl class="city-facts">${info.rows.map(([a, b]) => fact(safe(a), safe(b))).join('')}</dl><div class="row" style="flex-wrap:wrap;gap:6px;margin-top:8px"><button class="chip" id="cityZoom">地图定位</button><button class="chip" id="fortPresent">${Number.isFinite(year) ? "查看当年实景" : "查看现状"}</button>${previous !== null ? '<button class="chip" id="fortPrevious">查看撤守前布局</button>' : ''}</div>`;
         box.classList.add('has-vig');
         box.style.setProperty('--vig', `url("${new URL('app/ui/vig-fort.webp', location.href).href}")`);
         box.hidden = false;
         $('cityCardX').onclick = close;
         $('cityZoom').onclick = () => app.map.flyTo(fort.x, fort.y, 10);
+        $('fortPresent').onclick = () => { if (token === pendingToken)
+            openFort(fort, year, true); };
         if (previous !== null)
             $('fortPrevious').onclick = () => { if (token === pendingToken)
                 openFort(fort, previous); };
         app.map.draw();
     }
-    async function openFort(fort, year = Infinity) {
+    async function openFort(fort, year = Infinity, showGrounds = false) {
+        if (Number.isInteger(fort?.refugeIndex)) {
+            const idx = fort.refugeIndex, c = app.data.cities[idx];
+            if (!c?.pop || c.refuge?.rows?.length !== 12 || Number.isFinite(year)) return;
+            const recorded = app.data.forts?.find(f => f.x === c.x && f.y === c.y && G.FortLifecycle.at(f, Infinity)?.status === 'active');
+            if (recorded) return openFort(recorded);
+            ++pendingToken;
+            current = null;
+            currentFort = fort;
+            currentLocation = {column:c.x, row:c.y};
+            G.TownView.close();
+            const back = () => { if (currentFort === fort) open(idx); };
+            G.TownView.open({host:app, idx:-1, t0:performance.now(), nameId:'ward:' + idx,
+                store:townStore('town:ward:' + idx), tagKey:'ward:' + idx,
+                inputType:'fortInput', inputArgs:{fortId:{refugeIndex:idx}},
+                eyebrow:c.name + ' · 城内轮守', title:'霜晶守望堡',
+                facts:[['所属聚落', c.name], ['轮守', '本城居民共用越冬补给，不另计人口']],
+                onClose:back, onLocate:() => app.map.flyTo(c.x, c.y, 10)});
+            app.map.draw();
+            return;
+        }
+        if (inspect({kind:'fort',id:fort.id},year)) return;
         const state = G.FortLifecycle.at(fort, year);
         if (!state) {
             app.toast('该年份关塞尚未建成');
@@ -233,6 +501,9 @@
         const token = ++pendingToken;
         current = null;
         currentFort = fort;
+        currentWonder = null;
+        currentWork = null;
+        currentNatural = null;
         pendingIdx = null;
         currentLocation = { column: fort.x, row: fort.y };
         if (G.TownView && G.TownView.isOpen)
@@ -242,11 +513,11 @@
         if ($('cityCard'))
             $('cityCard').hidden = true;
         document.body.classList.remove('city-open');
-        if (state.status === 'inactive' || state.status === 'abandoned') {
+        if (!showGrounds && (state.status === 'inactive' || state.status === 'abandoned')) {
             fortCard(fort, year, token);
             return;
         }
-        // 驻守中（或已转为聚落）的关塞：用新的城市生成器画出堡垒、关城或聚落
+        // 按所选年份绘制驻守、撤守、废弃或已转为聚落的关塞。
         if (G.TownView) {
             const info = app.fortInfo(fort, year);
             document.body.classList.add('city-open');
@@ -289,6 +560,9 @@
         ++pendingToken;
         current = null;
         currentFort = null;
+        currentWonder = null;
+        currentWork = null;
+        currentNatural = null;
         currentLocation = null;
         pendingIdx = null;
         if ($('cityGenBox'))
@@ -302,12 +576,27 @@
     }
     function init(a) {
         app = a;
-        document.addEventListener('keydown', e => { if (e.key === 'Escape' && (current !== null || currentFort !== null) && !document.querySelector('.name-editor') && !document.body.classList.contains('ev-openTown'))
+        document.addEventListener('keydown', e => { if (e.key === 'Escape' && (current !== null || currentLocation?.deepLayer || currentFort !== null || currentWonder !== null || currentWork !== null || currentNatural !== null) && !document.querySelector('.name-editor') && !document.body.classList.contains('ev-openTown'))
             close(); });
     }
-    G.City = { init, open, openFort, close, get current() { return current; }, refresh() { if (current !== null && G.TownView && G.TownView.isOpen) {
-            const h = document.querySelector('#townBox .town-name');
-            if (h)
+    G.City = { init, inspect, cityProfile, wonderProfile, townMix, open, openDeep, openFort, openWonder, openWorkSite, openNaturalSite, close, get current() { return current; }, refresh() {
+        if (!G.TownView || !G.TownView.isOpen) return;
+        const h = document.querySelector('#townBox .town-name');
+        if (!h) return;
+        if (current !== null && app.data.cities[current]) {
+            if (h.textContent !== app.data.cities[current].name) {
                 h.textContent = app.data.cities[current].name;
-        } } };
+                G.TownView.refreshCityName();
+            }
+        } else if (currentWonder !== null) {
+            const w = (app.data.wonders || []).find(x => x.id === currentWonder);
+            if (w) h.textContent = app.nameOf ? app.nameOf('wonder:' + w.id, w.name) : w.name;
+        } else if (currentWork !== null) {
+            const wk = (app.data.works || []).find(x => x.id === currentWork);
+            if (wk) h.textContent = app.nameOf ? app.nameOf('work:' + wk.id, wk.name) : wk.name;
+        } else if (currentNatural !== null) {
+            const nat = (app.data.naturals || []).find(x => x.id === currentNatural);
+            if (nat) h.textContent = app.nameOf ? app.nameOf('natural:' + nat.id, nat.name) : nat.name;
+        }
+    } };
 })(window);

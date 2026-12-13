@@ -42,9 +42,10 @@ function civicPavingGrout(ctx, art, body) {
     ctx.fillStyle = pattern;
     ctx.fill(body);
 }
-function buildCivicArt(d, roofTypes) {
+function buildCivicArt(d, roofTypes, fort) {
     const grounds = new Map(), paving = new Path2D();
-    let axisArea = 0, pavingGrid;
+    const wells=[], caps=[], shutters=new Path2D();
+    let axisArea = 0, pavingGrid, mound, rampCenter;
     const layers = { 4: "pool", 5: "stone", 6: "planting", 7: "earth" };
     for (let i = 0; i < d.yardKind.length; i++) {
         const layer = d.civicSurfaces[i] ?? layers[d.yardKind[i]];
@@ -54,6 +55,16 @@ function buildCivicArt(d, roofTypes) {
         const width = Math.hypot(q[2] - q[0], q[3] - q[1]), depth = Math.hypot(q[6] - q[0], q[7] - q[1]);
         if (width < .2 || depth < .2)
             continue;
+        if (layer === "well") {
+            wells.push([...civicArtPoint(q,.5,.5), Math.min(width,depth)*.47]);
+            continue;
+        }
+        if (layer === "motte") {
+            const [x, y] = civicArtPoint(q, .5, .5);
+            mound = { x, y, r: Math.min(width, depth) / 2 };
+            continue;
+        }
+        if (layer === "ramp") rampCenter = civicArtPoint(q, .5, .5);
         let group = grounds.get(layer);
         if (!group) {
             group = { body: new Path2D(), lines: new Path2D(), inset: new Path2D() };
@@ -72,6 +83,11 @@ function buildCivicArt(d, roofTypes) {
                 pavingGrid = new DOMMatrix([ux * unit, uy * unit, -uy * unit, ux * unit, q[0], q[1]]);
             }
         }
+        if (layer === "foundation") {
+            civicArtRect(group.inset,q,.08,.08,.92,.92);
+            const n=Math.min(10,Math.ceil(width/5));
+            for(let k=1;k<n;k++) civicArtLine(group.lines,q,k/n,.08,k/n,.92);
+        }
         if (layer === "pool" || layer === "terrace" || layer === "planting") {
             const edge = layer === "pool" ? .74 : .55;
             const u = Math.min(.19, edge / width), v = Math.min(.19, edge / depth);
@@ -80,6 +96,10 @@ function buildCivicArt(d, roofTypes) {
         if (layer === "pool") {
             civicArtLine(group.lines, q, .20, .66, .41, .66);
             civicArtLine(group.lines, q, .51, .32, .82, .32);
+        }
+        else if (layer === "ramp") {
+            const beams = Math.max(3, Math.round(depth / 1.7));
+            for (let n = 1; n < beams; n++) civicArtLine(group.lines, q, .04, n/beams, .96, n/beams);
         }
         else if (layer === "steps") {
             const treads = Math.min(7, Math.max(2, Math.round(depth / .78)));
@@ -109,6 +129,15 @@ function buildCivicArt(d, roofTypes) {
         civicArtRect(path, q, u, v, 1 - u, 1 - v);
         if (d.partRoof[i] === roofTypes.tower) {
             civicArtRect(path, q, .24, .24, .76, .76);
+            if (fort) caps.push(q);
+        } else if(fort && Math.max(width,depth)>6) {
+            const along=width>=depth, count=Math.max(1,Math.floor(Math.max(width,depth)/5));
+            const h=.54/Math.max(width,depth);
+            for(let k=0;k<count;k++) {
+                const s=(k+.5)/count;
+                if(along)civicArtRect(shutters,q,s-h,.79,s+h,.94);
+                else civicArtRect(shutters,q,.79,s-h,.94,s+h);
+            }
         }
     }
     let streetMouths;
@@ -116,16 +145,17 @@ function buildCivicArt(d, roofTypes) {
         streetMouths = new Path2D();
         for (const i of d.civicStreetLinks) civicPavingOutline(streetMouths, d.yards.subarray(i * 8, i * 8 + 8));
     }
-    return { grounds, paving, pavingGrid, streetMouths, eaves, prominent };
+    if (mound && rampCenter) mound.gate = Math.atan2(rampCenter[1] - mound.y, rampCenter[0] - mound.x);
+    return { grounds, paving, pavingGrid, streetMouths, eaves, prominent, mound, wells, caps, shutters };
 }
 function paintCivicGround(ctx, art, scale, culture, bare) {
     const court = culture === "mideast" ? "#d9c6a0" : culture === "east" ? "#cbbfa3" : "#d6c6ad";
     const walk = culture === "mideast" ? "#e7d6b1" : "#e9dec2";
     const shades = {
         earth: "#cfb78b", stone: court, planting: bare ? "#bdad86" : "#9eae75", pool: "#ac9b79",
-        walk, terrace: "#c8b99a", steps: "#e4d8bb",
+        walk, terrace: "#c8b99a", steps: "#e4d8bb", ramp: "#b59c74", bailey: "#cbbb98", track: "#d6c5a2",
     };
-    const order = ["earth", "walk", "stone", "planting", "pool", "terrace", "steps"];
+    const order = ["earth", "bailey", "walk", "stone", "planting", "pool", "terrace", "steps", "track", "ramp", "foundation"];
     const detail = scale >= .88;
     ctx.save();
     ctx.lineJoin = "round";
@@ -137,12 +167,60 @@ function paintCivicGround(ctx, art, scale, culture, bare) {
     }
     ctx.fillStyle = court;
     ctx.fill(art.paving);
+    if (art.mound) {
+        const { x, y, r } = art.mound;
+        const slope = ctx.createLinearGradient(x - .75*r, y - .65*r, x + .75*r, y + .65*r);
+        slope.addColorStop(0, "#b1af78");
+        slope.addColorStop(.53, "#a49f69");
+        slope.addColorStop(1, "#887d57");
+        ctx.fillStyle = slope;
+        ctx.beginPath();
+        ctx.arc(x, y, r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = "rgba(102,91,60,.47)";
+        ctx.lineWidth = .38;
+        ctx.stroke();
+        ctx.fillStyle = "#c4b18b";
+        ctx.beginPath();
+        ctx.arc(x, y, .71*r, 0, Math.PI * 2);
+        ctx.fill();
+        const gate = art.mound.gate ?? 0, radius = .70*r;
+        ctx.beginPath();
+        ctx.arc(x, y, radius, gate + .35, gate + Math.PI*2 - .35);
+        ctx.lineWidth = .84;
+        ctx.strokeStyle = "#70583c";
+        ctx.stroke();
+        if (detail) {
+            const posts = Math.max(14, Math.round(radius * 2.7));
+            ctx.fillStyle = "#594a36";
+            for (let i = 0; i <= posts; i++) {
+                const a = gate + .35 + i/posts * (Math.PI*2 - .70);
+                const dx = Math.cos(a), dy = Math.sin(a);
+                ctx.beginPath();
+                ctx.arc(x + radius*dx, y + radius*dy, .34, 0, Math.PI*2);
+                ctx.fill();
+                if (i % 2) {
+                    ctx.beginPath();
+                    ctx.moveTo(x + dx*r*.78, y + dy*r*.78);
+                    ctx.lineTo(x + dx*r*.92, y + dy*r*.92);
+                    ctx.lineWidth = .22;
+                    ctx.strokeStyle = "rgba(92,83,54,.52)";
+                    ctx.stroke();
+                }
+            }
+        }
+    }
     for (const layer of order) {
         const group = art.grounds.get(layer);
         if (!group)
             continue;
-        ctx.fillStyle = shades[layer];
+        ctx.fillStyle = layer === "foundation" ? "#958165" : shades[layer];
         ctx.fill(group.body);
+        if (layer==="foundation") {
+            ctx.fillStyle="#b3a383";ctx.fill(group.inset);
+            ctx.strokeStyle="#705e49";ctx.lineWidth=.36;ctx.setLineDash([1.2,.65]);
+            ctx.stroke(group.body);ctx.setLineDash([]);
+        }
         if (detail && (layer === "stone" || layer === "walk")) civicPavingGrout(ctx, art, group.body);
         if (scale >= .46 && (layer === "pool" || layer === "planting")) {
             ctx.strokeStyle = layer === "planting" ? "rgba(89,102,62,.52)" : "rgba(104,82,56,.58)";
@@ -175,6 +253,15 @@ function paintCivicGround(ctx, art, scale, culture, bare) {
             }
         }
     }
+    for(const [x,y,r] of art.wells) {
+        for(const [ratio,ink] of [[1,"#6b5944"],[.84,"#ead6ac"],[.59,"#435862"],[.43,"#618e98"]]) {
+            ctx.beginPath();ctx.arc(x,y,r*ratio,0,Math.PI*2);ctx.fillStyle=ink;ctx.fill();
+        }
+        if(scale>1.35) {
+            ctx.beginPath();ctx.moveTo(x-r*.96,y);ctx.lineTo(x+r*.96,y);
+            ctx.lineWidth=.29;ctx.strokeStyle="#6e482f";ctx.stroke();
+        }
+    }
     ctx.restore();
 }
 function paintCivicEntrance(ctx, art, scale, culture) {
@@ -182,7 +269,7 @@ function paintCivicEntrance(ctx, art, scale, culture) {
     ctx.fill(art.streetMouths);
     if (scale >= .88 && art.pavingGrid) civicPavingGrout(ctx, art, art.streetMouths);
 }
-function paintCivicRoof(ctx, art, scale, ridge, texture) {
+function paintCivicRoof(ctx, art, scale, ridge, texture, culture) {
     if (scale < .58)
         return;
     ctx.save();
@@ -203,6 +290,24 @@ function paintCivicRoof(ctx, art, scale, ridge, texture) {
         ctx.strokeStyle = "rgba(247,228,195,.42)";
         ctx.lineWidth = .3;
         ctx.stroke(ridge);
+        if (scale>1.45) {
+            ctx.fillStyle="rgba(50,38,31,.65)";ctx.fill(art.shutters);
+            ctx.strokeStyle="rgba(243,224,183,.65)";ctx.lineWidth=.16;ctx.stroke(art.shutters);
+        }
+    }
+    for(const q of art.caps) {
+        const edge=new Path2D(), deck=new Path2D(), corners=[];
+        civicArtRect(edge,q,.17,.17,.83,.83);
+        civicArtRect(deck,q,.22,.22,.78,.78);
+        ctx.fillStyle="#604833";ctx.fill(edge);ctx.fillStyle="#d0b589";ctx.fill(deck);
+        for(const [u,v] of [[.27,.27],[.73,.27],[.73,.73],[.27,.73]])corners.push(civicArtPoint(q,u,v));
+        const colors=culture==="east"?["#87918b","#384346","#525e60","#697677"]:["#bc7955","#754534","#8e523c","#ad6849"];
+        for(let k=0;k<4;k++) {
+            ctx.beginPath();ctx.moveTo(...corners[k]);ctx.lineTo(...corners[(k+1)%4]);
+            ctx.lineTo(...civicArtPoint(q,.5,.5));ctx.closePath();
+            ctx.fillStyle=colors[k];ctx.strokeStyle="#513c2c";ctx.lineWidth=.26;
+            ctx.fill();ctx.stroke();
+        }
     }
     ctx.restore();
 }

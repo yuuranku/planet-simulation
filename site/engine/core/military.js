@@ -437,6 +437,30 @@
                     army.log.push(entry);
             }
         }
+        // 只估计各地可以就近集结的兵员，不预扣兵粮。实际征调、路程和伤亡仍由 recruit 结算。
+        function frontierStrength(r) {
+            const p = tick.owner[r], sys = SYSTEMS[sysOf(p)?.key] || SYSTEMS.warband;
+            const rate = rules.mobilizationRate * sys.reserve.reduce((s, c) => s + c[1], 0);
+            const local = a => {
+                let levies = 0;
+                for (const g of human.view(a))
+                    levies += Math.max(0, Math.floor(g.population * rate) - (used.get(key(a, g)) || 0));
+                let n = Math.min(levies, remaining(a) * yearDays / rules.campaignDays);
+                for (const unit of armies.get(p)?.units || [])
+                    for (const station of unit.stations)
+                        if (station.r === a)
+                            n += station.free;
+                return n;
+            };
+            let n = local(r);
+            if (p >= 0)
+                for (let k = R.off[r]; k < R.off[r + 1]; k++) {
+                    const b = R.nbr[k], e = R.edges[R.eid[k]];
+                    if (!e.sea && tick.owner[b] === p)
+                        n += local(b) / (1 + e.km / 720);
+                }
+            return n;
+        }
         // 某国驻在 r 及其邻区的常备兵（可抽调出征 / 守御）
         function standingNear(p, r, share, { adjacent = true, capitalReach = 0 } = {}) {
             const army = armies.get(p);
@@ -450,6 +474,8 @@
             const out = [];
             for (const unit of army.units)
                 for (const st of unit.stations) {
+                    if (tick.owner[st.r] !== p)
+                        continue;
                     const far = !near.has(st.r);
                     if (far && !(capitalReach > 0 && st.r === tick.sys.get(p).cap && kmBetween(st.r, r) / 22 < capitalReach))
                         continue;
@@ -698,7 +724,11 @@
                 record.attacks.push(e); };
             const casualty = (force, fraction, combatFraction) => ({ combat: Math.floor(force.deaths.combat * combatFraction), disease: Math.floor(force.deaths.disease * fraction), starvation: Math.floor(force.deaths.starvation * fraction) });
             const state = (force, progress, dayOffset, combatFraction, active = true) => { const fraction = duration > 0 ? clamp(dayOffset / duration, 0, 1) : 1, dead = casualty(force, fraction, combatFraction); return { mobilized: force.mobilized, remaining: force.mobilized - totalLosses(dead), progress, active: active && force.mobilized > totalLosses(dead), morale: force.morale * (1 - .3 * combatFraction), deaths: dead, supply: { ratio: force.supply.ratio, extraFood: force.supply.extraFood * fraction, lostProduction: force.supply.lostProduction * fraction } }; };
-            const node = (dayOffset, phase, a, d, combatFraction = 0, activeD = true) => record.timeline.push({ dayOffset, phase, attacker: state(A, a, dayOffset, combatFraction), defender: state(D, d, dayOffset, combatFraction, activeD) });
+            let cumulative = 0;
+            const node = (dayOffset, phase, a, d, combatFraction = 0, activeD = true) => {
+                cumulative = Math.max(cumulative, combatFraction); // 登陆后仍保留海战损失。
+                record.timeline.push({ dayOffset, phase, attacker: state(A, a, dayOffset, cumulative), defender: state(D, d, dayOffset, cumulative, activeD) });
+            };
             if (!engaged) {
                 node(0, 'aborted', 0, 1, 1);
                 for (const side of ['attacker', 'defender']) {
@@ -925,7 +955,8 @@
                 return minor;
             }
             // 海战：渡海之前，守方的舰队出港拦截；攻方要有足够的船只载兵。舰队败退则登陆落空，取胜才能登陆作战
-            if (naval && attacker.mobilized > 0) {
+            const canSail = attacker.requested && attacker.supply.ratio >= .25 && attacker.mobilized >= Math.max(300, .06 * defender.mobilized);
+            if (naval && canSail) {
                 const N = x.naval, st = x.stage || 3, stD = x.defenderStage || 3, lift = st >= 7 ? 240 : st >= 6 ? 160 : st >= 5 ? 120 : st >= 3 ? 80 : 40;
                 const transports = Math.ceil(attacker.mobilized / lift), warA = Math.round(N.attacker.ships || 0), aShips = Math.max(transports, warA), dShips = x.defender >= 0 ? Math.round(N.defender.ships || 0) : 0;
                 const qual = (m, s0) => (.45 + .55 * clamp(m || 0, 0, 1)) * (.55 + .07 * s0);
@@ -947,7 +978,7 @@
                 record.reason = attacker.eligible ? 'unreachable' : 'mobilization';
             else if (attacker.mobilized < 1 || attacker.supply.ratio < .25)
                 record.reason = 'supply';
-            else if (naval && attacker.mobilized < Math.max(300, .06 * defender.mobilized))
+            else if (naval && !canSail)
                 record.reason = 'mobilization'; // 渡海兵力太少：船队不出港
             else if (record.naval && !record.naval.won) {
                 engaged = true;
@@ -963,6 +994,14 @@
             }
             else {
                 engaged = true;
+                function applyTide(m) {
+                    if (!x.contest) return;
+                    const impact=x.contest(x.year,x.source,x.target,attacker.mobilized,defender.mobilized);
+                    if (!impact) return;
+                    record.arcana=impact;
+                    m.attack*=1+impact.attack/1000;
+                    m.defense*=1+impact.defense/1000;
+                }
                 const strength = (force, side) => force.mobilized * (.55 + .45 * force.training) * (.55 + .45 * force.equipment) * force.morale * force.traits[side];
                 const baseAttack = strength(attacker, 'attack') / (1 + attacker.travelDays / 80) * (record.naval ? .85 : 1); // 渡海登陆：滩头立足不稳
                 const fortGuards = defender.groups.filter(g => g.unit === 'fort').reduce((s, g) => s + g.mobilized, 0);
@@ -1001,6 +1040,7 @@
                     const initialSiege = { walls: walls ? (x.city.capital ? 3 : x.city.pop >= 1e5 ? 2 : 1) : 0, fort: fortGuards > 0, city: x.city?.i ?? -1, capital: !!x.city?.capital, garrison: gsum, wallFactor: wall, posture, method, engines,
                         holdDays, relief: { n: reliefN, main: mainN, days: reliefDays }, ratio: r0, outcome: 'lifted' };
                     const S = initialSiege;
+                    if (posture!=='open' && posture!=='surrender') applyTide(m);
                     let plan, att, def, battleDay, result, combat;
                     if (posture === 'open' || posture === 'surrender') {
                         won = true;
@@ -1056,6 +1096,7 @@
                     const baseDefense = strength(defender, 'defense') * (1 + .18 * Math.max(0, edge.rough || 0));
                     const tactical = tacticsFor(attacker, defender, edge, false, baseAttack, baseDefense), m = tactical.modifiers;
                     record.tactics = tactical.tactics;
+                    applyTide(m);
                     const attack = baseAttack * m.attack, defense = baseDefense * m.defense;
                     const uncertainty = .85 + .3 * random(), ratio = attack / Math.max(1, defense);
                     won = ratio * uncertainty > 1.12;
@@ -1073,10 +1114,6 @@
                     record.plan.naval = record.plan.muster + Math.max(.5, (record.plan.contact - record.plan.muster) * .55);
                 pressure[x.source] += attacker.mobilized;
                 pressure[x.target] += attacker.mobilized + defender.mobilized;
-            }
-            if (!engaged) {
-                casualties(attacker, 0, 1 - attacker.supply.ratio);
-                casualties(defender, 0, 1 - defender.supply.ratio);
             }
             chronicle(record, engaged);
             summary.mobilized += attacker.mobilized + defender.mobilized;
@@ -1132,6 +1169,17 @@
                 throw Error('未获胜的战役不能改变归属');
             record.control.to = owner;
             record.control.kind = kind;
+            const handover = record.events?.find(e => e.type === 'occupation');
+            if (handover) {
+                if (kind === 'tributary' || kind === 'vassal') {
+                    handover.label = kind === 'tributary' ? '称臣纳贡' : '收为附庸';
+                    handover.detail = '守方接受宗主权，保有当地管辖。';
+                }
+                else if (kind === 'transfer' || kind === 'holy-state') {
+                    handover.label = kind === 'holy-state' ? '建立教国' : '战后交接';
+                    handover.detail = '攻方得胜后移交当地管辖，未将此地直接并入版图。';
+                }
+            }
             const effect = effectByCampaign.get(record.id);
             if (effect)
                 effect.consequences.controlChanged = owner !== record.control.from;
@@ -1139,7 +1187,7 @@
         function endTick() { used.clear(); garrisons.clear(); tick = null; }
         function refineYears(refine, { earliest } = {}) {
             for (const c of campaigns) {
-                const time = refine(c.attacker, c.calculatedThroughYear);
+                const time = refine(c.attacker, c.calculatedThroughYear, c);
                 dateRecord(c, time);
                 if (earliest && c.startTime < earliest(c) - 1e-8)
                     throw Error('战役开始时间早于参战政权成立：' + c.id);
@@ -1162,7 +1210,7 @@
         const campaignById = id => campaigns.find(c => c.id === id);
         const output = () => ({ version: 3, rules, yearDays, campaigns, effects, summary, armies: [...armies.values()].filter(a => a.log.some(r => r[2] > 0)).map(a => ({ p: a.p, log: a.log, moves: a.moves })),
             model: '军制由一国都城接纳的军事思潮决定：常备兵领饷在营、驻守都城与边地并随战事调防，应召兵只在战时集结。有城墙的城市与关堡由守军据守，援军赶到之前守军坚守、投降或出城逆袭；城破、粮尽、解围或撤围各按兵力、城防与时限结算。年度供给先供居民，军需只计算额外消耗、运输与劳动力机会成本。' });
-        return { beginTick, deploy, resolve, setControl, endTick, refineYears, output, remaining, campaignById, yearDays };
+        return { beginTick, deploy, frontierStrength, resolve, setControl, endTick, refineYears, output, remaining, campaignById, yearDays };
     }
     G.Military = { MIN_WAR, DEFAULTS, UNITS, SYSTEMS, SYSTEM_ORDER, systemFor, cityGarrison, validateRules, create, atTime };
 })(typeof self !== 'undefined' ? self : globalThis);

@@ -6,12 +6,12 @@
     const byId = id => document.getElementById(id);
     const send = (type, fields = {}) => parent.postMessage({ channel, type, ...fields }, location.origin);
     const topics = new Map(Object.entries({
-        geo: 'terrain compo koppen biome soil basin agri habit veg',
-        human: 'pop species culture language religion country govern system province dejure heritage',
+        geo: 'terrain compo koppen biome soil basin agri habit veg magic',
+        human: 'pop species culture language religion country govern system province dejure poi heritage',
         season: 'sprecip stemp smonsoon scurrent',
         plates: 'plates',
     }).flatMap(([tab, keys]) => keys.split(' ').map(key => [key, tab])));
-    const steps = new Set('outline terrain water country province roads culture language religion check history'.split(' '));
+    const steps = new Set('outline terrain water magic country province roads culture language religion check history'.split(' '));
     let initialized = false;
     let lastWorldData = null;
     let lastWorldState = null;
@@ -71,7 +71,11 @@
             setTimeout(() => publishCurrentWorld(true), 1500);
         if (preview)
             previewTries = 0;
-        send('world', { world: { preview, key, name, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
+        // 只随总览纹理发送地貌网格，不让它进入工具栏的高频状态消息。
+        const field = app.data.magic;
+        const realms = preview && app.state.magic?.terrain && field?.regions ?
+            { key, cW: field.cW, cH: field.cH, regions: field.regions } : null;
+        send('world', { world: { preview, realms, key, name, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
                 width: app.data.W, height: app.data.H, countries: stats.countries, provinces: stats.provinces,
                 settlements: stats.settlements, population: stats.population } });
     }
@@ -90,18 +94,14 @@
         const htools = {};
         for (const id of ['tlPowerBtn', 'tlWar', 'tlRiverBtn', 'tlPeople', 'tlRows', 'tlPrefix'])
             htools[id] = !!byId(id)?.classList.contains('on');
-        const strips = {};
-        for (const b of document.querySelectorAll('#edStrip [data-strip]')) {
-            const dot = b.querySelector('.ed-dot');
-            strips[b.dataset.strip] = dot ? [...dot.classList].filter(c => c !== 'ed-dot').join(' ') : '';
-        }
+        const strips = Studio.isOpen ? Object.fromEntries([...steps].map(k => [k, Studio.stepStatus(k)])) : {};
         const compo = app && app.aux ? { hum: app.aux.hum || 'country', humA: +app.aux.humA || 0 } : null;
         let rolls = null;
         try {
             rolls = byId('progress').hidden && app.rollStates ? app.rollStates() : null;
         }
         catch (_) { }
-        return { tools, history: { layers, tools: htools }, strips, compo, rolls, seasonOverlays: app.seasonOverlays() };
+        return { tools, deep: DeepMap.summary(), history: { layers, tools: htools }, strips, compo, rolls, magic: app.magic || null, seasonOverlays: app.seasonOverlays() };
     }
     // 历史与地图里的右侧详情栏同一时间只开一块：新打开的那块留下，其余按各自的关闭键收起
     const dockSel = '.tl-power, .tl-city, .tl-feedall, .tl-focus';
@@ -155,7 +155,13 @@
     const sheetIds = ['libDesk', 'libPage', 'relPage', 'speciesPage', 'libModal', 'stModal'];
     let sheetOpen = false;
     function sheetVisible() { return sheetIds.some(id => byId(id) && !byId(id).hidden); }
+    let nestedLibrary=false;
     function watchSheet() {
+        const nested=!byId('wizard').hidden && !!window.LibDesk?.isOpen();
+        if (nested!==nestedLibrary) {
+            nestedLibrary=nested;
+            send('wizard-library',{open:nested});
+        }
         if (!sheetOpen || sheetVisible())
             return;
         sheetOpen = false;
@@ -223,7 +229,11 @@
         b.click();
     }
     function press(target, key) {
-        if (target === 'hlayer')
+        if (target === 'magic' && app.data?.magic && app.topic() === 'magic')
+            app.magicCommand(key);
+        else if (target === 'deep')
+            DeepMap.action(key);
+        else if (target === 'hlayer')
             document.querySelector('#tlLayer [data-l="' + key + '"]')?.click();
         else if (target === 'htool' && ['tlPowerBtn', 'tlWar', 'tlRiverBtn', 'tlPeople', 'tlRows', 'tlPrefix'].includes(key))
             byId(key)?.click();
@@ -237,7 +247,7 @@
     function publishMode() {
         const mode = getMode();
         const editor = mode === 'edit' ? Studio._S() : null;
-        const step = editor?.step === 'people' ? editor.sub : editor?.step;
+        const step = editor?.magicOpen ? 'magic' : editor?.step === 'people' ? editor.sub : editor?.step;
         const draft = editor && !editor.follow ? { name: editor.doc.name, seed: editor.doc.seed } : null;
         const state = { mode, step, draft, topicKey: app.topic(), season: app.season, overview: document.body.classList.contains('atlas-overview') };
         document.documentElement.dataset.shellMode = mode;
@@ -314,6 +324,7 @@
         initialized = true;
         bootObserver.disconnect();
         themeTimelineCharts();
+        app.onDeepChange = publishControls;
         const saveEarth = WorldStore.saveEarth;
         WorldStore.saveEarth = async (record, archive) => { const saved = await saveEarth(record, archive); publishWorlds(); publishCurrentWorld(); return saved; };
         const save = WorldStore.save;
@@ -322,13 +333,15 @@
             publishWorlds();
             publishCurrentWorld();
         };
-        const changes = new MutationObserver(() => {
+        const changes = new MutationObserver(records => {
+            if (records.some(r => r.target.id === 'edStrip')) publishControls();
             publishProgress();
             publishMode();
         });
         const textChanges = { childList: true, characterData: true, subtree: true };
         for (const id of ['progStage', 'progNote', 'worldName', 'worldStats', 'legendTitle', 'edStrip'])
             changes.observe(byId(id), textChanges);
+        byId('stModal') && changes.observe(byId('stModal'), { attributes:true, attributeFilter:['hidden'] });
         for (const id of ['progress', 'progBar'])
             changes.observe(byId(id), { attributes: true, attributeFilter: ['hidden', 'style'] });
         changes.observe(document.body, { attributes: true, attributeFilter: ['class'] });
@@ -400,22 +413,20 @@
         });
     }
     function chooseTopic(key, season) {
+        if (key === 'magic' && !app.data?.magic) key = 'terrain';
         const tab = topics.get(key);
         if (!tab)
             throw new Error('找不到所选专题图。');
-        if (tab === 'season' && Number.isInteger(season) && season >= 0 && season < 4)
+        if ((tab === 'season' || key === 'magic') && Number.isInteger(season) && season >= 0 && season < 4)
             app.season = season;
         app.setTopic(tab, key);
-        if (tab === 'season')
+        if (tab === 'season' || key === 'magic')
             app.ui.refresh();
     }
     function chooseStep(step) {
         if (!steps.has(step))
             throw new Error('找不到所选编辑工具。');
-        const strip = step === 'outline' || step === 'water' ? 'terrain' : step;
-        document.querySelector('#edStrip [data-strip="' + strip + '"]')?.click();
-        if (strip === 'terrain')
-            document.querySelector('#stPanel [data-step="' + step + '"]')?.click();
+        Studio.chooseStep(step);
     }
     function search(query) {
         const field = byId('q');
@@ -436,6 +447,7 @@
             throw new Error('请先生成这个草稿的世界，或返回总览保存草稿。');
         if (mode !== 'edit')
             await leaveEditor();
+        if (overview && DeepMap.layer) DeepMap.surface();
         document.body.classList.toggle('atlas-overview', overview);
         if (overview || mode !== 'map')
             byId('layerPanel').hidden = true;
@@ -510,6 +522,7 @@
             window.LibNav?.(null);
         }
         catch (_) { }
+        if(window.LibDesk?.isOpen()) window.LibDesk.close();
         for (const id of ['libPage', 'relPage', 'speciesPage', 'libModal'])
             if (byId(id))
                 byId(id).hidden = true;
@@ -624,6 +637,7 @@
             return;
         }
         if (action === 'cancel') {
+            if(window.LibDesk?.isOpen()) return window.LibDesk.close();
             if (importDialog?.open)
                 importDialog.close('cancel');
             else if (!byId('wizard').hidden)
@@ -659,6 +673,12 @@
         }
         if (action === 'search' || action === 'locate') {
             const query = typeof command.query === 'string' ? command.query : '';
+            if (DeepMap.layer) {
+                const results = DeepMap.search(query);
+                if (action === 'search') send('results', { query, results });
+                else if (results.some(r => r.index === command.index)) DeepMap.action('city:' + command.index);
+                return;
+            }
             const rows = search(query);
             if (action === 'search') {
                 send('results', { query, results: rows.map((button, index) => ({

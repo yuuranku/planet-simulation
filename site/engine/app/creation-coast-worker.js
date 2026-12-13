@@ -1,6 +1,6 @@
 'use strict';
-importScripts('../core/coast-field.js?build=160', '../core/creation.js?build=160');
-const wasmUrl = new URL('terrain-analysis.wasm?build=160-coast', self.location.href);
+importScripts('../core/coast-field.js?build=170-2', '../core/creation.js?build=170-2');
+const wasmUrl = new URL('terrain-analysis.wasm?build=170-2', self.location.href);
 self.onmessage = async ({ data }) => {
     try {
         const mask = self.Creation.flipMask(data.doc, data.base);

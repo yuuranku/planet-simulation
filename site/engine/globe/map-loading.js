@@ -59,7 +59,12 @@
     window.WorldAtlasMapLoading = { ready, fail };
     show(page === 'globe' ? '正在载入球体地图' : '正在载入平面地图');
     overlay.querySelector('[data-loading-retry]').addEventListener('click', () => location.reload());
-    overlay.querySelector('[data-loading-back]').addEventListener('click', () => { if (history.length > 1)
+    overlay.querySelector('[data-loading-back]').addEventListener('click', () => {
+        if (page === 'globe' && parent !== window) {
+            parent.postMessage({ type: 'globe-close' }, location.origin);
+            return;
+        }
+        if (history.length > 1)
         history.back();
     else
         location.assign(page === 'globe' ? 'index.html' : 'globe.html'); });

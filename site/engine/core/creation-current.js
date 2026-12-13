@@ -2,15 +2,14 @@
 (function (G) {
     'use strict';
     const K = ['country', 'province', 'culture', 'language', 'religion'], T = { country: 'countries', province: 'provinces', culture: 'cultures', language: 'languages', religion: 'religions' };
-    const REG = { monarchy: { form: 'monarchy', formLabel: '君主制王国', regime: 'monarchy', gov: '君主制', govKey: 'king' }, feudal: { form: 'monarchy', formLabel: '封建王国', regime: 'feudal', gov: '封建制', govKey: 'feudal' }, central: { form: 'monarchy', formLabel: '集权王国', regime: 'central', gov: '集权制', govKey: 'central' }, republic: { form: 'republic', formLabel: '共和国', regime: 'republic', gov: '共和制', govKey: 'republic' }, theo: { form: 'theocracy', formLabel: '神权政体（政教合一）', regime: 'theo', gov: '神权制', govKey: 'theo' } };
     // Assemble the present directly from all five full-resolution editor layers.
     function fromDraft(world, input, geography) {
         const { W, H, N, era, admin, cellKm } = geography, absent = new Int16Array(N).fill(-1), P = world.P;
         const Cv = { W, H, era, admin, cellKm, land: geography.land, ice: geography.ice, agri: geography.agri, hab: geography.hab, oceanCoast: geography.oceanCoast,
             country: absent, province: absent, culture: absent, language: absent, religion: absent, species: absent, tribe: absent, jimi: absent, nominal: absent,
-            countries: [], provinces: [], cultures: [], languages: [], religions: [], cities: [], tribes: [], jimis: [], speciesLibraries: [], forts: [], bridges: [], riverNames: [], labels: [], symbols: [], routes: [],
+            countries: [], provinces: [], cultures: [], languages: [], religions: [], cities: [], tribes: [], jimis: [], speciesLibraries: G.HumanRules.species(world.cfg), forts: [], bridges: [], riverNames: [], labels: [], symbols: [], routes: [],
             plates: P.plates.map((p, i) => ({ name: '板块 ' + (i + 1), x: (p.lon + 180) * P.W / 360, y: (90 - p.lat) * P.H / 180, ve: p.ve, vn: p.vn, speed: p.speed, continental: p.continental })),
-            libs: G.NameGen.libraries(world.cfg).map(l => ({ id: l.id, label: l.label, style: l.style, cat: l.cat, base: l.base, c: l.c, ...l.n })),
+            libs: G.NameGen.libraries(world.cfg).map(l => ({ id: l.id, label: l.label, style: l.style, mode: l.mode, x: l.x?.city ? { city: l.x.city } : undefined, cat: l.cat, base: l.base, c: l.c, ...l.n })),
             popDensity: new Float32Array(N), gov: new Uint8Array(N), govDays: new Float32Array(N).fill(Infinity),
             stats: { worldName: input.name, cellKm, era, eraLabel: admin.label, popRange: [0, 0], supportRange: [0, 0], tribes: 0, jimis: 0, bridges: 0 } };
         const present = prepare({ ...world, authoredGeography: geography, potential: geography, Cv }, input);
@@ -60,6 +59,16 @@
             tables[k] = list.map((e, i) => { if (!Number.isInteger(e.id) || e.id < 0 || map.has(e.id))
                 throw Error('人文条目标识无效'); map.set(e.id, i); const j = indices[i] = previousIndex(prior, e), src = j >= 0 ? prior[j] : null; const { id, sourceIndex, sourceCreation, src: source, ...props } = e; return Object.assign({}, src || {}, props, { creation: sourceCreation ?? id, baseIndex: Number.isInteger(sourceIndex) && sourceIndex >= 0 ? sourceIndex : null }); });
         }
+        const owners = tables.culture.map(c => G.HumanRules.cultureSpecies(old.speciesLibraries, c));
+        if (tables.religion.length) {
+            const libraries = G.ReligionLibrary.selected(world.cfg);
+            tables.religion.forEach((row, i) => {
+                const lib = G.ReligionLibrary.resolve(libraries, row), prior = old.religions[previous.religion[i]];
+                // 原本的教派保留自身沿革，作者换库或修改类型后同步更新教义与词条。
+                if (!prior || prior.lib !== lib.id || prior.type !== row.type)
+                    Object.assign(row, G.ReligionLibrary.attributes(lib, row.type, i));
+            });
+        }
         input.languages.forEach((e, i) => { if (e.culture == null) {
             tables.language[i].culture = null;
             return;
@@ -99,11 +108,13 @@
                 map[j] = i; });
         }
         const oldCountryToNew = oldToNew.country;
-        const base = world.historyCv || old, baseReligionToNew = new Map(), baseCountryToNew = new Map();
-        input.religions.forEach((e, i) => { if (Number.isInteger(e.sourceIndex))
-            baseReligionToNew.set(e.sourceIndex, i); });
-        input.countries.forEach((e, i) => { if (Number.isInteger(e.sourceIndex))
-            baseCountryToNew.set(e.sourceIndex, i); });
+        const base = world.historyCv || old;
+        const bySource = {};
+        for (const {layer} of G.Creation.COUNTRY_LINKS) {
+            const ids = bySource[layer] = new Map();
+            input[T[layer]].forEach((e,i)=>{ if (Number.isInteger(e.sourceIndex)) ids.set(e.sourceIndex,i); });
+        }
+        const baseCountryToNew = bySource.country;
         let territoryChanged = !old.countryF;
         const affectedCountries = new Set();
         if (old.countryF)
@@ -134,61 +145,30 @@
             }
         }
         for (let i = 0; i < countries.length; i++) {
-            const e = input.countries[i], c = countries[i], o = REG[e.regimeOverride], original = Number.isInteger(e.sourceIndex) ? base.countries[e.sourceIndex] : null;
-            for (const key of ['form', 'formLabel', 'regime', 'gov', 'govKey', 'imperial', 'rulerUnresolved']) {
-                if (original && Object.prototype.hasOwnProperty.call(original, key))
-                    c[key] = original[key];
-                else
-                    delete c[key];
-            }
-            if (!c.form) {
-                if (e.currentRegime && REG[e.currentRegime])
-                    Object.assign(c, REG[e.currentRegime]);
-                else if (world.authoredGeography) {
-                    c.regime = e.currentRegime || null;
-                    c.govKey = e.currentRegime || null;
-                    c.form = e.currentRegime ? 'specified' : 'unspecified';
-                    c.formLabel = e.currentRegime ? (G.AdminSys.NAME[G.AdminSys.classOfCountry(c)] || e.currentRegime) : '未指定';
+            const e = input.countries[i], c = countries[i], original = Number.isInteger(e.sourceIndex) ? base.countries[e.sourceIndex] : null;
+            G.AdminSys.applyRegime(c, original, e, world.cfg);
+            for (const {layer,field,current,selected,label} of G.Creation.COUNTRY_LINKS) {
+                const origin = original?.[current] ?? original?.[field];
+                const inherited = bySource[layer].get(origin) ?? maps[layer].get(e[current]) ?? -1;
+                delete c[selected];
+                delete c[current];
+                c[field] = inherited;
+                if (e[selected] != null) {
+                    const chosen = e[selected] === -1 ? -1 : maps[layer].get(e[selected]);
+                    if (chosen === undefined) throw Error('国家「'+e.name+'」指定的'+label+'不存在');
+                    c[current] = inherited;
+                    c[field] = c[selected] = chosen;
                 }
-                else
-                    Object.assign(c, REG.monarchy);
             }
-            c.religion = original && original.religion >= 0 ? (baseReligionToNew.get(original.religion) ?? -1) : (maps.religion.get(e.currentReligion) ?? -1);
-            if (affectedCountries.has(i)) {
-                delete c.gradKm;
-                delete c.gradCell;
-            }
+            c.culture = c.civ;
+            if (c.liege < 0) delete c.liege;
+            if (affectedCountries.has(i)) delete c.gradCell;
             if (!c.short || (old.countries[previous.country[i]] && e.name !== old.countries[previous.country[i]].name)) {
                 c.short = e.name.replace(/(王国|帝国|公国|联邦|共和国|汗国|王朝|城邦)$/, '') || e.name;
                 c.bare = c.short;
             }
-            if (c.liege != null) {
-                const to = oldToNew.country[c.liege];
-                if (to >= 0)
-                    c.liege = to;
-                else
-                    delete c.liege;
-            }
             if (c.allies)
                 c.allies = c.allies.map(j => oldToNew.country[j]).filter(j => j >= 0);
-            if (c.civ >= 0)
-                c.civ = oldToNew.culture[c.civ] ?? -1;
-            if (c.culture >= 0)
-                c.culture = oldToNew.culture[c.culture] ?? -1;
-            if (c.language >= 0)
-                c.language = oldToNew.language[c.language] ?? -1;
-            if (o) {
-                const changed = c.regime !== e.regimeOverride;
-                Object.assign(c, o, { imperial: false });
-                if (changed)
-                    c.rulerUnresolved = true;
-            }
-            if (e.religionOverride != null) {
-                const r = maps.religion.get(e.religionOverride);
-                if (r === undefined)
-                    throw Error('指定国教不存在');
-                c.religion = r;
-            }
             c.capital = -1;
             c.cities = 0;
             if (territoryChanged) {
@@ -200,6 +180,8 @@
                 c.pop = c.pop || 0;
             }
         }
+        if (G.Creation.liegeCycle(countries.map((e,id)=>({id,currentLiege:e.liege}))) != null)
+            throw Error('宗主国不能形成循环，请检查国家关系');
         for (let i = 0; i < provinces.length; i++) {
             const p = provinces[i], e = input.provinces[i];
             p.country = maps.country.get(e.country);
@@ -296,6 +278,24 @@
             countries[c.country].capital = i;
             c.capital = c.country;
         } });
+        if (input.inheritCapitals) {
+            const best = new Int32Array(countries.length).fill(-1);
+            cities.forEach((city, i) => {
+                const k = city.country;
+                if (k < 0 || countries[k].capital >= 0 || city.tier === 'site' || city.ruined || !(city.pop > 0)) return;
+                const previous = base.countries[countries[k].baseIndex]?.capital;
+                const incumbent = cities[best[k]];
+                if (!incumbent || city.baseIndex === previous ||
+                    (incumbent.baseIndex !== previous && city.pop > incumbent.pop)) best[k] = i;
+            });
+            best.forEach((i,k) => {
+                if (i < 0) return;
+                countries[k].capital = i;
+                cities[i].capital = k;
+                if (cities[i].baseIndex !== base.countries[countries[k].baseIndex]?.capital)
+                    countries[k].capitalReason = '原都城已不在本国有效聚落中，由境内人口最多的城镇接替';
+            });
+        }
         const requiredSeats = new Set(world.authoredGeography ? [] : input.requiredSeatIds || []);
         const localSeat = (city, p) => city && city.prov === p && city.country === provinces[p]?.country && city.tier !== 'site';
         const firstCity = new Int32Array(provinces.length).fill(-1);
@@ -324,21 +324,6 @@
         // Archaeological sites are not editor cities. Keep them in the present world while history retains its original index space.
         (old.cities || []).forEach((site, i) => { if (site.tier !== 'site' || citySources.includes(site))
             return; const x = ((Math.floor(site.x) % P.W) + P.W) % P.W, y = Math.max(0, Math.min(P.H - 1, Math.floor(site.y))), f = y * P.W + x; cities.push(Object.assign({}, site, H.land[f] ? labelsAt(site, f) : cityLabels(site, x, y), { baseIndex: world.historyCv ? site.baseIndex : i })); });
-        if (territoryChanged) {
-            const radius = (old.hist && old.hist.R) || (world.cfg && world.cfg.radius) || 6400;
-            for (let y = 0; y < P.H; y++) {
-                const rowArea = 2 * Math.PI * radius * radius / P.W * (Math.sin((.5 - y / P.H) * Math.PI) - Math.sin((.5 - (y + 1) / P.H) * Math.PI));
-                for (let x = 0; x < P.W; x++) {
-                    const f = y * P.W + x, k = fine.country[f];
-                    if (k < 0 || !H.land[f])
-                        continue;
-                    const vi = (y >> 1) * vW + (x >> 1);
-                    countries[k].area += rowArea;
-                    countries[k].pop += (old.popDensity && old.popDensity[vi] || 0) * rowArea;
-                }
-            }
-        }
-        countries.forEach(c => { c.area = Math.round(c.area); c.pop = Math.round(c.pop); });
         cities.forEach(c => { if (c.country >= 0 && c.tier !== 'site')
             countries[c.country].cities++; });
         if (!Array.isArray(input.roads) || !Array.isArray(input.waterways))
@@ -378,6 +363,12 @@
             country: coarse.country, province: coarse.province, culture: coarse.culture, language: coarse.language, religion: coarse.religion,
             countryF: fine.country, provinceF: fine.province, cultureF: fine.culture, languageF: fine.language, religionF: fine.religion, roads, roadSources, bridges: changedRoads ? [] : old.bridges, nominal: Int16Array.from(coarse.country) });
         // History and its original simulation data are intentionally shared and never modified.
+        // 完全自定义地图没有历史人口账本，按手工文明显示创始种族。
+        if (world.authoredGeography) {
+            const owner = i => i >= 0 ? owners[i] : -1;
+            Cv.species = Int16Array.from(Cv.culture, owner);
+            Cv.speciesF = Int16Array.from(Cv.cultureF, owner);
+        }
         return Object.assign({}, world, { Cv, historyCv: world.historyCv || old });
     }
     function exportRoads(Cv, exportedCityIndex, defaultSource) {
@@ -402,5 +393,94 @@
             pts.push(l[k] / 2, l[k + 1] / 2); const source = roadSources.get(l); return Object.assign({ kind, cls, pts, src: defaultSource }, source ? { src: source.src, ...(source.knots && { knots: source.knots.slice() }), cityA: exportedCityIndex.get(source.cityA) ?? null, cityB: exportedCityIndex.get(source.cityB) ?? null, needsRebuild: source.needsRebuild } : {}); });
         return [].concat(lines(Cv.roads.trunk, 'trunk', 'land'), lines(Cv.roads.regional, 'regional', 'land'), lines(Cv.roads.local, 'local', 'land'), lines(Cv.roads.seaTrunk, 'trunk', 'water'), lines((Cv.roads.sea || []).filter(l => !(Cv.roads.seaTrunk || []).includes(l)), 'regional', 'water'));
     }
-    G.CreationCurrent = { prepare, fromDraft, exportRoads };
+    // 城市按原始或当前归属分别入账。热力图只在边界实际变化时，为各旧国的农村人口分摊提供权重。
+    function reconcile(world, base, geography, countriesChanged) {
+        const cv = world.Cv, { W, H } = world.P;
+        const urban = group => {
+            const sum = new Float64Array(group.countries.length + 1);
+            for (const city of group.cities) if (city.tier !== 'site' && city.pop > 0)
+                sum[city.country >= 0 ? city.country : group.countries.length] += city.pop;
+            return sum;
+        };
+        const before = urban(base), current = urban(cv);
+        const rural = base.countries.map((c,k) => Math.max(0, c.pop - before[k]));
+        const unclaimed = rural.length, to = new Int32Array(unclaimed).fill(-1);
+        rural.push(Math.max(0, base.stats.population - before[unclaimed] - base.countries.reduce((n,c) => n + c.pop, 0)));
+        const totals = current.slice();
+        cv.countries.forEach((country,i) => {
+            if (country.baseIndex != null) to[country.baseIndex] = i;
+        });
+        if (!countriesChanged) {
+            cv.countries.forEach((country,i) => {
+                const old = base.countries[country.baseIndex];
+                if (!old) return;
+                country.area = old.area;
+                country.pop = Math.max(current[i], old.pop + current[i] - before[country.baseIndex]);
+            });
+        } else {
+            const slices = rural.map(() => new Map()), area = new Float64Array(cv.countries.length);
+            const R = base.hist.R;
+            for (let y=0; y<H; y++) {
+                const km = 2*Math.PI*R*R/W * (Math.cos(Math.PI*y/H) - Math.cos(Math.PI*(y+1)/H));
+                for (let x=0; x<W; x++) {
+                    const f = y*W+x, old = base.countryF[f], next = cv.countryF[f];
+                    if (next >= 0) area[next] += km;
+                    if (old < -1) continue;
+                    const from = old < 0 ? unclaimed : old, dest = next < 0 ? cv.countries.length : next;
+                    const pieces = slices[from];
+                    let piece = pieces.get(dest);
+                    if (!piece) pieces.set(dest, piece = { dest, km:0, weight:0 });
+                    piece.km += km;
+                    piece.weight += km * base.popDensity[(y>>1)*base.W+(x>>1)];
+                }
+            }
+            // 无主区单列；每个原属国独立按最大余数法分配整数，未改界的国账不参与全局缩放。
+            slices.forEach((map,k) => {
+                const pieces = [...map.values()];
+                if (!pieces.length) {
+                    if (to[k]>=0) totals[to[k]] += rural[k];
+                    return;
+                }
+                const key = pieces.some(p=>p.weight>0) ? 'weight' : 'km';
+                const sum = pieces.reduce((n,p)=>n+p[key],0);
+                let left = rural[k];
+                for (const p of pieces) {
+                    const quota = rural[k]*p[key]/sum, whole = Math.floor(quota);
+                    totals[p.dest] += whole;
+                    left -= whole;
+                    p.remainder = quota-whole;
+                }
+                pieces.sort((a,b)=>b.remainder-a.remainder || a.dest-b.dest);
+                for (let i=0; i<left; i++) totals[pieces[i].dest]++;
+            });
+            cv.countries.forEach((country,i) => {
+                country.area = Math.round(area[i]);
+                country.pop = totals[i];
+            });
+        }
+        if (geography) {
+            // 历史中的工程记录及原工址不可被重算覆写。陆地被淹后停止套用原地改良。
+            const h = base.hist, { Pol, R } = world.Hc;
+            const eligible = i => geography.domain[i] && !geography.ice[i];
+            const lost = new Set();
+            const works = Pol.worksRaw.map(w => ({ ...w, segs:w.segs
+                .filter(s => {
+                    if (!Number.isInteger(s.siteCell) || eligible(s.siteCell)) return true;
+                    lost.add(s.sourceId);
+                    return false;
+                })
+                .map(s=>({...s})) }));
+            cv.works = lost.size ? base.works.map(w => {
+                if (!w.segs?.some(s => lost.has(s.sourceId))) return w;
+                return { ...w, segs:w.segs.map(s => lost.has(s.sourceId) ? { ...s, siteLost:true } : s) };
+            }) : base.works;
+            const terrain = { ...h, ...geography, pot:geography.agri,
+                oasisSites:(h.oasisSites || []).filter(s=>eligible(s.cell)) };
+            const { agriculture } = G.HistoryWorksSim.shapeLand(terrain, R, works);
+            cv.agri = agriculture;
+            cv.cultivated = Float32Array.from(agriculture, (value,i) => Math.max(0, value-geography.agri[i]));
+        }
+    }
+
+    G.CreationCurrent = { prepare, fromDraft, exportRoads, reconcile };
 })(typeof self !== 'undefined' ? self : this);

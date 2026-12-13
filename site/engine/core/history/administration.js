@@ -3,59 +3,125 @@
     'use strict';
     // The settlement generator uses 500 residents for a permanent town.
     const minTownPopulation = 500;
+    // 统一城乡分配，按整数留足至少 15% 乡村居民。迁移前反算能支撑现有城镇的最少人口。
+    const townCapacity = residents => Math.floor(residents * 85 / 100);
+    const residentsNeeded = urban => Math.ceil(urban * 100 / 85);
+    const populationTier = n => n >= 100000 ? 'metropolis' : n >= 10000 ? 'city' : n >= minTownPopulation ? 'town' : 'site';
     function seatResidents(existing, rural) {
         if (existing + rural < minTownPopulation)
             return 0;
         return Math.max(existing, minTownPopulation, Math.min(3000, Math.round(rural * .08)));
     }
     // Use the same available ground for the terminal political decision and for the new town.
-    function seatLand(h, R, C, year, P, Hy, regionF) {
-        const occupied = new Set(), land = Array(R.nR + 1);
+    function townSites(h, R, C, year, P, Hy, regionF) {
+        const occupied = new Set(), surface = G.NavigationOverland.surface(P, Hy);
         for (const c of C.cities)
-            if (c.idx >= 0 && G.HistoryCities.cityExists(c, year))
-                occupied.add(Math.floor(c.y) * P.W + Math.floor(c.x));
-        for (let cell = 0; cell < h.N; cell++) {
+            // 同址废城仍有历史归属，不能将它的细格改给另一国的新治所。
+            if (c.idx >= 0)
+                occupied.add(Math.floor(c.y) * P.W + ((Math.floor(c.x)%P.W)+P.W)%P.W);
+        return cell => {
             const r = R.regionOf[cell];
-            if (r <= 0 || !h.domain[cell])
-                continue;
-            const score = h.hab[cell] - h.slopeN[cell];
-            if (land[r] && land[r].score >= score)
-                continue;
+            if (r <= 0 || !h.domain[cell]) return null;
             const x0 = cell % h.W * 2, y0 = Math.floor(cell / h.W) * 2;
             for (let j = 0; j < 4; j++) {
                 const x = x0 + (j & 1) + .5, y = y0 + (j >> 1) + .5;
                 const f = Math.floor(y) * P.W + Math.floor(x);
-                if ((regionF && regionF[f] !== r) || P.elev[f] <= 0 || Hy.lake[f] || occupied.has(f) || !G.Society.settlementClimateAt(h, x, y))
+                if ((regionF && regionF[f] !== r) || P.elev[f] <= 0 || Hy.lake[f] || occupied.has(f) || !G.Society.settlementClimateAt(h, x, y) || !surface.segment(x, y, x, y, 0))
                     continue;
-                land[r] = { r, cell, x, y, score };
-                break;
+                return { r, cell, x, y };
             }
+            return null;
+        };
+    }
+    function seatLand(h, R, C, year, P, Hy, regionF) {
+        const site = townSites(h, R, C, year, P, Hy, regionF);
+        const land = Array(R.nR + 1);
+        for (let cell = 0; cell < h.N; cell++) {
+            const r = R.regionOf[cell];
+            if (r <= 0 || !h.domain[cell]) continue;
+            const score = h.hab[cell] - h.slopeN[cell] + R.improvements.towns[cell];
+            if (land[r] && land[r].score >= score) continue;
+            const spot = site(cell);
+            if (spot) land[r] = { ...spot, score };
         }
         return land;
     }
-    function cityPopulations(h, R, population) {
+    function tradingPorts(h,C) {
+        const ports=[];
+        C.cities.forEach((city,index)=>{
+            if(!h.settlements[city.idx]?.ancientPort || !city.r) return;
+            const links=[];
+            for (const routes of [C.roads,C.lanes]) for(const path of routes) {
+                if(path.sa!==index && path.sb!==index) continue;
+                const other=C.cities[path.sa===index ? path.sb : path.sa];
+                if(!other || other===city) continue;
+                links.push({other,year:path.year,sea:path.kind==='sea'});
+            }
+            if(links.length) ports.push({city,index,links});
+        });
+        return ports;
+    }
+    // 航运、山道和集市使本区乡民向港口集中。通商后逐步形成，战乱断航就收缩。
+    // 只在未分配的城镇人口额度内转移，从不新增区块居民。
+    function settleHarbor(port,year,rural) {
+        const alive=G.HistoryCities.cityExists;
+        if(rural<=0 || !alive(port.city,year)) return 0;
+        let activity=0;
+        for(const link of port.links) {
+            if(year<=link.year || !alive(link.other,year)) continue;
+            activity+=(link.sea ? .035 : .018)*Math.min(1,(year-link.year)/125);
+        }
+        return Math.round(rural*Math.min(.15,activity));
+    }
+    function cityPopulations(h, R, population, ports, year) {
+        const limits = Float64Array.from(population, townCapacity);
         const total = new Float64Array(R.nR + 1), exact = new Float64Array(R.nR + 1), assigned = new Float64Array(R.nR + 1), out = new Float64Array(h.settlements.length);
-        h.settlements.forEach(s => { const r = R.regionOf[s.cell]; if (r)
-            total[r] += s.pop || 0; });
+        // 先从本区可入城人口中划出树中城居民，余量再按原有比例分给其他城镇。
+        h.settlements.forEach((s,i) => {
+            const r = R.regionOf[s.cell];
+            if (!r) return;
+            if (s.treeCity) {
+                out[i] = Math.min(s.pop, limits[r]);
+                limits[r] -= out[i];
+            } else total[r] += s.pop || 0;
+        });
         h.settlements.forEach((s, i) => {
             const r = R.regionOf[s.cell];
-            if (!r)
+            if (!r || s.treeCity)
                 return;
             const baseline = R.weight[r] * h.popTotal, factor = baseline > 0 ? population[r] / baseline : 0;
-            exact[r] += (s.pop || 0) * Math.min(factor, population[r] / Math.max(1, total[r]));
-            const n = Math.min(population[r], Math.round(exact[r]));
+            exact[r] += (s.pop || 0) * Math.min(factor, limits[r] / Math.max(1, total[r]));
+            const n = Math.min(limits[r], Math.round(exact[r]));
             out[i] = n - assigned[r];
             assigned[r] = n;
         });
+        // 荒漠居民集中在泉边。只从本区尚未分配的乡村人口中补足绿洲城。
+        for (const index of R.nature.oasisTowns) {
+            const r = R.regionOf[h.settlements[index].cell];
+            if (!r) continue;
+            const rural = Math.max(0, limits[r] - assigned[r]);
+            const settled = seatResidents(out[index], rural);
+            if (settled > out[index]) {
+                assigned[r] += settled - out[index];
+                out[index] = settled;
+            }
+        }
+        for(const port of ports || []) {
+            const r=port.city.r;
+            const n=settleHarbor(port,year,limits[r]-assigned[r]);
+            out[port.city.idx]+=n;
+            assigned[r]+=n;
+        }
         return out;
     }
     function protectSeatCities(deadlines, provinces) { for (const p of provinces)
         for (const [year, city] of p.seatCities)
             if (city >= 0)
                 deadlines[city] = Math.min(deadlines[city], year); }
-    function landDays(edge, admin, road) {
+    function landDays(edge, admin, road, speedMul) {
         const walk = G.HumanAnchors.travelDays(edge, null, null);
-        return road ? Math.min(walk, edge.km / (admin.road || 90) * (1 + .05 * Math.max(0, edge.rough || 0))) : walk;
+        const base = road ? Math.min(walk, edge.km / (admin.road || 90) * (1 + .05 * Math.max(0, edge.rough || 0))) : walk;
+        return speedMul && speedMul < 1 ? base * speedMul : base;
     }
     const control = (days, budget) => Number.isFinite(days) ? Math.round(255 * Math.max(.12, Math.min(1, 1.1 - days / budget))) : 0;
     function regionControl(end) {
@@ -63,8 +129,12 @@
     }
     function presentValue(world, fine, cell, wantDays) {
         const cv = world.Cv, province = cv.provinceF[fine];
-        if (province < 0)
+        if (province < 0) {
+            const k = cv.countryF[fine];
+            if (k>=0 && cv.directCountries?.has(k) && cv.country[cell]===k && cv.province[cell]<0)
+                return wantDays ? cv.govDays[cell] : cv.gov[cell];
             return wantDays ? Infinity : 0;
+        }
         const end = world.Hc?.Pol.end;
         if (!end || cv.recalculatedProvinces?.has(province))
             return wantDays ? cv.govDays[cell] : cv.gov[cell];
@@ -73,7 +143,7 @@
             return wantDays ? Infinity : 0;
         return wantDays ? end.adminDays[region] : regionControl(end)[region];
     }
-    function create({ h, R, D, C, admin }) {
+    function create({ h, R, D, C, admin, workEdgeSpeed }) {
         const roadYear = new Float64Array(R.edges.length).fill(Infinity), sea = Array.from({ length: R.nR + 1 }, () => []), seaChanges = new Map();
         const edgeAt = (a, b) => { for (let k = R.off[a]; k < R.off[a + 1]; k++)
             if (R.nbr[k] === b && !R.edges[R.eid[k]].sea)
@@ -180,20 +250,20 @@
         function rollbackLimit(r, year, popAt, max, previous = -Infinity) { let allowed = 0; if (previous < year)
             max = Math.min(max, year - previous); while (allowed < max && city(r, year - allowed - 1, popAt) >= 0)
             allowed++; return allowed; }
-        function reachable({ seat, id, owner, prov, year }) {
+        function reachable({ seat, id, owner, prov, year, core, limit=budget }) {
             const dist = new Map([[seat, 0]]), queue = new R.Heap(32);
             queue.push(seat, 0);
-            const add = (b, d) => { if (prov[b] !== id || owner[b] !== owner[seat] || d > budget || d >= (dist.get(b) ?? Infinity))
+            const add = (b, d) => { if ((prov && prov[b] !== id) || (core && !core.has(b)) || owner[b] !== owner[seat] || d > limit || d >= (dist.get(b) ?? Infinity))
                 return; dist.set(b, d); queue.push(b, d); };
             while (queue.n) {
                 const a = queue.pop(), v = queue.top;
                 if (v !== dist.get(a))
                     continue;
                 for (let k = R.off[a]; k < R.off[a + 1]; k++) {
-                    const ed = R.edges[R.eid[k]];
+                    const eid = R.eid[k], ed = R.edges[eid];
                     if (ed.sea)
                         continue;
-                    add(R.nbr[k], v + landDays(ed, admin, roadYear[R.eid[k]] <= year));
+                    add(R.nbr[k], v + landDays(ed, admin, roadYear[eid] <= year, workEdgeSpeed ? workEdgeSpeed[eid] : 1));
                 }
                 for (const link of sea[a]) {
                     const b = link.a === a ? link.b : link.a;
@@ -204,7 +274,57 @@
             }
             return dist;
         }
-        return { city, seat, rollbackLimit, reachable, budget, roadYear, seaChanges, protectTransportCities };
+        // 行省以治所的响应时限为界。迁都则沿同一批当年可用的道路和海路测算核心区，
+        // 只走当年的稳定辖区，新占前线不参与计算，也不能借其抄近路。
+        function capital({seat,owner,year,people,km,range,core,candidates}) {
+            if(core.size<5 || !candidates.length)return;
+            const travel=r=>reachable({seat:r,owner,year,core,limit:Infinity});
+            const home=travel(seat), districts=[];
+            let population=0,area=0;
+            for(const r of home.keys()) {
+                if(!core.has(r))continue;
+                const n=people(r);
+                if(!(n>0)) continue;
+                population+=n;
+                area+=R.area[r];
+                districts.push({r,n});
+            }
+            if(districts.length<5)return;
+            // 兼顾辖下居民、辖区面积和每个区块的固定事务，避免一座超级城市或大片荒地独占决策。
+            for(const d of districts)d.weight=.77*d.n/population+.15*R.area[d.r]/area+.08/districts.length;
+            function burden(r) {
+                let sum=0;
+                for(const d of districts)sum+=d.weight*(km(r,d.r)/range)**2;
+                return sum;
+            }
+            function days(routes) {
+                let sum=0;
+                for(const d of districts)sum+=d.weight*(routes.get(d.r)??Infinity);
+                return sum;
+            }
+            const current=days(home), load=burden(seat);
+            if(current<2 || load<.06 && current<3)return;
+            const offers=[];
+            for(const c of candidates)if(core.has(c.r) && home.has(c.r))
+                offers.push({...c,load:burden(c.r)});
+            // 大国先按地理负担预选，再逐城核算实际行程，避免穷举全图最短路。
+            if(offers.length>14) {
+                offers.sort((a,b)=>a.load*a.penalty-b.load*b.penalty || a.r-b.r);
+                offers.length=14;
+            }
+            let winner, best=.83;
+            for(const c of offers) {
+                const next=days(travel(c.r));
+                if(current-next<Math.max(.7,current*.13))continue;
+                const score=(.70*next/current+.30*(1+c.load)/(1+load))*c.penalty;
+                if(score<best) {
+                    best=score;
+                    winner={r:c.r,city:c.city,coreCount:districts.length,before:Math.round(current*10)/10,after:Math.round(next*10)/10};
+                }
+            }
+            return winner;
+        }
+        return { city, seat, rollbackLimit, reachable, capital, budget, roadYear, seaChanges, protectTransportCities };
     }
-    G.HistoryAdministration = { create, minTownPopulation, seatResidents, seatLand, cityPopulations, protectSeatCities, landDays, control, regionControl, presentValue };
+    G.HistoryAdministration = { create, tradingPorts, settleHarbor, townCapacity, residentsNeeded, populationTier, minTownPopulation, seatResidents, townSites, seatLand, cityPopulations, protectSeatCities, landDays, control, regionControl, presentValue };
 })(typeof self !== 'undefined' ? self : globalThis);

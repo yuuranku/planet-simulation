@@ -20,7 +20,21 @@
         }
         return d;
     }
-    function allocate({ R, human, species, popTotal, stage, potentialAt, effectsAt }) {
+    // 仅使用历史上开通、且一端确是远古港镇的航线。邻海区块间没有航线时不能凭空运粮。
+    function harborRoutes(h,C,seaSpeed) {
+        if (!h.settlements.some(s=>s.ancientPort)) return [];
+        const routes=[];
+        for(const lane of C.lanes) {
+            if(lane.kind!=='sea' || !(lane.km>0)) continue;
+            const start=C.cities[lane.sa], end=C.cities[lane.sb];
+            if(!start?.r || !end?.r || start.r===end.r) continue;
+            if(!h.settlements[start.idx]?.ancientPort && !h.settlements[end.idx]?.ancientPort) continue;
+            const source=h.seaLanes[Number(lane.id.slice(3))];
+            routes.push({a:start.r,b:end.r,start,end,year:lane.year,days:2+lane.km/seaSpeed,oneWay:source.oneWay});
+        }
+        return routes;
+    }
+    function allocate({ R, human, species, popTotal, stage, potentialAt, effectsAt, routesAtSea, year }) {
         if (typeof effectsAt !== 'function')
             throw Error('缺少人口组的文化与宗教效果');
         const n = R.nR, demand = new Float64Array(n + 1), production = new Float64Array(n + 1);
@@ -58,68 +72,81 @@
             tradeCapacity[r] = labor > 0 ? weightedTrade / labor : 1;
             tradeLoss[r] = labor > 0 ? weightedLoss / labor : 1;
         }
-        // Candidate paths are built once per tick. Exporters never resell imports.
-        const candidates = Array.from({ length: n + 1 }, () => []);
-        const neutral = edgeDays(R.edges);
-        for (let ek = 0; ek < R.edges.length; ek++) {
-            const e = R.edges[ek];
+        // 同一供需对只保留到岸成本最低的路线，进口不得转售。
+        const cheapest = new Map(), neutral = edgeDays(R.edges);
+        const missing = Float64Array.from(demand, (v, r) => Math.max(0, v - production[r]));
+        const landCount=R.edges.length, edgeCount=landCount+(routesAtSea?.length || 0);
+        for (let ek = 0; ek < edgeCount; ek++) {
+            const sea=ek>=landCount;
+            const e = sea ? routesAtSea[ek-landCount] : R.edges[ek];
+            if (sea && (year<e.year || !G.HistoryCities.cityExists(e.start,year) || !G.HistoryCities.cityExists(e.end,year))) continue;
             if (e.sea || !Number.isInteger(e.a) || !Number.isInteger(e.b) || e.a < 1 || e.b < 1 || e.a > n || e.b > n)
                 continue;
-            const days = neutral[ek];
-            if (!Number.isFinite(days) || days < 0)
-                continue;
+            const days = sea ? e.days : neutral[ek];
+            if (!Number.isFinite(days) || days < 0) continue;
             const toll = e.tollLaborHours === undefined ? 0 : e.tollLaborHours;
             if (!Number.isFinite(toll) || toll < 0)
                 throw Error('粮食通行费劳动时数无效');
-            const add = (from, to) => {
-                if (surplus[from] <= 0 || demand[to] <= production[to])
-                    return;
-                // Each edge has bounded annual capacity, reduced by route duration.
-                const sentLimit = production[from] * .10 * 30 / (30 + days) * tradeCapacity[from];
-                if (sentLimit <= 0)
-                    return;
-                const retention = 1 - Math.min(.3, days * .001 * tradeLoss[from]);
-                candidates[to].push({ from, days, retention, sentLimit, toll });
-            };
-            add(e.a, e.b);
-            add(e.b, e.a);
+            const from = surplus[e.a] > 0 ? e.a : e.b, to = from === e.a ? e.b : e.a;
+            if (surplus[from] <= 0 || !missing[to] || sea && e.oneWay && from!==e.a) continue;
+            const sentLimit = production[from] * .10 * 30 / (30 + days) * tradeCapacity[from];
+            const retention = 1 - Math.min(.3, days * .001 * tradeLoss[from]);
+            const price = (cost[from] + days * .08 + toll) / retention;
+            if (sentLimit <= 0 || !Number.isFinite(price)) continue;
+            const key = from * (n + 1) + to, old = cheapest.get(key);
+            if (!old || price < old.price || price === old.price && sentLimit > old.sentLimit)
+                cheapest.set(key, { from, to, retention, sentLimit, price, urgency: missing[to] / demand[to] });
         }
         let totalExport = 0, totalImport = 0, loss = 0, exchanges = 0, unmet = 0;
         const importedLaborCost = new Float64Array(n + 1), imported = new Float64Array(n + 1), exported = new Float64Array(n + 1), exportLoss = new Float64Array(n + 1);
-        for (let r = 1; r <= n; r++) {
-            const shortage = Math.max(0, demand[r] - production[r]);
-            if (!shortage)
+        // 同一批余粮先给本地缺口率高的地区，缺口率相同则先走低成本路线。
+        const routes = Array.from(cheapest.values()).sort((a, b) => b.urgency - a.urgency || a.price - b.price);
+        function deliver(p, wanted) {
+            const { from, to, retention } = p;
+            const quantity = Math.min(missing[to], wanted, Math.min(surplus[from], p.sentLimit) * retention);
+            if (!(quantity > 0)) return;
+            if (!p.used) { p.used = true; exchanges++; }
+            const sent = quantity / retention;
+            p.sentLimit = Math.max(0, p.sentLimit - sent);
+            surplus[from] = Math.max(0, surplus[from] - sent);
+            missing[to] -= quantity;
+            available[from] -= sent;
+            available[to] += quantity;
+            imported[to] += quantity;
+            exported[from] += sent;
+            exportLoss[from] += sent - quantity;
+            totalExport += sent;
+            totalImport += quantity;
+            loss += sent - quantity;
+            importedLaborCost[to] += quantity * p.price;
+        }
+        const requested = new Float64Array(n + 1), offered = new Float64Array(n + 1);
+        for (let i = 0, j; i < routes.length; i = j) {
+            const first = routes[i];
+            j = i + 1;
+            while (j < routes.length && routes[j].urgency === first.urgency && routes[j].price === first.price) j++;
+            if (j === i + 1) {
+                deliver(first, missing[first.to]);
                 continue;
-            const byId = new Map(), options = [], cheapest = new Map();
-            for (const p of candidates[r]) {
-                if (surplus[p.from] <= 0)
-                    continue;
-                const price = (cost[p.from] + p.days * .08 + p.toll) / p.retention;
-                const old = cheapest.get(p.from);
-                if (!old || price < old.price)
-                    cheapest.set(p.from, { route: p, price });
             }
-            for (const [from, choice] of cheapest) {
-                const p = choice.route, sent = Math.min(surplus[from], p.sentLimit);
-                const id = String(from);
-                byId.set(id, p);
-                // Model assumes one transport worker-day per 100 person-food-years.
-                options.push({ id, capacity: sent * p.retention, cost: choice.price });
-            }
-            const allocation = G.HumanAnchors.allocate(shortage, options);
-            for (const flow of allocation.flows) {
-                const route = byId.get(flow.id), sent = flow.quantity / route.retention;
-                surplus[route.from] = Math.max(0, surplus[route.from] - sent);
-                available[route.from] -= sent;
-                available[r] += flow.quantity;
-                imported[r] += flow.quantity;
-                exported[route.from] += sent;
-                exportLoss[route.from] += sent - flow.quantity;
-                totalExport += sent;
-                totalImport += flow.quantity;
-                loss += sent - flow.quantity;
-                exchanges++;
-                importedLaborCost[r] += flow.quantity * flow.cost;
+            // 同档同时报价。供方按缺口比例分粮，受方按报价比例收粮。遇到运力上限时再分剩余份额。
+            let active = routes.slice(i, j);
+            while (active.length) {
+                for (const p of active) {
+                    requested[p.from] += missing[p.to] / p.retention;
+                    offered[p.to] = 0;
+                }
+                for (const p of active) {
+                    const ratio = requested[p.from] ? Math.min(1, surplus[p.from] / requested[p.from]) : 0;
+                    p.offer = Math.min(p.sentLimit * p.retention, missing[p.to] * ratio);
+                    offered[p.to] += p.offer;
+                }
+                for (const p of active) {
+                    requested[p.from] = 0;
+                    if (offered[p.to] > missing[p.to]) p.offer *= missing[p.to] / offered[p.to];
+                }
+                for (const p of active) deliver(p, p.offer);
+                active = active.filter(p => p.sentLimit > 1e-9 && missing[p.to] > 1e-9 && surplus[p.from] > 1e-9);
             }
         }
         // Unit cost includes local labour on retained output and the full production,
@@ -136,5 +163,5 @@
             foodImport: imported, foodExport: exported, foodExportLoss: exportLoss, importedLaborCost, unitCost,
             summary: { exchanges, totalExport, totalImport, loss, unmet } };
     }
-    G.HumanEconomy = { allocate };
+    G.HumanEconomy = { allocate, harborRoutes };
 })(typeof self !== 'undefined' ? self : globalThis);

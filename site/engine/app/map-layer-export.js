@@ -175,9 +175,11 @@ function exportLayerPainter(key, grid, paths, cities, customLabels = []) {
         cased(paths.borders.province, "#706a62", 1.8, 0.9, [3, 2.5]);
     }
     else {
-        cased(paths.roads.local, "#ad7f57", 1.8, 0.85);
-        cased(paths.roads.regional, "#d68845", 2.4, 1.25);
-        cased(paths.roads.trunk, "#c2462f", 3.4, 1.9);
+        const roads = new Map();
+        for (const { key: grade, color, width } of window.MapView.roadStrokes(10, window.app.aux.style === "modern")) {
+            if (!roads.has(grade)) roads.set(grade, wrap(paths.roads[grade]));
+            if (roads.get(grade)) line(roads.get(grade), color, width);
+        }
         const rail = wrap(paths.roads.rail);
         if (rail) {
             line(rail, "#3a3f46", 1.7);

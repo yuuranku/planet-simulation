@@ -25,6 +25,10 @@
             ['地名后缀', [['places.port', '港口', 'list'], ['places.fort', '要塞', 'list'], ['places.pass', '关隘', 'list']]],
             ['附加称号', [['titles.vassal', '附庸国称号', 'text'], ['titles.colony', '殖民地称号', 'text'], ['titles.theocracy', '神权国称号（留空则用宗教库的）', 'text']]],
             ['城市规划（城市地图）', [
+                ['city.tradition', '建筑传统', 'sel', [['auto', '随文化库'], ['east', '华夏'], ['jiangnan', '江南'], ['shancheng', '山城'], ['japanese', '和风'], ['korean', '朝鲜半岛'],
+                    ['west', '西欧'], ['mediterranean', '地中海'], ['slavic', '斯拉夫'], ['celtic', '凯尔特'], ['boreal', '北方林地'], ['fjord', '峡湾'], ['arctic', '极地'],
+                    ['steppe', '草原'], ['iranian', '波斯'], ['mideast', '中东'], ['southasian', '南亚'], ['swahili', '东非海岸'], ['archipelago', '群岛'],
+                    ['sylvan', '精灵林地'], ['astral', '星辉'], ['dwarven', '矮人石城']]],
                     ['city.plan', '街巷形制', 'sel', [['auto', '自动'], ['axial', '中轴方城：坐北朝南、十字街、左右对称'], ['grid', '方格：棋盘街、广场居中'], ['organic', '依地形：顺山势河岸自然生长'], ['radial', '环形放射：广场为心、放射街与环街'], ['maze', '院落巷城：主街串起尽端巷']]],
                     ['city.wall', '城墙', 'sel', [['auto', '自动（按形制与地形：平原多方城，临河靠山多随形、椭圆）'], ['rect', '方城：四面直墙'], ['follow', '顺地形：沿山脊河岸绕城'], ['round', '圆城'], ['bastion', '棱堡：转角外伸尖角堡'], ['none', '不筑外城（堡垒、关隘照样筑城）']]],
                     ['city.wallFrom', '筑城人口门槛（市镇低于此数不筑城；治所、都城不受限）', 'text'],
@@ -42,6 +46,21 @@
     // ---------- 更新说明（最新在前） ----------
     // 第一条是当前版本，展开显示；其余折叠
     const NOTES = [
+      ['1.7.0', '魔法、奇观与重大工程', [
+        '新建世界的第六步可开启「魔法与奥秘」。从魔力浓度、源头、风系和流动方式，到社会、危险、纪元、特殊地貌、远古地貌与独立地图，均可单独调整。默认关闭魔法。',
+        '选择单一以太、四元素、八风或自定义风系。在 A10「魔法之风」按季节查看潮汐，用「循迹探访」寻找魔源、城镇与胜景。历史中的「魔潮纪事」记录思潮与各地的变化。',
+        '远古地貌可从九种中多选，或指定种数随机组合。导入「遗脊与高原」看巨兽遗脊和星落珠湖，导入「母树与环海」点望海母树，进入树干里的城市。',
+        '地表、地下和海底共用经纬度和历史年轴。种族可以选定居空间。海底有护泡城市与开放礁城，地下有菌丛和矿簇。魔力浓度影响法师人数，学院数量取决于生源和传授方式。',
+        'B11「兴趣点地图」汇集奇观、重大工程、自然胜景和历史遗迹。点击奇观打开实景，查看营造者、年代、保存状况或仿建渊源。在城内奇观与所在城市之间往返。',
+        '运河、堤防、长城等 22 类工程参与历史推演。工程可分段修建，影响交通、防灾和供养。点击工程线查看沿途实景，也可从导出地图中保存「奇观大工志」。',
+        '点城名或城标直接居中放大，也可将目标拖至画面中心后滚轮放大。近邻可同屏。进入实景后标签随场景切换，可从介绍定位街区、建筑、奇观与工程。',
+        '分级道路绕行山地并接入港口、城市和关塞。水城河道与外围水系相连，游牧营地外可见牧场与马群。边关、旧关、废城及多种建筑布局保留当地历史。',
+        '空白世界与已有地图都可使用创作台。右侧 1.4 进入魔法地貌，手工调整选址。绘制地形与人文范围后，可在检查页核对、补全或保留空白。',
+        '一个种族可有多个文明，每个文明归属一个种族。国家的主体文明、官方语言、国教和宗主国可以手动指定。支持 16 种普通政体，开启魔法后增加 9 种魔法政体。',
+        '种族库可调整适温、食量、成年年龄、衰老与寿命上限，并指定能在哪些空间定居。历史中的「人口与族群」可以查看不同居民的构成与去向。',
+        '在「魔潮纪事」选择魔法思潮，可追溯风脉观测等思潮的发源、接纳和传播。点事件可跳到对应的历史时间。',
+        '首都与省治可分开设置。历史中的主动迁都以长期稳定的本土核心区和交通为依据，近期扩张不会直接触发迁都。'
+      ]],
       ['1.6.5.6', '有城再设省 · 跨赤道气候', [
         '问卷移除了城镇数量选项。城镇根据人口、可居住土地和当地供养条件自动生成。正式省份从本国有居民的城镇中选省会，重划时也检查城市与省界的归属。',
         '海洋水汽可由南北两侧跨过赤道，季节校正连续过渡。降水带随热赤道移动；群系、土壤和农业沿用当地算出的温雨。'
@@ -357,7 +376,8 @@
             return `<tr><td>${i + 1}</td><td>${q.t}</td><td><b>${'ABCDE'[Math.max(0, q.o.indexOf(o), (q.legacy || []).indexOf(o))]}</b> ${o[1]}${o[2] ? ' · ' + o[2] : ''}${c}</td></tr>`;
         }).join('');
         const libs = st.libs ? (st.libs.ids === null ? '全部内置文化库' : `${(st.libs.ids || []).length + (st.libs.custom || []).length} 个库`) : '全部内置文化库';
-        return `<table class="settings">${rows}<tr><td>⚙</td><td>种子 / 网格</td><td>${st.seed} · ${(g => g.W + '×' + g.H)(G.Config.gridOf(st))}（由星球大小决定）</td></tr><tr><td>📚</td><td>文化库</td><td>${libs}</td></tr><tr><td>✦</td><td>宗教库</td><td>${st.rlibs ? (st.rlibs.ids === null ? '全部内置宗教库' : `${(st.rlibs.ids || []).length + (st.rlibs.custom || []).length} 个库`) : '全部内置宗教库'}</td></tr><tr><td>◉</td><td>种族库</td><td>${st.slibs ? (st.slibs.libraries || []).length + ' 个种族' : '默认种族'}</td></tr></table>`;
+        const magic = st.magic ? G.MagicSettings.summary(st).map(r => `<tr><td>${r.n}</td><td>${esc(r.t)}</td><td>${esc(r.b)} · ${esc(r.s)}</td></tr>`).join('') : '';
+        return `<table class="settings">${rows}${magic}<tr><td>⚙</td><td>种子 / 网格</td><td>${st.seed} · ${(g => g.W + '×' + g.H)(G.Config.gridOf(st))}（由星球大小决定）</td></tr><tr><td>📚</td><td>文化库</td><td>${libs}</td></tr><tr><td>✦</td><td>宗教库</td><td>${st.rlibs ? (st.rlibs.ids === null ? '全部内置宗教库' : `${(st.rlibs.ids || []).length + (st.rlibs.custom || []).length} 个库`) : '全部内置宗教库'}</td></tr><tr><td>◉</td><td>种族库</td><td>${st.slibs ? (st.slibs.libraries || []).length + ' 个种族' : '默认种族'}</td></tr></table>`;
     }
     function modal(title, body, foot = '') { $('libModalBody').innerHTML = `<header class="lm-head"><h3>${title}</h3><button class="x" data-lm-close><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><div class="lm-body">${body}</div>${foot ? `<footer class="lm-foot">${foot}</footer>` : ''}`; $('libModal').hidden = false; }
     function closeModal() { $('libModal').hidden = true; }
@@ -430,21 +450,20 @@
             document.querySelectorAll('#libModalBody [data-c]').forEach(el => lib.c[el.dataset.c] = split(el.value));
             try {
                 lib.traits = G.TraitEditor.read($('libModalBody'));
-                G.HumanRules.validateLibrary(lib, 'culture');
-            }
-            catch (err) {
-                alert('词条无效：' + err.message);
-                return;
-            }
-            {
                 const xs = document.querySelectorAll('#libModalBody [data-x]');
                 if (xs.length) {
                     lib.x = {};
-                    xs.forEach(el => setP(lib.x, el.dataset.x, el.dataset.xl ? split(el.value) : el.value.trim()));
+                    xs.forEach(el => {
+                        const path = el.dataset.x, value = el.value.trim();
+                        // 城门数与自动、多门共用字符串枚举，筑城人口则参与数值比较。
+                        const v = path === 'city.wallFrom' && /^\d+$/.test(value) ? Number(value) : value;
+                        setP(lib.x, path, el.dataset.xl ? split(value) : v);
+                    });
                 }
-            } // 扩展设定
-            if (!KEYS.some(([k]) => lib.n[k].length) && !lib.c.roots.length) {
-                alert('至少填写一类名称或组合词根');
+                G.HumanRules.validateLibrary(lib, 'culture');
+            }
+            catch (err) {
+                alert('文化库设置无效：' + err.message);
                 return;
             }
             if (l.builtin && !isNew) {

@@ -10,7 +10,7 @@
     const TEX_W = 360, TEX_H = 180;
     const textures = new Map();
     /* ---------- 地形图 → 陆海、海岸、高差 ---------- */
-    function analyse(img) {
+    function analyse(img, realms) {
         const c = document.createElement('canvas');
         c.width = TEX_W;
         c.height = TEX_H;
@@ -23,7 +23,14 @@
         for (let i = 0; i < n; i++) {
             const r = px[i * 4], gg = px[i * 4 + 1], b = px[i * 4 + 2];
             const lum = (r * 2 + gg * 3 + b) / 6;
-            const water = b - r > 20 && b >= gg - 8;
+            // 魔法地貌只参与陆海识别和网点明度，与其他地表共用墨色和海岸线。
+            let zone = 0;
+            if (realms) {
+                const col = Math.floor((i % TEX_W + .5) * realms.cW / TEX_W);
+                const row = Math.floor((Math.floor(i / TEX_W) + .5) * realms.cH / TEX_H);
+                zone = realms.regions[row * realms.cW + col];
+            }
+            const water = zone ? zone === 1 : b - r > 20 && b >= gg - 8;
             if (water) {
                 tone[i] = Math.max(0, Math.min(1, (lum - 150) / 90)) * .5;
                 continue;
@@ -31,21 +38,21 @@
             land[i] = 1;
             landCount++;
             const snow = lum > 222 && Math.abs(r - b) < 26;
-            tone[i] = snow ? 1 : Math.max(.34, Math.min(1, .5 + (r - gg) / 110 + (1 - lum / 255) * .32));
+            tone[i] = zone===3 ? .91 : snow ? 1 : Math.max(.34, Math.min(1, .5 + (r - gg) / 110 + (1 - lum / 255) * .32));
         }
         c.width = 0;
         return { land, tone, landShare: landCount / n };
     }
-    function loadTexture(src) {
+    function loadTexture(src, realms) {
         if (!src)
             return Promise.resolve(null);
-        if (textures.has(src))
+        if (!realms && textures.has(src))
             return textures.get(src);
         const p = new Promise(resolve => {
             const img = new Image();
             img.decoding = 'async';
             img.onload = () => { try {
-                resolve(analyse(img));
+                resolve(analyse(img, realms));
             }
             catch (_) {
                 resolve(null);
@@ -53,7 +60,7 @@
             img.onerror = () => resolve(null);
             img.src = src;
         });
-        textures.set(src, p);
+        if (!realms) textures.set(src, p);
         if (textures.size > 40)
             textures.delete(textures.keys().next().value);
         return p;
@@ -243,12 +250,14 @@
             addEventListener('pointercancel', () => this.up());
             this.layout();
         }
-        setSource(src) {
-            if (src === this.src)
+        setSource(src, realms) {
+            const realmKey = realms?.key;
+            if (src === this.src && realmKey === this.realmKey)
                 return;
             this.src = src;
-            loadTexture(src).then(tex => {
-                if (this.src !== src || tex === this.tex)
+            this.realmKey = realmKey;
+            loadTexture(src, realms).then(tex => {
+                if (this.src !== src || this.realmKey !== realmKey || tex === this.tex)
                     return;
                 // 换星球：旧地形按扫描波溶成新地形，而不是一帧跳过去
                 this.prev = this.reduced ? null : this.mix < .5 && this.prev ? this.prev : this.tex;
@@ -508,7 +517,7 @@
     } })
         .observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
     function mini(canvas, src, options = {}) {
-        const dpr = Math.min(2, devicePixelRatio || 1);
+        const dpr = window.AtlasViewport.pixelRatio(window.AtlasViewport.android ? 1 : 2);
         const size = options.size || 64;
         const cells = Math.round(size * dpr / (options.cellPx || 1.25));
         canvas.width = cells;

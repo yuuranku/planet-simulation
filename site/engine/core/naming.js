@@ -17,7 +17,8 @@
         return chosen.map(l => ({ ...l, n: Object.assign({ states: [], provinces: [], cities: [], mountains: [], rivers: [], lakes: [], seas: [], regions: [] }, l.n || {}), t: Object.assign({ monarchy: ['王国'], empire: ['帝国'], republic: ['共和国'], cityRepublic: ['城邦共和国'], nomadic: ['部族邦联'], chiefdom: ['酋邦'], league: ['氏族联盟'] }, Object.fromEntries(Object.entries(l.t || {}).filter(([k, v]) => k === 'duchy' || !Array.isArray(v) || v.length))), /* 自定义库留空的后缀用默认值（公国留空 = 不设这一级） */ c: l.c && l.c.roots && l.c.roots.length ? l.c : G.CultureExt.autoComposition(l) }));
     }
     function draftLibrary(culture, LIBS, seed) {
-        const known = LIBS.find(l => l.label === culture.library || l.id === culture.library);
+        const known = LIBS.find(l => l.id === culture.libraryId);
+        if (!known && culture.libraryId) throw Error('请为文明「' + culture.name + '」重新选择一个启用的文化库。');
         if (known)
             return known;
         // A newly drawn civilization has no historical library. Its stable ID

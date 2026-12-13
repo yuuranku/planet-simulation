@@ -1211,7 +1211,7 @@ var WorldPackage = (() => {
   var LIMIT = 160 * 1024 * 1024;
   var FORMAT = 5;
   var SCHEMA = "planet-forge-world";
-  var LEGACY_ENGINES = /* @__PURE__ */ new Set(["1.4.3", "1.4.6"]);
+  var LEGACY_ENGINES = /* @__PURE__ */ new Set(["1.4.3", "1.4.6", "1.6.5", "1.6.5.1", "1.6.5.2", "1.6.5.3", "1.6.5.4", "1.6.5.5", "1.6.5.6"]);
   var extensions = {
     "image/png": "png",
     "image/jpeg": "jpg",

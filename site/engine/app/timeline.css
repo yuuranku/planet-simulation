@@ -17,15 +17,14 @@ body.tl-on:has(#tlFeedAll:not([hidden])) .bottomright { display: none; }
 .tl-year span { font-size: 11.5px; color: var(--ink2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .tl-track { position: relative; flex: 1; min-width: 160px; height: 46px; cursor: pointer; touch-action: none; user-select: none; }
 .tl-track canvas { position: absolute; left: 0; top: 0; }
-.tl-ticks { position: absolute; left: 0; right: 0; top: 0; height: 9px; pointer-events: none; }
-.tl-tick { position: absolute; top: 1px; width: 6px; height: 6px; margin-left: -3px; border-radius: 50%; pointer-events: auto; cursor: pointer; box-shadow: 0 0 0 1px #fbf6ea; }
-.tl-tick.k-stage { width: 4px; height: 4px; margin-left: -2px; top: 2px; opacity: .7; }
-.tl-tick:hover { transform: scale(1.6); }
+.tl-ticks { position:absolute; left:0; top:0; width:100%; height:9px; }
+
 .tl-thumb { position: absolute; top: 7px; width: 4px; height: 26px; margin-left: -2px; border-radius: 2px; background: #2e2720; box-shadow: 0 0 0 2px #fbf6ea, 0 1px 4px rgba(0, 0, 0, .35); pointer-events: none; }
 .tl-chip { flex: none; min-width: 40px; height: 30px; padding: 0 10px; border-radius: 8px; background: #f7f2ea; font-size: 12.5px; font-weight: 600; color: var(--ink2); white-space: nowrap; }
 .tl-chip:hover { background: #f2ebde; }
 .tl-chip.on { background: var(--accent-soft); color: var(--accent); }
 .tl-chip.tl-ico { display: inline-flex; align-items: center; gap: 5px; padding: 0 10px 0 8px; }
+#tlMagic[hidden] { display: none !important; }
 .tl-chip.tl-ico svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
 .tl-seg { display: flex; flex: none; background: #f7f2ea; border-radius: 10px; padding: 3px; }
 .tl-seg button { padding: 5px 11px; font-size: 12.5px; color: var(--ink2); border-radius: 8px; white-space: nowrap; }
@@ -69,6 +68,15 @@ body.tl-on:has(#tlFeedAll:not([hidden])) .bottomright { display: none; }
 .tl-feedall li + li { border-top: 1px solid rgba(0, 0, 0, .04); }
 .tl-feedall li:hover { background: #f5efe5; }
 .tl-feedall li.on { background: var(--accent-soft); }
+.tl-arc-filter,.tl-arc-nav {display:flex; align-items:center; gap:4px; flex-wrap:wrap; padding:8px 0;}
+.tl-arc-nav {justify-content:space-between; font-variant-numeric:tabular-nums;}
+.tl-arc-filter button,.tl-arc-nav button {padding:5px 8px; font:500 12px var(--font); color:inherit; background:transparent; border:1px solid var(--hair);cursor:pointer;}
+.tl-arc-filter button[aria-pressed=true] {background:var(--accent);color:#141516}
+.tl-arc-nav button:disabled {opacity:.42;cursor:default}
+#tlFeedAll li.tl-magic-event { grid-template-columns: auto minmax(0, 1fr); align-items: center; row-gap: 4px; padding-block: 9px; }
+#tlFeedAll li.tl-magic-event b { text-align: left; }
+#tlFeedAll li.tl-magic-event span { grid-column: 1 / -1; }
+#tlFeedAll li.tl-magic-event:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .tl-feedall li b { font: 600 12px var(--font); color: #8a6d3b; font-variant-numeric: tabular-nums; text-align: right; }
 .tl-feedall li i { font: 600 10.5px var(--font); font-style: normal; padding: 1px 6px; border-radius: 5px; color: #fbf6ea; background: var(--c); white-space: nowrap; }
 .tl-feedall li.none { display: block; cursor: default; color: var(--ink3); text-align: center; padding: 18px 0; }
@@ -605,3 +613,36 @@ body.tl-on .tl-city { top: 12px; }
 .tl-rel-kids em.live { color: #2f7a4f; } .tl-rel-kids em.big { color: #7b3f8c; font-weight: 600; } .tl-rel-kids em.dead { color: #9a8f86; text-decoration: line-through; }
 .tl-rel-kids small { font-size: 11px; line-height: 1.5; color: var(--ink2); }
 .tl-legend .lg-row.tl-pick { cursor: pointer; }
+.c-pact { --c: #18897d; }
+.tl-legend .tl-pact-jump, .tl-pacts-stat button {
+    font: inherit; color: var(--ink); border: 0; background: none; cursor: pointer;
+    padding: 1px 3px; margin-left: auto; text-decoration: underline; text-underline-offset: 3px;
+}
+.tl-legend .tl-pact-jump:hover, .tl-pacts-stat button:hover { color: var(--accent); }
+.tl-legend:has(.tl-pacts) { width: 250px; }
+.tl-pacts-stat { flex: 1 1 100%; display: flex; align-items: center; color: var(--ink2); }
+.tl-pacts { flex: 1 1 100%; min-width: 0; overflow-y: auto; max-height: min(32vh, 264px); overscroll-behavior: contain; scrollbar-width: thin; }
+.tl-legend .tl-pact-row {
+    width: 100%; display: grid; grid-template-columns: 12px minmax(0, 1fr) auto; gap: 3px 8px;
+    padding: 7px 4px; align-items: center; text-align: left; font: inherit; color: var(--ink);
+    cursor: pointer; border: 0; border-bottom: 1px solid color-mix(in srgb, currentColor 14%, transparent); background: none;
+}
+.tl-legend .tl-pact-row:hover { background: rgba(69, 135, 207, .18); }
+.tl-legend .tl-pact-row b, .tl-legend .tl-pact-row span { white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+.tl-legend .tl-pact-row u { text-decoration: none; color: var(--ink2); }
+.tl-legend .tl-pact-row span { display: block; grid-column: 2 / -1; font-size: 11px; color: var(--ink3); }
+.tl-legend .tl-pacts-empty { flex-basis: 100%; }
+#tlLegend:has(.tl-pacts):not(.min) { left: calc(var(--rail) + 42px); }
+@media (max-width: 720px) {
+    #tlTicker.tl-caption { bottom: var(--tlh) !important; }
+    body:has(#tlLayer [data-l="alliance"].on) #tlTicker.tl-caption { right: 0 !important; }
+    body:has(#tlLayer [data-l="alliance"].on) #tlFocus:not([hidden]) {
+        top: 0 !important; bottom: auto !important; width: 100% !important; height: auto !important;
+        max-height: 26vh !important; overflow-y: auto; padding-top: 0 !important;
+    }
+    body:has(#tlLayer [data-l="alliance"].on) #tlFocus h3 { font-size: 19px !important; margin: 3px 0 !important; }
+    body:has(#tlLayer [data-l="alliance"].on) #tlFocus :is(.tf-head,.tf-fate) { padding-top: 4px !important; margin: 0 !important; }
+    body:has(#tlLayer [data-l="alliance"].on) #tlFocus :is(.tf-kpis,.tf-span,.tf-sub,.tf-eyebrow) { display: none !important; }
+    body:has(#tlLayer [data-l="alliance"].on) #tlFocusAllyRow { order: -1; }
+    body:has(#tlLayer [data-l="alliance"].on):has(#tlFocus:not([hidden])) #tlLegend { display: none !important; }
+}

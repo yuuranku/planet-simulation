@@ -109,6 +109,7 @@
                 riverPot[r] = cnt[r] ? sum[r] / cnt[r] : 0;
         }
         for (let r = 1; r <= nR; r++) {
+            if (!opt.origin.population[r]) continue;
             const riv = R.river[r] >= 4 ? 1 : R.river[r] === 3 ? 0.72 : R.river[r] === 2 ? (v2 ? 0.45 : 0.22) : 0; // 1.6.5：荒漠里的外来河蒸发大、等级偏低，中等河流也能养出摇篮
             if (!riv)
                 continue;
@@ -208,6 +209,7 @@
         if (!cradleR.length) { // 没有像样的大河：退而取土地潜力最高、人口最密的区块
             let b = 1, bv = -1;
             for (let r = 1; r <= nR; r++) {
+                if (!opt.origin.population[r]) continue;
                 const v = R.pot[r] * (0.3 + den[r] / Math.max(1e-12, maxDen)) * TYPE[typeOf(r)].cradle;
                 if (v > bv) {
                     bv = v;
@@ -391,7 +393,9 @@
                 spreadIdea(k, o.s, rndM, null, null); });
         }
         function spreadIdea(k, s, rnd, reqMax, reqSrc) {
-            const prev = (s - 1) * NN, gap = Math.max(60, 0.35 * (S[s] - S[s - 1]));
+            // 工业时代只在终局前留出数十年，发源地仍须先进入上一阶段。
+            const industrial = maxStage === 8 && s === 8 && !IDEAS[k].mil;
+            const prev = (s - 1) * NN, gap = industrial ? 60 : Math.max(60, 0.35 * (S[s] - S[s - 1]));
             const lb = r => s === 1 ? 0 : Y[prev + r] >= INF ? INF : Y[prev + r] + gap;
             {
                 const I = IDEAS[k], aff = r => (I.aff && I.aff[typeOf(r)]) || 1, A = IA.subarray(k * NN, (k + 1) * NN), SR = new Int32Array(NN);
@@ -409,11 +413,13 @@
                     const local = I.id === 'horse' ? R.pasture[r] : market ? .60 * water + .40 * town :
                         workshop ? .45 * town + .30 * water + .25 * Math.min(1, R.slope[r] * 10) :
                         scholar ? .65 * town + .35 * R.pot[r] : .5 * R.pot[r] + .3 * town + .2 * water;
-                    const ready = Math.max(lb(r), Y[prev + r] + dS * (.56 + .28 * (1 - local)) * aff(r));
+                    const development = Y[prev + r] + dS * (.56 + .28 * (1 - local)) * aff(r);
+                    const ready = Math.max(lb(r), industrial ? Math.min(E - 125, development) : development);
                     cand.push([r, ready, 0, local]);
                 }
                 const earliest = cand.reduce((v, c) => Math.min(v, c[1]), INF);
-                const pool = cand.filter(c => c[1] <= earliest + 1.15 * dS);
+                const cutoff = industrial ? Math.max(earliest, E - 100) : earliest + 1.15 * dS;
+                const pool = cand.filter(c => c[1] <= cutoff);
                 for (const c of pool) {
                     const r = c[0];
                     let reuse = 0;
@@ -561,7 +567,7 @@
         cradles.forEach((cr, ci) => {
             const c0 = R.civ[cr.region];
             const hr = c0 >= 0 ? hearthR[c0] : 0;
-            const living = c0 >= 0 && (cr.valley.includes(hr) || centerDist(hr, cr.region) < 800);
+            const living = c0 >= 0 && h.civSpecies[c0] === opt.origin.founder[cr.region] && (cr.valley.includes(hr) || centerDist(hr, cr.region) < 800);
             if (living) {
                 cr.civ = c0;
                 cr.ancient = -1;
@@ -588,7 +594,7 @@
                     zone.push(r);
             const peak = Math.min(Y[5 * NN + cr.region], E - 900);
             const fall = clamp(peak + 250 + 450 * rnd(), Y[4 * NN + cr.region] + 300, E - 600);
-            const a = { name: nm + '文明', short: nm, lib: lib.label, libId: lib.id, libObj: lib, type, typeLabel: TYPE_LABEL[type], cradle: ci, fall, zone, successor: c0,
+            const a = { name: nm + '文明', short: nm, species: h.speciesLibraries[opt.origin.founder[cr.region]].id, lib: lib.label, libId: lib.id, libObj: lib, type, typeLabel: TYPE_LABEL[type], cradle: ci, fall, zone, successor: c0,
                 titles: titlesOf(lib, type) };
             ancient.push(a);
             cr.ancient = ancient.length - 1;
@@ -684,6 +690,7 @@
             const list = [];
             for (let r = 1; r <= nR; r++)
                 if (R.civ[r] === c) {
+                if (opt.origin.founder[r] !== h.civSpecies[c]) continue;
                     let a = civStart[c] + clamp(R.civCost[r] / q90[c], 0, 1.4) * span;
                     if (ancientOf[r] >= 0)
                         a = Math.max(a, ancientEnd[r]);
@@ -814,7 +821,8 @@
             const label = cr.river + '流域';
             cr.name = label;
             const who = cr.ancient >= 0 ? ancient[cr.ancient].name : (cr.civ >= 0 ? opt.cultureNames[cr.civ] : '');
-            ev(Y[NN + cr.region], 'cradle', `${label}出现最早的农业村落，${who}在此发端`, cr.region, { cradle: ci });
+            const settlers=h.speciesLibraries[opt.origin.founder[cr.region]];
+            ev(Y[NN + cr.region], 'cradle', `${label}的${settlers.label}居民建起最早的农业村落，${who}在此发端`, cr.region, { cradle: ci });
             const t3 = Y[3 * NN + cr.region];
             if (t3 < INF)
                 ev(t3, 'city', `${label}建起第一批城邦${regionName(cr.region) ? '，其中有' + regionName(cr.region) : ''}`, cr.region, { cradle: ci });
@@ -826,12 +834,12 @@
             if (a.ages[5] < INF)
                 ev(a.ages[5], 'empire', `${a.name}进入帝国时代`, cr.region, { ancient: ai });
             const succ = a.successor >= 0 ? opt.cultureNames[a.successor] : '后来者';
-            ev(a.fall, 'fall', `${a.name}衰亡，故地逐渐为${succ}所同化`, cr.region, { ancient: ai });
+            ev(a.fall, 'fall', `${a.name}衰亡，${succ}逐渐在故地兴起`, cr.region, { ancient: ai });
         });
         for (let c = 0; c < nCiv; c++) {
             const nm = opt.cultureNames[c], sn = SN(c), hr = hearthR[c];
             if (civCradle[c] < 0 && civStart[c] < INF)
-                ev(civStart[c], 'civ', `${nm}在${regionName(hr) || '故土'}一带形成（${TYPE_LABEL[civType[c]]}文明）`, hr, { civ: c });
+                ev(civStart[c], 'civ', `${nm}在${regionName(hr) || '故土'}一带形成（${h.speciesLibraries[h.civSpecies[c]].label} · ${TYPE_LABEL[civType[c]]}文明）`, hr, { civ: c });
             for (const s of [3, 4, 5, 6, 7, 8]) {
                 if (s > maxStage || civAges[c][s] >= INF)
                     continue;

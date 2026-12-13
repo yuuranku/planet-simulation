@@ -5,7 +5,7 @@
  * 历史地图里不显示标签。 */
 (function (G0) {
     'use strict';
-    /* 工厂：世界地图一份（G.Evidence），城市窗口里每次再起一份（城图上的标签，按城保存在世界标签里） */
+    /* 世界与实景共用面板和交互，按地点切换数据与坐标系。 */
     function makeEvidence(G, cfg) {
     const BASE = 'evidence/';
     const PIN_SCALE = 0.11; // 图钉素材像素 → 屏幕像素
@@ -79,10 +79,11 @@
     const EYE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
     const EYE_OFF = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2.5 12s3.5-6.5 9.5-6.5S21.5 12 21.5 12s-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.8"/><path d="M4 20 20 4"/></svg>';
     let app = null, cat = null, catById = new Map();
-    const S = { doc: emptyDoc(), open: false, mode: 'select', tab: 'paper', sel: null, editing: null, armed: null, threadFrom: null, threadColor: 'red',
+    const world = { doc: emptyDoc(), open: false, mode: 'select', tab: 'paper', sel: null, editing: null, armed: null, threadFrom: null, threadColor: 'red',
         markTool: null, markColor: '#b3191f', markW: 1, pinStyle: 'pin-01-red', cursor: null, picked: null,
         undo: [], redo: [], photos: new Map(), ink: { font: 'SpecialElite', fs: 1, color: '#1f1d1b', manual: false },
         focusBlock: null, dirtyAll: true, pinK: 1, rotFlip: false };
+    let S = world, board = null;
     const els = new Map(); // id → DOM（纸张、道具）
     const pinEls = new Map(); // id → DOM（图钉）
     let layer, papersEl, marksEl, handlesEl, threadCv, pinsEl, panel, bar, selBox, ghost, grain, fileInput, wallTop, wallBottom;
@@ -250,15 +251,15 @@
     }
     /* ---------------- 视图换算 ---------------- */
     const stageEl = () => cfg.stage ? cfg.stage() : $('stage');
-    const M = () => cfg.map ? cfg.map() : app && app.map;
-    const worldW = () => cfg.W || app.data.W;
+    const M = () => board || (cfg.map ? cfg.map() : app && app.map);
+    const worldW = () => board ? 1e9 : cfg.W || app.data.W;
     function view() { const m = M(); return m && app.data ? { m, v: m.view, W: worldW(), cx: (m.vw / 2 - m.view.x) / m.view.s } : null; }
     function wrapK(V, gx) { return Math.round((V.cx - gx) / V.W); }
     function toScreen(V, gx, gy, k) { if (k === undefined)
         k = wrapK(V, gx); return [V.v.x + (gx + k * V.W) * V.v.s, V.v.y + gy * V.v.s]; }
     function toGrid(sx, sy) { const V = view(); return [(sx - V.v.x) / V.v.s, (sy - V.v.y) / V.v.s]; }
     function stageXY(e) { const r = M().cv.getBoundingClientRect(); return [e.clientX - r.left, e.clientY - r.top]; }
-    const normX = x => { if (cfg.W) return x; const W = app.data.W; return ((x % W) + W) % W; };
+    const normX = x => { if (board || cfg.W) return x; const W = app.data.W; return ((x % W) + W) % W; };
     /* ---------------- 手绘笔迹（按 id+seed 定种子：同一笔每次画出来都一样；var 决定这一笔的手势） ---------------- */
     const hash = s => { let x = 2166136261; for (let i = 0; i < s.length; i++)
         x = Math.imul(x ^ s.charCodeAt(i), 16777619); return x >>> 0; };
@@ -2984,7 +2985,7 @@
         return;
     } try {
         if (window.parent !== window)
-            window.parent.postMessage({ channel: 'daylight-atlas', type: 'evidence', open: S.open, hidden: !!S.doc.hidden, count: count(), history: inHistory() }, location.origin);
+            window.parent.postMessage({ channel: 'daylight-atlas', type: 'evidence', scope: board?.site.kind, place: board?.name, open: S.open, hidden: !!S.doc.hidden, count: count(), history: inHistory() }, location.origin);
     }
     catch (_) { } }
     let toastTimer = 0;
@@ -2997,6 +2998,7 @@
         return d;
     }
     function load(doc, markers) {
+        if (board) switchBoard(null);
         exitEdit(true);
         clearDom();
         S.doc = normDoc(doc && doc.v === 1 ? clone(doc) : fromMarkers(markers));
@@ -3019,7 +3021,7 @@
         notify();
     }
     // 兼容旧存档：单独钉在地图上、写了名字的图钉同时记成旧版“标记”
-    function markers() { return pins().filter(p => !p.on && p.label).map(p => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, n: p.label })); }
+    function markers() { return world.doc.pins.filter(p => !p.on && p.label).map(p => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100, n: p.label })); }
     async function photosFor(doc) {
         const out = {};
         if (!doc)
@@ -3066,13 +3068,67 @@
     }
     // 城图上的标签：按城存在世界标签里（随世界存档、世界文件导出），不进世界地图的撤销栈
     let TOWNS = {};
-    const townDoc = key => (TOWNS[key] ? clone(TOWNS[key]) : null);
-    function saveTown(key, doc) { if (doc && (doc.items.length || doc.pins.length || doc.threads.length || doc.marks.length || doc.hidden))
-        TOWNS[key] = clone(doc);
-    else
-        delete TOWNS[key]; clearTimeout(saveT); saveT = setTimeout(() => { persistNow(); }, 500); }
+    function townDoc(key) {
+        const doc = board?.key === key ? S.doc : TOWNS[key];
+        return doc ? clone(doc) : null;
+    }
+    function rememberTown(key, doc) {
+        if (doc && (doc.items.length || doc.pins.length || doc.threads.length || doc.marks.length || doc.hidden))
+            TOWNS[key] = doc;
+        else delete TOWNS[key];
+    }
+    function saveTown(key, doc) {
+        rememberTown(key, doc && clone(doc));
+        clearTimeout(saveT);
+        saveT = setTimeout(persistNow, 500);
+    }
+    function snapshot() {
+        if (board) rememberTown(board.key, S.doc);
+        return Object.assign(clone(world.doc), Object.keys(TOWNS).length ? { towns: clone(TOWNS) } : {});
+    }
+    function switchBoard(next) {
+        exitEdit(true);
+        clearDom();
+        if (board) rememberTown(board.key, S.doc);
+        board = next;
+        // 世界面板的开关、选项和撤销栈在实景期间原样保留。照片资源共享。
+        S = board ? { ...world, doc: normDoc(TOWNS[board.key] || emptyDoc()), open: S.open,
+            tab: S.tab === 'wall' ? 'paper' : S.tab, mode: 'select', undo: [], redo: [],
+            armed: null, sel: null, threadFrom: null, cursor: null, markTool: null } : world;
+        S.dirtyAll = true;
+        cfg.noWall = !!board;
+        document.body.classList.toggle('ev-open', S.open);
+        if (board) {
+            document.body.classList.remove('ev-wallmode');
+            layer.classList.remove('ev-lamp');
+        }
+        const title = panel.querySelector('.ev-title');
+        title.firstChild.textContent = board ? (board.site.kind === 'city' ? '城市标签' : '实景标签') : '标签';
+        title.lastChild.textContent = board ? board.name : 'EVIDENCE';
+        title.title = board ? board.name : '';
+        title.style.overflow = 'hidden';
+        title.style.textOverflow = 'ellipsis';
+        panel.querySelector('[data-p=tab][data-v=wall]').style.display = board ? 'none' : '';
+        panel.querySelectorAll('[data-p=tab],[data-p=mode]').forEach(b =>
+            b.classList.toggle('on', b.dataset.v === S[b.dataset.p]));
+        for (const id of photoIds()) photoUrl(id);
+        syncThreadColor();
+        renderBody();
+        syncArmed();
+        notify();
+    }
+    function sync() {
+        if (!cfg.suffix && panel) {
+            const d = app.map.detail;
+            const target = d?.active && d.regionFade > 0 && d.camera ? d.selectedLayer : undefined;
+            if (board?.layer !== target || board?.site !== target?.site)
+                switchBoard(target ? new G.DetailLabels(d, target) : null);
+            if (board) board.camera = d.camera;
+        }
+        render();
+    }
     let onOpenHook = null;
-    return { init, toggle, load, setHidden, snapshot: () => Object.assign(clone(S.doc), Object.keys(TOWNS).length ? { towns: clone(TOWNS) } : {}), markers, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = t && typeof t === 'object' ? clone(t) : {}; }, sync: () => render(), refreshList: () => renderList(), handleShortcut: op => { if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, _S: S };
+    return { init, toggle, load, setHidden, snapshot, markers, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = t && typeof t === 'object' ? clone(t) : {}; }, sync, refreshList: () => renderList(), handleShortcut: op => { if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, get _S() { return S; } };
     }
     G0.makeEvidence = makeEvidence;
     G0.Evidence = makeEvidence(G0, {});

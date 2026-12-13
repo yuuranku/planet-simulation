@@ -139,6 +139,13 @@
                 : scopedCountry ? (k, e) => localCountries.has(e.id) : null);
         const previous = doc[table];
         const manual = new Set(previous.filter(e => e.src !== 'auto').map(e => e.id));
+        // 国家手动指定的文明、语言、国教和宗主国也属于作者的选择。
+        const ref = C.COUNTRY_LINKS.find(r => r.layer === layer);
+        if (ref)
+            for (const country of doc.countries) {
+                const id = country[ref.selected];
+                if (Number.isInteger(id) && id >= 0) manual.add(id);
+            }
         const protectedProvinces = layer === 'country' ? new Set(doc.provinces.filter(p => p.src !== 'auto').map(p => p.id)) : null;
         const provinceOwners = layer === 'country' ? new Set(doc.provinces.filter(p => protectedProvinces.has(p.id)).map(p => p.country)) : null;
         const field = h.layers[layer], next = Int16Array.from(field), src = raw.layers[layer], added = [];
@@ -168,13 +175,13 @@
             if (layer === 'province')
                 props.country = parentOf(k);
             if (layer === 'country')
-                Object.assign(props, { currentRegime: row.regime ?? null, currentReligion: parents[row.religion]?.id ?? null, gradKm: row.gradKm || 0 });
+                Object.assign(props, { currentRegime: row.regime ?? null, ...(row.regimeOverride && {regimeOverride:row.regimeOverride}), currentReligion: parents[row.religion]?.id ?? null, gradKm: row.gradKm || 0 });
             if (layer === 'language')
                 props.culture = parents[row.culture]?.id ?? null;
             if (layer === 'culture')
-                Object.assign(props, { subsistence: row.subsistence ?? null, library: row.library });
+                Object.assign(props, { subsistence: row.subsistence ?? null, library: row.library, libraryId: row.libraryId, species: row.species });
             if (layer === 'religion')
-                props.type = row.type ?? null;
+                Object.assign(props, { lib: row.lib, type: row.type });
             return props;
         };
         function adopt(k) {
@@ -189,7 +196,7 @@
                 e = matches[k] = { id: nextId++, src: 'auto', color: C.color(previous.length + added.length, layer), ...props };
                 added.push(e);
             }
-            else if (mode === 'all' && e.src === 'auto' && Object.keys(props).some(key => key === 'color' ? props.color.some((v, n) => v !== e.color?.[n]) : props[key] !== e[key]))
+            else if (mode === 'all' && !manual.has(e.id) && Object.keys(props).some(key => key === 'color' ? props.color.some((v, n) => v !== e.color?.[n]) : props[key] !== e[key]))
                 updates.push([e, props]);
             return e.id;
         }
@@ -240,7 +247,7 @@
                     retained.add(adopt(k));
         if (mode === 'all')
             for (const e of previous) {
-                if ((country == null || e.country === country) && (!languageOwners || languageOwners.has(e.culture)) && (!scopedCountry || localCountries.has(e.id)) && e.src === 'auto' && !retained.has(e.id) && !provinceOwners?.has(e.id))
+                if ((country == null || e.country === country) && (!languageOwners || languageOwners.has(e.culture)) && (!scopedCountry || localCountries.has(e.id)) && !manual.has(e.id) && !retained.has(e.id) && !provinceOwners?.has(e.id))
                     removed.add(e.id);
             }
         // Layers can be requested individually and in either order. Resolve the

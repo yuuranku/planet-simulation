@@ -22,14 +22,147 @@
         }
         return { out, lo, hi, n, stops };
     }
+    // 二分二至的魔潮随纬度错相。只改变此时的强度，全年宜居度仍取年均场。
+    // 平面与球面共用地貌边界、经线接缝、海岸裁切和涡心旋向。
+    // 与高程、坡向共用采样坐标。先定地表材质，再由正常的晕渲、降雪、河网和等高线完成地图。
+    function realmPainter(world, topic) {
+        const {M, P} = world, {W,H, surface:{zone,strength}}=M;
+        const compo=topic==='compo', sphere=topic==='globe', step=2*Math.PI/W;
+        const noise=G.Noise.simplex3(M.seed ^ 0x4d4f5250);
+        const unit=x=>Math.max(0,Math.min(1,x));
+        const soft=x=>{const t=unit(x);return t*t*(3-2*t);};
+        const eyes=M.sites.filter(s=>s.metrics.region===1).map(({x,y,metrics:m})=>({
+            x,y, ...m, sin:Math.sin(y*step), cos:Math.cos(y*step), scale:1/(step*m.radius)
+        }));
+        // 在两格之间只混合实际有覆盖的地貌，避免用最近格的编号截出方边。
+        return (gx,gy,row,land,rgb,h) => {
+            const ix=Math.floor(gx-.5), x0=ix<0?W-1:ix, x1=x0===W-1?0:x0+1;
+            const a=row.r0+x0, b=row.r0+x1, c=row.r1+x0, d=row.r1+x1;
+            if (!(zone[a]|zone[b]|zone[c]|zone[d])) return false;
+            const tx=gx-.5-ix, ty=row.ty;
+            const ka=strength[a]*(1-tx)*(1-ty), kb=strength[b]*tx*(1-ty);
+            const kc=strength[c]*(1-tx)*ty, kd=strength[d]*tx*ty;
+            const hi=Math.max(ka,kb,kc,kd);
+            const id=zone[hi===ka?a:hi===kb?b:hi===kc?c:d];
+            if (!hi || (id===1)===land) return false;
+            const power=((zone[a]===id?ka:0)+(zone[b]===id?kb:0)+(zone[c]===id?kc:0)+(zone[d]===id?kd:0))/255;
+            const sin=Math.sin(gy*step), cos=Math.cos(gy*step);
+            const u=16*sin*Math.cos(gx*step), v=16*sin*Math.sin(gx*step), w=16*cos;
+            const broad=noise(u,v,w), fold=noise(u*2.2+broad*.45,v*2.2+8,w*2.2);
+            const grit=noise(u*5.8,v*5.8+fold*.42,w*5.8);
+            const dust=noise(u*14+grit*.38,v*14,w*14+3);
+            // 噪声只扰动中间的过渡带。强度趋零时，色差也必须连续归零。
+            const fringe=Math.min(1-power,power*2);
+            let mix=soft(power*1.34+fringe*(.27*grit+.14*dust))* (compo ? .58 : .88);
+            let r,g,bl;
+            if (id===1) {
+                // 海眼的深色主体来自下切的海床；以不同螺距的断续流纹表现表层剪切。
+                for (const eye of eyes) {
+                    if (Math.abs(gy-eye.y)>eye.radius*1.8) continue;
+                    const angle=(gx-eye.x)*step, radial=sin*Math.cos(angle);
+                    if (radial*eye.sin+cos*eye.cos<.95) continue;
+                    const x=sin*Math.sin(angle)*eye.scale, y=(radial*eye.cos-cos*eye.sin)*eye.scale;
+                    const dist=Math.hypot(x,y);
+                    if (dist>1.6) continue;
+                    const phi=Math.atan2(y,x)+eye.phase;
+                    const eddy=dist*(1+.13*Math.sin(phi*2)+.09*fold)+.022*grit;
+                    const theta=phi+eye.spin*((3.4+.55*Math.cos(eye.phase))*Math.log1p(7*Math.max(0,eddy))+.23*grit+.08*dust);
+                    const depth=unit(-h/10000), core=Math.exp(-eddy*eddy*29);
+                    const shear=soft(dist*11)*soft((1.05-dist)*1.8);
+                    const crest=soft((Math.cos(theta*2+.42*Math.sin(phi))-.45)*1.9);
+                    const spray=soft((Math.sin(5*theta+2.2*dist+grit)-.76)*4.5);
+                    const foam=(.7*crest+.35*spray)*shear*unit(.68+grit*.55+dust*.39);
+                    const light=(sphere ? .80 : 1)*(foam*94+fold*12+grit*7);
+                    r=93-42*depth-29*core+light;
+                    g=169-42*depth-43*core+light*.84;
+                    bl=190-29*depth-40*core+light*.67;
+                    mix=unit(Math.sqrt(power)*(compo ? .6 : 1.13));
+                    break;
+                }
+                if (r===undefined) return false;
+            } else {
+                const z=unit(h/3500), ridge=soft(1-Math.abs(fold+.18*grit)*1.7);
+                let rock=broad*20+grit*12+dust*5+z*19;
+                switch(id) {
+                    case 2: { // 暖色熔岩台地，深色玄武岩脊，熔流只露在少数沟槽。
+                        const basalt=ridge*soft(.64+power*.44-grit*.24);
+                        const seam=soft(1-Math.abs(2*broad+.25*fold+.07*dust)*6.5)*soft(power*1.6-.27)*soft(.94+.29*grit+.28*dust);
+                        const scree=soft(1-Math.abs(grit+.25*dust)*3.4)*ridge;
+                        rock-=scree*18;
+                        r=205+rock*.7-basalt*62+seam*70;
+                        g=124+rock-basalt*38+seam*40;
+                        bl=75+rock*.78-basalt*9-seam*44;
+                        break;
+                    }
+                    case 3: {
+                        const ice=14*grit+26*ridge+10*dust;
+                        r=124+ice+42*z; g=194+ice*.66+23*z; bl=222+ice*.43+14*z;
+                        break;
+                    }
+                    case 4: r=162+rock+ridge*35; g=140+rock+ridge*35; bl=178+rock+ridge*38; break;
+                    case 5: r=65+rock; g=135+rock; bl=91+rock*.66; break;
+                    case 6: r=99+rock+ridge*25; g=77+rock; bl=124+rock; break;
+                    case 7: r=110+rock; g=126+rock-27*ridge; bl=120+rock+13*ridge; break;
+                    case 8: { // 风化荒地，灰褐裸岩与浅色冲沟，沿山谷保留原来的明暗。
+                        const cut=soft(1-Math.abs(grit+.23*dust)*4.3);
+                        const shale=rock*.77-ridge*32+fold*14+cut*(8+13*ridge);
+                        const rim=1-soft(power);
+                        r=172+shale+56*rim; g=161+shale+43*rim; bl=154+shale+6*rim;
+                        mix*=.91+.09*ridge;
+                        break;
+                    }
+                }
+                if (sphere) {
+                    const dim=id===3 ? .98 : .83;
+                    r*=dim; g*=dim; bl*=dim;
+                }
+            }
+            rgb[0]+=(r-rgb[0])*mix;
+            rgb[1]+=(g-rgb[1])*mix;
+            rgb[2]+=(bl-rgb[2])*mix;
+            return true;
+        };
+    }
+    // 母树使用地形原有的山体光照。叶簇只改变林地材质，根谷间保留原生土色与水道。
+    function forestSurface(tree, topic) {
+        const orbital=topic==='globe', amount=orbital ? .83 : topic==='compo' ? .42 : .62;
+        const R=tree.radius, noise=G.Noise.simplex2(tree.seed ^ 0x6f616b);
+        return (gx,gy,col) => {
+            const y=gy-.5;
+            if (Math.abs(y-tree.y)>1.55*R) return false;
+            const delta=gx-.5-tree.x, u=(delta-Math.round(delta/tree.W)*tree.W)*tree.cos/R;
+            if (Math.abs(u)>1.55) return false;
+            const p=G.WorldTree.sample(tree,gx-.5,y);
+            if (!p) return false;
+            const v=(y-tree.y)/R;
+            const grove=noise(9*u,9*v)*.55+noise(24*u,24*v)*.3+noise(74*u,74*v)*.15;
+            const wet=Math.min(1, Math.max(0,p.crown*(1.25+.38*grove)+p.root*.16*Math.max(0,1.26-u*u-v*v)));
+            if (wet<.005) return false;
+            const blend=amount*wet*(2-wet);
+            const light=grove*43+noise(45*u,45*v)*10+12*p.crown;
+            const r=orbital ? 35 : 105, g=orbital ? 85 : 159, b=orbital ? 46 : 93;
+            col[0]+=(r+light-col[0])*blend;
+            col[1]+=(g+light*.89-col[1])*blend;
+            col[2]+=(b+light*.46-col[2])*blend;
+            return true;
+        };
+    }
+    function magicTide(M, y, season) {
+        if (M.settings.flow !== 'tide') return 1;
+        const phase = season * Math.PI / 2;
+        return 1 + 0.26 * Math.sin(phase) * Math.cos(Math.PI * y) +
+            0.16 * Math.cos(phase) * Math.sin(Math.PI * y);
+    }
     const RAMPS = {
+        magic: lut([[0,'#11182f'], [19,'#30275e'], [35,'#574594'], [48,'#3666a2'],
+            [60,'#188c9b'], [73,'#5ec8be'], [88,'#f4ca77'], [100,'#fff4d1']], 0, 100),
         land: lut([[0, '#a9d18a'], [150, '#bcd98f'], [450, '#dfe29c'], [900, '#efd796'], [1500, '#e6b878'], [2200, '#d09062'], [3000, '#ae7452'], [3900, '#94705e'], [4800, '#d9d2cc'], [5600, '#f7f5f2']], 0, 6000),
         sea: lut([[-7000, '#86bcdc'], [-4500, '#93c6e2'], [-2500, '#a6d2ea'], [-900, '#b9ddee'], [-180, '#cbe7f3'], [0, '#d7eef6']], -7000, 0),
         agri: lut([[0, '#f6f1df'], [0.2, '#e9d697'], [0.45, '#bfbe69'], [0.7, '#739844'], [1, '#366539']], 0, 1),
         habit: lut([[0, '#f2ece4'], [0.2, '#d5ded5'], [0.45, '#9fcabf'], [0.7, '#559d98'], [1, '#236268']], 0, 1),
         veg: lut([[0, '#eee2c8'], [0.25, '#d3d598'], [0.5, '#99bb75'], [0.75, '#579352'], [1, '#245f40']], 0, 1),
         pop: lut([[0, '#f6f1e8'], [1, '#f4dfb4'], [2, '#f2b46a'], [3, '#e07a46'], [4, '#b8403c'], [5, '#6e1d3c']], 0, 5),
-        smonsoon: lut([[-6, '#98471e'], [-3, '#d3935f'], [-1, '#f1d7b4'], [0, '#f3f2e8'], [1, '#b8dcd6'], [3, '#529b9d'], [6, '#186077']], -6, 6),
+        smonsoon: lut([[-5, '#954b25'], [-2.5, '#cd8353'], [-1, '#eed0a8'], [0, '#f5f1e4'], [1, '#aed9cc'], [2.5, '#479894'], [5, '#185974']], -5, 5),
         scurrent: lut([[-5, '#8fbdcc'], [-2, '#c1dde3'], [-0.5, '#dce9eb'], [0, '#ebf2ef'], [0.5, '#f2ebe3'], [2, '#eed5c6'], [5, '#dda99a']], -5, 5),
         sprecip: lut([[0, '#f3e6c4'], [40, '#ece0a4'], [120, '#c4df9c'], [260, '#7cc8ae'], [500, '#4c9ad4'], [900, '#3561bd'], [1500, '#2b3f93']], 0, 1500),
         stemp: lut([[-45, '#323a8f'], [-25, '#5774cc'], [-8, '#9fc4ec'], [3, '#d8ecf2'], [12, '#f4f1c6'], [20, '#f6cd82'], [28, '#ec8d55'], [36, '#c9433d'], [44, '#8a1b35']], -45, 44)
@@ -41,8 +174,9 @@
             coastA: 0.62, lakeEdge: '#5c8cb0', lakeEdgeA: 0.55, shade: 0.68, contourA: 0.85, seaSmooth: true, cross: '#f6fbfe', crossDeep: '#6a9cc4' },
         antique: { land: lut([[0, '#e9dcb6'], [300, '#e2cf9f'], [900, '#d6b783'], [1800, '#c39a68'], [3000, '#a87e58'], [4500, '#c9b79b'], [5600, '#efe6d4']], 0, 6000),
             sea: lut([[-7000, '#a9b9ac'], [-3000, '#bcc8b7'], [-600, '#cdd5c1'], [0, '#dde0cb']], -7000, 0), lake: '#b9c7b6', coast: '#5a4026', shade: 0.75, bg: '#e8dcc0', post: 'paper' },
-        modern: { land: lut([[0, '#e6eedc'], [400, '#e9ecdf'], [1200, '#ebe8dd'], [2500, '#e5e0d6'], [4000, '#ebe8e4'], [5600, '#fafafa']], 0, 6000),
-            sea: lut([[-7000, '#9ccbe0'], [-2000, '#a8d4e6'], [0, '#b5dcec']], -7000, 0), lake: '#a8d4e6', coast: '#8fb6c8', shade: 0.38, bg: '#f2f3f0' },
+        modern: { land: lut([[0, '#f7f8f7'], [600, '#f6f7f5'], [2500, '#efeee9'], [4500, '#ebeae8'], [5600, '#fafafa']], 0, 6000),
+            sea: lut([[-7000, '#96bae9'], [-2000, '#a6c7f6'], [0, '#b5d2fc']], -7000, 0), lake: '#abcaf7', coast: '#9abfe8',
+            shade: .16, shMin: .94, shMax: 1.04, contourA: .12, bg: '#f7f8f7' },
         nautical: { land: lut([[0, '#f2e2ae'], [1000, '#ecd9a2'], [3000, '#e1cc96'], [5600, '#f4ecd8']], 0, 6000),
             sea: lut([[-7000, '#cfe3ee'], [-1000, '#dceaf2'], [-200, '#e8f2f6'], [-30, '#b9d9e8'], [0, '#a6cfe2']], -7000, 0), lake: '#b9d9e8', coast: '#2c2a26', shade: 0.4, bg: '#f4f0e4', post: 'bands' },
         blueprint: { land: lut([[0, '#2f6aa8'], [2000, '#3a76b4'], [5600, '#5a92c8']], 0, 6000), sea: lut([[-7000, '#0f2f5a'], [0, '#1a4478']], -7000, 0),
@@ -71,7 +205,7 @@
         lake: '#aec7c4', coast: '#5a4a32', wave: '#5b7c80', shore: '#e6eadf', lift: '#f3eee2'
     };
     const CURRENT_INK = { warm: '#bc492e', cold: '#25669b', neutral: '#718b90', threshold: 0.35 };
-    const analyticalTopics = new Set(['koppen', 'biome', 'soil', 'basin', 'agri', 'habit', 'veg', 'smonsoon', 'scurrent', 'sprecip', 'stemp']);
+    const analyticalTopics = new Set(['magic', 'koppen', 'biome', 'soil', 'basin', 'agri', 'habit', 'veg', 'smonsoon', 'scurrent', 'sprecip', 'stemp']);
     const thematicStyle = {
       sea: lut([[-7000, '#c7d8df'], [-900, '#d6e3e7'], [0, '#e2eced']], -7000, 0),
       lake: '#b4cdd6', coast: '#718a91', coastA: 0.54, lakeEdge: '#7c989f',
@@ -228,12 +362,12 @@
         }
         return colors;
     }
-    // 地图集国色：赭黄、陶红、灰紫、湖绿和青蓝相互交错，同时留出纸色和水面。
+    // 舆图用色：朱砂、杏黄、松绿、石青与藕紫。纸面提亮后，近岸蓝仍应深于浅海。
     const countryInks = [
-        '#db9a83', '#9bb991', '#c2a5c9', '#e3c081', '#88b6b2', '#bd8793',
-        '#a0b2cb', '#c5bc83', '#d4a3b0', '#91a57f', '#b59cc1', '#d7ab78',
-        '#84aba2', '#cb8d79', '#b7b1cc', '#d4c897', '#91b8c8', '#bcaa8b',
-        '#d7b9c9', '#a4c3aa', '#b88eac', '#e0b395', '#8e9db8', '#adba8a'
+        '#df927d', '#91b87e', '#b69ac8', '#e7b85e', '#60b3a6', '#be7485',
+        '#819fca', '#bbba70', '#e39eb4', '#719c75', '#a682b5', '#dc9f65',
+        '#77ab98', '#c77b62', '#9896c9', '#dacb81', '#669eb1', '#baa281',
+        '#c59aaf', '#97c4a2', '#b880a3', '#ecb18c', '#7789af', '#a7b672'
     ].map(hex);
     function countryInk(id) {
         return countryInks[id % countryInks.length].slice();
@@ -257,6 +391,7 @@
     function assignCountryColors(adjacency, order, fixedColors = [], predecessors = []) {
         const count = adjacency.length, output = new Array(count), distances = new Array(count), slots = new Int16Array(count).fill(-1);
         const used = new Uint32Array(countryInks.length), min = new Float64Array(countryInks.length);
+        const nearby = new Uint8Array(countryInks.length);
         for (let id = 0; id < count; id++) {
             const rgb = fixedColors[id];
             if (!rgb) continue;
@@ -272,7 +407,13 @@
         for (const id of order) {
             if (output[id]) continue;
             min.fill(1);
+            nearby.fill(0);
             for (const other of adjacency[id]) {
+                // 隔着一个邻国也尽量避免同色，不牺牲直接接壤的辨识度。
+                for (const next of adjacency[other]) {
+                    const slot = slots[next];
+                    if (slot >= 0) nearby[slot] = 1;
+                }
                 const d = distances[other];
                 if (d) for (let k = 0; k < min.length; k++) min[k] = Math.min(min[k], d[k]);
             }
@@ -284,7 +425,7 @@
                 for (let t = 0; t < min.length; t++) {
                     const k = (id * 7 + t) % min.length;
                     // 色差足够后在合格颜色间轮换，避免整片大陆仅反复出现一对互补色。
-                    const value = Math.min(.018, min[k]) + .0014/(1+used[k]) + .00025*(1-t/min.length);
+                    const value = Math.min(.023, min[k]) - .003 * nearby[k] + .0014/(1+used[k]) + .00025*(1-t/min.length);
                     if (value > score) { best = k; score = value; }
                 }
             }
@@ -500,6 +641,74 @@
       return { setRow, sample };
     }
 
+    // 快图与精绘共用插值和色表。列的气候格、权重只算一次，主导风边界仍逐风插值。
+    function magicSampler(P, M, mode, x0, s, w) {
+        const { W, cW } = P, { winds, mana } = M;
+        const palette = mode === 'dominant' && M.schools.map(t => hex(t.color));
+        const scalar = winds[mode] || mana;
+        const left = new Int32Array(w), right = new Int32Array(w), weight = new Float64Array(w);
+        const worldX = new Float64Array(w), surfaceX = new Float64Array(w), color = [0, 0, 0];
+        for (let x = 0; x < w; x++) {
+            const raw = x0 + (x + 0.5) * s, gx = worldX[x] = ((raw % W) + W) % W;
+            surfaceX[x] = (((raw - 0.5) % W) + W) % W;
+            const f = gx / W * cW - 0.5, k = Math.floor(f);
+            left[x] = k < 0 ? cW - 1 : k;
+            right[x] = k + 1 === cW ? 0 : k + 1;
+            weight[x] = f - k;
+        }
+        function sample(A, a, b, c, d, tx, ty) {
+            return (A[a] * (1 - tx) + A[b] * tx) * (1 - ty) + (A[c] * (1 - tx) + A[d] * tx) * ty;
+        }
+        function paint(x, row, tide) {
+            const a = row.r0 + left[x], b = row.r0 + right[x], c = row.r1 + left[x], d = row.r1 + right[x];
+            const tx = weight[x], ty = row.ty, value = sample(scalar, a, b, c, d, tx, ty) * tide;
+            if (!palette) return rampColor(RAMPS.magic, value, color);
+            let idx = 0, max = -1;
+            for (let k = 0; k < winds.length; k++) {
+                const v = sample(winds[k], a, b, c, d, tx, ty);
+                if (v > max) { idx = k; max = v; }
+            }
+            const strength = Math.min(1, 0.47 + value * 0.007), rgb = palette[idx];
+            color[0] = rgb[0] * strength;
+            color[1] = rgb[1] * strength;
+            color[2] = rgb[2] * strength;
+            return color;
+        }
+        return { paint, worldX, surfaceX };
+    }
+
+    // 第一帧只采样真实地表与气候网格，按相邻像素勾海岸。山影、湖岸细节由精绘条带接替。
+    function magicPreview({ P, M, Hy }, { w, h, x0, y0, s, season = 0, aux = {} }) {
+        const { W, H, cW, cH, elev } = P, lakes = aux.lakes !== false && Hy.lake;
+        const { paint, worldX } = magicSampler(P, M, aux.magicMode, x0, s, w);
+        const out = new Uint8ClampedArray(w * h * 4), land = new Uint8Array(w * h);
+        const lake = hex(thematicStyle.lake), coast = hex(thematicStyle.coast), alpha = thematicStyle.coastA;
+        for (let y = 0; y < h; y++) {
+            const gy = Math.fround(y0 + (y + 0.5) * s), offset = Math.min(H - 1, Math.max(0, gy | 0)) * W;
+            const row = sampleRow(gy, H, cW, cH), tide = magicTide(M, gy / H, season);
+            for (let x = 0; x < w; x++) {
+                const i = offset + (worldX[x] | 0), o = y * w + x, j = 4 * o, e = elev[i];
+                const rgb = lakes && lakes[i] ? lake : paint(x, row, tide);
+                const sea = e <= 0 && rgb !== lake, gain = sea ? 0.82 + Math.max(-0.24, e / 26000) : 1;
+                land[o] = !sea;
+                out[j] = rgb[0] * gain;
+                out[j + 1] = rgb[1] * gain;
+                out[j + 2] = rgb[2] * gain + (sea ? 12 : 0);
+                out[j + 3] = 255;
+            }
+        }
+        if (aux.coast === false) return out;
+        for (let y = 0; y < h; y++) {
+            for (let x = 0; x < w; x++) {
+                const i = y * w + x;
+                if (!land[i] || (land[x ? i - 1 : i + w - 1] && land[x + 1 < w ? i + 1 : i - w + 1]
+                    && (!y || land[i - w]) && (y + 1 === h || land[i + w]))) continue;
+                for (let k = 0; k < 3; k++) out[4*i+k] += (coast[k] - out[4*i+k]) * alpha;
+            }
+        }
+        return out;
+    }
+
     // 土壤色缘由相邻土样共同决定。底层保留较宽的扩散带，表层色团在世界坐标中轻微弯曲；
     // 图例、点读、土壤模拟均继续使用原始类别。海、湖不参与陆上混色。
     function soilSampler(field, palette, width, height, elevation, lake, noise, pixelSize) {
@@ -626,16 +835,13 @@
         return { ts: seasonalTemperature(K.T0[season], gx, W, climateRow, cW, P.elev, Hy.lake, lakeSurface, cell, terrainRow),
             ps: sampleGrid(K.Ps[season], gx, W, climateRow, cW) };
     }
-    // 显示地表与水系、港口对齐（只改显示，推演不变）：
-    //  ① 河谷：沿显示河道下切一条 V 形谷，谷底高程顺流而下只降不升——河流始终走在谷底，不再“爬坡”；等高线在河上折成指向上游的 V；
-    //  ② 河口：入海河段末端的谷底滑到海平面以下，海水顺谷渗进一个小喇叭口，河道末端恰好落在水边，不伸出、不断开；
-    //  ③ 港湾：海港城市离显示海岸还有一段路时，从最近的海面引一道由宽渐窄的海湾到城下，城市坐在湾头岸边。
-    function shoreKit(world, marine, elevD, baseAt, terrainChannels) {
-        const { P, Hy, Cv } = world, W = P.W, H = P.H, N = W * H;
+    // 河谷只调整陆地高程。港城和航线在 projectSites 中贴合真实岸线，显示层不再挖湾。
+    function valleyKit({ W, H }, marine, baseAt, terrainChannels) {
+        const N = W * H;
         const wrapX = x => ((x % W) + W) % W;
         let kit; // 首次放大出图时才建（约百万次地表采样），之后整张世界复用
         const cellOf = (gx, gy) => Math.min(H - 1, Math.max(0, Math.floor(gy))) * W + wrapX(Math.floor(gx));
-        const out = [0, 0, 0];
+        const out = [0, 0];
         return {
             near(gx, gy) {
                 if (kit === undefined) {
@@ -652,7 +858,7 @@
                 const c = cellOf(gx, gy);
                 return kit.cnt[c + 1] > kit.cnt[c];
             },
-            apply(gx, gy, eR, eB, cv) { return applyKit(kit, gx, gy, eR, eB, cv); }
+            apply(gx, gy, eR, eB) { return applyKit(kit, gx, gy, eR, eB); }
         };
         function buildKit() {
         const R = terrainChannels.rivers, qth = terrainChannels.qth || 1;
@@ -717,7 +923,7 @@
                 for (let k = 0; k < Q.n; k++)
                     f[k] = k ? Math.min(f[k - 1], Q.z[k]) : f0;
             }
-            // 第三遍：支流末段平滑落到干流谷底（不留悬谷台阶）、源头渐深、入海口滑到海面以下，再切成谷段
+            // 第三遍：支流末段平滑落到干流谷底（不留悬谷台阶）、源头渐深、入海口降到岸边，再切成谷段
             for (let r = 0; r < nR; r++) {
                 const Q = RS[r];
                 if (!Q)
@@ -750,43 +956,9 @@
                     S.push(xs[k], ys[k], xs[k + 1], ys[k + 1], f[k], f[k + 1], rw[k], rw[k + 1], bw[k], bw[k + 1], dep[k], dep[k + 1]);
             }
         }
-        // 港湾：hx hy（湾头，紧贴城市外侧） mx my（湾口，伸进海里） w0 w1（湾头 / 湾口半宽）
-        const B = [];
-        for (const c of Cv && Cv.cities || []) {
-            if (!(c.type === 'port' || c.type === 'island-port') || !(c.y > 1 && c.y < H - 1))
-                continue;
-            const cx = c.x, cy = c.y;
-            if (seaV(wrapX(cx), cy) <= 0)
-                continue;
-            let best = Infinity, bx = 0, by = 0;
-            for (let k = 0; k < 40; k++) {
-                const ca = Math.cos(k * Math.PI / 20), sa = Math.sin(k * Math.PI / 20);
-                for (let t = 0.04; t <= Math.min(1.6, best); t += 0.04)
-                    if (seaV(wrapX(cx + ca * t), cy + sa * t) <= 0) {
-                        let lo = t - 0.04, hi = t;
-                        for (let it = 0; it < 8; it++) {
-                            const m = (lo + hi) / 2;
-                            if (seaV(wrapX(cx + ca * m), cy + sa * m) <= 0)
-                                hi = m;
-                            else
-                                lo = m;
-                        }
-                        if (hi < best) {
-                            best = hi;
-                            bx = ca;
-                            by = sa;
-                        }
-                        break;
-                    }
-            }
-            if (!(best > 0.05) || best > 1.6)
-                continue; // 已在岸边，或离海太远（不强行开湾）
-            B.push(cx + bx * 0.075, cy + by * 0.075, cx + bx * (best + 0.18), cy + by * (best + 0.18), 0.03, Math.min(0.42, 0.1 + 0.3 * best));
-        }
-        if (!S.length && !B.length)
-            return null;
-        // 按格分桶（CSR）：每格登记影响到它的河谷段（正号）与港湾（负号）
-        const nS = S.length / SN, nB = B.length / 6, cnt = new Int32Array(N + 1);
+        if (!S.length) return null;
+        // 按格分桶（CSR），只登记影响各格的河谷段。
+        const nS = S.length / SN, cnt = new Int32Array(N + 1);
         const cover = (x0, y0, x1, y1, r, fn) => {
             const ya = Math.max(0, Math.floor(Math.min(y0, y1) - r)), yb = Math.min(H - 1, Math.floor(Math.max(y0, y1) + r));
             const xa = Math.floor(Math.min(x0, x1) - r), xb = Math.floor(Math.max(x0, x1) + r);
@@ -801,102 +973,62 @@
                 const o = i * SN;
                 cover(S[o], S[o + 1], S[o + 2], S[o + 3], WIDEN * Math.max(S[o + 6], S[o + 7]), c => fn(c, i));
             }
-            for (let i = 0; i < nB; i++) {
-                const o = i * 6;
-                cover(B[o], B[o + 1], B[o + 2], B[o + 3], B[o + 5], c => fn(c, -1 - i));
-            }
         };
         each(c => cnt[c + 1]++);
         for (let i = 0; i < N; i++)
             cnt[i + 1] += cnt[i];
         const fill = Int32Array.from(cnt.subarray(0, N)), ids = new Int32Array(cnt[N]);
         each((c, i) => { ids[fill[c]++] = i; });
-        return { cnt, ids, Sf: Float64Array.from(S), Bf: Float64Array.from(B) };
+        return { cnt, ids, Sf: Float64Array.from(S) };
         }
-        function applyKit({ cnt, ids, Sf, Bf }, gx, gy, eR, eB, cv) {
-                out[0] = eR;
-                out[1] = eB;
-                out[2] = cv;
-                if (!(cv > 0))
-                    return out; // 海面不动
-                const c = cellOf(gx, gy);
-                let r0 = eR, b0 = eB, cvOut = cv, gR = 1, fR = 0, gB = 1, fB = 0;
-                for (let k = cnt[c]; k < cnt[c + 1]; k++) {
-                    const id = ids[k];
-                    if (id >= 0) {
-                        const o = id * SN, ax = Sf[o], ay = Sf[o + 1], dx = Sf[o + 2] - ax, dy = Sf[o + 3] - ay;
-                        let px = gx - ax;
-                        px -= Math.round(px / W) * W;
-                        const py = gy - ay, L2 = dx * dx + dy * dy;
-                        const t = L2 > 1e-12 ? Math.max(0, Math.min(1, (px * dx + py * dy) / L2)) : 0;
-                        const qx = px - t * dx, qy = py - t * dy, d = Math.sqrt(qx * qx + qy * qy);
-                        const r1 = Sf[o + 6] + (Sf[o + 7] - Sf[o + 6]) * t;
-                        if (d >= WIDEN * r1)
-                            continue;
-                        const kk = Sf[o + 10] + (Sf[o + 11] - Sf[o + 10]) * t;
-                        if (!(kk > 0))
-                            continue;
-                        const f = Sf[o + 4] + (Sf[o + 5] - Sf[o + 4]) * t, bb = Sf[o + 8] + (Sf[o + 9] - Sf[o + 8]) * t;
-                        const rr = Math.min(WIDEN * r1, Math.max(r1, (Math.max(eR, eB) - f) / SLOPE));
-                        if (d >= rr)
-                            continue;
-                        const u = Math.max(0, (d - bb) / (rr - bb)), g = 1 - kk * (1 - 0.5 * u * (2 - u) - 0.5 * u * u * (3 - 2 * u)); // 谷底略平、谷壁上缓下陡
-                        if (eR > f) {
-                            const v = f + (eR - f) * g;
-                            if (v < r0)
-                                r0 = v;
-                        }
-                        else if (g < gR && f - eR < RAISE) { // 河床上的小坑（细节起伏、收口）抬平到谷底：顺流不再忽高忽低
-                            gR = g;
-                            fR = f;
-                        }
-                        if (eB > f) {
-                            const v = f + (eB - f) * g;
-                            if (v < b0)
-                                b0 = v;
-                        }
-                        else if (g < gB && f - eB < RAISE) {
-                            gB = g;
-                            fB = f;
-                        }
-                    }
-                    else {
-                        const o = (-1 - id) * 6, ax = Bf[o], ay = Bf[o + 1], dx = Bf[o + 2] - ax, dy = Bf[o + 3] - ay;
-                        let px = gx - ax;
-                        px -= Math.round(px / W) * W;
-                        const py = gy - ay, L2 = dx * dx + dy * dy, t0 = (px * dx + py * dy) / L2, t = Math.max(0, Math.min(1, t0));
-                        const qx = px - t * dx, qy = py - t * dy, d = Math.sqrt(qx * qx + qy * qy);
-                        const wd = Bf[o + 4] + (Bf[o + 5] - Bf[o + 4]) * Math.pow(t, 1.25), m = d - wd;
-                        if (m > 0.6)
-                            continue;
-                        const fade = m > 0 ? 1 / (1 - m / 0.6) : 1, v = 160 * m * fade;
-                        if (v < cvOut)
-                            cvOut = v;
-                        const land = Math.max(0.5, 0.5 + m * 320 * fade); // 湾边陆地从岸线平滑回升（离湾 0.6 格处连续放开）
-                        if (land < r0)
-                            r0 = land;
-                        if (land < b0)
-                            b0 = land;
-                    }
+        function applyKit({ cnt, ids, Sf }, gx, gy, eR, eB) {
+            const c = cellOf(gx, gy);
+            let r0 = eR, b0 = eB, gR = 1, fR = 0, gB = 1, fB = 0;
+            for (let k = cnt[c]; k < cnt[c + 1]; k++) {
+                const id = ids[k];
+                const o = id * SN, ax = Sf[o], ay = Sf[o + 1], dx = Sf[o + 2] - ax, dy = Sf[o + 3] - ay;
+                let px = gx - ax;
+                px -= Math.round(px / W) * W;
+                const py = gy - ay, L2 = dx * dx + dy * dy;
+                const t = L2 > 1e-12 ? Math.max(0, Math.min(1, (px * dx + py * dy) / L2)) : 0;
+                const qx = px - t * dx, qy = py - t * dy, d = Math.sqrt(qx * qx + qy * qy);
+                const r1 = Sf[o + 6] + (Sf[o + 7] - Sf[o + 6]) * t;
+                if (d >= WIDEN * r1)
+                    continue;
+                const kk = Sf[o + 10] + (Sf[o + 11] - Sf[o + 10]) * t;
+                if (!(kk > 0))
+                    continue;
+                const f = Sf[o + 4] + (Sf[o + 5] - Sf[o + 4]) * t, bb = Sf[o + 8] + (Sf[o + 9] - Sf[o + 8]) * t;
+                const rr = Math.min(WIDEN * r1, Math.max(r1, (Math.max(eR, eB) - f) / SLOPE));
+                if (d >= rr)
+                    continue;
+                const u = Math.max(0, (d - bb) / (rr - bb)), g = 1 - kk * (1 - 0.5 * u * (2 - u) - 0.5 * u * u * (3 - 2 * u)); // 谷底略平、谷壁上缓下陡
+                if (eR > f) {
+                    const v = f + (eR - f) * g;
+                    if (v < r0)
+                        r0 = v;
                 }
-                if (r0 === eR && gR < 1)
-                    r0 = fR + (eR - fR) * gR;
-                if (b0 === eB && gB < 1)
-                    b0 = fB + (eB - fB) * gB;
-                if (cvOut <= 0 && cv > 0) {
-                    r0 = Math.min(r0, -0.5);
-                    b0 = Math.min(b0, -0.5);
+                else if (g < gR && f - eR < RAISE) { // 河床上的小坑（细节起伏、收口）抬平到谷底：顺流不再忽高忽低
+                    gR = g;
+                    fR = f;
                 }
-                else if (cv > 0) { // 仍是陆地：不压到海平面以下
-                    if (r0 < 0.5)
-                        r0 = 0.5;
-                    if (b0 < 0.5)
-                        b0 = 0.5;
+                if (eB > f) {
+                    const v = f + (eB - f) * g;
+                    if (v < b0)
+                        b0 = v;
                 }
-                out[0] = r0;
-                out[1] = b0;
-                out[2] = cvOut;
-                return out;
+                else if (g < gB && f - eB < RAISE) {
+                    gB = g;
+                    fB = f;
+                }
+            }
+            if (r0 === eR && gR < 1)
+                r0 = fR + (eR - fR) * gR;
+            if (b0 === eB && gB < 1)
+                b0 = fB + (eB - fB) * gB;
+            out[0] = Math.max(.5, r0);
+            out[1] = Math.max(.5, b0);
+            return out;
         }
     }
     const SN = 12, WIDEN = 1.8, SLOPE = 1100, RAISE = 150; // 河谷段字段数；深切处谷壁放缓（坡度约 ≤ SLOPE 米 / 格，谷宽最多放到 WIDEN 倍）；河床小坑最多抬平 RAISE 米
@@ -931,42 +1063,7 @@
             if (surveyed) G.Noise.bindSurveyedShore(marineElev, P.surveyedShore);
         }
         const n2 = G.Noise.simplex2(world.cfg.seed + 4242), j2 = G.Noise.simplex2(world.cfg.seed + 4343);
-        // 缩放细节：低地是柔和的分形起伏；起伏越大（山地）越多换成“脊状”多重分形——尖脊、支脊与其间的冲沟，
-        // 坐标先做一次轻微域扭曲，山脊不再是均匀的圆团。均值为零，不整体抬高或压低地表。
-        function reliefNoise(x, y, octaves, amplitude) {
-            let sum = 0, frequency = 0.9, a = amplitude;
-            for (let octave = 0; octave < octaves; octave++) {
-                sum += n2(x * frequency, y * frequency) * a;
-                frequency *= 2.1;
-                a *= 0.5;
-            }
-            const rugged = Math.max(0, Math.min(1, (amplitude - 40) / 140));
-            if (!(rugged > 0))
-                return sum;
-            // 山地：两到三层“脊状”起伏（波长约 2–3 格起），坐标先轻微扭曲，主脊连贯、支脊变细，脊间自然成沟
-            const wx = x + 0.6 * j2(x * 0.22 + 11.3, y * 0.22), wy = y + 0.6 * j2(x * 0.22, y * 0.22 - 7.9);
-            let ridge = 0, f2 = 0.42, a2 = amplitude * 1.6, weight = 1;
-            for (let octave = 0; octave < Math.min(3, octaves); octave++) {
-                let r = 1 - Math.abs(n2(wx * f2 + 3.7, wy * f2 - 1.3));
-                r *= r;
-                ridge += (r * weight - 0.4) * a2;
-                weight = Math.min(1, r * 1.8);
-                f2 *= 2.2;
-                a2 *= 0.42;
-            }
-            return sum * (1 - 0.5 * rugged) + ridge * rugged;
-        }
-        function wrappedReliefNoise(x, y, octaves, amplitude) {
-            if (x < 0 || x >= W)
-                x = ((x % W) + W) % W;
-            const detail = reliefNoise(x, y, octaves, amplitude);
-            // Continue the western noise field through the last two native columns.
-            // Smoothstep matches its slope at the join and the existing relief inland.
-            if (x <= W - 2)
-                return detail;
-            const t = (x - (W - 2)) / 2;
-            return detail + (reliefNoise(x - W, y, octaves, amplitude) - detail) * t * t * (3 - 2 * t);
-        }
+        const wrappedReliefNoise = G.Noise.reliefSampler(W,n2,j2);
         const KC = Uint8Array.from(G.Climate.KOPPEN.flatMap(k => hex(k[2])));
         const BC = Uint8Array.from(G.Climate.BIOMES.flatMap(b => hex(b[1])));
         const SC = Uint8Array.from(G.Soil.TYPES.flatMap(t => hex(t[2])));
@@ -981,7 +1078,7 @@
         pal.basin.set([236, 232, 222], 0);
         // 行政制度：每个国家按制度类着色（行政制 / 封建制 / 游牧制……），同一制度的相邻国家靠国界区分
         pal.system = new Uint8Array(Math.max(1, Cv.countries.length) * 3);
-        // 一种制度一种颜色（参考 CK3 政体地图），同制度的国家连成一片；附庸画成宗主国的制度色、略浅
+        // 一种制度一种颜色（参考 CK3 政体地图），同制度的国家连成一片；附庸保留本国制度色、略浅
         if (G.AdminSys) {
             const A = G.AdminSys, top = i => { let x = i; for (let g = 0; g < 8; g++) {
                 const l = Cv.countries[x].liege;
@@ -989,8 +1086,8 @@
                     break;
                 x = l;
             } return x; };
-            Cv.countries.forEach(k => { k.sys = A.classOfCountry(k); });
-            Cv.countries.forEach((k, i) => { const t = top(i), cl = k.sys === 'vassal' && t !== i ? Cv.countries[t].sys : k.sys, c = A.COL[cl], w = t !== i ? 0.5 : 0.36; for (let j = 0; j < 3; j++)
+            Cv.countries.forEach(k => { k.sys = A.mapClass(k); });
+            Cv.countries.forEach((k, i) => { const t = top(i), cl = k.sys, c = A.COL[cl], w = t !== i ? 0.5 : 0.36; for (let j = 0; j < 3; j++)
                 pal.system[i * 3 + j] = Math.round(c[j] * (1 - w) + 255 * w); });
         }
         const cellKm = 2 * Math.PI * world.cfg.radius / W;
@@ -1007,7 +1104,7 @@
         const SNOW_AMT = [0, 0.34, 0.86, 0.22, 0.8];
         const civCol = (topic, vi, out) => {
             let id = -1, arr = null;
-            if (topic === 'country' || topic === 'govern' || topic === 'heritage') {
+            if (topic === 'country' || topic === 'govern' || topic === 'heritage' || topic === 'poi') {
                 id = Cv.country[vi];
                 arr = pal.country;
             }
@@ -1061,7 +1158,7 @@
         };
         const tmpC = [0, 0, 0], acc = [0, 0, 0];
         // 国家 / 实际治理 / 省份：使用全分辨率细化疆界（与矢量国界、省界完全一致）
-        const FULL = { country: 1, govern: 1, province: 1, heritage: 1, atlas: 1, system: 1, dejure: 1 };
+        const FULL = { country: 1, govern: 1, province: 1, heritage: 1, poi: 1, atlas: 1, system: 1, dejure: 1 };
         // 法理疆域：全分辨率区块编号图上的最高法理头衔；有国家而无法理头衔的土地画浅灰褐，无主之地沿用部族 / 荒野底色
         const DJ_NONE = hex('#e4ddcf');
         const dejureCol = (f, out, A) => {
@@ -1116,7 +1213,7 @@
                     out[1] = 241 + (out[1] - 241) * g;
                     out[2] = 230 + (out[2] - 230) * g;
                 }
-                if (topic === 'heritage') {
+                if (topic === 'heritage' || topic === 'poi') {
                     out[0] = 244 + (out[0] - 244) * 0.22;
                     out[1] = 238 + (out[1] - 238) * 0.22;
                     out[2] = 226 + (out[2] - 226) * 0.22;
@@ -1834,7 +1931,7 @@
         }
         // 1.4.6 显示湖岸：相对湖面高度场（与海岸同一套连续地表），湖岸 = 湖面高度的等高线
         const terrainChannels = faithful ? null : G.Hydro.riverTerrain(Hy);
-        const SHORE = faithful ? null : shoreKit(world, marineElev, elevD, (gx, gy) => baseElevAt(gx, gy), terrainChannels);
+        const valleys = faithful ? null : valleyKit(P, marineElev, (gx, gy) => baseElevAt(gx, gy), terrainChannels);
         const LREL = Hy.lakeRel || null, LLV = Hy.lakeLv || null, LNR = Hy.lakeNear || null, lakeRels = {};
         G.Noise.setLakeNear(LREL, LNR);
         // 填平洼地遮罩：推演填平的成块平地（海边 0–2.5 m 的洼地、湖边填到湖面或溢口高度的平台）及其外一圈。
@@ -1910,6 +2007,11 @@
         const drawnSampler = (raw, wet, outline) => G.Noise.drawnShoreSampler(W, H, (x, y) => { const i = y * W + x; return outline?.[i] && wet[i] ? -1 : raw[i]; }, (x, y) => wet[y * W + x]);
         const baseDrawnShore = liftedBeds || P.outlineLakes && Hy.lakeRel ? drawnSampler(elev, Hy.lake, P.outlineLakes) : null;
         const lakeOut = [100, 0, 0, 1, 0]; // 末项为 1 时使用手绘水陆格心重建的连续岸坡。 [湖岸值（≤0 为湖面，量级同 coastSurface）, 该点湖面高度, 是否在湖边, 湖边收口的淡出权重（离湖 2–4 格由 1 渐变到 0）]
+        function lakePlane(LR, xi, xj, r0, r1, tx, ty) {
+            const a = LR[r0 + xi] * (1 - tx) + LR[r0 + xj] * tx;
+            const b = LR[r1 + xi] * (1 - tx) + LR[r1 + xj] * tx;
+            return 100 * Math.tanh((a * (1 - ty) + b * ty) / 25);
+        }
         function lakeAt(LR, gx, gy, full, near = LNR, level = LLV, raw = authoredLakes ? elev : null, wet = Hy.lake, shore = baseDrawnShore, outline = P.outlineLakes) {
             lakeOut[0] = 100;
             lakeOut[1] = 0;
@@ -1924,7 +2026,7 @@
             const xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1;
             const na = near[r0 + xi], nb = near[r0 + xj], nc = near[r1 + xi], nd = near[r1 + xj];
             if (na > 4 && nb > 4 && nc > 4 && nd > 4) { // 离湖 4 格以外：湖岸收口（作用约 2.2 格）早已为零；湖面场取双线性（连续，不在此处描出假湖岸线）
-                lakeOut[0] = 100 * Math.tanh(((LR[r0 + xi] * (1 - tx) + LR[r0 + xj] * tx) * (1 - ty) + (LR[r1 + xi] * (1 - tx) + LR[r1 + xj] * tx) * ty) / 25);
+                lakeOut[0] = lakePlane(LR, xi, xj, r0, r1, tx, ty);
                 return lakeOut;
             }
             const dn = (Math.min(na, 6) * (1 - tx) + Math.min(nb, 6) * tx) * (1 - ty) + (Math.min(nc, 6) * (1 - tx) + Math.min(nd, 6) * tx) * ty;
@@ -1948,7 +2050,7 @@
                     return lakeOut; // The local wet corners belong predominantly to the adjoining sea.
                 }
             }
-            lakeOut[0] = pinLake(full ? G.Noise.coastSurface(LR, W, H, gx, gy, true) : 100 * Math.tanh(((LR[r0 + xi] * (1 - tx) + LR[r0 + xj] * tx) * (1 - ty) + (LR[r1 + xi] * (1 - tx) + LR[r1 + xj] * tx) * ty) / 25), gx, gy, near);
+            lakeOut[0] = pinLake(full ? G.Noise.coastSurface(LR, W, H, gx, gy, true) : lakePlane(LR, xi, xj, r0, r1, tx, ty), gx, gy, near);
             lakeOut[2] = 1;
             return lakeOut;
         }
@@ -1994,6 +2096,36 @@
         // 湖口流出的河谷正好在湖面上下，阈值线又沿填平平台的格网走，两侧差出数米，画成笔直的短线与方框
         const LAKE_BAND = 8;
         function lakeLiftW(e, Lp) { const u = (e - (Lp - LAKE_BAND)) / (LAKE_BAND - 0.5); return u <= 0 ? 0 : u >= 1 ? 1 : u * u * (3 - 2 * u); }
+        // 湖港附近沿用城图的连续湖面。按格索引，只在港区采样，远岸保留世界地形的细节。
+        const lakePorts = new Map();
+        const cellY = Math.PI * world.cfg.radius / H;
+        function setLakePorts(cities) {
+            lakePorts.clear();
+            for (const c of cities) {
+                if (c.type !== 'lake-port' || !(c.pop > 0)) continue;
+                const cellX = 2*Math.PI*world.cfg.radius/W * Math.max(.05, Math.sin(Math.PI*c.y/H));
+                const port = {x:c.x, y:c.y, cellX};
+                for(let j=Math.floor(c.y-30/cellY); j<=c.y+30/cellY; j++)
+                    for(let i=Math.floor(c.x-30/cellX); i<=c.x+30/cellX; i++) {
+                        const k=j*W+(i%W+W)%W;
+                        if(!lakePorts.has(k)) lakePorts.set(k,[]);
+                        lakePorts.get(k).push(port);
+                    }
+            }
+        }
+        function portBank(gx,gy,level) {
+            const ports=lakePorts.get(Math.floor(gy)*W+(Math.floor(gx)%W+W)%W);
+            if(!ports)return level;
+            let distance2=900;
+            for(const p of ports) {
+                const dx=gx-p.x;
+                distance2=Math.min(distance2,((dx-Math.round(dx/W)*W)*p.cellX)**2+((gy-p.y)*cellY)**2);
+            }
+            if(distance2>=900)return level;
+            const bank=(.45-G.Noise.surface(LAKE_VIEW,W,H,gx,gy))*200;
+            const t=Math.max(0,(Math.sqrt(distance2)-12)/18);
+            return bank+(level-bank)*t*t*(3-2*t);
+        }
         function baseElevAt(gx, gy) {
             const wq = G.Noise.elevPos(marineElev, W, H, gx, gy);
             let e = wq ? G.Noise.surfaceRaw(elevD, W, H, wq[0], wq[1]) : G.Noise.surfaceRaw(elevD, W, H, gx, gy), cv = G.Noise.coastSurface(marineElev, W, H, gx, gy, true);
@@ -2033,6 +2165,13 @@
             const pad = req.pad || 0, s = req.s, w = req.w + 2 * pad, h = req.h + 2 * pad, x0 = req.x0 - pad * s, y0 = req.y0 - pad * s;
             const { topic, season = 0, aux = {}, transparentWater } = req;
             const transparentSea = transparentWater?.sea === true, transparentLakes = transparentWater?.lakes === true;
+            const magic = topic === 'magic' && world.M;
+            const realms = world.M?.surface && !edit && !aux.gray &&
+                (topic === 'compo' || topic === 'terrain') && world.M;
+            const paintRealm = realms && realmPainter(world,topic), tint = [0,0,0];
+            const forest=realms && aux.landform!==false && P.ancient?.tree && forestSurface(P.ancient.tree,topic);
+            const wind = magic && magicSampler(P, magic, aux.magicMode, x0, s, w);
+            const manaColor = wind && wind.paint;
             const flowField = topic === 'smonsoon' ? K.monsoon[season] : topic === 'scurrent' ? K.coastalAnomaly : null;
             const seasonal = !!flowField || topic === 'stemp' || topic === 'sprecip';
             const seasonLake = water?.lake || Hy.lake, seasonLakeSurface = water?.lakeLv || Hy.lakeLv || elevD;
@@ -2040,7 +2179,7 @@
             const currentOpenDepth = () => openDepthField || (openDepthField = depthOpen());
             const analytical = analyticalTopics.has(topic);
             const blendTopic = topic === 'compo' && aux.humA > 0.001 ? aux.hum : topic;
-            const influence = blendTopic === 'culture' || blendTopic === 'language' || blendTopic === 'religion';
+            const influence = blendTopic === 'culture' || blendTopic === 'language' || blendTopic === 'religion' || blendTopic === 'species';
             const classes = topic === 'koppen' ? Cl.koppen : topic === 'biome' ? Cl.biome :
               topic === 'soil' ? G.Soil.of(world).type : topic === 'basin' ? Hy.basinId : influence ? Cv[blendTopic + 'F'] : null;
             const classColors = topic === 'koppen' ? KC : topic === 'biome' ? BC : topic === 'soil' ? SC : pal[blendTopic];
@@ -2079,6 +2218,7 @@
                 G.Noise.setLakeNear(LR, water.lakeNear);
             const gyA = new Float32Array(h);
             const LV = lakeVis; // 湖泊场在整趟渲染中不变，提出循环
+            const lakeGrid = magic && !octs && !edit && !surveyed && !physicalLakes && !P.surveyedLake && LR && LNR;
             // 1) 高程（双线性 + 缩放细节）与湖泊连续场
             for (let py = 0; py < h; py++) {
                 const gy = y0 + (py + 0.5) * s;
@@ -2087,8 +2227,7 @@
                 const sy = Math.min(H - 1.001, Math.max(0, gy - 0.5)), yi = sy | 0, ty = sy - yi, r0 = yi * W, r1 = Math.min(H - 1, yi + 1) * W;
                 for (let px = 0; px < w; px++) {
                     const gx = x0 + (px + 0.5) * s;
-                    let sx = gx - 0.5;
-                    sx = ((sx % W) + W) % W;
+                    const sx = wind ? wind.surfaceX[px] : (((gx - 0.5) % W) + W) % W;
                     const xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1;
                     let e, lv;
                     if (octs) {
@@ -2102,7 +2241,7 @@
                     }
                     else {
                         e = (elevD[r0 + xi] * (1 - tx) + elevD[r0 + xj] * tx) * (1 - ty) + (elevD[r1 + xi] * (1 - tx) + elevD[r1 + xj] * tx) * ty;
-                        lv = (LV[r0 + xi] * (1 - tx) + LV[r0 + xj] * tx) * (1 - ty) + (LV[r1 + xi] * (1 - tx) + LV[r1 + xj] * tx) * ty;
+                        lv = LR ? 0 : (LV[r0 + xi] * (1 - tx) + LV[r0 + xj] * tx) * (1 - ty) + (LV[r1 + xi] * (1 - tx) + LV[r1 + xj] * tx) * ty;
                     }
                     if (P.surveyedRelief && !edit && s < 1.5) {
                         const blend = Math.min(1, 1.5 - s);
@@ -2112,6 +2251,14 @@
                       || Math.abs(fastCoast[r1 + xi]) < 1 || Math.abs(fastCoast[r1 + xj]) < 1);
                     let cv = surveyed || octs || atShore ? G.Noise.coastSurface(marine, W, H, gx, gy, true) : e; // 海陆判断
                     const o = py * w + px;
+                    // 平面专题远离海湖时无需再定位湖岸、校正岸坡；仍保留原有的连续湖面场。
+                    if (lakeGrid && !atShore && lakeGrid[r0 + xi] > 4 && lakeGrid[r0 + xj] > 4
+                        && lakeGrid[r1 + xi] > 4 && lakeGrid[r1 + xj] > 4) {
+                        cs[o] = er[o] = eb[o] = e;
+                        const lkv = lakePlane(LR, xi, xj, r0, r1, tx, ty);
+                        lb[o] = Math.max(0, Math.min(1, 0.5 - lkv / 200));
+                        continue;
+                    }
                     // 校准高度图的海拔零线直接给出水岸；有水文湖面的世界使用相对湖面。
                     const physicalLake = physicalLakes && (physicalLakes[o] = inputLakeAt(inputLakeField, gx, gy) ? 1 : 0);
                     let lkv = 100, Lp = 0, nearLk = false, lkw = 0, signedShore = false;
@@ -2129,6 +2276,8 @@
                         if (nearLk && lkv <= 0 && cv <= 0 && (q[4] || !oceanCell(gx, gy, elev, water?.lake)))
                             cv = 0.5;
                     }
+                    if (!minLake && !edit && !water && !physicalLake && lakePorts.size && aux.lakes !== false)
+                        lkv = portBank(gx,gy,lkv);
                     cs[py * w + px] = cv;
                     if (octs)
                         e = G.Noise.coastElev(e, cv, marine, W, H, gx, gy); // 近岸高程收口：海岸线处归零、向内沿岸坡平滑回升（不再按海陆硬裁）
@@ -2174,12 +2323,10 @@
                                 e = cv > 0 ? 0.5 : -0.5;
                         }
                     }
-                    // 河谷下切、河口与港湾（只改显示，放大出图时）：等高线、设色、晕渲与海岸线都读这同一张改过的地表
-                    if (octs && SHORE && !edit && !physicalLake && !(nearLk && lkv <= 0) && SHORE.near(gx, gy)) {
-                        const k = SHORE.apply(gx, gy, er[o], e, cs[o]);
+                    if (octs && valleys && cs[o] > 0 && !edit && !physicalLake && !(nearLk && lkv <= 0) && valleys.near(gx, gy)) {
+                        const k = valleys.apply(gx, gy, er[o], e);
                         er[o] = k[0];
                         e = k[1];
-                        cs[o] = k[2];
                     }
                     eb[o] = e;
                     lb[o] = P.surveyedLake && !edit ? Math.max(0,Math.min(1,.5-lkv/200)) : physicalLake ? 0 : LR ? Math.max(0, Math.min(1, 0.5 - lkv / 200)) : lv > 0.02 ? lv : 0;
@@ -2217,7 +2364,7 @@
             }
             const out = new Uint8ClampedArray(w * h * 4), surface = req.surfaceMask ? new Uint8ClampedArray(w * h * 4) : null;
             const lx = -0.5, ly = -0.5, lz = 0.7071, Z = 12 * Math.pow(Math.min(1, Math.max(0.04, s)), 0.6) * (aux.relief || 1);
-            const isHuman = { country: 1, province: 1, culture: 1, species: 1, language: 1, religion: 1, govern: 1, heritage: 1, system: 1, dejure: 1 }[topic];
+            const isHuman = { country: 1, province: 1, culture: 1, species: 1, language: 1, religion: 1, govern: 1, heritage: 1, poi: 1, system: 1, dejure: 1 }[topic];
             const zoomR = W / (s * 1400), lfOn = aux.landform !== false && zoomR >= 2.2 && topic !== 'plates' && topic !== 'compo' && !ST.political;
             const polT = ST.political && topic === 'terrain' && Cv.countryF ? table('atlas') : null; // 政区图：底图陆地改用国家粉彩
             // 原版地貌面状图式：8×8 短线纹（屏幕像素对齐，跨瓦片连续）
@@ -2230,6 +2377,7 @@
                 if (colors && inMap) colors.setRow(gy);
                 const latR = (90 - gy / H * 180) * Math.PI / 180, cl = Math.max(0.05, Math.cos(latR));
                 const pxKmX = s * cellKm * cl, pxKmY = s * cellKm;
+                const tide = magic ? magicTide(magic, gy / H, season) : 1;
                 const Ys = Math.floor(gy / s), rpW = rowP(gy, W, H), rpC = rowP(gy, cW, cH), rpV = rowP(gy, vW, vH);
                 for (let px = 0; px < w; px++) {
                     const o = py * w + px, oo = o * 4;
@@ -2241,7 +2389,7 @@
                         continue;
                     }
                     const gxr = x0 + (px + 0.5) * s;
-                    let gx = ((gxr % W) + W) % W;
+                    const gx = wind ? wind.worldX[px] : ((gxr % W) + W) % W;
                     const e = er[o], land = cs[o] > 0;
                     const isLake = aux.lakes !== false && (physicalLakes?.[o] ? !land : land && lb[o] > 0.5);
                     const temp = seasonal && !isLake && (topic === 'stemp' || aux.snow)
@@ -2256,7 +2404,7 @@
                         jx = gx + j2(gx * 0.21, gy * 0.21) * jit * (W / vW);
                         jy = gy + j2(gy * 0.21 + 50, gx * 0.21) * jit * (H / vH);
                     }
-                    let r, g, b;
+                    let r, g, b, whirlpool=false;
                     if (land && !isLake) {
                         if (polT) {
                             const c = crisp(polT, gx, gy);
@@ -2280,6 +2428,13 @@
                                 g += (cg - g) * aa;
                                 b += (cb - b) * aa;
                             } // 分层设色：一眼看出哪里高
+                            if (Cv.cultivated) {
+                                const gain = bilinR(Cv.cultivated, gx, rpV, vW);
+                                const cover = Math.min(.66, gain * 2.7);
+                                r += (124 - r) * cover;
+                                g += (157 - g) * cover;
+                                b += (85 - b) * cover;
+                            }
                             const mt = n2(gx * 0.03 + 17, gy * 0.03) * 0.55 + n2(gx * 0.11, gy * 0.11 + 9) * 0.3 + n2(gx * 0.4 + 3, gy * 0.4) * 0.15, mk = 1 + mt * 0.045;
                             r *= mk;
                             g *= mk;
@@ -2355,6 +2510,10 @@
                             g = color[1];
                             b = color[2];
                         }
+                        else if (magic) {
+                            const tint = manaColor(px, rpC, tide);
+                            r = tint[0]; g = tint[1]; b = tint[2];
+                        }
                         else if (seasonal) {
                             const v = flowField ? bilinR(flowField, gx, rpC, cW) : topic === 'sprecip' ? bilinR(K.Ps[season], gx, rpC, cW) : temp;
                             const L = RAMPS[topic];
@@ -2367,6 +2526,14 @@
                             r = LANDFLAT[0];
                             g = LANDFLAT[1];
                             b = LANDFLAT[2];
+                        }
+                        if (paintRealm) {
+                            tint[0]=r; tint[1]=g; tint[2]=b;
+                            if (paintRealm(gx,gy,rpW,true,tint,e)) [r,g,b]=tint;
+                        }
+                        if (forest) {
+                            tint[0]=r; tint[1]=g; tint[2]=b;
+                            if (forest(gx,gy,tint)) [r,g,b]=tint;
                         }
                         // 附庸不再画斜纹：同色系已能看出宗藩关系
                         if (aux.elev !== false) {
@@ -2430,7 +2597,8 @@
                             else
                                 amt = bilinR(snowField, gx, rpW, W);
                             if (amt > 0.01) {
-                                const a = Math.min(0.9, amt);
+                                const glacial = realms && realms.surface.zone[(gy|0)*W+(gx|0)]===3;
+                                const a = Math.min(0.9, amt)*(glacial ? 1-.82*bilinR(realms.surface.strength,gx,rpW,W)/255 : 1);
                                 if (compo) {
                                     r += (246 - r) * a;
                                     g += (245 - g) * a;
@@ -2490,6 +2658,18 @@
                             r = color[0];
                             g = color[1];
                             b = color[2];
+                            if (topic === 'smonsoon') {
+                                // 海面保留浅灰蓝底，强季风处仍使用同一色标。
+                                const tint = 0.82 / (1 + 2 * Math.abs(v));
+                                r += (203 - r) * tint;
+                                g += (219 - g) * tint;
+                                b += (226 - b) * tint;
+                            }
+                        }
+                        else if (magic) {
+                            const tint = manaColor(px, rpC, tide);
+                            const sea = 0.82 + Math.max(-0.24, e / 26000);
+                            r = tint[0] * sea; g = tint[1] * sea; b = tint[2] * sea + 12;
                         }
                         else if (topic === 'plates') {
                             const c = bl3(catT, jx, jy);
@@ -2523,6 +2703,11 @@
                             g = SEAFLAT[1];
                             b = SEAFLAT[2];
                         }
+                        if (paintRealm) {
+                            tint[0]=r; tint[1]=g; tint[2]=b;
+                            whirlpool=paintRealm(gx,gy,rpW,false,tint,e);
+                            if (whirlpool) [r,g,b]=tint;
+                        }
                         if (GLOWF) {
                             const gl = Math.min(1, 2 * bilinR(GLOWF, gx, rpW, W));
                             if (gl > 0.002) {
@@ -2554,7 +2739,7 @@
                         g *= k;
                         b *= k;
                     } // 纸纹：细颗粒 + 横向纤维
-                    else if (CROSS && !land && !isLake && topic !== 'plates') {
+                    else if (CROSS && !aux.gray && !land && !isLake && !whirlpool && topic !== 'plates') {
                         const dp = bilinR(depthSoft, gx, rpW, W), a = crossAt(Math.floor(gxr / s), Ys, dp);
                         if (a > 0) {
                             const C = CROSSD && dp > -2200 ? CROSSD : CROSS, k = C === CROSS ? a * 0.95 : a * 0.8;
@@ -2568,12 +2753,14 @@
                         g = acc[1];
                         b = acc[2];
                     }
-                    if (aux.gray && land) {
-                        const l = 0.3 * r + 0.59 * g + 0.11 * b, v = 78 + l * 0.72;
-                        r = v + 5;
-                        g = v + 3;
-                        b = v - 3;
-                    } // 历史时间线：陆地灰度（保留山体明暗），让历史着色突出
+                    if (aux.gray) {
+                        // 历史图保留山脊与浅滩明暗，降低等高线和深海色带的对比。
+                        const light = .3 * r + .59 * g + .11 * b;
+                        const tint = land ? 156 + light * .36 : 141 + light * .28;
+                        r = land ? tint + 5 : tint;
+                        g = land ? tint + 3 : tint + 21;
+                        b = land ? tint - 4 : tint + 34;
+                    }
                     out[oo] = r;
                     out[oo + 1] = g;
                     out[oo + 2] = b;
@@ -2797,7 +2984,7 @@
                     }
             // 3) 陆地等高线：直接在设色所用的同一张连续地表（er，已与海岸线对齐、海岸线即 0 m 线）上逐像素描出，
             //    因而等高线与色带、晕渲、海岸线处处一致：沿海岸绕行、在半岛与海湾处自然折返，不会在岸边断开。
-            if (aux.coast !== false && !ST.political && !compo && CTA > 0) {
+            if (aux.coast !== false && !aux.gray && !ST.political && !compo && CTA > 0) {
                 const lv0 = W / (s * 1400) < 2.5, aR = lv0 ? 0.2 : 0.3, aI = lv0 ? 0.32 : 0.46, CC = ST.contour ? hex(ST.contour) : [118, 105, 79], NL = CLV.length;
                 for (let py = 1; py < h - 1; py++)
                     for (let px = 1; px < w - 1; px++) {
@@ -3046,7 +3233,7 @@
             }
             return e + d * Math.min(1, Math.abs(e) / (amp * 2.2)) * (1 - Math.min(1, G.Noise.surfaceRaw(LAKE_VIEW, W, H, gx, gy) * 3));
         }
-        return { render, renderTerrainPatch, pal, sampleElev, samplePopulation, political };
+        return { render, renderTerrainPatch, pal, sampleElev, samplePopulation, political, setLakePorts };
     }
-    G.Render = { CURRENT_INK, CONTOUR_MAJOR, create, humanPalette, countryInk, assignCountryColors, countryPalette, themePalette, RAMPS, STYLES, COMPO, analyticalTopics, sampleGrid, sampleRow, hex, contourLevels, seaRampIndex, seaDepthSampler, drawnLakeAt, lakeDepth, reliefLight, seasonalSample };
+    G.Render = { forestSurface, realmPainter, magicTide, magicPreview, CURRENT_INK, CONTOUR_MAJOR, create, humanPalette, countryInk, assignCountryColors, countryPalette, themePalette, RAMPS, STYLES, COMPO, analyticalTopics, sampleGrid, sampleRow, hex, contourLevels, seaRampIndex, seaDepthSampler, drawnLakeAt, lakeDepth, reliefLight, seasonalSample };
 })(typeof self !== 'undefined' ? self : this);

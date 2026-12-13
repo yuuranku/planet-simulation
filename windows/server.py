@@ -1,17 +1,17 @@
 from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from urllib.request import urlopen
+from urllib.request import build_opener, ProxyHandler
 import errno
 import os
 import sys
 
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT.parent / 'site'
-PORT = 18860
-APP_VERSION = '1.6.5.6'
+PORT = 18971
+APP_VERSION = '1.7.0'
 PORT_FILE = ROOT / '本机端口.txt'
-BUILD = b'1656-settlements-climate'
+BUILD = b'170-2'
 IDENTITY = '/__planet_atlas_build__'
 
 class Server(ThreadingHTTPServer):
@@ -52,6 +52,7 @@ if not (SITE / 'index.html').is_file():
     sys.exit(1)
 
 def start_local():
+    local = build_opener(ProxyHandler({}))
     entry = (SITE / 'index.html').read_bytes()
     try:
         preferred = int(PORT_FILE.read_text(encoding='ascii').strip())
@@ -68,9 +69,12 @@ def start_local():
             if error.errno not in (errno.EADDRINUSE, errno.EACCES):
                 raise
         try:
-            with urlopen(f'http://127.0.0.1:{port}/index.html', timeout=0.35) as response:
-                if response.read(len(entry) + 1) == entry:
-                    return port, None
+            with local.open(f'http://127.0.0.1:{port}{IDENTITY}', timeout=0.35) as bresp:
+                same_build = bresp.read(len(BUILD) + 1) == BUILD
+            if same_build:
+                with local.open(f'http://127.0.0.1:{port}/index.html', timeout=0.35) as response:
+                    if response.read(len(entry) + 1) == entry:
+                        return port, None
         except OSError:
             pass
     raise OSError('预留的本机端口都在使用中')
@@ -89,6 +93,8 @@ if port != PORT or PORT_FILE.exists():
 url = f'http://127.0.0.1:{port}/?v={APP_VERSION}'
 print(f'星球推演 {APP_VERSION} 已启动。', flush=True)
 print(url, flush=True)
+if port != PORT:
+    print(f'正在使用备用端口 {port}。浏览器按端口分开保存世界和资料库。切回原端口的方法见使用说明。', flush=True)
 if '--no-browser' not in sys.argv:
     try:
         os.startfile(url)

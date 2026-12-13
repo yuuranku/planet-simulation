@@ -118,34 +118,57 @@
                 }
             }
         } return best; };
-        const markHoly = (ci, f) => { if (ci < 0)
-            return; const k = C.cities[ci].idx; if (k < 0 || !Cv.cities[k])
-            return; const c = Cv.cities[k]; (c.holy = c.holy || []).includes(f) || c.holy.push(f); };
-        // ---------- 宗教遗迹 ----------
+        const markHoly = (ci, f, info) => {
+            if (ci < 0) return;
+            const k = C.cities[ci].idx;
+            if (k < 0 || !Cv.cities[k]) return;
+            const c = Cv.cities[k];
+            (c.holy = c.holy || []).includes(f) || c.holy.push(f);
+            if (info) {
+                c.holyInfo = c.holyInfo || [];
+                if (!c.holyInfo.some(x => x.name === info.name && x.rel === info.rel)) c.holyInfo.push(info);
+            }
+        };
+        const closestLiveCity = (r, excludeCi = -1, maxKm = 550) => {
+            let best = nearCity(r);
+            if (best >= 0 && best !== excludeCi) return best;
+            best = -1;
+            let bd = maxKm;
+            C.cities.forEach((c, i) => {
+                if (c.lost || c.fort || i === excludeCi || !c.r || c.idx < 0 || !Cv.cities[c.idx]) return;
+                const d = km(r, c.r);
+                if (d < bd) { bd = d; best = i; }
+            });
+            return best;
+        };
+        // ---------- 宗教遗迹（圣城直接归属于真实圣城，绝不生成重复的伪圣城悬空图标） ----------
         RELS.forEach((F, f) => {
             const r = F.origin;
-            if (!r)
-                return;
-            const ci = bigIn(r), p = at(r, ci), par = F.parent >= 0 ? RELS[F.parent] : null;
+            if (!r) return;
+            const ci = closestLiveCity(r, -1, 600), p = at(r, ci), par = F.parent >= 0 ? RELS[F.parent] : null;
+            const holyName = par ? `${F.name}祖庭` : (F.holy || (cname(ci) || F.name) + '圣地');
+            const holyText = par ? `${F.name}自${par.name}分出，以此为中心（${G.HistoryDate.label(F.founded)}）` : `${F.name}（${TYPE[F.type] || '宗教'}）的发源地，${G.HistoryDate.label(F.founded)}在此创立${F.clergy && F.clergy.head ? `；${F.clergy.head}驻锡之地` : ''}`;
+            const mergedCity = p.city >= 0 && Cv.cities[p.city] ? p.city : -1;
             add(Object.assign(p, { cat: 'religious', kind: 'holy', imp: par ? 2 : 3, year: F.founded, rel: f,
-                name: par ? `${F.name}祖庭` : (F.holy || (cname(ci) || F.name) + '圣地'),
-                text: par ? `${F.name}自${par.name}分出，以此为中心（${G.HistoryDate.label(F.founded)}）` : `${F.name}（${TYPE[F.type] || '宗教'}）的发源地，${G.HistoryDate.label(F.founded)}在此创立${F.clergy && F.clergy.head ? `；${F.clergy.head}驻锡之地` : ''}` }));
-            markHoly(ci, f);
-            // 圣墓：宗教库里带“墓 / 陵”的圣地名，放在发源地附近的另一座城
+                name: holyName, text: holyText, mergedCity }));
+            markHoly(ci, f, { kind: 'holy', rel: f, name: holyName, text: holyText });
+            // 圣墓：宗教库里带“墓 / 陵”的圣地名，放在发源地附近的另一座真实城市
             if (!par) {
                 const tomb = (F.holyList || []).find(x => /[墓陵]/.test(x) && x !== F.holy);
                 const tn = tomb || ((F.relic || '').includes('骸') ? `${F.name.slice(0, 2)}圣墓` : null);
                 if (tn) {
                     let best = -1, bd = 1e9;
-                    C.cities.forEach((c, i) => { if (c.lost || c.fort || i === ci || !c.r)
+                    C.cities.forEach((c, i) => { if (c.lost || c.fort || i === ci || !c.r || c.idx < 0 || !Cv.cities[c.idx])
                         return; const d = km(r, c.r); if (d > 40 && d < bd) {
                         bd = d;
                         best = i;
                     } });
                     if (best >= 0 && bd < 900) {
                         const q2 = at(C.cities[best].r, best);
-                        add(Object.assign(q2, { cat: 'religious', kind: 'tomb', imp: 2, year: F.founded, rel: f, name: tn, text: `${F.name}先知与圣徒长眠之地，信众朝圣不绝` }));
-                        markHoly(best, f);
+                        const tText = `${F.name}先知与圣徒长眠之地，信众朝圣不绝`;
+                        const mergedT = q2.city >= 0 && Cv.cities[q2.city] ? q2.city : -1;
+                        add(Object.assign(q2, { cat: 'religious', kind: 'tomb', imp: 2, year: F.founded, rel: f, name: tn, text: tText, mergedCity: mergedT }));
+                        markHoly(best, f, { kind: 'tomb', rel: f, name: tn, text: tText });
                     }
                 }
             }
@@ -169,7 +192,7 @@
                 if (!best)
                     return;
                 taken.add(best);
-                add({ cat: 'religious', kind: 'mountain', imp: 2, year: F.founded, rel: f, x: best.x, y: best.y, city: -1, name: best.name, text: `${F.name}信众朝拜的圣山（海拔 ${best.h.toLocaleString()} 米）` });
+                add({ cat: 'religious', kind: 'mountain', elev: best.h, imp: 2, year: F.founded, rel: f, x: best.x, y: best.y, city: -1, name: best.name, text: `${F.name}信众朝拜的圣山（海拔 ${best.h.toLocaleString()} 米）` });
             });
         }
         // 神权国开国者之墓
@@ -202,7 +225,7 @@
                 const c = C.cities[ci], first = s.list[0], big = s.list.some(e => e.major);
                 if (!big && s.n < 2)
                     continue; /* 只留名城大围：重大事件或多次被攻破 */
-                add({ cat: 'war', kind: 'siege', imp: big ? 2 : 1, year: first.year, x: c.x, y: c.y, city: c.lost ? -1 : c.idx, name: `${c.name}之围`, text: s.list.slice(0, 3).map(e => `${G.HistoryDate.label(e.year)}，${e.text}`).join('；') + (s.n > 3 ? `；此城前后 ${s.n} 次被攻破` : '') });
+                add({ cat: 'war', kind: 'siege', historicCity: ci, imp: big ? 2 : 1, year: first.year, x: c.x, y: c.y, city: c.lost ? -1 : c.idx, name: `${c.name}之围`, text: s.list.slice(0, 3).map(e => `${G.HistoryDate.label(e.year)}，${e.text}`).join('；') + (s.n > 3 ? `；此城前后 ${s.n} 次被攻破` : '') });
             }
         }
         // 古战场：不同国统之间反复易手最多的地方
@@ -256,7 +279,7 @@
             if (!c.lost || c.cause !== '毁于战火')
                 return;
             const A = c.ancient >= 0 && D.ancient[c.ancient];
-            add({ cat: 'war', kind: 'ruin', imp: 1, year: c.ruined, x: c.x, y: c.y, city: -1, name: `${c.name}遗址`, text: `${A ? A.name + '的城市，' : ''}${G.HistoryDate.label(c.founded)}建城，${G.HistoryDate.label(c.ruined)}毁于战火` });
+            add({ cat: 'war', kind: 'ruin', historicCity: i, imp: 1, year: c.ruined, x: c.x, y: c.y, city: -1, name: `${c.name}遗址`, text: `${A ? A.name + '的城市，' : ''}${G.HistoryDate.label(c.founded)}建城，${G.HistoryDate.label(c.ruined)}毁于战火` });
         });
         // 起义起事处：推翻王朝或割据成国的起义
         P.forEach(q => {
@@ -270,21 +293,23 @@
             if (!c.lost || c.cause === '毁于战火')
                 return;
             const A = c.ancient >= 0 && D.ancient[c.ancient];
-            add({ cat: 'culture', kind: 'ruin', imp: A ? 2 : 1, year: c.founded, x: c.x, y: c.y, city: -1, name: `${c.name}遗址`, text: `${A ? A.name + '的城市，' : ''}${G.HistoryDate.label(c.founded)}建城，${G.HistoryDate.label(c.ruined)}${c.cause || '荒废'}` });
+            add({ cat: 'culture', kind: 'ruin', historicCity: i, imp: A ? 2 : 1, year: c.ruined, x: c.x, y: c.y, city: -1, name: `${c.name}遗址`, text: `${A ? A.name + '的城市，' : ''}${G.HistoryDate.label(c.founded)}建城，${G.HistoryDate.label(c.ruined)}${c.cause || '荒废'}` });
         });
-        // 古都：大国定都一百五十年以上、如今已不是首都的城
+        // 废城沿用实际定都记录。古都图标仅标注为都较久的城市。
+        const capitals = new Set();
         {
             const capY = new Map();
             P.forEach(q => { if (q.rtype || q.peakN < Math.max(6, (Pol.EMPN || 20) * 0.4))
                 return; const endY = q.died == null ? E : q.died; q.caps.forEach((c, i) => { if (c[1] < 0)
                 return; const b = i + 1 < q.caps.length ? q.caps[i + 1][0] : endY, o = capY.get(c[1]) || { y: 0, list: [] }; o.y += Math.max(0, b - c[0]); o.list.push(...capitalPeriods(q, c[0], b, c[2])); capY.set(c[1], o); }); });
+            for (const [ci, o] of capY) if (o.y > 0) capitals.add(ci);
             const capTop = [...capY].sort((a, b) => b[1].y - a[1].y).slice(0, Math.max(12, Math.min(30, Math.round(nR / 50)))); /* 只取为都最久的一批 */
             for (const [ci, o] of capTop) {
                 const c = C.cities[ci];
                 if (!c || o.y < 250 || (!c.lost && c.idx >= 0 && Cv.cities[c.idx] && Cv.cities[c.idx].capital !== undefined))
                     continue;
                 o.list.sort((a, b) => a[0] - b[0]);
-                add({ cat: 'culture', kind: 'capital', imp: o.y >= 400 ? 3 : 2, year: o.list[0][0], x: c.x, y: c.y, city: c.lost ? -1 : c.idx, name: `${c.name}${c.lost ? '故都遗址' : '古都'}`, text: `${o.list.slice(0, 3).map(l => `${l[2]}（${G.HistoryDate.shortLabel(l[0])}–${G.HistoryDate.shortLabel(l[1])}）`).join('、')}${o.list.length > 3 ? '等' + o.list.length + '段时期' : ''}的都城，前后为都 ${Math.round(o.y)} 年` });
+                add({ cat: 'culture', kind: 'capital', historicCity: ci, ceased: o.list.at(-1)[1], imp: o.y >= 400 ? 3 : 2, year: o.list[0][0], x: c.x, y: c.y, city: c.lost ? -1 : c.idx, name: `${c.name}${c.lost ? '故都遗址' : '古都'}`, text: `${o.list.slice(0, 3).map(l => `${l[2]}（${G.HistoryDate.shortLabel(l[0])}–${G.HistoryDate.shortLabel(l[1])}）`).join('、')}${o.list.length > 3 ? '等' + o.list.length + '段时期' : ''}的都城，前后为都 ${Math.round(o.y)} 年` });
             }
         }
         // 帝王陵：最强盛的若干国统的开国之君
@@ -301,6 +326,14 @@
         }
         // 文明摇篮
         D.cradles.forEach(cr => { const y = D.Y[NN + cr.region], ci = bigIn(cr.region); add(Object.assign(at(cr.region, ci), { cat: 'culture', kind: 'cradle', imp: 3, year: G.HistoryDate.ceil(y), name: `${cr.name || cr.river || '大河'}摇篮`, text: `${cr.river ? cr.river + '河谷，' : ''}世上最早的农耕村落约在${G.HistoryDate.label(y)}于此出现` })); });
+        // 同一处废城的都城、围城和遗址记录共用故址和弃城时间。
+        for (const o of out) {
+            const c = C.cities[o.historicCity];
+            if (!c?.lost) continue;
+            o.ruined = c.ruined;
+            o.founded = c.founded;
+            o.wasCapital = capitals.has(o.historicCity);
+        }
         // 同一座城上的多处遗迹轻微错开，避免重叠
         const seen = new Map();
         for (const o of out) {
@@ -311,6 +344,8 @@
             }
             seen.set(k, n + 1);
         }
+        // 挂出当年国号叙述函数供 works-geo 与 wonders 复用
+        Hc._shortFn = short;
         return out;
     }
     G.HistoryHeritage = { build };

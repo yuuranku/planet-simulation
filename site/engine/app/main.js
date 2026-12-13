@@ -7,11 +7,11 @@
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const SEASON_OVERLAYS = [['wind', '风向'], ['pressure', '气压'], ['currents', '冷暖洋流'], ['srivers', '季节河流']];
     const TOPICS = {
-        geo: [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖']],
-        human: [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['heritage', '遗迹地图']]
+        geo: [['terrain', '地形与水系'], ['compo', '综合地图'], ['koppen', '柯本气候分类'], ['biome', '生物群系'], ['soil', '土壤分析'], ['basin', '水文流域'], ['agri', '农业潜力'], ['habit', '宜居度'], ['veg', '植被覆盖'], ['magic', '魔法之风']],
+        human: [['pop', '人口分布'], ['species', '种族分布'], ['culture', '文明影响范围'], ['language', '语言影响范围'], ['religion', '宗教影响范围'], ['country', '国家疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['province', '省份疆域'], ['dejure', '法理疆域'], ['poi', '兴趣点地图']]
     };
-    const TOPIC_NAME = Object.fromEntries([...TOPICS.geo, ...TOPICS.human, ['sprecip', '季节降水'], ['stemp', '季节气温'], ['smonsoon', '季风风场'], ['scurrent', '洋流与沿岸气温'], ['plates', '板块构造']]);
-    const AUX = [['elev', '高程'], ['depth', '海深'], ['grid', '经纬线'], ['coast', '海岸与等高线'], ['lakes', '湖泊'], ['snow', '积雪与海冰（估计）'], ['landform', '地貌符号'], ['frost', '冻土潜势'], ['polar', '极圈与极点'], ['rivers', '河流'], ['names', '地理名称（山脉、湖海、河流）'], ['cities', '城市聚落'], ['roads', '交通网络'], ['borders', '国界与国名'], ['nominal', '名义势力范围']];
+    const TOPIC_NAME = Object.fromEntries([...TOPICS.geo, ...TOPICS.human, ['heritage', '兴趣点地图'], ['sprecip', '季节降水'], ['stemp', '季节气温'], ['smonsoon', '季风风场'], ['scurrent', '洋流与沿岸气温'], ['plates', '板块构造']]);
+    const AUX = [['elev', '高程'], ['depth', '海深'], ['grid', '经纬线'], ['coast', '海岸与等高线'], ['lakes', '湖泊'], ['snow', '积雪与海冰（估计）'], ['landform', '地貌符号'], ['frost', '冻土潜势'], ['polar', '极圈与极点'], ['rivers', '河流'], ['names', '地理名称（山脉、湖海、河流）'], ['cities', '城市聚落'], ['roads', '交通网络'], ['borders', '国界与国名'], ['nominal', '名义势力范围'], ['works', '重大工程'], ['wonders', '奇观'], ['naturals', '自然胜景']];
     const app = {
         data: null, tab: 'geo', topics: { geo: 'terrain', human: 'country', season: 'sprecip', plates: 'plates' }, season: 0,
         aux: { elev: true, depth: true, grid: false, coast: true, lakes: true, snow: true, landform: true, style: (() => { try {
@@ -19,7 +19,7 @@
             }
             catch (e) {
                 return 'default';
-            } })(), frost: false, polar: true, rivers: true, names: true, cities: true, roads: true, borders: false, nominal: false,
+            } })(), frost: false, polar: true, rivers: true, names: true, cities: true, roads: true, borders: false, nominal: false, works: true, wonders: true, naturals: true,
             // 综合地图的人文叠图：叠哪一张人文图、不透明度（0 只看地理；拉满时地理底色褪成灰度，人文颜色盖在上面）
             hum: (() => { try {
                 return localStorage.getItem('planet-compo-hum') || 'country';
@@ -36,9 +36,10 @@
         sx: { wind: false, pressure: false, currents: false, srivers: true },
         tool: null, hover: true, state: null, thumbs: {},
         topic() { return this.topics[this.tab]; },
-        auxObj() { const a = this.aux; return { elev: a.elev, depth: a.depth, lakes: a.lakes, snow: a.snow, frost: a.frost, landform: a.landform, style: a.style, coast: a.coast, borders: a.borders, nominal: a.nominal, gray: !!a.gray, djRoot: !!this.djRoot, hum: a.hum, humA: this.topic() === 'compo' ? a.humA : 0, dpr: Math.min(3, window.devicePixelRatio || 1) }; }
+        auxObj() { const a = this.aux; return { magicMode: this.magic?.mode, naturals: a.naturals, elev: a.elev, depth: a.depth, lakes: a.lakes, snow: a.snow, frost: a.frost, landform: a.landform, style: a.style, coast: a.coast, borders: a.borders, nominal: a.nominal, gray: !!a.gray, djRoot: !!this.djRoot, hum: a.hum, humA: this.topic() === 'compo' ? a.humA : 0, dpr: Math.min(3, window.devicePixelRatio || 1) }; }
     };
     G.app = app;
+    app.magicCommand = key => G.MagicMap.command(app, key, pick);
     // ---------- 专题注记文字：类别名 + 小字说明 + 注记颜色（取该类配色加深）+ 可改名的对象 ----------
     const BINS = {
         pop: [['人烟稀少'], ['人口稀疏'], ['人口中等'], ['人口稠密'], ['人口密集']],
@@ -57,20 +58,47 @@
         const limits = stats.populationDensityBreaks.map(fmtDensity);
         return (category === 0 ? `≤ ${limits[0]}` : category === 4 ? `≥ ${limits[3]}` : `${limits[category - 1]}–${limits[category]}`) + ' 人/km²';
     };
+    const cultureOwner = (d, c) => d.species.find(s => s.id === c.species)?.label || '未指定种族';
+    const topicKinds = { country: '国家', province: '省份', culture: '文明', language: '语言', religion: '宗教', species: '种族' };
+    const topicKind = topic => topic === 'govern' || topic === 'system' ? 'country' : topic;
+    const topicItems = (d, kind) => kind === 'species' ? d.species : (d.mapTables[NAME_SRC[kind]] || d[NAME_SRC[kind]]);
+    // 法定身份取自国家本身，地图上的地方分布（含独立重摇）与历史人口构成分别展示。
+    function countryFacts(d, k) {
+        const culture = d.cultures[k.civ] || d.cultures[k.culture], liege = d.countries[k.liege];
+        const regime = k.regimeOverride ? G.AdminSys.regimeName(k.regimeOverride) : k.formLabel;
+        return {
+            identity: [['简称', k.short || k.name], ['首都', d.cities[k.capital]?.name || '未设首都'],
+                ['主体文明', culture ? culture.name + ' · ' + cultureOwner(d, culture) : '未指定'],
+                ['官方语言', d.languages[k.language]?.name || '未指定'], ['国教', d.religions[k.religion]?.name || '无国教']],
+            polity: [['政体', regime || '未指定'], ['宗主关系', liege ? '宗主国 · ' + liege.name : '独立']]
+        };
+    }
+    const factsList = rows => `<dl class="kv">${rows.map(([k,v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('')}</dl>`;
+    function countryProfile(d, k) {
+        const {identity, polity} = countryFacts(d, k);
+        const facts = [...identity, ...polity, ['行政制度', G.AdminSys.NAME[G.AdminSys.mapClass(k)]]];
+        const subjects = d.countries.filter(c => d.countries[c.liege] === k);
+        if (subjects.length) facts.push(['附庸国', subjects.map(c => c.name).join('、')]);
+        return factsList(facts);
+    }
     app.dejureName = o => app.noPrefix && o.aliasBare ? o.aliasBare : app.noPrefix && o.bare ? o.bare + o.suffix : o.name; // 直属头衔（分治后旧帝国的余部称“西×”）
     app.dejureRootName = o => app.noPrefix && o.bare ? o.bare + o.suffix : o.rootName || o.name; // 按法统看：本名
     app.zoneText = (t, z) => {
         const d = app.data, pal = d.pal, c = z.c;
+        if (t === 'species') {
+            const o = d.species[c];
+            return o ? [o.label, '', palInk(pal.species, c, 0.45)] : [];
+        }
         if (t === 'culture') {
-            const o = d.cultures[c];
-            return o ? [o.name, '', palInk(pal.culture, c, 0.45), 'culture:' + c] : [];
+            const o = d.mapTables.cultures[c];
+            return o ? [o.name, d.species.length > 1 ? cultureOwner(d, o) : '', palInk(pal.culture, c, 0.45), 'culture:' + c] : [];
         }
         if (t === 'language') {
-            const o = d.languages[c];
+            const o = d.mapTables.languages[c];
             return o ? [o.name, '', palInk(pal.language, c, 0.45), 'language:' + c] : [];
         }
         if (t === 'religion') {
-            const o = d.religions[c];
+            const o = d.mapTables.religions[c];
             return o ? [o.name, '', palInk(pal.religion, c, 0.45), 'religion:' + c] : [];
         }
         if (t === 'dejure') {
@@ -103,12 +131,16 @@
         return [];
     };
     // ---------- 辅助图层按专题记忆：地形图默认全开，国家专题默认显示城市，其余专题默认关闭这些辅助项，打开后各专题分别记住 ----------
-    const TOPIC_AUX = ['cities', 'roads', 'names', 'borders', 'landform', 'snow', 'rivers'];
+    const TOPIC_AUX = ['cities', 'roads', 'names', 'borders', 'landform', 'snow', 'rivers', 'works', 'wonders', 'naturals'];
     const auxDefault = t => {
       const physical = t === 'terrain' || t === 'compo';
       const analytic = G.Render.analyticalTopics.has(t);
+      const isPoi = t === 'poi' || t === 'heritage';
       return { cities: physical || t === 'country', roads: physical, names: physical, borders: false,
-        landform: !analytic, snow: !analytic, rivers: !analytic || t === 'basin' };
+        landform: !analytic, snow: !analytic, rivers: !analytic || t === 'basin',
+        works: physical || t === 'country' || isPoi,
+        wonders: t === 'compo' || t === 'country' || isPoi,
+        naturals: t === 'terrain' || t === 'compo' || isPoi };
     };
     app.auxForTopic = t => t === app._auxTopic ? app.aux : app.auxMem[t] || auxDefault(t);
     const weatherTopics = new Set(['sprecip', 'stemp', 'smonsoon', 'scurrent']);
@@ -140,7 +172,16 @@
     app.savePeople = async () => { const rec = await saveWorld(); if (!rec || !app._lastSaveSucceeded)
         throw new Error('人物未写入本机存档，请导出世界文件保存'); return rec; };
     const NAME_SRC = { country: 'countries', province: 'provinces', city: 'cities', label: 'labels', river: 'riverNames', tribe: 'tribes', jimi: 'jimis', plate: 'plates', culture: 'cultures', language: 'languages', religion: 'religions' };
-    function objOf(id) { const [k, i] = id.split(':'); const arr = app.data && app.data[NAME_SRC[k]]; return arr ? arr[+i] : null; }
+    function objOf(id) {
+        const idx = id.indexOf(':');
+        if (idx < 0 || !app.data) return null;
+        const k = id.slice(0, idx), v = id.slice(idx + 1);
+        if (k === 'wonder') return (app.data.wonders || []).find(x => x.id === v) || null;
+        if (k === 'work') return (app.data.works || []).find(x => x.id === v) || null;
+        if (k === 'natural') return (app.data.naturals || []).find(x => x.id === v) || null;
+        const arr = app.data[NAME_SRC[k]];
+        return arr ? arr[+v] : null;
+    }
     app.nameOf = (id, def) => app.names[id] || def;
     function applyNames() {
         for (const [id, v] of Object.entries(app.names)) {
@@ -296,7 +337,7 @@
     let worker = null, seq = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1656-settlements-climate');
+        worker = new Worker('core/worker.js?build=170-2');
         worker.onmessage = e => onMsg(e.data);
         worker.onerror = e => {
             const error = new Error('推演线程失败：' + e.message);
@@ -446,8 +487,8 @@
                 toast('这张图没能重摇成功，地图保持原样：' + m.message, 8000);
                 return;
             }
-            // 人物条件错误由人物表单呈现，不应误报为整个世界推演失败。
-            if (request && m.requestType === 'personGenerate')
+            // 人物条件和地貌选址错误由对应表单呈现，不应误报为整个世界推演失败。
+            if (request && (m.requestType === 'personGenerate' || m.requestType === 'creationMagicPreview'))
                 return;
             console.error(m.stack || m.message);
             if (request && m.requestType?.startsWith('creation'))
@@ -756,6 +797,9 @@
             G.Timeline.reset();
         m.cfg = genCfg;
         app.data = m;
+        G.DeepMap.reset(app);
+        app.magic = m.magic ? G.MagicMap.create(m) : null;
+        if (!m.magic && app.topics.geo === 'magic') app.topics.geo = 'terrain';
         app.thumbs = {};
         app.names = creationBuild ? { world: creationBuild.name } : stored?.names || soloKeep?.names || (reroll?.name ? { world: reroll.name } : {});
         {
@@ -844,6 +888,7 @@
             if (!reroll && m.info.fromEarthCache) return '已打开本机保存的个人地球';
             if (!reroll)
                 return `推演完成 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒 · 网格 ${m.W}×${m.H}`;
+            if (reroll.topic === 'magic') return '已重新推演魔法与文明 · 第 ' + app.groupRollVersion('magic') + ' 版';
             if (reroll.scope === 'upgrade-climate') return '已在同一种子与地形上重新计算气候及相关图层';
             if (reroll.scope === 'only') {
                 const sv = (G.Config.soloRollsOf(app.state)[reroll.topic] || 0) + 1;
@@ -973,20 +1018,21 @@
         if (G.Inscribe)
             G.Inscribe.syncZoom();
         const kmPerPx = map.kmPerGrid / map.view.s;
-        const nice = [10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
+        const nice = [.001, .002, .005, .01, .02, .05, .1, .2, .5, 1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000];
         let km = nice[0];
         for (const n of nice)
             if (n / kmPerPx <= 110)
                 km = n;
         $('scaleBar').style.width = (km / kmPerPx).toFixed(1) + 'px';
-        $('scaleText').textContent = km + ' km';
+        $('scaleText').textContent = km < 1 ? Math.round(km * 1000) + ' m' : km + ' km';
     };
     $('zin').onclick = () => map.zoomAt(map.vw / 2, map.vh / 2, 1.6);
     $('zout').onclick = () => map.zoomAt(map.vw / 2, map.vh / 2, 1 / 1.6);
-    $('zfit').onclick = () => { map.fit(); map.draw(); map.scheduleFrame(); };
+    $('zfit').onclick = () => { map.stopMotion(); map.fit(); map.draw(); map.scheduleFrame(); };
     // ---------- 专题图单独重摇：每张专题图都可在生成后单独重新随机；上游不变，下游随之重算 ----------
-    const ROLL_GROUP = { terrain: 't', plates: 't', basin: 't', koppen: 'c', biome: 'c', soil: 'c', agri: 'c', habit: 'c', veg: 'c', sprecip: 'c', stemp: 'c', smonsoon: 'c', scurrent: 'c', pop: 's', species: 's', culture: 's', language: 's', religion: 's', country: 'h', govern: 'h', system: 'h', province: 'h', dejure: 'h', heritage: 'h' };
+    const ROLL_GROUP = { magic: 'm', terrain: 't', plates: 't', basin: 't', koppen: 'c', biome: 'c', soil: 'c', agri: 'c', habit: 'c', veg: 'c', sprecip: 'c', stemp: 'c', smonsoon: 'c', scurrent: 'c', pop: 's', species: 's', culture: 's', language: 's', religion: 's', country: 'h', govern: 'h', system: 'h', province: 'h', dejure: 'h', poi: 'h', heritage: 'h' };
     const ROLL_INFO = {
+        m: ['魔法之风', '改变魔法种子，重新推演灵脉、胜景、文明与历史。手动指定的中心不变。特殊地貌可能改变海岸、地势和水系。'],
         t: ['地形与水系', '大陆、山川、海岸与河流整体重塑；气候、人文与历史随新地形重新推演。'],
         c: ['气候', '地形与河流不变；重摇大气环流与降水格局，气候带、植被、农业潜力随之改变，人文与历史据此重新推演。'],
         s: ['人文分布', '自然环境不变；重摇人口、聚落、文明、语言与宗教的分布，列国历史随之重新推演。'],
@@ -1031,6 +1077,7 @@
     };
     app.rollGroupOf = t => {
         const g = ROLL_GROUP[t] || null, st = app.state;
+        if (t === 'magic' && !app.data?.magic) return null;
         if (app.isBuiltinEarth() && (t === 'terrain' || t === 'plates')) return null;
         if (app.isBuiltinEarth() && t === 'basin') return 'c';
         if (!g || !st)
@@ -1083,7 +1130,8 @@
         culture: '重新推演文明影响范围；语言、宗教、国家与历史都不变。',
         language: '重新推演语言影响范围；文明、宗教、国家与历史都不变。',
         religion: '重新推演宗教影响范围；文明、语言、国家与历史都不变。',
-        province: '国家疆域、城市与历史不变，只在各国境内重新划分省份。'
+        province: '国家疆域、城市与历史不变，只在各国境内重新划分省份。',
+        poi: '国家疆域、城市、重大工程与自然胜景保持不变，用独立种子仅重新推演世界奇观与奇观城。'
     };
     // 不能单独重摇的图：换掉它，别的图就会和它对不上
     const SOLO_NO = {
@@ -1095,7 +1143,7 @@
         dejure: '法理疆域记录的是历史上真实存在过的王国与帝国，没有自己的随机成分；要换，只能让列国历史一起重摇。',
         heritage: '遗迹来自历史上真实发生过的建城、战争与朝圣，没有自己的随机成分；要换，只能让列国历史一起重摇。'
     };
-    const GROUP_ORDER = ['t', 'c', 's', 'h'];
+    const GROUP_ORDER = ['t', 'c', 'm', 's', 'h'];
     app.groupRollVersion = t => { const g = app.isBuiltinEarth() && t === 'basin' ? 'c' : ROLL_GROUP[t]; return g && app.state ? (G.Config.rollsOf(app.state)[g] || 0) + 1 : 1; };
     app.soloRollVersion = t => app.state && G.Config.soloRollsOf ? (G.Config.soloRollsOf(app.state)[t] || 0) + 1 : 1;
     app.rollVersion = t => {
@@ -1194,7 +1242,7 @@
         // 编辑过的世界：重摇只换没编辑过的图；所有重摇都退回到 0 时，回到原来那张图
         const ref = st.humanEdit || st.creation;
         if (ref && g !== 't') {
-            if (scope === 'upgrade-climate' || ['c', 's', 'h'].some(k => r[k]))
+            if (scope === 'upgrade-climate' || ['c', 'm', 's', 'h'].some(k => r[k]))
                 ref.partial = true;
             else
                 delete ref.partial;
@@ -1299,10 +1347,10 @@
     };
     // 辅助图层面板：专题图在左侧栏里切换，这里只管叠在专题图上的辅助内容，按用途分四组
     const AUX_GROUPS = [
-        ['地表', [['elev', '高程'], ['depth', '海深'], ['coast', '海岸与等高线'], ['landform', '地貌符号', '火山、湿地']]],
+        ['地表', [['elev', '高程'], ['depth', '海深'], ['coast', '海岸与等高线'], ['landform', '地貌符号', '火山、湿地与林冠']]],
         ['水与冰', [['rivers', '河流'], ['lakes', '湖泊'], ['snow', '积雪与海冰', '估计'], ['frost', '冻土潜势', '按四季冻融与积雪估算']]],
         ['经纬', [['grid', '经纬线'], ['polar', '极圈与极点']]],
-        ['注记与人文', [['names', '地理名称', '山脉湖海河流'], ['cities', '城市聚落'], ['roads', '交通网络'], ['borders', '国界与国名'], ['nominal', '名义势力范围', '宣称地画条纹'], ['nopre', '去掉国号前缀', '后唐 → 唐']]],
+        ['注记与人文', [['names', '地理名称', '山脉湖海河流'], ['cities', '城市聚落'], ['roads', '交通网络'], ['borders', '国界与国名'], ['works', '重大工程', '运河、长城、驰道、灌区…'], ['wonders', '奇观', '城旁金印与城外圣域'], ['naturals', '自然胜景', '极峰、瀑布、峡谷、火山…'], ['nominal', '名义势力范围', '宣称地画条纹'], ['nopre', '去掉国号前缀', '后唐 → 唐']]],
     ];
     function auxTile(k, label, sub) {
         const on = k === 'nopre' ? app.noPrefix : app.aux[k];
@@ -1323,7 +1371,7 @@
         $('panelBody').innerHTML = h;
     }
     // ---------- 综合地图：人文叠图（选一张人文图 + 不透明度）----------
-    const HUM_LAYERS = [['country', '国家疆域'], ['province', '省份疆域'], ['govern', '实际治理'], ['culture', '文明'], ['language', '语言'], ['religion', '宗教'], ['species', '种族'], ['dejure', '法理疆域']];
+    const HUM_LAYERS = [['country', '国家疆域'], ['province', '省份疆域'], ['govern', '实际治理'], ['system', '行政制度'], ['culture', '文明'], ['language', '语言'], ['religion', '宗教'], ['species', '种族'], ['dejure', '法理疆域']];
     function compoPanel() {
         const a = app.aux, pct = Math.round((a.humA || 0) * 100);
         return `<h3>人文叠图</h3><div class="cm-hum">${HUM_LAYERS.map(([k, n]) => `<button class="cm-chip${a.hum === k ? ' on' : ''}" data-hum="${k}">${n}</button>`).join('')}</div>
@@ -1417,7 +1465,11 @@
     // 编辑器切换要改的内容时，地图跟着换到对应的专题图（改国家就看国家疆域图）
     app.topicName = k => TOPIC_NAME[k] || '';
     app.setTopic = (tab, topic) => {
+        if (topic === 'heritage') topic = 'poi';
+        if (topic === 'magic' && !app.data?.magic) topic = 'terrain';
         const next = topic || app.topics[tab];
+        if (G.DeepMap.layer && G.DeepMap.setTopic(next)) return;
+        G.DeepMap.surface();
         if (app.tab === tab && next === app.topics[tab])
             return;
         const commit = () => {
@@ -1459,9 +1511,8 @@
       <span>${G.MapIcons.svgFort('fort')}边境关塞（区域级起）</span>
       <span>${G.MapIcons.svgRuin()}撤守或废弃旧关（细部级）</span>
       <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#6e503c" stroke-width="1.2" stroke-dasharray="1.5 2.5"/></svg>国家与部族边疆</span>
-      <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#c2462f" stroke-width="2"/></svg>一级道路</span>
-      <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#d68845" stroke-width="1.3"/></svg>二级道路</span>
-      <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#b08056" stroke-width="1"/></svg>三级道路</span>
+      ${G.MapView.roadStrokes(10, app.aux.style === 'modern').slice(-3).reverse().map(({color, width}, i) =>
+          `<span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="${color}" stroke-width="${width}"/></svg>${'一二三'[i]}级道路</span>`).join('')}
       <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#24588c" stroke-width="1.5" stroke-dasharray="5 3.5"/><path d="M12 4.2l4 2.8-4 2.8" fill="none" stroke="#1c4e84" stroke-width="1.3"/></svg>${app.data?.travel?.maritime ? `海运航线 · ${app.data.travel.maritime.shipName}（${app.data.travel.maritime.label}）` : '洋流 / 远洋航线（顺流顺风，箭头示航向）'}</span>
       <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#1a707e" stroke-width="1.4" stroke-dasharray="6 2.5 2 2.5"/></svg>季风航线（冬夏换季往返）</span>
       <span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#4b8fc6" stroke-width="1.6"/><path d="M1 7h26" stroke="#103e70" stroke-width="1.7" stroke-dasharray="5 3.2"/></svg>内河航道</span>
@@ -1470,7 +1521,7 @@
       <span>${G.MapIcons.svgCity('metro')}大都会</span>
       <span>${G.MapIcons.svgCity('city')}城市</span><span>${G.MapIcons.svgCity('town')}城镇</span><span>${G.MapIcons.svgHoly()}圣城</span>
       <span>${G.MapIcons.svgCity('site')}小聚落</span><span>${G.MapIcons.svgPort()}港口城市（海港、岛港、湖港）</span></div>
-      <p style="margin-top:8px">世界级显示首都、大都会与一级道路；区域级加入城市与二级道路；地方级加入城镇、三级道路与桥梁；细节级显示全部聚落。</p>`;
+      <p style="margin-top:8px">世界级显示首都与大都会。区域级可见一、二级道路，地方级逐步展开三级支路。放大到细部级可见完整路网、小聚落与更多地名。</p>`;
     }
     app.refreshLegend = () => renderLegend();
     const shareText = share => (share < 0.001 ? '<0.1' : (100 * share).toFixed(1).replace(/\.0$/, '')) + '%';
@@ -1508,9 +1559,61 @@
             : '<p>这颗星球按 1.6.3 以前的规则推演，农业潜力里的土壤仍按气候带粗估；用“同样设定，换一颗星球”或新建世界即可用上土壤规则。</p>';
         return h;
     }
+    function topicRow(d, kind, i) {
+        const item = topicItems(d, kind)[i];
+        const pos = kind === 'country' ? (Number.isFinite(item.lx) && Number.isFinite(item.ly)
+            ? { x: item.lx, y: item.ly } : d.cities[item.capital])
+            : kind === 'province' ? (d.cities[item.seat] || d.topicAnchors.province[i]) : d.topicAnchors[kind][i];
+        const keywords = kind === 'country' ? [item.short, item.formLabel, G.AdminSys.NAME[G.AdminSys.mapClass(item)]].join(' ')
+            : kind === 'culture' ? cultureOwner(d, item) : kind === 'religion' ? item.libLabel : '';
+        return { kind, i, n: item.name, keywords, t: topicKinds[kind], x: pos?.x, y: pos?.y, z: kind === 'province' ? 7 : 4 };
+    }
+    function topicSummary(kind, i, point) {
+        const d = app.data, item = topicItems(d, kind)[i], panel = $('topicSummary');
+        if (!panel) return;
+        let h = item ? `<h5>${topicKinds[kind]} · ${esc(item.name)}</h5>` : `<p>此处未划入${topicKinds[kind]}范围。</p>`;
+        if (point && point.country >= 0 && app.topic() === 'govern')
+            h += `<p>本格实际治理 ${Math.round(point.gov * 100)}%</p>`;
+        if (kind === 'country' && item) h += countryProfile(d, item);
+        if (kind === 'province' && item)
+            h += factsList([['所属国家', d.countries[item.country]?.name || '未指定'], ['治所', d.cities[item.seat]?.name || '未设治所']]);
+        if (kind === 'culture' && item) h += factsList([['种族', cultureOwner(d, item)], ['文化库', item.library]]);
+        if (kind === 'language' && item && d.mapTables.cultures[item.culture])
+            h += factsList([['所属文明', d.mapTables.cultures[item.culture].name]]);
+        if (kind === 'religion' && item) {
+            const facts = [['宗教库', item.libLabel], ['信仰类型', G.RELIGION_TYPES[item.type]], ['传播方式', G.RELIGION_SPREAD[item.spread]]];
+            if (item.doctrines) for (const doctrine of G.HumanRules.DOCTRINES)
+                facts.push([doctrine.label, G.HumanRules.doctrineOption(item.doctrines, doctrine.id)?.label]);
+            h += factsList(facts.filter(([key, value]) => key && value));
+        }
+        if (kind === 'species' && item) {
+            const names = d.mapTables.cultures.filter(c => c.species === item.id).map(c => c.name);
+            if (names.length) h += factsList([['所属文明', names.join('、')]]);
+        }
+        if (point && kind !== 'country' && d.countries[point.country]) {
+            const country = d.countries[point.country];
+            h += '<h5>' + esc(country.name) + '</h5>' + countryProfile(d, country);
+        }
+        if (item && topicRow(d, kind, i).x == null) h += '<p>此项尚无可定位的范围。</p>';
+        panel.innerHTML = h;
+        $('legend').hidden = false;
+        $('legendBtn').classList.add('open');
+        $('legend').scrollTop = 0;
+    }
+    function flyTopic(e) {
+        const row = e.target.closest('[data-fly]');
+        if (!row || e.detail > 1) return;
+        const [kind, id] = row.dataset.fly.split(':');
+        pick(topicRow(app.data, kind, +id));
+    }
+    function topicSwatch(kind, i, name, color) {
+        const id = kind + ':' + i, rename = kind !== 'species' && !app.data.cfg.soloRolls?.[kind];
+        return `<button class="dj-pick" data-fly="${id}" ${rename ? 'data-name-id="' + id + '"' : ''} title="定位${rename ? ' · 双击改名' : ''}"><span><i style="background:${color}"></i><em>${esc(name)}</em></span></button>`;
+    }
     function renderLegend() {
         if (!app.data)
             return;
+        if (G.DeepMap?.layer) return G.DeepMap.legend(scaleLegend);
         const d = app.data, t = app.topic(), pal = d.pal, geo = G.Studio?.terrainPreview || d;
         $('legendTitle').textContent = (TOPIC_NAME[t] || '图') + '图例';
         const key = $('currentKey');
@@ -1521,6 +1624,7 @@
         }
         let h = '';
         if (t === 'terrain') {
+            if (d.magic?.sites.length && app.aux.naturals) h += '<h5>魔法地貌</h5><p>海上旋纹是大漩涡，赭红火隙为永燃火原，青白冰脊为霜魂冰原。点选图上的地貌名称可查阅地方传闻。在综合地图中放大可看成片地物。</p>';
             const style = G.Render.STYLES[app.aux.style] || G.Render.STYLES.default;
             if (style.political) h += '<h5>政区底色</h5><p>陆地按国家着色，河流与海岸叠绘其上。</p>';
             else if (app.aux.elev) h += scaleLegend('海拔（米）', style.land || G.Render.RAMPS.land, [[0, '0'], [1500, '1500'], [3000, '3000'], [6000, '≥6000']]);
@@ -1536,6 +1640,15 @@
             h += `<h5>水系与界线</h5><div class="sym"><span><svg viewBox="0 0 28 14"><path d="M1 7c6-5 10 5 26 0" stroke="#4d7590" stroke-width="1.3" fill="none"/></svg>河流（放大逐级显示支流）</span><span><svg viewBox="0 0 28 14"><rect width="28" height="14" fill="#c3d5cf"/><path d="M1 3h26" stroke="#5a4a32" stroke-width="1.4"/><path d="M1 7h26" stroke="#5b7c80" stroke-width=".8" opacity=".75"/><path d="M1 10.5h26" stroke="#5b7c80" stroke-width=".8" opacity=".5"/></svg>海岸线与离岸水线</span><span><svg viewBox="0 0 28 14"><rect width="28" height="14" rx="3" fill="#aec7c4" stroke="#5a4a32" stroke-width=".8"/></svg>湖泊</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#efe6cf" stroke-width="2.6"/><path d="M1 7h26" stroke="#5c3e28" stroke-width="1"/></svg>国界（叠人文图时）</span></div>`;
             if (app.aux.humA > 0)
                 h += `<h5>人文叠图</h5><p>${esc((HUM_LAYERS.find(x => x[0] === app.aux.hum) || [])[1] || '')} · 不透明度 ${Math.round(app.aux.humA * 100)}%。颜色与「人文」里的同名专题图一致；叠图时符号褪成棕墨，只写够大的国名，放大后再显示部众与小国。</p>`;
+        }
+        else if (t === 'magic' && d.magic) {
+            const m = d.magic, pick = m.schools[app.magic.mode];
+            if (app.magic.mode !== 'dominant')
+                h += scaleLegend((pick ? esc(pick.name) : '魔力') + '强度', G.Render.RAMPS.magic, [0, 25, 50, 75, 100].map(n => [n, String(n)]));
+            h += '<h5>风系与流向</h5><div class="sw">' + m.schools.map(w => '<span><i style="background:' + w.color + '"></i><em>' + esc(w.name) + '</em></span>').join('') + '</div>';
+            h += '<p>箭头指向魔风去向，金色虚线标出灵脉。圆环越大，节点越强。沿海域追踪风带，放大可看局地支流。</p>';
+            h += '<h5>魔力节点 ' + m.nodes.length + ' · 灵脉 ' + m.ley.length + ' · 魔暴 ' + m.storms.length + '</h5>';
+            if (d.cfg.magic.flow === 'tide') h += '<p>当前为' + SEASONS[app.season] + '。二至时南北半球交替涨落，二分时赤道潮差最大。</p>';
         }
         else if (t === 'koppen') {
           h += '<p>按四季温雨近似划分。冬干大陆性与冬干亚寒带按暖季长短和冬季严寒程度细分。指向陆地可查暖月数及夏冬雨量。表中列出各类占本世界陆地的面积比例。</p>';
@@ -1566,12 +1679,12 @@
           const scales = {
             sprecip: ['降水（mm/季）', [[0, '0'], [500, '500'], [1000, '1000'], [1500, '≥1500']]],
             stemp: ['近地气温（°C）', [[-45, '≤−45'], [0, '0'], [20, '20'], [44, '≥44']]],
-            smonsoon: ['季风分量（m/s）', [[-6, '≤−6'], [-3, '−3'], [0, '0'], [3, '+3'], [6, '≥+6']]],
+            smonsoon: ['季风分量（相对年均风，m/s）', [[-5, '≤−5'], [-2.5, '−2.5'], [0, '0'], [2.5, '+2.5'], [5, '≥+5']]],
             scurrent: ['洋流热量贡献（°C）', [[-5, '≤−5'], [-2, '−2'], [0, '0'], [2, '+2'], [5, '≥+5']]]
           };
           const [title, ticks] = scales[t];
           h += scaleLegend((t === 'scurrent' ? '全年' : SEASONS[app.season]) + ' · ' + title, G.Render.RAMPS[t], ticks);
-          if (t === 'smonsoon') h += '<p>青色为向陆分量，棕色为离岸分量，近白处海陆热差产生的季风较弱。箭头是含盛行风在内的实际风向。切换冬夏可比较风向逆转和降水变化。</p>';
+          if (t === 'smonsoon') h += '<p>青绿表示相对全年平均风更偏向陆地，棕色表示更偏向海洋。浅灰蓝为海面，米白为陆地。底色显示区域季风，箭头显示当季实际风向。切换冬夏可检查风向是否反转。</p>';
           if (t === 'scurrent') h += '<p>底色表示全年洋流对海温和沿岸气温的影响。粗线描绘主要环流，细线沿邻近海水的真实流向展开。放大可查看区域支流。</p>';
           h += seasonSym();
         }
@@ -1583,15 +1696,8 @@
             h += `<h5>构造边界</h5><div class="sym"><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#2f5b4f" stroke-width="2.4"/><path d="M9 7l3-5 3 5z" fill="#2f5b4f"/></svg>汇聚边界（造山 / 海沟 / 岛弧）</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#d14b42" stroke-width="2"/></svg>离散边界（洋中脊 / 裂谷）</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#e09a37" stroke-width="1.7" stroke-dasharray="5 3"/></svg>转换断层</span></div>`;
             h += `<h5>板块</h5><div class="sw">${d.plates.map((p, i) => `<span data-name-id="plate:${i}"><i style="background:${palColor(pal.plate, i)}"></i><em>${p.name}</em></span>`).join('')}</div>`;
         }
-        else if (t === 'heritage') {
-            const H0 = d.heritage || [], COL = G.MapView.HER_COL, SVG = G.MapView.herSvg, on = app.herCat || (app.herCat = { religious: 1, war: 1, culture: 1 });
-            const KIND = { religious: [['holy', '圣地 · 发源地与教派祖庭'], ['mountain', '圣山'], ['tomb', '圣墓']], war: [['siege', '围城'], ['battle', '古战场'], ['burned', '毁于战火的城'], ['fort', '旧关塞'], ['revolt', '起义起事处']], culture: [['ruin', '古城废墟'], ['capital', '古都'], ['mausoleum', '帝王陵'], ['cradle', '文明摇篮']] };
-            const CATN = { religious: '宗教遗迹', war: '战争遗迹', culture: '人文遗迹' };
-            h += `<p>从这颗星球的历史推演里留下的遗迹，共 ${H0.length} 处。点类别可以显示或隐藏；悬停徽章看来历。城市旁的紫色星为圣城。</p>`;
-            for (const cat of ['religious', 'war', 'culture']) {
-                const n = H0.filter(o => o.cat === cat).length;
-                h += `<h5><label style="cursor:pointer"><input type="checkbox" data-her="${cat}" ${on[cat] ? 'checked' : ''}> ${CATN[cat]} <small>${n}</small></label></h5><div class="sym">${KIND[cat].map(([k, lab]) => { const m = H0.filter(o => o.cat === cat && G.MapView.herKey(o) === k).length; return m ? `<span>${SVG(k, COL[cat])}${lab} <small>${m}</small></span>` : ''; }).join('')}</div>`;
-            }
+        else if (t === 'poi' || t === 'heritage') {
+            h += G.PoiUI ? G.PoiUI.renderLegendHtml(app, d) : '<p>兴趣点地图</p>';
         }
         else if (t === 'dejure') {
             if (app.djData !== d) {
@@ -1639,34 +1745,43 @@
         else if (t === 'system' && G.AdminSys) {
             const A = G.AdminSys, cnt = {}, area = {}, list = {};
             let tot = 0;
-            d.countries.forEach((k, i) => { const c = k.sys || A.classOfCountry(k); cnt[c] = (cnt[c] || 0) + 1; area[c] = (area[c] || 0) + (k.area || 0); tot += k.area || 0; (list[c] = list[c] || []).push([k, i]); });
-            h += `<p>每个国家按它实际的统治方式着色，一种制度一种颜色：官僚郡县的<b>行政制</b>（官僚传统的国家建省以后，或称帝已久、建省治民的大帝国）、分封世袭的<b>封建制</b>、宗亲分领的<b>氏族制</b>、随畜迁徙的<b>游牧制</b>、王畿直领加委任总督的<b>君主亲政</b>……附庸不是一种制度：附庸国按它自己的制度着色、分省，只是向宗主称臣。同色相邻的国家靠国界区分。打开历史时间线的“制度”图层，可以看制度如何随时代更替。</p>`;
-            for (const c of A.ORDER) {
+            d.countries.forEach((k, i) => { const c = A.mapClass(k); cnt[c] = (cnt[c] || 0) + 1; area[c] = (area[c] || 0) + (k.area || 0); tot += k.area || 0; (list[c] = list[c] || []).push([k, i]); });
+            const arcane=d.magic ? A.MAGIC_KEYS.filter(c=>cnt[c]) : [];
+            const n=arcane.reduce((v,c)=>v+cnt[c],0);
+            h += '<p>同一制度使用同一颜色，附庸颜色较浅。点击国名定位，点地图查看一国详情。' + (d.info.hasHistory ? '历史的「制度」图层可回看历次变化。' : '') + '</p>';
+            if (n) h += '<p><b>法师参政 · '+n+' 国</b>　按原有权力结构分别着色。君主个人会施法并不代表法师集团已参政。</p>';
+            for (const c of [...arcane,...A.ORDER.filter(k=>!A.MAGIC_KEYS.includes(k))]) {
                 if (!cnt[c])
                     continue;
-                const col = A.COL[c].map(v => Math.round(v * 0.62 + 255 * 0.38)), top = list[c].sort((a, b) => b[0].pop - a[0].pop).slice(0, 4);
-                h += `<h5><i class="sys-sw" style="background:rgb(${col})"></i>${A.NAME[c]} <small>${cnt[c]} 国 · ${Math.round(area[c] / Math.max(1, tot) * 100)}% 国土</small></h5><p class="sys-desc">${A.DESC[c]}</p><div class="sw">${top.map(([k, i]) => `<span data-name-id="country:${i}" title="${esc(k.gov || '')}"><i style="background:${palColor(pal.system, i)}"></i><em>${k.name}</em></span>`).join('')}${list[c].length > 4 ? `<span><em>等 ${list[c].length} 国</em></span>` : ''}</div>`;
+                const col = palColor(pal.system, (list[c].find(([k]) => !d.countries[k.liege]) || list[c][0])[1]);
+                const top = list[c].sort((a,b) => b[0].pop - a[0].pop).slice(0, 4);
+                h += `<h5><i class="sys-sw" style="background:${col}"></i>${A.NAME[c]} <small>${cnt[c]} 国 · ${Math.round(area[c] / Math.max(1, tot) * 100)}% 国土</small></h5><p class="sys-desc">${A.DESC[c]}</p><div class="sw">${top.map(([k, i]) => topicSwatch('country', i, k.name, palColor(pal.system, i))).join('')}${list[c].length > 4 ? `<span><em>等 ${list[c].length} 国</em></span>` : ''}</div>`;
             }
+            if (!d.countries.length) h += '<p>当前地图还没有国家。</p>';
             h += `<div class="sw" style="margin-top:8px"><span><i style="background:#efe6d2"></i><em>无国家的部落与游牧空间</em></span><span><i style="background:#f3efe6;border:1px solid #ddd"></i><em>无人荒野 / 冰盖</em></span></div>`;
         }
         else {
-            const map2 = { country: ['country', d.countries], govern: ['country', d.countries], province: ['province', d.provinces], species: ['species', d.species], culture: ['culture', d.cultures], language: ['language', d.languages], religion: ['religion', d.religions] }[t];
-            const [pk, list] = map2;
+            const pk = topicKind(t), list = topicItems(d, pk);
             const items = list.map((x, i) => [x, i]);
             if (pk === 'country')
                 items.sort((a, b) => b[0].pop - a[0].pop);
             if (t === 'language')
                 h += '<p>自动推演的语言分布来自初始人文阶段，手动设定以编辑结果为准。</p>';
-            h += `<h5>${TOPIC_NAME[t]}${t === 'govern' ? ' · 颜色越淡，实际控制越弱' : t === 'culture' || t === 'language' ? ' · 颜色越淡，影响越弱' : ''}</h5><div class="sw">${items.slice(0, 24).map(([x, i]) => `<span data-name-id="${pk}:${i}" title="双击改名"><i style="background:${palColor(pal[pk], i)}"></i><em>${x.name}</em></span>`).join('')}</div>`;
+            if (t === 'species') h += d.info.hasHistory ? '<p>按当地主要种族着色，区域人口可以混居。</p>' : '<p>按绘制的文明所属种族着色。</p>';
+            h += `<h5>${TOPIC_NAME[t]}${t === 'govern' ? ' · 颜色越淡，实际控制越弱' : ''}</h5>`;
+            if (!items.length) h += `<p>暂无${topicKinds[pk]}。</p>`;
+            else h += `<p>点击名称定位，点地图查看当地详情。</p><div class="sw">${items.slice(0, 24).map(([x,i]) => topicSwatch(pk, i, x.name, palColor(pal[pk], i))).join('')}</div>`;
             if (items.length > 24)
                 h += `<p>另有 ${items.length - 24} 项，可在搜索框中查找。</p>`;
-            h += `<div class="sw" style="margin-top:8px"><span><i style="background:#efe6d2"></i><em>部落与游牧空间</em></span><span><i style="background:#f3efe6;border:1px solid #ddd"></i><em>无人荒野 / 冰盖</em></span></div>`;
+            if (pk === 'country') h += `<div class="sw" style="margin-top:8px"><span><i style="background:#efe6d2"></i><em>部落与游牧空间</em></span><span><i style="background:#f3efe6;border:1px solid #ddd"></i><em>无人荒野 / 冰盖</em></span></div>`;
+            else h += `<div class="sw" style="margin-top:8px"><span><i style="background:#f3efe6;border:1px solid #ddd"></i><em>未划入${topicKinds[pk]}</em></span></div>`;
             if (pk === 'country') {
                 const vas = d.countries.map((k, i) => [k, i]).filter(([k]) => k.liege !== undefined && d.countries[k.liege]);
                 if (vas.length)
-                    h += `<h5>附庸国 <small>${vas.length} 国 · 内填国色，边框为宗主色</small></h5><div class="sw">${vas.slice(0, 12).map(([k, i]) => { const L = d.countries[k.liege], c = palColor(pal.country, i), lc = palColor(pal.country, k.liege); return `<span data-name-id="country:${i}" title="${esc(k.name)} 奉 ${esc(L.name)} 为宗主"><i style="background:${c};box-shadow:inset 0 0 0 1.5px ${lc}"></i><em>${esc(k.short || k.name)} → ${esc(L.short || L.name)}</em></span>`; }).join('')}</div>`;
+                    h += `<h5>附庸国 <small>${vas.length} 国 · 内填国色，边框为宗主色</small></h5><div class="sw">${vas.slice(0, 12).map(([k, i]) => { const L = d.countries[k.liege], c = palColor(pal.country, i), lc = palColor(pal.country, k.liege); return `<span class="dj-pick" data-fly="country:${i}" data-name-id="country:${i}" title="${esc(k.name)} 奉 ${esc(L.name)} 为宗主"><i style="background:${c};box-shadow:inset 0 0 0 1.5px ${lc}"></i><em>${esc(k.short || k.name)} → ${esc(L.short || L.name)}</em></span>`; }).join('')}</div>`;
             }
         }
+        if (topicKinds[topicKind(t)]) h = '<div id="topicSummary"></div>' + h;
         $('legend').innerHTML = h;
     }
     function seasonSym() {
@@ -1678,16 +1793,43 @@
         const stream = (color, name) => `<span><svg viewBox="0 0 28 14" aria-hidden="true"><g fill="none" stroke="${color}" stroke-linecap="round"><path d="M1 9C10 10 13 3 20 4" stroke-width="1.8"/><path d="M2 6C10 7 12 1 18 2M4 12C11 12 15 6 19 7" stroke-width=".75"/></g><path d="m26 4-7-3 1 3-1 3z" fill="${color}"/></svg>${name}</span>`;
         symbols += stream(ink.warm, '暖流') + stream(ink.cold, '寒流') + stream(ink.neutral, '近中性洋流');
       }
-      if (pressure) symbols += '<span><b>H / L</b>高压 / 低压中心，等压距 4 hPa</span>';
+      if (pressure) symbols += '<span><b>H / L</b>参考气压的高压 / 低压中心，等压距 4 hPa</span>';
       if (srivers) symbols += '<span>蓝色虚线 · 当季流量低于该河段年平均的四分之一</span>';
       const note = currents ? '<p>箭头指向下游。流经海水的温度偏差超过 +' + G.Render.CURRENT_INK.threshold + ' °C 标为暖流，低于 −' + G.Render.CURRENT_INK.threshold + ' °C 标为寒流。在辅助图层中开启「道路与航线」，可对照观察航线如何顺应洋流与季风展开。</p>' : '';
       return (symbols ? '<h5>当前叠图</h5><div class="sym">' + symbols + '</div>' + note : '') + '<p>指向地图可查看当地读数。</p>';
     }
-    $('legend').addEventListener('change', e => { const c = e.target.closest('[data-her]'); if (!c)
-        return; app.herCat = app.herCat || { religious: 1, war: 1, culture: 1 }; app.herCat[c.dataset.her] = c.checked ? 1 : 0; map.draw(); }); // 遗迹类别开关
+    $('legend').addEventListener('change', e => {
+        const pfEl = e.target.closest('[data-pf]');
+        if (pfEl) { app.poiFilter = app.poiFilter || { wonders: 1, works: 1, naturals: 1, heritage: 1, status: 'all' }; app.poiFilter[pfEl.dataset.pf] = pfEl.checked ? 1 : 0; map.draw(); return; }
+        const wbEl = e.target.closest('[data-wb]');
+        if (wbEl) { app.wonderBase = app.wonderBase || {}; app.wonderBase[wbEl.dataset.wb] = wbEl.checked ? 1 : 0; map.draw(); return; }
+        const wkEl = e.target.closest('[data-wkc]');
+        if (wkEl) { app.workCat = app.workCat || { water: 1, transport: 1, defense: 1, reclaim: 1 }; app.workCat[wkEl.dataset.wkc] = wkEl.checked ? 1 : 0; map.draw(); return; }
+        const ncEl = e.target.closest('[data-nc]');
+        if (ncEl) { app.natCat = app.natCat || { peak: 1, water: 1, canyon: 1, coast: 1, wild: 1 }; app.natCat[ncEl.dataset.nc] = ncEl.checked ? 1 : 0; map.draw(); return; }
+        const c = e.target.closest('[data-her]');
+        if (!c) return;
+        app.herCat = app.herCat || { religious: 1, war: 1, culture: 1 };
+        app.herCat[c.dataset.her] = c.checked ? 1 : 0;
+        map.draw();
+    });
+    $('legend').addEventListener('click', flyTopic);
     $('legend').addEventListener('click', e => {
         if (!app.data)
-            return; // 法理：切换直属 / 法统，点头衔看法理内的国家
+            return;
+        const stBtn = e.target.closest('[data-poi-st]');
+        if (stBtn) {
+            app.poiFilter = app.poiFilter || { wonders: 1, works: 1, naturals: 1, heritage: 1, status: 'all' };
+            app.poiFilter.status = stBtn.dataset.poiSt;
+            app.poiFilter.showLost = stBtn.dataset.poiSt === 'ruin';
+            renderLegend();
+            map.draw();
+            return;
+        }
+        if (e.target.closest('[data-poi-lists]')) {
+            G.PoiUI && G.PoiUI.openWonderLists(app);
+            return;
+        }
         const v = e.target.closest('[data-djv]');
         if (v) {
             app.djRoot = v.dataset.djv === '1';
@@ -1729,31 +1871,48 @@
         const polarName = { land: '有大陆', ocean: '以海洋为主', separate: '单独大陆', imported: '按导入图纸' };
         const kv = (a) => `<dl class="kv">${a.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
         const pal = d.pal;
-        const topK = d.countries.map((k, i) => [k, i]).sort((a, b) => b[0].pop - a[0].pop).slice(0, 12);
+        const missing=(d.info.ancientSelection||[]).filter(k=>!d.naturals.some(n=>n.proto==='magic-'+G.DataNaturals.ancientKeys[k]));
+        const ranked = d.countries.map((k,i) => [k,i]).sort((a,b) => b[0].pop - a[0].pop);
+        const group = (kind,i,k,sub = '') => `<button data-fly="${kind}:${i}" ${kind !== 'species' && !d.cfg.soloRolls?.[kind] ? 'data-name-id="' + kind + ':' + i + '"' : ''}><i style="background:${palColor(pal[kind], i)}"></i><em>${esc(k.name)}</em><small>${esc(sub)}</small></button>`;
         $('infoBody').innerHTML = `
-      <h3>${app.isBuiltinEarth() ? esc(app.names.world || G.BuiltinEarth.record.name) : s.worldName + "星"}</h3>
+      <h3>${esc(app.names.world || s.worldName + '星')}</h3>
       ${kv([['种子', c.seed], ['网格', `${d.W} × ${d.H}`], ['推演用时', (d.info.ms / 1000).toFixed(1) + ' 秒']])}
       <h3>天文</h3>
       ${kv([['恒星', q('star')], ['半径', c.radius + ' km'], ['一天', c.day + ' 小时'], ['自转', c.retro ? '逆行' : '顺行'], ['公转', `${c.yearDays} 日 · 轴倾角 ${c.tilt}°`], ['卫星与星环', q('moons')], ['环流带', `哈德来 ${d.info.hE}° · 费雷尔 ${d.info.fE}°`]])}
       <h3>地质</h3>
+      ${c.magic?.terrain && (c.magic.ancient!=='none' || d.naturals.some(n=>n.metrics?.ancient)) ? kv([['远古地貌',d.naturals.filter(n=>n.metrics.ancient).map(n=>esc(n.name)+' · '+n.metrics.spanKm+' km').join('、') || ((d.info.terrain && !st.creation) || app.isBuiltinEarth() ? '保留底图原始岸线' : c.magic.ancient==='rare' ? '本次没有形成远古地貌' : '未找到符合地形要求的地点')]]) : ''}
+      ${missing.length ? kv([['未形成', (c.magic.ancient==='mixed' ? '目标 '+d.info.ancientTarget+' 种，剩余候选 ' : '')+missing.map(k=>G.DataNaturals.ancientNames[k]).join('、')+'（没有足够的适宜海岸或连续陆地）']]) : ''}
       ${d.info.terrainEdited ? kv([['当前地形', '按编辑后的高程更新气候与水系']]) : ''}
       ${app.isBuiltinEarth() ? kv([['底图', '实测板块、地形、河流与湖泊'], ['其余图层', '按当前引擎推演']]) : ''}
-      ${d.info.terrain ? kv([['原始图纸', esc((st.terrainInput.source?.asset || st.terrainInput.asset).name)], ['算法介入', d.info.terrain.intervention + ' / 100'], ['高程依据', st.terrainInput.processing ? '根据上传图片自动估算' : '原始灰度高度图']]) : ''}
-      ${kv([['板块', app.isBuiltinEarth() ? d.info.plates + ' 块 · 实测' : d.info.geologyStatus === 'not-generated' ? '图纸未提供构造信息' : d.info.geologyStatus === 'hypothetical' ? `${d.info.plates} 块 · 假想构造` : `${d.info.plates} 块 · ${q('plates').split(' · ')[1]}`], ['陆地占比', app.isBuiltinEarth() ? '依实测地形' : c.terrainInput ? '依导入图纸及介入设置' : Math.round(c.land * 100) + '%'], ['湖面占陆域（含湖）', (d.info.lakeLandShare * 100).toFixed(2) + '%'], ['北极', polarName[d.info.polar.N]], ['南极', polarName[d.info.polar.S]], ['新大陆', d.info.newWorld ? (app.isBuiltinEarth() ? '北美洲、南美洲及其附属岛屿' : '有') : '无'], ['最高峰', Math.round(d.info.maxE) + ' m'], ['最深海沟', Math.round(-d.info.minE) + ' m']])}
+      ${d.info.terrain && st.terrainInput ? kv([['原始图纸', esc((st.terrainInput.source?.asset || st.terrainInput.asset).name)], ['算法介入', d.info.terrain.intervention + ' / 100'], ['高程依据', st.terrainInput.processing ? '根据上传图片自动估算' : '原始灰度高度图']]) : ''}
+      ${kv([['板块', app.isBuiltinEarth() ? d.info.plates + ' 块 · 实测' : d.info.geologyStatus === 'not-generated' ? '图纸未提供构造信息' : d.info.geologyStatus === 'hypothetical' ? `${d.info.plates} 块 · 假想构造` : `${d.info.plates} 块 · ${q('plates').split(' · ')[1]}`], ['初始陆地占比', app.isBuiltinEarth() ? '依实测地形' : c.terrainInput ? '依导入图纸及介入设置' : Math.round(c.land * 100) + '%'], ['湖面占陆域（含湖）', (d.info.lakeLandShare * 100).toFixed(2) + '%'], ['北极', polarName[d.info.polar.N]], ['南极', polarName[d.info.polar.S]], ['新大陆', d.info.newWorld ? (app.isBuiltinEarth() ? '北美洲、南美洲及其附属岛屿' : '有') : '无'], ['最高峰', Math.round(d.info.maxE) + ' m'], ['最深海沟', Math.round(-d.info.minE) + ' m']])}
       <h3>文明</h3>
-      ${kv([['时代', s.endYear ? `文明纪元第 ${s.endYear} 年 · ${G.Config.ageLabel(s.endYear)}` : q('era')], ...(d.travel?.maritime ? [['航海能力', `${d.travel.maritime.shipName} · ${d.travel.maritime.label}（单程约 ${d.travel.maritime.maxKm.toLocaleString()} km）`]] : []), ['人口规模', q('era')], ['总人口', fmtPop(s.population)], ['环境承载区间', fmtPop(s.supportRange[0]) + ' – ' + fmtPop(s.supportRange[1])], ['道路 / 海运航线 / 桥梁', `${s.roads} / ${s.seaRoutes} / ${s.bridges}`], ['边疆部族', s.tribes], ['国家', s.countries], ...(s.looseCountries !== undefined ? [['其中游牧、部落等松散政体', s.looseCountries]] : []), ['省份', s.provinces], ['聚落', s.settlements], ['文化圈 / 语言 / 宗教', `${s.cultures} / ${s.languages} / ${s.religions}`], ['无国家管辖陆地（含无人区）', Math.round(s.tribalShare * 100) + '%'], ['有人陆地中的无国家管辖区', (s.independentInhabitedShare * 100).toFixed(1) + '%']])}
-      <h3>人口最多的国家</h3>
-      <div class="list">${topK.map(([k, i]) => `<button data-fly="country:${i}" data-name-id="country:${i}"><i style="background:${palColor(pal.country, i)}"></i><em>${k.name}</em><small>${k.formLabel} · ${fmtPop(k.pop)}</small></button>`).join('')}</div>
-      <h3>文明</h3>
-      <div class="list">${d.cultures.map((k, i) => `<button data-name-id="culture:${i}"><i style="background:${palColor(pal.culture, i)}"></i><em>${k.name}</em><small>${k.library}</small></button>`).join('')}</div>
+      ${kv([['时代', !d.info.hasHistory ? '当前编辑地图 · 尚未推演历史' : s.endYear ? `文明纪元第 ${s.endYear} 年 · ${G.Config.ageLabel(s.endYear)}` : q('era')], ...(d.travel?.maritime ? [['航海能力', `${d.travel.maritime.shipName} · ${d.travel.maritime.label}（单程约 ${d.travel.maritime.maxKm.toLocaleString()} km）`]] : []), ['人口规模', q('era')], ['总人口', fmtPop(s.population)], ['环境承载区间', fmtPop(s.supportRange[0]) + ' – ' + fmtPop(s.supportRange[1])], ['道路 / 海运航线 / 桥梁', `${s.roads} / ${s.seaRoutes} / ${s.bridges}`], ['边疆部族', s.tribes], ['国家', s.countries], ...(s.looseCountries !== undefined ? [['其中游牧、部落等松散政体', s.looseCountries]] : []), ['省份', s.provinces], ['聚落', s.settlements], ['种族 / 文明 / 语言 / 宗教', `${d.species.length} / ${s.cultures} / ${s.languages} / ${s.religions}`], ['无国家管辖陆地（含无人区）', Math.round(s.tribalShare * 100) + '%'], ['有人陆地中的无国家管辖区', (s.independentInhabitedShare * 100).toFixed(1) + '%']])}
+      <h3>国家档案</h3>
+      ${ranked.length ? `<select id="countryArchive" aria-label="选择国家">${ranked.map(([k,i]) => `<option value="${i}">${esc(k.name)} · ${fmtPop(k.pop)}</option>`).join('')}</select><div id="countryRecord"></div>` : '<p>暂无国家</p>'}
+      <h3>种族与文明</h3>
+      ${d.species.map((s,j) => {
+          const civs = d.mapTables.cultures.map((c,i) => [c,i]).filter(([c]) => c.species === s.id);
+          return `<div class="list">${group('species', j, s, civs.length + ' 个文明')}${civs.map(([k,i]) => group('culture', i, k, k.library)).join('')}</div>`;
+      }).join('')}
+      <h3>语言</h3>
+      <div class="list">${d.mapTables.languages.map((k,i) => group('language', i, k, d.mapTables.cultures[k.culture]?.name)).join('')}</div>
       <h3>宗教</h3>
-      <div class="list">${d.religions.map((k, i) => `<button data-name-id="religion:${i}"><i style="background:${palColor(pal.religion, i)}"></i><em>${k.name}</em></button>`).join('')}</div>`;
+      <div class="list">${d.mapTables.religions.map((k,i) => group('religion', i, k, k.libLabel)).join('')}</div>`;
+        const select = $('countryArchive');
+        if (select) {
+            const update = () => {
+                const i = +select.value, k = d.countries[i];
+                $('countryRecord').innerHTML = `<div class="list">${group('country', i, k, '地图定位')}</div>` + countryProfile(d, k);
+            };
+            select.onchange = update;
+            update();
+        }
     }
-    $('infoBody').addEventListener('click', e => { const b = e.target.closest('[data-fly]'); if (!b)
-        return; const [t, i] = b.dataset.fly.split(':'); const k = app.data.countries[+i]; map.flyTo(k.lx, k.ly, 4); });
+    $('infoBody').addEventListener('click', flyTopic);
     // ---------- 地图风格预设 ----------
     const STYLE_LIST = [['default', '地形（默认）', '分层设色与晕渲，外海测绘十字', ['#bcd98f', '#e6b878', '#a6d2ea']], ['antique', '古典羊皮纸', '褐色纸本，宋体注记', ['#e2cf9f', '#a87e58', '#bcc8b7']],
-        ['modern', '现代简洁', '平涂浅色，适合叠加人文', ['#e6eedc', '#ebe8dd', '#a8d4e6']], ['nautical', '航海图', '海洋分深度带，陆地素色', ['#f2e2ae', '#a6cfe2', '#dceaf2']],
+        ['modern', '现代简洁', '浅色地形、橙色道路与蓝色水系', ['#f7f8f7', '#f59c32', '#abcaf7']], ['nautical', '航海图', '海洋分深度带，陆地素色', ['#f2e2ae', '#a6cfe2', '#dceaf2']],
         ['blueprint', '蓝图', '工程蓝底白线', ['#1a4478', '#3a76b4', '#e8f2ff']], ['ink', '水墨', '宣纸水墨，浓淡晕渲', ['#ece7dc', '#8f877b', '#3b3732']], ['night', '夜间', '深色底图，护眼', ['#0f1c2e', '#344030', '#5e7d99']],
         ['political', '政区图', '粉彩国家色块，细线国界', ['#f7c8d8', '#f8efa2', '#a9d4ee']]];
     function renderStyles() {
@@ -1780,14 +1939,12 @@
     function buildIndex() {
         const d = app.data;
         index = [];
-        d.countries.forEach(k => { if (k.lx !== undefined)
-            index.push({ n: k.name, t: '国家', x: k.lx, y: k.ly, z: 4 }); });
+        for (const kind of Object.keys(topicKinds))
+            topicItems(d, kind).forEach((o,i) => index.push(topicRow(d, kind, i)));
         const TIER = { metropolis: '大都会', city: '城市', town: '城镇', site: '聚落' };
-        d.cities.forEach((c, ci) => index.push({ ci, n: c.name, t: c.pop === 0 ? '无人聚落' : c.capital !== undefined ? '首都' : c.seat !== undefined ? '省会' : c.tier === 'site' ? '聚落' : TIER[c.tier] || '城镇', x: c.x, y: c.y, z: 10, pop: c.pop }));
+        d.cities.forEach((c, ci) => index.push({ ci, n: c.name, keywords:c.treeCity?'树下城 树中城 树洞城':'' , t: c.pop === 0 ? '无人聚落' : c.treeCity ? '树中城' : c.refuge ? ({monastery:'冰原隐修城',geothermal:'冰原地热谷城',dome:'冰原冰穹城'})[c.refuge.kind] : c.ancientPort ? (c.ancientPort==='root'?'母树根港':'环海海峡港') : (c.capital !== undefined ? '首都 · ' : c.seat !== undefined ? '省会 · ' : '') + (c.tier === 'site' ? '聚落' : TIER[c.populationTier || c.tier] || '城镇'), x: c.x, y: c.y, z: 10, pop: c.pop }));
         (d.forts || []).forEach(f => { const info = G.FortLifecycle.search(f, Infinity, d.cities, false); if (info)
-            index.push({ fort: f.id, n: app.nameOf('fort:' + f.id, f.name), ...info }); });
-        d.provinces.forEach(p => { const c = d.cities[p.seat]; if (c)
-            index.push({ n: p.name, t: '省份', x: c.x, y: c.y, z: 7 }); });
+            index.push({ fort: f.id, n: app.nameOf('fort:' + f.id, f.name), keywords:'边关 关塞 '+info.t, ...info }); });
         const tn = { ridge: '山岭', hills: '丘陵', range: '山脉', plateau: '高原', plain: '平原', basin: '盆地', peninsula: '半岛', bay: '海湾', snow: '雪山', peak: '山峰', ocean: '大洋', sea: '海域', continent: '大陆', island: '岛屿', lake: '湖泊' };
         d.labels.forEach(l => index.push({ n: l.name, t: tn[l.type] || '地貌', x: l.x, y: l.y, z: l.type === 'ocean' || l.type === 'continent' ? 1.6 : l.type === 'peak' || l.type === 'snow' ? 12 : 4, pop: l.h }));
         d.plates.forEach(p => index.push({ n: p.name, t: '板块', x: p.x, y: p.y, z: 1.4, plate: true }));
@@ -1795,6 +1952,18 @@
         (d.jimis || []).forEach(t => index.push({ n: t.name, t: '羁縻', x: t.x, y: t.y, z: 5 }));
         (d.riverNames || []).forEach(r => { if (!r.offRiver)
             index.push({ n: r.name, t: '河流', x: r.x, y: r.y, z: r.tier >= 2 ? 9 : r.tier === 1 ? 6 : 5 }); });
+        (d.wonders || []).forEach(w => {
+            const b = G.DataWonders && G.DataWonders.BASES[w.base];
+            index.push({ n: app.nameOf('wonder:' + w.id, w.name), t: '奇观 · ' + (b ? b.name : w.base), x: w.x, y: w.y, z: 8, wonder: w.id, pop: (w.prestige || 70) * 1e5 });
+        });
+        (d.works || []).forEach(wk => {
+            const c = G.DataWorks && G.DataWorks.CATS[wk.cat];
+            index.push({ n: app.nameOf('work:' + wk.id, wk.name), t: '重大工程 · ' + (c ? c.name : wk.cat), x: wk.x, y: wk.y, z: 6, work: wk.id, pop: (wk.prestige || 70) * 8e4 });
+        });
+        (d.naturals || []).forEach(nat => {
+            const c = G.DataNaturals && G.DataNaturals.CATS[nat.cat];
+            index.push({ n: app.nameOf('natural:' + nat.id, nat.name), t: '自然胜景 · ' + (c ? c.name : nat.cat), keywords:nat.proto==='magic-spine'?'巨兽遗脊 巨大生物残骸 巨兽遗骸 巨兽残骸 骸骨 化石':nat.proto==='magic-worldtree'?'望海母树 巨树 世界树':G.DataNaturals.BY_ID[nat.proto]?.name, x: nat.x, y: nat.y, z: 7, natural: nat.id, pop: (nat.prestige || 75) * 9e4 });
+        });
         (app.customLabels || []).forEach(cl => {
             if (!cl?.text || !cl.pts?.length)
                 return;
@@ -1818,7 +1987,7 @@
                 return r;
             const f = (history.forts || []).find(x => x.id === r.fort), info = f && G.FortLifecycle.search(f, selectedYear, history.cities, true);
             return info ? { ...r, ...info } : null;
-        }).filter(r => r && r.n.includes(v)).sort((a, b) => (a.n.indexOf(v) - b.n.indexOf(v)) || ((b.pop || 1e9) - (a.pop || 1e9))).slice(0, 9);
+        }).filter(r => r && (r.n.includes(v) || r.keywords?.includes(v) || (r.ci!=null && (app.data.cities[r.ci].treeCity||app.data.cities[r.ci].refuge||app.data.cities[r.ci].ancientPort) && r.t.includes(v)))).sort((a, b) => (Number(!a.n.includes(v)) - Number(!b.n.includes(v))) || (a.n.indexOf(v) - b.n.indexOf(v)) || ((b.pop || 1e9) - (a.pop || 1e9))).slice(0, 9);
         resSel = 0;
         $('results').innerHTML = resList.length ? resList.map((r, i) => `<button data-i="${i}" class="${i ? '' : 'on'}"><span>${esc(r.n)}</span><small>${esc(r.t)}</small></button>`).join('') : '<button disabled><span>没有找到</span></button>';
         $('results').hidden = false;
@@ -1841,20 +2010,34 @@
     function pick(r) {
         $('results').hidden = true;
         $('q').value = r.n;
+        if (r.kind) {
+            if (!G.Timeline?.on && !G.Studio?.isOpen) {
+                if (app.tab !== 'human' || topicKind(app.topic()) !== r.kind) app.setTopic('human', r.kind);
+                topicSummary(r.kind, r.i);
+            }
+            if (r.x == null) return;
+        }
         if (r.plate && app.tab !== 'plates') {
             app.tab = 'plates';
             renderPanel();
             onTopicChange();
         }
-        if (r.t === '国家' && !app.aux.borders && !(app.tab === 'human' && G.POLITICAL_TOPIC[app.topic()])) {
-            app.aux.borders = true;
-            renderPanel();
-            map.refreshRaster();
-        }
         if ((r.ci !== undefined || r.fort) && !app.aux.cities) {
             app.aux.cities = true;
             renderPanel();
         } // 搜到的城市要看得见：当前专题关着城市时为它打开
+        if (r.wonder && app.data) {
+            const w = (app.data.wonders || []).find(x => x.id === r.wonder);
+            if (w && !app.aux.wonders) { app.aux.wonders = true; renderPanel(); }
+        }
+        if (r.work && app.data) {
+            const wk = (app.data.works || []).find(x => x.id === r.work);
+            if (wk && !app.aux.works) { app.aux.works = true; renderPanel(); }
+        }
+        if (r.natural && app.data) {
+            const nat = (app.data.naturals || []).find(x => x.id === r.natural);
+            if (nat && !app.aux.naturals) { app.aux.naturals = true; renderPanel(); }
+        }
         if (r.t === '河流' && !app.aux.rivers) {
             app.aux.rivers = true;
             renderPanel();
@@ -1866,7 +2049,22 @@
         showGlobe(false);
         map.flyTo(r.x, r.y, r.z);
         app.highlight = { x: r.x, y: r.y, t: performance.now(), n: r.n };
-        if (r.fort && G.City) {
+        if (r.wonder && app.data) {
+            const w = (app.data.wonders || []).find(x => x.id === r.wonder);
+            if (w) {
+                if (G.PoiUI && G.PoiUI.openWonder) G.PoiUI.openWonder(app, w);
+                else if (G.City && G.City.openWonder) G.City.openWonder(w);
+            }
+        }
+        else if (r.work && app.data) {
+            const wk = (app.data.works || []).find(x => x.id === r.work);
+            if (wk && G.PoiUI && G.PoiUI.openWork) G.PoiUI.openWork(app, wk);
+        }
+        else if (r.natural && app.data) {
+            const nat = (app.data.naturals || []).find(x => x.id === r.natural);
+            if (nat && G.PoiUI && G.PoiUI.openNatural) G.PoiUI.openNatural(app, nat);
+        }
+        else if (r.fort && G.City) {
             const f = (app.data.forts || []).find(x => x.id === r.fort);
             if (f)
                 G.City.openFort(f, G.Timeline && G.Timeline.on ? G.Timeline.year : Infinity);
@@ -1883,6 +2081,7 @@
     // ---------- 工具 ----------
     const tools = { route: [null, null], routeRes: null, pick: -1, measure: [], markers: [] }; // route：起点、途经点…、终点
     function setTool(t, btnKey) {
+        if (t && t!=='hover' && t!=='history') G.DeepMap.surface();
         if (btnKey === 'hover') {
             app.hover = !app.hover;
             document.querySelector('[data-tool=hover]').classList.toggle('on', app.hover);
@@ -1950,6 +2149,10 @@
             const entering = !G.Timeline.on;
             G.Timeline.toggle();
             if (entering) {
+                if (G.DeepMap.kind) {
+                    toast('拖动时间轴查看本层纪年，点选事件回到当年的城址');
+                    return;
+                }
                 const h = app.topics.human, l = HIST_OF[h] || 'state', n = TOPIC_NAME[h] || '';
                 toast(TOPIC_OF[l] === h ? `「${n}」进入历史视角：拖动时间轴看它的演变` : `「${n}」没有单独的历史记录，以${HIST_NAME[l]}的历史展开`);
             }
@@ -1989,12 +2192,42 @@
     // 打开历史地图：规划好的路线属于“现在”，先收起（路线保留），关闭历史后原样恢复
     const hasRoute = () => tools.route.some(Boolean) || !!tools.routeRes;
     // 历史并入人文图：点「历史」时，当前（或上次选的）人文专题图进入它自己的历史视角；在历史里换图层，人文专题跟着换，回到现在仍是同一张图
-    const HIST_OF = { country: 'state', govern: 'state', pop: 'pop', heritage: 'state', province: 'prov', dejure: 'dejure', system: 'sys', culture: 'culture', language: 'culture', species: 'culture', religion: 'religion' };
+    const HIST_OF = { country: 'state', govern: 'state', pop: 'pop', poi: 'state', heritage: 'state', province: 'prov', dejure: 'dejure', system: 'sys', culture: 'culture', language: 'culture', species: 'culture', religion: 'religion' };
+    app.addPoiMarker = (gx, gy, label) => {
+        if (!app.data) return;
+        tools.markers.push({ x: ((gx % app.data.W) + app.data.W) % app.data.W, y: gy, n: label });
+        saveMarkers();
+        map.draw();
+    };
+    app.jumpToHistoryYear = (year, gx, gy) => {
+        const go = () => {
+            if (G.Timeline && G.Timeline.on) {
+                if (typeof G.Timeline.setYear === 'function') G.Timeline.setYear(year);
+                else if (typeof G.Timeline.jump === 'function') G.Timeline.jump(year);
+                if (gx !== undefined && gy !== undefined) map.flyTo(gx, gy, 5.5);
+            }
+        };
+        if (G.Timeline && G.Timeline.on) { go(); return; }
+        const btn = document.querySelector('[data-tool="history"]');
+        if (btn) btn.click();
+        let tries = 0;
+        const iv = setInterval(() => {
+            tries++;
+            if (G.Timeline && G.Timeline.on && G.Timeline.data) { clearInterval(iv); go(); }
+            else if (tries > 40) clearInterval(iv);
+        }, 180);
+    };
     const TOPIC_OF = { pop: 'pop', state: 'country', prov: 'province', dejure: 'dejure', sys: 'system', culture: 'culture', religion: 'religion' };
     const HIST_NAME = { state: '国家疆域', prov: '省份疆域', dejure: '法理疆域', sys: '行政制度', culture: '文明影响范围', religion: '宗教影响范围' };
     app.historyLayerFor = () => HIST_OF[app.topics.human] || 'state';
     app.onHistoryLayer = l => { const t = TOPIC_OF[l]; if (t && HIST_OF[app.topics.human] !== l)
         app.topics.human = t; };
+    // 取同一年、同一辖区的人口与法师数，避免与含附庸的户口总数混用。
+    app.mageCount = state => {
+        const pct = state.mages * 100 / state.population;
+        const share = pct < .01 ? '不足 0.01' : String(+pct.toFixed(2));
+        return state.mages.toLocaleString('zh-CN')+' 人（占 '+share+'%）';
+    };
     app.syncHistoryLayer = () => { if (!G.Timeline || !G.Timeline.on)
         return; const l = HIST_OF[app.topics.human]; if (l && G.Timeline.layer !== l)
         G.Timeline.setLayer(l); };
@@ -2039,14 +2272,72 @@
         }
         else if (!globeSent && globeLoaded)
             frame.contentWindow.location.reload();
+        else if (globeSent && app.magic && ['magic','compo'].includes(app.topic()))
+            frame.contentWindow.postMessage({type:'globe-magic-view',options:G.MagicMap.globeOptions(app)},location.origin);
     }
-    async function bitmapFrom(rgba, w, h) {
+    function bitmapFrom(rgba, w, h) {
+        const data = new ImageData(new Uint8ClampedArray(rgba.buffer || rgba), w, h);
+        return createImageBitmap(data, { imageOrientation:'flipY', colorSpaceConversion:'none' });
+    }
+    const globeList = [['terrainMap', 'terrain', '地形与水系'], ['country', 'country', '国家疆域'], ['poi', 'poi', '兴趣点与奇观'], ['koppen', 'koppen', '柯本气候分类'], ['biome', 'biome', '生物群系'], ['culture', 'culture', '文明影响范围']];
+    // 进入球体只加载地表。切换专题时在当前世界按需制图。
+    app.globeTheme = async function(key, options) {
+        const d = app.data;
+        if (key === 'magic' && d.magic) return G.MagicMap.globeTexture(app, options);
+        const topic = key === 'compo' ? 'compo' : globeList.find(entry => entry[0] === key)?.[1];
+        if (!topic) throw new Error('没有这个球体专题');
+        const tw = topic === 'compo' ? 4096 : 2048, th = tw / 2;
+        const img = await app.render({ w: tw, h: th, x0: 0, y0: 0, s: d.W / tw, topic, season: 0, aux: { elev: true, depth: true, lakes: true, snow: true, coast: true,
+            naturals: topic !== 'compo' || app.auxForTopic('compo').naturals } });
         const c = document.createElement('canvas');
-        c.width = w;
-        c.height = h;
-        c.getContext('2d').putImageData(new ImageData(new Uint8ClampedArray(rgba.buffer || rgba), w, h), 0, 0);
-        return createImageBitmap(c, { imageOrientation: 'flipY', colorSpaceConversion: 'none' });
-    }
+        c.width = tw;
+        c.height = th;
+        const x = c.getContext('2d');
+        x.drawImage(img, 0, 0);
+        img.close?.();
+        if (topic === 'terrain' || topic === 'compo' || topic === 'country' || topic === 'poi') {
+            const k = tw / d.W;
+            x.setTransform(k, 0, 0, k, 0, 0);
+            x.lineCap = 'round';
+            x.lineJoin = 'round';
+            if (topic === 'country' || topic === 'poi') {
+                const boundary = map.paths.borders.country;
+                x.strokeStyle = topic === 'poi' ? 'rgba(80,62,48,.45)' : 'rgba(60,45,38,.85)';
+                x.lineWidth = (topic === 'poi' ? 1.0 : 1.6) / k;
+                for (const world of G.MapView.lineCopies(d.W, boundary.west ?? 0, boundary.east ?? d.W, 0, d.W)) {
+                    x.setTransform(k, 0, 0, k, world * tw, 0);
+                    x.stroke(boundary);
+                }
+                x.setTransform(k, 0, 0, k, 0, 0);
+            }
+            x.strokeStyle = '#4b8fc6';
+            const rp = map.riverPaths(null);
+            [0, 1].forEach(t => [1, 2, 3, 4].forEach(i => { x.lineWidth = (0.5 + i * 0.3) / k; x.stroke(rp.byTier[t].cls[i]); }));
+            map.strokeMeasuredRivers(x, rp, k);
+            if (topic === 'poi' || topic === 'country') {
+                x.setTransform(1, 0, 0, 1, 0, 0);
+                if (G.PoiRender && d.works && d.works.length) {
+                    G.PoiRender.drawWorks(x, { W: d.W, vx: 0, vy: 0, s: k, vw: tw, vh: th, lv: 1, copies: [0] }, d.works, { detailed: topic === 'poi', riverColor: '#4b8fc6' });
+                }
+                if (topic === 'poi' && G.MapIcons) {
+                    for (const n of d.naturals || []) {
+                        G.MapIcons.drawNatural(x, n.x * k, n.y * k, n.glyph || 'natPeak', n.col || '#2a7c6f', n.holyRel >= 0, 6.5);
+                    }
+                    for (const w of d.wonders || []) {
+                        if (w.now === 'lost') continue;
+                        const bm = G.DataWonders && G.DataWonders.BASES && G.DataWonders.BASES[w.base];
+                        G.MapIcons.drawWonder(x, w.x * k, w.y * k, (bm && bm.glyph) || 'wPalace', w.now, w.prestige || 70, 7.5);
+                    }
+                }
+            }
+        }
+        if (topic === 'compo') {
+            x.resetTransform();
+            const symbols = await G.CompoMap.exportSymbols(app,tw,0,0,true);
+            symbols(x,0,th);
+        }
+        return createImageBitmap(c, { imageOrientation: 'flipY' });
+    };
     async function sendGlobe(win) {
         const d = app.data;
         if (!d)
@@ -2054,46 +2345,27 @@
         const w = 4096, h = 2048; // 地表贴图 4K
         const a = await call('globeAssets', { w, h });
         const [albedo, water, relief] = await Promise.all([bitmapFrom(a.albedo, w, h), bitmapFrom(a.water, w, h), bitmapFrom(a.relief, w, h)]);
-        const themes = {}, list = [['terrainMap', 'terrain', '地形与水系'], ['country', 'country', '国家疆域'], ['koppen', 'koppen', '柯本气候分类'], ['biome', 'biome', '生物群系'], ['culture', 'culture', '文明影响范围']];
-        const tw = 2048, th = 1024; // 专题贴图保持 2K
-        for (const [key, topic, label] of list) {
-            const img = await app.render({ w: tw, h: th, x0: 0, y0: 0, s: d.W / tw, topic, season: 0, aux: { elev: true, depth: true, lakes: true, snow: true, coast: true } });
-            const c = document.createElement('canvas');
-            c.width = tw;
-            c.height = th;
-            const x = c.getContext('2d');
-            x.drawImage(img, 0, 0);
-            if (topic === 'terrain' || topic === 'country') {
-                const k = tw / d.W;
-                x.setTransform(k, 0, 0, k, 0, 0);
-                x.lineCap = 'round';
-                x.lineJoin = 'round';
-                if (topic === 'country') {
-                    const boundary = map.paths.borders.country;
-                    x.strokeStyle = 'rgba(60,45,38,.85)';
-                    x.lineWidth = 1.6 / k;
-                    for (const world of G.MapView.lineCopies(d.W, boundary.west ?? 0, boundary.east ?? d.W, 0, d.W)) {
-                        x.setTransform(k, 0, 0, k, world * tw, 0);
-                        x.stroke(boundary);
-                    }
-                    x.setTransform(k, 0, 0, k, 0, 0);
-                }
-                x.strokeStyle = '#4b8fc6';
-                const rp = map.riverPaths(null);
-                [0, 1].forEach(t => [1, 2, 3, 4].forEach(i => { x.lineWidth = (0.5 + i * 0.3) / k; x.stroke(rp.byTier[t].cls[i]); }));
-                map.strokeMeasuredRivers(x, rp, k);
-            }
-            themes[key] = { label, bitmap: await createImageBitmap(c, { imageOrientation: 'flipY' }) };
+        if (app.data !== d || win !== $('globeFrame')?.contentWindow) {
+            for (const img of [albedo, water, relief]) img.close();
+            return;
         }
+        const themes = {};
+        const magic = d.magic && G.MagicMap.globeOptions(app);
+        for (const [key, , label] of globeList) themes[key] = { label };
+        themes.compo = {label:'综合地图'};
+        if (magic) themes.magic = {label:'魔法之风'};
         const lon = gx => gx / d.W * 360 - 180, lat = gy => 90 - gy / d.H * 180;
-        const places = [];
+        const places = magic ? G.MagicMap.globePlaces(app) : [];
         d.countries.forEach((k, ki) => { if (k.lx !== undefined && (k.lsize || 0) >= 3)
             places.push({ name: app.names['country:' + ki] || k.short || k.name, kind: 'state', lon: lon(k.lx), lat: lat(k.ly) }); });
         d.cities.forEach(c => { if (c.capital !== undefined || c.tier === 'metropolis')
-            places.push({ name: c.name, kind: 'city', major: c.capital !== undefined, lon: lon(c.x), lat: lat(c.y) }); });
+            places.push({ name: c.name + (c.magicCity?.legendary ? ' · 传说方位' : ''), kind: 'city', major: c.capital !== undefined, lon: lon(c.x), lat: lat(c.y) }); });
+        (d.wonders || []).filter(w => w.now !== 'lost' && w.now !== 'ruin').sort((a, b) => (b.prestige || 0) - (a.prestige || 0)).slice(0, 14).forEach(w => {
+            places.push({ name: '◆ ' + w.name + (w.legendary ? ' · 传说方位' : ''), kind: 'city', major: true, lon: lon(w.x), lat: lat(w.y) });
+        });
         const c = d.cfg;
-        const msg = { type: 'globe-world', name: $('worldName').textContent, cfg: { seed: c.seed >>> 0, radius: c.radius, day: c.day, retro: c.retro, yearDays: c.yearDays, tilt: c.tilt, moons: c.moons, moonCount: c.moonCount }, albedo, water, relief, themes, places };
-        win.postMessage(msg, '*', [albedo, water, relief, ...Object.values(themes).map(t => t.bitmap)]);
+        const msg = { type: 'globe-world', name: $('worldName').textContent, cfg: { seed: c.seed >>> 0, radius: c.radius, day: c.day, retro: c.retro, yearDays: c.yearDays, tilt: c.tilt, moons: c.moons, moonCount: c.moonCount }, albedo, water, relief, themes, places, magic };
+        win.postMessage(msg, location.origin, [albedo, water, relief]);
         globeSent = true;
     }
     window.addEventListener('message', e => {
@@ -2102,8 +2374,14 @@
             return;
         if (e.data.type === 'globe-loaded') {
             globeLoaded = true;
-            sendGlobe(f.contentWindow).catch(err => { console.error(err); toast('球体数据准备失败：' + err.message); });
+            const loading = f.contentWindow.WorldAtlasMapLoading;
+            sendGlobe(f.contentWindow).catch(err => {
+                console.error(err);
+                loading.fail('球体数据准备失败：' + err.message);
+            });
         }
+        if (app.data?.magic && ['globe-magic-texture','globe-magic-probe'].includes(e.data.type))
+            G.MagicMap.globeRequest(app,e);
         if (e.data.type === 'globe-close')
             showGlobe(false);
     });
@@ -2188,16 +2466,19 @@
                 G.Timeline.click(sx, sy); // 时间线：点城市看它的兴衰
         }
         else if (G.City) {
-            const fort = map.fortAt(sx, sy);
-            if (fort) {
-                G.City.openFort(fort, Infinity);
+            const target = map.detailAt(sx, sy);
+            if (target) {
+                map.detail.inspect(target, [gx, gy]);
                 return;
             }
-            // 点城市：打开城市详情（街道、城墙、城门、港口）
-            const id = map.cityAt(sx, sy);
-            if (id)
-                G.City.open(+id.split(':')[1]);
-            else if (app.tab === 'human' && app.topic() === 'dejure' && !TOUCH) {
+            const topic = app.topic(), kind = topicKind(topic);
+            if (app.tab === 'human' && topicKinds[kind] && !TOUCH && !G.Studio?.isOpen) {
+                const { data: point } = await call('probe', {gx, gy, season: app.season});
+                if (d === app.data && topic === app.topic() && point?.land)
+                    topicSummary(kind, point[kind], point);
+                return;
+            }
+            if (app.tab === 'human' && app.topic() === 'dejure' && !TOUCH) {
                 const m = await call('probe', { gx, gy, season: app.season });
                 const p = m && m.data;
                 if (p && p.land) {
@@ -2284,7 +2565,7 @@
                     if (cur.towns[cur.towns.length - 1] !== nm)
                         cur.towns.push(nm);
                 }
-                h += `<div class="big">${fmtDays(res.days)}</div>${res.mode} · 全程 ${res.km.toLocaleString()} km${res.seaKm > 20 ? ` · 其中${res.shipName} ${res.seaKm.toLocaleString()} km` : ''}${res.railKm > 20 ? ` · 铁路 ${res.railKm.toLocaleString()} km` : ''}`;
+                h += `<div class="big">${fmtDays(res.days)}</div>${res.mode} · 全程 ${res.km.toLocaleString()} km${res.seaKm > 20 ? ` · 其中${res.shipName} ${res.seaKm.toLocaleString()} km` : ''}${res.canalKm > 10 ? ` · 运河水运 ${res.canalKm.toLocaleString()} km` : ''}${res.railKm > 20 ? ` · 铁路 ${res.railKm.toLocaleString()} km` : ''}${res.worksPassed && res.worksPassed.length ? `<div class="muted" style="margin-top:4px;font-size:12px;color:#7a561e">经由重大工程：${res.worksPassed.map(esc).join('、')}</div>` : ''}`;
                 if (res.legs.length > 1)
                     h += `<div class="nav-legs">${res.legs.map((L, k) => `<span>第 ${k + 1} 段 ${L.km.toLocaleString()} km · ${fmtDays(L.days)}</span>`).join('')}</div>`;
                 h += `<ol class="nav-steps">${segs.slice(0, 14).map(sg => `<li><b>${CLS[sg.cls] || sg.cls}</b> 经 ${sg.towns.slice(0, 6).join('、')}${sg.towns.length > 6 ? ' 等' : ''}</li>`).join('')}</ol><p class="nav-note">${(res.segments || []).slice(0, 20).map(sg => `${CLS[sg.cls] || sg.cls} ${fmtDays(sg.endDay - sg.startDay)}`).join(' · ')}<br>${tp.note} 越野按实际地形和坡度减速。</p>`;
@@ -2527,19 +2808,20 @@
     const TIP_FIELDS = [
         ['coord', '经纬度', '位置'], ['landform', '地貌', '地理'], ['elev', '海拔 / 水深', '地理'], ['basin', '流域终点', '地理'], ['flow', '全年估计流量', '地理'], ['frost', '冻土潜势', '地理'], ['plate', '板块构造', '地理'],
         ['koppen', '气候类型', '气候'], ['climateLimits', '气候分类依据', '气候'], ['localRunoff', '本地产流', '水文'], ['tann', '年均气温', '气候'], ['pann', '年降水', '气候'], ['sst', '海表气温', '气候'], ['seaice', '海冰', '气候'],
-        ['season', '季节气温与降水', '季节'], ['wind', '气压与风', '季节'], ['monsoon', '向陆／离岸季风分量', '季节'], ['current', '洋流热量与流向', '季节'],
+        ['season', '季节气温与降水', '季节'], ['wind', '气压与风', '季节'], ['monsoon', '季风分量（相对年均风）', '季节'], ['current', '洋流热量与流向', '季节'],
         ['biome', '生物群系', '生态'], ['veg', '植被覆盖', '生态'], ['soil', '土壤', '生态'], ['soilfert', '土壤肥力', '生态'], ['soilph', '酸碱度', '生态'], ['soildepth', '土层厚度', '生态'], ['stress', '季节水热胁迫', '生态'], ['agri', '农业潜力', '生态'], ['hab', '宜居度', '生态'],
         ['pop', '人口密度', '人口'], ['food', '粮食供需', '人口'], ['speciesMix', '种族构成', '人口'], ['fortGuard', '要塞驻守', '人口'],
         ['culture', '文明', '文化'], ['cultureMix', '文化构成', '文化'], ['language', '语言', '文化'], ['religion', '宗教', '文化'], ['religionMix', '信仰构成', '文化'],
-        ['province', '省份 / 部众 / 羁縻', '政治'], ['nominal', '名义宣称', '政治'], ['polity', '政体与盟约', '政治'], ['admin', '行政制度与政府', '政治'], ['ideas', '思潮与国力', '政治'], ['ruler', '在位君主', '政治'], ['govern', '实际治理', '政治'], ['dejure', '法理头衔', '政治']
+        ['province', '省份 / 部众 / 羁縻', '政治'], ['nominal', '名义宣称', '政治'], ['identity', '国家档案', '政治'], ['polity', '政体与盟约', '政治'], ['admin', '行政制度与政府', '政治'], ['ideas', '思潮与国力', '政治'], ['ruler', '在位君主', '政治'], ['govern', '实际治理', '政治'], ['dejure', '法理头衔', '政治']
     ];
     const TIP_LABEL = Object.fromEntries(TIP_FIELDS.map(([k, n]) => [k, n]));
     const TIP_DEFAULT = {
+        magic: ['coord', 'elev'],
         terrain: ['coord', 'elev', 'flow', 'frost', 'seaice'], compo: ['coord', 'landform', 'elev', 'flow', 'biome', 'veg', 'koppen', 'tann', 'pann', 'province', 'culture', 'religion', 'pop'], koppen: ['coord', 'koppen', 'climateLimits', 'tann', 'pann', 'sst', 'seaice'], biome: ['coord', 'biome', 'veg', 'koppen', 'soil'], soil: ['coord', 'soil', 'soilfert', 'soilph', 'soildepth', 'stress', 'agri', 'koppen', 'elev'],
         basin: ['coord', 'basin', 'flow', 'localRunoff', 'pann', 'elev'], agri: ['coord', 'agri', 'soil', 'soilfert', 'stress', 'koppen', 'pann'], habit: ['coord', 'hab', 'agri', 'stress', 'tann', 'pann'], veg: ['coord', 'veg', 'biome', 'stress', 'pann'],
         pop: ['coord', 'pop', 'food'], species: ['coord', 'speciesMix', 'pop'], culture: ['coord', 'culture', 'cultureMix'], language: ['coord', 'language', 'culture'],
-        religion: ['coord', 'religion', 'religionMix'], country: ['coord', 'province', 'polity', 'ruler'], govern: ['coord', 'govern', 'polity'], system: ['coord', 'admin', 'polity'],
-        province: ['coord', 'province', 'govern'], dejure: ['coord', 'dejure', 'province'], heritage: ['coord', 'province', 'religion', 'culture'], sprecip: ['coord', 'season', 'wind', 'monsoon'], stemp: ['coord', 'season', 'wind', 'current'], smonsoon: ['coord', 'monsoon', 'wind', 'season'], scurrent: ['coord', 'current', 'season', 'wind'], plates: ['coord', 'plate', 'elev']
+        religion: ['coord', 'religion', 'religionMix'], country: ['coord', 'province', 'identity', 'polity', 'admin', 'ruler'], govern: ['coord', 'govern', 'polity'], system: ['coord', 'admin', 'polity'],
+        province: ['coord', 'province', 'govern'], dejure: ['coord', 'dejure', 'province'], poi: ['coord', 'province', 'religion', 'culture'], heritage: ['coord', 'province', 'religion', 'culture'], sprecip: ['coord', 'season', 'wind', 'monsoon'], stemp: ['coord', 'season', 'wind', 'current'], smonsoon: ['coord', 'monsoon', 'wind', 'season'], scurrent: ['coord', 'current', 'season', 'wind'], plates: ['coord', 'plate', 'elev']
     };
     // 历史地图另有一套：按当年的国家、法理、文明……分组，每个历史图层默认只显示两三项
     const TL_TIP_FIELDS = [
@@ -2549,8 +2831,8 @@
         ['city', '主要城市', '位置'], ['today', '如今归属', '位置'], ['coord', '经纬度', '位置'], ['elev', '海拔', '地理'], ['koppen', '气候类型', '地理']
     ];
     const TL_TIP_LABEL = Object.fromEntries(TL_TIP_FIELDS.map(([k, n]) => [k, n]));
-    const TL_TIP_DEFAULT = { 'tl-state': ['polity', 'city'], 'tl-prov': ['polity', 'province'], 'tl-dejure': ['dejure', 'polity'], 'tl-sys': ['polity', 'admin'], 'tl-army': ['polity', 'army'], 'tl-stage': ['stage', 'ideas'], 'tl-pop': ['density', 'city'], 'tl-culture': ['culture', 'cultureMix'], 'tl-religion': ['religion', 'religionMix'] };
-    const TL_LAYER_NAME = { state: '国家', prov: '省份', dejure: '法理', sys: '制度', army: '军制', stage: '思潮', pop: '人口', culture: '文明', religion: '宗教' };
+    const TL_TIP_DEFAULT = { 'tl-alliance': ['polity'], 'tl-state': ['polity', 'city'], 'tl-prov': ['polity', 'province'], 'tl-dejure': ['dejure', 'polity'], 'tl-sys': ['polity', 'admin'], 'tl-army': ['polity', 'army'], 'tl-stage': ['stage', 'ideas'], 'tl-pop': ['density', 'city'], 'tl-culture': ['culture', 'cultureMix'], 'tl-religion': ['religion', 'religionMix'] };
+    const TL_LAYER_NAME = { state: '国家', alliance: '同盟', prov: '省份', dejure: '法理', sys: '制度', army: '军制', stage: '思潮', pop: '人口', culture: '文明', religion: '宗教' };
     const histTip = () => !!(G.Timeline && G.Timeline.on);
     const tipList = () => histTip() ? TL_TIP_FIELDS : TIP_FIELDS, tipLabel = () => histTip() ? TL_TIP_LABEL : TIP_LABEL, tipDefaults = t => (histTip() ? TL_TIP_DEFAULT : TIP_DEFAULT)[t] || [];
     const TIP_KEY = 'planet-tip-fields';
@@ -2570,6 +2852,7 @@
     catch (er) { /* */ } }
     // 每一项只在该处有意义时给出行；没有的就不显示
     function tipRows(p, d) {
+        const number=n=>Math.round(n).toLocaleString('zh-CN');
         const F = {}, put = (k, ...r) => { if (r.length)
             (F[k] || (F[k] = [])).push(...r); };
         const nm = (kind, i, o) => app.nameOf ? app.nameOf(kind + ':' + i, o.name) : o.name;
@@ -2596,9 +2879,9 @@
         if (d.info.geologyStatus === 'hypothetical')
             put('plate', ['构造来源', '依据导入地形生成的假想板块']);
         put('season', ['季节', SEASONS[app.season]], [p.land || p.lake ? '气温' : '海表气温', p.ts.toFixed(1) + ' °C'], ['降水', Math.round(p.ps) + ' mm/季']);
-        put('wind', ['气压', p.pres.toFixed(0) + ' hPa'], ['风', windStr(p.wind)]);
+        put('wind', ['当地气压（估算）', p.pres.toFixed(0) + ' hPa'], ['环流参考气压', p.referencePressure.toFixed(0) + ' hPa'], ['风', windStr(p.wind)]);
         const signed = n => (Math.abs(n) < 0.05 ? '0.0' : (n > 0 ? '+' : '−') + Math.abs(n).toFixed(1));
-        put('monsoon', ['季风分量', signed(p.monsoon) + ' m/s' + (Math.abs(p.monsoon) < 0.05 ? '' : p.monsoon > 0 ? ' · 向陆' : ' · 离岸')]);
+        put('monsoon', ['季风分量（相对年均风）', signed(p.monsoon) + ' m/s' + (Math.abs(p.monsoon) < 0.05 ? '' : p.monsoon > 0 ? ' · 偏向陆地' : ' · 偏向海洋')]);
         if (!p.lake) {
           put('current', [p.land ? '洋流对陆地气温贡献' : '洋流海温异常', signed(p.currentHeat) + ' °C']);
           if (p.current && Math.hypot(...p.current) >= 0.08) {
@@ -2622,7 +2905,7 @@
                 ['月均温 > 10 °C', c.warmMonths + ' 个月（四季推估）'],
                 ['夏 / 冬代表季降水', Math.round(c.summerRain) + ' / ' + Math.round(c.winterRain) + ' mm']);
             if (typeof c.monsoonReversal === 'boolean') {
-                put('climateLimits', ['季风证据', c.monsoonReversal ? '夏季向陆、冬季离岸，主风向反转' : '当地冬夏主风向未出现明显季风反转']);
+                put('climateLimits', ['季风证据', c.monsoonReversal ? '夏季偏向陆地、冬季偏向海洋，主风向反转' : '当地冬夏主风向未出现明显季风反转']);
             }
             put('localRunoff', ['本地产流（全年）', Math.round(c.annualRunoff) + ' mm'],
                 ['本地产流（' + SEASONS[app.season] + '）', Math.round(c.seasonRunoff) + ' mm']);
@@ -2643,8 +2926,12 @@
                 put('soildepth', ['土层厚度', '约 ' + (p.soil.depth >= 100 ? (p.soil.depth / 100).toFixed(1) + ' m' : p.soil.depth + ' cm')]);
             }
         }
-        put('tann', ['年均气温', p.tann.toFixed(1) + ' °C']);
-        put('pann', ['年降水', Math.round(p.pann) + ' mm']);
+        const { stemp, sprecip } = d.cfg.soloRolls || {};
+        const cell = p.climateCell, total = a => a.reduce((s,v) => s + v, 0);
+        if (stemp && cell) put('tann', ['本图四季均温', (total(cell.temperatures) / 4).toFixed(1) + ' °C']);
+        if (sprecip && cell) put('pann', ['本图四季合计', Math.round(total(cell.rain)) + ' mm']);
+        put('tann', [stemp ? '原世界年均气温' : '年均气温', p.tann.toFixed(1) + ' °C']);
+        put('pann', [sprecip ? '原世界年降水' : '年降水', Math.round(p.pann) + ' mm']);
         put('agri', ['农业潜力', Math.round(p.agri * 100) + ' 分']);
         put('hab', ['宜居度', Math.round(p.hab * 100) + ' 分']);
         if (p.irrigation != null) put('flow', ['生长季缺水时河水可用度', Math.round(100 * p.irrigation) + '%']);
@@ -2653,15 +2940,19 @@
         if (p.frost)
             put('frost', ['冻土潜势', p.frost === 2 ? '连续' : '不连续']);
         if (p.province >= 0) {
-            // 省名已带政体后缀（伯爵领、郡、总督区……），这里只标都城那一块与封臣
-            const ROYAL = { feudal: '王室直领', admin: '京畿', monarchy: '王畿', clan: '王族本支', city: '主城', republic: '首府', theo: '圣城直辖', rebel: '大本营', tribal: '酋长直辖', unspecified: '首府' };
-            const kw = pv.royal && ROYAL[pv.kind];
-            put('province', ['省份', pv.name + (kw ? ' · ' + kw : '')]);
-            if (pv.holder)
-                put('province', [pv.kind === 'clan' ? '支系' : '封臣', pv.holder + '家']);
+            const pv = d.provinces && d.provinces[p.province];
+            if (pv) {
+                // 省名已带政体后缀（伯爵领、郡、总督区……），这里只标都城那一块与封臣
+                const ROYAL = { feudal: '王室直领', admin: '京畿', monarchy: '王畿', clan: '王族本支', city: '主城', republic: '首府', theo: '圣城直辖', rebel: '大本营', tribal: '酋长直辖', unspecified: '首府' };
+                const kw = pv.royal && ROYAL[pv.kind];
+                put('province', ['省份', nm('province', p.province, pv) + (kw ? ' · ' + kw : '')]);
+                if (pv.holder)
+                    put('province', [pv.kind === 'clan' ? '支系' : '封臣', pv.holder + '家']);
+            }
         }
         else if (p.country >= 0 && p.tribe >= 0 && d.tribes[p.tribe] && d.tribes[p.tribe].unit)
             put('province', ['所属部众', nm('tribe', p.tribe, d.tribes[p.tribe]) + '（松散政体，不设省份）']);
+        else if (p.country >= 0) put('province', ['省份', '未划省']);
         if (p.jimi >= 0 && d.jimis && d.jimis[p.jimi])
             put('province', ['羁縻', nm('jimi', p.jimi, d.jimis[p.jimi])]);
         if (p.land && d.dejure && d.dejure.length) {
@@ -2685,18 +2976,20 @@
         }
         if (p.nominal >= 0 && p.country < 0 && d.countries[p.nominal])
             put('nominal', ['名义宣称', d.countries[p.nominal].name]);
-        if (p.culture >= 0 && d.cultures[p.culture])
-            put('culture', ['文明', d.cultures[p.culture].name]);
-        if (p.language >= 0 && d.languages[p.language])
-            put('language', ['语言', d.languages[p.language].name]);
-        if (p.religion >= 0 && d.religions[p.religion]) {
-            const RG = d.religions[p.religion], TY = { monotheist: '一神天启', dualist: '光暗二元', polytheist: '多神信仰', dharmic: '轮回觉悟', ancestral: '祖灵礼教', shamanic: '萨满万灵', philosophy: '哲学教化' };
-            put('religion', ['宗教', RG.name + (TY[RG.type] ? ' · ' + TY[RG.type] : '') + (RG.parent >= 0 && d.religions[RG.parent] ? '（' + d.religions[RG.parent].name + (RG.kind === 'heresy' ? '的异端）' : '的一派）') : '')]);
+        if (p.culture >= 0 && d.mapTables.cultures[p.culture])
+            put('culture', ['文明', cultureOwner(d, d.mapTables.cultures[p.culture]) + ' · ' + d.mapTables.cultures[p.culture].name]);
+        if (p.language >= 0 && d.mapTables.languages[p.language])
+            put('language', ['语言', d.mapTables.languages[p.language].name]);
+        if (p.religion >= 0 && d.mapTables.religions[p.religion]) {
+            const RG = d.mapTables.religions[p.religion], TY = G.RELIGION_TYPES;
+            put('religion', [d.cfg.soloRolls?.religion ? '本图主导宗教' : '宗教', RG.name + (TY[RG.type] ? ' · ' + TY[RG.type] : '') + (RG.parent >= 0 && d.mapTables.religions[RG.parent] ? '（' + d.mapTables.religions[RG.parent].name + (RG.kind === 'heresy' ? '的异端）' : '的一派）') : '')]);
+            if (RG.libLabel) put('religion', ['宗教库', RG.libLabel]);
             if (RG.doctrines && G.HumanRules) {
                 const o = id => G.HumanRules.doctrineOption(RG.doctrines, id);
-                put('religion', ['教义', [o('head') && o('head').label, o('structure') && o('structure').label, o('theocracy') && o('theocracy').label, o('appointment') && '任命权' + o('appointment').label].filter(Boolean).join(' · ') + '（历史地图的宗教图层可看宗座、教区与异端）']);
+                put('religion', ['教义', [o('head') && o('head').label, o('structure') && o('structure').label, o('theocracy') && o('theocracy').label, o('appointment') && '任命权' + o('appointment').label].filter(Boolean).join(' · ') + (d.info.hasHistory ? '（历史地图的宗教图层可看宗座、教区与异端）' : '')]);
             }
         }
+        if (d.species[p.species]) put('speciesMix', [d.info.hasHistory ? '主要种族' : '文明所属种族', d.species[p.species].label]);
         put('pop', ['本格人口密度', fmtDensity(p.pop) + ' 人/km²']);
         if (p.populationMap != null) put('pop', ['图面邻域密度', fmtDensity(p.populationMap) + ' 人/km²']);
         if (p.human && p.human.groups.length) {
@@ -2709,7 +3002,7 @@
                 if (total > 0)
                     put(key, [label, [...counts].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${nameOf(id)} ${(100 * n / total).toFixed(1)}%`).join('、')]);
             }
-            const food = p.human.economy, number = n => Math.round(n).toLocaleString('zh-CN');
+            const food = p.human.economy;
             if (food) {
                 put('food', ['区域年度粮食', `可用 ${number(food.available)} / 需求 ${number(food.demand)} 人年粮`], ['粮食来源', `本地产出 ${number(food.production)} + 输入 ${number(food.imported)} − 输出 ${number(food.exported)}`]);
                 if (Number.isFinite(food.hoursPerFoodYear))
@@ -2720,11 +3013,22 @@
         }
         const k = p.country >= 0 ? d.countries[p.country] : null;
         if (k) {
-            put('polity', ['政体', k.formLabel + (k.liege !== undefined && d.countries[k.liege] ? ' · 宗主 ' + d.countries[k.liege].name : '')]);
+            const {identity, polity} = countryFacts(d, k);
+            put('identity', ...identity);
+            put('polity', ...polity);
+            if (k.community) {
+                const q=k.community;
+                put('polity',['国策',q.policy]);
+                if (q.policyReason) put('polity',['施政缘由',q.policyReason]);
+                if (d.magic && q.mageRuler) put('polity',['法师君主',q.mageRuler.name+' · '+d.magic.schools[q.mageRuler.wind].name+' · 在位 '+Math.max(0,Math.floor(q.year-q.mageRuler.from))+' 年']);
+                put('polity',['居民',q.speciesCount+' 个种族 · '+q.ethnicCount+' 个民族']);
+                if(d.magic && q.mages) put('polity',['境内法师',app.mageCount(q)]);
+                if(q.victims || q.refugees || q.asylum) put('polity',['历年动荡','遇害 '+number(q.victims)+' · 逃离 '+number(q.refugees)+' · 接纳 '+number(q.asylum)]);
+            }
             if (k.allies && k.allies.length)
                 put('polity', ['盟约', '与 ' + k.allies.map(i => d.countries[i]?.name).filter(Boolean).join('、') + ' 结盟']);
             if (G.AdminSys)
-                put('admin', ['行政制度', G.AdminSys.NAME[k.sys || G.AdminSys.classOfCountry(k)]]);
+                put('admin', ['行政制度', G.AdminSys.NAME[G.AdminSys.mapClass(k)]]);
             if (k.gov)
                 put('admin', ['政府组织', k.gov]);
             if (k.ideas && k.ideas.length)
@@ -2803,7 +3107,8 @@
     app.renderTipPanel = renderTipPanel;
     let hoverBusy = false, hoverNext = null;
     app.onHover = (e) => {
-        if (!e || (!app.hover && !e.force) || !app.data || app.tool) {
+        if (!e || map.detail.entry || (!app.hover && !e.force) || !app.data || app.tool) {
+            hoverNext = app._lastHover = null;
             if (!$('tip').hidden)
                 $('tip').hidden = true;
             return;
@@ -2824,6 +3129,11 @@
         const [gx, gy] = map.toGrid(e.offsetX, e.offsetY);
         const m = await call('probe', { gx, gy, season: app.season, topic: app.topic(), wantBasin: tipFields().has('basin'), terrainKey: G.Studio?.terrainPreview?.key });
         hoverBusy = false;
+        // 切换到实景或指针已离开时，丢弃尚在计算的世界地图查询。
+        if (map.detail.entry || app._lastHover !== e) {
+            if (hoverNext) doHover();
+            return;
+        }
         const p = m.data;
         if (p) {
             p.gx = gx;
@@ -2841,19 +3151,73 @@
     const TOUCH = matchMedia('(hover: none)').matches || matchMedia('(pointer: coarse)').matches;
     function showTip(p, e) {
         const d = app.data, tip = $('tip');
-        if (app.tab === 'human' && app.topic() === 'heritage' && d.heritage) {
+        const isPoiTopic = app.tab === 'human' && (app.topic() === 'poi' || app.topic() === 'heritage');
+        const entryHint=map.detail.supported ? '单击居中放大 · 滚轮按画面中心缩放' : '';
+        if (!histTip() && d) {
+            const wHit = map.wonderAt(e.offsetX, e.offsetY);
+            if (wHit) {
+                const baseMeta = G.DataWonders && G.DataWonders.BASES[wHit.base];
+                const stTxt = (G.PoiUI && G.PoiUI.STATE_LABEL[wHit.now]) || wHit.now;
+                const nm = app.nameOf ? app.nameOf('wonder:' + wHit.id, wHit.name) : wHit.name;
+                const wRows = [
+                    ['兴建', `${wHit.builder?.country || '古邦'} · ${G.HistoryDate.shortLabel(wHit.start)}`]
+                ];
+                if (wHit.legendary) wRows.unshift(['位置', '传说方位，确址未明']);
+            if (wHit.city >= 0 && d.cities && d.cities[wHit.city]) {
+                    wRows.push(['所在', app.nameOf ? app.nameOf('city:' + wHit.city, d.cities[wHit.city].name) : d.cities[wHit.city].name]);
+                }
+                if (wHit.core) wRows.push(['特征', wHit.core]);
+                tip.innerHTML = `<h4>${esc(nm)}</h4><div class="sub">奇观 · ${esc(baseMeta ? baseMeta.name : wHit.base)} · ${esc(stTxt)}</div><dl>${wRows.slice(0, 3).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="sub" style="margin-top:4px;color:var(--signal, #ff4f00)">${entryHint}</div>`;
+                placeTip(tip, e);
+                return;
+            }
+            const nHit = !map.cityAt(e.offsetX,e.offsetY) && map.naturalAt(e.offsetX, e.offsetY);
+            if (nHit) {
+                const cMeta = G.DataNaturals && G.DataNaturals.CATS[nHit.cat];
+                const pMeta = G.DataNaturals && G.DataNaturals.BY_ID && G.DataNaturals.BY_ID[nHit.proto];
+                const nm = app.nameOf ? app.nameOf('natural:' + nHit.id, nHit.name) : nHit.name;
+                const mt = nHit.metrics || {};
+                const nRows = [['地貌', pMeta ? pMeta.name : (cMeta ? cMeta.name : '胜景')]];
+                if (mt.drop > 0) nRows.push(['落差', `约 ${Math.round(mt.drop).toLocaleString('zh-CN')} m`]);
+                else if (mt.areaKm2 > 0) nRows.push(['面积', `约 ${Math.round(mt.areaKm2).toLocaleString('zh-CN')} km²`]);
+                else if (mt.elev > 0) nRows.push(['海拔', `${Math.round(mt.elev).toLocaleString('zh-CN')} m`]);
+                if (nHit.cat === 'magic' && d.magic) {
+                    const m = nHit.metrics;
+                    nRows.push(['主导风系',d.magic.schools[m.wind].name],['年均魔力',m.mana+' / 100']);
+                }
+                nRows.push(['声望', `${Math.min(100, Math.round(nHit.prestige || 75))} / 100`]);
+                if(pMeta?.worldOnly) {
+                    tip.innerHTML='<h4>'+esc(nm)+'</h4><div class="sub">地貌跨度约 '+mt.spanKm.toLocaleString('zh-CN')+
+                        ' km · 点击查看全貌</div><p style="max-width:19em;white-space:normal;line-height:1.55">'+esc(nHit.text)+'</p>';
+                } else tip.innerHTML = `<h4>${esc(nm)}</h4><div class="sub">自然胜景 · ${esc(cMeta ? cMeta.name : nHit.cat)}${nHit.holyRel >= 0 ? ' · 宗教圣地' : ''}</div><dl>${nRows.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="sub" style="margin-top:4px;opacity:.85">${entryHint}</div>`;
+                placeTip(tip, e);
+                return;
+            }
+            const wkHit = !map.cityAt(e.offsetX,e.offsetY) && (!isPoiTopic || map.heritageAt(e.offsetX,e.offsetY)<0) && map.workAt(e.offsetX, e.offsetY, isPoiTopic ? 10 : 7);
+            if (wkHit) {
+                const wk = wkHit.work, seg = wkHit.seg;
+                const cMeta = G.DataWorks && G.DataWorks.CATS[wk.cat];
+                const pMeta = G.DataWorks && G.DataWorks.BY_ID && G.DataWorks.BY_ID[wk.proto];
+                const stTxt = (G.PoiUI && G.PoiUI.STATE_LABEL[seg?.now || wk.now]) || wk.now;
+                const nm = app.nameOf ? app.nameOf('work:' + wk.id, wk.name) : wk.name;
+                const scaleTxt = wk.geom === 'line'
+                    ? `约 ${(wk.lenKm || 0).toLocaleString('zh-CN')} km${wk.locks ? ` · ${wk.locks} 闸` : ''}`
+                    : wk.areaKm2 > 0 ? `约 ${wk.areaKm2.toLocaleString('zh-CN')} km²` : '关键枢纽';
+                const wkRows = [
+                    ['类型', pMeta ? pMeta.name : (cMeta ? cMeta.name : '工程')],
+                    ['修建', `${seg?.builder?.country || '古国'} · ${G.HistoryDate.shortLabel(seg?.start || 0)}`],
+                    ['规模', scaleTxt]
+                ];
+                tip.innerHTML = `<h4>${esc(nm)}</h4><div class="sub">重大工程 · ${esc(cMeta ? cMeta.name : wk.cat)} · ${esc(stTxt)}</div><dl>${wkRows.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="sub" style="margin-top:4px;opacity:.85">${entryHint}</div>`;
+                placeTip(tip, e);
+                return;
+            }
+        }
+        if (isPoiTopic && d.heritage) {
             const hi = map.heritageAt(e.offsetX, e.offsetY);
             if (hi >= 0) {
-                const o = d.heritage[hi], CATN = { religious: '宗教遗迹', war: '战争遗迹', culture: '人文遗迹' }, KN = { holy: '圣地', mountain: '圣山', tomb: '圣墓', siege: '围城', battle: '古战场', ruin: '遗址', fort: '旧关塞', revolt: '起事处', capital: '古都', mausoleum: '帝王陵', cradle: '文明摇篮' };
-                const rows2 = [['类别', CATN[o.cat] + ' · ' + (KN[o.kind] || '')]];
-                if (o.year != null)
-                    rows2.push(['年代', G.HistoryDate.label(o.year)]);
-                if (o.rel >= 0 && d.religions[o.rel])
-                    rows2.push(['宗教', d.religions[o.rel].name]);
-                if (o.city >= 0 && d.cities[o.city])
-                    rows2.push(['所在', d.cities[o.city].name]);
-                const esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-                tip.innerHTML = `<h4>${esc(app.nameOf ? app.nameOf('heritage:' + hi, o.name) : o.name)}</h4><div class="sub">${esc(rows2[0][1])}</div><dl>${rows2.slice(1).map(([a, b]) => `<dt>${a}</dt><dd>${esc(b)}</dd>`).join('')}</dl><p style="margin:6px 0 0;max-width:280px;line-height:1.55;font-size:12px;color:#5a5048">${esc(o.text)}</p>`;
+                const o=d.heritage[hi], rows=G.DetailInfo.heritageFacts(d,o);
+                tip.innerHTML=`<h4>${esc(app.nameOf('heritage:'+hi,o.name))}</h4><div class="sub">${esc(rows[0][1])}</div><dl>${rows.slice(1).map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="sub">${entryHint}</div>`;
                 placeTip(tip, e);
                 return;
             }
@@ -2874,6 +3238,21 @@
             title = p.lake ? '湖泊' : k ? k.name : p.pop > 0 ? (p.tribe >= 0 && d.tribes[p.tribe] ? d.tribes[p.tribe].name : '未归国家的居民区') : '无人荒野';
         }
         let sub = on.has('coord') ? ll : '';
+        if (!histTip() && p.magic && ['terrain','compo','magic'].includes(app.topic())) {
+            if (p.magic.root>12) rows.unshift(['地貌','望海母树 · 板根']);
+            if (p.magic.canopy>6) rows.unshift(['树冠','望海母树 · 林冠相对高度 '+p.magic.canopy+'%']);
+        }
+        if (!histTip() && p.magic?.zone && p.magic.strength >= 24 && ['terrain','compo','magic'].includes(app.topic())) {
+            const proto = ['','maelstrom','ember','frost','crystal','grove','rift','miasma','null'][p.magic.zone];
+            const site = G.DataNaturals.BY_ID['magic-' + proto];
+            rows.unshift(['地貌',site.name + (p.magic.strength < 96 ? ' · 边缘' : '')]);
+        }
+        if (!histTip() && app.topic() === 'magic' && p.magic) {
+            const m = p.magic, name = d.magic.schools[m.wind].name;
+            title = name + ' · ' + title;
+            rows.unshift(['魔力强度', m.mana + ' / 100'], ['主导风系', name + ' · ' + m.share + '%'],
+                ['魔风去向', '向' + m.direction + ' · 流速 ' + m.speed], ['最近节点', m.node]);
+        }
         if (histTip()) {
             const ht = p.land && !p.lake ? G.Timeline.tip(map.toGrid(e.offsetX, e.offsetY)) : null; // 历史地图：当年的情况，只列面板里选中的几组（本图层的主项在前）
             if (ht) {
@@ -2897,6 +3276,12 @@
         else {
             const cityHit = historical ? G.Timeline.dots().find(dot => Math.hypot(dot.x - e.offsetX, dot.y - e.offsetY) < dot.r + 4)?.i : (() => { const id = map.cityAt(e.offsetX, e.offsetY); return id ? +id.split(':')[1] : undefined; })();
             if (cityHit !== undefined) {
+                if(!historical && entryHint) {
+                    title=app.nameOf('city:'+cityHit,d.cities[cityHit].name);
+                    sub=[sub,entryHint].filter(Boolean).join(' · ');
+                }
+                const cityMagic = !historical && d.cities[cityHit]?.magicCity;
+                if (cityMagic) rows.unshift([cityMagic.kind, cityMagic.wind + (cityMagic.legendary ? ' · 传说方位' : '')]);
                 const when = historical ? G.Timeline.year : Infinity, source = historical ? G.Timeline.data : app.data;
                 if (!historical && source.cities[cityHit]?.pop === 0) {
                     title = app.nameOf('city:' + cityHit, source.cities[cityHit].name);
@@ -2910,7 +3295,7 @@
         placeTip(tip, e);
     }
     function placeTip(tip, e) {
-        tip.hidden = false;
+        tip.hidden = map.detail.active;
         if (innerWidth <= 760) {
             tip.style.left = '';
             tip.style.top = '';
@@ -2973,7 +3358,7 @@
         delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
     // 创建向导从当前世界的设置起步：编辑器做出来的世界（带创作底稿与它的地形图）不把底稿和编辑地形带进新世界，新世界照常按设置推演
     const wizardState = () => { if (!app.state || app.isBuiltinEarth())
-        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(app.state)); delete st.humanEdit; delete st.rivers; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (st.creation) {
+        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(app.state)); delete st.humanEdit; delete st.rivers; delete st.slibs; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (st.creation) {
         delete st.creation;
         delete st.terrainInput;
     } return st; };
@@ -3254,7 +3639,7 @@
         if (act === 'import')
             pickImport();
         if (act === 'wizard')
-            G.Wizard.open(wizardState(), st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs = G.SpeciesLib.snapshot(); generate(st); }, true);
+            G.Wizard.open(wizardState(), st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true);
         if (act === 'reseed' && app.state) {
             if (app.isBuiltinEarth()) {
                 const record = recordOf(G.BuiltinEarth.record.key);
@@ -3299,7 +3684,10 @@
             app.names = names;
             app.people = people;
             m.cfg = oldData.cfg;
+            G.Timeline?.reset();
             app.data = m;
+            G.DeepMap.reset(app);
+            app.magic = m.magic ? G.MagicMap.create(m) : null;
             $('worldName').textContent = names.world || m.stats.worldName + '星';
             applyNames();
             applyPrefix();
@@ -3407,7 +3795,7 @@
                 return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
             deleteWorld: w => { if (w.builtin) return; files.del(w.key); storeSaved(loadSaved().filter(x => x.key !== w.key)); },
             renameWorld: renameSavedWorld,
-            createWorld: () => G.Wizard.open(wizardState(), st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs = G.SpeciesLib.snapshot(); generate(st); }, true)
+            createWorld: () => G.Wizard.open(wizardState(), st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true)
         });
         if (G.BuiltinEarth.matches(location.hash.slice(1))) {
             const rec = recordOf(G.BuiltinEarth.record.key);

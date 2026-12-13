@@ -224,7 +224,7 @@
             Cv.civInf = influence(L, h.civCost);
             Cv.civ = civ;
             const previousCultures = Cv.cultures;
-            Cv.cultures = list.map((e, k) => ({ name: e.name, style: libs[k].label, subsistence: subs[k], primary: true, library: libs[k].label, creation: e.id, color: e.color }));
+            Cv.cultures = list.map((e, k) => ({ name: e.name, species: e.species, libraryId: libs[k].id, style: libs[k].label, subsistence: subs[k], primary: true, library: libs[k].label, creation: e.id, color: e.color }));
             const nextCulture = new Map(Cv.cultures.map((c, i) => [c.creation, i]));
             Cv.languages = Cv.languages.map(l => { const old = previousCultures[l.culture]; return Object.assign({}, l, { culture: old && old.creation != null ? (nextCulture.get(old.creation) ?? null) : null }); });
             report.layers.push('culture');
@@ -265,21 +265,10 @@
                 if (dom[i] && Lr[i] >= 0 && idx.has(Lr[i]))
                     L[i] = idx.get(Lr[i]);
             complete(L, i => !!dom[i]);
-            const R0 = Cv.religions, oldRel = h.religion, roots = R0.map((r, f) => [r, f]).filter(([r]) => !(r.parent >= 0));
-            const used = new Set();
+            const libraries = G.ReligionLibrary.selected(world.cfg);
             Cv.religions = list.map((e, k) => {
-                const t = overlapPick(L, k, oldRel, R0.length);
-                let tpl = t >= 0 ? R0[t] : null;
-                if (tpl && tpl.parent >= 0)
-                    tpl = R0[tpl.root] || tpl;
-                if (!tpl || used.has(tpl) || (e.type && tpl.type !== e.type))
-                    tpl = (roots.find(([r]) => !used.has(r) && (!e.type || r.type === e.type)) || (e.type && roots.find(([r]) => r.type === e.type)) || roots.find(([r]) => !used.has(r)) || roots[k % Math.max(1, roots.length)] || [R0[0]])[0];
-                used.add(tpl);
-                const r = JSON.parse(JSON.stringify(tpl));
-                // 没有对应类型的现成宗教时，不能把另一种信仰的教义原封不动地当成新类型。
-                if (e.type && r.type !== e.type && G.HumanRules)
-                    r.doctrines = G.HumanRules.doctrineDefaults(e.type);
-                return Object.assign(r, { name: e.name, color: e.color || r.color, type: e.type || r.type, kind: 'root', root: k, parent: -1, extinct: undefined, overtook: undefined, origin: undefined, founded: undefined, creation: e.id });
+                const lib = G.ReligionLibrary.resolve(libraries, e);
+                return { ...G.ReligionLibrary.attributes(lib, e.type, k), name: e.name, color: e.color || lib.color, kind: 'root', root: k, parent: -1, creation: e.id };
             });
             const seeds = list.map((e, k) => bestCell(L, k, e.origin));
             h.religion = Cv.religion = L;
@@ -791,13 +780,6 @@
                 if (kOf[r] === k)
                     a.push(r); return a; };
             // 玩家指定的是当前国家属性，历史仍自由推演；在终局对账时覆盖对应字段。
-            const regimeValues = {
-                monarchy: { form: 'monarchy', formLabel: '君主制王国', regime: 'monarchy', gov: '君主制', govKey: 'king' },
-                feudal: { form: 'monarchy', formLabel: '封建王国', regime: 'feudal', gov: '封建制', govKey: 'feudal' },
-                central: { form: 'monarchy', formLabel: '集权王国', regime: 'central', gov: '集权制', govKey: 'central' },
-                republic: { form: 'republic', formLabel: '共和国', regime: 'republic', gov: '共和制', govKey: 'republic' },
-                theo: { form: 'theocracy', formLabel: '神权政体（政教合一）', regime: 'theo', gov: '神权制', govKey: 'theo' }
-            };
             end.countries = Cv.countries.map((e, k) => {
                 const p = match[k], o = oldEnd.get(p) || oldEnd.get(tplAlive) || {}, regs = regionsOf(k);
                 const cap = cityHist.has(e.capital) ? e.capital : -1, capR = cap >= 0 ? R.regionOf[h.settlements[cap].cell] : (regs[0] || 1);
@@ -816,21 +798,50 @@
                 if (!last || last[1] !== ci || last[2] !== capR)
                     q.caps.push([E1, ci, capR]);
                 const lg = o.liegeP >= 0 && countryOfP[o.liegeP] >= 0 ? o.liegeP : -1, ld = o.liegeD >= 0 && countryOfP[o.liegeD] >= 0 ? o.liegeD : -1;
-                const ce = crByK.get(e.creation), override = ce && regimeValues[ce.regimeOverride], ri = ce && ce.religionOverride != null ? Cv.religions.findIndex(r => r.creation === ce.religionOverride) : -1;
-                if (ce && ce.religionOverride != null && ri < 0)
-                    rep.notes.push(`「${e.name}」指定的国教未在可居住区域中参与推演，已按历史安排`);
-                const rulerUnresolved = !!override && (bornOf.has(p) || o.regime !== ce.regimeOverride);
-                q.creationCurrent = { year: E1, name: e.name, religion: ri >= 0 ? ri : null, rulerUnresolved };
-                if (override) {
-                    if (!q.gov)
-                        q.gov = [];
-                    q.gov.push([E1, override.gov, override.govKey, q.govStyle || '']);
+                const ce = crByK.get(e.creation);
+                const current = Object.assign({}, o, { p, loose: null, name: e.name, short: e.short, bare: undefined, capRegion: capR, capital: cap,
+                    civ: vote(end.cult), religion: vote(end.rel), n: regs.length, color: e.color, liegeP: lg, liegeD: lg >= 0 ? ld : -1, creation: e.creation });
+                q.creationCurrent = { year: E1, name: e.name, religion: null };
+                for (const {layer,field,selected,label,current:baseField} of G.Creation.COUNTRY_LINKS) {
+                    if (ce?.[selected] == null) continue;
+                    const i = ce[selected] === -1 ? -1 : Cv[G.Creation.TABLE[layer]].findIndex(r => r.creation === ce[selected]);
+                    if (i < 0 && ce[selected] !== -1) {
+                        rep.notes.push('「'+e.name+'」指定的'+label+'未参与历史推演，将按精细图层结算');
+                        continue;
+                    }
+                    current[selected] = i;
+                    current[baseField] = field === 'liege' ? (lg < 0 ? -1 : countryOfP[ld >= 0 ? ld : lg]) : current[field];
+                    if (field === 'liege') {
+                        current.liegeD = current.liegeP = i >= 0 ? match[i] : -1;
+                    } else current[field] = i;
+                    q.creationCurrent[field] = field === 'liege' ? current.liegeD : i;
                 }
-                const current = Object.assign({}, o, { p, loose: null, name: e.name, short: e.short, bare: undefined, capRegion: capR, capital: cap, civ: vote(end.cult), religion: ri >= 0 ? ri : vote(end.rel), n: regs.length, color: e.color, liegeP: lg, liegeD: lg >= 0 ? ld : -1, creation: e.creation });
-                if (override)
-                    Object.assign(current, override, { imperial: false, rulerUnresolved });
+                G.AdminSys.applyRegime(current, o, ce, world.cfg);
+                if (current.regimeOverride) {
+                    if (bornOf.has(p)) current.rulerUnresolved = true;
+                    q.gov = (q.gov || []).filter(g => g[0] < E1);
+                    q.gov.push([E1, current.gov, current.govKey, current.govStyle]);
+                }
+                Object.assign(q.creationCurrent,{ regimeOverride:current.regimeOverride, loose:current.loose || null,
+                    rulerUnresolved:!!current.rulerUnresolved });
                 return current;
             });
+            // 初次重推生成的宗主可能与画图时的手工指定相反。只撤销环上的自动关系。
+            const hierarchy = end.countries.map((c,id) => ({
+                id, liegeOverride:c.liegeOverride,
+                currentLiege:countryOfP[c.liegeD >= 0 ? c.liegeD : c.liegeP] ?? -1
+            }));
+            for (let start; (start=G.Creation.liegeCycle(hierarchy))!=null;) {
+                let k=start;
+                while (hierarchy[k].liegeOverride!=null) {
+                    k=hierarchy[k].liegeOverride;
+                    if (k===start) throw Error('宗主国不能形成循环，请检查国家关系');
+                }
+                const c=end.countries[k];
+                c.liegeD=c.liegeP=hierarchy[k].currentLiege=-1;
+                Pol.polities[c.p].creationCurrent.liege=-1;
+                rep.notes.push('「'+c.name+'」自动推演的宗主关系形成循环，现已设为独立。');
+            }
             end.countryOfP = countryOfP;
             end.provIdx = new Int32Array(PV.length).fill(-1);
             pm.forEach((v, j) => { end.provIdx[v] = j; });

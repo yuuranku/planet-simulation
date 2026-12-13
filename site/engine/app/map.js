@@ -4,7 +4,7 @@
     const SANS = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif', SERIF = '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif';
     let FONT = SERIF; // 默认注记用宋体，与界面的古籍风格一致；“现代”风格用黑体
     // 地图风格（矢量部分）：线条与注记统一换色（canvas 滤镜），古典与水墨用宋体
-    const VSTYLE = { default: { filter: 'none', bg: '#e8f3f7', coast: 'rgba(110,150,185,.2)' }, antique: { filter: 'sepia(0.85) saturate(1.15) brightness(0.92)', font: SERIF, bg: '#e8dcc0' }, modern: { filter: 'saturate(0.75)', font: SANS, bg: '#f2f3f0' },
+    const VSTYLE = { default: { filter: 'none', bg: '#e8f3f7', coast: 'rgba(110,150,185,.2)' }, antique: { filter: 'sepia(0.85) saturate(1.15) brightness(0.92)', font: SERIF, bg: '#e8dcc0' }, modern: { filter: 'none', font: SANS, bg: '#f7f8f7', river: '#82afea', coast: 'rgba(116,159,209,.18)' },
         nautical: { filter: 'saturate(0.55) brightness(0.85)', font: SERIF, bg: '#f4f0e4' }, blueprint: { filter: 'grayscale(1) invert(1) brightness(1.6)', bg: '#0f2f5a' },
         ink: { filter: 'grayscale(1) contrast(1.25) brightness(0.8)', font: SERIF, bg: '#f2efe8' }, night: { filter: 'invert(0.9) hue-rotate(180deg) saturate(1.2)', bg: '#0b1422' },
         political: { filter: 'none', bg: '#cfe9f6', political: true } };
@@ -15,9 +15,32 @@
     const PHONE_W = w => w < 600;
     const touchDisplay = G.AtlasViewport.android || matchMedia('(hover: none), (pointer: coarse)').matches;
     const compactRaster = width => touchDisplay || width < 700;
-    const cityIconBox = (x, y, r, port) => [x - r - 1, y - r - 1, x + r + 1, y + r + 1 + (port ? 10 : 0)];
+    const cityIconBox = (x, y, r, port, hasHoly, hasWonderPip) => [
+        x - r - (hasHoly ? 9 : 1),
+        y - r - (hasHoly || hasWonderPip ? 9 : 1),
+        x + r + (hasWonderPip ? 8 : 1),
+        y + r + 1 + (port ? 10 : 0)
+    ];
     const levelOf = ratio => ratio < 2.5 ? 0 : ratio < 7 ? 1 : ratio < 18 ? 2 : 3;
-    const routeVisible = (imp, lv, mode) => { const rank = { trunk: 0, regional: 1, local: 2 }[imp]; const min = mode === 'sea' ? rank : mode === 'rail' ? rank + 1 : Math.max(1, rank); return min <= lv; };
+    // CSS 像素。底图的起伏和设色越强，越需要一层很淡的衬线。
+    const roadInk = [
+        ['local',    7,   .84, '#aa783e', '#edb455'],
+        ['regional', 2.5, 1.42, '#cc6725', '#f59c32'],
+        ['trunk',    2.5, 2.05, '#ad411a', '#ec731e']
+    ];
+    MapView.roadStrokes = (zr, light) => {
+        const weight = Math.max(.74, Math.min(1.22, 1 + .14 * Math.log2(zr / 10)));
+        const beds = [], lines = [];
+        for (const [key, min, size, color, amber] of roadInk) {
+            if (zr < min) continue;
+            const width = size * weight * (light ? .82 : 1);
+            const alpha = Math.min(1, .58 + 1.6 * (zr / min - 1));
+            if (!light) beds.push({ key, color: 'rgba(255,250,226,.62)', width: width + .96, alpha });
+            lines.push({ key, color: light ? amber : color, width, alpha });
+        }
+        // 路口处先画所有衬线，避免干道的浅边把支路截断。
+        return beds.concat(lines);
+    };
     const bridgeVisible = (imp, lv) => [1, 2, 3][imp] <= lv;
     // 以国家为主题的人文专题：国名、省界、部族名属于专题本身；其余专题（文明、语言、宗教、人口……）只写自己的类别，国名要打开“国界与国名”才显示
     const POLITICAL_TOPIC = { country: 1, govern: 1, province: 1, heritage: 1 };
@@ -39,10 +62,32 @@
         this.frameSeq = 0;
         this.paths = null;
         this.fitted = false;
+        this.detail = new G.MapDetail(this);
         this.bindInput();
     }
     const MP = MapView.prototype;
     MP.level = function () { return levelOf(this.zoomRel()); };
+    // 三个空间共用同一套行政区划笔触。传入已按当前视口裁剪过的路径。
+    MP.strokeProvinces = function (c, px, province) {
+        c.setLineDash([3 * px, 2.5 * px]);
+        c.strokeStyle = 'rgba(70,60,55,.42)';
+        c.lineWidth = 0.8 * px;
+        c.stroke(province);
+        c.setLineDash([]);
+    };
+    MP.strokeCountries = function (c, px, country, frontier) {
+        c.strokeStyle = 'rgba(255,255,255,.5)';
+        c.lineWidth = 2 * px;
+        c.stroke(country);
+        c.strokeStyle = 'rgba(78,78,92,.85)';
+        c.lineWidth = 0.9 * px;
+        c.stroke(country);
+        c.setLineDash([3 * px, 2.5 * px]);
+        c.strokeStyle = 'rgba(96,96,110,.6)';
+        c.lineWidth = 0.8 * px;
+        c.stroke(frontier);
+        c.setLineDash([]);
+    };
     // ---------- 视口裁剪的矢量路径 ----------
     // 全图矢量（河流、国界、道路……）按子路径包围盒分进 32×16 个桶。放大后只把视口附近的桶拼成一条路径来描：
     // 每条子路径整条保留，同一图层仍是一次描边（虚线相位、半透明叠加与原先一致），只是不再让光栅化处理视野外的成千上万段线。
@@ -117,6 +162,9 @@
     }
     MP.newPath = function () { return SPath ? new SPath(this.W, this.H) : new Path2D(); };
     MP.setData = function (d) {
+        this.stopMotion();
+        this.detail.reset();
+        this.stillView=null;
         this.previousOverview?.img.close?.();
         this.previousOverview = null;
         for (const canvas of this.overviewPreviews?.values() || []) canvas.width = canvas.height = 0;
@@ -222,6 +270,23 @@
         const isobars = (d.isobars || []).map(s => toPath(s.lines.map(l => l.pts), this));
         // 小型湖泊（矢量）：按层级分两组路径，形状为确定性的不规则湖岸
         this.paths = { cont, roads, borders, plates, isobars, rivers: {}, smallLakes: this.smallLakePaths(d.smallLakes) };
+        this.fullRoadView = { lines: d.roads, paths: roads, bridges: d.bridges, level: -1 };
+        this.roadViews = new Map();
+    };
+    MP.roadView = function () {
+        const zr = this.zoomRel(), layers = this.d.roadLayers;
+        if (zr >= 18 || !layers.length) return this.fullRoadView;
+        const count = layers.filter(layer => layer.zoom <= zr).length;
+        if (!this.roadViews.has(count)) {
+            const active = layers.slice(0, count), lines = {}, paths = {};
+            for (const grade of ['trunk', 'regional', 'local']) {
+                lines[grade] = active.flatMap(layer => layer[grade]);
+                paths[grade] = toPath(lines[grade], this);
+            }
+            this.roadViews.set(count, { lines, paths, bridges: active.flatMap(layer => layer.bridges),
+                level: count, cityRoads: active.at(-1)?.cityRoads });
+        }
+        return this.roadViews.get(count);
     };
     MP.smallLakePaths = function (smallLakes) {
         const sl = [this.newPath(), this.newPath()], SL = smallLakes || [];
@@ -252,7 +317,8 @@
     };
     // 河流：按原版制图分级（tier 0 世界 / 1 区域 / 2 地方 / 3 细部）与流量宽度分类分别成路径
     MP.riverPaths = function (season) {
-        const key = season == null ? 'ann' : 's' + season;
+        const withCanals = this.app.aux.works && !G.Timeline?.on;
+        const key = (season == null ? 'ann' : 's' + season) + (withCanals ? '-canals' : '');
         const draft = this.draftGeography(), cache = draft?.rivers || this.paths.rivers;
         if (cache[key])
             return cache[key];
@@ -262,8 +328,14 @@
         const np = () => this.newPath(), mk = () => ({ cls: [np(), np(), np(), np(), np()], dry: np() });
         const byTier = [mk(), mk(), mk(), mk()], all = mk();
         const clsOf = q => { const r = q / qth; return r < 3 ? 0 : r < 10 ? 1 : r < 40 ? 2 : r < 150 ? 3 : 4; };
+        // 运河与所接河流使用同一显示级别，缩小时也能看清两个入河口。
+        const connected = new Set();
+        if (withCanals) for (const work of data.works || []) {
+            if (work.proto !== 'work-grand-canal') continue;
+            for (const seg of work.segs) for (const end of seg.terminals) connected.add(end.river);
+        }
         for (let r = 0; r < offs.length - 1; r++) {
-            const T = byTier[tiers ? Math.min(3, tiers[r]) : 3];
+            const T = byTier[connected.has(r) ? 0 : tiers ? Math.min(3, tiers[r]) : 3];
             let prevC = -1, prevDry = false, prevMetres = 0;
             for (let k = offs[r]; k < offs[r + 1]; k++) {
                 const x = pts[k * 7], y = pts[k * 7 + 1], qa = pts[k * 7 + 2], q = season == null ? qa : pts[k * 7 + 3 + season];
@@ -347,7 +419,7 @@
             c.setTransform(1, 0, 0, 1, 0, 0);
             c.filter = 'none';
             c.globalAlpha = 1;
-            c.fillStyle = VS.bg;
+            c.fillStyle = this.app.topic() === 'magic' ? '#101523' : VS.bg;
             c.fillRect(0, 0, w, h);
             c.drawImage(snap, Math.round(dx * dpr), 0);
         }
@@ -360,12 +432,13 @@
     MP.fitScale = function () { if (!this.d)
         return 1; const f = Math.min(this.vw / this.W, this.vh / this.H); return this.vw < this.vh ? Math.max(f, this.vh / this.H * 0.62) : f; };
     MP.fit = function () { if (!this.d)
-        return; const s = this.fitScale(); this.view.s = s; this.view.x = (this.vw - this.W * s) / 2; this.view.y = (this.vh - this.H * s) / 2; };
+        return; this.stopMotion(); this.detail.release(); const s = this.fitScale(); this.view.s = s; this.view.x = (this.vw - this.W * s) / 2; this.view.y = (this.vh - this.H * s) / 2; };
     MP.minScale = function () { return this.fitScale() * 0.85; };
     MP.maxScale = function () { return this.fitScale() * 48; };
     MP.clamp = function () {
         if (!this.d)
             return;
+        this.detail.constrain();
         const v = this.view, mh = this.H * v.s;
         if (mh <= this.vh)
             v.y = (this.vh - mh) / 2;
@@ -376,7 +449,7 @@
     MP.toGrid = function (sx, sy) { return [(sx - this.view.x) / this.view.s, (sy - this.view.y) / this.view.s]; };
     MP.toScreen = function (gx, gy) { return [this.view.x + gx * this.view.s, this.view.y + gy * this.view.s]; };
     MP.setScaleAt = function (ns, sx, sy) {
-        ns = Math.min(this.maxScale(), Math.max(this.minScale(), ns));
+        ns = this.detail.scale(ns, sx, sy);
         const [gx, gy] = this.toGrid(sx, sy);
         const v = this.view;
         v.s = ns;
@@ -388,12 +461,14 @@
     // 动画缩放（三次缓出 280ms，与原版一致）
     MP.zoomAt = function (sx, sy, f, duration = 280) {
         this.stopMotion();
-        const s0 = this.view.s, s1 = Math.min(this.maxScale(), Math.max(this.minScale(), s0 * f));
+        const s0 = this.view.s, s1 = this.detail.scale(s0 * f, sx, sy);
         if (s1 === s0)
             return;
-        const [gx, gy] = this.toGrid(sx, sy), lg = Math.log(s1 / s0), t0 = performance.now();
+        const lg = Math.log(s1 / s0), t0 = performance.now(), entry = this.detail.entry;
         const step = (now) => {
-            const p = duration > 0 ? Math.min(1, (now - t0) / duration) : 1, e = 1 - Math.pow(1 - p, 3), s = p === 1 ? s1 : s0 * Math.exp(lg * e);
+            if (entry && entry !== this.detail.entry) { this.stopMotion(); return; }
+            const p = duration > 0 ? Math.min(1, Math.max(0, now - t0) / duration) : 1, e = 1 - Math.pow(1 - p, 3), s = p === 1 ? s1 : s0 * Math.exp(lg * e);
+            const [gx, gy] = this.toGrid(sx, sy);
             this.view.s = s;
             this.view.x = sx - gx * s;
             this.view.y = sy - gy * s;
@@ -403,15 +478,21 @@
                 this.motion = requestAnimationFrame(step);
             else {
                 this.motion = 0;
+                this.wheelGoal = null;
                 this.scheduleFrame();
             }
         };
         this.motion = requestAnimationFrame(step);
+        return s1;
     };
-    MP.stopMotion = function () { if (this.motion)
-        cancelAnimationFrame(this.motion); this.motion = 0; };
+    MP.stopMotion = function () {
+        if (this.motion) cancelAnimationFrame(this.motion);
+        if (this.wheelFrame) cancelAnimationFrame(this.wheelFrame);
+        this.motion = this.wheelFrame = 0;
+        this.wheelGoal = null;
+    };
     // 可见区域的中心：右侧纸页、底部时间轴、左侧抽屉盖住的部分不算（每帧重算——纸页常在镜头起飞后才展开）
-    const OCCLUDERS = '.tl-city,.tl-focus,.person-panel,#cityCard,#townBox,#timeline,#tlDrawer,#layerPanel,#infoPanel,#savedPanel,#stylePanel,#tipPanel,.mil-panel';
+    const OCCLUDERS = '.tl-city,.tl-focus,.person-panel,#cityCard,#townBox,#timeline,#tlDrawer,#layerPanel,#infoPanel,#savedPanel,#stylePanel,#tipPanel,.mil-panel,#tlLegend:not(.min):has(.tl-pacts)';
     MP.focusCenter = function () {
         const cr = this.cv.getBoundingClientRect(), vw = this.vw, vh = this.vh;
         let l = 0, t = 0, r = vw, b = vh;
@@ -424,7 +505,11 @@
             const L = q.left - cr.left, T = q.top - cr.top, R = q.right - cr.left, B = q.bottom - cr.top;
             if (R < 0 || L > vw || B < 0 || T > vh)
                 continue;
-            if (L > vw * 0.45 && q.height > vh * 0.25)
+            if (el.id === 'tlLegend' && R < vw * .42)
+                l = Math.max(l, R + 12);
+            else if (el.id === 'tlFocus' && q.width > vw * .8 && B < vh * .45)
+                t = Math.max(t, B + 8);
+            else if (L > vw * 0.45 && q.height > vh * 0.25)
                 r = Math.min(r, L - 12);
             else if (T > vh * 0.5 && q.width > vw * 0.35)
                 b = Math.min(b, T - 12);
@@ -442,7 +527,9 @@
         return [(l + r) / 2, (t + b) / 2];
     };
     // 镜头飞向某点：目标点在屏幕上沿直线滑向可见区域中心，同时按指数缩放——全程不会甩出画面、也不会先偏后回
-    MP.flyTo = function (gx, gy, rel) {
+    MP.flyTo = function (gx, gy, rel, onArrival) {
+        this.detail.exit();
+        this.app.onHover?.(null);
         this.stopMotion();
         if (!Number.isFinite(gx) || !Number.isFinite(gy) || !this.d)
             return;
@@ -455,8 +542,8 @@
             tx += this.W;
         const px0 = v.x + tx * s0, py0 = v.y + gy * s0, t0 = performance.now(), dur = 720;
         const step = (now) => {
-            const t = Math.min(1, (now - t0) / dur), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
-            const [fx, fy] = this.focusCenter(), s = s0 * Math.pow(s1 / s0, e), sx = px0 + (fx - px0) * e, sy = py0 + (fy - py0) * e;
+            const t = Math.min(1, Math.max(0, now - t0) / dur), e = t < 0.5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2;
+            const [fx, fy] = this.focusCenter(), s = t === 1 ? s1 : s0 * Math.pow(s1 / s0, e), sx = px0 + (fx - px0) * e, sy = py0 + (fy - py0) * e;
             v.s = s;
             v.x = sx - tx * s;
             v.y = sy - gy * s;
@@ -467,6 +554,7 @@
             else {
                 this.motion = 0;
                 this.scheduleFrame();
+                onArrival?.();
             }
         };
         this.motion = requestAnimationFrame(step);
@@ -475,7 +563,7 @@
     MP.rasterTopic = function () {
         return G.Studio?.territoryDraft ? 'terrain' : this.app.topic();
     };
-    MP.rasterKey = function () { const a = this.app, x = a.aux; return JSON.stringify([this.gen || 0, this.rasterTopic(), a.tab === 'season' && (this.rasterTopic() !== 'scurrent' || x.snow) ? a.season : 0, x.elev, x.depth, x.lakes, x.snow, x.frost, x.landform, x.coast, x.nominal, G.Render.analyticalTopics.has(this.rasterTopic()) ? 'thematic' : x.style, !!x.gray, !!this.surfaceEnabled, G.Studio?.terrainPreview?.key, a.topic() === 'compo' ? [x.hum, x.humA, !!a.djRoot] : 0]); };
+    MP.rasterKey = function () { const a = this.app, x = a.aux; return JSON.stringify([this.gen || 0, this.rasterTopic(), a.topic() === 'magic' ? [a.magic?.mode, a.season] : 0, a.tab === 'season' && (this.rasterTopic() !== 'scurrent' || x.snow) ? a.season : 0, a.data?.magic && x.naturals, x.elev, x.depth, x.lakes, x.snow, x.frost, x.landform, x.coast, x.nominal, G.Render.analyticalTopics.has(this.rasterTopic()) ? 'thematic' : x.style, !!x.gray, !!this.surfaceEnabled, G.Studio?.terrainPreview?.key, a.topic() === 'compo' ? [x.hum, x.humA, !!a.djRoot] : 0]); };
     MP.setSurfaceMaskEnabled = function (enabled, refresh = true) {
         enabled = !!enabled;
         if (this.surfaceEnabled === enabled)
@@ -499,20 +587,17 @@
             this.draw();
         }
     };
-    // Fit the global sheet to the screen. At regional scales spend the same pixels on the visible ground.
+    // 概览始终覆盖整张星球。局部细节交给当前视口的瓦片处理。
     MP.overviewLayout = function () {
-        const phone = compactRaster(this.vw), cap = phone ? 1536 : 3072;
-        const native = this.view.s * this.dpr, worldPixels = this.W * native;
-        const base = Math.min(cap, Math.max(512, Math.ceil(this.W * this.fitScale() * this.dpr / 64) * 64));
-        if (worldPixels <= Math.min(cap, base * 1.2)) {
-            const w = Math.min(cap, Math.max(384, Math.ceil(worldPixels / 32) * 32));
-            return { base: Math.max(base, w), first: { w, h: w / 2, x0: 0, y0: 0, s: this.W / w } };
-        }
-        const v = this.view, x0 = -v.x / v.s, y0 = Math.max(0, -v.y / v.s);
-        const worldW = Math.min(this.W, this.vw / v.s), worldH = Math.max(1, Math.min(this.H, (this.vh - v.y) / v.s) - y0);
-        const density = Math.min(native, Math.sqrt((phone ? 1600000 : 3800000) / (worldW * worldH)));
-        return { base, first: { w: Math.ceil(worldW * density), h: Math.ceil(worldH * density),
-            x0, y0, s: 1 / density, clipped: true } };
+        const phone=compactRaster(this.vw);
+        const base=Math.min(phone?1536:3072,Math.max(512,Math.ceil(this.W*this.fitScale()*this.dpr/64)*64));
+        const w=Math.min(base,phone?512:this.rasterTopic()==='magic'?960:768);
+        return {base,first:{w,h:w/2,x0:0,y0:0,s:this.W/w}};
+    };
+    MP.backdrop = function () {
+        if (this.texDataKey===this.texKey || this.surfaceEnabled || G.Studio?.isOpen)
+            return this.tex;
+        return this.overviewPreviews?.get(this.texKey);
     };
     MP.retainPreview = function (key, image) {
         const cache = this.overviewPreviews, budget = (compactRaster(this.vw) ? 12 : 40) * 1024 * 1024;
@@ -545,7 +630,7 @@
             if (this.textureRequest)
                 this.app.cancelRender(this.textureRequest);
             this.textureRequest = null;
-            const reuse = !this.surfaceEnabled && !G.Studio?.isOpen && !G.Studio?.terrainPreview && !this.app.aux.gray;
+            const reuse = !this.surfaceEnabled && !G.Studio?.isOpen && !G.Studio?.terrainPreview;
             if (!reuse && this.previousOverview) {
               this.previousOverview.img.close?.();
               this.previousOverview = null;
@@ -553,13 +638,7 @@
             const layout = this.overviewLayout(), first = layout.first;
             this.fullOverviewWidth = reuse ? layout.base : 2048;
             const previews = this.overviewPreviews;
-            let cached = reuse && previews.get(key);
-            if (cached && (cached.region.s > first.s * 1.04 || (cached.region.clipped &&
-                (!first.clipped || Math.abs(cached.region.x0 - first.x0) > first.s || Math.abs(cached.region.y0 - first.y0) > first.s
-                    || cached.width < first.w || cached.height < first.h)))) {
-                previews.delete(key);
-                cached = null;
-            }
+            const cached = reuse && previews.get(key);
             const install = img => {
               if (this.tex && this.tex !== img) {
                 if (reuse && this.overviewReusable) {
@@ -582,13 +661,13 @@
               const img = this.previousOverview.img;
               this.previousOverview = null;
               install(img);
-              if ((first.clipped ? cached : img.width >= layout.base * .96)) {
+              if (img.width >= layout.base * .96) {
                   this.updateTiles();
                   return;
               }
             }
             // A rapid A → B → A switch can return before B's overview arrives.
-            if (reuse && this.tex && this.texDataKey === key && (first.clipped ? cached : this.tex.width >= layout.base * .96)) {
+            if (reuse && this.tex && this.texDataKey === key && this.tex.width >= layout.base * .96) {
               this.draw();
               this.updateTiles();
               return;
@@ -598,7 +677,7 @@
                 previews.set(key, cached);
                 this.draw();
             }
-            this.waitingOverview = reuse && !cached;
+            this.waitingOverview = reuse && !cached && this.texDataKey !== key;
             const width = this.fullOverviewWidth;
             const opts = { w: width, h: width / 2, pad: 1, surfaceMask: this.surfaceEnabled, terrainKey: G.Studio?.terrainPreview?.key,
                 x0: 0, y0: 0, s: this.W / width, topic: this.rasterTopic(), season: this.app.season, aux: this.app.auxObj() };
@@ -610,7 +689,6 @@
                 canvas.height = frame.h;
                 canvas.getContext('2d').putImageData(new ImageData(frame.buf, frame.w, frame.h), 0, 0);
                 if (frame.preview) {
-                    canvas.region = first;
                     this.retainPreview(key, canvas);
                     this.waitingOverview = false;
                     this.draw();
@@ -621,9 +699,8 @@
             };
             if (reuse) {
                 opts.overview = true;
-                opts.firstFrame = cached ? null : first;
+                opts.firstFrame = this.waitingOverview ? first : null;
                 opts.terrainBudget = (compactRaster(this.vw) ? 18 : 40) * 1024 * 1024;
-                opts.firstOnly = this.texDataKey === key && this.tex?.width === width;
             }
             const request = this.app.render(opts, reuse ? receive : undefined);
             this.textureRequest = request.renderId;
@@ -658,7 +735,8 @@
         const need = this.view.s * this.dpr * this.W / 2048;
         if (this.view.s * this.dpr * this.W <= (this.fullOverviewWidth || 2048) * 1.05)
             return 0;
-        return Math.max(1, Math.min(7, Math.ceil(Math.log2(need) - 0.05)));
+        // 允许已有精度在临界处最多放大约 15%，避免为极小的倍率差多请求四倍像素。
+        return Math.max(1, Math.min(this.detail.active ? 10 : 7, Math.ceil(Math.log2(need) - .2)));
     };
     MP.tileGeom = function (z) { const g = (this.W / 2048) / Math.pow(2, z); return { g, span: TILE * g, nx: Math.ceil(this.W / (TILE * g)), ny: Math.ceil(this.H / (TILE * g)) }; };
     MP.visibleTiles = function (z) {
@@ -682,7 +760,7 @@
         this.inflight.clear();
     };
     MP.updateTiles = function () {
-        if (!this.d || !this.texKey || this.waitingOverview)
+        if (this.detail.opaque || G.DeepMap?.opaque || !this.d || !this.texKey || this.waitingOverview)
             return;
         this.tiles ||= new Map();
         this.inflight ||= new Map();
@@ -699,13 +777,14 @@
         this.pump();
     };
     MP.pump = function () {
-        while (this.inflight.size < 3 && this.queue.length) {
+        while (this.inflight.size < (G.AtlasViewport.android ? 2 : 3) && this.queue.length) {
             const t = this.queue.shift(), key = this.tileKey(t.z, t.txm, t.ty);
             if (this.tiles.has(key) || this.inflight.has(key))
                 continue;
             const { g, span, nx } = this.tileGeom(t.z);
             const canvas = () => { const cv = document.createElement('canvas'); cv.width = cv.height = TILE; return cv; };
-            const nativeBands = this.rasterTopic() === 'soil' && !this.surfaceEnabled;
+            // 已有全局底图，屏幕瓦片只需渲染一次精细像素。
+            const nativeBands = !this.surfaceEnabled && !!this.backdrop();
             const tile = { img: canvas(), mask: this.surfaceEnabled ? canvas() : null, t: null, nativeBands, rows: 0 };
             const color = tile.img.getContext('2d'), mask = tile.mask?.getContext('2d');
             const onPixels = m => {
@@ -717,8 +796,13 @@
                 tile.t ??= performance.now();
                 const v = this.view, width = span * v.s, first = Math.floor(-v.x / width);
                 const tx = first + ((t.txm - first) % nx + nx) % nx;
-                if (tx * width + v.x <= this.vw && (t.ty + 1) * width + v.y >= 0 && t.ty * width + v.y <= this.vh)
-                    this.draw();
+                if (tx * width + v.x <= this.vw && (t.ty + 1) * width + v.y >= 0 && t.ty * width + v.y <= this.vh) {
+                    if (!nativeBands) this.draw();
+                    else if (tile.rows === TILE && !this.tilePaint) {
+                        // 合并同一批精绘回执，不逐条带重复绘制路网、标注和历史边界。
+                        this.tilePaint=setTimeout(()=>{this.tilePaint=0;this.draw();},60);
+                    }
+                }
             };
             const job = this.app.render({ w: TILE, h: TILE, pad: 1, surfaceMask: this.surfaceEnabled,
                 terrainKey: G.Studio?.terrainPreview?.key, x0: t.txm * span, y0: t.ty * span, s: g,
@@ -730,7 +814,9 @@
                     return;
                 this.inflight.delete(key);
                 this.tiles.set(key, tile);
-                const tileLimit = compactRaster(this.vw) ? (this.surfaceEnabled ? 40 : 80) : 260;
+                const tileLimit = compactRaster(this.vw)
+                    ? (G.AtlasViewport.android ? (this.surfaceEnabled ? 32 : 56) : (this.surfaceEnabled ? 40 : 80))
+                    : 260;
                 if (this.tiles.size > tileLimit)
                     this.tiles.delete(this.tiles.keys().next().value);
                 this.pump();
@@ -746,7 +832,7 @@
         }
     };
     MP.drawTiles = function (c, ks, surface = false) {
-        const z = this.wantZ;
+        const z = Math.min(this.wantZ, this.tileZoom());
         if (!z || !this.tiles)
             return;
         const v = this.view, s = v.s, dpr = this.dpr, now = performance.now();
@@ -806,9 +892,23 @@
     // Ordinary changes invalidate the static frame. Moving people and event rings
     // reuse it at the exact same viewport size and device pixel ratio.
     MP.draw = function () { this.baseRevision = (this.baseRevision || 0) + 1; this.drawDynamic(); };
-    MP.drawDynamic = function () { if (!this.raf)
-        this.raf = requestAnimationFrame(() => { this.raf = 0; const before = this.surfaceRevision; this.render(); if (this.surfaceRevision !== before)
-            G.Studio?.onMapDraw?.(); }); };
+    MP.drawDynamic = function () {
+        if (this.raf) return;
+        this.raf = requestAnimationFrame(() => {
+            this.raf = 0;
+            const before = this.surfaceRevision;
+            // 透视、对照继续显示地表，完全覆盖时省去整屏渲染与地表瓦片请求。
+            this.detail.update();
+            if (!G.DeepMap?.opaque) {
+                if (this.detail.opaque) this.app.onViewChange?.();
+                else this.render();
+                this.detail.paint();
+            }
+            G.DeepMap?.draw();
+            if (G.DeepMap?.opaque) this.app.onViewChange?.();
+            if (this.surfaceRevision !== before) G.Studio?.onMapDraw?.();
+        });
+    };
     MP.frameKey = function () { const v = this.view; return [this.baseRevision || 0, this.cv.width, this.cv.height, this.dpr, v.x, v.y, v.s].join(':'); };
     MP.saveFrame = function (styled, key) {
         const copy = (name, source) => { const cv = this[name] || (this[name] = document.createElement('canvas')); if (cv.width !== this.cv.width || cv.height !== this.cv.height) {
@@ -845,7 +945,7 @@
         }
         if (!G.Render.analyticalTopics.has(this.app.topic())) this.drawDecor(main, this.app.aux.style || 'default');
     };
-    MP.copies = function () { const v = this.view, W = this.W * v.s, out = []; if (!(W > 0) || !isFinite(v.x))
+    MP.copies = function () { const v = this.view, W = this.W * v.s, out = []; if (!(W >= this.W * this.minScale() * .99) || !isFinite(v.x))
         return [0]; const k0 = Math.floor(-v.x / W), k1 = Math.floor((this.vw - v.x) / W); for (let k = k0; k <= k1; k++)
         out.push(k); return out; };
     // The editor composites against the exact map texture and tile coast/lake alpha.
@@ -897,7 +997,56 @@
         const VS = G.Render.analyticalTopics.has(this.app.topic()) ? VSTYLE.default : VSTYLE[this.app.aux.style] || VSTYLE.default;
         FONT = VS.font || SERIF;
         // Keep the last complete screen until the selected topic has its own pixels.
-        if (this.waitingOverview && (this.tex || this.overviewPreviews?.size)) return;
+        if (this.waitingOverview) return;
+        // 镜头运动时只采一次静止画面。每帧按原坐标投影，避免逐帧重采样积累模糊。
+        const old = this.stillView, appTopic = this.app.topic();
+        const allowPreview = !this.detail.regionFade && !G.Studio?.isOpen && !this.surfaceEnabled && !this.app.aux.gray &&
+            !G.DeepMap?.layer && (!this.app.tool || this.app.tool==='info') && !G.Timeline?.on &&
+            (G.AtlasViewport.android || appTopic === 'magic' || appTopic === 'terrain' || appTopic === 'compo');
+        if (allowPreview && old && old.key === this.texKey && old.d === this.d &&
+            old.w === this.cv.width && old.h === this.cv.height && old.dpr===dpr &&
+            (old.x!==v.x || old.y!==v.y || old.s!==v.s)) {
+            const zoom=v.s/old.s, period=this.W*v.s;
+            let dx=v.x-old.x*zoom;
+            dx-=Math.round((dx+this.vw*(zoom-1)/2)/period)*period;
+            const dy=v.y-old.y*zoom;
+            if (zoom>.58 && zoom<2.55 && dx<this.vw*.78 && dy<this.vh*.78 &&
+                dx+this.vw*zoom>this.vw*.22 && dy+this.vh*zoom>this.vh*.22) {
+                const cv=this.panImage ||= document.createElement('canvas');
+                if (!old.captured) {
+                    if (G.AtlasViewport.android) this.cancelTiles();
+                    cv.width=old.w; cv.height=old.h;
+                    cv.getContext('2d').drawImage(this.cv,0,0);
+                    old.captured=true;
+                }
+                c.save();
+                c.setTransform(dpr,0,0,dpr,0,0);
+                c.imageSmoothingQuality='low';
+                c.fillStyle=appTopic==='magic'?'#101523':VS.bg;
+                c.fillRect(0,0,this.vw,this.vh);
+                const base=this.backdrop();
+                if(base)
+                    for(const k of this.copies()) c.drawImage(base,v.x+k*period,v.y,period,this.H*v.s);
+                // 原视图上下缘可能包含投影外的背景，不能盖住新露出的底图。
+                c.beginPath();
+                c.rect(0,v.y,this.vw,this.H*v.s);
+                c.clip();
+                c.drawImage(cv,dx,dy,this.vw*zoom,this.vh*zoom);
+                c.restore();
+                this.motionFrame=true;
+                this.app.onViewChange?.();
+                clearTimeout(this.tileTimer);
+                clearTimeout(this.settleTimer);
+                this.settleTimer=setTimeout(()=>{
+                    this.stillView=null;
+                    this.lastViewKey=undefined;
+                    this.draw();
+                    this.updateTiles();
+                },110);
+                return;
+            }
+        }
+        this.stillView=null;
         const frameKey = this.frameKey();
         if (this.d && this.baseKey === frameKey) {
             this.presentFrame(this.copies(), VS, true);
@@ -905,7 +1054,7 @@
         }
         c.setTransform(1, 0, 0, 1, 0, 0);
         c.filter = 'none';
-        c.fillStyle = VS.bg;
+        c.fillStyle = this.app.topic() === 'magic' ? '#101523' : VS.bg;
         c.fillRect(0, 0, this.cv.width, this.cv.height);
         if (!this.d)
             return;
@@ -924,21 +1073,12 @@
             this.motionFrame = false;
         c.imageSmoothingEnabled = true;
         c.imageSmoothingQuality = moving ? 'low' : 'high';
-        const editing = this.surfaceEnabled || G.Studio?.isOpen || this.app.aux.gray;
-        const first = this.overviewPreviews?.get(this.texKey);
-        const overview = this.texDataKey === this.texKey || editing ? this.tex : first?.region.clipped ? null : first;
+        const overview = this.backdrop();
         if (overview)
             for (const k of ks) {
                 c.setTransform(dpr, 0, 0, dpr, 0, 0);
                 c.drawImage(overview, v.x + k * W * s, v.y, W * s, H * s);
             }
-        if (!editing && first?.region.clipped && (this.texDataKey !== this.texKey || W * s * dpr > this.tex.width * 1.05)) {
-            const { x0, y0, s: step } = first.region, span = first.width * step;
-            const start = Math.ceil((-v.x / s - x0 - span) / W), end = Math.floor(((this.vw - v.x) / s - x0) / W);
-            c.setTransform(dpr, 0, 0, dpr, 0, 0);
-            for (let k = start; k <= end; k++)
-                c.drawImage(first, v.x + (x0 + k * W) * s, v.y + y0 * s, span * s, first.height * step * s);
-        }
         this.drawTiles(c, ks);
         if (this.surfaceEnabled)
             this.renderSurfaceMask(ks, moving);
@@ -970,7 +1110,8 @@
         } };
         c.lineJoin = 'round';
         c.lineCap = 'round';
-        const POL = !!VS.political; // 政区图：不画陆地等高线，始终显示国界与经纬网
+        const historical = !!G.Timeline?.on;
+        const POL = !!VS.political && !historical; // 政区图：不画陆地等高线，始终显示国界与经纬网
         const draftGeo = this.draftGeography(), smallLakes = draftGeo?.smallLakes || this.paths.smallLakes;
         if (aux.coast && !POL && topic !== 'compo' && !G.Render.analyticalTopics.has(topic))
             each(() => {
@@ -995,6 +1136,27 @@
             }); // 先描边后填色：相邻小湖融为一体，不出现内部轮廓
         if (compo && G.CompoMap)
             G.CompoMap.draw(this, c, app); // 山、林、草、沙符号：在河流与交通之下
+        // 1.6.6 重大工程融合绘制辅助：按原版地图图层顺序分 4 层自然嵌入（运河→河流后、长城→界线后、驰道/铁路→路网后、点标→符号层）
+        const isPoiTopic = tab === 'human' && (topic === 'poi' || topic === 'heritage');
+        const pf = app.poiFilter || { wonders: 1, works: 1, naturals: 1, heritage: 1, status: 'all' };
+        const showWorksLayer = !terrainDraft && !(G.Timeline && G.Timeline.on) && tab !== 'plates' && d.works && d.works.length && (isPoiTopic ? pf.works !== 0 : !!aux.works);
+        const riverCol = compo ? '#4d7590' : ((VSTYLE[aux.style] || VSTYLE.default).river || '#4b8fc6');
+        const workView = showWorksLayer && G.PoiRender ? { W, vx: v.x, vy: v.y, s, vw: this.vw, vh: this.vh, lv, zr, copies: lineCopies } : null;
+        const workBaseOpts = workView ? {
+            detailed: isPoiTopic,
+            catFilter: isPoiTopic ? (app.workCat || null) : null,
+            onlyAlive: isPoiTopic && pf.status === 'alive',
+            compo,
+            riverColor: riverCol
+        } : null;
+        const workCache = workView ? { workHits: [], workPoints: [] } : null;
+        const drawWorkLayer = (layers) => {
+            if (!workView) return;
+            c.setTransform(dpr, 0, 0, dpr, 0, 0);
+            const res = G.PoiRender.drawWorks(c, workView, d.works, { ...workBaseOpts, layers });
+            if (res.workHits.length) workCache.workHits.push(...res.workHits);
+            if (res.workPoints.length) workCache.workPoints.push(...res.workPoints);
+        };
         // 河流
         const seasonal = tab === 'season' && app.sx.srivers;
         if ((aux.rivers || seasonal) && !G.Studio?.replacesMapRivers) {
@@ -1005,7 +1167,7 @@
                 for (let t = tierMax; t >= 0; t--) {
                     const T = rp.byTier[t], fade = t < tierMax ? 1 : lv === 0 ? 1 : 0.8;
                     const RC = compo ? '#4d7590' : (VSTYLE[this.app.aux.style] || VSTYLE.default).river;
-                    c.strokeStyle = RC ? (fade < 1 ? RC + 'd9' : RC) : fade < 1 ? 'rgba(75,143,198,.85)' : '#4b8fc6';
+                    c.strokeStyle = historical ? (fade < 1 ? 'rgba(78,129,154,.53)' : 'rgba(69,122,152,.73)') : RC ? (fade < 1 ? RC + 'd9' : RC) : fade < 1 ? 'rgba(75,143,198,.85)' : '#4b8fc6';
                     if (compo) {
                         c.save();
                         c.translate(0.8 * px, 0.9 * px);
@@ -1018,7 +1180,7 @@
                         c.strokeStyle = fade < 1 ? 'rgba(77,117,144,.85)' : '#4d7590';
                     } // 压印高光
                     for (let i = 0; i < 5; i++) {
-                        c.lineWidth = Math.max(lv === 0 ? 0.9 : 0.5, widths[i] * wf * (lv === 0 ? 1.3 : 1) * (compo ? 0.7 : 1)) * px;
+                        c.lineWidth = Math.max(lv === 0 ? 0.9 : 0.5, widths[i] * wf * (lv === 0 ? 1.3 : 1) * (historical ? .76 : compo ? .7 : 1)) * px;
                         c.stroke(V(T.cls[i]));
                     }
                     if (seasonal) {
@@ -1033,16 +1195,14 @@
                 this.strokeMeasuredRivers(c, rp, s, 1, V);
             });
         }
+        // 运河紧随原版河流层绘制，色宽同源、自然位于边界与桥梁之下
+        drawWorkLayer(['canal']);
         // 边界（矢量）：省界 < 名义宣称 < 部族边疆 < 国界
-        const human = tab === 'human' || !!ovT, bTopic = ovT || topic, polTopic = human && POLITICAL_TOPIC[bTopic], showStates = aux.borders || polTopic || (human && bTopic === 'system') || POL;
+        const human = tab === 'human' || !!ovT, bTopic = ovT || topic, polTopic = human && POLITICAL_TOPIC[bTopic], showStates = !historical && (aux.borders || polTopic || (human && bTopic === 'system') || POL);
         if (tab !== 'plates' && tab !== 'season' && !terrainDraft && !G.Studio?.politicalDraft)
             each(() => {
                 if (polTopic && (bTopic === 'province' || (lv >= 2 && !compo))) {
-                    c.setLineDash([3 * px, 2.5 * px]);
-                    c.strokeStyle = 'rgba(70,60,55,.42)';
-                    c.lineWidth = 0.8 * px;
-                    c.stroke(V(this.paths.borders.province));
-                    c.setLineDash([]);
+                    this.strokeProvinces(c, px, V(this.paths.borders.province));
                 }
                 if (human && bTopic === 'dejure') { // 法理疆域：头衔之间是深色实线，法理与无法理之地之间是细虚线
                     const DB = this.app.djRoot && this.paths.borders.dejureRoot ? this.paths.borders.dejureRoot : this.paths.borders.dejure;
@@ -1073,17 +1233,7 @@
                     c.setLineDash([]);
                 }
                 if (showStates && POL) { // 政区图：细而清晰的深灰国界，部族边疆用细虚线
-                    c.strokeStyle = 'rgba(255,255,255,.5)';
-                    c.lineWidth = 2 * px;
-                    c.stroke(V(this.paths.borders.country));
-                    c.strokeStyle = 'rgba(78,78,92,.85)';
-                    c.lineWidth = 0.9 * px;
-                    c.stroke(V(this.paths.borders.country));
-                    c.setLineDash([3 * px, 2.5 * px]);
-                    c.strokeStyle = 'rgba(96,96,110,.6)';
-                    c.lineWidth = 0.8 * px;
-                    c.stroke(V(this.paths.borders.frontier));
-                    c.setLineDash([]);
+                    this.strokeCountries(c, px, V(this.paths.borders.country), V(this.paths.borders.frontier));
                 }
                 else if (showStates && compo) { // 综合地图：棕墨细国界，外侧一道淡淡的纸色，像旧地图集上手描的界线
                     c.strokeStyle = 'rgba(240,232,212,.45)';
@@ -1114,6 +1264,8 @@
                     c.setLineDash([]);
                 }
             });
+        // 长城 / 烽燧 / 海防紧随界线层绘制，与疆界协调共生
+        drawWorkLayer(['defense']);
         // 交通（按分级显示）
         const showTransport = aux.roads && tab !== 'plates' && !terrainDraft && !G.Studio?.roadDraft;
         if (showTransport && compo && this.cv.width > 0 && this.cv.height > 0) { // 综合地图：道路先画在单独一层，再用正片叠底“吃”进纸里——墨色随底下的地形深浅变化，不浮在上面
@@ -1122,7 +1274,7 @@
                 L.width = this.cv.width;
                 L.height = this.cv.height;
             }
-            const lc = L.getContext('2d'), main = c, R = this.paths.roads, RH = (G.CompoMap && G.CompoMap.roadPaths(this)) || R, rw = Math.min(1.8, 0.9 + 0.25 * Math.log2(Math.max(1, zr)));
+            const lc = L.getContext('2d'), main = c, R = this.paths.roads, rw = Math.min(1.45, 0.85 + 0.17 * Math.log2(Math.max(1, zr)));
             lc.setTransform(1, 0, 0, 1, 0, 0);
             lc.clearRect(0, 0, L.width, L.height);
             c = lc;
@@ -1133,7 +1285,7 @@
                 st(R.seaTrunk, 'rgba(52,84,106,.82)', 1.25, [5, 3.5]);
                 if (R.seaMonsoon)
                     st(R.seaMonsoon, 'rgba(34,104,114,.82)', 1.15, [6, 2.5, 2, 2.5]);
-                st(routeVisible('regional', lv, 'sea') ? R.river : R.riverTrunk, 'rgba(46,78,104,.75)', 1.2, [4, 3]);
+                st(lv >= 1 ? R.river : R.riverTrunk, 'rgba(46,78,104,.75)', 1.2, [4, 3]);
                 // 驿道、官道、乡道用生成的手绘路面贴图，画在山林符号层里（见 compo-map.js）；这里只留航线与内河航道
             });
             c = main;
@@ -1146,8 +1298,13 @@
             this.drawSeaArrows(ks, lv, true);
         }
         if (showTransport && !compo) {
+            const light = VS === VSTYLE.modern;
+            const strokes = MapView.roadStrokes(zr, light);
+            const land = this.roadView().paths;
             each(() => {
                 const R = this.paths.roads;
+                c.save();
+                if (light) c.globalAlpha = .56;
                 // 海运航线：区域航线细虚线，干线航线（顺洋流/信风主航道）粗一些，季风航道以青碧点划线区分
                 c.setLineDash(lv ? [4 * px, 3.5 * px] : [2.5 * px, 3 * px]);
                 c.strokeStyle = lv ? 'rgba(47,100,152,.58)' : 'rgba(39,85,129,.51)';
@@ -1165,34 +1322,36 @@
                 }
                 c.setLineDash([]);
                 {
-                    const RV = routeVisible('regional', lv, 'sea') ? R.river : R.riverTrunk, k = lv >= 2 ? 1.25 : 1; // 内河航道：压在通航河道上的深蓝长虚线（比河流本身更深更粗，一眼可辨）
+                    const RV = lv >= 1 ? R.river : R.riverTrunk, k = lv >= 2 ? 1.15 : 1;
                     c.setLineDash([5 * px * k, 3.2 * px * k]);
-                    c.strokeStyle = 'rgba(16,62,112,.9)';
-                    c.lineWidth = 1.7 * px * k;
+                    c.strokeStyle = light ? '#3069c2' : 'rgba(16,62,112,.78)';
+                    c.lineWidth = 1.15 * px * k;
                     c.stroke(V(RV));
                     c.setLineDash([]);
                 }
-                const rw = Math.min(1.9, 0.85 + 0.28 * Math.log2(Math.max(1, zr)));
-                const road = (P, casing, core, cw, kw) => { c.strokeStyle = casing; c.lineWidth = cw * rw * px; c.stroke(V(P)); c.strokeStyle = core; c.lineWidth = kw * rw * px; c.stroke(V(P)); };
-                if (routeVisible('local', lv, 'road'))
-                    road(R.local, 'rgba(255,255,255,.55)', 'rgba(176,128,86,.85)', 1.8, 0.8);
-                if (routeVisible('regional', lv, 'road'))
-                    road(R.regional, 'rgba(255,255,255,.75)', '#d68845', 2.4, 1.25);
-                if (routeVisible('trunk', lv, 'road'))
-                    road(R.trunk, 'rgba(255,255,255,.85)', '#c2462f', 3.4, 1.9);
-                if (routeVisible('trunk', lv, 'rail')) {
-                    c.strokeStyle = '#3a3f46';
-                    c.lineWidth = 1.6 * px;
-                    c.stroke(V(R.rail));
-                    c.setLineDash([3 * px, 3 * px]);
-                    c.strokeStyle = '#fff';
-                    c.lineWidth = 0.8 * px;
-                    c.stroke(V(R.rail));
-                    c.setLineDash([]);
+                for (const { key, color, width, alpha } of strokes) {
+                    c.globalAlpha = alpha;
+                    c.strokeStyle = color;
+                    c.lineWidth = width * px;
+                    c.stroke(V(land[key]));
                 }
+                c.restore();
             });
             this.drawSeaArrows(ks, lv, false);
         }
+        // 手绘底图也使用真实铁路路径。路基与深色轨道间的浅色枕木独立于工程开关。
+        if (showTransport) each(() => {
+            const tracks = V(this.paths.roads.rail);
+            c.save();
+            c.lineCap = 'butt';
+            c.strokeStyle = '#f6eed7'; c.lineWidth = 4.4 * px; c.stroke(tracks);
+            c.strokeStyle = '#303941'; c.lineWidth = 3 * px; c.stroke(tracks);
+            c.setLineDash([4 * px, 4 * px]);
+            c.strokeStyle = '#fcf5e2'; c.lineWidth = 1.45 * px; c.stroke(tracks);
+            c.restore();
+        });
+        // 驰道 / 栈道 / 铁路干线紧随路网层、位于桥梁之前
+        drawWorkLayer(['transport']);
         if (showTransport && lv >= 1)
             this.drawBridges(ks, lv);
         if (tab === 'plates') {
@@ -1213,6 +1372,13 @@
                 MapView.drawPressureMarks(c, this, weather.isobars?.[app.season]?.ext, ks);
         }
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        if (d.magic && topic === 'magic' && !terrainDraft && !app.aux.gray) {
+            G.MagicMap.weather(c,d,this,app.magic,app.season,ks);
+            G.MagicMap.draw(c, d, v, this.vw, this.vh, lv, app.magic, app.season);
+        }
+        // 点状重大工程坐标标（大坝、河堤枢纽、渠首、梯田、大桥、隧道等）
+        drawWorkLayer(['point']);
+        this.workHitCache = workCache;
         if (aux.grid || POL)
             this.drawGraticule(zr, POL);
         if (aux.polar)
@@ -1220,9 +1386,7 @@
         if (aux.landform && tab !== 'plates')
             this.drawSymbols(ks, zr);
         app.drawTools && app.drawTools(c, this, ks);
-        this.drawLabels(ks, zr, lv);
-        if (app.drawHistoryTop)
-            app.drawHistoryTop(c, this, ks); // 历史时间线：摇篮与文明名称
+        if (!this.detail.active || !this.detail.regionFade) this.drawLabels(ks, zr, lv);
         this.ctx = mainCtx;
         // A moving camera invalidates its snapshot before it can ever be reused.
         // Build the full-resolution cache only once the same static view is drawn again.
@@ -1230,6 +1394,7 @@
             this.saveFrame(styled, frameKey);
         this.lastFrameKey = frameKey;
         this.presentFrame(ks, VS, false);
+        if(allowPreview) this.stillView={key:this.texKey,d:this.d,w:this.cv.width,h:this.cv.height,dpr,x:v.x,y:v.y,s:v.s};
         app.onViewChange && app.onViewChange();
         clearTimeout(this.tileTimer);
         this.tileTimer = setTimeout(() => this.updateTiles(), 90);
@@ -1248,7 +1413,7 @@
         const placed = [];
         for (let i = 0; i < arr.length; i += 5) {
             const gx = arr[i], gy = arr[i + 1], ang = arr[i + 2], kind = arr[i + 3], imp = arr[i + 4];
-            if (imp > 0 && !routeVisible('regional', lv, 'sea'))
+            if (imp > 0 && lv < 1)
                 continue;
             for (const k of ks) {
                 const sx = v.x + (gx + k * this.W) * s, sy = v.y + gy * s;
@@ -1303,7 +1468,7 @@
             c.lineCap = 'round';
             c.lineJoin = 'round';
             const zk = Math.min(1.5, 0.9 + 0.2 * Math.log2(Math.max(1, this.zoomRel())));
-            for (const [x, y, ang, imp, wcls, tier] of this.d.bridges) {
+            for (const [x, y, ang, imp, wcls, tier] of this.roadView().bridges) {
                 if (!bridgeVisible(imp, lv) || (tier !== undefined && tier > lv))
                     continue;
                 for (const k of ks) {
@@ -1317,10 +1482,10 @@
         }
         c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
         c.lineCap = 'butt';
-        for (const [x, y, ang, imp, wcls, tier] of this.d.bridges) {
+        for (const [x, y, ang, imp, wcls, tier] of this.roadView().bridges) {
             if (!bridgeVisible(imp, lv) || (tier !== undefined && tier > lv))
                 continue;
-            const len = 3.5 + (wcls || 0) * 0.9, wid = imp === 0 ? 2.6 : 2.1, ca = Math.cos(ang), sa = Math.sin(ang);
+            const len = 2.6 + (wcls || 0) * 0.86, wid = [1.42, 1.16, .96][imp], ca = Math.cos(ang), sa = Math.sin(ang);
             for (const k of ks) {
                 const sx = v.x + (x + k * this.W) * s, sy = v.y + y * s;
                 if (sx < -8 || sy < -8 || sx > this.vw + 8 || sy > this.vh + 8)
@@ -1328,11 +1493,11 @@
                 c.beginPath();
                 c.moveTo(sx - ca * len, sy - sa * len);
                 c.lineTo(sx + ca * len, sy + sa * len);
-                c.lineWidth = wid * 2 + 1.6;
-                c.strokeStyle = 'rgba(255,255,255,.9)';
+                c.lineWidth = wid * 2 + .6;
+                c.strokeStyle = '#fff5d9';
                 c.stroke();
-                c.lineWidth = 1;
-                c.strokeStyle = '#4a3a2e';
+                c.lineWidth = .72;
+                c.strokeStyle = '#985638';
                 for (const sd of [-1, 1]) {
                     const ox = -sa * wid * sd, oy = ca * wid * sd;
                     c.beginPath();
@@ -1647,12 +1812,12 @@
             c.moveTo(0, y);
             c.lineTo(this.vw, y);
             c.stroke();
-            c.fillStyle = 'rgba(60,80,100,.75)';
+            c.fillStyle = this.app.topic() === 'magic' ? '#d5e4fcaa' : 'rgba(60,80,100,.75)';
             c.fillText(`${deg} ${name}`, 8, y - 2);
         }
         c.setLineDash([]);
         c.textAlign = 'center';
-        c.fillStyle = 'rgba(60,80,100,.75)';
+        c.fillStyle = this.app.topic() === 'magic' ? '#d5e4fcaa' : 'rgba(60,80,100,.75)';
         const ty = v.y + 3, by = v.y + H * s - 3;
         if (ty > -10) {
             c.textBaseline = 'top';
@@ -1716,9 +1881,9 @@
             return true;
         };
         const onScreen = (sx, sy, m = 40) => sx > -m && sy > -m && sx < this.vw + m && sy < this.vh + m;
-        const each = (gx, gy, fn) => { for (const k of ks) {
+        const each = (gx, gy, fn, margin=40) => { for (const k of ks) {
             const sx = v.x + (gx + k * this.W) * s, sy = v.y + gy * s;
-            if (onScreen(sx, sy))
+            if (onScreen(sx, sy, margin))
                 fn(sx, sy);
         } };
         const pointInView = (gx, gy) => {
@@ -1756,10 +1921,60 @@
         this.cityDots = [];
         this.fortDots = [];
         this.heritageDots = [];
+        this.holySites = new Map();
+        this.wonderDots = [];
+        this.naturalDots = [];
+        // 构建城内奇观快速索引（按 d 引用缓存，零开销）
+        if (!this._cwCache || this._cwCache.wonders !== d.wonders) {
+            const byCity = new Map();
+            for (const w of (d.wonders || [])) {
+                if (w.city >= 0) {
+                    let rec = byCity.get(w.city);
+                    if (!rec) { rec = { cityWonder: null, list: [] }; byCity.set(w.city, rec); }
+                    if (w.base === 'city') rec.cityWonder = w;
+                    rec.list.push(w);
+                }
+            }
+            this._cwCache = { wonders: d.wonders, byCity };
+        }
         const N_ = (id, def) => app.nameOf ? app.nameOf(id, def) : def;
         const ovT = topic === 'compo' && aux.humA > 0.04 ? aux.hum : null, zt = ovT || topic; // 综合地图叠人文图时，注记按所叠的人文图写
         const terrainDraft = G.Studio?.terrainDraft, human = tab === 'human' || !!ovT, polTopic = human && POLITICAL_TOPIC[zt];
-        const showStates = !terrainDraft && (aux.borders || polTopic || (!!(VSTYLE[aux.style] || {}).political && topic === 'terrain')); // 政区风格只在地形底图上自带国名
+        // 大漩涡、火原与冰原是连续地貌。优先给核心留位，普通兴趣点不再重复盖章。
+        const showRealms = !G.Timeline?.on && d.magic && !terrainDraft && !aux.gray && aux.naturals && (topic === 'terrain' || topic === 'compo');
+        const isRealm = n => n.cat === 'magic' && (n.metrics.ancient || n.metrics.region > 0 && (topic === 'compo' || n.metrics.region <= 3));
+        if (showRealms) {
+            c.save();
+            c.textAlign='center';
+            c.textBaseline='middle';
+            c.font='600 ' + (zr > 3 ? 12 : 11) + 'px ' + FONT;
+            for (const n of d.naturals) {
+                if (!isRealm(n)) continue;
+                const tree = topic==='compo' && n.proto==='magic-worldtree' && G.CompoMap.ready();
+                const ocean = n.metrics.region === 1;
+                const radius = Math.min(ocean ? 40 : 25, Math.max(9, (n.metrics.radius || 1)*s*.68));
+                each(n.x,n.y,(x,y) => {
+                    const glyph=tree && G.CompoMap.drawMotherTree(c,x,y,n.metrics.radius*s,aux.humA,this.dpr);
+                    if(glyph)reserve(glyph.box);
+                    this.naturalDots.push({natural:n, x,y, r:radius, glyph});
+                    if (ocean) reserve([x-radius,y-radius*.64,x+radius,y+radius*.64]);
+                    if (!aux.names) return;
+                    const id='natural:'+n.id, name=N_(id,n.name), w=c.measureText(name).width/2+3;
+                    const cy = glyph ? glyph.box[3]+10 : y+(y+radius+17>v.y+this.H*s ? -1 : 1)*(radius*.88+9);
+                    const box = [x-w,cy-8,x+w,cy+8];
+                    if (!free(...box)) return;
+                    c.lineWidth=3.3;
+                    c.strokeStyle='rgba(254,250,232,.94)'; c.strokeText(name,x,cy);
+                    c.fillStyle=n.metrics.ancient ? n.col : ocean?'#23536b':n.metrics.region===2?'#8e3f23':'#365e83';
+                    c.fillText(name,x,cy);
+                    this.hits.push({id,box,name,x,y:cy});
+                },tree?150:40);
+            }
+            c.restore();
+        }
+        const hist = !!G.Timeline?.on;
+        if (hist) app.drawHistoryTop(c, this, ks, free, reserve, overlaps);
+        const showStates = !hist && !terrainDraft && (aux.borders || polTopic || (!!(VSTYLE[aux.style] || {}).political && topic === 'terrain')); // 政区风格只在地形底图上自带国名
         if (tab === 'plates')
             d.plates.forEach((p, i) => items.push([5, 'plate', p, 'plate:' + i]));
         // 专题注记：本专题的类别直接写在对应区域里，优先级最高
@@ -1812,7 +2027,6 @@
         if (!(G.Studio && G.Studio.politicalDraft) && human && (!calm || lv >= 2) && (zt === 'country' || zt === 'govern' || zt === 'system' || zt === 'province') && lv >= 1)
             (d.jimis || []).forEach((t, i) => { if (pointInView(t.x, t.y))
                 items.push([19, 'jimi', t, 'jimi:' + i]); });
-        const hist = !!(G.Timeline && G.Timeline.on);
         if (aux.names && tab !== 'plates') {
             // 地理名称分级：全图只有大洋、大陆、主要山脉与大片高原平原盆地；放大后出现海、湾、半岛、湖、雪山；再放大山脉让位给具体山峰与海拔
             for (let li = 0; li < d.labels.length; li++) {
@@ -1845,11 +2059,12 @@
                     minLv = l.size >= 30 || l.arch && l.size >= 12 ? 1 : 2;
                 if (l.referenceLevel !== undefined) minLv = l.referenceLevel;
                 if (hist) {
+                    if (t === 'peak' && !(l.rank < 24)) continue;
                     if (t === 'ocean')
                         minLv = Math.max(minLv, 0);
-                    else if (t === 'sea' || t === 'bay' || (t === 'range' && l.size > 120))
+                    else if (t === 'sea' || t === 'bay')
                         minLv = Math.max(minLv, 1);
-                    else if (t === 'peak' || t === 'island' || t === 'lake' || t === 'snow' || t === 'ridge' || t === 'range')
+                    else if (t === 'island' || t === 'lake' || t === 'range')
                         minLv = Math.max(minLv, 2);
                     else
                         minLv = Math.max(minLv, 3);
@@ -1865,7 +2080,7 @@
             if (aux.rivers && !G.Studio?.replacesMapRivers && lv >= (hist ? 2 : 1))
                 geography.riverNames.forEach((r, k) => {
                     const t = r.tier === undefined ? (r.minor ? 3 : 0) : r.tier;
-                    if (r.offRiver || lv < Math.max(1, t) || (t === 1 && lv < 2 && (r.km || 0) < bigKm))
+                    if ((hist && t > lv - 2) || r.offRiver || lv < Math.max(1, t) || (t === 1 && lv < 2 && (r.km || 0) < bigKm))
                         return;
                     const points = r.stem !== undefined ? stemPath(r.stem) : null;
                     if (points ? !pathInView(points) : r.minor || !pointInView(r.x, r.y))
@@ -1875,6 +2090,8 @@
         }
         // 城市分级显示：按重要性（人口 × 都城 × 国家大小）排序，按屏幕面积给名额并保持最小间距——全图只见大国都城与大都会，越放大越多
         const showSettlements = aux.cities && tab !== 'plates' && !terrainDraft;
+        const cityRoads = showSettlements && aux.roads && lv > 0 && !hist && !G.Studio?.roadDraft
+            ? this.roadView().cityRoads : null;
         const regionalCapitals = showSettlements && !hist && tab === 'human' && topic === 'country' && lv >= 1 && !G.Studio?.politicalDraft && !G.Studio?.cityDraft;
         if (showSettlements && !G.Studio?.cityDraft) {
             const score = this.citySig(), zrC = Math.max(1, zr), cand = [];
@@ -1882,8 +2099,9 @@
             const sel = this.selCity;
             d.cities.forEach((ct, ci) => {
                 const cap = ct.capital !== undefined;
-                const ok = cap || ct.tier === 'metropolis' || (lv >= 1 && ct.tier === 'city') || (lv >= 2 && ct.tier === 'town' && ct.pop >= 2000) || lv >= 3 || (ct.seat !== undefined && topic === 'province' && lv >= 1);
-                if (!ok && ci !== sel)
+                const ok = cap || (lv>=1 && ct.pop>0 && (ct.refuge || ct.ancientPort)) || ct.tier === 'metropolis' || (lv >= 1 && ct.tier === 'city') || (lv >= 2 && ct.tier === 'town' && ct.pop >= 2000) || lv >= 3 || (ct.seat !== undefined && topic === 'province' && lv >= 1);
+                const terminal = cityRoads?.[ci] === 1;
+                if (!ok && !terminal && ci !== sel)
                     return;
                 let sx = null, sy = v.y + ct.y * s;
                 for (const k of ks) {
@@ -1895,7 +2113,8 @@
                 }
                 if (sx === null)
                     return;
-                cand.push([regionalCapitals && cap ? 1 : 0, ci === sel ? 1e12 : score[ci] * (topic === 'province' && ct.seat !== undefined ? 3 : 1), ci, sx, sy]);
+                const priority = score[ci] * (topic === 'province' && ct.seat !== undefined ? 3 : 1);
+                cand.push([regionalCapitals && cap ? 1 : 0, ci === sel ? 1e12 : priority + (ct.pop>0 && (ct.refuge || ct.ancientPort) ? 2e6 : 0) + (terminal && !cap ? 16000 : 0), ci, sx, sy]);
             });
             cand.sort((a, b) => b[0] - a[0] || b[1] - a[1]);
             const kept = [];
@@ -1909,22 +2128,150 @@
                 kept.push([sx, sy]);
                 n++;
                 const ct = d.cities[ci], cap = ct.capital !== undefined;
+                const cwRec0 = this._cwCache && this._cwCache.byCity.get(ci);
+                const isWonderCity = !!(cwRec0 && cwRec0.cityWonder);
                 if (fixed) {
                     const port = G.MapIcons.portOf(ct) && ct.tier !== 'site';
-                    each(ct.x, ct.y, (x, y) => reserve(cityIconBox(x, y, G.MapIcons.R0.capital, port)));
+                    const hasHoly = !!(ct.holy && ct.holy.length);
+                    const hasPip = !!(cwRec0 && cwRec0.list.some(w => w.base !== 'city' && w.now !== 'ruin' && w.now !== 'lost'));
+                    each(ct.x, ct.y, (x, y) => reserve(cityIconBox(x, y, G.MapIcons.R0.capital, port, hasHoly, hasPip)));
                 }
-                items.push([(cap ? 30 : ct.tier === 'metropolis' ? 31 : ct.tier === 'city' ? 50 : ct.tier === 'site' ? 65 : ct.pop >= 2000 ? 60 : 75) + n / 1e4, 'city', ct, 'city:' + ci]);
+                const cityPrio = cap ? 25 : isWonderCity ? 26 : ct.tier === 'metropolis' ? 34 : ct.tier === 'city' ? 38 : ct.tier === 'site' ? 65 : ct.pop >= 2000 ? 60 : 75;
+                items.push([cityPrio + n / 1e4, 'city', ct, 'city:' + ci]);
             }
         }
+        const shownCitySet = new Set(items.filter(it => it[1] === 'city').map(it => +it[3].split(':')[1]));
         if (showSettlements && lv >= 1)
             (d.forts || []).forEach(f => { if (!pointInView(f.x, f.y))
                 return; const kind = G.FortLifecycle.kind(f, Infinity, lv); if (kind)
-                items.push([kind === 'fort' ? 48 : 72, 'fort', f, 'fort:' + f.id]); });
-        if (human && topic === 'heritage' && d.heritage) {
-            const on = app.herCat || { religious: 1, war: 1, culture: 1 };
-            d.heritage.forEach((o, i) => { if (!on[o.cat] || !pointInView(o.x, o.y))
-                return; if (o.imp < 2 && lv < 1)
-                return; items.push([o.imp >= 3 ? 22 : o.imp === 2 ? 34 : 55, 'heritage', o, 'heritage:' + i]); });
+                items.push([kind === 'fort' ? 46 : 72, 'fort', f, 'fort:' + f.id]); });
+        const isPoiTopic = human && (topic === 'poi' || topic === 'heritage');
+        const pf = app.poiFilter || { wonders: 1, works: 1, naturals: 1, heritage: 1, status: 'all' };
+        const statusPass = (st) => {
+            if (pf.status === 'alive') return st === 'whole' || st === 'hurt' || st === 'convert' || st === 'active' || st === 'decay';
+            if (pf.status === 'ruin') return st === 'ruin' || st === 'lost' || st === 'unfinished' || st === 'abandoned';
+            return st !== 'lost' || !!pf.showLost;
+        };
+        const poiLv = zr < 2.2 ? 0 : zr < 5.0 ? 1 : zr < 11.0 ? 2 : 3;
+        const poiPlaced = [];
+        const poiScreenPos = (gx, gy) => {
+            const sy = v.y + gy * s;
+            if (sy <= -40 || sy >= this.vh + 40) return null;
+            for (const k of ks) {
+                const sx = v.x + (gx + k * this.W) * s;
+                if (onScreen(sx, sy)) return [sx, sy];
+            }
+            return null;
+        };
+        const poiSepOk = (sx, sy, minD) => !minD || !poiPlaced.some(q => Math.hypot(q[0] - sx, q[1] - sy) < minD);
+        // 1.6.7 严格四级 LOD 金字塔与共享像素最小间距排布：奇观 / 自然胜景 / 工程注记 / 历史遗迹
+        if (!terrainDraft && !(G.Timeline && G.Timeline.on) && tab !== 'plates') {
+            // (1) 奇观（严格优先级 30–33 低于大陆/国名/首都，无 prestige>=86 上限绕过，低缩放城内归入城徽）
+            const showWonders = d.wonders && d.wonders.length && (isPoiTopic ? pf.wonders !== 0 : !!aux.wonders);
+            if (showWonders) {
+                const wBaseOn = isPoiTopic && app.wonderBase ? app.wonderBase : null;
+                const sortedW = d.wonders.slice().sort((a, b) => (b.prestige || 0) - (a.prestige || 0));
+                const wCap = poiLv === 0 ? (isPoiTopic ? 6 : 4) : poiLv === 1 ? (isPoiTopic ? 16 : 12) : Infinity;
+                const wSep = [150, 96, 54, 26][poiLv];
+                let wShown = 0;
+                for (const w of sortedW) {
+                    if (wShown >= wCap) break;
+                    if (wBaseOn && wBaseOn[w.base] === 0) continue;
+                    if (isPoiTopic && !statusPass(w.now)) continue;
+                    if (!isPoiTopic && (w.now === 'ruin' || w.now === 'lost')) continue;
+                    if (poiLv <= 1 && (w.now === 'ruin' || w.now === 'unfinished' || w.now === 'lost')) continue;
+                    if (poiLv === 2 && w.now === 'lost' && !pf.showLost) continue;
+                    // 城内单体奇观在 lv<=1 或非兴趣点图严格归入城徽右上角微金菱，避免叠压城徽与紫星
+                    if (w.city >= 0 && w.base !== 'city' && (poiLv <= 1 || !isPoiTopic)) continue;
+                    // 奇观城若该城已由城市层渲染双金框，则在低中缩放不重复另画独立图标
+                    if (w.city >= 0 && w.base === 'city' && shownCitySet.has(w.city) && poiLv <= 1) continue;
+                    const pos = poiScreenPos(w.x, w.y);
+                    if (!pos) continue;
+                    if (!poiSepOk(pos[0], pos[1], wSep)) continue;
+                    poiPlaced.push(pos);
+                    wShown++;
+                    const prio = w.base === 'city' ? 27 : (w.now === 'ruin' || w.now === 'lost') ? 52 : (w.prestige >= 86 ? 30 : 32);
+                    items.push([prio, 'wonder', w, 'wonder:' + w.id]);
+                }
+            }
+            // (2) 自然胜景（与奇观共享 poiPlaced 防互压，严格执行四级上限与间距）
+            const showNaturals = d.naturals && d.naturals.length && (isPoiTopic ? pf.naturals !== 0 : !!aux.naturals);
+            if (showNaturals) {
+                const nCatOn = isPoiTopic && app.natCat ? app.natCat : null;
+                const sortedN = d.naturals.slice().sort((a, b) => (b.prestige || 0) - (a.prestige || 0));
+                const nCap = poiLv === 0 ? (isPoiTopic ? 6 : 5) : poiLv === 1 ? (isPoiTopic ? 14 : 12) : Infinity;
+                const nSep = [160, 104, 58, 28][poiLv];
+                let nShown = 0;
+                for (const nat of sortedN) {
+                    if (nShown >= nCap) break;
+                    if (showRealms && isRealm(nat)) continue;
+                    if (nCatOn && nCatOn[nat.cat] === 0) continue;
+                    if (poiLv === 0 && (nat.prestige || 0) < 88) continue;
+                    const pos = poiScreenPos(nat.x, nat.y);
+                    if (!pos) continue;
+                    if (!poiSepOk(pos[0], pos[1], nSep)) continue;
+                    poiPlaced.push(pos);
+                    nShown++;
+                    items.push([nat.prestige >= 88 ? 31 : 33, 'natural', nat, 'natural:' + nat.id]);
+                }
+            }
+            // (3) 线性重大工程沿线注记（过滤 supersededBy 已被长城升格的旧烽燧）
+            const worksVisible = d.works && d.works.length && (isPoiTopic ? pf.works !== 0 : !!aux.works);
+            if (worksVisible && lv >= 1 && (isPoiTopic || aux.names)) {
+                const wCatOn = isPoiTopic ? (app.workCat || null) : null;
+                for (const wk of d.works) {
+                    if (wk.geom !== 'line' || wk.now === 'superseded' || (wCatOn && wCatOn[wk.cat] === 0)) continue;
+                    if (isPoiTopic && pf.status === 'alive' && (wk.now === 'ruin' || wk.now === 'abandoned')) continue;
+                    const isCanal = wk.style === 'canal';
+                    if (!isPoiTopic && !isCanal && !(lv >= 2 && wk.style === 'wall')) continue;
+                    let bestSeg = null, bestN = 0;
+                    for (const sg of (wk.segs || [])) {
+                        if (sg.supersededBy || sg.now === 'superseded') continue;
+                        if (sg.pts && sg.pts.length > bestN) { bestN = sg.pts.length; bestSeg = sg; }
+                    }
+                    if (bestSeg && bestSeg.pts.length >= 4 && pathInView(bestSeg.pts)) {
+                        items.push([isPoiTopic ? 42 : (isCanal ? 43.5 : 46), 'workLabel', wk, 'work:' + wk.id]);
+                    }
+                }
+            }
+            // (3b) 点状重大工程近景名称注记（zr >= 6.5 或 poiLv >= 3 显示文字）
+            if (worksVisible && (zr >= 6.5 || poiLv >= 3) && this.workHitCache && this.workHitCache.workPoints.length) {
+                for (const wp of this.workHitCache.workPoints) {
+                    items.push([45, 'workPointLabel', wp, 'work:' + wp.work.id]);
+                }
+            }
+            // 城内工程与城徽同址。仅在近景放置独立图标，留出城徽本身的点击范围。
+            if (worksVisible && poiLv >= 2 && this.workHitCache) {
+                for (const work of d.works) {
+                    if (work.geom !== 'micro' || !work.segs?.length) continue;
+                    if (isPoiTopic && (app.workCat?.[work.cat] === 0 || !statusPass(work.now))) continue;
+                    const town = d.cities[work.city];
+                    const center = town && poiScreenPos(town.x,town.y);
+                    if (!center) continue;
+                    items.push([76,'workPointLabel',{work,seg:work.segs[0],center},'work:'+work.id]);
+                }
+            }
+            // 圣城光轮和单独的遗迹符号共用一个入口。关闭城镇层时仍按真实城址绘制圣地。
+            if (isPoiTopic && pf.heritage !== 0 && poiLv >= 1 && d.heritage) {
+                const on = app.herCat || { religious: 1, war: 1, culture: 1 };
+                const hSep = [120, 90, 52, 26][poiLv];
+                d.heritage.forEach((o, i) => {
+                    if (o.absorbedBy || !on[o.cat]) return;
+                    if (poiLv === 1 && o.imp < 3) return;
+                    if (poiLv === 2 && o.imp < 2) return;
+                    const ci = o.city>=0 ? o.city : o.mergedCity;
+                    const host = d.cities[ci];
+                    const pos = poiScreenPos(host?.x ?? o.x,host?.y ?? o.y);
+                    if (!pos) return;
+                    if (o.cat==='religious' && host?.holy?.length && shownCitySet.has(ci)) {
+                        if (!this.holySites.has(ci)) this.holySites.set(ci,i);
+                        return;
+                    }
+                    if (!poiSepOk(pos[0], pos[1], hSep)) return;
+                    poiPlaced.push(pos);
+                    items.push([o.imp >= 3 ? 50 : o.imp === 2 ? 58 : 68, 'heritage', host ? {...o,x:host.x,y:host.y} : o, 'heritage:' + i]);
+                });
+            }
         }
         // 自定义地图嵌字：与原生注记共用字体、描边与四级缩放体系，高优先级写入并让自动注记礼貌避让
         if ((aux.names || app.tool === 'inscribe') && tab !== 'plates' && !terrainDraft && Array.isArray(app.customLabels) && app.customLabels.length) {
@@ -2058,27 +2405,38 @@
                         continue;
                     if (used.some(u => Math.abs(u - L * f) < span * 1.6))
                         continue;
-                    const a0 = at(d0), a1 = at(d0 + span), steep = Math.abs(a1[1] - a0[1]) > Math.abs(a1[0] - a0[0]) * 1.4, rev = steep ? a1[1] < a0[1] : a1[0] < a0[0]; // 横向从左往右读，竖向从上往下读
+                    // 5 点主轴回归向量强制确定读序：横排恒从左往右，竖排恒从上往下，杜绝锯齿翻向导致倒字
+                    const sPts = [at(d0), at(d0 + span * 0.25), at(d0 + span * 0.5), at(d0 + span * 0.75), at(d0 + span)];
+                    let vxMain = 0, vyMain = 0;
+                    for (let q = 1; q < sPts.length; q++) {
+                        vxMain += sPts[q][0] - sPts[q - 1][0];
+                        vyMain += sPts[q][1] - sPts[q - 1][1];
+                    }
+                    const steep = Math.abs(vyMain) > Math.abs(vxMain) * 1.15;
+                    const rev = steep ? vyMain < 0 : vxMain < 0;
+                    const maxTilt = Math.min(o.tilt ?? 1.05, Math.PI / 3); // 严格钳位 ±60°，字头恒朝上
                     const glyph = [];
-                    let pos = 0, ok = true, prevAng = null;
+                    let pos = 0, ok = true, prevAng = null, prevPt = null;
                     for (let j = 0; j < n; j++) {
-                        // rev：线的终点在左（或上），首字从终点一端排起；字序不再倒一次（原先位置、字序各倒一次，注记成了“川定”“河姆努索”）
                         const jj = j, mid = rev ? d0 + span - (pos + cw[jj] / 2) : d0 + pos + cw[jj] / 2, h = Math.max(size * 0.7, 3);
                         const p0 = at(mid - h), p1 = at(mid + h);
-                        let ang = Math.atan2(p1[1] - p0[1], p1[0] - p0[0]);
-                        if (rev)
-                            ang += Math.PI;
-                        while (ang > Math.PI / 2)
-                            ang -= Math.PI;
-                        while (ang < -Math.PI / 2)
-                            ang += Math.PI;
-                        ang = Math.max(-o.tilt, Math.min(o.tilt, ang)); // 字头朝上：陡处字不躺倒，沿线竖排
+                        let dx = p1[0] - p0[0], dy = p1[1] - p0[1];
+                        if (rev) { dx = -dx; dy = -dy; }
+                        let ang;
+                        if (steep) {
+                            // 竖排以垂直向下 (0, +1) 为零基准计算偏离角，彻底杜绝 ±90° 符号跳变！
+                            const tiltFromVert = Math.atan2(dx, Math.abs(dy) < 1e-4 ? 1e-4 : dy);
+                            ang = Math.max(-0.42, Math.min(0.42, -tiltFromVert * 0.45));
+                        } else {
+                            ang = Math.atan2(dy, dx);
+                            while (ang > Math.PI / 2) ang -= Math.PI;
+                            while (ang < -Math.PI / 2) ang += Math.PI;
+                            ang = Math.max(-maxTilt, Math.min(maxTilt, ang));
+                        }
                         if (prevAng !== null) {
                             let da = ang - prevAng;
-                            while (da > Math.PI)
-                                da -= 2 * Math.PI;
-                            while (da < -Math.PI)
-                                da += 2 * Math.PI;
+                            while (da > Math.PI) da -= 2 * Math.PI;
+                            while (da < -Math.PI) da += 2 * Math.PI;
                             if (Math.abs(da) > o.maxTurn) {
                                 ok = false;
                                 break;
@@ -2086,6 +2444,12 @@
                         }
                         prevAng = ang;
                         let [x, y] = at(mid);
+                        // 读序单调保护：若曲线剧烈折返导致下一字明显倒退则放弃该位置换段重排
+                        if (prevPt) {
+                            if (!steep && x < prevPt[0] - size * 0.35) { ok = false; break; }
+                            if (steep && y < prevPt[1] - size * 0.35) { ok = false; break; }
+                        }
+                        prevPt = [x, y];
                         if (o.offset) {
                             const tx = p1[0] - p0[0], ty = p1[1] - p0[1], tl = Math.hypot(tx, ty) || 1;
                             let nx = ty / tl, ny = -tx / tl;
@@ -2117,7 +2481,8 @@
                         uy1 = Math.max(uy1, g[4][3]);
                     }
                     if (o.id)
-                        this.hits.push({ id: o.id, box: [ux0, uy0, ux1, uy1], name: str, x: (ux0 + ux1) / 2, y: (uy0 + uy1) / 2 });
+                        this.hits.push({ id: o.id, box: [ux0, uy0, ux1, uy1], name: str, x: (ux0 + ux1) / 2, y: (uy0 + uy1) / 2,
+                            workHit:o.workHit, glyphBoxes:o.workHit && glyph.map(g=>g[4]) });
                     c.textAlign = 'center';
                     c.textBaseline = 'middle';
                     c.lineJoin = 'round';
@@ -2481,8 +2846,12 @@
                         text(sub, sx - Math.sin(ang) * size * 1.05, sy + Math.cos(ang) * size * 1.05, { size: Math.max(9.5, size * 0.6), weight: 500, color: col || '#5a544c', ls: 0.5, angle: ang, halo: 3 });
                 });
             }
-            else if (kind === 'city')
-                each(o.x, o.y, (sx, sy) => this.drawCity(o, sx, sy, free, lv, true, id, N_(id, o.name), regionalCapitals && o.capital !== undefined));
+            else if (kind === 'city') {
+                const label = !aux.roads || lv >= 3 || o.capital !== undefined || o.tier === 'metropolis' ||
+                    (o.tier === 'city' && (cityRoads?.[+id.slice(5)] !== -1 || G.MapIcons.portOf(o))) ||
+                    id === 'city:' + this.selCity || (topic === 'province' && o.seat !== undefined);
+                each(o.x, o.y, (sx, sy) => this.drawCity(o, sx, sy, free, lv, label, id, N_(id, o.name), regionalCapitals && o.capital !== undefined));
+            }
             else if (kind === 'fort')
                 each(o.x, o.y, (sx, sy) => {
                     if (topic === 'compo' && G.CompoMap && G.CompoMap.ready()) {
@@ -2492,7 +2861,7 @@
                         G.CompoMap.drawPlace(c, fk, sx, sy, zr, aux.humA > 0.04 ? 2 : 0);
                         this.fortDots.push({ fort: o, x: sx, y: sy });
                         c.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
-                        text(N_(id, o.name), bx[2] + 3, (bx[1] + bx[3]) / 2, { size: 10.5, weight: 600, color: '#5a3f30', align: 'left', id });
+                        if (!aux.roads || lv >= 3) text(N_(id, o.name), bx[2] + 3, (bx[1] + bx[3]) / 2, { size: 10.5, weight: 600, color: '#5a3f30', align: 'left', id });
                         return;
                     }
                     if (!free(sx - 5, sy - 5, sx + 5, sy + 5))
@@ -2502,10 +2871,89 @@
                     else
                         G.MapIcons.drawRuin(c, sx, sy, 12);
                     this.fortDots.push({ fort: o, x: sx, y: sy });
-                    text(N_(id, o.name), sx + 8, sy, { size: 11, weight: 600, color: '#5a3f30', align: 'left', id });
+                    if (!aux.roads || lv >= 3) text(N_(id, o.name), sx + 8, sy, { size: 11, weight: 600, color: '#5a3f30', align: 'left', id });
                 });
+            else if (kind === 'wonder')
+                each(o.x, o.y, (sx, sy) => this.drawWonder(o, sx, sy, overlaps, reserve, poiLv, id, N_(id, o.name), PH, LS, LP));
+            else if (kind === 'natural')
+                each(o.x, o.y, (sx, sy) => this.drawNatural(o, sx, sy, overlaps, reserve, poiLv, id, N_(id, o.name), PH, LS, LP));
+            else if (kind === 'workPointLabel') {
+                const wp = o, wName = N_(id, wp.work.name);
+                if (wp.work.geom === 'micro') {
+                    const [cx,cy] = wp.center;
+                    const pos = [[cx,cy-23],[cx,cy+23],[cx-23,cy],[cx+23,cy]].find(([x,y])=>
+                        x>=9 && y>=9 && x<this.vw-9 && y<this.vh-9 &&
+                        !this.cityDots.some(p=>Math.hypot(x-p.x,y-p.y)<21) &&
+                        !this.workHitCache.workPoints.some(p=>Math.hypot(x-p.x,y-p.y)<20) && free(x-8,y-8,x+8,y+8));
+                    if (!pos) continue;
+                    [wp.x,wp.y]=pos;
+                    wp.r=5.2;
+                    G.MapIcons.drawWorkPoint(c,wp.x,wp.y,wp.work.glyph,G.DataWorks.CATS[wp.work.cat].col,wp.seg.now,wp.r);
+                    this.workHitCache.workPoints.push(wp);
+                    if (!isPoiTopic && !aux.names) continue;
+                }
+                const size = 10.5 * (PH ? LS : 1);
+                c.font = `600 ${size}px ${FONT}`;
+                const tw = c.measureText(wName).width, R = (wp.r || 5.2) + 2;
+                const dirs = [
+                    [wp.x + R + 3, wp.y, 'left'],
+                    [wp.x - R - 3 - tw, wp.y, 'left'],
+                    [wp.x, wp.y - R - size * 0.65, 'center'],
+                    [wp.x, wp.y + R + size * 0.65, 'center']
+                ];
+                for (const [tx, ty, al] of dirs) {
+                    const bx0 = al === 'left' ? tx - LP : tx - tw / 2 - LP;
+                    const bx1 = al === 'left' ? tx + tw + LP : tx + tw / 2 + LP;
+                    const by0 = ty - size / 2 - LP, by1 = ty + size / 2 + LP;
+                    if (overlaps(bx0, by0, bx1, by1)) continue;
+                    reserve([bx0, by0, bx1, by1]);
+                    this.hits.push({ id, box: [bx0, by0, bx1, by1], name: wName, x: (bx0 + bx1) / 2, y: ty, workHit:wp });
+                    c.save();
+                    c.textAlign = al; c.textBaseline = 'middle'; c.lineJoin = 'round';
+                    c.lineWidth = 3; c.strokeStyle = HALO; c.strokeText(wName, tx, ty);
+                    c.fillStyle = '#2d4558'; c.fillText(wName, tx, ty);
+                    c.restore();
+                    break;
+                }
+            }
+            else if (kind === 'workLabel') {
+                let seg = null, bestN = 0;
+                for (const s0 of (o.segs || [])) {
+                    if (s0.supersededBy || s0.now === 'superseded') continue;
+                    if (s0.pts && s0.pts.length > bestN) { bestN = s0.pts.length; seg = s0; }
+                }
+                if (seg && seg.pts && seg.pts.length >= 4) {
+                    const gp = [];
+                    let prevX = seg.pts[0];
+                    for (let i = 0; i + 1 < seg.pts.length; i += 2) {
+                        let gx = seg.pts[i];
+                        if (i > 0 && Math.abs(gx - prevX) > this.W * 0.5) gx += Math.round((prevX - gx) / this.W) * this.W;
+                        prevX = gx;
+                        gp.push(gx, seg.pts[i + 1]);
+                    }
+                    if (o.style === 'canal') {
+                        const isRuin = o.now === 'ruin' || o.now === 'abandoned';
+                        const canalCol = isRuin ? '#6a8294' : (topic === 'compo' ? '#355f7a' : '#2f72a8');
+                        pathText(N_(id, o.name), gp, {
+                            size: lv >= 2 ? 11.5 : 11, weight: 500, color: canalCol,
+                            minGap: 0.25, maxGap: 1.4, fill: 0.36, maxTurn: 0.75, tilt: 0.8,
+                            offset: 0.75, smooth: 1.4, repeat: lv >= 2, halo: 3, haloColor: HALO, id, workHit:{work:o,seg}
+                        });
+                    } else {
+                        const stCol = o.style === 'wall' || o.style === 'beacon' ? '#524034'
+                            : o.style === 'coastdef' ? '#3c5a6e'
+                            : o.style === 'rail' ? '#3a3f46'
+                            : o.style === 'plank' ? '#8a562c' : '#9c432b';
+                        pathText(N_(id, o.name), gp, {
+                            size: lv >= 2 ? 10.8 : 10, weight: 600, color: stCol,
+                            minGap: 0.25, maxGap: 1.4, fill: 0.35, maxTurn: 0.75, tilt: 0.8,
+                            offset: 0.75, smooth: 1.5, repeat: lv >= 2, halo: 3, haloColor: HALO, id, workHit:{work:o,seg}
+                        });
+                    }
+                }
+            }
             else if (kind === 'heritage')
-                each(o.x, o.y, (sx, sy) => this.drawHeritage(o, sx, sy, free, lv, id, N_(id, o.name), text));
+                each(o.x, o.y, (sx, sy) => this.drawHeritage(o, sx, sy, overlaps, reserve, poiLv, id, N_(id, o.name), PH, LS, LP));
         }
     };
     // 遗迹徽章：按类别着色（宗教紫、战争红、人文褐），中间一个字标明种类
@@ -2527,22 +2975,199 @@
         this.cityScore = { d, v };
         return v;
     };
-    MP.drawHeritage = function (o, sx, sy, free, lv, id, label, text) {
-        const c = this.ctx, R = o.imp >= 3 ? 10 : 8.5;
-        if (!free(sx - R, sy - R, sx + R, sy + R))
-            return;
+    // 原子化 POI 排布：四向（右→左→上→下）先探测图标盒 + 文字盒均不碰撞后再统一占位绘制，彻底杜绝孤标挤字
+    MP._placePoiAtomic = function (sx, sy, R, label, style, overlaps, reserve, lv, id, PH, LS, LP) {
+        const iconBox = [sx - R - 2, sy - R - 2, sx + R + 2, sy + R + 2];
+        if (overlaps(iconBox[0], iconBox[1], iconBox[2], iconBox[3])) return null;
+        if (!label) {
+            reserve(iconBox);
+            return { iconBox, textSpec: null };
+        }
+        const c = this.ctx;
+        const size = (style.size || 11) * (PH ? LS : 1);
+        c.font = `${style.weight || 600} ${size}px ${FONT}`;
+        const tw = c.measureText(label).width;
+        const pad = LP || 2;
+        const dirs = [
+            [sx + R + 4, sy, 'left'],
+            [sx - R - 4 - tw, sy, 'left'],
+            [sx, sy - R - 4 - size * 0.5, 'center'],
+            [sx, sy + R + 4 + size * 0.5, 'center']
+        ];
+        let picked = null;
+        for (const [tx, ty, align] of dirs) {
+            const bx0 = align === 'left' ? tx - pad : tx - tw / 2 - pad;
+            const bx1 = align === 'left' ? tx + tw + pad : tx + tw / 2 + pad;
+            const by0 = ty - size / 2 - pad, by1 = ty + size / 2 + pad;
+            if (bx0 < 2 || bx1 > this.vw - 2 || by0 < 2 || by1 > this.vh - 2) continue;
+            if (overlaps(bx0, by0, bx1, by1)) continue;
+            picked = { tx, ty, align, size, box: [bx0, by0, bx1, by1] };
+            break;
+        }
+        // 低中缩放（lv <= 1）四向文字全碰撞则连图标一并放弃，保持全图干净清爽
+        if (!picked && lv <= 1) return null;
+        reserve(iconBox);
+        if (picked) {
+            reserve(picked.box);
+            if (id && this.hits) this.hits.push({ id, box: picked.box, name: label, x: (picked.box[0] + picked.box[2]) / 2, y: picked.ty });
+        }
+        return { iconBox, textSpec: picked };
+    };
+    MP._drawPoiText = function (label, spec, style) {
+        if (!spec) return;
+        const c = this.ctx;
+        c.save();
+        c.font = `${style.weight || 600} ${spec.size}px ${FONT}`;
+        c.textAlign = spec.align;
+        c.textBaseline = 'middle';
+        c.lineJoin = 'round';
+        c.lineWidth = style.halo || 3.1;
+        c.strokeStyle = style.haloColor || 'rgba(255,253,247,0.95)';
+        c.strokeText(label, spec.tx, spec.ty);
+        c.fillStyle = style.color;
+        c.fillText(label, spec.tx, spec.ty);
+        c.restore();
+    };
+    MP.drawWonder = function (w, sx, sy, overlaps, reserve, lv, id, label, PH, LS, LP) {
+        const c = this.ctx, R = w.prestige >= 86 ? (lv >= 1 ? 8.2 : 7.4) : (lv >= 1 ? 7.2 : 6.6);
+        if (w.legendary) label += ' · 传说方位';
+        const wantText = w.prestige >= 82 || lv >= 1;
+        const col = w.now === 'ruin' || w.now === 'lost' ? '#6f6150' : '#7a5210';
+        const tStyle = { size: w.prestige >= 88 ? 11.5 : 10.8, weight: 700, color: col, halo: 3.1, haloColor: 'rgba(255,253,247,0.95)' };
+        const place=(x,y)=>this._placePoiAtomic(x,y,R,wantText?label:null,tStyle,overlaps,reserve,lv,id,PH,LS,LP);
+        let res=place(sx,sy);
+        // 独立奇观可能与后建的首都同址。只移动符号，原址仍用于取景和范围标注。
+        const originX=sx, originY=sy;
+        if(!res && lv>=2 && w.city<0 && this.cityDots.some(d=>Math.hypot(d.x-sx,d.y-sy)<16)) {
+            for(const [dx,dy] of [[0,-27],[0,27],[-27,0],[27,0]]) {
+                const x=sx+dx, y=sy+dy;
+                if(x<R || x>this.vw-R || y<R || y>this.vh-R)continue;
+                res=place(x,y);
+                if(!res)continue;
+                c.save();
+                c.beginPath();
+                c.moveTo(sx+dx*.32,sy+dy*.32);
+                c.lineTo(x,y);
+                c.lineWidth=1;
+                c.strokeStyle=col;
+                c.stroke();
+                c.restore();
+                sx=x;sy=y;
+                break;
+            }
+        }
+        if (!res) return;
+        if (w.legendary || w.now === 'lost' && w.vague > 0) {
+            c.save();
+            c.setLineDash([4, 4]);
+            c.beginPath();
+            c.arc(originX, originY, Math.max(16, (w.vague || 0) * this.view.s), 0, Math.PI * 2);
+            c.fillStyle = 'rgba(200,148,42,0.08)';
+            c.fill();
+            c.strokeStyle = 'rgba(150,116,56,0.55)';
+            c.lineWidth = 1.2;
+            c.stroke();
+            c.restore();
+        }
+        this.wonderDots.push({ wonder: w, x: sx, y: sy, r: R });
+        const baseMeta = G.DataWonders && G.DataWonders.BASES[w.base];
+        const glyph = (baseMeta && baseMeta.glyph) || 'wPalace';
+        if (w.base === 'city') {
+            G.MapIcons.drawWonderCityHalo(c, sx, sy, 4.4, w.now === 'ruin');
+            G.MapIcons.drawCity(c, sx, sy, w.now === 'ruin' ? 'ancient' : 'metro', { r: 4.0 });
+        } else {
+            G.MapIcons.drawWonder(c, sx, sy, glyph, w.now, w.prestige || 70, R);
+        }
+        this._drawPoiText(label, res.textSpec, tStyle);
+    };
+    MP.drawNatural = function (nat, sx, sy, overlaps, reserve, lv, id, label, PH, LS, LP) {
+        const c = this.ctx, R = nat.prestige >= 88 ? (lv >= 1 ? 7.8 : 7.0) : (lv >= 1 ? 7.0 : 6.4);
+        const wantText = nat.prestige >= 86 || lv >= 1;
+        const tStyle = { size: 10.6, weight: 600, color: nat.col || '#1f5e54', halo: 3, haloColor: 'rgba(255,253,247,0.93)' };
+        const res = this._placePoiAtomic(sx, sy, R, wantText ? label : null, tStyle, overlaps, reserve, lv, id, PH, LS, LP);
+        if (!res) return;
+        this.naturalDots.push({ natural: nat, x: sx, y: sy, r: R });
+        G.MapIcons.drawNatural(c, sx, sy, nat.glyph || 'natPeak', nat.col || '#2a7c6f', nat.holyRel >= 0, R);
+        this._drawPoiText(label, res.textSpec, tStyle);
+    };
+    MP.wonderAt = function (sx, sy) {
+        let best = null, bd = 12;
+        for (const d of (this.wonderDots || [])) {
+            const dd = Math.hypot(d.x - sx, d.y - sy);
+            if (dd < bd && (!d.pip || dd < 4.5)) { bd = dd; best = d.wonder; }
+        }
+        if (best) return best;
+        const hit = (this.hits || []).find(h => h.id?.startsWith('wonder:') && sx >= h.box[0] && sx <= h.box[2] && sy >= h.box[1] && sy <= h.box[3]);
+        return hit ? (this.d?.wonders || []).find(w => 'wonder:' + w.id === hit.id) : null;
+    };
+    MP.naturalAt = function (sx, sy) {
+        let best = null, bd = 11;
+        for (const d of (this.naturalDots || [])) {
+            if(d.glyph) {
+                if(d.glyph.contains(sx,sy))return d.natural;
+                continue;
+            }
+            const dd = Math.hypot(d.x - sx, d.y - sy);
+            if (dd < Math.max(11,d.r) && (!best || dd < bd)) { bd = dd; best = d.natural; }
+        }
+        if (best) return best;
+        const hit = (this.hits || []).find(h => h.id?.startsWith('natural:') && sx >= h.box[0] && sx <= h.box[2] && sy >= h.box[1] && sy <= h.box[3]);
+        return hit ? (this.d?.naturals || []).find(n => 'natural:' + n.id === hit.id) : null;
+    };
+    MP.workAt = function (sx, sy, maxDist) {
+        if (!this.workHitCache || !G.PoiRender) return null;
+        const inside=b=>sx>=b[0] && sx<=b[2] && sy>=b[1] && sy<=b[3];
+        const label=this.hits?.find(h=>h.workHit && inside(h.box) && (!h.glyphBoxes || h.glyphBoxes.some(inside)));
+        if(label)return label.workHit;
+        return G.PoiRender.hitWork(sx, sy, this.workHitCache, { W: this.W, vx: this.view.x, vy: this.view.y, s: this.view.s }, maxDist || 9);
+    };
+    // 单击只认已画出的标记、文字和工程段。滚轮的邻近取景不能抢走空白处的点击。
+    MP.detailAt = function (sx, sy) {
+        if (!this.detail.supported) return null;
+        const poi = this.app.tab==='human' && ['poi','heritage'].includes(this.app.topic());
+        if(poi) {
+            const o=this.d.heritage[this.heritageAt(sx,sy)];
+            if(o)return {kind:'heritage',id:o.id,segIndex:0};
+        }
+        const fort = this.fortAt(sx, sy);
+        if (fort) return {kind:'fort',id:fort.id,segIndex:0};
+        const wonder = this.wonderAt(sx, sy);
+        if (wonder) return {kind:'wonder',id:wonder.id,segIndex:0};
+        const city = this.cityAt(sx, sy);
+        if (city) return {kind:'city',id:Number(city.slice(5)),segIndex:0};
+        const natural = this.naturalAt(sx, sy);
+        if (natural) return {kind:'natural',id:natural.id,segIndex:0};
+        const hit = this.workAt(sx, sy, poi ? 10 : 7);
+        if (!hit) return null;
+        const segIndex = hit.work.segs.indexOf(hit.seg);
+        return segIndex<0 ? null : {kind:'work',id:hit.work.id,segIndex};
+    };
+    MP.setHoverWork = function () {
+        // 1.6.7：彻底取消工程悬停高光与触发 draw() 重绘，保留空接口向后兼容
+        this.hoverWorkId = null;
+    };
+    MP.drawHeritage = function (o, sx, sy, overlaps, reserve, lv, id, label, PH, LS, LP) {
+        const c = this.ctx, R = o.imp >= 3 ? 9.5 : 8.2;
+        const wantText = o.imp >= 2 || lv >= 2;
+        const tStyle = { size: o.imp >= 3 ? 11.5 : 10.8, weight: 600, color: HER_COL[o.cat] || '#444', halo: 3, haloColor: 'rgba(255,255,255,0.92)' };
+        const res = this._placePoiAtomic(sx, sy, R, wantText ? label : null, tStyle, overlaps, reserve, lv, id, PH, LS, LP);
+        if (!res) return;
         this.heritageDots.push({ i: +id.split(':')[1], x: sx, y: sy });
         G.MapIcons.drawBadge(c, sx, sy, herKey(o), HER_COL[o.cat], R);
-        if (o.imp >= 2 || lv >= 2)
-            text(label, sx + R + 4, sy, { size: o.imp >= 3 ? 12 : 11, weight: 600, color: HER_COL[o.cat] || '#444', align: 'left', id });
+        this._drawPoiText(label, res.textSpec, tStyle);
     };
     MP.heritageAt = function (sx, sy) { let best = -1, bd = 12; for (const d of this.heritageDots || []) {
         const dd = Math.hypot(d.x - sx, d.y - sy);
-        if (dd < bd) {
+        if (dd < bd && (!d.halo || dd<=5)) {
             bd = dd;
             best = d.i;
         }
-    } return best; };
+    }
+        if(best>=0)return best;
+        const text=this.hits?.find(h=>h.id?.startsWith('heritage:') &&
+            sx>=h.box[0] && sy>=h.box[1] && sx<=h.box[2] && sy<=h.box[3]);
+        return text ? Number(text.id.slice(9)) : -1;
+    };
     MP.fortAt = function (sx, sy) {
         let best = null, bd = 11;
         for (const d of this.fortDots || []) {
@@ -2563,7 +3188,12 @@
             return this.drawCityCompo(ct, sx, sy, free, lv, names, id, label);
         const R0 = G.MapIcons.R0, r = cap ? R0.capital : ct.tier === 'metropolis' ? R0.metro : ct.tier === 'city' ? R0.city : ct.tier === 'site' ? R0.site : R0.town;
         const port = G.MapIcons.portOf(ct) && ct.tier !== 'site';
-        if (!iconReserved && !free(...cityIconBox(sx, sy, r, port)))
+        const ciNum = +id.split(':')[1];
+        const cwRec = this._cwCache && this._cwCache.byCity.get(ciNum);
+        const showWonderDeco = cwRec && (this.app.aux.wonders !== false || this.app.topic() === 'poi' || this.app.topic() === 'heritage');
+        const hasHoly = !!(ct.holy && ct.holy.length);
+        const hasWonderPip = !!(showWonderDeco && cwRec.list.some(w => w.base !== 'city' && w.now !== 'ruin' && w.now !== 'lost'));
+        if (!iconReserved && !free(...cityIconBox(sx, sy, r, port, hasHoly, hasWonderPip)))
             return;
         this.cityDots.push({ id, x: sx, y: sy });
         if (names) {
@@ -2593,14 +3223,28 @@
             }
         }
         const kind = cap ? 'capital' : ct.tier === 'site' ? 'site' : ct.tier === 'metropolis' ? 'metro' : ct.tier === 'city' ? 'city' : 'town';
+        if (showWonderDeco && cwRec.cityWonder) {
+            G.MapIcons.drawWonderCityHalo(c, sx, sy, r, cwRec.cityWonder.now === 'ruin');
+        }
+        if (ct.magicCity) G.MagicMap.halo(c, sx, sy, r + 3, ct.magicCity.color, ct.magicCity.legendary);
         G.MapIcons.drawCity(c, sx, sy, kind, { r, port, sel: G.City && G.City.current !== null && id === 'city:' + G.City.current });
-        if (ct.holy && ct.holy.length)
-            G.MapIcons.drawHoly(c, sx - r - 4, sy - r - 4); // 圣城：紫色光轮
+        if (hasHoly) {
+            const x=sx-r-4, y=sy-r-4;
+            G.MapIcons.drawHoly(c,x,y);
+            if (this.holySites.has(ciNum)) this.heritageDots.push({i:this.holySites.get(ciNum),x,y,halo:true});
+        }
+        if (showWonderDeco) {
+            const innerAlive = cwRec.list.filter(w => w.base !== 'city' && w.now !== 'ruin' && w.now !== 'lost');
+            if (innerAlive.length) {
+                G.MapIcons.drawCityWonderPip(c, sx, sy, r, innerAlive.length);
+                this.wonderDots.push({wonder:innerAlive[0],x:sx+r+2.6,y:sy-r-2.2,pip:true});
+            }
+        }
     };
     // 综合地图：聚落画成手绘图例符号（都城、大都会、城市、城镇、村落、港口、圣城），城名写在符号右侧，纸色描边
     MP.drawCityCompo = function (ct, sx, sy, free, lv, names, id, label) {
         const c = this.ctx, cap = ct.capital !== undefined, port = G.MapIcons.portOf(ct) && ct.tier !== 'site', holy = ct.holy && ct.holy.length;
-        const kind = cap ? 'capital' : ct.tier === 'metropolis' ? 'metro' : holy && ct.tier !== 'site' ? 'holy' : port && ct.tier !== 'town' ? 'port' : ct.tier === 'city' ? 'city' : ct.tier === 'site' ? 'site' : 'town';
+        const kind = ct.refuge?'refuge':ct.ancientPort?'pier':ct.magicCity?.key==='shrine'?'sanctuary':ct.magicCity && !cap?'wizard': cap ? 'capital' : ct.tier === 'metropolis' ? 'metro' : holy && ct.tier !== 'site' ? 'holy' : port && ct.tier !== 'town' ? 'port' : ct.tier === 'city' ? 'city' : ct.tier === 'site' ? 'site' : 'town';
         const zr = this.zoomRel(), bx = G.CompoMap.placeBox(kind, sx, sy, zr);
         if (!free(bx[0] + 2, bx[1] + 2, bx[2] - 2, bx[3]))
             return;
@@ -2638,7 +3282,7 @@
     // ---------- 相机手势（原版：滚轮累积、捏合、惯性、键盘） ----------
     MP.bindInput = function () {
         const cv = this.cv, ptrs = new Map(), samples = [];
-        let moved = false, multi = false, downAt = null, customDrag = null, wheelExp = 0, wheelXY = [0, 0], wheelFrame = 0, wheelCommit = 0;
+        let moved = false, multi = false, downAt = null, customDrag = null, wheelExp = 0;
         const commit = () => this.scheduleFrame();
         const record = () => { const t = performance.now(); samples.push([t, this.view.x, this.view.y]); while (samples.length && t - samples[0][0] > 160)
             samples.shift(); };
@@ -2671,7 +3315,12 @@
         };
         cv.addEventListener('pointerdown', e => {
             this.stopMotion();
-            if (e.button === 0 && !ptrs.size && this.app.onCanvasPointerDown && this.app.onCanvasPointerDown(e, this)) {
+            if (this.stillView?.captured) {
+                this.stillView=null;
+                this.lastViewKey=undefined;
+                this.render();
+            }
+            if (e.button === 0 && !ptrs.size && !G.DeepMap?.layer && this.app.onCanvasPointerDown && this.app.onCanvasPointerDown(e, this)) {
                 customDrag = e.pointerId;
                 cv.setPointerCapture(e.pointerId);
                 cv.focus({ preventScroll: true });
@@ -2699,8 +3348,14 @@
             }
             const p = ptrs.get(e.pointerId);
             if (!p) {
+                if (G.DeepMap?.layer) {
+                    cv.style.cursor = G.DeepMap.move(e.offsetX, e.offsetY) ? 'pointer' : '';
+                    return;
+                }
+                if (this.detail.active) { cv.style.cursor = ''; return; }
                 const customCur = this.app.getCanvasCursor ? this.app.getCanvasCursor(e, this) : '';
-                cv.style.cursor = customCur || (!this.app.tool && this.cityAt(e.offsetX, e.offsetY) ? 'pointer' : '');
+                const clickable = !this.app.tool && (this.cityAt(e.offsetX, e.offsetY) || this.wonderAt(e.offsetX, e.offsetY) || this.naturalAt(e.offsetX, e.offsetY) || this.fortAt(e.offsetX, e.offsetY) || this.workAt(e.offsetX, e.offsetY, 7));
+                cv.style.cursor = customCur || (clickable ? 'pointer' : '');
                 this.app.onHover && this.app.onHover(e);
                 return;
             }
@@ -2717,7 +3372,7 @@
                 this.app.onHover?.(null);
             }
             const ratio = before[2] > 0 && after[2] > 0 ? after[2] / before[2] : 1;
-            const ns = Math.min(this.maxScale(), Math.max(this.minScale(), this.view.s * ratio));
+            const ns = this.detail.scale(this.view.s * ratio, before[0], before[1]);
             const gx = (before[0] - this.view.x) / this.view.s, gy = (before[1] - this.view.y) / this.view.s;
             this.view.s = ns;
             this.view.x = after[0] - gx * ns;
@@ -2741,34 +3396,59 @@
             cv.classList.remove('dragging');
             if (!(e.type === 'pointerup' && moved && !multi && coast()))
                 commit();
-            if (e.type === 'pointerup' && !moved && !multi && downAt && this.d) {
+            if (e.type === 'pointerup' && e.button === 0 && !moved && !multi && downAt && this.d) {
                 const [gx, gy] = this.toGrid(downAt[0], downAt[1]);
-                this.app.onMapClick && this.app.onMapClick(gx, gy, downAt[0], downAt[1], e);
+                if (G.DeepMap?.layer)
+                    G.DeepMap.click(downAt[0], downAt[1]);
+                else if (this.detail.active && this.detail.regionFade)
+                    this.detail.selectAt(downAt[0], downAt[1]);
+                else
+                    this.app.onMapClick && this.app.onMapClick(gx, gy, downAt[0], downAt[1], e);
             }
             samples.length = 0;
         };
         cv.addEventListener('pointerup', up);
         cv.addEventListener('pointercancel', up);
         cv.addEventListener('contextmenu', e => {
-            if (this.app.onCanvasContextMenu && this.app.onCanvasContextMenu(e, this))
+            if (G.DeepMap?.layer || this.app.onCanvasContextMenu && this.app.onCanvasContextMenu(e, this))
                 e.preventDefault();
         });
         cv.addEventListener('pointerleave', () => this.app.onHover && this.app.onHover(null));
+        const followWheel = () => {
+            this.wheelFrame = 0;
+            if (!this.d || !wheelExp) return;
+            const x = this.vw / 2, y = this.vh / 2;
+            const f = Math.exp(Math.max(-Math.log(4), Math.min(Math.log(4), wheelExp)));
+            const d = this.detail, s = this.view.s;
+            // 实景刚生成时，沿用已累计的放大量。生成中的目标由 detail.scale 单独处理。
+            if (d.glide && f > 1 && d.active) {
+                d.glide = Math.min(d.glide*f,8*d.metres);
+                this.zoomAt(x,y,d.glide/s,240);
+                return;
+            }
+            // 同向滚动从上一次目标累加，反向立刻从当前画面走，始终以画布中心缩放，鼠标偏离目标时不平移。
+            const goal = !d.deferred && this.wheelGoal && (this.wheelGoal-s)*(f-1)>0 ? this.wheelGoal : s;
+            this.wheelGoal = this.zoomAt(x,y,goal*f/s,130);
+        };
         cv.addEventListener('wheel', e => {
             e.preventDefault();
-            this.stopMotion();
             const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.vh : 1;
+            if (!this.wheelFrame) {
+                wheelExp = 0;
+                this.wheelFrame = requestAnimationFrame(followWheel);
+            }
             wheelExp -= Math.max(-240, Math.min(240, e.deltaY * unit)) * (e.ctrlKey ? 0.01 : 0.0025);
-            wheelXY = [e.offsetX, e.offsetY];
-            if (!wheelFrame)
-                wheelFrame = requestAnimationFrame(() => { wheelFrame = 0; const f = Math.exp(Math.max(-Math.log(4), Math.min(Math.log(4), wheelExp))); wheelExp = 0; this.setScaleAt(this.view.s * f, wheelXY[0], wheelXY[1]); });
-            clearTimeout(wheelCommit);
-            wheelCommit = setTimeout(commit, 140);
         }, { passive: false });
         cv.addEventListener('dblclick', e => {
+            if (this.detail.active || G.DeepMap?.layer) {
+                e.preventDefault();
+                this.zoomAt(this.vw / 2, this.vh / 2, e.shiftKey ? 0.5 : 2);
+                return;
+            }
             if (this.app.tool === 'measure')
                 return;
             e.preventDefault();
+            if (this.detailAt(e.offsetX,e.offsetY)) return;
             const hit = (this.hits || []).slice().reverse().find(h => e.offsetX >= h.box[0] - 3 && e.offsetX <= h.box[2] + 3 && e.offsetY >= h.box[1] - 3 && e.offsetY <= h.box[3] + 3);
             if (hit && this.app.onRename) {
                 this.app.onRename(hit.id, hit.name, e.clientX, e.clientY);
@@ -2778,6 +3458,7 @@
         });
         cv.tabIndex = 0;
         cv.addEventListener('keydown', e => {
+            if (e.key === 'Escape' && this.detail.active) { this.detail.back(); return; }
             if (['+', '='].includes(e.key)) {
                 e.preventDefault();
                 this.zoomAt(this.vw / 2, this.vh / 2, 2);

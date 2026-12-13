@@ -126,6 +126,7 @@ body :is(.card, .home, .st-dlg) :is(.st-sec,.st-seg,.st-card,.st-ver,.extra,.tre
 body :is(.card, .home, .st-dlg) :is(.st-pend, .st-issues li, .st-ver.on) {
   background: var(--console); color: var(--type); box-shadow: none; border-left: 3px solid var(--signal);
 }
+#stPanel .st-tab td:last-child { color: var(--secondary); font-variant-numeric: tabular-nums; }
 body .st-issues li.error { border-color: #f48374; }
 body :is(.st-tag,.st-save .chip,.ed-prev,.pill,.tl-scope) { color: var(--secondary); }
 body .st-ent:hover, body .st-ent.on { color: var(--type); background: var(--raised); box-shadow: inset 2px 0 var(--signal); }
@@ -141,6 +142,11 @@ body .scale { color: var(--type); background: #131716d9; padding: 4px 7px; text-
 body .scale i { border-color: currentColor; }
 body .legend-btn { height: 34px; padding: 0 12px; }
 body .legend { width: min(340px, calc(100vw - 28px)); max-height: min(62vh,520px); }
+body #legend:has(#topicSummary) { left: 28px; width: min(340px, calc(100vw - 54px)); }
+body #legend .sw button[data-fly] { min-width: 0; text-align: left; }
+body #infoBody { padding-left: 40px; }
+body #countryArchive { width: 100%; min-height: 30px; }
+body :is(#topicSummary, #countryRecord) dd { overflow-wrap: anywhere; }
 body #layerPanel { left: 10px; top: 10px; bottom: 10px; width: min(390px, calc(100vw - 20px)); }
 body #layerPanel header, body .drawer header, body .citygen-bar {
   color: var(--type); background: var(--inset); border-bottom: 2px solid var(--signal);
@@ -367,6 +373,14 @@ body .libmodal { border-top: 3px solid var(--chrono); }
 }
 
 /* 历史：国力、城市、省份、法理、宗教详情停靠为右侧整栏（与编辑详情同位） */
+/* 战报在有足够宽度的地图中扩展，地图的提示区域也同步让位。 */
+@media (min-width:920px) {
+ body:has(#militaryPanel:not([hidden])) { --edcol:clamp(352px,34vw,422px); }
+}
+body #militaryPanel h3 {font:800 clamp(15px,2vw,21px)/1.28 var(--font) !important; letter-spacing:.025em !important; margin:5px 0 2px !important;}
+body #militaryPanel .ml-tabs button.on, body #militaryPanel .ml-tabs button.on small {background:#315eae !important; color:#fff !important;}
+body #militaryPanel .wr-fig .fb-u {fill:var(--secondary);font-weight:500;}
+body #militaryPanel .wr-fig figcaption span {border:1px solid var(--rule);background:var(--coal);color:var(--type);}
 body :is(.tl-power, .tl-city, .tl-feedall, .tl-focus, #militaryPanel, #personPanel) { top: 0 !important; height: auto !important; right: 0 !important; bottom: 76px !important; left: auto !important; width: var(--edcol) !important; max-height: none !important; margin: 0 !important; border-width: 0 0 0 1px !important; border-top: 3px solid var(--signal) !important; box-shadow: none !important; animation: col-in .46s cubic-bezier(.16,1,.3,1) both; }
 body:has(:is(.tl-power, .tl-city, .tl-feedall, .tl-focus):not([hidden])) .bottomright { right: calc(var(--edcol) + 12px) !important; }
 body .pr-sort { background: var(--console) !important; border-radius: 0 !important; }

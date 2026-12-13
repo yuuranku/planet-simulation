@@ -130,6 +130,12 @@
         const KIND = e => CHURCH.has(e.kind) ? 'see' : /^heresy|schism/.test(e.kind) ? 'heresy' : /^holyWar/.test(e.kind) ? 'war' : e.kind === 'convert' || e.kind === 'theocracy' ? 'convert' : 'reign';
         for (const e of [...church, ...rest])
             ev(e.time, KIND(e), `${ageAt(e.time)} 岁，${X.unpre(e.text)}${react(e)}。`);
+        // 任内落成的本教圣所类奇观（1.6.6）
+        const allWonders = (H.wonders || (G.app && G.app.data && G.app.data.wonders) || []);
+        const holyWonders = allWonders.filter(w => (w.base === 'sanctuary' || w.proto === 'city-temples') && w.done >= from && w.done < endT && w.builder && w.builder.p >= 0 && sr(w.builder.p, w.done) === f);
+        for (const w of holyWonders.slice(0, 2)) {
+            ev(w.done, 'reign', `${ageAt(w.done)} 岁，圣所奇观「${w.name}」落成，${h.name}遣使祝圣，教声大振。`);
+        }
         // 五、身后
         const lastSeat = cityAt(seatAt(Math.max(from, stop - 1 / 12))[1], stop), age = y => `享年 ${ageAt(y)} 岁`;
         const succ = next ? `；${next.name}继任` : '';

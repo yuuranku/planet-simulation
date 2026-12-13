@@ -272,8 +272,7 @@
         }
     };
 }
-    function adjust(C,coast,height,km,hE,cfg,T0,T0ann,rain,U,V,distOcean,current,blur,monsoon,monsoonSea) {
-    const V6 = (cfg.climateV | 0) >= 6 && !cfg.earthReference;
+    function adjust(C,coast,height,km,hE,cfg,T0,T0ann,rain,U,V,distOcean,current,blur) {
     const layers = fit.layers, center = fit.mean, scale = fit.scale;
     const hidden = new Float32Array(40), middle = new Float32Array(28), delta = new Float64Array(8);
     const rainScale = Math.max(0.04,cfg.moisture);
@@ -292,15 +291,7 @@
             const s=(q+phase)%4, dt=dtMean+(delta[q*2]-dtMean)*seasonEffect, dp=dpMean+(delta[q*2+1]-dpMean)*seasonEffect;
             const heat=landEffect*Math.max(-11,Math.min(11,dt*5));
             heatSum[s] += weight * heat;
-            // The rain fit is trained on Earth's geography. On another continent it can
-            // suppress a summer monsoon that the circulation already carries inland, so a
-            // diagnosed onshore summer monsoon is never dried by the fit (it may still be wetter).
-            // q 已按当地半球对齐，s 为同一季在世界日历中的索引。
-            const localSummer = q === 1;
-            const onshore = (monsoon && monsoon[s] && monsoon[s][i] > 0.5) ||
-                (V6 && monsoonSea && monsoonSea[s] && monsoonSea[s][i] > 0.42);
-            const dpRain=localSummer&&onshore?Math.max(0,dp):dp;
-            logRain[s] += weight * landEffect * Math.max(-2.75, Math.min(2.75, dpRain * .85));
+            logRain[s] += weight * landEffect * Math.max(-2.75, Math.min(2.75, dp * .85));
         }
         if (last) {
             for (let s = 0; s < 4; s++) {

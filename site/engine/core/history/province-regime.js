@@ -256,7 +256,7 @@
             seats.forEach((s, i) => {
                 const royal = i === 0;
                 provinces.push({ name: '', base: baseName(h, c, s, lib, unused, rnd), country: k, seat: s.city, holder: royal ? null : holderOf(cls, lib, unused, rnd),
-                    royal: royal || undefined, kind: cls, creation: o.creation, cell: s.cell });
+                    royal: royal || undefined, kind: cls, cell: s.cell });
             });
             for (const i of cellsOf[k]) {
                 if (h.domain[i] && from[i] >= 0)

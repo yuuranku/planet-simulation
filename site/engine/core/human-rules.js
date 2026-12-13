@@ -219,8 +219,17 @@
         dwarf: { maturity: 25, oldAge: 130, maximum: 240, infantMortality: .02, adultMortality: .002, oldAgeMortality: .018 },
         goblin: { maturity: 12, oldAge: 38, maximum: 70, infantMortality: .045, adultMortality: .007, oldAgeMortality: .06 }
     };
-    for (const species of SPECIES)
+    const SPACES={surface:'地表',cave:'地下',seabed:'海底'};
+    function spaces(s) {
+        if(s.spaces!==undefined)return s.spaces;
+        if(s.id==='human')return ['surface','cave','seabed'];
+        if(s.id==='dwarf'||s.id==='goblin')return ['surface','cave'];
+        return ['surface'];
+    }
+    for (const species of SPECIES) {
+        species.spaces=spaces(species);
         species.life = { ...LIFE_PRESETS[species.id] };
+    }
     function strength(def, id) { const t = def && def.traits && def.traits.find(t => t.id === id); return t ? t.strength : 0; }
     const RESERVED_IDS = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
     const CATEGORIES = ['agrarian', 'pastoral', 'maritime', 'highland', 'tribal', 'new-world'];
@@ -251,8 +260,27 @@
         text(v, field + '.' + k); }
     function enumField(v, options, field) { if (typeof v !== 'string' || !options.includes(v))
         throw Error(field + ' 无效'); }
+    const CITY_OPTIONS = {
+        tradition: ['auto', 'east', 'jiangnan', 'shancheng', 'japanese', 'korean', 'west', 'mediterranean', 'slavic', 'celtic', 'boreal', 'fjord', 'arctic', 'steppe', 'iranian', 'mideast', 'southasian', 'swahili', 'archipelago', 'sylvan', 'astral', 'dwarven'],
+        plan: ['auto', 'axial', 'grid', 'organic', 'radial', 'maze'],
+        wall: ['auto', 'rect', 'follow', 'round', 'bastion', 'none'],
+        moat: ['auto', 'water', 'ditch', 'none'],
+        orient: ['auto', 'south', 'terrain'],
+        gates: ['auto', '3', '4', 'many'],
+        core: ['auto', 'yamen', 'palace', 'castle', 'cathedral', 'mosque', 'forum', 'temple', 'none'],
+        suburb: ['auto', 'ribbon', 'none']
+    };
     function cultureExtension(x) {
-        keys(x, ['family', 'people', 'regnal', 'house', 'succession', 'ruler', 'gov', 'rebel', 'places', 'titles'], '文化扩展');
+        keys(x, ['family', 'people', 'regnal', 'house', 'succession', 'ruler', 'gov', 'rebel', 'places', 'titles', 'city'], '文化扩展');
+        if (x.city !== undefined) {
+            keys(x.city, [...Object.keys(CITY_OPTIONS), 'wallFrom'], '城市规划');
+            for (const [key, values] of Object.entries(CITY_OPTIONS))
+                if (x.city[key] !== undefined)
+                    enumField(x.city[key], values, '城市规划 city.' + key);
+            const n = x.city.wallFrom;
+            if (n !== undefined && n !== '' && (!Number.isSafeInteger(n) || n <= 0))
+                throw Error('筑城人口门槛 city.wallFrom 须为正整数或留空');
+        }
         if (x.family !== undefined && x.family !== '')
             enumField(x.family, FAMILIES, '文化族系');
         if (x.regnal !== undefined && x.regnal !== '')
@@ -367,6 +395,10 @@
                 if (seen.has(id))
                     throw Error('互斥词条不能同时选择：' + TRAIT_BY_ID.get(t.id).label + '、' + TRAIT_BY_ID.get(id).label);
         if (scope === 'species') {
+            const habitats=spaces(l);
+            if (!Array.isArray(habitats)||!habitats.length||new Set(habitats).size!==habitats.length||
+                habitats.some(k=>typeof k!=='string'||!Object.hasOwn(SPACES,k)))
+                throw Error('生存空间至少选择地表、地下或海底中的一项，且不可重复');
             if (l.description !== undefined && (typeof l.description !== 'string' || l.description.length > 300))
                 throw Error('种族简介必须为不超过 300 字符的文本');
             if (!Array.isArray(l.temperature) || l.temperature.length !== 2 || l.temperature.some(v => !Number.isFinite(v) || v < -100 || v > 100) || l.temperature[0] >= l.temperature[1])
@@ -386,7 +418,7 @@
         }
         return l;
     }
-    function species(cfg) {
+    function species(cfg, layer='surface') {
         const defs = cfg.speciesLibraries === undefined ? [SPECIES[0]] : cfg.speciesLibraries;
         if (!Array.isArray(defs) || !defs.length)
             throw Error('至少选择一个种族');
@@ -397,7 +429,13 @@
                 throw Error('重复种族 ID：' + l.id);
             ids.add(l.id);
         }
-        return JSON.parse(JSON.stringify(defs));
+        return JSON.parse(JSON.stringify(defs.filter(l=>spaces(l).includes(layer))));
     }
-    G.HumanRules = { VERSION, TRAITS, DOCTRINES, DOCTRINE_DEFAULTS, doctrineDefaults, doctrineOption, doctrineSum, SPECIES, LIFE_DEFAULTS, strength, validateLibrary, species, effects, combine, multiplier, EFFECT_KEYS };
+    // 文明记录使用稳定的种族库 ID。人口账本的种族编号只在当前世界内有效。
+    function cultureSpecies(libraries, culture) {
+        const k = libraries.findIndex(s => s.id === culture.species);
+        if (k < 0) throw Error('请为文明「' + culture.name + '」选择一个已启用的地表种族。');
+        return k;
+    }
+    G.HumanRules = { VERSION, TRAITS, DOCTRINES, DOCTRINE_DEFAULTS, doctrineDefaults, doctrineOption, doctrineSum, SPECIES, SPACES, spaces, LIFE_DEFAULTS, strength, validateLibrary, species, cultureSpecies, effects, combine, multiplier, EFFECT_KEYS };
 })(typeof self !== 'undefined' ? self : this);

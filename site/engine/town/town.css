@@ -4,7 +4,7 @@
   background: var(--coal, #131519); color: var(--type, #f2efe6); border: 1px solid var(--rule, #464c56); box-shadow: var(--shadow, 0 10px 30px #0006);
   font: 13px/1.45 var(--font, "Microsoft YaHei UI", sans-serif); }
 .town-box[hidden] { display: none; }
-.town-box.is-max { left: 8px; top: 8px; right: 8px; bottom: 8px; width: auto; height: auto; }
+.town-box.is-max { left: 44px; top: 8px; right: 8px; bottom: 8px; width: auto; height: auto; }
 .town-box.moving, .town-box.moving * { user-select: none; -webkit-user-select: none; }
 .town-box.moving .town-canvas { pointer-events: none; }
 

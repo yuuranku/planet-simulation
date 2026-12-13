@@ -94,6 +94,7 @@
         if (!$('libModal').hidden)
             $('libModal').hidden = true;
         root.hidden = true;
+        window.dispatchEvent(new Event('library-close'));
         if (G.Home && !$('home').hidden)
             G.Home.renderHome();
         try {

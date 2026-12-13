@@ -108,7 +108,7 @@ async function start(data) {
   }
   let queued = false;
   function draw() { if (queued || document.hidden) return; queued = true; requestAnimationFrame(() => { queued = false; celestial?.prepareFrame(); renderer.render(scene, camera); celestial?.updateLabels(); updatePlaces(); }); }
-  function resize() { const { width, height } = mount.getBoundingClientRect(); const prev = camera.aspect; camera.aspect = width / Math.max(1, height); camera.updateProjectionMatrix(); celestial?.viewportChanged(prev); renderer.setPixelRatio(window.devicePixelRatio || 1); renderer.setSize(width, height, false); draw(); }
+  function resize() { const { width, height } = mount.getBoundingClientRect(); if (width <= 0 || height <= 0) return; const prev = camera.aspect; camera.aspect = width / height; camera.updateProjectionMatrix(); celestial?.viewportChanged(prev); renderer.setPixelRatio(window.devicePixelRatio || 1); renderer.setSize(width, height, false); draw(); }
   const namesStub = { get: () => undefined, applyLabels() {}, attachEditor() {}, destroy() {} };
   const celestial = createCelestial({ scene, planet, camera, controls, mount, payload, names: namesStub, draw, surfaceUniforms: naturalSurface.uniforms, anisotropy: renderer.capabilities.getMaxAnisotropy() });
   if (celestial) celestial.spin.add(graticule);

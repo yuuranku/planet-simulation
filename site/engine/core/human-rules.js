@@ -277,9 +277,10 @@
             for (const [key, values] of Object.entries(CITY_OPTIONS))
                 if (x.city[key] !== undefined)
                     enumField(x.city[key], values, '城市规划 city.' + key);
-            const n = x.city.wallFrom;
+            const raw = x.city.wallFrom;
+            const n = typeof raw === 'string' && /^\d+$/.test(raw.trim()) ? Number(raw) : raw;
             if (n !== undefined && n !== '' && (!Number.isSafeInteger(n) || n <= 0))
-                throw Error('筑城人口门槛 city.wallFrom 须为正整数或留空');
+                throw Error('筑城人口门槛请填写大于 0 的整数，或留空');
         }
         if (x.family !== undefined && x.family !== '')
             enumField(x.family, FAMILIES, '文化族系');

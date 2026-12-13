@@ -1085,7 +1085,7 @@
         const st = G.PoiUI && G.PoiUI.STATE_LABEL || {};
         const fmtY = y => G.HistoryDate ? G.HistoryDate.label(y) : `第 ${y} 年`;
         const wName = (document.getElementById('worldName')?.textContent || '未命名世界').trim();
-        const md = [`# ${wName} · 奇观、重大工程与自然胜景志`, '', `> 生成自 星球推演 1.7.0 · 共收录奇观 ${wn.length} 座、重大工程 ${wk.length} 项、自然胜景 ${nt.length} 处。`, ''];
+        const md = [`# ${wName} · 奇观、重大工程与自然胜景志`, '', `> 生成自 星球推演 1.7.0.1 · 共收录奇观 ${wn.length} 座、重大工程 ${wk.length} 项、自然胜景 ${nt.length} 处。`, ''];
         const row = (...cells) => md.push('| ' + cells.map(v => String(v ?? '').replace(/\|/g, '｜').replace(/[\r\n]+/g, ' ').trim() || '—').join(' | ') + ' |');
         if (wl.length) {
             md.push('## 一、历代世界奇观榜', '');

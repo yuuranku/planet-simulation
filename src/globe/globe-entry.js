@@ -117,8 +117,9 @@ try {
   }
   function resize() {
     const {width, height} = mount.getBoundingClientRect();
+    if (width <= 0 || height <= 0) return;
     const previousAspect = camera.aspect;
-    camera.aspect = width / Math.max(1, height);
+    camera.aspect = width / height;
     camera.updateProjectionMatrix();
     celestial?.viewportChanged(previousAspect);
     renderer.setPixelRatio(window.devicePixelRatio || 1);

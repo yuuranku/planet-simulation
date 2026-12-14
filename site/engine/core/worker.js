@@ -4098,6 +4098,7 @@
                     .then(({ instance }) => {
                         G.Hydro.bindPriorityFlood(instance);
                         G.AtlasCoastField.bind(instance);
+                        if (G.Climate && G.Climate.bindBlur) G.Climate.bindBlur(instance);
                     });
                 await nativeReady;
             }
@@ -4105,6 +4106,7 @@
                 // WASM 加载失败时降级到 JS 兜底内核继续服务同一条消息，不再整条拒绝。
                 G.Hydro.bindPriorityFloodFallback();
                 G.AtlasCoastField.bindFallback();
+                if (G.Climate && G.Climate.bindBlurFallback) G.Climate.bindBlurFallback();
                 nativeReady = Promise.resolve();
             }
             handle(data, (m, t) => self.postMessage(m, t || []));

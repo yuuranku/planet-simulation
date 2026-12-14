@@ -1,6 +1,7 @@
 use std::cell::RefCell;
 
 mod coast;
+mod grid;
 mod priority_flood;
 
 #[derive(Default)]

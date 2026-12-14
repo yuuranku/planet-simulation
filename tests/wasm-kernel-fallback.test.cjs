@@ -136,6 +136,25 @@ function loadTerrainAnalysis(scriptSrc, calls) {
     return sandbox.TerrainAnalysis;
 }
 
+test("climate blur: JS fallback matches wasm exactly", async () => {
+    const sandbox = { console };
+    sandbox.self = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(root, "site/engine/core/climate.js"), "utf8"), sandbox);
+    const Climate = sandbox.Climate;
+    const rand = mulberry(4242);
+    for (const [W, H, r, passes] of [[53, 29, 2, 1], [64, 33, 5, 2], [31, 17, 1, 3], [40, 40, 0, 2], [7, 5, 3, 2]]) {
+        const a = new Float32Array(W * H);
+        for (let i = 0; i < a.length; i++) a[i] = rand() * 4 - 1;
+        Climate.bindBlur(await wasmInstance());
+        const wasmResult = Climate.blur(a, W, H, r, passes);
+        Climate.bindBlurFallback();
+        const jsResult = Climate.blur(a, W, H, r, passes);
+        eqArray(jsResult, wasmResult);
+    }
+});
+
 test("terrain analysis: JS fallback matches wasm exactly (with and without fineLakes)", async () => {
     const W = 31, H = 17, N = W * H;
     const rand = mulberry(99);

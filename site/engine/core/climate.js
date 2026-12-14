@@ -68,7 +68,26 @@
         }
         return d;
     }
+    let blurKernel;
+    function bindBlur(instance) {
+        blurKernel = instance.exports;
+    }
+    function bindBlurFallback() {
+        blurKernel = null; // JS 兜底即下方 blurJs 原实现
+    }
     function blur(a, W, H, r, passes) {
+        if (!blurKernel || a.length !== W * H)
+            return blurJs(a, W, H, r, passes);
+        const { memory, blur_prepare, blur_buffer, blur_run } = blurKernel;
+        if (!blur_prepare(W, H))
+            return blurJs(a, W, H, r, passes);
+        let buffer = memory.buffer;
+        new Float32Array(buffer, blur_buffer(0), a.length).set(a);
+        blur_run(r, passes);
+        buffer = memory.buffer;
+        return new Float32Array(buffer, blur_buffer(0), a.length).slice();
+    }
+    function blurJs(a, W, H, r, passes) {
         let src = Float32Array.from(a), tmp = new Float32Array(a.length);
         for (let p = 0; p < passes; p++) {
             for (let y = 0; y < H; y++) {
@@ -1307,5 +1326,5 @@
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback };
 })(typeof self !== 'undefined' ? self : this);

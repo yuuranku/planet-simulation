@@ -12,7 +12,7 @@ TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / �
 | Noise CoastContext 显式化 | 未开始 | 前置于海岸距离场全套 Rust 化 |
 | 样板簇 TS 迁移（core 纯函数小文件） | 完成 | `src/history/date.ts`、`src/life-text.ts` 已接入 `build:ts` 与 CI 漂移表；新旧两版 A/B 行为等价脚本全过（date 全函数多值域 + life-text 24 个事件分支 + biography 三路径逐字一致，过程中抓到并修正一处转录多加 `.toFixed`）；构建连跑两遍产物 md5 不变；`check:types` 通过。naming.js 不在本簇：它依赖 CultureLibrary 数据形状，留到世界数据契约轮 |
 | kernels 层（rng / noise-core / grid） | 未开始 | |
-| Rust 第一梯队（blur、升降采样、径流累积、town 四内核、timeline 两内核） | 未开始 | 每内核带同输入黄金对比测试 |
+| Rust 第一梯队（blur、升降采样、径流累积、town 四内核、timeline 两内核） | 进行中 | blur 已完成：Rust `grid.rs` 逐字复刻滑动窗口 f64 累加，climate.js 改分发（绑定走 WASM、未绑定走原实现），等价测试含五组形状参数全过。余项未开始，每项带同输入黄金对比测试 |
 | town 按打包标记拆包 + layoutHash 验收 | 未开始 | town-lab 不单独迁移，见设计文档 |
 | app 存储合并（5 个 IndexedDB 收成一个封装） | 未开始 | |
 | globe 收尾（死代码 globe-entry.js、map-loading 双副本）+ citygen 迁移 | 未开始 | globe-bundle 漂移单独跟进 |

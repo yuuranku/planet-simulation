@@ -38,6 +38,19 @@ export const TerrainBuffer = {
   LandComponents: 5, // Int32Array
 } as const;
 
+/** blur_buffer 槽位：可分离盒模糊（grid.rs），与 climate.js 的 blur 一致。 */
+export const BlurBuffer = {
+  Src: 0, // Float32Array（输入兼输出）
+  Tmp: 1, // Float32Array（中间横向结果）
+} as const;
+
+export interface BlurExports {
+  memory: WebAssembly.Memory;
+  blur_prepare(width: number, height: number): number;
+  blur_buffer(slot: number): number;
+  blur_run(radius: number, passes: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -78,4 +91,5 @@ export interface KernelProvider {
   flood: FloodExports;
   coast: CoastExports;
   terrain: TerrainExports;
+  blur: BlurExports;
 }

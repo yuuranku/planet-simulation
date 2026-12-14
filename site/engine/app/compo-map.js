@@ -247,7 +247,7 @@
             refreshLegend();
             G.app && G.app.map && G.app.map.draw();
         } };
-        IMG[k].src = 'app/compo-' + FILES[k] + (k === 'A' || k === 'D' ? '.png' : '.webp') + '?build=170-2';
+        IMG[k].src = 'app/compo-' + FILES[k] + (k === 'A' || k === 'D' ? '.png' : '.webp') + '?build=1703r1';
     }
     const ok = () => ready === NIMG;
     // 小图：按目标宽度（设备像素，按四分之一倍频程分档）从图集缩出；mono>0 时褪成棕墨单色（叠人文图用）
@@ -731,5 +731,11 @@
         const h=width*sp.cv.height/sp.cv.width;
         c.drawImage(sp.cv,x-width/2,y-h,width,h);
     }
-    G.CompoMap = { drawMotherTree, drawFeature, draw, legend, fields, exportSymbols, roadPaths, drawBridge, roadIcon, drawPlace, placeBox, landformAt, ready: ok, _S: S, _classify: classify };
+    function resetWorld() {
+        S.pending = S.loading = S.data = S.F = null;
+        S.tiles.clear();
+        if (S.cache?.cv) S.cache.cv.width = S.cache.cv.height = 0;
+        S.cache = null;
+    }
+    G.CompoMap = { resetWorld, drawMotherTree, drawFeature, draw, legend, fields, exportSymbols, roadPaths, drawBridge, roadIcon, drawPlace, placeBox, landformAt, ready: ok, _S: S, _classify: classify };
 })(window);

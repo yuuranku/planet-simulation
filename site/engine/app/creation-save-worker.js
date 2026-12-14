@@ -1,5 +1,5 @@
 'use strict';
-importScripts('../core/coast-noise.js?build=170-2', '../core/creation.js?build=170-2');
+importScripts('../core/coast-noise.js?build=1703r1', '../core/creation.js?build=1704');
 self.onmessage = async ({ data: doc }) => {
     try {
         const packed = self.Creation.pack(doc);

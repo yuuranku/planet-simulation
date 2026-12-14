@@ -56,7 +56,7 @@
     }
     function polity(h, id, year) {
         const p = h.polities?.[id];
-        if (!p || year < p.born || (p.died != null && year > p.died))
+        if (!p || year < p.born || (p.died != null && year >= p.died))
             return null;
         const name = rowAt(p.names, year), gov = rowAt(p.gov, year), ruling = rowAt(p.rulingCulture, year);
         return { id, name: name ? name[1] : '国名未记录', government: gov ? gov[1] : null, rulingCulture: ruling ? ruling[1] : p.initialCiv ?? null };

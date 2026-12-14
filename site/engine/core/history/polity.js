@@ -7766,6 +7766,8 @@
                     x[0] = J(id, x[0]);
                 for (const c of q.caps)
                     c.year = J(id, c.year);
+                // 静默改奉不一定有解约事件。月份细化后再裁剪超出宗主存续期的记录，
+                // 不合并双方全部事件的随机月份，以免连带改写建国、战役和迁都。
                 for (let i = 0; i < q.vas.length; i += 2)
                     q.vas[i] = J(id, q.vas[i]);
                 for (let i = 0; i < q.ext.length; i += 2)
@@ -7819,6 +7821,28 @@
                         const old = g[0], atChange = govPeriods.some(x => x[0] === old);
                         g[0] = G.HistoryDate.ceil(Math.max(q.born, alignCultureYear(govPeriods, refinedGovPeriods, old, atChange ? J(id, old) : old + db)));
                     }
+            }
+            // 所有政权都已定月。只发布双方都存在的宗藩区间，同月多次改奉取最终状态。
+            for (const q of P) {
+                if (!q.vas.length) continue;
+                const log = q.vas, out = [], end = q.died ?? Infinity;
+                const set = (t, lord) => {
+                    if (t >= end) return;
+                    if (out.length && out[out.length - 2] === t) out.length -= 2;
+                    if ((out.at(-1) ?? -1) !== lord) out.push(t, lord);
+                };
+                for (let i = 0; i < log.length; i += 2) {
+                    const id = log[i+1], lord = P[id];
+                    const from = Math.max(q.born, log[i]), to = Math.min(end, log[i+2] ?? Infinity);
+                    if (!(from < to)) continue;
+                    if (!lord || id === q.id) { set(from, -1); continue; }
+                    const start = Math.max(from, lord.born), stop = Math.min(to, lord.died ?? Infinity);
+                    if (start > from || start >= stop) set(from, -1);
+                    if (start >= stop) continue;
+                    set(start, id);
+                    if (stop < to) set(stop, -1);
+                }
+                q.vas = out;
             }
             for (const A of alliances) {
                 A.from = J(A.founders[0], A.from);
@@ -8271,7 +8295,7 @@
                 campaignEvents.push({ year: G.HistoryDate.time(t), kind: 'campaign', campaign: ep.first, p: ep.a, q: ep.d, r: ep.r, n: ep.n, gain, w: win, wn: win < 0 ? 0 : Math.max(gA.length, gD.length), text, brief, major });
             }
         }
-        return { end, worksRaw: worksSim ? worksSim.exportRaw() : [], military: military.output(), forts: fortManager.forts, holyWars: holyWars.records, human: { peoples:peoples.archive, species, snapshots: humanSnapshots, exchange: humanExchange, migration: humanMigration, economy, ledger: { initial: initialPopulation, births, deaths, migrated }, stats: { snapshotBytes, peakSampledGroups: peakGroups, ms: humanMs }, model: '区块人口以采集时代承载之限的八成为初值；按十年一轮计算出生、死亡、迁徙与相邻陆路粮食，承载之限随发展阶段与治理抬高；战乱、破城、饥荒、瘟疫、民变、迫害和魔灾直接从账上减员。区块总人口逐十年记账，族群构成每百年采样，魔灾撤离、重开时加记。粮食是当轮估算，不含库存和海贸。', shocks: (() => { const n = shockLog.length / 4, year = new Int32Array(n), region = new Int32Array(n), cause = new Uint8Array(n), dead = new Float64Array(n); for (let i = 0; i < n; i++) {
+        return { end, worksRaw: worksSim ? worksSim.exportRaw() : [], military: military.output(), forts: fortManager.forts, holyWars: holyWars.records, human: { peoples:peoples.archive, species, snapshots: humanSnapshots, exchange: humanExchange, migration: humanMigration, economy, ledger: { initial: initialPopulation, births, deaths, migrated }, stats: { snapshotBytes, peakSampledGroups: peakGroups, ms: humanMs }, model: '区块人口以采集时代承载之限的八成为初值；按十年一轮计算出生、死亡、迁徙与跨区调粮，承载之限随发展阶段与治理抬高；战乱、破城、饥荒、瘟疫、民变、迫害和魔灾直接从账上减员。区块总人口逐十年记账，族群构成每百年采样，魔灾撤离、重开时加记。粮食是当轮估算，不计库存；海运调粮仅限已开通、至少一端为远古港镇且两端仍存在的航线。', shocks: (() => { const n = shockLog.length / 4, year = new Int32Array(n), region = new Int32Array(n), cause = new Uint8Array(n), dead = new Float64Array(n); for (let i = 0; i < n; i++) {
                     year[i] = shockLog[4 * i];
                     region[i] = shockLog[4 * i + 1];
                     cause[i] = shockLog[4 * i + 2];

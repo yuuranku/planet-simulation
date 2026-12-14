@@ -2,9 +2,9 @@
 (function () {
     'use strict';
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1702';
+    const RESOURCE_BUILD = '1703r1';
     if (inWorker)
-        importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + RESOURCE_BUILD));
+        importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + (src === 'creation.js' ? '1704' : ['history/cities.js', 'history/polity.js', 'history/index.js', 'history/query.js', 'history/church.js', 'history/dejure.js', 'history/wonders.js'].includes(src) ? '1703r9' : RESOURCE_BUILD)));
     const G = self;
     let world = null, atlas = null, R = null, preparedCurrent = null, rollbackCurrent = null;
     const terrainPreviews = new Map();
@@ -1554,7 +1554,7 @@
         G.Noise.setCoastVersion(earthReference || cfg.terrainInput ? 1 : cfg.terrainV); // 海岸规则随世界版本：模拟（河口、港口、城址）与显示共用；作者画定的海岸不加扭曲
         editorNature = null;
         boundNature = null;
-        STRIP_JOBS.clear(); // 新世界作废所有在途条带
+        abortStripJobs(); // 新世界作废所有在途条带
         // Stage codes also serve single-stage editor tools. Weight them for a complete world here.
         const milestones = [[0, 0], [0.865, 0.15], [0.955, 0.26], [0.968, 0.36], [0.971, 0.85], [0.972, 0.88], [0.976, 0.96], [1, 1]];
         const progress = (stage, f) => {
@@ -2180,6 +2180,7 @@
         });
         // 所有准备及消息复制成功后才切换世界；失败时页面和线程仍指向旧世界。
         world = nextWorld;
+        brushLakes = null;
         atlas = display;
         deepLayers.clear();
         R = nextRenderer;
@@ -2187,7 +2188,7 @@
         editorNature = null;
         boundNature = null;
         terrainPreviews.clear();
-        STRIP_JOBS.clear();
+        abortStripJobs();
         OVERLAY_TASKS.length = 0;
         OVERLAY_DATA = null;
         overlayPost = null;
@@ -2659,6 +2660,7 @@
             human: snapshot ? { region, year: snapshot.year, calculatedThroughYear: snapshot.calculatedThroughYear, groups, economy: land && region ? {
                     demand: economy.foodDemand[region], available: economy.foodAvailable[region],
                     production: economy.foodProduction[region], imported: economy.foodImport[region], exported: economy.foodExport[region],
+                    extra: economy.militaryExtra?.[region], laborLoss: economy.militaryLaborLoss?.[region],
                     hoursPerFoodYear: economy.unitCost[region], guards: economy.guards[region], afterFort: economy.foodAfterFort[region]
                 } : null } : null,
             magic: fields.M ? magicProbe(fields, ci, gx, gy, season) : null,
@@ -2697,6 +2699,11 @@
     // ---------- 城市生成器：只读世界输入（town-input-v1），由城市 Worker 生成街区 ----------
     // ---------- 渐进瓦片：先发预览帧（关闭缩放细节，快数倍），再按横条带补全细节 ----------
     // 条带之间会让出控制权：取消的请求不再继续算，悬浮查询等消息也能及时处理
+    function abortStripJobs() {
+        for (const job of STRIP_JOBS.values())
+            job.post({ type: 'aborted', requestType: 'render', id: job.id });
+        STRIP_JOBS.clear();
+    }
     const STRIP_JOBS = new Map(); // id -> job
     let stripTimer = 0;
     const STRIP_ROWS = 64;
@@ -2824,6 +2831,7 @@
         scheduleOverlays();
     }
     // 首开只传地图、战史统计与折叠卡片需要的字段。完整军报和结算流水由当前世界持有。
+    const waitingHistory = new Set();
     const historyJobs = new Map(), historyIds = new WeakMap();
     function campaignBrief(c) {
         const { id, attacker, defender, source, target, startTime, resultTime, endTime, objective, status,
@@ -3850,7 +3858,7 @@
             if (/^creation(Terrain|LakePreview|RebuildTerrain|Nature|Relief)$/.test(m.type))
                 G.Noise.setCoastVersion(1);
             if (m.type === 'generate' && m.earthReference && m.earthCacheKey) {
-                const key = RESOURCE_BUILD + ':' + m.earthCacheKey + ':' + m.earthReference.identity;
+                const key = '1703r9:' + m.earthCacheKey + ':' + m.earthReference.identity;
                 const run = async () => {
                     post({ type: 'progress', stage: '地球 · 读取本机存档', f: 0 });
                     const base = await G.EarthCache.read(key).catch(() => null);
@@ -3958,7 +3966,7 @@
                 creationHuman(m, post);
             else if (m.type === 'render') {
                 if (!R)
-                    return;
+                    throw Error('当前没有打开的世界');
                 const renderer = m.req.terrainKey ? terrainPreviews.get(m.req.terrainKey)?.renderer : R;
                 if (!renderer)
                     throw new Error('地形预览已更新');
@@ -4041,9 +4049,15 @@
                 const source = world?.historySource || world;
                 const pending = G.EarthCache?.history(source?.Hc?.Pol?.military);
                 if (pending) {
+                    waitingHistory.add(m.id);
                     pending.then(() => {
+                        if (!waitingHistory.delete(m.id)) return;
                         if ((world?.historySource || world) === source) handle(m, post);
-                    }, error => post({ type: 'error', requestType: 'history', id: m.id, message: error.message }));
+                        else post({ type: 'aborted', requestType: 'history', id: m.id });
+                    }, error => {
+                        if (waitingHistory.delete(m.id))
+                            post({ type: 'error', requestType: 'history', id: m.id, message: error.message });
+                    });
                     return;
                 }
                 if (!world?.Hc)
@@ -4074,8 +4088,10 @@
             }
             else if (m.type === 'historyNext')
                 sendHistoryBatch(m.id, post);
-            else if (m.type === 'historyCancel')
+            else if (m.type === 'historyCancel') {
+                waitingHistory.delete(m.id);
                 historyJobs.delete(m.id);
+            }
             else if (m.type === 'route')
                 post({ type: 'route', id: m.id, data: world ? roadRoute(m.points, m.mode || 'walk', m.year) : null });
             else if (m.type === 'personGenerate') {
@@ -4085,6 +4101,7 @@
                 G.Life.validateRecord(person, m.request.worldKey);
                 post({ type: 'personGenerate', id: m.id, data: person });
             }
+            else throw Error('未知推演请求：' + m.type);
         }
         catch (err) {
             if (m.type === 'history' || m.type === 'historyNext')

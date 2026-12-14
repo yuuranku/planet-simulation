@@ -46,6 +46,25 @@
     // ---------- 更新说明（最新在前） ----------
     // 第一条是当前版本，展开显示；其余折叠
     const NOTES = [
+      ['1.7.0.4', '编辑、历史与存档可靠性 · 2026-12-14', [
+        '跨经线编辑：从地图右缘画到左缘时，涂抹改界沿最近路径接续，避免误涂整幅地图。连续打开或退出编辑时，过期请求不再遮挡、覆盖新草稿。',
+        '人物档案：尚未打开地图或正在推演时会给出明确提示。切换世界后丢弃旧人物回执，包括使用同一存档标识的个人地球。',
+        '世界导入：文件还原成功后再写入本机存档，保存成功后再更新关联文件。照片同号但内容不同时分开保存，同步修正世界与城镇笔记的图片引用。',
+        '文明与语言：删除文明后保留其语言和原范围，可在「未归属语言」中定位、重新归属或删除。跨范围调整会先告知受影响格数，支持撤销。',
+        '交通：城市不足两座也能清理已失效的自动路线，手绘线路保留。检查世界会提示待处理路线，生成前再次校验。',
+        '编辑与生成：改回原名时重新判断是否仍有待应用内容；区分按当前编辑生成与完整历史推演。改善城市匹配、草稿保存和重复进入编辑器的处理。',
+        '历史与外交：修正宗主尚未建国或已灭亡时的效忠关系，统一灭国月份的判断；排除建城晚于废弃的无效遗址，编年史不再提前列出终年以后的事件。旧世界重开时，相关遗址数和历史条目可能相应减少。',
+        '人物与人口：按月显示短任期，避免生平里不符合年龄的亲属称谓。地区面板列出最近一期留存的多笔迁徙与文化交流，并补上魔灾区恢复宜居和迁入情况。',
+        '粮食收支：地图与历史面板区分本地净产、调粮、驻军人数和额外口粮；说明海运调粮的港镇与通航限制。',
+        '地图与导出：退出编辑、切换世界或取消任务时及时回收画布、瓦片、预览和后台任务。完善导出取消、旧偏好兼容、低内存倍率限制和移动端文件保存。',
+        '操作稳定性：修复连续导航选点、旧路线回填、悬浮信息异常后不再刷新，以及切换世界时部分地图与历史请求未正确结束的问题。',
+        '兼容性：保留原有存档格式和推演规则版本。建议在覆盖同一世界前另存一份世界文件。'
+      ]],
+      ['1.7.0.3', '便携启动与军粮返还', [
+        'Windows 便携版内置本地服务，完整解压即可运行。修复端口被占用时无法启动的问题，重复启动同一版本会复用已打开的服务。',
+        '修复因兵力不足而取消出征时，预扣的军粮没有退回的问题。',
+        'Android 保留左右横屏、摄像头条和离线存档。构建流程增加 TypeScript 生成文件一致性检查和自动测试。'
+      ]],
       ['1.7.0.2', '暖湿气候下的荒漠分布修复', ['修复暖湿设定下大陆内陆降水偏少、荒漠连成大片的问题。水汽从海洋到达内陆的距离、沿途山脉和风向都会影响降雨。', '已有的程序生成世界可在 A3「柯本气候分类」或 A4「生物群系」的重摇菜单中选择「同种子重算新版气候」。重算会影响水系和人文等关联图层，建议先导出存档。']],
       ['1.7.0.1', '球体地图修复', ['修复关闭球体地图后再次进入出现黑屏的问题。', '修复文化库中的筑城人口门槛以数字文本保存时计算失败的问题。']],
       ['1.7.0', '魔法、奇观与重大工程', [
@@ -599,7 +618,7 @@
         });
         $('libAll').onclick = () => { setSel(allLibs().map(l => l.id)); renderLibrary(); };
         $('libNew').onclick = () => editLib({ cat: 'agrarian', n: {}, t: { monarchy: ['王国'], empire: ['帝国'], republic: ['共和国'], cityRepublic: ['城邦共和国'], nomadic: ['部族邦联'], tribal: ['部落联盟'], primitive: ['诸部'], chiefdom: ['酋邦'], league: ['联盟'], jimi: ['羁縻州', '土司'], nomad: ['部', '旗', '盟'], tribe: ['部落', '寨'], clan: ['氏族'] }, c: { roots: [], prefixes: [], suffixes: [] } }, true);
-        $('libExport').onclick = () => { const sel = getSel() || allLibs().map(l => l.id); const data = { schema: 'planet-culture-libraries-v1', libraries: allLibs().filter(l => sel.includes(l.id)).map(({ builtin: b, ...l }) => l) }; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = '文化库.json'; a.click(); };
+        $('libExport').onclick = () => { const sel = getSel() || allLibs().map(l => l.id); const data = { schema: 'planet-culture-libraries-v1', libraries: allLibs().filter(l => sel.includes(l.id)).map(({ builtin: b, ...l }) => l) }; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data)], { type: 'application/json' })); a.download = '文化库.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); };
         $('libImport').onclick = () => $('libFile').click();
         $('libFile').onchange = async (e) => {
             const f = e.target.files[0];

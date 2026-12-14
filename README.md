@@ -4,25 +4,35 @@
 
 ## 当前版本
 
-**星球推演 1.7.0.2 · 暖湿气候下的荒漠分布修复**
+**[星球推演 1.7.0.4 · 地图编辑、历史推演与存档修复](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.4)**
 
-修复暖湿设定下大陆内陆降水偏少、荒漠连成大片的问题。水汽从海洋到达内陆的距离、沿途山脉和风向都会影响降雨。
+从 1.7.0.2 升级时，直接安装 1.7.0.4 即可。这个版本已包含 1.7.0.3 的全部改动。
 
-已有的程序生成世界可在 A3「柯本气候分类」或 A4「生物群系」的重摇菜单中选择「同种子重算新版气候」。重算会影响水系和人文等关联图层，建议先导出存档。
+**[下载 Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.4/planet-simulation-1.7.0.4-windows-x64-portable.zip)** · **[下载 Android APK](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.4/planet-simulation-1.7.0.4-android.apk)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [地球数据来源](site/engine/data/earth/SOURCES.md)
 
-新建世界时，第六步可以开启「魔法与奥秘」。在 B11「兴趣点地图」找到奇观和重大工程，点击城名就能从世界地图进入城市实景。
+- **Windows x64**　完整解压到新文件夹，双击 `启动世界生成器.cmd`，使用期间保留启动窗口。若旧版有 `本机端口.txt`，请先关闭旧版，把文件复制到新版启动器旁，用原浏览器打开。默认端口是 `18971`。
+- **Android 8.0 及以上**　下载 APK 后直接覆盖安装。包名和签名与上一版相同，卸载旧版会清除本地数据。
 
-**[1.7.0.2 发布说明](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.2)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [地球数据来源](site/engine/data/earth/SOURCES.md)
+**更新前请导出重要世界和资料库。** 存档格式与推演规则版本不变。重新打开旧世界时，建城晚于废弃的遗址和超出时间范围的历史条目会被过滤，数量可能减少。建议先另存一份，再覆盖原文件。
 
-### 下载与运行
+## 1.7.0.4 · 地图编辑、历史推演与存档修复
 
-| 平台 | 使用方法 |
-| --- | --- |
-| [Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.2/planet-simulation-1.7.0.2-windows-portable.zip) | 完整解压 ZIP，双击 `启动世界生成器.cmd`。已内置运行环境，使用期间请保留启动窗口。 |
-| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.2/planet-simulation-1.7.0.2-android.apk) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
-| 桌面版（Windows / macOS / Linux，自下一个版本起） | 在 [Releases](https://github.com/yuuranku/planet-simulation/releases) 下载对应平台与架构的 ZIP（文件名含系统与架构，如 `planet-simulation-<版本>-linux-amd64.zip`），完整解压后运行里面的 `planet-server`（Windows 为 `planet-server.exe`），无需预装 Python 或 Node。保持窗口打开即可启动，关闭窗口停止。macOS 首次打开若被 Gatekeeper 拦截，请右键点该文件选择「打开」。 |
+- **地图编辑**　从地图右边缘画到左边缘时，笔刷沿最近的路径接续。快速切换世界或反复进出编辑器，旧任务不会再覆盖新草稿。
+- **存档导入**　先还原世界，成功后再写入本机存档。两张照片编号相同但内容不同时，分别保存，并更新世界和城镇笔记里的引用。
+- **文明与交通**　删除文明后，原有语言仍可在「未归属语言」里找回。城市不足两座时也能清理失效的自动路线，手绘路线会保留。
+- **历史与人物**　修正宗主国尚未建立或已经灭亡时的效忠关系。编年史不再提前显示后续事件，短任期能精确到月。切换世界后，旧的人物档案请求不会写进新世界。
+- **人口与粮食**　地区面板可查看近期的多笔迁徙和文化交流记录。地图和历史面板分别列出本地净产、调粮、驻军人数与额外口粮。
+- **地图显示与导出**　保留三维球体原有的群系颜色，补齐新群系的配色。取消导出或切换世界时释放画布、瓦片和后台任务，低内存设备会限制导出倍率。
 
-**更新前请先导出重要存档和资料库。** Windows 版默认端口从 `18860` 改为 `18971`，旧版世界不会自动出现在新端口的列表中。请在旧版导出世界文件，再到新版总览选择「导入存档」。Android 版沿用上一版的包名和签名，建议直接覆盖安装，避免卸载时清除本地数据。
+## 1.7.0.3 · 便携启动与军粮返还
+
+- **Windows 便携启动**　内置本地服务，无需安装 Python 或 Node.js。修复端口被占用时无法启动的问题，重复启动同一版本会复用已打开的服务。
+- **军粮返还**　出征因兵力不足取消时，系统会退回已预扣的军粮。
+- **Android 与构建**　保留左右横屏、摄像头条和离线存档，整合 TypeScript 构建、生成文件一致性检查和自动测试。
+
+## 1.7.0.2 · 暖湿气候下的荒漠分布修复
+
+修复暖湿设定下大陆内陆降水偏少、荒漠连成大片的问题。已有的程序生成世界可在 A3「柯本气候分类」或 A4「生物群系」的重摇菜单选择「同种子重算新版气候」。重算会影响水系和人文等关联图层。
 
 ## 1.7.0 新增内容
 
@@ -36,7 +46,7 @@
 
 ### 体验示例世界
 
-在 Windows 便携版的 `docs` 文件夹选一份 `.planet.zip`，从总览导入。请保留存档本身的压缩格式。安卓用户也可以将这些文件复制到手机后导入。
+如已保存以下示例世界，可在总览选择「导入存档」打开 `.planet.zip` 文件，无需解压。
 
 - 「母树与环海」可以从望海母树进入树干里的城市。
 - 「遗脊与高原」适合拉远观察巨兽遗脊形成的山脉。
@@ -76,7 +86,7 @@
 
 ### 平台支持
 
-- Windows 通过 Python 本地静态服务运行网页。
+- Windows 便携版内置 Go 本地服务器，从源码运行也可以使用 Python。
 - Android 通过 WebView 加载共享的 <code>site/</code> 网页资源。
 - Android 支持系统文件选择器处理世界和图片导入，使用原生桥接处理文件保存。
 - Android 支持 Android 8.0 及以上版本，具体构建条件见 [<code>android/README.md</code>](android/README.md)。
@@ -104,7 +114,7 @@
 
 ### Node.js 构建
 
-**1.7.0.2 构建提示**　直接运行请使用仓库中的 `site/`。`build:ts` 与 `build:world-package` 的产物已与仓库运行文件对账一致（CI 做漂移检查）；`build:globe` 的 bundle 与 1.7.0.2 发布包仍有差异，调试构建请在独立目录进行。
+**构建提示**　直接运行请使用仓库中的 `site/`。`build:ts` 与 `build:world-package` 的产物已与仓库运行文件对账一致（CI 做漂移检查）；`build:globe` 的 bundle 与 1.7.0.2 发布包仍有差异，调试构建请在独立目录进行。
 
 需要 Node.js 和 npm。安装依赖
 
@@ -174,7 +184,7 @@ GitHub Actions 配置位于 [<code>.github/workflows/ci.yml</code>](.github/work
 - 检查 Rust 地形分析 crate 能否通过 `wasm32-unknown-unknown` 目标的编译检查。
 - 执行 Node.js 回归测试并上传原始日志。
 
-历史规则测试已于 1.7.0.2 后全量恢复通过（58/58），测试基线任务为阻断检查：测试失败会使 CI 失败。基线记录见 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。
+1.7.0.4 通过了全部 59 项 Node 测试。测试失败会使 CI 失败。基线记录见 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。
 
 CI 不保存 Android 发布签名，也不生成正式 APK。Android Debug 构建需要 JDK、Android SDK 和 Gradle 环境，发布包按照 [<code>docs/release-checklist.md</code>](docs/release-checklist.md) 执行。
 

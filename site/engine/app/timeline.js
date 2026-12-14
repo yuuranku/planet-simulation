@@ -956,7 +956,7 @@
             return; if (!cityByRegion.has(c.r))
             cityByRegion.set(c.r, []); cityByRegion.get(c.r).push(i); });
         rows = [];
-        H.ancient.forEach((a, i) => { const cr = H.cradles[a.cradle]; rows.push({ kind: 'ancient', i, name: a.name, species:a.species, type: a.typeLabel, lib: a.lib, ages: a.ages, end: a.fall, start: a.ages[1] || 0, x: cr.x, y: cr.y, color: ancColor(i), stageNames: a.stageNames, succ: a.successor }); });
+        H.ancient.forEach((a, i) => { const cr = H.cradles[a.cradle]; rows.push({ kind: 'ancient', i, name: a.name, species:a.species, type: a.typeLabel, lib: a.lib, ages: a.ages, end: Math.min(endTime(), a.fall), fallen: a.fall <= endTime(), start: a.ages[1] || 0, x: cr.x, y: cr.y, color: ancColor(i), stageNames: a.stageNames, succ: a.successor }); });
         H.civs.forEach((c, i) => rows.push({ kind: 'civ', i, name: c.name, species:c.species, type: c.typeLabel, lib: c.lib, ages: c.ages, end: H.E, start: c.start || 0, x: c.hx, y: c.hy, color: civColor(i), stageNames: c.stageNames, titles: c.titles }));
         rows.sort((a, b) => (a.kind === b.kind ? 0 : a.kind === 'ancient' ? -1 : 1) || a.start - b.start);
         diplomacy = G.HistoryAlliances.create(H.alliances, (p, y) => capAt(p, y)[2], kmR);
@@ -991,11 +991,12 @@
         return H.human.species.length > 1 ? cultureOwner(c) + ' · ' + c.name : c.name;
     }
     const rulingCultureAt = (q, y) => eraOf(q.rulingCulture, y, -1);
+    const polityAlive = (q,y) => !!q && y >= q.born && (q.died == null || y < q.died);
     function rulingCultureText(p, y) {
         const q = H.polities[p];
         if (y < q.born)
             return '尚未建国';
-        if (q.died !== null && q.died !== undefined && y > q.died)
+        if (!polityAlive(q,y))
             return '已亡';
         const c = cultureDef(rulingCultureAt(q, y));
         return c ? cultureName(rulingCultureAt(q, y)) + (c.lib ? ' · ' + c.lib : '') : '尚未形成';
@@ -1071,7 +1072,12 @@
         return f>=0 ? H.regionF[f] : 0;
     }
     const orgAt = (p, y) => { const o = H.polities[p].org; return o !== null && o !== undefined && y >= o; };
-    function liegeAt(p, y) { return G.AdminSys.liegeAt(H.polities[p], y); }
+    function liegeAt(p, y) {
+        const q = H.polities[p];
+        if (!polityAlive(q,y)) return -1;
+        const lord = G.AdminSys.liegeAt(q, y);
+        return lord >= 0 && lord !== p && polityAlive(H.polities[lord],y) ? lord : -1;
+    }
     // 纸页卡头的插画角饰：城市、废墟、关堡、国家
     function vig(el, kind) { el.classList.add('has-vig'); el.style.setProperty('--vig', `url("${new URL(`app/ui/vig-${kind}.webp`, location.href).href}")`); }
     const countryName = p => polName(p, year, Math.max(1, ownedN[p]));
@@ -2371,7 +2377,7 @@
         for (let k = 0; k < O.segA.length; k++)
             if (S[O.segA[k]] !== S[O.segB[k]])
                 ghostPath.addPath(segPath[k]);
-        if (year < q.born || year > lifeEnd(p))
+        if (year < q.born || (q.died != null && year > q.died))
             setYear(q.born);
         else
             setYear(year);
@@ -2477,7 +2483,7 @@
                             why = `，死于与${nameWhen(o, t)}之战`;
                     }
                 }
-                evs.push({ kind: 'ruler', time: t, year: t, p, text: `${r[2] || '君主'}${r[1]}${FATE[r[8]] || ''}${why}（在位 ${Math.max(1, Math.round(t - r[0]))} 年）`, major: true });
+                evs.push({ kind: 'ruler', time: t, year: t, p, text: `${r[2] || '君主'}${r[1]}${FATE[r[8]] || ''}${why}（在位 ${G.HistoryDate.duration(r[0], t)}）`, major: true });
             });
             evs.sort((a, b) => a.time - b.time);
         }
@@ -2521,7 +2527,7 @@
       <div class="tf-dyns">${HS.map((x, k) => {
             const list = manyHouses ? rulersOf(k) : rulersOf(0), yrs = Math.max(0, houseEnd(k) - x[0]);
             return `<details class="tf-dyn" data-dy="${x[0]}" data-de="${houseEnd(k)}"><summary><i style="background:${HC[k % HC.length]}"></i><span><b>${esc(x[1])}</b><small>${shortDate(x[0])} — ${k + 1 < HS.length ? shortDate(HS[k + 1][0]) : (rulerChanged ? '终局调整前' : alive0 ? '至今' : shortDate(end))} · ${Math.round(yrs)} 年 · ${list.length} 位${k && x[2] ? ' · 政变夺位' : ''}</small></span></summary>
-        <ol class="tf-reigns">${list.slice(0, 120).map(([r, i]) => { const last = i + 1 >= R.length, len = rEnd(i) - r[0]; return `<li data-year="${r[0]}" data-end="${last ? end + 1 : R[i + 1][0]}" title="${esc((G.RulerLife.ACC[r[6]] || '') + (r[8] && G.RulerLife.FATE[r[8]] ? ' · ' + G.RulerLife.FATE[r[8]] : ''))}"><em>${i + 1}</em><span>${rName(r[1])}<small>${enchanted.has(i)?'法师 · ':''}${esc(r[2])}</small></span><b>${shortDate(r[0])}</b><s>${last ? (rulerChanged ? '终局调整前' : alive0 ? '在位' : '末代') : Math.max(1, Math.round(len)) + ' 年'}</s><button class="tf-life-btn" data-life="${i}" title="生成这位君主的一生">生平</button></li>`; }).join('')}${list.length > 120 ? `<li class="none">……另有 ${list.length - 120} 位</li>` : ''}</ol></details>`;
+        <ol class="tf-reigns">${list.slice(0, 120).map(([r, i]) => { const last = i + 1 >= R.length; return `<li data-year="${r[0]}" data-end="${last ? end + 1 : R[i + 1][0]}" title="${esc((G.RulerLife.ACC[G.RulerLife.accession(H,p,i)] || '') + (r[8] && G.RulerLife.FATE[r[8]] ? ' · ' + G.RulerLife.FATE[r[8]] : ''))}"><em>${i + 1}</em><span>${rName(r[1])}<small>${enchanted.has(i)?'法师 · ':''}${esc(r[2])}</small></span><b>${shortDate(r[0])}</b><s>${last ? (rulerChanged ? '终局调整前' : alive0 ? '在位' : '末代') : G.HistoryDate.duration(r[0], rEnd(i), true)}</s><button class="tf-life-btn" data-life="${i}" title="生成这位君主的一生">生平</button></li>`; }).join('')}${list.length > 120 ? `<li class="none">……另有 ${list.length - 120} 位</li>` : ''}</ol></details>`;
         }).join('')}</div>`, 'tf-rulersec') : '';
         // 历代都城：迁都链
         const capName = c => c[1] >= 0 && H.cities[c[1]] ? esc(cityName(c[1], c[0])) : nomadQ(q) && !(q.settled != null && c[0] >= q.settled) ? '王庭<small>逐水草而居</small>' : stageAt(c[2], c[0]) <= 2 ? '部落中心' : '<small>尚无城邑</small>';
@@ -2578,7 +2584,7 @@
     }
     const fadeEnd = u => u.classList.toggle('end', u.scrollHeight - u.clientHeight - u.scrollTop < 2);
     function focusReligionAt(q, y) {
-        if (y < q.born || (q.died != null && y > q.died))
+        if (!polityAlive(q,y))
             return null;
         const current = q.creationCurrent && y >= q.creationCurrent.year ? q.creationCurrent : null;
         if (current?.religion != null) return app.data.religions[current.religion]?.name ?? null;
@@ -2588,7 +2594,7 @@
     function renderFocusLive() {
         if (focusP < 0 || $('tlFocus').hidden)
             return;
-        const p = focusP, q = H.polities[p], end = lifeEnd(p), alive = year >= q.born && year <= end;
+        const p = focusP, q = H.polities[p], end = lifeEnd(p), alive = polityAlive(q,year);
         const n = alive ? countAt(p, year) : 0, c = alive ? capAt(p, year) : null;
         if ($('tlMilitary') && G.MilitaryUI) {
             const box = $('tlMilitary'), open = !box.closest('details') || box.closest('details').open;
@@ -2659,7 +2665,7 @@
                     const age=Math.floor(r[7]+(year-r[0])*(r[11]??1));
                     const origin=H.human?.species?.[r[10]]?.label;
                     const rank=mage ? '法师君主 · '+esc(app.data.magic.schools[mage.wind].name) : '在位';
-                    now.innerHTML = `<small>${dateLabel(year)} ${rank}</small><b>${esc(r[1])}</b><span>${esc(h)} · ${esc(r[2])} · 第 ${i + 1} 位 · 已在位 ${Math.max(0, Math.floor(year - r[0]))} 年${origin?' · '+esc(origin):''}${r[7] ? (mage?' · 生理年龄 ':' · ')+age+' 岁' : ''}</span>${r[6] ? `<span>上位：${esc(G.RulerLife.ACC[r[6]] || '')}${r[7] ? `（${r[7]} 岁即位）` : ''}</span>` : ''}<button class="tf-life-now" data-life="${i}">生成这位君主的一生</button>`;
+                    now.innerHTML = `<small>${dateLabel(year)} ${rank}</small><b>${esc(r[1])}</b><span>${esc(h)} · ${esc(r[2])} · 第 ${i + 1} 位 · 已在位 ${G.HistoryDate.duration(r[0], year)}${origin?' · '+esc(origin):''}${r[7] ? (mage?' · 生理年龄 ':' · ')+age+' 岁' : ''}</span>${r[6] ? `<span>上位：${esc(G.RulerLife.ACC[G.RulerLife.accession(H,p,i)] || '')}${r[7] ? `（${r[7]} 岁即位）` : ''}</span>` : ''}<button class="tf-life-now" data-life="${i}">生成这位君主的一生</button>`;
                 }
                 const mk = $('tlReignMark');
                 if (mk)
@@ -4993,7 +4999,7 @@
                 x.fillStyle = `rgb(${STAGE_COL[s]})`;
                 x.fillRect(X(a), y0 + 3, Math.max(1, X(b) - X(a)), ROW_H - 6);
             }
-            if (row.kind === 'ancient') {
+            if (row.fallen) {
                 x.font = '10px sans-serif';
                 x.fillStyle = '#8b7f70';
                 x.fillText('亡', X(row.end) + 4, y0 + ROW_H / 2);
@@ -5008,7 +5014,7 @@
         for (let s = 1; s <= 8; s++)
             if (row.ages[s] != null && row.ages[s] < row.end)
                 ages.push(`${row.stageNames[s]} ${row.ages[s]}`);
-        return `${row.name}（${cultureOwner(row)} · ${row.type}文明 · 文化库：${row.lib}）\n${ages.join(' → ')}${row.kind === 'ancient' ? `\n约${dateLabel(row.end)}衰亡，故地并入${row.succ >= 0 ? H.civs[row.succ].name : '后来者'}` : ''}${row.titles ? `\n政体称谓：${[row.titles[2], row.titles[3], row.titles[4], row.titles[5]].filter(Boolean).join(' → ')}` : ''}`;
+        return `${row.name}（${cultureOwner(row)} · ${row.type}文明 · 文化库：${row.lib}）\n${ages.join(' → ')}${row.fallen ? `\n约${dateLabel(row.end)}衰亡，故地并入${row.succ >= 0 ? H.civs[row.succ].name : '后来者'}` : ''}${row.titles ? `\n政体称谓：${[row.titles[2], row.titles[3], row.titles[4], row.titles[5]].filter(Boolean).join(' → ')}` : ''}`;
     }
     // 人口只读最近一个不晚于当前年份的采样，不插值也不借用未来数据。
     function humanSnapshotAt(y) {
@@ -5092,6 +5098,16 @@
             rows.unshift(['词条日期', `${dateLabel(y)}；关联人口取第 ${snap.year} 年采样`]);
         return rows;
     }
+    function latestLocal(records, r, y, migration = false) {
+        const hits = [];
+        let latest = -Infinity;
+        for (const e of records || []) {
+            if (e.year > y || e.year < latest || (migration ? e.from !== r && e.to !== r : e.region !== r)) continue;
+            if (e.year > latest) { latest = e.year; hits.length = 0; }
+            hits.push(e);
+        }
+        return hits;
+    }
     function humanRows(r, y) {
         if (!H.human)
             return [];
@@ -5101,48 +5117,51 @@
         if (snap.offsets[r] === undefined || snap.offsets[r + 1] === undefined)
             return [['人口记录', `第 ${snap.year} 年 · 无此地区数据`]];
         const peoples=H.human.peoples;
-        const empty=peoples?.disasters.find(z=>z.r===r && z.year<=y && y<(z.reopened ?? Infinity));
+        const disaster=peoples?.disasters?.findLast(z=>z.r===r && z.year<=y);
+        const empty=disaster && y<(disaster.reopened ?? Infinity) ? disaster : null;
         if(empty) return [['人口记录','魔灾封闭区 · 无人居住'],['灾变记录',dateLabel(empty.year)+'有 '+empty.moved.toLocaleString('zh-CN')+' 人撤离，'+empty.dead.toLocaleString('zh-CN')+' 人遇难']];
         const rows = humanGroupRows([r], snap), changes = H.human.exchange || [];
+        if(disaster && disaster.reopened<=y) rows.push(['灾变记录', `${dateLabel(disaster.year)}撤离 ${disaster.moved.toLocaleString('zh-CN')} 人、遇难 ${disaster.dead.toLocaleString('zh-CN')} 人；${dateLabel(disaster.reopened)}恢复宜居，首批迁入 ${(disaster.resettled ?? 0).toLocaleString('zh-CN')} 人`]);
         if(peoples?.initial[r]>0) rows.push(['最早居民', H.human.species[peoples.founder[r]].label+' · '+peoples.initial[r].toLocaleString('zh-CN')+' 人']);
         const state=H.polities[ownerAt(r,y)]?.community?.findLast(a=>a.year<=y);
         if(state && (app.data.magic || H.human.species.length>1))
             rows.push(['族群政策',state.policy]);
         rows[0] = ['人口记录', `${dateLabel(y)}约 ${Math.round(regPopAt(r, y)).toLocaleString('zh-CN')} 人（户口逐十年记账）· 族群构成取第 ${snap.year} 年采样`];
         rows.push(...humanTraitRows(r, snap, y));
-        let latest = null;
-        for (const e of changes)
-            if (e.region === r && e.year <= y && (!latest || e.year > latest.year))
-                latest = e;
-        if (latest) {
-            const trait = G.HumanRules.TRAITS.find(t => t.id === latest.trait);
-            rows.push(['文化交流', `第 ${latest.year} 年 · 部分居民由${cultureName(latest.targetCulture)}转向${cultureName(latest.sourceCulture)}；当地吸收${trait ? trait.label : latest.trait}词条`]);
+        const exchanges = latestLocal(changes, r, y);
+        if (exchanges.length) {
+            const text = exchanges.map(e => {
+                const trait = G.HumanRules.TRAITS.find(t => t.id === e.trait);
+                return `${cultureName(e.targetCulture)}部分居民转向${cultureName(e.sourceCulture)}，当地吸收${trait?.label || e.trait}词条`;
+            });
+            rows.push(['文化交流', `第 ${exchanges[0].year} 年 · ${text.join('；')}`]);
         }
-        let migration = null;
-        for (const e of H.human.migration || [])
-            if ((e.from === r || e.to === r) && e.year <= y && (!migration || e.year > migration.year))
-                migration = e;
-        if (migration) {
-            const who = H.human.species[migration.species];
-            const route = migration.to === r ? '迁入' : '迁出';
-            rows.push(['迁徙记录', `第 ${migration.year} 年 · ${who ? who.label : '未知种族'}${route} ${Math.round(migration.population).toLocaleString('zh-CN')} 人（每期仅保留部分记录）`]);
-            rows.push(['迁徙条件', `路程 ${migration.travelDays.toFixed(1)} 天 · 折算成本 ${migration.costDays.toFixed(1)} 天 · ${migration.reason}`]);
+        const moves = latestLocal(H.human.migration, r, y, true);
+        if (moves.length) {
+            const prefix = i => moves.length > 1 ? `${i+1}. ` : '';
+            const records = moves.map((e,i) => `${prefix(i)}${H.human.species[e.species]?.label || '未知种族'}${e.to===r?'迁入':'迁出'} ${e.population.toLocaleString('zh-CN')} 人`);
+            const costs = moves.map((e,i) => `${prefix(i)}路程 ${e.travelDays.toFixed(1)} 天 · 折算成本 ${e.costDays.toFixed(1)} 天 · ${e.reason}`);
+            const inbound = moves.reduce((n,e)=>n+(e.to===r?e.population:0),0);
+            const outbound = moves.reduce((n,e)=>n+(e.from===r?e.population:0),0);
+            const subtotal = moves.length>1 ? `样本合计迁入 ${inbound.toLocaleString('zh-CN')} 人、迁出 ${outbound.toLocaleString('zh-CN')} 人 · ` : '';
+            rows.push(['迁徙记录', `第 ${moves[0].year} 年 · ${subtotal}${records.join('；')}（仅列该期留存样本）`]);
+            rows.push(['迁徙条件', costs.join('；')]);
         }
         const economy = H.human.economy;
         if (economy && y >= H.E && snap.year === H.E) {
             const demand = economy.foodDemand[r], available = economy.foodAvailable[r], cost = economy.unitCost[r];
             if (Number.isFinite(demand) && Number.isFinite(available))
-                rows.push(['终局粮食估计', `需求 ${Math.round(demand).toLocaleString('zh-CN')} · 可用 ${Math.round(available).toLocaleString('zh-CN')} 人年粮（不含库存和海贸）`]);
+                rows.push(['终局粮食估计', `需求 ${Math.round(demand).toLocaleString('zh-CN')} · 可用 ${Math.round(available).toLocaleString('zh-CN')} 人年粮（不计库存）`]);
             if (economy.foodProduction && economy.foodImport && economy.foodExport) {
                 const f = v => Math.round(v).toLocaleString('zh-CN');
-                rows.push(['粮食来源', `当地生产 ${f(economy.foodProduction[r])} + 输入 ${f(economy.foodImport[r])} − 输出 ${f(economy.foodExport[r])} 人年粮`]);
+                rows.push(['粮食来源', `本地净产 ${f(economy.foodProduction[r])} + 输入 ${f(economy.foodImport[r])} − 输出 ${f(economy.foodExport[r])}${economy.militaryExtra?.[r] > 0 ? ` − 驻军加餐 ${f(economy.militaryExtra[r])}` : ''} 人年粮`]);
             }
             if (Number.isFinite(cost))
                 rows.push(['供粮成本估计', `${cost.toFixed(1)} 劳动小时/人年粮（非交易价格）`]);
             if (economy.guards[r] > 0)
-                rows.push(['要塞供养', `${economy.guards[r].toLocaleString('zh-CN')} 人年粮/年 · 供养后余粮 ${Math.round(economy.foodAfterFort[r] - demand).toLocaleString('zh-CN')} 人年粮`]);
+                rows.push(['要塞供养', `驻军 ${economy.guards[r].toLocaleString('zh-CN')} 人${economy.militaryLaborLoss?.[r] > 0 ? ` · 净产已扣除驻守减产 ${Math.round(economy.militaryLaborLoss[r]).toLocaleString('zh-CN')} 人年粮` : ''} · 供养后余粮 ${Math.round(economy.foodAfterFort[r] - demand).toLocaleString('zh-CN')} 人年粮`]);
         }
-        rows.push(['推演条件', '适温、食物、时代承载之限、治理与民怨参与人口变化；战乱、破城、饥荒、瘟疫、民变直接减员；粮食不含库存和海贸']);
+        rows.push(['推演条件', '适温、食物、时代承载之限、治理与民怨参与人口变化；战乱、破城、饥荒、瘟疫、民变直接减员；粮食不计库存；海运调粮仅限已开通、至少一端为远古港镇且两端仍存在的航线']);
         return rows;
     }
     // 环形图：构成比例一眼可见；中心写最大一项的占比

@@ -1,6 +1,6 @@
-importScripts("institution-placement.js?build=170-2", "institution-grounds.js?build=170-2", "bridge-water.js?build=170-2");
-importScripts("../data/wonders.js?build=170-2", "civic-prefabs.js?build=170-2");
-importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=170-2", "fort-courts.js?build=170-2", "region-biomes.js?build=170-2", "region-naturals.js?build=170-2", "region-landscape.js?build=170-2", "region-texture.js?build=170-2");
+importScripts("institution-placement.js?build=1703r1", "institution-grounds.js?build=1703r1", "bridge-water.js?build=1703r1");
+importScripts("../data/wonders.js?build=1703r1", "civic-prefabs.js?build=1703r1");
+importScripts("../core/ancient-uplands.js?build=1703r1", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");
 (() => {
   // 星球推演 · 城市生成器源码/src/landscape-art.js
   var colors = {

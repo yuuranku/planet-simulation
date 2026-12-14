@@ -118,6 +118,19 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	h.handler.ServeHTTP(w, r)
 }
 
+// Windows bind returns Winsock error numbers, not the POSIX aliases.
+func isPortUnavailable(err error) bool {
+	if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, syscall.EACCES) {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		const wsaAccessDenied = syscall.Errno(10013)
+		const wsaAddrInUse = syscall.Errno(10048)
+		return errors.Is(err, wsaAccessDenied) || errors.Is(err, wsaAddrInUse)
+	}
+	return false
+}
+
 // startLocal 按与 Python 版相同的顺序试端口；已在运行时返回 (port, nil, nil)。
 func startLocal(site string, portFile string, build []byte) (int, net.Listener, error) {
 	entry, err := os.ReadFile(filepath.Join(site, "index.html"))
@@ -152,7 +165,7 @@ func startLocal(site string, portFile string, build []byte) (int, net.Listener, 
 		if err == nil {
 			return port, ln, nil
 		}
-		if !errors.Is(err, syscall.EADDRINUSE) && !errors.Is(err, syscall.EACCES) {
+		if !isPortUnavailable(err) {
 			return 0, nil, err
 		}
 		// 端口被占：探一下是不是同版本实例已经在跑。

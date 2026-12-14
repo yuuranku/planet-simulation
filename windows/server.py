@@ -9,9 +9,9 @@ import webbrowser
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT.parent / 'site'
 PORT = 18971
-APP_VERSION = '1.7.0.2'
+APP_VERSION = '1.7.0.4'
 PORT_FILE = ROOT / '本机端口.txt'
-BUILD = b'1702'
+BUILD = b'1704'
 IDENTITY = '/__planet_atlas_build__'
 
 class Server(ThreadingHTTPServer):

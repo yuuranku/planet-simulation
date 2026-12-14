@@ -907,7 +907,12 @@
     C.labelTo = (doc, st, x, y) => { if (!st.last) {
         C.labelStamp(doc, st, x, y);
         return;
-    } const [lx, ly] = st.last, d = Math.hypot(x - lx, y - ly), step = Math.max(0.35, st.opt.size * 0.3), n = Math.max(1, Math.ceil(d / step)); for (let k = 1; k <= n; k++)
+    }
+        const [lx, ly] = st.last;
+        // 与海陆笔一致：经度已归一化或连续跨越多个世界副本都走最近一段。
+        if (Math.abs(x - lx) > doc.W / 2) x += Math.round((lx - x) / doc.W) * doc.W;
+        const d = Math.hypot(x - lx, y - ly), step = Math.max(0.35, st.opt.size * 0.3), n = Math.max(1, Math.ceil(d / step));
+        for (let k = 1; k <= n; k++)
         C.labelStamp(doc, st, lx + (x - lx) * k / n, ly + (y - ly) * k / n); };
     C.endLabel = (doc, st) => {
         const h = C.humanView(doc), L = h.layers[st.layer], idx = [], before = [], after = [];
@@ -952,10 +957,12 @@
         const affected = [st.layer];
         if (st.layer === 'culture') {
             const field = h.layers.language, parents = new Map(doc.languages.map(e => [e.id, e.culture]));
-            if (idx.some(i => field[i] >= 0 && parents.get(field[i]) !== L[i])) {
+            // 未归属语言等待显式归属；绘制新文明时保留可承接的旧范围。
+            const outsideParent = i => field[i] >= 0 && parents.get(field[i]) != null && parents.get(field[i]) !== L[i];
+            if (idx.some(outsideParent)) {
                 languageBefore = Int16Array.from(idx, i => field[i]);
                 for (const i of idx)
-                    if (field[i] >= 0 && parents.get(field[i]) !== L[i])
+                    if (outsideParent(i))
                         field[i] = -1;
                 languageAfter = Int16Array.from(idx, i => field[i]);
                 affected.push('language');

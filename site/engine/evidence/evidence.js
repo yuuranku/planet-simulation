@@ -164,7 +164,7 @@
     const photoDb = (() => {
         let dbp = null;
         const open = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('planet-evidence-1', 1); r.onupgradeneeded = () => r.result.createObjectStore('photos'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
-        const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('photos', mode), q = fn(t.objectStore('photos')); t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error); }));
+        const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('photos', mode), q = fn(t.objectStore('photos')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error || Error('照片存储中断')); }));
         return {
             get: (k) => tx('readonly', s => s.get(k)).then((v) => typeof v === 'string' ? v : null).catch(() => null),
             put: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => null),
@@ -3042,12 +3042,28 @@
         }
         return out;
     }
-    async function importPhotos(map) { if (!map || typeof map !== 'object')
-        return; for (const [id, v] of Object.entries(map))
-        if (/^ph[a-z0-9]+$/.test(id) && typeof v === 'string' && /^data:image\/(webp|jpeg|png);base64,/.test(v)) {
-            await photoDb.put(id, v);
-            S.photos.set(id, v);
-        } }
+    async function importPhotos(map, doc) {
+        if (!map || typeof map !== 'object') return;
+        const remap = new Map();
+        for (const [id, v] of Object.entries(map)) {
+            if (!/^ph[a-z0-9]+$/.test(id) || typeof v !== 'string' || !/^data:image\/(webp|jpeg|png);base64,/.test(v)) continue;
+            const prior = S.photos.get(id) || await photoDb.get(id);
+            if (prior === v) continue;
+            // 导入副本可能与旧档共享照片编号，不能用新图覆盖其他世界的笔记。
+            const target = prior ? 'ph' + crypto.randomUUID().replaceAll('-', '') : id;
+            if (await photoDb.put(target, v) !== target) throw Error('照片保存失败，导入已停止');
+            if (target !== id) remap.set(id, target);
+            S.photos.set(target, v);
+        }
+        if (!doc || !remap.size) return;
+        for (const page of [doc, ...Object.values(doc.towns || {})]) {
+            for (const item of page?.items || []) {
+                if (item.photo && remap.has(item.photo.id)) item.photo.id = remap.get(item.photo.id);
+                for (const block of item.blocks || [])
+                    if (block.type === 'photo' && remap.has(block.photo)) block.photo = remap.get(block.photo);
+            }
+        }
+    }
     async function init(a) {
         app = a;
         try {

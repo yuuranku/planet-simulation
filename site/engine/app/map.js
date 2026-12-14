@@ -161,9 +161,23 @@
         SPath = null;
     }
     MP.newPath = function () { return SPath ? new SPath(this.W, this.H) : new Path2D(); };
+    // 图块是 canvas，不是 ImageBitmap；仅删除 Map 项不会及时归还像素缓冲。
+    function releaseTile(tile) {
+        for (const cv of [tile.img, tile.mask]) {
+            if (!cv) continue;
+            if (cv.close) cv.close();
+            else cv.width = cv.height = 0;
+        }
+    }
+    MP.clearTiles = function () {
+        if (!this.tiles) return;
+        for (const tile of this.tiles.values()) releaseTile(tile);
+        this.tiles.clear();
+    };
     MP.setData = function (d) {
         this.stopMotion();
         this.detail.reset();
+        G.CompoMap?.resetWorld?.();
         this.stillView=null;
         this.previousOverview?.img.close?.();
         this.previousOverview = null;
@@ -184,13 +198,7 @@
         this.tex = null;
         this.texKey = '';
         this.texDataKey = '';
-        if (this.tiles) {
-            for (const o of this.tiles.values()) {
-                o.img.close?.();
-                o.mask?.close?.();
-            }
-            this.tiles.clear();
-        }
+        this.clearTiles();
         this.cancelTiles();
         if (this.surfaceCanvas) {
             this.surfaceCanvas.width = this.cv.width;
@@ -619,13 +627,7 @@
         if (key !== this.texKey) {
             this.texKey = key;
             this.waitingOverview = false;
-            if (this.tiles) {
-                for (const o of this.tiles.values()) {
-                    o.img.close && o.img.close();
-                    o.mask?.close?.();
-                }
-                this.tiles.clear();
-            }
+            this.clearTiles();
             this.cancelTiles();
             if (this.textureRequest)
                 this.app.cancelRender(this.textureRequest);
@@ -755,8 +757,10 @@
         this.queue = [];
         if (!this.inflight)
             return;
-        for (const tile of this.inflight.values())
+        for (const tile of this.inflight.values()) {
             this.app.cancelRender(tile.id);
+            releaseTile(tile);
+        }
         this.inflight.clear();
     };
     MP.updateTiles = function () {
@@ -772,6 +776,7 @@
                 continue;
             this.inflight.delete(key);
             this.app.cancelRender(tile.id);
+            releaseTile(tile);
         }
         this.queue = want.filter(t => !this.tiles.has(this.tileKey(z, t.txm, t.ty)));
         this.pump();
@@ -817,13 +822,17 @@
                 const tileLimit = compactRaster(this.vw)
                     ? (G.AtlasViewport.android ? (this.surfaceEnabled ? 32 : 56) : (this.surfaceEnabled ? 40 : 80))
                     : 260;
-                if (this.tiles.size > tileLimit)
-                    this.tiles.delete(this.tiles.keys().next().value);
+                while (this.tiles.size > tileLimit) {
+                    const oldest = this.tiles.keys().next().value;
+                    releaseTile(this.tiles.get(oldest));
+                    this.tiles.delete(oldest);
+                }
                 this.pump();
             }, error => {
                 if (this.inflight.get(key) !== tile)
                     return;
                 this.inflight.delete(key);
+                releaseTile(tile);
                 if (error.name !== 'AbortError')
                     console.warn(error);
                 this.draw();

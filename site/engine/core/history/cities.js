@@ -207,6 +207,8 @@
                     nm = G.NameGen.make(lib, 'city', used, () => hash(r * 31 + i * 7 + used.size));
                 used.add(nm);
                 const founded = G.HistoryDate.ceil(clamp(stageYear(3, r) + 40 + 200 * q, stageYear(2, r), a.fall - 200));
+                // 短年表可能尚未走到古城兴废。保留命名随机流，但不虚构废墟或提前建城。
+                if (!(founded >= 0 && founded < a.fall && founded + 300 <= E - 300 && a.fall <= E - 300)) return;
                 const cause = R.arid[r] + R.semiArid[r] * 0.6 > 0.4 ? 'sand' : R.river[r] >= 3 && q < 0.6 ? 'river' : q < 0.75 ? 'war' : 'abandon';
                 const ruined = G.HistoryDate.ceil(clamp(a.fall + (cause === 'war' ? 0 : 60 + 380 * hash(r * 13 + i)), founded + 300, E - 300));
                 const y0 = (R.center[r] / h.W) | 0, x0 = R.center[r] - y0 * h.W;

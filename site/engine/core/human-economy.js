@@ -1,6 +1,6 @@
 /* Annual food accounting, recalculated once per historical tick.
  * Units: person-food-years, labour-hours/person-food-year, route days.
- * No currency, stockpiling, sea trade, or unmodelled external supply.
+ * No currency, stockpiling or external supply. Sea deliveries require an eligible ancient port.
  * Production, transport capacity and loss coefficients are model assumptions.
  */
 (function (G) {

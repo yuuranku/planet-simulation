@@ -64,7 +64,9 @@ jobs:
             site/engine/town/bridge-water.js \
             site/engine/town/institution-art.js \
             site/engine/town/institution-grounds.js \
-            site/engine/town/institution-placement.js
+            site/engine/town/institution-placement.js \
+            site/engine/core/history/date.js \
+            site/engine/core/life-text.js
 
   rust-check:
     name: Rust WASM check

@@ -11,6 +11,7 @@ function loadNoise() {
     sandbox.self = sandbox;
     sandbox.globalThis = sandbox;
     vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(__dirname, "../site/engine/core/noise-core.js"), "utf8"), sandbox);
     vm.runInContext(fs.readFileSync(path.join(__dirname, "../site/engine/core/noise.js"), "utf8"), sandbox);
     return sandbox.Noise;
 }

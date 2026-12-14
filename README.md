@@ -160,7 +160,7 @@ GitHub Actions 配置位于 [<code>.github/workflows/ci.yml</code>](.github/work
 - 检查 Rust 地形分析 crate 能否通过 `wasm32-unknown-unknown` 目标的编译检查。
 - 执行 Node.js 回归测试并上传原始日志。
 
-当前历史规则测试存在已知失败项，详细记录在 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。在这些失败修复前，CI 会执行测试并保留日志，但测试基线任务允许失败。构建、语法检查和 Rust 编译检查仍会阻断 Pull Request。测试恢复后，应移除工作流中的非阻断设置。
+历史规则测试已于 1.7.0.2 后全量恢复通过（58/58），测试基线任务为阻断检查：测试失败会使 CI 失败。基线记录见 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。
 
 CI 不保存 Android 发布签名，也不生成正式 APK。Android Debug 构建需要 JDK、Android SDK 和 Gradle 环境，发布包按照 [<code>docs/release-checklist.md</code>](docs/release-checklist.md) 执行。
 
@@ -176,7 +176,7 @@ CI 不保存 Android 发布签名，也不生成正式 APK。Android Debug 构�
     ├─ .gitattributes               文本和二进制文件属性
     ├─ .github/workflows/ci.yml     GitHub Actions 构建、语法、Rust 和测试检查
     ├─ docs/                        测试基线、源码映射和发布清单
-    │  ├─ test-baseline.md          测试基线和已知失败项
+    │  ├─ test-baseline.md          测试基线记录
     │  ├─ source-runtime-map.md     源码、运行文件和构建产物映射
     │  ├─ release-checklist.md      Windows、Android 和 GitHub Release 清单
     │  ├─ manual-validation.md      浏览器、地图、城市和 Android 手工验证
@@ -308,9 +308,9 @@ Android 构建会把根目录的 <code>site/</code> 复制到 APK 的 <code>asse
 
 测试覆盖文明建国、文化标题、历史 Worker 数据传输、人物生涯、军事、政权复兴、统治者命名、宗教特征和世界存档导入。
 
-部分历史规则测试仍依赖旧版生成数据夹具。提交代码时请记录完整测试命令、通过数量、失败数量和失败原因。涉及地图、城市、Android 或三维地球的改动，还需要补充对应的手工验证步骤。
+提交代码时请记录完整测试命令、通过数量、失败数量和失败原因。涉及地图、城市、Android 或三维地球的改动，还需要补充对应的手工验证步骤。
 
-测试基线和已知失败项见 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。测试基线变化时，应先更新该文档，再在 Pull Request 中说明原因。
+测试基线见 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。测试基线变化时，应先更新该文档，再在 Pull Request 中说明原因。
 
 ## 存档和兼容性
 

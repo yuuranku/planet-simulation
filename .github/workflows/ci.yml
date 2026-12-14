@@ -64,7 +64,6 @@ jobs:
   test-baseline:
     name: Node test baseline
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 15
     steps:
       - name: Check out repository

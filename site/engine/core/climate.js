@@ -629,6 +629,70 @@
             return true;
         } catch (e) { return false; }
     }
+    // 海岸热异常平流（simulate 内拆出）：纬向两遍 + 经向两遍扫描，逐行常数含 tanh/exp 由 JS 预算传入 Rust。
+    function coastalAdvectJs(anomaly, coastalAnomaly, isLand, lat, cosLat, hE, fE, retro, cellKm, cW, cH) {
+    for (let y = 0; y < cH; y++) {
+      const al = Math.abs(lat[y]), row = y * cW;
+      const westerly = retro * Math.tanh((al - hE) / 7) * Math.tanh((fE - al) / 8);
+      for (const step of [-1, 1]) {
+        const exposure = 0.36 + step * 0.17 * westerly;
+        const keep = Math.exp(-cellKm * Math.max(0.05, cosLat[y]) / (390 + 220 * (1 + step * westerly)));
+        let heat = 0;
+        for (let pass = 0; pass < 2; pass++)
+          for (let k = 0; k < cW; k++) {
+            const i = row + (step > 0 ? k : cW - 1 - k);
+            heat = isLand[i] ? heat * keep : anomaly[i];
+            if (pass && isLand[i]) coastalAnomaly[i] += exposure * heat;
+          }
+      }
+    }
+    const meridionalKeep = Math.exp(-cellKm / 440);
+    for (let x = 0; x < cW; x++) {
+      for (const step of [-1, 1]) {
+        let heat = 0;
+        for (let k = 0; k < cH; k++) {
+          const i = (step > 0 ? k : cH - 1 - k) * cW + x;
+          heat = isLand[i] ? heat * meridionalKeep : anomaly[i];
+          if (isLand[i]) coastalAnomaly[i] += 0.14 * heat;
+        }
+      }
+    }
+    }
+    let cadvKernel = null;
+    function bindCoastAdvect(instance) {
+        cadvKernel = instance.exports;
+    }
+    function bindCoastAdvectFallback() {
+        cadvKernel = null;
+    }
+    function coastalAdvect(anomaly, coastalAnomaly, isLand, lat, cosLat, hE, fE, retro, cellKm, cW, cH) {
+        if (!cadvKernel)
+            return false;
+        try {
+            const { memory, cadv_prepare, cadv_buffer, cadv_run } = cadvKernel;
+            const n = cW * cH;
+            if (!cadv_prepare(cW, cH))
+                return false;
+            const west = new Float64Array(cH), kNeg = new Float64Array(cH), kPos = new Float64Array(cH);
+            for (let y = 0; y < cH; y++) {
+                const al = Math.abs(lat[y]);
+                const westerly = retro * Math.tanh((al - hE) / 7) * Math.tanh((fE - al) / 8);
+                west[y] = westerly;
+                const base = cellKm * Math.max(0.05, cosLat[y]);
+                kNeg[y] = Math.exp(-base / (390 + 220 * (1 - westerly)));
+                kPos[y] = Math.exp(-base / (390 + 220 * (1 + westerly)));
+            }
+            new Float32Array(memory.buffer, cadv_buffer(0), n).set(anomaly);
+            new Float32Array(memory.buffer, cadv_buffer(1), n).set(coastalAnomaly);
+            new Uint8Array(memory.buffer, cadv_buffer(2), n).set(isLand);
+            new Float64Array(memory.buffer, cadv_buffer(3), cH).set(west);
+            new Float64Array(memory.buffer, cadv_buffer(4), cH).set(kNeg);
+            new Float64Array(memory.buffer, cadv_buffer(5), cH).set(kPos);
+            cadv_run(Math.exp(-cellKm / 440));
+            coastalAnomaly.set(new Float32Array(memory.buffer, cadv_buffer(1), n));
+            return true;
+        } catch (e) { return false; }
+    }
     function simulate(P, cfg, progress) {
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
@@ -763,32 +827,8 @@
         }
         // 海洋气团沿岸向内陆输热；陆上标量沿风向和经向衰减，海上保留同一条洋流的海温偏差。
         const coastalAnomaly = Float32Array.from(anomaly);
-        for (let y = 0; y < cH; y++) {
-          const al = Math.abs(C.lat[y]), row = y * cW;
-          const westerly = retro * Math.tanh((al - hE) / 7) * Math.tanh((fE - al) / 8);
-          for (const step of [-1, 1]) {
-            const exposure = 0.36 + step * 0.17 * westerly;
-            const keep = Math.exp(-cellKm * Math.max(0.05, C.cosLat[y]) / (390 + 220 * (1 + step * westerly)));
-            let heat = 0;
-            for (let pass = 0; pass < 2; pass++)
-              for (let k = 0; k < cW; k++) {
-                const i = row + (step > 0 ? k : cW - 1 - k);
-                heat = isLand[i] ? heat * keep : anomaly[i];
-                if (pass && isLand[i]) coastalAnomaly[i] += exposure * heat;
-              }
-          }
-        }
-        const meridionalKeep = Math.exp(-cellKm / 440);
-        for (let x = 0; x < cW; x++) {
-          for (const step of [-1, 1]) {
-            let heat = 0;
-            for (let k = 0; k < cH; k++) {
-              const i = (step > 0 ? k : cH - 1 - k) * cW + x;
-              heat = isLand[i] ? heat * meridionalKeep : anomaly[i];
-              if (isLand[i]) coastalAnomaly[i] += 0.14 * heat;
-            }
-          }
-        }
+        if (!coastalAdvect(anomaly, coastalAnomaly, isLand, C.lat, C.cosLat, hE, fE, retro, cellKm, cW, cH))
+            coastalAdvectJs(anomaly, coastalAnomaly, isLand, C.lat, C.cosLat, hE, fE, retro, cellKm, cW, cH);
         // 一季越长，海陆越接近各自的季节平衡温度。问卷的年长单位为当地太阳日。
         const seasonResponse = Math.min(1.65, Math.max(0.45, Math.sqrt(cfg.yearDays * cfg.day / (365.242 * 24))));
         const T0 = [], Ps = [], U = [], V = [], Pr = [];
@@ -1395,5 +1435,5 @@
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs };
 })(typeof self !== 'undefined' ? self : this);

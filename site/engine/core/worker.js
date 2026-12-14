@@ -4105,6 +4105,7 @@
                         if (G.Noise && G.Noise.bindCoastDt) G.Noise.bindCoastDt(instance);
                         if (G.Noise && G.Noise.bindCoastProx) G.Noise.bindCoastProx(instance);
                         if (G.Climate && G.Climate.bindAdvect) G.Climate.bindAdvect(instance);
+                        if (G.Climate && G.Climate.bindCoastAdvect) G.Climate.bindCoastAdvect(instance);
                         if (G.Hydro.bindRunoff) G.Hydro.bindRunoff(instance);
                     });
                 await nativeReady;
@@ -4120,6 +4121,7 @@
                 if (G.Noise && G.Noise.bindCoastDtFallback) G.Noise.bindCoastDtFallback();
                 if (G.Noise && G.Noise.bindCoastProxFallback) G.Noise.bindCoastProxFallback();
                 if (G.Climate && G.Climate.bindAdvectFallback) G.Climate.bindAdvectFallback();
+                if (G.Climate && G.Climate.bindCoastAdvectFallback) G.Climate.bindCoastAdvectFallback();
                 if (G.Hydro.bindRunoffFallback) G.Hydro.bindRunoffFallback();
                 nativeReady = Promise.resolve();
             }

@@ -237,6 +237,19 @@ export interface AdvExports {
   adv_iterate(iters: number): void;
 }
 
+/** cadv_buffer 槽位：海岸热异常平流（cadv.rs），与 climate.js simulate 的两遍扫描一致。 */
+export const CadvBuffer = {
+  Anomaly: 0, Coastal: 1, IsLand: 2, // Float32 / Float32(入出) / Uint8
+  Westerly: 3, KeepNeg: 4, KeepPos: 5, // Float64Array（逐行，JS 预算 tanh/exp）
+} as const;
+
+export interface CadvExports {
+  memory: WebAssembly.Memory;
+  cadv_prepare(w: number, h: number): number;
+  cadv_buffer(slot: number): number;
+  cadv_run(meridionalKeep: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -289,4 +302,5 @@ export interface KernelProvider {
   dt: DtExports;
   prox: ProxExports;
   adv: AdvExports;
+  cadv: CadvExports;
 }

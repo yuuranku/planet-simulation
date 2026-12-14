@@ -689,7 +689,7 @@
 
     // 季风是相对全年平均风的季节变化。用区域陆地比例的梯度指向陆侧，
     // 不按最近海岸给每个格子划区。两侧同为陆地或海洋时，方向权重连续趋零。
-    function seasonalOnshore(C, landFraction, U, V, km) {
+    function seasonalOnshoreJs(C, landFraction, U, V, km) {
         const { W, H } = C, N = W * H;
         const span = Math.max(2, Math.round(430 / km));
         const land = blur(landFraction, W, H, span, 3);
@@ -710,6 +710,35 @@
         }
         const radius = Math.max(1, Math.round(150 / km));
         return fields.map(field => blur(field, W, H, radius, 2));
+    }
+    let onshoreKernel = null;
+    function bindSeasonalOnshore(instance) {
+        onshoreKernel = instance.exports;
+    }
+    function bindSeasonalOnshoreFallback() {
+        onshoreKernel = null; // JS 兜底即 seasonalOnshoreJs 原梯度投影循环
+    }
+    function seasonalOnshore(C, landFraction, U, V, km) {
+        if (!onshoreKernel)
+            return seasonalOnshoreJs(C, landFraction, U, V, km);
+        try {
+            const { W, H } = C, N = W * H;
+            const span = Math.max(2, Math.round(430 / km));
+            const land = blur(landFraction, W, H, span, 3);
+            const { memory, onshore_prepare, onshore_buffer, onshore_run } = onshoreKernel;
+            if (!onshore_prepare(W, H))
+                return seasonalOnshoreJs(C, landFraction, U, V, km);
+            new Float32Array(memory.buffer, onshore_buffer(4), N).set(land);
+            for (let s = 0; s < 4; s++) {
+                new Float32Array(memory.buffer, onshore_buffer(5 + s), N).set(U[s]);
+                new Float32Array(memory.buffer, onshore_buffer(9 + s), N).set(V[s]);
+            }
+            new Float32Array(memory.buffer, onshore_buffer(13), H).set(C.cosLat);
+            onshore_run(span);
+            const fields = Array.from({ length: 4 }, (_, s) => new Float32Array(memory.buffer, onshore_buffer(s), N).slice());
+            const radius = Math.max(1, Math.round(150 / km));
+            return fields.map(field => blur(field, W, H, radius, 2));
+        } catch (e) { return seasonalOnshoreJs(C, landFraction, U, V, km); }
     }
     // 水汽输送两段（simulate 内拆出，编排留 simulate、纯段成函数）：上游采样场构建与搬运迭代。
     // JS 原实现为兜底，Rust 路径同签名同语义（见 adv.rs）。
@@ -1981,5 +2010,5 @@ for (let y = 0; y < cH; y++) {
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs, bindMarineExposure, bindMarineExposureFallback, marineExposure, marineExposureJs, bindWindMarine, bindWindMarineFallback, windMarine, windMarineJs, bindOceanTransport, bindOceanTransportFallback, oceanTransport, oceanTransportJs, bindTransientFetch, bindTransientFetchFallback, transientFetch, transientFetchJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs, bindMarineExposure, bindMarineExposureFallback, marineExposure, marineExposureJs, bindWindMarine, bindWindMarineFallback, windMarine, windMarineJs, bindOceanTransport, bindOceanTransportFallback, oceanTransport, oceanTransportJs, bindTransientFetch, bindTransientFetchFallback, transientFetch, transientFetchJs, bindSeasonalOnshore, bindSeasonalOnshoreFallback, seasonalOnshore, seasonalOnshoreJs };
 })(typeof self !== 'undefined' ? self : this);

@@ -4119,6 +4119,7 @@
                         if (G.Climate && G.Climate.bindWindMarine) G.Climate.bindWindMarine(instance);
                         if (G.Climate && G.Climate.bindOceanTransport) G.Climate.bindOceanTransport(instance);
                         if (G.Climate && G.Climate.bindTransientFetch) G.Climate.bindTransientFetch(instance);
+                        if (G.Climate && G.Climate.bindSeasonalOnshore) G.Climate.bindSeasonalOnshore(instance);
                         if (G.Hydro.bindRunoff) G.Hydro.bindRunoff(instance);
                     });
                 await nativeReady;
@@ -4147,7 +4148,8 @@
                 if (G.Climate && G.Climate.bindMarineExposureFallback) G.Climate.bindMarineExposureFallback();
                 if (G.Climate && G.Climate.bindWindMarineFallback) G.Climate.bindWindMarineFallback();
                 if (G.Climate && G.Climate.bindOceanTransportFallback) G.Climate.bindOceanTransportFallback();
-                if (G.Climate && G.Climate.bindOceanTransportFallback) G.Climate.bindOceanTransportFallback();
+                if (G.Climate && G.Climate.bindTransientFetchFallback) G.Climate.bindTransientFetchFallback();
+                if (G.Climate && G.Climate.bindSeasonalOnshoreFallback) G.Climate.bindSeasonalOnshoreFallback();
                 if (G.Hydro.bindRunoffFallback) G.Hydro.bindRunoffFallback();
                 nativeReady = Promise.resolve();
             }

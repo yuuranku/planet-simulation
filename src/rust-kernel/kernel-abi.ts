@@ -437,6 +437,21 @@ export interface TFetchExports {
   tfetch_run(km: number, decay: number): void;
 }
 
+/** onshore_buffer 槽位：季风陆向投影中圈（onshore.rs），前后 blur 留 JS，逐位一致。 */
+export const OnshoreBuffer = {
+  F0: 0, F1: 1, F2: 2, F3: 3, // Float32Array（四季输出）
+  Land: 4, // Float32Array（模糊陆比例，JS blur 产物）
+  U0: 5, U1: 6, U2: 7, U3: 8, V0: 9, V1: 10, V2: 11, V3: 12, // Float32Array
+  CosLat: 13, // Float32Array（逐行）
+} as const;
+
+export interface OnshoreExports {
+  memory: WebAssembly.Memory;
+  onshore_prepare(w: number, h: number): number;
+  onshore_buffer(slot: number): number;
+  onshore_run(span: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -503,4 +518,5 @@ export interface KernelProvider {
   windmarine: WindMarineExports;
   ocean: OceanExports;
   tfetch: TFetchExports;
+  onshore: OnshoreExports;
 }

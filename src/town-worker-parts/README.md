@@ -19,5 +19,6 @@
 改代码请改 `src/town/*.ts` 后跑 `npm run build:ts && npm run build:town-worker` 提交。
 新增文件要同步三处：build:ts 条目、build-town-worker.cjs 的清单（按加载依赖排位）、CI 漂移表。
 
-未做：layoutHash 全量生成验收（缺真实输入夹具，验收 harness 待补）；`town-lab.js` 仍是
+生成级验收：`tests/town-generation-hash.test.cjs` 用合成输入真实跑 skeleton+audit 钉
+layoutHash（JS 与 WASM 两路径同值）。未做：`town-lab.js` 仍是
 另一份已分叉的打包副本（与原 worker 约 10,774 行重复），由同一批源码重新生成或退役待定。

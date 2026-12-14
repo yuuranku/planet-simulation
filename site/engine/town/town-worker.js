@@ -1,6 +1,7 @@
 importScripts("institution-placement.js?build=170-2", "institution-grounds.js?build=170-2", "bridge-water.js?build=170-2");
 importScripts("../data/wonders.js?build=170-2", "civic-prefabs.js?build=170-2");
 importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=170-2", "fort-courts.js?build=170-2", "region-biomes.js?build=170-2", "region-naturals.js?build=170-2", "region-landscape.js?build=170-2", "region-texture.js?build=170-2");
+importScripts("contract.js?build=170-2", "rng.js?build=170-2", "shore-road-widths.js?build=170-2", "road-outlets.js?build=170-2", "government.js?build=170-2", "seat-scale.js?build=170-2");
 (() => {
   // 星球推演 · 城市生成器源码/src/landscape-art.js
   var colors = {
@@ -102,11 +103,6 @@ importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=17
     if (zone === "desert" && tempC >= 16) return "palm";
     return "round";
   }
-
-  // 星球推演 · 城市生成器源码/src/contract.js
-  var TOWN_ALGO = "town-1.2.44";
-  var BLOCK_KIND = { res: 0, market: 1, civic: 2, harbor: 3, garden: 4, ribbon: 5 };
-  var ROOF = { gable: 0, hip: 1, flat: 2, dome: 3, tower: 4, shed: 5, stall: 6, ger: 7, hut: 8 };
 
   // 星球推演 · 城市生成器源码/src/geom.js
   function area(p) {
@@ -581,71 +577,6 @@ importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=17
     return lines;
   }
 
-  // 星球推演 · 城市生成器源码/src/rng.js
-  function hash32(...parts) {
-    let h = 2166136261 >>> 0;
-    for (const p of parts) {
-      const s = typeof p === "number" ? Number.isInteger(p) ? String(p) : p.toFixed(4) : p;
-      for (let i = 0; i < s.length; i++) {
-        h ^= s.charCodeAt(i);
-        h = Math.imul(h, 16777619) >>> 0;
-      }
-      h ^= 255;
-      h = Math.imul(h, 16777619) >>> 0;
-    }
-    h ^= h >>> 16;
-    h = Math.imul(h, 2146121005) >>> 0;
-    h ^= h >>> 15;
-    h = Math.imul(h, 2221713035) >>> 0;
-    h ^= h >>> 16;
-    return h >>> 0;
-  }
-  function rng(seed) {
-    let s = seed >>> 0;
-    const f = (() => {
-      s = s + 1831565813 >>> 0;
-      let t = s;
-      t = Math.imul(t ^ t >>> 15, t | 1);
-      t ^= t + Math.imul(t ^ t >>> 7, t | 61);
-      return ((t ^ t >>> 14) >>> 0) / 4294967296;
-    });
-    f.int = (n) => Math.floor(f() * n);
-    f.range = (a, b) => a + (b - a) * f();
-    f.pick = (a) => a[Math.floor(f() * a.length)];
-    f.chance = (p) => f() < p;
-    return f;
-  }
-  function noise2(seed) {
-    const perm = new Uint8Array(512), r = rng(seed);
-    for (let i = 0; i < 256; i++) perm[i] = i;
-    for (let i = 255; i > 0; i--) {
-      const j = r.int(i + 1);
-      const t = perm[i];
-      perm[i] = perm[j];
-      perm[j] = t;
-    }
-    for (let i = 0; i < 256; i++) perm[i + 256] = perm[i];
-    const g = new Float32Array(256);
-    for (let i = 0; i < 256; i++) g[i] = r() * 2 - 1;
-    const fade = (t) => t * t * (3 - 2 * t);
-    return (x, y) => {
-      const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, X = xi & 255, Y = yi & 255;
-      const a = g[perm[perm[X] + Y]], b = g[perm[perm[X + 1] + Y]], c = g[perm[perm[X] + Y + 1]], d = g[perm[perm[X + 1] + Y + 1]];
-      const u = fade(fx), v = fade(fy);
-      return (a * (1 - u) + b * u) * (1 - v) + (c * (1 - u) + d * u) * v;
-    };
-  }
-  function fbm(n, x, y, oct = 3) {
-    let s = 0, a = 1, f = 1, t = 0;
-    for (let i = 0; i < oct; i++) {
-      s += n(x * f + i * 17.3, y * f - i * 9.1) * a;
-      t += a;
-      a *= 0.5;
-      f *= 2.03;
-    }
-    return s / t;
-  }
-
   // 星球推演 · 城市生成器源码/src/graph.js
   var RoadGraph = class {
     x = [];
@@ -1005,78 +936,6 @@ importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=17
       joined++;
     }
     return joined;
-  }
-
-  // 星球推演 · 城市生成器源码/src/shore-road-widths.ts
-  function shoreApproachWidths(g, bends) {
-    const widths = /* @__PURE__ */ new Map();
-    for (const [corner, narrow] of bends) {
-      if (g.degree(corner) !== 2) continue;
-      const edge = g.adj[corner].find((e2) => g.alive[e2] && !g.ebridge[e2] && g.ew[e2] > narrow * 1.35);
-      if (edge === void 0) continue;
-      const wide = g.ew[edge], reach = Math.max(narrow * 2, (wide - narrow) * 2.5);
-      let tip = corner, e = edge, travelled = 0;
-      while (travelled < reach) {
-        let back = g.other(e, tip);
-        const dx = g.x[back] - g.x[tip], dy = g.y[back] - g.y[tip];
-        const length = Math.hypot(dx, dy);
-        if (length < 0.05) break;
-        const run = Math.min(length, reach - travelled);
-        if (length - run > 0.1 && !widths.has(e)) {
-          back = g.splitEdge(e, g.x[tip] + dx * run / length, g.y[tip] + dy * run / length);
-          e = g.edgeBetween(tip, back);
-        }
-        const next = g.degree(back) === 2 ? g.adj[back].find((other) => other !== e && g.alive[other] && !g.ebridge[other] && Math.abs(g.ew[other] - wide) < 0.1) : void 0;
-        const atTip = narrow + (wide - narrow) * travelled / reach;
-        travelled += run;
-        const atBack = next === void 0 ? wide : narrow + (wide - narrow) * travelled / reach;
-        const pair = widths.get(e) || [wide, wide];
-        const i = g.ea[e] === tip ? 0 : 1;
-        pair[i] = Math.min(pair[i], atTip);
-        pair[1 - i] = Math.min(pair[1 - i], atBack);
-        widths.set(e, pair);
-        if (next === void 0) break;
-        tip = back;
-        e = next;
-      }
-    }
-    return widths;
-  }
-
-  // 星球推演 · 城市生成器源码/src/road-outlets.ts
-  function frameOutlet(site, x, y, dx, dy, width) {
-    const half = site.half;
-    const distance4 = half - Math.max(Math.abs(x), Math.abs(y));
-    const sides = [];
-    if (half - Math.abs(x) <= distance4 + site.cell * 0.5) sides.push([Math.sign(x), 0]);
-    if (half - Math.abs(y) <= distance4 + site.cell * 0.5) sides.push([0, Math.sign(y)]);
-    const bearing = Math.atan2(dy, dx);
-    const spread = Math.PI * 0.39;
-    const candidates = [];
-    for (const [nx, ny] of sides) {
-      const normal = Math.atan2(ny, nx);
-      const delta = dx || dy ? Math.atan2(Math.sin(bearing - normal), Math.cos(bearing - normal)) : 0;
-      const preferred = Math.max(-spread, Math.min(spread, delta));
-      const angles = /* @__PURE__ */ new Set([preferred, 0]);
-      for (let i = 1; i <= 7; i++) {
-        angles.add(i * spread / 7);
-        angles.add(-i * spread / 7);
-      }
-      for (const angle of angles) {
-        const offset = (half - x * nx - y * ny) * Math.tan(angle);
-        const ex = nx ? nx * half : x - ny * offset;
-        const ey = ny ? ny * half : y + nx * offset;
-        if (Math.max(Math.abs(ex), Math.abs(ey)) > half + 1e-6) continue;
-        candidates.push({ x: ex, y: ey, score: Math.abs(angle - delta) + 0.04 * Math.abs(angle) });
-      }
-    }
-    candidates.sort((a, b) => a.score - b.score);
-    for (const target of candidates) {
-      if (!site.segDry(x, y, target.x, target.y, width / 2 + 0.6, 3)) continue;
-      if (site.fine?.cd && site.fbil(site.fine.cd, target.x, target.y) < width / 2 + 1) continue;
-      return [target.x, target.y];
-    }
-    return null;
   }
 
   // 星球推演 · 城市生成器源码/src/city-landscape.js
@@ -5962,62 +5821,6 @@ importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=17
         for(const [X,Y,w] of stamps)for(let v=-w-1;v<=w+2;v+=3)occupied.add(cell(X-sn*v,Y+cs*v));
       }
     }
-  }
-
-  // 星球推演 · 城市生成器源码/src/government.ts
-  function politicalSeat(realm, culture) {
-    const form = realm?.form;
-    const government = realm?.government;
-    if (government === "republic" || !government && form === "republic") return "townhall";
-    if (government === "theo" || !government && form === "theocracy") return "palace";
-    if (government === "city" || form === "cityRepublic" || form === "league") return "townhall";
-    if (government === "nomad" || government === "tribal" || !government && (form === "nomadic" || form === "chiefdom" || form === "tribal" || form === "primitive")) return "yamen";
-    if (government === "rebel" || form === "duchy" || form === "vassal" || government === "vassal" || /(?:公国|封臣国)$/.test(realm?.formLabel || "")) return "castle";
-    if (form === "monarchy" || form === "empire" || government === "feudal" || government === "clan") {
-      if (government === "feudal") return "castle";
-      return form === "empire" || realm?.imperial || culture === "east" ? "palace" : "castle";
-    }
-    return null;
-  }
-  function politicalSeatTitle(role, realm, grade, countryName = "") {
-    if (role === "palace") {
-      if (realm?.government === "theo" || realm?.form === "theocracy")
-        return /哈里发/.test((realm?.formLabel || "") + " " + countryName) ? "\u54C8\u91CC\u53D1\u5BAB" : "\u6559\u6743\u5BAB";
-      return grade === 3 ? "\u7687\u57CE" : "\u738B\u57CE";
-    }
-    if (role === "castle") return realm?.government === "rebel" ? "\u4E49\u519B\u9A7B\u5730" : "\u9886\u4E3B\u57CE\u5821";
-    if (role === "townhall") return realm?.government === "city" || realm?.form === "cityRepublic" || realm?.form === "league" ? "\u8BAE\u4E8B\u5385" : "\u5E02\u653F\u5385";
-    if (realm?.government === "nomad" || realm?.form === "nomadic") return "\u6C57\u5EF7";
-    if (realm?.government === "tribal" || realm?.form === "chiefdom" || realm?.form === "tribal" || realm?.form === "primitive") return "\u914B\u957F\u5385";
-    if (realm?.government === "city" || realm?.form === "cityRepublic" || realm?.form === "league") return "\u8BAE\u4E8B\u5385";
-    return "\u653F\u6743\u9A7B\u5730";
-  }
-
-  // 星球推演 · 城市生成器源码/src/seat-scale.ts
-  function positive(value, fallback = 0) {
-    return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
-  }
-  function unit(value) {
-    return Math.min(1, Math.max(0, value));
-  }
-  function seatScale(role, realm, population, builtArea) {
-    const pop = positive(population);
-    const subjects = positive(realm?.pop, pop);
-    const largestRealm = positive(realm?.popMax);
-    const absolutePopulation = unit(Math.log1p(subjects / 5e3) / Math.log1p(25e6 / 5e3));
-    const populationShare = largestRealm > 0 ? unit(subjects / largestRealm) ** 0.42 : absolutePopulation;
-    const towns = unit(Math.log1p(positive(realm?.cities, 1)) / Math.log1p(75));
-    const territory = unit(Math.log1p(positive(realm?.area) / 2e3) / Math.log1p(45e5 / 2e3));
-    const power = 0.47 * absolutePopulation + 0.22 * populationShare + 0.19 * towns + 0.12 * territory;
-    const imperial = role !== "townhall" && (realm?.imperial === true || realm?.form === "empire");
-    const duchy = ["duchy", "vassal"].includes(realm?.form ?? "") || /(?:公国|封臣国)$/.test(realm?.formLabel ?? "");
-    const profile = role === "townhall" ? { base: 3e-3, growth: 9e-3, ceiling: 0.018, cap: 6e4, floor: 420 } : imperial && role === "palace" ? { base: 0.035, growth: 0.072, ceiling: 0.125, cap: 25e5, floor: 900 } : role === "palace" ? { base: 0.018, growth: 0.05, ceiling: 0.083, cap: 14e5, floor: 780 } : imperial ? { base: 0.019, growth: 0.047, ceiling: 0.08, cap: 13e5, floor: 780 } : duchy ? { base: 8e-3, growth: 0.028, ceiling: 0.048, cap: 55e4, floor: 680 } : { base: 0.011, growth: 0.037, ceiling: 0.066, cap: 9e5, floor: 720 };
-    const capacity = Math.min(positive(builtArea, 12e3), Math.max(12e3, 140 * pop));
-    const ceiling = Math.min(capacity * 0.14, Math.max(profile.floor * 1.35, Math.min(profile.cap, capacity * profile.ceiling)));
-    const targetArea = Math.min(ceiling, Math.max(profile.floor, capacity * (profile.base + profile.growth * power)));
-    const maxArea = Math.min(ceiling, targetArea * 1.35);
-    const minArea = Math.min(targetArea, Math.max(280, targetArea * 0.45));
-    return { targetArea, maxArea, minArea, power, imperial };
   }
 
   // 星球推演 · 城市生成器源码/src/stronghold.ts

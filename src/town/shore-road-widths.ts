@@ -1,6 +1,20 @@
   // 星球推演 · 城市生成器源码/src/shore-road-widths.ts
-  function shoreApproachWidths(g, bends) {
-    const widths = /* @__PURE__ */ new Map();
+interface ShoreRoadGraph {
+    degree(corner: number): number;
+    adj: number[][];
+    alive: boolean[];
+    ebridge: boolean[];
+    ew: ArrayLike<number>;
+    ea: ArrayLike<number>;
+    x: ArrayLike<number>;
+    y: ArrayLike<number>;
+    other(e: number, tip: number): number;
+    splitEdge(e: number, x: number, y: number): number;
+    edgeBetween(a: number, b: number): number;
+}
+
+  function shoreApproachWidths(g: ShoreRoadGraph, bends: Iterable<readonly [number, number]>): Map<number, [number, number]> {
+    const widths = /* @__PURE__ */ new Map<number, [number, number]>();
     for (const [corner, narrow] of bends) {
       if (g.degree(corner) !== 2) continue;
       const edge = g.adj[corner].find((e2) => g.alive[e2] && !g.ebridge[e2] && g.ew[e2] > narrow * 1.35);
@@ -21,7 +35,7 @@
         const atTip = narrow + (wide - narrow) * travelled / reach;
         travelled += run;
         const atBack = next === void 0 ? wide : narrow + (wide - narrow) * travelled / reach;
-        const pair = widths.get(e) || [wide, wide];
+        const pair: [number, number] = widths.get(e) || [wide, wide];
         const i = g.ea[e] === tip ? 0 : 1;
         pair[i] = Math.min(pair[i], atTip);
         pair[1 - i] = Math.min(pair[1 - i], atBack);
@@ -33,4 +47,3 @@
     }
     return widths;
   }
-

@@ -2,6 +2,9 @@
 // 把 src/town-worker-parts/*.part.js 按文件名顺序拼回 site/engine/town/town-worker.js。
 // 片段原本是打进一个 IIFE 的多文件源码（62 个标记部位），共用同一作用域，
 // 不是独立模块：不许单独加载、不许在片段间加 import/export。改代码请改片段后跑本脚本。
+// 例外（第二步）：个别叶子片段已转 TS 独立文件（见 convertedParts），由 build:ts 编出
+// site/engine/town/<stem>.js 后经头部 importScripts 在 IIFE 之前加载，顶层名进全局作用域，
+// IIFE 内的裸名引用照常解析；这类片段不再进拼接、源文件留在 src/town/。
 // 拼接结果与拆分前的原文件逐字节一致（CRLF 行尾、尾换行都保持），CI 漂移表已含 town-worker.js。
 const fs = require("node:fs");
 const path = require("node:path");
@@ -10,17 +13,29 @@ const root = path.resolve(__dirname, "..");
 const partsDir = path.join(root, "src/town-worker-parts");
 const outFile = path.join(root, "site/engine/town/town-worker.js");
 
+// 已转 TS 独立文件的片段：文件名 -> 输出 js 名（按原拼接顺序加载）
+const convertedParts = [
+  ["01-contract.part.js", "contract.js"],
+  ["03-rng.part.js", "rng.js"],
+  ["06-shore-road-widths.part.js", "shore-road-widths.js"],
+  ["07-road-outlets.part.js", "road-outlets.js"],
+  ["17-government.part.js", "government.js"],
+  ["18-seat-scale.part.js", "seat-scale.js"],
+];
+const convertedNames = new Set(convertedParts.map(([part]) => part));
+
 const header = [
   'importScripts("institution-placement.js?build=170-2", "institution-grounds.js?build=170-2", "bridge-water.js?build=170-2");',
   'importScripts("../data/wonders.js?build=170-2", "civic-prefabs.js?build=170-2");',
   'importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=170-2", "fort-courts.js?build=170-2", "region-biomes.js?build=170-2", "region-naturals.js?build=170-2", "region-landscape.js?build=170-2", "region-texture.js?build=170-2");',
+  `importScripts(${convertedParts.map(([, out]) => `"${out}?build=170-2"`).join(", ")});`,
   "(() => {",
   "",
 ].join("\n");
 
 const parts = fs
   .readdirSync(partsDir)
-  .filter((name) => name.endsWith(".part.js"))
+  .filter((name) => name.endsWith(".part.js") && !convertedNames.has(name))
   .sort();
 if (!parts.length) {
   console.error(`未找到片段：${partsDir}`);

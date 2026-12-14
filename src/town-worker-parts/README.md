@@ -12,5 +12,9 @@
 - 改生成代码请改这里的片段，然后跑 `npm run build:town-worker` 重新拼
   `site/engine/town/town-worker.js` 提交。CI 漂移表含该产物，忘拼会红。
 - 拆分当时的验收：62 片按序拼接与拆分前原文件逐字节一致（md5 9bd4adda08436784aa6b7e58e02f8be5，LF 归一化），行为零变化。
-- 下一步（未做）：逐片段转真 TS 模块并去掉共享作用域依赖；在此之前不要动片段的函数改名和执行顺序。
+- 第二步（进行中）：叶子片段（不引用其他片段的）逐批转 TS 独立文件到 `src/town/<stem>.ts`，
+  由 `build:ts` 编出 `site/engine/town/<stem>.js`，经头部 importScripts 在拼接 IIFE 之前加载；
+  名单与加载顺序在 `scripts/build-town-worker.cjs` 的 `convertedParts` 里，转换后删共和国片段文件。
+  验收：转译产物与原片段逐 token 等价、worker 加载冒烟、town 测试全绿。非叶子片段仍按上面规则拼接，
+  不要动片段的函数改名和执行顺序。design 文档里的 layoutHash 全量验收待真实输入夹具补上后加。
   `town-lab.js` 是另一份已分叉的打包副本（与本文件 10,774 行重复），不从这里生成，退役与否单独决定。

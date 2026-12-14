@@ -1,5 +1,12 @@
   // 星球推演 · 城市生成器源码/src/government.ts
-  function politicalSeat(realm, culture) {
+interface PoliticalRealm {
+    form?: string;
+    government?: string;
+    formLabel?: string;
+    imperial?: boolean;
+}
+
+  function politicalSeat(realm: PoliticalRealm | null | undefined, culture: string | null | undefined): "townhall" | "palace" | "yamen" | "castle" | null {
     const form = realm?.form;
     const government = realm?.government;
     if (government === "republic" || !government && form === "republic") return "townhall";
@@ -13,7 +20,7 @@
     }
     return null;
   }
-  function politicalSeatTitle(role, realm, grade, countryName = "") {
+  function politicalSeatTitle(role: string, realm: PoliticalRealm | null | undefined, grade: number, countryName: string = ""): string {
     if (role === "palace") {
       if (realm?.government === "theo" || realm?.form === "theocracy")
         return /哈里发/.test((realm?.formLabel || "") + " " + countryName) ? "\u54C8\u91CC\u53D1\u5BAB" : "\u6559\u6743\u5BAB";
@@ -26,4 +33,3 @@
     if (realm?.government === "city" || realm?.form === "cityRepublic" || realm?.form === "league") return "\u8BAE\u4E8B\u5385";
     return "\u653F\u6743\u9A7B\u5730";
   }
-

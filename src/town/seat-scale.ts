@@ -1,11 +1,21 @@
   // 星球推演 · 城市生成器源码/src/seat-scale.ts
-  function positive(value, fallback = 0) {
+interface SeatScaleRealm {
+    pop?: number;
+    popMax?: number;
+    cities?: number;
+    area?: number;
+    imperial?: boolean;
+    form?: string;
+    formLabel?: string;
+}
+
+  function positive(value: unknown, fallback: number = 0): number {
     return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
   }
-  function unit(value) {
+  function unit(value: number): number {
     return Math.min(1, Math.max(0, value));
   }
-  function seatScale(role, realm, population, builtArea) {
+  function seatScale(role: string, realm: SeatScaleRealm | null | undefined, population: number | undefined, builtArea: number | undefined): { targetArea: number; maxArea: number; minArea: number; power: number; imperial: boolean } {
     const pop = positive(population);
     const subjects = positive(realm?.pop, pop);
     const largestRealm = positive(realm?.popMax);
@@ -24,4 +34,3 @@
     const minArea = Math.min(targetArea, Math.max(280, targetArea * 0.45));
     return { targetArea, maxArea, minArea, power, imperial };
   }
-

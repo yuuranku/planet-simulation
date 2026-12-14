@@ -1,13 +1,21 @@
   // 星球推演 · 城市生成器源码/src/road-outlets.ts
-  function frameOutlet(site, x, y, dx, dy, width) {
+interface RoadOutletSite {
+    half: number;
+    cell: number;
+    fine?: { cd: Float32Array };
+    segDry(ax: number, ay: number, bx: number, by: number, buffer: number, step: number): boolean;
+    fbil(field: Float32Array, x: number, y: number): number;
+}
+
+  function frameOutlet(site: RoadOutletSite, x: number, y: number, dx: number, dy: number, width: number): [number, number] | null {
     const half = site.half;
     const distance4 = half - Math.max(Math.abs(x), Math.abs(y));
-    const sides = [];
+    const sides: Array<[number, number]> = [];
     if (half - Math.abs(x) <= distance4 + site.cell * 0.5) sides.push([Math.sign(x), 0]);
     if (half - Math.abs(y) <= distance4 + site.cell * 0.5) sides.push([0, Math.sign(y)]);
     const bearing = Math.atan2(dy, dx);
     const spread = Math.PI * 0.39;
-    const candidates = [];
+    const candidates: Array<{ x: number; y: number; score: number }> = [];
     for (const [nx, ny] of sides) {
       const normal = Math.atan2(ny, nx);
       const delta = dx || dy ? Math.atan2(Math.sin(bearing - normal), Math.cos(bearing - normal)) : 0;
@@ -33,4 +41,3 @@
     }
     return null;
   }
-

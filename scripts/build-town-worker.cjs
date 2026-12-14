@@ -25,6 +25,10 @@ const convertedParts = [
   ["18-seat-scale.part.js", "seat-scale.js"],
   ["27-public-forms.part.js", "public-forms.js"],
   ["33-sacred-kits.part.js", "sacred-kits.js"],
+  ["34-service-kits.part.js", "service-kits.js"],
+  ["35-seat-kits.part.js", "seat-kits.js"],
+  ["39-creek-spans.part.js", "creek-spans.js"],
+  ["51-climate-settlement.part.js", "climate-settlement.js"],
 ];
 const convertedNames = new Set(convertedParts.map(([part]) => part));
 

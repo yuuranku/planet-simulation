@@ -1,13 +1,28 @@
   // 星球推演 · 城市生成器源码/src/seat-kits.ts
-  var civicSeatKits = {
+interface SeatBuilder {
+    roof(...args: any[]): void;
+    court(...args: any[]): void;
+    path(...args: any[]): void;
+    wall(...args: any[]): void;
+}
+interface SeatKit {
+    name: string;
+    aspect?: string;
+    terrain?: string[];
+    minWidth?: number;
+    minDepth?: number;
+    build?(p: SeatBuilder): void;
+    [key: string]: any;
+}
+  var civicSeatKits: Record<string, SeatKit[]> = {
     yamen: [
-      { name: "\u4E34\u8857\u4E00\u8FDB\u5C0F\u7F72", build(p) {
+      { name: "\u4E34\u8857\u4E00\u8FDB\u5C0F\u7F72", build(p: SeatBuilder) {
         p.roof(0.18, 0.13, 0.82, 0.4, "hall", 3);
         p.roof(0.09, 0.47, 0.28, 0.76, "wing", 2, 1);
         p.court(0.28, 0.43, 0.8, 0.88, "stone");
         p.path(0.5, 0.98, 0.5, 0.42);
       } },
-      { name: "\u524D\u7F72\u540E\u5B85", aspect: "deep", minDepth: 28, build(p) {
+      { name: "\u524D\u7F72\u540E\u5B85", aspect: "deep", minDepth: 28, build(p: SeatBuilder) {
         p.roof(0.22, 0.11, 0.72, 0.29, "wing", 2);
         p.roof(0.16, 0.43, 0.84, 0.6, "hall", 4);
         p.roof(0.09, 0.3, 0.22, 0.39, "shed");
@@ -16,7 +31,7 @@
         p.court(0.22, 0.63, 0.76, 0.91, "stone");
         p.path(0.5, 0.98, 0.5, 0.61);
       } },
-      { name: "\u5DE6\u53F3\u5206\u7F72\u53CC\u9662", aspect: "wide", minWidth: 33, build(p) {
+      { name: "\u5DE6\u53F3\u5206\u7F72\u53CC\u9662", aspect: "wide", minWidth: 33, build(p: SeatBuilder) {
         p.roof(0.1, 0.17, 0.43, 0.36, "hall", 3);
         p.roof(0.55, 0.2, 0.9, 0.39, "hall", 3);
         p.roof(0.2, 0.51, 0.32, 0.72, "wing", 2, 1);
@@ -27,7 +42,7 @@
         p.path(0.28, 0.84, 0.73, 0.84);
         p.wall(0.49, 0.11, 0.49, 0.32);
       } },
-      { name: "\u6CBF\u4FA7\u8857\u6298\u8FDB\u5E9C\u7F72", minWidth: 24, minDepth: 27, build(p) {
+      { name: "\u6CBF\u4FA7\u8857\u6298\u8FDB\u5E9C\u7F72", minWidth: 24, minDepth: 27, build(p: SeatBuilder) {
         p.roof(0.12, 0.17, 0.64, 0.37, "hall", 4);
         p.roof(0.74, 0.15, 0.89, 0.5, "wing", 2, 1);
         p.roof(0.12, 0.61, 0.26, 0.84, "wing", 2, 1);
@@ -36,7 +51,7 @@
         p.path(0.65, 0.58, 0.39, 0.58);
         p.path(0.39, 0.58, 0.39, 0.38);
       } },
-      { name: "\u5761\u5730\u5206\u53F0\u7F72\u9662", terrain: ["hill", "mountain", "valley", "pass"], aspect: "deep", minDepth: 34, build(p) {
+      { name: "\u5761\u5730\u5206\u53F0\u7F72\u9662", terrain: ["hill", "mountain", "valley", "pass"], aspect: "deep", minDepth: 34, build(p: SeatBuilder) {
         p.roof(0.22, 0.15, 0.82, 0.32, "hall", 4);
         p.roof(0.1, 0.52, 0.34, 0.68, "wing", 2);
         p.roof(0.64, 0.63, 0.88, 0.79, "shed", 2);
@@ -48,34 +63,34 @@
       } }
     ],
     townhall: [
-      { name: "\u5E7F\u573A\u8FB9\u5ECA\u5385", aspect: "wide", build(p) {
+      { name: "\u5E7F\u573A\u8FB9\u5ECA\u5385", aspect: "wide", build(p: SeatBuilder) {
         p.roof(0.14, 0.16, 0.85, 0.49, "hall", 4);
         p.roof(0.08, 0.55, 0.27, 0.75, "wing", 2);
         p.court(0.29, 0.52, 0.89, 0.93, "stone");
         p.path(0.5, 0.98, 0.5, 0.51);
       } },
-      { name: "\u8857\u89D2\u4E3B\u5385\u4E0E\u4FA7\u5854", aspect: "compact", minWidth: 22, build(p) {
+      { name: "\u8857\u89D2\u4E3B\u5385\u4E0E\u4FA7\u5854", aspect: "compact", minWidth: 22, build(p: SeatBuilder) {
         p.roof(0.12, 0.17, 0.6, 0.56, "hall", 4, 1);
         p.roof(0.66, 0.57, 0.86, 0.78, "tower", 5);
         p.roof(0.65, 0.22, 0.88, 0.42, "wing", 2);
         p.court(0.3, 0.6, 0.64, 0.91, "stone");
         p.path(0.5, 0.97, 0.39, 0.58);
       } },
-      { name: "\u5BA1\u8BAE\u5385\u4E0E\u529E\u4E8B\u9662", minWidth: 30, build(p) {
+      { name: "\u5BA1\u8BAE\u5385\u4E0E\u529E\u4E8B\u9662", minWidth: 30, build(p: SeatBuilder) {
         p.roof(0.09, 0.15, 0.42, 0.66, "hall", 4, 1);
         p.roof(0.59, 0.19, 0.88, 0.36, "wing", 3);
         p.roof(0.74, 0.44, 0.89, 0.65, "wing", 2, 1);
         p.court(0.5, 0.39, 0.72, 0.72, "lawn");
         p.path(0.56, 0.98, 0.56, 0.38);
       } },
-      { name: "\u8D2F\u901A\u8857\u5DF7\u53CC\u95E8\u5385", aspect: "deep", minDepth: 29, build(p) {
+      { name: "\u8D2F\u901A\u8857\u5DF7\u53CC\u95E8\u5385", aspect: "deep", minDepth: 29, build(p: SeatBuilder) {
         p.roof(0.14, 0.26, 0.43, 0.76, "hall", 4, 1);
         p.roof(0.61, 0.18, 0.89, 0.43, "wing", 2);
         p.roof(0.61, 0.55, 0.89, 0.81, "wing", 2);
         p.court(0.46, 0.43, 0.59, 0.69, "stone");
         p.path(0.52, 0.98, 0.52, 0.04, 5);
       } },
-      { name: "\u9AD8\u9636\u8BAE\u4E8B\u5385", terrain: ["hill", "valley"], minDepth: 26, build(p) {
+      { name: "\u9AD8\u9636\u8BAE\u4E8B\u5385", terrain: ["hill", "valley"], minDepth: 26, build(p: SeatBuilder) {
         p.roof(0.18, 0.14, 0.81, 0.41, "hall", 5);
         p.roof(0.1, 0.57, 0.3, 0.74, "wing", 2);
         p.court(0.21, 0.45, 0.82, 0.56, "stone");
@@ -86,7 +101,7 @@
       } }
     ]
   };
-  var seatForms = {
+  var seatForms: Record<string, SeatKit[]> = {
     palace: [
       { name: "\u5355\u8F74\u524D\u671D\u540E\u5BDD", aspect: "deep" },
       { name: "\u53CC\u8F74\u793C\u9662\u4E0E\u653F\u52A1\u9662", aspect: "wide", minWidth: 44 },
@@ -109,7 +124,7 @@
       { name: "\u6C34\u5CB8\u504F\u8F74\u53CC\u5165\u53E3\u5821", aspect: "wide", terrain: ["river", "estuary", "coast"], minWidth: 27 }
     ]
   };
-  var wardNames = {
+  var wardNames: Record<string, string[]> = {
     forecourt: ["\u76F4\u8F74\u957F\u5EAD", "\u4E24\u7FFC\u77ED\u5ECA", "\u6A2A\u5EAD\u63A5\u6BBF", "\u4E8C\u7EA7\u53F0\u524D\u5EAD"],
     office: ["\u6B63\u5802\u52A0\u4E00\u7FFC", "\u53CC\u7FFC\u529E\u4E8B\u9662", "\u6848\u724D\u5E76\u9662", "\u6298\u8FDB\u7F72\u9662"],
     guard: ["\u5355\u4FA7\u8425\u623F", "\u53CC\u8425\u5939\u9662", "\u6298\u89D2\u5206\u8425", "\u524D\u503C\u5B88\u540E\u8425\u820D"],

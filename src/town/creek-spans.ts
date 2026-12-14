@@ -1,15 +1,32 @@
   // 星球推演 · 城市生成器源码/src/creek-spans.ts
+interface CreekGraph {
+    ew: number[];
+    ebridge: boolean[];
+    ea: number[];
+    eb: number[];
+    x: number[];
+    y: number[];
+    adj: number[][];
+    alive: boolean[];
+    edgesNear(x1: number, y1: number, x2: number, y2: number): number[];
+}
+interface CreekRun {
+    edge: number;
+    lo: number;
+    hi: number;
+    crosses: boolean;
+}
   var creekWidths = [1.6, 3.2, 6];
-  function creekBand(width) {
+  function creekBand(width: number): number {
     return width < 2.4 ? 0 : width < 4.6 ? 1 : 2;
   }
-  function footprint(ax, ay, bx, by, radius, half) {
+  function footprint(ax: number, ay: number, bx: number, by: number, radius: number, half: number): { lo: number; hi: number } {
     let lo = Infinity, hi = -Infinity;
-    function include(x) {
+    function include(x: number) {
       lo = Math.min(lo, x);
       hi = Math.max(hi, x);
     }
-    function cap(x, y) {
+    function cap(x: number, y: number) {
       const off = Math.max(0, Math.abs(y) - half);
       if (off > radius) return;
       const run = Math.sqrt(radius * radius - off * off);
@@ -40,10 +57,10 @@
     }
     return { lo, hi };
   }
-  function creekBridgeSpans(g, creeks) {
-    const spans = /* @__PURE__ */ new Map();
+  function creekBridgeSpans(g: CreekGraph, creeks: number[][]): Map<number, [number, number][]> {
+    const spans = /* @__PURE__ */ new Map<number, [number, number][]>();
     if (!creeks.length) return spans;
-    const candidates = /* @__PURE__ */ new Map();
+    const candidates = /* @__PURE__ */ new Map<number, CreekRun[]>();
     const widestRoad = g.ew.reduce((w, v) => Math.max(w, v), 0);
     for (const stream of creeks) for (let i = 3; i < stream.length; i += 3) {
       const ax = stream[i - 3], ay = stream[i - 2], bx = stream[i], by = stream[i + 1];
@@ -67,13 +84,13 @@
         const axis = footprint(x0, y0, x1, y1, radius, 0);
         const crosses = axis.hi >= 0 && axis.lo <= len && axis.hi >= axis.lo;
         if (!candidates.has(edge)) candidates.set(edge, []);
-        candidates.get(edge).push({ edge, lo, hi, crosses });
+        candidates.get(edge)!.push({ edge, lo, hi, crosses });
       }
     }
-    const atNode = /* @__PURE__ */ new Map(), active = /* @__PURE__ */ new Set(), queue2 = [];
+    const atNode = /* @__PURE__ */ new Map<number, CreekRun[]>(), active = /* @__PURE__ */ new Set<CreekRun>(), queue2: CreekRun[] = [];
     for (const [edge, runs] of candidates) {
       runs.sort((a, b) => a.lo - b.lo);
-      const merged = [];
+      const merged: CreekRun[] = [];
       for (const r of runs) {
         const prev = merged[merged.length - 1];
         if (!prev || r.lo > prev.hi + 1e-5) merged.push(r);
@@ -87,7 +104,7 @@
         for (const node2 of [r.lo === 0 ? g.ea[edge] : -1, r.hi === 1 ? g.eb[edge] : -1]) {
           if (node2 < 0) continue;
           if (!atNode.has(node2)) atNode.set(node2, []);
-          atNode.get(node2).push(r);
+          atNode.get(node2)!.push(r);
           if (g.adj[node2].some((other) => g.alive[other] && g.ebridge[other])) r.crosses = true;
         }
         if (r.crosses) {
@@ -106,7 +123,7 @@
       }
     }
     for (const [edge, runs] of candidates) {
-      const covered = runs.filter((r) => active.has(r)).map((r) => [r.lo, r.hi]);
+      const covered = runs.filter((r) => active.has(r)).map((r): [number, number] => [r.lo, r.hi]);
       if (covered.length) spans.set(edge, covered);
     }
     return spans;

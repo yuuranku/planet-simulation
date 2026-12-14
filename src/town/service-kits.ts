@@ -1,18 +1,45 @@
   // 星球推演 · 城市生成器源码/src/service-kits.ts
-  var hall2 = (r, height = 3, axis = 0) => [r, "hall", height, axis];
-  var wing2 = (r, axis = 0) => [r, "wing", 2, axis];
-  var shed = (r, axis = 0) => [r, "shed", 1, axis];
-  var stone2 = (r) => [r, "stone"];
-  var earth2 = (r) => [r, "earth"];
-  var lawn = (r) => [r, "lawn"];
-  var garden2 = (r) => [r, "garden"];
-  var water2 = (r) => [r, "water"];
-  function plan(name, roofs, courts, routes, options = {}) {
+interface ServiceBuilder {
+    roof(...args: any[]): void;
+    court(...args: any[]): void;
+    path(...args: any[]): void;
+    wall(...args: any[]): void;
+}
+interface ServiceContext {
+    width: number;
+    depth: number;
+    seed: number;
+    [key: string]: any;
+}
+type ServicePlot = [number, number, number, number];
+type ServicePoint = [number, number];
+type ServiceRoof = [ServicePlot, string, number, number?];
+type ServiceCourt = [ServicePlot, string];
+type ServiceWall = [number, number, number, number];
+interface ServicePlanOptions {
+    walls?: ServiceWall[];
+    annex?: [ServiceRoof, ServiceCourt];
+    [key: string]: any;
+}
+interface ServiceKit {
+    name: string;
+    [key: string]: any;
+    build(p: ServiceBuilder, ctx: ServiceContext): void;
+}
+  var hall2 = (r: ServicePlot, height: number = 3, axis: number = 0): ServiceRoof => [r, "hall", height, axis];
+  var wing2 = (r: ServicePlot, axis: number = 0): ServiceRoof => [r, "wing", 2, axis];
+  var shed = (r: ServicePlot, axis: number = 0): ServiceRoof => [r, "shed", 1, axis];
+  var stone2 = (r: ServicePlot): ServiceCourt => [r, "stone"];
+  var earth2 = (r: ServicePlot): ServiceCourt => [r, "earth"];
+  var lawn = (r: ServicePlot): ServiceCourt => [r, "lawn"];
+  var garden2 = (r: ServicePlot): ServiceCourt => [r, "garden"];
+  var water2 = (r: ServicePlot): ServiceCourt => [r, "water"];
+  function plan(name: string, roofs: ServiceRoof[], courts: ServiceCourt[], routes: ServicePoint[][], options: ServicePlanOptions = {}): ServiceKit {
     const { walls = [], annex, ...fit } = options;
     return {
       name,
       ...fit,
-      build(p, ctx) {
+      build(p: ServiceBuilder, ctx: ServiceContext) {
         for (const [bounds, surface] of courts) p.court(...bounds, surface);
         const passageWidth = Math.min(3, Math.min(ctx.width, ctx.depth) * 0.09);
         for (const route of routes) {
@@ -324,7 +351,7 @@
       [[0.5, 0.98], [0.5, 0.67], [0.63, 0.62], [0.63, 0.45], [0.41, 0.44]]
     ], { minWidth: 24, minDepth: 27, terrain: ["hill", "valley", "mountain"], walls: [[0.1, 0.55, 0.49, 0.55], [0.73, 0.55, 0.91, 0.55]] })
   ];
-  var bath = (r) => [r, "dome", 3, 0];
+  var bath = (r: ServicePlot): ServiceRoof => [r, "dome", 3, 0];
   var hammam = [
     plan("\u4E34\u8857\u77ED\u8FDB\u6DF1\u6D74\u7EC4", [
       hall2([0.13, 0.43, 0.48, 0.7], 2),

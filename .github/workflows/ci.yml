@@ -75,6 +75,10 @@ jobs:
             site/engine/town/building-traditions.js \
             site/engine/town/public-forms.js \
             site/engine/town/sacred-kits.js \
+            site/engine/town/service-kits.js \
+            site/engine/town/seat-kits.js \
+            site/engine/town/creek-spans.js \
+            site/engine/town/climate-settlement.js \
             site/engine/core/history/date.js \
             site/engine/core/life-text.js \
             site/engine/town/town-worker.js \

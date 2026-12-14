@@ -1,6 +1,35 @@
   // 星球推演 · 城市生成器源码/src/climate-settlement.js
-  var unit2 = (value) => Math.max(0, Math.min(1, value));
-  function settlementCosts(site, builtRadius) {
+interface ClimateSettlementSite {
+    landscape: {
+        zone: string;
+        cover: string;
+        oasis: boolean;
+        archipelago: boolean;
+        [key: string]: any;
+    };
+    n: number;
+    cell: number;
+    elev: ArrayLike<number>;
+    land: ArrayLike<number>;
+    shoreD: ArrayLike<number>;
+    riverD: ArrayLike<number>;
+    slope: ArrayLike<number>;
+    kind: ArrayLike<number>;
+    X(i: number): number;
+    Y(j: number): number;
+    freshWaterDistance(x: number, y: number): number;
+    snowAt(x: number, y: number): boolean;
+    wet(x: number, y: number, arg: number): boolean;
+    waterKindAt(x: number, y: number): number;
+    input: {
+        wetland?: ArrayLike<number>;
+        frame: { latitude?: number; [key: string]: any };
+        climate: { snowLineM: number; [key: string]: any };
+        [key: string]: any;
+    };
+}
+  var unit2 = (value: number): number => Math.max(0, Math.min(1, value));
+  function settlementCosts(site: ClimateSettlementSite, builtRadius: number): Float32Array | null {
     const { zone, cover, oasis } = site.landscape;
     const humid = zone === "rainforest" || zone === "monsoon";
     const seasonal = zone === "steppe" || zone === "savanna" || zone === "mediterranean";
@@ -45,7 +74,7 @@
     }
     return cost;
   }
-  function settlementIsland(site, maxSlope) {
+  function settlementIsland(site: ClimateSettlementSite, maxSlope: number): { mask: Uint8Array; anchor: number } | null {
     if (!site.landscape.archipelago) return null;
     const { n } = site;
     let anchor = -1, nearest = Infinity;

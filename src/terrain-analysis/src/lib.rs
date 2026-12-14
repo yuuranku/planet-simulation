@@ -6,6 +6,7 @@ mod erode;
 mod grid;
 mod path;
 mod priority_flood;
+mod sd;
 
 #[derive(Default)]
 struct TerrainAnalysis {

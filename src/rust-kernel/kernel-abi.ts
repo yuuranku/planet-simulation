@@ -174,6 +174,19 @@ export interface ErodeExports {
   erode_rng_state(): number;
 }
 
+/** sd_buffer 槽位：带符号海岸距离场（sd.rs），与 noise.js coastSD 一致。 */
+export const SdBuffer = {
+  A: 0, // Float32Array（输入高程）
+  Out: 1, // Float32Array（输出带符号距离，格，CAP=8 截顶并模糊）
+} as const;
+
+export interface SdExports {
+  memory: WebAssembly.Memory;
+  sd_prepare(w: number, h: number, globalH: number, firstRow: number): number;
+  sd_buffer(slot: number): number;
+  sd_run(): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -222,4 +235,5 @@ export interface KernelProvider {
   cost: CostExports;
   img: ImgExports;
   erode: ErodeExports;
+  sd: SdExports;
 }

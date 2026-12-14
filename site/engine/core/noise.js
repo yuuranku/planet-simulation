@@ -460,10 +460,34 @@
     // 低平海岸远低于包络，几乎不受影响；内陆高山不受影响。
     const COAST_SLOPE = 22; // 远包络：平均岸坡（米 / 千米）
     const COAST_REACH = 2.2; // 远包络作用范围（格）
+    let sdKernel = null;
+    function bindCoastSD(instance) {
+        sdKernel = instance.exports;
+    }
+    function bindCoastSDFallback() {
+        sdKernel = null; // JS 兜底即下方 coastSD 的原两遍倒角距离变换
+    }
+    function coastSDRust(A, W, H, globalH, firstRow) {
+        if (!sdKernel || A.length !== W * H)
+            return null;
+        try {
+            const { memory, sd_prepare, sd_buffer, sd_run } = sdKernel;
+            if (!sd_prepare(W, H, globalH, firstRow))
+                return null;
+            new Float32Array(memory.buffer, sd_buffer(0), A.length).set(A);
+            sd_run();
+            return new Float32Array(memory.buffer, sd_buffer(1), A.length).slice();
+        } catch (e) { return null; }
+    }
     function coastSD(A, W, H, globalH = H, firstRow = 0) {
         let S = CTX.sdCache.get(A);
         if (S)
             return S;
+        const SR = coastSDRust(A, W, H, globalH, firstRow);
+        if (SR) {
+            CTX.sdCache.set(A, SR);
+            return SR;
+        }
         const N = W * H, INF = 1e9, CAP = 8;
         const edt = (src) => {
             const D = new Float32Array(N);
@@ -1030,5 +1054,5 @@
         }
         return wrappedReliefNoise;
     }
-    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler, createCoastContext, withCoastContext, coastWarpOf, terrainPolicyOf, surveyedShoreOf };
+    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler, createCoastContext, withCoastContext, coastWarpOf, terrainPolicyOf, surveyedShoreOf, bindCoastSD, bindCoastSDFallback };
 })(typeof self !== 'undefined' ? self : this);

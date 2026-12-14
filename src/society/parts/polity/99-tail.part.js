@@ -1,0 +1,9 @@
+        return { end, worksRaw: worksSim ? worksSim.exportRaw() : [], military: military.output(), forts: fortManager.forts, holyWars: holyWars.records, human: { peoples:peoples.archive, species, snapshots: humanSnapshots, exchange: humanExchange, migration: humanMigration, economy, ledger: { initial: initialPopulation, births, deaths, migrated }, stats: { snapshotBytes, peakSampledGroups: peakGroups, ms: humanMs }, model: '区块人口以采集时代承载之限的八成为初值；按十年一轮计算出生、死亡、迁徙与相邻陆路粮食，承载之限随发展阶段与治理抬高；战乱、破城、饥荒、瘟疫、民变、迫害和魔灾直接从账上减员。区块总人口逐十年记账，族群构成每百年采样，魔灾撤离、重开时加记。粮食是当轮估算，不含库存和海贸。', shocks: (() => { const n = shockLog.length / 4, year = new Int32Array(n), region = new Int32Array(n), cause = new Uint8Array(n), dead = new Float64Array(n); for (let i = 0; i < n; i++) {
+                    year[i] = shockLog[4 * i];
+                    region[i] = shockLog[4 * i + 1];
+                    cause[i] = shockLog[4 * i + 2];
+                    dead[i] = shockLog[4 * i + 3];
+                } return { causes: SHOCK, year, region, cause, dead }; })() }, unrest: { years: uYears, data: uData }, provinces, provLog: csr(pvLog), cultLog: csr(cLog), relLog: csr(rLog), polities, alliances: alliances.map(A => ({ id: A.id, from: A.from, to: A.to, against: A.against, founders: A.founders, members: [...new Set(A.roster.map(x => x[0]))], roster: A.roster })), own: { off, year: chgY, owner: chgO }, colonialAge, events: texts, campaignEvents, EMPN, T0, stats: { imperial: impLog, pcap: Math.round(PCAP), popSplits: PV.filter(X => X.why === 'pop').length, maxPP: Math.round(maxPP), polities: P.length, alive: aliveNow.length, changes: chgY.length } };
+    }
+    G.HistoryPolity = { run, historicalCores, theocracyProbability, attemptTheocracy, linkRestoration, splitStateName, rulingCultureAt, cultureRollbackLimit, datedName, drawRulingName, advancePlaceName, inheritedStateName, buildDynastyHouses, buildDynastyRulers, alignCultureYear };
+})(typeof self !== 'undefined' ? self : this);

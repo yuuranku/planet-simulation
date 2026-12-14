@@ -41,12 +41,15 @@ const convertedParts = [
   ["38-river-frontage.part.js", "river-frontage.js"],
   ["39-creek-spans.part.js", "creek-spans.js"],
   ["42-berth-clearance.part.js", "berth-clearance.js"],
+  ["43-harbor-basin.part.js", "harbor-basin.js"],
   ["44-wharf-layout.part.js", "wharf-layout.js"],
+  ["45-harbor-fleet.part.js", "harbor-fleet.js"],
   ["51-climate-settlement.part.js", "climate-settlement.js"],
   ["54-fort-wards.part.js", "fort-wards.js"],
   ["55-original-palace.part.js", "original-palace.js"],
   ["57-bank-housing.part.js", "bank-housing.js"],
   ["59-harbor-access.part.js", "harbor-access.js"],
+  ["60-validate.part.js", "validate.js"],
 ];
 const convertedNames = new Set(convertedParts.map(([part]) => part));
 

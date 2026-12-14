@@ -1,5 +1,107 @@
   // 星球推演 · 城市生成器源码/src/validate.js
-  function convexClipRing(p) {
+interface ValidateSite {
+    half: number;
+    cell: number;
+    seaAt(x: number, y: number): boolean;
+    fbil(field: Float32Array, x: number, y: number): number;
+    wet(x: number, y: number, margin?: number): boolean;
+    segDry(ax: number, ay: number, bx: number, by: number, buffer: number, step: number): boolean;
+    polyDry(p: any, buffer: number, step: number): boolean;
+    slopeAt(x: number, y: number): number;
+    [key: string]: any;
+}
+interface ValidateBlock {
+    id: number;
+    poly: any;
+    bbox: number[];
+    [key: string]: any;
+}
+interface ValidateDock {
+    poly: any;
+    kind: string;
+    [key: string]: any;
+}
+interface ValidateFortWall {
+    pts: any;
+    w: number;
+    kind: string;
+    [key: string]: any;
+}
+interface ValidateFortFeature {
+    kind: string;
+    x: number;
+    y: number;
+    s: number;
+    [key: string]: any;
+}
+interface ValidateFort {
+    walls: ValidateFortWall[];
+    features: ValidateFortFeature[];
+    [key: string]: any;
+}
+interface ValidateSkeleton {
+    blocks: ValidateBlock[];
+    docks: ValidateDock[];
+    fort?: ValidateFort | null;
+    stats: { degenerate: number; [key: string]: any };
+    roads: { pts: any; w: number; cls: number; [key: string]: any }[];
+    [key: string]: any;
+}
+interface ValidateParams {
+    maxSlope: number;
+    [key: string]: any;
+}
+interface ValidateGraph {
+    x: number[];
+    y: number[];
+    adj: number[][];
+    nodeKeep: number[];
+    ea: number[];
+    eb: number[];
+    ew: number[];
+    ecls: number[];
+    ebridge: boolean[];
+    alive: boolean[];
+    nodeCount: number;
+    degree(n: number): number;
+    other(e: number, n: number): number;
+    [key: string]: any;
+}
+interface ValidateState {
+    graph: ValidateGraph;
+    site: ValidateSite;
+    skeleton: ValidateSkeleton;
+    params: ValidateParams;
+    [key: string]: any;
+}
+interface ValidateDetail {
+    id: number;
+    buildings: number;
+    lotOff: any;
+    lots: any;
+    lotKind: any;
+    partBld: any;
+    parts: any;
+    lanes: any;
+    stalls: any;
+    partRoof: any;
+    yards: any;
+    trees: any;
+    [key: string]: any;
+}
+interface ValidateReport {
+    ok: boolean;
+    hash: string;
+    roads: { edges: number; nodes: number; components: number; unsplitCrossings: number; wetEdges: number; danglingStreets: number; bridges: number; badBridges: number; bridgeOverSea: number };
+    lots: { count: number; wet: number; onRoad: number; overlaps: number };
+    buildings: { count: number; parts: number; wet: number; onRoad: number; overlaps: number; steep: number; outsideBlock: number; onLane: number; stalls: number };
+    blocks: { count: number; overlaps: number; degenerate: number };
+    docks: { count: number; unreachable: number; dry: number };
+    walls: { bldOnWall: number; roadThroughWall: number; wallInWater: number };
+    ms: number;
+    [key: string]: any;
+}
+  function convexClipRing(p: any): boolean {
     if (area(p) <= 0) return false;
     for (let i = 0; i < p.length; i += 2) {
       const j = (i + 2) % p.length, k = (i + 4) % p.length;
@@ -8,13 +110,13 @@
     }
     return true;
   }
-  function blockInteriorsOverlap(a, b) {
+  function blockInteriorsOverlap(a: any, b: any): boolean {
     if (!polysOverlap(a, b, 0.05)) return false;
     if (convexClipRing(b)) return Math.abs(area(clipConvex(a, b))) > 1e-6;
     if (convexClipRing(a)) return Math.abs(area(clipConvex(b, a))) > 1e-6;
     return true;
   }
-  function audit(st, details) {
+  function audit(st: ValidateState, details: ValidateDetail[]): ValidateReport {
     const t0 = typeof performance !== "undefined" ? performance.now() : 0;
     const g = st.graph, site = st.site, sk = st.skeleton;
     const alive = [];
@@ -27,8 +129,8 @@
     }
     const stamp = new Int32Array(g.ea.length + 1);
     let mark = 0;
-    const checkedDecks = /* @__PURE__ */ new Set();
-    function checkDeck(firstEdge) {
+    const checkedDecks = /* @__PURE__ */ new Set<number>();
+    function checkDeck(firstEdge: number) {
       if (checkedDecks.has(firstEdge)) return;
       const nodes = [g.ea[firstEdge]], seen = new Set(nodes);
       let edges = 0, landings = 0, valid = true;
@@ -54,7 +156,7 @@
     }
     for (const e of alive) {
       const a = g.ea[e], b = g.eb[e], ax = g.x[a], ay = g.y[a], bx = g.x[b], by = g.y[b];
-      const near = [];
+      const near: number[] = [];
       mark++;
       eg.query(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by), near, stamp, mark);
       for (const f of near) {
@@ -84,7 +186,7 @@
         const q = [s];
         seen[s] = 1;
         while (q.length) {
-          const u = q.pop();
+          const u = q.pop()!;
           for (const e of g.adj[u]) {
             if (!g.alive[e]) continue;
             const v = g.other(e, u);
@@ -96,7 +198,7 @@
         }
       }
     }
-    const roadNear = (poly, tol) => {
+    const roadNear = (poly: any, tol: number) => {
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (let i = 0; i < poly.length; i += 2) {
         x0 = Math.min(x0, poly[i]);
@@ -104,7 +206,7 @@
         y0 = Math.min(y0, poly[i + 1]);
         y1 = Math.max(y1, poly[i + 1]);
       }
-      const near = [];
+      const near: number[] = [];
       mark++;
       eg.query(x0 - 20, y0 - 20, x1 + 20, y1 + 20, near, stamp, mark);
       for (const e of near) {
@@ -120,20 +222,20 @@
       const bs = new Int32Array(sk.blocks.length + 1);
       let bm = 0;
       sk.blocks.forEach((b, i) => {
-        const near = [];
+        const near: number[] = [];
         bm++;
         bg.query(b.bbox[0], b.bbox[1], b.bbox[2], b.bbox[3], near, bs, bm);
         for (const j of near) if (j > i && blockInteriorsOverlap(b.poly, sk.blocks[j].poly)) blockOverlaps++;
       });
     }
     let lots = 0, lotWet = 0, lotRoad = 0, lotOver = 0, parts = 0, bWet = 0, bRoad = 0, bOver = 0, steep = 0, outside = 0, onLane = 0, stalls = 0, buildings = 0;
-    const pg = new Grid(30), allParts = [];
+    const pg = new Grid(30), allParts: { q: any; key: number; bb?: number[] }[] = [];
     const byId = new Map(details.map((d) => [d.id, d]));
     for (const b of sk.blocks) {
       const d = byId.get(b.id);
       if (!d) continue;
       buildings += d.buildings;
-      const lp = [];
+      const lp: any[] = [];
       for (let k = 0; k < d.lotOff.length; k++) {
         const a = d.lotOff[k] * 2, z = k + 1 < d.lotOff.length ? d.lotOff[k + 1] * 2 : d.lots.length, poly = d.lots.subarray(a, z);
         lots++;
@@ -181,7 +283,7 @@
       const ps = new Int32Array(allParts.length + 1);
       let pm = 0;
       allParts.forEach((p, i) => {
-        const bb = p.bb, near = [];
+        const bb = p.bb!, near: number[] = [];
         pm++;
         pg.query(bb[0], bb[1], bb[2], bb[3], near, ps, pm);
         for (const j of near) {
@@ -192,7 +294,7 @@
     }
     let bldOnWall = 0, roadThroughWall = 0, wallInWater = 0;
     if (sk.fort) {
-      const wg = new Grid(40), segs = [];
+      const wg = new Grid(40), segs: any[][] = [];
       for (const w of sk.fort.walls) {
         const P2 = w.pts;
         for (let i = 2; i < P2.length; i += 2) {
@@ -207,7 +309,7 @@
       let wm = 0;
       for (const p0 of allParts) {
         if (p0.key < 0) continue;
-        const bb = p0.bb, near = [];
+        const bb = p0.bb!, near: number[] = [];
         wm++;
         wg.query(bb[0], bb[1], bb[2], bb[3], near, ws, wm);
         for (const id of near) {
@@ -220,7 +322,7 @@
       }
       const gateFeat = sk.fort.features.filter((f) => f.kind === "gatehouse" || f.kind === "watergate");
       for (const e of alive) {
-        const a = g.ea[e], b = g.eb[e], ax = g.x[a], ay = g.y[a], bx = g.x[b], by = g.y[b], near = [];
+        const a = g.ea[e], b = g.eb[e], ax = g.x[a], ay = g.y[a], bx = g.x[b], by = g.y[b], near: number[] = [];
         wm++;
         wg.query(Math.min(ax, bx), Math.min(ay, by), Math.max(ax, bx), Math.max(ay, by), near, ws, wm);
         for (const id of near) {
@@ -243,7 +345,7 @@
         if (![0, 4].some((i) => site.wet((p[i] + p[i + 2]) / 2, (p[i + 1] + p[i + 3]) / 2))) dockDry++;
       } else if (!site.wet((p[2] + p[4]) / 2, (p[3] + p[5]) / 2)) dockDry++;
     }
-    const rep = {
+    const rep: ValidateReport = {
       ok: false,
       hash: layoutHash(st, details),
       roads: { edges: alive.length, nodes: g.nodeCount, components: comps, unsplitCrossings: crossings, wetEdges, danglingStreets: dangling, bridges, badBridges, bridgeOverSea: overSea },
@@ -259,9 +361,9 @@
     void BLOCK_KIND;
     return rep;
   }
-  function layoutHash(st, details) {
+  function layoutHash(st: ValidateState, details: ValidateDetail[]): string {
     let h1 = 2166136261 >>> 0, h2 = 16777619 >>> 0;
-    const mix2 = (v) => {
+    const mix2 = (v: number) => {
       const q = Math.round(v * 100) | 0;
       h1 = Math.imul(h1 ^ q & 65535, 16777619) >>> 0;
       h1 = Math.imul(h1 ^ q >>> 16, 16777619) >>> 0;

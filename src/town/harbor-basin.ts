@@ -1,8 +1,32 @@
   // 星球推演 · 城市生成器源码/src/harbor-basin.ts
-  function planBreakwater(h) {
+interface HarborBasinSite {
+    waterKindAt(x: number, y: number): number;
+    riverDist(x: number, y: number): number;
+    wet(x: number, y: number, margin?: number): boolean;
+    [key: string]: any;
+}
+interface HarborBasinDock {
+    poly: any;
+    kind: string;
+    [key: string]: any;
+}
+interface HarborBasin {
+    reaches: number[];
+    stone?: boolean;
+    apronBuilt: boolean[];
+    alongBank(i: number): boolean;
+    site: HarborBasinSite;
+    line: number[];
+    nrm: number[];
+    bridges: BerthBridge[];
+    docks: HarborBasinDock[];
+    bayDepth: number;
+    [key: string]: any;
+}
+  function planBreakwater(h: HarborBasin): { mole: { poly: Float32Array; kind: string }[]; light: number[]; fairway: number[] } | null {
     const last = h.reaches.length - 1, width = h.stone ? 10 : 7;
     const ends = [0, last].sort((a, b) => h.reaches[b] - h.reaches[a]);
-    const isSea = (x, y) => h.site.waterKindAt(x, y) === 1 && h.site.riverDist(x, y) > 16;
+    const isSea = (x: number, y: number) => h.site.waterKindAt(x, y) === 1 && h.site.riverDist(x, y) > 16;
     for (const end of ends) {
       if (!h.apronBuilt[end === 0 ? 0 : last - 1] || h.alongBank(end) || h.reaches[end] < 55) continue;
       const other = last - end;
@@ -19,7 +43,7 @@
         [x + nx * out + tx * hook * 0.48, y + ny * out + ty * hook * 0.48],
         [x + nx * out + tx * hook, y + ny * out + ty * hook]
       ];
-      const mole = [];
+      const mole: { poly: Float32Array; kind: string }[] = [];
       let open = true;
       for (let j = 1; open && j < stations.length; j++) {
         const [ax2, ay2] = stations[j - 1], [bx2, by2] = stations[j];

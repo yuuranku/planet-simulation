@@ -1,4 +1,59 @@
   // 星球推演 · 城市生成器源码/src/harbor-fleet.ts
+interface HarborFleetSite {
+    half: number;
+    wet(x: number, y: number, margin?: number): boolean;
+    [key: string]: any;
+}
+interface HarborFleetStrip {
+    line: number[];
+    reaches: number[];
+    [key: string]: any;
+}
+interface HarborFleetDock {
+    poly: any;
+    kind?: string;
+    [key: string]: any;
+}
+interface HarborFleetPier {
+    i: number;
+    len: number;
+    start: number;
+    wp: number;
+    x: number;
+    y: number;
+    [key: string]: any;
+}
+interface HarborFleet {
+    site: HarborFleetSite;
+    bridges: BerthBridge[];
+    docks: HarborFleetDock[];
+    line: number[];
+    nrm: number[];
+    reaches: number[];
+    apronBuilt: boolean[];
+    apron(i: number): number;
+    alongBank(i: number): boolean;
+    berthLocations: HarborFleetPier[];
+    form: string;
+    waterKind: number;
+    population: number;
+    seed: number;
+    [key: string]: any;
+}
+interface HarborFleetVessel {
+    x: number;
+    y: number;
+    angle: number;
+    length: number;
+    beam: number;
+    kind: number;
+}
+interface HarborFleetMoorContext {
+    site: HarborFleetSite;
+    bridges: BerthBridge[];
+    docks: HarborFleetDock[];
+    [key: string]: any;
+}
   var BOAT_STRIDE = 6;
   var SKIFF = 0;
   var FERRY = 1;
@@ -18,7 +73,7 @@
     inland: [LIGHTER, FERRY, LIGHTER, FISHING, SKIFF],
     seaport: [COASTER, LIGHTER, FISHING, COASTER, SKIFF, FERRY]
   };
-  function withinBerthStrip(h, i, x, y) {
+  function withinBerthStrip(h: HarborFleetStrip, i: number, x: number, y: number): boolean {
     const n = h.reaches.length;
     let nearest = Infinity, margin = -Infinity;
     for (let k = Math.max(0, i - 4); k < Math.min(n - 1, i + 4); k++) {
@@ -33,7 +88,7 @@
     }
     return margin >= 0.35;
   }
-  function moor(h, boats, moorings, v, inside) {
+  function moor(h: HarborFleetMoorContext, boats: number[], moorings: number[][], v: HarborFleetVessel, inside: (px: number, py: number) => boolean): boolean {
     const { x, y, angle, length, beam, kind } = v, tx = Math.cos(angle), ty = Math.sin(angle);
     const hull = hullBounds(x, y, tx, ty, length, beam);
     if (!clearOfBridge(hull, h.bridges) || h.docks.some((d) => satDepth(d.poly, hull) > 0)) return false;
@@ -51,18 +106,18 @@
     moorings.push(berth);
     return true;
   }
-  function planHarborFleet(h) {
+  function planHarborFleet(h: HarborFleet): number[] {
     const random = rng(hash32(h.seed, "moored-vessels"));
-    const boats = [], moorings = [];
+    const boats: number[] = [], moorings: number[][] = [];
     const n = h.reaches.length;
     const limit = Math.min(32, Math.max(1, Math.ceil(Math.sqrt(h.population) / 12)));
     const profile = h.form === "landing" ? fleets.landing : h.waterKind === 1 && h.population >= 8e3 ? fleets.seaport : h.form === "loading" || h.waterKind !== 1 && h.population >= 4600 ? fleets.inland : fleets.fishing;
-    function tryMoor(i, pier, side = 1) {
+    function tryMoor(i: number, pier: HarborFleetPier | undefined, side: number = 1) {
       const nx = h.nrm[i * 2], ny = h.nrm[i * 2 + 1];
       const tx = pier ? nx : -ny, ty = pier ? ny : nx;
       const berthGap = 0.7 + random() * 0.45;
       const begin = random.int(profile.length);
-      const tried = /* @__PURE__ */ new Set();
+      const tried = /* @__PURE__ */ new Set<number>();
       for (let j = 0; j < profile.length; j++) {
         const kind = profile[(begin + j) % profile.length];
         if (tried.has(kind)) continue;
@@ -73,7 +128,7 @@
         if (top < minLength) continue;
         const length = minLength + random() * (top - minLength);
         const beam = length * ratio * (0.94 + 0.12 * random());
-        let x, y;
+        let x: number, y: number;
         if (pier) {
           const room = Math.max(0, available - length);
           const offset = pier.len - 1.25 - length / 2 - random() * room;
@@ -93,7 +148,7 @@
         if (moor(h, boats, moorings, { x, y, angle, length, beam, kind }, (px, py) => withinBerthStrip(h, i, px, py))) return;
       }
     }
-    const berths = [];
+    const berths: { i: number; pier?: HarborFleetPier; side?: number }[] = [];
     for (const pier of h.berthLocations) {
       if (h.alongBank(pier.i)) continue;
       berths.push({ i: pier.i, pier, side: 1 }, { i: pier.i, pier, side: -1 });
@@ -113,9 +168,9 @@
     }
     return boats;
   }
-  function planLandingFleet(site, docks, bridges, seed) {
+  function planLandingFleet(site: HarborFleetSite, docks: HarborFleetDock[], bridges: BerthBridge[], seed: number): number[] {
     const random = rng(hash32(seed, "ferry-landings"));
-    const boats = [], moorings = [];
+    const boats: number[] = [], moorings: number[][] = [];
     for (const dock of docks) {
       const q = dock.poly;
       const rx = (q[0] + q[6]) / 2, ry = (q[1] + q[7]) / 2;
@@ -124,7 +179,7 @@
       if (span < 4) continue;
       const nx = dx / span, ny = dy / span, tx = -ny, ty = nx;
       const width = Math.hypot(q[6] - q[0], q[7] - q[1]);
-      const line = [], reaches = [];
+      const line: number[] = [], reaches: number[] = [];
       for (let k = -3; k <= 3; k++) {
         const ax = rx + tx * k * 10, ay = ry + ty * k * 10;
         let d = -20;
@@ -149,7 +204,7 @@
             boats,
             moorings,
             { x, y, angle, length, beam, kind },
-            (px, py) => withinBerthStrip({ line, reaches }, 3, px, py)
+            (px: number, py: number) => withinBerthStrip({ line, reaches }, 3, px, py)
           );
           if (moored) break;
         }

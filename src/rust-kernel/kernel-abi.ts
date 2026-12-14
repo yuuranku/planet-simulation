@@ -201,6 +201,21 @@ export interface DtExports {
   dt_run(): void;
 }
 
+/** prox_buffer 槽位：海岸邻近场与岸边反差（prox.rs），与 noise.js coastProx/shoreGrade 一致。 */
+export const ProxBuffer = {
+  A: 0, // Float32Array（输入高程）
+  Prox: 1, // Float32Array（输出邻近场）
+  Grade: 2, // Float32Array（输出岸边梯度场，grade=1 时有效）
+} as const;
+
+export interface ProxExports {
+  memory: WebAssembly.Memory;
+  prox_prepare(w: number, h: number): number;
+  prox_buffer(slot: number): number;
+  /** grade=0 只算 Prox；grade=1 连 Grade 一起算。 */
+  prox_run(grade: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -251,4 +266,5 @@ export interface KernelProvider {
   erode: ErodeExports;
   sd: SdExports;
   dt: DtExports;
+  prox: ProxExports;
 }

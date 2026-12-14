@@ -7,6 +7,7 @@ mod erode;
 mod grid;
 mod path;
 mod priority_flood;
+mod prox;
 mod sd;
 
 #[derive(Default)]

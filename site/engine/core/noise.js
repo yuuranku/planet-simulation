@@ -244,10 +244,36 @@
     // 海岸地表：在统一地表上叠加只在零线附近起作用的分形起伏（格网以下的小岬、小湾、礁石），
     // 所有判断“是不是海”的地方（设色、河口、港口、城市）都用它，彼此一致；远离海岸时与 surface 完全相同。
     const coastN = simplex3(424242);
+    let proxKernel = null;
+    function bindCoastProx(instance) {
+        proxKernel = instance.exports;
+    }
+    function bindCoastProxFallback() {
+        proxKernel = null; // JS 兜底即 coastProx/shoreGrade 的原实现
+    }
+    function coastProxRust(A, W, H, grade) {
+        if (!proxKernel || A.length !== W * H)
+            return null;
+        try {
+            const { memory, prox_prepare, prox_buffer, prox_run } = proxKernel;
+            if (!prox_prepare(W, H))
+                return null;
+            new Float32Array(memory.buffer, prox_buffer(0), A.length).set(A);
+            prox_run(grade ? 1 : 0);
+            const prox = new Float32Array(memory.buffer, prox_buffer(1), A.length).slice();
+            const grd = grade ? new Float32Array(memory.buffer, prox_buffer(2), A.length).slice() : null;
+            return { prox, grd };
+        } catch (e) { return null; }
+    }
     function coastProx(A, W, H) {
         let P = CTX.proxCache.get(A);
         if (P)
             return P;
+        const PR = coastProxRust(A, W, H, false);
+        if (PR) {
+            CTX.proxCache.set(A, PR.prox);
+            return PR.prox;
+        }
         let B = Float32Array.from(A, v => v > 0 ? 1 : -1);
         for (let it = 0; it < 2; it++) {
             const C = new Float32Array(B.length);
@@ -281,6 +307,13 @@
         let field = CTX.shoreGradeCache.get(A);
         if (field)
             return field;
+        const GR = coastProxRust(A, W, H, true);
+        if (GR) {
+            CTX.shoreGradeCache.set(A, GR.grd);
+            if (!CTX.proxCache.has(A))
+                CTX.proxCache.set(A, GR.prox);
+            return GR.grd;
+        }
         field = new Float32Array(A.length);
         const proximity = coastProx(A, W, H);
         for (let y = 0; y < H; y++) {
@@ -1082,5 +1115,5 @@
         }
         return wrappedReliefNoise;
     }
-    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler, createCoastContext, withCoastContext, coastWarpOf, terrainPolicyOf, surveyedShoreOf, bindCoastSD, bindCoastSDFallback, bindCoastDt, bindCoastDtFallback };
+    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler, createCoastContext, withCoastContext, coastWarpOf, terrainPolicyOf, surveyedShoreOf, bindCoastSD, bindCoastSDFallback, bindCoastDt, bindCoastDtFallback, bindCoastProx, bindCoastProxFallback };
 })(typeof self !== 'undefined' ? self : this);

@@ -1,6 +1,7 @@
 "use strict";
-// coastSD 带符号距离场 + buildCoastDT 分块精确距离 Rust 内核：同一种子下经
-// coastSurface 密集采样逐点精确一致（说明内部距离场与分块 EDT 均逐位等价），JS 路径为兜底。
+// 海岸距离场三内核（coastSD 倒角 EDT、buildCoastDT 分块 EDT、coastProx/shoreGrade）：
+// 同一种子下经 coastSurface/coastElev 密集采样逐点精确一致，JS 路径为兜底。
+// coastT 的 tanh 表刻意留 JS（跨语言 tanh 可能差 1 ulp）。
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -22,6 +23,7 @@ function loadNoise(withWasm) {
         const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {});
         G.Noise.bindCoastSD(instance);
         G.Noise.bindCoastDt(instance);
+        G.Noise.bindCoastProx(instance);
     }
     return G;
 }
@@ -44,7 +46,7 @@ function sampleSurface(G, A, W, H) {
     const out = [];
     for (let y = 0.5; y < H; y += 0.61)
         for (let x = 0.3; x < W; x += 0.47)
-            out.push(G.Noise.coastSurface(A, W, H, x, y, true), G.Noise.coastSurface(A, W, H, x, y, false));
+            out.push(G.Noise.coastSurface(A, W, H, x, y, true), G.Noise.coastSurface(A, W, H, x, y, false), G.Noise.coastElev(50, 50, A, W, H, x, y));
     return out;
 }
 

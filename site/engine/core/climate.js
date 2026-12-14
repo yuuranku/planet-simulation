@@ -144,7 +144,7 @@
         return src;
     }
     // 风带驱动的表层输运流函数。海岸取同一等值线，西边界强化，副极地环流反向。
-    function oceanTransport(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir) {
+    function oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir) {
       const W = C.W, H = C.H, N = W * H;
       let psi = new Float32Array(N), next = new Float32Array(N);
       const curU = new Float32Array(N), curV = new Float32Array(N), anomaly = new Float32Array(N);
@@ -253,6 +253,33 @@
       }
       for (let i = 0; i < N; i++) anomaly[i] = Math.max(-7, Math.min(7, anomaly[i]));
       return { curU, curV, anomaly };
+    }
+    let oceanKernel = null;
+    function bindOceanTransport(instance) {
+        oceanKernel = instance.exports;
+    }
+    function bindOceanTransportFallback() {
+        oceanKernel = null; // JS 兜底即 oceanTransportJs 原三段递推
+    }
+    function oceanTransport(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir) {
+        if (!oceanKernel)
+            return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir);
+        try {
+            const { W, H } = C, N = W * H;
+            const { memory, ocean_prepare, ocean_buffer, ocean_run } = oceanKernel;
+            if (!ocean_prepare(W, H))
+                return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir);
+            new Uint8Array(memory.buffer, ocean_buffer(3), N).set(isLand);
+            new Float32Array(memory.buffer, ocean_buffer(4), N).set(distLand);
+            new Float32Array(memory.buffer, ocean_buffer(5), N).set(westD);
+            new Float32Array(memory.buffer, ocean_buffer(6), N).set(eastD);
+            new Float32Array(memory.buffer, ocean_buffer(7), H).set(C.lat);
+            new Float32Array(memory.buffer, ocean_buffer(8), H).set(C.cosLat);
+            new Float32Array(memory.buffer, ocean_buffer(9), H).set(annualAir);
+            ocean_run(cellKm, hE, fE, retro);
+            const sl = k => new Float32Array(memory.buffer, ocean_buffer(k), N).slice();
+            return { curU: sl(0), curV: sl(1), anomaly: sl(2) };
+        } catch (e) { return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir); }
     }
     // Trace the reach of open-ocean air and the last upwind ridge on the climate grid.
     // Short crossings of bays or inland seas cannot supply a continental monsoon by themselves.
@@ -1931,5 +1958,5 @@ for (let y = 0; y < cH; y++) {
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs, bindMarineExposure, bindMarineExposureFallback, marineExposure, marineExposureJs, bindWindMarine, bindWindMarineFallback, windMarine, windMarineJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs, bindMarineExposure, bindMarineExposureFallback, marineExposure, marineExposureJs, bindWindMarine, bindWindMarineFallback, windMarine, windMarineJs, bindOceanTransport, bindOceanTransportFallback, oceanTransport, oceanTransportJs };
 })(typeof self !== 'undefined' ? self : this);

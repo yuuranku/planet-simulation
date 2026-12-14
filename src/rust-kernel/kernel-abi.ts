@@ -409,6 +409,20 @@ export interface WindMarineExports {
   windmarine_run(decay: number, reachSteps: number): void;
 }
 
+/** ocean_buffer 槽位：风带表层输运（ocean.rs），exp/tanh/hypot 直算、容差验收。 */
+export const OceanBuffer = {
+  CurU: 0, CurV: 1, Anomaly: 2, // Float32Array（输出）
+  IsLand: 3, DistLand: 4, WestD: 5, EastD: 6, // Uint8 / Float32（输入）
+  Lat: 7, CosLat: 8, AnnualAir: 9, // Float32Array（逐行）
+} as const;
+
+export interface OceanExports {
+  memory: WebAssembly.Memory;
+  ocean_prepare(w: number, h: number): number;
+  ocean_buffer(slot: number): number;
+  ocean_run(cellKm: number, hE: number, fE: number, retro: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -473,4 +487,5 @@ export interface KernelProvider {
   circ: CircExports;
   mexp: MexpExports;
   windmarine: WindMarineExports;
+  ocean: OceanExports;
 }

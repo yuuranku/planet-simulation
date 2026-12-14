@@ -1,0 +1,25 @@
+# STATE
+
+TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / 完成附证据 / 放弃附理由。
+设计全文在 `docs/ts-rust-refactor.md`，本文件只记进度和结构现状，不要复制设计内容。
+
+## 子任务
+
+| 子任务 | 状态 | 证据 / 备注 |
+| --- | --- | --- |
+| 地基：设计文档、ABI 冻结、build:wasm、CI 真构建 | 完成 | `docs/ts-rust-refactor.md`、`src/rust-kernel/kernel-abi.ts`、`scripts/build-wasm.cjs` 已落盘；本地实跑 `npm run build:wasm` 成功（cargo 1.98.0，产物 37,535 字节，sha256=f7e1a4cc…，六个导出名与 memory 均在产物中，试生成后已恢复仓库内原 wasm 保持零行为改动）；`npm run check:types` 通过；CI rust 任务增加同一 release 构建 |
+| 三内核 JS 兜底 + provider 接口 + outlets 回调入 Rust | 未开始 | 含 creation-coast-worker 只加载一次 WASM |
+| Noise CoastContext 显式化 | 未开始 | 前置于海岸距离场全套 Rust 化 |
+| 样板簇 TS 迁移（core 纯函数小文件） | 未开始 | 验收：逐 token 等价 + 相关测试全绿 |
+| kernels 层（rng / noise-core / grid） | 未开始 | |
+| Rust 第一梯队（blur、升降采样、径流累积、town 四内核、timeline 两内核） | 未开始 | 每内核带同输入黄金对比测试 |
+| town 按打包标记拆包 + layoutHash 验收 | 未开始 | town-lab 不单独迁移，见设计文档 |
+| app 存储合并（5 个 IndexedDB 收成一个封装） | 未开始 | |
+| globe 收尾（死代码 globe-entry.js、map-loading 双副本）+ citygen 迁移 | 未开始 | globe-bundle 漂移单独跟进 |
+
+## 结构现状
+
+- 运行时仍是经典脚本加 `G.*` 全局注册，加载顺序见各 HTML 与 `worker.js` 的 importScripts 清单。
+- Rust 三个内核（flood/coast/terrain）已在岗但无 JS 兜底，WASM 加载失败会拒绝全部推演消息；兜底是第二子任务。
+- 基线是 #4–#7 全部合并后的统一仓库：TS 构建与漂移检查（`build:ts` / `check:types`）已在，测试基线 58/58。
+- `src/rust-kernel/kernel-abi.ts` 只定契约、无运行时输出；接入轮次再按既有挂接方式生成运行文件。

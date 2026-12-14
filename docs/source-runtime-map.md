@@ -28,7 +28,7 @@
 | --- | --- | --- |
 | `src/terrain-analysis/src/*.rs` | `site/engine/app/terrain-analysis.wasm` | Rust crate 使用 `cdylib`，生成目标为 `wasm32-unknown-unknown` |
 
-顶层 `package.json` 没有 Rust/WASM 生成脚本。修改 Rust 代码后需要使用项目维护者确认过的 Rust/WASM 工具链构建，检查 WASM 文件被网页加载，并在提交中记录工具链和构建命令。
+修改 Rust 代码后运行 `npm run build:wasm`（脚本：`scripts/build-wasm.cjs`，生成 `wasm32-unknown-unknown` release 产物并写入 `site/engine/app/terrain-analysis.wasm`，打印字节数与 sha256），再检查 WASM 文件被网页加载。CI 的 rust 任务会做 `cargo check` 加 release 构建并校验产物非空。ABI 槽位表冻结在 `src/rust-kernel/kernel-abi.ts`；不做字节级漂移校验（工具链版本差异会改变字节），重构分工与进度见 `docs/ts-rust-refactor.md` 与根目录 `STATE.md`。
 
 ## 只有运行文件的核心模块
 

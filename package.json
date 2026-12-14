@@ -4,6 +4,7 @@
   "scripts": {
     "build:globe": "esbuild src/globe/entry.js --bundle --minify --format=esm --outfile=site/engine/globe/globe-bundle.js",
     "build:world-package": "esbuild src/world-package.ts --bundle --format=iife --global-name=WorldPackage --outfile=site/engine/app/world-package.js",
+    "build:wasm": "node scripts/build-wasm.cjs",
     "build:ts": "esbuild src/coast-field.ts --charset=utf8 --outfile=site/engine/core/coast-field.js && esbuild src/coast-noise.ts --charset=utf8 --outfile=site/engine/core/coast-noise.js && esbuild src/viewport.ts --charset=utf8 --outfile=site/app/viewport.js && esbuild src/map-image-export.ts --charset=utf8 --outfile=site/engine/app/map-image-export.js && esbuild src/map-layer-export.ts --charset=utf8 --outfile=site/engine/app/map-layer-export.js && esbuild src/native-download.ts --charset=utf8 --outfile=android/assets/native-download.js && esbuild src/town/bridge-water.ts --charset=utf8 --outfile=site/engine/town/bridge-water.js && esbuild src/town/institution-art.ts --charset=utf8 --outfile=site/engine/town/institution-art.js && esbuild src/town/institution-grounds.ts --charset=utf8 --outfile=site/engine/town/institution-grounds.js && esbuild src/town/institution-placement.ts --charset=utf8 --outfile=site/engine/town/institution-placement.js",
     "check:types": "tsc --noEmit"
   },

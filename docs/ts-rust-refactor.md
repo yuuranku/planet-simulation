@@ -1,0 +1,102 @@
+# TS + Rust 重构设计
+
+状态：已确认方向，逐簇落地中。进度记在根目录 `STATE.md`，不要只看本文。
+
+## 一句话目标
+
+把 `site/` 里约 19.4 万行手写 JS 渐进迁成「TS 管编排和规则、Rust 管纯数组重计算」，页面加载方式不变（经典脚本加全局注册），每簇可用行为等价证据验收、可独立回滚。不做一次性大搬家，不改 ES module 加载体系。
+
+## 现状盘点（2026-12-14 实测）
+
+| 区域 | 文件 | 行数 | 说明 |
+| --- | --- | --- | --- |
+| `site/engine/town` | 21 | 66,416 | `town-worker.js` 27,104 行、`town-lab.js` 21,306 行是两个打包巨块 |
+| `site/engine/core` | 74 | 59,838 | 纯计算包，`history/` 占 19,042 行规则模拟 |
+| `site/engine/app` | 57 | 42,335 | UI/存储/编排，引擎页靠 98 个脚本顺序加载 |
+| `site/engine/citygen` | 10 | 17,399 | 其中约 5,459 行是第三方库打包，空间自有代码约在 5,488 行之后 |
+| `site/engine/evidence` | 1 | 3,135 | 单文件，DOM 渲染为主，统计很薄 |
+| `src/globe` | 15 | 1,742 | 纯 JS 未转 TS；`site/engine/globe/globe-bundle.js` 是其产物 |
+
+已在 Rust 的三个内核共 611 行（`src/terrain-analysis/src/`）：填洼排水 `flood_*`、海岸有符号距离 `coast_*`、海陆连通分量 `terrain_*`。调用方式统一为：JS 把 TypedArray 拷进 WASM 工作区，Rust 算完，JS 再拷回。
+
+两个结构问题先记账，不在本轮解决：
+
+1. 三个内核都没有 JS 兜底。`worker.js` 收到任何消息先实例化 WASM，失败就拒绝整条消息，Rust 不可用时整个推演不可用。
+2. `town-lab.js` 与 `town-worker.js` 有 10,774 行逐字重复，Lab 的 `skeleton` 段已落后于 Worker 版。Lab 只应作为校验场保留设计，不单独迁移。
+
+## 目标结构（绞杀式）
+
+「绞杀式」就是先让每个 TS 模块在文件末尾注册回同名的 `G.*` 门面，调用方零改动，再在模块内部逐个把顶层抓取改成显式依赖。
+
+```text
+src/
+  kernels/        纯数组层：rng、noise-core、grid（blur/升降采样）、coast-context
+  rust-kernel/    WASM 客户端：加载、ABI 槽位表、provider 接口（见 kernel-abi.ts）
+  domain-physical/  planet / climate / hydro 的编排层，对象进对象出
+  domain-human/   society / history：只收敛类型，不搬计算
+  town/           按打包标记拆包，Worker 协议不变
+  citygen/        plan 与 render 已分离，迁移照抄此分法
+  app/            UI 与存储
+  globe/          保持 ES module，不动构建形态
+```
+
+层次规则：下层不许碰 DOM、不许碰存储、不许读全局可变状态；上层只通过契约调用下层。内核层（Rust 或 JS 兜底）只接受 TypedArray 和标量参数，只返回数组。
+
+## 契约冻结顺序（改错代价从高到低）
+
+1. 世界存档形状：`state` 字段、规则版本 `TERRAIN_V/SOIL_V/CLIMATE_V/HISTORY_V`、ZIP `FORMAT=5`、旧版本按旧规则重演的语义。
+2. 数组帧布局：Worker 回传的 `buf/mask/w/h`、`regionOf/civ/rel/nR` 等历史数组的排布。Rust 内核的输入输出最终对齐这套布局。
+3. 消息协议：`worker.js` 的约 30 种 `m.type` 与回执形状、town Worker 的 7 入 7 出、跨 iframe 的 `daylight-atlas` 与 `globe-*` 信封。统一成带判别字段的联合类型。
+4. Noise 上下文：把 `setCoastVersion/setCoastScale/setCoastWarp` 等「先设置、后采样」的时序接口冻结为显式传入的 `CoastContext` 对象（含五个 WeakMap 缓存的归属）。不做完这步，不动海岸距离场的 Rust 化。
+5. Creation 底稿格式：doc 字段与 `pack()` 打包格式，主线程、保存 Worker、推演 Worker 三方共享。
+6. 内核 ABI：三个内核的槽位编号表冻结在 `src/rust-kernel/kernel-abi.ts`。任何一端改编号，另一端就读错内存，所以编号只增不改、不复用。
+
+## Rust 迁移清单
+
+判断标准：输入是类型数组或纯对象、输出不碰 DOM、不依赖全局可变状态。三个条件全中才搬。
+
+已在岗（先补 JS 兜底实现，WASM 加载失败降级慢速模式）：
+
+- `flood_*` 优先洪泛填洼。顺带把 `hydro.js` 里 JS 逐格回调算 `outlets` 的循环收进 Rust，改为传掩码数组。
+- `coast_*` 海岸有符号距离场。
+- `terrain_*` 海陆与湖泊连通分量。
+
+第一梯队（纯数组进出，风险低）：
+
+- `Climate.blur`（滑动窗口求和顺序须逐字复刻，或基线允许 1ulp 差异）
+- `Planet` 的 `upsample/downsample`
+- `hydro` 的径流累积与流域划分（先把 `runoffSeasons` 读的气候数组拆成参数）
+- `terrain-coast` 的距离变换与连通标记内核（`reconstruct` 本体留在 TS）
+- town 的 `astar`、`dijkstra`、`buildCost`、`terrainImageFine`
+- timeline 的渐变层 `buildGradient` 与相邻配色 `buildPalettes`
+
+第二梯队（收益大，须先做前置重构）：
+
+- 海岸距离场全套：前提是第 4 条 CoastContext 显式化。
+- Climate 主循环：前提是 `simulate` 先拆成编排加纯内核。
+- `Planet.erode` 雨滴侵蚀：前提是建「同一种子 JS 与 Rust 输出对比」的黄金测试，决定逐位等价还是视觉等价。
+- town 的 `blockDetail`、`audit`：前提是先固定输出契约（parts/partBld/partRoof 等数组组）。
+
+明确不搬：`society` 与 `history/*` 规则模拟、`Render.create` 采样器闭包（Context 显式化前）、所有 Canvas/Path2D 绘制、DOM 与浏览器存储、命名与文本生成。
+
+## 施工顺序
+
+1. 地基：本文档、`STATE.md` 台账、`npm run build:wasm`、`src/rust-kernel/kernel-abi.ts` 冻结 ABI、CI 从只有 `cargo check` 改为真正 `cargo build` 出 WASM 产物。
+2. 内核兜底：给三个内核补 JS 参考实现与 provider 接口，WASM 加载失败降级而不拒绝消息；`creation-coast-worker` 改为只加载一次 WASM。
+3. 样板簇：选一小簇纯函数先迁 TS（如 core 的 date/naming 组），验证逐 token 等价比对和漂移检查流程。
+4. `kernels/` 层：rng、noise-core、grid 与 CoastContext 显式化。
+5. Rust 第一梯队：每个内核一个 PR，带同输入黄金对比测试。
+6. town 拆包：先按 62 个打包标记同名同序拆成 TS 模块，用 `layoutHash` 证明输出不变；再换 town 的四个 Rust 内核。
+7. app/globe/citygen 收尾：五个 IndexedDB 合并为一个存储封装；`town-lab` 改为由同一批源码生成或退役；`src/globe/globe-entry.js` 死代码删除前先确认无引用。
+
+## 每簇验收标准（一句话，可判定）
+
+- TS 迁移簇：新产物与原 JS 逐 token 语义等价（归一化空白/引号/尾随逗号后比对），或同输入输出哈希一致；相关 `node --test` 全绿；CI 漂移检查能拦住忘记生成运行文件的改动。
+- Rust 内核：同一种子、同输入下 JS 版与 Rust 版输出数组逐值比对（浮点允许约定内的误差带并写明）；WASM 兜底路径（强制加载失败）能完整走通一次世界生成。
+- 结构拆分（如 town 拆包）：拆分前后同一输入的 `layoutHash` 不变。
+
+## 已知约束
+
+- 基线是 #4–#7 全部合并后的统一仓库：`build:ts`、`check:types`、漂移校验已在，测试基线 58/58。本地分支只是叠在 #6 上开发，内容与合并后的基线等价，不需要为分支排列另设流程。
+- WASM 产物不做字节级漂移校验：不同工具链版本生成的字节可能不同，这与 globe bundle 的既有问题同类。CI 只校验构建成功和产物非空；产物是否进仓库按发版流程走。
+- `globe-bundle.js` 漂移未定性，单独跟进，不在本重构范围内顺手重生成。

@@ -82,6 +82,12 @@ jobs:
       - name: Check terrain analysis
         run: cargo check --manifest-path src/terrain-analysis/Cargo.toml --target wasm32-unknown-unknown
 
+      - name: Build terrain WASM
+        run: |
+          cargo build --release --target wasm32-unknown-unknown --manifest-path src/terrain-analysis/Cargo.toml
+          test -s src/terrain-analysis/target/wasm32-unknown-unknown/release/terrain_analysis.wasm
+          test -s site/engine/app/terrain-analysis.wasm
+
   test-baseline:
     name: Node test baseline
     runs-on: ubuntu-latest

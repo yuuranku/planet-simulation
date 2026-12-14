@@ -1,0 +1,77 @@
+// 三个 WASM 内核的 ABI 冻结表与 provider 接口。
+//
+// ABI（应用二进制接口）= JS 与 Rust 两边说定的函数名、槽位编号和数组布局，
+// 相当于插头规格：编号只增不改、不复用，任何一端单独改都会读错内存。
+// 槽位编号与 src/terrain-analysis/src/{lib,coast,priority_flood}.rs 的 buffer 函数
+// 以及 JS 侧 terrain-analysis.js / coast-field.js / hydro.js 的既有用法逐字对齐。
+// 本文件只定契约、暂无运行时输出；地基轮之后接入顺序是：补 JS 兜底 provider →
+// 再把 wasm provider 接进 worker，届时才按 site 侧既有挂接方式生成运行文件。
+
+/** flood_buffer 槽位：优先洪泛填洼（priority_flood.rs），与 hydro.js 的 FloodBuffer 一致。 */
+export const FloodBuffer = {
+  Elevation: 0, // Float32Array
+  Ocean: 1, // Uint8Array
+  Outlets: 2, // Float32Array
+  Filled: 3, // Float32Array
+  From: 4, // Int32Array
+  Order: 5, // Int32Array
+} as const;
+
+/** coast_buffer 槽位：海岸有符号距离场（coast.rs），与 coast-field.js 一致。 */
+export const CoastBuffer = {
+  Terrain: 0, // Float32Array
+  Strength: 1, // Uint8Array
+  Precise: 2, // Uint8Array
+  Distance: 3, // Float32Array（有符号距离，结果）
+  Hard: 4, // Uint8Array（结果）
+} as const;
+
+/** terrain_buffer 槽位：海陆/湖泊连通分量（lib.rs），与 terrain-analysis.js 的 BufferSlot 一致。 */
+export const TerrainBuffer = {
+  Terrain: 0, // Float32Array
+  FineLakes: 1, // Uint8Array
+  Water: 2, // Uint8Array
+  Lake: 3, // Uint8Array
+  WaterComponents: 4, // Int32Array
+  LandComponents: 5, // Int32Array
+} as const;
+
+/** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
+export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
+
+export interface FloodExports {
+  memory: WebAssembly.Memory;
+  flood_prepare(width: number, height: number, track: number): number;
+  /** 返回槽位在 WASM 内存中的字节偏移（JS 直接拿它建 TypedArray 视图）。 */
+  flood_buffer(slot: number): number;
+  flood_run(drawnShore: number): number;
+}
+
+export interface CoastExports {
+  memory: WebAssembly.Memory;
+  coast_prepare(width: number, height: number, flags: number): number;
+  coast_buffer(slot: number): number;
+  coast_run(): void;
+}
+
+export interface TerrainExports {
+  memory: WebAssembly.Memory;
+  terrain_prepare(width: number, height: number, hasFineLakes: number): number;
+  terrain_buffer(slot: number): number;
+  /** 返回统计块在 WASM 内存中的字节偏移，按 TerrainStats 的 4 个 Uint32 读取。 */
+  terrain_analyze(): number;
+}
+
+/**
+ * 内核 provider：同一组内核接口的两种实现（wasm 真身 / js 兜底）。
+ * worker 启动时优先 wasm，加载失败降级 js 并在进度上标注慢速模式，
+ * 不许再出现「WASM 不可用就拒绝所有消息」。
+ * 实现轮落在 kernels 时按此形状补 js 参考实现：flood 用 Hydro.Heap 复刻，
+ * coast 是两遍正反松弛，terrain 连通分量是 BFS 标记。
+ */
+export interface KernelProvider {
+  readonly name: "wasm" | "js-fallback";
+  flood: FloodExports;
+  coast: CoastExports;
+  terrain: TerrainExports;
+}

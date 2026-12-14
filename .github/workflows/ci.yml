@@ -44,7 +44,7 @@ jobs:
         run: npm run build:world-package
 
       - name: Build TypeScript modules
-        run: npm run build:ts && npm run build:town-worker
+        run: npm run build:ts && npm run build:town-worker && npm run build:town-lab
 
       - name: Verify generated files
         run: |
@@ -143,7 +143,17 @@ jobs:
             site/engine/core/naming.js \
             site/engine/core/life-story.js \
             site/engine/core/noise-core.js \
-            site/engine/globe/globe-bundle.js
+            site/engine/globe/globe-bundle.js \
+            site/engine/town/lab/city-bounds.js \
+            site/engine/town/lab/fixtures.js \
+            site/engine/town/lab/harbor-paths.js \
+            site/engine/town/lab/vessel-art.js \
+            site/engine/town/lab/landscape-paths.js \
+            site/engine/town/lab/lab-helpers.js \
+            site/engine/town/lab/gatehouse-art.js \
+            site/engine/town/lab/render.js \
+            site/engine/town/lab/lab.js \
+            site/engine/town/town-lab.js
 
   rust-check:
     name: Rust WASM check

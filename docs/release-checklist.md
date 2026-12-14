@@ -62,6 +62,7 @@
 - [ ] 检查 `site/engine/licenses/` 和 `android/assets/licenses/` 内容完整。
 - [ ] 检查新加入的字体、纹理、图片、代码和依赖都有来源及许可说明。
 - [ ] 发布包不包含密码、签名文件、个人路径、用户存档、调试日志和临时文件。
-- [ ] GitHub Release 只上传 Windows 便携版 ZIP 和 Android APK。附件名称包含版本号和平台信息，校验值使用 GitHub 在附件旁显示的 SHA-256。
+- [ ] GitHub Release 上传 Windows 便携版 ZIP 与 Android APK（手工），桌面免安装 ZIP（Windows/macOS/Linux × amd64/arm64）与 `sha256sums.txt` 由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建并挂到同一 Release。附件名称包含版本号和平台信息，校验值使用 GitHub 在附件旁显示的 SHA-256（桌面 ZIP 另附同名校验清单）。
+- [ ] 桌面 ZIP 抽查：解压后直接运行 `planet-server`（Windows 为 `.exe`），确认能打开首页并进入世界引擎，关闭窗口即停止；macOS 未签名二进制首次打开需右键「打开」。
 - [ ] 发布说明包含变更、兼容性、已知问题、构建提交和验证结果。
 - [ ] 发布后从 Release 下载文件，做一次干净环境安装验证。

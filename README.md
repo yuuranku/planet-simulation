@@ -20,6 +20,7 @@
 | --- | --- |
 | [Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.2/planet-simulation-1.7.0.2-windows-portable.zip) | 完整解压 ZIP，双击 `启动世界生成器.cmd`。已内置运行环境，使用期间请保留启动窗口。 |
 | [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.2/planet-simulation-1.7.0.2-android.apk) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
+| 桌面版（Windows / macOS / Linux，自下一个版本起） | 在 [Releases](https://github.com/yuuranku/planet-simulation/releases) 下载对应平台与架构的 ZIP（文件名含系统与架构，如 `planet-simulation-<版本>-linux-amd64.zip`），完整解压后运行里面的 `planet-server`（Windows 为 `planet-server.exe`），无需预装 Python 或 Node。保持窗口打开即可启动，关闭窗口停止。macOS 首次打开若被 Gatekeeper 拦截，请右键点该文件选择「打开」。 |
 
 **更新前请先导出重要存档和资料库。** Windows 版默认端口从 `18860` 改为 `18971`，旧版世界不会自动出现在新端口的列表中。请在旧版导出世界文件，再到新版总览选择「导入存档」。Android 版沿用上一版的包名和签名，建议直接覆盖安装，避免卸载时清除本地数据。
 
@@ -89,6 +90,17 @@
     python windows/server.py
 
 然后访问 <code>http://127.0.0.1:18971/</code>。服务器只监听本机，并将 <code>site/</code> 作为网站根目录。网页运行所需的脚本、样式、字体、图片、纹理和 WebAssembly 文件已经包含在仓库中，直接运行网页不需要先安装 Node.js。
+
+### 免安装桌面服务器（Go，Windows / macOS / Linux）
+
+`<code>windows/server.py</code>` 的跨平台等价实现在 `<code>server-go/</code>`，编译成单个可执行文件后不需要预装 Python。本地构建：
+
+    go build -o planet-server ./server-go
+    ./planet-server            # 或在 Windows/macOS 改为对应可执行文件名
+
+行为与 Python 版一致：只监听本机、占用时自动试备用端口、记住上次端口、重复启动自动复用已有实例；`--no-browser` 跳过自动打开浏览器，`-site <目录>` 或环境变量 `PLANET_SITE` 可指定网页目录（默认取可执行文件旁的 `site/`，其次当前工作目录的 `site/`）。在仓库根目录执行时直接读仓库的 `site/`。正式包里的桌面 ZIP 由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建（六个目标：三系统 × amd64/arm64）。
+
+注意：桌面版 ZIP 是免安装运行包，不含安装程序；macOS 二进制未签名，首次运行需右键「打开」；Windows 未签名程序可能触发 SmartScreen 提示，请仅从本仓库 Releases 下载。
 
 ### Node.js 构建
 

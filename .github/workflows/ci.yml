@@ -127,6 +127,13 @@ jobs:
             site/engine/town/civic.js \
             site/engine/town/detail.js \
             site/engine/town/worker-entry.js \
+            site/engine/citygen/assets/atlas-interaction.js \
+            site/engine/citygen/assets/city-era.js \
+            site/engine/citygen/assets/city-character.js \
+            site/engine/citygen/assets/city-layout-store.js \
+            site/engine/citygen/assets/city-style.js \
+            site/engine/citygen/assets/city-worker.js \
+            site/engine/citygen/app.js \
             site/engine/core/history/date.js \
             site/engine/core/life-text.js \
             site/engine/town/town-worker.js \

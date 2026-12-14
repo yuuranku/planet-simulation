@@ -3,6 +3,7 @@ use std::cell::RefCell;
 mod adv;
 mod cadv;
 mod chamfer;
+mod circ;
 mod coast;
 mod coastland;
 mod cost;

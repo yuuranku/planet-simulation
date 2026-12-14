@@ -378,7 +378,7 @@
     }
     // Low-order calibration of the circulation model. Latitude bands follow the simulated
     // Hadley edge, seasons follow tilt, and the coast axes follow the direction of rotation.
-    function circulationContext(C, land, terrain, cellKm, retro) {
+    function circulationContextJs(C, land, terrain, cellKm, retro) {
         const W = C.W, H = C.H, N = W * H;
         const highland = blur(terrain, W, H, Math.max(1, Math.round(240 / cellKm)), 1);
         const fields = Array.from({ length: 7 }, () => new Float32Array(N));
@@ -401,6 +401,39 @@
             }
         }
         return fields;
+    }
+    let circKernel = null;
+    function bindCirculation(instance) {
+        circKernel = instance.exports;
+    }
+    function bindCirculationFallback() {
+        circKernel = null; // JS 兜底即 circulationContextJs 原逐行偏移取样
+    }
+    function circulationContext(C, land, terrain, cellKm, retro) {
+        if (!circKernel)
+            return circulationContextJs(C, land, terrain, cellKm, retro);
+        try {
+            const { W, H } = C, N = W * H;
+            const highland = blur(terrain, W, H, Math.max(1, Math.round(240 / cellKm)), 1);
+            const { memory, circ_prepare, circ_buffer, circ_run } = circKernel;
+            if (!circ_prepare(W, H))
+                return circulationContextJs(C, land, terrain, cellKm, retro);
+            const dy = Math.max(1, Math.round(1150 / cellKm));
+            const nearEq = new Int32Array(H), pole = new Int32Array(H), dxRow = new Int32Array(H);
+            for (let y = 0; y < H; y++) {
+                const dir = Math.tanh(C.lat[y] / 9);
+                nearEq[y] = Math.max(0, Math.min(H - 1, y + Math.round(dy * dir)));
+                pole[y] = Math.max(0, Math.min(H - 1, y - Math.round(dy * dir)));
+                dxRow[y] = Math.min(W >> 2, Math.max(1, Math.round(dy / Math.max(0.15, C.cosLat[y])))) * retro;
+            }
+            new Float32Array(memory.buffer, circ_buffer(7), N).set(land);
+            new Float32Array(memory.buffer, circ_buffer(8), N).set(highland);
+            new Int32Array(memory.buffer, circ_buffer(9), H).set(nearEq);
+            new Int32Array(memory.buffer, circ_buffer(10), H).set(pole);
+            new Int32Array(memory.buffer, circ_buffer(11), H).set(dxRow);
+            circ_run();
+            return Array.from({ length: 7 }, (_, k) => new Float32Array(memory.buffer, circ_buffer(k), N).slice());
+        } catch (e) { return circulationContextJs(C, land, terrain, cellKm, retro); }
     }
     function moistureTerms(out, fields, i, tropical, subtropical, middle, warm, spring) {
         const e = fields[0][i], w = fields[1][i], q = fields[2][i], land = fields[3][i];
@@ -1830,5 +1863,5 @@ for (let y = 0; y < cH; y++) {
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs };
 })(typeof self !== 'undefined' ? self : this);

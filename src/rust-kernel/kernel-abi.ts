@@ -368,6 +368,20 @@ export interface CoastLandExports {
   coastland_run(cellKm: number): void;
 }
 
+/** circ_buffer 槽位：环流背景七场（circ.rs），逐行偏移 JS 预算，逐位一致。 */
+export const CircBuffer = {
+  F0: 0, F1: 1, F2: 2, F3: 3, F4: 4, F5: 5, F6: 6, // Float32Array（输出）
+  Land: 7, Highland: 8, // Float32Array（输入）
+  NearEq: 9, Pole: 10, DxRow: 11, // Int32Array（逐行，JS 预算）
+} as const;
+
+export interface CircExports {
+  memory: WebAssembly.Memory;
+  circ_prepare(w: number, h: number): number;
+  circ_buffer(slot: number): number;
+  circ_run(): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -429,4 +443,5 @@ export interface KernelProvider {
   precip: PrecipExports;
   chamfer: ChamferExports;
   coastland: CoastLandExports;
+  circ: CircExports;
 }

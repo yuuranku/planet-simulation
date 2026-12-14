@@ -17,3 +17,5 @@ node_modules/
 src/terrain-analysis/target/
 /发布包/
 /windows/本机端口.txt
+/windows/desktop/bin/
+/windows/desktop/obj/

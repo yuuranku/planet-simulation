@@ -8,6 +8,7 @@ mod dt;
 mod erode;
 mod grid;
 mod path;
+mod press;
 mod priority_flood;
 mod prox;
 mod sd;

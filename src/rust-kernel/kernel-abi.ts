@@ -269,6 +269,18 @@ export interface TempExports {
   temp_run(first: number, cellKm: number, tempBias: number, fluxTerm: number): void;
 }
 
+/** press_buffer 槽位：逐季气压场（press.rs），exp 直算、容差验收（见 STATE）。 */
+export const PressBuffer = {
+  Pp: 0, ThB: 1, Lat: 2, ItczArr: 3, ItczMix: 4, // Float32Array
+} as const;
+
+export interface PressExports {
+  memory: WebAssembly.Memory;
+  press_prepare(w: number, h: number): number;
+  press_buffer(slot: number): number;
+  press_run(hE: number, fE: number, itczBase: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -323,4 +335,5 @@ export interface KernelProvider {
   adv: AdvExports;
   cadv: CadvExports;
   temp: TempExports;
+  press: PressExports;
 }

@@ -823,6 +823,39 @@
             return true;
         } catch (e) { return false; }
     }
+    // 逐季气压场 Pp（simulate 季节循环内拆出）：四项纬带高斯 exp 由 JS 兜底原样、Rust 直算（容差验收）。
+    function pressureFieldsJs(Pp, thB, lat, itczArr, itczBase, itczMix, hE, fE, cW, cH) {
+for (let y = 0; y < cH; y++)
+            for (let x = 0; x < cW; x++) {
+                const ph = lat[y] - (itczBase + itczArr[x] * itczMix[y]), ap = Math.abs(ph);
+                const p0 = 1011 - 5 * Math.exp(-Math.pow(ph / 8, 2)) + 10 * Math.exp(-Math.pow((ap - hE) / 9, 2)) - 11 * Math.exp(-Math.pow((ap - fE) / 9, 2)) + 9 * Math.exp(-Math.pow((ap - 90) / 14, 2));
+                Pp[y * cW + x] = p0 + thB[y * cW + x];
+            }
+    }
+    let pressKernel = null;
+    function bindPressure(instance) {
+        pressKernel = instance.exports;
+    }
+    function bindPressureFallback() {
+        pressKernel = null;
+    }
+    function pressureFields(Pp, thB, lat, itczArr, itczBase, itczMix, hE, fE, cW, cH) {
+        if (!pressKernel)
+            return false;
+        try {
+            const { memory, press_prepare, press_buffer, press_run } = pressKernel;
+            const n = cW * cH;
+            if (!press_prepare(cW, cH))
+                return false;
+            new Float32Array(memory.buffer, press_buffer(1), n).set(thB);
+            new Float32Array(memory.buffer, press_buffer(2), cH).set(lat);
+            new Float32Array(memory.buffer, press_buffer(3), cW).set(itczArr);
+            new Float32Array(memory.buffer, press_buffer(4), cH).set(itczMix);
+            press_run(hE, fE, itczBase);
+            Pp.set(new Float32Array(memory.buffer, press_buffer(0), n));
+            return true;
+        } catch (e) { return false; }
+    }
     function simulate(P, cfg, progress) {
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
@@ -1071,12 +1104,8 @@
             }
             const thB = blur(th, cW, cH, 5, 2);
             const Pp = new Float32Array(N);
-            for (let y = 0; y < cH; y++)
-                for (let x = 0; x < cW; x++) {
-                    const ph = C.lat[y] - itczAt(itczX, x, y), ap = Math.abs(ph);
-                    const p0 = 1011 - 5 * Math.exp(-Math.pow(ph / 8, 2)) + 10 * Math.exp(-Math.pow((ap - hE) / 9, 2)) - 11 * Math.exp(-Math.pow((ap - fE) / 9, 2)) + 9 * Math.exp(-Math.pow((ap - 90) / 14, 2));
-                    Pp[y * cW + x] = p0 + thB[y * cW + x];
-                }
+            if (!pressureFields(Pp, thB, C.lat, itczX, itczX.base, itczMix, hE, fE, cW, cH))
+                pressureFieldsJs(Pp, thB, C.lat, itczX, itczX.base, itczMix, hE, fE, cW, cH);
             Pr.push(Pp);
             const rowPressure = new Float32Array(cH);
             for (let y = 0; y < cH; y++) {
@@ -1521,5 +1550,5 @@
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs };
 })(typeof self !== 'undefined' ? self : this);

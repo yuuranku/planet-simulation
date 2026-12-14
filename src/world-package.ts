@@ -4,7 +4,7 @@ import { zip, unzip, strToU8, strFromU8, type Zippable, type Unzipped } from "ff
 const LIMIT = 160 * 1024 * 1024;
 const FORMAT = 5;
 const SCHEMA = "planet-forge-world";
-const LEGACY_ENGINES = new Set(["1.4.3", "1.4.6"]);
+const LEGACY_ENGINES = new Set(["1.4.3", "1.4.6", "1.6.5", "1.6.5.1", "1.6.5.2", "1.6.5.3", "1.6.5.4", "1.6.5.5", "1.6.5.6"]);
 const extensions = {
     "image/png": "png",
     "image/jpeg": "jpg",

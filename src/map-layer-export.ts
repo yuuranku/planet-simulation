@@ -59,7 +59,7 @@ function exportLayerPainter(
     const weight = Math.pow(Math.max(1, outputWidth / 2048), 0.7);
     if (key === "customLabels") {
         const SERIF = '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif';
-        const items = customLabels.filter(cl => cl && cl.text && Array.isArray(cl.pts) && cl.pts.length);
+        const items = (Array.isArray(customLabels) ? customLabels : []).filter(cl => cl && cl.text && Array.isArray(cl.pts) && cl.pts.length);
         return (ctx, start) => {
             ctx.save();
             ctx.setTransform(1, 0, 0, 1, 0, -start);
@@ -74,7 +74,7 @@ function exportLayerPainter(
                 const fontStyle = cl.italic ? "italic " : "";
                 ctx.font = `${fontStyle}${cl.weight || 600} ${size}px ${SERIF}`;
                 const halo = (cl.halo ?? 3.2) * weight;
-                const ls = (typeof cl.ls === "number" && Number.isFinite(cl.ls) ? cl.ls : 2) * weight;
+                const ls = (Number.isFinite(cl.ls) ? cl.ls : 2) * weight;
                 const color = cl.color || "#3f3a36";
                 if (cl.pts.length === 1) {
                     const x = ((((cl.pts[0][0] - shift) % width) + width) % width) * scale;
@@ -216,9 +216,12 @@ function exportLayerPainter(
     } else if (key === "province") {
         cased(paths.borders.province, "#706a62", 1.8, 0.9, [3, 2.5]);
     } else {
-        cased(paths.roads.local, "#ad7f57", 1.8, 0.85);
-        cased(paths.roads.regional, "#d68845", 2.4, 1.25);
-        cased(paths.roads.trunk, "#c2462f", 3.4, 1.9);
+        const roads = new Map<string, Path2D | null>();
+        for (const { key: grade, color, width } of window.MapView.roadStrokes(10, window.app.aux.style === "modern")) {
+            if (!roads.has(grade)) roads.set(grade, wrap(paths.roads[grade as "trunk" | "regional" | "local" | "rail"]));
+            const road = roads.get(grade);
+            if (road) line(road, color, width);
+        }
         const rail = wrap(paths.roads.rail);
         if (rail) {
             line(rail, "#3a3f46", 1.7);
@@ -243,6 +246,10 @@ interface Window {
     readonly MapView: {
         sampleCurve(points: ExportCustomLabel["pts"], width: number, steps: number): ArrayLike<number>;
         lineCopies(width: number, west: number, east: number, left: number, right: number): number[];
+        roadStrokes(zr: number, light: boolean): Array<{ key: string; color: string; width: number }>;
+    };
+    readonly app: {
+        readonly aux: { readonly style: string };
     };
     readonly MapIcons: {
         readonly R0: Record<ExportCityKind, number>;

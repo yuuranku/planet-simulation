@@ -26,6 +26,9 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Type-check TypeScript sources
+        run: npm run check:types
+
       - name: Check JavaScript syntax
         shell: bash
         run: |
@@ -40,10 +43,28 @@ jobs:
       - name: Build world package
         run: npm run build:world-package
 
+      - name: Build TypeScript modules
+        run: npm run build:ts
+
       - name: Verify generated files
         run: |
           test -s site/engine/globe/globe-bundle.js
           test -s site/engine/app/world-package.js
+
+      - name: Verify TS outputs are in sync
+        run: |
+          git diff --exit-code -- \
+            site/engine/core/coast-field.js \
+            site/engine/core/coast-noise.js \
+            site/app/viewport.js \
+            site/engine/app/map-image-export.js \
+            site/engine/app/map-layer-export.js \
+            site/engine/app/world-package.js \
+            android/assets/native-download.js \
+            site/engine/town/bridge-water.js \
+            site/engine/town/institution-art.js \
+            site/engine/town/institution-grounds.js \
+            site/engine/town/institution-placement.js
 
   rust-check:
     name: Rust WASM check

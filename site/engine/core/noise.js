@@ -44,6 +44,10 @@
     function cr(p0, p1, p2, p3, t) { const v = p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0))); const lo = p1 < p2 ? p1 : p2, hi = p1 < p2 ? p2 : p1; return v < lo ? lo : v > hi ? hi : v; }
     const crRaw = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
     const bindSurveyedShore = (elev, sample) => CTX.surveyedShore.set(elev, sample);
+    // Read-only queries over the current context registrations (inheritance/diagnostics).
+    const coastWarpOf = A => { if (!A) return null; const amp = CTX.warpAmp.get(A), rough = CTX.roughOf.get(A); return amp === undefined && rough === undefined ? null : { amp, rough }; };
+    const terrainPolicyOf = A => A ? CTX.terrainBindings.get(A) || null : null;
+    const surveyedShoreOf = A => A ? CTX.surveyedShore.get(A) || null : null;
     function bindTerrain(A, policy) { if (A && policy)
         CTX.terrainBindings.set(A, policy); }
     function terrainSurface(A, W, H, x, y) {
@@ -1026,5 +1030,5 @@
         }
         return wrappedReliefNoise;
     }
-    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler, createCoastContext, withCoastContext };
+    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler, createCoastContext, withCoastContext, coastWarpOf, terrainPolicyOf, surveyedShoreOf };
 })(typeof self !== 'undefined' ? self : this);

@@ -1033,6 +1033,31 @@
     }
     const SN = 12, WIDEN = 1.8, SLOPE = 1100, RAISE = 150; // 河谷段字段数；深切处谷壁放缓（坡度约 ≤ SLOPE 米 / 格，谷宽最多放到 WIDEN 倍）；河床小坑最多抬平 RAISE 米
     function create(world) {
+        // Per-renderer coast context: snapshot generation-time warp/terrain registrations
+        // from the default context, replay them into the new context, then this renderer's
+        // version/scale/registries stay isolated instead of overwriting the globals.
+        const coastCtx = G.Noise.createCoastContext();
+        const Hg = world.Hy || {}, Pg = world.P || {}, inherit = [];
+        for (const A of [Hg.lakeRel, Hg.lakeSoft, Hg.lakeView, Hg.dispElev, Pg.elev]) {
+            if (!A)
+                continue;
+            const warp = G.Noise.coastWarpOf(A), policy = G.Noise.terrainPolicyOf(A), shore = G.Noise.surveyedShoreOf(A);
+            if (warp || policy || shore)
+                inherit.push([A, warp, policy, shore]);
+        }
+        return G.Noise.withCoastContext(coastCtx, () => {
+            for (const [A, warp, policy, shore] of inherit) {
+                if (warp)
+                    G.Noise.setCoastWarp(A, warp.amp, warp.rough);
+                if (policy)
+                    G.Noise.bindTerrain(A, policy);
+                if (shore)
+                    G.Noise.bindSurveyedShore(A, shore);
+            }
+            return createWithCoast(world, coastCtx);
+        });
+    }
+    function createWithCoast(world, coastCtx) {
         const { P, Cl, K, Hy, Cv } = world;
         const popPosition = value => {
             if (!(value > 0))
@@ -2154,6 +2179,9 @@
         }
         let firstFrameTerrain;
         function render(req, edit) {
+            return G.Noise.withCoastContext(coastCtx, () => renderBody(req, edit));
+        }
+        function renderBody(req, edit) {
             G.Noise.setCoastVersion(coastV);
             const elev = edit?.physical || P.elev, elevD = edit?.display || Hy.dispElev || P.elev;
             const marine = edit?.marine || (edit ? elev : marineElev);
@@ -3051,6 +3079,9 @@
         const baseDepth = depthSoft;
         let scratch;
         function renderTerrainPatch(req, patch, projection) {
+            return G.Noise.withCoastContext(coastCtx, () => renderTerrainPatchBody(req, patch, projection));
+        }
+        function renderTerrainPatchBody(req, patch, projection) {
             G.Noise.setCoastVersion(coastV);
             const { x, y, w, h, values } = patch;
             if (!scratch) {
@@ -3197,6 +3228,9 @@
         }
         // 与 render 相同的带细节起伏的地表高程（城市图等高线用，保证与晕渲一致）
         function sampleElev(gx, gy, s, detail) {
+            return G.Noise.withCoastContext(coastCtx, () => sampleElevBody(gx, gy, s, detail));
+        }
+        function sampleElevBody(gx, gy, s, detail) {
             G.Noise.setCoastVersion(coastV);
             if (P.surveyedRelief) return P.surveyedRelief(gx, gy);
             if (faithful)

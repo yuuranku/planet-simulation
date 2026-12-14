@@ -44,6 +44,21 @@ export const BlurBuffer = {
   Tmp: 1, // Float32Array（中间横向结果）
 } as const;
 
+/** grid_buffer 槽位：升降采样（grid.rs），与 planet.js 的 upsample/downsample 一致。 */
+export const GridBuffer = {
+  Src: 0, // Float32Array
+  Out: 1, // Float32Array
+} as const;
+
+export interface GridExports {
+  memory: WebAssembly.Memory;
+  grid_prepare(srcW: number, srcH: number, outW: number, outH: number): number;
+  grid_buffer(slot: number): number;
+  grid_upsample(sw: number, sh: number, w: number, h: number): void;
+  /** mode：0 直方、1 钳高求均（max(v,-200)）、2 正地占比。 */
+  grid_downsample(w: number, sw: number, sh: number, mode: number): void;
+}
+
 export interface BlurExports {
   memory: WebAssembly.Memory;
   blur_prepare(width: number, height: number): number;
@@ -92,4 +107,5 @@ export interface KernelProvider {
   coast: CoastExports;
   terrain: TerrainExports;
   blur: BlurExports;
+  grid: GridExports;
 }

@@ -511,8 +511,8 @@
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
         const cellKm = 2 * Math.PI * cfg.radius / cW;
-        const eC = P.downsample(P.elev, P.W, P.H, cW, cH, v => Math.max(v, -200));
-        const landC = P.downsample(P.elev, P.W, P.H, cW, cH, v => v > 0 ? 1 : 0);
+        const eC = P.downsample(P.elev, P.W, P.H, cW, cH, 'clamp');
+        const landC = P.downsample(P.elev, P.W, P.H, cW, cH, 'land');
         const knownLakes = P.editedLakes || P.terrainImport?.lakes, lakeCover = new Float32Array(N);
         if (knownLakes) {
             const area = 1 / (f * f);

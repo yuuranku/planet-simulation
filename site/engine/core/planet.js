@@ -19,8 +19,26 @@
         }
         return { W, H, N: W * H, lat, cosLat, sinLat, cosLon, sinLon };
     }
+    let resampleKernel;
+    function bindResample(instance) {
+        resampleKernel = instance.exports;
+    }
+    function bindResampleFallback() {
+        resampleKernel = null; // JS 兜底即下方原实现
+    }
     // 双线性上采样（x 方向环绕）
     function upsample(src, sw, sh, W, H) {
+        if (resampleKernel && src.length === sw * sh) {
+            const { memory, grid_prepare, grid_buffer, grid_upsample } = resampleKernel;
+            if (grid_prepare(sw, sh, W, H)) {
+                new Float32Array(memory.buffer, grid_buffer(0), sw * sh).set(src);
+                grid_upsample(sw, sh, W, H);
+                return new Float32Array(memory.buffer, grid_buffer(1), W * H).slice();
+            }
+        }
+        return upsampleJs(src, sw, sh, W, H);
+    }
+    function upsampleJs(src, sw, sh, W, H) {
         const out = new Float32Array(W * H), fx = sw / W, fy = sh / H;
         const X0 = new Int32Array(W), X1 = new Int32Array(W), TX = new Float32Array(W);
         for (let x = 0; x < W; x++) {
@@ -52,8 +70,20 @@
         }
         return out;
     }
-    // 按块求平均下采样
+    // 按块求平均下采样；fn 可为函数（走 JS 兜底）或模式串 'clamp'/'land'/空（走 Rust 内核）
     function downsample(src, W, H, sw, sh, fn) {
+        const mode = fn === 'clamp' ? 1 : fn === 'land' ? 2 : fn == null ? 0 : -1;
+        if (resampleKernel && mode >= 0 && src.length === W * H && Number.isInteger(W / sw) && Number.isInteger(H / sh)) {
+            const { memory, grid_prepare, grid_buffer, grid_downsample } = resampleKernel;
+            if (grid_prepare(W, H, sw, sh)) {
+                new Float32Array(memory.buffer, grid_buffer(0), W * H).set(src);
+                grid_downsample(W, sw, sh, mode);
+                return new Float32Array(memory.buffer, grid_buffer(1), sw * sh).slice();
+            }
+        }
+        return downsampleJs(src, W, H, sw, sh, typeof fn === 'function' ? fn : mode === 1 ? (v => Math.max(v, -200)) : mode === 2 ? (v => v > 0 ? 1 : 0) : null);
+    }
+    function downsampleJs(src, W, H, sw, sh, fn) {
         const out = new Float32Array(sw * sh), f = W / sw;
         for (let y = 0; y < sh; y++)
             for (let x = 0; x < sw; x++) {
@@ -1380,5 +1410,5 @@
         return cfg.terrainInput ? G.TerrainImport.build(cfg, terrainRaster, progress) : procedural(cfg, progress);
     }
     const hypotheticalTectonics = (cfg, elev, progress) => procedural(cfg, progress, elev);
-    G.Planet = { build, buildFromOutline, grid, upsample, downsample, hypotheticalTectonics, erodeConstrained: erode };
+    G.Planet = { build, buildFromOutline, grid, upsample, downsample, hypotheticalTectonics, erodeConstrained: erode, bindResample, bindResampleFallback };
 })(typeof self !== 'undefined' ? self : this);

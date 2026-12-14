@@ -155,6 +155,32 @@ test("climate blur: JS fallback matches wasm exactly", async () => {
     }
 });
 
+test("planet resample: JS fallback matches wasm exactly", async () => {
+    const sandbox = {
+        console,
+        Noise: { mulberry32: () => () => 0.5, simplex3: () => () => 0, fbm3: () => 0, ridged3: () => 0 },
+    };
+    sandbox.self = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(root, "site/engine/core/planet.js"), "utf8"), sandbox);
+    const Planet = sandbox.Planet;
+    const rand = mulberry(31337);
+    const src = new Float32Array(48 * 24);
+    for (let i = 0; i < src.length; i++) src[i] = rand() * 800 - 400;
+    Planet.bindResample(await wasmInstance());
+    const upWasm = Planet.upsample(src, 48, 24, 97, 49);
+    const downWasm = [null, 'clamp', 'land'].map(m => Planet.downsample(src, 48, 24, 12, 6, m));
+    const downWasmFn = Planet.downsample(src, 48, 24, 12, 6, v => Math.max(v, -200));
+    Planet.bindResampleFallback();
+    const upJs = Planet.upsample(src, 48, 24, 97, 49);
+    const downJs = [null, 'clamp', 'land'].map(m => Planet.downsample(src, 48, 24, 12, 6, m));
+    const downJsFn = Planet.downsample(src, 48, 24, 12, 6, v => Math.max(v, -200));
+    eqArray(upJs, upWasm);
+    downJs.forEach((r, i) => eqArray(r, downWasm[i]));
+    eqArray(downJsFn, downWasmFn);
+});
+
 test("terrain analysis: JS fallback matches wasm exactly (with and without fineLakes)", async () => {
     const W = 31, H = 17, N = W * H;
     const rand = mulberry(99);

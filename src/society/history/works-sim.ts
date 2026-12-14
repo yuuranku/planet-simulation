@@ -10,13 +10,13 @@
  *        - coastDef[r]     ：海防线抗跨海劫掠（上限 0.55）
  *        - laborUnrest[r]  ：开工期征发民怨（接入 unrestStep 赋役项，克制点缀但强修叠荒年可真爆起义）
  *   3. 终局将骨架与日志交给 works-geo.js 一次性细化为全分辨率精美矢量。 */
-(function (G) {
+(function (G: any) {
     'use strict';
 
-    const SCALE_MUL = { off: 0, modest: 0.62, normal: 1.0, grand: 1.48 };
-    const LABOR_COST = { small: 0.03, medium: 0.06, large: 0.11, huge: 0.17 };
+    const SCALE_MUL: any = { off: 0, modest: 0.62, normal: 1.0, grand: 1.48 };
+    const LABOR_COST: any = { small: 0.03, medium: 0.06, large: 0.11, huge: 0.17 };
 
-    function mulberry32(a) {
+    function mulberry32(a: number) {
         return function () {
             a |= 0; a = (a + 0x6d2b79f5) | 0;
             let t = Math.imul(a ^ (a >>> 15), 1 | a);
@@ -25,7 +25,7 @@
         };
     }
 
-    function createNoop(nR, nE) {
+    function createNoop(nR: number, nE: number) {
         const onesR = new Float32Array(nR + 1).fill(1);
         const zerosR = new Float32Array(nR + 1);
         const onesE = new Float32Array(nE).fill(1);
@@ -44,7 +44,7 @@
     }
 
     // 在工程所在区块中挑选真实工址。终局治所、国内道路和农田共享工址附近的效应。
-    function shapeLand(h, R, works) {
+    function shapeLand(h: any, R: any, works: any) {
         const towns = new Float32Array(h.N), access = new Float32Array(h.N);
         const agriculture = h.pot.slice();
         for (const spring of h.oasisSites || []) {
@@ -57,8 +57,8 @@
             if (h.domain[i]) cells.get(R.regionOf[i])?.push(i);
         }
         for (const line of h.roads) for (const i of line.cells || []) road[i] = 1;
-        const populated = new Set(h.settlements.map(s => s.cell));
-        function fit(proto, i) {
+        const populated = new Set(h.settlements.map((s: any) => s.cell));
+        function fit(proto: string, i: number) {
             const slope = Math.min(1, h.slopeN[i] / .09);
             const river = Math.min(1, h.order[i] / 3);
             const plain = 1 - slope, fertile = h.pot[i];
@@ -106,7 +106,7 @@
         return { towns, access, agriculture };
     }
 
-    function create(ctx) {
+    function create(ctx: any) {
         const { h, R, D, C, P, opt } = ctx;
         const nR = R.nR, nE = R.edges.length;
         const scaleKey = (opt && opt.workScale) || 'normal';
@@ -116,7 +116,7 @@
 
         const PROTOS = G.DataWorks.PROTOS, BY_ID = G.DataWorks.BY_ID;
         const rnd = mulberry32(((h.seed | 0) ^ 0x574f524b) + 16601);
-        const survMul = { low: 1.38, normal: 1.0, high: 0.58 }[(opt && opt.wonderSurvival) || 'normal'] || 1.0;
+        const survMul = ({ low: 1.38, normal: 1.0, high: 0.58 } as any)[(opt && opt.wonderSurvival) || 'normal'] || 1.0;
 
         // 实时数值数组
         const carryK = new Float32Array(nR + 1).fill(1);
@@ -143,7 +143,7 @@
             }
         }
 
-        const works = []; // 正在推演的工程集合
+        const works: any = []; // 正在推演的工程集合
         let nextSeq = 1, nextSegment = 1;
 
         const worldScale = Math.max(0.55, Math.min(1.6, nR / 1500));
@@ -153,7 +153,7 @@
         let nLine = 0, nArea = 0, nPoint = 0;
 
         // 工具：查找两区块之间的非海边
-        const edgeBetween = (a, b) => {
+        const edgeBetween = (a: number, b: number) => {
             for (let k = R.off[a]; k < R.off[a + 1]; k++) {
                 if (R.nbr[k] === b && !R.edges[R.eid[k]].sea) return R.eid[k];
             }
@@ -162,16 +162,16 @@
 
         // R.regionOf 是历史半分辨率栅格。比较真实格边端点，而不是把区块中心连线当成边界。
         const W = h.W, H = h.H, radius = h.R || 6371;
-        const pairKey = (a, b) => Math.min(a, b) * 65536 + Math.max(a, b);
-        let gridBorders = null;
+        const pairKey = (a: number, b: number) => Math.min(a, b) * 65536 + Math.max(a, b);
+        let gridBorders: any = null;
         const endsCache = new WeakMap();
         const vertexCache = new WeakMap();
-        function borderOf(a, b) {
+        function borderOf(a: number, b: number) {
             if (!gridBorders) {
                 gridBorders = new Map();
                 const cells = R.regionOf;
                 if (cells && W && H) {
-                    const add = (p, q, u, v) => {
+                    const add = (p: number, q: number, u: number, v: number) => {
                         const a = cells[p], b = cells[q];
                         if (a === b || (!a && h.land?.[p]) || (!b && h.land?.[q])) return;
                         const key = pairKey(a, b);
@@ -188,7 +188,7 @@
             }
             return gridBorders.get(pairKey(a, b)) || [];
         }
-        function vertices(pair) {
+        function vertices(pair: any) {
             let result = vertexCache.get(pair);
             if (!result) {
                 result = new Set(borderOf(pair[0], pair[1]));
@@ -196,7 +196,7 @@
             }
             return result;
         }
-        function frontierEnds(pairs) {
+        function frontierEnds(pairs: any) {
             let end = endsCache.get(pairs);
             if (end) return end;
             const count = new Map();
@@ -206,23 +206,23 @@
             endsCache.set(pairs, end);
             return end;
         }
-        function frontierDistance(a, b) {
+        function frontierDistance(a: number, b: number) {
             const ay = (0.5 - Math.floor(a / W) / H) * Math.PI, by = (0.5 - Math.floor(b / W) / H) * Math.PI;
             const dx = (b % W) - (a % W), wrapD = dx - Math.round(dx / W) * W;
             const s = Math.sin((by - ay) / 2) ** 2 + Math.cos(ay) * Math.cos(by) * Math.sin(wrapD * Math.PI / W) ** 2;
             return 2 * radius * Math.asin(Math.sqrt(Math.max(0, Math.min(1, s))));
         }
-        const sharesBank = (a, b) => a[0] === b[0] || a[1] === b[1];
-        function connectedFrontier(a, b) {
-            if (!a?.length || !b?.length || !a.some(p => b.some(q => sharesBank(p, q)))) return false;
+        const sharesBank = (a: any, b: any) => a[0] === b[0] || a[1] === b[1];
+        function connectedFrontier(a: any, b: any) {
+            if (!a?.length || !b?.length || !a.some((p: any) => b.some((q: any) => sharesBank(p, q)))) return false;
             for (const v of frontierEnds(a)) for (const u of frontierEnds(b)) {
                 if (frontierDistance(v, u) > 120) continue;
-                if (a.some(p => vertices(p).has(v) && b.some(q => sharesBank(p, q) && vertices(q).has(u)))) return true;
+                if (a.some((p: any) => vertices(p).has(v) && b.some((q: any) => sharesBank(p, q) && vertices(q).has(u)))) return true;
             }
             return false;
         }
-        function frontierChain(candidates, maxEdges) {
-            const indexed = candidates.map(pair => ({ pair, vs: vertices(pair) })).filter(x => x.vs.size);
+        function frontierChain(candidates: any, maxEdges: number) {
+            const indexed = candidates.map((pair: any) => ({ pair, vs: vertices(pair) })).filter((x: any) => x.vs.size);
             const byVertex = new Map();
             for (const c of indexed) for (const v of c.vs) {
                 let list = byVertex.get(v);
@@ -237,7 +237,7 @@
                 while (picked.length < maxEdges) {
                     let next = null;
                     for (const v of frontierEnds(picked.slice())) {
-                        const q = byVertex.get(v).find(c => !exhausted.has(c) &&
+                        const q = byVertex.get(v).find((c: any) => !exhausted.has(c) &&
                             picked.some(p => sharesBank(p, c.pair) && vertices(p).has(v)));
                         if (q) { next = q; break; }
                     }
@@ -249,13 +249,13 @@
             }
             return null;
         }
-        const sharedEdges = (edges, other) => edges.reduce((n, e) => n + Number(other.includes(e)), 0);
-        function extensionSide(w, p, plan, defense) {
-            const compatible = s => {
+        const sharedEdges = (edges: any, other: any) => edges.reduce((n: any, e: any) => n + Number(other.includes(e)), 0);
+        function extensionSide(w: any, p: number, plan: any, defense: boolean) {
+            const compatible = (s: any) => {
                 const from = P[s.builderP], to = P[p];
                 return from && ((from.lin != null && from.lin === to.lin) || (from.civ != null && from.civ === to.civ));
             };
-            if (plan.edges.length && w.segs.some(s => sharedEdges(plan.edges, s.edges) >= plan.edges.length / 2)) return 0;
+            if (plan.edges.length && w.segs.some((s: any) => sharedEdges(plan.edges, s.edges) >= plan.edges.length / 2)) return 0;
             const first = w.segs[0], last = w.segs.at(-1);
             if (defense) {
                 if (compatible(last) && connectedFrontier(plan.frontierPairs, last.frontierPairs)) return 1;
@@ -266,7 +266,7 @@
             }
             return 0;
         }
-        function upgradeBeacons(wall, seg, year) {
+        function upgradeBeacons(wall: any, seg: any, year: number) {
             for (const w of works) {
                 if (w.proto !== 'work-beacon-line') continue;
                 for (const s of w.segs) {
@@ -278,7 +278,7 @@
         }
 
         // 工具：单国当前在建工程数
-        const activeBuildOf = p => {
+        const activeBuildOf = (p: number) => {
             let n = 0;
             for (const w of works) {
                 for (const s of w.segs) {
@@ -347,7 +347,7 @@
         }
 
         // 记录区块内发生的灾害，作为水利立项依据与决堤检验
-        function onDisaster(y, kind, regions, evFn, shockFn, unrestArr) {
+        function onDisaster(y: number, kind: string, regions: any, evFn: any, shockFn: any, unrestArr: any) {
             for (const r of regions) {
                 if (kind === 'flood') lastFlood[r] = y;
                 if (kind === 'drought') lastDrought[r] = y;
@@ -360,7 +360,7 @@
                     if (!proto || !(proto.effect.breachRisk > 0.15)) continue;
                     for (const seg of w.segs) {
                         if (seg.state !== 'decay') continue;
-                        if (!seg.regions.some(r => regSet.has(r))) continue;
+                        if (!seg.regions.some((r: any) => regSet.has(r))) continue;
                         if (rnd() < proto.effect.breachRisk * 0.42 * survMul) {
                             seg.state = 'breach';
                             seg.log.push([y, 'breach', '失修逢大水决口']);
@@ -376,7 +376,7 @@
             }
         }
 
-        function onSack(y, r, evFn) {
+        function onSack(y: number, r: number, evFn: any) {
             if (R.coast && R.coast[r]) coastRaids[r] = Math.min(20, coastRaids[r] + 1);
             // 战火可能损毁所在区块的工程
             for (const w of works) {
@@ -396,7 +396,7 @@
         }
 
         // 在同一政权内搜一条跨区块短链（最多 maxHops 步），用于大运河/驰道/栈道/铁路
-        function findRegionPath(startR, goalR, owner, p, maxHops, costFn) {
+        function findRegionPath(startR: number, goalR: number, owner: any, p: number, maxHops: number, costFn: any) {
             if (startR === goalR) return null;
             const prevR = new Int32Array(nR + 1).fill(-1);
             const prevE = new Int32Array(nR + 1).fill(-1);
@@ -441,7 +441,7 @@
         }
 
         // 查找长期定居-游牧对峙边链，构造长城或烽燧线
-        function findNomadWallChain(p, owner, minYears, maxEdges, occupied) {
+        function findNomadWallChain(p: number, owner: any, minYears: number, maxEdges: number, occupied: any) {
             const cands = [];
             for (let r = 1; r <= nR; r++) {
                 if (owner[r] !== p) continue;
@@ -461,7 +461,7 @@
         }
 
         // 泛洪一片适合做面状工程的本国相邻区块（2–5 块）
-        function floodArea(seedR, owner, p, maxCount, pred) {
+        function floodArea(seedR: number, owner: any, p: number, maxCount: number, pred: any) {
             const out = [seedR], seen = new Set(out);
             for (let i = 0; i < out.length && out.length < maxCount; i++) {
                 const u = out[i];
@@ -477,11 +477,11 @@
         }
 
         // 从本国低海岸向内陆扫描。两端必须是外海，中间必须是连续陆桥。
-        function isthmusPlan(owner, p) {
+        function isthmusPlan(owner: any, p: number) {
             const { P, Hy } = opt.fullTerrain;
             const { W, H, elev } = P;
-            const water = j => elev[j] <= 0 && !Hy.lake[j];
-            const region = (x, y) => R.regionOf[(y >> 1) * h.W + (x >> 1)];
+            const water = (j: number) => elev[j] <= 0 && !Hy.lake[j];
+            const region = (x: number, y: number) => R.regionOf[(y >> 1) * h.W + (x >> 1)];
             let best = null, cost = Infinity;
             for (let i = 0; i < h.N; i++) {
                 if (!h.oceanCoast[i] || owner[R.regionOf[i]] !== p) continue;
@@ -517,13 +517,13 @@
             return best;
         }
 
-        function complete(w, seg, year, ev) {
+        function complete(w: any, seg: any, year: number, ev: any) {
             seg.state = 'active';
             seg.done = year;
             seg.log.push([year, 'active', '工程告成启用']);
             ev(year, 'workDone', { p: seg.ownerNow, r: seg.regions[0], workSegmentId: seg.sourceId, workId: w.seq, proto: w.proto });
         }
-        function finish(year, owner, ev) {
+        function finish(year: number, owner: any, ev: any) {
             for (const w of works) for (const seg of w.segs) {
                 if (seg.state !== 'build' || seg.targetDone > year || owner[seg.regions[0]] !== seg.builderP) continue;
                 complete(w, seg, seg.targetDone, ev);
@@ -532,7 +532,7 @@
         }
 
         // 推演单步（每 25 年调用一次）
-        function step(y, st) {
+        function step(y: number, st: any) {
             const { owner, alivePs, cs, sg, ptype, has, ev, bigCity, popOf, TICK, nomadAt, looseAt } = st;
 
             // 1. 累计游牧-定居边界对峙年数
@@ -584,7 +584,7 @@
                         const curQ = curO >= 0 ? P[curO] : null;
                         // 长城/烽燧边界远移判定：不再面向游牧或处于腹地累计 >= 200 年
                         if (proto.id === 'work-great-wall' || proto.id === 'work-beacon-line') {
-                            const stillFrontier = seg.edges.some(eid => nomadFace[eid] >= 40);
+                            const stillFrontier = seg.edges.some((eid: any) => nomadFace[eid] >= 40);
                             if (!stillFrontier) seg.interiorYears = (seg.interiorYears || 0) + TICK;
                             else seg.interiorYears = 0;
                             if (seg.interiorYears >= 200) {
@@ -635,10 +635,10 @@
                     if (s.state === 'build' || s.state === 'active' || s.state === 'decay') for (const e of s.edges) occupied.add(e);
                 }
             }
-            const orderedPs = alivePs.filter(p => {
+            const orderedPs = alivePs.filter((p: any) => {
                 const q = P[p];
                 return q && q.died === null && !q.rebel && q.n >= 3 && !looseAt(q, y) && !nomadAt(q, y);
-            }).sort((a, b) => P[b].n - P[a].n);
+            }).sort((a: any, b: any) => P[b].n - P[a].n);
 
             for (const p of orderedPs) {
                 if (openedThisTick >= 2) break;
@@ -668,7 +668,7 @@
                     if (proto.geom === 'area' && nArea >= maxAreaWorks && protoCount[proto.id]) continue;
                     if (proto.geom === 'point' && nPoint >= maxPointWorks && protoCount[proto.id]) continue;
                     if (stg < proto.stage[0] || stg > proto.stage[1]) continue;
-                    if (proto.ideas && proto.ideas.some(id => !has(id, capR, y))) continue;
+                    if (proto.ideas && proto.ideas.some((id: any) => !has(id, capR, y))) continue;
                     // 单原型上限防刷屏
                     const curCnt = protoCount[proto.id] || 0;
                     const capPerProto = proto.id === 'work-great-wall' ? Math.max(1, Math.round(3 * scaleMul))
@@ -679,7 +679,7 @@
                     if (curCnt >= capPerProto) continue;
 
                     let score = (proto.civ[civKey] || 1.0);
-                    if (proto.optIdeas && proto.optIdeas.some(id => has(id, capR, y))) score *= 1.35;
+                    if (proto.optIdeas && proto.optIdeas.some((id: any) => has(id, capR, y))) score *= 1.35;
                     if (q.coh > 0.72) score *= 1.25;
 
                     // 针对性局势校验与加权
@@ -699,7 +699,7 @@
                         for (let i = 0; i < Math.min(4, riverHubs.length) && !found; i++) {
                             for (let j = i + 1; j < Math.min(8, riverHubs.length) && !found; j++) {
                                 if (basinOf[riverHubs[i]] === basinOf[riverHubs[j]]) continue;
-                                const path = findRegionPath(riverHubs[i], riverHubs[j], owner, p, 7, (u, v, ed) => (ed.rough > 2.2 ? Infinity : ed.km * (1 + (ed.rough || 0) * 1.4)));
+                                const path = findRegionPath(riverHubs[i], riverHubs[j], owner, p, 7, (u: any, v: any, ed: any) => (ed.rough > 2.2 ? Infinity : ed.km * (1 + (ed.rough || 0) * 1.4)));
                                 if (path && path.regs.length >= 3) found = path;
                             }
                         }
@@ -710,7 +710,7 @@
                         if (q.n < needN) continue;
                         const farHub = hubs.filter(r => r !== capR).sort((a, b) => popOf(b) - popOf(a))[0];
                         if (!farHub) continue;
-                        const path = findRegionPath(capR, farHub, owner, p, 8, (u, v, ed) => ed.km * (1 + (ed.rough || 0) * 0.5));
+                        const path = findRegionPath(capR, farHub, owner, p, 8, (u: any, v: any, ed: any) => ed.km * (1 + (ed.rough || 0) * 0.5));
                         if (!path || path.regs.length < 3) continue;
                         if (proto.id === 'work-railway') {
                             // 早期先修首府至邻近城市的一程，尚无跨大陆的铁路网络。
@@ -727,13 +727,13 @@
                         if (q.n < 5) continue;
                         const mtHub = hubs.find(r => r !== capR && (R.slope[r] || 0) > 0.06);
                         if (!mtHub) continue;
-                        const path = findRegionPath(capR, mtHub, owner, p, 6, (u, v, ed) => ed.km);
+                        const path = findRegionPath(capR, mtHub, owner, p, 6, (u: any, v: any, ed: any) => ed.km);
                         if (!path || !path.edges.some(e => (R.edges[e].rough || 0) > 1.2)) continue;
                         candidates.push({ proto, score: score * 2.1, plan: path });
                     } else if (proto.id === 'work-levee') {
                         const flR = districts.find(r => R.river[r] >= 3 && (y - lastFlood[r] <= 180 || popOf(r) > 120000) && floodMit[r] < 0.3);
                         if (!flR) continue;
-                        const chain = floodArea(flR, owner, p, 4, v => R.river[v] >= 2);
+                        const chain = floodArea(flR, owner, p, 4, (v: any) => R.river[v] >= 2);
                         if (chain.length < 2) continue;
                         const edges = [];
                         for (let i = 1; i < chain.length; i++) { const e = edgeBetween(chain[i - 1], chain[i]); if (e >= 0) edges.push(e); }
@@ -741,7 +741,7 @@
                     } else if (proto.id === 'work-seawall' || proto.id === 'work-coast-defense') {
                         const cR = districts.find(r => R.coast[r] && (proto.id === 'work-coast-defense' ? coastRaids[r] >= 1 : (R.eN[r] || 0) < 0.08 && popOf(r) > 100000));
                         if (!cR) continue;
-                        const chain = floodArea(cR, owner, p, 4, v => R.coast[v]);
+                        const chain = floodArea(cR, owner, p, 4, (v: any) => R.coast[v]);
                         if (chain.length < 2) continue;
                         const edges = [];
                         for (let i = 1; i < chain.length; i++) { const e = edgeBetween(chain[i - 1], chain[i]); if (e >= 0) edges.push(e); }
@@ -755,22 +755,22 @@
                         if (plan) candidates.push({ proto, score: score * 2.4, plan });
                     } else if (proto.geom === 'area') {
                         // 工程只扩展到相连且可用同一水源、岸线或坡地的区块。
-                        const fits = {
-                            'work-irrigation': r => R.river[r] >= 2 && R.arid[r] + R.semiArid[r] > .25 && droughtMit[r] < .3,
-                            'work-qanat': r => R.arid[r] > .3 && R.slope[r] > .02 && droughtMit[r] < .3,
-                            'work-polder': r => R.coast[r] && R.eN[r] < .06,
-                            'work-terraces': r => R.slope[r] > .035 && R.pot[r] > .08,
-                            'work-marsh-drain': r => R.river[r] >= 2 && R.eN[r] < .05,
-                            'work-tuntian': r => {
+                        const fits: any = ({
+                            'work-irrigation': (r: any) => R.river[r] >= 2 && R.arid[r] + R.semiArid[r] > .25 && droughtMit[r] < .3,
+                            'work-qanat': (r: any) => R.arid[r] > .3 && R.slope[r] > .02 && droughtMit[r] < .3,
+                            'work-polder': (r: any) => R.coast[r] && R.eN[r] < .06,
+                            'work-terraces': (r: any) => R.slope[r] > .035 && R.pot[r] > .08,
+                            'work-marsh-drain': (r: any) => R.river[r] >= 2 && R.eN[r] < .05,
+                            'work-tuntian': (r: any) => {
                                 for (let k = R.off[r]; k < R.off[r+1]; k++) if (nomadFace[R.eid[k]] >= 50) return true;
                                 return false;
                             }
-                        }[proto.id];
-                        const suitable = r => carryK[r] < 1.15 && popOf(r) > 0 && fits(r);
+                        } as any)[proto.id];
+                        const suitable = (r: number) => carryK[r] < 1.15 && popOf(r) > 0 && fits(r);
                         const seedR = districts.find(r => suitable(r) && (proto.id !== 'work-terraces' || popOf(r) >= 30000));
                         if (!seedR) continue;
                         const regs = floodArea(seedR, owner, p, 3, suitable);
-                        const edges = [];
+                        const edges: any = [];
                         if (proto.effect.speed < 1) {
                             for (const r of regs) for (let k = R.off[r]; k < R.off[r+1]; k++) {
                                 const id = R.eid[k], other = R.nbr[k];
@@ -816,7 +816,7 @@
                 let pick = rnd() * tot, chosen = candidates[0];
                 for (const c of candidates) { pick -= c.score; if (pick <= 0) { chosen = c; break; } }
 
-                const { proto, plan } = chosen;
+                const { proto, plan }: any = chosen;
                 const dur = Math.round(proto.years[0] + rnd() * (proto.years[1] - proto.years[0]));
                 const curRuler = q.rulers && q.rulers.length ? q.rulers[q.rulers.length - 1] : null;
                 const builder = {
@@ -829,10 +829,10 @@
                 let parentWork = null;
                 let side = 0;
                 if (proto.extendable) {
-                    parentWork = works.find(w => w.proto === proto.id && w.segs.length < proto.maxSegs &&
+                    parentWork = works.find((w: any) => w.proto === proto.id && w.segs.length < proto.maxSegs &&
                         (side = extensionSide(w, p, plan, proto.cat === 'defense')));
                 }
-                const seg = {
+                const seg: any = {
                     sourceId: 'ws_' + nextSegment++, builderP: p, builder, ownerNow: p,
                     regions: plan.regs, edges: plan.edges, frontierPairs: plan.frontierPairs || null,
                     cut: plan.cut,
@@ -870,14 +870,14 @@
             recomputeEffects();
         }
 
-        function disasterFactor(r, kind) {
+        function disasterFactor(r: number, kind: string) {
             if (r <= 0 || r > nR) return 1;
             if (kind === 'flood') return Math.max(0.35, 1 - floodMit[r]);
             if (kind === 'drought') return Math.max(0.35, 1 - droughtMit[r]);
             return 1;
         }
 
-        function borderResist(edge, targetR, isNomad, isSea) {
+        function borderResist(edge: number, targetR: number, isNomad: boolean, isSea: boolean) {
             let res = 0;
             if (isNomad && edge >= 0 && edge < nE) res = Math.max(res, borderDef[edge]);
             if (isSea && targetR > 0 && targetR <= nR) res = Math.max(res, coastDef[targetR]);

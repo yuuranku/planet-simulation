@@ -1,14 +1,14 @@
 /* 文明点亮：大河文明摇篮 → 发展阶段在区块图上的扩散 → 文明与宗教的到达年代。
  * 文明类型取自文明所用文化库的“生计大类”（农耕 / 游牧 / 海洋 / 山地 / 部族联盟 / 新大陆），
  * 它决定一个文明走过各阶段的快慢、接受城市与国家的难易，以及各阶段政体的称谓（取自文化库的称谓表）。 */
-(function (G) {
+(function (G: any) {
     'use strict';
-    const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-    const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+    const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v;
+    const smooth = (a: number, b: number, x: number) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
     const INF = 1e9;
     // 阶段：0 游群采集 … 8 当代；各文明类型有自己的称呼
     const STAGE_KEYS = ['band', 'village', 'chiefdom', 'city', 'kingdom', 'empire', 'feudal', 'central', 'modern'];
-    const STAGE_NAME = {
+    const STAGE_NAME: any = {
         agrarian: ['游群采集', '农业村落', '酋邦', '城邦', '领土王国', '古典帝国', '封建王国', '集权王朝', '民族国家'],
         maritime: ['游群采集', '渔猎村落', '酋邦', '港口城邦', '城邦同盟', '海上帝国', '商业共和国', '海洋强国', '民族国家'],
         pastoral: ['游群采集', '牧民营地', '部落', '部族邦联', '汗国', '草原帝国', '分封汗国', '定居王朝', '民族国家'],
@@ -18,10 +18,10 @@
     };
     const GENERIC = ['游群采集', '农业村落', '酋邦', '城邦', '王国', '古典帝国', '封建', '集权', '当代'];
     const ERA_NAME = ['史前', '新石器时代', '铜石并用时代', '城邦时代', '王国时代', '古典时代', '封建时代', '前近代', '当代'];
-    const TYPE_LABEL = { agrarian: '农耕', pastoral: '游牧', maritime: '海洋', highland: '山地', tribal: '部族联盟', 'new-world': '新大陆原住民' };
+    const TYPE_LABEL: any = { agrarian: '农耕', pastoral: '游牧', maritime: '海洋', highland: '山地', tribal: '部族联盟', 'new-world': '新大陆原住民' };
     // 文明类型的发展特性
     //  speed：自发进步的快慢；cradle：成为大河摇篮的倾向；resist[s]：接受第 s 阶段的阻力（>1 更慢）；sea：海路传播倍率（<1 更快）
-    const TYPE = {
+    const TYPE: any = {
         agrarian: { speed: 1, cradle: 1, resist: [1, 1, 1, 1, 1, 1, 1, 1, 1], sea: 1 },
         maritime: { speed: 1.05, cradle: 0.85, resist: [1, 1, 1, 0.9, 1.05, 1, 1, 0.9, 1], sea: 0.55 },
         pastoral: { speed: 0.85, cradle: 0.45, resist: [1, 1.1, 1, 1.7, 1.35, 1.1, 1.2, 1.4, 1.2], sea: 1.3 },
@@ -35,7 +35,7 @@
     const MAX_STAGE = [6, 7, 8], END = [3900, 4500, 5000];
     // 思潮（类似《欧陆风云》的制度）：在世界某处兴起，向四周传播；一个地方接纳了某阶段的全部必需思潮，才进入那个阶段。
     //  s 所属阶段；n 发源地数（all = 各摇篮独立出现）；aff 各文明类型的接纳快慢（<1 更快）；opt 非必需（远洋航海：只有接纳了它的国家才能殖民新大陆）
-    const IDEAS = [
+    const IDEAS: any = [
         { id: 'writing', name: '文字与历法', s: 3, n: 'all', desc: '记事、纪年与祭祀历法，城邦由此兴起' },
         { id: 'walls', name: '城邑营造', s: 3, n: 'all', aff: { maritime: 0.9, pastoral: 1.1 }, desc: '筑城、宫室与神庙，人口聚居为城' },
         { id: 'law', name: '王权与成文法', s: 4, n: 2, desc: '王权神授，刻石为法，诸城归于一王' },
@@ -58,10 +58,10 @@
         { id: 'mercenary', name: '募兵与禁军', s: 6, n: 2, opt: true, mil: true, aff: { maritime: 0.8, agrarian: 0.95, tribal: 1.3 }, desc: '招募职业兵领饷常驻：禁军守京师，边军戍边' },
         { id: 'nation', name: '国民征兵', s: 8, n: 1, opt: true, mil: true, aff: { pastoral: 1.4, tribal: 1.3 }, desc: '常备军为骨干，国民服役后转入后备役，战时大规模动员' }
     ];
-    function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-    function titlesOf(lib, type) { const t = lib.t || {}; const f = k => (t[k] && t[k][0]) || ''; return { 2: f('chiefdom'), 3: type === 'pastoral' ? f('nomadic') : type === 'maritime' ? f('cityRepublic') : (f('city') || '城邦'), 4: type === 'pastoral' ? f('nomadic') : f('monarchy'), 5: f('empire'), league: f('league'), republic: f('republic') }; }
-    function stageNamesFor(civType, civLib) {
-        return c => {
+    function mulberry32(a: number) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    function titlesOf(lib: any, type: string) { const t = lib.t || {}; const f = (k: string) => (t[k] && t[k][0]) || ''; return { 2: f('chiefdom'), 3: type === 'pastoral' ? f('nomadic') : type === 'maritime' ? f('cityRepublic') : (f('city') || '城邦'), 4: type === 'pastoral' ? f('nomadic') : f('monarchy'), 5: f('empire'), league: f('league'), republic: f('republic') }; }
+    function stageNamesFor(civType: any, civLib: any) {
+        return (c: number) => {
             const base = STAGE_NAME[civType[c]] || GENERIC;
             if (civType[c] !== 'pastoral')
                 return base;
@@ -71,20 +71,20 @@
             return ['游群采集', '牧民营地', '部落', '部族邦联', t && t !== '部族邦联' ? t : '游牧王庭', '游牧帝国', '分封诸部', '定居王朝', '民族国家'];
         };
     }
-    function run(h, R, opt) {
+    function run(h: any, R: any, opt: any) {
         const { nR, off, nbr, eid, edges } = R, Heap = R.Heap;
         const era = clamp(h.era | 0, 0, 2), E = h.endYear || END[era]; // 现在是文明纪元第几年（向导的文明时代）
         const maxStage = E < 2500 ? 4 : E < 3500 ? 5 : E < 4450 ? 6 : E < 4780 ? 7 : 8; // 青铜 / 古典 / 中世纪 / 前工业 / 早期工业
         const rnd = mulberry32(((h.seedDawn ?? h.seed) | 0) + 5150);
         const nCiv = h.civSeeds.length;
-        const civType = h.civLib.map(l => TYPE[l.cat] ? l.cat : 'agrarian');
-        const typeOf = r => R.civ[r] >= 0 ? (civType[R.civ[r]] || 'agrarian') : 'tribal'; // 防御：文化序号越界时按农耕处理，不让整段推演中断
+        const civType = h.civLib.map((l: any) => TYPE[l.cat] ? l.cat : 'agrarian');
+        const typeOf = (r: number) => R.civ[r] >= 0 ? (civType[R.civ[r]] || 'agrarian') : 'tribal'; // 防御：文化序号越界时按农耕处理，不让整段推演中断
         const kmR = 2 * Math.PI * h.R; // 星球周长
-        const centerDist = (a, b) => h.gdist(R.center[a], R.center[b]) * h.cellKm;
+        const centerDist = (a: number, b: number) => h.gdist(R.center[a], R.center[b]) * h.cellKm;
         const used = new Set(h.usedNames);
-        const events = [];
-        const ev = (year, kind, text, r, extra) => events.push(Object.assign({ year: G.HistoryDate.ceil(year), kind, text, r: r || 0 }, extra || {}));
-        const fmtY = y => Math.round(y);
+        const events: any = [];
+        const ev = (year: number, kind: string, text: string, r: number, extra: any) => events.push(Object.assign({ year: G.HistoryDate.ceil(year), kind, text, r: r || 0 }, extra || {}));
+        const fmtY = (y: number) => Math.round(y);
         // ---------- 1. 摇篮分数 ----------
         let maxDen = 0;
         const den = new Float32Array(nR + 1);
@@ -122,16 +122,16 @@
             if (v2) // 1.6.5：最早的国家出现在干旱、半干旱地区的大河冲积平原；湿热雨林很难孕育原生文明；新大陆的本土文明另行推演（见 2b）
                 score[r] *= (0.55 + 0.75 * dry) * (1 - 0.7 * smooth(1300, 2100, R.Pr[r]) * smooth(21, 25, R.T[r])) * (R.river[r] >= 4 ? 1.15 : 1) * (R.newW[r] > 0.5 ? 0 : 1);
         }
-        const neighbors = (r, fn) => { for (let k = off[r]; k < off[r + 1]; k++)
+        const neighbors = (r: number, fn: any) => { for (let k = off[r]; k < off[r + 1]; k++)
             fn(nbr[k], edges[eid[k]]); };
         const valleyScore = new Float32Array(nR + 1);
         for (let r = 1; r <= nR; r++) {
             if (!score[r])
                 continue;
-            const ns = [];
-            neighbors(r, (n, ed) => { if (!ed.sea)
+            const ns: any = [];
+            neighbors(r, (n: any, ed: any) => { if (!ed.sea)
                 ns.push(score[n]); });
-            ns.sort((a, b) => b - a);
+            ns.sort((a: any, b: any) => b - a);
             valleyScore[r] = score[r] + 0.5 * ((ns[0] || 0) + (ns[1] || 0));
         }
         let best = 0;
@@ -144,10 +144,10 @@
                 order.push(r);
         order.sort((a, b) => valleyScore[b] - valleyScore[a] || a - b);
         const nCradle = v2 ? clamp(Math.round(nCiv / 3.5), 2, 5) : clamp(Math.round(nCiv / 4), 2, 4), minKm = kmR * (v2 ? 0.028 : 0.06);
-        const cradleR = [];
+        const cradleR: any = [];
         // 1.6.5：同一条大河的上下游只算一个摇篮，相隔另一条大河的才各自独立
         const sameRiver = new Uint8Array(nR + 1);
-        const claimRiver = c0 => {
+        const claimRiver = (c0: number) => {
             if (!v2)
                 return;
             if (basinOf[c0] >= 0)
@@ -176,7 +176,7 @@
             }
         }
         const usedBasin = new Set();
-        const farEnough = r => !sameRiver[r] && !(basinOf[r] >= 0 && usedBasin.has(basinOf[r])) && cradleR.every(c => centerDist(c, r) >= minKm);
+        const farEnough = (r: number) => !sameRiver[r] && !(basinOf[r] >= 0 && usedBasin.has(basinOf[r])) && cradleR.every((c: any) => centerDist(c, r) >= minKm);
         // 人口较多且有合格河谷的不同大陆，优先各形成一个摇篮；仍保留自然条件和距离要求。
         const continentPopulation = new Map();
         for (let r = 1; r <= nR; r++)
@@ -218,17 +218,17 @@
             }
             cradleR.push(b);
         }
-        cradleR.sort((a, b) => valleyScore[b] - valleyScore[a] || a - b);
+        cradleR.sort((a: any, b: any) => valleyScore[b] - valleyScore[a] || a - b);
         // 流域：沿河谷向两侧扩展到分数仍高的相邻区块
         const riverByRegion = new Map();
-        (opt.riverNames || []).forEach(rn => { const hx = Math.min(h.W - 1, Math.max(0, (rn.x / 2) | 0)), hy = Math.min(h.H - 1, Math.max(0, (rn.y / 2) | 0)); const r = R.regionOf[hy * h.W + hx]; if (r && !riverByRegion.has(r))
+        (opt.riverNames || []).forEach((rn: any) => { const hx = Math.min(h.W - 1, Math.max(0, (rn.x / 2) | 0)), hy = Math.min(h.H - 1, Math.max(0, (rn.y / 2) | 0)); const r = R.regionOf[hy * h.W + hx]; if (r && !riverByRegion.has(r))
             riverByRegion.set(r, rn); });
         const inCradle = new Int16Array(nR + 1).fill(-1);
-        const cradles = cradleR.map((c0, ci) => {
+        const cradles = cradleR.map((c0: number, ci: number) => {
             const valley = [c0], seen = new Set([c0]);
             inCradle[c0] = ci;
             for (let k = 0; k < valley.length && valley.length < 10; k++)
-                neighbors(valley[k], (n, ed) => { if (ed.sea || seen.has(n) || inCradle[n] >= 0)
+                neighbors(valley[k], (n: any, ed: any) => { if (ed.sea || seen.has(n) || inCradle[n] >= 0)
                     return; seen.add(n); if (score[n] >= score[c0] * 0.35 && R.river[n] >= 2 && centerDist(c0, n) < 900 && valley.length < 10) {
                     valley.push(n);
                     inCradle[n] = ci;
@@ -242,7 +242,7 @@
                 }
             if (!river) {
                 let bd = 1300;
-                (opt.riverNames || []).forEach(rn => { const dx0 = Math.abs(rn.x - R.cx[c0]), dx = Math.min(dx0, 2 * h.W - dx0), d = Math.hypot(dx, rn.y - R.cy[c0]) / 2 * h.cellKm; if (d < bd) {
+                (opt.riverNames || []).forEach((rn: any) => { const dx0 = Math.abs(rn.x - R.cx[c0]), dx = Math.min(dx0, 2 * h.W - dx0), d = Math.hypot(dx, rn.y - R.cy[c0]) / 2 * h.cellKm; if (d < bd) {
                     bd = d;
                     river = rn;
                 } });
@@ -251,7 +251,7 @@
             return cradle;
         });
         // 各摇篮的起步与节奏：条件最好的最早、最快；其余晚几百年、慢一些
-        cradles.forEach((cr, ci) => { cr.start = ci === 0 ? 0 : Math.round(150 + 450 * (1 - cr.score) + 150 * rnd()); cr.tempo = ci === 0 ? 1 : 1 + 0.3 * (1 - cr.score) + 0.08 * rnd(); });
+        cradles.forEach((cr: any, ci: any) => { cr.start = ci === 0 ? 0 : Math.round(150 + 450 * (1 - cr.score) + 150 * rnd()); cr.tempo = ci === 0 ? 1 : 1 + 0.3 * (1 - cr.score) + 0.08 * rnd(); });
         // ---------- 2. 阶段扩散 ----------
         // Y[s*(nR+1)+r]：区块 r 进入第 s 阶段的年份（INF = 至今未达）
         const NN = nR + 1, Y = new Float64Array(9 * NN).fill(INF), src = new Int32Array(9 * NN);
@@ -259,15 +259,15 @@
         for (let r = 1; r <= nR; r++)
             suit[r] = clamp(score[r] / Math.max(1e-9, best) * 1.6 + 0.35 * R.pot[r] + 0.25 * Math.sqrt(den[r] / Math.max(1e-12, maxDen)), 0, 1);
         const hop = new Int16Array(NN).fill(-1); // 到所属摇篮中心的步数
-        cradles.forEach(cr => { const q = [cr.region]; hop[cr.region] = 0; for (let k = 0; k < q.length; k++)
-            neighbors(q[k], (n, ed) => { if (!ed.sea && inCradle[n] === inCradle[cr.region] && hop[n] < 0) {
+        cradles.forEach((cr: any) => { const q = [cr.region]; hop[cr.region] = 0; for (let k = 0; k < q.length; k++)
+            neighbors(q[k], (n: any, ed: any) => { if (!ed.sea && inCradle[n] === inCradle[cr.region] && hop[n] < 0) {
                 hop[n] = hop[q[k]] + 1;
                 q.push(n);
             } }); });
-        const habitable = r => R.weight[r] > 0 && den[r] > maxDen * 0.004;
+        const habitable = (r: number) => R.weight[r] > 0 && den[r] > maxDen * 0.004;
         // 非摇篮地区的自发进步：比摇篮慢得多，土地越好、人越多越快（独立起源的次生文明）
         const OWN = [0, 650, 1000, 1600, 2200, 2900, 3700, 4400, 5000];
-        const own = (s, r) => {
+        const own = (s: number, r: number) => {
             if (!habitable(r))
                 return INF;
             const T = TYPE[typeOf(r)];
@@ -281,7 +281,7 @@
         // Organised settlement spreads from a few viable local hearths along the region graph.
         const settlementYear = new Float64Array(NN).fill(INF);
         const front = new Heap(NN * 2), incoming = new Int32Array(NN);
-        const start = (r, year) => {
+        const start = (r: number, year: number) => {
             if (year >= settlementYear[r]) return;
             settlementYear[r] = year;
             front.push(r, year);
@@ -290,7 +290,7 @@
             while (front.n) {
                 const a = front.pop(), year = front.top;
                 if (year !== settlementYear[a]) continue;
-                neighbors(a, (b, edge) => {
+                neighbors(a, (b: any, edge: any) => {
                     if (R.weight[b] <= 0 || (edge.sea && edge.km > 450)) return;
                     const travel = edge.sea ? 40 + edge.km / 3 : 13 + edge.km * (1 + 0.38 * edge.rough) / (edge.river > .3 ? 15 : 9);
                     const arrival = year + travel * (1.25 - .45 * R.hab[b]);
@@ -301,7 +301,7 @@
                 });
             }
         };
-        cradles.forEach(cr => start(cr.region, cr.start * .55));
+        cradles.forEach((cr: any) => start(cr.region, cr.start * .55));
         advance();
         const remote = Array.from({ length: nR }, (_, i) => i + 1)
             .filter(r => habitable(r) && settlementYear[r] === INF && continentPopulation.get(R.landComp[r]) > totalPopulation * .012)
@@ -312,7 +312,7 @@
             start(r, 230 + remoteStarts++ * 95);
             advance();
         }
-        const delay = (s, a, b, ed) => {
+        const delay = (s: number, a: number, b: number, ed: any) => {
             const Tb = TYPE[typeOf(b)], Ta = TYPE[typeOf(a)];
             let d = ed.km / V[s];
             if (ed.sea) {
@@ -331,11 +331,11 @@
         };
         // 阶段 1–2（农耕、酋邦）照旧扩散；阶段 3 起由思潮推动
         const nI = IDEAS.length, IA = new Float64Array(nI * NN).fill(INF), ideaOrigins = IDEAS.map(() => []), ideaBorn = new Float64Array(nI).fill(INF);
-        const NAV = IDEAS.findIndex(o => o.id === 'navigation'), STEAM = IDEAS.findIndex(o => o.id === 'manufactory'), prevOrig = [];
-        const sameCiv = (a, b) => R.civ[a] >= 0 && R.civ[a] === R.civ[b];
+        const NAV = IDEAS.findIndex((o: any) => o.id === 'navigation'), STEAM = IDEAS.findIndex((o: any) => o.id === 'manufactory'), prevOrig: any = [];
+        const sameCiv = (a: number, b: number) => R.civ[a] >= 0 && R.civ[a] === R.civ[b];
         for (let s = 1; s <= 8; s++) {
             const base = s * NN, prev = (s - 1) * NN, gap = Math.max(60, 0.35 * (S[s] - S[s - 1]));
-            const lb = r => s === 1 ? 0 : Y[prev + r] >= INF ? INF : Y[prev + r] + gap;
+            const lb = (r: number) => s === 1 ? 0 : Y[prev + r] >= INF ? INF : Y[prev + r] + gap;
             if (s <= 2) {
                 const hp = new Heap(NN * 2);
                 for (let r = 1; r <= nR; r++) {
@@ -368,8 +368,8 @@
                 }
                 continue;
             }
-            const ks = [];
-            IDEAS.forEach((o, k) => { if (o.s === s && !o.mil)
+            const ks: any = [];
+            IDEAS.forEach((o: any, k: any) => { if (o.s === s && !o.mil)
                 ks.push(k); });
             if (NAV >= 0 && IDEAS[NAV].s === s) {
                 ks.splice(ks.indexOf(NAV), 1);
@@ -389,16 +389,16 @@
         // 军事思潮：主思潮推演完毕之后，用独立的随机序列逐条推演
         {
             const rndM = mulberry32(((h.seedDawn ?? h.seed) | 0) + 7717);
-            IDEAS.forEach((o, k) => { if (o.mil)
+            IDEAS.forEach((o: any, k: any) => { if (o.mil)
                 spreadIdea(k, o.s, rndM, null, null); });
         }
-        function spreadIdea(k, s, rnd, reqMax, reqSrc) {
+        function spreadIdea(k: number, s: number, rnd: any, reqMax: Float64Array | null, reqSrc: any) {
             // 工业时代只在终局前留出数十年，发源地仍须先进入上一阶段。
             const industrial = maxStage === 8 && s === 8 && !IDEAS[k].mil;
             const prev = (s - 1) * NN, gap = industrial ? 60 : Math.max(60, 0.35 * (S[s] - S[s - 1]));
-            const lb = r => s === 1 ? 0 : Y[prev + r] >= INF ? INF : Y[prev + r] + gap;
+            const lb = (r: number) => s === 1 ? 0 : Y[prev + r] >= INF ? INF : Y[prev + r] + gap;
             {
-                const I = IDEAS[k], aff = r => (I.aff && I.aff[typeOf(r)]) || 1, A = IA.subarray(k * NN, (k + 1) * NN), SR = new Int32Array(NN);
+                const I = IDEAS[k], aff = (r: number) => (I.aff && I.aff[typeOf(r)]) || 1, A = IA.subarray(k * NN, (k + 1) * NN), SR = new Int32Array(NN);
                 // Different innovations draw from different kinds of settled centres.
                 const dS = S[s] - S[s - 1], cand = [];
                 const market = ['coin', 'navigation', 'enlight', 'mercenary'].includes(I.id);
@@ -432,13 +432,13 @@
                     c[2] = -Math.log(Math.max(1e-9, rnd())) / weight;
                 }
                 pool.sort((a, b) => a[2] - b[2] || a[0] - b[0]);
-                const nO = I.n === 'all' ? cradles.length : I.n, origins = [];
+                const nO = I.n === 'all' ? cradles.length : I.n, origins: any = [];
                 for (const c of pool) {
                     if (origins.length >= nO) break;
-                    if (origins.every(o => centerDist(o[0], c[0]) > kmR * .038)) origins.push(c);
+                    if (origins.every((o: any) => centerDist(o[0], c[0]) > kmR * .038)) origins.push(c);
                 }
                 // A large isolated landmass may discover a technique before news arrives by sea.
-                const seeded = new Set(origins.map(c => R.landComp[c[0]]));
+                const seeded = new Set(origins.map((c: any) => R.landComp[c[0]]));
                 for (const c of cand.sort((a,b) => a[1] - b[1] || a[0] - b[0])) {
                     const r = c[0], comp = R.landComp[r];
                     if (seeded.has(comp) || continentPopulation.get(comp) < totalPopulation * .04 || I.id === 'navigation') continue;
@@ -451,7 +451,7 @@
                     SR[r] = r;
                     hp.push(r, date);
                 }
-                ideaBorn[k] = origins.reduce((v, c) => Math.min(v, c[1]), INF);
+                ideaBorn[k] = origins.reduce((v: any, c: any) => Math.min(v, c[1]), INF);
                 while (hp.n) {
                     const a = hp.pop(), c = hp.top;
                     if (c !== A[a])
@@ -475,8 +475,8 @@
                         }
                     }
                 }
-                ideaOrigins[k] = origins.filter(([r]) => SR[r] === r).map(c => c[0])
-                    .sort((a,b) => A[a] - A[b] || a - b);
+                ideaOrigins[k] = origins.filter(([r]: any) => SR[r] === r).map((c: any) => c[0])
+                    .sort((a: any,b: any) => A[a] - A[b] || a - b);
                 prevOrig.push(...ideaOrigins[k]);
                 if (!I.opt && reqMax)
                     for (let r = 1; r <= nR; r++) {
@@ -489,7 +489,7 @@
         }
         // ---------- 2b. 新大陆的本土文明：起步晚、范围小、数量少 ----------
         // 现实对照（文明纪元 ≈ 公元 + 3000）：奥尔梅克、玛雅城邦约第 2500–3300 年，阿兹特克、印加式的王国与帝国约第 4300 年以后
-        const nwNative = new Uint8Array(NN), nwHearths = [];
+        const nwNative = new Uint8Array(NN), nwHearths: any = [];
         {
             let nwW = 0, allW = 0;
             for (let r = 1; r <= nR; r++) {
@@ -503,7 +503,7 @@
                     if (R.newW[r] > 0.5)
                         compW.set(R.landComp[r], (compW.get(R.landComp[r]) || 0) + R.weight[r]);
                 // 1.6.5：本土文明只在新大陆的主要大陆兴起，孤悬的小陆块停在部落阶段
-                const mainNW = r => !v2 || (compW.get(R.landComp[r]) || 0) >= 0.3 * nwW;
+                const mainNW = (r: number) => !v2 || (compW.get(R.landComp[r]) || 0) >= 0.3 * nwW;
                 for (let r = 1; r <= nR; r++)
                     if (R.newW[r] > 0.5 && habitable(r) && R.cities[r].length && mainNW(r))
                         cand.push([r, (0.35 + suit[r]) * (0.3 + Math.sqrt(den[r] / Math.max(1e-12, maxDen))) * (R.river[r] >= 2 ? 1.25 : 1)]);
@@ -512,19 +512,19 @@
                 for (const [r, v] of cand) {
                     if (nwHearths.length >= nH)
                         break;
-                    if (nwHearths.every(o => centerDist(o.r, r) >= kmR * 0.07))
+                    if (nwHearths.every((o: any) => centerDist(o.r, r) >= kmR * 0.07))
                         nwHearths.push({ r, q: v / top });
                 }
-                nwHearths.forEach((hh, i) => {
+                nwHearths.forEach((hh: any, i: any) => {
                     const t3 = 2750 + 420 * i + 360 * (1 - hh.q) + 240 * rnd(), t4 = t3 + 800 + 400 * rnd(), t5 = i === 0 && hh.q > 0.55 ? Math.max(t4 + 500, 4300 + 150 * rnd()) : INF; // 比旧大陆晚上千年
                     const T = [0, 0, Math.min(1700, t3 - 700), t3, t4, t5], RAD = [0, 0, 0, 1, 1, 2]; /* 城邦、王国只在核心河谷一带 */
                     hh.start = t3;
                     const hop = new Map([[hh.r, 0]]), q = [hh.r];
                     for (let k = 0; k < q.length; k++) {
-                        const a = q[k], d = hop.get(a);
+                        const a = q[k], d: any = hop.get(a);
                         if (d >= 6)
                             continue;
-                        neighbors(a, (n, ed) => { if (ed.sea || hop.has(n) || R.newW[n] < 0.5 || !habitable(n) || R.landComp[n] !== R.landComp[hh.r])
+                        neighbors(a, (n: any, ed: any) => { if (ed.sea || hop.has(n) || R.newW[n] < 0.5 || !habitable(n) || R.landComp[n] !== R.landComp[hh.r])
                             return; hop.set(n, d + 1); q.push(n); });
                     }
                     for (const [r, d] of hop) {
@@ -549,9 +549,9 @@
             }
         }
         // ---------- 3. 古老文明还是古文明 ----------
-        const hearthR = h.civSeeds.map(s => R.regionOf[s.cell]);
-        const usedLib = new Set(h.civLib.map(l => l.id));
-        const pickName = (lib, key, n) => {
+        const hearthR = h.civSeeds.map((s: any) => R.regionOf[s.cell]);
+        const usedLib = new Set(h.civLib.map((l: any) => l.id));
+        const pickName = (lib: any, key: string, n?: number) => {
             const list = (lib.n && lib.n[key]) || [];
             for (const nm of list)
                 if ((!n || nm.length <= n) && !used.has(nm)) {
@@ -561,10 +561,10 @@
             return G.NameGen.make(lib, key === 'states' ? 'state' : key === 'cities' ? 'city' : 'other', used, rnd, n ? { maxLen: n } : null);
         };
         const worldLibs = h.LIBS && h.LIBS.length ? h.LIBS : h.civLib; // 只用这个世界选用的文化库
-        const ancient = [];
+        const ancient: any = [];
         const ancientOf = new Int16Array(NN).fill(-1), ancientEnd = new Float64Array(NN);
         const civStart = new Float64Array(nCiv).fill(INF), civCradle = new Int16Array(nCiv).fill(-1);
-        cradles.forEach((cr, ci) => {
+        cradles.forEach((cr: any, ci: any) => {
             const c0 = R.civ[cr.region];
             const hr = c0 >= 0 ? hearthR[c0] : 0;
             const living = c0 >= 0 && h.civSpecies[c0] === opt.origin.founder[cr.region] && (cr.valley.includes(hr) || centerDist(hr, cr.region) < 800);
@@ -577,7 +577,7 @@
             // 古文明：在摇篮点亮、称霸，之后被后来的文明征服同化
             const type = typeOf(cr.region) === 'pastoral' ? 'agrarian' : typeOf(cr.region);
             // 优先：本世界选用、尚未被现存文明占用的同类文化库；其次任一未占用的库；都没有就沿用继承者的库（古今同一风格的名称）
-            const lib = worldLibs.find(l => l.cat === type && !usedLib.has(l.id)) || worldLibs.find(l => !usedLib.has(l.id) && l.cat !== 'new-world' && l.cat !== 'pastoral') || worldLibs.find(l => !usedLib.has(l.id) && l.cat !== 'new-world') || (c0 >= 0 ? h.civLib[c0] : h.civLib[0]);
+            const lib = worldLibs.find((l: any) => l.cat === type && !usedLib.has(l.id)) || worldLibs.find((l: any) => !usedLib.has(l.id) && l.cat !== 'new-world' && l.cat !== 'pastoral') || worldLibs.find((l: any) => !usedLib.has(l.id) && l.cat !== 'new-world') || (c0 >= 0 ? h.civLib[c0] : h.civLib[0]);
             usedLib.add(lib.id);
             const nm = pickName(lib, 'states', 3);
             const zone = [];
@@ -606,13 +606,13 @@
         });
         // ---------- 4. 终点：各时代的发展上限；荒野地带（人文推演判为边疆的地方）停留在部落 ----------
         const REQ = { chiefdom: 2, league: 2, nomadic: 3, cityRepublic: 3, monarchy: 4, republic: 4, empire: 5 };
-        const stageAt = (r, y) => { let s = 0; for (let k = 1; k <= 8; k++)
+        const stageAt = (r: number, y: number) => { let s = 0; for (let k = 1; k <= 8; k++)
             if (Y[k * NN + r] <= y)
                 s = k; return s; };
         const countries = opt.countries || [];
-        const capR = countries.map(k => { const s = h.settlements[k.capital]; return s ? R.regionOf[s.cell] : 0; });
+        const capR = countries.map((k: any) => { const s = h.settlements[k.capital]; return s ? R.regionOf[s.cell] : 0; });
         const finalStage = new Int8Array(NN);
-        const setStage = (r, fs, ref) => {
+        const setStage = (r: number, fs: number, ref: number) => {
             for (let s = 1; s <= 8; s++) {
                 const i = s * NN + r;
                 if (s > fs) {
@@ -667,7 +667,7 @@
             ideaBorn[k] = b;
         }
         // ---------- 5. 文明（文化）的形成与传播 ----------
-        const civArea = new Float64Array(nCiv), costs = Array.from({ length: nCiv }, () => []);
+        const civArea = new Float64Array(nCiv), costs: any = Array.from({ length: nCiv }, () => []);
         for (let r = 1; r <= nR; r++) {
             const c = R.civ[r];
             if (c < 0)
@@ -675,8 +675,8 @@
             civArea[c] += R.area[r];
             costs[c].push(R.civCost[r]);
         }
-        const q90 = costs.map(a => { if (!a.length)
-            return 1; a.sort((x, y) => x - y); return Math.max(1e-6, a[Math.floor(a.length * 0.9)]); });
+        const q90 = costs.map((a: any) => { if (!a.length)
+            return 1; a.sort((x: any, y: any) => x - y); return Math.max(1e-6, a[Math.floor(a.length * 0.9)]); });
         for (let c = 0; c < nCiv; c++) {
             const hr = hearthR[c];
             if (!hr)
@@ -704,8 +704,8 @@
         }
         // ---------- 6. 宗教：创立与传播 ----------
         const nRel = opt.religions ? opt.religions.length : h.relSeeds.length;
-        const relOrigin = h.relSeeds.map(c => R.regionOf[c]);
-        const relDist = (o) => {
+        const relOrigin = h.relSeeds.map((c: any) => R.regionOf[c]);
+        const relDist = (o: number) => {
             const d = new Float64Array(NN).fill(INF);
             if (!o)
                 return d;
@@ -727,7 +727,7 @@
             }
             return d;
         };
-        const relFounded = new Float64Array(nRel), relD = [];
+        const relFounded = new Float64Array(nRel), relD: any = [];
         for (let f = 0; f < nRel; f++) {
             const o = relOrigin[f];
             const t = o ? Math.min(Y[3 * NN + o], Y[4 * NN + o] - 150) : E / 2;
@@ -736,7 +736,7 @@
         }
         const VREL = 2.2;
         const relArr = new Float64Array(NN).fill(INF), relPrev = new Int16Array(NN).fill(-1), relPrevArr = new Float64Array(NN).fill(INF);
-        const rawArr = (f, r) => relFounded[f] + relD[f][r] / VREL;
+        const rawArr = (f: number, r: number) => relFounded[f] + relD[f][r] / VREL;
         // 每个宗教在各自终点区块上的最晚到达不得晚于现在
         const relScale = new Float64Array(nRel).fill(1);
         for (let f = 0; f < nRel; f++) {
@@ -751,7 +751,7 @@
             if (mx > lim)
                 relScale[f] = (lim - relFounded[f]) / Math.max(1, mx - relFounded[f]);
         }
-        const arrive = (f, r) => { const a = rawArr(f, r); return a >= INF ? E - 40 : relFounded[f] + (a - relFounded[f]) * relScale[f]; };
+        const arrive = (f: number, r: number) => { const a = rawArr(f, r); return a >= INF ? E - 40 : relFounded[f] + (a - relFounded[f]) * relScale[f]; };
         for (let r = 1; r <= nR; r++) {
             const f = R.rel[r];
             if (f < 0)
@@ -784,14 +784,14 @@
             for (let s = 1; s <= 8; s++)
                 if (civAges[c][s] > E)
                     civAges[c][s] = INF;
-        ancient.forEach(a => { a.ages = new Float64Array(9).fill(INF); for (const r of a.zone)
+        ancient.forEach((a: any) => { a.ages = new Float64Array(9).fill(INF); for (const r of a.zone)
             for (let s = 1; s <= 8; s++) {
                 const y = Y[s * NN + r];
                 if (y < a.fall && y < a.ages[s])
                     a.ages[s] = y;
             } });
         // 所有可观察的形成/传播门槛使用同一月份；保留演算实数的先后，不提前触发。
-        const monthly = values => { for (let i = 0; i < values.length; i++)
+        const monthly = (values: any) => { for (let i = 0; i < values.length; i++)
             if (values[i] < INF)
                 values[i] = G.HistoryDate.ceil(values[i]); };
         for (const values of [Y, IA, ideaBorn, civStart, civArr, relFounded, relArr, relPrevArr, ancientEnd, ...civAges])
@@ -801,7 +801,7 @@
             monthly(a.ages);
         }
         // ---------- 8. 编年史 ----------
-        const regionName = r => { const cs = R.cities[r]; if (cs.length) {
+        const regionName = (r: number) => { const cs = R.cities[r]; if (cs.length) {
             let b = cs[0];
             for (const k of cs)
                 if (h.settlements[k].score > h.settlements[b].score)
@@ -810,7 +810,7 @@
         } return ''; };
         const stageNamesOf = stageNamesFor(civType, h.civLib);
         const SN = stageNamesOf;
-        cradles.forEach((cr, ci) => {
+        cradles.forEach((cr: any, ci: any) => {
             if (!cr.river) {
                 const lib = cr.ancient >= 0 ? ancient[cr.ancient].libObj : h.civLib[Math.max(0, cr.civ)];
                 let rv = pickName(lib, 'rivers');
@@ -827,7 +827,7 @@
             if (t3 < INF)
                 ev(t3, 'city', `${label}建起第一批城邦${regionName(cr.region) ? '，其中有' + regionName(cr.region) : ''}`, cr.region, { cradle: ci });
         });
-        ancient.forEach((a, ai) => {
+        ancient.forEach((a: any, ai: any) => {
             const cr = cradles[a.cradle];
             if (a.ages[4] < INF)
                 ev(a.ages[4], 'kingdom', `${a.name}统一${cr.name}诸城，建立王国`, cr.region, { ancient: ai });
@@ -860,7 +860,7 @@
             const nm = opt.religions ? opt.religions[f].name : '宗教' + f;
             ev(relFounded[f], 'religion', `${nm}在${regionName(o) || '某地'}创立`, o, { religion: f });
         }
-        events.sort((a, b) => a.year - b.year || a.r - b.r);
+        events.sort((a: any, b: any) => a.year - b.year || a.r - b.r);
         // ---------- 9. 时代刻度：每 25 年取“已有人居的世界”中最先进的 20% 人口所处的阶段 ----------
         const step = 25, nS = Math.floor(E / step) + 1, eraAt = new Uint8Array(nS);
         {

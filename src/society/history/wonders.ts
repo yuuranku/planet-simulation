@@ -7,10 +7,10 @@
  *   5. 奇观-工程伴生套装、奇观谱系（仿建争胜 inspiredBy）、总营造师（大匠）、地震局部灾异记事；
  *   6. 大航海视野版「世界奇观榜」（古典末 / 中世纪末 / 前近代末，大航海接触前旧大陆榜不收录新大陆）；
  *   7. 跨系统去重吸收（帝王陵 / 圣地圣山 / 荒废奇观城）。 */
-(function (G) {
+(function (G: any) {
     'use strict';
 
-    function hash32(str) {
+    function hash32(str: string) {
         let h = 2166136261 >>> 0;
         for (let i = 0; i < str.length; i++) {
             h ^= str.charCodeAt(i);
@@ -18,9 +18,9 @@
         }
         return h >>> 0;
     }
-    const hashHex = str => hash32(str).toString(16).padStart(8, '0').slice(0, 6);
+    const hashHex = (str: string) => hash32(str).toString(16).padStart(8, '0').slice(0, 6);
 
-    function mulberry32(a) {
+    function mulberry32(a: number) {
         return function () {
             a |= 0; a = (a + 0x6d2b79f5) | 0;
             let t = Math.imul(a ^ (a >>> 15), 1 | a);
@@ -29,12 +29,12 @@
         };
     }
 
-    const DENSITY_MUL = { sparse: 0.62, normal: 1.0, rich: 1.48 };
-    const SURVIVAL_MUL = { low: 1.45, normal: 1.0, high: 0.55 };
-    const MYTH_LEVEL = { realistic: 0, legend: 1, fantasy: 2 };
+    const DENSITY_MUL: Record<string, number> = { sparse: 0.62, normal: 1.0, rich: 1.48 };
+    const SURVIVAL_MUL: Record<string, number> = { low: 1.45, normal: 1.0, high: 0.55 };
+    const MYTH_LEVEL: Record<string, number> = { realistic: 0, legend: 1, fantasy: 2 };
 
     // 文化建筑圈映射
-    function archCultureOf(civLib, idx) {
+    function archCultureOf(civLib: any, idx: number) {
         const lib = civLib && civLib[idx];
         const id = (lib && lib.id) || '';
         if (/east|chinese|han|tang|song|ming|jp|japan|korea|sinic|viet/i.test(id)) return 'east';
@@ -48,7 +48,7 @@
     }
 
     // 派生本地风味的总营造师（大匠）姓名
-    function makeArchitect(civLib, civIdx, rnd) {
+    function makeArchitect(civLib: any, civIdx: number, rnd: () => number) {
         const lib = civLib && civLib[civIdx];
         const titles = ['大匠', '将作大监', '总营造师', '首席石匠', '御前巧匠', '大司工'];
         const title = titles[Math.floor(rnd() * titles.length)];
@@ -66,7 +66,7 @@
         return { name: title + ' ' + baseName, note: fates[Math.floor(rnd() * fates.length)] };
     }
 
-    function build(world, Hc, shortFn, soloCount) {
+    function build(world: any, Hc: any, shortFn: any, soloCount: number) {
         const DW = G.DataWonders;
         if (!DW || !world || !Hc || !Hc.Pol || !Hc.R) return { wonders: [], wonderLists: [], extraEvents: [] };
 
@@ -78,9 +78,9 @@
         const Plist = Pol.polities || [];
         const RELS = (Pol.end && Pol.end.religions) || Cv.religions || [];
         const Rkm = (cfg && cfg.radius) || 6371;
-        const wrapX = x => ((x % W) + W) % W;
-        const wrapD = d => d > W / 2 ? d - W : d < -W / 2 ? d + W : d;
-        const km = (ax, ay, bx, by) => {
+        const wrapX = (x: number) => ((x % W) + W) % W;
+        const wrapD = (d: number) => d > W / 2 ? d - W : d < -W / 2 ? d + W : d;
+        const km = (ax: number, ay: number, bx: number, by: number) => {
             const la = (0.5 - ay / H) * Math.PI, lb = (0.5 - by / H) * Math.PI;
             const dl = wrapD(bx - ax) * 2 * Math.PI / W;
             const s = Math.sin((lb - la) / 2) ** 2 + Math.cos(la) * Math.cos(lb) * Math.sin(dl / 2) ** 2;
@@ -91,7 +91,7 @@
         const baseSeed = ((h && h.seed) || (cfg && cfg.seed) || 1) | 0;
         const rollIdx = (soloCount | 0) || (cfg && cfg.soloRolls && cfg.soloRolls.poi | 0) || 0;
         const seedWonder = (baseSeed ^ 0x574e4452 ^ Math.imul(rollIdx + 1, 0x9e3779b1)) | 0;
-        const subRnd = key => mulberry32(seedWonder ^ hash32(String(key)));
+        const subRnd = (key: string) => mulberry32(seedWonder ^ hash32(String(key)));
 
         const densityMul = DENSITY_MUL[(cfg && cfg.wonderDensity) || 'normal'] || 1.0;
         const survMul = SURVIVAL_MUL[(cfg && cfg.wonderSurvival) || 'normal'] || 1.0;
@@ -99,45 +99,45 @@
         const locateMagic = magic && G.MagicCivil.region(world);
         const mythLvl = magic ? 3 : MYTH_LEVEL[(cfg && cfg.wonderMyth) || 'legend'] ?? 1;
 
-        const dated = (list, y) => {
+        const dated = (list: any, y: number) => {
             if (!list || !list.length) return [0, ''];
             let v = list[0];
             for (const row of list) { if (row[0] > y) break; v = row; }
             return v;
         };
-        const polityShort = (q, y) => {
+        const polityShort = (q: any, y: number) => {
             if (!q) return '';
             if (shortFn) return shortFn(q, y);
             return dated(q.names, y)[1] || q.short || '';
         };
-        const cityNameAt = (c, y) => {
+        const cityNameAt = (c: any, y: number) => {
             if (!c) return '';
             if (c.names && c.names.length) return dated(c.names, y)[1] || c.name;
             return c.name || '';
         };
-        const stageAt = (r, y) => {
+        const stageAt = (r: number, y: number) => {
             if (!r || !D.Y) return 2;
             let s = 0;
             for (let k = 1; k <= 8; k++) if (D.Y[k * NN + r] <= y) s = k; else break;
             return s;
         };
-        const hasIdea = (ideaId, r, y) => {
+        const hasIdea = (ideaId: string, r: number, y: number) => {
             if (!r || !D.ideas || !D.ideaA) return true;
-            const idx = D.ideas.findIndex(x => x.id === ideaId);
+            const idx = D.ideas.findIndex((x: any) => x.id === ideaId);
             if (idx < 0) return true;
             return D.ideaA[idx * NN + r] <= y;
         };
-        const ownerAt = (r, y) => G.HistoryQuery ? G.HistoryQuery.logAt(Pol.own, r, y, 'owner') : -1;
-        const relAt = (r, y) => (Pol.relLog && G.HistoryQuery) ? G.HistoryQuery.logAt(Pol.relLog, r, y, 'val') : -1;
+        const ownerAt = (r: number, y: number) => G.HistoryQuery ? G.HistoryQuery.logAt(Pol.own, r, y, 'owner') : -1;
+        const relAt = (r: number, y: number) => (Pol.relLog && G.HistoryQuery) ? G.HistoryQuery.logAt(Pol.relLog, r, y, 'val') : -1;
 
         // 预计算板块边界距离（近似地震易感场）
-        const quakePts = [];
+        const quakePts: any[] = [];
         if (P.bSegs) {
             for (const arr of P.bSegs) {
                 for (let k = 0; k < arr.length; k += 24) quakePts.push([arr[k], arr[k + 1]]);
             }
         }
-        const quakeFactor = (x, y) => {
+        const quakeFactor = (x: number, y: number) => {
             if (!quakePts.length) return 0.35;
             let bd = 1e9;
             for (let i = 0; i < quakePts.length; i++) {
@@ -149,7 +149,7 @@
 
         // 物理地貌标签映射器（确保 69 个原型都有真实物理场判定，杜绝死原型）
         const siteCache = new Map();
-        function siteTagsAt(x, y, cityObj) {
+        function siteTagsAt(x: number, y: number, cityObj: any) {
             const ix = Math.floor(wrapX(x)), iy = Math.max(1, Math.min(H - 2, Math.floor(y)));
             const key = iy * W + ix + ':' + (cityObj ? cityObj.type || '' : '');
             if (siteCache.has(key)) return siteCache.get(key);
@@ -185,7 +185,7 @@
             if (lakeN > 0 || (cityObj && cityObj.type === 'lake-port')) { tags.add('lakeCoast'); tags.add('water'); }
             if (waterN >= 3 || (seaN > 0 && qv > qth * 0.45)) tags.add('lagoon');
             if (shallowWarm >= 2) tags.add('reef');
-            if ((Hy.deltas || []).some(dl => km(x, y, dl.x, dl.y) < 130)) { tags.add('delta'); tags.add('softAlluvial'); tags.add('water'); }
+            if ((Hy.deltas || []).some((dl: any) => km(x, y, dl.x, dl.y) < 130)) { tags.add('delta'); tags.add('softAlluvial'); tags.add('water'); }
             if (bm === 7 || bm === 8) tags.add('arid');
             if (bm === 6 || bm === 9 || (cityObj && cityObj.type === 'oasis')) tags.add('semiArid');
             if (cityObj && cityObj.type === 'oasis') tags.add('oasis');
@@ -203,11 +203,11 @@
             return tags;
         }
 
-        function siteMatch(proto, tags) {
+        function siteMatch(proto: any, tags: Set<string>) {
             if (!proto.site) return true;
-            if (proto.site.all && proto.site.all.some(t => !tags.has(t))) return false;
-            if (proto.site.deny && proto.site.deny.some(t => tags.has(t))) return false;
-            if (proto.site.any && proto.site.any.length && !proto.site.any.some(t => tags.has(t))) return false;
+            if (proto.site.all && proto.site.all.some((t: any) => !tags.has(t))) return false;
+            if (proto.site.deny && proto.site.deny.some((t: any) => tags.has(t))) return false;
+            if (proto.site.any && proto.site.any.length && !proto.site.any.some((t: any) => tags.has(t))) return false;
             return true;
         }
 
@@ -246,10 +246,10 @@
             Math.max(4, Math.round(targetTotal * 0.28)), // 2: stage 6
             Math.max(4, Math.round(targetTotal * 0.22))  // 3: stage 7-8
         ];
-        const eraSlotOf = s => s <= 3 ? 0 : s <= 5 ? 1 : s === 6 ? 2 : 3;
+        const eraSlotOf = (s: number) => s <= 3 ? 0 : s <= 5 ? 1 : s === 6 ? 2 : 3;
         const eraUsed = [0, 0, 0, 0];
 
-        const wonders = [];
+        const wonders: any[] = [];
         const extraEvents = [];
         const baseCount = Object.create(null);
         const cityWonderCount = new Map();
@@ -260,11 +260,11 @@
         const protoPlaced = new Map(); // proto -> [{x,y,id,rel,civ,prestige}]
         const usedNames = new Set();
 
-        const pickTraits = (proto, tags, capacityRel, rnd) => {
-            const pool = DW.TRAITS.filter(t => {
+        const pickTraits = (proto: any, tags: any, capacityRel: number, rnd: () => number) => {
+            const pool = DW.TRAITS.filter((t: any) => {
                 if ((t.myth || 0) > mythLvl) return false;
-                if (t.siteReq && !t.siteReq.some(s => tags.has(s))) return false;
-                if (t.siteDeny && t.siteDeny.some(s => tags.has(s))) return false;
+                if (t.siteReq && !t.siteReq.some((s: any) => tags.has(s))) return false;
+                if (t.siteDeny && t.siteDeny.some((s: any) => tags.has(s))) return false;
                 if (proto.base === 'city' && (t.cat === 'count' || t.cat === 'site')) return false;
                 return true;
             });
@@ -272,18 +272,18 @@
             const nWant = rnd() < 0.25 ? 0 : (rnd() < 0.65 ? 1 : nMax);
             const picked = proto.signature ? [DW.TRAIT_BY_ID[proto.signature]] : [];
             for (let k = 0; k < nWant && pool.length; k++) {
-                const cand = pool.filter(t => !picked.some(p => p.id === t.id || p.cat === t.cat || (t.deny && t.deny.includes(p.id)) || (p.deny && p.deny.includes(t.id))));
+                const cand = pool.filter((t: any) => !picked.some((p: any) => p.id === t.id || p.cat === t.cat || (t.deny && t.deny.includes(p.id)) || (p.deny && p.deny.includes(t.id))));
                 if (!cand.length) break;
                 picked.push(cand[Math.floor(rnd() * cand.length)]);
             }
             return picked;
         };
-        const traitLabels = traits => traits.map(t => ({
+        const traitLabels = (traits: any) => traits.map((t: any) => ({
             id: t.id, name: magic && t.magicName || t.name, cat: t.cat, color: t.color || null, mat: t.mat || null
         }));
 
         // 奇观城沿用城名。独立建筑按建造当年的地名和当地建筑称谓命名。
-        const makeWonderNames = (proto, culture, q, y, cityObj, rnd) => {
+        const makeWonderNames = (proto: any, culture: string, q: any, y: number, cityObj: any, rnd: () => number) => {
             const city = cityObj ? cityNameAt(cityObj, y) : '';
             if (proto.base === 'city') {
                 const name = cityObj.name || city;
@@ -304,8 +304,8 @@
         };
 
         // 推演一座奇观的一生（每 25 年一跳，返回终局状态与日志）
-        function simulateLife(w, proto, traits, cityObj, startY, doneY, rnd) {
-            const log = [[startY, 'build', `${w.builder.country}${w.builder.ruler ? w.builder.ruler : ''}动工兴建`]];
+        function simulateLife(w: any, proto: any, traits: any, cityObj: any, startY: number, doneY: number, rnd: () => number) {
+            const log: any[] = [[startY, 'build', `${w.builder.country}${w.builder.ruler ? w.builder.ruler : ''}动工兴建`]];
             let state = 'build';
             const r = w.r;
             const qf = quakeFactor(w.x, w.y);
@@ -318,7 +318,7 @@
                     if (t.risk.neglect) negR *= t.risk.neglect;
                 }
             }
-            const mends = magic && traits.some(t => t.id === 'tr-mend');
+            const mends = magic && traits.some((t: any) => t.id === 'tr-mend');
             const cityEvs = cityObj ? (cityEvents.get(C.cities.indexOf(cityObj)) || []) : [];
             const initRel = r > 0 ? relAt(r, startY) : -1;
             let curRel = initRel;
@@ -373,7 +373,7 @@
                     continue;
                 }
                 // 城破战火检查
-                const hitEv = cityEvs.find(e => e.year > y - 25 && e.year <= y);
+                const hitEv = cityEvs.find((e: any) => e.year > y - 25 && e.year <= y);
                 if (hitEv && (state === 'whole' || state === 'hurt' || state === 'convert')) {
                     const pWar = 0.24 * warR * survMul;
                     if (rnd() < pWar) {
@@ -454,7 +454,7 @@
 
             // 近代考古重现（阶段 7–8 接纳经院或启蒙后，对早期埋没废墟或传说遗址发掘重现）
             if ((state === 'ruin' || state === 'lost') && E >= 4450 && startY < E - 600 && r > 0 && (hasIdea('academy', r, E) || hasIdea('enlight', r, E)) && rnd() < 0.32) {
-                const first = Math.max(4460, Math.floor(log.at(-1)[0]) + 1);
+                const first = Math.max(4460, Math.floor(log.at(-1)![0]) + 1);
                 const last = Math.floor(E - 5);
                 if (first > last) return { now: state, log, finished };
                 const discY = Math.min(last, Math.max(first, Math.round(E - 180 + rnd() * 165)));
@@ -468,7 +468,7 @@
         }
 
         // 拼装五段式史诗文案 + 默认传说档民间传说句
-        function buildLegend(w, proto, traits, motiveText, spoliaNames, inspiredName) {
+        function buildLegend(w: any, proto: any, traits: any, motiveText: string, spoliaNames: any, inspiredName: any) {
             const rnd = subRnd(w.id + ':text');
             const p1 = proto.base === 'city'
                 ? `${w.builder.country}治下，${w.name}凭借得天独厚的形胜与繁盛商旅，逐渐长成名扬天下的「${w.nick}」（${proto.core}）。`
@@ -476,23 +476,23 @@
             const p2 = proto.base === 'city'
                 ? `至${G.HistoryDate.label(w.start)}气象已成，城郭形制迥异寻常。`
                 : `前后征发民夫约 ${w.labor} 万人，历时 ${w.done ? Math.max(4, Math.round(w.done - w.start)) : Math.max(8, Math.round((proto.size.w[0] || 80) * 0.25))} 年${w.done ? '告成' : '而中途未竟'}。`;
-            const trNames = traits.map(t => t.name).join('、');
+            const trNames = traits.map((t: any) => t.name).join('、');
             const p3 = proto.base === 'city'
                 ? (trNames ? `此城尤以${trNames}著称于世。` : '')
                 : `其主体广约 ${w.size.w} 米、高约 ${w.size.h} 米${trNames ? `，兼备${trNames}之绝艺` : ''}。`;
             const extraLore = proto.myth === 3 ? [proto.core+'。'] : [];
             if (inspiredName) extraLore.push(`时人皆称此构慕「${inspiredName}」之宏丽而作，欲与争胜千秋。`);
             if (spoliaNames && spoliaNames.length) extraLore.push(`其基石与雕饰颇有取自旧废「${spoliaNames[0]}」之遗构者，古今一脉相承。`);
-            const logSummary = w.log.slice(1).filter(x => x[1] !== 'whole').slice(-2).map(x => `${G.HistoryDate.shortLabel(x[0])}，${x[2]}`).join('；');
+            const logSummary = w.log.slice(1).filter((x: any) => x[1] !== 'whole').slice(-2).map((x: any) => `${G.HistoryDate.shortLabel(x[0])}，${x[2]}`).join('；');
             const p4 = logSummary ? `沧桑沿革：${logSummary}。` : '';
-            const stateLabel = { whole: '至今屹立完好，犹可窥当年盛景', hurt: '虽历劫残损，雄浑气韵犹存', convert: '虽已改作他用，古构风骨仍在', unfinished: '虽为未竟之构，宏伟台基仍令观者动容', ruin: '如今已成沧桑废墟，唯余断垣台基供人凭吊', lost: '地面遗构已湮灭无踪，唯余古籍舆图中的模糊方位' }[w.now] || '';
+            const stateLabel: any = ({ whole: '至今屹立完好，犹可窥当年盛景', hurt: '虽历劫残损，雄浑气韵犹存', convert: '虽已改作他用，古构风骨仍在', unfinished: '虽为未竟之构，宏伟台基仍令观者动容', ruin: '如今已成沧桑废墟，唯余断垣台基供人凭吊', lost: '地面遗构已湮灭无踪，唯余古籍舆图中的模糊方位' } as any)[w.now] || '';
             const p5 = stateLabel ? `今日现状：${stateLabel}。` : '';
 
             // 传说档（默认 mythLvl >= 1）附 1 句《水经注》式民间传说
             let mythSentence = '';
             if (mythLvl >= 1) {
-                const lKeys = (proto.legend || []).filter(k => DW.LEGENDS[k]);
-                const craftLore = traits.find(t => t.lore);
+                const lKeys = (proto.legend || []).filter((k: any) => DW.LEGENDS[k]);
+                const craftLore = traits.find((t: any) => t.lore);
                 if (craftLore && rnd() < 0.5) mythSentence = `民间志异：${craftLore.lore}。`;
                 else if (lKeys.length) mythSentence = DW.LEGENDS[lKeys[Math.floor(rnd() * lKeys.length)]];
             }
@@ -501,15 +501,15 @@
 
         // ==================== 阶段 A：严选珍稀奇观城（地球最多 3–5 座，宁缺毋滥） ====================
         {
-            const cityProtos = DW.PROTOS.filter(p => p.base === 'city' && (p.myth || 0) <= mythLvl);
+            const cityProtos = DW.PROTOS.filter((p: any) => p.base === 'city' && (p.myth || 0) <= mythLvl);
             // 视觉反差权重：强烈优先白城/金城、正圆双郭圆城、穿城水城/湖心城、高楼泥城、地下城、千寺之城，压低平庸方城
-            const VISUAL_WEIGHT = {
+            const VISUAL_WEIGHT: any = {
                 'city-gleam': 1.75, 'city-round': 1.70, 'city-canal': 1.75, 'city-lake': 1.70,
                 'city-mudtower': 1.65, 'city-under': 1.75, 'city-temples': 1.65,
                 'city-cliff': 1.50, 'city-reef': 1.50, 'city-peak': 1.35,
                 'city-floating': 1.80, 'city-planned': 0.55
             };
-            const cityPopOf = c => {
+            const cityPopOf = (c: any) => {
                 const live = (c.idx >= 0 && Cv.cities && Cv.cities[c.idx]) ? (Cv.cities[c.idx].pop || 0) : 0;
                 return Math.max(c.peakPop || 0, c.final || 0, live);
             };
@@ -528,9 +528,9 @@
             }
 
             const allCities = C.cities
-                .map((c, idx) => ({ c, idx, pop: (c && !c.fort && c.r > 0) ? cityPopOf(c) : 0 }))
-                .filter(x => x.c && !x.c.fort && x.c.r > 0 && x.pop > 0);
-            allCities.sort((a, b) => b.pop - a.pop);
+                .map((c: any, idx: any) => ({ c, idx, pop: (c && !c.fort && c.r > 0) ? cityPopOf(c) : 0 }))
+                .filter((x: any) => x.c && !x.c.fort && x.c.r > 0 && x.pop > 0);
+            allCities.sort((a: any, b: any) => b.pop - a.pop);
 
             const nAll = allCities.length;
             const worldTopPop = nAll ? allCities[0].pop : 0;
@@ -561,11 +561,11 @@
                 const qObj = o >= 0 ? Plist[o] : null;
                 const civKey = qObj && D.civType ? (D.civType[qObj.civ] || 'agrarian') : 'agrarian';
                 const isLiveCap = !!(liveCity && liveCity.capital !== undefined);
-                const isCap = isLiveCap || capCitySet.has(idx) || !!(qObj && qObj.caps && qObj.caps.some(cp => cp[1] === idx));
+                const isCap = isLiveCap || capCitySet.has(idx) || !!(qObj && qObj.caps && qObj.caps.some((cp: any) => cp[1] === idx));
                 const isEmpireCap =
                     (isLiveCap && !!(liveCountry && (liveCountry.form === 'empire' || liveCountry.imperial)))
                     || empireCapCitySet.has(idx)
-                    || !!(qObj && qObj.emp && qObj.emp.length > 0 && qObj.caps && qObj.caps.some(cp => cp[1] === idx));
+                    || !!(qObj && qObj.emp && qObj.emp.length > 0 && qObj.caps && qObj.caps.some((cp: any) => cp[1] === idx));
 
                 const matches = [];
                 for (const p of cityProtos) {
@@ -594,7 +594,7 @@
 
                     // 3. 战乱、奇险、圣城、都城、帝国都城硬门槛
                     if (cond.sackedMin && sacks < cond.sackedMin) continue;
-                    if (cond.extremeSite && !cond.extremeSite.some(t => tags.has(t))) continue;
+                    if (cond.extremeSite && !cond.extremeSite.some((t: any) => tags.has(t))) continue;
                     if (cond.holy && !isHoly) continue;
                     if (cond.capital && !isCap) continue;
                     if (cond.empire && !isEmpireCap) continue;
@@ -609,20 +609,20 @@
                 }
 
                 if (matches.length) {
-                    matches.sort((a, b) => b.sc - a.sc);
+                    matches.sort((a: any, b: any) => b.sc - a.sc);
                     cityCands.push({ c, idx, pop, rankIdx, matches, bestSc: matches[0].sc, yRef, o, qObj, tags });
                 }
             }
 
-            cityCands.sort((a, b) => b.bestSc - a.bestSc);
+            cityCands.sort((a: any, b: any) => b.bestSc - a.bestSc);
             let wcCount = 0;
             for (const cand of cityCands) {
                 if (wcCount >= targetWonderCities) break;
                 const { c, idx, matches, yRef, o, qObj, tags } = cand;
                 // 间距防扎堆（地球尺寸均匀分布于各大洲）
-                if (wonders.some(w => w.base === 'city' && km(w.x, w.y, c.x, c.y) < 1100)) continue;
+                if (wonders.some((w: any) => w.base === 'city' && km(w.x, w.y, c.x, c.y) < 1100)) continue;
                 // 同原型全球仅选 1 座，确保每座奇观城视觉风貌独一无二、绝不撞脸
-                const pickedMatch = matches.find(m => (protoPlaced.get(m.proto.id) || []).length === 0);
+                const pickedMatch = matches.find((m: any) => (protoPlaced.get(m.proto.id) || []).length === 0);
                 if (!pickedMatch) continue;
                 const proto = pickedMatch.proto;
                 const same = protoPlaced.get(proto.id) || [];
@@ -633,13 +633,13 @@
                 // 白城 / 金城分色：抽中鎏金词条或 38% 概率呈现鎏金金城，其余为汉白玉白城
                 const cityForm = proto.cityForm ? Object.assign({}, proto.cityForm) : null;
                 if (proto.id === 'city-gleam' && cityForm) {
-                    const isGold = traits.some(t => t.id === 'tr-gold') || rnd() < 0.38;
+                    const isGold = traits.some((t: any) => t.id === 'tr-gold') || rnd() < 0.38;
                     cityForm.nick = isGold ? '金城' : '白城';
                 }
                 const effProto = cityForm ? Object.assign({}, proto, { cityForm }) : proto;
                 const nm = makeWonderNames(effProto, culture, qObj, yRef, c, rnd);
                 const wid = 'w_' + hashHex(`${proto.id}:city:${idx}:${yRef}`);
-                const w = {
+                const w: any = {
                     id: wid, proto: proto.id, base: 'city', core: proto.core,
                     traits: traitLabels(traits),
                     host: { kind: 'city', ref: c.idx >= 0 ? c.idx : idx },
@@ -692,14 +692,14 @@
         // 计算每个年代（每 200 年一档）的当世大国平均疆域，作相对国力归一化基准
         const avgSizeByEra = new Map();
         for (let bucket = 0; bucket <= E + 200; bucket += 200) {
-            const aliveQ = Plist.filter(q => q && !q.rtype && q.born <= bucket && (q.died == null || q.died >= bucket) && q.peakN >= 2);
-            const avgN = aliveQ.length ? aliveQ.reduce((s, q) => s + q.peakN, 0) / aliveQ.length : 8;
+            const aliveQ = Plist.filter((q: any) => q && !q.rtype && q.born <= bucket && (q.died == null || q.died >= bucket) && q.peakN >= 2);
+            const avgN = aliveQ.length ? aliveQ.reduce((s: any, q: any) => s + q.peakN, 0) / aliveQ.length : 8;
             avgSizeByEra.set(bucket, Math.max(4, avgN));
         }
 
         // 收集候选动机时刻
         const moments = [];
-        const MOTIVE_LABEL = {
+        const MOTIVE_LABEL: any = {
             prosper: '盛世太平', hegemony: '称霸一方', imperium: '称帝建制', unify: '一统天下',
             holyWarWon: '圣战大胜', holyWarConquest: '圣战拓土', theocracy: '政教合一',
             capital: '迁都定鼎', founder: '开国之君驾崩', religion: '圣教兴盛', frontier: '边塞克敌', early: '部族盟会祭天'
@@ -733,9 +733,9 @@
                 if (o >= 0 && Plist[o]) moments.push({ y: Math.min(E - 15, fort.year + 50), q: Plist[o], motive: 'frontier', r: fort.region, fortRef: fort });
             }
         }
-        moments.sort((a, b) => a.y - b.y);
+        moments.sort((a: any, b: any) => a.y - b.y);
 
-        const monoProtos = DW.PROTOS.filter(p => p.base !== 'city' && (p.myth || 0) <= mythLvl);
+        const monoProtos = DW.PROTOS.filter((p: any) => p.base !== 'city' && (p.myth || 0) <= mythLvl);
         const maxBaseAllowed = Math.max(4, Math.ceil(targetTotal * 0.28));
 
         for (const m of moments) {
@@ -771,11 +771,11 @@
             const faithType = (relObj && relObj.type) || '';
 
             // 只考察开工当年已存在的城镇、港口与要塞。
-            const exists = c => c && !c.fort && c.founded <= y && !(c.ruined && y >= c.ruined);
+            const exists = (c: any) => c && !c.fort && c.founded <= y && !(c.ruined && y >= c.ruined);
             const capCity = exists(C.cities[capCityIdx]) ? C.cities[capCityIdx] : null;
-            const towns = C.cities.filter(c => exists(c) && c.r > 0 && ownerAt(c.r, y) === polityId);
-            const ports = towns.filter(c => ['port', 'island-port', 'lake-port'].includes(c.type));
-            const forts = (Cv.forts || []).filter(f => f && f.region > 0 && f.year <= y && ownerAt(f.region, y) === polityId);
+            const towns = C.cities.filter((c: any) => exists(c) && c.r > 0 && ownerAt(c.r, y) === polityId);
+            const ports = towns.filter((c: any) => ['port', 'island-port', 'lake-port'].includes(c.type));
+            const forts = (Cv.forts || []).filter((f: any) => f && f.region > 0 && f.year <= y && ownerAt(f.region, y) === polityId);
             const preferred = forts.indexOf(m.fortRef);
             if (preferred > 0) forts.unshift(...forts.splice(preferred, 1));
 
@@ -784,15 +784,15 @@
             for (const proto of monoProtos) {
                 if ((baseCount[proto.base] || 0) >= maxBaseAllowed) continue;
                 if (stg < proto.stage[0] || stg > proto.stage[1]) continue;
-                if (proto.ideas && proto.ideas.some(id => !hasIdea(id, capR, y))) continue;
+                if (proto.ideas && proto.ideas.some((id: any) => !hasIdea(id, capR, y))) continue;
                 const motW = (proto.motive && proto.motive[motive]) || 0.35;
                 if (motW < 0.35) continue;
 
                 // 依据母体确定落点
                 let hostKind = 'city', hostRef = -1, hx = R.cx[capR], hy = R.cy[capR], hr = capR, hostCity = capCity;
-                const fitsCity = c => (cityWonderCount.get(c.idx) || 0) < 3 && !occupiedHost.has(`c:${c.idx}:${proto.base}`) &&
+                const fitsCity = (c: any) => (cityWonderCount.get(c.idx) || 0) < 3 && !occupiedHost.has(`c:${c.idx}:${proto.base}`) &&
                     siteMatch(proto, siteTagsAt(c.x, c.y, c));
-                const fortHost = proto.base === 'fort' && forts.find(f => !occupiedHost.has(`f:${f.id}`) && siteMatch(proto, siteTagsAt(f.x, f.y, null)));
+                const fortHost = proto.base === 'fort' && forts.find((f: any) => !occupiedHost.has(`f:${f.id}`) && siteMatch(proto, siteTagsAt(f.x, f.y, null)));
                 if (fortHost) {
                     hostKind = 'fort'; hostRef = fortHost.id; hx = fortHost.x; hy = fortHost.y; hr = fortHost.region || capR; hostCity = null;
                 } else if (proto.host.includes('fort')) {
@@ -800,14 +800,14 @@
                 } else if (proto.host.includes('bridgeOrRiver')) {
                     hostCity = towns.find(fitsCity);
                     if (!hostCity) continue;
-                } else if (proto.host.some(t => ['port','portOrCoast','fortOrPort','portOrCap'].includes(t))) {
+                } else if (proto.host.some((t: any) => ['port','portOrCoast','fortOrPort','portOrCap'].includes(t))) {
                     hostCity = ports.find(fitsCity);
                     if (!hostCity && proto.host.includes('portOrCoast')) hostCity = towns.find(fitsCity);
                     if (!hostCity && proto.host.includes('portOrCap')) hostCity = capCity;
                     if (!hostCity) continue;
                 } else if (proto.host.includes('wildCliff') || proto.host.includes('wild') || proto.host.includes('wildForest') || proto.host.includes('wildSteppe') || proto.host.includes('capitalOut') || proto.host.includes('mausoleumOrCapOut')) {
                     // 优先复用自然胜景 / 遗迹帝王陵作为城外母体，否则落在首都旁城外
-                    const nearMaus = proto.base === 'tomb' && (Cv.heritage || []).find(hi => hi && hi.kind === 'mausoleum' && !hi.absorbedBy && km(hi.x, hi.y, R.cx[capR], R.cy[capR]) < 260);
+                    const nearMaus = proto.base === 'tomb' && (Cv.heritage || []).find((hi: any) => hi && hi.kind === 'mausoleum' && !hi.absorbedBy && km(hi.x, hi.y, R.cx[capR], R.cy[capR]) < 260);
                     if (nearMaus) {
                         hostKind = 'heritage'; hostRef = nearMaus.id; hx = nearMaus.x; hy = nearMaus.y; hostCity = null;
                     } else {
@@ -842,7 +842,7 @@
 
                 // 同原型最小间距检查（仿建例外）
                 const same = protoPlaced.get(proto.id) || [];
-                const nearSame = same.find(s => km(s.x, s.y, hx, hy) < 1100);
+                const nearSame = same.find((s: any) => km(s.x, s.y, hx, hy) < 1100);
                 if (nearSame && same.length >= 2) continue;
 
                 const civW = proto.civ[civKey] || 1.0;
@@ -877,21 +877,21 @@
             const nm = makeWonderNames(proto, culture, q, y, hostCity, rnd);
             const dur = Math.round(12 + rnd() * 38);
             const wid = 'w_' + hashHex(`${proto.id}:${hostKind}:${hostRef}:${y}`);
-            const scaleMul = traits.reduce((a, t) => a * (t.scaleMul || 1), 1);
+            const scaleMul = traits.reduce((a: any, t: any) => a * (t.scaleMul || 1), 1);
             const sz = {
                 w: Math.round((proto.size.w[0] + rnd() * (proto.size.w[1] - proto.size.w[0])) * scaleMul),
                 d: Math.round((proto.size.d[0] + rnd() * (proto.size.d[1] - proto.size.d[0])) * scaleMul),
                 h: Math.round((proto.size.h[0] + rnd() * (proto.size.h[1] - proto.size.h[0])) * scaleMul)
             };
-            const matTrait = traits.find(t => t.mat);
+            const matTrait = traits.find((t: any) => t.mat);
             const rulerObj = q.rulers && q.rulers.length ? dated(q.rulers, y) : null;
 
             // 奇观谱系：寻找同母体高声望先驱奇观触发「仿建 / 争胜」
-            const prior = wonders.find(o => o.base === proto.base && o.start < y - 40 && o.prestige >= 78 && (o.builder.lin !== q.lin) && km(o.x, o.y, hx, hy) < 3500 && rnd() < 0.35);
+            const prior = wonders.find((o: any) => o.base === proto.base && o.start < y - 40 && o.prestige >= 78 && (o.builder.lin !== q.lin) && km(o.x, o.y, hx, hy) < 3500 && rnd() < 0.35);
             // 拆作建材（spolia）：若附近有已毁奇观，30% 概率继承其构件
-            const ruinedNear = wonders.find(o => o.now === 'ruin' && o.start < y - 100 && km(o.x, o.y, hx, hy) < 420 && rnd() < 0.32);
+            const ruinedNear: any = wonders.find((o: any) => o.now === 'ruin' && o.start < y - 100 && km(o.x, o.y, hx, hy) < 420 && rnd() < 0.32);
 
-            const w = {
+            const w: any = {
                 id: wid, proto: proto.id, base: proto.base, core: proto.core,
                 traits: traitLabels(traits),
                 host: { kind: hostKind, ref: hostRef },
@@ -916,7 +916,7 @@
                 inspiredBy: prior ? prior.id : null,
                 companionWorks: [],
                 vague: 0,
-                prestige: Math.min(100, Math.round(64 + relPow * 12 + traits.reduce((a, t) => a + (t.prestige || 6), 0)))
+                prestige: Math.min(100, Math.round(64 + relPow * 12 + traits.reduce((a: any, t: any) => a + (t.prestige || 6), 0)))
             };
 
             const life = simulateLife(w, proto, traits, hostCity, y, y + dur, rnd);
@@ -934,7 +934,7 @@
             if (hostKind === 'heritage' && Array.isArray(Cv.heritage) && Cv.heritage[hostRef]) {
                 Cv.heritage[hostRef].absorbedBy = wid;
             } else if (proto.base === 'sanctuary' && Array.isArray(Cv.heritage)) {
-                const nearHoly = Cv.heritage.find(hi => hi && (hi.kind === 'holy' || hi.kind === 'tomb') && !hi.absorbedBy && km(hi.x, hi.y, hx, hy) < 40);
+                const nearHoly = Cv.heritage.find((hi: any) => hi && (hi.kind === 'holy' || hi.kind === 'tomb') && !hi.absorbedBy && km(hi.x, hi.y, hx, hy) < 40);
                 if (nearHoly) { nearHoly.absorbedBy = wid; w.holyRel = nearHoly.rel; }
             }
 
@@ -958,14 +958,14 @@
 
         // ==================== 阶段 C：大航海视野版「世界奇观榜」 ====================
         const wonderLists = [];
-        const contactYear = (Pol.events || []).find(e => e.kind === 'discovery' || e.kind === 'nwLane')?.year ?? Infinity;
+        const contactYear = (Pol.events || []).find((e: any) => e.kind === 'discovery' || e.kind === 'nwLane')?.year ?? Infinity;
         const checkpoints = [
             { id: 'list-classical', era: '古典时代末', y: Math.min(E, 3450) },
             { id: 'list-medieval',  era: '中世纪末',   y: Math.min(E, 4420) },
             { id: 'list-preind',    era: '前近代环球', y: Math.min(E, 4750) }
-        ].filter((cp, i, arr) => cp.y <= E && cp.y >= 1800 && (i === 0 || cp.y > arr[i - 1].y + 200));
+        ].filter((cp: any, i: any, arr: any) => cp.y <= E && cp.y >= 1800 && (i === 0 || cp.y > arr[i - 1].y + 200));
 
-        const stateAtYear = (w, y) => {
+        const stateAtYear = (w: any, y: number) => {
             if (y < w.start) return null;
             let st = 'build';
             for (const row of w.log) { if (row[0] > y) break; st = row[1] === 'fix' ? 'whole' : row[1] === 'rediscover' ? 'ruin' : row[1]; }
@@ -975,15 +975,15 @@
         for (const cp of checkpoints) {
             const globalView = cp.y >= contactYear;
             // 找出当年最强盛的旧大陆（或全球）大国作评榜视角
-            const topP = Plist.filter(q => q && !q.rtype && q.born <= cp.y && (q.died == null || q.died >= cp.y) && (globalView || !(R.newW && R.newW[q.caps?.[0]?.[2]] > 0.5)))
-                .sort((a, b) => b.peakN - a.peakN)[0];
+            const topP = Plist.filter((q: any) => q && !q.rtype && q.born <= cp.y && (q.died == null || q.died >= cp.y) && (globalView || !(R.newW && R.newW[q.caps?.[0]?.[2]] > 0.5)))
+                .sort((a: any, b: any) => b.peakN - a.peakN)[0];
             const author = topP ? polityShort(topP, cp.y) : '当世史官';
-            const pool = wonders.filter(w => {
+            const pool = wonders.filter((w: any) => {
                 const st = stateAtYear(w, cp.y);
                 if (st !== 'whole' && st !== 'hurt' && st !== 'convert') return false;
                 if (!globalView && R.newW && w.r > 0 && R.newW[w.r] > 0.5) return false; // 大航海前视野不包含新大陆！
                 return true;
-            }).sort((a, b) => (b.prestige - (b.base === 'city' ? 6 : 0)) - (a.prestige - (a.base === 'city' ? 6 : 0)));
+            }).sort((a: any, b: any) => (b.prestige - (b.base === 'city' ? 6 : 0)) - (a.prestige - (a.base === 'city' ? 6 : 0)));
             // 保证榜单多样性：每份七大奇观榜中，奇观城最多 2 席，每种非城母体最多 2 席，确保建筑与城市奇观交相辉映
             const eligible = [], baseCnt = Object.create(null);
             for (const w of pool) {
@@ -994,7 +994,7 @@
                 eligible.push(w);
             }
             if (eligible.length < 7) {
-                const used = new Set(eligible.map(x => x.id));
+                const used = new Set(eligible.map((x: any) => x.id));
                 for (const w of pool) {
                     if (eligible.length >= 7) break;
                     if (!used.has(w.id)) eligible.push(w);
@@ -1009,11 +1009,11 @@
                     title: `${author}所录${globalView ? '环球' : ''}七大奇观`,
                     author,
                     globalView,
-                    items: eligible.map(w => ({ id: w.id, name: w.name, base: w.base, stateThen: stateAtYear(w, cp.y), stateNow: w.now, x: w.x, y: w.y }))
+                    items: eligible.map((w: any) => ({ id: w.id, name: w.name, base: w.base, stateThen: stateAtYear(w, cp.y), stateNow: w.now, x: w.x, y: w.y }))
                 });
                 extraEvents.push({
                     year: cp.y, kind: 'wonderList', r: topP?.caps?.[0]?.[2] || 1, listId: cp.id,
-                    text: `${author}史官编纂《${cp.era}${globalView ? '环球' : ''}七大奇观录》，收录${eligible.slice(0, 3).map(x => x.name).join('、')}等名构`
+                    text: `${author}史官编纂《${cp.era}${globalView ? '环球' : ''}七大奇观录》，收录${eligible.slice(0, 3).map((x: any) => x.name).join('、')}等名构`
                 });
             }
         }
@@ -1021,7 +1021,7 @@
         // 统一将重要奇观事件汇总，供时间线直接消费
         for (const w of wonders) {
             for (const [i, [yr, st, cause]] of w.log.entries()) {
-                const kindMap = { build: 'wonderStart', whole: 'wonderDone', hurt: 'wonderHurt', fix: 'wonderFix', convert: 'wonderConvert', ruin: 'wonderFall', lost: 'wonderLost', rediscover: 'wonderRediscover', unfinished: 'wonderHurt' };
+                const kindMap: any = { build: 'wonderStart', whole: 'wonderDone', hurt: 'wonderHurt', fix: 'wonderFix', convert: 'wonderConvert', ruin: 'wonderFall', lost: 'wonderLost', rediscover: 'wonderRediscover', unfinished: 'wonderHurt' };
                 const k = kindMap[st];
                 if (!k) continue;
                 if (k === 'wonderStart' && w.base === 'city') continue;
@@ -1030,7 +1030,7 @@
         }
 
         if (magic) {
-            for (const w of wonders) if (w.traits.some(t => t.id === 'tr-shifting')) w.legendary = true;
+            for (const w of wonders) if (w.traits.some((t: any) => t.id === 'tr-shifting')) w.legendary = true;
             G.MagicCivil.cities(world,locateMagic,wonders);
         }
         return { wonders, wonderLists, extraEvents, seedWonder };

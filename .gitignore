@@ -40,6 +40,15 @@ site/engine/core/coast-noise.js
 site/engine/core/history/date.js
 site/engine/core/life-story.js
 site/engine/core/life-text.js
+site/engine/core/life.js
+site/engine/core/magic.js
+site/engine/core/history/dejure.js
+site/engine/core/history/dawn.js
+site/engine/core/history/works-geo.js
+site/engine/core/history/works-sim.js
+site/engine/core/military.js
+site/engine/core/history/wonders.js
+site/engine/core/history/apply.js
 site/engine/core/naming.js
 site/engine/core/noise-core.js
 site/engine/globe/globe-bundle.js

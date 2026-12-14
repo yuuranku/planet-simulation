@@ -19,26 +19,26 @@
  *      完成帝国改革，转为大一统（神圣罗马帝国式）；
  *    松散宗主（门户向草原敞开、异族一再入侵）：据有帝都的王者即为宗主，诸王国来去自由，外族入主帝都也就承继帝号（印度式）；
  *    草原汗统（牧地为主）：号令草原诸部的游牧君主即为大汗，诸部离散帝号空缺，下一位雄主再起。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     const STEP = 10;
     const DRIFT_R = [30, 60, 120];
     const DRIFT_K = { none: 50, famVac: 60, famHeld: 100, vac: 100, held: 150, coreVac: 250 };
     const FOLD_N = 3, KING_MIN = 4, STRAIT = 160, HOLE_MAX = 6, FOUND_WAIT = 50, RESTORE_F = 0.5, RENOVATIO_F = 0.6;
-    const DIRS = ['东', '西', '南', '北'], OPP = { 东: '西', 西: '东', 南: '北', 北: '南' };
-    const FORM_NAME = { unitary: '大一统', confed: '共主邦联', suzerain: '松散宗主', steppe: '草原汗统' };
-    const FORM_HOLDER = { unitary: '皇帝', confed: '共主', suzerain: '宗主', steppe: '大汗' };
-    const FORM_DESC = { unitary: '平原大河、四通八达：帝国崩解后，收复旧土的强国重登同一帝位，分久必合', confed: '山地破碎、关隘林立：诸邦各自独立，名义上共奉一位选立的共主；共主久据过半法理可推行帝国改革，归于一统',
+    const DIRS = ['东', '西', '南', '北'], OPP: Record<string, string> = { 东: '西', 西: '东', 南: '北', 北: '南' };
+    const FORM_NAME: Record<string, string> = { unitary: '大一统', confed: '共主邦联', suzerain: '松散宗主', steppe: '草原汗统' };
+    const FORM_HOLDER: Record<string, string> = { unitary: '皇帝', confed: '共主', suzerain: '宗主', steppe: '大汗' };
+    const FORM_DESC: Record<string, string> = { unitary: '平原大河、四通八达：帝国崩解后，收复旧土的强国重登同一帝位，分久必合', confed: '山地破碎、关隘林立：诸邦各自独立，名义上共奉一位选立的共主；共主久据过半法理可推行帝国改革，归于一统',
         suzerain: '门户向草原敞开、异族一再入侵：据有帝都者为宗主，诸王国松散来去，外族入主帝都也就承继帝号', steppe: '草原牧地为主：号令诸部的游牧君主即为大汗，诸部离散则帝号空缺，等下一位雄主再起' };
     const FORM_AT = 100, REFORM_YEARS = 200, REFORM_SHARE = 0.6;
-    function hsl(h, s, l) { h = ((h % 360) + 360) % 360 / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
-    function rowAt(L, y) { if (!L || !L.length)
+    function hsl(h: number,s: number,l: number): number[] { h = ((h % 360) + 360) % 360 / 360; const f = (n: number) => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
+    function rowAt(L: any,y: number) { if (!L || !L.length)
         return null; let r = L[0]; for (const x of L) {
         if (x[0] > y)
             break;
         r = x;
     } return r; }
-    function build(I) {
+    function build(I: any) {
         const nR = I.nR, P = I.polities, O = I.own, E = I.E;
         let y0 = Infinity;
         for (let i = 0; i < O.year.length; i++)
@@ -78,53 +78,53 @@
                 pasR[r] = TR.pasture[r] || 0;
                 rivR[r] = (TR.river[r] || 0) >= 3 ? 1 : 0;
             }
-            ord.sort((a, b) => raw[a] - raw[b] || a - b);
-            ord.forEach((r, i) => rugR[r] = ord.length > 1 ? i / (ord.length - 1) : 0.5);
+            ord.sort((a: any,b: any) => raw[a] - raw[b] || a - b);
+            ord.forEach((r: any,i: any) => rugR[r] = ord.length > 1 ? i / (ord.length - 1) : 0.5);
         }
         const STEPPE = 0.45;
         const cx = I.cx, cy = I.cy, FW = I.FW || 0;
         // ---------- 政权在某年的身份 ----------
-        const alive = (q, y) => y >= q.born && (q.died === null || q.died === undefined || y <= q.died);
-        const rebel = (q, y) => !!q.rtype && y >= q.rebelSince && (q.rebelUntil === null || q.rebelUntil === undefined || y < q.rebelUntil);
-        const loose = (q, y) => !!q.loose && (q.looseUntil === null || q.looseUntil === undefined || y < q.looseUntil);
-        const emperor = (q, y) => { const L = q.emp; if (!L || !alive(q, y))
+        const alive = (q: any,y: number) => y >= q.born && (q.died === null || q.died === undefined || y <= q.died);
+        const rebel = (q: any,y: number) => !!q.rtype && y >= q.rebelSince && (q.rebelUntil === null || q.rebelUntil === undefined || y < q.rebelUntil);
+        const loose = (q: any,y: number) => !!q.loose && (q.looseUntil === null || q.looseUntil === undefined || y < q.looseUntil);
+        const emperor = (q: any,y: number) => { const L = q.emp; if (!L || !alive(q, y))
             return false; for (let i = 0; i < L.length; i += 2)
             if (y >= L[i] && (L[i + 1] === null || L[i + 1] === undefined || y < L[i + 1]))
                 return true; return false; };
-        const king = (q, y) => alive(q, y) && !rebel(q, y) && !loose(q, y) && ((q.king !== undefined && q.king !== null && y >= q.king) || emperor(q, y));
-        const kingSince = q => q.king !== undefined && q.king !== null ? q.king : q.emp && q.emp.length ? q.emp[0] : Infinity;
-        function liege(q, y) { const V = q.vas; if (!V || !V.length)
+        const king = (q: any,y: number) => alive(q, y) && !rebel(q, y) && !loose(q, y) && ((q.king !== undefined && q.king !== null && y >= q.king) || emperor(q, y));
+        const kingSince = (q: any) => q.king !== undefined && q.king !== null ? q.king : q.emp && q.emp.length ? q.emp[0] : Infinity;
+        function liege(q: any,y: number) { const V = q.vas; if (!V || !V.length)
             return -1; let l = -1; for (let i = 0; i < V.length; i += 2) {
             if (V[i] > y)
                 break;
             l = V[i + 1];
         } return l; }
-        function country(p, y) { const q = P[p]; if (!rebel(q, y) || !q.rebelTargets || !q.rebelTargets.length)
+        function country(p: any,y: number) { const q = P[p]; if (!rebel(q, y) || !q.rebelTargets || !q.rebelTargets.length)
             return p; let t = q.rebelTargets[0][1]; for (const [at, to] of q.rebelTargets) {
             if (at > y)
                 break;
             t = to;
         } return t >= 0 ? t : p; }
-        function realm(p, y) { let x = p; for (let g = 0; g < 8; g++) {
+        function realm(p: any,y: number) { let x = p; for (let g = 0; g < 8; g++) {
             const l = liege(P[x], y);
             if (l < 0 || l === x)
                 break;
             x = l;
         } return x; }
-        const titleWords = (q, y) => { const r = rowAt(q.titlesLog, y); return (r && r[1]) || {}; };
-        const shortAt = (q, y) => { const r = rowAt(q.names, y); return r ? [r[1], r[2] || r[1]] : [q.short || '', q.bare || q.short || '']; };
-        const capAt = (q, y) => { const r = rowAt(q.caps, y); return r ? r[2] : -1; };
+        const titleWords = (q: any,y: number) => { const r = rowAt(q.titlesLog, y); return (r && r[1]) || {}; };
+        const shortAt = (q: any,y: number) => { const r = rowAt(q.names, y); return r ? [r[1], r[2] || r[1]] : [q.short || '', q.bare || q.short || '']; };
+        const capAt = (q: any,y: number) => { const r = rowAt(q.caps, y); return r ? r[2] : -1; };
         // ---------- 状态 ----------
-        const T = [];
+        const T: any[] = [];
         const dk = new Int32Array(nR + 1).fill(-1);
         const cr = new Float64Array(nR + 1), cT = new Int32Array(nR + 1).fill(-1);
         const own = new Int32Array(nR + 1).fill(-1), ptr = new Int32Array(nR + 1), top = new Int32Array(nR + 1).fill(-1);
         for (let r = 1; r <= nR; r++)
             ptr[r] = O.off[r];
-        const events = [];
-        const ev = (y, kind, o) => events.push(Object.assign({ y, kind }, o));
+        const events: any[] = [];
+        const ev = (y: number,kind: string,o: any) => events.push(Object.assign({ y, kind }, o));
         const held = new Map();
-        const hold = (t, p, y) => { const X = T[t]; if (X.holder === p)
+        const hold = (t: number,p: any,y: number) => { const X = T[t]; if (X.holder === p)
             return; if (X.holder >= 0) {
             const s = held.get(X.holder);
             if (s)
@@ -137,7 +137,7 @@
         }
         else
             X.vacant = y; };
-        function newTitle(rank, p, y, cap, nm) {
+        function newTitle(rank: string,p: any,y: number,cap: any,nm?: any) {
             const q = P[p], W = titleWords(q, y), [s0, b0] = shortAt(q, y), nomadNow = q.nomad && !(q.settled !== undefined && q.settled !== null && y >= q.settled);
             const suffix = nm ? nm.suffix : rank === 'e' ? ((nomadNow && W.nomadEmpire) || W.empire || '帝国') : (W.kingdom || '王国');
             const s = nm ? nm.short : s0, b = nm ? nm.bare : b0;
@@ -146,17 +146,17 @@
             hold(t, p, y);
             return t;
         }
-        const setEmp = (k, e, y) => { const X = T[k]; if (X.emp === e)
+        const setEmp = (k: number,e: any,y: number) => { const X = T[k]; if (X.emp === e)
             return; X.emp = e; X.empLog.push([y, e]); };
-        const setParent = (e, p, y) => { const X = T[e]; if (X.parent === p)
+        const setParent = (e: number,p: any,y: number) => { const X = T[e]; if (X.parent === p)
             return; X.parent = p; X.parentLog.push([y, p]); };
-        const rootOf = e => { let x = e; for (let g = 0; g < 12 && x >= 0 && T[x].parent >= 0; g++)
+        const rootOf = (e: number) => { let x = e; for (let g = 0; g < 12 && x >= 0 && T[x].parent >= 0; g++)
             x = T[x].parent; return x; };
-        const famHas = (f, e) => { for (let x = e, g = 0; x >= 0 && g < 12; x = T[x].parent, g++)
+        const famHas = (f: number,e: number) => { for (let x = e, g = 0; x >= 0 && g < 12; x = T[x].parent, g++)
             if (x === f)
                 return true; return false; };
-        const famOf = k => { const e = T[k].emp; return e >= 0 ? rootOf(e) : -1; };
-        function destroy(t, y, why) {
+        const famOf = (k: number) => { const e = T[k].emp; return e >= 0 ? rootOf(e) : -1; };
+        function destroy(t: number,y: number,why: string) {
             const X = T[t];
             if (X.destroyed !== null)
                 return;
@@ -181,7 +181,7 @@
         // ---------- 区块集合的工具：连通块、外缘 ----------
         const mark = new Int32Array(nR + 1);
         let stamp = 0;
-        function grow(seed, inSet) { stamp++; const out = [seed]; mark[seed] = stamp; for (let i = 0; i < out.length; i++) {
+        function grow(seed: number,inSet: any) { stamp++; const out = [seed]; mark[seed] = stamp; for (let i = 0; i < out.length; i++) {
             const r = out[i];
             for (let j = aOff[r]; j < aOff[r + 1]; j++) {
                 const b = aNb[j];
@@ -191,10 +191,10 @@
                 }
             }
         } return out; }
-        function stampSet(S) { stamp++; for (const r of S)
+        function stampSet(S: any) { stamp++; for (const r of S)
             mark[r] = stamp; }
         // 被唯一一个王国包围（不临海、不接无法理之地）→ 返回那个王国，否则 -1；调用前须用 grow / stampSet 标好 S
-        function enclaveOf(S) { let K2 = -2; for (const r of S) {
+        function enclaveOf(S: any) { let K2 = -2; for (const r of S) {
             if (coast[r])
                 return -1;
             for (let j = aOff[r]; j < aOff[r + 1]; j++) {
@@ -225,7 +225,7 @@
             }
         } return m; }
         // 分治出来的帝国按方位得名；这个方位名已被同一法统下的另一半占用时，用立国者自己的国号
-        const dirName = (H, d0) => {
+        const dirName = (H: any,d0: any) => {
             if (DIRS.includes((H.short || '')[0]) || (H.alias.length && H.alias[H.alias.length - 1][1]))
                 return null; // 已是“东×”“西×”的半边再分：不叠方位，用立国者自己的国号
             const nm = d0 + H.short + H.suffix;
@@ -235,7 +235,7 @@
             return { short: d0 + H.short, bare: d0 + H.bare, suffix: H.suffix };
         };
         // 法统形态：按帝国直属法理的地形判定
-        function judgeForm(e, y) {
+        function judgeForm(e: any,y: number) {
             const X = T[e];
             if (!TR)
                 return 'unitary';
@@ -281,11 +281,11 @@
                 return 'suzerain';
             return 'unitary';
         }
-        function setForm(e, f, y, why) { const X = T[e]; if (X.form === f)
+        function setForm(e: any,f: string,y: number,why?: string) { const X = T[e]; if (X.form === f)
             return; const from = X.form; X.form = f; X.formLog.push([y, f]); if (from && why)
             ev(y, 'form', { t: e, form: f, from, why }); }
         // 天下复归一统：大一统帝国光复后，法统之下空缺或同属一人的分治帝国并回本统，方位别称取消
-        function reunify(e, p, y) {
+        function reunify(e: any,p: any,y: number) {
             const X = T[e];
             let n = 0;
             for (const C of T) {
@@ -305,7 +305,7 @@
                 ev(y, 'reunify', { t: e, p, n });
         }
         // 谁有资格持有某个帝国头衔
-        function eligE(X, p, y) {
+        function eligE(X: any,p: any,y: number) {
             const q = P[p];
             if (!alive(q, y))
                 return false;
@@ -321,18 +321,18 @@
                 return !!q.nomad && (king(q, y) || loose(q, y));
             return false;
         }
-        const dirOf = (from, to) => { if (!cx || from <= 0 || to <= 0)
+        const dirOf = (from: any,to: any) => { if (!cx || from <= 0 || to <= 0)
             return ''; let dx = cx[to] - cx[from]; if (FW) {
             if (dx > FW / 2)
                 dx -= FW;
             if (dx < -FW / 2)
                 dx += FW;
         } const dy = cy[to] - cy[from]; return Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? '东' : '西') : (dy >= 0 ? '南' : '北'); };
-        const logR = Array.from({ length: nR + 1 }, () => []), last = new Int32Array(nR + 1).fill(-2);
+        const logR: any[] = Array.from({ length: nR + 1 }, () => []), last = new Int32Array(nR + 1).fill(-2);
         const kc = [], kT = [], pc = new Map();
-        const adj = [];
+        const adj: any[] = [];
         let stepN = 0;
-        const link = (a, b) => { if (a < 0 || b < 0 || a === b)
+        const link = (a: any,b: any) => { if (a < 0 || b < 0 || a === b)
             return; (adj[a] || (adj[a] = new Set())).add(b); (adj[b] || (adj[b] = new Set())).add(a); };
         const years = [];
         for (let y = y0; y < E; y += STEP)
@@ -343,11 +343,11 @@
             if (dk[r] >= 0)
                 sz[dk[r]]++; for (const X of T)
             X.size = X.rank === 'k' ? sz[X.id] : 0; };
-        const kingsHeld = p => { const s = held.get(p); if (!s)
+        const kingsHeld = (p: any) => { const s = held.get(p); if (!s)
             return []; const o = []; for (const t of s)
             if (T[t].rank === 'k')
                 o.push(t); return o; };
-        const empsHeld = p => { const s = held.get(p); if (!s)
+        const empsHeld = (p: any) => { const s = held.get(p); if (!s)
             return []; const o = []; for (const t of s)
             if (T[t].rank === 'e')
                 o.push(t); return o; };
@@ -356,7 +356,7 @@
             prevY = y;
             // 1. 本年各区块的主人与所属君主
             const topCache = new Map();
-            const topOf = o => { let v = topCache.get(o); if (v === undefined) {
+            const topOf = (o: any) => { let v = topCache.get(o); if (v === undefined) {
                 v = realm(country(o, y), y);
                 topCache.set(o, v);
             } return v; };
@@ -409,7 +409,7 @@
                 a.push([p, n]);
             }
             for (const a of byTitle.values())
-                a.sort((u, v) => v[1] - u[1] || u[0] - v[0]);
+                a.sort((u: any,v: any) => v[1] - u[1] || u[0] - v[0]);
             for (const X of T)
                 if (X.rank === 'k' && X.destroyed === null && sz[X.id] === 0 && y > X.created)
                     destroy(X.id, y, 'washed');
@@ -462,7 +462,7 @@
                     ev(y, 'claim', { t: best, p, restore: true });
                     continue;
                 }
-                const mineR = r => own[r] >= 0 && country(own[r], y) === p;
+                const mineR = (r: any) => own[r] >= 0 && country(own[r], y) === p;
                 let cap = capAt(q, y);
                 if (!(cap > 0 && mineR(cap))) {
                     cap = -1;
@@ -474,7 +474,7 @@
                 }
                 if (cap < 0)
                     continue;
-                const free = r => mineR(r) && (dk[r] < 0 || (T[dk[r]].holder < 0 && dk[r] !== best));
+                const free = (r: any) => mineR(r) && (dk[r] < 0 || (T[dk[r]].holder < 0 && dk[r] !== best));
                 let S = grow(cap, free), K2 = enclaveOf(S);
                 if (S.length < KING_MIN) { // 无主之地不够：称王够久、本土连成一片够大，才从他人法理中划出
                     if (y - kingSince(q) < FOUND_WAIT)
@@ -567,7 +567,7 @@
                 }
                 if (restore >= 0) {
                     hold(restore, p, y);
-                    ev(y, 'claim', { t: restore, p, restore: true, renovatio: T[restore].parent < 0 && T.some(C => C.rank === 'e' && C.destroyed === null && C.parent === restore) });
+                    ev(y, 'claim', { t: restore, p, restore: true, renovatio: T[restore].parent < 0 && T.some((C: any) => C.rank === 'e' && C.destroyed === null && C.parent === restore) });
                     if (T[restore].form === 'unitary')
                         reunify(restore, p, y);
                     continue;
@@ -620,7 +620,7 @@
                 for (let r = 1; r <= nR; r++)
                     if (dk[r] >= 0 && top[r] === p)
                         kn.set(dk[r], (kn.get(dk[r]) || 0) + 1);
-                const isCand = K => {
+                const isCand = (K: any) => {
                     if (K.rank !== 'k' || K.destroyed !== null)
                         return false;
                     const inRealm = K.holder >= 0 && realm(K.holder, y) === p, most = (kn.get(K.id) || 0) >= 0.5 * Math.max(1, sz[K.id]);
@@ -684,7 +684,7 @@
                 const size = dirSize.get(X.id) || 0;
                 if (!size)
                     continue;
-                const sh = p => (dirShare.get(X.id * 65536 + p) || 0) / size;
+                const sh = (p: any) => (dirShare.get(X.id * 65536 + p) || 0) / size;
                 let best = -1, bs = 0;
                 for (const [p] of nTop) {
                     if (!eligE(X, p, y))
@@ -747,7 +747,7 @@
                 for (const X of T) {
                     if (X.rank !== 'e' || X.destroyed !== null || X.holder >= 0 || X.parent >= 0)
                         continue;
-                    if (!mineE.every(e => famHas(X.id, e)))
+                    if (!mineE.every((e: any) => famHas(X.id, e)))
                         continue;
                     const n = famShare.get(X.id * 65536 + p) || 0;
                     if (n < (X.form === 'unitary' ? 0.45 : RENOVATIO_F) * (famSize.get(X.id) || 1))
@@ -827,7 +827,7 @@
                     kOwn.set(k, m = new Map());
                 m.set(top[r], (m.get(top[r]) || 0) + 1);
             }
-            const primaryEmp = p => { const L = empsHeld(p); if (!L.length)
+            const primaryEmp = (p: any) => { const L = empsHeld(p); if (!L.length)
                 return -1; let b = L[0]; for (const e of L)
                 if (famHas(e, b))
                     b = e; return b; }; // 同时持有上下两层时以上层为准
@@ -978,7 +978,7 @@
                 for (const X of T) {
                     if (X.rank !== 'e' || X.destroyed !== null || X.holder >= 0 || y - X.vacant < 300 || (esz.get(X.id) || 0) >= 12)
                         continue;
-                    if (T.some(C => C.rank === 'e' && C.destroyed === null && C.parent === X.id))
+                    if (T.some((C: any) => C.rank === 'e' && C.destroyed === null && C.parent === X.id))
                         continue;
                     const vote = new Map();
                     for (const K of T) {
@@ -1023,7 +1023,7 @@
                     destroy(X.id, y, 'washed');
                     continue;
                 }
-                const twin = X.holder >= 0 && kingsHeld(X.holder).some(k => k !== X.id);
+                const twin = X.holder >= 0 && kingsHeld(X.holder).some((k: any) => k !== X.id);
                 if (!(X.holder < 0 ? y - X.vacant >= 40 : twin))
                     continue;
                 const moves = [];
@@ -1042,7 +1042,7 @@
                         }
                     moves.push([r, b]);
                 }
-                if (moves.some(m => m[1] < 0))
+                if (moves.some((m: any) => m[1] < 0))
                     continue;
                 for (const [r, b] of moves) {
                     dk[r] = b;
@@ -1068,11 +1068,11 @@
                 for (const [k, regs] of regsOf) {
                     if (regs.length < 2)
                         continue;
-                    const comps = [];
+                    const comps: any[] = [];
                     for (const r of regs) {
                         if (done[r] === k + 1)
                             continue;
-                        const C = grow(r, b => dk[b] === k);
+                        const C = grow(r, (b: any) => dk[b] === k);
                         for (const x of C)
                             done[x] = k + 1;
                         comps.push(C);
@@ -1080,13 +1080,13 @@
                     if (comps.length < 2)
                         continue;
                     const cap = T[k].cap;
-                    let main = comps.findIndex(C => C.includes(cap));
+                    let main = comps.findIndex((C: any) => C.includes(cap));
                     if (main < 0) {
                         main = 0;
-                        comps.forEach((C, i) => { if (C.length > comps[main].length)
+                        comps.forEach((C: any,i: any) => { if (C.length > comps[main].length)
                             main = i; });
                     }
-                    comps.forEach((C, i) => {
+                    comps.forEach((C: any,i: any) => {
                         if (i === main)
                             return;
                         const vote = new Map();
@@ -1117,7 +1117,7 @@
                 for (let r = 1; r <= nR; r++) {
                     if (dk[r] >= 0 || done[r])
                         continue;
-                    const C = grow(r, b => dk[b] < 0);
+                    const C = grow(r, (b: any) => dk[b] < 0);
                     for (const x of C)
                         done[x] = 1;
                     if (C.length > HOLE_MAX)
@@ -1242,7 +1242,7 @@
                 for (const X of T) {
                     if (X.rank !== 'e' || X.destroyed !== null)
                         continue;
-                    if (!T.some(K => K.destroyed === null && ((K.rank === 'k' && K.emp === X.id && sz[K.id]) || (K.rank === 'e' && K.parent === X.id))))
+                    if (!T.some((K: any) => K.destroyed === null && ((K.rank === 'k' && K.emp === X.id && sz[K.id]) || (K.rank === 'e' && K.parent === X.id))))
                         destroy(X.id, y, 'empty');
                 }
             // 11. 记下各区块的直属最高头衔
@@ -1270,7 +1270,7 @@
         }
         // 配色：历代相邻过的头衔不同色；承继帝国取上层法统的色相、换明度
         const HUES = [4, 28, 48, 92, 140, 168, 190, 212, 236, 262, 292, 326];
-        const used = new Int16Array(T.length).fill(-1), ord = T.map(X => X.id).sort((a, b) => ((adj[b] && adj[b].size) || 0) - ((adj[a] && adj[a].size) || 0) || a - b);
+        const used = new Int16Array(T.length).fill(-1), ord = T.map((X: any) => X.id).sort((a: any,b: any) => ((adj[b] && adj[b].size) || 0) - ((adj[a] && adj[a].size) || 0) || a - b);
         for (const t of ord) {
             const taken = new Set();
             for (const o of adj[t] || [])
@@ -1305,11 +1305,11 @@
         const now = new Int32Array(nR + 1).fill(-1);
         for (let r = 1; r <= nR; r++)
             now[r] = last[r] >= 0 ? last[r] : -1;
-        const titles = T.map(X => ({ id: X.id, rank: X.rank, name: X.name, short: X.short, bare: X.bare, suffix: X.suffix, color: X.color, founder: X.founder, created: X.created, destroyed: X.destroyed, cap: X.cap, holders: X.holders, empLog: X.empLog, parentLog: X.parentLog, alias: X.alias, core: X.core, form: X.form, formLog: X.formLog, terrain: X.terrain }));
-        return { v: 2, step: STEP, start: y0, end: E, titles, log: { off: o, year: yy, val: vv }, now, kNow: Int32Array.from(dk), events: events.filter(e => !e.quiet && ((e.kind !== 'drift' && e.kind !== 'detach') || e.n >= 2)) };
+        const titles = T.map((X: any) => ({ id: X.id, rank: X.rank, name: X.name, short: X.short, bare: X.bare, suffix: X.suffix, color: X.color, founder: X.founder, created: X.created, destroyed: X.destroyed, cap: X.cap, holders: X.holders, empLog: X.empLog, parentLog: X.parentLog, alias: X.alias, core: X.core, form: X.form, formLog: X.formLog, terrain: X.terrain }));
+        return { v: 2, step: STEP, start: y0, end: E, titles, log: { off: o, year: yy, val: vv }, now, kNow: Int32Array.from(dk), events: events.filter((e: any) => !e.quiet && ((e.kind !== 'drift' && e.kind !== 'detach') || e.n >= 2)) };
     }
     // ---------- 查表工具（时间线与现在地图共用） ----------
-    function topAt(D, r, y) { const L = D.log; let lo = L.off[r], hi = L.off[r + 1] - 1, v = -1; while (lo <= hi) {
+    function topAt(D: any,r: number,y: number) { const L = D.log; let lo = L.off[r], hi = L.off[r + 1] - 1, v = -1; while (lo <= hi) {
         const m = (lo + hi) >> 1;
         if (L.year[m] <= y) {
             v = L.val[m];
@@ -1318,7 +1318,7 @@
         else
             hi = m - 1;
     } return v; }
-    function sinceAt(D, r, y) { const L = D.log; let lo = L.off[r], hi = L.off[r + 1] - 1, s = null; while (lo <= hi) {
+    function sinceAt(D: any,r: number,y: number) { const L = D.log; let lo = L.off[r], hi = L.off[r + 1] - 1, s = null; while (lo <= hi) {
         const m = (lo + hi) >> 1;
         if (L.year[m] <= y) {
             s = L.year[m];
@@ -1327,41 +1327,41 @@
         else
             hi = m - 1;
     } return s; }
-    function holderAt(X, y) { let h = -1; for (const x of X.holders) {
+    function holderAt(X: any,y: number) { let h = -1; for (const x of X.holders) {
         if (x[0] > y)
             break;
         h = x[1];
     } return h; }
-    function empAt(X, y) { let e = -1; for (const x of X.empLog || []) {
+    function empAt(X: any,y: number) { let e = -1; for (const x of X.empLog || []) {
         if (x[0] > y)
             break;
         e = x[1];
     } return e; }
-    function parentAt(X, y) { let p = -1; for (const x of X.parentLog || []) {
+    function parentAt(X: any,y: number) { let p = -1; for (const x of X.parentLog || []) {
         if (x[0] > y)
             break;
         p = x[1];
     } return p; }
-    function rootAt(D, t, y) { let x = t; if (x < 0 || D.titles[x].rank !== 'e')
+    function rootAt(D: any,t: number,y: number) { let x = t; if (x < 0 || D.titles[x].rank !== 'e')
         return x; for (let g = 0; g < 12; g++) {
         const p = parentAt(D.titles[x], y);
         if (p < 0)
             break;
         x = p;
     } return x; }
-    function chainAt(D, t, y) { const out = []; let x = t; for (let g = 0; g < 12 && x >= 0; g++) {
+    function chainAt(D: any,t: number,y: number) { const out = []; let x = t; for (let g = 0; g < 12 && x >= 0; g++) {
         out.push(x);
         if (D.titles[x].rank !== 'e')
             break;
         x = parentAt(D.titles[x], y);
     } return out; } // 自身 → 上层法统
     // 头衔在某年的称呼：分治后旧帝国的余部称“西×帝国”等；root 为真时（按法统看）用本名
-    function nameAt(X, y, root, bare) { if (!root && X.alias && X.alias.length) {
+    function nameAt(X: any,y: number,root: boolean,bare?: boolean) { if (!root && X.alias && X.alias.length) {
         const a = rowAt(X.alias, y);
         if (a && a[0] <= y && a[1])
             return bare ? a[2] || a[1] : a[1];
     } return bare && X.bare ? X.bare + X.suffix : X.name; }
-    function formAt(X, y) { let f = X.form || null; if (X.formLog && X.formLog.length) {
+    function formAt(X: any,y: number) { let f = X.form || null; if (X.formLog && X.formLog.length) {
         f = X.formLog[0][1];
         for (const x of X.formLog) {
             if (x[0] > y)
@@ -1369,26 +1369,26 @@
             f = x[1];
         }
     } return f; }
-    function hasChildAt(D, t, y) { for (const C of D.titles)
+    function hasChildAt(D: any,t: number,y: number) { for (const C of D.titles)
         if (C.rank === 'e' && C.created <= y && (C.destroyed === null || C.destroyed > y) && parentAt(C, y) === t)
             return true; return false; }
     // ---------- 现在的地图：终年的法理写到格网上；直属头衔与最上层法统各一张 ----------
     const PAPER = [246, 241, 230];
-    function present(world, Hc) {
+    function present(world: any,Hc: any) {
         const Cv = world.Cv, Dj = Hc.dejure, R = Hc.R, end = Hc.Pol.end, P = Hc.Pol.polities;
         if (!Dj)
             return;
-        const nR = R.nR, idx = new Map(), list = [], Y = Dj.end, T = Dj.titles;
+        const nR = R.nR, idx = new Map(), list: any[] = [], Y = Dj.end, T = Dj.titles;
         const rootNow = new Int32Array(nR + 1).fill(-1);
         for (let r = 1; r <= nR; r++)
             rootNow[r] = Dj.now[r] >= 0 ? rootAt(Dj, Dj.now[r], Y) : -1;
-        const countryOf = p => p >= 0 && end.countryOfP ? end.countryOfP[p] : -1;
+        const countryOf = (p: any) => p >= 0 && end.countryOfP ? end.countryOfP[p] : -1;
         const regionCountry = new Int32Array(nR + 1).fill(-1);
         for (let r = 1; r <= nR; r++)
             regionCountry[r] = countryOf(end.owner ? end.owner[r] : -1);
-        const area = r => (R.area && R.area[r]) || 1;
+        const area = (r: number) => (R.area && R.area[r]) || 1;
         // 某组区块里的现存国家：[国家, 面积占比]（附庸单列，注明宗主）
-        const membersOf = regs => {
+        const membersOf = (regs: any) => {
             const m = new Map();
             let tot = 0, none = 0;
             for (const r of regs) {
@@ -1400,7 +1400,7 @@
                 else
                     m.set(k, (m.get(k) || 0) + a);
             }
-            return { list: [...m].sort((a, b) => b[1] - a[1]).map(([k, a]) => [k, Math.round(a / tot * 1000) / 1000]), none: Math.round(none / Math.max(1e-9, tot) * 1000) / 1000 };
+            return { list: [...m].sort((a: any,b: any) => b[1] - a[1]).map(([k, a]: any) => [k, Math.round(a / tot * 1000) / 1000]), none: Math.round(none / Math.max(1e-9, tot) * 1000) / 1000 };
         };
         const regsOfTitle = new Map(), regsOfRoot = new Map(), regsOfK = new Map();
         for (let r = 1; r <= nR; r++) {
@@ -1418,8 +1418,8 @@
                 for (const r of own0)
                     a.push(r);
         }
-        const holderName = t => { const h = holderAt(T[t], Y), k = countryOf(h); return { k, name: k >= 0 && Cv.countries[k] ? Cv.countries[k].name : null, vacant: h < 0 }; };
-        const add = (t, level) => {
+        const holderName = (t: number) => { const h = holderAt(T[t], Y), k = countryOf(h); return { k, name: k >= 0 && Cv.countries[k] ? Cv.countries[k].name : null, vacant: h < 0 }; };
+        const add = (t: number,level: any) => {
             if (idx.has(t)) {
                 if (level === 'root')
                     list[idx.get(t)].isRoot = true;
@@ -1429,17 +1429,17 @@
             }
             idx.set(t, list.length);
             const X = T[t], H = holderName(t), c = X.color || [200, 190, 170];
-            const rgb = H.vacant ? c.map((v, j) => Math.round(v + (PAPER[j] - v) * 0.5)) : c.slice(0, 3);
+            const rgb = H.vacant ? c.map((v: any,j: any) => Math.round(v + (PAPER[j] - v) * 0.5)) : c.slice(0, 3);
             const regs = regsOfTitle.get(t) || [], regsAll = regsOfRoot.get(t) || null;
             const fn = P[X.founder], fName = fn ? ((rowAt(fn.names, X.created) || [0, X.short])[1] || X.short) : X.short;
-            const chain = chainAt(Dj, t, Y).slice(1).map(e => nameAt(T[e], Y, false));
+            const chain = chainAt(Dj, t, Y).slice(1).map((e: any) => nameAt(T[e], Y, false));
             const M = membersOf(regs), MA = regsAll ? membersOf(regsAll) : null;
-            const kingdoms = X.rank === 'e' ? T.filter(K => K.rank === 'k' && regsOfK.has(K.id) && chainAt(Dj, empAt(K, Y), Y).includes(t)).map(K => { const KH = holderName(K.id), KM = membersOf(regsOfK.get(K.id)); return { id: K.id, name: K.name, bare: K.bare, suffix: K.suffix, regions: regsOfK.get(K.id).length, holderName: KH.name, holder: KH.k, vacant: KH.vacant, sub: empAt(K, Y) !== t ? nameAt(T[empAt(K, Y)], Y, false) : null, members: KM.list.slice(0, 8) }; }).sort((a, b) => b.regions - a.regions) : [];
-            const heirs = X.rank === 'e' ? T.filter(C => C.rank === 'e' && C.destroyed === null && parentAt(C, Y) === t).map(C => nameAt(C, Y, false)) : [];
+            const kingdoms = X.rank === 'e' ? T.filter((K: any) => K.rank === 'k' && regsOfK.has(K.id) && chainAt(Dj, empAt(K, Y), Y).includes(t)).map((K: any) => { const KH = holderName(K.id), KM = membersOf(regsOfK.get(K.id)); return { id: K.id, name: K.name, bare: K.bare, suffix: K.suffix, regions: regsOfK.get(K.id).length, holderName: KH.name, holder: KH.k, vacant: KH.vacant, sub: empAt(K, Y) !== t ? nameAt(T[empAt(K, Y)], Y, false) : null, members: KM.list.slice(0, 8) }; }).sort((a: any,b: any) => b.regions - a.regions) : [];
+            const heirs = X.rank === 'e' ? T.filter((C: any) => C.rank === 'e' && C.destroyed === null && parentAt(C, Y) === t).map((C: any) => nameAt(C, Y, false)) : [];
             const capR = X.cap > 0 ? X.cap : regs[0] || (regsAll && regsAll[0]) || 0;
             list.push({ id: t, name: nameAt(X, Y, false), rootName: X.name, x: capR && R.cx ? R.cx[capR] : null, y: capR && R.cy ? R.cy[capR] : null, short: X.short, bare: X.bare, suffix: X.suffix, aliasBare: nameAt(X, Y, false, true), rank: X.rank, created: X.created, holder: H.k, holderName: H.name, vacant: H.vacant, rgb,
-                regions: regs.length, regionsAll: regsAll ? regsAll.length : regs.length, membersAll: MA ? MA.list.slice(0, 20) : null, memberAllN: MA ? MA.list.length : 0, unruledAll: MA ? MA.none : null, kingdoms: kingdoms.map(K => K.name), kingdomsInfo: kingdoms, members: M.list.slice(0, 16), memberN: M.list.length, unruled: M.none, founder: fName, chain, heirs,
-                form: X.rank === 'e' ? formAt(X, Y) : null, formName: X.rank === 'e' ? FORM_NAME[formAt(X, Y)] || '' : '', formDesc: X.rank === 'e' ? FORM_DESC[formAt(X, Y)] || '' : '', holderTitle: X.rank === 'e' ? FORM_HOLDER[formAt(X, Y)] || '皇帝' : '国王', terrain: X.terrain, reformed: X.rank === 'e' && (X.formLog || []).some(x => x[1] === 'unitary') && (X.formLog || []).length > 1 && (X.formLog[0][1] === 'confed'),
+                regions: regs.length, regionsAll: regsAll ? regsAll.length : regs.length, membersAll: MA ? MA.list.slice(0, 20) : null, memberAllN: MA ? MA.list.length : 0, unruledAll: MA ? MA.none : null, kingdoms: kingdoms.map((K: any) => K.name), kingdomsInfo: kingdoms, members: M.list.slice(0, 16), memberN: M.list.length, unruled: M.none, founder: fName, chain, heirs,
+                form: X.rank === 'e' ? formAt(X, Y) : null, formName: X.rank === 'e' ? FORM_NAME[formAt(X, Y)] || '' : '', formDesc: X.rank === 'e' ? FORM_DESC[formAt(X, Y)] || '' : '', holderTitle: X.rank === 'e' ? FORM_HOLDER[formAt(X, Y)] || '皇帝' : '国王', terrain: X.terrain, reformed: X.rank === 'e' && (X.formLog || []).some((x: any) => x[1] === 'unitary') && (X.formLog || []).length > 1 && (X.formLog[0][1] === 'confed'),
                 isTop: level !== 'root', isRoot: level === 'root' || chain.length === 0,
                 vacantSince: H.vacant ? (X.holders.length ? X.holders[X.holders.length - 1][0] : X.created) : null });
         };

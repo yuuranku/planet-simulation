@@ -308,6 +308,21 @@ export interface ItczExports {
   itcz_run(base: number): void;
 }
 
+/** evap_buffer 槽位：降水蒸发预备段（evap.rs），exp/hypot 直算、容差验收；cl 由 JS 预算。 */
+export const EvapBuffer = {
+  Evap: 0, RateB: 1, Background: 2, M: 3, // Float32Array（输出）
+  T: 4, U: 5, V: 6, Pp: 7, Anomaly: 8, IsLand: 9, LakeCover: 10, DistOcean: 11, EC: 12, // 输入
+  Lat: 13, ItczArr: 14, ItczMix: 15, ItczWidth: 16, // Float32Array（逐行/逐列）
+  Cl: 17, // Float64Array（JS 预算，含 simplex）
+} as const;
+
+export interface EvapExports {
+  memory: WebAssembly.Memory;
+  evap_prepare(w: number, h: number): number;
+  evap_buffer(slot: number): number;
+  evap_run(hE: number, fE: number, itczBase: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -365,4 +380,5 @@ export interface KernelProvider {
   press: PressExports;
   wind: WindExports;
   itcz: ItczExports;
+  evap: EvapExports;
 }

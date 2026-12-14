@@ -1027,6 +1027,81 @@ for (let y = 0; y < cH; y++) {
             return true;
         } catch (e) { return false; }
     }
+    // 降水蒸发预备段（simulate 季节循环内拆出）：evap/background/rateB/M 逐格计算，cl 的 simplex 调用留 JS。
+    function precipEvapJs(M, evap, rateB, background, T, u, v, Pp, anomaly, isLand, lakeCover, distOcean, eC, lat, itczArr, itczBase, itczMix, itczWidth, itczN, phase, hE, fE, cW, cH) {
+for (let y = 0; y < cH; y++) {
+            for (let x = 0; x < cW; x++) {
+                const i = y * cW + x, ph = lat[y] - (itczBase + itczArr[x] * itczMix[y]);
+                if (!isLand[i]) {
+                  // 暖流维持海气湿差，冷流抑制蒸发；风速决定水汽交换的强弱。
+                  const exchange = 0.89 + 0.025 * Math.min(12, Math.hypot(u[i], v[i]));
+                  evap[i] = Math.max(0.1, Math.min(1.35, (T[i] + 7) / 34)) * (1 + 0.045 * anomaly[i]) * exchange;
+                }
+                if (isLand[i] && lakeCover[i]) evap[i] = lakeCover[i] * Math.max(0, Math.min(0.045, (T[i] + 3) * 0.0015));
+                // 辐合带降水强度沿经度起伏（云团、对流簇），雨带不再是一条均匀的直带
+                const cl = 1 + 0.38 * itczN(x / cW * 11 + phase * 5.3, y / cH * 5) + 0.15 * itczN(x / cW * 31, y / cH * 13 + 9);
+                const convergence = Math.exp(-Math.pow(ph / itczWidth[x], 2));
+                const storm = Math.exp(-Math.pow((Math.abs(ph) - (hE + fE) * 0.5) / 14, 2));
+                // 单一季节风场无法解析逐日天气；保留锋面和热带对流的水汽交换。
+                // 距海、地形和冷空气可容纳的水汽共同限制内陆背景雨雪。
+                let reach = 1;
+                if (isLand[i])
+                  reach = distOcean[i] >= 1e9 ? 0 : 0.28 + 0.72 / (1 + distOcean[i] / 1000 + Math.max(0, eC[i]) / 3000);
+                const capacity = Math.min(1.45, Math.max(0.18, (T[i] + 25) / 42));
+                const polarSnow = 24 * smoothstep(fE + 5, 80, Math.abs(lat[y]));
+                background[i] = ((24 + 160 * convergence * cl + 84 * storm) * capacity + polarSnow) * reach;
+                let r = 0.02 + 0.13 * cl * convergence + 0.0045 * Math.max(0, 1011 - Pp[i]);
+                r *= Math.max(0.22, Math.min(1, 1 - Math.max(0, Pp[i] - 1014) * 0.06));
+                if (isLand[i] && T[i] > 12)
+                    r += 0.03 * Math.min(1, (T[i] - 12) / 14); // 夏季对流
+                r *= 1 - 0.4 * smoothstep(-6, -14, T[i]);
+                rateB[i] = r;
+                M[i] = evap[i];
+            }
+        }
+    }
+    let evapKernel = null;
+    function bindPrecipEvap(instance) {
+        evapKernel = instance.exports;
+    }
+    function bindPrecipEvapFallback() {
+        evapKernel = null;
+    }
+    function precipEvap(M, evap, rateB, background, T, u, v, Pp, anomaly, isLand, lakeCover, distOcean, eC, lat, itczArr, itczBase, itczMix, itczWidth, itczN, phase, hE, fE, cW, cH) {
+        if (!evapKernel)
+            return false;
+        try {
+            const { memory, evap_prepare, evap_buffer, evap_run } = evapKernel;
+            const n = cW * cH;
+            if (!evap_prepare(cW, cH))
+                return false;
+            const cl = new Float64Array(n);
+            for (let y = 0; y < cH; y++)
+                for (let x = 0; x < cW; x++)
+                    cl[y * cW + x] = 1 + 0.38 * itczN(x / cW * 11 + phase * 5.3, y / cH * 5) + 0.15 * itczN(x / cW * 31, y / cH * 13 + 9);
+            const buf = () => memory.buffer;
+            new Float32Array(buf(), evap_buffer(4), n).set(T);
+            new Float32Array(buf(), evap_buffer(5), n).set(u);
+            new Float32Array(buf(), evap_buffer(6), n).set(v);
+            new Float32Array(buf(), evap_buffer(7), n).set(Pp);
+            new Float32Array(buf(), evap_buffer(8), n).set(anomaly);
+            new Uint8Array(buf(), evap_buffer(9), n).set(isLand);
+            new Float32Array(buf(), evap_buffer(10), n).set(lakeCover);
+            new Float32Array(buf(), evap_buffer(11), n).set(distOcean);
+            new Float32Array(buf(), evap_buffer(12), n).set(eC);
+            new Float32Array(buf(), evap_buffer(13), cH).set(lat);
+            new Float32Array(buf(), evap_buffer(14), cW).set(itczArr);
+            new Float32Array(buf(), evap_buffer(15), cH).set(itczMix);
+            new Float32Array(buf(), evap_buffer(16), cW).set(itczWidth);
+            new Float64Array(buf(), evap_buffer(17), n).set(cl);
+            evap_run(hE, fE, itczBase);
+            evap.set(new Float32Array(buf(), evap_buffer(0), n));
+            rateB.set(new Float32Array(buf(), evap_buffer(1), n));
+            background.set(new Float32Array(buf(), evap_buffer(2), n));
+            M.set(new Float32Array(buf(), evap_buffer(3), n));
+            return true;
+        } catch (e) { return false; }
+    }
     function simulate(P, cfg, progress) {
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
@@ -1256,36 +1331,8 @@ for (let y = 0; y < cH; y++) {
             const M = new Float32Array(N), Mn = new Float32Array(N), rain = new Float32Array(N);
             const itczWidth = Float32Array.from({ length: cW }, (_, x) => 7 + 1.5 * itczN(x / cW * 7, 70 + phase));
             const evap = new Float32Array(N), rateB = new Float32Array(N), background = new Float32Array(N);
-            for (let y = 0; y < cH; y++) {
-                for (let x = 0; x < cW; x++) {
-                    const i = y * cW + x, ph = C.lat[y] - itczAt(itczX, x, y);
-                    if (!isLand[i]) {
-                      // 暖流维持海气湿差，冷流抑制蒸发；风速决定水汽交换的强弱。
-                      const exchange = 0.89 + 0.025 * Math.min(12, Math.hypot(u[i], v[i]));
-                      evap[i] = Math.max(0.1, Math.min(1.35, (T[i] + 7) / 34)) * (1 + 0.045 * anomaly[i]) * exchange;
-                    }
-                    if (isLand[i] && lakeCover[i]) evap[i] = lakeCover[i] * Math.max(0, Math.min(0.045, (T[i] + 3) * 0.0015));
-                    // 辐合带降水强度沿经度起伏（云团、对流簇），雨带不再是一条均匀的直带
-                    const cl = 1 + 0.38 * itczN(x / cW * 11 + phase * 5.3, y / cH * 5) + 0.15 * itczN(x / cW * 31, y / cH * 13 + 9);
-                    const convergence = Math.exp(-Math.pow(ph / itczWidth[x], 2));
-                    const storm = Math.exp(-Math.pow((Math.abs(ph) - (hE + fE) * 0.5) / 14, 2));
-                    // 单一季节风场无法解析逐日天气；保留锋面和热带对流的水汽交换。
-                    // 距海、地形和冷空气可容纳的水汽共同限制内陆背景雨雪。
-                    let reach = 1;
-                    if (isLand[i])
-                      reach = distOcean[i] >= 1e9 ? 0 : 0.28 + 0.72 / (1 + distOcean[i] / 1000 + Math.max(0, eC[i]) / 3000);
-                    const capacity = Math.min(1.45, Math.max(0.18, (T[i] + 25) / 42));
-                    const polarSnow = 24 * smoothstep(fE + 5, 80, Math.abs(C.lat[y]));
-                    background[i] = ((24 + 160 * convergence * cl + 84 * storm) * capacity + polarSnow) * reach;
-                    let r = 0.02 + 0.13 * cl * convergence + 0.0045 * Math.max(0, 1011 - Pp[i]);
-                    r *= Math.max(0.22, Math.min(1, 1 - Math.max(0, Pp[i] - 1014) * 0.06));
-                    if (isLand[i] && T[i] > 12)
-                        r += 0.03 * Math.min(1, (T[i] - 12) / 14); // 夏季对流
-                    r *= 1 - 0.4 * smoothstep(-6, -14, T[i]);
-                    rateB[i] = r;
-                    M[i] = evap[i];
-                }
-            }
+            if (!precipEvap(M, evap, rateB, background, T, u, v, Pp, anomaly, isLand, lakeCover, distOcean, eC, C.lat, itczX, itczX.base, itczMix, itczWidth, itczN, phase, hE, fE, cW, cH))
+                precipEvapJs(M, evap, rateB, background, T, u, v, Pp, anomaly, isLand, lakeCover, distOcean, eC, C.lat, itczX, itczX.base, itczMix, itczWidth, itczN, phase, hE, fE, cW, cH);
             const tau = 16000; // 秒/步
             // 迭代步数要足以让水汽走完最宽的大陆（每步约 100 km）；步数过少时水汽前锋到不了内陆，
             // 大陆腹地会被硬性判成零降水，形成成片沙漠和一条条“前锋断层”。
@@ -1641,5 +1688,5 @@ for (let y = 0; y < cH; y++) {
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs };
 })(typeof self !== 'undefined' ? self : this);

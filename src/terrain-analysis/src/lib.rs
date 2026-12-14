@@ -6,6 +6,7 @@ mod coast;
 mod cost;
 mod dt;
 mod erode;
+mod evap;
 mod itcz;
 mod grid;
 mod path;

@@ -1,5 +1,5 @@
   // 星球推演 · 城市生成器源码/src/pass-layout.js
-  var PASS_FORMS = {
+  var PASS_FORMS: Record<string, string> = {
     single: "\u72ED\u8C37\u5939\u9053\u5173",
     double: "\u524D\u540E\u95E8\u5939\u9053\u5173",
     terraced: "\u4E32\u53F0\u5939\u9053\u5173",
@@ -7,22 +7,22 @@
     bend: "\u5F2F\u9053\u4FA7\u5173\u5821",
     stepped: "\u5BBD\u8C37\u9519\u9662\u5173\u57CE"
   };
-  function passForm(type, width, rise, curvature) {
+  function passForm(type: string, width: number, rise: number, curvature: number): string {
     if (type === "stepped") return "stepped";
     if (type === "flank") return curvature > 9 ? "bend" : "flank";
     if (rise > 5.5) return "terraced";
     return width >= 58 ? "double" : "single";
   }
-  var BANK_WEIGHTS = {
+  var BANK_WEIGHTS: Record<string, number[][]> = {
     single: [[0.72, 0.79, 0.79, 0.72], [0.72, 0.79, 0.79, 0.72]],
     double: [[1.02, 0.72, 0.72, 1.02], [1.02, 0.72, 0.72, 1.02]],
     terraced: [[0.73, 1.14, 0.74, 0.7], [0.72, 0.76, 1.13, 0.73]],
     stepped: [[1.26, 1.26, 0.8, 0.8], [0.8, 0.8, 1.26, 1.26]]
   };
-  function dry2(site, x, y, clearance) {
+  function dry2(site: any, x: number, y: number, clearance: number): boolean {
     return !site.wet(x, y, clearance) && (!site.fine?.cd || site.fbil(site.fine.cd, x, y) > clearance);
   }
-  function walkable(site, a, b, width, maxSlope) {
+  function walkable(site: any, a: number[], b: number[], width: number, maxSlope: number): boolean {
     const intervals = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / 4));
     for (let j = 0; j <= intervals; j++) {
       const t = j / intervals, x = a[0] + (b[0] - a[0]) * t, y = a[1] + (b[1] - a[1]) * t;
@@ -30,8 +30,8 @@
     }
     return true;
   }
-  function pickPassAxis(site, input, p, origin) {
-    const candidates = [];
+  function pickPassAxis(site: any, input: any, p: any, origin: number[]): any {
+    const candidates: any[] = [];
     const reach = Math.min(560, site.half * 0.36);
     for (const r of input.roads) {
       const points = r.pts, roadRank = r.cls === "trunk" ? 0 : r.cls === "regional" ? 1 : 2;
@@ -81,17 +81,17 @@
     }
     return { x: origin[0], y: origin[1], ux, uy, points: [] };
   }
-  function layoutPass(site, axis, p, wallWidth) {
+  function layoutPass(site: any, axis: any, p: any, wallWidth: number): any {
     for (const candidate of [axis, ...axis.alternatives || []]) {
       const layout = fitPass(site, candidate, p, wallWidth);
       if (layout) return layout;
     }
     return null;
   }
-  function fitPass(site, axis, p, wallWidth) {
+  function fitPass(site: any, axis: any, p: any, wallWidth: number): any {
     const { x, y, ux, uy, points } = axis;
-    const W2 = (u, v) => [x + ux * u - uy * v, y + uy * u + ux * v];
-    const routeV = (u) => {
+    const W2 = (u: number, v: number) => [x + ux * u - uy * v, y + uy * u + ux * v];
+    const routeV = (u: number) => {
       let best = 0, distance4 = Infinity;
       for (let j = 2; j < points.length; j += 2) {
         const ax = points[j - 2] - x, ay = points[j - 1] - y, bx = points[j] - x, by = points[j + 1] - y;
@@ -109,7 +109,7 @@
     const probe = Math.max(16, p.wArterial * 0.85);
     const targetRadius = Math.sqrt(p.builtArea);
     const shoulderLimit = Math.max(134, targetRadius * 0.58);
-    const shoulder = (u, sign) => {
+    const shoulder = (u: number, sign: number) => {
       const v = routeV(u), z = site.groundAt(...W2(u, v));
       let far = probe;
       for (let d = probe + 8; d <= shoulderLimit; d += 8) {
@@ -128,7 +128,7 @@
     const curve = sample.map(routeV);
     const form = passForm(type, left + right, Math.max(...heights) - Math.min(...heights), Math.max(...curve) - Math.min(...curve));
     const wallMargin = wallWidth * 0.4, lane = p.wStreet / 2 + 1;
-    const gateFor = (u, v, du, dv) => {
+    const gateFor = (u: number, v: number, du: number, dv: number) => {
       const [gx, gy] = W2(u, v), len = Math.hypot(du, dv);
       const ox = (ux * du - uy * dv) / len, oy = (uy * du + ux * dv) / len;
       const reach = Math.max(22, p.wArterial * 2);
@@ -144,12 +144,12 @@
     };
     for (const factor of [1, 0.82, 0.64]) {
       const a = halfLength * factor, b = Math.sqrt(p.builtArea) * (p.routeGate ? .42 : .36) * factor;
-      let leftBank, rightBank, gates, street;
+      let leftBank: any, rightBank: any, gates: any, street: any;
       if (type === "flank") {
         const side = right > left ? 1 : -1, front = routeV(0) + side * Math.max(22, p.wStreet * 2.3);
         const rear = front + side * Math.min(b, Math.max(left, right) * 0.77);
         const gateU = -a * 0.12;
-        const roadShift = (u) => form === "bend" ? (routeV(u) - routeV(gateU)) * 0.55 : 0;
+        const roadShift = (u: number) => form === "bend" ? (routeV(u) - routeV(gateU)) * 0.55 : 0;
         const frontBank = form === "bend" ? [W2(-a, front + roadShift(-a)), W2(gateU, front), W2(a * 0.87, front + roadShift(a * 0.87))] : [W2(-a, front), W2(a * 0.87, front)];
         const backBank = [W2(-a * 0.64, rear + roadShift(-a * 0.64)), W2(a * 0.23, rear + side * 6 + roadShift(a * 0.23)), W2(a, rear + roadShift(a))];
         [leftBank, rightBank] = side > 0 ? [frontBank, backBank] : [backBank, frontBank];
@@ -168,11 +168,11 @@
       }
       const poly = [...leftBank, ...rightBank.slice().reverse()].flat();
       if (area(poly) < 0) {
-        const pairs = [];
+        const pairs: any[] = [];
         for (let j = poly.length - 2; j >= 0; j -= 2) pairs.push(poly[j], poly[j + 1]);
         poly.splice(0, poly.length, ...pairs);
       }
-      if (gates.some((gate) => !gate) || !isSimple(poly) || area(poly) < 800 || !site.polyDry(poly, wallMargin, 5) || !street.every((pt, i) => !i || walkable(site, street[i - 1], pt, lane, p.maxSlope * 1.5))) continue;
+      if (gates.some((gate: any) => !gate) || !isSimple(poly) || area(poly) < 800 || !site.polyDry(poly, wallMargin, 5) || !street.every((pt: any, i: number) => !i || walkable(site, street[i - 1], pt, lane, p.maxSlope * 1.5))) continue;
       const drive = insetEdges(poly, Array(poly.length / 2).fill(wallWidth / 2 + p.wStreet / 2 + 5));
       if (!drive || Math.abs(area(drive.inner)) < 300) continue;
       return {
@@ -190,9 +190,9 @@
     }
     return null;
   }
-  function planPassStreets(plan2, site, p, g) {
+  function planPassStreets(plan2: any, site: any, p: any, g: any): void {
     const road = plan2.drive, width = p.wStreet;
-    const append = (line, w, cls) => {
+    const append = (line: any, w: number, cls: number) => {
       let nd = -1;
       for (let i = 2; i < line.length; i += 2) {
         const a2 = [line[i - 2], line[i - 1]], b = [line[i], line[i + 1]];
@@ -214,7 +214,7 @@
       const base = p.axes.culture === "east" ? 0 : 0.11;
       for (let k = 0; k < crossCount; k++) {
         const u = a * ((k + 1) / (crossCount + 1) * 2 - 1 + base);
-        const hits = [];
+        const hits: any[] = [];
         for (let i = 0; i < road.length; i += 2) {
           const j = (i + 2) % road.length, du = (road[j] - road[i]) * ux + (road[j + 1] - road[i + 1]) * uy;
           if (Math.abs(du) < 0.1) continue;
@@ -227,8 +227,8 @@
       }
     }
     if (plan2.type === "flank") {
-      const start = plan2.street.at(-1);
-      let best = null;
+      const start: [number, number] = plan2.street.at(-1);
+      let best: any = null;
       for (let i = 0; i < road.length; i += 2) {
         const j = (i + 2) % road.length, t = projSeg(...start, road[i], road[i + 1], road[j], road[j + 1]);
         const x = road[i] + (road[j] - road[i]) * t, y = road[i + 1] + (road[j + 1] - road[i + 1]) * t;
@@ -239,9 +239,9 @@
       if (best) append([...start, best.x, best.y], width, 1);
     }
   }
-  function passFrontage(block, minArea, maxArea, site) {
+  function passFrontage(block: any, minArea: number, maxArea: number, site: any): any {
     const p = block.poly;
-    let best = null;
+    let best: any = null;
     for (let i = 0; i < p.length; i += 2) {
       const j = (i + 2) % p.length, x = p[i], y = p[i + 1];
       const dx = p[j] - x, dy = p[j + 1] - y, w = Math.hypot(dx, dy);
@@ -257,7 +257,7 @@
         if (frontArea < minArea || frontArea > maxArea || backArea < 260 || Math.abs(frontArea + backArea - block.area) > 0.1 || !isSimple(front) || !isSimple(back) || !site.polyDry(front, 0.3, 4)) continue;
         const score = frontArea - Math.abs(w - depth) * 3;
         if (best && score <= best.score) continue;
-        const parcel = (poly, area2, face) => {
+        const parcel = (poly: any, area2: number, face: any) => {
           const edgeCls = Uint8Array.from({ length: poly.length / 2 }, (_, k) => {
             const l = (k + 1) % (poly.length / 2);
             for (let u = 0; u < p.length; u += 2) {

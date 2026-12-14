@@ -1,5 +1,5 @@
   // 星球推演 · 城市生成器源码/src/institution-kit.ts
-  function pathQuad(a, b, w, overlap = 0) {
+  function pathQuad(a: number[], b: number[], w: number, overlap: number = 0): number[] | null {
     const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
     if (length < 0.1) return null;
     const ox = dx / length * overlap, oy = dy / length * overlap, nx = -dy / length * w, ny = dx / length * w;
@@ -14,8 +14,8 @@
       a[1] - oy + ny
     ];
   }
-  var YARDS = { stone: 5, earth: 7, lawn: 2, garden: 6, water: 4 };
-  function roofStyle(form, { culture, wood }) {
+  var YARDS: Record<string, number> = { stone: 5, earth: 7, lawn: 2, garden: 6, water: 4 };
+  function roofStyle(form: string, { culture, wood }: any): any {
     const mid = culture === "mideast";
     const main = culture === "east" ? wood ? 3 : 8 : mid ? 12 : wood ? 2 : 10;
     const wing3 = wood ? 3 : culture === "east" ? 0 : mid ? 12 : 1;
@@ -34,24 +34,24 @@
         return [mid ? ROOF.flat : ROOF.shed, wing3];
     }
   }
-  function scoreKit(variant, frame, terrain) {
+  function scoreKit(variant: any, frame: any, terrain: string): number {
     const minW = variant.minWidth ?? 0, minD = variant.minDepth ?? 0;
     const deficit = Math.max(0, minW - frame.W) / Math.max(minW, 1) + Math.max(0, minD - frame.D) / Math.max(minD, 1);
     const aspect = frame.W / frame.D, target = variant.aspect === "wide" ? 1.55 : variant.aspect === "deep" ? 0.68 : 1;
     const formFit = variant.aspect ? 0.14 - Math.min(0.22, Math.abs(Math.log(aspect / target)) * 0.18) : 0;
     return (deficit > 0 ? -1.2 - deficit * 2 : 0) + formFit + (variant.terrain?.includes(terrain) ? 0.29 : 0);
   }
-  function narrowInstitution(variant, frame, footprint2, appearance) {
+  function narrowInstitution(variant: any, frame: any, footprint2: any, appearance: any): any {
     const wide = frame.W > frame.D, long = Math.max(frame.W, frame.D), short = Math.min(frame.W, frame.D);
     const context = { ...appearance, width: 64, depth: 56 };
-    const plans2 = [];
-    const surfaces = [];
+    const plans2: any[] = [];
+    const surfaces: any[] = [];
     variant.build({
-      roof(l, t, r, b, form, height = 2) {
+      roof(l: number, t: number, r: number, b: number, form: string, height: number = 2) {
         const w = (r - l) * context.width, d = (b - t) * context.depth;
         plans2.push({ form, height, at: wide ? (l + r) / 2 : (t + b) / 2, length: Math.max(w, d), depth: Math.min(w, d) });
       },
-      court(_l, _t, _r, _b, surface) {
+      court(_l: number, _t: number, _r: number, _b: number, surface: string) {
         surfaces.push(surface === "terrace" || surface === "steps" ? "stone" : surface);
       },
       wall() {
@@ -59,16 +59,16 @@
       path() {
       }
     }, context);
-    const roofs = [], yards = [];
-    const rect = (a, b, c, d) => wide ? frame.R(a / long, b / long, c / short, d / short) : frame.R(c / short, d / short, a / long, b / long);
-    const fits2 = (q) => q.every((v, i) => i % 2 || pointInPoly(v, q[i + 1], footprint2));
-    const yard = (a, b, c, d, kind, surface) => {
+    const roofs: any[] = [], yards: any[] = [];
+    const rect = (a: number, b: number, c: number, d: number) => wide ? frame.R(a / long, b / long, c / short, d / short) : frame.R(c / short, d / short, a / long, b / long);
+    const fits2 = (q: any) => q.every((v: number, i: number) => i % 2 || pointInPoly(v, q[i + 1], footprint2));
+    const yard = (a: number, b: number, c: number, d: number, kind: number, surface?: string) => {
       if (b - a < 1 || d - c < 1) return;
       const poly = rect(a, b, c, d);
       if (fits2(poly)) yards.push({ poly, kind, surface: appearance.civicGround ? surface : void 0 });
     };
     const schedule = plans2.sort((a, b) => b.height - a.height || b.length - a.length).slice(0, Math.max(1, Math.floor((long - 4) / 18))).sort((a, b) => a.at - b.at);
-    const occupied = [];
+    const occupied: any[] = [];
     const count = schedule.length, allowance = short - 4.4;
     const slot = (long - 5) / Math.max(1, count), phase = (appearance.seed >>> 15 & 7) / 7 - 0.5;
     for (const [i, plan2] of schedule.entries()) {
@@ -111,16 +111,16 @@
     }
     return { roofs, yards, walls: [] };
   }
-  function buildInstitutionKit(variant, frame, footprint2, appearance) {
+  function buildInstitutionKit(variant: any, frame: any, footprint2: any, appearance: any): any {
     if (Math.max(frame.W, frame.D) > Math.min(frame.W, frame.D) * 3.2) return narrowInstitution(variant, frame, footprint2, appearance);
     const context = { ...appearance, width: frame.W, depth: frame.D };
-    const roofs = [], yards = [], walls = [];
-    const rect = (l, t, r, b) => frame.R(l, r, t, b);
-    const fits2 = (q) => q.every((v, i) => i % 2 || pointInPoly(v, q[i + 1], footprint2));
-    const paths = [];
-    const hasRoof = (q) => roofs.some((r) => polysOverlap(q, r.poly));
+    const roofs: any[] = [], yards: any[] = [], walls: any[] = [];
+    const rect = (l: number, t: number, r: number, b: number) => frame.R(l, r, t, b);
+    const fits2 = (q: any) => q.every((v: number, i: number) => i % 2 || pointInPoly(v, q[i + 1], footprint2));
+    const paths: any[] = [];
+    const hasRoof = (q: any) => roofs.some((r: any) => polysOverlap(q, r.poly));
     const builder = {
-      roof(l, t, r, b, form, height = 2, axis = 0) {
+      roof(l: number, t: number, r: number, b: number, form: string, height: number = 2, axis: number = 0) {
         if ((r - l) * frame.W < 1.6 || (b - t) * frame.D < 1.6) return;
         const q = rect(l, t, r, b);
         if (!fits2(q) || hasRoof(q)) return;
@@ -128,19 +128,19 @@
         const poly = area(q) > 0 ? q : [q[6], q[7], q[4], q[5], q[2], q[3], q[0], q[1]];
         roofs.push({ poly, kind, tone, height, axis });
       },
-      court(l, t, r, b, surface) {
+      court(l: number, t: number, r: number, b: number, surface: string) {
         if (r <= l || b <= t) return;
         const q = rect(l, t, r, b);
         if (!fits2(q)) return;
         const raised = surface === "terrace" || surface === "steps";
         yards.push({ poly: q, kind: raised ? YARDS.stone : YARDS[surface], surface: raised ? surface : void 0 });
       },
-      wall(u0, v0, u1, v1) {
+      wall(u0: number, v0: number, u1: number, v1: number) {
         const a = frame.P(u0, v0), b = frame.P(u1, v1);
         if (pointInPoly(a[0], a[1], footprint2) && pointInPoly(b[0], b[1], footprint2))
           walls.push([...a, ...b]);
       },
-      path(u0, v0, u1, v1, width = 3) {
+      path(u0: number, v0: number, u1: number, v1: number, width: number = 3) {
         const a = frame.P(u0, v0), b = frame.P(u1, v1);
         const entry = v0 > 0.95;
         const span = appearance.civicGround && entry ? Math.max(width, 3.1) : width;
@@ -174,7 +174,7 @@
     }
     const clear = paths.filter((p) => !hasRoof(p.poly));
     if (appearance.estateEntry) {
-      const from = Array.from(appearance.estateEntry), connected = [];
+      const from: any[] = Array.from(appearance.estateEntry), connected: any[] = [];
       const entries = clear.filter((p) => p.entry).sort((x, y) => Math.hypot(x.a[0] - from[0], x.a[1] - from[1]) - Math.hypot(y.a[0] - from[0], y.a[1] - from[1]));
       for (const entry of entries) {
         const link = pathQuad(from, entry.a, entry.half, 0.35);

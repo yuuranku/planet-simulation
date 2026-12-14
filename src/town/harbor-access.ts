@@ -1,5 +1,5 @@
   // 星球推演 · 城市生成器源码/src/harbor-access.ts
-  function roadTouchesDock(g, poly, radius) {
+  function roadTouchesDock(g: any, poly: number[], radius: number): boolean {
     const [x0, y0, x1, y1] = bbox(poly);
     for (const e of g.edgesNear(x0 - radius, y0 - radius, x1 + radius, y1 + radius)) {
       if (g.ebridge[e]) continue;
@@ -8,9 +8,9 @@
     }
     return false;
   }
-  function reachableDocks(docks, touchesRoad) {
-    const reached = /* @__PURE__ */ new Set();
-    const queue2 = [];
+  function reachableDocks(docks: any[], touchesRoad: (poly: number[]) => boolean): Set<number> {
+    const reached = /* @__PURE__ */ new Set<number>();
+    const queue2: number[] = [];
     const boxes = docks.map((d) => bbox(d.poly));
     for (let i = 0; i < docks.length; i++) if (touchesRoad(docks[i].poly)) {
       queue2.push(i);

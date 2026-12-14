@@ -1,13 +1,13 @@
   // 星球推演 · 城市生成器源码/src/capital-courts.ts
-  function planCapitalCourts(poly, front, firstId, imperial, culture, form = 0, gate = null) {
+  function planCapitalCourts(poly: number[], front: number[], firstId: number, imperial: boolean, culture: string, form: number = 0, gate: [number, number] | null = null): any {
     const ox = -front[1], oy = front[0], dx = -front[0], dy = -front[1];
-    const U = (x, y2) => x * ox + y2 * oy, V = (x, y2) => x * dx + y2 * dy;
-    const W2 = (u, v2) => [ox * u + dx * v2, oy * u + dy * v2];
-    const local = [];
+    const U = (x: number, y2: number) => x * ox + y2 * oy, V = (x: number, y2: number) => x * dx + y2 * dy;
+    const W2 = (u: number, v2: number): [number, number] => [ox * u + dx * v2, oy * u + dy * v2];
+    const local: number[] = [];
     for (let i = 0; i < poly.length; i += 2) local.push(U(poly[i], poly[i + 1]), V(poly[i], poly[i + 1]));
     const [l, t, r, b] = bbox(local), width = r - l, depth = b - t;
     if (width < 168 || depth < 190 || area(poly) < 32e3) return null;
-    const y = (f) => t + depth * f;
+    const y = (f: number) => t + depth * f;
     const street = Math.max(4.5, Math.min(8, Math.min(width, depth) * 0.024));
     const avenue = street * (imperial ? 1.8 : 1.5);
     const offset = culture === "east" ? [0, 0, -0.035, 0.035, -0.045][form] : [-0.035, 0.045, -0.055, 0.06, -0.06][form];
@@ -20,15 +20,15 @@
     const threshold = y(imperial ? 0.585 : 0.565);
     const innerStreet = threshold + street * 0.9;
     const gardenAt = y(culture === "mideast" ? 0.77 : imperial ? 0.82 : 0.81);
-    const parts = [], paving = [], innerGates = [], innerWalls = [];
-    const clipped = (x0, y0, x1, y1) => clipConvex(poly, [...W2(x0, y0), ...W2(x1, y0), ...W2(x1, y1), ...W2(x0, y1)]);
-    const pave = (x0, y0, x1, y1) => {
+    const parts: any[] = [], paving: any[] = [], innerGates: any[] = [], innerWalls: any[] = [];
+    const clipped = (x0: number, y0: number, x1: number, y1: number) => clipConvex(poly, [...W2(x0, y0), ...W2(x1, y0), ...W2(x1, y1), ...W2(x0, y1)]);
+    const pave = (x0: number, y0: number, x1: number, y1: number) => {
       const p = clipped(x0, y0, x1, y1);
       if (p.length >= 6 && area(p) > 1) paving.push(p);
     };
-    const h = (a, b2, v2, w = street) => pave(Math.min(a, b2) - w / 2, v2 - w / 2, Math.max(a, b2) + w / 2, v2 + w / 2);
-    const v = (u, a, b2, w = street) => pave(u - w / 2, Math.min(a, b2) - w / 2, u + w / 2, Math.max(a, b2) + w / 2);
-    const put = (x0, y0, x1, y1, use, side, lane, axis) => {
+    const h = (a: number, b2: number, v2: number, w: number = street) => pave(Math.min(a, b2) - w / 2, v2 - w / 2, Math.max(a, b2) + w / 2, v2 + w / 2);
+    const v = (u: number, a: number, b2: number, w: number = street) => pave(u - w / 2, Math.min(a, b2) - w / 2, u + w / 2, Math.max(a, b2) + w / 2);
+    const put = (x0: number, y0: number, x1: number, y1: number, use: string, side: string, lane: number, axis?: number): any => {
       const m = street * 0.73;
       const shape = clipped(x0 + m, y0 + m, x1 - m, y1 - m);
       if (shape.length < 6 || area(shape) < 270) return null;
@@ -36,7 +36,7 @@
       const along = axis ?? (side === "front" ? cu : cv);
       const curb = side === "front" ? W2(along, lane) : W2(lane, along);
       const target = side === "front" ? W2(along, cv) : W2(cu, along);
-      const edgeFrom = (a, z) => {
+      const edgeFrom = (a: [number, number], z: [number, number]): [number, number] | null => {
         let nearest = Infinity;
         for (let i = 0; i < shape.length; i += 2) {
           const j = (i + 2) % shape.length, hit = segX(...a, ...z, shape[i], shape[i + 1], shape[j], shape[j + 1]);
@@ -50,7 +50,7 @@
       if (side === "front") v(along, lane, V(...entry), street * 0.81);
       else h(lane, U(...entry), along, street * 0.81);
       const face = side === "front" ? front : side === "left" ? [-ox, -oy] : [ox, oy];
-      const part = {
+      const part: any = {
         id: firstId + parts.length,
         poly: Float32Array.from(shape),
         face: Float32Array.from(shape),
@@ -120,7 +120,7 @@
       if (part.estateUse === "service") v(right, innerStreet, ev);
       if (ev > gardenAt && Math.abs(eu - center) > half) h(eu, eu < center ? left : right, gardenAt, street * 0.85);
     }
-    const crosses = [];
+    const crosses: number[] = [];
     for (let i = 0; i < local.length; i += 2) {
       const j = (i + 2) % local.length;
       if (local[i + 1] > threshold === local[j + 1] > threshold) continue;
@@ -128,11 +128,11 @@
     }
     if (crosses.length >= 2) {
       const start = Math.min(...crosses), end = Math.max(...crosses), wallWidth = imperial ? 2.6 : 2;
-      const wall = (a, b2) => {
+      const wall = (a: number, b2: number) => {
         if (b2 - a > 1) innerWalls.push({ kind: "palace", closed: false, pts: Float32Array.from([...W2(a, threshold), ...W2(b2, threshold)]), w: wallWidth });
       };
       let last = start;
-      for (const [u, privateDoor] of [[center, true], [right, false]]) {
+      for (const [u, privateDoor] of [[center, true], [right, false]] as Array<[number, boolean]>) {
         const s = street * (privateDoor ? 1.28 : 0.98);
         if (u - s < start || u + s > end) continue;
         wall(last, u - s * 0.55);
@@ -144,7 +144,7 @@
     }
     return { parts, paving, palace, innerWalls, innerGates };
   }
-  function capitalCourtForm({ terrain, culture }, seed, formal = false) {
+  function capitalCourtForm({ terrain, culture }: any, seed: number, formal: boolean = false): number {
     if (culture === "east" && (formal || terrain === "plain")) return (seed & 3) === 0 ? 1 : 0;
     if (["valley", "hill", "mountain", "pass"].includes(terrain)) return 2;
     if (["river", "estuary", "coast", "lake"].includes(terrain)) return seed & 1 ? 3 : 4;

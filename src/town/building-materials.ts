@@ -1,5 +1,14 @@
   // 星球推演 · 城市生成器源码/src/building-materials.js
-  var MATERIALS = {
+interface BuildingMaterialDef {
+    label: string;
+    family: string;
+    structure: string;
+    roof: string;
+    params: { span: number; eave: number; wall: number; sideGap: number; partyWall: boolean; storeys: number[]; yardWall: string; bridgeKind: string; maxBridgeSpan: number; quayKind: string };
+    palette: string[] | null;
+}
+
+  var MATERIALS: Record<string, BuildingMaterialDef> = {
     wood: {
       label: "\u6728\u6784",
       family: "wood",
@@ -73,7 +82,7 @@
       palette: ["#8a5a42", "#7a5038", "#94684c", "#a07a52", "#6f4a36", "#8f7a5a"]
     }
   };
-  var CULTURE = {
+  var CULTURE: Record<string, Array<[string, number]>> = {
     east: [["brickTimber", 5], ["wood", 2], ["earth", 2], ["brick", 1]],
     jiangnan: [["brickTimber", 4], ["wood", 3], ["brick", 2], ["bambooThatch", 1]],
     shancheng: [["rubble", 4], ["brickTimber", 3], ["earth", 2], ["wood", 1]],
@@ -97,34 +106,34 @@
     astral: [["stone", 5], ["brick", 1]],
     dwarven: [["stone", 4], ["rubble", 3]]
   };
-  var FALLBACK = {
+  var FALLBACK: Record<string, Array<[string, number]>> = {
     stone: [["stone", 4], ["rubble", 2], ["brick", 1], ["wood", 1]],
     wood: [["wood", 4], ["halfTimber", 1], ["log", 1], ["brickTimber", 1]]
   };
-  var TIER_RANK = { site: 0, town: 1, city: 2, metropolis: 3 };
+  var TIER_RANK: Record<string, number> = { site: 0, town: 1, city: 2, metropolis: 3 };
   var MASONRY = /* @__PURE__ */ new Set(["stone", "brick", "brickTimber", "rubble"]);
   var RAW = /* @__PURE__ */ new Set(["log", "bambooThatch", "earth"]);
-  function traditionKey(tradition, actualKey) {
+  function traditionKey(tradition: any, actualKey?: string): string | null {
     if (actualKey && CULTURE[actualKey]) return actualKey;
     for (const k in TRADITIONS) if (TRADITIONS[k] === tradition) return k;
     return null;
   }
-  function centerElevation(elev, gridW) {
+  function centerElevation(elev: ArrayLike<number> | null | undefined, gridW: number): number {
     if (!elev || !elev.length) return 0;
     const n = gridW && gridW * gridW === elev.length ? gridW : Math.round(Math.sqrt(elev.length));
     const v = elev[(n >> 1) * n + (n >> 1)];
     return Number.isFinite(v) ? v : 0;
   }
-  function seedOf(key, tKey) {
+  function seedOf(key: any, tKey: any): number {
     let h = 2654435769;
     const parts = [key.worldSeed, key.cityIndex, key.year, key.gridW];
     for (const v of parts) h = hash32((h ^ (Number(v) | 0)) >>> 0);
     for (let i = 0; i < (tKey || "").length; i++) h = hash32((h ^ tKey.charCodeAt(i)) >>> 0);
     return h >>> 0;
   }
-  function chooseMaterial(input = {}, tradition = {}, actualKey) {
+  function chooseMaterial(input: any = {}, tradition: any = {}, actualKey?: string): string {
     const tKey = traditionKey(tradition, actualKey);
-    const pool = CULTURE[tKey] || FALLBACK[tradition?.family === "stone" ? "stone" : "wood"];
+    const pool = CULTURE[tKey as string] || FALLBACK[tradition?.family === "stone" ? "stone" : "wood"];
     const city = input.city || {};
     const c = input.climate || {};
     const kop = String(c.koppen || "");
@@ -139,7 +148,7 @@
     const tropical = kop[0] === "A" || t > 22 && p > 1200;
     const treeless = kop[0] === "E" || veg < 0.2;
     const highland = Math.max(0, Math.min(1, (elev - 600) / 1e3));
-    const w = pool.map(([m, base]) => {
+    const w = pool.map(([m, base]): [string, number] => {
       const fam = MATERIALS[m]?.family;
       let f = 1;
       if (m === "bambooThatch") {

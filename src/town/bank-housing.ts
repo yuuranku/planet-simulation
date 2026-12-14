@@ -1,10 +1,10 @@
   // 星球推演 · 城市生成器源码/src/bank-housing.js
-  var stationsBySite = /* @__PURE__ */ new WeakMap();
-  function bankStations(st) {
+  var stationsBySite: WeakMap<any, any> = /* @__PURE__ */ new WeakMap();
+  function bankStations(st: any): any {
     let cached = stationsBySite.get(st.site);
     if (cached) return cached;
     const lines = [...st.site.rivers || [], ...st.skeleton?.creeks || []];
-    const stations = [], grid = new Grid(48);
+    const stations: any[] = [], grid = new Grid(48);
     for (const [channel, line] of lines.entries()) {
       let next = 7;
       for (let i = 3; i < line.length; i += 3) {
@@ -25,14 +25,14 @@
     stationsBySite.set(st.site, cached);
     return cached;
   }
-  function bankAccess(ctx, x, y, nx, ny, house, occupied, anchors) {
+  function bankAccess(ctx: any, x: number, y: number, nx: number, ny: number, house: any, occupied: any[], anchors: any[]): any {
     const { graph: g, site } = ctx.st;
-    let best = null, distance4 = 35;
-    const consider = (tx, ty, shore) => {
+    let best: any = null, distance4 = 35;
+    const consider = (tx: number, ty: number, shore: boolean) => {
       const d = Math.hypot(tx - x, ty - y);
       if (d >= distance4 || d < 0.4 || shore && d > 25 || (tx - x) * nx + (ty - y) * ny < (shore ? -Math.min(3.5, d * 0.23) : 0.4)) return;
       if (!site.segDry(x, y, tx, ty, 1.1, 2.5)) return;
-      if (ctx.wallSegments.some((w) => distPolySeg([x, y, tx, ty], w[0], w[1], w[2], w[3]) < w[4] + 0.5)) return;
+      if (ctx.wallSegments.some((w: any) => distPolySeg([x, y, tx, ty], w[0], w[1], w[2], w[3]) < w[4] + 0.5)) return;
       if (distPolySeg(house, x, y, tx, ty) < 1.28 || occupied.some((q) => distPolySeg(q, x, y, tx, ty) < 1.28)) return;
       best = [tx, ty];
       distance4 = d;
@@ -46,7 +46,7 @@
     for (const [tx, ty] of anchors) consider(tx, ty, true);
     return best && { point: best, distance: distance4 };
   }
-  function rectAt(x, y, ux, uy, w, d) {
+  function rectAt(x: number, y: number, ux: number, uy: number, w: number, d: number): number[] {
     const a = w / 2, b = d / 2, vx = -uy, vy = ux;
     return [
       x - ux * a - vx * b,
@@ -59,15 +59,15 @@
       y - uy * a + vy * b
     ];
   }
-  function bankHousing(ctx, reservedLots, fits2) {
+  function bankHousing(ctx: any, reservedLots: any[], fits2: any): any {
     const { st, b, o, p } = ctx;
     if (b.village || b.area < 220 || !st.skeleton?.creeks && !st.site.rivers?.length) return [];
-    const index = bankStations(st), near = [];
+    const index = bankStations(st), near: any[] = [];
     index.grid.query(...b.bbox, near, index.stamp, ++index.mark);
     if (!near.length) return [];
-    const occupied = [];
+    const occupied: any[] = [];
     for (let i = 0; i < o.parts.length; i += 8) occupied.push(o.parts.slice(i, i + 8));
-    const built = [], lanes = [], bankRoutes = /* @__PURE__ */ new Map(), placed = /* @__PURE__ */ new Set();
+    const built: any[] = [], lanes: any[] = [], bankRoutes: Map<any, any> = /* @__PURE__ */ new Map(), placed: Set<any> = /* @__PURE__ */ new Set();
     for (let i = 0; i < o.lanes.length; i += 5) lanes.push(o.lanes.slice(i, i + 5));
     near.sort((a, b2) => a - b2);
     for (const n of [...near, ...near.slice().reverse()]) {
@@ -86,7 +86,7 @@
           const lots = reservedLots.filter((q) => polysOverlap(poly, q));
           const sharesLot = lots.length === 1 && fits2(ctx, lots[0], poly);
           if (lots.length && !sharesLot) continue;
-          const faces = [];
+          const faces: any[] = [];
           for (const sign of [-1, 1]) {
             const door3 = [cx + nx * sign * (depth / 2), cy + ny * sign * (depth / 2)];
             const start2 = [door3[0] + nx * sign * 1.32, door3[1] + ny * sign * 1.32];

@@ -1,5 +1,46 @@
   // 星球推演 · 城市生成器源码/src/stronghold.ts
-  var plans = {
+interface StrongholdPlanDef {
+    ratio: number;
+    face: number;
+    square?: boolean;
+    corners: Array<[number, number]>;
+    note: string;
+}
+interface StrongholdRoadHit {
+    x: number;
+    y: number;
+    distance: number;
+    cost: number;
+    ang: number;
+}
+interface StrongholdGate {
+    x: number;
+    y: number;
+    ox: number;
+    oy: number;
+    reach: number;
+    exitX: number;
+    exitY: number;
+    depart: number;
+    fixed: boolean;
+    main: boolean;
+    courtX: number;
+    courtY: number;
+}
+interface StrongholdCandidate {
+    value: number;
+    x: number;
+    y: number;
+    kind: string;
+    capacity: any;
+    culture: any;
+    note: string;
+    points: number[];
+    court: number[];
+    gate: StrongholdGate;
+}
+
+  var plans: Record<string, StrongholdPlanDef> = {
     keep: {
       ratio: 1.1,
       face: 3,
@@ -79,7 +120,7 @@
       note: "\u53F0\u5730\u5821\uFF1A\u56F4\u5899\u5728\u5761\u80A9\u6536\u8F6C\uFF0C\u4E3B\u5854\u9760\u8F83\u7A33\u7684\u9AD8\u5904\uFF0C\u5165\u53E3\u53D6\u53EF\u6B65\u884C\u7684\u5761\u9762\u3002"
     }
   };
-  function nearestRoad(roads, x, y) {
+  function nearestRoad(roads: Array<{ pts: ArrayLike<number>; cls?: string }>, x: number, y: number): StrongholdRoadHit | null {
     let best = null;
     for (const road of roads) for (let i = 2; i < road.pts.length; i += 2) {
       const ax = road.pts[i - 2], ay = road.pts[i - 1], bx = road.pts[i], by = road.pts[i + 1];
@@ -91,17 +132,17 @@
     }
     return best;
   }
-  function dry(site, points, buffer) {
+  function dry(site: any, points: number[], buffer: number): boolean {
     return site.polyDry(points, buffer, 6);
   }
-  function planStronghold(site, CP, M, input, p) {
+  function planStronghold(site: any, CP: any, M: number[], input: any, p: any): StrongholdCandidate | null {
     const capacity = p.capacity;
     const { power } = seatScale("castle", input.city.realm, capacity, p.builtArea);
     const ground = site.groundAt(M[0], M[1]);
     const target = Math.min(site.half * site.half * 0.42, (1500 + capacity * 31) * (0.78 + 0.58 * power));
     const radius = Math.min(site.half * 0.47, 620), step = Math.max(24, site.cell);
     const gridRadius = Math.floor(radius / step) * step;
-    const candidates = [];
+    const candidates: Array<{ x: number; y: number; h: any; road: StrongholdRoadHit | null; score: number }> = [];
     for (let dy = -gridRadius; dy <= gridRadius; dy += step) for (let dx = -gridRadius; dx <= gridRadius; dx += step) {
       const x = M[0] + dx, y = M[1] + dy, d = Math.hypot(dx, dy);
       if (site.cityIsland && !site.cityIsland[site.idx(x, y)]) continue;
@@ -113,15 +154,15 @@
     }
     candidates.sort((a, b) => a.score - b.score);
     const buffer = Math.max(2.5, CP.wallW / 2);
-    const pointDry = (x, y, b) => !site.wet(x, y, b) && (!site.fine?.cd || site.fbil(site.fine.cd, x, y) > b);
+    const pointDry = (x: number, y: number, b: number) => !site.wet(x, y, b) && (!site.fine?.cd || site.fbil(site.fine.cd, x, y) > b);
     const fam = p.axes.culture, trad = p.tradition || fam, mat = p.axes.material;
     const timber = mat === "wood" || ["wood", "log", "halfTimber", "bambooThatch"].includes(p.materialKey);
     const levelPlan = fam === "east" ? "junbao" : fam === "mideast" || trad === "iranian" || trad === "southasian" || trad === "swahili" ? "qasr" : trad === "mediterranean" ? "castrum" : timber ? capacity < 900 ? "motte" : "bailey" : capacity < 1e3 ? "castle" : capacity < 2200 ? "castrum" : "bailey";
     const smallPlan = fam === "east" || fam === "mideast" || levelPlan === "qasr" ? "post" : "keep";
     const variants = [levelPlan, smallPlan, "ridge", "rock"];
-    let fallback = null, fallbackFraction = 1;
+    let fallback: StrongholdCandidate | null = null, fallbackFraction = 1;
     for (const fraction of [1, 0.78, 0.57, 0.4, 0.27]) {
-      let best = null, bestD = null;
+      let best: StrongholdCandidate | null = null, bestD: StrongholdCandidate | null = null;
       for (const { x, y, h, road, score } of candidates.slice(0, 32)) {
         const relief = p.axes.terrain === "hill" || p.axes.terrain === "mountain" || p.axes.terrain === "valley";
         const natural = road && road.distance > 6 ? Math.atan2(road.y - y, road.x - x) : (road?.ang ?? 0) + Math.PI / 2;
@@ -131,7 +172,7 @@
           const footprint2 = target * fraction, a0 = Math.sqrt(footprint2 * plan2.ratio) / 2, b0 = footprint2 / (4 * a0);
           for (let i = 0; i < 8; i++) {
             const angle = natural + i * Math.PI / 4, ox = Math.cos(angle), oy = Math.sin(angle);
-            const W2 = (u, v) => [x + oy * u * a0 + ox * v * b0, y - ox * u * a0 + oy * v * b0];
+            const W2 = (u: number, v: number) => [x + oy * u * a0 + ox * v * b0, y - ox * u * a0 + oy * v * b0];
             const points = plan2.corners.flatMap(([u, v]) => {
               if (kind !== "ridge" && kind !== "rock") return W2(u, v);
               const [px, py] = W2(u, v), drop = Math.max(0, h - site.groundAt(px, py));
@@ -170,7 +211,7 @@
               if (!pointInPoly(cx, cy, points) || !dry(site, [cx, cy, lx, ly], Math.max(3, p.wArterial * 0.34))) continue;
               const roadX = road?.x ?? lx + gateNormalX * 40, roadY = road?.y ?? ly + gateNormalY * 40;
               const rx = roadX - lx, ry = roadY - ly, length = Math.hypot(rx, ry), lead = Math.max(14, site.cell * 0.75);
-              let approach2 = null;
+              let approach2: number[] | null = null;
               for (const a of [length > 2 ? Math.atan2(ry, rx) : angle, Math.atan2(gateNormalY, gateNormalX)]) {
                 const dx = Math.cos(a), dy = Math.sin(a), ex = lx + dx * lead, ey = ly + dy * lead;
                 if (dx * gateNormalX + dy * gateNormalY < 0.1 || !dry(site, [lx, ly, ex, ey], 3) || site.slopeAt(ex, ey) > p.maxSlope) continue;
@@ -214,7 +255,7 @@
     }
     return fallback;
   }
-  function addStrongholdCourt(fort, blocks) {
+  function addStrongholdCourt(fort: any, blocks: any[]): { role: string; text: string; x: any; y: any; kind: string } {
     const { court: court2, gate, kind, x, y } = fort.stronghold;
     const old = blocks.filter((b) => !pointInPoly((b.bbox[0] + b.bbox[2]) / 2, (b.bbox[1] + b.bbox[3]) / 2, court2));
     blocks.splice(0, blocks.length, ...old);
@@ -237,7 +278,7 @@
       wealth: 0.5
     });
     if (fort.gates.includes(gate)) {
-      const entrance = fort.features.find((f) => f.kind === "gatehouse" && Math.hypot(f.x - gate.x, f.y - gate.y) < 0.1);
+      const entrance = fort.features.find((f: any) => f.kind === "gatehouse" && Math.hypot(f.x - gate.x, f.y - gate.y) < 0.1);
       if (entrance) {
         entrance.seatGate = true;
         entrance.access = [gate.x + gate.ox * gate.reach, gate.y + gate.oy * gate.reach, gate.x, gate.y, gate.courtX, gate.courtY];

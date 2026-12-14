@@ -85,6 +85,17 @@ jobs:
             site/engine/town/river-crossings.js \
             site/engine/town/berth-clearance.js \
             site/engine/town/wharf-layout.js \
+            site/engine/town/building-materials.js \
+            site/engine/town/stronghold.js \
+            site/engine/town/wall-site.js \
+            site/engine/town/inner-wall-junction.js \
+            site/engine/town/pass-layout.js \
+            site/engine/town/capital-courts.js \
+            site/engine/town/institution-kit.js \
+            site/engine/town/river-frontage.js \
+            site/engine/town/fort-wards.js \
+            site/engine/town/bank-housing.js \
+            site/engine/town/harbor-access.js \
             site/engine/core/history/date.js \
             site/engine/core/life-text.js \
             site/engine/town/town-worker.js \

@@ -1,26 +1,26 @@
   // 星球推演 · 城市生成器源码/src/river-frontage.ts
-  function box(cx, cy, ux, uy, width, depth) {
+  function box(cx: number, cy: number, ux: number, uy: number, width: number, depth: number): number[] {
     const dx = ux * width / 2, dy = uy * width / 2, ex = -uy * depth / 2, ey = ux * depth / 2;
     return [cx - dx - ex, cy - dy - ey, cx + dx - ex, cy + dy - ey, cx + dx + ex, cy + dy + ey, cx - dx + ex, cy - dy + ey];
   }
-  function addRiverFrontage({ site, g, blocks, docks, defenses, seed, maxSlope, urbanAt, clearOfMoat }) {
+  function addRiverFrontage({ site, g, blocks, docks, defenses, seed, maxSlope, urbanAt, clearOfMoat }: any): number {
     if (!site.rivers.length || !blocks.length) return 0;
     const alleyWidth = 2.25, alleyClearance = alleyWidth / 2 + 0.15;
-    const shapes = [], grid = new Grid(56), stamp = [];
+    const shapes: any[] = [], grid = new Grid(56), stamp: any[] = [];
     let mark = 0;
-    function reserve(poly) {
+    function reserve(poly: any): void {
       const bounds = bbox(poly);
       grid.insertBox(shapes.length, bounds[0], bounds[1], bounds[2], bounds[3]);
       shapes.push(poly);
     }
-    blocks.forEach((b) => reserve(b.poly));
-    docks.forEach((d) => reserve(d.poly));
+    blocks.forEach((b: any) => reserve(b.poly));
+    docks.forEach((d: any) => reserve(d.poly));
     const originalCount = blocks.length;
-    const near = (x, y, xx, yy, pad) => grid.query(Math.min(x, xx) - pad, Math.min(y, yy) - pad, Math.max(x, xx) + pad, Math.max(y, yy) + pad, [], stamp, ++mark);
-    const edge = (e) => [g.x[g.ea[e]], g.y[g.ea[e]], g.x[g.eb[e]], g.y[g.eb[e]]];
+    const near = (x: number, y: number, xx: number, yy: number, pad: number) => grid.query(Math.min(x, xx) - pad, Math.min(y, yy) - pad, Math.max(x, xx) + pad, Math.max(y, yy) + pad, [], stamp, ++mark);
+    const edge = (e: number): [number, number, number, number] => [g.x[g.ea[e]], g.y[g.ea[e]], g.x[g.eb[e]], g.y[g.eb[e]]];
     const shield = new Grid(64);
-    defenses.forEach(([x, y, xx, yy, w], i) => shield.insertBox(i, Math.min(x, xx) - w, Math.min(y, yy) - w, Math.max(x, xx) + w, Math.max(y, yy) + w));
-    function clearLine(a, b, pad) {
+    defenses.forEach(([x, y, xx, yy, w]: any, i: number) => shield.insertBox(i, Math.min(x, xx) - w, Math.min(y, yy) - w, Math.max(x, xx) + w, Math.max(y, yy) + w));
+    function clearLine(a: [number, number], b: [number, number], pad: number): boolean {
       const [x, y] = a, [xx, yy] = b;
       if (!site.polyDry([x, y, xx, yy], pad, 2.8) || !clearOfMoat(x, y, xx, yy, pad)) return false;
       const walls = shield.query(Math.min(x, xx) - pad, Math.min(y, yy) - pad, Math.max(x, xx) + pad, Math.max(y, yy) + pad, []);
@@ -30,7 +30,7 @@
       });
     }
     const greenBelt = Math.max(16, Math.min(28, (site.fine?.cf || 8) * 1.6));
-    const pending = [];
+    const pending: Array<{ x: number; y: number; ux: number; uy: number; bank: number; channel: any; k: number }> = [];
     for (const [channel, line] of site.rivers.entries()) {
       let next = 8, k = 0;
       for (let i = 3; i < line.length; i += 3) {
@@ -57,8 +57,8 @@
         next -= len;
       }
     }
-    const placed = /* @__PURE__ */ new Set();
-    const attempt = (i) => {
+    const placed = /* @__PURE__ */ new Set<number>();
+    const attempt = (i: number): void => {
       if (placed.has(i)) return;
       const { x, y, ux, uy, bank, channel, k } = pending[i], nx = -uy * bank, ny = ux * bank;
       const h = hash32(seed, "river-frontage", channel, k, bank);
@@ -69,17 +69,17 @@
         const roof2 = box(cx, cy, ux, uy, width, depth), lot = box(cx, cy, ux, uy, width + 2.8, depth + 3.8);
         const bb = bbox(lot);
         if (!site.polyDry(lot, 1.2, 2.5) || near(bb[0], bb[1], bb[2], bb[3], 0.1).some((j) => polysOverlap(lot, shapes[j], 0))) continue;
-        if (g.edgesNear(bb[0] - 15, bb[1] - 15, bb[2] + 15, bb[3] + 15).some((e) => distPolySeg(lot, ...edge(e)) < g.ew[e] / 2 + 0.4)) continue;
+        if (g.edgesNear(bb[0] - 15, bb[1] - 15, bb[2] + 15, bb[3] + 15).some((e: any) => distPolySeg(lot, ...edge(e)) < g.ew[e] / 2 + 0.4)) continue;
         if (lot.some((_, t) => t % 2 === 0 && !clearLine([lot[t], lot[t + 1]], [lot[(t + 2) % 8], lot[(t + 3) % 8]], 0.5))) continue;
-        let best;
+        let best: { door: [number, number]; porch: [number, number]; target: [number, number]; distance: number } | undefined;
         for (const face of [1, -1]) {
-          const door2 = [cx + nx * face * depth / 2, cy + ny * face * depth / 2];
-          const porch = [door2[0] + nx * face * 3.5, door2[1] + ny * face * 3.5];
+          const door2: [number, number] = [cx + nx * face * depth / 2, cy + ny * face * depth / 2];
+          const porch: [number, number] = [door2[0] + nx * face * 3.5, door2[1] + ny * face * 3.5];
           const reach = 56;
           for (const e of g.edgesNear(porch[0] - reach, porch[1] - reach, porch[0] + reach, porch[1] + reach)) {
             if (g.ebridge[e]) continue;
             const [ax, ay, bx, by] = edge(e), t = projSeg(...porch, ax, ay, bx, by);
-            const target = [ax + (bx - ax) * t, ay + (by - ay) * t];
+            const target: [number, number] = [ax + (bx - ax) * t, ay + (by - ay) * t];
             const distance4 = Math.hypot(target[0] - porch[0], target[1] - porch[1]);
             if (distance4 > reach || best && distance4 >= best.distance || distPolySeg(lot, ...porch, ...target) < alleyClearance || !clearLine(porch, target, alleyClearance)) continue;
             if (near(...porch, ...target, alleyClearance).some((j) => distPolySeg(shapes[j], ...porch, ...target) < alleyClearance)) continue;

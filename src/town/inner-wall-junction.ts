@@ -1,11 +1,11 @@
   // 星球推演 · 城市生成器源码/src/inner-wall-junction.ts
-  function joinInnerWallEnd(points, start, fort, site, creek, bridges, width, range, maxSlope) {
+  function joinInnerWallEnd(points: number[], start: boolean, fort: any, site: any, creek: ((x: number, y: number) => boolean) | undefined, bridges: any[], width: number, range: number, maxSlope: number): void {
     const i = start ? 0 : points.length - 2, j = start ? 2 : i - 2;
     const x = points[i], y = points[i + 1];
     const dx = x - points[j], dy = y - points[j + 1], step = Math.hypot(dx, dy);
     if (!step) return;
     const tx = dx / step, ty = dy / step;
-    const choices = [];
+    const choices: Array<{ x: number; y: number; cost: number; wall: any; index: number }> = [];
     for (const wall of fort.walls) {
       if (wall.kind !== "main") continue;
       const line = wall.pts;
@@ -29,8 +29,8 @@
     choices.sort((a, b) => a.cost - b.cost);
     for (const target of choices) {
       const qx = target.x, qy = target.y;
-      if (fort.gates.some((g) => distPtSeg(g.x, g.y, x, y, qx, qy) < fort.wallW * 2 + width / 2)) continue;
-      if (fort.features.some((f) => f.banks?.some(([gx, gy]) => distPtSeg(gx, gy, x, y, qx, qy) < fort.wallW + width / 2))) continue;
+      if (fort.gates.some((g: any) => distPtSeg(g.x, g.y, x, y, qx, qy) < fort.wallW * 2 + width / 2)) continue;
+      if (fort.features.some((f: any) => f.banks?.some(([gx, gy]: any) => distPtSeg(gx, gy, x, y, qx, qy) < fort.wallW + width / 2))) continue;
       if (bridges.some((b) => distSegSeg(x, y, qx, qy, b.a[0], b.a[1], b.b[0], b.b[1]) < (b.width + width) / 2 + 2)) continue;
       let clear = true;
       for (let k2 = 2; k2 < fort.ring.length && clear; k2 += 2) {

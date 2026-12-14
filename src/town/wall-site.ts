@@ -1,6 +1,28 @@
   // 星球推演 · 城市生成器源码/src/wall-site.ts
-  function creekWater(site, clearance) {
-    const segments = [];
+interface WallSiteFrame {
+    cx: number;
+    cy: number;
+    ux: number;
+    uy: number;
+    a: number;
+    b: number;
+}
+interface WallSiteMeasure {
+    exposure: number;
+    largeWater: number;
+    steep: number;
+    leading: number;
+    trailing: number;
+}
+interface WallSiteCut {
+    x: number;
+    y: number;
+    nx: number;
+    ny: number;
+}
+
+  function creekWater(site: any, clearance: number): ((x: number, y: number) => boolean) | null {
+    const segments: Array<{ ax: number; ay: number; bx: number; by: number; wa: number; wb: number }> = [];
     const grid = new Grid(48);
     for (const points of site.input.hydro?.creeks || []) {
       for (let i = 3; i < points.length; i += 3) {
@@ -13,7 +35,7 @@
     }
     if (!segments.length) return null;
     const marks = new Int32Array(segments.length);
-    const hits = [];
+    const hits: number[] = [];
     let query = 0;
     return (x, y) => {
       hits.length = 0;
@@ -25,11 +47,11 @@
       });
     };
   }
-  function alignWallWithCreeks(frame, site, creek, wallW, maxSlope) {
+  function alignWallWithCreeks(frame: WallSiteFrame, site: any, creek: (x: number, y: number) => boolean, wallW: number, maxSlope: number): WallSiteFrame {
     const clearance = Math.max(1, wallW * 0.22);
     const preferredCrossing = Math.max(28, wallW * 2.5);
     const sides = [[0, -1], [1, 0], [0, 1], [-1, 0]];
-    const measure = ({ cx, cy, ux, uy, a, b }, u, v) => {
+    const measure = ({ cx, cy, ux, uy, a, b }: WallSiteFrame, u: number, v: number): WallSiteMeasure => {
       const half = u ? b : a, n = Math.ceil(2 * half / 3);
       const step = 2 * half / n;
       let creekRun = 0, exposure = 0, largeWater = 0, steep = 0, leading = 0, atStart = true;
@@ -52,9 +74,9 @@
       exposure += Math.max(0, creekRun - preferredCrossing);
       return { exposure, largeWater, steep, leading: atStart ? creekRun : leading, trailing: creekRun };
     };
-    const sum = (tests, field) => tests.reduce((n, t) => n + t[field], 0);
-    const cornerCost = (tests, i) => 2 * Math.min(tests[i].trailing, tests[(i + 1) % 4].leading);
-    const creekCost = (tests) => sum(tests, "exposure") + tests.reduce((total, _, i) => total + cornerCost(tests, i), 0);
+    const sum = (tests: WallSiteMeasure[], field: keyof WallSiteMeasure): number => tests.reduce((n, t) => n + t[field], 0);
+    const cornerCost = (tests: WallSiteMeasure[], i: number): number => 2 * Math.min(tests[i].trailing, tests[(i + 1) % 4].leading);
+    const creekCost = (tests: WallSiteMeasure[]): number => sum(tests, "exposure") + tests.reduce((total, _, i) => total + cornerCost(tests, i), 0);
     let current = frame;
     let measurements = sides.map(([u, v]) => measure(current, u, v));
     for (const [side, [u, v]] of sides.entries()) {
@@ -85,7 +107,7 @@
     }
     return current;
   }
-  function wallClearsLakes(frame, site, wallWidth) {
+  function wallClearsLakes(frame: WallSiteFrame, site: any, wallWidth: number): boolean {
     const fine = site.fine;
     if (!fine?.lakeDistance) return true;
     const { cx, cy, ux, uy, a, b } = frame;
@@ -100,8 +122,8 @@
     }
     return true;
   }
-  function trimBankCorners(poly, site, wallWidth, creek, maxSlope) {
-    const points = [], cuts = [];
+  function trimBankCorners(poly: number[], site: any, wallWidth: number, creek: ((x: number, y: number) => boolean) | null | undefined, maxSlope: number): { points: number[]; cuts: WallSiteCut[] } {
+    const points: number[] = [], cuts: WallSiteCut[] = [];
     const margin = wallWidth * 1.1 + 1;
     for (let i = 0; i < 8; i += 2) {
       const x = poly[i], y = poly[i + 1];
@@ -111,7 +133,7 @@
         const al = Math.hypot(poly[j] - x, poly[j + 1] - y), bl = Math.hypot(poly[k] - x, poly[k + 1] - y);
         const az = [(poly[j] - x) / al, (poly[j + 1] - y) / al], bz = [(poly[k] - x) / bl, (poly[k + 1] - y) / bl];
         const cap = Math.min(al, bl) * 0.24, stride = Math.max(3, wallWidth * 0.5);
-        const firstBank = (dir) => {
+        const firstBank = (dir: number[]) => {
           let d = stride;
           while (d <= cap && site.wet(x + dir[0] * d, y + dir[1] * d, margin)) d += stride;
           return d;
@@ -140,7 +162,7 @@
     }
     return { points, cuts };
   }
-  function clipBankStreet(cuts, ax, ay, bx, by, margin) {
+  function clipBankStreet(cuts: WallSiteCut[], ax: number, ay: number, bx: number, by: number, margin: number): number[] | null {
     let a = 0, b = 1;
     for (const cut of cuts) {
       const start = (ax - cut.x) * cut.nx + (ay - cut.y) * cut.ny - margin;

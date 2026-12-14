@@ -1,22 +1,22 @@
   // 星球推演 · 城市生成器源码/src/fort-wards.ts
-  function strip2(ax, ay, bx, by, halfWidth) {
+  function strip2(ax: number, ay: number, bx: number, by: number, halfWidth: number): number[] | null {
     const dx = bx - ax, dy = by - ay, len = Math.hypot(dx, dy);
     if (len < 0.5) return null;
     const nx = -dy / len * halfWidth, ny = dx / len * halfWidth;
     return [ax - nx, ay - ny, bx - nx, by - ny, bx + nx, by + ny, ax + nx, ay + ny];
   }
-  function finishFortWard(layout, block, poly, wood) {
+  function finishFortWard(layout: any, block: any, poly: number[], wood: boolean): any {
     const [gx, gy] = block.gatePoint;
     const [ox, oy] = block.front;
-    const allowed = (q) => q.every((x, i) => i % 2 || pointInPoly(x, q[i + 1], poly));
-    const clear = (q) => allowed(q) && !layout.roofs.some((r) => polysOverlap(r.poly, q, 0));
+    const allowed = (q: any) => q.every((x: any, i: number) => i % 2 || pointInPoly(x, q[i + 1], poly));
+    const clear = (q: any) => allowed(q) && !layout.roofs.some((r: any) => polysOverlap(r.poly, q, 0));
     const entry = [gx - ox * block.gateDepth, gy - oy * block.gateDepth];
-    const courts = layout.yards.filter((y) => !y.surface && (y.kind === 5 || y.kind === 7));
-    const entrances = courts.flatMap((y) => {
+    const courts = layout.yards.filter((y: any) => !y.surface && (y.kind === 5 || y.kind === 7));
+    const entrances = courts.flatMap((y: any) => {
       const q = y.poly, x = (q[0] + q[4]) / 2, yy = (q[1] + q[5]) / 2;
-      return [[x, yy], ...q.flatMap((v, i) => i % 2 ? [] : [[v * 0.86 + x * 0.14, q[i + 1] * 0.86 + yy * 0.14]])];
-    }).sort((a, b) => Math.hypot(a[0] - gx, a[1] - gy) - Math.hypot(b[0] - gx, b[1] - gy));
-    const approach2 = block.stronghold !== "motte" && entrances.map(([x, y]) => strip2(entry[0], entry[1], x, y, 2.2)).find((q) => q && clear(q));
+      return [[x, yy], ...q.flatMap((v: number, i: number) => i % 2 ? [] : [[v * 0.86 + x * 0.14, q[i + 1] * 0.86 + yy * 0.14]])];
+    }).sort((a: any, b: any) => Math.hypot(a[0] - gx, a[1] - gy) - Math.hypot(b[0] - gx, b[1] - gy));
+    const approach2 = block.stronghold !== "motte" && entrances.map(([x, y]: any) => strip2(entry[0], entry[1], x, y, 2.2)).find((q: any) => q && clear(q));
     if (approach2) layout.yards.push({ poly: approach2, kind: 5 });
     if (block.capacity < 240 || area(poly) < 5500 || ["junbao", "post", "castrum", "castle", "qasr"].includes(block.stronghold)) return layout;
     const rim = insetEdges(poly, Array(poly.length / 2).fill(4.5))?.inner;
@@ -28,7 +28,7 @@
       const lane = strip2(ax, ay, rim[j], rim[j + 1], 1.65);
       if (!lane || !clear(lane)) continue;
       if (block.stronghold !== "motte") layout.yards.push({ poly: lane, kind: 5 });
-      const nx = -uy, ny = ux, F = (u, v) => [ax + ux * u + nx * v, ay + uy * u + ny * v];
+      const nx = -uy, ny = ux, F = (u: number, v: number) => [ax + ux * u + nx * v, ay + uy * u + ny * v];
       const t = projSeg(gx, gy, ax, ay, rim[j], rim[j + 1]);
       const gateEdge = Math.hypot(gx - ax - dx * t, gy - ay - dy * t) < block.gateDepth + 4;
       const service = gateEdge || block.stronghold === "ridge";
@@ -38,8 +38,8 @@
       for (let k = 0; k < count; k++) {
         const c = length * (k + 0.5) / count, half = unit3 / 2;
         const q = [...F(c - half, 3.3), ...F(c + half, 3.3), ...F(c + half, 3.3 + depth), ...F(c - half, 3.3 + depth)];
-        if (motte && (layout.yards.some(y => y.surface && polysOverlap(y.poly, q, 1)) || layout.roofs.some(r => polysOverlap(r.poly, q, 2)))) continue;
-        if (!clear(q) || distPolySeg(q, gx, gy, entry[0], entry[1]) < 5 || approach2 && polysOverlap(q, approach2, 0) || layout.walls.some((w) => distPolySeg(q, w[0], w[1], w[2], w[3]) < 1.5)) continue;
+        if (motte && (layout.yards.some((y: any) => y.surface && polysOverlap(y.poly, q, 1)) || layout.roofs.some((r: any) => polysOverlap(r.poly, q, 2)))) continue;
+        if (!clear(q) || distPolySeg(q, gx, gy, entry[0], entry[1]) < 5 || approach2 && polysOverlap(q, approach2, 0) || layout.walls.some((w: any) => distPolySeg(q, w[0], w[1], w[2], w[3]) < 1.5)) continue;
         ranges.push({
           poly: q,
           kind: block.culture === "mideast" ? ROOF.flat : service ? ROOF.gable : ROOF.hip,
@@ -51,27 +51,27 @@
     }
     return layout;
   }
-  function watchCourt(F, block, poly, wood) {
-    const { W: W2, D } = F, roofs = [], yards = [], walls = [];
+  function watchCourt(F: any, block: any, poly: number[], wood: boolean): any {
+    const { W: W2, D } = F, roofs: any[] = [], yards: any[] = [], walls: any[] = [];
     const [gx, gy] = block.gatePoint, [ox, oy] = block.front;
     const entry = [gx - ox * block.gateDepth, gy - oy * block.gateDepth];
     const gateU = ((entry[0] - F.ox) * F.rx + (entry[1] - F.oy) * F.ry) / W2;
     const mirror = gateU > 0.5;
-    const reflect = (u) => mirror ? 1 - u : u;
-    const P2 = (u, v) => F.P(reflect(u), v);
-    const rect = (l, r, t, b) => F.R(Math.min(reflect(l), reflect(r)), Math.max(reflect(l), reflect(r)), t, b);
-    const inside = (q) => q.every((n, i) => i % 2 || pointInPoly(n, q[i + 1], poly));
-    const floor = (q, kind) => {
+    const reflect = (u: number) => mirror ? 1 - u : u;
+    const P2 = (u: number, v: number) => F.P(reflect(u), v);
+    const rect = (l: number, r: number, t: number, b: number) => F.R(Math.min(reflect(l), reflect(r)), Math.max(reflect(l), reflect(r)), t, b);
+    const inside = (q: any) => q.every((n: any, i: number) => i % 2 || pointInPoly(n, q[i + 1], poly));
+    const floor = (q: any, kind: number) => {
       if (inside(q)) yards.push({ poly: q, kind });
     };
-    const roof2 = (u, v, w, d, kind, tone, height, use) => {
+    const roof2 = (u: number, v: number, w: number, d: number, kind: number, tone: number, height: number, use: string) => {
       const q = F.RM(reflect(u), v, w, d);
-      if (!inside(q) || distPolySeg(q, gx, gy, entry[0], entry[1]) < 2 || roofs.some((r) => polysOverlap(q, r.poly, 0))) return;
+      if (!inside(q) || distPolySeg(q, gx, gy, entry[0], entry[1]) < 2 || roofs.some((r: any) => polysOverlap(q, r.poly, 0))) return;
       roofs.push({ poly: q, kind, tone, height, use, axis: w >= d ? 0 : 1 });
     };
-    const path = (a, b, width) => {
+    const path = (a: any, b: any, width: number) => {
       const q = strip2(a[0], a[1], b[0], b[1], width / 2);
-      if (q && !roofs.some((r) => polysOverlap(q, r.poly, 0))) floor(q, 5);
+      if (q && !roofs.some((r: any) => polysOverlap(q, r.poly, 0))) floor(q, 5);
     };
     const east = block.culture === "east", mid = block.culture === "mideast";
     const local = mid ? ROOF.flat : ROOF.gable, range = east ? ROOF.hip : local;
@@ -91,7 +91,7 @@
     floor(rect(0.57, 0.73, 0.53, 0.81), 5);
     if (stocked) {
       floor(rect(0.7, 0.947, 0.46, 0.86), 7);
-      const fence2 = (u, v, x, y) => walls.push([...P2(u, v), ...P2(x, y)]);
+      const fence2 = (u: number, v: number, x: number, y: number) => walls.push([...P2(u, v), ...P2(x, y)]);
       fence2(0.94, 0.47, 0.94, 0.86);
       fence2(0.94, 0.86, 0.71, 0.86);
       fence2(0.94, 0.47, 0.72, 0.47);

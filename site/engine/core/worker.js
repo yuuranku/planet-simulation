@@ -4109,6 +4109,7 @@
                         if (G.Climate && G.Climate.bindTemperature) G.Climate.bindTemperature(instance);
                         if (G.Climate && G.Climate.bindPressure) G.Climate.bindPressure(instance);
                         if (G.Climate && G.Climate.bindWind) G.Climate.bindWind(instance);
+                        if (G.Climate && G.Climate.bindItcz) G.Climate.bindItcz(instance);
                         if (G.Hydro.bindRunoff) G.Hydro.bindRunoff(instance);
                     });
                 await nativeReady;
@@ -4128,6 +4129,7 @@
                 if (G.Climate && G.Climate.bindTemperatureFallback) G.Climate.bindTemperatureFallback();
                 if (G.Climate && G.Climate.bindPressureFallback) G.Climate.bindPressureFallback();
                 if (G.Climate && G.Climate.bindWindFallback) G.Climate.bindWindFallback();
+                if (G.Climate && G.Climate.bindItczFallback) G.Climate.bindItczFallback();
                 if (G.Hydro.bindRunoffFallback) G.Hydro.bindRunoffFallback();
                 nativeReady = Promise.resolve();
             }

@@ -296,6 +296,18 @@ export interface WindExports {
   wind_run(declSeason: number, declPrev: number, cellKm: number, hE: number, fE: number, retro: number, itczBase: number): void;
 }
 
+/** itcz_buffer 槽位：ITCZ 加权核（itcz.rs），exp 直算、容差验收。 */
+export const ItczBuffer = {
+  Out: 0, T: 1, IsLand: 2, CosLat: 3, Lat: 4, // Float32 / Float32 / Uint8 / Float32(H) / Float32(H)
+} as const;
+
+export interface ItczExports {
+  memory: WebAssembly.Memory;
+  itcz_prepare(w: number, h: number): number;
+  itcz_buffer(slot: number): number;
+  itcz_run(base: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -352,4 +364,5 @@ export interface KernelProvider {
   temp: TempExports;
   press: PressExports;
   wind: WindExports;
+  itcz: ItczExports;
 }

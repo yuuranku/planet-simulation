@@ -936,6 +936,97 @@ for (let y = 0; y < cH; y++) {
             return true;
         } catch (e) { return false; }
     }
+    // ITCZ（simulate 内拆出）：加权核（逐经度 exp 加权）入 Rust、平滑+摆动尾段留 JS；JS 全函数为兜底。
+    function itczOfJs(T, s, isLand, cosLat, lat, declSeason, itczN, seasonalNoise, cW, cH) {
+        const base = 0.45 * declSeason, out = new Float32Array(cW), lim = Math.abs(declSeason) * 1.05 + 4;
+        for (let x = 0; x < cW; x++) {
+            let tmax = -1e9;
+            for (let y = 0; y < cH; y++)
+                if (Math.abs(lat[y]) <= 32) {
+                    const t = T[y * cW + x];
+                    if (t > tmax)
+                        tmax = t;
+                }
+            let sw = 0, sl = 0, lw = 0;
+            for (let y = 0; y < cH; y++) {
+                const la = lat[y];
+                if (Math.abs(la) > 32)
+                    continue;
+                const i = y * cW + x;
+                const w = Math.exp((T[i] - tmax) / 2.5) * cosLat[y];
+                sw += w;
+                sl += w * la;
+                lw += w * isLand[i];
+            }
+            const lt = sw > 0 ? sl / sw : base, land = sw > 0 ? lw / sw : 0;
+            // 海上辐合带贴近基准位置，陆上随热低压明显偏移
+            out[x] = base + (0.3 + 0.7 * land) * (lt - base);
+        }
+        let a = out;
+        const R = Math.max(2, Math.round(cW / 64));
+        for (let p = 0; p < 2; p++) {
+            const b = new Float32Array(cW);
+            let acc = 0;
+            for (let k = -R; k <= R; k++)
+                acc += a[(k + cW) % cW];
+            for (let x = 0; x < cW; x++) {
+                b[x] = acc / (2 * R + 1);
+                acc += a[(x + R + 1) % cW] - a[(x - R + cW) % cW];
+            }
+            a = b;
+        }
+        for (let x = 0; x < cW; x++) {
+            const phase = s * seasonalNoise;
+            const wig = 3.5 * itczN(x / cW * 6, phase * 3.1) + 1.5 * itczN(x / cW * 17, 40 + phase);
+            a[x] = Math.max(-lim, Math.min(lim, a[x] + wig)) - base;
+        }
+        a.base = base;
+        return a; // 存的是相对基准纬度的偏移
+    }
+    function itczTailJs(a, s, base, lim, itczN, seasonalNoise, cW) {
+        const R = Math.max(2, Math.round(cW / 64));
+        for (let p = 0; p < 2; p++) {
+            const b = new Float32Array(cW);
+            let acc = 0;
+            for (let k = -R; k <= R; k++)
+                acc += a[(k + cW) % cW];
+            for (let x = 0; x < cW; x++) {
+                b[x] = acc / (2 * R + 1);
+                acc += a[(x + R + 1) % cW] - a[(x - R + cW) % cW];
+            }
+            a = b;
+        }
+        for (let x = 0; x < cW; x++) {
+            const phase = s * seasonalNoise;
+            const wig = 3.5 * itczN(x / cW * 6, phase * 3.1) + 1.5 * itczN(x / cW * 17, 40 + phase);
+            a[x] = Math.max(-lim, Math.min(lim, a[x] + wig)) - base;
+        }
+        a.base = base;
+        return a; // 存的是相对基准纬度的偏移
+    }
+    let itczKernel = null;
+    function bindItcz(instance) {
+        itczKernel = instance.exports;
+    }
+    function bindItczFallback() {
+        itczKernel = null;
+    }
+    function itczCore(out, T, isLand, cosLat, lat, base, cW, cH) {
+        if (!itczKernel)
+            return false;
+        try {
+            const { memory, itcz_prepare, itcz_buffer, itcz_run } = itczKernel;
+            if (!itcz_prepare(cW, cH))
+                return false;
+            new Float32Array(memory.buffer, itcz_buffer(1), cW * cH).set(T);
+            new Uint8Array(memory.buffer, itcz_buffer(2), cW * cH).set(isLand);
+            new Float32Array(memory.buffer, itcz_buffer(3), cH).set(cosLat);
+            new Float32Array(memory.buffer, itcz_buffer(4), cH).set(lat);
+            itcz_run(base);
+            out.set(new Float32Array(memory.buffer, itcz_buffer(0), cW));
+            return true;
+        } catch (e) { return false; }
+    }
     function simulate(P, cfg, progress) {
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
@@ -1081,50 +1172,10 @@ for (let y = 0; y < cH; y++) {
         // 逐经度的赤道辐合带：跟随热赤道（夏季大陆把它拉向高纬 → 季风），沿经度平滑并带轻微摆动，
         // 不再是一条按纬度画死的直线（否则雨林带、沙漠边缘、风带都会被横向切成直线）。
         function itczOf(T, s) {
-            const base = 0.45 * decl[s], out = new Float32Array(cW), lim = Math.abs(decl[s]) * 1.05 + 4;
-            for (let x = 0; x < cW; x++) {
-                let tmax = -1e9;
-                for (let y = 0; y < cH; y++)
-                    if (Math.abs(C.lat[y]) <= 32) {
-                        const t = T[y * cW + x];
-                        if (t > tmax)
-                            tmax = t;
-                    }
-                let sw = 0, sl = 0, lw = 0;
-                for (let y = 0; y < cH; y++) {
-                    const la = C.lat[y];
-                    if (Math.abs(la) > 32)
-                        continue;
-                    const i = y * cW + x;
-                    const w = Math.exp((T[i] - tmax) / 2.5) * C.cosLat[y];
-                    sw += w;
-                    sl += w * la;
-                    lw += w * isLand[i];
-                }
-                const lt = sw > 0 ? sl / sw : base, land = sw > 0 ? lw / sw : 0;
-                // 海上辐合带贴近基准位置，陆上随热低压明显偏移
-                out[x] = base + (0.3 + 0.7 * land) * (lt - base);
-            }
-            let a = out;
-            const R = Math.max(2, Math.round(cW / 64));
-            for (let p = 0; p < 2; p++) {
-                const b = new Float32Array(cW);
-                let acc = 0;
-                for (let k = -R; k <= R; k++)
-                    acc += a[(k + cW) % cW];
-                for (let x = 0; x < cW; x++) {
-                    b[x] = acc / (2 * R + 1);
-                    acc += a[(x + R + 1) % cW] - a[(x - R + cW) % cW];
-                }
-                a = b;
-            }
-            for (let x = 0; x < cW; x++) {
-                const phase = s * seasonalNoise;
-                const wig = 3.5 * itczN(x / cW * 6, phase * 3.1) + 1.5 * itczN(x / cW * 17, 40 + phase);
-                a[x] = Math.max(-lim, Math.min(lim, a[x] + wig)) - base;
-            }
-            a.base = base;
-            return a; // 存的是相对基准纬度的偏移
+            const base = 0.45 * decl[s], lim = Math.abs(decl[s]) * 1.05 + 4, out = new Float32Array(cW);
+            if (itczCore(out, T, isLand, C.cosLat, C.lat, base, cW, cH))
+                return itczTailJs(out, s, base, lim, itczN, seasonalNoise, cW);
+            return itczOfJs(T, s, isLand, C.cosLat, C.lat, decl[s], itczN, seasonalNoise, cW, cH);
         }
         // 某格所用的辐合带纬度：偏移只作用于热带与副热带，向高纬渐隐（否则极区格距极小，经向起伏会被放大成竖条纹）
         const itczMix = Float32Array.from(C.lat, la => 1 - smoothstep(28, 62, Math.abs(la)));
@@ -1590,5 +1641,5 @@ for (let y = 0; y < cH; y++) {
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs };
 })(typeof self !== 'undefined' ? self : this);

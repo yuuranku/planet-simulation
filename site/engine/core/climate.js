@@ -856,6 +856,86 @@ for (let y = 0; y < cH; y++)
             return true;
         } catch (e) { return false; }
     }
+    // 逐季风场（simulate 季节循环内拆出）：三圈环流+梯度风+越赤道气流，sin/cos/tanh/exp 直算（容差验收）。
+    function windFieldsJs(u, v, seaBreeze, Pp, rowPressure, lat, cosLat, regionalLand, fetchEquatorSea, fetchEquatorDeepSea, coastX, coastY, itczArr, itczBase, itczMix, declSeason, declPrev, cellKm, hE, fE, retro, cW, cH) {
+for (let y = 0; y < cH; y++) {
+            const dxKm = cellKm * Math.max(0.08, cosLat[y]);
+            // 科氏偏转随纬度连续变化（赤道处为 0），不在赤道两侧突然翻转
+            const defl = -retro * 45 * D2R * Math.max(-1, Math.min(1, lat[y] / 12));
+            const cd = Math.cos(defl), sd = Math.sin(defl);
+            for (let x = 0; x < cW; x++) {
+                const ph = lat[y] - (itczBase + itczArr[x] * itczMix[y]), ap = Math.abs(ph), sg = ph >= 0 ? 1 : -1;
+                let u0, v0;
+                // 三圈环流：各圈交界处风速连续（信风在副高处平滑减弱到 0，再接西风带）
+                if (ap < hE) {
+                    const t = ap / hE;
+                    u0 = -6 * (0.5 + 0.5 * Math.sin(Math.PI * t)) * (1 - smoothstep(0.62, 1, t));
+                    v0 = -sg * 3.2 * Math.sin(Math.PI * t);
+                }
+                else if (ap < fE) {
+                    const t = (ap - hE) / (fE - hE);
+                    u0 = 9 * Math.sin(Math.PI * t);
+                    v0 = sg * 1.6 * Math.sin(Math.PI * t);
+                }
+                else {
+                    const t = Math.min(1, (ap - fE) / (90 - fE));
+                    u0 = -4 * Math.sin(Math.PI * t);
+                    v0 = -sg * 1.5 * Math.sin(Math.PI * t);
+                }
+                u0 *= retro;
+                const i = y * cW + x;
+                const gx = (Pp[y * cW + (x + 1) % cW] - Pp[y * cW + (x - 1 + cW) % cW]) / (2 * dxKm);
+                const gy = y > 0 && y < cH - 1 ? (Pp[i - cW] - Pp[i + cW] - rowPressure[y - 1] + rowPressure[y + 1]) / (2 * cellKm) : 0;
+                const ax = -gx * 200, ay = -gy * 200;
+                const rx = ax * cd - ay * sd, ry = ax * sd + ay * cd;
+                const hemi = Math.tanh(lat[y] / 9), al = Math.abs(lat[y]);
+                const poleRow = Math.max(0, Math.min(cH - 1, y - Math.round(hemi * 850 / cellKm)));
+                const thermalLow = regionalLand[poleRow * cW + x];
+                const summerContrast = (declSeason + 0.18 * declPrev) * hemi / EARTH_TILT;
+                const tropicalBelt = Math.exp(-Math.pow((al - hE + 12) / 16, 2));
+                const equatorAir = 0.5 * (fetchEquatorSea[i] + fetchEquatorDeepSea[i]);
+                const crossFlow = 10 * summerContrast * tropicalBelt * thermalLow * equatorAir;
+                u[i] = u0 + rx + seaBreeze[i] * coastX[i] + retro * 0.90 * crossFlow;
+                v[i] = v0 + ry + seaBreeze[i] * coastY[i] + hemi * 0.85 * crossFlow;
+                seaBreeze[i] += crossFlow;
+            }
+        }
+    }
+    let windKernel = null;
+    function bindWind(instance) {
+        windKernel = instance.exports;
+    }
+    function bindWindFallback() {
+        windKernel = null;
+    }
+    function windFields(u, v, seaBreeze, Pp, rowPressure, lat, cosLat, regionalLand, fetchEquatorSea, fetchEquatorDeepSea, coastX, coastY, itczArr, itczBase, itczMix, declSeason, declPrev, cellKm, hE, fE, retro, cW, cH) {
+        if (!windKernel)
+            return false;
+        try {
+            const { memory, wind_prepare, wind_buffer, wind_run } = windKernel;
+            const n = cW * cH;
+            if (!wind_prepare(cW, cH))
+                return false;
+            const buf = () => memory.buffer;
+            new Float32Array(buf(), wind_buffer(2), n).set(seaBreeze);
+            new Float32Array(buf(), wind_buffer(3), n).set(Pp);
+            new Float32Array(buf(), wind_buffer(4), cH).set(rowPressure);
+            new Float32Array(buf(), wind_buffer(5), cH).set(lat);
+            new Float32Array(buf(), wind_buffer(6), cH).set(cosLat);
+            new Float32Array(buf(), wind_buffer(7), n).set(regionalLand);
+            new Float32Array(buf(), wind_buffer(8), n).set(fetchEquatorSea);
+            new Float32Array(buf(), wind_buffer(9), n).set(fetchEquatorDeepSea);
+            new Float32Array(buf(), wind_buffer(10), n).set(coastX);
+            new Float32Array(buf(), wind_buffer(11), n).set(coastY);
+            new Float32Array(buf(), wind_buffer(12), cW).set(itczArr);
+            new Float32Array(buf(), wind_buffer(13), cH).set(itczMix);
+            wind_run(declSeason, declPrev, cellKm, hE, fE, retro, itczBase);
+            u.set(new Float32Array(buf(), wind_buffer(0), n));
+            v.set(new Float32Array(buf(), wind_buffer(1), n));
+            seaBreeze.set(new Float32Array(buf(), wind_buffer(2), n));
+            return true;
+        } catch (e) { return false; }
+    }
     function simulate(P, cfg, progress) {
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
@@ -1115,48 +1195,8 @@ for (let y = 0; y < cH; y++)
             }
             // 风：三圈环流 + 气压梯度风（科氏偏转）
             const u = new Float32Array(N), v = new Float32Array(N);
-            for (let y = 0; y < cH; y++) {
-                const dxKm = cellKm * Math.max(0.08, C.cosLat[y]);
-                // 科氏偏转随纬度连续变化（赤道处为 0），不在赤道两侧突然翻转
-                const defl = -retro * 45 * D2R * Math.max(-1, Math.min(1, C.lat[y] / 12));
-                const cd = Math.cos(defl), sd = Math.sin(defl);
-                for (let x = 0; x < cW; x++) {
-                    const ph = C.lat[y] - itczAt(itczX, x, y), ap = Math.abs(ph), sg = ph >= 0 ? 1 : -1;
-                    let u0, v0;
-                    // 三圈环流：各圈交界处风速连续（信风在副高处平滑减弱到 0，再接西风带）
-                    if (ap < hE) {
-                        const t = ap / hE;
-                        u0 = -6 * (0.5 + 0.5 * Math.sin(Math.PI * t)) * (1 - smoothstep(0.62, 1, t));
-                        v0 = -sg * 3.2 * Math.sin(Math.PI * t);
-                    }
-                    else if (ap < fE) {
-                        const t = (ap - hE) / (fE - hE);
-                        u0 = 9 * Math.sin(Math.PI * t);
-                        v0 = sg * 1.6 * Math.sin(Math.PI * t);
-                    }
-                    else {
-                        const t = Math.min(1, (ap - fE) / (90 - fE));
-                        u0 = -4 * Math.sin(Math.PI * t);
-                        v0 = -sg * 1.5 * Math.sin(Math.PI * t);
-                    }
-                    u0 *= retro;
-                    const i = y * cW + x;
-                    const gx = (Pp[y * cW + (x + 1) % cW] - Pp[y * cW + (x - 1 + cW) % cW]) / (2 * dxKm);
-                    const gy = y > 0 && y < cH - 1 ? (Pp[i - cW] - Pp[i + cW] - rowPressure[y - 1] + rowPressure[y + 1]) / (2 * cellKm) : 0;
-                    const ax = -gx * 200, ay = -gy * 200;
-                    const rx = ax * cd - ay * sd, ry = ax * sd + ay * cd;
-                    const hemi = Math.tanh(C.lat[y] / 9), al = Math.abs(C.lat[y]);
-                    const poleRow = Math.max(0, Math.min(cH - 1, y - Math.round(hemi * 850 / cellKm)));
-                    const thermalLow = regionalLand[poleRow * cW + x];
-                    const summerContrast = (decl[s] + 0.18 * decl[prev[s]]) * hemi / EARTH_TILT;
-                    const tropicalBelt = Math.exp(-Math.pow((al - hE + 12) / 16, 2));
-                    const equatorAir = 0.5 * (fetch.equator.sea[i] + fetch.equatorDeep.sea[i]);
-                    const crossFlow = 10 * summerContrast * tropicalBelt * thermalLow * equatorAir;
-                    u[i] = u0 + rx + seaBreeze[i] * coastX[i] + retro * 0.90 * crossFlow;
-                    v[i] = v0 + ry + seaBreeze[i] * coastY[i] + hemi * 0.85 * crossFlow;
-                    seaBreeze[i] += crossFlow;
-                }
-            }
+            if (!windFields(u, v, seaBreeze, Pp, rowPressure, C.lat, C.cosLat, regionalLand, fetch.equator.sea, fetch.equatorDeep.sea, coastX, coastY, itczX, itczX.base, itczMix, decl[s], decl[prev[s]], cellKm, hE, fE, retro, cW, cH))
+                windFieldsJs(u, v, seaBreeze, Pp, rowPressure, C.lat, C.cosLat, regionalLand, fetch.equator.sea, fetch.equatorDeep.sea, coastX, coastY, itczX, itczX.base, itczMix, decl[s], decl[prev[s]], cellKm, hE, fE, retro, cW, cH);
             correctWind(s, decl[s], u, v, seaBreeze);
             const windSea = windMarine(C, isLand, eC, cellKm, u, v, 3000);
             U.push(u);
@@ -1550,5 +1590,5 @@ for (let y = 0; y < cH; y++)
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs };
 })(typeof self !== 'undefined' ? self : this);

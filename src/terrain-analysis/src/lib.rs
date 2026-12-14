@@ -13,6 +13,7 @@ mod priority_flood;
 mod prox;
 mod sd;
 mod temp;
+mod wind;
 
 #[derive(Default)]
 struct TerrainAnalysis {

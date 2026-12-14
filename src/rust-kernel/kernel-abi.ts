@@ -281,6 +281,21 @@ export interface PressExports {
   press_run(hE: number, fE: number, itczBase: number): void;
 }
 
+/** wind_buffer 槽位：逐季风场（wind.rs），sin/cos/tanh/exp 直算、容差验收。 */
+export const WindBuffer = {
+  U: 0, V: 1, Breeze: 2, Pp: 3, // Float32Array（Breeze 入/出）
+  RowPressure: 4, Lat: 5, CosLat: 6, // Float32Array（逐行）
+  RegionalLand: 7, FetchEqSea: 8, FetchEqDeep: 9, CoastX: 10, CoastY: 11, // Float32Array
+  ItczArr: 12, ItczMix: 13, // Float32Array（逐列/逐行）
+} as const;
+
+export interface WindExports {
+  memory: WebAssembly.Memory;
+  wind_prepare(w: number, h: number): number;
+  wind_buffer(slot: number): number;
+  wind_run(declSeason: number, declPrev: number, cellKm: number, hE: number, fE: number, retro: number, itczBase: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -336,4 +351,5 @@ export interface KernelProvider {
   cadv: CadvExports;
   temp: TempExports;
   press: PressExports;
+  wind: WindExports;
 }

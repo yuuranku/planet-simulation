@@ -175,3 +175,9 @@ site/engine/app/creation-save-worker.js
 # app 巨型文件拼装输出（build:ui-parts 生成）
 site/engine/app/creation-studio.js
 site/engine/app/timeline.js
+
+# app 其余 TS 输出与拼装输出（main/map 为 build:ui-parts 拼装）
+site/engine/app/inscribe.js
+site/engine/app/export-studio.js
+site/engine/app/main.js
+site/engine/app/map.js

@@ -1,7 +1,7 @@
 /* 地图嵌字系统：支持单点/平滑曲线排布、四级缩放显示层级（全图/区域/地方/详图）、
  * 原生注记风格预设、完整撤销/重做与键盘快捷键，以及独立的嵌字清单视图。
  * 渲染接入 MapView.drawLabels，共用地图字体、描边、风格滤镜与避让体系。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     const LEVELS = [
         { lv: 0, name: '全图', sub: '<2.5×', fly: 1.4 },
@@ -20,19 +20,19 @@
         { id: 'plain', label: '平原', size: 13, weight: 600, italic: false, color: '#5c7044', ls: 4, halo: 3, minLv: 0, maxLv: 3, fitCurve: true, curveFill: 0.78 },
         { id: 'city', label: '城邑', size: 11.5, weight: 600, italic: false, color: '#3a2a1e', ls: 0.5, halo: 3, minLv: 2, maxLv: 3, fitCurve: false, curveFill: 0.65 }
     ];
-    const PRESET_BY_ID = Object.fromEntries(PRESETS.map(p => [p.id, p]));
-    const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-    const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+    const PRESET_BY_ID: Record<string, any> = Object.fromEntries(PRESETS.map((p: any) => [p.id, p]));
+    const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
+    const clamp = (v: number, a: number, b: number): number => v < a ? a : v > b ? b : v;
     const uid = () => 'cl_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
     const MAX_UNDO = 60;
 
-    function normalizeItem(raw) {
+    function normalizeItem(raw: any): any {
         if (!raw || typeof raw !== 'object')
             return null;
         const text = typeof raw.text === 'string' ? raw.text.slice(0, 120) : '';
         if (!Array.isArray(raw.pts) || raw.pts.length > 64)
             return null;
-        const pts = [];
+        const pts: [number, number][] = [];
         for (const p of raw.pts) {
             if (!Array.isArray(p) || p.length < 2 || !Number.isFinite(+p[0]) || !Number.isFinite(+p[1]))
                 return null;
@@ -64,11 +64,11 @@
         };
     }
 
-    function normalizeList(items) {
+    function normalizeList(items: any): any[] {
         if (!Array.isArray(items))
             return [];
-        const out = [];
-        const seen = new Set();
+        const out: any[] = [];
+        const seen = new Set<string>();
         for (const item of items.slice(0, 500)) {
             const n = normalizeItem(item);
             if (!n)
@@ -81,7 +81,7 @@
         return out;
     }
 
-    function tierLabel(minLv, maxLv) {
+    function tierLabel(minLv: number, maxLv: number): string {
         if (minLv === 0 && maxLv === 3)
             return '全图–详图';
         if (minLv === maxLv)
@@ -89,11 +89,11 @@
         return LEVELS[minLv].name + '–' + LEVELS[maxLv].name;
     }
 
-    function presetLabel(id) {
+    function presetLabel(id: string): string {
         return PRESET_BY_ID[id]?.label || '注记';
     }
 
-    function centerOf(cl, W) {
+    function centerOf(cl: any, W: number): any {
         if (!cl?.pts?.length)
             return null;
         if (cl.pts.length === 1)
@@ -113,28 +113,28 @@
         return [((sx / cl.pts.length) % W + W) % W, sy / cl.pts.length];
     }
 
-    let host = null;
-    let dragState = null; // { id, index, copy, committed }
-    let selectedNode = null; // { id, index }
+    let host: any = null;
+    let dragState: any = null; // { id, index, copy, committed }
+    let selectedNode: any = null; // { id, index }
     let defaultPreset = 'ocean';
-    let panelTab = 'edit'; // 'edit' | 'list'
+    let panelTab: string = 'edit'; // 'edit' | 'list'
     let listQuery = '';
-    let listFilter = 'all'; // 'all' | 'visible'
-    let undoStack = [];
-    let redoStack = [];
-    let lastInputUndo = { id: null, prop: null, at: 0 };
+    let listFilter: string = 'all'; // 'all' | 'visible'
+    let undoStack: string[] = [];
+    let redoStack: string[] = [];
+    let lastInputUndo: any = { id: null, prop: null, at: 0 };
     let keyBound = false;
 
-    function list() {
+    function list(): any[] {
         return host ? (host.app.customLabels || (host.app.customLabels = [])) : [];
     }
 
-    function active() {
+    function active(): any {
         const id = host?.app.activeCustomLabelId;
         return id ? list().find(x => x.id === id) || null : null;
     }
 
-    function snapshot() {
+    function snapshot(): string {
         return JSON.stringify({
             labels: list(),
             activeId: host?.app.activeCustomLabelId || null
@@ -160,10 +160,10 @@
         lastInputUndo = { id: null, prop: null, at: 0 };
     }
 
-    function restoreSnapshot(raw) {
+    function restoreSnapshot(raw: any): void {
         if (!host)
             return;
-        let parsed;
+        let parsed: any;
         try {
             parsed = JSON.parse(raw);
         }
@@ -203,17 +203,17 @@
     function blurToolInput() {
         const ae = document.activeElement;
         if (ae && ae.closest && ae.closest('#toolCard') && (ae.tagName === 'INPUT' || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT'))
-            ae.blur();
+            (ae as any).blur();
     }
 
-    function isTypingTarget(el) {
+    function isTypingTarget(el: any): boolean {
         if (!el)
             return false;
         const tag = el.tagName;
         return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || !!el.isContentEditable;
     }
 
-    function setActive(id, switchToEdit = false) {
+    function setActive(id: any, switchToEdit: boolean = false): void {
         if (!host)
             return;
         host.app.activeCustomLabelId = id || null;
@@ -232,7 +232,7 @@
         catch (_) { }
     }
 
-    function changed(rerenderCard = false) {
+    function changed(rerenderCard: boolean = false): void {
         if (!host)
             return;
         host.save();
@@ -243,7 +243,7 @@
         notifyEvidenceList();
     }
 
-    function createLabel(gx, gy, presetId = defaultPreset) {
+    function createLabel(gx: number, gy: number, presetId: string = defaultPreset): any {
         commitUndo();
         const p = PRESET_BY_ID[presetId] || PRESETS[0];
         const W = host.app.data.W, H = host.app.data.H;
@@ -280,7 +280,7 @@
         return item;
     }
 
-    function removeById(id, silent = false) {
+    function removeById(id: string, silent: boolean = false): boolean {
         if (!host)
             return false;
         const arr = list();
@@ -317,7 +317,7 @@
         return removeById(cur.id);
     }
 
-    function flyToLabel(cl) {
+    function flyToLabel(cl: any): void {
         if (!host || !cl || !host.app.data)
             return;
         const c = centerOf(cl, host.app.data.W);
@@ -328,7 +328,7 @@
         host.map.flyTo(c[0], c[1], LEVELS[targetLv].fly);
     }
 
-    function applyPreset(cl, presetId) {
+    function applyPreset(cl: any, presetId: string): void {
         const p = PRESET_BY_ID[presetId];
         if (!cl || !p)
             return;
@@ -348,7 +348,7 @@
         changed(true);
     }
 
-    function hitHandle(sx, sy, mv) {
+    function hitHandle(sx: number, sy: number, mv: any): any {
         if (!host || host.app.tool !== 'inscribe' || !mv.d)
             return null;
         const cl = active();
@@ -356,7 +356,7 @@
             return null;
         const W = mv.W, ks = mv.copies();
         // 1. 先检测已有控制点圆钮
-        let best = null, bd = 13;
+        let best: any = null, bd: number = 13;
         for (let i = 0; i < cl.pts.length; i++) {
             const [px, py] = cl.pts[i];
             for (const k of ks) {
@@ -372,8 +372,8 @@
             return best;
         // 2. 再检测曲线段中点加号（拖动中点即在两节点间插入控制点并顺手弯曲）
         if (cl.pts.length >= 2 && cl.pts.length < 24) {
-            let bestMid = null, bdm = 11;
-            const unwrapped = [[cl.pts[0][0], cl.pts[0][1]]];
+            let bestMid: any = null, bdm: number = 11;
+            const unwrapped: [number, number][] = [[cl.pts[0][0], cl.pts[0][1]]];
             for (let i = 1; i < cl.pts.length; i++) {
                 const prev = unwrapped[i - 1][0];
                 unwrapped.push([cl.pts[i][0] + Math.round((prev - cl.pts[i][0]) / W) * W, cl.pts[i][1]]);
@@ -396,8 +396,8 @@
         return null;
     }
 
-    function hitExistingLabel(sx, sy, mv) {
-        const hit = (mv.hits || []).slice().reverse().find(h =>
+    function hitExistingLabel(sx: number, sy: number, mv: any): any {
+        const hit = (mv.hits || []).slice().reverse().find((h: any) =>
             h.id && h.id.startsWith('custom:') &&
             sx >= h.box[0] - 4 && sx <= h.box[2] + 4 && sy >= h.box[1] - 4 && sy <= h.box[3] + 4
         );
@@ -418,7 +418,7 @@
         return null;
     }
 
-    function drawOverlay(c, mv, ks) {
+    function drawOverlay(c: any, mv: any, ks: any): void {
         if (!host || host.app.tool !== 'inscribe' || !mv.d)
             return;
         const W = mv.W, v = mv.view, s = v.s;
@@ -473,7 +473,7 @@
                     }
                 }
                 if (cl.pts.length < 24) {
-                    const unwrapped = [[cl.pts[0][0], cl.pts[0][1]]];
+                    const unwrapped: [number, number][] = [[cl.pts[0][0], cl.pts[0][1]]];
                     for (let i = 1; i < cl.pts.length; i++) {
                         const prev = unwrapped[i - 1][0];
                         unwrapped.push([cl.pts[i][0] + Math.round((prev - cl.pts[i][0]) / W) * W, cl.pts[i][1]]);
@@ -534,9 +534,9 @@
         c.restore();
     }
 
-    function renderItemsHtml(items, cur, lv, compact) {
+    function renderItemsHtml(items: any[], cur: any, lv: number, compact: boolean): string {
         const q = compact ? '' : listQuery.trim().toLowerCase();
-        const filtered = items.filter(it => {
+        const filtered = items.filter((it: any) => {
             if (!compact && listFilter === 'visible' && (lv < it.minLv || lv > it.maxLv))
                 return false;
             if (q) {
@@ -549,7 +549,7 @@
         if (!filtered.length) {
             return `<p class="ins-empty">${items.length ? '当前筛选下没有匹配的嵌字。' : '还没有嵌入文字。在「编辑」页点击地图任意位置即可放置。'}</p>`;
         }
-        return `<div class="ins-list${compact ? ' compact' : ''}">${filtered.map(it => {
+        return `<div class="ins-list${compact ? ' compact' : ''}">${filtered.map((it: any) => {
             const on = cur && cur.id === it.id;
             const visibleNow = lv >= it.minLv && lv <= it.maxLv;
             const meta = `${presetLabel(it.preset)} · ${tierLabel(it.minLv, it.maxLv)} · ${it.pts.length >= 2 ? '曲线' + it.pts.length + '点' : '单点'}`;
@@ -570,7 +570,7 @@
         }).join('')}</div>`;
     }
 
-    function renderCard(card, focusInput) {
+    function renderCard(card: any, focusInput: boolean): void {
         if (!host || !host.app.data)
             return;
         const lv = host.map.level ? host.map.level() : 0;
@@ -695,13 +695,13 @@
         badge.textContent = `当前：${LEVELS[lv].name} (${zr.toFixed(1)}×)`;
         const card = document.getElementById('toolCard');
         if (card) {
-            card.querySelectorAll('.ins-tier').forEach(b => b.classList.toggle('now', +b.dataset.insLv === lv));
+            card.querySelectorAll('.ins-tier').forEach((b: any) => b.classList.toggle('now', +b.dataset.insLv === lv));
             if (panelTab === 'list')
                 renderCard(card, false);
         }
     }
 
-    function handleCardClick(e) {
+    function handleCardClick(e: any): boolean {
         if (!host || host.app.tool !== 'inscribe')
             return false;
         const tabBtn = e.target.closest('[data-ins-tab]');
@@ -849,7 +849,7 @@
                     ...cl,
                     id: uid(),
                     text: cl.text + ' 副本',
-                    pts: cl.pts.map(([x, y]) => [((x + 18) % W + W) % W, clamp(y + 12, 0, H)])
+                    pts: cl.pts.map(([x, y]: any) => [((x + 18) % W + W) % W, clamp(y + 12, 0, H)])
                 });
                 list().push(copy);
                 host.app.activeCustomLabelId = copy.id;
@@ -875,7 +875,7 @@
         return false;
     }
 
-    function handleCardInput(e) {
+    function handleCardInput(e: any): boolean {
         if (!host || host.app.tool !== 'inscribe')
             return false;
         if (e.target.dataset.insSearch) {
@@ -887,7 +887,7 @@
                 if (wrap) {
                     const tmp = document.createElement('div');
                     tmp.innerHTML = renderItemsHtml(list(), active(), lv, false);
-                    wrap.replaceWith(tmp.firstElementChild);
+                    wrap.replaceWith(tmp.firstElementChild as any);
                 }
             }
             return true;
@@ -922,7 +922,7 @@
         if (prop === 'text' || prop === 'color') {
             const row = card?.querySelector(`[data-ins-sel="${cur.id}"]`);
             if (row) {
-                const b = row.querySelector('b'), sw = row.querySelector('.ins-swatch');
+                const b: any = row.querySelector('b'), sw: any = row.querySelector('.ins-swatch');
                 if (b && prop === 'text') b.textContent = cur.text || '（未命名）';
                 if (sw && prop === 'color') sw.style.background = cur.color;
             }
@@ -931,7 +931,7 @@
         return true;
     }
 
-    function handleShortcut(op) {
+    function handleShortcut(op: string): boolean {
         if (!host || host.app.tool !== 'inscribe' || !host.app.data)
             return false;
         if (op === 'undo')
@@ -943,20 +943,20 @@
         return false;
     }
 
-    function handleKeyDown(e) {
+    function handleKeyDown(e: any): void {
         if (!host || host.app.tool !== 'inscribe' || !host.app.data || e.isComposing)
             return;
         const ae = document.activeElement;
         if (ae && ae.id === 'insText') {
             if (e.key === 'Enter') {
                 e.preventDefault();
-                ae.blur();
+                (ae as any).blur();
                 return;
             }
             if (e.key === 'Escape') {
                 e.preventDefault();
                 e.stopPropagation();
-                ae.blur();
+                (ae as any).blur();
                 return;
             }
         }
@@ -984,7 +984,7 @@
         }
     }
 
-    function init(h) {
+    function init(h: any): void {
         host = h;
         const { app } = host;
         app.customLabels = app.customLabels || [];
@@ -995,7 +995,7 @@
             document.addEventListener('keydown', handleKeyDown, true);
         }
 
-        app.onCanvasPointerDown = (e, mv) => {
+        app.onCanvasPointerDown = (e: any, mv: any) => {
             if (app.tool !== 'inscribe' || !mv.d)
                 return false;
             blurToolInput();
@@ -1020,7 +1020,7 @@
             return true;
         };
 
-        app.onCanvasPointerMove = (e, mv) => {
+        app.onCanvasPointerMove = (e: any, mv: any) => {
             if (!dragState || !mv.d)
                 return;
             const cl = list().find(x => x.id === dragState.id);
@@ -1045,7 +1045,7 @@
                 changed(true);
         };
 
-        app.onCanvasContextMenu = (e, mv) => {
+        app.onCanvasContextMenu = (e: any, mv: any) => {
             if (app.tool !== 'inscribe' || !mv.d)
                 return false;
             const hit = hitHandle(e.offsetX, e.offsetY, mv);
@@ -1063,7 +1063,7 @@
             return true;
         };
 
-        app.getCanvasCursor = (e, mv) => {
+        app.getCanvasCursor = (e: any, mv: any) => {
             if (app.tool !== 'inscribe' || !mv.d)
                 return '';
             if (dragState)
@@ -1075,7 +1075,7 @@
         };
     }
 
-    function onMapClick(gx, gy, sx, sy) {
+    function onMapClick(gx: number, gy: number, sx: number, sy: number): void {
         if (!host || !host.app.data)
             return;
         blurToolInput();
@@ -1102,7 +1102,7 @@
         changed(true);
     }
 
-    function openFor(id, fly = false) {
+    function openFor(id: string, fly: boolean = false): void {
         if (!host)
             return;
         const cl = list().find(x => x.id === id);

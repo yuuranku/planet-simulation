@@ -1,24 +1,24 @@
-    const HER_COL = { religious: '#6b3fa0', war: '#a8322a', culture: '#8a6a2e' };
+    const HER_COL: any = { religious: '#6b3fa0', war: '#a8322a', culture: '#8a6a2e' };
     // 遗迹图标与城市符号：与历史时间线共用 app/icons.js
     const HER_ICON = G.MapIcons.GLYPH;
-    const herKey = o => o.cat === 'war' && o.kind === 'ruin' ? 'burned' : o.kind;
-    const herSvg = (k, col, size = 20) => G.MapIcons.svgBadge(k, col, size);
+    const herKey = (o: any) => o.cat === 'war' && o.kind === 'ruin' ? 'burned' : o.kind;
+    const herSvg = (k: any, col: any, size: any = 20) => G.MapIcons.svgBadge(k, col, size);
     MapView.HER_COL = HER_COL;
     MapView.HER_ICON = HER_ICON;
     MapView.herKey = herKey;
     MapView.herSvg = herSvg;
     // 城市重要性：人口为本；都城按其国家大小加权（大国之都先于小国之都），大都会再加权
-    MP.citySig = function () {
+    MP.citySig = function (this: any) {
         if (this.cityScore && this.cityScore.d === this.d)
             return this.cityScore.v;
-        const d = this.d, K = d.countries || [], maxA = Math.max(1, ...K.map(k => k.area || 0));
-        const v = d.cities.map(ct => { const cap = ct.capital !== undefined, k = cap ? K[ct.capital] : null; return Math.max(1, ct.pop || 1) * (cap ? 2.2 + 6 * Math.sqrt((k && k.area || 0) / maxA) : 1) * (ct.tier === 'metropolis' ? 1.6 : 1) * (ct.tier === 'site' ? 0.3 : 1); });
+        const d = this.d, K = d.countries || [], maxA = Math.max(1, ...K.map((k: any) => k.area || 0));
+        const v = d.cities.map((ct: any) => { const cap = ct.capital !== undefined, k: any = cap ? K[ct.capital] : null; return Math.max(1, ct.pop || 1) * (cap ? 2.2 + 6 * Math.sqrt((k && k.area || 0) / maxA) : 1) * (ct.tier === 'metropolis' ? 1.6 : 1) * (ct.tier === 'site' ? 0.3 : 1); });
         this.cityScore = { d, v };
         return v;
     };
     // 原子化 POI 排布：四向（右→左→上→下）先探测图标盒 + 文字盒均不碰撞后再统一占位绘制，彻底杜绝孤标挤字
-    MP._placePoiAtomic = function (sx, sy, R, label, style, overlaps, reserve, lv, id, PH, LS, LP) {
-        const iconBox = [sx - R - 2, sy - R - 2, sx + R + 2, sy + R + 2];
+    MP._placePoiAtomic = function (this: any, sx: any, sy: any, R: any, label: any, style: any, overlaps: any, reserve: any, lv: any, id: any, PH: any, LS: any, LP: any) {
+        const iconBox: any = [sx - R - 2, sy - R - 2, sx + R + 2, sy + R + 2];
         if (overlaps(iconBox[0], iconBox[1], iconBox[2], iconBox[3])) return null;
         if (!label) {
             reserve(iconBox);
@@ -29,13 +29,13 @@
         c.font = `${style.weight || 600} ${size}px ${FONT}`;
         const tw = c.measureText(label).width;
         const pad = LP || 2;
-        const dirs = [
+        const dirs: any = [
             [sx + R + 4, sy, 'left'],
             [sx - R - 4 - tw, sy, 'left'],
             [sx, sy - R - 4 - size * 0.5, 'center'],
             [sx, sy + R + 4 + size * 0.5, 'center']
         ];
-        let picked = null;
+        let picked: any = null;
         for (const [tx, ty, align] of dirs) {
             const bx0 = align === 'left' ? tx - pad : tx - tw / 2 - pad;
             const bx1 = align === 'left' ? tx + tw + pad : tx + tw / 2 + pad;
@@ -54,7 +54,7 @@
         }
         return { iconBox, textSpec: picked };
     };
-    MP._drawPoiText = function (label, spec, style) {
+    MP._drawPoiText = function (this: any, label: any, spec: any, style: any) {
         if (!spec) return;
         const c = this.ctx;
         c.save();
@@ -69,17 +69,17 @@
         c.fillText(label, spec.tx, spec.ty);
         c.restore();
     };
-    MP.drawWonder = function (w, sx, sy, overlaps, reserve, lv, id, label, PH, LS, LP) {
+    MP.drawWonder = function (this: any, w: any, sx: any, sy: any, overlaps: any, reserve: any, lv: any, id: any, label: any, PH: any, LS: any, LP: any) {
         const c = this.ctx, R = w.prestige >= 86 ? (lv >= 1 ? 8.2 : 7.4) : (lv >= 1 ? 7.2 : 6.6);
         if (w.legendary) label += ' · 传说方位';
         const wantText = w.prestige >= 82 || lv >= 1;
         const col = w.now === 'ruin' || w.now === 'lost' ? '#6f6150' : '#7a5210';
-        const tStyle = { size: w.prestige >= 88 ? 11.5 : 10.8, weight: 700, color: col, halo: 3.1, haloColor: 'rgba(255,253,247,0.95)' };
-        const place=(x,y)=>this._placePoiAtomic(x,y,R,wantText?label:null,tStyle,overlaps,reserve,lv,id,PH,LS,LP);
-        let res=place(sx,sy);
+        const tStyle: any = { size: w.prestige >= 88 ? 11.5 : 10.8, weight: 700, color: col, halo: 3.1, haloColor: 'rgba(255,253,247,0.95)' };
+        const place=(x: any,y: any)=>this._placePoiAtomic(x,y,R,wantText?label:null,tStyle,overlaps,reserve,lv,id,PH,LS,LP);
+        let res: any=place(sx,sy);
         // 独立奇观可能与后建的首都同址。只移动符号，原址仍用于取景和范围标注。
         const originX=sx, originY=sy;
-        if(!res && lv>=2 && w.city<0 && this.cityDots.some(d=>Math.hypot(d.x-sx,d.y-sy)<16)) {
+        if(!res && lv>=2 && w.city<0 && this.cityDots.some((d: any)=>Math.hypot(d.x-sx,d.y-sy)<16)) {
             for(const [dx,dy] of [[0,-27],[0,27],[-27,0],[27,0]]) {
                 const x=sx+dx, y=sy+dy;
                 if(x<R || x>this.vw-R || y<R || y>this.vh-R)continue;
@@ -121,28 +121,28 @@
         }
         this._drawPoiText(label, res.textSpec, tStyle);
     };
-    MP.drawNatural = function (nat, sx, sy, overlaps, reserve, lv, id, label, PH, LS, LP) {
+    MP.drawNatural = function (this: any, nat: any, sx: any, sy: any, overlaps: any, reserve: any, lv: any, id: any, label: any, PH: any, LS: any, LP: any) {
         const c = this.ctx, R = nat.prestige >= 88 ? (lv >= 1 ? 7.8 : 7.0) : (lv >= 1 ? 7.0 : 6.4);
         const wantText = nat.prestige >= 86 || lv >= 1;
-        const tStyle = { size: 10.6, weight: 600, color: nat.col || '#1f5e54', halo: 3, haloColor: 'rgba(255,253,247,0.93)' };
+        const tStyle: any = { size: 10.6, weight: 600, color: nat.col || '#1f5e54', halo: 3, haloColor: 'rgba(255,253,247,0.93)' };
         const res = this._placePoiAtomic(sx, sy, R, wantText ? label : null, tStyle, overlaps, reserve, lv, id, PH, LS, LP);
         if (!res) return;
         this.naturalDots.push({ natural: nat, x: sx, y: sy, r: R });
         G.MapIcons.drawNatural(c, sx, sy, nat.glyph || 'natPeak', nat.col || '#2a7c6f', nat.holyRel >= 0, R);
         this._drawPoiText(label, res.textSpec, tStyle);
     };
-    MP.wonderAt = function (sx, sy) {
-        let best = null, bd = 12;
+    MP.wonderAt = function (this: any, sx: any, sy: any) {
+        let best: any = null, bd: any = 12;
         for (const d of (this.wonderDots || [])) {
             const dd = Math.hypot(d.x - sx, d.y - sy);
             if (dd < bd && (!d.pip || dd < 4.5)) { bd = dd; best = d.wonder; }
         }
         if (best) return best;
-        const hit = (this.hits || []).find(h => h.id?.startsWith('wonder:') && sx >= h.box[0] && sx <= h.box[2] && sy >= h.box[1] && sy <= h.box[3]);
-        return hit ? (this.d?.wonders || []).find(w => 'wonder:' + w.id === hit.id) : null;
+        const hit = (this.hits || []).find((h: any) => h.id?.startsWith('wonder:') && sx >= h.box[0] && sx <= h.box[2] && sy >= h.box[1] && sy <= h.box[3]);
+        return hit ? (this.d?.wonders || []).find((w: any) => 'wonder:' + w.id === hit.id) : null;
     };
-    MP.naturalAt = function (sx, sy) {
-        let best = null, bd = 11;
+    MP.naturalAt = function (this: any, sx: any, sy: any) {
+        let best: any = null, bd: any = 11;
         for (const d of (this.naturalDots || [])) {
             if(d.glyph) {
                 if(d.glyph.contains(sx,sy))return d.natural;
@@ -152,18 +152,18 @@
             if (dd < Math.max(11,d.r) && (!best || dd < bd)) { bd = dd; best = d.natural; }
         }
         if (best) return best;
-        const hit = (this.hits || []).find(h => h.id?.startsWith('natural:') && sx >= h.box[0] && sx <= h.box[2] && sy >= h.box[1] && sy <= h.box[3]);
-        return hit ? (this.d?.naturals || []).find(n => 'natural:' + n.id === hit.id) : null;
+        const hit = (this.hits || []).find((h: any) => h.id?.startsWith('natural:') && sx >= h.box[0] && sx <= h.box[2] && sy >= h.box[1] && sy <= h.box[3]);
+        return hit ? (this.d?.naturals || []).find((n: any) => 'natural:' + n.id === hit.id) : null;
     };
-    MP.workAt = function (sx, sy, maxDist) {
+    MP.workAt = function (this: any, sx: any, sy: any, maxDist: any) {
         if (!this.workHitCache || !G.PoiRender) return null;
-        const inside=b=>sx>=b[0] && sx<=b[2] && sy>=b[1] && sy<=b[3];
-        const label=this.hits?.find(h=>h.workHit && inside(h.box) && (!h.glyphBoxes || h.glyphBoxes.some(inside)));
+        const inside=(b: any)=>sx>=b[0] && sx<=b[2] && sy>=b[1] && sy<=b[3];
+        const label=this.hits?.find((h: any)=>h.workHit && inside(h.box) && (!h.glyphBoxes || h.glyphBoxes.some(inside)));
         if(label)return label.workHit;
         return G.PoiRender.hitWork(sx, sy, this.workHitCache, { W: this.W, vx: this.view.x, vy: this.view.y, s: this.view.s }, maxDist || 9);
     };
     // 单击只认已画出的标记、文字和工程段。滚轮的邻近取景不能抢走空白处的点击。
-    MP.detailAt = function (sx, sy) {
+    MP.detailAt = function (this: any, sx: any, sy: any) {
         if (!this.detail.supported) return null;
         const poi = this.app.tab==='human' && ['poi','heritage'].includes(this.app.topic());
         if(poi) {
@@ -183,21 +183,21 @@
         const segIndex = hit.work.segs.indexOf(hit.seg);
         return segIndex<0 ? null : {kind:'work',id:hit.work.id,segIndex};
     };
-    MP.setHoverWork = function () {
+    MP.setHoverWork = function (this: any) {
         // 1.6.7：彻底取消工程悬停高光与触发 draw() 重绘，保留空接口向后兼容
         this.hoverWorkId = null;
     };
-    MP.drawHeritage = function (o, sx, sy, overlaps, reserve, lv, id, label, PH, LS, LP) {
+    MP.drawHeritage = function (this: any, o: any, sx: any, sy: any, overlaps: any, reserve: any, lv: any, id: any, label: any, PH: any, LS: any, LP: any) {
         const c = this.ctx, R = o.imp >= 3 ? 9.5 : 8.2;
         const wantText = o.imp >= 2 || lv >= 2;
-        const tStyle = { size: o.imp >= 3 ? 11.5 : 10.8, weight: 600, color: HER_COL[o.cat] || '#444', halo: 3, haloColor: 'rgba(255,255,255,0.92)' };
+        const tStyle: any = { size: o.imp >= 3 ? 11.5 : 10.8, weight: 600, color: HER_COL[o.cat] || '#444', halo: 3, haloColor: 'rgba(255,255,255,0.92)' };
         const res = this._placePoiAtomic(sx, sy, R, wantText ? label : null, tStyle, overlaps, reserve, lv, id, PH, LS, LP);
         if (!res) return;
         this.heritageDots.push({ i: +id.split(':')[1], x: sx, y: sy });
         G.MapIcons.drawBadge(c, sx, sy, herKey(o), HER_COL[o.cat], R);
         this._drawPoiText(label, res.textSpec, tStyle);
     };
-    MP.heritageAt = function (sx, sy) { let best = -1, bd = 12; for (const d of this.heritageDots || []) {
+    MP.heritageAt = function (this: any, sx: any, sy: any) { let best: any = -1, bd: any = 12; for (const d of this.heritageDots || []) {
         const dd = Math.hypot(d.x - sx, d.y - sy);
         if (dd < bd && (!d.halo || dd<=5)) {
             bd = dd;
@@ -205,12 +205,12 @@
         }
     }
         if(best>=0)return best;
-        const text=this.hits?.find(h=>h.id?.startsWith('heritage:') &&
+        const text=this.hits?.find((h: any)=>h.id?.startsWith('heritage:') &&
             sx>=h.box[0] && sy>=h.box[1] && sx<=h.box[2] && sy<=h.box[3]);
         return text ? Number(text.id.slice(9)) : -1;
     };
-    MP.fortAt = function (sx, sy) {
-        let best = null, bd = 11;
+    MP.fortAt = function (this: any, sx: any, sy: any) {
+        let best: any = null, bd: any = 11;
         for (const d of this.fortDots || []) {
             const distance = Math.hypot(d.x - sx, d.y - sy);
             if (distance < bd) {
@@ -220,10 +220,10 @@
         }
         if (best)
             return best;
-        const hit = (this.hits || []).find(h => h.id?.startsWith('fort:') && sx >= h.box[0] && sx <= h.box[2] && sy >= h.box[1] && sy <= h.box[3]);
-        return hit ? (this.d.forts || []).find(f => 'fort:' + f.id === hit.id) : null;
+        const hit = (this.hits || []).find((h: any) => h.id?.startsWith('fort:') && sx >= h.box[0] && sx <= h.box[2] && sy >= h.box[1] && sy <= h.box[3]);
+        return hit ? (this.d.forts || []).find((f: any) => 'fort:' + f.id === hit.id) : null;
     };
-    MP.drawCity = function (ct, sx, sy, free, lv, names, id, label, iconReserved = false) {
+    MP.drawCity = function (this: any, ct: any, sx: any, sy: any, free: any, lv: any, names: any, id: any, label: any, iconReserved: any = false) {
         const c = this.ctx, cap = ct.capital !== undefined;
         if (this.app.topic() === 'compo' && G.CompoMap && G.CompoMap.ready())
             return this.drawCityCompo(ct, sx, sy, free, lv, names, id, label);
@@ -233,23 +233,23 @@
         const cwRec = this._cwCache && this._cwCache.byCity.get(ciNum);
         const showWonderDeco = cwRec && (this.app.aux.wonders !== false || this.app.topic() === 'poi' || this.app.topic() === 'heritage');
         const hasHoly = !!(ct.holy && ct.holy.length);
-        const hasWonderPip = !!(showWonderDeco && cwRec.list.some(w => w.base !== 'city' && w.now !== 'ruin' && w.now !== 'lost'));
-        if (!iconReserved && !free(...cityIconBox(sx, sy, r, port, hasHoly, hasWonderPip)))
+        const hasWonderPip = !!(showWonderDeco && cwRec.list.some((w: any) => w.base !== 'city' && w.now !== 'ruin' && w.now !== 'lost'));
+        if (!iconReserved && !free(...(cityIconBox(sx, sy, r, port, hasHoly, hasWonderPip) as [any, any, any, any])))
             return;
         this.cityDots.push({ id, x: sx, y: sy });
         if (names) {
             const size = cap ? 13 : ct.tier === 'metropolis' ? 12.5 : ct.tier === 'city' ? 12 : 11;
             c.font = `${cap || ct.tier === 'metropolis' ? 600 : 500} ${size}px ${FONT}`;
             const w = c.measureText(label).width;
-            const offsets = [[r + 4, 0], [-r - 4 - w, 0]];
+            const offsets: any = [[r + 4, 0], [-r - 4 - w, 0]];
             if (iconReserved)
                 offsets.push([-w / 2, -r - 4 - size / 2], [-w / 2, r + 4 + size / 2 + (port ? 10 : 0)]);
             for (const [dx, dy] of offsets) {
                 const x = sx + dx, y = sy + dy;
                 if (iconReserved && (x < 0 || x + w > this.vw || y - size / 2 < 0 || y + size / 2 > this.vh))
                     continue;
-                const box = [x - 1, y - size / 2 - 2, x + w + 1, y + size / 2 + 2];
-                if (!free(...box))
+                const box: any = [x - 1, y - size / 2 - 2, x + w + 1, y + size / 2 + 2];
+                if (!free(...(box as [any, any, any, any])))
                     continue;
                 this.hits.push({ id, box, name: label, x: x + w / 2, y });
                 c.textAlign = 'left';
@@ -275,7 +275,7 @@
             if (this.holySites.has(ciNum)) this.heritageDots.push({i:this.holySites.get(ciNum),x,y,halo:true});
         }
         if (showWonderDeco) {
-            const innerAlive = cwRec.list.filter(w => w.base !== 'city' && w.now !== 'ruin' && w.now !== 'lost');
+            const innerAlive = cwRec.list.filter((w: any) => w.base !== 'city' && w.now !== 'ruin' && w.now !== 'lost');
             if (innerAlive.length) {
                 G.MapIcons.drawCityWonderPip(c, sx, sy, r, innerAlive.length);
                 this.wonderDots.push({wonder:innerAlive[0],x:sx+r+2.6,y:sy-r-2.2,pip:true});
@@ -283,7 +283,7 @@
         }
     };
     // 综合地图：聚落画成手绘图例符号（都城、大都会、城市、城镇、村落、港口、圣城），城名写在符号右侧，纸色描边
-    MP.drawCityCompo = function (ct, sx, sy, free, lv, names, id, label) {
+    MP.drawCityCompo = function (this: any, ct: any, sx: any, sy: any, free: any, lv: any, names: any, id: any, label: any) {
         const c = this.ctx, cap = ct.capital !== undefined, port = G.MapIcons.portOf(ct) && ct.tier !== 'site', holy = ct.holy && ct.holy.length;
         const kind = ct.refuge?'refuge':ct.ancientPort?'pier':ct.magicCity?.key==='shrine'?'sanctuary':ct.magicCity && !cap?'wizard': cap ? 'capital' : ct.tier === 'metropolis' ? 'metro' : holy && ct.tier !== 'site' ? 'holy' : port && ct.tier !== 'town' ? 'port' : ct.tier === 'city' ? 'city' : ct.tier === 'site' ? 'site' : 'town';
         const zr = this.zoomRel(), bx = G.CompoMap.placeBox(kind, sx, sy, zr);
@@ -321,9 +321,9 @@
             }
     };
     // ---------- 相机手势（原版：滚轮累积、捏合、惯性、键盘） ----------
-    MP.bindInput = function () {
-        const cv = this.cv, ptrs = new Map(), samples = [];
-        let moved = false, multi = false, downAt = null, customDrag = null, wheelExp = 0;
+    MP.bindInput = function (this: any) {
+        const cv = this.cv, ptrs = new Map(), samples: any = [];
+        let moved: any = false, multi: any = false, downAt: any = null, customDrag: any = null, wheelExp: any = 0;
         const commit = () => this.scheduleFrame();
         const record = () => { const t = performance.now(); samples.push([t, this.view.x, this.view.y]); while (samples.length && t - samples[0][0] > 160)
             samples.shift(); };
@@ -335,7 +335,7 @@
                 samples.shift();
             if (samples.length < 2)
                 return false;
-            let first = Math.max(0, samples.length - 2);
+            let first: any = Math.max(0, samples.length - 2);
             while (first > 0 && samples[first - 1][0] >= t - 60)
                 first--;
             const [t0, x0, y0] = samples[first], dx = this.view.x - x0, dy = this.view.y - y0, dist = Math.hypot(dx, dy), el = t - t0;
@@ -345,7 +345,7 @@
             if (travel < 1)
                 return false;
             const sx = this.view.x, sy = this.view.y, st = performance.now();
-            const step = now => { const p = Math.min(1, (now - st) / (secs * 1000)), amt = travel * (2 * p - p * p) / dist; this.view.x = sx + dx * amt; this.view.y = sy + dy * amt; this.clamp(); this.draw(); if (p < 1)
+            const step = (now: any) => { const p = Math.min(1, (now - st) / (secs * 1000)), amt = travel * (2 * p - p * p) / dist; this.view.x = sx + dx * amt; this.view.y = sy + dy * amt; this.clamp(); this.draw(); if (p < 1)
                 this.motion = requestAnimationFrame(step);
             else {
                 this.motion = 0;
@@ -354,7 +354,7 @@
             this.motion = requestAnimationFrame(step);
             return true;
         };
-        cv.addEventListener('pointerdown', e => {
+        cv.addEventListener('pointerdown', (e: any) => {
             this.stopMotion();
             if (this.stillView?.captured) {
                 this.stillView=null;
@@ -382,7 +382,7 @@
         });
         const gesture = () => { const p = [...ptrs.values()].slice(0, 2); if (p.length === 1)
             return [p[0][0], p[0][1], 0]; return [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])]; };
-        cv.addEventListener('pointermove', e => {
+        cv.addEventListener('pointermove', (e: any) => {
             if (customDrag === e.pointerId) {
                 this.app.onCanvasPointerMove && this.app.onCanvasPointerMove(e, this);
                 return;
@@ -423,7 +423,7 @@
             if (!multi)
                 record();
         });
-        const up = e => {
+        const up = (e: any) => {
             if (customDrag === e.pointerId) {
                 customDrag = null;
                 this.app.onCanvasPointerUp && this.app.onCanvasPointerUp(e, this);
@@ -450,7 +450,7 @@
         };
         cv.addEventListener('pointerup', up);
         cv.addEventListener('pointercancel', up);
-        cv.addEventListener('contextmenu', e => {
+        cv.addEventListener('contextmenu', (e: any) => {
             if (G.DeepMap?.layer || this.app.onCanvasContextMenu && this.app.onCanvasContextMenu(e, this))
                 e.preventDefault();
         });
@@ -471,7 +471,7 @@
             const goal = !d.deferred && this.wheelGoal && (this.wheelGoal-s)*(f-1)>0 ? this.wheelGoal : s;
             this.wheelGoal = this.zoomAt(x,y,goal*f/s,130);
         };
-        cv.addEventListener('wheel', e => {
+        cv.addEventListener('wheel', (e: any) => {
             e.preventDefault();
             const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.vh : 1;
             if (!this.wheelFrame) {
@@ -480,7 +480,7 @@
             }
             wheelExp -= Math.max(-240, Math.min(240, e.deltaY * unit)) * (e.ctrlKey ? 0.01 : 0.0025);
         }, { passive: false });
-        cv.addEventListener('dblclick', e => {
+        cv.addEventListener('dblclick', (e: any) => {
             if (this.detail.active || G.DeepMap?.layer) {
                 e.preventDefault();
                 this.zoomAt(this.vw / 2, this.vh / 2, e.shiftKey ? 0.5 : 2);
@@ -490,7 +490,7 @@
                 return;
             e.preventDefault();
             if (this.detailAt(e.offsetX,e.offsetY)) return;
-            const hit = (this.hits || []).slice().reverse().find(h => e.offsetX >= h.box[0] - 3 && e.offsetX <= h.box[2] + 3 && e.offsetY >= h.box[1] - 3 && e.offsetY <= h.box[3] + 3);
+            const hit = (this.hits || []).slice().reverse().find((h: any) => e.offsetX >= h.box[0] - 3 && e.offsetX <= h.box[2] + 3 && e.offsetY >= h.box[1] - 3 && e.offsetY <= h.box[3] + 3);
             if (hit && this.app.onRename) {
                 this.app.onRename(hit.id, hit.name, e.clientX, e.clientY);
                 return;
@@ -498,7 +498,7 @@
             this.zoomAt(e.offsetX, e.offsetY, e.shiftKey ? 0.5 : 2);
         });
         cv.tabIndex = 0;
-        cv.addEventListener('keydown', e => {
+        cv.addEventListener('keydown', (e: any) => {
             if (e.key === 'Escape' && this.detail.active) { this.detail.back(); return; }
             if (['+', '='].includes(e.key)) {
                 e.preventDefault();
@@ -518,8 +518,8 @@
             else if (e.key.startsWith('Arrow')) {
                 e.preventDefault();
                 const dist = e.shiftKey ? 180 : 80;
-                this.view.x += { ArrowLeft: dist, ArrowRight: -dist }[e.key] || 0;
-                this.view.y += { ArrowUp: dist, ArrowDown: -dist }[e.key] || 0;
+                this.view.x += ({ ArrowLeft: dist, ArrowRight: -dist } as any)[e.key] || 0;
+                this.view.y += ({ ArrowUp: dist, ArrowDown: -dist } as any)[e.key] || 0;
                 this.clamp();
                 this.draw();
                 commit();
@@ -527,12 +527,12 @@
         });
     };
     // 穿过控制点的平滑 Centripetal Catmull-Rom 曲线采样（经度跨接缝连续展开）
-    MapView.sampleCurve = function (rawPts, W, stepsPerSeg = 24) {
+    MapView.sampleCurve = function (rawPts: any, W: any, stepsPerSeg: any = 24) {
         if (!Array.isArray(rawPts) || rawPts.length < 2)
             return null;
-        const pts = [[rawPts[0][0], rawPts[0][1]]];
-        for (let i = 1; i < rawPts.length; i++) {
-            let x = rawPts[i][0], y = rawPts[i][1];
+        const pts: any = [[rawPts[0][0], rawPts[0][1]]];
+        for (let i: any = 1; i < rawPts.length; i++) {
+            let x: any = rawPts[i][0], y: any = rawPts[i][1];
             const px = pts[pts.length - 1][0];
             if (W > 0)
                 x += Math.round((px - x) / W) * W;
@@ -540,10 +540,10 @@
         }
         if (pts.length === 2)
             return [pts[0][0], pts[0][1], pts[1][0], pts[1][1]];
-        const out = [];
+        const out: any = [];
         const n = pts.length;
         // 端点外推虚拟控制点，确保曲线首尾自然顺滑
-        const ext = i => {
+        const ext = (i: any) => {
             if (i < 0)
                 return [2 * pts[0][0] - pts[1][0], 2 * pts[0][1] - pts[1][1]];
             if (i >= n)
@@ -551,16 +551,16 @@
             return pts[i];
         };
         const alpha = 0.5;
-        for (let seg = 0; seg < n - 1; seg++) {
+        for (let seg: any = 0; seg < n - 1; seg++) {
             const p0 = ext(seg - 1), p1 = ext(seg), p2 = ext(seg + 1), p3 = ext(seg + 2);
             const d01 = Math.pow(Math.max(1e-4, Math.hypot(p1[0] - p0[0], p1[1] - p0[1])), alpha);
             const d12 = Math.pow(Math.max(1e-4, Math.hypot(p2[0] - p1[0], p2[1] - p1[1])), alpha);
             const d23 = Math.pow(Math.max(1e-4, Math.hypot(p3[0] - p2[0], p3[1] - p2[1])), alpha);
             const t0 = 0, t1 = d01, t2 = t1 + d12, t3 = t2 + d23;
             const steps = seg === n - 2 ? stepsPerSeg : stepsPerSeg - 1;
-            for (let k = 0; k <= steps; k++) {
+            for (let k: any = 0; k <= steps; k++) {
                 const t = t1 + (t2 - t1) * (k / stepsPerSeg);
-                const lerp = (a, b, ta, tb) => {
+                const lerp = (a: any, b: any, ta: any, tb: any) => {
                     const f = (t - ta) / Math.max(1e-6, tb - ta);
                     return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
                 };
@@ -576,8 +576,8 @@
     MapView.levelOf = levelOf;
     G.MapView = MapView;
     // 点城市：命中城市圆点或城市名
-    MP.cityAt = function (sx, sy) {
-        let best = null, bd = 11;
+    MP.cityAt = function (this: any, sx: any, sy: any) {
+        let best: any = null, bd: any = 11;
         for (const d of this.cityDots || []) {
             const dd = Math.hypot(d.x - sx, d.y - sy);
             if (dd < bd) {
@@ -587,24 +587,24 @@
         }
         if (best)
             return best;
-        const h = (this.hits || []).find(h => h.id && h.id.startsWith('city:') && sx >= h.box[0] - 2 && sx <= h.box[2] + 2 && sy >= h.box[1] - 2 && sy <= h.box[3] + 2);
+        const h = (this.hits || []).find((h: any) => h.id && h.id.startsWith('city:') && sx >= h.box[0] - 2 && sx <= h.box[2] + 2 && sy >= h.box[1] - 2 && sy <= h.box[3] + 2);
         return h ? h.id : null;
     };
     // ---------- 风格装饰（屏幕空间）：图框、罗盘玫瑰、恒向线、网格、标题栏、印章、暗角 ----------
-    MP.drawDecor = function (c, st) {
+    MP.drawDecor = function (this: any, c: any, st: any) {
         if (st === 'default' || st === 'modern')
             return;
         const dpr = this.dpr, w = this.vw, h = this.vh;
         c.save();
         c.setTransform(dpr, 0, 0, dpr, 0, 0);
-        const vignette = (col, a) => { const g = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.62); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(${col},${a})`); c.fillStyle = g; c.fillRect(0, 0, w, h); };
-        const rose = (x, y, r, ink, fill, lines) => {
+        const vignette = (col: any, a: any) => { const g = c.createRadialGradient(w / 2, h / 2, Math.min(w, h) * 0.35, w / 2, h / 2, Math.hypot(w, h) * 0.62); g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(1, `rgba(${col},${a})`); c.fillStyle = g; c.fillRect(0, 0, w, h); };
+        const rose = (x: any, y: any, r: any, ink: any, fill: any, lines: any) => {
             c.save();
             c.translate(x, y);
             if (lines) {
                 c.strokeStyle = lines;
                 c.lineWidth = 0.7;
-                for (let k = 0; k < 16; k++) {
+                for (let k: any = 0; k < 16; k++) {
                     const a = k / 16 * Math.PI * 2;
                     c.beginPath();
                     c.moveTo(0, 0);
@@ -620,7 +620,7 @@
             c.beginPath();
             c.arc(0, 0, r * 0.98, 0, 7);
             c.stroke();
-            for (let k = 0; k < 8; k++) {
+            for (let k: any = 0; k < 8; k++) {
                 const a = k / 8 * Math.PI * 2 - Math.PI / 2, L = k % 2 ? r * 0.55 : r * 0.95, wd = k % 2 ? r * 0.1 : r * 0.16;
                 for (const side of [1, -1]) {
                     c.beginPath();
@@ -642,7 +642,7 @@
             c.fillText('北', 0, -r * 1.3);
             c.restore();
         };
-        const frame = (ink, inset, dbl, ticks) => {
+        const frame = (ink: any, inset: any, dbl: any, ticks: any) => {
             c.strokeStyle = ink;
             c.lineWidth = 1.6;
             c.strokeRect(inset, inset, w - 2 * inset, h - 2 * inset);
@@ -657,7 +657,7 @@
                 c.fillStyle = ink;
                 c.textAlign = 'center';
                 c.textBaseline = 'top';
-                for (let lon = -180; lon <= 180; lon += 15) {
+                for (let lon: any = -180; lon <= 180; lon += 15) {
                     const sx = v.x + (lon + 180) / 360 * this.W * v.s;
                     if (sx < inset + 10 || sx > w - inset - 10)
                         continue;
@@ -684,11 +684,11 @@
             c.strokeStyle = 'rgba(200,225,255,.10)';
             c.lineWidth = 1;
             c.beginPath();
-            for (let x = 0; x < w; x += 40) {
+            for (let x: any = 0; x < w; x += 40) {
                 c.moveTo(x + 0.5, 0);
                 c.lineTo(x + 0.5, h);
             }
-            for (let y = 0; y < h; y += 40) {
+            for (let y: any = 0; y < h; y += 40) {
                 c.moveTo(0, y + 0.5);
                 c.lineTo(w, y + 0.5);
             }
@@ -723,14 +723,14 @@
             c.roundRect ? c.roundRect(sx, sy, sz, sz, 4) : c.rect(sx, sy, sz, sz);
             c.fill();
             c.fillStyle = 'rgba(255,245,235,.95)';
-            c.font = `700 ${nm.length > 2 ? 19 : 22}px ${SERIF}`;
+            c.font = `700 ${nm.length > 2 ? 19 : 22}px ${SERIFMap}`;
             c.textAlign = 'center';
             c.textBaseline = 'middle';
-            const ch = [...nm];
+            const ch: any = [...nm];
             if (ch.length <= 2)
-                ch.forEach((t, k) => c.fillText(t, sx + sz / 2, sy + sz / 2 + (k - (ch.length - 1) / 2) * 22));
+                ch.forEach((t: any, k: any) => c.fillText(t, sx + sz / 2, sy + sz / 2 + (k - (ch.length - 1) / 2) * 22));
             else
-                ch.forEach((t, k) => c.fillText(t, sx + (k < 2 ? sz * 0.72 : sz * 0.28), sy + (k % 2 ? sz * 0.7 : sz * 0.3)));
+                ch.forEach((t: any, k: any) => c.fillText(t, sx + (k < 2 ? sz * 0.72 : sz * 0.28), sy + (k % 2 ? sz * 0.7 : sz * 0.3)));
         }
         else if (st === 'night')
             vignette('0,0,0', 0.45);
@@ -741,7 +741,7 @@
             c.strokeStyle = 'rgba(78,78,92,.7)';
             c.lineWidth = 1;
             c.strokeRect(bx + 0.5, by + 0.5, bw, bh);
-            const row = (k, label, col, wd, dash) => {
+            const row = (k: any, label: any, col: any, wd: any, dash: any) => {
                 const y = by + 16 + k * 21;
                 c.strokeStyle = col;
                 c.lineWidth = wd;

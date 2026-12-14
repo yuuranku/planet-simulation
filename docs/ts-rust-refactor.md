@@ -87,7 +87,7 @@ src/
 4. `kernels/` 层：rng、noise-core、grid 与 CoastContext 显式化。
 5. Rust 第一梯队：每个内核一个 PR，带同输入黄金对比测试。
 6. town 拆包：先按 62 个打包标记同名同序拆成 TS 模块，用 `layoutHash` 证明输出不变；再换 town 的四个 Rust 内核。
-7. app/globe/citygen 收尾：五个 IndexedDB 合并为一个存储封装；`town-lab` 改为由同一批源码生成或退役；`src/globe/globe-entry.js` 死代码删除前先确认无引用。
+7. app/globe/citygen 收尾：五个 IndexedDB 合并为一个存储封装；`town-lab` 改为由同一批源码生成或退役。globe 死副本已清（`globe-entry.js`、`src` 下 map-loading/globe-sidebar 过期副本删除，site 版为实际加载者）。
 
 ## 每簇验收标准（一句话，可判定）
 

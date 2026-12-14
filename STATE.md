@@ -15,7 +15,7 @@ TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / �
 | Rust 第一梯队（blur、升降采样、径流累积、town 四内核、timeline 两内核） | 完成 | 已完成：blur、planet 升降采样（三模式）、hydro 径流累积+流域、timeline 渐变层（均在 `grid.rs`/既有内核）；town 四项——astar/dijkstra（`path.rs`，带回调的湖岸调用留 JS）、buildCost（`cost.rs`，exp 与 magicCover 判定留 JS 整表）、terrainImageFine 预处理段（采样+两遍盒模糊进 Rust，约 470 行绘制分支与噪声留在 JS 读预计算数组）——JS 原实现全部留兜底，等价测试逐值全过（`tests/wasm-kernel-fallback.test.cjs`、`tests/town-*.test.cjs` 共 12 项）。timeline 的 buildPalettes 不搬：邻接图便宜、着色走 Render |
 | town 按打包标记拆包 + layoutHash 验收 | 进行中 | 第一步完成：62 个标记片段切到 `src/town-worker-parts/*.part.js`，`npm run build:town-worker` 按序拼接，产物与原文件逐字节一致（md5 校验），CI 已含漂移项。片段仍共用一个 IIFE 作用域、不是独立模块；逐片段转真模块与 layoutHash 验收未做。town-lab 不单独迁移，见设计文档 |
 | app 存储合并（5 个 IndexedDB 收成一个封装） | 未开始 | |
-| globe 收尾（死代码 globe-entry.js、map-loading 双副本）+ citygen 迁移 | 未开始 | globe-bundle 漂移单独跟进 |
+| globe 收尾（死代码 globe-entry.js、map-loading 双副本）+ citygen 迁移 | 进行中 | 死副本已清：删 `src/globe/globe-entry.js`（引用不存在文件的死入口）、`src/globe/map-loading.js` 与 `src/globe/globe-sidebar.js`（无人引用的过期副本，site 版为超集且是 globe.html 实际加载者）；`build:globe` 对 entry 的打包不受影响（临时产物验证）。citygen TS 迁移未做；globe-bundle 漂移单独跟进 |
 
 ## 结构现状
 

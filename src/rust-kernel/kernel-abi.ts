@@ -323,6 +323,27 @@ export interface EvapExports {
   evap_run(hE: number, fE: number, itczBase: number): void;
 }
 
+/** precip_buffer 槽位：降水终算段（precip.rs），exp/pow/ln 直算、容差验收。 */
+export const PrecipBuffer = {
+  Pr: 0, Passing: 1, Weights: 2, // Float32Array（输出）
+  Rain: 3, Background: 4, Coastal: 5, Breeze: 6, WindSea: 7, T: 8, Pp: 9, U: 10, V: 11,
+  Contin: 12, DistLand: 13, DistOcean: 14, EC: 15, RegionalLand: 16, // Float32Array（输入）
+  FetchEastSea: 17, FetchWestSea: 18, FetchEqSea: 19, FetchEastLee: 20, FetchWestLee: 21, // Float32Array
+  Infl0: 22, Infl1: 23, Infl2: 24, Infl3: 25, Infl4: 26, Infl5: 27, Infl6: 28, // Float32Array（circulationContext 七场）
+  TField0: 29, TField1: 30, TField2: 31, TField3: 32, TField4: 33, TField5: 34, TField6: 35, TField7: 36, // Float32Array（transient 八向）
+  IsLand: 37, CoastLand: 38, // Uint8 / Int32
+  Lat: 39, ItczArr: 40, ItczMix: 41, // Float32Array（逐行/逐列）
+  Bands: 42, Ridge: 43, RainWeights: 44, MoisturePath: 45, Dirs: 46, // Float64Array（JS 预算/常量）
+  SummerRow: 47, WinterRow: 48, SpringRow: 49, WarmRow: 50, // Float64Array（逐行，JS 预算）
+} as const;
+
+export interface PrecipExports {
+  memory: WebAssembly.Memory;
+  precip_prepare(w: number, h: number): number;
+  precip_buffer(slot: number): number;
+  precip_run(hE: number, fE: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, itczBase: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -381,4 +402,5 @@ export interface KernelProvider {
   wind: WindExports;
   itcz: ItczExports;
   evap: EvapExports;
+  precip: PrecipExports;
 }

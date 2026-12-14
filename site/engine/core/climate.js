@@ -1102,6 +1102,182 @@ for (let y = 0; y < cH; y++) {
             return true;
         } catch (e) { return false; }
     }
+    // 降水终算段（simulate 季节循环内拆出）：海岸链闸门 + RAIN 归一订正 + 过境天气瞬时降水，exp/pow 直算（容差验收）。
+    function precipFinalJs(pr, passing, weightsByCell, normAt, s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetchEastSea, fetchWestSea, fetchEquatorSea, fetchEastLee, fetchWestLee, influence, transient, latArr, itczArr, itczBase, itczMix, normalBands, declSeason, tilt, cellKm, moisture, vapourGain, extraMoisture, hE, fE, cW, cH) {
+        const pathValues = new Float64Array(20);
+for (let y = 0; y < cH; y++) {
+          const lat = latArr[y], al = Math.abs(lat), warm = (declSeason / 23.44) * Math.tanh(lat / 9);
+          const summer = Math.max(0, Math.min(1, warm)), winter = Math.max(0, Math.min(1, -warm));
+          for (let x = 0; x < cW; x++) {
+            const i = y * cW + x, shore = coastLand[i];
+            const beltLatitude = Math.abs(lat - .65 * (itczBase + itczArr[x] * itczMix[y]));
+            const highBelt = Math.exp(-Math.pow((beltLatitude - hE + 4) / 13, 2));
+            const dryWest = Math.exp(-Math.pow((beltLatitude - hE + 3 - 7 * warm) / 15, 2));
+            const moistEast = Math.exp(-Math.pow((beltLatitude - hE - 1) / 15, 2));
+            const equatorial = Math.exp(-Math.pow(beltLatitude / 12, 2));
+            const westWind = smoothstep(hE - 4, hE + 10, beltLatitude);
+            const coastalMix = isLand[i] ? 1 : shore < 0 ? 0 : Math.max(0, 1 - distLand[i] / (3 * cellKm));
+            // 此处的输送场为无量纲通量。海陆分别按一季有效输送量折合毫米。
+            const rainMm = rain[i] * (14400 - 2000 * coastalMix);
+            let mm = (rainMm > 900 ? 900 + (rainMm - 900) * 0.4 : rainMm) + background[i];
+            if (shore >= 0) {
+                const marineRain = mm;
+                const east = fetchEastSea[shore], west = fetchWestSea[shore], south = fetchEquatorSea[shore];
+                const onshore = Math.max(east, south * (0.28 + 0.72 * summer));
+                const lee = westWind * fetchWestLee[shore] + (1 - westWind) * fetchEastLee[shore];
+                const subsidence = 1 - 0.85 * highBelt * (1 - onshore);
+                const coldMargin = Math.min(1, 1.85 * west) * dryWest * (1 - 0.85 * east) * (1 - 0.87 * winter);
+                const shadow = 0.22 + 0.78 / (1 + lee / 550);
+                mm *= subsidence * (1 - 0.95 * coldMargin) * shadow;
+                // Warm boundary currents supply fronts even outside summer. On equator-facing
+                // shores, marine inflow grows with the measured seasonal land/sea wind.
+                const warmSea = Math.max(0.55, Math.min(1.35, 1 + coastalAnomaly[i] * 0.07));
+                const seasonalInflow = summer * Math.min(1, Math.max(0, seaBreeze[i]) / 2 + 0.3);
+                const easternAir = moistEast * east * (130 + 145 * summer + 60 * winter)
+                    / (1 + Math.max(0, fetchWestLee[shore] - 350) * westWind / 530);
+                const tropicalFetch = Math.exp(-Math.pow((al - hE + 12) / 11, 2));
+                const moistureSource = easternAir + tropicalFetch * south * south *
+                    (95 + 1360 * seasonalInflow) * Math.max(0.15, 1 - 0.38 * Math.max(0, -coastalAnomaly[shore]));
+                mm += warmSea * moistureSource + equatorial * (0.38 * mm + 115 * east);
+                mm = coastalMix * mm + (1 - coastalMix) * marineRain;
+                const norm = normAt(y, i, Math.log((mm + 20) / 180));
+                const b = normalBands[y], spring = (s === 0 ? 1 : s === 2 ? -1 : 0) * Math.tanh(lat / 9) * tilt / EARTH_TILT;
+                moistureTerms(pathValues, influence, shore, b[0], b[1], b[2], warm, spring);
+                let route = 0;
+                for (let j = 0; j < MOISTURE_PATH.length; j++) route += pathValues[j] * MOISTURE_PATH[j];
+                const factor = 0.9 * Math.max(-2.2, Math.min(2.2, norm)) +
+                    coastalMix * (0.19 + 0.93 * Math.max(-1.7, Math.min(1.7, route)));
+                mm = Math.max(0, (mm + 12) * Math.exp(factor) - 12);
+                // A current can cool and stabilise nearshore air at the same time as a
+                // high upwind divide cuts off continental moisture. Both gates must be open.
+                const tradeInversion = Math.exp(-Math.pow((al - hE + 12) / 15, 2)) *
+                    Math.min(1, 2 * west) * Math.max(0, Math.min(1, -coastalAnomaly[shore] / 1.3)) *
+                    Math.min(1, Math.max(fetchEastLee[shore] / 1400, influence[6][shore]));
+                const westerlyLee = smoothstep(hE + 6, hE + 17, al) *
+                    Math.min(1.5, Math.max(0, fetchWestLee[shore] - 350) / 1150);
+                const moistInflow = Math.max(0, seaBreeze[i]) / (2.5 + Math.abs(seaBreeze[i]));
+                const plateauLift = Math.min(1.5, influence[4][shore]) * influence[3][shore];
+                const deepLowland = Math.min(1, distOcean[shore] / 950) /
+                    (1 + Math.max(0, eC[shore]) / 600 + fetchEastLee[shore] / 550);
+                mm = mm * Math.exp(-coastalMix * (3.4 * tradeInversion + 1.25 * westerlyLee)) +
+                    coastalMix * (360 * b[0] * deepLowland * Math.sqrt(east) +
+                    480 * b[1] * summer * moistInflow * Math.max(east, south) * plateauLift);
+
+            }
+            pr[i] = mm * moisture;
+            if (shore >= 0) {
+                const u0=u[i], v0=v[i], speed=3+Math.hypot(u0,v0);
+                let vapour=0, weights=0;
+                for(let d=0;d<8;d++){const [dx,dy]=transient.dirs[d];
+                    const w=1+.85*(-dx*u0+dy*v0)/(speed*(dx&&dy?Math.SQRT2:1));
+                    vapour+=w*transient.fields[d][shore]; weights+=w;
+                }
+                const ph=lat-(itczBase + itczArr[x] * itczMix[y]), conv=Math.exp(-((ph/15)**2));
+                const front=Math.exp(-(((Math.abs(ph)-(hE+fE)/2)/16)**2));
+                const capacity=Math.max(.10,Math.min(1.5,(T[i]+14)/30));
+                const inflow=summer*Math.max(0,seaBreeze[i])/(2+Math.abs(seaBreeze[i]));
+                const fallingAir=Math.min(.85,highBelt*Math.max(0,(Pp[i]-1009)/10));
+                const marineStability = 1-.75*dryWest*Math.min(1,fetchWestSea[shore]*1.8)*
+                    Math.min(1,Math.max(0,-coastalAnomaly[shore]/2));
+                const transientMm=(150+830*conv+370*front+340*inflow)*capacity*
+                    Math.pow(vapour/weights,.78)*(1-.82*fallingAir)*marineStability;
+                // 只估算未分辨的锋面与对流，不把已计算的输送降水再加一次。
+                passing[i] = moisture * vapourGain * transientMm;
+                const lift = Math.max(conv, front, inflow);
+                // 季均风场越难覆盖的大陆腹地，越依赖过境天气系统。
+                // 这里改变两者的权重，实际雨量仍受海洋来流、下沉气流和寒流约束。
+                const inlandMix = extraMoisture * (0.10 + (0.50 + 0.20 * conv) * contin[i]);
+                weightsByCell[i] = (0.15 * lift + inlandMix) * (1 - fallingAir) * marineStability;
+                // 季风补水必须同时有抬升和经过地形衰减的海洋来流。
+                passing[i] += 340 * moisture * inflow * windSea[i] * capacity;
+            }
+        
+          }
+        }
+    }
+    let precipKernel = null;
+    function bindPrecip(instance) {
+        precipKernel = instance.exports;
+    }
+    function bindPrecipFallback() {
+        precipKernel = null;
+    }
+    function precipFinal(pr, passing, weightsByCell, s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetchEastSea, fetchWestSea, fetchEquatorSea, fetchEastLee, fetchWestLee, influence, transient, latArr, itczArr, itczBase, itczMix, normalBands, declSeason, tilt, cellKm, moisture, vapourGain, extraMoisture, hE, fE, cW, cH) {
+        if (!precipKernel)
+            return false;
+        try {
+            const { memory, precip_prepare, precip_buffer, precip_run } = precipKernel;
+            const n = cW * cH;
+            if (!precip_prepare(cW, cH))
+                return false;
+            const bands = new Float64Array(cH * 4), ridge = new Float64Array(n);
+            const summerRow = new Float64Array(cH), winterRow = new Float64Array(cH), springRow = new Float64Array(cH), warmRow = new Float64Array(cH);
+            for (let y = 0; y < cH; y++) {
+                for (let k = 0; k < 4; k++)
+                    bands[y * 4 + k] = normalBands[y][k];
+                const warm = (declSeason / 23.44) * Math.tanh(latArr[y] / 9);
+                warmRow[y] = warm;
+                summerRow[y] = Math.max(0, Math.min(1, warm));
+                winterRow[y] = Math.max(0, Math.min(1, -warm));
+                springRow[y] = (s === 0 ? 1 : s === 2 ? -1 : 0) * Math.tanh(latArr[y] / 9) * tilt / EARTH_TILT;
+            }
+            for (let i = 0; i < n; i++) {
+                const j = coastLand[i];
+                if (j >= 0) {
+                    const b = normalBands[(i / cW) | 0];
+                    ridge[i] = Math.log1p((b[2] * fetchWestLee[j] + b[0] * fetchEastLee[j]) / 650);
+                }
+            }
+            const dirs = new Float64Array(16);
+            for (let d = 0; d < 8; d++) {
+                dirs[2 * d] = transient.dirs[d][0];
+                dirs[2 * d + 1] = transient.dirs[d][1];
+            }
+            const buf = () => memory.buffer;
+            new Float32Array(buf(), precip_buffer(3), n).set(rain);
+            new Float32Array(buf(), precip_buffer(4), n).set(background);
+            new Float32Array(buf(), precip_buffer(5), n).set(coastalAnomaly);
+            new Float32Array(buf(), precip_buffer(6), n).set(seaBreeze);
+            new Float32Array(buf(), precip_buffer(7), n).set(windSea);
+            new Float32Array(buf(), precip_buffer(8), n).set(T);
+            new Float32Array(buf(), precip_buffer(9), n).set(Pp);
+            new Float32Array(buf(), precip_buffer(10), n).set(u);
+            new Float32Array(buf(), precip_buffer(11), n).set(v);
+            new Float32Array(buf(), precip_buffer(12), n).set(contin);
+            new Float32Array(buf(), precip_buffer(13), n).set(distLand);
+            new Float32Array(buf(), precip_buffer(14), n).set(distOcean);
+            new Float32Array(buf(), precip_buffer(15), n).set(eC);
+            new Float32Array(buf(), precip_buffer(16), n).set(regionalLand);
+            new Float32Array(buf(), precip_buffer(17), n).set(fetchEastSea);
+            new Float32Array(buf(), precip_buffer(18), n).set(fetchWestSea);
+            new Float32Array(buf(), precip_buffer(19), n).set(fetchEquatorSea);
+            new Float32Array(buf(), precip_buffer(20), n).set(fetchEastLee);
+            new Float32Array(buf(), precip_buffer(21), n).set(fetchWestLee);
+            for (let k = 0; k < 7; k++)
+                new Float32Array(buf(), precip_buffer(22 + k), n).set(influence[k]);
+            for (let d = 0; d < 8; d++)
+                new Float32Array(buf(), precip_buffer(29 + d), n).set(transient.fields[d]);
+            new Uint8Array(buf(), precip_buffer(37), n).set(isLand);
+            new Int32Array(buf(), precip_buffer(38), n).set(coastLand);
+            new Float32Array(buf(), precip_buffer(39), cH).set(latArr);
+            new Float32Array(buf(), precip_buffer(40), cW).set(itczArr);
+            new Float32Array(buf(), precip_buffer(41), cH).set(itczMix);
+            new Float64Array(buf(), precip_buffer(42), cH * 4).set(bands);
+            new Float64Array(buf(), precip_buffer(43), n).set(ridge);
+            new Float64Array(buf(), precip_buffer(44), 32).set(RAIN_NORMAL);
+            new Float64Array(buf(), precip_buffer(45), 20).set(MOISTURE_PATH);
+            new Float64Array(buf(), precip_buffer(46), 16).set(dirs);
+            new Float64Array(buf(), precip_buffer(47), cH).set(summerRow);
+            new Float64Array(buf(), precip_buffer(48), cH).set(winterRow);
+            new Float64Array(buf(), precip_buffer(49), cH).set(springRow);
+            new Float64Array(buf(), precip_buffer(50), cH).set(warmRow);
+            precip_run(hE, fE, cellKm, moisture, vapourGain, extraMoisture, itczBase);
+            pr.set(new Float32Array(buf(), precip_buffer(0), n));
+            passing.set(new Float32Array(buf(), precip_buffer(1), n));
+            weightsByCell.set(new Float32Array(buf(), precip_buffer(2), n));
+            return true;
+        } catch (e) { return false; }
+    }
     function simulate(P, cfg, progress) {
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
@@ -1347,95 +1523,8 @@ for (let y = 0; y < cH; y++) {
                 advectIterateJs(adv, M, Mn, evap, rain, IT, cW, cH);
 
             const pr = new Float32Array(N), passing = new Float32Array(N), weightsByCell = new Float32Array(N);
-            for (let y = 0; y < cH; y++) {
-              const lat = C.lat[y], al = Math.abs(lat), warm = (decl[s] / 23.44) * Math.tanh(lat / 9);
-              const summer = Math.max(0, Math.min(1, warm)), winter = Math.max(0, Math.min(1, -warm));
-              for (let x = 0; x < cW; x++) {
-                const i = y * cW + x, shore = coastLand[i];
-                const beltLatitude = Math.abs(lat - .65 * itczAt(itczX, x, y));
-                const highBelt = Math.exp(-Math.pow((beltLatitude - hE + 4) / 13, 2));
-                const dryWest = Math.exp(-Math.pow((beltLatitude - hE + 3 - 7 * warm) / 15, 2));
-                const moistEast = Math.exp(-Math.pow((beltLatitude - hE - 1) / 15, 2));
-                const equatorial = Math.exp(-Math.pow(beltLatitude / 12, 2));
-                const westWind = smoothstep(hE - 4, hE + 10, beltLatitude);
-                const coastalMix = isLand[i] ? 1 : shore < 0 ? 0 : Math.max(0, 1 - distLand[i] / (3 * cellKm));
-                // 此处的输送场为无量纲通量。海陆分别按一季有效输送量折合毫米。
-                const rainMm = rain[i] * (14400 - 2000 * coastalMix);
-                let mm = (rainMm > 900 ? 900 + (rainMm - 900) * 0.4 : rainMm) + background[i];
-                if (shore >= 0) {
-                    const marineRain = mm;
-                    const east = fetch.east.sea[shore], west = fetch.west.sea[shore], south = fetch.equator.sea[shore];
-                    const onshore = Math.max(east, south * (0.28 + 0.72 * summer));
-                    const lee = westWind * fetch.west.lee[shore] + (1 - westWind) * fetch.east.lee[shore];
-                    const subsidence = 1 - 0.85 * highBelt * (1 - onshore);
-                    const coldMargin = Math.min(1, 1.85 * west) * dryWest * (1 - 0.85 * east) * (1 - 0.87 * winter);
-                    const shadow = 0.22 + 0.78 / (1 + lee / 550);
-                    mm *= subsidence * (1 - 0.95 * coldMargin) * shadow;
-                    // Warm boundary currents supply fronts even outside summer. On equator-facing
-                    // shores, marine inflow grows with the measured seasonal land/sea wind.
-                    const warmSea = Math.max(0.55, Math.min(1.35, 1 + coastalAnomaly[i] * 0.07));
-                    const seasonalInflow = summer * Math.min(1, Math.max(0, seaBreeze[i]) / 2 + 0.3);
-                    const easternAir = moistEast * east * (130 + 145 * summer + 60 * winter)
-                        / (1 + Math.max(0, fetch.west.lee[shore] - 350) * westWind / 530);
-                    const tropicalFetch = Math.exp(-Math.pow((al - hE + 12) / 11, 2));
-                    const moistureSource = easternAir + tropicalFetch * south * south *
-                        (95 + 1360 * seasonalInflow) * Math.max(0.15, 1 - 0.38 * Math.max(0, -coastalAnomaly[shore]));
-                    mm += warmSea * moistureSource + equatorial * (0.38 * mm + 115 * east);
-                    mm = coastalMix * mm + (1 - coastalMix) * marineRain;
-                    const norm = normalAdjustment(y, i, s, Math.log((mm + 20) / 180), RAIN_NORMAL);
-                    const b = normalBands[y], spring = (s === 0 ? 1 : s === 2 ? -1 : 0) * Math.tanh(lat / 9) * tilt / EARTH_TILT;
-                    moistureTerms(pathValues, influence, shore, b[0], b[1], b[2], warm, spring);
-                    let route = 0;
-                    for (let j = 0; j < MOISTURE_PATH.length; j++) route += pathValues[j] * MOISTURE_PATH[j];
-                    const factor = 0.9 * Math.max(-2.2, Math.min(2.2, norm)) +
-                        coastalMix * (0.19 + 0.93 * Math.max(-1.7, Math.min(1.7, route)));
-                    mm = Math.max(0, (mm + 12) * Math.exp(factor) - 12);
-                    // A current can cool and stabilise nearshore air at the same time as a
-                    // high upwind divide cuts off continental moisture. Both gates must be open.
-                    const tradeInversion = Math.exp(-Math.pow((al - hE + 12) / 15, 2)) *
-                        Math.min(1, 2 * west) * Math.max(0, Math.min(1, -coastalAnomaly[shore] / 1.3)) *
-                        Math.min(1, Math.max(fetch.east.lee[shore] / 1400, influence[6][shore]));
-                    const westerlyLee = smoothstep(hE + 6, hE + 17, al) *
-                        Math.min(1.5, Math.max(0, fetch.west.lee[shore] - 350) / 1150);
-                    const moistInflow = Math.max(0, seaBreeze[i]) / (2.5 + Math.abs(seaBreeze[i]));
-                    const plateauLift = Math.min(1.5, influence[4][shore]) * influence[3][shore];
-                    const deepLowland = Math.min(1, distOcean[shore] / 950) /
-                        (1 + Math.max(0, eC[shore]) / 600 + fetch.east.lee[shore] / 550);
-                    mm = mm * Math.exp(-coastalMix * (3.4 * tradeInversion + 1.25 * westerlyLee)) +
-                        coastalMix * (360 * b[0] * deepLowland * Math.sqrt(east) +
-                        480 * b[1] * summer * moistInflow * Math.max(east, south) * plateauLift);
-
-                }
-                pr[i] = mm * cfg.moisture;
-                if (shore >= 0) {
-                    const u0=u[i], v0=v[i], speed=3+Math.hypot(u0,v0);
-                    let vapour=0, weights=0;
-                    for(let d=0;d<8;d++){const [dx,dy]=transient.dirs[d];
-                        const w=1+.85*(-dx*u0+dy*v0)/(speed*(dx&&dy?Math.SQRT2:1));
-                        vapour+=w*transient.fields[d][shore]; weights+=w;
-                    }
-                    const ph=lat-itczAt(itczX,x,y), conv=Math.exp(-((ph/15)**2));
-                    const front=Math.exp(-(((Math.abs(ph)-(hE+fE)/2)/16)**2));
-                    const capacity=Math.max(.10,Math.min(1.5,(T[i]+14)/30));
-                    const inflow=summer*Math.max(0,seaBreeze[i])/(2+Math.abs(seaBreeze[i]));
-                    const fallingAir=Math.min(.85,highBelt*Math.max(0,(Pp[i]-1009)/10));
-                    const marineStability = 1-.75*dryWest*Math.min(1,fetch.west.sea[shore]*1.8)*
-                        Math.min(1,Math.max(0,-coastalAnomaly[shore]/2));
-                    const transientMm=(150+830*conv+370*front+340*inflow)*capacity*
-                        Math.pow(vapour/weights,.78)*(1-.82*fallingAir)*marineStability;
-                    // 只估算未分辨的锋面与对流，不把已计算的输送降水再加一次。
-                    passing[i] = cfg.moisture * vapourGain * transientMm;
-                    const lift = Math.max(conv, front, inflow);
-                    // 季均风场越难覆盖的大陆腹地，越依赖过境天气系统。
-                    // 这里改变两者的权重，实际雨量仍受海洋来流、下沉气流和寒流约束。
-                    const inlandMix = extraMoisture * (0.10 + (0.50 + 0.20 * conv) * contin[i]);
-                    weightsByCell[i] = (0.15 * lift + inlandMix) * (1 - fallingAir) * marineStability;
-                    // 季风补水必须同时有抬升和经过地形衰减的海洋来流。
-                    passing[i] += 340 * cfg.moisture * inflow * windSea[i] * capacity;
-                }
-            
-              }
-            }
+            if (!precipFinal(pr, passing, weightsByCell, s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetch.east.sea, fetch.west.sea, fetch.equator.sea, fetch.east.lee, fetch.west.lee, influence, transient, C.lat, itczX, itczX.base, itczMix, normalBands, decl[s], tilt, cellKm, cfg.moisture, vapourGain, extraMoisture, hE, fE, cW, cH))
+                precipFinalJs(pr, passing, weightsByCell, (y, i, base) => normalAdjustment(y, i, s, base, RAIN_NORMAL), s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetch.east.sea, fetch.west.sea, fetch.equator.sea, fetch.east.lee, fetch.west.lee, influence, transient, C.lat, itczX, itczX.base, itczMix, normalBands, decl[s], tilt, cellKm, cfg.moisture, vapourGain, extraMoisture, hE, fE, cW, cH);
             const precip = blur(pr, cW, cH, 1, 1);
             // Roundoff in the moving sum can leave a trace of negative rain in dry cells.
             for (let i = 0; i < precip.length; i++)
@@ -1688,5 +1777,5 @@ for (let y = 0; y < cH; y++) {
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs };
 })(typeof self !== 'undefined' ? self : this);

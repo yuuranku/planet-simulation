@@ -10,6 +10,7 @@ mod evap;
 mod itcz;
 mod grid;
 mod path;
+mod precip;
 mod press;
 mod priority_flood;
 mod prox;

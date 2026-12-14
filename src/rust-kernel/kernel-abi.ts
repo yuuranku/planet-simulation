@@ -344,6 +344,30 @@ export interface PrecipExports {
   precip_run(hE: number, fE: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, itczBase: number): void;
 }
 
+/** chamfer_buffer 槽位：两遍倒角距离（chamfer.rs），逐行 dx/dg 由 JS 预算，逐位一致。 */
+export const ChamferBuffer = {
+  Mask: 0, Out: 1, DxRow: 2, DgRow: 3, // Uint8 / Float32 / Float64(H) / Float64(H)
+} as const;
+
+export interface ChamferExports {
+  memory: WebAssembly.Memory;
+  chamfer_prepare(w: number, h: number, cellKm: number): number;
+  chamfer_buffer(slot: number): number;
+  chamfer_run(): void;
+}
+
+/** coastland_buffer 槽位：最近海岸陆格（coastland.rs），纯比较逐位一致。 */
+export const CoastLandBuffer = {
+  Out: 0, Land: 1, Distance: 2, CosLat: 3, // Int32 / Uint8 / Float32 / Float32(H)
+} as const;
+
+export interface CoastLandExports {
+  memory: WebAssembly.Memory;
+  coastland_prepare(w: number, h: number): number;
+  coastland_buffer(slot: number): number;
+  coastland_run(cellKm: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -403,4 +427,6 @@ export interface KernelProvider {
   itcz: ItczExports;
   evap: EvapExports;
   precip: PrecipExports;
+  chamfer: ChamferExports;
+  coastland: CoastLandExports;
 }

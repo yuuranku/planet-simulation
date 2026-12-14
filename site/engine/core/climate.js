@@ -17,7 +17,7 @@
         const h0 = x >= 1 ? 0 : x <= -1 ? Math.PI : Math.acos(x);
         return S0 / Math.PI * (h0 * Math.sin(p) * Math.sin(d) + Math.cos(p) * Math.cos(d) * Math.sin(h0));
     }
-    function chamfer(W, H, isSrc, cellKm, cosLat) {
+    function chamferJs(W, H, isSrc, cellKm, cosLat) {
         // 两遍倒角距离（km），x 环绕近似：多做一轮
         const d = new Float32Array(W * H);
         for (let i = 0; i < d.length; i++)
@@ -67,6 +67,37 @@
             }
         }
         return d;
+    }
+    let chamferKernel = null;
+    function bindChamfer(instance) {
+        chamferKernel = instance.exports;
+    }
+    function bindChamferFallback() {
+        chamferKernel = null; // JS 兜底即 chamferJs 原两遍倒角传播
+    }
+    function chamfer(W, H, isSrc, cellKm, cosLat) {
+        if (!chamferKernel)
+            return chamferJs(W, H, isSrc, cellKm, cosLat);
+        try {
+            const { memory, chamfer_prepare, chamfer_buffer, chamfer_run } = chamferKernel;
+            const n = W * H;
+            if (!chamfer_prepare(W, H, cellKm))
+                return chamferJs(W, H, isSrc, cellKm, cosLat);
+            const mask = new Uint8Array(n);
+            for (let i = 0; i < n; i++)
+                mask[i] = isSrc(i) ? 1 : 0;
+            const dxRow = new Float64Array(H), dgRow = new Float64Array(H);
+            for (let y = 0; y < H; y++) {
+                const dx = cellKm * Math.max(0.05, cosLat[y]);
+                dxRow[y] = dx;
+                dgRow[y] = Math.hypot(dx, cellKm);
+            }
+            new Uint8Array(memory.buffer, chamfer_buffer(0), n).set(mask);
+            new Float64Array(memory.buffer, chamfer_buffer(2), H).set(dxRow);
+            new Float64Array(memory.buffer, chamfer_buffer(3), H).set(dgRow);
+            chamfer_run();
+            return new Float32Array(memory.buffer, chamfer_buffer(1), n).slice();
+        } catch (e) { return chamferJs(W, H, isSrc, cellKm, cosLat); }
     }
     let blurKernel;
     function bindBlur(instance) {
@@ -303,7 +334,7 @@
     }
     // A fine coastal land cell may sit inside a mostly marine climate cell. Sample both
     // sides of the same coastal air mass before the final bilinear interpolation.
-    function nearestCoastLand(C, land, distance, cellKm) {
+    function nearestCoastLandJs(C, land, distance, cellKm) {
         const W = C.W, H = C.H, out = new Int32Array(W * H).fill(-1);
         for (let y = 0; y < H; y++) {
             const cos = Math.max(0.12, C.cosLat[y]);
@@ -322,6 +353,28 @@
             }
         }
         return out;
+    }
+    let coastLandKernel = null;
+    function bindNearestCoastLand(instance) {
+        coastLandKernel = instance.exports;
+    }
+    function bindNearestCoastLandFallback() {
+        coastLandKernel = null; // JS 兜底即 nearestCoastLandJs 原 5x5 搜索
+    }
+    function nearestCoastLand(C, land, distance, cellKm) {
+        if (!coastLandKernel)
+            return nearestCoastLandJs(C, land, distance, cellKm);
+        try {
+            const { memory, coastland_prepare, coastland_buffer, coastland_run } = coastLandKernel;
+            const n = C.W * C.H;
+            if (!coastland_prepare(C.W, C.H))
+                return nearestCoastLandJs(C, land, distance, cellKm);
+            new Uint8Array(memory.buffer, coastland_buffer(1), n).set(land);
+            new Float32Array(memory.buffer, coastland_buffer(2), n).set(distance);
+            new Float32Array(memory.buffer, coastland_buffer(3), C.H).set(C.cosLat);
+            coastland_run(cellKm);
+            return new Int32Array(memory.buffer, coastland_buffer(0), n).slice();
+        } catch (e) { return nearestCoastLandJs(C, land, distance, cellKm); }
     }
     // Low-order calibration of the circulation model. Latitude bands follow the simulated
     // Hadley edge, seasons follow tilt, and the coast axes follow the direction of rotation.
@@ -1777,5 +1830,5 @@ for (let y = 0; y < cH; y++) {
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs };
 })(typeof self !== 'undefined' ? self : this);

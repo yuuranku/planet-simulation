@@ -4112,6 +4112,8 @@
                         if (G.Climate && G.Climate.bindItcz) G.Climate.bindItcz(instance);
                         if (G.Climate && G.Climate.bindPrecipEvap) G.Climate.bindPrecipEvap(instance);
                         if (G.Climate && G.Climate.bindPrecip) G.Climate.bindPrecip(instance);
+                        if (G.Climate && G.Climate.bindChamfer) G.Climate.bindChamfer(instance);
+                        if (G.Climate && G.Climate.bindNearestCoastLand) G.Climate.bindNearestCoastLand(instance);
                         if (G.Hydro.bindRunoff) G.Hydro.bindRunoff(instance);
                     });
                 await nativeReady;
@@ -4134,6 +4136,8 @@
                 if (G.Climate && G.Climate.bindItczFallback) G.Climate.bindItczFallback();
                 if (G.Climate && G.Climate.bindPrecipEvapFallback) G.Climate.bindPrecipEvapFallback();
                 if (G.Climate && G.Climate.bindPrecipFallback) G.Climate.bindPrecipFallback();
+                if (G.Climate && G.Climate.bindChamferFallback) G.Climate.bindChamferFallback();
+                if (G.Climate && G.Climate.bindNearestCoastLandFallback) G.Climate.bindNearestCoastLandFallback();
                 if (G.Hydro.bindRunoffFallback) G.Hydro.bindRunoffFallback();
                 nativeReady = Promise.resolve();
             }

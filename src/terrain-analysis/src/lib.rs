@@ -2,7 +2,9 @@ use std::cell::RefCell;
 
 mod adv;
 mod cadv;
+mod chamfer;
 mod coast;
+mod coastland;
 mod cost;
 mod dt;
 mod erode;

@@ -9,7 +9,7 @@ TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / �
 | --- | --- | --- |
 | 地基：设计文档、ABI 冻结、build:wasm、CI 真构建 | 完成 | `docs/ts-rust-refactor.md`、`src/rust-kernel/kernel-abi.ts`、`scripts/build-wasm.cjs` 已落盘；本地实跑 `npm run build:wasm` 成功（cargo 1.98.0，产物 37,535 字节，sha256=f7e1a4cc…，六个导出名与 memory 均在产物中，试生成后已恢复仓库内原 wasm 保持零行为改动）；`npm run check:types` 通过；CI rust 任务增加同一 release 构建 |
 | 三内核 JS 兜底 + provider 接口 + outlets 回调入 Rust | 完成 | `tests/wasm-kernel-fallback.test.cjs` 3/3：flood（掩码+旧回调两模式）、coast、terrain（含 fineLakes 两情形）兜底与真 WASM 逐值完全一致；Rust 新增 `flood_run_masked` 与槽位 6/7，hydro 三调用点改掩码整表传；worker 加载失败改绑兜底继续服务；creation-coast-worker 只加载一次。全量测试 39 过（基线 36+新增3）/22 挂，失败名单与改动前逐项相同（本分支基线旧账，合并后以 58/58 为准） |
-| Noise CoastContext 显式化 | 未开始 | 前置于海岸距离场全套 Rust 化 |
+| Noise CoastContext 显式化 | 进行中 | 内部封装完成：全部标量/注册表/六缓存收进 context 对象（`createCoastContext`/`withCoastContext`），旧 setter 写当前 context 行为不变，删除只写不读的 sLo/sHi；新旧 A/B 场景（setter 时序+六采样点+prepareCoastPatch+surveyedShore 回调）逐值一致，双 context 隔离与嵌套恢复有测试锁定。待办：render/worker 的重复重设点（setCoastVersion 四处、setCoastScale）改走显式 context |
 | 样板簇 TS 迁移（core 纯函数小文件） | 完成 | `src/history/date.ts`、`src/life-text.ts` 已接入 `build:ts` 与 CI 漂移表；新旧两版 A/B 行为等价脚本全过（date 全函数多值域 + life-text 24 个事件分支 + biography 三路径逐字一致，过程中抓到并修正一处转录多加 `.toFixed`）；构建连跑两遍产物 md5 不变；`check:types` 通过。naming.js 不在本簇：它依赖 CultureLibrary 数据形状，留到世界数据契约轮 |
 | kernels 层（rng / noise-core / grid） | 未开始 | |
 | Rust 第一梯队（blur、升降采样、径流累积、town 四内核、timeline 两内核） | 进行中 | blur 已完成：Rust `grid.rs` 逐字复刻滑动窗口 f64 累加，climate.js 改分发（绑定走 WASM、未绑定走原实现），等价测试含五组形状参数全过。余项未开始，每项带同输入黄金对比测试 |

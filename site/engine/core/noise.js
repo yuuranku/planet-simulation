@@ -1,6 +1,25 @@
 /* 噪声与随机数：simplex 2D/3D、fbm、ridged */
 (function (G) {
     'use strict';
+    // 海岸状态全部收进 context 对象：标量（版本/尺度/快速开关）+ 注册表 + 六个派生缓存。
+    // 默认上下文即历史行为（旧 setter 写它）；多世界/多渲染器场景用 createCoastContext
+    // 另开一份，采样期间用 withCoastContext(ctx, fn) 进入，返回时自动恢复上一份。
+    function makeCoastContext() {
+        return {
+            coastVersion: 1, coastKm: 24, distFast: false,
+            proxCache: new WeakMap(), tCache: new WeakMap(), shoreGradeCache: new WeakMap(),
+            rgCache: new WeakMap(), sdCache: new WeakMap(), dtCache: new WeakMap(),
+            terrainBindings: new WeakMap(), surveyedShore: new WeakMap(),
+            warpAmp: new WeakMap(), roughOf: new WeakMap(), lakeNearOf: new WeakMap(), flatOf: new WeakMap(),
+        };
+    }
+    let CTX = makeCoastContext();
+    function createCoastContext() { return makeCoastContext(); }
+    function withCoastContext(ctx, fn) {
+        const prev = CTX;
+        CTX = ctx;
+        try { return fn(); } finally { CTX = prev; }
+    }
     function mulberry32(a) {
         return function () {
             a |= 0;
@@ -209,12 +228,10 @@
     // 统一地表：Catmull-Rom 三次插值（经过每个格心原值、格间为圆滑曲线）。海岸、湖岸、分层设色、等高线交点、河口与港口都用它，彼此对齐。
     // 三次插值，但结果夹在两端格心值之间：保留圆滑，不产生过冲（落差大的岸边不会冒出假陆点 / 假水点）
     function cr(p0, p1, p2, p3, t) { const v = p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0))); const lo = p1 < p2 ? p1 : p2, hi = p1 < p2 ? p2 : p1; return v < lo ? lo : v > hi ? hi : v; }
-    let sLo = 0, sHi = 0;
     const crRaw = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
-    const terrainBindings = new WeakMap(), surveyedShore = new WeakMap();
-    const bindSurveyedShore = (elev, sample) => surveyedShore.set(elev, sample);
+    const bindSurveyedShore = (elev, sample) => CTX.surveyedShore.set(elev, sample);
     function bindTerrain(A, policy) { if (A && policy)
-        terrainBindings.set(A, policy); }
+        CTX.terrainBindings.set(A, policy); }
     function terrainSurface(A, W, H, x, y) {
         const sx = ((x - 0.5) % W + W) % W, sy = Math.max(0, Math.min(H - 1, y - 0.5));
         const x0 = Math.floor(sx), x1 = (x0 + 1) % W, y0 = Math.floor(sy), y1 = Math.min(H - 1, y0 + 1), tx = sx - x0, ty = sy - y0;
@@ -286,7 +303,7 @@
         return sample;
     }
     function surfaceRaw(A, W, H, x, y) {
-        if (terrainBindings.has(A))
+        if (CTX.terrainBindings.has(A))
             return terrainSurface(A, W, H, x, y);
         const fx = x - 0.5, fy = Math.min(H - 1, Math.max(0, y - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
         let xa = (x0 - 1) % W;
@@ -319,13 +336,11 @@
             else
                 r3 = v;
         }
-        sLo = lo;
-        sHi = hi;
         return crRaw(r0, r1, r2, r3, ty);
     }
     const sr2out = [0, 0];
     function surfaceRaw2(A, B, W, H, x, y) {
-        if (terrainBindings.has(A)) {
+        if (CTX.terrainBindings.has(A)) {
             sr2out[0] = terrainSurface(A, W, H, x, y);
             sr2out[1] = terrainSurface(B, W, H, x, y);
             return sr2out;
@@ -370,14 +385,12 @@
             else
                 b3 = w;
         }
-        sLo = lo;
-        sHi = hi;
         sr2out[0] = crRaw(a0, a1, a2, a3, ty);
         sr2out[1] = crRaw(b0, b1, b2, b3, ty);
         return sr2out;
     }
     function surface(A, W, H, x, y) {
-        if (terrainBindings.has(A))
+        if (CTX.terrainBindings.has(A))
             return terrainSurface(A, W, H, x, y);
         const fx = x - 0.5, fy = Math.min(H - 1, Math.max(0, y - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
         const xa = ((x0 - 1) % W + W) % W, xb = (xa + 1) % W, xc = (xb + 1) % W, xd = (xc + 1) % W;
@@ -408,16 +421,13 @@
                 r3 = v;
         }
         const v = crRaw(r0, r1, r2, r3, ty);
-        sLo = lo;
-        sHi = hi;
         return v < lo ? lo : v > hi ? hi : v; // 只夹在本格四角的范围内：各向同性，不产生横平竖直的台阶，也不过冲
     }
     // 海岸地表：在统一地表上叠加只在零线附近起作用的分形起伏（格网以下的小岬、小湾、礁石），
     // 所有判断“是不是海”的地方（设色、河口、港口、城市）都用它，彼此一致；远离海岸时与 surface 完全相同。
     const coastN = simplex3(424242);
-    const proxCache = new WeakMap();
     function coastProx(A, W, H) {
-        let P = proxCache.get(A);
+        let P = CTX.proxCache.get(A);
         if (P)
             return P;
         let B = Float32Array.from(A, v => v > 0 ? 1 : -1);
@@ -439,20 +449,18 @@
                 }
             B = C;
         }
-        proxCache.set(A, B);
+        CTX.proxCache.set(A, B);
         return B;
     }
     // 海陆场压缩到 ±1。岸线的分形细节来自这张连续场，零线还须有邻近水陆样本支撑。
-    const tCache = new WeakMap();
-    function coastT(A) { let T = tCache.get(A); if (!T) {
+    function coastT(A) { let T = CTX.tCache.get(A); if (!T) {
         T = new Float32Array(A.length);
         for (let i = 0; i < A.length; i++)
             T[i] = Math.tanh(A[i] / 25);
-        tCache.set(A, T);
+        CTX.tCache.set(A, T);
     } return T; }
-    const shoreGradeCache = new WeakMap();
     function shoreGrade(A, W, H) {
-        let field = shoreGradeCache.get(A);
+        let field = CTX.shoreGradeCache.get(A);
         if (field)
             return field;
         field = new Float32Array(A.length);
@@ -467,13 +475,12 @@
                 field[row + x] = Math.sqrt(dx * dx + dy * dy);
             }
         }
-        shoreGradeCache.set(A, field);
+        CTX.shoreGradeCache.set(A, field);
         return field;
     }
     // 岸边反差用于在同一个高程场上定位零线（正值为陆，负值为水）。
-    const rgCache = new WeakMap();
     function coastRange(A, W, H) {
-        let R = rgCache.get(A);
+        let R = CTX.rgCache.get(A);
         if (R)
             return R;
         const T = coastT(A);
@@ -493,18 +500,18 @@
                 }
                 R[y * W + x] = hi - lo;
             }
-        rgCache.set(A, R);
+        CTX.rgCache.set(A, R);
         return R;
     }
     // view：显示用（设色、海岸线、近岸收口、等高线裁剪、城市图）。推演（河口、港口、城市选址）不传，同一种子的结果与旧版一致
     // 显示岸线的域扭曲（1.4.6）：海陆、湖陆零线来自格网，两格之间总落在中点附近，岸线于是沿格子走成圆角方块、笔直长边和等宽“手指”。
     // 显示时（view）按平滑噪声把采样位置偏移约半格（波长 2–3 格，再叠一层细波），只在岸线附近起作用（离岸两格外为零、连续过渡），
     // 岸线随之自然弯曲。只登记了幅度的场才扭曲（新规则世界的海岸与湖岸）；推演（不传 view）不变。
-    const warpN = simplex3(737373), warpAmp = new WeakMap(), roughOf = new WeakMap();
+    const warpN = simplex3(737373);
     // amp：域扭曲幅度（格）；rough：零线附近格下小岬小湾的强度倍数（湖岸多为低平岸，取小一些，不成“云朵边”）
     function setCoastWarp(A, amp, rough) { if (A && amp > 0)
-        warpAmp.set(A, amp); if (A && rough > 0)
-        roughOf.set(A, rough); }
+        CTX.warpAmp.set(A, amp); if (A && rough > 0)
+        CTX.roughOf.set(A, rough); }
     const warpOut = [0, 0];
     function coastWarp(A, W, H, x, y, amp) {
         const P = coastProx(A, W, H), sx0 = x - 0.5, sy0 = Math.min(H - 1.001, Math.max(0, y - 0.5)), sx = ((sx0 % W) + W) % W, xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1, yi = sy0 | 0, ty = sy0 - yi, yj = Math.min(H - 1, yi + 1);
@@ -525,10 +532,9 @@
     // ② 五个倍频的分形起伏一直细到十分之一格，放大时岸线仍有小湾、小岬与礁石；
     // ③ 低频“海岸性格”让同一条海岸崎岖岩岸与平直沙岸交替。旧存档（v1）不受影响。
     // 湖岸已由 setCoastWarp 登记自己的参数，仍走原规则。
-    let coastVersion = 1;
-    function setCoastVersion(v) { coastVersion = v >= 2 ? 2 : 1; }
+    function setCoastVersion(v) { CTX.coastVersion = v >= 2 ? 2 : 1; }
     const SEA_WARP = 0.7;
-    const sea2 = A => coastVersion >= 2 && !roughOf.has(A) && !warpAmp.has(A);
+    const sea2 = A => CTX.coastVersion >= 2 && !CTX.roughOf.has(A) && !CTX.warpAmp.has(A);
     function coastWarp2(A, W, H, x, y, amp) {
         const P = coastProx(A, W, H), sx0 = x - 0.5, sy0 = Math.min(H - 1.001, Math.max(0, y - 0.5)), sx = ((sx0 % W) + W) % W, xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1, yi = sy0 | 0, ty = sy0 - yi, yj = Math.min(H - 1, yi + 1);
         const p = (P[yi * W + xi] * (1 - tx) + P[yi * W + xj] * tx) * (1 - ty) + (P[yj * W + xi] * (1 - tx) + P[yj * W + xj] * tx) * ty;
@@ -544,7 +550,7 @@
         return warpOut;
     }
     function shoreValue(A, W, H, x, y, view, boundDisplay) {
-        if (terrainBindings.has(A))
+        if (CTX.terrainBindings.has(A))
             return terrainSurface(A, W, H, x, y);
         const s2 = sea2(A);
         if (s2) {
@@ -553,7 +559,7 @@
             y = q[1];
         }
         else if (view) {
-            const amp = warpAmp.get(A);
+            const amp = CTX.warpAmp.get(A);
             if (amp) {
                 const q = coastWarp(A, W, H, x, y, amp);
                 x = q[0];
@@ -582,7 +588,7 @@
             }
             else {
                 const n = coastN(px * 0.9, py * 0.9, pz * 0.9) * 0.55 + coastN(px * 2.3 + 5, py * 2.3, pz * 2.3) * 0.3 + coastN(px * 5.7 - 9, py * 5.7, pz * 5.7) * 0.15;
-                const amp = Math.min(0.45, 0.06 + 0.2 * range) * (view && roughOf.has(A) ? roughOf.get(A) : 1); // 陡岸（陆海反差大）起伏大，低平海岸只轻微起伏
+                const amp = Math.min(0.45, 0.06 + 0.2 * range) * (view && CTX.roughOf.has(A) ? CTX.roughOf.get(A) : 1); // 陡岸（陆海反差大）起伏大，低平海岸只轻微起伏
                 v = 100 * (t + amp * n * wgt * wgt * Math.exp(-Math.abs(t) / 0.35) * Math.max(0, 1 - Math.abs(t) / 0.85));
             }
         }
@@ -604,13 +610,13 @@
     }
     function coastClearance(A, W, H, x, y) { return shoreValue(A, W, H, x, y, true); }
     function coastSurface(A, W, H, x, y, view) {
-        const surveyed = surveyedShore.get(A);
+        const surveyed = CTX.surveyedShore.get(A);
         if (surveyed) {
             const coast = surveyed(x, y);
             if (coast !== null) return coast;
         }
         const bank = shoreValue(A, W, H, x, y, view, view);
-        if (!view || terrainBindings.has(A) || Math.abs(bank) >= 100)
+        if (!view || CTX.terrainBindings.has(A) || Math.abs(bank) >= 100)
             return bank;
         const grade = terrainSurface(shoreGrade(A, W, H), W, H, x, y);
         if (grade <= 25)
@@ -636,10 +642,8 @@
     // 低平海岸远低于包络，几乎不受影响；内陆高山不受影响。
     const COAST_SLOPE = 22; // 远包络：平均岸坡（米 / 千米）
     const COAST_REACH = 2.2; // 远包络作用范围（格）
-    let coastKm = 24; // 每格千米数（由 Render.create 按星球半径设置）
-    const sdCache = new WeakMap();
     function coastSD(A, W, H, globalH = H, firstRow = 0) {
-        let S = sdCache.get(A);
+        let S = CTX.sdCache.get(A);
         if (S)
             return S;
         const N = W * H, INF = 1e9, CAP = 8;
@@ -704,7 +708,7 @@
                 C[y * W + x] = s2 / n;
             }
         S = C;
-        sdCache.set(A, S);
+        CTX.sdCache.set(A, S);
         return S;
     }
     // Scratch elevations change between brush tiles. Rebuild their derived
@@ -728,9 +732,9 @@
             if (firstIn < cw)
                 local.set(A.subarray(src, src + cw - firstIn), dst + firstIn);
         }
-        dtCache.delete(A);
-        const fields = [[tCache, coastT(local)], [proxCache, coastProx(local, cw, ch)], [shoreGradeCache, shoreGrade(local, cw, ch)],
-            [rgCache, coastRange(local, cw, ch)], [sdCache, coastSD(local, cw, ch, H, y0)]];
+        CTX.dtCache.delete(A);
+        const fields = [[CTX.tCache, coastT(local)], [CTX.proxCache, coastProx(local, cw, ch)], [CTX.shoreGradeCache, shoreGrade(local, cw, ch)],
+            [CTX.rgCache, coastRange(local, cw, ch)], [CTX.sdCache, coastSD(local, cw, ch, H, y0)]];
         const x = wrap(left), first = Math.min(width, W - x);
         for (const [cache, data] of fields) {
             let field = cache.get(A);
@@ -750,7 +754,7 @@
     // 陆地随岸线一起移动——岬角不再一半是贴海面的平地、一半被岸线切成陡坎。离岸两格外不弯曲，连续过渡。
     const posOut = [0, 0];
     function coastPos(A, W, H, x, y) {
-        if (!sea2(A) || terrainBindings.has(A))
+        if (!sea2(A) || CTX.terrainBindings.has(A))
             return null;
         const q = coastWarp2(A, W, H, x, y, SEA_WARP);
         posOut[0] = q[0];
@@ -763,14 +767,11 @@
     // 旧做法把「格网海岸的距离」与「岸线附近按坡度估的距离」拼在一起，岸线弯曲或陡岸处两者对不上：
     // 岸边的距离不归零，高程与等高线被岸线截断；岬角上距离忽大忽小，出现台地、陡坎与刮痕。
     // 全球批量取样（河谷谷底估高）时用格网距离的快速估算：不为几百个海岸块逐一求精确距离
-    let distFast = false;
     // 湖面场在远离湖的地方没有意义（地图只在离湖 4 格内按它画湖岸）：登记“离湖格数”，求距离时只把真正画成湖的地方当水面
-    const lakeNearOf = new WeakMap();
     function setLakeNear(A, near) { if (A && near)
-        lakeNearOf.set(A, near); }
-    function setCoastDistFast(on) { distFast = !!on; }
+        CTX.lakeNearOf.set(A, near); }
+    function setCoastDistFast(on) { CTX.distFast = !!on; }
     const DT_TILE = 16, DT_RES = 4, DT_MARGIN = 2.5, DT_MAX = 2.4, DT_KEEP = 1200, DT_BAND = 2.5;
-    const dtCache = new WeakMap();
     function edt1(f, n, scale2, d, v, z) {
         // Felzenszwalb 一维平方距离变换：d[q] = min_p scale2·(q−p)² + f[p]
         let k = 0;
@@ -831,7 +832,7 @@
                 }
         if (!near)
             return null;
-        const n = span * DT_RES, N = n * n, cv = new Float32Array(N), NR = lakeNearOf.get(A);
+        const n = span * DT_RES, N = n * n, cv = new Float32Array(N), NR = CTX.lakeNearOf.get(A);
         let any = false, all = true;
         for (let j = 0; j < n; j++) {
             const y = Math.min(H - 0.001, Math.max(0.001, cy0 + (j + 0.5) / DT_RES));
@@ -911,10 +912,10 @@
     }
     // 到显示岸线的带符号距离（格，陆为正）；离岸太远的块返回 NaN
     function coastTrueDist(A, W, H, x, y) {
-        let M = dtCache.get(A);
+        let M = CTX.dtCache.get(A);
         if (!M) {
             M = new Map();
-            dtCache.set(A, M);
+            CTX.dtCache.set(A, M);
         }
         x = ((x % W) + W) % W;
         y = Math.min(H - 0.001, Math.max(0.001, y));
@@ -936,14 +937,13 @@
     }
     // 显示用高程的取样位置：近岸随岸线弯曲（同 coastPos）；推演里填平到海平面上一两米的洼地（成块的 1 m 平地，四周是山）
     // 也按同一扭曲场轻度弯曲，平地边缘不再沿格网走成直角方块。flat：每格 0–1 的平地遮罩（由 Render 登记）
-    const flatOf = new WeakMap();
     function setFlatMask(A, mask) { if (A && mask)
-        flatOf.set(A, mask); }
+        CTX.flatOf.set(A, mask); }
     const FLAT_WARP = 0.45;
     function elevPos(A, W, H, x, y) {
-        if (!sea2(A) || terrainBindings.has(A))
+        if (!sea2(A) || CTX.terrainBindings.has(A))
             return null;
-        const F = flatOf.get(A);
+        const F = CTX.flatOf.get(A);
         let af = 0;
         if (F) {
             const sx0 = x - 0.5, sy0 = Math.min(H - 1.001, Math.max(0, y - 0.5)), sx = ((sx0 % W) + W) % W, xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1, yi = sy0 | 0, ty = sy0 - yi, yj = Math.min(H - 1, yi + 1);
@@ -962,7 +962,7 @@
     }
     function coastDist(cv, A, W, H, x, y) {
         const s2 = sea2(A);
-        if (!distFast && !terrainBindings.has(A)) { // 海岸与湖岸同法
+        if (!CTX.distFast && !CTX.terrainBindings.has(A)) { // 海岸与湖岸同法
             const de = coastTrueDist(A, W, H, x, y);
             if (de === de) {
                 if (de >= 0.2)
@@ -1013,7 +1013,7 @@
             const s = coastN(c * Math.cos(lo) * k * 0.11 - 23, c * Math.sin(lo) * k * 0.11, Math.sin(la) * k * 0.11 + 41) * 0.7 + coastN(c * Math.cos(lo) * k * 0.33, c * Math.sin(lo) * k * 0.33 + 12, Math.sin(la) * k * 0.33) * 0.3;
             slope *= Math.exp(1.1 * s + 0.9 * coastBulge(A, W, H, x, y));
         }
-        return slope * coastKm * COAST_REACH * u / (1 - u);
+        return slope * CTX.coastKm * COAST_REACH * u / (1 - u);
     }
     // 岸线起伏与陆上地势同源：海岸零线的格下岬湾来自 shoreValue 里的分形起伏，这里取它最低频的一层（不扭曲，岸坡只随之缓变）——
     // 岬角（起伏为正、陆地被推向海里）岸坡陡、山脊一路伸到海边；海湾（为负）岸坡缓、湾后是低平谷地。等高线于是随岸线的岬湾起伏，不再与岸线各走各的。
@@ -1024,7 +1024,7 @@
     const smin = (b, c) => { if (c === Infinity)
         return b; const r = b / Math.max(1e-6, c), r4 = r * r * r * r; return b / Math.sqrt(Math.sqrt(1 + r4)); };
     function coastElev(e, cv, A, W, H, x, y) {
-        if (terrainBindings.has(A))
+        if (CTX.terrainBindings.has(A))
             return e;
         if (cv <= 0)
             return e > -0.5 ? -0.5 : e; // 海侧：保持在海平面以下
@@ -1035,10 +1035,10 @@
     function coastLimit(e, cv, A, W, H, x, y) { return e > 0 ? smin(e, coastCap(cv, A, W, H, x, y)) : e; }
     // 某一高程层（等高线）在该点是否仍落在收口后的地表之上（≥ 该层 60%）
     function coastKeeps(level, cv, A, W, H, x, y) { if (cv <= 0)
-        return false; if (terrainBindings.has(A))
+        return false; if (CTX.terrainBindings.has(A))
         return true; return smin(level, coastCap(cv, A, W, H, x, y)) >= 0.6 * level; }
     function setCoastScale(km) { if (km > 0 && isFinite(km))
-        coastKm = km; }
+        CTX.coastKm = km; }
     // Signed distance in native cells keeps a two-metre lake and an 8000 m summit
     // on opposite sides of the same shoreline without pinning it to a grid line.
     function drawnShoreSampler(W, H, read, isLake) {
@@ -1212,5 +1212,5 @@
         }
         return wrappedReliefNoise;
     }
-    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler };
+    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler, createCoastContext, withCoastContext };
 })(typeof self !== 'undefined' ? self : this);

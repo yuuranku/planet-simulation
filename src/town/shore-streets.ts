@@ -1,8 +1,30 @@
   // 星球推演 · 城市生成器源码/src/shore-streets.ts
-  function joinShoreStreets(g, site, width, blockLength, canBuild, onBend) {
+interface ShoreStreetsGraph {
+    nodeCount: number;
+    nodeKeep: number[];
+    adj: number[][];
+    x: number[];
+    y: number[];
+    ea: number[];
+    eb: number[];
+    ew: number[];
+    ebridge: boolean[];
+    degree(u: number): number;
+    other(e: number, n: number): number;
+    removeEdge(e: number): void;
+    edgesNear(x0: number, y0: number, x1: number, y1: number): number[];
+    addSegment(na: number, bx: number, by: number, w: number, cls: number, bridge: boolean, snapEnd: number): number;
+}
+interface ShoreStreetsSite {
+    fine?: { cf: number; wd: Float32Array; [key: string]: any } | null;
+    fbil(field: Float32Array, x: number, y: number): number;
+    waterKindAt(x: number, y: number): number;
+    [key: string]: any;
+}
+  function joinShoreStreets(g: ShoreStreetsGraph, site: ShoreStreetsSite, width: number, blockLength: number, canBuild: (ax: number, ay: number, bx: number, by: number, margin: number) => boolean, onBend?: (u: number, width: number) => void): number {
     const fine = site.fine;
     if (!fine) return 0;
-    const shoreDistance = (x, y) => site.fbil(fine.wd, x, y);
+    const shoreDistance = (x: number, y: number) => site.fbil(fine.wd, x, y);
     const step = Math.max(6, Math.min(12, fine.cf));
     const limit = Math.max(100, Math.min(360, blockLength * 3.5));
     const nodes = g.nodeCount;
@@ -33,8 +55,8 @@
         continue;
       }
       const setback = Math.max(width / 2 + 3, distance4);
-      const follow = (side) => {
-        const points = [[x, y]];
+      const follow = (side: number): [number, number][] | null => {
+        const points: [number, number][] = [[x, y]];
         let walked = 0;
         while (walked < limit) {
           const [ax, ay] = points[points.length - 1];
@@ -45,7 +67,7 @@
           const bx = ax - side * ny * step + nx * correction, by = ay + side * nx * step + ny * correction;
           if (walked > 3 * step && Math.hypot(bx - x, by - y) < step * 1.35) return null;
           const reach = step * 1.15, near = g.edgesNear(Math.min(ax, bx) - reach, Math.min(ay, by) - reach, Math.max(ax, bx) + reach, Math.max(ay, by) + reach);
-          let best = null, cost = Infinity;
+          let best: [number, number] | null = null, cost = Infinity;
           for (const e of near) {
             if (e === original) continue;
             const a = g.ea[e], b = g.eb[e];
@@ -77,7 +99,7 @@
       const left = follow(-1), right = follow(1);
       const path = !left ? right : !right || left.length <= right.length ? left : right;
       if (!path) {
-        const dead = [];
+        const dead: number[] = [];
         let from = u, e = original, traversed = 0;
         while (traversed < blockLength * 1.5 && !g.ebridge[e]) {
           const to = g.other(e, from);
@@ -90,7 +112,7 @@
             break;
           }
           if (g.degree(to) !== 2) break;
-          e = g.adj[to].find((next) => next !== e);
+          e = g.adj[to].find((next) => next !== e) as number;
           from = to;
         }
         continue;
@@ -102,4 +124,3 @@
     }
     return joined;
   }
-

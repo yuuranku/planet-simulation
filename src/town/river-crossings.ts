@@ -1,11 +1,56 @@
   // 星球推演 · 城市生成器源码/src/river-crossings.ts
-  function avenueCrossing(site, a, b, maxSpan, roadWidth) {
+interface RiverCrossingHit {
+    t: number;
+    x: number;
+    y: number;
+    tx: number;
+    ty: number;
+    w: number;
+}
+interface RiverCrossingSite {
+    riverCrossings(ax: number, ay: number, bx: number, by: number): RiverCrossingHit[];
+    wet(x: number, y: number): boolean;
+    seaAt(x: number, y: number): boolean;
+    [key: string]: any;
+}
+interface LandingGate {
+    x: number;
+    y: number;
+    ox: number;
+    oy: number;
+    depart?: number;
+    waterfront?: boolean;
+    w?: number;
+    [key: string]: any;
+}
+interface LandingFort {
+    wall: string;
+    gates: LandingGate[];
+    wings: number[][];
+    ring: number[];
+    wallW: number;
+    features: any[];
+    hasMainWall(x: number, y: number, w: number): boolean;
+    inside(x: number, y: number): boolean;
+    [key: string]: any;
+}
+interface FerryDock {
+    poly: number[];
+    kind: string;
+    [key: string]: any;
+}
+interface FerryBridge {
+    x: number;
+    y: number;
+    [key: string]: any;
+}
+  function avenueCrossing(site: RiverCrossingSite, a: number[], b: number[], maxSpan: number, roadWidth: number): { a: number[]; b: number[]; x: number; y: number; w: number } | null {
     const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
     if (length < 6 || length > maxSpan + 2 * roadWidth + 16) return null;
     const hits = site.riverCrossings(a[0], a[1], b[0], b[1]);
     const hit = hits[0];
     if (!hit || hits.some((h) => Math.hypot(h.x - hit.x, h.y - hit.y) > 3) || Math.abs(dx * hit.ty - dy * hit.tx) < length * 0.5) return null;
-    if (!bridgeAvoidsOpenWater(site, ...a, ...b)) return null;
+    if (!bridgeAvoidsOpenWater(site as any, ...(a as [number, number]), ...(b as [number, number]))) return null;
     let wetLength = 0, leftChannel = false;
     const steps2 = Math.ceil(length / 2);
     for (let i = 0; i < steps2; i++) {
@@ -17,7 +62,7 @@
     }
     return wetLength > 0 && wetLength <= maxSpan ? { a, b, x: hit.x, y: hit.y, w: wetLength } : null;
   }
-  function landingAccess(fort, ax, ay, bx, by) {
+  function landingAccess(fort: LandingFort | null | undefined, ax: number, ay: number, bx: number, by: number): boolean | { x: number; y: number; ox: number; oy: number; waterfront: boolean } {
     if (!fort || fort.wall === "open") return true;
     const dx = bx - ax, dy = by - ay, length = Math.hypot(dx, dy);
     for (const gate of fort.gates) {
@@ -27,7 +72,7 @@
     }
     for (const wing3 of fort.wings) for (let i = 2; i < wing3.length; i += 2)
       if (segX(ax, ay, bx, by, wing3[i - 2], wing3[i - 1], wing3[i], wing3[i + 1], 0)) return false;
-    let found = true, crossed = false;
+    let found: boolean | { x: number; y: number; ox: number; oy: number; waterfront: boolean } = true, crossed = false;
     const ring = fort.ring;
     for (let i = 2; i < ring.length; i += 2) {
       const sx = ring[i - 2], sy = ring[i - 1], tx = ring[i] - sx, ty = ring[i + 1] - sy;
@@ -42,12 +87,12 @@
     }
     return found;
   }
-  function installSideGate(fort, gate) {
+  function installSideGate(fort: LandingFort, gate: LandingGate): void {
     fort.gates.push(gate);
     fort.features.push({ kind: "gatehouse", x: gate.x, y: gate.y, s: fort.wallW * 1.6, main: false, ang: Math.atan2(gate.oy, gate.ox) });
   }
-  function ferryLanding(site, docks, bridges) {
-    const piers = docks.flatMap(({ poly, kind }, index) => {
+  function ferryLanding(site: RiverCrossingSite, docks: FerryDock[], bridges: FerryBridge[]): number {
+    const piers: { x: number; y: number; dx: number; dy: number; index: number }[] = docks.flatMap(({ poly, kind }, index) => {
       if (!kind.endsWith("-river")) return [];
       const x = (poly[2] + poly[4]) / 2, y = (poly[3] + poly[5]) / 2;
       const dx = x - (poly[0] + poly[6]) / 2, dy = y - (poly[1] + poly[7]) / 2;
@@ -72,4 +117,3 @@
     }
     return -1;
   }
-

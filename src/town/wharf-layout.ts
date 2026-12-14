@@ -1,7 +1,20 @@
   // 星球推演 · 城市生成器源码/src/wharf-layout.ts
-  function surveyFrontage(line, normals, reaches, g, site) {
+interface WharfLayoutGraph {
+    x: number[];
+    y: number[];
+    ea: number[];
+    eb: number[];
+    ecls: number[];
+    ebridge: boolean[];
+    edgesNear(x0: number, y0: number, x1: number, y1: number): number[];
+}
+interface WharfLayoutSite {
+    segDry(ax: number, ay: number, bx: number, by: number, buffer: number, step: number): boolean;
+    [key: string]: any;
+}
+  function surveyFrontage(line: number[], normals: number[], reaches: number[], g: WharfLayoutGraph, site: WharfLayoutSite): { scores: number[]; bayDepth: number } {
     const last = reaches.length - 1;
-    const scores = [];
+    const scores: number[] = [];
     let bayDepth = 0;
     for (let i = 0; i <= last; i++) {
       const x = line[2 * i], y = line[2 * i + 1], nx = normals[2 * i], ny = normals[2 * i + 1];
@@ -24,8 +37,8 @@
     }
     return { scores, bayDepth };
   }
-  function planPiers(form, scores, reaches, alongBank, aprons, pop, rng2) {
-    const stations = [];
+  function planPiers(form: string, scores: number[], reaches: number[], alongBank: (i: number) => boolean, aprons: boolean[], pop: number, rng2: () => number): { i: number; cargo: boolean }[] {
+    const stations: { i: number; rank: number }[] = [];
     for (let i = 2; i < scores.length - 2; i++) {
       if (!aprons[i - 1] || !aprons[i] || Math.min(reaches[i - 1], reaches[i], reaches[i + 1]) < (alongBank(i) ? 17 : 12)) continue;
       stations.push({ i, rank: scores[i] + 0.32 * rng2() });
@@ -36,8 +49,8 @@
     }
     const front = (scores.length - 1) * 10;
     const groups = Math.max(1, Math.min(Math.ceil(Math.sqrt(pop) / 34), Math.round(front / 128)));
-    const selected = [];
-    const primary = [];
+    const selected: { i: number; cargo: boolean }[] = [];
+    const primary: number[] = [];
     for (const { i } of stations) {
       if (primary.length >= groups) break;
       const separation = alongBank(i) ? 16 : 13;
@@ -47,7 +60,7 @@
     }
     for (const anchor of primary) {
       if (alongBank(anchor) || pop < 6500) continue;
-      let nearest;
+      let nearest: { i: number; rank: number } | undefined;
       for (const station of stations) {
         const gap = Math.abs(station.i - anchor);
         if (gap < 3 || gap > 6 || alongBank(station.i) || selected.some((s) => Math.abs(s.i - station.i) < 3)) continue;
@@ -57,4 +70,3 @@
     }
     return selected;
   }
-

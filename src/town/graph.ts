@@ -1,30 +1,31 @@
   // 星球推演 · 城市生成器源码/src/graph.js
   var RoadGraph = class {
-    x = [];
-    y = [];
-    adj = [];
-    keep = null;
-    nodeKeep = [];
-    ea = [];
-    eb = [];
-    ew = [];
-    ecls = [];
-    ebridge = [];
-    alive = [];
+    x: number[] = [];
+    y: number[] = [];
+    adj: number[][] = [];
+    keep: any = null;
+    nodeKeep: number[] = [];
+    ea: number[] = [];
+    eb: number[] = [];
+    ew: number[] = [];
+    ecls: number[] = [];
+    ebridge: boolean[] = [];
+    alive: boolean[] = [];
     ng = new Grid(30);
     eg = new Grid(40);
     estamp = new Int32Array(1 << 16);
     emark = 1;
     nstamp = new Int32Array(1 << 16);
     nmark = 1;
-    snap;
-    constructor(snap = 2) {
+    snap: number;
+    declare roadClear?: ((ax: number, ay: number, bx: number, by: number, margin: number) => boolean) | null;
+    constructor(snap: number = 2) {
       this.snap = snap;
     }
-    get nodeCount() {
+    get nodeCount(): number {
       return this.x.length;
     }
-    addNode(x, y) {
+    addNode(x: number, y: number): number {
       const id = this.x.length;
       this.x.push(x);
       this.y.push(y);
@@ -38,8 +39,8 @@
       }
       return id;
     }
-    nearestNode(x, y, r, exclude = -1) {
-      const out = [];
+    nearestNode(x: number, y: number, r: number, exclude: number = -1): number {
+      const out: number[] = [];
       this.nmark++;
       this.ng.query(x - r, y - r, x + r, y + r, out, this.nstamp, this.nmark);
       let best = -1, bd = r;
@@ -53,13 +54,13 @@
       }
       return best;
     }
-    edgesNear(x0, y0, x1, y1) {
-      const out = [];
+    edgesNear(x0: number, y0: number, x1: number, y1: number): number[] {
+      const out: number[] = [];
       this.emark++;
       this.eg.query(x0, y0, x1, y1, out, this.estamp, this.emark);
       return out.filter((e) => this.alive[e]);
     }
-    pushEdge(a, b, w, cls, bridge) {
+    pushEdge(a: number, b: number, w: number, cls: number, bridge: boolean): number {
       const id = this.ea.length;
       this.ea.push(a);
       this.eb.push(b);
@@ -78,19 +79,19 @@
       this.eg.insertBox(id, Math.min(xa, xb), Math.min(ya, yb), Math.max(xa, xb), Math.max(ya, yb));
       return id;
     }
-    edgeBetween(a, b) {
+    edgeBetween(a: number, b: number): number {
       for (const e of this.adj[a]) if (this.alive[e] && (this.ea[e] === b || this.eb[e] === b)) return e;
       return -1;
     }
-    other(e, n) {
+    other(e: number, n: number): number {
       return this.ea[e] === n ? this.eb[e] : this.ea[e];
     }
-    degree(n) {
+    degree(n: number): number {
       let d = 0;
       for (const e of this.adj[n]) if (this.alive[e]) d++;
       return d;
     }
-    removeEdge(e) {
+    removeEdge(e: number): void {
       if (!this.alive[e]) return;
       this.alive[e] = false;
       for (const n of [this.ea[e], this.eb[e]]) {
@@ -98,7 +99,7 @@
         if (i >= 0) a.splice(i, 1);
       }
     }
-    splitEdge(e, x, y) {
+    splitEdge(e: number, x: number, y: number): number {
       const a = this.ea[e], b = this.eb[e];
       if (Math.hypot(this.x[a] - x, this.y[a] - y) < 0.01) return a;
       if (Math.hypot(this.x[b] - x, this.y[b] - y) < 0.01) return b;
@@ -109,7 +110,7 @@
       return m;
     }
     /** 吸附到附近节点或边；都没有则新建节点 */
-    locate(x, y, r = this.snap) {
+    locate(x: number, y: number, r: number = this.snap): number {
       const n = this.nearestNode(x, y, r);
       if (n >= 0) return n;
       let best = -1, bd = r, bt = 0;
@@ -128,7 +129,7 @@
       return this.addNode(x, y);
     }
     /** 加入一段道路：先定终点（吸附），再按实际连线在交点拆分既有边，返回终点节点 */
-    addSegment(na, bx, by, w, cls, bridge = false, snapEnd = this.snap) {
+    addSegment(na: number, bx: number, by: number, w: number, cls: number, bridge: boolean = false, snapEnd: number = this.snap): number {
       const ax = this.x[na], ay = this.y[na];
       let endN = this.nearestNode(bx, by, snapEnd, na);
       if (endN >= 0) {
@@ -136,7 +137,7 @@
         by = this.y[endN];
       }
       if (this.roadClear && !this.roadClear(ax, ay, bx, by, w / 2)) return na;
-      const hits = [];
+      const hits: { t: number; e: number; x: number; y: number }[] = [];
       for (const e of this.edgesNear(Math.min(ax, bx) - 1, Math.min(ay, by) - 1, Math.max(ax, bx) + 1, Math.max(ay, by) + 1)) {
         const a = this.ea[e], b = this.eb[e];
         if (a === na || b === na || endN >= 0 && (a === endN || b === endN)) continue;
@@ -173,10 +174,10 @@
       if (endN !== cur) this.link(cur, endN, w, cls, bridge);
       return endN;
     }
-    onEdge(n, e) {
+    onEdge(n: number, e: number): boolean {
       return this.ea[e] === n || this.eb[e] === n;
     }
-    link(a, b, w, cls, bridge) {
+    link(a: number, b: number, w: number, cls: number, bridge: boolean): number {
       if (a === b) return -1;
       const ex = this.edgeBetween(a, b);
       if (ex >= 0) {
@@ -190,7 +191,7 @@
       return this.pushEdge(a, b, w, cls, bridge);
     }
     /** 新边与端点处既有边的最小夹角（弧度） */
-    minAngleAt(n, dx, dy) {
+    minAngleAt(n: number, dx: number, dy: number): number {
       let m = Math.PI;
       const L = Math.hypot(dx, dy) || 1;
       for (const e of this.adj[n]) {
@@ -202,9 +203,9 @@
       return m;
     }
     /** 线段 a→b 的第一个与既有边的交点（不含 a 的关联边） */
-    firstHit(na, bx, by, ignoreEdge = -1) {
+    firstHit(na: number, bx: number, by: number, ignoreEdge: number = -1): { t: number; e: number; x: number; y: number } | null {
       const ax = this.x[na], ay = this.y[na];
-      let best = null;
+      let best: { t: number; e: number; x: number; y: number } | null = null;
       for (const e of this.edgesNear(Math.min(ax, bx) - 1, Math.min(ay, by) - 1, Math.max(ax, bx) + 1, Math.max(ay, by) + 1)) {
         if (e === ignoreEdge) continue;
         const a = this.ea[e], b = this.eb[e];
@@ -216,7 +217,7 @@
       return best;
     }
     /** 点到最近非关联边的距离 */
-    clearance(x, y, r, skipNodes) {
+    clearance(x: number, y: number, r: number, skipNodes: number[]): number {
       let d = r;
       for (const e of this.edgesNear(x - r, y - r, x + r, y + r)) {
         const a = this.ea[e], b = this.eb[e];
@@ -226,8 +227,8 @@
       return d;
     }
     /** 半边法提取所有有界面（逆时针、正面积），返回节点序列 */
-    faces() {
-      const E = this.ea.length, used = new Uint8Array(E * 2), out = [];
+    faces(): number[][] {
+      const E = this.ea.length, used = new Uint8Array(E * 2), out: number[][] = [];
       const sorted = this.adj.map((list, n) => list.filter((e) => this.alive[e]).map((e) => e).sort((p, q) => {
         const op = this.other(p, n), oq = this.other(q, n);
         return Math.atan2(this.y[op] - this.y[n], this.x[op] - this.x[n]) - Math.atan2(this.y[oq] - this.y[n], this.x[oq] - this.x[n]);
@@ -237,7 +238,7 @@
         for (let s = 0; s < 2; s++) {
           const h0 = e * 2 + s;
           if (used[h0]) continue;
-          const face = [];
+          const face: number[] = [];
           let h = h0, guard = 0;
           while (!used[h] && guard++ < 1e5) {
             used[h] = 1;
@@ -253,4 +254,3 @@
       return out;
     }
   };
-

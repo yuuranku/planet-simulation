@@ -142,7 +142,8 @@ jobs:
             site/engine/town/town-worker.js \
             site/engine/core/naming.js \
             site/engine/core/life-story.js \
-            site/engine/core/noise-core.js
+            site/engine/core/noise-core.js \
+            site/engine/globe/globe-bundle.js
 
   rust-check:
     name: Rust WASM check

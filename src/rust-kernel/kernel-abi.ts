@@ -423,6 +423,20 @@ export interface OceanExports {
   ocean_run(cellKm: number, hE: number, fE: number, retro: number): void;
 }
 
+/** tfetch_buffer 槽位：过境天气八向海洋暴露（tfetch.rs），decay 由 JS 预算，逐位一致。 */
+export const TFetchBuffer = {
+  F0: 0, F1: 1, F2: 2, F3: 3, F4: 4, F5: 5, F6: 6, F7: 7, // Float32Array（八向输出）
+  Land: 8, Height: 9, // Float32Array（输入）
+  CosLat: 10, // Float32Array（逐行）
+} as const;
+
+export interface TFetchExports {
+  memory: WebAssembly.Memory;
+  tfetch_prepare(w: number, h: number): number;
+  tfetch_buffer(slot: number): number;
+  tfetch_run(km: number, decay: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -488,4 +502,5 @@ export interface KernelProvider {
   mexp: MexpExports;
   windmarine: WindMarineExports;
   ocean: OceanExports;
+  tfetch: TFetchExports;
 }

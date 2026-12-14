@@ -563,7 +563,7 @@
     // Maritime exposure of passing weather systems, independent of a quarter's mean wind.
     // Integrate finite ocean fetch along eight bearings. Water behind a divide is discounted;
     // the same ocean-free interior cannot recharge itself. Sample on physical km scales.
-    function transientFetch(C, land, height, km, reachKm) {
+    function transientFetchJs(C, land, height, km, reachKm) {
         const W=C.W, H=C.H, dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
         const fields=dirs.map(()=>new Float32Array(W*H));
         const step=190, decay=Math.exp(-step/reachKm);
@@ -581,6 +581,29 @@
             }
         }
         return {fields,dirs};
+    }
+    let tfetchKernel = null;
+    function bindTransientFetch(instance) {
+        tfetchKernel = instance.exports;
+    }
+    function bindTransientFetchFallback() {
+        tfetchKernel = null; // JS 兜底即 transientFetchJs 原偏移表累加
+    }
+    function transientFetch(C, land, height, km, reachKm) {
+        if (!tfetchKernel)
+            return transientFetchJs(C, land, height, km, reachKm);
+        try {
+            const { W, H } = C, N = W * H;
+            const { memory, tfetch_prepare, tfetch_buffer, tfetch_run } = tfetchKernel;
+            if (!tfetch_prepare(W, H))
+                return transientFetchJs(C, land, height, km, reachKm);
+            new Float32Array(memory.buffer, tfetch_buffer(8), N).set(land);
+            new Float32Array(memory.buffer, tfetch_buffer(9), N).set(height);
+            new Float32Array(memory.buffer, tfetch_buffer(10), H).set(C.cosLat);
+            tfetch_run(km, Math.exp(-190 / reachKm));
+            const dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
+            return { fields: Array.from({ length: 8 }, (_, d) => new Float32Array(memory.buffer, tfetch_buffer(d), N).slice()), dirs };
+        } catch (e) { return transientFetchJs(C, land, height, km, reachKm); }
     }
     // 用气温图同一递减率把参考气压换算到地表，取类地重力和干空气气体常数。
     function surfacePressure(reference, seaLevelC, height) {
@@ -1958,5 +1981,5 @@ for (let y = 0; y < cH; y++) {
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs, bindMarineExposure, bindMarineExposureFallback, marineExposure, marineExposureJs, bindWindMarine, bindWindMarineFallback, windMarine, windMarineJs, bindOceanTransport, bindOceanTransportFallback, oceanTransport, oceanTransportJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs, bindMarineExposure, bindMarineExposureFallback, marineExposure, marineExposureJs, bindWindMarine, bindWindMarineFallback, windMarine, windMarineJs, bindOceanTransport, bindOceanTransportFallback, oceanTransport, oceanTransportJs, bindTransientFetch, bindTransientFetchFallback, transientFetch, transientFetchJs };
 })(typeof self !== 'undefined' ? self : this);

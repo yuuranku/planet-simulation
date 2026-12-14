@@ -2,7 +2,7 @@
 (function () {
     'use strict';
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1703r1';
+    const RESOURCE_BUILD = '1704-perf3';
     if (inWorker)
         importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + (src === 'creation.js' ? '1704' : ['history/cities.js', 'history/polity.js', 'history/index.js', 'history/query.js', 'history/church.js', 'history/dejure.js', 'history/wonders.js'].includes(src) ? '1703r9' : RESOURCE_BUILD)));
     const G = self;
@@ -2028,7 +2028,7 @@
         }
         return anchors;
     }
-    function publishWorld(nextWorld, post, type, id, renderer) {
+    function publishWorld(nextWorld, post, type, id, renderer, reuseGeography = false) {
         const { P, K, Cl, Hy, cfg } = nextWorld, Cv = mapSociety(nextWorld);
         const nextRenderer = renderer || G.Render.create({ ...nextWorld, Cv });
         // 35 层等高线（档界按平方递增，低地加密；每 6 层一条计曲线，与原 23 层的计曲线同位）+ 海深线的档位
@@ -2037,7 +2037,7 @@
         for (const k in nextRenderer.pal)
             pal[k] = Array.from(nextRenderer.pal[k]);
         // 板块边界：格边连成折线并平滑（buildPaths 无守卫，随 ready 一起发）
-        const plateLines = P.bSegs.map(a => {
+        const plateLines = reuseGeography ? null : P.bSegs.map(a => {
             const key = (x, y) => Math.round((x % P.W) * 4) * 100000 + Math.round(y * 4);
             const adj = new Map(), segs = [];
             for (let k = 0; k < a.length; k += 4) {
@@ -2106,7 +2106,9 @@
             hasHistory: !!nextWorld.Hc, terrainEdited: !!(nextWorld.historySource || nextWorld.terrainBase),
             ancientSelection:P.ancientSelection, ancientTarget:P.ancientTarget, geologyStatus: P.terrainImport?.geology || 'generated', lakeLandShare: Hy.lakeLandShare
         };
-        const display = G.CityInput.projectSites(nextWorld), view = display.Cv;
+        const display = reuseGeography ? G.CityInput.projectSites(nextWorld, world, atlas)
+            : G.CityInput.projectSites(nextWorld);
+        const view = display.Cv;
         nextRenderer.setLakePorts(view.cities);
         const laneViews = riverLaneViews(Hy, view.roads.river);
         const showLane = line => laneViews.get(line) || line;
@@ -2164,18 +2166,21 @@
             type, id, W: P.W, H: P.H, info, stats: Cv.stats, pal, topicAnchors: topicAnchors(Cv),
             magic: nextWorld.M ? magicView(nextWorld.M) : null,
             species: Cv.speciesLibraries.map(s => ({ ...s, name: s.label })), forts: Cv.forts,
-            rivers: Hy.riversView || Hy.rivers, qth: Hy.qth, basinCount: Hy.basinCount, contourLevels: landLevels,
-            plateSegs: plateLines, plateMarks: P.bMarks, plates: Cv.plates,
+            ...(reuseGeography ? { reuseGeography: true } : {
+                rivers: Hy.riversView || Hy.rivers, plateSegs: plateLines, plateMarks: P.bMarks,
+                smallLakes: P.surveyedLake ? [] : Hy.smallLakes,
+                deltas: Hy.deltas.map(dl => ({ x: dl.x, y: dl.y, size: dl.size, q: dl.q })),
+                ...weatherVectors(K, P, Hy), ...climateLegend(P, Cl, Hy)
+            }),
+            qth: Hy.qth, basinCount: Hy.basinCount, contourLevels: landLevels, plates: Cv.plates,
             cities: view.cities, countries: Cv.countries, provinces: Cv.provinces, cultures: nextWorld.Cv.cultures, languages: nextWorld.Cv.languages, religions: nextWorld.Cv.religions,
             mapTables: { cultures: Cv.cultures, languages: Cv.languages, religions: Cv.religions }, heritage: Cv.heritage || [], naturals: view.naturals, works: Cv.works || [], wonders: Cv.wonders || [], wonderLists: Cv.wonderLists || [], dejure: Cv.dejureTitles || [], dejureKings: Cv.dejureKing ? Cv.dejureKing.names : [],
             tribes: Cv.tribes, jimis: Cv.jimis, riverNames: Cv.riverNames, bridges: view.bridges,
-            smallLakes: P.surveyedLake ? [] : Hy.smallLakes,
-            deltas: Hy.deltas.map(dl => ({ x: dl.x, y: dl.y, size: dl.size, q: dl.q })),
             labels: Cv.labels, symbols: Cv.symbols, roads, seaFlow,
             roadLayers: nextWorld.authoredGeography || Cv.creation?.layers.includes('roads') ? [] : G.roadDisplay(display),
             travel: G.Navigation.travelProfile(Cv.era, cfg, Cv),
             koppenTypes: G.Climate.KOPPEN, biomeTypes: G.Climate.BIOMES,
-            ...weatherVectors(K, P, Hy), ...climateLegend(P, Cl, Hy), soilShare: Array.from(G.Soil.of(nextWorld).used), soilV: cfg.soilV || 0, climateV: cfg.climateV || 1,
+            soilShare: Array.from(G.Soil.of(nextWorld).used), soilV: cfg.soilV || 0, climateV: cfg.climateV || 1,
             decl: K.decl
         });
         // 所有准备及消息复制成功后才切换世界；失败时页面和线程仍指向旧世界。
@@ -2195,22 +2200,35 @@
         // —— 覆盖层后台补算：等高线、气象场、国界省界、专题注记，分块推进 ——
         const D = OVERLAY_DATA = {};
         overlayPost = post;
+        if (!reuseGeography) schedulePhysicalOverlays(P, Hy, K, D);
+        scheduleHumanOverlays(nextWorld, Cv, D);
+        scheduleOverlays();
+        // 全精度 35 层等高线已改由栅格按设色地表逐像素描出（render.js），不再补算矢量线
+        if (!reuseGeography)
+            setTimeout(() => G.Noise.coastElev(1, 50, P.elev, P.W, P.H, 1, P.H / 2), 0);
+    }
+    function schedulePhysicalOverlays(P, Hy, K, D) {
         // 等高线（半分辨率，逐两层分块；湖面取湖水位，湖内不画等高线）
         const eC = Float32Array.from(P.elev);
         for (let i = 0; i < eC.length; i++)
             if (Hy.lake[i])
                 eC[i] = Math.max(1, Hy.filled[i]);
         const eH = P.downsample(eC, P.W, P.H, P.W / 2, P.H / 2);
-        const allLv = [-5000, -3000, -1000, -200].concat(landLevels);
+        // Only bathymetry is stroked as vectors. Land contours are already
+        // sampled by render.js at the target resolution.
+        const allLv = [-5000, -3000, -1000, -200];
         D.contours = [];
         for (let i = 0; i < allLv.length; i += 2) {
             const lv = allLv.slice(i, i + 2);
             OVERLAY_TASKS.push(() => {
-                const cs = contours(eH, P.W / 2, P.H / 2, lv, 2).map(c => ({ level: c.level, pts: c.pts, k: landLevels.indexOf(c.level) + 1 }));
+                const cs = contours(eH, P.W / 2, P.H / 2, lv, 2).map(c => ({ level: c.level, pts: c.pts, k: 0 }));
                 D.contours.push(...clipCoast(cs, P.elev, P.W, P.H, 0.3)); // 全图级只用半分辨率线，粗步长足够
             });
         }
         pressureOverlays(K, P.W, D, fn => OVERLAY_TASKS.push(fn));
+    }
+    function scheduleHumanOverlays(nextWorld, Cv, D) {
+        const { P, Cl, Hy } = nextWorld;
         // 国界与省界（逐类）
         const cw = Cv.W, chh = Cv.H, st = Cv.country, pv = Cv.province, nm = Cv.nominal;
         const cF = Cv.countryF, pF = Cv.provinceF, FW2 = P.W, iceAt = f => { const y = (f / FW2) | 0, x = f - y * FW2; return Cv.ice[(y >> 1) * cw + (x >> 1)]; };
@@ -2257,9 +2275,6 @@
         // 专题注记（逐类）
         const Z = D.zones = {};
         topicZones(P, Cl, Hy, Cv, Cv.riverNames, Z, fn => OVERLAY_TASKS.push(fn), false, nextWorld.cfg, nextWorld.soloSoil);
-        scheduleOverlays();
-        // 全精度 35 层等高线已改由栅格按设色地表逐像素描出（render.js），不再补算矢量线
-        setTimeout(() => G.Noise.coastElev(1, 50, P.elev, P.W, P.H, 1, P.H / 2), 0); // 预热海岸距离场
     }
     // ---------- 球体自然地表：反照率 / 液态水遮罩 / 地形法线（供用户版球体着色器） ----------
     // 综合地图的符号场：每格高程、起伏（5×5 窗口内高差）、群系、植被覆盖、到水边的距离与标记位，主线程据此摆放山、林、草、沙符号
@@ -2705,10 +2720,17 @@
         STRIP_JOBS.clear();
     }
     const STRIP_JOBS = new Map(); // id -> job
-    let stripTimer = 0;
+    let stripScheduled = false;
     const STRIP_ROWS = 64;
-    function scheduleStrips() { if (!stripTimer)
-        stripTimer = setTimeout(runStrips, 0); }
+    // Yield between strips for cancellations and input without chaining timers.
+    const stripChannel = inWorker && typeof MessageChannel === 'function' ? new MessageChannel() : null;
+    if (stripChannel) stripChannel.port1.onmessage = runStrips;
+    function scheduleStrips() {
+        if (stripScheduled) return;
+        stripScheduled = true;
+        if (stripChannel) stripChannel.port2.postMessage(null);
+        else setTimeout(runStrips, 0);
+    }
     // 缩小与跨经线平移也要有完整底图，完整地表与条带在其后细化。
     function renderOverviewStep(job) {
         const req = job.req, first = !job.previewed, region = first ? req.firstFrame : req;
@@ -2738,7 +2760,7 @@
         return false;
     }
     function runStrips() {
-        stripTimer = 0;
+        stripScheduled = false;
         let job = STRIP_JOBS.values().next().value;
         for (const queued of STRIP_JOBS.values()) {
             if (queued.req.overview && !queued.previewed) {
@@ -2802,7 +2824,7 @@
         overlayTimer = setTimeout(runOverlay, 0); }
     function runOverlay() {
         overlayTimer = 0;
-        if (!overlayPost)
+        if (!overlayPost || rollbackCurrent)
             return;
         if (Array.from(STRIP_JOBS.values()).some(job=>!job.previewed)) {
             overlayTimer = setTimeout(runOverlay, 20);
@@ -3906,11 +3928,16 @@
                     throw Error('人文修改已过期');
                 const prior = world, next = preparedCurrent.next, renderer = preparedCurrent.renderer;
                 preparedCurrent = null;
-                publishWorld(next, post, m.type, m.id, renderer);
+                // Both sides must have the same complete physical layers. A river
+                // or terrain edit creates new field objects and forces a full publish.
+                const reuse = m.hasGeography && next.P === prior.P && next.Hy === prior.Hy &&
+                    next.K === prior.K && next.Cl === prior.Cl;
+                publishWorld(next, post, m.type, m.id, renderer, reuse);
                 rollbackCurrent = prior;
             }
             else if (m.type === 'creationConfirmCurrent') {
                 rollbackCurrent = null;
+                scheduleOverlays();
                 preparedCurrent = null;
                 post({ type: m.type, id: m.id });
             }

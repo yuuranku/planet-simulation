@@ -337,7 +337,7 @@
     let worker = null, seq = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1704');
+        worker = new Worker('core/worker.js?build=1704-perf3');
         worker.onmessage = e => onMsg(e.data);
         worker.onerror = e => {
             const error = new Error('推演线程失败：' + e.message);
@@ -847,7 +847,7 @@
             G.Evidence.load(reroll && !stored ? (keepGeoOverlays ? reroll.evidence : null) : stored?.evidence, tools.markers);
         clearTools();
         const prevView = reroll?.scope === 'only' && reroll.view ? reroll.view : null;
-        map.setData(m);
+        map.setData(m, newKey);
         if (prevView) {
             Object.assign(map.view, prevView);
             map.clamp();
@@ -3723,7 +3723,7 @@
         applyingHuman = true;
         const oldState = app.state, oldNames = app.names, oldPeople = app.people, oldData = app.data, oldView = { ...map.view };
         let committed = false;
-        const install = (m, state, names, people) => {
+        const install = (m, state, names, people, worldKey, pending = false) => {
             app.state = state;
             app.names = names;
             app.people = people;
@@ -3736,7 +3736,7 @@
             applyNames();
             applyPrefix();
             buildIndex();
-            map.setData(m);
+            map.setData(m, worldKey, pending);
             Object.assign(map.view, oldView);
             map.clamp();
             map.draw();
@@ -3749,23 +3749,46 @@
             renderLegend();
             renderInfo();
             app.editInfo = null;
-            app.loadEditInfo().then(syncRollBtn, console.warn);
+            if (!pending) app.loadEditInfo().then(syncRollBtn, console.warn);
             syncRollBtn();
         };
         try {
             const key = G.Config.encode(st), people = oldPeople.map(person => bindPersonToWorld(person, key));
+            const prepared = G.PlayTrace?.begin('world.prepare');
             await call('creationPrepareCurrent', { input });
-            const m = await call('creationCommitCurrent', {});
+            prepared?.();
+            const submitted = G.PlayTrace?.begin('world.commit');
+            const hasGeography = !!(oldData.contours && oldData.isobars && oldData.plateSegs && oldData.rivers);
+            const m = await call('creationCommitCurrent', { hasGeography });
+            submitted?.();
             committed = true;
+            if (m.reuseGeography) {
+                for (const field of ['rivers', 'plateSegs', 'plateMarks', 'smallLakes', 'deltas',
+                    'weatherGridWidth', 'winds', 'currents', 'koppenShare', 'biomeShare', 'basins',
+                    'contours', 'isobars'])
+                    m[field] = oldData[field];
+            }
             const names = Object.fromEntries(Object.entries(oldNames).filter(([k]) => !/^(country|province|city|culture|language|religion):/.test(k)));
             if (worldName)
                 names.world = worldName;
             const oldKey = G.Config.encode(oldState);
-            install(m, st, names, people);
+            const installed = G.PlayTrace?.begin('world.install');
+            install(m, st, names, people, key, true);
+            installed?.();
+            const saved = G.PlayTrace?.begin('world.save');
             const rec = await saveWorld(true, oldKey);
+            saved?.();
             if (!rec || !app._lastSaveSucceeded)
                 throw new Error('世界未能保存，已撤回人文修改');
+            const confirmed = G.PlayTrace?.begin('world.confirm');
             await call('creationConfirmCurrent', {});
+            committed = false;
+            confirmed?.();
+            map.deferRaster = false;
+            map.refreshRaster();
+            map.draw();
+            map.scheduleFrame();
+            app.loadEditInfo().then(syncRollBtn, console.warn);
             if (oldKey !== key) {
                 const linked = await files.get(oldKey);
                 if (linked)
@@ -3778,7 +3801,7 @@
             if (committed) {
                 try {
                     const m = await call('creationRollbackCurrent', {});
-                    install(m, oldState, oldNames, oldPeople);
+                    install(m, oldState, oldNames, oldPeople, G.Config.encode(oldState));
                 }
                 catch (rollbackError) {
                     throw new Error(error.message + '；恢复原地图失败：' + rollbackError.message);

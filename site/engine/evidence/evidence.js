@@ -162,8 +162,7 @@
         S.threadFrom = null; }
     /* ---------------- 照片存储（IndexedDB，与世界记录分开，导出时打进世界文件） ---------------- */
     const photoDb = (() => {
-        let dbp = null;
-        const open = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('planet-evidence-1', 1); r.onupgradeneeded = () => r.result.createObjectStore('photos'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+        const open = () => G0.WorldStore.openDb('planet-evidence-1', 1, 'photos');
         const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('photos', mode), q = fn(t.objectStore('photos')); t.oncomplete = () => res(q.result); t.onerror = () => rej(t.error); }));
         return {
             get: (k) => tx('readonly', s => s.get(k)).then((v) => typeof v === 'string' ? v : null).catch(() => null),

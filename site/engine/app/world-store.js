@@ -78,5 +78,32 @@
             tx.onerror = tx.onabort = () => reject(tx.error || new Error('无法读写地球档案'));
         });
     }
-    G.WorldStore = { init, list, save, saveEarth, earthArchive };
+    // 共享 IndexedDB 打开助手：引擎页其余四处存储（地图资源/文件句柄/创作草稿/照片）共用同一套
+    // 打开+缓存+失败重试+版本变更关闭逻辑；库名/版本/store 名由各调用方保留不变（用户数据兼容）。
+    const dbCache = new Map();
+    function openDb(name, version, store, opts) {
+        let pending = dbCache.get(name);
+        if (pending)
+            return pending;
+        pending = new Promise((resolve, reject) => {
+            if (!G.indexedDB) {
+                reject(new Error('当前环境不支持 IndexedDB'));
+                return;
+            }
+            const request = G.indexedDB.open(name, version);
+            request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store); };
+            request.onsuccess = () => {
+                const db = request.result;
+                db.onversionchange = () => { db.close(); dbCache.delete(name); };
+                resolve(db);
+            };
+            request.onerror = () => reject(request.error || new Error(opts?.errorMessage || '无法打开存储'));
+            if (opts?.blockedMessage)
+                request.onblocked = () => reject(new Error(opts.blockedMessage));
+        });
+        pending.catch(() => { if (dbCache.get(name) === pending) dbCache.delete(name); });
+        dbCache.set(name, pending);
+        return pending;
+    }
+    G.WorldStore = { init, list, save, saveEarth, earthArchive, openDb };
 })(window);

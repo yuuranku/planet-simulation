@@ -3400,8 +3400,7 @@
     }
     // 关联的世界文件句柄（File System Access）：按世界 key 存在 IndexedDB，刷新页面后仍记得保存位置
     const files = (() => {
-        let dbp = null;
-        const open = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('planet-forge-files', 1); r.onupgradeneeded = () => r.result.createObjectStore('h'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+        const open = () => G.WorldStore.openDb('planet-forge-files', 1, 'h');
         const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('h', mode), q = fn(t.objectStore('h')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
         return { get: k => tx('readonly', s => s.get(k)).catch(() => null), set: (k, h) => tx('readwrite', s => s.put(h, k)).catch(() => null), del: k => tx('readwrite', s => s.delete(k)).catch(() => null) };
     })();

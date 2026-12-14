@@ -1,16 +1,33 @@
   // 星球推演 · 城市生成器源码/src/sacred-kits.ts
-  function roof(shape, plot, height, axis) {
+declare const TownCivicGrounds: any;
+interface SacredBuilder {
+    roof(...args: any[]): void;
+    court(...args: any[]): void;
+    path(...args: any[]): void;
+    wall(x1: number, y1: number, x2: number, y2: number): void;
+}
+type SacredPlot = [number, number, number, number];
+type SacredPoint = [number, number];
+type SacredFeature = (p: SacredBuilder, ctx: any) => void;
+type SacredKitOptions = Record<string, any>;
+interface SacredKit {
+    name: string;
+    [key: string]: any;
+    build(p: SacredBuilder, ctx: any): void;
+}
+
+  function roof(shape: string, plot: SacredPlot, height: number, axis?: number): SacredFeature {
     return (p) => p.roof(...plot, shape, height, axis);
   }
-  function court(surface, plot) {
+  function court(surface: string, plot: SacredPlot): SacredFeature {
     return (p) => p.court(...plot, surface);
   }
-  function approach(...points) {
+  function approach(...points: SacredPoint[]): SacredFeature {
     return (p) => {
       for (let i = 1; i < points.length; i++) p.path(...points[i - 1], ...points[i], 2.2);
     };
   }
-  function enclosure(plot, gate = 0.5) {
+  function enclosure(plot: SacredPlot, gate: number = 0.5): SacredFeature {
     const [left, back, right, front] = plot;
     const opening = Math.min(0.1, (right - left) * 0.18);
     return (p) => {
@@ -21,26 +38,26 @@
       if (gate + opening < right) p.wall(gate + opening, front, right, front);
     };
   }
-  function steps(left, right, back, front) {
+  function steps(left: number, right: number, back: number, front: number): SacredFeature {
     return (p) => {
       p.court(left, back, right, front, "steps");
     };
   }
-  function kit(name, features, options = {}) {
-    return { name, ...options, build(p, ctx) {
+  function kit(name: string, features: SacredFeature[], options: SacredKitOptions = {}): SacredKit {
+    return { name, ...options, build(p: SacredBuilder, ctx: any) {
       for (const feature of features) feature(p, ctx);
     } };
   }
-  var hall = (plot, height = 4, axis = 0) => roof("hall", plot, height, axis);
-  var wing = (plot, axis = 1) => roof("wing", plot, 2, axis);
-  var tower = (plot, height = 7) => roof("tower", plot, height);
-  var dome = (plot, height = 5) => roof("dome", plot, height);
-  var flat = (plot, axis = 0) => roof("flat", plot, 2, axis);
-  var arcade = (plot, axis = 1) => roof("shed", plot, 1, axis);
-  var stone = (plot) => court("stone", plot);
-  var earth = (plot) => court("earth", plot);
-  var garden = (plot) => court("garden", plot);
-  var water = (plot) => court("water", plot);
+  var hall = (plot: SacredPlot, height: number = 4, axis: number = 0) => roof("hall", plot, height, axis);
+  var wing = (plot: SacredPlot, axis: number = 1) => roof("wing", plot, 2, axis);
+  var tower = (plot: SacredPlot, height: number = 7) => roof("tower", plot, height);
+  var dome = (plot: SacredPlot, height: number = 5) => roof("dome", plot, height);
+  var flat = (plot: SacredPlot, axis: number = 0) => roof("flat", plot, 2, axis);
+  var arcade = (plot: SacredPlot, axis: number = 1) => roof("shed", plot, 1, axis);
+  var stone = (plot: SacredPlot) => court("stone", plot);
+  var earth = (plot: SacredPlot) => court("earth", plot);
+  var garden = (plot: SacredPlot) => court("garden", plot);
+  var water = (plot: SacredPlot) => court("water", plot);
   var fullEnclosure = enclosure([0.05, 0.06, 0.95, 0.96]);
   var temple = [
     kit("\u5355\u8FDB\u6708\u53F0\u9662", [

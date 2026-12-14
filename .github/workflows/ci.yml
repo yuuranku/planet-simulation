@@ -71,6 +71,10 @@ jobs:
             site/engine/town/road-outlets.js \
             site/engine/town/government.js \
             site/engine/town/seat-scale.js \
+            site/engine/town/geom.js \
+            site/engine/town/building-traditions.js \
+            site/engine/town/public-forms.js \
+            site/engine/town/sacred-kits.js \
             site/engine/core/history/date.js \
             site/engine/core/life-text.js \
             site/engine/town/town-worker.js \

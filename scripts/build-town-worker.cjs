@@ -16,11 +16,15 @@ const outFile = path.join(root, "site/engine/town/town-worker.js");
 // 已转 TS 独立文件的片段：文件名 -> 输出 js 名（按原拼接顺序加载）
 const convertedParts = [
   ["01-contract.part.js", "contract.js"],
+  ["02-geom.part.js", "geom.js"],
   ["03-rng.part.js", "rng.js"],
   ["06-shore-road-widths.part.js", "shore-road-widths.js"],
   ["07-road-outlets.part.js", "road-outlets.js"],
+  ["13-building-traditions.part.js", "building-traditions.js"],
   ["17-government.part.js", "government.js"],
   ["18-seat-scale.part.js", "seat-scale.js"],
+  ["27-public-forms.part.js", "public-forms.js"],
+  ["33-sacred-kits.part.js", "sacred-kits.js"],
 ];
 const convertedNames = new Set(convertedParts.map(([part]) => part));
 

@@ -1,11 +1,41 @@
   // 星球推演 · 城市生成器源码/src/geom.js
-  function area(p) {
+interface GeomObbCandidate {
+    a: number;
+    ux: number;
+    uy: number;
+    u0: number;
+    u1: number;
+    v0: number;
+    v1: number;
+}
+
+interface GeomObb {
+    ux: number;
+    uy: number;
+    cx: number;
+    cy: number;
+    hu: number;
+    hv: number;
+}
+
+interface GeomInsetEdgesResult {
+    inner: number[];
+    perVertex: number[];
+    edges: number[];
+}
+
+interface GeomMarchingSpan {
+    start: ArrayLike<number>;
+    end: ArrayLike<number>;
+}
+
+  function area(p: number[]): number {
     let s = 0;
     const n = p.length;
     for (let i = 0, j = n - 2; i < n; j = i, i += 2) s += p[j] * p[i + 1] - p[i] * p[j + 1];
     return s / 2;
   }
-  function centroid(p) {
+  function centroid(p: number[]): number[] {
     let a = 0, cx = 0, cy = 0;
     const n = p.length;
     for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
@@ -24,13 +54,13 @@
     }
     return [cx / (3 * a), cy / (3 * a)];
   }
-  function perimeter(p) {
+  function perimeter(p: number[]): number {
     let s = 0;
     const n = p.length;
     for (let i = 0, j = n - 2; i < n; j = i, i += 2) s += Math.hypot(p[i] - p[j], p[i + 1] - p[j + 1]);
     return s;
   }
-  function bbox(p) {
+  function bbox(p: number[]): number[] {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     for (let i = 0; i < p.length; i += 2) {
       const x = p[i], y = p[i + 1];
@@ -41,7 +71,7 @@
     }
     return [x0, y0, x1, y1];
   }
-  function pointInPoly(x, y, p) {
+  function pointInPoly(x: number, y: number, p: number[]): boolean {
     let inside = false;
     const n = p.length;
     for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
@@ -50,35 +80,35 @@
     }
     return inside;
   }
-  function segX(ax, ay, bx, by, cx, cy, dx, dy, eps = 1e-9) {
+  function segX(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number, eps: number = 1e-9): number[] | null {
     const rx = bx - ax, ry = by - ay, sx = dx - cx, sy = dy - cy, den = rx * sy - ry * sx;
     if (Math.abs(den) < 1e-12) return null;
     const t = ((cx - ax) * sy - (cy - ay) * sx) / den, u = ((cx - ax) * ry - (cy - ay) * rx) / den;
     if (t < -eps || t > 1 + eps || u < -eps || u > 1 + eps) return null;
     return [t, u];
   }
-  function properCross(ax, ay, bx, by, cx, cy, dx, dy, dtol = 1e-4) {
+  function properCross(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number, dtol: number = 1e-4): boolean {
     const l1 = Math.hypot(bx - ax, by - ay) || 1, l2 = Math.hypot(dx - cx, dy - cy) || 1;
     const o1 = ((bx - ax) * (cy - ay) - (by - ay) * (cx - ax)) / l1, o2 = ((bx - ax) * (dy - ay) - (by - ay) * (dx - ax)) / l1;
     const o3 = ((dx - cx) * (ay - cy) - (dy - cy) * (ax - cx)) / l2, o4 = ((dx - cx) * (by - cy) - (dy - cy) * (bx - cx)) / l2;
     return (o1 > dtol && o2 < -dtol || o1 < -dtol && o2 > dtol) && (o3 > dtol && o4 < -dtol || o3 < -dtol && o4 > dtol);
   }
-  function distPtSeg(px, py, ax, ay, bx, by) {
+  function distPtSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
     const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
     let t = L > 0 ? ((px - ax) * dx + (py - ay) * dy) / L : 0;
     t = t < 0 ? 0 : t > 1 ? 1 : t;
     return Math.hypot(px - ax - dx * t, py - ay - dy * t);
   }
-  function projSeg(px, py, ax, ay, bx, by) {
+  function projSeg(px: number, py: number, ax: number, ay: number, bx: number, by: number): number {
     const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy;
     let t = L > 0 ? ((px - ax) * dx + (py - ay) * dy) / L : 0;
     return t < 0 ? 0 : t > 1 ? 1 : t;
   }
-  function distSegSeg(ax, ay, bx, by, cx, cy, dx, dy) {
+  function distSegSeg(ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): number {
     if (segX(ax, ay, bx, by, cx, cy, dx, dy, 0)) return 0;
     return Math.min(distPtSeg(ax, ay, cx, cy, dx, dy), distPtSeg(bx, by, cx, cy, dx, dy), distPtSeg(cx, cy, ax, ay, bx, by), distPtSeg(dx, dy, ax, ay, bx, by));
   }
-  function distPolySeg(p, ax, ay, bx, by) {
+  function distPolySeg(p: number[], ax: number, ay: number, bx: number, by: number): number {
     if (pointInPoly(ax, ay, p) || pointInPoly(bx, by, p)) return 0;
     let d = Infinity;
     const n = p.length;
@@ -89,8 +119,8 @@
     }
     return d;
   }
-  function clipHalf(p, px, py, nx, ny) {
-    const out = [], n = p.length;
+  function clipHalf(p: number[], px: number, py: number, nx: number, ny: number): number[] {
+    const out: number[] = [], n = p.length;
     if (!n) return out;
     for (let i = 0; i < n; i += 2) {
       const j = (i + 2) % n, ax = p[i], ay = p[i + 1], bx = p[j], by = p[j + 1];
@@ -103,7 +133,7 @@
     }
     return out;
   }
-  function clipConvex(p, clip) {
+  function clipConvex(p: number[], clip: number[]): number[] {
     let r = p;
     const n = clip.length;
     for (let i = 0; i < n && r.length >= 6; i += 2) {
@@ -112,7 +142,7 @@
     }
     return r;
   }
-  function isSimple(p) {
+  function isSimple(p: number[]): boolean {
     const n = p.length / 2;
     if (n < 3) return false;
     for (let i = 0; i < n; i++) {
@@ -125,7 +155,7 @@
     }
     return true;
   }
-  function insetEdges(p, dist) {
+  function insetEdges(p: number[], dist: number[]): GeomInsetEdgesResult | null {
     const n = p.length / 2;
     if (n < 3) return null;
     const lx = new Float64Array(n), ly = new Float64Array(n), tx = new Float64Array(n), ty = new Float64Array(n);
@@ -136,17 +166,17 @@
       lx[i] = p[a] - ty[i] * dist[i];
       ly[i] = p[a + 1] + tx[i] * dist[i];
     }
-    const meet = (i, j) => {
+    const meet = (i: number, j: number) => {
       const den = tx[i] * ty[j] - ty[i] * tx[j];
       if (Math.abs(den) < 1e-6) return [lx[j], ly[j]];
       const s = ((lx[j] - lx[i]) * ty[j] - (ly[j] - ly[i]) * tx[j]) / den;
       return [lx[i] + tx[i] * s, ly[i] + ty[i] * s];
     };
-    let active = [];
+    let active: number[] = [];
     for (let i = 0; i < n; i++) active.push(i);
     for (let guard = 0; guard < n; guard++) {
       if (active.length < 3) return null;
-      const m = active.length, V = [];
+      const m = active.length, V: number[][] = [];
       for (let k = 0; k < m; k++) V.push(meet(active[(k - 1 + m) % m], active[k]));
       let drop = -1, worst = 0;
       for (let k = 0; k < m; k++) {
@@ -158,10 +188,10 @@
         }
       }
       if (drop < 0) {
-        const inner = [];
+        const inner: number[] = [];
         for (const v of V) inner.push(v[0], v[1]);
         if (area(inner) <= 0.5 || !isSimple(inner)) return null;
-        const per = [], isAct = new Int32Array(n).fill(-1);
+        const per: number[] = [], isAct = new Int32Array(n).fill(-1);
         active.forEach((e, k) => isAct[e] = k);
         for (let i = 0; i < n; i++) {
           let b = i;
@@ -175,9 +205,9 @@
     }
     return null;
   }
-  function obb(p) {
+  function obb(p: number[]): GeomObb | null {
     const n = p.length;
-    let best = null;
+    let best: GeomObbCandidate | null = null;
     for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
       const dx = p[i] - p[j], dy = p[i + 1] - p[j + 1], L = Math.hypot(dx, dy);
       if (L < 1e-6) continue;
@@ -208,7 +238,7 @@
     const cu = (u0 + u1) / 2, cv = (v0 + v1) / 2;
     return { ux, uy, cx: cu * ux - cv * uy, cy: cu * uy + cv * ux, hu: (u1 - u0) / 2, hv: (v1 - v0) / 2 };
   }
-  function satDepth(a, b) {
+  function satDepth(a: number[], b: number[]): number {
     let minDepth = Infinity;
     for (const P2 of [a, b]) {
       const n = P2.length;
@@ -234,9 +264,9 @@
     }
     return minDepth;
   }
-  function polysOverlap(a, b, shrink = 0.02) {
-    const s = (p) => {
-      const [cx, cy] = centroid(p), o = [];
+  function polysOverlap(a: number[], b: number[], shrink: number = 0.02): boolean {
+    const s = (p: number[]): number[] => {
+      const [cx, cy] = centroid(p), o: number[] = [];
       for (let i = 0; i < p.length; i += 2) {
         const dx = p[i] - cx, dy = p[i + 1] - cy, L = Math.hypot(dx, dy) || 1, k = Math.max(0, L - shrink) / L;
         o.push(cx + dx * k, cy + dy * k);
@@ -251,14 +281,14 @@
       if (segX(A[j], A[j + 1], A[i], A[i + 1], B[l], B[l + 1], B[k], B[k + 1], -1e-7)) return true;
     return false;
   }
-  function douglas(pts, tol) {
+  function douglas(pts: number[], tol: number): number[] {
     const n = pts.length / 2;
     if (n <= 2) return pts.slice();
     const keep = new Uint8Array(n);
     keep[0] = keep[n - 1] = 1;
-    const st = [[0, n - 1]];
+    const st: Array<[number, number]> = [[0, n - 1]];
     while (st.length) {
-      const [a, b] = st.pop();
+      const [a, b] = st.pop()!;
       let md = 0, mi = -1;
       for (let i = a + 1; i < b; i++) {
         const d = distPtSeg(pts[i * 2], pts[i * 2 + 1], pts[a * 2], pts[a * 2 + 1], pts[b * 2], pts[b * 2 + 1]);
@@ -272,11 +302,11 @@
         st.push([a, mi], [mi, b]);
       }
     }
-    const o = [];
+    const o: number[] = [];
     for (let i = 0; i < n; i++) if (keep[i]) o.push(pts[i * 2], pts[i * 2 + 1]);
     return o;
   }
-  function chaikin(pts, iters, ok) {
+  function chaikin(pts: number[], iters: number, ok?: (x: number, y: number) => boolean): number[] {
     let p = pts;
     for (let it = 0; it < iters; it++) {
       const n = p.length / 2;
@@ -298,10 +328,10 @@
     }
     return p;
   }
-  function chaikinClosed(p, iters) {
+  function chaikinClosed(p: number[], iters: number): number[] {
     let q = p;
     for (let it = 0; it < iters; it++) {
-      const n = q.length, o = [];
+      const n = q.length, o: number[] = [];
       for (let i = 0; i < n; i += 2) {
         const j = (i + 2) % n, ax = q[i], ay = q[i + 1], bx = q[j], by = q[j + 1];
         o.push(ax * 0.75 + bx * 0.25, ay * 0.75 + by * 0.25, ax * 0.25 + bx * 0.75, ay * 0.25 + by * 0.75);
@@ -311,15 +341,15 @@
     return q;
   }
   var Grid = class {
-    cell;
-    map = /* @__PURE__ */ new Map();
-    constructor(cell) {
+    cell: number;
+    map = /* @__PURE__ */ new Map<number, any[]>();
+    constructor(cell: number) {
       this.cell = cell;
     }
-    key(i, j) {
+    key(i: number, j: number): number {
       return (i + 32768) * 65536 + (j + 32768);
     }
-    insertBox(id, x0, y0, x1, y1) {
+    insertBox(id: any, x0: number, y0: number, x1: number, y1: number): void {
       const c = this.cell, i0 = Math.floor(x0 / c), i1 = Math.floor(x1 / c), j0 = Math.floor(y0 / c), j1 = Math.floor(y1 / c);
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
         const k = this.key(i, j);
@@ -328,7 +358,7 @@
         a.push(id);
       }
     }
-    query(x0, y0, x1, y1, out, stamp, mark) {
+    query(x0: number, y0: number, x1: number, y1: number, out: any[], stamp?: { [id: number]: number } | null, mark?: number): any[] {
       const c = this.cell, i0 = Math.floor(x0 / c), i1 = Math.floor(x1 / c), j0 = Math.floor(y0 / c), j1 = Math.floor(y1 / c);
       for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) {
         const a = this.map.get(this.key(i, j));
@@ -336,7 +366,7 @@
         for (const id of a) {
           if (stamp) {
             if (stamp[id] === mark) continue;
-            stamp[id] = mark;
+            stamp[id] = mark!;
           }
           out.push(id);
         }
@@ -344,10 +374,10 @@
       return out;
     }
   };
-  function marching(v, n, level, span) {
-    const segs = [];
-    const at2 = (i, j) => v[j * n + i] - level;
-    const ip = (x0, y0, x1, y1, a, b) => {
+  function marching(v: ArrayLike<number>, n: number, level: number, span?: GeomMarchingSpan): number[][] {
+    const segs: number[] = [];
+    const at2 = (i: number, j: number) => v[j * n + i] - level;
+    const ip = (x0: number, y0: number, x1: number, y1: number, a: number, b: number) => {
       const t = a / (a - b);
       return [x0 + (x1 - x0) * t, y0 + (y1 - y0) * t];
     };
@@ -356,7 +386,7 @@
       const code = (a > 0 ? 8 : 0) | (b > 0 ? 4 : 0) | (c > 0 ? 2 : 0) | (d > 0 ? 1 : 0);
       if (code === 0 || code === 15) continue;
       const T = () => ip(i, j, i + 1, j, a, b), R = () => ip(i + 1, j, i + 1, j + 1, b, c), B = () => ip(i, j + 1, i + 1, j + 1, d, c), L = () => ip(i, j, i, j + 1, a, d);
-      const add = (p, q) => segs.push(p[0], p[1], q[0], q[1]);
+      const add = (p: number[], q: number[]) => segs.push(p[0], p[1], q[0], q[1]);
       switch (code) {
         case 1:
           add(L(), B());
@@ -418,22 +448,22 @@
         }
       }
     }
-    const key = (x, y) => Math.round(x * 1e3) * 1e7 + Math.round(y * 1e3);
-    const m = segs.length / 4, startOf = /* @__PURE__ */ new Map(), used = new Uint8Array(m);
+    const key = (x: number, y: number) => Math.round(x * 1e3) * 1e7 + Math.round(y * 1e3);
+    const m = segs.length / 4, startOf: Map<number, number[]> = /* @__PURE__ */ new Map(), used = new Uint8Array(m);
     for (let s = 0; s < m; s++) {
       const k = key(segs[s * 4], segs[s * 4 + 1]);
-      let a = startOf.get(k);
+      let a: number[] | undefined = startOf.get(k);
       if (!a) startOf.set(k, a = []);
       a.push(s);
     }
-    const endOf = /* @__PURE__ */ new Map();
+    const endOf: Map<number, number[]> = /* @__PURE__ */ new Map();
     for (let s = 0; s < m; s++) {
       const k = key(segs[s * 4 + 2], segs[s * 4 + 3]);
-      let a = endOf.get(k);
+      let a: number[] | undefined = endOf.get(k);
       if (!a) endOf.set(k, a = []);
       a.push(s);
     }
-    const lines = [];
+    const lines: number[][] = [];
     for (let s0 = 0; s0 < m; s0++) {
       if (used[s0]) continue;
       used[s0] = 1;

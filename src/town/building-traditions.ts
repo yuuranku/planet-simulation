@@ -1,6 +1,49 @@
   // 星球推演 · 城市生成器源码/src/building-traditions.js
-  var P = (row, L, court2, detached) => ({ row, L, court: court2, detached });
-  var TRADITIONS = {
+interface TraditionPlans {
+    row: number;
+    L: number;
+    court: number;
+    detached: number;
+}
+interface TraditionParams {
+    gridWeight?: number;
+    radialWeight?: number;
+    cardinal?: number;
+    jitter?: number;
+    blockLen?: number;
+    blockDepth?: number;
+    branchProb?: number;
+    continueProb?: number;
+    deadEndLanes?: number;
+    lotFront?: number;
+    lotDepth?: number;
+    coverage?: number;
+    plans?: TraditionPlans;
+    roof?: string;
+    ridgeAcross?: number;
+    fieldKind?: string;
+    wStreet?: number;
+    wLane?: number;
+    storeys?: number[];
+    terraces?: boolean;
+}
+interface BuildingTradition {
+    label: string;
+    family: string;
+    preferredPlan: string;
+    fantasy?: string;
+    palette?: string[];
+    params: TraditionParams;
+}
+interface TraditionLibrary {
+    plan?: { tradition?: string } | null;
+    id?: unknown;
+    style?: unknown;
+    cat?: unknown;
+}
+
+  var P = (row: number, L: number, court2: number, detached: number): TraditionPlans => ({ row, L, court: court2, detached });
+  var TRADITIONS: Record<string, BuildingTradition> = {
     // —— 三个基础键：自身也对应真实世界库 ——
     east: {
       label: "\u534E\u5317\u5408\u9662\u574A\u5E02",
@@ -482,7 +525,7 @@
       }
     }
   };
-  var BY_ID = {
+  var BY_ID: Record<string, string> = {
     "realistic-00": "east",
     "realistic-01": "west",
     "realistic-02": "mediterranean",
@@ -516,7 +559,7 @@
     "realistic-new-world-arctic": "arctic",
     "fantasy-new-world-arctic": "arctic"
   };
-  var BY_STYLE = [
+  var BY_STYLE: string[] = [
     "east",
     "west",
     "mediterranean",
@@ -530,7 +573,7 @@
     "boreal",
     "swahili"
   ];
-  var BY_CAT = {
+  var BY_CAT: Record<string, string> = {
     agrarian: "east",
     maritime: "mediterranean",
     pastoral: "steppe",
@@ -538,10 +581,10 @@
     tribal: "swahili",
     "new-world": "arctic"
   };
-  function chooseTradition(lib) {
+  function chooseTradition(lib: TraditionLibrary | null | undefined): string {
     if (!lib || typeof lib !== "object") return "east";
     const choice = lib.plan?.tradition;
-    if (Object.hasOwn(TRADITIONS, choice)) return choice;
+    if (Object.hasOwn(TRADITIONS, choice as string)) return choice as string;
     if (typeof lib.id === "string" && BY_ID[lib.id]) return BY_ID[lib.id];
     const s = Number(lib.style);
     if (Number.isInteger(s) && s > 0 && s < BY_STYLE.length) return BY_STYLE[s];

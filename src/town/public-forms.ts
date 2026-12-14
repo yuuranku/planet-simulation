@@ -1,11 +1,24 @@
   // 星球推演 · 城市生成器源码/src/public-forms.ts
-  function marketForm(hu, hv, fill, seed) {
+type CourtPiece = [number, number, number, number, string];
+interface WallStepLine {
+    length: number;
+    at(s: number): [number, number, number, number];
+}
+interface WallStepFeature {
+    kind: "wallStep";
+    x: number;
+    y: number;
+    s: number;
+    ang: number;
+}
+
+  function marketForm(hu: number, hv: number, fill: number, seed: number): string {
     const ratio = hu / Math.max(1, hv);
     const eligible = fill < 0.72 ? ["corner", "ribbon", "nodes"] : ratio > 2.1 ? ["ribbon", "aisle", "nodes"] : Math.min(hu, hv) < 10 ? ["ribbon", "aisle"] : ["aisle", "rim", "nodes", "ribbon"];
     return eligible[seed % eligible.length];
   }
-  function marketStations(form, hu, hv, step) {
-    const stations = [];
+  function marketStations(form: string, hu: number, hv: number, step: number): Array<[number, number]> {
+    const stations: Array<[number, number]> = [];
     const nu = Math.floor(hu * 2 / step), nv = Math.floor(hv * 2 / step);
     for (let i = 0; i <= nu; i++) for (let j = 0; j <= nv; j++) {
       const u = (i - nu / 2) * step, v = (j - nv / 2) * step;
@@ -24,12 +37,12 @@
     }
     return stations;
   }
-  function courtForm(culture, rise, seed) {
+  function courtForm(culture: string, rise: number, seed: number): string {
     if (rise > 3.1) return seed % 2 ? "terrace" : "stone";
     const options = culture === "mideast" ? ["cloister", "earth", "orchard"] : culture === "east" ? ["stone", "orchard", "terrace", "earth"] : ["orchard", "stone", "cloister", "earth"];
     return options[seed % options.length];
   }
-  var COURT_PIECES = {
+  var COURT_PIECES: Record<string, CourtPiece[]> = {
     stone: [
       [0.1, 0.9, 0.28, 0.72, "paving"],
       [0.2, 0.29, 0.15, 0.85, "stair"],
@@ -65,11 +78,11 @@
       [0.4, 0.47, 0.16, 0.44, "wall"]
     ]
   };
-  function courtPieces(form) {
+  function courtPieces(form: string): CourtPiece[] {
     return COURT_PIECES[form];
   }
-  function wallStepLevels(line, width, ground, clear) {
-    const parts = [];
+  function wallStepLevels(line: WallStepLine, width: number, ground: (x: number, y: number) => number, clear: (x: number, y: number) => boolean): WallStepFeature[] {
+    const parts: WallStepFeature[] = [];
     const stride = Math.max(9, width * 1.6), stepHeight = Math.max(3.2, width * 0.42);
     const start = line.at(Math.min(stride, line.length / 2));
     let level = ground(start[0], start[1]), previous = -stride * 2;

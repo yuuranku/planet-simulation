@@ -100,6 +100,33 @@ jobs:
             site/engine/town/harbor-basin.js \
             site/engine/town/harbor-fleet.js \
             site/engine/town/validate.js \
+            site/engine/town/landform.js \
+            site/engine/town/fortify.js \
+            site/engine/town/skeleton.js \
+            site/engine/town/landscape-art.js \
+            site/engine/town/city-landscape.js \
+            site/engine/town/site.js \
+            site/engine/town/archipelago-shelf.js \
+            site/engine/town/lowland-lakes.js \
+            site/engine/town/styles.js \
+            site/engine/town/rural.js \
+            site/engine/town/seat-site.js \
+            site/engine/town/lake-wall.js \
+            site/engine/town/palace-lake-access.js \
+            site/engine/town/palace-lake-gardens.js \
+            site/engine/town/castle-grounds.js \
+            site/engine/town/assemble-institutions.js \
+            site/engine/town/creek-roads.js \
+            site/engine/town/wharf-roads.js \
+            site/engine/town/harbor.js \
+            site/engine/town/walled-district.js \
+            site/engine/town/bridgehead-ward.js \
+            site/engine/town/daughter-city.js \
+            site/engine/town/natural-bridge-land.js \
+            site/engine/town/capital-estate.js \
+            site/engine/town/civic.js \
+            site/engine/town/detail.js \
+            site/engine/town/worker-entry.js \
             site/engine/core/history/date.js \
             site/engine/core/life-text.js \
             site/engine/town/town-worker.js \

@@ -1,76 +1,45 @@
 "use strict";
-// 把 src/town-worker-parts/*.part.js 按文件名顺序拼回 site/engine/town/town-worker.js。
-// 片段原本是打进一个 IIFE 的多文件源码（62 个标记部位），共用同一作用域，
-// 不是独立模块：不许单独加载、不许在片段间加 import/export。改代码请改片段后跑本脚本。
-// 例外（第二步）：个别叶子片段已转 TS 独立文件（见 convertedParts），由 build:ts 编出
-// site/engine/town/<stem>.js 后经头部 importScripts 在 IIFE 之前加载，顶层名进全局作用域，
-// IIFE 内的裸名引用照常解析；这类片段不再进拼接、源文件留在 src/town/。
-// 拼接结果与拆分前的原文件逐字节一致（CRLF 行尾、尾换行都保持），CI 漂移表已含 town-worker.js。
+// 生成 site/engine/town/town-worker.js（城市生成 Worker 入口）。
+// 历史：原文件是 62 个源码片段拍平进一个 IIFE 的打包产物。拆包第二步已全部完成：
+// 每片段转成 src/town/<stem>.ts，由 build:ts 编出 site/engine/town/<stem>.js（经典脚本，
+// 顶层名进全局作用域），片段源已删除（见 src/town-worker-parts/README.md）。
+// 本脚本只生成头部 importScripts 清单：62 份按"加载期依赖"拓扑序排列
+// （某片段的顶层初始化若引用另一片段的顶层名，后者必须先加载；其余引用都在函数体里，
+// 任意顺序均可），worker-entry.js 必须最后（它挂 self.onmessage）。
 const fs = require("node:fs");
 const path = require("node:path");
 
 const root = path.resolve(__dirname, "..");
-const partsDir = path.join(root, "src/town-worker-parts");
 const outFile = path.join(root, "site/engine/town/town-worker.js");
 
-// 已转 TS 独立文件的片段：文件名 -> 输出 js 名（按原拼接顺序加载）
-const convertedParts = [
-  ["01-contract.part.js", "contract.js"],
-  ["02-geom.part.js", "geom.js"],
-  ["03-rng.part.js", "rng.js"],
-  ["04-graph.part.js", "graph.js"],
-  ["05-shore-streets.part.js", "shore-streets.js"],
-  ["06-shore-road-widths.part.js", "shore-road-widths.js"],
-  ["07-road-outlets.part.js", "road-outlets.js"],
-  ["13-building-traditions.part.js", "building-traditions.js"],
-  ["14-building-materials.part.js", "building-materials.js"],
-  ["17-government.part.js", "government.js"],
-  ["18-seat-scale.part.js", "seat-scale.js"],
-  ["19-stronghold.part.js", "stronghold.js"],
-  ["20-frontage.part.js", "frontage.js"],
-  ["22-wall-site.part.js", "wall-site.js"],
-  ["23-inner-wall-junction.part.js", "inner-wall-junction.js"],
-  ["25-pass-layout.part.js", "pass-layout.js"],
-  ["26-river-crossings.part.js", "river-crossings.js"],
-  ["27-public-forms.part.js", "public-forms.js"],
-  ["28-capital-courts.part.js", "capital-courts.js"],
-  ["32-institution-kit.part.js", "institution-kit.js"],
-  ["33-sacred-kits.part.js", "sacred-kits.js"],
-  ["34-service-kits.part.js", "service-kits.js"],
-  ["35-seat-kits.part.js", "seat-kits.js"],
-  ["38-river-frontage.part.js", "river-frontage.js"],
-  ["39-creek-spans.part.js", "creek-spans.js"],
-  ["42-berth-clearance.part.js", "berth-clearance.js"],
-  ["43-harbor-basin.part.js", "harbor-basin.js"],
-  ["44-wharf-layout.part.js", "wharf-layout.js"],
-  ["45-harbor-fleet.part.js", "harbor-fleet.js"],
-  ["51-climate-settlement.part.js", "climate-settlement.js"],
-  ["54-fort-wards.part.js", "fort-wards.js"],
-  ["55-original-palace.part.js", "original-palace.js"],
-  ["57-bank-housing.part.js", "bank-housing.js"],
-  ["59-harbor-access.part.js", "harbor-access.js"],
-  ["60-validate.part.js", "validate.js"],
+// 62 份已转 TS 的输出（拓扑序：加载期依赖在前，worker-entry 殿后）
+const convertedOutputs = [
+  "landscape-art.js", "contract.js", "geom.js", "rng.js", "graph.js", "shore-streets.js",
+  "shore-road-widths.js", "road-outlets.js", "city-landscape.js", "archipelago-shelf.js",
+  "lowland-lakes.js", "building-traditions.js", "building-materials.js", "styles.js",
+  "rural.js", "government.js", "seat-scale.js", "stronghold.js", "frontage.js", "seat-site.js",
+  "wall-site.js", "inner-wall-junction.js", "lake-wall.js", "pass-layout.js", "river-crossings.js",
+  "public-forms.js", "capital-courts.js", "fortify.js", "palace-lake-access.js",
+  "palace-lake-gardens.js", "institution-kit.js", "sacred-kits.js", "service-kits.js",
+  "seat-kits.js", "castle-grounds.js", "assemble-institutions.js", "river-frontage.js",
+  "creek-spans.js", "creek-roads.js", "wharf-roads.js", "berth-clearance.js", "harbor-basin.js",
+  "wharf-layout.js", "harbor-fleet.js", "harbor.js", "walled-district.js", "bridgehead-ward.js",
+  "landform.js", "daughter-city.js", "natural-bridge-land.js", "climate-settlement.js",
+  "capital-estate.js", "skeleton.js", "fort-wards.js", "original-palace.js", "civic.js",
+  "bank-housing.js", "detail.js", "site.js", "harbor-access.js", "validate.js", "worker-entry.js",
 ];
-const convertedNames = new Set(convertedParts.map(([part]) => part));
 
-const header = [
+const lines = [
   'importScripts("institution-placement.js?build=170-2", "institution-grounds.js?build=170-2", "bridge-water.js?build=170-2");',
   'importScripts("../data/wonders.js?build=170-2", "civic-prefabs.js?build=170-2");',
   'importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=170-2", "fort-courts.js?build=170-2", "region-biomes.js?build=170-2", "region-naturals.js?build=170-2", "region-landscape.js?build=170-2", "region-texture.js?build=170-2");',
-  `importScripts(${convertedParts.map(([, out]) => `"${out}?build=170-2"`).join(", ")});`,
-  "(() => {",
-  "",
-].join("\n");
-
-const parts = fs
-  .readdirSync(partsDir)
-  .filter((name) => name.endsWith(".part.js") && !convertedNames.has(name))
-  .sort();
-if (!parts.length) {
-  console.error(`未找到片段：${partsDir}`);
-  process.exit(1);
+];
+// 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）
+for (let i = 0; i < convertedOutputs.length; i += 10) {
+  const chunk = convertedOutputs.slice(i, i + 10);
+  lines.push(`importScripts(${chunk.map((n) => `"${n}?build=170-2"`).join(", ")});`);
 }
-const body = parts.map((name) => fs.readFileSync(path.join(partsDir, name), "utf8")).join("");
-const text = `${header}${body}})();\n`;
+
+const text = lines.join("\n") + "\n";
 fs.writeFileSync(outFile, text.replace(/\n/g, "\r\n"), "utf8");
-console.log(`town-worker.js: ${parts.length} parts -> ${text.length} chars`);
+console.log(`town-worker.js: header only, ${convertedOutputs.length} converted outputs`);

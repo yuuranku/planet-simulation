@@ -51,110 +51,6 @@ jobs:
           test -s site/engine/globe/globe-bundle.js
           test -s site/engine/app/world-package.js
 
-      - name: Verify TS outputs are in sync
-        run: |
-          git diff --exit-code -- \
-            site/engine/core/coast-field.js \
-            site/engine/core/coast-noise.js \
-            site/app/viewport.js \
-            site/engine/app/map-image-export.js \
-            site/engine/app/map-layer-export.js \
-            site/engine/app/world-package.js \
-            android/assets/native-download.js \
-            site/engine/town/bridge-water.js \
-            site/engine/town/institution-art.js \
-            site/engine/town/institution-grounds.js \
-            site/engine/town/institution-placement.js \
-            site/engine/town/contract.js \
-            site/engine/town/rng.js \
-            site/engine/town/shore-road-widths.js \
-            site/engine/town/road-outlets.js \
-            site/engine/town/government.js \
-            site/engine/town/seat-scale.js \
-            site/engine/town/geom.js \
-            site/engine/town/building-traditions.js \
-            site/engine/town/public-forms.js \
-            site/engine/town/sacred-kits.js \
-            site/engine/town/service-kits.js \
-            site/engine/town/seat-kits.js \
-            site/engine/town/creek-spans.js \
-            site/engine/town/climate-settlement.js \
-            site/engine/town/graph.js \
-            site/engine/town/shore-streets.js \
-            site/engine/town/frontage.js \
-            site/engine/town/river-crossings.js \
-            site/engine/town/berth-clearance.js \
-            site/engine/town/wharf-layout.js \
-            site/engine/town/building-materials.js \
-            site/engine/town/stronghold.js \
-            site/engine/town/wall-site.js \
-            site/engine/town/inner-wall-junction.js \
-            site/engine/town/pass-layout.js \
-            site/engine/town/capital-courts.js \
-            site/engine/town/institution-kit.js \
-            site/engine/town/river-frontage.js \
-            site/engine/town/fort-wards.js \
-            site/engine/town/bank-housing.js \
-            site/engine/town/harbor-access.js \
-            site/engine/town/original-palace.js \
-            site/engine/town/harbor-basin.js \
-            site/engine/town/harbor-fleet.js \
-            site/engine/town/validate.js \
-            site/engine/town/landform.js \
-            site/engine/town/fortify.js \
-            site/engine/town/skeleton.js \
-            site/engine/town/landscape-art.js \
-            site/engine/town/city-landscape.js \
-            site/engine/town/site.js \
-            site/engine/town/archipelago-shelf.js \
-            site/engine/town/lowland-lakes.js \
-            site/engine/town/styles.js \
-            site/engine/town/rural.js \
-            site/engine/town/seat-site.js \
-            site/engine/town/lake-wall.js \
-            site/engine/town/palace-lake-access.js \
-            site/engine/town/palace-lake-gardens.js \
-            site/engine/town/castle-grounds.js \
-            site/engine/town/assemble-institutions.js \
-            site/engine/town/creek-roads.js \
-            site/engine/town/wharf-roads.js \
-            site/engine/town/harbor.js \
-            site/engine/town/walled-district.js \
-            site/engine/town/bridgehead-ward.js \
-            site/engine/town/daughter-city.js \
-            site/engine/town/natural-bridge-land.js \
-            site/engine/town/capital-estate.js \
-            site/engine/town/civic.js \
-            site/engine/town/detail.js \
-            site/engine/town/worker-entry.js \
-            site/engine/citygen/assets/atlas-interaction.js \
-            site/engine/citygen/assets/city-era.js \
-            site/engine/citygen/assets/city-character.js \
-            site/engine/citygen/assets/city-layout-store.js \
-            site/engine/citygen/assets/city-style.js \
-            site/engine/citygen/assets/city-worker.js \
-            site/engine/citygen/app.js \
-            site/engine/citygen/assets/city-map.js \
-            site/engine/citygen/assets/city-detail.js \
-            site/engine/citygen/assets/city-site.js \
-            site/engine/core/history/date.js \
-            site/engine/core/life-text.js \
-            site/engine/town/town-worker.js \
-            site/engine/core/naming.js \
-            site/engine/core/life-story.js \
-            site/engine/core/noise-core.js \
-            site/engine/globe/globe-bundle.js \
-            site/engine/town/lab/city-bounds.js \
-            site/engine/town/lab/fixtures.js \
-            site/engine/town/lab/harbor-paths.js \
-            site/engine/town/lab/vessel-art.js \
-            site/engine/town/lab/landscape-paths.js \
-            site/engine/town/lab/lab-helpers.js \
-            site/engine/town/lab/gatehouse-art.js \
-            site/engine/town/lab/render.js \
-            site/engine/town/lab/lab.js \
-            site/engine/town/town-lab.js
-
   rust-check:
     name: Rust WASM check
     runs-on: ubuntu-latest
@@ -168,12 +64,17 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
       - name: Check terrain analysis
         run: cargo check --manifest-path src/terrain-analysis/Cargo.toml --target wasm32-unknown-unknown
 
       - name: Build terrain WASM
         run: |
-          cargo build --release --target wasm32-unknown-unknown --manifest-path src/terrain-analysis/Cargo.toml
+          npm run build:wasm
           test -s src/terrain-analysis/target/wasm32-unknown-unknown/release/terrain_analysis.wasm
           test -s site/engine/app/terrain-analysis.wasm
 
@@ -194,6 +95,14 @@ jobs:
 
       - name: Install dependencies
         run: npm ci
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build generated outputs
+        run: npm run build:all && npm run build:wasm
 
       - name: Run tests and save log
         shell: bash

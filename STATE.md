@@ -24,3 +24,4 @@ TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / �
 - Rust 内核共 26 个文件（`src/terrain-analysis/src/*.rs`，不含 lib.rs），全部是纯 TypedArray 进出的计算，且每一项都留了 JS 兜底：climate.js 有 18 对 bind/bindFallback，town、planet、hydro、coast 各内核同样成对，WASM 加载失败时自动降级继续服务，不拒绝消息。
 - 基线是 #4–#7 全部合并后的统一仓库：TS 构建与漂移检查（`build:ts` / `check:types`）已在，测试基线 58/58。
 - `src/rust-kernel/kernel-abi.ts` 只定契约、无运行时输出；接入轮次再按既有挂接方式生成运行文件。
+- 生成产物不入库（2026-12-14 全量移除）：`build:ts` 逐文件输出、globe-bundle、world-package、town-worker 头部、town-lab 拼接与 wasm 共 101 个文件进 `.gitignore` 并退出仓库；CI 测试 job 先 `build:all` + `build:wasm` 再跑测试，rust job 改用 `build:wasm`，原漂移校验步骤删除；本地一键 `npm run build:all`（wasm 需 cargo 时另跑 `build:wasm`）；`city-site-libs.js` 是静态切分文件、仍入库。

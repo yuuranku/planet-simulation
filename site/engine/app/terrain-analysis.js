@@ -37,6 +37,88 @@
     };
   }
 
+  // JS 兜底：lib.rs 的直译，行优先种子保证连通编号与 Rust 版一致。
+  function analyzeTerrainJs({ W, H, terrain, fineLakes }) {
+    const cells = W * H;
+    if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !Number.isSafeInteger(cells) || terrain.length !== cells) {
+      throw new Error("地形网格尺寸无效");
+    }
+    if (fineLakes && fineLakes.length !== cells * 4) throw new Error("地形网格尺寸与地形不一");
+    const lake = new Uint8Array(cells);
+    if (fineLakes) {
+      const fineStride = W * 2;
+      for (let y = 0; y < H; y++) {
+        for (let x = 0; x < W; x++) {
+          const top = y * 2 * fineStride + x * 2;
+          const count = fineLakes[top] + fineLakes[top + 1] + fineLakes[top + fineStride] + fineLakes[top + fineStride + 1];
+          lake[y * W + x] = count >= 2 ? 1 : 0;
+        }
+      }
+    }
+    const water = new Uint8Array(cells);
+    let landN = 0;
+    for (let i = 0; i < cells; i++) {
+      water[i] = terrain[i] <= 0 || lake[i] !== 0 ? 1 : 0;
+      if (water[i] === 0) landN++;
+    }
+    function components(target, land8) {
+      const labels = new Int32Array(cells);
+      const stack = [];
+      let componentsCount = 0, largest = 0, largestSize = 0;
+      for (let seed = 0; seed < cells; seed++) {
+        if (water[seed] !== target || labels[seed] !== 0) continue;
+        componentsCount++;
+        labels[seed] = componentsCount;
+        stack.push(seed);
+        let size = 0;
+        while (stack.length) {
+          const cell = stack.pop();
+          if (!land8 && lake[cell] === 0) size++;
+          const x = cell % W;
+          const east = x + 1 === W ? cell - x : cell + 1;
+          const west = x === 0 ? cell + W - 1 : cell - 1;
+          const visit = neighbor => {
+            if (water[neighbor] === target && labels[neighbor] === 0) {
+              labels[neighbor] = componentsCount;
+              stack.push(neighbor);
+            }
+          };
+          visit(east);
+          visit(west);
+          if (cell + W < cells) {
+            visit(cell + W);
+            if (land8) { visit(east + W); visit(west + W); }
+          }
+          if (cell >= W) {
+            visit(cell - W);
+            if (land8) { visit(east - W); visit(west - W); }
+          }
+        }
+        if (size > largestSize) { largestSize = size; largest = componentsCount; }
+      }
+      return { count: componentsCount, largest, labels };
+    }
+    const waterRes = components(1, false);
+    const ocean = waterRes.largest;
+    const landRes = components(0, true);
+    if (!fineLakes) {
+      for (let i = 0; i < cells; i++) lake[i] = waterRes.labels[i] !== 0 && waterRes.labels[i] !== ocean ? 1 : 0;
+    }
+    let lakeN = 0;
+    for (let i = 0; i < cells; i++) lakeN += lake[i];
+    return {
+      water,
+      lake,
+      ocean,
+      comp: waterRes.labels,
+      landN,
+      lakeN,
+      landComp: landRes.labels,
+      nLand: landRes.count,
+      landFrac: landN / cells
+    };
+  }
+
   // terrain-analysis/src/client.ts
   var script = document.currentScript;
   if (!(script instanceof HTMLScriptElement)) throw new Error("\u5730\u5F62\u5206\u6790\u811A\u672C\u5730\u5740\u4E0D\u53EF\u7528");
@@ -46,18 +128,23 @@
   wasmUrl.search = workerUrl.search = scriptUrl.search;
   var loading;
   var runtime;
+  var fallback = false;
   function ready() {
     loading ??= (async () => {
-      const response = await fetch(wasmUrl);
-      if (!response.ok) throw new Error(`\u5730\u5F62\u5206\u6790\u6A21\u5757\u52A0\u8F7D\u5931\u8D25\uFF08${response.status}\uFF09`);
-      const loaded = await WebAssembly.instantiateStreaming(response);
-      Hydro.bindPriorityFlood(loaded.instance);
-      AtlasCoastField.bind(loaded.instance);
-      runtime = loaded;
-    })().catch((error) => {
-      loading = void 0;
-      throw error;
-    });
+      try {
+        const response = await fetch(wasmUrl);
+        if (!response.ok) throw new Error(`\u5730\u5F62\u5206\u6790\u6A21\u5757\u52A0\u8F7D\u5931\u8D25\uFF08${response.status}\uFF09`);
+        const loaded = await WebAssembly.instantiateStreaming(response);
+        Hydro.bindPriorityFlood(loaded.instance);
+        AtlasCoastField.bind(loaded.instance);
+        runtime = loaded;
+      } catch (error) {
+        // WASM 加载失败降级到 JS 兜底并继续服务，不再整体拒绝。
+        fallback = true;
+        if (typeof Hydro !== "undefined" && Hydro.bindPriorityFloodFallback) Hydro.bindPriorityFloodFallback();
+        if (typeof AtlasCoastField !== "undefined" && AtlasCoastField.bindFallback) AtlasCoastField.bindFallback();
+      }
+    })();
     return loading;
   }
   function getRuntime() {
@@ -65,9 +152,17 @@
     return runtime;
   }
   function analyze(input) {
-    return analyzeTerrain(getRuntime().instance, input);
+    return fallback ? analyzeTerrainJs(input) : analyzeTerrain(getRuntime().instance, input);
   }
   function start(input, onSuccess, onError) {
+    if (fallback) {
+      let cancelled = false;
+      Promise.resolve().then(() => {
+        if (cancelled) return;
+        try { onSuccess(analyzeTerrainJs(input)); } catch (error) { onError(error); }
+      });
+      return { terminate() { cancelled = true; } };
+    }
     const request = { module: getRuntime().module, input };
     const worker = new Worker(workerUrl);
     worker.onmessage = ({ data }) => {

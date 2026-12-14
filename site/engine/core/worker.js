@@ -4102,10 +4102,10 @@
                 await nativeReady;
             }
             catch (error) {
-                nativeReady = undefined;
-                const message = error instanceof Error ? error.message : String(error);
-                self.postMessage({ type: 'error', id: data.id, requestType: data.type, message: '水文计算内核加载失败：' + message });
-                return;
+                // WASM 加载失败时降级到 JS 兜底内核继续服务同一条消息，不再整条拒绝。
+                G.Hydro.bindPriorityFloodFallback();
+                G.AtlasCoastField.bindFallback();
+                nativeReady = Promise.resolve();
             }
             handle(data, (m, t) => self.postMessage(m, t || []));
         };

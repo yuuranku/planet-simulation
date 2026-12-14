@@ -8,7 +8,7 @@ TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / �
 | 子任务 | 状态 | 证据 / 备注 |
 | --- | --- | --- |
 | 地基：设计文档、ABI 冻结、build:wasm、CI 真构建 | 完成 | `docs/ts-rust-refactor.md`、`src/rust-kernel/kernel-abi.ts`、`scripts/build-wasm.cjs` 已落盘；本地实跑 `npm run build:wasm` 成功（cargo 1.98.0，产物 37,535 字节，sha256=f7e1a4cc…，六个导出名与 memory 均在产物中，试生成后已恢复仓库内原 wasm 保持零行为改动）；`npm run check:types` 通过；CI rust 任务增加同一 release 构建 |
-| 三内核 JS 兜底 + provider 接口 + outlets 回调入 Rust | 未开始 | 含 creation-coast-worker 只加载一次 WASM |
+| 三内核 JS 兜底 + provider 接口 + outlets 回调入 Rust | 完成 | `tests/wasm-kernel-fallback.test.cjs` 3/3：flood（掩码+旧回调两模式）、coast、terrain（含 fineLakes 两情形）兜底与真 WASM 逐值完全一致；Rust 新增 `flood_run_masked` 与槽位 6/7，hydro 三调用点改掩码整表传；worker 加载失败改绑兜底继续服务；creation-coast-worker 只加载一次。全量测试 39 过（基线 36+新增3）/22 挂，失败名单与改动前逐项相同（本分支基线旧账，合并后以 58/58 为准） |
 | Noise CoastContext 显式化 | 未开始 | 前置于海岸距离场全套 Rust 化 |
 | 样板簇 TS 迁移（core 纯函数小文件） | 未开始 | 验收：逐 token 等价 + 相关测试全绿 |
 | kernels 层（rng / noise-core / grid） | 未开始 | |

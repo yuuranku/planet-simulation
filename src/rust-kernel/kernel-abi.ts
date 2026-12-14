@@ -15,6 +15,8 @@ export const FloodBuffer = {
   Filled: 3, // Float32Array
   From: 4, // Int32Array
   Order: 5, // Int32Array
+  Levels: 6, // Float32Array（掩码版出口高程，与 Mask 成对，只增不改）
+  Mask: 7, // Uint8Array（掩码版出口标记）
 } as const;
 
 /** coast_buffer 槽位：海岸有符号距离场（coast.rs），与 coast-field.js 一致。 */
@@ -45,6 +47,8 @@ export interface FloodExports {
   /** 返回槽位在 WASM 内存中的字节偏移（JS 直接拿它建 TypedArray 视图）。 */
   flood_buffer(slot: number): number;
   flood_run(drawnShore: number): number;
+  /** 掩码版：出口判定已在 levels/mask 里，种子筛选与堆入在内核内完成。 */
+  flood_run_masked?(drawnShore: number): number;
 }
 
 export interface CoastExports {

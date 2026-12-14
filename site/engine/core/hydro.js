@@ -236,33 +236,169 @@
         }
         return false;
     }
-    const FloodBuffer = { elevation: 0, ocean: 1, outlets: 2, filled: 3, from: 4, order: 5 };
+    const FloodBuffer = { elevation: 0, ocean: 1, outlets: 2, filled: 3, from: 4, order: 5, levels: 6, mask: 7 };
     let floodKernel;
     function bindPriorityFlood(instance) {
         floodKernel = instance.exports;
+    }
+    function maxHeight(a, b) {
+        if (a > b) return a;
+        if (a < b) return b;
+        if (a === b) return a === 0 && b === 0 ? 0 : a; // 与 Rust f32 位与一致：+0 与 -0 得 +0
+        return NaN;
+    }
+    // JS 兜底内核：与 Rust priority_flood.rs 同接口同布局，供 WASM 加载失败时降级。
+    // 堆的平局规则与 Rust 逐字对齐（等值不交换），保证 from/popOrder 归属一致。
+    function makeJsFloodKernel() {
+        const memory = { buffer: new ArrayBuffer(0) };
+        let W = 0, cells = 0, offsets = {}, views = {};
+        function prepare(w, h, track) {
+            if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w <= 0 || h <= 0)
+                return 0;
+            W = w; cells = w * h;
+            const sizes = [cells * 4, cells, cells * 4, cells * 4, track ? cells * 4 : 0, track ? cells * 4 : 0, cells * 4, cells];
+            let total = 0;
+            offsets = {};
+            for (let s = 0; s < sizes.length; s++) {
+                total = (total + 3) & ~3; // 槽位按 4 字节对齐，与真身分配器的自然对齐一致
+                offsets[s] = total;
+                total += sizes[s];
+            }
+            memory.buffer = new ArrayBuffer(total);
+            const b = memory.buffer;
+            views = {
+                elevation: new Float32Array(b, offsets[0], cells),
+                ocean: new Uint8Array(b, offsets[1], cells),
+                outlets: new Float32Array(b, offsets[2], cells),
+                filled: new Float32Array(b, offsets[3], cells),
+                from: track ? new Int32Array(b, offsets[4], cells) : null,
+                order: track ? new Int32Array(b, offsets[5], cells) : null,
+                levels: new Float32Array(b, offsets[6], cells),
+                mask: new Uint8Array(b, offsets[7], cells),
+                visited: new Uint8Array(cells),
+            };
+            if (views.from) views.from.fill(-1);
+            return 1;
+        }
+        function runGrid(drawnShore, masked) {
+            const { elevation: elev, ocean: oc, outlets: outs, filled: fl, from: fr, order: ord, levels, mask, visited } = views;
+            const isPole = i => i < W || i >= cells - W;
+            const neighbors = i => {
+                const x = i % W;
+                const west = x === 0 ? i + W - 1 : i - 1;
+                const east = x + 1 === W ? i - x : i + 1;
+                const c = [east, -1, -1, -1, west, -1, -1, -1];
+                if (i < cells - W) { c[1] = east + W; c[2] = i + W; c[3] = west + W; }
+                if (i >= W) { c[5] = west - W; c[6] = i - W; c[7] = east - W; }
+                return c;
+            };
+            // 兜底与 Rust 的分工差异：极行对角格的高程在 JS 侧按“不存在”（-Infinity）处理，
+            // 不会像直译 Rust 那样越界读网格外索引；其余判定逐字对齐。
+            const elevAt = j => j < 0 ? -Infinity : elev[j];
+            const heap = new Heap(Math.min(cells, 1 << 18) || 16);
+            for (let index = 0; index < cells; index++) {
+                let level;
+                if (masked) {
+                    if (!mask[index] && !isPole(index)) continue;
+                    level = mask[index] ? levels[index] : elev[index];
+                } else {
+                    const outlet = outs[index];
+                    if (Number.isNaN(outlet) && !isPole(index)) continue;
+                    level = Number.isNaN(outlet) ? elev[index] : outlet;
+                }
+                fl[index] = level;
+                visited[index] = 1;
+                const nb = neighbors(index);
+                if (!oc[index] || nb.some(next => next >= 0 && !oc[next]))
+                    heap.push(index, level);
+            }
+            let count = 0;
+            while (heap.n > 0) {
+                const index = heap.pop();
+                if (ord) ord[count++] = index;
+                const level = fl[index];
+                const nb = neighbors(index);
+                const elevation = elev[index];
+                for (let direction = 0; direction < 8; direction++) {
+                    const next = nb[direction];
+                    if (next < 0 || visited[next]) continue;
+                    const nextElevation = elev[next];
+                    if (drawnShore && direction % 2 === 1 && elevation <= 0 && nextElevation <= 0
+                        && (!oc[index] || !oc[next])
+                        && elevAt(nb[direction - 1]) > 0 && elevAt(nb[(direction + 1) % 8]) > 0)
+                        continue;
+                    const nextLevel = maxHeight(nextElevation, level);
+                    visited[next] = 1;
+                    fl[next] = nextLevel;
+                    if (fr) fr[next] = index;
+                    heap.push(next, nextLevel);
+                }
+            }
+            return count;
+        }
+        return {
+            memory,
+            flood_prepare: prepare,
+            flood_buffer: slot => offsets[slot] ?? 0,
+            flood_run: drawnShore => runGrid(Boolean(drawnShore), false),
+            flood_run_masked: drawnShore => runGrid(Boolean(drawnShore), true),
+        };
+    }
+    function bindPriorityFloodFallback() {
+        floodKernel = makeJsFloodKernel();
+    }
+    function fillFloodInputs(kernel, elevation, ocean, filled) {
+        const cells = elevation.length;
+        let buffer = kernel.memory.buffer;
+        new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.elevation), cells).set(elevation);
+        new Uint8Array(buffer, kernel.flood_buffer(FloodBuffer.ocean), cells).set(ocean);
+        new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.filled), cells).set(filled);
+        return cells;
+    }
+    function readFloodOutputs(kernel, filled, from, popOrder, count) {
+        const cells = filled.length;
+        const buffer = kernel.memory.buffer;
+        filled.set(new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.filled), cells));
+        if (from && popOrder) {
+            from.set(new Int32Array(buffer, kernel.flood_buffer(FloodBuffer.from), cells));
+            popOrder.set(new Int32Array(buffer, kernel.flood_buffer(FloodBuffer.order), count));
+        }
     }
     // The worker reuses the Wasm workspace for lake levels and drainage passes.
     function floodToOutlets(elevation, W, H, ocean, filled, outlet, from, popOrder, drawnShore = false) {
         if (!floodKernel)
             throw new Error('水文计算内核尚未就绪');
-        const { memory, flood_prepare, flood_buffer, flood_run } = floodKernel;
+        const { flood_prepare, flood_buffer, flood_run } = floodKernel;
         if (!flood_prepare(W, H, Number(popOrder !== null)))
             throw new Error('水文网格尺寸无效');
-        const cells = elevation.length;
-        let buffer = memory.buffer;
-        new Float32Array(buffer, flood_buffer(FloodBuffer.elevation), cells).set(elevation);
-        new Uint8Array(buffer, flood_buffer(FloodBuffer.ocean), cells).set(ocean);
-        new Float32Array(buffer, flood_buffer(FloodBuffer.filled), cells).set(filled);
-        const outlets = new Float32Array(buffer, flood_buffer(FloodBuffer.outlets), cells);
+        const cells = fillFloodInputs(floodKernel, elevation, ocean, filled);
+        const outlets = new Float32Array(floodKernel.memory.buffer, flood_buffer(FloodBuffer.outlets), cells);
         for (let i = 0; i < cells; i++)
             outlets[i] = outlet(i);
         const count = flood_run(Number(drawnShore));
-        buffer = memory.buffer;
-        filled.set(new Float32Array(buffer, flood_buffer(FloodBuffer.filled), cells));
-        if (from && popOrder) {
-            from.set(new Int32Array(buffer, flood_buffer(FloodBuffer.from), cells));
-            popOrder.set(new Int32Array(buffer, flood_buffer(FloodBuffer.order), count));
+        readFloodOutputs(floodKernel, filled, from, popOrder, count);
+        return count;
+    }
+    // 掩码版：出口判定（哪些格是出口、出口高程多少）仍由调用方按业务规则算，
+    // 但整表只拷贝两次进内核，种子筛选与堆入在 Rust（或 JS 兜底）里完成。
+    function floodToOutletsMasked(elevation, W, H, ocean, filled, levels, mask, from, popOrder, drawnShore = false) {
+        if (!floodKernel)
+            throw new Error('水文计算内核尚未就绪');
+        if (typeof floodKernel.flood_run_masked !== 'function') {
+            const outlets = new Float32Array(elevation.length);
+            for (let i = 0; i < outlets.length; i++)
+                outlets[i] = mask[i] ? levels[i] : NaN;
+            return floodToOutlets(elevation, W, H, ocean, filled, i => outlets[i], from, popOrder, drawnShore);
         }
+        const { flood_prepare, flood_buffer, flood_run_masked } = floodKernel;
+        if (!flood_prepare(W, H, Number(popOrder !== null)))
+            throw new Error('水文网格尺寸无效');
+        const cells = fillFloodInputs(floodKernel, elevation, ocean, filled);
+        let buffer = floodKernel.memory.buffer;
+        new Float32Array(buffer, flood_buffer(FloodBuffer.levels), cells).set(levels);
+        new Uint8Array(buffer, flood_buffer(FloodBuffer.mask), cells).set(mask);
+        const count = flood_run_masked(Number(drawnShore));
+        readFloodOutputs(floodKernel, filled, from, popOrder, count);
         return count;
     }
     // The signed drawing stores underwater samples as depths. The lowest connected
@@ -271,7 +407,7 @@
         const ocean = new Uint8Array(e.length), filled = new Float32Array(e.length);
         for (let i = 0; i < e.length; i++)
             ocean[i] = e[i] <= 0 && !lakes[i] ? 1 : 0;
-        floodToOutlets(e, W, H, ocean, filled, i => ocean[i] ? e[i] : NaN, null, null, true);
+        floodToOutletsMasked(e, W, H, ocean, filled, e, ocean, null, null, true);
         return filled;
     }
     const sourceSpills = new WeakMap();
@@ -759,13 +895,18 @@
         const hasLandNb = i => touchesLand(i, nb, ocean);
         const from = new Int32Array(N), popOrder = new Int32Array(N);
         let nPop = 0;
-        function priorityFlood(outlet, track) {
-            const n = floodToOutlets(e, W, H, ocean, filled, outlet, track ? from : null, track ? popOrder : null, authored);
+        function priorityFlood(levels, mask, track) {
+            const n = floodToOutletsMasked(e, W, H, ocean, filled, levels, mask, track ? from : null, track ? popOrder : null, authored);
             if (track)
                 nPop = n;
         }
         const authored = surveyed || !!(P.editedLakes || imported?.editor);
-        priorityFlood(i => ocean[i] ? e[i] : !authored && inputLakes && inputLakes[i] ? 0 : NaN, true);
+        const outletLevels = new Float32Array(N), outletMask = new Uint8Array(N);
+        for (let i = 0; i < N; i++) {
+            if (ocean[i]) { outletMask[i] = 1; outletLevels[i] = e[i]; }
+            else if (!authored && inputLakes && inputLakes[i]) { outletMask[i] = 1; outletLevels[i] = 0; }
+        }
+        priorityFlood(outletLevels, outletMask, true);
         // ---- 湖泊：水量平衡（参照真实湖泊：湖面约占无冰陆地 1.8%，≥1 万 km² 的湖约 20 个） ----
         // 集水区来水：沿填洼排水树（水流向淹没父格）累积年径流；单位 mm·km²
         const cellKm0 = 2 * Math.PI * cfg.radius / W, cellA = new Float32Array(H);
@@ -980,7 +1121,13 @@
                 x = from[x];
             }
         } // 只在离开本洼地、到达更低处后停止
-        priorityFlood(i => ocean[i] ? e[i] : endo[i] || (!surveyed && authored && inputLakes[i] && lake[i]) ? lakeLevel[i] : NaN, surveyed);
+        outletLevels.fill(0);
+        outletMask.fill(0);
+        for (let i = 0; i < N; i++) {
+            if (ocean[i]) { outletMask[i] = 1; outletLevels[i] = e[i]; }
+            else if (endo[i] || (!surveyed && authored && inputLakes[i] && lake[i])) { outletMask[i] = 1; outletLevels[i] = lakeLevel[i]; }
+        }
+        priorityFlood(outletLevels, outletMask, surveyed);
         if (G.LAKEDBG)
             for (const c of carvedLake)
                 if (c.list.length > 900)
@@ -2365,5 +2512,5 @@
     function riverWidthPixels(metres, metresPerPixel) {
         return Math.max(metres / metresPerPixel, 0.55 + 0.84 * Math.log1p(metres / 25));
     }
-    G.Hydro = { riverWidthPixels, riverVertexKey, riverCutCells, riverSourceKey, uniqueRiverEdits, simulate, runoffSeasons, riverBend, bendPhase, riverTerrain, constrainRiverBends, simpleRiverGuide, Heap, mountainLakeSurface, bindLakeGeometry, authoredLakeSpills, authoredLakePreview, bindPriorityFlood };
+    G.Hydro = { riverWidthPixels, riverVertexKey, riverCutCells, riverSourceKey, uniqueRiverEdits, simulate, runoffSeasons, riverBend, bendPhase, riverTerrain, constrainRiverBends, simpleRiverGuide, Heap, mountainLakeSurface, bindLakeGeometry, authoredLakeSpills, authoredLakePreview, bindPriorityFlood, bindPriorityFloodFallback, floodToOutlets, floodToOutletsMasked };
 })(typeof self !== 'undefined' ? self : this);

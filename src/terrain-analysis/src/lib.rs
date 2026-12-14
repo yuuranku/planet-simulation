@@ -11,6 +11,7 @@ mod dt;
 mod erode;
 mod evap;
 mod itcz;
+mod mexp;
 mod grid;
 mod path;
 mod precip;

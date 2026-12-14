@@ -382,6 +382,20 @@ export interface CircExports {
   circ_run(): void;
 }
 
+/** mexp_buffer 槽位：海洋暴露四流场（mexp.rs），逐行 exp 因子 JS 预算，逐位一致。 */
+export const MexpBuffer = {
+  EastSea: 0, EastLee: 1, WestSea: 2, WestLee: 3, EqSea: 4, EqLee: 5, EqDeepSea: 6, EqDeepLee: 7, // Float32Array（输出）
+  Land: 8, Elevation: 9, // Uint8 / Float32（输入）
+  KeepRow: 10, RidgeRow: 11, RechargeRow: 12, WRow: 13, // Float64Array（逐行，JS 预算）
+} as const;
+
+export interface MexpExports {
+  memory: WebAssembly.Memory;
+  mexp_prepare(w: number, h: number): number;
+  mexp_buffer(slot: number): number;
+  mexp_run(retro: number, vertKeepA: number, vertKeepB: number, ridgeCell: number, rechargeA: number, rechargeB: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -444,4 +458,5 @@ export interface KernelProvider {
   chamfer: ChamferExports;
   coastland: CoastLandExports;
   circ: CircExports;
+  mexp: MexpExports;
 }

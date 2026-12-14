@@ -256,7 +256,7 @@
     }
     // Trace the reach of open-ocean air and the last upwind ridge on the climate grid.
     // Short crossings of bays or inland seas cannot supply a continental monsoon by themselves.
-    function marineExposure(C, land, elevation, cellKm, retro) {
+    function marineExposureJs(C, land, elevation, cellKm, retro) {
         const W = C.W, H = C.H, N = W * H;
         const flow = () => ({ sea: new Float32Array(N), lee: new Float32Array(N) });
         const east = flow(), west = flow(), equator = flow(), equatorDeep = flow();
@@ -303,6 +303,43 @@
         return { east, west, equator, equatorDeep };
     }
 
+    let mexpKernel = null;
+    function bindMarineExposure(instance) {
+        mexpKernel = instance.exports;
+    }
+    function bindMarineExposureFallback() {
+        mexpKernel = null; // JS 兜底即 marineExposureJs 原追踪循环
+    }
+    function marineExposure(C, land, elevation, cellKm, retro) {
+        if (!mexpKernel)
+            return marineExposureJs(C, land, elevation, cellKm, retro);
+        try {
+            const { W, H } = C, N = W * H;
+            const { memory, mexp_prepare, mexp_buffer, mexp_run } = mexpKernel;
+            if (!mexp_prepare(W, H))
+                return marineExposureJs(C, land, elevation, cellKm, retro);
+            const keepRow = new Float64Array(H), ridgeRow = new Float64Array(H), rechargeRow = new Float64Array(H), wRow = new Float64Array(H);
+            for (let y = 0; y < H; y++) {
+                const km = cellKm * Math.max(0.08, C.cosLat[y]);
+                keepRow[y] = Math.exp(-km / 950);
+                ridgeRow[y] = Math.exp(-km / 1500);
+                rechargeRow[y] = Math.exp(-km / 800);
+                wRow[y] = smoothstep(-12, 12, C.lat[y]);
+            }
+            new Uint8Array(memory.buffer, mexp_buffer(8), N).set(land);
+            new Float32Array(memory.buffer, mexp_buffer(9), N).set(elevation);
+            new Float64Array(memory.buffer, mexp_buffer(10), H).set(keepRow);
+            new Float64Array(memory.buffer, mexp_buffer(11), H).set(ridgeRow);
+            new Float64Array(memory.buffer, mexp_buffer(12), H).set(rechargeRow);
+            new Float64Array(memory.buffer, mexp_buffer(13), H).set(wRow);
+            mexp_run(retro, Math.exp(-cellKm / 950), Math.exp(-cellKm / 3200), Math.exp(-cellKm / 1500), Math.exp(-cellKm / 800), Math.exp(-cellKm / 1700));
+            const sl = k => new Float32Array(memory.buffer, mexp_buffer(k), N).slice();
+            return {
+                east: { sea: sl(0), lee: sl(1) }, west: { sea: sl(2), lee: sl(3) },
+                equator: { sea: sl(4), lee: sl(5) }, equatorDeep: { sea: sl(6), lee: sl(7) },
+            };
+        } catch (e) { return marineExposureJs(C, land, elevation, cellKm, retro); }
+    }
     // 沿当季上风向回溯，越过山脊的海洋水汽按高度损失。
     function windMarine(C, isLand, height, cellKm, u, v, reachKm) {
         const W = C.W, H = C.H, N = W * H, out = new Float32Array(N);
@@ -1863,5 +1900,5 @@ for (let y = 0; y < cH; y++) {
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs, bindMarineExposure, bindMarineExposureFallback, marineExposure, marineExposureJs };
 })(typeof self !== 'undefined' ? self : this);

@@ -13,7 +13,7 @@ TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / �
 | 样板簇 TS 迁移（core 纯函数小文件） | 完成 | `src/history/date.ts`、`src/life-text.ts` 已接入 `build:ts` 与 CI 漂移表；新旧两版 A/B 行为等价脚本全过（date 全函数多值域 + life-text 24 个事件分支 + biography 三路径逐字一致，过程中抓到并修正一处转录多加 `.toFixed`）；构建连跑两遍产物 md5 不变；`check:types` 通过。naming.js 不在本簇：它依赖 CultureLibrary 数据形状，留到世界数据契约轮 |
 | kernels 层（rng / noise-core / grid） | 未开始 | |
 | Rust 第一梯队（blur、升降采样、径流累积、town 四内核、timeline 两内核） | 进行中 | 已完成：blur、planet 升降采样（downsample 三模式）、hydro 径流累积+流域、timeline 渐变层——均在 `grid.rs` 或既有内核，JS 原实现留兜底，等价测试逐值全过（`tests/wasm-kernel-fallback.test.cjs`）。timeline 的 buildPalettes 评估后不搬：邻接图构建便宜、着色走 Render。余：town 四内核（astar/dijkstra/buildCost/terrainImageFine），须先完成 town 拆包或 Worker 侧 WASM 加载设计 |
-| town 按打包标记拆包 + layoutHash 验收 | 未开始 | town-lab 不单独迁移，见设计文档 |
+| town 按打包标记拆包 + layoutHash 验收 | 进行中 | 第一步完成：62 个标记片段切到 `src/town-worker-parts/*.part.js`，`npm run build:town-worker` 按序拼接，产物与原文件逐字节一致（md5 校验），CI 已含漂移项。片段仍共用一个 IIFE 作用域、不是独立模块；逐片段转真模块与 layoutHash 验收未做。town-lab 不单独迁移，见设计文档 |
 | app 存储合并（5 个 IndexedDB 收成一个封装） | 未开始 | |
 | globe 收尾（死代码 globe-entry.js、map-loading 双副本）+ citygen 迁移 | 未开始 | globe-bundle 漂移单独跟进 |
 

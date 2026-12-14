@@ -44,7 +44,7 @@ jobs:
         run: npm run build:world-package
 
       - name: Build TypeScript modules
-        run: npm run build:ts
+        run: npm run build:ts && npm run build:town-worker
 
       - name: Verify generated files
         run: |
@@ -66,7 +66,8 @@ jobs:
             site/engine/town/institution-grounds.js \
             site/engine/town/institution-placement.js \
             site/engine/core/history/date.js \
-            site/engine/core/life-text.js
+            site/engine/core/life-text.js \
+            site/engine/town/town-worker.js
 
   rust-check:
     name: Rust WASM check

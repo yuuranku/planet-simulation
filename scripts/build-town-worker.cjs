@@ -1,0 +1,32 @@
+"use strict";
+// 把 src/town-worker-parts/*.part.js 按文件名顺序拼回 site/engine/town/town-worker.js。
+// 片段原本是打进一个 IIFE 的多文件源码（62 个标记部位），共用同一作用域，
+// 不是独立模块：不许单独加载、不许在片段间加 import/export。改代码请改片段后跑本脚本。
+// 拼接结果与拆分前的原文件逐字节一致（CRLF 行尾、尾换行都保持），CI 漂移表已含 town-worker.js。
+const fs = require("node:fs");
+const path = require("node:path");
+
+const root = path.resolve(__dirname, "..");
+const partsDir = path.join(root, "src/town-worker-parts");
+const outFile = path.join(root, "site/engine/town/town-worker.js");
+
+const header = [
+  'importScripts("institution-placement.js?build=170-2", "institution-grounds.js?build=170-2", "bridge-water.js?build=170-2");',
+  'importScripts("../data/wonders.js?build=170-2", "civic-prefabs.js?build=170-2");',
+  'importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=170-2", "fort-courts.js?build=170-2", "region-biomes.js?build=170-2", "region-naturals.js?build=170-2", "region-landscape.js?build=170-2", "region-texture.js?build=170-2");',
+  "(() => {",
+  "",
+].join("\n");
+
+const parts = fs
+  .readdirSync(partsDir)
+  .filter((name) => name.endsWith(".part.js"))
+  .sort();
+if (!parts.length) {
+  console.error(`未找到片段：${partsDir}`);
+  process.exit(1);
+}
+const body = parts.map((name) => fs.readFileSync(path.join(partsDir, name), "utf8")).join("");
+const text = `${header}${body}})();\n`;
+fs.writeFileSync(outFile, text.replace(/\n/g, "\r\n"), "utf8");
+console.log(`town-worker.js: ${parts.length} parts -> ${text.length} chars`);

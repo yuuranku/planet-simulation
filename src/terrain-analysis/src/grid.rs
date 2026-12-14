@@ -356,3 +356,162 @@ pub extern "C" fn accum_buffer(index: u32) -> usize {
 pub extern "C" fn accum_run(season_count: u32) -> u32 {
     ACCUMULATE.with(|a| a.borrow_mut().run(season_count as usize) as u32)
 }
+
+// 时间线渐变层：粗格面积加权平均 + 双线性回全分辨率，与 timeline.js buildGradient 对齐。
+// 算术全部 f64 中间量、存回 f32，和 JS Float32Array 存储一致；x 环绕、y 钳边同原式。
+#[derive(Default)]
+struct Gradient {
+    reg: Vec<u32>,
+    gr: Vec<f32>,
+    gg: Vec<f32>,
+    gb: Vec<f32>,
+    ga: Vec<f32>,
+    crisp: Vec<u8>,
+    cr: Vec<f32>,
+    cg: Vec<f32>,
+    cb: Vec<f32>,
+    ca: Vec<f32>,
+    cn: Vec<f32>,
+    out: Vec<f32>,
+}
+
+impl Gradient {
+    fn prepare(&mut self, cells: usize, regions: usize, coarse: usize, out_cells: usize) -> bool {
+        if cells == 0 || regions == 0 || coarse == 0 || out_cells == 0 {
+            return false;
+        }
+        self.reg.resize(cells, 0);
+        self.gr.resize(regions, 0.0);
+        self.gg.resize(regions, 0.0);
+        self.gb.resize(regions, 0.0);
+        self.ga.resize(regions, 0.0);
+        self.crisp.resize(regions, 0);
+        self.cr.resize(coarse, 0.0);
+        self.cg.resize(coarse, 0.0);
+        self.cb.resize(coarse, 0.0);
+        self.ca.resize(coarse, 0.0);
+        self.cn.resize(coarse, 0.0);
+        self.out.resize(out_cells, 0.0);
+        true
+    }
+
+    fn run(&mut self, w: usize, h: usize, gb: i32, cw: usize, ch: usize, own: f64) {
+        for v in [&mut self.cr, &mut self.cg, &mut self.cb, &mut self.ca] {
+            v.fill(0.0);
+        }
+        for y in 0..h {
+            let cy = (y as i32 / gb) as usize * cw;
+            for x in 0..w {
+                let i = y * w + x;
+                let r = self.reg[i] as usize;
+                if r == 0 {
+                    continue;
+                }
+                let a = self.ga[r] as f64;
+                if a == 0.0 {
+                    continue;
+                }
+                let k = cy + (x as i32 / gb) as usize;
+                self.cr[k] = (self.cr[k] as f64 + self.gr[r] as f64 * a) as f32;
+                self.cg[k] = (self.cg[k] as f64 + self.gg[r] as f64 * a) as f32;
+                self.cb[k] = (self.cb[k] as f64 + self.gb[r] as f64 * a) as f32;
+                self.ca[k] = (self.ca[k] as f64 + a) as f32;
+            }
+        }
+        for k in 0..self.cn.len() {
+            if self.cn[k] != 0.0 {
+                let d = self.cn[k] as f64;
+                self.cr[k] = (self.cr[k] as f64 / d) as f32;
+                self.cg[k] = (self.cg[k] as f64 / d) as f32;
+                self.cb[k] = (self.cb[k] as f64 / d) as f32;
+                self.ca[k] = (self.ca[k] as f64 / d) as f32;
+            }
+        }
+        self.out.fill(0.0);
+        for y in 0..h {
+            let v = (y as f64 + 0.5) / gb as f64 - 0.5;
+            let y0 = (v.floor() as i64).clamp(0, ch as i64 - 1) as usize;
+            let y1 = (y0 + 1).min(ch - 1);
+            let fy = (v - y0 as f64).clamp(0.0, 1.0);
+            for x in 0..w {
+                let i = y * w + x;
+                let r = self.reg[i] as usize;
+                if r == 0 || self.crisp[r] != 0 {
+                    continue;
+                }
+                let u = (x as f64 + 0.5) / gb as f64 - 0.5;
+                let xf = u.floor() as i64;
+                let fx = u - xf as f64;
+                let x0 = (xf.rem_euclid(cw as i64)) as usize;
+                let x1 = (x0 + 1) % cw;
+                let (mut sw, mut r0, mut g0, mut b0, mut a0) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
+                let mut acc = |k: usize, weight: f64, sw: &mut f64, r0: &mut f64, g0: &mut f64, b0: &mut f64, a0: &mut f64, cr: &[f32], cg: &[f32], cb: &[f32], ca: &[f32]| {
+                    if self.cn[k] == 0.0 || weight == 0.0 {
+                        return;
+                    }
+                    *sw += weight;
+                    *r0 += cr[k] as f64 * weight;
+                    *g0 += cg[k] as f64 * weight;
+                    *b0 += cb[k] as f64 * weight;
+                    *a0 += ca[k] as f64 * weight;
+                };
+                acc(y0 * cw + x0, (1.0 - fx) * (1.0 - fy), &mut sw, &mut r0, &mut g0, &mut b0, &mut a0, &self.cr, &self.cg, &self.cb, &self.ca);
+                acc(y0 * cw + x1, fx * (1.0 - fy), &mut sw, &mut r0, &mut g0, &mut b0, &mut a0, &self.cr, &self.cg, &self.cb, &self.ca);
+                acc(y1 * cw + x0, (1.0 - fx) * fy, &mut sw, &mut r0, &mut g0, &mut b0, &mut a0, &self.cr, &self.cg, &self.cb, &self.ca);
+                acc(y1 * cw + x1, fx * fy, &mut sw, &mut r0, &mut g0, &mut b0, &mut a0, &self.cr, &self.cg, &self.cb, &self.ca);
+                if sw == 0.0 || a0 <= 0.0 {
+                    continue;
+                }
+                let al = a0 / sw * (1.0 - own) + self.ga[r] as f64 * own;
+                let o = i * 4;
+                self.out[o] = (r0 / a0 * (1.0 - own) + self.gr[r] as f64 * own) as f32;
+                self.out[o + 1] = (g0 / a0 * (1.0 - own) + self.gg[r] as f64 * own) as f32;
+                self.out[o + 2] = (b0 / a0 * (1.0 - own) + self.gb[r] as f64 * own) as f32;
+                self.out[o + 3] = (al * 255.0) as f32;
+            }
+        }
+    }
+}
+
+thread_local! {
+    static GRADIENT: RefCell<Gradient> = RefCell::new(Gradient::default());
+}
+
+#[no_mangle]
+pub extern "C" fn gradient_prepare(cells: u32, regions: u32, coarse: u32, out_cells: u32) -> u32 {
+    GRADIENT.with(|g| {
+        u32::from(g.borrow_mut().prepare(
+            cells as usize,
+            regions as usize,
+            coarse as usize,
+            out_cells as usize,
+        ))
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn gradient_buffer(index: u32) -> usize {
+    GRADIENT.with(|g| {
+        let mut g = g.borrow_mut();
+        match index {
+            0 => g.reg.as_mut_ptr() as usize,
+            1 => g.gr.as_mut_ptr() as usize,
+            2 => g.gg.as_mut_ptr() as usize,
+            3 => g.gb.as_mut_ptr() as usize,
+            4 => g.ga.as_mut_ptr() as usize,
+            5 => g.crisp.as_mut_ptr() as usize,
+            6 => g.cr.as_mut_ptr() as usize,
+            7 => g.cg.as_mut_ptr() as usize,
+            8 => g.cb.as_mut_ptr() as usize,
+            9 => g.ca.as_mut_ptr() as usize,
+            10 => g.cn.as_mut_ptr() as usize,
+            11 => g.out.as_mut_ptr() as usize,
+            _ => 0,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn gradient_run(w: u32, h: u32, gb: i32, cw: u32, ch: u32, own: f64) {
+    GRADIENT.with(|g| g.borrow_mut().run(w as usize, h as usize, gb, cw as usize, ch as usize, own));
+}

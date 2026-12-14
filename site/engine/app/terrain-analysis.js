@@ -140,6 +140,7 @@
         if (typeof Climate !== "undefined" && Climate.bindBlur) Climate.bindBlur(loaded.instance);
         if (typeof Planet !== "undefined" && Planet.bindResample) Planet.bindResample(loaded.instance);
         if (typeof Hydro !== "undefined" && Hydro.bindRunoff) Hydro.bindRunoff(loaded.instance);
+        if (typeof Timeline !== "undefined" && Timeline.bindGradient) Timeline.bindGradient(loaded.instance);
         runtime = loaded;
       } catch (error) {
         // WASM 加载失败降级到 JS 兜底并继续服务，不再整体拒绝。
@@ -148,6 +149,7 @@
         if (typeof Climate !== "undefined" && Climate.bindBlurFallback) Climate.bindBlurFallback();
         if (typeof Planet !== "undefined" && Planet.bindResampleFallback) Planet.bindResampleFallback();
         if (typeof Hydro !== "undefined" && Hydro.bindRunoffFallback) Hydro.bindRunoffFallback();
+        if (typeof Timeline !== "undefined" && Timeline.bindGradientFallback) Timeline.bindGradientFallback();
         if (typeof AtlasCoastField !== "undefined" && AtlasCoastField.bindFallback) AtlasCoastField.bindFallback();
       }
     })();

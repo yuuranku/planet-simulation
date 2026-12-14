@@ -2802,6 +2802,13 @@
         }
     }
     const kmR = (a, b) => { const dx = UXr[a] - UXr[b], dy = UYr[a] - UYr[b], dz = UZr[a] - UZr[b]; return Math.sqrt(dx * dx + dy * dy + dz * dz) * (H.Rkm || 6371); };
+    let gradientKernel;
+    function bindGradient(instance) {
+        gradientKernel = instance.exports;
+    }
+    function bindGradientFallback() {
+        gradientKernel = null; // JS 兜底即下方 buildGradientJs 原实现
+    }
     function buildGradient() {
         const n = H.nR + 1;
         let changed = !prevGA;
@@ -2821,11 +2828,40 @@
             prevGA[r * 4 + 2] = gG[r];
             prevGA[r * 4 + 3] = gB[r];
         }
+        const W = H.W, Hh = H.H, reg = H.regionOf;
+        const own = layer === 'state' || layer === 'sys' || layer === 'prov' ? .74 : 0;
+        if (gradientKernel && typeof gradientKernel.gradient_prepare === 'function') {
+            const { memory, gradient_prepare, gradient_buffer, gradient_run } = gradientKernel;
+            const cells = W * Hh, coarse = CW * CH;
+            if (gradient_prepare(cells, n, coarse, cells * 4)) {
+                let buffer = memory.buffer;
+                new Uint32Array(buffer, gradient_buffer(0), cells).set(reg);
+                new Float32Array(buffer, gradient_buffer(1), n).set(gR);
+                new Float32Array(buffer, gradient_buffer(2), n).set(gG);
+                new Float32Array(buffer, gradient_buffer(3), n).set(gB);
+                new Float32Array(buffer, gradient_buffer(4), n).set(gA);
+                new Uint8Array(buffer, gradient_buffer(5), n).set(crisp);
+                new Float32Array(buffer, gradient_buffer(10), coarse).set(cN);
+                gradient_run(W, Hh, GB, CW, CH, own);
+                buffer = memory.buffer;
+                cR.set(new Float32Array(buffer, gradient_buffer(6), coarse));
+                cG.set(new Float32Array(buffer, gradient_buffer(7), coarse));
+                cB.set(new Float32Array(buffer, gradient_buffer(8), coarse));
+                cAa.set(new Float32Array(buffer, gradient_buffer(9), coarse));
+                gbuf.set(new Float32Array(buffer, gradient_buffer(11), cells * 4));
+            } else {
+                buildGradientJs(W, Hh, reg, n, own);
+            }
+        } else {
+            buildGradientJs(W, Hh, reg, n, own);
+        }
+        gctx.putImageData(gimg, 0, 0);
+    }
+    function buildGradientJs(W, Hh, reg, n, own) {
         cR.fill(0);
         cG.fill(0);
         cB.fill(0);
         cAa.fill(0);
-        const W = H.W, Hh = H.H, reg = H.regionOf;
         for (let y = 0; y < Hh; y++) {
             const cy = ((y / GB) | 0) * CW;
             for (let x = 0; x < W; x++) {
@@ -2867,7 +2903,6 @@
                 if (!sw || A0 <= 0)
                     continue;
                 // 松散政权仍按距离渐淡，但在区域内以当年的本国颜色为主，避免相邻诸部混成一片。
-                const own = layer === 'state' || layer === 'sys' || layer === 'prov' ? .74 : 0;
                 const al = A0 / sw * (1 - own) + gA[r] * own, o = i * 4;
                 gbuf[o] = R0 / A0 * (1 - own) + gR[r] * own;
                 gbuf[o + 1] = G0 / A0 * (1 - own) + gG[r] * own;
@@ -2875,7 +2910,6 @@
                 gbuf[o + 3] = al * 255;
             }
         }
-        gctx.putImageData(gimg, 0, 0);
     }
     // 凹形疆域、湖泊和飞地不能把国名或省名挤进邻国。
     function labelPoint(regs, x, y) {
@@ -5484,7 +5518,7 @@
         el.hidden = false;
         el.innerHTML = `<b>${esc(span.name)}</b>` + (span.marks || []).map(t => `<i style="left:${Math.max(0, Math.min(100, (tOf(t) - a) / w * 100))}%"></i>`).join('');
     }
-    G.Timeline = { syncAtlas, redraw: () => { if (on && H) {
+    G.Timeline = { bindGradient, bindGradientFallback, syncAtlas, redraw: () => { if (on && H) {
             drawBand();
             drawRows();
         } }, openReligion: f => openRel(f), closeReligion: () => { closeRel(); renderLegend(); app.map.draw(); }, get playing() { return playing; }, cancelLoading, personBand, prefixChanged, fortAt, clearDetails, pause: () => setPlaying(false), setFocus: p => setFocus(p), clearFocus: () => clearFocus(), flyTo: r => app.map.flyTo(H.cx[r], H.cy[r], 3), dots: () => dots, click, tip, init, open, close, toggle, reset, progress, get on() { return on; }, get layer() { return layer; }, get data() { return H; }, get pulses() { return pulses.length; }, setYear: y => setYear(y), get year() { return year; }, get month() { return monthIndex(year) % 12 + 1; }, setLayer: l => { const b = document.querySelector(`#tlLayer [data-l=${l}]`); if (b)

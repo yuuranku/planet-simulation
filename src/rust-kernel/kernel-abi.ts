@@ -85,6 +85,23 @@ export interface AccumExports {
   accum_run(seasonCount: number): number;
 }
 
+/** gradient_buffer 槽位：时间线渐变层（grid.rs），与 timeline.js buildGradient 一致。 */
+export const GradientBuffer = {
+  Region: 0, // Uint32Array
+  R: 1, G: 2, B: 3, A: 4, // Float32Array（每区块颜色/强度）
+  Crisp: 5, // Uint8Array
+  CoarseR: 6, CoarseG: 7, CoarseB: 8, CoarseA: 9, // Float32Array（粗格，输出兼下一层输入）
+  CoarseN: 10, // Float32Array（粗格计数）
+  Out: 11, // Float32Array（全分辨率 RGBA，非钳制浮点；JS 拷回 Uint8Clamped 时钳制）
+} as const;
+
+export interface GradientExports {
+  memory: WebAssembly.Memory;
+  gradient_prepare(cells: number, regions: number, coarse: number, outCells: number): number;
+  gradient_buffer(slot: number): number;
+  gradient_run(w: number, h: number, block: number, coarseW: number, coarseH: number, own: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -128,4 +145,5 @@ export interface KernelProvider {
   blur: BlurExports;
   grid: GridExports;
   accum: AccumExports;
+  gradient: GradientExports;
 }

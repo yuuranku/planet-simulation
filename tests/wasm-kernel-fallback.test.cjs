@@ -224,6 +224,76 @@ test("planet resample: JS fallback matches wasm exactly", async () => {
     eqArray(downJsFn, downWasmFn);
 });
 
+test("timeline gradient: wasm matches the original JS loops exactly", async () => {
+    // 对照标准：timeline.js buildGradient 两段循环的原样复刻（own 已并入参数）。
+    function gradientJs(W, Hh, reg, n, GB, CW, CH, gR, gG, gB, gA, crisp, cN, own) {
+        const cR = new Float32Array(CW * CH), cG = new Float32Array(CW * CH), cB = new Float32Array(CW * CH), cAa = new Float32Array(CW * CH);
+        const gbuf = new Float32Array(W * Hh * 4);
+        for (let y = 0; y < Hh; y++) {
+            const cy = ((y / GB) | 0) * CW;
+            for (let x = 0; x < W; x++) {
+                const r = reg[y * W + x];
+                if (!r) continue;
+                const a = gA[r];
+                if (!a) continue;
+                const k = cy + ((x / GB) | 0);
+                cR[k] += gR[r] * a; cG[k] += gG[r] * a; cB[k] += gB[r] * a; cAa[k] += a;
+            }
+        }
+        for (let k = 0; k < cN.length; k++)
+            if (cN[k]) { cR[k] /= cN[k]; cG[k] /= cN[k]; cB[k] /= cN[k]; cAa[k] /= cN[k]; }
+        for (let y = 0; y < Hh; y++) {
+            const v = (y + 0.5) / GB - 0.5, y0 = Math.max(0, Math.min(CH - 1, Math.floor(v))), y1 = Math.min(CH - 1, y0 + 1), fy = Math.max(0, Math.min(1, v - y0));
+            for (let x = 0; x < W; x++) {
+                const i = y * W + x, r = reg[i];
+                if (!r || crisp[r]) continue;
+                const u = (x + 0.5) / GB - 0.5, xf = Math.floor(u), fx = u - xf, x0 = ((xf % CW) + CW) % CW, x1 = (x0 + 1) % CW;
+                let sw = 0, R0 = 0, G0 = 0, B0 = 0, A0 = 0;
+                const acc = (k, w) => { if (!cN[k] || !w) return; sw += w; R0 += cR[k] * w; G0 += cG[k] * w; B0 += cB[k] * w; A0 += cAa[k] * w; };
+                acc(y0 * CW + x0, (1 - fx) * (1 - fy)); acc(y0 * CW + x1, fx * (1 - fy));
+                acc(y1 * CW + x0, (1 - fx) * fy); acc(y1 * CW + x1, fx * fy);
+                if (!sw || A0 <= 0) continue;
+                const al = A0 / sw * (1 - own) + gA[r] * own, o = i * 4;
+                gbuf[o] = R0 / A0 * (1 - own) + gR[r] * own;
+                gbuf[o + 1] = G0 / A0 * (1 - own) + gG[r] * own;
+                gbuf[o + 2] = B0 / A0 * (1 - own) + gB[r] * own;
+                gbuf[o + 3] = al * 255;
+            }
+        }
+        return gbuf;
+    }
+    const W = 61, Hh = 37, GB = 3;
+    const CW = Math.ceil(W / GB), CH = Math.ceil(Hh / GB);
+    const rand = mulberry(8080);
+    const nR = 40, n = nR + 1;
+    const reg = new Uint32Array(W * Hh);
+    for (let i = 0; i < reg.length; i++) reg[i] = rand() < 0.15 ? 0 : 1 + Math.floor(rand() * nR);
+    const mk = () => { const a = new Float32Array(n); for (let i = 0; i < n; i++) a[i] = rand(); return a; };
+    const gR = mk(), gG = mk(), gB = mk(), gA = mk();
+    gA[0] = 0;
+    const crisp = new Uint8Array(n);
+    for (let i = 0; i < n; i++) crisp[i] = rand() < 0.2 ? 1 : 0;
+    const cN = new Float32Array(CW * CH);
+    for (let i = 0; i < reg.length; i++)
+        if (reg[i]) cN[(((i / W) | 0) / GB | 0) * CW + (((i % W) / GB) | 0)]++;
+    const ex = (await wasmInstance()).exports;
+    for (const own of [0, 0.74]) {
+        const expected = gradientJs(W, Hh, reg, n, GB, CW, CH, gR, gG, gB, gA, crisp, cN, own);
+        assert.equal(ex.gradient_prepare(W * Hh, n, CW * CH, W * Hh * 4), 1);
+        const buf = () => ex.memory.buffer;
+        new Uint32Array(buf(), ex.gradient_buffer(0), W * Hh).set(reg);
+        new Float32Array(buf(), ex.gradient_buffer(1), n).set(gR);
+        new Float32Array(buf(), ex.gradient_buffer(2), n).set(gG);
+        new Float32Array(buf(), ex.gradient_buffer(3), n).set(gB);
+        new Float32Array(buf(), ex.gradient_buffer(4), n).set(gA);
+        new Uint8Array(buf(), ex.gradient_buffer(5), n).set(crisp);
+        new Float32Array(buf(), ex.gradient_buffer(10), CW * CH).set(cN);
+        ex.gradient_run(W, Hh, GB, CW, CH, own);
+        const got = new Float32Array(ex.memory.buffer, ex.gradient_buffer(11), W * Hh * 4).slice();
+        eqArray(got, expected);
+    }
+});
+
 test("terrain analysis: JS fallback matches wasm exactly (with and without fineLakes)", async () => {
     const W = 31, H = 17, N = W * H;
     const rand = mulberry(99);

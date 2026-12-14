@@ -1,7 +1,8 @@
 "use strict";
-// town-worker 生成级验收：合成内陆城输入真实跑 skeleton + audit，
-// layoutHash 钉死（road/block/detail 数值表哈希）。JS 兜底与 WASM 路径必须同 hash，
-// 任何改动导致生成输出变化都会在这里变红——改码者确认是预期变化后更新钉值。
+// town-worker 生成级验收：合成输入真实跑 skeleton + audit，layoutHash 钉死
+//（road/block/detail 数值表哈希）。三个场景覆盖不同支路：内陆平原、滨海（海港码头）、
+// 河谷（河道与桥）。JS 兜底与 WASM 路径必须同 hash，任何改动导致生成输出变化都会
+// 在这里变红——改码者确认是预期变化后更新钉值。
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -10,6 +11,8 @@ const vm = require("node:vm");
 
 const ROOT = path.join(__dirname, "..");
 const PINNED_HASH = "b988a059afd0040d";
+const COASTAL_HASH = "667d043d7f589c51";
+const VALLEY_HASH = "8d6ed893c3d31481";
 
 function loadWorker(onPost) {
     const sandbox = { console, URL, performance, WebAssembly, setTimeout, clearTimeout, queueMicrotask };
@@ -77,7 +80,51 @@ function syntheticInput(seed) {
     };
 }
 
-async function generate(withWasm) {
+// 滨海合成输入：x>岸线为海（waterKind=1、高程转负、land 同高程，与 city-input 真实形状一致）
+function coastalInput(seed) {
+    const inp = syntheticInput(seed);
+    const rnd = mulberry(seed);
+    const n = 81, half = 1000, cell = 2 * half / (n - 1);
+    for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++) {
+            const x = -half + i * cell, y = -half + j * cell, k = j * n + i;
+            const shore = 350 + 120 * Math.sin(y / 300);
+            let e = 150 + 50 * Math.sin(x / 420) * Math.cos(y / 380) + rnd() * 3;
+            if (x > shore) {
+                e = -5 - (x - shore) * 0.06 - rnd() * 2;
+                inp.waterKind[k] = 1;
+            }
+            inp.elevation[k] = e;
+            inp.land[k] = e;
+        }
+    inp.region.mean = 120;
+    return inp;
+}
+
+// 河谷合成输入：V 形谷底压着一条河（rivers 条目为 x,y,width 三元组点列，与 city-input 真实形状一致）
+function valleyInput(seed) {
+    const inp = syntheticInput(seed);
+    const rnd = mulberry(seed);
+    const n = 81, half = 1000, cell = 2 * half / (n - 1);
+    for (let j = 0; j < n; j++)
+        for (let i = 0; i < n; i++) {
+            const x = -half + i * cell, y = -half + j * cell, k = j * n + i;
+            const d = Math.abs(y - 0.3 * x - 100);
+            const e = 40 + d * 0.18 + 25 * Math.sin(x / 500) * Math.cos(y / 450) + rnd() * 3;
+            inp.elevation[k] = e;
+            inp.land[k] = e;
+            if (d < 70) inp.wetland[k] = 0.7;
+        }
+    const pts = [];
+    for (let x = -950; x <= 950; x += 60)
+        pts.push(x, 0.3 * x + 100, 14 + (x + 950) / 1900 * 16);
+    inp.rivers = [{ pts: Float32Array.from(pts), mouth: false }];
+    inp.names = { rivers: ["测试河"] };
+    inp.region.mean = 90;
+    return inp;
+}
+
+async function generate(withWasm, makeInput = syntheticInput) {
     const msgs = [];
     const worker = loadWorker(m => msgs.push(m));
     if (withWasm) {
@@ -89,7 +136,7 @@ async function generate(withWasm) {
         worker.TownPathKernel.bindTerrainPrep(wasm);
     }
     const axes = { culture: "auto", material: "auto", terrain: "auto", kind: "auto", plan: "auto" };
-    await worker.onmessage({ data: { type: "skeleton", job: 1, input: syntheticInput(7), axes, variant: 0 } });
+    await worker.onmessage({ data: { type: "skeleton", job: 1, input: makeInput(7), axes, variant: 0 } });
     const err1 = msgs.find(m => m.type === "error");
     assert.ok(!err1, "skeleton 报错: " + (err1 && err1.message));
     const sk = msgs.find(m => m.type === "skeleton");
@@ -98,17 +145,38 @@ async function generate(withWasm) {
     await worker.onmessage({ data: { type: "audit", job: 1 } });
     const err2 = msgs.find(m => m.type === "error");
     assert.ok(!err2, "audit 报错: " + (err2 && err2.message));
-    return msgs.find(m => m.type === "audit").report;
+    return { report: msgs.find(m => m.type === "audit").report, skeleton: sk.skeleton };
 }
 
 test("town 生成: JS 兜底路径 layoutHash 钉死", { timeout: 180000 }, async () => {
-    const rep = await generate(false);
+    const { report: rep } = await generate(false);
     assert.equal(rep.ok, true);
     assert.equal(rep.hash, PINNED_HASH);
 });
 
 test("town 生成: WASM 路径 layoutHash 与 JS 一致", { timeout: 180000 }, async () => {
-    const rep = await generate(true);
+    const { report: rep } = await generate(true);
     assert.equal(rep.ok, true);
     assert.equal(rep.hash, PINNED_HASH);
 });
+
+// 滨海（海港码头支路）与河谷（河道跨桥支路）：JS/WASM 两路径都要同哈希，
+// 且场景标志性产物必须真出现（滨海有码头、河谷有桥），防止输入退化回内陆还绿。
+const SCENARIOS = [
+    { name: "滨海", make: coastalInput, hash: COASTAL_HASH, check: sk => assert.ok(sk.docks && sk.docks.length > 0, "滨海场景应生成码头") },
+    { name: "河谷", make: valleyInput, hash: VALLEY_HASH, check: sk => assert.ok(sk.bridges && sk.bridges.length > 0, "河谷场景应生成跨河桥") },
+];
+for (const sc of SCENARIOS) {
+    test(`town 生成(${sc.name}): JS 兜底 layoutHash 钉死`, { timeout: 180000 }, async () => {
+        const { report: rep, skeleton: sk } = await generate(false, sc.make);
+        assert.equal(rep.ok, true);
+        assert.equal(rep.hash, sc.hash);
+        sc.check(sk);
+    });
+    test(`town 生成(${sc.name}): WASM 路径 layoutHash 与 JS 一致`, { timeout: 180000 }, async () => {
+        const { report: rep, skeleton: sk } = await generate(true, sc.make);
+        assert.equal(rep.ok, true);
+        assert.equal(rep.hash, sc.hash);
+        sc.check(sk);
+    });
+}

@@ -135,6 +135,8 @@ jobs:
             site/engine/citygen/assets/city-worker.js \
             site/engine/citygen/app.js \
             site/engine/citygen/assets/city-map.js \
+            site/engine/citygen/assets/city-detail.js \
+            site/engine/citygen/assets/city-site.js \
             site/engine/core/history/date.js \
             site/engine/core/life-text.js \
             site/engine/town/town-worker.js \

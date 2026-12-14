@@ -14,6 +14,7 @@ mod itcz;
 mod mexp;
 mod ocean;
 mod onshore;
+mod swater;
 mod tfetch;
 mod grid;
 mod path;

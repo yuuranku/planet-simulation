@@ -452,6 +452,22 @@ export interface OnshoreExports {
   onshore_run(span: number): void;
 }
 
+/** swater_buffer 槽位：季降水回收（swater.rs，含 waterYear 复刻），soil 分母由 JS 传入，逐位一致。 */
+export const SWaterBuffer = {
+  Ps0: 0, Ps1: 1, Ps2: 2, Ps3: 3, // Float32Array（原地改写）
+  T0: 4, T1: 5, T2: 6, T3: 7, // Float32Array
+  Front0: 8, Front1: 9, Front2: 10, Front3: 11, // Float32Array
+  Weight0: 12, Weight1: 13, Weight2: 14, Weight3: 15, // Float32Array
+  Land: 16, Height: 17, // Float32Array
+} as const;
+
+export interface SWaterExports {
+  memory: WebAssembly.Memory;
+  swater_prepare(n: number): number;
+  swater_buffer(slot: number): number;
+  swater_run(soilDenom: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -519,4 +535,5 @@ export interface KernelProvider {
   ocean: OceanExports;
   tfetch: TFetchExports;
   onshore: OnshoreExports;
+  swater: SWaterExports;
 }

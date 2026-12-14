@@ -445,7 +445,7 @@ impl Gradient {
                 let x0 = (xf.rem_euclid(cw as i64)) as usize;
                 let x1 = (x0 + 1) % cw;
                 let (mut sw, mut r0, mut g0, mut b0, mut a0) = (0.0f64, 0.0f64, 0.0f64, 0.0f64, 0.0f64);
-                let mut acc = |k: usize, weight: f64, sw: &mut f64, r0: &mut f64, g0: &mut f64, b0: &mut f64, a0: &mut f64, cr: &[f32], cg: &[f32], cb: &[f32], ca: &[f32]| {
+                let acc = |k: usize, weight: f64, sw: &mut f64, r0: &mut f64, g0: &mut f64, b0: &mut f64, a0: &mut f64, cr: &[f32], cg: &[f32], cb: &[f32], ca: &[f32]| {
                     if self.cn[k] == 0.0 || weight == 0.0 {
                         return;
                     }

@@ -2,6 +2,7 @@ use std::cell::RefCell;
 
 mod coast;
 mod grid;
+mod path;
 mod priority_flood;
 
 #[derive(Default)]

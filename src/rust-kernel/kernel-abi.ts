@@ -102,6 +102,25 @@ export interface GradientExports {
   gradient_run(w: number, h: number, block: number, coarseW: number, coarseH: number, own: number): void;
 }
 
+/** path_buffer 槽位：网格寻路（path.rs），与 town-worker 的 astar/dijkstra 一致。 */
+export const PathBuffer = {
+  Cost: 0, // Float32Array
+  G: 1, // Float32Array（输出：距离场）
+  From: 2, // Int32Array
+  Closed: 3, // Uint8Array
+  Path: 4, // Int32Array（输出：起点到终点的路径）
+  Sources: 5, // Int32Array（dijkstra 起点列表）
+} as const;
+
+export interface PathExports {
+  memory: WebAssembly.Memory;
+  path_prepare(n: number, sourceCount: number): number;
+  path_buffer(slot: number): number;
+  /** 返回路径长度，0 = 无路（与 JS 的 null 同义）。 */
+  path_astar(n: number, start: number, goal: number, hScale: number, maxExpand: number): number;
+  path_dijkstra(n: number, sourceCount: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -146,4 +165,5 @@ export interface KernelProvider {
   grid: GridExports;
   accum: AccumExports;
   gradient: GradientExports;
+  path: PathExports;
 }

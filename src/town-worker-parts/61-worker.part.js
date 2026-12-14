@@ -100,9 +100,10 @@
     post({ type: "details", job, details: batch, pending: queue.length }, tr);
     if (queue.length) timer = setTimeout(pump, 0);
   }
-  self.onmessage = (ev) => {
+  self.onmessage = async (ev) => {
     const m = ev.data;
     try {
+      await ensureTownPathKernel();
       if (m.type === "skeleton") {
         job = m.job;
         queue = [];

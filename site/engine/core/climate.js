@@ -693,6 +693,136 @@
             return true;
         } catch (e) { return false; }
     }
+    // 逐季温度场（simulate 季节循环内拆出）：逐行常量含 tanh/exp 由 JS 预算（Rust 路径）或行内现算（JS 路径）；
+    // normalAdjustment 经 normAt 回调复用 simulate 闭包（Rust 路径不走回调，改预算 upwindRidge）。
+    function temperatureSeasonJs(T, seaBreeze, T0ann, first, normAt, isLand, lakeCover, continW, continS, coastalAnomaly, anomaly, fetchEastSea, fetchWestSea, coastLand, coastReach, annualAir, Qs, Qprev, Qann, lat, declSeason, seasonResponse, hE, tempBias, fluxTerm, cW, cH) {
+        for (let y = 0; y < cH; y++) {
+            const al = Math.abs(lat[y]), ta = annualAir[y];
+            const seasonPhase = declSeason * Math.tanh(lat[y] / 9) / EARTH_TILT;
+            const oceanWinter = 5.5 * Math.exp(-Math.pow((al - 51) / 12, 2)) * (1 - 0.65 * seasonPhase);
+            const moistLowland = 2.8 * Math.exp(-Math.pow((al - 32) / 10, 2));
+            const inversion = 5.5 * Math.exp(-Math.pow((al - hE + 13) / 11, 2));
+            const seasonal = seasonResponse * (1 + 0.4 * smoothstep(42, 64, al) * (1 - smoothstep(72, 88, al))) * (0.6 + 0.4 * smoothstep(10, 30, al));
+            const summerIce = 1 - 0.5 * smoothstep(66, 82, al);
+            const tropicalLand = 1.5 * smoothstep(2, 12, al) * (1 - smoothstep(18, 35, al));
+            const continentalCooling = 4 * smoothstep(25, 45, al) * (1 - smoothstep(55, 70, al)) + 2 * smoothstep(62, 80, al);
+            const iceAlbedo = 2.5 * smoothstep(-9, -15, ta);
+            const qL = 0.62 * Qs[y] + 0.38 * Qprev[y], qO = 0.35 * Qs[y] + 0.65 * Qprev[y];
+            const dq = qL - Qann[y], oceanSwing = 0.036 * seasonResponse * (qO - Qann[y]);
+            const landResponse = seasonal * (dq > 0 ? summerIce : 1) * 0.18 * dq;
+            for (let x = 0; x < cW; x++) {
+                const i = y * cW + x;
+                // 离岸格按附近海岸带的热容量估计陆海温差；陆格使用当地实际大陆度。
+                const continentality = isLand[i] ? (dq < 0 ? continW[i] : continS[i]) : 0.15;
+                const landSwing = (1 - lakeCover[i]) * (0.36 + 0.6 * continentality) * landResponse + lakeCover[i] * oceanSwing;
+                const contrast = landSwing - oceanSwing;
+                const breeze = coastReach[i] * Math.max(-7, Math.min(7, contrast * 0.75));
+                seaBreeze[i] = breeze;
+                let t;
+                if (isLand[i]) {
+                  const onshoreMix = Math.max(0, breeze) * 0.055;
+                  t = ta + landSwing - onshoreMix * contrast + coastalAnomaly[i] + tropicalLand - continentalCooling * continW[i] - iceAlbedo;
+                } else {
+                  const offshoreMix = Math.max(0, -breeze) * 0.016;
+                  t = ta + oceanSwing + offshoreMix * contrast + anomaly[i];
+                  if (t < -1.8) t = -1.8 + 0.55 * (t + 1.8);
+                }
+                const shore = coastLand[i];
+                if (shore >= 0) {
+                  const east = fetchEastSea[shore], west = fetchWestSea[shore];
+                  const coolSea = Math.min(1, Math.max(0, 0.28 - coastalAnomaly[i] / 2));
+                  t += west * oceanWinter - moistLowland * east - west * coolSea * inversion;
+                }
+                const referenceT = t - tempBias - fluxTerm;
+                const norm = normAt(y, i, Math.max(-2, Math.min(2, (referenceT - 12) / 20)));
+                t += 0.85 * Math.max(-9, Math.min(9, norm));
+                T[i] = t;
+                if (first)
+                    T0ann[i] = 0;
+                T0ann[i] += t / 4;
+            }
+        }
+    }
+    let tempKernel = null;
+    function bindTemperature(instance) {
+        tempKernel = instance.exports;
+    }
+    function bindTemperatureFallback() {
+        tempKernel = null;
+    }
+    function temperatureSeason(T, seaBreeze, T0ann, first, season, tilt, isLand, lakeCover, continW, continS, coastalAnomaly, anomaly, coastLand, coastReach, distOcean, distLand, eC, regionalLand, fetchEastSea, fetchWestSea, fetchEquatorSea, fetchEastLee, fetchWestLee, normalBands, annualAir, Qs, Qprev, Qann, lat, declSeason, seasonResponse, hE, cellKm, tempBias, fluxTerm, cW, cH) {
+        if (!tempKernel)
+            return false;
+        try {
+            const { memory, temp_prepare, temp_buffer, temp_run } = tempKernel;
+            const n = cW * cH;
+            if (!temp_prepare(cW, cH))
+                return false;
+            const ROWP = 12, rc = new Float64Array(cH * ROWP), tiltRatio = Math.min(1.55, tilt / EARTH_TILT);
+            for (let y = 0; y < cH; y++) {
+                const al = Math.abs(lat[y]), ta = annualAir[y];
+                const hemisphere = Math.tanh(lat[y] / 9);
+                const seasonPhase = declSeason * hemisphere / EARTH_TILT;
+                const oceanWinter = 5.5 * Math.exp(-Math.pow((al - 51) / 12, 2)) * (1 - 0.65 * seasonPhase);
+                const moistLowland = 2.8 * Math.exp(-Math.pow((al - 32) / 10, 2));
+                const inversion = 5.5 * Math.exp(-Math.pow((al - hE + 13) / 11, 2));
+                const seasonal = seasonResponse * (1 + 0.4 * smoothstep(42, 64, al) * (1 - smoothstep(72, 88, al))) * (0.6 + 0.4 * smoothstep(10, 30, al));
+                const summerIce = 1 - 0.5 * smoothstep(66, 82, al);
+                const tropicalLand = 1.5 * smoothstep(2, 12, al) * (1 - smoothstep(18, 35, al));
+                const continentalCooling = 4 * smoothstep(25, 45, al) * (1 - smoothstep(55, 70, al)) + 2 * smoothstep(62, 80, al);
+                const iceAlbedo = 2.5 * smoothstep(-9, -15, ta);
+                const qL = 0.62 * Qs[y] + 0.38 * Qprev[y], qO = 0.35 * Qs[y] + 0.65 * Qprev[y];
+                const dq = qL - Qann[y], oceanSwing = 0.036 * seasonResponse * (qO - Qann[y]);
+                const landResponse = seasonal * (dq > 0 ? summerIce : 1) * 0.18 * dq;
+                const warm = (season === 1 ? 1 : season === 3 ? -1 : 0) * hemisphere * tiltRatio;
+                const spring = (season === 0 ? 1 : season === 2 ? -1 : 0) * hemisphere * tiltRatio;
+                const o = y * ROWP;
+                rc[o] = ta; rc[o + 1] = oceanWinter; rc[o + 2] = moistLowland; rc[o + 3] = inversion;
+                rc[o + 4] = landResponse; rc[o + 5] = oceanSwing; rc[o + 6] = tropicalLand;
+                rc[o + 7] = continentalCooling; rc[o + 8] = iceAlbedo; rc[o + 9] = warm; rc[o + 10] = spring;
+                rc[o + 11] = dq < 0 ? 1 : 0;
+            }
+            const bands = new Float64Array(cH * 4), ridge = new Float64Array(n);
+            for (let y = 0; y < cH; y++)
+                for (let k = 0; k < 4; k++)
+                    bands[y * 4 + k] = normalBands[y][k];
+            for (let i = 0; i < n; i++) {
+                const j = coastLand[i];
+                if (j >= 0) {
+                    const b = normalBands[(i / cW) | 0];
+                    ridge[i] = Math.log1p((b[2] * fetchWestLee[j] + b[0] * fetchEastLee[j]) / 650);
+                }
+            }
+            const buf = () => memory.buffer;
+            new Float32Array(buf(), temp_buffer(2), n).set(T0ann);
+            new Uint8Array(buf(), temp_buffer(3), n).set(isLand);
+            new Float32Array(buf(), temp_buffer(4), n).set(lakeCover);
+            new Float32Array(buf(), temp_buffer(5), n).set(continW);
+            new Float32Array(buf(), temp_buffer(6), n).set(continS);
+            new Float32Array(buf(), temp_buffer(7), n).set(coastalAnomaly);
+            new Float32Array(buf(), temp_buffer(8), n).set(anomaly);
+            new Int32Array(buf(), temp_buffer(9), n).set(coastLand);
+            new Float32Array(buf(), temp_buffer(10), n).set(coastReach);
+            new Float32Array(buf(), temp_buffer(11), n).set(distOcean);
+            new Float32Array(buf(), temp_buffer(12), n).set(distLand);
+            new Float32Array(buf(), temp_buffer(13), n).set(eC);
+            new Float32Array(buf(), temp_buffer(14), n).set(regionalLand);
+            new Float32Array(buf(), temp_buffer(15), n).set(fetchEastSea);
+            new Float32Array(buf(), temp_buffer(16), n).set(fetchWestSea);
+            new Float32Array(buf(), temp_buffer(17), n).set(fetchEquatorSea);
+            new Float32Array(buf(), temp_buffer(18), n).set(fetchEastLee);
+            new Float32Array(buf(), temp_buffer(19), n).set(fetchWestLee);
+            new Float64Array(buf(), temp_buffer(20), cH * ROWP).set(rc);
+            new Float64Array(buf(), temp_buffer(21), cH * 4).set(bands);
+            new Float64Array(buf(), temp_buffer(22), n).set(ridge);
+            new Float64Array(buf(), temp_buffer(23), 32).set(TEMP_NORMAL);
+            temp_run(first ? 1 : 0, cellKm, tempBias, fluxTerm);
+            T.set(new Float32Array(buf(), temp_buffer(0), n));
+            seaBreeze.set(new Float32Array(buf(), temp_buffer(1), n));
+            T0ann.set(new Float32Array(buf(), temp_buffer(2), n));
+            return true;
+        } catch (e) { return false; }
+    }
     function simulate(P, cfg, progress) {
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
@@ -922,52 +1052,8 @@
             progress('四季气候 · ' + SEASONS[s], 0.55 + s * 0.05);
             const phase = s * seasonalNoise;
             const T = new Float32Array(N), seaBreeze = new Float32Array(N);
-            for (let y = 0; y < cH; y++) {
-                const al = Math.abs(C.lat[y]), ta = annualAir[y];
-                const seasonPhase = decl[s] * Math.tanh(C.lat[y] / 9) / EARTH_TILT;
-                const oceanWinter = 5.5 * Math.exp(-Math.pow((al - 51) / 12, 2)) * (1 - 0.65 * seasonPhase);
-                const moistLowland = 2.8 * Math.exp(-Math.pow((al - 32) / 10, 2));
-                const inversion = 5.5 * Math.exp(-Math.pow((al - hE + 13) / 11, 2));
-                const seasonal = seasonResponse * (1 + 0.4 * smoothstep(42, 64, al) * (1 - smoothstep(72, 88, al))) * (0.6 + 0.4 * smoothstep(10, 30, al));
-                const summerIce = 1 - 0.5 * smoothstep(66, 82, al);
-                const tropicalLand = 1.5 * smoothstep(2, 12, al) * (1 - smoothstep(18, 35, al));
-                const continentalCooling = 4 * smoothstep(25, 45, al) * (1 - smoothstep(55, 70, al)) + 2 * smoothstep(62, 80, al);
-                const iceAlbedo = 2.5 * smoothstep(-9, -15, ta);
-                const qL = 0.62 * Q[s][y] + 0.38 * Q[prev[s]][y], qO = 0.35 * Q[s][y] + 0.65 * Q[prev[s]][y];
-                const dq = qL - Qann[y], oceanSwing = 0.036 * seasonResponse * (qO - Qann[y]);
-                const landResponse = seasonal * (dq > 0 ? summerIce : 1) * 0.18 * dq;
-                for (let x = 0; x < cW; x++) {
-                    const i = y * cW + x;
-                    // 离岸格按附近海岸带的热容量估计陆海温差；陆格使用当地实际大陆度。
-                    const continentality = isLand[i] ? (dq < 0 ? continW[i] : continS[i]) : 0.15;
-                    const landSwing = (1 - lakeCover[i]) * (0.36 + 0.6 * continentality) * landResponse + lakeCover[i] * oceanSwing;
-                    const contrast = landSwing - oceanSwing;
-                    const breeze = coastReach[i] * Math.max(-7, Math.min(7, contrast * 0.75));
-                    seaBreeze[i] = breeze;
-                    let t;
-                    if (isLand[i]) {
-                      const onshoreMix = Math.max(0, breeze) * 0.055;
-                      t = ta + landSwing - onshoreMix * contrast + coastalAnomaly[i] + tropicalLand - continentalCooling * continW[i] - iceAlbedo;
-                    } else {
-                      const offshoreMix = Math.max(0, -breeze) * 0.016;
-                      t = ta + oceanSwing + offshoreMix * contrast + anomaly[i];
-                      if (t < -1.8) t = -1.8 + 0.55 * (t + 1.8);
-                    }
-                    const shore = coastLand[i];
-                    if (shore >= 0) {
-                      const east = fetch.east.sea[shore], west = fetch.west.sea[shore];
-                      const coolSea = Math.min(1, Math.max(0, 0.28 - coastalAnomaly[i] / 2));
-                      t += west * oceanWinter - moistLowland * east - west * coolSea * inversion;
-                    }
-                    const referenceT = t - cfg.tempBias - 80 * (S0 / EARTH_FLUX - 1);
-                    const norm = normalAdjustment(y, i, s, Math.max(-2, Math.min(2, (referenceT - 12) / 20)), TEMP_NORMAL);
-                    t += 0.85 * Math.max(-9, Math.min(9, norm));
-                    T[i] = t;
-                    if (s === 0)
-                        T0ann[i] = 0;
-                    T0ann[i] += t / 4;
-                }
-            }
+            if (!temperatureSeason(T, seaBreeze, T0ann, s === 0, s, tilt, isLand, lakeCover, continW, continS, coastalAnomaly, anomaly, coastLand, coastReach, distOcean, distLand, eC, regionalLand, fetch.east.sea, fetch.west.sea, fetch.equator.sea, fetch.east.lee, fetch.west.lee, normalBands, annualAir, Q[s], Q[prev[s]], Qann, C.lat, decl[s], seasonResponse, hE, cellKm, cfg.tempBias, 80 * (S0 / EARTH_FLUX - 1), cW, cH))
+                temperatureSeasonJs(T, seaBreeze, T0ann, s === 0, (y, i, base) => normalAdjustment(y, i, s, base, TEMP_NORMAL), isLand, lakeCover, continW, continS, coastalAnomaly, anomaly, fetch.east.sea, fetch.west.sea, coastLand, coastReach, annualAir, Q[s], Q[prev[s]], Qann, C.lat, decl[s], seasonResponse, hE, cfg.tempBias, 80 * (S0 / EARTH_FLUX - 1), cW, cH);
             T0.push(T);
             // 气压：纬向带 + 热力异常（陆地夏低冬高 → 季风）
             const itczX = itczOf(T, s);
@@ -1435,5 +1521,5 @@
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL };
 })(typeof self !== 'undefined' ? self : this);

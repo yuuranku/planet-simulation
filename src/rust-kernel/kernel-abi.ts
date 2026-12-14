@@ -250,6 +250,25 @@ export interface CadvExports {
   cadv_run(meridionalKeep: number): void;
 }
 
+/** temp_buffer 槽位：逐季温度场（temp.rs），与 climate.js simulate 季节温度段一致。 */
+export const TempBuffer = {
+  T: 0, Breeze: 1, T0ann: 2, // Float32Array（T/Breeze 输出，T0ann 入/出）
+  IsLand: 3, LakeCover: 4, ContinW: 5, ContinS: 6, Coastal: 7, Anomaly: 8, // 输入（Uint8/Float32）
+  CoastLand: 9, CoastReach: 10, DistOcean: 11, DistLand: 12, EC: 13, RegionalLand: 14, // Int32/Float32 输入
+  FetchEastSea: 15, FetchWestSea: 16, FetchEquatorSea: 17, FetchEastLee: 18, FetchWestLee: 19, // Float32 输入
+  RowConst: 20, // Float64Array（12/行，JS 预算，含超越函数项）
+  Bands: 21, // Float64Array（4/行 normalBands 拍平）
+  UpwindRidge: 22, // Float64Array（逐格，JS 预算 log1p 项）
+  Weights: 23, // Float64Array（32，TEMP_NORMAL）
+} as const;
+
+export interface TempExports {
+  memory: WebAssembly.Memory;
+  temp_prepare(w: number, h: number): number;
+  temp_buffer(slot: number): number;
+  temp_run(first: number, cellKm: number, tempBias: number, fluxTerm: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -303,4 +322,5 @@ export interface KernelProvider {
   prox: ProxExports;
   adv: AdvExports;
   cadv: CadvExports;
+  temp: TempExports;
 }

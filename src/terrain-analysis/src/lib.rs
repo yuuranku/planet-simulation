@@ -11,6 +11,7 @@ mod path;
 mod priority_flood;
 mod prox;
 mod sd;
+mod temp;
 
 #[derive(Default)]
 struct TerrainAnalysis {

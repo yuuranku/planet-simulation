@@ -1,33 +1,82 @@
   // 星球推演 · 城市生成器源码/src/original-palace.ts
-  function originalPalacePlan({ b, p }, _poly, F, variant = 0) {
+interface OriginalPalaceFrame {
+    W: number;
+    D: number;
+    ox: number;
+    oy: number;
+    rx: number;
+    ry: number;
+    R(a: number, b: number, c: number, d: number): number[];
+    P(a: number, z: number): [number, number];
+}
+interface OriginalPalaceBlock {
+    id: string | number;
+    imperial?: boolean;
+    lakesideEntry?: boolean;
+    role?: string;
+    estateUse?: string;
+    estateMember?: boolean;
+    estateExit?: number[];
+    estateEntry?: number[];
+    entry?: number[];
+}
+interface OriginalPalaceParams {
+    seed: string | number;
+    axes: { culture: string };
+}
+interface OriginalPalaceInput {
+    b: OriginalPalaceBlock;
+    p: OriginalPalaceParams;
+}
+type OriginalPalaceBounds = [number, number, number, number];
+interface OriginalPalaceRoof {
+    poly: number[];
+    kind: number;
+    tone: number;
+    height: number;
+    axis: number;
+    use: string;
+}
+interface OriginalPalaceYard {
+    kind: number;
+    estateLink?: boolean;
+    surface?: string;
+    poly: number[];
+}
+interface OriginalPalacePlan {
+    roofs: OriginalPalaceRoof[];
+    yards: OriginalPalaceYard[];
+    walls: number[][];
+}
+  function originalPalacePlan({ b, p }: OriginalPalaceInput, _poly: any, F: OriginalPalaceFrame, variant: number = 0): OriginalPalacePlan {
     const { W: W2, D } = F, culture = p.axes.culture, east = culture === "east", mid = culture === "mideast";
     const imperial = !!b.imperial, seed = hash32(p.seed, "court", b.id, variant);
-    const plan2 = { roofs: [], yards: [], walls: [] };
+    const plan2: OriginalPalacePlan = { roofs: [], yards: [], walls: [] };
     const principal = mid ? ROOF.dome : ROOF.hip, ordinary = mid ? ROOF.flat : ROOF.gable;
     const form = variant % 5;
     const ceremonial = east ? imperial ? 8 : 9 : mid ? 14 : 10;
-    const local = (i) => hash32(seed, i) % 5;
+    const local = (i: number) => hash32(seed, i) % 5;
     const stone3 = 5, earth3 = 7, planting = 6, water3 = 4;
-    const whole = [0, 0, 1, 1];
-    function paving(a, b2, width, link = false) {
+    const whole: OriginalPalaceBounds = [0, 0, 1, 1];
+    function paving(a: number[], b2: number[], width: number, link: boolean = false): void {
       const dx = b2[0] - a[0], dy = b2[1] - a[1], len = Math.hypot(dx, dy);
       if (len < 0.1) return;
       const x = -dy / len * width * 0.5, y = dx / len * width * 0.5;
       plan2.yards.push({ kind: stone3, estateLink: link, surface: "walk", poly: [a[0] + x, a[1] + y, b2[0] + x, b2[1] + y, b2[0] - x, b2[1] - y, a[0] - x, a[1] - y] });
     }
     const lane = Math.min(6, Math.max(2.1, Math.min(W2, D) * 0.045));
-    function plot([x0, y0, x1, y1]) {
+    function plot([x0, y0, x1, y1]: OriginalPalaceBounds) {
       const w = (x1 - x0) * W2, d = (y1 - y0) * D;
-      const span = (a, z, u, v) => F.R(x0 + a * (x1 - x0), x0 + u * (x1 - x0), y0 + z * (y1 - y0), y0 + v * (y1 - y0));
-      const pos = (a, z) => F.P(x0 + a * (x1 - x0), y0 + z * (y1 - y0));
-      const yard = (a, z, u, v, kind, surface) => plan2.yards.push({ poly: span(a, z, u, v), kind, surface });
-      const way = (a, z, u, v, width = lane) => paving(pos(a, z), pos(u, v), width);
-      function roof2(a, z, width, depth, kind, tone, height, use) {
+      const span = (a: number, z: number, u: number, v: number) => F.R(x0 + a * (x1 - x0), x0 + u * (x1 - x0), y0 + z * (y1 - y0), y0 + v * (y1 - y0));
+      const pos = (a: number, z: number) => F.P(x0 + a * (x1 - x0), y0 + z * (y1 - y0));
+      const yard = (a: number, z: number, u: number, v: number, kind: number, surface?: string) => plan2.yards.push({ poly: span(a, z, u, v), kind, surface });
+      const way = (a: number, z: number, u: number, v: number, width: number = lane) => paving(pos(a, z), pos(u, v), width);
+      function roof2(a: number, z: number, width: number, depth: number, kind: number, tone: number, height: number, use: string): void {
         if (width < 2.7 || depth < 2.7) return;
         const dx = width / (2 * w), dy = depth / (2 * d);
         plan2.roofs.push({ poly: span(a - dx, z - dy, a + dx, z + dy), kind, tone, height, axis: width >= depth ? 0 : 1, use });
       }
-      function range(a, z, u, v, use, i, kind = ordinary, height = 2) {
+      function range(a: number, z: number, u: number, v: number, use: string, i: number, kind: number = ordinary, height: number = 2): void {
         const across = (u - a) * w, deep = (v - z) * d, alongX = across >= deep;
         const length = Math.max(across, deep), thick = Math.min(across, deep, 12);
         if (thick < 3.4 || length < 6) return;
@@ -48,7 +97,7 @@
       }
       return { w, d, pos, yard, way, roof: roof2, range };
     }
-    function entryLink(point, back = false) {
+    function entryLink(point: number[] | undefined, back: boolean = false): void {
       if (!point) return;
       const a = Math.max(0, Math.min(1, ((point[0] - F.ox) * F.rx + (point[1] - F.oy) * F.ry) / W2));
       const z = back ? 0 : 1;
@@ -56,7 +105,7 @@
       paving(point, turn, lane, true);
       paving(turn, F.P(0.5, z), lane, true);
     }
-    function garden4(bounds) {
+    function garden4(bounds: OriginalPalaceBounds): void {
       const g = plot(bounds), nw = Math.max(0.055, Math.min(0.14, 3 / g.w)), nd = Math.max(0.06, Math.min(0.15, 3 / g.d));
       const cross = [0.48, 0.55, 0.44, 0.37, 0.57][form];
       g.yard(0.075, 0.09, 0.925, 0.91, stone3);
@@ -79,7 +128,7 @@
       }
       g.way(0.5, 1, 0.5, 0.88);
     }
-    function annex(bounds, use, i, ordinal) {
+    function annex(bounds: OriginalPalaceBounds, use: string, i: number, ordinal: number): void {
       const q = plot(bounds), { w, d } = q;
       const mark = local(i), side = i & 1 ? 1 : -1;
       const reception = use === "office" || use === "residence", service = use === "service";
@@ -139,7 +188,7 @@
         }
       }
     }
-    function flankCourt(bounds, forApproach) {
+    function flankCourt(bounds: OriginalPalaceBounds, forApproach: boolean): OriginalPalaceBounds {
       const q = plot(bounds), [x0, y0, x1, y1] = bounds;
       const core = forApproach ? imperial ? 126 : 94 : imperial ? 157 : 119;
       if (q.w < core + 71 || q.d < 50) return bounds;
@@ -159,12 +208,12 @@
       }
       return [left, y0, right, y1];
     }
-    function commonYard(bounds, use) {
+    function commonYard(bounds: OriginalPalaceBounds, use: string): void {
       const q = plot(bounds), { w, d } = q, guard = use === "guard";
       const division = guard ? [0.29, 0.24, 0.34, 0.28, 0.31][form] : [0.39, 0.33, 0.38, 0.3, 0.35][form];
       const apron = guard ? 0.83 : 0.88, hw = Math.min(guard ? 33 : 27, w * 0.38), hd = Math.min(guard ? 14 : 11, d * 0.16);
       const gap = Math.min(0.12, Math.max(3.6, lane * 0.7) / w);
-      const wall = (a, z, u, v) => plan2.walls.push([...q.pos(a, z), ...q.pos(u, v)]);
+      const wall = (a: number, z: number, u: number, v: number) => plan2.walls.push([...q.pos(a, z), ...q.pos(u, v)]);
       wall(0.035, 0.96, 0.5 - gap, 0.96);
       wall(0.5 + gap, 0.96, 0.965, 0.96);
       wall(0.035, 0.96, 0.035, 0.055);
@@ -202,7 +251,7 @@
         q.roof(gx, 0.92, gateW, Math.min(8, d * 0.08), east ? ROOF.hip : ordinary, local(guard ? 2 : 1), 3, "gatehouse");
       }
     }
-    function apartments(bounds) {
+    function apartments(bounds: OriginalPalaceBounds): void {
       const q = plot(bounds), { w, d } = q, axis = [0.47, 0.45, 0.54, 0.5, 0.55][form];
       const cross = [0.49, 0.41, 0.46, 0.54, 0.43][form], hallY = 0.26, rear = 0.065;
       const hw = Math.min(43, w * 0.42), hd = Math.min(16, d * 0.19);
@@ -235,7 +284,7 @@
         for (const [a, u] of [[0.06, 0.5 - gap], [0.5 + gap, 0.83]]) plan2.walls.push([...q.pos(a, z), ...q.pos(u, z)]);
       }
     }
-    function functionalWing(bounds, use) {
+    function functionalWing(bounds: OriginalPalaceBounds, use: string): void {
       if (use === "garden") {
         garden4(bounds);
         return;
@@ -281,7 +330,7 @@
       const walk = Math.min(lane / 2, dx * W2 * 0.065, dy * D * 0.033), trunk = x0 + walk / W2;
       for (let j = 0; j < ny; j++) {
         const edge = y0 + (j + 1) * dy - walk / D;
-        const cut = (k) => x0 + (k === 0 || k === nx ? k : k + ((j + k + form) % 3 - 1) * 0.21) * dx;
+        const cut = (k: number) => x0 + (k === 0 || k === nx ? k : k + ((j + k + form) % 3 - 1) * 0.21) * dx;
         const lastDoor = (cut(nx - 1) + x1) * 0.5;
         if (nx > 1 || ny > 1) paving(F.P(trunk, edge), F.P(lastDoor, edge), walk * 2);
         for (let i = 0; i < nx; i++) {
@@ -299,7 +348,7 @@
         paving(F.P(0.5, rear), F.P(0.5, y0), walk * 2);
       }
     }
-    function audience(bounds) {
+    function audience(bounds: OriginalPalaceBounds): void {
       bounds = flankCourt(bounds, false);
       const q = plot(bounds), { w, d } = q;
       if (w < 25 || d < 25) {

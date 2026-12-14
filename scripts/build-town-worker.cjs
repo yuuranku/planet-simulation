@@ -44,6 +44,7 @@ const convertedParts = [
   ["44-wharf-layout.part.js", "wharf-layout.js"],
   ["51-climate-settlement.part.js", "climate-settlement.js"],
   ["54-fort-wards.part.js", "fort-wards.js"],
+  ["55-original-palace.part.js", "original-palace.js"],
   ["57-bank-housing.part.js", "bank-housing.js"],
   ["59-harbor-access.part.js", "harbor-access.js"],
 ];

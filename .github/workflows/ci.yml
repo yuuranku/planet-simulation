@@ -96,6 +96,7 @@ jobs:
             site/engine/town/fort-wards.js \
             site/engine/town/bank-housing.js \
             site/engine/town/harbor-access.js \
+            site/engine/town/original-palace.js \
             site/engine/core/history/date.js \
             site/engine/core/life-text.js \
             site/engine/town/town-worker.js \

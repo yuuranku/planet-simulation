@@ -73,7 +73,7 @@ src/
 第二梯队（收益大，须先做前置重构）：
 
 - 海岸距离场全套：已完成（coastSD、buildCoastDT 分块 EDT、coastProx/shoreGrade 均入 Rust 且逐位等价，见 STATE；仅 coastT 的 tanh 表留 JS）。
-- Climate 主循环：前提是 `simulate` 先拆成编排加纯内核。
+- Climate 主循环：拆分方式定为段抽取（编排留 simulate、纯段成命名函数并入 Rust，JS 原体作兜底）。第一段水汽上游+迭代已完成且逐位等价；其余段待逐段抽取（温度场含闭包 normalAdjustment，先处理其依赖）。
 - `Planet.erode` 雨滴侵蚀：已完成。黄金测试证明逐位等价（96×48×2 万滴全格一致，含 locked 与随机状态同步），故按逐位标准验收，无容差放宽。
 - town 的 `blockDetail`、`audit`：前提是先固定输出契约（parts/partBld/partRoof 等数组组）。
 

@@ -216,6 +216,27 @@ export interface ProxExports {
   prox_run(grade: number): void;
 }
 
+/** adv_buffer 槽位：水汽输送（adv.rs），与 climate.js simulate 的上游预计算+迭代一致。 */
+export const AdvBuffer = {
+  U: 0, V: 1, EC: 2, T: 3, RateB: 4, // Float32Array（输入）
+  Background: 5, // Float32Array（入/出，upstream 时按 lee 折减）
+  Evap: 6, // Float32Array（入/出，海面在 upstream 后 *= 0.22）
+  IsLand: 7, // Uint8Array（输入）
+  CosLat: 8, // Float64Array（输入，逐行）
+  A: 9, B: 10, C: 11, D: 12, // Int32Array（输出：上游四邻索引）
+  TX: 13, TY: 14, RR: 15, RC: 16, // Float64Array（输出：权重/释放率/留存率）
+  M: 17, Mn: 18, // Float32Array（迭代工作场）
+  Rain: 19, // Float32Array（输出：末步降水率）
+} as const;
+
+export interface AdvExports {
+  memory: WebAssembly.Memory;
+  adv_prepare(w: number, h: number): number;
+  adv_buffer(slot: number): number;
+  adv_upstream(tau: number, cellKm: number): void;
+  adv_iterate(iters: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -267,4 +288,5 @@ export interface KernelProvider {
   sd: SdExports;
   dt: DtExports;
   prox: ProxExports;
+  adv: AdvExports;
 }

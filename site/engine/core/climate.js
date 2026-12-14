@@ -507,6 +507,128 @@
         const radius = Math.max(1, Math.round(150 / km));
         return fields.map(field => blur(field, W, H, radius, 2));
     }
+    // 水汽输送两段（simulate 内拆出，编排留 simulate、纯段成函数）：上游采样场构建与搬运迭代。
+    // JS 原实现为兜底，Rust 路径同签名同语义（见 adv.rs）。
+    function advectUpstreamJs(adv, u, v, eC, T, rateB, background, evap, isLand, cosLat, cW, cH, tau, cellKm) {
+        const { a: A0, b: B0, c: C0, d: D0, tx: TX, ty: TY, r: RR, rc: RC } = adv;
+        for (let y = 0; y < cH; y++) {
+            const kx = tau / (cellKm * 1000 * Math.max(0.08, cosLat[y])), ky = tau / (cellKm * 1000);
+            for (let x = 0; x < cW; x++) {
+                const i = y * cW + x;
+                let sx = x - u[i] * kx, sy = y + v[i] * ky;
+                if (sy < 0)
+                    sy = 0;
+                else if (sy > cH - 1.001)
+                    sy = cH - 1.001;
+                const x0 = Math.floor(sx), tx = sx - x0, y0 = sy | 0, ty = sy - y0;
+                const xa = (x0 % cW + cW) % cW, xb = (xa + 1) % cW, r0 = y0 * cW, r1 = Math.min(cH - 1, y0 + 1) * cW;
+                const eu = (eC[r0 + xa] * (1 - tx) + eC[r0 + xb] * tx) * (1 - ty) + (eC[r1 + xa] * (1 - tx) + eC[r1 + xb] * tx) * ty;
+                const rise = isLand[i] ? Math.max(0, eC[i]) - Math.max(0, eu) : 0;
+                const lee = 1 / (1 + Math.max(0, -rise) / 550);
+                let r = rateB[i] * (0.30 + 0.70 * lee) + Math.max(0, rise) * 0.00052;
+                background[i] *= 0.5 + 0.5 * lee;
+                if (r > 0.65)
+                    r = 0.65;
+                A0[i] = r0 + xa;
+                B0[i] = r0 + xb;
+                C0[i] = r1 + xa;
+                D0[i] = r1 + xb;
+                TX[i] = tx;
+                TY[i] = ty;
+                // 风场和蒸散率在本季不变，预先合并每步的水汽释放、留存和海面补给。
+                if (isLand[i]) {
+                  // 云下再蒸发留在气团中，只有实际落地的部分离开水汽库。
+                  const reevaporated = (0.25 + 0.45 * smoothstep(0, 20, T[i])) / (1 + Math.max(0, rise) / 1400);
+                  RR[i] = r * (1 - reevaporated);
+                  RC[i] = 1 - RR[i];
+                } else {
+                  RR[i] = 0.55 * r;
+                  RC[i] = 0.78 * (1 - RR[i]);
+                  evap[i] *= 0.22;
+                }
+            }
+        }
+    }
+    function advectIterateJs(adv, M, Mn, evap, rain, IT, cW, cH) {
+        const N = cW * cH;
+        const { a: A0, b: B0, c: C0, d: D0, tx: TX, ty: TY, r: RR, rc: RC } = adv;
+        for (let it = 0; it < IT; it++) {
+            const last = it + 1 === IT;
+            for (let i = 0; i < N; i++) {
+                const tx = TX[i], ty = TY[i];
+                const mu = (M[A0[i]] * (1 - tx) + M[B0[i]] * tx) * (1 - ty) + (M[C0[i]] * (1 - tx) + M[D0[i]] * tx) * ty;
+                if (last) rain[i] = mu * RR[i];
+                else Mn[i] = mu * RC[i] + evap[i];
+            }
+            if (last) break;
+            // 涡动扩散；极区使用单侧邻格，经度按球面环绕。
+            for (let y = 0; y < cH; y++) {
+              const row = y * cW, north = Math.max(0, y - 1) * cW, south = Math.min(cH - 1, y + 1) * cW;
+              for (let x = 0; x < cW; x++) {
+                const i = row + x, left = x ? i - 1 : row + cW - 1, right = x + 1 < cW ? i + 1 : row;
+                M[i] = 0.8 * Mn[i] + 0.05 * (Mn[left] + Mn[right] + Mn[north + x] + Mn[south + x]);
+              }
+            }
+        }
+    }
+    let advKernel = null, advRustReady = false;
+    function bindAdvect(instance) {
+        advKernel = instance.exports;
+    }
+    function bindAdvectFallback() {
+        advKernel = null;
+        advRustReady = false;
+    }
+    function advectUpstream(adv, u, v, eC, T, rateB, background, evap, isLand, cosLat, cW, cH, tau, cellKm) {
+        advRustReady = false;
+        if (!advKernel)
+            return false;
+        const bg0 = background.slice(), ev0 = evap.slice();
+        try {
+            const { memory, adv_prepare, adv_buffer, adv_upstream } = advKernel;
+            const n = cW * cH;
+            if (!adv_prepare(cW, cH))
+                return false;
+            new Float32Array(memory.buffer, adv_buffer(0), n).set(u);
+            new Float32Array(memory.buffer, adv_buffer(1), n).set(v);
+            new Float32Array(memory.buffer, adv_buffer(2), n).set(eC);
+            new Float32Array(memory.buffer, adv_buffer(3), n).set(T);
+            new Float32Array(memory.buffer, adv_buffer(4), n).set(rateB);
+            new Float32Array(memory.buffer, adv_buffer(5), n).set(background);
+            new Float32Array(memory.buffer, adv_buffer(6), n).set(evap);
+            new Uint8Array(memory.buffer, adv_buffer(7), n).set(isLand);
+            new Float64Array(memory.buffer, adv_buffer(8), cH).set(cosLat);
+            adv_upstream(tau, cellKm);
+            adv.a.set(new Int32Array(memory.buffer, adv_buffer(9), n));
+            adv.b.set(new Int32Array(memory.buffer, adv_buffer(10), n));
+            adv.c.set(new Int32Array(memory.buffer, adv_buffer(11), n));
+            adv.d.set(new Int32Array(memory.buffer, adv_buffer(12), n));
+            adv.tx.set(new Float64Array(memory.buffer, adv_buffer(13), n));
+            adv.ty.set(new Float64Array(memory.buffer, adv_buffer(14), n));
+            adv.r.set(new Float64Array(memory.buffer, adv_buffer(15), n));
+            adv.rc.set(new Float64Array(memory.buffer, adv_buffer(16), n));
+            background.set(new Float32Array(memory.buffer, adv_buffer(5), n));
+            evap.set(new Float32Array(memory.buffer, adv_buffer(6), n));
+            advRustReady = true;
+            return true;
+        } catch (e) {
+            background.set(bg0);
+            evap.set(ev0);
+            return false;
+        }
+    }
+    function advectIterate(M, rain, IT) {
+        if (!advKernel || !advRustReady)
+            return false;
+        try {
+            const { memory, adv_buffer, adv_iterate } = advKernel;
+            const n = M.length;
+            new Float32Array(memory.buffer, adv_buffer(17), n).set(M);
+            adv_iterate(IT);
+            rain.set(new Float32Array(memory.buffer, adv_buffer(19), n));
+            return true;
+        } catch (e) { return false; }
+    }
     function simulate(P, cfg, progress) {
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
@@ -925,65 +1047,12 @@
             // 风场在本季内不变：每格的上游采样点、插值权重、降水率与再循环系数只算一次，迭代中只搬运水汽（逐位等同于逐步重算）
             if (!adv)
                 adv = { a: new Int32Array(N), b: new Int32Array(N), c: new Int32Array(N), d: new Int32Array(N), tx: new Float64Array(N), ty: new Float64Array(N), r: new Float64Array(N), rc: new Float64Array(N) };
-            {
-                const { a: A0, b: B0, c: C0, d: D0, tx: TX, ty: TY, r: RR, rc: RC } = adv;
-                for (let y = 0; y < cH; y++) {
-                    const kx = tau / (cellKm * 1000 * Math.max(0.08, C.cosLat[y])), ky = tau / (cellKm * 1000);
-                    for (let x = 0; x < cW; x++) {
-                        const i = y * cW + x;
-                        let sx = x - u[i] * kx, sy = y + v[i] * ky;
-                        if (sy < 0)
-                            sy = 0;
-                        else if (sy > cH - 1.001)
-                            sy = cH - 1.001;
-                        const x0 = Math.floor(sx), tx = sx - x0, y0 = sy | 0, ty = sy - y0;
-                        const xa = (x0 % cW + cW) % cW, xb = (xa + 1) % cW, r0 = y0 * cW, r1 = Math.min(cH - 1, y0 + 1) * cW;
-                        const eu = (eC[r0 + xa] * (1 - tx) + eC[r0 + xb] * tx) * (1 - ty) + (eC[r1 + xa] * (1 - tx) + eC[r1 + xb] * tx) * ty;
-                        const rise = isLand[i] ? Math.max(0, eC[i]) - Math.max(0, eu) : 0;
-                        const lee = 1 / (1 + Math.max(0, -rise) / 550);
-                        let r = rateB[i] * (0.30 + 0.70 * lee) + Math.max(0, rise) * 0.00052;
-                        background[i] *= 0.5 + 0.5 * lee;
-                        if (r > 0.65)
-                            r = 0.65;
-                        A0[i] = r0 + xa;
-                        B0[i] = r0 + xb;
-                        C0[i] = r1 + xa;
-                        D0[i] = r1 + xb;
-                        TX[i] = tx;
-                        TY[i] = ty;
-                        // 风场和蒸散率在本季不变，预先合并每步的水汽释放、留存和海面补给。
-                        if (isLand[i]) {
-                          // 云下再蒸发留在气团中，只有实际落地的部分离开水汽库。
-                          const reevaporated = (0.25 + 0.45 * smoothstep(0, 20, T[i])) / (1 + Math.max(0, rise) / 1400);
-                          RR[i] = r * (1 - reevaporated);
-                          RC[i] = 1 - RR[i];
-                        } else {
-                          RR[i] = 0.55 * r;
-                          RC[i] = 0.78 * (1 - RR[i]);
-                          evap[i] *= 0.22;
-                        }
-                    }
-                }
-            }
-            const { a: A0, b: B0, c: C0, d: D0, tx: TX, ty: TY, r: RR, rc: RC } = adv;
-            for (let it = 0; it < IT; it++) {
-                const last = it + 1 === IT;
-                for (let i = 0; i < N; i++) {
-                    const tx = TX[i], ty = TY[i];
-                    const mu = (M[A0[i]] * (1 - tx) + M[B0[i]] * tx) * (1 - ty) + (M[C0[i]] * (1 - tx) + M[D0[i]] * tx) * ty;
-                    if (last) rain[i] = mu * RR[i];
-                    else Mn[i] = mu * RC[i] + evap[i];
-                }
-                if (last) break;
-                // 涡动扩散；极区使用单侧邻格，经度按球面环绕。
-                for (let y = 0; y < cH; y++) {
-                  const row = y * cW, north = Math.max(0, y - 1) * cW, south = Math.min(cH - 1, y + 1) * cW;
-                  for (let x = 0; x < cW; x++) {
-                    const i = row + x, left = x ? i - 1 : row + cW - 1, right = x + 1 < cW ? i + 1 : row;
-                    M[i] = 0.8 * Mn[i] + 0.05 * (Mn[left] + Mn[right] + Mn[north + x] + Mn[south + x]);
-                  }
-                }
-            }
+            if (!advectUpstream(adv, u, v, eC, T, rateB, background, evap, isLand, C.cosLat, cW, cH, tau, cellKm))
+                advectUpstreamJs(adv, u, v, eC, T, rateB, background, evap, isLand, C.cosLat, cW, cH, tau, cellKm);
+
+            if (!advectIterate(M, rain, IT))
+                advectIterateJs(adv, M, Mn, evap, rain, IT, cW, cH);
+
             const pr = new Float32Array(N), passing = new Float32Array(N), weightsByCell = new Float32Array(N);
             for (let y = 0; y < cH; y++) {
               const lat = C.lat[y], al = Math.abs(lat), warm = (decl[s] / 23.44) * Math.tanh(lat / 9);
@@ -1326,5 +1395,5 @@
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs };
 })(typeof self !== 'undefined' ? self : this);

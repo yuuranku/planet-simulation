@@ -21,6 +21,7 @@ mod prox;
 mod sd;
 mod temp;
 mod wind;
+mod windmarine;
 
 #[derive(Default)]
 struct TerrainAnalysis {

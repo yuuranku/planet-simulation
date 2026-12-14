@@ -341,7 +341,7 @@
         } catch (e) { return marineExposureJs(C, land, elevation, cellKm, retro); }
     }
     // 沿当季上风向回溯，越过山脊的海洋水汽按高度损失。
-    function windMarine(C, isLand, height, cellKm, u, v, reachKm) {
+    function windMarineJs(C, isLand, height, cellKm, u, v, reachKm) {
         const W = C.W, H = C.H, N = W * H, out = new Float32Array(N);
         const reachSteps = Math.max(12, Math.round(reachKm / cellKm));
         const decay = Math.exp(-cellKm / 2200);
@@ -368,6 +368,37 @@
             }
         }
         return out;
+    }
+    let windMarineKernel = null;
+    function bindWindMarine(instance) {
+        windMarineKernel = instance.exports;
+    }
+    function bindWindMarineFallback() {
+        windMarineKernel = null; // JS 兜底即 windMarineJs 原回溯循环
+    }
+    function windMarine(C, isLand, height, cellKm, u, v, reachKm) {
+        if (!windMarineKernel)
+            return windMarineJs(C, isLand, height, cellKm, u, v, reachKm);
+        try {
+            const { W, H } = C, N = W * H;
+            const { memory, windmarine_prepare, windmarine_buffer, windmarine_run } = windMarineKernel;
+            if (!windmarine_prepare(W, H))
+                return windMarineJs(C, isLand, height, cellKm, u, v, reachKm);
+            const reachSteps = Math.max(12, Math.round(reachKm / cellKm));
+            const cosRow = new Float64Array(H), speed = new Float64Array(N);
+            for (let y = 0; y < H; y++)
+                cosRow[y] = Math.max(0.08, Math.cos((90 - (y + 0.5) / H * 180) * D2R));
+            for (let i = 0; i < N; i++)
+                speed[i] = Math.hypot(u[i], v[i]);
+            new Uint8Array(memory.buffer, windmarine_buffer(1), N).set(isLand);
+            new Float32Array(memory.buffer, windmarine_buffer(2), N).set(height);
+            new Float32Array(memory.buffer, windmarine_buffer(3), N).set(u);
+            new Float32Array(memory.buffer, windmarine_buffer(4), N).set(v);
+            new Float64Array(memory.buffer, windmarine_buffer(5), H).set(cosRow);
+            new Float64Array(memory.buffer, windmarine_buffer(6), N).set(speed);
+            windmarine_run(Math.exp(-cellKm / 2200), reachSteps);
+            return new Float32Array(memory.buffer, windmarine_buffer(0), N).slice();
+        } catch (e) { return windMarineJs(C, isLand, height, cellKm, u, v, reachKm); }
     }
     // A fine coastal land cell may sit inside a mostly marine climate cell. Sample both
     // sides of the same coastal air mass before the final bilinear interpolation.
@@ -1900,5 +1931,5 @@ for (let y = 0; y < cH; y++) {
         const weather = { cW, cH, curU: K.curU, curV: K.curV, U: K.U, V: K.V, monsoon: K.monsoon, anomaly: K.anomaly };
         return { Tann, Pann, koppen, biome, snow, snowLine, frost, veg, dryStress, wetStress, thermalStress, cropHeat, cropRain, Ts, Ps, weather };
     }
-    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs, bindMarineExposure, bindMarineExposureFallback, marineExposure, marineExposureJs };
+    G.Climate = { simulate, derive, waterYear, surfacePressure, temperatureMonths, isPolar, KOPPEN, BIOMES, SEASONS, blur, bindBlur, bindBlurFallback, bindAdvect, bindAdvectFallback, advectUpstream, advectIterate, advectUpstreamJs, advectIterateJs, bindCoastAdvect, bindCoastAdvectFallback, coastalAdvect, coastalAdvectJs, bindTemperature, bindTemperatureFallback, temperatureSeason, temperatureSeasonJs, normalTerms, TEMP_NORMAL, bindPressure, bindPressureFallback, pressureFields, pressureFieldsJs, bindWind, bindWindFallback, windFields, windFieldsJs, bindItcz, bindItczFallback, itczCore, itczOfJs, itczTailJs, bindPrecipEvap, bindPrecipEvapFallback, precipEvap, precipEvapJs, bindPrecip, bindPrecipFallback, precipFinal, precipFinalJs, bindChamfer, bindChamferFallback, chamfer, chamferJs, bindNearestCoastLand, bindNearestCoastLandFallback, nearestCoastLand, nearestCoastLandJs, bindCirculation, bindCirculationFallback, circulationContext, circulationContextJs, bindMarineExposure, bindMarineExposureFallback, marineExposure, marineExposureJs, bindWindMarine, bindWindMarineFallback, windMarine, windMarineJs };
 })(typeof self !== 'undefined' ? self : this);

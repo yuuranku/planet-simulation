@@ -396,6 +396,19 @@ export interface MexpExports {
   mexp_run(retro: number, vertKeepA: number, vertKeepB: number, ridgeCell: number, rechargeA: number, rechargeB: number): void;
 }
 
+/** windmarine_buffer 槽位：风向海洋到达率（windmarine.rs），逐行 cos 与逐格 hypot 风速 JS 预算，逐位一致。 */
+export const WindMarineBuffer = {
+  Out: 0, IsLand: 1, Height: 2, U: 3, V: 4, // Float32 / Uint8 / Float32 / Float32 / Float32
+  CosRow: 5, Speed: 6, // Float64Array(H) / Float64Array(N)（JS 预算）
+} as const;
+
+export interface WindMarineExports {
+  memory: WebAssembly.Memory;
+  windmarine_prepare(w: number, h: number): number;
+  windmarine_buffer(slot: number): number;
+  windmarine_run(decay: number, reachSteps: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -459,4 +472,5 @@ export interface KernelProvider {
   coastland: CoastLandExports;
   circ: CircExports;
   mexp: MexpExports;
+  windmarine: WindMarineExports;
 }

@@ -67,7 +67,9 @@ jobs:
             site/engine/town/institution-placement.js \
             site/engine/core/history/date.js \
             site/engine/core/life-text.js \
-            site/engine/town/town-worker.js
+            site/engine/town/town-worker.js \
+            site/engine/core/naming.js \
+            site/engine/core/life-story.js
 
   rust-check:
     name: Rust WASM check

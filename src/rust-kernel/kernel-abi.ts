@@ -187,6 +187,20 @@ export interface SdExports {
   sd_run(): void;
 }
 
+/** dt_buffer 槽位：分块精确海岸距离（dt.rs），与 noise.js buildCoastDT 后段一致。 */
+export const DtBuffer = {
+  Cv: 0, // Float32Array（输入亚采样场 n×n）
+  Out: 1, // Float32Array（输出 m×m 带号距离）
+  RowScale2: 2, // Float64Array（逐行纬度缩放²，JS 预算）
+} as const;
+
+export interface DtExports {
+  memory: WebAssembly.Memory;
+  dt_prepare(n: number): number;
+  dt_buffer(slot: number): number;
+  dt_run(): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -236,4 +250,5 @@ export interface KernelProvider {
   img: ImgExports;
   erode: ErodeExports;
   sd: SdExports;
+  dt: DtExports;
 }

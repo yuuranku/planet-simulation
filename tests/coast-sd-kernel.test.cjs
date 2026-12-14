@@ -1,6 +1,6 @@
 "use strict";
-// coastSD 带符号距离场 Rust 内核：同一种子下经 coastSurface 采样逐点精确一致
-// （四种网格尺寸全部采样点相等，说明内部距离场逐位等价），JS 路径为兜底。
+// coastSD 带符号距离场 + buildCoastDT 分块精确距离 Rust 内核：同一种子下经
+// coastSurface 密集采样逐点精确一致（说明内部距离场与分块 EDT 均逐位等价），JS 路径为兜底。
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
@@ -19,7 +19,9 @@ function loadNoise(withWasm) {
         vm.runInContext(fs.readFileSync(path.join(CORE, f), "utf8"), ctx);
     if (withWasm) {
         const bytes = fs.readFileSync(path.join(__dirname, "../site/engine/app/terrain-analysis.wasm"));
-        G.Noise.bindCoastSD(new WebAssembly.Instance(new WebAssembly.Module(bytes), {}));
+        const instance = new WebAssembly.Instance(new WebAssembly.Module(bytes), {});
+        G.Noise.bindCoastSD(instance);
+        G.Noise.bindCoastDt(instance);
     }
     return G;
 }
@@ -40,17 +42,19 @@ function makeElev(W, H, seed) {
 
 function sampleSurface(G, A, W, H) {
     const out = [];
-    for (let y = 0.5; y < H; y += 1.7)
-        for (let x = 0.3; x < W; x += 1.3)
+    for (let y = 0.5; y < H; y += 0.61)
+        for (let x = 0.3; x < W; x += 0.47)
             out.push(G.Noise.coastSurface(A, W, H, x, y, true), G.Noise.coastSurface(A, W, H, x, y, false));
     return out;
 }
 
 for (const [W, H, seed] of [[64, 32, 1], [37, 19, 2], [128, 64, 3]]) {
-    test(`coastSD ${W}x${H}: Rust 与 JS 采样逐点精确一致`, () => {
+    test(`coastSD+DT ${W}x${H}: Rust 与 JS 采样逐点精确一致`, () => {
         const GJ = loadNoise(false), GR = loadNoise(true);
         const sj = sampleSurface(GJ, makeElev(W, H, seed), W, H);
         const sr = sampleSurface(GR, makeElev(W, H, seed), W, H);
         assert.deepEqual(sr, sj);
+        // 近岸采样点必须有足够多个，否则分块精确距离路径根本没被走过（断言等于没测）
+        assert.ok(sj.filter(v => Math.abs(v) < 2).length > 10, "近岸采样覆盖不足");
     });
 }

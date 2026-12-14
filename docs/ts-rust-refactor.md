@@ -72,7 +72,7 @@ src/
 
 第二梯队（收益大，须先做前置重构）：
 
-- 海岸距离场全套：前提是第 4 条 CoastContext 显式化。
+- 海岸距离场全套：主体已完成（coastSD 两遍倒角 EDT 与 buildCoastDT 分块精确距离均入 Rust 且逐位等价，见 STATE）；shoreGrade/coastProx 仍在 JS。
 - Climate 主循环：前提是 `simulate` 先拆成编排加纯内核。
 - `Planet.erode` 雨滴侵蚀：已完成。黄金测试证明逐位等价（96×48×2 万滴全格一致，含 locked 与随机状态同步），故按逐位标准验收，无容差放宽。
 - town 的 `blockDetail`、`audit`：前提是先固定输出契约（parts/partBld/partRoof 等数组组）。

@@ -2,6 +2,7 @@ use std::cell::RefCell;
 
 mod coast;
 mod cost;
+mod dt;
 mod erode;
 mod grid;
 mod path;

@@ -4102,6 +4102,7 @@
                         if (G.Planet && G.Planet.bindResample) G.Planet.bindResample(instance);
                         if (G.Planet && G.Planet.bindErode) G.Planet.bindErode(instance);
                         if (G.Noise && G.Noise.bindCoastSD) G.Noise.bindCoastSD(instance);
+                        if (G.Noise && G.Noise.bindCoastDt) G.Noise.bindCoastDt(instance);
                         if (G.Hydro.bindRunoff) G.Hydro.bindRunoff(instance);
                     });
                 await nativeReady;
@@ -4114,6 +4115,7 @@
                 if (G.Planet && G.Planet.bindResampleFallback) G.Planet.bindResampleFallback();
                 if (G.Planet && G.Planet.bindErodeFallback) G.Planet.bindErodeFallback();
                 if (G.Noise && G.Noise.bindCoastSDFallback) G.Noise.bindCoastSDFallback();
+                if (G.Noise && G.Noise.bindCoastDtFallback) G.Noise.bindCoastDtFallback();
                 if (G.Hydro.bindRunoffFallback) G.Hydro.bindRunoffFallback();
                 nativeReady = Promise.resolve();
             }

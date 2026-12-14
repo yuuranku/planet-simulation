@@ -467,6 +467,31 @@
     function bindCoastSDFallback() {
         sdKernel = null; // JS 兜底即下方 coastSD 的原两遍倒角距离变换
     }
+    let dtKernel = null;
+    function bindCoastDt(instance) {
+        dtKernel = instance.exports;
+    }
+    function bindCoastDtFallback() {
+        dtKernel = null; // JS 兜底即 buildCoastDT 内的种子+edt1 原实现
+    }
+    function buildCoastDTRust(cv, n, m, cy0, H) {
+        if (!dtKernel)
+            return null;
+        try {
+            const { memory, dt_prepare, dt_buffer, dt_run } = dtKernel;
+            if (!dt_prepare(n))
+                return null;
+            new Float32Array(memory.buffer, dt_buffer(0), n * n).set(cv);
+            const rs = new Float64Array(n);
+            for (let j = 0; j < n; j++) {
+                const y = cy0 + (j + 0.5) / DT_RES, c = Math.max(0.15, Math.cos((0.5 - y / H) * Math.PI));
+                rs[j] = c * c;
+            }
+            new Float64Array(memory.buffer, dt_buffer(2), n).set(rs);
+            dt_run();
+            return new Float32Array(memory.buffer, dt_buffer(1), m * m).slice();
+        } catch (e) { return null; }
+    }
     function coastSDRust(A, W, H, globalH, firstRow) {
         if (!sdKernel || A.length !== W * H)
             return null;
@@ -699,6 +724,9 @@
             out.fill(any ? -DT_MAX : DT_MAX);
             return out;
         }
+        const rustOut = buildCoastDTRust(cv, n, m, cy0, H);
+        if (rustOut)
+            return rustOut;
         // 亚采样精度：紧挨岸线的采样点按与邻点的线性插值给出到零线的距离，再做两遍（陆→海、海→陆）得带符号距离
         // land=true：源为“紧挨岸线的陆地采样点”，各自带上到零线的亚采样距离（与邻点线性插值）；land=false 同理为海侧
         const seed = (land) => {
@@ -1054,5 +1082,5 @@
         }
         return wrappedReliefNoise;
     }
-    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler, createCoastContext, withCoastContext, coastWarpOf, terrainPolicyOf, surveyedShoreOf, bindCoastSD, bindCoastSDFallback };
+    G.Noise = { reliefHeightSampler, mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2, bspline, surface, surfaceRaw, surfaceRaw2, cr, drawnShoreSampler, drawnBankHeight, coastProx, coastSurface, coastClearance, coastPos, elevPos, setFlatMask, setCoastDistFast, setLakeNear, coastElev, coastLimit, coastKeeps, prepareCoastPatch, setCoastScale, setCoastWarp, setCoastVersion, bindTerrain, bindSurveyedShore, terrainSurface, reliefSampler, createCoastContext, withCoastContext, coastWarpOf, terrainPolicyOf, surveyedShoreOf, bindCoastSD, bindCoastSDFallback, bindCoastDt, bindCoastDtFallback };
 })(typeof self !== 'undefined' ? self : this);

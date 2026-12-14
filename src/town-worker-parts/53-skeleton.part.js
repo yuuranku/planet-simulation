@@ -8413,39 +8413,16 @@ const water=site.fbil(site.fine.cd,x,y);
       px[o+q]=mixNumber(px[o+q],mixNumber(sea,white[q],foam),h);
     }
   }
-  function terrainImageFine(site, p, input, cover) {
-    const fz = site.fine, nf = fz.nf, W2 = Math.min(nf, 1150), H = W2, px = new Uint8ClampedArray(W2 * H * 4), sh2 = new Uint8ClampedArray(W2 * H * 4), half = site.half, s = 2 * half / W2;
-    const cl = input.climate, { low, mid, high, forest, garden: garden4, dry: dry3 } = landscapeArt(site.landscape);
-    const rock = [150, 142, 130], snowC = [242, 244, 246], sand = [226, 212, 168], meadow = garden4;
-    const nz = noise2(hash32(p.seed, "img"));
-    const coverTint = [null, null, garden4, forest, garden4, [128, 160, 128], rock, null, dry3, sand];
-    const islandSea = site.landscape.archipelago;
-    const warmSea = islandSea && cl.tempC > 18;
-    const dem = fz.dem, depth = fz.depth;
-    const rift=fz.realm && siteRift(input);
-    const realm=fz.realm, storm=input.city.naturalSite?.proto==="magic-storm";
-    const shelfW = Math.max(120, Math.min(420, half * 0.07));
-    const seaShallow = warmSea || cl.tempC > 20 ? [152, 196, 188] : cl.tempC < 4 ? [150, 176, 182] : [146, 186, 184], seaDeep = cl.tempC < 4 ? [86, 118, 142] : [84, 128, 156];
-    const lakeShallow = [148, 182, 170], lakeDeep = [90, 134, 156];
-    const seaM = new Uint8Array(nf * nf);
-    let anySea = false;
-    for (let k = 0; k < seaM.length; k++) if (depth[k] > 0 && (fz.kind[k] === 1 || fz.kind[k] === 2)) {
-      seaM[k] = 1;
-      anySea = true;
-    }
-    const seaDist = anySea ? lfDist(seaM, nf, nf, fz.cf) : null;
-    const beachN = noise2(hash32(p.seed, "beach-width"));
-    let lo = Infinity, hi = -Infinity;
-    for (let k = 0; k < dem.length; k += 3) if (depth[k] < 0) {
-      lo = Math.min(lo, dem[k]);
-      hi = Math.max(hi, dem[k]);
-    }
-    const span = Math.max(40, hi - lo), tspan = Math.max(300, hi - lo), snowLine = cl.snowLineM, tree2 = snowLine - 700;
+  // 地形底图预处理（JS 兜底）：Eo/Dw 采样 + 两遍盒模糊，并留存 demS/depthS 供绘制循环读。
+  function terrainPrepJs(site, input, nf, W2, H, half, s) {
+    const fz = site.fine, dem = fz.dem, depth = fz.depth;
     const G = (x, y) => site.fbil(dem, x, y);
-    const Eo = new Float32Array(W2 * H);
+    const Eo = new Float32Array(W2 * H), demS = new Float64Array(W2 * H), depthS = new Float64Array(W2 * H);
     for (let j = 0; j < H; j++) for (let i = 0; i < W2; i++) {
-      const x = -half + (i + 0.5) * s, y = -half + (j + 0.5) * s, dp = site.fbil(depth, x, y);
-      Eo[j * W2 + i] = dp > 0 ? G(x, y) + dp : G(x, y);
+      const x = -half + (i + 0.5) * s, y = -half + (j + 0.5) * s, dp = site.fbil(depth, x, y), g = G(x, y), idx = j * W2 + i;
+      demS[idx] = g;
+      depthS[idx] = dp;
+      Eo[idx] = dp > 0 ? g + dp : g;
     }
     const rad = Math.max(1, Math.round((input._siteStyle ? 4 : 14) / s));
     const boxB = (A, r) => {
@@ -8478,6 +8455,70 @@ const water=site.fbil(site.fine.cd,x,y);
       Dw[j * W2 + i] = dp > 0 ? Math.min(14, dp) : 0;
     }
     const Ds = boxB(boxB(Dw, radW), radW);
+    return { Es, Ds, demS, depthS };
+  }
+  // 地形底图预处理（Rust img_* 内核）：采样与盒模糊整表进出，绘制循环不变、读 demS/depthS。
+  let terrainPrepKernel;
+  function bindTerrainPrep(instance) {
+    terrainPrepKernel = instance.exports;
+  }
+  function bindTerrainPrepFallback() {
+    terrainPrepKernel = null;
+  }
+  function terrainPrep(site, input, nf, W2, H, half, s) {
+    const fz = site.fine;
+    const isF32 = a => Object.prototype.toString.call(a) === '[object Float32Array]';
+    if (terrainPrepKernel && typeof terrainPrepKernel.img_prepare === 'function' && isF32(fz.dem) && isF32(fz.depth)
+      && fz.dem.length === nf * nf && fz.depth.length === nf * nf) {
+      const rad = Math.max(1, Math.round((input._siteStyle ? 4 : 14) / s));
+      const radW = Math.max(1, Math.round(38 / s));
+      const { memory, img_prepare, img_buffer, img_run } = terrainPrepKernel;
+      if (img_prepare(nf, W2 * H)) {
+        let buffer = memory.buffer;
+        new Float32Array(buffer, img_buffer(0), nf * nf).set(fz.dem);
+        new Float32Array(buffer, img_buffer(1), nf * nf).set(fz.depth);
+        img_run(nf, fz.cf, half, W2, H, s, rad, radW);
+        buffer = memory.buffer;
+        return {
+          Es: new Float32Array(buffer, img_buffer(6), W2 * H).slice(),
+          Ds: new Float32Array(buffer, img_buffer(7), W2 * H).slice(),
+          demS: new Float64Array(buffer, img_buffer(8), W2 * H).slice(),
+          depthS: new Float64Array(buffer, img_buffer(9), W2 * H).slice(),
+        };
+      }
+    }
+    return terrainPrepJs(site, input, nf, W2, H, half, s);
+  }
+  function terrainImageFine(site, p, input, cover) {
+    const fz = site.fine, nf = fz.nf, W2 = Math.min(nf, 1150), H = W2, px = new Uint8ClampedArray(W2 * H * 4), sh2 = new Uint8ClampedArray(W2 * H * 4), half = site.half, s = 2 * half / W2;
+    const cl = input.climate, { low, mid, high, forest, garden: garden4, dry: dry3 } = landscapeArt(site.landscape);
+    const rock = [150, 142, 130], snowC = [242, 244, 246], sand = [226, 212, 168], meadow = garden4;
+    const nz = noise2(hash32(p.seed, "img"));
+    const coverTint = [null, null, garden4, forest, garden4, [128, 160, 128], rock, null, dry3, sand];
+    const islandSea = site.landscape.archipelago;
+    const warmSea = islandSea && cl.tempC > 18;
+    const dem = fz.dem, depth = fz.depth;
+    const rift=fz.realm && siteRift(input);
+    const realm=fz.realm, storm=input.city.naturalSite?.proto==="magic-storm";
+    const shelfW = Math.max(120, Math.min(420, half * 0.07));
+    const seaShallow = warmSea || cl.tempC > 20 ? [152, 196, 188] : cl.tempC < 4 ? [150, 176, 182] : [146, 186, 184], seaDeep = cl.tempC < 4 ? [86, 118, 142] : [84, 128, 156];
+    const lakeShallow = [148, 182, 170], lakeDeep = [90, 134, 156];
+    const seaM = new Uint8Array(nf * nf);
+    let anySea = false;
+    for (let k = 0; k < seaM.length; k++) if (depth[k] > 0 && (fz.kind[k] === 1 || fz.kind[k] === 2)) {
+      seaM[k] = 1;
+      anySea = true;
+    }
+    const seaDist = anySea ? lfDist(seaM, nf, nf, fz.cf) : null;
+    const beachN = noise2(hash32(p.seed, "beach-width"));
+    let lo = Infinity, hi = -Infinity;
+    for (let k = 0; k < dem.length; k += 3) if (depth[k] < 0) {
+      lo = Math.min(lo, dem[k]);
+      hi = Math.max(hi, dem[k]);
+    }
+    const span = Math.max(40, hi - lo), tspan = Math.max(300, hi - lo), snowLine = cl.snowLineM, tree2 = snowLine - 700;
+    const G = (x, y) => site.fbil(dem, x, y);
+    const { Es, Ds, demS, depthS } = terrainPrep(site, input, nf, W2, H, half, s);
     let riverDist = null;
     if (anySea) {
       const rm = new Uint8Array(nf * nf);
@@ -8495,7 +8536,7 @@ const water=site.fbil(site.fine.cd,x,y);
     const k3 = 2.1 - 1.3 * Math.min(1, span / 450);
     for (let j = 0; j < H; j++) for (let i = 0; i < W2; i++) {
       const x = -half + (i + 0.5) * s, y = -half + (j + 0.5) * s, o = (j * W2 + i) * 4;
-      const e = G(x, y), dp = site.fbil(depth, x, y);
+      const e = demS[j * W2 + i], dp = depthS[j * W2 + i];
       const i0 = Math.max(0, i - 1), i1 = Math.min(W2 - 1, i + 1), j0 = Math.max(0, j - 1), j1 = Math.min(H - 1, j + 1);
       const gx = (Es[j * W2 + i1] - Es[j * W2 + i0]) / ((i1 - i0) * s), gy = (Es[j1 * W2 + i] - Es[j0 * W2 + i]) / ((j1 - j0) * s);
       const sl = Math.hypot(gx, gy), nxv = -gx * k3, nyv = -gy * k3, nl = Math.hypot(nxv, nyv, 1);

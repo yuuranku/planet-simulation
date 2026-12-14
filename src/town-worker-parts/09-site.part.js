@@ -331,9 +331,11 @@
         const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl));
         bindTownPaths(instance);
         bindCostKernel(instance);
+        bindTerrainPrep(instance);
       } catch {
         bindTownPathsFallback();
         bindCostKernelFallback();
+        bindTerrainPrepFallback();
       }
     })();
     return townPathReady;
@@ -369,7 +371,7 @@
     }
     return dijkstraJs(n, cost, sources);
   }
-  if (typeof self !== 'undefined') self.TownPathKernel = { astar, dijkstra, buildCost, bindTownPaths, bindTownPathsFallback, bindCostKernel, bindCostKernelFallback, ensureTownPathKernel };
+  if (typeof self !== 'undefined') self.TownPathKernel = { astar, dijkstra, buildCost, terrainPrep, bindTerrainPrep, bindTerrainPrepFallback, bindTownPaths, bindTownPathsFallback, bindCostKernel, bindCostKernelFallback, ensureTownPathKernel };
   function astarJs(n, cost, start, goal, hScale, maxExpand = 4e5, canTraverse) {
     const N = n * n, g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
     const heap = [], hf = [];

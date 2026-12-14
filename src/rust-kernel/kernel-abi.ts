@@ -140,6 +140,20 @@ export interface CostExports {
   cost_run(n: number, nf: number, cf: number, half: number, cell: number, forBuild: number, slopeCost: number, maxSlope: number, floodBand: number, creekBand2: number, hasSnow: number, hasRealm: number, attractOn: number, deepOn: number, sealedOn: number, ancientOn: number, ancientForest: number, creekOn: number): void;
 }
 
+/** img_buffer 槽位：地形底图预处理（cost.rs 的 TerrainPrep），与 terrainImageFine 前段一致。 */
+export const ImgBuffer = {
+  Dem: 0, Depth: 1, // Float32Array（fine 栅格）
+  Eo: 2, Dw: 3, Tmp: 4, Mid: 5, Es: 6, Ds: 7, // Float32Array（输出宽高栅格）
+  DemS: 8, DepthS: 9, // Float64Array（逐像素采样，绘制循环直接读）
+} as const;
+
+export interface ImgExports {
+  memory: WebAssembly.Memory;
+  img_prepare(nf: number, cells: number): number;
+  img_buffer(slot: number): number;
+  img_run(nf: number, cf: number, half: number, w2: number, h: number, s: number, rad: number, radW: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -186,4 +200,5 @@ export interface KernelProvider {
   gradient: GradientExports;
   path: PathExports;
   cost: CostExports;
+  img: ImgExports;
 }

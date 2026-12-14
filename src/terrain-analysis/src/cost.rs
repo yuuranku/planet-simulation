@@ -276,3 +276,143 @@ pub extern "C" fn cost_run(
     };
     COST.with(|c| c.borrow_mut().run(&prm));
 }
+
+// 地形底图预处理：Eo/Dw 采样 + 两遍 boxB 盒模糊，与 terrainImageFine 前段逐行对齐。
+// demS/depthS 用 f64 输出（绘制循环的 e/dp 原本就是 f64 的 fbil 返回值，不经 f32 舍入）。
+#[derive(Default)]
+struct TerrainPrep {
+    dem: Vec<f32>,
+    depth: Vec<f32>,
+    eo: Vec<f32>,
+    dw: Vec<f32>,
+    tmp: Vec<f32>,
+    mid: Vec<f32>,
+    es: Vec<f32>,
+    ds: Vec<f32>,
+    dem_s: Vec<f64>,
+    depth_s: Vec<f64>,
+}
+
+fn box_blur(src: &[f32], tmp: &mut [f32], out: &mut [f32], w: usize, h: usize, r: i32) {
+    let win = (2 * r + 1) as f64;
+    let wi = w as i32;
+    let hi = h as i32;
+    for j in 0..hi {
+        let row = (j as usize) * w;
+        let mut acc = 0.0f64;
+        for i in -r..=r {
+            let idx = i.clamp(0, wi - 1) as usize;
+            acc += src[row + idx] as f64;
+        }
+        for i in 0..wi {
+            let iu = i as usize;
+            tmp[row + iu] = (acc / win) as f32;
+            let right = (i + r + 1).min(wi - 1) as usize;
+            let left = (i - r).max(0) as usize;
+            acc += src[row + right] as f64 - src[row + left] as f64;
+        }
+    }
+    for i in 0..wi {
+        let iu = i as usize;
+        let mut acc = 0.0f64;
+        for j in -r..=r {
+            let jj = j.clamp(0, hi - 1) as usize;
+            acc += tmp[jj * w + iu] as f64;
+        }
+        for j in 0..hi {
+            let ju = j as usize;
+            out[ju * w + iu] = (acc / win) as f32;
+            let below = ((j + r + 1).min(hi - 1)) as usize;
+            let above = ((j - r).max(0)) as usize;
+            acc += tmp[below * w + iu] as f64 - tmp[above * w + iu] as f64;
+        }
+    }
+}
+
+impl TerrainPrep {
+    fn prepare(&mut self, nf: usize, cells: usize) -> bool {
+        let Some(fine_cells) = nf.checked_mul(nf) else {
+            return false;
+        };
+        if nf == 0 || cells == 0 || fine_cells > isize::MAX as usize / 4 || cells > isize::MAX as usize / 4 {
+            return false;
+        }
+        self.dem.resize(fine_cells, 0.0);
+        self.depth.resize(fine_cells, 0.0);
+        self.eo.resize(cells, 0.0);
+        self.dw.resize(cells, 0.0);
+        self.tmp.resize(cells, 0.0);
+        self.mid.resize(cells, 0.0);
+        self.es.resize(cells, 0.0);
+        self.ds.resize(cells, 0.0);
+        self.dem_s.resize(cells, 0.0);
+        self.depth_s.resize(cells, 0.0);
+        true
+    }
+
+    fn run(&mut self, nf: usize, cf: f64, half: f64, w2: usize, h: usize, s: f64, rad: i32, rad_w: i32) {
+        for j in 0..h {
+            let y = -half + (j as f64 + 0.5) * s;
+            for i in 0..w2 {
+                let x = -half + (i as f64 + 0.5) * s;
+                let idx = j * w2 + i;
+                let dp = fbil_f32(&self.depth, nf, cf, half, x, y);
+                let g = fbil_f32(&self.dem, nf, cf, half, x, y);
+                self.dem_s[idx] = g;
+                self.depth_s[idx] = dp;
+                self.eo[idx] = (if dp > 0.0 { g + dp } else { g }) as f32;
+                self.dw[idx] = (if dp > 0.0 { dp.min(14.0) } else { 0.0 }) as f32;
+            }
+        }
+        // 两遍盒模糊：boxB(boxB(A))，tmp/mid 复用，前遍输出即后遍输入。
+        let eo = std::mem::take(&mut self.eo);
+        box_blur(&eo, &mut self.tmp, &mut self.mid, w2, h, rad);
+        self.eo = eo;
+        let mid = std::mem::take(&mut self.mid);
+        box_blur(&mid, &mut self.tmp, &mut self.es, w2, h, rad);
+        self.mid = mid;
+        let dw = std::mem::take(&mut self.dw);
+        box_blur(&dw, &mut self.tmp, &mut self.mid, w2, h, rad_w);
+        self.dw = dw;
+        let mid = std::mem::take(&mut self.mid);
+        box_blur(&mid, &mut self.tmp, &mut self.ds, w2, h, rad_w);
+        self.mid = mid;
+    }
+}
+
+thread_local! {
+    static TERRAIN_PREP: RefCell<TerrainPrep> = RefCell::new(TerrainPrep::default());
+}
+
+#[no_mangle]
+pub extern "C" fn img_prepare(nf: u32, cells: u32) -> u32 {
+    TERRAIN_PREP.with(|t| u32::from(t.borrow_mut().prepare(nf as usize, cells as usize)))
+}
+
+#[no_mangle]
+pub extern "C" fn img_buffer(index: u32) -> usize {
+    TERRAIN_PREP.with(|t| {
+        let mut t = t.borrow_mut();
+        match index {
+            0 => t.dem.as_mut_ptr() as usize,
+            1 => t.depth.as_mut_ptr() as usize,
+            2 => t.eo.as_mut_ptr() as usize,
+            3 => t.dw.as_mut_ptr() as usize,
+            4 => t.tmp.as_mut_ptr() as usize,
+            5 => t.mid.as_mut_ptr() as usize,
+            6 => t.es.as_mut_ptr() as usize,
+            7 => t.ds.as_mut_ptr() as usize,
+            8 => t.dem_s.as_mut_ptr() as usize,
+            9 => t.depth_s.as_mut_ptr() as usize,
+            _ => 0,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn img_run(nf: u32, cf: f64, half: f64, w2: u32, h: u32, s: f64, rad: i32, rad_w: i32) {
+    TERRAIN_PREP.with(|t| {
+        t.borrow_mut()
+            .run(nf as usize, cf, half, w2 as usize, h as usize, s, rad, rad_w)
+    });
+}

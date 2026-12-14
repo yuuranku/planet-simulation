@@ -401,6 +401,80 @@
         readFloodOutputs(floodKernel, filled, from, popOrder, count);
         return count;
     }
+    let runoffKernel;
+    function bindRunoff(instance) {
+        runoffKernel = instance.exports;
+    }
+    function bindRunoffFallback() {
+        runoffKernel = null; // JS 兜底即下方 accumulateRunoffJs 原实现
+    }
+    function accumulateRunoffJs(down, ocean, cutMask, q, qs) {
+        const N = q.length;
+        const indeg = new Int32Array(N);
+        for (let i = 0; i < N; i++)
+            if (down[i] >= 0)
+                indeg[down[i]]++;
+        const order = new Int32Array(N);
+        let oh = 0, ot = 0;
+        for (let i = 0; i < N; i++)
+            if (!ocean[i] && indeg[i] === 0)
+                order[ot++] = i;
+        while (oh < ot) {
+            const i = order[oh++], d = down[i];
+            if (d >= 0 && !ocean[d] && --indeg[d] === 0)
+                order[ot++] = d;
+        }
+        const nOrd = ot; // 上游 → 下游
+        for (let k = 0; k < nOrd; k++) {
+            const i = order[k], d = down[i];
+            if (cutMask[i]) {
+                q[i] = 0;
+                continue;
+            }
+            if (d >= 0)
+                q[d] += q[i];
+        }
+        for (const season of qs)
+            for (let k = 0; k < nOrd; k++) {
+                const i = order[k], d = down[i];
+                if (cutMask[i]) {
+                    season[i] = 0;
+                    continue;
+                }
+                if (d >= 0)
+                    season[d] += season[i];
+            }
+        const basin = new Int32Array(N).fill(-1);
+        for (let k = nOrd - 1; k >= 0; k--) {
+            const i = order[k], d = down[i];
+            basin[i] = d >= 0 && !ocean[d] ? (basin[d] >= 0 ? basin[d] : d) : i;
+        }
+        return { order: order.slice(0, nOrd), nOrd, basin };
+    }
+    // 拓扑序 + 径流累积 + 流域编号：down/ocean/cutMask 为输入，q/qs 原地累加。
+    function accumulateRunoff(down, ocean, cutMask, q, qs) {
+        if (!runoffKernel || typeof runoffKernel.accum_prepare !== 'function')
+            return accumulateRunoffJs(down, ocean, cutMask, q, qs);
+        const N = q.length;
+        const { memory, accum_prepare, accum_buffer, accum_run } = runoffKernel;
+        if (!accum_prepare(N, qs.length))
+            return accumulateRunoffJs(down, ocean, cutMask, q, qs);
+        let buffer = memory.buffer;
+        new Int32Array(buffer, accum_buffer(0), N).set(down);
+        new Uint8Array(buffer, accum_buffer(1), N).set(ocean);
+        new Uint8Array(buffer, accum_buffer(2), N).set(cutMask);
+        new Float32Array(buffer, accum_buffer(4), N).set(q);
+        qs.forEach((season, s) => new Float32Array(buffer, accum_buffer(5) + s * N * 4, N).set(season));
+        const nOrd = accum_run(qs.length);
+        buffer = memory.buffer;
+        q.set(new Float32Array(buffer, accum_buffer(4), N));
+        qs.forEach((season, s) => season.set(new Float32Array(buffer, accum_buffer(5) + s * N * 4, N)));
+        return {
+            order: new Int32Array(buffer, accum_buffer(3), nOrd).slice(),
+            nOrd,
+            basin: new Int32Array(buffer, accum_buffer(6), N).slice(),
+        };
+    }
     // The signed drawing stores underwater samples as depths. The lowest connected
     // escape saddle on the surrounding dry terrain supplies their absolute datum.
     function authoredLakeSpills(e, W, H, lakes) {
@@ -1334,21 +1408,6 @@
         // 湖泊已在第 1 步按水量平衡确定
         // ---------- 3. 拓扑序（Kahn）与径流累积 ----------
         progress('河流流量', 0.83);
-        const indeg = new Int32Array(N);
-        for (let i = 0; i < N; i++)
-            if (down[i] >= 0)
-                indeg[down[i]]++;
-        const order = new Int32Array(N);
-        let oh = 0, ot = 0;
-        for (let i = 0; i < N; i++)
-            if (!ocean[i] && indeg[i] === 0)
-                order[ot++] = i;
-        while (oh < ot) {
-            const i = order[oh++], d = down[i];
-            if (d >= 0 && !ocean[d] && --indeg[d] === 0)
-                order[ot++] = d;
-        }
-        const nOrd = ot; // 上游 → 下游
         const cellKm = 2 * Math.PI * cfg.radius / W;
         const mmKm2PerYear = 3.17e-5; // 1 mm/year over 1 km², in m³/s
         const rowArea = new Float32Array(H);
@@ -1363,32 +1422,13 @@
             q[i] = runoffSeasons(Cl, i, eD[i], depths) * area;
             for (let s = 0; s < qs.length; s++) qs[s][i] = depths[s] * area * 4;
         }
-        for (let k = 0; k < nOrd; k++) {
-            const i = order[k], d = down[i];
-            if (cut?.has(i)) {
-                q[i] = 0;
-                continue;
-            }
-            if (d >= 0)
-                q[d] += q[i];
-        }
-        for (const season of qs)
-            for (let k = 0; k < nOrd; k++) {
-                const i = order[k], d = down[i];
-                if (cut?.has(i)) {
-                    season[i] = 0;
-                    continue;
-                }
-                if (d >= 0)
-                    season[d] += season[i];
-            }
+        const cutMask = new Uint8Array(N);
+        if (cut)
+            for (const i of cut)
+                if (i >= 0 && i < N) cutMask[i] = 1;
+        const { basin } = accumulateRunoff(down, ocean, cutMask, q, qs);
         // ---------- 流域 ----------
         progress('流域划分', 0.85);
-        const basin = new Int32Array(N).fill(-1);
-        for (let k = nOrd - 1; k >= 0; k--) {
-            const i = order[k], d = down[i];
-            basin[i] = d >= 0 && !ocean[d] ? (basin[d] >= 0 ? basin[d] : d) : i;
-        }
         const bArea = new Map();
         for (let i = 0; i < N; i++)
             if (basin[i] >= 0)
@@ -2512,5 +2552,5 @@
     function riverWidthPixels(metres, metresPerPixel) {
         return Math.max(metres / metresPerPixel, 0.55 + 0.84 * Math.log1p(metres / 25));
     }
-    G.Hydro = { riverWidthPixels, riverVertexKey, riverCutCells, riverSourceKey, uniqueRiverEdits, simulate, runoffSeasons, riverBend, bendPhase, riverTerrain, constrainRiverBends, simpleRiverGuide, Heap, mountainLakeSurface, bindLakeGeometry, authoredLakeSpills, authoredLakePreview, bindPriorityFlood, bindPriorityFloodFallback, floodToOutlets, floodToOutletsMasked };
+    G.Hydro = { riverWidthPixels, riverVertexKey, riverCutCells, riverSourceKey, uniqueRiverEdits, simulate, runoffSeasons, riverBend, bendPhase, riverTerrain, constrainRiverBends, simpleRiverGuide, Heap, mountainLakeSurface, bindLakeGeometry, authoredLakeSpills, authoredLakePreview, bindPriorityFlood, bindPriorityFloodFallback, floodToOutlets, floodToOutletsMasked, bindRunoff, bindRunoffFallback, accumulateRunoff };
 })(typeof self !== 'undefined' ? self : this);

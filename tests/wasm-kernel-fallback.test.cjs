@@ -78,6 +78,49 @@ test("flood masked + legacy: JS fallback matches wasm exactly", async () => {
     eqArray(jsLegacy.order, wasmLegacy.order);
 });
 
+test("runoff accumulate: JS fallback matches wasm exactly", async () => {
+    const Hydro = loadHydro();
+    const N = 500;
+    const rand = mulberry(2024);
+    const down = new Int32Array(N);
+    const ocean = new Uint8Array(N);
+    const cutMask = new Uint8Array(N);
+    for (let i = 0; i < N; i++) {
+        down[i] = rand() < 0.15 ? -1 : Math.floor(rand() * i);
+        if (i === 0) down[i] = -1;
+        ocean[i] = rand() < 0.2 ? 1 : 0;
+        cutMask[i] = rand() < 0.08 ? 1 : 0;
+    }
+    async function run() {
+        const q = new Float32Array(N);
+        const qs = [0, 1, 2, 3].map(() => new Float32Array(N));
+        for (let i = 0; i < N; i++) { q[i] = randBase[i]; qs.forEach((s, k) => { s[i] = randBase[i] * (k + 1); }); }
+        const r = Hydro.accumulateRunoff(down, ocean, cutMask, q, qs);
+        return { q, qs, order: r.order, nOrd: r.nOrd, basin: r.basin };
+    }
+    const randBase = new Float32Array(N);
+    { const rr = mulberry(555); for (let i = 0; i < N; i++) randBase[i] = rr() * 100; }
+    Hydro.bindRunoff(await wasmInstance());
+    const wasmResult = await run();
+    Hydro.bindRunoffFallback();
+    const jsResult = await run();
+    assert.equal(jsResult.nOrd, wasmResult.nOrd);
+    eqArray(jsResult.order, wasmResult.order);
+    eqArray(jsResult.basin, wasmResult.basin);
+    eqArray(jsResult.q, wasmResult.q);
+    jsResult.qs.forEach((s, k) => eqArray(s, wasmResult.qs[k]));
+    // 空季节情形
+    Hydro.bindRunoff(await wasmInstance());
+    const q1 = Float32Array.from(randBase);
+    const w1 = Hydro.accumulateRunoff(down, ocean, cutMask, q1, []);
+    Hydro.bindRunoffFallback();
+    const q2 = Float32Array.from(randBase);
+    const j1 = Hydro.accumulateRunoff(down, ocean, cutMask, q2, []);
+    eqArray(q2, q1);
+    eqArray(j1.basin, w1.basin);
+    eqArray(j1.order, w1.order);
+});
+
 test("coast sdf: JS fallback matches wasm exactly", async () => {
     const sandbox = { console };
     sandbox.self = sandbox;

@@ -139,6 +139,7 @@
         AtlasCoastField.bind(loaded.instance);
         if (typeof Climate !== "undefined" && Climate.bindBlur) Climate.bindBlur(loaded.instance);
         if (typeof Planet !== "undefined" && Planet.bindResample) Planet.bindResample(loaded.instance);
+        if (typeof Hydro !== "undefined" && Hydro.bindRunoff) Hydro.bindRunoff(loaded.instance);
         runtime = loaded;
       } catch (error) {
         // WASM 加载失败降级到 JS 兜底并继续服务，不再整体拒绝。
@@ -146,6 +147,7 @@
         if (typeof Hydro !== "undefined" && Hydro.bindPriorityFloodFallback) Hydro.bindPriorityFloodFallback();
         if (typeof Climate !== "undefined" && Climate.bindBlurFallback) Climate.bindBlurFallback();
         if (typeof Planet !== "undefined" && Planet.bindResampleFallback) Planet.bindResampleFallback();
+        if (typeof Hydro !== "undefined" && Hydro.bindRunoffFallback) Hydro.bindRunoffFallback();
         if (typeof AtlasCoastField !== "undefined" && AtlasCoastField.bindFallback) AtlasCoastField.bindFallback();
       }
     })();

@@ -223,3 +223,136 @@ pub extern "C" fn grid_upsample(sw: u32, sh: u32, w: u32, h: u32) {
 pub extern "C" fn grid_downsample(w: u32, sw: u32, sh: u32, mode: u32) {
     RESAMPLE.with(|r| r.borrow_mut().downsample(w as usize, sw as usize, sh as usize, mode));
 }
+
+// 径流累积：Kahn 拓扑序 + 沿序向下累加流量（含四季）+ 反向流域编号，
+// 与 hydro.js 第 3 步逐行对齐（海洋格不入序、cut 格统计清零后不下传）。
+#[derive(Default)]
+struct Accumulate {
+    down: Vec<i32>,
+    ocean: Vec<u8>,
+    cut: Vec<u8>,
+    order: Vec<i32>,
+    q: Vec<f32>,
+    seasons: Vec<f32>,
+    basin: Vec<i32>,
+    indeg: Vec<i32>,
+}
+
+impl Accumulate {
+    fn prepare(&mut self, n: usize, season_count: usize) -> bool {
+        if n == 0 || n > isize::MAX as usize / 4 {
+            return false;
+        }
+        self.down.resize(n, -1);
+        self.ocean.resize(n, 0);
+        self.cut.resize(n, 0);
+        self.order.resize(n, 0);
+        self.q.resize(n, 0.0);
+        self.seasons.resize(n * season_count, 0.0);
+        self.basin.resize(n, -1);
+        self.indeg.resize(n, 0);
+        true
+    }
+
+    fn run(&mut self, season_count: usize) -> usize {
+        let n = self.down.len();
+        self.indeg.fill(0);
+        for i in 0..n {
+            if self.down[i] >= 0 {
+                self.indeg[self.down[i] as usize] += 1;
+            }
+        }
+        let mut ot = 0usize;
+        for i in 0..n {
+            if self.ocean[i] == 0 && self.indeg[i] == 0 {
+                self.order[ot] = i as i32;
+                ot += 1;
+            }
+        }
+        let (mut oh, mut tail) = (0usize, ot);
+        while oh < tail {
+            let i = self.order[oh] as usize;
+            oh += 1;
+            let d = self.down[i];
+            if d >= 0 && self.ocean[d as usize] == 0 {
+                self.indeg[d as usize] -= 1;
+                if self.indeg[d as usize] == 0 {
+                    self.order[tail] = d;
+                    tail += 1;
+                }
+            }
+        }
+        let n_ord = tail;
+        for k in 0..n_ord {
+            let i = self.order[k] as usize;
+            if self.cut[i] != 0 {
+                self.q[i] = 0.0;
+                continue;
+            }
+            let d = self.down[i];
+            if d >= 0 {
+                self.q[d as usize] += self.q[i];
+            }
+        }
+        for s in 0..season_count {
+            let base = s * n;
+            for k in 0..n_ord {
+                let i = self.order[k] as usize;
+                if self.cut[i] != 0 {
+                    self.seasons[base + i] = 0.0;
+                    continue;
+                }
+                let d = self.down[i];
+                if d >= 0 {
+                    self.seasons[base + d as usize] += self.seasons[base + i];
+                }
+            }
+        }
+        self.basin.fill(-1);
+        for k in (0..n_ord).rev() {
+            let i = self.order[k] as usize;
+            let d = self.down[i];
+            self.basin[i] = if d >= 0 && self.ocean[d as usize] == 0 {
+                if self.basin[d as usize] >= 0 {
+                    self.basin[d as usize]
+                } else {
+                    d
+                }
+            } else {
+                i as i32
+            };
+        }
+        n_ord
+    }
+}
+
+thread_local! {
+    static ACCUMULATE: RefCell<Accumulate> = RefCell::new(Accumulate::default());
+}
+
+#[no_mangle]
+pub extern "C" fn accum_prepare(n: u32, season_count: u32) -> u32 {
+    ACCUMULATE.with(|a| u32::from(a.borrow_mut().prepare(n as usize, season_count as usize)))
+}
+
+#[no_mangle]
+pub extern "C" fn accum_buffer(index: u32) -> usize {
+    ACCUMULATE.with(|a| {
+        let mut a = a.borrow_mut();
+        match index {
+            0 => a.down.as_mut_ptr() as usize,
+            1 => a.ocean.as_mut_ptr() as usize,
+            2 => a.cut.as_mut_ptr() as usize,
+            3 => a.order.as_mut_ptr() as usize,
+            4 => a.q.as_mut_ptr() as usize,
+            5 => a.seasons.as_mut_ptr() as usize,
+            6 => a.basin.as_mut_ptr() as usize,
+            _ => 0,
+        }
+    })
+}
+
+#[no_mangle]
+pub extern "C" fn accum_run(season_count: u32) -> u32 {
+    ACCUMULATE.with(|a| a.borrow_mut().run(season_count as usize) as u32)
+}

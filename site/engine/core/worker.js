@@ -4100,6 +4100,7 @@
                         G.AtlasCoastField.bind(instance);
                         if (G.Climate && G.Climate.bindBlur) G.Climate.bindBlur(instance);
                         if (G.Planet && G.Planet.bindResample) G.Planet.bindResample(instance);
+                        if (G.Hydro.bindRunoff) G.Hydro.bindRunoff(instance);
                     });
                 await nativeReady;
             }
@@ -4109,6 +4110,7 @@
                 G.AtlasCoastField.bindFallback();
                 if (G.Climate && G.Climate.bindBlurFallback) G.Climate.bindBlurFallback();
                 if (G.Planet && G.Planet.bindResampleFallback) G.Planet.bindResampleFallback();
+                if (G.Hydro.bindRunoffFallback) G.Hydro.bindRunoffFallback();
                 nativeReady = Promise.resolve();
             }
             handle(data, (m, t) => self.postMessage(m, t || []));

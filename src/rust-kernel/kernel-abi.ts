@@ -66,6 +66,25 @@ export interface BlurExports {
   blur_run(radius: number, passes: number): void;
 }
 
+/** accum_buffer 槽位：径流累积（grid.rs），与 hydro.js 第 3 步一致。 */
+export const AccumBuffer = {
+  Down: 0, // Int32Array
+  Ocean: 1, // Uint8Array
+  Cut: 2, // Uint8Array
+  Order: 3, // Int32Array（输出，拓扑序）
+  Q: 4, // Float32Array（输入兼输出，年径流）
+  Seasons: 5, // Float32Array（四季连排，输入兼输出）
+  Basin: 6, // Int32Array（输出，流域编号）
+} as const;
+
+export interface AccumExports {
+  memory: WebAssembly.Memory;
+  accum_prepare(cells: number, seasonCount: number): number;
+  accum_buffer(slot: number): number;
+  /** 返回入序格数 nOrd。 */
+  accum_run(seasonCount: number): number;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -108,4 +127,5 @@ export interface KernelProvider {
   terrain: TerrainExports;
   blur: BlurExports;
   grid: GridExports;
+  accum: AccumExports;
 }

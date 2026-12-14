@@ -1,10 +1,10 @@
-    function commitRiverStroke(g) {
+    function commitRiverStroke(g: any) {
         const d = doc(), pts = g.pts;
         if (pts.length < 4)
             return;
         const idx = simplifyIdx(pts, 0.8), knots = [];
         for (const i of idx)
-            knots.push(pts[i * 2], clamp(pts[i * 2 + 1], 0, d.H - 0.001));
+            knots.push(pts[i * 2], clampStudio(pts[i * 2 + 1], 0, d.H - 0.001));
         const dr = S.riverDraft;
         if (dr) {
             const k = dr.knots;
@@ -33,7 +33,7 @@
         finishRiverDraft();
     }
     // 截断：松手抽稀笔迹（误差 0.2 格），存成全图比例
-    function commitRiverGesture(g) {
+    function commitRiverGesture(g: any) {
         const d = doc(), pts = g.pts;
         let len = 0;
         for (let k = 2; k < pts.length; k += 2)
@@ -44,11 +44,11 @@
         }
         let out = [];
         for (const k of simplifyIdx(pts, 0.2))
-            out.push(+(wrapX(pts[k * 2]) / d.W).toFixed(6), +(clamp(pts[k * 2 + 1], 0, d.H - 0.001) / d.H).toFixed(6));
+            out.push(+(wrapX(pts[k * 2]) / d.W).toFixed(6), +(clampStudio(pts[k * 2 + 1], 0, d.H - 0.001) / d.H).toFixed(6));
         if (out.length > 4000)
             out = out.filter((_, i) => (i >> 1) % Math.ceil(out.length / 4000) === 0 || i >= out.length - 2);
         const size = Math.min(3, S.riverSize), W = d.W * 2, cells = new Set();
-        const drafts = d.rivers.filter(r => r.k === 'draw').map(riverView);
+        const drafts = d.rivers.filter((r: any) => r.k === 'draw').map(riverView);
         let hitDraft = false;
         // The displayed bend can lie outside its physical drainage cell.
         for (let i = 2; i < pts.length; i += 2) {
@@ -58,7 +58,7 @@
                 const ratio = steps ? step / steps : 0, x = ax + dx * ratio, y = ay + dy * ratio;
                 const hit = nearbyGenerated(d, x, y, size / 2 + 0.25);
                 if (hit && cells.size < 2000) cells.add(hit.cell);
-                if (!hitDraft) hitDraft = drafts.some(v => projectRiver(v, x, y, size / 2 + 0.25));
+                if (!hitDraft) hitDraft = drafts.some((v: any) => projectRiver(v, x, y, size / 2 + 0.25));
             }
         }
         if (!cells.size && !hitDraft) { hint('请把截断笔迹拖过一条可见河流'); return; }
@@ -67,9 +67,9 @@
         addRiver(item, '河道已断开。点右侧“预览水系与气候”可重算下游来水');
     }
     // 编辑：按下时判断是拖节点、在线上加节点（拖动）、选一段（轻点）还是改选别的河
-    function beginRiverEdit(e, x, y) {
+    function beginRiverEdit(e: any, x: any, y: any) {
         const d = doc(), sel = selRiver(), radius = riverRadius(e.pointerType);
-        const g = { pointerId: e.pointerId, kind: 'edit', sx: e.offsetX, sy: e.offsetY, x, y, tolerance: e.pointerType === 'touch' ? 8 : 4, moved: false };
+        const g: any = { pointerId: e.pointerId, kind: 'edit', sx: e.offsetX, sy: e.offsetY, x, y, tolerance: e.pointerType === 'touch' ? 8 : 4, moved: false };
         if (sel) {
             g.river = sel.r;
             g.view = sel.v;
@@ -89,7 +89,7 @@
         }
         S.riverGesture = g;
     }
-    function moveRiverEdit(g, e, x, y) {
+    function moveRiverEdit(g: any, e: any, x: any, y: any) {
         if (!g.moved && Math.hypot(e.offsetX - g.sx, e.offsetY - g.sy) < g.tolerance)
             return;
         g.moved = true;
@@ -114,7 +114,7 @@
             g.oy = g.knots[g.node * 2 + 1];
         }
         g.knots[g.node * 2] = g.ox + (x - g.x);
-        g.knots[g.node * 2 + 1] = clamp(g.oy + (y - g.y), 0, d.H - 0.001);
+        g.knots[g.node * 2 + 1] = clampStudio(g.oy + (y - g.y), 0, d.H - 0.001);
         let outlet = g.river.outlet;
         if (g.node === g.knots.length / 2 - 1) {
             g.snap = riverConnection(g.knots.at(-2), g.knots.at(-1), e.pointerType, g.river, g.knots.slice(-4,-2));
@@ -124,7 +124,7 @@
         g.preview = validRiverKnots(g.knots) ? riverFromKnots(g.river.id, g.knots, g.w, outlet) : null;
         draw();
     }
-    function completeRiverEdit(g, e) {
+    function completeRiverEdit(g: any, e: any) {
         const d = doc();
         if (e.type !== 'pointerup') {
             draw();
@@ -164,18 +164,18 @@
         riverUi();
         riverHint();
     }
-    function syncRiverWidthLabel(metres) {
+    function syncRiverWidthLabel(metres: any) {
         const label = ui.panel.querySelector('[data-river-segment-width]');
         if (label) label.textContent = metres ? metres + ' 米' : '随流量自动';
         const seg = S.riverSel?.seg;
         const button = ui.panel.querySelector('[data-river-seg].on');
         if (button && seg != null) button.textContent = (seg + 1) + '·' + (metres ? metres + ' m' : '自动');
     }
-    function riverWidthValue(field, automatic) {
+    function riverWidthValue(field: any, automatic: any) {
         if (!field.validity.valid) return NaN;
         return !field.value && automatic ? 0 : field.valueAsNumber;
     }
-    function previewRiverWidth(field) {
+    function previewRiverWidth(field: any) {
         const selected = selRiver();
         if (!selected) return;
         const { r, v, seg } = selected, metres = riverWidthValue(field, seg > 0 || !!r.channel);
@@ -191,7 +191,7 @@
         draw();
     }
     // Changing a width keeps the original centerline and creates one undo step.
-    function setSegWidth(level) {
+    function setSegWidth(level: any) {
         const previewed = S.riverWidthPreview;
         S.riverWidthPreview = null;
         const sel = selRiver();
@@ -279,26 +279,26 @@
             return;
         S.riverSel = null;
         if (sel.r === S.generatedSelection) { S.generatedSelection = null; riverUi(); riverHint(); return; }
-        setRivers(d, d.rivers.filter(r => r !== sel.r), '已删除一条手绘河道：重新预览水系后恢复原来的流向');
+        setRivers(d, d.rivers.filter((r: any) => r !== sel.r), '已删除一条手绘河道：重新预览水系后恢复原来的流向');
         riverUi();
         riverHint();
     }
     // 预览水系里河道的线宽（按流量 / 门槛）；编辑时的示意宽度与之一致
-    const riverStroke = q => Math.min(3.2, 0.5 + Math.log2(Math.max(0.5, q)) * 0.35) * 1.4 + 0.25;
-    const authoredStroke = (m, px) => G.Hydro.riverWidthPixels(m, S.metresPerCell * px);
+    const riverStroke = (q: any) => Math.min(3.2, 0.5 + Math.log2(Math.max(0.5, q)) * 0.35) * 1.4 + 0.25;
+    const authoredStroke = (m: any, px: any) => G.Hydro.riverWidthPixels(m, S.metresPerCell * px);
     const nativeRiverStrokes = new WeakMap();
-    function nativeAutoStrokes(v, layer) {
+    function nativeAutoStrokes(v: any, layer: any) {
         const channel = v.r.channel, R = layer?.field;
         if (!channel || channel.reshaped || !R) return null;
         const cached = nativeRiverStrokes.get(v.r.p);
         if (cached?.field === R) return cached.strokes;
         const x = Math.fround(v.pts[0] * 2), y = Math.fround(v.pts[1] * 2);
-        const reach = R.offs.findIndex(i => R.cells[i] === channel.start && R.pts[i * 7] === x && R.pts[i * 7 + 1] === y);
+        const reach = R.offs.findIndex((i: any) => R.cells[i] === channel.start && R.pts[i * 7] === x && R.pts[i * 7 + 1] === y);
         let strokes = null;
         if (reach >= 0) {
             const a = R.offs[reach], last = R.offs[reach + 1] - 1;
             const stride = Math.ceil((last - a) / 1999);
-            strokes = v.j.slice(1).map((j, i) => {
+            strokes = v.j.slice(1).map((j: any, i: any) => {
                 const k = Math.min(last, a + Math.round((v.j[i] + j) / 2) * stride);
                 return Math.round(riverStroke(R.pts[k * 7 + 2] / layer.qth) * 5) / 5;
             });
@@ -308,7 +308,7 @@
     }
     const RIVER_INK = 'rgba(40,110,170,.9)';
     // 笔迹第一次进入海或湖的点序号（之后的部分不成河）；没进水为 null
-    function riverWetFrom(v) {
+    function riverWetFrom(v: any) {
         const d = doc(), key = d.terrainRev + '|' + (S.natRev === d.terrainRev && S.nat ? 'n' : '-');
         if (v.wetKey === key)
             return v.wet;
@@ -326,11 +326,11 @@
         v.wet = wet;
         return wet;
     }
-    function riverPaths(v) {
+    function riverPaths(v: any) {
         const wet = riverWetFrom(v), cut = riverPreview()?.cut;
         if (v.paths && v.paths.wet === wet && v.paths.cut === cut) return v.paths;
         const dry = [], P = v.pts, stop = wet == null ? Infinity : wet;
-        const intersectsCut = cut?.size ? (ax, ay, bx, by) => {
+        const intersectsCut = cut?.size ? (ax: any, ay: any, bx: any, by: any) => {
             const dx = bx - ax, dy = by - ay, steps = Math.max(1, Math.ceil(Math.hypot(dx, dy) * 4));
             for (let n = 0; n <= steps; n++) {
                 const x = Math.floor(2 * wrapX(ax + dx * n / steps)), y = Math.floor(2 * (ay + dy * n / steps));
@@ -358,7 +358,7 @@
         }
         return v.paths = { dry, tail, wet, cut };
     }
-    function paintRiver(v, px, layer, widths = v.w) {
+    function paintRiver(v: any, px: any, layer: any, widths = v.w) {
         const { dry, tail } = riverPaths(v);
         if (tail && (S.tool === 'riverEdit' || S.tool === 'riverDraw')) {
             ctx.strokeStyle = 'rgba(70,80,92,.55)';
@@ -370,17 +370,17 @@
         const levels = riverLevels(widths, v.r.channel);
         const auto = levels.includes(0) ? nativeAutoStrokes(v, layer) : null;
         ctx.strokeStyle = RIVER_INK;
-        dry.forEach((path, i) => {
+        dry.forEach((path: any, i: any) => {
             if (!path) return;
             ctx.lineWidth = (levels[i] ? authoredStroke(levels[i], px) : (auto?.[i] ?? 1.25)) * px;
             ctx.stroke(path);
         });
     }
-    function drawRiverEdits(sc, layer) {
+    function drawRiverEdits(sc: any, layer: any) {
         const d = doc(), px = 1 / sc, W = d.W, H = d.H, g = S.riverGesture, widthPreview = S.riverWidthPreview;
         if (!layer.draw.length && !layer.cuts.length && !g && !widthPreview)
             return;
-        const line = (p, scaled) => {
+        const line = (p: any, scaled: any) => {
             const P = new Path2D();
             let x = scaled ? p[0] * W : p[0], y = scaled ? p[1] * H : p[1];
             P.moveTo(x, y);
@@ -396,7 +396,7 @@
             }
             return P;
         };
-        const paintCut = (P, size, live) => {
+        const paintCut = (P: any, size: any, live: any) => {
             ctx.setLineDash([2.5 * px, 2 * px]);
             ctx.strokeStyle = 'rgba(255,250,240,.85)';
             ctx.lineWidth = (3.5 + 2 * size) * px;
@@ -424,7 +424,7 @@
         }
     }
     // 覆盖层：正在画的河（含跟着指针的下一段）、选中河的节点与选中段
-    function drawRiverOverlay(p, highlight = false) {
+    function drawRiverOverlay(p: any, highlight = false) {
         const d = doc(), W = d.W, H = d.H, s = p.s * dpr, px = 1 / p.s;
         let knots = null, curve = null, v = null, segPath = null, active = null, snap = null, width = 2.2;
         if (!highlight && S.tool === 'riverDraw' && S.riverDraft && !(S.riverGesture?.kind === 'draw' && S.riverGesture.moved)) {
@@ -513,7 +513,7 @@
         ctx.restore();
     }
     const editKeys = new WeakMap();
-    function riverEditKey(edit) {
+    function riverEditKey(edit: any) {
         if (!editKeys.has(edit)) editKeys.set(edit, JSON.stringify(edit));
         return editKeys.get(edit);
     }
@@ -529,8 +529,8 @@
         const replacing = (S.riverGesture?.preview && S.riverGesture.river) || S.riverWidthPreview?.river || null;
         const cache = S.riverLayers;
         if (cache && cache.field === field && cache.base === base && cache.edits === edits && cache.replacing === replacing) return cache;
-        const prior = new Map(base.filter(r => r.k === 'draw').map(r => [r.id, r]));
-        const current = new Map(edits.filter(r => r.k === 'draw').map(r => [r.id, r]));
+        const prior: any = new Map(base.filter((r: any) => r.k === 'draw').map((r: any) => [r.id, r]));
+        const current: any = new Map(edits.filter((r: any) => r.k === 'draw').map((r: any) => [r.id, r]));
         const draft = [...current.values()].filter(r => !prior.has(r.id) || riverEditKey(r) !== riverEditKey(prior.get(r.id)));
         const hidden = new Set([...prior.values()].filter(r => !current.has(r.id) || riverEditKey(r) !== riverEditKey(current.get(r.id))).map(r => r.id));
         const starts = new Set(), cells = new Set();
@@ -541,18 +541,18 @@
                 for (const c of r.channel.cells?.slice(0, -1) || []) cells.add(c);
         }
         if (replacing) hidden.add(replacing.id);
-        const cuts = edits.filter(r => r.k === 'cut');
+        const cuts = edits.filter((r: any) => r.k === 'cut');
         const cut = G.Hydro.riverCutCells(cuts, d.W * 2, d.H * 2);
         return S.riverLayers = { field, base, edits, replacing, draw: draft, hidden, starts, cells, cuts, cut, qth: field?.qth || app.data?.qth };
     }
-    function hiddenRiverEdge(layer, reach, point) {
+    function hiddenRiverEdge(layer: any, reach: any, point: any) {
         const r = layer.field, from = r.cells[point - 1];
         if (layer.cut.has(from) || layer.cut.has(r.cells[point])) return true;
         const owner = r.editIds?.[(r.owners?.[point - 1] || 0) - 1];
         return owner ? layer.hidden.has(owner) : layer.cells.has(from) || layer.starts.has(r.cells[r.offs[reach]]);
     }
     const riverPathCache = new WeakMap();
-    function riverPathList(layer, W) {
+    function riverPathList(layer: any, W: any) {
         const R = layer.field, hit = riverPathCache.get(layer);
         if (hit) return hit;
         const list = [], q0 = layer.qth, tiers = R.tiers;
@@ -560,7 +560,7 @@
             const a = R.offs[r], b = R.offs[r + 1];
             if (b - a < 2) continue;
             const q = R.pts[(b - 1) * 7 + 2] / q0, tier = tiers ? tiers[r] : 0;
-            let path = null, previousWidth = null, previousX = R.pts[a * 7] / 2, previousY = R.pts[a * 7 + 1] / 2;
+            let path: any = null, previousWidth = null, previousX = R.pts[a * 7] / 2, previousY = R.pts[a * 7 + 1] / 2;
             for (let k = a + 1; k < b; k++) {
                 const x = R.pts[k * 7] / 2, y = R.pts[k * 7 + 1] / 2;
                 if (hiddenRiverEdge(layer, r, k) || Math.abs(x - previousX) > W / 2) {
@@ -583,7 +583,7 @@
         riverPathCache.set(layer, list);
         return list;
     }
-    function strokeRivers(c, layer, W, sc) {
+    function strokeRivers(c: any, layer: any, W: any, sc: any) {
         const tiers = layer.field.tiers, tMax = riverLevel(), px = 1 / sc;
         c.strokeStyle = RIVER_INK;
         for (const e of riverPathList(layer, W)) {
@@ -592,9 +592,9 @@
             c.stroke(e.path);
         }
     }
-    let riverLayer = null;
-    function drawRiverLayer(layer, p, s, k0, k1, W, moving) {
-        const cv = ui.cv, paint = c => { for (let k = k0; k <= k1; k++) {
+    let riverLayer: any = null;
+    function drawRiverLayer(layer: any, p: any, s: any, k0: any, k1: any, W: any, moving: any) {
+        const cv = ui.cv, paint = (c: any) => { for (let k = k0; k <= k1; k++) {
             c.save();
             c.translate(k * W, 0);
             strokeRivers(c, layer, W, p.s);
@@ -624,7 +624,7 @@
         ctx.drawImage(riverLayer.cv, 0, 0);
         ctx.restore();
     }
-    function drawVectors(sc) {
+    function drawVectors(sc: any) {
         const px = 1 / sc;
         // 1.5.0：湖面与河流在 drawNow 里先画（河流见 drawRiverLayer），这里只画城市边界
         const cityContext = editingCities();
@@ -658,7 +658,7 @@
             }
         }
     }
-    function drawVisibleRoads(view) {
+    function drawVisibleRoads(view: any) {
         const d = doc(), px = 1 / view.s, margin = 5 * px;
         const left = -view.x0 * px - margin, right = (ui.cv.width / dpr - view.x0) * px + margin;
         const top = -view.y0 * px - margin, bottom = (ui.cv.height / dpr - view.y0) * px + margin;
@@ -674,7 +674,7 @@
         if (selected && (S.step !== 'roads' || S.tool !== 'select' || selected.needsRebuild))
             drawRoad(selected, px, left, right, true);
     }
-    function drawMapObjects(sc, wrapOffset) {
+    function drawMapObjects(sc: any, wrapOffset: any) {
         const d = doc(), px = 1 / sc, view = vp(), pad = 512 * px, cityContext = editingCities();
         const visible = { left: -view.x0 / sc - wrapOffset - pad, right: (ui.cv.width / dpr - view.x0) / sc - wrapOffset + pad,
             top: -view.y0 / sc - pad, bottom: (ui.cv.height / dpr - view.y0) / sc + pad };
@@ -716,7 +716,7 @@
             ctx.font = `${13 * px}px serif`;
             for (const e of list)
                 if (e.origin) {
-                    ctx.fillStyle = rgb(e.color);
+                    ctx.fillStyle = rgbStudio(e.color);
                     ctx.strokeStyle = '#2c241a';
                     ctx.lineWidth = 1.2 * px;
                     ctx.beginPath();
@@ -788,8 +788,8 @@
         }
     }
     // 笔刷预览：按纬度修正的足迹圈；地形笔刷另标出主要作用区
-    const displayedHumanAt = (layer, x, y) => layer === curLayer() && S.humanPreview ? S.humanPreview.sample(x, y) : C.humanAt(doc(), layer, x, y);
-    function visibleSeed(layer, x, y) {
+    const displayedHumanAt = (layer: any, x: any, y: any) => layer === curLayer() && S.humanPreview ? S.humanPreview.sample(x, y) : C.humanAt(doc(), layer, x, y);
+    function visibleSeed(layer: any, x: any, y: any) {
         const d = doc(), id = displayedHumanAt(layer, x, y), h = d.human;
         if (C.humanAt(d, layer, x, y) === id)
             return [x, y];
@@ -808,7 +808,7 @@
             }
         return best;
     }
-    function ownerTag(x, y) {
+    function ownerTag(x: any, y: any) {
         const d = doc(), lay = curLayer();
         if (S.ro || S.compare || !['country', 'province'].includes(S.step) || y < 0 || y >= d.H)
             return null;
@@ -849,7 +849,7 @@
         return [nm, 0];
     }
     const roadPaths = new WeakMap();
-    function drawRoad(road, px, left, right, selected = false, endpoint) {
+    function drawRoad(road: any, px: any, left: any, right: any, selected = false, endpoint?: any) {
         const pts = road.pts, widthInCells = doc().W;
         let cached = roadPaths.get(pts);
         if (endpoint || !cached || cached.width !== widthInCells || cached.length !== pts.length) {
@@ -878,7 +878,7 @@
         }
         ctx.setLineDash([]);
     }
-    function drawRoadOverlay(p, road, draft) {
+    function drawRoadOverlay(p: any, road: any, draft: any) {
         const W = doc().W, s = p.s * dpr, px = 1 / p.s;
         const hover = draft && (S.roadHover || (S.hover && { x: S.hover[0], y: S.hover[1] }));
         const end = hover && [hover.x, hover.y];
@@ -914,7 +914,7 @@
         const p = vp();
         if (S.step === 'roads' && !S.compare && !S.ro && S.ov.roads) {
             const draft = S.draft || S.roadGesture?.start;
-            const road = draft || S.roadGesture?.preview || (S.tool === 'select' && editingRoad(doc().roads.find(r => r.id === S.road)));
+            const road = draft || S.roadGesture?.preview || (S.tool === 'select' && editingRoad(doc().roads.find((r: any) => r.id === S.road)));
             if (road && !road.needsRebuild)
                 drawRoadOverlay(p, road, !!draft);
         }
@@ -930,8 +930,8 @@
             ctx.font = `600 ${13 * dpr}px "Noto Serif SC", serif`;
             ctx.textBaseline = 'middle';
             const tw = ctx.measureText(tag[0]).width, w = tw + 16 * dpr, gap = rx + 10 * dpr;
-            const bx = clamp(sx > ui.cv.width / 2 ? sx - gap - w : sx + gap, 0, Math.max(0, ui.cv.width - w));
-            const bh = 22 * dpr, by = clamp(sy - bh / 2, 0, ui.cv.height - bh);
+            const bx = clampStudio(sx > ui.cv.width / 2 ? sx - gap - w : sx + gap, 0, Math.max(0, ui.cv.width - w));
+            const bh = 22 * dpr, by = clampStudio(sy - bh / 2, 0, ui.cv.height - bh);
             ctx.fillStyle = tag[1] ? 'rgba(122,31,18,.92)' : 'rgba(251,246,234,.94)';
             ctx.strokeStyle = 'rgba(122,90,40,.5)';
             ctx.lineWidth = 1 * dpr;
@@ -993,8 +993,8 @@
     }
     // ---------- 指针 ----------
     const ptrs = new Map();
-    let panning = null, pinch = null, dragCity = null, provinceTap = null;
-    function editingRoad(road) {
+    let panning: any = null, pinch: any = null, dragCity: any = null, provinceTap: any = null;
+    function editingRoad(road: any) {
         if (!road)
             return null;
         const d = doc(), cache = S.roadView;
@@ -1005,15 +1005,15 @@
         S.roadView = { road, pts: road.pts, knots: road.knots, roads: d.roads, count: d.roads.length, view };
         return view;
     }
-    function lockedRoadNode(road, node) {
+    function lockedRoadNode(road: any, node: any) {
         const view = editingRoad(road);
         S.roadView.locks ??= C.roadNodeLocks(doc(), view);
         return S.roadView.locks.has(node);
     }
-    function visibleRoadNodes(road, selected) {
+    function visibleRoadNodes(road: any, selected: any) {
         const knots = C.roadKnots(road), W = doc().W, p = vp(), last = knots.length / 2 - 1;
-        const center = (S.vw / 2 - p.x0) / p.s, occupied = new Set(), indices = [];
-        function include(i, priority) {
+        const center = (S.vw / 2 - p.x0) / p.s, occupied = new Set(), indices: any = [];
+        function include(i: any, priority: any) {
             const x = knots[i * 2], y = knots[i * 2 + 1];
             const sx = p.x0 + (x + Math.round((center - x) / W) * W) * p.s, sy = p.y0 + y * p.s;
             if (sx < -12 || sx > S.vw + 12 || sy < -12 || sy > S.vh + 12)
@@ -1033,17 +1033,17 @@
                 include(i, false);
         return indices;
     }
-    function roadPoint(d, snap, x, y, reference) {
+    function roadPoint(d: any, snap: any, x: any, y: any, reference?: any) {
         let px = snap ? snap.x : +x.toFixed(2);
         if (reference != null)
             px += Math.round((reference - px) / d.W) * d.W;
         else if (px < 0 || px >= d.W)
             px -= Math.floor(px / d.W) * d.W;
-        return [px, snap ? snap.y : clamp(+y.toFixed(2), 0, d.H - .01)];
+        return [px, snap ? snap.y : clampStudio(+y.toFixed(2), 0, d.H - .01)];
     }
-    function beginRoadGesture(e, x, y, kind) {
+    function beginRoadGesture(e: any, x: any, y: any, kind: any) {
         const d = doc(), previous = S.draft;
-        const gesture = {
+        const gesture: any = {
             pointerId: e.pointerId, tool: S.tool, previous, selection: S.road,
             sx: e.offsetX, sy: e.offsetY, x, y, tolerance: e.pointerType === 'touch' ? 8 : 4, moved: false
         };
@@ -1055,7 +1055,7 @@
             };
         }
         else {
-            gesture.road = d.roads.find(r => r.id === S.road);
+            gesture.road = d.roads.find((r: any) => r.id === S.road);
             const radius = roadSnapRadius(e.pointerType);
             if (gesture.road && !gesture.road.needsRebuild) {
                 gesture.base = editingRoad(gesture.road);
@@ -1088,11 +1088,11 @@
         S.roadHover = null;
         draw(true);
     }
-    function currentRoadGesture(g) {
+    function currentRoadGesture(g: any) {
         return S.step === 'roads' && S.tool === g.tool && !S.ro && !S.compare && !S.busy &&
-            S.road === g.selection && S.draft === g.previous && (!g.road || doc().roads.find(r => r.id === g.selection) === g.road);
+            S.road === g.selection && S.draft === g.previous && (!g.road || doc().roads.find((r: any) => r.id === g.selection) === g.road);
     }
-    function prepareRoadNode(g) {
+    function prepareRoadNode(g: any) {
         if (g.preview || g.locked || !g.road || (g.node == null && !g.hit))
             return;
         if (g.hit) {
@@ -1105,7 +1105,7 @@
             else {
                 // Dense roads can have a real node hidden between two visible handles.
                 const at = C.roadKnotInsert(g.base, g.hit), k = C.roadKnots(g.base);
-                const dist = i => Math.hypot(k[2 * i] - (g.hit.x - g.hit.shift), k[2 * i + 1] - g.hit.y);
+                const dist = (i: any) => Math.hypot(k[2 * i] - (g.hit.x - g.hit.shift), k[2 * i + 1] - g.hit.y);
                 g.node = dist(at - 1) < dist(at) ? at - 1 : at;
                 g.hit = null;
                 g.locked = lockedRoadNode(g.road, g.node);
@@ -1117,7 +1117,7 @@
         g.originX = g.preview.knots[g.node * 2];
         g.originY = g.preview.knots[g.node * 2 + 1];
     }
-    function moveRoadGesture(g, e, x, y) {
+    function moveRoadGesture(g: any, e: any, x: any, y: any) {
         if (!g.moved && Math.hypot(e.offsetX - g.sx, e.offsetY - g.sy) < g.tolerance)
             return;
         g.moved = true;
@@ -1137,7 +1137,7 @@
         knots[k + 1] = ny;
         g.preview.pts = C.reshapeRoad(g.base, knots, doc().H);
     }
-    function completeRoadGesture(g, e) {
+    function completeRoadGesture(g: any, e: any) {
         const d = doc(), [x, y] = toCell(e.offsetX, e.offsetY);
         const outside = e.offsetX < 0 || e.offsetX >= S.vw || e.offsetY < 0 || e.offsetY >= S.vh;
         if (e.type !== 'pointerup' || outside || y < 0 || y >= d.H || !currentRoadGesture(g)) {
@@ -1197,13 +1197,13 @@
                 $('stPanel').scrollTop = 0;
         }
     }
-    function commitRoadShape(road, nextKnots, selectedIndex, points) {
+    function commitRoadShape(road: any, nextKnots: any, selectedIndex: any, points: any) {
         const d = doc();
-        if (!road || road.needsRebuild || d.roads.find(r => r.id === S.road) !== road || nextKnots.length < 4)
+        if (!road || road.needsRebuild || d.roads.find((r: any) => r.id === S.road) !== road || nextKnots.length < 4)
             return;
         S.roadNode = selectedIndex;
         const view = editingRoad(road), prev = C.roadKnots(view);
-        if (prev.length === nextKnots.length && prev.every((v, i) => v === nextKnots[i])) {
+        if (prev.length === nextKnots.length && prev.every((v: any, i: any) => v === nextKnots[i])) {
             renderPanel();
             draw(true);
             return;
@@ -1218,8 +1218,8 @@
         push({ type: 'roadEdit', layer, before, after: C.snapshotRoadEdit(d, ids, layer) });
         changed('objects');
     }
-    function cityLand(d, x, y) { const h = C.humanView(d); return y >= 0 && y < d.H && !!h.land[C.cellOf(h, x * 2, y * 2)]; }
-    function recordRegionEdit(d, rec) {
+    function cityLand(d: any, x: any, y: any) { const h = C.humanView(d); return y >= 0 && y < d.H && !!h.land[C.cellOf(h, x * 2, y * 2)]; }
+    function recordRegionEdit(d: any, rec: any) {
         if (rec.layer === 'province') {
             const ids = new Set(rec.before);
             for (const id of rec.after)
@@ -1231,7 +1231,7 @@
         }
         push(rec);
     }
-    function placeCity(d, x, y) {
+    function placeCity(d: any, x: any, y: any) {
         const cell = C.cellOf(d, x, y), coastal = d.terrain[cell] > 0 && C.isCoastal(d, cell, S.A);
         const name = C.placeNamer(d)(coastal ? 'port' : 'city', x, y);
         const city = { id: C.nextId(d), name, x, y, size: 'city', pop: C.CITY_POPULATION.city,
@@ -1243,7 +1243,7 @@
     }
     function cancelCityDrag() { if (!dragCity)
         return; dragCity.c.x = dragCity.x; dragCity.c.y = dragCity.y; dragCity = null; draw(); }
-    function pickProvinceAt(d, x, y, radius) {
+    function pickProvinceAt(d: any, x: any, y: any, radius: any) {
         const city = S.ov.cities && cityAt(x, y, radius);
         if (city && showProvinceCity(city.id))
             return;
@@ -1260,13 +1260,13 @@
         if (!province)
             hint(country >= 0 ? '这里还没有省份：选择省份后染色，或补全空白' : '这里没有省份');
     }
-    function placeProvinceCity(d, tool, x, y, radius) {
+    function placeProvinceCity(d: any, tool: any, x: any, y: any, radius: any) {
         const province = C.entity(d, 'province', S.sel.province);
         if (tool === 'placeSeat' && !province) {
             hint('请先选择省份');
             return;
         }
-        const existing = tool === 'placeCity' ? cityAt(x, y, radius) : cityAt(x, y, radius, city => {
+        const existing = tool === 'placeCity' ? cityAt(x, y, radius) : cityAt(x, y, radius, (city: any) => {
             const a = C.cityAffiliation(d, city);
             return a.province === province.id && a.country === province.country;
         });
@@ -1276,7 +1276,7 @@
                 hint('这座城市不属于选中的省份');
                 return;
             }
-            const inside = (cx, cy) => cityLand(d, cx, cy) && (tool === 'placeCity' || C.humanAt(d, 'province', cx, cy) === province.id && C.humanAt(d, 'country', cx, cy) === province.country);
+            const inside = (cx: any, cy: any) => cityLand(d, cx, cy) && (tool === 'placeCity' || C.humanAt(d, 'province', cx, cy) === province.id && C.humanAt(d, 'country', cx, cy) === province.country);
             if (!inside(x, y) || !inside(px, py)) {
                 hint(tool === 'placeCity' ? '城市必须放在陆地上' : '请点选中省份境内的陆地');
                 return;
@@ -1294,10 +1294,10 @@
         showProvinceCity(city.id, tool === 'placeCity' ? 'placeCity' : 'citySelect');
         hint(tool === 'placeSeat' ? '已将「' + city.name + '」设为治所' : (existing ? '已选中「' : '已新建「') + city.name + '」');
     }
-    function tapMoved(tap, e) {
+    function tapMoved(tap: any, e: any) {
         return Math.hypot(e.offsetX - tap.sx, e.offsetY - tap.sy) >= tap.tolerance;
     }
-    function onDown(e) {
+    function onDown(e: any) {
         if (ptrs.size >= 2)
             return;
         ui.cv.setPointerCapture(e.pointerId);
@@ -1325,7 +1325,7 @@
         if (y < 0 || y >= d.H)
             return;
         if (['paint', 'erase', 'lasso', 'fill', 'annex', 'annexProvince'].includes(t) && (layer === 'province' || layer === 'country' && d.provinces.length) && !seatScoresReady(d)) {
-            prepareSeatScores(d).then(ready => { if (ready && on)
+            prepareSeatScores(d).then((ready: any) => { if (ready && on)
                 hint('治所选址已就绪，可以画界'); });
             return;
         }
@@ -1341,7 +1341,7 @@
             return;
         }
         if (t === 'riverEdit') {
-            const field = document.activeElement;
+            const field: any = document.activeElement;
             if (field?.matches('[data-river-width=segment]')) field.blur();
             beginRiverEdit(e, x, y);
             return;
@@ -1351,7 +1351,7 @@
             if (hit && S.riverSel?.id === hit.id)
                 S.riverSel = null;
             if (hit)
-                setRivers(d, d.rivers.filter(r => r !== hit), hit.k === 'cut' ? '已删除一处截断：重新预览水系后下游恢复' : '已删除一条手绘河道：重新预览水系后恢复原来的流向');
+                setRivers(d, d.rivers.filter((r: any) => r !== hit), hit.k === 'cut' ? '已删除一处截断：重新预览水系后下游恢复' : '已删除一条手绘河道：重新预览水系后恢复原来的流向');
             else
                 hint('点手绘河道或截断处的笔迹即可删除；推演出的河流请用“截断河流”');
             return;
@@ -1438,7 +1438,7 @@
                 hint('请点另一国已划定的省份');
                 return;
             }
-            annex(A, v, province).catch(err => toast('吞并失败：' + err.message));
+            annex(A, v, province).catch((err: any) => toast('吞并失败：' + err.message));
             return;
         }
         if (layer === 'province' && ['pick', 'citySelect', 'placeSeat', 'placeCity'].includes(t)) {
@@ -1494,7 +1494,7 @@
         if (S.step === 'roads' && (t === 'select' || roadKind(t)))
             beginRoadGesture(e, x, y, roadKind(t));
     }
-    function onMove(e) {
+    function onMove(e: any) {
         if (!S)
             return;
         const prev = ptrs.get(e.pointerId);
@@ -1546,7 +1546,7 @@
                 g.moved = true;
             const lx = g.pts[g.pts.length - 2], ly = g.pts[g.pts.length - 1];
             if (Math.hypot(x - lx, y - ly) >= 0.3) {
-                g.pts.push(x, clamp(y, 0, d.H - 0.001));
+                g.pts.push(x, clampStudio(y, 0, d.H - 0.001));
                 draw();
             }
             return;
@@ -1584,7 +1584,7 @@
             if (!g.moved)
                 g.before = C.snapshotCityMoves(d, [g.c]);
             g.moved = true;
-            const nx = +wrapX(g.x + x - g.startX).toFixed(2) % d.W, ny = +clamp(g.y + y - g.startY, 0, d.H - 0.01).toFixed(2);
+            const nx = +wrapX(g.x + x - g.startX).toFixed(2) % d.W, ny = +clampStudio(g.y + y - g.startY, 0, d.H - 0.01).toFixed(2);
             if (!cityLand(d, nx, ny)) {
                 hint('城市必须放在陆地上');
                 return;

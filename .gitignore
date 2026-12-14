@@ -171,3 +171,7 @@ site/engine/app/sheet.js
 site/engine/app/ui-icons.js
 site/engine/app/creation-coast-worker.js
 site/engine/app/creation-save-worker.js
+
+# app 巨型文件拼装输出（build:ui-parts 生成）
+site/engine/app/creation-studio.js
+site/engine/app/timeline.js

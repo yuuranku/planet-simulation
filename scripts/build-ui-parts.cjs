@@ -17,19 +17,23 @@ for (const stem of STEMS) {
   const srcDir = path.join(root, `src/ui/parts/${stem}`);
   const builtDir = path.join(root, `site/engine/app/parts/${stem}`);
   const names = fs.readdirSync(srcDir).sort();
-  const middles = names.filter(n => /^\d+-body\.part\.js$/.test(n));
+  const middles = [...new Set(names
+    .filter(n => /^\d+-body\.(ts|part\.js)$/.test(n))
+    .map(n => n.replace(/\.(ts|part\.js)$/, ".js")))].sort();
   if (!middles.length) throw new Error(`${stem}: 没有中间段文件`);
   const parts = [];
   parts.push(fs.readFileSync(path.join(srcDir, "00-head.part.js"), "utf8"));
-  for (const part of middles) {
-    const built = path.join(builtDir, part.replace(/\.part\.js$/, ".js"));
+  middles.forEach((part, idx) => {
+    const built = path.join(builtDir, part);
     if (fs.existsSync(built)) {
-      // esbuild 给 TS 输出加 "use strict"; 首行，拼接前剥掉（head 里已有）
-      parts.push(fs.readFileSync(built, "utf8").replace(/^"use strict";\n/, ""));
+      // esbuild 给 TS 输出加 "use strict"; 首行：后续段剥掉（中段不需要），
+      // 首段保留——它在 head 的 IIFE 开括号之后，正是原文件的严格指令位置
+      const text = fs.readFileSync(built, "utf8");
+      parts.push(idx === 0 ? text : text.replace(/^"use strict";\n/, ""));
     } else {
-      parts.push(fs.readFileSync(path.join(srcDir, part), "utf8"));
+      parts.push(fs.readFileSync(path.join(srcDir, part.replace(/\.js$/, ".part.js")), "utf8"));
     }
-  }
+  });
   parts.push(fs.readFileSync(path.join(srcDir, "99-tail.part.js"), "utf8"));
   const text = parts.map(p => (p.endsWith("\n") ? p : p + "\n")).join("");
   const out = path.join(root, `site/engine/app/${stem}.js`);

@@ -1,4 +1,4 @@
-    let gv = null, gctx = null, gimg = null, gbuf = null, gR, gG, gB, gA, crisp, prevGA = null, cR, cG, cB, cAa, cN, CW = 0, CH = 0, UXr, UYr, UZr;
+    let gv: any = null, gctx: any = null, gimg: any = null, gbuf: any = null, gR: any, gG: any, gB: any, gA: any, crisp: any, prevGA: any = null, cR: any, cG: any, cB: any, cAa: any, cN: any, CW: any = 0, CH: any = 0, UXr: any, UYr: any, UZr: any;
     function prepGradient() {
         gv = document.createElement('canvas');
         gv.width = H.W;
@@ -20,7 +20,7 @@
         cB = new Float32Array(CW * CH);
         cAa = new Float32Array(CW * CH);
         cN = new Float32Array(CW * CH);
-        for (let i = 0; i < H.regionOf.length; i++)
+        for (let i: any = 0; i < H.regionOf.length; i++)
             if (H.regionOf[i]) {
                 const y = (i / H.W) | 0, x = i - y * H.W;
                 cN[((y / GB) | 0) * CW + ((x / GB) | 0)]++;
@@ -28,16 +28,16 @@
         UXr = new Float64Array(n);
         UYr = new Float64Array(n);
         UZr = new Float64Array(n);
-        for (let r = 1; r < n; r++) {
+        for (let r: any = 1; r < n; r++) {
             const lon = H.cx[r] / H.FW * 2 * Math.PI, lat = (0.5 - H.cy[r] / H.FH) * Math.PI;
             UXr[r] = Math.cos(lat) * Math.cos(lon);
             UYr[r] = Math.cos(lat) * Math.sin(lon);
             UZr[r] = Math.sin(lat);
         }
     }
-    const kmR = (a, b) => { const dx = UXr[a] - UXr[b], dy = UYr[a] - UYr[b], dz = UZr[a] - UZr[b]; return Math.sqrt(dx * dx + dy * dy + dz * dz) * (H.Rkm || 6371); };
-    let gradientKernel;
-    function bindGradient(instance) {
+    const kmR = (a: any, b: any) => { const dx = UXr[a] - UXr[b], dy = UYr[a] - UYr[b], dz = UZr[a] - UZr[b]; return Math.sqrt(dx * dx + dy * dy + dz * dz) * (H.Rkm || 6371); };
+    let gradientKernel: any;
+    function bindGradient(instance: any) {
         gradientKernel = instance.exports;
     }
     function bindGradientFallback() {
@@ -45,9 +45,9 @@
     }
     function buildGradient() {
         const n = H.nR + 1;
-        let changed = !prevGA;
+        let changed: any = !prevGA;
         if (!changed)
-            for (let r = 1; r < n; r++)
+            for (let r: any = 1; r < n; r++)
                 if (gA[r] !== prevGA[r * 4] || (gA[r] && (gR[r] !== prevGA[r * 4 + 1] || gG[r] !== prevGA[r * 4 + 2] || gB[r] !== prevGA[r * 4 + 3]))) {
                     changed = true;
                     break;
@@ -56,7 +56,7 @@
             return;
         if (!prevGA)
             prevGA = new Float32Array(n * 4);
-        for (let r = 1; r < n; r++) {
+        for (let r: any = 1; r < n; r++) {
             prevGA[r * 4] = gA[r];
             prevGA[r * 4 + 1] = gR[r];
             prevGA[r * 4 + 2] = gG[r];
@@ -68,7 +68,7 @@
             const { memory, gradient_prepare, gradient_buffer, gradient_run } = gradientKernel;
             const cells = W * Hh, coarse = CW * CH;
             if (gradient_prepare(cells, n, coarse, cells * 4)) {
-                let buffer = memory.buffer;
+                let buffer: any = memory.buffer;
                 new Uint32Array(buffer, gradient_buffer(0), cells).set(reg);
                 new Float32Array(buffer, gradient_buffer(1), n).set(gR);
                 new Float32Array(buffer, gradient_buffer(2), n).set(gG);
@@ -91,14 +91,14 @@
         }
         gctx.putImageData(gimg, 0, 0);
     }
-    function buildGradientJs(W, Hh, reg, n, own) {
+    function buildGradientJs(W: any, Hh: any, reg: any, n: any, own: any) {
         cR.fill(0);
         cG.fill(0);
         cB.fill(0);
         cAa.fill(0);
-        for (let y = 0; y < Hh; y++) {
+        for (let y: any = 0; y < Hh; y++) {
             const cy = ((y / GB) | 0) * CW;
-            for (let x = 0; x < W; x++) {
+            for (let x: any = 0; x < W; x++) {
                 const r = reg[y * W + x];
                 if (!r)
                     continue;
@@ -112,7 +112,7 @@
                 cAa[k] += a;
             }
         }
-        for (let k = 0; k < cN.length; k++)
+        for (let k: any = 0; k < cN.length; k++)
             if (cN[k]) {
                 cR[k] /= cN[k];
                 cG[k] /= cN[k];
@@ -120,15 +120,15 @@
                 cAa[k] /= cN[k];
             }
         gbuf.fill(0);
-        for (let y = 0; y < Hh; y++) {
+        for (let y: any = 0; y < Hh; y++) {
             const v = (y + 0.5) / GB - 0.5, y0 = Math.max(0, Math.min(CH - 1, Math.floor(v))), y1 = Math.min(CH - 1, y0 + 1), fy = Math.max(0, Math.min(1, v - y0));
-            for (let x = 0; x < W; x++) {
+            for (let x: any = 0; x < W; x++) {
                 const i = y * W + x, r = reg[i];
                 if (!r || crisp[r])
                     continue;
                 const u = (x + 0.5) / GB - 0.5, xf = Math.floor(u), fx = u - xf, x0 = ((xf % CW) + CW) % CW, x1 = (x0 + 1) % CW;
-                let sw = 0, R0 = 0, G0 = 0, B0 = 0, A0 = 0;
-                const acc = (k, w) => { if (!cN[k] || !w)
+                let sw: any = 0, R0: any = 0, G0: any = 0, B0: any = 0, A0: any = 0;
+                const acc = (k: any, w: any) => { if (!cN[k] || !w)
                     return; sw += w; R0 += cR[k] * w; G0 += cG[k] * w; B0 += cB[k] * w; A0 += cAa[k] * w; };
                 acc(y0 * CW + x0, (1 - fx) * (1 - fy));
                 acc(y0 * CW + x1, fx * (1 - fy));
@@ -146,18 +146,18 @@
         }
     }
     // 凹形疆域、湖泊和飞地不能把国名或省名挤进邻国。
-    function labelPoint(regs, x, y) {
+    function labelPoint(regs: any, x: any, y: any) {
         const W = H.FW, row = Math.floor(y), col = ((Math.floor(x) % W) + W) % W;
         const at = row >= 0 && row < H.FH ? H.regionF[row * W + col] : 0;
         if (at > 0 && regs.includes(at))
             return [x, y];
-        let best = null, distance = Infinity;
+        let best: any = null, distance: any = Infinity;
         for (const r of regs) {
             if (!regionLabelPoints.has(r)) {
-                let point = null, dmin = Infinity;
-                for (let i = pxOff[r]; i < pxOff[r + 1]; i++) {
+                let point: any = null, dmin: any = Infinity;
+                for (let i: any = pxOff[r]; i < pxOff[r + 1]; i++) {
                     const f = pxList[i], py = Math.floor(f / W) + 0.5, px = f % W + 0.5;
-                    let dx = Math.abs(px - H.cx[r]);
+                    let dx: any = Math.abs(px - H.cx[r]);
                     dx = Math.min(dx, W - dx);
                     const d = dx * dx + (py - H.cy[r]) ** 2;
                     if (d < dmin) {
@@ -170,7 +170,7 @@
             const point = regionLabelPoints.get(r);
             if (!point)
                 continue;
-            let dx = Math.abs(point[0] - x);
+            let dx: any = Math.abs(point[0] - x);
             dx = Math.min(dx, W - dx);
             const d = dx * dx + (point[1] - y) ** 2;
             if (d < distance) {
@@ -184,13 +184,13 @@
     function recolor() {
         const nR = H.nR, y = year;
         const { byCountry } = diplomacy.at(y), pact = byCountry.get(focusP)?.group;
-        const isAlly = p => pact && pact.members.includes(p) && p !== focusP;
+        const isAlly = (p: any) => pact && pact.members.includes(p) && p !== focusP;
         const opponent = layer === 'alliance' ? pact?.against : undefined;
         polN.fill(0);
         ownedN.fill(0);
         const labG = new Map();
-        const addLab = (k, name, r, w, s) => {
-            let g = labG.get(k);
+        const addLab = (k: any, name: any, r: any, w: any, s: any) => {
+            let g: any = labG.get(k);
             if (!g)
                 labG.set(k, g = { key: k, name, cs: 0, sn: 0, sy: 0, w: 0, px: 0, regs: [], st: new Float64Array(9) });
             if (H.newW && H.newW[r] > 0.5)
@@ -216,14 +216,14 @@
         rkey.fill(-9);
         vasN = {};
         sysTally = { _w: 0, _tribal: 0 };
-        const systems = layer==='sys' ? [] : null;
+        const systems: any = layer==='sys' ? [] : null;
         armyTally = { _w: 0, _tribal: 0 };
         popTally = { sum: 0, area: 0, pop: [0, 0, 0, 0, 0], ar: [0, 0, 0, 0, 0] };
-        for (let r = 1; r <= nR; r++) {
+        for (let r: any = 1; r <= nR; r++) {
             const s = stageAt(r, y), cu = cultureAt(r, y, s), cuSince = LOG_SINCE;
-            let rgb = null, a = 0, grad = false;
+            let rgb: any = null, a: any = 0, grad: any = false;
             key[r] = cu === null ? -9 : cu; // 发展阶段图层里，不同文明之间也画界线（国家图层按政权）
-            let strp = 0;
+            let strp: any = 0;
             pkey[r] = -1;
             const fv = focusP >= 0 && layer !== 'alliance' && FOCUS_LAYERS.has(layer) ? (() => { const o = ownerAt(r, y); return o >= 0 && !inFocus(o, y) && focusVassal(o, y); })() : false;
             fvas[r] = fv ? 1 : 0;
@@ -257,7 +257,7 @@
                     ownedN[countryOf(p, y)]++;
                     const cp = capAt(p, y), cs = cp ? stageAt(cp[2], y) : 4;
                     if (isRebel(p, y)) {
-                        rgb = mix(rgb, [200, 40, 32], 0.55);
+                        rgb = mixTl(rgb, [200, 40, 32], 0.55);
                         a = 0.8;
                         strp = 1;
                         pkey[r] = -2;
@@ -302,7 +302,7 @@
                     rgb = sysColor(cl);
                     a = 0.8;
                     if (top !== country && !isRebel(p, y))
-                        rgb = mix(rgb, [255, 255, 255], 0.22);
+                        rgb = mixTl(rgb, [255, 255, 255], 0.22);
                     if (cl === 'rebel')
                         strp = 1;
                     else if (cl === 'tribal' || cl === 'nomad' || cl==='arcane-tribal' || cl==='arcane-nomad' || looseAtY(H.polities[p], y)) {
@@ -332,7 +332,7 @@
                     polN[p]++;
                     ownedN[countryOf(p, y)]++;
                     const k = isRebel(p, y) ? 'levy' : (G.MilitaryUI.msysAt(H, p, y) || 'levy'), S = G.Military.SYSTEMS[k];
-                    rgb = mix(S.color, [255, 255, 255], [0.42, 0.52, 0.34, 0.47][((p * 2654435761) >>> 0) % 4]);
+                    rgb = mixTl(S.color, [255, 255, 255], [0.42, 0.52, 0.34, 0.47][((p * 2654435761) >>> 0) % 4]);
                     a = 0.8;
                     if (isRebel(p, y))
                         strp = 1;
@@ -388,7 +388,7 @@
                 }
                 if (djCard && rgb) {
                     if (!djIn(t, y)) {
-                        rgb = mix(rgb, [208, 203, 194], 0.85);
+                        rgb = mixTl(rgb, [208, 203, 194], 0.85);
                         a = Math.min(a, 0.26);
                         strp = 0;
                     }
@@ -432,11 +432,11 @@
                         addLab('r' + f, H.religions[f].name, r, H.area[r], 0);
                 }
                 else {
-                    rgb = mix(cuColor(cu), [250, 246, 236], 0.55);
+                    rgb = mixTl(cuColor(cu), [250, 246, 236], 0.55);
                     a = 0.32;
                 }
                 if (relCard && rgb && f !== relCard.f) {
-                    rgb = mix(rgb, [208, 203, 194], 0.82);
+                    rgb = mixTl(rgb, [208, 203, 194], 0.82);
                     a = Math.min(a, 0.3);
                 }
                 else if (relCard && rgb)
@@ -446,7 +446,7 @@
             if (layer !== 'alliance' && focusP >= 0 && FOCUS_LAYERS.has(layer) && !fv) {
                 const o = ownerAt(r, y);
                 if (!inFocus(o, y) && !(layer === 'state' && isAlly(o)) && rgb) {
-                    rgb = mix(rgb, [208, 203, 194], 0.82);
+                    rgb = mixTl(rgb, [208, 203, 194], 0.82);
                     a = Math.min(a, 0.32);
                     strp = 0;
                 }
@@ -472,21 +472,21 @@
         }
         // 清晰层：全分辨率区块编号图查色，只重涂变了颜色的区块
         {
-            let x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, first = prevCol[0] === 1;
-            for (let r = 1; r <= nR; r++) {
+            let x0: any = 1e9, y0: any = 1e9, x1: any = -1, y1: any = -1, first: any = prevCol[0] === 1;
+            for (let r: any = 1; r <= nR; r++) {
                 const c = col[r];
                 if (c === prevCol[r])
                     continue;
                 prevCol[r] = c;
                 if (stripe[r]) {
                     const c2 = overVeil([c & 255, (c >> 8) & 255, (c >> 16) & 255], .72), FW = H.FW;
-                    for (let i = pxOff[r]; i < pxOff[r + 1]; i++) {
+                    for (let i: any = pxOff[r]; i < pxOff[r + 1]; i++) {
                         const px = pxList[i], yy = (px / FW) | 0;
                         buf[px] = (px - yy * FW + yy) % 4 === 0 ? c2 : c;
                     }
                 }
                 else
-                    for (let i = pxOff[r]; i < pxOff[r + 1]; i++)
+                    for (let i: any = pxOff[r]; i < pxOff[r + 1]; i++)
                         buf[pxList[i]] = c;
                 const b = 4 * r;
                 if (pxBox[b + 2] < 0)
@@ -517,7 +517,7 @@
         edgePath.segs = [];
         vasEdgePath.segs = [];
         provEdgePath.segs = [];
-        for (let k = 0; k < O.segA.length; k++) {
+        for (let k: any = 0; k < O.segA.length; k++) {
             const a = O.segA[k], b = O.segB[k];
             if ((fvas[a] || fvas[b]) && a && b && key[a] !== key[b]) {
                 fvEdgePath.addPath(segPath[k]);
@@ -551,14 +551,14 @@
                 provEdgePath.segs.push(k);
             }
         } // 国界粗线，国内省界细虚线
-        labels = [];
+        tlLabels = [];
         for (const g of labG.values()) {
             if (g.w <= 0)
                 continue;
-            let ang = Math.atan2(g.sn, g.cs);
+            let ang: any = Math.atan2(g.sn, g.cs);
             if (ang < 0)
                 ang += 2 * Math.PI;
-            let name = g.name, tribal = false;
+            let name: any = g.name, tribal: any = false;
             if (g.key[0] === 'p') {
                 {
                     const pp = +g.key.slice(1).split(':')[0], cq = capAt(pp, y);
@@ -588,8 +588,8 @@
                 }
             } // 跨海的部分：另标“某国殖民地”
             else if (layer === 'stage' && g.key[0] !== 'r') {
-                let bs = 0, bw = 0;
-                for (let s = 1; s <= 8; s++)
+                let bs: any = 0, bw: any = 0;
+                for (let s: any = 1; s <= 8; s++)
                     if (g.st[s] > bw) {
                         bw = g.st[s];
                         bs = s;
@@ -604,44 +604,44 @@
                 continue;
             // 聚焦盟约时，狭小的盟国可能夹在两个长国名之间。次选位置仍须在本国境内。
             const sites = layer === 'alliance' && focusP >= 0
-                ? g.regs.map(r => labelPoint([r], H.cx[r], H.cy[r])).filter(Boolean)
-                    .sort((a, b) => Math.hypot(a[0] - point[0], a[1] - point[1]) - Math.hypot(b[0] - point[0], b[1] - point[1]))
+                ? g.regs.map((r: any) => labelPoint([r], H.cx[r], H.cy[r])).filter(Boolean)
+                    .sort((a: any, b: any) => Math.hypot(a[0] - point[0], a[1] - point[1]) - Math.hypot(b[0] - point[0], b[1] - point[1]))
                 : null;
-            labels.push({ name, sites, x: point[0], y: point[1], px: g.px, prov: isV, tribal, ancient: g.key[0] === 'a', state: g.key[0] === 'p', rebel: !!g.rebel, sub: g.sub });
+            tlLabels.push({ name, sites, x: point[0], y: point[1], px: g.px, prov: isV, tribal, ancient: g.key[0] === 'a', state: g.key[0] === 'p', rebel: !!g.rebel, sub: g.sub });
         }
-        labels.sort((a, b) => b.px - a.px);
+        tlLabels.sort((a: any, b: any) => b.px - a.px);
         provCount = provSeen.size;
         shownYear = y;
         shownLayer = layer;
         dirty = false;
         if (layer === 'state' || layer === 'alliance' || layer === 'prov' || layer === 'sys' || layer === 'army' || layer === 'dejure' || layer === 'pop')
-            renderLegend();
+            renderLegendTl();
     }
     // ---------- 国名分级 ----------
     // 全图只标大国：按疆域在屏幕上的实际大小排名并限额，部落、游牧与附庸往后排；放大一级放出中等国家，再放大才标小国、部落与宗主注记。
     // 名字比疆域还宽的不标，等放大后再出现，免得一片字压着一片字。
-    const labFont = (l, fs) => `${l.ancient ? 'italic ' : ''}${fs >= 17 && !l.tribal ? 700 : 500} ${fs}px ${SERIF}`;
-    function labTier(map) { const zr = map.zoomRel(); return focusP >= 0 ? 2 : zr < 1.6 ? 0 : zr < 3.2 ? 1 : 2; }
-    function placeLabels(c, map, ks, free) {
+    const labFont = (l: any, fs: any) => `${l.ancient ? 'italic ' : ''}${fs >= 17 && !l.tribal ? 700 : 500} ${fs}px ${SERIF}`;
+    function labTier(map: any) { const zr = map.zoomRel(); return focusP >= 0 ? 2 : zr < 1.6 ? 0 : zr < 3.2 ? 1 : 2; }
+    function placeLabels(c: any, map: any, ks: any, free: any) {
         const v = map.view, W = map.W, s = v.s, unit = W / H.FW * s, tier = labTier(map), area = map.vw * map.vh;
         const budget = Math.max(8, Math.round(area / [85000, 40000, 21500][tier]));
         const fit = [1.55, 1.65, 1.85][tier], hasSpace = 'letterSpacing' in c;
         const cand = [];
-        for (const l of labels) {
+        for (const l of tlLabels) {
             const span = Math.sqrt(l.px) * unit;
             if (layer !== 'alliance' && span < (l.tribal ? 33 : l.prov ? 21 : 26))
                 continue;
             cand.push([span * (l.tribal ? (tier === 0 ? 0.45 : 0.7) : 1) * (l.sub ? 0.75 : 1) * (l.rebel ? 0.8 : 1), span, l]);
         }
-        cand.sort((a, b) => b[0] - a[0]);
+        cand.sort((a: any, b: any) => b[0] - a[0]);
         const out = [];
-        let n = 0;
+        let n: any = 0;
         for (const [, span, l] of cand) {
             if (n >= budget)
                 break;
             const maxSize = l.prov ? 15 : l.tribal ? 17 : tier ? 23 : 19;
-            let fs = Math.round(Math.max(11.5, Math.min(maxSize, 8 + span / 10)) * 2) / 2, ls = 0, w = 0;
-            for (let tries = 0; tries < 3; tries++) { // 放不下就先缩小字号、去掉字距，再放不下才留到下一级
+            let fs: any = Math.round(Math.max(11.5, Math.min(maxSize, 8 + span / 10)) * 2) / 2, ls: any = 0, w: any = 0;
+            for (let tries: any = 0; tries < 3; tries++) { // 放不下就先缩小字号、去掉字距，再放不下才留到下一级
                 ls = hasSpace && !l.prov && fs >= 17 && [...l.name].length <= 7 && !/[·\s]/.test(l.name) ? Math.round(fs * 0.16) : 0;
                 c.font = labFont(l, fs);
                 if (ls)
@@ -655,19 +655,19 @@
             }
             if (!(layer === 'alliance' && focusP >= 0) && w > span * fit && !(tier === 2 && span > 60))
                 continue;
-            let hit = false;
+            let hit: any = false;
             for (const k of ks) {
-                let sx = v.x + (k * W + l.x) * s, sy = v.y + l.y * s;
+                let sx: any = v.x + (k * W + l.x) * s, sy: any = v.y + l.y * s;
                 if (sx < -200 || sx > map.vw + 200 || sy < -40 || sy > map.vh + 40)
                     continue;
-                const room = (x, y) => free(x - w / 2 - 7, y - fs / 2 - 5, x + w / 2 + 7, y + fs / 2 + 5);
+                const room = (x: any, y: any) => free(x - w / 2 - 7, y - fs / 2 - 5, x + w / 2 + 7, y + fs / 2 + 5);
                 if (!room(sx, sy)) {
-                    const site = l.sites?.find(([x, y]) => room(v.x + (k * W + x) * s, v.y + y * s));
+                    const site = l.sites?.find(([x, y]: any) => room(v.x + (k * W + x) * s, v.y + y * s));
                     if (!site) continue;
                     sx = v.x + (k * W + site[0]) * s;
                     sy = v.y + site[1] * s;
                 }
-                const o = { l, sx, sy, fs, ls, w, sub: null };
+                const o: any = { l, sx, sy, fs, ls, w, sub: null };
                 if (l.sub && tier === 2 && (fs >= 15 || layer === 'alliance') && (focusP >= 0 || map.zoomRel() >= 7)) {
                     const f2 = Math.max(9.5, Math.min(12, fs * 0.58)), sy2 = sy + fs / 2 + f2 / 2 + 7;
                     c.font = `600 ${f2}px ${SERIF}`;
@@ -683,7 +683,7 @@
         }
         return out;
     }
-    function drawLabels(c, placed) {
+    function drawLabels(c: any, placed: any) {
         for (const { l, sx, sy, fs, ls, sub } of placed) {
             c.font = labFont(l, fs);
             if (ls)
@@ -705,9 +705,9 @@
             }
         }
     }
-    let shoreOverlay;
-    function drawOverlay(c, map, ks) {
-        if (!on || !H || !ov)
+    let shoreOverlay: any;
+    function drawOverlay(c: any, map: any, ks: any) {
+        if (!tlOn || !H || !ov)
             return;
         if (dirty || Math.floor(shownYear) !== Math.floor(year) || stateRevision(shownYear) !== stateRevision(year) || shownLayer !== layer)
             recolor();
@@ -715,11 +715,11 @@
         c.save();
         c.imageSmoothingEnabled = true;
         c.imageSmoothingQuality = map.motionFrame ? 'low' : 'high';
-        const each = (x, fn) => { for (const k of ks) {
+        const each = (x: any, fn: any) => { for (const k of ks) {
             x.setTransform(dpr * s, 0, 0, dpr * s, dpr * (v.x + k * W * s), dpr * v.y);
             fn(k);
         } };
-        const canvas = app.historyShore ? (shoreOverlay ||= document.createElement('canvas')) : null;
+        const canvas = tlApp.historyShore ? (shoreOverlay ||= document.createElement('canvas')) : null;
         if (canvas && (canvas.width !== c.canvas.width || canvas.height !== c.canvas.height)) {
             canvas.width = c.canvas.width;
             canvas.height = c.canvas.height;
@@ -734,7 +734,7 @@
             paint.drawImage(ov, 0, 0, W, Hh);
             paint.drawImage(gv, 0, 0, W, Hh);
         });
-        each(paint, k => {
+        each(paint, (k: any) => {
             const c = paint;
             const edgePath_ = culledEdges(edgePath, map, k), vasEdgePath_ = culledEdges(vasEdgePath, map, k), provEdgePath_ = culledEdges(provEdgePath, map, k);
             c.lineJoin = 'round';
@@ -747,7 +747,7 @@
                 c.stroke(provEdgePath_);
                 c.setLineDash([]);
             }
-            const border = (path, width, color, dash) => {
+            const border = (path: any, width: any, color: any, dash: any) => {
                 c.setLineDash(dash);
                 if (zr >= 1.8) {
                     c.strokeStyle = 'rgba(255,253,246,.83)';
@@ -821,10 +821,10 @@
         }
         c.restore();
     }
-    function drawAllianceLinks(c, map, ks) {
+    function drawAllianceLinks(c: any, map: any, ks: any) {
         const { active, byCountry } = diplomacy.at(year), chosen = byCountry.get(focusP)?.group;
         const { x, y, s } = map.view, W = map.W;
-        const seat = p => {
+        const seat = (p: any) => {
             const [, i, r] = capAt(p, year), ct = H.cities[i];
             return ct && alive(ct, year) ? [ct.x, ct.y] : [H.cx[r], H.cy[r]];
         };
@@ -854,7 +854,7 @@
             c.strokeStyle = 'rgba(255,254,245,.9)';
             c.lineWidth = chosen ? 4 : 3;
             c.stroke(line);
-            c.strokeStyle = 'rgb(' + group.color.map(v => Math.round(v * .45)) + ')';
+            c.strokeStyle = 'rgb(' + group.color.map((v: any) => Math.round(v * .45)) + ')';
             c.lineWidth = chosen ? 2 : 1.5;
             c.setLineDash([4, 4]);
             c.stroke(line);
@@ -865,8 +865,8 @@
         }
         c.restore();
     }
-    function drawTop(c, map, ks, free, reserve, overlaps) {
-        if (!on || !H)
+    function drawTop(c: any, map: any, ks: any, free: any, reserve: any, overlaps: any) {
+        if (!tlOn || !H)
             return;
         const v = map.view, dpr = map.dpr, W = map.W, s = v.s;
         c.save();
@@ -876,20 +876,20 @@
         c.lineJoin = 'round';
         const zr = map.zoomRel();
         const military = layer === 'army' || ((layer === 'state' || layer === 'sys' || layer === 'alliance') && (zr >= 2.5 || focusP >= 0));
-        const involved = cp => {
+        const involved = (cp: any) => {
             if (layer === 'alliance' && !cp.allies?.attacker?.length && !cp.allies?.defender?.length) return false;
-            return focusP < 0 || G.MilitaryUI.involves(cp, p => inFocus(p, year));
+            return focusP < 0 || G.MilitaryUI.involves(cp, (p: any) => inFocus(p, year));
         };
         G.MilitaryMap?.layout(map, H, year, military && involved, reserve, overlaps);
         if (layer === 'alliance') drawAllianceLinks(c, map, ks);
         else if (showCities) drawTransport(c, map, ks, zr < 2.5 ? 0 : zr < 7 ? 1 : 2);
         // 重大工程历史回放：按当前年份逐段墨线生长、落成泥金余辉
         tlWorkCache = null;
-        if (layer !== 'alliance' && G.PoiRender && app.data?.works?.length) {
-            tlWorkCache = G.PoiRender.drawWorks(c, { W, vx: v.x, vy: v.y, s, vw: map.vw, vh: map.vh, lv: map.level(), zr, copies: ks }, app.data.works, { year, detailed: zr >= 7 });
+        if (layer !== 'alliance' && G.PoiRender && tlApp.data?.works?.length) {
+            tlWorkCache = G.PoiRender.drawWorks(c, { W, vx: v.x, vy: v.y, s, vw: map.vw, vh: map.vh, lv: map.level(), zr, copies: ks }, tlApp.data.works, { year, detailed: zr >= 7 });
         }
         if (layer === 'stage' && H.ideas)
-            H.ideas.forEach((I, k) => {
+            H.ideas.forEach((I: any, k: any) => {
                 if (I.born === null || year < I.born)
                     return; /* 思潮兴起之地：兴起后三百年内标出；选中的思潮一直标出 */
                 for (const [ox, oy, orr] of I.origins) {
@@ -917,7 +917,7 @@
                     }
                 }
             });
-        H.cradles.forEach(cr => {
+        H.cradles.forEach((cr: any) => {
             if (year < cr.year || eraIdx(year) > 3 || (layer !== 'stage' && layer !== 'culture' && year - cr.year > 300))
                 return; /* 摇篮只在史前与城邦时代标出 */
             for (const k of ks) {
@@ -940,7 +940,7 @@
             }
         });
         if (layer === 'religion')
-            H.religions.forEach((rg, f) => {
+            H.religions.forEach((rg: any, f: any) => {
                 if (year < rg.founded)
                     return;
                 for (const k of ks) {
@@ -966,10 +966,10 @@
                         G.MapIcons.drawFort(c, sx, sy, 'fort', 4.2);
                     else
                         G.MapIcons.drawRuin(c, sx, sy, 12);
-                    const dot = { fort, x: sx, y: sy, labelBox: null };
+                    const dot: any = { fort, x: sx, y: sy, labelBox: null };
                     fortDots.push(dot);
                     if (zr < 10 && layer !== 'army') continue;
-                    const label = app.nameOf('fort:' + fort.id, fort.name);
+                    const label = tlApp.nameOf('fort:' + fort.id, fort.name);
                     c.font = `600 11px ${SERIF}`;
                     const width = c.measureText(label).width;
                     if (free(sx + 8, sy - 7, sx + 10 + width, sy + 7)) {
@@ -988,12 +988,12 @@
             drawArmies(c, map, ks, free);
         // 历史奇观回放：在建金色进度环 + 建成泥金菱印 + 随劫难变残损/废墟
         wonderDots = [];
-        if (layer !== 'alliance' && app.data?.wonders?.length && G.MapIcons?.drawWonder) {
+        if (layer !== 'alliance' && tlApp.data?.wonders?.length && G.MapIcons?.drawWonder) {
             const zRel = map.zoomRel();
-            const wonderStateAt = (w, y) => {
+            const wonderStateAt = (w: any, y: any) => {
                 if (y < w.start) return null;
                 if (w.done > w.start && y < w.done) return { state: 'building', prog: Math.max(0.05, Math.min(0.99, (y - w.start) / (w.done - w.start))) };
-                let st = 'whole';
+                let st: any = 'whole';
                 for (const ev of w.log || []) {
                     if (ev[0] > y) break;
                     if (ev[1] === 'hurt') st = 'damaged';
@@ -1006,7 +1006,7 @@
                 }
                 return { state: st, prog: 1 };
             };
-            for (const w of app.data.wonders) {
+            for (const w of tlApp.data.wonders) {
                 if (zRel < 2.5 && (w.base === 'city' || zRel < 1.6)) continue;
                 const ws = wonderStateAt(w, year);
                 if (!ws) continue;
@@ -1045,8 +1045,8 @@
         drawCityNames(c, named, free);
         c.restore();
     }
-    function drawDynamic(c, map, ks) {
-        if (!on || !H)
+    function drawDynamic(c: any, map: any, ks: any) {
+        if (!tlOn || !H)
             return;
         c.save();
         c.setTransform(map.dpr, 0, 0, map.dpr, 0, 0);
@@ -1061,8 +1061,8 @@
     }
     // ---------- 时间 ----------
     // 事件、归属与军队按月查询；人口继续使用已有的年度采样。
-    const monthIndex = y => Math.floor(y * 12 + 1e-7);
-    function setYear(y, force = false) {
+    const monthIndex = (y: any) => Math.floor(y * 12 + 1e-7);
+    function setYear(y: any, force: any = false) {
         if (!H || !Number.isFinite(y))
             return;
         const d = deep();
@@ -1071,35 +1071,35 @@
             if (!force && next === year) return;
             year = next;
             dirty = true;
-            $('tip').hidden = true;
-            $('tlYear').textContent = '第 ' + year + ' 年';
-            $('tlThumb').style.left = (G.DeepMap.position(year) * 100) + '%';
+            tlDollar('tip').hidden = true;
+            tlDollar('tlYear').textContent = '第 ' + year + ' 年';
+            tlDollar('tlThumb').style.left = (G.DeepMap.position(year) * 100) + '%';
             G.DeepMap.historyYear(year);
-            app.map.draw();
+            tlApp.map.draw();
             return;
         }
         const y0 = year, next = Math.max(0, Math.min(H.E * 12 + 11, monthIndex(y))) / 12;
         if (!force && next === year)
             return;
         year = next;
-        $('tip').hidden = true;
+        tlDollar('tip').hidden = true;
         const annual = force || Math.floor(y0) !== Math.floor(year);
         const changed = annual || stateRevision(y0) !== stateRevision(year);
-        $('tlYear').textContent = `第 ${Math.floor(year)} 年 · ${monthIndex(year) % 12 + 1} 月`;
-        $('tlThumb').style.left = (tOf(year) * 100) + '%';
+        tlDollar('tlYear').textContent = `第 ${Math.floor(year)} 年 · ${monthIndex(year) % 12 + 1} 月`;
+        tlDollar('tlThumb').style.left = (tOf(year) * 100) + '%';
         spawnPulses(y0, year);
         renderFeed();
         if (changed) {
             dirty = true;
-            $('tlEra').textContent = eraName(year);
+            tlDollar('tlEra').textContent = eraName(year);
             if (eraIdx(year) !== bandEra)
                 drawBand();
-            const search = $('q'), results = $('results');
+            const search = tlDollar('q'), results = tlDollar('results');
             if (search && results && !results.hidden && search.value.trim())
                 search.dispatchEvent(new Event('input'));
             if (layer === 'religion' || layer === 'stage' || layer === 'culture')
-                renderLegend();
-            if (!$('tlDrawer').hidden)
+                renderLegendTl();
+            if (!tlDollar('tlDrawer').hidden)
                 drawRows();
             if (cardCity >= 0)
                 renderCityCard();
@@ -1109,7 +1109,7 @@
                 renderDjCard();
             if (relCard)
                 renderRelCard();
-            if (!$('tlRiver').hidden)
+            if (!tlDollar('tlRiver').hidden)
                 drawRiver();
         }
         if (focusP >= 0)
@@ -1118,19 +1118,19 @@
         G.Person?.onYear(year);
         G.PowerRank?.onYear();
         if (changed)
-            app.map.draw();
+            tlApp.map.draw();
         else
-            app.map.drawDynamic();
+            tlApp.map.drawDynamic();
     }
     // 近事：最近一段时间里各地发生的几件事（播放越快，回看的年数越长），地图上同时以涟漪标出发生地
     // ---------- 事件简报：战斗只说结果（谁、在哪、胜负），伤亡与过程留在战事簿 ----------
     const NOISE_FEED = new Set(['fortStatus', 'frontierAffiliation', 'territoryIntegrate', 'tribalFree']); // 关塞撤守、边地归附之类：只记在关塞与城市卡里
     const MINOR_FEED = new Set(['fort', 'fortStatus', 'territoryIntegrate', 'frontierAffiliation', 'tribalFree', 'provSplit', 'transfer', 'organize', 'house', 'stage', 'exclave']);
-    function placeOf(r, y) {
+    function placeOf(r: any, y: any) {
         if (!r)
             return '';
         const L = cityByRegion && cityByRegion.get(r);
-        let best = -1, bp = -1;
+        let best: any = -1, bp: any = -1;
         if (L)
             for (const i of L) {
                 const c = H.cities[i];
@@ -1148,7 +1148,7 @@
         return v >= 0 ? provName(v, y) : '';
     }
     // 战事在编年史里已按“一场战争一条”合并（谁与谁、几战、得失几地），近事条只取它的简称
-    function briefText(e) {
+    function briefText(e: any) {
         const text = unpre(e.kind === 'campaign' && e.brief ? e.brief : e.text);
         return e.unlocatedReason ? text + '（工程未单独落图，' + e.unlocatedReason + '）' : text;
     }
@@ -1156,10 +1156,10 @@
     // 近事条只留三条：先政局大事，再是有得失的战争；边塞与行政琐事只进“查看全部”
     function feedList() {
         const L = capEvents, win = feedWindow();
-        let hi = lastEventIdx();
-        const big = [], wars = [];
-        let total = 0;
-        for (let i = hi; i >= 0 && L[i].time > year - win; i--) {
+        let hi: any = lastEventIdx();
+        const big: any = [], wars = [];
+        let total: any = 0;
+        for (let i: any = hi; i >= 0 && L[i].time > year - win; i--) {
             const e = L[i];
             if (!feedFocusOk(e))
                 continue;
@@ -1172,32 +1172,32 @@
             if (MINOR_FEED.has(e.kind))
                 continue;
             const key = e.p !== undefined ? 'p' + e.p : 'r' + e.r;
-            if (!big.some(x => x.key === key))
+            if (!big.some((x: any) => x.key === key))
                 big.push({ i, key });
         }
-        if (layer === 'alliance') big.sort((a, b) => Number(L[b.i].allianceId != null) - Number(L[a.i].allianceId != null));
-        const rows = big.slice(0, 3).map(x => ({ i: x.i }));
-        wars.sort((a, b) => (L[b].major ? 1 : 0) - (L[a].major ? 1 : 0) || (L[b].gain || 0) - (L[a].gain || 0) || b - a);
+        if (layer === 'alliance') big.sort((a: any, b: any) => Number(L[b.i].allianceId != null) - Number(L[a.i].allianceId != null));
+        const rows = big.slice(0, 3).map((x: any) => ({ i: x.i }));
+        wars.sort((a: any, b: any) => (L[b].major ? 1 : 0) - (L[a].major ? 1 : 0) || (L[b].gain || 0) - (L[a].gain || 0) || b - a);
         for (const i of wars) {
             if (rows.length >= 3)
                 break;
             rows.push({ i });
         }
-        rows.sort((a, b) => a.i - b.i);
-        return { rows, idx: rows.map(r => r.i), more: total - rows.length, win };
+        rows.sort((a: any, b: any) => a.i - b.i);
+        return { rows, idx: rows.map((r: any) => r.i), more: total - rows.length, win };
     }
-    function feedRowText(row) { return briefText(capEvents[row.i]); }
-    let feedSig = '', feedAllOpen = false, faLock = false, legMore = false;
-    let legMin;
+    function feedRowText(row: any) { return briefText(capEvents[row.i]); }
+    let feedSig: any = '', feedAllOpen: any = false, faLock: any = false, legMore: any = false;
+    let legMin: any;
     try {
         const choice = localStorage.getItem('terrain-tlleg-min');
         if (choice != null) legMin = choice === '1';
     }
-    catch (e) { /* */ }
+    catch (e: any) { /* */ }
     // 单国视角：近事只看本国（及同一国统）牵涉的事
-    const feedFocusOk = e => focusP < 0 || e.paths?.some(t=>t.country===focusP) || diplomacy.concerns(e, focusP) || [e.p, e.q].some(x => x !== undefined && x >= 0 && focusLin && focusLin.has(x)) || (e.r && ownerAt(e.r, e.time) >= 0 && inFocus(ownerAt(e.r, e.time), e.time));
-    const EV_CAT = (() => {
-        const m = {}, put = (cat, ks) => ks.split(' ').forEach(k => m[k] = cat);
+    const feedFocusOk = (e: any) => focusP < 0 || e.paths?.some((t: any)=>t.country===focusP) || diplomacy.concerns(e, focusP) || [e.p, e.q].some((x: any) => x !== undefined && x >= 0 && focusLin && focusLin.has(x)) || (e.r && ownerAt(e.r, e.time) >= 0 && inFocus(ownerAt(e.r, e.time), e.time));
+    const EV_CAT: any = (() => {
+        const m: any = {}, put = (cat: any, ks: any) => ks.split(' ').forEach((k: any) => m[k] = cat);
         put('war', 'campaign militaryMarch militaryEncounter militaryTactic militaryAttack militaryResult militaryRetreat militarySupply fortStatus holyWarStart holyWarWon holyWarFail annex sack nomad fromState horde hordeFall defeat');
         put('state', 'territoryIntegrate crown uncrown regal wane decay perish eraCrisis hegemony imperium imperialFall subjugate apoikia looseForm looseRise looseJoin islandSettle');
         put('state', 'hordeJoin steppeHome steppeRevolt unify split dynasty house restore secede rise rebelState overthrow coup revolution independence vassal vassalFree vassalAnnex settle sedent organize provSecede capital mandate partition union exclave islandAnnex');
@@ -1213,9 +1213,9 @@
         put('wonder', 'wonderStart wonderDone wonderHurt wonderRuin wonderRebuild wonderConvert wonderLegend wonderRediscover wonderList wonderFall wonderLost wonderFix workSeg workRepair workStart workDone workExtend workDecay workBreach workAbandon workRebuild');
         return m;
     })();
-    const CAT_NAME = { war: '征战', state: '政权', pact: '盟约', wonder: '奇观大工', revolt: '民变', idea: '思潮', faith: '宗教', city: '城市', woe: '灾异', people: '户口', civ: '文明' };
+    const CAT_NAME: any = { war: '征战', state: '政权', pact: '盟约', wonder: '奇观大工', revolt: '民变', idea: '思潮', faith: '宗教', city: '城市', woe: '灾异', people: '户口', civ: '文明' };
     function renderFeed() {
-        const cap = $('tlTicker'), f = feedList(), sig = f.rows.map(r => r.i).join(',') + '|' + f.more;
+        const cap = tlDollar('tlTicker'), f = feedList(), sig = f.rows.map((r: any) => r.i).join(',') + '|' + f.more;
         if (feedAllOpen && !faLock)
             renderFeedAll();
         if (sig === feedSig)
@@ -1228,18 +1228,18 @@
             return;
         }
         cap.hidden = feedAllOpen;
-        cap.innerHTML = f.rows.map(row => { const i = row.i, e = capEvents[i], age = (year - e.time) / f.win, cat = EV_CAT[e.kind] || 'state'; return `<button class="tl-feed-row c-${cat}${prev.has(String(i)) ? '' : ' flash'}" data-e="${i}" title="${esc(unpre(e.text))}" style="opacity:${(1 - 0.5 * Math.min(1, age)).toFixed(2)}"><i class="tl-feed-dot"></i><small>${shortDate(e.time)}</small><span>${esc(feedRowText(row))}</span></button>`; }).join('')
+        cap.innerHTML = f.rows.map((row: any) => { const i = row.i, e = capEvents[i], age = (year - e.time) / f.win, cat = EV_CAT[e.kind] || 'state'; return `<button class="tl-feed-row c-${cat}${prev.has(String(i)) ? '' : ' flash'}" data-e="${i}" title="${escTl(unpre(e.text))}" style="opacity:${(1 - 0.5 * Math.min(1, age)).toFixed(2)}"><i class="tl-feed-dot"></i><small>${shortDate(e.time)}</small><span>${escTl(feedRowText(row))}</span></button>`; }).join('')
             + (f.rows.length + f.more > 3 ? `<button class="tl-feed-more" data-all="1" title="展开这段时间各地发生的全部大事">同期 ${f.rows.length + f.more} 件<b>全部</b><svg viewBox="0 0 24 24"><path d="m6 15 6-6 6 6"/></svg></button>` : '');
     }
     // 同期大事的完整列表：按时间倒序，带类别；点一条跳过去
-    function feedAllList() { const L = capEvents, win = feedWindow(), out = []; for (let i = lastEventIdx(); i >= 0 && L[i].time > year - win; i--)
+    function feedAllList() { const L = capEvents, win = feedWindow(), out = []; for (let i: any = lastEventIdx(); i >= 0 && L[i].time > year - win; i--)
         if (feedFocusOk(L[i]) && !NOISE_FEED.has(L[i].kind))
             out.push(i); return { out, win }; }
-    let feedAllSig = '';
-    let magicEvents = [], magicFeed = false, magicFilter='', magicPage=0;
+    let feedAllSig: any = '';
+    let magicEvents: any = [], magicFeed: any = false, magicFilter: any='', magicPage: any=0;
     const feedClose = '<button class="tl-icon" data-x="1" title="收起"><svg viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></button>';
     function renderFeedAll() {
-        const el = $('tlFeedAll');
+        const el = tlDollar('tlFeedAll');
         if (!el)
             return;
         // 魔潮纪事覆盖全部年代，展开时不受当前月份的简报窗口限制。
@@ -1248,27 +1248,27 @@
                 return;
             feedAllSig = 'magic';
             const kinds=[['','全部'],['crown','法师王朝'],['mages','战争'],['idea','魔法思潮'],['people','迁徙与立国'],['disaster','魔灾与收成']];
-            const indexes=magicFilter ? magicEvents.filter(i=>{
+            const indexes=magicFilter ? magicEvents.filter((i: any)=>{
                 const k=H.events[i].arcane;
                 return magicFilter===(k==='mages'||k==='crown'||k==='idea'?k:k==='wind'||k==='college'?'people':'disaster');
             }):magicEvents;
             const size=80, pages=Math.max(1,Math.ceil(indexes.length/size));
-            const pick=kinds.map(([k,v])=>`<button data-arcane-filter="${k}" aria-pressed="${k===magicFilter}">${v}</button>`).join('');
+            const pick=kinds.map(([k,v]: any)=>`<button data-arcane-filter="${k}" aria-pressed="${k===magicFilter}">${v}</button>`).join('');
             const pager=pages<2?'':`<div class="tl-arc-nav"><button data-arcane-page="${magicPage-1}" ${magicPage?'':'disabled'}>上一页</button><span>${magicPage+1} / ${pages}</span><button data-arcane-page="${magicPage+1}" ${magicPage+1===pages?'disabled':''}>下一页</button></div>`;
-            const rows = indexes.slice(magicPage*size,magicPage*size+size).map(i => {
+            const rows = indexes.slice(magicPage*size,magicPage*size+size).map((i: any) => {
                 const e = H.events[i];
                 if (e.arcane) {
-                    const [mark,title]=e.arcane==='idea'?['思',esc(H.ideas[e.k].name)+(e.kind==='idea'?'兴起':'获接纳')]:
+                    const [mark,title]=e.arcane==='idea'?['思',escTl(H.ideas[e.k].name)+(e.kind==='idea'?'兴起':'获接纳')]:
                         e.arcane==='winter'?['冬','冰缘越冬']:
                         e.arcane==='rift'?['裂','裂隙爆发']:e.arcane==='mages'?['战','法师战争']:
                         e.arcane==='wind'?['风','法师迁徙']:e.arcane==='college'?['法','法师国家']:
                         e.arcane==='crown'?['冠',e.kind==='mageDynasty'?'法师王朝百年':e.kind==='mageFall'?'护国术中断':'法师登基']:
                         e.arcane==='recovery'?['复','灾后安置']:['记','魔法纪事'];
-                    return `<li class="tl-magic-event" data-e="${i}" role="button" tabindex="0"><i class="c-woe">${mark}</i><b>${shortDate(e.time)} · ${title}</b><span>${esc(briefText(e))}</span></li>`;
+                    return `<li class="tl-magic-event" data-e="${i}" role="button" tabindex="0"><i class="c-woe">${mark}</i><b>${shortDate(e.time)} · ${title}</b><span>${escTl(briefText(e))}</span></li>`;
                 }
                 const { percent, before, after } = e.magic;
                 const population = before.toLocaleString('zh-CN') + ' → ' + after.toLocaleString('zh-CN');
-                return `<li class="tl-magic-event" data-e="${i}" role="button" tabindex="0"><i class="${percent > 0 ? 'c-idea' : 'c-woe'}">${percent > 0 ? '涨' : '落'}</i><b>${shortDate(e.time)} · 人口 ${population}</b><span>${esc(briefText(e))}</span></li>`;
+                return `<li class="tl-magic-event" data-e="${i}" role="button" tabindex="0"><i class="${percent > 0 ? 'c-idea' : 'c-woe'}">${percent > 0 ? '涨' : '落'}</i><b>${shortDate(e.time)} · 人口 ${population}</b><span>${escTl(briefText(e))}</span></li>`;
             }).join('');
             el.innerHTML = `<header><div><b>魔潮纪事</b><small>共 ${indexes.length} 件 · 点选可回到当年</small></div>${feedClose}</header><div class="tl-arc-filter">${pick}</div><ul>${rows||'<li>本世界没有这类事件</li>'}</ul>${pager}`;
             return;
@@ -1277,32 +1277,32 @@
         if (sig === feedAllSig)
             return;
         feedAllSig = sig;
-        const n = {};
-        out.forEach(i => { const c = EV_CAT[capEvents[i].kind] || 'state'; n[c] = (n[c] || 0) + 1; });
-        const sum = Object.keys(CAT_NAME).filter(c => n[c]).map(c => `<span class="c-${c}${feedCatFilter === c ? ' on' : ''}" data-cat="${c}" title="点击只看「${CAT_NAME[c]}」类别">${CAT_NAME[c]} ${n[c]}</span>`).join('');
-        const filtered = feedCatFilter ? out.filter(i => (EV_CAT[capEvents[i].kind] || 'state') === feedCatFilter) : out;
-        let lastY = null;
-        const rows = filtered.map(i => {
+        const n: any = {};
+        out.forEach((i: any) => { const c = EV_CAT[capEvents[i].kind] || 'state'; n[c] = (n[c] || 0) + 1; });
+        const sum = Object.keys(CAT_NAME).filter((c: any) => n[c]).map((c: any) => `<span class="c-${c}${feedCatFilter === c ? ' on' : ''}" data-cat="${c}" title="点击只看「${CAT_NAME[c]}」类别">${CAT_NAME[c]} ${n[c]}</span>`).join('');
+        const filtered = feedCatFilter ? out.filter((i: any) => (EV_CAT[capEvents[i].kind] || 'state') === feedCatFilter) : out;
+        let lastY: any = null;
+        const rows = filtered.map((i: any) => {
             const e = capEvents[i], c = EV_CAT[e.kind] || 'state', head = e.time !== lastY ? `<b>${shortDate(e.time)}</b>` : '<b class="same"></b>';
             lastY = e.time;
-            return `<li data-e="${i}" title="${esc(unpre(e.text))}">${head}<i class="c-${c}">${CAT_NAME[c]}</i><span>${esc(briefText(e))}</span></li>`;
+            return `<li data-e="${i}" title="${escTl(unpre(e.text))}">${head}<i class="c-${c}">${CAT_NAME[c]}</i><span>${escTl(briefText(e))}</span></li>`;
         }).join('');
         el.innerHTML = `<header><div><b>第 ${Math.max(0, Math.round(year - win))}–${Math.floor(year)} 年 · 各地大事${feedCatFilter ? ` · ${CAT_NAME[feedCatFilter]}` : ''}</b><small>${filtered.length} 件 · 点分类筛选，点一件事地图飞到那里</small></div>${feedClose}</header><div class="tl-fa-sum">${sum}</div><ul>${rows || '<li class="none">这段时间暂无此类大事</li>'}</ul>`;
     }
-    function toggleFeedAll(force, magic = false) {
+    function toggleFeedAll(force: any, magic: any = false) {
         feedAllOpen = force === undefined ? !feedAllOpen : force;
         magicFeed = feedAllOpen && magic;
         if(magicFeed){magicFilter='';magicPage=0;}
-        $('tlMagic').setAttribute('aria-expanded', String(magicFeed));
-        $('tlMagic').classList.toggle('on', magicFeed);
-        const el = $('tlFeedAll');
+        tlDollar('tlMagic').setAttribute('aria-expanded', String(magicFeed));
+        tlDollar('tlMagic').classList.toggle('on', magicFeed);
+        const el = tlDollar('tlFeedAll');
         el.hidden = !feedAllOpen;
-        $('tlTicker').hidden = feedAllOpen || !feedSig.split('|')[0];
+        tlDollar('tlTicker').hidden = feedAllOpen || !feedSig.split('|')[0];
         if (feedAllOpen) {
             G.Person?.hide();
             G.PowerRank?.hide();
             setPlaying(false);
-            $('tlCity').hidden = true;
+            tlDollar('tlCity').hidden = true;
             cardCity = -1;
             feedAllSig = '';
             renderFeedAll();
@@ -1310,29 +1310,29 @@
         }
     }
     /* 事件发生地的涟漪：时间走到一件事时在那里荡开一圈，一秒多就消失；暂停时不会停在地图上 */
-    let pulses = [], pulseRaf = 0;
+    let pulses: any = [], pulseRaf: any = 0;
     const PULSE_MS = 1250, PULSE_MAX = 8;
-    function spawnPulses(y0, y1) {
+    function spawnPulses(y0: any, y1: any) {
         if (!H || !capEvents.length || !(y1 > y0))
             return;
         const L = capEvents, now = performance.now(), fresh = [];
-        for (let i = lastEventIdx(); i >= 0 && L[i].time > y0 && fresh.length < 10; i--) {
+        for (let i: any = lastEventIdx(); i >= 0 && L[i].time > y0 && fresh.length < 10; i--) {
             const e = L[i];
             if (e.r && H.cx[e.r] !== undefined)
                 fresh.push(e);
         } // 一次跳得很远：只荡开最近的几件
-        fresh.slice(0, 4).reverse().forEach((e, k) => pulses.push({ r: e.r, col: KIND_COL[e.kind] || '#c0392b', t0: now + k * 70 }));
+        fresh.slice(0, 4).reverse().forEach((e: any, k: any) => pulses.push({ r: e.r, col: KIND_COL[e.kind] || '#c0392b', t0: now + k * 70 }));
         if (pulses.length > PULSE_MAX)
             pulses.splice(0, pulses.length - PULSE_MAX);
         if (!pulseRaf)
             pulseRaf = requestAnimationFrame(pulseLoop);
     }
-    function pulseLoop() { pulseRaf = 0; const now = performance.now(); pulses = pulses.filter(p => now - p.t0 < PULSE_MS); if (!on) {
+    function pulseLoop() { pulseRaf = 0; const now = performance.now(); pulses = pulses.filter((p: any) => now - p.t0 < PULSE_MS); if (!tlOn) {
         pulses = [];
         return;
-    } app.map.drawDynamic(); if (pulses.length)
+    } tlApp.map.drawDynamic(); if (pulses.length)
         pulseRaf = requestAnimationFrame(pulseLoop); }
-    function drawPulses(c, map, ks) {
+    function drawPulses(c: any, map: any, ks: any) {
         if (!pulses.length)
             return;
         const v = map.view, s = v.s, W = map.W, now = performance.now();
@@ -1365,7 +1365,7 @@
         }
         c.globalAlpha = 1;
     }
-    function lastEventIdx() { const L = capEvents; let lo = 0, hi = L.length - 1, best = -1; while (lo <= hi) {
+    function lastEventIdx() { const L = capEvents; let lo: any = 0, hi: any = L.length - 1, best: any = -1; while (lo <= hi) {
         const m = (lo + hi) >> 1;
         if (L[m].time <= year) {
             best = m;
@@ -1375,7 +1375,7 @@
             hi = m - 1;
     } return best; }
     function lastEvent() { if (!H)
-        return null; const L = capEvents; let lo = 0, hi = L.length - 1, best = -1; while (lo <= hi) {
+        return null; const L = capEvents; let lo: any = 0, hi: any = L.length - 1, best: any = -1; while (lo <= hi) {
         const m = (lo + hi) >> 1;
         if (L[m].time <= year) {
             best = m;

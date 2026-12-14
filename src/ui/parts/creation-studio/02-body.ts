@@ -1,5 +1,5 @@
     const FLAG_T = 1, FLAG_COAST = 32, FLAG_PRECISE = 64;
-    function reliefBounds(box, coast = false) {
+    function reliefBounds(box: any, coast = false) {
         if (!box || !(coast || doc().sculptOrigin))
             return box;
         const pad = C.coastReach + 1;
@@ -16,7 +16,7 @@
         let rawGenerated = !!generated && !d.preciseOutline && !d.fineOutline && (!partial || S.rawGenerated);
         let count = partial ? S.terrainChanged : 0;
         const bounds = partial && S.terrainBounds ? S.terrainBounds : [d.W, d.H, -1, -1];
-        const update = i => {
+        const update = (i: any) => {
             const wasChanged = partial && (F[i] & (FLAG_T | FLAG_PRECISE));
             const precise = d.preciseOutline?.[i] || 0, original = S.baseDoc?.preciseOutline?.[i] || 0;
             const flip = (T[i] > 0) !== (B[i] > 0);
@@ -95,8 +95,8 @@
         else if (outline?.id !== cultureId || outline.field !== h.layers.culture || outline.land !== h.land) {
             S.cultureOutline = { id: cultureId, field: h.layers.culture, land: h.land, path: G.CreationHumanPreview.cultureOutline(h, cultureId) };
         }
-        S.cityCountryPath = preview?.paths?.find(v => v.kind === 'country')?.path;
-        S.cityProvincePath = preview?.paths?.find(v => v.kind === 'province')?.path;
+        S.cityCountryPath = preview?.paths?.find((v: any) => v.kind === 'country')?.path;
+        S.cityProvincePath = preview?.paths?.find((v: any) => v.kind === 'province')?.path;
         S.cityFrontierPath = preview?.frontierPath;
         S.previewChanges = [];
         S.politicalPaths = S.humanPreview?.paths || null;
@@ -107,7 +107,7 @@
             S.rev = (S.rev || 0) + 1;
     }
     // 国省归属以半透明色覆盖真实地形。颜色和边界取自同一组细网格曲线。
-    function renderHumanScreen(box) {
+    function renderHumanScreen(box?: any) {
         const d = doc(), h = d.human, p = vp(), rq = editingTerritory() ? dpr : Math.min(dpr, 1.5), overlay = S.humanPreview;
         const w = Math.max(8, Math.round((S.vw || 800) * rq)), height = Math.max(8, Math.round((S.vh || 600) * rq));
         if (!scr) {
@@ -169,9 +169,9 @@
         }
         for (let y = Y0; y < Y1; y++)
             out.fill(0, (y * w + X0) * 4, (y * w + X1) * 4);
-        const liveSample = live ? liveLabelSampler(h, curLayer(), live) : null;
-        const elevation = (x, y) => { if (!full)
-            return 0; x = ((x % FW) + FW) % FW; y = clamp(y, 0, FH - 1.001); const ix = Math.floor(x), iy = Math.floor(y), tx = x - ix, ty = y - iy, j = iy * FW, k = Math.min(FH - 1, iy + 1) * FW, nx = (ix + 1) % FW; return (full[j + ix] * (1 - tx) + full[j + nx] * tx) * (1 - ty) + (full[k + ix] * (1 - tx) + full[k + nx] * tx) * ty; };
+        const liveSample: any = live ? liveLabelSampler(h, curLayer(), live) : null;
+        const elevation = (x: any, y: any) => { if (!full)
+            return 0; x = ((x % FW) + FW) % FW; y = clampStudio(y, 0, FH - 1.001); const ix = Math.floor(x), iy = Math.floor(y), tx = x - ix, ty = y - iy, j = iy * FW, k = Math.min(FH - 1, iy + 1) * FW, nx = (ix + 1) % FW; return (full[j + ix] * (1 - tx) + full[j + nx] * tx) * (1 - ty) + (full[k + ix] * (1 - tx) + full[k + nx] * tx) * ty; };
         const sMap = 2 / (p.s * rq), cellKm = 2 * Math.PI * (d.radius || 6400) / FW, Z = 12 * Math.pow(Math.min(1, Math.max(.04, sMap)), .6) * ((app.aux && app.aux.relief) || 1);
         for (let y = Y0; y < Y1; y++) {
             const gy = ((y + .5) / rq - p.y0) / p.s;
@@ -193,7 +193,7 @@
                 let shade = 1;
                 if (!territory && full && app.aux?.elev !== false) {
                     const fx = gx * 2 - .5, fy = gy * 2 - .5, dx = (Math.max(0, elevation(fx + sMap, fy)) - Math.max(0, elevation(fx - sMap, fy))) / (2 * kmX) * Z, dy = (Math.max(0, elevation(fx, fy + sMap)) - Math.max(0, elevation(fx, fy - sMap))) / (2 * kmY) * Z;
-                    shade = clamp(1 + (((dx * .5 + dy * .5 + .7071) / Math.sqrt(dx * dx + dy * dy + 1) / .7071) - 1) * .4, .55, 1.2);
+                    shade = clampStudio(1 + (((dx * .5 + dy * .5 + .7071) / Math.sqrt(dx * dx + dy * dy + 1) / .7071) - 1) * .4, .55, 1.2);
                 }
                 const i = (y * w + x) * 4;
                 out[i] = ink[0] * shade;
@@ -216,7 +216,7 @@
     }
     // Physical samples are independent of camera position and zoom. Invalidate
     // only the changed part of the fine grid, including its interpolation halo.
-    function invalidateSamples(values, w, h, box) {
+    function invalidateSamples(values: any, w: any, h: any, box: any) {
         if (!box) {
             values.fill(NaN);
             return;
@@ -230,8 +230,8 @@
                 values.fill(NaN, y * w, y * w + count - n);
         }
     }
-    const mixFour = (a, b, c, d, tx, ty) => (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
-    function fineMaskChanged(d, baseline, i) {
+    const mixFour = (a: any, b: any, c: any, d: any, tx: any, ty: any) => (a * (1 - tx) + b * tx) * (1 - ty) + (c * (1 - tx) + d * tx) * ty;
+    function fineMaskChanged(d: any, baseline: any, i: any) {
         const a = d.fineOutline, b = baseline?.fineOutline;
         if (!a && !b)
             return false;
@@ -246,7 +246,7 @@
     }
     function editedElevation() {
         const raster = blankRaster(S);
-        if (raster) return (x, y) => raster.elev[y * raster.W + x];
+        if (raster) return (x: any, y: any) => raster.elev[y * raster.W + x];
         const base = terrainBase();
         if (S.sampleBase !== base || S.sampleRev !== S.rev || S.sampleCoast !== S.coast) {
             if (S.anyChange && !S.rawGenerated) {
@@ -257,11 +257,11 @@
                     invalidateSamples(S.heights, w, h, S.sampleBase === base ? reliefBounds(S.dirtyBox) : null);
                 const heights = S.heights, sample = C.compositeSampler(doc(), base, { delta: S.D, any: true,
                     mask: S.coast?.M || null, cs: S.coast?.cs, coastDoc: S.coast?.source || doc(), stroke: S.stroke?.lockCoast ? S.stroke : null });
-                S.sample = (x, y) => { const i = y * w + x, v = heights[i]; return Number.isNaN(v) ? (heights[i] = sample(x, y)) : v; };
+                S.sample = (x: any, y: any) => { const i = y * w + x, v = heights[i]; return Number.isNaN(v) ? (heights[i] = sample(x, y)) : v; };
             }
             else {
                 S.heights = null;
-                S.sample = (x, y) => base.full[y * base.fullW + x];
+                S.sample = (x: any, y: any) => base.full[y * base.fullW + x];
             }
             S.sampleBase = base;
             S.sampleRev = S.rev;
@@ -269,7 +269,7 @@
         }
         return S.sample;
     }
-    function terrainColumns(w, p, rq, W, FW) {
+    function terrainColumns(w: any, p: any, rq: any, W: any, FW: any) {
         const key = [w, p.x0, p.s, rq, W, FW].join(':');
         let cols = S.screenColumns;
         if (cols?.key === key)
@@ -292,7 +292,7 @@
         cols.key = key;
         return cols;
     }
-    function drawFollowTerrain(p, cv, waterBounds) {
+    function drawFollowTerrain(p: any, cv: any, waterBounds: any) {
         const st = S, d = st.doc;
         if (!st.anyChange || !st.terrainBounds) {
             st.brushFrame = null;
@@ -325,7 +325,7 @@
         const right = 256 * Math.ceil(visible[2] / (256 * g)), bottom = Math.min(Math.ceil(H / g), 256 * Math.ceil(visible[3] / (256 * g)));
         let surface = frame.surface;
         const moved = !surface || surface.scale !== scale || surface.x !== x || surface.y !== y || surface.right !== right || surface.bottom !== bottom || surface.g !== g;
-        const old = frame.visible, camera = !old || old.some((v, i) => Math.abs(v - visible[i]) > 1e-6);
+        const old = frame.visible, camera = !old || old.some((v: any, i: any) => Math.abs(v - visible[i]) > 1e-6);
         frame.visible = visible;
         if (moved) {
             const canvas = document.createElement('canvas'), fast = document.createElement('canvas');
@@ -333,7 +333,7 @@
             canvas.height = bottom - y;
             fast.width = Math.ceil((right - x) * g * scale);
             fast.height = Math.ceil((bottom - y) * g * scale);
-            const graphics = canvas.getContext('2d'), ink = fast.getContext('2d');
+            const graphics: any = canvas.getContext('2d'), ink: any = fast.getContext('2d');
             if (surface) {
                 const ox = surface.x * surface.g - x * g, oy = surface.y * surface.g - y * g;
                 graphics.drawImage(surface.canvas, ox / g, oy / g, surface.canvas.width * surface.g / g, surface.canvas.height * surface.g / g);
@@ -359,7 +359,7 @@
             }
             if (waterBounds) {
                 bounds = unionBounds(bounds, waterBounds);
-                exposed.push(waterBounds.map(v => 2 * v));
+                exposed.push(waterBounds.map((v: any) => 2 * v));
             }
             frame.sample = editedElevation();
             frame.rev = st.rev;
@@ -386,13 +386,13 @@
         else
             ctx.drawImage(surface.fast, dx, dy);
     }
-    function newlyVisible(old, next) {
+    function newlyVisible(old: any, next: any) {
         const [l, t, r, b] = next, a = Math.max(l, old[0]), c = Math.min(r, old[2]), u = Math.max(t, old[1]), v = Math.min(b, old[3]);
         if (c <= a || v <= u)
             return [next];
         return [[l, t, r, u], [l, v, r, b], [l, u, a, v], [c, u, r, v]].filter(q => q[2] > q[0] && q[3] > q[1]);
     }
-    function updateBrushInk(st, frame, surface, bounds, exposed) {
+    function updateBrushInk(st: any, frame: any, surface: any, bounds: any, exposed: any) {
         const W = st.doc.W * 2, H = st.doc.H * 2, { g, scale } = surface, visible = frame.visible;
         const left = bounds[0] * 2, right = bounds[2] * 2;
         const k0 = Math.ceil((visible[0] - 8 - right) / W), k1 = Math.floor((visible[2] + 8 - left) / W);
@@ -412,7 +412,7 @@
                     const col = (xx % W + W) % W, i = yy * W + col, value = sample(col, yy);
                     const wet = lakes && !!lakes.lake[i] && (settled || stillLake(st.full, i, value));
                     const waterChange = lakes && (wet !== !!st.full.lakes[i] || wet && lakes.surface[i] !== st.full.display?.[i]);
-                    changed = value !== raw[i] || exposed.length > 0 && (value !== base[i] || waterChange || st.lakePaintCells?.has(i) || st.liveLakeCells?.depth.has(i)) && exposed.some(q => xx >= q[0] - halo && xx <= q[2] + halo && yy >= q[1] - halo && yy <= q[3] + halo);
+                    changed = value !== raw[i] || exposed.length > 0 && (value !== base[i] || waterChange || st.lakePaintCells?.has(i) || st.liveLakeCells?.depth.has(i)) && exposed.some((q: any) => xx >= q[0] - halo && xx <= q[2] + halo && yy >= q[1] - halo && yy <= q[3] + halo);
                     if (frame.display && (raw[i] !== value || waterChange)) {
                         const old = base[i], surface = st.full.display[i], wasLake = !!st.full.lakes[i];
                         frame.display[i] = wet ? lakes.surface[i] : lakes && wasLake ? value : G.TerrainImport.editedDisplay(old, value, surface, wasLake, G.TerrainImport.retainsLake(old, value, wasLake, surface));
@@ -443,7 +443,7 @@
             Math.min(surface.fast.width, Math.ceil((Math.min(r + halo, visible[2]) - ox) * scale)), Math.min(surface.fast.height, Math.ceil((Math.min(b + halo, visible[3]) - oy) * scale))];
         paintBrushInk(st, surface, frame, area);
     }
-    function paintBrushInk(st, surface, frame, area) {
+    function paintBrushInk(st: any, surface: any, frame: any, area: any) {
         const [l, t, r, b] = area, w = r - l, h = b - t;
         if (w <= 0 || h <= 0)
             return;
@@ -459,12 +459,12 @@
             tx[i] = gx - ix;
         }
         const lakeAt = aux.lakes !== false && lakeSampler(water, W, H, frame.sample);
-        const precise = scale > 1, shaded = precise || lakeAt ? new Float32Array(stride * (h + 2)) : null;
-        const sampled = shaded ? new Float32Array(shaded.length) : null, lakeInk = lakeAt && new Int16Array(shaded.length);
-        const bankPixels = lakeAt && !precise && new Uint8Array(shaded.length), live = st.liveLakeCells;
-        const heightAt = live ? (x, y) => live.level.get(y * W + x) ?? display[y * W + x] : (x, y) => display[y * W + x];
+        const precise = scale > 1, shaded: any = precise || lakeAt ? new Float32Array(stride * (h + 2)) : null;
+        const sampled: any = shaded ? new Float32Array(shaded.length) : null, lakeInk: any = lakeAt && new Int16Array(shaded.length);
+        const bankPixels: any = lakeAt && !precise && new Uint8Array(shaded.length), live = st.liveLakeCells;
+        const heightAt = live ? (x: any, y: any) => live.level.get(y * W + x) ?? display[y * W + x] : (x: any, y: any) => display[y * W + x];
         const coverage = new Map();
-        function cover(x, y) {
+        function cover(x: any, y: any) {
             if (coverage.has(y * W + x)) return coverage.get(y * W + x);
             let nearest = 5;
             for (let row = Math.max(0, y - 4); row <= Math.min(H - 1, y + 4) && nearest; row++) {
@@ -477,14 +477,14 @@
                         nearest = distance;
                 }
             }
-            const amount = clamp((5 - nearest) / 2, 0, 1);
+            const amount = clampStudio((5 - nearest) / 2, 0, 1);
             coverage.set(y * W + x, amount);
             return amount;
         }
         if (shaded) {
             const at = precise && G.Noise.reliefHeightSampler(W, H, heightAt);
             for (let j = 0; j < h + 2; j++) {
-                const y = clamp(oy + (t + j - .5) / scale - .5, 0, H - 1), iy = Math.floor(y);
+                const y = clampStudio(oy + (t + j - .5) / scale - .5, 0, H - 1), iy = Math.floor(y);
                 for (let i = 0; i < stride; i++) {
                     const x = cols[i], fx = tx[i], fy = y - iy, idx = j * stride + i;
                     let z;
@@ -506,7 +506,7 @@
             }
         }
         for (let j = 0; j < h; j++) {
-            const gy = clamp(oy + (t + j + .5) / scale - .5, 0, H - 1), iy = Math.floor(gy), ty = gy - iy, row = iy * W, next = Math.min(iy + 1, H - 1) * W;
+            const gy = clampStudio(oy + (t + j + .5) / scale - .5, 0, H - 1), iy = Math.floor(gy), ty = gy - iy, row = iy * W, next = Math.min(iy + 1, H - 1) * W;
             const slopeX = relief / Math.max(.05, Math.cos((gy / H - .5) * Math.PI));
             let last = -1, a0 = 0, a1 = 0;
             for (let i = 0; i < w; i++) {
@@ -546,7 +546,7 @@
                 let rr, gg, bb;
                 if (e > 0) {
                     const k = Math.min(255, Math.floor(e / 6000 * 255)) * 3, sx = dx * slopeX, sy = dy * relief;
-                    const light = clamp(1 + ((.5 * sx + .5 * sy + .7071) / (.7071 * Math.sqrt(1 + sx * sx + sy * sy)) - 1) * ramp.shade, .55, 1.2);
+                    const light = clampStudio(1 + ((.5 * sx + .5 * sy + .7071) / (.7071 * Math.sqrt(1 + sx * sx + sy * sy)) - 1) * ramp.shade, .55, 1.2);
                     const sh = aux.elev === false ? 1 : G.Render.reliefLight(light, Math.max(land[k], land[k + 1], land[k + 2]), e);
                     rr = (aux.elev === false ? 233 : land[k]) * sh;
                     gg = (aux.elev === false ? 228 : land[k + 1]) * sh;
@@ -564,7 +564,7 @@
                             }
                             if (lo === levels.length || lo && e - levels[lo - 1] < levels[lo] - e)
                                 lo--;
-                            const major = (lo + 1) % G.Render.CONTOUR_MAJOR === 0, cov = clamp((major ? 1.2 : .92) - Math.abs(e - levels[lo]) / slope, 0, 1);
+                            const major = (lo + 1) % G.Render.CONTOUR_MAJOR === 0, cov = clampStudio((major ? 1.2 : .92) - Math.abs(e - levels[lo]) / slope, 0, 1);
                             const f = cov * (major ? .46 : .3) * ramp.contourAlpha;
                             rr += (ramp.contour[0] - rr) * f;
                             gg += (ramp.contour[1] - gg) * f;
@@ -587,7 +587,7 @@
         }
         ink.putImageData(image, l, t);
     }
-    function queueBrushArea(frame, surface, l, t, r, b) {
+    function queueBrushArea(frame: any, surface: any, l: any, t: any, r: any, b: any) {
         const g = surface.g, v = frame.visible;
         const x0 = Math.floor(Math.max(v[0], l) / g), y0 = Math.floor(Math.max(v[1], t) / g);
         const x1 = Math.ceil(Math.min(v[2], r) / g), y1 = Math.ceil(Math.min(v[3], b) / g);
@@ -608,7 +608,7 @@
                     frame.tiles.set(key, [a, b, c, d]);
             }
     }
-    function refineBrushTile(st, frame) {
+    function refineBrushTile(st: any, frame: any) {
         if (!frame.visible || st.compare || st.ro || st.liveLakeCells || !GEO_STEPS.includes(st.step))
             return;
         const surface = frame.surface, { g } = surface, W = st.doc.W * 2, H = st.doc.H * 2, v = frame.visible;
@@ -642,7 +642,7 @@
         const req = { w, h, x0: l * g, y0: t * g, s: g, pad: 1, topic: app.topic(), season: app.season, aux: app.auxObj() };
         const job = app.call('creationRenderBrush', { req, lakeKey: useProjection ? projection.key : null, patch: { x, y, w: fw, h: fh, values } });
         st.brushRequest = job;
-        job.then(result => {
+        job.then((result: any) => {
             if (!on || S !== st || st.brushFrame !== frame || frame.surface.g !== g || !result.data)
                 return;
             const target = frame.surface;
@@ -650,7 +650,7 @@
                 target.graphics.clearRect(l - target.x, t - target.y, w, h);
             else
                 target.graphics.putImageData(new ImageData(result.data, w, h), l - target.x, t - target.y);
-        }, error => {
+        }, (error: any) => {
             if (!on || S !== st || st.brushFrame !== frame || !frame.visible || frame.surface.g !== g)
                 return;
             console.warn('地形笔画预览失败', error);
@@ -664,7 +664,7 @@
             }
         });
     }
-    function renderScreen(box, pixels) {
+    function renderScreen(box?: any, pixels?: any) {
         if (S.follow && S.humanPreview) {
             renderHumanScreen(box);
             return;
@@ -709,7 +709,7 @@
         const full = terrainBase(), FW = full.fullW;
         const aux = app.aux || {}, R = rampOf();
         const fine = blankRaster(S), quick = !S.follow && !fine && !S.rawGenerated;
-        const raw = quick ? (x, y) => {
+        const raw = quick ? (x: any, y: any) => {
             const i = (y >> 1) * W + (x >> 1), z = d.terrain[i];
             return d.fineOutline?.[y * FW + x] ? C.fineValue(d, x, y, z) : z;
         } : editedElevation();
@@ -719,7 +719,7 @@
             S.displayRaw = raw;
             S.displayProjection = projection;
             S.displayWater = live;
-            S.displayAt = projection || live ? (x, y) => {
+            S.displayAt = projection || live ? (x: any, y: any) => {
                 const i = y * FW + x, z = raw(x, y);
                 if (live?.depth.has(i))
                     return live.level.get(i) ?? z;
@@ -754,8 +754,8 @@
                     lightHeights.fill(NaN, rowO + X0, rowO + X1);
                 continue;
             }
-            const sy = clamp(gy - .5, 0, H - 1), y0 = Math.floor(sy), r0 = y0 * W, r1 = Math.min(H - 1, y0 + 1) * W;
-            const fy = gy * 2, fsy = clamp(fy - .5, 0, full.fullH - 1), fy0 = Math.floor(fsy), fty = fsy - fy0;
+            const sy = clampStudio(gy - .5, 0, H - 1), y0 = Math.floor(sy), r0 = y0 * W, r1 = Math.min(H - 1, y0 + 1) * W;
+            const fy = gy * 2, fsy = clampStudio(fy - .5, 0, full.fullH - 1), fy0 = Math.floor(fsy), fty = fsy - fy0;
             const fy1 = Math.min(full.fullH - 1, fy0 + 1);
             for (let px = X0; px < X1; px++) {
                 const o = rowO + px, x0 = cols.coarse[px], x1 = x0 + 1 === W ? 0 : x0 + 1;
@@ -900,7 +900,7 @@
             g.putImageData(img, 0, 0);
     }
     // 预览算出的湖泊（水量平衡成湖、尾闾湖）：河流的终点要看得见，不然河像是断在平地上
-    let lakeCv = null;
+    let lakeCv: any = null;
     function paintNatLakes() {
         const n = S.nat, { W, H } = n;
         const projection = S.lakePreview, drawn = doc().generatedLakes;
@@ -937,7 +937,7 @@
         }
         return zr < 2.5 ? 0 : zr < 7 ? 1 : zr < 18 ? 2 : 3;
     }
-    function drawCity(c, px, selected, showName, isSeat = false) {
+    function drawCity(c: any, px: any, selected: any, showName: any, isSeat = false) {
         const r = (selected ? 5 : c.capital ? 4 : c.size === 'metropolis' ? 3.4 : c.size === 'city' ? 2.8 : editingCities() ? 2.4 : 1.9) * px;
         ctx.fillStyle = selected ? '#d0342c' : c.capital ? '#7a1f12' : '#2c241a';
         ctx.strokeStyle = '#fbf6ea';
@@ -963,8 +963,8 @@
     }
     // ---------- 手绘河流：面板、笔迹、绘制 ----------
     // 1.6.4 曲线河：像画路线一样按节点画（或徒手画后自动抽成节点），河道是穿过节点的平滑曲线；节点之间为一段，每段可单独定宽度
-    function riverSection(d) {
-        const list = d.rivers || [], drawn = list.filter(r => r.k === 'draw').length, cuts = list.length - drawn;
+    function riverSection(d: any) {
+        const list = d.rivers || [], drawn = list.filter((r: any) => r.k === 'draw').length, cuts = list.length - drawn;
         const cutting = S.tool === 'riverCut';
         let h = sec('手绘河流', `<p class="st-p">点源头和下游位置就能画河。节点之间自动形成河曲，平原弯得更开，狭谷收窄。加节点可指定必经位置，也可按住拖动徒手画。靠近海岸、湖岸或已有河道时，末节点会吸附到河口或汇流处并收笔。也可双击、按回车或点“完成”。从现有河道起笔可改道，“截断河流”可让水在截断处渗入地下。</p>
         ${cutting ? `<div class="st-seg" role="group" aria-label="截断宽度">${CUT_SIZE.map(([v, t]) => `<button class="${String(S.riverSize) === v ? 'on' : ''}" data-river-size="${v}">${t}</button>`).join('')}</div>` : S.tool === 'riverDraw' ? riverWidthField('source', S.riverWidth, false) : ''}
@@ -979,8 +979,8 @@
         const sel = S.tool === 'riverEdit' && selRiver();
         if (sel) {
             const { v, seg, node } = sel, N = v.w.length, n = v.knots.length / 2;
-            const segLabel = i => v.w[i] ? v.w[i] + ' 米' : '随流量自动';
-            const chips = N <= 30 ? `<p class="st-p st-segs">${v.w.map((x, i) => `<button class="st-link${i === seg ? ' on' : ''}" data-river-seg="${i}"${i === seg ? ' style="font-weight:700"' : ''}>${i + 1}·${x ? x + ' m' : '自动'}</button>`).join(' ')}</p>` : '';
+            const segLabel = (i: any) => v.w[i] ? v.w[i] + ' 米' : '随流量自动';
+            const chips = N <= 30 ? `<p class="st-p st-segs">${v.w.map((x: any, i: any) => `<button class="st-link${i === seg ? ' on' : ''}" data-river-seg="${i}"${i === seg ? ' style="font-weight:700"' : ''}>${i + 1}·${x ? x + ' m' : '自动'}</button>`).join(' ')}</p>` : '';
             h += sec('选中的河流', `<div class="st-subhead">第 ${seg + 1} 段 / 共 ${N} 段 · <span data-river-segment-width>${esc(segLabel(seg))}</span></div>
         ${riverWidthField('segment', v.w[seg], seg > 0 || !!sel.r.channel, seg)}
         <div class="st-row"><button class="btn ghost" data-act="riverSegPrev" ${seg ? '' : 'disabled'}>‹ 上游一段</button><button class="btn ghost" data-act="riverSegNext" ${seg < N - 1 ? '' : 'disabled'}>下游一段 ›</button></div>
@@ -1017,7 +1017,7 @@
               hint(sel ? (outlet ? '河口已接入' + name + '。' : '') + '拖动末节点可改接下游，拖其他节点可调弯。' : '点选一段天然河或手绘河，编辑节点或逐段设宽度'); }
     }
     // 屏幕上 9 像素以内的手绘河流（笔迹按全图比例存，东西向环绕）
-    function riverAt(d, x, y, kind) {
+    function riverAt(d: any, x: any, y: any, kind?: any) {
         const p = vp(), tol = Math.max(0.6, 9 / p.s), W = d.W, H = d.H;
         let best = null, bd = tol;
         for (const r of d.rivers || []) {
@@ -1033,7 +1033,7 @@
                 const by = r.p[k + 3] * H - ay;
                 let px = x - ax;
                 px -= Math.round(px / W) * W;
-                const py = y - ay, L = bx * bx + by * by, t = L ? clamp((px * bx + py * by) / L, 0, 1) : 0;
+                const py = y - ay, L = bx * bx + by * by, t = L ? clampStudio((px * bx + py * by) / L, 0, 1) : 0;
                 const dd = Math.hypot(px - bx * t, py - by * t);
                 if (dd < bd) {
                     bd = dd;
@@ -1043,7 +1043,7 @@
         }
         return best;
     }
-    function setRivers(d, next, message) {
+    function setRivers(d: any, next: any, message: any) {
         const before = C.snapshotState(d, ['rivers']);
         const connected = reattachTributaries(G.Hydro.uniqueRiverEdits(next));
         if (!connected) { hint('这次移动会使已连接的支流绕回上游，请缩小移动距离'); return false; }
@@ -1055,10 +1055,10 @@
         return true;
     }
     // 折线抽稀（点序号，含首尾）
-    function simplifyIdx(pts, tol) {
+    function simplifyIdx(pts: any, tol: any) {
         const n = pts.length / 2, keep = new Uint8Array(n);
         keep[0] = keep[n - 1] = 1;
-        const stack = [[0, n - 1]];
+        const stack: any = [[0, n - 1]];
         while (stack.length) {
             const [a, b] = stack.pop();
             let far = -1, fd = tol;
@@ -1083,7 +1083,7 @@
     }
     // 河的节点视图：坐标展开成连续的格坐标（跨日界线不折返）；旧版徒手河从笔迹抽出节点，改动节点后才换成曲线
     const riverViews = new WeakMap();
-    function riverView(r) {
+    function riverView(r: any) {
         const d = doc(), W = d.W, H = d.H;
         let v = riverViews.get(r);
         if (v && v.W === W && v.H === H)
@@ -1099,7 +1099,7 @@
         }
         const legacy = !(Array.isArray(r.j) && Array.isArray(r.w) && r.w.length === r.j.length - 1);
         const j = legacy ? simplifyIdx(pts, 0.5) : r.j.slice();
-        const w = legacy ? j.slice(1).map((_, k) => k ? 0 : r.s) : r.w.slice();
+        const w = legacy ? j.slice(1).map((_: any, k: any) => k ? 0 : r.s) : r.w.slice();
         const knots = [];
         for (const i of j)
             knots.push(pts[i * 2], pts[i * 2 + 1]);
@@ -1108,12 +1108,12 @@
         return v;
     }
   // 节点限定河道走向，距离按河长计算。弯幅在节点和陡岸收窄。
-  function naturalRiverTrace(knots, d, ground) {
+  function naturalRiverTrace(knots: any, d: any, ground: any) {
     const spans = [], count = knots.length / 2;
     let total = 0;
     for (let i = 0; i < count - 1; i++) {
       const line = C.roadCurve(knots, d.H, i, i + 1);
-      const distances = [0];
+      const distances: any[] = [0];
       for (let j = 2; j < line.length; j += 2) {
         distances.push(distances.at(-1) + Math.hypot(line[j] - line[j - 2], line[j + 1] - line[j - 1]));
       }
@@ -1151,9 +1151,9 @@
           offset = 0;
         }
         previousHeight = height;
-        const along = chord2 ? clamp(((x - line[0]) * cx + (y - line[1]) * cy) / chord2, 0, 1) : 0;
+        const along = chord2 ? clampStudio(((x - line[0]) * cx + (y - line[1]) * cy) / chord2, 0, 1) : 0;
         guide.push(line[0] + cx * along, line[1] + cy * along);
-        points.push(x + nx * offset, clamp(y + ny * offset, 0, d.H - 0.001));
+        points.push(x + nx * offset, clampStudio(y + ny * offset, 0, d.H - 0.001));
       }
       points.push(line.at(-2), line.at(-1));
       guide.push(line.at(-2), line.at(-1));
@@ -1163,18 +1163,18 @@
     return { points, indices };
   }
 
-  function validRiverKnots(knots) {
+  function validRiverKnots(knots: any) {
     if (G.Hydro.simpleRiverGuide(knots, doc().W)) return true;
     hint('这条河会绕回上游。请移开交叉节点，或撤回最后一点再画。');
     return false;
   }
 
-  function riverFromKnots(id, knots, w, outlet = undefined) {
-    const before = doc().rivers?.find(r => r.id === id) || (S.generatedSelection?.id === id && S.generatedSelection);
+  function riverFromKnots(id: any, knots: any, w: any, outlet: any = undefined) {
+    const before = doc().rivers?.find((r: any) => r.id === id) || (S.generatedSelection?.id === id && S.generatedSelection);
     if (outlet === undefined) outlet = before?.outlet;
     const channel = before?.channel && { ...before.channel, reshaped: true };
     const d = doc(), { points, indices } = naturalRiverTrace(knots, d, riverGround());
-    const p = points.map((v, i) => {
+    const p = points.map((v: any, i: any) => {
       const unit = i % 2 ? v / d.H : ((v % d.W) + d.W) % d.W / d.W;
       return Math.min(0.999999, Math.max(0, Math.round(unit * 1e6) / 1e6));
     });
@@ -1183,7 +1183,7 @@
     return { id, k: 'draw', s: 1, p, j: indices, w: widths, ...(channel && { channel }), ...(outlet && { outlet }) };
   }
     // 每段实际宽度：“自动”段沿用上游最近一段设过的宽度（预览水系前的示意）
-    function riverLevels(w, channel) {
+    function riverLevels(w: any, channel: any) {
         const out = [];
         let last = w[0] || 1;
         for (const x of w) {
@@ -1197,28 +1197,28 @@
         const sel = S.riverSel;
         if (!sel)
             return null;
-        const r = (doc().rivers || []).find(x => x.id === sel.id && x.k === 'draw') || (S.generatedSelection?.id === sel.id && S.generatedSelection);
+        const r = (doc().rivers || []).find((x: any) => x.id === sel.id && x.k === 'draw') || (S.generatedSelection?.id === sel.id && S.generatedSelection);
         if (!r)
             return null;
         const v = riverView(r), N = v.w.length, n = v.knots.length / 2;
-        const seg = clamp(sel.seg ?? 0, 0, N - 1), node = sel.node != null && sel.node < n ? sel.node : null;
+        const seg = clampStudio(sel.seg ?? 0, 0, N - 1), node = sel.node != null && sel.node < n ? sel.node : null;
         return { r, v, seg, node };
     }
-    function segOfPoint(v, pi) {
+    function segOfPoint(v: any, pi: any) {
         let s = 0;
         while (s < v.w.length - 1 && v.j[s + 1] <= pi)
             s++;
         return s;
     }
-    function projectRiver(v, x, y, limit) {
+    function projectRiver(v: any, x: any, y: any, limit: any) {
         const W = doc().W, P = v.pts;
-        let best = null, bd = limit;
+        let best: any = null, bd = limit;
         for (let i = 1; i < P.length / 2; i++) {
             const ax = P[i * 2 - 2], ay = P[i * 2 - 1], bx = P[i * 2], by = P[i * 2 + 1];
             if (y < Math.min(ay, by) - limit || y > Math.max(ay, by) + limit)
                 continue;
             const shift = Math.round((x - (ax + bx) / 2) / W) * W;
-            const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? clamp(((x - shift - ax) * dx + (y - ay) * dy) / L, 0, 1) : 0;
+            const dx = bx - ax, dy = by - ay, L = dx * dx + dy * dy, t = L ? clampStudio(((x - shift - ax) * dx + (y - ay) * dy) / L, 0, 1) : 0;
             const qx = ax + dx * t, qy = ay + dy * t, dist = Math.hypot(qx + shift - x, qy - y);
             if (dist <= bd) {
                 bd = dist;
@@ -1229,7 +1229,7 @@
             best.seg = segOfPoint(v, best.i - 1);
         return best;
     }
-    function nearKnot(v, x, y, radius) {
+    function nearKnot(v: any, x: any, y: any, radius: any) {
         const W = doc().W, k = v.knots;
         let best = null, bd = radius;
         for (let i = 0; i < k.length / 2; i++) {
@@ -1241,11 +1241,11 @@
         }
         return best;
     }
-    const riverRadius = pointerType => (pointerType === 'touch' ? 12 : 9) / vp().s;
+    const riverRadius = (pointerType: any) => (pointerType === 'touch' ? 12 : 9) / vp().s;
   function riverGround() {
     const d = doc(), sample = editedElevation(), width = d.W * 2;
     const lakes = S.A?.lake, nativeLakes = S.natRev === d.terrainRev && S.nat?.lake;
-    return (x, y) => {
+    return (x: any, y: any) => {
       if (y < 0 || y >= d.H) return 0;
       const fx = Math.floor(wrapX(x) * 2), fy = Math.floor(y * 2);
       if (lakes?.[(fy >> 1) * d.W + (fx >> 1)] || nativeLakes?.[fy * width + fx]) return 0;
@@ -1253,11 +1253,11 @@
     };
   }
 
-  function waterAt(x, y) {
+  function waterAt(x: any, y: any) {
     return y >= 0 && y < doc().H && riverGround()(x, y) <= 0;
   }
     const snapIndexes = new WeakMap();
-    function nearbyGenerated(d, x, y, limit, exclude) {
+    function nearbyGenerated(d: any, x: any, y: any, limit: any, exclude?: any) {
         const layer = riverPreview(), r = layer?.field;
         if (!r?.cells) return null;
         let index = snapIndexes.get(r);
@@ -1288,7 +1288,7 @@
                     for (const seg of index.get(by * cols + bx) || []) {
                         if (r.tiers?.[seg.reach] > maxTier || hiddenRiverEdge(layer, seg.reach, seg.i)) continue;
                         const { i, ax, ay, dx, dy } = seg, px = x - ax - Math.round((x - ax) / d.W) * d.W;
-                        const t = clamp((px * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
+                        const t = clampStudio((px * dx + (y - ay) * dy) / (dx * dx + dy * dy || 1), 0, 1);
                         const ex = x - px + t * dx, ey = ay + t * dy, dd = Math.hypot(ex - x, ey - y);
                         if (dd >= dist || (exclude && projectRiver(riverView(exclude), ex, ey, .6))) continue;
                         const cell = r.cells[t < .5 ? i - 1 : i];
@@ -1299,17 +1299,17 @@
         }
         return best;
     }
-    function selectGenerated(hit, d) {
+    function selectGenerated(hit: any, d: any) {
         const r = hit.field, lo = r.offs[hit.reach], hi = r.offs[hit.reach + 1], W = d.W * 2, H = d.H * 2;
         const owner = r.editIds?.[(r.owners?.[hit.point - 1] || 0) - 1];
-        const existing = d.rivers?.find(edit => edit.id === owner || edit.channel?.width === W && edit.channel.start === r.cells[lo]);
+        const existing = d.rivers?.find((edit: any) => edit.id === owner || edit.channel?.width === W && edit.channel.start === r.cells[lo]);
         if (existing) return existing;
         if (hi - lo < 2) return null;
-        const pts = [], p = [], cells = [], stride = Math.ceil((hi - lo - 1) / 1999);
+        const pts: any[] = [], p = [], cells = [], stride = Math.ceil((hi - lo - 1) / 1999);
         for (let i = lo; ; i = Math.min(hi - 1, i + stride)) {
             let x = r.pts[i*7]/2, y = r.pts[i*7+1]/2;
             if (pts.length) x += Math.round((pts.at(-2)-x)/d.W)*d.W;
-            pts.push(x,y); p.push(wrapX(x)/d.W,clamp(y/d.H,0,.999999)); cells.push(r.cells[i]);
+            pts.push(x,y); p.push(wrapX(x)/d.W,clampStudio(y/d.H,0,.999999)); cells.push(r.cells[i]);
             if (i === hi - 1) break;
         }
         const j = simplifyIdx(pts,.32);
@@ -1323,25 +1323,25 @@
             channel: { width: W, start: cells[0], cells },
             outlet: { kind: kind === 1 ? 'sea' : kind === 2 ? 'lake' : 'river', cell: [(cell % W+.5)/W,(Math.floor(cell/W)+.5)/H] } };
     }
-    function arcOf(v) {
+    function arcOf(v: any) {
         if (v.arc) return v.arc;
         const arc = new Float64Array(v.pts.length / 2);
         for (let i = 1; i < arc.length; i++)
             arc[i] = arc[i - 1] + Math.hypot(v.pts[i * 2] - v.pts[i * 2 - 2], v.pts[i * 2 + 1] - v.pts[i * 2 - 1]);
         return v.arc = arc;
     }
-    function atRiverFraction(v, fraction) {
+    function atRiverFraction(v: any, fraction: any) {
         const arc = arcOf(v), d = fraction * arc.at(-1);
         let i = 1;
         while (i < arc.length - 1 && arc[i] < d) i++;
-        const t = clamp((d - arc[i - 1]) / (arc[i] - arc[i - 1] || 1), 0, 1);
+        const t = clampStudio((d - arc[i - 1]) / (arc[i] - arc[i - 1] || 1), 0, 1);
         return [v.pts[2*i-2] + (v.pts[2*i] - v.pts[2*i-2])*t, v.pts[2*i-1] + (v.pts[2*i+1] - v.pts[2*i-1])*t, i, t];
     }
-    function unitCell(d, x, y) {
+    function unitCell(d: any, x: any, y: any) {
         const W = d.W * 2, H = d.H * 2;
-        return [(Math.floor(wrapX(x) * 2) + .5) / W, (clamp(Math.floor(y * 2), 0, H - 1) + .5) / H];
+        return [(Math.floor(wrapX(x) * 2) + .5) / W, (clampStudio(Math.floor(y * 2), 0, H - 1) + .5) / H];
     }
-    function receiverCell(d, v, i, t, x, y) {
+    function receiverCell(d: any, v: any, i: any, t: any, x: any, y: any) {
         const n = v.r.channel;
         if (n?.cells && !n.reshaped && n.width === d.W * 2) {
             const c = n.cells[t < .5 ? i-1 : i];
@@ -1349,17 +1349,17 @@
         }
         return unitCell(d,x,y);
     }
-    function outletWater(d) {
+    function outletWater(d: any) {
         const ground = editedElevation(), base = terrainBase(), fresh = (S.natRev === d.terrainRev && S.nat?.lake) ||
             (S.lakePreviewRev === d.terrainRev && S.lakePreview?.lake);
-        return (x,y) => {
+        return (x: any,y: any) => {
             if (y < 0 || y >= d.H) return '';
             const fx = Math.floor(wrapX(x) * 2), fy = Math.floor(y * 2), i = fy * d.W * 2 + fx, h = ground(fx, fy);
             if (fresh?.[i] || base.lakes?.[i] && stillLake(base, i, h) || S.A?.lake[(fy >> 1) * d.W + (fx >> 1)]) return 'lake';
             return h <= 0 ? 'sea' : '';
         };
     }
-    function waterConnection(d,x,y,up,limit) {
+    function waterConnection(d: any,x: any,y: any,up: any,limit: any) {
         const wet = outletWater(d);
         let wx=x, wy=y, ax=x, ay=y, kind=wet(x,y);
         const direct = !!kind;
@@ -1389,12 +1389,12 @@
         }
         return {x:wx,y:wy,direct,dist:Math.hypot(wx-x,wy-y),outlet:{kind,cell:unitCell(d,wx,wy)}};
     }
-    function riverConnection(x,y,pointerType,exclude,up) {
+    function riverConnection(x: any,y: any,pointerType: any,exclude: any,up: any) {
         const d=doc(), radius=Math.min(6,riverRadius(pointerType));
         const water=waterConnection(d,x,y,up,radius);
         if (water?.direct) return water;
-        let best=water, dist=water ? Math.min(radius,water.dist) : radius;
-        const list=d.rivers||[], byId=new Map(list.map(r=>[r.id,r]));
+        let best: any=water, dist=water ? Math.min(radius,water.dist) : radius;
+        const list=d.rivers||[], byId=new Map(list.map((r: any)=>[r.id,r]));
         for(const r of list){
             if(r.k!=='draw'||r===exclude)continue;
             let parent=r;const seen=new Set();
@@ -1408,10 +1408,10 @@
         // A saved hand-drawn line overrides its old generated preview in the same cell.
         return nearbyGenerated(d,x,y,Math.max(0,dist-(best?.outlet.river?.length ? .65 : 0)),exclude) || best;
     }
-    function reattachTributaries(list) {
-        const d=doc(), byId=new Map(list.map(r=>[r.id,r])), resolved=new Map();
+    function reattachTributaries(list: any) {
+        const d=doc(), byId=new Map(list.map((r: any)=>[r.id,r])), resolved=new Map();
         let invalid = false;
-        function resolve(r) {
+        function resolve(r: any) {
             if(resolved.has(r.id))return resolved.get(r.id);
             resolved.set(r.id,r);
             if(!r.outlet?.river)return r;
@@ -1440,7 +1440,7 @@
         }
         draw();
     }
-    function addRiver(item, message) {
+    function addRiver(item: any, message: any) {
         const d = doc();
         if ((d.rivers || []).length >= 400) {
             toast('手绘河流最多 400 条，请先删除一些');
@@ -1448,18 +1448,18 @@
         }
         return setRivers(d, [...(d.rivers || []), item], message);
     }
-    function replaceRiver(old, item, message) {
+    function replaceRiver(old: any, item: any, message: any) {
         const d = doc();
-        if ((d.rivers || []).includes(old)) setRivers(d, d.rivers.map(r => r === old ? item : r), message);
+        if ((d.rivers || []).includes(old)) setRivers(d, d.rivers.map((r: any) => r === old ? item : r), message);
         else if (addRiver(item, message)) S.generatedSelection = null;
     }
-    function riverDraftLength(k) {
+    function riverDraftLength(k: any) {
         let len = 0;
         for (let i = 2; i < k.length; i += 2)
             len += Math.hypot(k[i] - k[i - 2], k[i + 1] - k[i - 1]);
         return len;
     }
-    function finishRiverDraft(hit) {
+    function finishRiverDraft(hit?: any) {
         const dr = S.riverDraft;
         if (!dr)
             return;
@@ -1483,9 +1483,9 @@
         riverHint();
     }
     // 画河：点一下加一个节点；同一处再点一下（双击）即完成
-    function riverDraftTap(x, y, pointerType) {
+    function riverDraftTap(x: any, y: any, pointerType: any) {
         const d = doc();
-        y = clamp(y, 0, d.H - 0.001);
+        y = clampStudio(y, 0, d.H - 0.001);
         const dr = S.riverDraft;
         if (!dr) {
             if (outletWater(d)(x,y)) { hint('请从陆地或现有河道开始，再向下游绘制'); return; }

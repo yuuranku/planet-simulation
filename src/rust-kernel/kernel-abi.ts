@@ -121,6 +121,25 @@ export interface PathExports {
   path_dijkstra(n: number, sourceCount: number): void;
 }
 
+/** cost_buffer 槽位：城市代价场（cost.rs），与 town-worker buildCost 一致。 */
+export const CostBuffer = {
+  Out: 0, // Float32Array（输出）
+  Land: 1, // Int32Array
+  Kind: 2, // Uint8Array
+  Slope: 3, RiverD: 4, ShoreD: 5, // Float32Array
+  Snow: 6, RealmBad: 7, // Uint8Array（JS 预计算整表）
+  Attract: 8, // Float64Array（JS 预计算，含 Math.exp）
+  DeepRidge: 9, DeepReserve: 10, AncientRidge: 11, // Uint8Array（fine 栅格）
+  Creek: 12, // Float32Array（fine 栅格）
+} as const;
+
+export interface CostExports {
+  memory: WebAssembly.Memory;
+  cost_prepare(n: number, nf: number, hasSnow: number, hasRealm: number, attractOn: number, deepOn: number, sealedOn: number, ancientOn: number, creekOn: number): number;
+  cost_buffer(slot: number): number;
+  cost_run(n: number, nf: number, cf: number, half: number, cell: number, forBuild: number, slopeCost: number, maxSlope: number, floodBand: number, creekBand2: number, hasSnow: number, hasRealm: number, attractOn: number, deepOn: number, sealedOn: number, ancientOn: number, ancientForest: number, creekOn: number): void;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -166,4 +185,5 @@ export interface KernelProvider {
   accum: AccumExports;
   gradient: GradientExports;
   path: PathExports;
+  cost: CostExports;
 }

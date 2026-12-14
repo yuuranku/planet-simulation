@@ -330,8 +330,10 @@
         const wasmUrl = new URL('../app/terrain-analysis.wasm?build=170-2', self.location.href);
         const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl));
         bindTownPaths(instance);
+        bindCostKernel(instance);
       } catch {
         bindTownPathsFallback();
+        bindCostKernelFallback();
       }
     })();
     return townPathReady;
@@ -367,7 +369,7 @@
     }
     return dijkstraJs(n, cost, sources);
   }
-  if (typeof self !== 'undefined') self.TownPathKernel = { astar, dijkstra, bindTownPaths, bindTownPathsFallback, ensureTownPathKernel };
+  if (typeof self !== 'undefined') self.TownPathKernel = { astar, dijkstra, buildCost, bindTownPaths, bindTownPathsFallback, bindCostKernel, bindCostKernelFallback, ensureTownPathKernel };
   function astarJs(n, cost, start, goal, hScale, maxExpand = 4e5, canTraverse) {
     const N = n * n, g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
     const heap = [], hf = [];
@@ -503,7 +505,73 @@
     }
     return g;
   }
+  // 代价场内核（Rust cost.rs）：fbil 采样与逐格算术在 Rust 按原式复刻；
+  // snowMask/realmBad/attract 三项纯判定在 JS 预计算整表（attract 含 Math.exp 留 JS 保证逐位一致）。
+  let costKernel;
+  function bindCostKernel(instance) {
+    costKernel = instance.exports;
+  }
+  function bindCostKernelFallback() {
+    costKernel = null;
+  }
   function buildCost(site, p, forBuild) {
+    if (costKernel && typeof costKernel.cost_prepare === 'function') {
+      const n = site.n, N = n * n, fine = site.fine;
+      const isU8 = a => ArrayBuffer.isView(a) && a.BYTES_PER_ELEMENT === 1;
+      const isF32 = a => Object.prototype.toString.call(a) === '[object Float32Array]';
+      const deep = fine?.deep && isU8(fine.deep.ridge) ? fine.deep : null;
+      const sealed = !!(deep && deep.sealed && isU8(deep.reserve));
+      const ancient = fine?.ancient && isU8(fine.ancient.ridge) ? fine.ancient : null;
+      const creekOn = !forBuild && !!(site.input?.hydro?.creeks?.length) && isF32(fine?.cd);
+      if (Number.isInteger(n) && n > 0 && fine && Number.isInteger(fine.nf) && fine.nf > 0
+        && site.land?.length === N && site.kind?.length === N && site.slope?.length === N
+        && site.riverD?.length === N && site.shoreD?.length === N
+        && (!deep || deep.ridge.length === fine.nf * fine.nf)
+        && (!sealed || deep.reserve.length === fine.nf * fine.nf)
+        && (!ancient || ancient.ridge.length === fine.nf * fine.nf)
+        && (!creekOn || fine.cd.length === fine.nf * fine.nf)) {
+        const hasSnow = !!(forBuild && site.hasSnow);
+        const hasRealm = !!fine.realm;
+        const attractOn = !!(forBuild && p.waterAttract > 0);
+        const snowMask = new Uint8Array(hasSnow ? N : 0);
+        if (hasSnow) for (let k = 0; k < N; k++) snowMask[k] = site.snowAt(site.X(k % n), site.Y(k / n | 0)) ? 1 : 0;
+        const realmBad = new Uint8Array(hasRealm ? N : 0);
+        if (hasRealm) for (let k = 0; k < N; k++) {
+          const soil = magicCover(site, site.X(k % n), site.Y(k / n | 0));
+          realmBad[k] = soil === COVER.rock || soil === COVER.marsh ? 1 : 0;
+        }
+        const attract = new Float64Array(attractOn ? N : 0);
+        if (attractOn) for (let k = 0; k < N; k++) {
+          const near = Math.min(site.shoreD[k], Math.max(0, site.riverD[k]));
+          attract[k] = 1 - p.waterAttract * Math.exp(-near / 350) * 0.6;
+        }
+        const { memory, cost_prepare, cost_buffer, cost_run } = costKernel;
+        if (cost_prepare(n, fine.nf, Number(hasSnow), Number(hasRealm), Number(attractOn), Number(!!deep), Number(sealed), Number(!!ancient), Number(creekOn))) {
+          let buffer = memory.buffer;
+          new Int32Array(buffer, cost_buffer(1), N).set(site.land);
+          new Uint8Array(buffer, cost_buffer(2), N).set(site.kind);
+          new Float32Array(buffer, cost_buffer(3), N).set(site.slope);
+          new Float32Array(buffer, cost_buffer(4), N).set(site.riverD);
+          new Float32Array(buffer, cost_buffer(5), N).set(site.shoreD);
+          if (hasSnow) new Uint8Array(buffer, cost_buffer(6), N).set(snowMask);
+          if (hasRealm) new Uint8Array(buffer, cost_buffer(7), N).set(realmBad);
+          if (attractOn) new Float64Array(buffer, cost_buffer(8), N).set(attract);
+          if (deep) new Uint8Array(buffer, cost_buffer(9), fine.nf * fine.nf).set(deep.ridge);
+          if (sealed) new Uint8Array(buffer, cost_buffer(10), fine.nf * fine.nf).set(deep.reserve);
+          if (ancient) new Uint8Array(buffer, cost_buffer(11), fine.nf * fine.nf).set(ancient.ridge);
+          if (creekOn) new Float32Array(buffer, cost_buffer(12), fine.nf * fine.nf).set(fine.cd);
+          cost_run(n, fine.nf, fine.cf, site.half, site.cell, Number(!!forBuild),
+            p.slopeCost, p.maxSlope, p.floodBand, site.cell * 0.65 + p.wArterial / 2,
+            Number(hasSnow), Number(hasRealm), Number(attractOn), Number(!!deep), Number(sealed),
+            Number(!!ancient), Number(!!ancient?.forest), Number(creekOn));
+          buffer = memory.buffer;
+          return new Float32Array(buffer, cost_buffer(0), N).slice();
+        }
+      }
+    }
+    return buildCostJs(site, p, forBuild);
+  }
+  function buildCostJs(site, p, forBuild) {
     const n = site.n, N = n * n, cost = new Float32Array(N);
     const s0 = 0.08;
     const creek = !forBuild && site.input.hydro?.creeks.length ? site.fine.cd : null;

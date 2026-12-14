@@ -4,7 +4,8 @@ for(const file of ['human-rules','religions','history/date','history/territory',
 const near=(a,b)=>assert.ok(Math.abs(a-b)<1e-12,`${a} != ${b}`);
 test('地上天国 can be selected in a custom religion and remains distinct from holy war',()=>{
  const trait=G.HumanRules.TRAITS.find(t=>t.id==='earthly_kingdom');assert.ok(trait);assert.equal(trait.scope,'religion');
- const custom={...G.RELIGION_LIBRARIES[0],id:'custom-earth',label:'自定义信仰',traits:[{id:'earthly_kingdom',strength:1}]};
+ const lib0={...G.RELIGION_LIBRARIES[0]};delete lib0.doctrines; // 库模板自带的教义另有 +0.6 神权效果，删去后只测词条本身（effects 为教义与词条相加）
+ const custom={...lib0,id:'custom-earth',label:'自定义信仰',traits:[{id:'earthly_kingdom',strength:1}]};
  assert.equal(G.HumanRules.validateLibrary(custom,'religion'),custom);
  assert.equal(G.HumanRules.effects(custom).theocracyChance,1);assert.equal(G.HumanRules.effects(custom).holyWar,0);
  const peaceful={...custom,traits:[...custom.traits,{id:'pacifism',strength:1}]};assert.equal(G.HumanRules.validateLibrary(peaceful,'religion'),peaceful);assert.equal(G.HumanRules.effects(peaceful).theocracyChance,1);

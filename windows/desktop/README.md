@@ -15,6 +15,7 @@ dotnet publish -c Release --no-restore -o ../../dist/windows-desktop-publish
 ```
 
 若使用仓库内的 SDK，可将 `dotnet` 替换为 `../../.local/windows-tools/dotnet-10.0.405/dotnet.exe`。分发或手工复制时保留整个发布目录，不能只复制 EXE。此版本为目录式自包含发布，运行时仍需要 WebView2 Evergreen Runtime。
+Microsoft.Web.WebView2 NuGet 包的许可随客户端发布在 `licenses/Microsoft.Web.WebView2-LICENSE.txt`；项目自有许可和声明也会复制到发布目录。
 
 ## 隔离测试配置
 

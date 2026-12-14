@@ -3,8 +3,8 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import build_opener, ProxyHandler
 import errno
-import os
 import sys
+import webbrowser
 
 ROOT = Path(__file__).resolve().parent
 SITE = ROOT.parent / 'site'
@@ -96,9 +96,13 @@ print(url, flush=True)
 if port != PORT:
     print(f'正在使用备用端口 {port}。浏览器按端口分开保存世界和资料库。切回原端口的方法见使用说明。', flush=True)
 if '--no-browser' not in sys.argv:
+    # os.startfile 仅 Windows 可用；webbrowser 在三平台均可调用，
+    # 无图形界面（如无桌面环境的 Linux 服务器）时返回 False，只提示地址即可。
     try:
-        os.startfile(url)
-    except OSError:
+        opened = webbrowser.open(url)
+    except Exception:
+        opened = False
+    if not opened:
         print('请在浏览器中打开上面的地址。', flush=True)
 if server is None:
     sys.exit(0)

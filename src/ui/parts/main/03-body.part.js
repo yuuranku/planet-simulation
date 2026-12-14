@@ -1,0 +1,1224 @@
+    $('toolCard').addEventListener('click', e => {
+        if (G.Inscribe && G.Inscribe.handleCardClick(e))
+            return;
+        const md = e.target.closest('[data-mode]');
+        if (md) {
+            tools.mode = md.dataset.mode;
+            if (tools.route.every(Boolean))
+                runRoute();
+            else
+                updateToolCard();
+            return;
+        }
+        const pk = e.target.closest('[data-pick]');
+        if (pk) {
+            tools.pick = tools.pick === +pk.dataset.pick ? -1 : +pk.dataset.pick;
+            updateToolCard();
+            return;
+        }
+        const uv = e.target.closest('[data-unvia]');
+        if (uv) {
+            tools.route.splice(+uv.dataset.unvia, 1);
+            tools.routeRes = null;
+            updateToolCard();
+            map.draw();
+            if (tools.route.every(Boolean))
+                runRoute();
+            return;
+        }
+        const t = e.target.closest('[data-tc]');
+        if (t) {
+            if (t.dataset.tc === 'clear') {
+                tools.route = [null, null];
+                tools.routeRes = null;
+                tools.pick = -1;
+                tools.measure = [];
+            }
+            if (t.dataset.tc === 'via') {
+                tools.route.splice(tools.route.length - 1, 0, null);
+                tools.pick = tools.route.length - 2;
+                tools.routeRes = null;
+            }
+            if (t.dataset.tc === 'swap') {
+                tools.route.reverse();
+                tools.routeRes = null;
+                if (tools.route.every(Boolean)) {
+                    runRoute();
+                    return;
+                }
+            }
+            if (t.dataset.tc === 'undo')
+                tools.measure.pop();
+            updateToolCard();
+            map.draw();
+        }
+        const del = e.target.closest('[data-del]');
+        if (del) {
+            tools.markers.splice(+del.dataset.del, 1);
+            saveMarkers();
+            updateToolCard();
+            map.draw();
+        }
+        const go = e.target.closest('[data-go]');
+        if (go) {
+            const m = tools.markers[+go.dataset.go];
+            map.flyTo(m.x, m.y, 6);
+        }
+    });
+    $('toolCard').addEventListener('change', e => {
+        const i = e.target.dataset.slot;
+        if (i === undefined)
+            return;
+        const v = e.target.value.trim(), d = app.data;
+        const ci = d.cities.findIndex(c => c.name === v);
+        if (ci < 0) {
+            if (v)
+                toast('没有找到「' + v + '」，请从下拉中选择或在地图上点选');
+            return;
+        }
+        const c = d.cities[ci];
+        tools.route[+i] = { x: c.x, y: c.y, n: c.name, city: ci };
+        tools.routeRes = null;
+        updateToolCard();
+        map.draw();
+        if (tools.route.every(Boolean))
+            runRoute();
+    });
+    $('toolCard').addEventListener('input', e => {
+        if (G.Inscribe && G.Inscribe.handleCardInput(e))
+            return;
+        const i = e.target.dataset.mk; if (i !== undefined) {
+        tools.markers[+i].n = e.target.value;
+        saveMarkers();
+        map.draw();
+    } });
+    $('toolCard').addEventListener('change', e => {
+        if (G.Inscribe && e.target.dataset.insProp && G.Inscribe.handleCardInput(e))
+            return;
+    });
+    function saveMarkers() { saveWorld(); }
+    function loadMarkers() { tools.markers = recordOf(G.Config.encode(app.state))?.markers || []; }
+    app.drawTools = (c, mv, ks) => {
+        const d = app.data, W = d.W;
+        const line = (pts, color, width, dash) => {
+            if (pts.length < 2)
+                return;
+            const path = new Path2D();
+            G.MapView.traceLine(path, pts.flat(), W);
+            c.save();
+            for (const k of mv.lineCopies(path.west, path.east)) {
+                const v = mv.view, scale = v.s * mv.dpr;
+                c.setTransform(scale, 0, 0, scale, (v.x + k * W * v.s) * mv.dpr, v.y * mv.dpr);
+                c.setLineDash(dash ? dash.map(n => n / v.s) : []);
+                c.lineWidth = (width + 3) / v.s;
+                c.strokeStyle = 'rgba(255,255,255,.85)';
+                c.stroke(path);
+                c.lineWidth = width / v.s;
+                c.strokeStyle = color;
+                c.stroke(path);
+            }
+            c.restore();
+        };
+        const dot = (x, y, color, label) => {
+            for (const k of ks) {
+                const [sx, sy] = mv.toScreen(x + k * W, y);
+                c.beginPath();
+                c.arc(sx, sy, 6, 0, 7);
+                c.fillStyle = color;
+                c.fill();
+                c.lineWidth = 2;
+                c.strokeStyle = '#fff';
+                c.stroke();
+                if (label) {
+                    c.font = '600 12px sans-serif';
+                    c.textAlign = 'left';
+                    c.textBaseline = 'middle';
+                    c.lineWidth = 3;
+                    c.strokeStyle = '#fff';
+                    c.strokeText(label, sx + 10, sy);
+                    c.fillStyle = '#1f2933';
+                    c.fillText(label, sx + 10, sy);
+                }
+            }
+        };
+        const routeOn = !(G.Timeline && G.Timeline.on); // 历史地图期间不画路线
+        if (routeOn && tools.routeRes && tools.routeRes.pts) {
+            const a = tools.routeRes.pts, pts = [];
+            for (let i = 0; i < a.length; i += 2)
+                pts.push([a[i], a[i + 1]]);
+            line(pts, '#1a73e8', 3.5);
+        }
+        if (routeOn)
+            tools.route.forEach((p, i) => { if (!p)
+                return; const lastI = tools.route.length - 1; dot(p.x, p.y, i === 0 ? '#188038' : i === lastI ? '#d93025' : '#f29900', i === 0 ? '起点 ' + p.n : i === lastI ? '终点 ' + p.n : '途经 ' + p.n); });
+        if (tools.measure.length) {
+            const m = tools.measure;
+            let all = [];
+            for (let i = 1; i < m.length; i++)
+                all = all.concat(gcPath(m[i - 1], m[i]));
+            if (all.length)
+                line(all, '#e8710a', 2.2, [7, 5]);
+            let acc = 0;
+            m.forEach((p, i) => { if (i)
+                acc += gc(m[i - 1], p); dot(p[0], p[1], '#e8710a', i ? Math.round(acc).toLocaleString() + ' km' : ''); });
+        }
+        if (G.Inscribe)
+            G.Inscribe.drawOverlay(c, mv, ks);
+        if (!G.Evidence)
+            for (const mk of tools.markers)
+                for (const k of ks) { // 有标签系统时，标记由它画成图钉
+                    const [sx, sy] = mv.toScreen(mk.x + k * W, mk.y);
+                    c.beginPath();
+                    c.moveTo(sx, sy);
+                    c.bezierCurveTo(sx - 9, sy - 12, sx - 9, sy - 24, sx, sy - 24);
+                    c.bezierCurveTo(sx + 9, sy - 24, sx + 9, sy - 12, sx, sy);
+                    c.fillStyle = '#d93025';
+                    c.fill();
+                    c.beginPath();
+                    c.arc(sx, sy - 17, 3.2, 0, 7);
+                    c.fillStyle = '#fff';
+                    c.fill();
+                    c.font = '600 12px sans-serif';
+                    c.textAlign = 'center';
+                    c.textBaseline = 'bottom';
+                    c.lineWidth = 3;
+                    c.strokeStyle = '#fff';
+                    c.strokeText(mk.n, sx, sy - 27);
+                    c.fillStyle = '#1f2933';
+                    c.fillText(mk.n, sx, sy - 27);
+                }
+        if (app.highlight) {
+            const t = (performance.now() - app.highlight.t) / 1000;
+            if (t < 2.6)
+                for (const k of ks) {
+                    const [sx, sy] = mv.toScreen(app.highlight.x + k * W, app.highlight.y);
+                    c.beginPath();
+                    c.arc(sx, sy, 8 + (t % 0.9) * 26, 0, 7);
+                    c.strokeStyle = `rgba(26,115,232,${1 - (t % 0.9) / 0.9})`;
+                    c.lineWidth = 2.5;
+                    c.stroke();
+                }
+        }
+    };
+    document.addEventListener('keydown', e => { if (e.key === 'Escape') {
+        if (app.tool)
+            setTool(app.tool);
+    } });
+    // ---------- 悬浮信息 ----------
+    // 悬浮信息显示哪些内容：默认跟随当前专题图，只显示该专题相关的几项；可在「悬浮信息」面板里按专题自定义（本机记住）
+    const TIP_FIELDS = [
+        ['coord', '经纬度', '位置'], ['landform', '地貌', '地理'], ['elev', '海拔 / 水深', '地理'], ['basin', '流域终点', '地理'], ['flow', '全年估计流量', '地理'], ['frost', '冻土潜势', '地理'], ['plate', '板块构造', '地理'],
+        ['koppen', '气候类型', '气候'], ['climateLimits', '气候分类依据', '气候'], ['localRunoff', '本地产流', '水文'], ['tann', '年均气温', '气候'], ['pann', '年降水', '气候'], ['sst', '海表气温', '气候'], ['seaice', '海冰', '气候'],
+        ['season', '季节气温与降水', '季节'], ['wind', '气压与风', '季节'], ['monsoon', '季风分量（相对年均风）', '季节'], ['current', '洋流热量与流向', '季节'],
+        ['biome', '生物群系', '生态'], ['veg', '植被覆盖', '生态'], ['soil', '土壤', '生态'], ['soilfert', '土壤肥力', '生态'], ['soilph', '酸碱度', '生态'], ['soildepth', '土层厚度', '生态'], ['stress', '季节水热胁迫', '生态'], ['agri', '农业潜力', '生态'], ['hab', '宜居度', '生态'],
+        ['pop', '人口密度', '人口'], ['food', '粮食供需', '人口'], ['speciesMix', '种族构成', '人口'], ['fortGuard', '要塞驻守', '人口'],
+        ['culture', '文明', '文化'], ['cultureMix', '文化构成', '文化'], ['language', '语言', '文化'], ['religion', '宗教', '文化'], ['religionMix', '信仰构成', '文化'],
+        ['province', '省份 / 部众 / 羁縻', '政治'], ['nominal', '名义宣称', '政治'], ['identity', '国家档案', '政治'], ['polity', '政体与盟约', '政治'], ['admin', '行政制度与政府', '政治'], ['ideas', '思潮与国力', '政治'], ['ruler', '在位君主', '政治'], ['govern', '实际治理', '政治'], ['dejure', '法理头衔', '政治']
+    ];
+    const TIP_LABEL = Object.fromEntries(TIP_FIELDS.map(([k, n]) => [k, n]));
+    const TIP_DEFAULT = {
+        magic: ['coord', 'elev'],
+        terrain: ['coord', 'elev', 'flow', 'frost', 'seaice'], compo: ['coord', 'landform', 'elev', 'flow', 'biome', 'veg', 'koppen', 'tann', 'pann', 'province', 'culture', 'religion', 'pop'], koppen: ['coord', 'koppen', 'climateLimits', 'tann', 'pann', 'sst', 'seaice'], biome: ['coord', 'biome', 'veg', 'koppen', 'soil'], soil: ['coord', 'soil', 'soilfert', 'soilph', 'soildepth', 'stress', 'agri', 'koppen', 'elev'],
+        basin: ['coord', 'basin', 'flow', 'localRunoff', 'pann', 'elev'], agri: ['coord', 'agri', 'soil', 'soilfert', 'stress', 'koppen', 'pann'], habit: ['coord', 'hab', 'agri', 'stress', 'tann', 'pann'], veg: ['coord', 'veg', 'biome', 'stress', 'pann'],
+        pop: ['coord', 'pop', 'food'], species: ['coord', 'speciesMix', 'pop'], culture: ['coord', 'culture', 'cultureMix'], language: ['coord', 'language', 'culture'],
+        religion: ['coord', 'religion', 'religionMix'], country: ['coord', 'province', 'identity', 'polity', 'admin', 'ruler'], govern: ['coord', 'govern', 'polity'], system: ['coord', 'admin', 'polity'],
+        province: ['coord', 'province', 'govern'], dejure: ['coord', 'dejure', 'province'], poi: ['coord', 'province', 'religion', 'culture'], heritage: ['coord', 'province', 'religion', 'culture'], sprecip: ['coord', 'season', 'wind', 'monsoon'], stemp: ['coord', 'season', 'wind', 'current'], smonsoon: ['coord', 'monsoon', 'wind', 'season'], scurrent: ['coord', 'current', 'season', 'wind'], plates: ['coord', 'plate', 'elev']
+    };
+    // 历史地图另有一套：按当年的国家、法理、文明……分组，每个历史图层默认只显示两三项
+    const TL_TIP_FIELDS = [
+        ['polity', '国家与宗藩', '政治'], ['province', '省份', '政治'], ['admin', '行政制度', '政治'], ['army', '军制', '政治'], ['dejure', '法理头衔', '政治'],
+        ['stage', '发展阶段', '文化'], ['ideas', '思潮', '文化'], ['culture', '文明', '文化'], ['religion', '宗教', '文化'],
+        ['density', '人口与密度', '人口'], ['pop', '人口记录', '人口'], ['speciesMix', '种族构成', '人口'], ['cultureMix', '文化构成', '人口'], ['religionMix', '信仰构成', '人口'], ['traits', '种族与文化词条', '人口'], ['exchange', '交流与迁徙', '人口'], ['food', '粮食供需（终年）', '人口'],
+        ['city', '主要城市', '位置'], ['today', '如今归属', '位置'], ['coord', '经纬度', '位置'], ['elev', '海拔', '地理'], ['koppen', '气候类型', '地理']
+    ];
+    const TL_TIP_LABEL = Object.fromEntries(TL_TIP_FIELDS.map(([k, n]) => [k, n]));
+    const TL_TIP_DEFAULT = { 'tl-alliance': ['polity'], 'tl-state': ['polity', 'city'], 'tl-prov': ['polity', 'province'], 'tl-dejure': ['dejure', 'polity'], 'tl-sys': ['polity', 'admin'], 'tl-army': ['polity', 'army'], 'tl-stage': ['stage', 'ideas'], 'tl-pop': ['density', 'city'], 'tl-culture': ['culture', 'cultureMix'], 'tl-religion': ['religion', 'religionMix'] };
+    const TL_LAYER_NAME = { state: '国家', alliance: '同盟', prov: '省份', dejure: '法理', sys: '制度', army: '军制', stage: '思潮', pop: '人口', culture: '文明', religion: '宗教' };
+    const histTip = () => !!(G.Timeline && G.Timeline.on);
+    const tipList = () => histTip() ? TL_TIP_FIELDS : TIP_FIELDS, tipLabel = () => histTip() ? TL_TIP_LABEL : TIP_LABEL, tipDefaults = t => (histTip() ? TL_TIP_DEFAULT : TIP_DEFAULT)[t] || [];
+    const TIP_KEY = 'planet-tip-fields';
+    let tipCustom = (() => { try {
+        const o = JSON.parse(localStorage.getItem(TIP_KEY) || '{}');
+        return o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+    }
+    catch (er) {
+        return {};
+    } })();
+    const tipTopic = () => histTip() ? 'tl-' + (G.Timeline.layer || 'state') : app.tab === 'plates' ? 'plates' : app.topic();
+    const tipTopicName = t => t.startsWith('tl-') ? '历史地图 · ' + (TL_LAYER_NAME[t.slice(3)] || '') : t === 'season' ? '季节' : TOPIC_NAME[t] || t;
+    function tipFields() { const t = tipTopic(), c = tipCustom[t], L = tipLabel(); return new Set(Array.isArray(c) ? c.filter(k => L[k]) : tipDefaults(t).length ? tipDefaults(t) : ['coord', 'elev']); }
+    function saveTipCustom() { try {
+        localStorage.setItem(TIP_KEY, JSON.stringify(tipCustom));
+    }
+    catch (er) { /* */ } }
+    // 每一项只在该处有意义时给出行；没有的就不显示
+    function tipRows(p, d) {
+        const number=n=>Math.round(n).toLocaleString('zh-CN');
+        const F = {}, put = (k, ...r) => { if (r.length)
+            (F[k] || (F[k] = [])).push(...r); };
+        const nm = (kind, i, o) => app.nameOf ? app.nameOf(kind + ':' + i, o.name) : o.name;
+        if (p.lake)
+            put('elev', ['湖面海拔', p.elev + ' m'], ['湖深', p.lakeDepth + ' m']);
+        else
+            put('elev', [p.land ? '海拔' : '水深', Math.abs(p.elev) + ' m']);
+        if (p.basinOutlet) {
+            const { kind, lat, lon } = p.basinOutlet;
+            const geo = G.Studio?.terrainPreview || d, name = outletType[kind];
+            const basin = geo.basins[p.basin - 1];
+            put('basin', ...(basin ? [['流域', basinLabel(geo, p.basin)], ['汇水面积', basin.areaKm2.toLocaleString() + ' km²']] : []), ['流域终点', `${name} · ${Math.abs(lat).toFixed(2)}°${lat >= 0 ? 'N' : 'S'} ${Math.abs(lon).toFixed(2)}°${lon >= 0 ? 'E' : 'W'}`]);
+        }
+        if (p.land && G.CompoMap && p.gx !== undefined) {
+            const lf = G.CompoMap.landformAt(p.gx, p.gy);
+            if (lf)
+                put('landform', ['地貌', lf[0] + ' · ' + lf[1]]);
+        }
+        const plate = d.plates[p.plate];
+        if (plate)
+            put('plate', ...(app.tab === 'plates' ? [] : [['所属板块', plate.name]]), ['板块类型', plate.continental ? '大陆板块' : '大洋板块'], ['运动速度', plate.speed.toFixed(1) + ' cm/年']);
+        else
+            put('plate', ['板块构造', '导入图纸只定义了地形']);
+        if (d.info.geologyStatus === 'hypothetical')
+            put('plate', ['构造来源', '依据导入地形生成的假想板块']);
+        put('season', ['季节', SEASONS[app.season]], [p.land || p.lake ? '气温' : '海表气温', p.ts.toFixed(1) + ' °C'], ['降水', Math.round(p.ps) + ' mm/季']);
+        put('wind', ['当地气压（估算）', p.pres.toFixed(0) + ' hPa'], ['环流参考气压', p.referencePressure.toFixed(0) + ' hPa'], ['风', windStr(p.wind)]);
+        const signed = n => (Math.abs(n) < 0.05 ? '0.0' : (n > 0 ? '+' : '−') + Math.abs(n).toFixed(1));
+        put('monsoon', ['季风分量（相对年均风）', signed(p.monsoon) + ' m/s' + (Math.abs(p.monsoon) < 0.05 ? '' : p.monsoon > 0 ? ' · 偏向陆地' : ' · 偏向海洋')]);
+        if (!p.lake) {
+          put('current', [p.land ? '洋流对陆地气温贡献' : '洋流海温异常', signed(p.currentHeat) + ' °C']);
+          if (p.current && Math.hypot(...p.current) >= 0.08) {
+            const towards = Math.atan2(p.current[0], p.current[1]) * 180 / Math.PI;
+            const direction = ['北', '东北', '东', '东南', '南', '西南', '西', '西北'][Math.round((towards + 360) / 45) % 8];
+            put('current', ['表层洋流', '向' + direction + ' · ' + Math.hypot(...p.current).toFixed(2) + ' m/s']);
+          }
+        }
+        if (p.lake)
+            return F;
+        if (!p.land) {
+            put('sst', ['海表气温', p.ts.toFixed(1) + ' °C']);
+            if (p.snow >= 3)
+                put('seaice', ['海冰', p.snow === 4 ? '常年海冰' : '季节性海冰']);
+            return F;
+        }
+        put('koppen', ['气候', p.koppen < 255 ? d.koppenTypes[p.koppen][0] + ' ' + d.koppenTypes[p.koppen][1] : '—']);
+        if (p.climateCell) {
+            const c = p.climateCell;
+            put('climateLimits', ['估计最暖月 / 最冷月', c.tmax.toFixed(1) + ' / ' + c.tmin.toFixed(1) + ' °C'],
+                ['月均温 > 10 °C', c.warmMonths + ' 个月（四季推估）'],
+                ['夏 / 冬代表季降水', Math.round(c.summerRain) + ' / ' + Math.round(c.winterRain) + ' mm']);
+            if (typeof c.monsoonReversal === 'boolean') {
+                put('climateLimits', ['季风证据', c.monsoonReversal ? '夏季偏向陆地、冬季偏向海洋，主风向反转' : '当地冬夏主风向未出现明显季风反转']);
+            }
+            put('localRunoff', ['本地产流（全年）', Math.round(c.annualRunoff) + ' mm'],
+                ['本地产流（' + SEASONS[app.season] + '）', Math.round(c.seasonRunoff) + ' mm']);
+        }
+        put('biome', ['群系', p.biome < 255 ? d.biomeTypes[p.biome][0] : '—']);
+        if (p.veg >= 0)
+            put('veg', ['植被覆盖', Math.round(p.veg * 100) + '%']);
+        if (p.soil && G.Soil) {
+            const t = G.Soil.TYPES[p.soil.type];
+            put('soil', ['土壤', t[1]]);
+            if (p.soil.type) {
+              const stresses = [['旱季缺水', p.soil.dryStress], ['湿季积涝', p.soil.wetStress], ['冷热胁迫', p.soil.thermalStress]];
+              for (const [label, value] of stresses) {
+                if (Number.isFinite(value)) put('stress', [label, Math.round(value * 100) + ' / 100']);
+              }
+                put('soilfert', ['土壤肥力', Math.round(p.soil.fert * 100) + '%']);
+                put('soilph', ['酸碱度', 'pH ' + p.soil.ph.toFixed(1) + (p.soil.ph < 5.5 ? '（酸性）' : p.soil.ph > 8 ? '（碱性）' : '（近中性）')]);
+                put('soildepth', ['土层厚度', '约 ' + (p.soil.depth >= 100 ? (p.soil.depth / 100).toFixed(1) + ' m' : p.soil.depth + ' cm')]);
+            }
+        }
+        const { stemp, sprecip } = d.cfg.soloRolls || {};
+        const cell = p.climateCell, total = a => a.reduce((s,v) => s + v, 0);
+        if (stemp && cell) put('tann', ['本图四季均温', (total(cell.temperatures) / 4).toFixed(1) + ' °C']);
+        if (sprecip && cell) put('pann', ['本图四季合计', Math.round(total(cell.rain)) + ' mm']);
+        put('tann', [stemp ? '原世界年均气温' : '年均气温', p.tann.toFixed(1) + ' °C']);
+        put('pann', [sprecip ? '原世界年降水' : '年降水', Math.round(p.pann) + ' mm']);
+        put('agri', ['农业潜力', Math.round(p.agri * 100) + ' 分']);
+        put('hab', ['宜居度', Math.round(p.hab * 100) + ' 分']);
+        if (p.irrigation != null) put('flow', ['生长季缺水时河水可用度', Math.round(100 * p.irrigation) + '%']);
+        if (p.flow > (G.Studio?.terrainPreview?.qth ?? d.qth) * 0.5)
+            put('flow', ['全年估计流量', Math.round(p.flow).toLocaleString() + ' m³/s']);
+        if (p.frost)
+            put('frost', ['冻土潜势', p.frost === 2 ? '连续' : '不连续']);
+        if (p.province >= 0) {
+            const pv = d.provinces && d.provinces[p.province];
+            if (pv) {
+                // 省名已带政体后缀（伯爵领、郡、总督区……），这里只标都城那一块与封臣
+                const ROYAL = { feudal: '王室直领', admin: '京畿', monarchy: '王畿', clan: '王族本支', city: '主城', republic: '首府', theo: '圣城直辖', rebel: '大本营', tribal: '酋长直辖', unspecified: '首府' };
+                const kw = pv.royal && ROYAL[pv.kind];
+                put('province', ['省份', nm('province', p.province, pv) + (kw ? ' · ' + kw : '')]);
+                if (pv.holder)
+                    put('province', [pv.kind === 'clan' ? '支系' : '封臣', pv.holder + '家']);
+            }
+        }
+        else if (p.country >= 0 && p.tribe >= 0 && d.tribes[p.tribe] && d.tribes[p.tribe].unit)
+            put('province', ['所属部众', nm('tribe', p.tribe, d.tribes[p.tribe]) + '（松散政体，不设省份）']);
+        else if (p.country >= 0) put('province', ['省份', '未划省']);
+        if (p.jimi >= 0 && d.jimis && d.jimis[p.jimi])
+            put('province', ['羁縻', nm('jimi', p.jimi, d.jimis[p.jimi])]);
+        if (p.land && d.dejure && d.dejure.length) {
+            const o = p.dejure >= 0 ? d.dejure[p.dejure] : null; // 法理：最高法理头衔、其下的法理王国与持有者
+            if (o) {
+                put('dejure', ['法理', app.dejureName(o) + (o.rank === 'e' ? ' · 帝国' : ' · 王国')]);
+                if (o.rank === 'e' && p.dejureKing >= 0 && d.dejureKings && d.dejureKings[p.dejureKing])
+                    put('dejure', ['法理王国', d.dejureKings[p.dejureKing]]);
+                put('dejure', ['持有', o.vacant ? '空缺（' + G.HistoryDate.label(o.vacantSince) + '起无人承继）' : o.holderName || '—']);
+                if (o.formName)
+                    put('dejure', ['帝位', o.formName + (o.vacant ? '' : ' · ' + (o.holderTitle || '') + ' ' + (o.holderName || ''))]);
+                if (o.chain && o.chain.length)
+                    put('dejure', ['法统', '法理上仍属' + o.chain.join(' · ')]);
+                if (o.members && o.members.length)
+                    put('dejure', ['法理内国家', o.members.slice(0, 5).map(([k, f]) => ((d.countries[k] || {}).short || (d.countries[k] || {}).name || '—') + ' ' + (f < 0.01 ? '<1' : Math.round(f * 100)) + '%').join('、') + (o.memberN > 5 ? ` 等 ${o.memberN} 国` : '')]);
+                if (o.holder >= 0 && p.country >= 0 && o.holder !== p.country && !(d.countries[p.country] && d.countries[p.country].liege === o.holder))
+                    put('dejure', ['实控', (d.countries[p.country] || {}).name + '（法理不属其国）']);
+            }
+            else if (p.country >= 0)
+                put('dejure', ['法理', '尚无法理归属']);
+        }
+        if (p.nominal >= 0 && p.country < 0 && d.countries[p.nominal])
+            put('nominal', ['名义宣称', d.countries[p.nominal].name]);
+        if (p.culture >= 0 && d.mapTables.cultures[p.culture])
+            put('culture', ['文明', cultureOwner(d, d.mapTables.cultures[p.culture]) + ' · ' + d.mapTables.cultures[p.culture].name]);
+        if (p.language >= 0 && d.mapTables.languages[p.language])
+            put('language', ['语言', d.mapTables.languages[p.language].name]);
+        if (p.religion >= 0 && d.mapTables.religions[p.religion]) {
+            const RG = d.mapTables.religions[p.religion], TY = G.RELIGION_TYPES;
+            put('religion', [d.cfg.soloRolls?.religion ? '本图主导宗教' : '宗教', RG.name + (TY[RG.type] ? ' · ' + TY[RG.type] : '') + (RG.parent >= 0 && d.mapTables.religions[RG.parent] ? '（' + d.mapTables.religions[RG.parent].name + (RG.kind === 'heresy' ? '的异端）' : '的一派）') : '')]);
+            if (RG.libLabel) put('religion', ['宗教库', RG.libLabel]);
+            if (RG.doctrines && G.HumanRules) {
+                const o = id => G.HumanRules.doctrineOption(RG.doctrines, id);
+                put('religion', ['教义', [o('head') && o('head').label, o('structure') && o('structure').label, o('theocracy') && o('theocracy').label, o('appointment') && '任命权' + o('appointment').label].filter(Boolean).join(' · ') + (d.info.hasHistory ? '（历史地图的宗教图层可看宗座、教区与异端）' : '')]);
+            }
+        }
+        if (d.species[p.species]) put('speciesMix', [d.info.hasHistory ? '主要种族' : '文明所属种族', d.species[p.species].label]);
+        put('pop', ['本格人口密度', fmtDensity(p.pop) + ' 人/km²']);
+        if (p.populationMap != null) put('pop', ['图面邻域密度', fmtDensity(p.populationMap) + ' 人/km²']);
+        if (p.human && p.human.groups.length) {
+            const total = p.human.groups.reduce((s, g) => s + g.population, 0);
+            for (const [key, field, label, defs] of [['speciesMix', 'species', '区域种族', d.species], ['cultureMix', 'culture', '区域文化', d.cultures], ['religionMix', 'religion', '区域信仰', d.religions]]) {
+                const counts = new Map();
+                for (const g of p.human.groups)
+                    counts.set(g[field], (counts.get(g[field]) || 0) + g.population);
+                const nameOf = id => (field === 'culture' ? p.human.groups.find(g => g.culture === id)?.cultureName : field === 'religion' ? p.human.groups.find(g => g.religion === id)?.religionName : null) || defs[id]?.name || defs[id]?.label || (field === 'religion' ? '未归属宗教' : '早期文化');
+                if (total > 0)
+                    put(key, [label, [...counts].sort((a, b) => b[1] - a[1]).map(([id, n]) => `${nameOf(id)} ${(100 * n / total).toFixed(1)}%`).join('、')]);
+            }
+            const food = p.human.economy;
+            if (food) {
+                put('food', ['区域年度粮食', `可用 ${number(food.available)} / 需求 ${number(food.demand)} 人年粮`], ['粮食来源', `本地产出 ${number(food.production)} + 输入 ${number(food.imported)} − 输出 ${number(food.exported)}`]);
+                if (Number.isFinite(food.hoursPerFoodYear))
+                    put('food', ['单位供粮劳动', `${food.hoursPerFoodYear.toFixed(1)} 工时/人年粮`]);
+                if (food.guards > 0)
+                    put('fortGuard', ['要塞驻守', `${number(food.guards)} 人 · 供养后余粮 ${number(food.afterFort - food.demand)} 人年粮`]);
+            }
+        }
+        const k = p.country >= 0 ? d.countries[p.country] : null;
+        if (k) {
+            const {identity, polity} = countryFacts(d, k);
+            put('identity', ...identity);
+            put('polity', ...polity);
+            if (k.community) {
+                const q=k.community;
+                put('polity',['国策',q.policy]);
+                if (q.policyReason) put('polity',['施政缘由',q.policyReason]);
+                if (d.magic && q.mageRuler) put('polity',['法师君主',q.mageRuler.name+' · '+d.magic.schools[q.mageRuler.wind].name+' · 在位 '+Math.max(0,Math.floor(q.year-q.mageRuler.from))+' 年']);
+                put('polity',['居民',q.speciesCount+' 个种族 · '+q.ethnicCount+' 个民族']);
+                if(d.magic && q.mages) put('polity',['境内法师',app.mageCount(q)]);
+                if(q.victims || q.refugees || q.asylum) put('polity',['历年动荡','遇害 '+number(q.victims)+' · 逃离 '+number(q.refugees)+' · 接纳 '+number(q.asylum)]);
+            }
+            if (k.allies && k.allies.length)
+                put('polity', ['盟约', '与 ' + k.allies.map(i => d.countries[i]?.name).filter(Boolean).join('、') + ' 结盟']);
+            if (G.AdminSys)
+                put('admin', ['行政制度', G.AdminSys.NAME[G.AdminSys.mapClass(k)]]);
+            if (k.gov)
+                put('admin', ['政府组织', k.gov]);
+            if (k.ideas && k.ideas.length)
+                put('ideas', ['思潮', `已接纳 ${k.ideas.length} 条 · 最新：${k.ideas[k.ideas.length - 1]}${k.ideas.includes('远洋航海') ? ' · 可远洋殖民' : ''}`], ['军事 / 治理', `${'●'.repeat(Math.round(k.mil * 2))}${'○'.repeat(Math.max(0, 7 - Math.round(k.mil * 2)))} / ${'●'.repeat(Math.round(k.adm * 2))}${'○'.repeat(Math.max(0, 6 - Math.round(k.adm * 2)))}`]);
+            if (k.ruler && !k.rulerUnresolved)
+                put('ruler', ['在位君主', k.ruler[2] + ' ' + k.ruler[1] + (k.house ? ' · ' + k.house : '') + ' · ' + G.HistoryDate.label(k.ruler[0]) + '即位']);
+            put('govern', ['实际治理', Math.round(p.gov * 100) + '%' + (isFinite(p.govDays) ? ` · 距治所 ${p.govDays < 1 ? '<1' : Math.round(p.govDays)} 日` : '')]);
+        }
+        else if (p.tribe >= 0 && d.tribes[p.tribe])
+            put('polity', ['生计', { pastoral: '游牧', highland: '山地', forest: '林地狩猎', maritime: '海岸', foraging: '采集渔猎' }[d.tribes[p.tribe].livelihood] || '—']);
+        return F;
+    }
+    // 「悬浮信息」面板：总开关 + 当前专题要显示的项目
+    function renderTipPanel() {
+        const box = $('tipPanel');
+        if (!box || box.hidden)
+            return;
+        const t = tipTopic(), on = tipFields(), custom = Array.isArray(tipCustom[t]);
+        const groups = [];
+        for (const [k, n, g] of tipList()) {
+            let gr = groups.find(x => x[0] === g);
+            if (!gr)
+                groups.push(gr = [g, []]);
+            gr[1].push([k, n]);
+        }
+        box.innerHTML = `<div class="tp-head"><h4>悬浮信息</h4>${toggle('on', app.hover ? '开' : '关', app.hover, 'tp')}</div>
+      <div class="tp-topic"><span>当前${histTip() ? '图层' : '专题'} <b>${esc(tipTopicName(t))}</b> · ${custom ? '已自定义' : histTip() ? '跟随图层默认' : '跟随专题默认'}</span>${custom ? '<button class="tp-reset" data-tp="reset">恢复默认</button>' : ''}</div>
+      <div class="tp-groups${app.hover ? '' : ' off'}">${groups.map(([g, list]) => `<div class="tp-group"><span class="tp-cap">${g}</span><div class="tp-chips">${list.map(([k, n]) => `<button class="tp-chip${on.has(k) ? ' on' : ''}${tipDefaults(t).includes(k) ? ' def' : ''}" data-tf="${k}">${n}</button>`).join('')}</div></div>`).join('')}</div>
+      <p class="note">${histTip() ? '历史地图的每个图层分别记住自己的选择；带圆点的是该图层默认显示的项目。想看人口、词条、粮食等细节，在这里点开对应的项目。' : '每张专题图分别记住自己的选择；带圆点的是该专题默认显示的项目。'}城市、要塞与遗迹仍显示各自的详情。</p>`;
+    }
+    function openTipPanel(show) {
+        const box = $('tipPanel');
+        box.hidden = !show;
+        document.querySelector('[data-tool=hover]').classList.toggle('open', show);
+        if (show)
+            renderTipPanel();
+    }
+    $('tipPanel').addEventListener('click', e => {
+        const t = tipTopic();
+        if (e.target.closest('[data-tp=on]')) {
+            app.hover = !app.hover;
+            document.querySelector('[data-tool=hover]').classList.toggle('on', app.hover);
+            if (!app.hover)
+                if (!$('tip').hidden)
+                    $('tip').hidden = true;
+            renderTipPanel();
+            return;
+        }
+        if (e.target.closest('[data-tp=reset]')) {
+            delete tipCustom[t];
+            saveTipCustom();
+            renderTipPanel();
+            refreshTip();
+            return;
+        }
+        const c = e.target.closest('[data-tf]');
+        if (!c)
+            return;
+        const set = tipFields(), k = c.dataset.tf;
+        set.has(k) ? set.delete(k) : set.add(k);
+        const def = tipDefaults(t);
+        if (set.size === def.length && def.every(x => set.has(x)))
+            delete tipCustom[t];
+        else
+            tipCustom[t] = tipList().map(f => f[0]).filter(x => set.has(x));
+        saveTipCustom();
+        if (!app.hover) {
+            app.hover = true;
+            document.querySelector('[data-tool=hover]').classList.add('on');
+        }
+        renderTipPanel();
+        refreshTip();
+    });
+    document.addEventListener('pointerdown', e => { const box = $('tipPanel'); if (box && !box.hidden && !e.target.closest('#tipPanel') && !e.target.closest('[data-tool=hover]') && !e.target.closest('#map'))
+        openTipPanel(false); });
+    app.renderTipPanel = renderTipPanel;
+    let hoverBusy = false, hoverNext = null;
+    app.onHover = (e) => {
+        if (!e || map.detail.entry || (!app.hover && !e.force) || !app.data || app.tool) {
+            hoverNext = app._lastHover = null;
+            if (!$('tip').hidden)
+                $('tip').hidden = true;
+            return;
+        }
+        hoverNext = app._lastHover = e;
+        if (!hoverBusy)
+            doHover();
+    };
+    // 换专题或改了显示项目时，就地刷新正在显示的悬浮信息
+    function refreshTip() { const h = app._lastHover; if (h && !$('tip').hidden)
+        app.onHover({ offsetX: h.offsetX, offsetY: h.offsetY, force: h.force }); }
+    async function doHover() {
+        const e = hoverNext;
+        hoverNext = null;
+        if (!e)
+            return;
+        hoverBusy = true;
+        const [gx, gy] = map.toGrid(e.offsetX, e.offsetY);
+        const m = await call('probe', { gx, gy, season: app.season, topic: app.topic(), wantBasin: tipFields().has('basin'), terrainKey: G.Studio?.terrainPreview?.key });
+        hoverBusy = false;
+        // 切换到实景或指针已离开时，丢弃尚在计算的世界地图查询。
+        if (map.detail.entry || app._lastHover !== e) {
+            if (hoverNext) doHover();
+            return;
+        }
+        const p = m.data;
+        if (p) {
+            p.gx = gx;
+            p.gy = gy;
+        }
+        if (!p || (!app.hover && !e.force)) {
+            if (!$('tip').hidden)
+                $('tip').hidden = true;
+        }
+        else
+            showTip(p, e);
+        if (hoverNext)
+            doHover();
+    }
+    const TOUCH = matchMedia('(hover: none)').matches || matchMedia('(pointer: coarse)').matches;
+    function showTip(p, e) {
+        const d = app.data, tip = $('tip');
+        const isPoiTopic = app.tab === 'human' && (app.topic() === 'poi' || app.topic() === 'heritage');
+        const entryHint=map.detail.supported ? '单击居中放大 · 滚轮按画面中心缩放' : '';
+        if (!histTip() && d) {
+            const wHit = map.wonderAt(e.offsetX, e.offsetY);
+            if (wHit) {
+                const baseMeta = G.DataWonders && G.DataWonders.BASES[wHit.base];
+                const stTxt = (G.PoiUI && G.PoiUI.STATE_LABEL[wHit.now]) || wHit.now;
+                const nm = app.nameOf ? app.nameOf('wonder:' + wHit.id, wHit.name) : wHit.name;
+                const wRows = [
+                    ['兴建', `${wHit.builder?.country || '古邦'} · ${G.HistoryDate.shortLabel(wHit.start)}`]
+                ];
+                if (wHit.legendary) wRows.unshift(['位置', '传说方位，确址未明']);
+            if (wHit.city >= 0 && d.cities && d.cities[wHit.city]) {
+                    wRows.push(['所在', app.nameOf ? app.nameOf('city:' + wHit.city, d.cities[wHit.city].name) : d.cities[wHit.city].name]);
+                }
+                if (wHit.core) wRows.push(['特征', wHit.core]);
+                tip.innerHTML = `<h4>${esc(nm)}</h4><div class="sub">奇观 · ${esc(baseMeta ? baseMeta.name : wHit.base)} · ${esc(stTxt)}</div><dl>${wRows.slice(0, 3).map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="sub" style="margin-top:4px;color:var(--signal, #ff4f00)">${entryHint}</div>`;
+                placeTip(tip, e);
+                return;
+            }
+            const nHit = !map.cityAt(e.offsetX,e.offsetY) && map.naturalAt(e.offsetX, e.offsetY);
+            if (nHit) {
+                const cMeta = G.DataNaturals && G.DataNaturals.CATS[nHit.cat];
+                const pMeta = G.DataNaturals && G.DataNaturals.BY_ID && G.DataNaturals.BY_ID[nHit.proto];
+                const nm = app.nameOf ? app.nameOf('natural:' + nHit.id, nHit.name) : nHit.name;
+                const mt = nHit.metrics || {};
+                const nRows = [['地貌', pMeta ? pMeta.name : (cMeta ? cMeta.name : '胜景')]];
+                if (mt.drop > 0) nRows.push(['落差', `约 ${Math.round(mt.drop).toLocaleString('zh-CN')} m`]);
+                else if (mt.areaKm2 > 0) nRows.push(['面积', `约 ${Math.round(mt.areaKm2).toLocaleString('zh-CN')} km²`]);
+                else if (mt.elev > 0) nRows.push(['海拔', `${Math.round(mt.elev).toLocaleString('zh-CN')} m`]);
+                if (nHit.cat === 'magic' && d.magic) {
+                    const m = nHit.metrics;
+                    nRows.push(['主导风系',d.magic.schools[m.wind].name],['年均魔力',m.mana+' / 100']);
+                }
+                nRows.push(['声望', `${Math.min(100, Math.round(nHit.prestige || 75))} / 100`]);
+                if(pMeta?.worldOnly) {
+                    tip.innerHTML='<h4>'+esc(nm)+'</h4><div class="sub">地貌跨度约 '+mt.spanKm.toLocaleString('zh-CN')+
+                        ' km · 点击查看全貌</div><p style="max-width:19em;white-space:normal;line-height:1.55">'+esc(nHit.text)+'</p>';
+                } else tip.innerHTML = `<h4>${esc(nm)}</h4><div class="sub">自然胜景 · ${esc(cMeta ? cMeta.name : nHit.cat)}${nHit.holyRel >= 0 ? ' · 宗教圣地' : ''}</div><dl>${nRows.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="sub" style="margin-top:4px;opacity:.85">${entryHint}</div>`;
+                placeTip(tip, e);
+                return;
+            }
+            const wkHit = !map.cityAt(e.offsetX,e.offsetY) && (!isPoiTopic || map.heritageAt(e.offsetX,e.offsetY)<0) && map.workAt(e.offsetX, e.offsetY, isPoiTopic ? 10 : 7);
+            if (wkHit) {
+                const wk = wkHit.work, seg = wkHit.seg;
+                const cMeta = G.DataWorks && G.DataWorks.CATS[wk.cat];
+                const pMeta = G.DataWorks && G.DataWorks.BY_ID && G.DataWorks.BY_ID[wk.proto];
+                const stTxt = (G.PoiUI && G.PoiUI.STATE_LABEL[seg?.now || wk.now]) || wk.now;
+                const nm = app.nameOf ? app.nameOf('work:' + wk.id, wk.name) : wk.name;
+                const scaleTxt = wk.geom === 'line'
+                    ? `约 ${(wk.lenKm || 0).toLocaleString('zh-CN')} km${wk.locks ? ` · ${wk.locks} 闸` : ''}`
+                    : wk.areaKm2 > 0 ? `约 ${wk.areaKm2.toLocaleString('zh-CN')} km²` : '关键枢纽';
+                const wkRows = [
+                    ['类型', pMeta ? pMeta.name : (cMeta ? cMeta.name : '工程')],
+                    ['修建', `${seg?.builder?.country || '古国'} · ${G.HistoryDate.shortLabel(seg?.start || 0)}`],
+                    ['规模', scaleTxt]
+                ];
+                tip.innerHTML = `<h4>${esc(nm)}</h4><div class="sub">重大工程 · ${esc(cMeta ? cMeta.name : wk.cat)} · ${esc(stTxt)}</div><dl>${wkRows.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="sub" style="margin-top:4px;opacity:.85">${entryHint}</div>`;
+                placeTip(tip, e);
+                return;
+            }
+        }
+        if (isPoiTopic && d.heritage) {
+            const hi = map.heritageAt(e.offsetX, e.offsetY);
+            if (hi >= 0) {
+                const o=d.heritage[hi], rows=G.DetailInfo.heritageFacts(d,o);
+                tip.innerHTML=`<h4>${esc(app.nameOf('heritage:'+hi,o.name))}</h4><div class="sub">${esc(rows[0][1])}</div><dl>${rows.slice(1).map(([a,b])=>`<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl><div class="sub">${entryHint}</div>`;
+                placeTip(tip, e);
+                return;
+            }
+        }
+        const ll = `${Math.abs(p.lat).toFixed(1)}°${p.lat >= 0 ? 'N' : 'S'} · ${Math.abs(p.lon).toFixed(1)}°${p.lon >= 0 ? 'E' : 'W'}`;
+        const on = tipFields(), F = tipRows(p, d), rows = [];
+        if (!histTip())
+            for (const key of new Set([...(TIP_DEFAULT[tipTopic()] || []), ...TIP_FIELDS.map(f => f[0])]))
+                if (on.has(key) && F[key])
+                    rows.push(...F[key]); // 本专题的主项排在前面
+        let title;
+        if (app.tab === 'plates')
+            title = d.plates[p.plate] ? d.plates[p.plate].name : '未设定板块构造';
+        else if (!p.land)
+            title = p.lake ? '湖泊' : '海洋';
+        else {
+            const k = p.country >= 0 ? d.countries[p.country] : null;
+            title = p.lake ? '湖泊' : k ? k.name : p.pop > 0 ? (p.tribe >= 0 && d.tribes[p.tribe] ? d.tribes[p.tribe].name : '未归国家的居民区') : '无人荒野';
+        }
+        let sub = on.has('coord') ? ll : '';
+        if (!histTip() && p.magic && ['terrain','compo','magic'].includes(app.topic())) {
+            if (p.magic.root>12) rows.unshift(['地貌','望海母树 · 板根']);
+            if (p.magic.canopy>6) rows.unshift(['树冠','望海母树 · 林冠相对高度 '+p.magic.canopy+'%']);
+        }
+        if (!histTip() && p.magic?.zone && p.magic.strength >= 24 && ['terrain','compo','magic'].includes(app.topic())) {
+            const proto = ['','maelstrom','ember','frost','crystal','grove','rift','miasma','null'][p.magic.zone];
+            const site = G.DataNaturals.BY_ID['magic-' + proto];
+            rows.unshift(['地貌',site.name + (p.magic.strength < 96 ? ' · 边缘' : '')]);
+        }
+        if (!histTip() && app.topic() === 'magic' && p.magic) {
+            const m = p.magic, name = d.magic.schools[m.wind].name;
+            title = name + ' · ' + title;
+            rows.unshift(['魔力强度', m.mana + ' / 100'], ['主导风系', name + ' · ' + m.share + '%'],
+                ['魔风去向', '向' + m.direction + ' · 流速 ' + m.speed], ['最近节点', m.node]);
+        }
+        if (histTip()) {
+            const ht = p.land && !p.lake ? G.Timeline.tip(map.toGrid(e.offsetX, e.offsetY)) : null; // 历史地图：当年的情况，只列面板里选中的几组（本图层的主项在前）
+            if (ht) {
+                title = ht.title;
+                sub = ht.sub + (on.has('coord') ? ' · ' + ll : '');
+                for (const key of new Set([...tipDefaults(tipTopic()), ...TL_TIP_FIELDS.map(f => f[0])]))
+                    if (on.has(key))
+                        rows.push(...(key === 'elev' || key === 'koppen' ? F[key] || [] : ht.F[key] || []));
+            }
+            else
+                for (const key of ['elev', 'koppen'])
+                    if (on.has(key) && F[key])
+                        rows.push(...F[key]);
+        }
+        const historical = G.Timeline && G.Timeline.on, fort = historical ? G.Timeline.fortAt(e.offsetX, e.offsetY) : map.fortAt(e.offsetX, e.offsetY);
+        if (fort) {
+            const info = app.fortInfo(fort, historical ? G.Timeline.year : Infinity);
+            title = info.title;
+            rows.splice(0, rows.length, ...info.rows);
+        }
+        else {
+            const cityHit = historical ? G.Timeline.dots().find(dot => Math.hypot(dot.x - e.offsetX, dot.y - e.offsetY) < dot.r + 4)?.i : (() => { const id = map.cityAt(e.offsetX, e.offsetY); return id ? +id.split(':')[1] : undefined; })();
+            if (cityHit !== undefined) {
+                if(!historical && entryHint) {
+                    title=app.nameOf('city:'+cityHit,d.cities[cityHit].name);
+                    sub=[sub,entryHint].filter(Boolean).join(' · ');
+                }
+                const cityMagic = !historical && d.cities[cityHit]?.magicCity;
+                if (cityMagic) rows.unshift([cityMagic.kind, cityMagic.wind + (cityMagic.legendary ? ' · 传说方位' : '')]);
+                const when = historical ? G.Timeline.year : Infinity, source = historical ? G.Timeline.data : app.data;
+                if (!historical && source.cities[cityHit]?.pop === 0) {
+                    title = app.nameOf('city:' + cityHit, source.cities[cityHit].name);
+                    rows.unshift(['聚落状态', '无人聚落']);
+                }
+                for (const [old, st] of G.FortLifecycle.linked(source.forts || [], cityHit, when, !!historical))
+                    rows.push(['旧关沿革', `${app.nameOf('fort:' + old.id, old.name)} · ${G.HistoryDate.label(old.year)}建造，${G.HistoryDate.label(st.since)}并入已有聚落`]);
+            }
+        }
+        tip.innerHTML = `<h4>${esc(title)}</h4>${sub ? `<div class="sub">${sub}</div>` : ''}${rows.length ? `<dl>${rows.map(([a, b]) => `<dt>${esc(a)}</dt><dd>${esc(b)}</dd>`).join('')}</dl>` : ''}`;
+        placeTip(tip, e);
+    }
+    function placeTip(tip, e) {
+        tip.hidden = map.detail.active;
+        if (innerWidth <= 760) {
+            tip.style.left = '';
+            tip.style.top = '';
+            return;
+        } // 手机：固定为底部信息卡（见样式）
+        const r = $('stage').getBoundingClientRect();
+        let x = e.offsetX + r.left + 16, y = e.offsetY + r.top + 16;
+        const tw = tip.offsetWidth, th = tip.offsetHeight;
+        if (x + tw > innerWidth - 8)
+            x = e.offsetX + r.left - tw - 16;
+        if (y + th > innerHeight - 8)
+            y = e.offsetY + r.top - th - 16;
+        x = Math.max(8, x);
+        y = Math.max(8, Math.min(y, innerHeight - th - 8)); // 再长也不出屏幕
+        tip.style.left = x + 'px';
+        tip.style.top = y + 'px';
+    }
+    app.fortInfo = (fort, year = Infinity) => {
+        let entry = null;
+        for (const log of fort.log) {
+            if (log[0] > year)
+                break;
+            entry = log;
+        }
+        const state = G.FortLifecycle.at(fort, year), history = G.Timeline && G.Timeline.on ? G.Timeline.data : null;
+        const city = state && state.status === 'settlement' ? (history ? history.cities[state.cityIndex] : app.data.cities[state.settlementIndex]) : null;
+        return { title: app.nameOf('fort:' + fort.id, fort.name), rows: [
+                ['建造年代', `${G.HistoryDate.label(fort.year)}`],
+                ['当前状态', state ? `${G.FortLifecycle.label(fort, year)} · 第 ${state.since} 年起` : '尚未建成'],
+                ...(state && G.FortLifecycle.reasons[state.reason] ? [['变更缘由', G.FortLifecycle.reasons[state.reason]]] : []),
+                ...(city ? [['关联聚落', history && city.names ? city.names.filter(n => n[0] <= year).at(-1)?.[1] || city.name : city.name]] : []),
+                ['选址依据', '当年道路、边界威胁、绕行代价与供养能力'],
+                ['额外绕行', fort.detourDisconnected ? '区域陆路图上无替代路径' : `${fort.detourDays.toFixed(1)} 日（区域陆路估计）`],
+                ['筑防劳动', `${Math.round(fort.constructionPersonDays).toLocaleString('zh-CN')} 人日`],
+                ['当期驻守', entry ? `${entry[1].toLocaleString('zh-CN')} 人 · 第 ${entry[0]} 年记录` : '尚未建成'],
+                ['额外供养', entry ? `${entry[2].toLocaleString('zh-CN')} 人年粮/年` : '—']
+            ] };
+    };
+    function windStr([u, v]) {
+        const sp = Math.hypot(u, v);
+        if (sp < 0.5)
+            return '静风';
+        const from = (Math.atan2(-u, -v) / D2R + 360) % 360;
+        return ['北', '东北', '东', '东南', '南', '西南', '西', '西北'][Math.round(from / 45) % 8] + '风 ' + sp.toFixed(1) + ' m/s';
+    }
+    // ---------- 世界保存（浏览器本地 + 文件导入导出） ----------
+    const VER = G.Config.VERSION, APP_VER = G.Config.APP_VERSION;
+    const RESTORE_NOTE = '文件包含生成设定、地图资源、人物与标记。手绘或编辑过的地形随创作底稿保存，打开时按世界设定还原。';
+    const loadSaved = () => G.WorldStore.list();
+    const storeSaved = list => G.WorldStore.save(list).then(() => true).catch(error => { toast('世界保存失败：' + error.message + '，请导出世界文件', 9000); return false; });
+    const currentRecord = w => w?.engineVersion === VER && w.rulesVersion === G.HumanRules.VERSION;
+    function recordOf(key, records = loadSaved()) {
+        return records.find(w => w.key === key && currentRecord(w));
+    }
+    const requireCurrent = w => { if (!currentRecord(w))
+        throw new Error('该世界使用旧版或未知规则，请用原版本打开；原记录已保留'); };
+    const stateOf = w => { requireCurrent(w); return w.builtin && !w.updated ? G.BuiltinEarth.state(w.state.seed) : G.Config.validateState(JSON.parse(JSON.stringify(w.state))); };
+    const freshRules = st => { delete st.humanEdit; if (st.creation && !st.terrainInput)
+        delete st.creation; if (!st.creation)
+        delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
+    // 创建向导从当前世界的设置起步：编辑器做出来的世界（带创作底稿与它的地形图）不把底稿和编辑地形带进新世界，新世界照常按设置推演
+    const wizardState = () => { if (!app.state || app.isBuiltinEarth())
+        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(app.state)); delete st.humanEdit; delete st.rivers; delete st.slibs; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (st.creation) {
+        delete st.creation;
+        delete st.terrainInput;
+    } return st; };
+    const checkWorld = w => { try {
+        stateOf(w);
+        return true;
+    }
+    catch (e) {
+        toast(e.message, 8000);
+        return false;
+    } };
+    function rebuildEarth(record, state) {
+        const edited = state.humanEdit || state.creation;
+        if (edited) edited.partial = true;
+        delete state.rolls;
+        delete state.soloRolls;
+        generate(state, null, undefined, { reroll: {
+            scope: 'related', group: 'c', label: '地球', name: record.name, oldKey: record.key,
+            markers: record.markers || [], customLabels: record.customLabels || [], evidence: record.evidence
+        } });
+    }
+    function worldThumb() { const c = planetCurrent() ? app.planetCanvas : null; if (!c)
+        return ''; const t = document.createElement('canvas'); t.width = 224; t.height = 112; t.getContext('2d').drawImage(c, 0, 0, 224, 112); return t.toDataURL('image/jpeg', 0.72); }
+    async function saveWorld(silent = true, replacesKey, earthArchive) {
+        if (!app.data || !app.state)
+            return;
+        const key = G.Config.encode(app.state), list = loadSaved(), s = app.data.stats;
+        const existing = recordOf(replacesKey || key, list);
+        const rec = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: app.state, names: app.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: app.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: app.people, name: app.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
+            summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPop(s.population)}人 · ${app.data.W}×${app.data.H}`, ms: app.data.info.ms, ver: VER };
+        if (app.isBuiltinEarth()) rec.builtin = true;
+        const next = [rec, ...list.filter(w => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
+        app._lastSaveSucceeded = rec.builtin ? await G.WorldStore.saveEarth(rec, earthArchive).catch(error => { toast('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
+        if (app._lastSaveSucceeded && !silent)
+            toast('已保存到“我的世界”');
+        if (!$('savedPanel').hidden)
+            renderSaved();
+        return rec;
+    }
+    // 关联的世界文件句柄（File System Access）：按世界 key 存在 IndexedDB，刷新页面后仍记得保存位置
+    const files = (() => {
+        const open = () => G.WorldStore.openDb('planet-forge-files', 1, 'h');
+        const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('h', mode), q = fn(t.objectStore('h')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
+        return { get: k => tx('readonly', s => s.get(k)).catch(() => null), set: (k, h) => tx('readwrite', s => s.put(h, k)).catch(() => null), del: k => tx('readwrite', s => s.delete(k)).catch(() => null) };
+    })();
+    const canPick = () => typeof window.showSaveFilePicker === 'function';
+    const FILE_TYPES = [{ description: '星球推演世界文件', accept: { 'application/zip': ['.zip'] } }];
+    async function writeHandle(h, text) {
+        if (h.queryPermission && (await h.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await h.requestPermission({ mode: 'readwrite' })) !== 'granted')
+            throw new Error('没有获得写入这个文件的权限');
+        const w = await h.createWritable();
+        await w.write(text);
+        await w.close();
+    }
+    async function worldFile(rec, extra) {
+        if (rec.builtin && !rec.updated) return { blob: await G.BuiltinEarth.archive(), markers: [], names: {} };
+        stateOf(rec);
+        const markers = rec.markers || [], customLabels = rec.customLabels || [], names = rec.names || {};
+        const file = Object.assign({ engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion, name: rec.name, note: RESTORE_NOTE, state: rec.state, people: rec.people || [], markers, customLabels, names, evidence: rec.evidence || null, evidencePhotos: G.Evidence ? await G.Evidence.photosFor(rec.evidence) : {}, summary: rec.summary, created: rec.created, exported: Date.now(), ms: rec.ms || null,
+            engine: `星球推演 ${APP_VER} · 规则移植自世界生成器 1.4.0.dev164` }, extra || {}, { engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion });
+        return { blob: await G.WorldPackage.encode(file, G.WorldAssets, rec.builtin ? await G.BuiltinEarth.archive() : null), markers, names };
+    }
+    const secs = ms => Math.max(1, Math.round(ms / 1000));
+    // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
+    async function exportWorld(rec, mode, extra) {
+        let data;
+        try {
+            data = await worldFile(rec, extra);
+        }
+        catch (e) {
+            toast(e.message, 8000);
+            return false;
+        }
+        const { blob, markers, names } = data;
+        const what = ['生成设置与种子', rec.state.terrainInput ? '原始地图' : '', rec.people?.length ? `${rec.people.length} 位人物` : '', Object.keys(names).length ? '改名' : '', markers.length ? `${markers.length} 个标记` : ''].filter(Boolean).join('、');
+        const tail = G.BuiltinEarth.matches(rec.key) ? "已包含实测底图。个人档案同时保存推演设置、编辑和标注。" : `记录了${what}；打开时会按同样设置重新推演${rec.ms ? `（约 ${secs(rec.ms)} 秒）` : ''}。`;
+        const linked = mode === 'saveAs' ? null : await files.get(rec.key);
+        if (linked) {
+            try {
+                await writeHandle(linked, blob);
+                toast(`已更新世界文件「${linked.name}」（${APP_VER}）：${tail}`, 6500);
+                renderFileInfo();
+                return true;
+            }
+            catch (e) {
+                if (e.name === 'AbortError')
+                    return false;
+                toast('原位置写不进去（' + (e.message || e.name) + '），请重新选择保存位置');
+            }
+        }
+        if (canPick()) {
+            try {
+                const h = await window.showSaveFilePicker({ suggestedName: `${rec.name}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
+                await writeHandle(h, blob);
+                await files.set(rec.key, h);
+                renderFileInfo();
+                toast(`已保存到你选的位置「${h.name}」（${APP_VER}）：${tail}之后“保存到世界文件”会直接更新这个文件。`, 7000);
+                return true;
+            }
+            catch (e) {
+                if (e.name === 'AbortError')
+                    return false; // 用户取消
+                download(blob, rec.name);
+                toast(`当前环境不允许选择保存位置（例如页面嵌在其他页面中），已下载到浏览器默认的下载文件夹；在新标签页打开本页即可自选位置。${tail}`, 8000);
+                return true;
+            }
+        }
+        download(blob, rec.name);
+        toast(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
+        return true;
+    }
+    function download(blob, name) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+    // 各处显示“已关联的世界文件”
+    async function fileInfo(key) { const h = await files.get(key); return h ? h.name : ''; }
+    function renderFileInfo() {
+        document.querySelectorAll('[data-fileinfo]').forEach(async (el) => { const n = await fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
+            el.querySelector('b').textContent = n; });
+        const cur = app.state ? G.Config.encode(app.state) : null, mi = $('menuFile');
+        if (mi) {
+            if (!cur)
+                mi.textContent = '设置 + 改名 + 标记，打开时重新推演';
+            else
+                fileInfo(cur).then(n => { mi.textContent = n ? `更新「${n}」` : canPick() ? '首次保存时选择位置' : '设置 + 改名 + 标记，打开时重新推演'; });
+        }
+    }
+    app.renderFileInfo = renderFileInfo;
+    // 导入：能拿到文件句柄时（showOpenFilePicker）关联保存位置。
+    async function pickImport() {
+        if (typeof window.showOpenFilePicker === 'function') {
+            try {
+                const [h] = await window.showOpenFilePicker({ types: FILE_TYPES, id: 'planet-world' });
+                if (h)
+                    importWorld(await h.getFile(), h);
+                return;
+            }
+            catch (e) {
+                if (e.name === 'AbortError')
+                    return;
+            }
+        }
+        $('importFile').click();
+    }
+    function bindPersonToWorld(person, key) {
+        return G.Life.validateRecord({ ...person, worldKey: key, request: person.request ? { ...person.request, worldKey: key } : person.request }, key);
+    }
+    async function importWorld(fileObj, handle) {
+        try {
+            const f = await G.WorldPackage.decode(fileObj, { engineVersion: VER, rulesVersion: G.HumanRules.VERSION, validateState: G.Config.validateState, validatePeople: (people, state, upgradedFrom) => {
+                    if (people.length > 10000)
+                        throw new Error('人物数量超过本版存档上限');
+                    const ids = new Set(), key = G.Config.encode(state);
+                    const sourceKey = upgradedFrom ? people[0]?.worldKey : key;
+                    for (let i = 0; i < people.length; i++) {
+                        const person = people[i];
+                        if (upgradedFrom && (!sourceKey || person?.worldKey !== sourceKey))
+                            throw new Error('人物的世界归属与旧存档不一致');
+                        const validated = upgradedFrom ? bindPersonToWorld(person, key) : G.Life.validateRecord(person, key);
+                        if (ids.has(validated.id))
+                            throw new Error('人物编号重复');
+                        ids.add(validated.id);
+                        people[i] = validated;
+                    }
+                }, assets: G.WorldAssets, decodeEarth: G.BuiltinEarth.decode });
+            if (f.earthReference) {
+                const earth = recordOf(G.BuiltinEarth.record.key);
+                $('savedPanel').hidden = true;
+                G.Wizard.close();
+                await generate(stateOf(earth), { name: earth.name }, undefined, { earthReference: f.earthReference, earthArchive: fileObj });
+                return;
+            }
+            const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
+            const list = loadSaved();
+            if (G.Evidence)
+                await G.Evidence.importPhotos(f.evidencePhotos);
+            const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
+            const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
+            if (!st.earthReference && !await storeSaved([importedRecord, ...list.filter(w => w.key !== key || !currentRecord(w))]))
+                return;
+            if (handle && !f.upgradedFrom)
+                await files.set(key, handle);
+            $('savedPanel').hidden = true;
+            G.Wizard.close();
+            await generate(st, { name, ms: f.ms, upgradedFrom: f.upgradedFrom }, terrainRaster, st.earthReference ? { importedRecord, earthReference: f.earthData, earthArchive: f.earthArchive } : undefined);
+        }
+        catch (e) {
+            toast('导入失败：' + e.message, 8000);
+        }
+    }
+    function renderSaved() {
+        const list = loadSaved();
+        $('savedBody').innerHTML = (list.length ? list.map((w, i) => `<div class="saved-item"><img src="${esc(w.builtin || /^data:image\/(jpeg|png);base64,/.test(w.thumb || '') ? w.thumb : '')}" alt=""><div><b>${esc(w.name)}</b><small>${esc(w.summary || '')}<br>种子 ${w.state.seed}${w.builtin ? (w.updated ? ' · 本机个人地球' : ' · 待推演') : ' · 保存于 ' + new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}</small>
+      <small class="file-info" data-fileinfo="${w.key}" hidden>世界文件：<b></b></small>
+      <div class="row"><button class="chip primary" data-open="${i}">打开</button>${w.builtin ? `<button class="chip" data-export="${i}">导出地球存档</button>` : `<button class="chip" data-rename="${i}">改名</button><button class="chip" data-export="${i}">保存到文件</button><button class="chip" data-saveas="${i}">另存为…</button><button class="chip" data-delete="${i}">删除</button>`}</div></div></div>`).join('')
+            : '<p class="saved-empty">还没有保存的世界。每次推演完成都会自动保存在这个浏览器里；也可以从菜单导入之前导出的世界文件。</p>')
+            + '<p class="saved-note">世界文件包含生成设置、原始地图、人物、改名与标记；打开时按当前规则重新推演世界。保存到文件时可以自选位置。</p>'
+            + '<div class="row" style="display:flex;gap:8px;margin-top:6px"><button class="btn ghost" id="savedImport">导入世界文件…</button></div>';
+        renderFileInfo();
+    }
+    function openSaved() { G.Home.show(); }
+    async function renameSavedWorld(w, name) {
+        const list = loadSaved(), record = list.find(item => item.key === w.key && item.engineVersion === w.engineVersion);
+        if (!record)
+            return;
+        record.name = name;
+        record.names = { ...record.names, world: name };
+        if (record.builtin ? !await G.WorldStore.saveEarth(record) : !await storeSaved(list))
+            return;
+        if (app.state && G.Config.encode(app.state) === w.key) {
+            app.names.world = name;
+            $('worldName').textContent = name;
+        }
+        return record;
+    }
+    app.renameCurrentWorld = name => renameSavedWorld({ key: G.Config.encode(app.state), engineVersion: VER }, name);
+    $('savedBody').addEventListener('click', async (e) => {
+        const list = loadSaved(), b = e.target.closest('button');
+        if (!b)
+            return;
+        if (b.id === 'savedImport') {
+            pickImport();
+            return;
+        }
+        const i = +(b.dataset.open ?? b.dataset.rename ?? b.dataset.export ?? b.dataset.saveas ?? b.dataset.delete), w = list[i];
+        if (!w)
+            return;
+        if (b.dataset.open !== undefined && checkWorld(w)) {
+            $('savedPanel').hidden = true;
+            G.Wizard.close();
+            generate(stateOf(w), { name: w.name, ms: w.ms });
+        }
+        if (!w.builtin && b.dataset.rename !== undefined) {
+            const n = prompt('新的名称', w.name);
+            if (n?.trim()) {
+                await renameSavedWorld(w, n.trim());
+                renderSaved();
+            }
+        }
+        if (b.dataset.export !== undefined)
+            exportWorld(w);
+        if (b.dataset.saveas !== undefined)
+            exportWorld(w, 'saveAs');
+        if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？`)) {
+            storeSaved(list.filter((_, k) => k !== i));
+            files.del(w.key);
+            renderSaved();
+        }
+    });
+    $('importFile').addEventListener('change', e => { const f = e.target.files[0]; if (f)
+        importWorld(f); e.target.value = ''; });
+    $('wizSaved').addEventListener('click', openSaved);
+    // ---------- 菜单 ----------
+    $('menu').addEventListener('click', async (e) => {
+        const b = e.target.closest('[data-act]');
+        if (!b)
+            return;
+        $('menu').hidden = true;
+        const act = b.dataset.act;
+        if (act === 'home')
+            G.Home.show();
+        if (act === 'studio') {
+            if (app.data && app.state)
+                G.Studio.editWorld(app.state, app.names.world || $('worldName').textContent);
+            else
+                toast('先创建或打开一个世界');
+        }
+        if (act === 'library')
+            G.Home.showLibrary();
+        if (act === 'religions')
+            G.RelLib.show();
+        if (act === 'species')
+            G.SpeciesLib.show();
+        if ((act === 'export' || act === 'saveAs') && app.data) {
+            const rec = await saveWorld();
+            if (rec)
+                exportWorld(rec, act === 'saveAs' ? 'saveAs' : undefined);
+        }
+        if (act === 'import')
+            pickImport();
+        if (act === 'wizard')
+            G.Wizard.open(wizardState(), st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true);
+        if (act === 'reseed' && app.state) {
+            if (app.isBuiltinEarth()) {
+                const record = recordOf(G.BuiltinEarth.record.key);
+                const st = stateOf(record);
+                st.seed = G.BuiltinEarth.newSeed();
+                rebuildEarth(record, st);
+                return;
+            }
+            const st = freshRules(JSON.parse(JSON.stringify(app.state)));
+            st.seed = (Math.random() * 1e9) | 0;
+            delete st.rolls;
+            delete st.soloRolls;
+            generate(st);
+        }
+        if (act === 'png' && app.data) {
+            if (G.ExportStudio)
+                G.ExportStudio.open();
+            else
+                $('map').toBlob(b2 => { const a = document.createElement('a'); a.href = URL.createObjectURL(b2); a.download = `${app.data.stats.worldName}星.png`; a.click(); });
+        }
+        if (act === 'share' && app.data) {
+            const rec = await saveWorld();
+            if (rec)
+                exportWorld(rec, 'saveAs');
+        }
+    });
+    let toastT = 0;
+    app.toast = (s, ms) => toast(s, ms);
+    // 创作台接口：生成历史、打开某一版历史、关闭后回到地图或首页
+    app.loadSaved = () => loadSaved();
+    app.recordOf = recordOf;
+    let applyingHuman = false;
+    app.applyCreationCurrent = async (st, input, worldName) => {
+        if (applyingHuman || pendingGeneration || !app.data)
+            throw new Error('当前无法应用人文修改');
+        G.Config.validateState(st);
+        applyingHuman = true;
+        const oldState = app.state, oldNames = app.names, oldPeople = app.people, oldData = app.data, oldView = { ...map.view };
+        let committed = false;
+        const install = (m, state, names, people) => {
+            app.state = state;
+            app.names = names;
+            app.people = people;
+            m.cfg = oldData.cfg;
+            G.Timeline?.reset();
+            app.data = m;
+            G.DeepMap.reset(app);
+            app.magic = m.magic ? G.MagicMap.create(m) : null;
+            $('worldName').textContent = names.world || m.stats.worldName + '星';
+            applyNames();
+            applyPrefix();
+            buildIndex();
+            map.setData(m);
+            Object.assign(map.view, oldView);
+            map.clamp();
+            map.draw();
+            map.scheduleFrame();
+            const s = m.stats;
+            $('worldStats').textContent = `${s.countries} 个国家${s.looseCountries ? `（含 ${s.looseCountries} 个游牧与部落政体）` : ''} · ${s.provinces} 个省份 · ${s.settlements} 处聚落`;
+            globeSent = false;
+            app.thumbs = {};
+            renderPanel();
+            renderLegend();
+            renderInfo();
+            app.editInfo = null;
+            app.loadEditInfo().then(syncRollBtn, console.warn);
+            syncRollBtn();
+        };
+        try {
+            const key = G.Config.encode(st), people = oldPeople.map(person => bindPersonToWorld(person, key));
+            await call('creationPrepareCurrent', { input });
+            const m = await call('creationCommitCurrent', {});
+            committed = true;
+            const names = Object.fromEntries(Object.entries(oldNames).filter(([k]) => !/^(country|province|city|culture|language|religion):/.test(k)));
+            if (worldName)
+                names.world = worldName;
+            const oldKey = G.Config.encode(oldState);
+            install(m, st, names, people);
+            const rec = await saveWorld(true, oldKey);
+            if (!rec || !app._lastSaveSucceeded)
+                throw new Error('世界未能保存，已撤回人文修改');
+            await call('creationConfirmCurrent', {});
+            if (oldKey !== key) {
+                const linked = await files.get(oldKey);
+                if (linked)
+                    await files.set(key, linked);
+            }
+            history.replaceState(null, '', '#' + key);
+            return rec;
+        }
+        catch (error) {
+            if (committed) {
+                try {
+                    const m = await call('creationRollbackCurrent', {});
+                    install(m, oldState, oldNames, oldPeople);
+                }
+                catch (rollbackError) {
+                    throw new Error(error.message + '；恢复原地图失败：' + rollbackError.message);
+                }
+            }
+            else {
+                try {
+                    await call('creationCancelCurrent', {});
+                }
+                catch (_) { }
+            }
+            throw error;
+        }
+        finally {
+            applyingHuman = false;
+        }
+    };
+    app.startCreationBuild = (st, cb) => generate(st, null, null, { creationBuild: cb });
+    app.openWorldKey = (key, opts) => {
+        const rec = recordOf(key);
+        if (!rec) {
+            toast('找不到这版世界的存档');
+            return false;
+        }
+        if (pendingGeneration) {
+            toast('请等当前世界推演完成后再打开草稿');
+            return false;
+        }
+        if (!checkWorld(rec))
+            return false;
+        generate(stateOf(rec), { name: rec.name, ms: rec.ms }, undefined, opts);
+        return true;
+    };
+    app.studioClosed = () => { if (!app.data && !pendingGeneration)
+        G.Home.show(); };
+    function toast(s, ms) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || 3200); }
+    // ---------- 启动 ----------
+    async function boot() {
+        await Promise.all([G.WorldStore.init(), G.Home.loadBuiltin(), G.RelLib.load()]);
+        startWorker();
+        map.resize();
+        const fromHash = G.Config.decode(location.hash);
+        if (G.City)
+            G.City.init(app);
+        if (G.Person)
+            G.Person.init(app);
+        if (G.MilitaryMap)
+            G.MilitaryMap.init(app);
+        if (G.Timeline)
+            G.Timeline.init(app);
+        if (G.Studio)
+            G.Studio.init(app);
+        G.Home.init({
+            loadSaved, exportWorld, pickImport, fileInfo, currentRecord, checkWorld, rebuildEarth,
+            openWorld: w => { if (!checkWorld(w))
+                return false; generate(stateOf(w), { name: w.name, ms: w.ms }); return true; },
+            recreate: w => { if (!checkWorld(w))
+                return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
+            deleteWorld: w => { if (w.builtin) return; files.del(w.key); storeSaved(loadSaved().filter(x => x.key !== w.key)); },
+            renameWorld: renameSavedWorld,
+            createWorld: () => G.Wizard.open(wizardState(), st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true)
+        });
+        if (G.BuiltinEarth.matches(location.hash.slice(1))) {
+            const rec = recordOf(G.BuiltinEarth.record.key);
+            await generate(stateOf(rec), { name: rec.name });
+        }
+        else if (fromHash) {
+            const records = loadSaved().filter(w => w.key === G.Config.encode(fromHash));
+            const rec = records.find(currentRecord) || records[0];
+            if (rec && checkWorld(rec))
+                await generate(stateOf(rec), { name: rec.name, ms: rec.ms });
+            else if (rec)
+                G.Home.show();
+            else {
+                G.Home.show();
+                toast('此链接缺少本机世界设定，请导入完整世界文件或创建世界', 8000);
+            }
+        }
+        // 本机只有一颗待推演的地球时，不再一打开就自动推演：首页应当立刻可用，
+        // 由「进入地图」开始推演，推演中回首页也不会卡住。
+        else {
+            G.Home.show();
+            if (location.hash)
+                toast('世界链接不完整，请导入完整世界文件', 7000);
+        }
+    }
+    boot().catch(error => toast('启动失败：' + error.message, 9000));

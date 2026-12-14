@@ -120,3 +120,6 @@ site/engine/town/walled-district.js
 site/engine/town/wharf-layout.js
 site/engine/town/wharf-roads.js
 site/engine/town/worker-entry.js
+
+# app 大文件拆段的中间构建产物（build:ts 编出后由 build-ui-parts 拼接）
+site/engine/app/parts/

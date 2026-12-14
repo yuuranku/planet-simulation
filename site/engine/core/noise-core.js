@@ -2,13 +2,18 @@
 (function(G) {
   "use strict";
   function mulberry32(a) {
-    return function() {
-      a |= 0;
-      a = a + 1831565813 | 0;
-      let t = Math.imul(a ^ a >>> 15, 1 | a);
+    let state = a | 0;
+    const next = function() {
+      state = state + 1831565813 | 0;
+      let t = Math.imul(state ^ state >>> 15, 1 | state);
       t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t;
       return ((t ^ t >>> 14) >>> 0) / 4294967296;
     };
+    next.getState = () => state;
+    next.setState = (v) => {
+      state = v | 0;
+    };
+    return next;
   }
   function perm(seed) {
     const r = mulberry32(seed), p = new Uint8Array(256);

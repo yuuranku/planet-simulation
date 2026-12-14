@@ -74,7 +74,7 @@ src/
 
 - 海岸距离场全套：前提是第 4 条 CoastContext 显式化。
 - Climate 主循环：前提是 `simulate` 先拆成编排加纯内核。
-- `Planet.erode` 雨滴侵蚀：前提是建「同一种子 JS 与 Rust 输出对比」的黄金测试，决定逐位等价还是视觉等价。
+- `Planet.erode` 雨滴侵蚀：已完成。黄金测试证明逐位等价（96×48×2 万滴全格一致，含 locked 与随机状态同步），故按逐位标准验收，无容差放宽。
 - town 的 `blockDetail`、`audit`：前提是先固定输出契约（parts/partBld/partRoof 等数组组）。
 
 明确不搬：`society` 与 `history/*` 规则模拟、`Render.create` 采样器闭包（Context 显式化前）、所有 Canvas/Path2D 绘制、DOM 与浏览器存储、命名与文本生成。

@@ -154,6 +154,26 @@ export interface ImgExports {
   img_run(nf: number, cf: number, half: number, w2: number, h: number, s: number, rad: number, radW: number): void;
 }
 
+/** erode_buffer 槽位：水滴侵蚀（erode.rs），与 planet.js erode 一致。 */
+export const ErodeBuffer = {
+  Elev: 0, // Float32Array（输入原始高程）
+  Locked: 1, // Uint8Array（锁定掩码，全零表示无锁定）
+  Out: 2, // Float32Array（输出高程）
+} as const;
+
+export interface ErodeExports {
+  memory: WebAssembly.Memory;
+  /** state = JS mulberry32 当前状态（getState），Rust 在内部续走同一条随机流。 */
+  erode_prepare(w: number, h: number, state: number): number;
+  erode_buffer(slot: number): number;
+  /** JS 写入 Elev/Locked 后调用：工作场 h = elev * (1/40000)（f32 舍入）。 */
+  erode_seed(): void;
+  erode_run(drops: number): void;
+  erode_finish(): void;
+  /** 当前随机流状态，JS 写回 rnd.setState。 */
+  erode_rng_state(): number;
+}
+
 /** terrain_analyze 返回的统计块：4 个 Uint32，依次为海洋格数、陆地格数、湖格数、陆块数。 */
 export type TerrainStats = readonly [ocean: number, landCells: number, lakeCells: number, landComponents: number];
 
@@ -201,4 +221,5 @@ export interface KernelProvider {
   path: PathExports;
   cost: CostExports;
   img: ImgExports;
+  erode: ErodeExports;
 }

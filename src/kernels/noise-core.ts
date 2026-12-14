@@ -1,8 +1,10 @@
 /* 噪声与随机数内核：mulberry32、置换表、simplex 2D/3D、fbm、ridged。
  * 纯函数层，只吃种子与坐标、只吐数值，不碰海岸状态（那部分在 noise.js 的 CoastContext）。 */
 
+type Mulberry32 = (() => number) & { getState(): number; setState(v: number): void };
+
 interface NoiseCoreApi {
-    mulberry32(seed: number): () => number;
+    mulberry32(seed: number): Mulberry32;
     simplex2(seed: number): (x: number, y: number) => number;
     simplex3(seed: number): (x: number, y: number, z: number) => number;
     fbm3(n: (x: number, y: number, z: number) => number, x: number, y: number, z: number, oct: number, lac?: number, gain?: number): number;
@@ -16,14 +18,18 @@ interface NoiseCoreScope {
 
 (function (G: NoiseCoreScope) {
     'use strict';
-    function mulberry32(a: number): () => number {
-        return function () {
-            a |= 0;
-            a = (a + 0x6d2b79f5) | 0;
-            let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    function mulberry32(a: number): (() => number) & { getState(): number; setState(v: number): void } {
+        let state = a | 0;
+        const next = function () {
+            state = (state + 0x6d2b79f5) | 0;
+            let t = Math.imul(state ^ (state >>> 15), 1 | state);
             t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
             return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-        };
+        } as (() => number) & { getState(): number; setState(v: number): void };
+        // 状态读写口：给 Rust 内核续用同一条随机流（erode 按状态分段推进，跑完写回）。
+        next.getState = () => state;
+        next.setState = v => { state = v | 0; };
+        return next;
     }
     function perm(seed: number): Uint8Array {
         const r = mulberry32(seed), p = new Uint8Array(256);

@@ -1153,7 +1153,43 @@
         }
     }
     // 水滴侵蚀：高度换算到无量纲单位后运算
+    let erodeKernel = null;
+    function bindErode(instance) {
+        erodeKernel = instance.exports;
+    }
+    function bindErodeFallback() {
+        erodeKernel = null; // JS 兜底即下方 erodeJs 原实现
+    }
     function erode(elev, W, H, count, rnd, onP, locked) {
+        // Rust 路：随机流必须是带状态读写口的 mulberry32（续流消费与 JS 原实现一致）；
+        // 分段推进，每段回报一次进度（与原实现相同的 32768 步进），跑完把状态写回 rnd。
+        if (erodeKernel && count > 0 && elev.length === W * H && rnd && typeof rnd.getState === 'function' && typeof rnd.setState === 'function') {
+            try {
+                const { memory, erode_prepare, erode_buffer, erode_seed, erode_run, erode_finish, erode_rng_state } = erodeKernel;
+                if (erode_prepare(W, H, rnd.getState() >>> 0)) {
+                    const n = W * H;
+                    new Float32Array(memory.buffer, erode_buffer(0), n).set(elev);
+                    const lk = new Uint8Array(memory.buffer, erode_buffer(1), n);
+                    if (locked)
+                        lk.set(locked);
+                    else
+                        lk.fill(0);
+                    erode_seed();
+                    for (let d0 = 0; d0 < count; d0 += 32768) {
+                        if (onP)
+                            onP(d0 / count);
+                        erode_run(Math.min(32768, count - d0));
+                    }
+                    erode_finish();
+                    elev.set(new Float32Array(memory.buffer, erode_buffer(2), n));
+                    rnd.setState(erode_rng_state() | 0);
+                    return;
+                }
+            } catch (e) { /* 内核异常落回 JS 原实现（elev 尚未写入，状态未动） */ }
+        }
+        erodeJs(elev, W, H, count, rnd, onP, locked);
+    }
+    function erodeJs(elev, W, H, count, rnd, onP, locked) {
         const S = 1 / 40000;
         const h = new Float32Array(elev.length);
         for (let i = 0; i < h.length; i++)
@@ -1410,5 +1446,5 @@
         return cfg.terrainInput ? G.TerrainImport.build(cfg, terrainRaster, progress) : procedural(cfg, progress);
     }
     const hypotheticalTectonics = (cfg, elev, progress) => procedural(cfg, progress, elev);
-    G.Planet = { build, buildFromOutline, grid, upsample, downsample, hypotheticalTectonics, erodeConstrained: erode, bindResample, bindResampleFallback };
+    G.Planet = { build, buildFromOutline, grid, upsample, downsample, hypotheticalTectonics, erodeConstrained: erode, bindResample, bindResampleFallback, bindErode, bindErodeFallback };
 })(typeof self !== 'undefined' ? self : this);

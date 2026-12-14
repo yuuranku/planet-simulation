@@ -1,3 +1,4 @@
+"use strict";
 var WorldPackage = (() => {
   var __defProp = Object.defineProperty;
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
@@ -24,7 +25,7 @@ var WorldPackage = (() => {
     encode: () => encode
   });
 
-  // ../.work/world-editor-integrated/node_modules/fflate/esm/browser.js
+  // node_modules/fflate/esm/browser.js
   var ch2 = {};
   var wk = (function(c, id, msg, transfer, cb) {
     var w = new Worker(ch2[id] || (ch2[id] = URL.createObjectURL(new Blob([
@@ -1275,12 +1276,18 @@ var WorldPackage = (() => {
       names: record.names || {},
       resources: []
     };
-    if (earthArchive) manifest.earthBase = { hash: await assets.digest(earthArchive), name: 'earth.planet.zip',
-        mime: 'application/octet-stream', byteLength: earthArchive.size };
+    if (earthArchive) {
+      manifest.earthBase = {
+        hash: await assets.digest(earthArchive),
+        name: "earth.planet.zip",
+        mime: "application/octet-stream",
+        byteLength: earthArchive.size
+      };
+    }
     const entries = {};
     let resourceBytes = 0;
     for (const meta of imageResources(record.state, manifest.earthBase).values()) {
-      const blob = meta.hash === manifest.earthBase?.hash ? earthArchive.slice(0, earthArchive.size, meta.mime) : await assets.get(meta.hash);
+      const blob = earthArchive && meta.hash === manifest.earthBase?.hash ? earthArchive.slice(0, earthArchive.size, meta.mime) : await assets.get(meta.hash);
       if (blob.size !== meta.byteLength || blob.type !== meta.mime) throw new Error("\u56FE\u7EB8\u8D44\u6E90\u5927\u5C0F\u6216\u683C\u5F0F\u4E0E\u8BBE\u7F6E\u4E0D\u4E00\u81F4");
       if (await assets.digest(blob) !== meta.hash) throw new Error("\u56FE\u7EB8\u8D44\u6E90\u6821\u9A8C\u5931\u8D25");
       entries[meta.path] = [new Uint8Array(await blob.arrayBuffer()), { level: 0 }];
@@ -1294,7 +1301,7 @@ var WorldPackage = (() => {
     if (bytes.byteLength > LIMIT) throw new Error("\u4E16\u754C\u8F93\u5165\u5305\u8D85\u8FC7 160 MB");
     return new Blob([bytes], { type: "application/zip" });
   }
-  async function decode(file, { engineVersion, rulesVersion, validateState, validatePeople, assets, decodeEarth }) {
+  async function decode(file, options) {
     if (!file.size || file.size > LIMIT) throw new Error("\u4E16\u754C\u6587\u4EF6\u8FC7\u5927\u6216\u4E3A\u7A7A");
     const bytes = new Uint8Array(await file.arrayBuffer());
     const header = new TextDecoder().decode(bytes.subarray(0, 256));
@@ -1309,7 +1316,11 @@ var WorldPackage = (() => {
     } catch {
       throw new Error("\u4E16\u754C\u5B58\u6863\u6E05\u5355\u65E0\u6CD5\u8BFB\u53D6");
     }
-    if (world?.schema === 'planet-forge-earth' && decodeEarth) return { earthReference: await decodeEarth(world, files) };
+    if (world?.schema === "planet-forge-earth" && options.decodeEarth) {
+      return { earthReference: await options.decodeEarth(world, files) };
+    }
+    if (!("assets" in options)) throw new Error("\u4E2A\u4EBA\u5730\u7403\u5B58\u6863\u7684\u5B9E\u6D4B\u5E95\u56FE\u65E0\u6548");
+    const { engineVersion, rulesVersion, validateState, validatePeople, assets, decodeEarth } = options;
     if (!world || world.schema !== SCHEMA || world.format !== FORMAT) throw new Error("\u6B64\u4E16\u754C\u5B58\u6863\u683C\u5F0F\u9700\u8981\u7528\u5BF9\u5E94\u7248\u672C\u6253\u5F00");
     const upgradedFrom = world.engineVersion === engineVersion ? null : world.engineVersion;
     if (world.rulesVersion !== rulesVersion || world.engineVersion !== engineVersion && !LEGACY_ENGINES.has(world.engineVersion)) {
@@ -1323,13 +1334,13 @@ var WorldPackage = (() => {
     if (!Array.isArray(world.markers) || world.markers.length > 1e4 || world.markers.some((m) => !m || !Number.isFinite(m.x) || !Number.isFinite(m.y) || typeof m.n !== "string" || m.n.length > 1e3)) {
       throw new Error("\u5730\u56FE\u6807\u8BB0\u65E0\u6548");
     }
-    if (world.customLabels !== undefined && (!Array.isArray(world.customLabels) || world.customLabels.length > 500 || world.customLabels.some((cl) => !cl || typeof cl.text !== "string" || cl.text.length > 200 || !Array.isArray(cl.pts) || cl.pts.length > 64 || cl.pts.some((p) => !Array.isArray(p) || p.length < 2 || !Number.isFinite(+p[0]) || !Number.isFinite(+p[1]))))) {
+    if (world.customLabels !== void 0 && (!Array.isArray(world.customLabels) || world.customLabels.length > 500 || world.customLabels.some((label) => !label || typeof label.text !== "string" || label.text.length > 200 || !Array.isArray(label.pts) || label.pts.length > 64 || label.pts.some((point) => !Array.isArray(point) || point.length < 2 || !Number.isFinite(+point[0]) || !Number.isFinite(+point[1]))))) {
       throw new Error("\u5730\u56FE\u5D4C\u5B57\u65E0\u6548");
     }
     if (!world.names || typeof world.names !== "object" || Array.isArray(world.names) || Object.entries(world.names).some(([key, name]) => !/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+)$/.test(key) || typeof name !== "string" || name.length > 1e3)) {
       throw new Error("\u5730\u56FE\u547D\u540D\u65E0\u6548");
     }
-    if (!!world.earthBase !== (state.earthReference === true)) throw Error('个人地球存档缺少实测底图或设置不匹配');
+    if (Boolean(world.earthBase) !== (state.earthReference === true)) throw new Error("\u4E2A\u4EBA\u5730\u7403\u5B58\u6863\u7F3A\u5C11\u5B9E\u6D4B\u5E95\u56FE\u6216\u8BBE\u7F6E\u4E0D\u5339\u914D");
     const expected = imageResources(state, world.earthBase);
     if (world.resources.length !== expected.size) throw new Error("\u56FE\u7EB8\u8D44\u6E90\u6570\u91CF\u4E0D\u4E00\u81F4");
     const validated = [];
@@ -1347,13 +1358,17 @@ var WorldPackage = (() => {
       validated.push([blob, meta.hash]);
     }
     if (Object.keys(files).length !== 1 + validated.length) throw new Error("\u4E16\u754C\u6587\u4EF6\u542B\u6709\u672A\u767B\u8BB0\u7684\u8D44\u6E90");
-    let earthArchive, earthData;
+    let earthArchive;
+    let earthData;
     if (world.earthBase) {
-        earthArchive = validated.find(([, hash]) => hash === world.earthBase.hash)[0];
-        earthData = (await decode(earthArchive, { decodeEarth })).earthReference;
-        if (!earthData) throw Error('个人地球存档的实测底图无效');
+      earthArchive = validated.find(([, hash]) => hash === world.earthBase.hash)[0];
+      const decoded = await decode(earthArchive, { decodeEarth });
+      if (!("earthReference" in decoded) || !decoded.earthReference) throw new Error("\u4E2A\u4EBA\u5730\u7403\u5B58\u6863\u7684\u5B9E\u6D4B\u5E95\u56FE\u65E0\u6548");
+      earthData = decoded.earthReference;
     }
-    for (const [blob, hash] of validated) if (hash !== world.earthBase?.hash) await assets.put(blob, hash);
+    for (const [blob, hash] of validated) {
+      if (hash !== world.earthBase?.hash) await assets.put(blob, hash);
+    }
     return { ...world, engineVersion, state, upgradedFrom, earthArchive, earthData };
   }
   return __toCommonJS(world_package_exports);

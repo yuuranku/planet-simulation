@@ -4,22 +4,23 @@
 
 ## 有明确构建入口的模块
 
+所有 `src/**/*.ts` 均已接入统一构建：`npm run build:ts` 逐文件转译经典脚本模块（不打包、保持全局挂接方式不变），`src/world-package.ts` 仍由 `npm run build:world-package` 打包为 IIFE。`npm run check:types`（`tsc --noEmit`，严格模式）校验全部 TS 源码；CI 在构建后对各运行文件做漂移检查，产物与仓库不一致即失败——修改 TS 后必须重新生成并提交对应运行文件，不要再直接改运行文件。
+
 | 开发源文件 | 运行文件 | 构建命令 | 维护要求 |
 | --- | --- | --- | --- |
-| `src/globe/entry.js` 及依赖 | `site/engine/globe/globe-bundle.js` | `npm run build:globe` | 修改源码后重新生成 bundle，并审查产物变化 |
+| `src/coast-field.ts` | `site/engine/core/coast-field.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
+| `src/coast-noise.ts` | `site/engine/core/coast-noise.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
+| `src/viewport.ts` | `site/app/viewport.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
+| `src/map-image-export.ts` | `site/engine/app/map-image-export.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
+| `src/map-layer-export.ts` | `site/engine/app/map-layer-export.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
+| `src/native-download.ts` | `android/assets/native-download.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
+| `src/town/*.ts` | `site/engine/town/*.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
 | `src/world-package.ts` | `site/engine/app/world-package.js` | `npm run build:world-package` | 修改源码后重新生成 IIFE 产物 |
+| `src/globe/entry.js` 及依赖 | `site/engine/globe/globe-bundle.js` | `npm run build:globe` | 修改源码后重新生成 bundle，并审查产物变化；bundle 漂移检查尚未接入 CI（压缩产物差异无法直接审阅），改动需浏览器验证 |
 
-## 有源文件但当前未接入统一构建的模块
+## 仍只有运行文件、没有 TS 源的模块
 
-| 开发源文件 | 运行文件 | 当前状态 |
-| --- | --- | --- |
-| `src/coast-field.ts` | `site/engine/core/coast-field.js` | 仓库保存运行文件，需按现有构建方式同步 |
-| `src/coast-noise.ts` | `site/engine/core/coast-noise.js` | 仓库保存运行文件，需按现有构建方式同步 |
-| `src/map-image-export.ts` | `site/engine/app/map-image-export.js` | 仓库保存运行文件，需按现有构建方式同步 |
-| `src/map-layer-export.ts` | `site/engine/app/map-layer-export.js` | 仓库保存运行文件，需按现有构建方式同步 |
-| `src/viewport.ts` | `site/app/viewport.js` | 仓库保存运行文件，需按现有构建方式同步 |
-| `src/native-download.ts` | `android/assets/native-download.js` | Android 下载桥接运行文件 |
-| `src/town/*.ts` | `site/engine/town/*.js` | 城市内部地图运行文件，构建方式按城市模块维护 |
+`site/engine/core/`、`site/engine/app/`、`site/engine/citygen/`、`site/engine/evidence/`、`site/engine/town/` 中的其余 JS 仍直接维护运行文件（见下节）。把它们迁入 `src/` 时应沿用上面的模式：一个模块一个 PR，移植后用标记等价比对确认行为不变，再纳入 `build:ts` 与漂移检查。
 
 ## Rust/WASM
 
@@ -59,8 +60,10 @@
 
 ```powershell
 npm ci
+npm run check:types
 npm run build:globe
 npm run build:world-package
+npm run build:ts
 ```
 
 随后检查对应 `site/` 产物是否生成、页面能否加载、浏览器控制台是否出现错误。不要把 `node_modules/`、临时目录、调试日志或本地 APK 提交到仓库。

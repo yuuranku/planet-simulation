@@ -127,7 +127,7 @@
         const D = G.DataNaturals;
         const { W, H, Rkm, wrapX, wrapD, qScale, out, canPlace } = geography(P, cfg);
         const N = W * H, elev = P.elev, lake = Hy.lake, q = Hy.q;
-        const halfIdx = (x: any, y: any) => (y >> 1) * (W >> 1) + (x >> 1);
+        const halfIdx = (x: number, y: number) => (y >> 1) * (W >> 1) + (x >> 1);
         function addNat(proto: any, x: any, y: any, metrics: any, heading?: any): any {
             const site = { proto: proto.id, x: wrapX(x), y, metrics, heading };
             out.push(site);
@@ -153,7 +153,7 @@
             if (P.bMarks && P.bMarks.length >= 6) {
                 for (let k = 0; k < P.bMarks.length; k += 6) {
                     const bx = P.bMarks[k], by = P.bMarks[k + 1], tp = P.bMarks[k + 4];
-                    if (tp !== 1 && tp !== 2) continue; // 汇聚/俯冲带
+                    if (tp !== 0) continue; // 汇聚/俯冲带
                     const ix = Math.floor(wrapX(bx)), iy = Math.max(0, Math.min(H - 1, Math.floor(by)));
                     const z = elev[iy * W + ix];
                     if (z > 1400 && !lake[iy * W + ix]) cands.push({ x: bx, y: by, elev: z });

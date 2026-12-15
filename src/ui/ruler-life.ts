@@ -2,19 +2,19 @@
  * 只读历史，不改写任何事件；同一位君主每次生成的生平都相同（以国与序号为种子）。 */
 (function (G: any) {
     'use strict';
-    const ACC: any = {
+    const ACC: Record<string, string> = {
         found: '开国称尊', unite: '统一诸部', secede: '割据自立', usurp: '代前朝而立', coup: '政变夺位', revolution: '革命建政', rebel: '起义称王', rebel2: '众推为首领',
         restore: '复国即位', independence: '领导独立', holy: '教团推举', elect: '当选执政', theo: '教团选立', kurultai: '诸部大会推举', inherit: '旁支入继', adopt: '外戚入继',
         succession: '继位', transfer: '受禅继位', son: '子承父位', son2: '庶子继位', brother: '兄终弟及', nephew: '侄承叔位', grandson: '孙承祖位', cousin: '宗亲入继', regency: '幼主即位', abdicated: '受禅继位'
     };
-    const FATE: any = { ill: '病逝', old: '寿终', young: '早夭', battle: '战殁', murdered: '遇弑', accident: '意外身亡', abdicate: '退位', deposed: '被废', captive: '国破被俘', suicide: '殉国', killed: '为乱军所杀', term: '任满卸任', reigning: '在位' };
+    const FATE: Record<string, string> = { ill: '病逝', old: '寿终', young: '早夭', battle: '战殁', murdered: '遇弑', accident: '意外身亡', abdicate: '退位', deposed: '被废', captive: '国破被俘', suicide: '殉国', killed: '为乱军所杀', term: '任满卸任', reigning: '在位' };
     const CN = '〇一二三四五六七八九';
-    const cnNum = (n: any) => { n = Math.round(n); if (n < 10)
+    const cnNum = (n: number): string => { n = Math.round(n); if (n < 10)
         return CN[n]; if (n < 20)
         return '十' + (n % 10 ? CN[n % 10] : ''); if (n < 100)
         return CN[Math.floor(n / 10)] + '十' + (n % 10 ? CN[n % 10] : ''); return String(n); };
-    function rng(seed: any) { let a = seed | 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-    const pick = (r: any, a: any) => a[Math.floor(r() * a.length) % a.length];
+    function rng(seed: number): () => number { let a = seed | 0; return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    const pick = <T,>(r: () => number, a: readonly T[]): T => a[Math.floor(r() * a.length) % a.length];
     const HD = G.HistoryDate, mon = (y: any) => HD.time(y), D = (y: any) => HD.label(y); // 生平按月记，同一年里的先后一目了然
     // 生月：独立的随机流，不扰动原有的文字抽签；保证即位时的岁数正好是记载的即位年龄
     const calendarRate=(H: any,r: any)=>r[11]===undefined ? 1 : (H.calendar?.yearDays ?? 365.25)*(H.calendar?.dayHours ?? 24)/(365.25*24);
@@ -140,8 +140,13 @@
             }
         }
         const nameOf = (k: string, fb: string) => G.app && typeof G.app.nameOf === 'function' ? G.app.nameOf(k, fb) : fb;
+        const architectLabel = (arch: unknown): string => {
+            const raw = typeof arch === 'string' ? arch.trim() : arch && typeof arch === 'object' && typeof (arch as { name?: unknown }).name === 'string' ? ((arch as { name: string }).name).trim() : '';
+            if (!raw) return '';
+            return /^(?:大匠|工正|将作|司空|匠师)/.test(raw) ? `，命${raw}主持营造` : `，命大匠${raw}主持营造`;
+        };
         for (const w of builtWonders.slice(0, 2)) {
-            ev(w.start, 'reign', `${ageAt(w.start)} 岁，诏建奇观「${nameOf('wonder:' + w.id, w.name)}」（${w.form || '奇观'}）${w.builder.architect ? `，命大匠${w.builder.architect}主持营造` : ''}。`);
+            ev(w.start, 'reign', `${ageAt(w.start)} 岁，诏建奇观「${nameOf('wonder:' + w.id, w.name)}」（${w.form || '奇观'}）${architectLabel(w.builder.architect)}。`);
         }
         for (const { wk, start: wkStart } of builtWorks.slice(0, 2)) {
             ev(wkStart, 'reign', `${ageAt(wkStart)} 岁，发民兴修重大工程「${nameOf('work:' + wk.id, wk.name)}」${wk.lenKm ? `（全长约 ${wk.lenKm} 公里）` : ''}。`);

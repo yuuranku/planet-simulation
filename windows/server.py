@@ -3,6 +3,7 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import build_opener, ProxyHandler
 import errno
+import http.client
 import os
 import sys
 import webbrowser
@@ -69,7 +70,7 @@ class Handler(SimpleHTTPRequestHandler):
         if self.command in ('GET', 'HEAD'):
             path, _, query = self.path.partition('?')
             status_code = getattr(self, '_status_code', 200)
-            if status_code == 200 and ('v=' in query or 'build=' in query) and not path.endswith(('.html', '/')):
+            if status_code in (200, 304) and ('v=' in query or 'build=' in query) and not path.lower().endswith(('.html', '/')):
                 self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
             else:
                 self.send_header('Cache-Control', 'no-cache')
@@ -103,7 +104,7 @@ def start_local():
                 with local.open(f'http://127.0.0.1:{port}/index.html', timeout=0.35) as response:
                     if response.read(len(entry) + 1) == entry:
                         return port, None
-        except OSError:
+        except (OSError, http.client.HTTPException):
             pass
     raise OSError('预留的本机端口都在使用中')
 

@@ -1385,7 +1385,9 @@
     c.save();c.lineCap="round";
     for(const p of a.feed){stroke(p,"#ab9675",4.8);stroke(p,"#659ba4",2.5);}
     for(const {line:p,arc,pier} of a.spans){
-      const dx=p[2]-p[0],dy=p[3]-p[1],len=Math.hypot(dx,dy),nx=-dy/len,ny=dx/len;
+      const dx=p[2]-p[0],dy=p[3]-p[1],len=Math.hypot(dx,dy);
+      if(!(len>1e-6))continue;
+      const nx=-dy/len,ny=dx/len;
       if(arc){const s=ny<0?-1:1;
         stroke([p[0]+nx*s*5,p[1]+ny*s*5,p[2]+nx*s*5,p[3]+ny*s*5],"rgba(91,71,46,.29)",7);
         c.beginPath();c.moveTo(p[0]+nx*s*9,p[1]+ny*s*9);
@@ -1444,11 +1446,16 @@
     for(const points of st.tracks) {
       lines.moveTo(...points[0]);
       for(const p of points.slice(1))lines.lineTo(...p);
-      for(const side of [-.87,.87])for(let i=0;i<points.length;i++){
-        const a=points[Math.max(0,i-1)],b=points[Math.min(i+1,points.length-1)];
-        const dx=b[0]-a[0],dy=b[1]-a[1],u=side/Math.hypot(dx,dy);
-        const x=points[i][0]-u*dy,y=points[i][1]+u*dx;
-        if(i===0)rails.moveTo(x,y);else rails.lineTo(x,y);
+      for(const side of [-.87,.87]){
+        let started=false;
+        for(let i=0;i<points.length;i++){
+          const a=points[Math.max(0,i-1)],b=points[Math.min(i+1,points.length-1)];
+          const dx=b[0]-a[0],dy=b[1]-a[1],dlen=Math.hypot(dx,dy);
+          if(!(dlen>1e-6))continue;
+          const u=side/dlen;
+          const x=points[i][0]-u*dy,y=points[i][1]+u*dx;
+          if(!started){rails.moveTo(x,y);started=true;}else rails.lineTo(x,y);
+        }
       }
     }
     c.strokeStyle="#a2957d";c.lineWidth=4.6;c.stroke(lines);
@@ -4748,7 +4755,9 @@
       zoomAt(Math.exp(-e.deltaY * 16e-4), e.clientX - r.left, e.clientY - r.top);
     }, { passive: false });
     canvas.addEventListener("pointerdown", (e) => {
-      canvas.setPointerCapture(e.pointerId);
+      try {
+        canvas.setPointerCapture(e.pointerId);
+      } catch (_err) {}
       pts.set(e.pointerId, { x: e.clientX, y: e.clientY });
       last = null;
       canvas.classList.add("dragging");
@@ -4790,8 +4799,15 @@
       last = null;
       if (!pts.size) canvas.classList.remove("dragging");
     };
+    const clearPointers = () => {
+      pts.clear();
+      last = null;
+      canvas.classList.remove("dragging");
+    };
     canvas.addEventListener("pointerup", up);
     canvas.addEventListener("pointercancel", up);
+    canvas.addEventListener("lostpointercapture", up);
+    window.addEventListener("blur", clearPointers);
     canvas.addEventListener("dblclick", (e) => {
       const r = canvas.getBoundingClientRect(), hit = renderer.labelAt(e.clientX - r.left, e.clientY - r.top);
       if (hit) {
@@ -4827,8 +4843,7 @@
     }
     if (!worker) {
       worker = createWorker();
-      worker.onmessage = (e) => onWorker(e.data);
-      worker.onerror = (e) => {
+      const onWorkerFailure = (msg) => {
         busy = false;
         syncOnlyJob = -1;
         requested.clear();
@@ -4838,12 +4853,15 @@
           try { worker.terminate(); } catch (_err) {}
           worker = null;
         }
-        status(viewKind() + "生成失败：" + (e.message || "线程错误"));
+        status(viewKind() + "生成失败：" + (msg || "线程错误"));
       };
+      worker.onmessage = (e) => onWorker(e.data);
+      worker.onerror = (e) => onWorkerFailure(e.message || "线程错误");
+      worker.onmessageerror = () => onWorkerFailure("消息解码失败");
     }
     return worker;
   }
-  var BUILD = "1705-town5";
+  var BUILD = "1705-town6";
   let syncOnlyJob = -1;
   function onWorker(m) {
     if (m.job !== job) return;
@@ -4922,6 +4940,7 @@
       schedule();
     } else if (m.type === "details") {
       let ms = 0;
+      for (const fid of m.failedIds || []) requested.delete(fid);
       for (const d of m.details) {
         requested.delete(d.id);
         renderer.addDetail(d);

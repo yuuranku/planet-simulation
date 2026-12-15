@@ -177,7 +177,7 @@ interface WizardScope {
         }
         return '';
     }
-    const optionOrder: any = {
+    const optionOrder: Record<string, string[]> = {
       radius: ['5200', '6371', '6400', '8000'],
       day: ['20', '24', '26', '32'],
       land: ['0.25', '0.29', '0.35', '0.45'],
@@ -254,6 +254,13 @@ interface WizardScope {
                   delete st.custom[o.dataset.q];
                 if (o.dataset.q === 'climate')
                   st.climateCustom = false;
+                if (o.dataset.q === 'era' && st.popMode === 'range') {
+                    const r = G.Config.ERA_RANGE[({ A: 0, B: 1, C: 2 } as Record<string, number>)[st.a.era] ?? 1];
+                    const lo = Number.isFinite(+st.popLo) && st.popLo !== null && st.popLo !== '' ? Math.max(r[0], Math.min(r[1], +st.popLo)) : r[0];
+                    const hi = Number.isFinite(+st.popHi) && st.popHi !== null && st.popHi !== '' ? Math.max(lo, Math.min(r[1], +st.popHi)) : r[1];
+                    st.popLo = lo;
+                    st.popHi = hi;
+                }
                 redraw();
                 return;
             }
@@ -261,6 +268,11 @@ interface WizardScope {
             if (sg) {
                 const k = sg.parentElement.dataset.x;
                 st[k] = k === 'res' ? +sg.dataset.v : sg.dataset.v;
+                if (k === 'popMode' && st.popMode === 'range') {
+                    const r = G.Config.ERA_RANGE[({ A: 0, B: 1, C: 2 } as Record<string, number>)[st.a.era] ?? 1];
+                    if (st.popLo == null || st.popLo === '' || !Number.isFinite(+st.popLo)) st.popLo = r[0];
+                    if (st.popHi == null || st.popHi === '' || !Number.isFinite(+st.popHi)) st.popHi = r[1];
+                }
                 redraw();
                 return;
             }
@@ -312,7 +324,18 @@ interface WizardScope {
                 redraw();
             }
             else if (t.dataset.f) {
-                st[t.dataset.f] = t.dataset.f === 'seed' ? (parseInt(t.value, 10) || 0) : t.value;
+                if (t.dataset.f === 'seed') {
+                    st.seed = parseInt(t.value, 10) || 0;
+                } else if (t.dataset.f === 'popLo' || t.dataset.f === 'popHi') {
+                    const r = G.Config.ERA_RANGE[({ A: 0, B: 1, C: 2 } as Record<string, number>)[st.a.era] ?? 1];
+                    const parsed = Number(t.value);
+                    const fallback = t.dataset.f === 'popLo' ? r[0] : r[1];
+                    const clamped = Number.isFinite(parsed) ? Math.max(r[0], Math.min(r[1], parsed)) : fallback;
+                    st[t.dataset.f] = clamped;
+                    t.value = String(clamped);
+                } else {
+                    st[t.dataset.f] = t.value;
+                }
                 if (t.type === 'range')
                     redraw();
             }

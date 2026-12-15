@@ -1,9 +1,10 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-field.js?build=1705-fix6', '../core/creation.js?build=1705-fix6');
-const wasmUrl = new URL('terrain-analysis.wasm?build=1705-fix6', self.location.href);
-let nativeReady: any;
-self.onmessage = async ({ data }: any) => {
+importScripts('../core/coast-field.js?build=1705-fix7', '../core/creation.js?build=1705-fix7');
+const wasmUrl = new URL('terrain-analysis.wasm?build=1705-fix7', self.location.href);
+let nativeReady: Promise<void> | undefined;
+self.onmessage = async (event: MessageEvent) => {
+    const { data } = event;
     try {
         const mask = (self as any).Creation.flipMask(data.doc, data.base);
         if (mask) {

@@ -96,18 +96,33 @@ interface Window {
   function pump(): void {
     timer = 0;
     if (!state || !queue.length) return;
-    const t0 = performance.now(), batch: any[] = [];
+    const t0 = performance.now(), batch: Record<string, unknown>[] = [], failedIds: number[] = [];
     while (queue.length && performance.now() - t0 < 14) {
       const id = queue.shift();
-      if (state.skeleton.blocks[id]) batch.push(cloneDetail(getDetail(id)));
+      if (!state.skeleton.blocks[id]) {
+        if (id != null) failedIds.push(id);
+        continue;
+      }
+      try {
+        batch.push(cloneDetail(getDetail(id)));
+      } catch (err) {
+        failedIds.push(id);
+        console.warn("城图街区细节生成失败", id, err);
+      }
     }
-    const tr: any[] = [];
+    const tr: Transferable[] = [];
     for (const d of batch) tr.push(...detailTransfers(d));
-    post({ type: "details", job, details: batch, pending: queue.length }, tr);
+    if (batch.length || failedIds.length) {
+      post({ type: "details", job, details: batch, failedIds, pending: queue.length }, tr);
+    }
     if (queue.length) timer = setTimeout(pump, 0);
   }
-  self.onmessage = async (ev: any) => {
-    const m = ev.data;
+  let msgChain: Promise<void> = Promise.resolve();
+  self.onmessage = (ev: MessageEvent) => {
+    msgChain = msgChain.then(() => handleMessage(ev.data), () => handleMessage(ev.data));
+    return msgChain;
+  };
+  async function handleMessage(m: any) {
     try {
       await ensureTownPathKernel();
       if (m.type === "skeleton") {

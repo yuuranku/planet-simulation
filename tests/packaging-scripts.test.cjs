@@ -16,8 +16,8 @@ function makeMinimalSite(dir, version) {
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, content, "utf8");
     };
-    const stamp = "1705-fix6";
-    const townStamp = "1705-town5";
+    const stamp = "1705-fix7";
+    const townStamp = "1705-town6";
     write("index.html", `<title>星球推演 ${version}</title>`);
     write("engine/index.html", [
         `<title>星球推演 ${version}</title>`,
@@ -30,11 +30,12 @@ function makeMinimalSite(dir, version) {
         `<script src="app/assets/png-decoder-libs.js?build=${stamp}"></script>`,
         `<script src="app/png-decoder.js?build=${stamp}"></script>`,
         `<script src="core/noise.js?build=${stamp}"></script>`,
+        `<script src="town/institution-art.js?build=${townStamp}"></script>`,
         `<script src="town/town-view.js?build=${townStamp}"></script>`,
     ].join("\n"));
-    write("engine/globe/globe.html", `<script type="module" src="globe-bundle.js?build=1705-globe4"></script>`);
+    write("engine/globe/globe.html", `<script type="module" src="globe-bundle.js?build=1705-globe5"></script>`);
     write("engine/globe/globe-bundle.js", "export {};");
-    write("engine/town/lab.html", `<script src="town-lab.js?build=${townStamp}"></script>`);
+    write("engine/town/lab.html", `<script src="institution-placement.js?build=${townStamp}"></script><script src="institution-grounds.js?build=${townStamp}"></script><script src="institution-art.js?build=${townStamp}"></script><script src="bridge-water.js?build=${townStamp}"></script><script src="town-lab.js?build=${townStamp}"></script>`);
     write("engine/town/town-lab.js", "// ok");
     write("engine/citygen/index.html", `<script src="assets/city-map.js?build=${stamp}"></script><script src="app.js?v=${stamp}"></script>`);
     write("engine/citygen/app.js", "// ok");
@@ -61,7 +62,11 @@ function makeMinimalSite(dir, version) {
     write("engine/core/history/polity.js", "// ok");
     write("engine/core/worker.js", `const RESOURCE_BUILD = "${stamp}"; importScripts(...['noise.js'].map(s => s)); importScripts('deep-atlas.js?build='+RESOURCE_BUILD);`);
     write("engine/town/town-view.js", `var BUILD = "${townStamp}";`);
-    write("engine/town/town-worker.js", `importScripts("site.js?build=${townStamp}", "skeleton.js?build=${townStamp}", "landform.js?build=${townStamp}", "graph.js?build=${townStamp}", "worker-entry.js?build=${townStamp}");`);
+    write("engine/town/town-worker.js", `importScripts("institution-placement.js?build=${townStamp}", "institution-grounds.js?build=${townStamp}", "bridge-water.js?build=${townStamp}");\nimportScripts("site.js?build=${townStamp}", "skeleton.js?build=${townStamp}", "landform.js?build=${townStamp}", "graph.js?build=${townStamp}", "worker-entry.js?build=${townStamp}");`);
+    write("engine/town/institution-placement.js", "// ok");
+    write("engine/town/institution-grounds.js", "// ok");
+    write("engine/town/institution-art.js", "// ok");
+    write("engine/town/bridge-water.js", "// ok");
     write("engine/town/site.js", `new URL('../app/terrain-analysis.wasm?build=${stamp}', self.location.href);`);
     write("engine/town/skeleton.js", "// ok");
     write("engine/town/landform.js", "// ok");
@@ -130,10 +135,26 @@ test("write-manifest + verify-package: 正常通过、篡改哈希/非法 os/漏
         m.os = "macos";
         fs.writeFileSync(manifestPath, JSON.stringify(m, null, 2), "utf8");
         const idxPath = path.join(siteDir, "engine/index.html");
-        fs.writeFileSync(idxPath, fs.readFileSync(idxPath, "utf8").replace('core/noise.js?build=1705-fix6', 'core/noise.js?build=1703r1'), "utf8");
+        const origIdx = fs.readFileSync(idxPath, "utf8");
+        fs.writeFileSync(idxPath, origIdx.replace('core/noise.js?build=1705-fix7', 'core/noise.js?build=1703r1'), "utf8");
         const stampBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
         assert.notEqual(stampBad.status, 0, "共用文件戳与 RESOURCE_BUILD 不一致必须被拦截");
         assert.match(stampBad.stdout, /core\/noise\.js/);
+
+        // 5) 已转 TS 的 4 个城图模块漏抬戳必须被拦截（Bug #2 / #3）
+        fs.writeFileSync(idxPath, origIdx.replace('town/institution-art.js?build=1705-town6', 'town/institution-art.js?build=1703r1'), "utf8");
+        const artBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
+        assert.notEqual(artBad.status, 0, "institution-art.js 漏抬戳必须被拦截");
+        assert.match(artBad.stdout, /institution-art\.js/);
+        fs.writeFileSync(idxPath, origIdx, "utf8");
+
+        const twPath = path.join(siteDir, "engine/town/town-worker.js");
+        const origTw = fs.readFileSync(twPath, "utf8");
+        fs.writeFileSync(twPath, origTw.replace('institution-placement.js?build=1705-town6', 'institution-placement.js?build=1703r1'), "utf8");
+        const placeBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
+        assert.notEqual(placeBad.status, 0, "institution-placement.js 漏抬戳必须被拦截");
+        assert.match(placeBad.stdout, /institution-placement\.js/);
+        fs.writeFileSync(twPath, origTw, "utf8");
     } finally {
         fs.rmSync(tmp, { recursive: true, force: true });
     }

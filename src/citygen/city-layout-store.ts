@@ -12,7 +12,7 @@ interface Window {
     const planArrays = ['blocks', 'districts', 'streets', 'buildings', 'walls', 'innerWalls', 'towers', 'plazas', 'landmarks',
         'countryside', 'farmland', 'gates', 'barbicans', 'moats', 'countryLanes', 'hamlets', 'annotations', 'cores',
         'wallSpans', 'innerWallSpans', 'enclosures', 'innerEnclosures', 'gateStreets'];
-    const nonempty = (value: any): boolean => typeof value === 'string' && value.length > 0;
+    const nonempty = (value: unknown): value is string => typeof value === 'string' && value.length > 0;
     const aborted = () => new DOMException('城市操作已取消', 'AbortError');
     function checkGeometry(value: any): void {
         if (typeof value === 'number' && !Number.isFinite(value))
@@ -73,20 +73,31 @@ interface Window {
     function create({ worldId, gridDigest }: any): any {
         if (!nonempty(worldId) || !nonempty(gridDigest))
             throw new TypeError('城市保存需要稳定的世界身份');
-        let opening: any = null;
+        let opening: Promise<IDBDatabase> | null = null;
         function database() {
-            if (!opening)
-                opening = new Promise((resolve, reject) => {
+            if (!opening) {
+                const p = new Promise<IDBDatabase>((resolve, reject) => {
+                    let rejectedByBlock = false;
                     const request = indexedDB.open('world-atlas-city-layouts-v3', 1);
                     request.onupgradeneeded = () => request.result.createObjectStore('layouts');
                     request.onerror = () => reject(request.error);
-                    request.onblocked = () => reject(new Error('城市保存数据库被其他页面占用，请关闭旧页面后重试'));
+                    request.onblocked = () => {
+                        rejectedByBlock = true;
+                        reject(new Error('城市保存数据库被其他页面占用，请关闭旧页面后重试'));
+                    };
                     request.onsuccess = () => {
                         const db = request.result;
-                        db.onversionchange = () => { db.close(); opening = null; };
+                        if (rejectedByBlock) {
+                            db.close();
+                            return;
+                        }
+                        db.onversionchange = () => { db.close(); if (opening === p) opening = null; };
+                        db.onclose = () => { if (opening === p) opening = null; };
                         resolve(db);
                     };
-                }).catch(error => { opening = null; throw error; });
+                }).catch(error => { if (opening === p) opening = null; throw error; });
+                opening = p;
+            }
             return opening;
         }
         const key = (cityId: string): string => JSON.stringify([worldId, cityId]);
@@ -98,9 +109,13 @@ interface Window {
                 request.onsuccess = () => { value = request.result; };
                 transaction.oncomplete = () => {
                     try {
-                        resolve(value === undefined ? null : validate(value, { worldId, cityId, gridDigest }));
+                        if (value === undefined) return resolve(null);
+                        if (value && typeof value === 'object' && value.worldId === worldId && value.cityId === cityId && typeof value.gridDigest === 'string' && value.gridDigest !== gridDigest) {
+                            return resolve(null);
+                        }
+                        resolve(validate(value, { worldId, cityId, gridDigest }));
                     }
-                    catch (error: any) {
+                    catch (error: unknown) {
                         reject(error);
                     }
                 };
@@ -115,7 +130,7 @@ interface Window {
                 throw aborted();
             return new Promise((resolve, reject) => {
                 const transaction = db.transaction('layouts', 'readwrite'), store = transaction.objectStore('layouts');
-                let failure: any = null, saved: any = null;
+                let failure: unknown = null, saved: any = null;
                 const stop = () => { failure = aborted(); try {
                     transaction.abort();
                 }
@@ -127,14 +142,16 @@ interface Window {
                         if (signal?.aborted || !isCurrent())
                             throw aborted();
                         const previous = request.result;
-                        if (previous !== undefined)
+                        const staleGrid = Boolean(previous && typeof previous === 'object' && previous.worldId === worldId && previous.cityId === record.cityId && typeof previous.gridDigest === 'string' && previous.gridDigest !== gridDigest);
+                        if (previous !== undefined && !staleGrid)
                             validate(previous, { worldId, cityId: record.cityId, gridDigest });
-                        if ((previous?.revision ?? null) !== expectedRevision)
+                        const effectivePrevRev = staleGrid ? null : (previous?.revision ?? null);
+                        if (effectivePrevRev !== expectedRevision)
                             throw new Error('城市布局已被另一操作更新，请重新打开后再保存');
-                        saved = { ...record, revision: (previous?.revision ?? 0) + 1 };
+                        saved = { ...record, revision: (effectivePrevRev ?? 0) + 1 };
                         store.put(saved, key(record.cityId));
                     }
-                    catch (error: any) {
+                    catch (error: unknown) {
                         failure = error;
                         transaction.abort();
                     }

@@ -1,18 +1,21 @@
 /* 1.4.3 专用世界记录；完整库快照保存在 IndexedDB，不占用 localStorage 配额。 */
 (function (G: any) {
     'use strict';
-    let earth: any = null, initialSeed = 0;
-    let db: any = null, cache: any = [], committed: any = [], revision = 0, pendingWrites = 0, initPromise: any = null, writes = Promise.resolve();
-    const syncChannel: any = typeof G.BroadcastChannel === 'function' ? (() => {
+    type WorldRec = Record<string, unknown> & { key?: string; engineVersion?: string; rulesVersion?: string; builtin?: boolean; state?: unknown };
+    let earth: WorldRec | null = null, initialSeed = 0;
+    let db: IDBDatabase | null = null, initialized = false, cache: WorldRec[] = [], committed: WorldRec[] = [], revision = 0, pendingWorldsWrites = 0, pendingEarthWrites = 0, initPromise: Promise<void> | null = null, writes: Promise<unknown> = Promise.resolve();
+    const syncChannel: BroadcastChannel | null = typeof G.BroadcastChannel === 'function' ? (() => {
         try {
             const ch = new G.BroadcastChannel('planet-forge-world-store');
-            ch.onmessage = (ev: any) => {
+            ch.onmessage = (ev: MessageEvent) => {
                 const msg = ev?.data;
-                if (!msg || pendingWrites > 0) return;
+                if (!msg) return;
                 if (msg.type === 'worlds' && Array.isArray(msg.worlds)) {
+                    if (pendingWorldsWrites > 0) return;
                     cache = copy(userRecords(msg.worlds));
                     committed = copy(cache);
                 } else if (msg.type === 'earth' && msg.earth && typeof msg.earth === 'object') {
+                    if (pendingEarthWrites > 0) return;
                     earth = copy(msg.earth);
                 }
             };
@@ -21,20 +24,20 @@
             return null;
         }
     })() : null;
-    const broadcast = (payload: any) => {
+    const broadcast = (payload: unknown) => {
         if (!syncChannel) return;
         try { syncChannel.postMessage(payload); } catch (_e) {}
     };
-    const copy = (value: any) => JSON.parse(JSON.stringify(value));
-    const userRecords = (list: any) => list.filter((w: any) => !G.BuiltinEarth.matches(w.key));
-    const recId = (w: any) => `${w?.key ?? ''}\0${w?.engineVersion ?? ''}\0${w?.rulesVersion ?? ''}`;
-    function computeDelta(base: any[], next: any[]) {
+    const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
+    const userRecords = (list: WorldRec[]): WorldRec[] => list.filter((w: WorldRec) => !G.BuiltinEarth.matches(w.key));
+    const recId = (w: WorldRec | null | undefined) => `${w?.key ?? ''}\0${w?.engineVersion ?? ''}\0${w?.rulesVersion ?? ''}`;
+    function computeDelta(base: WorldRec[], next: WorldRec[]) {
         const baseMap = new Map<string, string>();
         for (const w of base)
             baseMap.set(recId(w), JSON.stringify(w));
         const nextIds = new Set<string>();
-        const added: any[] = [];
-        const updated = new Map<string, any>();
+        const added: WorldRec[] = [];
+        const updated = new Map<string, WorldRec>();
         for (let i = 0; i < next.length; i++) {
             const w = next[i], id = recId(w);
             nextIds.add(id);
@@ -61,31 +64,44 @@
         }
         return { added, updated, promoted, removed, nextList: next };
     }
-    function applyDelta(latest: any[], delta: ReturnType<typeof computeDelta>, committedIds: Set<string>) {
-        const out: any[] = [];
+    function applyDelta(latest: WorldRec[], delta: ReturnType<typeof computeDelta>, committedMap: Map<string, string>) {
+        const out: WorldRec[] = [];
         const seen = new Set<string>();
         const latestIdSet = new Set<string>(latest.map(recId));
+        const nextMap = new Map<string, WorldRec>();
+        for (const w of delta.nextList) nextMap.set(recId(w), w);
         for (const w of delta.added) {
             const id = recId(w);
             if (seen.has(id)) continue;
             seen.add(id);
             out.push(copy(w));
         }
-        // Upsert 守卫：本次明确修改过（delta.updated）或前序乐观写入尚未落盘（!committedIds.has(id)）的记录，
+        // Upsert 守卫：本次明确修改过（delta.updated）或前序乐观写入尚未落盘（!committedMap.has(id)）的记录，
         // 若因另一窗口删旧或前序保存瞬时失败而不在 latest 中，必须补入而不静默丢弃。
         for (const w of delta.nextList) {
             const id = recId(w);
             if (seen.has(id) || latestIdSet.has(id)) continue;
-            if (delta.updated.has(id) || !committedIds.has(id)) {
+            if (delta.updated.has(id) || !committedMap.has(id)) {
                 seen.add(id);
                 out.push(copy(w));
             }
         }
-        const latestMap = new Map<string, any>();
+        const latestMap = new Map<string, WorldRec>();
         for (const w of latest) {
             const id = recId(w);
             if (delta.removed.has(id) || seen.has(id)) continue;
-            latestMap.set(id, delta.updated.has(id) ? copy(delta.updated.get(id)) : copy(w));
+            if (delta.updated.has(id)) {
+                latestMap.set(id, copy(delta.updated.get(id)!));
+            } else {
+                // 若前序乐观修改失败未落盘（本地 next 与 committed 不一致），且远端 latest 仍等于旧 committed（未被其他窗口改动），保留本地更新。
+                const localW = nextMap.get(id);
+                const committedStr = committedMap.get(id);
+                if (localW !== undefined && committedStr !== undefined && JSON.stringify(localW) !== committedStr && JSON.stringify(w) === committedStr) {
+                    latestMap.set(id, copy(localW));
+                } else {
+                    latestMap.set(id, copy(w));
+                }
+            }
         }
         for (const id of delta.promoted) {
             const w = latestMap.get(id);
@@ -97,7 +113,7 @@
             const id = recId(w);
             if (delta.removed.has(id) || seen.has(id)) continue;
             seen.add(id);
-            out.push(latestMap.get(id));
+            out.push(latestMap.get(id)!);
         }
         return out;
     }
@@ -110,11 +126,20 @@
                 return;
             }
             const request = G.indexedDB.open('planet-worlds-1.4.3', 1);
+            let rejectedByBlock = false;
             request.onupgradeneeded = () => request.result.createObjectStore('state');
             request.onerror = () => reject(request.error || new Error('无法打开世界存储'));
-            request.onblocked = () => reject(new Error('世界存储被其他页面占用'));
+            request.onblocked = () => {
+                rejectedByBlock = true;
+                reject(new Error('世界存储被其他页面占用'));
+            };
             request.onsuccess = () => {
                 const opened = request.result;
+                if (rejectedByBlock) {
+                    if (initPromise === p) initPromise = null;
+                    opened.close();
+                    return;
+                }
                 db = opened;
                 opened.onversionchange = () => { opened.close(); if (db === opened) db = null; if (initPromise === p) initPromise = null; };
                 opened.onclose = () => { if (db === opened) db = null; if (initPromise === p) initPromise = null; };
@@ -126,7 +151,7 @@
                     if (seed.result == null) store.add(initialSeed, 'earth-seed');
                 };
                 get.onsuccess = () => { cache = Array.isArray(get.result) ? userRecords(get.result) : []; committed = copy(cache); };
-                tx.oncomplete = () => resolve();
+                tx.oncomplete = () => { initialized = true; resolve(); };
                 tx.onerror = () => reject(tx.error || new Error('无法读取世界记录'));
                 tx.onabort = () => reject(tx.error || new Error('读取世界记录中断'));
             };
@@ -135,10 +160,19 @@
         initPromise = p;
         return initPromise;
     }
-    function list() { if (!db)
+    async function ensureDb() {
+        if (db) return db;
+        if (!initialized)
+            throw new Error('世界存储尚未初始化');
+        await init();
+        if (!db)
+            throw new Error('世界存储连接已关闭');
+        return db;
+    }
+    function list() { if (!db && !initialized)
         throw new Error('世界存储尚未初始化'); return copy([earth || { ...G.BuiltinEarth.record, state: G.BuiltinEarth.state(initialSeed) }, ...cache]); }
     function save(list: any) {
-        if (!db)
+        if (!db && !initialized)
             return Promise.reject(new Error('世界存储尚未初始化'));
         if (!Array.isArray(list))
             return Promise.reject(new Error('世界记录必须是数组'));
@@ -146,35 +180,34 @@
         const value = copy(userRecords(list)), current = ++revision;
         const delta = computeDelta(prevSnapshot, value);
         cache = value;
-        pendingWrites++;
-        const op = writes.catch(() => { }).then(() => new Promise<any[]>((resolve, reject) => {
-            if (!db) {
-                reject(new Error('世界存储连接已关闭'));
-                return;
-            }
-            const tx = db.transaction('state', 'readwrite');
-            const store = tx.objectStore('state');
-            const get = store.get('worlds');
-            let merged: any[] = value;
-            get.onerror = () => reject(get.error || new Error('无法读取最新世界记录'));
-            get.onsuccess = () => {
-                const latest = Array.isArray(get.result) ? userRecords(get.result) : [];
-                const committedIds = new Set<string>(committed.map(recId));
-                merged = applyDelta(latest, delta, committedIds);
-                const put = store.put(merged, 'worlds');
-                if (put) put.onerror = () => reject(put.error || tx.error || new Error('无法保存世界记录'));
-            };
-            tx.oncomplete = () => resolve(merged);
-            tx.onerror = () => reject(tx.error || new Error('无法保存世界记录'));
-            tx.onabort = () => reject(tx.error || new Error('保存世界记录中断'));
-        })).then((merged) => {
-            pendingWrites = Math.max(0, pendingWrites - 1);
+        pendingWorldsWrites++;
+        const op = writes.catch(() => { }).then(async () => {
+            const activeDb = await ensureDb();
+            return await new Promise<WorldRec[]>((resolve, reject) => {
+                const tx = activeDb.transaction('state', 'readwrite');
+                const store = tx.objectStore('state');
+                const get = store.get('worlds');
+                let merged: WorldRec[] = value;
+                get.onerror = () => reject(get.error || new Error('无法读取最新世界记录'));
+                get.onsuccess = () => {
+                    const latest = Array.isArray(get.result) ? userRecords(get.result) : [];
+                    const committedMap = new Map<string, string>(committed.map(w => [recId(w), JSON.stringify(w)]));
+                    merged = applyDelta(latest, delta, committedMap);
+                    const put = store.put(merged, 'worlds');
+                    if (put) put.onerror = () => reject(put.error || tx.error || new Error('无法保存世界记录'));
+                };
+                tx.oncomplete = () => resolve(merged);
+                tx.onerror = () => reject(tx.error || new Error('无法保存世界记录'));
+                tx.onabort = () => reject(tx.error || new Error('保存世界记录中断'));
+            });
+        }).then((merged) => {
+            pendingWorldsWrites = Math.max(0, pendingWorldsWrites - 1);
             committed = copy(merged);
             if (current === revision)
                 cache = copy(merged);
             broadcast({ type: 'worlds', worlds: merged });
         }, error => {
-            pendingWrites = Math.max(0, pendingWrites - 1);
+            pendingWorldsWrites = Math.max(0, pendingWorldsWrites - 1);
             if (current === revision)
                 cache = copy(committed);
             throw error;
@@ -182,38 +215,36 @@
         writes = op;
         return op;
     }
-    function saveEarth(rec: any, archive: any) {
-        if (!db)
+    function saveEarth(rec: any, archive?: any) {
+        if (!db && !initialized)
             return Promise.reject(new Error('世界存储尚未初始化'));
         const value = copy({ ...rec, builtin: true, key: G.BuiltinEarth.record.key });
-        pendingWrites++;
-        const op = writes.catch(() => { }).then(() => new Promise<boolean>((resolve, reject) => {
-            if (!db) {
-                reject(new Error('世界存储连接已关闭'));
-                return;
-            }
-            const tx = db.transaction('state', 'readwrite');
-            tx.objectStore('state').put(value, 'earth-world');
-            if (archive) tx.objectStore('state').put(archive, 'earth-reference');
-            tx.oncomplete = () => resolve(true);
-            tx.onerror = tx.onabort = () => reject(tx.error || new Error('无法保存个人地球'));
-        })).then((ok) => {
-            pendingWrites = Math.max(0, pendingWrites - 1);
+        pendingEarthWrites++;
+        const op = writes.catch(() => { }).then(async () => {
+            const activeDb = await ensureDb();
+            return await new Promise<boolean>((resolve, reject) => {
+                const tx = activeDb.transaction('state', 'readwrite');
+                tx.objectStore('state').put(value, 'earth-world');
+                if (archive) tx.objectStore('state').put(archive, 'earth-reference');
+                tx.oncomplete = () => resolve(true);
+                tx.onerror = tx.onabort = () => reject(tx.error || new Error('无法保存个人地球'));
+            });
+        }).then((ok) => {
+            pendingEarthWrites = Math.max(0, pendingEarthWrites - 1);
             earth = value;
             broadcast({ type: 'earth', earth: value });
             return ok;
         }, error => {
-            pendingWrites = Math.max(0, pendingWrites - 1);
+            pendingEarthWrites = Math.max(0, pendingEarthWrites - 1);
             throw error;
         });
         writes = op.then(() => { }, () => { });
         return op;
     }
-    function earthArchive(blob: any) {
-        if (!db)
-            return Promise.reject(new Error('世界存储尚未初始化'));
-        return new Promise((resolve, reject) => {
-            const tx = db.transaction('state', blob ? 'readwrite' : 'readonly');
+    async function earthArchive(blob?: any) {
+        const activeDb = await ensureDb();
+        return await new Promise((resolve, reject) => {
+            const tx = activeDb.transaction('state', blob ? 'readwrite' : 'readonly');
             const store = tx.objectStore('state');
             const request = blob ? store.put(blob, 'earth-reference') : store.get('earth-reference');
             tx.oncomplete = () => resolve(request.result);

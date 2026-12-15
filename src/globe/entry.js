@@ -107,12 +107,20 @@ async function start(data) {
   const mount = document.getElementById('globe');
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
   renderer.outputColorSpace = THREE.SRGBColorSpace; mount.appendChild(renderer.domElement);
+  let disposeGlobe = () => {
+    if (disposed) return;
+    disposed = true;
+    closeIncomingBitmaps();
+    renderer.dispose();
+    renderer.domElement.remove();
+  };
+  try {
   const scene = new THREE.Scene(), b0 = mount.getBoundingClientRect();
   const initAspect = b0.width > 0 && b0.height > 0 ? b0.width / b0.height : 16 / 9;
   const camera = new THREE.PerspectiveCamera(38, initAspect, 0.01, 100); camera.position.set(0, 0.25, 3.4);
   const controls = new OrbitControls(camera, renderer.domElement); controls.enablePan = false; controls.minDistance = 1.08; controls.maxDistance = 5.5; controls.enableDamping = false;
   const material = new THREE.MeshBasicMaterial(), planet = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), material); scene.add(planet);
-  naturalSurface = createNaturalSurface({ payload, draw });
+  naturalSurface = createNaturalSurface({ payload, draw, maxTextureSize: renderer.capabilities.maxTextureSize });
   const globePoint = (lon, lat) => { const a = lat * Math.PI / 180, o = lon * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * Math.cos(o), Math.sin(a), -Math.cos(a) * Math.sin(o)); };
   const gp = []; for (let la = -60; la <= 60; la += 30) for (let lo = -180; lo < 180; lo += 2) gp.push(globePoint(lo, la).multiplyScalar(1.001), globePoint(lo + 2, la).multiplyScalar(1.001));
   for (let lo = -180; lo < 180; lo += 30) for (let la = -90; la < 90; la += 2) gp.push(globePoint(lo, la).multiplyScalar(1.001), globePoint(lo, la + 2).multiplyScalar(1.001));
@@ -152,7 +160,7 @@ async function start(data) {
       updatePlaces();
     });
   }
-  function resize() { const { width, height } = mount.getBoundingClientRect(); if (width <= 0 || height <= 0) return; const prev = camera.aspect; camera.aspect = width / height; camera.updateProjectionMatrix(); celestial?.viewportChanged(prev); renderer.setPixelRatio(window.devicePixelRatio || 1); renderer.setSize(width, height, false); draw(); }
+  function resize() { const { width, height } = mount.getBoundingClientRect(); if (width <= 0 || height <= 0) return; const prev = camera.aspect; camera.aspect = width / height; camera.updateProjectionMatrix(); celestial?.viewportChanged(prev); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(width, height, false); draw(); }
   const namesStub = { get: () => undefined, applyLabels() {}, attachEditor() {}, destroy() {} };
   celestial = createCelestial({ scene, planet, camera, controls, mount, payload, names: namesStub, draw, surfaceUniforms: naturalSurface.uniforms, anisotropy: renderer.capabilities.getMaxAnisotropy() });
   if (celestial) {
@@ -202,7 +210,8 @@ async function start(data) {
     contextLost = false;
     status.textContent = '';
     for (const tex of themeTextures.values()) tex.needsUpdate = true;
-    if (naturalSurface?.colorTexture) naturalSurface.colorTexture.needsUpdate = true;
+    naturalSurface?.restoreTextures?.();
+    celestial?.restoreTextures?.();
     material.needsUpdate = true;
     if (hostVisible) celestial?.setHostVisible?.(true);
     resize();
@@ -210,7 +219,7 @@ async function start(data) {
   };
   renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
   renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
-  const disposeGlobe = () => {
+  disposeGlobe = () => {
     if (disposed) return;
     disposed = true;
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; queued = false; }
@@ -233,6 +242,7 @@ async function start(data) {
     graticule.material.dispose();
     controls.dispose();
     renderer.dispose();
+    renderer.domElement.remove();
   };
   window.removeEventListener('pagehide', earlyDispose);
   window.addEventListener('pagehide', disposeGlobe);
@@ -256,6 +266,12 @@ async function start(data) {
   if (data.magic) globeMagic = window.mountGlobeMagic({ world: data, places, planet, camera, controls, sky: celestial, draw, textures: themeTextures });
   window.WorldAtlasMapLoading?.ready();
   parent.postMessage({ type: 'globe-ready' }, TARGET_ORIGIN);
+  } catch (err) {
+    window.removeEventListener('pagehide', earlyDispose);
+    window.removeEventListener('pagehide', disposeGlobe);
+    disposeGlobe();
+    throw err;
+  }
 }
 let globeStarted = false;
 document.getElementById('atlas-link').addEventListener('click', e => { e.preventDefault(); parent.postMessage({ type: 'globe-close' }, TARGET_ORIGIN); });
@@ -266,6 +282,7 @@ window.addEventListener('message', e => {
     globeStarted = false;
     status.textContent = '此设备无法启用 WebGL 球体：' + err.message;
     window.WorldAtlasMapLoading.fail(status.textContent);
+    parent.postMessage({ type: 'globe-error', message: err?.message || String(err) }, TARGET_ORIGIN);
     console.error(err);
   });
 });

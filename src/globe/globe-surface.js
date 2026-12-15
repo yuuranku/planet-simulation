@@ -2,9 +2,10 @@ import * as THREE from 'three';
 
 // One world owns these three exports. They are materials derived from its
 // saved physical fields, never a second terrain generator or a stock planet.
-export function createNaturalSurface({payload,draw}){
+export function createNaturalSurface({payload,draw,maxTextureSize}){
   const source=payload.naturalSurface,controller=new AbortController(),textures=[],bitmaps=[];
   let pending=false,loaded=false,error=null,disposed=false,request=null,colorTexture=null;
+  const maxDim = Number.isInteger(maxTextureSize) && maxTextureSize >= 256 ? maxTextureSize : 4096;
   const water=new THREE.DataTexture(new Uint8Array(1),1,1,THREE.RedFormat);
   water.colorSpace=THREE.NoColorSpace;water.needsUpdate=true;textures.push(water);
   const uniforms={atlasWaterTexture:{value:water},atlasNaturalSurface:{value:0}};
@@ -43,12 +44,18 @@ export function createNaturalSurface({payload,draw}){
         if(disposed)throw new DOMException('Disposed','AbortError');
         colorTexture=new THREE.Texture(color);colorTexture.colorSpace=THREE.SRGBColorSpace;
         colorTexture.flipY=false;colorTexture.wrapS=THREE.RepeatWrapping;colorTexture.needsUpdate=true;textures.push(colorTexture);
-        const canvas=new OffscreenCanvas(mask.width,mask.height),context=canvas.getContext('2d',{willReadFrequently:true});
-        context.drawImage(mask,0,0);const rgba=context.getImageData(0,0,mask.width,mask.height).data,density=new Uint8Array(mask.width*mask.height);
+        let targetW=mask.width,targetH=mask.height;
+        if(targetW>maxDim||targetH>maxDim){
+          const ratio=Math.min(maxDim/targetW,maxDim/targetH);
+          targetW=Math.max(4,Math.floor(targetW*ratio));
+          targetH=Math.max(2,Math.floor(targetH*ratio));
+        }
+        const canvas=new OffscreenCanvas(targetW,targetH),context=canvas.getContext('2d',{willReadFrequently:true});
+        context.drawImage(mask,0,0,targetW,targetH);const rgba=context.getImageData(0,0,targetW,targetH).data,density=new Uint8Array(targetW*targetH);
         for(let index=0;index<density.length;index++)density[index]=rgba[index*4];
         // The first frame can already have uploaded the one-pixel placeholder.
         // Release its immutable GPU allocation before changing texture size.
-        water.dispose();water.image={data:density,width:mask.width,height:mask.height};water.wrapS=THREE.RepeatWrapping;
+        water.dispose();water.image={data:density,width:targetW,height:targetH};water.wrapS=THREE.RepeatWrapping;
         water.minFilter=THREE.LinearMipmapLinearFilter;water.magFilter=THREE.LinearFilter;water.generateMipmaps=true;water.needsUpdate=true;
         // Mask is now owned as R8; release its decoded RGBA copy.
         mask.close();bitmaps.splice(bitmaps.indexOf(mask),1);loaded=true;draw();return colorTexture;
@@ -57,6 +64,7 @@ export function createNaturalSurface({payload,draw}){
     return request;
   }
   return{uniforms,load,get colorTexture(){return colorTexture;},
+    restoreTextures(){for(const texture of textures)texture.needsUpdate=true;},
     setTheme(key){uniforms.atlasNaturalSurface.value=key==='terrain'?1:0;},
     diagnostics:()=>({loaded,pending,error,disposed,gridDigest:source?.gridDigest,
       width:source?.albedo.width,height:source?.albedo.height,

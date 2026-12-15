@@ -20,8 +20,8 @@
         { id: 'plain', label: '平原', size: 13, weight: 600, italic: false, color: '#5c7044', ls: 4, halo: 3, minLv: 0, maxLv: 3, fitCurve: true, curveFill: 0.78 },
         { id: 'city', label: '城邑', size: 11.5, weight: 600, italic: false, color: '#3a2a1e', ls: 0.5, halo: 3, minLv: 2, maxLv: 3, fitCurve: false, curveFill: 0.65 }
     ];
-    const PRESET_BY_ID: Record<string, any> = Object.fromEntries(PRESETS.map((p: any) => [p.id, p]));
-    const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
+    const PRESET_BY_ID: Record<string, (typeof PRESETS)[number]> = Object.fromEntries(PRESETS.map((p) => [p.id, p]));
+    const esc = (s: unknown): string => String(s ?? '').replace(/[&<>"]/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
     const clamp = (v: number, a: number, b: number): number => v < a ? a : v > b ? b : v;
     const uid = () => 'cl_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 6);
     const MAX_UNDO = 60;
@@ -40,8 +40,11 @@
         }
         const preset = PRESET_BY_ID[raw.preset] ? raw.preset : 'ocean';
         const base = PRESET_BY_ID[preset];
-        const minLv = clamp(Math.round(Number(raw.minLv ?? base.minLv)), 0, 3);
-        const maxLv = clamp(Math.round(Number(raw.maxLv ?? base.maxLv)), minLv, 3);
+        const rawMinLv = Number(raw.minLv);
+        const minLv = clamp(Number.isFinite(rawMinLv) ? Math.round(rawMinLv) : base.minLv, 0, 3);
+        const rawMaxLv = Number(raw.maxLv);
+        const maxLv = clamp(Number.isFinite(rawMaxLv) ? Math.round(rawMaxLv) : base.maxLv, minLv, 3);
+        const rawHalo = Number(raw.halo);
         return {
             id: typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(raw.id) ? raw.id : uid(),
             text,
@@ -53,7 +56,7 @@
             weight: [400, 500, 600, 700].includes(Number(raw.weight)) ? Number(raw.weight) : base.weight,
             italic: !!raw.italic,
             color: typeof raw.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(raw.color) ? raw.color : base.color,
-            halo: clamp(Number(raw.halo ?? base.halo), 0, 8),
+            halo: clamp(Number.isFinite(rawHalo) ? rawHalo : base.halo, 0, 8),
             ls: clamp(Number.isFinite(Number(raw.ls)) ? Number(raw.ls) : base.ls, 0, 20),
             fitCurve: raw.fitCurve !== undefined ? !!raw.fitCurve : base.fitCurve,
             curveFill: clamp(Number(raw.curveFill) || base.curveFill, 0.25, 0.96),

@@ -46,19 +46,19 @@
         TOOLS.label.at(-1)
     ];
     const toolsOf = (step: any) => step === 'country' || step === 'people' ? TOOLS.label.filter((t: any) => (t[0] !== 'origin' || step === 'people') && (!['annex', 'annexProvince'].includes(t[0]) || step === 'country')) : TOOLS[step] || [];
-    const needsSelection = (key: any) => ['paint', 'lasso', 'fill', 'erase', 'annex', 'annexProvince', 'origin', 'placeSeat'].includes(key);
+    const needsSelection = (key: string) => ['paint', 'lasso', 'fill', 'erase', 'annex', 'annexProvince', 'origin', 'placeSeat'].includes(key);
     const BRUSH_HELP: any = { land: '在海上画出陆地；大小调到 1 以下是细笔，直接画在地图原分辨率上，适合勾海岸、半岛和小岛', sea: '把陆地淹成海；大小调到 1 以下是细笔，可以刻出海峡、峡湾和细小水道', raise: '沿原有地势逐笔抬高', lower: '沿原有地势逐笔降低', smooth: '抹平局部高差', mountain: '沿笔迹塑造有峰峦和支脉的山地', hills: '绘制起伏柔和的丘陵', peak: '绘制独立山峰与周边坡地', valley: '沿笔迹切出山谷', plateau: '平顶陡边的高地', plain: '压平为低平原', basin: '四周高、中间低的内陆盆地', lake: '内陆积水成湖；连到外海就成了海湾' };
     const BRUSH_TOOLS = ['land', 'sea', 'raise', 'lower', 'smooth', 'mountain', 'hills', 'peak', 'valley', 'plateau', 'plain', 'basin', 'lake', 'eraseT', 'paint', 'erase'];
     // ---------- 存储：草稿（底稿二进制，gzip）在 IndexedDB，目录在 localStorage ----------
     const LIST_KEY = 'planet-creation-list-v1';
     const openDB = () => G.WorldStore.openDb('planet-creation-1', 1, 'drafts');
     const tx = (mode: any, fn: any) => openDB().then((db: any) => new Promise((res, rej) => { const t = db.transaction('drafts', mode), q = fn(t.objectStore('drafts')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('草稿读写失败')); }));
-    async function gzip(bytes: any) { if (typeof CompressionStream !== 'function')
+    async function gzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> { if (typeof CompressionStream !== 'function')
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
-    function gzipDraft(doc: any): any { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1705-fix6'); const done = (fn: any, value: any) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: any = {}; for (const k of Object.keys(doc))
+    function gzipDraft(doc: any): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1705-fix7'); const done = (fn: (v: any) => void, value: unknown) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: Record<string, unknown> = {}; for (const k of Object.keys(doc))
         if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
             snapshot[k] = doc[k]; snapshot._summaryLakes = S?.doc === doc ? analysisLakes(S) : doc.generatedLakes || doc.currentLakes; worker.postMessage(snapshot); }); }
-    async function gunzip(bytes: any) { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b)
+    async function gunzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b)
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
     const listDrafts = () => { try {
         const a = JSON.parse(localStorage.getItem(LIST_KEY) || '[]');

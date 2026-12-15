@@ -103,6 +103,7 @@
             }
             merged.cfg = cfg;
             finish(merged);
+            published = true;
             return;
         }
         let terrainBase: any = null;
@@ -255,7 +256,7 @@
             case 'sprecip': return [[K, ['Ps']]];
             case 'stemp': return [[K, ['T0']]];
             case 'smonsoon': return [[K, ['monsoon', 'U', 'V']]];
-            case 'scurrent': return [[K, ['coastalAnomaly', 'curU', 'curV']]];
+            case 'scurrent': return [[K, ['anomaly', 'coastalAnomaly', 'curU', 'curV']]];
             case 'pop': return [[Cv, ['popDensity', 'populationDensitySmoothed']], [Cv.stats, ['populationDensityMean', 'populationDensityUniform', 'populationDensityBreaks', 'populationDensityHigh']]];
             case 'species': return [[Cv, ['species', 'speciesF']]];
             case 'culture':
@@ -292,9 +293,9 @@
         const { P, K, Cl, Hy, Cv, cfg } = w;
         const sSeed = soloSeedFor(cfg.seed, topic, count);
         const rnd = GWor.Noise.mulberry32(sSeed);
-        const landMask = () => Uint8Array.from(P.elev, (z: any, i: number) => +(z > 0 && !Hy.lake[i]));
+        const landMask = () => Uint8Array.from(P.elev, (z: number, i: number) => +(z > 0 && !Hy.lake[i]));
         const report = (s: string, f: number) => progress && progress(s, f);
-        const phase = (title: string) => (stage: any, fraction: number) => report(title, typeof stage === 'number' ? stage : fraction);
+        const phase = (title: string) => (stage: string | number, fraction: number) => report(title, typeof stage === 'number' ? stage : fraction);
         if (topic === 'plates') {
             const tec = GWor.Planet.hypotheticalTectonics({ ...cfg, seed: sSeed }, P.elev, phase('板块 · 重摇本图'));
             P.plate = tec.plate;
@@ -347,6 +348,7 @@
                 K.V = K2.V;
             }
             else if (topic === 'scurrent') {
+                K.anomaly = K2.anomaly;
                 K.coastalAnomaly = K2.coastalAnomaly;
                 K.curU = K2.curU;
                 K.curV = K2.curV;
@@ -486,6 +488,23 @@
                 Cv.provinceF = plan.human.layers.province;
                 Cv.provinces = plan.provinces;
                 Cv.stats.provinces = plan.provinces.length;
+                Cv.cities = (Cv.cities || []).map((c: Record<string, unknown>) => {
+                    const cx = ((Math.floor(Number(c.x)) % P.W) + P.W) % P.W;
+                    const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c.y))));
+                    const city: Record<string, unknown> = { ...c, prov: Cv.provinceF[cy * P.W + cx] };
+                    delete city.seat;
+                    return city;
+                });
+                if (GWor.HistoryApply?.bindProvinceSeats)
+                    GWor.HistoryApply.bindProvinceSeats(Cv, P, plan.provinces, true);
+                if (GWor.Borders?.anchors) {
+                    const anchors = GWor.Borders.anchors(Cv.provinceF, P.W, plan.provinces.length);
+                    plan.provinces.forEach((p: Record<string, unknown>, i: number) => {
+                        const a = anchors[i];
+                        if (a) Object.assign(p, { lx: a.x, ly: a.y, lsize: a.size });
+                    });
+                }
+                Cv.recalculatedProvinces = new Set(plan.provinces.map((_: unknown, i: number) => i));
             }
             return;
         }

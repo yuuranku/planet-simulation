@@ -122,7 +122,7 @@ impl Precip {
         let warm = self.normal_warm_row[y];
         let spring = self.normal_spring_row[y];
         let j = self.coast_land[i];
-        if j < 0 {
+        if j < 0 || (j as usize) >= self.f_east_sea.len() {
             return 0.0;
         }
         let ju = j as usize;
@@ -205,6 +205,10 @@ impl Precip {
             *v = 0.0;
         }
         let (w, h) = (self.w, self.h);
+        if w == 0 || h == 0 {
+            return;
+        }
+        let cells = self.f_east_sea.len();
         for y in 0..h {
             let lat = self.lat[y] as f64;
             let al = lat.abs();
@@ -228,7 +232,7 @@ impl Precip {
                 let west_wind = smoothstep(h_e - 4.0, h_e + 10.0, belt_latitude);
                 let coastal_mix = if self.is_land[i] != 0 {
                     1.0
-                } else if shore < 0 {
+                } else if shore < 0 || (shore as usize) >= cells {
                     0.0
                 } else {
                     (1.0 - self.dist_land[i] as f64 / (3.0 * cell_km)).max(0.0)
@@ -239,7 +243,7 @@ impl Precip {
                 } else {
                     rain_mm
                 }) + self.background[i] as f64;
-                if shore >= 0 {
+                if shore >= 0 && (shore as usize) < cells {
                     let ju = shore as usize;
                     let marine_rain = mm;
                     let east = self.f_east_sea[ju] as f64;
@@ -291,7 +295,7 @@ impl Precip {
                             + 480.0 * b1 * summer * moist_inflow * east.max(south) * plateau_lift);
                 }
                 self.pr[i] = (mm * moisture) as f32;
-                if shore >= 0 {
+                if shore >= 0 && (shore as usize) < cells {
                     let ju = shore as usize;
                     let u0 = self.u[i] as f64;
                     let v0 = self.v[i] as f64;

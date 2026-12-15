@@ -20,23 +20,24 @@ interface Window {
     if (LAND.addEventListener)
         LAND.addEventListener('change', fit);
     // 元素的有效缩放（地图之外的界面层被 CSS zoom 缩小时，用它把屏幕坐标换回布局坐标）
-    window.uiZoom = function (el: any) { return (el && el.currentCSSZoom) || 1; };
+    window.uiZoom = function (el: (Element & { currentCSSZoom?: number }) | null) { return (el && el.currentCSSZoom) || 1; };
     // ---- 安卓返回键：关掉最上层的东西；都关了就回首页；已在首页返回 false（由原生层处理退出） ----
-    window.__androidBack = function (keepTimeline?: any) {
-        var $ = function (id: any): any { return document.getElementById(id); };
-        var vis = function (id: any) { var e = $(id); return !!e && !e.hidden; };
-        var tap = function (el: any) { if (el) {
+    window.__androidBack = function (keepTimeline?: boolean) {
+        var $ = function (id: string): HTMLElement | null { return document.getElementById(id); };
+        var vis = function (id: string) { var e = $(id); return !!e && !e.hidden; };
+        var tap = function (el: Element | null) { if (el instanceof HTMLElement) {
             el.click();
             return true;
         } return false; };
-        var dialog: any = document.querySelector('dialog[open]');
+        var dialog: HTMLDialogElement | null = document.querySelector('dialog[open]');
         if (dialog) {
             if (dialog.dispatchEvent(new Event('cancel', { cancelable: true }))) dialog.close();
             return true;
         }
-        var ed = document.querySelector('.name-editor');
+        var ed = document.querySelector('.name-editor') as (Element & { _cancelRename?: () => void }) | null;
         if (ed) {
-            ed.remove();
+            if (typeof ed._cancelRename === 'function') ed._cancelRename();
+            else ed.remove();
             return true;
         }
         if ((window as any).LibDesk?.isOpen?.()) {
@@ -44,11 +45,12 @@ interface Window {
             return true;
         }
         if (vis('stModal')) {
-            var stModal = $('stModal');
+            var stModal = $('stModal')!;
             return tap(stModal.querySelector('[data-r="0"], [data-close], .x')) || (stModal.click(), (stModal.hidden = true), true);
         }
         if (vis('libModal')) {
-            return tap($('libModal').querySelector('[data-lm-close]')) || (($('libModal').hidden = true), true);
+            var libModal = $('libModal')!;
+            return tap(libModal.querySelector('[data-lm-close]')) || ((libModal.hidden = true), true);
         }
         if (vis('wizard'))
             return tap($('wizClose'));
@@ -60,27 +62,28 @@ interface Window {
             return tap($('speciesBack'));
         if (vis('globeWrap')) {
             try {
-                var gd = $('globeFrame').contentDocument, sb = gd.getElementById('globe-sidebar');
-                if (sb && !sb.hidden)
+                var gf = $('globeFrame') as HTMLIFrameElement | null;
+                var gd = gf?.contentDocument, sb = gd?.getElementById('globe-sidebar');
+                if (gd && sb && !sb.hidden)
                     return tap(gd.querySelector('[data-globe-sidebar-close]'));
             }
-            catch (e: any) { /* */ }
+            catch (_e) { /* */ }
             return tap(document.querySelector('[data-tool=globe]'));
         }
         if (vis('cityGenBox'))
             return tap($('cityGenClose'));
         if (vis('townBox'))
-            return tap($('townBox').querySelector('[data-act=close]'));
+            return tap($('townBox')?.querySelector('[data-act=close]') || null);
         if (vis('menu')) {
-            $('menu').hidden = true;
+            $('menu')!.hidden = true;
             return true;
         }
         if (vis('results')) {
-            $('results').hidden = true;
+            $('results')!.hidden = true;
             return true;
         }
         if (vis('tip')) {
-            $('tip').hidden = true;
+            $('tip')!.hidden = true;
             return true;
         }
         var ev: any = (window as any).Evidence;
@@ -95,23 +98,23 @@ interface Window {
         var ps = ['layerPanel', 'infoPanel', 'savedPanel'];
         for (var i = 0; i < ps.length; i++)
             if (vis(ps[i]))
-                return tap($(ps[i]).querySelector('[data-close]'));
+                return tap($(ps[i])?.querySelector('[data-close]') || null);
         if (vis('tlRiver'))
             return tap($('tlRiverX'));
         if (vis('tlPower'))
-            return tap($('tlPowerBtn')) || (($('tlPower').hidden = true), true);
+            return tap($('tlPowerBtn')) || (($('tlPower')!.hidden = true), true);
         if (vis('militaryPanel'))
-            return tap($('militaryPanel').querySelector('[data-military-close]'));
+            return tap($('militaryPanel')?.querySelector('[data-military-close]') || null);
         if (vis('personPanel'))
-            return tap($('personPanel').querySelector('[data-person-close]'));
+            return tap($('personPanel')?.querySelector('[data-person-close]') || null);
         if (vis('tlFocus'))
-            return tap($('tlFocus').querySelector('[data-act=x]'));
+            return tap($('tlFocus')?.querySelector('[data-act=x]') || null);
         if (vis('tlCity'))
-            return tap($('tlCity').querySelector('[data-act=x]'));
+            return tap($('tlCity')?.querySelector('[data-act=x]') || null);
         if (vis('tlProv'))
-            return tap($('tlProv').querySelector('[data-act=x]'));
+            return tap($('tlProv')?.querySelector('[data-act=x]') || null);
         if (vis('tlDj'))
-            return tap($('tlDj').querySelector('[data-act=x]'));
+            return tap($('tlDj')?.querySelector('[data-act=x]') || null);
         if (vis('tlDrawer'))
             return tap($('tlDrawerX'));
         if (!keepTimeline && vis('timeline'))

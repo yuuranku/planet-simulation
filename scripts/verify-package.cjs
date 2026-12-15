@@ -255,16 +255,20 @@ if (manifestPath) {
     return m ? m[1] : null;
   };
   const handWrittenTown = new Set([
-    "institution-placement.js", "institution-grounds.js", "bridge-water.js",
     "civic-prefabs.js", "tree-ground.js", "fort-courts.js",
     "region-biomes.js", "region-naturals.js", "region-landscape.js", "region-texture.js",
   ]);
   const townWorkerConverted = [...townWorkerSrc.matchAll(/"([a-z0-9\-]+\.js)\?build=([^"]+)"/g)]
     .filter((m) => !handWrittenTown.has(m[1]));
-  const townRequired = ["site.js", "skeleton.js", "landform.js", "graph.js", "worker-entry.js"];
+  const townRequired = [
+    "institution-placement.js", "institution-grounds.js", "bridge-water.js",
+    "site.js", "skeleton.js", "landform.js", "graph.js", "worker-entry.js",
+  ];
+  const townArtStamp = stampInHtml("town/institution-art.js");
   const townSubBad = [
     ...townRequired.filter((n) => twSubStamp(n) !== townStamp),
     ...townWorkerConverted.filter((m) => m[2] !== townStamp).map((m) => `${m[1]}=${m[2]}`),
+    ...(htmlAll.includes("town/institution-art.js") && townArtStamp !== townStamp ? [`institution-art.js=${townArtStamp}`] : []),
   ];
   if (townBuildM && townStamp && townBuildM[1] === townStamp && townSubBad.length === 0 && townLabM && townLabM[1] === townStamp)
     ok(`town 批缓存戳全同步 (${townStamp}: town-view/BUILD/town-worker全部${townWorkerConverted.length}个转换子模块/town-lab)`);

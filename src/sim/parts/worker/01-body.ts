@@ -1,5 +1,5 @@
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1705-fix6';
+    const RESOURCE_BUILD = '1705-fix7';
     if (inWorker)
         importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + RESOURCE_BUILD));
     const GWor: any = self;
@@ -28,7 +28,7 @@
     }
     // ---------- 等值线（Marching Squares + 连线） ----------
     function contours(field: ArrayLike<number>, W: number, H: number, levels: Iterable<number>, scale: number, wrap?: boolean, exact?: boolean) {
-        const out: any[] = [];
+        const out: { level: number; pts: Float32Array }[] = [];
         const HE = W * H;
         for (const L of levels) {
             const segA: number[] = [], segB: number[] = [], adj = new Map<number, number[]>(), ex = new Map<number, number>(), ey = new Map<number, number>();
@@ -244,7 +244,7 @@
                         segs.push(x, y + 1, x + 1, y + 1);
                 }
             }
-        const key = (x: number, y: number) => y * W + (x % W), adj: Map<any, any> = new Map();
+        const key = (x: number, y: number) => y * W + (x % W), adj = new Map<number, number[]>();
         for (let k = 0; k < segs.length; k += 4)
             for (const kk of [key(segs[k], segs[k + 1]), key(segs[k + 2], segs[k + 3])]) {
                 let l = adj.get(kk);
@@ -257,8 +257,8 @@
             if (used[s0 / 4])
                 continue;
             used[s0 / 4] = 1;
-            const walk = (x: number, y: number) => { const pts: any[] = []; for (;;) {
-                const here = key(x, y), l = adj.get(here);
+            const walk = (x: number, y: number) => { const pts: [number, number][] = []; for (;;) {
+                const here = key(x, y), l = adj.get(here) || [];
                 let nx = -1;
                 for (const s of l)
                     if (!used[s / 4]) {
@@ -401,7 +401,7 @@
             out.push(z0);
             // 大片区域再按 24 格分块各取一个内部锚点：放大后主锚点移出视野，区域里仍有注记（页面按同类间距去重）
             if (n >= 300) {
-                const B = 24, blk: Map<any, any> = new Map();
+                const B = 24, blk = new Map<number, number>();
                 for (let h2 = 0; h2 < e; h2++) {
                     const i = q[h2];
                     if (dist[i] < 4)

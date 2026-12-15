@@ -67,7 +67,7 @@ export function createGlobeRelief({payload,north,draw}){
     }catch(cause){if(!disposed)error=cause.message;}
     finally{pending=false;}
   })();
-  return{uniforms,ready,refresh(projectedRadius,terrain){uniforms.atlasReliefStrength.value=loaded&&terrain?THREE.MathUtils.smoothstep(projectedRadius,80,280):0;},
+  return{uniforms,ready,restoreTextures(){if(texture)texture.needsUpdate=true;},refresh(projectedRadius,terrain){uniforms.atlasReliefStrength.value=loaded&&terrain?THREE.MathUtils.smoothstep(projectedRadius,80,280):0;},
     diagnostics:()=>({loaded,pending,error,disposed,strength:uniforms.atlasReliefStrength.value,source:source||null,
       colorSpace:texture?.colorSpace??null,generateMipmaps:texture?.generateMipmaps??false,gpuBaseBytes:loaded?source.width*source.height*4:0}),
     dispose(){if(disposed)return;disposed=true;controller.abort();texture?.dispose();bitmap?.close();texture=null;bitmap=null;uniforms.atlasReliefTexture.value=null;uniforms.atlasReliefStrength.value=0;}};

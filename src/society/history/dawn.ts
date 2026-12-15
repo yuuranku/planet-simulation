@@ -592,8 +592,11 @@
             for (const r of cr.valley)
                 if (!zone.includes(r))
                     zone.push(r);
-            const peak = Math.min(Y[5 * NN + cr.region], E - 900);
-            const fall = clamp(peak + 250 + 450 * rnd(), Y[4 * NN + cr.region] + 300, E - 600);
+            const peakHi = Math.max(0, E - 900);
+            const peak = Math.min(Y[5 * NN + cr.region], peakHi);
+            const fallHi = Math.max(200, E - 600);
+            const fallLo = Math.min(Y[4 * NN + cr.region] + 300, fallHi);
+            const fall = clamp(peak + 250 + 450 * rnd(), fallLo, fallHi);
             const a = { name: nm + '文明', short: nm, species: h.speciesLibraries[opt.origin.founder[cr.region]].id, lib: lib.label, libId: lib.id, libObj: lib, type, typeLabel: TYPE_LABEL[type], cradle: ci, fall, zone, successor: c0,
                 titles: titlesOf(lib, type) };
             ancient.push(a);
@@ -727,11 +730,13 @@
             }
             return d;
         };
-        const relFounded = new Float64Array(nRel), relD: any = [];
+        const relFounded = new Float64Array(nRel), relD: Float64Array[] = [];
+        const relHi = Math.max(200, E - 1100);
+        const relLo = Math.min(800, relHi);
         for (let f = 0; f < nRel; f++) {
             const o = relOrigin[f];
             const t = o ? Math.min(Y[3 * NN + o], Y[4 * NN + o] - 150) : E / 2;
-            relFounded[f] = clamp((t < INF ? t : E * 0.55) + 120 + 520 * rnd(), 800, E - 1100); /* 世界性宗教多兴起于古典到中世纪 */
+            relFounded[f] = clamp((t < INF ? t : E * 0.55) + 120 + 520 * rnd(), relLo, relHi); /* 世界性宗教多兴起于古典到中世纪 */
             relD.push(relDist(o));
         }
         const VREL = 2.2;

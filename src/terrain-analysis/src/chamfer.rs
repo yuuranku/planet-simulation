@@ -34,6 +34,9 @@ impl Chamfer {
 
     fn run(&mut self) {
         let (w, h) = (self.w, self.h);
+        if w == 0 || h == 0 {
+            return;
+        }
         let cell_km = self.cell_km;
         for i in 0..self.out.len() {
             self.out[i] = if self.mask[i] != 0 { 0.0 } else { 1e9 };
@@ -114,8 +117,12 @@ thread_local! {
 pub extern "C" fn chamfer_prepare(width: u32, height: u32, cell_km: f64) -> u32 {
     CHAMFER.with(|s| {
         let mut s = s.borrow_mut();
-        s.cell_km = cell_km;
-        u32::from(s.prepare(width as usize, height as usize))
+        if s.prepare(width as usize, height as usize) {
+            s.cell_km = cell_km;
+            1
+        } else {
+            0
+        }
     })
 }
 

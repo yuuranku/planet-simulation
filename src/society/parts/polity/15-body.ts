@@ -152,11 +152,11 @@
                         continue;
                     }
                     let gave = 0;
-                    const left: any[] = [];
+                    const left: number[] = [];
                     for (let r = 1; r <= nR; r++)
                         if (owner[r] === p && RPol.pasture[r] < 0.35)
                             left.push(r);
-                    const rest: any[] = [];
+                    const rest: number[] = [];
                     for (const r of left) {
                         const o = prevOwner[r];
                         if (o >= 0 && o !== p && PPol[o].died === null && !PPol[o].rebel && PPol[o].n > 0) {
@@ -166,6 +166,10 @@
                         else
                             rest.push(r);
                     }
+                    if (q.died === null && q.n === 0)
+                        kill(p, y, -1, 'quiet');
+                    else if (q.died === null && q.n > 0 && owner[q.cap] !== p)
+                        moveCapital(p, y, 'sack');
                     const rs = new Set(rest), seen = new Set();
                     for (const r0 of rest) {
                         if (seen.has(r0) || owner[r0] !== p || r0 === q.cap)

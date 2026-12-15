@@ -3,13 +3,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exprecipKernel || !exprecipKernel.memory || ['precip_buffer','precip_prepare','precip_run'].some(n => typeof exprecipKernel[n] !== 'function')) { bindPrecipFallback(); return; }
         precipKernel = exprecipKernel;
-        registerWasmTrapCl(exprecipKernel, bindPrecipFallback);
+        registerWasmTrapCl(exprecipKernel, () => { if (precipKernel === exprecipKernel) bindPrecipFallback(); });
     }
     function bindPrecipFallback() {
         precipKernel = null;
     }
-    function precipFinal(pr: any, passing: any, weightsByCell: any, s: number, rain: any, background: any, isLand: any, coastLand: any, distLand: any, distOcean: any, eC: any, regionalLand: any, coastalAnomaly: any, seaBreeze: any, windSea: any, T: any, Pp: any, u: any, v: any, contin: any, fetchEastSea: any, fetchWestSea: any, fetchEquatorSea: any, fetchEastLee: any, fetchWestLee: any, influence: any, transient: any, latArr: any, itczArr: any, itczBase: number, itczMix: any, normalBands: any, declSeason: number, tilt: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, hE: number, fE: number, cW: number, cH: number) {
-        if (!precipKernel)
+    function precipFinal(pr: Float32Array, passing: Float32Array, weightsByCell: Float32Array, s: number, rain: ArrayLike<number>, background: ArrayLike<number>, isLand: ArrayLike<number>, coastLand: ArrayLike<number>, distLand: ArrayLike<number>, distOcean: ArrayLike<number>, eC: ArrayLike<number>, regionalLand: ArrayLike<number>, coastalAnomaly: ArrayLike<number>, seaBreeze: ArrayLike<number>, windSea: ArrayLike<number>, T: ArrayLike<number>, Pp: ArrayLike<number>, u: ArrayLike<number>, v: ArrayLike<number>, contin: ArrayLike<number>, fetchEastSea: ArrayLike<number>, fetchWestSea: ArrayLike<number>, fetchEquatorSea: ArrayLike<number>, fetchEastLee: ArrayLike<number>, fetchWestLee: ArrayLike<number>, influence: ArrayLike<ArrayLike<number>>, transient: { fields: ArrayLike<ArrayLike<number>>; dirs: ArrayLike<ArrayLike<number>> }, latArr: ArrayLike<number>, itczArr: ArrayLike<number>, itczBase: number, itczMix: ArrayLike<number>, normalBands: ArrayLike<ArrayLike<number>>, declSeason: number, tilt: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, hE: number, fE: number, cW: number, cH: number) {
+        if (!precipKernel || !validGridCl(cW, cH))
             return false;
         const kernel = precipKernel;
         try {
@@ -97,7 +97,7 @@
             weightsByCell.set(new Float32Array(buf(), precip_buffer(2), n));
             return true;
         } catch (e) {
-            poisonWasmCl(kernel, bindPrecipFallback);
+            poisonWasmCl(kernel, () => { if (precipKernel === kernel) bindPrecipFallback(); });
             return false;
         }
     }

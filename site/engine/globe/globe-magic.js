@@ -65,7 +65,8 @@
                 }
             } else box.innerHTML='<small>0</small><i></i><small>100</small>';
         }
-        const tell=data=>parent.postMessage(data,location.origin);
+        const targetOrigin = location.origin && location.origin !== 'null' ? location.origin : '*';
+        const tell=data=>parent.postMessage(data,targetOrigin);
         let request=0, probe=0, timer, picked=null;
         function read(lon,lat,title='') {
             picked={lon,lat,title};
@@ -83,7 +84,7 @@
             timer=setTimeout(()=>tell({type:'globe-magic-texture',id,options:state}),100);
         }
         G.addEventListener('message',e=>{
-            if(e.source!==parent || e.origin!==location.origin) return;
+            if(e.source!==parent || (targetOrigin !== '*' && e.origin!==location.origin)) return;
             const {type,id,bitmap,probe:sample,error}=e.data;
             if(type==='globe-magic-view'){
                 const next=e.data.options;

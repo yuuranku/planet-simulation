@@ -922,12 +922,12 @@ declare let auxOpen: any;
         }
     };
     // ---------- 球体：沿用用户生成器的天体与球面显示（独立页面，按需加载） ----------
-    let globeSent: any = false, globeLoaded: any = false;
-    function showGlobe(on: any) {
+    let globeSent = false, globeLoaded = false, globeHadWorld = false, globeGen = 0;
+    function showGlobe(on: boolean) {
         const wrap = mainDollar('globeWrap');
         wrap.hidden = !on;
         document.querySelector('[data-tool=globe]')!.classList.toggle('on', on);
-        let frame: any = mainDollar('globeFrame');
+        let frame = mainDollar('globeFrame') as HTMLIFrameElement | null;
         if (!on) {
             if (frame && frame.contentWindow)
                 frame.contentWindow.postMessage({ type: 'globe-visibility', visible: false }, location.origin);
@@ -944,19 +944,21 @@ declare let auxOpen: any;
             wrap.appendChild(frame);
         }
         else if (!globeSent && globeLoaded) {
-            globeLoaded = false;
-            frame.contentWindow.location.reload();
-        }
-        else {
-            if (frame.contentWindow) {
+            if (globeHadWorld) {
+                globeLoaded = false;
+                globeHadWorld = false;
+                globeGen++;
+                frame.contentWindow?.location.reload();
+            } else if (frame.contentWindow) {
                 frame.contentWindow.postMessage({ type: 'globe-visibility', visible: true }, location.origin);
-                if (!globeSent && globeLoaded) {
-                    sendGlobe(frame.contentWindow).catch((err: any) => {
-                        console.error(err);
-                        frame.contentWindow?.WorldAtlasMapLoading?.fail?.('球体数据准备失败：' + err.message);
-                    });
-                }
+                sendGlobe(frame.contentWindow).catch((err: Error) => {
+                    console.error(err);
+                    (frame?.contentWindow as (Window & { WorldAtlasMapLoading?: { fail?: (m: string) => void } }) | null)?.WorldAtlasMapLoading?.fail?.('球体数据准备失败：' + err.message);
+                });
             }
+        }
+        else if (frame.contentWindow) {
+            frame.contentWindow.postMessage({ type: 'globe-visibility', visible: true }, location.origin);
             if (globeSent && appMain.magic && ['magic','compo'].includes(appMain.topic()))
                 frame.contentWindow.postMessage({type:'globe-magic-view',options:G.MagicMap.globeOptions(appMain)},location.origin);
         }
@@ -1029,14 +1031,15 @@ declare let auxOpen: any;
         }
         return createImageBitmap(c, { imageOrientation: 'flipY' });
     };
-    async function sendGlobe(win: any) {
+    async function sendGlobe(win: Window) {
         const d = appMain.data;
         if (!d)
             return;
+        const myGen = ++globeGen;
         const w = 4096, h = 2048; // 地表贴图 4K
         const a = await call('globeAssets', { w, h });
         const [albedo, water, relief] = await Promise.all([bitmapFrom(a.albedo, w, h), bitmapFrom(a.water, w, h), bitmapFrom(a.relief, w, h)]);
-        if (appMain.data !== d || win !== mainDollar('globeFrame')?.contentWindow) {
+        if (myGen !== globeGen || appMain.data !== d || win !== (mainDollar('globeFrame') as HTMLIFrameElement | null)?.contentWindow) {
             for (const img of [albedo, water, relief]) img.close();
             return;
         }
@@ -1057,22 +1060,28 @@ declare let auxOpen: any;
         const c = d.cfg;
         const msg = { type: 'globe-world', visible: !mainDollar('globeWrap').hidden, name: mainDollar('worldName').textContent, cfg: { seed: c.seed >>> 0, radius: c.radius, day: c.day, retro: c.retro, yearDays: c.yearDays, tilt: c.tilt, moons: c.moons, moonCount: c.moonCount }, albedo, water, relief, themes, places, magic };
         win.postMessage(msg, location.origin, [albedo, water, relief]);
+        globeHadWorld = true;
         globeSent = true;
     }
-    window.addEventListener('message', (e: any) => {
-        const f = mainDollar('globeFrame');
+    window.addEventListener('message', (e: MessageEvent) => {
+        const f = mainDollar('globeFrame') as HTMLIFrameElement | null;
         if (!f || e.source !== f.contentWindow || e.origin !== location.origin || !e.data || typeof e.data !== 'object')
             return;
         if (e.data.type === 'globe-loaded') {
             globeLoaded = true;
+            globeHadWorld = false;
             const visible = !mainDollar('globeWrap').hidden;
-            f.contentWindow.postMessage({ type: 'globe-visibility', visible }, location.origin);
-            if (!visible) return;
-            const loading = f.contentWindow.WorldAtlasMapLoading;
-            sendGlobe(f.contentWindow).catch((err: any) => {
+            f.contentWindow?.postMessage({ type: 'globe-visibility', visible }, location.origin);
+            if (!visible || !f.contentWindow) return;
+            const loading = (f.contentWindow as Window & { WorldAtlasMapLoading?: { fail?: (m: string) => void } }).WorldAtlasMapLoading;
+            sendGlobe(f.contentWindow).catch((err: Error) => {
                 console.error(err);
                 loading?.fail?.('球体数据准备失败：' + err.message);
             });
+        }
+        if (e.data.type === 'globe-error') {
+            globeSent = false;
+            globeHadWorld = false;
         }
         if (appMain.data?.magic && ['globe-magic-texture','globe-magic-probe'].includes(e.data.type))
             G.MagicMap.globeRequest(appMain,e);

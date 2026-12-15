@@ -38,10 +38,14 @@ impl CircCtx {
 
     fn run(&mut self) {
         let (w, h) = (self.w, self.h);
+        if w == 0 || h == 0 {
+            return;
+        }
         let wi = w as i64;
+        let max_y = (h - 1) as i32;
         for y in 0..h {
-            let near_eq = self.near_eq[y] as usize;
-            let pole = self.pole[y] as usize;
+            let near_eq = self.near_eq[y].clamp(0, max_y) as usize;
+            let pole = self.pole[y].clamp(0, max_y) as usize;
             let dx = self.dx_row[y] as i64;
             for x in 0..w {
                 let i = y * w + x;

@@ -11,6 +11,70 @@ declare const TownCivicArt: any;
   var FIELD = ["#d6bf68", "#a3b55c", "#bccb7c", "#c8b27c", "#97ab55", "#a9bb6a", "#7f9450"];
   var FIELD_EAST = ["#bccb7e", "#a4bd6e", "#cdd08c", "#9db56c", "#c9bf7e", "#a3bd6c", "#7f9450"];
   var FIELD_MID = ["#d2c27c", "#b7b468", "#c9b98a", "#a9ab62", "#dccb8e", "#b2b66e", "#8d9a56"];
+  var GER_FELT = ["#ece6d6", "#e4dcc8", "#f1ecdf", "#dcd2bb", "#e8e1cf", "#efe7d4"];
+  function paintRoundHouse(c: CanvasRenderingContext2D, dm: { x: number; y: number; r: number; tone: number; kind?: string }, px: number) {
+    const { x, y, r } = dm, ger = dm.kind === "ger";
+    if (!ger && (dm.tone === 9 || dm.tone === 11)) {
+      const base = dm.tone === 9 ? "#d3e0bd" : "#e6e0c6";
+      c.fillStyle = shade(base, 0.84);
+      c.beginPath();
+      c.arc(x, y, r, 0, 6.2832);
+      c.fill();
+      c.fillStyle = shade(base, 1.06);
+      c.beginPath();
+      c.arc(x - r * 0.16, y - r * 0.16, r * 0.74, 0, 6.2832);
+      c.fill();
+      c.strokeStyle = "rgba(58,128,118,.75)";
+      c.lineWidth = Math.max(0.12, Math.min(0.45, 0.7 * px));
+      c.beginPath();
+      for (let k = 0; k < 6; k++) {
+        const a = k * 1.0472 + 0.3;
+        c.moveTo(x, y);
+        c.quadraticCurveTo(x + Math.cos(a + 0.5) * r * 0.6, y + Math.sin(a + 0.5) * r * 0.6, x + Math.cos(a) * r * 0.96, y + Math.sin(a) * r * 0.96);
+      }
+      c.stroke();
+      c.beginPath();
+      c.arc(x, y, r, 0, 6.2832);
+      c.stroke();
+      c.fillStyle = "#c9a24a";
+      c.beginPath();
+      c.arc(x, y, Math.max(0.3, r * 0.16), 0, 6.2832);
+      c.fill();
+      return;
+    }
+    const base = ger ? GER_FELT[dm.tone % GER_FELT.length] : dm.tone >= 6 ? SPECIAL[dm.tone - 6] : ["#c9a86a", "#bf9c5e", "#d2b276", "#b89659", "#c4a265", "#cdb07a"][dm.tone % 6];
+    c.fillStyle = shade(base, 0.86);
+    c.beginPath();
+    c.arc(x, y, r, 0, 6.2832);
+    c.fill();
+    c.fillStyle = shade(base, 1.08);
+    c.beginPath();
+    c.arc(x - r * 0.18, y - r * 0.18, r * 0.72, 0, 6.2832);
+    c.fill();
+    c.strokeStyle = ger ? "rgba(92,74,52,.55)" : "rgba(98,72,38,.5)";
+    c.lineWidth = Math.max(0.1, Math.min(0.35, 0.6 * px));
+    if (ger) {
+      c.beginPath();
+      c.arc(x, y, r * 0.62, 0, 6.2832);
+      c.stroke();
+      c.fillStyle = "rgba(78,60,42,.85)";
+      c.beginPath();
+      c.arc(x, y, Math.max(r * 0.17, 0.35), 0, 6.2832);
+      c.fill();
+    } else {
+      c.beginPath();
+      for (let k = 0; k < 8; k++) {
+        const a = k * 0.785;
+        c.moveTo(x + Math.cos(a) * r * 0.15, y + Math.sin(a) * r * 0.15);
+        c.lineTo(x + Math.cos(a) * r * 0.95, y + Math.sin(a) * r * 0.95);
+      }
+      c.stroke();
+    }
+    c.strokeStyle = "rgba(60,44,30,.6)";
+    c.beginPath();
+    c.arc(x, y, r, 0, 6.2832);
+    c.stroke();
+  }
   function shade(hex: string, k: number) {
     const n = parseInt(hex.slice(1), 16), r = n >> 16 & 255, g = n >> 8 & 255, b = n & 255;
     const f = (v: number) => Math.max(0, Math.min(255, Math.round(k >= 1 ? v + (255 - v) * (k - 1) : v * k)));
@@ -170,17 +234,23 @@ declare const TownCivicArt: any;
           P2.bridges.push({ ...r, heading, heads });
           continue;
         }
-        const [ax, ay, bx, by] = r.pts, [start, end] = r.widths || [r.w, r.w];
-        const count = Math.max(1, Math.ceil(Math.abs(end - start) / 0.4));
-        for (let i = 0; i < count; i++) {
-          const t = i / count, u = (i + 1) / count;
-          const w = Math.round((start + (end - start) * (t + u) / 2) * 4) / 4;
-          const rural = r.cls === 0 && w < sk.params.wArterial * 0.7;
-          const key = r.cls + "/" + w;
-          if (!roadBands.has(key)) roadBands.set(key, { cls: r.cls, w, rural, path: new Path2D() });
-          const path = roadBands.get(key).path;
-          path.moveTo(ax + (bx - ax) * t, ay + (by - ay) * t);
-          path.lineTo(ax + (bx - ax) * u, ay + (by - ay) * u);
+        const [start, end] = r.widths || [r.w, r.w];
+        const segCount = Math.max(1, (r.pts.length >> 1) - 1);
+        for (let seg = 0; seg < segCount; seg++) {
+          const ax = r.pts[seg * 2], ay = r.pts[seg * 2 + 1], bx = r.pts[seg * 2 + 2], by = r.pts[seg * 2 + 3];
+          const s0 = start + (end - start) * (seg / segCount);
+          const s1 = start + (end - start) * ((seg + 1) / segCount);
+          const count = Math.max(1, Math.ceil(Math.abs(s1 - s0) / 0.4));
+          for (let i = 0; i < count; i++) {
+            const t = i / count, u = (i + 1) / count;
+            const w = Math.round((s0 + (s1 - s0) * (t + u) / 2) * 4) / 4;
+            const rural = r.cls === 0 && w < sk.params.wArterial * 0.7;
+            const key = r.cls + "/" + w;
+            if (!roadBands.has(key)) roadBands.set(key, { cls: r.cls, w, rural, path: new Path2D() });
+            const path = roadBands.get(key).path;
+            path.moveTo(ax + (bx - ax) * t, ay + (by - ay) * t);
+            path.lineTo(ax + (bx - ax) * u, ay + (by - ay) * u);
+          }
         }
       }
       P2.bridgeJoints = [...bridgeJoints.values()];
@@ -230,13 +300,17 @@ declare const TownCivicArt: any;
           for (let i = 2; i < w.pts.length; i += 2) {
             const ax = w.pts[i-2], ay = w.pts[i-1], x = w.pts[i], y = w.pts[i+1];
             const dx = x-ax, dy = y-ay, length = Math.hypot(dx,dy);
-            const openings = w.openings.filter((g: any) => g.edge === i/2-1)
-              .map((g: any) => ({at: ((g.x-ax)*dx+(g.y-ay)*dy)/length, half:g.width/2}))
-              .sort((a: any,b: any) => a.at-b.at);
+            if (!length) continue;
+            const openings = w.openings.filter((g: { edge: number }) => g.edge === i/2-1)
+              .map((g: { x: number; y: number; width: number }) => ({at: ((g.x-ax)*dx+(g.y-ay)*dy)/length, half:g.width/2}))
+              .sort((a: { at: number }, b: { at: number }) => a.at-b.at);
+            let cut = 0;
             for(const g of openings) {
               const left=Math.max(0,g.at-g.half)/length, right=Math.min(length,g.at+g.half)/length;
-              visible.lineTo(ax+dx*left,ay+dy*left);
+              if (right <= cut) continue;
+              if (left > cut) visible.lineTo(ax+dx*left,ay+dy*left);
               visible.moveTo(ax+dx*right,ay+dy*right);
+              cut = right;
             }
             visible.lineTo(x,y);
           }
@@ -289,14 +363,18 @@ declare const TownCivicArt: any;
           rect(out2.wallSteps, f.x - ux * s * 0.17, f.y - uy * s * 0.17, s * 0.18, s * 0.48, f.ang);
           rect(out2.wallSteps, f.x + ux * s * 0.17, f.y + uy * s * 0.17, s * 0.18, s * 0.36, f.ang);
         } else if (f.kind === "barbican") {
-          const a = f.ang, ux = Math.cos(a), uy = Math.sin(a), h = f.s / 2;
-          const halfOpening = (f.passageWidth ?? f.s * 0.38) / 2;
-          const wing3 = Math.max(h, halfOpening + 3.5);
-          for (const side of [-1, 1]) {
-            const v = side * wing3, jamb = side * (halfOpening + 1.1);
-            out2.barb.moveTo(f.x - ux * h * 0.9 - uy * v, f.y - uy * h * 0.9 + ux * v);
-            out2.barb.lineTo(f.x + ux * h * 0.6 - uy * v, f.y + uy * h * 0.6 + ux * v);
-            out2.barb.lineTo(f.x + ux * h * 0.6 - uy * jamb, f.y + uy * h * 0.6 + ux * jamb);
+          if (Array.isArray(f.cheeks)) {
+            for (const wing of f.cheeks) out2.barb.addPath(line2(wing, false));
+          } else {
+            const a = f.ang, ux = Math.cos(a), uy = Math.sin(a), h = f.s / 2;
+            const halfOpening = (f.passageWidth ?? f.s * 0.38) / 2;
+            const wing3 = Math.max(h, halfOpening + 3.5);
+            for (const side of [-1, 1]) {
+              const v = side * wing3, jamb = side * (halfOpening + 1.1);
+              out2.barb.moveTo(f.x - ux * h * 0.9 - uy * v, f.y - uy * h * 0.9 + ux * v);
+              out2.barb.lineTo(f.x + ux * h * 0.6 - uy * v, f.y + uy * h * 0.6 + ux * v);
+              out2.barb.lineTo(f.x + ux * h * 0.6 - uy * jamb, f.y + uy * h * 0.6 + ux * jamb);
+            }
           }
         } else if (f.kind === "drumtower") {
           rect(out2.drum, f.x, f.y, f.s / 2, f.s / 2, f.ang);
@@ -396,6 +474,15 @@ declare const TownCivicArt: any;
         const q2 = d.parts.subarray(k * 8, k * 8 + 8), rt = d.partRoof[k], tone = d.partTone[k], h = d.partH[k];
         const color = tone < 6 ? pal[tone] : SPECIAL[tone - 6];
         const so = 0.9 + 1 * h, sh = B.shadow;
+        if (rt === ROOF.ger || rt === ROOF.hut) {
+          const cx = (q2[0] + q2[4]) / 2, cy = (q2[1] + q2[5]) / 2, r = Math.min(Math.hypot(q2[2] - q2[0], q2[3] - q2[1]), Math.hypot(q2[6] - q2[0], q2[7] - q2[1])) * 0.5;
+          sh.moveTo(cx + so + r * 1.04, cy + so);
+          sh.arc(cx + so, cy + so, r * 1.04, 0, 6.2832);
+          B.outline.moveTo(cx + r, cy);
+          B.outline.arc(cx, cy, r, 0, 6.2832);
+          B.domes.push({ x: cx, y: cy, r, tone, kind: rt === ROOF.ger ? "ger" : "hut" });
+          continue;
+        }
         sh.moveTo(q2[0] + so, q2[1] + so);
         for (let i = 2; i < 8; i += 2) sh.lineTo(q2[i] + so, q2[i + 1] + so);
         sh.closePath();
@@ -771,6 +858,10 @@ declare const TownCivicArt: any;
             c.fill(p);
           }
           for (const dm of B.domes) {
+            if (dm.kind) {
+              paintRoundHouse(c, dm, px);
+              continue;
+            }
             const col = dm.tone >= 6 ? SPECIAL[dm.tone - 6] : dm.tone === 5 ? "#7fa2a3" : "#ebe4d2";
             c.fillStyle = shade(col, 0.82);
             c.beginPath();

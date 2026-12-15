@@ -302,3 +302,7 @@ site/engine/core/holy-war.js
 site/engine/core/parts/noise/01-body.js
 site/engine/core/parts/noise/02-body.js
 site/engine/core/noise.js
+site/engine/core/parts/climate/01-body.js
+site/engine/core/parts/climate/02-body.js
+site/engine/core/parts/climate/03-body.js
+site/engine/core/climate.js

@@ -1,7 +1,7 @@
-    function seasonalOnshoreJs(C, landFraction, U, V, km) {
+    function seasonalOnshoreJs(C: any, landFraction: any, U: any, V: any, km: number) {
         const { W, H } = C, N = W * H;
         const span = Math.max(2, Math.round(430 / km));
-        const land = blur(landFraction, W, H, span, 3);
+        const land = blurSim(landFraction, W, H, span, 3);
         const fields = U.map(() => new Float32Array(N));
         for (let y = 0; y < H; y++) {
             const row = y * W, north = Math.max(y - 1, 0) * W, south = Math.min(H - 1, y + 1) * W;
@@ -18,22 +18,22 @@
             }
         }
         const radius = Math.max(1, Math.round(150 / km));
-        return fields.map(field => blur(field, W, H, radius, 2));
+        return fields.map((field: any) => blurSim(field, W, H, radius, 2));
     }
-    let onshoreKernel = null;
-    function bindSeasonalOnshore(instance) {
+    let onshoreKernel: any = null;
+    function bindSeasonalOnshore(instance: any) {
         onshoreKernel = instance.exports;
     }
     function bindSeasonalOnshoreFallback() {
         onshoreKernel = null; // JS 兜底即 seasonalOnshoreJs 原梯度投影循环
     }
-    function seasonalOnshore(C, landFraction, U, V, km) {
+    function seasonalOnshore(C: any, landFraction: any, U: any, V: any, km: number) {
         if (!onshoreKernel)
             return seasonalOnshoreJs(C, landFraction, U, V, km);
         try {
             const { W, H } = C, N = W * H;
             const span = Math.max(2, Math.round(430 / km));
-            const land = blur(landFraction, W, H, span, 3);
+            const land = blurSim(landFraction, W, H, span, 3);
             const { memory, onshore_prepare, onshore_buffer, onshore_run } = onshoreKernel;
             if (!onshore_prepare(W, H))
                 return seasonalOnshoreJs(C, landFraction, U, V, km);
@@ -44,14 +44,14 @@
             }
             new Float32Array(memory.buffer, onshore_buffer(13), H).set(C.cosLat);
             onshore_run(span);
-            const fields = Array.from({ length: 4 }, (_, s) => new Float32Array(memory.buffer, onshore_buffer(s), N).slice());
+            const fields = Array.from({ length: 4 }, (_: any, s: any) => new Float32Array(memory.buffer, onshore_buffer(s), N).slice());
             const radius = Math.max(1, Math.round(150 / km));
-            return fields.map(field => blur(field, W, H, radius, 2));
+            return fields.map((field: any) => blurSim(field, W, H, radius, 2));
         } catch (e) { return seasonalOnshoreJs(C, landFraction, U, V, km); }
     }
     // 水汽输送两段（simulate 内拆出，编排留 simulate、纯段成函数）：上游采样场构建与搬运迭代。
     // JS 原实现为兜底，Rust 路径同签名同语义（见 adv.rs）。
-    function advectUpstreamJs(adv, u, v, eC, T, rateB, background, evap, isLand, cosLat, cW, cH, tau, cellKm) {
+    function advectUpstreamJs(adv: any, u: any, v: any, eC: any, T: any, rateB: any, background: any, evap: any, isLand: any, cosLat: any, cW: number, cH: number, tau: number, cellKm: number) {
         const { a: A0, b: B0, c: C0, d: D0, tx: TX, ty: TY, r: RR, rc: RC } = adv;
         for (let y = 0; y < cH; y++) {
             const kx = tau / (cellKm * 1000 * Math.max(0.08, cosLat[y])), ky = tau / (cellKm * 1000);
@@ -80,7 +80,7 @@
                 // 风场和蒸散率在本季不变，预先合并每步的水汽释放、留存和海面补给。
                 if (isLand[i]) {
                   // 云下再蒸发留在气团中，只有实际落地的部分离开水汽库。
-                  const reevaporated = (0.25 + 0.45 * smoothstep(0, 20, T[i])) / (1 + Math.max(0, rise) / 1400);
+                  const reevaporated = (0.25 + 0.45 * smoothstepSim(0, 20, T[i])) / (1 + Math.max(0, rise) / 1400);
                   RR[i] = r * (1 - reevaporated);
                   RC[i] = 1 - RR[i];
                 } else {
@@ -91,7 +91,7 @@
             }
         }
     }
-    function advectIterateJs(adv, M, Mn, evap, rain, IT, cW, cH) {
+    function advectIterateJs(adv: any, M: any, Mn: any, evap: any, rain: any, IT: number, cW: number, cH: number) {
         const N = cW * cH;
         const { a: A0, b: B0, c: C0, d: D0, tx: TX, ty: TY, r: RR, rc: RC } = adv;
         for (let it = 0; it < IT; it++) {
@@ -113,15 +113,15 @@
             }
         }
     }
-    let advKernel = null, advRustReady = false;
-    function bindAdvect(instance) {
+    let advKernel: any = null, advRustReady = false;
+    function bindAdvect(instance: any) {
         advKernel = instance.exports;
     }
     function bindAdvectFallback() {
         advKernel = null;
         advRustReady = false;
     }
-    function advectUpstream(adv, u, v, eC, T, rateB, background, evap, isLand, cosLat, cW, cH, tau, cellKm) {
+    function advectUpstream(adv: any, u: any, v: any, eC: any, T: any, rateB: any, background: any, evap: any, isLand: any, cosLat: any, cW: number, cH: number, tau: number, cellKm: number) {
         advRustReady = false;
         if (!advKernel)
             return false;
@@ -159,7 +159,7 @@
             return false;
         }
     }
-    function advectIterate(M, rain, IT) {
+    function advectIterate(M: any, rain: any, IT: number) {
         if (!advKernel || !advRustReady)
             return false;
         try {
@@ -172,7 +172,7 @@
         } catch (e) { return false; }
     }
     // 海岸热异常平流（simulate 内拆出）：纬向两遍 + 经向两遍扫描，逐行常数含 tanh/exp 由 JS 预算传入 Rust。
-    function coastalAdvectJs(anomaly, coastalAnomaly, isLand, lat, cosLat, hE, fE, retro, cellKm, cW, cH) {
+    function coastalAdvectJs(anomaly: any, coastalAnomaly: any, isLand: any, lat: any, cosLat: any, hE: number, fE: number, retro: number, cellKm: number, cW: number, cH: number) {
     for (let y = 0; y < cH; y++) {
       const al = Math.abs(lat[y]), row = y * cW;
       const westerly = retro * Math.tanh((al - hE) / 7) * Math.tanh((fE - al) / 8);
@@ -200,14 +200,14 @@
       }
     }
     }
-    let cadvKernel = null;
-    function bindCoastAdvect(instance) {
+    let cadvKernel: any = null;
+    function bindCoastAdvect(instance: any) {
         cadvKernel = instance.exports;
     }
     function bindCoastAdvectFallback() {
         cadvKernel = null;
     }
-    function coastalAdvect(anomaly, coastalAnomaly, isLand, lat, cosLat, hE, fE, retro, cellKm, cW, cH) {
+    function coastalAdvect(anomaly: any, coastalAnomaly: any, isLand: any, lat: any, cosLat: any, hE: number, fE: number, retro: number, cellKm: number, cW: number, cH: number) {
         if (!cadvKernel)
             return false;
         try {
@@ -237,18 +237,18 @@
     }
     // 逐季温度场（simulate 季节循环内拆出）：逐行常量含 tanh/exp 由 JS 预算（Rust 路径）或行内现算（JS 路径）；
     // normalAdjustment 经 normAt 回调复用 simulate 闭包（Rust 路径不走回调，改预算 upwindRidge）。
-    function temperatureSeasonJs(T, seaBreeze, T0ann, first, normAt, isLand, lakeCover, continW, continS, coastalAnomaly, anomaly, fetchEastSea, fetchWestSea, coastLand, coastReach, annualAir, Qs, Qprev, Qann, lat, declSeason, seasonResponse, hE, tempBias, fluxTerm, cW, cH) {
+    function temperatureSeasonJs(T: any, seaBreeze: any, T0ann: any, first: boolean, normAt: any, isLand: any, lakeCover: any, continW: any, continS: any, coastalAnomaly: any, anomaly: any, fetchEastSea: any, fetchWestSea: any, coastLand: any, coastReach: any, annualAir: any, Qs: any, Qprev: any, Qann: any, lat: any, declSeason: number, seasonResponse: number, hE: number, tempBias: number, fluxTerm: number, cW: number, cH: number) {
         for (let y = 0; y < cH; y++) {
             const al = Math.abs(lat[y]), ta = annualAir[y];
             const seasonPhase = declSeason * Math.tanh(lat[y] / 9) / EARTH_TILT;
             const oceanWinter = 5.5 * Math.exp(-Math.pow((al - 51) / 12, 2)) * (1 - 0.65 * seasonPhase);
             const moistLowland = 2.8 * Math.exp(-Math.pow((al - 32) / 10, 2));
             const inversion = 5.5 * Math.exp(-Math.pow((al - hE + 13) / 11, 2));
-            const seasonal = seasonResponse * (1 + 0.4 * smoothstep(42, 64, al) * (1 - smoothstep(72, 88, al))) * (0.6 + 0.4 * smoothstep(10, 30, al));
-            const summerIce = 1 - 0.5 * smoothstep(66, 82, al);
-            const tropicalLand = 1.5 * smoothstep(2, 12, al) * (1 - smoothstep(18, 35, al));
-            const continentalCooling = 4 * smoothstep(25, 45, al) * (1 - smoothstep(55, 70, al)) + 2 * smoothstep(62, 80, al);
-            const iceAlbedo = 2.5 * smoothstep(-9, -15, ta);
+            const seasonal = seasonResponse * (1 + 0.4 * smoothstepSim(42, 64, al) * (1 - smoothstepSim(72, 88, al))) * (0.6 + 0.4 * smoothstepSim(10, 30, al));
+            const summerIce = 1 - 0.5 * smoothstepSim(66, 82, al);
+            const tropicalLand = 1.5 * smoothstepSim(2, 12, al) * (1 - smoothstepSim(18, 35, al));
+            const continentalCooling = 4 * smoothstepSim(25, 45, al) * (1 - smoothstepSim(55, 70, al)) + 2 * smoothstepSim(62, 80, al);
+            const iceAlbedo = 2.5 * smoothstepSim(-9, -15, ta);
             const qL = 0.62 * Qs[y] + 0.38 * Qprev[y], qO = 0.35 * Qs[y] + 0.65 * Qprev[y];
             const dq = qL - Qann[y], oceanSwing = 0.036 * seasonResponse * (qO - Qann[y]);
             const landResponse = seasonal * (dq > 0 ? summerIce : 1) * 0.18 * dq;
@@ -260,7 +260,7 @@
                 const contrast = landSwing - oceanSwing;
                 const breeze = coastReach[i] * Math.max(-7, Math.min(7, contrast * 0.75));
                 seaBreeze[i] = breeze;
-                let t;
+                let t: any;
                 if (isLand[i]) {
                   const onshoreMix = Math.max(0, breeze) * 0.055;
                   t = ta + landSwing - onshoreMix * contrast + coastalAnomaly[i] + tropicalLand - continentalCooling * continW[i] - iceAlbedo;
@@ -285,14 +285,14 @@
             }
         }
     }
-    let tempKernel = null;
-    function bindTemperature(instance) {
+    let tempKernel: any = null;
+    function bindTemperature(instance: any) {
         tempKernel = instance.exports;
     }
     function bindTemperatureFallback() {
         tempKernel = null;
     }
-    function temperatureSeason(T, seaBreeze, T0ann, first, season, tilt, isLand, lakeCover, continW, continS, coastalAnomaly, anomaly, coastLand, coastReach, distOcean, distLand, eC, regionalLand, fetchEastSea, fetchWestSea, fetchEquatorSea, fetchEastLee, fetchWestLee, normalBands, annualAir, Qs, Qprev, Qann, lat, declSeason, seasonResponse, hE, cellKm, tempBias, fluxTerm, cW, cH) {
+    function temperatureSeason(T: any, seaBreeze: any, T0ann: any, first: boolean, season: number, tilt: number, isLand: any, lakeCover: any, continW: any, continS: any, coastalAnomaly: any, anomaly: any, coastLand: any, coastReach: any, distOcean: any, distLand: any, eC: any, regionalLand: any, fetchEastSea: any, fetchWestSea: any, fetchEquatorSea: any, fetchEastLee: any, fetchWestLee: any, normalBands: any, annualAir: any, Qs: any, Qprev: any, Qann: any, lat: any, declSeason: number, seasonResponse: number, hE: number, cellKm: number, tempBias: number, fluxTerm: number, cW: number, cH: number) {
         if (!tempKernel)
             return false;
         try {
@@ -308,11 +308,11 @@
                 const oceanWinter = 5.5 * Math.exp(-Math.pow((al - 51) / 12, 2)) * (1 - 0.65 * seasonPhase);
                 const moistLowland = 2.8 * Math.exp(-Math.pow((al - 32) / 10, 2));
                 const inversion = 5.5 * Math.exp(-Math.pow((al - hE + 13) / 11, 2));
-                const seasonal = seasonResponse * (1 + 0.4 * smoothstep(42, 64, al) * (1 - smoothstep(72, 88, al))) * (0.6 + 0.4 * smoothstep(10, 30, al));
-                const summerIce = 1 - 0.5 * smoothstep(66, 82, al);
-                const tropicalLand = 1.5 * smoothstep(2, 12, al) * (1 - smoothstep(18, 35, al));
-                const continentalCooling = 4 * smoothstep(25, 45, al) * (1 - smoothstep(55, 70, al)) + 2 * smoothstep(62, 80, al);
-                const iceAlbedo = 2.5 * smoothstep(-9, -15, ta);
+                const seasonal = seasonResponse * (1 + 0.4 * smoothstepSim(42, 64, al) * (1 - smoothstepSim(72, 88, al))) * (0.6 + 0.4 * smoothstepSim(10, 30, al));
+                const summerIce = 1 - 0.5 * smoothstepSim(66, 82, al);
+                const tropicalLand = 1.5 * smoothstepSim(2, 12, al) * (1 - smoothstepSim(18, 35, al));
+                const continentalCooling = 4 * smoothstepSim(25, 45, al) * (1 - smoothstepSim(55, 70, al)) + 2 * smoothstepSim(62, 80, al);
+                const iceAlbedo = 2.5 * smoothstepSim(-9, -15, ta);
                 const qL = 0.62 * Qs[y] + 0.38 * Qprev[y], qO = 0.35 * Qs[y] + 0.65 * Qprev[y];
                 const dq = qL - Qann[y], oceanSwing = 0.036 * seasonResponse * (qO - Qann[y]);
                 const landResponse = seasonal * (dq > 0 ? summerIce : 1) * 0.18 * dq;
@@ -366,7 +366,7 @@
         } catch (e) { return false; }
     }
     // 逐季气压场 Pp（simulate 季节循环内拆出）：四项纬带高斯 exp 由 JS 兜底原样、Rust 直算（容差验收）。
-    function pressureFieldsJs(Pp, thB, lat, itczArr, itczBase, itczMix, hE, fE, cW, cH) {
+    function pressureFieldsJs(Pp: any, thB: any, lat: any, itczArr: any, itczBase: number, itczMix: any, hE: number, fE: number, cW: number, cH: number) {
 for (let y = 0; y < cH; y++)
             for (let x = 0; x < cW; x++) {
                 const ph = lat[y] - (itczBase + itczArr[x] * itczMix[y]), ap = Math.abs(ph);
@@ -374,14 +374,14 @@ for (let y = 0; y < cH; y++)
                 Pp[y * cW + x] = p0 + thB[y * cW + x];
             }
     }
-    let pressKernel = null;
-    function bindPressure(instance) {
+    let pressKernel: any = null;
+    function bindPressure(instance: any) {
         pressKernel = instance.exports;
     }
     function bindPressureFallback() {
         pressKernel = null;
     }
-    function pressureFields(Pp, thB, lat, itczArr, itczBase, itczMix, hE, fE, cW, cH) {
+    function pressureFields(Pp: any, thB: any, lat: any, itczArr: any, itczBase: number, itczMix: any, hE: number, fE: number, cW: number, cH: number) {
         if (!pressKernel)
             return false;
         try {
@@ -399,19 +399,19 @@ for (let y = 0; y < cH; y++)
         } catch (e) { return false; }
     }
     // 逐季风场（simulate 季节循环内拆出）：三圈环流+梯度风+越赤道气流，sin/cos/tanh/exp 直算（容差验收）。
-    function windFieldsJs(u, v, seaBreeze, Pp, rowPressure, lat, cosLat, regionalLand, fetchEquatorSea, fetchEquatorDeepSea, coastX, coastY, itczArr, itczBase, itczMix, declSeason, declPrev, cellKm, hE, fE, retro, cW, cH) {
+    function windFieldsJs(u: any, v: any, seaBreeze: any, Pp: any, rowPressure: any, lat: any, cosLat: any, regionalLand: any, fetchEquatorSea: any, fetchEquatorDeepSea: any, coastX: any, coastY: any, itczArr: any, itczBase: number, itczMix: any, declSeason: number, declPrev: number, cellKm: number, hE: number, fE: number, retro: number, cW: number, cH: number) {
 for (let y = 0; y < cH; y++) {
             const dxKm = cellKm * Math.max(0.08, cosLat[y]);
             // 科氏偏转随纬度连续变化（赤道处为 0），不在赤道两侧突然翻转
-            const defl = -retro * 45 * D2R * Math.max(-1, Math.min(1, lat[y] / 12));
+            const defl = -retro * 45 * D2RSim * Math.max(-1, Math.min(1, lat[y] / 12));
             const cd = Math.cos(defl), sd = Math.sin(defl);
             for (let x = 0; x < cW; x++) {
                 const ph = lat[y] - (itczBase + itczArr[x] * itczMix[y]), ap = Math.abs(ph), sg = ph >= 0 ? 1 : -1;
-                let u0, v0;
+                let u0: any, v0: any;
                 // 三圈环流：各圈交界处风速连续（信风在副高处平滑减弱到 0，再接西风带）
                 if (ap < hE) {
                     const t = ap / hE;
-                    u0 = -6 * (0.5 + 0.5 * Math.sin(Math.PI * t)) * (1 - smoothstep(0.62, 1, t));
+                    u0 = -6 * (0.5 + 0.5 * Math.sin(Math.PI * t)) * (1 - smoothstepSim(0.62, 1, t));
                     v0 = -sg * 3.2 * Math.sin(Math.PI * t);
                 }
                 else if (ap < fE) {
@@ -443,14 +443,14 @@ for (let y = 0; y < cH; y++) {
             }
         }
     }
-    let windKernel = null;
-    function bindWind(instance) {
+    let windKernel: any = null;
+    function bindWind(instance: any) {
         windKernel = instance.exports;
     }
     function bindWindFallback() {
         windKernel = null;
     }
-    function windFields(u, v, seaBreeze, Pp, rowPressure, lat, cosLat, regionalLand, fetchEquatorSea, fetchEquatorDeepSea, coastX, coastY, itczArr, itczBase, itczMix, declSeason, declPrev, cellKm, hE, fE, retro, cW, cH) {
+    function windFields(u: any, v: any, seaBreeze: any, Pp: any, rowPressure: any, lat: any, cosLat: any, regionalLand: any, fetchEquatorSea: any, fetchEquatorDeepSea: any, coastX: any, coastY: any, itczArr: any, itczBase: number, itczMix: any, declSeason: number, declPrev: number, cellKm: number, hE: number, fE: number, retro: number, cW: number, cH: number) {
         if (!windKernel)
             return false;
         try {
@@ -479,7 +479,7 @@ for (let y = 0; y < cH; y++) {
         } catch (e) { return false; }
     }
     // ITCZ（simulate 内拆出）：加权核（逐经度 exp 加权）入 Rust、平滑+摆动尾段留 JS；JS 全函数为兜底。
-    function itczOfJs(T, s, isLand, cosLat, lat, declSeason, itczN, seasonalNoise, cW, cH) {
+    function itczOfJs(T: any, s: number, isLand: any, cosLat: any, lat: any, declSeason: number, itczN: any, seasonalNoise: number, cW: number, cH: number) {
         const base = 0.45 * declSeason, out = new Float32Array(cW), lim = Math.abs(declSeason) * 1.05 + 4;
         for (let x = 0; x < cW; x++) {
             let tmax = -1e9;
@@ -522,10 +522,10 @@ for (let y = 0; y < cH; y++) {
             const wig = 3.5 * itczN(x / cW * 6, phase * 3.1) + 1.5 * itczN(x / cW * 17, 40 + phase);
             a[x] = Math.max(-lim, Math.min(lim, a[x] + wig)) - base;
         }
-        a.base = base;
+        (a as any).base = base;
         return a; // 存的是相对基准纬度的偏移
     }
-    function itczTailJs(a, s, base, lim, itczN, seasonalNoise, cW) {
+    function itczTailJs(a: any, s: number, base: number, lim: number, itczN: any, seasonalNoise: number, cW: number) {
         const R = Math.max(2, Math.round(cW / 64));
         for (let p = 0; p < 2; p++) {
             const b = new Float32Array(cW);
@@ -543,17 +543,17 @@ for (let y = 0; y < cH; y++) {
             const wig = 3.5 * itczN(x / cW * 6, phase * 3.1) + 1.5 * itczN(x / cW * 17, 40 + phase);
             a[x] = Math.max(-lim, Math.min(lim, a[x] + wig)) - base;
         }
-        a.base = base;
+        (a as any).base = base;
         return a; // 存的是相对基准纬度的偏移
     }
-    let itczKernel = null;
-    function bindItcz(instance) {
+    let itczKernel: any = null;
+    function bindItcz(instance: any) {
         itczKernel = instance.exports;
     }
     function bindItczFallback() {
         itczKernel = null;
     }
-    function itczCore(out, T, isLand, cosLat, lat, base, cW, cH) {
+    function itczCore(out: any, T: any, isLand: any, cosLat: any, lat: any, base: number, cW: number, cH: number) {
         if (!itczKernel)
             return false;
         try {
@@ -570,7 +570,7 @@ for (let y = 0; y < cH; y++) {
         } catch (e) { return false; }
     }
     // 降水蒸发预备段（simulate 季节循环内拆出）：evap/background/rateB/M 逐格计算，cl 的 simplex 调用留 JS。
-    function precipEvapJs(M, evap, rateB, background, T, u, v, Pp, anomaly, isLand, lakeCover, distOcean, eC, lat, itczArr, itczBase, itczMix, itczWidth, itczN, phase, hE, fE, cW, cH) {
+    function precipEvapJs(M: any, evap: any, rateB: any, background: any, T: any, u: any, v: any, Pp: any, anomaly: any, isLand: any, lakeCover: any, distOcean: any, eC: any, lat: any, itczArr: any, itczBase: number, itczMix: any, itczWidth: any, itczN: any, phase: number, hE: number, fE: number, cW: number, cH: number) {
 for (let y = 0; y < cH; y++) {
             for (let x = 0; x < cW; x++) {
                 const i = y * cW + x, ph = lat[y] - (itczBase + itczArr[x] * itczMix[y]);
@@ -590,26 +590,26 @@ for (let y = 0; y < cH; y++) {
                 if (isLand[i])
                   reach = distOcean[i] >= 1e9 ? 0 : 0.28 + 0.72 / (1 + distOcean[i] / 1000 + Math.max(0, eC[i]) / 3000);
                 const capacity = Math.min(1.45, Math.max(0.18, (T[i] + 25) / 42));
-                const polarSnow = 24 * smoothstep(fE + 5, 80, Math.abs(lat[y]));
+                const polarSnow = 24 * smoothstepSim(fE + 5, 80, Math.abs(lat[y]));
                 background[i] = ((24 + 160 * convergence * cl + 84 * storm) * capacity + polarSnow) * reach;
                 let r = 0.02 + 0.13 * cl * convergence + 0.0045 * Math.max(0, 1011 - Pp[i]);
                 r *= Math.max(0.22, Math.min(1, 1 - Math.max(0, Pp[i] - 1014) * 0.06));
                 if (isLand[i] && T[i] > 12)
                     r += 0.03 * Math.min(1, (T[i] - 12) / 14); // 夏季对流
-                r *= 1 - 0.4 * smoothstep(-6, -14, T[i]);
+                r *= 1 - 0.4 * smoothstepSim(-6, -14, T[i]);
                 rateB[i] = r;
                 M[i] = evap[i];
             }
         }
     }
-    let evapKernel = null;
-    function bindPrecipEvap(instance) {
+    let evapKernel: any = null;
+    function bindPrecipEvap(instance: any) {
         evapKernel = instance.exports;
     }
     function bindPrecipEvapFallback() {
         evapKernel = null;
     }
-    function precipEvap(M, evap, rateB, background, T, u, v, Pp, anomaly, isLand, lakeCover, distOcean, eC, lat, itczArr, itczBase, itczMix, itczWidth, itczN, phase, hE, fE, cW, cH) {
+    function precipEvap(M: any, evap: any, rateB: any, background: any, T: any, u: any, v: any, Pp: any, anomaly: any, isLand: any, lakeCover: any, distOcean: any, eC: any, lat: any, itczArr: any, itczBase: number, itczMix: any, itczWidth: any, itczN: any, phase: number, hE: number, fE: number, cW: number, cH: number) {
         if (!evapKernel)
             return false;
         try {
@@ -645,7 +645,7 @@ for (let y = 0; y < cH; y++) {
         } catch (e) { return false; }
     }
     // 降水终算段（simulate 季节循环内拆出）：海岸链闸门 + RAIN 归一订正 + 过境天气瞬时降水，exp/pow 直算（容差验收）。
-    function precipFinalJs(pr, passing, weightsByCell, normAt, s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetchEastSea, fetchWestSea, fetchEquatorSea, fetchEastLee, fetchWestLee, influence, transient, latArr, itczArr, itczBase, itczMix, normalBands, declSeason, tilt, cellKm, moisture, vapourGain, extraMoisture, hE, fE, cW, cH) {
+    function precipFinalJs(pr: any, passing: any, weightsByCell: any, normAt: any, s: number, rain: any, background: any, isLand: any, coastLand: any, distLand: any, distOcean: any, eC: any, regionalLand: any, coastalAnomaly: any, seaBreeze: any, windSea: any, T: any, Pp: any, u: any, v: any, contin: any, fetchEastSea: any, fetchWestSea: any, fetchEquatorSea: any, fetchEastLee: any, fetchWestLee: any, influence: any, transient: any, latArr: any, itczArr: any, itczBase: number, itczMix: any, normalBands: any, declSeason: number, tilt: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, hE: number, fE: number, cW: number, cH: number) {
         const pathValues = new Float64Array(20);
 for (let y = 0; y < cH; y++) {
           const lat = latArr[y], al = Math.abs(lat), warm = (declSeason / 23.44) * Math.tanh(lat / 9);
@@ -657,7 +657,7 @@ for (let y = 0; y < cH; y++) {
             const dryWest = Math.exp(-Math.pow((beltLatitude - hE + 3 - 7 * warm) / 15, 2));
             const moistEast = Math.exp(-Math.pow((beltLatitude - hE - 1) / 15, 2));
             const equatorial = Math.exp(-Math.pow(beltLatitude / 12, 2));
-            const westWind = smoothstep(hE - 4, hE + 10, beltLatitude);
+            const westWind = smoothstepSim(hE - 4, hE + 10, beltLatitude);
             const coastalMix = isLand[i] ? 1 : shore < 0 ? 0 : Math.max(0, 1 - distLand[i] / (3 * cellKm));
             // 此处的输送场为无量纲通量。海陆分别按一季有效输送量折合毫米。
             const rainMm = rain[i] * (14400 - 2000 * coastalMix);
@@ -695,7 +695,7 @@ for (let y = 0; y < cH; y++) {
                 const tradeInversion = Math.exp(-Math.pow((al - hE + 12) / 15, 2)) *
                     Math.min(1, 2 * west) * Math.max(0, Math.min(1, -coastalAnomaly[shore] / 1.3)) *
                     Math.min(1, Math.max(fetchEastLee[shore] / 1400, influence[6][shore]));
-                const westerlyLee = smoothstep(hE + 6, hE + 17, al) *
+                const westerlyLee = smoothstepSim(hE + 6, hE + 17, al) *
                     Math.min(1.5, Math.max(0, fetchWestLee[shore] - 350) / 1150);
                 const moistInflow = Math.max(0, seaBreeze[i]) / (2.5 + Math.abs(seaBreeze[i]));
                 const plateauLift = Math.min(1.5, influence[4][shore]) * influence[3][shore];
@@ -737,4 +737,4 @@ for (let y = 0; y < cH; y++) {
           }
         }
     }
-    let precipKernel = null;
+    let precipKernel: any = null;

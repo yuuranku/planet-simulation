@@ -1,20 +1,20 @@
     'use strict';
-    const D2R = Math.PI / 180;
-    function smoothstep(start, end, x) {
+    const D2RSim = Math.PI / 180;
+    function smoothstepSim(start: number, end: number, x: number) {
         const t = Math.max(0, Math.min(1, (x - start) / (end - start)));
         return t * t * (3 - 2 * t);
     }
-    const SEASONS = ['春分', '夏至', '秋分', '冬至'];
+    const SEASONSSim = ['春分', '夏至', '秋分', '冬至'];
     // 以每 10° 的近海面年均气温近似地球纬向温度梯度；海拔、海陆与洋流订正在格点计算。
     const EARTH_AIR = [27.3, 27.0, 25.5, 21.5, 15, 8, 2, -5, -14, -20];
     const EARTH_FLUX = 1361, EARTH_TILT = 23.44;
-    function insolation(latDeg, declDeg, S0) {
-        const p = latDeg * D2R, d = declDeg * D2R;
+    function insolation(latDeg: number, declDeg: number, S0: number) {
+        const p = latDeg * D2RSim, d = declDeg * D2RSim;
         const x = -Math.tan(p) * Math.tan(d);
         const h0 = x >= 1 ? 0 : x <= -1 ? Math.PI : Math.acos(x);
         return S0 / Math.PI * (h0 * Math.sin(p) * Math.sin(d) + Math.cos(p) * Math.cos(d) * Math.sin(h0));
     }
-    function chamferJs(W, H, isSrc, cellKm, cosLat) {
+    function chamferJs(W: number, H: number, isSrc: (i: number) => boolean, cellKm: number, cosLat: ArrayLike<number>) {
         // 两遍倒角距离（km），x 环绕近似：多做一轮
         const d = new Float32Array(W * H);
         for (let i = 0; i < d.length; i++)
@@ -65,14 +65,14 @@
         }
         return d;
     }
-    let chamferKernel = null;
-    function bindChamfer(instance) {
+    let chamferKernel: any = null;
+    function bindChamfer(instance: any) {
         chamferKernel = instance.exports;
     }
     function bindChamferFallback() {
         chamferKernel = null; // JS 兜底即 chamferJs 原两遍倒角传播
     }
-    function chamfer(W, H, isSrc, cellKm, cosLat) {
+    function chamfer(W: number, H: number, isSrc: (i: number) => boolean, cellKm: number, cosLat: ArrayLike<number>) {
         if (!chamferKernel)
             return chamferJs(W, H, isSrc, cellKm, cosLat);
         try {
@@ -96,14 +96,14 @@
             return new Float32Array(memory.buffer, chamfer_buffer(1), n).slice();
         } catch (e) { return chamferJs(W, H, isSrc, cellKm, cosLat); }
     }
-    let blurKernel;
-    function bindBlur(instance) {
+    let blurKernel: any;
+    function bindBlur(instance: any) {
         blurKernel = instance.exports;
     }
     function bindBlurFallback() {
         blurKernel = null; // JS 兜底即下方 blurJs 原实现
     }
-    function blur(a, W, H, r, passes) {
+    function blurSim(a: ArrayLike<number>, W: number, H: number, r: number, passes: number) {
         if (!blurKernel || a.length !== W * H)
             return blurJs(a, W, H, r, passes);
         const { memory, blur_prepare, blur_buffer, blur_run } = blurKernel;
@@ -115,7 +115,7 @@
         buffer = memory.buffer;
         return new Float32Array(buffer, blur_buffer(0), a.length).slice();
     }
-    function blurJs(a, W, H, r, passes) {
+    function blurJs(a: ArrayLike<number>, W: number, H: number, r: number, passes: number) {
         let src = Float32Array.from(a), tmp = new Float32Array(a.length);
         for (let p = 0; p < passes; p++) {
             for (let y = 0; y < H; y++) {
@@ -141,7 +141,7 @@
         return src;
     }
     // 风带驱动的表层输运流函数。海岸取同一等值线，西边界强化，副极地环流反向。
-    function oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir) {
+    function oceanTransportJs(C: any, isLand: ArrayLike<number>, distLand: ArrayLike<number>, westD: ArrayLike<number>, eastD: ArrayLike<number>, cellKm: number, hE: number, fE: number, retro: number, annualAir: ArrayLike<number>) {
       const W = C.W, H = C.H, N = W * H;
       let psi = new Float32Array(N), next = new Float32Array(N);
       const curU = new Float32Array(N), curV = new Float32Array(N), anomaly = new Float32Array(N);
@@ -251,14 +251,14 @@
       for (let i = 0; i < N; i++) anomaly[i] = Math.max(-7, Math.min(7, anomaly[i]));
       return { curU, curV, anomaly };
     }
-    let oceanKernel = null;
-    function bindOceanTransport(instance) {
+    let oceanKernel: any = null;
+    function bindOceanTransport(instance: any) {
         oceanKernel = instance.exports;
     }
     function bindOceanTransportFallback() {
         oceanKernel = null; // JS 兜底即 oceanTransportJs 原三段递推
     }
-    function oceanTransport(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir) {
+    function oceanTransport(C: any, isLand: ArrayLike<number>, distLand: ArrayLike<number>, westD: ArrayLike<number>, eastD: ArrayLike<number>, cellKm: number, hE: number, fE: number, retro: number, annualAir: ArrayLike<number>) {
         if (!oceanKernel)
             return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir);
         try {
@@ -274,17 +274,17 @@
             new Float32Array(memory.buffer, ocean_buffer(8), H).set(C.cosLat);
             new Float32Array(memory.buffer, ocean_buffer(9), H).set(annualAir);
             ocean_run(cellKm, hE, fE, retro);
-            const sl = k => new Float32Array(memory.buffer, ocean_buffer(k), N).slice();
+            const sl = (k: number) => new Float32Array(memory.buffer, ocean_buffer(k), N).slice();
             return { curU: sl(0), curV: sl(1), anomaly: sl(2) };
         } catch (e) { return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir); }
     }
     // Trace the reach of open-ocean air and the last upwind ridge on the climate grid.
     // Short crossings of bays or inland seas cannot supply a continental monsoon by themselves.
-    function marineExposureJs(C, land, elevation, cellKm, retro) {
+    function marineExposureJs(C: any, land: ArrayLike<number>, elevation: ArrayLike<number>, cellKm: number, retro: number) {
         const W = C.W, H = C.H, N = W * H;
         const flow = () => ({ sea: new Float32Array(N), lee: new Float32Array(N) });
         const east = flow(), west = flow(), equator = flow(), equatorDeep = flow();
-        function trace(start, stride, length, km, field, wrap, writeFrom = 0, writeTo = N, keepKm = 950, rechargeKm = 800) {
+        function trace(start: number, stride: number, length: number, km: number, field: { sea: Float32Array; lee: Float32Array }, wrap: boolean, writeFrom = 0, writeTo = N, keepKm = 950, rechargeKm = 800) {
             const keep = Math.exp(-km / keepKm), ridgeKeep = Math.exp(-km / 1500), recharge = Math.exp(-km / rechargeKm);
             let supply = 0, ridge = 0;
             for (let k = 0; k < length * (wrap ? 2 : 1); k++) {
@@ -311,13 +311,13 @@
         // 从南北两个方向追踪越过赤道的水汽，再按当地纬度混合两条路径。
         // 在跨赤道流动区，山脊和海峡对两支气流的作用可以不同。
         const fromSouth = flow(), fromNorth = flow();
-        for (const [field, reach, recharge] of [[equator, 950, 800], [equatorDeep, 3200, 1700]]) {
+        for (const [field, reach, recharge] of [[equator, 950, 800], [equatorDeep, 3200, 1700]] as Array<[{ sea: Float32Array; lee: Float32Array }, number, number]>) {
             for (let x = 0; x < W; x++) {
                 trace((H - 1) * W + x, -W, H, cellKm, fromSouth, false, 0, N, reach, recharge);
                 trace(x, W, H, cellKm, fromNorth, false, 0, N, reach, recharge);
             }
             for (let y = 0; y < H; y++) {
-                const w = smoothstep(-12, 12, C.lat[y]);
+                const w = smoothstepSim(-12, 12, C.lat[y]);
                 for (let i = y * W; i < (y + 1) * W; i++) {
                     field.sea[i] = w * fromSouth.sea[i] + (1 - w) * fromNorth.sea[i];
                     field.lee[i] = w * fromSouth.lee[i] + (1 - w) * fromNorth.lee[i];
@@ -327,14 +327,14 @@
         return { east, west, equator, equatorDeep };
     }
 
-    let mexpKernel = null;
-    function bindMarineExposure(instance) {
+    let mexpKernel: any = null;
+    function bindMarineExposure(instance: any) {
         mexpKernel = instance.exports;
     }
     function bindMarineExposureFallback() {
         mexpKernel = null; // JS 兜底即 marineExposureJs 原追踪循环
     }
-    function marineExposure(C, land, elevation, cellKm, retro) {
+    function marineExposure(C: any, land: ArrayLike<number>, elevation: ArrayLike<number>, cellKm: number, retro: number) {
         if (!mexpKernel)
             return marineExposureJs(C, land, elevation, cellKm, retro);
         try {
@@ -348,7 +348,7 @@
                 keepRow[y] = Math.exp(-km / 950);
                 ridgeRow[y] = Math.exp(-km / 1500);
                 rechargeRow[y] = Math.exp(-km / 800);
-                wRow[y] = smoothstep(-12, 12, C.lat[y]);
+                wRow[y] = smoothstepSim(-12, 12, C.lat[y]);
             }
             new Uint8Array(memory.buffer, mexp_buffer(8), N).set(land);
             new Float32Array(memory.buffer, mexp_buffer(9), N).set(elevation);
@@ -357,7 +357,7 @@
             new Float64Array(memory.buffer, mexp_buffer(12), H).set(rechargeRow);
             new Float64Array(memory.buffer, mexp_buffer(13), H).set(wRow);
             mexp_run(retro, Math.exp(-cellKm / 950), Math.exp(-cellKm / 3200), Math.exp(-cellKm / 1500), Math.exp(-cellKm / 800), Math.exp(-cellKm / 1700));
-            const sl = k => new Float32Array(memory.buffer, mexp_buffer(k), N).slice();
+            const sl = (k: number) => new Float32Array(memory.buffer, mexp_buffer(k), N).slice();
             return {
                 east: { sea: sl(0), lee: sl(1) }, west: { sea: sl(2), lee: sl(3) },
                 equator: { sea: sl(4), lee: sl(5) }, equatorDeep: { sea: sl(6), lee: sl(7) },
@@ -365,12 +365,12 @@
         } catch (e) { return marineExposureJs(C, land, elevation, cellKm, retro); }
     }
     // 沿当季上风向回溯，越过山脊的海洋水汽按高度损失。
-    function windMarineJs(C, isLand, height, cellKm, u, v, reachKm) {
+    function windMarineJs(C: any, isLand: ArrayLike<number>, height: ArrayLike<number>, cellKm: number, u: ArrayLike<number>, v: ArrayLike<number>, reachKm: number) {
         const W = C.W, H = C.H, N = W * H, out = new Float32Array(N);
         const reachSteps = Math.max(12, Math.round(reachKm / cellKm));
         const decay = Math.exp(-cellKm / 2200);
         for (let y = 0; y < H; y++) {
-            const cos = Math.max(0.08, Math.cos((90 - (y + 0.5) / H * 180) * D2R));
+            const cos = Math.max(0.08, Math.cos((90 - (y + 0.5) / H * 180) * D2RSim));
             for (let x = 0; x < W; x++) {
                 const i = y * W + x;
                 if (!isLand[i]) { out[i] = 1; continue; }
@@ -393,14 +393,14 @@
         }
         return out;
     }
-    let windMarineKernel = null;
-    function bindWindMarine(instance) {
+    let windMarineKernel: any = null;
+    function bindWindMarine(instance: any) {
         windMarineKernel = instance.exports;
     }
     function bindWindMarineFallback() {
         windMarineKernel = null; // JS 兜底即 windMarineJs 原回溯循环
     }
-    function windMarine(C, isLand, height, cellKm, u, v, reachKm) {
+    function windMarine(C: any, isLand: ArrayLike<number>, height: ArrayLike<number>, cellKm: number, u: ArrayLike<number>, v: ArrayLike<number>, reachKm: number) {
         if (!windMarineKernel)
             return windMarineJs(C, isLand, height, cellKm, u, v, reachKm);
         try {
@@ -411,7 +411,7 @@
             const reachSteps = Math.max(12, Math.round(reachKm / cellKm));
             const cosRow = new Float64Array(H), speed = new Float64Array(N);
             for (let y = 0; y < H; y++)
-                cosRow[y] = Math.max(0.08, Math.cos((90 - (y + 0.5) / H * 180) * D2R));
+                cosRow[y] = Math.max(0.08, Math.cos((90 - (y + 0.5) / H * 180) * D2RSim));
             for (let i = 0; i < N; i++)
                 speed[i] = Math.hypot(u[i], v[i]);
             new Uint8Array(memory.buffer, windmarine_buffer(1), N).set(isLand);
@@ -426,7 +426,7 @@
     }
     // A fine coastal land cell may sit inside a mostly marine climate cell. Sample both
     // sides of the same coastal air mass before the final bilinear interpolation.
-    function nearestCoastLandJs(C, land, distance, cellKm) {
+    function nearestCoastLandJs(C: any, land: ArrayLike<number>, distance: ArrayLike<number>, cellKm: number) {
         const W = C.W, H = C.H, out = new Int32Array(W * H).fill(-1);
         for (let y = 0; y < H; y++) {
             const cos = Math.max(0.12, C.cosLat[y]);
@@ -446,14 +446,14 @@
         }
         return out;
     }
-    let coastLandKernel = null;
-    function bindNearestCoastLand(instance) {
+    let coastLandKernel: any = null;
+    function bindNearestCoastLand(instance: any) {
         coastLandKernel = instance.exports;
     }
     function bindNearestCoastLandFallback() {
         coastLandKernel = null; // JS 兜底即 nearestCoastLandJs 原 5x5 搜索
     }
-    function nearestCoastLand(C, land, distance, cellKm) {
+    function nearestCoastLand(C: any, land: ArrayLike<number>, distance: ArrayLike<number>, cellKm: number) {
         if (!coastLandKernel)
             return nearestCoastLandJs(C, land, distance, cellKm);
         try {
@@ -470,9 +470,9 @@
     }
     // Low-order calibration of the circulation model. Latitude bands follow the simulated
     // Hadley edge, seasons follow tilt, and the coast axes follow the direction of rotation.
-    function circulationContextJs(C, land, terrain, cellKm, retro) {
+    function circulationContextJs(C: any, land: ArrayLike<number>, terrain: ArrayLike<number>, cellKm: number, retro: number) {
         const W = C.W, H = C.H, N = W * H;
-        const highland = blur(terrain, W, H, Math.max(1, Math.round(240 / cellKm)), 1);
+        const highland = blurSim(terrain, W, H, Math.max(1, Math.round(240 / cellKm)), 1);
         const fields = Array.from({ length: 7 }, () => new Float32Array(N));
         const dy = Math.max(1, Math.round(1150 / cellKm));
         for (let y = 0; y < H; y++) {
@@ -494,19 +494,19 @@
         }
         return fields;
     }
-    let circKernel = null;
-    function bindCirculation(instance) {
+    let circKernel: any = null;
+    function bindCirculation(instance: any) {
         circKernel = instance.exports;
     }
     function bindCirculationFallback() {
         circKernel = null; // JS 兜底即 circulationContextJs 原逐行偏移取样
     }
-    function circulationContext(C, land, terrain, cellKm, retro) {
+    function circulationContext(C: any, land: ArrayLike<number>, terrain: ArrayLike<number>, cellKm: number, retro: number) {
         if (!circKernel)
             return circulationContextJs(C, land, terrain, cellKm, retro);
         try {
             const { W, H } = C, N = W * H;
-            const highland = blur(terrain, W, H, Math.max(1, Math.round(240 / cellKm)), 1);
+            const highland = blurSim(terrain, W, H, Math.max(1, Math.round(240 / cellKm)), 1);
             const { memory, circ_prepare, circ_buffer, circ_run } = circKernel;
             if (!circ_prepare(W, H))
                 return circulationContextJs(C, land, terrain, cellKm, retro);
@@ -527,7 +527,7 @@
             return Array.from({ length: 7 }, (_, k) => new Float32Array(memory.buffer, circ_buffer(k), N).slice());
         } catch (e) { return circulationContextJs(C, land, terrain, cellKm, retro); }
     }
-    function moistureTerms(out, fields, i, tropical, subtropical, middle, warm, spring) {
+    function moistureTerms(out: Float64Array, fields: ArrayLike<ArrayLike<number>>, i: number, tropical: number, subtropical: number, middle: number, warm: number, spring: number) {
         const e = fields[0][i], w = fields[1][i], q = fields[2][i], land = fields[3][i];
         const mountain = fields[4][i], westRidge = fields[5][i], eastRidge = fields[6][i];
         out[0] = 1; out[1] = e; out[2] = w; out[3] = q; out[4] = land;
@@ -538,8 +538,8 @@
         out[16] = warm * q * land; out[17] = warm * mountain * Math.max(e, w, q);
         out[18] = warm * westRidge; out[19] = spring * mountain;
     }
-    function normalTerms(out, tropical, high, middle, polar, east, west, equator, eastLee, westLee,
-                         inland, landmass, height, oceanHeat, warm, spring, base) {
+    function normalTerms(out: Float64Array, tropical: number, high: number, middle: number, polar: number, east: number, west: number, equator: number, eastLee: number, westLee: number,
+                         inland: number, landmass: number, height: number, oceanHeat: number, warm: number, spring: number, base: number) {
         const dryInterior = high * inland, wetEast = high * east, dryWest = high * west;
         const tropicalSea = tropical * equator, frontalSea = middle * west;
         const upwindRidge = Math.log1p((middle * westLee + tropical * eastLee) / 650);
@@ -560,12 +560,12 @@
     // Maritime exposure of passing weather systems, independent of a quarter's mean wind.
     // Integrate finite ocean fetch along eight bearings. Water behind a divide is discounted;
     // the same ocean-free interior cannot recharge itself. Sample on physical km scales.
-    function transientFetchJs(C, land, height, km, reachKm) {
+    function transientFetchJs(C: any, land: ArrayLike<number>, height: ArrayLike<number>, km: number, reachKm: number) {
         const W=C.W, H=C.H, dirs=[[1,0],[1,1],[0,1],[-1,1],[-1,0],[-1,-1],[0,-1],[1,-1]];
         const fields=dirs.map(()=>new Float32Array(W*H));
         const step=190, decay=Math.exp(-step/reachKm);
         for (let y=0;y<H;y++) for(let d=0;d<8;d++) {
-            const [dx,dy]=dirs[d], len=Math.hypot(dx,dy), offsets=[];
+            const [dx,dy]=dirs[d], len=Math.hypot(dx,dy), offsets: number[][] = [];
             for(let k=1,w=1;k<=50;k++,w*=decay){
                 const yy=y+Math.round(dy*k*step/(len*km)); if(yy<0||yy>=H) break;
                 offsets.push([yy*W,Math.round(dx*k*step/(len*km*Math.max(.12,(C.cosLat[y]+C.cosLat[yy])/2))),w*(1-decay)]);
@@ -579,14 +579,14 @@
         }
         return {fields,dirs};
     }
-    let tfetchKernel = null;
-    function bindTransientFetch(instance) {
+    let tfetchKernel: any = null;
+    function bindTransientFetch(instance: any) {
         tfetchKernel = instance.exports;
     }
     function bindTransientFetchFallback() {
         tfetchKernel = null; // JS 兜底即 transientFetchJs 原偏移表累加
     }
-    function transientFetch(C, land, height, km, reachKm) {
+    function transientFetch(C: any, land: ArrayLike<number>, height: ArrayLike<number>, km: number, reachKm: number) {
         if (!tfetchKernel)
             return transientFetchJs(C, land, height, km, reachKm);
         try {
@@ -603,7 +603,7 @@
         } catch (e) { return transientFetchJs(C, land, height, km, reachKm); }
     }
     // 用气温图同一递减率把参考气压换算到地表，取类地重力和干空气气体常数。
-    function surfacePressure(reference, seaLevelC, height) {
+    function surfacePressure(reference: number, seaLevelC: number, height: number) {
         const temperature = Math.max(100, 273.15 + seaLevelC);
         const ratio = Math.max(0.01, 1 - 0.0065 * Math.max(0, height) / temperature);
         return reference * ratio ** (9.80665 / (287.05 * 0.0065));
@@ -612,7 +612,7 @@
     // 四季都以毫米计。先求周期初值，再按月序分配水量。净积雪不作为当年径流。
     // 单格计算无回调，复用四季缓冲，避免全图逐格分配数组。
     const liquid = new Float64Array(4), demand = new Float64Array(4);
-    function waterYear(Ts, Ps, i, elevation, flow, evaporation) {
+    function waterYear(Ts: ArrayLike<ArrayLike<number>>, Ps: Float32Array[], i: number, elevation: number, flow: { [index: number]: number } | null, evaporation: { [index: number]: number } | null) {
         const lapse = 0.0065 * Math.max(0, elevation);
         let snow = 0;
         for (let s = 0; s < 4; s++) {
@@ -654,12 +654,12 @@
 
     // 天气系统只在有湿空气、可抬升处影响季均雨量。经校正的季雨量和锋面估计按占比混合。
     // 再从地表实际蒸散中回收一小部分。每轮从同一个外源降水场起算，不累加历次蒸散。
-    function seasonalWaterJs(T0, Ps, land, height, fronts, weight) {
+    function seasonalWaterJs(T0: ArrayLike<ArrayLike<number>>, Ps: Float32Array[], land: ArrayLike<number>, height: ArrayLike<number>, fronts: Float32Array[], weight: ArrayLike<ArrayLike<number>>) {
         const base = new Float64Array(4), share = new Float64Array(4), et = new Float64Array(4);
         for (let i = 0; i < land.length; i++) {
             if (land[i] === 0) continue;
             const h = Math.max(0, height[i]);
-            const humid = smoothstep(900, 2000, Ps[0][i] + Ps[1][i] + Ps[2][i] + Ps[3][i]);
+            const humid = smoothstepSim(900, 2000, Ps[0][i] + Ps[1][i] + Ps[2][i] + Ps[3][i]);
             for (let s = 0; s < 4; s++) {
                 const rain = Ps[s][i];
                 const wet = rain / (rain + 150);
@@ -668,7 +668,7 @@
                 const missing = Math.max(0, fronts[s][i] - rain);
                 base[s] = rain + land[i] * weight[s][i] * missing;
                 const t = T0[s][i] - 0.0065 * h;
-                share[s] = (0.13 + 0.20 * humid * smoothstep(20, 26, t)) * land[i] * wet * smoothstep(2, 22, t);
+                share[s] = (0.13 + 0.20 * humid * smoothstepSim(20, 26, t)) * land[i] * wet * smoothstepSim(2, 22, t);
                 Ps[s][i] = base[s];
             }
             for (let step = 0; step < 8; step++) {
@@ -684,14 +684,14 @@
         }
     }
 
-    let swaterKernel = null;
-    function bindSeasonalWater(instance) {
+    let swaterKernel: any = null;
+    function bindSeasonalWater(instance: any) {
         swaterKernel = instance.exports;
     }
     function bindSeasonalWaterFallback() {
         swaterKernel = null; // JS 兜底即 seasonalWaterJs 原体（含 waterYear 迭代）
     }
-    function seasonalWater(T0, Ps, land, height, fronts, weight) {
+    function seasonalWater(T0: ArrayLike<ArrayLike<number>>, Ps: Float32Array[], land: ArrayLike<number>, height: ArrayLike<number>, fronts: Float32Array[], weight: ArrayLike<ArrayLike<number>>) {
         if (!swaterKernel)
             return seasonalWaterJs(T0, Ps, land, height, fronts, weight);
         try {

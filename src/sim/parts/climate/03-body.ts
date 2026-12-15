@@ -1,10 +1,10 @@
-    function bindPrecip(instance) {
+    function bindPrecip(instance: any) {
         precipKernel = instance.exports;
     }
     function bindPrecipFallback() {
         precipKernel = null;
     }
-    function precipFinal(pr, passing, weightsByCell, s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetchEastSea, fetchWestSea, fetchEquatorSea, fetchEastLee, fetchWestLee, influence, transient, latArr, itczArr, itczBase, itczMix, normalBands, declSeason, tilt, cellKm, moisture, vapourGain, extraMoisture, hE, fE, cW, cH) {
+    function precipFinal(pr: any, passing: any, weightsByCell: any, s: number, rain: any, background: any, isLand: any, coastLand: any, distLand: any, distOcean: any, eC: any, regionalLand: any, coastalAnomaly: any, seaBreeze: any, windSea: any, T: any, Pp: any, u: any, v: any, contin: any, fetchEastSea: any, fetchWestSea: any, fetchEquatorSea: any, fetchEastLee: any, fetchWestLee: any, influence: any, transient: any, latArr: any, itczArr: any, itczBase: number, itczMix: any, normalBands: any, declSeason: number, tilt: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, hE: number, fE: number, cW: number, cH: number) {
         if (!precipKernel)
             return false;
         try {
@@ -80,7 +80,7 @@
             return true;
         } catch (e) { return false; }
     }
-    function simulate(P, cfg, progress) {
+    function simulate(P: any, cfg: any, progress: any) {
         const { cW, cH, C } = P;
         const N = cW * cH, f = P.W / cW;
         const cellKm = 2 * Math.PI * cfg.radius / cW;
@@ -103,8 +103,8 @@
         const isLand = new Uint8Array(N);
         for (let i = 0; i < N; i++)
             isLand[i] = landC[i] >= 0.5 ? 1 : 0;
-        const distOcean = chamfer(cW, cH, i => !isLand[i], cellKm, C.cosLat);
-        const distLand = chamfer(cW, cH, i => isLand[i], cellKm, C.cosLat);
+        const distOcean = chamfer(cW, cH, (i: number) => !isLand[i], cellKm, C.cosLat);
+        const distLand = chamfer(cW, cH, (i: number): any => isLand[i], cellKm, C.cosLat);
         const retro = cfg.retro ? -1 : 1;
         const tilt = cfg.tilt, S0 = cfg.flux;
         const decl = [0, tilt, 0, -tilt], prev = [3, 0, 1, 2];
@@ -112,8 +112,8 @@
         // 日照（逐行）
         const Q = [0, 1, 2, 3].map(() => new Float32Array(cH));
         const Qann = new Float32Array(cH), annualAir = new Float32Array(cH);
-        const ringShadow = (lat, declination) => ring ? 1 - .28 * smoothstep(0, 5, -Math.sign(lat) * declination)
-            * smoothstep(4, 10, Math.abs(lat)) * (1 - smoothstep(28, 36, Math.abs(lat))) : 1;
+        const ringShadow = (lat: number, declination: number) => ring ? 1 - .28 * smoothstepSim(0, 5, -Math.sign(lat) * declination)
+            * smoothstepSim(4, 10, Math.abs(lat)) * (1 - smoothstepSim(28, 36, Math.abs(lat))) : 1;
         for (let y = 0; y < cH; y++) {
           const lat = C.lat[y];
           for (let s = 0; s < 4; s++)
@@ -158,7 +158,7 @@
         }
         const hE = Math.max(18, Math.min(42, 30 + (cfg.day - 24) * 4 / 6)), fE = Math.max(44, Math.min(74, 60 + (cfg.day - 24)));
         const { curU, curV, anomaly } = oceanTransport(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir);
-        const regionalLand = blur(landC, cW, cH, Math.max(2, Math.round(650 / cellKm)), 2);
+        const regionalLand = blurSim(landC, cW, cH, Math.max(2, Math.round(650 / cellKm)), 2);
         const influence = circulationContext(C, regionalLand, eC, cellKm, retro);
         const coastLand = nearestCoastLand(C, isLand, distLand, cellKm);
         const fetch = marineExposure(C, isLand, eC, cellKm, retro);
@@ -171,14 +171,14 @@
         const vapourGain = 1 + Math.min(1, 0.07 * warming);
         const fronts = [], frontWeight = [];
         const normalValues = new Float64Array(32), pathValues = new Float64Array(MOISTURE_PATH.length);
-        const normalBands = Array.from(C.lat, latitude => {
+        const normalBands = Array.from(C.lat, (latitude: number) => {
             const a = Math.abs(latitude);
             return [Math.exp(-Math.pow(a / Math.max(9, hE * 0.6), 2)),
                     Math.exp(-Math.pow((a - (hE - 3)) / 14, 2)),
                     Math.exp(-Math.pow((a - (hE + fE) / 2 - 2) / 15, 2)),
                     Math.max(0, Math.min(1, (a - fE + 5) / 25))];
         });
-        function normalAdjustment(y, i, season, base, weights) {
+        function normalAdjustment(y: number, i: number, season: number, base: number, weights: any) {
             const j = coastLand[i];
             if (j < 0) return 0;
             const b = normalBands[y], hemisphere = Math.tanh(C.lat[y] / 9), tiltRatio = Math.min(1.55, tilt / EARTH_TILT);
@@ -192,7 +192,7 @@
             return sum * (isLand[i] ? 1 : Math.max(0, 1 - distLand[i] / (3 * cellKm)));
         }
         const coastX = new Float32Array(N), coastY = new Float32Array(N), coastReach = new Float32Array(N);
-        const signedDistance = i => distOcean[i] - distLand[i];
+        const signedDistance = (i: number) => distOcean[i] - distLand[i];
         for (let y = 0; y < cH; y++) {
           const al = Math.abs(C.lat[y]);
           const dx = cellKm * Math.max(0.05, C.cosLat[y]);
@@ -219,20 +219,20 @@
         // 一季越长，海陆越接近各自的季节平衡温度。问卷的年长单位为当地太阳日。
         const seasonResponse = Math.min(1.65, Math.max(0.45, Math.sqrt(cfg.yearDays * cfg.day / (365.242 * 24))));
         const T0 = [], Ps = [], U = [], V = [], Pr = [];
-        const seasonalNoise = smoothstep(0, EARTH_TILT, tilt);
+        const seasonalNoise = smoothstepSim(0, EARTH_TILT, tilt);
         const T0ann = new Float32Array(N);
         const itczN = G.Noise.simplex2(cfg.seed + 707);
         // 逐经度的赤道辐合带：跟随热赤道（夏季大陆把它拉向高纬 → 季风），沿经度平滑并带轻微摆动，
         // 不再是一条按纬度画死的直线（否则雨林带、沙漠边缘、风带都会被横向切成直线）。
-        function itczOf(T, s) {
+        function itczOf(T: any, s: number) {
             const base = 0.45 * decl[s], lim = Math.abs(decl[s]) * 1.05 + 4, out = new Float32Array(cW);
             if (itczCore(out, T, isLand, C.cosLat, C.lat, base, cW, cH))
                 return itczTailJs(out, s, base, lim, itczN, seasonalNoise, cW);
             return itczOfJs(T, s, isLand, C.cosLat, C.lat, decl[s], itczN, seasonalNoise, cW, cH);
         }
         // 某格所用的辐合带纬度：偏移只作用于热带与副热带，向高纬渐隐（否则极区格距极小，经向起伏会被放大成竖条纹）
-        const itczMix = Float32Array.from(C.lat, la => 1 - smoothstep(28, 62, Math.abs(la)));
-        const itczAt = (A, x, y) => A.base + A[x] * itczMix[y];
+        const itczMix = Float32Array.from(C.lat, (la: number) => 1 - smoothstepSim(28, 62, Math.abs(la)));
+        const itczAt = (A: any, x: number, y: number) => A.base + A[x] * itczMix[y];
         const contin = new Float32Array(N);
         for (let i = 0; i < N; i++)
             contin[i] = isLand[i] ? Math.min(1, distOcean[i] / 1800) : 0;
@@ -241,7 +241,7 @@
         {
             const adv = new Float32Array(N), keepOcean = Math.exp(-cellKm / 450), keepLand = Math.exp(-cellKm / 2600);
             for (let y = 0; y < cH; y++) {
-                const o = y * cW, wBelt = smoothstep(hE - 10, hE + 6, Math.abs(C.lat[y]));
+                const o = y * cW, wBelt = smoothstepSim(hE - 10, hE + 6, Math.abs(C.lat[y]));
                 if (wBelt <= 0)
                     continue;
                 let c = 0;
@@ -254,7 +254,7 @@
                             adv[i] = isLand[i] ? wBelt * c : 0;
                     }
             }
-            const advB = blur(adv, cW, cH, 2, 1);
+            const advB = blurSim(adv, cW, cH, 2, 1);
             for (let i = 0; i < N; i++)
                 if (isLand[i]) {
                     const c = Math.max(contin[i], Math.min(1, advB[i]));
@@ -263,14 +263,14 @@
                 }
         }
         const correctWind = G.SeasonalNormals.windCorrection(P, cfg, isLand, eC, cellKm, hE, distOcean, distLand,
-            coastX, coastY, coastReach, coastalAnomaly, fetch, curU, curV, blur);
+            coastX, coastY, coastReach, coastalAnomaly, fetch, curU, curV, blurSim);
         let adv = null;
         for (let s = 0; s < 4; s++) {
-            progress('四季气候 · ' + SEASONS[s], 0.55 + s * 0.05);
+            progress('四季气候 · ' + SEASONSSim[s], 0.55 + s * 0.05);
             const phase = s * seasonalNoise;
             const T = new Float32Array(N), seaBreeze = new Float32Array(N);
             if (!temperatureSeason(T, seaBreeze, T0ann, s === 0, s, tilt, isLand, lakeCover, continW, continS, coastalAnomaly, anomaly, coastLand, coastReach, distOcean, distLand, eC, regionalLand, fetch.east.sea, fetch.west.sea, fetch.equator.sea, fetch.east.lee, fetch.west.lee, normalBands, annualAir, Q[s], Q[prev[s]], Qann, C.lat, decl[s], seasonResponse, hE, cellKm, cfg.tempBias, 80 * (S0 / EARTH_FLUX - 1), cW, cH))
-                temperatureSeasonJs(T, seaBreeze, T0ann, s === 0, (y, i, base) => normalAdjustment(y, i, s, base, TEMP_NORMAL), isLand, lakeCover, continW, continS, coastalAnomaly, anomaly, fetch.east.sea, fetch.west.sea, coastLand, coastReach, annualAir, Q[s], Q[prev[s]], Qann, C.lat, decl[s], seasonResponse, hE, cfg.tempBias, 80 * (S0 / EARTH_FLUX - 1), cW, cH);
+                temperatureSeasonJs(T, seaBreeze, T0ann, s === 0, (y: number, i: number, base: number) => normalAdjustment(y, i, s, base, TEMP_NORMAL), isLand, lakeCover, continW, continS, coastalAnomaly, anomaly, fetch.east.sea, fetch.west.sea, coastLand, coastReach, annualAir, Q[s], Q[prev[s]], Qann, C.lat, decl[s], seasonResponse, hE, cfg.tempBias, 80 * (S0 / EARTH_FLUX - 1), cW, cH);
             T0.push(T);
             // 气压：纬向带 + 热力异常（陆地夏低冬高 → 季风）
             const itczX = itczOf(T, s);
@@ -286,7 +286,7 @@
                 const y = (i / cW) | 0;
                 th[i] = -0.55 * (T[i] - rowMean[y]);
             }
-            const thB = blur(th, cW, cH, 5, 2);
+            const thB = blurSim(th, cW, cH, 5, 2);
             const Pp = new Float32Array(N);
             if (!pressureFields(Pp, thB, C.lat, itczX, itczX.base, itczMix, hE, fE, cW, cH))
                 pressureFieldsJs(Pp, thB, C.lat, itczX, itczX.base, itczMix, hE, fE, cW, cH);
@@ -307,7 +307,7 @@
             V.push(v);
             // 降水：半拉格朗日水汽输送
             const M = new Float32Array(N), Mn = new Float32Array(N), rain = new Float32Array(N);
-            const itczWidth = Float32Array.from({ length: cW }, (_, x) => 7 + 1.5 * itczN(x / cW * 7, 70 + phase));
+            const itczWidth = Float32Array.from({ length: cW }, (_: any, x: number) => 7 + 1.5 * itczN(x / cW * 7, 70 + phase));
             const evap = new Float32Array(N), rateB = new Float32Array(N), background = new Float32Array(N);
             if (!precipEvap(M, evap, rateB, background, T, u, v, Pp, anomaly, isLand, lakeCover, distOcean, eC, C.lat, itczX, itczX.base, itczMix, itczWidth, itczN, phase, hE, fE, cW, cH))
                 precipEvapJs(M, evap, rateB, background, T, u, v, Pp, anomaly, isLand, lakeCover, distOcean, eC, C.lat, itczX, itczX.base, itczMix, itczWidth, itczN, phase, hE, fE, cW, cH);
@@ -326,17 +326,17 @@
 
             const pr = new Float32Array(N), passing = new Float32Array(N), weightsByCell = new Float32Array(N);
             if (!precipFinal(pr, passing, weightsByCell, s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetch.east.sea, fetch.west.sea, fetch.equator.sea, fetch.east.lee, fetch.west.lee, influence, transient, C.lat, itczX, itczX.base, itczMix, normalBands, decl[s], tilt, cellKm, cfg.moisture, vapourGain, extraMoisture, hE, fE, cW, cH))
-                precipFinalJs(pr, passing, weightsByCell, (y, i, base) => normalAdjustment(y, i, s, base, RAIN_NORMAL), s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetch.east.sea, fetch.west.sea, fetch.equator.sea, fetch.east.lee, fetch.west.lee, influence, transient, C.lat, itczX, itczX.base, itczMix, normalBands, decl[s], tilt, cellKm, cfg.moisture, vapourGain, extraMoisture, hE, fE, cW, cH);
-            const precip = blur(pr, cW, cH, 1, 1);
+                precipFinalJs(pr, passing, weightsByCell, (y: number, i: number, base: number) => normalAdjustment(y, i, s, base, RAIN_NORMAL), s, rain, background, isLand, coastLand, distLand, distOcean, eC, regionalLand, coastalAnomaly, seaBreeze, windSea, T, Pp, u, v, contin, fetch.east.sea, fetch.west.sea, fetch.equator.sea, fetch.east.lee, fetch.west.lee, influence, transient, C.lat, itczX, itczX.base, itczMix, normalBands, decl[s], tilt, cellKm, cfg.moisture, vapourGain, extraMoisture, hE, fE, cW, cH);
+            const precip = blurSim(pr, cW, cH, 1, 1);
             // Roundoff in the moving sum can leave a trace of negative rain in dry cells.
             for (let i = 0; i < precip.length; i++)
                 if (precip[i] < 0)
                     precip[i] = 0;
             Ps.push(precip);
-            fronts.push(blur(passing, cW, cH, 1, 1));
-            frontWeight.push(blur(weightsByCell, cW, cH, 1, 1));
+            fronts.push(blurSim(passing, cW, cH, 1, 1));
+            frontWeight.push(blurSim(weightsByCell, cW, cH, 1, 1));
         }
-        G.SeasonalNormals.adjust(C, landC, eC, cellKm, hE, cfg, T0, T0ann, Ps, U, V, distOcean, coastalAnomaly, blur);
+        G.SeasonalNormals.adjust(C, landC, eC, cellKm, hE, cfg, T0, T0ann, Ps, U, V, distOcean, coastalAnomaly, blurSim);
         seasonalWater(T0, Ps, landC, eC, fronts, frontWeight);
         const monsoon = seasonalOnshore(C, landC, U, V, cellKm);
         return { cW, cH, f, cellKm, T0, T0ann, Ps, U, V, Pr, isLand, distOcean, distLand, anomaly, coastalAnomaly, curU, curV, monsoon, decl, hE, fE };
@@ -357,7 +357,7 @@
         ['Cwc', '冬干暖温气候（短夏）', '#55966b'], ['Dsb', '夏干大陆性气候（温夏）', '#b96cbd'],
         ['Dsc', '夏干亚寒带气候（短夏）', '#995ca6'], ['Dsd', '夏干亚寒带气候（严冬）', '#7a4c87']
     ];
-    const BIOMES = [
+    const BIOMESSim = [
         ['冰盖', '#eef3f6'], ['苔原', '#bfc6b4'], ['北方针叶林', '#5f8f6e'], ['温带草原', '#c9d38c'], ['温带落叶林', '#7fb069'],
         ['温带雨林', '#3f8f6a'], ['地中海灌丛', '#b9b96a'], ['温带荒漠', '#dccb9a'], ['热带荒漠', '#ecd29a'], ['稀树草原', '#d6c66c'],
         ['热带季雨林', '#8cbf5a'], ['热带雨林', '#3f9a4c'], ['高山草甸与裸岩', '#b3a79a'], ['山地常绿林', '#648c62'], ['山地疏林与草地', '#a6af73']
@@ -368,7 +368,7 @@
     const monthSin = [0, 0.5, Math.sqrt(3) / 2, 1, Math.sqrt(3) / 2, 0.5];
     const monthSemi = [1, 0.5, -0.5, -1, -0.5, 0.5];
     const annualScale = 1.5 / (1 + Math.sqrt(3));
-    function temperatureMonths(t0, t1, t2, t3, out = {}) {
+    function temperatureMonths(t0: number, t1: number, t2: number, t3: number, out: any = {}) {
         const mean = (t0 + t1 + t2 + t3) / 4;
         const a = (t0 - t2) * annualScale, b = (t1 - t3) * annualScale;
         const c = (t0 + t2 - t1 - t3) * 0.375;
@@ -378,7 +378,7 @@
             const low = mid - swing, high = mid + swing;
             tmin = Math.min(tmin, low);
             tmax = Math.max(tmax, high);
-            warmMonths += (low > 10) + (high > 10);
+            warmMonths += ((low > 10) as any) + (high > 10);
         }
         out.tmin = tmin;
         out.tmax = tmax;
@@ -386,10 +386,10 @@
         return out;
     }
     const continentalSummerDry = [14, 27, 28, 29], continentalWinterDry = [15, 22, 23, 24];
-    const isPolar = k => k === 20 || k === 21;
+    const isPolar = (k: number) => k === 20 || k === 21;
     // Each season stores a three-month total. Reconstruct a limited slope and curvature
     // within the quarter, preserving its total even at a nearly rainless seasonal minimum.
-    function monthlyRain(previous, current, next, out, i) {
+    function monthlyRain(previous: number, current: number, next: number, out: Float64Array, i: number) {
         const mean = current / 3, slope = (next - previous) / 18, curve = (previous + next - 2 * current) / 162;
         const low = Math.min(curve - slope, -2 * curve, curve + slope);
         const limit = low < -0.70 * mean ? -0.70 * mean / low : 1;
@@ -397,16 +397,16 @@
         out[i + 1] = mean - limit * 2 * curve;
         out[i + 2] = Math.max(0, current - out[i] - out[i + 1]);
     }
-    function derive(P, K, cfg, progress) {
+    function derive(P: any, K: any, cfg: any, progress: any) {
         const W = P.W, H = P.H, N = W * H, cW = K.cW, cH = K.cH;
         progress('气候分类', 0.76);
-        const up = a => P.upsample(a, cW, cH, W, H);
+        const up = (a: any) => P.upsample(a, cW, cH, W, H);
         const Ts = K.T0.map(up), Ps = K.Ps.map(up);
         const Tann = new Float32Array(N), Pann = new Float32Array(N), snowLine = new Float32Array(N);
         const koppen = new Uint8Array(N), biome = new Uint8Array(N), snow = new Uint8Array(N), frost = new Uint8Array(N), veg = new Uint8Array(N);
         const dryStress = new Uint8Array(N), wetStress = new Uint8Array(N), thermalStress = new Uint8Array(N);
         const cropRain = new Uint8Array(N), cropHeat = new Uint8Array(N);
-        const e = P.elev, lakes = P.editedLakes || P.terrainImport?.lakes, month = {}, rainMonths = new Float64Array(12);
+        const e = P.elev, lakes = P.editedLakes || P.terrainImport?.lakes, month: any = {}, rainMonths = new Float64Array(12);
         const sn2 = G.Noise.simplex2(cfg.seed + 818);
         const reliefStep = Math.max(1, Math.round(50 * W / (2 * Math.PI * cfg.radius)));
         for (let y = 0; y < H; y++) {
@@ -414,7 +414,7 @@
             const latY = 90 - (y + 0.5) / H * 180, wN = Math.max(0, Math.min(1, 0.5 + latY / 20)), wS = 1 - wN;
             const reliefX = Math.round(reliefStep / Math.max(.2, Math.cos(latY * Math.PI / 180)));
             const northRow = Math.max(0, y - reliefStep) * W, southRow = Math.min(H - 1, y + reliefStep) * W;
-            const energy = K.decl.map(d => Math.max(0.25, Math.min(1.65, insolation(latY, d, cfg.flux) / 340)));
+            const energy = K.decl.map((d: number) => Math.max(0.25, Math.min(1.65, insolation(latY, d, cfg.flux) / 340)));
             for (let x = 0; x < W; x++) {
                 const i = y * W + x, h = e[i], land = h > 0 && !lakes?.[i];
                 const lapse = 0.0065 * Math.max(0, h);
@@ -466,17 +466,17 @@
                     const t = Ts[season][i] - lapse, shoulder = Ts[next][i] - lapse;
                     const water = Ps[season][i] + Math.min(65, 0.24 * Ps[prev][i]);
                     const nextWater = Ps[next][i] + Math.min(65, 0.24 * Ps[season][i]);
-                    const heat = smoothstep(1, 14, t) * (1 - 0.9 * smoothstep(29, 39, t));
-                    const laterHeat = smoothstep(0, 12, shoulder) * (1 - 0.82 * smoothstep(29, 39, shoulder));
-                    const wet = smoothstep(20, 125 + 3.0 * Math.max(0, t), water);
-                    const laterWet = smoothstep(15, 95 + 2.6 * Math.max(0, shoulder), nextWater);
+                    const heat = smoothstepSim(1, 14, t) * (1 - 0.9 * smoothstepSim(29, 39, t));
+                    const laterHeat = smoothstepSim(0, 12, shoulder) * (1 - 0.82 * smoothstepSim(29, 39, shoulder));
+                    const wet = smoothstepSim(20, 125 + 3.0 * Math.max(0, t), water);
+                    const laterWet = smoothstepSim(15, 95 + 2.6 * Math.max(0, shoulder), nextWater);
                     thermalWindow = Math.max(thermalWindow, heat * (0.50 + 0.50 * laterHeat));
                     rainfed = Math.max(rainfed, heat * wet * (0.42 + 0.58 * laterHeat * laterWet));
                 }
                 cropHeat[i] = Math.round(255 * thermalWindow);
                 cropRain[i] = Math.round(255 * rainfed);
                 // 柯本
-                let k;
+                let k: any;
                 monthlyRain(p3, p0, p1, rainMonths, 0);
                 monthlyRain(p0, p1, p2, rainMonths, 3);
                 monthlyRain(p1, p2, p3, rainMonths, 6);
@@ -543,7 +543,7 @@
                 const deficit = dryStress[i] / 255, seasonalExcess = wetStress[i] / 255;
                 // 强湿季不能完全弥补生长季缺水。常年湿润的林地与湿地保留其水分收益。
                 const productiveWater = pa * (1 - deficit * (0.34 + 0.12 * seasonalExcess));
-                let b;
+                let b: any;
                 if (snow[i] === 2)
                     b = 0;
                 else if (h > 1800 && tmax < 8 && warmMonths < 2)

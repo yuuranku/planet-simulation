@@ -113,21 +113,27 @@
             rd[i] = Math.min(255, Math.round(RD[i] * 16));
         return { W, H, ev, rg, bi, vg, fl, sd, rd, tree: fields.P.ancient?.tree, magicStrength: fields.M?.surface?.strength.slice() };
     }
+    function globeBiomeColors(biomes: any) {
+        // Keep established globe colors for biome IDs 0–12; newer biomes use climate's color definitions.
+        const legacy = [[236, 240, 243], [138, 136, 112], [58, 86, 56], [146, 152, 92], [78, 118, 60], [44, 92, 52], [134, 132, 84], [184, 162, 122], [210, 180, 132], [162, 152, 92], [92, 124, 54], [40, 88, 40], [142, 130, 118]];
+        return biomes.map(([, color]: any, index: number) => {
+            if (legacy[index])
+                return legacy[index];
+            const rgb = parseInt(color.slice(1), 16);
+            return [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255];
+        });
+    }
     function globeAssets(w: number, h: number) {
         const { P, Cl, Hy } = world, W = P.W, H = P.H, N = W * H, e = P.elev;
         const albedo = new Uint8ClampedArray(w * h * 4), water = new Uint8ClampedArray(w * h * 4), relief = new Uint8ClampedArray(w * h * 4);
-        // 与群系图共用气候模型的色表，包含山地常绿林、山地疏林与草地。
-        const BIO = GWor.Climate.BIOMES.map(([, color]: any) => {
-            const rgb = parseInt(color.slice(1), 16);
-            return [rgb >> 16, (rgb >> 8) & 255, rgb & 255];
-        });
+        const BIO = globeBiomeColors(GWor.Climate.BIOMES);
         const SNOW = [0, 0.45, 1, 0.3, 1];
         // 1) 每格地表色（含高山裸岩、积雪），只在陆地上做加权模糊：群系来自较粗的气候网格，直接取格会出现方块
         let C = new Float32Array(N * 3), Wt = new Float32Array(N);
         for (let i = 0; i < N; i++) {
             if (e[i] <= 0 || Hy.lake[i])
                 continue;
-            const bi = Cl.biome[i] === 255 ? 3 : Cl.biome[i], c = BIO[bi];
+            const bi = Cl.biome[i] === 255 ? 3 : Cl.biome[i], c = BIO[bi] || BIO[3];
             let r = c[0], g = c[1], b = c[2];
             if (e[i] > 2200 && bi !== 0) {
                 const t = Math.min(1, (e[i] - 2200) / 2600) * 0.6;

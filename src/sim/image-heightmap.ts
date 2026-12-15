@@ -1,24 +1,24 @@
 // Image interpretation is deliberately independent of the world simulation.
 // It estimates a height field; colours in a drawing are not measured elevation.
-(function (G) {
+(function (G: any) {
     'use strict';
     const SEA = 32768, MAX = 65535;
-    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-    const blue = (r, g, b) => b > r + 13 && b >= g * .91 && g > r * .85 && b > 55;
-    function validate(image, target) {
+    const clamp = (v: any, a: any, b: any) => Math.max(a, Math.min(b, v));
+    const blue = (r: any, g: any, b: any) => b > r + 13 && b >= g * .91 && g > r * .85 && b > 55;
+    function validate(image: any, target: any) {
         const { width, height, bitDepth, data } = image || {}, { W, H } = target || {};
         if (!Number.isInteger(width) || !Number.isInteger(height) || width < 2 || height < 2 || width * height > 67108864 || ![8, 16].includes(bitDepth) || !data || data.length !== width * height * 4 || !(bitDepth === 16 ? data instanceof Uint16Array : data instanceof Uint8Array || data instanceof Uint8ClampedArray))
             throw new Error('图片像素数据无效。');
         if (!Number.isInteger(W) || !Number.isInteger(H) || W !== H * 2 || H < 2 || W > 8192)
             throw new Error('世界高程网格无效。');
     }
-    function describe(image, requested) {
+    function describe(image: any, requested: any) {
         if (!['auto', 'grayscale', 'color-map'].includes(requested))
             throw new Error('请选择按高程读取或按彩色地图估算。');
         const { width: w, height: h, data, bitDepth } = image, unit = bitDepth === 16 ? 257 : 1;
         let opaque = 0, gray = 0, white = 0, dark = 0, seas = 0, edgeBlue = 0, lo = MAX, hi = 0, alphaLo = MAX, alphaHi = 0;
-        const edge = [];
-        let firstColor = null, varied = false;
+        const edge: any[] = [];
+        let firstColor: any = null, varied = false;
         for (let i = 0; i < w * h; i++) {
             const k = i * 4, a = data[k + 3] / unit;
             alphaLo = Math.min(alphaLo, a);
@@ -56,14 +56,14 @@
         const lineArt = hi === lo || (white > opaque * .70 && dark > opaque * .002 && dark < opaque * .22);
         const method = requested === 'auto' ? (gray === opaque && !lineArt ? 'grayscale' : 'color-map') : requested;
         // Only infer paper as the sea when there is no clear coloured ocean at the edge.
-        let paper = null;
+        let paper: any = null;
         if (method === 'color-map' && alphaLo >= 128 && edge.length > (w + h) * .30 && edgeBlue < (w + h) * .02) {
-            const channel = n => edge.map(c => c[n]).sort((a, b) => a - b)[edge.length >> 1];
+            const channel = (n: any) => edge.map((c: any) => c[n]).sort((a: any, b: any) => a - b)[edge.length >> 1];
             paper = [channel(0), channel(1), channel(2)];
         }
         return { method, paper, hasBlue: seas > opaque * .001, unit };
     }
-    function sourceFields(image, description) {
+    function sourceFields(image: any, description: any) {
         const { width: w, height: h, data } = image, { method, paper, hasBlue, unit } = description;
         const N = w * h, land = new Uint8Array(N), value = new Uint16Array(N);
         for (let i = 0; i < N; i++) {
@@ -92,7 +92,7 @@
             // Flood only the exterior paper. Closed white outlines remain land.
             const visited = new Uint8Array(N), queue = new Uint32Array(N);
             let first = 0, last = 0;
-            function visit(i) {
+            function visit(i: any) {
                 if (visited[i])
                     return;
                 visited[i] = 1;
@@ -145,7 +145,7 @@
         }
         return { land, value };
     }
-    function fit(image, target, source) {
+    function fit(image: any, target: any, source: any) {
         const { width: w, height: h } = image, { W, H } = target, scale = Math.min(W / w, H / h);
         const rw = Math.max(1, Math.round(w * scale)), rh = Math.max(1, Math.round(h * scale));
         const x0 = Math.floor((W - rw) / 2), y0 = Math.floor((H - rh) / 2);
@@ -192,18 +192,18 @@
             }
         return { land, value, sourceRect: { x0: x0 / W, y0: y0 / H, x1: (x0 + rw) / W, y1: (y0 + rh) / H } };
     }
-    function distances(mask, W, H, category) {
+    function distances(mask: any, W: any, H: any, category: any) {
         // 可分离的欧氏距离变换。四邻域步数会把斜岸的坡面与海底扩成菱形台阶。
         // 每个像素只参与两次线性扫描；保留完整网格，不用降低分辨率换取平滑。
         const d = new Float32Array(mask.length), size = Math.max(W, H), far = W * W + H * H;
         const f = new Float64Array(size), v = new Int32Array(size), z = new Float64Array(size + 1);
-        function line(n, offset, stride, root) {
+        function line(n: any, offset: any, stride: any, root: any) {
             let k = 0;
             v[0] = 0;
             z[0] = -Infinity;
             z[1] = Infinity;
             for (let q = 1; q < n; q++) {
-                let s;
+                let s: any;
                 do {
                     const p = v[k];
                     s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * (q - p));
@@ -235,7 +235,7 @@
         }
         return d;
     }
-    function smoothHints(value, land, W, H) {
+    function smoothHints(value: any, land: any, W: any, H: any) {
         const radius = Math.max(1, Math.round(H / 180)), sums = new Float32Array(value.length), weights = new Uint16Array(value.length);
         for (let y = 0; y < H; y++) {
             let sum = 0, count = 0;
@@ -280,7 +280,7 @@
             }
         }
     }
-    function convert(image, target, method = 'auto') {
+    function convert(image: any, target: any, method: any = 'auto') {
         validate(image, target);
         const description = describe(image, method), source = sourceFields(image, description), { W, H } = target;
         const { land, value, sourceRect } = fit(image, target, source);

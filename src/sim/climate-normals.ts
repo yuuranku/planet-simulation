@@ -2,7 +2,7 @@
  * Temperature and rain were fitted to WorldClim v2.1. Surface winds use NCEP/NCAR R1.
  * One fifth of 15-degree blocks was held out; observed rasters are used only for validation and fitting.
  * Each row of a dense layer ends in its bias. */
-(function (G) {
+(function (G: any) {
     "use strict";
     const fit = {
         mean: [1.19018, 0.37647, 0.36403, 0.32418, 1.45152, 0.0055, 0.93256, 0.82831, 0.55587, 0.7657, 0.98067, 1.1426, 0.69016, 0.89777, 0.25189, 0.6737, 0.00125, 0.06648, 0.14783, 0.0409, 0.77743, 0.29481, 0.78237, 0.29867, 0.79742, 0.35319, 0.76515, 0.26026, 0.73964, 0.31394, 0.7634, 0.33491, 0.70943, 0.23314, 0.69182, 0.22514, 0.59594, 0.21934, 0.58742, 0.21466, 0.61174, 0.25389, 0.54375, 0.16132, 0.55153, 0.21525, 0.53141, 0.22078, 0.43768, 0.115, 0.4428, 0.12181],
@@ -151,7 +151,7 @@
         ])
         ]
     };
-    function denseLayer(input, output, weights, nonlinear) {
+    function denseLayer(input: any, output: any, weights: any, nonlinear: any) {
         const n=input.length;
         for (let j=0;j<output.length;j++) {
             const base=j*(n+1);
@@ -160,7 +160,7 @@
             output[j]=nonlinear && value<0 ? value*0.08 : value;
         }
     }
-    function seasonalTerrainRows(C, coast, height, km, hE, cfg, T0, Ps, U, V, distOcean, current, blur, visit) {
+    function seasonalTerrainRows(C: any, coast: any, height: any, km: any, hE: any, cfg: any, T0: any, Ps: any, U: any, V: any, distOcean: any, current: any, blur: any, visit: any) {
     const W = C.W, H = C.H;
     const localLand = blur(coast, W, H, Math.max(1, Math.round(180 / km)), 1);
     const relief = blur(height, W, H, Math.max(1, Math.round(180 / km)), 1);
@@ -172,12 +172,12 @@
     for (let y = 0; y < H; y++) {
         const lat = C.lat[y], northWeight = Math.max(0, Math.min(1, (lat + 12) / 24));
         const cosine = Math.max(0.17, C.cosLat[y]);
-        const shiftsFor = pole => [650, 1800].map(length => {
+        const shiftsFor = (pole: any) => [650, 1800].map((length: any) => {
             const dy = Math.max(1, Math.round(length / km)), dx = spin * Math.min(W >> 2, Math.round(dy / cosine));
             return [dx, Math.max(0, Math.min(H - 1, y + dy * pole)) * W, Math.max(0, Math.min(H - 1, y - dy * pole)) * W];
         });
         const orientations = [[-1, 0, northWeight], [1, 2, 1 - northWeight]]
-            .filter(([, , weight]) => weight > 0).map(([pole, phase, weight]) => ({ pole, phase, weight, shifts: shiftsFor(pole) }));
+            .filter(([, , weight]: any) => weight > 0).map(([pole, phase, weight]: any) => ({ pole, phase, weight, shifts: shiftsFor(pole) }));
         for (let x = 0; x < W; x++) {
             const i = y * W + x;
             if (coast[i] < 0.02) continue;
@@ -216,7 +216,7 @@
         }
     }
 }
-    function windInputs(a, lat, phase, spring, hE, spin, h, land, dSea, dLand, xshore, yshore, seaTemp, breeze, east, west, eq, u, v, cu, cv, margin) {
+    function windInputs(a: any, lat: any, phase: any, spring: any, hE: any, spin: any, h: any, land: any, dSea: any, dLand: any, xshore: any, yshore: any, seaTemp: any, breeze: any, east: any, west: any, eq: any, u: any, v: any, cu: any, cv: any, margin: any) {
     const hemi = Math.tanh(lat / 5), al = Math.abs(lat);
     a[0]=al / hE; a[1]=phase*hemi; a[2]=spring*hemi; a[3]=h/2000;
     a[4]=land; a[5]=Math.log1p(dSea/150); a[6]=Math.log1p(dLand/150);
@@ -228,20 +228,20 @@
     // Vectors close to the equator retain a geographical north component for seasonal ITCZ migration.
     a[26]=phase*(1-Math.abs(hemi)); a[27]=v*(1-Math.abs(hemi))/6;
 }
-    function windMargin(C,mask,km,spin,blur) {
+    function windMargin(C: any, mask: any, km: any, spin: any, blur: any) {
     const W=C.W,H=C.H,landCover=blur(mask,W,H,Math.max(1,Math.round(450/km)),1);
-    const offsets=Array.from({length:H},(_,y)=>{
+    const offsets=Array.from({length:H},(_: any, y: any)=>{
         const d=Math.max(1,Math.round(1250/km)),dx=spin*Math.round(d/Math.max(0.2,C.cosLat[y]));
         const pole=-Math.round(d * Math.tanh(C.lat[y] / 9));
         return [dx, Math.max(0,Math.min(H-1,y+pole))*W,Math.max(0,Math.min(H-1,y-pole))*W];
     });
-    return function sample(y,x,out) {
+    return function sample(y: any, x: any, out: any) {
         const [dx,outer,inner]=offsets[y],row=y*W,e=(x+dx+W)%W,w=(x-dx+W)%W;
         out[0]=landCover[row+e];out[1]=landCover[row+w];out[2]=landCover[outer+x];out[3]=landCover[inner+x];
         out[4]=landCover[outer+e];out[5]=landCover[outer+w];out[6]=landCover[inner+e];out[7]=landCover[inner+w];
     };
 }
-    function windCorrection(P,cfg,mask,height,km,hE,distOcean,distLand,coastX,coastY,reach,anomaly,fetch,cu,cv,blur) {
+    function windCorrection(P: any, cfg: any, mask: any, height: any, km: any, hE: any, distOcean: any, distLand: any, coastX: any, coastY: any, reach: any, anomaly: any, fetch: any, cu: any, cv: any, blur: any) {
     const C=P.C, W=C.W, H=C.H, spin=cfg.retro?-1:1;
     // The observed circulation constrains basin-scale flow; terrain-scale wind stays on the climate grid.
     const nx=Math.min(W,Math.max(8,Math.round(2*Math.PI*cfg.radius/270))), ny=Math.min(H,Math.max(4,Math.round(nx*H/W)));
@@ -249,7 +249,7 @@
     const sample=windMargin(C,mask,km,spin,blur), margin=new Float32Array(8), input=new Float32Array(28);
     const hidden=new Float32Array(28), middle=new Float32Array(16), delta=new Float32Array(2);
     const damp=0.95/(1+0.4*Math.abs(Math.log(cfg.day/24))+0.55*Math.abs(cfg.tilt/23.44-1));
-    return function correct(season,declination,u,v,breeze) {
+    return function correct(season: any, declination: any, u: any, v: any, breeze: any) {
         const spring=(season===0?1:season===2?-1:0)*cfg.tilt/23.44;
         for (let yy=0;yy<ny;yy++) {
             const y=Math.floor((yy+0.5)*H/ny), lat=C.lat[y];
@@ -272,7 +272,7 @@
         }
     };
 }
-    function adjust(C,coast,height,km,hE,cfg,T0,T0ann,rain,U,V,distOcean,current,blur) {
+    function adjust(C: any, coast: any, height: any, km: any, hE: any, cfg: any, T0: any, T0ann: any, rain: any, U: any, V: any, distOcean: any, current: any, blur: any) {
     const layers = fit.layers, center = fit.mean, scale = fit.scale;
     const hidden = new Float32Array(40), middle = new Float32Array(28), delta = new Float64Array(8);
     const rainScale = Math.max(0.04,cfg.moisture);
@@ -280,7 +280,7 @@
     const strength = 0.97 / (1 + range * range);
     const input = new Float32Array(center.length);
     const heatSum = new Float64Array(4), logRain = new Float64Array(4);
-    seasonalTerrainRows(C,coast,height,km,hE,cfg,T0,rain,U,V,distOcean,current,blur,(i,phase,values,weight,last)=>{
+    seasonalTerrainRows(C,coast,height,km,hE,cfg,T0,rain,U,V,distOcean,current,blur,(i: any, phase: any, values: any, weight: any, last: any)=>{
         for (let j=0;j<input.length;j++) input[j]=Math.max(-4.5,Math.min(4.5,(values[j]-center[j])*scale[j]));
         denseLayer(input,hidden,layers[0],true); denseLayer(hidden,middle,layers[1],true); denseLayer(middle,delta,layers[2],false);
         const landEffect = strength*Math.min(1,coast[i]*1.6);

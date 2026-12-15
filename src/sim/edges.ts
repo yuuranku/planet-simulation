@@ -5,12 +5,12 @@
  *     起伏只取决于位置；端点（交汇处）固定且起伏渐收为零，各段在交汇处严丝合缝；经度方向连续（日界线无断口）；
  *  3. 填色：每条链记下正侧（沿走向的右手边，屏幕坐标）与负侧的标签。填色时离界线近的像素取最近一段曲线，
  *     按点在线的哪一侧决定颜色——填色与界线是同一条线。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     const AMP = 0.45, SP = 0.5;
-    let n2 = null;
-    const jag = (x, y) => n2(x * 0.35 + 7.6, y * 0.35 - 2.3) * 0.55 + n2(x * 0.9 + 4.1, y * 0.9 - 1.2) * 0.3 + n2(x * 2.1 + 2.1, y * 2.1 - 0.6) * 0.15;
-    function borderNoise(x, y, width) {
+    let n2: any = null;
+    const jag = (x: any, y: any) => n2(x * 0.35 + 7.6, y * 0.35 - 2.3) * 0.55 + n2(x * 0.9 + 4.1, y * 0.9 - 1.2) * 0.3 + n2(x * 2.1 + 2.1, y * 2.1 - 0.6) * 0.15;
+    function borderNoise(x: any, y: any, width: any) {
         x = ((x % width) + width) % width;
         const base = jag(x, y), remaining = width - x;
         // Match both the displacement and its slope at the map edge. The blend
@@ -22,7 +22,7 @@
         return base + (jag(x - width, y) - base) * t * t * (3 - 2 * t);
     }
     // 一条链（像素格点序列，已按经度展开）→ 曲线点，追加到 out
-    function curve(X, Y, FW, out) {
+    function curve(X: any, Y: any, FW: any, out: any) {
         if (!n2 && G.Noise && G.Noise.simplex2)
             n2 = G.Noise.simplex2(911);
         const n = X.length, closed = n > 3 && X[0] === X[n - 1] && Y[0] === Y[n - 1];
@@ -42,7 +42,7 @@
         let m = QX.length;
         for (let it = 0; it < 3; it++)
             for (const lam of [0.5, -0.53]) {
-                const NX = QX.slice(), NY = QY.slice();
+                const NX: number[] = QX.slice(), NY: number[] = QY.slice();
                 for (let i = 0; i < m; i++) {
                     let p = i - 1, q = i + 1;
                     if (closed) {
@@ -85,14 +85,14 @@
     /* 标签图 L（全分辨率，经度环绕）上所有 pair(a, b) 为真的标签对之间的界线。
      * 返回 { pts, off, A, B }：第 k 条链的点为 pts[off[k] .. off[k+1])；A[k] 是正侧标签、B[k] 是负侧标签。
      * 正侧：沿链走向的叉积 > 0 一侧（屏幕坐标 y 向下）。 */
-    function chains(L, FW, FH, pair) {
+    function chains(L: any, FW: any, FH: any, pair: any) {
         const ids = new Map();
         let nL = 0;
-        const idOf = v => { let i = ids.get(v); if (i === undefined) {
+        const idOf = (v: any) => { let i = ids.get(v); if (i === undefined) {
             ids.set(v, i = nL++);
         } return i; };
-        const groups = new Map(), vid = (x, y) => y * FW + ((x % FW) + FW) % FW;
-        const push = (a, b, v0, v1) => { const ia = idOf(a), ib = idOf(b), k = ia < ib ? ia * 1048576 + ib : ib * 1048576 + ia; let g = groups.get(k); if (!g)
+        const groups = new Map(), vid = (x: any, y: any) => y * FW + ((x % FW) + FW) % FW;
+        const push = (a: any, b: any, v0: any, v1: any) => { const ia = idOf(a), ib = idOf(b), k = ia < ib ? ia * 1048576 + ib : ib * 1048576 + ia; let g = groups.get(k); if (!g)
             groups.set(k, g = []); g.push(v0, v1); };
         for (let y = 0; y < FH; y++)
             for (let x = 0; x < FW; x++) {
@@ -109,9 +109,9 @@
         return assemble(L, FW, groups.values());
     }
     // 已按全图扫描顺序排列的边组 → 曲线。增量缓存也使用同一条构链路径。
-    function assemble(L, FW, groups) {
-        const pts = [], off = [0], A = [], B = [];
-        const emit = vs => {
+    function assemble(L: any, FW: any, groups: any) {
+        const pts: number[] = [], off: number[] = [0], A: number[] = [], B: number[] = [];
+        const emit = (vs: any) => {
             const n = vs.length;
             if (n < 2)
                 return;
@@ -154,7 +154,7 @@
                         at.set(v, l = []);
                     l.push(e);
                 }
-            const walk = (start, v0) => { const vs = [v0]; let e = start, v = v0; for (;;) {
+            const walk = (start: any, v0: any) => { const vs = [v0]; let e = start, v = v0; for (;;) {
                 used[e] = 1;
                 v = E[2 * e] === v ? E[2 * e + 1] : E[2 * e];
                 vs.push(v);
@@ -183,7 +183,7 @@
     }
     // 标签对缓存：边的序号对应原始扫描顺序（每格先右边、再下边）。
     // L 必须在缓存生命周期内保持同一对象；修改后将所有变化的格子传给 update。
-    function cache(L, FW, FH, pair) {
+    function cache(L: any, FW: any, FH: any, pair: any) {
         const c = { L, FW, FH, pair, old: L.slice(), groups: new Map(), C: null };
         for (let y = 0; y < FH; y++)
             for (let x = 0; x < FW; x++) {
@@ -199,7 +199,7 @@
         rebuild(c, new Set(c.groups.keys()), true);
         return c;
     }
-    function edge(c, slot, L) {
+    function edge(c: any, slot: any, L: any) {
         const { FW, FH, pair } = c, i = Math.floor(slot / 2), x = i % FW, y = Math.floor(i / FW);
         if (y >= FH || (slot % 2 && y + 1 >= FH))
             return null;
@@ -209,13 +209,13 @@
         const key = a < b ? a + ',' + b : b + ',' + a;
         return key;
     }
-    function addEdge(c, key, slot) {
+    function addEdge(c: any, key: any, slot: any) {
         let g = c.groups.get(key);
         if (!g)
             c.groups.set(key, g = { edges: new Set(), C: null, first: slot });
         g.edges.add(slot);
     }
-    function rebuild(c, dirty, ordered = false) {
+    function rebuild(c: any, dirty: any, ordered = false) {
         for (const key of dirty) {
             const g = c.groups.get(key);
             if (!g)
@@ -230,7 +230,7 @@
                 c.groups.delete(key);
                 continue;
             }
-            const entries = Array.from(g.edges);
+            const entries: any[] = Array.from(g.edges);
             if (!ordered)
                 entries.sort((a, b) => a - b);
             g.first = entries[0];
@@ -243,7 +243,7 @@
             if (c.I)
                 addGroup(c.I, g);
         }
-        const groups = Array.from(c.groups.values()).sort((a, b) => a.first - b.first);
+        const groups: any[] = Array.from(c.groups.values()).sort((a: any, b: any) => a.first - b.first);
         let np = 0, nc = 0;
         for (const g of groups) {
             np += g.C.pts.length;
@@ -263,7 +263,7 @@
         }
         return c.C = { pts, off, A, B };
     }
-    function update(c, changedIndices) {
+    function update(c: any, changedIndices: any) {
         const { L, old, FW, FH } = c, slots = new Set(), changed = [];
         for (const i of changedIndices) {
             if (!Number.isInteger(i) || i < 0 || i >= FW * FH)
@@ -310,7 +310,7 @@
     }
     // 可更新索引：每组保留独立曲线，节点在格子和标签组中各组成链表。
     // 空间槽位使用类型数组和空闲链表复用，反复编辑不会累积失效节点。
-    function indexCache(c) {
+    function indexCache(c: any) {
         if (c.I)
             return c.I;
         const I = { incremental: true, FW: c.FW, FH: c.FH, head: new Int32Array(c.FW * c.FH).fill(-1),
@@ -322,7 +322,7 @@
             addGroup(I, g);
         return I;
     }
-    function growIndex(I) {
+    function growIndex(I: any) {
         const n = Math.max(1024, I.next.length * 2);
         for (const key of ['next', 'prev', 'groupNext', 'segment', 'chain', 'owner', 'cell']) {
             const a = new Int32Array(n);
@@ -330,7 +330,7 @@
             I[key] = a;
         }
     }
-    function addGroup(I, g) {
+    function addGroup(I: any, g: any) {
         if (g.indexId === undefined) {
             g.indexId = I.freeGroups.length ? I.freeGroups.pop() : I.groups.length;
             I.groups[g.indexId] = g;
@@ -368,7 +368,7 @@
                     }
             }
     }
-    function removeGroup(I, g) {
+    function removeGroup(I: any, g: any) {
         if (g.indexHead === undefined)
             return;
         for (let e = g.indexHead; e >= 0;) {
@@ -387,7 +387,7 @@
     }
     // At a curve vertex the nearest feature has two tangents. Extrapolating just
     // one segment paints triangular fans outside tiny enclaves and coastal ends.
-    function curveSide(C, k, i, gx, gy, W) {
+    function curveSide(C: any, k: any, i: any, gx: any, gy: any, W: any) {
         const p = C.pts, start = C.off[k], last = C.off[k + 1] - 2;
         let dx = p[i + 2] - p[i], dy = p[i + 3] - p[i + 1];
         let px = gx - p[i], py = gy - p[i + 1];
@@ -412,7 +412,7 @@
         }
         return dx * py - dy * px > 0 ? C.A[k] : C.B[k];
     }
-    function sideCached(I, gx, gy, r) {
+    function sideCached(I: any, gx: any, gy: any, r: any) {
         const { FW, FH, head, next, segment, chain, owner, groups } = I, cx = Math.floor(gx), cy = Math.floor(gy);
         let best = (r + 0.5) * (r + 0.5), winner, bestChain, bestCell = -1, bestFirst = -1, bestSegment = -1, cellOrder = 0;
         for (let y = Math.max(0, cy - r); y <= Math.min(FH - 1, cy + r); y++)
@@ -437,7 +437,7 @@
         return winner && curveSide(winner, bestChain, bestSegment, gx, gy, FW);
     }
     // 空间索引：每个像素格挂上穿过它的曲线小段，供填色查“离这里最近的界线、我在哪一侧”
-    function index(C, FW, FH) {
+    function index(C: any, FW: any, FH: any) {
         const head = new Int32Array(FW * FH).fill(-1), nxt = [], seg = [];
         const P = C.pts;
         for (let k = 0; k < C.A.length; k++)
@@ -455,7 +455,7 @@
         return { head, nxt: Int32Array.from(nxt), seg: Int32Array.from(seg), C, FW, FH };
     }
     // (gx, gy) 周围 (2r+1)² 个像素格、r + 0.5 像素内最近的一段界线：返回该点所在一侧的标签；没有界线则返回 undefined
-    function side(I, gx, gy, r) {
+    function side(I: any, gx: any, gy: any, r: any) {
         if (I.incremental)
             return sideCached(I, gx, gy, r);
         const { head, nxt, seg, C, FW, FH } = I, P = C.pts, cx = Math.floor(gx), cy = Math.floor(gy);

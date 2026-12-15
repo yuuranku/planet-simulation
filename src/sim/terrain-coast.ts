@@ -1,7 +1,7 @@
 /* 导入图的海岸重建：改实际高程，所有水文、道路、等高线共用同一岸线。 */
-(function (G) {
+(function (G: any) {
     'use strict';
-    function adjacent(i, W, H, visit) {
+    function adjacent(i: number, W: number, H: number, visit: any) {
         const x = i % W, y = (i / W) | 0;
         visit(y * W + (x + W - 1) % W);
         visit(y * W + (x + 1) % W);
@@ -10,7 +10,7 @@
         if (y + 1 < H)
             visit(i + W);
     }
-    function components(mask, W, H) {
+    function components(mask: any, W: number, H: number) {
         const labels = new Int32Array(mask.length).fill(-1), queue = new Int32Array(mask.length), areas = [];
         for (let s = 0; s < mask.length; s++) {
             if (labels[s] >= 0)
@@ -20,7 +20,7 @@
             queue[0] = s;
             labels[s] = id;
             for (let head = 0; head < end; head++)
-                adjacent(queue[head], W, H, j => { if (labels[j] < 0 && mask[j] === mask[s]) {
+                adjacent(queue[head], W, H, (j: number) => { if (labels[j] < 0 && mask[j] === mask[s]) {
                     labels[j] = id;
                     queue[end++] = j;
                 } });
@@ -29,7 +29,7 @@
         return { labels, areas };
     }
     // 八邻域岸距只用于原像素附近的窄带；经度环绕，不使用曼哈顿菱形距离。
-    function distance(mask, W, H, category) {
+    function distance(mask: any, W: number, H: number, category: number) {
         const out = new Float32Array(mask.length);
         for (let i = 0; i < out.length; i++)
             out[i] = mask[i] === category ? 0 : 1e8;
@@ -52,7 +52,7 @@
             }
         return out;
     }
-    function blur(field, W, H, radius) {
+    function blur(field: any, W: number, H: number, radius: number) {
         const horizontal = new Float32Array(field.length), out = new Float32Array(field.length), span = radius * 2 + 1;
         for (let y = 0; y < H; y++) {
             const row = y * W;
@@ -77,7 +77,7 @@
     }
     // 只翻转数字拓扑的“简单点”：陆和水的局部四邻域都必须仍为单连通。
     // 它允许沿阶梯拐角削补，但不消掉孤岛、不切地峡、不封海峡或湖口。
-    function simple(mask, i, W, H, visited, queue) {
+    function simple(mask: any, i: number, W: number, H: number, visited: any, queue: any) {
         const x = i % W, y = (i / W) | 0;
         if (y === 0 || y === H - 1)
             return false;
@@ -113,7 +113,7 @@
         }
         return true;
     }
-    function reconstruct(elev, W, H, manifest, hardLock, seed = 0) {
+    function reconstruct(elev: any, W: number, H: number, manifest: any, hardLock: any, seed: number = 0) {
         if (manifest.intervention === 0)
             return { changedCells: 0, maxShift: 0 };
         let footprint = Math.max(W / manifest.width, H / manifest.height);
@@ -123,8 +123,8 @@
         }
         const strength = manifest.intervention / 100, radius = Math.max(1, Math.min(64, Math.ceil(footprint * .65)));
         const maxShift = Math.max(.45, footprint * .45) * strength, band = radius * 3 + 1;
-        const mask = Uint8Array.from(elev, value => value > 0 ? 1 : 0), water = distance(mask, W, H, 0), land = distance(mask, W, H, 1);
-        const signed = Float32Array.from(mask, (value, i) => value ? water[i] - .5 : -(land[i] - .5));
+        const mask = Uint8Array.from(elev, (value: any) => value > 0 ? 1 : 0), water = distance(mask, W, H, 0), land = distance(mask, W, H, 1);
+        const signed = Float32Array.from(mask, (value: any, i: number) => value ? water[i] - .5 : -(land[i] - .5));
         const smoothed = blur(blur(signed, W, H, radius), W, H, radius), target = new Float32Array(elev.length), candidates = [];
         const { labels, areas: originalAreas } = components(mask, W, H), areas = originalAreas.slice();
         const noise = G.Noise.simplex3((seed >>> 0) ^ 0x73b91c), scale = W / (2 * Math.PI * footprint), amplitude = footprint * .12 * strength ** 2;
@@ -164,7 +164,7 @@
                     continue;
                 const old = labels[i];
                 let next = -1;
-                adjacent(i, W, H, j => { if (mask[j] === wanted)
+                adjacent(i, W, H, (j: number) => { if (mask[j] === wanted)
                     next = labels[j]; });
                 if (next < 0 || areas[old] <= Math.ceil(originalAreas[old] * .8))
                     continue;

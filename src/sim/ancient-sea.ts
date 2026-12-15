@@ -1,16 +1,16 @@
 /* 神陨环海。在气候求解前塑造原生地表。局部坐标以海峡方向为正轴，距离以山环半径为单位。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     const tau = Math.PI * 2;
-    const clamp = (x,lo,hi) => Math.max(lo,Math.min(hi,x));
-    const mix = (a,b,t) => a + (b-a)*t;
-    function smooth(a,b,x) {
+    const clamp = (x: number,lo: number,hi: number) => Math.max(lo,Math.min(hi,x));
+    const mix = (a: number,b: number,t: number) => a + (b-a)*t;
+    function smooth(a: number,b: number,x: number) {
         const t = clamp((x-a)/(b-a),0,1);
         return t*t*(3-2*t);
     }
 
     // 在球面上沿各方向探测山鞍和大陆架。海峡的尽头必须落在最大的四连通海域。
-    function locations(P, radius, basin, rnd, free, placement) {
+    function locations(P: any, radius: number, basin: boolean, rnd: any, free: any, placement: any) {
         const { W,H,elev } = P, step = tau/W, arc = radius*step;
         const inland = !basin && G.TerrainImport.inlandLakes(elev,W,H);
         const choices = [], n = placement ? 48 : 20, phi = rnd()*tau/n;
@@ -26,18 +26,18 @@
             if (elev[y*W+x]<=0) continue;
             if (free && !free(x,y,radius)) continue;
             const lat = Math.PI/2-step*(y+.5), s = Math.sin(lat), c = Math.cos(lat);
-            function at([d,u,v]) {
+            function at([d,u,v]: any) {
                 const row = Math.floor(Math.acos(s*d-c*v)/step);
                 const col = x+Math.round(Math.atan2(u,c*d+s*v)/step);
                 return row*W+(col+W)%W;
             }
             const gates=[];
-            let outlet=0, inner=0, rim=0, outer=0, mountains=0, saddle=Infinity, phase=0;
+            let outlet=0, inner: any=0, rim: any=0, outer: any=0, mountains=0, saddle=Infinity, phase=0;
             for (let j=0; j<n; j++) {
                 const ray=rays[j], near=elev[at(ray[0])], a=elev[at(ray[1])], b=elev[at(ray[2])];
                 const i=at(ray[3]), far=at(ray[4]);
                 inner+=near>0;
-                rim+=(a>0)+(b>0);
+                rim+=((a>0) as any)+((b>0) as any);
                 outer+=elev[i]>0;
                 mountains+=clamp((a+b)/1800,0,1);
                 if (!basin && (elev[i]>0 || inland[i] || elev[far]>0 || inland[far])) continue;
@@ -60,13 +60,13 @@
         return choices.sort((a,b)=>b.score-a.score).slice(0,6);
     }
 
-    function carve(P,center,radius,age,basin,noise,rnd) {
+    function carve(P: any,center: any,radius: number,age: number,basin: boolean,noise: any,rnd: any) {
         const { W,H,elev } = P, step = tau/W, arc = radius*step;
         const { x:cx,y:cy,s,c,phase } = center, ca = Math.cos(phase), sa = Math.sin(phase);
         const dy = Math.ceil(radius*1.9)+3;
         const dx = Math.ceil(Math.asin(Math.min(1,Math.sin(1.9*arc)/c))/step)+3;
         const w = dx*2+1, h = dy*2+1;
-        const index = i => (cy+Math.floor(i/w)-dy)*W+(cx+i%w-dx+W)%W;
+        const index = (i: number) => (cy+Math.floor(i/w)-dy)*W+(cx+i%w-dx+W)%W;
         const z = new Float32Array(w*h), locked = new Uint8Array(w*h).fill(1);
         const bays = [], sign = rnd()<.5 ? 1 : -1;
         const shift = .185+.115*rnd(), offset = sign*(.07+.1*rnd());
@@ -142,9 +142,9 @@
             if (gate<0 || z[gate]>=0) return null;
             // 仅在从外洋能抵达的海岸选港，排除内湖、单格浅礁和陡峭孤峰。
             const seen=new Uint8Array(w*h), queue=new Int32Array(w*h);
-            function flood(start, ocean) {
+            function flood(start: number, ocean: boolean) {
                 let tail=0, edge=false;
-                const visit = j => {
+                const visit = (j: number) => {
                     if (!seen[j] && (z[j]<=0)===ocean) { seen[j]=1; queue[tail++]=j; }
                 };
                 visit(start);
@@ -200,12 +200,12 @@
         }
         P.minE=minE;
         P.maxE=maxE;
-        const X = i => index(i)%W, Y = i => Math.floor(index(i)/W);
+        const X = (i: number) => index(i)%W, Y = (i: number) => Math.floor(index(i)/W);
         return {x:X(rock),y:Y(rock),radius,centerX:cx,centerY:cy,mouthX:X(port),mouthY:Y(port),
             waterX:X(water),waterY:Y(water),phase,basin,age};
     }
 
-    function build(P,cfg,seed,free,placement) {
+    function build(P: any,cfg: any,seed: number,free: any,placement: any) {
         const rnd = G.Noise.mulberry32(seed), noise = G.Noise.simplex2(seed ^ 0x2d9fc473);
         const basin = cfg.magic.ancient==='basin', age = rnd();
         const km = tau*cfg.radius/P.W;

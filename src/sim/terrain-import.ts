@@ -1,31 +1,31 @@
 /* 灰度高程输入 → 米制地形；普通图片先自动估算为高度图。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     const VERSION = 1;
-    const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-    const fail = message => { throw new Error(message); };
-    function number(v, name, lo, hi) {
+    const clamp = (v: any, a: any, b: any) => Math.max(a, Math.min(b, v));
+    const fail = (message: any): any => { throw new Error(message); };
+    function number(v: any, name: any, lo: any, hi: any) {
         if (typeof v !== 'number' || !Number.isFinite(v) || v < lo || v > hi)
             fail(`${name}须在 ${lo}–${hi} 之间。`);
         return v;
     }
-    function asset(value, original = false) {
+    function asset(value: any, original = false) {
         const mimes = original ? ['image/png', 'image/jpeg', 'image/webp', 'image/bmp'] : ['image/png'];
         if (!value || !/^[a-f0-9]{64}$/.test(value.hash) || !mimes.includes(value.mime) || !Number.isInteger(value.byteLength) || value.byteLength < (original ? 1 : 33) || value.byteLength > 134217728)
             fail('地图图片资源清单无效。');
         return { hash: value.hash, name: String(value.name || 'map.png').slice(0, 240), mime: value.mime, byteLength: value.byteLength };
     }
-    function rectangle(value, name) {
+    function rectangle(value: any, name: any) {
         if (!value || typeof value !== 'object')
             fail(`${name}无效。`);
-        const out = {};
+        const out: any = {};
         for (const key of ['x0', 'y0', 'x1', 'y1'])
             out[key] = number(value[key], `${name}坐标`, 0, 1);
         if (out.x0 >= out.x1 || out.y0 >= out.y1)
             fail(`${name}的终点必须位于起点右下方。`);
         return out;
     }
-    function validateInput(value) {
+    function validateInput(value: any): any {
         if (!value || value.version !== VERSION)
             fail('地图输入版本无效。');
         if (value.kind !== 'heightmap-png')
@@ -36,7 +36,7 @@
             fail('全球地图必须是等距圆柱投影、宽高比 2:1；请先明确裁切或补图，不能拉伸。');
         if (![8, 16].includes(value.bitDepth))
             fail('高度图支持 8/16 位原样本。');
-        const out = { version: VERSION, kind: value.kind, bitDepth: value.bitDepth, asset: a, width, height, projection: 'equirectangular', intervention: number(value.intervention, '介入程度', 0, 100) };
+        const out: any = { version: VERSION, kind: value.kind, bitDepth: value.bitDepth, asset: a, width, height, projection: 'equirectangular', intervention: number(value.intervention, '介入程度', 0, 100) };
         if (value.source !== undefined || value.processing !== undefined) {
             const source = value.source, processing = value.processing;
             if (!source || !processing || !['grayscale', 'color-map'].includes(processing.method))
@@ -55,7 +55,7 @@
         const regions = value.regions || [];
         if (!Array.isArray(regions) || regions.length > 64)
             fail('保护区域最多为 64 个。');
-        out.regions = regions.map(r => rectangle(r, '保护区域'));
+        out.regions = regions.map((r: any): any => rectangle(r, '保护区域'));
         out.seaGray = number(value.seaGray, '海平面灰值', 1, 2 ** out.bitDepth - 2);
         out.minElevation = number(value.minElevation, '最低高程', -30000, -0.01);
         out.maxElevation = number(value.maxElevation, '最高高程', 0.01, 30000);
@@ -65,7 +65,7 @@
         return out;
     }
     // 只检查 PNG 容器信息；像素解码交给保留原样本的 fast-png。
-    function inspectPNG(bytes) {
+    function inspectPNG(bytes: any) {
         if (!(bytes instanceof Uint8Array) || bytes.length < 33)
             fail('PNG 文件不完整。');
         const sig = [137, 80, 78, 71, 13, 10, 26, 10];
@@ -99,7 +99,7 @@
             fail('PNG 缺少文件结束标记。');
         return { width, height, bitDepth, colorType, profiles };
     }
-    function decodePixels(rgba, input) {
+    function decodePixels(rgba: any, input: any) {
         const m = validateInput(input), N = m.width * m.height;
         if (!rgba || rgba.length !== N * 4)
             fail('图片像素数量与资源清单不一致。');
@@ -114,13 +114,13 @@
         }
         return { width: m.width, height: m.height, gray: data };
     }
-    function grayElevation(gray, m) {
+    function grayElevation(gray: any, m: any) {
         const max = 2 ** m.bitDepth - 1, value = m.invert ? max - gray : gray, sea = m.invert ? max - m.seaGray : m.seaGray;
         if (value === sea)
             return 0;
         return value <= sea ? m.minElevation * (sea - value) / sea : m.maxElevation * (value - sea) / (max - sea);
     }
-    function neighbors(i, W, H, visit) {
+    function neighbors(i: any, W: any, H: any, visit: any) {
         const y = Math.floor(i / W), x = i % W;
         visit(y * W + (x + 1) % W);
         visit(y * W + (x + W - 1) % W);
@@ -129,7 +129,7 @@
         if (y < H - 1)
             visit(i + W);
     }
-    function components(elev, W, H, land, visit) {
+    function components(elev: any, W: any, H: any, land: any, visit: any) {
         const seen = new Uint8Array(elev.length), queue = new Int32Array(elev.length);
         for (let s = 0; s < elev.length; s++) {
             if (seen[s] || (elev[s] > 0) !== land)
@@ -138,17 +138,17 @@
             queue[0] = s;
             seen[s] = 1;
             for (let head = 0; head < end; head++)
-                neighbors(queue[head], W, H, j => { if (!seen[j] && (elev[j] > 0) === land) {
+                neighbors(queue[head], W, H, (j: any): any => { if (!seen[j] && (elev[j] > 0) === land) {
                     seen[j] = 1;
                     queue[end++] = j;
                 } });
             visit(queue.subarray(0, end));
         }
     }
-    function inlandLakes(elev, W, H) {
+    function inlandLakes(elev: any, W: any, H: any) {
         let mainSea = -1, largest = 0;
         const lakes = new Uint8Array(elev.length);
-        components(elev, W, H, false, cells => {
+        components(elev, W, H, false, (cells: any): any => {
             if (cells.length > largest) {
                 mainSea = cells[0];
                 largest = cells.length;
@@ -162,7 +162,7 @@
         queue[0] = mainSea;
         lakes[mainSea] = 0;
         for (let head = 0, tail = 1; head < tail; head++)
-            neighbors(queue[head], W, H, j => {
+            neighbors(queue[head], W, H, (j: any): any => {
                 if (lakes[j]) {
                     lakes[j] = 0;
                     queue[tail++] = j;
@@ -170,10 +170,10 @@
             });
         return lakes;
     }
-    function retainsLake(before, after, lake, surface) {
+    function retainsLake(before: any, after: any, lake: any, surface: any) {
         return !!lake && (before === after || (before > 0 && after > 0 && after <= surface));
     }
-    function editedDisplay(before, after, display, wasLake, isLake) {
+    function editedDisplay(before: any, after: any, display: any, wasLake: any, isLake: any) {
         if (before === after)
             return display;
         if (before > 0 && after > 0 && !!wasLake === !!isLake) {
@@ -184,13 +184,13 @@
         }
         return after;
     }
-    function editedLakes(elev, W, H, original, originalLakes) {
-        if (!elev.some((height, i) => (height > 0) !== (original[i] > 0))) {
-            return Uint8Array.from(elev, (height, i) => +(height <= 0 && originalLakes[i]));
+    function editedLakes(elev: any, W: any, H: any, original: any, originalLakes: any) {
+        if (!elev.some((height: any, i: any) => (height > 0) !== (original[i] > 0))) {
+            return Uint8Array.from(elev, (height: any, i: any): any => +(height <= 0 && originalLakes[i]));
         }
         const body = new Int32Array(elev.length);
         let count = 0, largest = 0, largestSize = 0;
-        components(elev, W, H, false, cells => {
+        components(elev, W, H, false, (cells: any): any => {
             const id = ++count;
             for (const i of cells)
                 body[i] = id;
@@ -202,7 +202,7 @@
         // Preserve separate oceans. When a channel closes, only the largest
         // surviving portion of each source ocean retains its ocean connection.
         const oceans = new Set(), retainedLakes = new Set();
-        components(original, W, H, false, cells => {
+        components(original, W, H, false, (cells: any): any => {
             const overlap = new Map();
             let winner = 0, most = 0;
             for (const i of cells) {
@@ -226,7 +226,7 @@
             oceans.add(largest);
         return Uint8Array.from(body, id => +(id > 0 && !oceans.has(id)));
     }
-    function prepareGrid(cfg, raster) {
+    function prepareGrid(cfg: any, raster: any) {
         const m = validateInput(cfg.terrainInput), { W, H } = cfg;
         if (!raster || raster.width !== m.width || raster.height !== m.height)
             fail('缺少地图原始像素，或像素尺寸与清单不符。');
@@ -261,27 +261,27 @@
             lock.fill(1);
         if (m.protectCoast)
             for (let i = 0; i < elev.length; i++)
-                neighbors(i, W, H, j => { if ((elev[i] > 0) !== (elev[j] > 0)) {
+                neighbors(i, W, H, (j: any): any => { if ((elev[i] > 0) !== (elev[j] > 0)) {
                     lock[i] = 1;
                     lock[j] = 1;
                 } });
         if (m.protectIslands)
-            components(elev, W, H, true, cells => { if (cells.length <= Math.max(8, elev.length * 0.0012))
+            components(elev, W, H, true, (cells: any): any => { if (cells.length <= Math.max(8, elev.length * 0.0012))
                 for (const i of cells)
                     lock[i] = 1; });
         let mainSea = -1, seaSize = 0;
-        components(elev, W, H, false, cells => { if (cells.length > seaSize) {
+        components(elev, W, H, false, (cells: any): any => { if (cells.length > seaSize) {
             mainSea = cells[0];
             seaSize = cells.length;
         } });
-        components(elev, W, H, false, cells => {
+        components(elev, W, H, false, (cells: any): any => {
             if (cells[0] === mainSea)
                 return;
             for (const i of cells) {
                 lakes[i] = 1;
                 if (m.protectLakes) {
                     lock[i] = 1;
-                    neighbors(i, W, H, j => { lock[j] = 1; });
+                    neighbors(i, W, H, (j: any): any => { lock[j] = 1; });
                 }
             }
         });
@@ -289,16 +289,16 @@
     }
     // 编辑器画的地形不是需要逐像素还原的图纸：不绑定双线性取样，放大时与程序生成的世界一样用三次插值、格下海岸与分形细节
     // A missing record means that the entire block agrees with its measured base cell.
-    function surveyedMask(W, H, size, bytes, baseAt) {
+    function surveyedMask(W: any, H: any, size: any, bytes: any, baseAt: any) {
         const data = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
         const offsets = new Int32Array(W * H), words = size / 32, stride = 4 + size * words * 4;
         for (let p = 0; p < data.byteLength; p += stride) offsets[data.getUint32(p, true)] = p + 4;
         const w = W * size, h = H * size;
-        const bit = (x, y) => {
+        const bit = (x: any, y: any) => {
             const f = Math.floor(y / size) * W + Math.floor(x / size), p = offsets[f];
             return p ? (data.getUint32(p + 4 * ((y % size) * words + ((x % size) >>> 5)), true) >>> (x & 31)) & 1 : +baseAt(f);
         };
-        return (x, y) => {
+        return (x: any, y: any) => {
             const fx = ((x * size - .5) % w + w) % w, fy = Math.max(0, Math.min(h - 1, y * size - .5));
             const ix = Math.floor(fx), iy = Math.floor(fy), jx = ix + 1 === w ? 0 : ix + 1, jy = Math.min(h - 1, iy + 1);
             const i = Math.floor(iy / size) * W + Math.floor(ix / size);
@@ -308,8 +308,8 @@
                 ty * ((1 - tx) * bit(ix, jy) + tx * bit(jx, jy)) - .5);
         };
     }
-    function reliefSampler(data, rw, rh, W, H) {
-        return (x, y) => {
+    function reliefSampler(data: any, rw: any, rh: any, W: any, H: any) {
+        return (x: any, y: any) => {
             const fx = ((x * rw / W - .5) % rw + rw) % rw, fy = Math.max(0, Math.min(rh - 1, y * rh / H - .5));
             const a = Math.floor(fx), b = (a + 1) % rw, y0 = Math.floor(fy) * rw, y1 = Math.min(y0 + rw, (rh - 1) * rw);
             const tx = fx - a, ty = fy % 1;
@@ -318,9 +318,9 @@
     }
     // A small peninsula should inherit its landward district. Prefer continuous
     // land to a closer coast across a strait. Only sub-grid islets use a short sea crossing.
-    function shoreAnchor(W, H, elev, wet, shore, lake) {
-        const memo = new Map(), wrap = x => (x % W + W) % W;
-        return (x, y) => {
+    function shoreAnchor(W: any, H: any, elev: any, wet: any, shore: any, lake: any) {
+        const memo = new Map(), wrap = (x: any): any => (x % W + W) % W;
+        return (x: any, y: any) => {
             const col = wrap(Math.floor(x)), row = Math.max(0, Math.min(H-1, Math.floor(y))), cell = row*W+col;
             if (elev[cell] > 0 && !wet[cell]) return cell;
             const u = Math.floor(wrap(x)*8), v = Math.min(H*8-1,Math.max(0,Math.floor(y*8))), key = v*W*8+u;
@@ -348,13 +348,13 @@
             return best;
         };
     }
-    function bind(P) {
+    function bind(P: any) {
         if (P.terrainImport && !P.terrainImport.editor) G.Noise.bindTerrain(P.elev, P.terrainImport);
         if (P.surveyedShore) G.Noise.bindSurveyedShore(P.elev, P.surveyedShore);
     }
     // Ocean-side divider, independent of political borders. Unwrap at the Pacific so
     // both sides of the Aleutian chain are continuous on the geographic grid.
-    function markAmericanContinents(P) {
+    function markAmericanContinents(P: any) {
         const boundary = [
             [-169, 89], [-169, 72], [-168.9, 65.8], [-171.5, 63.5], [-176, 56],
             [-189, 54], [-189, 49], [-142, 42], [-109, 12], [-99, -5], [-98, -38],
@@ -379,12 +379,12 @@
             }
         }
     }
-    function build(cfg, raster, progress = () => { }) {
+    function build(cfg: any, raster: any, progress: any = () => { }) {
         progress('校准图纸地形', 0.02);
         const { W, H } = cfg, F = G.Planet.grid(W, H), cW = Math.min(W, 544), cH = cW / 2, C = G.Planet.grid(cW, cH);
         const surveyed = raster?.surveyed === true;
         const authored = (cfg.creationTerrain || surveyed) && raster?.elev != null;
-        let base;
+        let base: any;
         if (authored) {
             const manifest = surveyed ? { width: W, height: H, intervention: 0, protectLakes: true, asset: { hash: raster.sourceHash } }
                 : validateInput(cfg.terrainInput);
@@ -410,11 +410,11 @@
                     for (let i = 0; i < elev.length; i++) {
                         if (manifest.protectLakes && lakes[i])
                             lock[i] = 1;
-                        neighbors(i, W, H, j => { if (manifest.protectCoast && (elev[i] > 0) !== (elev[j] > 0) || manifest.protectLakes && lakes[j])
+                        neighbors(i, W, H, (j: any): any => { if (manifest.protectCoast && (elev[i] > 0) !== (elev[j] > 0) || manifest.protectLakes && lakes[j])
                             lock[i] = 1; });
                     }
                 if (manifest.protectIslands)
-                    components(elev, W, H, true, cells => { if (cells.length <= Math.max(8, elev.length * .0012))
+                    components(elev, W, H, true, (cells: any): any => { if (cells.length <= Math.max(8, elev.length * .0012))
                         for (const i of cells)
                             lock[i] = 1; });
                 for (const r of manifest.regions)
@@ -432,16 +432,16 @@
             progress('地形细节 · 水力侵蚀', 0.2);
             const lk = new Uint8Array(elev.length);
             for (let i = 0; i < elev.length; i++)
-                neighbors(i, W, H, j => { if ((elev[i] > 0) !== (elev[j] > 0)) {
+                neighbors(i, W, H, (j: any): any => { if ((elev[i] > 0) !== (elev[j] > 0)) {
                     lk[i] = 1;
                     lk[j] = 1;
                 } });
             for (let i = 0; i < elev.length; i++)
                 if (base.lakes[i]) {
                     lk[i] = 1;
-                    neighbors(i, W, H, j => { lk[j] = 1; });
+                    neighbors(i, W, H, (j: any): any => { lk[j] = 1; });
                 }
-            G.Planet.erodeConstrained(elev, W, H, Math.round(Math.min(420000, W * H * 0.07)), G.Noise.mulberry32((cfg.seed | 0) + 97), f => progress('地形细节 · 水力侵蚀', 0.2 + f * 0.25), lk);
+            G.Planet.erodeConstrained(elev, W, H, Math.round(Math.min(420000, W * H * 0.07)), G.Noise.mulberry32((cfg.seed | 0) + 97), (f: any): any => progress('地形细节 · 水力侵蚀', 0.2 + f * 0.25), lk);
             for (let i = 0; i < elev.length; i++) {
                 const b = base.elev[i];
                 if ((elev[i] > 0) !== (b > 0))
@@ -468,12 +468,12 @@
                 const i = queue[head];
                 if (distance[i] >= band)
                     continue;
-                neighbors(i, W, H, j => { if (distance[j] === 255) {
+                neighbors(i, W, H, (j: any): any => { if (distance[j] === 255) {
                     distance[j] = distance[i] + 1;
                     queue[end++] = j;
                 } });
             }
-            const influence = i => { const t = Math.min(1, distance[i] / band); return t * t * (3 - 2 * t); };
+            const influence = (i: any): any => { const t = Math.min(1, distance[i] / band); return t * t * (3 - 2 * t); };
             const passes = Math.ceil(strength * 4);
             for (let pass = 0; pass < passes; pass++) {
                 const smoothing = 0.22 * strength * Math.min(1, strength * 4 - pass);
@@ -482,7 +482,7 @@
                     if (base.lock[i])
                         continue;
                     let sum = 0, n = 0;
-                    neighbors(i, W, H, j => { sum += elev[j]; n++; });
+                    neighbors(i, W, H, (j: any): any => { sum += elev[j]; n++; });
                     const reach = influence(i);
                     next[i] = clamp(elev[i] + (sum / n - elev[i]) * smoothing * reach, base.elev[i] - limit * reach, base.elev[i] + limit * reach);
                 }
@@ -514,7 +514,7 @@
                     elev[i] = clamp(elev[i] + delta * reach, base.elev[i] - limit * reach, base.elev[i] + limit * reach);
                 }
             if (geology > 0)
-                G.Planet.erodeConstrained(elev, W, H, Math.floor(Math.min(560000, W * H * 0.17) * geology), G.Noise.mulberry32(cfg.seed + 99), f => progress('受约束水力侵蚀', 0.4 + f * 0.12), base.lock);
+                G.Planet.erodeConstrained(elev, W, H, Math.floor(Math.min(560000, W * H * 0.17) * geology), G.Noise.mulberry32(cfg.seed + 99), (f: any): any => progress('受约束水力侵蚀', 0.4 + f * 0.12), base.lock);
             for (let i = 0; i < elev.length; i++) {
                 const reach = influence(i), lo = base.elev[i] - limit * reach, hi = base.elev[i] + limit * reach;
                 // 极端图纸值也渐进收敛；低档不能因绝对限高突然削掉原有高山。
@@ -540,16 +540,16 @@
         // 未保护区域的隆升可能改变水域连通关系；后续水文读取最终地形的水域类别。
         if (strength > 0) {
             let mainSea = -1, largest = 0;
-            components(elev, W, H, false, cells => { if (cells.length > largest) {
+            components(elev, W, H, false, (cells: any): any => { if (cells.length > largest) {
                 mainSea = cells[0];
                 largest = cells.length;
             } });
             base.lakes.fill(0);
-            components(elev, W, H, false, cells => { if (cells[0] !== mainSea)
+            components(elev, W, H, false, (cells: any): any => { if (cells[0] !== mainSea)
                 for (const i of cells)
                     base.lakes[i] = 1; });
         }
-        const P = { W, H, F, C, cW, cH, elev, maxE, minE, plate: tectonic ? tectonic.plate : new Int16Array(cW * cH).fill(-1), crust: tectonic ? tectonic.crust : new Float32Array(cW * cH), coreOf: new Uint8Array(cW * cH), cores: [], plates: tectonic ? tectonic.plates : [], polar: { N: 'imported', S: 'imported' }, newWorld: false, bSegs: tectonic ? tectonic.bSegs : [new Float32Array(), new Float32Array(), new Float32Array()], bMarks: tectonic ? tectonic.bMarks : new Float32Array(), volcanoes: [], upsample: G.Planet.upsample, downsample: G.Planet.downsample,
+        const P: any = { W, H, F, C, cW, cH, elev, maxE, minE, plate: tectonic ? tectonic.plate : new Int16Array(cW * cH).fill(-1), crust: tectonic ? tectonic.crust : new Float32Array(cW * cH), coreOf: new Uint8Array(cW * cH), cores: [], plates: tectonic ? tectonic.plates : [], polar: { N: 'imported', S: 'imported' }, newWorld: false, bSegs: tectonic ? tectonic.bSegs : [new Float32Array(), new Float32Array(), new Float32Array()], bMarks: tectonic ? tectonic.bMarks : new Float32Array(), volcanoes: [], upsample: G.Planet.upsample, downsample: G.Planet.downsample,
             terrainImport: { editor: !!cfg.creationTerrain, surveyed, version: VERSION, sourceHash: m.source ? m.source.asset.hash : m.asset.hash, heightmapHash: m.asset.hash, intervention: m.intervention, geology: tectonic ? 'hypothetical' : 'not-generated', elevationSource: surveyed ? 'earth-float32' : authored ? 'editor-float32' : m.processing ? `estimated-${m.processing.method}` : `calibrated-${m.bitDepth}bit`, lock: base.lock, lakes: base.lakes, coast: base.coast, protectLakes: m.protectLakes, faithful: m.intervention === 0 } };
         if (surveyed) {
             if (cfg.newWorld === true) markAmericanContinents(P);
@@ -557,8 +557,8 @@
             const stride = 4 + size * size / 8;
             const records = new DataView(raster.shoreline.buffer,raster.shoreline.byteOffset,raster.shoreline.byteLength);
             P.shoreCells = Int32Array.from({length: records.byteLength / stride}, (_,i) => records.getUint32(i*stride,true));
-            P.surveyedShore = surveyedMask(W,H,size,raster.shoreline,i => elev[i] > 0 || !!base.lakes[i]);
-            if (raster.lakeShore) P.surveyedLake = surveyedMask(W,H,size,raster.lakeShore,i => !!base.lakes[i]);
+            P.surveyedShore = surveyedMask(W,H,size,raster.shoreline,(i: any): any => elev[i] > 0 || !!base.lakes[i]);
+            if (raster.lakeShore) P.surveyedLake = surveyedMask(W,H,size,raster.lakeShore,(i: any): any => !!base.lakes[i]);
             if (raster.relief) P.surveyedRelief = reliefSampler(raster.relief, 4320, 2160, W, H);
             P.surveyedAnchor = shoreAnchor(W,H,elev,base.lakes,P.surveyedShore,P.surveyedLake);
             P.terrainImport.terminalLakes = new Set(raster.geo.terminalLakes);

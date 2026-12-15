@@ -1,10 +1,10 @@
 // 土壤（1.6.3）：按成土五因素在世界原网格上划分土类——母质（火山、河流冲积、盐湖与海岸）、气候（年均温、年降水、柯本带）、
 // 地形（坡度、海拔、洼地）、生物（群系）与水文（河漫滩、三角洲、沼泽、冻土）。结果只由地形、气候与水系推出，换种子、改地形、
 // 画河流后都会重新得出。肥力进入农业潜力（世界设定 sv ≥ 1 时）；旧世界仍按原规则推演，土壤图照常可看。
-(function (G) {
+(function (G: any) {
     'use strict';
     // [键, 名称, 配色, 基础肥力 0–1, pH, 典型土层厚度 cm, 简介]
-    const TYPES = [
+    const TYPES: any = [
         ['ice', '冰原与裸岩', '#eef2f5', 0, 0, 0, '冰盖与常年积雪之下没有成形的土壤'],
         ['cryosol', '冻土（冰沼土）', '#b7c2d6', 0.18, 5.6, 40, '多年冻土上的薄层土，夏季表层融化、排水不畅'],
         ['leptosol', '石质薄土', '#a9a196', 0.38, 6.6, 25, '陡坡与高山上的粗骨薄土，岩石近地表'],
@@ -21,13 +21,13 @@
         ['ferralsol', '砖红壤', '#c4573c', 0.5, 4.8, 320, '热带雨林下长期风化的铁铝土，深厚而养分少'],
         ['vertisol', '变性土（黑黏土）', '#7d6a83', 0.8, 7.6, 110, '干湿季分明的平原上的胀缩黏土，干裂湿黏，肥力较高']
     ];
-    const T = Object.fromEntries(TYPES.map((t, i) => [t[0], i]));
+    const T = Object.fromEntries(TYPES.map((t: any, i: number) => [t[0], i]));
     const NONE = 255;
-    const cache = new WeakMap();
-    const smooth = (a, b, x) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+    const cache = new WeakMap<any, any>();
+    const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     // 旧规则（1.6.2 及以前的世界）：农业潜力里的“土壤”只按柯本带粗估
-    const legacyFactor = k => k === 0 ? 0.6 : G.Climate.isPolar(k) ? 0.2 : 1;
-    function compute(world) {
+    const legacyFactor = (k: number) => k === 0 ? 0.6 : G.Climate.isPolar(k) ? 0.2 : 1;
+    function compute(world: any) {
         const { P, Cl, Hy } = world, W = P.W, H = P.H, N = W * H, e = P.elev;
         const radius = world.cfg?.radius || 6400, cellKm = 2 * Math.PI * radius / W;
         const lake = Hy.lake, q = Hy.q, qth = Hy.qth || 1, filled = Hy.filled, wet = Hy.wetland, delta = Hy.deltaSoft;
@@ -37,7 +37,7 @@
         const cosL = new Float32Array(H);
         for (let y = 0; y < H; y++)
             cosL[y] = Math.max(0.05, Math.cos((90 - (y + 0.5) / H * 180) * Math.PI / 180));
-        const at = (x, y) => y < 0 || y >= H ? -1 : y * W + ((x % W) + W) % W;
+        const at = (x: number, y: number) => y < 0 || y >= H ? -1 : y * W + ((x % W) + W) % W;
         // 坡度（米/公里）
         const slope = new Float32Array(N);
         for (let y = 0; y < H; y++)
@@ -173,7 +173,7 @@
                 ph[i] = Math.round(10 * (material * D[4] + (1 - material) * regionalPh + salt * 0.55 - leaching));
             }
         }
-        function coastal(x, y) {
+        function coastal(x: number, y: number) {
             for (let dy = -1; dy <= 1; dy++)
                 for (let dx = -1; dx <= 1; dx++) {
                     const j = at(x + dx, y + dy);
@@ -196,7 +196,7 @@
         return { W, H, type, fert, depth, ph, used };
     }
     // 同一水系结果只算一次（地图、农业潜力、悬停查询共用）
-    function of(world) {
+    function of(world: any) {
         if (world && world.soloSoil)
             return world.soloSoil;
         const radius = world.cfg?.radius || 6400;
@@ -211,7 +211,7 @@
         return r;
     }
     // 人文网格（世界网格的一半）上的土壤肥力：取 2×2 原格中陆地格的平均
-    function coarseFertility(world, cw, ch) {
+    function coarseFertility(world: any, cw: number, ch: number) {
         const S = of(world), out = new Float32Array(cw * ch), FW = S.W;
         for (let y = 0; y < ch; y++)
             for (let x = 0; x < cw; x++) {
@@ -227,7 +227,7 @@
             }
         return out;
     }
-    function sample(world, fi) {
+    function sample(world: any, fi: number) {
         const S = of(world), c = S.type[fi];
         if (c === NONE)
             return null;

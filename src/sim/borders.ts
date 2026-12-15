@@ -1,11 +1,11 @@
 /* 社会层确定领土归属。历史区块和单独生成的国家在原始地形网格上使用同一规则：
  * 山脊和大河构成阻隔，在平原上依地表代价细化边界，保留城址的归属。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1], DL = [1, 1.4142, 1, 1.4142, 1, 1.4142, 1, 1.4142];
     // 积雪是地表属性，不等于无归属。只把连到海岸或极地图边的连续高纬冰盖
     // 排除在政区之外；封闭的内陆雪峰仍由真实区块沿地形划界，不能逐格挖白洞。
-    function polarIceMask(P, Hy, Cl) {
+    function polarIceMask(P: any, Hy: any, Cl: any) {
         const W = P.W, H = P.H, N = W * H, ice = new Uint8Array(N), snow = Cl.snow;
         if (!snow)
             return ice;
@@ -23,7 +23,7 @@
         }
         const queue = new Int32Array(count);
         let head = 0, end = 0;
-        const ocean = i => P.elev[i] <= 0 && !Hy.lake[i];
+        const ocean = (i: any) => P.elev[i] <= 0 && !Hy.lake[i];
         for (let i = 0; i < N; i++) {
             if (!ice[i])
                 continue;
@@ -33,7 +33,7 @@
                 queue[end++] = i;
             }
         }
-        const add = i => { if (ice[i] === 1) {
+        const add = (i: any) => { if (ice[i] === 1) {
             ice[i] = 2;
             queue[end++] = i;
         } };
@@ -52,11 +52,11 @@
     }
     // Resolve only dry shore pixels omitted by the coarse grid. A genuine unclaimed
     // region (-1) competes on equal terms with its neighbours; water never carries a claim.
-    function assignShore(labels, width, shore, canSpread) {
+    function assignShore(labels: any, width: any, shore: any, canSpread?: any) {
         if (!shore.length)
             return;
-        const unresolved = -32768, queue = [];
-        const neighbors = (i, visit) => {
+        const unresolved = -32768, queue: any[] = [];
+        const neighbors = (i: any, visit: any) => {
             const x = i % width;
             if (i >= width)
                 visit(i - width);
@@ -68,13 +68,13 @@
         for (const i of shore)
             labels[i] = unresolved;
         for (const i of shore)
-            neighbors(i, j => {
+            neighbors(i, (j: any) => {
                 if (labels[j] >= -1 && (!canSpread || canSpread(j, i)))
                     queue.push(j);
             });
         for (let head = 0; head < queue.length; head++) {
             const i = queue[head];
-            neighbors(i, j => {
+            neighbors(i, (j: any) => {
                 if (labels[j] === unresolved && (!canSpread || canSpread(i, j))) {
                     labels[j] = labels[i];
                     queue.push(j);
@@ -87,9 +87,9 @@
     }
     // The society model uses 2×2 cells. On a narrow peninsula or a lake shore,
     // one of their fine samples can be dry even though the coarse cell is water.
-    function projectLayers(cv, land, width, keys, Type = Int16Array) {
-        const layers = {}, shore = [];
-        if (keys.some(k => !cv[k + 'F'])) {
+    function projectLayers(cv: any, land: any, width: any, keys: any, Type = Int16Array) {
+        const layers: any = {}, shore = [];
+        if (keys.some((k: any) => !cv[k + 'F'])) {
             for (let f = 0; f < land.length; f++) {
                 const cell = (Math.floor(f / width) >> 1) * cv.W + ((f % width) >> 1);
                 if (land[f] && !cv.land[cell])
@@ -112,14 +112,14 @@
                 continue;
             const countries = layers.country || cv.countryF;
             assignShore(out, width, shore, key === 'province'
-                ? (a, b) => land[a] && countries[b] >= 0 && countries[a] === countries[b]
-                : a => land[a]);
+                ? (a: any, b: any) => land[a] && countries[b] >= 0 && countries[a] === countries[b]
+                : (a: any) => land[a]);
         }
         return layers;
     }
     // A narrow island may lie entirely inside the refinement band. Restore its
     // real coarse anchors first, then extend them across the remaining dry foreshore.
-    function finishUnreached(out, width, half) {
+    function finishUnreached(out: any, width: any, half: any) {
         const shore = [];
         for (let f = 0; f < out.length; f++)
             if (out[f] === -3) {
@@ -138,13 +138,13 @@
      *  2. 条带：只在先验界线两侧 bandF 个像素内重新划线（全分辨率距离），仍按“山川形便”（山脊、大河、低频曲折）走；
      *  3. 整理：每个区块只保留一块主体——被切断的内陆碎片并入接壤最长的邻区（这就是界线上那些小圈“飞地”的来源），
      *     含城市的碎片则沿最短路接回主体；纯海岛不动。 */
-    function terrainBoundaries(P, Hy, Cl, half, seed, fixed) {
+    function terrainBoundaries(P: any, Hy: any, Cl: any, half: any, seed: any, fixed: any) {
         const opt = { seed: (seed | 0) + 903, ice: polarIceMask(P, Hy, Cl),
             fixed, amp: 1.5, bandF: 4, oct: [[0.12, 1], [0.3, 0.5]], cityR: 1, minCells: 12 };
         const FW = P.W, FH = P.H, FN = FW * FH, W = FW / 2, H = FH / 2, e = P.elev, lake = Hy.lake;
         const wxN = G.Noise.simplex3(opt.seed + 77), wyN = G.Noise.simplex3(opt.seed + 78);
         const out = new Int32Array(FN).fill(-3);
-        const isW = i => e[i] <= 0 || lake[i] || (opt.ice && opt.ice[i]);
+        const isW = (i: any) => e[i] <= 0 || lake[i] || (opt.ice && opt.ice[i]);
         const A = opt.amp || 0, D = opt.bandF || 4, RC = FW / (2 * Math.PI), OCT = opt.oct || [[0.12, 1], [0.3, 0.5]], on = OCT.reduce((s, o) => s + o[1], 0);
         // 半格：靠近区块分界、可以扭曲的格
         const cnt = new Map();
@@ -153,7 +153,7 @@
             if (a >= 0)
                 cnt.set(a, (cnt.get(a) || 0) + 1);
         }
-        const small = a => a >= 0 && (cnt.get(a) || 0) < (opt.minCells || 12);
+        const small = (a: any) => a >= 0 && (cnt.get(a) || 0) < (opt.minCells || 12);
         const near = new Uint8Array(W * H);
         if (A > 0) {
             const d = new Int16Array(W * H).fill(-1), qq = new Int32Array(W * H), RN = Math.ceil(A / 2) + 2;
@@ -226,7 +226,7 @@
             pre[f] = lab === -2 ? -3 : lab;
         }
         // 2. 条带：先验界线两侧 D 像素内留空，交给下面按地形重新划
-        const nb4 = (i, fn) => { const y = (i / FW) | 0, x = i - y * FW; if (y > 0)
+        const nb4 = (i: any, fn: any) => { const y = (i / FW) | 0, x = i - y * FW; if (y > 0)
             fn(i - FW); if (y < FH - 1)
             fn(i + FW); fn(y * FW + (x + 1) % FW); fn(y * FW + (x - 1 + FW) % FW); };
         {
@@ -238,7 +238,7 @@
                     continue;
                 let b = a === -3;
                 if (!b)
-                    nb4(f, j => { const c = pre[j]; if (c !== a && (c >= -1 || c === -3))
+                    nb4(f, (j: any) => { const c = pre[j]; if (c !== a && (c >= -1 || c === -3))
                         b = true; });
                 if (b) {
                     bd[f] = 0;
@@ -249,7 +249,7 @@
                 const i = qq[h++];
                 if (bd[i] >= D)
                     continue;
-                nb4(i, j => { if (bd[j] < 0 && (pre[j] >= -1 || pre[j] === -3)) {
+                nb4(i, (j: any) => { if (bd[j] < 0 && (pre[j] >= -1 || pre[j] === -3)) {
                     bd[j] = bd[i] + 1;
                     qq[t++] = j;
                 } });
@@ -298,11 +298,11 @@
     }
     // Both simulated borders and an explicit claim grow into -3 cells from
     // fixed neighbours using identical full-resolution relief and river costs.
-    function growTerritories(P, Hy, seed, out, connected = false, country = null) {
+    function growTerritories(P: any, Hy: any, seed: any, out: any, connected = false, country = null) {
         const FW = P.W, FH = P.H, FN = out.length, e = P.elev, q = Hy.q, qth = Hy.qth;
         const n2 = G.Noise.simplex2((seed | 0) + 903);
         const dist = new Float32Array(FN).fill(Infinity), hp = new G.Hydro.Heap(1 << 16);
-        const nb = (i, k) => { const y = (i / FW) | 0, yy = y + DY[k]; if (yy < 0 || yy >= FH)
+        const nb = (i: any, k: any) => { const y = (i / FW) | 0, yy = y + DY[k]; if (yy < 0 || yy >= FH)
             return -1; let xx = i - y * FW + DX[k]; if (xx < 0)
             xx += FW;
         else if (xx >= FW)
@@ -319,7 +319,7 @@
                 }
             }
         }
-        const step = (i, j) => {
+        const step = (i: any, j: any) => {
             const y = (j / FW) | 0, x = j - y * FW;
             let c = 1 + Math.abs(e[j] - e[i]) / 30;
             const r = q[j] / qth;
@@ -351,11 +351,11 @@
             }
         }
     }
-    function claimUnowned(P, Hy, Cl, owners, seed) {
+    function claimUnowned(P: any, Hy: any, Cl: any, owners: any, seed: any) {
         const W = P.W, H = P.H, ice = polarIceMask(P, Hy, Cl);
         if (owners.length !== W * H)
             throw Error('国家归属图与实际地形尺寸不同');
-        const out = Int16Array.from(owners, (v, i) => P.elev[i] <= 0 || Hy.lake[i] ? -2 :
+        const out = Int16Array.from(owners, (v: any, i: any) => P.elev[i] <= 0 || Hy.lake[i] ? -2 :
             v >= 0 ? v : ice[i] || v === -4 ? -4 : -3);
         if (!out.some(v => v >= 0))
             throw Error('当前地图没有可接收陆地的国家领土');
@@ -365,7 +365,7 @@
         // An entirely unowned island has no land border. Assign the whole island
         // to the nearest territorial shore without writing claims into the sea.
         const nearest = G.Creation.nearestCellFinder(W, H, Uint8Array.from(out, v => +(v >= 0)));
-        const { cs } = components(out, W, H, v => v === -3);
+        const { cs } = components(out, W, H, (v: any) => v === -3);
         for (const island of cs) {
             let distance = Infinity, owner = -1;
             for (const i of island.cells) {
@@ -386,8 +386,8 @@
         return out;
     }
     // 4 邻接连通块（只看陆地标签 ≥ -1）：cs[k] = { k: 标签, cells }，comp[i] = 块序号 + 1
-    function components(F, FW, FH, ok) {
-        const N = F.length, comp = new Int32Array(N), st = new Int32Array(N), cs = [];
+    function components(F: any, FW: any, FH: any, ok: any) {
+        const N = F.length, comp = new Int32Array(N), st = new Int32Array(N), cs: any[] = [];
         for (let s = 0; s < N; s++) {
             const k = F[s];
             if (!ok(k) || comp[s])
@@ -427,11 +427,11 @@
     }
     // 每个四邻接陆块分别整理国家。保留已相连的边线；只有独立飞地才需要寻找
     // 邻接国或通往主体的陆路。输入 -1 表示无主陆地，较低值为水或永久冰。
-    function connectCountries(field, width, cities = []) {
+    function connectCountries(field: any, width: any, cities: any = []) {
         const n = field.length, height = n / width;
         const CONNECT_MAX_PX = 8; // 约 150 公里（原生像素约 18.5 公里）
-        const { comp, cs } = components(field, width, height, id => id >= 0);
-        const neighbors = (i, visit) => {
+        const { comp, cs } = components(field, width, height, (id: any) => id >= 0);
+        const neighbors = (i: any, visit: any) => {
             if (i >= width)
                 visit(i - width);
             if (i + width < n)
@@ -466,7 +466,7 @@
                         countries.set(owner, []);
                     countries.get(owner).push(cs[id]);
                 }
-                neighbors(i, j => {
+                neighbors(i, (j: any) => {
                     if (field[j] >= -1 && !seen[j]) {
                         seen[j] = stamp;
                         queue[end++] = j;
@@ -482,12 +482,12 @@
         const linked = new Int32Array(n), prev = new Int32Array(n);
         const forbidden = new Set();
         let group = 0;
-        function markLinked(start, owner) {
+        function markLinked(start: any, owner: any) {
             linked[start] = group;
             queue[0] = start;
             let end = 1;
             for (let k = 0; k < end; k++)
-                neighbors(queue[k], j => {
+                neighbors(queue[k], (j: any) => {
                     if (field[j] === owner && linked[j] !== group) {
                         linked[j] = group;
                         queue[end++] = j;
@@ -496,12 +496,12 @@
         }
         // A short local ring usually proves that taking a boundary pixel leaves the donor connected.
         // At a peninsula or around an enclave, check the actual donor component before moving it.
-        function donorFringe(i) {
+        function donorFringe(i: any) {
             const donor = field[i];
             if (donor === -1)
                 return [];
-            const adjacent = [];
-            neighbors(i, j => { if (field[j] === donor)
+            const adjacent: any[] = [];
+            neighbors(i, (j: any) => { if (field[j] === donor)
                 adjacent.push(j); });
             if (!adjacent.length)
                 return null;
@@ -516,7 +516,7 @@
                     groups++;
             if (groups <= 1)
                 return [];
-            const visit = ++stamp, pieces = [];
+            const visit = ++stamp, pieces: any[] = [];
             seen[i] = visit;
             // A shore-to-shore route can isolate a tiny headland of the donor. Keep the
             // populated body and carry that headland with the new edge in one operation.
@@ -532,7 +532,7 @@
                         hasCity = true;
                     if (adjacent.includes(cell) && ++around === adjacent.length)
                         return [];
-                    neighbors(cell, to => {
+                    neighbors(cell, (to: any) => {
                         if (seen[to] !== visit && field[to] === donor) {
                             seen[to] = visit;
                             queue[end++] = to;
@@ -552,7 +552,7 @@
         }
         // Reserve a real four-connected path between the donor's cities before searching
         // again. This steers a long connection around the populated body of a peninsula.
-        function reserveCities(start) {
+        function reserveCities(start: any) {
             const donor = field[start], visit = ++stamp, anchors = [];
             let end = 1;
             queue[0] = start;
@@ -565,7 +565,7 @@
                     cx += i % width;
                     cy += Math.floor(i / width);
                 }
-                neighbors(i, j => {
+                neighbors(i, (j: any) => {
                     if (seen[j] !== visit && field[j] === donor) {
                         seen[j] = visit;
                         queue[end++] = j;
@@ -576,7 +576,7 @@
                 return;
             cx /= anchors.length;
             cy /= anchors.length;
-            const distance = i => (i % width - cx) ** 2 + (Math.floor(i / width) - cy) ** 2;
+            const distance = (i: any) => (i % width - cx) ** 2 + (Math.floor(i / width) - cy) ** 2;
             const base = anchors.reduce((a, b) => distance(a) <= distance(b) ? a : b);
             const tree = ++stamp;
             queue[0] = base;
@@ -584,7 +584,7 @@
             prev[base] = -1;
             end = 1;
             for (let k = 0; k < end; k++)
-                neighbors(queue[k], j => {
+                neighbors(queue[k], (j: any) => {
                     if (field[j] === donor && seen[j] !== tree) {
                         seen[j] = tree;
                         prev[j] = queue[k];
@@ -598,8 +598,8 @@
         // When a short inland crossing would sever a neighbouring state, favour existing
         // land boundaries and coastlines around its protected cities.
         const costs = new Int32Array(n);
-        function route(part, owner, maxDistance) {
-            const visit = ++stamp, bins = [[], [], [], []];
+        function route(part: any, owner: any, maxDistance: any) {
+            const visit = ++stamp, bins: any[][] = [[], [], [], []];
             let count = 0;
             for (const i of part.cells)
                 if (field[i] === owner) {
@@ -617,19 +617,19 @@
                     if (costs[i] !== cost)
                         continue;
                     if (linked[i] === group) {
-                        const path = [];
+                        const path: any[] = [];
                         for (let j = i; prev[j] >= 0; j = prev[j])
                             if (field[j] !== owner)
                                 path.push(j);
                         return path.reverse();
                     }
-                    neighbors(i, j => {
+                    neighbors(i, (j: any) => {
                         const donor = field[j];
                         if (donor < -1 || forbidden.has(j) || (donor !== owner && pins.has(j)))
                             return;
                         let edge = maxDistance < Infinity || donor === owner || donor === -1;
                         if (!edge)
-                            neighbors(j, k => { if (field[k] !== donor)
+                            neighbors(j, (k: any) => { if (field[k] !== donor)
                                 edge = true; });
                         const next = cost + (edge ? 1 : 3);
                         if (seen[j] === visit && costs[j] <= next)
@@ -647,13 +647,13 @@
         }
         for (const parts of split) {
             group++;
-            parts.sort((a, b) => b.cells.length - a.cells.length);
-            const owner = parts[0].k, root = parts[0].cells.find(i => field[i] === owner);
+            parts.sort((a: any, b: any) => b.cells.length - a.cells.length);
+            const owner = parts[0].k, root = parts[0].cells.find((i: any) => field[i] === owner);
             if (root === undefined)
                 continue;
             markLinked(root, owner);
             for (const original of parts.slice(1)) {
-                const start = original.cells.find(i => field[i] === owner);
+                const start = original.cells.find((i: any) => field[i] === owner);
                 if (start === undefined || linked[start] === group)
                     continue;
                 // Adjacent states may already have ceded pixels to this piece. Move the actual
@@ -666,7 +666,7 @@
                     const i = queue[k];
                     if (pins.has(i))
                         pinned = true;
-                    neighbors(i, j => {
+                    neighbors(i, (j: any) => {
                         if (field[j] === owner && seen[j] !== visit) {
                             seen[j] = visit;
                             queue[end++] = j;
@@ -677,7 +677,7 @@
                 const contacts = new Map();
                 for (const i of part.cells)
                     if (field[i] === owner)
-                        neighbors(i, j => {
+                        neighbors(i, (j: any) => {
                             const other = field[j];
                             if (other >= 0 && other !== owner)
                                 contacts.set(other, (contacts.get(other) || 0) + 1);
@@ -736,10 +736,10 @@
         return field;
     }
     // 只拓宽两个有腹地的主体之间的细颈，连通的山脊突出部和半岛保留原边线。
-    function widenCountryNecks(field, width, cities) {
+    function widenCountryNecks(field: any, width: any, cities: any) {
         const height = field.length / width, body = Int16Array.from(field);
         const queue = new Int32Array(field.length);
-        const neighbors = (i, visit) => {
+        const neighbors = (i: any, visit: any) => {
             const x = i % width;
             if (i >= width)
                 visit(i - width);
@@ -752,23 +752,23 @@
         let end = 0;
         for (let i = 0; i < field.length; i++)
             if (field[i] >= 0) {
-                neighbors(i, j => { if (field[j] >= -1 && field[j] !== field[i])
+                neighbors(i, (j: any) => { if (field[j] >= -1 && field[j] !== field[i])
                     body[i] = -2; });
                 if (body[i] === -2)
                     queue[end++] = i;
             }
         for (let k = 0; k < end; k++) {
             const i = queue[k];
-            neighbors(i, j => { if (field[j] === field[i])
+            neighbors(i, (j: any) => { if (field[j] === field[i])
                 body[j] = -2; });
         }
-        const { comp, cs } = components(body, width, height, v => v >= 0);
+        const { comp, cs } = components(body, width, height, (v: any) => v >= 0);
         const towardCore = new Int32Array(field.length), depth = new Uint16Array(field.length);
         // 从厚实内核向同国边缘复原归属；整块都很窄的小国或海岛单独作为一个候选主体。
         end = 0;
         for (let i = 0; i < field.length; i++)
             if (comp[i] > 0) {
-                neighbors(i, j => { if (!comp[j] && field[i] === field[j]) {
+                neighbors(i, (j: any) => { if (!comp[j] && field[i] === field[j]) {
                     comp[j] = -comp[i];
                     towardCore[j] = i + 1;
                     depth[j] = 1;
@@ -778,7 +778,7 @@
         for (let k = 0; k < end; k++) {
             const i = queue[k], id = Math.abs(comp[i]);
             comp[i] = id;
-            neighbors(i, j => { if (!comp[j] && field[i] === field[j]) {
+            neighbors(i, (j: any) => { if (!comp[j] && field[i] === field[j]) {
                 comp[j] = -id;
                 towardCore[j] = i + 1;
                 depth[j] = depth[i] + 1;
@@ -792,7 +792,7 @@
                 queue[0] = i;
                 end = 1;
                 for (let k = 0; k < end; k++)
-                    neighbors(queue[k], j => {
+                    neighbors(queue[k], (j: any) => {
                         if (!comp[j] && field[j] === field[i]) {
                             comp[j] = next;
                             queue[end++] = j;
@@ -812,7 +812,7 @@
             if (field[i] >= 0)
                 keep[comp[i]] = 1;
         }
-        const dry = Uint8Array.from(field, v => +(v >= -1));
+        const dry = Uint8Array.from(field, (v: any) => +(v >= -1));
         for (let start = 0; start < dry.length; start++)
             if (dry[start]) {
                 const main = new Map();
@@ -823,7 +823,7 @@
                     const i = queue[k], owner = field[i], id = comp[i], other = main.get(owner);
                     if (owner >= 0 && (!other || size[id] > size[other]))
                         main.set(owner, id);
-                    neighbors(i, j => { if (dry[j]) {
+                    neighbors(i, (j: any) => { if (dry[j]) {
                         dry[j] = 0;
                         queue[end++] = j;
                     } });
@@ -846,7 +846,7 @@
             if (!keep[a] || !depth[i])
                 continue;
             const x = i % width, east = x + 1 < width ? i + 1 : i + 1 - width;
-            const consider = j => {
+            const consider = (j: any) => {
                 const b = comp[j];
                 if (a === b || !keep[b] || field[i] !== field[j] || depth[i] + depth[j] > 10)
                     return;
@@ -865,7 +865,7 @@
             }
         }
         // Four-connected neighbours of a donor cell must remain linked around it.
-        function canRelease(i) {
+        function canRelease(i: any) {
             const label = field[i], x = i % width, west = x ? i - 1 : i + width - 1, east = x + 1 < width ? i + 1 : i + 1 - width;
             const ring = [i - width, east - width, east, east + width, i + width, west + width, west, west - width];
             let groups = 0;
@@ -876,7 +876,7 @@
             return label === -1 ? groups <= 1 : groups === 1;
         }
         for (const { i, j, owner } of joins.values()) {
-            const center = new Set();
+            const center: Set<any> = new Set();
             for (let k = i; k >= 0; k = towardCore[k] - 1)
                 center.add(k);
             for (let k = j; k >= 0; k = towardCore[k] - 1)
@@ -885,9 +885,9 @@
             if (rim.some(k => field[k] !== owner))
                 continue;
             for (let r = 0; r < 2; r++) {
-                const extra = [];
+                const extra: any[] = [];
                 for (const k of rim)
-                    neighbors(k, to => {
+                    neighbors(k, (to: any) => {
                         if (center.has(to) || field[to] < -1 || pins.has(to) || (field[to] !== owner && !canRelease(to)))
                             return;
                         center.add(to);
@@ -898,9 +898,9 @@
             }
         }
     }
-    function countryBoundaries(P, Hy, Cl, country, land, seed, cities) {
-        const half = Int32Array.from(country, (id, i) => land[i] ? id : -2);
-        const { comp, cs } = components(half, P.W / 2, P.H / 2, id => id >= -1);
+    function countryBoundaries(P: any, Hy: any, Cl: any, country: any, land: any, seed: any, cities: any) {
+        const half = Int32Array.from(country, (id: any, i: any) => land[i] ? id : -2);
+        const { comp, cs } = components(half, P.W / 2, P.H / 2, (id: any) => id >= -1);
         for (let i = 0; i < comp.length; i++)
             if (!comp[i])
                 comp[i] = -2;
@@ -915,15 +915,15 @@
         return fine;
     }
     // 先在本国陆地上投影省域，再在省界两侧最多四个细格内按实际地势划线。
-    function provinceBoundaries(P, Hy, country, coarse, provinces, cities, seed, field) {
+    function provinceBoundaries(P: any, Hy: any, country: any, coarse: any, provinces: any, cities: any, seed: any, field: any) {
         const W = P.W, H = P.H, halfW = W >> 1, n = country.length;
         const byCountry = new Map(), shore = [];
-        provinces.forEach((p, id) => {
+        provinces.forEach((p: any, id: any) => {
             if (!byCountry.has(p.country))
                 byCountry.set(p.country, []);
             byCountry.get(p.country).push(id);
         });
-        const coarseAt = f => (Math.floor(f / W) >> 1) * halfW + ((f % W) >> 1);
+        const coarseAt = (f: any) => (Math.floor(f / W) >> 1) * halfW + ((f % W) >> 1);
         for (let f = 0; f < n; f++) {
             const k = country[f], p = coarse[coarseAt(f)];
             field[f] = k < 0 ? k : -1;
@@ -934,7 +934,7 @@
             else
                 shore.push(f);
         }
-        assignShore(field, W, shore, (a, b) => field[a] >= 0 && country[a] === country[b]);
+        assignShore(field, W, shore, (a: any, b: any) => field[a] >= 0 && country[a] === country[b]);
         // 整座小岛都落在粗格之外时，仍由同国最近的治所管辖。
         const distance = G.Society.gridDistance(halfW);
         for (const f of shore) {
@@ -954,13 +954,13 @@
         // 从同一国家的省界向内量距离。海岸、国界和未设省地区不参与竞争。
         const band = 4, depth = new Uint8Array(n).fill(255), queue = new Int32Array(n);
         let head = 0, tail = 0;
-        function mark(f, d) {
+        function mark(f: any, d: any) {
             if (depth[f] === 255) {
                 depth[f] = d;
                 queue[tail++] = f;
             }
         }
-        function boundary(a, b) {
+        function boundary(a: any, b: any) {
             if (field[a] >= 0 && field[b] >= 0 && field[a] !== field[b] && country[a] === country[b]) {
                 mark(a, 0);
                 mark(b, 0);
@@ -998,7 +998,7 @@
             if (field[f] >= 0)
                 depth[f] = 255;
         }
-        provinces.forEach((p, id) => {
+        provinces.forEach((p: any, id: any) => {
             const f = Math.floor(p.cell / halfW) * 2 * W + (p.cell % halfW) * 2;
             for (const j of [f + W + 1, f, f + 1, f + W])
                 if (field[j] === id) {
@@ -1024,15 +1024,15 @@
     // An eight-way expansion can reach the other side of a corner without
     // sharing an edge. Only reconcile detached slivers near their own province
     // when a short path on the same country's land confirms a local split.
-    function joinProvinceFringes(field, country, width, seeds, cities) {
-        const fixed = new Set(cities.map(c => Math.floor(c.y) * width + Math.floor(c.x)));
-        const { comp, cs, main } = components(field, width, field.length / width, id => id >= 0);
+    function joinProvinceFringes(field: any, country: any, width: any, seeds: any, cities: any) {
+        const fixed = new Set(cities.map((c: any) => Math.floor(c.y) * width + Math.floor(c.x)));
+        const { comp, cs, main } = components(field, width, field.length / width, (id: any) => id >= 0);
         const fringe = [], search = new Set();
         for (let k = 0; k < cs.length; k++) {
             const { cells, k: id } = cs[k];
             // Both distances are relative to the two-pixel generating grid: at
             // most three coarse cells of area and three coarse steps from a core.
-            if (main.get(id) === k || cells.length > 12 || cells.some(i => fixed.has(i) || (Math.floor(i / width) >> 1) * (width >> 1) + ((i % width) >> 1) === seeds[id].cell))
+            if (main.get(id) === k || cells.length > 12 || cells.some((i: any) => fixed.has(i) || (Math.floor(i / width) >> 1) * (width >> 1) + ((i % width) >> 1) === seeds[id].cell))
                 continue;
             const owner = country[cells[0]], queue = cells.slice();
             search.clear();
@@ -1056,12 +1056,12 @@
             if (near)
                 fringe.push(...cells);
         }
-        assignShore(field, width, fringe, (from, to) => field[from] >= 0 && country[from] === country[to]);
+        assignShore(field, width, fringe, (from: any, to: any) => field[from] >= 0 && country[from] === country[to]);
     }
     // 碎片并入接壤最长的邻区：不是主体、不到主体一半、四周有别的陆地标签（纯海岛不动）；含本区城市的碎片留给 bridge
-    function tidy(F, FW, FH, pins) {
+    function tidy(F: any, FW: any, FH: any, pins: any) {
         for (let pass = 0; pass < 3; pass++) {
-            const { comp, cs, main } = components(F, FW, FH, k => k >= -1);
+            const { comp, cs, main } = components(F, FW, FH, (k: any) => k >= -1);
             let changed = 0;
             const keep = new Set();
             for (let k = 0; k < (pins || []).length; k += 2)
@@ -1072,7 +1072,7 @@
                 if (mi === ci || keep.has(ci) || c.cells.length > 0.5 * cs[mi].cells.length)
                     return;
                 const cnt = new Map();
-                const see = j => { const o = F[j]; if (o >= -1 && o !== c.k)
+                const see = (j: any) => { const o = F[j]; if (o >= -1 && o !== c.k)
                     cnt.set(o, (cnt.get(o) || 0) + 1); };
                 for (const i of c.cells) {
                     const y = (i / FW) | 0, x = i - y * FW;
@@ -1100,10 +1100,10 @@
         }
     }
     // 仍与主体分离、四周有陆地的区块碎片（多为含城市的）：沿穿过邻区陆地的最短路（≤ maxLen 像素）接回主体
-    function bridge(F, FW, FH, maxLen) {
-        const { comp, cs, main } = components(F, FW, FH, k => k > 0), prev = new Map();
+    function bridge(F: any, FW: any, FH: any, maxLen: any) {
+        const { comp, cs, main } = components(F, FW, FH, (k: any) => k > 0), prev = new Map();
         let n = 0;
-        const nb4 = (i, fn) => { const y = (i / FW) | 0, x = i - y * FW; if (y > 0)
+        const nb4 = (i: any, fn: any) => { const y = (i / FW) | 0, x = i - y * FW; if (y > 0)
             fn(i - FW); if (y < FH - 1)
             fn(i + FW); fn(y * FW + (x + 1) % FW); fn(y * FW + (x - 1 + FW) % FW); };
         cs.forEach((c, ci) => {
@@ -1112,7 +1112,7 @@
                 return;
             let land = false;
             for (const i of c.cells)
-                nb4(i, j => { if (F[j] >= -1 && F[j] !== c.k)
+                nb4(i, (j: any) => { if (F[j] >= -1 && F[j] !== c.k)
                     land = true; });
             if (!land)
                 return;
@@ -1121,9 +1121,9 @@
             for (const i of fr)
                 prev.set(i, -1);
             for (let d = 0; d < maxLen && hit < 0 && fr.length; d++) {
-                const nx = [];
+                const nx: any[] = [];
                 for (const i of fr) {
-                    nb4(i, j => { if (hit >= 0 || prev.has(j) || F[j] < -1)
+                    nb4(i, (j: any) => { if (hit >= 0 || prev.has(j) || F[j] < -1)
                         return; prev.set(j, i); if (comp[j] === mi + 1)
                         hit = j;
                     else
@@ -1142,7 +1142,7 @@
         return n;
     }
     // 省名锚点：省域内离省界最远处（全分辨率距离变换）
-    function anchors(provinceF, FW, nProv) {
+    function anchors(provinceF: any, FW: any, nProv: any) {
         const FN = provinceF.length, dd = new Uint16Array(FN).fill(65535), qq = new Int32Array(FN);
         let h = 0, t = 0;
         for (let f = 0; f < FN; f++) {

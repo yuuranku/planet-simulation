@@ -1,16 +1,16 @@
 /* 冰缘定居。冰雪只提供融水，人口与粮食仍来自可达的常住聚落区。 */
-(function (G) {
+(function (G: any) {
 'use strict';
 
 function select({ P, Cl, Hy, M, domain, civ, weight, popTotal, pot, oceanCoast, seaIce,
-                  cosL, cellKm, supportsTown, settlements, surface }) {
+                  cosL, cellKm, supportsTown, settlements, surface }: any) {
     const { W:fw, H:fh, elev } = P, W = fw / 2, H = fh / 2, km = cellKm / 2;
-    const occupied = new Set(settlements.map(s => s.cell));
+    const occupied = new Set(settlements.map((s: any) => s.cell));
     const lines = new Set();
     for (const l of M.ley)
         for (const [x,y] of l.pts) lines.add(G.MagicField.cell(M,x,y));
     for (const n of M.nodes) lines.add(G.MagicField.cell(M,n.x,n.y));
-    const wrap = x => (x + fw) % fw;
+    const wrap = (x: number) => (x + fw) % fw;
     let best = null;
     // 只在已有文明与人口腹地的冰缘寻找台地。不能把冰帽改成耕地。
     for (let j = fw; j < fw * (fh - 1); j++) {
@@ -72,7 +72,7 @@ function select({ P, Cl, Hy, M, domain, civ, weight, popTotal, pot, oceanCoast, 
 }
 
 // 每份粮食可供一人一个月。先保住同一批住户的住处和口粮，缺口不可相加。
-function month(stock, production, arrival, demand, heat) {
+function month(stock: number, production: number, arrival: number, demand: number, heat: number) {
     const balance = stock + production + arrival - demand;
     const shortage = Math.max(0, -balance), cold = Math.max(0, demand - heat);
     return { production, arrival, demand, stock:Math.max(0, balance), heat, shortage, cold,
@@ -80,7 +80,7 @@ function month(stock, production, arrival, demand, heat) {
 }
 
 // 只分摊该年的实际可用总量。季节只改变到货时间，不制造货物、存粮或迁徙。
-function budget(refuge, pop, year, endYear, era, north, foodRatio, importShare, openingStock = 0) {
+function budget(refuge: any, pop: number, year: number, endYear: number, era: number, north: boolean, foodRatio: number, importShare: number, openingStock: number = 0) {
     const demand = Math.max(0, Math.round(pop));
     const total = Math.floor(12 * demand * Math.max(0, foodRatio));
     const imports = Math.round(total * Math.min(1, Math.max(0, importShare)));
@@ -93,7 +93,7 @@ function budget(refuge, pop, year, endYear, era, north, foodRatio, importShare, 
         const summer = (north ? -1 : 1) * Math.cos(Math.PI * (i - 1) / 6);
         daylight += summer;
         // 用累计比例取整，最后一月只结清余数。
-        const toDate = (n, amplitude) => i === 12 ? n : Math.round(n * (i + daylight * amplitude) / 12);
+        const toDate = (n: number, amplitude: number) => i === 12 ? n : Math.round(n * (i + daylight * amplitude) / 12);
         const production = toDate(local, .4 * (1 - unitHeat)) - grown;
         const arrival = toDate(imports, seasonality) - delivered;
         grown += production;

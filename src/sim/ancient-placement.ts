@@ -1,9 +1,9 @@
 /* 原生高程格上的远古地貌。编辑器使用格心坐标，塑形器使用数组下标。
  * 手动位置固定，选址器只允许改变所选格上的朝向，不能另选落点。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     // 最小半径、推荐半径占赤道格数的比例、塑形外缘、独立种子。
-    const specs={
+    const specs: Record<string, any>={
         tree:    [6, .021,2.45,0x4b916b6f],
         ring:    [10,.040,1.90,0x3e4862ab],
         basin:   [8, .040,1.90,0x37ebf721],
@@ -14,14 +14,14 @@
         pearls:  [8, .021,1.25],
         sails:   [8, .020,1.25]
     };
-    function limits(kind,W) {
+    function limits(kind: string,W: number) {
         if(!Object.hasOwn(specs,kind))throw new Error('请选择一种有效的远古地貌。');
         const [min,ratio,reach]=specs[kind],max=Math.floor(W*(kind==='tree'?.04:.06));
         return {min,max,reach,recommended:Math.min(max,Math.max(min,Math.round(W*ratio)))};
     }
-    function check(W,H,places) {
+    function check(W: number,H: number,places: any) {
         if(!Array.isArray(places))throw new Error('请在高程图上指定远古地貌的位置和半径。');
-        const list=[], step=Math.PI/H;
+        const list: any[]=[], step=Math.PI/H;
         for(const place of places) {
             const {kind,radius}=place || {};
             const {min,max,reach}=limits(kind,W),name=G.DataNaturals.ancientNames[kind];
@@ -48,16 +48,16 @@
         }
         return list;
     }
-    const tips={
+    const tips: Record<string, string>={
         tree:'请选靠近外海、海拔低于 2200 米的平缓陆地，距海岸约四分之一至半个半径，背后保留连片陆地。',
         ring:'请在大陆上选点，距外海约一个半径，让周围能形成山环、海峡和港湾。',
         basin:'请移至一整圈陆地包围的内陆，或减小半径以容纳完整的盆地。',
         rift:'请移至靠海的大陆，距外海约一个半径，给裂谷留出通向外海的出口。',
         shatter:'请移至外海边缘的丘陵或山地，距海岸约一个半径，留出足够陆地形成断崖和残岛。'
     };
-    function sculpt(P,cfg,seed,places) {
+    function sculpt(P: any,cfg: any,seed: number,places: any) {
         const {W,H}=P, list=check(W,H,places);
-        const features={};
+        const features: any={};
         if(!list.length)return features;
         // 多处地貌全部通过海岸及地形实测后才写回。草图高程可能直接由编辑器持有。
         const draft={W,H,elev:P.elev.slice(),lakeSeed:P.lakeSeed?.slice() || new Uint8Array(W*H),

@@ -1,10 +1,10 @@
 /* Human definitions shared by the library editors and simulation worker. */
-(function (G) {
+(function (G: any) {
     'use strict';
     const VERSION = 'anchors-1.4.3-three-systems';
     // Lower costs are beneficial; autonomy trades central reach for less friction.
     const COST_EFFECTS = new Set(['laborCost', 'foodNeed', 'dryFoodNeed', 'migrationCost', 'wetMigration', 'deathRate', 'tradeLoss', 'constructionCost']);
-    function traitValence(effects) {
+    function traitValence(effects: any) {
         let positive = false, negative = false;
         for (const [key, value] of Object.entries(effects)) {
             if (!value)
@@ -14,7 +14,7 @@
                 negative = true;
                 continue;
             }
-            const benefit = COST_EFFECTS.has(key) ? -value : value;
+            const benefit: any = COST_EFFECTS.has(key) ? -value : value;
             if (benefit > 0)
                 positive = true;
             else
@@ -147,7 +147,7 @@
     ].map(d => Object.freeze({ ...d, options: Object.freeze(d.options.map(o => Object.freeze({ ...o, effects: Object.freeze(o.effects) }))) }));
     const DOCTRINE_BY_ID = new Map(DOCTRINES.map(d => [d.id, d]));
     // 按宗教类型给的默认教义：旧的自定义库、没写教义的库打开编辑器时以此为起点
-    const DOCTRINE_DEFAULTS = {
+    const DOCTRINE_DEFAULTS: any = {
         monotheist: { head: 'spiritual', structure: 'diocesan', theocracy: 'theocratic', tenure: 'fixed', appointment: 'spiritual', function: 'alms', pluralism: 'righteous', celibacy: 'celibate', marriage: 'monogamy' },
         dualist: { head: 'spiritual', structure: 'diocesan', theocracy: 'theocratic', tenure: 'fixed', appointment: 'spiritual', function: 'control', pluralism: 'righteous', celibacy: 'married', marriage: 'monogamy' },
         polytheist: { head: 'none', structure: 'congregational', theocracy: 'theocratic', tenure: 'fixed', appointment: 'spiritual', function: 'alms', pluralism: 'pluralistic', celibacy: 'married', marriage: 'concubinage' },
@@ -156,20 +156,20 @@
         shamanic: { head: 'none', structure: 'folk', theocracy: 'lay', tenure: 'revocable', appointment: 'spiritual', function: 'recruitment', pluralism: 'pluralistic', celibacy: 'married', marriage: 'polygamy' },
         philosophy: { head: 'none', structure: 'folk', theocracy: 'lay', tenure: 'revocable', appointment: 'temporal', function: 'control', pluralism: 'pluralistic', celibacy: 'married', marriage: 'concubinage' }
     };
-    function doctrineDefaults(type) { return { ...(DOCTRINE_DEFAULTS[type] || DOCTRINE_DEFAULTS.polytheist) }; }
-    function doctrineOption(doctrines, id) { const d = DOCTRINE_BY_ID.get(id); if (!d)
+    function doctrineDefaults(type: any) { return { ...(DOCTRINE_DEFAULTS[type] || DOCTRINE_DEFAULTS.polytheist) }; }
+    function doctrineOption(doctrines: any, id: any): any { const d = DOCTRINE_BY_ID.get(id); if (!d)
         return null; const v = doctrines && doctrines[id]; return d.options.find(o => o.id === v) || null; }
     // 教义的合计：heresy（异端倾向）、schism（分派倾向）、suppress（镇压力度）
-    function doctrineSum(def, key) { let s = 0; if (!def || !def.doctrines)
+    function doctrineSum(def: any, key: any) { let s = 0; if (!def || !def.doctrines)
         return s; for (const d of DOCTRINES) {
         const o = doctrineOption(def.doctrines, d.id);
         if (o && o[key])
             s += o[key];
     } return s; }
-    const TRAIT_BY_ID = new Map(TRAITS.map(t => [t.id, t]));
+    const TRAIT_BY_ID: any = new Map(TRAITS.map(t => [t.id, t]));
     const EFFECT_KEYS = Object.freeze([...new Set(TRAITS.flatMap(t => Object.keys(t.effects)).concat(DOCTRINES.flatMap(d => d.options.flatMap(o => Object.keys(o.effects)))))]);
     const ZERO = Object.freeze(Object.fromEntries(EFFECT_KEYS.map(k => [k, 0]))), effectCache = new WeakMap();
-    function effects(def) {
+    function effects(def: any) {
         if (!def)
             return ZERO;
         const cached = effectCache.get(def);
@@ -180,30 +180,30 @@
             const t = TRAIT_BY_ID.get(v.id);
             if (!t)
                 throw Error('未知词条：' + v.id);
-            for (const [k, n] of Object.entries(t.effects))
+            for (const [k, n] of Object.entries(t.effects) as [string, any][])
                 result[k] += n * v.strength;
         }
         if (def.doctrines)
             for (const d of DOCTRINES) {
                 const o = doctrineOption(def.doctrines, d.id);
                 if (o)
-                    for (const [k, n] of Object.entries(o.effects))
+                    for (const [k, n] of Object.entries(o.effects) as [string, any][])
                         result[k] += n;
             }
         const value = Object.freeze(result);
         effectCache.set(def, { traits: def.traits, doctrines: def.doctrines, value });
         return value;
     }
-    function combine(...defs) { const result = { ...ZERO }; for (const d of defs) {
+    function combine(...defs: any[]) { const result = { ...ZERO }; for (const d of defs) {
         const e = effects(d);
         for (const k of EFFECT_KEYS)
             result[k] += e[k];
     } return result; }
     // Hot path (called per population group every tick): same result as Math.max(min, Math.min(max, 1 + value)), NaN included.
-    function multiplier(value, min, max) { if (min === undefined)
+    function multiplier(value: any, min: any, max: any) { if (min === undefined)
         min = .1; if (max === undefined)
         max = 3; const v = 1 + value; return v > max ? max : v < min ? min : v; }
-    const SPECIES = [
+    const SPECIES: any = [
         { id: 'human', label: '人类', description: '体格与食量均衡的种族，天赋由你选择；可形成不同文化与信仰。', color: [165, 119, 65], temperature: [-5, 32], mountainMobility: 1, foodNeed: 1, traits: [] },
         { id: 'elf', label: '精灵', description: '体态轻盈、长耳而感官敏锐的种族。食量较小，行动迅捷，精细劳作成本较低，繁衍较慢。', color: [96, 160, 132], temperature: [-2, 30], mountainMobility: 1, foodNeed: .85, traits: [{ id: 'long_lived', strength: 1 }, { id: 'keen_senses', strength: 1 }, { id: 'dexterous', strength: 1 }, { id: 'swift', strength: 1 }, { id: 'slow_breeding', strength: 1 }] },
         { id: 'orc', label: '兽人', description: '身躯强健、肌肉发达的种族。力量有利于战斗、耕作和筑防，也需要更多食物。', color: [131, 145, 82], temperature: [-8, 36], mountainMobility: 1.1, foodNeed: 1.25, traits: [{ id: 'vigorous', strength: 1 }, { id: 'strong_arms', strength: 1 }, { id: 'hardy', strength: 1 }] },
@@ -212,7 +212,7 @@
     ];
     // Ages use biological Earth years (365.25 days of 24 h); Life converts world years explicitly.
     const LIFE_DEFAULTS = Object.freeze({ maturity: 18, oldAge: 60, maximum: 110, infantMortality: .035, adultMortality: .004, oldAgeMortality: .035 });
-    const LIFE_PRESETS = {
+    const LIFE_PRESETS: any = {
         human: LIFE_DEFAULTS,
         elf: { maturity: 40, oldAge: 220, maximum: 420, infantMortality: .012, adultMortality: .0012, oldAgeMortality: .009 },
         orc: { maturity: 15, oldAge: 48, maximum: 85, infantMortality: .03, adultMortality: .005, oldAgeMortality: .045 },
@@ -220,7 +220,7 @@
         goblin: { maturity: 12, oldAge: 38, maximum: 70, infantMortality: .045, adultMortality: .007, oldAgeMortality: .06 }
     };
     const SPACES={surface:'地表',cave:'地下',seabed:'海底'};
-    function spaces(s) {
+    function spaces(s: any) {
         if(s.spaces!==undefined)return s.spaces;
         if(s.id==='human')return ['surface','cave','seabed'];
         if(s.id==='dwarf'||s.id==='goblin')return ['surface','cave'];
@@ -230,7 +230,7 @@
         species.spaces=spaces(species);
         species.life = { ...LIFE_PRESETS[species.id] };
     }
-    function strength(def, id) { const t = def && def.traits && def.traits.find(t => t.id === id); return t ? t.strength : 0; }
+    function strength(def: any, id: any) { const t = def && def.traits && def.traits.find((t: any) => t.id === id); return t ? t.strength : 0; }
     const RESERVED_IDS = new Set([...Object.getOwnPropertyNames(Object.prototype), 'prototype']);
     const CATEGORIES = ['agrarian', 'pastoral', 'maritime', 'highland', 'tribal', 'new-world'];
     const RELIGION_TYPES = ['monotheist', 'dualist', 'polytheist', 'dharmic', 'ancestral', 'shamanic', 'philosophy'];
@@ -240,25 +240,25 @@
     const TITLE_KEYS = ['monarchy', 'duchy', 'empire', 'republic', 'city', 'cityRepublic', 'nomadic', 'nomadEmpire', 'chiefdom', 'league', 'jimi', 'nomad', 'tribal', 'primitive', 'tribe', 'clan', 'vassal', 'colony', 'theocracy'];
     const RULER_KEYS = ['chief', 'city', 'king', 'empire', 'nomad', 'nomadEmpire', 'republic', 'vassal', 'colony', 'rebel'];
     const ORG_KEYS = ['chief', 'city', 'king', 'empire', 'feudal', 'clan', 'central', 'nomad', 'republic', 'theo', 'vassal', 'colony', 'rebel'];
-    function object(value, field) { if (!value || typeof value !== 'object' || Array.isArray(value))
+    function object(value: any, field: any) { if (!value || typeof value !== 'object' || Array.isArray(value))
         throw Error(field + ' 必须为对象'); }
-    function keys(value, allowed, field) {
+    function keys(value: any, allowed: any, field: any) {
         object(value, field);
         for (const key of Object.keys(value))
             if (!allowed.includes(key))
                 throw Error(field + ' 包含未知字段：' + key);
     }
-    function text(value, field) { if (typeof value !== 'string')
+    function text(value: any, field: any) { if (typeof value !== 'string')
         throw Error(field + ' 必须为文本'); }
-    function list(value, field) {
+    function list(value: any, field: any) {
         if (!Array.isArray(value) || value.some(v => typeof v !== 'string' || !v.trim()))
             throw Error(field + ' 必须为非空文本组成的列表');
     }
-    function listFields(value, allowed, field) { keys(value, allowed, field); for (const [k, v] of Object.entries(value))
+    function listFields(value: any, allowed: any, field: any) { keys(value, allowed, field); for (const [k, v] of Object.entries(value))
         list(v, field + '.' + k); }
-    function textFields(value, allowed, field) { keys(value, allowed, field); for (const [k, v] of Object.entries(value))
+    function textFields(value: any, allowed: any, field: any) { keys(value, allowed, field); for (const [k, v] of Object.entries(value))
         text(v, field + '.' + k); }
-    function enumField(v, options, field) { if (typeof v !== 'string' || !options.includes(v))
+    function enumField(v: any, options: any, field: any) { if (typeof v !== 'string' || !options.includes(v))
         throw Error(field + ' 无效'); }
     const CITY_OPTIONS = {
         tradition: ['auto', 'east', 'jiangnan', 'shancheng', 'japanese', 'korean', 'west', 'mediterranean', 'slavic', 'celtic', 'boreal', 'fjord', 'arctic', 'steppe', 'iranian', 'mideast', 'southasian', 'swahili', 'archipelago', 'sylvan', 'astral', 'dwarven'],
@@ -270,7 +270,7 @@
         core: ['auto', 'yamen', 'palace', 'castle', 'cathedral', 'mosque', 'forum', 'temple', 'none'],
         suburb: ['auto', 'ribbon', 'none']
     };
-    function cultureExtension(x) {
+    function cultureExtension(x: any) {
         keys(x, ['family', 'people', 'regnal', 'house', 'succession', 'ruler', 'gov', 'rebel', 'places', 'titles', 'city'], '文化扩展');
         if (x.city !== undefined) {
             keys(x.city, [...Object.keys(CITY_OPTIONS), 'wallFrom'], '城市规划');
@@ -323,7 +323,7 @@
         if (x.titles !== undefined)
             textFields(x.titles, ['vassal', 'colony', 'theocracy'], '附加称号');
     }
-    function validateLibrary(l, scope) {
+    function validateLibrary(l: any, scope: any) {
         if (!l || typeof l !== 'object' || Array.isArray(l) || !['species', 'culture', 'religion'].includes(scope))
             throw Error('库定义无效');
         if (typeof l.id !== 'string' || !/^[a-zA-Z0-9_.:-]{1,100}$/.test(l.id) || RESERVED_IDS.has(l.id))
@@ -342,7 +342,7 @@
             if (t.strength !== 1)
                 throw Error('库内词条为勾选制，强度必须为 1');
         }
-        if ((scope === 'species' || l.color !== undefined) && (!Array.isArray(l.color) || l.color.length !== 3 || l.color.some(v => !Number.isInteger(v) || v < 0 || v > 255)))
+        if ((scope === 'species' || l.color !== undefined) && (!Array.isArray(l.color) || l.color.length !== 3 || l.color.some((v: any) => !Number.isInteger(v) || v < 0 || v > 255)))
             throw Error('颜色必须为三个 0～255 的整数');
         if (scope === 'culture') {
             enumField(l.cat, CATEGORIES, '文化类别');
@@ -354,7 +354,7 @@
                 listFields(l.t, TITLE_KEYS, '国家后缀');
             if (l.c !== undefined)
                 listFields(l.c, ['roots', 'prefixes', 'suffixes'], '组合词根');
-            if (!Object.values(l.n).some(v => v.length) && !(l.c && l.c.roots && l.c.roots.length))
+            if (!Object.values(l.n).some((v: any) => v.length) && !(l.c && l.c.roots && l.c.roots.length))
                 throw Error('文化库至少需要一类名称或词根');
             if (l.x !== undefined)
                 cultureExtension(l.x);
@@ -365,7 +365,7 @@
             enumField(l.spread, RELIGION_SPREADS, '宗教传播方式');
             if (l.cats !== undefined) {
                 list(l.cats, '适用文化');
-                if (l.cats.some(c => !CATEGORIES.includes(c)))
+                if (l.cats.some((c: any) => !CATEGORIES.includes(c)))
                     throw Error('适用文化类别无效');
             }
             listFields(l.names, ['faiths', 'suffix', 'branches', 'heresies', 'holy', 'pontiffs'], '宗教名称');
@@ -402,7 +402,7 @@
                 throw Error('生存空间至少选择地表、地下或海底中的一项，且不可重复');
             if (l.description !== undefined && (typeof l.description !== 'string' || l.description.length > 300))
                 throw Error('种族简介必须为不超过 300 字符的文本');
-            if (!Array.isArray(l.temperature) || l.temperature.length !== 2 || l.temperature.some(v => !Number.isFinite(v) || v < -100 || v > 100) || l.temperature[0] >= l.temperature[1])
+            if (!Array.isArray(l.temperature) || l.temperature.length !== 2 || l.temperature.some((v: any) => !Number.isFinite(v) || v < -100 || v > 100) || l.temperature[0] >= l.temperature[1])
                 throw Error('温度范围无效');
             for (const k of ['mountainMobility', 'foodNeed'])
                 if (!Number.isFinite(l[k]) || l[k] < .5 || l[k] > 2)
@@ -419,7 +419,7 @@
         }
         return l;
     }
-    function species(cfg, layer='surface') {
+    function species(cfg: any, layer='surface') {
         const defs = cfg.speciesLibraries === undefined ? [SPECIES[0]] : cfg.speciesLibraries;
         if (!Array.isArray(defs) || !defs.length)
             throw Error('至少选择一个种族');
@@ -433,8 +433,8 @@
         return JSON.parse(JSON.stringify(defs.filter(l=>spaces(l).includes(layer))));
     }
     // 文明记录使用稳定的种族库 ID。人口账本的种族编号只在当前世界内有效。
-    function cultureSpecies(libraries, culture) {
-        const k = libraries.findIndex(s => s.id === culture.species);
+    function cultureSpecies(libraries: any, culture: any) {
+        const k = libraries.findIndex((s: any) => s.id === culture.species);
         if (k < 0) throw Error('请为文明「' + culture.name + '」选择一个已启用的地表种族。');
         return k;
     }

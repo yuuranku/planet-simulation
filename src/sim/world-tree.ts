@@ -1,18 +1,18 @@
 /* 望海母树。坐标为原生高程格索引，局部坐标以树冠半径为单位。
  * 只有根脊和河口写入地表。冠层、枝干和向海投影均由同一份矢量骨架采样。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     const TAU = Math.PI * 2;
-    const unit = x => x < 0 ? 0 : x > 1 ? 1 : x;
-    const smooth = x => { x = unit(x); return x * x * (3 - 2 * x); };
-    const wrap = (x, W) => ((x % W) + W) % W;
-    const delta = (x, W) => x - Math.round(x / W) * W;
+    const unit = (x: any) => x < 0 ? 0 : x > 1 ? 1 : x;
+    const smooth = (x: any) => { x = unit(x); return x * x * (3 - 2 * x); };
+    const wrap = (x: any, W: any) => ((x % W) + W) % W;
+    const delta = (x: any, W: any) => x - Math.round(x / W) * W;
 
     // 沿中低纬海岸找背靠大块陆地、前方有连续海面的缓坡。
-    function shores(P, radius, ring, random, free, placement) {
+    function shores(P: any, radius: any, ring: any, random: any, free: any, placement: any) {
         const { W, H, elev } = P, step = Math.max(1, Math.floor(radius / 8));
-        const dirs = Array.from({ length: 16 }, (_, i) => [Math.cos(i * TAU / 16), Math.sin(i * TAU / 16)]);
-        const sites = [];
+        const dirs = Array.from({ length: 16 }, (_: any, i: any) => [Math.cos(i * TAU / 16), Math.sin(i * TAU / 16)]);
+        const sites: any = [];
         const inland = placement && G.TerrainImport.inlandLakes(elev,W,H);
         for (let y = placement?.y ?? Math.floor(.19 * H); y < (placement ? placement.y+1 : .81*H); y += step) {
             const cos = Math.sin(Math.PI * (y + .5) / H);
@@ -24,8 +24,8 @@
                     elev[y * W + wrap(x - sx, W)] > 0 && elev[y * W + wrap(x + sx, W)] > 0) continue;
                 if (ring && Math.hypot(delta(x - ring.x, W) * cos, y - ring.y) < 2.65 * radius + 1.55 * ring.radius) continue;
                 if (free && !free(x,y,radius)) continue;
-                const cell = (u,v) => Math.round(y + v * radius) * W + wrap(Math.round(x + u * radius / cos), W);
-                const at = (u,v) => elev[cell(u,v)];
+                const cell = (u: any, v: any) => Math.round(y + v * radius) * W + wrap(Math.round(x + u * radius / cos), W);
+                const at = (u: any, v: any) => elev[cell(u,v)];
                 let dx = 0, dy = 0, water = 0, near = 0;
                 for (const [u,v] of dirs) {
                     if (at(u * .48, v * .48) <= 0) near++;
@@ -39,24 +39,24 @@
                     + (at(dx * 1.8, dy * 1.8) <= 0 ? .8 : 0) + 1.6 * cos + random() * 1.7;
                 // 树干不能悬在一格孤礁，也不能落进四周皆高的积水洼地。
                 const banks = [elev[i-W],elev[i+W],elev[y*W+wrap(x-1,W)],elev[y*W+wrap(x+1,W)]];
-                if (banks.filter(h=>h>0).length < 3 || Math.min(...banks)>z+180) continue;
+                if (banks.filter((h: any)=>h>0).length < 3 || Math.min(...banks)>z+180) continue;
                 sites.push({x,y,dx,dy,cos,value});
             }
         }
-        return sites.sort((a,b)=>b.value-a.value);
+        return sites.sort((a: any, b: any)=>b.value-a.value);
     }
 
     // 空间索引只保存候选枝段和叶团的编号，放大时仍直接求曲面。
-    const grid = t => Math.max(0, Math.min(15, Math.floor(t * 4 + 8)));
-    const bin = (x,y) => grid(y) * 16 + grid(x);
-    function index(bins, id, x, y, u, v, r) {
+    const grid = (t: any) => Math.max(0, Math.min(15, Math.floor(t * 4 + 8)));
+    const bin = (x: any, y: any) => grid(y) * 16 + grid(x);
+    function index(bins: any, id: any, x: any, y: any, u: any, v: any, r: any) {
         for (let j = grid(Math.min(y,v)-r); j <= grid(Math.max(y,v)+r); j++)
             for (let i = grid(Math.min(x,u)-r); i <= grid(Math.max(x,u)+r); i++)
                 bins[j * 16 + i].push(id);
     }
-    function skeleton(t, random) {
-        const theta = Math.atan2(t.dy, t.dx), jitter = width => (random() - .5) * width;
-        function limb(roots, x, y, u, v, width, tip) {
+    function skeleton(t: any, random: any) {
+        const theta = Math.atan2(t.dy, t.dx), jitter = (width: any) => (random() - .5) * width;
+        function limb(roots: any, x: any, y: any, u: any, v: any, width: any, tip: any) {
             const a = u - x, b = v - y, list = roots ? t.roots : t.branches;
             index(roots ? t.rootBins : t.branchBins, list.length, x, y, u, v, width);
             list.push([x,y,a,b,1/(a*a+b*b),width,tip-width]);
@@ -80,7 +80,7 @@
                 x = u; y = v; width = w;
             }
         }
-        function tuft(x,y,r,height) {
+        function tuft(x: any, y: any, r: any, height: any) {
             const stretch = .84 + random() * .34;
             index(t.leafBins, t.clusters.length, x, y, x, y, r * 1.54 * Math.max(1,stretch));
             t.clusters.push([x,y,1/r,1/(r*stretch),height,random() < .15 ? 1 : 0]);
@@ -90,8 +90,8 @@
         t.clusters.push([0,0,6.25,6.25,.64,0]);
         // 主枝长短不齐，每条主枝先生一段弯肘，再分出长梢、侧冠和较低的内膛枝。
         const start = theta - .42 + jitter(.19), hand = random() < .5 ? -1 : 1;
-        const gaps = [.91, .72, 1.24, .52, .84, 1.13, .79].map(v => v + jitter(.26));
-        const turn = TAU / gaps.reduce((a,b) => a+b);
+        const gaps = [.91, .72, 1.24, .52, .84, 1.13, .79].map((v: any) => v + jitter(.26));
+        const turn = TAU / gaps.reduce((a: any, b: any) => a+b);
         let a = start;
         for (let j = 0; j < gaps.length; j++) {
             if (j) a += gaps[j-1] * turn;
@@ -134,9 +134,9 @@
         }
         // 海风沿枝隙吹开冠层，下方的低枝、根谷和湾水从弯曲缝隙中透出。
         t.clefts = [theta, theta-1.02+jitter(.35), theta+1.12+jitter(.32), theta+2.48+jitter(.45)]
-            .map((angle,i) => [Math.cos(angle),Math.sin(angle),.3+jitter(.12),i === 0 ? .15 : .058 + random()*.066,random()*TAU]);
+            .map((angle: any, i: any) => [Math.cos(angle),Math.sin(angle),.3+jitter(.12),i === 0 ? .15 : .058 + random()*.066,random()*TAU]);
     }
-    function wood(list, ids, x, y) {
+    function wood(list: any, ids: any, x: any, y: any) {
         let height = 0;
         for (let k = 0; k < ids.length; k++) {
             const p = list[ids[k]], dx = x - p[0], dy = y - p[1];
@@ -146,7 +146,7 @@
         }
         return height;
     }
-    function sample(t, x, y) {
+    function sample(t: any, x: any, y: any) {
         if (!t) return null;
         const v = (y - t.y) / t.radius;
         if (Math.abs(v) > 2.4) return null;
@@ -192,11 +192,11 @@
         return crown || root || branch || shade ? { crown, root, branch, shade, gold } : null;
     }
 
-    function sculpt(P,t) {
+    function sculpt(P: any, t: any) {
         const { W,H,elev } = P, R = t.radius;
         const rx = Math.ceil(2*R/t.cos), ry = Math.ceil(2*R);
         let portScore = Infinity, high = P.maxE, low = P.minE;
-        const edited = [];
+        const edited: any = [];
         // 根脊随距树心衰减，近海板根形成岬角。三道错开的潮沟口切至海面以下。
         for (let y = t.y-ry; y <= t.y+ry; y++) {
             const v = (y-t.y)/R;
@@ -227,7 +227,7 @@
         }
         // 采用与地形导入相同的四连通海域定义，根谷里孤立的水洼不能当作港池。
         const lakes = G.TerrainImport.inlandLakes(elev,W,H);
-        const ocean = i => elev[i] <= 0 && !lakes[i];
+        const ocean = (i: any) => elev[i] <= 0 && !lakes[i];
         // 根港必须临水且有向内陆展开的街区，优先选择两根之间的近岸台地。
         for (let y = t.y-ry; y <= t.y+ry; y++)
             for (let col = -rx; col <= rx; col++) {
@@ -238,7 +238,7 @@
                 const left = y*W+wrap(x-1,W), right = y*W+wrap(x+1,W);
                 if (!ocean(i-W) && !ocean(i+W) && !ocean(left) && !ocean(right)) continue;
                 const north = elev[i-W], south = elev[i+W], east = elev[right], west = elev[left];
-                const land = (north > 0) + (south > 0) + (east > 0) + (west > 0);
+                const land: any = ((north > 0) as any) + (south > 0) + (east > 0) + (west > 0);
                 if (land < 2) continue;
                 const score = Math.abs(z-18) + 95*Math.abs(r-.9) + Math.max(0,Math.max(north,south,east,west)-z)*.32
                     + 360*wood(t.roots,t.rootBins[bin(u,v)],u,v);
@@ -263,7 +263,7 @@
             }
         return true;
     }
-    function build(P, cfg, seed, ring, free, placement) {
+    function build(P: any, cfg: any, seed: any, ring: any, free: any, placement: any) {
         const { W,H } = P;
         if (W < 64 || H < 32) return null;
         const random = G.Noise.mulberry32((seed|0) ^ 0x1eaf693b);
@@ -279,7 +279,7 @@
         return null;
     }
     // 树城建在中空树干里，干心和整个中心街区必须同时满足实景与交通的陆地判定。
-    function supportsTown(t, P, Hy, radius) {
+    function supportsTown(t: any, P: any, Hy: any, radius: any) {
         const {W,H,elev} = P, f=t.y*W+t.x, cx=t.x+.5, cy=t.y+.5;
         if (!(elev[f]>0) || Hy.lake[f]) return false;
         const mx=TAU*radius*1000/W*t.cos, my=Math.PI*radius*1000/H;

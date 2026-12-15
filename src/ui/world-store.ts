@@ -5,7 +5,7 @@
     let db: any = null, cache: any = [], committed: any = [], revision = 0, initPromise: any = null, writes = Promise.resolve();
     const copy = (value: any) => JSON.parse(JSON.stringify(value));
     const userRecords = (list: any) => list.filter((w: any) => !G.BuiltinEarth.matches(w.key));
-    const recId = (w: any) => `${w?.key ?? ''}\0${w?.engineVersion ?? ''}`;
+    const recId = (w: any) => `${w?.key ?? ''}\0${w?.engineVersion ?? ''}\0${w?.rulesVersion ?? ''}`;
     function computeDelta(base: any[], next: any[]) {
         const baseMap = new Map<string, string>();
         for (const w of base)
@@ -13,19 +13,14 @@
         const nextIds = new Set<string>();
         const added: any[] = [];
         const updated = new Map<string, any>();
-        const promoted: string[] = [];
-        const prevTop = base.length ? recId(base[0]) : '';
         for (let i = 0; i < next.length; i++) {
             const w = next[i], id = recId(w);
             nextIds.add(id);
             const prevStr = baseMap.get(id);
             if (prevStr === undefined) {
                 added.push(w);
-            } else {
-                if (JSON.stringify(w) !== prevStr)
-                    updated.set(id, w);
-                if (i === 0 && id !== prevTop)
-                    promoted.push(id);
+            } else if (JSON.stringify(w) !== prevStr) {
+                updated.set(id, w);
             }
         }
         const removed = new Set<string>();
@@ -33,16 +28,36 @@
             if (!nextIds.has(id))
                 removed.add(id);
         }
-        return { added, updated, promoted, removed };
+        // 仅当新首项相对于“剔除本次删除项后的原首项”确实前移时才视为显式置顶，避免删除首项时误把第 2 项提升压过另一窗口新建的世界。
+        const promoted: string[] = [];
+        const keptTop = base.find(w => !removed.has(recId(w)));
+        const keptTopId = keptTop ? recId(keptTop) : '';
+        if (next.length > 0) {
+            const topId = recId(next[0]);
+            if (baseMap.has(topId) && topId !== keptTopId)
+                promoted.push(topId);
+        }
+        return { added, updated, promoted, removed, nextList: next };
     }
-    function applyDelta(latest: any[], delta: ReturnType<typeof computeDelta>) {
+    function applyDelta(latest: any[], delta: ReturnType<typeof computeDelta>, committedIds: Set<string>) {
         const out: any[] = [];
         const seen = new Set<string>();
+        const latestIdSet = new Set<string>(latest.map(recId));
         for (const w of delta.added) {
             const id = recId(w);
             if (seen.has(id)) continue;
             seen.add(id);
             out.push(copy(w));
+        }
+        // Upsert 守卫：本次明确修改过（delta.updated）或前序乐观写入尚未落盘（!committedIds.has(id)）的记录，
+        // 若因另一窗口删旧或前序保存瞬时失败而不在 latest 中，必须补入而不静默丢弃。
+        for (const w of delta.nextList) {
+            const id = recId(w);
+            if (seen.has(id) || latestIdSet.has(id)) continue;
+            if (delta.updated.has(id) || !committedIds.has(id)) {
+                seen.add(id);
+                out.push(copy(w));
+            }
         }
         const latestMap = new Map<string, any>();
         for (const w of latest) {
@@ -121,7 +136,8 @@
             get.onerror = () => reject(get.error || new Error('无法读取最新世界记录'));
             get.onsuccess = () => {
                 const latest = Array.isArray(get.result) ? userRecords(get.result) : [];
-                merged = applyDelta(latest, delta);
+                const committedIds = new Set<string>(committed.map(recId));
+                merged = applyDelta(latest, delta, committedIds);
                 const put = store.put(merged, 'worlds');
                 if (put) put.onerror = () => reject(put.error || tx.error || new Error('无法保存世界记录'));
             };

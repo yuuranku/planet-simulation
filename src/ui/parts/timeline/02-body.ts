@@ -1154,8 +1154,8 @@
         const myWonders = (tlApp.data?.wonders || []).filter((w: any) => w.builder && (w.builder.p === p || (w.builder.lin != null && w.builder.lin === q.lin)));
         const myWorks = (tlApp.data?.works || []).filter((wk: any) => wk.geom !== 'micro' && wk.builder && (wk.builder.p === p || (wk.builder.lin != null && wk.builder.lin === q.lin)));
         const worksHtml = (myWonders.length || myWorks.length) ? (
-            (myWonders.length ? sec('营建奇观', `${myWonders.length} 座`, `<ul class="tf-annals tf-fade">${myWonders.map((w: any) => `<li data-year="${w.done || w.start}"><b>${shortDate(w.start)}</b><span>◆ ${escTl(w.name)} <small>${escTl(w.form || '')}</small></span></li>`).join('')}</ul>`) : '')
-            + (myWorks.length ? sec('重大工程', `${myWorks.length} 项`, `<ul class="tf-annals tf-fade">${myWorks.map((wk: any) => `<li data-year="${wk.start}"><b>${shortDate(wk.start)}</b><span>▣ ${escTl(wk.name)}${wk.lenKm ? ` <small>${wk.lenKm} km</small>` : ''}</span></li>`).join('')}</ul>`) : '')
+            (myWonders.length ? sec('营建奇观', `${myWonders.length} 座`, `<ul class="tf-annals tf-fade">${myWonders.map((w: any) => `<li data-year="${w.done || w.start}"><b>${shortDate(w.start)}</b><span>◆ ${escTl(tlApp.nameOf ? tlApp.nameOf('wonder:' + w.id, w.name) : w.name)} <small>${escTl(w.form || '')}</small></span></li>`).join('')}</ul>`) : '')
+            + (myWorks.length ? sec('重大工程', `${myWorks.length} 项`, `<ul class="tf-annals tf-fade">${myWorks.map((wk: any) => `<li data-year="${wk.start}"><b>${shortDate(wk.start)}</b><span>▣ ${escTl(tlApp.nameOf ? tlApp.nameOf('work:' + wk.id, wk.name) : wk.name)}${wk.lenKm ? ` <small>${wk.lenKm} km</small>` : ''}</span></li>`).join('')}</ul>`) : '')
         ) : '';
         // 与兵制、王朝记事共用逐年跳转。只收录参与过的迫害、安置与逐风迁徙。
         const episodes=evAll.filter((e: any)=>['displacement','mageMigration','mageState','resettle','policyChange','mageDynasty','mageFall'].includes(e.kind));

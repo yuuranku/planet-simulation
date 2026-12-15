@@ -128,11 +128,12 @@
         const allWorks = (H.works || (appData && appData.works) || []);
         const builtWonders = allWonders.filter((w: any) => w.builder && w.builder.p === p && w.start >= start && w.start < (nx ? stop : end + 1));
         const builtWorks = allWorks.filter((wk: any) => wk.geom !== 'micro' && wk.builder && wk.builder.p === p && wk.start >= start && wk.start < (nx ? stop : end + 1));
+        const nameOf = (k: string, fb: string) => G.app && typeof G.app.nameOf === 'function' ? G.app.nameOf(k, fb) : fb;
         for (const w of builtWonders.slice(0, 2)) {
-            ev(w.start, 'reign', `${ageAt(w.start)} 岁，诏建奇观「${w.name}」（${w.form || '奇观'}）${w.builder.architect ? `，命大匠${w.builder.architect}主持营造` : ''}。`);
+            ev(w.start, 'reign', `${ageAt(w.start)} 岁，诏建奇观「${nameOf('wonder:' + w.id, w.name)}」（${w.form || '奇观'}）${w.builder.architect ? `，命大匠${w.builder.architect}主持营造` : ''}。`);
         }
         for (const wk of builtWorks.slice(0, 2)) {
-            ev(wk.start, 'reign', `${ageAt(wk.start)} 岁，发民兴修重大工程「${wk.name}」${wk.lenKm ? `（全长约 ${wk.lenKm} 公里）` : ''}。`);
+            ev(wk.start, 'reign', `${ageAt(wk.start)} 岁，发民兴修重大工程「${nameOf('work:' + wk.id, wk.name)}」${wk.lenKm ? `（全长约 ${wk.lenKm} 公里）` : ''}。`);
         }
         // 子嗣
         if (nx && ['son', 'son2', 'abdicated', 'grandson'].includes(nextAcc)) {
@@ -177,7 +178,7 @@
         else if (revs.length >= 2)
             mark = builtWonders.length + builtWorks.length > 0 ? ['大兴土木', `在位期间兴修大工、役重民怨，民变迭起`] : ['内乱频仍', `在位期间民变迭起`];
         else if (builtWonders.length >= 1 && revs.length === 0)
-            mark = ['盛世营建', `在位期间兴建「${builtWonders[0].name}」等传世伟构`];
+            mark = ['盛世营建', `在位期间兴建「${nameOf('wonder:' + builtWonders[0].id, builtWonders[0].name)}」等传世伟构`];
         else if (reign < 3)
             mark = ['在位短暂', '未及有所作为'];
         else if (reign >= 35)

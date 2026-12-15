@@ -861,8 +861,13 @@ declare let auxOpen: any;
     const HIST_OF: any = { country: 'state', govern: 'state', pop: 'pop', poi: 'state', heritage: 'state', province: 'prov', dejure: 'dejure', system: 'sys', culture: 'culture', language: 'culture', species: 'culture', religion: 'religion' };
     appMain.addPoiMarker = (gx: any, gy: any, label: any) => {
         if (!appMain.data) return;
-        tools.markers.push({ x: ((gx % appMain.data.W) + appMain.data.W) % appMain.data.W, y: gy, n: label });
-        saveMarkers();
+        const wx = ((gx % appMain.data.W) + appMain.data.W) % appMain.data.W;
+        if (G.Evidence && typeof G.Evidence.addWorldPin === 'function') {
+            G.Evidence.addWorldPin({ x: wx, y: gy, label: String(label || '') });
+        } else {
+            tools.markers.push({ x: wx, y: gy, n: label });
+            saveMarkers();
+        }
         map.draw();
     };
     appMain.jumpToHistoryYear = (year: any, gx: any, gy: any) => {
@@ -1049,7 +1054,7 @@ declare let auxOpen: any;
             const loading = f.contentWindow.WorldAtlasMapLoading;
             sendGlobe(f.contentWindow).catch((err: any) => {
                 console.error(err);
-                loading.fail('球体数据准备失败：' + err.message);
+                loading?.fail?.('球体数据准备失败：' + err.message);
             });
         }
         if (appMain.data?.magic && ['globe-magic-texture','globe-magic-probe'].includes(e.data.type))

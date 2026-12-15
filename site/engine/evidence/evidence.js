@@ -5,7 +5,8 @@
  * 历史地图里不显示标签。 */
 (function (G0) {
     'use strict';
-    /* 世界与实景共用面板和交互，按地点切换数据与坐标系。 */
+    /* 世界与实景共用面板和交互，按地点切换数据与坐标系；内存照片池跨实例共享。 */
+    const sharedPhotos = new Map();
     function makeEvidence(G, cfg) {
     const BASE = 'evidence/';
     const PIN_SCALE = 0.11; // 图钉素材像素 → 屏幕像素
@@ -81,7 +82,7 @@
     let app = null, cat = null, catById = new Map();
     const world = { doc: emptyDoc(), open: false, mode: 'select', tab: 'paper', sel: null, editing: null, armed: null, threadFrom: null, threadColor: 'red',
         markTool: null, markColor: '#b3191f', markW: 1, pinStyle: 'pin-01-red', cursor: null, picked: null,
-        undo: [], redo: [], photos: new Map(), ink: { font: 'SpecialElite', fs: 1, color: '#1f1d1b', manual: false },
+        undo: [], redo: [], photos: sharedPhotos, ink: { font: 'SpecialElite', fs: 1, color: '#1f1d1b', manual: false },
         focusBlock: null, dirtyAll: true, pinK: 1, rotFlip: false };
     let S = world, board = null;
     const els = new Map(); // id → DOM（纸张、道具）
@@ -121,7 +122,118 @@
     function redo() { if (!S.redo.length)
         return; S.undo.push(JSON.stringify(S.doc)); S.doc = normDoc(JSON.parse(S.redo.pop())); afterRestore(); }
     function afterRestore() { S.sel = null; exitEdit(true); clearDom(); changed(true); }
-    function normDoc(d) { d.marks = d.marks || []; d.pinSize = d.pinSize || 1; d.wall = Object.assign({ on: false, tex: 'wall-cork', lamp: true }, d.wall); return d; }
+    const safeToken = (v, fb) => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v)) ? v : fb;
+    const safeColor = (v, fb) => (typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v)) ? v : fb;
+    function unescBasic(s) {
+        return String(s).replace(/&(lt|gt|quot|#39|apos|nbsp|amp);/gi, (m, k) => {
+            const l = k.toLowerCase();
+            return l === 'lt' ? '<' : l === 'gt' ? '>' : l === 'quot' ? '"' : (l === '#39' || l === 'apos') ? "'" : l === 'nbsp' ? ' ' : '&';
+        });
+    }
+    // 离线纯字符串白名单清洗：仅允许 <br>、<s>、<span class="ev-redact">，不触发任何 DOM 解析或图片/脚本执行。
+    function cleanHtmlString(raw) {
+        if (typeof raw !== 'string' || !raw) return '';
+        const cleaned = raw.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+        const out = [], stack = [];
+        const re = /<\/?([a-zA-Z0-9]+)\b([^>]*)>/g;
+        let last = 0, m;
+        while ((m = re.exec(cleaned))) {
+            if (m.index > last) out.push(esc(unescBasic(cleaned.slice(last, m.index))));
+            last = re.lastIndex;
+            const full = m[0], isClose = full[1] === '/', tag = m[1].toUpperCase(), attrs = m[2] || '';
+            if (!isClose) {
+                if (tag === 'BR') out.push('<br>');
+                else if (tag === 'DIV' || tag === 'P') { if (out.length && out[out.length - 1] !== '<br>') out.push('<br>'); }
+                else if (tag === 'S' || tag === 'STRIKE') { stack.push('s'); out.push('<s>'); }
+                else if (tag === 'SPAN' && /\bclass\s*=\s*(?:"[^"]*\bev-redact\b[^"]*"|'[^']*\bev-redact\b[^']*')/i.test(attrs)) {
+                    stack.push('span'); out.push('<span class="ev-redact">');
+                }
+            } else if ((tag === 'S' || tag === 'STRIKE') && stack[stack.length - 1] === 's') {
+                stack.pop(); out.push('</s>');
+            } else if (tag === 'SPAN' && stack[stack.length - 1] === 'span') {
+                stack.pop(); out.push('</span>');
+            }
+        }
+        if (last < cleaned.length) out.push(esc(unescBasic(cleaned.slice(last))));
+        while (stack.length) out.push(stack.pop() === 's' ? '</s>' : '</span>');
+        return out.join('').replace(/(<br>)+$/, '');
+    }
+    function normDoc(d) {
+        if (!d || typeof d !== 'object' || Array.isArray(d)) return emptyDoc();
+        d.v = 1;
+        d.seq = Number.isFinite(d.seq) && d.seq >= 1 ? Math.floor(d.seq) : 1;
+        d.items = Array.isArray(d.items) ? d.items.filter(it => it && typeof it === 'object') : [];
+        for (const it of d.items) {
+            it.id = safeToken(it.id, 'i' + (d.seq++).toString(36));
+            if (it.asset != null) it.asset = safeToken(it.asset, '');
+            if (it.on != null) it.on = safeToken(it.on, null);
+            if (Array.isArray(it.binds)) it.binds = it.binds.map(b => safeToken(b, '')).filter(Boolean);
+            else delete it.binds;
+            if (it.photo && typeof it.photo === 'object') {
+                it.photo.id = safeToken(it.photo.id, '');
+                it.photo.filter = safeToken(it.photo.filter, 'none');
+            }
+            if (Array.isArray(it.blocks)) {
+                it.blocks = it.blocks.filter(b => b && typeof b === 'object');
+                for (const b of it.blocks) {
+                    if (b.type === 'photo') {
+                        b.photo = safeToken(b.photo, '');
+                        b.filter = safeToken(b.filter, 'none');
+                        b.border = b.border === 'none' ? 'none' : undefined;
+                    } else {
+                        b.html = cleanHtmlString(b.html);
+                        b.font = safeToken(b.font, 'SpecialElite');
+                        b.color = safeColor(b.color, '#1f1d1b');
+                    }
+                    b.x = Number.isFinite(+b.x) ? +b.x : 0.1;
+                    b.y = Number.isFinite(+b.y) ? +b.y : 0.1;
+                    b.w = Number.isFinite(+b.w) ? +b.w : 0.6;
+                    b.r = Number.isFinite(+b.r) ? +b.r : 0;
+                    if (b.fs !== undefined) b.fs = Number.isFinite(+b.fs) ? +b.fs : 1;
+                }
+            } else {
+                it.blocks = [];
+            }
+        }
+        d.pins = Array.isArray(d.pins) ? d.pins.filter(p => p && typeof p === 'object' && Number.isFinite(+p.x) && Number.isFinite(+p.y)) : [];
+        for (const p of d.pins) {
+            p.id = safeToken(p.id, 'p' + (d.seq++).toString(36));
+            p.style = safeToken(p.style, 'pin-01-red');
+            p.x = +p.x; p.y = +p.y;
+            p.on = p.on ? safeToken(p.on, null) : null;
+            p.label = typeof p.label === 'string' ? p.label.slice(0, 500) : '';
+        }
+        d.threads = Array.isArray(d.threads) ? d.threads.filter(t => t && typeof t === 'object') : [];
+        for (const t of d.threads) {
+            t.id = safeToken(t.id, 't' + (d.seq++).toString(36));
+            t.a = safeToken(t.a, '');
+            t.b = safeToken(t.b, '');
+            t.color = Object.hasOwn(THREAD, t.color) ? t.color : 'red';
+            if (t.label !== undefined) t.label = typeof t.label === 'string' ? t.label.slice(0, 500) : '';
+        }
+        d.marks = Array.isArray(d.marks) ? d.marks.filter(m => m && typeof m === 'object' && Number.isFinite(+m.x1) && Number.isFinite(+m.y1) && Number.isFinite(+m.x2) && Number.isFinite(+m.y2)) : [];
+        for (const m of d.marks) {
+            m.id = safeToken(m.id, 'm' + (d.seq++).toString(36));
+            m.color = safeColor(m.color, '#b3191f');
+            m.x1 = +m.x1; m.y1 = +m.y1; m.x2 = +m.x2; m.y2 = +m.y2;
+            if (Array.isArray(m.pts)) m.pts = m.pts.filter(q => Array.isArray(q) && q.length >= 2 && Number.isFinite(+q[0]) && Number.isFinite(+q[1])).map(q => [+q[0], +q[1]]);
+            else delete m.pts;
+        }
+        d.pinSize = Number.isFinite(+d.pinSize) && +d.pinSize > 0 ? +d.pinSize : 1;
+        const rawWall = d.wall && typeof d.wall === 'object' ? d.wall : {};
+        d.wall = { on: !!rawWall.on, tex: safeToken(rawWall.tex, 'wall-cork'), lamp: rawWall.lamp !== false };
+        if (d.towns && typeof d.towns === 'object' && !Array.isArray(d.towns)) {
+            const cleanTowns = {};
+            for (const [tk, tv] of Object.entries(d.towns)) {
+                if (tk === '__proto__' || tk === 'constructor' || tk === 'prototype') continue;
+                if (tv && typeof tv === 'object' && !Array.isArray(tv)) cleanTowns[tk] = normDoc(tv);
+            }
+            d.towns = cleanTowns;
+        } else {
+            delete d.towns;
+        }
+        return d;
+    }
     // 同一叠：被夹子夹在一起的纸（连同夹子），贴在它们上面的东西，以及钉在它们上面的图钉
     function groupOf(it) {
         const set = new Set([it.id, ...(it.binds || [])]);
@@ -644,7 +756,7 @@
     function pinStamp(p) { const m = M(); if (!m)
         return p; p.vs = m.view.s; p.k0 = pinKAt(m.zoomRel ? m.zoomRel() : 4); return p; }
     function pinDims(p) {
-        const a = catById.get(p.style) || catById.get('pin-01-red'), m = M();
+        const a = catById.get(p.style) || catById.get('pin-01-red') || { w: 160, h: 160, tipX: 80, tipY: 144, file: '' }, m = M();
         // 旧存档里的图钉没有记过比例：按「全图放大三倍」时的大小算
         const vs = p.vs || (m && m.fitScale ? m.fitScale() * 3 : 1), k0 = p.k0 || pinKAt(3);
         const sc = clamp(k0 * (p.size || 1) * (m ? m.view.s / vs : 1), 0.12, 4);
@@ -2738,7 +2850,7 @@
         });
         syncHiddenUi();
     }
-    function syncThreadColor() { panel.querySelectorAll('[data-p=tcolor]').forEach(x => x.classList.toggle('on', x.dataset.v === S.threadColor)); }
+    function syncThreadColor() { if (!panel) return; panel.querySelectorAll('[data-p=tcolor]').forEach(x => x.classList.toggle('on', x.dataset.v === S.threadColor)); }
     function syncHiddenUi() {
         const eye = panel && panel.querySelector('#evEye');
         if (!eye)
@@ -2759,7 +2871,7 @@
         foot();
     }
     function foot() {
-        const f = panel.querySelector('#evFoot');
+        const f = panel && panel.querySelector('#evFoot');
         if (!f)
             return;
         const a = S.armed && catById.get(S.armed), tool = S.markTool && MARK_TOOLS.find(t => t[0] === S.markTool);
@@ -2777,7 +2889,7 @@
     }
     function thumb(a) { return `<button class="ev-th ev-g-${a.group || a.kind}${S.armed === a.id ? ' armed' : ''}" data-asset="${a.id}" title="${esc(a.name)}"><img src="${BASE}assets/${a.thumb}" alt="" draggable="false"><span>${esc(a.name)}</span></button>`; }
     function renderBody() {
-        const body = panel.querySelector('#evBody');
+        const body = panel && panel.querySelector('#evBody');
         if (!body || !cat)
             return;
         body.classList.toggle('is-list', S.tab === 'list');
@@ -2947,7 +3059,7 @@
     }
     /* ---------------- 对外 ---------------- */
     function toggle(open) {
-        if (!app || !app.data)
+        if (!app || !app.data || !panel)
             return;
         const want = open === undefined ? !S.open : !!open;
         if (want && inHistory()) {
@@ -3100,10 +3212,10 @@
         }
         catch (e) {
             console.warn('标签素材目录读取失败', e);
-            return;
+            cat = { eras: {}, papers: [], frames: [], props: [], walls: [] };
         }
         for (const k of ['papers', 'frames', 'props', 'walls'])
-            for (const x of cat[k]) {
+            for (const x of (cat && cat[k]) || []) {
                 if (CN[x.id])
                     x.name = CN[x.id];
                 catById.set(x.id, x);
@@ -3123,9 +3235,36 @@
         else delete TOWNS[key];
     }
     function saveTown(key, doc) {
-        rememberTown(key, doc && clone(doc));
+        const normalized = doc ? normDoc(clone(doc)) : null;
+        rememberTown(key, normalized);
+        if (board && board.key === key) {
+            exitEdit(true);
+            clearDom();
+            S.doc = normDoc(normalized ? clone(normalized) : emptyDoc());
+            S.sel = null;
+            S.dirtyAll = true;
+            render();
+            renderBody();
+            notify();
+        }
         clearTimeout(saveT);
         saveT = setTimeout(persistNow, 500);
+    }
+    function addWorldPin(opts) {
+        if (!opts || !Number.isFinite(+opts.x) || !Number.isFinite(+opts.y)) return null;
+        const targetDoc = world.doc;
+        const p = { id: 'p' + (targetDoc.seq++).toString(36), style: world.pinStyle || 'pin-01-red', x: +opts.x, y: +opts.y, on: null, label: String(opts.label || opts.title || '').slice(0, 500) };
+        if (!board) pinStamp(p);
+        targetDoc.pins.push(p);
+        if (!board) {
+            S.dirtyAll = true;
+            render();
+            renderList();
+            notify();
+        }
+        clearTimeout(saveT);
+        saveT = setTimeout(persistNow, 300);
+        return p;
     }
     function snapshot() {
         if (board) rememberTown(board.key, S.doc);
@@ -3137,7 +3276,7 @@
         if (board) rememberTown(board.key, S.doc);
         board = next;
         // 世界面板的开关、选项和撤销栈在实景期间原样保留。照片资源共享。
-        S = board ? { ...world, doc: normDoc(TOWNS[board.key] || emptyDoc()), open: S.open,
+        S = board ? { ...world, doc: normDoc(TOWNS[board.key] ? clone(TOWNS[board.key]) : emptyDoc()), open: S.open,
             tab: S.tab === 'wall' ? 'paper' : S.tab, mode: 'select', undo: [], redo: [],
             armed: null, sel: null, threadFrom: null, cursor: null, markTool: null } : world;
         S.dirtyAll = true;
@@ -3145,17 +3284,22 @@
         document.body.classList.toggle('ev-open', S.open);
         if (board) {
             document.body.classList.remove('ev-wallmode');
-            layer.classList.remove('ev-lamp');
+            if (layer) layer.classList.remove('ev-lamp');
         }
-        const title = panel.querySelector('.ev-title');
-        title.firstChild.textContent = board ? (board.site.kind === 'city' ? '城市标签' : '实景标签') : '标签';
-        title.lastChild.textContent = board ? board.name : 'EVIDENCE';
-        title.title = board ? board.name : '';
-        title.style.overflow = 'hidden';
-        title.style.textOverflow = 'ellipsis';
-        panel.querySelector('[data-p=tab][data-v=wall]').style.display = board ? 'none' : '';
-        panel.querySelectorAll('[data-p=tab],[data-p=mode]').forEach(b =>
-            b.classList.toggle('on', b.dataset.v === S[b.dataset.p]));
+        if (panel) {
+            const title = panel.querySelector('.ev-title');
+            if (title) {
+                title.firstChild.textContent = board ? (board.site.kind === 'city' ? '城市标签' : '实景标签') : '标签';
+                title.lastChild.textContent = board ? board.name : 'EVIDENCE';
+                title.title = board ? board.name : '';
+                title.style.overflow = 'hidden';
+                title.style.textOverflow = 'ellipsis';
+            }
+            const wallTab = panel.querySelector('[data-p=tab][data-v=wall]');
+            if (wallTab) wallTab.style.display = board ? 'none' : '';
+            panel.querySelectorAll('[data-p=tab],[data-p=mode]').forEach(b =>
+                b.classList.toggle('on', b.dataset.v === S[b.dataset.p]));
+        }
         for (const id of photoIds()) photoUrl(id);
         syncThreadColor();
         renderBody();
@@ -3173,7 +3317,7 @@
         render();
     }
     let onOpenHook = null;
-    return { init, toggle, load, setHidden, snapshot, markers, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = t && typeof t === 'object' ? clone(t) : {}; }, sync, refreshList: () => renderList(), handleShortcut: op => { if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, get _S() { return S; } };
+    return { init, toggle, load, setHidden, snapshot, markers, addWorldPin, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = {}; if (t && typeof t === 'object' && !Array.isArray(t)) { for (const [tk, tv] of Object.entries(t)) { if (tk !== '__proto__' && tk !== 'constructor' && tk !== 'prototype' && tv && typeof tv === 'object') TOWNS[tk] = normDoc(clone(tv)); } } }, sync, refreshList: () => renderList(), handleShortcut: op => { if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, get _S() { return S; } };
     }
     G0.makeEvidence = makeEvidence;
     G0.Evidence = makeEvidence(G0, {});

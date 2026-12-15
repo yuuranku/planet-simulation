@@ -1,4 +1,4 @@
-    let gv: any = null, gctx: any = null, gimg: any = null, gbuf: any = null, gR: any, gG: any, gB: any, gA: any, crisp: any, prevGA: any = null, cR: any, cG: any, cB: any, cAa: any, cN: any, CW: any = 0, CH: any = 0, UXr: any, UYr: any, UZr: any;
+    let gv: any = null, gctx: any = null, gimg: any = null, gbuf: any = null, gR: any, gG: any, gB: any, gA: any, crisp: any, prevGA: any = null, prevOwn: any = -1, cR: any, cG: any, cB: any, cAa: any, cN: any, CW: any = 0, CH: any = 0, UXr: any, UYr: any, UZr: any;
     function prepGradient() {
         gv = document.createElement('canvas');
         gv.width = H.W;
@@ -13,6 +13,7 @@
         gA = new Float32Array(n);
         crisp = new Uint8Array(n);
         prevGA = null;
+        prevOwn = -1;
         CW = Math.ceil(H.W / GB);
         CH = Math.ceil(H.H / GB);
         cR = new Float32Array(CW * CH);
@@ -48,7 +49,8 @@
     }
     function buildGradient() {
         const n = H.nR + 1;
-        let changed: any = !prevGA;
+        const own = layer === 'state' || layer === 'sys' || layer === 'prov' ? .74 : 0;
+        let changed: any = !prevGA || own !== prevOwn;
         if (!changed)
             for (let r: any = 1; r < n; r++)
                 if (gA[r] !== prevGA[r * 4] || (gA[r] && (gR[r] !== prevGA[r * 4 + 1] || gG[r] !== prevGA[r * 4 + 2] || gB[r] !== prevGA[r * 4 + 3]))) {
@@ -57,6 +59,7 @@
                 }
         if (!changed)
             return;
+        prevOwn = own;
         if (!prevGA)
             prevGA = new Float32Array(n * 4);
         for (let r: any = 1; r < n; r++) {
@@ -66,7 +69,6 @@
             prevGA[r * 4 + 3] = gB[r];
         }
         const W = H.W, Hh = H.H, reg = H.regionOf;
-        const own = layer === 'state' || layer === 'sys' || layer === 'prov' ? .74 : 0;
         let wasmDone = false;
         if (gradientKernel && typeof gradientKernel.gradient_prepare === 'function') {
             try {
@@ -1027,7 +1029,8 @@
                     G.MapIcons.drawWonder(c, sx, sy, fake, { size: sz, building: ws.state === 'building' ? ws.prog : 0 });
                     wonderDots.push({ w, x: sx, y: sy, r: sz });
                     if (zRel >= 7 || (ws.state === 'building' && zRel >= 3.5)) {
-                        const nm = ws.state === 'building' ? `${w.name}（营建中）` : w.name;
+                        const wLabel = tlApp.nameOf ? tlApp.nameOf('wonder:' + w.id, w.name) : w.name;
+                        const nm = ws.state === 'building' ? `${wLabel}（营建中）` : wLabel;
                         c.font = `600 11px ${SERIF}`;
                         const tw = c.measureText(nm).width;
                         if (free(sx + sz + 4, sy - 7, sx + sz + 8 + tw, sy + 7)) {

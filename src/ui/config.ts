@@ -640,8 +640,14 @@
         }
         for (const part of (q.get('x') || '').split('~')) {
             if (part[0] === 'u') {
+                let decodedCustom = '';
+                try {
+                    decodedCustom = decodeURIComponent(part.slice(1));
+                } catch {
+                    return null;
+                }
                 st.custom = {};
-                for (const seg of decodeURIComponent(part.slice(1)).split(';')) {
+                for (const seg of decodedCustom.split(';')) {
                     const [q, kv] = seg.split(':');
                     if (!q)
                         continue;

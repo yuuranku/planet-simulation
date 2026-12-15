@@ -31,7 +31,12 @@
             if (!Array.isArray(list) || !list.length) return;
             const index = state.cursor[value] || 0, r = list[index];
             state.cursor[value] = (index + 1) % list.length;
-            state.focus = (index + 1) + ' / ' + list.length + '  ' + r.n + ' · ' + (r.detail || r.t);
+            const rName = typeof app?.nameOf === 'function'
+                ? (r.ci !== undefined ? app.nameOf('city:' + r.ci, r.n)
+                    : r.natural !== undefined ? app.nameOf('natural:' + r.natural, r.n)
+                    : r.wonder !== undefined ? app.nameOf('wonder:' + r.wonder, r.n) : r.n)
+                : r.n;
+            state.focus = (index + 1) + ' / ' + list.length + '  ' + rName + ' · ' + (r.detail || r.t);
             if (value === 'node') state.ley = true;
             pick(r);
         } else if (action === 'mode') {

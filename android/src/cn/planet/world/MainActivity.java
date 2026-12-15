@@ -37,6 +37,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Collections;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -222,14 +223,37 @@ public final class MainActivity extends Activity {
             return true;
         }
         @Override public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
-            new AlertDialog.Builder(MainActivity.this).setMessage(message).setPositiveButton("确定", (d, w) -> result.confirm()).setOnCancelListener(d -> result.cancel()).show(); return true;
+            if (isFinishing() || isDestroyed()) { result.cancel(); return true; }
+            AtomicBoolean settled = new AtomicBoolean(false);
+            new AlertDialog.Builder(MainActivity.this).setMessage(message)
+                    .setPositiveButton("确定", (d, w) -> { if (settled.compareAndSet(false, true)) result.confirm(); })
+                    .setOnCancelListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .setOnDismissListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .show();
+            return true;
         }
         @Override public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
-            new AlertDialog.Builder(MainActivity.this).setMessage(message).setPositiveButton("确定", (d, w) -> result.confirm()).setNegativeButton("取消", (d, w) -> result.cancel()).setOnCancelListener(d -> result.cancel()).show(); return true;
+            if (isFinishing() || isDestroyed()) { result.cancel(); return true; }
+            AtomicBoolean settled = new AtomicBoolean(false);
+            new AlertDialog.Builder(MainActivity.this).setMessage(message)
+                    .setPositiveButton("确定", (d, w) -> { if (settled.compareAndSet(false, true)) result.confirm(); })
+                    .setNegativeButton("取消", (d, w) -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .setOnCancelListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .setOnDismissListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .show();
+            return true;
         }
         @Override public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
+            if (isFinishing() || isDestroyed()) { result.cancel(); return true; }
+            AtomicBoolean settled = new AtomicBoolean(false);
             EditText input = new EditText(MainActivity.this); input.setSingleLine(true); input.setText(value);
-            new AlertDialog.Builder(MainActivity.this).setMessage(message).setView(input).setPositiveButton("确定", (d, w) -> result.confirm(input.getText().toString())).setNegativeButton("取消", (d, w) -> result.cancel()).setOnCancelListener(d -> result.cancel()).show(); return true;
+            new AlertDialog.Builder(MainActivity.this).setMessage(message).setView(input)
+                    .setPositiveButton("确定", (d, w) -> { if (settled.compareAndSet(false, true)) result.confirm(input.getText().toString()); })
+                    .setNegativeButton("取消", (d, w) -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .setOnCancelListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .setOnDismissListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .show();
+            return true;
         }
     }
 
@@ -283,7 +307,11 @@ public final class MainActivity extends Activity {
             if (resultCode != RESULT_OK || data == null || data.getData() == null) { saveToken = null; saveUri = null; callJs("__atlasCancelSave", token); Toast.makeText(this, "已取消保存文件", Toast.LENGTH_SHORT).show(); return; }
             try {
                 saveUri = data.getData();
-                saveStream = getContentResolver().openOutputStream(saveUri, "w");
+                try {
+                    saveStream = getContentResolver().openOutputStream(saveUri, "wt");
+                } catch (IllegalArgumentException fallbackMode) {
+                    saveStream = getContentResolver().openOutputStream(saveUri, "w");
+                }
                 if (saveStream == null) throw new IOException("无法打开文件");
                 webView.evaluateJavascript("typeof window.__atlasWriteSave === 'function' && (window.__atlasWriteSave(" + JSONObject.quote(token) + "), true)", handled -> {
                     if (!"true".equals(handled)) {

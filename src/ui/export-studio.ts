@@ -1147,30 +1147,35 @@
         const wName = (document.getElementById('worldName')?.textContent || '未命名世界').trim();
         const md = [`# ${wName} · 奇观、重大工程与自然胜景志`, '', `> 生成自 星球推演 ${G.Config.APP_VERSION} · 共收录奇观 ${wn.length} 座、重大工程 ${wk.length} 项、自然胜景 ${nt.length} 处。`, ''];
         const row = (...cells: any[]) => md.push('| ' + cells.map(v => String(v ?? '').replace(/\|/g, '｜').replace(/[\r\n]+/g, ' ').trim() || '—').join(' | ') + ' |');
+        const nameOf = (k: string, fb: string) => typeof a.nameOf === 'function' ? a.nameOf(k, fb) : fb;
         if (wl.length) {
             md.push('## 一、历代世界奇观榜', '');
             for (const ls of wl) {
                 md.push(`### ${ls.title || '世界奇观榜'}（${fmtY(ls.year)}）`, '');
                 (ls.items || []).forEach(({ id }: any, i: number) => {
                     const o = wn.find((x: any) => x.id === id);
-                    if (o) md.push(`${i + 1}. **${o.name}**（${o.form || o.base} · ${st[o.now] || o.now} · 营造国：${o.builder?.country || '古国'}）`);
+                    if (o) md.push(`${i + 1}. **${nameOf('wonder:' + o.id, o.name)}**（${o.form || o.base} · ${st[o.now] || o.now} · 营造国：${o.builder?.country || '古国'}）`);
                 });
                 md.push('');
             }
         }
         md.push('## 二、奇观总录', '', '| 名称 | 形制 | 状态 | 营造国 | 年代 | 声望 | 传说 / 备注 |', '|---|---|---|---|---|---:|---|');
         for (const o of wn) {
-            row(o.name, o.form || o.base, st[o.now] || o.now, o.builder?.country || '古国',
+            row(nameOf('wonder:' + o.id, o.name), o.form || o.base, st[o.now] || o.now, o.builder?.country || '古国',
                 `${fmtY(o.start)}–${Number.isFinite(o.done) ? fmtY(o.done) : '未完工'}`, o.prestige ?? 70, o.legend || o.core);
         }
         md.push('', '## 三、重大工程总录', '', '| 名称 | 类别 | 状态 | 主修国 | 长度/规模 | 年代 | 历史实效 |', '|---|---|---|---|---|---|---|');
         for (const k of wk) {
             // 工程段按地理走向排列，始修段不一定排在首位。
-            const parts = k.segs.map((seg: any, i: number) => G.PoiUI.workProfile(k, i));
-            const first = parts.reduce((a: any, b: any) => a.seg0.start <= b.seg0.start ? a : b);
+            const parts = (k.segs || []).map((seg: any, i: number) => G.PoiUI.workProfile(k, i));
+            if (!parts.length) {
+                row(nameOf('work:' + k.id, k.name), k.cat || '工程', st[k.now] || k.now, k.builder?.country || '历代王朝', '—', Number.isFinite(k.start) ? fmtY(k.start) : '—', '—');
+                continue;
+            }
+            const first = parts.reduce((acc: any, b: any) => acc.seg0.start <= b.seg0.start ? acc : b);
             const effects = parts.map(({ seg0, effTags }: any, i: number) =>
                 (parts.length > 1 ? `第${i + 1}段：` : '') + (seg0.siteLost ? '原址已失效' : effTags.join('、')));
-            row(k.name, `${first.cat.name} · ${first.proto.name}`, st[k.now] || k.now,
+            row(nameOf('work:' + k.id, k.name), `${first.cat.name} · ${first.proto.name}`, st[k.now] || k.now,
                 first.seg0.builder?.country || '历代王朝', first.kpiVal, fmtY(first.seg0.start), effects.join('。'));
         }
         md.push('', '## 四、自然胜景总录', '', '| 名称 | 类别 | 规模参数 | 圣地 / 概述 |', '|---|---|---|---|');
@@ -1178,7 +1183,7 @@
             const { facts, metricLabel, metricVal, prose } = G.PoiUI.naturalProfile(a, n);
             const info = Object.fromEntries(facts);
             const holy = info['宗教圣地'] ? `宗教圣地：${info['宗教圣地']}。` : '';
-            row(n.name, info['地貌分类'], `${metricLabel} ${metricVal}`, holy + prose);
+            row(nameOf('natural:' + n.id, n.name), info['地貌分类'], `${metricLabel} ${metricVal}`, holy + prose);
         }
         const blob = new Blob([md.join('\n')], { type: 'text/markdown;charset=utf-8' });
         save(blob, `${wName.replace(/[\\/:*?"<>|]/g, '_')}-奇观大工志.md`);

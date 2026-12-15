@@ -336,7 +336,7 @@
     let worker: any = null, seq: any = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705-fix3');
+        worker = new Worker('core/worker.js?build=1705-fix4');
         worker.onmessage = (e: any) => onMsg(e.data);
         worker.onerror = (e: any) => {
             const error: any = new Error('推演线程失败：' + e.message);
@@ -801,9 +801,19 @@
         const newKey = G.Config.encode(appMain.state);
         const previous = importedRecord || recordOf(creationBuild?.replacesKey || newKey);
         const stored = appMain.isBuiltinEarth() && reroll ? null : previous;
-        // 只重置本图：国家、城市与历史都没变，已保存的人物与改过的名字照旧带过来（被重摇的那张图自己的改名除外）
-        const soloKeep = reroll?.scope === 'only' && !stored ? reroll.keep : null;
-        appMain.people = (stored?.people || soloKeep?.people || []).map((person: any) => G.Life.validateRecord({ ...person, worldKey: newKey,
+        // 只重置本图：国家、城市与历史都没变，当前重摇前的人物、改名与标注始终优先带过来（即使目标版本此前因含人物留在库中也以最新编辑为准）
+        const isSoloOnly = reroll?.scope === 'only';
+        const soloKeep = isSoloOnly ? reroll.keep : null;
+        const mergedRawPeople = (() => {
+            if (isSoloOnly && soloKeep?.people) {
+                const byId = new Map<string, any>();
+                for (const p of stored?.people || []) if (p?.id) byId.set(p.id, p);
+                for (const p of soloKeep.people) if (p?.id) byId.set(p.id, p);
+                return [...byId.values()];
+            }
+            return stored?.people || soloKeep?.people || [];
+        })();
+        appMain.people = mergedRawPeople.map((person: any) => G.Life.validateRecord({ ...person, worldKey: newKey,
             request: person.request ? { ...person.request, worldKey: newKey } : person.request }, newKey));
         appMain.history = null;
         history.replaceState(null, '', '#' + G.Config.encode(appMain.state));
@@ -815,7 +825,7 @@
         appMain.magic = m.magic ? G.MagicMap.create(m) : null;
         if (!m.magic && appMain.topics.geo === 'magic') appMain.topics.geo = 'terrain';
         appMain.thumbs = {};
-        appMain.names = creationBuild ? { world: creationBuild.name } : stored?.names || soloKeep?.names || (reroll?.name ? { world: reroll.name } : {});
+        appMain.names = creationBuild ? { world: creationBuild.name } : (isSoloOnly && soloKeep?.names) || stored?.names || soloKeep?.names || (reroll?.name ? { world: reroll.name } : {});
         {
             const picked = typeof appMain.state.worldName === 'string' ? appMain.state.worldName.trim() : '';
             delete appMain.state.worldName; // 创建向导里填的或随机抽的世界名字
@@ -833,17 +843,17 @@
         applyPrefix();
         buildIndex();
         const keepGeoOverlays = reroll && (reroll.scope === 'only' || reroll.group !== 't');
-        tools.markers = stored?.markers || [];
+        tools.markers = (isSoloOnly && reroll.markers) ? reroll.markers : (stored?.markers || []);
         if (keepGeoOverlays && !stored && reroll.markers)
             tools.markers = reroll.markers; // 海陆轮廓没变：标记照旧
-        const rawCustomLabels = reroll && !stored ? (keepGeoOverlays ? reroll.customLabels : []) : stored?.customLabels;
+        const rawCustomLabels = isSoloOnly ? reroll.customLabels : (reroll && !stored ? (keepGeoOverlays ? reroll.customLabels : []) : stored?.customLabels);
         appMain.customLabels = G.Inscribe ? G.Inscribe.normalizeList(rawCustomLabels) : (Array.isArray(rawCustomLabels) ? rawCustomLabels : []);
         appMain.activeCustomLabelId = null;
         if (G.Inscribe && G.Inscribe.resetHistory)
             G.Inscribe.resetHistory();
         buildIndex();
         if (G.Evidence)
-            G.Evidence.load(reroll && !stored ? (keepGeoOverlays ? reroll.evidence : null) : stored?.evidence, tools.markers);
+            G.Evidence.load(isSoloOnly ? reroll.evidence : (reroll && !stored ? (keepGeoOverlays ? reroll.evidence : null) : stored?.evidence), tools.markers);
         clearTools();
         const prevView = reroll?.scope === 'only' && reroll.view ? reroll.view : null;
         map.setData(m, appMain.tileKey());
@@ -1222,7 +1232,7 @@
         if (G.Timeline && G.Timeline.on)
             G.Timeline.close();
         if (scope === 'only') {
-            const ownKind: any = ({ plates: 'plate:', culture: 'culture:', language: 'language:', religion: 'religion:', province: 'province:' } as any)[topic];
+            const ownKind: any = ({ plates: 'plate:', culture: 'culture:', language: 'language:', religion: 'religion:', province: 'province:', poi: 'wonder:' } as any)[topic];
             baseMeta.keep = {
                 people: JSON.parse(JSON.stringify(appMain.people || [])),
                 names: Object.fromEntries(Object.entries(appMain.names || {}).filter(([id]: any) => !ownKind || !id.startsWith(ownKind)))

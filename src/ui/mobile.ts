@@ -22,7 +22,7 @@ interface Window {
     // 元素的有效缩放（地图之外的界面层被 CSS zoom 缩小时，用它把屏幕坐标换回布局坐标）
     window.uiZoom = function (el: any) { return (el && el.currentCSSZoom) || 1; };
     // ---- 安卓返回键：关掉最上层的东西；都关了就回首页；已在首页返回 false（由原生层处理退出） ----
-    window.__androidBack = function () {
+    window.__androidBack = function (keepTimeline?: any) {
         var $ = function (id: any): any { return document.getElementById(id); };
         var vis = function (id: any) { var e = $(id); return !!e && !e.hidden; };
         var tap = function (el: any) { if (el) {
@@ -75,6 +75,11 @@ interface Window {
             $('tip').hidden = true;
             return true;
         }
+        var ev: any = (window as any).Evidence;
+        if (ev && ev.isOpen) {
+            ev.toggle(false);
+            return true;
+        }
         if (vis('stylePanel'))
             return tap(document.querySelector('[data-tool=style]'));
         if (vis('tipPanel'))
@@ -85,6 +90,8 @@ interface Window {
                 return tap($(ps[i]).querySelector('[data-close]'));
         if (vis('tlRiver'))
             return tap($('tlRiverX'));
+        if (vis('tlPower'))
+            return tap($('tlPowerBtn')) || (($('tlPower').hidden = true), true);
         if (vis('militaryPanel'))
             return tap($('militaryPanel').querySelector('[data-military-close]'));
         if (vis('personPanel'))
@@ -99,9 +106,15 @@ interface Window {
             return tap($('tlDj').querySelector('[data-act=x]'));
         if (vis('tlDrawer'))
             return tap($('tlDrawerX'));
-        if (vis('timeline'))
+        if (!keepTimeline && vis('timeline'))
             return tap($('tlClose'));
         var app: any = window.app;
+        if (vis('detailInfo'))
+            return tap($('detailInfoClose'));
+        if (app && app.map && app.map.detail && app.map.detail.active) {
+            app.map.detail.exit();
+            return true;
+        }
         if (app && app.tool)
             return tap(document.querySelector('[data-tool=' + app.tool + ']'));
         if (window.parent !== window || vis('progress'))

@@ -38,8 +38,9 @@ interface WorldRecord {
     state: WorldState;
     people: unknown[];
     markers?: { x: number; y: number; n: string }[];
-    names?: Record<string, string>;
+    names?: Record<string, unknown>;
     customLabels?: { text: string; pts: number[][] }[];
+    evidence?: unknown;
 }
 
 interface Manifest extends WorldRecord {
@@ -194,10 +195,19 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
     }
     function isValidNameEntry([key, val]: [string, unknown]): boolean {
         if (key === "__proto__" || key === "constructor" || key === "prototype") return false;
+        if (/^citylocal:\d+$/.test(key)) {
+            if (typeof val === "string") return val.length <= 1000;
+            if (!val || typeof val !== "object" || Array.isArray(val)) return false;
+            const obj = val as Record<string, unknown>;
+            for (const [nk, nv] of Object.entries(obj)) {
+                if (nk === "__proto__" || nk === "constructor" || nk === "prototype" || typeof nv !== "string" || nv.length > 1000) return false;
+            }
+            try { return JSON.stringify(obj).length <= 200000; } catch { return false; }
+        }
         if (/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+)$/.test(key)) {
             return typeof val === "string" && val.length <= 1000;
         }
-        if (/^town(?::[a-zA-Z0-9_-]+)+$/.test(key)) {
+        if (/^town(?::[a-zA-Z0-9_.-]+)+$/.test(key)) {
             if (typeof val === "string") return val.length <= 1000;
             if (!val || typeof val !== "object" || Array.isArray(val)) return false;
             const obj = val as Record<string, unknown>;
@@ -215,6 +225,27 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
     if (!world.names || typeof world.names !== "object" || Array.isArray(world.names)
         || Object.entries(world.names).some(entry => !isValidNameEntry(entry))) {
         throw new Error("地图命名无效");
+    }
+    function isValidEvidenceDoc(doc: unknown, allowTowns: boolean): boolean {
+        if (!doc || typeof doc !== "object" || Array.isArray(doc)) return false;
+        const d = doc as Record<string, unknown>;
+        if (Object.keys(d).some(k => k === "__proto__" || k === "constructor" || k === "prototype")) return false;
+        for (const listKey of ["items", "pins", "threads", "marks"]) {
+            if (d[listKey] !== undefined && (!Array.isArray(d[listKey]) || (d[listKey] as unknown[]).length > 20000)) return false;
+        }
+        if (d.towns !== undefined) {
+            if (!allowTowns || !d.towns || typeof d.towns !== "object" || Array.isArray(d.towns)) return false;
+            const towns = d.towns as Record<string, unknown>;
+            const tKeys = Object.keys(towns);
+            if (tKeys.length > 5000) return false;
+            for (const tk of tKeys) {
+                if (tk === "__proto__" || tk === "constructor" || tk === "prototype" || !isValidEvidenceDoc(towns[tk], false)) return false;
+            }
+        }
+        return true;
+    }
+    if (world.evidence !== undefined && world.evidence !== null && !isValidEvidenceDoc(world.evidence, true)) {
+        throw new Error("地图标签数据无效");
     }
 
     if (Boolean(world.earthBase) !== (state.earthReference === true)) throw new Error("个人地球存档缺少实测底图或设置不匹配");

@@ -977,7 +977,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     }
     function openSaved() { G.Home.show(); }
     async function renameSavedWorld(w: any, name: any) {
-        const list = loadSaved(), record = list.find((item: any) => item.key === w.key && item.engineVersion === w.engineVersion);
+        const list = loadSaved(), record = list.find((item: any) => item.key === w.key && item.engineVersion === w.engineVersion && (w.rulesVersion === undefined || item.rulesVersion === w.rulesVersion));
         if (!record)
             return;
         record.name = name;
@@ -990,7 +990,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         }
         return record;
     }
-    appMain.renameCurrentWorld = (name: any) => renameSavedWorld({ key: G.Config.encode(appMain.state), engineVersion: VER }, name);
+    appMain.renameCurrentWorld = (name: any) => renameSavedWorld({ key: G.Config.encode(appMain.state), engineVersion: VER, rulesVersion: G.HumanRules.VERSION }, name);
     mainDollar('savedBody').addEventListener('click', async (e: any) => {
         const list = loadSaved(), b = e.target.closest('button');
         if (!b)
@@ -1021,7 +1021,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？`)) {
             const nextList = list.filter((_: any, k: any) => k !== i);
             const ok = await storeSaved(nextList);
-            if (ok && !nextList.some((x: any) => x.key === w.key))
+            if (ok && !loadSaved().some((x: any) => x.key === w.key))
                 await files.del(w.key);
             renderSaved();
         }
@@ -1235,9 +1235,9 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
             deleteWorld: async (w: any) => {
                 if (w.builtin) return false;
-                const nextList = loadSaved().filter((x: any) => !(x.key === w.key && x.engineVersion === w.engineVersion));
+                const nextList = loadSaved().filter((x: any) => !(x.key === w.key && x.engineVersion === w.engineVersion && (w.rulesVersion === undefined || x.rulesVersion === w.rulesVersion)));
                 const ok = await storeSaved(nextList);
-                if (ok && !nextList.some((x: any) => x.key === w.key))
+                if (ok && !loadSaved().some((x: any) => x.key === w.key))
                     await files.del(w.key);
                 return ok;
             },

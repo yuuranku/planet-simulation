@@ -321,8 +321,11 @@ interface MapDetailScope {
                 this.frame=data.frame;
                 this.frame.originX=this.wrap(this.frame.originX,entry.grid[0]);
                 Object.assign(entry,{dx:0,dy:0,pivotX:0,pivotY:0,start:performance.now()});
+                const closeBitmaps = (msg: any) => {
+                    for (const k of ['image', 'detail', 'density', 'crowns']) msg?.[k]?.close?.();
+                };
                 w.onmessage=({data:msg}: any)=>{
-                    if(this.entry!==entry)return;
+                    if(this.entry!==entry){closeBitmaps(msg);return;}
                     if(msg.type==='error')return this.failed(entry,msg.message);
                     if(msg.type==='texture')return this.textureReady(msg);
                     this.renderer=G.TownView.createRenderer(document.createElement('canvas'));
@@ -343,7 +346,10 @@ interface MapDetailScope {
             const {axes, variant, labelNames} = await G.TownView.prepareLayout(input,a.names[key]);
             if (this.entry !== entry) return;
             w.onmessage = ({data:msg}: any) => {
-                if (this.entry !== entry) return;
+                if (this.entry !== entry) {
+                    for (const k of ['image', 'detail', 'density', 'crowns']) msg?.[k]?.close?.();
+                    return;
+                }
                 try {
                     if (msg.type === 'error') throw Error(msg.message);
                     if (msg.type === 'texture')return this.textureReady(msg);
@@ -559,12 +565,13 @@ interface MapDetailScope {
         paintLayer(layer: any,cam: any,moving: any) {
             const m=this.map, c=m.ctx, r=layer.renderer, cv=r.canvas, old=layer.snapshot;
             const {cx,cy,s,w,h,dpr}=cam;
+            if (!(w > 0 && h > 0 && dpr > 0)) return;
             const z=old?s/old.s:1;
             const dx=old?(w-old.w*z)/2+(old.cx-cx)*s:0;
             const dy=old?(h-old.h*z)/2+(old.cy-cy)*s:0;
             const covered=old && dx<.1 && dy<.1 && dx+old.w*z>=w-.1 && dy+old.h*z>=h-.1;
             const fresh=old && !layer.dirty && z===1 && old.cx===cx && old.cy===cy && old.dpr===dpr && old.w>=w && old.h>=h;
-            if(fresh || moving && covered && z<2.6) {
+            if((fresh || moving && covered && z<2.6) && cv.width > 0 && cv.height > 0) {
                 c.drawImage(cv,dx,dy,old.w*z,old.h*z);
             } else {
                 const pad=moving?1.35:1.12;

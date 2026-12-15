@@ -9,6 +9,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
@@ -36,6 +37,7 @@ import java.io.IOException;
 import java.io.OutputStream;
 import java.util.Collections;
 import java.util.Locale;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -48,6 +50,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private volatile String saveToken;
     private volatile OutputStream saveStream;
+    private volatile Uri saveUri;
     private WebViewAssetLoader assetLoader;
     private final DownloadBridge downloadBridge = new DownloadBridge();
 
@@ -220,14 +223,37 @@ public final class MainActivity extends Activity {
             return true;
         }
         @Override public boolean onJsAlert(WebView view, String url, String message, JsResult result) {
-            new AlertDialog.Builder(MainActivity.this).setMessage(message).setPositiveButton("确定", (d, w) -> result.confirm()).setOnCancelListener(d -> result.cancel()).show(); return true;
+            if (isFinishing() || isDestroyed()) { result.cancel(); return true; }
+            AtomicBoolean settled = new AtomicBoolean(false);
+            new AlertDialog.Builder(MainActivity.this).setMessage(message)
+                    .setPositiveButton("确定", (d, w) -> { if (settled.compareAndSet(false, true)) result.confirm(); })
+                    .setOnCancelListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .setOnDismissListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .show();
+            return true;
         }
         @Override public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
-            new AlertDialog.Builder(MainActivity.this).setMessage(message).setPositiveButton("确定", (d, w) -> result.confirm()).setNegativeButton("取消", (d, w) -> result.cancel()).setOnCancelListener(d -> result.cancel()).show(); return true;
+            if (isFinishing() || isDestroyed()) { result.cancel(); return true; }
+            AtomicBoolean settled = new AtomicBoolean(false);
+            new AlertDialog.Builder(MainActivity.this).setMessage(message)
+                    .setPositiveButton("确定", (d, w) -> { if (settled.compareAndSet(false, true)) result.confirm(); })
+                    .setNegativeButton("取消", (d, w) -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .setOnCancelListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .setOnDismissListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .show();
+            return true;
         }
         @Override public boolean onJsPrompt(WebView view, String url, String message, String value, JsPromptResult result) {
+            if (isFinishing() || isDestroyed()) { result.cancel(); return true; }
+            AtomicBoolean settled = new AtomicBoolean(false);
             EditText input = new EditText(MainActivity.this); input.setSingleLine(true); input.setText(value);
-            new AlertDialog.Builder(MainActivity.this).setMessage(message).setView(input).setPositiveButton("确定", (d, w) -> result.confirm(input.getText().toString())).setNegativeButton("取消", (d, w) -> result.cancel()).setOnCancelListener(d -> result.cancel()).show(); return true;
+            new AlertDialog.Builder(MainActivity.this).setMessage(message).setView(input)
+                    .setPositiveButton("确定", (d, w) -> { if (settled.compareAndSet(false, true)) result.confirm(input.getText().toString()); })
+                    .setNegativeButton("取消", (d, w) -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .setOnCancelListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .setOnDismissListener(d -> { if (settled.compareAndSet(false, true)) result.cancel(); })
+                    .show();
+            return true;
         }
     }
 
@@ -246,11 +272,23 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface public void open(String token, String filename, String type) {
             runOnUiThread(() -> {
-                if (saveToken != null) { callJs("__atlasCancelSave", token); Toast.makeText(MainActivity.this, "请先完成当前文件保存", Toast.LENGTH_SHORT).show(); return; }
-                saveToken = token;
+                synchronized (downloadBridge) {
+                    if (saveToken != null) {
+                        callJs("__atlasCancelSave", token);
+                        Toast.makeText(MainActivity.this, "请先完成当前文件保存", Toast.LENGTH_SHORT).show();
+                        return;
+                    }
+                    saveToken = token;
+                }
                 Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, filename);
                 try { startActivityForResult(intent, SAVE_FILE); }
-                catch (ActivityNotFoundException e) { saveToken = null; callJs("__atlasCancelSave", token); Toast.makeText(MainActivity.this, "无法打开保存对话框", Toast.LENGTH_LONG).show(); }
+                catch (ActivityNotFoundException e) {
+                    synchronized (downloadBridge) {
+                        if (token.equals(saveToken)) saveToken = null;
+                    }
+                    callJs("__atlasCancelSave", token);
+                    Toast.makeText(MainActivity.this, "无法打开保存对话框", Toast.LENGTH_LONG).show();
+                }
             });
         }
         @JavascriptInterface public synchronized boolean write(String token, String data) {
@@ -259,27 +297,68 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public synchronized boolean finish(String token) {
             if (!token.equals(saveToken) || saveStream == null) return false;
-            try { saveStream.close(); saveStream = null; saveToken = null; runOnUiThread(() -> Toast.makeText(MainActivity.this, "文件已保存", Toast.LENGTH_SHORT).show()); return true; }
+            try { saveStream.close(); saveStream = null; saveToken = null; saveUri = null; runOnUiThread(() -> Toast.makeText(MainActivity.this, "文件已保存", Toast.LENGTH_SHORT).show()); return true; }
             catch (IOException e) { return false; }
         }
         @JavascriptInterface public synchronized void abort(String token) {
             if (!token.equals(saveToken)) return;
             try { if (saveStream != null) saveStream.close(); } catch (IOException ignored) {}
-            saveStream = null; saveToken = null;
+            Uri emptyUri = saveUri;
+            saveStream = null; saveToken = null; saveUri = null;
+            if (emptyUri != null) {
+                try { DocumentsContract.deleteDocument(getContentResolver(), emptyUri); } catch (Exception ignored) {}
+            }
         }
     }
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == PICK_FILE && fileCallback != null) {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data)); fileCallback = null;
-        } else if (requestCode == SAVE_FILE && saveToken != null) {
-            String token = saveToken;
-            if (resultCode != RESULT_OK || data == null || data.getData() == null) { saveToken = null; callJs("__atlasCancelSave", token); return; }
+        } else if (requestCode == SAVE_FILE) {
+            final String token;
+            synchronized (downloadBridge) {
+                token = saveToken;
+            }
+            if (token == null) return;
+            restoreTimers();
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) {
+                synchronized (downloadBridge) {
+                    if (token.equals(saveToken)) { saveToken = null; saveUri = null; }
+                }
+                callJs("__atlasCancelSave", token);
+                Toast.makeText(this, "已取消保存文件", Toast.LENGTH_SHORT).show();
+                return;
+            }
             try {
-                saveStream = getContentResolver().openOutputStream(data.getData(), "w");
-                if (saveStream == null) throw new IOException("无法打开文件");
-                callJs("__atlasWriteSave", token);
-            } catch (IOException | SecurityException e) { saveToken = null; callJs("__atlasCancelSave", token); Toast.makeText(this, "无法保存文件", Toast.LENGTH_LONG).show(); }
+                Uri uri = data.getData();
+                OutputStream stream;
+                try {
+                    stream = getContentResolver().openOutputStream(uri, "wt");
+                } catch (IllegalArgumentException fallbackMode) {
+                    stream = getContentResolver().openOutputStream(uri, "w");
+                }
+                if (stream == null) throw new IOException("无法打开文件");
+                synchronized (downloadBridge) {
+                    if (!token.equals(saveToken)) {
+                        try { stream.close(); } catch (IOException ignored) {}
+                        return;
+                    }
+                    saveUri = uri;
+                    saveStream = stream;
+                }
+                webView.evaluateJavascript("typeof window.__atlasWriteSave === 'function' && (window.__atlasWriteSave(" + JSONObject.quote(token) + "), true)", handled -> {
+                    if (!"true".equals(handled)) {
+                        downloadBridge.abort(token);
+                        Toast.makeText(MainActivity.this, "页面已重置，保存已取消，请重新导出", Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (IOException | SecurityException e) {
+                synchronized (downloadBridge) {
+                    if (token.equals(saveToken)) { saveToken = null; saveUri = null; }
+                }
+                callJs("__atlasCancelSave", token);
+                Toast.makeText(this, "无法保存文件", Toast.LENGTH_LONG).show();
+            }
         }
     }
     @Override public void onBackPressed() {

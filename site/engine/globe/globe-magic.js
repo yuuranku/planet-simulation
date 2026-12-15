@@ -92,7 +92,13 @@
                 if(next.theme==='magic'){
                     Object.assign(state,next);
                     mode.value=state.mode;
-                    update();
+                    if(world.themes?.magic?.bitmap){
+                        update();
+                    }else{
+                        for(const [i,b] of [...seasons.children].entries()) b.setAttribute('aria-pressed',i===state.season);
+                        for(const b of layers.children) b.setAttribute('aria-pressed',state[b.dataset.key]);
+                        legend();
+                    }
                 }
                 selectTheme(next.theme);
             } else if(type==='globe-magic-texture'){

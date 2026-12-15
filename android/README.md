@@ -4,11 +4,21 @@
 
 应用默认感应横屏，随设备翻转切换方向。旋转时保留当前 WebView 页面，系统返回键先关闭网页内的面板。Android 15 的系统栏、刘海与输入法安全区由外层原生容器处理，导入与导出沿用系统文件选择器。
 
-需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools，以及 Gradle 8.9。Windows 下请将项目和 Android SDK 放在不含中文等非 ASCII 字符的路径中。首次构建需要联网下载 Android Gradle Plugin 8.7.3 和 AndroidX 依赖。可在 Android Studio 中打开本目录，安装提示的 SDK 组件并同步项目；也可以使用已安装的 Gradle，在本目录运行：
+需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools，以及 Gradle 8.9。Windows 下请将项目和 Android SDK 放在不含中文等非 ASCII 字符的路径中。首次构建需要联网下载 Android Gradle Plugin 8.7.3 和 AndroidX 依赖。可在 Android Studio 中打开本目录，安装提示的 SDK 组件并同步项目；也可以使用已安装的 Gradle。在仓库根目录先完整构建网页运行产物（生成产物不入库，干净检出直接打 APK 会缺核心 JS 与 WASM）：
+
+```powershell
+npm ci
+npm run build:all
+npm run build:wasm
+```
+
+其中 `build:wasm` 需要 Rust 的 `wasm32-unknown-unknown` 目标（`rustup target add wasm32-unknown-unknown`）。然后在本目录运行：
 
 ```powershell
 gradle assembleDebug
 ```
+
+`copySite` 任务打包前会检查 `site/` 关键文件（首页、worker、polity、globe bundle、world-package、WASM）齐全且非空，缺失直接失败。世界导出走源码统一的下载桥接（`download()` 建 blob 链接 → `/native-download.js` 拦截 → `AndroidDownload` → 系统保存选择器）：保存完成弹「文件已保存」，在选择器取消弹「已取消保存文件」。
 
 调试 APK 位于 `build/outputs/apk/debug/`。项目的包名为 `cn.planet.world.offline`，最低支持 Android 8.0（API 26）。本版为 1.7.0.5，versionCode 为 1070005，首页右上角的「摄像头条」开关可在挖孔一侧留出黑边。默认关闭，应用会记住上次的选择。调试构建使用本机调试密钥签名。覆盖安装需要与现有应用使用相同的包名和签名。
 

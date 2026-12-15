@@ -112,7 +112,7 @@ export function createGlobeEnvironment({scene,axis,spin,camera,mount,identity,na
     ready,cloudTexture:cover.texture,cloudUniforms,
     setTheme(key){
       // Keep administrative colours and boundaries legible through quieter clouds.
-      cloudUniforms.atlasCloudOpacity.value=key==='terrain'?1:['political','control','provinces'].includes(key)?.28:0;
+      cloudUniforms.atlasCloudOpacity.value=key==='terrain'?Number(document.getElementById('globe-clouds').value):['political','control','provinces'].includes(key)?.28:0;
       refresh();
     },
     refresh,

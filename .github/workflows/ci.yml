@@ -34,37 +34,50 @@ jobs:
         run: |
           set -euo pipefail
           while IFS= read -r file; do
-            node --check "$file"
+            # 分段源码的 head/open/close/tail 片段不是完整脚本，拼装完成后在下面统一检查
+            case "$file" in *.part.js) continue ;; esac
+            if ! node --check "$file" 2>/dev/null; then
+              # ES 模块源文件（如 src/globe/ 入口及依赖）按模块语法复检
+              tmp="$(mktemp --suffix=.mjs)"
+              cp "$file" "$tmp"
+              node --check "$tmp"
+              rm -f "$tmp"
+            fi
           done < <(git ls-files '*.js' '*.cjs')
 
-      - name: Build globe bundle
-        run: npm run build:globe
+      - name: Build generated outputs
+        run: npm run build:all
 
-      - name: Build world package
-        run: npm run build:world-package
-
-      - name: Build TypeScript modules
-        run: npm run build:ts
-
-      - name: Verify generated files
+      - name: Verify generated files and assembled syntax
+        shell: bash
         run: |
-          test -s site/engine/globe/globe-bundle.js
-          test -s site/engine/app/world-package.js
-
-      - name: Verify TS outputs are in sync
-        run: |
-          git diff --exit-code -- \
-            site/engine/core/coast-field.js \
-            site/engine/core/coast-noise.js \
-            site/app/viewport.js \
-            site/engine/app/map-image-export.js \
-            site/engine/app/map-layer-export.js \
+          set -euo pipefail
+          for f in \
+            site/engine/globe/globe-bundle.js \
             site/engine/app/world-package.js \
-            android/assets/native-download.js \
-            site/engine/town/bridge-water.js \
-            site/engine/town/institution-art.js \
-            site/engine/town/institution-grounds.js \
-            site/engine/town/institution-placement.js
+            site/engine/core/worker.js \
+            site/engine/core/creation.js \
+            site/engine/core/noise.js \
+            site/engine/core/climate.js \
+            site/engine/core/hydro.js \
+            site/engine/core/planet.js \
+            site/engine/core/render.js \
+            site/engine/core/society.js \
+            site/engine/core/history/polity.js \
+            site/engine/app/main.js \
+            site/engine/app/timeline.js \
+            site/engine/app/creation-studio.js \
+            site/engine/app/map.js \
+            site/engine/town/town-worker.js \
+            site/engine/town/town-lab.js; do
+            test -s "$f"
+            if ! node --check "$f" 2>/dev/null; then
+              tmp="$(mktemp --suffix=.mjs)"
+              cp "$f" "$tmp"
+              node --check "$tmp"
+              rm -f "$tmp"
+            fi
+          done
 
   rust-check:
     name: Rust WASM check
@@ -79,8 +92,19 @@ jobs:
         with:
           targets: wasm32-unknown-unknown
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
       - name: Check terrain analysis
         run: cargo check --manifest-path src/terrain-analysis/Cargo.toml --target wasm32-unknown-unknown
+
+      - name: Build terrain WASM
+        run: |
+          npm run build:wasm
+          test -s src/terrain-analysis/target/wasm32-unknown-unknown/release/terrain_analysis.wasm
+          test -s site/engine/app/terrain-analysis.wasm
 
   test-baseline:
     name: Node test baseline
@@ -99,6 +123,31 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build generated outputs
+        run: npm run build:all && npm run build:wasm
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Verify package, run Go tests, and build Go server (both modes + Windows cross-compile)
+        run: |
+          node scripts/verify-package.cjs
+          npm run prepare:single
+          node scripts/write-manifest.cjs --channel desktop-single --os linux --arch amd64 --out server-go/payload-manifest.json --payload-info server-go/payload-info.json
+          node scripts/verify-package.cjs --site server-go/payload --manifest server-go/payload-manifest.json
+          go test -v ./server-go
+          go build -o /tmp/planet-server ./server-go
+          go build -tags payload -o /tmp/planet-server-single ./server-go
+          GOOS=windows GOARCH=amd64 go build -o /tmp/planet-server.exe ./server-go
+          GOOS=windows GOARCH=amd64 go build -tags payload -o /tmp/planet-server-single.exe ./server-go
+
       - name: Run tests and save log
         shell: bash
         run: |
@@ -113,3 +162,51 @@ jobs:
           name: test-baseline-log
           path: test-baseline.log
           if-no-files-found: error
+
+  windows-build:
+    name: Windows build and tests
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build generated outputs
+        run: npm run build:all
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build terrain WASM
+        run: npm run build:wasm
+
+      - name: Type-check TypeScript sources
+        run: npm run check:types
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Verify package on Windows
+        run: node scripts/verify-package.cjs
+
+      - name: Run Go tests on Windows
+        run: go test -v ./server-go
+
+      - name: Build Go server on Windows
+        run: go build -o planet-server.exe ./server-go
+
+      - name: Run tests
+        run: node --test "tests/*.test.cjs"

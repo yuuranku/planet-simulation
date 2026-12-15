@@ -999,7 +999,7 @@
             await gateClose(next);
             const hadActiveEditor = nativeMode === 'edit';
             if (next === 'overview') {
-                if (nativeMode !== 'map' && !await driveMode('overview'))
+                if ((nativeMode !== 'map' || controls?.tools?.globe) && !await driveMode('overview'))
                     return;
                 draft = null;
                 setWorkspace(next);
@@ -1051,6 +1051,8 @@
     function setDrawer(open) { drawerOpen = open; render(); if (open)
         renderDrawer(true); }
     function jobFailure(operation, message, context) {
+        if (!operation)
+            return;
         if (mode === 'overview' && context === 'generation') {
             job = null;
             setWorkspace('map');
@@ -1116,7 +1118,7 @@
         }).catch(error => { sheet = false; render(); toast(error.message); });
     }
     function closeSheet() { if (!sheet)
-        return; sheet = false; render(); refreshHomeInfo(); }
+        return; sheet = false; if (ready) post({ action: 'closeSheets' }); render(); refreshHomeInfo(); }
     function refreshHomeInfo() { if (ready)
         post({ action: 'homeinfo' }); }
     /* ---------- 搜索 ---------- */
@@ -1555,7 +1557,7 @@
             }
             if (mode === 'overview')
                 return false;
-            if (!draft && mode !== 'history' && engine.contentWindow?.__androidBack?.())
+            if (!draft && engine.contentWindow?.__androidBack?.(mode === 'history'))
                 return true;
             if (mode === 'edit' && engine.contentWindow?.__atlasCloseEditorPanel?.())
                 return true;
@@ -1597,11 +1599,19 @@
     $('retry').addEventListener('click', () => {
         if (!failure)
             return;
+        const prevFailure = failure;
         const { fields, context, destination } = failure;
         failure = null;
         if (context === 'generation') {
             render();
-            command({ action: 'retry' }).catch(error => jobFailure(job, error.message, context));
+            command({ action: 'retry' }).catch(error => {
+                if (job) {
+                    jobFailure(job, error.message, context);
+                } else {
+                    failure = { message: error.message || prevFailure.message, context, fields, destination: destination || 'map' };
+                    render();
+                }
+            });
         }
         else {
             job = null;

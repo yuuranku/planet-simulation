@@ -5,7 +5,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 
 const context = vm.createContext({ self: {}, Float32Array, structuredClone });
-for (const name of ['noise.js', 'creation.js', 'creation-human.js']) {
+for (const name of ['noise-core.js', 'noise.js', 'creation.js', 'creation-human.js']) {
     const file = path.join(__dirname, '../site/engine/core', name);
     vm.runInContext(fs.readFileSync(file, 'utf8'), context, { filename: name });
 }

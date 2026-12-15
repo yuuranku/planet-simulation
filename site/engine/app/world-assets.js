@@ -1,16 +1,9 @@
 /* 原始地图资源独立保存；世界设置只引用内容摘要。 */
 (function (G) {
     'use strict';
-    let dbp;
     const hashPattern = /^[a-f0-9]{64}$/;
     function open() {
-        return dbp || (dbp = new Promise((resolve, reject) => {
-            const request = indexedDB.open('planet-world-assets-1.4.3', 1);
-            request.onupgradeneeded = () => request.result.createObjectStore('assets');
-            request.onsuccess = () => { const db = request.result; db.onversionchange = () => { db.close(); dbp = null; }; resolve(db); };
-            request.onerror = () => { dbp = null; reject(request.error || new Error('无法打开地图资源库')); };
-            request.onblocked = () => reject(new Error('地图资源库被其他页面占用'));
-        }));
+        return G.WorldStore.openDb('planet-world-assets-1.4.3', 1, 'assets', { blockedMessage: '地图资源库被其他页面占用', errorMessage: '无法打开地图资源库' });
     }
     async function digest(value) {
         const bytes = value instanceof Blob ? await value.arrayBuffer() : value;

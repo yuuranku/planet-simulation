@@ -4,8 +4,17 @@
   "scripts": {
     "build:globe": "esbuild src/globe/entry.js --bundle --minify --format=esm --outfile=site/engine/globe/globe-bundle.js",
     "build:world-package": "esbuild src/world-package.ts --bundle --format=iife --global-name=WorldPackage --outfile=site/engine/app/world-package.js",
-    "build:ts": "esbuild src/coast-field.ts --charset=utf8 --outfile=site/engine/core/coast-field.js && esbuild src/coast-noise.ts --charset=utf8 --outfile=site/engine/core/coast-noise.js && esbuild src/viewport.ts --charset=utf8 --outfile=site/app/viewport.js && esbuild src/map-image-export.ts --charset=utf8 --outfile=site/engine/app/map-image-export.js && esbuild src/map-layer-export.ts --charset=utf8 --outfile=site/engine/app/map-layer-export.js && esbuild src/native-download.ts --charset=utf8 --outfile=android/assets/native-download.js && esbuild src/town/bridge-water.ts --charset=utf8 --outfile=site/engine/town/bridge-water.js && esbuild src/town/institution-art.ts --charset=utf8 --outfile=site/engine/town/institution-art.js && esbuild src/town/institution-grounds.ts --charset=utf8 --outfile=site/engine/town/institution-grounds.js && esbuild src/town/institution-placement.ts --charset=utf8 --outfile=site/engine/town/institution-placement.js",
-    "check:types": "tsc --noEmit"
+    "build:wasm": "node scripts/build-wasm.cjs",
+    "build:town-worker": "node scripts/build-town-worker.cjs",
+    "build:town-lab": "node scripts/build-town-lab.cjs",
+    "build:ui-parts": "node scripts/build-ui-parts.cjs",
+    "build:society-parts": "node scripts/build-society-parts.cjs",
+    "build:sim-parts": "node scripts/build-sim-parts.cjs",
+    "build:all": "npm run build:ts && npm run build:town-worker && npm run build:town-lab && npm run build:ui-parts && npm run build:society-parts && npm run build:globe && npm run build:world-package && npm run build:sim-parts",
+    "build:ts": "node scripts/build-ts.cjs",
+    "check:types": "tsc --noEmit",
+    "prepare:single": "node scripts/prepare-single.cjs",
+    "verify:package": "node scripts/verify-package.cjs"
   },
   "dependencies": {
     "fast-png": "8.0.0",
@@ -15,5 +24,23 @@
   "devDependencies": {
     "esbuild": "0.25.12",
     "typescript": "^7.0.2"
-  }
+  },
+  "version": "1.0.0",
+  "description": "星球推演是一款可以离线使用的架空世界生成器。给它一颗随机种子，或亲手画出第一块陆地，就能从山脉和河流开始，推演气候、居民、文明与国家的历史。你可以在三维地球上看四季变化，沿时间轴追溯一座城的兴衰，再放大到街区，看河道、桥梁和院落。",
+  "directories": {
+    "doc": "docs",
+    "test": "tests"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/yuuranku/planet-simulation.git"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "SEE LICENSE IN LICENSE",
+  "type": "commonjs",
+  "bugs": {
+    "url": "https://github.com/yuuranku/planet-simulation/issues"
+  },
+  "homepage": "https://github.com/yuuranku/planet-simulation#readme"
 }

@@ -1,7 +1,7 @@
     const { mulberry32, simplex2 } = G.Noise;
-    const D2R = Math.PI / 180;
-    const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
-    const smoothstep = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+    const D2RSoc = Math.PI / 180;
+    const clampSoc = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v;
+    const smoothstep = (a: number, b: number, x: number) => { const t = clampSoc((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
     // 与原版一致的八邻接顺序；反方向 = 7 - d
     const DY = [-1, -1, -1, 0, 0, 1, 1, 1], DX = [-1, 0, 1, -1, 1, -1, 0, 1], DL = [Math.SQRT2, 1, Math.SQRT2, 1, 1, Math.SQRT2, 1, Math.SQRT2];
     const FRONT_PEERS = { 1: [[5, 1, -1], [7, 1, 1]], 3: [[2, -1, 1], [7, 1, 1]], 4: [[0, -1, -1], [5, 1, -1]], 6: [[0, -1, -1], [2, -1, 1]] };
@@ -12,12 +12,12 @@
     };
     const YIELD = { preindustrial: 1.2, industrial: 4.8 };
     // The same physical criteria decide a province seat in a simulated or painted province.
-    function seatScore(hab, pot, coastal, river) { return hab + pot + 0.3 * coastal + 0.2 * (river ? 1 : 0); }
-    function provinceSeatScores({ hab, pot, oceanCoast, order }) {
-        return Float64Array.from(hab, (v, i) => seatScore(v, pot[i], oceanCoast[i], order[i]));
+    function seatScore(hab: number, pot: number, coastal: number, river: any) { return hab + pot + 0.3 * coastal + 0.2 * (river ? 1 : 0); }
+    function provinceSeatScores({ hab, pot, oceanCoast, order }: any) {
+        return Float64Array.from(hab, (v: number, i: number) => seatScore(v, pot[i], oceanCoast[i], order[i]));
     }
     // World-space town coordinates use the same fine climate grid as the town view.
-    function settlementClimateAt(h, x, y) {
+    function settlementClimateAt(h: any, x: number, y: number) {
         const width = h.FW, height = h.H * 2;
         if (!(y >= 0 && y < height)) return false;
         const i = Math.floor(y) * width + ((Math.floor(x) % width + width) % width);
@@ -34,10 +34,10 @@
     const KM_REF = 10; // 原版原生格距的参考公里数，用于把“格内代价”换算到本网格
     // 粗网格中的交通节点不一定在细海岸的陆上。共用节点只选一次岸内格心，
     // 四周留出一个采样步长，确保最早接入的道路也有实际陆段，而不是水中的半条渡线。
-    function landRoadAnchor(point, width, height, dry) {
+    function landRoadAnchor(point: any, width: number, height: number, dry: any) {
         const cx = Math.floor(point[0]), cy = Math.floor(point[1]);
-        let best = null, distance = Infinity;
-        const inland = (x, y) => y >= 0 && y < height && dry(x, y) && dry(x - .25, y) && dry(x + .25, y) && dry(x, y - .25) && dry(x, y + .25);
+        let best: any = null, distance = Infinity;
+        const inland = (x: number, y: number) => y >= 0 && y < height && dry(x, y) && dry(x - .25, y) && dry(x + .25, y) && dry(x, y - .25) && dry(x, y + .25);
         const originalX = ((cx % width) + width) % width + .5;
         if (inland(originalX, cy + .5))
             return [originalX, cy + .5];
@@ -60,13 +60,13 @@
         return best;
     }
     // 仅修复已经存在的路网接入关系；水段剪裁后投影到目标路实际保留的线段，不跨水、不连接无关道路。
-    function repairRoadLinks({ lines, links, width, segDry }) {
-        const wrapDistance = (x, z) => { let dx = x - z; if (dx > width / 2)
+    function repairRoadLinks({ lines, links, width, segDry }: any) {
+        const wrapDistance = (x: number, z: number) => { let dx = x - z; if (dx > width / 2)
             dx -= width;
         else if (dx < -width / 2)
             dx += width; return dx; };
-        const nearest = (target, x, y, limit) => {
-            let best = null, min = limit;
+        const nearest = (target: any, x: number, y: number, limit: number) => {
+            let best: any = null, min = limit;
             for (let t = 0; t < target.length; t++) {
                 const l = target[t];
                 for (let j = 2; j < l.length; j += 2) {
@@ -133,8 +133,8 @@
         return links;
     }
     // ---------- 小顶堆（Float64，避免平台精度导致的重复松弛） ----------
-    function Heap(cap) { this.k = new Int32Array(cap); this.v = new Float64Array(cap); this.n = 0; }
-    Heap.prototype.push = function (key, val) {
+    function Heap(this: any, cap: number): any { this.k = new Int32Array(cap); this.v = new Float64Array(cap); this.n = 0; }
+    Heap.prototype.push = function (this: any, key: number, val: number) {
         if (this.n >= this.k.length) {
             const k = new Int32Array(this.k.length * 2);
             k.set(this.k);
@@ -156,7 +156,7 @@
         k[i] = key;
         v[i] = val;
     };
-    Heap.prototype.pop = function () {
+    Heap.prototype.pop = function (this: any) {
         const k = this.k, v = this.v, top = k[0];
         this.top = v[0];
         const lk = k[--this.n], lv = v[this.n];
@@ -178,9 +178,9 @@
         return top;
     };
     // 以终局开通的路线与河道求交，补修道路也在同一处生成桥位。
-    function roadBridges(P, Hy, roadOut) {
-        const FW=P.W, qth=Hy.qth, bridges=[];
-        const rv = Hy.rivers, cellH = new Map(), key = (x, y) => (Math.floor(y / 4) * 4096 + Math.floor(((x % FW) + FW) % FW / 4));
+    function roadBridges(P: any, Hy: any, roadOut: any) {
+        const FW=P.W, qth=Hy.qth, bridges: any[]=[];
+        const rv = Hy.rivers, cellH = new Map(), key = (x: number, y: number) => (Math.floor(y / 4) * 4096 + Math.floor(((x % FW) + FW) % FW / 4));
         for (let s0 = 0; s0 < rv.offs.length - 1; s0++)
             for (let v = rv.offs[s0] + 1; v < rv.offs[s0 + 1]; v++) {
                 const q = rv.pts[v * 7 + 2] / qth;
@@ -194,7 +194,7 @@
                     (cellH.get(kk) || cellH.set(kk, []).get(kk)).push([ax, ay, bx, by, q, rv.tiers ? rv.tiers[s0] : 3]);
                 }
             }
-        const seen = [];
+        const seen: any[] = [];
         for (const [cls, imp] of [['trunk', 0], ['regional', 1], ['local', 2]])
             for (const [index, l] of roadOut[cls].entries())
                 for (let i = 2; i < l.length; i += 2) {
@@ -221,12 +221,12 @@
         return bridges;
     }
     // 保留细网格选出的山口和渡口。只在相邻断面内选路心，转弯以外不作整段拟合。
-    function shapeRoad(P, Hy, line, imp, clear) {
+    function shapeRoad(P: any, Hy: any, line: any, imp: any, clear: any) {
         if (line.length < 6) return line;
         const { W, H, elev } = P, local = imp === 'local';
-        const height = (x, y) => G.Noise.surfaceRaw(elev, W, H, x, y);
-        const flow = (x, y) => Hy.q[Math.floor(y) * W + ((Math.floor(x) % W + W) % W)] / Hy.qth;
-        const points = [line[0], line[1]];
+        const height = (x: number, y: number) => G.Noise.surfaceRaw(elev, W, H, x, y);
+        const flow = (x: number, y: number) => Hy.q[Math.floor(y) * W + ((Math.floor(x) % W + W) % W)] / Hy.qth;
+        const points: any[] = [line[0], line[1]];
         for (let i = 2; i < line.length - 2; i += 2) {
             const ax = line[i-2], ay = line[i-1], bx = line[i+2], by = line[i+3];
             const x = line[i], y = line[i+1], dx = bx-ax, dy = by-ay, len = Math.hypot(dx,dy);
@@ -238,7 +238,7 @@
             const ford = flow(x,y) > 1;
             const blend = ford ? .08 : (local ? .46 : .61) / (1 + relief / 125);
             const mx = x + ((ax+bx)*.5-x)*blend, my = y + ((ay+by)*.5-y)*blend;
-            const options = [];
+            const options: any[] = [];
             const offsets = local ? [0, -.12, .12, -.24, .24, -.4, .4, -.55, .55] : [0, -.16, .16, -.32, .32];
             for (const offset of ford ? [0] : offsets) {
                 const u = mx - dy*offset/len, v = my + dx*offset/len;
@@ -252,15 +252,15 @@
                 if (cost < Infinity) options.push({u,v,cost});
             }
             // 候选只依赖相邻断面。按代价稳定排序，找到最优可行路心后停止岸线检测。
-            options.sort((a,b)=>a.cost-b.cost);
-            const best = options.find(p=>clear(left,top,p.u,p.v) && clear(p.u,p.v,bx,by));
+            options.sort((a: any,b: any)=>a.cost-b.cost);
+            const best = options.find((p: any)=>clear(left,top,p.u,p.v) && clear(p.u,p.v,bx,by));
             if (best) points.push(best.u,best.v);
             else points.push(x,y);
         }
         points.push(line.at(-2),line.at(-1));
         // 在干燥的缓坡上拉直不必要的格点绕行。比较新旧路段的真实断面，
         // 不能抄近道穿过水体、另开渡口或切上山脊。正反交替，避免偏向一端。
-        const gradeCost = (ax,ay,bx,by) => {
+        const gradeCost = (ax: number,ay: number,bx: number,by: number) => {
             const dx=bx-ax,dy=by-ay, length=Math.hypot(dx,dy);
             const steps=Math.max(2,Math.ceil(length*4));
             let h=height(ax,ay), climb=0;
@@ -321,21 +321,21 @@
         return out;
     }
     // 同一城外的两条路若在几格内再次相交，沿先建的道路共用进城段，过交点再分岔。
-    function roadApproaches(width, clear) {
+    function roadApproaches(width: number, clear: any) {
         const paths = new Map();
-        function anchor(line, end) {
+        function anchor(line: any, end: any) {
             const i = end ? line.length-2 : 0;
             return Math.round((line[i]+width)*1000)%(width*1000) + ',' + Math.round(line[i+1]*1000);
         }
-        function remember(line) {
+        function remember(line: any) {
             for (const end of [false,true]) {
                 const key=anchor(line,end);
                 if (!paths.has(key)) paths.set(key,[]);
                 paths.get(key).push({line,end});
             }
         }
-        function prefix(line,end) {
-            const pts=[];
+        function prefix(line: any,end: any) {
+            const pts: any[]=[];
             let len=0;
             for (let k=0; k<line.length; k+=2) {
                 const i=end ? line.length-k-2 : k, x=line[i], y=line[i+1];
@@ -345,7 +345,7 @@
             }
             return pts;
         }
-        function share(line,end,branch) {
+        function share(line: any,end: any,branch: any) {
             const near=paths.get(anchor(line,end));
             if (!near) return line;
             const a=prefix(line,end);
@@ -409,7 +409,7 @@
             }
             return line;
         }
-        function add(line,branch) {
+        function add(line: any,branch: any) {
             const path=share(share(line,false,branch),true,branch);
             remember(path);
             return path;
@@ -418,27 +418,27 @@
     }
     // 细化结束后再按实际端点查连通性。小路网从已有城址同时出发，沿最便宜的陆路
     // 并入另一个路网。每次只合并两个原本不相通的分组，孤岛不会向对岸画线。
-    function connectRoads(P, Hy, cities, roads, surface) {
+    function connectRoads(P: any, Hy: any, cities: any, roads: any, surface: any) {
         const { W, H, elev } = P;
-        const wrap = x => (x % W + W) % W;
-        const center = j => [j % W + .5, Math.floor(j / W) + .5];
-        const clear = (x,y,u,v) => surface.segment(x,y,u,v,0);
+        const wrap = (x: number) => (x % W + W) % W;
+        const center = (j: number): any => [j % W + .5, Math.floor(j / W) + .5];
+        const clear: any = (x: number,y: number,u: number,v: number) => surface.segment(x,y,u,v,0);
         const parent = new Map();
-        function root(i) {
+        function root(i: any) {
             let a=i;
             while (parent.has(a)) a=parent.get(a);
             if (a!==i) parent.set(i,a);
             return a;
         }
-        const key = (x,y) => Math.round(wrap(x)*20)%(W*20) + ',' + Math.round(y*20);
+        const key = (x: number,y: number) => Math.round(wrap(x)*20)%(W*20) + ',' + Math.round(y*20);
         for (const r of roads) {
             for (const line of r.lines) {
                 const a=root(key(line[0],line[1])), b=root(key(line.at(-2),line.at(-1)));
                 if (a!==b) parent.set(a,b);
             }
         }
-        const groups = new Map(), target = new Map(), entries = [], turns = new Map();
-        cities.forEach((c,i) => {
+        const groups = new Map(), target = new Map(), entries: any[] = [], turns: any = new Map();
+        cities.forEach((c: any,i: number) => {
             if (!c || c.tier==='site') return;
             const x=Math.fround(c.x), y=Math.fround(c.y);
             const group=root(key(x,y)), base=Math.floor(y)*W+wrap(Math.floor(x));
@@ -483,25 +483,25 @@
         });
         if (groups.size<2) return [];
         const pending = Array.from(groups.values()).sort((a,b)=>a.length-b.length);
-        const owner = [];
+        const owner: any[] = [];
         for (const group of pending)
             for (const i of group) owner[i]=group;
-        const dist = new Float64Array(W*H), pred = new Int32Array(W*H), visited = [];
-        const queue = new Heap(256), links = [];
-        function relax(j, cost, from) {
+        const dist = new Float64Array(W*H), pred = new Int32Array(W*H), visited: any[] = [];
+        const queue = new (Heap as any)(256), links: any[] = [];
+        function relax(j: number, cost: number, from: number) {
             if (!dist[j]) visited.push(j);
             dist[j]=cost;
             pred[j]=from;
             queue.push(j,cost);
         }
-        function closest(group) {
+        function closest(group: any) {
             for (const j of visited) dist[j]=0;
             visited.length=queue.n=0;
             for (const i of group) relax(entries[i],1,-i-1);
             while (queue.n) {
                 const a=queue.pop(), cost=queue.top;
                 if (cost!==dist[a]) continue;
-                const next=target.get(a)?.find(i=>owner[i]!==group);
+                const next=target.get(a)?.find((i: any)=>owner[i]!==group);
                 if (next!==undefined) {
                     const path=[];
                     let at=a;
@@ -527,7 +527,7 @@
             const group=pending[n], match=closest(group);
             if (!match) continue;
             const { sa,sb,path }=match, a=cities[sa], b=cities[sb], pts=[a.x,a.y];
-            const append = (x,y) => {
+            const append: any = (x: number,y: number) => {
                 x+=Math.round((pts.at(-2)-x)/W)*W;
                 if (x!==pts.at(-2) || y!==pts.at(-1)) pts.push(x,y);
             };
@@ -548,13 +548,13 @@
         }
         return links;
     }
-    function nearbyRouteTest(graph) {
+    function nearbyRouteTest(graph: any) {
         // 用实际山口、坡度与渡河代价比较绕行；只搜索直达成本数倍以内的路段。
         const distance = new Float64Array(graph.length);
         const visited = new Uint32Array(graph.length);
         let search = 0;
-        return function hasNearbyRoute(start, goal, limit) {
-            const queue = new Heap(32);
+        return function hasNearbyRoute(start: number, goal: number, limit: number) {
+            const queue = new (Heap as any)(32);
             search++;
             queue.push(start, 0);
             distance[start] = 0;
@@ -577,35 +577,35 @@
 
     // 国家、县治形成以后，按当地需求补市场之间的横路。候选沿用地形寻路产生的相邻走廊。
     // 不改变决定早期聚落和疆域的骨干网，也不让尚未修通的线路参与绕行计算。
-    function marketRoads(nodes, built, reserve, density, meanDensity, level, width, build) {
-        const graph = Array.from(nodes, () => []);
-        const link = r => {
+    function marketRoads(nodes: any, built: any, reserve: any, density: any, meanDensity: number, level: number, width: number, build: any) {
+        const graph: any[] = Array.from(nodes, () => []);
+        const link = (r: any) => {
             graph[r.a].push([r.b, r.cost]);
             graph[r.b].push([r.a, r.cost]);
         };
         for (const r of built) link(r);
         const nearby = nearbyRouteTest(graph);
-        const demand = nodes.map(({s,cell}) => {
+        const demand: any = nodes.map(({s,cell}: any) => {
             if (!s) return 0;
             const people = density[cell] / Math.max(.01,meanDensity);
             const hub = s.tier === 'metropolis' ? .28 : s.tier === 'city' ? .14 : 0;
             return Math.min(1, smoothstep(.55,3.5,people) + hub);
         });
-        const limit = nodes.map(({s},i) => 2 + (demand[i] >= .25) + (demand[i] >= .65) +
-            (demand[i] >= .8 && s.tier !== 'town'));
+        const limit = nodes.map(({s}: any,i: number) => 2 + ((demand[i] >= .25) as any) + ((demand[i] >= .65) as any) +
+            ((demand[i] >= .8 && s.tier !== 'town') as any));
         // 不沿已有出城方向再挤一条平行路。跨经度接缝的相邻聚落取短弧。
-        const position = ({s,cell}) => s?.fx!==undefined ? [s.fx/2,s.fy/2] : [cell%width+.5,Math.floor(cell/width)+.5];
+        const position = ({s,cell}: any) => s?.fx!==undefined ? [s.fx/2,s.fy/2] : [cell%width+.5,Math.floor(cell/width)+.5];
         const positions = nodes.map(position);
-        const angle = (a,b) => {
+        const angle = (a: number,b: number) => {
             const [x,y]=positions[a], [u,v]=positions[b], dx=u-x;
             return Math.atan2(v-y,dx-Math.round(dx/width)*width);
         };
-        function openSide(a,b) {
+        function openSide(a: number,b: number) {
             if (graph[a].length >= limit[a]) return false;
             const heading=angle(a,b);
-            return !graph[a].some(([u]) => Math.cos(angle(a,u)-heading)>.83);
+            return !graph[a].some(([u]: any) => Math.cos(angle(a,u)-heading)>.83);
         }
-        const pairs = [];
+        const pairs: any[] = [];
         for (const r of reserve) {
             const {a,b,cost}=r;
             if (!nodes[a].s || !nodes[b].s || !(cost>0)) continue;
@@ -632,10 +632,10 @@
     }
 
     // 初期干线先占用走廊，乡道先接通聚落，保留能大幅缩短行程的次通道。
-    function localRoadPlan(nodes, backbone, candidates, limitRatio, busy) {
-        const graph = Array.from(nodes, () => []);
-        const parent = nodes.map((_, i) => i);
-        const root = n => {
+    function localRoadPlan(nodes: any, backbone: any, candidates: any, limitRatio: any, busy: any) {
+        const graph: any[] = Array.from(nodes, () => []);
+        const parent = nodes.map((_ : any, i: number) => i);
+        const root = (n: number) => {
             while (n !== parent[n]) {
                 parent[n] = parent[parent[n]];
                 n = parent[n];
@@ -643,19 +643,19 @@
             return n;
         };
         const selected = new Set();
-        function retain(r) {
+        function retain(r: any) {
             selected.add(r);
             parent[root(r.a)] = root(r.b);
             graph[r.a].push([r.b, r.cost, r]);
             graph[r.b].push([r.a, r.cost, r]);
         }
-        const local = candidates.slice().sort((a, b) => a.cost - b.cost || a.a - b.a || a.b - b.b);
+        const local = candidates.slice().sort((a: any, b: any) => a.cost - b.cost || a.a - b.a || a.b - b.b);
         for (const r of backbone) retain(r);
         // 同一市镇已有两条通道时，先尝试沿线城镇接力。山口唯一可行的路仍然保留。
         // 度数只增不减，出堆时再计入路口代价，不需要重排所有候选。
-        const pending = new Heap(Math.max(1, local.length));
-        local.forEach((r, i) => pending.push(i, r.cost));
-        const junctionCost = n => Math.max(0, graph[n].length - 1) * (busy?.[n] ? .52 : .16);
+        const pending = new (Heap as any)(Math.max(1, local.length));
+        local.forEach((r: any, i: number) => pending.push(i, r.cost));
+        const junctionCost = (n: number) => Math.max(0, graph[n].length - 1) * (busy?.[n] ? .52 : .16);
         while (pending.n) {
             const i = pending.pop(), r = local[i];
             if (root(r.a) === root(r.b)) continue;
@@ -671,11 +671,11 @@
             const crowded = busy[r.a] || busy[r.b];
             const maxDegree = crowded ? 2 : 3;
             if (a.length >= maxDegree || b.length >= maxDegree) continue;
-            if (a.some(([u]) => b.some(([v]) => u === v))) continue;
+            if (a.some(([u]: any) => b.some(([v]: any) => u === v))) continue;
             if (!hasNearbyRoute(r.a, r.b, r.cost * limitRatio * (crowded ? 1.65 : 1))) retain(r);
         }
         // 候选路撤下后，山口或汇流点有时会成为没有聚落的尽头。从末梢向内修剪。
-        const degree = graph.map(edges => edges.length);
+        const degree = graph.map((edges: any) => edges.length);
         const tips = [];
         for (let n = 0; n < nodes.length; n++)
             if (!nodes[n].s && degree[n] === 1) tips.push(n);
@@ -687,8 +687,8 @@
         }
         return selected;
     }
-    function gridDistance(W) {
-        return (a, b) => {
+    function gridDistance(W: number) {
+        return (a: number, b: number) => {
             const ya = (a / W) | 0, yb = (b / W) | 0;
             let dx = Math.abs(a - ya * W - (b - yb * W));
             dx = Math.min(dx, W - dx);
@@ -696,8 +696,8 @@
         };
     }
     // 城址、路网和地名采用同一组有明显相对高度的山峰。
-    function representativePeaks(P, Hy, R) {
-        const FE = P.elev, FH = P.H, FWd = P.W, peaks = [];
+    function representativePeaks(P: any, Hy: any, R: number) {
+        const FE = P.elev, FH = P.H, FWd = P.W, peaks: any[] = [];
         for (let y = 2; y < FH - 2; y++)
             for (let x = 0; x < FWd; x++) {
                 const i = y * FWd + x, h = FE[i];
@@ -742,22 +742,22 @@
                 if (h - base0 >= 150)
                     peaks.push([h, x, y]);
             }
-        peaks.sort((a, b) => b[0] - a[0]);
-        const sel = [], spacing = 250 / (2 * Math.PI * R / FWd);
+        peaks.sort((a: any, b: any) => b[0] - a[0]);
+        const sel: any[] = [], spacing = 250 / (2 * Math.PI * R / FWd);
         for (const p of peaks) {
             if (sel.length >= 260)
                 break;
             const cl = Math.cos((90 - p[2] / FH * 180) * Math.PI / 180);
-            if (sel.some(q => { let dx = Math.abs(q[1] - p[1]); dx = Math.min(dx, FWd - dx); return Math.hypot(dx * cl, q[2] - p[2]) < spacing; }))
+            if (sel.some((q: any) => { let dx = Math.abs(q[1] - p[1]); dx = Math.min(dx, FWd - dx); return Math.hypot(dx * cl, q[2] - p[2]) < spacing; }))
                 continue;
             sel.push(p);
         }
         return sel;
     }
     // 每个地块只取一次地貌修正。面状地貌读取实际覆盖区域，灵泉在原有影响半径内衰减。
-    function magicLandUse(M, { W, H, cellKm, cosL }) {
+    function magicLandUse(M: any, { W, H, cellKm, cosL }: any) {
         if (!M?.settings.terrain || M.settings.enabled === false || !M.sites.length) return null;
-        const rates = [], springs = new Map();
+        const rates: any[] = [], springs = new Map();
         for (const s of M.sites) {
             const effect = G.DataNaturals.BY_ID[s.proto].effect;
             if (s.metrics.region && s.proto !== 'magic-maelstrom') {
@@ -777,7 +777,7 @@
             }
         }
         const {zone,strength} = M.surface;
-        return (i,y) => {
+        return (i: number,y: number) => {
             const j = 2*y*M.W + 2*(i%W);
             // 一个聚落格对应四格地表。荒地边缘保留耕地，灼热、冻土和裂隙核心大幅减产。
             let rate = 0;

@@ -1,4 +1,4 @@
-        const { roadOut, routeList, seaLanes, builtSea, riverLanes, refineStats, weldStats, weldLinks, roadRecords } = refineTransport(settlements, network, allSettlements, cityOut, state);
+        const { roadOut, routeList, seaLanes, builtSea, riverLanes, refineStats, weldStats, weldLinks, roadRecords } = refineTransport(settlements, network, allSettlements, cityOut, stateSoc);
         // 早期划区用粗路网，现世交通表只登记实际成路经过的格子。
         roadTier.fill(0);
         for (const r of routeList) if (r.mode==='road') {
@@ -8,20 +8,20 @@
         let tribalArea = 0, claimArea = 0;
         for (let i = 0; i < N; i++)
             if (domain[i]) {
-                claimArea += area[(i / W) | 0];
-                if (state[i] < 0)
-                    tribalArea += area[(i / W) | 0];
+                claimArea += areaSoc[(i / WSoc) | 0];
+                if (stateSoc[i] < 0)
+                    tribalArea += areaSoc[(i / WSoc) | 0];
             }
         const stats = {
-            worldName: draw(LIBS[(cfg.seed >>> 0) % LIBS.length] || LIBS[0], 'regions').replace(/(地区|平原|高原)$/, ''),
+            worldName: drawSoc(LIBS[(cfg.seed >>> 0) % LIBS.length] || LIBS[0], 'regions').replace(/(地区|平原|高原)$/, ''),
             population: Math.round(popTotal), popRange: [popMin, popMax], supportRange: [capMin, capMax], countries: nK, provinces: provinces.length,
-            settlements: cityOut.length, townTarget: target, cultures: cultures.length, languages: languages.length, religions: religions.length, tribalShare: tribalArea / Math.max(1, claimArea),
+            settlements: cityOut.length, townTarget: target, cultures: culturesSoc.length, languages: languages.length, religions: religions.length, tribalShare: tribalArea / Math.max(1, claimArea),
             landArea: Math.round(claimArea), cellKm, era, eraLabel: AD.label, tribes: tribes.length, jimis: jimis.length, roads: routeList.length - builtSea.length, seaRoutes: builtSea.length, bridges: 0, roadBuild: Object.assign({}, refineStats, weldStats)
         };
         // ---- 细部自然地名（放在所有原有命名之后，不改变已有地名）：支脉、丘陵、各级河流 ----
         {
-            const comps8 = (mask, minN) => {
-                const lab = new Int32Array(N), out = [];
+            const comps8 = (mask: any, minN: number) => {
+                const lab = new Int32Array(N), out: any[] = [];
                 let id = 0;
                 for (let s0 = 0; s0 < N; s0++) {
                     if (!mask(s0) || lab[s0])
@@ -42,12 +42,12 @@
                 }
                 return out;
             };
-            const geom = (comp) => {
-                const y0 = (comp[0] / W) | 0, x0 = comp[0] - y0 * W;
+            const geom = (comp: any) => {
+                const y0 = (comp[0] / WSoc) | 0, x0 = comp[0] - y0 * WSoc;
                 let sx = 0, sy = 0, best = comp[0];
-                const pts = comp.map(i => { const y = (i / W) | 0; let x = i - y * W; if (x - x0 > W / 2)
-                    x -= W; if (x0 - x > W / 2)
-                    x += W; if (e[i] > e[best])
+                const pts = comp.map((i: number) => { const y = (i / WSoc) | 0; let x = i - y * WSoc; if (x - x0 > WSoc / 2)
+                    x -= WSoc; if (x0 - x > WSoc / 2)
+                    x += WSoc; if (e[i] > e[best])
                     best = i; sx += x; sy += y; return [x, y, e[i]]; });
                 const mx = sx / comp.length, my = sy / comp.length;
                 let cxx = 0, cyy = 0, cxy = 0;
@@ -57,11 +57,11 @@
                     cxy += (x - mx) * (y - my);
                 }
                 const th = 0.5 * Math.atan2(2 * cxy, cxx - cyy), l1 = (cxx + cyy) / 2 + Math.sqrt(((cxx - cyy) / 2) ** 2 + cxy * cxy);
-                return { pts, mx, my, th, len: Math.sqrt(l1 / comp.length) * 8, best, cell: Math.round(my) * W + ((Math.round(mx) % W) + W) % W };
+                return { pts, mx, my, th, len: Math.sqrt(l1 / comp.length) * 8, best, cell: Math.round(my) * WSoc + ((Math.round(mx) % WSoc) + WSoc) % WSoc };
             };
-            const fine = [];
+            const fine: any[] = [];
             // 支脉：大山脉内部更高的一段（阈值取山脉基准与主峰之间），只在放大后出现
-            for (const par of comps8(i => land[i] && e[i] >= 1500, 150)) {
+            for (const par of comps8((i: number) => land[i] && e[i] >= 1500, 150)) {
                 let pk = 0;
                 for (const i of par)
                     if (e[i] > pk)
@@ -69,10 +69,10 @@
                 const thr = 1500 + 0.42 * (pk - 1500), inPar = new Uint8Array(N);
                 for (const i of par)
                     inPar[i] = 1;
-                for (const c of comps8(i => inPar[i] && e[i] >= thr, 10)) {
+                for (const c of comps8((i: number) => inPar[i] && e[i] >= thr, 10)) {
                     if (c.length > par.length * 0.6)
                         continue;
-                    const g = geom(c), [x, y] = toFull(c.reduce((b, i) => e[i] > e[b] ? i : b, c[0]));
+                    const g = geom(c), [x, y] = toFull(c.reduce((b: any, i: any) => e[i] > e[b] ? i : b, c[0]));
                     fine.push({ type: 'ridge', g, size: c.length, base: thr, peak: Math.round(e[g.best]), x, y });
                 }
             }
@@ -80,19 +80,19 @@
             const hill = new Uint8Array(N);
             for (let i = 0; i < N; i++)
                 hill[i] = land[i] && !ice[i] && e[i] >= 550 ? 1 : 0;
-            for (const c of comps8(i => hill[i], 18)) {
-                if (c.some(i => e[i] >= 1500))
+            for (const c of comps8((i: number) => hill[i], 18)) {
+                if (c.some((i: number) => e[i] >= 1500))
                     continue;
                 const g = geom(c);
                 fine.push({ type: 'hills', g, size: c.length, base: 550, peak: Math.round(e[g.best]) });
             }
-            fine.sort((a, b) => b.size - a.size);
+            fine.sort((a: any, b: any) => b.size - a.size);
             let nRidge = 0, nHill = 0;
             for (const f of fine) {
                 if (f.type === 'ridge' ? nRidge++ >= 70 : nHill++ >= 60)
                     continue;
                 const lib = libAt(f.g.cell);
-                let name = draw(lib, 'mountains', f.type === 'ridge' ? '岭' : '山');
+                let name = drawSoc(lib, 'mountains', f.type === 'ridge' ? '岭' : '山');
                 if (f.type === 'hills')
                     name = name.replace(/(山脉|山地|群山|山系|山|岭|峰|岳)$/, '') + (f.size > 60 ? '丘陵' : '岭');
                 else if (/(山脉|山地|群山|山系)$/.test(name))
@@ -100,13 +100,13 @@
                 else if (!/(山|岭|峰|岳|嶂|峦|梁|岗|冈|坂|ー)$/.test(name))
                     name += '岭';
                 const [x, y] = [(f.g.mx + 0.5) * 2, (f.g.my + 0.5) * 2];
-                labels.push({ type: f.type, name, x, y, angle: f.g.th, len: f.g.len, size: f.size, peak: f.peak, ridge: ridgeOf(f.g.pts, f.g.th, f.base) });
+                labelsSoc.push({ type: f.type, name, x, y, angle: f.g.th, len: f.g.len, size: f.size, peak: f.peak, ridge: ridgeOf(f.g.pts, f.g.th, f.base) });
             }
             // 各级河流：原有的 40 条大河认领各自的干流，其余干支流按长度依次命名（放大逐级显示）
             const RV = Hy.rivers, stems = RV.stems || [], rp = RV.pts, ro = RV.offs;
-            const endOf = st => { const r = st.r[0], k = ro[r + 1] - 1; return [rp[k * 7], rp[k * 7 + 1]]; };
+            const endOf = (st: any) => { const r = st.r[0], k = ro[r + 1] - 1; return [rp[k * 7], rp[k * 7 + 1]]; };
             const taken = new Set();
-            riverNames.forEach(rn => { let bi = -1, bd = 5; stems.forEach((st, si) => { if (st.mouth !== 'ocean' || taken.has(si))
+            riverNames.forEach((rn: any) => { let bi = -1, bd = 5; stems.forEach((st: any, si: number) => { if (st.mouth !== 'ocean' || taken.has(si))
                 return; const [x, y] = endOf(st), d = Math.hypot(x - rn.x, y - rn.y); if (d < bd) {
                 bd = d;
                 bi = si;
@@ -116,7 +116,7 @@
                 rn.tier = stems[bi].tier;
                 rn.km = stems[bi].km;
             } });
-            const midOf = st => { let n = 0; for (const r of st.r)
+            const midOf = (st: any) => { let n = 0; for (const r of st.r)
                 n += ro[r + 1] - ro[r]; let h = n / 2; for (let j = st.r.length - 1; j >= 0; j--) {
                 const r = st.r[j], m = ro[r + 1] - ro[r];
                 if (h < m) {
@@ -125,9 +125,9 @@
                 }
                 h -= m;
             } return endOf(st); };
-            const minKm = 2 * Math.PI * R * 0.0005, cand = stems.map((st, si) => [st, si]).filter(([st, si]) => !taken.has(si) && (st.tier <= 2 || st.km >= minKm)).sort((a, b) => a[0].tier - b[0].tier || b[0].km - a[0].km).slice(0, 2200);
+            const minKm = 2 * Math.PI * R * 0.0005, cand = stems.map((st: any, si: number) => [st, si]).filter(([st, si]: any) => !taken.has(si) && (st.tier <= 2 || st.km >= minKm)).sort((a: any, b: any) => a[0].tier - b[0].tier || b[0].km - a[0].km).slice(0, 2200);
             for (const [st, si] of cand) {
-                const [x, y] = midOf(st), ci = Math.min(H - 1, Math.max(0, (y / 2) | 0)) * W + ((((x / 2) | 0) % W) + W) % W;
+                const [x, y] = midOf(st), ci = Math.min(HSoc - 1, Math.max(0, (y / 2) | 0)) * WSoc + ((((x / 2) | 0) % WSoc) + WSoc) % WSoc;
                 let cell = ci;
                 if (!(land[cell] && civ[cell]))
                     for (let d = 0; d < 8; d++) {
@@ -145,10 +145,10 @@
             ...settlementTerrain, speciesLibraries, founders, terrainSites, aridity: dryStress, excessWater: wetStress, straitSites, oasisSites: Array.from(oasisSites.values()),
             W, H, N, FW, R, cellKm, lat, cosL, area, NB, gdist, era: cfg.era | 0, seed: cfg.seed, endYear: cfg.endYear || 0,
             land, ice, domain, oceanCoast, dCoast, e, eN, slopeN, T, Pr, kop, biome, order, grazing, woodland, pot, hab, weight, density, newW, stateFr,
-            histV, basin: histV >= 2 ? riverBasins() : null, civ, civCost: CV.cost, civSeeds: civSeeds.map(s => ({ cell: s.cell, primary: s.primary })), civLib, subsistence,
-            relSeeds: relSeeds.map(s => s.cell), relRaw: religionRaw, relCost: RG.cost, religion, culture,
-            country: state, province, frontier, claimed,
-            settlements: allSettlements.map(s => ({ cell: s.cell, ...(s.ancientPort && {ancientPort:s.ancientPort}), ...(s.creation != null && { creation: s.creation }), ...(s.refuge && {refuge:s.refuge}), ...(s.treeCity && {treeCity:true}), name: s.name, pop: s.pop, score: s.score || 0, tier: s.tier, type: s.type, role: s.role, capital: s.capital, seat: s.seat, newSeat: !!s.newSeat })),
+            histV, basin: histV >= 2 ? riverBasins() : null, civ, civCost: CV.cost, civSeeds: civSeeds.map((s: any) => ({ cell: s.cell, primary: s.primary })), civLib, subsistence,
+            relSeeds: relSeeds.map((s: any) => s.cell), relRaw: religionRaw, relCost: RG.cost, religion, culture,
+            country: stateSoc, province, frontier, claimed,
+            settlements: allSettlements.map((s: any) => ({ cell: s.cell, ...(s.ancientPort && {ancientPort:s.ancientPort}), ...(s.creation != null && { creation: s.creation }), ...(s.refuge && {refuge:s.refuge}), ...(s.treeCity && {treeCity:true}), name: s.name, pop: s.pop, score: s.score || 0, tier: s.tier, type: s.type, role: s.role, capital: s.capital, seat: s.seat, newSeat: !!s.newSeat })),
             LIBS, usedNames, popTotal,
             // 道路：两端的格与聚落（用于推算修建年代），以及最终绘制的全分辨率折线
             ...(G.debugSociety && G.debugSociety.roadConnections ? { roadConnections: weldLinks } : {}),

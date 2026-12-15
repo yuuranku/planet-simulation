@@ -1,16 +1,16 @@
         // ================= 1. 自然承载人口（粮食当量模型） =================
-        progress('人文 · 承载人口', 0.87);
+        progressSoc('人文 · 承载人口', 0.87);
         const yearEarthDays = cfg.yearDays * cfg.day / 24;
         const idealDensity = YIELD[era] * 100 * 1000 * 3340 * 0.25 * 0.5 / (2100 * yearEarthDays); // 人/km²·单位潜力面积
         // 先按生境形成相连的原始聚居区。此时尚未选定任何文明、语言或宗教。
         const founders = new Int16Array(N).fill(-1);
-        const habitats = speciesLibraries.map((_, k) => simplex2((cfg.seed | 0) + 12719 + k * 1879));
+        const habitats = speciesLibraries.map((_: any, k: any) => simplex2((cfg.seed | 0) + 12719 + k * 1879));
         const support = new Float64Array(N);
         let total = 0;
         for (let i = 0; i < N; i++) {
             if (!domain[i] || hab[i] <= 0)
                 continue;
-            const y = (i / W) | 0, a = area[y], res = Math.pow(hab[i], 1.1);
+            const y = (i / WSoc) | 0, a = areaSoc[y], res = Math.pow(hab[i], 1.1);
             let s = Math.pow(pot[i], 1.55) * res * a;
             // 非农生计：采集、游牧、海岸（取最大值，不叠加）
             const b = biome[i];
@@ -22,8 +22,8 @@
                 s = Math.max(s, o * dens / idealDensity * res * a);
             if (worldTree || ringSea && !ringSea.basin) {
                 // 板根林果、潮间带贝场和海峡渔场也是食物来源。与农作竞争劳力，仍只取收益最高的一项。
-                const x=2*(i%W)+.5, yy=y*2+.5;
-                const reach=(cx,cy,radius)=>{
+                const x=2*(i%WSoc)+.5, yy=y*2+.5;
+                const reach=(cx: any,cy: any,radius: any)=>{
                     const dx=Math.abs(x-cx);
                     return 1-smoothstep(.4,1,Math.hypot(Math.min(dx,FW-dx)*cosL[y],yy-cy)/radius);
                 };
@@ -45,7 +45,7 @@
             for (let k = 0; k < speciesLibraries.length; k++) {
                 const fit = G.HumanAnchors.temperatureFit(speciesLibraries[k], T[i]);
                 if (fit <= .02) continue;
-                const score = fit * (speciesLibraries.length === 1 ? 1 : 1 + .74 * habitats[k]((i % W) * 15 / W, y * 15 / W));
+                const score = fit * (speciesLibraries.length === 1 ? 1 : 1 + .74 * habitats[k]((i % WSoc) * 15 / WSoc, y * 15 / WSoc));
                 if (score > bestFit) {
                     bestFit = score;
                     founders[i] = k;
@@ -65,13 +65,14 @@
         }
         if (options.geographyOnly) {
             const weight = Float32Array.from(support, value => total > 0 ? value / total : 0);
+            // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
             return { agri: pot, hab, land, ice, oceanCoast, order, weight, domain, area, eN, slopeN,
                 aridity: dryStress, excessWater: wetStress,
                 supportRange: [Math.floor(total * idealDensity * .75), Math.ceil(total * idealDensity * 1.25)],
                 ...(options.authored && { W, H, N, R, cellKm, NB, cosL, era, admin: AD }) };
         }
         const ERA_RANGE = [[1e8, 1.6e8], [2.5e8, 4e8], [6.5e8, 9.5e8]][cfg.popIdx !== undefined ? cfg.popIdx : cfg.era]; // 人口规模（与文明时代分开）
-        let popMin, popMax;
+        let popMin: any, popMax: any;
         const capMin = Math.floor(total * idealDensity * 0.75), capMax = Math.ceil(total * idealDensity * 1.25);
         if (cfg.popMode === 'range' && cfg.popRange) {
             popMin = cfg.popRange[0];
@@ -93,7 +94,7 @@
         let wmax = 0;
         for (let i = 0; i < N; i++) {
             weight[i] = total > 0 ? support[i] / total : 0;
-            density[i] = weight[i] * popTotal / area[(i / W) | 0];
+            density[i] = weight[i] * popTotal / areaSoc[(i / WSoc) | 0];
             if (weight[i] > wmax)
                 wmax = weight[i];
         }
@@ -103,22 +104,22 @@
         let meanDensity = 0, domArea = 0;
         for (let i = 0; i < N; i++)
             if (domain[i]) {
-                const a = area[(i / W) | 0];
+                const a = areaSoc[(i / WSoc) | 0];
                 meanDensity += density[i] * a;
                 domArea += a;
             }
         meanDensity /= Math.max(1, domArea);
-        const posPop = [];
+        const posPop: number[] = [];
         for (let i = 0; i < N; i++)
             if (popRel[i] > 0)
                 posPop.push(popRel[i]);
-        posPop.sort((a, b) => a - b);
+        posPop.sort((a: any, b: any) => a - b);
         const popFloor = posPop.length ? posPop[Math.floor(posPop.length * 0.22)] : 0;
         // 城镇最低供养（500 人）
-        const supportsTown = (i) => { let s = 0; const y = (i / W) | 0, x = i - y * W; for (let dy = -2; dy <= 2; dy++)
+        const supportsTown = (i: any) => { let s = 0; const y = (i / WSoc) | 0, x = i - y * WSoc; for (let dy = -2; dy <= 2; dy++)
             for (let dx = -2; dx <= 2; dx++) {
                 const yy = y + dy;
-                if (yy < 0 || yy >= H)
+                if (yy < 0 || yy >= HSoc)
                     continue;
-                s += weight[yy * W + ((x + dx + W) % W)];
+                s += weight[yy * WSoc + ((x + dx + WSoc) % WSoc)];
             } return s * popMax * 0.25 >= 500; };

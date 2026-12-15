@@ -7,21 +7,21 @@
                     continue;
                 let o = info.get(k);
                 if (!o) {
-                    o = { n: 0, sx: 0, sy: 0, x0: i % W, best: i };
+                    o = { n: 0, sx: 0, sy: 0, x0: i % WSoc, best: i };
                     info.set(k, o);
                 }
                 o.n++;
-                let x = i % W;
-                if (x - o.x0 > W / 2)
-                    x -= W;
-                if (o.x0 - x > W / 2)
-                    x += W;
+                let x = i % WSoc;
+                if (x - o.x0 > WSoc / 2)
+                    x -= WSoc;
+                if (o.x0 - x > WSoc / 2)
+                    x += WSoc;
                 o.sx += x;
-                o.sy += (i / W) | 0;
+                o.sy += (i / WSoc) | 0;
                 if (dCoast[i] > dCoast[o.best])
                     o.best = i;
             }
-            const isl = [...info.values()].filter(o => o.n >= 1 && o.n < 1500).map(o => ({ ...o, cx: o.sx / o.n, cy: o.sy / o.n, g: -1 }));
+            const isl = [...info.values()].filter((o: any) => o.n >= 1 && o.n < 1500).map((o: any) => ({ ...o, cx: o.sx / o.n, cy: o.sy / o.n, g: -1 }));
             let ng = 0;
             for (const a of isl) {
                 if (a.g >= 0)
@@ -34,7 +34,7 @@
                         if (b.g >= 0)
                             continue;
                         let dx = Math.abs(b.cx - u.cx);
-                        dx = Math.min(dx, W - dx);
+                        dx = Math.min(dx, WSoc - dx);
                         if (Math.hypot(dx, b.cy - u.cy) <= 6 + Math.sqrt(u.n + b.n) * 0.5) {
                             b.g = ng;
                             st.push(b);
@@ -49,35 +49,35 @@
                     groups.set(a.g, []);
                 groups.get(a.g).push(a);
             }
-            const out = [];
+            const out: any[] = [];
             for (const [, m] of groups) {
-                const n = m.reduce((s, o) => s + o.n, 0), cx = m.reduce((s, o) => s + o.cx * o.n, 0) / n, cy = m.reduce((s, o) => s + o.cy * o.n, 0) / n;
+                const n = m.reduce((s: any, o: any) => s + o.n, 0), cx = m.reduce((s: any, o: any) => s + o.cx * o.n, 0) / n, cy = m.reduce((s: any, o: any) => s + o.cy * o.n, 0) / n;
                 out.push({ m, n, cx, cy });
             }
-            out.sort((a, b) => b.n - a.n);
+            out.sort((a: any, b: any) => b.n - a.n);
             for (const gp of out.slice(0, 90)) {
-                const big = gp.m.slice().sort((a, b) => b.n - a.n)[0], arch = gp.m.length >= 3;
+                const big = gp.m.slice().sort((a: any, b: any) => b.n - a.n)[0], arch = gp.m.length >= 3;
                 if (!arch && gp.n < 2)
                     continue;
                 const lib = libAt(big.best);
-                let nm = draw(lib, 'regions').replace(/(群岛|列岛|半岛|地区|平原|高原|盆地|草原|山地|低地|河谷|岛|州|郡)$/, '') + (arch ? (gp.m.length >= 6 ? '群岛' : '列岛') : '岛');
-                const x = ((((arch ? gp.cx : big.cx) % W) + W) % W + 0.5) * 2, y = ((arch ? gp.cy : big.cy) + 0.5) * 2;
-                if (labels.some(l => (l.type === 'island' || l.type === 'continent') && Math.hypot(l.x - x, l.y - y) < 4 + Math.sqrt(gp.n) * 2)) {
+                let nm = drawSoc(lib, 'regions').replace(/(群岛|列岛|半岛|地区|平原|高原|盆地|草原|山地|低地|河谷|岛|州|郡)$/, '') + (arch ? (gp.m.length >= 6 ? '群岛' : '列岛') : '岛');
+                const x = ((((arch ? gp.cx : big.cx) % WSoc) + WSoc) % WSoc + 0.5) * 2, y = ((arch ? gp.cy : big.cy) + 0.5) * 2;
+                if (labelsSoc.some((l: any) => (l.type === 'island' || l.type === 'continent') && Math.hypot(l.x - x, l.y - y) < 4 + Math.sqrt(gp.n) * 2)) {
                     usedNames.delete(nm);
                     continue;
                 } // 已有岛名 / 大陆名的不重复命名
-                labels.push({ type: 'island', name: nm, x, y, size: gp.n, arch });
+                labelsSoc.push({ type: 'island', name: nm, x, y, size: gp.n, arch });
             }
         }
         // 主要河流与湖泊名称
-        const riverNames = [];
+        const riverNames: any[] = [];
         {
-            const mouths = [];
+            const mouths: any[] = [];
             for (let k = 0; k < Hy.mouths.length; k += 3)
                 mouths.push([Hy.mouths[k], Hy.mouths[k + 1], Hy.mouths[k + 2]]);
             mouths.sort((a, b) => b[2] - a[2]);
             for (const [x, y, qq] of mouths.slice(0, 40)) {
-                const ci = Math.min(H - 1, (y / 2) | 0) * W + Math.min(W - 1, (x / 2) | 0);
+                const ci = Math.min(HSoc - 1, (y / 2) | 0) * WSoc + Math.min(WSoc - 1, (x / 2) | 0);
                 let cell = ci;
                 for (let r = 1; r < 6 && !(land[cell] && civ[cell]); r++)
                     for (let d = 0; d < 8; d++) {
@@ -99,8 +99,8 @@
                         info.set(comp[i], o);
                     }
                     o.n++;
-                    o.sx += i % W;
-                    o.sy += (i / W) | 0;
+                    o.sx += i % WSoc;
+                    o.sy += (i / WSoc) | 0;
                 }
             for (const [, o] of info)
                 if (o.n >= 12) {
@@ -112,7 +112,7 @@
                             break;
                         }
                     }
-                    labels.push({ type: 'lake', name: lakeName(lib), x: (o.sx / o.n + 0.5) * 2, y: (o.sy / o.n + 0.5) * 2, size: o.n });
+                    labelsSoc.push({ type: 'lake', name: lakeName(lib), x: (o.sx / o.n + 0.5) * 2, y: (o.sy / o.n + 0.5) * 2, size: o.n });
                 }
         }
         // 国家注记锚点：域内离边界最远处
@@ -120,11 +120,11 @@
             const dd = new Float32Array(N).fill(1e9), qq = new Int32Array(N);
             let h = 0, t = 0;
             for (let i = 0; i < N; i++) {
-                if (state[i] < 0)
+                if (stateSoc[i] < 0)
                     continue;
                 for (const d of [1, 3, 4, 6]) {
                     const j = NB[i * 8 + d];
-                    if (j < 0 || state[j] !== state[i]) {
+                    if (j < 0 || stateSoc[j] !== stateSoc[i]) {
                         dd[i] = 0;
                         qq[t++] = i;
                         break;
@@ -135,7 +135,7 @@
                 const i = qq[h++];
                 for (const d of [1, 3, 4, 6]) {
                     const j = NB[i * 8 + d];
-                    if (j >= 0 && state[j] === state[i] && dd[j] > dd[i] + 1) {
+                    if (j >= 0 && stateSoc[j] === stateSoc[i] && dd[j] > dd[i] + 1) {
                         dd[j] = dd[i] + 1;
                         qq[t++] = j;
                     }
@@ -143,11 +143,11 @@
             }
             const best = new Int32Array(nK).fill(-1);
             for (let i = 0; i < N; i++) {
-                const k = state[i];
+                const k = stateSoc[i];
                 if (k >= 0 && (best[k] < 0 || dd[i] > dd[best[k]]))
                     best[k] = i;
             }
-            countries.forEach((c, k) => { if (best[k] >= 0) {
+            countries.forEach((c: any, k: number) => { if (best[k] >= 0) {
                 const [x, y] = toFull(best[k]);
                 c.lx = x;
                 c.ly = y;
@@ -158,7 +158,7 @@
         const religion = new Int16Array(N).fill(-1);
         for (let i = 0; i < N; i++)
             if (domain[i])
-                religion[i] = state[i] >= 0 ? countries[state[i]].religion : religionRaw[i] - 1;
+                religion[i] = stateSoc[i] >= 0 ? countries[stateSoc[i]].religion : religionRaw[i] - 1;
         const culture = new Int16Array(N).fill(-1), langOut = new Int16Array(N).fill(-1);
         for (let i = 0; i < N; i++)
             if (domain[i]) {
@@ -167,4 +167,4 @@
             }
         // ================= 14. 城市人口与输出 =================
         populateSettlements(allSettlements);
-        const cityOut = allSettlements.map((s, k) => { const [x, y] = s.fx !== undefined ? [s.fx, s.fy] : toFull(s.cell); return { x, y, ...(s.creation != null && { creation: s.creation }), ...(s.ancientPort && {ancientPort:s.ancientPort}), ...(s.refuge && {refuge:s.refuge}), ...(s.treeCity && {treeCity:true}), name: s.name, pop: s.pop, tier: s.tier, type: s.type, role: s.role, country: state[s.cell], capital: s.capital, seat: s.seat, prov: state[s.cell] >= 0 ? province[s.cell] : -1, gate: s.gate, coastal: !!(s.coastalTrue || oceanCoast[s.cell]), lib: libAt(s.cell).id, civ: civ[s.cell] - 1, lang: language[s.cell] - 1, rel: religion[s.cell] }; });
+        const cityOut = allSettlements.map((s: any, k: number) => { const [x, y] = s.fx !== undefined ? [s.fx, s.fy] : toFull(s.cell); return { x, y, ...(s.creation != null && { creation: s.creation }), ...(s.ancientPort && {ancientPort:s.ancientPort}), ...(s.refuge && {refuge:s.refuge}), ...(s.treeCity && {treeCity:true}), name: s.name, pop: s.pop, tier: s.tier, type: s.type, role: s.role, country: stateSoc[s.cell], capital: s.capital, seat: s.seat, prov: stateSoc[s.cell] >= 0 ? province[s.cell] : -1, gate: s.gate, coastal: !!(s.coastalTrue || oceanCoast[s.cell]), lib: libAt(s.cell).id, civ: civ[s.cell] - 1, lang: language[s.cell] - 1, rel: religion[s.cell] }; });

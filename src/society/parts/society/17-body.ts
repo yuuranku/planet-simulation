@@ -1,10 +1,10 @@
         // ================= 12. 边塞、关隘与商镇 =================
-        progress('人文 · 边塞与商镇', 0.945);
+        progressSoc('人文 · 边塞与商镇', 0.945);
         const late = islandCamps;
         if (!options.transportCities) {
-            const near = (c, r) => settlements.some(s => gdist(s.cell, c) <= r) || late.some(s => gdist(s.cell, c) <= r);
+            const near = (c: any, r: any) => settlements.some((s: any) => gdist(s.cell, c) <= r) || late.some((s: any) => gdist(s.cell, c) <= r);
             // 边界防御设施由历史阶段结合实际疆界、道路绕行与供养条件建立。
-            const jn = [];
+            const jn: any = [];
             {
                 const cnt = new Uint8Array(N);
                 for (const r of roads)
@@ -12,10 +12,10 @@
                         if (cnt[c] < 255)
                             cnt[c]++;
                 for (let i = 0; i < N; i++)
-                    if (cnt[i] >= 3 && state[i] >= 0 && domain[i])
+                    if (cnt[i] >= 3 && stateSoc[i] >= 0 && domain[i])
                         jn.push(i);
             }
-            jn.sort((a, b) => accessFinal[b] - accessFinal[a]);
+            jn.sort((a: any, b: any) => accessFinal[b] - accessFinal[a]);
             let trade = 0;
             for (const c of jn) {
                 if (trade >= Math.round(lateReserve * 0.5))

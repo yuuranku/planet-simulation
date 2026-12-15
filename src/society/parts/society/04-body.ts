@@ -1,14 +1,14 @@
         // ================= 0. 自然场 =================
-        progress('人文 · 自然地理', 0.865);
+        progressSoc('人文 · 自然地理', 0.865);
         const land = new Uint8Array(N), sea = new Uint8Array(N), lake = new Uint8Array(N), ice = new Uint8Array(N);
-        const e = new Float32Array(N), eN = new Float32Array(N), T = new Float32Array(N), Pr = new Float32Array(N), q = new Float32Array(N);
+        const e = new Float32Array(N), eN = new Float32Array(N), T = new Float32Array(N), Pr = new Float32Array(N), qSoc = new Float32Array(N);
         const kop = new Uint8Array(N), biome = new Uint8Array(N), seaIce = new Uint8Array(N);
         const dryStress = new Uint8Array(N), wetStress = new Uint8Array(N), thermalStress = new Uint8Array(N), irrigationReliability = new Uint8Array(N), riverCell = new Int32Array(N).fill(-1);
-        const PE = P.elev, HQ = Hy.q, HL = Hy.lake, CTa = Cl.Tann, CP = Cl.Pann, CS = Cl.snow;
-        const settlementTerrain = { FW, H, fineSnow: CS, fineElevation: PE, snowLine: Cl.snowLine };
-        for (let y = 0; y < H; y++)
-            for (let x = 0; x < W; x++) {
-                const i = y * W + x, f = (2 * y) * FW + 2 * x;
+        const PE = PSoc.elev, HQ = Hy.q, HL = Hy.lake, CTa = Cl.Tann, CP = Cl.Pann, CS = Cl.snow;
+        const settlementTerrain: any = { FW, H, fineSnow: CS, fineElevation: PE, snowLine: Cl.snowLine };
+        for (let y = 0; y < HSoc; y++)
+            for (let x = 0; x < WSoc; x++) {
+                const i = y * WSoc + x, f = (2 * y) * FW + 2 * x;
                 let lc = 0, es = 0, ts = 0, ps = 0, qm = 0, lk = 0, ic = 0;
                 let dryLand = 0, landTemp = 0, landRain = 0, deficit = 0, excess = 0, thermal = 0, landSample = -1;
                 for (let k = 0; k < 4; k++) {
@@ -47,7 +47,7 @@
                 sea[i] = !land[i] && !lake[i] ? 1 : 0;
                 ice[i] = land[i] && ic >= 2 ? 1 : 0;
                 e[i] = lc ? es / lc : 0;
-                eN[i] = land[i] ? clamp(e[i] / 6500, 0, 1) : 0;
+                eN[i] = land[i] ? clampSoc(e[i] / 6500, 0, 1) : 0;
                 T[i] = dryLand && land[i] ? landTemp / dryLand : ts / 4;
                 Pr[i] = dryLand && land[i] ? landRain / dryLand : ps / 4;
                 if (dryLand) {
@@ -55,15 +55,15 @@
                   wetStress[i] = Math.round(excess / dryLand);
                   thermalStress[i] = Math.round(thermal / dryLand);
                 }
-                q[i] = qm;
+                qSoc[i] = qm;
                 kop[i] = land[i] && landSample >= 0 ? Cl.koppen[landSample] : 255;
                 biome[i] = land[i] && landSample >= 0 ? Cl.biome[landSample] : 255;
             }
         // A narrow island or an ice-free valley can be smaller than the coarse
         // water/ice majority. Represent each disconnected area at its land anchor.
-        const unresolved = new Uint8Array(FW * P.H);
-        const coarse = f => (Math.floor(f / FW) >> 1) * W + ((f % FW) >> 1);
-        const worldTree = P.ancient?.tree, ringSea = P.ancient?.ring;
+        const unresolved = new Uint8Array(FW * PSoc.H);
+        const coarse = (f: any) => (Math.floor(f / FW) >> 1) * WSoc + ((f % FW) >> 1);
+        const worldTree = PSoc.ancient?.tree, ringSea = PSoc.ancient?.ring;
         const treePixel = worldTree ? worldTree.y * FW + worldTree.x : -1;
         const treeCell = worldTree ? coarse(treePixel) : -1;
         // 巨树干心是隆起的陆地。海岸或积雪占粗格多数时，保留板根遮护的这一个细格。
@@ -78,12 +78,12 @@
         }
         for (let f=0; f<unresolved.length; f++) {
             if (!unresolved[f]) continue;
-            const group=[f]; unresolved[f]=0;
+            const group: number[]=[f]; unresolved[f]=0;
             let linked=false, best=f;
             for(let k=0;k<group.length;k++) {
                 const a=group[k], x=a%FW, y=Math.floor(a/FW);
                 if (PE[a]>PE[best]) best=a;
-                for(const b of [y? a-FW:-1, y+1<P.H?a+FW:-1, y*FW+(x+FW-1)%FW,y*FW+(x+1)%FW]) {
+                for(const b of [y? a-FW:-1, y+1<PSoc.H?a+FW:-1, y*FW+(x+FW-1)%FW,y*FW+(x+1)%FW]) {
                     if(b<0 || PE[b]<=0 || HL[b] || CS[b]===2) continue;
                     const cell = coarse(b);
                     if(land[cell] && !ice[cell]) linked=true;
@@ -93,12 +93,12 @@
             if(linked) continue;
             const i=coarse(best);
             land[i]=1; lake[i]=0; sea[i]=0; ice[i]=0;
-            T[i]=CTa[best]; Pr[i]=CP[best]; eN[i]=clamp(e[i]/6500,0,1);
+            T[i]=CTa[best]; Pr[i]=CP[best]; eN[i]=clampSoc(e[i]/6500,0,1);
             kop[i]=Cl.koppen[best]; biome[i]=Cl.biome[best];
         }
         // 1.6.5 流域：每个河流格顺流而下到入海口（或内流湖），以出口格编号作流域号；同一条大河的上下游同属一个流域
         function riverBasins() {
-            const out = new Int32Array(N).fill(-1), memo = new Int32Array(P.W * P.H).fill(-2), path = [];
+            const out = new Int32Array(N).fill(-1), memo = new Int32Array(PSoc.W * PSoc.H).fill(-2), path: number[] = [];
             for (let i = 0; i < N; i++) {
                 if (!order[i] || riverCell[i] < 0)
                     continue;
@@ -107,7 +107,7 @@
                 while (memo[j] === -2 && steps++ < 20000) {
                     path.push(j);
                     const d = Hy.down[j];
-                    if (d < 0 || (P.elev[d] <= 0 && !HL[d])) { // 外流湖照常穿过，流到海或内流终点为止
+                    if (d < 0 || (PSoc.elev[d] <= 0 && !HL[d])) { // 外流湖照常穿过，流到海或内流终点为止
                         memo[j] = d >= 0 ? d : j;
                         break;
                     }
@@ -123,19 +123,19 @@
         const qth = Hy.qth;
         const order = new Uint8Array(N); // 河流等级（地图尺度）
         for (let i = 0; i < N; i++)
-            if (land[i] && q[i] >= qth)
-                order[i] = q[i] >= qth * 120 ? 4 : q[i] >= qth * 25 ? 3 : q[i] >= qth * 5 ? 2 : 1;
+            if (land[i] && qSoc[i] >= qth)
+                order[i] = qSoc[i] >= qth * 120 ? 4 : qSoc[i] >= qth * 25 ? 3 : qSoc[i] >= qth * 5 ? 2 : 1;
         // 汇流口：上游有两个以上不同河流格汇入
         const incoming = new Uint8Array(N);
         {
-            const fw = FW, seen = new Map();
-            for (let j = 0; j < P.W * P.H; j++) {
-                if (Hy.q[j] < qth || P.elev[j] <= 0)
+            const fw = FW, seen = new Map<any, any>();
+            for (let j = 0; j < PSoc.W * PSoc.H; j++) {
+                if (Hy.q[j] < qth || PSoc.elev[j] <= 0)
                     continue;
                 const d = Hy.down[j];
                 if (d < 0)
                     continue;
-                const a = ((((j / fw) | 0) >> 1) * W) + ((j % fw) >> 1), b = ((((d / fw) | 0) >> 1) * W) + ((d % fw) >> 1);
+                const a = ((((j / fw) | 0) >> 1) * WSoc) + ((j % fw) >> 1), b = ((((d / fw) | 0) >> 1) * WSoc) + ((d % fw) >> 1);
                 if (a === b)
                     continue;
                 const key = b * 8 + (a % 8);
@@ -151,9 +151,9 @@
             annualN[i] = Pr[i] / 2500;
         // 坡度（相对，原版量纲：归一化高程/格）
         const slopeN = new Float32Array(N);
-        for (let y = 1; y < H - 1; y++)
-            for (let x = 0; x < W; x++) {
-                const i = y * W + x;
+        for (let y = 1; y < HSoc - 1; y++)
+            for (let x = 0; x < WSoc; x++) {
+                const i = y * WSoc + x;
                 if (!land[i])
                     continue;
                 const gx = (eN[NB[i * 8 + 4]] - eN[NB[i * 8 + 3]]) / 2, gy = (eN[NB[i * 8 + 6]] - eN[NB[i * 8 + 1]]) / 2;
@@ -183,8 +183,8 @@
                         break;
                     }
                 }
-        const dCoast = bfsDist(i => coastSea[i], () => true);
-        function bfsDist(isSrc, pass, limit = 1e9) {
+        const dCoast = bfsDist((i: any) => coastSea[i], () => true);
+        function bfsDist(isSrc: any, pass: any, limit: any = 1e9) {
             const dist = new Float32Array(N).fill(1e9), qq = new Int32Array(N);
             let h = 0, t = 0;
             for (let i = 0; i < N; i++)
@@ -206,8 +206,8 @@
             }
             return dist;
         }
-        function proximity(mask, r) {
-            const d = bfsDist(i => mask[i], () => true, r + 1), out = new Float32Array(N);
+        function proximity(mask: any, r: any) {
+            const d = bfsDist((i: any) => mask[i], () => true, r + 1), out = new Float32Array(N);
             for (let i = 0; i < N; i++)
                 out[i] = d[i] <= r ? 1 - d[i] / (r + 1) : 0;
             return out;
@@ -215,16 +215,16 @@
         // 宜居度 / 土地潜力
         // 1.6.3 土壤：新世界（sv ≥ 1）按土类肥力计入农业潜力——冲积土、黑土、火山灰土最肥，盐碱、冻土、泥炭与石质薄土最瘦；
         // 旧世界仍按柯本带粗估，原样重放
-        const soilF = cfg.soilV >= 1 && G.Soil ? G.Soil.coarseFertility({ P, Cl, Hy, cfg }, W, H) : null;
+        const soilF = cfg.soilV >= 1 && G.Soil ? G.Soil.coarseFertility({ P, Cl, Hy, cfg }, WSoc, HSoc) : null;
         const pot = new Float32Array(N), hab = new Float32Array(N);
         const magicLand = magicLandUse(options.M, { W, H, cellKm, cosL });
-        const canopyCover = worldTree ? new Uint8Array(N) : null;
+        const canopyCover: any = worldTree ? new Uint8Array(N) : null;
         for (let i = 0; i < N; i++) {
             if (!land[i] || ice[i])
                 continue;
             const riv = order[i] ? Math.min(1, 0.45 + 0.15 * order[i]) : 0;
             const waterSupply = riv * irrigationReliability[i] / 255;
-            const fy = (i / W) | 0, fi = 2 * fy * FW + 2 * (i % W);
+            const fy = (i / WSoc) | 0, fi = 2 * fy * FW + 2 * (i % WSoc);
             let fitRain = 0, fitHeat = 0, dryCells = 0;
             for (let k = 0; k < 4; k++) {
                 const j = fi + (k & 1) + (k >> 1) * FW;
@@ -264,18 +264,18 @@
                 // 蓄水能改善旱地，仍受热量、坡度和土壤限制。宜居度只经下方食物供给项计入一次。
                 const gain = magicLand(i, fy);
                 const base = gain > 0 ? Math.max(pot[i], .28 * fs * fe * soilResponse * fitHeat/cells) : pot[i];
-                pot[i] = clamp(pot[i] + gain * base, 0, 1);
+                pot[i] = clampSoc(pot[i] + gain * base, 0, 1);
             }
             if (worldTree) {
-                const forest = G.WorldTree.sample(worldTree, 2*(i%W)+.5,2*fy+.5);
+                const forest = G.WorldTree.sample(worldTree, 2*(i%WSoc)+.5,2*fy+.5);
                 if (forest) {
                     // 林缘保水，浓荫与木质板根挤占耕地。可采食的林下物产仍受气候限制。
                     const {root,crown,shade}=forest;
                     canopyCover[i]=Math.round(255*crown);
-                    const shelter=clamp(.18*crown+.12*shade,0,.28)*drought;
+                    const shelter=clampSoc(.18*crown+.12*shade,0,.28)*drought;
                     const crops=pot[i]*(1+shelter)*(1-.42*root)*(1-.29*shade);
                     const understory=crown*(1-.52*root)*fs*fe*soilResponse*(fitHeat/cells)*.34;
-                    pot[i]=clamp(Math.max(crops,understory),0,1);
+                    pot[i]=clampSoc(Math.max(crops,understory),0,1);
                 }
             }
             const comfort = smoothstep(-6, 8, T[i]) * (1 - smoothstep(27, 33, T[i])) * (1 - 0.65 * thermal) * (histV >= 2 && k <= 1 ? 0.7 : 1);
@@ -285,17 +285,17 @@
             const safeWater = Math.max(freshwater, waterSupply, lakeCoast[i] ? 0.72 : 0);
             const settlement = 0.58 * pot[i] + 0.27 * comfort * (0.4 + 0.6 * fs) * safeWater +
                 0.15 * access * safeWater * (0.30 + 0.70 * fitHeat / cells);
-            hab[i] = clamp(settlement * (1 - 0.12 * flooding), 0, 1);
+            hab[i] = clampSoc(settlement * (1 - 0.12 * flooding), 0, 1);
         }
         // 新大陆
         const newW = new Uint8Array(N);
-        if (P.newWorld) {
-            const cf = P.cW / W;
-            for (let y = 0; y < H; y++)
-                for (let x = 0; x < W; x++) {
-                    const c = P.cores[P.coreOf[Math.min(P.cH - 1, (y * cf) | 0) * P.cW + Math.min(P.cW - 1, (x * cf) | 0)]];
+        if (PSoc.newWorld) {
+            const cf = PSoc.cW / WSoc;
+            for (let y = 0; y < HSoc; y++)
+                for (let x = 0; x < WSoc; x++) {
+                    const c = PSoc.cores[PSoc.coreOf[Math.min(PSoc.cH - 1, (y * cf) | 0) * PSoc.cW + Math.min(PSoc.cW - 1, (x * cf) | 0)]];
                     if (c && c.isNew)
-                        newW[y * W + x] = 1;
+                        newW[y * WSoc + x] = 1;
                 }
         }
         // 国家可建立的陆地（无冰盖）
@@ -304,8 +304,8 @@
             domain[i] = land[i] && !ice[i] ? 1 : 0;
         // 陆块
         const landComp = components(domain);
-        function components(mask, four) {
-            const lab = new Int32Array(N).fill(0);
+        function components(mask: any, four?: any) {
+            const lab: any = new Int32Array(N).fill(0);
             let id = 0;
             const st = new Int32Array(N);
             for (let s = 0; s < N; s++) {
@@ -331,8 +331,8 @@
             lab.count = id;
             return lab;
         }
-        const terrainPeaks = representativePeaks(P, Hy, R);
-        const terrainSites = G.NaturalWonders.survey(P, Cl, Hy, cfg,
-            terrainPeaks.map(([h, x, y]) => ({ type: 'peak', x: x + .5, y: y + .5, h: Math.round(h) })));
+        const terrainPeaks = representativePeaks(PSoc, Hy, R);
+        const terrainSites = G.NaturalWonders.survey(PSoc, Cl, Hy, cfg,
+            terrainPeaks.map(([h, x, y]: any) => ({ type: 'peak', x: x + .5, y: y + .5, h: Math.round(h) })));
         const siting = G.NaturalWonders.siting(terrainSites,
             { W, H, cellKm, cosL, land, oceanCoast, lakeCoast, slopeN, e, order, wetStress, pot });

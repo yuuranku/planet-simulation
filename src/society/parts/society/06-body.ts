@@ -1,5 +1,5 @@
         // ================= 2. 物理过渡代价（山脊 / 陡坎 / 大河两岸） =================
-        progress('人文 · 自然分隔', 0.875);
+        progressSoc('人文 · 自然分隔', 0.875);
         const phys = new Float32Array(8 * N);
         for (let i = 0; i < N; i++) {
             if (!land[i])
@@ -31,7 +31,7 @@
                         crest = Math.max(crest, sup / s);
                 }
                 const oj = order[j], bank = (oi >= 3) !== (oj >= 3), sec = (oi >= 2) !== (oj >= 2), rs = Math.max(oi, oj);
-                phys[d * N + i] = 34 * Math.pow(relief * 3, 1.2) + 52 * crest * 3 * (1 + 2 * clamp(ridge - 0.4, 0, 0.6)) + (bank ? 5 + 2.8 * clamp(rs - 2, 0, 3) : 0) + (sec ? 1.8 : 0);
+                phys[d * N + i] = 34 * Math.pow(relief * 3, 1.2) + 52 * crest * 3 * (1 + 2 * clampSoc(ridge - 0.4, 0, 0.6)) + (bank ? 5 + 2.8 * clampSoc(rs - 2, 0, 3) : 0) + (sec ? 1.8 : 0);
             }
         }
         const civFriction = new Float32Array(N);

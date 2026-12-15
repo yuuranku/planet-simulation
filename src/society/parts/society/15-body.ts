@@ -1,29 +1,29 @@
         // ================= 10. 省份 =================
-        progress('人文 · 省份', 0.93);
-        function partitionProvinces(state, nK, urban, { stateFr, stateTrans }, accessFinal, targetCount, allowSeedTowns = !options.transportCities) {
+        progressSoc('人文 · 省份', 0.93);
+        function partitionProvinces(state: any, nK: any, urban: any, { stateFr, stateTrans }: any, accessFinal: any, targetCount?: any, allowSeedTowns: any = !options.transportCities) {
             const factor = [0.65, 1, 1.4][cfg.admin] || 1;
-            const sCities = Array.from({ length: nK }, () => []), sArea = new Float64Array(nK), sPop2 = new Float64Array(nK);
-            urban.forEach(s => { const st = state[s.cell]; if (st >= 0)
+            const sCities: any = Array.from({ length: nK }, () => []), sArea = new Float64Array(nK), sPop2 = new Float64Array(nK);
+            urban.forEach((s: any) => { const st = state[s.cell]; if (st >= 0)
                 sCities[st].push(s); });
             for (let i = 0; i < N; i++)
                 if (state[i] >= 0) {
-                    sArea[state[i]] += area[(i / W) | 0];
+                    sArea[state[i]] += areaSoc[(i / WSoc) | 0];
                     sPop2[state[i]] += weight[i];
                 }
-            const totPop2 = sPop2.reduce((a, b) => a + b, 0);
+            const totPop2 = sPop2.reduce((a: any, b: any) => a + b, 0);
             const provTarget = Math.max(nK, targetCount || Math.round(urban.length * 0.32 * factor));
             // 先有国家、再分省：每个国家按“人口为主、面积兜底”定省数；城市不够时在人口相对集中处新设县城为省会
-            const provSeeds = [], provState = [], provSeat = [], newSeats = [];
-            const sCells = Array.from({ length: nK }, () => []);
+            const provSeeds: any = [], provState: any = [], provSeat: any = [], newSeats: any = [];
+            const sCells: any = Array.from({ length: nK }, () => []);
             for (let i = 0; i < N; i++)
                 if (state[i] >= 0 && !ice[i])
                     sCells[state[i]].push(i);
-            const cellsPerProv = sCells.reduce((a, b) => a + b.length, 0) / Math.max(1, provTarget);
+            const cellsPerProv = sCells.reduce((a: any, b: any) => a + b.length, 0) / Math.max(1, provTarget);
             for (let st = 0; st < nK; st++) {
                 const cells = sCells[st];
                 if (!cells.length)
                     continue;
-                const list = sCities[st].slice().sort((a, b) => Number(b.capital === st) - Number(a.capital === st) || b.score - a.score);
+                const list = sCities[st].slice().sort((a: any, b: any) => Number(b.capital === st) - Number(a.capital === st) || b.score - a.score);
                 const popShare = sPop2[st] / Math.max(1e-9, totPop2);
                 const nPop = provTarget * popShare, nArea = cells.length / (cellsPerProv * 2.6); // 稀疏地区的省最多约为平均面积的 2.6 倍
                 let n = Math.round(Math.max(nPop * 0.85 + nArea * 0.15, nArea));
@@ -34,8 +34,8 @@
                     n = targetCount;
                 n = Math.max(1, Math.min(n, Math.floor(cells.length / 9) || 1));
                 const meanDen = sPop2[st] / Math.max(1e-9, sArea[st]);
-                const relDen = c => Math.min(3, (weight[c] / area[(c / W) | 0]) / Math.max(1e-12, meanDen));
-                const sepAt = (c, base) => base * Math.max(0.35, Math.min(2.2, Math.pow(1 / Math.max(0.05, relDen(c)), 0.5)));
+                const relDen = (c: any) => Math.min(3, (weight[c] / areaSoc[(c / WSoc) | 0]) / Math.max(1e-12, meanDen));
+                const sepAt = (c: any, base: any) => base * Math.max(0.35, Math.min(2.2, Math.pow(1 / Math.max(0.05, relDen(c)), 0.5)));
                 const chosen = list.length ? [list[0]] : [];
                 let sep = Math.sqrt(sArea[st] / n) / cellKm * 0.62;
                 for (let pass = 0; pass < 5 && chosen.length < n; pass++) {
@@ -44,13 +44,13 @@
                             break;
                         if (chosen.includes(c0))
                             continue;
-                        if (chosen.every(o => gdist(o.cell, c0.cell) >= Math.min(sepAt(o.cell, sep), sepAt(c0.cell, sep))))
+                        if (chosen.every((o: any) => gdist(o.cell, c0.cell) >= Math.min(sepAt(o.cell, sep), sepAt(c0.cell, sep))))
                             chosen.push(c0);
                     }
                     sep *= 0.72;
                 }
                 // 补足：在离现有省会最远、且人口相对集中的地方新设县城
-                const seedCells = chosen.map(c0 => c0.cell);
+                const seedCells = chosen.map((c0: any) => c0.cell);
                 while (allowSeedTowns && chosen.length < n) {
                     let best = -1, bv = -1, bd = 0;
                     for (let k = 0; k < cells.length; k += cells.length > 3000 ? 2 : 1) {
@@ -72,13 +72,13 @@
                         break;
                     let c = best, cv = -1;
                     {
-                        const y0 = (best / W) | 0, x0 = best - y0 * W;
+                        const y0 = (best / WSoc) | 0, x0 = best - y0 * WSoc;
                         for (let dy = -2; dy <= 2; dy++)
                             for (let dx = -2; dx <= 2; dx++) {
                                 const yy = y0 + dy;
-                                if (yy < 0 || yy >= H)
+                                if (yy < 0 || yy >= HSoc)
                                     continue;
-                                const j = yy * W + ((x0 + dx) % W + W) % W;
+                                const j = yy * WSoc + ((x0 + dx) % WSoc + WSoc) % WSoc;
                                 if (state[j] !== st || ice[j])
                                     continue;
                                 const v = seatScore(hab[j], pot[j], oceanCoast[j], order[j]);
@@ -95,12 +95,12 @@
                     chosen.push(seat);
                     seedCells.push(c);
                 }
-                chosen.forEach((c0, k) => { provSeeds.push({ cell: c0.cell, strength: k === 0 ? 1.15 : 1, domain: st + 1 }); provState.push(st); provSeat.push(c0); c0.seat = provSeeds.length - 1; });
+                chosen.forEach((c0: any, k: any) => { provSeeds.push({ cell: c0.cell, strength: k === 0 ? 1.15 : 1, domain: st + 1 }); provState.push(st); provSeat.push(c0); c0.seat = provSeeds.length - 1; });
             }
             const stOwner = new Int32Array(N);
             for (let i = 0; i < N; i++)
                 stOwner[i] = state[i] + 1;
-            const stateValid = Uint8Array.from(state, v => v >= 0 ? 1 : 0);
+            const stateValid = Uint8Array.from(state, (v: any) => v >= 0 ? 1 : 0);
             // 省域扩张：人口越稠密代价越高 → 稠密区的省小而紧凑，稀疏区的省辽阔
             const provFr = new Float32Array(N);
             {
@@ -121,7 +121,7 @@
                 if (state[i] >= 0 && province[i] < 0) {
                     const st = state[i];
                     let b = -1, bd = 1e9;
-                    provSeeds.forEach((p, k) => { if (provState[k] !== st)
+                    provSeeds.forEach((p: any, k: any) => { if (provState[k] !== st)
                         return; const dd = gdist(p.cell, i); if (dd < bd) {
                         bd = dd;
                         b = k;
@@ -130,13 +130,13 @@
                 }
             return { province, provSeeds, provState, provSeat, newSeats, sCities };
         }
-        function provincesWithin(draft, movement, access, urban, siteScore, nameAt, seatScores) {
+        function provincesWithin(draft: any, movement: any, access: any, urban: any, siteScore: any, nameAt: any, seatScores: any) {
             const countries = draft.countries;
-            const index = new Map(countries.map((c, i) => [c.creation, i]));
-            const coarse = new Int32Array(N).fill(-1), fine = new Int32Array(FW * P.H).fill(-1);
+            const index: any = new Map(countries.map((c: any, i: any) => [c.creation, i]));
+            const coarse = new Int32Array(N).fill(-1), fine = new Int32Array(FW * PSoc.H).fill(-1);
             const first = new Int32Array(countries.length).fill(-1);
             for (let i = 0; i < N; i++) {
-                const f = Math.floor(i / W) * 2 * FW + (i % W) * 2;
+                const f = Math.floor(i / WSoc) * 2 * FW + (i % WSoc) * 2;
                 let best = -1, votes = 0;
                 for (const j of [f, f + 1, f + FW, f + FW + 1]) {
                     const id = draft.country[j], owner = index.get(id);
@@ -154,36 +154,36 @@
                 }
                 coarse[i] = best;
             }
-            const sites = draft.cities.length ? draft.cities.map(c => {
-                const cell = Math.floor(c.y) * W + ((Math.floor(c.x) % W + W) % W);
+            const sites = draft.cities.length ? draft.cities.map((c: any) => {
+                const cell = Math.floor(c.y) * WSoc + ((Math.floor(c.x) % WSoc + WSoc) % WSoc);
                 return { cell, score: Number.isFinite(siteScore[cell]) ? siteScore[cell] : 0,
                     capital: c.capital ? coarse[cell] : undefined };
-            }).filter(s => s.cell >= 0 && s.cell < N && coarse[s.cell] >= 0) : urban.filter(s => coarse[s.cell] >= 0).map(s => ({ ...s }));
+            }).filter((s: any) => s.cell >= 0 && s.cell < N && coarse[s.cell] >= 0) : urban.filter((s: any) => coarse[s.cell] >= 0).map((s: any) => ({ ...s }));
             const { province, provSeeds, provState } = partitionProvinces(coarse, countries.length, sites, movement, access, draft.count, true);
             const byCountry = countries.map(() => []);
-            provState.forEach((st, k) => byCountry[st].push(k));
+            provState.forEach((st: any, k: any) => byCountry[st].push(k));
             // A country can occupy only the minority pixels of every 2x2 block.
             // Give it its own province, including islands smaller than one simulation cell.
             for (let st = 0; st < countries.length; st++)
                 if (!byCountry[st].length && first[st] >= 0) {
-                    const f = first[st], cell = (Math.floor(f / FW) >> 1) * W + ((f % FW) >> 1);
+                    const f = first[st], cell = (Math.floor(f / FW) >> 1) * WSoc + ((f % FW) >> 1);
                     byCountry[st].push(provSeeds.length);
                     provSeeds.push({ cell });
                     provState.push(st);
                 }
-            const provinces = provSeeds.map((s, k) => ({ name: nameAt(s.cell), country: provState[k], cell: s.cell }));
-            const fixed = draft.cities.map(c => ({ x: c.x * 2, y: c.y * 2 }));
-            const provinceF = G.Borders.provinceBoundaries(P, Hy, fine, province, provinces, fixed, cfg.seed, new Int32Array(fine.length));
-            return { human: { W: FW, H: P.H, land: draft.land, layers: { country: fine, province: provinceF } },
+            const provinces = provSeeds.map((s: any, k: any) => ({ name: nameAt(s.cell), country: provState[k], cell: s.cell }));
+            const fixed = draft.cities.map((c: any) => ({ x: c.x * 2, y: c.y * 2 }));
+            const provinceF = G.Borders.provinceBoundaries(PSoc, Hy, fine, province, provinces, fixed, cfg.seed, new Int32Array(fine.length));
+            return { human: { W: FW, H: PSoc.H, land: draft.land, layers: { country: fine, province: provinceF } },
                 countries, province, seatScores, provinces, cities: [] };
         }
-        const generatedProvinces = options.countryDraft && provincesWithin(options.countryDraft, { stateFr, stateTrans }, accessFinal, urban, siteScore, cell => draw(libAt(cell), 'provinces'), provinceSeatScores({ hab, pot, oceanCoast, order }));
-        const { province, provSeeds, provState, provSeat, newSeats, sCities } = partitionProvinces(state, nK, urban, { stateFr, stateTrans }, accessFinal);
+        const generatedProvinces = options.countryDraft && provincesWithin(options.countryDraft, { stateFr, stateTrans }, accessFinal, urban, siteScore, (cell: any) => drawSoc(libAt(cell), 'provinces'), provinceSeatScores({ hab, pot, oceanCoast, order }));
+        const { province, provSeeds, provState, provSeat, newSeats, sCities } = partitionProvinces(stateSoc, nK, urban, { stateFr, stateTrans }, accessFinal);
         for (const seat of newSeats)
             settlements.push(seat);
         // 接入路网：沿道路代价寻最近的既有道路，修一条地方道路（新设县城、边塞共用）
-        function linkToRoads(site) {
-            const dist = new Map(), pred = new Map(), hp = new Heap(256);
+        function linkToRoads(site: any) {
+            const dist = new Map(), pred = new Map(), hp = new (Heap as any)(256);
             dist.set(site.cell, 0);
             hp.push(site.cell, 0);
             let hit = -1;
@@ -211,7 +211,7 @@
             }
             if (hit < 0)
                 return false;
-            const path = [];
+            const path: any = [];
             let x = hit;
             while (x !== undefined) {
                 path.push(x);

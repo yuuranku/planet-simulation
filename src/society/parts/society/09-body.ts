@@ -1,6 +1,6 @@
         // ================= 4. 语言（跨文明接触，不设硬边界） =================
-        const langSeeds = [], langFamily = [];
-        let langTrans;
+        const langSeeds: any[] = [], langFamily: any[] = [];
+        let langTrans: any;
         function languageTransitions() {
             if (!langTrans) {
                 langTrans = new Float32Array(phys.length);
@@ -10,10 +10,10 @@
             return langTrans;
         }
         // The site coverage audit reads native 1-based district labels and their origins.
-        function siteDistricts(draft) {
+        function siteDistricts(draft: any) {
             if (!draft)
                 return null;
-            const index = new Map(draft.rows.map((row, k) => [row.id, k + 1]));
+            const index: any = new Map(draft.rows.map((row: any, k: any) => [row.id, k + 1]));
             const labels = new Int32Array(N), origins = new Int32Array(index.size).fill(-1);
             for (let i = 0; i < N; i++) {
                 const id = index.get(draft.layer[i]);
@@ -31,7 +31,7 @@
                     continue;
                 const origin = draft.rows[k].origin;
                 if (origin) {
-                    const at = Math.floor(origin[1]) * W + (Math.floor(origin[0]) % W + W) % W;
+                    const at = Math.floor(origin[1]) * WSoc + (Math.floor(origin[0]) % WSoc + WSoc) % WSoc;
                     if (labels[at] === k + 1)
                         cell = at;
                 }
@@ -44,28 +44,28 @@
                 labels[i] = ids[labels[i]];
             return { labels, seeds };
         }
-        let LG, language;
+        let LG: any, language: any;
         const siteLanguage = !options.suitabilityOnly && siteDistricts(options.siteRegions?.language);
         if (siteLanguage) {
             language = siteLanguage.labels;
-            const families = new Map(civSeeds.filter(s => s.row).map(s => [s.row.id, civ[s.cell]]));
+            const families = new Map(civSeeds.filter((s: any) => s.row).map((s: any) => [s.row.id, civ[s.cell]]));
             for (const seed of siteLanguage.seeds) {
                 langSeeds.push(seed);
                 langFamily.push(families.get(seed.row.culture) || civ[seed.cell]);
             }
             if (!theme && !options.citiesOnly && !options.transportKinds) {
-                LG = territory(langSeeds.map((s, k) => ({ ...s, domain: k + 1 })), { valid: domain, friction: civFriction, trans: languageTransitions(), owner: language });
+                LG = territory(langSeeds.map((s: any, k: any) => ({ ...s, domain: k + 1 })), { valid: domain, friction: civFriction, trans: languageTransitions(), owner: language });
             }
         }
         else if (theme !== 'religion' && !options.transportKinds && !options.suitabilityOnly) {
-            progress('人文 · 语言', 0.885);
-            const langTarget = Math.max(civSeeds.filter(s => s.primary).length, cfg.languages);
+            progressSoc('人文 · 语言', 0.885);
+            const langTarget = Math.max(civSeeds.filter((s: any) => s.primary).length, cfg.languages);
             {
                 const cnt = new Float64Array(nCiv + 1);
                 for (let i = 0; i < N; i++)
                     if (civ[i] && buildable[i])
                         cnt[civ[i]]++;
-                const totalC = cnt.reduce((a, b) => a + b, 0) || 1;
+                const totalC = cnt.reduce((a: any, b: any) => a + b, 0) || 1;
                 const quotas = [];
                 let sum = 0;
                 for (let c = 1; c <= nCiv; c++) {
@@ -77,7 +77,7 @@
                 for (let c = 1; c <= nCiv; c++)
                     if (civSeeds[c - 1].primary && cnt[c] > 50)
                         big.push(c);
-                big.sort((a, b) => cnt[b] - cnt[a]);
+                big.sort((a: any, b: any) => cnt[b] - cnt[a]);
                 for (let guard = 0; sum < langTarget && big.length && guard < 1000; guard++) {
                     const c = big[guard % big.length];
                     quotas[c]++;
@@ -88,7 +88,7 @@
                         continue;
                     if (options.languageCount != null)
                         quotas[c] = options.languageCount;
-                    const cand = civOrder.filter(i => civ[i] === c);
+                    const cand = civOrder.filter((i: any) => civ[i] === c);
                     if (!cand.length)
                         cand.push(civSeeds[c - 1].cell);
                     const occ = [civSeeds[c - 1].cell];
@@ -100,25 +100,26 @@
                 }
             }
             const scoped = !!options.languageScope;
-            const valid = scoped ? Uint8Array.from(domain, (v, i) => Number(v && options.draftCultures.layer[i] >= 0)) : domain;
+            const valid = scoped ? Uint8Array.from(domain, (v: any, i: any) => Number(v && options.draftCultures.layer[i] >= 0)) : domain;
             LG = territory(langSeeds, { valid, friction: civFriction, trans: languageTransitions(), owner: scoped ? civ : null });
             if (!scoped)
                 fillIslands(LG);
             language = LG.labels;
         }
-        const langLib = langSeeds.map((s, k) => civLib[langFamily[k] - 1] || LIBS[0]); // 同一文明下的各语言共用该文明的文化库：命名风格在文明内部一致
+        const langLib = langSeeds.map((s: any, k: any) => civLib[langFamily[k] - 1] || LIBS[0]); // 同一文明下的各语言共用该文明的文化库：命名风格在文明内部一致
         if (theme === 'language') {
             const base = { W, H, land, language: asLayer(language), languages: languageRows(), culture: asLayer(civ), cultures: cultureRows() };
-            const result = base;
+            const result: any = base;
             if (!options.languageScope)
+                // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
                 return result;
-            const byId = new Map(result.cultures.map((c, k) => [c.creation, k])), members = Array.from({ length: civSeeds.length }, () => []);
+            const byId: any = new Map(result.cultures.map((c: any, k: any) => [c.creation, k])), members: any = Array.from({ length: civSeeds.length }, () => []);
             for (let k = 0; k < langSeeds.length; k++)
                 members[langFamily[k] - 1].push(k);
-            result.cultureF = new Int16Array(P.elev.length).fill(-1);
-            result.languageF = new Int16Array(P.elev.length).fill(-1);
-            for (let f = 0; f < P.elev.length; f++) {
-                if (P.elev[f] <= 0 || Hy.lake[f])
+            result.cultureF = new Int16Array(PSoc.elev.length).fill(-1);
+            result.languageF = new Int16Array(PSoc.elev.length).fill(-1);
+            for (let f = 0; f < PSoc.elev.length; f++) {
+                if (PSoc.elev[f] <= 0 || Hy.lake[f])
                     continue;
                 const id = options.fineCultures[f], family = byId.get(id);
                 if (family == null)
@@ -126,7 +127,7 @@
                 result.cultureF[f] = family;
                 if (!options.languageScope.has(id))
                     continue;
-                const i = (Math.floor(f / FW) >> 1) * W + ((f % FW) >> 1), branch = language[i] - 1;
+                const i = (Math.floor(f / FW) >> 1) * WSoc + ((f % FW) >> 1), branch = language[i] - 1;
                 if (options.draftCultures.layer[i] === id && branch >= 0 && langFamily[branch] === family + 1)
                     result.languageF[f] = branch;
                 else {
@@ -140,5 +141,6 @@
                     }
                 }
             }
+            // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
             return result;
         }

@@ -1,11 +1,11 @@
         // ================= 3. 文明发源地与范围 =================
-        progress('人文 · 文明发源地', 0.88);
+        progressSoc('人文 · 文明发源地', 0.88);
         const urbanPhysical = new Uint8Array(N);
         for (let i = 0; i < N; i++)
             urbanPhysical[i] = domain[i] && eN[i] < 0.72 && slopeN[i] < 0.105 ? 1 : 0;
         const civScore = new Float32Array(N);
         for (let i = 0; i < N; i++)
-            civScore[i] = domain[i] ? 0.5 * popRel[i] + 0.25 * pot[i] + 0.15 * hab[i] + 0.1 * (order[i] ? 1 : 0) + 0.04 * n2((i % W) * 0.2, ((i / W) | 0) * 0.2) : -Infinity;
+            civScore[i] = domain[i] ? 0.5 * popRel[i] + 0.25 * pot[i] + 0.15 * hab[i] + 0.1 * (order[i] ? 1 : 0) + 0.04 * n2((i % WSoc) * 0.2, ((i / WSoc) | 0) * 0.2) : -Infinity;
         const buildable = new Uint8Array(N);
         for (let i = 0; i < N; i++)
             buildable[i] = urbanPhysical[i] && founders[i] >= 0 && popRel[i] >= popFloor * 0.6 ? 1 : 0;
@@ -16,7 +16,7 @@
         if (speciesLibraries.length > 1)
             for (let i = 0; i < N; i++) {
                 if (founders[i] < 0) continue;
-                const west = i % W ? i - 1 : i + W - 1, north = i < W ? i : i - W;
+                const west = i % WSoc ? i - 1 : i + WSoc - 1, north = i < WSoc ? i : i - WSoc;
                 if (founders[west] >= 0 && founders[i] !== founders[west] || founders[north] >= 0 && founders[i] !== founders[north])
                     civFriction[i] *= 1.22;
             }
@@ -45,7 +45,7 @@
             woodland[i] = Math.round(255 * canopy * (1 - 0.76 * farm) * (1 - 0.40 * market - riverMarket));
             if (canopyCover?.[i]) woodland[i] = Math.max(woodland[i], canopyCover[i]);
         }
-        const pastureOf = i => grazing[i] / 255;
+        const pastureOf = (i: any) => grazing[i] / 255;
         function generateCultureOrigins() {
             const civTarget = Math.max(1, Math.min(cfg.cultures, nBuild));
             // 按陆块人口分配发源地配额（每个有足够人口的陆块至少一个）
@@ -60,7 +60,7 @@
                     candidateByComp.set(k, []);
                 candidateByComp.get(k).push(i);
             }
-            const compOrder = [...compPop.keys()].filter(k => k > 0 && compPop[k] > 0.004 && candidateByComp.has(k)).sort((a, b) => compPop[b] - compPop[a]);
+            const compOrder = [...compPop.keys()].filter((k: any) => k > 0 && compPop[k] > 0.004 && candidateByComp.has(k)).sort((a: any, b: any) => compPop[b] - compPop[a]);
             const compQuota = new Map();
             let left = civTarget;
             for (const k of compOrder)
@@ -80,7 +80,7 @@
                 compQuota.set(best, compQuota.get(best) + 1);
                 left--;
             }
-            const hearthCells = [], occH = [], placed = new Map(), exhausted = new Set();
+            const hearthCells: any = [], occH: any = [], placed = new Map(), exhausted = new Set();
             const minHD = Math.max(1, Math.sqrt(validCount / civTarget) * 0.45);
             for (const [k, qn] of compQuota) {
                 const selected = spacedSelect(candidateByComp.get(k), qn, minHD, occH);
@@ -112,7 +112,7 @@
             }
         // 各聚居带先有种族，再形成文明。没有发源地的种族从自己的宜居格中选址。
         if (speciesLibraries.length > 1) {
-            const represented = new Set(hearthCells.map(i => founders[i]));
+            const represented = new Set(hearthCells.map((i: any) => founders[i]));
             for (const cell of civOrder) {
                 const s = founders[cell];
                 if (s < 0 || represented.has(s)) continue;
@@ -121,7 +121,7 @@
                 if (represented.size === speciesLibraries.length) break;
             }
         }
-            const civSeeds = hearthCells.map((c, k) => ({ cell: c, strength: 0.88 + 0.2 * civScore[c], primary: true }));
+            const civSeeds: any = hearthCells.map((c: any, k: any) => ({ cell: c, strength: 0.88 + 0.2 * civScore[c], primary: true }));
             let CV = territory(civSeeds, { valid: domain, friction: civFriction, trans: phys });
             // 未被触及的有人口陆块：独立地方文化
             {
@@ -196,8 +196,8 @@
                 for (let k = 1; k <= comp.count; k++)
                     if (size[k] >= minSize && best[k] >= 0)
                         ks.push(k);
-                ks.sort((a, b) => size[b] - size[a]);
-                const occ = civSeeds.map(sd => sd.cell);
+                ks.sort((a: any, b: any) => size[b] - size[a]);
+                const occ = civSeeds.map((sd: any) => sd.cell);
                 let added = 0;
                 for (const k of ks) {
                     if (added >= maxN)
@@ -206,7 +206,7 @@
                     for (let i = 0; i < N; i++)
                         if (comp[i] === k && inner[i] && founders[i] >= 0)
                             cand.push(i);
-                    cand.sort((p, q) => weight[q] - weight[p] || p - q);
+                    cand.sort((p: any, q: any) => weight[q] - weight[p] || p - q);
                     const sp = spacedSelect(cand, 1, minHD * 0.8, occ);
                     if (!sp.length)
                         continue;
@@ -226,8 +226,8 @@
         }
         // A draft's culture IDs are stable editor IDs. Convert its inhabited regions to
         // the native seed order and measure influence with the world's own travel costs.
-        function readCultureOrigins(draft) {
-            const rows = new Map(draft.cultures.map(c => [c.id, c])), best = new Map();
+        function readCultureOrigins(draft: any) {
+            const rows: any = new Map(draft.cultures.map((c: any) => [c.id, c])), best = new Map();
             for (let i = 0; i < N; i++) {
                 const id = draft.layer[i];
                 if (domain[i] && rows.has(id) && (!best.has(id) || civScore[i] > civScore[best.get(id)]))
@@ -238,8 +238,8 @@
                 // simulation cell. They each retain an origin even without a coarse majority.
                 for (let f = 0; f < options.fineCultures.length; f++) {
                     const id = options.fineCultures[f];
-                    if (!best.has(id) && rows.has(id) && P.elev[f] > 0 && !Hy.lake[f])
-                        best.set(id, (Math.floor(f / FW) >> 1) * W + ((f % FW) >> 1));
+                    if (!best.has(id) && rows.has(id) && PSoc.elev[f] > 0 && !Hy.lake[f])
+                        best.set(id, (Math.floor(f / FW) >> 1) * WSoc + ((f % FW) >> 1));
                 }
             }
             if (!best.size)
@@ -250,15 +250,15 @@
                     continue;
                 let cell = best.get(row.id);
                 if (row.origin) {
-                    const at = Math.floor(row.origin[1]) * W + ((Math.floor(row.origin[0]) % W + W) % W);
+                    const at = Math.floor(row.origin[1]) * WSoc + ((Math.floor(row.origin[0]) % WSoc + WSoc) % WSoc);
                     if (domain[at] && draft.layer[at] === row.id)
                         cell = at;
                 }
                 civSeeds.push({ cell, primary: true, strength: Number.isFinite(civScore[cell]) ? 0.88 + 0.2 * civScore[cell] : 1, row });
                 ids.set(row.id, civSeeds.length);
             }
-            const owner = Int32Array.from(draft.layer, id => ids.get(id) || 0);
-            const CV = territory(civSeeds.map((s, k) => ({ ...s, domain: k + 1 })), { valid: domain, friction: civFriction, trans: phys, owner });
+            const owner = Int32Array.from(draft.layer, (id: any) => ids.get(id) || 0);
+            const CV = territory(civSeeds.map((s: any, k: any) => ({ ...s, domain: k + 1 })), { valid: domain, friction: civFriction, trans: phys, owner });
             for (let i = 0; i < N; i++)
                 if (owner[i] && (domain[i] || options.languageScope?.has(draft.layer[i])))
                     CV.labels[i] = owner[i];
@@ -267,8 +267,8 @@
         const { civSeeds, CV } = (options.draftCultures && readCultureOrigins(options.draftCultures)) || generateCultureOrigins();
         // 远离大陆的岛屿：经海路由最近的有人陆地传播（沿岸与跨海航行），使群岛也有文化、语言与宗教归属。
         // 跨海代价 1.6 倍于陆路，最远约 1500 km；更远的孤岛仍保持无人。
-        function fillIslands(T) {
-            const lab = T.labels, cost = T.cost, dist = new Float32Array(N).fill(Infinity), carry = new Int32Array(N), cc = new Float64Array(N), hp = new Heap(N), maxD = 1500 / cellKm;
+        function fillIslands(T: any) {
+            const lab = T.labels, cost = T.cost, dist = new Float32Array(N).fill(Infinity), carry = new Int32Array(N), cc = new Float64Array(N), hp = new (Heap as any)(N), maxD = 1500 / cellKm;
             for (let i = 0; i < N; i++)
                 if (lab[i] > 0) {
                     dist[i] = 0;
@@ -305,11 +305,11 @@
         const nCiv = civSeeds.length;
         const influence = new Uint8Array(N);
         {
-            const byCiv = Array.from({ length: nCiv + 1 }, () => []);
+            const byCiv: any = Array.from({ length: nCiv + 1 }, () => []);
             for (let i = 0; i < N; i++)
                 if (civ[i] && Number.isFinite(CV.cost[i]))
                     byCiv[civ[i]].push(CV.cost[i]);
-            const qs = byCiv.map(a => { a.sort((x, y) => x - y); return [a[Math.floor(a.length * 0.34)] || 0, a[Math.floor(a.length * 0.72)] || 0]; });
+            const qs = byCiv.map((a: any) => { a.sort((x: any, y: any) => x - y); return [a[Math.floor(a.length * 0.34)] || 0, a[Math.floor(a.length * 0.72)] || 0]; });
             for (let i = 0; i < N; i++)
                 if (civ[i])
                     influence[i] = CV.cost[i] <= qs[civ[i]][0] ? 3 : CV.cost[i] <= qs[civ[i]][1] ? 2 : 1;
@@ -333,7 +333,7 @@
             for (let k = 1; k <= nCiv; k++)
                 aridShare[k] = n[k] ? 0.65 * (wsum[k] > 0 ? pw[k] / wsum[k] : 0) + 0.35 * ps[k] / n[k] : 0;
         }
-        const subsistence = civSeeds.map((s, k) => {
+        const subsistence = civSeeds.map((s: any, k: any) => {
             if (s.row?.subsistence)
                 return s.row.subsistence;
             const c = s.cell, b = biome[c];
@@ -351,14 +351,14 @@
         });
         const libFor = (() => {
             const usedLib = new Set();
-            return (cat) => {
-                let pool = LIBS.filter(l => l.cat === cat && !usedLib.has(l.id));
+            return (cat: any) => {
+                let pool = LIBS.filter((l: any) => l.cat === cat && !usedLib.has(l.id));
                 if (!pool.length)
-                    pool = LIBS.filter(l => l.cat === cat);
+                    pool = LIBS.filter((l: any) => l.cat === cat);
                 if (!pool.length)
-                    pool = LIBS.filter(l => !usedLib.has(l.id) && l.cat !== 'new-world');
+                    pool = LIBS.filter((l: any) => !usedLib.has(l.id) && l.cat !== 'new-world');
                 if (!pool.length)
-                    pool = LIBS.filter(l => l.cat !== 'new-world');
+                    pool = LIBS.filter((l: any) => l.cat !== 'new-world');
                 if (!pool.length)
                     pool = LIBS;
                 const l = pool[Math.floor(nr() * pool.length)];
@@ -366,11 +366,11 @@
                 return l;
             };
         })();
-        const civLib = civSeeds.map((s, k) => s.row ? draftLibrary(s.row) : libFor(subsistence[k]));
-        const libAt = cell => (siteLanguage && langLib[language[cell] - 1]) || civLib[civ[cell] - 1] || langLib[language?.[cell] - 1] || LIBS[0];
-        const shortDraw = (lib, key, max) => G.NameGen.shortDraw(draw, lib, key, max);
+        const civLib = civSeeds.map((s: any, k: any) => s.row ? draftLibrary(s.row) : libFor(subsistence[k]));
+        const libAt = (cell: any) => (siteLanguage && langLib[language[cell] - 1]) || civLib[civ[cell] - 1] || langLib[language?.[cell] - 1] || LIBS[0];
+        const shortDraw = (lib: any, key: any, max: any) => G.NameGen.shortDraw(drawSoc, lib, key, max);
         function cultureRows() {
-            return civSeeds.map((s, k) => {
+            return civSeeds.map((s: any, k: any) => {
                 const lib = civLib[k];
                 const row = s.row ? { ...s.row, creation: s.row.id } : {
                     name: shortDraw(lib, 'states', 4) + '文明', style: lib.label,
@@ -383,7 +383,7 @@
         }
         function languageRows() {
             const used = new Set(options.languageUsedNames), pools = new Map();
-            return langSeeds.map((s, k) => {
+            return langSeeds.map((s: any, k: any) => {
                 let name = s.row?.name;
                 if (!name && options.languageScope) {
                     const id = civSeeds[langFamily[k] - 1].row.id;
@@ -401,9 +401,9 @@
         function religionRows() {
             // 宗教：从所选宗教库生成；按发源地文明的生计大类与写实 / 架空风格匹配库，尽量不重复
             const RLIBS = G.ReligionLibrary.selected(cfg), usedR = new Map();
-            return relSeeds.map((s, k) => {
+            return relSeeds.map((s: any, k: any) => {
                 const lib = libAt(s.cell), cat = civ[s.cell] > 0 ? subsistence[civ[s.cell] - 1] : lib.cat, fantasy = lib.mode === 'fantasy';
-                const score = rl => (rl.cats && rl.cats.includes(cat) ? 2 : 0) + ((rl.mode === 'fantasy') === fantasy ? 1.5 : 0) - 2.5 * (usedR.get(rl.id) || 0) + nr() * 0.8;
+                const score = (rl: any) => (rl.cats && rl.cats.includes(cat) ? 2 : 0) + ((rl.mode === 'fantasy') === fantasy ? 1.5 : 0) - 2.5 * (usedR.get(rl.id) || 0) + nr() * 0.8;
                 let rl = null, bs = -1e9;
                 for (const x of RLIBS) {
                     const v = score(x);
@@ -418,11 +418,12 @@
                 usedR.set(rl.id, nUsed + 1);
                 const name = G.ReligionLibrary.nameFor(rl, usedNames, nUsed, () => shortDraw(lib, 'regions', 3), nr);
                 usedNames.add(name);
-                const col = rl.color ? rl.color.map((v, i) => Math.max(0, Math.min(255, Math.round(v + (nUsed ? (i === nUsed % 3 ? 38 : -14) * Math.min(2, nUsed) : 0))))) : null;
+                const col = rl.color ? rl.color.map((v: any, i: any) => Math.max(0, Math.min(255, Math.round(v + (nUsed ? (i === nUsed % 3 ? 38 : -14) * Math.min(2, nUsed) : 0))))) : null;
                 return { name, ...G.ReligionLibrary.attributes(rl, rl.type, nUsed + k), color: col };
             });
         }
         const theme = options.theme;
-        const asLayer = (field) => Int16Array.from(field, (v, i) => domain[i] ? v - 1 : -1);
+        const asLayer = (field: any) => Int16Array.from(field, (v: any, i: any) => domain[i] ? v - 1 : -1);
         if (theme === 'culture')
+            // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
             return { W, H, land, culture: asLayer(civ), cultures: cultureRows() };

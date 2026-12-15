@@ -1,22 +1,22 @@
-        function refineTransport(settlements, network, allSettlements, cityOut, state) {
+        function refineTransport(settlements: any, network: any, allSettlements: any, cityOut: any, state: any) {
             const { roads, allNodes, seaRoutes } = network;
-            const roadOut = { trunk: [], regional: [], local: [], sea: [], rail: [], seaTrunk: [] };
-            const routeList = [];
+            const roadOut: any = { trunk: [], regional: [], local: [], sea: [], rail: [], seaTrunk: [] };
+            const routeList: any[] = [];
             // ---- 道路细化：在全分辨率地形上沿粗路线走廊重新寻路（贴合河谷、垭口与等高线） ----
-            progress(options.transportKinds?.length === 1 && options.transportKinds[0] === 'water' ? '人文 · 航道细化' : '人文 · 道路细化', 0.955);
-            const FH = P.H, FN = FW * FH, fcellKm = 2 * Math.PI * R / FW, fe = P.elev;
+            progressSoc(options.transportKinds?.length === 1 && options.transportKinds[0] === 'water' ? '人文 · 航道细化' : '人文 · 道路细化', 0.955);
+            const FH = PSoc.H, FN = FW * FH, fcellKm = 2 * Math.PI * R / FW, fe = PSoc.elev;
             const stamp = new Int32Array(FN), dstamp = new Int32Array(FN), fdist = new Float64Array(FN), fpred = new Int32Array(FN);
             const fqth = qth;
-            const eastWidth = Float64Array.from({ length: FH }, (_, y) =>
+            const eastWidth = Float64Array.from({ length: FH }, (_: any, y: any) =>
                 Math.max(.12, Math.cos(Math.PI * ((y + .5) / FH - .5))));
-            const segDry = (ax, ay, bx, by) => routeSurface.segment(ax, ay, bx, by, 0);
-            const ptWet = (x, y) => routeSurface.medium(x, y) !== 0;
-            const fullCenter = (j) => [j % FW + .5, Math.floor(j / FW) + .5];
+            const segDry = (ax: any, ay: any, bx: any, by: any) => routeSurface.segment(ax, ay, bx, by, 0);
+            const ptWet = (x: any, y: any) => routeSurface.medium(x, y) !== 0;
+            const fullCenter = (j: any) => [j % FW + .5, Math.floor(j / FW) + .5];
             const mediumAtCenter = new Int8Array(FN).fill(-2);
-            const centerMedium = j => mediumAtCenter[j] === -2 ? (mediumAtCenter[j] = routeSurface.medium(...fullCenter(j))) : mediumAtCenter[j];
-            const cWet = j => centerMedium(j) !== 0;
+            const centerMedium = (j: any) => mediumAtCenter[j] === -2 ? (mediumAtCenter[j] = routeSurface.medium(...fullCenter(j))) : mediumAtCenter[j];
+            const cWet = (j: any) => centerMedium(j) !== 0;
             const edgeSeen = new Uint8Array(FN), edgeOpen = new Uint8Array(FN);
-            function clearEdge(i, j, d, medium) {
+            function clearEdge(i: any, j: any, d: any, medium: any) {
                 if (centerMedium(i) !== medium || centerMedium(j) !== medium) return false;
                 const bit = 1 << d;
                 if (!(edgeSeen[i] & bit)) {
@@ -37,9 +37,9 @@
                 return !!(edgeOpen[i] & bit);
             }
             // 缓存四邻高差。沿谷底和缓坡的代价低于横切山脊，沿大河走岸边比反复过河便宜。
-            const roadFactor = j => siting.roads[(Math.floor(j / FW) >> 1) * W + ((j % FW) >> 1)];
+            const roadFactor = (j: any) => siting.roads[(Math.floor(j / FW) >> 1) * WSoc + ((j % FW) >> 1)];
             const groundCost = new Float32Array(FN);
-            function ffr(j) {
+            function ffr(j: any) {
                 if (groundCost[j]) return groundCost[j];
                 const h = fe[j];
                 if (h <= 0 || Hy.lake[j] || cWet(j)) return groundCost[j] = Infinity;
@@ -55,7 +55,7 @@
             }
             // 主路保持原有坡度和渡河选择，支路对坡脊与沿河绕行更敏感。
             const mainCost = new Float32Array(FN);
-            function mainGround(j) {
+            function mainGround(j: any) {
                 if (mainCost[j]) return mainCost[j];
                 if (!isFinite(ffr(j))) return Infinity;
                 const h = fe[j], east = (j+1)%FW ? j+1 : j+1-FW, south = j+FW<FN ? j+FW : j;
@@ -67,7 +67,7 @@
             let routeId = 0;
             const fineOn = new Uint8Array(FN); // 已细化道路经过的全分辨率格：后修的路就近并入旧路（共线不再并排两条），支路以它为终点
             // 走廊：沿折线盖章（全分辨率，半径 rad）
-            function corridor(pts, rad) {
+            function corridor(pts: any, rad: any) {
                 let n = 0;
                 const r2 = rad * rad + 1;
                 for (let k = 0; k < pts.length; k++) {
@@ -97,10 +97,10 @@
                 }
                 return n;
             }
-            const cellAtF = p => Math.min(FH - 1, Math.max(0, Math.floor(p[1]))) * FW + ((Math.floor(p[0]) % FW) + FW) % FW;
+            const cellAtF = (p: any) => Math.min(FH - 1, Math.max(0, Math.floor(p[1]))) * FW + ((Math.floor(p[0]) % FW) + FW) % FW;
             // Only replace a run of vertices when the direct connection to the actual
             // settlement stays on land. The last validated grid centre is kept otherwise.
-            function attach(line, point, start) {
+            function attach(line: any, point: any, start: any) {
                 if (!point || line.length < 2)
                     return line;
                 const end = start ? 0 : line.length - 2, direction = start ? 2 : -2;
@@ -114,8 +114,8 @@
                 return Float32Array.from(start ? [x, y, ...line.subarray(at)] : [...line.subarray(0, at + 2), x, y]);
             }
             // 航线沿用水域切角，每一步都检查陆地和海冰。
-            const chaikin = (a0, clear) => {
-                let a = Array.from(a0);
+            const chaikin = (a0: any, clear: any) => {
+                let a: any = Array.from(a0);
                 for (let it = 0; it < 3; it++) {
                     if (a.length < 6)
                         break;
@@ -135,20 +135,20 @@
                 }
                 return Float32Array.from(a);
             };
-            const refineStats = { fine: 0, wide: 0, unreachable: 0, merged: 0, ms: 0 }, tRoad0 = Date.now();
+            const refineStats: any = { fine: 0, wide: 0, unreachable: 0, merged: 0, ms: 0 }, tRoad0 = Date.now();
             // Re-run at full resolution in progressively wider corridors without changing transport mode.
             // toNet：支路——碰到已修好的道路即止（真正接在路上，不靠事后找最近点）
-            function refine(cells, pa, pb, imp, water, toNet) {
+            function refine(cells: any, pa: any, pb: any, imp: any, water: any, toNet?: any) {
                 if (!cells.length)
                     return null;
                 const main = !water && imp !== 'local';
                 const local = !water && !main;
                 // 乡道可借用低代价谷道，直线距离会高估。按累计地形代价选路和入网点。
-                const estimate = (dx, dy) => local ? 0 : Math.hypot(dx, dy);
+                const estimate = (dx: any, dy: any) => local ? 0 : Math.hypot(dx, dy);
                 const ground = main ? mainGround : ffr;
                 const medium = water ? (water === 'lake' ? 2 : 1) : 0;
-                const passable = water ? (j => centerMedium(j) === medium && Cl.snow[j] !== 4) : null;
-                const clear = water ? (ax, ay, bx, by) => {
+                const passable: any = water ? ((j: any) => centerMedium(j) === medium && Cl.snow[j] !== 4) : null;
+                const clear: any = water ? (ax: any, ay: any, bx: any, by: any) => {
                     if (!routeSurface.segment(ax, ay, bx, by, medium)) return false;
                     const dx = bx - ax - Math.round((bx - ax) / FW) * FW, dy = by - ay;
                     const steps = Math.max(1, Math.ceil(Math.max(Math.abs(dx), Math.abs(dy)) * 2));
@@ -158,12 +158,12 @@
                     }
                     return true;
                 } : segDry;
-                const pts = cells.map(c => toFull(c));
+                const pts = cells.map((c: any) => toFull(c));
                 if (pa)
                     pts.unshift(pa);
                 if (pb)
                     pts.push(pb);
-                function endpoint(point, terminal) {
+                function endpoint(point: any, terminal: any) {
                     const base = cellAtF(point), cx = base % FW, cy = Math.floor(base / FW);
                     let best = -1, distance = Infinity;
                     for (let dy = -3; dy <= 3; dy++)
@@ -185,7 +185,7 @@
                 const start = endpoint(pts[0], pa), goal = endpoint(pts[pts.length - 1], pb);
                 if (start < 0 || goal < 0)
                     return null;
-                const allClear = shape => {
+                const allClear = (shape: any) => {
                     for (let j = 2; j < shape.length; j += 2)
                         if (!clear(shape[j - 2], shape[j - 1], shape[j], shape[j + 1]))
                             return false;
@@ -194,8 +194,8 @@
                 // 远洋/湖面快速路径：半分辨率已避开陆地与海冰，只要逐段实测完全在水中即可直接平滑输出，
                 // 避免在开阔大洋上按海底起伏跑数万格全分辨率寻路；遇狭窄海峡或小岛时自动退回全分辨率细化
                 if (water && cells.length >= 3) {
-                    const direct = [];
-                    const pushPt = (cx, cy) => {
+                    const direct: any[] = [];
+                    const pushPt = (cx: any, cy: any) => {
                         const x = direct.length ? cx + Math.round((direct[direct.length - 2] - cx) / FW) * FW : cx;
                         direct.push(x, cy);
                     };
@@ -212,19 +212,19 @@
                         if (allClear(smooth))
                             line = smooth;
                         const ax = pa[0] + Math.round((line[0] - pa[0]) / FW) * FW;
-                        const bx = pb[0] + Math.round((line.at(-2) - pb[0]) / FW) * FW;
+                        const bx = pb[0] + Math.round(((line.at(-2) as any) - pb[0]) / FW) * FW;
                         line = Float32Array.from([ax, pa[1], ...line, bx, pb[1]]);
                         refineStats.fine++;
                         return line.length >= 4 ? [line] : null;
                     }
                 }
                 const gy = (goal / FW) | 0, gx = goal - gy * FW, sy0 = (start / FW) | 0, sx0 = start - sy0 * FW;
-                const search = rad => {
+                const search = (rad: any) => {
                     routeId++;
                     const nC = corridor(pts, rad);
                     stamp[start] = routeId;
                     stamp[goal] = routeId;
-                    const hp = new Heap(4096), cap = Math.max(60000, nC * 10);
+                    const hp = new (Heap as any)(4096), cap = Math.max(60000, nC * 10);
                     dstamp[start] = routeId;
                     fdist[start] = 0;
                     fpred[start] = -1;
@@ -339,7 +339,7 @@
                 // Keep the entire route in
                 // one continuous longitude interval so crossing the dateline cannot split
                 // the relationship between a line and its terminal cities.
-                const coords = [];
+                const coords: any[] = [];
                 let since = 2, previous = -1;
                 for (const [k, c] of path.entries()) {
                     const end = k === 0 || k === path.length - 1;
@@ -360,7 +360,7 @@
                     line = attach(line, pa, true);
                     line = attach(line, merged ? null : pb, false);
                 }
-                const smooth = water ? chaikin(line, clear) : shapeRoad(P, Hy, line, imp, clear);
+                const smooth = water ? chaikin(line, clear) : shapeRoad(PSoc, Hy, line, imp, clear);
                 // shapeRoad 仅在整条细化线通过同一 clear 时返回新对象。
                 if ((!water && smooth !== line) || allClear(smooth))
                     line = smooth;
@@ -368,7 +368,7 @@
                     return null;
                 if (water) {
                     const ax = pa[0] + Math.round((line[0] - pa[0]) / FW) * FW;
-                    const bx = pb[0] + Math.round((line.at(-2) - pb[0]) / FW) * FW;
+                    const bx = pb[0] + Math.round(((line.at(-2) as any) - pb[0]) / FW) * FW;
                     line = Float32Array.from([ax, pa[1], ...line, bx, pb[1]]);
                 }
                 else {
@@ -380,7 +380,7 @@
             // 道路在缩放图的局部起伏上复核。只在省下爬坡时向两侧择线，
             // 干线优先直行，乡道多沿谷地。城址、过水点和每段的通行性不变。
             const relief=G.Noise.reliefSampler(FW,simplex2(cfg.seed+4242),simplex2(cfg.seed+4343));
-            function followTerrain(line,imp) {
+            function followTerrain(line: any, imp: any) {
                 const local=imp==='local', step=local ? .30 : .38;
                 const pts=[line[0],line[1]];
                 for(let i=2;i<line.length;i+=2) {
@@ -388,11 +388,11 @@
                     const n=Math.ceil(Math.hypot(dx,dy)/step);
                     for(let k=1;k<=n;k++)pts.push(ax+dx*k/n,ay+dy*k/n);
                 }
-                const height=(x,y)=>{
+                const height=(x: any, y: any) =>{
                     const z=G.Noise.surfaceRaw(fe,FW,FH,x,y);
                     return z+relief(x,y,2,Math.min(70,16+Math.max(0,z)*.04));
                 };
-                const river=(x,y)=>Hy.q[Math.floor(y)*FW+((Math.floor(x)%FW+FW)%FW)]>=fqth;
+                const river=(x: any, y: any) =>Hy.q[Math.floor(y)*FW+((Math.floor(x)%FW+FW)%FW)]>=fqth;
                 const cost=local?12:imp==='regional'?20:32;
                 const out=Float32Array.from(pts);
                 for(let i=2;i<out.length-2;i+=2) {
@@ -417,7 +417,7 @@
                 }
                 return out.length>=4 ? out : line;
             }
-            function branchOnPlain(ax,ay,bx,by) {
+            function branchOnPlain(ax: any, ay: any, bx: any, by: any) {
                 if(!segDry(ax,ay,bx,by))return null;
                 const n=Math.ceil(Math.hypot(bx-ax,by-ay)*4);
                 let previous=G.Noise.surfaceRaw(fe,FW,FH,ax,ay);
@@ -432,7 +432,7 @@
                 return path;
             }
             const fineByRoute = new Map(), approaches = roadApproaches(FW, segDry);
-            const dCoastF = j => { const y = (j / FW) | 0, x = j - y * FW; for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+            const dCoastF = (j: any) => { const y = (j / FW) | 0, x = j - y * FW; for (const [ox, oy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
                 const yy = y + oy;
                 if (yy < 0 || yy >= FH)
                     continue;
@@ -440,7 +440,7 @@
                     return 1;
             } return 9; };
             const landAnchors = new Map();
-            const posOfNode = nd => {
+            const posOfNode = (nd: any) => {
                 if (!nd)
                     return null;
                 if (nd.s)
@@ -448,16 +448,16 @@
                 if (nd.kind === 'junction')
                     return null; // 支路的终点由实际路网决定
                 if (!landAnchors.has(nd.cell)) {
-                    const point = landRoadAnchor(toFull(nd.cell), FW, FH, (x, y) => !ptWet(x, y) && ffr(cellAtF([x, y])) !== Infinity);
+                    const point = landRoadAnchor(toFull(nd.cell), FW, FH, (x: any, y: any) => !ptWet(x, y) && ffr(cellAtF([x, y])) !== Infinity);
                     landAnchors.set(nd.cell, point);
                 }
                 return landAnchors.get(nd.cell);
             };
             // 修路顺序：干道 → 区域道路 → 地方道路 → 支路（新设县城接入路网）；后修的就近并入先修的
             {
-                const rank = r => (allNodes[r.b] && allNodes[r.b].kind === 'junction') ? 3 : r.imp === 'trunk' ? 0 : r.imp === 'regional' ? 1 : 2;
-                const order = roads.map((r, k) => k).sort((p, q2) => rank(roads[p]) - rank(roads[q2]) || p - q2);
-                function buildRoad(r, k) {
+                const rank = (r: any) => (allNodes[r.b] && allNodes[r.b].kind === 'junction') ? 3 : r.imp === 'trunk' ? 0 : r.imp === 'regional' ? 1 : 2;
+                const order = roads.map((r: any, k: any) => k).sort((p: any, q2: any) => rank(roads[p]) - rank(roads[q2]) || p - q2);
+                function buildRoad(r: any, k: any) {
                     const A = allNodes[r.a], B = allNodes[r.b], pa = posOfNode(A), pb = posOfNode(B);
                     const junction = B?.kind === 'junction';
                     const lines = pa && (pb || junction) ? refine(r.cells, pa, pb, r.imp, false, junction) : null;
@@ -481,7 +481,7 @@
                 let reserve = network.reserveRoads;
                 while (failed && reserve?.length) {
                     failed = false;
-                    const repairs = localRoadPlan(allNodes, built, reserve, 0);
+                    const repairs: any = (localRoadPlan as any)(allNodes, built, reserve, 0);
                     const pending = [];
                     for (const r of reserve) {
                         if (!repairs.has(r)) {
@@ -501,7 +501,7 @@
                     reserve = pending;
                 }
                 // 细化失败的候选不能记入历史或导航。手绘道路没有自动候选。
-                if (reserve?.length) marketRoads(allNodes, built, reserve, density, meanDensity, cfg.transport, W, r => {
+                if (reserve?.length) marketRoads(allNodes, built, reserve, density, meanDensity, cfg.transport, WSoc, (r: any) => {
                     if (!buildRoad(r, roads.length)) {
                         fineByRoute.delete(roads.length);
                         return false;
@@ -513,14 +513,14 @@
             }
             // 焊接：每条路两端必须落在城址或另一条路上；端点离路网还有缝（含经度接缝外的端点）就补一段接上
             refineStats.ms = Date.now() - tRoad0;
-            const weldStats = { welded: 0, open: 0, maxGap: 0 }, weldLinks = [];
+            const weldStats: any = { welded: 0, open: 0, maxGap: 0 }, weldLinks: any[] = [];
             {
-                const CELL = 4, grid = new Map(), gk = (x, y) => Math.floor(y / CELL) * 65536 + Math.floor((((x % FW) + FW) % FW) / CELL);
-                const segs = []; // [route, lineIdx]
-                fineByRoute.forEach((ls, k) => ls.forEach((l, li) => {
+                const CELL = 4, grid = new Map(), gk = (x: any, y: any) => Math.floor(y / CELL) * 65536 + Math.floor((((x % FW) + FW) % FW) / CELL);
+                const segs: any[] = []; // [route, lineIdx]
+                fineByRoute.forEach((ls: any, k: any) => ls.forEach((l: any, li: any) => {
                     const id = segs.push([k, li]) - 1;
                     const seen = new Set();
-                    const add = (x, y) => { const kk = gk(x, y); if (!seen.has(kk)) {
+                    const add = (x: any, y: any) => { const kk = gk(x, y); if (!seen.has(kk)) {
                         seen.add(kk);
                         (grid.get(kk) || grid.set(kk, []).get(kk)).push(id);
                     } };
@@ -535,8 +535,8 @@
                             add(l[i - 2] + dx * t / steps, l[i - 1] + dy * t / steps);
                     }
                 }));
-                const RKw = { trunk: 0, regional: 1, local: 2 };
-                const nearestOn = (x, y, self, R) => {
+                const RKw: any = { trunk: 0, regional: 1, local: 2 };
+                const nearestOn = (x: any, y: any, self: any, R: any) => {
                     let best = null, bd = R;
                     const myRk = RKw[roads[self].imp]; /* 只接到同级或更高级的路上：分级显示时也连着 */
                     const r = Math.ceil(R / CELL), seen = new Set();
@@ -566,7 +566,7 @@
                             }
                     return best;
                 };
-                fineByRoute.forEach((ls, k) => {
+                fineByRoute.forEach((ls: any, k: any) => {
                     if (!ls.length)
                         return;
                     const r = roads[k];
@@ -631,14 +631,14 @@
                     removedBranch = true;
                 }
             } while (removedBranch);
-            weldStats.verified = weldLinks.filter(x => x.status === 'connected').length;
-            weldStats.unresolved = weldLinks.filter(x => x.status !== 'connected').length;
-            roads.forEach((r, k) => { for (const l of fineByRoute.get(k))
+            weldStats.verified = weldLinks.filter((x: any) => x.status === 'connected').length;
+            weldStats.unresolved = weldLinks.filter((x: any) => x.status !== 'connected').length;
+            roads.forEach((r: any, k: any) => { for (const l of fineByRoute.get(k))
                 roadOut[r.imp].push(l); });
             // 集镇吸附到实际路线上（全分辨率）。
             {
                 const lines = roadOut.trunk.concat(roadOut.regional, roadOut.local);
-                allSettlements.forEach((st, ci) => {
+                allSettlements.forEach((st: any, ci: any) => {
                     if (st.role !== 'trade')
                         return;
                     const c = cityOut[ci];
@@ -658,7 +658,7 @@
                             }
                         }
                     }
-                    if (bd < 7 && (sitePixel(bx,by)===sitePixel(c.x,c.y) || !occupiedSites.has(sitePixel(bx,by))) && settlementClimateAt(settlementTerrain, bx, by) && G.Noise.coastSurface(P.elev, FW, P.H, bx, by) > 0.2 && G.Noise.surface(Hy.lakeSoft, FW, P.H, bx, by) < 0.35) {
+                    if (bd < 7 && (sitePixel(bx,by)===sitePixel(c.x,c.y) || !occupiedSites.has(sitePixel(bx,by))) && settlementClimateAt(settlementTerrain, bx, by) && G.Noise.coastSurface(PSoc.elev, FW, PSoc.H, bx, by) > 0.2 && G.Noise.surface(Hy.lakeSoft, FW, PSoc.H, bx, by) < 0.35) {
                         occupiedSites.delete(sitePixel(c.x,c.y));
                         occupiedSites.add(sitePixel(bx,by));
                         c.x = bx;
@@ -667,9 +667,9 @@
                 });
             }
             // A shipping record owns one continuous, validated polyline between two actual settlements.
-            const seaLanes = [], builtSea = [];
+            const seaLanes: any[] = [], builtSea: any[] = [];
             const connectedPorts = new Set();
-            function publishLane(r) {
+            function publishLane(r: any) {
                 const A = settlements[r.a], B = settlements[r.b];
                 const lines = refine(r.cells, [A.fx, A.fy], [B.fx, B.fy], r.imp, r.lake ? 'lake' : true);
                 if (!lines?.length)
@@ -679,7 +679,7 @@
                     if (r.imp === 'trunk')
                         roadOut.seaTrunk.push(l);
                 }
-                const sheltered = r.lake || (r.km <= 840 && r.cells.every(c => dCoast[c] * cellKm <= 120));
+                const sheltered = r.lake || (r.km <= 840 && r.cells.every((c: any) => dCoast[c] * cellKm <= 120));
                 connectedPorts.add(r.a);
                 connectedPorts.add(r.b);
                 seaLanes.push({ sheltered, imp: r.imp, sa: r.a, sb: r.b, km: Math.round(r.km), flow: r.flow || 'coastal', oneWay: !!r.oneWay, season: r.season || 0, lines });
@@ -694,7 +694,7 @@
             roadOut.riverTrunk = [];
             if (state) {
                 const RV = Hy.rivers, rp = RV.pts, ro = RV.offs, nRch = ro.length - 1, NAVQ = Hy.qth * 25, BIGQ = Hy.qth * 120, NBX = Math.ceil(FW / 4);
-                const key = (x, y) => (Math.round(x * 4) % (FW * 4) + FW * 4) % (FW * 4) + ',' + Math.round(y * 4); // 经度接缝：河段端点可落在 0..W 之外，按经度取模比对
+                const key = (x: any, y: any) => (Math.round(x * 4) % (FW * 4) + FW * 4) % (FW * 4) + ',' + Math.round(y * 4); // 经度接缝：河段端点可落在 0..W 之外，按经度取模比对
                 const startOf = new Map();
                 for (let r = 0; r < nRch; r++)
                     if (ro[r + 1] > ro[r])
@@ -710,7 +710,7 @@
                         indeg[t]++;
                     }
                 }
-                const bucket = new Map(), bx = x => Math.floor((((x % FW) + FW) % FW) / 4);
+                const bucket = new Map(), bx = (x: any) => Math.floor((((x % FW) + FW) % FW) / 4);
                 for (let r = 0; r < nRch; r++)
                     for (let k = ro[r]; k < ro[r + 1]; k++)
                         if (rp[k * 7 + 2] >= NAVQ) {
@@ -720,8 +720,8 @@
                                 bucket.set(b, L = []);
                             L.push(k, r);
                         }
-                const head = new Int32Array(nRch).fill(-1), users = Array.from({ length: nRch }, () => []);
-                allSettlements.forEach((st, si) => {
+                const head = new Int32Array(nRch).fill(-1), users: any = Array.from({ length: nRch }, () => []);
+                allSettlements.forEach((st: any, si: any) => {
                     if (st.fx === undefined || st.tier === 'site')
                         return;
                     let bd = 3.2, bkk = -1, br = -1;
@@ -750,7 +750,7 @@
                     users[br].push(si);
                 });
                 // 自上游向下游：有河港的河段，其下游河段整段通航（直到河口）
-                const queue = [];
+                const queue: any[] = [];
                 for (let r = 0; r < nRch; r++)
                     if (!indeg[r])
                         queue.push(r);
@@ -785,11 +785,11 @@
                 }
             }
             // 导航图：节点 = 城市/锚点，边 = 道路/海路（含长度与地形）
-            function traceRoute(r, lines, a, b) {
-                const cells = [];
+            function traceRoute(r: any, lines: any, a: any, b: any) {
+                const cells: any[] = [];
                 let km = 0, climb = 0;
-                const record = (x, y) => {
-                    const c = Math.min(H - 1, Math.max(0, Math.floor(y / 2))) * W + ((Math.floor(x / 2) % W) + W) % W;
+                const record = (x: any, y: any) => {
+                    const c = Math.min(HSoc - 1, Math.max(0, Math.floor(y / 2))) * WSoc + ((Math.floor(x / 2) % WSoc) + WSoc) % WSoc;
                     if (c !== cells.at(-1))
                         cells.push(c);
                 };
@@ -818,6 +818,6 @@
                 const lane = seaLanes[i];
                 lane.km = Math.round(traceRoute(r, lane.lines, settlements[r.a].cell, settlements[r.b].cell));
             }
-            const roadRecords = (() => { const idxOf = new Map(allSettlements.map((s, k) => [s, k])); return roads.map((r, k) => { const A = allNodes[r.a], B = allNodes[r.b]; return { imp: r.imp, a: A ? A.cell : -1, b: B ? B.cell : -1, sa: A && A.s && idxOf.has(A.s) ? idxOf.get(A.s) : -1, sb: B && B.s && idxOf.has(B.s) ? idxOf.get(B.s) : -1, cells: r.cells, lines: fineByRoute.get(k) }; }).filter(r => r.lines.length); })();
+            const roadRecords = (() => { const idxOf = new Map(allSettlements.map((s: any, k: any) => [s, k])); return roads.map((r: any, k: any) => { const A = allNodes[r.a], B = allNodes[r.b]; return { imp: r.imp, a: A ? A.cell : -1, b: B ? B.cell : -1, sa: A && A.s && idxOf.has(A.s) ? idxOf.get(A.s) : -1, sb: B && B.s && idxOf.has(B.s) ? idxOf.get(B.s) : -1, cells: r.cells, lines: fineByRoute.get(k) }; }).filter((r: any) => r.lines.length); })();
             return { roadOut, routeList, seaLanes, builtSea, riverLanes, refineStats, weldStats, weldLinks, roadRecords };
         }

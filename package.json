@@ -13,6 +13,9 @@
     "build:all": "npm run build:ts && npm run build:town-worker && npm run build:town-lab && npm run build:ui-parts && npm run build:society-parts && npm run build:globe && npm run build:world-package && npm run build:sim-parts",
     "build:ts": "node scripts/build-ts.cjs",
     "check:types": "tsc --noEmit",
+    "check:type-safety": "node scripts/check-type-safety.cjs",
+    "format": "prettier --write .prettierrc.json scripts/check-type-safety.cjs tests/type-safety-guard.test.cjs",
+    "format:check": "prettier --check .prettierrc.json scripts/check-type-safety.cjs tests/type-safety-guard.test.cjs",
     "prepare:single": "node scripts/prepare-single.cjs",
     "verify:package": "node scripts/verify-package.cjs"
   },
@@ -23,6 +26,7 @@
   },
   "devDependencies": {
     "esbuild": "0.25.12",
+    "prettier": "^3.10.3",
     "typescript": "^7.0.2"
   },
   "version": "1.0.0",

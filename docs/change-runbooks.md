@@ -62,3 +62,37 @@
 
 - `site/engine/town/town-view.js` 是历史 esbuild 打包快照（内联 18 个模块），**没有自动重打脚本**，但运行期由 `site/engine/index.html` 加载。
 - 修改城市生成逻辑（Worker 侧 `src/town/*.ts`）会通过 `build:all` 自动更新 `town-worker.js` 与 `town-lab.js`；修改城市交互/主页面渲染逻辑目前仍须改 `site/engine/town/town-view.js`，且必须核对 `git diff --stat` 确保没有整文件行尾转换，并同步抬高 `BUILD` 与 `index.html` 戳。
+
+---
+
+## 6. TS 类型安全棘轮与格式化（新增 any / 压基线 / 扩格式化范围时）
+
+1. **动手前自查**：运行 `npm run check:type-safety` 确认基线干净，并记下你要改文件的基线计数；改完再跑一次。失败信息按 `文件: 类别=现值 超过基线 N` 逐项列出。改到命中文件时另跑 `node scripts/check-type-safety.cjs --changed <base>`：该文件类型洞总数必须严格低于基线（基线为零的文件无此义务；纯空白 diff 自动豁免）。
+2. **消掉新增 any 的常用改法**：
+   - 函数参数无类型：按实际入参写具体接口/联合类型；只是透传给内部逻辑的，给参数定结构接口而不是 `Record<string, any>`；
+   - 无类型边界（`window`/`globalThis`、Worker `event.data`、WASM exports）：先接 `unknown`，用 `typeof`/`in` 守卫或类型谓词函数收窄，再在窄化后使用；
+   - IIFE 作用域参数：新模块直接写具体 Scope 接口；存量 `(function (G: any))` 只在所在域进入样板阶段时整域收紧。
+3. **确需登记基线时**：只有边界适配无法当场类型化（如第三方裸全局）才允许；在 `scripts/type-baseline.json` 对应文件把该类别计数上调到实际值（或跑 `node scripts/check-type-safety.cjs --write-baseline` 后人工核对 diff 只多了这一项），并在 PR 描述写明文件、类别、理由。禁止用该方式批量登记新代码。
+4. **压低基线时**：改好类型后跑 `node scripts/check-type-safety.cjs --write-baseline`，提交基线文件，PR 里报该文件前后计数。棘轮只比当前值与基线，不自动改基线。
+5. **抑制注释**：禁止新增 `@ts-ignore`/`@ts-nocheck`/`@ts-expect-error`/`eslint-disable`。唯一例外是 `parts/` 分段已登记的顶层 return 拼装场景（基线 16 处）；新增同类场景必须同时登记基线并在 PR 说明为何不能改分段骨架解决。
+6. **扩格式化范围**：确认某域完整 `.ts` 文件已在样板阶段跑通后，把文件加进 `package.json` 的 `format`/`format:check` 清单，跑 `npm run format` 再跑 `npm run build:all && npm run check:types && npm run verify:package` 与相关测试；格式化不改运行时行为时，生成产物应不变，若有变化按红线第 2 条同步抬戳。`parts/` 片段、生成的基线 JSON、`site/` 产物永远不进格式化清单。
+7. **更严的 tsconfig 开关**（如 `noUncheckedIndexedAccess`）：单开一个实验分支量错误数，按域逐个评估，禁止在未量测时直接改全仓开关。
+8. **存量分配表（谁做什么，不搞清零运动）**：基线命中按域计数如下（`scripts/type-baseline.json` 生成时刻的存量；`rust-kernel/` 与 `world-package.ts` 为 0 命中）。总量靠每个碰代码的人在自己改的文件上顺手下压，不设「某一个 PR 清零两万处」的目标：
+
+   | 域 | 命中文件 | 显式 any 合计 | `as unknown as` 双断言 | `@ts-ignore` |
+   |---|---|---|---|---|
+   | `ui` | 67 | 6823 | 21 | 0 |
+   | `society` | 88 | 4358 | 1 | 10 |
+   | `town` | 64 | 4299 | 1 | 0 |
+   | `sim` | 71 | 3894 | 0 | 6 |
+   | `citygen` | 10 | 2365 | 3 | 0 |
+   | 根目录小模块（coast-field 等 6 文件） | 6 | 4 | 8 | 0 |
+   | `kernels` | 1 | 0 | 1 | 0 |
+
+   推进顺序：先清空小域当样板（kernels、根目录小模块），再按单文件逐个认领大域文件（建议从所在域最近要改的文件开始）。认领时在自己 PR 描述写明文件与预期下调数，避免两人同改一个文件。基线为零的域（`rust-kernel/`、`world-package.ts`）没有认领任务，保持零即可。
+9. **给 AI Agent 的常驻指令（读到本节即执行，不需要任何人转抄或额外提示）**：
+   - 当你改动本仓库任何 `.ts` 文件时，先用 `npm run check:type-safety` 看该文件基线计数；计数为零时你只需保持零，禁止引入任何显式 `any` 与抑制注释；
+   - 计数大于零时，你必须在本次范围内把参数/返回值/字段补上具体类型或结构接口（无类型边界先 `unknown` 再用 `typeof`/`in` 守卫或类型谓词收窄），使该文件类型洞总数**严格低于基线**；一次任务以一个文件为宜，不顺手改邻域文件；不改变运行时逻辑、字符串与数值；
+   - 交付前依次跑：`node scripts/check-type-safety.cjs --write-baseline`（人工核对基线 diff 只降你改的文件）→ `node scripts/check-type-safety.cjs --changed <base>`（确认净下降）→ `npm run check:types` → `npm run build:all` → `npm run verify:package` → 相关单测，文件在格式化清单内时再跑 `npm run format:check`；
+   - 回报时写明该文件改动前后各类计数、新接口清单、测试结果与生成产物是否有变化（有变化按 AGENTS.md 红线第 2 条抬戳）；
+   - 禁止：全仓格式化、批量文本替换 `any`、调高基线、改 `parts/` 骨架、改存档/Worker 契约形状。纯空白格式化 diff 会被 `--changed` 自动豁免净下降要求，但逐类上限仍然适用。

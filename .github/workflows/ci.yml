@@ -16,6 +16,8 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
@@ -28,6 +30,13 @@ jobs:
 
       - name: Type-check TypeScript sources
         run: npm run check:types
+
+      - name: Check formatting (phase-1 scope)
+        run: npm run format:check
+
+      - name: Check type ratchet on changed files (PR only)
+        if: github.event_name == 'pull_request'
+        run: node scripts/check-type-safety.cjs --changed ${{ github.event.pull_request.base.sha }}
 
       - name: Check JavaScript syntax
         shell: bash

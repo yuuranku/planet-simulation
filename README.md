@@ -98,7 +98,7 @@
 
     python windows/server.py
 
-然后访问 <code>http://127.0.0.1:18971/</code>。服务器只监听本机，并将 <code>site/</code> 作为网站根目录。网页运行所需的脚本、样式、字体、图片、纹理和 WebAssembly 文件已经包含在仓库中，直接运行网页不需要先安装 Node.js。
+然后访问 <code>http://127.0.0.1:18971/</code>。服务器只监听本机，并将 <code>site/</code> 作为网站根目录。网页运行所需的脚本、样式、字体、图片、纹理和 WebAssembly 文件在执行 `npm run build:all`（及 `npm run build:wasm`）后生成到 `site/`（生成产物不入库）；正式发布包里已包含构建好的 `site/`，直接运行不需要先安装 Node.js。
 
 ### Node.js 构建
 
@@ -109,7 +109,9 @@
     go build -o planet-server ./server-go
     ./planet-server            # 或在 Windows/macOS 改为对应可执行文件名
 
-行为与 Python 版一致：只监听本机、占用时自动试备用端口、记住上次端口、重复启动自动复用已有实例；`--no-browser` 跳过自动打开浏览器，`-site <目录>` 或环境变量 `PLANET_SITE` 可指定网页目录（默认取可执行文件旁的 `site/`，其次当前工作目录的 `site/`）。在仓库根目录执行时直接读仓库的 `site/`。正式包里的桌面 ZIP 由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建（六个目标：三系统 × amd64/arm64）。
+正式发布包有两种形态（见 [<code>docs/packaging.md</code>](docs/packaging.md)）：ZIP 完整包（可执行文件 + `site/` + `manifest.json`），以及单文件自解压版（`planet-server-<版本>-<系统>-<架构>`，payload 内嵌在二进制里，双击即用，升级只需替换这一个文件）。单文件本地构建：先 `npm run build:all && npm run build:wasm && npm run prepare:single`，再用 `-tags payload` 构建（需先生成 `server-go/payload-manifest.json`，见发布工作流）。
+
+行为与 Python 版一致：只监听本机、占用时自动试备用端口、记住上次端口、重复启动自动复用已有实例；`--no-browser` 跳过自动打开浏览器，`-site <目录>` 或环境变量 `PLANET_SITE` 可指定网页目录（默认取可执行文件旁的 `site/`，其次当前工作目录的 `site/`）。在仓库根目录执行时直接读仓库的 `site/`。正式包里的桌面 ZIP 与单文件由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建（六个目标：三系统 × amd64/arm64，同一 payload 构建两次封装），并经统一校验脚本核对关键文件与 manifest 哈希。
 
 注意：桌面版 ZIP 是免安装运行包，不含安装程序；macOS 二进制未签名，首次运行需右键「打开」；Windows 未签名程序可能触发 SmartScreen 提示，请仅从本仓库 Releases 下载。
 

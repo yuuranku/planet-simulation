@@ -54,14 +54,16 @@
             new TextEncoder().encode(text).length <= 65536, '模组清单须为不超过 64 KiB 的文本');
         return validate(JSON.parse(text.replace(/^\uFEFF/, '')));
     }
+    // Only already embedded schema-1 snapshots can skip the installation version gate.
+    const snapshot = Symbol('stored snapshot');
     function resolve(selected, game) {
-        check(matches(gameVersion, game), '游戏版本格式错误');
+        check(game === snapshot || matches(gameVersion, game), '游戏版本格式错误');
         check(Array.isArray(selected) && selected.length <= 256, '组合最多允许 256 个模组');
         const byId = new Map(), pending = new Map(), result = [];
         for (const item of selected) {
             const m = validate(item);
             check(!byId.has(m.id), '组合中存在重复模组 ' + m.id);
-            check(m.gameVersions.includes(game), m.id + ' 不支持游戏版本 ' + game);
+            if (game !== snapshot) check(m.gameVersions.includes(game), m.id + ' 不支持游戏版本 ' + game);
             byId.set(m.id, m);
         }
         for (const m of byId.values()) {
@@ -191,5 +193,14 @@
         }
         return values;
     }
-    G.ModManifest = Object.freeze({ validate, parse, resolve, compile, unpack, presets });
+    function restore(items) {
+        check(Array.isArray(items) && items.length > 0, '模组快照不能为空');
+        return compile(items, snapshot);
+    }
+    function equivalent(a,b) {
+        const stable = value => JSON.stringify(value, (_,v) => record(v)
+            ? Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]])) : v);
+        return stable(a) === stable(b);
+    }
+    G.ModManifest = Object.freeze({ restore, equivalent, validate, parse, resolve, compile, unpack, presets });
 })(globalThis);

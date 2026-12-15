@@ -110,3 +110,28 @@ test('wizard presets, world keys and cloned worker payloads stay isolated', () =
     assert.equal(C.toCfg(state).modVisuals,undefined);
     assert.equal(C.encode(state),clean);
 });
+test('stored snapshots survive patch releases but new profiles still check versions', () => {
+    const M = env.ModManifest;
+    const old = [mod('jade', { rules: { titleColor: '#abcdef' } })];
+    assert.throws(() => M.compile(old, '1.7.0.6'), /不支持/);
+    assert.equal(M.restore(old).titleColor, '#abcdef');
+    for (const bad of [[], null, [mod('jade',{schema:2})], [mod('jade',{rules:{accent:'url(a)'}})]])
+        assert.throws(() => M.restore(bad));
+    const G = {ModManifest:M, HumanRules:{VERSION:1}, Military:{validateRules:()=>({})}};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/config.js'),'utf8'),
+        {window:G, URLSearchParams});
+    const st = G.Config.defaults();
+    const original = G.Config.encode(st);
+    assert.equal(G.Config.encode({...st, modSnapshot:[]}), original);
+    assert.throws(() => G.Config.validateState({...st, modSnapshot:[]}), /快照/);
+    assert.doesNotThrow(() => G.Config.toCfg({...st, modSnapshot:old}));
+});
+test('equivalence ignores object insertion order, preserving array order and values', () => {
+    const {equivalent} = env.ModManifest;
+    const a = {rules:{accent:'#112233',titleColor:'#334455'},requires:{a:'*',b:'*'}};
+    const b = {requires:{b:'*',a:'*'},rules:{titleColor:'#334455',accent:'#112233'}};
+    assert.ok(equivalent(a,b));
+    b.requires.a='1.0.0';
+    assert.ok(!equivalent(a,b));
+    assert.ok(!equivalent(['a','b'],['b','a']));
+});

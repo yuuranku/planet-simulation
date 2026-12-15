@@ -3864,7 +3864,7 @@
                 return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
             deleteWorld: w => { if (w.builtin) return; files.del(w.key); storeSaved(loadSaved().filter(x => x.key !== w.key)); },
             renameWorld: renameSavedWorld,
-            createWorld: () => G.NativeMods.create(wizardState(), initial => G.Wizard.open(initial, st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true))
+            createWorld: () => G.Wizard.open(wizardState(), st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true, false, G.NativeMods.selection())
         });
         if (G.BuiltinEarth.matches(location.hash.slice(1))) {
             const rec = recordOf(G.BuiltinEarth.record.key);

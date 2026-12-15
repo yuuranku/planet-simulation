@@ -14,3 +14,9 @@
 #mcGuide{margin-top:12px;padding:14px;background:#101c28;border-left:3px solid #d6b477}
 #mcGuide ol{padding-left:22px;list-style:decimal}
 #mcGuide p{margin:8px 0}
+@media(max-width:1100px), (max-height:540px){
+  .ob-foot .libs:has(#openNativeMods){display:grid;grid-template-columns:repeat(auto-fit,minmax(98px,1fr));width:100%;height:auto;gap:4px}
+  .ob-foot .libs:has(#openNativeMods) button{margin:0;padding:0 2px;min-height:44px;gap:4px;justify-content:center;min-width:0}
+  .ob-foot:has(#openNativeMods){height:auto;flex-wrap:wrap}
+}
+@media(max-height:540px){.atlas-android .ob-foot .libs:has(#openNativeMods) .g{display:none}}

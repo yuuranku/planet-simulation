@@ -26,7 +26,7 @@
     let commandQueue = Promise.resolve();
     function summary(record) {
         const { key, name, updated, thumb, summary, builtin } = record;
-        return { key, name, updated, thumb, summary, builtin, mods: record.state?.modSnapshot?.map(m => m.id+"@"+m.version), seed: record.state?.seed };
+        return { key, name, updated, thumb, summary, builtin, mods: Array.isArray(record.state?.modSnapshot) ? record.state.modSnapshot.map(m => m?.id+'@'+m?.version) : [], seed: record.state?.seed };
     }
     function publishWorlds() {
         send('worlds', { worlds: WorldStore.list().map(summary) });
@@ -75,7 +75,7 @@
         const field = app.data.magic;
         const realms = preview && app.state.magic?.terrain && field?.regions ?
             { key, cW: field.cW, cH: field.cH, regions: field.regions } : null;
-        send('world', { world: { preview, realms, key, name, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
+        send('world', { world: { preview, realms, key, name, theme: app.state.modSnapshot ? window.ModManifest.restore(app.state.modSnapshot) : null, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
                 width: app.data.W, height: app.data.H, countries: stats.countries, provinces: stats.provinces,
                 settlements: stats.settlements, population: stats.population } });
     }

@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1705mods' + worldHash;
+            engine.src = 'engine/index.html?v=1705mods2' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -191,7 +191,20 @@
         $('sbCode').textContent = info.code + '·' + (mode === 'map' ? codeOf(topicGroups, topic) : mode === 'edit' ? codeOf(editGroups, step) : 'T');
         $('worldStats').textContent = draft ? draft.name : world?.summary || '';
     }
+    function syncWorldTheme(theme) {
+        for (const [element, property, color] of [
+            [document.documentElement, '--accent', theme?.accent],
+            [$('currentName'), 'color', theme?.titleColor],
+            [$('drawerWorld'), 'color', theme?.titleColor],
+            [$('worldStats'), 'color', theme?.statsColor]
+        ]) {
+            if (typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color))
+                element.style.setProperty(property, color, 'important');
+            else element.style.removeProperty(property);
+        }
+    }
     function render() {
+        syncWorldTheme(draft ? null : world?.theme);
         const state = phase();
         shell.dataset.mode = mode;
         shell.dataset.engine = state;
@@ -1539,6 +1552,12 @@
     });
     if (android) {
         window.__androidBack = () => {
+            const dialog = document.querySelector('dialog[open]');
+            if (dialog) {
+                if (dialog.dispatchEvent(new Event('cancel', {cancelable:true})) && dialog.open)
+                    dialog.close();
+                return true;
+            }
             if (uiHidden) {
                 setUiHidden(false);
                 return true;

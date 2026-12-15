@@ -35,7 +35,7 @@
             if (zr < min) continue;
             const width = size * weight * (light ? .82 : 1);
             const alpha = Math.min(1, .58 + 1.6 * (zr / min - 1));
-            if (!light) beds.push({ key, color: 'rgba(255,250,226,.62)', width: width + .96, alpha });
+            if (!light) beds.push({ key, bed: true, color: 'rgba(255,250,226,.62)', width: width + .96, alpha });
             lines.push({ key, color: light ? amber : color, width, alpha });
         }
         // 路口处先画所有衬线，避免干道的浅边把支路截断。
@@ -221,10 +221,10 @@
                 (g, a, b) => {
                     const glyph = this.visuals?.marker;
                     if (!glyph || port || kind === 'site') return G.MapIcons.drawCity(g, a, b, kind, { r, port });
-                    const size = Math.max(1, r * 2 / 9);
+                    const size = r * 2 / 9;
                     g.fillStyle = this.visuals.markerColor || '#173957';
                     for (let i=0; i<81; i++) if (glyph[i] === '1')
-                        g.fillRect(a+(i%9-4.5)*size, b+(Math.floor(i/9)-4.5)*size, size+.15, size+.15);
+                        g.fillRect(a+(i%9-4.5)*size, b+(Math.floor(i/9)-4.5)*size, size, size);
                 });
         }
         wonder(c, x, y, w, r) {
@@ -1458,9 +1458,9 @@
                     c.stroke(V(RV));
                     c.setLineDash([]);
                 }
-                for (const { key, color, width, alpha } of strokes) {
+                for (const { key, color, width, alpha, bed } of strokes) {
                     c.globalAlpha = alpha;
-                    c.strokeStyle = this.d.modVisuals?.roadColor || color;
+                    c.strokeStyle = bed ? color : (this.d.modVisuals?.roadColor || color);
                     c.lineWidth = width * px;
                     c.stroke(V(land[key]));
                 }

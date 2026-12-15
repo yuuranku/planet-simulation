@@ -110,6 +110,13 @@
         const indexed = new Map(state.packages.map(m => [key(m),m]));
         for (const id of ids) {
             const m = indexed.get(id);
+            if (!m) {
+                const missing = document.createElement('button');
+                missing.textContent = '移除缺失项 '+id;
+                missing.onclick = () => { active().splice(active().indexOf(id),1); render(); };
+                list.append(missing);
+                continue;
+            }
             const filter=el('#mcFilter').value;
             if(filter==='on' && !active().includes(id) || filter==='off' && active().includes(id)) continue;
             if(filter==='preset' && !Object.keys(m.rules).some(k=>k.startsWith('preset.'))) continue;
@@ -142,7 +149,7 @@
             });
             list.append(row);
         }
-        if (!list.children.length) list.textContent = q?'没有匹配结果':'尚未安装模组。可导入 JSON 或含 mod.json 的 ZIP。';
+        if (!list.children.length) list.textContent = state.packages.length?'没有匹配结果':'尚未安装模组。可导入 JSON 或含 mod.json 的 ZIP。';
         try {
             const mods=resolve();
             compile(mods);
@@ -151,11 +158,12 @@
         } catch(e) { error(e); el('#mcSave').disabled=true; }
     }
     let saved = [];
-    const ready = read().then(()=> { const items=resolve(); compile(items); saved=items; count(); }).catch(e=>{button.title=e.message;});
+    const ready = read().then(()=> { const items=resolve(); compile(items); saved=items; }).catch(e=>{button.title=e.message;}).finally(count);
     button.onclick = async () => {
         await ready;
+        if (panel.open) return;
         panel.showModal();
-        if(!state) { message(button.title || '本机存储不可用'); panel.querySelectorAll('button:not(#mcClose),input,select').forEach(b=>b.disabled=true); return; }
+        if(!state) { message(button.title || '本机存储不可用'); panel.querySelectorAll('button:not(#mcClose):not(#mcHelp),input,select').forEach(b=>b.disabled=true); return; }
         state=structuredClone(baseline || state);
         render();
     };
@@ -177,11 +185,11 @@
     };
     el('#mcNew').onclick=()=>{
         const name=prompt('新组合名称')?.trim();
-        if(name && name.length<=48 && !state.profiles.some(p=>p.name===name)){
-            state.profiles.push({name,order:[...active()]});
-            state.current=state.profiles.length-1;
-            render();
-        }
+        if(!name) return;
+        if(name.length>48 || state.profiles.some(p=>p.name===name)) return message('名称过长或已有同名组合');
+        state.profiles.push({name,order:[...active()]});
+        state.current=state.profiles.length-1;
+        render();
     };
     el('#mcReset').onclick=()=>{active().length=0;render();};
     el('#mcImport').onclick=()=>el('[type=file]').click();
@@ -202,11 +210,14 @@
                 for(const m of items){
                     const old=state.packages.find(x=>key(x)===key(m));
                     if(!old) additions.push(m);
-                    else if(JSON.stringify(old)!==JSON.stringify(m)) throw Error('同版本内容不同 '+key(m));
+                    else if(!M.equivalent(old,m)) throw Error('同版本内容不同 '+key(m));
                 }
                 if(state!==draft || !panel.open)return;
                 state.packages.push(...additions);
-                state.profiles.push({name:'导入组合 '+(state.profiles.length+1),order:items.map(key)});
+                let n=1;
+                const names=new Set(state.profiles.map(p=>p.name));
+                while(names.has('导入组合 '+n)) n++;
+                state.profiles.push({name:'导入组合 '+n,order:items.map(key)});
                 state.current=state.profiles.length-1;
             }else{
                 const m=await M.unpack(bytes);
@@ -252,12 +263,8 @@
         }catch(e){error(e);}
     };
     function apply(st) {
-        const theme = M.compile(st.modSnapshot || [],version);
+        const theme = st.modSnapshot ? M.restore(st.modSnapshot) : {};
         for (const [element, prop, value] of [
-            [host.documentElement,'--accent',theme.accent],
-            [host.getElementById('currentName'),'color',theme.titleColor],
-            [host.getElementById('drawerWorld'),'color',theme.titleColor],
-            [host.getElementById('worldStats'),'color',theme.statsColor],
             [document.documentElement,'--accent',theme.accent],
             [document.getElementById('worldName'),'color',theme.titleColor],
             [document.getElementById('worldStats'),'color',theme.statsColor]
@@ -267,11 +274,17 @@
             else element.style.removeProperty(prop);
         }
     }
-    G.NativeMods={ready,apply,open:button.onclick,create(st,open){
-        delete st.modSnapshot;
-        if(saved.length && confirm('使用当前组合创建世界？取消将使用原版。\n'+saved.map(key).join('\n')))
+    // Ask once per wizard, only after a supported source has been chosen.
+    function selection() {
+        let selected;
+        return st => {
+            delete st.modSnapshot;
+            if (!saved.length) return;
+            selected ??= confirm('使用当前组合创建世界？取消将使用原版。\n'+saved.map(key).join('\n'));
+            if (!selected) return;
             st.modSnapshot=structuredClone(saved);
-        if(st.modSnapshot) Object.assign(st.a,M.presets(compile(saved),G.Config.Q));
-        open(st);
-    }};
+            Object.assign(st.a,M.presets(compile(saved),G.Config.Q));
+        };
+    }
+    G.NativeMods={ready,apply,open:button.onclick,selection};
 })(window);

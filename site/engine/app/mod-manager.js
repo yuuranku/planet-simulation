@@ -21,7 +21,7 @@
           <li>启用模组，检查窗口底部的加载顺序，点击保存组合。</li>
           <li>新建世界时确认使用组合。旧世界继续使用各自的快照。</li>
         </ol>
-        <p>同一模组只启用一个版本。缺少前置包时先安装并启用它。遇到互斥或重复字段，请禁用冲突项。</p>
+        <p>同一模组只启用一个版本。缺少前置包时先安装并启用它。只有直接声明前置关系才能覆盖同名规则。↑↓ 调整同等条件下的加载顺序。</p>
         <p>恢复原版只清空当前组合。换设备前导出组合，并另外导出世界文件。反馈问题可使用导出诊断。</p>
       </div>
       <p>只影响下一次创建的世界。已有世界沿用创建时保存的模组快照。关闭将放弃未保存的更改。</p>
@@ -70,11 +70,11 @@
             };
         });
     }
-    const labels = {accent:'强调色',titleColor:'世界名称',statsColor:'世界统计',
-        marker:'地图图标',markerColor:'图标色',roadColor:'陆路颜色',townTint:'城镇色调'};
-    function compile(mods) {
-        const rules=M.compile(mods,version);
-        M.presets(rules,G.Config.Q);
+    function compile(mods, report) {
+        const {rules,overrides}=M.analyze(mods,version);
+        if(report) report.push(...overrides);
+        for (const m of mods) M.presets(m.rules,G.Config.Q);
+
         return rules;
     }
     function download(name, value) {
@@ -119,8 +119,8 @@
             }
             const filter=el('#mcFilter').value;
             if(filter==='on' && !active().includes(id) || filter==='off' && active().includes(id)) continue;
-            if(filter==='preset' && !Object.keys(m.rules).some(k=>k.startsWith('preset.'))) continue;
-            if(filter==='theme' && !Object.keys(m.rules).some(k=>!k.startsWith('preset.'))) continue;
+            if(filter==='preset' && !Object.keys(M.pick(m.rules,'wizard')).length) continue;
+            if(filter==='theme' && !Object.keys(M.pick(m.rules,'ui','map','town')).length) continue;
             if (!(m.name + id).toLowerCase().includes(q)) continue;
             const row = document.createElement('article'), name = document.createElement('span');
             const i = active().indexOf(id);
@@ -132,9 +132,9 @@
                 row.append(b);
             };
             name.textContent = m.name + ' · ' + id + '  ' + Object.entries(m.rules).map(([k,v]) =>
-                (labels[k] || '预设 '+k.slice(7))+' '+(k==='marker'?'9×9':v)).join('  ');
+                M.describe(k).label+' '+k+' '+(M.describe(k).type==='bitmap'?'9×9':v)).join('  ');
             const info = document.createElement('small');
-            info.textContent = '适用 '+m.gameVersions.join(' / ')+
+            info.textContent = [m.author,m.description,m.license,m.homepage].filter(Boolean).map(v=>v+' · ').join('')+'适用 '+m.gameVersions.join(' / ')+
                 Object.entries(m.requires).map(([id,v])=>' · 依赖 '+id+' '+v).join('')+
                 m.conflicts.map(id=>' · 互斥 '+id).join('');
             name.append(document.createElement('br'), info);
@@ -152,8 +152,10 @@
         if (!list.children.length) list.textContent = state.packages.length?'没有匹配结果':'尚未安装模组。可导入 JSON 或含 mod.json 的 ZIP。';
         try {
             const mods=resolve();
-            compile(mods);
-            message('加载顺序 · '+(mods.map(key).join(' → ') || '原版'));
+            const overrides=[];
+            compile(mods,overrides);
+            message('加载顺序 · '+(mods.map(key).join(' → ') || '原版')+
+                overrides.map(o=>' · '+o.to+' 覆盖 '+o.from+' 的 '+o.name).join(''));
             el('#mcSave').disabled=false;
         } catch(e) { error(e); el('#mcSave').disabled=true; }
     }
@@ -221,6 +223,7 @@
                 state.current=state.profiles.length-1;
             }else{
                 const m=await M.unpack(bytes);
+                M.presets(m.rules,G.Config.Q);
                 if(state!==draft || !panel.open)return;
                 if(state.packages.some(x=>key(x)===key(m))) throw Error('同版本已安装');
                 state.packages.push(m);
@@ -263,7 +266,7 @@
         }catch(e){error(e);}
     };
     function apply(st) {
-        const theme = st.modSnapshot ? M.restore(st.modSnapshot) : {};
+        const theme = st.modSnapshot?.length ? M.pick(M.restore(st.modSnapshot),'ui') : {};
         for (const [element, prop, value] of [
             [document.documentElement,'--accent',theme.accent],
             [document.getElementById('worldName'),'color',theme.titleColor],
@@ -276,8 +279,11 @@
     }
     // Ask once per wizard, only after a supported source has been chosen.
     function selection() {
+        const applied = new WeakSet();
         let selected;
         return st => {
+            if (applied.has(st)) return;
+            applied.add(st);
             delete st.modSnapshot;
             if (!saved.length) return;
             selected ??= confirm('使用当前组合创建世界？取消将使用原版。\n'+saved.map(key).join('\n'));

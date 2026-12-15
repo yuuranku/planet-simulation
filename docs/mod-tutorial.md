@@ -40,6 +40,8 @@
 Compress-Archive -LiteralPath mod.json,map.json -DestinationPath indigo-1.1.0.zip
 ```
 
+macOS / Linux 在同一目录运行 `zip -X indigo-1.1.0.zip mod.json map.json`。Windows 资源管理器中同时选中两个文件，右键压缩为 ZIP，避免选中外层目录。
+
 打开 ZIP 检查第一层直接显示两个文件。也可以用普通 ZIP 工具选择“存储”或“Deflate”，不要加密、加注释或套文件夹。
 
 ## 3. 验收和分享
@@ -50,3 +52,15 @@ Compress-Archive -LiteralPath mod.json,map.json -DestinationPath indigo-1.1.0.zi
 4. 发布时使用自己的 ID，更新时保持 ID 不变并递增版本。只列入实际验证过的游戏版本。
 
 扩展字段、包大小限制和依赖写法见 [Mod API 开发文档](mod-api.md)。
+
+## 4. 验证多文件示例
+
+[绿洲扩展](examples/oasis/mod.json)依赖[青玉](examples/theme/mod.json)，覆盖强调色。道路、图标和城镇配色在 [map.json](examples/oasis/map.json)，日长在 [wizard.json](examples/oasis/wizard.json)。进入 docs/examples/oasis，选中三个 JSON 压缩为 oasis.zip，或运行 `zip -X oasis.zip mod.json map.json wizard.json`。
+
+安装 Node.js 22 或更新版本。在仓库根目录运行以下命令，无需启动游戏或安装依赖。
+
+```sh
+node docs/check-mod.cjs docs/examples/theme/mod.json docs/examples/oasis/oasis.zip
+```
+
+应显示两个包及 accent 覆盖关系。校验自己的单包可运行 `node docs/check-mod.cjs 路径/mod.json`，有前置包时一并传入。校验失败会显示原因并以非零状态退出。游戏中需分别导入青玉 JSON 和绿洲 ZIP，启用两者再保存。

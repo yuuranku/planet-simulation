@@ -1,7 +1,8 @@
 // Schema 1 metadata shared by the page and classic workers. No package code runs here.
 (function (G) {
     'use strict';
-    const fields = new Set(['schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'rules']);
+    const metadata = Object.freeze({author:100, description:500, license:100, homepage:512});
+    const fields = new Set([...Object.keys(metadata), 'schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'rules']);
     const version = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
     const gameVersion = /^\d{1,9}(?:\.\d{1,9}){3}$/;
     const id = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
@@ -18,6 +19,28 @@
             context + ' 格式错误或存在重复项');
         return Object.freeze(values.slice());
     }
+    const target = /^\d{1,9}\.\d{1,9}\.(?:\*|\d{1,9}\.(?:\*|\d{1,9}))$/;
+    const color = (scope,label) => ({scope,label,type:'color',validate:v => /^#[a-f0-9]{6}$/i.test(v)});
+    const SCHEMA = Object.freeze({
+        accent: color('ui','强调色'),
+        titleColor: color('ui','世界名称'),
+        statsColor: color('ui','世界统计'),
+        markerColor: color('map','图标色'),
+        roadColor: color('map','陆路颜色'),
+        townTint: color('town','城镇色调'),
+        marker: {scope:'map',label:'地图图标',type:'bitmap',validate:v => /^[01]{81}$/.test(v),
+            normalize:v => Array.isArray(v) && v.length===9 && v.every(row=>typeof row==='string' && /^[01]{9}$/.test(row)) ? v.join('') : v},
+        'preset.*': {scope:'wizard',label:'预设',type:'choice',validate:v => /^[a-zA-Z0-9.]{1,24}$/.test(v)}
+    });
+    for (const spec of Object.values(SCHEMA)) Object.freeze(spec);
+    function describe(name) {
+        if (/^preset\.[a-zA-Z]{1,32}$/.test(name)) return SCHEMA['preset.*'];
+        return name !== 'preset.*' && Object.hasOwn(SCHEMA,name) ? SCHEMA[name] : undefined;
+    }
+    const capabilities = () => Object.freeze(Object.keys(SCHEMA));
+    function pick(rules,...scopes) {
+        return Object.fromEntries(Object.entries(rules).filter(([k]) => scopes.includes(describe(k)?.scope)));
+    }
     function validate(m) {
         check(record(m) && m.schema === 1, '不支持的模组清单格式');
         for (const field of Object.keys(m))
@@ -26,18 +49,28 @@
         const key = m.id;
         check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100, key + ' 名称无效');
         check(matches(version, m.version), key + ' 版本无效');
-        const rules = m.rules === undefined ? {} : m.rules;
-        check(record(rules), key + ' 样式须为对象');
-        for (const [k,v] of Object.entries(rules)) {
-            let valid = typeof v === 'string';
-            if (['accent','titleColor','statsColor','roadColor','townTint','markerColor'].includes(k))
-                valid &&= /^#[a-f0-9]{6}$/i.test(v);
-            else if (k === 'marker') valid &&= /^[01]{81}$/.test(v);
-            else if (k.startsWith('preset.')) valid &&= /^preset\.[a-zA-Z]{1,32}$/.test(k) && /^[a-zA-Z0-9.]{1,24}$/.test(v);
-            else valid = false;
-            check(valid, key + ' 不支持的扩展字段或值 ' + k);
+        const info = {};
+        for (const [field,limit] of Object.entries(metadata)) {
+            if (!Object.hasOwn(m,field)) continue;
+            const v = m[field];
+            check(typeof v==='string' && v.trim() && v.length<=limit && !/[\x00-\x1f\x7f]/.test(v), key+' 无效的 '+field);
+            if (field==='homepage') {
+                let url;
+                try { url = new URL(v); } catch {}
+                check(url && /^https?:$/.test(url.protocol) && !url.username && !url.password, key+' 无效的 homepage');
+            }
+            info[field]=v.trim();
         }
-        const games = list(m.gameVersions, gameVersion, key + ' gameVersions');
+        const input = m.rules === undefined ? {} : m.rules;
+        check(record(input), key + ' 规则须为对象');
+        const rules = {};
+        for (const [k,v] of Object.entries(input)) {
+            const spec = describe(k);
+            const value = spec?.normalize ? spec.normalize(v) : v;
+            check(spec && typeof value==='string' && spec.validate(value), key + ' 不支持的扩展字段或值 ' + k);
+            rules[k]=value;
+        }
+        const games = list(m.gameVersions, target, key + ' gameVersions');
         check(games.length, key + ' 未指定游戏版本');
         const deps = m.requires === undefined ? {} : m.requires;
         check(record(deps) && Object.keys(deps).length <= 256, key + ' requires 必须为版本映射');
@@ -45,7 +78,7 @@
             check(matches(id, dep) && (wanted === '*' || matches(version, wanted)), key + ' 依赖格式错误 ' + dep);
         const refs = field => list(m[field] === undefined ? [] : m[field], id, key + ' ' + field);
         return Object.freeze({
-            rules: Object.freeze({ ...rules }), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
+            ...info, rules: Object.freeze(rules), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
             requires: Object.freeze({ ...deps }), loadAfter: refs('loadAfter'), conflicts: refs('conflicts')
         });
     }
@@ -63,7 +96,7 @@
         for (const item of selected) {
             const m = validate(item);
             check(!byId.has(m.id), '组合中存在重复模组 ' + m.id);
-            if (game !== snapshot) check(m.gameVersions.includes(game), m.id + ' 不支持游戏版本 ' + game);
+            if (game !== snapshot) check(m.gameVersions.some(v => v.endsWith('*') ? game.startsWith(v.slice(0,-1)) : game===v), m.id + ' 不支持游戏版本 ' + game);
             byId.set(m.id, m);
         }
         for (const m of byId.values()) {
@@ -99,19 +132,28 @@
         }
         return Object.freeze(result);
     }
-    function compile(items, game) {
+    function analyze(items, game) {
+        const overrides = [];
         const rules = {};
         const owners = new Map();
         const ordered = resolve(items, game);
         check(JSON.stringify(ordered).length <= 262144, '组合快照超过容量限制');
         for (const m of ordered) {
             for (const [name, value] of Object.entries(m.rules)) {
-                check(!Object.hasOwn(rules, name), m.id + ' 与 ' + owners.get(name) + ' 重复定义规则 ' + name);
+                const previous = owners.get(name);
+                if (previous) {
+                    check(Object.hasOwn(m.requires,previous) || m.loadAfter.includes(previous),
+                        m.id + ' 与 ' + previous + ' 重复定义规则 ' + name);
+                    overrides.push(Object.freeze({name,from:previous,to:m.id}));
+                }
                 owners.set(name, m.id);
                 rules[name] = value;
             }
         }
-        return Object.freeze(rules);
+        return Object.freeze({rules:Object.freeze(rules), overrides:Object.freeze(overrides)});
+    }
+    function compile(items,game) {
+        return analyze(items,game).rules;
     }
     // Read a bounded collection of data files in memory. No paths are extracted.
     async function unpack(bytes) {
@@ -169,7 +211,7 @@
             ranges[count-1][1]===directory && files.has('mod.json'),'ZIP 缺少 mod.json 或区间异常');
         const manifest=JSON.parse(files.get('mod.json'));
         check(record(manifest),'清单须为对象');
-        // Extra JSON files are fragments of one declarative package.
+        // Schema 1 reserves subdirectories for future formats. Only root JSON rule fragments are accepted.
         const combined=Object.create(null);
         for(const [name,text] of files){
             const fragment=name==='mod.json' ? (manifest.rules===undefined ? {} : manifest.rules) : JSON.parse(text);
@@ -185,7 +227,7 @@
     function presets(rules, questions) {
         const values = {};
         for (const [k,v] of Object.entries(rules)) {
-            if (!k.startsWith('preset.')) continue;
+            if (describe(k)?.type !== 'choice') continue;
             const id = k.slice(7);
             const question = questions.find(q => q.id === id);
             check(question?.o.some(option => option[0] === v), '无效向导选项 '+id+' '+v);
@@ -202,5 +244,5 @@
             ? Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]])) : v);
         return stable(a) === stable(b);
     }
-    G.ModManifest = Object.freeze({ restore, equivalent, validate, parse, resolve, compile, unpack, presets });
+    G.ModManifest = Object.freeze({ SCHEMA, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets });
 })(globalThis);

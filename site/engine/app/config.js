@@ -521,9 +521,8 @@
             out.era = out.endYear >= INDUSTRIAL_FROM ? 2 : 1;
             out.ageLabel = ageLabel(out.endYear);
         }
-        if (st.modSnapshot) {
-            const {roadColor,markerColor,marker,townTint} = G.ModManifest.restore(st.modSnapshot);
-            out.modVisuals = {roadColor,markerColor,marker,townTint};
+        if (st.modSnapshot?.length) {
+            out.modVisuals = G.ModManifest.pick(G.ModManifest.restore(st.modSnapshot),'map','town');
         }
         return out;
     }

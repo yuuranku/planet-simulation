@@ -75,7 +75,7 @@
         const field = app.data.magic;
         const realms = preview && app.state.magic?.terrain && field?.regions ?
             { key, cW: field.cW, cH: field.cH, regions: field.regions } : null;
-        send('world', { world: { preview, realms, key, name, theme: app.state.modSnapshot ? window.ModManifest.restore(app.state.modSnapshot) : null, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
+        send('world', { world: { preview, realms, key, name, theme: app.state.modSnapshot?.length ? window.ModManifest.pick(window.ModManifest.restore(app.state.modSnapshot),'ui') : null, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
                 width: app.data.W, height: app.data.H, countries: stats.countries, provinces: stats.provinces,
                 settlements: stats.settlements, population: stats.population } });
     }

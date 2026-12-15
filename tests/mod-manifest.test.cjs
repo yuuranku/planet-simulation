@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
-const env = { TextEncoder, TextDecoder, Blob, DecompressionStream };
+const env = { URL, TextEncoder, TextDecoder, Blob, DecompressionStream };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../site/engine/core/mod-manifest.js'), 'utf8'), env);
 const { parse, resolve } = env.ModManifest;
 const game = '1.7.0.4';
@@ -123,6 +123,7 @@ test('stored snapshots survive patch releases but new profiles still check versi
     const st = G.Config.defaults();
     const original = G.Config.encode(st);
     assert.equal(G.Config.encode({...st, modSnapshot:[]}), original);
+    assert.equal(G.Config.toCfg({...st,modSnapshot:[]}).modVisuals,undefined);
     assert.throws(() => G.Config.validateState({...st, modSnapshot:[]}), /快照/);
     assert.doesNotThrow(() => G.Config.toCfg({...st, modSnapshot:old}));
 });
@@ -134,4 +135,58 @@ test('equivalence ignores object insertion order, preserving array order and val
     b.requires.a='1.0.0';
     assert.ok(!equivalent(a,b));
     assert.ok(!equivalent(['a','b'],['b','a']));
+});
+
+test('registry isolates scopes and normalizes row arrays without changing inputs', () => {
+    const M=env.ModManifest, rows=Array(9).fill('101010101');
+    const rules=M.compile([mod('a',{rules:{marker:rows,accent:'#abcdef','preset.day':'20'}})],game);
+    assert.ok(Object.isFrozen(M.SCHEMA) && Object.isFrozen(M.SCHEMA.marker));
+    assert.ok(M.capabilities().includes('preset.*'));
+    assert.equal(M.describe('preset.day').scope,'wizard');
+    assert.deepEqual(Object.keys(M.pick(rules,'map','town')),['marker']);
+    assert.equal(rules.marker,rows.join(''));
+    for (const bad of [{marker:rows.slice(1)},{marker:[...rows.slice(1),'1']},{'preset.*':'20'},{constructor:'1'}])
+        assert.throws(()=>M.validate(mod('a',{rules:bad})));
+});
+test('metadata is bounded and game wildcard matches whole trailing components', () => {
+    const M=env.ModManifest;
+    for (const v of ['1.7.*','1.7.0.*']) {
+        const item=mod('a',{gameVersions:[v],author:' Ann ',homepage:'https://example.org'});
+        assert.equal(M.resolve([item],game)[0].author,'Ann');
+        assert.throws(()=>M.resolve([item],'1.70.0.4'));
+        assert.throws(()=>M.resolve([item],v));
+    }
+    for (const v of ['*','1.*','1.7.*.1','1.7.0.4*'])
+        assert.throws(()=>M.validate(mod('a',{gameVersions:[v]})));
+    for (const bad of [{license:2},{author:' '},{description:'x'.repeat(501)},{homepage:'javascript:foo'}])
+        assert.throws(()=>M.validate(mod('a',bad)));
+});
+test('only direct predecessors can be overridden and snapshots reproduce the result', () => {
+    const M=env.ModManifest;
+    const a=mod('a',{rules:{roadColor:'#123456'}});
+    for (const dep of [{requires:{a:'*'}},{loadAfter:['a']}]) {
+        const b=mod('b',{...dep,rules:{roadColor:'#ffffff'}});
+        const result=M.analyze([b,a],game);
+        assert.equal(result.rules.roadColor,'#ffffff');
+        assert.deepEqual({...result.overrides[0]},{name:'roadColor',from:'a',to:'b'});
+        assert.equal(M.restore([b,a]).roadColor,'#ffffff');
+        assert.throws(()=>M.compile([a,b,mod('c',{loadAfter:['a'],rules:a.rules})],game),/重复/);
+    }
+});
+test('documented multi-file package loads with its dependency and wizard choices',async()=>{
+    const M=env.ModManifest, G={};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/config.js'),'utf8'),{window:G,URLSearchParams});
+    const read=name=>fs.readFileSync(path.join(__dirname,'../docs/examples',name));
+    const files=Object.fromEntries(['mod.json','map.json','wizard.json'].map(n=>[n,read('oasis/'+n)]));
+    const child=await M.unpack(require('fflate').zipSync(files));
+    const parent=await M.unpack(read('theme/mod.json'));
+    const r=M.compile([child,parent],G.Config.APP_VERSION);
+    assert.equal(r.marker.length,81);
+    assert.equal(M.presets(r,G.Config.Q).day,'20');
+    assert.equal(r.accent,child.rules.accent);
+    const api=fs.readFileSync(path.join(__dirname,'../docs/mod-api.md'),'utf8');
+    for(const q of G.Config.Q) {
+        const row=api.split('\n').find(line=>line.startsWith('| `preset.'+q.id+'`'));
+        assert.ok(row && q.o.every(([v])=>row.includes('`'+v+'` ')));
+    }
 });

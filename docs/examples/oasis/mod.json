@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "example.oasis",
+  "name": "绿洲扩展",
+  "author": "示例作者",
+  "description": "修改道路与城镇配色，预填日长",
+  "version": "1.0.0",
+  "gameVersions": [
+    "1.7.0.*"
+  ],
+  "requires": {
+    "example.jade": "1.0.0"
+  },
+  "rules": {
+    "accent": "#347E74"
+  }
+}

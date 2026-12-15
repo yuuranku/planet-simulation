@@ -224,7 +224,7 @@
                     const size = r * 2 / 9;
                     g.fillStyle = this.visuals.markerColor || '#173957';
                     for (let i=0; i<81; i++) if (glyph[i] === '1')
-                        g.fillRect(a+(i%9-4.5)*size, b+(Math.floor(i/9)-4.5)*size, size, size);
+                        g.fillRect(a+(i%9-4.5)*size, b+(Math.floor(i/9)-4.5)*size, size+.06, size+.06);
                 });
         }
         wonder(c, x, y, w, r) {

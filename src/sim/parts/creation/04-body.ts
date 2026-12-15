@@ -1,8 +1,8 @@
-    function roadKnotSamples(road) {
+    function roadKnotSamples(road: any) {
         const { knots, pts } = road;
         if (!knots)
             return Array.from({ length: pts.length / 2 }, (_, i) => 2 * i);
-        const offsets = [0];
+        const offsets: number[] = [0];
         const end = knots.length - 2, last = pts.length - 2;
         if (Math.abs(knots[0] - pts[0]) > roadEpsilon || Math.abs(knots[1] - pts[1]) > roadEpsilon ||
             Math.abs(knots[end] - pts[last]) > roadEpsilon || Math.abs(knots[end + 1] - pts[last + 1]) > roadEpsilon) {
@@ -20,9 +20,9 @@
         offsets.push(pts.length - 2);
         return offsets;
     }
-    C.roadMidpoint = road => {
+    CSim.roadMidpoint = (road: any) => {
         const { pts } = road, offsets = roadKnotSamples(road);
-        const lengthAt = i => Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
+        const lengthAt = (i: number) => Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
         let longest = 0, span = 0;
         for (let k = 1; k < offsets.length; k++) {
             let length = 0;
@@ -46,16 +46,16 @@
         }
         return null;
     };
-    const sameKnot = (a, i, b, j) => a[i * 2] === b[j * 2] && a[i * 2 + 1] === b[j * 2 + 1];
+    const sameKnot = (a: number[], i: number, b: number[], j: number) => a[i * 2] === b[j * 2] && a[i * 2 + 1] === b[j * 2 + 1];
     // Deform the two adjoining spans of an engine-traced route without replacing
     // the small bends that follow the terrain. The offset tapers to zero with
     // zero slope at the neighbouring handles, leaving all other spans untouched.
-    function moveTracedKnot(road, next, node, height, offsets) {
+    function moveTracedKnot(road: any, next: number[], node: number, height: number, offsets: number[]) {
         const { pts, knots } = road, at = offsets[node];
         const from = offsets[Math.max(0, node - 1)], to = offsets[Math.min(offsets.length - 1, node + 1)];
         const dx = next[2 * node] - knots[2 * node], dy = next[2 * node + 1] - knots[2 * node + 1];
         const result = pts.slice(0, from);
-        const bend = (a, b, rising) => {
+        const bend = (a: number, b: number, rising: boolean) => {
             let length = 0;
             for (let i = a + 2; i <= b; i += 2)
                 length += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
@@ -72,7 +72,7 @@
                     if (j === count && i === b)
                         result.push(rising ? next[2 * node] : pts[b], rising ? next[2 * node + 1] : pts[b + 1]);
                     else
-                        result.push(pts[i - 2] + sx * j / count + weight * dx, clamp(pts[i - 1] + sy * j / count + weight * dy, 0, height - .001));
+                        result.push(pts[i - 2] + sx * j / count + weight * dx, clampSim(pts[i - 1] + sy * j / count + weight * dy, 0, height - .001));
                 }
                 travelled += distance;
             }
@@ -86,8 +86,8 @@
         bend(at, to, false);
         return result.concat(pts.slice(to + 2));
     }
-    C.reshapeRoad = (road, next, height) => {
-        const prev = C.roadKnots(road), prevN = prev.length / 2, nextN = next.length / 2;
+    CSim.reshapeRoad = (road: any, next: number[], height: number) => {
+        const prev = CSim.roadKnots(road), prevN = prev.length / 2, nextN = next.length / 2;
         let prefix = 0, suffix = 0;
         while (prefix < Math.min(prevN, nextN) && sameKnot(prev, prefix, next, prefix))
             prefix++;
@@ -104,17 +104,17 @@
         const left = Math.max(0, prefix - 2);
         const prevRight = Math.min(prevN - 1, prevN - suffix + 1), right = Math.min(nextN - 1, nextN - suffix + 1);
         const from = offsets ? offsets[left] : left * 2, to = offsets ? offsets[prevRight] : prevRight * 2;
-        return road.pts.slice(0, from).concat(C.roadCurve(next, height, left, right), road.pts.slice(to + 2));
+        return road.pts.slice(0, from).concat(CSim.roadCurve(next, height, left, right), road.pts.slice(to + 2));
     };
-    C.roadKnotInsert = (road, hit) => {
+    CSim.roadKnotInsert = (road: any, hit: any) => {
         if (!road.knots)
             return hit.segment / 2;
-        return roadKnotSamples(road).findIndex((offset, knot) => knot > 0 && offset >= hit.segment);
+        return roadKnotSamples(road).findIndex((offset: number, knot: number) => knot > 0 && offset >= hit.segment);
     };
     // Inserting a handle, including at a branch junction, splits the existing
     // sampled segment. Dragging a handle is the operation that reshapes the road.
-    C.insertRoadNode = (road, hit) => {
-        const knots = C.roadKnots(road), index = C.roadKnotInsert(road, hit), at = index * 2;
+    CSim.insertRoadNode = (road: any, hit: any) => {
+        const knots = CSim.roadKnots(road), index = CSim.roadKnotInsert(road, hit), at = index * 2;
         const x = hit.x - hit.shift, y = hit.y;
         for (const i of [at - 2, at]) {
             if (Math.abs(knots[i] - x) <= roadEpsilon && Math.abs(knots[i + 1] - y) <= roadEpsilon)
@@ -128,19 +128,19 @@
         }
         return index;
     };
-    C.roadNodeLocks = (doc, road) => {
-        const knots = C.roadKnots(road), last = knots.length / 2 - 1, locked = new Set();
+    CSim.roadNodeLocks = (doc: any, road: any) => {
+        const knots = CSim.roadKnots(road), last = knots.length / 2 - 1, locked = new Set<number>();
         if (road.a != null)
             locked.add(0);
         if (road.b != null)
             locked.add(last);
-        const near = (index, x, y) => {
+        const near = (index: number, x: number, y: number) => {
             if (Math.abs(knots[2 * index + 1] - y) > roadEpsilon)
                 return false;
             const dx = knots[2 * index] - x;
             return Math.abs(dx - Math.round(dx / doc.W) * doc.W) <= roadEpsilon;
         };
-        const rows = new Map();
+        const rows = new Map<any, any>();
         for (let i = 0; i <= last; i++) {
             const row = Math.floor(knots[2 * i + 1] / roadEpsilon);
             if (!rows.has(row))
@@ -150,7 +150,7 @@
         for (const other of doc.roads) {
             if (other.id === road.id || other.kind !== road.kind)
                 continue;
-            const coords = C.roadKnots(other);
+            const coords = CSim.roadKnots(other);
             for (const end of [0, coords.length - 2]) {
                 const x = coords[end], y = coords[end + 1], row = Math.floor(y / roadEpsilon);
                 for (let j = row - 1; j <= row + 1; j++)
@@ -166,10 +166,10 @@
         }
         return locked;
     };
-    C.roadNodeLocked = (doc, road, index) => C.roadNodeLocks(doc, road).has(index);
+    CSim.roadNodeLocked = (doc: any, road: any, index: number) => CSim.roadNodeLocks(doc, road).has(index);
     // 投影到线段而不是最近顶点；同时考虑东西相接的地图副本。
-    const roadBounds = new WeakMap();
-    C.roadIntersects = (road, width, left, right, top, bottom) => {
+    const roadBounds = new WeakMap<any, any>();
+    CSim.roadIntersects = (road: any, width: number, left: number, right: number, top: number, bottom: number) => {
         const pts = road.pts;
         let box = roadBounds.get(pts);
         if (!box || box.length !== pts.length) {
@@ -194,10 +194,10 @@
         const shift = Math.round((left + right - box.x0 - box.x1) / (2 * width)) * width;
         return box.x1 + shift >= left && box.x0 + shift <= right;
     };
-    function roadProjection(road, x, y, width, limit) {
-        if (!C.roadIntersects(road, width, x - limit, x + limit, y - limit, y + limit))
+    function roadProjection(road: any, x: number, y: number, width: number, limit: number) {
+        if (!CSim.roadIntersects(road, width, x - limit, x + limit, y - limit, y + limit))
             return null;
-        let best = null, bestD = limit;
+        let best: any = null, bestD = limit;
         for (let k = 2; k < road.pts.length; k += 2) {
             const ax = road.pts[k - 2], ay = road.pts[k - 1], bx = road.pts[k], by = road.pts[k + 1];
             if (y < Math.min(ay, by) - limit || y > Math.max(ay, by) + limit)
@@ -206,7 +206,7 @@
             if (x < Math.min(ax, bx) + shift - limit || x > Math.max(ax, bx) + shift + limit)
                 continue;
             const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
-            const t = len ? clamp(((x - ax - shift) * dx + (y - ay) * dy) / len, 0, 1) : 0;
+            const t = len ? clampSim(((x - ax - shift) * dx + (y - ay) * dy) / len, 0, 1) : 0;
             const px = ax + shift + dx * t, py = ay + dy * t, distance = Math.hypot(px - x, py - y);
             if (distance <= bestD) {
                 bestD = distance;
@@ -215,9 +215,9 @@
         }
         return best;
     }
-    C.projectRoad = (doc, road, x, y, tolerance) => roadProjection(road, x, y, doc.W, tolerance);
-    C.roadSnap = (doc, x, y, kind, tolerance) => {
-        let best = null, limit = tolerance;
+    CSim.projectRoad = (doc: any, road: any, x: number, y: number, tolerance: number) => roadProjection(road, x, y, doc.W, tolerance);
+    CSim.roadSnap = (doc: any, x: number, y: number, kind: any, tolerance: number) => {
+        let best: any = null, limit = tolerance;
         for (const road of doc.roads) {
             if (kind != null && (road.kind !== kind || road.needsRebuild))
                 continue;
@@ -229,10 +229,10 @@
         }
         return best;
     };
-    C.addRoadJunction = (doc, snap) => {
+    CSim.addRoadJunction = (doc: any, snap: any) => {
         if (!snap)
             return false;
-        const road = doc.roads.find(r => r.id === snap.roadId);
+        const road = doc.roads.find((r: any) => r.id === snap.roadId);
         if (!road || road.needsRebuild)
             return false;
         // 草稿两端可吸附同一路线；重新定位线段，避免前一次插点使索引失效。
@@ -243,14 +243,14 @@
         if (road.src === 'auto')
             road.src = 'edited';
         if (road.knots)
-            return C.insertRoadNode(road, hit) >= 0;
+            return CSim.insertRoadNode(road, hit) >= 0;
         if (hit.t <= 1e-9 || hit.t >= 1 - 1e-9)
             return false;
         road.pts = road.pts.slice();
         road.pts.splice(hit.segment, 0, snap.x - hit.shift, snap.y);
         return true;
     };
-    C.forEachRoadCell = (pts, scale, visit) => {
+    CSim.forEachRoadCell = (pts: number[], scale: number, visit: any) => {
         for (let i = 2; i < pts.length; i += 2) {
             const ax = pts[i - 2] * scale, ay = pts[i - 1] * scale, bx = pts[i] * scale, by = pts[i + 1] * scale;
             let x = Math.floor(ax), y = Math.floor(ay);
@@ -270,10 +270,10 @@
         }
     };
     // 一条道路途经的国家与省份（与城市、国家、省份的关联）
-    C.roadInfo = (doc, road) => {
-        const h = C.humanView(doc), countries = new Set(), provinces = new Set();
-        C.forEachRoadCell(road.pts, 2, (x, y) => {
-            const cell = C.cellOf(h, x, y);
+    CSim.roadInfo = (doc: any, road: any) => {
+        const h = CSim.humanView(doc), countries = new Set<number>(), provinces = new Set<number>();
+        CSim.forEachRoadCell(road.pts, 2, (x: number, y: number) => {
+            const cell = CSim.cellOf(h, x, y);
             if (!h.land[cell])
                 return;
             if (h.layers.country[cell] >= 0)
@@ -284,7 +284,7 @@
         return { countries: [...countries], provinces: [...provinces] };
     };
     // 附属表只需保存对象，国界和省界需要同时保存格网。
-    C.entityEditParts = layer => {
+    CSim.entityEditParts = (layer: string) => {
         if (layer === 'country')
             return ['country', 'province', 'cities'];
         if (layer === 'province')
@@ -296,10 +296,10 @@
         if (layer === 'language') return ['language', 'countries'];
         return [layer];
     };
-    function clearMissingEntityLinks(doc, layer) {
-        const ref = C.COUNTRY_LINKS.find(r => r.layer === layer);
+    function clearMissingEntityLinks(doc: any, layer: string) {
+        const ref = CSim.COUNTRY_LINKS.find((r: any) => r.layer === layer);
         if (ref) {
-            const valid = new Set(doc[C.TABLE[layer]].map(e => e.id));
+            const valid = new Set(doc[CSim.TABLE[layer]].map((e: any) => e.id));
             for (const country of doc.countries) {
                 if (country[ref.current] != null && !valid.has(country[ref.current]))
                     country[ref.current] = null;
@@ -307,51 +307,51 @@
                     continue;
                 delete country[ref.selected];
                 if (country.src === 'auto') country.src = 'edited';
-                C.touch(doc, 'country');
+                CSim.touch(doc, 'country');
             }
         }
         if (layer === 'culture') {
-            const valid = new Set(doc.cultures.map(e => e.id));
+            const valid = new Set(doc.cultures.map((e: any) => e.id));
             for (const language of doc.languages) {
                 if (language.culture == null || valid.has(language.culture))
                     continue;
                 language.culture = null;
                 if (language.src === 'auto')
                     language.src = 'edited';
-                C.touch(doc, 'language');
+                CSim.touch(doc, 'language');
             }
         }
     }
-    C.removeEntities = (doc, layer, ids) => {
-        const h = C.humanView(doc), labels = h.layers[layer];
+    CSim.removeEntities = (doc: any, layer: string, ids: any) => {
+        const h = CSim.humanView(doc), labels = h.layers[layer];
         for (let i = 0; i < labels.length; i++)
             if (ids.has(labels[i]))
                 labels[i] = -1;
-        doc[C.TABLE[layer]] = doc[C.TABLE[layer]].filter(e => !ids.has(e.id));
+        doc[CSim.TABLE[layer]] = doc[CSim.TABLE[layer]].filter((e: any) => !ids.has(e.id));
         if (layer === 'country') {
-            const removed = new Set(doc.provinces.filter(p => ids.has(p.country)).map(p => p.id));
+            const removed = new Set(doc.provinces.filter((p: any) => ids.has(p.country)).map((p: any) => p.id));
             if (removed.size) {
-                doc.provinces = doc.provinces.filter(p => !removed.has(p.id));
+                doc.provinces = doc.provinces.filter((p: any) => !removed.has(p.id));
                 const provinces = h.layers.province;
                 for (let i = 0; i < provinces.length; i++)
                     if (removed.has(provinces[i]))
                         provinces[i] = -1;
-                C.touch(doc, 'province');
+                CSim.touch(doc, 'province');
             }
             for (const city of doc.cities)
-                if (city.capital && !C.cityInfo(doc, city).country) {
+                if (city.capital && !CSim.cityInfo(doc, city).country) {
                     city.capital = false;
-                    C.touch(doc, 'cities');
+                    CSim.touch(doc, 'cities');
                 }
         }
         clearMissingEntityLinks(doc, layer);
-        C.syncHumanCoarse(doc, [layer]);
-        C.touch(doc, layer);
+        CSim.syncHumanCoarse(doc, [layer]);
+        CSim.touch(doc, layer);
     };
     // ---------- 检查与补全 ----------
-    C.check = doc => {
-        const out = [], add = (level, text, fix, fixLabel, fixLayer) => out.push({ level, text, fix, fixLabel, fixLayer });
-        const human = C.humanView(doc), fineN = human.land.length;
+    CSim.check = (doc: any) => {
+        const out: any[] = [], add = (level: string, text: string, fix?: any, fixLabel?: any, fixLayer?: any) => out.push({ level, text, fix, fixLabel, fixLayer });
+        const human = CSim.humanView(doc), fineN = human.land.length;
         let fineLandN = 0;
         for (let i = 0; i < fineN; i++)
             if (human.land[i])
@@ -364,16 +364,16 @@
         else if (!authored && fineLandN / fineN < 0.02)
             add('warn', `陆地只占 ${(fineLandN / fineN * 100).toFixed(1)}%，文明可能很难兴起。`);
         if (fineLandN > 0) {
-            const count = k => { const s = new Map(), h = C.humanView(doc), L = h.layers[k]; for (let i = 0; i < L.length; i++)
+            const count = (k: string) => { const s = new Map<any, number>(), h = CSim.humanView(doc), L = h.layers[k]; for (let i = 0; i < L.length; i++)
                 if (L[i] >= 0 && h.land[i])
                     s.set(L[i], (s.get(L[i]) || 0) + 1); return s; };
-            const distribution = {};
-            for (const k of C.LABELS) {
-                const tab = doc[C.TABLE[k]], cnt = count(k), lost = tab.filter(e => !cnt.get(e.id));
+            const distribution: any = {};
+            for (const k of CSim.LABELS) {
+                const tab = doc[CSim.TABLE[k]], cnt = count(k), lost = tab.filter((e: any) => !cnt.get(e.id));
                 distribution[k] = cnt;
                 if (k === 'language') {
                     let blank = 0;
-                    const regions = new Set();
+                    const regions = new Set<number>();
                     for (let i = 0; i < fineN; i++)
                         if (human.land[i] && human.layers.culture[i] >= 0 && human.layers.language[i] === -1) {
                             regions.add(human.layers.culture[i]);
@@ -386,12 +386,12 @@
                 }
                 if (doc.modes[k] === 'empty') {
                     if (!authored && k !== 'language')
-                        add('info', `${C.LAYER_NAME[k]}未设置：${k === 'province' ? '有国家时将为每国自动设省' : '历史模拟会按地理自动生成'}。`);
+                        add('info', `${CSim.LAYER_NAME[k]}未设置：${k === 'province' ? '有国家时将为每国自动设省' : '历史模拟会按地理自动生成'}。`);
                     continue;
                 }
                 if (lost.length)
-                    add('warn', `${lost.length} 个${C.LAYER_NAME[k]}没有画在地图上：${lost.slice(0, 4).map(e => e.name).join('、')}${lost.length > 4 ? '…' : ''}`, d => {
-                        C.removeEntities(d, k, new Set(lost.map(e => e.id)));
+                    add('warn', `${lost.length} 个${CSim.LAYER_NAME[k]}没有画在地图上：${lost.slice(0, 4).map((e: any) => e.name).join('、')}${lost.length > 4 ? '…' : ''}`, (d: any) => {
+                        CSim.removeEntities(d, k, new Set(lost.map((e: any) => e.id)));
                     }, '移除');
                 let assigned = 0;
                 for (const n of cnt.values())
@@ -416,54 +416,54 @@
                         add('info', `地图上尚无已归属的国土。${blank} 格陆地可用于建国。`, null, '生成国家', k);
                 }
                 else if (k !== 'language' && un > fineLandN * 0.01)
-                    add('info', `${(un / fineLandN * 100).toFixed(0)}% 的陆地还没有${C.LAYER_NAME[k]}，可一键补全空白。`, null, '补全空白', k);
+                    add('info', `${(un / fineLandN * 100).toFixed(0)}% 的陆地还没有${CSim.LAYER_NAME[k]}，可一键补全空白。`, null, '补全空白', k);
             }
-            for (const {layer,label,selected} of C.COUNTRY_LINKS) {
-                const ids = new Set(doc[C.TABLE[layer]].map(e=>e.id));
-                const missing = doc.countries.filter(e=> e[selected] != null && e[selected] !== -1 &&
+            for (const {layer,label,selected} of CSim.COUNTRY_LINKS) {
+                const ids = new Set(doc[CSim.TABLE[layer]].map((e: any)=>e.id));
+                const missing = doc.countries.filter((e: any)=> e[selected] != null && e[selected] !== -1 &&
                     (!ids.has(e[selected]) || !distribution[layer].get(e[selected])));
                 if (missing.length)
-                    add('error', missing.length+' 个国家指定的'+label+'已不存在或没有分布：'+missing.slice(0,4).map(e=>e.name).join('、')+'。请重新选择或先画出范围。');
+                    add('error', missing.length+' 个国家指定的'+label+'已不存在或没有分布：'+missing.slice(0,4).map((e: any)=>e.name).join('、')+'。请重新选择或先画出范围。');
             }
-            const cycle = C.liegeCycle(doc.countries);
+            const cycle = CSim.liegeCycle(doc.countries);
             if (cycle != null)
-                add('error','「'+C.entity(doc,'country',cycle).name+'」存在循环宗主关系，请将其中一国改为独立。');
-            if (!doc.baseState?.magic?.enabled && doc.countries.some(e=>e.regimeOverride?.startsWith('arcane-')))
+                add('error','「'+CSim.entity(doc,'country',cycle).name+'」存在循环宗主关系，请将其中一国改为独立。');
+            if (!doc.baseState?.magic?.enabled && doc.countries.some((e: any)=>e.regimeOverride?.startsWith('arcane-')))
                 add('error','有国家选用了魔法政体，请从右侧魔法地貌调整设置。');
             // 改过分布或海岸后，原发源地可能已不在所属区域内；避免推演时悄悄改成自动位置。
             for (const k of ['culture', 'language', 'religion']) {
-                const invalid = doc[C.TABLE[k]].filter(e => e.origin && (!C.humanView(doc).land[C.cellOf(C.humanView(doc), e.origin[0] * 2, e.origin[1] * 2)] || C.humanAt(doc, k, e.origin[0], e.origin[1]) !== e.id));
+                const invalid = doc[CSim.TABLE[k]].filter((e: any) => e.origin && (!CSim.humanView(doc).land[CSim.cellOf(CSim.humanView(doc), e.origin[0] * 2, e.origin[1] * 2)] || CSim.humanAt(doc, k, e.origin[0], e.origin[1]) !== e.id));
                 if (invalid.length)
-                    add('warn', `${invalid.length} 个${C.LAYER_NAME[k]}的发源地不在其陆地区域内：${invalid.slice(0, 4).map(e => e.name).join('、')}。请重新指定，或改为自动选择。`, d => { const ids = new Set(invalid.map(e => e.id)); for (const e of d[C.TABLE[k]])
+                    add('warn', `${invalid.length} 个${CSim.LAYER_NAME[k]}的发源地不在其陆地区域内：${invalid.slice(0, 4).map((e: any) => e.name).join('、')}。请重新指定，或改为自动选择。`, (d: any) => { const ids = new Set(invalid.map((e: any) => e.id)); for (const e of d[CSim.TABLE[k]])
                         if (ids.has(e.id))
-                            e.origin = null; C.touch(d, k); }, '改为自动');
+                            e.origin = null; CSim.touch(d, k); }, '改为自动');
             }
             // 省份隶属
             let bad = 0;
-            const pv = new Map(doc.provinces.map(p => [p.id, p])), hh = C.humanView(doc);
+            const pv = new Map<any, any>(doc.provinces.map((p: any) => [p.id, p])), hh = CSim.humanView(doc);
             for (let i = 0; i < hh.land.length; i++) {
                 const p = hh.layers.province[i];
                 if (hh.land[i] && p >= 0 && (!pv.get(p) || pv.get(p).country !== hh.layers.country[i]))
                     bad++;
             }
             if (bad)
-                add('warn', `${bad} 格省份与所属国家不一致。`, d => C.clipProvinces(d), '按国界修正');
+                add('warn', `${bad} 格省份与所属国家不一致。`, (d: any) => CSim.clipProvinces(d), '按国界修正');
             // 手动指定的治所必须仍位于本省；未指定的省份由推演自动安排。
-            const invalidSeats = doc.provinces.filter(p => p.seat != null && !doc.cities.some(c => { if (c.id !== p.seat)
-                return false; const info = C.cityInfo(doc, c); return info.province && info.province.id === p.id && info.country && info.country.id === p.country; }));
+            const invalidSeats = doc.provinces.filter((p: any) => p.seat != null && !doc.cities.some((c: any) => { if (c.id !== p.seat)
+                return false; const info = CSim.cityInfo(doc, c); return info.province && info.province.id === p.id && info.country && info.country.id === p.country; }));
             if (invalidSeats.length)
-                add('warn', `${invalidSeats.length} 个省的指定治所已删除或不在省内：${invalidSeats.slice(0, 4).map(p => p.name).join('、')}。请在省份编辑中重新指定省内城市为治所。`);
+                add('warn', `${invalidSeats.length} 个省的指定治所已删除或不在省内：${invalidSeats.slice(0, 4).map((p: any) => p.name).join('、')}。请在省份编辑中重新指定省内城市为治所。`);
             // 城市
-            const wet = doc.cities.filter(c => !human.land[C.cellOf(human, c.x * 2, c.y * 2)]);
+            const wet = doc.cities.filter((c: any) => !human.land[CSim.cellOf(human, c.x * 2, c.y * 2)]);
             if (wet.length)
-                add('warn', `${wet.length} 座城市在水面上：${wet.slice(0, 3).map(c => c.name).join('、')}`, C.snapCities, '移到最近的陆地');
+                add('warn', `${wet.length} 座城市在水面上：${wet.slice(0, 3).map((c: any) => c.name).join('、')}`, CSim.snapCities, '移到最近的陆地');
             if (!authored && doc.modes.cities === 'empty')
                 add('info', '城市未设置：历史模拟会按地理自动选址。');
             if (doc.countries.length && doc.modes.cities !== 'empty') {
-                const has = new Set(doc.cities.map(c => C.humanAt(doc, 'country', c.x, c.y)));
-                const no = doc.countries.filter(k => !has.has(k.id));
+                const has = new Set(doc.cities.map((c: any) => CSim.humanAt(doc, 'country', c.x, c.y)));
+                const no = doc.countries.filter((k: any) => !has.has(k.id));
                 if (no.length)
-                    add('warn', `${no.length} 个国家境内没有城市：${no.slice(0, 4).map(k => k.name).join('、')}。可在地图放置城市，或使用城市自动生成。`);
+                    add('warn', `${no.length} 个国家境内没有城市：${no.slice(0, 4).map((k: any) => k.name).join('、')}。可在地图放置城市，或使用城市自动生成。`);
             }
             if (!authored && doc.modes.roads === 'empty')
                 add('info', '陆路未设置：历史模拟会按城市与地形自动修路。');
@@ -473,7 +473,7 @@
             for (const road of doc.roads) {
                 if (road.a != null && road.b != null) continue;
                 // 支路可以接在另一条路的中段，跨经线和坐标精度与画路时一致。
-                const meets = i => doc.roads.some(other => other !== road && other.kind === road.kind &&
+                const meets = (i: number) => doc.roads.some((other: any) => other !== road && other.kind === road.kind &&
                     !other.needsRebuild && roadProjection(other, road.pts[i], road.pts[i + 1], doc.W, roadEpsilon));
                 if ((road.a != null || meets(0)) && (road.b != null || meets(road.pts.length - 2)))
                     junctions++;
@@ -489,22 +489,22 @@
     };
     // Nearest eligible cell on a longitude-wrapped raster. In each row only
     // the same longitude or the endpoints of the neighbouring runs can win.
-    C.nearestCellFinder = (W, H, land) => {
-        const edges = Array.from({ length: H }, () => []);
+    CSim.nearestCellFinder = (W: number, H: number, land: any) => {
+        const edges: number[][] = Array.from({ length: H }, () => []);
         for (let y = 0; y < H; y++)
             for (let x = 0; x < W; x++) {
                 const i = y * W + x;
                 if (land[i] && (x === 0 || x === W - 1 || !land[i - 1] || !land[i + 1]))
                     edges[y].push(x);
             }
-        return (x, qy) => {
+        return (x: number, qy: number) => {
             const qx = (x % W + W) % W, cx = Math.round(qx) % W;
             let best = -1, distance = Infinity;
             for (let y = 0; y < H; y++) {
                 const dy2 = (y - qy) ** 2, row = edges[y];
                 if (!row.length || dy2 > distance)
                     continue;
-                const consider = x => {
+                const consider = (x: number) => {
                     const dx = Math.abs(x - qx), d2 = dy2 + Math.min(dx, W - dx) ** 2;
                     if (d2 < distance) {
                         distance = d2;
@@ -529,27 +529,27 @@
             return best;
         };
     };
-    C.snapCities = doc => {
-        const h = C.humanView(doc), { W, H, land } = h;
-        const wet = doc.cities.filter(c => !land[C.cellOf(h, c.x * 2, c.y * 2)]);
+    CSim.snapCities = (doc: any) => {
+        const h = CSim.humanView(doc), { W, H, land } = h;
+        const wet = doc.cities.filter((c: any) => !land[CSim.cellOf(h, c.x * 2, c.y * 2)]);
         if (!wet.length || !land.some(Boolean))
             return null;
-        const nearest = C.nearestCellFinder(W, H, land), before = C.snapshotCityMoves(doc, wet);
+        const nearest = CSim.nearestCellFinder(W, H, land), before = CSim.snapshotCityMoves(doc, wet);
         for (const city of wet) {
             const best = nearest(city.x * 2 - .5, city.y * 2 - .5);
             city.x = (best % W + .5) / 2;
             city.y = (Math.floor(best / W) + .5) / 2;
         }
-        C.finishCityMoves(doc, wet);
-        return { type: 'cityMove', before, after: C.snapshotCityMoves(doc, wet) };
+        CSim.finishCityMoves(doc, wet);
+        return { type: 'cityMove', before, after: CSim.snapshotCityMoves(doc, wet) };
     };
     // ---------- 存储：底稿 ↔ 二进制包（JSON 头 + 类型化数组） ----------
-    C.pack = (doc, currentElevation, currentLakes) => {
-        C.brushWeights(doc);
-        const arrays = [['terrain', doc.terrain], ['coastStrength', doc.coastStrength], ['reliefStrength', doc.reliefStrength]].concat(C.LABELS.map(k => ['L_' + k, doc.layers[k]]));
+    CSim.pack = (doc: any, currentElevation: any, currentLakes: any) => {
+        CSim.brushWeights(doc);
+        const arrays: any = [['terrain', doc.terrain], ['coastStrength', doc.coastStrength], ['reliefStrength', doc.reliefStrength]].concat(CSim.LABELS.map((k: string) => ['L_' + k, doc.layers[k]]));
         if (currentElevation) {
             arrays.push(['currentElevation', currentElevation]);
-            const lakes = currentLakes || (currentElevation === doc.currentElevation && doc.currentLakes) || (doc.generatedLakes && C.outlineLakes(doc, currentElevation));
+            const lakes = currentLakes || (currentElevation === doc.currentElevation && doc.currentLakes) || (doc.generatedLakes && CSim.outlineLakes(doc, currentElevation));
             if (lakes)
                 arrays.push(['currentLakes', lakes]);
         }
@@ -568,18 +568,18 @@
             arrays.push(['preciseHeight', doc.preciseHeight]);
         if (doc.preciseOrigin)
             arrays.push(['preciseOrigin', doc.preciseOrigin]);
-        if (doc.fineOutline && doc.fineOutline.some(v => v))
+        if (doc.fineOutline && doc.fineOutline.some((v: any) => v))
             arrays.push(['fineOutline', doc.fineOutline]);
         if (doc.human) {
             arrays.push(['humanLand', doc.human.land]);
-            for (const k of C.LABELS)
+            for (const k of CSim.LABELS)
                 arrays.push(['H_' + k, doc.human.layers[k]]);
         }
-        const meta = {};
+        const meta: any = {};
         for (const k of Object.keys(doc))
             if (k !== 'generatedLakes' && k !== 'currentLakes' && k !== 'generatedElevation' && k !== 'currentElevation' && k !== 'sculptOrigin' && k !== 'substrateStrength' && k !== 'terrain' && k !== 'coastStrength' && k !== 'reliefStrength' && k !== 'preciseOutline' && k !== 'preciseHeight' && k !== 'preciseOrigin' && k !== 'fineOutline' && k !== 'layers' && k !== 'human' && k[0] !== '_')
                 meta[k] = doc[k];
-        const head = { magic: 'planet-creation', version: C.VERSION, meta, arrays: [] };
+        const head: any = { magic: 'planet-creation', version: CSim.VERSION, meta, arrays: [] };
         let off = 0;
         for (const [name, a] of arrays) {
             head.arrays.push({ name, type: a.constructor.name, off, len: a.length });
@@ -591,21 +591,21 @@
         dv.setUint32(4, hj.length);
         buf.set(hj, 8);
         for (const [name, a] of arrays) {
-            const e = head.arrays.find(x => x.name === name);
+            const e = head.arrays.find((x: any) => x.name === name);
             buf.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), hl + e.off);
         }
         return buf;
     };
-    C.unpack = (bytes) => {
+    CSim.unpack = (bytes: any) => {
         const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
         if (dv.getUint32(0) !== 0x50464331)
             throw new Error('不是世界创作底稿文件');
         const hl0 = dv.getUint32(4), head = JSON.parse(new TextDecoder().decode(buf.subarray(8, 8 + hl0))), hl = (hl0 + 8 + 7) & ~7;
-        if (head.magic !== 'planet-creation' || head.version > C.VERSION)
+        if (head.magic !== 'planet-creation' || head.version > CSim.VERSION)
             throw new Error('创作底稿版本无效');
-        const doc = Object.assign({}, head.meta, { layers: {} }), T = { Float32Array, Int16Array, Int32Array, Int8Array, Uint8Array, Uint16Array };
+        const doc = Object.assign({}, head.meta, { layers: {} }), T: any = { Float32Array, Int16Array, Int32Array, Int8Array, Uint8Array, Uint16Array };
         for (const e of head.arrays) {
-            const Ty = T[e.type];
+            const Ty: any = T[e.type];
             const src = buf.subarray(hl + e.off, hl + e.off + e.len * Ty.BYTES_PER_ELEMENT);
             if (src.byteLength !== e.len * Ty.BYTES_PER_ELEMENT)
                 throw new Error('创作底稿数据不完整');
@@ -623,8 +623,8 @@
             else
                 doc.layers[e.name.slice(2)] = a;
         }
-        C.brushWeights(doc);
-        for (const k of C.LABELS)
+        CSim.brushWeights(doc);
+        for (const k of CSim.LABELS)
             if (!doc.layers[k])
                 doc.layers[k] = new Int16Array(doc.W * doc.H).fill(-1);
         for (const k of ['countries', 'provinces', 'cultures', 'languages', 'religions', 'cities', 'roads', 'rivers'])
@@ -632,24 +632,24 @@
                 doc[k] = [];
         return doc;
     };
-    C.validate = (doc) => {
+    CSim.validate = (doc: any) => {
         if (!doc || !Number.isInteger(doc.W) || !Number.isInteger(doc.H) || doc.W !== doc.H * 2 || doc.W < 64 || doc.W > 2048)
             throw new Error('创作底稿网格无效');
         const N = doc.W * doc.H;
         if (!(doc.terrain instanceof Float32Array) || doc.terrain.length !== N)
             throw new Error('创作底稿地形数据无效');
         for (const [lakes, elev] of [[doc.generatedLakes, doc.generatedElevation], [doc.currentLakes, doc.currentElevation]])
-            if (lakes && (!elev || !(lakes instanceof Uint8Array) || lakes.length !== N * 4 || lakes.some(v => v > 1)))
+            if (lakes && (!elev || !(lakes instanceof Uint8Array) || lakes.length !== N * 4 || lakes.some((v: any) => v > 1)))
                 throw Error('地形与湖泊掩膜不一致');
-        if (doc.generatedElevation && (!(doc.generatedElevation instanceof Float32Array) || doc.generatedElevation.length !== N * 4 || doc.generatedElevation.some(v => !Number.isFinite(v))))
+        if (doc.generatedElevation && (!(doc.generatedElevation instanceof Float32Array) || doc.generatedElevation.length !== N * 4 || doc.generatedElevation.some((v: any) => !Number.isFinite(v))))
             throw Error('自动地形物理高程无效');
         if (doc.substrateStrength && (!(doc.substrateStrength instanceof Uint8Array) || doc.substrateStrength.length !== N))
             throw new Error('地形基底纹理数据无效');
-        if (doc.sculptOrigin && (!(doc.sculptOrigin instanceof Float32Array) || doc.sculptOrigin.length !== N || doc.sculptOrigin.some(v => !Number.isFinite(v))))
+        if (doc.sculptOrigin && (!(doc.sculptOrigin instanceof Float32Array) || doc.sculptOrigin.length !== N || doc.sculptOrigin.some((v: any) => !Number.isFinite(v))))
             throw new Error('新地形的塑形基准数据无效');
-        if (doc.currentElevation && (!(doc.currentElevation instanceof Float32Array) || doc.currentElevation.length !== N * 4 || doc.currentElevation.some(v => !Number.isFinite(v))))
+        if (doc.currentElevation && (!(doc.currentElevation instanceof Float32Array) || doc.currentElevation.length !== N * 4 || doc.currentElevation.some((v: any) => !Number.isFinite(v))))
             throw new Error('当前世界的完整高程数据无效');
-        if (doc.preciseOutline && (!(doc.preciseOutline instanceof Uint8Array) || doc.preciseOutline.length !== N || doc.preciseOutline.some(v => v > 3)))
+        if (doc.preciseOutline && (!(doc.preciseOutline instanceof Uint8Array) || doc.preciseOutline.length !== N || doc.preciseOutline.some((v: any) => v > 3)))
             throw new Error('精细海陆数据无效');
         if (doc.fineOutline && (!(doc.fineOutline instanceof Int8Array) || doc.fineOutline.length !== N * 4))
             throw new Error('细笔海陆数据无效');
@@ -657,26 +657,26 @@
             throw new Error('精细海陆基准高度无效');
         if (doc.preciseOrigin && (!(doc.preciseOrigin instanceof Float32Array) || doc.preciseOrigin.length !== N))
             throw new Error('精细海陆原始高度无效');
-        for (const k of C.LABELS)
+        for (const k of CSim.LABELS)
             if (!(doc.layers[k] instanceof Int16Array) || doc.layers[k].length !== N)
-                throw new Error('创作底稿' + C.LAYER_NAME[k] + '图层无效');
+                throw new Error('创作底稿' + CSim.LAYER_NAME[k] + '图层无效');
         if (doc.human) {
             const h = doc.human, n = N * 4;
             if (h.W !== doc.W * 2 || h.H !== doc.H * 2 || !(h.land instanceof Uint8Array) || h.land.length !== n)
                 throw new Error('人文陆地掩膜无效');
-            for (const k of C.LABELS)
+            for (const k of CSim.LABELS)
                 if (!(h.layers[k] instanceof Int16Array) || h.layers[k].length !== n)
-                    throw new Error('人文' + C.LAYER_NAME[k] + '图层无效');
+                    throw new Error('人文' + CSim.LAYER_NAME[k] + '图层无效');
         }
         for (const language of doc.languages)
-            if (language.culture != null && !C.entity(doc, 'culture', language.culture))
+            if (language.culture != null && !CSim.entity(doc, 'culture', language.culture))
                 throw new Error('语言关联的文明不存在');
         if (doc.rivers !== undefined && G.Config?.validateRivers)
             doc.rivers = G.Config.validateRivers(doc.rivers);
         if (doc.rivers && G.Hydro)
             doc.rivers = G.Hydro.uniqueRiverEdits(doc.rivers);
-        const validCoords = pts => Array.isArray(pts) && pts.length >= 4 && pts.length % 2 === 0 &&
-            pts.every((v, i) => Number.isFinite(v) && (i % 2 ? v >= 0 && v < doc.H : Number.isSafeInteger(Math.floor(v * 2))));
+        const validCoords = (pts: any) => Array.isArray(pts) && pts.length >= 4 && pts.length % 2 === 0 &&
+            pts.every((v: any, i: number) => Number.isFinite(v) && (i % 2 ? v >= 0 && v < doc.H : Number.isSafeInteger(Math.floor(v * 2))));
         for (const road of doc.roads) {
             if (!validCoords(road.pts))
                 throw new Error('路线坐标无效');
@@ -689,19 +689,19 @@
         return doc;
     };
     // 交给推演引擎的人文输入：只带“已设置”的图层（未设置的由引擎自动生成）；数据是底稿的副本
-    C.retainedLayers = (doc,set) => {
-        const keep = new Set(C.LABELS.filter(set));
+    CSim.retainedLayers = (doc: any, set: any) => {
+        const keep = new Set(CSim.LABELS.filter(set));
         if (keep.has('province')) keep.add('country');
         if (keep.has('country'))
-            for (const {layer,selected} of C.COUNTRY_LINKS)
-                if (doc.countries.some(e=>Number.isInteger(e[selected]) && e[selected]>=0)) keep.add(layer);
-        if (keep.has('language') && doc.languages.some(l=>l.culture!=null)) keep.add('culture');
+            for (const {layer,selected} of CSim.COUNTRY_LINKS)
+                if (doc.countries.some((e: any)=>Number.isInteger(e[selected]) && e[selected]>=0)) keep.add(layer);
+        if (keep.has('language') && doc.languages.some((l: any)=>l.culture!=null)) keep.add('culture');
         return keep;
     };
-    C.engineInput = (doc, opt = {}) => {
+    CSim.engineInput = (doc: any, opt: any = {}) => {
         // 地形发生变化时，旧世界自动导入的人文数据是派生结果，必须重新推演；玩家亲自设置的图层仍作为约束。
-        const set = (k) => opt.selected ? opt.selected.has(k) : opt.current || (doc.modes[k] && doc.modes[k] !== 'empty' && !(opt.recomputeAutoHuman && doc.modes[k] === 'auto'));
-        const out = { version: C.VERSION, W: doc.W, H: doc.H, seed: doc.seed, modes: Object.assign({}, doc.modes), layers: {} };
+        const set = (k: string) => opt.selected ? opt.selected.has(k) : opt.current || (doc.modes[k] && doc.modes[k] !== 'empty' && !(opt.recomputeAutoHuman && doc.modes[k] === 'auto'));
+        const out: any = { version: CSim.VERSION, W: doc.W, H: doc.H, seed: doc.seed, modes: Object.assign({}, doc.modes), layers: {} };
         // 手绘河流（全图比例坐标）：随“当前地图”一起交给推演，水系按它重算
         if (opt.current)
             out.riverEdits = JSON.parse(JSON.stringify(doc.rivers || []));
@@ -709,7 +709,7 @@
             if (doc.currentLakes)
                 out.outlineLakes = doc.currentLakes;
             else if (doc.generatedLakes)
-                out.outlineLakes = C.outlineLakes(doc, C.fullRaster(doc).elev);
+                out.outlineLakes = CSim.outlineLakes(doc, CSim.fullRaster(doc).elev);
         }
         if (doc.buildMode === 'authored') {
             out.buildMode = 'authored';
@@ -717,16 +717,16 @@
         }
         if (doc.human)
             out.human = { W: doc.human.W, H: doc.human.H, land: Uint8Array.from(doc.human.land), layers: {} };
-        for (const k of C.retainedLayers(doc,set)) {
+        for (const k of CSim.retainedLayers(doc,set)) {
             out.layers[k] = Int16Array.from(doc.layers[k]);
             if (out.human) out.human.layers[k] = Int16Array.from(doc.human.layers[k]);
-            out[C.TABLE[k]] = structuredClone(doc[C.TABLE[k]]);
+            out[CSim.TABLE[k]] = structuredClone(doc[CSim.TABLE[k]]);
         }
-        const land = doc.roads.filter(r => r.kind === 'land'), water = doc.roads.filter(r => r.kind === 'water');
+        const land = doc.roads.filter((r: any) => r.kind === 'land'), water = doc.roads.filter((r: any) => r.kind === 'water');
         if (set('cities'))
             out.cities = structuredClone(doc.cities);
         else {
-            const ids = new Set();
+            const ids = new Set<any>();
             if (set('province'))
                 for (const p of doc.provinces) {
                     const id = p.seat ?? p.autoSeat;
@@ -741,7 +741,7 @@
                         ids.add(r.b);
                 }
             if (ids.size)
-                out.cityAnchors = structuredClone(doc.cities.filter(c => ids.has(c.id)));
+                out.cityAnchors = structuredClone(doc.cities.filter((c: any) => ids.has(c.id)));
         }
         if (set('roads'))
             out.roads = JSON.parse(JSON.stringify(land));

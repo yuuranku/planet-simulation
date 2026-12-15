@@ -387,7 +387,7 @@
         }
         $('homeSaved').innerHTML = list.length ? list.map((w, i) => `<div class="wcard"><div class="wthumb">${w.thumb ? `<img src="${w.thumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
       <div class="wbody"><span class="badge">${w.builtin ? (w.updated ? '个人地球 · 已保存' : '地球 · 待推演') : hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${i}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
-      <p class="wmeta">${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
+      <p class="wmeta">${Array.isArray(w.state.modSnapshot) ? '模组 · ' + esc(w.state.modSnapshot.map(m => m?.id + '@' + m?.version).join(' / ')) + '<br>' : ''}${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
       <p class="wfile" data-fileinfo="${esc(w.key)}" hidden>世界文件：<b></b></p>
       <button class="wlink" data-open="${i}">打开世界地图 ↗</button></div>
       <div class="wfoot"><button data-settings="${i}">查看生成设置</button><button data-export="${i}">${w.builtin ? "导出地球存档" : "保存到文件"}</button>${w.builtin ? '' : `<button class="danger" data-delete="${i}">删除世界</button>`}</div></div>`).join('')

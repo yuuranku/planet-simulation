@@ -1,0 +1,16 @@
+#modCenter{margin:auto;background:#152331;color:#f6eddb;width:min(850px,94vw);max-height:88vh;overflow:auto;padding:22px;border:1px solid #bca478;box-sizing:border-box;font:15px/1.6 system-ui}
+#modCenter::backdrop{background:#07121caa}
+#modCenter header,#modCenter section,#modCenter article{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+#modCenter strong,#modCenter article span{flex:1;min-width:130px;overflow-wrap:anywhere}
+#modCenter strong{font-size:22px}
+#modCenter button,#modCenter input,#modCenter select{background:#283d50;color:inherit;font:inherit;border:1px solid #526579;padding:5px 10px;max-width:100%}
+#modCenter button{cursor:pointer}
+#modCenter button:hover{border-color:#e6bf74}
+#modCenter button:disabled{opacity:.45}
+#modCenter main{display:block;position:static;margin:16px 0;background:#101c28;padding:12px;max-height:40vh;overflow:auto}
+#modCenter article{border-bottom:1px solid #344458;padding:10px 0}
+#modCenter footer{position:static;color:#edce92;margin:12px 0;overflow-wrap:anywhere}
+#modCenter #mcSave{background:#d6b477;color:#102131}
+#mcGuide{margin-top:12px;padding:14px;background:#101c28;border-left:3px solid #d6b477}
+#mcGuide ol{padding-left:22px;list-style:decimal}
+#mcGuide p{margin:8px 0}

@@ -337,7 +337,7 @@
     let worker = null, seq = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705');
+        worker = new Worker('core/worker.js?build=1705mods');
         worker.onmessage = e => onMsg(e.data);
         worker.onerror = e => {
             const error = new Error('推演线程失败：' + e.message);
@@ -783,6 +783,7 @@
             return;
         const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive } = pendingGeneration.opts || {};
         app.state = pendingGeneration.state;
+        G.NativeMods.apply(app.state);
         const reference = pendingGeneration.earthGeography;
         app.historyShore = reference ? (() => {
             const {width:w,height:h,elev,outlineLakes:lakes,shoreline,lakeShore,shoreSubdivisions:size=32} = reference;
@@ -3863,7 +3864,7 @@
                 return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
             deleteWorld: w => { if (w.builtin) return; files.del(w.key); storeSaved(loadSaved().filter(x => x.key !== w.key)); },
             renameWorld: renameSavedWorld,
-            createWorld: () => G.Wizard.open(wizardState(), st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true)
+            createWorld: () => G.NativeMods.create(wizardState(), initial => G.Wizard.open(initial, st => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true))
         });
         if (G.BuiltinEarth.matches(location.hash.slice(1))) {
             const rec = recordOf(G.BuiltinEarth.record.key);

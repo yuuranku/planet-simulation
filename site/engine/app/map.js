@@ -188,6 +188,7 @@
     class WorldSymbols {
         constructor(d) {
             this.images = new Map();
+            this.visuals = d.modVisuals;
             this.wonders = (d.wonders || []).slice().sort(byPrestige);
             this.naturals = (d.naturals || []).slice().sort(byPrestige);
             for (const city of d.cities || []) {
@@ -217,7 +218,14 @@
         }
         city(c, x, y, kind, r, port) {
             this.paint(c, x, y, 'city:' + kind + ':' + r + ':' + port,
-                (g, a, b) => G.MapIcons.drawCity(g, a, b, kind, { r, port }));
+                (g, a, b) => {
+                    const glyph = this.visuals?.marker;
+                    if (!glyph || port || kind === 'site') return G.MapIcons.drawCity(g, a, b, kind, { r, port });
+                    const size = Math.max(1, r * 2 / 9);
+                    g.fillStyle = this.visuals.markerColor || '#173957';
+                    for (let i=0; i<81; i++) if (glyph[i] === '1')
+                        g.fillRect(a+(i%9-4.5)*size, b+(Math.floor(i/9)-4.5)*size, size+.15, size+.15);
+                });
         }
         wonder(c, x, y, w, r) {
             const glyph = G.DataWonders?.BASES?.[w.base]?.glyph || 'wPalace';
@@ -1452,7 +1460,7 @@
                 }
                 for (const { key, color, width, alpha } of strokes) {
                     c.globalAlpha = alpha;
-                    c.strokeStyle = color;
+                    c.strokeStyle = this.d.modVisuals?.roadColor || color;
                     c.lineWidth = width * px;
                     c.stroke(V(land[key]));
                 }

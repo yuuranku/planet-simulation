@@ -26,7 +26,7 @@
     let commandQueue = Promise.resolve();
     function summary(record) {
         const { key, name, updated, thumb, summary, builtin } = record;
-        return { key, name, updated, thumb, summary, builtin, seed: record.state?.seed };
+        return { key, name, updated, thumb, summary, builtin, mods: record.state?.modSnapshot?.map(m => m.id+"@"+m.version), seed: record.state?.seed };
     }
     function publishWorlds() {
         send('worlds', { worlds: WorldStore.list().map(summary) });
@@ -708,6 +708,7 @@
                 throw new Error(byId('toast').textContent || '无法打开所选世界。');
         }
         else if (action === 'create') {
+            await window.NativeMods.ready;
             byId('homeCreate').click();
             if (command.source)
                 byId('wizBody').querySelector(`[data-world-source="${command.source}"]`)?.click();

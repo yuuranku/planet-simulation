@@ -1,0 +1,195 @@
+// Schema 1 metadata shared by the page and classic workers. No package code runs here.
+(function (G) {
+    'use strict';
+    const fields = new Set(['schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'rules']);
+    const version = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
+    const gameVersion = /^\d{1,9}(?:\.\d{1,9}){3}$/;
+    const id = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
+    const record = v => v !== null && typeof v === 'object' && !Array.isArray(v);
+    function check(ok, message) {
+        if (!ok) throw new Error(message);
+    }
+    function matches(re, v) {
+        return typeof v === 'string' && v.length <= 64 && re.test(v);
+    }
+    function list(values, re, context) {
+        check(Array.isArray(values) && values.length <= 256 &&
+            values.every(v => matches(re, v)) && new Set(values).size === values.length,
+            context + ' 格式错误或存在重复项');
+        return Object.freeze(values.slice());
+    }
+    function validate(m) {
+        check(record(m) && m.schema === 1, '不支持的模组清单格式');
+        for (const field of Object.keys(m))
+            check(fields.has(field), '不支持的模组字段 ' + field);
+        check(matches(id, m.id), '无效的模组 ID');
+        const key = m.id;
+        check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100, key + ' 名称无效');
+        check(matches(version, m.version), key + ' 版本无效');
+        const rules = m.rules === undefined ? {} : m.rules;
+        check(record(rules), key + ' 样式须为对象');
+        for (const [k,v] of Object.entries(rules)) {
+            let valid = typeof v === 'string';
+            if (['accent','titleColor','statsColor','roadColor','townTint','markerColor'].includes(k))
+                valid &&= /^#[a-f0-9]{6}$/i.test(v);
+            else if (k === 'marker') valid &&= /^[01]{81}$/.test(v);
+            else if (k.startsWith('preset.')) valid &&= /^preset\.[a-zA-Z]{1,32}$/.test(k) && /^[a-zA-Z0-9.]{1,24}$/.test(v);
+            else valid = false;
+            check(valid, key + ' 不支持的扩展字段或值 ' + k);
+        }
+        const games = list(m.gameVersions, gameVersion, key + ' gameVersions');
+        check(games.length, key + ' 未指定游戏版本');
+        const deps = m.requires === undefined ? {} : m.requires;
+        check(record(deps) && Object.keys(deps).length <= 256, key + ' requires 必须为版本映射');
+        for (const [dep, wanted] of Object.entries(deps))
+            check(matches(id, dep) && (wanted === '*' || matches(version, wanted)), key + ' 依赖格式错误 ' + dep);
+        const refs = field => list(m[field] === undefined ? [] : m[field], id, key + ' ' + field);
+        return Object.freeze({
+            rules: Object.freeze({ ...rules }), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
+            requires: Object.freeze({ ...deps }), loadAfter: refs('loadAfter'), conflicts: refs('conflicts')
+        });
+    }
+    function parse(text) {
+        check(typeof text === 'string' && text.length <= 65536 &&
+            new TextEncoder().encode(text).length <= 65536, '模组清单须为不超过 64 KiB 的文本');
+        return validate(JSON.parse(text.replace(/^\uFEFF/, '')));
+    }
+    function resolve(selected, game) {
+        check(matches(gameVersion, game), '游戏版本格式错误');
+        check(Array.isArray(selected) && selected.length <= 256, '组合最多允许 256 个模组');
+        const byId = new Map(), pending = new Map(), result = [];
+        for (const item of selected) {
+            const m = validate(item);
+            check(!byId.has(m.id), '组合中存在重复模组 ' + m.id);
+            check(m.gameVersions.includes(game), m.id + ' 不支持游戏版本 ' + game);
+            byId.set(m.id, m);
+        }
+        for (const m of byId.values()) {
+            for (const other of m.conflicts)
+                check(!byId.has(other), m.id + ' 与 ' + other + ' 互斥');
+            for (const [dep, wanted] of Object.entries(m.requires)) {
+                const found = byId.get(dep);
+                check(found, m.id + ' 缺少依赖 ' + dep + ' ' + wanted);
+                check(wanted === '*' || wanted === found.version,
+                    m.id + ' 需要 ' + dep + ' ' + wanted + '，当前为 ' + found.version);
+            }
+            pending.set(m.id, new Set([...Object.keys(m.requires), ...m.loadAfter.filter(k => byId.has(k))]));
+        }
+        while (pending.size) {
+            // Map insertion order breaks ties between currently eligible packages.
+            let next;
+            for (const [key, deps] of pending) {
+                if (!deps.size) { next = key; break; }
+            }
+            if (!next) {
+                // Every remaining vertex has a predecessor. Follow one until it repeats.
+                const path = [];
+                let key = pending.keys().next().value;
+                while (!path.includes(key)) {
+                    path.push(key);
+                    key = pending.get(key).values().next().value;
+                }
+                throw new Error('循环依赖 ' + path.slice(path.indexOf(key)).concat(key).join(' → '));
+            }
+            result.push(byId.get(next));
+            pending.delete(next);
+            for (const deps of pending.values()) deps.delete(next);
+        }
+        return Object.freeze(result);
+    }
+    function compile(items, game) {
+        const rules = {};
+        const owners = new Map();
+        const ordered = resolve(items, game);
+        check(JSON.stringify(ordered).length <= 262144, '组合快照超过容量限制');
+        for (const m of ordered) {
+            for (const [name, value] of Object.entries(m.rules)) {
+                check(!Object.hasOwn(rules, name), m.id + ' 与 ' + owners.get(name) + ' 重复定义规则 ' + name);
+                owners.set(name, m.id);
+                rules[name] = value;
+            }
+        }
+        return Object.freeze(rules);
+    }
+    // Read a bounded collection of data files in memory. No paths are extracted.
+    async function unpack(bytes) {
+        const decode = b => new TextDecoder('utf-8', {fatal:true}).decode(b);
+        check(bytes.length <= 524288, '模组包超过 512 KiB');
+        if (bytes[0] !== 80) return parse(decode(bytes));
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+        const u16 = i => view.getUint16(i,true), u32 = i => view.getUint32(i,true);
+        const end = bytes.length - 22;
+        check(end >= 85 && u32(end) === 0x06054b50 && !u32(end+4) && !u16(end+20), 'ZIP 目录错误');
+        const count = u16(end+10), directory = u32(end+16);
+        check(count && count <= 32 && count === u16(end+8) && directory+u32(end+12)===end, 'ZIP 项数或长度错误');
+        const files = new Map(), ranges = [];
+        let c = directory, total = 0;
+        for(let i=0;i<count;i++) {
+            check(c+46<=end && u32(c)===0x02014b50 && !u16(c+34), '无效的 ZIP 文件目录');
+            const off=u32(c+42), len=u16(c+28), size=u32(c+24), packed=u32(c+20);
+            const next=c+46+len+u16(c+30)+u16(c+32);
+            check(next<=end && off+30<=directory && u32(off)===0x04034b50,'ZIP 文件头错误');
+            const name=decode(bytes.subarray(c+46,c+46+len));
+            check(/^(mod|[a-z][a-z0-9-]{0,31})\.json$/.test(name) && !files.has(name) &&
+                len===u16(off+26) && name===decode(bytes.subarray(off+30,off+30+len)), 'ZIP 根目录文件名无效或重复');
+            const method=u16(c+10), flags=u16(c+8), start=off+30+len+u16(off+28);
+            total+=size;
+            check(size<=65536 && total<=262144 && start+packed<=directory &&
+                !(flags & ~2054) && flags===u16(off+6) && [0,8].includes(method) && method===u16(off+8) &&
+                size===u32(off+22) && packed===u32(off+18) && u32(off+14)===u32(c+16),'不支持的 ZIP 或容量超限');
+            ranges.push([off,start+packed]);
+            let data=bytes.subarray(start,start+packed);
+            if(method===8){
+                const stream=new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+                const reader=stream.getReader();
+                data=new Uint8Array(size);
+                let n=0;
+                for(;;){
+                    const {done,value}=await reader.read();
+                    if(done)break;
+                    if(n+value.length>size){await reader.cancel();throw Error('解压超限');}
+                    data.set(value,n);
+                    n+=value.length;
+                }
+                check(n===size,'ZIP 长度错误');
+            }
+            let crc=-1;
+            for(const b of data){
+                crc^=b;
+                for(let bit=0;bit<8;bit++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);
+            }
+            check(data.length===size && (~crc>>>0)===u32(c+16),'ZIP 校验失败');
+            files.set(name,decode(data));
+            c=next;
+        }
+        ranges.sort((a,b)=>a[0]-b[0]);
+        check(c===end && ranges.every(([start],i)=>start===(i?ranges[i-1][1]:0)) &&
+            ranges[count-1][1]===directory && files.has('mod.json'),'ZIP 缺少 mod.json 或区间异常');
+        const manifest=JSON.parse(files.get('mod.json'));
+        check(record(manifest),'清单须为对象');
+        // Extra JSON files are fragments of one declarative package.
+        const combined=Object.create(null);
+        for(const [name,text] of files){
+            const fragment=name==='mod.json' ? (manifest.rules===undefined ? {} : manifest.rules) : JSON.parse(text);
+            check(record(fragment),name+' 需要对象');
+            for(const [key,value] of Object.entries(fragment)){
+                check(!Object.hasOwn(combined,key),name+' 重复定义 '+key);
+                combined[key]=value;
+            }
+        }
+        return validate({...manifest,rules:combined});
+    }
+    // Only built-in wizard choices may be preset. Never write arbitrary paths.
+    function presets(rules, questions) {
+        const values = {};
+        for (const [k,v] of Object.entries(rules)) {
+            if (!k.startsWith('preset.')) continue;
+            const id = k.slice(7);
+            const question = questions.find(q => q.id === id);
+            check(question?.o.some(option => option[0] === v), '无效向导选项 '+id+' '+v);
+            values[id] = v;
+        }
+        return values;
+    }
+    G.ModManifest = Object.freeze({ validate, parse, resolve, compile, unpack, presets });
+})(globalThis);

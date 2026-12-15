@@ -277,6 +277,7 @@
     }
     // 世界文件必须包含可复现的完整设定；缺项或无效值明确报错，不重写用户的数据。
     function validateState(st) {
+        if (st?.modSnapshot !== undefined) G.ModManifest.presets(G.ModManifest.compile(st.modSnapshot, APP_VERSION), Q);
         if (!st || typeof st !== 'object' || !st.a || typeof st.a !== 'object')
             throw new Error('世界设置缺失');
         for (const q of Q)
@@ -520,6 +521,10 @@
             out.era = out.endYear >= INDUSTRIAL_FROM ? 2 : 1;
             out.ageLabel = ageLabel(out.endYear);
         }
+        if (st.modSnapshot) {
+            const {roadColor,markerColor,marker,townTint} = G.ModManifest.compile(st.modSnapshot, APP_VERSION);
+            out.modVisuals = {roadColor,markerColor,marker,townTint};
+        }
         return out;
     }
     function gridFor(radiusKm) { const k = Math.round(2 * Math.PI * radiusKm / 18.48 / 544); return 544 * Math.max(2, Math.min(5, k)); }
@@ -536,7 +541,7 @@
                 return '{' + Object.keys(value).sort().filter(k => value[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}';
             return JSON.stringify(value === undefined ? null : value);
         }
-        const data = stable({ engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
+        const data = stable({ ...(st.modSnapshot ? { modSnapshot: st.modSnapshot } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
         let a = 2166136261, b = 2246822519;
         for (let i = 0; i < data.length; i++) {
             const n = data.charCodeAt(i);

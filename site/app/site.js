@@ -115,11 +115,17 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1705' + worldHash;
+            engine.src = 'engine/index.html?v=1705mods' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
     }
+    $('openNativeMods').onclick = async () => {
+        try {
+            await ensureEngine();
+            await engine.contentWindow.NativeMods.open();
+        } catch(e) { alert('模组中心暂不可用 · '+e.message); }
+    };
     function failBoot(message) {
         if (ready || !bootPromise)
             return;
@@ -492,7 +498,7 @@
         }
         box.replaceChildren(...rows.map((r, i) => {
             const date = r.updated ? new Date(r.updated).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-            const meta = [r.seed != null ? 'SEED ' + r.seed : '', date, r.summary || ''].filter(Boolean).join(' · ');
+            const meta = [r.seed != null ? 'SEED ' + r.seed : '', date, r.mods?.join(' / '), r.summary || ''].filter(Boolean).join(' · ');
             const thumb = withThumb ? el('span', { class: 'thumb', 'aria-hidden': 'true' }) : null;
             if (thumb && r.thumb)
                 thumb.style.backgroundImage = `url("${r.thumb}")`;

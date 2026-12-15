@@ -23,6 +23,8 @@ TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / �
 
 | 上游增量移植 U1–U7（PR #4–#8 + 1.7.0.4 并入重构分支） | 完成 | 盘点清单见 `docs/upstream-port-inventory.md`（共同基点 6fde30b 之后上游 15 提交、90 文件）。已按序移植：U4 Go 服务端整目录 + U1 Linux/macOS 启动（webbrowser.open + start.sh）+ U6 Windows 桌面原型整目录；U2 测试基线（军事征兵回滚快照移植进 `src/society/military.ts`、上游 7 个测试文件同步、CI 删 continue-on-error，两处 harness 标记按改名后产物对齐：加载清单补 noise-core、worker 的 `R`→`RWor`、polity 的 `mulberry32Pol`/`PPol` 注入映射）；U5 globe 群系配色（`globeBiomeColors` 入 worker 04 段 + 测试正则放宽顶层零缩进）；U7 1.7.0.4：直通文件整份同步（site/app、android、site/index.html）、构建戳按文件对齐上游原值（index.html 17 处分文件戳 + worker 的 `RESOURCE_BUILD`→1703r1 与 importScripts 分文件戳 + creation-studio 两处 1704）、evidence 两处修复手工移植、APP_VERSION→1.7.0.4、README 并入 1.7.0.4/1.7.0.3 发布说明与 Go 服务端段落（保留本分支下载表与构建提示）；分段移植五批子代理并行（export-studio/home/ruler-life 整文件、main/timeline/creation-studio/map 分段、creation/polity/worker/date 四处），全部 hunk 落点无遗漏。验收：build:all 成功、全仓 check:types 零错误（hydro 的 TS2554 已随 seasonal 参数改可选消除）；两整文件组与 date 与上游 esbuild 归一化逐行一致（仅 use-strict 头差）；分段拼装产物与上游归一化比对残差仅剩改名映射/esbuild 影子改名/存储封装故意差异/noise-core 额外加载，上游新代码标志名逐个在产物中核到；定向测试 61/61（U2 全套 + globe + hydro 冒烟 + erode）+ town 哈希与 citygen 8/8 全过。至此重构分支包含上游全部提交内容，向 main 提 PR 可快进合入 |
 
+| 打包与渠道规范（一主三辅，docs/packaging.md） | 进行中 | 规范已落盘：桌面单文件自解压为主线、ZIP完整包为备用、Android同载荷、WebView2冻结实验、Python仅开发入口；统一包格式（manifest.json、命名、payload哈希）、版本单一来源（config.ts 的 APP_VERSION 派生其余位置，versionCode 公式已钉）、服务契约（回环监听/端口记录/复用探测/参数）。实现未开始（下一轮）：manifest 生成脚本、统一校验脚本、Go 自解压（§5 设计）、发布工作流产出单文件并取消手工 Windows ZIP |
+
 ## 结构现状
 
 - 运行时仍是经典脚本加 `G.*` 全局注册，加载顺序见各 HTML 与 `worker.js` 的 importScripts 清单。

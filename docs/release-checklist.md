@@ -1,6 +1,6 @@
 # 发布清单
 
-本文档用于 Windows 发布包、Android APK 和 GitHub Release。发布前按顺序完成检查，并在发布说明中记录已知问题。
+本文档用于 Windows 发布包、Android APK 和 GitHub Release。发布前按顺序完成检查，并在发布说明中记录已知问题。渠道定义、包格式（`manifest.json`）、版本单一来源与统一校验要求见 [<code>docs/packaging.md</code>](packaging.md)。
 
 ## 1. 版本准备
 

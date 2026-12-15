@@ -1,8 +1,8 @@
-    function gridSD(S, W, H, x, y) {
+    function gridSD(S: any, W: number, H: number, x: number, y: number) {
         const sx0 = x - 0.5, sy0 = Math.min(H - 1.001, Math.max(0, y - 0.5)), sx = ((sx0 % W) + W) % W, xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1, yi = sy0 | 0, ty = sy0 - yi, yj = Math.min(H - 1, yi + 1);
         return (S[yi * W + xi] * (1 - tx) + S[yi * W + xj] * tx) * (1 - ty) + (S[yj * W + xi] * (1 - tx) + S[yj * W + xj] * tx) * ty;
     }
-    function buildCoastDT(A, W, H, tx, ty) {
+    function buildCoastDT(A: any, W: number, H: number, tx: number, ty: number) {
         const S = coastSD(A, W, H), cx0 = tx * DT_TILE - DT_MARGIN, cy0 = ty * DT_TILE - DT_MARGIN, span = DT_TILE + 2 * DT_MARGIN;
         // 远离海岸的块不算（格网距离与显示岸线的差不超过一格半）
         let near = false;
@@ -44,7 +44,7 @@
             return rustOut;
         // 亚采样精度：紧挨岸线的采样点按与邻点的线性插值给出到零线的距离，再做两遍（陆→海、海→陆）得带符号距离
         // land=true：源为“紧挨岸线的陆地采样点”，各自带上到零线的亚采样距离（与邻点线性插值）；land=false 同理为海侧
-        const seed = (land) => {
+        const seed = (land: boolean) => {
             const f = new Float64Array(N).fill(1e20);
             for (let j = 0; j < n; j++)
                 for (let i = 0; i < n; i++) {
@@ -52,7 +52,7 @@
                     if ((a > 0) !== land)
                         continue;
                     let best = 1e20;
-                    const nb = (b) => { if ((b > 0) === land)
+                    const nb = (b: number) => { if ((b > 0) === land)
                         return; const t = a / (a - b); if (t * t < best)
                         best = t * t; };
                     if (i > 0)
@@ -68,7 +68,7 @@
             return f;
         };
         const col = new Float64Array(n), dd = new Float64Array(n), v = new Int32Array(n), z = new Float64Array(n + 1);
-        const pass = (f) => {
+        const pass = (f: Float64Array) => {
             for (let i = 0; i < n; i++) {
                 for (let j = 0; j < n; j++)
                     col[j] = f[j * n + i];
@@ -96,10 +96,10 @@
         return out;
     }
     // 到显示岸线的带符号距离（格，陆为正）；离岸太远的块返回 NaN
-    function coastTrueDist(A, W, H, x, y) {
+    function coastTrueDist(A: any, W: number, H: number, x: number, y: number) {
         let M = CTX.dtCache.get(A);
         if (!M) {
-            M = new Map();
+            M = new Map<any, any>();
             CTX.dtCache.set(A, M);
         }
         x = ((x % W) + W) % W;
@@ -122,10 +122,10 @@
     }
     // 显示用高程的取样位置：近岸随岸线弯曲（同 coastPos）；推演里填平到海平面上一两米的洼地（成块的 1 m 平地，四周是山）
     // 也按同一扭曲场轻度弯曲，平地边缘不再沿格网走成直角方块。flat：每格 0–1 的平地遮罩（由 Render 登记）
-    function setFlatMask(A, mask) { if (A && mask)
+    function setFlatMask(A: any, mask: any) { if (A && mask)
         CTX.flatOf.set(A, mask); }
     const FLAT_WARP = 0.45;
-    function elevPos(A, W, H, x, y) {
+    function elevPos(A: any, W: number, H: number, x: number, y: number) {
         if (!sea2(A) || CTX.terrainBindings.has(A))
             return null;
         const F = CTX.flatOf.get(A);
@@ -145,7 +145,7 @@
         posOut[1] = Math.min(H - 0.001, Math.max(0.001, y + a * (warpN(px * 0.42 - 13.1, py * 0.42, pz * 0.42 + 5.2) * 0.62 + warpN(px * 1.1, py * 1.1 - 3.9, pz * 1.1) * 0.26 + warpN(px * 2.9, py * 2.9 + 8.8, pz * 2.9 - 1.7) * 0.12)));
         return posOut;
     }
-    function coastDist(cv, A, W, H, x, y) {
+    function coastDist(cv: number, A: any, W: number, H: number, x: number, y: number) {
         const s2 = sea2(A);
         if (!CTX.distFast && !CTX.terrainBindings.has(A)) { // 海岸与湖岸同法
             const de = coastTrueDist(A, W, H, x, y);
@@ -183,7 +183,7 @@
         const v = Math.max(0, Math.min(1, (dg - 1.2) / 1.0)), w2 = v * v * (3 - 2 * v);
         return r + (dg - r) * w2;
     }
-    function coastCap(cv, A, W, H, x, y) {
+    function coastCap(cv: number, A: any, W: number, H: number, x: number, y: number) {
         if (!A) {
             const t = cv / 100;
             return t >= 0.999 ? Infinity : t <= 0 ? 0 : 110 * t / (1 - t);
@@ -202,13 +202,13 @@
     }
     // 岸线起伏与陆上地势同源：海岸零线的格下岬湾来自 shoreValue 里的分形起伏，这里取它最低频的一层（不扭曲，岸坡只随之缓变）——
     // 岬角（起伏为正、陆地被推向海里）岸坡陡、山脊一路伸到海边；海湾（为负）岸坡缓、湾后是低平谷地。等高线于是随岸线的岬湾起伏，不再与岸线各走各的。
-    function coastBulge(A, W, H, x, y) {
+    function coastBulge(A: any, W: number, H: number, x: number, y: number) {
         const lo = (x / W) * Math.PI * 2, la = (0.5 - y / H) * Math.PI, c = Math.cos(la), k = W / (2 * Math.PI);
         return coastN(c * Math.cos(lo) * k * 0.9, c * Math.sin(lo) * k * 0.9, Math.sin(la) * k * 0.9);
     }
-    const smin = (b, c) => { if (c === Infinity)
+    const smin = (b: number, c: number) => { if (c === Infinity)
         return b; const r = b / Math.max(1e-6, c), r4 = r * r * r * r; return b / Math.sqrt(Math.sqrt(1 + r4)); };
-    function coastElev(e, cv, A, W, H, x, y) {
+    function coastElev(e: number, cv: number, A: any, W: number, H: number, x: number, y: number) {
         if (CTX.terrainBindings.has(A))
             return e;
         if (cv <= 0)
@@ -217,16 +217,16 @@
         return v > 0.5 ? v : 0.5;
     }
     // 只做岸坡包络、不抬升（湖岸用）：高出水面的部分按到岸距离平滑收口，水面以下的陆地（出湖河谷等）原样保留
-    function coastLimit(e, cv, A, W, H, x, y) { return e > 0 ? smin(e, coastCap(cv, A, W, H, x, y)) : e; }
+    function coastLimit(e: number, cv: number, A: any, W: number, H: number, x: number, y: number) { return e > 0 ? smin(e, coastCap(cv, A, W, H, x, y)) : e; }
     // 某一高程层（等高线）在该点是否仍落在收口后的地表之上（≥ 该层 60%）
-    function coastKeeps(level, cv, A, W, H, x, y) { if (cv <= 0)
+    function coastKeeps(level: number, cv: number, A: any, W: number, H: number, x: number, y: number) { if (cv <= 0)
         return false; if (CTX.terrainBindings.has(A))
         return true; return smin(level, coastCap(cv, A, W, H, x, y)) >= 0.6 * level; }
-    function setCoastScale(km) { if (km > 0 && isFinite(km))
+    function setCoastScale(km: number) { if (km > 0 && isFinite(km))
         CTX.coastKm = km; }
     // Signed distance in native cells keeps a two-metre lake and an 8000 m summit
     // on opposite sides of the same shoreline without pinning it to a grid line.
-    function drawnShoreSampler(W, H, read, isLake) {
+    function drawnShoreSampler(W: number, H: number, read: any, isLake: any) {
         // Keep adjacent scanlines resident across a wide brush or render tile.
         const columns = 2 ** Math.ceil(Math.log2(Math.min(W, 512))), slots = columns * 8;
         const ids = new Int32Array(slots).fill(-1), rawIds = ids.slice();
@@ -235,10 +235,10 @@
         const rings = [[1, 0], [0, 1], [-1, 0], [0, -1], [1, 1], [-1, 1], [-1, -1], [1, -1],
             [2, 0], [0, 2], [-2, 0], [0, -2], [2, 1], [1, 2], [-1, 2], [-2, 1], [-2, -1], [-1, -2], [1, -2], [2, -1],
             [2, 2], [-2, 2], [-2, -2], [2, -2]];
-        const lengths = rings.map(([dx, dy]) => Math.hypot(dx, dy) - .5);
-        const wrap = x => x >= 0 && x < W ? x : (x % W + W) % W, bound = y => y < 0 ? 0 : y >= H ? H - 1 : y;
-        const slot = (x, y) => (y & 7) * columns + (x & (columns - 1));
-        function input(x, y) {
+        const lengths = rings.map(([dx, dy]: number[]) => Math.hypot(dx, dy) - .5);
+        const wrap = (x: number) => x >= 0 && x < W ? x : (x % W + W) % W, bound = (y: number) => y < 0 ? 0 : y >= H ? H - 1 : y;
+        const slot = (x: number, y: number) => (y & 7) * columns + (x & (columns - 1));
+        function input(x: number, y: number) {
             const i = slot(x, y), id = y * W + x;
             if (rawIds[i] !== id) {
                 rawIds[i] = id;
@@ -246,7 +246,7 @@
             }
             return raw[i];
         }
-        function metric(x, y) {
+        function metric(x: number, y: number) {
             const id = y * W + x, i = slot(x, y);
             if (metricIds[i] === id)
                 return i;
@@ -267,7 +267,7 @@
             return i;
         }
         const kernel = [1, 4, 6, 4, 1];
-        function node(x, y) {
+        function node(x: number, y: number) {
             x = wrap(x);
             y = bound(y);
             const id = y * W + x, i = slot(x, y);
@@ -307,23 +307,23 @@
         // isolated native water/land centres. Cache one bicubic patch per sampler.
         let lastX = -1, lastY = -1, lastTy = -1, saddle = false, inside = 0;
         const patch = new Float64Array(16), cols = new Float64Array(4);
-        function sample(x, y, tx, ty) {
+        function sample(x: number, y: number, tx: number, ty: number) {
             if (x !== lastX || y !== lastY) {
                 lastX = x;
                 lastY = y;
                 lastTy = -1;
-                sample.lakeCell = -1;
+                (sample as any).lakeCell = -1;
                 let closest = Infinity;
                 for (let j = 0; j < 4; j++)
                     for (let k = 0; k < 4; k++) {
                         const i = node(x + k - 1, y + j - 1);
                         patch[j * 4 + k] = values[i];
                         if (lakes[i] >= 0 && j >= 1 && j <= 2 && k >= 1 && k <= 2 && Math.abs(values[i]) < closest) {
-                            sample.lakeCell = lakes[i];
+                            (sample as any).lakeCell = lakes[i];
                             closest = Math.abs(values[i]);
                         }
                     }
-                sample.nearLake = sample.lakeCell >= 0;
+                (sample as any).nearLake = (sample as any).lakeCell >= 0;
                 inside = Math.min(patch[5], patch[6], patch[9], patch[10]) > 0 ? 1 : Math.max(patch[5], patch[6], patch[9], patch[10]) < 0 ? -1 : 0;
                 saddle = (patch[5] > 0) === (patch[10] > 0) && (patch[6] > 0) === (patch[9] > 0) && (patch[5] > 0) !== (patch[6] > 0);
             }
@@ -345,11 +345,11 @@
             }
             return Math.max(-1, Math.min(1, v));
         }
-        sample.nearLake = false;
-        sample.lakeCell = -1;
+        (sample as any).nearLake = false;
+        (sample as any).lakeCell = -1;
         return sample;
     }
-    function drawnBankHeight(e, level, shore) {
+    function drawnBankHeight(e: number, level: number, shore: number) {
         if (shore <= 0)
             return level;
         if (shore >= 1)
@@ -358,10 +358,10 @@
         return level + (e - level) * t;
     }
     // 地形设色与道路断面使用同一组局部起伏，避免两种比例尺下山谷错位。
-    function reliefSampler(W, n2, j2) {
+    function reliefSampler(W: number, n2: any, j2: any) {
         // 缩放细节：低地是柔和的分形起伏；起伏越大（山地）越多换成“脊状”多重分形——尖脊、支脊与其间的冲沟，
         // 坐标先做一次轻微域扭曲，山脊不再是均匀的圆团。均值为零，不整体抬高或压低地表。
-        function reliefNoise(x, y, octaves, amplitude) {
+        function reliefNoise(x: number, y: number, octaves: number, amplitude: number) {
             let sum = 0, frequency = 0.9, a = amplitude;
             for (let octave = 0; octave < octaves; octave++) {
                 sum += n2(x * frequency, y * frequency) * a;
@@ -384,7 +384,7 @@
             }
             return sum * (1 - 0.5 * rugged) + ridge * rugged;
         }
-        function wrappedReliefNoise(x, y, octaves, amplitude) {
+        function wrappedReliefNoise(x: number, y: number, octaves: number, amplitude: number) {
             if (x < 0 || x >= W)
                 x = ((x % W) + W) % W;
             const detail = reliefNoise(x, y, octaves, amplitude);

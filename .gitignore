@@ -299,3 +299,6 @@ site/engine/core/earth-cache.js
 site/engine/core/ancient-uplands.js
 site/engine/core/ancient-placement.js
 site/engine/core/holy-war.js
+site/engine/core/parts/noise/01-body.js
+site/engine/core/parts/noise/02-body.js
+site/engine/core/noise.js

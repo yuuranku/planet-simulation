@@ -10,16 +10,16 @@
             warpAmp: new WeakMap(), roughOf: new WeakMap(), lakeNearOf: new WeakMap(), flatOf: new WeakMap(),
         };
     }
-    let CTX = makeCoastContext();
+    let CTX: any = makeCoastContext();
     function createCoastContext() { return makeCoastContext(); }
-    function withCoastContext(ctx, fn) {
+    function withCoastContext(ctx: any, fn: any) {
         const prev = CTX;
         CTX = ctx;
         try { return fn(); } finally { CTX = prev; }
     }
-    const { mulberry32, simplex2, simplex3, fbm3, ridged3, fbm2 } = G.NoiseCore;
+    const { mulberry32Sim, simplex2Sim, simplex3, fbm3, ridged3, fbm2 } = G.NoiseCore;
     // 三次 B 样条曲面采样（格心坐标 x+0.5），经度环绕：海岸、湖岸与河口共用这一连续地表，岸线为光滑曲线
-    function bspline(A, W, H, x, y) {
+    function bspline(A: any, W: number, H: number, x: number, y: number) {
         const fx = x - 0.5, fy = Math.min(H - 1, Math.max(0, y - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
         const ux = 1 - tx, uy = 1 - ty;
         const wx0 = ux * ux * ux / 6, wx1 = (3 * tx * tx * tx - 6 * tx * tx + 4) / 6, wx2 = (-3 * tx * tx * tx + 3 * tx * tx + 3 * tx + 1) / 6, wx3 = tx * tx * tx / 6;
@@ -38,16 +38,16 @@
     }
     // 统一地表：Catmull-Rom 三次插值（经过每个格心原值、格间为圆滑曲线）。海岸、湖岸、分层设色、等高线交点、河口与港口都用它，彼此对齐。
     // 三次插值，但结果夹在两端格心值之间：保留圆滑，不产生过冲（落差大的岸边不会冒出假陆点 / 假水点）
-    function cr(p0, p1, p2, p3, t) { const v = p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0))); const lo = p1 < p2 ? p1 : p2, hi = p1 < p2 ? p2 : p1; return v < lo ? lo : v > hi ? hi : v; }
-    const crRaw = (p0, p1, p2, p3, t) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
-    const bindSurveyedShore = (elev, sample) => CTX.surveyedShore.set(elev, sample);
+    function cr(p0: number, p1: number, p2: number, p3: number, t: number) { const v = p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0))); const lo = p1 < p2 ? p1 : p2, hi = p1 < p2 ? p2 : p1; return v < lo ? lo : v > hi ? hi : v; }
+    const crRaw = (p0: number, p1: number, p2: number, p3: number, t: number) => p1 + 0.5 * t * (p2 - p0 + t * (2 * p0 - 5 * p1 + 4 * p2 - p3 + t * (3 * (p1 - p2) + p3 - p0)));
+    const bindSurveyedShore = (elev: any, sample: any) => CTX.surveyedShore.set(elev, sample);
     // Read-only queries over the current context registrations (inheritance/diagnostics).
-    const coastWarpOf = A => { if (!A) return null; const amp = CTX.warpAmp.get(A), rough = CTX.roughOf.get(A); return amp === undefined && rough === undefined ? null : { amp, rough }; };
-    const terrainPolicyOf = A => A ? CTX.terrainBindings.get(A) || null : null;
-    const surveyedShoreOf = A => A ? CTX.surveyedShore.get(A) || null : null;
-    function bindTerrain(A, policy) { if (A && policy)
+    const coastWarpOf = (A: any) => { if (!A) return null; const amp = CTX.warpAmp.get(A), rough = CTX.roughOf.get(A); return amp === undefined && rough === undefined ? null : { amp, rough }; };
+    const terrainPolicyOf = (A: any) => A ? CTX.terrainBindings.get(A) || null : null;
+    const surveyedShoreOf = (A: any) => A ? CTX.surveyedShore.get(A) || null : null;
+    function bindTerrain(A: any, policy: any) { if (A && policy)
         CTX.terrainBindings.set(A, policy); }
-    function terrainSurface(A, W, H, x, y) {
+    function terrainSurface(A: any, W: number, H: number, x: number, y: number) {
         const sx = ((x - 0.5) % W + W) % W, sy = Math.max(0, Math.min(H - 1, y - 0.5));
         const x0 = Math.floor(sx), x1 = (x0 + 1) % W, y0 = Math.floor(sy), y1 = Math.min(H - 1, y0 + 1), tx = sx - x0, ty = sy - y0;
         return (A[y0 * W + x0] * (1 - tx) + A[y0 * W + x1] * tx) * (1 - ty) + (A[y1 * W + x0] * (1 - tx) + A[y1 * W + x1] * tx) * ty;
@@ -55,12 +55,12 @@
     // Reconstruct the visible relief between the original height samples. Monotone
     // Hermite slopes keep every sampled summit and valley, with no extra extrema.
     // Four cached columns are enough when scanning a screen row at high zoom.
-    function reliefHeightSampler(W, H, read) {
+    function reliefHeightSampler(W: number, H: number, read: any) {
         const columnId = [-1, -1, -1, -1], z = [0, 0, 0, 0], linear = [0, 0, 0, 0], normal = [0, 0, 0, 0];
-        const tangent = (left, right) => left * right > 0 ? 2 * left * right / (left + right) : 0;
+        const tangent = (left: number, right: number) => left * right > 0 ? 2 * left * right / (left + right) : 0;
         let row = -1, fy = -1, last = -1, start = 0, span = 0, m0 = 0, m1 = 0, a = 0, b = 0;
         let n0 = 0, n1 = 0, n2 = 0, n3 = 0;
-        function column(x) {
+        function column(x: number) {
             const slot = x & 3;
             if (columnId[slot] !== x) {
                 columnId[slot] = x;
@@ -73,7 +73,7 @@
             }
             return z[slot];
         }
-        function sample(x, y, tx, ty) {
+        function sample(x: number, y: number, tx: number, ty: number) {
             if (row !== y || fy !== ty) {
                 row = y;
                 fy = ty;
@@ -109,7 +109,7 @@
         }
         // Only illumination uses these centred derivatives from the original sampled
         // surface. Slope limiting must not pin normals to each separate grid axis.
-        sample.normalHeight = (tx, elevation) => {
+        (sample as any).normalHeight = (tx: number, elevation: number) => {
             if (elevation <= 3900)
                 return elevation;
             const t = Math.min(1, (elevation - 3900) / 1700);
@@ -117,7 +117,7 @@
         };
         return sample;
     }
-    function surfaceRaw(A, W, H, x, y) {
+    function surfaceRaw(A: any, W: number, H: number, x: number, y: number) {
         if (CTX.terrainBindings.has(A))
             return terrainSurface(A, W, H, x, y);
         const fx = x - 0.5, fy = Math.min(H - 1, Math.max(0, y - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
@@ -154,7 +154,7 @@
         return crRaw(r0, r1, r2, r3, ty);
     }
     const sr2out = [0, 0];
-    function surfaceRaw2(A, B, W, H, x, y) {
+    function surfaceRaw2(A: any, B: any, W: number, H: number, x: number, y: number) {
         if (CTX.terrainBindings.has(A)) {
             sr2out[0] = terrainSurface(A, W, H, x, y);
             sr2out[1] = terrainSurface(B, W, H, x, y);
@@ -204,7 +204,7 @@
         sr2out[1] = crRaw(b0, b1, b2, b3, ty);
         return sr2out;
     }
-    function surface(A, W, H, x, y) {
+    function surface(A: any, W: number, H: number, x: number, y: number) {
         if (CTX.terrainBindings.has(A))
             return terrainSurface(A, W, H, x, y);
         const fx = x - 0.5, fy = Math.min(H - 1, Math.max(0, y - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;
@@ -241,14 +241,14 @@
     // 海岸地表：在统一地表上叠加只在零线附近起作用的分形起伏（格网以下的小岬、小湾、礁石），
     // 所有判断“是不是海”的地方（设色、河口、港口、城市）都用它，彼此一致；远离海岸时与 surface 完全相同。
     const coastN = simplex3(424242);
-    let proxKernel = null;
-    function bindCoastProx(instance) {
+    let proxKernel: any = null;
+    function bindCoastProx(instance: any) {
         proxKernel = instance.exports;
     }
     function bindCoastProxFallback() {
         proxKernel = null; // JS 兜底即 coastProx/shoreGrade 的原实现
     }
-    function coastProxRust(A, W, H, grade) {
+    function coastProxRust(A: any, W: number, H: number, grade: boolean) {
         if (!proxKernel || A.length !== W * H)
             return null;
         try {
@@ -262,7 +262,7 @@
             return { prox, grd };
         } catch (e) { return null; }
     }
-    function coastProx(A, W, H) {
+    function coastProx(A: any, W: number, H: number) {
         let P = CTX.proxCache.get(A);
         if (P)
             return P;
@@ -271,7 +271,7 @@
             CTX.proxCache.set(A, PR.prox);
             return PR.prox;
         }
-        let B = Float32Array.from(A, v => v > 0 ? 1 : -1);
+        let B = Float32Array.from(A, (v: number) => v > 0 ? 1 : -1);
         for (let it = 0; it < 2; it++) {
             const C = new Float32Array(B.length);
             for (let y = 0; y < H; y++)
@@ -294,13 +294,13 @@
         return B;
     }
     // 海陆场压缩到 ±1。岸线的分形细节来自这张连续场，零线还须有邻近水陆样本支撑。
-    function coastT(A) { let T = CTX.tCache.get(A); if (!T) {
+    function coastT(A: any) { let T = CTX.tCache.get(A); if (!T) {
         T = new Float32Array(A.length);
         for (let i = 0; i < A.length; i++)
             T[i] = Math.tanh(A[i] / 25);
         CTX.tCache.set(A, T);
     } return T; }
-    function shoreGrade(A, W, H) {
+    function shoreGrade(A: any, W: number, H: number) {
         let field = CTX.shoreGradeCache.get(A);
         if (field)
             return field;
@@ -327,7 +327,7 @@
         return field;
     }
     // 岸边反差用于在同一个高程场上定位零线（正值为陆，负值为水）。
-    function coastRange(A, W, H) {
+    function coastRange(A: any, W: number, H: number) {
         let R = CTX.rgCache.get(A);
         if (R)
             return R;
@@ -357,11 +357,11 @@
     // 岸线随之自然弯曲。只登记了幅度的场才扭曲（新规则世界的海岸与湖岸）；推演（不传 view）不变。
     const warpN = simplex3(737373);
     // amp：域扭曲幅度（格）；rough：零线附近格下小岬小湾的强度倍数（湖岸多为低平岸，取小一些，不成“云朵边”）
-    function setCoastWarp(A, amp, rough) { if (A && amp > 0)
+    function setCoastWarp(A: any, amp: number, rough: number) { if (A && amp > 0)
         CTX.warpAmp.set(A, amp); if (A && rough > 0)
         CTX.roughOf.set(A, rough); }
     const warpOut = [0, 0];
-    function coastWarp(A, W, H, x, y, amp) {
+    function coastWarp(A: any, W: number, H: number, x: number, y: number, amp: number) {
         const P = coastProx(A, W, H), sx0 = x - 0.5, sy0 = Math.min(H - 1.001, Math.max(0, y - 0.5)), sx = ((sx0 % W) + W) % W, xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1, yi = sy0 | 0, ty = sy0 - yi, yj = Math.min(H - 1, yi + 1);
         const p = (P[yi * W + xi] * (1 - tx) + P[yi * W + xj] * tx) * (1 - ty) + (P[yj * W + xi] * (1 - tx) + P[yj * W + xj] * tx) * ty;
         const f = 1 - Math.abs(p);
@@ -380,10 +380,10 @@
     // ② 五个倍频的分形起伏一直细到十分之一格，放大时岸线仍有小湾、小岬与礁石；
     // ③ 低频“海岸性格”让同一条海岸崎岖岩岸与平直沙岸交替。旧存档（v1）不受影响。
     // 湖岸已由 setCoastWarp 登记自己的参数，仍走原规则。
-    function setCoastVersion(v) { CTX.coastVersion = v >= 2 ? 2 : 1; }
+    function setCoastVersion(v: number) { CTX.coastVersion = v >= 2 ? 2 : 1; }
     const SEA_WARP = 0.7;
-    const sea2 = A => CTX.coastVersion >= 2 && !CTX.roughOf.has(A) && !CTX.warpAmp.has(A);
-    function coastWarp2(A, W, H, x, y, amp) {
+    const sea2 = (A: any) => CTX.coastVersion >= 2 && !CTX.roughOf.has(A) && !CTX.warpAmp.has(A);
+    function coastWarp2(A: any, W: number, H: number, x: number, y: number, amp: number) {
         const P = coastProx(A, W, H), sx0 = x - 0.5, sy0 = Math.min(H - 1.001, Math.max(0, y - 0.5)), sx = ((sx0 % W) + W) % W, xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1, yi = sy0 | 0, ty = sy0 - yi, yj = Math.min(H - 1, yi + 1);
         const p = (P[yi * W + xi] * (1 - tx) + P[yi * W + xj] * tx) * (1 - ty) + (P[yj * W + xi] * (1 - tx) + P[yj * W + xj] * tx) * ty;
         const f = 1 - Math.abs(p);
@@ -397,7 +397,7 @@
         warpOut[1] = y + a * (warpN(px * 0.42 - 13.1, py * 0.42, pz * 0.42 + 5.2) * 0.62 + warpN(px * 1.1, py * 1.1 - 3.9, pz * 1.1) * 0.26 + warpN(px * 2.9, py * 2.9 + 8.8, pz * 2.9 - 1.7) * 0.12);
         return warpOut;
     }
-    function shoreValue(A, W, H, x, y, view, boundDisplay) {
+    function shoreValue(A: any, W: number, H: number, x: number, y: number, view: any, boundDisplay?: any) {
         if (CTX.terrainBindings.has(A))
             return terrainSurface(A, W, H, x, y);
         const s2 = sea2(A);
@@ -456,8 +456,8 @@
             return Math.max(v, -400 * (1 - landWeight) + Math.min(0.05, linear));
         return v;
     }
-    function coastClearance(A, W, H, x, y) { return shoreValue(A, W, H, x, y, true); }
-    function coastSurface(A, W, H, x, y, view) {
+    function coastClearance(A: any, W: number, H: number, x: number, y: number) { return shoreValue(A, W, H, x, y, true); }
+    function coastSurface(A: any, W: number, H: number, x: number, y: number, view: any) {
         const surveyed = CTX.surveyedShore.get(A);
         if (surveyed) {
             const coast = surveyed(x, y);
@@ -478,7 +478,7 @@
     }
     // 内陆低地（湖底、填平的海平面以下洼地，高程仅 1–2 m）：不夹值三次插值在两侧高地之间会下冲到 0 以下，
     // 冒出一块块“海水”（湖里的浅色斑、平原上带一圈等高线的小坑）。离真正的海超过 1.6 格的地方不可能是海：按到海格的距离抬回陆面（连续，不留接缝）
-    function inlandLift(A, W, H, v, xi, xj, yi, yj, tx, ty) {
+    function inlandLift(A: any, W: number, H: number, v: number, xi: number, xj: number, yi: number, yj: number, tx: number, ty: number) {
         const S = coastSD(A, W, H), dg = (S[yi * W + xi] * (1 - tx) + S[yi * W + xj] * tx) * (1 - ty) + (S[yj * W + xi] * (1 - tx) + S[yj * W + xj] * tx) * ty;
         return dg > 1.6 ? Math.max(v, Math.min(0.5, (dg - 1.6) * 10)) : v;
     }
@@ -490,21 +490,21 @@
     // 低平海岸远低于包络，几乎不受影响；内陆高山不受影响。
     const COAST_SLOPE = 22; // 远包络：平均岸坡（米 / 千米）
     const COAST_REACH = 2.2; // 远包络作用范围（格）
-    let sdKernel = null;
-    function bindCoastSD(instance) {
+    let sdKernel: any = null;
+    function bindCoastSD(instance: any) {
         sdKernel = instance.exports;
     }
     function bindCoastSDFallback() {
         sdKernel = null; // JS 兜底即下方 coastSD 的原两遍倒角距离变换
     }
-    let dtKernel = null;
-    function bindCoastDt(instance) {
+    let dtKernel: any = null;
+    function bindCoastDt(instance: any) {
         dtKernel = instance.exports;
     }
     function bindCoastDtFallback() {
         dtKernel = null; // JS 兜底即 buildCoastDT 内的种子+edt1 原实现
     }
-    function buildCoastDTRust(cv, n, m, cy0, H) {
+    function buildCoastDTRust(cv: any, n: number, m: number, cy0: number, H: number) {
         if (!dtKernel)
             return null;
         try {
@@ -522,7 +522,7 @@
             return new Float32Array(memory.buffer, dt_buffer(1), m * m).slice();
         } catch (e) { return null; }
     }
-    function coastSDRust(A, W, H, globalH, firstRow) {
+    function coastSDRust(A: any, W: number, H: number, globalH: number, firstRow: number) {
         if (!sdKernel || A.length !== W * H)
             return null;
         try {
@@ -534,7 +534,7 @@
             return new Float32Array(memory.buffer, sd_buffer(1), A.length).slice();
         } catch (e) { return null; }
     }
-    function coastSD(A, W, H, globalH = H, firstRow = 0) {
+    function coastSD(A: any, W: number, H: number, globalH: number = H, firstRow: number = 0) {
         let S = CTX.sdCache.get(A);
         if (S)
             return S;
@@ -544,7 +544,7 @@
             return SR;
         }
         const N = W * H, INF = 1e9, CAP = 8;
-        const edt = (src) => {
+        const edt = (src: any) => {
             const D = new Float32Array(N);
             for (let i = 0; i < N; i++)
                 D[i] = src(i) ? 0 : INF;
@@ -583,7 +583,7 @@
                 }
             return D;
         };
-        const Ds = edt(i => A[i] <= 0), Dl = edt(i => A[i] > 0);
+        const Ds = edt((i: number) => A[i] <= 0), Dl = edt((i: number) => A[i] > 0);
         let B = new Float32Array(N);
         for (let i = 0; i < N; i++)
             B[i] = A[i] > 0 ? Math.min(CAP, Ds[i] - 0.5) : -Math.min(CAP, Dl[i] - 0.5);
@@ -610,7 +610,7 @@
     }
     // Scratch elevations change between brush tiles. Rebuild their derived
     // coast fields over the sampled rectangle, preserving global latitude and wrap.
-    function prepareCoastPatch(A, W, H, left, top, width, height) {
+    function prepareCoastPatch(A: any, W: number, H: number, left: number, top: number, width: number, height: number) {
         const bottom = Math.min(H, top + height);
         top = Math.max(0, top);
         height = bottom - top;
@@ -621,7 +621,7 @@
         const lowCos = Math.max(.15, Math.min(Math.sin((y0 + .5) * Math.PI / H), Math.sin((y1 - .5) * Math.PI / H)));
         const margin = Math.ceil(9 / lowCos) + 4, cw = Math.min(W, width + 2 * margin), ch = y1 - y0;
         const x0 = cw === W ? left : left - margin, offset = left - x0, local = new Float32Array(cw * ch);
-        const wrap = x => ((x % W) + W) % W;
+        const wrap = (x: number) => ((x % W) + W) % W;
         const west = wrap(x0), firstIn = Math.min(cw, W - west);
         for (let y = 0; y < ch; y++) {
             const src = (y0 + y) * W, dst = y * cw;
@@ -630,7 +630,7 @@
                 local.set(A.subarray(src, src + cw - firstIn), dst + firstIn);
         }
         CTX.dtCache.delete(A);
-        const fields = [[CTX.tCache, coastT(local)], [CTX.proxCache, coastProx(local, cw, ch)], [CTX.shoreGradeCache, shoreGrade(local, cw, ch)],
+        const fields: any[] = [[CTX.tCache, coastT(local)], [CTX.proxCache, coastProx(local, cw, ch)], [CTX.shoreGradeCache, shoreGrade(local, cw, ch)],
             [CTX.rgCache, coastRange(local, cw, ch)], [CTX.sdCache, coastSD(local, cw, ch, H, y0)]];
         const x = wrap(left), first = Math.min(width, W - x);
         for (const [cache, data] of fields) {
@@ -650,7 +650,7 @@
     // 地形 v2：显示海岸是按 coastWarp2 弯曲后的岸线。近岸地表的高程与离岸距离也在同一弯曲位置取样，
     // 陆地随岸线一起移动——岬角不再一半是贴海面的平地、一半被岸线切成陡坎。离岸两格外不弯曲，连续过渡。
     const posOut = [0, 0];
-    function coastPos(A, W, H, x, y) {
+    function coastPos(A: any, W: number, H: number, x: number, y: number) {
         if (!sea2(A) || CTX.terrainBindings.has(A))
             return null;
         const q = coastWarp2(A, W, H, x, y, SEA_WARP);
@@ -665,11 +665,11 @@
     // 岸边的距离不归零，高程与等高线被岸线截断；岬角上距离忽大忽小，出现台地、陡坎与刮痕。
     // 全球批量取样（河谷谷底估高）时用格网距离的快速估算：不为几百个海岸块逐一求精确距离
     // 湖面场在远离湖的地方没有意义（地图只在离湖 4 格内按它画湖岸）：登记“离湖格数”，求距离时只把真正画成湖的地方当水面
-    function setLakeNear(A, near) { if (A && near)
+    function setLakeNear(A: any, near: any) { if (A && near)
         CTX.lakeNearOf.set(A, near); }
-    function setCoastDistFast(on) { CTX.distFast = !!on; }
+    function setCoastDistFast(on: any) { CTX.distFast = !!on; }
     const DT_TILE = 16, DT_RES = 4, DT_MARGIN = 2.5, DT_MAX = 2.4, DT_KEEP = 1200, DT_BAND = 2.5;
-    function edt1(f, n, scale2, d, v, z) {
+    function edt1(f: Float64Array, n: number, scale2: number, d: Float64Array, v: Int32Array, z: Float64Array) {
         // Felzenszwalb 一维平方距离变换：d[q] = min_p scale2·(q−p)² + f[p]
         let k = 0;
         v[0] = 0;

@@ -376,6 +376,27 @@ if (isDefaultRepoSite) {
     const unignored = outFiles.filter((o) => !ignored.has(o));
     if (unignored.length === 0) ok(`三表守门: build-ts.cjs 的 ${outFiles.length} 个 site/ 输出均被 .gitignore 覆盖`);
     else fail(`发现未被 .gitignore 覆盖的构建输出 (前 10 个): ${unignored.slice(0, 10).join(", ")}`);
+
+    // 7a2) 已跟踪文件守门：生成产物被强制 add 入库（被忽略规则挡不住已跟踪文件）、
+    // 或在 src/ 里直写 JS 而非 TS，都必须拦下——前者会在 CI 全量构建时被源码覆盖静默失效，
+    // 后者根本不在 build-ts 清单里、永远不会被构建。名单复用上面的登记表 + 拼装/打包输出，不另维护一份。
+    const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+    const generatedSet = new Set([
+      ...registeredPairs.map((m) => m[2]),
+      "site/engine/globe/globe-bundle.js", "site/engine/app/terrain-analysis.wasm",
+      "site/engine/town/town-worker.js", "site/engine/town/town-lab.js",
+      "site/engine/core/worker.js", "site/engine/core/creation.js", "site/engine/core/noise.js",
+      "site/engine/core/climate.js", "site/engine/core/hydro.js", "site/engine/core/planet.js",
+      "site/engine/core/render.js", "site/engine/core/society.js", "site/engine/core/history/polity.js",
+      "site/engine/app/main.js", "site/engine/app/timeline.js", "site/engine/app/creation-studio.js", "site/engine/app/map.js",
+    ]);
+    const generatedPrefixes = ["site/engine/core/parts/", "site/engine/core/history/parts/", "site/engine/app/parts/"];
+    const trackedGenerated = tracked.filter((f) => generatedSet.has(f) || generatedPrefixes.some((p) => f.startsWith(p)));
+    if (trackedGenerated.length === 0) ok(`源守门: 无生成产物被跟踪（共 ${tracked.length} 个已跟踪文件）`);
+    else fail(`发现被跟踪的构建生成产物（请 git rm --cached 并改为修改 src/ 源码）: ${trackedGenerated.join(", ")}`);
+    const directJs = tracked.filter((f) => /^src\/(?!globe\/).+\.js$/.test(f) && !f.endsWith(".part.js"));
+    if (directJs.length === 0) ok("源守门: src/ 下无 JS 直写文件（仅 src/globe 的 ES 模块与 .part.js 骨架除外）");
+    else fail(`发现 src/ 下的 JS 直写文件（请改为 .ts 并登记 scripts/build-ts.cjs）: ${directJs.join(", ")}`);
   }
 
   // 7b) Rust pub extern "C" fn 导出 ↔ 真实运行时 TS 绑定对齐守门（排除声明文件 kernel-abi.ts 防止自引用假阳性）

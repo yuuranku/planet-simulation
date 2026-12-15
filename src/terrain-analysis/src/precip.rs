@@ -187,6 +187,14 @@ impl Precip {
 
     #[allow(clippy::too_many_arguments)]
     fn run(&mut self, h_e: f64, f_e: f64, cell_km: f64, moisture: f64, vapour_gain: f64, extra_moisture: f64, itcz_base: f64) {
+        // 输出清零：prepare 的 resize 复用容量不清零旧元素，passing/weights 又只对近岸格写入，
+        // 同一实例二次调用时远海格会残留上次结果（与 evap 的清零口径一致）。
+        for v in self.passing.iter_mut() {
+            *v = 0.0;
+        }
+        for v in self.weights.iter_mut() {
+            *v = 0.0;
+        }
         let (w, h) = (self.w, self.h);
         for y in 0..h {
             let lat = self.lat[y] as f64;

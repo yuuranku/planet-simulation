@@ -37,7 +37,7 @@
     topWindow.__atlasCancelSave = token => pending.delete(token);
     topWindow.__atlasWriteSave = async token => {
       const blob = pending.get(token);
-      if (!blob) return;
+      if (!blob) { bridge.abort(token); return; }
       try {
         // Bounded chunks avoid sending a complete world archive as one bridge string.
         for (let offset = 0; offset < blob.size; offset += chunkSize) {

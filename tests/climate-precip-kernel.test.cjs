@@ -119,3 +119,23 @@ test("precipFinal: 有限值容差内一致且 NaN 位置相同", () => {
     assertCloseWithNaN(paR, paJ, 1e-9, "passing");
     assertCloseWithNaN(wR, wJ, 1e-9, "weights");
 });
+
+test("precipFinal: 同一实例二次调用不残留上次 passing/weights（静态缓冲清零）", () => {
+    const W = 48, H = 24, N = W * H, s = 1;
+    const GR = loadClimate(true);
+    const declSeason = 23.44;
+    const common = inp => [inp.rain, inp.background, inp.isLand, inp.coastLand, inp.distLand, inp.distOcean, inp.eC, inp.regionalLand, inp.coastalAnomaly, inp.seaBreeze, inp.windSea, inp.T, inp.Pp, inp.u, inp.v, inp.contin, inp.fetchEastSea, inp.fetchWestSea, inp.fetchEquatorSea, inp.fetchEastLee, inp.fetchWestLee, inp.influence, inp.transient, inp.lat, inp.itczArr, 2.5, inp.itczMix, inp.normalBands, declSeason, 23.44, 120, 1.0, 1.3, 0.4, 30, 60, W, H];
+    // 第一轮：全部近岸格（passing/weights 会被写入非零值）
+    const A = makeInputs(W, H, 6);
+    A.coastLand.fill(0);
+    const p1 = new Float32Array(N), pa1 = new Float32Array(N), w1 = new Float32Array(N);
+    assert.equal(GR.Climate.precipFinal(p1, pa1, w1, s, ...common(A)), true);
+    assert.ok(pa1.some(v => v !== 0), "第一轮 passing 应有非零值（证明缓冲被写过）");
+    // 第二轮：全部远海格（shore=-1，内核不再写 passing/weights，只应输出清零结果）
+    const B = makeInputs(W, H, 6);
+    B.coastLand.fill(-1);
+    const p2 = new Float32Array(N), pa2 = new Float32Array(N), w2 = new Float32Array(N);
+    assert.equal(GR.Climate.precipFinal(p2, pa2, w2, s, ...common(B)), true);
+    assert.ok(pa2.every(v => v === 0), "第二轮 passing 不得残留第一轮数据");
+    assert.ok(w2.every(v => v === 0), "第二轮 weights 不得残留第一轮数据");
+});

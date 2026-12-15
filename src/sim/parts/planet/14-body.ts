@@ -113,7 +113,7 @@ declare const procedural: any;
                     rnd.setState(erode_rng_state() | 0);
                     return;
                 }
-            } catch (e) { /* 内核异常落回 JS 原实现（elev 尚未写入，状态未动） */ }
+            } catch (e) { bindErodeFallback(); /* 内核 trap 后解绑，避免 RefCell 毒化后反复重试；落回 JS 原实现 */ }
         }
         erodeJs(elev, W, H, count, rnd, onP, locked);
     }

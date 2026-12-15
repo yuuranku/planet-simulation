@@ -131,6 +131,19 @@ jobs:
       - name: Build generated outputs
         run: npm run build:all && npm run build:wasm
 
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Verify package and build Go server (both modes)
+        run: |
+          node scripts/verify-package.cjs
+          npm run prepare:single
+          node scripts/write-manifest.cjs --channel desktop-single --os linux --arch amd64 --out server-go/payload-manifest.json --payload-info server-go/payload-info.json
+          go build ./server-go
+          go build -tags payload ./server-go
+
       - name: Run tests and save log
         shell: bash
         run: |

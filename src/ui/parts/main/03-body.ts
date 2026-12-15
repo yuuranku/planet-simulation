@@ -885,7 +885,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
         }
         download(blob, rec.name);
-        toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
+        if (!(window as any).AndroidDownload)
+            toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
         return true;
     }
     function download(blob: any, name: any) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
@@ -1017,8 +1018,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (b.dataset.saveas !== undefined)
             exportWorld(w, 'saveAs');
         if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？`)) {
-            storeSaved(list.filter((_: any, k: any) => k !== i));
-            files.del(w.key);
+            void storeSaved(list.filter((_: any, k: any) => k !== i)).then((ok: any) => { if (ok) void files.del(w.key); });
             renderSaved();
         }
     });
@@ -1160,11 +1160,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             map.draw();
             map.scheduleFrame();
             appMain.loadEditInfo().then(syncRollBtn, console.warn);
-            if (oldKey !== key) {
-                const linked = await files.get(oldKey);
-                if (linked)
-                    await files.set(key, linked);
-            }
+            if (oldKey !== key)
+                await files.transfer(oldKey, key);
             history.replaceState(null, '', '#' + key);
             return rec;
         }
@@ -1232,7 +1229,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return false; generate(stateOf(w), { name: w.name, ms: w.ms }); return true; },
             recreate: (w: any) => { if (!checkWorld(w))
                 return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
-            deleteWorld: (w: any) => { if (w.builtin) return; files.del(w.key); storeSaved(loadSaved().filter((x: any) => x.key !== w.key)); },
+            deleteWorld: async (w: any) => { if (w.builtin) return; const ok = await storeSaved(loadSaved().filter((x: any) => x.key !== w.key)); if (ok) await files.del(w.key); },
             renameWorld: renameSavedWorld,
             createWorld: () => G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true)
         });

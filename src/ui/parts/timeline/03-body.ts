@@ -67,6 +67,7 @@
         }
         const W = H.W, Hh = H.H, reg = H.regionOf;
         const own = layer === 'state' || layer === 'sys' || layer === 'prov' ? .74 : 0;
+        try {
         if (gradientKernel && typeof gradientKernel.gradient_prepare === 'function') {
             const { memory, gradient_prepare, gradient_buffer, gradient_run } = gradientKernel;
             const cells = W * Hh, coarse = CW * CH;
@@ -92,6 +93,7 @@
         } else {
             buildGradientJs(W, Hh, reg, n, own);
         }
+        } catch (e) { bindGradientFallback(); buildGradientJs(W, Hh, reg, n, own); }
         gctx.putImageData(gimg, 0, 0);
     }
     function buildGradientJs(W: any, Hh: any, reg: any, n: any, own: any) {

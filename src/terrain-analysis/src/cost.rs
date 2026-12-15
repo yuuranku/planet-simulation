@@ -94,7 +94,8 @@ impl CostWorkspace {
         let Some(fine_cells) = nf.checked_mul(nf) else {
             return false;
         };
-        if n == 0 || nf == 0 || cells > isize::MAX as usize / 4 {
+        // nf==1 时双线性插值访问 k+1/k+nf+1 必越界；JS 侧 prepare 返回假走兜底。
+        if n == 0 || nf < 2 || cells > isize::MAX as usize / 4 {
             return false;
         }
         self.cost.resize(cells, 0.0);
@@ -334,7 +335,7 @@ impl TerrainPrep {
         let Some(fine_cells) = nf.checked_mul(nf) else {
             return false;
         };
-        if nf == 0 || cells == 0 || fine_cells > isize::MAX as usize / 4 || cells > isize::MAX as usize / 4 {
+        if nf < 2 || cells == 0 || fine_cells > isize::MAX as usize / 4 || cells > isize::MAX as usize / 4 {
             return false;
         }
         self.dem.resize(fine_cells, 0.0);

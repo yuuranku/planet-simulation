@@ -74,7 +74,8 @@ fn edt1(f: &[f64], n: usize, scale2: f64, d: &mut [f64], v: &mut [i32], z: &mut 
 
 impl CoastDt {
     fn prepare(&mut self, n: usize) -> bool {
-        if n == 0 || n > 4096 {
+        // n<20 时 tile_m 饱和截断（DT_TILE/DT_RES 口径），dt_run 会越界；拒绝小尺寸走 JS 兜底。
+        if n < 20 || n > 4096 {
             return false;
         }
         self.n = n;

@@ -8479,6 +8479,7 @@ const water=site.fbil(site.fine.cd,x,y);
       const rad = Math.max(1, Math.round((input._siteStyle ? 4 : 14) / s));
       const radW = Math.max(1, Math.round(38 / s));
       const { memory, img_prepare, img_buffer, img_run } = terrainPrepKernel;
+      try {
       if (img_prepare(nf, W2 * H)) {
         let buffer = memory.buffer;
         new Float32Array(buffer, img_buffer(0), nf * nf).set(fz.dem);
@@ -8492,6 +8493,7 @@ const water=site.fbil(site.fine.cd,x,y);
           depthS: new Float64Array(buffer, img_buffer(9), W2 * H).slice(),
         };
       }
+      } catch (e) { bindTerrainPrepFallback(); }
     }
     return terrainPrepJs(site, input, nf, W2, H, half, s);
   }

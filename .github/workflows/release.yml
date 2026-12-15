@@ -78,19 +78,21 @@ jobs:
             arch="${target#*/}"
             bin="planet-server"
             [ "$os" = "windows" ] && bin="planet-server.exe"
+            mos="$os"; [ "$os" = "darwin" ] && mos="macos" # manifest 口径与规范一致（GOOS 名不进 manifest）
             # 渠道一（备用完整包）：二进制 + site/ + manifest.json 打成 ZIP。
             stage="dist/planet-simulation-${VERSION}-${os}-${arch}"
             mkdir -p "$stage"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
               -ldflags "$LDFLAGS" -o "$stage/$bin" ./server-go
             cp -r site "$stage/site"
-            node scripts/write-manifest.cjs --channel desktop-zip --os "$os" --arch "$arch" \
+            node scripts/write-manifest.cjs --channel desktop-zip --os "$mos" --arch "$arch" \
               --site "$stage/site" --out "$stage/manifest.json"
             node scripts/verify-package.cjs --site "$stage/site" --manifest "$stage/manifest.json"
             (cd "$stage" && zip -qr "../planet-simulation-${VERSION}-${os}-${arch}.zip" .)
             # 渠道二（桌面主线单文件）：payload 内嵌进二进制，运行时自解压。
-            node scripts/write-manifest.cjs --channel desktop-single --os "$os" --arch "$arch" \
+            node scripts/write-manifest.cjs --channel desktop-single --os "$mos" --arch "$arch" \
               --payload-info server-go/payload-info.json --out server-go/payload-manifest.json
+            node scripts/verify-package.cjs --site server-go/payload --manifest server-go/payload-manifest.json
             single_bin="planet-server-${VERSION}-${os}-${arch}"
             [ "$os" = "windows" ] && single_bin="${single_bin}.exe"
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -tags payload -trimpath \

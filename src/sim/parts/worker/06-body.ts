@@ -1,4 +1,5 @@
     function handle(m: any, post: any) {
+        let prevCoastVersion: any;
         try {
             if (m.natureKey != null && (!boundNature || boundNature.key !== m.natureKey || boundNature.world !== world ||
                 boundNature.current !== !!m.useCurrentNature || boundNature.config !== natureConfigKey(m.cfg))) {
@@ -14,8 +15,11 @@
                 };
             }
             // 编辑器的地形、湖泊与自然预览都是作者画定的海岸（应用后按 terrainInput 渲染）：海岸不加 v2 扭曲，预览与应用一致
-            if (/^creation(Terrain|LakePreview|RebuildTerrain|Nature|Relief)$/.test(m.type))
+            if (/^creation(Terrain|LakePreview|RebuildTerrain|Nature|Relief)$/.test(m.type)) {
+                // 预览用 v1 海岸，处理完（同步分支或抛错）恢复进入时的版本，避免污染在跑的 v2 后台任务
+                prevCoastVersion = GWor.Noise.coastVersionOf ? GWor.Noise.coastVersionOf() : undefined;
                 GWor.Noise.setCoastVersion(1);
+            }
             if (m.type === 'generate' && m.earthReference && m.earthCacheKey) {
                 const key = '1703r9:' + m.earthCacheKey + ':' + m.earthReference.identity;
                 const run = async () => {
@@ -266,8 +270,12 @@
                 post({ type: 'personGenerate', id: m.id, data: person });
             }
             else throw Error('未知推演请求：' + m.type);
+            if (prevCoastVersion !== undefined)
+                GWor.Noise.setCoastVersion(prevCoastVersion);
         }
         catch (err: any) {
+            if (prevCoastVersion !== undefined)
+                GWor.Noise.setCoastVersion(prevCoastVersion);
             if (m.type === 'history' || m.type === 'historyNext')
                 historyJobs.delete(m.id);
             const failure: any = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: String(err && err.message || err), stack: String(err && err.stack || err) };

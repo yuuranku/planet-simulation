@@ -16,7 +16,7 @@
     }
     if (fineLakes && fineLakes.length !== cells * 4) throw new Error("\u6E56\u6CCA\u7F51\u683C\u5C3A\u5BF8\u4E0E\u5730\u5F62\u4E0D\u4E00\u81F4");
     const { memory, terrain_prepare, terrain_buffer, terrain_analyze } = instance.exports;
-    if (!terrain_prepare(W, H, Number(fineLakes !== null))) throw new Error("\u65E0\u6CD5\u5206\u914D\u5730\u5F62\u5206\u6790\u7F51\u683C");
+    if (!terrain_prepare(W, H, Number(Boolean(fineLakes)))) throw new Error("\u65E0\u6CD5\u5206\u914D\u5730\u5F62\u5206\u6790\u7F51\u683C");
     new Float32Array(memory.buffer, terrain_buffer(BufferSlot.Terrain), cells).set(terrain);
     if (fineLakes) {
       new Uint8Array(memory.buffer, terrain_buffer(BufferSlot.FineLakes), fineLakes.length).set(fineLakes);

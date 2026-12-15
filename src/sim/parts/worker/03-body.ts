@@ -710,7 +710,7 @@
         scheduleOverlays();
         // 全精度 35 层等高线已改由栅格按设色地表逐像素描出（render.js），不再补算矢量线
         if (!reuseGeography)
-            setTimeout(() => GWor.Noise.coastElev(1, 50, P.elev, P.W, P.H, 1, P.H / 2), 0);
+            setTimeout(() => { if (typeof nextRenderer.warmCoastElev === 'function') nextRenderer.warmCoastElev(P.elev, P.W, P.H, 1, P.H / 2); }, 0);
     }
     function schedulePhysicalOverlays(P: any, Hy: any, K: any, D: any) {
         // 等高线（半分辨率，逐两层分块；湖面取湖水位，湖内不画等高线）

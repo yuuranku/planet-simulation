@@ -134,6 +134,10 @@ impl Erode {
             } else if px >= w as f64 {
                 px -= w as f64;
             }
+            // 极小负数加 w 舍入后可能等于 w（浮点），钉回 0 防下标越界
+            if px >= w as f64 {
+                px = 0.0;
+            }
             if py < 1.0 || py >= (h - 2) as f64 {
                 break;
             }

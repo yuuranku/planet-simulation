@@ -243,8 +243,10 @@ func acquireExtractLock(appDir string) (func(), bool) {
 			return release, true
 		}
 		if st, serr := os.Stat(lockPath); serr == nil && time.Since(st.ModTime()) > 120*time.Second {
-			_ = os.Rename(lockPath, fmt.Sprintf("%s.stale-%d", lockPath, os.Getpid()))
-			continue
+			// 改名接管失败（Windows 文件被占）不能直接 continue：那会跳过 deadline 与 sleep 陷入忙等。失败落回下方等待。
+			if rerr := os.Rename(lockPath, fmt.Sprintf("%s.stale-%d-%d", lockPath, os.Getpid(), time.Now().UnixNano())); rerr == nil {
+				continue
+			}
 		}
 		if time.Now().After(deadline) {
 			return func() {}, false
@@ -369,6 +371,18 @@ func resolveEmbedded() (embeddedResolution, error) {
 	return embeddedResolution{}, errors.New("另一进程仍在释放资源，且本版本资源不完整，请稍后再启动")
 }
 
+// renameRetry 带短暂退避重试地改名（Windows 下目标文件被占用时短暂失败是常态）。
+func renameRetry(src, dst string) error {
+	var err error
+	for i := 0; i < 5; i++ {
+		if err = os.Rename(src, dst); err == nil {
+			return nil
+		}
+		time.Sleep(time.Duration(100*(i+1)) * time.Millisecond)
+	}
+	return err
+}
+
 func extractPayload(appDir, payloadDir string) error {
 	tmpDir := fmt.Sprintf("%s.tmp-%d", payloadDir, os.Getpid())
 	if err := os.RemoveAll(tmpDir); err != nil {
@@ -387,6 +401,9 @@ func extractPayload(appDir, payloadDir string) error {
 	err := fs.WalkDir(embeddedPayloadFS, "payload", func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		if p == "payload" {
+			return nil // 根目录本身不在临时目录里再建一层空 payload/
 		}
 		rel := strings.TrimPrefix(p, "payload/")
 		if rel == "" {
@@ -423,19 +440,20 @@ func extractPayload(appDir, payloadDir string) error {
 	}
 
 	// 目标是本版本专属目录：不存在直接改名就位；已存在但不完整时先改名留存再就位。
+	// stale 名带纳秒后缀，避免同一秒内两次释放互相重名。
 	if _, err := os.Stat(payloadDir); err == nil {
-		staleDir := fmt.Sprintf("%s.stale-%d", payloadDir, time.Now().Unix())
-		if err := os.Rename(payloadDir, staleDir); err != nil {
+		staleDir := fmt.Sprintf("%s.stale-%d", payloadDir, time.Now().UnixNano())
+		if err := renameRetry(payloadDir, staleDir); err != nil {
 			return fmt.Errorf("移开不完整旧资源失败: %w", err)
 		}
-		if err := os.Rename(tmpDir, payloadDir); err != nil {
-			_ = os.Rename(staleDir, payloadDir)
+		if err := renameRetry(tmpDir, payloadDir); err != nil {
+			_ = renameRetry(staleDir, payloadDir)
 			return fmt.Errorf("payload 就位失败: %w", err)
 		}
 		cleanupTmp = false
 		return nil
 	}
-	if err := os.Rename(tmpDir, payloadDir); err != nil {
+	if err := renameRetry(tmpDir, payloadDir); err != nil {
 		return fmt.Errorf("payload 就位失败: %w", err)
 	}
 	cleanupTmp = false

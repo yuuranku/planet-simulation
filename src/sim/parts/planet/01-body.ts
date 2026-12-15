@@ -28,12 +28,14 @@
     // 双线性上采样（x 方向环绕）
     function upsample(src: ArrayLike<number>, sw: number, sh: number, W: number, H: number) {
         if (resampleKernel && src.length === sw * sh) {
-            const { memory, grid_prepare, grid_buffer, grid_upsample } = resampleKernel;
-            if (grid_prepare(sw, sh, W, H)) {
-                new Float32Array(memory.buffer, grid_buffer(0), sw * sh).set(src);
-                grid_upsample(sw, sh, W, H);
-                return new Float32Array(memory.buffer, grid_buffer(1), W * H).slice();
-            }
+            try {
+                const { memory, grid_prepare, grid_buffer, grid_upsample } = resampleKernel;
+                if (grid_prepare(sw, sh, W, H)) {
+                    new Float32Array(memory.buffer, grid_buffer(0), sw * sh).set(src);
+                    grid_upsample(sw, sh, W, H);
+                    return new Float32Array(memory.buffer, grid_buffer(1), W * H).slice();
+                }
+            } catch (e) { bindResampleFallback(); }
         }
         return upsampleJs(src, sw, sh, W, H);
     }
@@ -73,12 +75,14 @@
     function downsample(src: ArrayLike<number>, W: number, H: number, sw: number, sh: number, fn: any) {
         const mode = fn === 'clamp' ? 1 : fn === 'land' ? 2 : fn == null ? 0 : -1;
         if (resampleKernel && mode >= 0 && src.length === W * H && Number.isInteger(W / sw) && Number.isInteger(H / sh)) {
-            const { memory, grid_prepare, grid_buffer, grid_downsample } = resampleKernel;
-            if (grid_prepare(W, H, sw, sh)) {
-                new Float32Array(memory.buffer, grid_buffer(0), W * H).set(src);
-                grid_downsample(W, sw, sh, mode);
-                return new Float32Array(memory.buffer, grid_buffer(1), sw * sh).slice();
-            }
+            try {
+                const { memory, grid_prepare, grid_buffer, grid_downsample } = resampleKernel;
+                if (grid_prepare(W, H, sw, sh)) {
+                    new Float32Array(memory.buffer, grid_buffer(0), W * H).set(src);
+                    grid_downsample(W, sw, sh, mode);
+                    return new Float32Array(memory.buffer, grid_buffer(1), sw * sh).slice();
+                }
+            } catch (e) { bindResampleFallback(); }
         }
         return downsampleJs(src, W, H, sw, sh, typeof fn === 'function' ? fn : mode === 1 ? ((v: number) => Math.max(v, -200)) : mode === 2 ? ((v: number) => v > 0 ? 1 : 0) : null);
     }

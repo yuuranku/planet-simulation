@@ -243,12 +243,15 @@ impl Accumulate {
         if n == 0 || n > isize::MAX as usize / 4 {
             return false;
         }
+        let Some(season_cells) = n.checked_mul(season_count) else {
+            return false;
+        };
         self.down.resize(n, -1);
         self.ocean.resize(n, 0);
         self.cut.resize(n, 0);
         self.order.resize(n, 0);
         self.q.resize(n, 0.0);
-        self.seasons.resize(n * season_count, 0.0);
+        self.seasons.resize(season_cells, 0.0);
         self.basin.resize(n, -1);
         self.indeg.resize(n, 0);
         true
@@ -256,9 +259,11 @@ impl Accumulate {
 
     fn run(&mut self, season_count: usize) -> usize {
         let n = self.down.len();
+        // 下游下标来自 JS 侧整表，防御性限定在 [0,n)：越界值按无下游处理，与 JS 兜底对 n 外短路一致。
+        let down_ok = |d: i32| d >= 0 && (d as usize) < n;
         self.indeg.fill(0);
         for i in 0..n {
-            if self.down[i] >= 0 {
+            if down_ok(self.down[i]) {
                 self.indeg[self.down[i] as usize] += 1;
             }
         }
@@ -274,7 +279,7 @@ impl Accumulate {
             let i = self.order[oh] as usize;
             oh += 1;
             let d = self.down[i];
-            if d >= 0 && self.ocean[d as usize] == 0 {
+            if down_ok(d) && self.ocean[d as usize] == 0 {
                 self.indeg[d as usize] -= 1;
                 if self.indeg[d as usize] == 0 {
                     self.order[tail] = d;
@@ -290,7 +295,7 @@ impl Accumulate {
                 continue;
             }
             let d = self.down[i];
-            if d >= 0 {
+            if down_ok(d) {
                 self.q[d as usize] += self.q[i];
             }
         }
@@ -303,7 +308,7 @@ impl Accumulate {
                     continue;
                 }
                 let d = self.down[i];
-                if d >= 0 {
+                if down_ok(d) {
                     self.seasons[base + d as usize] += self.seasons[base + i];
                 }
             }
@@ -312,7 +317,7 @@ impl Accumulate {
         for k in (0..n_ord).rev() {
             let i = self.order[k] as usize;
             let d = self.down[i];
-            self.basin[i] = if d >= 0 && self.ocean[d as usize] == 0 {
+            self.basin[i] = if down_ok(d) && self.ocean[d as usize] == 0 {
                 if self.basin[d as usize] >= 0 {
                     self.basin[d as usize]
                 } else {

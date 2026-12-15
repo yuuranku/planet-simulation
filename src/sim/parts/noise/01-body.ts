@@ -384,6 +384,7 @@
     // ③ 低频“海岸性格”让同一条海岸崎岖岩岸与平直沙岸交替。旧存档（v1）不受影响。
     // 湖岸已由 setCoastWarp 登记自己的参数，仍走原规则。
     function setCoastVersion(v: number) { CTX.coastVersion = v >= 2 ? 2 : 1; }
+    function coastVersionOf() { return CTX.coastVersion; }
     const SEA_WARP = 0.7;
     const sea2 = (A: any) => CTX.coastVersion >= 2 && !CTX.roughOf.has(A) && !CTX.warpAmp.has(A);
     function coastWarp2(A: any, W: number, H: number, x: number, y: number, amp: number) {

@@ -352,13 +352,15 @@
     if (pathKernel && !canTraverse && typeof pathKernel.path_astar === 'function') {
       const N = n * n;
       if (Number.isInteger(n) && n > 0 && cost.length === N && start >= 0 && start < N && goal >= 0 && goal < N) {
-        const { memory, path_prepare, path_buffer, path_astar } = pathKernel;
-        if (path_prepare(n, 0)) {
-          new Float32Array(memory.buffer, path_buffer(0), N).set(cost);
-          const len = path_astar(n, start, goal, hScale, maxExpand);
-          if (len > 0) return Array.from(new Int32Array(memory.buffer, path_buffer(4), len));
-          return null;
-        }
+        try {
+          const { memory, path_prepare, path_buffer, path_astar } = pathKernel;
+          if (path_prepare(n, 0)) {
+            new Float32Array(memory.buffer, path_buffer(0), N).set(cost);
+            const len = path_astar(n, start, goal, hScale, maxExpand);
+            if (len > 0) return Array.from(new Int32Array(memory.buffer, path_buffer(4), len));
+            return null;
+          }
+        } catch (e) { bindTownPathsFallback(); }
       }
     }
     return astarJs(n, cost, start, goal, hScale, maxExpand, canTraverse);
@@ -368,13 +370,15 @@
       const N = n * n;
       const srcs = sources instanceof Int32Array ? sources : Int32Array.from(sources || []);
       if (Number.isInteger(n) && n > 0 && cost.length === N) {
-        const { memory, path_prepare, path_buffer, path_dijkstra } = pathKernel;
-        if (path_prepare(n, srcs.length)) {
-          new Float32Array(memory.buffer, path_buffer(0), N).set(cost);
-          new Int32Array(memory.buffer, path_buffer(5), srcs.length).set(srcs);
-          path_dijkstra(n, srcs.length);
-          return new Float32Array(memory.buffer, path_buffer(1), N).slice();
-        }
+        try {
+          const { memory, path_prepare, path_buffer, path_dijkstra } = pathKernel;
+          if (path_prepare(n, srcs.length)) {
+            new Float32Array(memory.buffer, path_buffer(0), N).set(cost);
+            new Int32Array(memory.buffer, path_buffer(5), srcs.length).set(srcs);
+            path_dijkstra(n, srcs.length);
+            return new Float32Array(memory.buffer, path_buffer(1), N).slice();
+          }
+        } catch (e) { bindTownPathsFallback(); }
       }
     }
     return dijkstraJs(n, cost, sources);
@@ -559,6 +563,7 @@
           attract[k] = 1 - p.waterAttract * Math.exp(-near / 350) * 0.6;
         }
         const { memory, cost_prepare, cost_buffer, cost_run } = costKernel;
+        try {
         if (cost_prepare(n, fine.nf, Number(hasSnow), Number(hasRealm), Number(attractOn), Number(!!deep), Number(sealed), Number(!!ancient), Number(creekOn))) {
           let buffer = memory.buffer;
           new Int32Array(buffer, cost_buffer(1), N).set(site.land);
@@ -580,6 +585,7 @@
           buffer = memory.buffer;
           return new Float32Array(buffer, cost_buffer(0), N).slice();
         }
+        } catch (e) { bindCostKernelFallback(); }
       }
     }
     return buildCostJs(site, p, forBuild);

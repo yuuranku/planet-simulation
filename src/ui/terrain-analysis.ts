@@ -21,7 +21,7 @@ declare const Timeline: any;
     }
     if (fineLakes && fineLakes.length !== cells * 4) throw new Error("\u6E56\u6CCA\u7F51\u683C\u5C3A\u5BF8\u4E0E\u5730\u5F62\u4E0D\u4E00\u81F4");
     const { memory, terrain_prepare, terrain_buffer, terrain_analyze } = instance.exports;
-    if (!terrain_prepare(W, H, Number(fineLakes !== null))) throw new Error("\u65E0\u6CD5\u5206\u914D\u5730\u5F62\u5206\u6790\u7F51\u683C");
+    if (!terrain_prepare(W, H, Number(Boolean(fineLakes)))) throw new Error("\u65E0\u6CD5\u5206\u914D\u5730\u5F62\u5206\u6790\u7F51\u683C");
     new Float32Array(memory.buffer, terrain_buffer(BufferSlot.Terrain), cells).set(terrain);
     if (fineLakes) {
       new Uint8Array(memory.buffer, terrain_buffer(BufferSlot.FineLakes), fineLakes.length).set(fineLakes);
@@ -167,8 +167,25 @@ declare const Timeline: any;
     if (!runtime) throw new Error("\u5730\u5F62\u5206\u6790\u6A21\u5757\u5C1A\u672A\u5C31\u7EEA");
     return runtime;
   }
+  function markFallback() {
+    fallback = true;
+    runtime = undefined;
+    if (typeof Hydro !== "undefined" && Hydro.bindPriorityFloodFallback) Hydro.bindPriorityFloodFallback();
+    if (typeof Climate !== "undefined" && Climate.bindBlurFallback) Climate.bindBlurFallback();
+    if (typeof Planet !== "undefined" && Planet.bindResampleFallback) Planet.bindResampleFallback();
+    if (typeof Hydro !== "undefined" && Hydro.bindRunoffFallback) Hydro.bindRunoffFallback();
+    if (typeof Timeline !== "undefined" && Timeline.bindGradientFallback) Timeline.bindGradientFallback();
+    if (typeof AtlasCoastField !== "undefined" && AtlasCoastField.bindFallback) AtlasCoastField.bindFallback();
+  }
   function analyze(input: any) {
-    return fallback ? analyzeTerrainJs(input) : analyzeTerrain(getRuntime().instance, input);
+    if (fallback) return analyzeTerrainJs(input);
+    try {
+      return analyzeTerrain(getRuntime().instance, input);
+    } catch (e) {
+      // WASM trap 不连坐：解绑全部已绑内核、本次与后续走 JS 兜底。
+      markFallback();
+      return analyzeTerrainJs(input);
+    }
   }
   function start(input: any, onSuccess: any, onError: any) {
     if (fallback) {
@@ -183,9 +200,16 @@ declare const Timeline: any;
     const worker = new Worker(workerUrl);
     worker.onmessage = ({ data }) => {
       if (data.ok === true) onSuccess(data.analysis);
-      else onError(new Error(data.error));
+      else {
+        // 工作线程内 trap/模块不匹配时主线程 JS 兜底重试一次，不直接报错给调用方。
+        try { onSuccess(analyzeTerrainJs(input)); }
+        catch (e) { onError(e instanceof Error ? e : new Error(String(e))); }
+      }
     };
-    worker.onerror = (event) => onError(new Error(event.message || "\u5730\u5F62\u5206\u6790\u8FDB\u7A0B\u65E0\u6CD5\u8FD0\u884C"));
+    worker.onerror = (event) => {
+      try { onSuccess(analyzeTerrainJs(input)); }
+      catch (e) { onError(new Error(event.message || "\u5730\u5F62\u5206\u6790\u8FDB\u7A0B\u65E0\u6CD5\u8FD0\u884C")); }
+    };
     worker.onmessageerror = () => onError(new Error("\u5730\u5F62\u5206\u6790\u7ED3\u679C\u65E0\u6548"));
     try {
       worker.postMessage(request);

@@ -549,7 +549,7 @@
     // 瓦片缓存键与分享链接分离：个人地球的分享键固定不变，但种子/重摇/编辑一变，
     // 旧像素必须失效，故瓦片键走普通编码（种子 s、重摇 x 段、编辑摘要 h 全在内）。
     function tileKey(st: any) {
-        return st.earthReference === true ? encode({ ...st, earthReference: false }) : encode(st);
+        return st.earthReference === true ? 'earth:' + encode({ ...st, earthReference: false }) : encode(st);
     }
     function encode(st: any) {
         if (st.earthReference === true) return G.BuiltinEarth.record.key;

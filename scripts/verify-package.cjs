@@ -139,6 +139,44 @@ if (manifestPath) {
     fail(`缓存戳未同步: config=${cfgStamp} main=${mainStamp} worker=${workerStamp}（三处必须同批抬戳）`);
 }
 
+// 本轮新增戳同步面（同一文件被多入口以不同戳加载时，一处漏抬就会新旧混跑）：
+// 1) 城市场景：index 的 town-view.js 戳必须与 town-view 内 town-worker 的 BUILD 一致；
+// 2) creation-coast-worker 入口戳不得与上游 1.7.0.5 的 plain '1705' 碰撞；
+// 3) 页面与 Worker 共用同一文件的戳必须与 worker 的 RESOURCE_BUILD 一致（历史文件层级戳已取消统一走 RESOURCE_BUILD）。
+{
+  const readIf = (rel) => {
+    const fp = path.join(siteDir, rel);
+    return fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8') : '';
+  };
+  const htmlAll = readIf('engine/index.html');
+  const stampInHtml = (rel) => {
+    const m = htmlAll.match(new RegExp('src="' + rel.replace(/\//g, '\\/').replace(/\./g, '\\.') + '\\?build=([^"]+)"'));
+    return m ? m[1] : null;
+  };
+  const townView = readIf('engine/town/town-view.js');
+  const townBuildM = townView.match(/var BUILD = "([^"]+)"/);
+  const townStamp = stampInHtml('town/town-view.js');
+  if (townBuildM && townStamp && townBuildM[1] === townStamp) ok(`town-worker 入口戳同步 (${townStamp})`);
+  else fail(`town-worker 入口戳不同步: town-view.js 脚本戳=${townStamp} BUILD=${townBuildM ? townBuildM[1] : '未找到'}`);
+
+  const studio = readIf('engine/app/creation-studio.js');
+  const coastM = studio.match(/creation-coast-worker\.js\?build=([^'"]+)/);
+  if (coastM && coastM[1] !== '1705') ok(`creation-coast-worker 戳独立 (${coastM[1]})`);
+  else fail(`creation-coast-worker 戳与上游 1705 碰撞或缺失: ${coastM ? coastM[1] : '未找到'}`);
+
+  const workerSrc = readIf('engine/core/worker.js');
+  const rbM = workerSrc.match(/RESOURCE_BUILD = "([^"]+)"/);
+  const rb = rbM ? rbM[1] : null;
+  const overlap = ['core/history/date.js', 'core/military.js', 'core/history/query.js', 'core/history/dejure.js', 'data/wonders.js', 'app/ruler-life.js'];
+  if (rb) {
+    const bad = overlap.filter(rel => stampInHtml(rel) !== rb);
+    if (bad.length === 0) ok(`共用文件戳与 worker RESOURCE_BUILD 一致 (${rb})`);
+    else fail(`共用文件戳与 RESOURCE_BUILD(${rb}) 不一致: ${bad.join(', ')}`);
+  } else {
+    fail('worker.js 中未找到 RESOURCE_BUILD');
+  }
+}
+
 if (fails.length > 0) {
   console.error(`verify-package: ${fails.length} 项失败`);
   process.exit(1);

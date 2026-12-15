@@ -230,11 +230,13 @@
     }
     const FloodBuffer = { elevation: 0, ocean: 1, outlets: 2, filled: 3, from: 4, order: 5, levels: 6, mask: 7 };
     let floodKernel: any;
+    let floodIsJs = false;
     function bindPriorityFlood(instance: any) {
         const exfloodKernel = instance && instance.exports;
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exfloodKernel || !exfloodKernel.memory || ['flood_buffer','flood_prepare','flood_run','flood_run_masked'].some(n => typeof exfloodKernel[n] !== 'function')) { bindPriorityFloodFallback(); return; }
         floodKernel = exfloodKernel;
+        floodIsJs = false;
     }
     function maxHeight(a: number, b: number) {
         if (a > b) return a;
@@ -341,6 +343,7 @@
     }
     function bindPriorityFloodFallback() {
         floodKernel = makeJsFloodKernel();
+        floodIsJs = true;
     }
     function fillFloodInputs(kernel: any, elevation: any, ocean: any, filled: any) {
         const cells = elevation.length;
@@ -361,6 +364,7 @@
     }
     // The worker reuses the Wasm workspace for lake levels and drainage passes.
     function floodToOutlets(elevation: any, W: number, H: number, ocean: any, filled: any, outlet: (i: number) => number, from: any, popOrder: any, drawnShore = false) {
+        try {
         if (!floodKernel)
             throw new Error('水文计算内核尚未就绪');
         const { flood_prepare, flood_buffer, flood_run } = floodKernel;
@@ -373,10 +377,17 @@
         const count = flood_run(Number(drawnShore));
         readFloodOutputs(floodKernel, filled, from, popOrder, count);
         return count;
+        } catch (e) {
+            // WASM trap 后解绑并用 JS 内核重试一次；已是 JS 内核再抛则原样抛出。
+            if (floodIsJs) throw e;
+            bindPriorityFloodFallback();
+            return floodToOutlets(elevation, W, H, ocean, filled, outlet, from, popOrder, drawnShore);
+        }
     }
     // 掩码版：出口判定（哪些格是出口、出口高程多少）仍由调用方按业务规则算，
     // 但整表只拷贝两次进内核，种子筛选与堆入在 Rust（或 JS 兜底）里完成。
     function floodToOutletsMasked(elevation: any, W: number, H: number, ocean: any, filled: any, levels: any, mask: any, from: any, popOrder: any, drawnShore = false) {
+        try {
         if (!floodKernel)
             throw new Error('水文计算内核尚未就绪');
         if (typeof floodKernel.flood_run_masked !== 'function') {
@@ -395,6 +406,11 @@
         const count = flood_run_masked(Number(drawnShore));
         readFloodOutputs(floodKernel, filled, from, popOrder, count);
         return count;
+        } catch (e) {
+            if (floodIsJs) throw e;
+            bindPriorityFloodFallback();
+            return floodToOutletsMasked(elevation, W, H, ocean, filled, levels, mask, from, popOrder, drawnShore);
+        }
     }
     let runoffKernel: any;
     function bindRunoff(instance: any) {

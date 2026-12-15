@@ -14,7 +14,7 @@ declare const createWithCoast: any;
             if (warp || policy || shore)
                 inherit.push([A, warp, policy, shore]);
         }
-        return G.Noise.withCoastContext(coastCtx, () => {
+        const renderer: any = G.Noise.withCoastContext(coastCtx, () => {
             for (const [A, warp, policy, shore] of inherit) {
                 if (warp)
                     G.Noise.setCoastWarp(A, warp.amp, warp.rough);
@@ -25,4 +25,7 @@ declare const createWithCoast: any;
             }
             return createWithCoast(world, coastCtx);
         });
+        // 预热必须在渲染器自己的海岸上下文里（默认上下文预热渲染器命中不到）
+        renderer.warmCoastElev = (A: any, W: number, H: number, x: number, y: number) => G.Noise.withCoastContext(coastCtx, () => G.Noise.coastElev(1, 50, A, W, H, x, y));
+        return renderer;
     }

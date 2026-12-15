@@ -91,15 +91,27 @@
                 return;
             }
             const request = G.indexedDB.open(name, version);
+            let blocked = false;
             request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store); };
             request.onsuccess = () => {
                 const db = request.result;
+                if (blocked) {
+                    // 曾被占用后迟到的连接直接关掉并失效缓存，避免坏连接被当成可用连接复用。
+                    dbCache.delete(name);
+                    db.close();
+                    reject(new Error(opts?.blockedMessage || opts?.errorMessage || '存储连接被其他页面占用'));
+                    return;
+                }
                 db.onversionchange = () => { db.close(); dbCache.delete(name); };
+                db.onclose = () => { dbCache.delete(name); };
                 resolve(db);
             };
             request.onerror = () => reject(request.error || new Error(opts?.errorMessage || '无法打开存储'));
-            if (opts?.blockedMessage)
-                request.onblocked = () => reject(new Error(opts.blockedMessage));
+            request.onblocked = () => {
+                blocked = true;
+                if (opts?.blockedMessage)
+                    reject(new Error(opts.blockedMessage));
+            };
         });
         pending.catch(() => { if (dbCache.get(name) === pending) dbCache.delete(name); });
         dbCache.set(name, pending);

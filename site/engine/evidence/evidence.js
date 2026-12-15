@@ -3048,7 +3048,8 @@
         return out;
     }
     async function importPhotos(map, doc) {
-        if (!map || typeof map !== 'object') return;
+        // map 缺失/为空时不跳过校验：笔记引用了照片却没图随文件来，仍要明确失败。
+        if (!map || typeof map !== 'object') map = {};
         const remap = new Map();
         const validIds = new Set();
         for (const [id, v] of Object.entries(map)) {
@@ -3081,8 +3082,9 @@
                         if (b.type === 'photo') refs.push(b.photo);
                     for (const id of refs) {
                         if (missing.includes(id)) continue;
+                        // 文件里有该条目但格式无效被跳过时优先判缺失，不拿会话缓存/库里旧图顶替（损坏条目不得静默通过）。
+                        if (Object.hasOwn(map, id) && !validIds.has(id)) { missing.push(id); continue; }
                         if (S.photos.get(id) || validIds.has(id)) continue;
-                        if (Object.hasOwn(map, id)) { missing.push(id); continue; } // 文件里有该条目但格式无效被跳过，不能拿库里旧图顶替
                         if (await photoDb.get(id)) continue;
                         missing.push(id);
                     }

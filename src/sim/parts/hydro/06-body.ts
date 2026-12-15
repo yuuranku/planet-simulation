@@ -19,7 +19,7 @@ declare const annualOnly: any;
         if (cut)
             for (const i of cut)
                 if (i >= 0 && i < NHyd) cutMask[i] = 1;
-        const { basin } = accumulateRunoff(down, oceanHyd, cutMask, qHyd, qs);
+        const { basin, order: orderHyd, nOrd: nOrdHyd } = accumulateRunoff(down, oceanHyd, cutMask, qHyd, qs);
         // ---------- 流域 ----------
         progressHyd('流域划分', 0.85);
         const bArea = new Map<any, any>();

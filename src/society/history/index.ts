@@ -199,7 +199,7 @@
                     state: seg.state, regions: seg.regions, edges: seg.edges, unlocatedReason });
             }
         const politicalEvents = Pol.events.map((e: any) => e.workSegmentId ? { ...e, ...workLinks.get(e.workSegmentId) } : e);
-        const events = D.events.concat(C.events, G.HistoryCities.milestones(C), politicalEvents, Pol.campaignEvents, fortEvents, church ? church.events : [], poi.wonderEvents || []).sort((a: any, b: any) => a.year - b.year || a.r - b.r);
+        const events = D.events.concat(C.events, G.HistoryCities.milestones(C), politicalEvents, Pol.campaignEvents, fortEvents, church ? church.events : [], poi.wonderEvents || []).filter((e: any) => G.HistoryDate.year(e.year) <= D.E).sort((a: any, b: any) => a.year - b.year || a.r - b.r);
         for (const event of events)
             G.HistoryCities.resolveEvent(event, C.cities);
         const NN = R.nR + 1, dates = (a: any) => Float64Array.from(a);

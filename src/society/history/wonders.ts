@@ -741,7 +741,7 @@
         for (const m of moments) {
             if (wonders.length >= targetTotal) break;
             const { y, q, motive } = m;
-            if (y < 200 || y > E - 12 || y < q.born || (q.died != null && y > q.died)) continue;
+            if (y < 200 || y > E - 12 || y < q.born || (q.died != null && y >= q.died)) continue;
             const capEntry = dated(q.caps, y);
             const capCityIdx = capEntry && capEntry[1] >= 0 ? capEntry[1] : -1;
             const capR = (capEntry && capEntry[2]) || m.r || 1;

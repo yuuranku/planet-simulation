@@ -120,7 +120,7 @@
                 render();
             }
         });
-        $('speciesExport').onclick = () => { const data = { schema: 'planet-species-libraries-v2', libraries: snapshot().libraries }; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = '种族库.json'; a.click(); URL.revokeObjectURL(a.href); };
+        $('speciesExport').onclick = () => { const data = { schema: 'planet-species-libraries-v2', libraries: snapshot().libraries }; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = '种族库.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); };
         $('speciesImport').onclick = () => $('speciesFile').click();
         $('speciesFile').onchange = async (e: any) => { const f = e.target.files[0]; e.target.value = ''; if (!f)
             return; try {

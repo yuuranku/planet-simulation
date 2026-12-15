@@ -1,6 +1,6 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-noise.js?build=1703r1', '../core/creation.js?build=1703r1');
+importScripts('../core/coast-noise.js?build=1703r1', '../core/creation.js?build=1704');
 self.onmessage = async ({ data: doc }: any) => {
     try {
         const packed = (self as any).Creation.pack(doc);

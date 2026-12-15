@@ -50,7 +50,7 @@
                 break;
             s = x;
         } return s; };
-        const sr = (p: any, y: any) => RC.stateRel(X, p, y), live = (q: any, y: any) => y >= q.born && (q.died === null || q.died === undefined || y <= q.died);
+        const sr = (p: any, y: any) => RC.stateRel(X, p, y), live = (q: any, y: any) => y >= q.born && (q.died === null || q.died === undefined || y < q.died);
         // 年龄：当选时多在四五十岁以上；在位长的当选得早些，免得活过百岁
         const after = death === null ? (to === null ? 0 : E - to) : Math.max(0, death - stop);
         const accAge = Math.max(30, Math.min(Math.round(44 + rand() * 26), Math.floor(88 - len - after - rand() * 6)));

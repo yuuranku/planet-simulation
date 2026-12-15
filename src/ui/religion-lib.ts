@@ -235,7 +235,7 @@ interface Window {
         });
         $('relAll').onclick = () => { put(SEL, all().map((l: any) => l.id)); render(); };
         $('relNew').onclick = () => edit({ type: 'polytheist', spread: 'missionary', mode: 'fantasy', cats: ['agrarian'], names: {}, clergy: {}, doctrines: G.HumanRules.doctrineDefaults('polytheist') }, true);
-        $('relExport').onclick = () => { const sel = getSel() || all().map((l: any) => l.id); const data = { schema: 'planet-religion-libraries-v1', libraries: all().filter((l: any) => sel.includes(l.id)).map(({ builtin: b, edited: e, ...l }: any) => l) }; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = '宗教库.json'; a.click(); };
+        $('relExport').onclick = () => { const sel = getSel() || all().map((l: any) => l.id); const data = { schema: 'planet-religion-libraries-v1', libraries: all().filter((l: any) => sel.includes(l.id)).map(({ builtin: b, edited: e, ...l }: any) => l) }; const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' })); a.download = '宗教库.json'; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); };
         $('relImport').onclick = () => $('relFile').click();
         $('relFile').onchange = async (e: any) => {
             const f = e.target.files[0];

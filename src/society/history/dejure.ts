@@ -84,7 +84,7 @@
         const STEPPE = 0.45;
         const cx = I.cx, cy = I.cy, FW = I.FW || 0;
         // ---------- 政权在某年的身份 ----------
-        const alive = (q: any,y: number) => y >= q.born && (q.died === null || q.died === undefined || y <= q.died);
+        const alive = (q: any,y: number) => y >= q.born && (q.died === null || q.died === undefined || y < q.died);
         const rebel = (q: any,y: number) => !!q.rtype && y >= q.rebelSince && (q.rebelUntil === null || q.rebelUntil === undefined || y < q.rebelUntil);
         const loose = (q: any,y: number) => !!q.loose && (q.looseUntil === null || q.looseUntil === undefined || y < q.looseUntil);
         const emperor = (q: any,y: number) => { const L = q.emp; if (!L || !alive(q, y))

@@ -38,7 +38,7 @@
     // I: { nR, E, seed, religions, relLog, own, polities, cityName(i), bigCity(r, y) → 城市下标 }
     function build(I: any) {
         const { nR, E, religions: RELS, relLog, own, polities: P } = I, out: any = [], events: any = [];
-        const alive = (q: any, y: number) => y >= q.born && (q.died === null || q.died === undefined || y <= q.died);
+        const alive = (q: any, y: number) => y >= q.born && (q.died === null || q.died === undefined || y < q.died);
         const capRegion = (p: number, y: number) => { const c = rowAt(P[p].caps, y); return c ? c[2] : 0; };
         const nameAt = (p: number, y: number) => { const e = rowAt(P[p].names, y); return e ? e[1] : '某国'; };
         const stateRel = (p: number, y: number) => P[p].theo !== undefined && P[p].theo !== null && y >= P[p].theo && P[p].theoRel >= 0 ? P[p].theoRel : logAt(relLog, capRegion(p, y), y);

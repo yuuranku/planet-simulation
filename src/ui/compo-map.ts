@@ -731,5 +731,11 @@
         const h=width*sp.cv.height/sp.cv.width;
         c.drawImage(sp.cv,x-width/2,y-h,width,h);
     }
-    G.CompoMap = { drawMotherTree, drawFeature, draw, legend, fields, exportSymbols, roadPaths, drawBridge, roadIcon, drawPlace, placeBox, landformAt, ready: ok, _S: S, _classify: classify };
+        function resetWorld() {
+        S.pending = S.loading = S.data = S.F = null;
+        S.tiles.clear();
+        if (S.cache?.cv) S.cache.cv.width = S.cache.cv.height = 0;
+        S.cache = null;
+    }
+    G.CompoMap = { resetWorld, drawMotherTree, drawFeature, draw, legend, fields, exportSymbols, roadPaths, drawBridge, roadIcon, drawPlace, placeBox, landformAt, ready: ok, _S: S, _classify: classify };
 })(window);

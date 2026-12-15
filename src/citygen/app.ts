@@ -185,7 +185,7 @@ interface Window {
         const link = document.createElement('a');
         link.href = url;
         link.download = filename;
-        link.click();
+        document.body.append(link); link.click(); link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 1000);
     }
     function safeFilename(name: any): string { return String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'); }

@@ -87,6 +87,10 @@
 | `site/engine/index.html` | 244 行变更 | 原文件（静态页，脚本清单与重构一致：拼装后的同名运行文件） |
 | `site/engine/town/town-worker.js` ±6 | — | 查明落点（头部脚本或 `src/town/worker-entry.ts`） |
 
+## U9：1.7.0.5（eb18821）— 已完成
+
+上游单提交 23 文件。行为移植：creation 橡皮擦改擦回海洋 + applyState 恢复 plateSeed；creation-studio 删擦除参照系/深灰底/tectonic 随机种子/leaveGlobe 调用；main 新增 leaveGlobe；home 1.7.0.5 更新说明。静态直通：entry-init 两份、neta-splash 三文件、site.js 入口戳。版本同步 1.7.0.5（config、server.py、android、两 index、README）。戳批次：config/main/worker/world-store/map = 1705-save1，其余改动文件 1705，WASM 保持 1704-wasm1。新增 tests/editor-eraser.test.cjs（适配先加载 noise-core）7/7，全量 144/144。
+
 ## 移植完成后的合并形态
 
 全部移植完后，重构分支包含上游全部提交内容，向 `main` 提 PR 时可快进合入（diff 仍是 26 万行量级，但无冲突、无需逐行审，维护者看 STATE 证据包 + CI 即可）。或者长期保持 fork 为主线、上游停更。

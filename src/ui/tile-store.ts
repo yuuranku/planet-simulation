@@ -27,7 +27,7 @@
         if (!worldKey || !G.crypto?.subtle || !G.indexedDB) return null;
         opening ||= openStore().catch(() => null);
         // Include the renderer revision, imported assets and applied edit hash.
-        const source = JSON.stringify(['1704-perf3', width, height, worldKey]);
+        const source = JSON.stringify(['1705', width, height, worldKey]);
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
         const prefix = Array.from(new Uint8Array(digest), n => n.toString(16).padStart(2, '0')).join('');
         const store = await opening;

@@ -213,12 +213,18 @@
         return st;
     }
     async function tectonic() {
-        const d = doc(), before = C.snapshotState(d, ['terrain']), cfg = cfgFor(d);
+        const session = S, d = doc(), before = C.snapshotState(d, ['terrain']), state = baseState(d);
+        before.plateSeed = d.seed;
+        const candidate = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000000;
+        state.seed = candidate === d.seed ? (candidate + 1) % 1000000000 : candidate;
+        const cfg = G.Config.toCfg(state);
         const r = await work('板块构造推演中…', 'creationTerrain', { cfg });
+        if (S !== session || !on) return;
         C.installGeneratedTerrain(d, r.full);
+        d.seed = state.seed;
         d.terrainRev++;
         d.modes.terrain = 'auto';
-        push({ type: 'state', before, after: C.snapshotState(d, ['terrain']) });
+        push({ type: 'state', before, after: { ...C.snapshotState(d, ['terrain']), plateSeed: d.seed } });
         changed('terrain');
     }
     async function loadGeography(st: any) {

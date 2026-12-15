@@ -685,10 +685,9 @@
                 if (A[i] > 0)
                     T[i] = Math.min(b, -(8 + (40 + 600 * s) * A[i]));
             }
-            else if (tool === 'eraseT') { // 橡皮擦：把这里恢复成参照地形（编辑已有世界时 = 原地图；空世界 = 海洋或平原）；海陆翻转处取硬边，其余按笔刷边缘渐变
+            else if (tool === 'eraseT') { // 橡皮擦将陆地还原为海洋，海岸取硬边，海底按笔刷边缘渐变。
                 put(i, w > 0.08 ? smooth(Math.min(1, (w - 0.08) / 0.45)) : 0);
-                const r = st.ref ? st.ref(i, x, y, b) : b;
-                T[i] = (r > 0) !== (b > 0) ? (A[i] > 0.5 ? r : b) : b + (r - b) * A[i];
+                T[i] = b > 0 ? (A[i] > 0.5 ? oceanLevel : b) : b + (oceanLevel - b) * A[i];
             }
             T[i] = brushHeight(b, T[i], st.lockCoast);
             rememberSculpt(doc, st, i);
@@ -717,10 +716,10 @@
             else if (tool === 'eraseT' && A[i] > 0.5) {
                 if (A[i] === 1 && doc.sculptOrigin)
                     doc.sculptOrigin[i] = 0;
-                resetFineCell(doc, i, st.fineRef);
-                doc.preciseOutline[i] = st.preciseRef ? st.preciseRef[i] : 0;
-                doc.preciseHeight[i] = st.preciseHeightRef ? st.preciseHeightRef[i] : 0;
-                doc.preciseOrigin[i] = st.preciseOriginRef ? st.preciseOriginRef[i] : 0;
+                resetFineCell(doc, i, null);
+                doc.preciseOutline[i] = 0;
+                doc.preciseHeight[i] = 0;
+                doc.preciseOrigin[i] = 0;
             }
             else if (T[i] !== prev && doc.preciseOutline[i] === 3) {
                 if ((T[i] > 0) !== (prev > 0)) {
@@ -732,10 +731,9 @@
                 doc.preciseOutline[i] = 0;
             if (st.coastBase && T[i] !== prev) {
                 if (tool === 'eraseT') {
-                    const rc = st.coastRef ? st.coastRef[i] : 255, rr = st.reliefRef ? st.reliefRef[i] : 255;
                     if ((b > 0) !== (T[i] > 0))
-                        doc.coastStrength[i] = rc;
-                    doc.reliefStrength[i] = Math.round(st.reliefBase[i] + (rr - st.reliefBase[i]) * A[i]);
+                        doc.coastStrength[i] = 255;
+                    doc.reliefStrength[i] = Math.round(st.reliefBase[i] + (255 - st.reliefBase[i]) * A[i]);
                 }
                 else {
                     const q = Math.round(a * 255);

@@ -55,7 +55,7 @@
     const tx = (mode: any, fn: any) => openDB().then((db: any) => new Promise((res, rej) => { const t = db.transaction('drafts', mode), q = fn(t.objectStore('drafts')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('草稿读写失败')); }));
     async function gzip(bytes: any) { if (typeof CompressionStream !== 'function')
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
-    function gzipDraft(doc: any): any { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1704'); const done = (fn: any, value: any) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: any = {}; for (const k of Object.keys(doc))
+    function gzipDraft(doc: any): any { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1705'); const done = (fn: any, value: any) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: any = {}; for (const k of Object.keys(doc))
         if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
             snapshot[k] = doc[k]; snapshot._summaryLakes = S?.doc === doc ? analysisLakes(S) : doc.generatedLakes || doc.currentLakes; worker.postMessage(snapshot); }); }
     async function gunzip(bytes: any) { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b)
@@ -1048,9 +1048,7 @@
       <button class="btn primary ed-go${pend ? ' pend' : ''}" data-act="apply" ${S.applying ? 'disabled' : ''} title="${applyTitle}">${pend ? '<i class="ed-pdot"></i>' : ''}${S.applying ? '应用中…' : applyLabel}</button>
       <button class="btn ghost ed-done" data-act="exit" title="离开编辑；改动保留在草稿里">退出</button>`;
     }
-    function eraserHelp() { if (doc().generatedElevation)
-        return '恢复笔刷经过处上次自动生成的地形'; return S.full ? '恢复笔刷经过处的原始地形' : '恢复笔刷经过处的初始海底'; }
-    function eraserRef() { const B = terrainBase().T; return (i: any) => B[i]; }
+    function eraserHelp() { return '把经过处的陆地擦回海洋。可撤销、重做。'; }
     function hint(t: any) { if (!ui)
         return; ui.hint.textContent = t ? t + (matchMedia('(pointer: coarse)').matches ? '　·　双指拖动平移、捏合缩放' : '　·　右键或空格拖动平移，滚轮缩放') : ''; ui.hint.hidden = !t || !on; }
     // ---------- 视图：跟随世界地图的镜头；没有可跟随的世界时用自己的镜头 ----------
@@ -1336,7 +1334,7 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, cv.width, cv.height);
         if (!fol) {
-            ctx.fillStyle = '#0f3439';
+            ctx.fillStyle = '#17181b';
             ctx.fillRect(0, 0, cv.width, cv.height);
         }
         if ((S.compare || S.ro) && fol) {

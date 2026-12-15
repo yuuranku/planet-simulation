@@ -1360,16 +1360,6 @@
             S.stroke = C.beginStroke(d, t, brush(), terrainBase());
             if (S.stroke.lockCoast && S.lakePreviewRev === d.terrainRev)
                 S.stroke.knownLakes = S.lakePreview?.lake || null;
-            if (t === 'eraseT') {
-                const original = d.generatedElevation ? null : S.baseDoc;
-                S.stroke.fineRef = original?.fineOutline;
-                S.stroke.ref = eraserRef();
-                S.stroke.coastRef = original?.coastStrength;
-                S.stroke.reliefRef = original?.reliefStrength;
-                S.stroke.preciseRef = original?.preciseOutline;
-                S.stroke.preciseHeightRef = original?.preciseHeight;
-                S.stroke.preciseOriginRef = original?.preciseOrigin;
-            }
             C.strokeTo(d, S.stroke, x, y);
             growBox(x, y);
             growLiveBox(x, y, null);

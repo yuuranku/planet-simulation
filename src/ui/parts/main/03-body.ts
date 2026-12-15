@@ -1208,6 +1208,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     };
     appMain.studioClosed = () => { if (!appMain.data && !pendingGeneration)
         G.Home.show(); };
+    appMain.leaveGlobe = () => { if (!mainDollar('globeWrap').hidden) showGlobe(false); };
     function toastMain(s: any, ms?: any) { const t = mainDollar('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || 3200); }
     // ---------- 启动 ----------
     async function boot() {

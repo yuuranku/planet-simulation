@@ -789,6 +789,7 @@
         }
         st.savedAt = opt.savedAt;
         analyzeNow(st);
+        app.leaveGlobe?.();
         show(st);
         if (st.follow)
             syncMap();

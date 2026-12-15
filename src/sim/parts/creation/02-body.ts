@@ -501,6 +501,7 @@
             }
             if (p === 'terrain') {
                 CSim.brushWeights(doc);
+                if (s.plateSeed != null) doc.seed = s.plateSeed;
                 doc.generatedLakes = s.generatedLakes;
                 doc.generatedElevation = s.generatedElevation;
                 doc.terrain.set(s.terrain);

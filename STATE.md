@@ -31,6 +31,8 @@ TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / �
 
 | 维护者五轮反馈六项（重摇往返共用ZIP/笔记照片缺失/跨位数版本比较/同版本重打包复用/提取锁超时/启动自检漏地图入口） | 完成 | ①WorldStore 新增 moveFileHandle：同一事务转移并删旧键（目标已有独立关联保留目标），重摇与创作转移改走它；tests/file-handle-transfer.test.cjs 模拟 A→B→恢复A：B 关联原文件、恢复的 A 读不到关联。②evidence: readPhoto 写失败抛错不进缓存；photosFor 缺图抛错停导出、importPhotos 核对最终引用（无效条目不拿库里旧图顶替）缺图停导入；tests/evidence-photo-integrity.test.cjs 切片载入同段源码验证（本机无浏览器，Canvas 段用标记断言）。③版本逐段比较，运行实例版本从 manifest.json 读、缺失时读引擎页标题；实测 1.7.0.10(build17010) 在跑时 1.7.1.0(build1710) 不误复用。④同版复用须 manifest sha 一致（两处复用入口都查）；实测同版本不同 sha 双包各起各目录各端口。⑤提取锁超时未持锁者不得替换：三轮复检后明确报错、过时锁改名接管+按 PID 内容核对释放；实测假锁 45 秒后明确失败且未建 payload 目录、3 分钟前旧锁可接管。⑥启动自检清单补 engine/index.html 与 verify-package 同表，删该文件重启自愈实测通过（服务在记录端口）。world-store 戳随 config/main 同步 1704-save1，evidence.js 戳 1704-photo1。全量 137/137、check:types 零错误、verify-package PASS |
 
+| 上游增量移植 U9（1.7.0.5, eb18821：空世界关星球视图+深灰底、橡皮擦擦回海洋、板块推演随机种子含撤销恢复） | 完成 | 移植：creation 分段 eraseT 改 oceanLevel 硬边擦除（精细层清零、coast 255）+ applyState 恢复 plateSeed；creation-studio 删除 erase 参照系、底色 #17181b、tectonic 每次随机种子（会话守卫、快照带 plateSeed）、进编辑器调 app.leaveGlobe（main 新增同名方法）；home 更新说明加 1.7.0.5 节。版本单一来源同步 1.7.0.5：config APP_VERSION、server.py、android versionName/Code 1070005、Manifest 标签、两处 index 标题、README 版本节。静态直通：entry-init.js 两份（内联脚本外置）、neta-splash 三文件、site.js 引擎入口戳 1705。戳：config/main/worker/world-store/map 本批改名 1705-save1（verify 同步检查仍绿），tile-store 修订串与 home/creation/creation-studio/play-trace/export-studio 戳 1705，creation.js 特殊戳 1705；WASM 戳保持 1704-wasm1 不回退。新增上游 tests/editor-eraser.test.cjs 并适配（先加载 noise-core）：7/7。全量 144/144、check:types 零错误、verify-package PASS |
+
 ## 结构现状
 
 - 运行时仍是经典脚本加 `G.*` 全局注册，加载顺序见各 HTML 与 `worker.js` 的 importScripts 清单。

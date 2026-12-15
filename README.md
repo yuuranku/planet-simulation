@@ -4,16 +4,24 @@
 
 ## 当前版本
 
-**[星球推演 1.7.0.4 · 地图编辑、历史推演与存档修复](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.4)**
+**[星球推演 1.7.0.5 · 空世界编辑、橡皮擦与板块推演](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.5)**
 
-从 1.7.0.2 升级时，直接安装 1.7.0.4 即可。这个版本已包含 1.7.0.3 的全部改动。
+在空世界里反复点击「板块推演生成」，可以尝试不同的大陆轮廓。选好后，用橡皮擦把不需要的陆地擦回海洋。
 
-**[下载 Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.4/planet-simulation-1.7.0.4-windows-x64-portable.zip)** · **[下载 Android APK](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.4/planet-simulation-1.7.0.4-android.apk)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [地球数据来源](site/engine/data/earth/SOURCES.md)
+**[下载 Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.5/planet-simulation-1.7.0.5-windows-x64-portable.zip)** · **[下载 Android APK](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.5/planet-simulation-1.7.0.5-android.apk)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [地球数据来源](site/engine/data/earth/SOURCES.md)
 
 - **Windows x64**　完整解压到新文件夹，双击 `启动世界生成器.cmd`，使用期间保留启动窗口。若旧版有 `本机端口.txt`，请先关闭旧版，把文件复制到新版启动器旁，用原浏览器打开。默认端口是 `18971`。
 - **Android 8.0 及以上**　下载 APK 后直接覆盖安装。包名和签名与上一版相同，卸载旧版会清除本地数据。
 
-**更新前请导出重要世界和资料库。** 存档格式与推演规则版本不变。重新打开旧世界时，建城晚于废弃的遗址和超出时间范围的历史条目会被过滤，数量可能减少。建议先另存一份，再覆盖原文件。
+**升级前请导出重要世界和资料库。** 保留旧版目录，确认新版能打开存档后再处理旧文件。
+
+## 1.7.0.5 · 空世界编辑、橡皮擦与板块推演
+
+- **空世界**　进入编辑器时自动关闭星球视图，画布背景由青色改为深灰色。
+- **地形橡皮擦**　板块推演生成的陆地也能擦回海洋。撤销可恢复原地形，重做可再次擦除。
+- **专题图擦除**　已核对国家、省份、文明、语言、宗教五类图层的擦除、撤销和重做。
+- **随机种子**　每次点击「板块推演生成」都会换一个随机种子。撤销或重做时，种子和地形一起恢复。
+- **地图性能**　缩放时整层切换清晰度，减少地图分块逐渐出现的现象。复用城市和奇观图标，减少应用人文编辑时的重复计算。
 
 ## 1.7.0.4 · 地图编辑、历史推演与存档修复
 
@@ -28,8 +36,8 @@
 
 | 平台 | 使用方法 |
 | --- | --- |
-| [Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.4/planet-simulation-1.7.0.4-windows-x64-portable.zip) | 完整解压 ZIP，双击 `启动世界生成器.cmd`。已内置运行环境，使用期间请保留启动窗口。 |
-| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.4/planet-simulation-1.7.0.4-android.apk) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
+| [Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.5/planet-simulation-1.7.0.5-windows-x64-portable.zip) | 完整解压 ZIP，双击 `启动世界生成器.cmd`。已内置运行环境，使用期间请保留启动窗口。 |
+| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.5/planet-simulation-1.7.0.5-android.apk) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
 
 **更新前请先导出重要存档和资料库。** Windows 版默认端口从 `18860` 改为 `18971`，旧版世界不会自动出现在新端口的列表中。请在旧版导出世界文件，再到新版总览选择「导入存档」。Android 版沿用上一版的包名和签名，建议直接覆盖安装，避免卸载时清除本地数据。
 
@@ -188,7 +196,7 @@ GitHub Actions 配置位于 [<code>.github/workflows/ci.yml</code>](.github/work
 - 检查 Rust 地形分析 crate 能否通过 `wasm32-unknown-unknown` 目标的编译检查。
 - 执行 Node.js 回归测试并上传原始日志。
 
-当前历史规则测试存在已知失败项，详细记录在 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。在这些失败修复前，CI 会执行测试并保留日志，但测试基线任务允许失败。构建、语法检查和 Rust 编译检查仍会阻断 Pull Request。测试恢复后，应移除工作流中的非阻断设置。
+测试失败会使 CI 失败。基线记录见 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。
 
 CI 不保存 Android 发布签名，也不生成正式 APK。Android Debug 构建需要 JDK、Android SDK 和 Gradle 环境，发布包按照 [<code>docs/release-checklist.md</code>](docs/release-checklist.md) 执行。
 

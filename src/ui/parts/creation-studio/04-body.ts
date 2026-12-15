@@ -596,7 +596,7 @@
             const landSpec = G.Config.CUSTOM.land[0];
             h += genBlock('outline', '海陆', `${(numStudio as any)('land', '陆地占比 %', S.opt.land, landSpec.min, landSpec.max, landSpec.step)}${S.follow ? '<p class="st-note">当前世界种子 ' + d.seed + '</p>' : (numStudio as any)('seed', '随机种子', d.seed, -2147483648, 2147483647)}
         <div class="st-row"><button class="btn ghost" data-act="tectonic" title="使用世界生成器的板块构造引擎（与“创建世界”相同）">板块推演生成</button><button class="btn ghost" data-act="blank">清空为一片汪洋</button></div>
-        <p class="st-note">两种都会覆盖当前轮廓与地形，可撤销。生成后照样可以继续画。</p>`, '', '', d.modes.terrain === 'empty');
+        <p class="st-note">每次板块推演都随机换种子。两种操作都会覆盖轮廓与地形，可撤销。</p>`, '', '', d.modes.terrain === 'empty');
             h += sec('当前轮廓', `<p class="st-p">陆地约 <b>${(S.A ? S.A.landFrac * 100 : 0).toFixed(1)}%</b> · ${S.A ? S.A.nLand : 0} 块陆地 · ${S.A ? (S.A.lakeN ? '有湖泊' : '无湖泊') : ''}</p>`, chip(d.modes.terrain));
             if (!S.follow)
                 h += sec('世界精度', `<label class="st-num"><span>推演网格</span><select data-opt="res">${G.Config.GRID_WIDTHS.map((w: any) => `<option value="${w}" ${d.W * 2 === w ? 'selected' : ''}>${w} × ${w / 2}</option>`).join('')}</select></label><p class="st-note">改精度会按比例重采样已画的内容（清空撤销记录）。</p>`);
@@ -1407,7 +1407,7 @@
     }
     function buildCoast(box: any) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1704');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1705');
         worker.onmessage = (e: any) => {
             worker.terminate();
             if (st.coastWorker === worker)

@@ -168,12 +168,12 @@ declare const procedural: any;
                 dy /= len;
                 px += dx;
                 py += dy;
-                if (px < 0)
+                if (px < 0) {
                     px += W;
+                    if (px >= W) px = 0;
+                }
                 else if (px >= W)
                     px -= W;
-                if (px >= W) // 极小负数加 W 舍入后可能等于 W，钉回 0 防下标越界（与 erode.rs 同步）
-                    px = 0;
                 if (py < 1 || py >= H - 2)
                     break;
                 const nx = px | 0, ny = py | 0, ncx = px - nx, ncy = py - ny, nx1 = nx + 1 === W ? 0 : nx + 1;

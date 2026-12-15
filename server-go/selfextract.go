@@ -119,36 +119,98 @@ func payloadComplete(dir string, embedded payloadManifest) bool {
 	return true
 }
 
-// parseVersion 按段解析点分版本号（段内非数字后缀截断，如 4rc1→4）；空段记 0。
-func parseVersion(s string) []int {
-	parts := strings.Split(s, ".")
-	out := make([]int, len(parts))
+// parsedVersion 支持多段主版本号与 SemVer 预发布后缀（如 1.7.0.5-rc.1 < 1.7.0.5）。
+type parsedVersion struct {
+	nums []int
+	pre  string
+}
+
+func parseVersion(s string) parsedVersion {
+	s = strings.TrimSpace(strings.TrimPrefix(s, "v"))
+	if plus := strings.IndexByte(s, '+'); plus >= 0 {
+		s = s[:plus]
+	}
+	mainPart, prePart := s, ""
+	if dash := strings.IndexByte(s, '-'); dash >= 0 {
+		mainPart = s[:dash]
+		prePart = s[dash+1:]
+	}
+	parts := strings.Split(mainPart, ".")
+	nums := make([]int, len(parts))
 	for i, p := range parts {
 		end := 0
 		for end < len(p) && p[end] >= '0' && p[end] <= '9' {
 			end++
 		}
 		if end > 0 {
-			out[i], _ = strconv.Atoi(p[:end])
+			nums[i], _ = strconv.Atoi(p[:end])
+		}
+		if end < len(p) && prePart == "" {
+			// 兼容无短横线预发布写法（如 1.7.0.5rc1 < 1.7.0.5）。
+			prePart = p[end:]
 		}
 	}
-	return out
+	return parsedVersion{nums: nums, pre: prePart}
 }
 
-// compareVersions 逐段比较：返回 1(a>b)/-1(a<b)/0(相等)，缺段补 0。
+func comparePreRelease(a, b string) int {
+	if a == b {
+		return 0
+	}
+	if a == "" {
+		return 1 // 正式版大于任意预发布版
+	}
+	if b == "" {
+		return -1
+	}
+	ap, bp := strings.Split(a, "."), strings.Split(b, ".")
+	n := len(ap)
+	if len(bp) < n {
+		n = len(bp)
+	}
+	for i := 0; i < n; i++ {
+		if ap[i] == bp[i] {
+			continue
+		}
+		ai, aErr := strconv.Atoi(ap[i])
+		bi, bErr := strconv.Atoi(bp[i])
+		if aErr == nil && bErr == nil {
+			if ai > bi {
+				return 1
+			}
+			return -1
+		}
+		if aErr == nil {
+			return -1 // SemVer: 数字段小于非数字段
+		}
+		if bErr == nil {
+			return 1
+		}
+		if ap[i] > bp[i] {
+			return 1
+		}
+		return -1
+	}
+	if len(ap) > len(bp) {
+		return 1
+	}
+	return -1
+}
+
+// compareVersions 逐段比较：返回 1(a>b)/-1(a<b)/0(相等)，缺段补 0；主版本相同再比较预发布段。
 // 不能拿去点构建号当整数比：1.7.0.10→17010 会大于 1.7.1.0→1710，顺序反转。
-func compareVersions(a, b []int) int {
-	n := len(a)
-	if len(b) > n {
-		n = len(b)
+func compareVersions(a, b parsedVersion) int {
+	n := len(a.nums)
+	if len(b.nums) > n {
+		n = len(b.nums)
 	}
 	for i := 0; i < n; i++ {
 		var av, bv int
-		if i < len(a) {
-			av = a[i]
+		if i < len(a.nums) {
+			av = a.nums[i]
 		}
-		if i < len(b) {
-			bv = b[i]
+		if i < len(b.nums) {
+			bv = b.nums[i]
 		}
 		if av != bv {
 			if av > bv {
@@ -157,7 +219,7 @@ func compareVersions(a, b []int) int {
 			return -1
 		}
 	}
-	return 0
+	return comparePreRelease(a.pre, b.pre)
 }
 
 type runningInfo struct {
@@ -244,7 +306,9 @@ func acquireExtractLock(appDir string) (func(), bool) {
 		}
 		if st, serr := os.Stat(lockPath); serr == nil && time.Since(st.ModTime()) > 120*time.Second {
 			// 改名接管失败（Windows 文件被占）不能直接 continue：那会跳过 deadline 与 sleep 陷入忙等。失败落回下方等待。
-			if rerr := os.Rename(lockPath, fmt.Sprintf("%s.stale-%d-%d", lockPath, os.Getpid(), time.Now().UnixNano())); rerr == nil {
+			staleLock := fmt.Sprintf("%s.stale-%d-%d", lockPath, os.Getpid(), time.Now().UnixNano())
+			if rerr := os.Rename(lockPath, staleLock); rerr == nil {
+				_ = os.Remove(staleLock)
 				continue
 			}
 		}
@@ -285,13 +349,20 @@ func resolveEmbedded() (embeddedResolution, error) {
 		Transport: &http.Transport{Proxy: nil},
 	}
 	probePorts := []int{}
-	if data, err := os.ReadFile(filepath.Join(stateDir, PortFileName)); err == nil {
-		if v, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
-			probePorts = append(probePorts, v)
+	seenPort := map[int]bool{}
+	addPort := func(p int) {
+		if p > 0 && !seenPort[p] {
+			seenPort[p] = true
+			probePorts = append(probePorts, p)
 		}
 	}
-	if len(probePorts) == 0 || probePorts[0] != DefaultPort {
-		probePorts = append(probePorts, DefaultPort)
+	if data, err := os.ReadFile(filepath.Join(stateDir, PortFileName)); err == nil {
+		if v, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+			addPort(v)
+		}
+	}
+	for p := DefaultPort; p < DefaultPort+25; p++ {
+		addPort(p)
 	}
 	mineVer := parseVersion(embedded.Version)
 	for _, p := range probePorts {
@@ -317,7 +388,8 @@ func resolveEmbedded() (embeddedResolution, error) {
 					}
 					continue // 同版本不同内容：不能打开旧页面，走自己的目录
 				}
-				if entryErr == nil && sameInstance(client, p, []byte(Build), entry, "") {
+				// 无 manifest 的旧实例无法核对内容哈希；仅当本包无哈希时才退回首页比对。
+				if embedded.PayloadSha256 == "" && entryErr == nil && sameInstance(client, p, []byte(Build), entry, "") {
 					res.runningPort = p
 					res.runningBuild = info.build
 					res.runningVersion = info.version

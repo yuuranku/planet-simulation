@@ -150,16 +150,10 @@ declare const Timeline: any;
         if (typeof Hydro !== "undefined" && Hydro.bindRunoff) Hydro.bindRunoff(loaded.instance);
         if (typeof Timeline !== "undefined" && Timeline.bindGradient) Timeline.bindGradient(loaded.instance);
         runtime = loaded;
-        fallback = false; // 加载成功复位降级标记，避免 markFallback 后状态撕裂（运行时已就绪却仍走永久兜底）
+        fallback = false;
       } catch (error: any) {
         // WASM 加载失败降级到 JS 兜底并继续服务，不再整体拒绝。
-        fallback = true;
-        if (typeof Hydro !== "undefined" && Hydro.bindPriorityFloodFallback) Hydro.bindPriorityFloodFallback();
-        if (typeof Climate !== "undefined" && Climate.bindBlurFallback) Climate.bindBlurFallback();
-        if (typeof Planet !== "undefined" && Planet.bindResampleFallback) Planet.bindResampleFallback();
-        if (typeof Hydro !== "undefined" && Hydro.bindRunoffFallback) Hydro.bindRunoffFallback();
-        if (typeof Timeline !== "undefined" && Timeline.bindGradientFallback) Timeline.bindGradientFallback();
-        if (typeof AtlasCoastField !== "undefined" && AtlasCoastField.bindFallback) AtlasCoastField.bindFallback();
+        markFallback();
       }
     })();
     return loading;
@@ -167,6 +161,13 @@ declare const Timeline: any;
   function getRuntime() {
     if (!runtime) throw new Error("\u5730\u5F62\u5206\u6790\u6A21\u5757\u5C1A\u672A\u5C31\u7EEA");
     return runtime;
+  }
+  function validateAnalysisInput({ W, H, terrain, fineLakes }: any) {
+    const cells = W * H;
+    if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !Number.isSafeInteger(cells) || !terrain || terrain.length !== cells) {
+      throw new Error("\u5730\u5F62\u7F51\u683C\u5C3A\u5BF8\u65E0\u6548");
+    }
+    if (fineLakes && fineLakes.length !== cells * 4) throw new Error("\u6E56\u6CCA\u7F51\u683C\u5C3A\u5BF8\u4E0E\u5730\u5F62\u4E0D\u4E00\u81F4");
   }
   function markFallback() {
     fallback = true;
@@ -179,24 +180,33 @@ declare const Timeline: any;
     if (typeof AtlasCoastField !== "undefined" && AtlasCoastField.bindFallback) AtlasCoastField.bindFallback();
   }
   function analyze(input: any) {
+    validateAnalysisInput(input);
     if (fallback) return analyzeTerrainJs(input);
-    const instance = getRuntime().instance; // 未就绪错误直接抛给调用方，不连坐降级其余正常内核
+    const active = getRuntime();
     try {
-      return analyzeTerrain(instance, input);
+      return analyzeTerrain(active.instance, input);
     } catch (e) {
-      // WASM trap 不连坐：解绑全部已绑内核、本次与后续走 JS 兜底。
+      // 仅在 WASM 运行期 trap/调用失败时解绑并切 JS 兜底，不误把“未就绪”或入参错误当成 trap。
       markFallback();
       return analyzeTerrainJs(input);
     }
+  }
+  function runJsFallback(input: any, onSuccess: any, onError: any, defaultMsg?: string) {
+    let analysis: any;
+    try {
+      analysis = analyzeTerrainJs(input);
+    } catch (e: any) {
+      onError(defaultMsg ? new Error(defaultMsg) : (e instanceof Error ? e : new Error(String(e))));
+      return;
+    }
+    onSuccess(analysis);
   }
   function start(input: any, onSuccess: any, onError: any) {
     if (fallback) {
       let cancelled = false;
       Promise.resolve().then(() => {
         if (cancelled) return;
-        let analysis: any;
-        try { analysis = analyzeTerrainJs(input); } catch (error: any) { onError(error); return; }
-        onSuccess(analysis); // 回调异常不转 onError（那不是计算失败）
+        runJsFallback(input, onSuccess, onError);
       });
       return { terminate() { cancelled = true; } };
     }
@@ -205,20 +215,19 @@ declare const Timeline: any;
     worker.onmessage = ({ data }) => {
       if (data.ok === true) onSuccess(data.analysis);
       else {
-        // 工作线程内 trap/模块不匹配时主线程 JS 兜底重试一次，不直接报错给调用方。
-        let analysis: any;
-        try { analysis = analyzeTerrainJs(input); }
-        catch (e) { onError(e instanceof Error ? e : new Error(String(e))); return; }
-        onSuccess(analysis);
+        // 工作线程内 trap/模块不匹配时关闭异常 Worker 并主线程 JS 兜底重试一次。
+        worker.terminate();
+        runJsFallback(input, onSuccess, onError);
       }
     };
     worker.onerror = (event) => {
-      let analysis: any;
-      try { analysis = analyzeTerrainJs(input); }
-      catch (e) { onError(new Error(event.message || "\u5730\u5F62\u5206\u6790\u8FDB\u7A0B\u65E0\u6CD5\u8FD0\u884C")); return; }
-      onSuccess(analysis);
+      worker.terminate();
+      runJsFallback(input, onSuccess, onError, event.message || "\u5730\u5F62\u5206\u6790\u8FDB\u7A0B\u65E0\u6CD5\u8FD0\u884C");
     };
-    worker.onmessageerror = () => onError(new Error("\u5730\u5F62\u5206\u6790\u7ED3\u679C\u65E0\u6548"));
+    worker.onmessageerror = () => {
+      worker.terminate();
+      onError(new Error("\u5730\u5F62\u5206\u6790\u7ED3\u679C\u65E0\u6548"));
+    };
     try {
       worker.postMessage(request);
     } catch (error: any) {

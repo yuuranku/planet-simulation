@@ -260,7 +260,11 @@ func main() {
 				// 已有更新版本在运行：打开它的页面，本进程不解压、不覆盖、不另起服务。
 				ver = "更新版本（构建 " + res.runningBuild + "）"
 			}
-			url := fmt.Sprintf("http://127.0.0.1:%d/?v=%s", res.runningPort, AppVersion)
+			urlVer := AppVersion
+			if res.runningVersion != "" {
+				urlVer = res.runningVersion
+			}
+			url := fmt.Sprintf("http://127.0.0.1:%d/?v=%s", res.runningPort, urlVer)
 			fmt.Printf("星球推演 %s 已启动。\n%s\n", ver, url)
 			if !*noBrowser && !openBrowser(url) {
 				fmt.Println("请在浏览器中打开上面的地址。")

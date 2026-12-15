@@ -5,10 +5,69 @@
     let db: any = null, cache: any = [], committed: any = [], revision = 0, initPromise: any = null, writes = Promise.resolve();
     const copy = (value: any) => JSON.parse(JSON.stringify(value));
     const userRecords = (list: any) => list.filter((w: any) => !G.BuiltinEarth.matches(w.key));
+    const recId = (w: any) => `${w?.key ?? ''}\0${w?.engineVersion ?? ''}`;
+    function computeDelta(base: any[], next: any[]) {
+        const baseMap = new Map<string, string>();
+        for (const w of base)
+            baseMap.set(recId(w), JSON.stringify(w));
+        const nextIds = new Set<string>();
+        const added: any[] = [];
+        const updated = new Map<string, any>();
+        const promoted: string[] = [];
+        const prevTop = base.length ? recId(base[0]) : '';
+        for (let i = 0; i < next.length; i++) {
+            const w = next[i], id = recId(w);
+            nextIds.add(id);
+            const prevStr = baseMap.get(id);
+            if (prevStr === undefined) {
+                added.push(w);
+            } else {
+                if (JSON.stringify(w) !== prevStr)
+                    updated.set(id, w);
+                if (i === 0 && id !== prevTop)
+                    promoted.push(id);
+            }
+        }
+        const removed = new Set<string>();
+        for (const id of baseMap.keys()) {
+            if (!nextIds.has(id))
+                removed.add(id);
+        }
+        return { added, updated, promoted, removed };
+    }
+    function applyDelta(latest: any[], delta: ReturnType<typeof computeDelta>) {
+        const out: any[] = [];
+        const seen = new Set<string>();
+        for (const w of delta.added) {
+            const id = recId(w);
+            if (seen.has(id)) continue;
+            seen.add(id);
+            out.push(copy(w));
+        }
+        const latestMap = new Map<string, any>();
+        for (const w of latest) {
+            const id = recId(w);
+            if (delta.removed.has(id) || seen.has(id)) continue;
+            latestMap.set(id, delta.updated.has(id) ? copy(delta.updated.get(id)) : copy(w));
+        }
+        for (const id of delta.promoted) {
+            const w = latestMap.get(id);
+            if (!w || seen.has(id)) continue;
+            seen.add(id);
+            out.push(w);
+        }
+        for (const w of latest) {
+            const id = recId(w);
+            if (delta.removed.has(id) || seen.has(id)) continue;
+            seen.add(id);
+            out.push(latestMap.get(id));
+        }
+        return out;
+    }
     function init() {
         if (initPromise)
             return initPromise;
-        initPromise = new Promise<void>((resolve, reject) => {
+        const p = new Promise<void>((resolve, reject) => {
             if (!G.indexedDB) {
                 reject(new Error('当前环境不支持 IndexedDB'));
                 return;
@@ -18,9 +77,11 @@
             request.onerror = () => reject(request.error || new Error('无法打开世界存储'));
             request.onblocked = () => reject(new Error('世界存储被其他页面占用'));
             request.onsuccess = () => {
-                db = request.result;
-                db.onversionchange = () => { db.close(); db = null; };
-                const tx = db.transaction('state', 'readwrite'), store = tx.objectStore('state'), get = store.get('worlds');
+                const opened = request.result;
+                db = opened;
+                opened.onversionchange = () => { opened.close(); if (db === opened) db = null; if (initPromise === p) initPromise = null; };
+                opened.onclose = () => { if (db === opened) db = null; if (initPromise === p) initPromise = null; };
+                const tx = opened.transaction('state', 'readwrite'), store = tx.objectStore('state'), get = store.get('worlds');
                 const personal = store.get('earth-world'), seed = store.get('earth-seed');
                 personal.onsuccess = () => { earth = personal.result || null; };
                 seed.onsuccess = () => {
@@ -33,6 +94,8 @@
                 tx.onabort = () => reject(tx.error || new Error('读取世界记录中断'));
             };
         });
+        p.catch(() => { if (initPromise === p) initPromise = null; });
+        initPromise = p;
         return initPromise;
     }
     function list() { if (!db)
@@ -42,24 +105,44 @@
             return Promise.reject(new Error('世界存储尚未初始化'));
         if (!Array.isArray(list))
             return Promise.reject(new Error('世界记录必须是数组'));
+        const prevSnapshot = copy(cache);
         const value = copy(userRecords(list)), current = ++revision;
+        const delta = computeDelta(prevSnapshot, value);
         cache = value;
-        const op = writes.catch(() => { }).then(() => new Promise<void>((resolve, reject) => {
+        const op = writes.catch(() => { }).then(() => new Promise<any[]>((resolve, reject) => {
             if (!db) {
                 reject(new Error('世界存储连接已关闭'));
                 return;
             }
             const tx = db.transaction('state', 'readwrite');
-            tx.objectStore('state').put(value, 'worlds');
-            tx.oncomplete = () => resolve();
+            const store = tx.objectStore('state');
+            const get = store.get('worlds');
+            let merged: any[] = value;
+            get.onerror = () => reject(get.error || new Error('无法读取最新世界记录'));
+            get.onsuccess = () => {
+                const latest = Array.isArray(get.result) ? userRecords(get.result) : [];
+                merged = applyDelta(latest, delta);
+                const put = store.put(merged, 'worlds');
+                if (put) put.onerror = () => reject(put.error || tx.error || new Error('无法保存世界记录'));
+            };
+            tx.oncomplete = () => resolve(merged);
             tx.onerror = () => reject(tx.error || new Error('无法保存世界记录'));
             tx.onabort = () => reject(tx.error || new Error('保存世界记录中断'));
-        })).then(() => { committed = copy(value); }, error => { if (current === revision)
-            cache = copy(committed); throw error; });
+        })).then((merged) => {
+            committed = copy(merged);
+            if (current === revision)
+                cache = copy(merged);
+        }, error => {
+            if (current === revision)
+                cache = copy(committed);
+            throw error;
+        });
         writes = op;
         return op;
     }
     function saveEarth(rec: any, archive: any) {
+        if (!db)
+            return Promise.reject(new Error('世界存储尚未初始化'));
         const value = copy({ ...rec, builtin: true, key: G.BuiltinEarth.record.key });
         return new Promise((resolve, reject) => {
             const tx = db.transaction('state', 'readwrite');
@@ -70,6 +153,8 @@
         });
     }
     function earthArchive(blob: any) {
+        if (!db)
+            return Promise.reject(new Error('世界存储尚未初始化'));
         return new Promise((resolve, reject) => {
             const tx = db.transaction('state', blob ? 'readwrite' : 'readonly');
             const store = tx.objectStore('state');
@@ -91,27 +176,24 @@
                 return;
             }
             const request = G.indexedDB.open(name, version);
-            let rejected = false;
+            let rejectedByBlock = false;
             request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store); };
             request.onsuccess = () => {
-                const db = request.result;
-                if (rejected) {
-                    // blockedMessage 路径已拒绝后迟到的连接：关掉并只在缓存仍是本 pending 时失效，
-                    // 避免误删重试后写入的健康新连接。
+                const opened = request.result;
+                if (rejectedByBlock) {
+                    // 带 blockedMessage 且已提前 reject 后迟到的连接直接关掉，不污染重试后的健康缓存。
                     if (dbCache.get(name) === pending) dbCache.delete(name);
-                    db.close();
+                    opened.close();
                     return;
                 }
-                db.onversionchange = () => { db.close(); if (dbCache.get(name) === pending) dbCache.delete(name); };
-                db.onclose = () => { if (dbCache.get(name) === pending) dbCache.delete(name); };
-                resolve(db);
+                opened.onversionchange = () => { opened.close(); if (dbCache.get(name) === pending) dbCache.delete(name); };
+                opened.onclose = () => { if (dbCache.get(name) === pending) dbCache.delete(name); };
+                resolve(opened);
             };
             request.onerror = () => reject(request.error || new Error(opts?.errorMessage || '无法打开存储'));
             request.onblocked = () => {
-                // 只有给了 blockedMessage 的调用方才立即拒绝；其余调用方阻塞多半是几毫秒的瞬时占用，
-                // 等对方释放后 onsuccess 照常拿到连接，不把可恢复的阻塞改成必然失败。
                 if (opts?.blockedMessage) {
-                    rejected = true;
+                    rejectedByBlock = true;
                     reject(new Error(opts.blockedMessage));
                 }
             };

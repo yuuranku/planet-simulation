@@ -365,7 +365,7 @@
     // The worker reuses the Wasm workspace for lake levels and drainage passes.
     function floodToOutlets(elevation: any, W: number, H: number, ocean: any, filled: any, outlet: (i: number) => number, from: any, popOrder: any, drawnShore = false) {
         if (!floodKernel)
-            throw new Error('水文计算内核尚未就绪'); // 未就绪直接抛给调用方，不进 try 免得被静默降级吞掉
+            throw new Error('水文计算内核尚未就绪');
         try {
         const { flood_prepare, flood_buffer, flood_run } = floodKernel;
         if (!flood_prepare(W, H, Number(popOrder !== null)))

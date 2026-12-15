@@ -141,7 +141,36 @@ function makeJsCoastExports(): CoastFieldExports {
 (() => {
     let wasm: CoastFieldExports | undefined;
     let usingJs = false;
-    const api: CoastFieldScope["AtlasCoastField"] = {
+    function computeCoast(draft: CoastFieldInput): CoastFieldBuffers {
+        if (!wasm) throw new Error("海岸计算内核尚未就绪");
+        const { W, H, terrain, coastStrength, preciseOutline } = draft;
+        const cells = W * H;
+        if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !Number.isSafeInteger(cells)
+            || terrain.length !== cells || (coastStrength && coastStrength.length !== cells)
+            || (preciseOutline && preciseOutline.length !== cells))
+            throw new Error("海岸计算网格尺寸无效");
+        const flags = Number(Boolean(coastStrength)) | (Number(Boolean(preciseOutline)) << 1);
+        try {
+            if (!wasm.coast_prepare(W, H, flags)) throw new Error("海岸计算网格尺寸返回无效");
+            const { buffer } = wasm.memory;
+            new Float32Array(buffer, wasm.coast_buffer(0), cells).set(terrain);
+            if (coastStrength) new Uint8Array(buffer, wasm.coast_buffer(1), cells).set(coastStrength);
+            if (preciseOutline) new Uint8Array(buffer, wasm.coast_buffer(2), cells).set(preciseOutline);
+            wasm.coast_run();
+            const live = wasm.memory.buffer;
+            return {
+                sdf: new Float32Array(live, wasm.coast_buffer(3), cells).slice(),
+                hard: new Uint8Array(live, wasm.coast_buffer(4), cells).slice(),
+            };
+        } catch (e) {
+            // WASM trap/异常：解绑本内核改走 JS 兜底并重试一次，不影响其余内核。
+            if (usingJs) throw e;
+            wasm = makeJsCoastExports();
+            usingJs = true;
+            return computeCoast(draft);
+        }
+    }
+    (globalThis as unknown as CoastFieldScope).AtlasCoastField = {
         bind(instance) {
             const exports = instance.exports as unknown as CoastFieldExports;
             // 导出不齐只降级本内核（JS 兜底），不抛错连坐同一实例上的其余内核。
@@ -157,34 +186,6 @@ function makeJsCoastExports(): CoastFieldExports {
             wasm = makeJsCoastExports();
             usingJs = true;
         },
-        compute(draft) {
-            if (!wasm) throw new Error("海岸计算内核尚未就绪");
-            const { W, H, terrain, coastStrength, preciseOutline } = draft;
-            const cells = W * H;
-            if (terrain.length !== cells || (coastStrength && coastStrength.length !== cells)
-                || (preciseOutline && preciseOutline.length !== cells))
-                throw new Error("海岸计算网格尺寸无效");
-            const flags = Number(Boolean(coastStrength)) | (Number(Boolean(preciseOutline)) << 1);
-            try {
-                if (!wasm.coast_prepare(W, H, flags)) throw new Error("海岸计算网格尺寸返回无效");
-                const { buffer } = wasm.memory;
-                new Float32Array(buffer, wasm.coast_buffer(0), cells).set(terrain);
-                if (coastStrength) new Uint8Array(buffer, wasm.coast_buffer(1), cells).set(coastStrength);
-                if (preciseOutline) new Uint8Array(buffer, wasm.coast_buffer(2), cells).set(preciseOutline);
-                wasm.coast_run();
-                const live = wasm.memory.buffer;
-                return {
-                    sdf: new Float32Array(live, wasm.coast_buffer(3), cells).slice(),
-                    hard: new Uint8Array(live, wasm.coast_buffer(4), cells).slice(),
-                };
-            } catch (e) {
-                // WASM trap/异常：解绑本内核改走 JS 兜底并重试一次，不影响其余内核。
-                if (usingJs) throw e;
-                wasm = makeJsCoastExports();
-                usingJs = true;
-                return api.compute(draft); // 不用 this：compute 被解构调用时 this 会丢，闭包引用 api 才稳
-            }
-        },
+        compute: computeCoast,
     };
-    (globalThis as unknown as CoastFieldScope).AtlasCoastField = api;
 })();

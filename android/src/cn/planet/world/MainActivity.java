@@ -9,6 +9,7 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
@@ -48,6 +49,7 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     private volatile String saveToken;
     private volatile OutputStream saveStream;
+    private volatile Uri saveUri;
     private WebViewAssetLoader assetLoader;
     private final DownloadBridge downloadBridge = new DownloadBridge();
 
@@ -259,13 +261,17 @@ public final class MainActivity extends Activity {
         }
         @JavascriptInterface public synchronized boolean finish(String token) {
             if (!token.equals(saveToken) || saveStream == null) return false;
-            try { saveStream.close(); saveStream = null; saveToken = null; runOnUiThread(() -> Toast.makeText(MainActivity.this, "文件已保存", Toast.LENGTH_SHORT).show()); return true; }
+            try { saveStream.close(); saveStream = null; saveToken = null; saveUri = null; runOnUiThread(() -> Toast.makeText(MainActivity.this, "文件已保存", Toast.LENGTH_SHORT).show()); return true; }
             catch (IOException e) { return false; }
         }
         @JavascriptInterface public synchronized void abort(String token) {
             if (!token.equals(saveToken)) return;
             try { if (saveStream != null) saveStream.close(); } catch (IOException ignored) {}
-            saveStream = null; saveToken = null;
+            Uri emptyUri = saveUri;
+            saveStream = null; saveToken = null; saveUri = null;
+            if (emptyUri != null) {
+                try { DocumentsContract.deleteDocument(getContentResolver(), emptyUri); } catch (Exception ignored) {}
+            }
         }
     }
     @Override protected void onActivityResult(int requestCode, int resultCode, Intent data) {
@@ -274,12 +280,18 @@ public final class MainActivity extends Activity {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data)); fileCallback = null;
         } else if (requestCode == SAVE_FILE && saveToken != null) {
             String token = saveToken;
-            if (resultCode != RESULT_OK || data == null || data.getData() == null) { saveToken = null; callJs("__atlasCancelSave", token); Toast.makeText(this, "已取消保存文件", Toast.LENGTH_SHORT).show(); return; }
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) { saveToken = null; saveUri = null; callJs("__atlasCancelSave", token); Toast.makeText(this, "已取消保存文件", Toast.LENGTH_SHORT).show(); return; }
             try {
-                saveStream = getContentResolver().openOutputStream(data.getData(), "w");
+                saveUri = data.getData();
+                saveStream = getContentResolver().openOutputStream(saveUri, "w");
                 if (saveStream == null) throw new IOException("无法打开文件");
-                callJs("__atlasWriteSave", token);
-            } catch (IOException | SecurityException e) { saveToken = null; callJs("__atlasCancelSave", token); Toast.makeText(this, "无法保存文件", Toast.LENGTH_LONG).show(); }
+                webView.evaluateJavascript("typeof window.__atlasWriteSave === 'function' && (window.__atlasWriteSave(" + JSONObject.quote(token) + "), true)", handled -> {
+                    if (!"true".equals(handled)) {
+                        downloadBridge.abort(token);
+                        Toast.makeText(MainActivity.this, "页面已重置，保存已取消，请重新导出", Toast.LENGTH_LONG).show();
+                    }
+                });
+            } catch (IOException | SecurityException e) { saveToken = null; saveUri = null; callJs("__atlasCancelSave", token); Toast.makeText(this, "无法保存文件", Toast.LENGTH_LONG).show(); }
         }
     }
     @Override public void onBackPressed() {

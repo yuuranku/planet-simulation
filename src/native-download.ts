@@ -37,7 +37,11 @@
     topWindow.__atlasCancelSave = token => pending.delete(token);
     topWindow.__atlasWriteSave = async token => {
       const blob = pending.get(token);
-      if (!blob) { bridge.abort(token); return; }
+      if (!blob) {
+        bridge.abort(token);
+        alert('页面已刷新，待导出的文件已失效，请重新导出。');
+        return;
+      }
       try {
         // Bounded chunks avoid sending a complete world archive as one bridge string.
         for (let offset = 0; offset < blob.size; offset += chunkSize) {

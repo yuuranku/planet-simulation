@@ -3,11 +3,26 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import build_opener, ProxyHandler
 import errno
+import os
 import sys
 import webbrowser
 
 ROOT = Path(__file__).resolve().parent
-SITE = ROOT.parent / 'site'
+def _resolve_site():
+    args = sys.argv[1:]
+    for i, a in enumerate(args):
+        if a in ('-site', '--site') and i + 1 < len(args):
+            return Path(args[i + 1]).resolve()
+        if a.startswith('-site='):
+            return Path(a.split('=', 1)[1]).resolve()
+        if a.startswith('--site='):
+            return Path(a.split('=', 1)[1]).resolve()
+    env_site = os.environ.get('PLANET_SITE', '').strip()
+    if env_site:
+        return Path(env_site).resolve()
+    return ROOT.parent / 'site'
+
+SITE = _resolve_site()
 PORT = 18971
 APP_VERSION = '1.7.0.5'
 PORT_FILE = ROOT / '本机端口.txt'

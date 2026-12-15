@@ -196,8 +196,15 @@
         if (!authored && !vacant && creation && creationFull)
             nextWorld = GWor.CreationFinalize.apply(nextWorld, creation, creationFull, !!creation.recomputeAutoHuman, provincePlan);
         if (checkpoint) {
+            const myEpoch = checkpoint.epoch;
             progress('地球 · 保存本机推演结果', 0.985);
-            return GWor.EarthCache.save(checkpoint.key, nextWorld).then(() => finish(nextWorld), (error: any) => {
+            return GWor.EarthCache.save(checkpoint.key, nextWorld).then(() => {
+                if (myEpoch !== undefined && myEpoch !== genEpoch)
+                    return;
+                finish(nextWorld);
+            }, (error: any) => {
+                if (myEpoch !== undefined && myEpoch !== genEpoch)
+                    return;
                 nextWorld.cacheWarning = error.message || String(error);
                 finish(nextWorld);
             });
@@ -695,8 +702,8 @@
         // creationCommitCurrent 在本函数返回后才重新设置 rollbackCurrent，不受影响。
         rollbackCurrent = null;
         preparedCurrent = null;
-        for (const pendingId of historyJobs.keys())
-            post({ type: 'aborted', requestType: 'history', id: pendingId });
+        for (const hid of historyJobs.keys())
+            post({ type: 'aborted', requestType: 'history', id: hid });
         historyJobs.clear();
         brushLakes = null;
         atlas = display;
@@ -719,11 +726,9 @@
         // 全精度 35 层等高线已改由栅格按设色地表逐像素描出（render.js），不再补算矢量线
         if (!reuseGeography)
             setTimeout(() => {
-                if (RWor !== nextRenderer)
-                    return; // 已切换到别的世界：旧世界的海岸预热作废
-                try {
-                    if (typeof nextRenderer.warmCoastElev === 'function') nextRenderer.warmCoastElev(P.elev, P.W, P.H, 1, P.H / 2);
-                } catch (e) { /* 预热失败不影响已发布的世界 */ }
+                if (RWor !== nextRenderer || typeof nextRenderer.warmCoastElev !== 'function')
+                    return;
+                try { nextRenderer.warmCoastElev(P.elev, P.W, P.H, 1, P.H / 2); } catch (_e) { }
             }, 0);
     }
     function schedulePhysicalOverlays(P: any, Hy: any, K: any, D: any) {

@@ -67,33 +67,35 @@
         }
         const W = H.W, Hh = H.H, reg = H.regionOf;
         const own = layer === 'state' || layer === 'sys' || layer === 'prov' ? .74 : 0;
+        let wasmDone = false;
         if (gradientKernel && typeof gradientKernel.gradient_prepare === 'function') {
-          try {
-            const { memory, gradient_prepare, gradient_buffer, gradient_run } = gradientKernel;
-            const cells = W * Hh, coarse = CW * CH;
-            if (gradient_prepare(cells, n, coarse, cells * 4)) {
-                let buffer: any = memory.buffer;
-                new Uint32Array(buffer, gradient_buffer(0), cells).set(reg);
-                new Float32Array(buffer, gradient_buffer(1), n).set(gR);
-                new Float32Array(buffer, gradient_buffer(2), n).set(gG);
-                new Float32Array(buffer, gradient_buffer(3), n).set(gB);
-                new Float32Array(buffer, gradient_buffer(4), n).set(gA);
-                new Uint8Array(buffer, gradient_buffer(5), n).set(crisp);
-                new Float32Array(buffer, gradient_buffer(10), coarse).set(cN);
-                gradient_run(W, Hh, GB, CW, CH, own);
-                buffer = memory.buffer;
-                cR.set(new Float32Array(buffer, gradient_buffer(6), coarse));
-                cG.set(new Float32Array(buffer, gradient_buffer(7), coarse));
-                cB.set(new Float32Array(buffer, gradient_buffer(8), coarse));
-                cAa.set(new Float32Array(buffer, gradient_buffer(9), coarse));
-                gbuf.set(new Float32Array(buffer, gradient_buffer(11), cells * 4));
-            } else {
-                buildGradientJs(W, Hh, reg, n, own);
+            try {
+                const { memory, gradient_prepare, gradient_buffer, gradient_run } = gradientKernel;
+                const cells = W * Hh, coarse = CW * CH;
+                if (gradient_prepare(cells, n, coarse, cells * 4)) {
+                    let buffer: any = memory.buffer;
+                    new Uint32Array(buffer, gradient_buffer(0), cells).set(reg);
+                    new Float32Array(buffer, gradient_buffer(1), n).set(gR);
+                    new Float32Array(buffer, gradient_buffer(2), n).set(gG);
+                    new Float32Array(buffer, gradient_buffer(3), n).set(gB);
+                    new Float32Array(buffer, gradient_buffer(4), n).set(gA);
+                    new Uint8Array(buffer, gradient_buffer(5), n).set(crisp);
+                    new Float32Array(buffer, gradient_buffer(10), coarse).set(cN);
+                    gradient_run(W, Hh, GB, CW, CH, own);
+                    buffer = memory.buffer;
+                    cR.set(new Float32Array(buffer, gradient_buffer(6), coarse));
+                    cG.set(new Float32Array(buffer, gradient_buffer(7), coarse));
+                    cB.set(new Float32Array(buffer, gradient_buffer(8), coarse));
+                    cAa.set(new Float32Array(buffer, gradient_buffer(9), coarse));
+                    gbuf.set(new Float32Array(buffer, gradient_buffer(11), cells * 4));
+                    wasmDone = true;
+                }
+            } catch (e) {
+                bindGradientFallback();
             }
-          } catch (e) { bindGradientFallback(); buildGradientJs(W, Hh, reg, n, own); }
-        } else {
-            buildGradientJs(W, Hh, reg, n, own);
         }
+        if (!wasmDone)
+            buildGradientJs(W, Hh, reg, n, own);
         gctx.putImageData(gimg, 0, 0);
     }
     function buildGradientJs(W: any, Hh: any, reg: any, n: any, own: any) {

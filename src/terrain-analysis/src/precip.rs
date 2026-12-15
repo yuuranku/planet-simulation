@@ -64,8 +64,8 @@ impl Precip {
         let Some(cells) = w.checked_mul(h) else {
             return false;
         };
-        // ridge/bands 等是 Vec<f64>（按 cells 计），上限按 8 字节收紧至 /8。
-        if cells == 0 || cells > isize::MAX as usize / 8 {
+        // ridge 为 Vec<f64>（8 字节）、bands 为 h*4 个 f64（32 字节/行），按各自元素大小收紧上限。
+        if cells == 0 || cells > isize::MAX as usize / 8 || h > isize::MAX as usize / 32 {
             return false;
         }
         self.w = w;

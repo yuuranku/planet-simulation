@@ -21,17 +21,28 @@
                 GWor.Noise.setCoastVersion(1);
             }
             if (m.type === 'generate' && m.earthReference && m.earthCacheKey) {
+                const myEpoch = ++genEpoch;
                 const key = '1703r9:' + m.earthCacheKey + ':' + m.earthReference.identity;
                 const run = async () => {
+                    if (myEpoch !== genEpoch)
+                        return;
                     post({ type: 'progress', stage: '地球 · 读取本机存档', f: 0 });
                     const base = await GWor.EarthCache.read(key).catch(() => null);
-                    await generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key, base });
+                    if (myEpoch !== genEpoch)
+                        return;
+                    await generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key, base, epoch: myEpoch });
                 };
                 const task = GWor.navigator?.locks ? GWor.navigator.locks.request('planet-earth-generation', run) : run();
-                task.catch((error: any) => post({ type: 'error', id: m.id, requestType: 'generate', message: String(error && error.message || error), stack: String(error && error.stack || error) }));
+                task.catch((error: any) => {
+                    if (myEpoch !== genEpoch)
+                        return;
+                    post({ type: 'error', id: m.id, requestType: 'generate', message: String(error && error.message || error), stack: String(error && error.stack || error) });
+                });
             }
-            else if (m.type === 'generate')
+            else if (m.type === 'generate') {
+                ++genEpoch;
                 (generateWor as any)(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
+            }
             else if (m.type === 'soloReroll') {
                 if (!world)
                     throw Error('当前没有打开的世界');

@@ -3,12 +3,12 @@
  * No currency, stockpiling, sea trade, or unmodelled external supply.
  * Production, transport capacity and loss coefficients are model assumptions.
  */
-(function (G) {
+(function (G: any) {
     'use strict';
     // Region edges never change after they are built, so the neutral (no species,
     // no culture) route duration is computed once per edge list, not every tick.
-    const neutralDays = new WeakMap();
-    function edgeDays(edges) {
+    const neutralDays = new WeakMap<any, Float64Array>();
+    function edgeDays(edges: any) {
         let d = neutralDays.get(edges);
         if (!d || d.length !== edges.length) {
             d = new Float64Array(edges.length);
@@ -21,9 +21,9 @@
         return d;
     }
     // 仅使用历史上开通、且一端确是远古港镇的航线。邻海区块间没有航线时不能凭空运粮。
-    function harborRoutes(h,C,seaSpeed) {
-        if (!h.settlements.some(s=>s.ancientPort)) return [];
-        const routes=[];
+    function harborRoutes(h: any, C: any, seaSpeed: number) {
+        if (!h.settlements.some((s: any)=>s.ancientPort)) return [];
+        const routes: any[] = [];
         for(const lane of C.lanes) {
             if(lane.kind!=='sea' || !(lane.km>0)) continue;
             const start=C.cities[lane.sa], end=C.cities[lane.sb];
@@ -34,13 +34,13 @@
         }
         return routes;
     }
-    function allocate({ R, human, species, popTotal, stage, potentialAt, effectsAt, routesAtSea, year }) {
+    function allocate({ R, human, species, popTotal, stage, potentialAt, effectsAt, routesAtSea, year }: any) {
         if (typeof effectsAt !== 'function')
             throw Error('缺少人口组的文化与宗教效果');
         const n = R.nR, demand = new Float64Array(n + 1), production = new Float64Array(n + 1);
         const available = new Float64Array(n + 1), capacity = new Float64Array(n + 1), surplus = new Float64Array(n + 1);
         const population = new Float64Array(n + 1), cost = new Float64Array(n + 1), tradeCapacity = new Float64Array(n + 1), tradeLoss = new Float64Array(n + 1);
-        const laborByStage = Array.from({ length: 9 }, (_, s) => G.HumanAnchors.production({ laborHours: 180 / (1 + .1 * s), transportHours: 0, trainingHours: 0, trainingOutput: 1, materialHours: 0, yieldRate: 1 }).hoursPerUnit);
+        const laborByStage = Array.from({ length: 9 }, (_: any, s: number) => G.HumanAnchors.production({ laborHours: 180 / (1 + .1 * s), transportHours: 0, trainingHours: 0, trainingOutput: 1, materialHours: 0, yieldRate: 1 }).hoursPerUnit);
         for (let r = 1; r <= n; r++) {
             const p = human.total(r), st = Math.max(0, Math.min(8, stage[r] || 0));
             if (!Number.isFinite(p) || p < 0 || !Number.isFinite(R.weight[r]) || R.weight[r] < 0 || !Number.isFinite(popTotal) || popTotal < 0)
@@ -101,7 +101,7 @@
         const importedLaborCost = new Float64Array(n + 1), imported = new Float64Array(n + 1), exported = new Float64Array(n + 1), exportLoss = new Float64Array(n + 1);
         // 同一批余粮先给本地缺口率高的地区，缺口率相同则先走低成本路线。
         const routes = Array.from(cheapest.values()).sort((a, b) => b.urgency - a.urgency || a.price - b.price);
-        function deliver(p, wanted) {
+        function deliver(p: any, wanted: number) {
             const { from, to, retention } = p;
             const quantity = Math.min(missing[to], wanted, Math.min(surplus[from], p.sentLimit) * retention);
             if (!(quantity > 0)) return;

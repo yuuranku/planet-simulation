@@ -1,5 +1,5 @@
 /* 人生方向：人物一生的大致走向。只描述个人在固定历史中的选择，不改写世界。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     // range：一次远行偏好的地图距离（地图单位，约 35～40 公里）；cadence：两次行动之间的地球年
     const PATHS = [
@@ -64,7 +64,7 @@
             goal: '游走于诸国的都城与市井，把亲眼见到的兴亡离乱写成诗歌，让它们被人传唱',
             ranks: null, epithet: ['歌者', '诗人', '一代诗宗'], occupation: '诗人' }
     ];
-    const BY = Object.fromEntries(PATHS.map(p => [p.id, p]));
+    const BY: any = Object.fromEntries(PATHS.map(p => [p.id, p]));
     const TEMPERAMENTS = [
         { id: 'curious', label: '好奇而执拗', short: '好奇' },
         { id: 'careful', label: '谨慎而守诺', short: '谨慎' },
@@ -72,19 +72,19 @@
         { id: 'adaptable', label: '随机应变', short: '机变' }
     ];
     // 随缘：按家境挑一个“会走动”的方向
-    const CLASS_WEIGHT = {
+    const CLASS_WEIGHT: any = {
         labor: { general: 3, mercenary: 3, rebel: 3, knight: 2, explorer: 3, wanderer: 2, pilgrim: 2, artisan: 1, missionary: 1, bard: 1, merchant: 1, physician: 1 },
         craft: { artisan: 5, merchant: 2, explorer: 2, general: 1, wanderer: 2, knight: 1, mercenary: 1, physician: 1, bard: 1, missionary: 1 },
         trade: { merchant: 6, envoy: 2, explorer: 2, wanderer: 2, official: 1, bard: 1, scholar: 1, mercenary: 1, knight: 1 },
         learned: { official: 5, scholar: 4, envoy: 3, physician: 2, missionary: 1, wanderer: 1, bard: 2, general: 1, pilgrim: 1 }
     };
-    function pick(familyClass, rnd, religion) {
+    function pick(familyClass: any, rnd: () => number, religion: number) {
         const w = { ...(CLASS_WEIGHT[familyClass] || CLASS_WEIGHT.labor) };
         if (religion >= 0) {
             w.missionary = (w.missionary || 0) + 1.5;
             w.pilgrim = (w.pilgrim || 0) + 1;
         }
-        const list = Object.entries(w), sum = list.reduce((s, [, v]) => s + v, 0);
+        const list: any = Object.entries(w), sum = list.reduce((s: number, [, v]: any) => s + v, 0);
         let x = rnd() * sum;
         for (const [id, v] of list) {
             x -= v;
@@ -94,8 +94,8 @@
         return list[0][0];
     }
     // 官职随效力国家的制度：按统治文化的族系取一套官阶（宰辅一级取文化库的首席大臣称谓），酋邦、游牧、神权、共和、起义军另有一套
-    const O = (official, general, envoy, physician) => ({ official, general, envoy, physician });
-    const OFFICES = {
+    const O = (official: any, general: any, envoy: any, physician: any) => ({ official, general, envoy, physician });
+    const OFFICES: any = {
         sinitic: O(['书吏', '主簿', '县令', '郡守', '侍郎', '尚书', '宰辅'], ['士卒', '什长', '百夫长', '校尉', '偏将', '将军', '大将军'], ['随员', '副使', '正使', '大鸿胪'], ['郎中', '名医', '御医']),
         japanese: O(['书生', '目代', '郡司', '国司', '参议', '大纳言', '关白'], ['足轻', '足轻组头', '足轻大将', '侍大将', '部将', '家老', '征夷大将军'], ['随员', '副使', '遣使', '遣外大使'], ['町医', '名医', '典药头']),
         korean: O(['胥吏', '主簿', '县监', '牧使', '参判', '判书', '领议政'], ['兵卒', '队正', '哨官', '万户', '兵马节度使', '都元帅', '大元帅'], ['从事官', '书状官', '副使', '正使'], ['医生', '名医', '内医院御医']),
@@ -114,14 +114,14 @@
         neutral: O(['书记员', '文书官', '地方官', '郡长', '副大臣', '大臣', '首席大臣'], ['士兵', '十夫长', '百夫长', '营长', '副将', '将军', '大将军'], ['随员', '副使', '正使', '首席大使'], ['医者', '名医', '宫廷医师'])
     };
     // 不同政体：酋邦、游牧、神权、共和、起义军（只替换文职与武职，宰辅一级仍可用文化库称谓）
-    const BY_GOV = {
+    const BY_GOV: any = {
         chief: { official: ['传话人', '掌事', '头人', '部落首领', '议事长老', '大长老'], general: ['战士', '小头领', '战团头领', '部落战首', '大战首', '战酋', '大战酋'] },
         nomad: { official: ['书记', '断事官', '部众长', '千户长', '万户长', '大断事官'], general: ['骑手', '十户长', '百户长', '千户长', '万户长', '翼长', '大将'] },
         theo: { official: ['书记修士', '执事', '司祭', '司祭长', '主祭', '大主祭'] },
         republic: { official: ['书记员', '公证人', '市政官', '行政长官', '议员', '首席议员', '执政'] },
         rebel: { official: ['书记', '粮官', '参谋', '统领', '副帅', '军师', '军师长'], general: ['义从', '头目', '队长', '统领', '副帅', '大将', '义军统帅'] }
     };
-    function ladderOf(path, ctx) {
+    function ladderOf(path: any, ctx: any) {
         const d = BY[path];
         if (!d?.ranks)
             return null;
@@ -144,9 +144,9 @@
             L = L.slice(0, 6).concat([ctx.minister]);
         return L;
     }
-    const rankTitle = (path, rank, ctx) => { const L = ladderOf(path, ctx); if (!L || rank < 0)
+    const rankTitle = (path: any, rank: number, ctx: any) => { const L = ladderOf(path, ctx); if (!L || rank < 0)
         return null; return L[Math.min(rank, L.length - 1)]; };
-    function epithetOf(path, fame) { const d = BY[path]; if (!d)
+    function epithetOf(path: any, fame: number) { const d = BY[path]; if (!d)
         return null; return fame >= 16 ? d.epithet[2] : fame >= 8 ? d.epithet[1] : fame >= 4 ? d.epithet[0] : null; }
     G.LifePaths = { PATHS, BY, TEMPERAMENTS, CLASS_WEIGHT, pick, rankTitle, ladderOf, OFFICES, epithetOf };
 })(typeof self !== 'undefined' ? self : globalThis);

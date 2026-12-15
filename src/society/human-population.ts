@@ -1,11 +1,11 @@
 /* 联合人口账本：文明从属于种族，信仰可以独立改变。 */
-(function (G) {
+(function (G: any) {
     'use strict';
-    function create(nRegions, speciesOf) {
+    function create(nRegions: number, speciesOf: any) {
         const regions = Array.from({ length: nRegions + 1 }, () => new Map());
         const totals = new Float64Array(nRegions + 1);
-        const key = (s, c, f) => `${s},${c},${f}`;
-        function add(r, species, culture, religion, population) {
+        const key = (s: any, c: any, f: any) => `${s},${c},${f}`;
+        function add(r: number, species: any, culture: any, religion: any, population: number) {
             if (!regions[r] || !Number.isSafeInteger(population) || population < 0)
                 throw new Error('非法人口或区块');
             if (!population)
@@ -19,7 +19,7 @@
                 map.set(k, { species, culture, religion, population });
             totals[r] += population;
         }
-        function move(from, to, species, culture, religion, population) {
+        function move(from: number, to: number, species: any, culture: any, religion: any, population: number) {
             if (!regions[from] || !regions[to] || !Number.isSafeInteger(population) || population < 0)
                 throw new Error('非法迁移');
             const map = regions[from], k = key(species, culture, religion), g = map.get(k);
@@ -33,7 +33,7 @@
             add(to, species, culture, religion, n);
             return n;
         }
-        function adjust(r, species, culture, religion, delta) {
+        function adjust(r: number, species: any, culture: any, religion: any, delta: number) {
             if (!Number.isSafeInteger(delta))
                 throw new Error('非法人口变化');
             if (delta >= 0) {
@@ -50,7 +50,7 @@
             }
             return -n;
         }
-        function convert(r, field, target, fraction, source) {
+        function convert(r: number, field: any, target: any, fraction: number, source?: any) {
             if (field !== 'culture' && field !== 'religion')
                 throw new Error('非法认同维度');
             if (!Number.isFinite(fraction) || fraction < 0 || fraction > 1)
@@ -73,12 +73,12 @@
             }
             return changed;
         }
-        function groups(r) { return Array.from(regions[r].values(), g => ({ ...g })); }
+        function groups(r: number) { return Array.from(regions[r].values(), g => ({ ...g })); }
         // 只读遍历给推演热路径使用；调用方不能增删人口组。
-        function view(r) { return regions[r].values(); }
-        function groupCount(r) { return regions[r].size; }
-        function total(r) { return totals[r]; }
-        function dominant(r, field) {
+        function view(r: number) { return regions[r].values(); }
+        function groupCount(r: number) { return regions[r].size; }
+        function total(r: number) { return totals[r]; }
+        function dominant(r: number, field: any) {
             if (regions[r].size === 1)
                 return regions[r].values().next().value[field];
             const counts = new Map();
@@ -92,7 +92,7 @@
                 }
             return best;
         }
-        function share(r, field, value) {
+        function share(r: number, field: any, value: any) {
             if (!totals[r])
                 return 0;
             let n = 0;
@@ -102,7 +102,7 @@
             return n / totals[r];
         }
         // 只存存在的联合组；压缩区块偏移不删减少数群体。
-        function snapshot(year) {
+        function snapshot(year: number) {
             const offsets = new Uint32Array(regions.length + 1);
             for (let r = 0; r < regions.length; r++)
                 offsets[r + 1] = offsets[r] + regions[r].size;

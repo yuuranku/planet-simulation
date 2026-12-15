@@ -2,7 +2,7 @@
  * Navigation owns transport speeds and world-day conversion; this module only
  * supplies terrain/gradient measurements and minimizes that shared day cost.
  */
-(function (G) {
+(function (G: any) {
     'use strict';
     // Relative ground resistance: ice, tundra, taiga, grassland, broadleaf forest,
     // temperate rainforest, scrub, cool/hot desert, savanna, seasonal/rain forest, alpine.
@@ -10,16 +10,16 @@
     const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1];
     // Require agreement across the physical cell, interpolated elevation and
     // the detailed bank's clearance. The displayed shore lies in that envelope.
-    function surface(P, Hy, landAllowed) {
+    function surface(P: any, Hy: any, landAllowed?: any) {
         const { W, H, elev } = P, lake = Hy.lake, lv = Hy.lakeView || Hy.lakeSoft || lake, rel = Hy.lakeRel;
-        const wrap = x => ((x % W) + W) % W;
-        const index = (x, y) => Math.floor(y) * W + (x >= 0 && x < W ? Math.floor(x) : wrap(Math.floor(x)));
-        const physical = i => lake[i] ? 2 : elev[i] > 0 ? (landAllowed && !landAllowed(i) ? 3 : 0) : 1;
+        const wrap = (x: number) => ((x % W) + W) % W;
+        const index = (x: number, y: number) => Math.floor(y) * W + (x >= 0 && x < W ? Math.floor(x) : wrap(Math.floor(x)));
+        const physical = (i: number) => lake[i] ? 2 : elev[i] > 0 ? (landAllowed && !landAllowed(i) ? 3 : 0) : 1;
         const uniform = new Uint8Array(W * H);
         // 路径通常沿海，离湖很远。湖面插值及岸线扭曲的取样区全为同一干地值时，
         // 湖岸判定恒为干地。把该事实存到已有的岸格标记，海岸细节照常逐点判定。
         // 7×7 覆盖四个双线性格点及其两轮 3×3 平滑，符号一致时扭曲幅度为零。
-        function noLake(cx,cy) {
+        function noLake(cx: number, cy: number) {
             const field=rel || lv, empty=rel ? 300 : 0;
             for(let dy=-3;dy<=3;dy++) {
                 const row=Math.max(0,Math.min(H-1,cy+dy))*W;
@@ -27,7 +27,7 @@
             }
             return true;
         }
-        function medium(x, y) {
+        function medium(x: number, y: number) {
             if (y < 0 || y >= H)
                 return -1;
             const i = index(x, y), m = physical(i);
@@ -51,7 +51,7 @@
             const sx = wrap(x - .5), sy = Math.max(0, Math.min(H - 1, y - .5));
             const xi = Math.floor(sx), yi = Math.floor(sy), xj = (xi + 1) % W, yj = Math.min(H - 1, yi + 1);
             const tx = sx - xi, ty = sy - yi, a = yi * W, b = yj * W;
-            const bil = field => (field[a + xi] * (1 - tx) + field[a + xj] * tx) * (1 - ty) + (field[b + xi] * (1 - tx) + field[b + xj] * tx) * ty;
+            const bil = (field: any) => (field[a + xi] * (1 - tx) + field[a + xj] * tx) * (1 - ty) + (field[b + xi] * (1 - tx) + field[b + xj] * tx) * ty;
             const checkLake = uniform[i] === 2;
             const overviewLake = checkLake && (rel ? bil(rel) < 0 : bil(lv) > .5);
             if ((overviewLake ? 2 : bil(elev) > 0 ? 0 : 1) !== m) return -1;
@@ -61,8 +61,8 @@
             }
             return (G.Noise.coastClearance(elev, W, H, x, y) > 0 ? 0 : 1) === m ? m : -1;
         }
-        const delta = x => x - Math.round(x / W) * W;
-        function segment(ax, ay, bx, by, m) {
+        const delta = (x: number) => x - Math.round(x / W) * W;
+        function segment(ax: number, ay: number, bx: number, by: number, m: number) {
             if (medium(ax, ay) !== m || medium(bx, by) !== m)
                 return false;
             const dx = delta(bx - ax), dy = by - ay, length = Math.hypot(dx, dy), n = Math.max(1, Math.ceil(length * 32));
@@ -72,7 +72,7 @@
                 return true;
             // Visit every physical cell cut by the chord, including both flanks of a
             // diagonal corner. A needle-thin wet crossing can fall between samples.
-            const cellOK = (xx, yy) => yy >= 0 && yy < H && physical(yy * W + wrap(xx)) === m;
+            const cellOK = (xx: number, yy: number) => yy >= 0 && yy < H && physical(yy * W + wrap(xx)) === m;
             const stepX = dx ? 1 / Math.abs(dx) : Infinity, stepY = dy ? 1 / Math.abs(dy) : Infinity;
             let nextX = dx ? (sx > 0 ? x + 1 - ax : ax - x) * stepX : Infinity;
             let nextY = dy ? (sy > 0 ? y + 1 - ay : ay - y) * stepY : Infinity;
@@ -106,7 +106,7 @@
         }
         // A berth may leave dry ground only at its own harbour. The connector is
         // short and can enter its water body once; crossing another bank is invalid.
-        function berth(ax, ay, bx, by, m) {
+        function berth(ax: number, ay: number, bx: number, by: number, m: number) {
             const dx = delta(bx - ax), dy = by - ay, len = Math.hypot(dx, dy);
             if (len > 3 || medium(ax, ay) === m || medium(bx, by) !== m)
                 return false;
@@ -123,40 +123,40 @@
         }
         return { medium, segment, berth };
     }
-    function create({ P, Cl, Hy, cfg }) {
+    function create({ P, Cl, Hy, cfg }: any) {
         const { W, H, elev } = P, N = W * H, radius = cfg.radius, biome = Cl.biome, lake = Hy.lake;
         if (!Number.isInteger(W) || W < 2 || !Number.isInteger(H) || H < 2 || !(radius > 0) || elev.length !== N || biome.length !== N || lake.length !== N)
             throw Error('越野寻路缺少完整物理网格');
-        const wrap = x => ((x % W) + W) % W, cell = (x, y) => y * W + wrap(x);
-        const point = p => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.y >= 0 && p.y < H ? { x: wrap(p.x), y: p.y, i: cell(Math.floor(p.x), Math.floor(p.y)) } : null;
-        const hardDry = i => i >= 0 && i < N && Number.isFinite(elev[i]) && elev[i] > 0 && !lake[i];
-        const center = i => ({ x: i % W + .5, y: Math.floor(i / W) + .5 });
-        let pass, edgeKnown, edgeDry;
+        const wrap = (x: number) => ((x % W) + W) % W, cell = (x: number, y: number) => y * W + wrap(x);
+        const point = (p: any) => p && Number.isFinite(p.x) && Number.isFinite(p.y) && p.y >= 0 && p.y < H ? { x: wrap(p.x), y: p.y, i: cell(Math.floor(p.x), Math.floor(p.y)) } : null;
+        const hardDry = (i: number) => i >= 0 && i < N && Number.isFinite(elev[i]) && elev[i] > 0 && !lake[i];
+        const center = (i: number) => ({ x: i % W + .5, y: Math.floor(i / W) + .5 });
+        let pass: any, edgeKnown: any, edgeDry: any;
         function passability() { if (!pass) {
             pass = new Uint8Array(N);
             edgeKnown = new Uint8Array(N);
             edgeDry = new Uint8Array(N);
         } }
         const terrain = surface(P, Hy);
-        function surfaceDry(p) {
+        function surfaceDry(p: any) {
             const q = point(p);
             return !!q && hardDry(q.i) && terrain.medium(q.x, q.y) === 0;
         }
-        function dry(i) { if (!hardDry(i))
+        function dry(i: number) { if (!hardDry(i))
             return false; passability(); if (!pass[i])
             pass[i] = surfaceDry(center(i)) ? 1 : 2; return pass[i] === 1; }
-        const delta = x => x > W / 2 ? x - W : x < -W / 2 ? x + W : x;
-        function distance(a, b) {
+        const delta = (x: number) => x > W / 2 ? x - W : x < -W / 2 ? x + W : x;
+        function distance(a: any, b: any) {
             const lat1 = (.5 - a.y / H) * Math.PI, lat2 = (.5 - b.y / H) * Math.PI;
             const dlon = delta(wrap(b.x) - wrap(a.x)) * 2 * Math.PI / W;
             const h = Math.sin((lat2 - lat1) / 2) ** 2 + Math.cos(lat1) * Math.cos(lat2) * Math.sin(dlon / 2) ** 2;
             return radius * 2 * Math.asin(Math.sqrt(Math.max(0, Math.min(1, h))));
         }
-        function dryLine(from, to) {
+        function dryLine(from: any, to: any) {
             const a = point(from), b = point(to);
             return !!a && !!b && dry(a.i) && dry(b.i) && terrain.segment(a.x, a.y, b.x, b.y, 0);
         }
-        function clearEdge(i, k, j) {
+        function clearEdge(i: number, k: number, j: number) {
             const bit = 1 << k;
             if (!(edgeKnown[i] & bit)) {
                 const back = 1 << ((k + 4) % 8), clear = dryLine(center(i), center(j));
@@ -172,9 +172,9 @@
         // Both-way clear test between the centres of two adjacent cells (k = DX/DY
         // direction). Pure in the immutable fields, so memoizing it per cell edge
         // returns exactly what the two dryLine calls would.
-        let pairKnown, pairDry;
+        let pairKnown: any, pairDry: any;
         const KOF = [5, 6, 7, 4, -1, 0, 3, 2, 1];
-        function clearStep(i, dx, dy, j) {
+        function clearStep(i: number, dx: number, dy: number, j: number) {
             if (!pairKnown) {
                 pairKnown = new Uint8Array(N);
                 pairDry = new Uint8Array(N);
@@ -191,7 +191,7 @@
             }
             return !!(pairDry[i] & bit);
         }
-        let dist, pred, seen, closed, epoch = 0, east, diagonal;
+        let dist: any, pred: any, seen: any, closed: any, epoch = 0, east: any, diagonal: any;
         const northSouth = radius * Math.PI / H;
         function workspace() {
             if (!dist) {
@@ -214,12 +214,12 @@
                 epoch = 1;
             }
         }
-        const ground = i => GROUND[biome[i]] || 1;
-        function metrics(a, b, km) {
+        const ground = (i: number) => GROUND[biome[i]] || 1;
+        function metrics(a: number, b: number, km: number) {
             const rise = elev[b] - elev[a], grade = km > 0 ? Math.abs(rise) / (km * 1000) : 0;
             return { km, climb: Math.max(0, rise), descent: Math.max(0, -rise), grade, terrainFactor: (ground(a) + ground(b)) * .5 * (1 + Math.min(6, 12 * grade)) };
         }
-        function route({ from, to, segmentCost, maxKmPerDay, maxDays = Infinity, cellPen = null }) {
+        function route({ from, to, segmentCost, maxKmPerDay, maxDays = Infinity, cellPen = null }: any) {
             // cellPen(i)≥1：领土偏好（他国领土加倍计价，只影响选路，不改实际天数）
             const pen = cellPen || (() => 1), penMax = cellPen ? (cellPen.max || 40) : 1, bound = maxDays * penMax;
             const a = point(from), b = point(to);
@@ -227,11 +227,11 @@
                 return null;
             if (typeof segmentCost !== 'function' || !Number.isFinite(maxKmPerDay) || maxKmPerDay <= 0 || !(maxDays >= 0))
                 throw Error('越野寻路缺少有效统一时间 cost');
-            const time = e => { if (!e.km)
+            const time = (e: any) => { if (!e.km)
                 return 0; const value = segmentCost(e); if (value === Infinity)
                 return value; if (!Number.isFinite(value) || value <= 0)
                 throw Error('越野路径时间 cost 必须为正数或 Infinity'); return value; };
-            const stepTime = (i, j, km) => time(metrics(i, j, km));
+            const stepTime = (i: number, j: number, km: number) => time(metrics(i, j, km));
             const cA = center(a.i), cB = center(b.i);
             // Endpoints in one dry physical cell need no detour through its centre.
             if (a.i === b.i) {
@@ -249,7 +249,7 @@
             const startKm = distance(a, cA), endKm = distance(cB, b), startDays = stepTime(a.i, a.i, startKm), endDays = stepTime(b.i, b.i, endKm);
             if (!Number.isFinite(startDays + endDays))
                 return null;
-            const heuristic = i => distance(center(i), cB) / maxKmPerDay + endDays;
+            const heuristic = (i: number) => distance(center(i), cB) / maxKmPerDay + endDays;
             if (startDays + heuristic(a.i) > bound)
                 return null;
             workspace();
@@ -301,7 +301,7 @@
             cells.reverse();
             const pts = [from.x, from.y], pointDays = [0];
             let km = 0, days = 0, cost = 0, previous = a;
-            function append(p, i, j) {
+            function append(p: any, i: number, j: number) {
                 const length = distance(previous, p);
                 if (!length)
                     return;

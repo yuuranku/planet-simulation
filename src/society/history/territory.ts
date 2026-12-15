@@ -1,20 +1,20 @@
 /* Limited administrative incorporation of enclosed, unclaimed land.
  * Existing countries never lose territory to a visual border cleanup. */
-(function (G) {
+(function (G: any) {
     'use strict';
-    function pockets({ R, owner, eligible, live, maxRegions, maxArea, budget, entryDays, edgeDays }) {
-        const seen = new Uint8Array(R.nR + 1), result = [], committed = new Map();
+    function pockets({ R, owner, eligible, live, maxRegions, maxArea, budget, entryDays, edgeDays }: any) {
+        const seen = new Uint8Array(R.nR + 1), result: any = [], committed: any = new Map();
         // Regions are indivisible and unequal in area. A fractional expansion
         // allowance must still admit one unit no larger than this state's existing
         // largest region, or a reachable interior hole can remain unclaimed forever.
-        const unitArea = new Map();
+        const unitArea: any = new Map();
         for (let r = 1; r <= R.nR; r++)
             if (owner[r] >= 0)
                 unitArea.set(owner[r], Math.max(unitArea.get(owner[r]) || 0, R.area[r]));
         for (let first = 1; first <= R.nR; first++) {
             if (seen[first] || owner[first] >= 0)
                 continue;
-            const regions = [first], boundary = [], neighbors = new Set();
+            const regions = [first], boundary: any = [], neighbors: any = new Set();
             seen[first] = 1;
             let area = 0, inhabitable = true;
             for (let i = 0; i < regions.length; i++) {
@@ -44,7 +44,7 @@
             const limit = budget(p);
             if (!(limit > 0))
                 continue;
-            const distance = new Map(regions.map(r => [r, Infinity])), pending = new Set(regions);
+            const distance: any = new Map(regions.map((r: any) => [r, Infinity])), pending: any = new Set(regions);
             for (const { a, b, edge } of boundary)
                 distance.set(a, Math.min(distance.get(a), entryDays(p, b) + edgeDays(edge)));
             // Components are small by the territory budget; a bounded scan is cheaper

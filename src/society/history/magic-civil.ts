@@ -1,13 +1,13 @@
 // 地脉改变聚落选址，城镇和奇观随后共用同一套地域判断。
-(function (G) {
+(function (G: any) {
     'use strict';
-    const wrap = (x,w) => (x % w + w) % w;
+    const wrap = (x: number, w: number) => (x % w + w) % w;
     const winds = ['fire','tide','sky','rock','green','frost','light','shadow'];
 
     // 在城址格上栅格化，重叠取最大影响，避免密集灵脉压过水源和地势。
-    function attract(M, W, H, score) {
+    function attract(M: any, W: number, H: number, score: any) {
         const proximity = new Float32Array(W*H);
-        function mark(x,y,r,strength) {
+        function mark(x: number, y: number, r: number, strength: number) {
             x /= 2; y /= 2;
             for(let j=Math.max(0,Math.floor(y-r)); j<Math.min(H,y+r); j++)
                 for(let i=Math.floor(x-r); i<x+r; i++) {
@@ -24,13 +24,13 @@
         for(let i=0;i<score.length;i++) if(proximity[i]) score[i]+=influence*proximity[i];
     }
 
-    function region(world) {
+    function region(world: any) {
         const {M,P}=world;
         const lines=new Set();
         for(const line of M.ley) for(const [x,y] of line.pts)
             lines.add(G.MagicField.cell(M,x,y));
         const features=[...M.nodes, ...M.sites];
-        return (x,y,tags)=>{
+        return (x: number, y: number, tags: any) => {
             const i=G.MagicField.cell(M,x,y), mana=M.mana[i], lat=Math.PI*(y/P.H-.5);
             const cos=Math.max(.18,Math.cos(lat));
             if (M.regions[i]===8) tags.add('magic-null');
@@ -43,7 +43,7 @@
             for(let dy=-1;dy<=1;dy++) for(let dx=-1;dx<=1;dx++)
                 if(lines.has((row+dy)*M.cW+wrap(col+dx,M.cW))) tags.add('leyLine');
 
-            let nearest=null, range=Infinity;
+            let nearest: any = null, range = Infinity;
             for (const f of features) {
                 const dy=Math.abs(y-f.y);
                 if(dy>P.W*.014) continue;
@@ -61,7 +61,7 @@
         };
     }
 
-    const types={
+    const types: any = {
         tower:   ['法师塔城','法师塔','法师轮班守望塔顶的风标。标影越过铜环，街市便要停用法器，给灵脉留出回流的时间。'],
         college: ['学院城','魔法学院','学徒以绘制风图结业。每年有一半课时用来丈量井水和田亩，校正下一季的施法限额。'],
         cloud:   ['浮空城','传送阵','城内把每座宅院的承重刻在门楣上。传送阵收下多少货物，就要送走等重的石料。'],
@@ -72,8 +72,8 @@
         veil:    ['幻影城','镜影工坊','城中有两套街名。雾起时门牌上只留下倒影，邮差随身带着小镜子辨认去路。']
     };
 
-    function chooseCity(c,tags,mana,society,draw) {
-        const has=t=>tags.has(t);
+    function chooseCity(c: any, tags: any, mana: number, society: number, draw: number) {
+        const has = (t: string) =>tags.has(t);
         if (mana<12) return;
         const major=c.tier==='metropolis'||c.tier==='city'||c.capital!=null||c.pop>=16000;
         const special=has('leyNode')||has('leyLine')||has('magic-isle')||has('magic-rift')||has('magic-miasma')||has('magic-crystal')||has('magic-storm');
@@ -92,7 +92,7 @@
     }
 
     // 浓度通过魔力场影响法师人数。已形成的学院城按生源与传授方式分院。
-    function schoolPlan(c,key,tags,mana,society,level) {
+    function schoolPlan(c: any, key: string, tags: any, mana: number, society: number, level: string) {
         const students=c.pop*(c.capital!=null ? 1.3 : c.seat!=null ? 1.15 : 1)*[0,1,.8,.6][society];
         let colleges=0;
         if (key==='college' && society!==0) {
@@ -105,10 +105,10 @@
         return {level,colleges,workshop};
     }
 
-    function cities(world,locate,wonders) {
+    function cities(world: any, locate: any, wonders: any) {
         const {M,Cv}=world, {cities}=Cv, settings=M.settings;
         const level=settings.intensity<.8 ? '低魔' : settings.intensity<1.3 ? '中魔' : '高魔';
-        const floating=new Set(wonders.filter(w=>w.proto==='city-floating').map(w=>w.city));
+        const floating=new Set(wonders.filter((w: any)=>w.proto==='city-floating').map((w: any)=>w.city));
         const institutions=new Map();
         for(const w of wonders) if(w.city>=0 && w.proto.startsWith('magic-') && ['whole','hurt'].includes(w.now))
             institutions.set(w.city,w);
@@ -134,7 +134,7 @@
 
     // 每次魔潮只作用于一个有人居住的区块和相连的陆地邻区。
     // 时代曲线确定丰歉方向，具体强度取决于当地魔力、地貌和文明的使用方式。
-    function history(world,R,sites,E) {
+    function history(world: any, R: any, sites: any, E: number) {
         const {M}=world, {era,society,danger,flow}=M.settings;
         const rnd=G.Noise.mulberry32(M.seed ^ 0x54494445);
         const dates=[.20,.31,.43,.54,.64,.73,.83,.94].map((t,i)=>
@@ -160,25 +160,25 @@
             const r=R.regionOf[Math.floor(y/2)*(M.W/2)+col];
             if(r>0) linked.add(r);
         }
-        function work(id,regs) {
-            const mana=r=>M.mana[cells[r]], threshold=[67,45,39,43][society];
-            if(!regs.some(r=>mana(r)>=threshold)) return;
+        function work(id: string, regs: any) {
+            const mana = (r: number) =>M.mana[cells[r]], threshold=[67,45,39,43][society];
+            if(!regs.some((r: any)=>mana(r)>=threshold)) return;
             if(['work-grand-canal','work-isthmus-canal','work-irrigation','work-qanat'].includes(id)
-                && regs.some(r=>linked.has(r))) return 'canal';
+                && regs.some((r: any)=>linked.has(r))) return 'canal';
             if(['work-irrigation','work-dam','work-seawall','work-levee','work-terraces'].includes(id))
                 return 'weather';
             if(['work-imperial-road','work-plank-road'].includes(id) && regs.length>=2 &&
                 mana(regs[0])>=threshold*.7 && mana(regs[regs.length-1])>=threshold*.7) return 'gate';
-            if(id==='work-great-wall' && danger && (danger>=2 || regs.some(r=>hazardous.has(r)))) return 'seal';
+            if(id==='work-great-wall' && danger && (danger>=2 || regs.some((r: any)=>hazardous.has(r)))) return 'seal';
         }
         // 裂隙只在本纪元振幅最大的几次魔潮中爆发，每处至多一次。
         // 记录当轮的居民和封印，不能用推演终局的工程状态替代当时情况。
-        const rifts=sites.filter(s=>s.proto==='magic-rift' && s.regions.length);
+        const rifts=sites.filter((s: any)=>s.proto==='magic-rift' && s.regions.length);
         const peaks=dates.map((_,i)=>i).sort((a,b)=>Math.abs(amplitudes[b])-Math.abs(amplitudes[a]))
             .slice(0,Math.min(danger,rifts.length));
-        const eruptions=[];
-        function erupt(year,human,bigCity,owner) {
-            let best=null;
+        const eruptions: any[] = [];
+        function erupt(year: number, human: any, bigCity: any, owner: any) {
+            let best: any = null;
             for(const site of rifts) {
                 const i=G.MagicField.cell(M,site.x,site.y);
                 for(const r of site.regions) {
@@ -195,9 +195,9 @@
         }
         // 冰缘只有一处可选的隐修城。城乡比取当轮城市曲线，人口、口粮和调运量取同一轮账本。
         // 十年一轮的快照之间不假设粮食库存，也不把一个家庭在几个冬月的缺口相加。
-        const refugeIndex=world.Cv?.cities?.findIndex(c=>c.refuge) ?? -1;
-        let hardest=null;
-        function winter(y,C,human,food) {
+        const refugeIndex=world.Cv?.cities?.findIndex((c: any)=>c.refuge) ?? -1;
+        let hardest: any = null;
+        function winter(y: number, C: any, human: any, food: any) {
             if(refugeIndex<0) return;
             const c=C.cities[refugeIndex], home=world.Cv.cities[refugeIndex];
             if(!G.HistoryCities.cityExists(c,y) || !c.r) return;
@@ -209,7 +209,7 @@
             const north=home.y<M.H/2, available=food.foodAvailable[r], demand=food.foodDemand[r];
             const budget=G.IceRefuge.year(home.refuge,residents,y,E,era,north,
                 available/demand,available>0 ? food.foodImport[r]/available : 0);
-            let peak;
+            let peak: any;
             for(const month of (north?[1,2,12]:[6,7,8])) {
                 const at=y+(month-1)/12, row=budget.rows[month-1];
                 if(at>E || !G.HistoryCities.cityExists(c,at) || !row.displaced) continue;
@@ -220,11 +220,11 @@
             return {year:G.HistoryDate.time(y+(peak.month-1)/12),city:refugeIndex,r,total,residents,
                 peak,rate:Math.min(.012,peak.displaced*.08/total),moved:0,destinations:new Map()};
         }
-        function recordWinter(w) {
+        function recordWinter(w: any) {
             if(!hardest || w.moved>hardest.moved ||
                 (w.moved===hardest.moved && w.peak.displaced>hardest.peak.displaced)) hardest=w;
         }
-        function winterEvent(w) {
+        function winterEvent(w: any) {
             const {year,city,r,total,residents,peak,moved}=w;
             const gaps=[];
             if(peak.shortage) gaps.push('缺粮 '+peak.shortage+' 人月');
@@ -236,10 +236,10 @@
             return {arcane:'winter',year,city,r,regions:[r,...w.destinations.keys()],kind:'wonderLegend',major:true,text,
                 winter:{total,residents,...peak,moved,destinations}};
         }
-        const ledger=[];
-        let next=0, active=null;
-        function start(y,capK,human,bigCity,owner) {
-            let sample=null;
+        const ledger: any[] = [];
+        let next = 0, active: any = null;
+        function start(y: number, capK: any, human: any, bigCity: any, owner: any) {
+            let sample: any = null;
             if(next<dates.length && y>=E*dates[next]) {
                 if(peaks.includes(next)) erupt(y,human,bigCity,owner);
                 const base=amplitudes[next++], rich=base>0, sitesByRegion=rich?fertile:hazardous;
@@ -284,7 +284,7 @@
             }
             return sample;
         }
-        function record(s,human,food) {
+        function record(s: any, human: any, food: any) {
             const r=s.r;
             s.production=Math.round(food.foodProduction[r]);
             s.demand=Math.round(food.foodDemand[r]);
@@ -292,7 +292,7 @@
             s.after=human.total(r);
             ledger.push(s);
         }
-        function events(C) {
+        function events(C: any) {
             return ledger.map(s=>{
                 const {r,year,percent,before,after,production,demand,available,arrived,left,regions}=s;
                 const city=s.city>=0 && G.HistoryCities.cityExists(C.cities[s.city],year) ? s.city : undefined;
@@ -314,8 +314,8 @@
             });
         }
         // 法师战争是实际战役中的节点争夺。以交战月和双方当时的国号为准。
-        function chronicles(C,Pol) {
-            const out=eruptions.map(s=>{
+        function chronicles(C: any, Pol: any) {
+            const out: any[] = eruptions.map((s: any) => {
                 const {site,r,year,p,residents,wind}=s;
                 const city=s.city>=0 && G.HistoryCities.cityExists(C.cities[s.city],year) ? s.city : undefined;
                 const where=city===undefined?'裂隙附近':G.HistoryCities.reference(city)+'一带';
@@ -328,10 +328,10 @@
             if(hardest && G.HistoryCities.cityExists(C.cities[hardest.city],hardest.year)) out.push(winterEvent(hardest));
             if(!society || !M.nodes.length) return out;
             const nearest=new Map(), battles=new Map();
-            function nodeAt(r) {
+            function nodeAt(r: number) {
                 if(nearest.has(r)) return nearest.get(r);
                 const x=R.cx[r], y=R.cy[r], cos=Math.max(.18,Math.sin(Math.PI*y/M.H));
-                let found=null, range=M.W*.012;
+                let found: any = null, range = M.W * .012;
                 for(const node of M.nodes) {
                     const dx=Math.abs(node.x-x), d=Math.hypot(Math.min(dx,M.W-dx)*cos,node.y-y);
                     if(d<range) { found=node; range=d; }
@@ -344,10 +344,10 @@
                 if(!Pol.polities[p] || !Pol.polities[q] || p===q || !(r>0) || !Number.isFinite(c.resultTime)) continue;
                 const node=nodeAt(r);
                 if(!node || !c.arcana || c.arcana.blocked || !c.arcana.spend && !c.arcana.share) continue;
-                const contact=c.timeline?.find(t=>t.phase==='battle' && t.attacker.active && t.defender.active);
+                const contact=c.timeline?.find((t: any)=>t.phase==='battle' && t.attacker.active && t.defender.active);
                 if(!contact || !(contact.at>=0 && contact.at<=E)) continue;
                 const year=G.HistoryDate.time(contact.at);
-                const name=id=>G.HistoryPolity.datedName(Pol.polities[id].names,year)?.[1];
+                const name = (id: number) =>G.HistoryPolity.datedName(Pol.polities[id].names,year)?.[1];
                 const a=name(p), b=name(q);
                 if(!a || !b) continue;
                 const force=contact.attacker.mobilized, guard=contact.defender.mobilized;
@@ -364,13 +364,13 @@
         }
         // 同一推演期内，争夺同一地区的双方共用当地灵脉。上一场已经
         // 消耗的份额无法重复使用。禁魔区直接切断这项贡献。
-        function trendAt(year) {
+        function trendAt(year: number) {
             const time=year/Math.max(1,E);
             return era===1 ? 1-.77*time : era===2 ? .25+.75*time :
                 era===3 && time>=.54 ? Math.min(1,.16+2.4*(time-.54)) : 1;
         }
         // 主风实际分量与当地魔力共同决定执业机会。禁魔区不形成法师聚落。
-        function wind(r,year) {
+        function wind(r: number, year: number) {
             const i=cells[r];
             if(M.regions[i]===8)return 0;
             const local=active?.regions.includes(r) ? 1+active.percent/100 : 1;
@@ -378,7 +378,7 @@
         }
         const reserves=new Map();
         let period=-1;
-        function contest(year,source,r,a,b) {
+        function contest(year: number, source: number, r: number, a: number, b: number) {
             if (!society || !a || !b) return;
             const i=cells[r], j=cells[source];
             const blocked=M.regions[i]===8;
@@ -389,18 +389,18 @@
             const charge=blocked ? 0 : Math.max(0,Math.round(M.mana[i]*trend*tide));
             const stock=reserves.get(r) ?? charge;
             const match=M.dom[i]===M.dom[j];
-            const demand=n=>Math.ceil(Math.sqrt(n)*[0,.13,.22,.17][society]);
+            const demand = (n: number) =>Math.ceil(Math.sqrt(n)*[0,.13,.22,.17][society]);
             const left=M.regions[j]===8?0:demand(a), right=demand(b);
             const used=Math.min(stock,left+right);
             const share=left ? Math.round(used*left/(left+right)) : 0;
             const spend=used-share;
             reserves.set(r,stock-used);
-            const lift=(n,portion,fit)=>Math.round(140*fit*(portion/demand(n))*Math.min(1,charge/80));
+            const lift = (n: number, portion: number, fit: number) =>Math.round(140*fit*(portion/demand(n))*Math.min(1,charge/80));
             return {wind:M.schools[M.dom[i]].name,blocked,match,stock,share,spend,
                 attack:lift(a,share,match?1:.58),defense:lift(b,spend,1)};
         }
         return {start,record,winter,recordWinter,events,chronicles,work,barrier,contest,wind,
-            intensity:M.settings.intensity,schools:M.schools,school:r=>M.dom[cells[r]],mageDensity:[.0006,.006,.018,.024][society]};
+            intensity:M.settings.intensity,schools:M.schools,school:(r: any)=>M.dom[cells[r]],mageDensity:[.0006,.006,.018,.024][society]};
     }
 
     G.MagicCivil={attract,region,cities,history};

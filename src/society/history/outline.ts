@@ -2,11 +2,11 @@
  * 所有区块共用同一张边界网络：整张网络一起松弛（每个顶点向相邻顶点的平均位置靠拢，交汇点也一起动），
  * 网格生长留下的大小台阶都被揉成曲线；顶点共用，所以没有缝隙也不重叠。
  * 输出（全分辨率坐标）：每个区块的环（填色用，evenodd），以及两区块之间的边界段（描界线用）。 */
-(function (G) {
+(function (G: any) {
     'use strict';
-    function build(regionOf, W, H, nR) {
-        const L = (x, y) => y < 0 || y >= H ? 0 : regionOf[y * W + ((x % W) + W) % W];
-        const VW = W, NV = W * (H + 1), vid = (x, y) => y * VW + ((x % W) + W) % W;
+    function build(regionOf: any, W: number, H: number, nR: number) {
+        const L = (x: any, y: any) => y < 0 || y >= H ? 0 : regionOf[y * W + ((x % W) + W) % W];
+        const VW = W, NV = W * (H + 1), vid = (x: any, y: any) => y * VW + ((x % W) + W) % W;
         // 顶点类型：交汇（≥3 种标签或对角）用于切分界线段；沿海（周围有非区块格）只轻度松弛
         const pinned = new Uint8Array(NV), coast = new Uint8Array(NV);
         for (let y = 0; y <= H; y++)
@@ -17,16 +17,16 @@
                 const v = vid(x, y);
                 if (!a || !b || !c || !d)
                     coast[v] = 1;
-                const s = new Set([a, b, c, d]);
+                const s: any = new Set([a, b, c, d]);
                 if (s.size >= 3 || (s.size === 2 && a === d && b === c && a !== b))
                     pinned[v] = 1;
             }
         // 边界单位边：按区块收集（CSR），同时建边界网络的邻接（无向）
-        const cnt = new Int32Array(nR + 2), E = [], NB = new Int32Array(NV * 4), deg = new Uint8Array(NV);
-        const link = (u, v) => { if (deg[u] < 4)
+        const cnt = new Int32Array(nR + 2), E: any = [], NB = new Int32Array(NV * 4), deg = new Uint8Array(NV);
+        const link = (u: number, v: number) => { if (deg[u] < 4)
             NB[u * 4 + deg[u]++] = v; if (deg[v] < 4)
             NB[v * 4 + deg[v]++] = u; };
-        const add = (r, v0, v1, o) => { if (r) {
+        const add = (r: number, v0: number, v1: number, o: number) => { if (r) {
             cnt[r]++;
             E.push(r, v0, v1, o);
         } };
@@ -105,10 +105,10 @@
                 py[v] = ny[v];
             }
         }
-        const ringPts = [], ringOff = [0], regionRings = new Int32Array(nR + 2);
-        const segPts = [], segOff = [0], segA = [], segB = [];
+        const ringPts: any = [], ringOff = [0], regionRings = new Int32Array(nR + 2);
+        const segPts: any = [], segOff = [0], segA: any = [], segB: any = [];
         const used = new Uint8Array(ev0.length);
-        const unwrap = (vs) => { const n = vs.length, P = new Float64Array(2 * n); let qx = px[vs[0]]; P[0] = qx; P[1] = py[vs[0]]; for (let i = 1; i < n; i++) {
+        const unwrap = (vs: any) => { const n = vs.length, P = new Float64Array(2 * n); let qx = px[vs[0]]; P[0] = qx; P[1] = py[vs[0]]; for (let i = 1; i < n; i++) {
             let x = px[vs[i]];
             while (x - qx > W)
                 x -= 2 * W;
@@ -120,7 +120,7 @@
         } return P; };
         for (let r = 1; r <= nR; r++) {
             regionRings[r] = ringOff.length - 1;
-            const at = new Map();
+            const at: any = new Map();
             for (let i = off[r]; i < off[r + 1]; i++)
                 for (const v of [ev0[i], ev1[i]]) {
                     let l = at.get(v);
@@ -154,7 +154,7 @@
                     continue;
                 const P = unwrap(vs);
                 // 环：取松弛后的顶点，再做一轮中点细分让曲线更圆（逐段进行，两侧一致）
-                const ring = [];
+                const ring: any = [];
                 for (let i = 0; i < n; i++) {
                     const j = (i + 1) % n;
                     let bx = P[2 * j];
@@ -168,14 +168,14 @@
                     ringPts.push(t);
                 ringOff.push(ringPts.length);
                 // 界线段：在交汇点切开，每对区块只记一次（r < 对方）
-                const pins = [];
+                const pins: any = [];
                 for (let i = 0; i < n; i++)
                     if (pinned[vs[i]] || os[i] !== os[(i - 1 + n) % n])
                         pins.push(i);
-                const emit = (idxs, o) => {
+                const emit = (idxs: any, o: number) => {
                     if (!(o > r))
                         return;
-                    const Q = unwrap(idxs.map(i => vs[i]));
+                    const Q = unwrap(idxs.map((i: any) => vs[i]));
                     segA.push(r);
                     segB.push(o);
                     const m = Q.length / 2;
@@ -207,8 +207,8 @@
         return { ringPts: Float32Array.from(ringPts), ringOff: Int32Array.from(ringOff), regionRings, segPts: Float32Array.from(segPts), segOff: Int32Array.from(segOff), segA: Int32Array.from(segA), segB: Int32Array.from(segB) };
     }
     // 把平滑后的区块多边形光栅化到全分辨率（像素中心采样，evenodd；共用的边界两侧判定一致），再按陆地遮罩裁齐、补齐海岸小缝
-    function rasterize(O, nR, FW, FH, landF) {
-        const idx = new Uint16Array(FW * FH), P = O.ringPts, xs = [];
+    function rasterize(O: any, nR: number, FW: number, FH: number, landF: any) {
+        const idx = new Uint16Array(FW * FH), P = O.ringPts, xs: any = [];
         for (let r = 1; r <= nR; r++) {
             const k0 = O.regionRings[r], k1 = O.regionRings[r + 1];
             if (k1 <= k0)
@@ -248,7 +248,7 @@
                 }
                 if (xs.length < 2)
                     continue;
-                xs.sort((p, q) => p - q);
+                xs.sort((p: any, q: any) => p - q);
                 for (let m = 0; m + 1 < xs.length; m += 2) {
                     const xa = Math.ceil(xs[m] - 0.5), xb = Math.ceil(xs[m + 1] - 0.5);
                     const row = py * FW;
@@ -284,8 +284,8 @@
         return idx;
     }
     // 全分辨率区块编号图上的界线：与现在的地图同一套界线算法（edges.js）
-    function segments(F, FW, FH) {
-        const C = G.Edges.chains(F, FW, FH, (a, b) => a > 0 && b > 0);
+    function segments(F: any, FW: number, FH: number) {
+        const C = G.Edges.chains(F, FW, FH, (a: any, b: any) => a > 0 && b > 0);
         return { segPts: C.pts, segOff: C.off, segA: C.A, segB: C.B };
     }
     G.HistoryOutline = { build, rasterize, segments };

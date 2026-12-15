@@ -1,8 +1,8 @@
 /* 宗教库：与文化库并列。每个库是一种信仰的原型——类型、传播方式、教名与圣地、派别与异端、圣职与神权称号、象征色与圣徽。
  * 推演时按向导里勾选的宗教库生成世界上的宗教；宗教的类型与传播方式会影响历史推演（传教、改宗、教派分裂、神权、教民起义）。 */
-self.RELIGION_TYPES = { monotheist: '一神天启', dualist: '光暗二元', polytheist: '多神信仰', dharmic: '轮回觉悟', ancestral: '祖灵礼教', shamanic: '萨满万灵', philosophy: '哲学教化' };
-self.RELIGION_SPREAD = { missionary: '传教型 · 主动向外传教', ethnic: '民族宗教 · 随族群传承', syncretic: '融合型 · 兼容并蓄' };
-self.RELIGION_LIBRARIES = [
+(self as any).RELIGION_TYPES = { monotheist: '一神天启', dualist: '光暗二元', polytheist: '多神信仰', dharmic: '轮回觉悟', ancestral: '祖灵礼教', shamanic: '萨满万灵', philosophy: '哲学教化' };
+(self as any).RELIGION_SPREAD = { missionary: '传教型 · 主动向外传教', ethnic: '民族宗教 · 随族群传承', syncretic: '融合型 · 兼容并蓄' };
+(self as any).RELIGION_LIBRARIES = [
     { id: 'rel-west-church', label: '天启一神 · 西方教会式（写实化名）', mode: 'realistic', type: 'monotheist', spread: 'missionary', cats: ['agrarian', 'maritime', 'highland'], color: [70, 112, 190], symbol: '✠', relic: '圣骸与圣杯',
         names: { faiths: ['圣言教', '救主圣道', '圣约福音', '天父正教', '光明福音'], suffix: ['教', '圣道', '福音'], branches: ['正统派', '公教会', '改革宗', '东方教会', '苦修会'], heresies: ['千禧派', '清洁派', '苦鞭派', '平信徒派'], holy: ['圣墓城', '启示山', '殉道者谷', '圣徒之岛'] },
         clergy: { head: '宗座', priest: '司铎', theocracy: '圣座国', ruler: '宗座' } },
@@ -50,7 +50,7 @@ self.RELIGION_LIBRARIES = [
         clergy: { head: '太阳大祭司', priest: '光誓者', theocracy: '太阳神国', ruler: '太阳之子' } }
 ];
 // 可编辑的传播习惯；与既有传播类型分别表达强度和组织特征。
-for (const library of self.RELIGION_LIBRARIES) {
+for (const library of (self as any).RELIGION_LIBRARIES) {
     library.traits = library.spread === 'ethnic' ? [{ id: 'orthodoxy', strength: 1 }]
         : library.spread === 'syncretic' ? [{ id: 'syncretism', strength: 1 }]
             : [{ id: 'pilgrimage', strength: 1 }];
@@ -60,8 +60,8 @@ for (const library of self.RELIGION_LIBRARIES) {
  * pontiffs：属灵领袖的尊号用字（教宗即位时取用，重名按世代编号）；archbishop / bishop：上下两级教区长官的称谓。 */
 (function () {
     const K = ['head', 'structure', 'theocracy', 'tenure', 'appointment', 'function', 'pluralism', 'celibacy', 'marriage'];
-    const D = (...v) => Object.fromEntries(K.map((k, i) => [k, v[i]]));
-    const PROFILE = {
+    const D = (...v: any[]) => Object.fromEntries(K.map((k, i) => [k, v[i]]));
+    const PROFILE: any = {
         'rel-west-church': [D('spiritual', 'diocesan', 'theocratic', 'fixed', 'spiritual', 'alms', 'righteous', 'celibate', 'monogamy'), ['格列高利', '英诺森', '本笃', '利奥', '克雷芒', '保禄', '若望', '庇护', '乌尔班', '亚历山大', '西斯笃', '博义', '尼各老', '加理多', '斯德望'], '总主教', '主教'],
         'rel-crescent': [D('temporal', 'congregational', 'lay', 'revocable', 'temporal', 'control', 'righteous', 'married', 'polygamy'), ['拉希德', '曼苏尔', '马蒙', '穆塔西姆', '纳赛尔', '卡迪尔', '穆克塔迪'], '大穆夫提', '卡迪'],
         'rel-covenant': [D('none', 'congregational', 'lay', 'revocable', 'spiritual', 'alms', 'fundamentalist', 'married', 'monogamy'), [], '大拉比', '拉比'],
@@ -78,7 +78,7 @@ for (const library of self.RELIGION_LIBRARIES) {
         'rel-sylvan': [D('none', 'congregational', 'lay', 'revocable', 'spiritual', 'alms', 'pluralistic', 'married', 'monogamy'), [], '林环长老', '德鲁伊'],
         'rel-sun': [D('temporal', 'diocesan', 'theocratic', 'revocable', 'temporal', 'recruitment', 'fundamentalist', 'celibate', 'monogamy'), ['辉耀', '正阳', '晨曦', '金轮', '昭明'], '光辉总司', '光誓司']
     };
-    for (const library of self.RELIGION_LIBRARIES) {
+    for (const library of (self as any).RELIGION_LIBRARIES) {
         const p = PROFILE[library.id];
         if (!p)
             continue;
@@ -91,37 +91,37 @@ for (const library of self.RELIGION_LIBRARIES) {
 })();
 
 // 手绘、自动分配和历史推演共用同一个宗教库快照。
-self.ReligionLibrary = (() => {
-    function selected(cfg) {
+(self as any).ReligionLibrary = (() => {
+    function selected(cfg: any) {
         const keys = cfg.religionSelection;
-        const base = Array.isArray(keys) ? self.RELIGION_LIBRARIES.filter(l => keys.includes(l.id)) : self.RELIGION_LIBRARIES;
+        const base = Array.isArray(keys) ? (self as any).RELIGION_LIBRARIES.filter((l: any) => keys.includes(l.id)) : (self as any).RELIGION_LIBRARIES;
         return base.concat(cfg.customReligions || []);
     }
-    function resolve(libraries, row) {
-        const lib = row.lib ? libraries.find(l => l.id === row.lib) :
-            libraries.find(l => l.type === row.type) || libraries[0];
+    function resolve(libraries: any, row: any) {
+        const lib = row.lib ? libraries.find((l: any) => l.id === row.lib) :
+            libraries.find((l: any) => l.type === row.type) || libraries[0];
         if (!lib) throw Error('宗教「' + row.name + '」使用的宗教库未启用，请重新选择。');
         return lib;
     }
-    function nameFor(library, used, offset, stem, random) {
+    function nameFor(library: any, used: any, offset: number, stem: any, random: any) {
         const {faiths = [], suffix = []} = library.names;
         for (let i = 0; i < faiths.length; i++) {
             const name = faiths[(offset + i) % faiths.length];
             if (!used.has(name)) return name;
         }
-        let name;
+        let name: any;
         for (let i = 0; i < 20; i++) {
             name = stem() + (suffix.length ? suffix[Math.floor(random() * suffix.length)] : '教');
             if (!used.has(name)) return name;
         }
         for (let i = 2; ; i++) if (!used.has(name + i)) return name + i;
     }
-    function attributes(library, requestedType, index = 0) {
+    function attributes(library: any, requestedType: any, index: number = 0) {
         const type = requestedType || library.type, names = library.names;
-        const doctrines = type === library.type && library.doctrines || self.HumanRules.doctrineDefaults(type);
+        const doctrines = type === library.type && library.doctrines || (self as any).HumanRules.doctrineDefaults(type);
         return {
             lib: library.id, libLabel: library.label, type, spread: library.spread,
-            traits: (library.traits || []).map(t => ({...t})), doctrines: {...doctrines},
+            traits: (library.traits || []).map((t: any) => ({...t})), doctrines: {...doctrines},
             symbol: library.symbol || '✦', relic: library.relic || '', clergy: {...library.clergy},
             holy: names.holy?.length ? names.holy[index % names.holy.length] : '',
             holyList: names.holy || [], branches: names.branches || [], heresies: names.heresies || [], pontiffs: names.pontiffs || []

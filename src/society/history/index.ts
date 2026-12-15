@@ -1,15 +1,15 @@
 /* 历史推演入口：核心推演（区块、文明点亮、城市、政权、山川形便的边界）在世界生成时运行，其终局写回现在的地图；
  * 第一次打开时间线时，再把同一次推演的结果打包交给页面。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     const VERSION = 28;
-    function hsl(h, s, l) { h = ((h % 360) + 360) % 360 / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
-    function alignCapitals(Pol, cities, end) {
-        const { own, polities, events } = Pol, appointments = new Map();
-        const key = (p, y, city, r) => [p, y, city, r].join(':');
-        polities.forEach((q, p) => {
-            const terms = [];
-            const add = (year, city, region) => {
+    function hsl(h: number, s: number, l: number) { h = ((h % 360) + 360) % 360 / 360; const f = (n: number) => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
+    function alignCapitals(Pol: any, cities: any, end: number) {
+        const { own, polities, events } = Pol, appointments: any = new Map();
+        const key = (p: number, y: number, city: number, r: number) => [p, y, city, r].join(':');
+        polities.forEach((q: any, p: any) => {
+            const terms: any = [];
+            const add = (year: number, city: number, region: number) => {
                 const last = terms.at(-1);
                 if (last?.[1] !== city || last?.[2] !== region)
                     terms.push([year, city, region]);
@@ -22,7 +22,7 @@
                     add(from, -1, region);
                     continue;
                 }
-                const city = cities[ci], years = new Set([from]);
+                const city = cities[ci], years: any = new Set([from]);
                 if (city.founded > from && city.founded < to)
                     years.add(city.founded);
                 if (city.ruined > from && city.ruined < to)
@@ -32,7 +32,7 @@
                     if (own.year[k] > from)
                         years.add(own.year[k]);
                 let k = first, owner = -1, opened = false;
-                for (const y of [...years].sort((a, b) => a - b)) {
+                for (const y of [...years].sort((a: any, b: any) => a - b)) {
                     while (k < last && own.year[k] <= y)
                         owner = own.owner[k++];
                     const ready = owner === p && G.HistoryCities.cityExists(city, y);
@@ -52,7 +52,7 @@
             country.capital = ci >= 0 ? cities[ci].idx : -1;
             country.capRegion = region;
         }
-        Pol.events = events.filter(e => {
+        Pol.events = events.filter((e: any) => {
             if (e.kind !== 'capital')
                 return true;
             const year = appointments.get(key(e.p, e.year, e.city, e.r));
@@ -60,33 +60,33 @@
                 return false;
             e.year = year;
             return true;
-        }).sort((a, b) => a.year - b.year);
+        }).sort((a: any, b: any) => a.year - b.year);
     }
     // 核心推演：世界生成时运行（历史的终局写回现在的地图，见 apply.js）
-    function core(world, progress) {
+    function core(world: any, progress: any) {
         const t0 = Date.now(), Cv = world.Cv, h = Cv.hist;
         if (!h)
             throw new Error('缺少人文推演中间量，请重新推演世界');
         progress && progress('历史 · 切分区块', 0.962);
         const R = G.HistoryRegions.build(h);
-        h.civSpecies = Int16Array.from(Cv.cultures, c => G.HumanRules.cultureSpecies(h.speciesLibraries, c));
+        h.civSpecies = Int16Array.from(Cv.cultures, (c: any) => G.HumanRules.cultureSpecies(h.speciesLibraries, c));
         const origin = G.HistoryPeoples.origins(h, R);
         const naturalSites = G.NaturalWonders.prepare(world, R);
         const t1 = Date.now();
         progress && progress('历史 · 文明点亮', 0.964);
-        const D = G.HistoryDawn.run(h, R, { origin, riverNames: (Cv.riverNames || []).filter(r => !r.minor), countries: Cv.countries, religions: Cv.religions, cultureNames: Cv.cultures.map(c => c.name) });
+        const D = G.HistoryDawn.run(h, R, { origin, riverNames: (Cv.riverNames || []).filter((r: any) => !r.minor), countries: Cv.countries, religions: Cv.religions, cultureNames: Cv.cultures.map((c: any) => c.name) });
         const t2 = Date.now();
         progress && progress('历史 · 城市兴衰', 0.966);
         const C = G.HistoryCities.run(h, R, D, { cities: Cv.cities, labels: Cv.labels });
         progress && progress('历史 · 列国争霸到现在', 0.968);
         const magic = world.M && G.MagicCivil.history(world,R,naturalSites,D.E);
-        const Pol = G.HistoryPolity.run(h, R, D, C, { progress, origin, magic, targetCountries: world.cfg.countries, targetTribal: world.cfg.tribal, nomadShare: world.cfg.nomadShare, provinces: Cv.provinces, religions: Cv.religions, cultureNames: Cv.cultures.map(c => c.name), admin: Cv.admin, militaryRules: world.cfg.militaryRules, workScale: world.cfg.workScale || 'normal', wonderSurvival: world.cfg.wonderSurvival || 'normal', yearDays: world.cfg.yearDays, fullTerrain: { P: world.P, Cl: world.Cl, Hy: world.Hy, cfg: world.cfg } });
+        const Pol = G.HistoryPolity.run(h, R, D, C, { progress, origin, magic, targetCountries: world.cfg.countries, targetTribal: world.cfg.tribal, nomadShare: world.cfg.nomadShare, provinces: Cv.provinces, religions: Cv.religions, cultureNames: Cv.cultures.map((c: any) => c.name), admin: Cv.admin, militaryRules: world.cfg.militaryRules, workScale: world.cfg.workScale || 'normal', wonderSurvival: world.cfg.wonderSurvival || 'normal', yearDays: world.cfg.yearDays, fullTerrain: { P: world.P, Cl: world.Cl, Hy: world.Hy, cfg: world.cfg } });
         if (magic) Pol.events.push(...magic.events(C), ...magic.chronicles(C,Pol));
         // 只发布城邑真实存在且归属于该政权的都城任期。同月迁任后失守没有任期。
         alignCapitals(Pol, C.cities, D.E);
         Cv.agri = R.improvements.agriculture;
         // 在综合地图上按实际改良地块显示绿带，保留自然气候底图。
-        Cv.cultivated = Float32Array.from(Cv.agri, (v, i) => Math.max(0, v - h.pot[i]));
+        Cv.cultivated = Float32Array.from(Cv.agri, (v: any, i: any) => Math.max(0, v - h.pot[i]));
         if (!Cv.creation?.countryCells) G.HistoryApply.colorCountries(R, Pol);
         for (const list of [D.events, C.events, Pol.events])
             for (const event of list)
@@ -100,8 +100,8 @@
             half[i] = R.regionOf[i] > 0 ? R.regionOf[i] : -2;
         // 让新定下的首府也参与国界细化，避免整片小国领土在平滑时被邻国吞没。
         const seatPeople = Cv.creation?.countryCells ? null : G.HistoryApply.completeCountrySeats(world, { R, D, C, Pol });
-        const fixed = [];
-        Cv.cities.forEach((c, k) => { const s = h.settlements[k]; if (s && R.regionOf[s.cell])
+        const fixed: any = [];
+        Cv.cities.forEach((c: any, k: any) => { const s = h.settlements[k]; if (s && R.regionOf[s.cell])
             fixed.push([c.x, c.y, R.regionOf[s.cell]]); });
         const regionF = G.Borders.terrainBoundaries(P, Hy, Cl, half, h.seed, fixed);
         if (!Cv.creation?.countryCells) {
@@ -111,19 +111,19 @@
                 if (r > 0 && P.elev[f] > 0 && !Hy.lake[f]) regionF[f] = r;
             }
             const end = Pol.end;
-            const owners = Int16Array.from(end.owner, p => p >= 0 ? end.countryOfP[p] : -1);
-            const ownerOf = r => r > 0 ? owners[r] : r < -1 ? r : -1;
+            const owners = Int16Array.from(end.owner, (p: any) => p >= 0 ? end.countryOfP[p] : -1);
+            const ownerOf = (r: number) => r > 0 ? owners[r] : r < -1 ? r : -1;
             const countries = Int16Array.from(regionF, ownerOf);
-            const sites = Cv.cities.map(c => ({ fx: c.x, fy: c.y }));
+            const sites = Cv.cities.map((c: any) => ({ fx: c.x, fy: c.y }));
             G.Borders.connectCountries(countries, FW, sites);
             // Move only the changed border pixels of each historical district. Each
             // receiving district grows from its own land, carrying its province and
             // complete recorded succession into the same pixels on the timeline.
-            const changed = [];
+            const changed: any = [];
             for (let f = 0; f < regionF.length; f++)
                 if (ownerOf(regionF[f]) !== countries[f])
                     changed.push(f);
-            G.Borders.assignShore(regionF, FW, changed, (from, to) => ownerOf(regionF[from]) === countries[to]);
+            G.Borders.assignShore(regionF, FW, changed, (from: any, to: any) => ownerOf(regionF[from]) === countries[to]);
         }
         // 国内道路：同一国的主要城市只能借道他国相通时，在本国境内补修官道
         const t4 = Date.now();
@@ -135,7 +135,7 @@
         return { R, D, C, Pol, regionF, roadFix, dejure, seatPeople, naturalSites, ms: { regions: t1 - t0, dawn: t2 - t1, polity: t3 - t2, borders: t4 - t3, roads: Date.now() - t4, total: Date.now() - t0 } };
     }
     // 打包给时间线：第一次打开时运行
-    function run(world, progress, poi = world.Cv) {
+    function run(world: any, progress: any, poi: any = world.Cv) {
         const t0 = Date.now(), Cv = world.Cv, h = Cv.hist;
         const Hc = world.Hc || (world.Hc = core(world, progress));
         const { R, D, C, Pol } = Hc, end = Pol.end;
@@ -143,7 +143,7 @@
         const P = world.P, lakeF = world.Hy.lake, FW = P.W, FH = P.H, landF = new Uint8Array(FW * FH);
         for (let i = 0; i < landF.length; i++)
             landF[i] = P.elev[i] > 0 && !lakeF[i] ? 1 : 0;
-        const shoreRegions = [];
+        const shoreRegions: any = [];
         if (P.surveyedAnchor) {
             for (const f of P.shoreCells) {
                 if (landF[f]) continue;
@@ -162,19 +162,19 @@
             regionF[f] = r > 0 && landF[f] ? r : 0;
         }
         progress && progress('整理编年史', 0.9);
-        const fortEvents = Pol.forts.flatMap(f => [{ year: f.year, kind: 'fort', r: f.region, fort: f.id, text: `${f.name}建成，驻守道路边界` },
-            ...f.statusLog.filter(e => e[4] !== 'built').map(e => ({ year: e[0], kind: 'fortStatus', r: f.region, fort: f.id, status: e[1], city: e[2] >= 0 ? e[2] : undefined, reason: e[4], text: e[1] === 'inactive' ? `${f.name}不再处于边境，撤去驻军` : e[1] === 'abandoned' ? `${f.name}长期处于内陆，逐渐废弃` : e[1] === 'settlement' ? `${f.name}并入${G.HistoryCities.reference(e[2])}，转为民用` : `${f.name}重回边境，恢复防务` }))]);
+        const fortEvents = Pol.forts.flatMap((f: any) => [{ year: f.year, kind: 'fort', r: f.region, fort: f.id, text: `${f.name}建成，驻守道路边界` },
+            ...f.statusLog.filter((e: any) => e[4] !== 'built').map((e: any) => ({ year: e[0], kind: 'fortStatus', r: f.region, fort: f.id, status: e[1], city: e[2] >= 0 ? e[2] : undefined, reason: e[4], text: e[1] === 'inactive' ? `${f.name}不再处于边境，撤去驻军` : e[1] === 'abandoned' ? `${f.name}长期处于内陆，逐渐废弃` : e[1] === 'settlement' ? `${f.name}并入${G.HistoryCities.reference(e[2])}，转为民用` : `${f.name}重回边境，恢复防务` }))]);
         // 教会：信仰领袖、宗座迁徙与叙任权之争（只对写有教义的宗教）
-        const cityIn = new Map();
-        C.cities.forEach((c, i) => { if (c.r > 0)
+        const cityIn: any = new Map();
+        C.cities.forEach((c: any, i: any) => { if (c.r > 0)
             (cityIn.get(c.r) || cityIn.set(c.r, []).get(c.r)).push(i); });
-        const cityAlive = (c, y) => y >= c.founded && !(c.ruined && y >= c.ruined), cityNameAt = (i, y) => { const c = C.cities[i]; let n = c.name; for (const x of c.names || []) {
+        const cityAlive = (c: any, y: any) => y >= c.founded && !(c.ruined && y >= c.ruined), cityNameAt = (i: any, y: any) => { const c = C.cities[i]; let n = c.name; for (const x of c.names || []) {
             if (x[0] > y)
                 break;
             n = x[1];
         } return n; };
         const church = G.HistoryChurch ? G.HistoryChurch.build({ nR: R.nR, E: D.E, seed: h.seed, religions: end.religions || [], relLog: Pol.relLog, own: Pol.own, polities: Pol.polities,
-            cityName: cityNameAt, bigCity: (r, y) => { let b = -1, bt = -1; for (const i of cityIn.get(r) || []) {
+            cityName: cityNameAt, bigCity: (r: any, y: any) => { let b = -1, bt = -1; for (const i of cityIn.get(r) || []) {
                 const c = C.cities[i];
                 if (!cityAlive(c, y))
                     continue;
@@ -185,7 +185,7 @@
                 }
             } return b; } }) : null;
         // 同项工程可以分段、合并或分拆。用开工时的段号关联每一条事件和实际落图结果。
-        const workLinks = new Map(), unresolvedWorks = [];
+        const workLinks: any = new Map(), unresolvedWorks: any = [];
         for (const work of poi.works || [])
             for (const seg of work.segs || [])
                 if (seg.sourceId) workLinks.set(seg.sourceId, { workId: work.id });
@@ -198,22 +198,22 @@
                 unresolvedWorks.push({ workSegmentId, proto: raw.proto, start: seg.start, done: seg.done,
                     state: seg.state, regions: seg.regions, edges: seg.edges, unlocatedReason });
             }
-        const politicalEvents = Pol.events.map(e => e.workSegmentId ? { ...e, ...workLinks.get(e.workSegmentId) } : e);
-        const events = D.events.concat(C.events, G.HistoryCities.milestones(C), politicalEvents, Pol.campaignEvents, fortEvents, church ? church.events : [], poi.wonderEvents || []).sort((a, b) => a.year - b.year || a.r - b.r);
+        const politicalEvents = Pol.events.map((e: any) => e.workSegmentId ? { ...e, ...workLinks.get(e.workSegmentId) } : e);
+        const events = D.events.concat(C.events, G.HistoryCities.milestones(C), politicalEvents, Pol.campaignEvents, fortEvents, church ? church.events : [], poi.wonderEvents || []).sort((a: any, b: any) => a.year - b.year || a.r - b.r);
         for (const event of events)
             G.HistoryCities.resolveEvent(event, C.cities);
-        const NN = R.nR + 1, dates = a => Float64Array.from(a);
+        const NN = R.nR + 1, dates = (a: any) => Float64Array.from(a);
         const regionOf = R.nR < 65535 ? Uint16Array.from(R.regionOf) : R.regionOf;
-        const ages = (a) => Array.from(a, v => v >= 1e8 ? null : G.HistoryDate.ceil(v));
-        const civs = Cv.cultures.slice(0, h.civLib.length).map((c, k) => {
+        const ages = (a: any) => Array.from(a, (v: any) => v >= 1e8 ? null : G.HistoryDate.ceil(v));
+        const civs = Cv.cultures.slice(0, h.civLib.length).map((c: any, k: any) => {
             const lib = h.civLib[k], type = D.civType[k], hr = D.hearthR[k];
-            return { name: c.name, species: c.species, type, typeLabel: D.TYPE_LABEL[type], lib: lib.label, libId: lib.id, traits: (lib.traits || []).map(t => ({ id: t.id, strength: t.strength })), start: D.civStart[k] >= 1e8 ? null : G.HistoryDate.ceil(D.civStart[k]),
-                ages: ages(D.civAges[k]), stageNames: D.stageNamesOf ? D.stageNamesOf(k) : (D.STAGE_NAME[type] || D.GENERIC), titles: D.titlesOf(lib, type), hx: hr ? R.cx[hr] : 0, hy: hr ? R.cy[hr] : 0, cradle: D.cradles.findIndex(cr => cr.civ === k && cr.ancient < 0) };
+            return { name: c.name, species: c.species, type, typeLabel: D.TYPE_LABEL[type], lib: lib.label, libId: lib.id, traits: (lib.traits || []).map((t: any) => ({ id: t.id, strength: t.strength })), start: D.civStart[k] >= 1e8 ? null : G.HistoryDate.ceil(D.civStart[k]),
+                ages: ages(D.civAges[k]), stageNames: D.stageNamesOf ? D.stageNamesOf(k) : (D.STAGE_NAME[type] || D.GENERIC), titles: D.titlesOf(lib, type), hx: hr ? R.cx[hr] : 0, hy: hr ? R.cy[hr] : 0, cradle: D.cradles.findIndex((cr: any) => cr.civ === k && cr.ancient < 0) };
         });
-        const ancient = D.ancient.map((a, i) => ({ name: a.name, species: a.species, short: a.short, type: a.type, typeLabel: a.typeLabel, lib: a.lib, libId: a.libObj.id, traits: (a.libObj.traits || []).map(t => ({ id: t.id, strength: t.strength })), fall: G.HistoryDate.ceil(a.fall), cradle: a.cradle, successor: a.successor,
+        const ancient = D.ancient.map((a: any, i: any) => ({ name: a.name, species: a.species, short: a.short, type: a.type, typeLabel: a.typeLabel, lib: a.lib, libId: a.libObj.id, traits: (a.libObj.traits || []).map((t: any) => ({ id: t.id, strength: t.strength })), fall: G.HistoryDate.ceil(a.fall), cradle: a.cradle, successor: a.successor,
             ages: ages(a.ages), stageNames: D.STAGE_NAME[a.type] || D.GENERIC, titles: a.titles, color: hsl(28 + i * 71, 0.42, 0.5), zone: a.zone.length }));
-        const cradles = D.cradles.map(cr => ({ name: cr.name, river: cr.river, x: cr.x, y: cr.y, region: cr.region, civ: cr.civ, ancient: cr.ancient, valley: cr.valley, score: +cr.score.toFixed(3), year: G.HistoryDate.ceil(D.Y[NN + cr.region]) }));
-        const religions = (end.religions || Cv.religions).map((r, f) => { const o = r.origin !== undefined ? r.origin : D.relOrigin[f]; return Object.assign({}, r, { founded: r.founded !== undefined ? r.founded : G.HistoryDate.ceil(D.relFounded[f]), x: o ? R.cx[o] : 0, y: o ? R.cy[o] : 0 }); });
+        const cradles = D.cradles.map((cr: any) => ({ name: cr.name, river: cr.river, x: cr.x, y: cr.y, region: cr.region, civ: cr.civ, ancient: cr.ancient, valley: cr.valley, score: +cr.score.toFixed(3), year: G.HistoryDate.ceil(D.Y[NN + cr.region]) }));
+        const religions = (end.religions || Cv.religions).map((r: any, f: any) => { const o = r.origin !== undefined ? r.origin : D.relOrigin[f]; return Object.assign({}, r, { founded: r.founded !== undefined ? r.founded : G.HistoryDate.ceil(D.relFounded[f]), x: o ? R.cx[o] : 0, y: o ? R.cy[o] : 0 }); });
         // 每个区块现在属于哪国哪省（与现在的地图同源）
         const country = new Int16Array(NN).fill(-1), prov = new Int16Array(NN).fill(-1), civNow = new Int16Array(NN).fill(-1), relNow = new Int16Array(NN).fill(-1);
         for (let r = 1; r < NN; r++) {
@@ -231,13 +231,13 @@
             Y: dates(D.Y), civ: civNow, ancientOf: D.ancientOf, ancientEnd: dates(D.ancientEnd),
             rel: relNow, relPrev: D.relPrev, country, prov,
             cx: R.cx, cy: R.cy, weight: R.weight, area: R.area, newW: R.newW, finalStage: D.finalStage, landComp: R.landComp,
-            ideas: D.IDEAS.map((I, k) => ({ id: I.id, name: I.name, s: I.s, desc: I.desc, ...(I.arcane && {arcane:true,cause:I.cause}), opt: !!I.opt, mil: !!I.mil, born: D.ideaBorn[k] < 1e8 ? G.HistoryDate.ceil(D.ideaBorn[k]) : null, origins: D.ideaOrigins[k].filter(r => D.ideaA[k * NN + r] < 1e8).map(r => [R.cx[r], R.cy[r], r]) })), ideaA: Float64Array.from(D.ideaA, v => v >= 1e8 ? 1e9 : v),
+            ideas: D.IDEAS.map((I: any, k: any) => ({ id: I.id, name: I.name, s: I.s, desc: I.desc, ...(I.arcane && {arcane:true,cause:I.cause}), opt: !!I.opt, mil: !!I.mil, born: D.ideaBorn[k] < 1e8 ? G.HistoryDate.ceil(D.ideaBorn[k]) : null, origins: D.ideaOrigins[k].filter((r: any) => D.ideaA[k * NN + r] < 1e8).map((r: any) => [R.cx[r], R.cy[r], r]) })), ideaA: Float64Array.from(D.ideaA, (v: any) => v >= 1e8 ? 1e9 : v),
             civs, ancient, cradles, religions, events: events.map(G.HistoryDate.event), eraStep: D.eraStep, eraAt: D.eraAt, eraNames: D.ERA_NAME,
             outline: O, regionF, landF, shoreRegions: Int32Array.from(shoreRegions), FW, FH,
             church: church ? church.faiths : null, dejure: Hc.dejure || null, polities: G.AdminSys.currentPolities(Pol.polities,poi.countries,D.E), alliances: Pol.alliances || [], forts: Pol.forts, holyWars: Pol.holyWars, own: Pol.own, cultLog: Pol.cultLog, relLog: Pol.relLog, provinces: Pol.provinces, provLog: Pol.provLog, unrest: Pol.unrest, human: Pol.human, Rkm: h.R, EMPN: Pol.EMPN, T0: Pol.T0,
             cities: C.cities, cityPop: C.popF || C.pop, popStep: C.popF ? C.popStepF : C.popStep, popN: C.popF ? C.popNF : C.popN, regionPop: C.popF ? C.regionPopF : C.regionPop, /* 面板曲线用 10 年一档的细采样 */ pasture: R.pasture, popTotal: h.popTotal, roads: C.roads, lanes: C.lanes || [], plagues: C.plagues, tiers: C.tiers,
             unresolvedWorks, wonders: poi.wonders || [], works: poi.works || [], naturals: poi.naturals || [], wonderLists: poi.wonderLists || [],
-            stats: { domesticRoads: Hc.roadFix || null, alliances: (Pol.alliances || []).length, regions: R.nR, edges: R.edges.length, core: Hc.ms, polity: Pol.stats, cities: C.cities.length, lost: C.cities.filter(c => c.lost).length, roads: C.roads.length, ms: Date.now() - t0 }
+            stats: { domesticRoads: Hc.roadFix || null, alliances: (Pol.alliances || []).length, regions: R.nR, edges: R.edges.length, core: Hc.ms, polity: Pol.stats, cities: C.cities.length, lost: C.cities.filter((c: any) => c.lost).length, roads: C.roads.length, ms: Date.now() - t0 }
         };
         return data;
     }

@@ -2,10 +2,10 @@
  * 内置的 32 个文化库按文化渊源归入“族系”，族系提供默认值；每个库可在 lib.x 里覆盖任一项（自定义库同理）。
  * 改朝换代（succession）：house 国号不变、只换王朝（英格兰：诺曼 → 安茹/金雀花 → 都铎；拜占庭：马其顿 → 科穆宁 → 巴列奥略），state 新朝换国号（汉 → 唐）。
  * 政府组织的风格（gov.style）会影响历史推演：官僚制较能维系大国，封建制多附庸，部族制易分裂，商贸型善航海，神庙型易成神权。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     const ORG_KEYS = ['chief', 'city', 'king', 'empire', 'feudal', 'clan', 'central', 'nomad', 'republic', 'theo', 'vassal', 'colony', 'rebel'];
-    const F = {
+    const F: any = {
         sinitic: { label: '华夏', regnal: 'temple', house: '{s}氏',
             people: { surnames: ['刘', '李', '赵', '杨', '陈', '曹', '司马', '萧', '高', '宇文', '朱', '郭', '柴', '孙', '周', '吴', '韩', '魏', '苏', '宋', '姚', '慕容'], given: ['衍', '昭', '晟', '煜', '恒', '隆', '昶', '瑾', '澄', '昱', '翊', '延', '承', '坚', '业', '弘', '嗣', '广', '渊', '绪', '璟', '彻', '询', '奭', '骜', '炎', '睿', '纬', '湛', '琮'], twoChar: 0.4 },
             ruler: { chief: '首领', city: '君', king: '王', empire: '皇帝', nomad: '单于', republic: '执政', vassal: '王', colony: '都护', rebel: '大元帅' },
@@ -136,13 +136,13 @@
         if (F[k])
             F[k].city = { ...v };
     // 内置文化库自带的城市布局传统（city-libraries.js 的 prototype）映射到城市规划
-    const PROTO_CITY = {
+    const PROTO_CITY: any = {
         planned_ward_capital: { plan: 'axial', wall: 'rect' }, ceremonial_axis_capital: { plan: 'axial', wall: 'rect' },
         multi_phase_imperial_core: { plan: 'organic', wall: 'follow', core: 'palace' }, organic_sacred_market_city: { plan: 'organic', wall: 'follow' },
         river_port_market_city: { plan: 'organic', wall: 'follow', moat: 'water' }, rural_market_hinterland: { plan: 'organic', wall: 'none' },
         fortified_pass_town: { plan: 'organic', wall: 'follow', core: 'castle' }, mobile_court: { plan: 'maze', wall: 'none' }, seasonal_pastoral_range: { plan: 'maze', wall: 'none' }
     };
-    const FAMILY_OF = {
+    const FAMILY_OF: any = {
         'realistic-00': 'sinitic', 'historical-chinese': 'sinitic', 'fantasy-eastern-dynastic': 'sinitic', 'fantasy-eastern-riverlands': 'sinitic', 'fantasy-eastern-highlands': 'sinitic',
         'fantasy-astral': 'sinitic', 'fantasy-sylvan': 'sinitic', 'fantasy-elder': 'sinitic',
         'realistic-japanese': 'japanese', 'realistic-korean': 'korean',
@@ -153,13 +153,13 @@
         'realistic-08': 'malay', 'fantasy-island-leagues': 'malay', 'realistic-09': 'celtic', 'historical-gaelic': 'celtic', 'realistic-10': 'finnic',
         'realistic-new-world-arctic': 'arctic', 'fantasy-new-world-arctic': 'arctic'
     };
-    const CAT_FAMILY = { agrarian: 'sinitic', pastoral: 'steppe', maritime: 'malay', highland: 'celtic', tribal: 'finnic', 'new-world': 'arctic' };
+    const CAT_FAMILY: any = { agrarian: 'sinitic', pastoral: 'steppe', maritime: 'malay', highland: 'celtic', tribal: 'finnic', 'new-world': 'arctic' };
     // ---------- 国号后缀预设（写进内置文化库的 lib.t，文化库页里看到的就是这些，可以照常改） ----------
     // 依据：汉文史书的习惯（华夏、日本、朝鲜、天竺、南洋诸国不分王国公国，一律称“国”；统一王朝称“朝”）；
     // 欧洲按爵位分级（王国 / 公国 / 伯国 / 侯国，北欧的雅尔国）；草原称汗国，部落称部；伊斯兰世界苏丹国 / 埃米尔国 / 谢赫国。
     // monarchy 第一项是“王国级”后缀，其余项只在现今地图上为大国换着用；duchy 是王国之下一级（空数组 = 不设这一级，大小都叫同一个后缀）；
     // city 是早期城邦阶段（非海洋文明）；cityRepublic 是海洋文明的城邦 / 现今地图上的一城之国。
-    const TP_FAM = {
+    const TP_FAM: any = {
         sinitic: { monarchy: ['国'], duchy: [], empire: ['朝'], chiefdom: ['方'], city: ['国'], cityRepublic: ['国'], league: ['部落联盟'], nomadic: ['部'] },
         japanese: { monarchy: ['国'], duchy: [], empire: ['朝'], chiefdom: ['国'], city: ['国'], cityRepublic: ['国'] },
         korean: { monarchy: ['国'], duchy: [], empire: ['帝国'], chiefdom: ['国'], city: ['国'], cityRepublic: ['国'] },
@@ -178,8 +178,8 @@
     };
     // ---------- 松散政体（游牧、部落、落后政体）的国号后缀与下辖部众的称谓 ----------
     // nomadic 游牧政体后缀、tribal 部落政体后缀、primitive 落后政体后缀；nomad / tribe / clan 是它们境内各部的称谓（不设省份，各地是“某某部、某某旗、某某盟”）
-    const LOOSE_DEF = { nomadic: ['部族邦联'], tribal: ['部落联盟'], primitive: ['诸部'], nomad: ['部', '旗', '盟'], tribe: ['部落', '部'], clan: ['氏族', '部落'] };
-    const LOOSE_FAM = {
+    const LOOSE_DEF: any = { nomadic: ['部族邦联'], tribal: ['部落联盟'], primitive: ['诸部'], nomad: ['部', '旗', '盟'], tribe: ['部落', '部'], clan: ['氏族', '部落'] };
+    const LOOSE_FAM: any = {
         sinitic: { nomadic: ['部'], tribal: ['部落联盟'], primitive: ['诸部'], nomad: ['部', '旗', '盟'], tribe: ['部', '寨', '峒'], clan: ['氏', '部落'] },
         japanese: { tribal: ['部族连合'], primitive: ['诸部'], tribe: ['部', '族'], clan: ['氏', '部'] },
         korean: { tribal: ['部族联盟'], primitive: ['诸部'], tribe: ['部', '族'], clan: ['氏', '部'] },
@@ -194,10 +194,10 @@
         malay: { tribal: ['部落联盟'], primitive: ['诸部'], tribe: ['部落', '村社'], clan: ['氏族', '部落'] }
     };
     // 文化库里填了就用库里的，没填用族系的预设，再没有用通用称谓
-    function looseTitles(lib, key) { const t = lib && lib.t && lib.t[key]; if (Array.isArray(t) && t.length)
+    function looseTitles(lib: any, key: string) { const t = lib && lib.t && lib.t[key]; if (Array.isArray(t) && t.length)
         return t; const f = LOOSE_FAM[famOfLib(lib || {})] || {}; return (f[key] && f[key].length ? f[key] : LOOSE_DEF[key]) || []; }
     // 单个文化库在族系之上的特色
-    const TP_LIB = {
+    const TP_LIB: any = {
         'historical-gaelic': { chiefdom: ['图阿'] }, // 爱尔兰的 túath：最小的部族王国
         'realistic-11': { duchy: [], cityRepublic: ['城邦'], chiefdom: ['部'] }, // 斯瓦希里海岸：苏丹国与港口城邦
         'fantasy-caravan-sultanates': { cityRepublic: ['绿洲城邦'] },
@@ -213,12 +213,12 @@
         'fantasy-eastern-riverlands': { league: ['商盟'] },
         'fantasy-new-world-arctic': { league: ['诸部会盟'] }
     };
-    const famOfLib = lib => (lib.x && lib.x.family) || FAMILY_OF[lib.id] || CAT_FAMILY[lib.cat] || 'sinitic';
-    const presetOf = lib => { const fam = famOfLib(lib); return Object.assign({}, TP_FAM[fam] || {}, TP_LIB[lib.id] || {}); };
-    const RAW_T = {}; // 内置库原始的 t（打补丁之前）；改过的内置库只有没改过的项才换成预设
-    const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+    const famOfLib = (lib: any) => (lib.x && lib.x.family) || FAMILY_OF[lib.id] || CAT_FAMILY[lib.cat] || 'sinitic';
+    const presetOf = (lib: any) => { const fam = famOfLib(lib); return Object.assign({}, TP_FAM[fam] || {}, TP_LIB[lib.id] || {}); };
+    const RAW_T: any = {}; // 内置库原始的 t（打补丁之前）；改过的内置库只有没改过的项才换成预设
+    const same = (a: any, b: any) => JSON.stringify(a) === JSON.stringify(b);
     // 给内置库（或改过的内置库）补上后缀预设：用户改过的项原样保留；自定义库（不在内置名单里）不动
-    function preset(lib) {
+    function preset(lib: any) {
         if (!lib || !RAW_T[lib.id])
             return lib;
         const P = presetOf(lib), raw = RAW_T[lib.id], t = Object.assign({}, lib.t || {});
@@ -254,8 +254,8 @@
     const PFX = /^(前|后|东|西|南|北|新|大|小)(.+)$/;
     const BARE_DENY = new Set(['新罗', '南诏', '大理', '北山', '中山', '南山', '大宛', '大秦', '大食', '大夏', '大月氏', '小月氏']);
     const BARE_OK = new Set(['凉', '哥特', '沃沮', '濊', '瓯']);
-    let KNOWN = null;
-    function bareName(s, extra) {
+    let KNOWN: any = null;
+    function bareName(s: string, extra: any) {
         if (!s || BARE_DENY.has(s))
             return s;
         const m = PFX.exec(s);
@@ -270,9 +270,9 @@
         }
         return KNOWN.has(st) || BARE_OK.has(st) || (extra && extra.has(st)) ? st : s;
     }
-    const clone = o => JSON.parse(JSON.stringify(o));
+    const clone = (o: any) => JSON.parse(JSON.stringify(o));
     // 合并：lib.x 覆盖族系默认（对象逐层合并，数组整体替换）
-    function merge(a, b) { if (!b)
+    function merge(a: any, b: any) { if (!b)
         return a; for (const k of Object.keys(b)) {
         const v = b[k];
         if (v && typeof v === 'object' && !Array.isArray(v) && a[k] && typeof a[k] === 'object' && !Array.isArray(a[k]))
@@ -280,7 +280,7 @@
         else if (v !== undefined && v !== '' && !(Array.isArray(v) && !v.length))
             a[k] = v;
     } return a; }
-    function ext(lib) {
+    function ext(lib: any) {
         if (!lib)
             return clone(F.sinitic);
         if (lib._x)
@@ -290,7 +290,7 @@
         x.family = fam;
         // 架空的华夏系库：姓氏取库里的单字词根，人名风格随库
         if (lib.mode === 'fantasy' && fam === 'sinitic' && lib.c && lib.c.roots) {
-            const one = lib.c.roots.filter(r => r.length === 1);
+            const one = lib.c.roots.filter((r: any) => r.length === 1);
             if (one.length >= 8)
                 x.people.surnames = one.slice(0, 30);
         }
@@ -307,11 +307,11 @@
         return x;
     }
     // 政体称号补充：神权、附庸、殖民地
-    function extraTitle(lib, key) { const t = lib && lib.t && lib.t[key] && lib.t[key][0]; if (t)
+    function extraTitle(lib: any, key: string) { const t = lib && lib.t && lib.t[key] && lib.t[key][0]; if (t)
         return t; const x = ext(lib); return x.titles && x.titles[key] || null; }
     // 人名
-    function personName(lib, rnd, opt) {
-        const x = ext(lib), P = x.people, pick = a => a[Math.floor(rnd() * a.length) % a.length];
+    function personName(lib: any, rnd: any, opt: any) {
+        const x = ext(lib), P = x.people, pick = (a: any) => a[Math.floor(rnd() * a.length) % a.length];
         let given = pick(P.given);
         if (x.family === 'sinitic' || x.family === 'korean') {
             given = pick(P.given);
@@ -329,10 +329,10 @@
     // 每个名称去掉通名（山、河、湖、海、平原……）后对半切开：前半作词根、后半作后缀，再交叉拼出新名（洛阳 + 汴梁 → 洛梁、汴阳）。
     // 不借用其他文化库，也不用任何内置的通用字词：删掉组合词根后，新造的名字仍只由这个库自己的音节组成。
     const GEO_END = /(山脉|山地|群山|山|岭|峰|河|江|川|水|溪|湖|泊|池|海|洋|湾|峡|群岛|岛|平原|高原|盆地|地区|荒原|草原)$/;
-    function autoComposition(lib) {
+    function autoComposition(lib: any) {
         if (lib && lib._autoC)
             return lib._autoC;
-        const heads = [], tails = [], hs = new Set(), ts = new Set();
+        const heads: string[] = [], tails: string[] = [], hs = new Set(), ts = new Set();
         for (const key of ['states', 'provinces', 'cities', 'regions', 'mountains', 'rivers', 'lakes', 'seas'])
             for (const raw of (lib && lib.n && lib.n[key]) || []) {
                 let w = String(raw).trim();
@@ -368,7 +368,7 @@
         catch (e) { }
         return out;
     }
-    const composition = lib => lib && lib.c && Array.isArray(lib.c.roots) && lib.c.roots.length ? lib.c : autoComposition(lib || {});
+    const composition = (lib: any) => lib && lib.c && Array.isArray(lib.c.roots) && lib.c.roots.length ? lib.c : autoComposition(lib || {});
     const NUM = ['', '一世', '二世', '三世', '四世', '五世', '六世', '七世', '八世', '九世', '十世', '十一世', '十二世', '十三世', '十四世', '十五世'];
     const TEMPLE = ['太祖', '太宗', '世宗', '高宗', '仁宗', '英宗', '神宗', '哲宗', '孝宗', '光宗', '宁宗', '理宗', '中宗', '睿宗', '玄宗', '肃宗', '代宗', '德宗', '顺宗', '宪宗', '穆宗', '敬宗', '文宗', '武宗', '宣宗', '懿宗', '僖宗', '昭宗', '景宗', '显宗', '成宗', '明宗'];
     applyBuiltin();

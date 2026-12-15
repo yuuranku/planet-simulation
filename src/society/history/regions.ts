@@ -2,12 +2,12 @@
  * 规则：区块永不跨越现在的国界与省界（终点才能在区块层面严格重现现在的国家与省份）；
  *       边疆与部族地带按文明分区；城市优先作区块中心；区块之间的分界顺着山脊与陡坡走。
  * 输入为 society.js 交给 Worker 的中间量 hist（半分辨率网格）。 */
-(function (G) {
+(function (G: any) {
     'use strict';
     const DY = [-1, -1, -1, 0, 0, 1, 1, 1], DX = [-1, 0, 1, -1, 1, -1, 0, 1], DL = [Math.SQRT2, 1, Math.SQRT2, 1, 1, Math.SQRT2, 1, Math.SQRT2];
     const N4 = [1, 3, 4, 6];
-    function Heap(cap) { this.k = new Int32Array(Math.max(16, cap)); this.v = new Float64Array(Math.max(16, cap)); this.n = 0; }
-    Heap.prototype.push = function (key, val) {
+    function Heap(this: any, cap: any): any { this.k = new Int32Array(Math.max(16, cap)); this.v = new Float64Array(Math.max(16, cap)); this.n = 0; }
+    Heap.prototype.push = function (this: any, key: any, val: any) {
         if (this.n >= this.k.length) {
             const k = new Int32Array(this.k.length * 2);
             k.set(this.k);
@@ -29,7 +29,7 @@
         k[i] = key;
         v[i] = val;
     };
-    Heap.prototype.pop = function () {
+    Heap.prototype.pop = function (this: any) {
         const k = this.k, v = this.v, top = k[0];
         this.top = v[0];
         const lk = k[--this.n], lv = v[this.n];
@@ -50,7 +50,7 @@
         v[i] = lv;
         return top;
     };
-    function build(h, opt) {
+    function build(h: any, opt: any) {
         opt = opt || {};
         const { W, H, N, NB, domain, country, province, frontier, civ, eN, slopeN, area, cellKm } = h;
         // ---- 1. 分区（zone）：省 / 无省的国土 / 边疆（按文明） ----
@@ -99,7 +99,7 @@
         }
         // ---- 2. 撒种子：城市优先，其余用最远点采样 ----
         const cityAt = new Map();
-        h.settlements.forEach((s, k) => { if (s.tier === 'site')
+        h.settlements.forEach((s: any, k: any) => { if (s.tier === 'site')
             return; const o = cityAt.get(s.cell); if (o === undefined || h.settlements[o].score < s.score)
             cityAt.set(s.cell, k); });
         const fr = new Float32Array(N); // 区块生长摩擦：山地、陡坡代价高 → 分界落在山脊
@@ -108,17 +108,17 @@
                 fr[i] = 1 + 5 * eN[i] * eN[i] + 14 * slopeN[i];
         const seeds = [];
         for (let ci = 0; ci < nComp; ci++) {
-            const cells = compCells[ci], n = cells.length, isProv = zone[cells[0]] < 200000;
+            const cells: any = compCells[ci], n = cells.length, isProv = zone[cells[0]] < 200000;
             let k = Math.max(1, Math.round(n / size));
             if (isProv && n >= 8)
                 k = Math.max(k, Math.min(3, Math.floor(n / 4))); // 每个省至少 2–3 个区块
             const minSep = Math.sqrt(n / k) * 0.75;
-            const own = [];
-            const cities = cells.filter(i => cityAt.has(i)).sort((a, b) => h.settlements[cityAt.get(b)].score - h.settlements[cityAt.get(a)].score);
+            const own: any = [];
+            const cities = cells.filter((i: any) => cityAt.has(i)).sort((a: any, b: any) => h.settlements[cityAt.get(b)].score - h.settlements[cityAt.get(a)].score);
             for (const c of cities) {
                 if (own.length >= k)
                     break;
-                if (own.every(o => h.gdist(o, c) >= minSep))
+                if (own.every((o: any) => h.gdist(o, c) >= minSep))
                     own.push(c);
             }
             if (!own.length) { // 无城市：取分区中最“内陆”的格子作第一个种子（离分区边界最远）
@@ -156,11 +156,11 @@
             }
             // 其余种子：按确定性的伪随机顺序扫描，保持最小间距（空间哈希，O(n)）；不够就缩小间距再扫
             if (own.length < k) {
-                const BS = Math.max(2, Math.ceil(minSep)), grid = new Map(), key = (x, y) => Math.floor(y / BS) * 100000 + Math.floor(((x % W) + W) % W / BS);
-                const add = i => { const y = (i / W) | 0, kk = key(i - y * W, y); let l = grid.get(kk); if (!l)
+                const BS = Math.max(2, Math.ceil(minSep)), grid = new Map(), key = (x: any, y: any) => Math.floor(y / BS) * 100000 + Math.floor(((x % W) + W) % W / BS);
+                const add = (i: any) => { const y = (i / W) | 0, kk = key(i - y * W, y); let l = grid.get(kk); if (!l)
                     grid.set(kk, l = []); l.push(i); };
                 own.forEach(add);
-                const ordered = cells.slice().sort((a, b) => ((a * 2654435761) >>> 0) - ((b * 2654435761) >>> 0));
+                const ordered = cells.slice().sort((a: any, b: any) => ((a * 2654435761) >>> 0) - ((b * 2654435761) >>> 0));
                 for (let sep = minSep, pass = 0; pass < 4 && own.length < k; pass++, sep *= 0.8) {
                     for (const i of ordered) {
                         if (own.length >= k)
@@ -188,8 +188,8 @@
                 seeds.push(s);
         }
         // ---- 3. 生长（同分区连通块内的多源最短路） ----
-        const lab = new Int32Array(N), cost = new Float64Array(N).fill(Infinity), hp = new Heap(landCells);
-        seeds.forEach((s, k) => { lab[s] = k + 1; cost[s] = 0; hp.push(s, 0); });
+        const lab = new Int32Array(N), cost = new Float64Array(N).fill(Infinity), hp = new (Heap as any)(landCells);
+        seeds.forEach((s: any, k: any) => { lab[s] = k + 1; cost[s] = 0; hp.push(s, 0); });
         while (hp.n) {
             const i = hp.pop(), c = hp.top;
             if (c !== cost[i])
@@ -234,7 +234,7 @@
                 if (m === undefined || pieces[m].length < cells.length)
                     mainOf.set(l, pieces.length - 1);
             }
-            pieces.forEach((cells, pi) => {
+            pieces.forEach((cells: any, pi: any) => {
                 const l = lab[cells[0]];
                 if (mainOf.get(l) === pi)
                     return;
@@ -269,13 +269,13 @@
             if (lab[i])
                 regionOf[i] = remap[lab[i]];
         // ---- 4. 区块属性 ----
-        const A = (n) => new Float32Array(nR + 1);
-        const R = { nR, regionOf, cells: new Int32Array(nR + 1), area: A(), weight: A(), pot: A(), hab: A(), eN: A(), slope: A(), T: A(), Pr: A(), arid: A(), semiArid: A(), pasture: A(), woodland: A(), river: new Uint8Array(nR + 1), riverCells: A(),
+        const A = (n?: any) => new Float32Array(nR + 1);
+        const R: any = { nR, regionOf, cells: new Int32Array(nR + 1), area: A(), weight: A(), pot: A(), hab: A(), eN: A(), slope: A(), T: A(), Pr: A(), arid: A(), semiArid: A(), pasture: A(), woodland: A(), river: new Uint8Array(nR + 1), riverCells: A(),
             coast: new Uint8Array(nR + 1), cx: A(), cy: A(), civCost: A(), relCost: A(), frontier: A(), newW: A(),
             country: new Int16Array(nR + 1).fill(-1), prov: new Int16Array(nR + 1).fill(-1), civ: new Int16Array(nR + 1).fill(-1), rel: new Int16Array(nR + 1).fill(-1), relRaw: new Int16Array(nR + 1).fill(-1),
             landComp: new Int32Array(nR + 1), center: new Int32Array(nR + 1), cities: Array.from({ length: nR + 1 }, () => []) };
         const sx = new Float64Array(nR + 1), sy = new Float64Array(nR + 1), cxs = new Float64Array(nR + 1), sxs = new Float64Array(nR + 1);
-        const vote = (map, r, v) => { if (v < 0)
+        const vote = (map: any, r: any, v: any) => { if (v < 0)
             return; const k = r * 65536 + v; map.set(k, (map.get(k) || 0) + 1); };
         const vC = new Map(), vP = new Map(), vV = new Map(), vR = new Map(), vRR = new Map();
         for (let i = 0; i < N; i++) {
@@ -323,7 +323,7 @@
             vote(vR, r, h.religion[i]);
             vote(vRR, r, h.relRaw[i] - 1);
         }
-        const votes = [[vC, R.country], [vP, R.prov], [vV, R.civ], [vR, R.rel], [vRR, R.relRaw]];
+        const votes: any = [[vC, R.country], [vP, R.prov], [vV, R.civ], [vR, R.rel], [vRR, R.relRaw]];
         for (const [map, out] of votes) {
             const best = new Int32Array(nR + 1);
             for (const [k, v] of map) {
@@ -364,7 +364,7 @@
                 }
             }
         }
-        h.settlements.forEach((s, k) => { const r = regionOf[s.cell]; if (r)
+        h.settlements.forEach((s: any, k: any) => { const r = regionOf[s.cell]; if (r)
             R.cities[r].push(k); });
         // 陆块编号（区块所在的连通陆地）
         {
@@ -416,7 +416,7 @@
         }
         // 海路：从所有沿海区块向海上扩展（最远约 700 km），两片水域相遇处连一条航线
         {
-            const maxD = 700 / cellKm, sd = new Float32Array(N).fill(Infinity), sl = new Int32Array(N), hq = new Heap(N >> 2);
+            const maxD = 700 / cellKm, sd = new Float32Array(N).fill(Infinity), sl = new Int32Array(N), hq = new (Heap as any)(N >> 2);
             for (let i = 0; i < N; i++)
                 if (regionOf[i] && h.oceanCoast[i]) {
                     sd[i] = 0;
@@ -425,7 +425,7 @@
                 }
             const seaLink = new Map();
             // Longitude contracts toward the poles. Store the same precision in the queue and distance field.
-            const coastDiag = Float64Array.from(h.cosL, v => Math.hypot(1,v));
+            const coastDiag = Float64Array.from(h.cosL, (v: any) => Math.hypot(1,v));
             while (hq.n) {
                 const i = hq.pop(), c = hq.top;
                 if (c !== sd[i])
@@ -472,7 +472,7 @@
                 edges.set(key, { a, b, len: 0, rough: 0, river: 0, sea: 1, km: Math.max(km, cellKm) });
             }
         }
-        const centerKm = (a, b) => { const i = R.center[a], j = R.center[b]; return h.gdist(i, j) * cellKm; };
+        const centerKm = (a: any, b: any) => { const i = R.center[a], j = R.center[b]; return h.gdist(i, j) * cellKm; };
         const E = [...edges.values()];
         for (const ed of E) {
             if (!ed.sea) {
@@ -491,8 +491,8 @@
         for (let r = 1; r <= nR + 1; r++)
             off[r] = off[r - 1] + deg[r - 1];
         const fill = off.slice(), nbr = new Int32Array(E.length * 2), eid = new Int32Array(E.length * 2);
-        E.forEach((ed, k) => { nbr[fill[ed.a]] = ed.b; eid[fill[ed.a]++] = k; nbr[fill[ed.b]] = ed.a; eid[fill[ed.b]++] = k; });
-        const zoneOfRegion = Int32Array.from({ length: nR + 1 }, (_, r) => r ? zone[R.center[r]] : 0);
+        E.forEach((ed: any, k: any) => { nbr[fill[ed.a]] = ed.b; eid[fill[ed.a]++] = k; nbr[fill[ed.b]] = ed.a; eid[fill[ed.b]++] = k; });
+        const zoneOfRegion = Int32Array.from({ length: nR + 1 }, (_: any, r: any) => r ? zone[R.center[r]] : 0);
         return Object.assign(R, { edges: E, off, nbr, eid, zoneOfRegion, Heap });
     }
     G.HistoryRegions = { build, Heap };

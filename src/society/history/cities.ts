@@ -3,16 +3,16 @@
  *  - 人口曲线：随发展阶段增长，古文明衰亡时故地城市遭洗劫，几次大瘟疫在大陆范围留下低谷；终点严格等于现在的人口；
  *  - 古城废墟：古文明故地上没能活到今天的城市（黄沙掩埋、河流改道、毁于战火）；
  *  - 道路年代：两端城市都建成、所在地的发展阶段足够之后才修通；干道要等到帝国时代。 */
-(function (G) {
+(function (G: any) {
     'use strict';
-    const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+    const clamp = (v: any, a: any, b: any) => v < a ? a : v > b ? b : v;
     const INF = 1e9;
     const STEP = 50; // 人口曲线的采样间隔（年）：推演用这一套，改了会让同一颗星球的历史变样
-    const roadRecord = (rd, id, year) => ({ id, imp: rd.imp, year, lines: rd.lines, sa: rd.sa, sb: rd.sb });
+    const roadRecord = (rd: any, id: any, year: any) => ({ id, imp: rd.imp, year, lines: rd.lines, sa: rd.sa, sb: rd.sb });
     // 事件引用城市 ID，等命名沿革完成后按事件年解析，不替换可能同名的国家或其他文字。
-    const reference = (id, year) => `\u0001city:${id}${year === undefined ? '' : ':' + year}\u0002`;
-    function resolveEvent(event, cities) {
-        event.text = event.text.replace(/\u0001city:(\d+)(?::(-?\d+(?:\.\d+)?))?\u0002/g, (_, id, fixedYear) => {
+    const reference = (id: any, year?: any) => `\u0001city:${id}${year === undefined ? '' : ':' + year}\u0002`;
+    function resolveEvent(event: any, cities: any) {
+        event.text = event.text.replace(/\u0001city:(\d+)(?::(-?\d+(?:\.\d+)?))?\u0002/g, (_: any, id: any, fixedYear: any) => {
             const city = cities[+id], year = fixedYear === undefined ? event.year : +fixedYear;
             let name = city.names[0][1];
             for (const entry of city.names) {
@@ -27,22 +27,22 @@
     const FSTEP = 10; // 城市编年和面板共用的细采样（年），末点正好落在“今年”
     const SF = [0.006, 0.03, 0.07, 0.16, 0.3, 0.48, 0.56, 0.78, 1]; // 各发展阶段的城市规模（相对）
     const RF = [0.03, 0.12, 0.2, 0.3, 0.4, 0.5, 0.58, 0.74, 1]; // 各发展阶段的人口密度（相对，乡村比城市增长平缓）
-    const CAUSE = { sand: '被黄沙掩埋', river: '因河流改道而荒废', war: '毁于战火', abandon: '人去城空' };
-    function hash(a) { a = (a ^ 61) ^ (a >>> 16); a = (a + (a << 3)) | 0; a ^= a >>> 4; a = Math.imul(a, 0x27d4eb2d); a ^= a >>> 15; return (a >>> 0) / 4294967296; }
-    function mulberry32(a) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-    const fmtPop = p => p >= 1e6 ? (p / 1e6).toFixed(p >= 1e7 ? 0 : 1) + ' 百万' : p >= 1e4 ? Math.round(p / 1e4) + ' 万' : Math.round(p) + '';
-    const cityExists = (city, year) => !!city && city.founded <= year && (city.ruined == null || year < city.ruined);
-    function shipping(h, D, cities, R, colonialAge) {
-        const portReady = city => city?.r ? Math.max(city.founded, D.Y[3 * D.NN + city.r]) : INF;
-        const stageAt = (city, s) => city?.r ? D.Y[s * D.NN + city.r] : INF;
-        const navAt = city => city?.r && D.NAV >= 0 ? D.ideaA[D.NAV * D.NN + city.r] : INF;
-        const steamAt = city => {
+    const CAUSE: any = { sand: '被黄沙掩埋', river: '因河流改道而荒废', war: '毁于战火', abandon: '人去城空' };
+    function hash(a: any) { a = (a ^ 61) ^ (a >>> 16); a = (a + (a << 3)) | 0; a ^= a >>> 4; a = Math.imul(a, 0x27d4eb2d); a ^= a >>> 15; return (a >>> 0) / 4294967296; }
+    function mulberry32(a: any) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    const fmtPop = (p: any) => p >= 1e6 ? (p / 1e6).toFixed(p >= 1e7 ? 0 : 1) + ' 百万' : p >= 1e4 ? Math.round(p / 1e4) + ' 万' : Math.round(p) + '';
+    const cityExists = (city: any, year: any) => !!city && city.founded <= year && (city.ruined == null || year < city.ruined);
+    function shipping(h: any, D: any, cities: any, R: any, colonialAge?: any) {
+        const portReady = (city: any) => city?.r ? Math.max(city.founded, D.Y[3 * D.NN + city.r]) : INF;
+        const stageAt = (city: any, s: any) => city?.r ? D.Y[s * D.NN + city.r] : INF;
+        const navAt = (city: any) => city?.r && D.NAV >= 0 ? D.ideaA[D.NAV * D.NN + city.r] : INF;
+        const steamAt = (city: any) => {
             if (!city?.r)
                 return INF;
             const st = D.STEAM >= 0 ? D.ideaA[D.STEAM * D.NN + city.r] : INF;
             return Math.min(st, D.Y[8 * D.NN + city.r]);
         };
-        const isNW = city => !!(R && R.newW && city?.r && R.newW[city.r] > 0.5);
+        const isNW = (city: any) => !!(R && R.newW && city?.r && R.newW[city.r] > 0.5);
         const lanes = [];
         for (const [k, ln] of (h.seaLanes || []).entries()) {
             const a = cities[ln.sa], b = cities[ln.sb], q = hash(k * 4099 + 7 + (h.seed | 0));
@@ -99,22 +99,22 @@
             if (year <= D.E)
                 lanes.push({ id: 'river' + k, kind: 'river', imp: ln.imp, year, lines: ln.lines, sas: ln.sas });
         }
-        return lanes.sort((a, b) => a.year - b.year);
+        return lanes.sort((a: any, b: any) => a.year - b.year);
     }
-    function run(h, R, D, opt) {
+    function run(h: any, R: any, D: any, opt: any) {
         const { NN, E, Y } = D, nR = R.nR;
         const rnd = mulberry32((h.seed | 0) + 9090);
         const used = D.usedNames;
-        const events = [];
-        const ev = (year, kind, text, r, extra) => events.push(Object.assign({ year: G.HistoryDate.ceil(year), kind, text, r: r || 0 }, extra || {}));
-        const stageYear = (s, r) => Y[s * NN + r];
-        const stageAt = (r, y) => { let s = 0; for (let k = 1; k <= 8; k++)
+        const events: any = [];
+        const ev = (year: any, kind: any, text: any, r: any, extra: any) => events.push(Object.assign({ year: G.HistoryDate.ceil(year), kind, text, r: r || 0 }, extra || {}));
+        const stageYear = (s: any, r: any) => Y[s * NN + r];
+        const stageAt = (r: any, y: any) => { let s = 0; for (let k = 1; k <= 8; k++)
             if (Y[k * NN + r] <= y)
                 s = k;
             else
                 break; return s; };
         // 连续的“规模”：在两个阶段之间按几何插值，避免台阶
-        const sizeAt = (r, y) => {
+        const sizeAt = (r: any, y: any) => {
             const s = stageAt(r, y);
             if (s >= 8)
                 return SF[8];
@@ -128,10 +128,10 @@
         };
         const S = h.settlements, X = opt.cities || [];
         const nT = Math.floor(E / STEP) + 1;
-        const T = j => Math.min(E, j * STEP);
+        const T = (j: any) => Math.min(E, j * STEP);
         // ---------- 1. 现存聚落的建城年份 ----------
-        const scores = S.map(s => s.score || 0).slice().sort((a, b) => b - a);
-        const scoreRank = sc => { let lo = 0, hi = scores.length; while (lo < hi) {
+        const scores = S.map((s: any) => s.score || 0).slice().sort((a: any, b: any) => b - a);
+        const scoreRank = (sc: any) => { let lo = 0, hi = scores.length; while (lo < hi) {
             const m = (lo + hi) >> 1;
             if (scores[m] > sc)
                 lo = m + 1;
@@ -139,8 +139,8 @@
                 hi = m;
         } return lo / Math.max(1, scores.length); };
         const inValley = new Map();
-        D.cradles.forEach((cr, ci) => cr.valley.forEach(r => inValley.set(r, ci)));
-        const cities = S.map((s, k) => {
+        D.cradles.forEach((cr: any, ci: any) => cr.valley.forEach((r: any) => inValley.set(r, ci)));
+        const cities = S.map((s: any, k: any) => {
             const r = R.regionOf[s.cell] || 0, q = hash(k * 7919 + (h.seed | 0)), rank = scoreRank(s.score || 0);
             let need, jit;
             if (s.newSeat) {
@@ -176,25 +176,25 @@
         });
         // ---------- 2. 古城：古文明故地上没能活到今天的城市 ----------
         const hasCity = new Set();
-        S.forEach(s => { if (s.tier !== 'site')
+        S.forEach((s: any) => { if (s.tier !== 'site')
             hasCity.add(R.regionOf[s.cell]); });
-        const presentPops = S.filter(s => s.tier !== 'site').map(s => s.pop).sort((a, b) => b - a);
+        const presentPops = S.filter((s: any) => s.tier !== 'site').map((s: any) => s.pop).sort((a: any, b: any) => b - a);
         const bigPop = presentPops[Math.floor(presentPops.length * 0.08)] || 50000;
-        D.ancient.forEach((a, ai) => {
-            const zone = a.zone.filter(r => {
+        D.ancient.forEach((a: any, ai: any) => {
+            const zone = a.zone.filter((r: any) => {
                 const cell = R.center[r];
                 return !hasCity.has(r) && R.weight[r] > 0 && stageYear(3, r) < a.fall &&
                     G.Society.settlementClimateAt(h, (cell % h.W) * 2 + 1, Math.floor(cell / h.W) * 2 + 1);
             });
-            zone.sort((p, q) => (R.pot[q] * (1 + R.riverCells[q] * 3)) - (R.pot[p] * (1 + R.riverCells[p] * 3)) || p - q);
-            const n = clamp(Math.round(a.zone.length / 7), 2, 5), pick = [];
+            zone.sort((p: any, q: any) => (R.pot[q] * (1 + R.riverCells[q] * 3)) - (R.pot[p] * (1 + R.riverCells[p] * 3)) || p - q);
+            const n = clamp(Math.round(a.zone.length / 7), 2, 5), pick: any = [];
             for (const r of zone) {
                 if (pick.length >= n)
                     break;
-                if (pick.every(o => h.gdist(R.center[o], R.center[r]) > 3))
+                if (pick.every((o: any) => h.gdist(R.center[o], R.center[r]) > 3))
                     pick.push(r);
             }
-            pick.forEach((r, i) => {
+            pick.forEach((r: any, i: any) => {
                 const q = hash((ai + 1) * 104729 + i * 31 + (h.seed | 0));
                 const lib = a.libObj;
                 let nm = '';
@@ -214,9 +214,9 @@
             });
         });
         // ---------- 3. 大瘟疫 ----------
-        const plagues = [];
+        const plagues: any = [];
         {
-            const cont = (opt.labels || []).filter(l => l.type === 'continent');
+            const cont = (opt.labels || []).filter((l: any) => l.type === 'continent');
             const nP = 3, at = [0.56, 0.73, 0.87];
             for (let i = 0; i < nP; i++) {
                 const yP = G.HistoryDate.ceil(E * at[i] + (rnd() - 0.5) * E * 0.06);
@@ -226,7 +226,7 @@
                     const s = stageAt(r, yP);
                     if (s < 4)
                         continue;
-                    if (plagues.some(p => h.gdist(R.center[p.r], R.center[r]) * h.cellKm < 0.12 * 2 * Math.PI * h.R))
+                    if (plagues.some((p: any) => h.gdist(R.center[p.r], R.center[r]) * h.cellKm < 0.12 * 2 * Math.PI * h.R))
                         continue;
                     const v = R.weight[r] * (1 + s) * (0.6 + 0.8 * hash(r * 17 + i));
                     if (v > bv) {
@@ -251,8 +251,8 @@
                 plagues.push({ year: yP, r: best, radius, sev, cont: cn });
             }
         }
-        const kmBetween = (a, b) => h.gdist(R.center[a], R.center[b]) * h.cellKm;
-        const plagueMul = (r, y) => { let m = 1; for (const p of plagues) {
+        const kmBetween = (a: any, b: any) => h.gdist(R.center[a], R.center[b]) * h.cellKm;
+        const plagueMul = (r: any, y: any) => { let m = 1; for (const p of plagues) {
             if (y < p.year || y > p.year + 160)
                 continue;
             const d = kmBetween(r, p.r);
@@ -263,10 +263,10 @@
         } return m; };
         // ---------- 4. 人口曲线 ----------
         const holy = new Map();
-        D.relOrigin.forEach((o, f) => { if (o)
+        D.relOrigin.forEach((o: any, f: any) => { if (o)
             holy.set(o, D.relFounded[f]); });
         const nC = cities.length, pop = new Float32Array(nC * nT);
-        const rawAt = (c, y) => {
+        const rawAt = (c: any, y: any) => {
             if (y < c.founded)
                 return 0;
             const r = c.r;
@@ -286,7 +286,7 @@
             m *= plagueMul(r, y);
             return m;
         };
-        const fillCityPop = (pop, nT, T) => cities.forEach((c, i) => {
+        const fillCityPop = (pop: any, nT: any, T: any) => cities.forEach((c: any, i: any) => {
             if (!c.lost) {
                 const end = rawAt(c, E) || 1e-6;
                 for (let j = 0; j < nT; j++)
@@ -307,10 +307,10 @@
                 pop[i * nT + j] = mx ? Math.round(c.peak * raw[j] / mx) : 0;
         });
         fillCityPop(pop, nT, T);
-        const nTf = Math.ceil(E / FSTEP) + 1, Tf = j => Math.min(E, j * FSTEP), popF = new Float32Array(nC * nTf);
+        const nTf = Math.ceil(E / FSTEP) + 1, Tf = (j: any) => Math.min(E, j * FSTEP), popF = new Float32Array(nC * nTf);
         fillCityPop(popF, nTf, Tf);
-        const popAt = (i, y) => { const t = y / STEP, j = Math.min(nT - 2, Math.floor(t)), f = t - j; return pop[i * nT + j] * (1 - f) + pop[i * nT + j + 1] * f; };
-        cities.forEach((c, i) => { let mx = 0, my = 0; for (let j = 0; j < nT; j++)
+        const popAt = (i: any, y: any) => { const t = y / STEP, j = Math.min(nT - 2, Math.floor(t)), f = t - j; return pop[i * nT + j] * (1 - f) + pop[i * nT + j + 1] * f; };
+        cities.forEach((c: any, i: any) => { let mx = 0, my = 0; for (let j = 0; j < nT; j++)
             if (pop[i * nT + j] > mx) {
                 mx = pop[i * nT + j];
                 my = T(j);
@@ -319,7 +319,7 @@
         const regionPop = new Float32Array((nR + 1) * nT), regionPopF = new Float32Array((nR + 1) * nTf);
         {
             const popTotal = h.popTotal || 0;
-            const denAt = (r, y) => {
+            const denAt = (r: any, y: any) => {
                 const s = stageAt(r, y);
                 let d;
                 if (s >= 8)
@@ -359,8 +359,8 @@
         }
         // ---------- 5. 道路年代 ----------
         // 干道（王道、驿道）王国时代就修，最早连起各大城；支线随王国、帝国的设治铺开；乡道随城镇建立陆续出现
-        const REQ = { trunk: 4, regional: 4, local: 3 }, LAG = { trunk: [20, 110], regional: [40, 200], local: [50, 280] };
-        const roads = (h.roads || []).map((rd, k) => {
+        const REQ: any = { trunk: 4, regional: 4, local: 3 }, LAG: any = { trunk: [20, 110], regional: [40, 200], local: [50, 280] };
+        const roads = (h.roads || []).map((rd: any, k: any) => {
             const q = hash(k * 2741 + (h.seed | 0)), q2 = hash(k * 7919 + 13 + (h.seed | 0));
             const fa = rd.sa >= 0 ? cities[rd.sa].founded : 0, fb = rd.sb >= 0 ? cities[rd.sb].founded : 0, lo = Math.max(fa, fb);
             const ra = rd.a >= 0 ? R.regionOf[rd.a] : 0, rb = rd.b >= 0 ? R.regionOf[rd.b] : 0, need = REQ[rd.imp] || 4, lag = LAG[rd.imp] || LAG.regional;
@@ -371,24 +371,24 @@
             if (y > E - 20)
                 y = lo >= E - 60 ? lo + (E - 10 - lo) * (0.3 + 0.5 * q2) : lo + 30 + (E - 25 - lo - 30) * (0.15 + 0.85 * q2); // 推算晚于现在：摊到建城与现在之间，不挤在最后
             return roadRecord(rd, k, G.HistoryDate.ceil(Math.max(lo, Math.min(y, E - 5))));
-        }).filter(r => r.lines.length && r.year <= E && (r.sa < 0 || cityExists(cities[r.sa], r.year))
-            && (r.sb < 0 || cityExists(cities[r.sb], r.year))).sort((a, b) => a.year - b.year);
+        }).filter((r: any) => r.lines.length && r.year <= E && (r.sa < 0 || cityExists(cities[r.sa], r.year))
+            && (r.sb < 0 || cityExists(cities[r.sb], r.year))).sort((a: any, b: any) => a.year - b.year);
         const lanes = shipping(h, D, cities, R);
         // ---------- 6. 编年史 ----------
-        const real = cities.map((c, i) => [c, i]).filter(([c]) => !c.fort);
+        const real = cities.map((c: any, i: any) => [c, i]).filter(([c]: any) => !c.fort);
         // 最古老的城市
         {
-            const old = real.filter(([c]) => !c.lost).sort((a, b) => a[0].founded - b[0].founded)[0];
+            const old = real.filter(([c]: any) => !c.lost).sort((a: any, b: any) => a[0].founded - b[0].founded)[0];
             if (old)
                 ev(old[0].founded, 'found', `${reference(old[1])}建城，这是世上延续至今最古老的城市`, old[0].r, { city: old[1] });
         }
         // 今天最大的二十座城市的建城
-        real.filter(([c]) => !c.lost).sort((a, b) => b[0].final - a[0].final).slice(0, 20).forEach(([c, i]) => { if (events.some(e => e.city === i))
+        real.filter(([c]: any) => !c.lost).sort((a: any, b: any) => b[0].final - a[0].final).slice(0, 20).forEach(([c, i]: any) => { if (events.some((e: any) => e.city === i))
             return; ev(c.founded, 'found', `${reference(i)}建城`, c.r, { city: i }); });
         // 古城的兴与废
-        real.filter(([c]) => c.lost).forEach(([c, i]) => { ev(c.founded, 'found', `${reference(i)}建城（${D.ancient[c.ancient].name}）`, c.r, { city: i }); ev(c.ruined, 'ruin', `${reference(i)}${CAUSE[c.cause]}，沦为废墟`, c.r, { city: i }); });
+        real.filter(([c]: any) => c.lost).forEach(([c, i]: any) => { ev(c.founded, 'found', `${reference(i)}建城（${D.ancient[c.ancient].name}）`, c.r, { city: i }); ev(c.ruined, 'ruin', `${reference(i)}${CAUSE[c.cause]}，沦为废墟`, c.r, { city: i }); });
         // 大瘟疫
-        plagues.forEach((p, k) => { let big = -1, bp = 0; real.forEach(([c, i]) => { if (c.r === p.r) {
+        plagues.forEach((p: any, k: any) => { let big = -1, bp = 0; real.forEach(([c, i]: any) => { if (c.r === p.r) {
             const v = popAt(i, p.year);
             if (v > bp) {
                 bp = v;
@@ -396,17 +396,17 @@
             }
         } }); ev(p.year, 'plague', `大瘟疫自${big >= 0 ? reference(big) : '某地'}蔓延${p.cont ? '，' + p.cont + '一带' : '，各地'}城市人口锐减`, p.r, { plague: k }); }); // 死者人数由政权推演在人口账本上结算后补记
         // 现在的等级门槛（用于按人口推算各年代的城市等级）
-        const tierMin = t => { let m = Infinity; S.forEach(s => { if (s.tier === t && s.pop < m)
+        const tierMin = (t: any) => { let m = Infinity; S.forEach((s: any) => { if (s.tier === t && s.pop < m)
             m = s.pop; }); return m < Infinity ? m : null; };
         return {
-            cities: cities.map(c => ({ name: c.name, x: c.x, y: c.y, r: c.r, founded: c.founded, ruined: c.ruined, cause: c.cause ? CAUSE[c.cause] : null, type: c.type, tier: c.tier, ...(S[c.k]?.treeCity && {treeCity:true}), fort: c.fort, lost: c.lost, ancient: c.lost ? c.ancient : -1, idx: c.k, peakPop: c.peakPop, peakYear: c.peakYear, final: c.final })),
-            pop, popStep: STEP, popN: nT, E, roads, lanes, regionPop, popF, popStepF: FSTEP, popNF: nTf, regionPopF, plagues: plagues.map(p => ({ year: p.year, x: R.cx[p.r], y: R.cy[p.r], cont: p.cont })), plagueRaw: plagues.map(p => ({ year: p.year, r: p.r, radius: p.radius, sev: p.sev, cont: p.cont })), events,
+            cities: cities.map((c: any) => ({ name: c.name, x: c.x, y: c.y, r: c.r, founded: c.founded, ruined: c.ruined, cause: c.cause ? CAUSE[c.cause] : null, type: c.type, tier: c.tier, ...(S[c.k]?.treeCity && {treeCity:true}), fort: c.fort, lost: c.lost, ancient: c.lost ? c.ancient : -1, idx: c.k, peakPop: c.peakPop, peakYear: c.peakYear, final: c.final })),
+            pop, popStep: STEP, popN: nT, E, roads, lanes, regionPop, popF, popStepF: FSTEP, popNF: nTf, regionPopF, plagues: plagues.map((p: any) => ({ year: p.year, x: R.cx[p.r], y: R.cy[p.r], cont: p.cont })), plagueRaw: plagues.map((p: any) => ({ year: p.year, r: p.r, radius: p.radius, sev: p.sev, cont: p.cont })), events,
             tiers: { metropolis: tierMin('metropolis'), city: tierMin('city') }
         };
     }
     // 先结算峰值，供奇观选址、教会和时间线共享。打开地图时不再改写城市。
-    function settlePeaks({ cities, popF, popNF, popStepF, E }) {
-        cities.forEach((c, i) => {
+    function settlePeaks({ cities, popF, popNF, popStepF, E }: any) {
+        cities.forEach((c: any, i: any) => {
             c.peakPop = 0;
             c.peakYear = c.founded;
             for (let j = 0; j < popNF; j++) {
@@ -419,9 +419,9 @@
         });
     }
     // 以最终人口账本的十年采样为准。最后一个区间可能不足十年。
-    function milestones(C) {
+    function milestones(C: any) {
         const { cities, popF: pop, popNF: n, popStepF: step, E } = C;
-        const out = [], marks = [[1e5, '十万'], [5e5, '五十万'], [1e6, '百万']];
+        const out: any = [], marks: any = [[1e5, '十万'], [5e5, '五十万'], [1e6, '百万']];
         let lead = -1, leadSince = 0, next = 0;
         for (let j = 0; j < n; j++) {
             const y = Math.min(E, j * step), from = j ? (j - 1) * step : y;
@@ -436,7 +436,7 @@
                 }
             }
             // 在本段内比较所有达到门槛的城市。期末最大的一座可能更晚才越线。
-            const crossing = (a, b) => a >= 0 ? from : from + (y - from) * (-a / (b - a));
+            const crossing = (a: any, b: any) => a >= 0 ? from : from + (y - from) * (-a / (b - a));
             while (next < marks.length && max >= marks[next][0]) {
                 const [target, label] = marks[next++];
                 let first = -1, at = Infinity;
@@ -476,7 +476,7 @@
             lead = best;
             leadSince = y;
         }
-        return out.sort((a, b) => a.year - b.year);
+        return out.sort((a: any, b: any) => a.year - b.year);
     }
     G.HistoryCities = { cityExists, roadRecord, reference, resolveEvent, run, settlePeaks, milestones, shipping };
 })(typeof self !== 'undefined' ? self : this);

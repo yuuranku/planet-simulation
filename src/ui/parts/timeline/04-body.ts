@@ -874,7 +874,7 @@
                 x.fillStyle = `rgb(${STAGE_COL[s]})`;
                 x.fillRect(X(a), y0 + 3, Math.max(1, X(b) - X(a)), ROW_H - 6);
             }
-            if (row.kind === 'ancient') {
+            if (row.fallen) {
                 x.font = '10px sans-serif';
                 x.fillStyle = '#8b7f70';
                 x.fillText('亡', X(row.end) + 4, y0 + ROW_H / 2);
@@ -889,7 +889,7 @@
         for (let s: any = 1; s <= 8; s++)
             if (row.ages[s] != null && row.ages[s] < row.end)
                 ages.push(`${row.stageNames[s]} ${row.ages[s]}`);
-        return `${row.name}（${cultureOwner(row)} · ${row.type}文明 · 文化库：${row.lib}）\n${ages.join(' → ')}${row.kind === 'ancient' ? `\n约${dateLabel(row.end)}衰亡，故地并入${row.succ >= 0 ? H.civs[row.succ].name : '后来者'}` : ''}${row.titles ? `\n政体称谓：${[row.titles[2], row.titles[3], row.titles[4], row.titles[5]].filter(Boolean).join(' → ')}` : ''}`;
+        return `${row.name}（${cultureOwner(row)} · ${row.type}文明 · 文化库：${row.lib}）\n${ages.join(' → ')}${row.fallen ? `\n约${dateLabel(row.end)}衰亡，故地并入${row.succ >= 0 ? H.civs[row.succ].name : '后来者'}` : ''}${row.titles ? `\n政体称谓：${[row.titles[2], row.titles[3], row.titles[4], row.titles[5]].filter(Boolean).join(' → ')}` : ''}`;
     }
     // 人口只读最近一个不晚于当前年份的采样，不插值也不借用未来数据。
     function humanSnapshotAt(y: any) {
@@ -973,6 +973,16 @@
             rows.unshift(['词条日期', `${dateLabel(y)}；关联人口取第 ${snap.year} 年采样`]);
         return rows;
     }
+    function latestLocal(records: any, r: any, y: any, migration: any = false) {
+        const hits: any[] = [];
+        let latest = -Infinity;
+        for (const e of records || []) {
+            if (e.year > y || e.year < latest || (migration ? e.from !== r && e.to !== r : e.region !== r)) continue;
+            if (e.year > latest) { latest = e.year; hits.length = 0; }
+            hits.push(e);
+        }
+        return hits;
+    }
     function humanRows(r: any, y: any) {
         if (!H.human)
             return [];
@@ -982,48 +992,51 @@
         if (snap.offsets[r] === undefined || snap.offsets[r + 1] === undefined)
             return [['人口记录', `第 ${snap.year} 年 · 无此地区数据`]];
         const peoples=H.human.peoples;
-        const empty=peoples?.disasters.find((z: any)=>z.r===r && z.year<=y && y<(z.reopened ?? Infinity));
+        const disaster=peoples?.disasters?.findLast((z: any)=>z.r===r && z.year<=y);
+        const empty=disaster && y<(disaster.reopened ?? Infinity) ? disaster : null;
         if(empty) return [['人口记录','魔灾封闭区 · 无人居住'],['灾变记录',dateLabel(empty.year)+'有 '+empty.moved.toLocaleString('zh-CN')+' 人撤离，'+empty.dead.toLocaleString('zh-CN')+' 人遇难']];
         const rows = humanGroupRows([r], snap), changes = H.human.exchange || [];
+        if(disaster && disaster.reopened<=y) rows.push(['灾变记录', `${dateLabel(disaster.year)}撤离 ${disaster.moved.toLocaleString('zh-CN')} 人、遇难 ${disaster.dead.toLocaleString('zh-CN')} 人；${dateLabel(disaster.reopened)}恢复宜居，首批迁入 ${(disaster.resettled ?? 0).toLocaleString('zh-CN')} 人`]);
         if(peoples?.initial[r]>0) rows.push(['最早居民', H.human.species[peoples.founder[r]].label+' · '+peoples.initial[r].toLocaleString('zh-CN')+' 人']);
         const state=H.polities[ownerAt(r,y)]?.community?.findLast((a: any)=>a.year<=y);
         if(state && (tlApp.data.magic || H.human.species.length>1))
             rows.push(['族群政策',state.policy]);
         rows[0] = ['人口记录', `${dateLabel(y)}约 ${Math.round(regPopAt(r, y)).toLocaleString('zh-CN')} 人（户口逐十年记账）· 族群构成取第 ${snap.year} 年采样`];
         rows.push(...humanTraitRows(r, snap, y));
-        let latest: any = null;
-        for (const e of changes)
-            if (e.region === r && e.year <= y && (!latest || e.year > latest.year))
-                latest = e;
-        if (latest) {
-            const trait = G.HumanRules.TRAITS.find((t: any) => t.id === latest.trait);
-            rows.push(['文化交流', `第 ${latest.year} 年 · 部分居民由${cultureName(latest.targetCulture)}转向${cultureName(latest.sourceCulture)}；当地吸收${trait ? trait.label : latest.trait}词条`]);
+        const exchanges = latestLocal(changes, r, y);
+        if (exchanges.length) {
+            const text = exchanges.map((e: any) => {
+                const trait = G.HumanRules.TRAITS.find((t: any) => t.id === e.trait);
+                return `${cultureName(e.targetCulture)}部分居民转向${cultureName(e.sourceCulture)}，当地吸收${trait?.label || e.trait}词条`;
+            });
+            rows.push(['文化交流', `第 ${exchanges[0].year} 年 · ${text.join('；')}`]);
         }
-        let migration: any = null;
-        for (const e of H.human.migration || [])
-            if ((e.from === r || e.to === r) && e.year <= y && (!migration || e.year > migration.year))
-                migration = e;
-        if (migration) {
-            const who = H.human.species[migration.species];
-            const route = migration.to === r ? '迁入' : '迁出';
-            rows.push(['迁徙记录', `第 ${migration.year} 年 · ${who ? who.label : '未知种族'}${route} ${Math.round(migration.population).toLocaleString('zh-CN')} 人（每期仅保留部分记录）`]);
-            rows.push(['迁徙条件', `路程 ${migration.travelDays.toFixed(1)} 天 · 折算成本 ${migration.costDays.toFixed(1)} 天 · ${migration.reason}`]);
+        const moves = latestLocal(H.human.migration, r, y, true);
+        if (moves.length) {
+            const prefix = (i: any) => moves.length > 1 ? `${i+1}. ` : '';
+            const records = moves.map((e: any, i: any) => `${prefix(i)}${H.human.species[e.species]?.label || '未知种族'}${e.to===r?'迁入':'迁出'} ${e.population.toLocaleString('zh-CN')} 人`);
+            const costs = moves.map((e: any, i: any) => `${prefix(i)}路程 ${e.travelDays.toFixed(1)} 天 · 折算成本 ${e.costDays.toFixed(1)} 天 · ${e.reason}`);
+            const inbound = moves.reduce((n: any, e: any)=>n+(e.to===r?e.population:0),0);
+            const outbound = moves.reduce((n: any, e: any)=>n+(e.from===r?e.population:0),0);
+            const subtotal = moves.length>1 ? `样本合计迁入 ${inbound.toLocaleString('zh-CN')} 人、迁出 ${outbound.toLocaleString('zh-CN')} 人 · ` : '';
+            rows.push(['迁徙记录', `第 ${moves[0].year} 年 · ${subtotal}${records.join('；')}（仅列该期留存样本）`]);
+            rows.push(['迁徙条件', costs.join('；')]);
         }
         const economy = H.human.economy;
         if (economy && y >= H.E && snap.year === H.E) {
             const demand = economy.foodDemand[r], available = economy.foodAvailable[r], cost = economy.unitCost[r];
             if (Number.isFinite(demand) && Number.isFinite(available))
-                rows.push(['终局粮食估计', `需求 ${Math.round(demand).toLocaleString('zh-CN')} · 可用 ${Math.round(available).toLocaleString('zh-CN')} 人年粮（不含库存和海贸）`]);
+                rows.push(['终局粮食估计', `需求 ${Math.round(demand).toLocaleString('zh-CN')} · 可用 ${Math.round(available).toLocaleString('zh-CN')} 人年粮（不计库存）`]);
             if (economy.foodProduction && economy.foodImport && economy.foodExport) {
                 const f = (v: any) => Math.round(v).toLocaleString('zh-CN');
-                rows.push(['粮食来源', `当地生产 ${f(economy.foodProduction[r])} + 输入 ${f(economy.foodImport[r])} − 输出 ${f(economy.foodExport[r])} 人年粮`]);
+                rows.push(['粮食来源', `本地净产 ${f(economy.foodProduction[r])} + 输入 ${f(economy.foodImport[r])} − 输出 ${f(economy.foodExport[r])}${economy.militaryExtra?.[r] > 0 ? ` − 驻军加餐 ${f(economy.militaryExtra[r])}` : ''} 人年粮`]);
             }
             if (Number.isFinite(cost))
                 rows.push(['供粮成本估计', `${cost.toFixed(1)} 劳动小时/人年粮（非交易价格）`]);
             if (economy.guards[r] > 0)
-                rows.push(['要塞供养', `${economy.guards[r].toLocaleString('zh-CN')} 人年粮/年 · 供养后余粮 ${Math.round(economy.foodAfterFort[r] - demand).toLocaleString('zh-CN')} 人年粮`]);
+                rows.push(['要塞供养', `驻军 ${economy.guards[r].toLocaleString('zh-CN')} 人${economy.militaryLaborLoss?.[r] > 0 ? ` · 净产已扣除驻守减产 ${Math.round(economy.militaryLaborLoss[r]).toLocaleString('zh-CN')} 人年粮` : ''} · 供养后余粮 ${Math.round(economy.foodAfterFort[r] - demand).toLocaleString('zh-CN')} 人年粮`]);
         }
-        rows.push(['推演条件', '适温、食物、时代承载之限、治理与民怨参与人口变化；战乱、破城、饥荒、瘟疫、民变直接减员；粮食不含库存和海贸']);
+        rows.push(['推演条件', '适温、食物、时代承载之限、治理与民怨参与人口变化；战乱、破城、饥荒、瘟疫、民变直接减员；粮食不计库存；海运调粮仅限已开通、至少一端为远古港镇且两端仍存在的航线']);
         return rows;
     }
     // 环形图：构成比例一眼可见；中心写最大一项的占比

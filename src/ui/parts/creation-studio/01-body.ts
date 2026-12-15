@@ -55,7 +55,7 @@
     const tx = (mode: any, fn: any) => openDB().then((db: any) => new Promise((res, rej) => { const t = db.transaction('drafts', mode), q = fn(t.objectStore('drafts')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('草稿读写失败')); }));
     async function gzip(bytes: any) { if (typeof CompressionStream !== 'function')
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
-    function gzipDraft(doc: any): any { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1703r1'); const done = (fn: any, value: any) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: any = {}; for (const k of Object.keys(doc))
+    function gzipDraft(doc: any): any { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1704'); const done = (fn: any, value: any) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: any = {}; for (const k of Object.keys(doc))
         if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
             snapshot[k] = doc[k]; snapshot._summaryLakes = S?.doc === doc ? analysisLakes(S) : doc.generatedLakes || doc.currentLakes; worker.postMessage(snapshot); }); }
     async function gunzip(bytes: any) { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b)
@@ -682,6 +682,8 @@
             if (before && before.name !== d.name) {
                 push({ type: 'state', before, after: C.snapshotState(d, ['name']) });
             }
+            if (before && S.follow && d.name === S.baseDoc?.name)
+                setPending(differsFromBase(), false);
         });
         setupCanvas();
         window.addEventListener('keydown', onKey);
@@ -738,6 +740,7 @@
     function show(state: any) {
         buildStudio();
         S = state;
+        if (!S.busy) ui.busy.hidden = true;
         on = true;
         document.body.classList.add('ed-on');
         document.body.classList.toggle('ed-solo', !S.follow);
@@ -764,6 +767,7 @@
     }
     function close() {
         openSequence++;
+        if (ui && !on) ui.busy.hidden = true;
         if (ui?.modal.querySelector('.st-publish, .mge'))
             ui.modal.querySelector('[data-r="0"]').click();
         if (!ui || !on)
@@ -774,8 +778,26 @@
         pinch = panning = null;
         cancelCityDrag();
         cancelStroke();
-        flushSave();
+        // 只在保存成功、仍是原会话且没有重新打开时释放草稿。
+        const closing = S;
+        clearTimeout(closing.saveT);
+        clearTimeout(closing.coastT);
+        clearTimeout(closing.scrT);
+        clearTimeout(closing.brushFrame?.timer);
+        flushSave().then(() => {
+            if (on || S !== closing || closing.dirty || closing.saveP || closing.saveErr || closing.busy || closing.applying) return;
+            S = null;
+        }).catch(console.warn);
         on = false;
+        if (raf) cancelAnimationFrame(raf);
+        raf = 0;
+        fullDrawPending = false;
+        for (const cv of [ui.cv, scene, labels, natCv, scr, lakeCv, riverLayer?.cv])
+            if (cv) cv.width = cv.height = 0;
+        sceneOwner = scene = riverLayer = lakeCv = scr = scrCtx = null;
+        sceneKey = '';
+        ui.bar.replaceChildren();
+        $('stPanel').replaceChildren();
         clearTimeout(S.lakeTimer);
         S.analysisWorker?.terminate();
         S.analysisWorker = null;
@@ -796,8 +818,10 @@
     async function exitEdit() {
         cancelCityDrag();
         cancelStroke();
+        const exiting = S;
         busy('正在保存草稿…');
         await flushSave();
+        if (S !== exiting || !on) return;
         busy(null);
         if (S.saveErr) {
             toast('退出前未能保存草稿，修改仍在当前页面，请重试：' + S.saveErr);

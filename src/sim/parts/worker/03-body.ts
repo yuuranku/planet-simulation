@@ -59,7 +59,7 @@
         GWor.Noise.setCoastVersion(earthReference || cfg.terrainInput ? 1 : cfg.terrainV); // 海岸规则随世界版本：模拟（河口、港口、城址）与显示共用；作者画定的海岸不加扭曲
         editorNature = null;
         boundNature = null;
-        STRIP_JOBS.clear(); // 新世界作废所有在途条带
+        abortStripJobs(); // 新世界作废所有在途条带
         // Stage codes also serve single-stage editor tools. Weight them for a complete world here.
         const milestones = [[0, 0], [0.865, 0.15], [0.955, 0.26], [0.968, 0.36], [0.971, 0.85], [0.972, 0.88], [0.976, 0.96], [1, 1]];
         const progress = (stage: string, f: number) => {
@@ -685,6 +685,7 @@
         });
         // 所有准备及消息复制成功后才切换世界；失败时页面和线程仍指向旧世界。
         world = nextWorld;
+        brushLakes = null;
         atlas = display;
         deepLayers.clear();
         RWor = nextRenderer;
@@ -692,7 +693,7 @@
         editorNature = null;
         boundNature = null;
         terrainPreviews.clear();
-        STRIP_JOBS.clear();
+        abortStripJobs();
         OVERLAY_TASKS.length = 0;
         OVERLAY_DATA = null;
         overlayPost = null;

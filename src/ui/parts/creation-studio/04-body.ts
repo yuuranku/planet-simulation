@@ -760,6 +760,7 @@
                 S.sel.country = countrySel;
         }
         const shown = layer === 'province' && countrySel != null ? list.filter((p: any) => p.country === countrySel) : scopedLanguage ? list.filter((l: any) => culture && l.culture === culture.id) : list;
+        const unbound = scopedLanguage ? list.filter((l: any) => l.culture == null) : [];
         const selectedFields = current ? `<label class="st-num"><span>名称</span><input value="${esc(current.name)}" data-ename="${current.id}" maxlength="24"></label><label class="st-num"><span>颜色</span><input type="color" value="${hex(current.color)}" data-ecolor="${current.id}"></label>` : '';
         let body = selectedFields;
         if (layer === 'country' && current) {
@@ -827,9 +828,14 @@
         const empty = !list.length || (localProvince ? !!country : scopedLanguage ? !!culture : false) && !shown.length;
         const create = current ? `<button type="button" class="st-link" data-act="addEnt">＋ 新建${name}</button>` : '';
         let h = scope + sec(current ? `选中${name}` : `选择或新建${name}`, body, create);
+        if (unbound.length) {
+            const note = culture ? `可将以下语言归入「${esc(culture.name)}」。` : '请选择或新建文明，再将语言归入该文明。';
+            h += sec(`未归属语言（${unbound.length}）`, `<p class="st-note">${note}未操作前保留原有范围。</p>` + unbound.map((l: any) =>
+                `<div class="st-row"><b>${esc(l.name)}</b><button class="btn ghost" data-ent-center="${l.id}">定位</button><button class="btn ghost" data-bind-language="${l.id}" ${culture ? '' : 'disabled'}>归入当前文明</button><button class="btn ghost" data-del="${l.id}">删除</button></div>`).join(''));
+        }
         h += genBlock(layer, name, world, local, localProvince ? '本国' : '本文明', empty) + '<!--gen-end-->';
         const label = layer === 'culture' ? cultureLabels(d) : (e: any) => e.name;
-        h += sec(`${name}列表（${shown.length}）`, `<input class="st-search" data-search="${layer}" value="${esc(search)}" placeholder="搜索${name}" aria-label="搜索${name}"><div class="st-ents">${shown.map((e: any) => `<button class="st-entity-row${e.id === sel ? ' on' : ''}" data-ent="${e.id}" data-search-name="${esc(label(e).toLocaleLowerCase())}" ${search && !label(e).toLocaleLowerCase().includes(search.toLocaleLowerCase()) ? 'hidden' : ''}><i style="background:${hex(e.color)}"></i><span>${esc(label(e))}</span><small>${e.src === 'auto' ? '自动' : e.src === 'edited' ? '已改' : ''}</small></button>`).join('') || `<p class="st-note">${layer === 'province' && countrySel != null ? '当前国家' : ''}还没有${name}。</p>`}</div><div class="st-row"><button class="btn ghost" data-act="addEnt" ${(layer === 'province' && countrySel == null || scopedLanguage && !culture) ? 'disabled' : ''}>＋ 新建${name}</button></div>`);
+        h += sec(`${name}列表（${shown.length}）`, `<input class="st-search" data-search="${layer}" value="${esc(search)}" placeholder="搜索${name}" aria-label="搜索${name}"><div class="st-ents">${shown.map((e: any) => `<button class="st-entity-row${e.id === sel ? ' on' : ''}" data-ent="${e.id}" data-search-name="${esc(label(e).toLocaleLowerCase())}" ${search && !label(e).toLocaleLowerCase().includes(search.toLocaleLowerCase()) ? 'hidden' : ''}><i style="background:${hex(e.color)}"></i><span>${esc(label(e))}</span><small>${e.src === 'auto' ? '自动' : e.src === 'edited' ? '已改' : ''}</small></button>`).join('') || `<p class="st-note">${scopedLanguage && list.length ? (culture ? '当前文明还没有语言。' : '选择文明查看已归属语言。') : (layer === 'province' && countrySel != null ? '当前国家' : '') + '还没有' + name + '。'}</p>`}</div><div class="st-row"><button class="btn ghost" data-act="addEnt" ${(layer === 'province' && countrySel == null || scopedLanguage && !culture) ? 'disabled' : ''}>＋ 新建${name}</button></div>`);
         if (layer === 'country' && d.countries.length)
             h += sec('修整', '<div class="st-row"><button class="btn ghost" data-act="repairCountryShore">补齐岸边归属</button></div><p class="st-note">只修复周围陆地同属一国的海岸和湖岸空缺，并从该国已有省份接续省界。可撤销。</p>');
         if (list.length || layer === 'province') {
@@ -1029,6 +1035,8 @@
     }
     function checked() { ensureAnalysis(); if (S.checkDirty || !S.checkResult) {
         S.checkResult = C.check(doc(), S.A);
+        const stale = doc().roads.filter((r: any) => r.needsRebuild).length;
+        if (stale) S.checkResult.unshift({ level: 'warn', text: `${stale} 条路线因城市变动而失效，请到「陆路与水路」重算自动交通或删除失效路线。` });
         S.checkDirty = false;
     } return S.checkResult; }
     function checkPanel() {
@@ -1178,6 +1186,7 @@
         for (const layer of C.LABELS)
             if (S.sel[layer] != null && !C.entity(d, layer, S.sel[layer]))
                 S.sel[layer] = null;
+        if (S.sel.language != null && C.entity(d, 'language', S.sel.language)?.culture !== S.sel.culture) S.sel.language = null;
         if (S.provCountry != null && !C.entity(d, 'country', S.provCountry))
             S.provCountry = null;
         if (r.type === 'cityMove' && S.step === 'province' && S.city != null)
@@ -1398,7 +1407,7 @@
     }
     function buildCoast(box: any) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1703r1');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1704');
         worker.onmessage = (e: any) => {
             worker.terminate();
             if (st.coastWorker === worker)

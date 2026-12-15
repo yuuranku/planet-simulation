@@ -335,7 +335,7 @@
     let worker: any = null, seq: any = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1702');
+        worker = new Worker('core/worker.js?build=1704');
         worker.onmessage = (e: any) => onMsg(e.data);
         worker.onerror = (e: any) => {
             const error: any = new Error('推演线程失败：' + e.message);
@@ -352,7 +352,7 @@
     function call(type: any, payload: any): any {
         const id = ++seq;
         const promise = new Promise((resolve: any, reject: any) => { pending.set(id, { resolve, reject, type }); try {
-            postMain({ type, id, ...payload });
+            postMain({ ...payload, type, id });
         }
         catch (error: any) {
             pending.delete(id);
@@ -373,15 +373,24 @@
         request.reject(new DOMException('历史加载已取消', 'AbortError'));
     };
     appMain.generatePerson = async (request: any) => {
-        const worldKey = appMain.worldKey();
-        if (request.worldKey !== worldKey)
+        if (!appMain.state || !appMain.data || pendingGeneration)
+            throw new Error('请先打开世界并等待推演完成。');
+        // 个人地球的存档键固定；即便键不变，也不能把上一张地图的回执写回新图。
+        const source = appMain.data, worldKey = appMain.worldKey();
+        if (request?.worldKey !== worldKey)
             throw new Error('人物请求不属于当前世界。');
         const response = await call('personGenerate', { request });
-        if (appMain.worldKey() !== worldKey)
+        if (pendingGeneration || appMain.data !== source || !appMain.state || appMain.worldKey() !== worldKey)
             throw new Error('生成期间已切换世界，请在当前世界重新生成人物。');
         return G.Life.validateRecord(response.data, worldKey);
     };
     function onMsg(m: any) {
+        if (m.type === 'aborted') {
+            const request = pending.get(m.id);
+            pending.delete(m.id);
+            request?.reject(new DOMException('世界已更新，请重新请求', 'AbortError'));
+            return;
+        }
         if (m.type === 'progress')
             return onProgress(m);
         if (m.type === 'terrainPreview') {
@@ -504,8 +513,11 @@
     }
     appMain.render = function (req: any, onPixels: any) {
         const id = ++seq;
-        const p = new Promise((resolve: any, reject: any) => pending.set(id, { resolve, reject, onPixels }));
-        postMain({ type: 'render', id, req });
+        const p = new Promise((resolve: any, reject: any) => {
+            pending.set(id, { resolve, reject, onPixels, type: 'render' });
+            try { postMain({ type: 'render', id, req }); }
+            catch (error: any) { pending.delete(id); reject(error); }
+        });
         const out: any = onPixels ? p : p.then(async (m: any) => {
             const img = new ImageData(new Uint8ClampedArray(m.buf.buffer || m.buf), req.w, req.h);
             let result: any;
@@ -528,10 +540,13 @@
         });
         return Object.assign(out, { renderId: id });
     };
-    appMain.cancelRender = function (id: any) { const request = pending.get(id); if (request) {
+    appMain.cancelRender = function (id: any) {
+        const request = pending.get(id);
+        if (request?.type !== 'render') return;
         pending.delete(id);
         request.reject(new DOMException('渲染已取消', 'AbortError'));
-    } postMain({ type: 'cancelRender', id }); };
+        postMain({ type: 'cancelRender', id });
+    };
     // ---------- 推演 ----------
     const STAGES = ['板块漂移', '大陆核心', '板块边界', '地壳均衡', '山脉细节', '水力侵蚀', '四季气候', '气候分类', '水系汇流', '河流流量', '流域划分', '河道描绘', '文明', '等高线与气象场'];
     // 加载大标题：趣味说法（按当前阶段切换）；下方小字是实际正在计算的内容
@@ -764,7 +779,7 @@
     async function onReady(m: any) {
         if (!pendingGeneration)
             return;
-        const { reroll, creationBuild, editAfterLoad, importedRecord, earthArchive } = pendingGeneration.opts || {};
+        const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive } = pendingGeneration.opts || {};
         appMain.state = pendingGeneration.state;
         const reference = pendingGeneration.earthGeography;
         appMain.historyShore = reference ? (() => {
@@ -846,12 +861,15 @@
         syncRollBtn();
         appMain.editInfo = null;
         appMain.loadEditInfo().catch(console.warn);
+        let creationNotice: any;
         if (creationBuild) {
-            const cs = m.stats && m.stats.creation;
+            const cs = m.info.hasHistory && m.stats?.creation;
             const extra = cs ? (cs.layers.includes('country') ? `：${cs.matched} 国承袭历史政权、${cs.created} 国在终年立国，${cs.transfers} 片土地按你的国界定界` : `：采用了你设定的${cs.layers.map((k: any) => (({ cities: '城市', country: '国家', province: '省份', culture: '文化', language: '语言', religion: '宗教', roads: '陆路', waterways: '水路' } as any))[k]).join('、')}`) + (cs.notes && cs.notes.length ? `。注意：${cs.notes.join('；')}` : '') : '';
-            setTimeout(() => toastMain(`历史已按你的世界重新推演${extra}`, 7000), 3400);
+            creationNotice = m.info.hasHistory ? `历史已按你的世界重新推演${extra}` : '已按当前编辑生成地图，未推演历史';
         }
-        const savedRec = await saveWorld(true, creationBuild?.replacesKey, earthArchive);
+        const savedRec = await saveWorld(true, creationBuild?.replacesKey, earthArchive, importedRecord);
+        if (importHandle && savedRec && appMain._lastSaveSucceeded)
+            await files.set(savedRec.key, importHandle);
         if (creationBuild && savedRec && appMain._lastSaveSucceeded) {
             if (creationBuild.replacesKey && creationBuild.replacesKey !== newKey) {
                 const linked = await files.get(creationBuild.replacesKey);
@@ -862,7 +880,7 @@
                 await creationBuild.onDone(savedRec, m);
             }
             catch (e: any) {
-                toastMain('地图已保存，关联创作草稿时出错：' + e.message);
+                creationNotice = '地图已保存，关联创作草稿时出错：' + e.message;
             }
         }
         if (reroll && reroll.oldKey !== newKey) {
@@ -882,7 +900,9 @@
         }
         G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
         const rollToast = () => {
+            if (importedRecord && !appMain._lastSaveSucceeded) return '已打开导入的地图，但本机保存失败。请先另存为文件。';
             if (m.info.cacheWarning) return '已保存个人设置。浏览器空间不足或写入失败，下次打开需重新推演：' + m.info.cacheWarning;
+            if (creationNotice) return appMain._lastSaveSucceeded ? creationNotice : '地图已生成，但未能保存到本机';
             if (!reroll && m.info.fromEarthCache) return '已打开本机保存的个人地球';
             if (!reroll)
                 return `推演完成 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒 · 网格 ${m.W}×${m.H}`;
@@ -894,7 +914,7 @@
             }
             return `「${reroll.label}」及相关图已重摇 · 环节第 ${(G.Config.rollsOf(appMain.state)[reroll.group] || 0) + 1} 版 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒`;
         };
-        toastMain(rollToast(), m.info.cacheWarning ? 9000 : 3200);
+        toastMain(rollToast(), m.info.cacheWarning ? 9000 : creationNotice ? 7000 : 3200);
         renderFileInfo();
         if (editAfterLoad)
             G.Studio.editWorld(appMain.state, mainDollar('worldName').textContent);

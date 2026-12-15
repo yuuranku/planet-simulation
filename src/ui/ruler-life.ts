@@ -5,7 +5,7 @@
     const ACC: any = {
         found: '开国称尊', unite: '统一诸部', secede: '割据自立', usurp: '代前朝而立', coup: '政变夺位', revolution: '革命建政', rebel: '起义称王', rebel2: '众推为首领',
         restore: '复国即位', independence: '领导独立', holy: '教团推举', elect: '当选执政', theo: '教团选立', kurultai: '诸部大会推举', inherit: '旁支入继', adopt: '外戚入继',
-        son: '子承父位', son2: '庶子继位', brother: '兄终弟及', nephew: '侄承叔位', grandson: '孙承祖位', cousin: '宗亲入继', regency: '幼主即位', abdicated: '受禅继位'
+        succession: '继位', transfer: '受禅继位', son: '子承父位', son2: '庶子继位', brother: '兄终弟及', nephew: '侄承叔位', grandson: '孙承祖位', cousin: '宗亲入继', regency: '幼主即位', abdicated: '受禅继位'
     };
     const FATE: any = { ill: '病逝', old: '寿终', young: '早夭', battle: '战殁', murdered: '遇弑', accident: '意外身亡', abdicate: '退位', deposed: '被废', captive: '国破被俘', suicide: '殉国', killed: '为乱军所杀', term: '任满卸任', reigning: '在位' };
     const CN = '〇一二三四五六七八九';
@@ -17,8 +17,23 @@
     const pick = (r: any, a: any) => a[Math.floor(r() * a.length) % a.length];
     const HD = G.HistoryDate, mon = (y: any) => HD.time(y), D = (y: any) => HD.label(y); // 生平按月记，同一年里的先后一目了然
     // 生月：独立的随机流，不扰动原有的文字抽签；保证即位时的岁数正好是记载的即位年龄
-    const calendarRate=(H: any,r: any)=>r[11]===undefined ? 1 : H.calendar.yearDays*H.calendar.dayHours/(365.25*24);
+    const calendarRate=(H: any,r: any)=>r[11]===undefined ? 1 : (H.calendar?.yearDays ?? 365.25)*(H.calendar?.dayHours ?? 24)/(365.25*24);
     const bornOf = (p: any, k: any, r: any, H: any) => mon(r[0] - ((r[7] || 30) + rng((p + 1) * 15485863 + k * 32452843 + (H.W || 0) + 1)() * .9)/calendarRate(H,r));
+    // 世系先抽取上位方式，实际年龄可能来自另一份任期表。新旧存档共用校验，不改写历史。
+    function accession(H: any,p: any,i: any) {
+        const R=H.polities[p].rulers, r=R[i], prev=R[i-1];
+        const kind=r[6] || (i ? 'succession' : 'found');
+        if (!prev || !['brother','son','son2','grandson','regency','abdicated'].includes(kind)) return kind;
+        const maturity=H.human?.species?.[r[10]]?.life?.maturity || 16;
+        const born=bornOf(p,i,r,H), prior=bornOf(p,i-1,prev,H);
+        if (kind==='brother') return born>prior ? kind : 'succession';
+        const adult=H.human?.species?.[prev[10]]?.life?.maturity || 16;
+        const gap=(born-prior)*calendarRate(H,prev);
+        const compatible=gap>=adult*(kind==='grandson'?2:1) && (prev[10]==null || r[10]==null || prev[10]===r[10]);
+        if (kind==='regency') return r[7]<maturity ? kind : 'succession';
+        if (!compatible) return kind==='abdicated' ? 'transfer' : 'succession';
+        return kind;
+    }
     // 一位君主的生平。T：时间线提供的查询（国名、城名、都城、疆土、日期格式）
     function build(H: any, p: any, i: any, T: any) {
         const q = H.polities[p], R = q.rulers || [], r = R[i];
@@ -26,9 +41,10 @@
             return null;
         const rand = rng((p + 1) * 7919 + i * 104729 + (H.W || 0));
         const nx = R[i + 1] || null, pv = i ? R[i - 1] : null, end = q.died === null || q.died === undefined ? H.E : q.died;
-        const acc = r[6] || (i ? 'son' : 'found'), accAge = r[7] || 30, fate = r[8] || (nx ? 'ill' : q.died === null || q.died === undefined ? 'reigning' : 'ill'), after = r[9] || 0;
+        const acc = accession(H,p,i), nextAcc = nx && accession(H,p,i+1), accAge = r[7] || 30, fate = r[8] || (nx ? 'ill' : q.died === null || q.died === undefined ? 'reigning' : 'ill'), after = r[9] || 0;
         const start = r[0], stop = nx ? nx[0] : end, reign = Math.max(0, stop - start);
         const currentUnknown = !!q.creationCurrent?.rulerUnresolved && i === R.length - 1 && fate === 'reigning';
+        const tenure = HD.duration(start, fate === 'reigning' && !currentUnknown ? H.E + 11 / 12 : stop);
         const before=calendarRate(H,r), maturity=H.human?.species?.[r[10]]?.life?.maturity || 16;
         const birth = bornOf(p, i, r, H), death = fate === 'reigning' ? null : mon(Math.min(H.E + 11 / 12, stop + after));
         const mage=q.mageReigns?.find((m: any)=>m.i===i), rate=r[11]??1;
@@ -44,7 +60,7 @@
         const out: any = [], ev = (year: any, kind: any, text: any) => out.push({ year, kind, text });
         // 一、出身
         const bornAt = capCity(birth) || (nomad ? '草原上的王帐' : '');
-        const parent: any = ({ son: `${pName}的长子`, son2: `${pName}的庶子`, regency: `${pName}的${rand() < 0.7 ? '儿子' : '孙子'}`, abdicated: `${pName}的儿子`, brother: `${pName}的弟弟`, nephew: `${pName}的侄子`, grandson: `${pName}的孙子`,
+        const parent: any = ({ son: `${pName}的长子`, son2: `${pName}的庶子`, regency: `${houseName || '王室'}的幼年宗亲`, succession: `${pName}的继任者`, transfer: `受${pName}禅让的继任者`, abdicated: `${pName}的儿子`, brother: `${pName}的弟弟`, nephew: `${pName}的侄子`, grandson: `${pName}的孙子`,
             cousin: `${houseName || '王室'}的远支宗亲`, inherit: `${houseName}的族人，与前朝王室有姻亲之谊`, adopt: `前任君主${pName}的${rand() < 0.5 ? '养子' : '外孙'}`,
             coup: `${state(start - 1)}的${pick(rand, ['禁军统帅', '权臣', '宗室亲王', '边镇大将'])}`, usurp: `前朝的${pick(rand, ['大司马', '辅政大臣', '外戚首领', '禁军统帅'])}`,
             found: nomad ? '一位部族首领的儿子' : '当地' + pick(rand, ['豪族', '贵族', '城主', '军事首领']) + '的子弟', unite: '一位小部落首领的儿子', secede: pick(rand, ['镇守一方的大将', '地方望族的家主', '宗室旁支', '一州的长官']),
@@ -56,7 +72,7 @@
         const youth = nomad ? '自幼在马背上长大，习骑射、通部族谱系' : style === 'bureaucratic' ? '少年时从名师读经史律令，熟悉朝廷典章' : style === 'temple' ? '少年时在神庙中学习祭仪与经卷' : style === 'mercantile' ? '少年时随家族商队往来各地，通晓账目与诸国言语' : style === 'tribal' ? '少年时随长辈狩猎、主持部族祭祀' : '少年时习武艺、学礼仪，随父辈出入宫廷';
         const y15 = birth + (maturity-1)/before;
         const war15 = H.events.find((e: any) => e.kind === 'campaign' && e.time >= y15 - 3 && e.time <= y15 + 5 && (e.p === p || e.q === p) && e.gain > 0);
-        ev(y15, 'youth', `${youth}${['rebel', 'rebel2', 'coup', 'usurp', 'secede', 'independence', 'revolution'].includes(acc) && war15 ? `；目睹${T.unpre(war15.brief || '')}，自此留心兵事` : ''}。`);
+        if (y15 <= (death ?? H.E + 11 / 12)) ev(y15, 'youth', `${youth}${['rebel', 'rebel2', 'coup', 'usurp', 'secede', 'independence', 'revolution'].includes(acc) && war15 ? `；目睹${T.unpre(war15.brief || '')}，自此留心兵事` : ''}。`);
         if (accAge >= maturity+2) {
             const y = birth + (maturity + Math.floor(rand() * 8))/before;
             if (y < start || acc === 'regency')
@@ -76,6 +92,7 @@
             inherit: `${pName}${prevEnd}而无嗣，${houseName}以宗亲入继大统`, adopt: `${pName}${prevEnd}而无子，以${parent.includes('养子') ? '养子' : '外孙'}身份入继`,
             son: `父亲${pName}${prevEnd}，以嫡长子身份即位`, son2: `父亲${pName}${prevEnd}，诸兄早逝，以庶子身份即位`, brother: `兄长${pName}${prevEnd}，兄终弟及，即${title}位`, nephew: `叔父${pName}${prevEnd}而无子，以侄子身份入继`,
             grandson: `祖父${pName}${prevEnd}，太子早逝，以长孙身份即位`, cousin: `${pName}${prevEnd}，近支无人，以宗亲身份入继`, abdicated: `父亲${pName}退位，受禅即位`,
+            succession: `${pName}${prevEnd}后，继任${title}`, transfer: `${pName}退位，受禅即位`,
             regency: `${pName}${prevEnd}，年仅 ${accAge} 岁即位，由${pick(rand, ['太后', '叔父', '辅政大臣', '母后与外戚'])}摄政`
         } as any)[acc] || `${D(start)}即位`;
         ev(start, 'accession', `${accText}，时年 ${accAge} 岁。`);
@@ -118,18 +135,18 @@
             ev(wk.start, 'reign', `${ageAt(wk.start)} 岁，发民兴修重大工程「${wk.name}」${wk.lenKm ? `（全长约 ${wk.lenKm} 公里）` : ''}。`);
         }
         // 子嗣
-        if (nx && ['son', 'son2', 'regency', 'abdicated', 'grandson'].includes(nx[6])) {
+        if (nx && ['son', 'son2', 'abdicated', 'grandson'].includes(nextAcc)) {
             const by = bornOf(p, i + 1, nx, H);
             if (by > birth + (maturity-2)/before && by < stop)
-                ev(by, 'child', `${ageAt(by)} 岁时，${nx[6] === 'grandson' ? '长孙' : nx[6] === 'son2' ? '庶子' : '儿子'}${nx[1]}出生。`);
+                ev(by, 'child', `${ageAt(by)} 岁时，${nextAcc === 'grandson' ? '长孙' : nextAcc === 'son2' ? '庶子' : '儿子'}${nx[1]}出生。`);
         }
-        else if (nx && nx[6] === 'brother')
+        else if (nx && nextAcc === 'brother')
             ev(Math.max(start, stop - 3), 'heir', `膝下无子，立弟${nx[1]}为储。`);
         // 五、结局
         const nT = T.countAt ? [T.countAt(p, start + 0.01), T.countAt(p, Math.min(end, stop - 0.01))] : null;
         const foe = (() => { const e = wars.filter((x: any) => x.time >= stop - 3).pop(); return e ? T.nameWhen(e.p === p ? e.q : e.p, e.time) : ''; })();
         const deathText: any = ({
-            reigning: currentUnknown ? '终局政体已调整，此人的最终在任情况未推演。' : `至${D(H.E + 11 / 12)}仍在位，已 ${Math.floor(H.E + 11 / 12 - start)} 年，时年 ${ageAt(H.E + 11 / 12)} 岁。`,
+            reigning: currentUnknown ? '终局政体已调整，此人的最终在任情况未推演。' : `至${D(H.E + 11 / 12)}仍在位，已 ${tenure}，时年 ${ageAt(H.E + 11 / 12)} 岁。`,
             ill: `${D(death)}病逝于${capCity(death) || hall}，享年 ${ageAt(death)} 岁。`, old: `${D(death)}寿终正寝，享年 ${ageAt(death)} 岁。`, young: `${D(death)}早夭，年仅 ${ageAt(death)} 岁。`,
             battle: `${D(death)}${foe ? '与' + foe + '交战，' : ''}亲临阵前，中流矢而死，享年 ${ageAt(death)} 岁。`, murdered: `${D(death)}${pick(rand, ['为近侍所弑', `在${hall}遇刺`, '于宴席上被毒杀'])}，享年 ${ageAt(death)} 岁。`,
             accident: `${D(death)}${pick(rand, ['狩猎时坠马', '渡河时舟覆溺水', `${hall}失火`])}而死，享年 ${ageAt(death)} 岁。`,
@@ -154,9 +171,9 @@
         else if (i === 0 && ['found', 'unite', 'usurp', 'secede', 'restore', 'independence', 'rebel'].includes(acc))
             mark = ['开创之主', `开创${state(start)}的基业`];
         else if (dN >= 0.3 && won >= 3)
-            mark = ['开疆拓土', `在位 ${Math.round(reign)} 年，疆土增加${Math.round(dN * 100)}%`];
+            mark = ['开疆拓土', `在位 ${tenure}，疆土增加${Math.round(dN * 100)}%`];
         else if (dN <= -0.3)
-            mark = ['丧师失地', `在位 ${Math.round(reign)} 年，疆土减少${Math.round(-dN * 100)}%`];
+            mark = ['丧师失地', `在位 ${tenure}，疆土减少${Math.round(-dN * 100)}%`];
         else if (revs.length >= 2)
             mark = builtWonders.length + builtWorks.length > 0 ? ['大兴土木', `在位期间兴修大工、役重民怨，民变迭起`] : ['内乱频仍', `在位期间民变迭起`];
         else if (builtWonders.length >= 1 && revs.length === 0)
@@ -164,17 +181,17 @@
         else if (reign < 3)
             mark = ['在位短暂', '未及有所作为'];
         else if (reign >= 35)
-            mark = ['享国长久', `在位 ${Math.round(reign)} 年，国势平稳`];
+            mark = ['享国长久', `在位 ${tenure}，国势平稳`];
         else
             mark = ['守成之君', '守成而已，国势大体如旧'];
         const origin=H.human?.species?.[r[10]]?.label;
         const gift=mage ? '法师君主，借风脉延缓衰老。每过十年约衰老 '+(rate*10).toFixed(1)+' 个生理年，在位期间护国法术抵消了 '+mage.wardYears+' 年的王朝衰老。下文年龄按生理年计。' : '';
         const titleLine=`${who}，${origin?origin+'，':''}${houseName?houseName+'，':''}${state(start)}第 ${i+1} 位${title}。`;
-        const termLine=`${ACC[acc]||'即位'}，在位 ${Math.round(reign)} 年${fate==='reigning'?(currentUnknown?'（至终局调整前）':'（至今）'):''}。`;
-        const result=mark[1].replace(/^在位 \d+ 年，/,'');
+        const termLine=`${ACC[acc]||'即位'}，在位 ${tenure}${fate==='reigning'?(currentUnknown?'（至终局调整前）':'（至今）'):''}。`;
+        const result=mark[1].replace(/^在位 [^，]+，/,'');
         const territory=won||lostW ? `在位期间${won?'得地'+cnNum(won)+'处':''}${won&&lostW?'，':''}${lostW?'失地'+cnNum(lostW)+'处':''}。` : '';
         const summary=titleLine+termLine+gift+result+'。'+territory;
         return { who, title, house: houseName, state: state(start), birth: HD.year(birth), death: death === null ? null : HD.year(death), reign, accAge, acc, accLabel: ACC[acc] || '即位', fate, fateLabel: FATE[fate] || '', mark: mark[0], summary, events: out, start, stop, territory: nT };
     }
-    G.RulerLife = { build, ACC, FATE };
+    G.RulerLife = { build, accession, ACC, FATE };
 })(window);

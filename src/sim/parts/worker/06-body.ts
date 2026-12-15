@@ -17,7 +17,7 @@
             if (/^creation(Terrain|LakePreview|RebuildTerrain|Nature|Relief)$/.test(m.type))
                 GWor.Noise.setCoastVersion(1);
             if (m.type === 'generate' && m.earthReference && m.earthCacheKey) {
-                const key = RESOURCE_BUILD + ':' + m.earthCacheKey + ':' + m.earthReference.identity;
+                const key = '1703r9:' + m.earthCacheKey + ':' + m.earthReference.identity;
                 const run = async () => {
                     post({ type: 'progress', stage: '地球 · 读取本机存档', f: 0 });
                     const base = await GWor.EarthCache.read(key).catch(() => null);
@@ -125,7 +125,7 @@
                 creationHuman(m, post);
             else if (m.type === 'render') {
                 if (!RWor)
-                    return;
+                    throw Error('当前没有打开的世界');
                 const renderer = m.req.terrainKey ? terrainPreviews.get(m.req.terrainKey)?.renderer : RWor;
                 if (!renderer)
                     throw new Error('地形预览已更新');
@@ -208,9 +208,15 @@
                 const source = world?.historySource || world;
                 const pending = GWor.EarthCache?.history(source?.Hc?.Pol?.military);
                 if (pending) {
+                    waitingHistory.add(m.id);
                     pending.then(() => {
+                        if (!waitingHistory.delete(m.id)) return;
                         if ((world?.historySource || world) === source) handle(m, post);
-                    }, (error: any) => post({ type: 'error', requestType: 'history', id: m.id, message: error.message }));
+                        else post({ type: 'aborted', requestType: 'history', id: m.id });
+                    }, (error: any) => {
+                        if (waitingHistory.delete(m.id))
+                            post({ type: 'error', requestType: 'history', id: m.id, message: error.message });
+                    });
                     return;
                 }
                 if (!world?.Hc)
@@ -241,8 +247,10 @@
             }
             else if (m.type === 'historyNext')
                 sendHistoryBatch(m.id, post);
-            else if (m.type === 'historyCancel')
+            else if (m.type === 'historyCancel') {
+                waitingHistory.delete(m.id);
                 historyJobs.delete(m.id);
+            }
             else if (m.type === 'route')
                 post({ type: 'route', id: m.id, data: world ? roadRoute(m.points, m.mode || 'walk', m.year) : null });
             else if (m.type === 'personGenerate') {
@@ -252,6 +260,7 @@
                 GWor.Life.validateRecord(person, m.request.worldKey);
                 post({ type: 'personGenerate', id: m.id, data: person });
             }
+            else throw Error('未知推演请求：' + m.type);
         }
         catch (err: any) {
             if (m.type === 'history' || m.type === 'historyNext')

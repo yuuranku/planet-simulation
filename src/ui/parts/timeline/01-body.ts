@@ -951,7 +951,7 @@ declare const G: any;
             return; if (!cityByRegion.has(c.r))
             cityByRegion.set(c.r, []); cityByRegion.get(c.r).push(i); });
         rows = [];
-        H.ancient.forEach((a: any, i: any) => { const cr = H.cradles[a.cradle]; rows.push({ kind: 'ancient', i, name: a.name, species:a.species, type: a.typeLabel, lib: a.lib, ages: a.ages, end: a.fall, start: a.ages[1] || 0, x: cr.x, y: cr.y, color: ancColor(i), stageNames: a.stageNames, succ: a.successor }); });
+        H.ancient.forEach((a: any, i: any) => { const cr = H.cradles[a.cradle]; rows.push({ kind: 'ancient', i, name: a.name, species:a.species, type: a.typeLabel, lib: a.lib, ages: a.ages, end: Math.min(endTime(), a.fall), fallen: a.fall <= endTime(), start: a.ages[1] || 0, x: cr.x, y: cr.y, color: ancColor(i), stageNames: a.stageNames, succ: a.successor }); });
         H.civs.forEach((c: any, i: any) => rows.push({ kind: 'civ', i, name: c.name, species:c.species, type: c.typeLabel, lib: c.lib, ages: c.ages, end: H.E, start: c.start || 0, x: c.hx, y: c.hy, color: civColor(i), stageNames: c.stageNames, titles: c.titles }));
         rows.sort((a: any, b: any) => (a.kind === b.kind ? 0 : a.kind === 'ancient' ? -1 : 1) || a.start - b.start);
         diplomacy = G.HistoryAlliances.create(H.alliances, (p: any, y: any) => capAt(p, y)[2], kmR);
@@ -986,11 +986,12 @@ declare const G: any;
         return H.human.species.length > 1 ? cultureOwner(c) + ' · ' + c.name : c.name;
     }
     const rulingCultureAt = (q: any, y: any) => eraOf(q.rulingCulture, y, -1);
+    const polityAlive = (q: any, y: any) => !!q && y >= q.born && (q.died == null || y < q.died);
     function rulingCultureText(p: any, y: any) {
         const q = H.polities[p];
         if (y < q.born)
             return '尚未建国';
-        if (q.died !== null && q.died !== undefined && y > q.died)
+        if (!polityAlive(q, y))
             return '已亡';
         const c = cultureDef(rulingCultureAt(q, y));
         return c ? cultureName(rulingCultureAt(q, y)) + (c.lib ? ' · ' + c.lib : '') : '尚未形成';
@@ -1066,7 +1067,12 @@ declare const G: any;
         return f>=0 ? H.regionF[f] : 0;
     }
     const orgAt = (p: any, y: any) => { const o = H.polities[p].org; return o !== null && o !== undefined && y >= o; };
-    function liegeAt(p: any, y: any) { return G.AdminSys.liegeAt(H.polities[p], y); }
+    function liegeAt(p: any, y: any) {
+        const q = H.polities[p];
+        if (!polityAlive(q, y)) return -1;
+        const lord = G.AdminSys.liegeAt(q, y);
+        return lord >= 0 && lord !== p && polityAlive(H.polities[lord], y) ? lord : -1;
+    }
     // 纸页卡头的插画角饰：城市、废墟、关堡、国家
     function vig(el: any, kind: any) { el.classList.add('has-vig'); el.style.setProperty('--vig', `url("${new URL(`app/ui/vig-${kind}.webp`, location.href).href}")`); }
     const countryName = (p: any) => polName(p, year, Math.max(1, ownedN[p]));

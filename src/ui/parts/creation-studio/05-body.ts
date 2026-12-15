@@ -581,11 +581,20 @@
             if (S !== session || !on)
                 return;
             const r = plan.cities.length >= 2 ? await regenerateTransport(plan, kinds, mode, repair, culture) : { added: 0, removed: 0, candidates: 0 };
+            // 城市不足时无法寻路，但仍能安全解除已失效的自动线；保留手工线路与有效支线。
+            if (repair && plan.cities.length < 2) {
+                plan.roads = plan.roads.filter((line: any) => {
+                    if (!line.needsRebuild || !['auto', 'unknown'].includes(line.src)) return true;
+                    C.touch(plan, line.kind === 'land' ? 'roads' : 'waterways');
+                    r.removed++;
+                    return false;
+                });
+            }
             if (S !== session || !on)
                 return;
             const prefix = cities ? `已补建 ${cities} 座城市。` : '';
             const noConnection = repair ? '这批城市之间没有可通行的路线。' : kind === 'land' ? '当前城市之间没有可通行的陆路。请在同一块可通行陆地上放置两座城市。' : '当前港口之间没有可通航的路线。请在同一片水域沿岸放置两座距离较近的城市。';
-            S.roadResult = prefix + (plan.cities.length < 2 ? '可用城市不足两座，请在陆地手动放置城市。'
+            S.roadResult = prefix + (plan.cities.length < 2 ? (r.removed ? `已清理 ${r.removed} 条失效路线，可撤销。城市不足两座，未生成新路线。` : '可用城市不足两座，请在陆地手动放置城市。')
                 : !r.candidates ? noConnection + (r.removed ? `已清理 ${r.removed} 条旧${label}，可撤销。` : '')
                     : r.added || r.removed ? `新增 ${r.added} 条${label}，替换 ${r.removed} 条旧路线。现有${label} ${plan.roads.filter((v: any) => kinds.includes(v.kind)).length} 条。`
                         : `已有线路已覆盖可生成的${label}，本次新增 0 条。`);
@@ -1176,6 +1185,11 @@
             return;
         }
         const authored = choice?.mode === 'authored';
+        if ((authored || d.cities.length < 2) && d.roads.some((r: any) => r.needsRebuild)) {
+            setStep('roads');
+            toast('仍有失效路线，请先重算自动交通或删除失效路线，再生成世界。');
+            return;
+        }
         const changingMagic=choice ? G.MagicSettings.encodeKey(choice.state.magic)!==G.MagicSettings.encodeKey(app.state?.magic) : magicChanged(d);
         const recomputeAutoHuman = !authored && !!S.baseT && (changingMagic || terrainDiffers(d, S.baseT, S.baseDoc));
         const notes = [];
@@ -1215,6 +1229,8 @@
             if (S.saveErr)
                 throw new Error('草稿保存失败：' + S.saveErr);
             const publication = choice?.mode === 'complete' ? await fillPublication(d, recomputeAutoHuman) : d;
+            if (publication.roads.some((r: any) => r.needsRebuild))
+                throw new Error('仍有失效路线，请先重算自动交通或删除失效路线。');
             busy('正在保存创作底稿…');
             const st = baseState(d), rev = (S.follow && app.state?.creation?.rev || 0) + 1;
             const hm = st.earthReference ? null : publicationTerrain(d);
@@ -1404,9 +1420,36 @@
             draw();
             return;
         }
+        if (t.dataset.bindLanguage != null && curLayer() === 'language') {
+            const language = C.entity(d, 'language', +t.dataset.bindLanguage);
+            const owner = C.entity(d, 'culture', S.sel.culture);
+            if (!language || language.culture != null || !owner) return;
+            const session = S, h = C.humanView(d), L = h.layers.language, cultures = h.layers.culture;
+            let outside = 0;
+            for (let i = 0; i < L.length; i++)
+                if (L[i] === language.id && cultures[i] !== owner.id) outside++;
+            if (outside && !await confirmBox('调整语言范围？', `归入「${esc(owner.name)}」将清除「${esc(language.name)}」在该文明范围外的 ${outside} 格。语言本身保留，可撤销。`, '确认归属')) return;
+            if (!on || S !== session || curLayer() !== 'language' || S.sel.culture !== owner.id || language.culture != null) return;
+            const before = C.snapshotState(d, ['language']);
+            language.culture = owner.id;
+            if (language.src === 'auto') language.src = 'edited';
+            if (outside) {
+                for (let i = 0; i < L.length; i++)
+                    if (L[i] === language.id && cultures[i] !== owner.id) L[i] = -1;
+                C.syncHumanCoarse(d, ['language']);
+            }
+            C.touch(d, 'language');
+            selectMapEntity(d, 'language', language.id);
+            S.tool = 'pick';
+            const record = { type: 'state', before, after: C.snapshotState(d, ['language']) };
+            push(record);
+            changed('label', null, record);
+            renderTools();
+            return;
+        }
         if (t.dataset.del != null) {
             const layer = curLayer(), entry = C.entity(d, layer, +t.dataset.del);
-            if (entry && await confirmBox(`删除「${esc(entry.name)}」？`, layer === 'country' ? '该国领土将变为无主之地，其省份也会移除。此操作可以撤销。' : '该区域将变为空白。此操作可以撤销。', '删除'))
+            if (entry && await confirmBox(`删除「${esc(entry.name)}」？`, layer === 'country' ? '该国领土将变为无主之地，其省份也会移除。此操作可以撤销。' : layer === 'culture' ? '该文明范围将清空。所属语言保留在语言面板的「未归属语言」中，可重新归属或撤销。' : '该区域将变为空白。此操作可以撤销。', '删除'))
                 deleteEntities(layer, new Set([entry.id]));
             return;
         }
@@ -1740,7 +1783,8 @@
         if (act === 'repairTransport') {
             const unknown = d.roads.filter((r: any) => r.src === 'unknown').length;
             const detail = unknown ? '另有 ' + unknown + ' 条线路未记录来源，也将一起重算。' : '';
-            if (!(await confirmBox('重算自动交通？', '将替换自动陆路与航线。' + detail + '手绘或手动修改过的线路会保留，此操作可撤销。', '重算交通')))
+            const scope = d.cities.length < 2 ? '城市不足两座，只清理已失效的自动路线和失效的来源不明路线。' : '将替换自动陆路与航线。' + detail;
+            if (!(await confirmBox('重算自动交通？', scope + '手绘或手动修改过的线路会保留，此操作可撤销。', '重算交通')))
                 return;
             await generateRoads(d, null, 'all', false, true);
             return;

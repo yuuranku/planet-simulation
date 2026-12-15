@@ -124,10 +124,6 @@ declare let auxOpen: any;
             appMain.setNoPrefix(!appMain.noPrefix);
             return;
         }
-        if (e.target.closest('#auxHead')) {
-            auxOpen = !auxOpen;
-            renderPanelMain();
-        }
     });
     function onTopicChange() { renderTipPanel(); refreshTip(); appMain.syncAux(); if (!mainDollar('layerPanel').hidden)
         renderPanelMain(); if (G.Studio?.isOpen)
@@ -777,7 +773,7 @@ declare let auxOpen: any;
         updateToolCard();
         map.draw();
     }
-    function clearTools() { tools.route = [null, null]; tools.routeRes = null; tools.pick = -1; tools.measure = []; appMain.tool = null; appMain.activeCustomLabelId = null; mainDollar('toolCard').hidden = true; document.querySelectorAll('.rail-btn').forEach((b: any) => { if (b.dataset.tool !== 'hover')
+    function clearTools() { tools.route = [null, null]; invalidateRoute(); tools.pick = -1; tools.measure = []; appMain.tool = null; appMain.activeCustomLabelId = null; mainDollar('toolCard').hidden = true; document.querySelectorAll('.rail-btn').forEach((b: any) => { if (b.dataset.tool !== 'hover')
         b.classList.remove('on'); }); }
     mainDollar('rail').addEventListener('click', (e: any) => {
         const b = e.target.closest('.rail-btn');
@@ -1107,7 +1103,7 @@ declare let auxOpen: any;
                 slot = tools.route.length - 1;
             tools.route[slot] = p;
             tools.pick = -1;
-            tools.routeRes = null;
+            invalidateRoute();
             updateToolCard();
             map.draw();
             if (tools.route.every(Boolean))
@@ -1179,22 +1175,37 @@ declare let auxOpen: any;
             tools.route[0] = p;
         else
             tools.route[tools.route.length - 1] = p;
-        tools.routeRes = null;
+        invalidateRoute();
         updateToolCard();
         map.draw();
         if (tools.route.every(Boolean))
             runRoute();
     };
+    let routeRevision: any = 0;
+    function invalidateRoute() {
+        routeRevision++;
+        tools.busy = false;
+        tools.routeRes = null;
+    }
     async function runRoute() {
         if (!tools.route.every(Boolean))
             return;
+        invalidateRoute();
+        const revision = routeRevision;
         tools.busy = true;
         updateToolCard();
-        const m = await call('route', { points: tools.route.map((p: any) => ({ x: p.x, y: p.y, city: p.city })), mode: tools.mode || 'walk' });
-        tools.busy = false;
-        tools.routeRes = m.data || { fail: true };
-        updateToolCard();
-        map.draw();
+        try {
+            const m = await call('route', { points: tools.route.map((p: any) => ({ x: p.x, y: p.y, city: p.city })), mode: tools.mode || 'walk' });
+            if (revision === routeRevision) tools.routeRes = m.data || { fail: true };
+        } catch (error: any) {
+            if (revision === routeRevision && error.name !== 'AbortError') tools.routeRes = { fail: true };
+        } finally {
+            if (revision === routeRevision) {
+                tools.busy = false;
+                updateToolCard();
+                map.draw();
+            }
+        }
     }
     const fmtDays = (d: any) => d < 1 ? Math.max(1, Math.round(d * (appMain.data ? appMain.data.cfg.day : 24))) + ' 小时' : d < 10 ? d.toFixed(1) + ' 天' : Math.round(d) + ' 天';
     function updateToolCard(focusName?: any) {

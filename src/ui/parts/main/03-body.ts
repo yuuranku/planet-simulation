@@ -19,8 +19,11 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         }
         const uv = e.target.closest('[data-unvia]');
         if (uv) {
-            tools.route.splice(+uv.dataset.unvia, 1);
-            tools.routeRes = null;
+            const slot = +uv.dataset.unvia;
+            tools.route.splice(slot, 1);
+            if (tools.pick === slot) tools.pick = -1;
+            else if (tools.pick > slot) tools.pick--;
+            invalidateRoute();
             updateToolCard();
             map.draw();
             if (tools.route.every(Boolean))
@@ -31,18 +34,19 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (t) {
             if (t.dataset.tc === 'clear') {
                 tools.route = [null, null];
-                tools.routeRes = null;
+                invalidateRoute();
                 tools.pick = -1;
                 tools.measure = [];
             }
             if (t.dataset.tc === 'via') {
                 tools.route.splice(tools.route.length - 1, 0, null);
                 tools.pick = tools.route.length - 2;
-                tools.routeRes = null;
+                invalidateRoute();
             }
             if (t.dataset.tc === 'swap') {
                 tools.route.reverse();
-                tools.routeRes = null;
+                if (tools.pick >= 0) tools.pick = tools.route.length - 1 - tools.pick;
+                invalidateRoute();
                 if (tools.route.every(Boolean)) {
                     runRoute();
                     return;
@@ -73,13 +77,17 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const v = e.target.value.trim(), d = appMain.data;
         const ci = d.cities.findIndex((c: any) => c.name === v);
         if (ci < 0) {
+            tools.route[+i] = null;
+            invalidateRoute();
+            updateToolCard();
+            map.draw();
             if (v)
                 toastMain('没有找到「' + v + '」，请从下拉中选择或在地图上点选');
             return;
         }
         const c = d.cities[ci];
         tools.route[+i] = { x: c.x, y: c.y, n: c.name, city: ci };
-        tools.routeRes = null;
+        invalidateRoute();
         updateToolCard();
         map.draw();
         if (tools.route.every(Boolean))
@@ -406,11 +414,11 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
             const food = p.human.economy;
             if (food) {
-                put('food', ['区域年度粮食', `可用 ${number(food.available)} / 需求 ${number(food.demand)} 人年粮`], ['粮食来源', `本地产出 ${number(food.production)} + 输入 ${number(food.imported)} − 输出 ${number(food.exported)}`]);
+                put('food', ['区域年度粮食', `可用 ${number(food.available)} / 需求 ${number(food.demand)} 人年粮`], ['粮食来源', `本地净产 ${number(food.production)} + 输入 ${number(food.imported)} − 输出 ${number(food.exported)}${food.extra > 0 ? ` − 驻军加餐 ${number(food.extra)}` : ''} 人年粮`]);
                 if (Number.isFinite(food.hoursPerFoodYear))
                     put('food', ['单位供粮劳动', `${food.hoursPerFoodYear.toFixed(1)} 工时/人年粮`]);
                 if (food.guards > 0)
-                    put('fortGuard', ['要塞驻守', `${number(food.guards)} 人 · 供养后余粮 ${number(food.afterFort - food.demand)} 人年粮`]);
+                    put('fortGuard', ['要塞驻守', `${number(food.guards)} 人${food.laborLoss > 0 ? ` · 净产已扣除驻守减产 ${number(food.laborLoss)} 人年粮` : ''} · 供养后余粮 ${number(food.afterFort - food.demand)} 人年粮`]);
             }
         }
         const k = p.country >= 0 ? d.countries[p.country] : null;
@@ -422,7 +430,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 const q=k.community;
                 put('polity',['国策',q.policy]);
                 if (q.policyReason) put('polity',['施政缘由',q.policyReason]);
-                if (d.magic && q.mageRuler) put('polity',['法师君主',q.mageRuler.name+' · '+d.magic.schools[q.mageRuler.wind].name+' · 在位 '+Math.max(0,Math.floor(q.year-q.mageRuler.from))+' 年']);
+                if (d.magic && q.mageRuler) put('polity',['法师君主',q.mageRuler.name+' · '+d.magic.schools[q.mageRuler.wind].name+' · 在位 '+G.HistoryDate.duration(q.mageRuler.from,q.year)]);
                 put('polity',['居民',q.speciesCount+' 个种族 · '+q.ethnicCount+' 个民族']);
                 if(d.magic && q.mages) put('polity',['境内法师',appMain.mageCount(q)]);
                 if(q.victims || q.refugees || q.asylum) put('polity',['历年动荡','遇害 '+number(q.victims)+' · 逃离 '+number(q.refugees)+' · 接纳 '+number(q.asylum)]);
@@ -528,11 +536,18 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (!e)
             return;
         hoverBusy = true;
-        const [gx, gy] = map.toGrid(e.offsetX, e.offsetY);
-        const m = await call('probe', { gx, gy, season: appMain.season, topic: appMain.topic(), wantBasin: tipFields().has('basin'), terrainKey: G.Studio?.terrainPreview?.key });
-        hoverBusy = false;
+        const data = appMain.data;
+        let gx: any, gy: any, m: any;
+        try {
+            [gx, gy] = map.toGrid(e.offsetX, e.offsetY);
+            m = await call('probe', { gx, gy, season: appMain.season, topic: appMain.topic(), wantBasin: tipFields().has('basin'), terrainKey: G.Studio?.terrainPreview?.key });
+        } catch (error: any) {
+            if (appMain._lastHover === e) mainDollar('tip').hidden = true;
+            if (hoverNext) queueMicrotask(doHover);
+            return;
+        } finally { hoverBusy = false; }
         // 切换到实景或指针已离开时，丢弃尚在计算的世界地图查询。
-        if (map.detail.entry || appMain._lastHover !== e) {
+        if (data !== appMain.data || map.detail.entry || appMain._lastHover !== e) {
             if (hoverNext) doHover();
             return;
         }
@@ -784,11 +799,11 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     }
     function worldThumb() { const c = planetCurrent() ? appMain.planetCanvas : null; if (!c)
         return ''; const t = document.createElement('canvas'); t.width = 224; t.height = 112; t.getContext('2d')!.drawImage(c, 0, 0, 224, 112); return t.toDataURL('image/jpeg', 0.72); }
-    async function saveWorld(silent: any = true, replacesKey?: any, earthArchive?: any) {
+    async function saveWorld(silent: any = true, replacesKey?: any, earthArchive?: any, importedRecord?: any) {
         if (!appMain.data || !appMain.state)
             return;
         const key = G.Config.encode(appMain.state), list = loadSaved(), s = appMain.data.stats;
-        const existing = recordOf(replacesKey || key, list);
+        const existing = importedRecord || recordOf(replacesKey || key, list);
         const rec: any = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state, names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: appMain.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: appMain.people, name: appMain.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
         if (appMain.isBuiltinEarth()) rec.builtin = true;
@@ -872,7 +887,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
         return true;
     }
-    function download(blob: any, name: any) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+    function download(blob: any, name: any) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
     // 各处显示“已关联的世界文件”
     async function fileInfo(key: any) { const h = await files.get(key); return h ? h.name : ''; }
     function renderFileInfo() {
@@ -932,18 +947,16 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return;
             }
             const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
-            const list = loadSaved();
-            if (G.Evidence)
-                await G.Evidence.importPhotos(f.evidencePhotos);
+            if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
+            if (G.Evidence) await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
             const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
             const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
-            if (!st.earthReference && !await storeSaved([importedRecord, ...list.filter((w: any) => w.key !== key || !currentRecord(w))]))
-                return;
-            if (handle && !f.upgradedFrom)
-                await files.set(key, handle);
+            // 推演未成功前，保留同键旧世界和原来的文件关联；失败重试复用此次导入参数。
+            const options: any = { importedRecord, importHandle: f.upgradedFrom ? null : handle };
+            if (st.earthReference) Object.assign(options, { earthReference: f.earthData, earthArchive: f.earthArchive });
             mainDollar('savedPanel').hidden = true;
             G.Wizard.close();
-            await generate(st, { name, ms: f.ms, upgradedFrom: f.upgradedFrom }, terrainRaster, st.earthReference ? { importedRecord, earthReference: f.earthData, earthArchive: f.earthArchive } : undefined);
+            await generate(st, { name, ms: f.ms, upgradedFrom: f.upgradedFrom }, terrainRaster, options);
         }
         catch (e: any) {
             toastMain('导入失败：' + e.message, 8000);
@@ -1059,7 +1072,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             if (G.ExportStudio)
                 G.ExportStudio.open();
             else
-                mainDollar('map').toBlob((b2: any) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b2); a.download = `${appMain.data.stats.worldName}星.png`; a.click(); });
+                mainDollar('map').toBlob((b2: any) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b2); a.download = `${appMain.data.stats.worldName}星.png`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); });
         }
         if (act === 'share' && appMain.data) {
             const rec: any = await saveWorld();

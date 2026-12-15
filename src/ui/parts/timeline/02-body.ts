@@ -977,7 +977,7 @@
         for (let k: any = 0; k < O.segA.length; k++)
             if (S[O.segA[k]] !== S[O.segB[k]])
                 ghostPath.addPath(segPath[k]);
-        if (year < q.born || year > lifeEnd(p))
+        if (year < q.born || (q.died != null && year > q.died))
             setYear(q.born);
         else
             setYear(year);
@@ -1083,7 +1083,7 @@
                             why = `，死于与${nameWhen(o, t)}之战`;
                     }
                 }
-                evs.push({ kind: 'ruler', time: t, year: t, p, text: `${r[2] || '君主'}${r[1]}${FATE[r[8]] || ''}${why}（在位 ${Math.max(1, Math.round(t - r[0]))} 年）`, major: true });
+                evs.push({ kind: 'ruler', time: t, year: t, p, text: `${r[2] || '君主'}${r[1]}${FATE[r[8]] || ''}${why}（在位 ${G.HistoryDate.duration(r[0], t)}）`, major: true });
             });
             evs.sort((a: any, b: any) => a.time - b.time);
         }
@@ -1127,7 +1127,7 @@
       <div class="tf-dyns">${HS.map((x: any, k: any) => {
             const list = manyHouses ? rulersOf(k) : rulersOf(0), yrs = Math.max(0, houseEnd(k) - x[0]);
             return `<details class="tf-dyn" data-dy="${x[0]}" data-de="${houseEnd(k)}"><summary><i style="background:${HC[k % HC.length]}"></i><span><b>${escTl(x[1])}</b><small>${shortDate(x[0])} — ${k + 1 < HS.length ? shortDate(HS[k + 1][0]) : (rulerChanged ? '终局调整前' : alive0 ? '至今' : shortDate(end))} · ${Math.round(yrs)} 年 · ${list.length} 位${k && x[2] ? ' · 政变夺位' : ''}</small></span></summary>
-        <ol class="tf-reigns">${list.slice(0, 120).map(([r, i]: any) => { const last = i + 1 >= R.length, len = rEnd(i) - r[0]; return `<li data-year="${r[0]}" data-end="${last ? end + 1 : R[i + 1][0]}" title="${escTl((G.RulerLife.ACC[r[6]] || '') + (r[8] && G.RulerLife.FATE[r[8]] ? ' · ' + G.RulerLife.FATE[r[8]] : ''))}"><em>${i + 1}</em><span>${rName(r[1])}<small>${enchanted.has(i)?'法师 · ':''}${escTl(r[2])}</small></span><b>${shortDate(r[0])}</b><s>${last ? (rulerChanged ? '终局调整前' : alive0 ? '在位' : '末代') : Math.max(1, Math.round(len)) + ' 年'}</s><button class="tf-life-btn" data-life="${i}" title="生成这位君主的一生">生平</button></li>`; }).join('')}${list.length > 120 ? `<li class="none">……另有 ${list.length - 120} 位</li>` : ''}</ol></details>`;
+        <ol class="tf-reigns">${list.slice(0, 120).map(([r, i]: any) => { const last = i + 1 >= R.length; return `<li data-year="${r[0]}" data-end="${last ? end + 1 : R[i + 1][0]}" title="${escTl((G.RulerLife.ACC[G.RulerLife.accession(H, p, i)] || '') + (r[8] && G.RulerLife.FATE[r[8]] ? ' · ' + G.RulerLife.FATE[r[8]] : ''))}"><em>${i + 1}</em><span>${rName(r[1])}<small>${enchanted.has(i)?'法师 · ':''}${escTl(r[2])}</small></span><b>${shortDate(r[0])}</b><s>${last ? (rulerChanged ? '终局调整前' : alive0 ? '在位' : '末代') : G.HistoryDate.duration(r[0], rEnd(i), true)}</s><button class="tf-life-btn" data-life="${i}" title="生成这位君主的一生">生平</button></li>`; }).join('')}${list.length > 120 ? `<li class="none">……另有 ${list.length - 120} 位</li>` : ''}</ol></details>`;
         }).join('')}</div>`, 'tf-rulersec') : '';
         // 历代都城：迁都链
         const capName = (c: any) => c[1] >= 0 && H.cities[c[1]] ? escTl(cityName(c[1], c[0])) : nomadQ(q) && !(q.settled != null && c[0] >= q.settled) ? '王庭<small>逐水草而居</small>' : stageAt(c[2], c[0]) <= 2 ? '部落中心' : '<small>尚无城邑</small>';
@@ -1184,7 +1184,7 @@
     }
     const fadeEnd = (u: any) => u.classList.toggle('end', u.scrollHeight - u.clientHeight - u.scrollTop < 2);
     function focusReligionAt(q: any, y: any) {
-        if (y < q.born || (q.died != null && y > q.died))
+        if (!polityAlive(q, y))
             return null;
         const current = q.creationCurrent && y >= q.creationCurrent.year ? q.creationCurrent : null;
         if (current?.religion != null) return tlApp.data.religions[current.religion]?.name ?? null;
@@ -1194,7 +1194,7 @@
     function renderFocusLive() {
         if (focusP < 0 || tlDollar('tlFocus').hidden)
             return;
-        const p = focusP, q = H.polities[p], end = lifeEnd(p), alive = year >= q.born && year <= end;
+        const p = focusP, q = H.polities[p], end = lifeEnd(p), alive = polityAlive(q, year);
         const n = alive ? countAt(p, year) : 0, c = alive ? capAt(p, year) : null;
         if (tlDollar('tlMilitary') && G.MilitaryUI) {
             const box = tlDollar('tlMilitary'), open = !box.closest('details') || box.closest('details').open;
@@ -1265,7 +1265,7 @@
                     const age=Math.floor(r[7]+(year-r[0])*(r[11]??1));
                     const origin=H.human?.species?.[r[10]]?.label;
                     const rank=mage ? '法师君主 · '+escTl(tlApp.data.magic.schools[mage.wind].name) : '在位';
-                    now.innerHTML = `<small>${dateLabel(year)} ${rank}</small><b>${escTl(r[1])}</b><span>${escTl(h)} · ${escTl(r[2])} · 第 ${i + 1} 位 · 已在位 ${Math.max(0, Math.floor(year - r[0]))} 年${origin?' · '+escTl(origin):''}${r[7] ? (mage?' · 生理年龄 ':' · ')+age+' 岁' : ''}</span>${r[6] ? `<span>上位：${escTl(G.RulerLife.ACC[r[6]] || '')}${r[7] ? `（${r[7]} 岁即位）` : ''}</span>` : ''}<button class="tf-life-now" data-life="${i}">生成这位君主的一生</button>`;
+                    now.innerHTML = `<small>${dateLabel(year)} ${rank}</small><b>${escTl(r[1])}</b><span>${escTl(h)} · ${escTl(r[2])} · 第 ${i + 1} 位 · 已在位 ${G.HistoryDate.duration(r[0], year)}${origin?' · '+escTl(origin):''}${r[7] ? (mage?' · 生理年龄 ':' · ')+age+' 岁' : ''}</span>${r[6] ? `<span>上位：${escTl(G.RulerLife.ACC[G.RulerLife.accession(H, p, i)] || '')}${r[7] ? `（${r[7]} 岁即位）` : ''}</span>` : ''}<button class="tf-life-now" data-life="${i}">生成这位君主的一生</button>`;
                 }
                 const mk = tlDollar('tlReignMark');
                 if (mk)

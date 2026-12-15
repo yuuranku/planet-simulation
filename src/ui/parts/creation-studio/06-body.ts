@@ -24,6 +24,7 @@
     function deleteEntities(layer: any, ids: any) {
         const d = doc(), parts = C.entityEditParts(layer), before = C.snapshotState(d, parts);
         C.removeEntities(d, layer, ids);
+        if (layer === 'culture' && ids.has(S.sel.culture)) S.sel.language = null;
         if (ids.has(S.sel[layer]))
             S.sel[layer] = null;
         if (layer === 'country' && ids.has(S.provCountry))
@@ -105,7 +106,7 @@
         if (label)
             label.name = name;
         markDirty(true, false);
-        if (name === record.before.name)
+        if (name === record.before.name || (S.follow && S.baseDoc && name === C.entity(S.baseDoc, layer, entity.id)?.name))
             setPending(differsFromBase(), false);
         renderSteps();
         draw();
@@ -744,9 +745,9 @@
         await open(d, { follow: false, savedAt });
     }
     async function open(d: any, opt: any) {
-        const sequence = ++openSequence;
+        const sequence = opt?.sequence ?? ++openSequence;
         await TerrainAnalysis.ready();
-        if (sequence !== openSequence)
+        if (sequence !== openSequence || (opt?.source && opt.source !== app.data))
             return false;
         opt = opt || {};
         C.ensureHuman(d);
@@ -1024,11 +1025,14 @@
     }
     async function editWorld(state: any, name: any) {
         buildStudio();
+        const sequence = ++openSequence;
         S = S || freshState(C.newDoc({ W: 1088, H: 544, seed: 1 }));
         ui.busy.hidden = false;
         ui.busy.querySelector('span').textContent = '正在打开编辑…';
+        const source = app.data;
         try {
             const creation = state && (state.humanEdit || state.creation), r = await app.call('creationExport', { elevOnly: false }), x = r.data;
+            if (sequence !== openSequence || source !== app.data) return;
             if (!x)
                 throw new Error('当前没有打开的世界');
             for (const k of C.LABELS) {
@@ -1037,8 +1041,12 @@
                     if (app.data?.[key]?.[i]?.name)
                         x[key][i].name = app.data[key][i].name;
             }
+            // 与原先 find 一样，重复的创作编号保留第一次出现的城市。
+            const byCreation = new Map<any, any>();
+            for (const c of source?.cities || [])
+                if (c.creation != null && !byCreation.has(c.creation)) byCreation.set(c.creation, c);
             for (const city of x.cities || []) {
-                const found = city.creation != null ? app.data?.cities?.find((c: any) => c.creation === city.creation) : app.data?.cities?.[city.sourceIndex];
+                const found = city.creation != null ? byCreation.get(city.creation) : source?.cities?.[city.sourceIndex];
                 if (found?.name)
                     city.name = found.name;
             }
@@ -1051,6 +1059,7 @@
                 const key = curWorldKey(), links = worldDrafts(), linked = links[key];
                 let d = await loadDraft(linked || creation.draft);
                 const packDoc = await docFromAsset(creation.pack);
+                if (sequence !== openSequence || source !== app.data) return;
                 if (!packDoc)
                     throw new Error('找不到这个世界已应用的创作底稿');
                 if (packDoc.W !== x.W || packDoc.H !== x.H)
@@ -1079,8 +1088,8 @@
                     hydrateHuman(packDoc, x, null);
                 C.bindCityAffiliations(d, x);
                 C.bindCityAffiliations(packDoc, x);
-                const opened = await open(d, { follow: true, baseT: packDoc.terrain, baseL: packDoc.layers, full, baseDoc: packDoc, worldKey: curWorldKey() });
-                ui.busy.hidden = true;
+                if (sequence !== openSequence || source !== app.data) return;
+                const opened = await open(d, { sequence, source, follow: true, baseT: packDoc.terrain, baseL: packDoc.layers, full, baseDoc: packDoc, worldKey: curWorldKey() });
                 if (opened && S.pending)
                     toast('接着上次的改动继续编辑：这些改动还没应用到地图。');
                 return;
@@ -1096,6 +1105,7 @@
             const id = key && worldDrafts()[key];
             if (id) {
                 d = await loadDraft(id);
+                if (sequence !== openSequence || source !== app.data) return;
                 if (state.earthReference && d?.baseState &&
                     G.Config.encode({ ...state, earthReference: false }) !== G.Config.encode({ ...d.baseState, earthReference: false })) d = null;
                 if (d && !draftFits(d, x)) {
@@ -1114,14 +1124,15 @@
             alignWorldName(d, fresh, name);
             C.bindCityAffiliations(d, x);
             C.bindCityAffiliations(fresh, x);
-            const opened = await open(d, { follow: true, baseT: fresh.terrain, baseL: fresh.layers, full, baseDoc: fresh, worldKey: key });
-            ui.busy.hidden = true;
+            if (sequence !== openSequence || source !== app.data) return;
+            const opened = await open(d, { sequence, source, follow: true, baseT: fresh.terrain, baseL: fresh.layers, full, baseDoc: fresh, worldKey: key });
             if (opened)
                 toast(resumed && S.pending ? '接着上次的改动继续编辑：这些改动已保存在草稿里，还没应用到地图。' : state.earthReference ? '选择国家、省市、文明或道路，完成后点击应用。' : '可以直接在当前地图上画陆地、海洋或调整起伏，完成后点击应用。');
         }
         catch (e: any) {
-            ui.busy.hidden = true;
-            toast('进入编辑失败：' + e.message);
+            if (sequence === openSequence && source === app.data) toast('进入编辑失败：' + e.message);
+        } finally {
+            if (sequence === openSequence && !S?.busy) ui.busy.hidden = true;
         }
     }
     function progressStudio(m: any) {

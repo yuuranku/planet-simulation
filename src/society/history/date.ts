@@ -9,6 +9,7 @@ interface HistoryDateEvent {
 }
 
 interface HistoryDateApi {
+    duration(from: number, to: number, compact?: boolean): string;
     index(value: number): number;
     time(value: number): number;
     ceil(value: number): number;
@@ -38,5 +39,14 @@ interface HistoryDateScope {
         const at = time(source.year as number);
         return { ...source, year: year(at), month: month(at), time: at };
     }
-    G.HistoryDate = { index, time, ceil, year, month, label, shortLabel, eventTime, event };
+    // 时间线的最小刻度为月。同月交接不能算作一整年。
+    function duration(from: number, to: number, compact: boolean = false): string {
+        const months = index(to) - index(from);
+        if (!Number.isFinite(months) || months < 0) return '未详';
+        if (!months) return compact ? '同月' : '不足1个月';
+        const years = Math.floor(months / 12), rest = months % 12;
+        if (!years) return compact ? months + '月' : months + '个月';
+        return years + '年' + (rest && !compact ? rest + '个月' : '');
+    }
+    G.HistoryDate = { duration, index, time, ceil, year, month, label, shortLabel, eventTime, event };
 })((typeof self !== 'undefined' ? self : globalThis) as unknown as HistoryDateScope);

@@ -395,6 +395,7 @@
             human: snapshot ? { region, year: snapshot.year, calculatedThroughYear: snapshot.calculatedThroughYear, groups, economy: land && region ? {
                     demand: economy.foodDemand[region], available: economy.foodAvailable[region],
                     production: economy.foodProduction[region], imported: economy.foodImport[region], exported: economy.foodExport[region],
+                    extra: economy.militaryExtra?.[region], laborLoss: economy.militaryLaborLoss?.[region],
                     hoursPerFoodYear: economy.unitCost[region], guards: economy.guards[region], afterFort: economy.foodAfterFort[region]
                 } : null } : null,
             magic: fields.M ? magicProbe(fields, ci, gx, gy, season) : null,
@@ -433,6 +434,11 @@
     // ---------- 城市生成器：只读世界输入（town-input-v1），由城市 Worker 生成街区 ----------
     // ---------- 渐进瓦片：先发预览帧（关闭缩放细节，快数倍），再按横条带补全细节 ----------
     // 条带之间会让出控制权：取消的请求不再继续算，悬浮查询等消息也能及时处理
+    function abortStripJobs() {
+        for (const job of STRIP_JOBS.values())
+            job.post({ type: 'aborted', requestType: 'render', id: job.id });
+        STRIP_JOBS.clear();
+    }
     const STRIP_JOBS = new Map(); // id -> job
     let stripTimer = 0;
     const STRIP_ROWS = 64;
@@ -560,6 +566,7 @@
         scheduleOverlays();
     }
     // 首开只传地图、战史统计与折叠卡片需要的字段。完整军报和结算流水由当前世界持有。
+    const waitingHistory = new Set<any>();
     const historyJobs = new Map(), historyIds = new WeakMap();
     function campaignBrief(c: any) {
         const { id, attacker, defender, source, target, startTime, resultTime, endTime, objective, status,

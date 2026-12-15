@@ -188,13 +188,12 @@
     const lonTag = () => S.shift ? `-中心${centerLon().replace('°', '')}` : '';
     function sizes(W: number, H: number, speed?: any, format: string = 'png', selected: number = 0): any[] {
         const limits = imageExport.limits(format);
-        const max = Math.min(Math.floor(limits.side / Math.max(W, H)), Math.floor(Math.sqrt(limits.pixels / (W * H))));
+        const lowMem = Boolean(G.AndroidDownload) || ((navigator as any).deviceMemory ?? 4) < 4;
+        const pixels = lowMem && format === 'png' ? Math.min(limits.pixels, 1.5e8) : limits.pixels;
+        const max = Math.min(Math.floor(limits.side / Math.max(W, H)), Math.floor(Math.sqrt(pixels / (W * H))));
         const out: any[] = [1, 2, 4, 8].filter((m: number) => m <= max).map((m: number) => ({ m, w: W * m, h: H * m }));
         if (speed && out.length) {
-            const lowMem = (navigator as any).deviceMemory && (navigator as any).deviceMemory < 4;
-            let m = Math.min(max, Math.round(Math.sqrt(LONG_S * speed / (W * H))));
-            if (lowMem && format === 'png')
-                m = Math.min(m, Math.floor(Math.sqrt(1.5e8 / (W * H))));
+            const m = Math.min(max, Math.round(Math.sqrt(LONG_S * speed / (W * H))));
             if (m > out[out.length - 1].m)
                 out.push({ m, w: W * m, h: H * m, long: true });
         }
@@ -243,16 +242,22 @@
         const defaultScale = touchDevice ? 1 : sizes(w.W, w.H).filter((o: any) => o.w <= 11000).pop()?.m || 1;
         const p = readPrefs();
         S = {
-            tab: p.tab || 'svg',
+            tab: ['svg', 'gray', 'topics', 'layers'].includes(p.tab) ? p.tab : 'svg',
             svg: Object.assign({ levels: 'standard', step: 250, detail: touchDevice ? 1 : 2, sea: true, lines: true, smooth: true, lakes: true, rivers: true, coast: true, graticule: false, legend: true }, p.svg),
             gray: Object.assign({ kind: 'relief', sea: 'navy', rivers: true, coast: true, borders: false, graticule: false, depth: 16, range: 'full', m: defaultScale }, p.gray),
             layers: Object.assign({ country: true, province: false, roads: false, cities: false }, p.layers),
-            topics: Object.assign({ m: defaultScale, rivers: true, borders: false, graticule: false, transparentSea: false, transparentLakes: false }, p.topics, { picked: new Set(p.topics?.picked || [app().tab === 'season' && app().topic() !== 'scurrent' ? app().topic() + ':' + app().season : app().topic()]) })
+            topics: Object.assign({ m: defaultScale, rivers: true, borders: false, graticule: false, transparentSea: false, transparentLakes: false }, p.topics, { picked: new Set(Array.isArray(p.topics?.picked) ? p.topics.picked : [app().tab === 'season' && app().topic() !== 'scurrent' ? app().topic() + ':' + app().season : app().topic()]) })
         };
+        S.svg.detail = [1, 2].includes(+S.svg.detail) ? +S.svg.detail : 1;
+        S.svg.step = Math.max(10, Math.min(2000, Math.round(+S.svg.step || 250)));
+        S.gray.kind = S.gray.kind === 'data' ? 'data' : 'relief';
+        S.gray.depth = +S.gray.depth === 8 ? 8 : 16;
+        for (const options of [S.gray, S.topics])
+            if (!Number.isInteger(options.m) || options.m < 1) options.m = defaultScale;
         S.gray.format = imageExport.normalize(S.gray.format);
         S.topics.format = imageExport.normalize(S.topics.format);
         S.shift = p.shift?.key === worldKey() ? ((Math.round(+p.shift.x) % w.W) + w.W) % w.W || 0 : 0;
-        S.topics.picked = new Set([...S.topics.picked].filter((k: string) => TOPIC_NAME[k] && available([k])));
+        S.topics.picked = new Set([...S.topics.picked].filter((k: string) => typeof k === 'string' && Object.hasOwn(TOPIC_NAME, k) && available([k])));
         if (!S.topics.picked.size)
             S.topics.picked.add('terrain');
     }
@@ -301,11 +306,17 @@
         return { levels, base };
     }
     // 开台时按网格分辨率扫一遍实际地表（不到一秒）；放大后的山体细节会略高于网格峰值，白点上留余量，海底是平滑水深、只留一点
-    let scan: any = null;
-    async function scanRange(): Promise<any> {
+    let scan: any = null, scanning: any = null, panRevision = 0;
+    function scanRange(): Promise<any> {
         const d = app().data;
-        if (scan && scan.d === d)
-            return scan;
+        if (scan?.d === d) return Promise.resolve(scan);
+        if (scanning?.d === d) return scanning.promise;
+        const task: any = { d };
+        scanning = task;
+        task.promise = measureRange(d).finally(() => { if (scanning === task) scanning = null; });
+        return task.promise;
+    }
+    async function measureRange(d: any): Promise<any> {
         const w = world();
         let mn = Infinity, mx = -Infinity;
         const col = new Float64Array(w.W);
@@ -326,7 +337,10 @@
                         col[x] += cw;
             }
         });
-        return (scan = { d, mn, mx, col });
+        if (app().data !== d) throw CANCEL;
+        const result = { d, mn, mx, col };
+        if (dlg.open) scan = result;
+        return result;
     }
     // 自动：找陆地最少的那片大洋（环形滑窗求每条经线带的陆地量，取接近最少的最长一段），接缝放在它正中——两侧海面对半，大陆落在图中间
     function autoShift(sc: any): number {
@@ -379,26 +393,47 @@
     const reliefAux = (o: any, ow: number) => ({ elev: true, depth: true, lakes: true, snow: false, frost: false, coast: o.coast, landform: false, style: o.sea === 'gray' ? 'reliefGray' : 'relief', borders: false, nominal: false, gray: false, hum: null, humA: 0, dpr: 1, relief: 2.4, lineK: Math.max(1, ow / 3600) });
     const reliefOverlay = (o: any) => ({ rivers: o.rivers, borders: o.borders, graticule: o.graticule, riverColor: o.sea === 'gray' ? 'rgba(128,132,140,.85)' : 'rgba(128,142,166,.88)', riverK: 0.62, borderColor: 'rgba(96,100,110,.75)', gratColor: 'rgba(255,255,255,.28)' });
     // 图幅预览：始终按不平移渲染一张小图并缓存，拖动时只在画布上环形重画，不再请求推演线程
-    const previews: Record<string, any> = {};
+    const previews = new Map<string, any>();
+    let previewWorld: any = null;
+    function dropPreview(key: string): void {
+        const entry = previews.get(key);
+        if (!entry) return;
+        entry.cancelled = true;
+        if (entry.cv) entry.cv.width = entry.cv.height = 0;
+        previews.delete(key);
+    }
     function getPreview(key: string, make: any): any {
-        const p = previews[key];
-        if (p && p.cv)
-            return p.cv;
-        if (!p) {
-            previews[key] = { busy: true };
-            make().then((cv: any) => { previews[key] = { cv }; if (dlg.open && !job)
-                paintPan(); }, (error: any) => { delete previews[key]; console.warn(error); });
+        if (previewWorld !== app().data) {
+            for (const key of previews.keys()) dropPreview(key);
+            previewWorld = app().data;
         }
+        const entry = previews.get(key);
+        if (entry) return entry.cv || null;
+        if (previews.size >= 6) dropPreview(previews.keys().next().value as string);
+        const next: any = {};
+        previews.set(key, next);
+        make(next).then((cv: any) => {
+            if (previews.get(key) !== next || previewWorld !== app().data || !dlg.open) {
+                cv.width = cv.height = 0;
+                if (previews.get(key) === next) dropPreview(key);
+                return;
+            }
+            next.cv = cv;
+            if (dlg.open && !job) paintPan();
+        }, (error: any) => {
+            if (previews.get(key) === next) previews.delete(key);
+            if (error !== CANCEL && error.name !== 'AbortError') console.warn(error);
+        });
         return null;
     }
     function panSource(): any {
         const w = world(), a = app(), relief = S.tab === 'gray' && S.gray.kind === 'relief', pw = Math.min(w.W, relief ? 1088 : 816), ph = Math.round(pw * w.H / w.W);
         if (relief) {
             const o = S.gray;
-            return getPreview(['relief', worldKey(), o.sea, o.rivers, o.coast, o.borders, o.graticule].join('|'), () => rasterImage({ cancelled: false }, w, pw, ph, 'terrain', 0, reliefAux(o, pw), reliefOverlay(o), null, 'preview'));
+            return getPreview(['relief', worldKey(), o.sea, o.rivers, o.coast, o.borders, o.graticule].join('|'), (token: any) => rasterImage(token, w, pw, ph, 'terrain', 0, reliefAux(o, pw), reliefOverlay(o), null, 'preview'));
         }
         const aux = Object.assign(a.auxObj(), { dpr: 1, gray: false, humA: 0 });
-        return getPreview(['map', worldKey(), aux.style].join('|'), () => rasterImage({ cancelled: false }, w, pw, ph, 'terrain', 0, aux, { rivers: true, riverK: 0.8 }, null, 'preview'));
+        return getPreview(['map', worldKey(), aux.style].join('|'), (token: any) => rasterImage(token, w, pw, ph, 'terrain', 0, aux, { rivers: true, riverK: 0.8 }, null, 'preview'));
     }
     function paintPan(): void {
         const cv = dlg && $('canvas[data-pan]', dlg);
@@ -517,7 +552,7 @@
     function draw(): void {
         const body = $('.xp-body', dlg);
         body.innerHTML = ({ svg: paneSvg, gray: paneGray, topics: paneTopics, layers: paneLayers } as Record<string, any>)[S.tab]();
-        paintPan();
+        if (dlg.open) paintPan();
         if (S.tab === 'topics') queueMicrotask(() => loadTopicThumbs().catch(console.warn));
         dlg.querySelectorAll('.xp-tabs button').forEach((b: any) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
         const go = $('[data-xp="go"]', dlg);
@@ -568,13 +603,18 @@
             if (job)
                 return;
             if (t.dataset.xp === 'reset') {
+                panRevision++;
                 S.shift = 0;
                 keep();
                 return paintPan();
             }
             if (t.dataset.xp === 'auto') {
                 t.disabled = true;
-                return scanRange().then((sc: any) => { S.shift = autoShift(sc); keep(); paintPan(); }, (error: any) => console.warn(error)).finally(() => { t.disabled = false; });
+                const owner = S, revision = ++panRevision;
+                return scanRange().then((sc: any) => {
+                    if (!dlg.open || job || S !== owner || sc.d !== app().data || revision !== panRevision) return;
+                    S.shift = autoShift(sc); keep(); paintPan();
+                }, (error: any) => console.warn(error)).finally(() => { t.disabled = false; });
             }
             if (t.dataset.tab) {
                 S.tab = t.dataset.tab;
@@ -610,6 +650,7 @@
             if (!cv || job || e.button > 0)
                 return;
             e.preventDefault();
+            panRevision++;
             cv.setPointerCapture(e.pointerId);
             const x0 = e.clientX, s0 = S.shift, W = world().W, cw = cv.getBoundingClientRect().width || 1;
             cv.classList.add('drag');
@@ -618,6 +659,13 @@
             cv.addEventListener('pointermove', move);
             cv.addEventListener('pointerup', up);
             cv.addEventListener('pointercancel', up);
+        });
+        dlg.addEventListener('close', () => {
+            if (dlg.open) return;
+            panRevision++;
+            for (const key of previews.keys()) dropPreview(key);
+            previewWorld = null;
+            scan = null;
         });
         dlg.addEventListener('cancel', (e: any) => { if (job)
             e.preventDefault(); });
@@ -641,8 +689,10 @@
         draw();
         if (!job)
             status('');
-        if (!dlg.open)
+        if (!dlg.open) {
             dlg.showModal();
+            paintPan();
+        }
         if (S.tab !== 'layers' && (!scan || scan.d !== w.d))
             scanRange().then(() => { if (dlg.open && !job)
                 draw(); }, (error: any) => console.warn(error));
@@ -741,7 +791,7 @@
         };
         const worker = new Worker('app/export-worker.js?build=1703r1');
         const blob: any = await new Promise((resolve: any, reject: any) => {
-            j.cancel = function () { this.cancelled = true; worker.terminate(); reject(CANCEL); };
+            j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: any) => {
                 if (data.type === 'progress')
                     status(`描绘 ${esc(data.label)}`, 0.45 + data.p * 0.55);
@@ -751,9 +801,9 @@
                     reject(new Error(data.message));
             };
             worker.onerror = (e: any) => reject(new Error(e.message || '描绘线程出错'));
+            worker.onmessageerror = () => reject(new Error('无法读取高程图导出结果'));
             worker.postMessage({ w: ow, h: oh, field, lake, levels: use, opts }, [field.buffer, ...(lake ? [lake.buffer] : [])]);
-        });
-        worker.terminate();
+        }).finally(() => worker.terminate());
         if (j.cancelled)
             throw CANCEL;
         const name = `${safeName(w.name)}-高程图-${ow}x${oh}${lonTag()}.svg`;
@@ -809,6 +859,7 @@
         }
         status('写入文件…', 0.98);
         const { blob } = await png.finish();
+        check(j);
         rate.height = ow * oh / ((performance.now() - j.t0) / 1000);
         const name = `${safeName(w.name)}-灰度高程-${o.depth}bit-${ow}x${oh}-黑${lo}m-白${hi}m${lonTag()}.png`;
         save(blob, name);
@@ -981,7 +1032,7 @@
             throw error;
         }
         finally {
-            if (cv && !preview) {
+            if (cv && (!preview || j.cancelled)) {
                 cv.width = 0;
                 cv.height = 0;
             }
@@ -1094,7 +1145,7 @@
         const st = G.PoiUI && G.PoiUI.STATE_LABEL || {};
         const fmtY = (y: any) => G.HistoryDate ? G.HistoryDate.label(y) : `第 ${y} 年`;
         const wName = (document.getElementById('worldName')?.textContent || '未命名世界').trim();
-        const md = [`# ${wName} · 奇观、重大工程与自然胜景志`, '', `> 生成自 星球推演 1.7.0.2 · 共收录奇观 ${wn.length} 座、重大工程 ${wk.length} 项、自然胜景 ${nt.length} 处。`, ''];
+        const md = [`# ${wName} · 奇观、重大工程与自然胜景志`, '', `> 生成自 星球推演 ${G.Config.APP_VERSION} · 共收录奇观 ${wn.length} 座、重大工程 ${wk.length} 项、自然胜景 ${nt.length} 处。`, ''];
         const row = (...cells: any[]) => md.push('| ' + cells.map(v => String(v ?? '').replace(/\|/g, '｜').replace(/[\r\n]+/g, ' ').trim() || '—').join(' | ') + ' |');
         if (wl.length) {
             md.push('## 一、历代世界奇观榜', '');

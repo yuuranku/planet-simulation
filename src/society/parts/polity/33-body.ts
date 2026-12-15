@@ -212,6 +212,8 @@
                     x[0] = J(id, x[0]);
                 for (const c of q.caps)
                     c.year = J(id, c.year);
+                // 静默改奉不一定有解约事件。月份细化后再裁剪超出宗主存续期的记录，
+                // 不合并双方全部事件的随机月份，以免连带改写建国、战役和迁都。
                 for (let i = 0; i < q.vas.length; i += 2)
                     q.vas[i] = J(id, q.vas[i]);
                 for (let i = 0; i < q.ext.length; i += 2)
@@ -265,6 +267,28 @@
                         const old = g[0], atChange = govPeriods.some((x: any) => x[0] === old);
                         g[0] = G.HistoryDate.ceil(Math.max(q.born, alignCultureYear(govPeriods, refinedGovPeriods, old, atChange ? J(id, old) : old + db)));
                     }
+            }
+            // 所有政权都已定月。只发布双方都存在的宗藩区间，同月多次改奉取最终状态。
+            for (const q of PPol) {
+                if (!q.vas.length) continue;
+                const log = q.vas, out: any[] = [], end = q.died ?? Infinity;
+                const set = (t: number, lord: number) => {
+                    if (t >= end) return;
+                    if (out.length && out[out.length - 2] === t) out.length -= 2;
+                    if ((out.at(-1) ?? -1) !== lord) out.push(t, lord);
+                };
+                for (let i = 0; i < log.length; i += 2) {
+                    const id = log[i+1], lord = PPol[id];
+                    const from = Math.max(q.born, log[i]), to = Math.min(end, log[i+2] ?? Infinity);
+                    if (!(from < to)) continue;
+                    if (!lord || id === q.id) { set(from, -1); continue; }
+                    const start = Math.max(from, lord.born), stop = Math.min(to, lord.died ?? Infinity);
+                    if (start > from || start >= stop) set(from, -1);
+                    if (start >= stop) continue;
+                    set(start, id);
+                    if (stop < to) set(stop, -1);
+                }
+                q.vas = out;
             }
             for (const A of alliances) {
                 A.from = J(A.founders[0], A.from);

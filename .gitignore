@@ -325,3 +325,16 @@ site/engine/core/parts/hydro/12-body.js
 site/engine/core/parts/hydro/13-body.js
 site/engine/core/parts/hydro/14-body.js
 site/engine/core/hydro.js
+site/engine/core/parts/planet/01-body.js
+site/engine/core/parts/planet/03-body.js
+site/engine/core/parts/planet/04-body.js
+site/engine/core/parts/planet/05-body.js
+site/engine/core/parts/planet/06-body.js
+site/engine/core/parts/planet/07-body.js
+site/engine/core/parts/planet/08-body.js
+site/engine/core/parts/planet/09-body.js
+site/engine/core/parts/planet/10-body.js
+site/engine/core/parts/planet/11-body.js
+site/engine/core/parts/planet/12-body.js
+site/engine/core/parts/planet/14-body.js
+site/engine/core/planet.js

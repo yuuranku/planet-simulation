@@ -1,1 +1,1 @@
-    function procedural(cfg, progress, importedElev, outline) {
+    function procedural(cfg, progressPl, importedElev, outlinePl) {

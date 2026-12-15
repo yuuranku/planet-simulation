@@ -1,0 +1,751 @@
+    function roadKnotSamples(road) {
+        const { knots, pts } = road;
+        if (!knots)
+            return Array.from({ length: pts.length / 2 }, (_, i) => 2 * i);
+        const offsets = [0];
+        const end = knots.length - 2, last = pts.length - 2;
+        if (Math.abs(knots[0] - pts[0]) > roadEpsilon || Math.abs(knots[1] - pts[1]) > roadEpsilon ||
+            Math.abs(knots[end] - pts[last]) > roadEpsilon || Math.abs(knots[end + 1] - pts[last + 1]) > roadEpsilon) {
+            throw Error('道路曲线与起点或终点不一致');
+        }
+        let sample = 2;
+        for (let i = 2; i < knots.length - 2; i += 2) {
+            while (sample < pts.length - 2 && (Math.abs(pts[sample] - knots[i]) > roadEpsilon || Math.abs(pts[sample + 1] - knots[i + 1]) > roadEpsilon))
+                sample += 2;
+            if (sample >= pts.length - 2)
+                throw Error('道路曲线缺少对应的节点');
+            offsets.push(sample);
+            sample += 2;
+        }
+        offsets.push(pts.length - 2);
+        return offsets;
+    }
+    C.roadMidpoint = road => {
+        const { pts } = road, offsets = roadKnotSamples(road);
+        const lengthAt = i => Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
+        let longest = 0, span = 0;
+        for (let k = 1; k < offsets.length; k++) {
+            let length = 0;
+            for (let i = offsets[k - 1] + 2; i <= offsets[k]; i += 2)
+                length += lengthAt(i);
+            if (length > longest) {
+                longest = length;
+                span = k;
+            }
+        }
+        if (!longest)
+            return null;
+        let remaining = longest / 2;
+        for (let i = offsets[span - 1] + 2; i <= offsets[span]; i += 2) {
+            const length = lengthAt(i);
+            if (length && remaining <= length) {
+                const t = remaining / length;
+                return { segment: i, x: pts[i - 2] + t * (pts[i] - pts[i - 2]), y: pts[i - 1] + t * (pts[i + 1] - pts[i - 1]), t, shift: 0 };
+            }
+            remaining -= length;
+        }
+        return null;
+    };
+    const sameKnot = (a, i, b, j) => a[i * 2] === b[j * 2] && a[i * 2 + 1] === b[j * 2 + 1];
+    // Deform the two adjoining spans of an engine-traced route without replacing
+    // the small bends that follow the terrain. The offset tapers to zero with
+    // zero slope at the neighbouring handles, leaving all other spans untouched.
+    function moveTracedKnot(road, next, node, height, offsets) {
+        const { pts, knots } = road, at = offsets[node];
+        const from = offsets[Math.max(0, node - 1)], to = offsets[Math.min(offsets.length - 1, node + 1)];
+        const dx = next[2 * node] - knots[2 * node], dy = next[2 * node + 1] - knots[2 * node + 1];
+        const result = pts.slice(0, from);
+        const bend = (a, b, rising) => {
+            let length = 0;
+            for (let i = a + 2; i <= b; i += 2)
+                length += Math.hypot(pts[i] - pts[i - 2], pts[i + 1] - pts[i - 1]);
+            if (!length)
+                return;
+            const wholeRoad = offsets.length === 2;
+            const subdivisions = wholeRoad ? 1 : Math.sqrt(48 * Math.hypot(dx, dy)); // 1/64 cell interpolation error
+            let travelled = 0;
+            for (let i = a + 2; i <= b; i += 2) {
+                const sx = pts[i] - pts[i - 2], sy = pts[i + 1] - pts[i - 1], distance = Math.hypot(sx, sy);
+                const count = Math.max(1, Math.ceil(subdivisions * distance / length));
+                for (let j = 1; j <= count; j++) {
+                    const t = (travelled + distance * j / count) / length, s = wholeRoad ? t : t * t * (3 - 2 * t), weight = rising ? s : 1 - s;
+                    if (j === count && i === b)
+                        result.push(rising ? next[2 * node] : pts[b], rising ? next[2 * node + 1] : pts[b + 1]);
+                    else
+                        result.push(pts[i - 2] + sx * j / count + weight * dx, clamp(pts[i - 1] + sy * j / count + weight * dy, 0, height - .001));
+                }
+                travelled += distance;
+            }
+        };
+        if (from === at)
+            result.push(next[2 * node], next[2 * node + 1]);
+        else {
+            result.push(pts[from], pts[from + 1]);
+            bend(from, at, true);
+        }
+        bend(at, to, false);
+        return result.concat(pts.slice(to + 2));
+    }
+    C.reshapeRoad = (road, next, height) => {
+        const prev = C.roadKnots(road), prevN = prev.length / 2, nextN = next.length / 2;
+        let prefix = 0, suffix = 0;
+        while (prefix < Math.min(prevN, nextN) && sameKnot(prev, prefix, next, prefix))
+            prefix++;
+        if (prefix === prevN && prefix === nextN)
+            return road.pts.slice();
+        while (suffix < Math.min(prevN, nextN) - prefix && sameKnot(prev, prevN - 1 - suffix, next, nextN - 1 - suffix))
+            suffix++;
+        const offsets = road.knots ? roadKnotSamples(road) : null;
+        if (offsets && road.src !== 'manual' && road.src != null && prevN === nextN && prefix + suffix === prevN - 1) {
+            return moveTracedKnot(road, next, prefix, height, offsets);
+        }
+        // A knot changes the tangents of its immediate neighbours. Retain all
+        // sampled spans beyond those neighbours, including deliberately sharp bends.
+        const left = Math.max(0, prefix - 2);
+        const prevRight = Math.min(prevN - 1, prevN - suffix + 1), right = Math.min(nextN - 1, nextN - suffix + 1);
+        const from = offsets ? offsets[left] : left * 2, to = offsets ? offsets[prevRight] : prevRight * 2;
+        return road.pts.slice(0, from).concat(C.roadCurve(next, height, left, right), road.pts.slice(to + 2));
+    };
+    C.roadKnotInsert = (road, hit) => {
+        if (!road.knots)
+            return hit.segment / 2;
+        return roadKnotSamples(road).findIndex((offset, knot) => knot > 0 && offset >= hit.segment);
+    };
+    // Inserting a handle, including at a branch junction, splits the existing
+    // sampled segment. Dragging a handle is the operation that reshapes the road.
+    C.insertRoadNode = (road, hit) => {
+        const knots = C.roadKnots(road), index = C.roadKnotInsert(road, hit), at = index * 2;
+        const x = hit.x - hit.shift, y = hit.y;
+        for (const i of [at - 2, at]) {
+            if (Math.abs(knots[i] - x) <= roadEpsilon && Math.abs(knots[i + 1] - y) <= roadEpsilon)
+                return -1;
+        }
+        road.knots = knots.slice();
+        road.knots.splice(at, 0, x, y);
+        if (hit.t > 1e-9 && hit.t < 1 - 1e-9) {
+            road.pts = road.pts.slice();
+            road.pts.splice(hit.segment, 0, x, y);
+        }
+        return index;
+    };
+    C.roadNodeLocks = (doc, road) => {
+        const knots = C.roadKnots(road), last = knots.length / 2 - 1, locked = new Set();
+        if (road.a != null)
+            locked.add(0);
+        if (road.b != null)
+            locked.add(last);
+        const near = (index, x, y) => {
+            if (Math.abs(knots[2 * index + 1] - y) > roadEpsilon)
+                return false;
+            const dx = knots[2 * index] - x;
+            return Math.abs(dx - Math.round(dx / doc.W) * doc.W) <= roadEpsilon;
+        };
+        const rows = new Map();
+        for (let i = 0; i <= last; i++) {
+            const row = Math.floor(knots[2 * i + 1] / roadEpsilon);
+            if (!rows.has(row))
+                rows.set(row, []);
+            rows.get(row).push(i);
+        }
+        for (const other of doc.roads) {
+            if (other.id === road.id || other.kind !== road.kind)
+                continue;
+            const coords = C.roadKnots(other);
+            for (const end of [0, coords.length - 2]) {
+                const x = coords[end], y = coords[end + 1], row = Math.floor(y / roadEpsilon);
+                for (let j = row - 1; j <= row + 1; j++)
+                    for (const i of rows.get(j) || []) {
+                        if (near(i, x, y))
+                            locked.add(i);
+                    }
+            }
+            for (const end of [0, last]) {
+                if (!locked.has(end) && roadProjection(other, knots[2 * end], knots[2 * end + 1], doc.W, roadEpsilon))
+                    locked.add(end);
+            }
+        }
+        return locked;
+    };
+    C.roadNodeLocked = (doc, road, index) => C.roadNodeLocks(doc, road).has(index);
+    // 投影到线段而不是最近顶点；同时考虑东西相接的地图副本。
+    const roadBounds = new WeakMap();
+    C.roadIntersects = (road, width, left, right, top, bottom) => {
+        const pts = road.pts;
+        let box = roadBounds.get(pts);
+        if (!box || box.length !== pts.length) {
+            let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity, maxJump = 0;
+            for (let i = 0; i < pts.length; i += 2) {
+                const x = pts[i], y = pts[i + 1];
+                x0 = Math.min(x0, x);
+                x1 = Math.max(x1, x);
+                y0 = Math.min(y0, y);
+                y1 = Math.max(y1, y);
+                if (i)
+                    maxJump = Math.max(maxJump, Math.abs(x - pts[i - 2]));
+            }
+            box = { x0, x1, y0, y1, maxJump, length: pts.length };
+            roadBounds.set(pts, box);
+        }
+        if (!box.length || box.y1 < top || box.y0 > bottom)
+            return false;
+        // 已归一化的跨缝线段可能出现在地图两端，让精确投影或制图路径判断经度。
+        if (box.maxJump > width / 2)
+            return true;
+        const shift = Math.round((left + right - box.x0 - box.x1) / (2 * width)) * width;
+        return box.x1 + shift >= left && box.x0 + shift <= right;
+    };
+    function roadProjection(road, x, y, width, limit) {
+        if (!C.roadIntersects(road, width, x - limit, x + limit, y - limit, y + limit))
+            return null;
+        let best = null, bestD = limit;
+        for (let k = 2; k < road.pts.length; k += 2) {
+            const ax = road.pts[k - 2], ay = road.pts[k - 1], bx = road.pts[k], by = road.pts[k + 1];
+            if (y < Math.min(ay, by) - limit || y > Math.max(ay, by) + limit)
+                continue;
+            const shift = Math.round((x - (ax + bx) / 2) / width) * width;
+            if (x < Math.min(ax, bx) + shift - limit || x > Math.max(ax, bx) + shift + limit)
+                continue;
+            const dx = bx - ax, dy = by - ay, len = dx * dx + dy * dy;
+            const t = len ? clamp(((x - ax - shift) * dx + (y - ay) * dy) / len, 0, 1) : 0;
+            const px = ax + shift + dx * t, py = ay + dy * t, distance = Math.hypot(px - x, py - y);
+            if (distance <= bestD) {
+                bestD = distance;
+                best = { roadId: road.id, segment: k, x: px, y: py, distance, t, shift };
+            }
+        }
+        return best;
+    }
+    C.projectRoad = (doc, road, x, y, tolerance) => roadProjection(road, x, y, doc.W, tolerance);
+    C.roadSnap = (doc, x, y, kind, tolerance) => {
+        let best = null, limit = tolerance;
+        for (const road of doc.roads) {
+            if (kind != null && (road.kind !== kind || road.needsRebuild))
+                continue;
+            const hit = roadProjection(road, x, y, doc.W, limit);
+            if (hit) {
+                best = hit;
+                limit = hit.distance;
+            }
+        }
+        return best;
+    };
+    C.addRoadJunction = (doc, snap) => {
+        if (!snap)
+            return false;
+        const road = doc.roads.find(r => r.id === snap.roadId);
+        if (!road || road.needsRebuild)
+            return false;
+        // 草稿两端可吸附同一路线；重新定位线段，避免前一次插点使索引失效。
+        const hit = roadProjection(road, snap.x, snap.y, doc.W, 1e-7);
+        if (!hit)
+            return false;
+        // 手绘支路依赖此道路；以后重算自动路线时应保留它，包括吸附现有端点的情况。
+        if (road.src === 'auto')
+            road.src = 'edited';
+        if (road.knots)
+            return C.insertRoadNode(road, hit) >= 0;
+        if (hit.t <= 1e-9 || hit.t >= 1 - 1e-9)
+            return false;
+        road.pts = road.pts.slice();
+        road.pts.splice(hit.segment, 0, snap.x - hit.shift, snap.y);
+        return true;
+    };
+    C.forEachRoadCell = (pts, scale, visit) => {
+        for (let i = 2; i < pts.length; i += 2) {
+            const ax = pts[i - 2] * scale, ay = pts[i - 1] * scale, bx = pts[i] * scale, by = pts[i + 1] * scale;
+            let x = Math.floor(ax), y = Math.floor(ay);
+            const endX = Math.floor(bx), endY = Math.floor(by);
+            const dx = bx - ax, dy = by - ay, sx = Math.sign(dx), sy = Math.sign(dy);
+            // Walk successive grid crossings, including small provinces along long straight spans.
+            visit(x, y);
+            while (x !== endX || y !== endY) {
+                const tx = x === endX ? Infinity : (x + (sx > 0 ? 1 : 0) - ax) / dx;
+                const ty = y === endY ? Infinity : (y + (sy > 0 ? 1 : 0) - ay) / dy;
+                if (tx <= ty)
+                    x += sx;
+                if (ty <= tx)
+                    y += sy;
+                visit(x, y);
+            }
+        }
+    };
+    // 一条道路途经的国家与省份（与城市、国家、省份的关联）
+    C.roadInfo = (doc, road) => {
+        const h = C.humanView(doc), countries = new Set(), provinces = new Set();
+        C.forEachRoadCell(road.pts, 2, (x, y) => {
+            const cell = C.cellOf(h, x, y);
+            if (!h.land[cell])
+                return;
+            if (h.layers.country[cell] >= 0)
+                countries.add(h.layers.country[cell]);
+            if (h.layers.province[cell] >= 0)
+                provinces.add(h.layers.province[cell]);
+        });
+        return { countries: [...countries], provinces: [...provinces] };
+    };
+    // 附属表只需保存对象，国界和省界需要同时保存格网。
+    C.entityEditParts = layer => {
+        if (layer === 'country')
+            return ['country', 'province', 'cities'];
+        if (layer === 'province')
+            return ['province', 'cities'];
+        if (layer === 'religion')
+            return ['religion', 'countries'];
+        if (layer === 'culture')
+            return ['culture', 'languages', 'countries'];
+        if (layer === 'language') return ['language', 'countries'];
+        return [layer];
+    };
+    function clearMissingEntityLinks(doc, layer) {
+        const ref = C.COUNTRY_LINKS.find(r => r.layer === layer);
+        if (ref) {
+            const valid = new Set(doc[C.TABLE[layer]].map(e => e.id));
+            for (const country of doc.countries) {
+                if (country[ref.current] != null && !valid.has(country[ref.current]))
+                    country[ref.current] = null;
+                if (country[ref.selected] == null || country[ref.selected] === -1 || valid.has(country[ref.selected]))
+                    continue;
+                delete country[ref.selected];
+                if (country.src === 'auto') country.src = 'edited';
+                C.touch(doc, 'country');
+            }
+        }
+        if (layer === 'culture') {
+            const valid = new Set(doc.cultures.map(e => e.id));
+            for (const language of doc.languages) {
+                if (language.culture == null || valid.has(language.culture))
+                    continue;
+                language.culture = null;
+                if (language.src === 'auto')
+                    language.src = 'edited';
+                C.touch(doc, 'language');
+            }
+        }
+    }
+    C.removeEntities = (doc, layer, ids) => {
+        const h = C.humanView(doc), labels = h.layers[layer];
+        for (let i = 0; i < labels.length; i++)
+            if (ids.has(labels[i]))
+                labels[i] = -1;
+        doc[C.TABLE[layer]] = doc[C.TABLE[layer]].filter(e => !ids.has(e.id));
+        if (layer === 'country') {
+            const removed = new Set(doc.provinces.filter(p => ids.has(p.country)).map(p => p.id));
+            if (removed.size) {
+                doc.provinces = doc.provinces.filter(p => !removed.has(p.id));
+                const provinces = h.layers.province;
+                for (let i = 0; i < provinces.length; i++)
+                    if (removed.has(provinces[i]))
+                        provinces[i] = -1;
+                C.touch(doc, 'province');
+            }
+            for (const city of doc.cities)
+                if (city.capital && !C.cityInfo(doc, city).country) {
+                    city.capital = false;
+                    C.touch(doc, 'cities');
+                }
+        }
+        clearMissingEntityLinks(doc, layer);
+        C.syncHumanCoarse(doc, [layer]);
+        C.touch(doc, layer);
+    };
+    // ---------- 检查与补全 ----------
+    C.check = doc => {
+        const out = [], add = (level, text, fix, fixLabel, fixLayer) => out.push({ level, text, fix, fixLabel, fixLayer });
+        const human = C.humanView(doc), fineN = human.land.length;
+        let fineLandN = 0;
+        for (let i = 0; i < fineN; i++)
+            if (human.land[i])
+                fineLandN++;
+        const authored = doc.buildMode === 'authored';
+        if (!authored && (doc.modes.terrain === 'empty' || fineLandN === 0))
+            add('error', '还没有陆地：请先绘制或生成世界轮廓。');
+        else if (!authored && fineLandN === fineN)
+            add('error', '整个世界都是陆地：至少需要一片海洋。');
+        else if (!authored && fineLandN / fineN < 0.02)
+            add('warn', `陆地只占 ${(fineLandN / fineN * 100).toFixed(1)}%，文明可能很难兴起。`);
+        if (fineLandN > 0) {
+            const count = k => { const s = new Map(), h = C.humanView(doc), L = h.layers[k]; for (let i = 0; i < L.length; i++)
+                if (L[i] >= 0 && h.land[i])
+                    s.set(L[i], (s.get(L[i]) || 0) + 1); return s; };
+            const distribution = {};
+            for (const k of C.LABELS) {
+                const tab = doc[C.TABLE[k]], cnt = count(k), lost = tab.filter(e => !cnt.get(e.id));
+                distribution[k] = cnt;
+                if (k === 'language') {
+                    let blank = 0;
+                    const regions = new Set();
+                    for (let i = 0; i < fineN; i++)
+                        if (human.land[i] && human.layers.culture[i] >= 0 && human.layers.language[i] === -1) {
+                            regions.add(human.layers.culture[i]);
+                            blank++;
+                        }
+                    if (blank)
+                        add('info', `${regions.size} 个文明内还有 ${blank} 格陆地没有语言。`, null, '补全语言', k);
+                    if (doc.modes[k] === 'empty' && !blank)
+                        add('info', '画出文明范围后，可以为各文明生成语言。');
+                }
+                if (doc.modes[k] === 'empty') {
+                    if (!authored && k !== 'language')
+                        add('info', `${C.LAYER_NAME[k]}未设置：${k === 'province' ? '有国家时将为每国自动设省' : '历史模拟会按地理自动生成'}。`);
+                    continue;
+                }
+                if (lost.length)
+                    add('warn', `${lost.length} 个${C.LAYER_NAME[k]}没有画在地图上：${lost.slice(0, 4).map(e => e.name).join('、')}${lost.length > 4 ? '…' : ''}`, d => {
+                        C.removeEntities(d, k, new Set(lost.map(e => e.id)));
+                    }, '移除');
+                let assigned = 0;
+                for (const n of cnt.values())
+                    assigned += n;
+                let un = fineLandN - assigned;
+                if (k === 'province') {
+                    un = 0;
+                    for (let i = 0; i < fineN; i++)
+                        if (human.land[i] && human.layers.country[i] >= 0 && human.layers.province[i] < 0)
+                            un++;
+                    if (un)
+                        add('info', `${un} 格国土还没有省份，可一键补全空白。`, null, '补全空白', k);
+                }
+                else if (k === 'country') {
+                    let blank = 0;
+                    for (let i = 0; i < fineN; i++)
+                        if (human.land[i] && human.layers.country[i] === -1)
+                            blank++;
+                    if (blank && cnt.size)
+                        add('info', `已有 ${cnt.size} 个国家拥有领土。另有 ${blank} 格无主陆地，可保留或划入已有国家。`, null, '划入国家', k);
+                    else if (blank)
+                        add('info', `地图上尚无已归属的国土。${blank} 格陆地可用于建国。`, null, '生成国家', k);
+                }
+                else if (k !== 'language' && un > fineLandN * 0.01)
+                    add('info', `${(un / fineLandN * 100).toFixed(0)}% 的陆地还没有${C.LAYER_NAME[k]}，可一键补全空白。`, null, '补全空白', k);
+            }
+            for (const {layer,label,selected} of C.COUNTRY_LINKS) {
+                const ids = new Set(doc[C.TABLE[layer]].map(e=>e.id));
+                const missing = doc.countries.filter(e=> e[selected] != null && e[selected] !== -1 &&
+                    (!ids.has(e[selected]) || !distribution[layer].get(e[selected])));
+                if (missing.length)
+                    add('error', missing.length+' 个国家指定的'+label+'已不存在或没有分布：'+missing.slice(0,4).map(e=>e.name).join('、')+'。请重新选择或先画出范围。');
+            }
+            const cycle = C.liegeCycle(doc.countries);
+            if (cycle != null)
+                add('error','「'+C.entity(doc,'country',cycle).name+'」存在循环宗主关系，请将其中一国改为独立。');
+            if (!doc.baseState?.magic?.enabled && doc.countries.some(e=>e.regimeOverride?.startsWith('arcane-')))
+                add('error','有国家选用了魔法政体，请从右侧魔法地貌调整设置。');
+            // 改过分布或海岸后，原发源地可能已不在所属区域内；避免推演时悄悄改成自动位置。
+            for (const k of ['culture', 'language', 'religion']) {
+                const invalid = doc[C.TABLE[k]].filter(e => e.origin && (!C.humanView(doc).land[C.cellOf(C.humanView(doc), e.origin[0] * 2, e.origin[1] * 2)] || C.humanAt(doc, k, e.origin[0], e.origin[1]) !== e.id));
+                if (invalid.length)
+                    add('warn', `${invalid.length} 个${C.LAYER_NAME[k]}的发源地不在其陆地区域内：${invalid.slice(0, 4).map(e => e.name).join('、')}。请重新指定，或改为自动选择。`, d => { const ids = new Set(invalid.map(e => e.id)); for (const e of d[C.TABLE[k]])
+                        if (ids.has(e.id))
+                            e.origin = null; C.touch(d, k); }, '改为自动');
+            }
+            // 省份隶属
+            let bad = 0;
+            const pv = new Map(doc.provinces.map(p => [p.id, p])), hh = C.humanView(doc);
+            for (let i = 0; i < hh.land.length; i++) {
+                const p = hh.layers.province[i];
+                if (hh.land[i] && p >= 0 && (!pv.get(p) || pv.get(p).country !== hh.layers.country[i]))
+                    bad++;
+            }
+            if (bad)
+                add('warn', `${bad} 格省份与所属国家不一致。`, d => C.clipProvinces(d), '按国界修正');
+            // 手动指定的治所必须仍位于本省；未指定的省份由推演自动安排。
+            const invalidSeats = doc.provinces.filter(p => p.seat != null && !doc.cities.some(c => { if (c.id !== p.seat)
+                return false; const info = C.cityInfo(doc, c); return info.province && info.province.id === p.id && info.country && info.country.id === p.country; }));
+            if (invalidSeats.length)
+                add('warn', `${invalidSeats.length} 个省的指定治所已删除或不在省内：${invalidSeats.slice(0, 4).map(p => p.name).join('、')}。请在省份编辑中重新指定省内城市为治所。`);
+            // 城市
+            const wet = doc.cities.filter(c => !human.land[C.cellOf(human, c.x * 2, c.y * 2)]);
+            if (wet.length)
+                add('warn', `${wet.length} 座城市在水面上：${wet.slice(0, 3).map(c => c.name).join('、')}`, C.snapCities, '移到最近的陆地');
+            if (!authored && doc.modes.cities === 'empty')
+                add('info', '城市未设置：历史模拟会按地理自动选址。');
+            if (doc.countries.length && doc.modes.cities !== 'empty') {
+                const has = new Set(doc.cities.map(c => C.humanAt(doc, 'country', c.x, c.y)));
+                const no = doc.countries.filter(k => !has.has(k.id));
+                if (no.length)
+                    add('warn', `${no.length} 个国家境内没有城市：${no.slice(0, 4).map(k => k.name).join('、')}。可在地图放置城市，或使用城市自动生成。`);
+            }
+            if (!authored && doc.modes.roads === 'empty')
+                add('info', '陆路未设置：历史模拟会按城市与地形自动修路。');
+            if (!authored && doc.modes.waterways === 'empty')
+                add('info', '水路未设置：历史模拟会自动开辟航线。');
+            let junctions = 0, loose = 0;
+            for (const road of doc.roads) {
+                if (road.a != null && road.b != null) continue;
+                // 支路可以接在另一条路的中段，跨经线和坐标精度与画路时一致。
+                const meets = i => doc.roads.some(other => other !== road && other.kind === road.kind &&
+                    !other.needsRebuild && roadProjection(other, road.pts[i], road.pts[i + 1], doc.W, roadEpsilon));
+                if ((road.a != null || meets(0)) && (road.b != null || meets(road.pts.length - 2)))
+                    junctions++;
+                else
+                    loose++;
+            }
+            if (junctions)
+                add('info', `${junctions} 条线路通过路口接入其他线路。`);
+            if (loose)
+                add('warn', `${loose} 条线路有端点未接入城市或其他线路。可在「道路」中调整端点，也可保留为尽头路。`);
+        }
+        return out;
+    };
+    // Nearest eligible cell on a longitude-wrapped raster. In each row only
+    // the same longitude or the endpoints of the neighbouring runs can win.
+    C.nearestCellFinder = (W, H, land) => {
+        const edges = Array.from({ length: H }, () => []);
+        for (let y = 0; y < H; y++)
+            for (let x = 0; x < W; x++) {
+                const i = y * W + x;
+                if (land[i] && (x === 0 || x === W - 1 || !land[i - 1] || !land[i + 1]))
+                    edges[y].push(x);
+            }
+        return (x, qy) => {
+            const qx = (x % W + W) % W, cx = Math.round(qx) % W;
+            let best = -1, distance = Infinity;
+            for (let y = 0; y < H; y++) {
+                const dy2 = (y - qy) ** 2, row = edges[y];
+                if (!row.length || dy2 > distance)
+                    continue;
+                const consider = x => {
+                    const dx = Math.abs(x - qx), d2 = dy2 + Math.min(dx, W - dx) ** 2;
+                    if (d2 < distance) {
+                        distance = d2;
+                        best = y * W + x;
+                    }
+                };
+                if (land[y * W + cx]) {
+                    consider(cx);
+                    continue;
+                }
+                let lo = 0, hi = row.length;
+                while (lo < hi) {
+                    const mid = (lo + hi) >>> 1;
+                    if (row[mid] < qx)
+                        lo = mid + 1;
+                    else
+                        hi = mid;
+                }
+                consider(row[(lo + row.length - 1) % row.length]);
+                consider(row[lo % row.length]);
+            }
+            return best;
+        };
+    };
+    C.snapCities = doc => {
+        const h = C.humanView(doc), { W, H, land } = h;
+        const wet = doc.cities.filter(c => !land[C.cellOf(h, c.x * 2, c.y * 2)]);
+        if (!wet.length || !land.some(Boolean))
+            return null;
+        const nearest = C.nearestCellFinder(W, H, land), before = C.snapshotCityMoves(doc, wet);
+        for (const city of wet) {
+            const best = nearest(city.x * 2 - .5, city.y * 2 - .5);
+            city.x = (best % W + .5) / 2;
+            city.y = (Math.floor(best / W) + .5) / 2;
+        }
+        C.finishCityMoves(doc, wet);
+        return { type: 'cityMove', before, after: C.snapshotCityMoves(doc, wet) };
+    };
+    // ---------- 存储：底稿 ↔ 二进制包（JSON 头 + 类型化数组） ----------
+    C.pack = (doc, currentElevation, currentLakes) => {
+        C.brushWeights(doc);
+        const arrays = [['terrain', doc.terrain], ['coastStrength', doc.coastStrength], ['reliefStrength', doc.reliefStrength]].concat(C.LABELS.map(k => ['L_' + k, doc.layers[k]]));
+        if (currentElevation) {
+            arrays.push(['currentElevation', currentElevation]);
+            const lakes = currentLakes || (currentElevation === doc.currentElevation && doc.currentLakes) || (doc.generatedLakes && C.outlineLakes(doc, currentElevation));
+            if (lakes)
+                arrays.push(['currentLakes', lakes]);
+        }
+        else if (doc.generatedElevation) {
+            arrays.push(['generatedElevation', doc.generatedElevation]);
+            if (doc.generatedLakes)
+                arrays.push(['generatedLakes', doc.generatedLakes]);
+        }
+        if (doc.sculptOrigin)
+            arrays.push(['sculptOrigin', doc.sculptOrigin]);
+        if (doc.sculptOrigin && doc.substrateStrength)
+            arrays.push(['substrateStrength', doc.substrateStrength]);
+        if (doc.preciseOutline)
+            arrays.push(['preciseOutline', doc.preciseOutline]);
+        if (doc.preciseHeight)
+            arrays.push(['preciseHeight', doc.preciseHeight]);
+        if (doc.preciseOrigin)
+            arrays.push(['preciseOrigin', doc.preciseOrigin]);
+        if (doc.fineOutline && doc.fineOutline.some(v => v))
+            arrays.push(['fineOutline', doc.fineOutline]);
+        if (doc.human) {
+            arrays.push(['humanLand', doc.human.land]);
+            for (const k of C.LABELS)
+                arrays.push(['H_' + k, doc.human.layers[k]]);
+        }
+        const meta = {};
+        for (const k of Object.keys(doc))
+            if (k !== 'generatedLakes' && k !== 'currentLakes' && k !== 'generatedElevation' && k !== 'currentElevation' && k !== 'sculptOrigin' && k !== 'substrateStrength' && k !== 'terrain' && k !== 'coastStrength' && k !== 'reliefStrength' && k !== 'preciseOutline' && k !== 'preciseHeight' && k !== 'preciseOrigin' && k !== 'fineOutline' && k !== 'layers' && k !== 'human' && k[0] !== '_')
+                meta[k] = doc[k];
+        const head = { magic: 'planet-creation', version: C.VERSION, meta, arrays: [] };
+        let off = 0;
+        for (const [name, a] of arrays) {
+            head.arrays.push({ name, type: a.constructor.name, off, len: a.length });
+            off += a.byteLength;
+            off = (off + 7) & ~7;
+        }
+        const hj = new TextEncoder().encode(JSON.stringify(head)), hl = (hj.length + 8 + 7) & ~7, buf = new Uint8Array(hl + off), dv = new DataView(buf.buffer);
+        dv.setUint32(0, 0x50464331);
+        dv.setUint32(4, hj.length);
+        buf.set(hj, 8);
+        for (const [name, a] of arrays) {
+            const e = head.arrays.find(x => x.name === name);
+            buf.set(new Uint8Array(a.buffer, a.byteOffset, a.byteLength), hl + e.off);
+        }
+        return buf;
+    };
+    C.unpack = (bytes) => {
+        const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+        if (dv.getUint32(0) !== 0x50464331)
+            throw new Error('不是世界创作底稿文件');
+        const hl0 = dv.getUint32(4), head = JSON.parse(new TextDecoder().decode(buf.subarray(8, 8 + hl0))), hl = (hl0 + 8 + 7) & ~7;
+        if (head.magic !== 'planet-creation' || head.version > C.VERSION)
+            throw new Error('创作底稿版本无效');
+        const doc = Object.assign({}, head.meta, { layers: {} }), T = { Float32Array, Int16Array, Int32Array, Int8Array, Uint8Array, Uint16Array };
+        for (const e of head.arrays) {
+            const Ty = T[e.type];
+            const src = buf.subarray(hl + e.off, hl + e.off + e.len * Ty.BYTES_PER_ELEMENT);
+            if (src.byteLength !== e.len * Ty.BYTES_PER_ELEMENT)
+                throw new Error('创作底稿数据不完整');
+            const a = new Ty(e.len);
+            new Uint8Array(a.buffer).set(src);
+            if (e.name === 'generatedLakes' || e.name === 'currentLakes' || e.name === 'generatedElevation' || e.name === 'currentElevation' || e.name === 'sculptOrigin' || e.name === 'substrateStrength' || e.name === 'terrain' || e.name === 'coastStrength' || e.name === 'reliefStrength' || e.name === 'preciseOutline' || e.name === 'preciseHeight' || e.name === 'preciseOrigin' || e.name === 'fineOutline')
+                doc[e.name] = a;
+            else if (e.name === 'humanLand' || e.name.startsWith('H_')) {
+                const h = doc.human || (doc.human = { W: doc.W * 2, H: doc.H * 2, layers: {} });
+                if (e.name === 'humanLand')
+                    h.land = a;
+                else
+                    h.layers[e.name.slice(2)] = a;
+            }
+            else
+                doc.layers[e.name.slice(2)] = a;
+        }
+        C.brushWeights(doc);
+        for (const k of C.LABELS)
+            if (!doc.layers[k])
+                doc.layers[k] = new Int16Array(doc.W * doc.H).fill(-1);
+        for (const k of ['countries', 'provinces', 'cultures', 'languages', 'religions', 'cities', 'roads', 'rivers'])
+            if (!Array.isArray(doc[k]))
+                doc[k] = [];
+        return doc;
+    };
+    C.validate = (doc) => {
+        if (!doc || !Number.isInteger(doc.W) || !Number.isInteger(doc.H) || doc.W !== doc.H * 2 || doc.W < 64 || doc.W > 2048)
+            throw new Error('创作底稿网格无效');
+        const N = doc.W * doc.H;
+        if (!(doc.terrain instanceof Float32Array) || doc.terrain.length !== N)
+            throw new Error('创作底稿地形数据无效');
+        for (const [lakes, elev] of [[doc.generatedLakes, doc.generatedElevation], [doc.currentLakes, doc.currentElevation]])
+            if (lakes && (!elev || !(lakes instanceof Uint8Array) || lakes.length !== N * 4 || lakes.some(v => v > 1)))
+                throw Error('地形与湖泊掩膜不一致');
+        if (doc.generatedElevation && (!(doc.generatedElevation instanceof Float32Array) || doc.generatedElevation.length !== N * 4 || doc.generatedElevation.some(v => !Number.isFinite(v))))
+            throw Error('自动地形物理高程无效');
+        if (doc.substrateStrength && (!(doc.substrateStrength instanceof Uint8Array) || doc.substrateStrength.length !== N))
+            throw new Error('地形基底纹理数据无效');
+        if (doc.sculptOrigin && (!(doc.sculptOrigin instanceof Float32Array) || doc.sculptOrigin.length !== N || doc.sculptOrigin.some(v => !Number.isFinite(v))))
+            throw new Error('新地形的塑形基准数据无效');
+        if (doc.currentElevation && (!(doc.currentElevation instanceof Float32Array) || doc.currentElevation.length !== N * 4 || doc.currentElevation.some(v => !Number.isFinite(v))))
+            throw new Error('当前世界的完整高程数据无效');
+        if (doc.preciseOutline && (!(doc.preciseOutline instanceof Uint8Array) || doc.preciseOutline.length !== N || doc.preciseOutline.some(v => v > 3)))
+            throw new Error('精细海陆数据无效');
+        if (doc.fineOutline && (!(doc.fineOutline instanceof Int8Array) || doc.fineOutline.length !== N * 4))
+            throw new Error('细笔海陆数据无效');
+        if (doc.preciseHeight && (!(doc.preciseHeight instanceof Float32Array) || doc.preciseHeight.length !== N))
+            throw new Error('精细海陆基准高度无效');
+        if (doc.preciseOrigin && (!(doc.preciseOrigin instanceof Float32Array) || doc.preciseOrigin.length !== N))
+            throw new Error('精细海陆原始高度无效');
+        for (const k of C.LABELS)
+            if (!(doc.layers[k] instanceof Int16Array) || doc.layers[k].length !== N)
+                throw new Error('创作底稿' + C.LAYER_NAME[k] + '图层无效');
+        if (doc.human) {
+            const h = doc.human, n = N * 4;
+            if (h.W !== doc.W * 2 || h.H !== doc.H * 2 || !(h.land instanceof Uint8Array) || h.land.length !== n)
+                throw new Error('人文陆地掩膜无效');
+            for (const k of C.LABELS)
+                if (!(h.layers[k] instanceof Int16Array) || h.layers[k].length !== n)
+                    throw new Error('人文' + C.LAYER_NAME[k] + '图层无效');
+        }
+        for (const language of doc.languages)
+            if (language.culture != null && !C.entity(doc, 'culture', language.culture))
+                throw new Error('语言关联的文明不存在');
+        if (doc.rivers !== undefined && G.Config?.validateRivers)
+            doc.rivers = G.Config.validateRivers(doc.rivers);
+        if (doc.rivers && G.Hydro)
+            doc.rivers = G.Hydro.uniqueRiverEdits(doc.rivers);
+        const validCoords = pts => Array.isArray(pts) && pts.length >= 4 && pts.length % 2 === 0 &&
+            pts.every((v, i) => Number.isFinite(v) && (i % 2 ? v >= 0 && v < doc.H : Number.isSafeInteger(Math.floor(v * 2))));
+        for (const road of doc.roads) {
+            if (!validCoords(road.pts))
+                throw new Error('路线坐标无效');
+            if (road.knots == null)
+                continue;
+            if (!validCoords(road.knots))
+                throw new Error('路线节点坐标无效');
+            roadKnotSamples(road);
+        }
+        return doc;
+    };
+    // 交给推演引擎的人文输入：只带“已设置”的图层（未设置的由引擎自动生成）；数据是底稿的副本
+    C.retainedLayers = (doc,set) => {
+        const keep = new Set(C.LABELS.filter(set));
+        if (keep.has('province')) keep.add('country');
+        if (keep.has('country'))
+            for (const {layer,selected} of C.COUNTRY_LINKS)
+                if (doc.countries.some(e=>Number.isInteger(e[selected]) && e[selected]>=0)) keep.add(layer);
+        if (keep.has('language') && doc.languages.some(l=>l.culture!=null)) keep.add('culture');
+        return keep;
+    };
+    C.engineInput = (doc, opt = {}) => {
+        // 地形发生变化时，旧世界自动导入的人文数据是派生结果，必须重新推演；玩家亲自设置的图层仍作为约束。
+        const set = (k) => opt.selected ? opt.selected.has(k) : opt.current || (doc.modes[k] && doc.modes[k] !== 'empty' && !(opt.recomputeAutoHuman && doc.modes[k] === 'auto'));
+        const out = { version: C.VERSION, W: doc.W, H: doc.H, seed: doc.seed, modes: Object.assign({}, doc.modes), layers: {} };
+        // 手绘河流（全图比例坐标）：随“当前地图”一起交给推演，水系按它重算
+        if (opt.current)
+            out.riverEdits = JSON.parse(JSON.stringify(doc.rivers || []));
+        if (opt.current) {
+            if (doc.currentLakes)
+                out.outlineLakes = doc.currentLakes;
+            else if (doc.generatedLakes)
+                out.outlineLakes = C.outlineLakes(doc, C.fullRaster(doc).elev);
+        }
+        if (doc.buildMode === 'authored') {
+            out.buildMode = 'authored';
+            out.name = doc.name;
+        }
+        if (doc.human)
+            out.human = { W: doc.human.W, H: doc.human.H, land: Uint8Array.from(doc.human.land), layers: {} };
+        for (const k of C.retainedLayers(doc,set)) {
+            out.layers[k] = Int16Array.from(doc.layers[k]);
+            if (out.human) out.human.layers[k] = Int16Array.from(doc.human.layers[k]);
+            out[C.TABLE[k]] = structuredClone(doc[C.TABLE[k]]);
+        }
+        const land = doc.roads.filter(r => r.kind === 'land'), water = doc.roads.filter(r => r.kind === 'water');
+        if (set('cities'))
+            out.cities = structuredClone(doc.cities);
+        else {
+            const ids = new Set();
+            if (set('province'))
+                for (const p of doc.provinces) {
+                    const id = p.seat ?? p.autoSeat;
+                    if (id != null)
+                        ids.add(id);
+                }
+            for (const r of doc.roads)
+                if (set(r.kind === 'land' ? 'roads' : 'waterways')) {
+                    if (r.a != null)
+                        ids.add(r.a);
+                    if (r.b != null)
+                        ids.add(r.b);
+                }
+            if (ids.size)
+                out.cityAnchors = structuredClone(doc.cities.filter(c => ids.has(c.id)));
+        }
+        if (set('roads'))
+            out.roads = JSON.parse(JSON.stringify(land));
+        if (set('waterways'))
+            out.waterways = JSON.parse(JSON.stringify(water));
+        return out;
+    };

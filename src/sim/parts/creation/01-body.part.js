@@ -1,0 +1,863 @@
+    const C = {};
+    const oceanLevel = -3200;
+    C.VERSION = 1;
+    C.LABELS = ['country', 'province', 'culture', 'language', 'religion'];
+    // Physical settings shared by the editor and its Worker. Individual human
+    // layer counts and libraries never change the computed climate or hydrology.
+    C.natureConfigKey = cfg => {
+        const keys = ['seed', 'W', 'H', 'rules', 'radius', 'northPole', 'southPole', 'polarArea', 'flux', 'day', 'retro',
+            'yearDays', 'tilt', 'moons', 'moonCount', 'plates', 'activity', 'land', 'cores', 'coreSpread', 'coast', 'interior',
+            'structIdx', 'newWorld', 'tempBias', 'moisture', 'lakeFactor'];
+        // 气候规则 2 起才追加版本号，旧世界的键保持原样
+        return JSON.stringify([...keys.map(k => cfg[k]), cfg.rolls?.t || 0, cfg.rolls?.c || 0, cfg.magic, cfg.rolls?.m || 0, ...(cfg.climateV >= 2 ? [cfg.climateV] : [])]);
+    };
+    C.TABLE = { country: 'countries', province: 'provinces', culture: 'cultures', language: 'languages', religion: 'religions' };
+    // 草稿用实体 ID，发布后的世界用各表的下标。国家属性与居民分布独立。
+    C.COUNTRY_LINKS = [
+        ['culture', 'culture', 'civ', '主体文明'],
+        ['language', 'language', 'language', '官方语言'],
+        ['religion', 'religion', 'religion', '国教'],
+        ['liege', 'country', 'liege', '宗主国']
+    ].map(([key,layer,field,label]) => ({key,layer,field,label,
+        selected:key+'Override', current:'current'+key[0].toUpperCase()+key.slice(1)}));
+    C.exportCountry = c => {
+        const result = G.AdminSys.exportRegime(c);
+        for (const {field,current,selected} of C.COUNTRY_LINKS) {
+            result[field] = c[field] ?? -1;
+            if (c[selected] != null) {
+                result[selected] = c[selected];
+                result[current] = c[current] ?? -1;
+            }
+        }
+        return result;
+    };
+    C.importCountry = (e, row, tables, initial) => {
+        e.gradKm = row.gradKm || 0;
+        if (initial || e.currentRegime == null) e.currentRegime = row.regime || null;
+        if (initial && row.regimeOverride) e.regimeOverride = row.regimeOverride;
+        for (const {field,layer,current,selected} of C.COUNTRY_LINKS) {
+            const id = n => tables[layer][n]?.id ?? null;
+            if (initial || e[selected] == null)
+                e[current] = id(row[current] ?? row[field]);
+            if (initial && row[selected] != null)
+                e[selected] = row[selected] === -1 ? -1 : id(row[selected]);
+        }
+    };
+    C.liegeCycle = countries => {
+        const visited = new Set(), next = new Map(countries.map(e=>[e.id,e.liegeOverride ?? e.currentLiege]));
+        for (const e of countries) {
+            const path = new Set();
+            for (let id=e.id;next.has(id) && !visited.has(id);id=next.get(id)) {
+                if (path.has(id)) return id;
+                path.add(id);
+            }
+            for (const id of path) visited.add(id);
+        }
+        return null;
+    };
+    C.LAYER_NAME = { terrain: '地形', country: '国家', province: '省份', culture: '文明', language: '语言', religion: '宗教', cities: '城市', roads: '陆路', waterways: '水路' };
+    C.MODE_NAME = { empty: '未设置', auto: '自动生成', manual: '手绘', edited: '自动生成后修改' };
+    const D2R = Math.PI / 180;
+    const clamp = (v, a, b) => v < a ? a : v > b ? b : v;
+    const smooth = t => { t = clamp(t, 0, 1); return t * t * (3 - 2 * t); };
+    // ---------- 随机与噪声（不依赖页面环境，Worker 与页面结果一致） ----------
+    function rng(seed) { let s = seed | 0; return () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    function hash2(x, y, s) { let h = Math.imul(x | 0, 374761393) ^ Math.imul(y | 0, 668265263) ^ Math.imul(s | 0, 0x27d4eb2d); h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; }
+    // 值噪声（x 方向按 period 环绕，球面经度无缝）
+    function vnoise(x, y, s, period) {
+        const xi = Math.floor(x), yi = Math.floor(y), fx = x - xi, fy = y - yi, u = fx * fx * (3 - 2 * fx), v = fy * fy * (3 - 2 * fy);
+        let x0 = xi, x1 = xi + 1;
+        if (period) {
+            x0 = ((x0 % period) + period) % period;
+            x1 = x0 + 1 === period ? 0 : x0 + 1;
+        } // 不建闭包：这是全图逐格调用的热路径
+        const a = hash2(x0, yi, s), b = hash2(x1, yi, s), c = hash2(x0, yi + 1, s), d = hash2(x1, yi + 1, s);
+        return (a + (b - a) * u) * (1 - v) + (c + (d - c) * u) * v; // 0..1
+    }
+    function fbm(x, y, s, oct, period) { let a = 0, amp = 0.5, f = 1, n = 0; for (let k = 0; k < oct; k++) {
+        a += amp * (vnoise(x * f, y * f, s + k * 131, period ? period * f : 0) * 2 - 1);
+        n += amp;
+        amp *= 0.5;
+        f *= 2;
+    } return a / n; } // -1..1
+    function ridged(x, y, s, oct, period) { let a = 0, amp = 0.5, f = 1, n = 0; for (let k = 0; k < oct; k++) {
+        const v = 1 - Math.abs(vnoise(x * f, y * f, s + k * 977, period ? period * f : 0) * 2 - 1);
+        a += amp * v * v;
+        n += amp;
+        amp *= 0.5;
+        f *= 2;
+    } return a / n; } // 0..1
+    C.rng = rng;
+    C.fbm = fbm;
+    C.ridged = ridged;
+    // 笔刷抬起的陆地加上山脊与沟谷纹理（原分辨率坐标）：只作用于抬高出来、且在海面以上的那部分，海陆不会因此翻转。
+    // 预览与“应用到地图”用同一个函数，看到的就是应用后的样子
+    C.landTexture = (e, dl, fx, fy, FW, seed) => {
+        if (!(e > 0 && dl > 20))
+            return e;
+        const t = 0.75 * (ridged(fx * 0.11, fy * 0.11, seed + 71, 3, Math.round(FW * 0.11)) * 2 - 1) + 0.35 * fbm(fx * 0.33, fy * 0.33, seed + 73, 2, Math.round(FW * 0.33));
+        const h = Math.min(dl, e) * Math.min(1, (dl - 20) / 200);
+        return e + h * clamp(t, -0.8, 0.8) * 0.65;
+    };
+    // ---------- 网格 ----------
+    function grid(W, H) {
+        const cosL = new Float32Array(H), lat = new Float32Array(H);
+        for (let y = 0; y < H; y++) {
+            lat[y] = 90 - (y + 0.5) / H * 180;
+            cosL[y] = Math.max(0.05, Math.cos(lat[y] * D2R));
+        }
+        return { W, H, N: W * H, cosL, lat };
+    }
+    C.grid = grid;
+    const DX8 = [1, -1, 0, 0, 1, 1, -1, -1], DY8 = [0, 0, 1, -1, 1, -1, 1, -1];
+    function nbr(W, H, i, k) { const y = (i / W) | 0, yy = y + DY8[k]; if (yy < 0 || yy >= H)
+        return -1; let x = i - y * W + DX8[k]; if (x < 0)
+        x += W;
+    else if (x >= W)
+        x -= W; return yy * W + x; }
+    C.nbr = nbr;
+    // 两格距离（格；按纬度修正经向、东西环绕）
+    // ---------- 底稿 ----------
+    let idSeq = 0;
+    C.newId = () => Date.now().toString(36) + (idSeq++).toString(36) + Math.floor(Math.random() * 1e6).toString(36);
+    function newDoc({ W, H, seed, name, radius }) {
+        const N = W * H, layers = {};
+        for (const k of C.LABELS)
+            layers[k] = new Int16Array(N).fill(-1);
+        return {
+            version: C.VERSION, coastV: C.COAST_V, id: C.newId(), name: name || '未命名世界', seed: seed | 0, W, H, radius: radius || 6400,
+            terrain: new Float32Array(N).fill(oceanLevel), coastStrength: new Uint8Array(N).fill(255), reliefStrength: new Uint8Array(N).fill(255), layers,
+            countries: [], provinces: [], cultures: [], languages: [], religions: [], cities: [], roads: [], rivers: [],
+            modes: { terrain: 'empty', country: 'empty', province: 'empty', culture: 'empty', language: 'empty', religion: 'empty', cities: 'empty', roads: 'empty', waterways: 'empty' },
+            nextId: 1, created: Date.now(), updated: Date.now(), terrainRev: 0
+        };
+    }
+    C.newDoc = newDoc;
+    // 0 = 原底图，1 = 明确指定陆地，2 = 明确指定海洋；只覆盖该编辑格的细像素。
+    C.ensurePreciseOutline = doc => { if (!doc.preciseOutline)
+        doc.preciseOutline = new Uint8Array(doc.W * doc.H); if (!doc.preciseHeight)
+        doc.preciseHeight = new Float32Array(doc.W * doc.H); if (!doc.preciseOrigin)
+        doc.preciseOrigin = new Float32Array(doc.W * doc.H); return doc.preciseOutline; };
+    // 细笔：地图原分辨率（编辑格 ×2）上的有符号距离场，单位为像素×63.5。0 = 未画过；正 = 陆地一侧，负 = 海洋一侧；±127 = 完全在内。
+    // 零线即海岸，在相邻像素之间双线性插值，所以一像素宽的细线也能斜着走、弯得圆滑，而不是一格一格的台阶。
+    C.FINE_BAND = 2;
+    C.ensureFine = doc => { const n = doc.W * doc.H * 4; if (!(doc.fineOutline instanceof Int8Array) || doc.fineOutline.length !== n)
+        doc.fineOutline = new Int8Array(n); return doc.fineOutline; };
+    // 离零线一像素以内两侧取同一斜率（每像素 25 米），插值出来的岸线正好落在笔迹的边上；再往外一像素渐渐接回原有的高程与水深
+    C.fineValue = (doc, x, y, v) => {
+        const F = doc.fineOutline;
+        if (!F)
+            return v;
+        const f = F[y * doc.W * 2 + x];
+        if (!f)
+            return v;
+        const s = f / 127 * C.FINE_BAND, a = Math.abs(s), K = 25;
+        const far = s > 0 ? Math.max(K, v > 0 ? v : 105) : Math.max(K, v < 0 ? -v : 570), m = a <= 1 ? a * K : K + (far - K) * Math.min(1, a - 1);
+        return s > 0 ? Math.max(0.01, m) : -Math.max(0.01, m);
+    };
+    C.preciseValue = (doc, i, value, baseTerrain) => { const p = doc.preciseOutline && doc.preciseOutline[i]; if (!p || p === 3)
+        return value; const t = doc.terrain[i]; if ((value > 0) !== (p === 1))
+        return (t > 0) === (p === 1) ? t : p === 1 ? 105 : -570; if (doc.preciseHeight && (!baseTerrain || (baseTerrain[i] > 0) !== (t > 0))) {
+        value += t - doc.preciseHeight[i];
+        return p === 1 ? clamp(value, 0.01, 9500) : clamp(value, -11000, -0.01);
+    } return value; };
+    C.brushWeights = doc => { const n = doc.W * doc.H; for (const k of ['coastStrength', 'reliefStrength'])
+        if (!(doc[k] instanceof Uint8Array) || doc[k].length !== n)
+            doc[k] = new Uint8Array(n).fill(255); };
+    C.weightAt = (a, i00, i01, i10, i11, w00, w01, w10, w11) => !a ? 1 : (a[i00] * w00 + a[i01] * w01 + a[i10] * w10 + a[i11] * w11) / 255;
+    C.nextId = doc => doc.nextId++;
+    // 模式：自动生成 → 修改后变成“自动生成后修改”；空白处直接手绘 → “手绘”
+    C.touch = (doc, layer) => { const m = doc.modes[layer]; doc.modes[layer] = m === 'auto' ? 'edited' : m === 'empty' ? 'manual' : m; doc.updated = Date.now(); };
+    // ---------- 配色与起名 ----------
+    function hsl(h, s, l) { h = ((h % 360) + 360) % 360 / 360; const f = n => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
+    C.hsl = hsl;
+    C.color = (k, kind) => { if (kind === 'country') return G.Render.countryInk(k); const L = { province: [0.38, 0.8], culture: [0.55, 0.66], language: [0.5, 0.7], religion: [0.6, 0.62] }[kind] || [0.5, 0.72]; return hsl(k * 137.508 + (kind === 'religion' ? 20 : kind === 'culture' ? 200 : 0), L[0], L[1]); };
+    const SYL = '安巴岑达厄法冈赫伊嘉喀岚玛纳欧帕奇若萨塔乌瓦西雅泽澜苍青云临洛溟璃翎曜昭衡渊梧桐蓟芮沧汐岱峦黎珂瑟琅邬楚荆陵弥罗诺丹夏伦图卡兰索维塞'.split('');
+    const SUFFIX = {
+        country: ['王国', '王国', '王国', '帝国', '公国', '联邦', '共和国', '汗国', '城邦'], province: ['州', '郡', '道', '府', '领', '邑', '州'],
+        city: ['城', '堡', '京', '都', '原', '关', '阳', '城', '城'], port: ['港', '湾', '津', '渡'], culture: ['文明', '人', '族'], language: ['语']
+    };
+    function namer(seed, used) {
+        const r = rng(seed ^ 0x5bd1e995);
+        used = used || new Set();
+        return kind => {
+            for (let t = 0; t < 60; t++) {
+                const n = 1 + (r() < 0.62 ? 1 : 0) + (r() < 0.12 ? 1 : 0);
+                let base = '';
+                for (let k = 0; k < n; k++)
+                    base += SYL[(r() * SYL.length) | 0];
+                const suf = SUFFIX[kind] || [''];
+                const name = base + suf[(r() * suf.length) | 0];
+                if (!used.has(name)) {
+                    used.add(name);
+                    return name;
+                }
+            }
+            const name = SYL[(r() * SYL.length) | 0] + SYL[(r() * SYL.length) | 0] + SYL[(r() * SYL.length) | 0] + (SUFFIX[kind] || [''])[0];
+            used.add(name);
+            return name;
+        };
+    }
+    C.namer = namer;
+    C.usedNames = doc => new Set([].concat(...C.LABELS.map(k => doc[C.TABLE[k]].map(e => e.name)), doc.cities.map(c => c.name)));
+    C.cultureSpecies = doc => G.HumanRules.species({ speciesLibraries: (doc.baseState?.slibs || G.SpeciesLib?.snapshot())?.libraries });
+    C.cultureLibraries = doc => {
+        const settings = doc.baseState?.libs || G.Home?.snapshot();
+        return G.NameGen.libraries({ cultureSelection: settings?.ids, customLibraries: settings?.custom, rules: doc.baseState?.rules });
+    };
+    C.religionLibraries = doc => {
+        const settings = doc.baseState?.rlibs || G.RelLib?.snapshot();
+        return G.ReligionLibrary.selected({religionSelection: settings?.ids, customReligions: settings?.custom});
+    };
+    C.religionName = (doc, library, id) => {
+        const used = C.usedNames(doc), random = rng(doc.seed + id * 7919);
+        const offset = doc.religions.filter(r => r.id !== id && r.lib === library.id).length;
+        const draw = G.NameGen.drawer(used, random);
+        const stem = () => G.NameGen.shortDraw(draw, G.NameGen.draftLibrary({id}, C.cultureLibraries(doc), doc.seed), 'regions', 3);
+        return G.ReligionLibrary.nameFor(library, used, offset, stem, random);
+    };
+    C.addEntity = (doc, kind, props) => {
+        const list = doc[C.TABLE[kind]], parent = kind === 'language' && C.entity(doc, 'culture', props?.culture);
+        if (kind === 'culture') {
+            const species = C.cultureSpecies(doc);
+            if (!species.length) throw Error('请先在种族库中启用至少一个可在地表生活的种族。');
+            const lib = G.NameGen.draftLibrary({ ...props, id: doc.nextId }, C.cultureLibraries(doc), doc.seed);
+            props = { ...props, species: props?.species ?? species[0].id, library: lib.label, libraryId: lib.id };
+            G.HumanRules.cultureSpecies(species, props);
+        }
+        let religion;
+        if (kind === 'religion') {
+            const libraries = C.religionLibraries(doc);
+            if (!libraries.length) throw Error('请先在宗教库中启用至少一个宗教。');
+            religion = props?.lib ? G.ReligionLibrary.resolve(libraries, props) : libraries[list.length % libraries.length];
+            props = { ...(religion.color && { color: [...religion.color] }), ...props, lib: religion.id, type: props?.type || religion.type };
+        }
+        const subject = kind === 'culture' ? props : parent;
+        const name = props?.name || (religion ? C.religionName(doc, religion, doc.nextId) : subject ? C.placeNamer(doc)(kind, 0, 0, subject) : namer(doc.seed + doc.nextId * 7919, C.usedNames(doc))(kind));
+        const e = Object.assign({ id: C.nextId(doc), name, color: C.color(list.length + doc.nextId, kind), src: 'manual' }, props && props.name ? {} : { provisional: true }, props || {}, { name });
+        list.push(e);
+        return e;
+    };
+    C.entity = (doc, kind, id) => doc[C.TABLE[kind]].find(e => e.id === id) || null;
+    C.placeNamer = doc => {
+        const used = C.usedNames(doc), random = rng(doc.seed + doc.nextId * 131);
+        const draw = G.NameGen.drawer(used, random), generic = namer(doc.seed + doc.nextId * 131, used);
+        const cultures = new Map(doc.cultures.map(c => [c.id, c])), languages = new Map(doc.languages.map(l => [l.id, l.culture]));
+        let libraries;
+        return (kind, x, y, subject) => {
+            const culture = subject || cultures.get(languages.get(C.humanAt(doc, 'language', x, y))) ||
+                cultures.get(C.humanAt(doc, 'culture', x, y));
+            if (!culture)
+                return generic(kind);
+            if (!libraries) libraries = C.cultureLibraries(doc);
+            const lib = G.NameGen.draftLibrary(culture, libraries, doc.seed);
+            if (kind === 'culture') return G.NameGen.shortDraw(draw, lib, 'states', 4) + '文明';
+            if (kind === 'country') {
+                const suffix = lib.t.monarchy[Math.floor(random() * lib.t.monarchy.length)];
+                for (let i = 0; i < 12; i++) {
+                    const base = draw(lib, 'states'), name = base + suffix;
+                    if (!suffix || !used.has(name)) {
+                        used.add(name);
+                        return name;
+                    }
+                }
+                return G.NameGen.make(lib, 'state', used, random, { suffix });
+            }
+            if (kind === 'province')
+                return draw(lib, 'provinces');
+            if (kind === 'language')
+                return G.NameGen.languageName(lib, draw, used, random);
+            return draw(lib, 'cities');
+        };
+    };
+    // ---------- 地形分析 ----------
+    C.coarseLakeMask = (fine, W, H) => {
+        if (!fine)
+            return null;
+        if (fine.length !== 4 * W * H)
+            throw Error('湖泊网格尺寸与地形不一致');
+        const coarse = new Uint8Array(W * H), stride = 2 * W;
+        for (let y = 0; y < H; y++)
+            for (let x = 0; x < W; x++) {
+                const i = 2 * y * stride + 2 * x;
+                coarse[y * W + x] = +(fine[i] + fine[i + 1] + fine[i + stride] + fine[i + stride + 1] >= 2);
+            }
+        return coarse;
+    };
+    // ---------- 地形笔刷 ----------
+    // 笔画：一笔之内取“最大值合成”（同一处反复涂抹不会无限叠高），松开即成为一步撤销
+    C.TERRAIN_TOOLS = ['land', 'sea', 'raise', 'lower', 'smooth', 'mountain', 'hills', 'peak', 'valley', 'plateau', 'plain', 'basin', 'lake'];
+    function beginStroke(doc, tool, opt) {
+        const N = doc.W * doc.H;
+        C.brushWeights(doc);
+        C.ensurePreciseOutline(doc);
+        return { preciseBase: Uint8Array.from(doc.preciseOutline), preciseHeightBase: Float32Array.from(doc.preciseHeight), preciseOriginBase: Float32Array.from(doc.preciseOrigin), coastBase: Uint8Array.from(doc.coastStrength), reliefBase: Uint8Array.from(doc.reliefStrength), kind: 'terrain', tool, opt: Object.assign({ size: 8, strength: 0.5, jitter: 0.5, algorithm: 0.6 }, opt), base: Float32Array.from(doc.terrain), amt: new Float32Array(N), rect: null, n: 0, seed: (doc.seed ^ (Date.now() & 0xffff)) | 0, last: null, along: 0 };
+    }
+    C.beginStroke = (doc, tool, opt, base = C.generatedBase(doc) || C.oceanBase(doc)) => {
+        if (doc.currentElevation && doc.sculptOrigin && !doc.generatedElevation && base.T.every((z, i) => z === doc.terrain[i])) {
+            // The published physical surface already contains these displacements.
+            delete doc.sculptOrigin;
+            delete doc.substrateStrength;
+        }
+        const st = beginStroke(doc, tool, opt);
+        st.sculptBase = doc.sculptOrigin && Float32Array.from(doc.sculptOrigin);
+        st.substrateStrength = doc.substrateStrength?.slice();
+        st.baseFull = base.full;
+        st.baseT = base.T;
+        st.applied = base;
+        st.fine = (tool === 'land' || tool === 'sea') && st.opt.size < 1;
+        if (st.fine || doc.fineOutline)
+            st.fineBase = Int8Array.from(C.ensureFine(doc));
+        st.lockCoast = st.opt.protectCoast !== false && !['land', 'sea', 'lake', 'eraseT'].includes(tool);
+        return st;
+    };
+    // Keep the material used to form the physical surface separate from later
+    // brush displacement. A single low neighbour must never cap the whole brush cell.
+    function rememberSculpt(doc, st, i) {
+        const old = st.base[i], current = doc.terrain[i];
+        if (current === old)
+            return;
+        if ((old > 0) !== (current > 0)) {
+            if (doc.sculptOrigin)
+                doc.sculptOrigin[i] = 0;
+            return;
+        }
+        if (st.tool === 'land' || st.tool === 'sea' || st.tool === 'eraseT')
+            return;
+        if (!st.lockCoast && (old > 0) === (st.baseT[i] > 0))
+            return;
+        if (!doc.sculptOrigin)
+            doc.sculptOrigin = new Float32Array(doc.terrain.length);
+        if (!doc.sculptOrigin[i]) {
+            if (!doc.substrateStrength)
+                doc.substrateStrength = Uint8Array.from(doc.coastStrength);
+            doc.substrateStrength[i] = st.reliefBase[i];
+            doc.sculptOrigin[i] = old || -0.000001;
+        }
+    }
+    function brushHeight(base, proposed, lockCoast) {
+        if (lockCoast)
+            return base > 0 ? clamp(proposed, 0.01, 9500) : clamp(proposed, -11000, -0.01);
+        return clamp(proposed, -11000, 9500);
+    }
+    // ---------- 细笔：海陆笔大小 < 1 时直接画在地图原分辨率上 ----------
+    // 细笔先读已确认的物理海陆，已经被粗笔翻转的格子改读当前笔迹。
+    function fineSign(doc, st, x, y) {
+        const W = doc.W, H = doc.H, FW = W * 2, T = doc.terrain, P = doc.preciseOutline, i = (y >> 1) * W + (x >> 1);
+        if (P && (P[i] === 1 || P[i] === 2))
+            return P[i] === 1 ? 1 : -1;
+        if (st.baseFull && st.baseT && (T[i] > 0) === (st.baseT[i] > 0))
+            return st.baseFull[y * FW + x] > 0 ? 1 : -1;
+        let sx = (x + 0.5) / 2 - 0.5;
+        sx = ((sx % W) + W) % W;
+        const sy = clamp((y + 0.5) / 2 - 0.5, 0, H - 1), x0 = Math.floor(sx), y0 = Math.floor(sy), x1 = (x0 + 1) % W, y1 = Math.min(H - 1, y0 + 1), tx = sx - x0, ty = sy - y0;
+        const at = j => T[j];
+        return (at(y0 * W + x0) * (1 - tx) + at(y0 * W + x1) * tx) * (1 - ty) + (at(y1 * W + x0) * (1 - tx) + at(y1 * W + x1) * tx) * ty > 0 ? 1 : -1;
+    }
+    // 一段细笔：中心线按抖动左右摆动，算法介入给出宽窄变化、分形岸线与碎岛；两者为 0 时是一支干净的抗锯齿铅笔
+    function fineTo(doc, st, x, y) {
+        const W = doc.W, H = doc.H, FW = W * 2, FH = H * 2, F = C.ensureFine(doc), P = C.ensurePreciseOutline(doc), T = doc.terrain, B = C.FINE_BAND;
+        const o = st.opt, land = st.tool === 'land', r0 = Math.max(0.5, o.size * 2), a = clamp(o.algorithm == null ? 0.6 : o.algorithm, 0, 1), J = clamp(o.jitter || 0, 0, 1) * (1.4 + 2.6 * r0);
+        const edgeAmp = a * (0.45 + 0.8 * r0), ep = Math.max(1, Math.round(FW * 0.2)), ep2 = Math.max(1, Math.round(FW * 0.5)), ep3 = Math.max(1, Math.round(FW * 0.06));
+        const edge = (px, py) => edgeAmp * (1.1 * fbm(px * ep3 / FW, py * 0.06, doc.seed + 917, 2, ep3) + 1.0 * fbm(px * ep / FW, py * 0.2, doc.seed + 919, 2, ep) + 0.45 * fbm(px * ep2 / FW, py * 0.5, doc.seed + 921, 1, ep2));
+        const cells = new Set();
+        const core = 0.5 * clamp((1 - a) / 0.3, 0, 1); // 笔芯：介入不超过 0.7 时一像素宽的芯始终连着
+        const dab = (cx, cy, r) => {
+            const reach = Math.max(0, r) + B + edgeAmp * 1.4 + 1, xs = Math.floor(cx - reach), xe = Math.ceil(cx + reach), ys = Math.max(0, Math.floor(cy - reach)), ye = Math.min(FH - 1, Math.ceil(cy + reach));
+            for (let py = ys; py <= ye; py++)
+                for (let xx = xs; xx <= xe; xx++) {
+                    const px = ((xx % FW) + FW) % FW, oo = py * FW + px, dist = Math.hypot(xx + 0.5 - cx, py + 0.5 - cy);
+                    let sd = r - dist;
+                    if (edgeAmp)
+                        sd += edge(px, py);
+                    if (core)
+                        sd = Math.max(sd, core - dist);
+                    if (sd <= -B)
+                        continue;
+                    if (!land)
+                        sd = -sd;
+                    const f = F[oo], old = f ? f / 127 * B : fineSign(doc, st, px, py) * B, nv = land ? Math.max(old, sd) : Math.min(old, sd);
+                    let q = Math.round(clamp(nv, -B, B) / B * 127);
+                    if (q === 0)
+                        q = land ? 1 : -1;
+                    if (land ? q <= (f || Math.round(old / B * 127)) : q >= (f || Math.round(old / B * 127)))
+                        continue;
+                    F[oo] = q;
+                    cells.add((py >> 1) * W + (px >> 1));
+                }
+        };
+        const px = x * 2, py = y * 2;
+        if (!st.flast) {
+            st.fdir = [1, 0];
+            st.falong = 0;
+            dab(px, py, r0);
+            st.flast = [px, py];
+        }
+        else {
+            const [lx, ly] = st.flast;
+            let tx = px;
+            while (tx - lx > FW / 2)
+                tx -= FW;
+            while (lx - tx > FW / 2)
+                tx += FW;
+            const dx = tx - lx, dy = py - ly, len = Math.hypot(dx, dy);
+            if (len > 1e-6) {
+                const n = Math.ceil(len / 0.4), ux = dx / len, uy = dy / len;
+                for (let k = 1; k <= n; k++) {
+                    const t = k / n, cx = lx + dx * t, cy = ly + dy * t;
+                    st.falong += len / n;
+                    st.fdir[0] += (ux - st.fdir[0]) * 0.22;
+                    st.fdir[1] += (uy - st.fdir[1]) * 0.22;
+                    const dl = Math.hypot(st.fdir[0], st.fdir[1]) || 1, nx = -st.fdir[1] / dl, ny = st.fdir[0] / dl, s = st.falong;
+                    const off = J ? J * 2.4 * (fbm(s / 16, 0.37, st.seed + 301, 3) + 0.4 * fbm(s / 5.5, 2.9, st.seed + 307, 2)) : 0;
+                    let r = r0;
+                    if (a) {
+                        const m = 1 + a * (0.35 + 2.2 * fbm(s / (6 + 4 * r0), 1.3, st.seed + 311, 2));
+                        r = r0 * (a > 0.7 ? m : Math.max(0.45, m));
+                    }
+                    dab(cx + nx * off, cy + ny * off, r);
+                }
+                st.flast = [tx, py];
+            }
+        }
+        // 细笔只是叠在地形上的一层：编辑格本身不翻转（否则整格会按原地图或自然海岸重算，糊成一片），
+        // 只标记为“有细笔”（3），预览与应用时逐像素叠加；人文陆地掩膜按叠加后的高程重算，所以认得这条细线
+        for (const i of cells) {
+            const cx = i % W, cy = (i / W) | 0;
+            if (P[i] === 1 || P[i] === 2)
+                for (let k = 0; k < 4; k++) {
+                    const oo = (cy * 2 + (k >> 1)) * FW + cx * 2 + (k & 1);
+                    if (!F[oo])
+                        F[oo] = P[i] === 1 ? 127 : -127;
+                }
+            if (P[i] !== 3) {
+                if (!P[i])
+                    doc.preciseOrigin[i] = st.base[i];
+                P[i] = 3;
+                doc.preciseHeight[i] = T[i];
+            }
+            grow(st, cx, cy, cx, cy);
+        }
+        st.last = [x, y];
+        st.n++;
+    }
+    // 把一格的细笔像素恢复成参照（橡皮擦）或清空（粗笔把这格翻成了另一种地表）
+    function resetFineCell(doc, i, ref) { const F = doc.fineOutline; if (!F)
+        return; const W = doc.W, FW = W * 2, cx = i % W, cy = (i / W) | 0; for (let k = 0; k < 4; k++) {
+        const oo = (cy * 2 + (k >> 1)) * FW + cx * 2 + (k & 1);
+        F[oo] = ref && ref.length === F.length ? ref[oo] : 0;
+    } }
+    function grow(st, x0, y0, x1, y1) { const r = st.rect; if (!r)
+        st.rect = [x0, y0, x1, y1];
+    else {
+        r[0] = Math.min(r[0], x0);
+        r[1] = Math.min(r[1], y0);
+        r[2] = Math.max(r[2], x1);
+        r[3] = Math.max(r[3], y1);
+    } }
+    // 对笔刷覆盖的每一格调用 fn(i, w, u, v)：w 为带抖动的足迹权重（0..1），u/v 为沿笔画 / 横向的归一化坐标
+    function footprint(doc, st, cx, cy, fn) {
+        const { W, H } = doc, g = doc._g || (doc._g = grid(W, H)), o = st.opt, R = Math.max(0.45, o.size), strength = st.coastBase ? clamp(o.algorithm ?? 0.6, 0, 1) : 1, jit = clamp(o.jitter || 0, 0, 1);
+        // 最小海陆笔始终只有一个格宽：自然介入沿笔画法线轻微摆动笔尖，而不是扩大足迹。
+        if ((st.tool === 'land' || st.tool === 'sea' || st.kind === 'label') && o.size <= 0.5) {
+            let px = cx, py = cy;
+            if (st.precisePhase == null)
+                st.precisePhase = hash2(Math.floor(((cx % W + W) % W) * 64), Math.floor(cy * 64), doc.seed) * Math.PI * 2;
+            if (st.kind !== 'label' && st.last && strength > 0 && !st.finishPrecise) {
+                const dx = cx - st.last[0], dy = cy - st.last[1], len = Math.hypot(dx, dy);
+                if (len > 1e-9) {
+                    const wave = 0.8 * Math.sin(st.along * 2 * Math.PI / 7 + st.precisePhase) + 0.2 * Math.sin(st.along * 2 * Math.PI / 13 + st.precisePhase * 1.37);
+                    const offset = strength * (0.9 + 0.05 * clamp(o.jitter || 0, 0, 1)) * wave;
+                    px -= dy / len * offset;
+                    py += dx / len * offset;
+                }
+            }
+            const xx = Math.floor(px), yy = clamp(Math.floor(py), 0, H - 1);
+            const visit = (x, y) => { grow(st, x, y, x, y); fn(y * W + ((x % W + W) % W), 1, 0, 0, 0); };
+            if (st.preciseLast) {
+                let [x, y] = st.preciseLast;
+                const dx = Math.abs(xx - x), sx = x < xx ? 1 : -1, dy = -Math.abs(yy - y), sy = y < yy ? 1 : -1;
+                let error = dx + dy;
+                while (x !== xx || y !== yy) {
+                    const twice = error * 2, oldX = x, oldY = y;
+                    if (twice >= dy) {
+                        error += dy;
+                        x += sx;
+                    }
+                    if (twice <= dx) {
+                        error += dx;
+                        y += sy;
+                    }
+                    if (x !== oldX && y !== oldY)
+                        visit(x, oldY);
+                    visit(x, y);
+                }
+            }
+            else
+                visit(xx, yy);
+            st.preciseLast = [xx, yy];
+            return;
+        }
+        const yc = clamp(Math.floor(cy), 0, H - 1), cl = g.cosL[yc], Rx = Math.min(W / 3, R / cl);
+        let dx = 1, dy = 0;
+        if (st.last) {
+            const ddx = cx - st.last[0], ddy = cy - st.last[1], l = Math.hypot(ddx * cl, ddy);
+            if (l > 1e-3) {
+                dx = ddx * cl / l;
+                dy = ddy / l;
+            }
+            else if (st.dir) {
+                dx = st.dir[0];
+                dy = st.dir[1];
+            }
+        }
+        st.dir = [dx, dy];
+        const intervention = st.tool === 'mountain' ? clamp(o.algorithm == null ? 0.6 : o.algorithm, 0, 1) : 0;
+        const bend = intervention * R * 2.8 * fbm(st.along / R * 0.35, 4.7, st.seed + 157, 3);
+        const branchGate = intervention * smooth((fbm(st.along / R * 0.27, 7.3, st.seed + 181, 3) + 0.38) * 1.6);
+        const branchSide = fbm(st.along / R * 0.12, 2.1, st.seed + 201, 2) >= 0 ? 1 : -1;
+        const outline = st.tool === 'land' || st.tool === 'sea';
+        const reach = st.tool === 'mountain' ? 2.2 : outline ? 2 : 1.6, sx = cx - dy * bend / cl, sy = cy + dx * bend;
+        const f1 = Math.max(0.045, Math.min(0.24, 0.8 / R)), f2 = Math.min(0.5, f1 * 2.7);
+        const p1 = Math.max(1, Math.round(W * f1)), p2 = Math.max(1, Math.round(W * f2));
+        const wobPeriod = Math.max(1, Math.round(W * 0.21)), edgePeriod = Math.max(1, Math.round(W * 0.45));
+        const y0 = Math.max(0, Math.floor(sy - R * reach)), y1 = Math.min(H - 1, Math.ceil(sy + R * reach)), xs = Math.floor(sx - Rx * reach), xe = Math.ceil(sx + Rx * reach);
+        grow(st, xs, y0, xe, y1);
+        for (let y = y0; y <= y1; y++)
+            for (let xx = xs; xx <= xe; xx++) {
+                const x = ((xx % W) + W) % W, i = y * W + x, ox = (xx + 0.5 - sx) * g.cosL[y], oy = y + 0.5 - sy;
+                const d = Math.hypot(ox, oy);
+                if (d > R * reach)
+                    continue;
+                // 自然抖动：足迹半径随方位角与位置起伏，边缘不再是正圆
+                let wob = 1, edge = 0;
+                if (jit && st.kind === 'label') {
+                    wob += .42 * jit * fbm(x*p1/W,y*f1,st.seed+17,3,p1);
+                }
+                else if (jit) {
+                    const ang = Math.atan2(oy, ox);
+                    wob += jit * 0.9 * fbm(Math.cos(ang) * 1.6 + cx * (outline ? wobPeriod / W : 0.21), Math.sin(ang) * 1.6 + cy * 0.21, st.seed, 3, outline ? wobPeriod : 0);
+                    edge = jit * 0.6 * fbm(outline ? x * edgePeriod / W : xx * 0.45, y * 0.45, st.seed + 17, 2, outline ? edgePeriod : 0);
+                }
+                // 以地图坐标固定的多尺度噪声塑造湾岬，重叠笔印不会把细节重新涂平。
+                // 经度噪声首尾相接；小笔刷也有相对于笔宽可见的变化。
+                const natural = outline && strength ? strength * 1.45 * (0.3 * Math.max(0, 2 - R) + 1.25 * fbm(x * p1 / W, y * f1, doc.seed + 412, 3, p1) + 0.5 * fbm(x * p2 / W, y * f2, doc.seed + 413, 2, p2)) : 0;
+                // 网格上至少保留笔尖的连续覆盖，避免最小画笔受扰动后出现断点。
+                const rr = Math.max(outline ? Math.min(R, 0.8) : R < 1 ? 0.72 : 0, Math.min(R * (outline ? 2.4 : 1.9), R * wob * Math.max(0.2, 1 + edge + natural)));
+                // 海陆保持二值；地势足迹必须在边缘连续归零，避免形成垂直截断的高程墙。
+                // 算法介入控制自然扰动，不改变地势边缘的连续性。
+                let w = d < rr ? (outline ? 1 : 1 - smooth(d / rr)) : 0;
+                if (branchGate > 0) {
+                    const offset = branchSide * R * 1.1, bd = Math.hypot(ox + dy * offset, oy - dx * offset);
+                    if (bd < R * 0.8)
+                        w = Math.max(w, branchGate * 0.8 * (1 - smooth(bd / (R * 0.8))));
+                }
+                if (!w)
+                    continue;
+                const u = (ox * dx + oy * dy) / R, v = (-ox * dy + oy * dx) / R;
+                if (fn(i, w, u, v, d / rr) === true) {
+                    // A locked relief brush leaves its footprint and noise unchanged where
+                    // an earlier stamp already reached the same physical height.
+                    const box = st.liveRect;
+                    if (!box)
+                        st.liveRect = [xx, y, xx, y];
+                    else {
+                        box[0] = Math.min(box[0], xx);
+                        box[1] = Math.min(box[1], y);
+                        box[2] = Math.max(box[2], xx);
+                        box[3] = Math.max(box[3], y);
+                    }
+                }
+            }
+    }
+    function stamp(doc, st, cx, cy) {
+        const T = doc.terrain, B = st.base, A = st.amt, o = st.opt, s = o.strength, tool = st.tool, seed = st.seed;
+        if (st.last)
+            st.along += Math.hypot(cx - st.last[0], cy - st.last[1]);
+        const along = st.along;
+        const put = (i, a) => { if (a > A[i])
+            A[i] = a; };
+        if (tool === 'smooth') {
+            const { W, H } = doc, upd = [];
+            footprint(doc, st, cx, cy, (i, w) => { let sum = 0, n = 0; for (let k = 0; k < 8; k++) {
+                const j = nbr(W, H, i, k);
+                if (j >= 0) {
+                    sum += T[j];
+                    n++;
+                }
+            } const avg = sum / n; let v = T[i] + (avg - T[i]) * w * (0.15 + 0.6 * s); if ((T[i] > 0) !== (v > 0))
+                v = T[i] > 0 ? Math.max(1, v) : Math.min(-1, v); upd.push(i, v); });
+            for (let k = 0; k < upd.length; k += 2) {
+                const i = upd[k];
+                T[i] = brushHeight(B[i], upd[k + 1], st.lockCoast);
+                rememberSculpt(doc, st, i);
+            }
+            st.last = [cx, cy];
+            st.n++;
+            return;
+        }
+        footprint(doc, st, cx, cy, (i, w, u, v) => {
+            const b = B[i], prev = T[i], x = i % doc.W, y = (i / doc.W) | 0;
+            // 算法介入只影响地形细节，不代替笔刷强度；0 为平滑的手绘足迹。
+            const a = clamp(o.algorithm == null ? 0.6 : o.algorithm, 0, 1);
+            const scale = Math.max(2, o.size), nx = x / scale, ny = y / scale;
+            const detail = a && ['raise', 'lower', 'valley', 'plateau', 'plain', 'basin'].includes(tool) ? fbm(nx * 1.2, ny * 1.2, seed + 113, 3) : 0;
+            const texture = Math.max(0.1, 1 + a * 1.15 * detail);
+            if (tool === 'land' || tool === 'sea') {
+                put(i, w > .25 ? 1 : 0);
+                if (!A[i])
+                    return;
+                const base = st.applied;
+                // A baked subpixel island can change the averaged sign of its parent cell.
+                // Replacing that fine stroke should paint the same ground as in a fresh session.
+                const bakedFine = st.preciseBase[i] === 3 && base?.preciseOutline?.[i] === 3 && b === base.T[i];
+                const substrate = bakedFine && base.preciseOrigin ? base.preciseOrigin[i] : b;
+                if (T[i] === b && tool === 'land' && substrate <= 0)
+                    T[i] = 105 + 75 * a * fbm(x * 0.2, y * 0.2, o.size <= 0.5 ? doc.seed : seed, 3);
+                if (T[i] === b && tool === 'sea' && substrate > 0)
+                    T[i] = -(570 + 450 * a * fbm(x * 0.15, y * 0.15, o.size <= 0.5 ? doc.seed : seed, 3));
+            }
+            else if (tool === 'raise') {
+                put(i, w * texture * (60 + 2400 * s * s));
+                T[i] = b + A[i];
+            }
+            else if (tool === 'lower') {
+                put(i, w * texture * (60 + 2400 * s * s));
+                T[i] = b - A[i];
+            }
+            else if (tool === 'mountain' || tool === 'hills' || tool === 'peak') {
+                // 笔迹给出山地范围。空间噪声扭曲山脊并形成高低不一的峰与支脉，
+                // 采样固定在地图上，连续笔印重叠时不会形成一串独立圆点。
+                if (b <= 0)
+                    return;
+                const warpX = a * 0.9 * fbm(nx * 0.55, ny * 0.55, seed + 5, 3);
+                const warpY = a * 0.9 * fbm(nx * 0.55, ny * 0.55, seed + 19, 3);
+                const px = nx + warpX, py = ny + warpY;
+                const ridges = ridged(px * 1.35 + py * 0.4, py * 1.35 - px * 0.4, seed + 33, 3);
+                const peaks = 0.5 + 0.5 * fbm(px * 1.15, py * 1.15, seed + 47, 3);
+                let shape, height;
+                if (tool === 'mountain') {
+                    const spine = Math.pow(Math.max(0, 1 - Math.abs(v - warpY * 0.5)), 1.25);
+                    const natural = (0.28 + 1.1 * ridges) * (0.65 + peaks * 0.7);
+                    shape = (1 - a) + a * (0.35 * spine + 0.65 * natural);
+                    height = (900 + 5200 * s) * (1 - a * 0.4 + a * 0.8 * smooth((fbm(along / scale * 0.36, 1.7, seed + 233, 3) + 0.65) / 1.3));
+                }
+                else if (tool === 'hills') {
+                    shape = (1 - a) + a * (0.45 + peaks * 0.9);
+                    height = 200 + 1800 * s;
+                }
+                else {
+                    shape = (1 - a) + a * (0.4 + ridges * 0.9 + peaks * 0.45);
+                    height = 700 + 5000 * s;
+                }
+                put(i, height * w * shape);
+                T[i] = Math.min(9500, b + A[i]);
+            }
+            else if (tool === 'valley') {
+                if (b <= 0)
+                    return;
+                const depth = (100 + 2300 * s) * w * texture;
+                put(i, depth);
+                T[i] = Math.max(1, b - A[i]);
+            }
+            else if (tool === 'plateau') {
+                const h = 700 + 4300 * s, top = smooth((1 - (1 - w)) * 2.4);
+                put(i, top);
+                const tgt = h * (1 + 0.22 * a * detail);
+                T[i] = b < tgt ? b + (tgt - b) * A[i] : b;
+            }
+            else if (tool === 'plain') {
+                if (b <= 0)
+                    return;
+                put(i, w * (0.35 + 0.65 * s));
+                const tgt = 120 + 80 * a * detail;
+                T[i] = b + (Math.min(b, tgt) - b) * A[i];
+            }
+            else if (tool === 'basin') {
+                if (b <= 0)
+                    return;
+                put(i, w);
+                const depth = (150 + 2200 * s) * A[i] * texture;
+                T[i] = Math.max(12, b - depth);
+            }
+            else if (tool === 'lake') {
+                put(i, w > 0.3 ? smooth((w - 0.3) / 0.7) : 0);
+                if (A[i] > 0)
+                    T[i] = Math.min(b, -(8 + (40 + 600 * s) * A[i]));
+            }
+            else if (tool === 'eraseT') { // 橡皮擦：把这里恢复成参照地形（编辑已有世界时 = 原地图；空世界 = 海洋或平原）；海陆翻转处取硬边，其余按笔刷边缘渐变
+                put(i, w > 0.08 ? smooth(Math.min(1, (w - 0.08) / 0.45)) : 0);
+                const r = st.ref ? st.ref(i, x, y, b) : b;
+                T[i] = (r > 0) !== (b > 0) ? (A[i] > 0.5 ? r : b) : b + (r - b) * A[i];
+            }
+            T[i] = brushHeight(b, T[i], st.lockCoast);
+            rememberSculpt(doc, st, i);
+            if (tool === 'land' || tool === 'sea') {
+                // The coarse brush replaces all signs AND the antialiased banks under its footprint.
+                // The undo record retains each overwritten fine sample.
+                resetFineCell(doc, i, null);
+                doc.preciseOutline[i] = 0;
+                doc.preciseHeight[i] = 0;
+                doc.preciseOrigin[i] = 0;
+                if (tool === 'land' && st.applied.explicitLakeOutline) {
+                    const W = doc.W, x = i % W * 2, y = Math.floor(i / W) * 2, fw = W * 2, first = y * fw + x;
+                    let reclaimed = false;
+                    for (const f of [first, first + 1, first + fw, first + fw + 1])
+                        if (st.applied.full[f] > 0 && st.applied.lakes[f]) {
+                            reclaimed = true;
+                            T[i] = Math.max(T[i], (st.applied.display?.[f] ?? st.applied.full[f]) + 1);
+                        }
+                    if (reclaimed) {
+                        doc.preciseOutline[i] = 1;
+                        doc.preciseHeight[i] = st.base[i];
+                        doc.preciseOrigin[i] = st.base[i];
+                    }
+                }
+            }
+            else if (tool === 'eraseT' && A[i] > 0.5) {
+                if (A[i] === 1 && doc.sculptOrigin)
+                    doc.sculptOrigin[i] = 0;
+                resetFineCell(doc, i, st.fineRef);
+                doc.preciseOutline[i] = st.preciseRef ? st.preciseRef[i] : 0;
+                doc.preciseHeight[i] = st.preciseHeightRef ? st.preciseHeightRef[i] : 0;
+                doc.preciseOrigin[i] = st.preciseOriginRef ? st.preciseOriginRef[i] : 0;
+            }
+            else if (T[i] !== prev && doc.preciseOutline[i] === 3) {
+                if ((T[i] > 0) !== (prev > 0)) {
+                    resetFineCell(doc, i, null);
+                    doc.preciseOutline[i] = 0;
+                }
+            }
+            else if (T[i] !== prev && doc.preciseOutline[i] && (T[i] > 0) !== (doc.preciseOutline[i] === 1))
+                doc.preciseOutline[i] = 0;
+            if (st.coastBase && T[i] !== prev) {
+                if (tool === 'eraseT') {
+                    const rc = st.coastRef ? st.coastRef[i] : 255, rr = st.reliefRef ? st.reliefRef[i] : 255;
+                    if ((b > 0) !== (T[i] > 0))
+                        doc.coastStrength[i] = rc;
+                    doc.reliefStrength[i] = Math.round(st.reliefBase[i] + (rr - st.reliefBase[i]) * A[i]);
+                }
+                else {
+                    const q = Math.round(a * 255);
+                    if ((tool === 'land' || tool === 'sea') && o.size > 0.5)
+                        doc.coastStrength[i] = q;
+                    if (!((tool === 'land' || tool === 'sea') && o.size <= 0.5))
+                        doc.reliefStrength[i] = st.lockCoast && T[i] < b ? st.reliefBase[i] : q;
+                }
+            }
+            return st.lockCoast && T[i] !== prev;
+        });
+        st.last = [cx, cy];
+        st.n++;
+    }
+    C.stamp = stamp;
+    // 两点之间按间距补点，快速拖动也连续
+    C.strokeTo = (doc, st, x, y) => {
+        if (st.fine) {
+            const previous = st.rect;
+            st.rect = null;
+            fineTo(doc, st, x, y);
+            st.liveRect = st.rect && st.rect.slice();
+            if (previous) {
+                if (st.rect)
+                    grow(st, ...previous);
+                else
+                    st.rect = previous;
+            }
+            return;
+        }
+        // Keep the exact footprint of this event (including all interpolated stamps)
+        // separate from the whole stroke's bounds used for undo and persistence.
+        const previous = st.rect;
+        st.rect = null;
+        st.liveRect = null;
+        if (!st.last)
+            stamp(doc, st, x, y);
+        else {
+            const [lx, ly] = st.last, precise = (st.tool === 'land' || st.tool === 'sea') && st.opt.size <= 0.5;
+            while (x - lx > doc.W / 2)
+                x -= doc.W;
+            while (lx - x > doc.W / 2)
+                x += doc.W;
+            const d = Math.hypot(x - lx, y - ly), step = precise ? 0.2 : Math.max(0.35, st.opt.size * 0.3), n = Math.max(1, Math.ceil(d / step));
+            for (let k = 1; k <= n; k++)
+                stamp(doc, st, lx + (x - lx) * k / n, ly + (y - ly) * k / n);
+        }
+        if (!st.lockCoast || st.tool === 'smooth')
+            st.liveRect = st.rect && st.rect.slice();
+        if (previous)
+            grow(st, ...previous);
+    };
+    // 结束笔画：返回撤销记录（受影响的矩形，前后两份数据）
+    C.endStroke = (doc, st) => {
+        // 终点回到指针位置，并与摆动的最后一格接通。
+        if (!st.fine && st.last && (st.tool === 'land' || st.tool === 'sea') && st.opt.size <= 0.5 && (st.opt.algorithm || 0) > 0) {
+            st.finishPrecise = true;
+            stamp(doc, st, st.last[0], st.last[1]);
+            delete st.finishPrecise;
+        }
+        if (!st.rect)
+            return null;
+        const { W, H } = doc;
+        let [x0, y0, x1, y1] = st.rect;
+        y0 = Math.max(0, y0);
+        y1 = Math.min(H - 1, y1);
+        if (x1 - x0 >= W - 1) {
+            x0 = 0;
+            x1 = W - 1;
+        }
+        const cells = [];
+        for (let y = y0; y <= y1; y++)
+            for (let xx = x0; xx <= x1; xx++) {
+                const i = y * W + (((xx % W) + W) % W);
+                if (doc.terrain[i] !== st.base[i] || (doc.sculptOrigin?.[i] || 0) !== (st.sculptBase?.[i] || 0) || doc.coastStrength[i] !== st.coastBase[i] || doc.reliefStrength[i] !== st.reliefBase[i] ||
+                    doc.preciseOutline[i] !== st.preciseBase[i] || doc.preciseHeight[i] !== st.preciseHeightBase[i] || doc.preciseOrigin[i] !== st.preciseOriginBase[i])
+                    cells.push(i);
+            }
+        let fineIdx = null, fineBefore = null, fineAfter = null;
+        if (st.fineBase && doc.fineOutline) {
+            const F = doc.fineOutline, FB = st.fineBase, FW = W * 2, list = [], had = new Set(cells);
+            for (let y = y0 * 2; y <= y1 * 2 + 1; y++)
+                for (let xx = x0 * 2; xx <= x1 * 2 + 1; xx++) {
+                    const o = y * FW + (((xx % FW) + FW) % FW);
+                    if (F[o] !== FB[o]) {
+                        list.push(o);
+                        const i = (y >> 1) * W + ((((xx % FW) + FW) % FW) >> 1);
+                        if (!had.has(i)) {
+                            had.add(i);
+                            cells.push(i);
+                        }
+                    }
+                }
+            if (list.length) {
+                fineIdx = Int32Array.from(list);
+                fineBefore = Int8Array.from(fineIdx, o => FB[o]);
+                fineAfter = Int8Array.from(fineIdx, o => F[o]);
+            }
+        }
+        if (!cells.length)
+            return null;
+        const idx = Int32Array.from(cells), before = new Float32Array(idx.length), after = new Float32Array(idx.length);
+        for (let k = 0; k < idx.length; k++) {
+            before[k] = st.base[idx[k]];
+            after[k] = doc.terrain[idx[k]];
+        }
+        const sculptBefore = doc.sculptOrigin && Float32Array.from(idx, i => st.sculptBase?.[i] || 0);
+        const sculptAfter = doc.sculptOrigin && Float32Array.from(idx, i => doc.sculptOrigin[i]);
+        const substrateBefore = doc.substrateStrength && Uint8Array.from(idx, i => st.substrateStrength?.[i] ?? st.coastBase[i]);
+        const substrateAfter = doc.substrateStrength && Uint8Array.from(idx, i => doc.substrateStrength[i]);
+        const coastBefore = new Uint8Array(idx.length), coastAfter = new Uint8Array(idx.length), reliefBefore = new Uint8Array(idx.length), reliefAfter = new Uint8Array(idx.length);
+        for (let k = 0; k < idx.length; k++) {
+            const i = idx[k];
+            coastBefore[k] = st.coastBase[i];
+            coastAfter[k] = doc.coastStrength[i];
+            reliefBefore[k] = st.reliefBase[i];
+            reliefAfter[k] = doc.reliefStrength[i];
+        }
+        const preciseBefore = Uint8Array.from(idx, i => st.preciseBase[i]), preciseAfter = Uint8Array.from(idx, i => doc.preciseOutline[i]), preciseHeightBefore = Float32Array.from(idx, i => st.preciseHeightBase[i]), preciseHeightAfter = Float32Array.from(idx, i => doc.preciseHeight[i]), preciseOriginBefore = Float32Array.from(idx, i => st.preciseOriginBase[i]), preciseOriginAfter = Float32Array.from(idx, i => doc.preciseOrigin[i]);
+        const modeBefore = doc.modes.terrain;
+        C.touch(doc, 'terrain');
+        return { type: 'terrain', modeBefore, modeAfter: doc.modes.terrain, idx, before, after, sculptBefore, sculptAfter, substrateBefore, substrateAfter, coastBefore, coastAfter, reliefBefore, reliefAfter, preciseBefore, preciseAfter, preciseHeightBefore, preciseHeightAfter, preciseOriginBefore, preciseOriginAfter, fineIdx, fineBefore, fineAfter, rect: [x0, y0, x1, y1] };
+    };
+    // ---------- 标签笔刷（国家、省份、文化、语言、宗教） ----------
+    C.beginLabel = (doc, layer, value, opt) => { const h = C.humanView(doc), o = Object.assign({ size: 6, jitter: 0.3 }, opt); return { kind: 'label', layer, value, opt: o, base: Int16Array.from(h.layers[layer]), rect: null, last: null, seed: (doc.seed + 77) | 0, along: 0, blocked: 0 }; };

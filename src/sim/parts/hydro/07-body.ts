@@ -1,7 +1,7 @@
 declare const orderHyd: any;
 declare const nOrdHyd: any;
         // ---------- 4. 河道筛选 ----------
-        progress('河道描绘', 0.86);
+        progressHyd('河道描绘', 0.86);
         let landN = 0;
         const qa: number[] = [];
         for (let i = 0; i < NHyd; i++)

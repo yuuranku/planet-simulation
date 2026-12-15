@@ -1,6 +1,6 @@
 declare const lakeSource: any;
         // ---------- 1. 填洼（真实地形）+ 按水量平衡定湖面 ----------
-        progress('水系汇流', 0.8);
+        progressHyd('水系汇流', 0.8);
         const filled = new Float32Array(NHyd);
         const hasLandNb = (i: number) => touchesLand(i, nbHyd, oceanHyd);
         const from = new Int32Array(NHyd), popOrder = new Int32Array(NHyd);
@@ -10,7 +10,7 @@ declare const lakeSource: any;
             if (track)
                 nPop = n;
         }
-        const authored = surveyed || !!(P.editedLakes || imported?.editor);
+        const authored = surveyed || !!(PHyd.editedLakes || imported?.editor);
         const outletLevels = new Float32Array(NHyd), outletMask = new Uint8Array(NHyd);
         for (let i = 0; i < NHyd; i++) {
             if (oceanHyd[i]) { outletMask[i] = 1; outletLevels[i] = eHyd[i]; }
@@ -19,23 +19,23 @@ declare const lakeSource: any;
         priorityFlood(outletLevels, outletMask, true);
         // ---- 湖泊：水量平衡（参照真实湖泊：湖面约占无冰陆地 1.8%，≥1 万 km² 的湖约 20 个） ----
         // 集水区来水：沿填洼排水树（水流向淹没父格）累积年径流；单位 mm·km²
-        const cellKm0 = 2 * Math.PI * cfg.radius / WHyd, cellA = new Float32Array(HHyd);
+        const cellKm0 = 2 * Math.PI * cfgHyd.radius / WHyd, cellA = new Float32Array(HHyd);
         for (let y = 0; y < HHyd; y++)
-            cellA[y] = cellKm0 * cellKm0 * P.F.cosLat[y];
+            cellA[y] = cellKm0 * cellKm0 * PHyd.F.cosLat[y];
         const Q0 = new Float32Array(NHyd);
         for (let i = 0; i < NHyd; i++)
             if (!oceanHyd[i])
-                Q0[i] = runoffSeasons(Cl, i, eD[i]) * cellA[(i / WHyd) | 0];
+                Q0[i] = runoffSeasons(ClHyd, i, eD[i]) * cellA[(i / WHyd) | 0];
         for (let k = nPop - 1; k >= 0; k--) {
             const i = popOrder[k], f = from[i];
             if (f >= 0 && !oceanHyd[f])
                 Q0[f] += Q0[i];
         }
-        const lakeFactor = cfg.lakeFactor || 1;
+        const lakeFactor = cfgHyd.lakeFactor || 1;
         const lakeHyd = new Uint8Array(NHyd), endo = new Uint8Array(NHyd), lakeLevel = new Float32Array(NHyd), carvedLake: any[] = [];
         let kept: any, bedShift: any, drawnBanks: any;
         if (authored) {
-            ({ kept, bedShift } = editedLakeConstraints(eD, WHyd, HHyd, inputLakes, filled, lakeSource, lakeHyd, lakeLevel, null, !!P.outlineLakes, cfg.authoredPresent));
+            ({ kept, bedShift } = editedLakeConstraints(eD, WHyd, HHyd, inputLakes, filled, lakeSource, lakeHyd, lakeLevel, null, !!PHyd.outlineLakes, cfgHyd.authoredPresent));
             for (let i = 0; i < NHyd; i++)
                 if (lakeHyd[i]) {
                     if (eD[i] <= 0)
@@ -69,7 +69,7 @@ declare const lakeSource: any;
                         if (j < 0 || oceanHyd[j])
                             continue;
                         if (inputLakes && inputLakes[j]) {
-                            if (authored && (eD[j] <= 0 || cfg.authoredPresent || P.outlineLakes) && filled[j] === lv)
+                            if (authored && (eD[j] <= 0 || cfgHyd.authoredPresent || PHyd.outlineLakes) && filled[j] === lv)
                                 hasDrawnShore = true;
                         }
                         else if (comp[j] < 0 && filled[j] - eHyd[j] > 0.5 && Math.abs(filled[j] - lv) < 0.01) {
@@ -123,8 +123,8 @@ declare const lakeSource: any;
                         emin = eHyd[i];
                         low = i;
                     }
-                    pm += Cl.Pann[i];
-                    tm += Cl.Tann[i];
+                    pm += ClHyd.Pann[i];
+                    tm += ClHyd.Tann[i];
                     AD += cellA[(i / WHyd) | 0];
                     if (Q0[i] > Qin)
                         Qin = Q0[i];
@@ -136,7 +136,7 @@ declare const lakeSource: any;
                     continue;
                 // 编辑器地形：笔刷与画陆地时的低地起伏留下的封闭洼地，除非够大够深（约 10 万平方公里以上、深 40 米以上，才像真实的内流盆地），
                 // 一律不成湖，被流水切穿，河流照常流向下游入海；玩家用“画湖泊”画的湖不受影响
-                if (surveyed || cfg.authoredPresent || editorTerrain && (list.length < Math.max(60, NHyd * 0.00012) || depth < 40)) {
+                if (surveyed || cfgHyd.authoredPresent || editorTerrain && (list.length < Math.max(60, NHyd * 0.00012) || depth < 40)) {
                     carvedLake.push({ low, L: emin + 0.2, lv, list, keep: false });
                     continue;
                 }

@@ -4,7 +4,7 @@
         // 再把近岸陆地按岸坡包络收口到湖面高度——湖岸就是湖面那条等高线，色带、晕渲与等高线都绕湖而行，不再被湖岸截断。
         // 同生湖（湖底齐平在 1 m）不再显示成按格子描出的圆角方块。只用于显示：推演仍按 lakeSoft，同一种子的河流、城市、国名不变。
         let lakeRel: any = null, lakeLv: any = null, lakeNear: any = null;
-        if (!imported || authored && inputLakes.some((v: any, i: any) => v && (cfg.authoredPresent || P.outlineLakes || eD[i] <= 0))) {
+        if (!imported || authored && inputLakes.some((v: any, i: any) => v && (cfgHyd.authoredPresent || PHyd.outlineLakes || eD[i] <= 0))) {
             ({ lakeRel, lakeLv, lakeNear } = lakeGeometry(WHyd, HHyd, eD, dispElev, lakeHyd, lakeLevel, oceanHyd, authored ? inputLakes : null, bedShift, nbHyd));
             // 旧的 0–1 湖面场（政区、道路、通行判断按格读取）改由同一湖岸导出，与显示一致
             for (let i = 0; i < NHyd; i++) {
@@ -20,9 +20,9 @@
                 if (oceanHyd[i] || lakeHyd[i] || qHyd[i] < qthHyd * 0.5) continue;
                 let weight = 0, available = 0;
                 for (let s = 0; s < 4; s++) {
-                    const t = Cl.Ts[s][i] - 0.0065 * Math.max(0, eD[i]);
+                    const t = ClHyd.Ts[s][i] - 0.0065 * Math.max(0, eD[i]);
                     const growing = Math.max(0, Math.min(1, (t - 1) / 13));
-                    const deficit = Math.max(0, Math.max(40, 65 + 5.5 * t) - Cl.Ps[s][i]) * growing;
+                    const deficit = Math.max(0, Math.max(40, 65 + 5.5 * t) - ClHyd.Ps[s][i]) * growing;
                     weight += deficit;
                     available += deficit * Math.min(1, qs[s][i] / qHyd[i]);
                 }

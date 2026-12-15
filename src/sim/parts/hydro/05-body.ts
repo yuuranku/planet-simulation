@@ -2,7 +2,7 @@
         const down = new Int32Array(NHyd).fill(-1);
         const flatDist = new Int32Array(NHyd).fill(-1);
         const fh = new (HeapHyd as any)(1 << 18);
-        const drift = floodplainDrift(WHyd, HHyd, cfg.seed);
+        const drift = floodplainDrift(WHyd, HHyd, cfgHyd.seed);
         const lowGrade = Math.max(3, Math.min(45, cellKm0 * 0.65));
         const fixedWater = (i: number) => lakeHyd[i] && (inputLakes?.[i] || kept?.[i] >= 2);
         const cutsDryCorner = (i: number, j: number, k: number) => {
@@ -164,5 +164,5 @@
                 }
         }
         fixedLakes.length = 0;
-        const edits = cfg.riverEdits?.length ? applyRiverEdits(cfg.riverEdits, WHyd, HHyd, oceanHyd, lakeHyd, down, nbHyd) : null, cut = edits?.cut;
+        const edits = cfgHyd.riverEdits?.length ? applyRiverEdits(cfgHyd.riverEdits, WHyd, HHyd, oceanHyd, lakeHyd, down, nbHyd) : null, cut = edits?.cut;
         // 湖泊已在第 1 步按水量平衡确定

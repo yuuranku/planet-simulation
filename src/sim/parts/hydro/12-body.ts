@@ -2,7 +2,7 @@
         // 每项 [x, y, 半径(格), 种子, 层级]：层级 1 = 区域级起显示，2 = 地方级起显示
         const small: number[] = [];
         if (!surveyed) {
-            const rr = G.Noise.mulberry32(cfg.seed + 4040), nL = G.Noise.simplex2(cfg.seed + 4041), lf = cfg.lakeFactor || 1;
+            const rr = G.Noise.mulberry32(cfgHyd.seed + 4040), nL = G.Noise.simplex2(cfgHyd.seed + 4041), lf = cfgHyd.lakeFactor || 1;
             const okAt = (x: number, y: number, r: number) => { for (let k = 0; k < 8; k++) {
                 const a = k / 8 * 6.283, px = x + Math.cos(a) * r * 1.2, py = y + Math.sin(a) * r * 1.2;
                 const yy = Math.min(HHyd - 1, Math.max(0, py | 0)), xx = ((px | 0) % WHyd + WHyd) % WHyd, j = yy * WHyd + xx;
@@ -27,7 +27,7 @@
             for (let i = 0; i < NHyd; i += 1) {
                 if (oceanHyd[i] || lakeHyd[i] || locked && locked[i])
                     continue;
-                const y = (i / WHyd) | 0, x = i - y * WHyd, t = Cl.Tann[i], p = Cl.Pann[i], h = eHyd[i];
+                const y = (i / WHyd) | 0, x = i - y * WHyd, t = ClHyd.Tann[i], p = ClHyd.Pann[i], h = eHyd[i];
                 {
                     let nearLake = false;
                     for (let dy = -2; dy <= 2 && !nearLake; dy++) {
@@ -45,7 +45,7 @@
                     if (nearLake)
                         continue;
                 } // 不放在大湖的湖心岛上
-                if (Cl.snow[i] === 2)
+                if (ClHyd.snow[i] === 2)
                     continue;
                 let rel = 0;
                 for (let k = 0; k < 8; k += 2) {

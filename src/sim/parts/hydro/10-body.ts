@@ -67,7 +67,7 @@
                 }
             }
           for (let k = 0; k < n; k++) guide.push(pts[k * 7], pts[k * 7 + 1]);
-          const phase = bendPhase(cfg.seed, pts[0], pts[1]);
+          const phase = bendPhase(cfgHyd.seed, pts[0], pts[1]);
           let distance = 0, prevX = pts[0], prevY = pts[1];
           for (let k = 1; k < n - 1; k++) {
             const j = k * 7, x = pts[j], y = pts[j + 1];

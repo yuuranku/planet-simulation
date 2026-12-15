@@ -55,14 +55,14 @@
         else
             lakeView.set(lakeSoft);
         const seaF = (x: number, y: number) => G.Noise.coastSurface(eD, WHyd, HHyd, x, y);
-        const lakeF = (x: number, y: number) => !P.outlineLakes && inputLakes && bil(inputLakes, x, y) > 0 ? seaF(x, y) : 0.5 - G.Noise.surface(lakeSoft, WHyd, HHyd, x, y);
+        const lakeF = (x: number, y: number) => !PHyd.outlineLakes && inputLakes && bil(inputLakes, x, y) > 0 ? seaF(x, y) : 0.5 - G.Noise.surface(lakeSoft, WHyd, HHyd, x, y);
         const inc = incomingS();
         const lakeIn = new Uint8Array(NHyd);
         for (let i = 0; i < NHyd; i++)
             if (lakeHyd[i] && down[i] >= 0 && stream[down[i]])
                 lakeIn[down[i]] = 1;
         // 潮汐（第 8 题）：一颗大卫星潮差大，河口多成喇叭口三角湾、潮滩盐沼；无卫星或仅星环时潮差小，河口三角洲更发育
-        const tide = ({ one: 1, many: 0.65, none: 0.2, ring: 0.2 } as any)[cfg.moons] ?? 1;
+        const tide = ({ one: 1, many: 0.65, none: 0.2, ring: 0.2 } as any)[cfgHyd.moons] ?? 1;
         const reaches: any[] = [], meta: any[] = [], riverWraps: any[] = [], mouths: any[] = [], deltaCand: any[] = [];
         const vtx = (pts: any, p: any, c: number) => {
             (pts.cells ||= []).push(c);

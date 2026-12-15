@@ -19,7 +19,7 @@
             for (let i = 0; i < NHyd; i++) {
                 if (oceanHyd[i] || lakeHyd[i] || wetland[i] || deltaPlain[i])
                     continue;
-                const kp = Cl.koppen ? Cl.koppen[i] : 255;
+                const kp = ClHyd.koppen ? ClHyd.koppen[i] : 255;
                 if (kp >= 3 && kp <= 6 && nearW[i] !== 2) continue;
                 const h = eHyd[i];
                 if (h > 220)
@@ -32,14 +32,14 @@
                         rel = Math.max(rel, Math.abs(eHyd[j] - h));
                 }
                 const flat = rel < 28 || flatDist[i] > 0;
-                const p = Cl.Pann[i], t = Cl.Tann[i];
-                if (flat && (nearW[i] === 2 || (nearW[i] && (p > 620 || Cl.wetStress[i] > 155)) || p > 1400) && t > -6 && (filled[i] - h > 0.5 || h < 60 || (nearW[i] && rel < 14)))
+                const p = ClHyd.Pann[i], t = ClHyd.Tann[i];
+                if (flat && (nearW[i] === 2 || (nearW[i] && (p > 620 || ClHyd.wetStress[i] > 155)) || p > 1400) && t > -6 && (filled[i] - h > 0.5 || h < 60 || (nearW[i] && rel < 14)))
                     wetland[i] = 1;
                 void x;
             }
             // 潮滩盐沼：潮差越大，低平海岸越多
             if (tide > 0.3) {
-                const tr = G.Noise.simplex2(cfg.seed + 777 * 3);
+                const tr = G.Noise.simplex2(cfgHyd.seed + 777 * 3);
                 for (let i = 0; i < NHyd; i++) {
                     if (oceanHyd[i] || lakeHyd[i] || wetland[i] || eHyd[i] > 12)
                         continue;

@@ -1,7 +1,7 @@
         // ---------- 5b. 制图分级（原版 river_display：最长上游为主干，按长度分 世界/区域/地方/细部 四级） ----------
         const tiers = new Uint8Array(reaches.length).fill(3), stems: any[] = [];
         {
-            const R = cfg.radius, nR = reaches.length, startIdx = new Map<any, any>();
+            const R = cfgHyd.radius, nR = reaches.length, startIdx = new Map<any, any>();
             meta.forEach((m, i) => { if (m.start >= 0 && !startIdx.has(m.start))
                 startIdx.set(m.start, i); });
             const downR = new Int32Array(nR).fill(-1), lenKm = new Float64Array(nR), ink = new Float64Array(nR), yld = new Float64Array(nR);

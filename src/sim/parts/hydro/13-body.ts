@@ -25,7 +25,7 @@
                     if (lakeLevel[i] > 0 || inputLakes?.[i])
                         isW[i] = 1;
                 }
-                else if (!cfg.authoredPresent && stream[i] && !drawnChannels?.has(i) && eHyd[i] < eD[i])
+                else if (!cfgHyd.authoredPresent && stream[i] && !drawnChannels?.has(i) && eHyd[i] < eD[i])
                     breach.add(i);
             }
             const RB = 2.5;

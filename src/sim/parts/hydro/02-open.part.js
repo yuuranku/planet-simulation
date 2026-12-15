@@ -1,1 +1,1 @@
-    function simulate(P, Cl, cfg, progress, { annualOnly = false, lakeSource = null } = {}) {
+    function simulate(PHyd, ClHyd, cfgHyd, progressHyd, { annualOnly = false, lakeSource = null } = {}) {

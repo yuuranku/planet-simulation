@@ -135,7 +135,7 @@ function changedFiles(root, baseRef) {
         );
         if (r.status === 0 && fs.existsSync(path.join(root, file))) whitespaceOnly.add(file);
     }
-    return { files, whitespaceOnly };
+    return { files, whitespaceOnly, mergeBase };
 }
 
 function totalsByCategory(current) {
@@ -189,10 +189,26 @@ if (require.main === module) {
         });
         let touched;
         let whitespaceOnly = new Set();
+        let ratchetBaseline = baseline;
         if (args.includes('--changed')) {
             const changed = changedFiles(root, valueOf('--changed', 'origin/main'));
             touched = changed.files;
             whitespaceOnly = changed.whitespaceOnly;
+            // 未显式指定 --baseline 时，净下降以 merge-base 的基线为锚，
+            // 使同 PR 先 --write-baseline 压低基线后再跑 --changed 与 CI 均能正确比对改前基线。
+            if (!args.includes('--baseline') && changed.mergeBase) {
+                const relBaseline = path.relative(root, baselinePath).replace(/\\/g, '/');
+                try {
+                    const baseRaw = execFileSync('git', ['show', `${changed.mergeBase}:${relBaseline}`], {
+                        cwd: root,
+                        encoding: 'utf8',
+                        stdio: ['ignore', 'pipe', 'ignore']
+                    });
+                    ratchetBaseline = JSON.parse(baseRaw);
+                } catch {
+                    // merge-base 尚无基线文件时沿用当前工作区基线
+                }
+            }
         } else {
             const listPath = path.resolve(root, valueOf('--touched-files', ''));
             touched = fs
@@ -201,7 +217,10 @@ if (require.main === module) {
                 .map((s) => s.trim().replace(/\\/g, '/'))
                 .filter(Boolean);
         }
-        const violations = compareTouched(current, baseline.files || {}, touched, { allowUnchanged, whitespaceOnly });
+        const violations = [
+            ...compareTouched(current, ratchetBaseline.files || {}, touched, { allowUnchanged, whitespaceOnly }),
+            ...compareBaseline(current, baseline.files || {})
+        ];
         if (violations.length > 0) {
             for (const v of violations.slice(0, 50)) console.error(`FAIL ${v}`);
             if (violations.length > 50) console.error(`FAIL ...另有 ${violations.length - 50} 项未列出`);

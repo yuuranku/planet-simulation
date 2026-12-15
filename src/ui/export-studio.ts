@@ -772,7 +772,7 @@
         }, S.shift);
         check(j);
         const { levels, base } = svgLevels(), d = w.d;
-        const use = levels.filter((l: any) => l.v === 0 || (l.v < mx && l.v > mn));
+        const use = levels.filter((l: { v: number }) => l.v === 0 || (l.v < mx && l.v > mn));
         const lineW = Math.max(0.35, ow / 6000);
         const measuredStrokes: Record<string, number> = {};
         if (o.rivers && d.rivers?.widths)
@@ -789,10 +789,10 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1705-fix5');
-        const blob: any = await new Promise((resolve: any, reject: any) => {
+        const worker = new Worker('app/export-worker.js?build=1705-fix6');
+        const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
-            worker.onmessage = ({ data }: any) => {
+            worker.onmessage = ({ data }: MessageEvent) => {
                 if (data.type === 'progress')
                     status(`描绘 ${esc(data.label)}`, 0.45 + data.p * 0.55);
                 else if (data.type === 'done')
@@ -800,7 +800,7 @@
                 else
                     reject(new Error(data.message));
             };
-            worker.onerror = (e: any) => reject(new Error(e.message || '描绘线程出错'));
+            worker.onerror = (e: ErrorEvent) => reject(new Error(e.message || '描绘线程出错'));
             worker.onmessageerror = () => reject(new Error('无法读取高程图导出结果'));
             worker.postMessage({ w: ow, h: oh, field, lake, levels: use, opts }, [field.buffer, ...(lake ? [lake.buffer] : [])]);
         }).finally(() => worker.terminate());

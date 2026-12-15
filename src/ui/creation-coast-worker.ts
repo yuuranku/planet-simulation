@@ -1,7 +1,7 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-field.js?build=1705-fix5', '../core/creation.js?build=1705-fix5');
-const wasmUrl = new URL('terrain-analysis.wasm?build=1705-fix5', self.location.href);
+importScripts('../core/coast-field.js?build=1705-fix6', '../core/creation.js?build=1705-fix6');
+const wasmUrl = new URL('terrain-analysis.wasm?build=1705-fix6', self.location.href);
 let nativeReady: any;
 self.onmessage = async ({ data }: any) => {
     try {
@@ -16,7 +16,7 @@ self.onmessage = async ({ data }: any) => {
                 }
                 return await WebAssembly.instantiate(await res.arrayBuffer());
             })()
-                .then(({ instance }: any) => (self as any).AtlasCoastField.bind(instance))
+                .then(({ instance }: WebAssembly.WebAssemblyInstantiatedSource) => (self as any).AtlasCoastField.bind(instance))
                 .catch(() => (self as any).AtlasCoastField.bindFallback());
             await nativeReady;
         }
@@ -24,7 +24,10 @@ self.onmessage = async ({ data }: any) => {
         const transfer = mask ? [mask.buffer, field.sdf.buffer, field.hard.buffer] : [];
         (self as any).postMessage({ mask, field }, transfer);
     }
-    catch (e: any) {
-        (self as any).postMessage({ error: e.message || String(e) });
+    catch (e: unknown) {
+        const msg = e && typeof e === 'object' && 'message' in e && (e as { message?: unknown }).message
+            ? (e as { message?: unknown }).message
+            : String(e);
+        (self as any).postMessage({ error: msg });
     }
 };

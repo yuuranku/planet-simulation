@@ -1407,8 +1407,8 @@
     }
     function buildCoast(box: any) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1705-fix5');
-        worker.onmessage = (e: any) => {
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1705-fix6');
+        worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)
                 st.coastWorker = null;

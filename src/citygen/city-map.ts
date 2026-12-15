@@ -20,7 +20,7 @@ interface CityMapCreateOptions {
 (() => {
     'use strict';
     const SVG_NS = 'http://www.w3.org/2000/svg';
-    const svg = (name: string, attributes: Record<string, any> = {}): SVGElement => {
+    const svg = (name: string, attributes: Record<string, string | number | boolean> = {}): SVGElement => {
         const node = document.createElementNS(SVG_NS, name) as SVGElement;
         for (const [key, value] of Object.entries(attributes))
             node.setAttribute(key, String(value));
@@ -55,11 +55,11 @@ interface CityMapCreateOptions {
             status.textContent = `正在生成${name || ''}… ${Math.round((Date.now() - started) / 1000)} 秒`;
         }, 1000);
         signal?.addEventListener('abort', () => clearInterval(tick), { once: true });
-        const done = (value?: any) => { clearInterval(tick); return value; };
+        const done = (value?: unknown) => { clearInterval(tick); return value; };
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix5', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix6', document.baseURI));
                     worker.onmessage = event => {
                         const job = pending.get(event.data.id);
                         if (!job)

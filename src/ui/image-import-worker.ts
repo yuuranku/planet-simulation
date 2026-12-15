@@ -2,9 +2,9 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
 declare const ImageHeightmap: any;
-importScripts('assets/png-decoder-libs.js?build=1705-fix5', 'png-decoder.js?build=1705-fix5', '../core/image-heightmap.js?build=1705-fix5');
-const progress = (message: any) => (postMessage as any)({ type: 'progress', message });
-const checkSize = (width: any, height: any) => {
+importScripts('assets/png-decoder-libs.js?build=1705-fix6', 'png-decoder.js?build=1705-fix6', '../core/image-heightmap.js?build=1705-fix6');
+const progress = (message: string) => (postMessage as any)({ type: 'progress', message });
+const checkSize = (width: number, height: number) => {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 4 || height < 2 || width > 16384 || height > 16384 || width * height > 67108864)
         throw new Error('图片尺寸须在 4×2 至 16384×16384 之间，且不超过 6400 万像素。');
 };

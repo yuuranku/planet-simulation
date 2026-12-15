@@ -1,12 +1,12 @@
 # TS + Rust 重构设计
 
-状态：已确认方向，逐簇落地中。进度记在根目录 `STATE.md`，不要只看本文。
+状态：七步施工全部完成（2026-12-15），逐簇验收证据记在根目录 `STATE.md`，不要只看本文。
 
 ## 一句话目标
 
 把 `site/` 里约 19.4 万行手写 JS 渐进迁成「TS 管编排和规则、Rust 管纯数组重计算」，页面加载方式不变（经典脚本加全局注册），每簇可用行为等价证据验收、可独立回滚。不做一次性大搬家，不改 ES module 加载体系。
 
-## 现状盘点（2026-12-14 实测）
+## 现状盘点（2026-12-14 实测，重构前快照）
 
 | 区域 | 文件 | 行数 | 说明 |
 | --- | --- | --- | --- |
@@ -19,10 +19,10 @@
 
 已在 Rust 的三个内核共 611 行（`src/terrain-analysis/src/`）：填洼排水 `flood_*`、海岸有符号距离 `coast_*`、海陆连通分量 `terrain_*`。调用方式统一为：JS 把 TypedArray 拷进 WASM 工作区，Rust 算完，JS 再拷回。
 
-两个结构问题先记账，不在本轮解决：
+重构前记账的两个结构问题（均已解决）：
 
-1. 三个内核都没有 JS 兜底。`worker.js` 收到任何消息先实例化 WASM，失败就拒绝整条消息，Rust 不可用时整个推演不可用。
-2. `town-lab.js` 与 `town-worker.js` 有 10,774 行逐字重复，Lab 的 `skeleton` 段已落后于 Worker 版。Lab 只应作为校验场保留设计，不单独迁移。
+1. 三个内核都没有 JS 兜底。`worker.js` 收到任何消息先实例化 WASM，失败就拒绝整条消息，Rust 不可用时整个推演不可用。现已全部补 JS 兜底，WASM 加载失败自动降级。
+2. `town-lab.js` 与 `town-worker.js` 有 10,774 行逐字重复，Lab 的 `skeleton` 段已落后于 Worker 版。现已改同源生成：lab 由同一批 `src/town/` 输出拼接生成（见 `docs/town-worker-split.md`）。
 
 ## 目标结构（绞杀式）
 
@@ -32,13 +32,19 @@
 src/
   kernels/        纯数组层：rng、noise-core、grid（blur/升降采样）、coast-context
   rust-kernel/    WASM 客户端：加载、ABI 槽位表、provider 接口（见 kernel-abi.ts）
-  domain-physical/  planet / climate / hydro 的编排层，对象进对象出
-  domain-human/   society / history：只收敛类型，不搬计算
-  town/           按打包标记拆包，Worker 协议不变
+  terrain-analysis/ Rust 内核 crate 本体（src/ 下 27 个 .rs 文件）
+  sim/            自然世界生成：planet / climate / hydro / render / creation / noise 等，
+                  巨型文件按段放在 sim/parts/<stem>/，构建时拼回单个运行文件
+  society/        人类域：society / history 规则模拟，只收敛类型，不搬计算；
+                  巨型文件 society 与 polity 按段放在 society/parts/
+  ui/             页面层：UI 与存储，巨型文件按段放在 ui/parts/
+  town/           按打包标记拆包，Worker 协议不变（见 docs/town-worker-split.md）
   citygen/        plan 与 render 已分离，迁移照抄此分法
-  app/            UI 与存储
   globe/          保持 ES module，不动构建形态
+  根目录          life-text.ts、naming.ts、life-story.ts 等独立小模块
 ```
+
+实际落地的目录名以 `src/` 为准：本文初稿的 `domain-physical/`、`domain-human/`、`app/` 即上表的 `sim/`、`society/`、`ui/`。
 
 层次规则：下层不许碰 DOM、不许碰存储、不许读全局可变状态；上层只通过契约调用下层。内核层（Rust 或 JS 兜底）只接受 TypedArray 和标量参数，只返回数组。
 
@@ -73,13 +79,15 @@ src/
 第二梯队（收益大，须先做前置重构）：
 
 - 海岸距离场全套：已完成（coastSD、buildCoastDT 分块 EDT、coastProx/shoreGrade 均入 Rust 且逐位等价，见 STATE；仅 coastT 的 tanh 表留 JS）。
-- Climate 主循环：已完成。拆分方式为段抽取（编排留 simulate、纯段成命名函数并入 Rust，JS 原体作兜底）：水汽上游+迭代、海岸平流、逐季温度、气压、风场、itcz 核、降水蒸发、降水终算八段全部入 Rust，实测逐位一致或容差内一致（exp/sin 段按用户确认的激进方案直算加容差断言；段外 helper 函数仍 JS）。
+- Climate 主循环：已完成。拆分方式为段抽取（编排留 simulate、纯段成命名函数并入 Rust，JS 原体作兜底）：水汽上游+迭代、海岸平流、逐季温度、气压、风场、itcz 核、降水蒸发、降水终算八段全部入 Rust，实测逐位一致或容差内一致（exp/sin 段按用户确认的激进方案直算加容差断言；段外整表 helper 八批也已全部入 Rust，标量 helper 按既定规则留 JS）。
 - `Planet.erode` 雨滴侵蚀：已完成。黄金测试证明逐位等价（96×48×2 万滴全格一致，含 locked 与随机状态同步），故按逐位标准验收，无容差放宽。
-- town 的 `blockDetail`、`audit`：前提是先固定输出契约（parts/partBld/partRoof 等数组组）。
+- town 的 `blockDetail`、`audit`：已评估为非纯数组（程序化生成/图校验），明确不搬 Rust，留待 TS 模块化时定契约。
 
 明确不搬：`society` 与 `history/*` 规则模拟、`Render.create` 采样器闭包（Context 显式化前）、所有 Canvas/Path2D 绘制、DOM 与浏览器存储、命名与文本生成。
 
 ## 施工顺序
+
+状态（2026-12-15）：七步全部完成，逐簇验收证据见 `STATE.md`。
 
 1. 地基：本文档、`STATE.md` 台账、`npm run build:wasm`、`src/rust-kernel/kernel-abi.ts` 冻结 ABI、CI 从只有 `cargo check` 改为真正 `cargo build` 出 WASM 产物。
 2. 内核兜底：给三个内核补 JS 参考实现与 provider 接口，WASM 加载失败降级而不拒绝消息；`creation-coast-worker` 改为只加载一次 WASM。
@@ -91,12 +99,12 @@ src/
 
 ## 每簇验收标准（一句话，可判定）
 
-- TS 迁移簇：新产物与原 JS 逐 token 语义等价（归一化空白/引号/尾随逗号后比对），或同输入输出哈希一致；相关 `node --test` 全绿；CI 漂移检查能拦住忘记生成运行文件的改动。
+- TS 迁移簇：新产物与原 JS 逐 token 语义等价（归一化空白/引号/尾随逗号后比对），或同输入输出哈希一致；相关 `node --test` 全绿；生成产物不入库，CI 先 `build:all` 生成再跑测试。
 - Rust 内核：同一种子、同输入下 JS 版与 Rust 版输出数组逐值比对（浮点允许约定内的误差带并写明）；WASM 兜底路径（强制加载失败）能完整走通一次世界生成。
 - 结构拆分（如 town 拆包）：拆分前后同一输入的 `layoutHash` 不变。
 
 ## 已知约束
 
-- 基线是 #4–#7 全部合并后的统一仓库：`build:ts`、`check:types`、漂移校验已在，测试基线 58/58。本地分支只是叠在 #6 上开发，内容与合并后的基线等价，不需要为分支排列另设流程。
-- WASM 产物不做字节级漂移校验：不同工具链版本生成的字节可能不同，这与 globe bundle 的既有问题同类。CI 只校验构建成功和产物非空；产物是否进仓库按发版流程走。
-- `globe-bundle.js` 漂移未定性，单独跟进，不在本重构范围内顺手重生成。
+- 基线是 #4–#7 全部合并后的统一仓库：重构在 `refactor/ts-rust-foundation` 分支上完成（fork 默认分支已切到该分支），`build:ts`、`check:types` 已在。本地基线落后于 #5 的那批修复，跑测试时以同批测试失败名单与基线工作区对照为准，不要为基线失败逐个追改。
+- WASM 产物和全部生成文件都不入库：CI 只校验构建成功和产物非空。不同工具链版本生成的 WASM 字节可能不同，这与 globe bundle 同类，不做字节级漂移校验。
+- `globe-bundle.js` 漂移已定性：是工具链漂移不是源码漂移，已按当前源码重新生成；现为生成产物、不入库，由 `build:globe` 构建。

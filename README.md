@@ -92,7 +92,7 @@
 
 ### Node.js 构建
 
-**1.7.0.2 构建提示**　直接运行前先执行 `npm run build:all` 生成 `site/` 运行文件（生成产物不入库，CI 构建后测试）；`build:globe` 的 bundle 与 1.7.0.2 发布包仍有差异，调试构建请在独立目录进行。
+**1.7.0.2 构建提示**　直接运行前先执行 `npm run build:all` 生成 `site/` 运行文件（生成产物不入库，CI 构建后测试）；globe bundle 由当前源码重新生成，与发布包内的版本可能有工具链差异。
 
 需要 Node.js 和 npm。安装依赖
 
@@ -104,11 +104,11 @@
 | --- | --- | --- | --- |
 | <code>npm run build:globe</code> | 构建三维地球模块 | <code>src/globe/entry.js</code> 及其依赖 | <code>site/engine/globe/globe-bundle.js</code> |
 | <code>npm run build:world-package</code> | 构建世界存档模块 | <code>src/world-package.ts</code> | <code>site/engine/app/world-package.js</code> |
-| <code>npm run build:ts</code> | 逐文件转译其余 TS 模块到运行文件 | <code>src/*.ts</code>（海岸、视口、地图导出、下载桥接）与 <code>src/town/*.ts</code> | <code>site/</code> 与 <code>android/assets/</code> 中的对应 JS |
-| <code>npm run build:all</code> | 一键构建全部网页运行文件（逐文件转译、town 头部与拼接、globe 与 world-package 打包） | 全部 TS/JS 源码 | <code>site/</code> 中的对应 JS（生成产物，不入库） |
+| <code>npm run build:ts</code> | 逐文件转译 TS 模块到运行文件 | <code>src/</code> 下各领域目录（sim、society、ui、town、citygen、kernels 等）及根目录小模块 | <code>site/</code> 与 <code>android/assets/</code> 中的对应 JS |
+| <code>npm run build:all</code> | 一键构建全部网页运行文件（逐文件转译、巨型文件分段拼装、town 头部与 lab 拼接、globe 与 world-package 打包） | 全部 TS/JS 源码 | <code>site/</code> 中的对应 JS（生成产物，不入库） |
 | <code>npm run check:types</code> | 严格类型检查（不生成文件） | <code>src/**/*.ts</code> | — |
 
-仓库保存 Rust 地形分析模块的源代码；<code>site/engine/app/terrain-analysis.wasm</code> 是生成产物、不入库，修改 Rust 模块后用 <code>npm run build:wasm</code> 重新生成（需要本地 Rust 工具链和 <code>wasm32-unknown-unknown</code> 目标）。
+仓库保存 Rust 地形分析模块的源代码；<code>site/engine/app/terrain-analysis.wasm</code> 是生成产物、不入库，修改 Rust 模块后用 <code>npm run build:wasm</code> 重新生成（需要本地 Rust 工具链和 <code>wasm32-unknown-unknown</code> 目标）。重构设计见 <code>docs/ts-rust-refactor.md</code>，进度台账见 <code>STATE.md</code>。
 
 ### Android 构建
 
@@ -120,7 +120,7 @@ Android 构建需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools�
 
 ## 开发环境基线
 
-网页运行文件里，手写源码部分已经入库，但 TS 转译输出、打包产物和 WASM 是生成文件、不入库：克隆后首次运行前先执行一键构建（<code>npm run build:all</code>，WASM 另需 <code>npm run build:wasm</code>），之后即可直接运行本地服务。修改源码、执行完整验证时，建议使用以下环境。
+手写源码全部在 <code>src/</code> 目录（按领域分目录），TS 转译输出、打包产物和 WASM 是生成文件、不入库：克隆后首次运行前先执行一键构建（<code>npm run build:all</code>，WASM 另需 <code>npm run build:wasm</code>），之后即可直接运行本地服务。修改源码、执行完整验证时，建议使用以下环境。
 
 | 工具 | 基线版本 | 用途 |
 | --- | --- | --- |

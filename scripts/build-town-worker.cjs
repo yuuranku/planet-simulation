@@ -2,7 +2,7 @@
 // 生成 site/engine/town/town-worker.js（城市生成 Worker 入口）。
 // 历史：原文件是 62 个源码片段拍平进一个 IIFE 的打包产物。拆包第二步已全部完成：
 // 每片段转成 src/town/<stem>.ts，由 build:ts 编出 site/engine/town/<stem>.js（经典脚本，
-// 顶层名进全局作用域），片段源已删除（见 src/town-worker-parts/README.md）。
+// 顶层名进全局作用域），片段源已删除（见 docs/town-worker-split.md）。
 // 本脚本只生成头部 importScripts 清单：62 份按"加载期依赖"拓扑序排列
 // （某片段的顶层初始化若引用另一片段的顶层名，后者必须先加载；其余引用都在函数体里，
 // 任意顺序均可），worker-entry.js 必须最后（它挂 self.onmessage）。

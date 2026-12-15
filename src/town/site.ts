@@ -332,7 +332,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=170-2', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1703r1', self.location.href);
         const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl));
         bindTownPaths(instance);
         bindCostKernel(instance);

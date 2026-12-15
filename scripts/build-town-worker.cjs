@@ -30,14 +30,14 @@ const convertedOutputs = [
 ];
 
 const lines = [
-  'importScripts("institution-placement.js?build=170-2", "institution-grounds.js?build=170-2", "bridge-water.js?build=170-2");',
-  'importScripts("../data/wonders.js?build=170-2", "civic-prefabs.js?build=170-2");',
-  'importScripts("../core/ancient-uplands.js?build=170-2", "tree-ground.js?build=170-2", "fort-courts.js?build=170-2", "region-biomes.js?build=170-2", "region-naturals.js?build=170-2", "region-landscape.js?build=170-2", "region-texture.js?build=170-2");',
+  'importScripts("institution-placement.js?build=1703r1", "institution-grounds.js?build=1703r1", "bridge-water.js?build=1703r1");',
+  'importScripts("../data/wonders.js?build=1703r1", "civic-prefabs.js?build=1703r1");',
+  'importScripts("../core/ancient-uplands.js?build=1703r1", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");',
 ];
 // 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）
 for (let i = 0; i < convertedOutputs.length; i += 10) {
   const chunk = convertedOutputs.slice(i, i + 10);
-  lines.push(`importScripts(${chunk.map((n) => `"${n}?build=170-2"`).join(", ")});`);
+  lines.push(`importScripts(${chunk.map((n) => `"${n}?build=1703r1"`).join(", ")});`);
 }
 
 const text = lines.join("\n") + "\n";

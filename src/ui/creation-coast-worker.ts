@@ -1,7 +1,7 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-field.js?build=170-2', '../core/creation.js?build=170-2');
-const wasmUrl = new URL('terrain-analysis.wasm?build=170-2', self.location.href);
+importScripts('../core/coast-field.js?build=1703r1', '../core/creation.js?build=1703r1');
+const wasmUrl = new URL('terrain-analysis.wasm?build=1703r1', self.location.href);
 let nativeReady: any;
 self.onmessage = async ({ data }: any) => {
     try {

@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=170-2' + worldHash;
+            engine.src = 'engine/index.html?v=1704' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -131,7 +131,11 @@
     async function command(fields) {
         await ensureEngine();
         const requestId = ++sequence;
-        return new Promise((resolve, reject) => { requests.set(requestId, { resolve, reject }); post({ ...fields, requestId }); });
+        return new Promise((resolve, reject) => {
+            requests.set(requestId, { resolve, reject });
+            try { post({ ...fields, requestId }); }
+            catch (error) { requests.delete(requestId); reject(error); }
+        });
     }
     const issue = fields => command(fields).catch(error => toast(error.message));
     /* ---------- 阶段 ---------- */
@@ -1618,7 +1622,7 @@
     render();
 })();
 
-if (window.AndroidDownload) {
+if (window.AndroidDownload?.isCameraBarEnabled && window.AndroidDownload?.setCameraBarEnabled) {
     const bar = document.createElement('button');
     bar.id = 'cameraBar';
     bar.className = 'theme-btn';

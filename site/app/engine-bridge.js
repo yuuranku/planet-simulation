@@ -697,7 +697,7 @@
             return;
         }
         if (!['open', 'create', 'import', 'suspend'].includes(action))
-            return;
+            throw new Error('未知工作台操作：' + action);
         if (!byId('progress').hidden && action !== 'suspend')
             throw new Error('请先完成当前推演。');
         await leaveEditor();

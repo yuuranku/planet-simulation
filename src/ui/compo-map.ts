@@ -247,7 +247,7 @@
             refreshLegend();
             G.app && G.app.map && G.app.map.draw();
         } };
-        IMG[k].src = 'app/compo-' + FILES[k] + (k === 'A' || k === 'D' ? '.png' : '.webp') + '?build=170-2';
+        IMG[k].src = 'app/compo-' + FILES[k] + (k === 'A' || k === 'D' ? '.png' : '.webp') + '?build=1703r1';
     }
     const ok = () => ready === NIMG;
     // 小图：按目标宽度（设备像素，按四分之一倍频程分档）从图集缩出；mono>0 时褪成棕墨单色（叠人文图用）

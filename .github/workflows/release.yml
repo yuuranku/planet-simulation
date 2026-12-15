@@ -1,6 +1,9 @@
 name: Release desktop packages
 
 # 推送版本 tag（如 v1.7.0.3）时自动构建各桌面平台的免安装 ZIP 并挂到 Release。
+# 也可手动触发（workflow_dispatch）只试打包、不上传附件，用于验证打包流程。
+# 打包前先执行 npm ci + npm run build:all + npm run build:wasm：生成产物不入库，
+# 干净检出直接复制 site/ 会缺核心 JS 与 WASM。
 # 只用 GitHub 官方免费的 ubuntu runner 交叉编译 Go（无需各平台编译机、无需任何密钥）；
 # 二进制未签名，macOS 首次打开需右键选择「打开」绕过 Gatekeeper，见 README。
 # 现有手动发布的 Windows 便携 ZIP 与 Android APK 不受影响，仍按 docs/release-checklist.md 执行。
@@ -9,6 +12,7 @@ on:
   push:
     tags:
       - "v*.*.*"
+  workflow_dispatch:
 
 permissions:
   contents: write
@@ -17,7 +21,7 @@ jobs:
   desktop-packages:
     name: Build desktop packages
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -27,11 +31,39 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build web outputs and WASM
+        run: |
+          npm ci
+          npm run build:all
+          npm run build:wasm
+          test -s site/engine/app/terrain-analysis.wasm
+          test -s site/engine/core/worker.js
+          test -s site/engine/core/history/polity.js
+          test -s site/engine/globe/globe-bundle.js
+          test -s site/engine/app/world-package.js
+          test -s site/index.html
+
       - name: Build per-platform ZIP packages
         shell: bash
         run: |
           set -euo pipefail
-          VERSION="${GITHUB_REF_NAME#v}"
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            VERSION="${GITHUB_REF_NAME#v}"
+          else
+            VERSION="$(sed -n "s/.*APP_VERSION = '\([^']*\)'.*/\1/p" src/ui/config.ts | head -1)"
+          fi
+          test -n "$VERSION"
           BUILD="$(printf '%s' "$VERSION" | tr -cd '0-9')"
           for target in windows/amd64 windows/arm64 darwin/amd64 darwin/arm64 linux/amd64 linux/arm64; do
             os="${target%/*}"
@@ -44,12 +76,18 @@ jobs:
               -ldflags "-s -w -X main.AppVersion=${VERSION} -X main.Build=${BUILD}" \
               -o "$stage/$bin" ./server-go
             cp -r site "$stage/site"
+            test -s "$stage/site/engine/app/terrain-analysis.wasm"
+            test -s "$stage/site/engine/core/worker.js"
+            test -s "$stage/site/engine/core/history/polity.js"
+            test -s "$stage/site/engine/globe/globe-bundle.js"
+            test -s "$stage/site/index.html"
             (cd "$stage" && zip -qr "../planet-simulation-${VERSION}-${os}-${arch}.zip" .)
           done
           (cd dist && sha256sum *.zip > sha256sums.txt)
           ls -la dist
 
       - name: Attach packages to the GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           fail_on_unmatched_files: true

@@ -34,22 +34,50 @@ jobs:
         run: |
           set -euo pipefail
           while IFS= read -r file; do
-            node --check "$file"
+            # 分段源码的 head/open/close/tail 片段不是完整脚本，拼装完成后在下面统一检查
+            case "$file" in *.part.js) continue ;; esac
+            if ! node --check "$file" 2>/dev/null; then
+              # ES 模块源文件（如 src/globe/ 入口及依赖）按模块语法复检
+              tmp="$(mktemp --suffix=.mjs)"
+              cp "$file" "$tmp"
+              node --check "$tmp"
+              rm -f "$tmp"
+            fi
           done < <(git ls-files '*.js' '*.cjs')
 
-      - name: Build globe bundle
-        run: npm run build:globe
+      - name: Build generated outputs
+        run: npm run build:all
 
-      - name: Build world package
-        run: npm run build:world-package
-
-      - name: Build TypeScript modules
-        run: npm run build:ts && npm run build:town-worker && npm run build:town-lab
-
-      - name: Verify generated files
+      - name: Verify generated files and assembled syntax
+        shell: bash
         run: |
-          test -s site/engine/globe/globe-bundle.js
-          test -s site/engine/app/world-package.js
+          set -euo pipefail
+          for f in \
+            site/engine/globe/globe-bundle.js \
+            site/engine/app/world-package.js \
+            site/engine/core/worker.js \
+            site/engine/core/creation.js \
+            site/engine/core/noise.js \
+            site/engine/core/climate.js \
+            site/engine/core/hydro.js \
+            site/engine/core/planet.js \
+            site/engine/core/render.js \
+            site/engine/core/society.js \
+            site/engine/core/history/polity.js \
+            site/engine/app/main.js \
+            site/engine/app/timeline.js \
+            site/engine/app/creation-studio.js \
+            site/engine/app/map.js \
+            site/engine/town/town-worker.js \
+            site/engine/town/town-lab.js; do
+            test -s "$f"
+            if ! node --check "$f" 2>/dev/null; then
+              tmp="$(mktemp --suffix=.mjs)"
+              cp "$f" "$tmp"
+              node --check "$tmp"
+              rm -f "$tmp"
+            fi
+          done
 
   rust-check:
     name: Rust WASM check

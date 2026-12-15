@@ -540,9 +540,16 @@
       const sealed = !!(deep && deep.sealed && isU8(deep.reserve));
       const ancient = fine?.ancient && isU8(fine.ancient.ridge) ? fine.ancient : null;
       const creekOn = !forBuild && !!(site.input?.hydro?.creeks?.length) && isF32(fine?.cd);
+      // 字段在但类型不对时整路回退 JS：JS 兜底不挑类型（直接采样加惩罚），若在此静默丢掉字段，
+      // WASM 路径会少算惩罚与 JS 分叉（与 skeleton.ts 的 img 包装守卫同口径）。
+      const deepBad = !!(fine?.deep && !isU8(fine.deep.ridge));
+      const sealedBad = !!(fine?.deep?.sealed && !isU8(fine.deep.reserve));
+      const ancientBad = !!(fine?.ancient && !isU8(fine.ancient.ridge));
+      const creekBad = !forBuild && !!(site.input?.hydro?.creeks?.length) && !isF32(fine?.cd);
       if (Number.isInteger(n) && n > 0 && fine && Number.isInteger(fine.nf) && fine.nf > 0
         && site.land?.length === N && site.kind?.length === N && site.slope?.length === N
         && site.riverD?.length === N && site.shoreD?.length === N
+        && !deepBad && !sealedBad && !ancientBad && !creekBad
         && (!deep || deep.ridge.length === fine.nf * fine.nf)
         && (!sealed || deep.reserve.length === fine.nf * fine.nf)
         && (!ancient || ancient.ridge.length === fine.nf * fine.nf)
@@ -593,7 +600,7 @@
   function buildCostJs(site: any, p: any, forBuild: any) {
     const n = site.n, N = n * n, cost = new Float32Array(N);
     const s0 = 0.08;
-    const creek = !forBuild && site.input.hydro?.creeks.length ? site.fine.cd : null;
+    const creek = !forBuild && site.input?.hydro?.creeks?.length ? site.fine.cd : null;
     const creekBand2 = site.cell * 0.65 + p.wArterial / 2;
     for (let k = 0; k < N; k++) {
       if (site.land[k] <= 0 || site.kind[k] === 4 || forBuild && site.snowAt(site.X(k % n), site.Y(k / n | 0))) {

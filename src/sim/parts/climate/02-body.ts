@@ -168,6 +168,9 @@
     function advectIterate(M: any, rain: any, IT: number) {
         if (!advKernel || !advRustReady)
             return false;
+        // IT<=0 与 JS 兜底同语义：循环不进、rain 保持调用方原值。Rust 侧 0 步不写输出槽会返回上次残留雨量，故在此守卫。
+        if (!(IT > 0))
+            return true;
         try {
             const { memory, adv_buffer, adv_iterate } = advKernel;
             const n = M.length;

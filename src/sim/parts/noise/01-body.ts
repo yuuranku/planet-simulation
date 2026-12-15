@@ -11,6 +11,7 @@
         };
     }
     let CTX: any = makeCoastContext();
+    const DEFAULT_CTX: any = CTX; // 默认上下文对象（终身不变）：setCoastScale 同步写它，见 02-body 的 setCoastScale。
     function createCoastContext() { return makeCoastContext(); }
     function withCoastContext(ctx: any, fn: any) {
         const prev = CTX;

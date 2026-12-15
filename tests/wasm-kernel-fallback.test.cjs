@@ -121,6 +121,34 @@ test("runoff accumulate: JS fallback matches wasm exactly", async () => {
     eqArray(j1.order, w1.order);
 });
 
+test("runoff accumulate: kernel trap 时解绑并走 JS 重试", async () => {
+    const Hydro = loadHydro();
+    const N = 500;
+    const down = new Int32Array(N);
+    const ocean = new Uint8Array(N);
+    const cutMask = new Uint8Array(N);
+    for (let i = 0; i < N; i++) down[i] = i === 0 ? -1 : i - 1;
+    const freshQ = () => { const q = new Float32Array(N); for (let i = 0; i < N; i++) q[i] = (i % 7) + 1; return q; };
+    const freshQs = () => [0, 1].map(k => freshQ().map(v => v * (k + 1)));
+    Hydro.bindRunoffFallback();
+    const qRef = freshQ(), qsRef = freshQs();
+    const ref = Hydro.accumulateRunoff(down, ocean, cutMask, qRef, qsRef);
+    // 假内核：导出齐全能通过绑定校验，run 时抛错（模拟 WASM trap）
+    Hydro.bindRunoff({ exports: {
+        memory: { buffer: new ArrayBuffer(1 << 20) },
+        accum_prepare: () => true,
+        accum_buffer: () => 0,
+        accum_run: () => { throw new Error('simulated trap'); },
+    } });
+    const q2 = freshQ(), qs2 = freshQs();
+    const got = Hydro.accumulateRunoff(down, ocean, cutMask, q2, qs2);
+    assert.equal(got.nOrd, ref.nOrd);
+    eqArray(got.order, ref.order);
+    eqArray(got.basin, ref.basin);
+    eqArray(q2, qRef);
+    qs2.forEach((s, k) => eqArray(s, qsRef[k]));
+});
+
 test("coast sdf: JS fallback matches wasm exactly", async () => {
     const sandbox = { console };
     sandbox.self = sandbox;
@@ -187,7 +215,7 @@ test("climate blur: JS fallback matches wasm exactly", async () => {
     vm.runInContext(fs.readFileSync(path.join(root, "site/engine/core/climate.js"), "utf8"), sandbox);
     const Climate = sandbox.Climate;
     const rand = mulberry(4242);
-    for (const [W, H, r, passes] of [[53, 29, 2, 1], [64, 33, 5, 2], [31, 17, 1, 3], [40, 40, 0, 2], [7, 5, 3, 2]]) {
+    for (const [W, H, r, passes] of [[53, 29, 2, 1], [64, 33, 5, 2], [31, 17, 1, 3], [40, 40, 0, 2], [7, 5, 3, 2], [2, 2, 3, 2], [3, 2, 5, 1]]) {
         const a = new Float32Array(W * H);
         for (let i = 0; i < a.length; i++) a[i] = rand() * 4 - 1;
         Climate.bindBlur(await wasmInstance());

@@ -112,14 +112,20 @@
     function blurSim(a: ArrayLike<number>, W: number, H: number, r: number, passes: number) {
         if (!blurKernel || a.length !== W * H)
             return blurJs(a, W, H, r, passes);
-        const { memory, blur_prepare, blur_buffer, blur_run } = blurKernel;
-        if (!blur_prepare(W, H))
+        try {
+            const { memory, blur_prepare, blur_buffer, blur_run } = blurKernel;
+            if (!blur_prepare(W, H))
+                return blurJs(a, W, H, r, passes);
+            let buffer = memory.buffer;
+            new Float32Array(buffer, blur_buffer(0), a.length).set(a);
+            blur_run(r, passes);
+            buffer = memory.buffer;
+            return new Float32Array(buffer, blur_buffer(0), a.length).slice();
+        } catch (e) {
+            // WASM trap 时解绑并走 JS 兜底，与 chamfer 等同文件内核的降级口径一致。
+            bindBlurFallback();
             return blurJs(a, W, H, r, passes);
-        let buffer = memory.buffer;
-        new Float32Array(buffer, blur_buffer(0), a.length).set(a);
-        blur_run(r, passes);
-        buffer = memory.buffer;
-        return new Float32Array(buffer, blur_buffer(0), a.length).slice();
+        }
     }
     function blurJs(a: ArrayLike<number>, W: number, H: number, r: number, passes: number) {
         let src = Float32Array.from(a), tmp = new Float32Array(a.length);
@@ -127,11 +133,13 @@
             for (let y = 0; y < H; y++) {
                 let acc = 0;
                 const o = y * W;
+                // 环绕取模须对负数也生效（r > W 时 (k+W)%W 仍可为负）：与 Rust 的 rem_euclid 对齐，
+                // 否则半径大于宽度时读到 undefined 整行变 NaN，与 WASM 路径分叉。
                 for (let k = -r; k <= r; k++)
-                    acc += src[o + (k + W) % W];
+                    acc += src[o + (((k % W) + W) % W)];
                 for (let x = 0; x < W; x++) {
                     tmp[o + x] = acc / (2 * r + 1);
-                    acc += src[o + (x + r + 1) % W] - src[o + (x - r + W) % W];
+                    acc += src[o + ((x + r + 1) % W + W) % W] - src[o + (((x - r) % W) + W) % W];
                 }
             }
             for (let x = 0; x < W; x++) {

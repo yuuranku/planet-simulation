@@ -222,8 +222,11 @@
     function coastKeeps(level: number, cv: number, A: any, W: number, H: number, x: number, y: number) { if (cv <= 0)
         return false; if (CTX.terrainBindings.has(A))
         return true; return smin(level, coastCap(cv, A, W, H, x, y)) >= 0.6 * level; }
-    function setCoastScale(km: number) { if (km > 0 && isFinite(km))
-        CTX.coastKm = km; }
+    function setCoastScale(km: number) { if (km > 0 && isFinite(km)) {
+        CTX.coastKm = km;
+        // 渲染器在私有上下文里设尺度时，默认上下文（worker 推演段的 coastElev/coastKeeps 读它）也要同步，
+        // 否则默认上下文永远停在初始 24 公里/格，与渲染地图的岸坡包络不一致（上游单例语义）。
+        if (DEFAULT_CTX !== CTX) DEFAULT_CTX.coastKm = km; } }
     // Signed distance in native cells keeps a two-metre lake and an 8000 m summit
     // on opposite sides of the same shoreline without pinning it to a grid line.
     function drawnShoreSampler(W: number, H: number, read: any, isLake: any) {

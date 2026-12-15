@@ -164,6 +164,19 @@ if (manifestPath) {
   if (coastM && coastM[1] !== '1705') ok(`creation-coast-worker 戳独立 (${coastM[1]})`);
   else fail(`creation-coast-worker 戳与上游 1705 碰撞或缺失: ${coastM ? coastM[1] : '未找到'}`);
 
+  // creation-studio.js 内容已改（内部 coast worker 戳为 1705-coast1），页面戳必须脱离上游 1705，
+  // 否则强缓存用户永远拿不到新编辑器与 coast worker 修复（与上条同类事故）。
+  const studioStamp = stampInHtml('app/creation-studio.js');
+  if (studioStamp && studioStamp !== '1705') ok(`creation-studio.js 戳已脱离上游 1705 (${studioStamp})`);
+  else fail(`creation-studio.js 戳仍与上游 1705 碰撞或缺失: ${studioStamp}`);
+
+  // png-decoder 已拆为 libs + 自有段两文件，两条戳必须同步且脱离上游自包含单文件的 1703r1，
+  // 否则新 decoder 可能配到旧/缺失 libs 而初始化即失败。
+  const pngLibsStamp = stampInHtml('app/assets/png-decoder-libs.js');
+  const pngDecStamp = stampInHtml('app/png-decoder.js');
+  if (pngLibsStamp && pngLibsStamp === pngDecStamp && pngDecStamp !== '1703r1') ok(`png-decoder 双文件戳同步 (${pngDecStamp})`);
+  else fail(`png-decoder 戳不同步或仍为上游 1703r1: libs=${pngLibsStamp} decoder=${pngDecStamp}`);
+
   const workerSrc = readIf('engine/core/worker.js');
   const rbM = workerSrc.match(/RESOURCE_BUILD = "([^"]+)"/);
   const rb = rbM ? rbM[1] : null;

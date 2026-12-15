@@ -84,6 +84,20 @@ for (const [W, H, seed, IT] of [[37, 19, 11, 44], [64, 32, 23, 80]]) {
     });
 }
 
+test("advectIterate: IT=0 时两路都不动 rain（不返回上次残留的雨量槽）", () => {
+    const W = 8, H = 4, N = W * H;
+    const GJ = loadClimate(false), GR = loadClimate(true);
+    const inJ = makeInputs(W, H, 3), inR = makeInputs(W, H, 3);
+    const advJ = makeAdv(N), advR = makeAdv(N);
+    GJ.Climate.advectUpstreamJs(advJ, inJ.u, inJ.v, inJ.eC, inJ.T, inJ.rateB, inJ.background, inJ.evap, inJ.isLand, inJ.cosLat, W, H, 16000, 100);
+    assert.equal(GR.Climate.advectUpstream(advR, inR.u, inR.v, inR.eC, inR.T, inR.rateB, inR.background, inR.evap, inR.isLand, inR.cosLat, W, H, 16000, 100), true);
+    const rainJ = new Float32Array(N).fill(3.25), rainR = new Float32Array(N).fill(3.25);
+    GJ.Climate.advectIterateJs(advJ, Float32Array.from(inJ.evap), new Float32Array(N), inJ.evap, rainJ, 0, W, H);
+    assert.equal(GR.Climate.advectIterate(Float32Array.from(inR.evap), rainR, 0), true);
+    assert.ok(rainJ.every(v => v === 3.25), "JS 兜底 0 步应不动 rain");
+    assert.ok(rainR.every(v => v === 3.25), "WASM 路径 0 步应不动 rain（不得返回上次残留槽位值）");
+});
+
 test("advect: 未绑定时分发落回 false（simulate 走 JS 路）", () => {
     const G = loadClimate(false);
     const N = 8 * 4;

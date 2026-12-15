@@ -98,6 +98,34 @@ test("town buildCost: (0,1) 浮点陆地格不被整数截断误判水域", asyn
     assert.ok(Number.isFinite(wasmCost[0]), "沿岸 (0,1) 陆地格在 WASM 路径应为有限代价");
 });
 
+test("town buildCost: 字段类型不对时整路回退 JS，不静默丢惩罚（且 hydro 缺失不抛错）", async () => {
+    // WASM 包装按类型挑字段（deep/ancient 须 Uint8、cd 须 Float32），JS 兜底不挑、直接采样。
+    // 字段在但类型不对必须回退 JS，否则惩罚被丢、两路代价场分叉。
+    const town = loadTown();
+    const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(root, "site/engine/app/terrain-analysis.wasm")), {})).instance;
+    const runBoth = site => {
+        town.bindCostKernelFallback();
+        const jsCost = town.buildCost(site, P, false);
+        town.bindCostKernel(wasm);
+        const wasmCost = town.buildCost(site, P, false);
+        assert.deepEqual(Array.from(wasmCost), Array.from(jsCost));
+    };
+    // deep.ridge 为普通数组（非 Uint8）
+    const s1 = fakeSite({ deep: true });
+    s1.fine.deep.ridge = Array.from(s1.fine.deep.ridge);
+    runBoth(s1);
+    // ancient.ridge 为普通数组
+    const s2 = fakeSite({ ancient: true });
+    s2.fine.ancient.ridge = Array.from(s2.fine.ancient.ridge);
+    runBoth(s2);
+    // creek 的 cd 为 Float64Array（非 Float32）
+    const s3 = fakeSite({ creek: true });
+    s3.fine.cd = Float64Array.from(s3.fine.cd);
+    runBoth(s3);
+    // hydro={} 且非建造模式：JS 侧不得抛错，两路一致
+    runBoth(fakeSite({}));
+});
+
 test("town buildCost: wasm matches JS exactly", async () => {
     const town = loadTown();
     const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(root, "site/engine/app/terrain-analysis.wasm")), {})).instance;

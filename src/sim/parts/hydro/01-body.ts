@@ -469,25 +469,31 @@
     function accumulateRunoff(down: any, ocean: any, cutMask: any, q: any, qs: any) {
         if (!runoffKernel || typeof runoffKernel.accum_prepare !== 'function')
             return accumulateRunoffJs(down, ocean, cutMask, q, qs);
-        const N = q.length;
-        const { memory, accum_prepare, accum_buffer, accum_run } = runoffKernel;
-        if (!accum_prepare(N, qs.length))
+        try {
+            const N = q.length;
+            const { memory, accum_prepare, accum_buffer, accum_run } = runoffKernel;
+            if (!accum_prepare(N, qs.length))
+                return accumulateRunoffJs(down, ocean, cutMask, q, qs);
+            let buffer = memory.buffer;
+            new Int32Array(buffer, accum_buffer(0), N).set(down);
+            new Uint8Array(buffer, accum_buffer(1), N).set(ocean);
+            new Uint8Array(buffer, accum_buffer(2), N).set(cutMask);
+            new Float32Array(buffer, accum_buffer(4), N).set(q);
+            qs.forEach((season: any, s: number) => new Float32Array(buffer, accum_buffer(5) + s * N * 4, N).set(season));
+            const nOrd = accum_run(qs.length);
+            buffer = memory.buffer;
+            q.set(new Float32Array(buffer, accum_buffer(4), N));
+            qs.forEach((season: any, s: number) => season.set(new Float32Array(buffer, accum_buffer(5) + s * N * 4, N)));
+            return {
+                order: new Int32Array(buffer, accum_buffer(3), nOrd).slice(),
+                nOrd,
+                basin: new Int32Array(buffer, accum_buffer(6), N).slice(),
+            };
+        } catch (e) {
+            // WASM trap 时解绑并走 JS 兜底（与 floodToOutlets 同口径）；输入已拷进内核缓冲、JS 侧数组未被半写，重跑安全。
+            bindRunoffFallback();
             return accumulateRunoffJs(down, ocean, cutMask, q, qs);
-        let buffer = memory.buffer;
-        new Int32Array(buffer, accum_buffer(0), N).set(down);
-        new Uint8Array(buffer, accum_buffer(1), N).set(ocean);
-        new Uint8Array(buffer, accum_buffer(2), N).set(cutMask);
-        new Float32Array(buffer, accum_buffer(4), N).set(q);
-        qs.forEach((season: any, s: number) => new Float32Array(buffer, accum_buffer(5) + s * N * 4, N).set(season));
-        const nOrd = accum_run(qs.length);
-        buffer = memory.buffer;
-        q.set(new Float32Array(buffer, accum_buffer(4), N));
-        qs.forEach((season: any, s: number) => season.set(new Float32Array(buffer, accum_buffer(5) + s * N * 4, N)));
-        return {
-            order: new Int32Array(buffer, accum_buffer(3), nOrd).slice(),
-            nOrd,
-            basin: new Int32Array(buffer, accum_buffer(6), N).slice(),
-        };
+        }
     }
     // The signed drawing stores underwater samples as depths. The lowest connected
     // escape saddle on the surrounding dry terrain supplies their absolute datum.

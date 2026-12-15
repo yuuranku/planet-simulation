@@ -902,6 +902,17 @@
                 return record;
             }
             edge = { ...edge, km: record.route.km };
+            // 不成战事的回滚快照：征兵会预扣供给（spend）、占用人口（used）并抽调常备军名额（station.free）。
+            // 两军合计不足门槛只算边境摩擦、不动员，此时须全数退回——否则账上无人动员、粮仓却已扣粮。
+            const rollback: any = {
+                foodAvailable: tick.food.foodAvailable.slice(), foodProduction: tick.food.foodProduction.slice(),
+                militaryExtra: tick.food.militaryExtra?.slice(), militaryLaborLoss: tick.food.militaryLaborLoss?.slice(),
+                extraFood: summary.extraFood, lostProduction: summary.lostProduction, used: new Map(used), stations: []
+            };
+            for (const army of armies.values())
+                for (const unit of army.units)
+                    for (const station of unit.stations)
+                        rollback.stations.push([station, station.free]);
             const attacker = recruit(x.source, 'attacker', x, edge);
             const defender = recruit(x.target, 'defender', x, edge);
             record.forces = { attacker, defender };
@@ -952,6 +963,16 @@
                     minor.reason = 'cede';
                     minor.control.to = x.attacker;
                 } // 弱邻不敢一战，割地求和
+                // 边境摩擦不预扣供给：退回征兵已扣的粮、已占用的人口与常备军名额
+                tick.food.foodAvailable.set(rollback.foodAvailable);
+                tick.food.foodProduction.set(rollback.foodProduction);
+                if (rollback.militaryExtra) tick.food.militaryExtra.set(rollback.militaryExtra);
+                if (rollback.militaryLaborLoss) tick.food.militaryLaborLoss.set(rollback.militaryLaborLoss);
+                summary.extraFood = rollback.extraFood;
+                summary.lostProduction = rollback.lostProduction;
+                used.clear();
+                for (const [k, v] of rollback.used) used.set(k, v);
+                for (const [station, free] of rollback.stations) station.free = free;
                 return minor;
             }
             // 海战：渡海之前，守方的舰队出港拦截；攻方要有足够的船只载兵。舰队败退则登陆落空，取胜才能登陆作战

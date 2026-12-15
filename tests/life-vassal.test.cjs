@@ -4,7 +4,7 @@ const g={console};g.self=g;vm.createContext(g);
 for(const file of ['noise-core.js','noise.js','hydro.js','human-rules.js','culture-ext.js','history/date.js','history/query.js','navigation-overland.js','navigation.js','life-story.js','life-paths.js','life.js','life-text.js'])vm.runInContext(fs.readFileSync(path.join(__dirname,'../site/engine/core',file),'utf8'),g,{filename:file});
 const copy=x=>JSON.parse(JSON.stringify(x));
 function generate(h,cfg,request,wrapRoute=route=>route){
-  const W=h.FW,H=h.FH,world={P:{W,H,elev:new Float32Array(W*H).fill(100)},Cl:{biome:new Uint8Array(W*H).fill(3)},Hy:{lake:new Uint8Array(W*H)},cfg:{...cfg,radius:h.Rkm},history:h};
+  const W=h.FW,H=h.FH,world={P:{W,H,elev:new Float32Array(W*H).fill(100)},Cl:{biome:new Uint8Array(W*H).fill(3)},Hy:{lake:new Uint8Array(W*H)},cfg:{...cfg,radius:h.Rkm},history:h,Cv:{works:[],railLinks:[]}};
   return g.Life.generate(h,cfg,request,wrapRoute(g.Navigation.historyRouter(world)));
 }
 function fixture(){

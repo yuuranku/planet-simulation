@@ -13,17 +13,11 @@ node --test tests/*.test.cjs
 
 CI 使用同一条 Node 测试命令，并将完整输出作为构建产物上传。
 
-## 1.7.0 验证记录
+## 1.7.0.2 验证记录（基线恢复，2026-12-14）
 
-Windows，Node.js 22.21.0。执行 `npm ci --offline --no-audit --no-fund` 和 `node --test tests/*.test.cjs`，共 58 项，36 项通过，22 项失败。存档导入的 5 项测试均通过。
+Linux（WSL2），Node.js 24.19.0。执行 `npm ci` 和 `node --test tests/*.test.cjs`，共 58 项，58 项通过，0 项失败，退出码 0。CI 的 `test-baseline` 任务自此移除 `continue-on-error`，测试失败将阻断合并。
 
-| 测试文件 | 失败项 | 观察结果 |
-| --- | ---: | --- |
-| civilization-statehood、ruler-culture-history | 12 | 推演政体时读取未定义对象的索引 1 |
-| history-worker-transfer | 3 | 测试环境没有找到预期的 Worker 源码标记 |
-| life-vassal | 4 | 人物历史测试读取未定义对象的 works 属性 |
-| military-release、rulers-release | 2 | 人口数组及统治者来源标记与预期不符 |
-| theocracy-trait | 1 | 实际权重 1.6，断言预期 1 |
+此前 22 项失败已分类处理：21 项为 1.7.0 代码变化后测试夹具/期望未同步（`frontier`/`finalStage`/`settlementYear`/`eraAt` 等生产契约字段、`HistoryPeoples.origins` 入参、Worker 改为「摘要分片 + `historyCampaign` 按需取完整军报」的新协议、`found`/`elect`/`rebel2` 上位方式词表、国家数量目标只在收束期生效的设计），按新契约更新夹具与断言；1 项为产品真 bug——军事推演在战争门槛判定前已预扣供给，不足千人的边境摩擦取消战役时未退还粮款，现于 `military.js` 的 `resolve` 中对征兵前的粮仓、人口占用与驻军名额做快照、低于门槛时整体回滚。
 
 以下为此前记录，测试数量和覆盖范围不同。
 
@@ -70,12 +64,14 @@ Pull Request 中应记录
 
 涉及地图、城市、三维地球、Android、存档或发布文件时，还需要记录对应手工验证步骤和结果。
 
-## 基线恢复条件
+## 基线恢复条件（已满足）
 
-当以下条件全部满足时，可以移除 CI 测试任务的非阻断设置
+2026-12-14 起，测试任务已改为阻断检查（工作流中不再有 `continue-on-error`）。恢复时满足的条件为：
 
 1. `node --test tests/*.test.cjs` 退出码为 0。
 2. 所有测试夹具与当前推演规则版本一致。
 3. 历史、军事、宗教和 Worker 测试均有明确的失败回归覆盖。
 4. CI 与本地执行使用同一条命令。
 5. Pull Request 中已经记录一次完整通过结果。
+
+今后若测试再次变红，应先定位是产品问题还是夹具过期，不得直接恢复非阻断设置。

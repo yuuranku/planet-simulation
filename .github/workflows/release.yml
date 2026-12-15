@@ -85,6 +85,7 @@ jobs:
             CGO_ENABLED=0 GOOS="$os" GOARCH="$arch" go build -trimpath \
               -ldflags "$LDFLAGS" -o "$stage/$bin" ./server-go
             cp -r site "$stage/site"
+            rm -rf "$stage/site/engine/app/parts" "$stage/site/engine/core/parts" "$stage/site/engine/core/history/parts" "$stage/site/engine/town/lab"
             cp LICENSE NOTICE.md "$stage/"
             node scripts/write-manifest.cjs --channel desktop-zip --os "$mos" --arch "$arch" \
               --site "$stage/site" --out "$stage/manifest.json"

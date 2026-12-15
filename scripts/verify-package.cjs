@@ -43,6 +43,7 @@ const KEY_FILES = [
   "engine/globe/globe-bundle.js",
   "engine/app/world-package.js",
   "engine/app/terrain-analysis.wasm",
+  "engine/data/earth/earth.planet.zip",
 ];
 for (const rel of KEY_FILES) {
   const p = path.join(siteDir, rel);
@@ -115,11 +116,40 @@ for (const entryRel of HTML_ENTRIES) {
   if (checked > 0 && missing === 0) ok(`${entryRel} 引用的 ${checked} 个文件均存在`);
 }
 
-// 4. worker.js 与 town-worker.js importScripts 依赖存在
+// 4. 全部 8 个 Worker 入口存在性与 importScripts 依赖校验
+const globalStampMap = new Map(); // siteRelPath -> Map<sourceLabel, stamp>
+function recordStamp(sourceLabel, baseDir, rawRef, explicitStamp) {
+  if (!rawRef || /^(https?:|data:)/.test(rawRef)) return;
+  const [cleanRef, q] = rawRef.split("?");
+  let st = explicitStamp || null;
+  if (!st && q) {
+    const m = q.match(/(?:^|&)(?:build|v)=([^&]+)/);
+    if (m) st = m[1];
+  }
+  if (!st) return;
+  const abs = path.resolve(baseDir, cleanRef);
+  const siteRel = path.relative(siteDir, abs).replace(/\\/g, "/");
+  if (siteRel.startsWith("..")) return;
+  if (!globalStampMap.has(siteRel)) globalStampMap.set(siteRel, new Map());
+  globalStampMap.get(siteRel).set(sourceLabel, st);
+}
+
+for (const entryRel of HTML_ENTRIES) {
+  const entryPath = path.join(siteDir, entryRel);
+  if (!fs.existsSync(entryPath)) continue;
+  const html = fs.readFileSync(entryPath, "utf8");
+  const entryDir = path.dirname(entryPath);
+  for (const m of html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|wasm)(?:\?[^"]*)?)"/g)) {
+    recordStamp(entryRel, entryDir, m[1], null);
+  }
+}
+
 const workerPath = path.join(siteDir, "engine/core/worker.js");
 let workerDeps = [];
 if (fs.existsSync(workerPath)) {
   const src = fs.readFileSync(workerPath, "utf8");
+  const rbM0 = src.match(/RESOURCE_BUILD\s*=\s*["']([^"']+)["']/);
+  const rb0 = rbM0 ? rbM0[1] : null;
   const seg = src.match(/importScripts\(\.\.\.\[([\s\S]*?)\]\.map/);
   if (seg) {
     workerDeps = [...seg[1].matchAll(/['"]([^'"]+\.js)['"]/g)].map((m) => m[1]);
@@ -127,6 +157,7 @@ if (fs.existsSync(workerPath)) {
     let missing = 0;
     for (const dep of workerDeps) {
       if (!fs.existsSync(path.resolve(coreDir, dep))) { fail(`worker 依赖缺失: ${dep}`); missing++; }
+      if (rb0) recordStamp("engine/core/worker.js", coreDir, dep, rb0);
     }
     if (missing === 0) ok(`worker importScripts 的 ${workerDeps.length} 个依赖均存在`);
   } else {
@@ -134,18 +165,40 @@ if (fs.existsSync(workerPath)) {
   }
 }
 
-const townWorkerPath = path.join(siteDir, "engine/town/town-worker.js");
-if (fs.existsSync(townWorkerPath)) {
-  const src = fs.readFileSync(townWorkerPath, "utf8");
-  const townDir = path.dirname(townWorkerPath);
-  const deps = [...src.matchAll(/["']([^"']+\.js)(?:\?[^"']*)?["']/g)].map((m) => m[1]);
-  let missing = 0;
-  for (const dep of deps) {
-    if (!fs.existsSync(path.resolve(townDir, dep))) { fail(`town-worker 依赖缺失: ${dep}`); missing++; }
+const SUB_WORKERS = [
+  "engine/town/town-worker.js",
+  "engine/app/creation-coast-worker.js",
+  "engine/app/creation-save-worker.js",
+  "engine/app/creation-analysis-worker.js",
+  "engine/app/export-worker.js",
+  "engine/app/image-import-worker.js",
+  "engine/citygen/assets/city-worker.js",
+];
+for (const wRel of SUB_WORKERS) {
+  const wp = path.join(siteDir, wRel);
+  if (!fs.existsSync(wp) || fs.statSync(wp).size === 0) {
+    fail(`子 Worker 缺失或为空: ${wRel}`);
+    continue;
   }
-  if (deps.length > 0 && missing === 0) ok(`town-worker importScripts 的 ${deps.length} 个依赖均存在`);
-} else {
-  fail("engine/town/town-worker.js 缺失");
+  const src = fs.readFileSync(wp, "utf8");
+  const wDir = path.dirname(wp);
+  const calls = [...src.matchAll(/importScripts\(([^)]*)\)/g)];
+  const deps = [];
+  for (const c of calls) {
+    for (const dm of c[1].matchAll(/["']([^"']+\.js(?:\?[^"']*)?)["']/g)) {
+      deps.push(dm[1]);
+    }
+  }
+  let missing = 0;
+  for (const rawDep of deps) {
+    const cleanDep = rawDep.split("?")[0];
+    if (!fs.existsSync(path.resolve(wDir, cleanDep))) {
+      fail(`${wRel} 依赖缺失: ${cleanDep}`);
+      missing++;
+    }
+    recordStamp(wRel, wDir, rawDep, null);
+  }
+  if (missing === 0) ok(`${wRel} 存在且 ${deps.length} 个 importScripts 依赖齐全`);
 }
 
 // 5. manifest（如提供）
@@ -201,32 +254,52 @@ if (manifestPath) {
     const m = townWorkerSrc.match(new RegExp(`"${name.replace(".", "\\.")}\\?build=([^"]+)"`));
     return m ? m[1] : null;
   };
-  const townSubBad = ["site.js", "skeleton.js", "landform.js"].filter((n) => twSubStamp(n) !== townStamp);
+  const townSubBad = ["site.js", "skeleton.js", "landform.js", "graph.js", "worker-entry.js"].filter((n) => twSubStamp(n) !== townStamp);
   if (townBuildM && townStamp && townBuildM[1] === townStamp && townSubBad.length === 0 && townLabM && townLabM[1] === townStamp)
-    ok(`town 批缓存戳全同步 (${townStamp}: town-view/BUILD/site/skeleton/landform/town-lab)`);
+    ok(`town 批缓存戳全同步 (${townStamp}: town-view/BUILD/town-worker子模块/town-lab)`);
   else
     fail(`town 批缓存戳不同步: index=${townStamp} BUILD=${townBuildM?.[1]} lab=${townLabM?.[1]} subBad=${townSubBad.join(",")}`);
 
-  // 6c) creation-studio 与 creation-coast-worker 戳必须脱离上游 1705
-  const studio = readIf("engine/app/creation-studio.js");
-  const coastM = studio.match(/creation-coast-worker\.js\?build=([^'"]+)/);
-  if (coastM && coastM[1] !== "1705") ok(`creation-coast-worker 戳独立 (${coastM[1]})`);
-  else fail(`creation-coast-worker 戳与上游 1705 碰撞或缺失: ${coastM ? coastM[1] : "未找到"}`);
-
-  const studioStamp = stampInHtml("app/creation-studio.js");
-  if (studioStamp && studioStamp !== "1705") ok(`creation-studio.js 戳已脱离上游 1705 (${studioStamp})`);
-  else fail(`creation-studio.js 戳仍与上游 1705 碰撞或缺失: ${studioStamp}`);
-
-  // 6d) png-decoder 双文件戳同步且脱离 1703r1
-  const pngLibsStamp = stampInHtml("app/assets/png-decoder-libs.js");
-  const pngDecStamp = stampInHtml("app/png-decoder.js");
-  if (pngLibsStamp && pngLibsStamp === pngDecStamp && pngDecStamp !== "1703r1") ok(`png-decoder 双文件戳同步 (${pngDecStamp})`);
-  else fail(`png-decoder 戳不同步或仍为上游 1703r1: libs=${pngLibsStamp} decoder=${pngDecStamp}`);
-
-  // 6e) 自动计算 engine/index.html 与 worker.js importScripts 的完整交集，全部须与 RESOURCE_BUILD 一致
+  // 6c) 子 Worker 外层 new Worker 缓存戳必须严格等于主 RESOURCE_BUILD
   const workerSrc = readIf("engine/core/worker.js");
   const rbM = workerSrc.match(/RESOURCE_BUILD\s*=\s*["']([^"']+)["']/);
   const rb = rbM ? rbM[1] : null;
+  const studio = readIf("engine/app/creation-studio.js");
+  const coastM = studio.match(/creation-coast-worker\.js\?build=([^'"]+)/);
+  const saveM = studio.match(/creation-save-worker\.js\?build=([^'"]+)/);
+  const mapImp = readIf("engine/app/map-import.js");
+  const imgWorkerM = mapImp.match(/image-import-worker\.js\?build=([^'"]+)/);
+  if (rb && coastM?.[1] === rb && saveM?.[1] === rb && imgWorkerM?.[1] === rb)
+    ok(`子 Worker 外层加载戳与 RESOURCE_BUILD 同步 (${rb}: coast/save/image-import)`);
+  else
+    fail(`子 Worker 外层加载戳未与 RESOURCE_BUILD(${rb}) 同步: coast=${coastM?.[1]} save=${saveM?.[1]} image-import=${imgWorkerM?.[1]}`);
+
+  const studioStamp = stampInHtml("app/creation-studio.js");
+  if (rb && studioStamp === rb) ok(`creation-studio.js 戳与 RESOURCE_BUILD 同步 (${studioStamp})`);
+  else fail(`creation-studio.js 戳未与 RESOURCE_BUILD(${rb}) 同步: ${studioStamp}`);
+
+  // 6d) png-decoder 双文件戳与 RESOURCE_BUILD 同步
+  const pngLibsStamp = stampInHtml("app/assets/png-decoder-libs.js");
+  const pngDecStamp = stampInHtml("app/png-decoder.js");
+  if (rb && pngLibsStamp === rb && pngDecStamp === rb) ok(`png-decoder 双文件戳同步 (${pngDecStamp})`);
+  else fail(`png-decoder 戳未与 RESOURCE_BUILD(${rb}) 同步: libs=${pngLibsStamp} decoder=${pngDecStamp}`);
+
+  // 6e) 全仓跨入口（全部 5 个 HTML + 全部 8 个 Worker）同物理文件同缓存戳守门
+  const splitEntries = [];
+  for (const [siteRel, bySource] of globalStampMap.entries()) {
+    const distinct = new Set(bySource.values());
+    if (distinct.size > 1) {
+      const detail = [...bySource.entries()].map(([s, v]) => `${s}=${v}`).join(" vs ");
+      splitEntries.push(`${siteRel} (${detail})`);
+    }
+  }
+  if (splitEntries.length === 0) {
+    ok(`全仓跨入口同文件缓存戳零分裂 (共核对 ${globalStampMap.size} 个带戳资源)`);
+  } else {
+    fail(`发现跨入口缓存戳分裂: ${splitEntries.join("; ")}`);
+  }
+
+  // 6f) 自动计算 engine/index.html 与 worker.js importScripts 的完整交集，全部须与 RESOURCE_BUILD 一致
   if (rb) {
     const htmlScriptMap = new Map();
     for (const m of htmlAll.matchAll(/<script[^>]+src="([^"?]+\.js)(?:\?build=([^"]+))?"/g)) {
@@ -305,7 +378,7 @@ if (isDefaultRepoSite) {
     else fail(`发现未被 .gitignore 覆盖的构建输出 (前 10 个): ${unignored.slice(0, 10).join(", ")}`);
   }
 
-  // 7b) Rust pub extern "C" fn 导出 ↔ JS 绑定/ABI 对齐守门
+  // 7b) Rust pub extern "C" fn 导出 ↔ 真实运行时 TS 绑定对齐守门（排除声明文件 kernel-abi.ts 防止自引用假阳性）
   const rustSrcDir = path.join(root, "src/terrain-analysis/src");
   const rustExports = [];
   for (const ent of fs.readdirSync(rustSrcDir)) {
@@ -315,16 +388,17 @@ if (isDefaultRepoSite) {
       rustExports.push({ file: ent, name: m[1] });
     }
   }
-  const jsCorpusParts = [fs.readFileSync(path.join(root, "src/rust-kernel/kernel-abi.ts"), "utf8")];
+  const jsCorpusParts = [];
   for (const tsFile of tsFiles) {
+    if (tsFile === "src/rust-kernel/kernel-abi.ts") continue;
     jsCorpusParts.push(fs.readFileSync(path.join(root, tsFile), "utf8"));
   }
   const jsCorpus = jsCorpusParts.join("\n");
   const orphanExports = rustExports.filter(({ name }) => !jsCorpus.includes(name));
   if (rustExports.length > 0 && orphanExports.length === 0) {
-    ok(`ABI 守门: 全部 ${rustExports.length} 个 Rust extern "C" 导出均有对应 ABI/JS 绑定`);
+    ok(`ABI 守门: 全部 ${rustExports.length} 个 Rust extern "C" 导出均已在运行时 TS 代码中绑定`);
   } else {
-    fail(`发现未在 JS/ABI 中引用的 Rust 导出: ${orphanExports.map((e) => `${e.file}:${e.name}`).join(", ")}`);
+    fail(`发现未在运行时 TS 代码中绑定的 Rust 导出: ${orphanExports.map((e) => `${e.file}:${e.name}`).join(", ")}`);
   }
 }
 

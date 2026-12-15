@@ -22,15 +22,30 @@ function versionCode(version) {
   return major * 1000000 + minor * 10000 + patch * 100 + build;
 }
 
-// 遍历 site 目录（跳过根部的 manifest.json，那是包级文件不是 payload）
+// 排除包级 manifest.json 以及编译期分段中间碎片目录（已拼装入单文件，运行时从不加载）。
+const EXCLUDED_DIRS = [
+  "engine/app/parts",
+  "engine/core/parts",
+  "engine/core/history/parts",
+  "engine/town/lab",
+];
+
+function isPayloadExcluded(rel) {
+  if (!rel) return false;
+  const norm = rel.replace(/\\/g, "/");
+  if (norm === "manifest.json") return true;
+  return EXCLUDED_DIRS.some((d) => norm === d || norm.startsWith(d + "/"));
+}
+
+// 遍历 site 目录（跳过根部的 manifest.json 与编译中间碎片）
 function listPayloadFiles(siteDir) {
   const out = [];
   (function walk(dir, relBase) {
     const names = fs.readdirSync(dir, { withFileTypes: true })
-      .filter((d) => !(relBase === "" && d.name === "manifest.json"))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     for (const d of names) {
       const rel = relBase ? `${relBase}/${d.name}` : d.name;
+      if (isPayloadExcluded(rel)) continue;
       if (d.isDirectory()) walk(path.join(dir, d.name), rel);
       else if (d.isFile()) out.push(rel);
     }
@@ -53,4 +68,4 @@ function computePayloadInfo(siteDir) {
   return { payloadFiles: files.length, payloadSha256: h.digest("hex") };
 }
 
-module.exports = { readVersion, versionBuild, versionCode, listPayloadFiles, computePayloadInfo };
+module.exports = { readVersion, versionBuild, versionCode, isPayloadExcluded, listPayloadFiles, computePayloadInfo };

@@ -4,7 +4,7 @@
 // 前提：先执行 npm run build:all（发布工作流已保证顺序）。
 const fs = require("node:fs");
 const path = require("node:path");
-const { computePayloadInfo, readVersion } = require("./payload-info.cjs");
+const { computePayloadInfo, isPayloadExcluded, readVersion } = require("./payload-info.cjs");
 
 const root = path.resolve(__dirname, "..");
 const siteDir = path.join(root, "site");
@@ -16,9 +16,13 @@ if (!fs.existsSync(path.join(siteDir, "index.html"))) {
 }
 
 fs.rmSync(destDir, { recursive: true, force: true });
-fs.cpSync(siteDir, destDir, { recursive: true });
-// 包级 manifest 不属于 payload（单文件渠道的 manifest 由 write-manifest 单独内嵌）
-fs.rmSync(path.join(destDir, "manifest.json"), { force: true });
+fs.cpSync(siteDir, destDir, {
+  recursive: true,
+  filter: (src) => {
+    const rel = path.relative(siteDir, src).replace(/\\/g, "/");
+    return !isPayloadExcluded(rel);
+  },
+});
 
 const info = computePayloadInfo(destDir);
 const out = {

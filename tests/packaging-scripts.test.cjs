@@ -16,8 +16,8 @@ function makeMinimalSite(dir, version) {
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, content, "utf8");
     };
-    const stamp = "1705-fix3";
-    const townStamp = "1705-town3";
+    const stamp = "1705-fix4";
+    const townStamp = "1705-town4";
     write("index.html", `<title>星球推演 ${version}</title>`);
     write("engine/index.html", [
         `<title>星球推演 ${version}</title>`,
@@ -25,34 +25,47 @@ function makeMinimalSite(dir, version) {
         `<script src="app/main.js?build=${stamp}"></script>`,
         `<script src="app/terrain-analysis.js?build=${stamp}"></script>`,
         `<script src="app/creation-studio.js?build=${stamp}"></script>`,
+        `<script src="app/map-import.js?build=${stamp}"></script>`,
         `<script src="app/assets/png-decoder-libs.js?build=${stamp}"></script>`,
         `<script src="app/png-decoder.js?build=${stamp}"></script>`,
         `<script src="core/noise.js?build=${stamp}"></script>`,
         `<script src="town/town-view.js?build=${townStamp}"></script>`,
     ].join("\n"));
-    write("engine/globe/globe.html", `<script type="module" src="globe-bundle.js?build=1705-globe2"></script>`);
+    write("engine/globe/globe.html", `<script type="module" src="globe-bundle.js?build=1705-globe3"></script>`);
     write("engine/globe/globe-bundle.js", "export {};");
     write("engine/town/lab.html", `<script src="town-lab.js?build=${townStamp}"></script>`);
     write("engine/town/town-lab.js", "// ok");
-    write("engine/citygen/index.html", `<script src="app.js?v=1703r2"></script>`);
+    write("engine/citygen/index.html", `<script src="app.js?v=${stamp}"></script>`);
     write("engine/citygen/app.js", "// ok");
+    write("engine/citygen/assets/city-worker.js", "// ok");
     write("engine/app/config.js", "// ok");
     write("engine/app/main.js", `new Worker('core/worker.js?build=${stamp}');`);
     write("engine/app/world-package.js", "// ok");
     write("engine/app/terrain-analysis.js", "// ok");
     write("engine/app/terrain-analysis.wasm", "wasm-stub");
-    write("engine/app/creation-studio.js", `new Worker('app/creation-coast-worker.js?build=${stamp}');`);
+    write("engine/data/earth/earth.planet.zip", "earth-stub");
+    write("engine/app/creation-studio.js", `new Worker('app/creation-coast-worker.js?build=${stamp}'); new Worker('app/creation-save-worker.js?build=${stamp}');`);
     write("engine/app/creation-coast-worker.js", `new URL('terrain-analysis.wasm?build=${stamp}', self.location.href);`);
+    write("engine/app/creation-save-worker.js", "// ok");
+    write("engine/app/creation-analysis-worker.js", "// ok");
+    write("engine/app/export-worker.js", "// ok");
+    write("engine/app/map-import.js", `new Worker('app/image-import-worker.js?build=${stamp}');`);
+    write("engine/app/image-import-worker.js", `importScripts('assets/png-decoder-libs.js?build=${stamp}', 'png-decoder.js?build=${stamp}');`);
     write("engine/app/assets/png-decoder-libs.js", "// ok");
     write("engine/app/png-decoder.js", "// ok");
     write("engine/core/noise.js", "// ok");
     write("engine/core/history/polity.js", "// ok");
     write("engine/core/worker.js", `const RESOURCE_BUILD = "${stamp}"; importScripts(...['noise.js'].map(s => s));`);
     write("engine/town/town-view.js", `var BUILD = "${townStamp}";`);
-    write("engine/town/town-worker.js", `importScripts("site.js?build=${townStamp}", "skeleton.js?build=${townStamp}", "landform.js?build=${townStamp}");`);
+    write("engine/town/town-worker.js", `importScripts("site.js?build=${townStamp}", "skeleton.js?build=${townStamp}", "landform.js?build=${townStamp}", "graph.js?build=${townStamp}", "worker-entry.js?build=${townStamp}");`);
     write("engine/town/site.js", `new URL('../app/terrain-analysis.wasm?build=${stamp}', self.location.href);`);
     write("engine/town/skeleton.js", "// ok");
     write("engine/town/landform.js", "// ok");
+    write("engine/town/graph.js", "// ok");
+    write("engine/town/worker-entry.js", "// ok");
+    // 放入编译期分段碎片目录，确认 payload-info 自动排除它们
+    write("engine/app/parts/main/01-body.js", "// fragment");
+    write("engine/town/lab/lab.js", "// fragment");
 }
 
 function runVerify(args) {
@@ -113,7 +126,7 @@ test("write-manifest + verify-package: 正常通过、篡改哈希/非法 os/漏
         m.os = "macos";
         fs.writeFileSync(manifestPath, JSON.stringify(m, null, 2), "utf8");
         const idxPath = path.join(siteDir, "engine/index.html");
-        fs.writeFileSync(idxPath, fs.readFileSync(idxPath, "utf8").replace('core/noise.js?build=1705-fix3', 'core/noise.js?build=1703r1'), "utf8");
+        fs.writeFileSync(idxPath, fs.readFileSync(idxPath, "utf8").replace('core/noise.js?build=1705-fix4', 'core/noise.js?build=1703r1'), "utf8");
         const stampBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
         assert.notEqual(stampBad.status, 0, "共用文件戳与 RESOURCE_BUILD 不一致必须被拦截");
         assert.match(stampBad.stdout, /core\/noise\.js/);

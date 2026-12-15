@@ -34,6 +34,6 @@
 ## 3. 必做回归验证
 
 修改上述任意版本常量或 `src/world-package.ts` 后，提交前必须执行：
-1. `node --test tests/world-package-compat.test.cjs`（验证 1.4.x 历史存档与当前格式导入兼容、篡改/截断拒绝）；
+1. `node --test tests/world-save-import.test.cjs`（验证 1.4.x 历史存档与当前格式导入兼容、篡改/截断拒绝）；
 2. 验证含城图布局（`town:*`）、自定义标注、笔记照片的世界「导出 → 重新导入 → 推演」全链路通过；
 3. 若升级 `APP_VERSION`，同步运行 `npm run verify:package` 核对全仓 6 处版本号位点（`config.ts`、`windows/server.py`、`android/build.gradle`、`android/AndroidManifest.xml`、`site/index.html`、`site/engine/index.html`）。

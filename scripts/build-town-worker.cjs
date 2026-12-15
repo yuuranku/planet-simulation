@@ -31,15 +31,14 @@ const convertedOutputs = [
 
 const lines = [
   'importScripts("institution-placement.js?build=1703r1", "institution-grounds.js?build=1703r1", "bridge-water.js?build=1703r1");',
-  'importScripts("../data/wonders.js?build=1703r1", "civic-prefabs.js?build=1703r1");',
-  'importScripts("../core/ancient-uplands.js?build=1703r1", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");',
+  'importScripts("../data/wonders.js?build=1705-fix4", "civic-prefabs.js?build=1703r1");',
+  'importScripts("../core/ancient-uplands.js?build=1705-fix4", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");',
 ];
-// 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）
+// 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）；全部 62 个转换模块统一走当前城镇批戳（与 town-view.js BUILD 同步）。
+const TOWN_STAMP = "1705-town4";
 for (let i = 0; i < convertedOutputs.length; i += 10) {
   const chunk = convertedOutputs.slice(i, i + 10);
-  // site.js / skeleton.js / landform.js 统一走当前城镇批戳（与 town-view.js BUILD 同步）。
-  const stamp = (n) => (n === "site.js" || n === "skeleton.js" || n === "landform.js") ? "1705-town3" : "1703r1";
-  lines.push(`importScripts(${chunk.map((n) => `"${n}?build=${stamp(n)}"`).join(", ")});`);
+  lines.push(`importScripts(${chunk.map((n) => `"${n}?build=${TOWN_STAMP}"`).join(", ")});`);
 }
 
 const text = lines.join("\n") + "\n";

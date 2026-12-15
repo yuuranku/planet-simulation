@@ -17,7 +17,7 @@
         CTX = ctx;
         try { return fn(); } finally { CTX = prev; }
     }
-    const { mulberry32Sim, simplex2Sim, simplex3, fbm3, ridged3, fbm2 } = G.NoiseCore;
+    const { mulberry32: mulberry32Sim, simplex2: simplex2Sim, simplex3, fbm3, ridged3, fbm2 } = G.NoiseCore;
     // 三次 B 样条曲面采样（格心坐标 x+0.5），经度环绕：海岸、湖岸与河口共用这一连续地表，岸线为光滑曲线
     function bspline(A: any, W: number, H: number, x: number, y: number) {
         const fx = x - 0.5, fy = Math.min(H - 1, Math.max(0, y - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), tx = fx - x0, ty = fy - y0;

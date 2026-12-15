@@ -174,7 +174,70 @@
         for (const tile of this.tiles.values()) releaseTile(tile);
         this.tiles.clear();
     };
-    MP.setData = function (d) {
+    function cityKind(ct) {
+        if (ct.capital !== undefined) return 'capital';
+        if (ct.tier === 'metropolis') return 'metro';
+        return ct.tier === 'site' || ct.tier === 'city' ? ct.tier : 'town';
+    }
+    const wonderRadius = (w, lv) => w.prestige >= 86 ? (lv >= 1 ? 8.2 : 7.4) : (lv >= 1 ? 7.2 : 6.6);
+    const naturalRadius = (n, lv) => n.prestige >= 88 ? (lv >= 1 ? 7.8 : 7) : (lv >= 1 ? 7 : 6.4);
+    const byPrestige = (a, b) => (b.prestige || 0) - (a.prestige || 0);
+
+    // One high-resolution sprite per appearance. Labels, selection and hit boxes
+    // remain in screen coordinates. Unusual variants beyond the budget stay vector.
+    class WorldSymbols {
+        constructor(d) {
+            this.images = new Map();
+            this.wonders = (d.wonders || []).slice().sort(byPrestige);
+            this.naturals = (d.naturals || []).slice().sort(byPrestige);
+            for (const city of d.cities || []) {
+                const kind = cityKind(city);
+                this.city(null, 0, 0, kind, G.MapIcons.R0[kind], G.MapIcons.portOf(city) && kind !== 'site');
+            }
+            for (const level of [0, 1]) {
+                for (const w of this.wonders) this.wonder(null, 0, 0, w, wonderRadius(w, level));
+                for (const n of this.naturals) this.natural(null, 0, 0, n, naturalRadius(n, level));
+            }
+        }
+        paint(ctx, x, y, key, draw) {
+            let image = this.images.get(key);
+            if (!image) {
+                if (this.images.size >= 256) {
+                    if (ctx) draw(ctx, x, y);
+                    return;
+                }
+                image = document.createElement('canvas');
+                image.width = image.height = 72;
+                const g = image.getContext('2d');
+                g.scale(2, 2);
+                draw(g, 18, 18);
+                this.images.set(key, image);
+            }
+            if (ctx) ctx.drawImage(image, x - 18, y - 18, 36, 36);
+        }
+        city(c, x, y, kind, r, port) {
+            this.paint(c, x, y, 'city:' + kind + ':' + r + ':' + port,
+                (g, a, b) => G.MapIcons.drawCity(g, a, b, kind, { r, port }));
+        }
+        wonder(c, x, y, w, r) {
+            const glyph = G.DataWonders?.BASES?.[w.base]?.glyph || 'wPalace';
+            const prestige = w.prestige || 70;
+            const key = ['wonder', w.base, glyph, w.now, prestige >= 85, r].join(':');
+            this.paint(c, x, y, key, (g, a, b) => {
+                if (w.base === 'city') {
+                    G.MapIcons.drawWonderCityHalo(g, a, b, 4.4, w.now === 'ruin');
+                    G.MapIcons.drawCity(g, a, b, w.now === 'ruin' ? 'ancient' : 'metro', { r: 4 });
+                } else G.MapIcons.drawWonder(g, a, b, glyph, w.now, prestige, r);
+            });
+        }
+        natural(c, x, y, n, r) {
+            const glyph = n.glyph || 'natPeak', color = n.col || '#2a7c6f', holy = n.holyRel >= 0;
+            this.paint(c, x, y, ['natural', glyph, color, holy, r].join(':'),
+                (g, a, b) => G.MapIcons.drawNatural(g, a, b, glyph, color, holy, r));
+        }
+    }
+    MP.setData = function (d, worldKey, deferRaster = false) {
+        this.deferRaster = deferRaster;
         this.stopMotion();
         this.detail.reset();
         G.CompoMap?.resetWorld?.();
@@ -187,6 +250,9 @@
         this.d = d;
         this.W = d.W;
         this.H = d.H;
+        const warmed = G.PlayTrace?.begin('map.preloadSymbols');
+        this.symbols = new WorldSymbols(d);
+        warmed?.();
         this.cityScore = null;
         this.stemCache = null;
         this.lineWest = 0;
@@ -206,6 +272,12 @@
         }
         this.surfaceRevision = (this.surfaceRevision || 0) + 1;
         this.gen = (this.gen || 0) + 1; // 世界代号：上一个世界还在路上的瓦片、纹理一律作废
+        const generation = this.gen;
+        this.tileStore = null;
+        this.diskHits = 0;
+        G.TileStore?.forWorld(worldKey, d.W, d.H).then(store => {
+            if (this.gen === generation) this.tileStore = store;
+        }).catch(() => {});
         this.fit();
         this.fitted = true;
         this.refreshRaster();
@@ -258,12 +330,42 @@
     };
     MP.buildPaths = function () {
         const d = this.d;
+        const previous = this.pathSources;
+        const paths = { ...this.paths };
+        // The worker publishes borders and contours after the initial road data.
+        // Keep the exact same path objects (and their viewport bins) for unchanged inputs.
+        if (!previous || previous.contours !== d.contours)
+            paths.cont = this.contourPaths(d.contours);
+        if (!previous || previous.plateSegs !== d.plateSegs)
+            paths.plates = d.plateSegs.map(lines => toPath(lines, this));
+        if (!previous || previous.isobars !== d.isobars)
+            paths.isobars = (d.isobars || []).map(s => toPath(s.lines.map(l => l.pts), this));
+        if (!previous || previous.smallLakes !== d.smallLakes)
+            paths.smallLakes = this.smallLakePaths(d.smallLakes);
+        if (!previous || previous.rivers !== d.rivers || previous.works !== d.works || previous.qth !== d.qth)
+            paths.rivers = {};
+        if (!previous || previous.borders !== d.borders) {
+            paths.borders = {};
+            for (const k of ['country', 'frontier', 'province', 'claim', 'dejure', 'dejureEdge', 'dejureRoot'])
+                paths.borders[k] = toPath(d.borders?.[k] || [], this);
+        }
+        if (!previous || previous.roads !== d.roads || previous.seaFlow !== d.seaFlow ||
+            previous.bridges !== d.bridges || previous.roadLayers !== d.roadLayers)
+            paths.roads = this.buildRoadPaths();
+        this.paths = paths;
+        const { contours, plateSegs, isobars, smallLakes, rivers, works, qth, borders, roads, seaFlow, bridges, roadLayers } = d;
+        this.pathSources = { contours, plateSegs, isobars, smallLakes, rivers, works, qth, borders, roads, seaFlow, bridges, roadLayers };
+    };
+    MP.contourPaths = function (contours) {
         const cont = { land: new Path2D(), sea: this.newPath(), index: new Path2D(), fine: null, fineIndex: null };
-        for (const c of d.contours || []) {
+        for (const c of contours || []) {
             const p = c.level <= 0 ? cont.sea : c.k % (G.Render?.CONTOUR_MAJOR || 4) === 0 ? cont.index : cont.land, a = c.pts;
             this.addLine(p, a);
         }
-        const roads = {};
+        return cont;
+    };
+    MP.buildRoadPaths = function () {
+        const d = this.d, roads = {};
         for (const k of ['trunk', 'regional', 'local', 'sea', 'rail', 'seaTrunk', 'river', 'riverTrunk']) {
             const path = roads[k] = this.newPath();
             for (const line of d.roads[k] || [])
@@ -271,15 +373,9 @@
         }
         roads.seaMonsoon = toPath(d.seaFlow?.monsoon || [], this);
         roads.seaGyre = toPath(d.seaFlow?.gyre || [], this);
-        const BD = d.borders || {}, borders = {};
-        for (const k of ['country', 'frontier', 'province', 'claim', 'dejure', 'dejureEdge', 'dejureRoot'])
-            borders[k] = toPath(BD[k] || [], this);
-        const plates = d.plateSegs.map(lines => toPath(lines, this));
-        const isobars = (d.isobars || []).map(s => toPath(s.lines.map(l => l.pts), this));
-        // 小型湖泊（矢量）：按层级分两组路径，形状为确定性的不规则湖岸
-        this.paths = { cont, roads, borders, plates, isobars, rivers: {}, smallLakes: this.smallLakePaths(d.smallLakes) };
         this.fullRoadView = { lines: d.roads, paths: roads, bridges: d.bridges, level: -1 };
         this.roadViews = new Map();
+        return roads;
     };
     MP.roadView = function () {
         const zr = this.zoomRel(), layers = this.d.roadLayers;
@@ -621,6 +717,7 @@
         }
     };
     MP.refreshRaster = function () {
+        if (this.deferRaster) return;
         if (!this.d)
             return;
         const key = this.rasterKey();
@@ -741,44 +838,79 @@
         return Math.max(1, Math.min(this.detail.active ? 10 : 7, Math.ceil(Math.log2(need) - .2)));
     };
     MP.tileGeom = function (z) { const g = (this.W / 2048) / Math.pow(2, z); return { g, span: TILE * g, nx: Math.ceil(this.W / (TILE * g)), ny: Math.ceil(this.H / (TILE * g)) }; };
-    MP.visibleTiles = function (z) {
+    MP.visibleTiles = function (z, prioritize = true) {
         const v = this.view, { span, nx, ny } = this.tileGeom(z);
         const gx0 = -v.x / v.s, gx1 = (this.vw - v.x) / v.s, gy0 = Math.max(0, -v.y / v.s), gy1 = Math.min(this.H, (this.vh - v.y) / v.s);
         const out = [], cx = (gx0 + gx1) / 2, cy = (gy0 + gy1) / 2;
         for (let ty = Math.max(0, Math.floor(gy0 / span)); ty <= Math.min(ny - 1, Math.floor(gy1 / span)); ty++)
             for (let tx = Math.floor(gx0 / span); tx <= Math.floor(gx1 / span); tx++)
                 out.push({ z, tx, ty, txm: ((tx % nx) + nx) % nx, d: Math.hypot((tx + 0.5) * span - cx, (ty + 0.5) * span - cy) });
-        out.sort((a, b) => a.d - b.d);
+        if (prioritize) out.sort((a, b) => a.d - b.d);
         return out;
     };
     MP.tileKey = function (z, txm, ty) { return this.texKey + '|' + z + '|' + txm + '|' + ty; };
     MP.scheduleFrame = function () { this.updateTiles(); };
     MP.cancelTiles = function () {
         this.queue = [];
+        this.displayZ = 0;
+        this.tilePins = null;
+        this.pendingLevels = null;
         if (!this.inflight)
             return;
         for (const tile of this.inflight.values()) {
-            this.app.cancelRender(tile.id);
+            if (tile.id != null) this.app.cancelRender(tile.id);
             releaseTile(tile);
         }
         this.inflight.clear();
     };
     MP.updateTiles = function () {
-        if (this.detail.opaque || G.DeepMap?.opaque || !this.d || !this.texKey || this.waitingOverview)
+        if (this.deferRaster || this.detail.opaque || G.DeepMap?.opaque || !this.d || !this.texKey || this.waitingOverview)
             return;
         this.tiles ||= new Map();
         this.inflight ||= new Map();
-        const z = this.wantZ = this.tileZoom();
-        const want = z ? this.visibleTiles(z) : [];
+        const compact = compactRaster(this.vw);
+        const limit = compact
+            ? (G.AtlasViewport.android ? (this.surfaceEnabled ? 48 : 80) : (this.surfaceEnabled ? 96 : 160))
+            : 320;
+        let z = this.tileZoom();
+        let want = z ? this.visibleTiles(z) : [];
+        // A complete level must fit before we can present it atomically.
+        const maxVisible = compact || this.surfaceEnabled ? limit : 384;
+        while (want.length > maxVisible && z > 0) {
+            z--;
+            want = z ? this.visibleTiles(z) : [];
+        }
+        const previous = this.wantZ;
+        this.wantZ = z;
         const keys = new Set(want.map(t => this.tileKey(z, t.txm, t.ty)));
+        const fallback = this.completeLevel(z);
+        // On a cold deep zoom, prepare a small, coherent intermediate layer first.
+        let preview = [];
+        if (want.length > 16 && z > 2 && fallback < z - 2) {
+            preview = this.visibleTiles(z - 2);
+            for (const t of preview) keys.add(this.tileKey(t.z, t.txm, t.ty));
+        }
+        this.tileLimit = Math.max(limit, keys.size);
+        this.tilePins = new Set(keys);
+        if (fallback && fallback !== z) {
+            for (const t of this.visibleTiles(fallback))
+                this.tilePins.add(this.tileKey(fallback, t.txm, t.ty));
+        }
+        this.trimTiles();
         for (const [key, tile] of this.inflight) {
             if (keys.has(key))
                 continue;
             this.inflight.delete(key);
-            this.app.cancelRender(tile.id);
+            if (tile.id != null) this.app.cancelRender(tile.id);
             releaseTile(tile);
         }
-        this.queue = want.filter(t => !this.tiles.has(this.tileKey(z, t.txm, t.ty)));
+        this.queue = preview.concat(want).filter(t => !this.tiles.has(this.tileKey(t.z, t.txm, t.ty)));
+        this.pendingLevels = new Map();
+        for (const tile of this.queue) {
+            if (!this.pendingLevels.has(tile.z)) this.pendingLevels.set(tile.z, new Set());
+            this.pendingLevels.get(tile.z).add(this.tileKey(tile.z, tile.txm, tile.ty));
+        }
+        if (previous !== z && fallback !== this.displayZ) this.draw();
         this.pump();
     };
     MP.pump = function () {
@@ -786,49 +918,51 @@
             const t = this.queue.shift(), key = this.tileKey(t.z, t.txm, t.ty);
             if (this.tiles.has(key) || this.inflight.has(key))
                 continue;
-            const { g, span, nx } = this.tileGeom(t.z);
+            const { g, span } = this.tileGeom(t.z);
             const canvas = () => { const cv = document.createElement('canvas'); cv.width = cv.height = TILE; return cv; };
-            // 已有全局底图，屏幕瓦片只需渲染一次精细像素。
-            const nativeBands = !this.surfaceEnabled && !!this.backdrop();
-            const tile = { img: canvas(), mask: this.surfaceEnabled ? canvas() : null, t: null, nativeBands, rows: 0 };
+            const tile = { img: canvas(), mask: this.surfaceEnabled ? canvas() : null };
             const color = tile.img.getContext('2d'), mask = tile.mask?.getContext('2d');
+            const store = !this.surfaceEnabled && !G.Studio?.isOpen && !G.Studio?.terrainPreview ? this.tileStore : null;
+            // Replace only the session generation in rasterKey with the stable world digest.
+            const diskKey = store && store.prefix + key.slice(key.indexOf(','));
+            let pixels;
             const onPixels = m => {
                 const y = m.y || 0, rows = m.h || TILE;
-                color.putImageData(new ImageData(new Uint8ClampedArray(m.buf.buffer || m.buf), TILE, rows), 0, y);
+                pixels.set(new Uint8ClampedArray(m.buf.buffer || m.buf), y * TILE * 4);
                 if (m.mask)
                     mask.putImageData(new ImageData(new Uint8ClampedArray(m.mask.buffer || m.mask), TILE, rows), 0, y);
-                tile.rows = Math.max(tile.rows, y + rows);
-                tile.t ??= performance.now();
-                const v = this.view, width = span * v.s, first = Math.floor(-v.x / width);
-                const tx = first + ((t.txm - first) % nx + nx) % nx;
-                if (tx * width + v.x <= this.vw && (t.ty + 1) * width + v.y >= 0 && t.ty * width + v.y <= this.vh) {
-                    if (!nativeBands) this.draw();
-                    else if (tile.rows === TILE && !this.tilePaint) {
-                        // 合并同一批精绘回执，不逐条带重复绘制路网、标注和历史边界。
-                        this.tilePaint=setTimeout(()=>{this.tilePaint=0;this.draw();},60);
+            };
+            this.inflight.set(key, tile);
+            const load = async () => {
+                if (store?.has(diskKey)) {
+                    const cached = await store.read(diskKey);
+                    if (this.inflight.get(key) !== tile) return;
+                    if (cached) {
+                        this.diskHits++;
+                        return cached;
                     }
                 }
+                pixels = new Uint8ClampedArray(TILE * TILE * 4);
+                // Partial images are never presented, including when editing with a mask.
+                const job = this.app.render({ w: TILE, h: TILE, pad: 1, surfaceMask: this.surfaceEnabled,
+                    terrainKey: G.Studio?.terrainPreview?.key, x0: t.txm * span, y0: t.ty * span, s: g,
+                    topic: this.rasterTopic(), season: this.app.season, aux: this.app.auxObj(), strips: 1, nativeBands: true }, onPixels);
+                tile.id = job.renderId;
+                await job;
+                if (store && this.inflight.get(key) === tile) store.write(diskKey, pixels);
+                return pixels;
             };
-            const job = this.app.render({ w: TILE, h: TILE, pad: 1, surfaceMask: this.surfaceEnabled,
-                terrainKey: G.Studio?.terrainPreview?.key, x0: t.txm * span, y0: t.ty * span, s: g,
-                topic: this.rasterTopic(), season: this.app.season, aux: this.app.auxObj(), strips: 1, nativeBands }, onPixels);
-            tile.id = job.renderId;
-            this.inflight.set(key, tile);
-            job.then(() => {
+            load().then(data => {
                 if (this.inflight.get(key) !== tile)
                     return;
+                color.putImageData(new ImageData(data, TILE, TILE), 0, 0);
                 this.inflight.delete(key);
                 this.tiles.set(key, tile);
-                const tileLimit = compactRaster(this.vw)
-                    ? (G.AtlasViewport.android ? (this.surfaceEnabled ? 32 : 56) : (this.surfaceEnabled ? 40 : 80))
-                    : 260;
-                while (this.tiles.size > tileLimit) {
-                    const oldest = this.tiles.keys().next().value;
-                    releaseTile(this.tiles.get(oldest));
-                    this.tiles.delete(oldest);
-                }
+                this.trimTiles();
+                const pending = this.pendingLevels.get(t.z);
+                if (pending?.delete(key) && !pending.size) this.draw();
                 this.pump();
-            }, error => {
+            }).catch(error => {
                 if (this.inflight.get(key) !== tile)
                     return;
                 this.inflight.delete(key);
@@ -840,62 +974,40 @@
             });
         }
     };
-    MP.drawTiles = function (c, ks, surface = false) {
-        const z = Math.min(this.wantZ, this.tileZoom());
-        if (!z || !this.tiles)
-            return;
-        const v = this.view, s = v.s, dpr = this.dpr, now = performance.now();
-        let fading = false;
-        c.setTransform(dpr, 0, 0, dpr, 0, 0);
-        for (const t of this.visibleTiles(z)) {
-            const { span } = this.tileGeom(z), x = v.x + t.tx * span * s, y = v.y + t.ty * span * s, sz = span * s;
-            const key = this.tileKey(z, t.txm, t.ty);
-            const own = this.tiles.get(key) || this.inflight.get(key);
-            const alpha = own?.t == null ? 0 : own.nativeBands ? 1 : Math.min(1, (now - own.t) / 180);
-            if (alpha < 1 || own?.nativeBands && own.rows < TILE) { // 先用已缓存的上级瓦片裁切占位
-                for (let pz = z - 1; pz >= 1; pz--) {
-                    const f = Math.pow(2, z - pz), ptx = Math.floor(t.txm / f), pty = Math.floor(t.ty / f), p = this.tiles.get(this.tileKey(pz, ptx, pty));
-                    if (!p)
-                        continue;
-                    const sub = TILE / f, ox = (t.txm - ptx * f) * sub, oy = (t.ty - pty * f) * sub;
-                    if (surface && p.mask) {
-                        c.clearRect(x, y, sz + 0.5, sz + 0.5);
-                        c.drawImage(p.mask, ox, oy, sub, sub, x, y, sz + 0.5, sz + 0.5);
-                    }
-                    else if (!surface)
-                        c.drawImage(p.img, ox, oy, sub, sub, x, y, sz + 0.5, sz + 0.5);
-                    break;
-                }
-            }
-            if (own?.t != null) {
-                if (surface && own.mask) {
-                    c.save();
-                    c.globalAlpha = alpha;
-                    c.globalCompositeOperation = 'destination-out';
-                    c.fillStyle = '#fff';
-                    c.fillRect(x, y, sz + 0.5, sz + 0.5);
-                    c.globalCompositeOperation = 'lighter';
-                    c.drawImage(own.mask, x, y, sz + 0.5, sz + 0.5);
-                    c.restore();
-                }
-                else if (own.nativeBands && !surface) {
-                    // Adjacent tiles share an integer device-pixel edge. Draw only the native rows received.
-                    const left = Math.round(x * dpr) / dpr, top = Math.round(y * dpr) / dpr;
-                    const width = Math.round((x + sz) * dpr) / dpr - left, height = Math.round((y + sz) * dpr) / dpr - top;
-                    c.drawImage(own.img, 0, 0, TILE, own.rows, left, top, width, height * own.rows / TILE);
-                }
-                else if (!surface) {
-                    if (alpha < 1) {
-                        c.globalAlpha = alpha;
-                        fading = true;
-                    }
-                    c.drawImage(own.img, x, y, sz + 0.5, sz + 0.5);
-                    c.globalAlpha = 1;
-                }
+    MP.trimTiles = function () {
+        // The displayed fallback stays pinned until its replacement is ready.
+        for (const key of this.tiles.keys()) {
+            if (this.tiles.size <= this.tileLimit) break;
+            if (!this.tilePins.has(key)) {
+                releaseTile(this.tiles.get(key));
+                this.tiles.delete(key);
             }
         }
-        if (fading)
-            this.draw();
+    };
+    MP.completeLevel = function (target) {
+        for (let z = target; z > 0; z--) {
+            const visible = this.visibleTiles(z, false);
+            if (visible.length && visible.every(t => this.tiles.has(this.tileKey(z, t.txm, t.ty))))
+                return z;
+        }
+        return 0;
+    };
+    MP.drawTiles = function (c, ks, surface = false) {
+        const z = this.tiles ? this.completeLevel(Math.min(this.wantZ, this.tileZoom())) : 0;
+        this.displayZ = z;
+        if (!z) return;
+        const { dpr, view } = this;
+        const size = this.tileGeom(z).span * view.s;
+        c.setTransform(dpr, 0, 0, dpr, 0, 0);
+        for (const t of this.visibleTiles(z, false)) {
+            const tile = this.tiles.get(this.tileKey(z, t.txm, t.ty));
+            const left = Math.round((view.x + t.tx * size) * dpr) / dpr;
+            const top = Math.round((view.y + t.ty * size) * dpr) / dpr;
+            const width = Math.round((view.x + (t.tx + 1) * size) * dpr) / dpr - left;
+            const height = Math.round((view.y + (t.ty + 1) * size) * dpr) / dpr - top;
+            if (surface) c.clearRect(left, top, width, height);
+            c.drawImage(surface ? tile.mask : tile.img, left, top, width, height);
+        }
     };
     // ---------- 绘制 ----------
     // Ordinary changes invalidate the static frame. Moving people and event rings
@@ -2179,7 +2291,7 @@
             const showWonders = d.wonders && d.wonders.length && (isPoiTopic ? pf.wonders !== 0 : !!aux.wonders);
             if (showWonders) {
                 const wBaseOn = isPoiTopic && app.wonderBase ? app.wonderBase : null;
-                const sortedW = d.wonders.slice().sort((a, b) => (b.prestige || 0) - (a.prestige || 0));
+                const sortedW = this.symbols.wonders;
                 const wCap = poiLv === 0 ? (isPoiTopic ? 6 : 4) : poiLv === 1 ? (isPoiTopic ? 16 : 12) : Infinity;
                 const wSep = [150, 96, 54, 26][poiLv];
                 let wShown = 0;
@@ -2207,7 +2319,7 @@
             const showNaturals = d.naturals && d.naturals.length && (isPoiTopic ? pf.naturals !== 0 : !!aux.naturals);
             if (showNaturals) {
                 const nCatOn = isPoiTopic && app.natCat ? app.natCat : null;
-                const sortedN = d.naturals.slice().sort((a, b) => (b.prestige || 0) - (a.prestige || 0));
+                const sortedN = this.symbols.naturals;
                 const nCap = poiLv === 0 ? (isPoiTopic ? 6 : 5) : poiLv === 1 ? (isPoiTopic ? 14 : 12) : Infinity;
                 const nSep = [160, 104, 58, 28][poiLv];
                 let nShown = 0;
@@ -3038,7 +3150,7 @@
         c.restore();
     };
     MP.drawWonder = function (w, sx, sy, overlaps, reserve, lv, id, label, PH, LS, LP) {
-        const c = this.ctx, R = w.prestige >= 86 ? (lv >= 1 ? 8.2 : 7.4) : (lv >= 1 ? 7.2 : 6.6);
+        const c = this.ctx, R = wonderRadius(w, lv);
         if (w.legendary) label += ' · 传说方位';
         const wantText = w.prestige >= 82 || lv >= 1;
         const col = w.now === 'ruin' || w.now === 'lost' ? '#6f6150' : '#7a5210';
@@ -3079,24 +3191,17 @@
             c.restore();
         }
         this.wonderDots.push({ wonder: w, x: sx, y: sy, r: R });
-        const baseMeta = G.DataWonders && G.DataWonders.BASES[w.base];
-        const glyph = (baseMeta && baseMeta.glyph) || 'wPalace';
-        if (w.base === 'city') {
-            G.MapIcons.drawWonderCityHalo(c, sx, sy, 4.4, w.now === 'ruin');
-            G.MapIcons.drawCity(c, sx, sy, w.now === 'ruin' ? 'ancient' : 'metro', { r: 4.0 });
-        } else {
-            G.MapIcons.drawWonder(c, sx, sy, glyph, w.now, w.prestige || 70, R);
-        }
+        this.symbols.wonder(c, sx, sy, w, R);
         this._drawPoiText(label, res.textSpec, tStyle);
     };
     MP.drawNatural = function (nat, sx, sy, overlaps, reserve, lv, id, label, PH, LS, LP) {
-        const c = this.ctx, R = nat.prestige >= 88 ? (lv >= 1 ? 7.8 : 7.0) : (lv >= 1 ? 7.0 : 6.4);
+        const c = this.ctx, R = naturalRadius(nat, lv);
         const wantText = nat.prestige >= 86 || lv >= 1;
         const tStyle = { size: 10.6, weight: 600, color: nat.col || '#1f5e54', halo: 3, haloColor: 'rgba(255,253,247,0.93)' };
         const res = this._placePoiAtomic(sx, sy, R, wantText ? label : null, tStyle, overlaps, reserve, lv, id, PH, LS, LP);
         if (!res) return;
         this.naturalDots.push({ natural: nat, x: sx, y: sy, r: R });
-        G.MapIcons.drawNatural(c, sx, sy, nat.glyph || 'natPeak', nat.col || '#2a7c6f', nat.holyRel >= 0, R);
+        this.symbols.natural(c, sx, sy, nat, R);
         this._drawPoiText(label, res.textSpec, tStyle);
     };
     MP.wonderAt = function (sx, sy) {
@@ -3195,7 +3300,7 @@
         const c = this.ctx, cap = ct.capital !== undefined;
         if (this.app.topic() === 'compo' && G.CompoMap && G.CompoMap.ready())
             return this.drawCityCompo(ct, sx, sy, free, lv, names, id, label);
-        const R0 = G.MapIcons.R0, r = cap ? R0.capital : ct.tier === 'metropolis' ? R0.metro : ct.tier === 'city' ? R0.city : ct.tier === 'site' ? R0.site : R0.town;
+        const kind = cityKind(ct), r = G.MapIcons.R0[kind];
         const port = G.MapIcons.portOf(ct) && ct.tier !== 'site';
         const ciNum = +id.split(':')[1];
         const cwRec = this._cwCache && this._cwCache.byCity.get(ciNum);
@@ -3231,12 +3336,13 @@
                 break;
             }
         }
-        const kind = cap ? 'capital' : ct.tier === 'site' ? 'site' : ct.tier === 'metropolis' ? 'metro' : ct.tier === 'city' ? 'city' : 'town';
         if (showWonderDeco && cwRec.cityWonder) {
             G.MapIcons.drawWonderCityHalo(c, sx, sy, r, cwRec.cityWonder.now === 'ruin');
         }
         if (ct.magicCity) G.MagicMap.halo(c, sx, sy, r + 3, ct.magicCity.color, ct.magicCity.legendary);
-        G.MapIcons.drawCity(c, sx, sy, kind, { r, port, sel: G.City && G.City.current !== null && id === 'city:' + G.City.current });
+        if (G.City && G.City.current !== null && id === 'city:' + G.City.current)
+            G.MapIcons.drawCity(c, sx, sy, kind, { r, port, sel: true });
+        else this.symbols.city(c, sx, sy, kind, r, port);
         if (hasHoly) {
             const x=sx-r-4, y=sy-r-4;
             G.MapIcons.drawHoly(c,x,y);

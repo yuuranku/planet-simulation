@@ -200,7 +200,20 @@
                     (cellH.get(kk) || cellH.set(kk, []).get(kk)).push([ax, ay, bx, by, q, rv.tiers ? rv.tiers[s0] : 3]);
                 }
             }
-        const seen = [];
+        // Only neighbouring rows can contain a duplicate. Keep the original
+        // coordinate comparisons and first-crossing order, including at the seam.
+        const seen = new Map();
+        function duplicate(x, y) {
+            const row = Math.floor(y);
+            for (let r = row - 1; r <= row + 1; r++) {
+                const points = seen.get(r);
+                if (points?.some(o => Math.abs(o[0] - x) < 0.6 && Math.abs(o[1] - y) < 0.6))
+                    return true;
+            }
+            if (!seen.has(row)) seen.set(row, []);
+            seen.get(row).push([x, y]);
+            return false;
+        }
         for (const [cls, imp] of [['trunk', 0], ['regional', 1], ['local', 2]])
             for (const [index, l] of roadOut[cls].entries())
                 for (let i = 2; i < l.length; i += 2) {
@@ -217,10 +230,9 @@
                             if (t < 0 || t > 1 || u < 0 || u > 1)
                                 continue;
                             const x = px0 + d1x * t, y = py0 + d1y * t;
-                            if (seen.some(o => Math.abs(o[0] - x) < 0.6 && Math.abs(o[1] - y) < 0.6))
-                                continue;
-                            seen.push([x, y]);
-                            if (bridges.length < 8000)
+                            if (bridges.length >= 8000)
+                                return bridges;
+                            if (!duplicate(x, y))
                                 bridges.push([x, y, Math.atan2(d1y, d1x), imp, Math.min(4, Math.floor(Math.log2(q))), tier, index, i]);
                         }
                 }

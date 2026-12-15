@@ -66,10 +66,10 @@
         if (options.geographyOnly) {
             const weight = Float32Array.from(support, value => total > 0 ? value / total : 0);
             // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
-            return { agri: pot, hab, land, ice, oceanCoast, order, weight, domain, area, eN, slopeN,
+            return { agri: pot, hab, land, ice, oceanCoast, order, weight, domain, area: areaSoc, eN, slopeN,
                 aridity: dryStress, excessWater: wetStress,
                 supportRange: [Math.floor(total * idealDensity * .75), Math.ceil(total * idealDensity * 1.25)],
-                ...(options.authored && { W, H, N, R, cellKm, NB, cosL, era, admin: AD }) };
+                ...(options.authored && { W: WSoc, H: HSoc, N, R, cellKm, NB, cosL, era, admin: AD }) };
         }
         const ERA_RANGE = [[1e8, 1.6e8], [2.5e8, 4e8], [6.5e8, 9.5e8]][cfg.popIdx !== undefined ? cfg.popIdx : cfg.era]; // 人口规模（与文明时代分开）
         let popMin: any, popMax: any;

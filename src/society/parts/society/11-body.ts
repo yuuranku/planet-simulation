@@ -29,7 +29,7 @@
         }
         if (theme === 'religion')
             // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
-            return { W, H, land, religion: asLayer(religionRaw), religions: religionRows() };
+            return { W: WSoc, H: HSoc, land, religion: asLayer(religionRaw), religions: religionRows() };
         // 精细城市坐标映射到原有人文交通网格，保留城市自身位置。
         function anchorCity(c: any, usedCells: any) {
             const x = ((Math.floor(c.x) % WSoc) + WSoc) % WSoc, y = Math.max(0, Math.min(HSoc - 1, Math.floor(c.y)));

@@ -143,7 +143,7 @@
         // 历史推演（core/history.js）所需的中间量：只留在 Worker 内，不随 ready 消息发往页面
         const hist = {
             ...settlementTerrain, speciesLibraries, founders, terrainSites, aridity: dryStress, excessWater: wetStress, straitSites, oasisSites: Array.from(oasisSites.values()),
-            W, H, N, FW, R, cellKm, lat, cosL, area, NB, gdist, era: cfg.era | 0, seed: cfg.seed, endYear: cfg.endYear || 0,
+            W: WSoc, H: HSoc, N, FW, R, cellKm, lat, cosL, area: areaSoc, NB, gdist, era: cfg.era | 0, seed: cfg.seed, endYear: cfg.endYear || 0,
             land, ice, domain, oceanCoast, dCoast, e, eN, slopeN, T, Pr, kop, biome, order, grazing, woodland, pot, hab, weight, density, newW, stateFr,
             histV, basin: histV >= 2 ? riverBasins() : null, civ, civCost: CV.cost, civSeeds: civSeeds.map((s: any) => ({ cell: s.cell, primary: s.primary })), civLib, subsistence,
             relSeeds: relSeeds.map((s: any) => s.cell), relRaw: religionRaw, relCost: RG.cost, religion, culture,

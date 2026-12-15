@@ -1,7 +1,7 @@
         return {
             hist, ...(generatedProvinces && { generatedProvinces }),
-            W, H, country: stateSoc, province, culture, language: langOut, religion, gov, nominal: claimed, tribe, jimi, popDensity: density, agri: pot, hab,
-            countries, provinces, cultures, languages, religions, tribes, jimis, cities: cityOut, roads: roadOut, bridges: [], labels, riverNames,
+            W: WSoc, H: HSoc, country: stateSoc, province, culture, language: langOut, religion, gov, nominal: claimed, tribe, jimi, popDensity: density, agri: pot, hab,
+            countries, provinces, cultures: culturesSoc, languages, religions, tribes, jimis, cities: cityOut, roads: roadOut, bridges: [], labels: labelsSoc, riverNames,
             plates: PSoc.plates.map(p => { const x = (p.lon + 180) / 360 * PSoc.W, y = (90 - p.lat) / 180 * PSoc.H; const ci = Math.min(HSoc - 1, (y / 2) | 0) * WSoc + Math.min(WSoc - 1, (x / 2) | 0); const lib = land[ci] && civ[ci] > 0 ? libAt(ci) : LIBS[p.id % LIBS.length]; const desc = !p.continental ? (p.area > 0.06 * 4 * Math.PI ? '大洋' : '海') : (T[ci] < -4 ? '冻原' : e[ci] > 1500 ? '高原' : '平原'); return { name: drawSoc(lib, 'regions').replace(/(地区|平原|高原)$/, '') + desc + '板块', x, y, ve: p.ve, vn: p.vn, speed: p.speed, continental: p.continental }; }),
             symbols: PSoc.volcanoes.filter(([x, y]) => PSoc.elev[Math.floor(y) * PSoc.W + Math.floor(x)] > -400).map(([x, y]) => ['volcano', x, y]),
             // 文明 / 语言影响强度：到本文明（语言）起源核心的扩散代价，按各自 90% 分位归一 → 核心浓、边缘淡（与实际治理同样的渐变）

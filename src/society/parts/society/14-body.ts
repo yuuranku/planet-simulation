@@ -656,5 +656,5 @@
             progressSoc('人文 · 山川形便', 0.97);
             const countryF = G.Borders.countryBoundaries(PSoc, Hy, Cl, stateSoc, land, cfg.seed, urban);
             // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
-            return { W, H, land, country: stateSoc, countryF, countries, religion: asLayer(religionRaw), religions };
+            return { W: WSoc, H: HSoc, land, country: stateSoc, countryF, countries, religion: asLayer(religionRaw), religions };
         }

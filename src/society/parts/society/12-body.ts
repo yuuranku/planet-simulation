@@ -474,7 +474,7 @@
             }
         }
         if (options.M?.settings.terrain && options.M.settings.enabled && !options.transportCities && !options.citiesOnly && !options.authored && !preservedCells.size) {
-            const refuge = G.IceRefuge.select({ P, Cl, Hy, M:options.M, domain, civ, weight, popTotal, pot, oceanCoast, seaIce,
+            const refuge = G.IceRefuge.select({ P: PSoc, Cl, Hy, M:options.M, domain, civ, weight, popTotal, pot, oceanCoast, seaIce,
                 cosL, cellKm, supportsTown, settlements, surface:routeSurface });
             if (refuge) {
                 settlementTerrain.refugeCell = refuge.fcell;

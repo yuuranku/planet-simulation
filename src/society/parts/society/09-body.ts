@@ -108,7 +108,7 @@
         }
         const langLib = langSeeds.map((s: any, k: any) => civLib[langFamily[k] - 1] || LIBS[0]); // 同一文明下的各语言共用该文明的文化库：命名风格在文明内部一致
         if (theme === 'language') {
-            const base = { W, H, land, language: asLayer(language), languages: languageRows(), culture: asLayer(civ), cultures: cultureRows() };
+            const base = { W: WSoc, H: HSoc, land, language: asLayer(language), languages: languageRows(), culture: asLayer(civ), cultures: cultureRows() };
             const result: any = base;
             if (!options.languageScope)
                 // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return

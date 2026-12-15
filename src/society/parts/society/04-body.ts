@@ -5,7 +5,7 @@
         const kop = new Uint8Array(N), biome = new Uint8Array(N), seaIce = new Uint8Array(N);
         const dryStress = new Uint8Array(N), wetStress = new Uint8Array(N), thermalStress = new Uint8Array(N), irrigationReliability = new Uint8Array(N), riverCell = new Int32Array(N).fill(-1);
         const PE = PSoc.elev, HQ = Hy.q, HL = Hy.lake, CTa = Cl.Tann, CP = Cl.Pann, CS = Cl.snow;
-        const settlementTerrain: any = { FW, H, fineSnow: CS, fineElevation: PE, snowLine: Cl.snowLine };
+        const settlementTerrain: any = { FW, H: HSoc, fineSnow: CS, fineElevation: PE, snowLine: Cl.snowLine };
         for (let y = 0; y < HSoc; y++)
             for (let x = 0; x < WSoc; x++) {
                 const i = y * WSoc + x, f = (2 * y) * FW + 2 * x;
@@ -215,9 +215,9 @@
         // 宜居度 / 土地潜力
         // 1.6.3 土壤：新世界（sv ≥ 1）按土类肥力计入农业潜力——冲积土、黑土、火山灰土最肥，盐碱、冻土、泥炭与石质薄土最瘦；
         // 旧世界仍按柯本带粗估，原样重放
-        const soilF = cfg.soilV >= 1 && G.Soil ? G.Soil.coarseFertility({ P, Cl, Hy, cfg }, WSoc, HSoc) : null;
+        const soilF = cfg.soilV >= 1 && G.Soil ? G.Soil.coarseFertility({ P: PSoc, Cl, Hy, cfg }, WSoc, HSoc) : null;
         const pot = new Float32Array(N), hab = new Float32Array(N);
-        const magicLand = magicLandUse(options.M, { W, H, cellKm, cosL });
+        const magicLand = magicLandUse(options.M, { W: WSoc, H: HSoc, cellKm, cosL });
         const canopyCover: any = worldTree ? new Uint8Array(N) : null;
         for (let i = 0; i < N; i++) {
             if (!land[i] || ice[i])
@@ -335,4 +335,4 @@
         const terrainSites = G.NaturalWonders.survey(PSoc, Cl, Hy, cfg,
             terrainPeaks.map(([h, x, y]: any) => ({ type: 'peak', x: x + .5, y: y + .5, h: Math.round(h) })));
         const siting = G.NaturalWonders.siting(terrainSites,
-            { W, H, cellKm, cosL, land, oceanCoast, lakeCoast, slopeN, e, order, wetStress, pot });
+            { W: WSoc, H: HSoc, cellKm, cosL, land, oceanCoast, lakeCoast, slopeN, e, order, wetStress, pot });

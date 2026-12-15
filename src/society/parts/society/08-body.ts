@@ -426,4 +426,4 @@
         const asLayer = (field: any) => Int16Array.from(field, (v: any, i: any) => domain[i] ? v - 1 : -1);
         if (theme === 'culture')
             // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
-            return { W, H, land, culture: asLayer(civ), cultures: cultureRows() };
+            return { W: WSoc, H: HSoc, land, culture: asLayer(civ), cultures: cultureRows() };

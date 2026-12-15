@@ -166,6 +166,14 @@ jobs:
       - name: Build generated outputs
         run: npm run build:all
 
+      - name: Set up Rust
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Build terrain WASM
+        run: npm run build:wasm
+
       - name: Type-check TypeScript sources
         run: npm run check:types
 

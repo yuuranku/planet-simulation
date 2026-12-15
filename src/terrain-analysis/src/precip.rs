@@ -52,6 +52,10 @@ struct Precip {
     winter_row: Vec<f64>,
     spring_row: Vec<f64>,
     warm_row: Vec<f64>,
+    // normal_adjust 专用行：JS 侧按 min(1.55, tilt/EARTH_TILT) 钳制后传入；
+    // warm_row/spring_row 本身保持未钳制（dry_west 与 moisture_terms 用原值，与 JS 一致）。
+    normal_warm_row: Vec<f64>,
+    normal_spring_row: Vec<f64>,
     path_out: [f64; 20],
 }
 
@@ -107,11 +111,15 @@ impl Precip {
         self.winter_row.resize(h, 0.0);
         self.spring_row.resize(h, 0.0);
         self.warm_row.resize(h, 0.0);
+        self.normal_warm_row.resize(h, 0.0);
+        self.normal_spring_row.resize(h, 0.0);
         true
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn normal_adjust(&self, y: usize, i: usize, warm: f64, spring: f64, base: f64, cell_km: f64) -> f64 {
+    fn normal_adjust(&self, y: usize, i: usize, base: f64, cell_km: f64) -> f64 {
+        let warm = self.normal_warm_row[y];
+        let spring = self.normal_spring_row[y];
         let j = self.coast_land[i];
         if j < 0 {
             return 0.0;
@@ -252,7 +260,7 @@ impl Precip {
                         (95.0 + 1360.0 * seasonal_inflow) * (1.0 - 0.38 * (-(self.coastal[ju] as f64)).max(0.0)).max(0.15);
                     mm += warm_sea * moisture_source + equatorial * (0.38 * mm + 115.0 * east);
                     mm = coastal_mix * mm + (1.0 - coastal_mix) * marine_rain;
-                    let norm = self.normal_adjust(y, i, warm, spring, ((mm + 20.0) / 180.0).ln(), cell_km);
+                    let norm = self.normal_adjust(y, i, ((mm + 20.0) / 180.0).ln(), cell_km);
                     let b = &self.bands[y * 4..y * 4 + 4];
                     let (b0, b1) = (b[0], b[1]);
                     self.moisture_terms(ju, b0, b1, b[2], warm, spring);
@@ -386,6 +394,8 @@ pub extern "C" fn precip_buffer(index: u32) -> usize {
             48 => s.winter_row.as_mut_ptr() as usize,
             49 => s.spring_row.as_mut_ptr() as usize,
             50 => s.warm_row.as_mut_ptr() as usize,
+            51 => s.normal_warm_row.as_mut_ptr() as usize,
+            52 => s.normal_spring_row.as_mut_ptr() as usize,
             _ => 0,
         }
     })

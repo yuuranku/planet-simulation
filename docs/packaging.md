@@ -28,8 +28,8 @@
 {
   "specVersion": 1,
   "app": "planet-simulation",
-  "version": "1.7.0.4",
-  "build": "1704",
+  "version": "1.7.0.5",
+  "build": "1705",
   "channel": "desktop-single | desktop-zip | android | webview2-lab",
   "os": "windows | macos | linux | android",
   "arch": "amd64 | arm64 | none",
@@ -45,9 +45,9 @@
 
 ## 4. 版本单一来源
 
-- 唯一版本源：`src/ui/config.ts` 的 `APP_VERSION`（当前 `1.7.0.4`）。其余位置一律派生或校验，禁止手写第二份：前端页面标题等由构建传播；Go 服务端由发布工作流 `-ldflags` 注入 (`main.AppVersion`/`main.Build`)；Python 服务的 `APP_VERSION`/`BUILD` 与来源逐字一致（校验脚本核对）；Android 的 `versionName` 等于来源，`versionCode` 按公式派生：`major*1000000 + minor*10000 + patch*100 + build`（如 `1.7.0.4` → `1070004`，三段版本号 build 位为 0）。
+- 唯一版本源：`src/ui/config.ts` 的 `APP_VERSION`（当前 `1.7.0.5`）。其余位置一律派生或校验，禁止手写第二份：前端页面标题等由构建传播；Go 服务端由发布工作流 `-ldflags` 注入 (`main.AppVersion`/`main.Build`)；Python 服务的 `APP_VERSION`/`BUILD` 与来源逐字一致（校验脚本核对）；Android 的 `versionName` 等于来源，`versionCode` 按公式派生：`major*1000000 + minor*10000 + patch*100 + build`（如 `1.7.0.5` → `1070005`，三段版本号 build 位为 0）。
 - 缓存戳（脚本 `?build=`/`?v=`）是派生项不是版本：任何会改变行为的脚本改动，必须同步抬高该文件在全部加载清单（页面、worker importScripts、子 worker）中的戳；worker 依赖的戳与主线程入口戳同批核对（先例：#9 的 city-input/society 漏抬戳导致同端口升级继续用旧逻辑）。校验脚本应覆盖“内容变了但戳没变”的检查面。
-- 构建号 `build` 是版本数字拼接（去掉点，如 `1.7.0.4` → `1704`）加可选的迭代后缀，仅用于缓存命名，规则由打包脚本生成，禁止各处手写不一致。
+- 构建号 `build` 是版本数字拼接（去掉点，如 `1.7.0.5` → `1705`）加可选的迭代后缀，仅用于缓存命名，规则由打包脚本生成，禁止各处手写不一致。
 
 ## 5. 桌面主线：单文件自解压
 

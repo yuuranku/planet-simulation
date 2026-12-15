@@ -88,6 +88,7 @@ async function start(data) {
   const graticule = new THREE.LineSegments(new THREE.BufferGeometry().setFromPoints(gp), new THREE.LineBasicMaterial({ color: 0x34495a, transparent: true, opacity: 0.3 })); graticule.visible = false; scene.add(graticule);
   // 地名（首都与国家），只显示面向镜头的一侧
   const labelLayer = document.createElement('div'); labelLayer.id = 'globe-place-labels'; mount.appendChild(labelLayer);
+  let globeMagic = null;
   const places = (data.places || []).map(p => { const el = document.createElement('span'); el.className = 'place ' + p.kind; el.textContent = p.name; labelLayer.appendChild(el); return { ...p, el, v: globePoint(p.lon, p.lat) }; });
   const tmp = new THREE.Vector3(), camDir = new THREE.Vector3();
   function updatePlaces() {
@@ -97,11 +98,11 @@ async function start(data) {
     for (const p of places) {
       tmp.copy(p.v).applyMatrix4(planet.matrixWorld); camDir.copy(camera.position).sub(tmp);
       const facing = tmp.dot(camDir.normalize());
-      const show = facing > 0.25 && (p.kind === 'state' || dist < 2.6 || p.major);
+      const show = facing > 0.25 && (p.kind === 'state' || dist < 2.6 || p.major) && (!globeMagic || globeMagic.visible(p, dist));
       if (!show) { p.el.style.display = 'none'; continue; }
-      tmp.project(camera); const x = (tmp.x + 1) / 2 * w, y = (1 - tmp.y) / 2 * h;
+      tmp.project(camera); const x = (tmp.x + 1) / 2 * w, y = (1 - tmp.y) / 2 * h + (p.kind === 'wind' ? 17 : p.kind === 'realm' ? 27 : 0);
       const bw = p.name.length * (p.kind === 'state' ? 14 : 12) + 12, bh = 18;
-      if (boxes.some(b => x < b[2] && x + bw > b[0] && y < b[3] && y + bh > b[1])) { p.el.style.display = 'none'; continue; }
+      if (boxes.some(b => x - bw / 2 < b[2] && x + bw / 2 > b[0] && y - bh / 2 < b[3] && y + bh / 2 > b[1])) { p.el.style.display = 'none'; continue; }
       boxes.push([x - bw / 2, y - bh / 2, x + bw / 2, y + bh / 2]);
       p.el.style.display = ''; p.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; p.el.style.opacity = Math.min(1, (facing - 0.25) * 4).toFixed(2);
     }
@@ -113,8 +114,17 @@ async function start(data) {
   const celestial = createCelestial({ scene, planet, camera, controls, mount, payload, names: namesStub, draw, surfaceUniforms: naturalSurface.uniforms, anisotropy: renderer.capabilities.getMaxAnisotropy() });
   if (celestial) celestial.spin.add(graticule);
   const themeTextures = new Map();
+  let loadEpoch = 0;
   async function selectTheme(key) {
-    if (key === 'terrain') { const t = await naturalSurface.load(); t.anisotropy = renderer.capabilities.getMaxAnisotropy(); material.map = t; naturalSurface.setTheme(key); celestial?.setTheme(key); }
+    const epoch = ++loadEpoch;
+    // 主页面只发送专题 label，位图按需经 globe-magic.js 的 loadAtlasTheme 懒加载；epoch 防快速切换时旧加载覆盖新专题。
+    if (key !== 'terrain' && !data.themes[key].bitmap) {
+      status.textContent = '正在生成' + data.themes[key].label + '…';
+      try { await window.loadAtlasTheme(data, key); }
+      catch (err) { if (epoch === loadEpoch) status.textContent = '专题载入失败，请切换后重试'; return; }
+      if (epoch !== loadEpoch) return;
+    }
+    if (key === 'terrain') { const t = await naturalSurface.load(); if (epoch !== loadEpoch) return; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); material.map = t; naturalSurface.setTheme(key); celestial?.setTheme(key); }
     else { let t = themeTextures.get(key); if (!t) { t = new THREE.Texture(data.themes[key].bitmap); t.colorSpace = THREE.SRGBColorSpace; t.flipY = false; t.wrapS = THREE.RepeatWrapping; t.anisotropy = renderer.capabilities.getMaxAnisotropy(); t.needsUpdate = true; themeTextures.set(key, t); }
       material.map = t; naturalSurface.setTheme(key); celestial?.setTheme(key); }
     material.needsUpdate = true; status.textContent = ''; draw();
@@ -124,6 +134,9 @@ async function start(data) {
   document.addEventListener('visibilitychange', draw);
   themeSelect.addEventListener('change', e => selectTheme(e.target.value).catch(err => status.textContent = '纹理加载失败：' + err.message));
   document.getElementById('globe-graticule').addEventListener('change', e => { graticule.visible = e.target.checked; draw(); });
+  const cloudControl = document.getElementById('globe-clouds');
+  cloudControl.addEventListener('change', () => { celestial?.setTheme(themeSelect.value); draw(); });
+  themeSelect.addEventListener('change', () => { cloudControl.parentElement.hidden = themeSelect.value !== 'terrain'; });
   const lt = document.getElementById('globe-labels-toggle');
   lt.addEventListener('click', () => { const hidden = mount.classList.toggle('globe-labels-hidden'); lt.setAttribute('aria-pressed', String(!hidden)); lt.textContent = hidden ? '显示标签' : '隐藏标签'; draw(); });
   const coords = document.getElementById('globe-coordinates'), ray = new THREE.Raycaster(); let ps = null;
@@ -131,14 +144,15 @@ async function start(data) {
   renderer.domElement.addEventListener('pointerup', e => {
     if (!ps || Math.hypot(e.clientX - ps.x, e.clientY - ps.y) > 5) return;
     const b = renderer.domElement.getBoundingClientRect(); ray.setFromCamera(new THREE.Vector2((e.clientX - b.left) / b.width * 2 - 1, 1 - (e.clientY - b.top) / b.height * 2), camera);
-    const hit = ray.intersectObject(planet)[0]; if (hit) { const la = hit.uv.y * 180 - 90, lo = hit.uv.x * 360 - 180; coords.textContent = `${Math.abs(la).toFixed(2)}° ${la >= 0 ? 'N' : 'S'} · ${Math.abs(lo).toFixed(2)}° ${lo >= 0 ? 'E' : 'W'}`; }
+    const hit = ray.intersectObject(planet)[0]; if (hit) { const la = hit.uv.y * 180 - 90, lo = hit.uv.x * 360 - 180; globeMagic?.pick(lo, la); coords.textContent = `${Math.abs(la).toFixed(2)}° ${la >= 0 ? 'N' : 'S'} · ${Math.abs(lo).toFixed(2)}° ${lo >= 0 ? 'E' : 'W'}`; }
   });
   document.getElementById('globe-reset').addEventListener('click', () => { if (celestial) celestial.resetCamera(); });
   resize();
   await selectTheme('terrain');
+  if (data.magic) globeMagic = window.mountGlobeMagic({ world: data, places, planet, camera, controls, sky: celestial, draw, textures: themeTextures });
   window.WorldAtlasMapLoading?.ready();
   parent.postMessage({ type: 'globe-ready' }, '*');
 }
 document.getElementById('atlas-link').addEventListener('click', e => { e.preventDefault(); parent.postMessage({ type: 'globe-close' }, '*'); });
-window.addEventListener('message', e => { if (e.data && e.data.type === 'globe-world') start(e.data).catch(err => { status.textContent = '此设备无法启用 WebGL 球体：' + err.message; console.error(err); }); });
+window.addEventListener('message', e => { if (e.data && e.data.type === 'globe-world') start(e.data).catch(err => { status.textContent = '此设备无法启用 WebGL 球体：' + err.message; window.WorldAtlasMapLoading.fail(status.textContent); console.error(err); }); });
 parent.postMessage({ type: 'globe-loaded' }, '*');

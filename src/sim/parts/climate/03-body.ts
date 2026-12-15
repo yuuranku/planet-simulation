@@ -17,14 +17,20 @@
                 return false;
             const bands = new Float64Array(cH * 4), ridge = new Float64Array(n);
             const summerRow = new Float64Array(cH), winterRow = new Float64Array(cH), springRow = new Float64Array(cH), warmRow = new Float64Array(cH);
+            // normal_adjust 专用的钳制行（与 JS 的 normalAdjustment 同口径）；warm/spring 原行仍供其余计算，未钳制。
+            const normalWarmRow = new Float64Array(cH), normalSpringRow = new Float64Array(cH);
+            const tiltRatio = Math.min(1.55, tilt / EARTH_TILT);
             for (let y = 0; y < cH; y++) {
                 for (let k = 0; k < 4; k++)
                     bands[y * 4 + k] = normalBands[y][k];
-                const warm = (declSeason / 23.44) * Math.tanh(latArr[y] / 9);
+                const hemisphere = Math.tanh(latArr[y] / 9);
+                const warm = (declSeason / 23.44) * hemisphere;
                 warmRow[y] = warm;
                 summerRow[y] = Math.max(0, Math.min(1, warm));
                 winterRow[y] = Math.max(0, Math.min(1, -warm));
-                springRow[y] = (s === 0 ? 1 : s === 2 ? -1 : 0) * Math.tanh(latArr[y] / 9) * tilt / EARTH_TILT;
+                springRow[y] = (s === 0 ? 1 : s === 2 ? -1 : 0) * hemisphere * tilt / EARTH_TILT;
+                normalWarmRow[y] = (s === 1 ? 1 : s === 3 ? -1 : 0) * hemisphere * tiltRatio;
+                normalSpringRow[y] = (s === 0 ? 1 : s === 2 ? -1 : 0) * hemisphere * tiltRatio;
             }
             for (let i = 0; i < n; i++) {
                 const j = coastLand[i];
@@ -76,6 +82,11 @@
             new Float64Array(buf(), precip_buffer(48), cH).set(winterRow);
             new Float64Array(buf(), precip_buffer(49), cH).set(springRow);
             new Float64Array(buf(), precip_buffer(50), cH).set(warmRow);
+            // 旧 wasm 没有 51/52 槽位（返回 0）时放弃本路，由调用方走 JS 兜底，避免往地址 0 写入。
+            if (!precip_buffer(51) || !precip_buffer(52))
+                return false;
+            new Float64Array(buf(), precip_buffer(51), cH).set(normalWarmRow);
+            new Float64Array(buf(), precip_buffer(52), cH).set(normalSpringRow);
             precip_run(hE, fE, cellKm, moisture, vapourGain, extraMoisture, itczBase);
             pr.set(new Float32Array(buf(), precip_buffer(0), n));
             passing.set(new Float32Array(buf(), precip_buffer(1), n));

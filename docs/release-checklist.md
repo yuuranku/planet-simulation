@@ -5,7 +5,7 @@
 ## 1. 版本准备
 
 - [ ] 确认版本号遵循项目版本策略，例如 `1.6.3`。
-- [ ] 同步检查网页标题、`site/engine/app/config.js`、`windows/server.py`、Android `versionName` 和相关发布说明。
+- [ ] 版本单一来源是 `src/ui/config.ts` 的 `APP_VERSION`；同步检查网页标题、生成的 `site/engine/app/config.js`（不入库，由 `build:all` 生成）、`windows/server.py`、Android `versionName` 和相关发布说明。
 - [ ] Android `versionCode` 已递增。
 - [ ] 检查 README 和 Android 文档中的运行说明。
 - [ ] 创建发布分支或从已审核的提交创建发布标签。
@@ -24,7 +24,7 @@
 - [ ] 执行 `node --test tests/*.test.cjs`。
 - [ ] 记录通过数量、失败数量和失败原因。
 - [ ] 确认已知失败项与 [<code>docs/test-baseline.md</code>](test-baseline.md) 一致。
-- [ ] 如果本次修复了测试基线，先更新测试基线文档，再调整 CI 的非阻断设置。
+- [ ] 如果本次修复了测试基线，先更新测试基线文档。CI 全部任务（Node 构建、Rust 编译检查、测试基线、Windows 构建）在合并前必须全绿，没有非阻断任务。
 
 ## 4. Windows 验证
 
@@ -62,7 +62,7 @@
 - [ ] 检查 `site/engine/licenses/` 和 `android/assets/licenses/` 内容完整。
 - [ ] 检查新加入的字体、纹理、图片、代码和依赖都有来源及许可说明。
 - [ ] 发布包不包含密码、签名文件、个人路径、用户存档、调试日志和临时文件。
-- [ ] GitHub Release 上传 Windows 便携版 ZIP 与 Android APK（手工），桌面免安装 ZIP（Windows/macOS/Linux × amd64/arm64）与 `sha256sums.txt` 由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建并挂到同一 Release。工作流在打包前先执行 `npm ci`、`build:all` 与 `build:wasm` 并校验核心 JS 与 WASM 齐全；正式发布前可先手动触发 workflow_dispatch 试打包（只构建不上传），确认日志无关键文件缺失。附件名称包含版本号和平台信息，校验值使用 GitHub 在附件旁显示的 SHA-256（桌面 ZIP 另附同名校验清单）。
+- [ ] GitHub Release 附件：桌面免安装 ZIP 与单文件自解压版（均为 Windows/macOS/Linux × amd64/arm64、同一 payload 两种封装、`dist/planet-server-*` 为单文件产物名）与 `sha256sums.txt` 由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建并挂到同一 Release；Android APK 仍手工上传。手工「Windows 便携 ZIP」渠道已取消（见 `docs/packaging.md`），不要再手工上传该形态。工作流在打包前先执行 `npm ci`、`build:all` 与 `build:wasm` 并校验核心 JS 与 WASM 齐全；正式发布前可先手动触发 workflow_dispatch 试打包（只构建不上传），确认日志无关键文件缺失。附件名称包含版本号和平台信息，校验值使用 GitHub 在附件旁显示的 SHA-256（桌面 ZIP 另附同名校验清单）。
 - [ ] 桌面包抽查：ZIP 解压后直接运行 `planet-server`（Windows 为 `.exe`），确认能打开首页并进入世界引擎，关闭窗口即停止；单文件渠道另抽查新旧两版各一次——新版启动能把已解压 payload 换到新版本、上一版保留可回溯、存档仍在（同端口）。macOS 未签名二进制首次打开需右键「打开」。
 - [ ] 发布说明包含变更、兼容性、已知问题、构建提交和验证结果。
 - [ ] 发布后从 Release 下载文件，做一次干净环境安装验证。

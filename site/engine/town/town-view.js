@@ -4823,7 +4823,7 @@
     }
     return worker;
   }
-  var BUILD = "1705-town1";
+  var BUILD = "1705-town2";
   function onWorker(m) {
     if (m.job !== job) return;
     if (m.type === "error") {

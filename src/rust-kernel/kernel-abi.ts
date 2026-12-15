@@ -124,7 +124,7 @@ export interface PathExports {
 /** cost_buffer 槽位：城市代价场（cost.rs），与 town-worker buildCost 一致。 */
 export const CostBuffer = {
   Out: 0, // Float32Array（输出）
-  Land: 1, // Int32Array
+  Land: 1, // Float32Array（连续海岸距离浮点值，>0 为陆地；初版误用 Int32 截断 (0,1) 沿岸格，已修正为浮点）
   Kind: 2, // Uint8Array
   Slope: 3, RiverD: 4, ShoreD: 5, // Float32Array
   Snow: 6, RealmBad: 7, // Uint8Array（JS 预计算整表）
@@ -335,6 +335,7 @@ export const PrecipBuffer = {
   Lat: 39, ItczArr: 40, ItczMix: 41, // Float32Array（逐行/逐列）
   Bands: 42, Ridge: 43, RainWeights: 44, MoisturePath: 45, Dirs: 46, // Float64Array（JS 预算/常量）
   SummerRow: 47, WinterRow: 48, SpringRow: 49, WarmRow: 50, // Float64Array（逐行，JS 预算）
+  NormalWarmRow: 51, NormalSpringRow: 52, // Float64Array（逐行，仅 normal_adjust 用：倾角比钳制 min(1.55, tilt/EARTH_TILT)；旧 wasm 无此槽位时 JS 侧放弃 WASM 路径走兜底）
 } as const;
 
 export interface PrecipExports {

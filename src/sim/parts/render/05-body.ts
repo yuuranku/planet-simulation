@@ -636,6 +636,19 @@
                 sb += A[o + 2] * cWt[n];
                 sw += cWt[n];
             }
+            if (!(sw > 0)) {
+                // 格心正落在 B 样条零权重边格时该标签的权重全为 0：退回取该标签任意一格的颜色，避免 0/0 = NaN 写成黑噪点。
+                for (let n = 0; n < 16; n++) {
+                    const f = cIds[n];
+                    if (L[f] === best) {
+                        acc[0] = A[f * 3];
+                        acc[1] = A[f * 3 + 1];
+                        acc[2] = A[f * 3 + 2];
+                        break;
+                    }
+                }
+                return acc;
+            }
             acc[0] = sr / sw;
             acc[1] = sg / sw;
             acc[2] = sb / sw;

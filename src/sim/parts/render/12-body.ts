@@ -103,6 +103,7 @@
                             water.rel = scratch.buffers[key] || (scratch.buffers[key] = base.slice());
                             restored.push([water.rel, base]);
                             visit((k: number) => { water.rel[k] = lakes[k] && size[k] < minLake ? 300 : water.lakeRel[k]; });
+                            G.Hydro.bindLakeGeometry(water.rel);
                         }
                         else
                             G.Hydro.bindLakeGeometry(water.rel);
@@ -112,15 +113,21 @@
                         patchLakeDepth(water.depth, lakes, size, left, top, width, height);
                     }
                 }
-                if (!faithful && !req.preview && req.s < .9) {
-                    G.Noise.prepareCoastPatch(scratch.marine || scratch.physical, WRen, HRen, left, top, width, height);
-                    if (water.rel)
-                        G.Noise.prepareCoastPatch(water.rel, WRen, HRen, left, top, width, height);
-                }
                 if (projection) {
                     Object.assign(water, { lake: projection.lake, rel: projection.rel, lakeNear: projection.lakeNear, lakeLv: projection.lakeLv });
                     if (style.lakeDepth)
                         water.depth = projection.depth;
+                    // 预览的湖岸几何在渲染器私有 coastCtx 下也要登记，否则采样不到 LAKE_WARP 扭曲（工人侧在默认上下文的绑定不适用）。
+                    if (projection.rel)
+                        G.Hydro.bindLakeGeometry(projection.rel);
+                }
+                if (!faithful && !req.preview && req.s < .9) {
+                    // 写入范围要覆盖 buildCoastDT 分块采样范围（16 格块 + 2.5 边距 + 双线性模板约 20.5 格），
+                    // 否则块边界外读到派生缓存里未填充的全 0，近岸出现伪海岸线。外扩 24 格写入。
+                    const coastPad = 24;
+                    G.Noise.prepareCoastPatch(scratch.marine || scratch.physical, WRen, HRen, left - coastPad, top - coastPad, width + coastPad * 2, height + coastPad * 2);
+                    if (water.rel)
+                        G.Noise.prepareCoastPatch(water.rel, WRen, HRen, left - coastPad, top - coastPad, width + coastPad * 2, height + coastPad * 2);
                 }
                 const pixels = render(req, scratch);
                 // Leave untouched vectors and labels on the original map. Where the

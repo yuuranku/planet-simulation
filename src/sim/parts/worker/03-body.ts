@@ -690,6 +690,12 @@
         });
         // 所有准备及消息复制成功后才切换世界；失败时页面和线程仍指向旧世界。
         world = nextWorld;
+        // 上一世界未完成的人文两阶段提交与历史批次随世界切换一并作废：
+        // 残留的 rollbackCurrent 会拦住新世界的覆盖层渲染并锁死后续人文提交，historyJobs 还会强引用旧世界。
+        // creationCommitCurrent 在本函数返回后才重新设置 rollbackCurrent，不受影响。
+        rollbackCurrent = null;
+        preparedCurrent = null;
+        historyJobs.clear();
         brushLakes = null;
         atlas = display;
         deepLayers.clear();

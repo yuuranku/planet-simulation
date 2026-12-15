@@ -6,7 +6,7 @@ name: Release desktop packages
 # 干净检出直接复制 site/ 会缺核心 JS 与 WASM。
 # 只用 GitHub 官方免费的 ubuntu runner 交叉编译 Go（无需各平台编译机、无需任何密钥）；
 # 二进制未签名，macOS 首次打开需右键选择「打开」绕过 Gatekeeper，见 README。
-# 现有手动发布的 Windows 便携 ZIP 与 Android APK 不受影响，仍按 docs/release-checklist.md 执行。
+# Android APK 仍按 docs/release-checklist.md 手工发布；手工 Windows 便携 ZIP 渠道已取消，桌面包统一由本工作流构建。
 
 on:
   push:

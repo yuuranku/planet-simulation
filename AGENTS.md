@@ -58,7 +58,7 @@ node --test tests/*.test.cjs # 全量测试；记录通过/失败数，与 docs/
 - 碰了分段拼装文件：跑对应拼装脚本后对产物做运行时冒烟（vm 加载注册键、同种子生成链），不要只看语法通过；改名后用搜索确认无旧名残留（exports 简写 `{x}`、解构属性名最易漏）。
 - 碰了页面/交互：用本地服务跑手工验证——`python windows/server.py` 或 `go run ./server-go`，至少走通首页、创建一个世界、地图与时间线、导入导出，并看控制台无新增错误（清单见 `docs/manual-validation.md`）。
 - 碰了存档格式或推演规则版本：用当前版与声明支持的旧版存档各导一次、重新打开推演，记录差异。
-- 生成产物不要提交；`git status` 应只剩源码、文档和手工维护文件。发版流程（版本号同步、桌面 ZIP、Android）按 `docs/release-checklist.md`，渠道结构与包格式（manifest、版本单一来源、自解压约定）按 `docs/packaging.md`；桌面 ZIP 由 `.github/workflows/release.yml` 在构建后打包，推送 tag 前可先用 workflow_dispatch 试触发一次。
+- 生成产物不要提交；`git status` 应只剩源码、文档和手工维护文件。发版流程（版本号同步、桌面 ZIP、Android）按 `docs/release-checklist.md`，渠道结构与包格式（manifest、版本单一来源、自解压约定）按 `docs/packaging.md`；桌面 ZIP 与单文件自解压版（同一 payload 两种封装）由 `.github/workflows/release.yml` 在构建后打包，推送 tag 前可先用 workflow_dispatch 试触发一次。
 
 ## 6. 提交规范摘要
 

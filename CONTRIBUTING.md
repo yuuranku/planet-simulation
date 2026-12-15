@@ -10,11 +10,12 @@
 
     npm ci
     npm run build:all
+    npm run build:wasm
     npm run check:types
     node --test tests/*.test.cjs
     python windows/server.py
 
-<code>site/</code> 是运行树：手写源码全部在 <code>src/</code>（按领域分目录，归属表见 [<code>AGENTS.md</code>](AGENTS.md)），绝大部分 <code>site/</code> 下的 JS 由构建生成、不入库，克隆后先执行 <code>npm run build:all</code> 才能运行页面。修改手写代码改 <code>src/</code> 对应源文件，运行对应构建验证生成成功即可，<b>不要提交生成产物</b>（<code>.gitignore</code> 已收录，CI 会在干净检出上重新构建）。<code>site/</code> 下的手工维护例外（数据表、第三方库段、外壳脚本、evidence、部分 town 数据模块、全部页面与样式资源）直接改运行文件，并在 Pull Request 中说明原因和验证步骤；例外清单见 [<code>docs/source-runtime-map.md</code>](docs/source-runtime-map.md)。
+<code>site/</code> 是运行树：手写源码全部在 <code>src/</code>（按领域分目录，归属表见 [<code>AGENTS.md</code>](AGENTS.md)），绝大部分 <code>site/</code> 下的 JS 由构建生成、不入库，克隆后先执行 <code>npm run build:all</code> 才能运行页面；干净检出跑全量测试前还必须执行 <code>npm run build:wasm</code>（需要先安装 <code>wasm32-unknown-unknown</code> 目标，如 <code>rustup target add wasm32-unknown-unknown</code>），否则内核对照测试会因 WASM 文件缺失成批失败——只改 TS 也不例外。修改手写代码改 <code>src/</code> 对应源文件，运行对应构建验证生成成功即可，<b>不要提交生成产物</b>（<code>.gitignore</code> 已收录，CI 会在干净检出上重新构建）。<code>site/</code> 下的手工维护例外（数据表、第三方库段、外壳脚本、evidence、部分 town 数据模块、全部页面与样式资源）直接改运行文件，并在 Pull Request 中说明原因和验证步骤；例外清单见 [<code>docs/source-runtime-map.md</code>](docs/source-runtime-map.md)。
 
 ## Commit 提交规范
 
@@ -288,10 +289,11 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 
     npm ci
     npm run build:all
+    npm run build:wasm
     npm run check:types
     node --test tests/*.test.cjs
 
-修改 Rust 或 WASM 绑定时另跑 <code>npm run build:wasm</code> 并做 JS/WASM 双路径对照与加载失败降级验证。修改网页功能时运行 <code>python windows/server.py</code> 或 <code>go run ./server-go</code>，至少验证首页、世界生成、地图交互、受影响的导入导出流程和浏览器控制台错误。修改 Android 容器时，按照 [<code>android/README.md</code>](android/README.md) 构建调试 APK，并记录 Android 版本、设备和验证结果。
+<code>build:wasm</code> 是标准前置步骤（干净检出只改 TS 也必须先跑，否则内核对照测试成批失败）。修改 Rust 或 WASM 绑定时在此基础上另做 JS/WASM 双路径对照与加载失败降级验证。修改网页功能时运行 <code>python windows/server.py</code> 或 <code>go run ./server-go</code>，至少验证首页、世界生成、地图交互、受影响的导入导出流程和浏览器控制台错误。修改 Android 容器时，按照 [<code>android/README.md</code>](android/README.md) 构建调试 APK，并记录 Android 版本、设备和验证结果。
 
 ## 版本和发布
 
@@ -322,7 +324,7 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 - 三维地球、地图导出、城市地图和受影响的移动端流程已经验证。
 - 第三方依赖和资源许可说明完整。
 - 发布包不包含密码、密钥、调试日志、缓存和本地临时文件。
-- 桌面 ZIP 由 <code>.github/workflows/release.yml</code> 在干净检出上执行 <code>npm ci</code>、<code>build:all</code> 与 <code>build:wasm</code> 后打包，并校验核心 JS 与 WASM 齐全；推送 tag 前可先用 workflow_dispatch 试打包验证。
+- 桌面 ZIP 与单文件自解压版由 <code>.github/workflows/release.yml</code> 在干净检出上执行 <code>npm ci</code>、<code>build:all</code> 与 <code>build:wasm</code> 后用同一 payload 打包，并校验核心 JS 与 WASM 齐全；推送 tag 前可先用 workflow_dispatch 试打包验证。
 - 发布说明写明已知问题、兼容性变化和必要的迁移步骤。
 
 ## 自动化检查

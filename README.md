@@ -108,8 +108,6 @@
 
 然后访问 <code>http://127.0.0.1:18971/</code>。服务器只监听本机，并将 <code>site/</code> 作为网站根目录。网页运行所需的脚本、样式、字体、图片、纹理和 WebAssembly 文件在执行 `npm run build:all`（及 `npm run build:wasm`）后生成到 `site/`（生成产物不入库）；正式发布包里已包含构建好的 `site/`，直接运行不需要先安装 Node.js。
 
-### Node.js 构建
-
 ### 免安装桌面服务器（Go，Windows / macOS / Linux）
 
 `<code>windows/server.py</code>` 的跨平台等价实现在 `<code>server-go/</code>`，编译成单个可执行文件后不需要预装 Python。本地构建：
@@ -139,6 +137,7 @@
 | <code>npm run build:world-package</code> | 构建世界存档模块 | <code>src/world-package.ts</code> | <code>site/engine/app/world-package.js</code> |
 | <code>npm run build:ts</code> | 逐文件转译 TS 模块到运行文件 | <code>src/</code> 下各领域目录（sim、society、ui、town、citygen、kernels 等）及根目录小模块 | <code>site/</code> 与 <code>android/assets/</code> 中的对应 JS |
 | <code>npm run build:all</code> | 一键构建全部网页运行文件（逐文件转译、巨型文件分段拼装、town 头部与 lab 拼接、globe 与 world-package 打包） | 全部 TS/JS 源码 | <code>site/</code> 中的对应 JS（生成产物，不入库） |
+| <code>npm run build:wasm</code> | 构建 Rust 地形分析内核（改 Rust 后或干净检出跑测试前必跑） | <code>src/terrain-analysis/src/*.rs</code> | <code>site/engine/app/terrain-analysis.wasm</code>（生成产物，不入库） |
 | <code>npm run check:types</code> | 严格类型检查（不生成文件） | <code>src/**/*.ts</code> | — |
 
 仓库保存 Rust 地形分析模块的源代码；<code>site/engine/app/terrain-analysis.wasm</code> 是生成产物、不入库，修改 Rust 模块后用 <code>npm run build:wasm</code> 重新生成（需要本地 Rust 工具链和 <code>wasm32-unknown-unknown</code> 目标）。重构设计见 <code>docs/ts-rust-refactor.md</code>，进度台账见 <code>STATE.md</code>。
@@ -190,11 +189,11 @@ Android 环境的详细 SDK、签名和 WebView 说明仍以 [<code>android/READ
 
 GitHub Actions 配置位于 [<code>.github/workflows/ci.yml</code>](.github/workflows/ci.yml)。每次向 `main` 推送或创建 Pull Request 时，CI 会执行以下检查
 
-- 使用 Node.js 20 安装锁定依赖。
+- 使用 Node.js 20 安装锁定依赖，执行 `build:all` 构建全部网页运行文件（含三维地球 bundle 与世界存档 bundle），再执行 `build:wasm` 构建 Rust 内核。
 - 检查仓库中的 JavaScript 和 CommonJS 测试文件语法。
-- 构建三维地球 bundle 和世界存档 bundle。
 - 检查 Rust 地形分析 crate 能否通过 `wasm32-unknown-unknown` 目标的编译检查。
-- 执行 Node.js 回归测试并上传原始日志。
+- 执行 Node.js 回归测试（含 Go 双模式构建与统一打包校验），并上传原始日志。
+- 另有 Windows 构建任务：在 Windows 上完整跑一遍安装依赖、`build:all`、`build:wasm`、类型检查与测试。
 
 测试失败会使 CI 失败。基线记录见 [<code>docs/test-baseline.md</code>](docs/test-baseline.md)。
 
@@ -281,18 +280,19 @@ CI 不保存 Android 发布签名，也不生成正式 APK。Android Debug 构�
     │     ├─ docs/                  引擎内部说明
     │     └─ licenses/              网页依赖许可
     │
-    ├─ src/                        部分模块的开发源代码
-    │  ├─ globe/                   三维地球构建入口和模块
-    │  ├─ town/                    城市内部绘制的 TypeScript 源文件
+    ├─ src/                        全部手写源码（按领域分目录，归属见 AGENTS.md 第 1 节）
+    │  ├─ sim/                     自然模拟：行星、气候、水文、渲染、worker、creation、noise
+    │  ├─ society/                 社会与历史：society、polity、military、life、命名、日期
+    │  ├─ ui/                      页面层：main、map、timeline、creation-studio、导出
+    │  ├─ town/、citygen/          城市生成
+    │  ├─ globe/                   三维地球（ES 模块，构建为 globe-bundle.js）
+    │  ├─ kernels/                 纯计算内核抽象（noise-core）
     │  ├─ terrain-analysis/        Rust 地形分析模块
     │  │  └─ src/                  海岸场、优先洪水和 WASM 导出接口
-    │  ├─ world-package.ts         世界存档源文件
-    │  ├─ map-image-export.ts      地图图片导出源文件
-    │  ├─ map-layer-export.ts      图层导出源文件
-    │  ├─ coast-field.ts           海岸场 WASM 调用源文件
-    │  ├─ coast-noise.ts           海岸噪声源文件
-    │  ├─ native-download.ts       Android 下载桥接源文件
-    │  └─ viewport.ts              视口源文件
+    │  ├─ rust-kernel/             WASM 绑定接口表（kernel-abi.ts）
+    │  └─ 根目录小模块            world-package.ts、coast-field.ts、coast-noise.ts、
+    │                             map-image-export.ts、map-layer-export.ts、native-download.ts、
+    │                             viewport.ts、naming.ts、life-text.ts、life-story.ts 等
     │
     ├─ tests/                      Node.js 回归测试和测试夹具
     ├─ windows/                    Windows 本地 HTTP 服务

@@ -34,7 +34,7 @@
 
 - 数据表：`site/engine/core/libraries.js`、`site/engine/data/naturals.js`、`wonders.js`、`works.js`、`site/engine/city/city-libraries.js`；
 - 第三方库切分段：`site/engine/app/assets/png-decoder-libs.js`（fflate/iobuffer/fast-png，尾部暴露 `globalThis.PngLibs`）、`site/engine/citygen/assets/city-site-libs.js`（polygon-clipping 等，尾部暴露全局）；
-- 外壳与页面脚本：`site/app/site.js`、`engine-bridge.js`、`globe-shell.js`、`planet.js`、`site/engine/town/town-view.js`；
+- 外壳与页面脚本：`site/app/site.js`、`engine-bridge.js`、`globe-shell.js`、`planet.js`、`site/engine/town/town-view.js`（内联多模块的打包产物，头部保留来源路径标注；当前没有构建命令重生成它，直接手工维护并入库——它是历史打包快照，改 `src/town/` 不会自动进入此文件，新增城图视图模块时注意双源漂移）、`site/engine/app/world-assets.js`（原始地图资源的独立 IndexedDB 存储）、`site/entry-init.js`（页面主题预设）、`site/engine/entry-init.js`（顶层页面跳转）、`site/neta-splash/neta-splash.js`（启动闪屏）；
 - 照片墙：`site/engine/evidence/evidence.js`（IndexedDB 照片存储与导入，仍是手写 JS）；
 - globe 页面脚本：`site/engine/globe/globe-magic.js`、`globe-sidebar.js`、`map-loading.js`；
 - town 数据/预制模块：`civic-prefabs.js`、`fort-courts.js`、`hollow-city.js`、`natural-grounds.js`、`prefab-kit.js`、`region-biomes.js`、`region-landscape.js`、`region-naturals.js`、`region-texture.js`、`region-works.js`、`tree-ground.js`、`wonder-compounds.js`、`wonder-grounds.js`、`work-grounds.js`（均在 `site/engine/town/`）；

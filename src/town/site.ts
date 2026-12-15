@@ -335,7 +335,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1704-wasm1', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1705-fix1', self.location.href);
         const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl));
         bindTownPaths(instance);
         bindCostKernel(instance);
@@ -566,7 +566,7 @@
         try {
         if (cost_prepare(n, fine.nf, Number(hasSnow), Number(hasRealm), Number(attractOn), Number(!!deep), Number(sealed), Number(!!ancient), Number(creekOn))) {
           let buffer = memory.buffer;
-          new Int32Array(buffer, cost_buffer(1), N).set(site.land);
+          new Float32Array(buffer, cost_buffer(1), N).set(site.land);
           new Uint8Array(buffer, cost_buffer(2), N).set(site.kind);
           new Float32Array(buffer, cost_buffer(3), N).set(site.slope);
           new Float32Array(buffer, cost_buffer(4), N).set(site.riverD);

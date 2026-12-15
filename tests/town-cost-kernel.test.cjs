@@ -79,6 +79,25 @@ function fakeSite(opts) {
 
 const P = { slopeCost: 2.5, maxSlope: 0.4, floodBand: 120, waterAttract: 0.5, wArterial: 30 };
 
+test("town buildCost: (0,1) 浮点陆地格不被整数截断误判水域", async () => {
+    // site.land 是 Float32Array 连续海岸距离：0<land<1 的沿岸格是陆地。
+    // 旧 WASM 路径按 Int32Array 写入会向零截断成 0，被误判不可通行。
+    const town = loadTown();
+    const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(root, "site/engine/app/terrain-analysis.wasm")), {})).instance;
+    const site = fakeSite({});
+    const land = new Float32Array(site.n * site.n);
+    for (let i = 0; i < land.length; i++)
+        land[i] = [0.471, -0.188, 2.5, 0.001][i % 4];
+    site.land = land;
+    town.bindCostKernelFallback();
+    const jsCost = town.buildCost(site, P, true);
+    town.bindCostKernel(wasm);
+    const wasmCost = town.buildCost(site, P, true);
+    assert.deepEqual(Array.from(wasmCost), Array.from(jsCost));
+    // 明确钉住语义：第 0 格 land=0.471 应是有限代价而非 Infinity
+    assert.ok(Number.isFinite(wasmCost[0]), "沿岸 (0,1) 陆地格在 WASM 路径应为有限代价");
+});
+
 test("town buildCost: wasm matches JS exactly", async () => {
     const town = loadTown();
     const wasm = (await WebAssembly.instantiate(fs.readFileSync(path.join(root, "site/engine/app/terrain-analysis.wasm")), {})).instance;

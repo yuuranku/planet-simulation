@@ -5,12 +5,30 @@
     const lazyHistory = new WeakMap<any, any>();
     let database: any;
     function open() {
-        if (!database) database = new Promise((resolve, reject) => {
-            const req = indexedDB.open('planet-personal-earth', 1);
-            req.onupgradeneeded = () => req.result.createObjectStore(table);
-            req.onsuccess = () => resolve(req.result);
-            req.onerror = () => reject(req.error);
-        });
+        if (!database) {
+            // 打开失败/被占用时不缓存坏 Promise：清缓存让下次调用重试（与 WorldStore.openDb 同口径）；
+            // onblocked 时先记标记，迟到的连接直接关掉拒绝，避免跨标签页升级卡死时连接悬挂。
+            const pending = new Promise((resolve, reject) => {
+                const req = indexedDB.open('planet-personal-earth', 1);
+                let blocked = false;
+                req.onupgradeneeded = () => req.result.createObjectStore(table);
+                req.onsuccess = () => {
+                    const db = req.result;
+                    if (blocked) {
+                        db.close();
+                        reject(Error('个人地球存储被其他页面占用'));
+                        return;
+                    }
+                    db.onversionchange = () => { db.close(); if (database === pending) database = undefined; };
+                    db.onclose = () => { if (database === pending) database = undefined; };
+                    resolve(db);
+                };
+                req.onerror = () => reject(req.error || Error('个人地球存储打开失败'));
+                req.onblocked = () => { blocked = true; reject(Error('个人地球存储被其他页面占用')); };
+            });
+            pending.catch(() => { if (database === pending) database = undefined; });
+            database = pending;
+        }
         return database;
     }
     async function stored(mode: any, visit: any) {

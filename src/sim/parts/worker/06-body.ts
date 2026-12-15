@@ -28,7 +28,7 @@
                     await generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key, base });
                 };
                 const task = GWor.navigator?.locks ? GWor.navigator.locks.request('planet-earth-generation', run) : run();
-                task.catch((error: any) => post({ type: 'error', requestType: 'generate', message: error.message, stack: error.stack }));
+                task.catch((error: any) => post({ type: 'error', id: m.id, requestType: 'generate', message: String(error && error.message || error), stack: String(error && error.stack || error) }));
             }
             else if (m.type === 'generate')
                 (generateWor as any)(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
@@ -224,7 +224,7 @@
                         else post({ type: 'aborted', requestType: 'history', id: m.id });
                     }, (error: any) => {
                         if (waitingHistory.delete(m.id))
-                            post({ type: 'error', requestType: 'history', id: m.id, message: error.message });
+                            post({ type: 'error', requestType: 'history', id: m.id, message: String(error && error.message || error) });
                     });
                     return;
                 }

@@ -8,7 +8,7 @@ use std::cell::RefCell;
 #[derive(Default)]
 struct CostWorkspace {
     cost: Vec<f32>,
-    land: Vec<i32>,
+    land: Vec<f32>,
     kind: Vec<u8>,
     slope: Vec<f32>,
     river_d: Vec<f32>,
@@ -99,7 +99,7 @@ impl CostWorkspace {
             return false;
         }
         self.cost.resize(cells, 0.0);
-        self.land.resize(cells, 0);
+        self.land.resize(cells, 0.0);
         self.kind.resize(cells, 0);
         self.slope.resize(cells, 0.0);
         self.river_d.resize(cells, 0.0);
@@ -122,7 +122,7 @@ impl CostWorkspace {
             let j = (k / n) as f64;
             let x = -prm.half + i * prm.cell;
             let y = -prm.half + j * prm.cell;
-            if self.land[k] <= 0
+            if self.land[k] <= 0.0
                 || self.kind[k] == 4
                 || (prm.for_build && prm.has_snow && self.snow_mask[k] != 0)
             {

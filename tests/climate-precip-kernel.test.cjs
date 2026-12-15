@@ -120,6 +120,25 @@ test("precipFinal: 有限值容差内一致且 NaN 位置相同", () => {
     assertCloseWithNaN(wR, wJ, 1e-9, "weights");
 });
 
+test("precipFinal: 高轴倾角（90°）时 WASM 与 JS 钳制口径一致", () => {
+    // tilt/EARTH_TILT = 90/23.44 ≈ 3.84，超过 JS normalAdjustment 的 1.55 上限；
+    // 未钳制时两路在经 Math.exp 放大后分叉。s=1 走 warm 行，s=0 走 spring 行，两条路径都验。
+    const W = 48, H = 24, N = W * H;
+    const GJ = loadClimate(false), GR = loadClimate(true);
+    for (const [s, declSeason] of [[1, 90], [0, 0]]) {
+        const A = makeInputs(W, H, 6), B = makeInputs(W, H, 6);
+        const common = inp => [inp.rain, inp.background, inp.isLand, inp.coastLand, inp.distLand, inp.distOcean, inp.eC, inp.regionalLand, inp.coastalAnomaly, inp.seaBreeze, inp.windSea, inp.T, inp.Pp, inp.u, inp.v, inp.contin, inp.fetchEastSea, inp.fetchWestSea, inp.fetchEquatorSea, inp.fetchEastLee, inp.fetchWestLee, inp.influence, inp.transient, inp.lat, inp.itczArr, 2.5, inp.itczMix, inp.normalBands, declSeason, 90, 120, 1.0, 1.3, 0.4, 30, 60, W, H];
+        const pJ = new Float32Array(N), pR = new Float32Array(N);
+        const paJ = new Float32Array(N), paR = new Float32Array(N);
+        const wJ = new Float32Array(N), wR = new Float32Array(N);
+        GJ.Climate.precipFinalJs(pJ, paJ, wJ, makeNormAt(GJ, A, s, 90, 120), s, ...common(A));
+        assert.equal(GR.Climate.precipFinal(pR, paR, wR, s, ...common(B)), true, `s=${s} WASM 路径应成功`);
+        assertCloseWithNaN(pR, pJ, 1e-9, `pr(s=${s},tilt=90)`);
+        assertCloseWithNaN(paR, paJ, 1e-9, `passing(s=${s},tilt=90)`);
+        assertCloseWithNaN(wR, wJ, 1e-9, `weights(s=${s},tilt=90)`);
+    }
+});
+
 test("precipFinal: 同一实例二次调用不残留上次 passing/weights（静态缓冲清零）", () => {
     const W = 48, H = 24, N = W * H, s = 1;
     const GR = loadClimate(true);

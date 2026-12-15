@@ -145,3 +145,29 @@ jobs:
           name: test-baseline-log
           path: test-baseline.log
           if-no-files-found: error
+
+  windows-build:
+    name: Windows build and tests
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build generated outputs
+        run: npm run build:all
+
+      - name: Type-check TypeScript sources
+        run: npm run check:types
+
+      - name: Run tests
+        run: node --test tests

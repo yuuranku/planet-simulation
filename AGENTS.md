@@ -23,7 +23,7 @@
 ## 2. 修改规则
 
 - 改手写代码改 `src/` 下的 TS/JS 源文件，不要直接改 `site/` 下的生成运行文件。`site/` 手工维护例外（数据表、第三方库段、外壳脚本、页面与样式等，清单见 source-runtime-map）直接改运行文件并在 PR 说明。
-- 运行时保持经典脚本 + `G.*` 全局注册模型：TS 源文件默认不加 `import`/`export`，靠加载顺序共享全局。只有 `src/globe/` 是 ES 模块例外。新增文件要同步登记：`package.json` 的 `build:ts` 条目、页面或 worker 的加载清单、建立上下文时先加载的依赖（如 noise-core 在 noise 之前）。
+- 运行时保持经典脚本 + `G.*` 全局注册模型：TS 源文件默认不加 `import`/`export`，靠加载顺序共享全局。只有 `src/globe/` 是 ES 模块例外。新增文件要同步登记：`scripts/build-ts.cjs` 的编译清单（npm 入口不变，清单在脚本里，Windows 命令行长度限制下禁止把命令串回 `package.json`）、页面或 worker 的加载清单、建立上下文时先加载的依赖（如 noise-core 在 noise 之前）。
 - 巨型文件的分段源码命名 `src/<domain>/parts/<stem>/NN-body.ts`，同目录的 `00-head`/`99-tail` 等 `.part.js` 是拼装骨架片段（常驻、手工维护、不是完整脚本）。拼装脚本：`scripts/build-sim-parts.cjs`、`build-society-parts.cjs`、`build-ui-parts.cjs`。改分段时注意：跨段引用的名字属于同一个 TS 程序，不要加 `declare` 占位；与别的域同名的私有顶层名要按既定后缀改名（如 `*Sim`、`*Pol`、`*Tl`），改名须用拼装后单文件的符号级重命名，并同步 head/tail 片段与注册表的简写属性 `{旧名: 新名}`——历史上简写漏改出过真实 bug，改后必须跑运行时冒烟（见 §5）。
 
 ## 3. TS 与 Rust 的分工

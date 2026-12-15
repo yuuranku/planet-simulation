@@ -24,6 +24,8 @@ site/app/viewport.js
 site/engine/app/map-image-export.js
 site/engine/app/map-layer-export.js
 site/engine/app/terrain-analysis.wasm
+site/engine/app/play-trace.js
+site/engine/app/tile-store.js
 site/engine/app/world-package.js
 site/engine/citygen/app.js
 site/engine/citygen/assets/atlas-interaction.js

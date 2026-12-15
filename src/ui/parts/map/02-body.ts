@@ -768,7 +768,7 @@
             const showWonders = d.wonders && d.wonders.length && (isPoiTopic ? pf.wonders !== 0 : !!aux.wonders);
             if (showWonders) {
                 const wBaseOn: any = isPoiTopic && app.wonderBase ? app.wonderBase : null;
-                const sortedW = d.wonders.slice().sort((a: any, b: any) => (b.prestige || 0) - (a.prestige || 0));
+                const sortedW = this.symbols.wonders;
                 const wCap = poiLv === 0 ? (isPoiTopic ? 6 : 4) : poiLv === 1 ? (isPoiTopic ? 16 : 12) : Infinity;
                 const wSep = [150, 96, 54, 26][poiLv];
                 let wShown: any = 0;
@@ -796,7 +796,7 @@
             const showNaturals = d.naturals && d.naturals.length && (isPoiTopic ? pf.naturals !== 0 : !!aux.naturals);
             if (showNaturals) {
                 const nCatOn: any = isPoiTopic && app.natCat ? app.natCat : null;
-                const sortedN = d.naturals.slice().sort((a: any, b: any) => (b.prestige || 0) - (a.prestige || 0));
+                const sortedN = this.symbols.naturals;
                 const nCap = poiLv === 0 ? (isPoiTopic ? 6 : 5) : poiLv === 1 ? (isPoiTopic ? 14 : 12) : Infinity;
                 const nSep = [160, 104, 58, 28][poiLv];
                 let nShown: any = 0;

@@ -533,7 +533,7 @@
         }
         return anchors;
     }
-    function publishWorld(nextWorld: any, post: any, type: string, id?: any, renderer?: any) {
+    function publishWorld(nextWorld: any, post: any, type: string, id?: any, renderer?: any, reuseGeography: boolean = false) {
         const { P, K, Cl, Hy, cfg } = nextWorld, Cv = mapSociety(nextWorld);
         const nextRenderer = renderer || GWor.Render.create({ ...nextWorld, Cv });
         // 35 层等高线（档界按平方递增，低地加密；每 6 层一条计曲线，与原 23 层的计曲线同位）+ 海深线的档位
@@ -542,7 +542,7 @@
         for (const k in nextRenderer.pal)
             pal[k] = Array.from(nextRenderer.pal[k]);
         // 板块边界：格边连成折线并平滑（buildPaths 无守卫，随 ready 一起发）
-        const plateLines = P.bSegs.map((a: any) => {
+        const plateLines = reuseGeography ? null : P.bSegs.map((a: any) => {
             const key = (x: number, y: number) => Math.round((x % P.W) * 4) * 100000 + Math.round(y * 4);
             const adj: Map<any, any> = new Map(), segs: any[] = [];
             for (let k = 0; k < a.length; k += 4) {
@@ -611,7 +611,9 @@
             hasHistory: !!nextWorld.Hc, terrainEdited: !!(nextWorld.historySource || nextWorld.terrainBase),
             ancientSelection:P.ancientSelection, ancientTarget:P.ancientTarget, geologyStatus: P.terrainImport?.geology || 'generated', lakeLandShare: Hy.lakeLandShare
         };
-        const display = GWor.CityInput.projectSites(nextWorld), view = display.Cv;
+        const display = reuseGeography ? GWor.CityInput.projectSites(nextWorld, world, atlas)
+            : GWor.CityInput.projectSites(nextWorld);
+        const view = display.Cv;
         nextRenderer.setLakePorts(view.cities);
         const laneViews = riverLaneViews(Hy, view.roads.river);
         const showLane = (line: any) => laneViews.get(line) || line;
@@ -669,18 +671,21 @@
             type, id, W: P.W, H: P.H, info, stats: Cv.stats, pal, topicAnchors: topicAnchors(Cv),
             magic: nextWorld.M ? magicView(nextWorld.M) : null,
             species: Cv.speciesLibraries.map((s: any) => ({ ...s, name: s.label })), forts: Cv.forts,
-            rivers: Hy.riversView || Hy.rivers, qth: Hy.qth, basinCount: Hy.basinCount, contourLevels: landLevels,
-            plateSegs: plateLines, plateMarks: P.bMarks, plates: Cv.plates,
+            ...(reuseGeography ? { reuseGeography: true } : {
+                rivers: Hy.riversView || Hy.rivers, plateSegs: plateLines, plateMarks: P.bMarks,
+                smallLakes: P.surveyedLake ? [] : Hy.smallLakes,
+                deltas: Hy.deltas.map((dl: any) => ({ x: dl.x, y: dl.y, size: dl.size, q: dl.q })),
+                ...weatherVectors(K, P, Hy), ...climateLegend(P, Cl, Hy)
+            }),
+            qth: Hy.qth, basinCount: Hy.basinCount, contourLevels: landLevels, plates: Cv.plates,
             cities: view.cities, countries: Cv.countries, provinces: Cv.provinces, cultures: nextWorld.Cv.cultures, languages: nextWorld.Cv.languages, religions: nextWorld.Cv.religions,
             mapTables: { cultures: Cv.cultures, languages: Cv.languages, religions: Cv.religions }, heritage: Cv.heritage || [], naturals: view.naturals, works: Cv.works || [], wonders: Cv.wonders || [], wonderLists: Cv.wonderLists || [], dejure: Cv.dejureTitles || [], dejureKings: Cv.dejureKing ? Cv.dejureKing.names : [],
             tribes: Cv.tribes, jimis: Cv.jimis, riverNames: Cv.riverNames, bridges: view.bridges,
-            smallLakes: P.surveyedLake ? [] : Hy.smallLakes,
-            deltas: Hy.deltas.map((dl: any) => ({ x: dl.x, y: dl.y, size: dl.size, q: dl.q })),
             labels: Cv.labels, symbols: Cv.symbols, roads, seaFlow,
             roadLayers: nextWorld.authoredGeography || Cv.creation?.layers.includes('roads') ? [] : GWor.roadDisplay(display),
             travel: GWor.Navigation.travelProfile(Cv.era, cfg, Cv),
             koppenTypes: GWor.Climate.KOPPEN, biomeTypes: GWor.Climate.BIOMES,
-            ...weatherVectors(K, P, Hy), ...climateLegend(P, Cl, Hy), soilShare: Array.from(GWor.Soil.of(nextWorld).used), soilV: cfg.soilV || 0, climateV: cfg.climateV || 1,
+            soilShare: Array.from(GWor.Soil.of(nextWorld).used), soilV: cfg.soilV || 0, climateV: cfg.climateV || 1,
             decl: K.decl
         });
         // 所有准备及消息复制成功后才切换世界；失败时页面和线程仍指向旧世界。
@@ -700,22 +705,35 @@
         // —— 覆盖层后台补算：等高线、气象场、国界省界、专题注记，分块推进 ——
         const D: any = OVERLAY_DATA = {};
         overlayPost = post;
+        if (!reuseGeography) schedulePhysicalOverlays(P, Hy, K, D);
+        scheduleHumanOverlays(nextWorld, Cv, D);
+        scheduleOverlays();
+        // 全精度 35 层等高线已改由栅格按设色地表逐像素描出（render.js），不再补算矢量线
+        if (!reuseGeography)
+            setTimeout(() => GWor.Noise.coastElev(1, 50, P.elev, P.W, P.H, 1, P.H / 2), 0);
+    }
+    function schedulePhysicalOverlays(P: any, Hy: any, K: any, D: any) {
         // 等高线（半分辨率，逐两层分块；湖面取湖水位，湖内不画等高线）
         const eC = Float32Array.from(P.elev);
         for (let i = 0; i < eC.length; i++)
             if (Hy.lake[i])
                 eC[i] = Math.max(1, Hy.filled[i]);
         const eH = P.downsample(eC, P.W, P.H, P.W / 2, P.H / 2);
-        const allLv = [-5000, -3000, -1000, -200].concat(landLevels);
+        // Only bathymetry is stroked as vectors. Land contours are already
+        // sampled by render.js at the target resolution.
+        const allLv = [-5000, -3000, -1000, -200];
         D.contours = [];
         for (let i = 0; i < allLv.length; i += 2) {
             const lv = allLv.slice(i, i + 2);
             OVERLAY_TASKS.push(() => {
-                const cs = contours(eH, P.W / 2, P.H / 2, lv, 2).map((c: any) => ({ level: c.level, pts: c.pts, k: landLevels.indexOf(c.level) + 1 }));
+                const cs = contours(eH, P.W / 2, P.H / 2, lv, 2).map((c: any) => ({ level: c.level, pts: c.pts, k: 0 }));
                 D.contours.push(...clipCoast(cs, P.elev, P.W, P.H, 0.3)); // 全图级只用半分辨率线，粗步长足够
             });
         }
         pressureOverlays(K, P.W, D, (fn: any) => OVERLAY_TASKS.push(fn));
+    }
+    function scheduleHumanOverlays(nextWorld: any, Cv: any, D: any) {
+        const { P, Cl, Hy } = nextWorld;
         // 国界与省界（逐类）
         const cw = Cv.W, chh = Cv.H, st = Cv.country, pv = Cv.province, nm = Cv.nominal;
         const cF = Cv.countryF, pF = Cv.provinceF, FW2 = P.W, iceAt = (f: number) => { const y = (f / FW2) | 0, x = f - y * FW2; return Cv.ice[(y >> 1) * cw + (x >> 1)]; };
@@ -762,9 +780,6 @@
         // 专题注记（逐类）
         const Z: any = D.zones = {};
         topicZones(P, Cl, Hy, Cv, Cv.riverNames, Z, (fn: any) => OVERLAY_TASKS.push(fn), false, nextWorld.cfg, nextWorld.soloSoil);
-        scheduleOverlays();
-        // 全精度 35 层等高线已改由栅格按设色地表逐像素描出（render.js），不再补算矢量线
-        setTimeout(() => GWor.Noise.coastElev(1, 50, P.elev, P.W, P.H, 1, P.H / 2), 0); // 预热海岸距离场
     }
     // ---------- 球体自然地表：反照率 / 液态水遮罩 / 地形法线（供用户版球体着色器） ----------
     // 综合地图的符号场：每格高程、起伏（5×5 窗口内高差）、群系、植被覆盖、到水边的距离与标记位，主线程据此摆放山、林、草、沙符号

@@ -149,6 +149,12 @@
             compose();
             return;
         }
+        if (S.territoryFrame) {
+            cancelAnimationFrame(S.territoryFrame);
+            S.territoryFrame = 0;
+            // A preview is not an exact base for a partial brush update.
+            box = null;
+        }
         S.humanScreenKey = viewKey;
         S.humanScreenRev = S.rev;
         const img = S.humanImg, out = img.data, full = S.terrainPreview?.elev || S.full?.display || S.full?.full, FW = h.W, FH = h.H;
@@ -173,13 +179,13 @@
         const elevation = (x: any, y: any) => { if (!full)
             return 0; x = ((x % FW) + FW) % FW; y = clampStudio(y, 0, FH - 1.001); const ix = Math.floor(x), iy = Math.floor(y), tx = x - ix, ty = y - iy, j = iy * FW, k = Math.min(FH - 1, iy + 1) * FW, nx = (ix + 1) % FW; return (full[j + ix] * (1 - tx) + full[j + nx] * tx) * (1 - ty) + (full[k + ix] * (1 - tx) + full[k + nx] * tx) * ty; };
         const sMap = 2 / (p.s * rq), cellKm = 2 * Math.PI * (d.radius || 6400) / FW, Z = 12 * Math.pow(Math.min(1, Math.max(.04, sMap)), .6) * ((app.aux && app.aux.relief) || 1);
-        for (let y = Y0; y < Y1; y++) {
-            const gy = ((y + .5) / rq - p.y0) / p.s;
+        function sampleRow(y: any, out: any, stride: any, rowWidth: any) {
+            const gy = ((y + .5) * stride / rq - p.y0) / p.s;
             if (gy < 0 || gy >= d.H)
-                continue;
+                return;
             const kmY = sMap * cellKm * 1000, kmX = kmY * Math.max(.05, Math.cos((90 - gy / d.H * 180) * Math.PI / 180));
-            for (let x = X0; x < X1; x++) {
-                const gx = ((((x + .5) / rq - p.x0) / p.s) % d.W + d.W) % d.W;
+            for (let x = X0; x < Math.min(X1, rowWidth); x++) {
+                const gx = ((((x + .5) * stride / rq - p.x0) / p.s) % d.W + d.W) % d.W;
                 const liveId = live ? liveSample(gx, gy) : undefined;
                 if (liveId === undefined && !overlay.changed(gx, gy))
                     continue;
@@ -195,13 +201,53 @@
                     const fx = gx * 2 - .5, fy = gy * 2 - .5, dx = (Math.max(0, elevation(fx + sMap, fy)) - Math.max(0, elevation(fx - sMap, fy))) / (2 * kmX) * Z, dy = (Math.max(0, elevation(fx, fy + sMap)) - Math.max(0, elevation(fx, fy - sMap))) / (2 * kmY) * Z;
                     shade = clampStudio(1 + (((dx * .5 + dy * .5 + .7071) / Math.sqrt(dx * dx + dy * dy + 1) / .7071) - 1) * .4, .55, 1.2);
                 }
-                const i = (y * w + x) * 4;
+                const i = (y * rowWidth + x) * 4;
                 out[i] = ink[0] * shade;
                 out[i + 1] = ink[1] * shade;
                 out[i + 2] = ink[2] * shade;
                 out[i + 3] = territory ? TERRITORY_ALPHA : 255;
             }
         }
+        if (!live && !box && w * height > 100000) {
+            // Bound the preview cost during zoom, then replace the whole layer at once.
+            const stride = Math.ceil(Math.sqrt(w * height / 24000));
+            const preview = S.territoryPreview ||= document.createElement('canvas');
+            const pw = Math.ceil(w / stride), ph = Math.ceil(height / stride);
+            if (preview.width !== pw || preview.height !== ph) {
+                preview.width = pw;
+                preview.height = ph;
+            }
+            const small = preview.getContext('2d');
+            const draft = small.createImageData(pw, ph);
+            for (let y = 0; y < ph; y++) sampleRow(y, draft.data, stride, pw);
+            small.putImageData(draft, 0, 0);
+            rawCtx.clearRect(0, 0, w, height);
+            rawCtx.drawImage(preview, 0, 0, pw * stride, ph * stride);
+            compose();
+
+            const refined = G.PlayTrace?.begin(territory ? 'studio.refineTerritory' : 'studio.refineHuman');
+            const state = S, revision = S.rev;
+            let row = 0;
+            function refine() {
+                if (!on || S !== state || S.rev !== revision || S.humanImg !== img) return;
+                const deadline = performance.now() + 6;
+                do {
+                    sampleRow(row++, out, 1, w);
+                } while (row < height && performance.now() < deadline);
+                if (row < height) {
+                    state.territoryFrame = requestAnimationFrame(refine);
+                    return;
+                }
+                state.territoryFrame = 0;
+                rawCtx.putImageData(img, 0, 0);
+                compose();
+                refined?.();
+                draw();
+            }
+            S.territoryFrame = requestAnimationFrame(refine);
+            return;
+        }
+        for (let y = Y0; y < Y1; y++) sampleRow(y, out, 1, w);
         rawCtx.putImageData(img, 0, 0, X0, Y0, X1 - X0, Y1 - Y0);
         compose();
     }

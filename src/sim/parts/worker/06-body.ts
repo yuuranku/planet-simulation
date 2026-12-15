@@ -65,11 +65,16 @@
                     throw Error('人文修改已过期');
                 const prior = world, next = preparedCurrent.next, renderer = preparedCurrent.renderer;
                 preparedCurrent = null;
-                publishWorld(next, post, m.type, m.id, renderer);
+                // Both sides must have the same complete physical layers. A river
+                // or terrain edit creates new field objects and forces a full publish.
+                const reuse = m.hasGeography && next.P === prior.P && next.Hy === prior.Hy &&
+                    next.K === prior.K && next.Cl === prior.Cl;
+                publishWorld(next, post, m.type, m.id, renderer, reuse);
                 rollbackCurrent = prior;
             }
             else if (m.type === 'creationConfirmCurrent') {
                 rollbackCurrent = null;
+                scheduleOverlays();
                 preparedCurrent = null;
                 post({ type: m.type, id: m.id });
             }

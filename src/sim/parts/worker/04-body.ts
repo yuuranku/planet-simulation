@@ -440,10 +440,17 @@
         STRIP_JOBS.clear();
     }
     const STRIP_JOBS = new Map(); // id -> job
-    let stripTimer = 0;
+    let stripScheduled = false;
     const STRIP_ROWS = 64;
-    function scheduleStrips() { if (!stripTimer)
-        stripTimer = setTimeout(runStrips, 0); }
+    // Yield between strips for cancellations and input without chaining timers.
+    const stripChannel = inWorker && typeof MessageChannel === 'function' ? new MessageChannel() : null;
+    if (stripChannel) stripChannel.port1.onmessage = runStrips;
+    function scheduleStrips() {
+        if (stripScheduled) return;
+        stripScheduled = true;
+        if (stripChannel) stripChannel.port2.postMessage(null);
+        else setTimeout(runStrips, 0);
+    }
     // 缩小与跨经线平移也要有完整底图，完整地表与条带在其后细化。
     function renderOverviewStep(job: any) {
         const req = job.req, first = !job.previewed, region = first ? req.firstFrame : req;
@@ -473,7 +480,7 @@
         return false;
     }
     function runStrips() {
-        stripTimer = 0;
+        stripScheduled = false;
         let job = STRIP_JOBS.values().next().value;
         for (const queued of STRIP_JOBS.values()) {
             if (queued.req.overview && !queued.previewed) {
@@ -537,7 +544,7 @@
         overlayTimer = setTimeout(runOverlay, 0); }
     function runOverlay() {
         overlayTimer = 0;
-        if (!overlayPost)
+        if (!overlayPost || rollbackCurrent)
             return;
         if (Array.from(STRIP_JOBS.values()).some((job: any)=>!job.previewed)) {
             overlayTimer = setTimeout(runOverlay, 20);

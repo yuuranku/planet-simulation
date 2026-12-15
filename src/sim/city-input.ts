@@ -555,18 +555,29 @@
         return {sx, sy, foundShore};
     }
     // 只修正地图快照。历史、交通推演及存档继续持有原来的城址和线路。
-    function projectSites(world: any) {
+    // Projected ports depend on the shoreline and the occupied sites in input
+    // order. A single moved city can change which bank a later port chooses.
+    function sameSiteGrid(world: any, prior: any) {
+        const { Cv } = world;
+        if (!prior || world.P !== prior.P || world.Hy !== prior.Hy ||
+            world.cfg.radius !== prior.cfg.radius || Cv.hist !== prior.Cv.hist ||
+            Cv.era !== prior.Cv.era || Cv.cities.length !== prior.Cv.cities.length) return false;
+        return Cv.cities.every((c: any, i: number) => c.x === prior.Cv.cities[i].x && c.y === prior.Cv.cities[i].y);
+    }
+    function projectSites(world: any, prior?: any, priorDisplay?: any) {
         const {P, Hy, Cv} = world, {W,H} = P;
         const naturals=Cv.naturals?.length ? G.NaturalWonders.project(world) : [];
         if (!Cv.cities?.length) return {...world,Cv:{...Cv,naturals}};
         const lake = Hy.lakeView || Hy.lakeSoft;
         // 路网顶点为 Float32。先对齐精度，再按道路分级制图的千分格识别公共节点。
         const key = (x: any,y: any) => M.round(M.fround(y)*1000)*W*1000 + (M.round(M.fround(x)*1000)%(W*1000)+W*1000)%(W*1000);
-        const occupied = new Set(Cv.cities.map((t: any)=>key(t.x,t.y)));
         const moved = new Map(), canals = new Set((Cv.wonders||[]).filter((w: any)=>w.proto==='city-canal').map((w: any)=>w.city));
+        let reuse = priorDisplay && sameSiteGrid(world, prior);
+        const oldCanals = reuse && new Set((prior.Cv.wonders || []).filter((w: any) => w.proto === 'city-canal').map((w: any) => w.city));
+        const occupied = new Set(Cv.cities.map((t: any)=>key(t.x,t.y)));
         const dry = (x: any,y: any) => y>=0 && y<H && G.Noise.coastSurface(P.elev,W,H,x,y,true)>0 &&
             !(lake && G.Noise.surface(lake,W,H,x,y)>=.45);
-        const cities = Cv.cities.map((c: any,id: any) => {
+        function projectCity(c: any, id: any) {
             if (!(c.pop>0) || c.treeCity) return c;
             const port = c.coastal || /port/.test(c.type) || canals.has(id);
             const onLand = dry(c.x,c.y);
@@ -600,9 +611,26 @@
                     }
             }
             if (!chosen || (chosen.x===M.fround(c.x) && chosen.y===M.fround(c.y) && onLand)) return c;
-            const projected={...c,...chosen};
-            moved.set(source,projected);
-            occupied.add(key(chosen.x,chosen.y));
+            return {...c,...chosen};
+        }
+        const cities = Cv.cities.map((c: any, id: any) => {
+            const old = reuse && prior.Cv.cities[id];
+            const previous = reuse && priorDisplay.Cv.cities[id];
+            const unchanged = reuse && old.pop === c.pop && old.type === c.type &&
+                !!old.coastal === !!c.coastal && !!old.treeCity === !!c.treeCity && oldCanals.has(id) === canals.has(id);
+            let projected = c;
+            if (unchanged) {
+                if (previous !== old) projected = { ...c, x: previous.x, y: previous.y };
+            } else {
+                projected = projectCity(c, id);
+                // Later ports can use their old results only while all earlier
+                // reservations still occupy exactly the same coordinates.
+                if (reuse && (projected.x !== previous.x || projected.y !== previous.y)) reuse = false;
+            }
+            if (projected !== c) {
+                moved.set(key(c.x, c.y), projected);
+                occupied.add(key(projected.x, projected.y));
+            }
             return projected;
         });
         const roads={...Cv.roads}, lines=new Map();

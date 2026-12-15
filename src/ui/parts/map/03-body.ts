@@ -70,7 +70,7 @@
         c.restore();
     };
     MP.drawWonder = function (this: any, w: any, sx: any, sy: any, overlaps: any, reserve: any, lv: any, id: any, label: any, PH: any, LS: any, LP: any) {
-        const c = this.ctx, R = w.prestige >= 86 ? (lv >= 1 ? 8.2 : 7.4) : (lv >= 1 ? 7.2 : 6.6);
+        const c = this.ctx, R = wonderRadius(w, lv);
         if (w.legendary) label += ' · 传说方位';
         const wantText = w.prestige >= 82 || lv >= 1;
         const col = w.now === 'ruin' || w.now === 'lost' ? '#6f6150' : '#7a5210';
@@ -111,24 +111,17 @@
             c.restore();
         }
         this.wonderDots.push({ wonder: w, x: sx, y: sy, r: R });
-        const baseMeta = G.DataWonders && G.DataWonders.BASES[w.base];
-        const glyph = (baseMeta && baseMeta.glyph) || 'wPalace';
-        if (w.base === 'city') {
-            G.MapIcons.drawWonderCityHalo(c, sx, sy, 4.4, w.now === 'ruin');
-            G.MapIcons.drawCity(c, sx, sy, w.now === 'ruin' ? 'ancient' : 'metro', { r: 4.0 });
-        } else {
-            G.MapIcons.drawWonder(c, sx, sy, glyph, w.now, w.prestige || 70, R);
-        }
+        this.symbols.wonder(c, sx, sy, w, R);
         this._drawPoiText(label, res.textSpec, tStyle);
     };
     MP.drawNatural = function (this: any, nat: any, sx: any, sy: any, overlaps: any, reserve: any, lv: any, id: any, label: any, PH: any, LS: any, LP: any) {
-        const c = this.ctx, R = nat.prestige >= 88 ? (lv >= 1 ? 7.8 : 7.0) : (lv >= 1 ? 7.0 : 6.4);
+        const c = this.ctx, R = naturalRadius(nat, lv);
         const wantText = nat.prestige >= 86 || lv >= 1;
         const tStyle: any = { size: 10.6, weight: 600, color: nat.col || '#1f5e54', halo: 3, haloColor: 'rgba(255,253,247,0.93)' };
         const res = this._placePoiAtomic(sx, sy, R, wantText ? label : null, tStyle, overlaps, reserve, lv, id, PH, LS, LP);
         if (!res) return;
         this.naturalDots.push({ natural: nat, x: sx, y: sy, r: R });
-        G.MapIcons.drawNatural(c, sx, sy, nat.glyph || 'natPeak', nat.col || '#2a7c6f', nat.holyRel >= 0, R);
+        this.symbols.natural(c, sx, sy, nat, R);
         this._drawPoiText(label, res.textSpec, tStyle);
     };
     MP.wonderAt = function (this: any, sx: any, sy: any) {
@@ -227,7 +220,7 @@
         const c = this.ctx, cap = ct.capital !== undefined;
         if (this.app.topic() === 'compo' && G.CompoMap && G.CompoMap.ready())
             return this.drawCityCompo(ct, sx, sy, free, lv, names, id, label);
-        const R0 = G.MapIcons.R0, r = cap ? R0.capital : ct.tier === 'metropolis' ? R0.metro : ct.tier === 'city' ? R0.city : ct.tier === 'site' ? R0.site : R0.town;
+        const kind = cityKind(ct), r = G.MapIcons.R0[kind];
         const port = G.MapIcons.portOf(ct) && ct.tier !== 'site';
         const ciNum = +id.split(':')[1];
         const cwRec = this._cwCache && this._cwCache.byCity.get(ciNum);
@@ -263,12 +256,13 @@
                 break;
             }
         }
-        const kind = cap ? 'capital' : ct.tier === 'site' ? 'site' : ct.tier === 'metropolis' ? 'metro' : ct.tier === 'city' ? 'city' : 'town';
         if (showWonderDeco && cwRec.cityWonder) {
             G.MapIcons.drawWonderCityHalo(c, sx, sy, r, cwRec.cityWonder.now === 'ruin');
         }
         if (ct.magicCity) G.MagicMap.halo(c, sx, sy, r + 3, ct.magicCity.color, ct.magicCity.legendary);
-        G.MapIcons.drawCity(c, sx, sy, kind, { r, port, sel: G.City && G.City.current !== null && id === 'city:' + G.City.current });
+        if (G.City && G.City.current !== null && id === 'city:' + G.City.current)
+            G.MapIcons.drawCity(c, sx, sy, kind, { r, port, sel: true });
+        else this.symbols.city(c, sx, sy, kind, r, port);
         if (hasHoly) {
             const x=sx-r-4, y=sy-r-4;
             G.MapIcons.drawHoly(c,x,y);

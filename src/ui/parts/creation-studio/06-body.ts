@@ -1135,6 +1135,13 @@
             if (sequence === openSequence && !S?.busy) ui.busy.hidden = true;
         }
     }
+    if (G.PlayTrace) {
+        (drawNow as any) = G.PlayTrace.measure('studio.draw', drawNow);
+        (prepLabels as any) = G.PlayTrace.measure('studio.preview', prepLabels);
+        (prepareSeatScores as any) = G.PlayTrace.measure('studio.scores', prepareSeatScores);
+        (flushSave as any) = G.PlayTrace.measure('studio.save', flushSave);
+        (applyToMap as any) = G.PlayTrace.measure('studio.apply', applyToMap);
+    }
     function progressStudio(m: any) {
         if (S?.busy && m.stage)
             ui.busy.querySelector('span').textContent = m.stage;

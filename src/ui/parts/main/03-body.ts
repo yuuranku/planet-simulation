@@ -1093,7 +1093,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         applyingHuman = true;
         const oldState = appMain.state, oldNames = appMain.names, oldPeople = appMain.people, oldData = appMain.data, oldView = { ...map.view };
         let committed: any = false;
-        const install = (m: any, state: any, names: any, people: any) => {
+        const install = (m: any, state: any, names: any, people: any, worldKey: any, pending: any = false) => {
             appMain.state = state;
             appMain.names = names;
             appMain.people = people;
@@ -1106,7 +1106,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             applyNames();
             applyPrefix();
             buildIndex();
-            map.setData(m);
+            map.setData(m, worldKey, pending);
             Object.assign(map.view, oldView);
             map.clamp();
             map.draw();
@@ -1119,23 +1119,46 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             renderLegendMain();
             renderInfo();
             appMain.editInfo = null;
-            appMain.loadEditInfo().then(syncRollBtn, console.warn);
+            if (!pending) appMain.loadEditInfo().then(syncRollBtn, console.warn);
             syncRollBtn();
         };
         try {
             const key = G.Config.encode(st), people = oldPeople.map((person: any) => bindPersonToWorld(person, key));
+            const prepared = G.PlayTrace?.begin('world.prepare');
             await call('creationPrepareCurrent', { input });
-            const m = await call('creationCommitCurrent', {});
+            prepared?.();
+            const submitted = G.PlayTrace?.begin('world.commit');
+            const hasGeography = !!(oldData.contours && oldData.isobars && oldData.plateSegs && oldData.rivers);
+            const m = await call('creationCommitCurrent', { hasGeography });
+            submitted?.();
             committed = true;
+            if (m.reuseGeography) {
+                for (const field of ['rivers', 'plateSegs', 'plateMarks', 'smallLakes', 'deltas',
+                    'weatherGridWidth', 'winds', 'currents', 'koppenShare', 'biomeShare', 'basins',
+                    'contours', 'isobars'])
+                    m[field] = oldData[field];
+            }
             const names = Object.fromEntries(Object.entries(oldNames).filter(([k]: any) => !/^(country|province|city|culture|language|religion):/.test(k)));
             if (worldName)
                 names.world = worldName;
             const oldKey = G.Config.encode(oldState);
-            install(m, st, names, people);
+            const installed = G.PlayTrace?.begin('world.install');
+            install(m, st, names, people, key, true);
+            installed?.();
+            const saved = G.PlayTrace?.begin('world.save');
             const rec: any = await saveWorld(true, oldKey);
+            saved?.();
             if (!rec || !appMain._lastSaveSucceeded)
                 throw new Error('世界未能保存，已撤回人文修改');
+            const confirmed = G.PlayTrace?.begin('world.confirm');
             await call('creationConfirmCurrent', {});
+            committed = false;
+            confirmed?.();
+            map.deferRaster = false;
+            map.refreshRaster();
+            map.draw();
+            map.scheduleFrame();
+            appMain.loadEditInfo().then(syncRollBtn, console.warn);
             if (oldKey !== key) {
                 const linked = await files.get(oldKey);
                 if (linked)
@@ -1148,7 +1171,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             if (committed) {
                 try {
                     const m = await call('creationRollbackCurrent', {});
-                    install(m, oldState, oldNames, oldPeople);
+                    install(m, oldState, oldNames, oldPeople, G.Config.encode(oldState));
                 }
                 catch (rollbackError: any) {
                     throw new Error(error.message + '；恢复原地图失败：' + rollbackError.message);

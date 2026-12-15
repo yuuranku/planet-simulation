@@ -335,7 +335,7 @@
     let worker: any = null, seq: any = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1704');
+        worker = new Worker('core/worker.js?build=1704-perf3');
         worker.onmessage = (e: any) => onMsg(e.data);
         worker.onerror = (e: any) => {
             const error: any = new Error('推演线程失败：' + e.message);
@@ -845,7 +845,7 @@
             G.Evidence.load(reroll && !stored ? (keepGeoOverlays ? reroll.evidence : null) : stored?.evidence, tools.markers);
         clearTools();
         const prevView = reroll?.scope === 'only' && reroll.view ? reroll.view : null;
-        map.setData(m);
+        map.setData(m, newKey);
         if (prevView) {
             Object.assign(map.view, prevView);
             map.clamp();

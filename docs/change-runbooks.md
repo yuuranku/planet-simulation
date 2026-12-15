@@ -67,7 +67,7 @@
 
 ## 6. TS 类型安全棘轮与格式化（新增 any / 压基线 / 扩格式化范围时）
 
-1. **动手前自查**：运行 `npm run check:type-safety` 确认基线干净；改完再跑一次。失败信息按 `文件: 类别=现值 超过基线 N` 逐项列出。
+1. **动手前自查**：运行 `npm run check:type-safety` 确认基线干净，并记下你要改文件的基线计数；改完再跑一次。失败信息按 `文件: 类别=现值 超过基线 N` 逐项列出。改到命中文件时另跑 `node scripts/check-type-safety.cjs --changed <base>`：该文件类型洞总数必须严格低于基线（基线为零的文件无此义务；纯空白 diff 自动豁免）。
 2. **消掉新增 any 的常用改法**：
    - 函数参数无类型：按实际入参写具体接口/联合类型；只是透传给内部逻辑的，给参数定结构接口而不是 `Record<string, any>`；
    - 无类型边界（`window`/`globalThis`、Worker `event.data`、WASM exports）：先接 `unknown`，用 `typeof`/`in` 守卫或类型谓词函数收窄，再在窄化后使用；
@@ -89,14 +89,10 @@
    | 根目录小模块（coast-field 等 6 文件） | 6 | 4 | 8 | 0 |
    | `kernels` | 1 | 0 | 1 | 0 |
 
-   推进顺序：先清空小域当样板（kernels、根目录小模块），再按单文件逐个认领大域文件（建议从所在域最近要改的文件开始）。认领时在自己 PR 描述写明文件与预期下调数，避免两人同改一个文件。
-9. **给开发 Agent 的作业模板**（可直接粘贴给任意编程 Agent，一次只领一个文件）：
-
-   ```text
-   任务：压减 src/<domain>/<file>.ts 的显式 any。
-   先读 AGENTS.md §1 第 7 条、§4 与 docs/change-runbooks.md §6，只处理这一个文件，不顺手改邻域。
-   做法：参数/返回值/字段补具体类型或结构接口；无类型边界先 unknown 再用 typeof/in 守卫或类型谓词收窄；禁止新增 any、as any、@ts-ignore 类抑制注释；不改变运行时逻辑、字符串与数值。
-   验收依次跑：npm run check:type-safety（确认只有目标文件计数下降）→ node scripts/check-type-safety.cjs --write-baseline（核对 diff 只降该文件）→ npm run check:types → npm run build:all → npm run verify:package → 相关单测；文件在 format 清单内时再跑 npm run format:check。
-   回报：该文件改动前后各类计数、新增接口清单、测试结果、生成产物是否有变化（有变化则按 AGENTS.md 红线第 2 条抬戳）。
-   禁止：全仓格式化、批量文本替换 any、调高基线、改 parts 骨架、改存档/Worker 契约形状。
-   ```
+   推进顺序：先清空小域当样板（kernels、根目录小模块），再按单文件逐个认领大域文件（建议从所在域最近要改的文件开始）。认领时在自己 PR 描述写明文件与预期下调数，避免两人同改一个文件。基线为零的域（`rust-kernel/`、`world-package.ts`）没有认领任务，保持零即可。
+9. **给 AI Agent 的常驻指令（读到本节即执行，不需要任何人转抄或额外提示）**：
+   - 当你改动本仓库任何 `.ts` 文件时，先用 `npm run check:type-safety` 看该文件基线计数；计数为零时你只需保持零，禁止引入任何显式 `any` 与抑制注释；
+   - 计数大于零时，你必须在本次范围内把参数/返回值/字段补上具体类型或结构接口（无类型边界先 `unknown` 再用 `typeof`/`in` 守卫或类型谓词收窄），使该文件类型洞总数**严格低于基线**；一次任务以一个文件为宜，不顺手改邻域文件；不改变运行时逻辑、字符串与数值；
+   - 交付前依次跑：`node scripts/check-type-safety.cjs --write-baseline`（人工核对基线 diff 只降你改的文件）→ `node scripts/check-type-safety.cjs --changed <base>`（确认净下降）→ `npm run check:types` → `npm run build:all` → `npm run verify:package` → 相关单测，文件在格式化清单内时再跑 `npm run format:check`；
+   - 回报时写明该文件改动前后各类计数、新接口清单、测试结果与生成产物是否有变化（有变化按 AGENTS.md 红线第 2 条抬戳）；
+   - 禁止：全仓格式化、批量文本替换 `any`、调高基线、改 `parts/` 骨架、改存档/Worker 契约形状。纯空白格式化 diff 会被 `--changed` 自动豁免净下降要求，但逐类上限仍然适用。

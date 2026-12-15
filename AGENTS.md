@@ -12,7 +12,7 @@
 4. **修改 `site/` 手工文件严禁带入全文件行尾 diff**：修改前后务必跑 `git diff --stat` 检查，禁止编辑器自动把既有的 CRLF 手工文件整文件翻成 LF。特别警惕 `site/engine/town/town-view.js`——它是内联 18 个历史模块的打包快照（无自动构建命令），改动 `src/town/` 不会自动更新主页面加载的 `town-view.js`。
 5. **所有 Rust WASM 内核必须保留可降级的 JS 兜底与 ABI 追加原则**：`src/rust-kernel/kernel-abi.ts` 槽位只增不改、不复用；每个 `bind*` 缺失导出时只降级本内核（不连坐其他内核）；每个 WASM 调用点必须有 `try/catch` trap 解绑重试（`panic = "abort"` 下 trap 会毒化 `RefCell`）。
 6. **提交前必须跑通全部阻断校验**：包含 `npm run build:all`、`npm run build:wasm`、`npm run check:types`、`npm run verify:package` 与全量测试。禁止用 `package.json` 单行长命令串接 esbuild（会击穿 Windows 命令行长度上限，统一维护在 `scripts/build-ts.cjs`）。
-7. **TS 类型安全棘轮与格式化范围**：新增/改动代码禁止显式 `any`（含 `as any`、`Array<any>`、`any[]`、联合里的 `any`）与 `@ts-ignore`/`@ts-nocheck`/`@ts-expect-error`/`eslint-disable` 抑制注释；接口契约（存档、Worker 消息、Rust 绑定）同样禁止，边界适配用 `unknown` + 类型收窄或具体接口。存量命中按 `scripts/type-baseline.json` 按文件×类别计数、只许减少不许增加（`npm run verify:package` 强制校验）；确需上调基线必须在 PR 中说明边界理由。已在 parts 分段登记的 `@ts-ignore`（顶层 return 拼装场景）是唯一例外。新文件格式化以 `.prettierrc.json` 为准，`npm run format:check` 第一阶段只覆盖守门脚本与测试，存量域随第二阶段样板逐域加入（见 [`docs/change-runbooks.md`](docs/change-runbooks.md) §6）。
+7. **TS 类型安全棘轮与格式化范围**：新增/改动代码禁止显式 `any`（含 `as any`、`Array<any>`、`any[]`、联合里的 `any`）与 `@ts-ignore`/`@ts-nocheck`/`@ts-expect-error`/`eslint-disable` 抑制注释；接口契约（存档、Worker 消息、Rust 绑定）同样禁止，边界适配用 `unknown` + 类型收窄或具体接口。存量命中按 `scripts/type-baseline.json` 按文件×类别计数、只许减少不许增加（`npm run verify:package` 强制校验）；PR 改动到命中基线的文件时，该文件类型洞总数还必须严格低于基线（CI 用 `check-type-safety.cjs --changed <base>` 对着改动清单自动验），基线为零的文件无净下降义务、只需保持零，纯空白 diff 自动豁免净下降；确需上调基线必须在 PR 中说明边界理由。已在 parts 分段登记的 `@ts-ignore`（顶层 return 拼装场景）是唯一例外。新文件格式化以 `.prettierrc.json` 为准，`npm run format:check` 第一阶段只覆盖守门脚本与测试，存量域随第二阶段样板逐域加入（见 [`docs/change-runbooks.md`](docs/change-runbooks.md) §6）。
 
 ---
 
@@ -52,6 +52,7 @@
 - **`declare` 精准口径**：同一 TS 程序内段间互引（TS → TS）不要加多余 `declare`；但引用定义在 `.part.js` 骨架头里的函数形参/局部绑定，或引用 `site/` 手工脚本全局对象时，允许并需要按需声明 `declare`。
 - **跨域同名符号后缀规范**：与他域冲突的私有顶层名按域后缀隔离（既有约定：`*Sim`、`*SimCre`、`*Pol`、`*Soc`、`*Hyd`、`*Pl`、`*Wor`、`*Ren`、`*RenB`、`*Tl`、`*Main`、`*Studio`），改名后必须审计对象字面量简写 `{x}` 与解构 `{x}`，并用运行时冒烟验证。
 - **类型收紧原则（棘轮）**：`strict: true` 已拦隐式 `any`，显式 `any` 则按红线第 7 条执行：新增为零、存量只降不升。新函数参数/返回值/接口字段要写具体类型；接无类型边界（`window`/`globalThis` 挂载、Worker 消息）先落 `unknown` 再用类型谓词或运行时校验收窄；IIFE 的 `(function (G: any))` 存量随所在域第二阶段样板逐域收紧为具体 Scope 接口，不在单次 PR 里全仓改名。
+- **AI Agent 常驻指令（读到这里即执行，不需任何人转抄）**：当你改动本仓库代码时，凡改到命中 `scripts/type-baseline.json` 的 `.ts` 文件，你都必须在交付前完成：① 给本次范围内函数参数/返回值/字段补具体类型或结构接口，无类型边界先 `unknown` 再收窄，禁止新增任何形态的显式 `any` 与抑制注释；② 跑 `node scripts/check-type-safety.cjs --write-baseline` 压低该文件基线（人工核对基线 diff 只降你改的文件），再跑 `node scripts/check-type-safety.cjs --changed <base>` 确认净下降；③ 跑 `check:types`、`build:all`、`verify:package` 与相关测试并在回复里报告该文件改动前后计数。基线为零的文件你只需保持零、不承担净下降义务；一次任务以一个文件为宜，禁止全仓格式化、批量替换与调高基线。
 - **格式化口径**：以 `.prettierrc.json`（4 空格、单引号、`printWidth 120`、行尾 LF）为准，与存量全文件风格对齐，避免为格式化本身制造千行空白 diff。`parts/` 分段片段不是完整程序，不做 Prettier 对象；`site/` 生成产物与 `scripts/type-baseline.json`（机器生成基线）同样豁免。某域进入样板/推广阶段时，把该域完整 `.ts` 文件加入 `package.json` 的 `format`/`format:check` 清单并在同 PR 格式化 + 跑测试。
 
 ---

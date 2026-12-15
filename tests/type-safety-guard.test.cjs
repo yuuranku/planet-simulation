@@ -6,7 +6,7 @@ const os = require('node:os');
 const path = require('node:path');
 const test = require('node:test');
 
-const { scanText, compareBaseline } = require('../scripts/check-type-safety.cjs');
+const { scanText, compareBaseline, compareTouched } = require('../scripts/check-type-safety.cjs');
 
 function fixture(files) {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), 'type-guard-'));
@@ -51,6 +51,30 @@ test('compareBaseline: 等于基线通过、增加失败、减少通过、新文
     assert.equal(compareBaseline({ 'src/a.ts': { colonAny: 3 } }, baseline).length, 1);
     assert.equal(compareBaseline({ 'src/b.ts': { colonAny: 1 } }, baseline).length, 1);
     assert.equal(compareBaseline({ 'src/a.ts': { colonAny: 2, suppressIgnore: 1 } }, baseline).length, 1);
+});
+
+test('compareTouched: 改了命中文件但总数未下降时失败，净下降通过', () => {
+    const baseline = { 'src/a.ts': { colonAny: 3, asAny: 1 } };
+    // 总数不变
+    assert.equal(compareTouched({ 'src/a.ts': { colonAny: 3, asAny: 1 } }, baseline, ['src/a.ts']).length, 1);
+    // 净下降 1
+    assert.deepEqual(compareTouched({ 'src/a.ts': { colonAny: 2, asAny: 1 } }, baseline, ['src/a.ts']), []);
+    // 换类别凑总数不变：asAny 超基线 + 总数未降，双双被拦
+    assert.equal(compareTouched({ 'src/a.ts': { colonAny: 2, asAny: 2 } }, baseline, ['src/a.ts']).length, 2);
+    // 已清零（current 无条目）通过；文件删除同理
+    assert.deepEqual(compareTouched({}, baseline, ['src/a.ts']), []);
+    // 未改动文件不验
+    assert.deepEqual(compareTouched({ 'src/other.ts': { colonAny: 9 } }, baseline, []), []);
+});
+
+test('compareTouched: 新文件零容忍，空白豁免只免净下降不免逐类上限', () => {
+    assert.equal(compareTouched({ 'src/new.ts': { colonAny: 1 } }, {}, ['src/new.ts']).length, 1);
+    const baseline = { 'src/a.ts': { colonAny: 2 } };
+    const spaced = { whitespaceOnly: new Set(['src/a.ts']) };
+    assert.deepEqual(compareTouched({ 'src/a.ts': { colonAny: 2 } }, baseline, ['src/a.ts'], spaced), []);
+    assert.equal(compareTouched({ 'src/a.ts': { colonAny: 3 } }, baseline, ['src/a.ts'], spaced).length, 1);
+    const allowed = { allowUnchanged: new Set(['src/a.ts']) };
+    assert.deepEqual(compareTouched({ 'src/a.ts': { colonAny: 2 } }, baseline, ['src/a.ts'], allowed), []);
 });
 
 test('scanTree: 临时 src 树端到端扫描', () => {

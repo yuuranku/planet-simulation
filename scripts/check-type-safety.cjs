@@ -1,7 +1,9 @@
 'use strict';
 // 类型安全棘轮扫描（AGENTS.md §4）：统计 src/**/*.ts 中显式 any 与抑制注释的出现次数，
 // 与 scripts/type-baseline.json 按「文件 × 类别」逐项比较——只许减少，不许增加。
+// PR 改动模式（--changed <baseRef>）再加一条：被改到的命中文件类型洞总数必须严格低于基线（碰到必须净下降）。
 // 存量基线来自迁移期扫读结果（两万余处 params:any），清零靠后续按域推广逐步下调基线，禁止在本脚本里放宽。
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 
@@ -78,6 +80,64 @@ function compareBaseline(current, baselineFiles) {
     return violations;
 }
 
+function sumCounts(counts) {
+    return Object.values(counts || {}).reduce((a, n) => a + n, 0);
+}
+
+// 改动文件模式：逐类不许超过基线（复用 compareBaseline 口径），且类型洞总数必须严格低于基线总数。
+// baseline 总数为 0 时要求现值也为 0（由逐类比较保证）；文件已删/已清零时现值按 0 计，视为下降。
+// 豁免净下降的情形：纯空白 diff（git 判定）或显式 --allow-unchanged（维护者复跑留证用）；豁免不放宽逐类上限。
+function compareTouched(current, baselineFiles, touchedFiles, options) {
+    const allowUnchanged = (options && options.allowUnchanged) || new Set();
+    const whitespaceOnly = (options && options.whitespaceOnly) || new Set();
+    const touched = [...new Set(touchedFiles || [])].filter((f) => f.endsWith('.ts'));
+    const subset = {};
+    for (const file of touched) subset[file] = current[file] || {};
+    const violations = compareBaseline(subset, baselineFiles);
+    for (const file of touched) {
+        const baseTotal = sumCounts(baselineFiles[file]);
+        if (baseTotal === 0) continue;
+        const curTotal = sumCounts(current[file]);
+        if (allowUnchanged.has(file) || whitespaceOnly.has(file)) continue;
+        if (curTotal >= baseTotal) {
+            violations.push(
+                `${file}: 类型洞总数=${curTotal} 未严格低于基线 ${baseTotal}` +
+                    `（改到了命中文件就必须净下降：把本次改动范围内的参数/返回值补具体类型，或在 PR 说明里申请豁免）`
+            );
+        }
+    }
+    return violations;
+}
+
+function gitLines(root, args) {
+    const out = execFileSync('git', args, { cwd: root, encoding: 'utf8' });
+    return out
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+}
+
+// 以 merge-base 为锚比较工作区（含已提交与未提交改动）+ 未跟踪新文件，得到本次改动的 src/**/*.ts 清单。
+// 纯空白改动单列出来给 compareTouched 豁免净下降要求。
+function changedFiles(root, baseRef) {
+    const mergeBase = execFileSync('git', ['merge-base', baseRef, 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
+    const tracked = gitLines(root, ['diff', '--name-only', mergeBase, '--', 'src']);
+    const untracked = gitLines(root, ['ls-files', '--others', '--exclude-standard', '--', 'src']);
+    const files = [...new Set([...tracked, ...untracked])].filter((f) => f.endsWith('.ts'));
+    const whitespaceOnly = new Set();
+    for (const file of files) {
+        const r = spawnSync(
+            'git',
+            ['diff', '--ignore-all-space', '--ignore-blank-lines', '--quiet', mergeBase, '--', file],
+            {
+                cwd: root
+            }
+        );
+        if (r.status === 0 && fs.existsSync(path.join(root, file))) whitespaceOnly.add(file);
+    }
+    return { files, whitespaceOnly };
+}
+
 function totalsByCategory(current) {
     const totals = {};
     for (const counts of Object.values(current)) {
@@ -86,7 +146,17 @@ function totalsByCategory(current) {
     return totals;
 }
 
-module.exports = { TYPE_PATTERNS, SUPPRESS_PATTERNS, scanText, scanTree, compareBaseline, totalsByCategory };
+module.exports = {
+    TYPE_PATTERNS,
+    SUPPRESS_PATTERNS,
+    scanText,
+    scanTree,
+    compareBaseline,
+    compareTouched,
+    changedFiles,
+    sumCounts,
+    totalsByCategory
+};
 
 if (require.main === module) {
     const args = process.argv.slice(2);
@@ -110,6 +180,36 @@ if (require.main === module) {
         fs.writeFileSync(baselinePath, JSON.stringify(payload, null, 2) + '\n', 'utf8');
         console.log(
             `已写入 ${path.relative(root, baselinePath)}: ${Object.keys(current).length} 个文件命中, ${summary || '无命中'}`
+        );
+    } else if (args.includes('--changed') || args.includes('--touched-files')) {
+        const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));
+        const allowUnchanged = new Set();
+        args.forEach((a, i) => {
+            if (a === '--allow-unchanged' && args[i + 1]) allowUnchanged.add(args[i + 1].replace(/\\/g, '/'));
+        });
+        let touched;
+        let whitespaceOnly = new Set();
+        if (args.includes('--changed')) {
+            const changed = changedFiles(root, valueOf('--changed', 'origin/main'));
+            touched = changed.files;
+            whitespaceOnly = changed.whitespaceOnly;
+        } else {
+            const listPath = path.resolve(root, valueOf('--touched-files', ''));
+            touched = fs
+                .readFileSync(listPath, 'utf8')
+                .split(/\r?\n/)
+                .map((s) => s.trim().replace(/\\/g, '/'))
+                .filter(Boolean);
+        }
+        const violations = compareTouched(current, baseline.files || {}, touched, { allowUnchanged, whitespaceOnly });
+        if (violations.length > 0) {
+            for (const v of violations.slice(0, 50)) console.error(`FAIL ${v}`);
+            if (violations.length > 50) console.error(`FAIL ...另有 ${violations.length - 50} 项未列出`);
+            process.exit(1);
+        }
+        const dirtyTouched = touched.filter((f) => sumCounts((baseline.files || {})[f]) > 0).length;
+        console.log(
+            `ok: 类型棘轮(改动模式): 改动 ${touched.length} 个 .ts 文件，其中命中基线 ${dirtyTouched} 个均已净下降或属豁免`
         );
     } else {
         const baseline = JSON.parse(fs.readFileSync(baselinePath, 'utf8'));

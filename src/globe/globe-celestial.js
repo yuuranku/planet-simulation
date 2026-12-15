@@ -277,7 +277,8 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
       radius=Math.max(scale.star.radius,scale.star.orbit+moonFraming,
         ...planets.map((item,index)=>scale.planets[index].orbit+item.mesh.scale.x*(item.rings?2:1)));
     }
-    const halfFov=Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,camera.aspect));
+    const safeAspect=Number.isFinite(camera.aspect)&&camera.aspect>0?camera.aspect:1;
+    const halfFov=Math.max(1e-3,Math.atan(Math.tan(camera.fov*Math.PI/360)*Math.min(1,safeAspect)));
     const distance=radius*(state.focus==='world'?1.07:1.12)/Math.sin(halfFov);
     const orientation=direction?.clone()||new THREE.Vector3(0,state.focus==='world'?.5:.6,1);
     controls.target.copy(center);camera.position.copy(center).add(orientation.normalize().multiplyScalar(distance));
@@ -306,9 +307,10 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
     if(reframe)frameCamera();else draw();
     save();
   }
-  function schedule(){if(playing&&!document.hidden&&!disposed&&animation===null)animation=requestAnimationFrame(animate);}
+  let hostVisible=true;
+  function schedule(){if(playing&&hostVisible&&!document.hidden&&!disposed&&animation===null)animation=requestAnimationFrame(animate);}
   function animate(now){
-    animation=null;if(!playing||document.hidden||disposed)return;
+    animation=null;if(!playing||!hostVisible||document.hidden||disposed)return;
     clock.tick(now,state.speed);
     if(now-lastFrame>=1000/30){lastFrame=now;motion();draw();}
     schedule();
@@ -445,9 +447,22 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
       return true;
     }),
     viewportChanged(previousAspect){
+      if(!Number.isFinite(previousAspect)||previousAspect<=0||!Number.isFinite(camera.aspect)||camera.aspect<=0||!Number.isFinite(camera.position.length())){
+        frameCamera();environment.resize();return;
+      }
       const ratio=Math.min(1,previousAspect)/Math.min(1,camera.aspect);
       camera.position.sub(controls.target).multiplyScalar(ratio).add(controls.target);
       controls.maxDistance=Math.max(5.5,camera.position.distanceTo(controls.target)*2);controls.update();environment.resize();
+    },
+    setHostVisible(visible){
+      hostVisible=Boolean(visible);
+      if(!hostVisible){
+        clock.suspend();
+        if(animation!==null){cancelAnimationFrame(animation);animation=null;}
+      }else{
+        clock.suspend();
+        schedule();
+      }
     },
     resetCamera(){state.focus='world';apply();},showMoons(direction=null){if(!moons.length)return;state.focus='moons';apply(false);frameCamera(direction);},diagnostics:()=>({playing,simulationHours:clock.hours,rotation:spin.rotation.y,
       sceneIdentity:payload.celestialScene?{worldGridDigest:payload.celestialScene.worldGridDigest,baseAstronomySha256:payload.celestialScene.baseAstronomySha256,sceneSha256:payload.celestialScene.sceneSha256}:null,

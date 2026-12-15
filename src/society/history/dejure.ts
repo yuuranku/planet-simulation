@@ -386,8 +386,9 @@
                     continue;
                 const q = P[X.holder];
                 if (!alive(q, y) || (X.rank === 'e' ? !eligE(X, X.holder, y) : !king(q, y))) {
+                    const prevHolder = X.holder;
                     hold(X.id, -1, y);
-                    ev(y, 'vacate', { t: X.id, p: X.holder });
+                    ev(y, 'vacate', { t: X.id, p: prevHolder });
                 }
             }
             // 3. 每个王国：法理之地落在谁手中
@@ -535,8 +536,9 @@
                         continue;
                     if (X.holder >= 0 && realm(X.holder, y) === p)
                         continue;
+                    const prevHolder = X.holder;
                     hold(X.id, p, y);
-                    ev(y, X.holder < 0 ? 'claim' : 'usurp', { t: X.id, p });
+                    ev(y, prevHolder < 0 ? 'claim' : 'usurp', prevHolder < 0 ? { t: X.id, p } : { t: X.id, p, q: prevHolder });
                 }
                 const mine = kingsHeld(p);
                 // 复辟：先看最上层的空缺法统（重归一统），再看直属的空缺帝国

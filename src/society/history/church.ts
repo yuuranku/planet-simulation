@@ -198,17 +198,20 @@
                     }
                 }
                 if (holder >= 0)
-                    periods.push([since, null, holder]);
+                    periods.push([since, F.extinct != null ? end : null, holder]);
                 for (const [a, b, p] of periods) {
-                    const L = P[p].rulers || [], stop = b === null ? Math.min(E, P[p].died == null ? E : P[p].died) : b;
+                    const L = P[p].rulers || [], stop = b === null ? Math.min(end, P[p].died == null ? end : P[p].died) : Math.min(end, b);
+                    if (a >= stop)
+                        continue;
                     for (let i = 0; i < L.length; i++) {
-                        const s0 = L[i][0], s1 = i + 1 < L.length ? L[i + 1][0] : (P[p].died == null ? E : P[p].died);
+                        const s0 = L[i][0], s1 = i + 1 < L.length ? L[i + 1][0] : (P[p].died == null ? end : P[p].died);
                         if (s1 <= a || s0 >= stop)
                             continue;
-                        heads.push({ from: Math.max(a, s0), to: b === null && i + 1 >= L.length && P[p].died == null ? null : Math.min(stop, s1), name: L[i][1], polity: p, seat: capRegion(p, Math.max(a, s0)) });
+                        const ongoing = b === null && F.extinct == null && i + 1 >= L.length && P[p].died == null;
+                        heads.push({ from: Math.max(a, s0), to: ongoing ? null : Math.min(stop, s1), name: L[i][1], polity: p, seat: capRegion(p, Math.max(a, s0)) });
                     }
                     if (!L.length)
-                        heads.push({ from: a, to: b, name: nameAt(p, a) + '君主', polity: p, seat: capRegion(p, a) });
+                        heads.push({ from: a, to: b === null && F.extinct == null ? null : stop, name: nameAt(p, a) + '君主', polity: p, seat: capRegion(p, a) });
                 }
             }
             out.push({ headTitle, see, heads });

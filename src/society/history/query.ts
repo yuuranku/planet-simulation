@@ -86,7 +86,8 @@
                     if (logAt(h.provLog, r, year) === id)
                         regions.push(r);
             const nm = rowAt(p.names, year);
-            return { kind, id, year, exists: active && regions.length > 0, regions, name: nm ? nm[1] : '尚未设立的省份', reason: active ? '所选年份没有可用辖区。' : '所选年份省份尚未设立或已经撤销。' };
+            const ok = active && regions.length > 0;
+            return { kind, id, year, exists: ok, regions, name: nm ? nm[1] : '尚未设立的省份', reason: ok ? '' : active ? '所选年份没有可用辖区。' : '所选年份省份尚未设立或已经撤销。' };
         }
         if (kind === 'rural' && Number.isInteger(id) && id > 0 && id <= h.nR) {
             const info = district(h, id, year), nm = info.province >= 0 ? rowAt(h.provinces[info.province]?.names, year)?.[1] : null;

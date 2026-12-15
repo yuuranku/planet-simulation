@@ -92,7 +92,10 @@ interface CityMapCreateOptions {
             const generated = WorldAtlasCitySite.generate(recipe, siteContext, { seed });
             return { generated, cityPlan: WorldAtlasCities.plan(generated, { grid }) };
         }
-        return new Promise<any>(resolve => setTimeout(resolve, 30)).then(() => done(generateHere()));
+        return new Promise<any>(resolve => setTimeout(resolve, 30)).then(() => {
+            try { return done(generateHere()); }
+            catch (error: any) { done(); throw error; }
+        });
     }
     function create({ viewport, container, worldId, gridDigest, loadCity, names }: CityMapCreateOptions) {
         worldId ||= gridDigest;

@@ -336,7 +336,7 @@
     let worker: any = null, seq: any = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705-fix1');
+        worker = new Worker('core/worker.js?build=1705-fix3');
         worker.onmessage = (e: any) => onMsg(e.data);
         worker.onerror = (e: any) => {
             const error: any = new Error('推演线程失败：' + e.message);
@@ -1181,7 +1181,7 @@
         map.cancelTiles();
         G.Config.validateState(st);
         const cfg = G.Config.toCfg(st);
-        pendingGeneration = { state: st, cfg, opts: { reroll: rerollMeta } };
+        pendingGeneration = { state: st, cfg, opts: { reroll: rerollMeta }, earthGeography: appMain.historyShore || undefined };
         genCfg = cfg;
         G.Home.setJob({ name: rerollMeta.name || '世界', seed: st.seed, stage: `正在仅重摇「${rerollMeta.label}」`, f: 0.25 });
         mainDollar('progress').hidden = false;

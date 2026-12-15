@@ -287,9 +287,11 @@ declare const G: any;
         rlc.addEventListener('toggle', (e: any) => onFoldToggle(e), true);
         rlc.addEventListener('click', (e: any) => {
             const b = e.target.closest('[data-plife],[data-act],[data-focus],[data-rel],[data-year]');
-            if (!b || !relCard)
+            if (!b || !relCard || !H)
                 return;
-            const F = H.religions[relCard.f];
+            const F = H.religions?.[relCard.f];
+            if (!F && b.dataset.act !== 'x')
+                return;
             if (b.dataset.plife !== undefined) {
                 e.stopPropagation();
                 return togglePontiffLife(+b.dataset.plife);
@@ -753,8 +755,9 @@ declare const G: any;
         G.PowerRank?.hide();
         if (feedAllOpen)
             toggleFeedAll(false);
-        for (const id of ['timeline', 'tlTicker', 'tlLegend', 'tlDrawer', 'tlCity', 'tlProv', 'tlDj', 'tlFocus', 'tlFeedAll'])
+        for (const id of ['timeline', 'tlTicker', 'tlLegend', 'tlDrawer', 'tlCity', 'tlProv', 'tlDj', 'tlRel', 'tlFocus', 'tlFeedAll'])
             tlDollar(id).hidden = true;
+        relCard = null;
         provCard = null;
         provPath = null;
         djCard = null;
@@ -785,7 +788,7 @@ declare const G: any;
     }
     const toggle = () => tlOn ? closeTl() : openTl();
     function reset() { if (tlOn)
-        closeTl(true); G.PowerRank?.reset(); G.MilitaryMap?.reset(); G.Person && G.Person.reset(); tlApp.history = null; H = null; ticks=[]; capEvents=[]; magicEvents=[]; ideaSel=-1; diplomacy = null; hFor = null; loading = null; ov = null; }
+        closeTl(true); relCard = null; const relEl = tlDollar('tlRel'); if (relEl) relEl.hidden = true; G.PowerRank?.reset(); G.MilitaryMap?.reset(); G.Person && G.Person.reset(); tlApp.history = null; H = null; ticks=[]; capEvents=[]; magicEvents=[]; ideaSel=-1; diplomacy = null; hFor = null; loading = null; ov = null; }
     function progressTl(m: any) { if (!tlOn)
         return; tlDollar('tlLoadText').textContent = '正在推演历史 · ' + m.stage; tlDollar('tlLoadBar').style.width = Math.round(m.f * 100) + '%'; }
     // ---------- 配色：相邻者不同色 ----------

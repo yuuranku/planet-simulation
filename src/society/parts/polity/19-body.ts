@@ -409,20 +409,21 @@
             q.died = y;
             q.coreAtDeath = [];
             redirectRebels(p, nd, y, -1);
-            if (q.king !== undefined)
+            if (how === 'revolution')
+                PPol[nd].republic = true;
+            if (q.king !== undefined && !PPol[nd].republic)
                 PPol[nd].king = y;
             if (q.crown !== undefined) {
                 const s = q.crown;
                 uncrown(p, y);
-                crown(nd, y, null, -1, s);
-            } // 改朝换代：新朝承继帝统
+                if (!PPol[nd].republic)
+                    crown(nd, y, null, -1, s);
+            } // 改朝换代：新朝承继帝统（共和国不称帝）
             const former = q.caps.at(-1).city;
             if (owner[q.cap] !== nd || peoples.closed[q.cap] || !human.total(q.cap))
                 moveCapital(nd, y, 'dynasty');
             else if (former >= 0 && alivePol(CPol.cities[former], y))
                 PPol[nd].caps[0].city = former;
-            if (how === 'revolution')
-                PPol[nd].republic = true;
             if (q.peakN >= 2)
                 ev(y, how === 'coup' || how === 'revolution' ? how : 'dynasty', { p: nd, q: p, r: PPol[nd].cap });
             return nd;

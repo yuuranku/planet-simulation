@@ -189,6 +189,8 @@ interface PersonScope {
         if (app.worldKey() !== r.worldKey)
             throw Error('生成期间已切换世界。');
         const list = records().slice(), at = replaceId ? list.findIndex((x: any) => x.id === replaceId) : -1;
+        if (replaceId && at < 0)
+            return null;
         if (at >= 0)
             list[at] = person;
         else
@@ -335,20 +337,25 @@ interface PersonScope {
         const btn = $('personReroll');
         if (!btn || btn.disabled)
             return;
+        const token = ++requestToken, originWorld = app.worldKey();
         btn.disabled = true;
         btn.textContent = '推演中…';
         try {
             const { id, worldKey, seed, ...base } = p.request;
             const req = { ...base, name: p.nameParts?.source === 'custom' ? p.name : base.name || '' };
             const next = await create(req, p.id);
-            show(next.id, { year: req.mode === 'birth' ? dateTime(next, next.birth) : G.Timeline.year, full: req.mode === 'birth' });
+            if (!next)
+                return;
+            if (!panel.hidden && view === 'person' && activeId === p.id && token === requestToken && app.worldKey() === originWorld)
+                show(next.id, { year: req.mode === 'birth' ? dateTime(next, next.birth) : G.Timeline.year, full: req.mode === 'birth' });
         }
         catch (error: any) {
-            if (btn.isConnected) {
+            if (btn.isConnected && token === requestToken) {
                 btn.textContent = '再推一次';
                 btn.disabled = false;
             }
-            app.toast?.('推演失败：' + error.message.split('\n')[0]);
+            if (token === requestToken)
+                app.toast?.('推演失败：' + error.message.split('\n')[0]);
         }
     }
     function storyHTML(p: any, time: any, all: any, st: any) {

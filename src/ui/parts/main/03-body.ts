@@ -880,7 +880,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 if (e.name === 'AbortError')
                     return false; // 用户取消
                 download(blob, rec.name);
-                toastMain(`当前环境不允许选择保存位置（例如页面嵌在其他页面中），已下载到浏览器默认的下载文件夹；在新标签页打开本页即可自选位置。${tail}`, 8000);
+                if (!(window as any).AndroidDownload)
+                    toastMain(`当前环境不允许选择保存位置（例如页面嵌在其他页面中），已下载到浏览器默认的下载文件夹；在新标签页打开本页即可自选位置。${tail}`, 8000);
                 return true;
             }
         }
@@ -1018,11 +1019,11 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (b.dataset.saveas !== undefined)
             exportWorld(w, 'saveAs');
         if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？`)) {
-            // 先等落盘成功再重绘：写入失败时列表回滚，UI 不假删除。
-            if (await storeSaved(list.filter((_: any, k: any) => k !== i))) {
+            const nextList = list.filter((_: any, k: any) => k !== i);
+            const ok = await storeSaved(nextList);
+            if (ok && !nextList.some((x: any) => x.key === w.key))
                 await files.del(w.key);
-                renderSaved();
-            }
+            renderSaved();
         }
     });
     mainDollar('importFile').addEventListener('change', (e: any) => { const f = e.target.files[0]; if (f)
@@ -1232,7 +1233,14 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return false; generate(stateOf(w), { name: w.name, ms: w.ms }); return true; },
             recreate: (w: any) => { if (!checkWorld(w))
                 return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
-            deleteWorld: async (w: any) => { if (w.builtin) return; const ok = await storeSaved(loadSaved().filter((x: any) => x.key !== w.key)); if (ok) await files.del(w.key); },
+            deleteWorld: async (w: any) => {
+                if (w.builtin) return false;
+                const nextList = loadSaved().filter((x: any) => !(x.key === w.key && x.engineVersion === w.engineVersion));
+                const ok = await storeSaved(nextList);
+                if (ok && !nextList.some((x: any) => x.key === w.key))
+                    await files.del(w.key);
+                return ok;
+            },
             renameWorld: renameSavedWorld,
             createWorld: () => G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true)
         });

@@ -7,6 +7,8 @@
                 if (rel[r] >= 0)
                     cnt[rel[r]]++;
             for (let f = 0; f < nRel; f++) {
+                if (nRel >= RCAP)
+                    break;
                 const F0 = RELS[f];
                 if (!relOn[f] || F0.depth >= 1 || y - F0.founded < 500 || y - F0.lastSchism < 450 || (F0.nSchism || 0) >= 2 || cnt[f] < Math.max(30, nR * 0.03))
                     continue; /* 每个宗教至多分出两派，派中不再分派 */

@@ -247,7 +247,7 @@
                     river = rn;
                 } });
             }
-            const cradle = { region: c0, valley, river: river ? river.name : null, x: R.cx[c0], y: R.cy[c0], score: valleyScore[c0] / best };
+            const cradle = { region: c0, valley, river: river ? river.name : null, x: R.cx[c0], y: R.cy[c0], score: valleyScore[c0] / Math.max(1e-9, best) };
             return cradle;
         });
         // 各摇篮的起步与节奏：条件最好的最早、最快；其余晚几百年、慢一些

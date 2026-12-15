@@ -571,7 +571,7 @@ interface Window {
             if (b.dataset.export !== undefined)
                 hooks.exportWorld(w);
             if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界的标记与改名也会一起删除。`)) {
-                await hooks.deleteWorld(w); // deleteWorld 内部先落盘成功才删句柄；等它完成再重绘，失败时不假删除
+                await hooks.deleteWorld(w);
                 renderHome();
             }
         });

@@ -573,8 +573,9 @@
         }
         const adminDays = new Float64Array(nR + 1).fill(Infinity);
         (enforceProvinces as any)(E, adminDays);
-        if (worksSim.enabled) worksSim.finish(E, owner, ev);
-        RPol.improvements = G.HistoryWorksSim.shapeLand(h, RPol, worksSim.exportRaw());
+        if (worksSim && worksSim.enabled) worksSim.finish(E, owner, ev);
+        if (worksSim && G.HistoryWorksSim)
+            RPol.improvements = G.HistoryWorksSim.shapeLand(h, RPol, worksSim.exportRaw());
         const { minTownPopulation, seatLand, townCapacity, residentsNeeded } = G.HistoryAdministration;
         const landPol = seatLand(h, RPol, CPol, E, opt.fullTerrain.P, opt.fullTerrain.Hy);
         const urbanPol = new Float64Array(nR + 1);
@@ -590,8 +591,18 @@
         });
         const otherTowns = (r: any) => urbanPol[r] - (localSeat[r] < 0 ? 0 : terminalCityPopulation[CPol.cities[localSeat[r]].idx]);
         const capacity = (r: any) => townCapacity(human.total(r)) - otherTowns(r);
+        let concentrated = false;
+        // 保护存续省份的唯一治所聚落不被 concentrate 扣空。
+        const protectedSeatCity = new Set<number>();
+        for (const X of PV) {
+            if (X.abolished != null || X.seat == null || X.seat < 0) continue;
+            const c = seatCity(X.seat, E);
+            if (c >= 0 && CPol.cities[c] && CPol.cities[c].idx >= 0)
+                protectedSeatCity.add(CPol.cities[c].idx);
+        }
         // 小国迁民设治时，迁出地和接收地都要给乡村留足人口。
         function concentrate(regions: any, seat: any) {
+            concentrated = true;
             const nearest = regions.filter((r: any) => r !== seat).sort((a: any, b: any) => kmBetween(a, seat) - kmBetween(b, seat));
             const need = () => Math.max(0, residentsNeeded(minTownPopulation + otherTowns(seat)) - human.total(seat));
             function transfer(r: any) {
@@ -617,7 +628,7 @@
                     : urbanPol[r] - townCapacity(Math.max(0, human.total(r) - need()));
                 for (const i of RPol.cities[r]) {
                     if (release <= 0) break;
-                    if (i === seatIdx || terminalCityPopulation[i] <= 0 || h.settlements[i].treeCity) continue;
+                    if (i === seatIdx || protectedSeatCity.has(i) || terminalCityPopulation[i] <= 0 || h.settlements[i].treeCity) continue;
                     const n = Math.min(release, terminalCityPopulation[i]);
                     terminalCityPopulation[i] -= n;
                     urbanPol[r] -= n;
@@ -669,6 +680,8 @@
                 concentrate(regions, siteRegion);
             recordCapital(q, E, 'final', siteRegion, -1);
         }
+        if (concentrated)
+            (enforceProvinces as any)(E, adminDays);
         recordPop(E);
         peoples.census(E,true);
         recordHuman(E, lastHumanTick);

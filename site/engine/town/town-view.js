@@ -2435,7 +2435,7 @@
       }
       const s = cam2.s, k = cam2.dpr * s, px = 1 / s;
       c.setTransform(k, 0, 0, k, cam2.dpr * (cam2.w / 2 - cam2.cx * s), cam2.dpr * (cam2.h / 2 - cam2.cy * s));
-      if(!sk)return this.region && this.drawRegion(c,cam2,px);
+      if(!sk) { this.labelHits = []; return this.region && this.drawRegion(c,cam2,px); }
       const H = sk.half;
       c.save();
       c.imageSmoothingEnabled = true;
@@ -3182,7 +3182,7 @@
       if (self.TownWorkGrounds && this.wonderInput && this.wonderInput.workSite) {
         self.TownWorkGrounds.drawWorldLayer(c, sk, this.wonderInput, s, px, this);
       }
-    if (sk.sitePlan?.kind === "heritage") drawHeritageGrounds(c, sk, this.wonderInput.heritage, px);
+    if (sk.sitePlan?.kind === "heritage" && this.wonderInput) drawHeritageGrounds(c, sk, this.wonderInput.heritage, px);
     if (self.TownNaturalGrounds && this.wonderInput && this.wonderInput.naturalSite) {
         self.TownNaturalGrounds.drawWorldLayer(c, sk, this.wonderInput, s, px, this);
       }
@@ -3410,7 +3410,7 @@
     const sp = skeleton.sitePlan;
     const cx = sp?.cx ?? skeleton.center[0], cy = sp?.cy ?? skeleton.center[1];
     if (skeleton.remnants || sp?.kind === "heritage") {
-      const span = Math.max(300, sp.radius * 2.7);
+      const span = Math.max(300, (sp?.radius || 120) * 2.7);
       return { cx, cy, width: span, height: span };
     }
     if (wonderSite) {
@@ -4106,6 +4106,8 @@
   // 独立实景没有分块详情，重访可直接复用地形和构筑物。每个世界只保留最近三幅。
   const siteCache = new WeakMap();
   let siteKey = null;
+  let workerSyncedJob = -1;
+  let pendingAudit = false;
   function viewKind() {
     if(opts?.inputType==="deepCityInput")return opts.inputArgs.layerKind==="cave"?"地下城镇":"海底城镇";
     if (opts?.inputType === "naturalInput") return "自然奇观";
@@ -4448,7 +4450,7 @@
       return;
     }
     const key = kind + "|" + text;
-    const l = skeleton.labels.find(l=>l.kind===kind && l.text===text);
+    const l = skeleton && skeleton.labels ? skeleton.labels.find(l=>l.kind===kind && l.text===text) : null;
     const original = l ? displayLabel(l, renderer.cityName) : text;
     const cur = labelNames[key] || original;
     const save = (v) => {
@@ -4690,6 +4692,9 @@
   function clampCam() {
     if (!skeleton) return;
     const H = skeleton.half, minS = Math.min(fitS(), Math.min(cam.w, cam.h) / (2 * H) * 0.9);
+    if (!Number.isFinite(cam.s) || cam.s <= 0) cam.s = minS;
+    if (!Number.isFinite(cam.cx)) cam.cx = 0;
+    if (!Number.isFinite(cam.cy)) cam.cy = 0;
     cam.s = Math.max(minS, Math.min(12, cam.s));
     cam.cx = Math.max(-H, Math.min(H, cam.cx));
     cam.cy = Math.max(-H, Math.min(H, cam.cy));
@@ -4769,7 +4774,11 @@
       if (last) {
         cam.cx -= (mx - last.mx) / cam.s;
         cam.cy -= (my - last.my) / cam.s;
-        zoomAt(d / last.d, mx, my);
+        if (last.d > 1e-3 && d > 1e-3) {
+          zoomAt(d / last.d, mx, my);
+        } else {
+          schedule();
+        }
       }
       last = { d, mx, my };
     });
@@ -4818,22 +4827,40 @@
       worker.onmessage = (e) => onWorker(e.data);
       worker.onerror = (e) => {
         busy = false;
+        requested.clear();
+        pendingAudit = false;
+        workerSyncedJob = -1;
+        if (worker) {
+          try { worker.terminate(); } catch (_err) {}
+          worker = null;
+        }
         status(viewKind() + "生成失败：" + (e.message || "线程错误"));
       };
     }
     return worker;
   }
-  var BUILD = "1705-town2";
+  var BUILD = "1705-town3";
   function onWorker(m) {
     if (m.job !== job) return;
     if (m.type === "error") {
       busy = false;
-      status(viewKind() + "生成失败：" + m.message.split("\n")[0]);
+      requested.clear();
+      pendingAudit = false;
+      status(viewKind() + "生成失败：" + String(m.message || "未知错误").split("\n")[0]);
       console.error(m.message);
       return;
     }
     if (m.type === "skeleton") {
       busy = false;
+      if (!m._fromCache) workerSyncedJob = job;
+      if (m._syncOnly) {
+        if (pendingAudit) {
+          pendingAudit = false;
+          if (worker) worker.postMessage({ type: "audit", job });
+        }
+        requestDetails();
+        return;
+      }
       skeleton = m.skeleton;
       cityExtent = layoutBounds(skeleton, input);
       metrics.workerSkeletonMs = metrics.cacheHit ? 0 : skeleton.timings.total;
@@ -4919,6 +4946,27 @@
       requested.delete(id);
     }
   }
+  function ensureWorkerSynced(forAudit) {
+    if (worker && workerSyncedJob === job) return true;
+    if (!input) return false;
+    if (forAudit) pendingAudit = true;
+    if (busy) return false;
+    const w = getWorker();
+    busy = true;
+    const syncJob = job;
+    const prevOnMsg = w.onmessage;
+    w.onmessage = (e) => {
+      const msg = e.data;
+      if (msg && msg.type === "skeleton" && msg.job === syncJob) {
+        w.onmessage = prevOnMsg;
+        onWorker({ ...msg, _syncOnly: true });
+        return;
+      }
+      if (prevOnMsg) prevOnMsg(e);
+    };
+    w.postMessage({ type: "skeleton", job: syncJob, input, axes, variant });
+    return false;
+  }
   function requestDetails() {
     clearTimeout(detailTimer);
     if (!skeleton || busy || cam.s < 0.33 || requested.size) return;
@@ -4927,6 +4975,7 @@
       if (job !== detailJob || !skeleton || !box2 || box2.hidden || busy || cam.s < 0.33 || requested.size) return;
       const ids = renderer.visibleIds(cam, 0.3).filter((id) => !renderer.hasDetail(id));
       if (!ids.length) return;
+      if (!ensureWorkerSynced(false)) return;
       const blocks = skeleton.blocks;
       ids.sort((a, b) => dist2(blocks[a].bbox) - dist2(blocks[b].bbox));
       const take = ids.slice(0, MOBILE ? 100 : 240);
@@ -5009,12 +5058,13 @@
       const cached = siteCache.get(world).get(siteKey);
       if (cached) {
         metrics.cacheHit = true;
-        onWorker({ type: "skeleton", job, skeleton: cached });
+        onWorker({ type: "skeleton", job, skeleton: cached, _fromCache: true });
         return;
       }
     }
     const w = getWorker();
     busy = true;
+    pendingAudit = false;
     w.postMessage({ type: "skeleton", job, input, axes, variant });
   }
   function syncAxes() {
@@ -5068,7 +5118,7 @@
       </dl><p class="town-poi-prose">按每户 ${h.household} 人、${h.unitArea} 平方米楼面估算。只计城内和沿街近郊住宅，扣除店面、货栈及公共建筑。${h.capacity<population?"居民较密，图内住宅低于参考面积标准。":""}</p></section>`;
   }
   function refugePanel(r) {
-    if (!r?.rows) return "";
+    if (!r?.rows?.length) return "";
     const heat={mana:"魔力炉井",geothermal:"地热泉",ley:"灵脉暖塔"}[r.heatSource];
     const supply=r.supplySource==="coast"?"海岸":"谷地";
     const name={monastery:"白昼隐修城",geothermal:"地热谷城",dome:"冰穹城"}[r.kind];
@@ -5307,8 +5357,9 @@
     inf.scrollTop = scroll;
   }
   function runAudit() {
-    if (!worker || !skeleton) return;
+    if (!skeleton) return;
     status("\u6B63\u5728\u9010\u5757\u751F\u6210\u5E76\u68C0\u67E5\u2026");
+    if (!ensureWorkerSynced(true)) return;
     worker.postMessage({ type: "audit", job });
   }
   async function open(o) {
@@ -5347,6 +5398,8 @@
     h.dataset.nameId = o.nameId || "city:" + o.idx;
     resize();
     renderer.sk = null;
+    renderer.labelHits = [];
+    pendingAudit = false;
     renderer._workAnchor = renderer._naturalAnchor = null;
     renderer.wonderInput = null;
     renderer.underground = false;
@@ -5360,6 +5413,7 @@
       worker.terminate();
       worker = null;
       busy = false;
+      workerSyncedJob = -1;
     }
     const t1 = performance.now();
     const m = await o.host.call(o.inputType || "cityInput", o.inputArgs ? { ...o.inputArgs, worldKey: o.host.worldKey() } : { idx: o.idx, worldKey: o.host.worldKey() });
@@ -5390,6 +5444,7 @@
       worker.terminate();
       worker = null;
       busy = false;
+      workerSyncedJob = -1;
     }
     const o = opts;
     opts = null;
@@ -5401,7 +5456,10 @@
     const w = createWorker();
     try {
       return await new Promise((res, rej) => {
-        w.onmessage = (e) => res(e.data.result);
+        w.onmessage = (e) => {
+          if (e.data && e.data.type === "error") rej(new Error(e.data.message || "分类计算失败"));
+          else res(e.data && e.data.result);
+        };
         w.onerror = (e) => rej(e);
         w.postMessage({ type: "classify", job: -9, input: m.data });
       });

@@ -456,20 +456,31 @@
         if (e.key === 'Tab' && S.follow && !e.repeat) {
             e.preventDefault();
             setCompare(true);
-            window.addEventListener('keyup', function up(ev: any) { if (ev.key === 'Tab') {
+            const endCompare = () => {
                 if (on)
                     setCompare(false);
-                window.removeEventListener('keyup', up);
-            } });
+                window.removeEventListener('keyup', upTab);
+                window.removeEventListener('blur', endCompare);
+            };
+            function upTab(ev: any) { if (ev.key === 'Tab') endCompare(); }
+            window.addEventListener('keyup', upTab);
+            window.addEventListener('blur', endCompare);
             return;
         }
         if (e.key === ' ') {
-            S.space = true;
-            window.addEventListener('keyup', function up(ev: any) { if (ev.key === ' ') {
-                S.space = false;
-                window.removeEventListener('keyup', up);
-            } });
             e.preventDefault();
+            if (e.repeat || S.space)
+                return;
+            S.space = true;
+            const endSpace = () => {
+                if (S)
+                    S.space = false;
+                window.removeEventListener('keyup', upSpace);
+                window.removeEventListener('blur', endSpace);
+            };
+            function upSpace(ev: any) { if (ev.key === ' ') endSpace(); }
+            window.addEventListener('keyup', upSpace);
+            window.addEventListener('blur', endSpace);
             return;
         }
         if (e.key === '[' || e.key === ']') {

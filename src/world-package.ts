@@ -192,8 +192,28 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
                 || point.length < 2 || !Number.isFinite(+point[0]) || !Number.isFinite(+point[1]))))) {
         throw new Error("地图嵌字无效");
     }
+    function isValidNameEntry([key, val]: [string, unknown]): boolean {
+        if (key === "__proto__" || key === "constructor" || key === "prototype") return false;
+        if (/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+)$/.test(key)) {
+            return typeof val === "string" && val.length <= 1000;
+        }
+        if (/^town(?::[a-zA-Z0-9_-]+)+$/.test(key)) {
+            if (typeof val === "string") return val.length <= 1000;
+            if (!val || typeof val !== "object" || Array.isArray(val)) return false;
+            const obj = val as Record<string, unknown>;
+            if (Object.keys(obj).some(k => k === "__proto__" || k === "constructor" || k === "prototype")) return false;
+            if (obj.names !== undefined) {
+                if (!obj.names || typeof obj.names !== "object" || Array.isArray(obj.names)) return false;
+                for (const [nk, nv] of Object.entries(obj.names as Record<string, unknown>)) {
+                    if (nk === "__proto__" || nk === "constructor" || nk === "prototype" || typeof nv !== "string" || nv.length > 1000) return false;
+                }
+            }
+            try { return JSON.stringify(obj).length <= 200000; } catch { return false; }
+        }
+        return false;
+    }
     if (!world.names || typeof world.names !== "object" || Array.isArray(world.names)
-        || Object.entries(world.names).some(([key, name]) => !/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+)$/.test(key) || typeof name !== "string" || name.length > 1000)) {
+        || Object.entries(world.names).some(entry => !isValidNameEntry(entry))) {
         throw new Error("地图命名无效");
     }
 

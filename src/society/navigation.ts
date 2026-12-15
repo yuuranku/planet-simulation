@@ -565,7 +565,8 @@
             if (!leg || cost + (leg.cost ?? leg.days) >= roadCost)
                 return road;
             const start = pts.length / 2;
-            pts.push(...leg.pts);
+            for (let k = 0; k < leg.pts.length; k++)
+                pts.push(leg.pts[k]);
             for (const d of leg.pointDays)
                 pointDays.push(days + d);
             segments.push({ start, end: pts.length / 2 - 1, startDay: days, endDay: days + leg.days, cls: 'offroad', roadId: null });

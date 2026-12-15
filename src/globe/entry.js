@@ -78,7 +78,8 @@ async function start(data) {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
   renderer.outputColorSpace = THREE.SRGBColorSpace; mount.appendChild(renderer.domElement);
   const scene = new THREE.Scene(), b0 = mount.getBoundingClientRect();
-  const camera = new THREE.PerspectiveCamera(38, b0.width / Math.max(1, b0.height), 0.01, 100); camera.position.set(0, 0.25, 3.4);
+  const initAspect = b0.width > 0 && b0.height > 0 ? b0.width / b0.height : 16 / 9;
+  const camera = new THREE.PerspectiveCamera(38, initAspect, 0.01, 100); camera.position.set(0, 0.25, 3.4);
   const controls = new OrbitControls(camera, renderer.domElement); controls.enablePan = false; controls.minDistance = 1.08; controls.maxDistance = 5.5; controls.enableDamping = false;
   const material = new THREE.MeshBasicMaterial(), planet = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), material); scene.add(planet);
   const naturalSurface = createNaturalSurface({ payload, draw });
@@ -107,8 +108,20 @@ async function start(data) {
       p.el.style.display = ''; p.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; p.el.style.opacity = Math.min(1, (facing - 0.25) * 4).toFixed(2);
     }
   }
-  let queued = false;
-  function draw() { if (queued || document.hidden) return; queued = true; requestAnimationFrame(() => { queued = false; celestial?.prepareFrame(); renderer.render(scene, camera); celestial?.updateLabels(); updatePlaces(); }); }
+  let queued = false, hostVisible = true, contextLost = false, disposed = false, rafId = 0;
+  function draw() {
+    if (queued || !hostVisible || document.hidden || contextLost || disposed) return;
+    queued = true;
+    rafId = requestAnimationFrame(() => {
+      queued = false;
+      rafId = 0;
+      if (!hostVisible || document.hidden || contextLost || disposed) return;
+      celestial?.prepareFrame();
+      renderer.render(scene, camera);
+      celestial?.updateLabels();
+      updatePlaces();
+    });
+  }
   function resize() { const { width, height } = mount.getBoundingClientRect(); if (width <= 0 || height <= 0) return; const prev = camera.aspect; camera.aspect = width / height; camera.updateProjectionMatrix(); celestial?.viewportChanged(prev); renderer.setPixelRatio(window.devicePixelRatio || 1); renderer.setSize(width, height, false); draw(); }
   const namesStub = { get: () => undefined, applyLabels() {}, attachEditor() {}, destroy() {} };
   const celestial = createCelestial({ scene, planet, camera, controls, mount, payload, names: namesStub, draw, surfaceUniforms: naturalSurface.uniforms, anisotropy: renderer.capabilities.getMaxAnisotropy() });
@@ -130,8 +143,61 @@ async function start(data) {
     material.needsUpdate = true; status.textContent = ''; draw();
   }
   controls.addEventListener('change', draw);
-  new ResizeObserver(resize).observe(mount);
+  const resizeObserver = new ResizeObserver(resize);
+  resizeObserver.observe(mount);
   document.addEventListener('visibilitychange', draw);
+  const onHostVisibility = e => {
+    if (e.source !== parent || !e.data || e.data.type !== 'globe-visibility') return;
+    hostVisible = Boolean(e.data.visible);
+    celestial?.setHostVisible?.(hostVisible);
+    if (!hostVisible) {
+      if (rafId) { cancelAnimationFrame(rafId); rafId = 0; queued = false; }
+    } else {
+      resize();
+      draw();
+    }
+  };
+  window.addEventListener('message', onHostVisibility);
+  const onContextLost = e => {
+    e.preventDefault();
+    contextLost = true;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; queued = false; }
+    celestial?.setHostVisible?.(false);
+    status.textContent = 'WebGL 图形上下文已断开，正在尝试恢复（如仍黑屏请关闭重开球体）…';
+  };
+  const onContextRestored = () => {
+    contextLost = false;
+    status.textContent = '';
+    if (hostVisible) celestial?.setHostVisible?.(true);
+    resize();
+    draw();
+  };
+  renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
+  renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
+  const disposeGlobe = () => {
+    if (disposed) return;
+    disposed = true;
+    if (rafId) { cancelAnimationFrame(rafId); rafId = 0; queued = false; }
+    resizeObserver.disconnect();
+    document.removeEventListener('visibilitychange', draw);
+    window.removeEventListener('message', onHostVisibility);
+    renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
+    renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
+    celestial?.dispose?.();
+    naturalSurface.dispose?.();
+    for (const tex of themeTextures.values()) {
+      if (tex.image && typeof tex.image.close === 'function') { try { tex.image.close(); } catch (_e) {} }
+      tex.dispose();
+    }
+    themeTextures.clear();
+    planet.geometry.dispose();
+    material.dispose();
+    graticule.geometry.dispose();
+    graticule.material.dispose();
+    controls.dispose();
+    renderer.dispose();
+  };
+  window.addEventListener('pagehide', disposeGlobe);
   themeSelect.addEventListener('change', e => selectTheme(e.target.value).catch(err => status.textContent = '纹理加载失败：' + err.message));
   document.getElementById('globe-graticule').addEventListener('change', e => { graticule.visible = e.target.checked; draw(); });
   const cloudControl = document.getElementById('globe-clouds');
@@ -153,6 +219,16 @@ async function start(data) {
   window.WorldAtlasMapLoading?.ready();
   parent.postMessage({ type: 'globe-ready' }, '*');
 }
+let globeStarted = false;
 document.getElementById('atlas-link').addEventListener('click', e => { e.preventDefault(); parent.postMessage({ type: 'globe-close' }, '*'); });
-window.addEventListener('message', e => { if (e.data && e.data.type === 'globe-world') start(e.data).catch(err => { status.textContent = '此设备无法启用 WebGL 球体：' + err.message; window.WorldAtlasMapLoading.fail(status.textContent); console.error(err); }); });
+window.addEventListener('message', e => {
+  if (e.source !== parent || !e.data || e.data.type !== 'globe-world' || globeStarted) return;
+  globeStarted = true;
+  start(e.data).catch(err => {
+    globeStarted = false;
+    status.textContent = '此设备无法启用 WebGL 球体：' + err.message;
+    window.WorldAtlasMapLoading.fail(status.textContent);
+    console.error(err);
+  });
+});
 parent.postMessage({ type: 'globe-loaded' }, '*');

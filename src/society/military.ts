@@ -558,15 +558,21 @@
             }
             // 常备兵：驻在出发地 / 目标地及邻区的部队；守方还可从都城调主力来援
             if (p >= 0 && !ring) {
-                const joined = attacking ? standingNear(p, r, .7) : standingNear(p, r, .85, { capitalReach: days * .55 });
-                for (const j of joined) {
+                const rawJoined = attacking ? standingNear(p, r, .7) : standingNear(p, r, .85, { capitalReach: days * .55 });
+                const joined: any[] = [];
+                for (const j of rawJoined) {
                     const travel = j.far ? j.km / 22 : attacking ? G.HumanAnchors.travelDays(edge, null, null) : 0;
+                    if (!Number.isFinite(travel) || travel * 2 >= days) {
+                        j.station.free += j.n;
+                        continue;
+                    }
                     j.travel = travel;
                     const extra = Math.min(remaining(j.station.r), j.n * .6 * fraction * (.25 + travel / 120));
                     if (extra > 0)
                         spend(j.station.r, extra, 0);
                     force.supply.extraFood += extra;
                     force.supply.requested += extra;
+                    joined.push(j);
                 }
                 const before = force.groups.length;
                 joinStanding(force, joined);
@@ -604,8 +610,10 @@
                     force.mobilized += n;
                     force.requested += n;
                     used.set(key(r, g), occupied + n);
-                    spend(r, n * .25 * unit.foodNeed, n * productionPerPerson * .5);
-                    force.supply.extraFood += n * .25 * unit.foodNeed;
+                    const watchExtra = n * .25 * unit.foodNeed, watchLabor = n * productionPerPerson * .5;
+                    spend(r, watchExtra, watchLabor);
+                    force.supply.extraFood += watchExtra;
+                    force.supply.lostProduction += watchLabor;
                 }
             }
             if (force.mobilized) {

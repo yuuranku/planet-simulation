@@ -280,8 +280,12 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         G.TileStore?.forWorld(worldKey, d.W, d.H).then((store: any) => {
             if (this.gen === generation) this.tileStore = store;
         }).catch(() => {});
-        this.fit();
-        this.fitted = true;
+        if (this.vw > 0 && this.vh > 0) {
+            this.fit();
+            this.fitted = true;
+        } else {
+            this.fitted = false;
+        }
         this.refreshRaster();
     };
     // Keep each polyline continuous on the cylinder, including its dash phase.
@@ -488,9 +492,16 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
     MP.resize = function (this: any) {
         const r = this.cv.getBoundingClientRect(), dpr = G.AtlasViewport.pixelRatio();
         const w = Math.round(r.width * dpr), h = Math.round(r.height * dpr), oldW = this.vw, anchor = G.mapAnchor;
+        if (r.width <= 0 || r.height <= 0) {
+            this.vw = 0;
+            this.vh = 0;
+            return;
+        }
         if (w === this.cv.width && h === this.cv.height && dpr === this.dpr && r.width === this.vw && r.height === this.vh) {
-            if (this.d && !this.fitted)
+            if (this.d && !this.fitted) {
                 this.fit();
+                this.fitted = true;
+            }
             this.clamp();
             this.draw();
             this.scheduleFrame();
@@ -529,15 +540,17 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
             c.fillRect(0, 0, w, h);
             c.drawImage(snap, Math.round(dx * dpr), 0);
         }
-        if (this.d && !this.fitted)
+        if (this.d && !this.fitted) {
             this.fit();
+            this.fitted = true;
+        }
         this.clamp();
         this.draw();
         this.scheduleFrame();
     };
-    MP.fitScale = function (this: any) { if (!this.d)
+    MP.fitScale = function (this: any) { if (!this.d || this.vw <= 0 || this.vh <= 0)
         return 1; const f = Math.min(this.vw / this.W, this.vh / this.H); return this.vw < this.vh ? Math.max(f, this.vh / this.H * 0.62) : f; };
-    MP.fit = function (this: any) { if (!this.d)
+    MP.fit = function (this: any) { if (!this.d || this.vw <= 0 || this.vh <= 0)
         return; this.stopMotion(); this.detail.release(); const s = this.fitScale(); this.view.s = s; this.view.x = (this.vw - this.W * s) / 2; this.view.y = (this.vh - this.H * s) / 2; };
     MP.minScale = function (this: any) { return this.fitScale() * 0.85; };
     MP.maxScale = function (this: any) { return this.fitScale() * 48; };

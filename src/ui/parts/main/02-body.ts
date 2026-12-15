@@ -922,13 +922,15 @@ declare let auxOpen: any;
         const wrap = mainDollar('globeWrap');
         wrap.hidden = !on;
         document.querySelector('[data-tool=globe]')!.classList.toggle('on', on);
+        let frame: any = mainDollar('globeFrame');
         if (!on) {
+            if (frame && frame.contentWindow)
+                frame.contentWindow.postMessage({ type: 'globe-visibility', visible: false }, location.origin);
             map.resize();
             return;
         }
         if (!mainDollar('tip').hidden)
             mainDollar('tip').hidden = true;
-        let frame: any = mainDollar('globeFrame');
         if (!frame) {
             frame = document.createElement('iframe');
             frame.id = 'globeFrame';
@@ -938,8 +940,12 @@ declare let auxOpen: any;
         }
         else if (!globeSent && globeLoaded)
             frame.contentWindow.location.reload();
-        else if (globeSent && appMain.magic && ['magic','compo'].includes(appMain.topic()))
-            frame.contentWindow.postMessage({type:'globe-magic-view',options:G.MagicMap.globeOptions(appMain)},location.origin);
+        else {
+            if (frame.contentWindow)
+                frame.contentWindow.postMessage({ type: 'globe-visibility', visible: true }, location.origin);
+            if (globeSent && appMain.magic && ['magic','compo'].includes(appMain.topic()))
+                frame.contentWindow.postMessage({type:'globe-magic-view',options:G.MagicMap.globeOptions(appMain)},location.origin);
+        }
     }
     function bitmapFrom(rgba: any, w: any, h: any) {
         const data = new ImageData(new Uint8ClampedArray(rgba.buffer || rgba), w, h);

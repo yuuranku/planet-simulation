@@ -311,7 +311,7 @@
         fillCityPop(pop, nT, T);
         const nTf = Math.ceil(E / FSTEP) + 1, Tf = (j: any) => Math.min(E, j * FSTEP), popF = new Float32Array(nC * nTf);
         fillCityPop(popF, nTf, Tf);
-        const popAt = (i: any, y: any) => { const t = y / STEP, j = Math.min(nT - 2, Math.floor(t)), f = t - j; return pop[i * nT + j] * (1 - f) + pop[i * nT + j + 1] * f; };
+        const popAt = (i: any, y: any) => { if (nT <= 1) return pop[i * nT]; const t = y / STEP, j = Math.max(0, Math.min(nT - 2, Math.floor(t))), f = Math.max(0, Math.min(1, t - j)); return pop[i * nT + j] * (1 - f) + pop[i * nT + j + 1] * f; };
         cities.forEach((c: any, i: any) => { let mx = 0, my = 0; for (let j = 0; j < nT; j++)
             if (pop[i * nT + j] > mx) {
                 mx = pop[i * nT + j];

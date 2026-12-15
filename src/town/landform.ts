@@ -127,6 +127,7 @@ interface LfLineBounds {
     let carry = 0;
     for (let i = 2; i < P2.length; i += 2) {
       const ax = P2[i - 2], ay = P2[i - 1], bx = P2[i], by = P2[i + 1], L = Math.hypot(bx - ax, by - ay);
+      if (L <= 0) continue;
       let t = ds - carry;
       while (t <= L) {
         out.push(ax + (bx - ax) * t / L, ay + (by - ay) * t / L);

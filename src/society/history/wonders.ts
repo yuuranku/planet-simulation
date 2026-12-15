@@ -647,7 +647,7 @@
                     x: c.x, y: c.y, r: c.r, city: c.lost ? -1 : c.idx, cityAt: [[c.founded, c.idx]],
                     culture, form: nm.nick, bp: proto.bp, cityForm,
                     builder: {
-                        q: o >= 0 ? o : -1, lin: qObj ? qObj.lin : -1,
+                        p: o >= 0 ? o : -1, q: o >= 0 ? o : -1, lin: qObj ? qObj.lin : -1,
                         country: polityShort(qObj, yRef) || '古邦',
                         ruler: qObj?.rulers?.length ? dated(qObj.rulers, yRef)[1] : '',
                         architect: makeArchitect(h && h.civLib, qObj ? qObj.civ : 0, rnd)

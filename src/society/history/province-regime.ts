@@ -191,7 +191,8 @@
             // 省数：按分量定，小国也至少分出 min 个（国土放得下时）
             const towns = townsOf[k].sort((a: any, b: any) => b.pop - a.pop);
             // 省数：人口占比与国土占比各算一半；人口多的国家切得多，地广人稀的国家省少而大
-            let n = Math.max(1, Math.round((cPop[k] / sPop * POP_SHARE + cArea[k] / sArea * (1 - POP_SHARE)) * COUNT_SCALE / prof.q));
+            const popFrac = sPop > 0 ? cPop[k] / sPop : cArea[k] / sArea;
+            let n = Math.max(1, Math.round((popFrac * POP_SHARE + cArea[k] / sArea * (1 - POP_SHARE)) * COUNT_SCALE / prof.q));
             if (cls === 'city')
                 n = Math.max(n, Math.min(towns.length, 5));
             n = Math.max(n, prof.min, prof.max > 1 ? Math.ceil(cArea[k] / PROV_AREA_MAX) : 1);
@@ -421,7 +422,8 @@
         }
         // 行政制：省数 ≥ 8 时天险不再是界（犬牙交错），小国沿山河
         function adminMul(k: any) {
-            const n = Math.round((cPop[k] / sPop * POP_SHARE + cArea[k] / sArea * (1 - POP_SHARE)) * COUNT_SCALE);
+            const popFrac = sPop > 0 ? cPop[k] / sPop : cArea[k] / sArea;
+            const n = Math.round((popFrac * POP_SHARE + cArea[k] / sArea * (1 - POP_SHARE)) * COUNT_SCALE);
             const s = n >= 8 ? 1 : n >= 4 ? .6 : .2;
             const A = TERRAIN.admin, B = TERRAIN.adminHard;
             return A.map((v: any, i: any) => v + (B[i] - v) * s);

@@ -17,6 +17,8 @@ const STEMS = [
   { stem: "creation", builtDir: "site/engine/core/parts/creation", out: "site/engine/core/creation.js" },
   { stem: "noise", builtDir: "site/engine/core/parts/noise", out: "site/engine/core/noise.js" },
   { stem: "climate", builtDir: "site/engine/core/parts/climate", out: "site/engine/core/climate.js" },
+  { stem: "hydro", builtDir: "site/engine/core/parts/hydro", out: "site/engine/core/hydro.js" },
+  { stem: "planet", builtDir: "site/engine/core/parts/planet", out: "site/engine/core/planet.js" },
 ];
 
 for (const { stem, builtDir, out } of STEMS) {

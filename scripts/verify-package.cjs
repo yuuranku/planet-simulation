@@ -1,0 +1,124 @@
+"use strict";
+// 统一包校验（docs/packaging.md §9 第 4 项），本地与 CI 共用同一脚本。
+// 用法: node scripts/verify-package.cjs [--site <目录, 默认 site>] [--manifest <路径>]
+// 检查: 关键文件齐全非空、版本号四处一致（config / server.py / android / 页面标题）、
+//       index.html 引用的带戳脚本存在、worker importScripts 依赖存在、
+//       manifest 字段与 payload 哈希一致。
+const fs = require("node:fs");
+const path = require("node:path");
+const { readVersion, versionBuild, versionCode, computePayloadInfo } = require("./payload-info.cjs");
+
+const root = path.resolve(__dirname, "..");
+function arg(name, def) {
+  const i = process.argv.indexOf(name);
+  return i >= 0 && process.argv[i + 1] ? process.argv[i + 1] : def;
+}
+const siteDir = path.resolve(root, arg("--site", "site"));
+const manifestPath = arg("--manifest");
+
+const fails = [];
+const ok = (msg) => console.log(`  ok: ${msg}`);
+const fail = (msg) => { fails.push(msg); console.log(`  FAIL: ${msg}`); };
+
+console.log(`verify-package: site=${path.relative(root, siteDir) || "."}`);
+
+// 1. 关键文件
+const KEY_FILES = [
+  "index.html",
+  "engine/index.html",
+  "engine/core/worker.js",
+  "engine/core/history/polity.js",
+  "engine/globe/globe-bundle.js",
+  "engine/app/world-package.js",
+  "engine/app/terrain-analysis.wasm",
+];
+for (const rel of KEY_FILES) {
+  const p = path.join(siteDir, rel);
+  if (fs.existsSync(p) && fs.statSync(p).size > 0) ok(`${rel} 存在且非空`);
+  else fail(`${rel} 缺失或为空`);
+}
+
+// 2. 版本单一来源一致性
+const version = readVersion(root);
+const expectBuild = versionBuild(version);
+const py = fs.readFileSync(path.join(root, "windows/server.py"), "utf8");
+const pyVer = py.match(/APP_VERSION\s*=\s*'([^']+)'/);
+const pyBuild = py.match(/BUILD\s*=\s*b'([^']+)'/);
+if (pyVer && pyVer[1] === version) ok(`windows/server.py APP_VERSION=${version}`);
+else fail(`windows/server.py APP_VERSION 与单一来源不一致 (${pyVer ? pyVer[1] : "未找到"} != ${version})`);
+if (pyBuild && pyBuild[1] === expectBuild) ok(`windows/server.py BUILD=${expectBuild}`);
+else fail(`windows/server.py BUILD 与版本派生不一致 (${pyBuild ? pyBuild[1] : "未找到"} != ${expectBuild})`);
+
+const gradle = fs.readFileSync(path.join(root, "android/build.gradle"), "utf8");
+const vn = gradle.match(/versionName\s+'([^']+)'/);
+const vc = gradle.match(/versionCode\s+(\d+)/);
+if (vn && vn[1] === version) ok(`android versionName=${version}`);
+else fail(`android versionName 与单一来源不一致 (${vn ? vn[1] : "未找到"} != ${version})`);
+const expectCode = String(versionCode(version));
+if (vc && vc[1] === expectCode) ok(`android versionCode=${expectCode}`);
+else fail(`android versionCode 应为 ${expectCode} (实际 ${vc ? vc[1] : "未找到"})`);
+
+const engineIndex = path.join(siteDir, "engine/index.html");
+if (fs.existsSync(engineIndex)) {
+  const html = fs.readFileSync(engineIndex, "utf8");
+  if (html.includes(`<title>星球推演 ${version}</title>`)) ok(`engine/index.html 标题版本 ${version}`);
+  else fail(`engine/index.html 标题与版本不一致`);
+
+  // 3. index.html 中带戳引用的文件必须存在
+  const engineDir = path.dirname(engineIndex);
+  const refs = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|wasm))[^"]*"/g)].map((m) => m[1]);
+  let checked = 0;
+  for (const ref of refs) {
+    if (/^(https?:|data:)/.test(ref)) continue;
+    const target = path.resolve(engineDir, ref);
+    checked++;
+    if (!fs.existsSync(target)) fail(`index.html 引用缺失: ${ref}`);
+  }
+  if (checked > 0) ok(`index.html 引用的 ${checked} 个文件均存在`);
+}
+
+// 4. worker importScripts 依赖存在（按 worker.js 所在目录解析）
+const workerPath = path.join(siteDir, "engine/core/worker.js");
+if (fs.existsSync(workerPath)) {
+  const src = fs.readFileSync(workerPath, "utf8");
+  const seg = src.match(/importScripts\(\.\.\.\[([\s\S]*?)\]\.map/);
+  if (seg) {
+    const deps = [...seg[1].matchAll(/['"]([^'"]+\.js)['"]/g)].map((m) => m[1]);
+    const coreDir = path.dirname(workerPath);
+    let missing = 0;
+    for (const dep of deps) {
+      if (!fs.existsSync(path.resolve(coreDir, dep))) { fail(`worker 依赖缺失: ${dep}`); missing++; }
+    }
+    if (missing === 0) ok(`worker importScripts 的 ${deps.length} 个依赖均存在`);
+  } else {
+    fail("worker.js 中未找到 importScripts 清单段");
+  }
+}
+
+// 5. manifest（如提供）
+if (manifestPath) {
+  const mp = path.resolve(root, manifestPath);
+  let m = null;
+  try { m = JSON.parse(fs.readFileSync(mp, "utf8")); } catch (e) { fail(`manifest 无法解析: ${e.message}`); }
+  if (m) {
+    if (m.specVersion === 1 && m.app === "planet-simulation") ok("manifest 头字段正确");
+    else fail(`manifest specVersion/app 不正确: ${m.specVersion}/${m.app}`);
+    if (m.version === version) ok(`manifest version=${version}`);
+    else fail(`manifest version 与单一来源不一致 (${m.version} != ${version})`);
+    if (m.build === expectBuild) ok(`manifest build=${expectBuild}`);
+    else fail(`manifest build 不一致 (${m.build} != ${expectBuild})`);
+    if (m.entry === "index.html" && m.channel && m.os && m.arch) ok(`manifest channel/os/arch/entry 齐全 (${m.channel} ${m.os}/${m.arch})`);
+    else fail("manifest channel/os/arch/entry 不完整");
+    const info = computePayloadInfo(siteDir);
+    if (m.payloadFiles === info.payloadFiles) ok(`manifest payloadFiles=${info.payloadFiles}`);
+    else fail(`manifest payloadFiles 不一致 (${m.payloadFiles} != ${info.payloadFiles})`);
+    if (m.payloadSha256 === info.payloadSha256) ok("manifest payloadSha256 一致");
+    else fail("manifest payloadSha256 与当前 payload 不一致");
+  }
+}
+
+if (fails.length > 0) {
+  console.error(`verify-package: ${fails.length} 项失败`);
+  process.exit(1);
+}
+console.log("verify-package: PASS");

@@ -12,7 +12,9 @@
     "build:sim-parts": "node scripts/build-sim-parts.cjs",
     "build:all": "npm run build:ts && npm run build:town-worker && npm run build:town-lab && npm run build:ui-parts && npm run build:society-parts && npm run build:globe && npm run build:world-package && npm run build:sim-parts",
     "build:ts": "node scripts/build-ts.cjs",
-    "check:types": "tsc --noEmit"
+    "check:types": "tsc --noEmit",
+    "prepare:single": "node scripts/prepare-single.cjs",
+    "verify:package": "node scripts/verify-package.cjs"
   },
   "dependencies": {
     "fast-png": "8.0.0",

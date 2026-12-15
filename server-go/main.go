@@ -7,8 +7,11 @@
 //   - 带版本查询参数（?v= / ?build=）的非 HTML 资源长期强缓存，其余每次校验；
 //   - .wasm 等类型按与 Python 版一致的映射返回。
 //
-// 构建产物是一个不依赖任何第三方包的独立可执行文件：把 exe 放在 site/ 文件夹旁
-// （或以 -site 指定、或在仓库根目录运行）即可，无需预装 Python/Node。
+// 构建产物是一个不依赖任何第三方包的独立可执行文件，两种形态：
+//   - 完整包/开发：exe 放在 site/ 文件夹旁（或以 -site 指定、或在仓库根目录运行）；
+//   - 单文件（-tags payload 构建，docs/packaging.md §5）：payload 内嵌进 exe，
+//     启动时按版本比对自解压到用户目录后服务，免手动解压。
+// 均无需预装 Python/Node。
 package main
 
 import (
@@ -221,12 +224,35 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "不自动打开浏览器")
 	flag.Parse()
 
-	site, err := findSite(*siteFlag)
-	if err != nil {
-		fmt.Println(err.Error())
-		os.Exit(1)
-	}
+	// 单文件渠道（docs/packaging.md §5）：无显式 -site 时先走自解压；
+	// 命中已运行的同版本实例直接复用退出；失败回退旧查找不阻断启动。
+	explicitSite := *siteFlag != "" || os.Getenv("PLANET_SITE") != ""
+	site := ""
 	portFile := filepath.Join(exeDir(), PortFileName)
+	if !explicitSite && hasEmbeddedPayload() {
+		res, rerr := resolveEmbedded()
+		if rerr != nil {
+			fmt.Printf("自解压 payload 失败，回退到旧查找：%v\n", rerr)
+		} else if res.runningPort > 0 {
+			url := fmt.Sprintf("http://127.0.0.1:%d/?v=%s", res.runningPort, AppVersion)
+			fmt.Printf("星球推演 %s 已启动。\n%s\n", AppVersion, url)
+			if !*noBrowser && !openBrowser(url) {
+				fmt.Println("请在浏览器中打开上面的地址。")
+			}
+			return
+		} else {
+			site = res.siteDir
+			portFile = filepath.Join(res.stateDir, PortFileName)
+		}
+	}
+	if site == "" {
+		var err error
+		site, err = findSite(*siteFlag)
+		if err != nil {
+			fmt.Println(err.Error())
+			os.Exit(1)
+		}
+	}
 	build := []byte(Build)
 
 	port, listener, err := startLocal(site, portFile, build)

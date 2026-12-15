@@ -4,7 +4,7 @@ package main
 // 同版或更新版本的运行实例（命中则不解压），再按版本/哈希释放自己的资源。
 // 不同版本的资源目录互不替换：旧版服务在跑时启动新版，新版解压到自己的目录、
 // 在新端口服务，旧服务读到的文件不受影响；反之新版在跑时启动旧版，旧版只打开
-// 新版的页面并退出。并发启动用进程内 PID 临时目录 + 提取锁，避免共用同一临时目录。
+// 新版的页面并退出。并发启动用 PID 临时目录 + 提取锁，未持锁者不得替换正式目录。
 // 无内嵌 payload（开发构建 / ZIP 完整包）时整条路径不走，行为与旧版一致。
 
 import (
@@ -28,15 +28,19 @@ type payloadManifest struct {
 }
 
 type embeddedResolution struct {
-	siteDir      string
-	stateDir     string
-	runningPort  int    // >0：已有同版或更新版实例在跑，端口为该实例端口（不解压直接复用）
-	runningBuild string // 运行中实例的构建号（数字串）
+	siteDir        string
+	stateDir       string
+	runningPort    int    // >0：已有同版或更新版实例在跑，端口为该实例端口（不解压直接复用）
+	runningBuild   string // 运行中实例的构建号（数字串）
+	runningVersion string // 运行中实例的版本号（manifest 或引擎页标题）
+	payloadSha256  string // 本进程内嵌 payload 的哈希（供端口复用入口二次校验）
 }
 
-// 释放完整性检查的关键文件（与 scripts/verify-package.cjs 同一张表）。
+// 释放完整性检查的关键文件，与 scripts/verify-package.cjs 的 KEY_FILES 同一张表
+// （含地图入口 engine/index.html：首页能开不等于地图能加载）。
 var payloadKeyFiles = []string{
 	"index.html",
+	"engine/index.html",
 	"engine/core/worker.js",
 	"engine/core/history/polity.js",
 	"engine/globe/globe-bundle.js",
@@ -115,61 +119,142 @@ func payloadComplete(dir string, embedded payloadManifest) bool {
 	return true
 }
 
-// probeRunningBuild 探身份端点：返回运行实例的构建号（纯数字才算本程序实例）。
-func probeRunningBuild(client *http.Client, port int) (string, bool) {
+// parseVersion 按段解析点分版本号（段内非数字后缀截断，如 4rc1→4）；空段记 0。
+func parseVersion(s string) []int {
+	parts := strings.Split(s, ".")
+	out := make([]int, len(parts))
+	for i, p := range parts {
+		end := 0
+		for end < len(p) && p[end] >= '0' && p[end] <= '9' {
+			end++
+		}
+		if end > 0 {
+			out[i], _ = strconv.Atoi(p[:end])
+		}
+	}
+	return out
+}
+
+// compareVersions 逐段比较：返回 1(a>b)/-1(a<b)/0(相等)，缺段补 0。
+// 不能拿去点构建号当整数比：1.7.0.10→17010 会大于 1.7.1.0→1710，顺序反转。
+func compareVersions(a, b []int) int {
+	n := len(a)
+	if len(b) > n {
+		n = len(b)
+	}
+	for i := 0; i < n; i++ {
+		var av, bv int
+		if i < len(a) {
+			av = a[i]
+		}
+		if i < len(b) {
+			bv = b[i]
+		}
+		if av != bv {
+			if av > bv {
+				return 1
+			}
+			return -1
+		}
+	}
+	return 0
+}
+
+type runningInfo struct {
+	build       string
+	version     string
+	sha         string
+	hasManifest bool
+}
+
+// probeInstance 探运行中实例：身份端点确认是本程序，manifest.json 给出版本与
+// 内容哈希；无 manifest 时从引擎页标题读版本（标题格式见包校验的版本一致性检查）。
+func probeInstance(client *http.Client, port int) (runningInfo, bool) {
+	var info runningInfo
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
 	resp, err := client.Get(base + IdentityPath)
 	if err != nil {
-		return "", false
+		return info, false
 	}
-	defer resp.Body.Close()
 	got, err := io.ReadAll(io.LimitReader(resp.Body, 64))
+	resp.Body.Close()
 	if err != nil {
-		return "", false
+		return info, false
 	}
 	b := strings.TrimSpace(string(got))
 	if b == "" {
-		return "", false
+		return info, false
 	}
 	for _, r := range b {
 		if r < '0' || r > '9' {
-			return "", false
+			return info, false
 		}
 	}
-	return b, true
+	info.build = b
+
+	if resp2, err := client.Get(base + "/manifest.json"); err == nil {
+		data, rerr := io.ReadAll(io.LimitReader(resp2.Body, 8192))
+		resp2.Body.Close()
+		if rerr == nil && resp2.StatusCode == http.StatusOK {
+			if m, perr := parseManifest(data); perr == nil && m.Version != "" {
+				info.version = m.Version
+				info.sha = m.PayloadSha256
+				info.hasManifest = true
+			}
+		}
+	}
+	if info.version == "" {
+		if resp3, err := client.Get(base + "/engine/index.html"); err == nil {
+			data, rerr := io.ReadAll(io.LimitReader(resp3.Body, 16384))
+			resp3.Body.Close()
+			if rerr == nil {
+				if i := strings.Index(string(data), "星球推演 "); i >= 0 {
+					rest := string(data)[i+len("星球推演 "):]
+					end := 0
+					for end < len(rest) && (rest[end] >= '0' && rest[end] <= '9' || rest[end] == '.') {
+						end++
+					}
+					info.version = strings.Trim(rest[:end], ".")
+				}
+			}
+		}
+	}
+	return info, true
 }
 
-func buildNumber(s string) (int, bool) {
-	n, err := strconv.Atoi(s)
-	return n, err == nil
-}
-
-// acquireExtractLock 提取互斥：O_EXCL 锁文件，等待至多 15 秒，过期的锁（30 秒）可接管。
-// 返回的 release 必须在提取/校验完成后调用；失败退避不阻塞启动路径本身（拿不到锁的
-// 调用方仍有 PID 隔离的临时目录与版本专属目标目录兜底）。
-func acquireExtractLock(appDir string) func() {
+// acquireExtractLock 提取互斥：O_EXCL 锁文件，等待至多 15 秒。返回值 ok=false
+// 表示超时未获锁，调用方不得解压替换正式目录，只能复检资源后重试或提示重试。
+// 滞留 120 秒的锁（持锁进程已不在）改名接管而非直删，原持有者按锁内容 PID 核对后释放，
+// 不会误删新持有者的锁。
+func acquireExtractLock(appDir string) (func(), bool) {
 	lockPath := filepath.Join(appDir, ".extract.lock")
+	myMark := fmt.Sprintf("%d %d\n", os.Getpid(), time.Now().Unix())
+	release := func() {
+		if data, err := os.ReadFile(lockPath); err == nil && strings.TrimSpace(string(data)) == strings.TrimSpace(myMark) {
+			_ = os.Remove(lockPath)
+		}
+	}
 	deadline := time.Now().Add(15 * time.Second)
 	for {
 		f, err := os.OpenFile(lockPath, os.O_CREATE|os.O_EXCL|os.O_WRONLY, 0o644)
 		if err == nil {
-			_, _ = fmt.Fprintf(f, "%d %d\n", os.Getpid(), time.Now().Unix())
+			_, _ = f.WriteString(myMark)
 			f.Close()
-			return func() { _ = os.Remove(lockPath) }
+			return release, true
 		}
-		if st, serr := os.Stat(lockPath); serr == nil && time.Since(st.ModTime()) > 30*time.Second {
-			_ = os.Remove(lockPath)
+		if st, serr := os.Stat(lockPath); serr == nil && time.Since(st.ModTime()) > 120*time.Second {
+			_ = os.Rename(lockPath, fmt.Sprintf("%s.stale-%d", lockPath, os.Getpid()))
 			continue
 		}
 		if time.Now().After(deadline) {
-			return func() {}
+			return func() {}, false
 		}
 		time.Sleep(100 * time.Millisecond)
 	}
 }
 
-// resolveEmbedded 是 §5 的步骤 2–3：先探测同版或更新版实例（命中则不解压、不覆盖），
-// 再在提取锁内按版本专属目录释放或复用已释放资源。
+// resolveEmbedded 是 §5 的步骤 2–3：先探测同版或更新版实例（同版还须内容哈希一致才复用），
+// 命中则不解压、不覆盖；再在提取锁内按版本专属目录释放或复用已释放资源。
 func resolveEmbedded() (embeddedResolution, error) {
 	embedded, err := parseManifest(embeddedManifest)
 	if err != nil || embedded.Version == "" {
@@ -187,6 +272,7 @@ func resolveEmbedded() (embeddedResolution, error) {
 	if err := os.MkdirAll(appDir, 0o755); err != nil {
 		return embeddedResolution{}, err
 	}
+	res := embeddedResolution{stateDir: stateDir, payloadSha256: embedded.PayloadSha256}
 
 	// 步骤 2：探测已运行实例（上次端口优先，其次默认端口）。
 	// 同版或更新版在跑 → 打开其页面退出；只有旧版在跑 → 不抢占它，
@@ -205,41 +291,82 @@ func resolveEmbedded() (embeddedResolution, error) {
 	if len(probePorts) == 0 || probePorts[0] != DefaultPort {
 		probePorts = append(probePorts, DefaultPort)
 	}
-	mine, mineOK := buildNumber(Build)
+	mineVer := parseVersion(embedded.Version)
 	for _, p := range probePorts {
-		running, ok := probeRunningBuild(client, p)
+		info, ok := probeInstance(client, p)
 		if !ok {
 			continue
 		}
-		runningNum, _ := buildNumber(running)
-		if mineOK {
-			if runningNum > mine {
-				return embeddedResolution{stateDir: stateDir, runningPort: p, runningBuild: running}, nil
+		if info.version != "" {
+			cmp := compareVersions(parseVersion(info.version), mineVer)
+			if cmp > 0 {
+				res.runningPort = p
+				res.runningBuild = info.build
+				res.runningVersion = info.version
+				return res, nil
 			}
-			if runningNum == mine && entryErr == nil && sameInstance(client, p, []byte(Build), entry) {
-				return embeddedResolution{stateDir: stateDir, runningPort: p, runningBuild: running}, nil
+			if cmp == 0 {
+				if info.hasManifest {
+					if info.sha == embedded.PayloadSha256 {
+						res.runningPort = p
+						res.runningBuild = info.build
+						res.runningVersion = info.version
+						return res, nil
+					}
+					continue // 同版本不同内容：不能打开旧页面，走自己的目录
+				}
+				if entryErr == nil && sameInstance(client, p, []byte(Build), entry, "") {
+					res.runningPort = p
+					res.runningBuild = info.build
+					res.runningVersion = info.version
+					return res, nil
+				}
 			}
 			continue // 旧版在跑：不复用，走自己的目录
 		}
-		// 非数字构建（本地开发构建）：退回同版严格比对。
-		if running == Build && entryErr == nil && sameInstance(client, p, []byte(Build), entry) {
-			return embeddedResolution{stateDir: stateDir, runningPort: p, runningBuild: running}, nil
+		// 版本读不到时退回构建号比较（旧实例无 manifest 的兼容路径）。
+		if mine, err1 := strconv.Atoi(Build); err1 == nil {
+			if running, err2 := strconv.Atoi(info.build); err2 == nil && running > mine {
+				res.runningPort = p
+				res.runningBuild = info.build
+				return res, nil
+			}
+		}
+		if entryErr == nil && sameInstance(client, p, []byte(Build), entry, "") {
+			res.runningPort = p
+			res.runningBuild = info.build
+			return res, nil
 		}
 	}
 
-	// 步骤 3：提取锁内校验或释放本版本资源。
-	release := acquireExtractLock(appDir)
-	defer release()
-	if payloadComplete(payloadDir, embedded) {
-		return embeddedResolution{siteDir: payloadDir, stateDir: stateDir}, nil
+	// 步骤 3：只有持锁者可以释放/替换正式目录；拿不到锁先复检资源（持有者可能刚完成），
+	// 最多等三轮仍拿不到则明确报错，不越权替换。
+	for attempt := 0; attempt < 3; attempt++ {
+		if payloadComplete(payloadDir, embedded) {
+			res.siteDir = payloadDir
+			return res, nil
+		}
+		release, locked := acquireExtractLock(appDir)
+		if !locked {
+			continue
+		}
+		if payloadComplete(payloadDir, embedded) {
+			release()
+			res.siteDir = payloadDir
+			return res, nil
+		}
+		err := extractPayload(appDir, payloadDir)
+		release()
+		if err != nil {
+			return embeddedResolution{}, err
+		}
+		if !payloadComplete(payloadDir, embedded) {
+			return embeddedResolution{}, errors.New("释放后的资源不完整")
+		}
+		res.siteDir = payloadDir
+		return res, nil
 	}
-	if err := extractPayload(appDir, payloadDir); err != nil {
-		return embeddedResolution{}, err
-	}
-	if !payloadComplete(payloadDir, embedded) {
-		return embeddedResolution{}, errors.New("释放后的资源不完整")
-	}
-	return embeddedResolution{siteDir: payloadDir, stateDir: stateDir}, nil
+	return embeddedResolution{}, errors.New("另一进程仍在释放资源，且本版本资源不完整，请稍后再启动")
 }
 
 func extractPayload(appDir, payloadDir string) error {

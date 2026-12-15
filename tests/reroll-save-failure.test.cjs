@@ -111,8 +111,8 @@ test("main 流程标记：删旧与写新同一次保存，转移只在保存成
     assert.ok(linkAt > 0);
     const near = main.slice(Math.max(0, linkAt - 400), linkAt + 400);
     assert.match(near, /_lastSaveSucceeded/);
-    assert.match(main, /files\.get\(reroll\.oldKey\)[\s\S]{0,200}files\.set\(newKey, h\)/);
-    const hAt = main.indexOf("files.get(reroll.oldKey)");
+    assert.match(main, /files\.transfer\(reroll\.oldKey, newKey\)/);
+    const hAt = main.indexOf("files.transfer(reroll.oldKey, newKey)");
     assert.match(main.slice(Math.max(0, hAt - 300), hAt), /if \(rerollDrop\)/);
     // 失败提示分支存在
     assert.match(main, /原世界仍保留在/);

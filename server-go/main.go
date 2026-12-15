@@ -136,7 +136,7 @@ func isPortUnavailable(err error) bool {
 }
 
 // startLocal 按与 Python 版相同的顺序试端口；已在运行时返回 (port, nil, nil)。
-func startLocal(site string, portFile string, build []byte) (int, net.Listener, error) {
+func startLocal(site string, portFile string, build []byte, wantSha string) (int, net.Listener, error) {
 	entry, err := os.ReadFile(filepath.Join(site, "index.html"))
 	if err != nil {
 		return 0, nil, err
@@ -173,14 +173,16 @@ func startLocal(site string, portFile string, build []byte) (int, net.Listener, 
 			return 0, nil, err
 		}
 		// 端口被占：探一下是不是同版本实例已经在跑。
-		if sameInstance(client, port, build, entry) {
+		if sameInstance(client, port, build, entry, wantSha) {
 			return port, nil, nil
 		}
 	}
 	return 0, nil, errors.New("预留的本机端口都在使用中")
 }
 
-func sameInstance(client *http.Client, port int, build, entry []byte) bool {
+// wantSha 非空（单文件渠道）时，运行实例的 manifest 内容哈希必须与内嵌一致才算同版实例；
+// 同版本重新打包只改了引擎资源时不会误开旧页面。开发/ZIP 模式 wantSha 为空，保持原行为。
+func sameInstance(client *http.Client, port int, build, entry []byte, wantSha string) bool {
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
 	resp, err := client.Get(base + IdentityPath)
 	if err != nil {
@@ -199,6 +201,21 @@ func sameInstance(client *http.Client, port int, build, entry []byte) bool {
 	head, err := io.ReadAll(io.LimitReader(resp2.Body, int64(len(entry))+1))
 	if err != nil || string(head) != string(entry) {
 		return false
+	}
+	if wantSha != "" {
+		resp3, err := client.Get(base + "/manifest.json")
+		if err != nil {
+			return false
+		}
+		data, rerr := io.ReadAll(io.LimitReader(resp3.Body, 8192))
+		resp3.Body.Close()
+		if rerr != nil || resp3.StatusCode != http.StatusOK {
+			return false
+		}
+		m, perr := parseManifest(data)
+		if perr != nil || m.PayloadSha256 != wantSha {
+			return false
+		}
 	}
 	return true
 }
@@ -229,6 +246,7 @@ func main() {
 	// 命中已运行的同版本实例直接复用退出；失败回退旧查找不阻断启动。
 	explicitSite := *siteFlag != "" || os.Getenv("PLANET_SITE") != ""
 	site := ""
+	payloadSha := ""
 	portFile := filepath.Join(exeDir(), PortFileName)
 	if !explicitSite && hasEmbeddedPayload() {
 		res, rerr := resolveEmbedded()
@@ -236,7 +254,9 @@ func main() {
 			fmt.Printf("自解压 payload 失败，回退到旧查找：%v\n", rerr)
 		} else if res.runningPort > 0 {
 			ver := AppVersion
-			if res.runningBuild != "" && res.runningBuild != Build {
+			if res.runningVersion != "" && res.runningVersion != AppVersion {
+				ver = "更新版本 " + res.runningVersion
+			} else if res.runningBuild != "" && res.runningBuild != Build {
 				// 已有更新版本在运行：打开它的页面，本进程不解压、不覆盖、不另起服务。
 				ver = "更新版本（构建 " + res.runningBuild + "）"
 			}
@@ -248,6 +268,7 @@ func main() {
 			return
 		} else {
 			site = res.siteDir
+			payloadSha = res.payloadSha256
 			portFile = filepath.Join(res.stateDir, PortFileName)
 		}
 	}
@@ -261,7 +282,7 @@ func main() {
 	}
 	build := []byte(Build)
 
-	port, listener, err := startLocal(site, portFile, build)
+	port, listener, err := startLocal(site, portFile, build, payloadSha)
 	if err != nil {
 		fmt.Printf("本机服务启动失败，%v\n", err)
 		os.Exit(1)

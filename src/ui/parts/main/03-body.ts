@@ -819,7 +819,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     const files = (() => {
         const open = () => G.WorldStore.openDb('planet-forge-files', 1, 'h');
         const tx = (mode: any, fn: any) => open().then((db: any) => new Promise((res: any, rej: any) => { const t = db.transaction('h', mode), q = fn(t.objectStore('h')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
-        return { get: (k: any) => tx('readonly', (s: any) => s.get(k)).catch(() => null), set: (k: any, h: any) => tx('readwrite', (s: any) => s.put(h, k)).catch(() => null), del: (k: any) => tx('readwrite', (s: any) => s.delete(k)).catch(() => null) };
+        return { get: (k: any) => tx('readonly', (s: any) => s.get(k)).catch(() => null), set: (k: any, h: any) => tx('readwrite', (s: any) => s.put(h, k)).catch(() => null), del: (k: any) => tx('readwrite', (s: any) => s.delete(k)).catch(() => null),
+            transfer: (from: any, to: any) => G.WorldStore.moveFileHandle ? G.WorldStore.moveFileHandle(from, to).catch(() => null) : tx('readwrite', (s: any) => s.get(from)).then((h: any) => h ? tx('readwrite', (s: any) => s.put(h, to)) : null).catch(() => null) };
     })();
     const canPick = () => typeof window.showSaveFilePicker === 'function';
     const FILE_TYPES = [{ description: '星球推演世界文件', accept: { 'application/zip': ['.zip'] } }];

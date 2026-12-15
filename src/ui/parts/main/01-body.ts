@@ -876,11 +876,8 @@
         if (importHandle && savedRec && appMain._lastSaveSucceeded)
             await files.set(savedRec.key, importHandle);
         if (creationBuild && savedRec && appMain._lastSaveSucceeded) {
-            if (creationBuild.replacesKey && creationBuild.replacesKey !== newKey) {
-                const linked = await files.get(creationBuild.replacesKey);
-                if (linked)
-                    await files.set(newKey, linked);
-            }
+            if (creationBuild.replacesKey && creationBuild.replacesKey !== newKey)
+                await files.transfer(creationBuild.replacesKey, newKey);
             try {
                 await creationBuild.onDone(savedRec, m);
             }
@@ -894,11 +891,9 @@
         if (reroll && reroll.oldKey !== newKey && appMain._lastSaveSucceeded) {
             try {
                 G.Studio.linkWorld?.(reroll.oldKey, newKey, !rerollDrop);
-                if (rerollDrop) {
-                    const h = await files.get(reroll.oldKey);
-                    if (h && !(await files.get(newKey)))
-                        await files.set(newKey, h);
-                }
+                // 原子转移并删旧键：回退恢复旧世界时它读不到原关联，首次保存另选文件，两世界不共用一个 ZIP
+                if (rerollDrop)
+                    await files.transfer(reroll.oldKey, newKey);
             }
             catch (e: any) {
                 console.warn('重摇后未能带上草稿关联', e);

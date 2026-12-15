@@ -124,6 +124,7 @@ jobs:
           done
           test -n "$ok"
           curl -sf http://127.0.0.1:18971/ -o /dev/null
+          curl -sf http://127.0.0.1:18971/engine/index.html -o /dev/null
           curl -sf "http://127.0.0.1:18971/engine/app/terrain-analysis.wasm?build=$BUILD" -o /dev/null
           ls "$tmp_home"/.local/share/planetsimulation/payload-*/manifest.json > /dev/null
           kill "$pid" 2>/dev/null || true

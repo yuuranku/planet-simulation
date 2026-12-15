@@ -244,7 +244,8 @@
         if (!data.startsWith('data:image/webp'))
             data = alpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.86);
         const id = 'ph' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-        await photoDb.put(id, data);
+        if (await photoDb.put(id, data) !== id)
+            throw new Error('照片保存失败（浏览器存储空间可能不足），图片未添加：' + file.name);
         S.photos.set(id, data);
         return { id, w: c.width, h: c.height, alpha };
     }
@@ -3034,18 +3035,25 @@
                     if (b.type === 'photo')
                         ids.add(b.photo);
             }
+        const missing = [];
         for (const id of ids) {
             const v = S.photos.get(id) || await photoDb.get(id);
             if (v)
                 out[id] = v;
+            else
+                missing.push(id);
         }
+        if (missing.length)
+            throw new Error('笔记有 ' + missing.length + ' 张照片在本机存储中缺失（如 ' + missing[0] + '），已停止导出以免生成缺图文件；请删除这些笔记或重新添加照片');
         return out;
     }
     async function importPhotos(map, doc) {
         if (!map || typeof map !== 'object') return;
         const remap = new Map();
+        const validIds = new Set();
         for (const [id, v] of Object.entries(map)) {
             if (!/^ph[a-z0-9]+$/.test(id) || typeof v !== 'string' || !/^data:image\/(webp|jpeg|png);base64,/.test(v)) continue;
+            validIds.add(id);
             const prior = S.photos.get(id) || await photoDb.get(id);
             if (prior === v) continue;
             // 导入副本可能与旧档共享照片编号，不能用新图覆盖其他世界的笔记。
@@ -3054,13 +3062,33 @@
             if (target !== id) remap.set(id, target);
             S.photos.set(target, v);
         }
-        if (!doc || !remap.size) return;
-        for (const page of [doc, ...Object.values(doc.towns || {})]) {
-            for (const item of page?.items || []) {
-                if (item.photo && remap.has(item.photo.id)) item.photo.id = remap.get(item.photo.id);
-                for (const block of item.blocks || [])
-                    if (block.type === 'photo' && remap.has(block.photo)) block.photo = remap.get(block.photo);
+        if (doc)
+            for (const page of [doc, ...Object.values(doc.towns || {})]) {
+                for (const item of page?.items || []) {
+                    if (item.photo && remap.has(item.photo.id)) item.photo.id = remap.get(item.photo.id);
+                    for (const block of item.blocks || [])
+                        if (block.type === 'photo' && remap.has(block.photo)) block.photo = remap.get(block.photo);
+                }
             }
+        // 核对最终引用：文件里引用了照片但图没随文件来（或条目无效跳过）时明确失败，不静默缺图
+        if (doc) {
+            const missing = [];
+            for (const page of [doc, ...Object.values(doc.towns || {})])
+                for (const item of page?.items || []) {
+                    const refs = [];
+                    if (item.photo) refs.push(item.photo.id);
+                    for (const b of item.blocks || [])
+                        if (b.type === 'photo') refs.push(b.photo);
+                    for (const id of refs) {
+                        if (missing.includes(id)) continue;
+                        if (S.photos.get(id) || validIds.has(id)) continue;
+                        if (Object.hasOwn(map, id)) { missing.push(id); continue; } // 文件里有该条目但格式无效被跳过，不能拿库里旧图顶替
+                        if (await photoDb.get(id)) continue;
+                        missing.push(id);
+                    }
+                }
+            if (missing.length)
+                throw new Error('导入文件缺失 ' + missing.length + ' 张笔记照片（如 ' + missing[0] + '），已停止导入以免生成缺图笔记');
         }
     }
     async function init(a) {

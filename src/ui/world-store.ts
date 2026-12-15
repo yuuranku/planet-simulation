@@ -81,7 +81,7 @@
     // 共享 IndexedDB 打开助手：引擎页其余四处存储（地图资源/文件句柄/创作草稿/照片）共用同一套
     // 打开+缓存+失败重试+版本变更关闭逻辑；库名/版本/store 名由各调用方保留不变（用户数据兼容）。
     const dbCache = new Map();
-    function openDb(name: any, version: any, store: any, opts: any) {
+    function openDb(name: any, version: any, store: any, opts?: any) {
         let pending = dbCache.get(name);
         if (pending)
             return pending;
@@ -105,5 +105,32 @@
         dbCache.set(name, pending);
         return pending;
     }
-    G.WorldStore = { init, list, save, saveEarth, earthArchive, openDb };
+    // 文件句柄原子转移：同一事务内把 from 的句柄挪到 to 并删除 from 键。
+    // 只挪不删会留一份旧键，旧世界日后被恢复（如回到上一版）时又能读到同一文件，
+    // 两个世界普通保存可能互相覆盖。目标已有独立关联时保留目标、仅删旧键。
+    async function moveFileHandle(from: any, to: any) {
+        if (!from || !to || from === to)
+            return;
+        const db = await openDb('planet-forge-files', 1, 'h');
+        await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction('h', 'readwrite'), store = tx.objectStore('h');
+            const qf = store.get(from);
+            qf.onerror = () => reject(qf.error || new Error('读取文件关联失败'));
+            qf.onsuccess = () => {
+                const handle = qf.result;
+                const qt = store.get(to);
+                qt.onerror = () => reject(qt.error || new Error('读取文件关联失败'));
+                qt.onsuccess = () => {
+                    if (handle && !qt.result)
+                        store.put(handle, to);
+                    if (handle)
+                        store.delete(from);
+                };
+            };
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error || new Error('文件关联转移失败'));
+            tx.onabort = () => reject(tx.error || new Error('文件关联转移中断'));
+        });
+    }
+    G.WorldStore = { init, list, save, saveEarth, earthArchive, openDb, moveFileHandle };
 })(window);

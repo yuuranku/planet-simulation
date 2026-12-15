@@ -29,6 +29,8 @@ TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / �
 
 | 维护者四轮反馈六项（重摇保存失败丢旧世界/缓存戳同步补齐/单文件双版本互踩/保留旧世界文件关联/法理切换缓存键/Tag版本校验） | 完成 | ①重摇改为写入新世界与按条件删旧世界同一次 WorldStore 原子保存（saveWorld 的 replacesKey），保存失败时不转移草稿链接与文件句柄、提示未保存且原世界保留；新增 tests/reroll-save-failure.test.cjs（内存库配额失败保留旧列表 + main 流程门控标记 + djRoot 键）。④文件句柄只在旧世界确被删除时转移，保留时新世界首次保存另选文件。②config/main/map 与 worker 入口戳统一抬到 1704-save1，verify-package 新增三处同戳强制检查；tileKey 调用加防御（旧 config 无此函数退回 encode）。（内容哈希自动戳留待后续统一改造，已在校验脚本注释注明。）⑤rasterKey 无条件纳入 djRoot。③Go 单文件改版本专属目录 payload-<版本>-<哈希8>、提取锁+PID临时目录、复用前验 manifest+关键文件、探测同版或更新版复用（更新版在跑时旧版只开页面退出）；本地双版本实测：旧版在跑时新版在新端口起自己的目录且旧目录零改动、反向启动旧版命中更新版直接退出、并发双击单目录无残留、删 WASM 后重启自愈。⑥release.yml 打包前比对 Tag（去 v）与 APP_VERSION，不一致打印两值失败。build:all/check:types 通过、全量 132/132、verify-package PASS |
 
+| 维护者五轮反馈六项（重摇往返共用ZIP/笔记照片缺失/跨位数版本比较/同版本重打包复用/提取锁超时/启动自检漏地图入口） | 完成 | ①WorldStore 新增 moveFileHandle：同一事务转移并删旧键（目标已有独立关联保留目标），重摇与创作转移改走它；tests/file-handle-transfer.test.cjs 模拟 A→B→恢复A：B 关联原文件、恢复的 A 读不到关联。②evidence: readPhoto 写失败抛错不进缓存；photosFor 缺图抛错停导出、importPhotos 核对最终引用（无效条目不拿库里旧图顶替）缺图停导入；tests/evidence-photo-integrity.test.cjs 切片载入同段源码验证（本机无浏览器，Canvas 段用标记断言）。③版本逐段比较，运行实例版本从 manifest.json 读、缺失时读引擎页标题；实测 1.7.0.10(build17010) 在跑时 1.7.1.0(build1710) 不误复用。④同版复用须 manifest sha 一致（两处复用入口都查）；实测同版本不同 sha 双包各起各目录各端口。⑤提取锁超时未持锁者不得替换：三轮复检后明确报错、过时锁改名接管+按 PID 内容核对释放；实测假锁 45 秒后明确失败且未建 payload 目录、3 分钟前旧锁可接管。⑥启动自检清单补 engine/index.html 与 verify-package 同表，删该文件重启自愈实测通过（服务在记录端口）。world-store 戳随 config/main 同步 1704-save1，evidence.js 戳 1704-photo1。全量 137/137、check:types 零错误、verify-package PASS |
+
 ## 结构现状
 
 - 运行时仍是经典脚本加 `G.*` 全局注册，加载顺序见各 HTML 与 `worker.js` 的 importScripts 清单。

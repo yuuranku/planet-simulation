@@ -1,69 +1,55 @@
 # 源码、运行文件与构建产物映射
 
-`site/` 是实际运行的网页发布树。`src/` 只保存部分模块的开发源代码。修改前先确认下表中的维护入口和产物关系。
+手写源码全部在 `src/`（按领域分目录），`site/` 是运行树：大部分 JS 由构建生成、不入库，克隆后先跑 `npm run build:all` 才能直接运行页面。修改功能时改 `src/` 对应源文件，不要直接改生成运行文件。
 
-## 有明确构建入口的模块
+## 领域映射
 
-所有 `src/**/*.ts` 均已接入统一构建：`npm run build:ts` 逐文件转译经典脚本模块（不打包、保持全局挂接方式不变），`src/world-package.ts` 仍由 `npm run build:world-package` 打包为 IIFE。`npm run check:types`（`tsc --noEmit`，严格模式）校验全部 TS 源码；CI 在构建后对各运行文件做漂移检查，产物与仓库不一致即失败——修改 TS 后必须重新生成并提交对应运行文件，不要再直接改运行文件。
-
-| 开发源文件 | 运行文件 | 构建命令 | 维护要求 |
+| 领域 | 开发源文件 | 运行文件 | 构建命令 |
 | --- | --- | --- | --- |
-| `src/coast-field.ts` | `site/engine/core/coast-field.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
-| `src/coast-noise.ts` | `site/engine/core/coast-noise.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
-| `src/viewport.ts` | `site/app/viewport.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
-| `src/map-image-export.ts` | `site/engine/app/map-image-export.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
-| `src/map-layer-export.ts` | `site/engine/app/map-layer-export.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
-| `src/native-download.ts` | `android/assets/native-download.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
-| `src/town/*.ts` | `site/engine/town/*.js` | `npm run build:ts` | 改 TS 后重新生成运行文件 |
-| `src/world-package.ts` | `site/engine/app/world-package.js` | `npm run build:world-package` | 修改源码后重新生成 IIFE 产物 |
-| `src/globe/entry.js` 及依赖 | `site/engine/globe/globe-bundle.js` | `npm run build:globe` | 修改源码后重新生成 bundle，并审查产物变化；bundle 漂移检查尚未接入 CI（压缩产物差异无法直接审阅），改动需浏览器验证 |
+| 自然模拟 | `src/sim/*.ts`；巨型文件分段 `src/sim/parts/<stem>/NN-body.ts`（worker、creation、noise、climate、hydro、planet、render） | `site/engine/core/*.js` | `npm run build:ts` + `npm run build:sim-parts`（分段拼装） |
+| 社会与历史 | `src/society/*.ts`、`src/society/history/*.ts`；分段 `src/society/parts/society/`、`src/society/parts/polity/` | `site/engine/core/*.js`、`site/engine/core/history/*.js` | `npm run build:ts` + `npm run build:society-parts` |
+| 页面层 | `src/ui/*.ts`；分段 `src/ui/parts/<stem>/`（main、map、timeline、creation-studio） | `site/engine/app/*.js` | `npm run build:ts` + `npm run build:ui-parts` |
+| 城市生成 | `src/town/*.ts`（含 `lab/`）；`src/citygen/*.ts` | `site/engine/town/*.js`、`site/engine/citygen/*.js` 与 `assets/*.js` | `npm run build:ts`；`town-worker.js` 头部与 `town-lab.js` 由 `build:town-worker` / `build:town-lab` 生成 |
+| 三维地球 | `src/globe/*.js`（ES 模块） | `site/engine/globe/globe-bundle.js` | `npm run build:globe` |
+| 世界存档打包 | `src/world-package.ts` | `site/engine/app/world-package.js`（IIFE） | `npm run build:world-package` |
+| 根目录小模块 | `src/naming.ts`、`src/life-text.ts`、`src/life-story.ts`、`src/viewport.ts`、`src/native-download.ts`、`src/coast-field.ts`、`src/coast-noise.ts`、`src/map-image-export.ts`、`src/map-layer-export.ts`、`src/kernels/noise-core.ts` | `site/engine/core/*.js`、`site/engine/app/*.js`、`site/app/viewport.js`、`android/assets/native-download.js` | `npm run build:ts` |
+| Rust 内核 | `src/terrain-analysis/src/*.rs`（`cdylib`，目标 `wasm32-unknown-unknown`）；契约 `src/rust-kernel/kernel-abi.ts`（仅类型契约，无运行输出） | `site/engine/app/terrain-analysis.wasm` | `npm run build:wasm` |
 
-## 仍只有运行文件、没有 TS 源的模块
+`npm run build:all` 一键执行上面除 WASM 外的全部构建（逐文件转译 + 三个分段拼装 + town 头部/lab + globe + world-package）。`npm run check:types` 对全部 TS 源码做严格模式类型检查。
 
-`site/engine/core/`、`site/engine/app/`、`site/engine/citygen/`、`site/engine/evidence/`、`site/engine/town/` 中的其余 JS 仍直接维护运行文件（见下节）。把它们迁入 `src/` 时应沿用上面的模式：一个模块一个 PR，移植后用标记等价比对确认行为不变，再纳入 `build:ts` 与漂移检查。
+## 生成产物（不入库）
+
+下列产物全部被 `.gitignore` 收录、不要提交，CI 与发布工作流都会在干净检出上重新构建：
+
+- `build:ts` 的逐文件输出（`site/engine/core/`、`site/engine/app/`、`site/engine/town/`、`site/engine/citygen/`、`site/app/viewport.js`、`android/assets/native-download.js` 等对应 JS）；
+- 分段拼装产物：`worker.js`、`creation.js`、`noise.js`、`climate.js`、`hydro.js`、`planet.js`、`render.js`、`society.js`、`history/polity.js`、`app/main.js`、`app/timeline.js`、`app/creation-studio.js`、`app/map.js`；
+- `site/engine/town/town-worker.js`（头部清单）、`site/engine/town/town-lab.js`（同源拼接）、`site/engine/globe/globe-bundle.js`、`site/engine/app/world-package.js`；
+- `site/engine/app/terrain-analysis.wasm`（工具链版本差异会改变字节，不做漂移校验；CI 只校验构建成功且非空）。
+
+修改源码后本地执行对应构建只为验证生成与拼装无误，不要把生成文件带进提交。CI 的 node-build 任务构建后会对拼装产物做存在性与语法检查，分段骨架片段（`*.part.js`）只在拼装后检查。
+
+## `site/` 手工维护例外
+
+以下文件没有构建入口、直接维护并入库（新增手工维护文件应先考虑能否进 `src/`，并在本节登记）：
+
+- 数据表：`site/engine/core/libraries.js`、`site/engine/data/naturals.js`、`wonders.js`、`works.js`、`site/engine/city/city-libraries.js`；
+- 第三方库切分段：`site/engine/app/assets/png-decoder-libs.js`（fflate/iobuffer/fast-png，尾部暴露 `globalThis.PngLibs`）、`site/engine/citygen/assets/city-site-libs.js`（polygon-clipping 等，尾部暴露全局）；
+- 外壳与页面脚本：`site/app/site.js`、`engine-bridge.js`、`globe-shell.js`、`planet.js`、`site/engine/town/town-view.js`；
+- 照片墙：`site/engine/evidence/evidence.js`（IndexedDB 照片存储与导入，仍是手写 JS）；
+- globe 页面脚本：`site/engine/globe/globe-magic.js`、`globe-sidebar.js`、`map-loading.js`；
+- town 数据/预制模块：`civic-prefabs.js`、`fort-courts.js`、`hollow-city.js`、`natural-grounds.js`、`prefab-kit.js`、`region-biomes.js`、`region-landscape.js`、`region-naturals.js`、`region-texture.js`、`region-works.js`、`tree-ground.js`、`wonder-compounds.js`、`wonder-grounds.js`、`work-grounds.js`（均在 `site/engine/town/`）；
+- 页面、样式与资源：全部 `.html`、`.css`、字体、图片、纹理与 `site/engine/data/earth/` 等静态资源。
+
+## 分段源码约定
+
+巨型文件在源目录的 `parts/<stem>/` 下按语句/节边界切段：`NN-body.ts` 是转 TS 后的片段（同属一个 TS 程序、跨段名字全局可见、不要加 `declare` 占位）；`00-head` / `02-open` / `99-tail` 等 `.part.js` 是拼装骨架（IIFE 头尾、函数头尾），常驻手工维护、本身不是完整脚本。拼装脚本为 `scripts/build-sim-parts.cjs`、`build-society-parts.cjs`、`build-ui-parts.cjs`。与别的域同名的私有顶层名在转 TS 时已加域后缀改名（如 `*Sim`、`*Pol`、`*Tl`、`*Main`、`*Studio`、`*Wor`、`*Hyd`、`*Pl`），不要改回。新拆段沿用同一配方并补拼装后等价/冒烟验证（见 `AGENTS.md` 第 5 节）。
 
 ## Rust/WASM
 
-| 源文件 | 运行产物 | 当前状态 |
-| --- | --- | --- |
-| `src/terrain-analysis/src/*.rs` | `site/engine/app/terrain-analysis.wasm` | Rust crate 使用 `cdylib`，生成目标为 `wasm32-unknown-unknown` |
+修改 Rust 后运行 `npm run build:wasm`（脚本 `scripts/build-wasm.cjs`：cargo release 构建 `wasm32-unknown-unknown` 并写入 `site/engine/app/terrain-analysis.wasm`，打印字节数与 sha256），再检查网页能加载 WASM 且加载失败时走 JS 兜底。CI 的 rust 任务做 `cargo check` + release 构建并校验产物非空。ABI 槽位表冻结在 `src/rust-kernel/kernel-abi.ts`（只追加、不重编号），分工与进度见 `docs/ts-rust-refactor.md` 与根目录 `STATE.md`。
 
-修改 Rust 代码后运行 `npm run build:wasm`（脚本：`scripts/build-wasm.cjs`，生成 `wasm32-unknown-unknown` release 产物并写入 `site/engine/app/terrain-analysis.wasm`，打印字节数与 sha256），再检查 WASM 文件被网页加载。CI 的 rust 任务会做 `cargo check` 加 release 构建并校验产物非空。ABI 槽位表冻结在 `src/rust-kernel/kernel-abi.ts`；不做字节级漂移校验（工具链版本差异会改变字节），重构分工与进度见 `docs/ts-rust-refactor.md` 与根目录 `STATE.md`。
+## 构建相关 PR 的要求
 
-## 只有运行文件的核心模块
-
-以下目录中的很多文件没有对应的 `src/` 源文件，修改时直接维护运行文件
-
-- `site/engine/core/`
-- `site/engine/app/`
-- `site/engine/city/`
-- `site/engine/evidence/`
-
-重要入口包括
-
-| 运行文件 | 职责 |
-| --- | --- |
-| `site/engine/core/worker.js` | 世界生成和历史推演 Worker 入口 |
-| `site/engine/app/main.js` | 引擎界面初始化和 Worker 通信 |
-| `site/engine/app/world-store.js` | 世界状态和浏览器存储 |
-| `site/engine/app/map.js` | 地图显示和交互 |
-| `site/engine/app/timeline.js` | 历史时间线 |
-| `site/engine/app/military-panel.js` | 军事界面 |
-| `site/engine/globe/globe.html` | 三维地球页面入口 |
-| `site/engine/town/lab.html` | 城市内部地图入口 |
-
-直接修改运行文件时，Pull Request 必须说明修改路径、运行入口、验证方式和是否需要同步开发源文件。
-
-## 构建产物审查
-
-构建相关 Pull Request 至少执行
-
-```powershell
-npm ci
-npm run check:types
-npm run build:globe
-npm run build:world-package
-npm run build:ts
-```
-
-随后检查对应 `site/` 产物是否生成、页面能否加载、浏览器控制台是否出现错误。不要把 `node_modules/`、临时目录、调试日志或本地 APK 提交到仓库。
+- 只提交源码与文档改动；生成产物保持不入库状态（若误带入 `.gitignore` 外的新生成文件，先登记进 `.gitignore`）。
+- PR 说明构建命令、类型检查与测试结果；拼装文件改动附运行时冒烟结果；改 Rust 附 JS/WASM 双路径对照结果。
+- 不要把 `node_modules/`、临时目录、调试日志或本地 APK 提交到仓库。

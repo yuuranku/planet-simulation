@@ -307,7 +307,7 @@ Android 构建会把根目录的 <code>site/</code> 复制到 APK 的 <code>asse
 
 ### 开发源代码和发布文件
 
-<code>site/</code> 是可以直接运行的网页树。<code>src/</code> 只保存部分模块的开发源代码，修改某个功能前需要确认该模块的源文件、构建命令和 <code>site/</code> 中运行文件之间的关系。
+手写源码全部在 <code>src/</code>（按 sim/society/ui/town/citygen/globe 等领域分目录），<code>site/</code> 是运行树：绝大部分 JS 由构建生成、不入库，克隆后先跑 <code>npm run build:all</code> 才能运行。修改功能改 <code>src/</code> 对应源文件；领域归属与提交前检查见 [<code>AGENTS.md</code>](AGENTS.md)。
 
 | 开发源文件 | 运行文件 | 构建命令或产物关系 |
 | --- | --- | --- |
@@ -319,10 +319,15 @@ Android 构建会把根目录的 <code>site/</code> 复制到 APK 的 <code>asse
 | <code>src/map-layer-export.ts</code> | <code>site/engine/app/map-layer-export.js</code> | `npm run build:ts` 生成（不入库，CI 构建后测试） |
 | <code>src/viewport.ts</code> | <code>site/app/viewport.js</code> | `npm run build:ts` 生成（不入库，CI 构建后测试） |
 | <code>src/town/*.ts</code> | <code>site/engine/town/*.js</code> | `npm run build:ts` 生成（不入库，CI 构建后测试） |
+| <code>src/sim/*.ts</code> 及 <code>parts/</code> 分段 | <code>site/engine/core/*.js</code> | `build:ts` + `build:sim-parts` 拼装（worker、creation、noise、climate、hydro、planet、render） |
+| <code>src/society/*.ts</code> 及 <code>parts/</code> 分段 | <code>site/engine/core/*.js</code>、`history/*.js` | `build:ts` + `build:society-parts` 拼装（society、polity） |
+| <code>src/ui/*.ts</code> 及 <code>parts/</code> 分段 | <code>site/engine/app/*.js</code> | `build:ts` + `build:ui-parts` 拼装（main、map、timeline、creation-studio） |
+| <code>src/citygen/*.ts</code> | <code>site/engine/citygen/*.js</code> | `npm run build:ts` 生成（不入库） |
+| <code>src/town/*.ts</code>（头部与 lab） | <code>site/engine/town/town-worker.js</code>、<code>town-lab.js</code> | `build:town-worker` / `build:town-lab` 生成 |
 | <code>src/terrain-analysis/*.rs</code> | <code>site/engine/app/terrain-analysis.wasm</code> | Rust/WASM 编译产物 |
 | <code>src/native-download.ts</code> | <code>android/assets/native-download.js</code> | `npm run build:ts` 生成（不入库，CI 构建后测试） |
 
-部分 <code>site/engine/</code> 核心 JavaScript 目前只以发布树中的运行文件形式存在，修改时应直接阅读对应的 <code>site/engine/</code> 文件，并在 PR 中说明验证方式。
+<code>site/</code> 下仍有少量手工维护文件（数据表、第三方库切分段、外壳脚本、evidence 照片墙、部分 town 数据模块及全部页面与样式资源），清单见 [<code>docs/source-runtime-map.md</code>](docs/source-runtime-map.md)；其余 JS 一律改 <code>src/</code> 源文件后重新构建，不要直接改生成运行文件。
 
 完整的源码、运行文件和构建产物关系见 [<code>docs/source-runtime-map.md</code>](docs/source-runtime-map.md)。
 

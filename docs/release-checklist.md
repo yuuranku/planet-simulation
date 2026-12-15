@@ -13,10 +13,9 @@
 ## 2. 依赖和构建
 
 - [ ] 使用干净工作区执行 `npm ci`。
-- [ ] 执行 `npm run build:globe`。
-- [ ] 执行 `npm run build:world-package`。
-- [ ] 如果修改 Rust 地形分析模块，使用确认过的 Rust/WASM 工具链重新生成 `site/engine/app/terrain-analysis.wasm`。
-- [ ] 检查构建产物已经写入预期路径。
+- [ ] 执行 `npm run build:all`（全部网页运行文件；生成产物不入库，发布打包必须在构建之后）。
+- [ ] 配置 Rust 的 `wasm32-unknown-unknown` 目标并执行 `npm run build:wasm`，确认 `site/engine/app/terrain-analysis.wasm` 非空。
+- [ ] 检查关键产物齐全且非空：`site/engine/core/worker.js`、`site/engine/core/history/polity.js`、`site/engine/globe/globe-bundle.js`、`site/engine/app/world-package.js`、`site/index.html`。
 - [ ] 检查 `site/` 中的脚本、样式、字体、纹理、WASM 和资源清单完整。
 
 ## 3. 自动化测试
@@ -28,7 +27,7 @@
 
 ## 4. Windows 验证
 
-- [ ] 执行 `python windows/server.py --no-browser`。
+- [ ] 执行 `python windows/server.py --no-browser`，或用 Go 服务端 `go run ./server-go --no-browser`（桌面 ZIP 内的 `planet-server` 为同一实现）。
 - [ ] 打开首页并进入世界引擎。
 - [ ] 创建一个随机世界。
 - [ ] 打开地图、专题图层和历史时间线。
@@ -62,7 +61,7 @@
 - [ ] 检查 `site/engine/licenses/` 和 `android/assets/licenses/` 内容完整。
 - [ ] 检查新加入的字体、纹理、图片、代码和依赖都有来源及许可说明。
 - [ ] 发布包不包含密码、签名文件、个人路径、用户存档、调试日志和临时文件。
-- [ ] GitHub Release 上传 Windows 便携版 ZIP 与 Android APK（手工），桌面免安装 ZIP（Windows/macOS/Linux × amd64/arm64）与 `sha256sums.txt` 由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建并挂到同一 Release。附件名称包含版本号和平台信息，校验值使用 GitHub 在附件旁显示的 SHA-256（桌面 ZIP 另附同名校验清单）。
+- [ ] GitHub Release 上传 Windows 便携版 ZIP 与 Android APK（手工），桌面免安装 ZIP（Windows/macOS/Linux × amd64/arm64）与 `sha256sums.txt` 由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建并挂到同一 Release。工作流在打包前先执行 `npm ci`、`build:all` 与 `build:wasm` 并校验核心 JS 与 WASM 齐全；正式发布前可先手动触发 workflow_dispatch 试打包（只构建不上传），确认日志无关键文件缺失。附件名称包含版本号和平台信息，校验值使用 GitHub 在附件旁显示的 SHA-256（桌面 ZIP 另附同名校验清单）。
 - [ ] 桌面 ZIP 抽查：解压后直接运行 `planet-server`（Windows 为 `.exe`），确认能打开首页并进入世界引擎，关闭窗口即停止；macOS 未签名二进制首次打开需右键「打开」。
 - [ ] 发布说明包含变更、兼容性、已知问题、构建提交和验证结果。
 - [ ] 发布后从 Release 下载文件，做一次干净环境安装验证。

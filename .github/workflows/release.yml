@@ -44,6 +44,17 @@ jobs:
 
       - name: Build web outputs and WASM
         run: |
+          # Tag 与内部版本必须一致：文件名与 Go 注入版本取自 Tag，manifest 取自 APP_VERSION，
+          # 两者不一致会发错版附件。workflow_dispatch 试打包无 Tag 时跳过本检查。
+          if [ "${GITHUB_REF_TYPE:-}" = "tag" ]; then
+            TAG_VERSION="${GITHUB_REF_NAME#v}"
+            APP_VERSION="$(sed -n "s/.*APP_VERSION = '\([^']*\)'.*/\1/p" src/ui/config.ts | head -1)"
+            if [ "$TAG_VERSION" != "$APP_VERSION" ]; then
+              echo "Tag 版本 ($TAG_VERSION) 与 src/ui/config.ts 的 APP_VERSION ($APP_VERSION) 不一致，拒绝打包。" >&2
+              exit 1
+            fi
+            echo "tag/version OK: $TAG_VERSION"
+          fi
           npm ci
           npm run build:all
           npm run build:wasm

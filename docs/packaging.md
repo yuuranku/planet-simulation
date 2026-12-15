@@ -57,20 +57,21 @@
 
 1. 若命令行带 `-site <目录>` 或环境变量 `PLANET_SITE`，直接服务该目录（开发/调试旁路，不走自解压），行为与现行一致。
 2. 否则先按 §6 的复用规则探测本机已运行实例：若已有同版本或更新版本的实例在跑，打开浏览器指向它并退出（不解压、不覆盖）。
-3. 检查用户数据目录下已解压 payload 的版本标记 `<payload>/manifest.json`：
-   - 无 payload 或标记版本低于内嵌版本 → 解压到同文件系统临时目录，写齐全部文件后将 manifest 作为最后一笔写完，再原子替换正式 payload 目录；保留上一个版本目录一份作回滚，替换失败不得留下半套文件。
-   - 版本相同 → 跳过解压直接服务。
+3. 本版本资源放在专属目录 `payload-<版本>-<内容哈希前8位>/`，不同版本互不覆盖：
+   - 检查该目录下 `<payload>/manifest.json` 与内嵌 manifest 一致，且关键文件（首页、worker、polity、globe bundle、world-package、WASM）齐全非空 → 直接服务。
+   - 目录不存在或不完整 → 在提取锁（状态目录同级 `.extract.lock`，等待至多 15 秒、过期锁可接管）内先解压到带 PID 后缀的临时目录，写齐全部文件后将 manifest 作为最后一笔写完，再改名就位；目标已存在但不完整时先改名留存为 `.stale-<时间戳>`，禁止替换正在服务旧版的目录。
+   - 只有旧版在跑时：新版仍解压到自己的目录并在备用端口服务，旧版在其目录里不受影响（代价是端口不同、浏览器按端口隔离存档，这正是必须先关旧版再双击新版一次的原因）。
 4. 服务行为与现行 Go 服务一致（§6）。
 
 目录约定（用户级，不写系统目录）：
 
 | 平台 | payload 目录 | 状态目录（端口记录等） |
 | --- | --- | --- |
-| Windows | `%LOCALAPPDATA%\PlanetSimulation\payload\` | `%LOCALAPPDATA%\PlanetSimulation\state\` |
-| macOS | `~/Library/Application Support/PlanetSimulation/payload/` | 同级 `state/` |
-| Linux | `${XDG_DATA_HOME:-~/.local/share}/planetsimulation/payload/` | 同级 `../state/` |
+| Windows | `%LOCALAPPDATA%\PlanetSimulation\payload-<版本>-<哈希>/` | `%LOCALAPPDATA%\PlanetSimulation\state\` |
+| macOS | `~/Library/Application Support/PlanetSimulation/payload-<版本>-<哈希>/` | 同级 `state/` |
+| Linux | `${XDG_DATA_HOME:-~/.local/share}/planetsimulation/payload-<版本>-<哈希>/` | 同级 `../state/` |
 
-状态目录独立于 payload：payload 整体替换不影响端口记忆；浏览器存档按来源（协议+主机+端口）隔离，状态目录保持端口稳定即保证升级后数据不变（见 §6 注）。
+状态目录独立于 payload：各版本资源目录互不影响，端口记录只在状态目录；浏览器存档按来源（协议+主机+端口）隔离，状态目录保持端口稳定即保证升级后数据不变（见 §6 注）。
 
 ## 6. 本地服务行为契约（所有外壳的服务实现共同遵守）
 

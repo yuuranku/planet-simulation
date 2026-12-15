@@ -117,6 +117,28 @@ if (manifestPath) {
   }
 }
 
+// 同批缓存戳同步：config/main（index.html 引用）与 worker 入口（main.js 内创建）出现新旧混搭时，
+// 新 main 调旧 config 的新函数（如 tileKey）会在 setData 前中断。历史先例已两次踩坑，
+// 故强制三处同批：任一处漏抬戳都会在这里失败。内容哈希全自动戳留待后续统一改造。
+{
+  const stampOf = (html, file) => {
+    const m = html.match(new RegExp(file.replace('.', '\\.') + '\\?build=([^"\']+)'));
+    return m ? m[1] : null;
+  };
+  const html0 = fs.existsSync(path.join(siteDir, 'engine/index.html'))
+    ? fs.readFileSync(path.join(siteDir, 'engine/index.html'), 'utf8') : '';
+  const cfgStamp = stampOf(html0, 'config.js');
+  const mainStamp = stampOf(html0, 'main.js');
+  const mainSrc = fs.existsSync(path.join(siteDir, 'engine/app/main.js'))
+    ? fs.readFileSync(path.join(siteDir, 'engine/app/main.js'), 'utf8') : '';
+  const workerStampM = mainSrc.match(/core\/worker\.js\?build=([^'"]+)/);
+  const workerStamp = workerStampM ? workerStampM[1] : null;
+  if (cfgStamp && mainStamp && workerStamp && cfgStamp === mainStamp && mainStamp === workerStamp)
+    ok(`同批缓存戳同步 (${cfgStamp}: config/main/worker)`);
+  else
+    fail(`缓存戳未同步: config=${cfgStamp} main=${mainStamp} worker=${workerStamp}（三处必须同批抬戳）`);
+}
+
 if (fails.length > 0) {
   console.error(`verify-package: ${fails.length} 项失败`);
   process.exit(1);

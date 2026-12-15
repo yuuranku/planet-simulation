@@ -278,7 +278,7 @@
     appMain.objName = (id: any) => { if (id === 'world')
         return mainDollar('worldName').textContent; const o = objOf(id); return o ? o.name : null; };
     appMain.worldKey = () => G.Config.encode(appMain.state);
-    appMain.tileKey = () => G.Config.tileKey(appMain.state);
+    appMain.tileKey = () => G.Config.tileKey ? G.Config.tileKey(appMain.state) : G.Config.encode(appMain.state);
     appMain.isBuiltinEarth = () => appMain.state?.earthReference === true;
     appMain.setRaw = (id: any, v: any) => { if (!fixedEarthName(id)) { appMain.names[id] = v; saveWorld(); } };
     appMain.editName = (current: any, cx: any, cy: any, onSave: any) => {
@@ -336,7 +336,7 @@
     let worker: any = null, seq: any = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1704-perf3');
+        worker = new Worker('core/worker.js?build=1704-save1');
         worker.onmessage = (e: any) => onMsg(e.data);
         worker.onerror = (e: any) => {
             const error: any = new Error('推演线程失败：' + e.message);
@@ -868,7 +868,11 @@
             const extra = cs ? (cs.layers.includes('country') ? `：${cs.matched} 国承袭历史政权、${cs.created} 国在终年立国，${cs.transfers} 片土地按你的国界定界` : `：采用了你设定的${cs.layers.map((k: any) => (({ cities: '城市', country: '国家', province: '省份', culture: '文化', language: '语言', religion: '宗教', roads: '陆路', waterways: '水路' } as any))[k]).join('、')}`) + (cs.notes && cs.notes.length ? `。注意：${cs.notes.join('；')}` : '') : '';
             creationNotice = m.info.hasHistory ? `历史已按你的世界重新推演${extra}` : '已按当前编辑生成地图，未推演历史';
         }
-        const savedRec = await saveWorld(true, creationBuild?.replacesKey, earthArchive, importedRecord);
+        // 重摇的旧世界若无人物且为当前版本规则的记录，本次删除与新世界写入同一次原子保存完成：
+        // 写入失败（配额等）时旧记录原样保留，不再先写新后删旧导致新旧皆失。
+        const rerollOld = reroll && reroll.oldKey !== newKey ? recordOf(reroll.oldKey) : undefined;
+        const rerollDrop = !!rerollOld && !(rerollOld.people && rerollOld.people.length);
+        const savedRec = await saveWorld(true, rerollDrop ? reroll.oldKey : creationBuild?.replacesKey, earthArchive, importedRecord);
         if (importHandle && savedRec && appMain._lastSaveSucceeded)
             await files.set(savedRec.key, importHandle);
         if (creationBuild && savedRec && appMain._lastSaveSucceeded) {
@@ -884,16 +888,17 @@
                 creationNotice = '地图已保存，关联创作草稿时出错：' + e.message;
             }
         }
-        if (reroll && reroll.oldKey !== newKey) {
-            const keep = loadSaved();
-            const old = keep.find((w: any) => w.key === reroll.oldKey), drop = !!old && !(old.people && old.people.length);
-            if (drop)
-                storeSaved(keep.filter((w: any) => w.key !== reroll.oldKey));
+        // 只有新世界确实落盘后才转移草稿关联与文件句柄；保存失败时旧世界、草稿链接和文件关联全部不动。
+        // 文件句柄只在旧世界已被本次保存删除时转移给新世界；旧世界保留（有人物）时新世界首次保存另选文件，
+        // 避免两个世界默认写回同一个文件互相覆盖。
+        if (reroll && reroll.oldKey !== newKey && appMain._lastSaveSucceeded) {
             try {
-                G.Studio.linkWorld?.(reroll.oldKey, newKey, !drop);
-                const h = await files.get(reroll.oldKey);
-                if (h && !(await files.get(newKey)))
-                    await files.set(newKey, h);
+                G.Studio.linkWorld?.(reroll.oldKey, newKey, !rerollDrop);
+                if (rerollDrop) {
+                    const h = await files.get(reroll.oldKey);
+                    if (h && !(await files.get(newKey)))
+                        await files.set(newKey, h);
+                }
             }
             catch (e: any) {
                 console.warn('重摇后未能带上草稿关联', e);
@@ -902,6 +907,7 @@
         G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
         const rollToast = () => {
             if (importedRecord && !appMain._lastSaveSucceeded) return '已打开导入的地图，但本机保存失败。请先另存为文件。';
+            if (reroll && !appMain._lastSaveSucceeded) return '已重新推演，但未能保存到本机：原世界仍保留在「我的世界」里。请导出世界文件备份，或清理浏览器空间后重新保存。';
             if (m.info.cacheWarning) return '已保存个人设置。浏览器空间不足或写入失败，下次打开需重新推演：' + m.info.cacheWarning;
             if (creationNotice) return appMain._lastSaveSucceeded ? creationNotice : '地图已生成，但未能保存到本机';
             if (!reroll && m.info.fromEarthCache) return '已打开本机保存的个人地球';

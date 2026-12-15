@@ -11,6 +11,7 @@
 //   - 完整包/开发：exe 放在 site/ 文件夹旁（或以 -site 指定、或在仓库根目录运行）；
 //   - 单文件（-tags payload 构建，docs/packaging.md §5）：payload 内嵌进 exe，
 //     启动时按版本比对自解压到用户目录后服务，免手动解压。
+//
 // 均无需预装 Python/Node。
 package main
 
@@ -234,8 +235,13 @@ func main() {
 		if rerr != nil {
 			fmt.Printf("自解压 payload 失败，回退到旧查找：%v\n", rerr)
 		} else if res.runningPort > 0 {
+			ver := AppVersion
+			if res.runningBuild != "" && res.runningBuild != Build {
+				// 已有更新版本在运行：打开它的页面，本进程不解压、不覆盖、不另起服务。
+				ver = "更新版本（构建 " + res.runningBuild + "）"
+			}
 			url := fmt.Sprintf("http://127.0.0.1:%d/?v=%s", res.runningPort, AppVersion)
-			fmt.Printf("星球推演 %s 已启动。\n%s\n", AppVersion, url)
+			fmt.Printf("星球推演 %s 已启动。\n%s\n", ver, url)
 			if !*noBrowser && !openBrowser(url) {
 				fmt.Println("请在浏览器中打开上面的地址。")
 			}

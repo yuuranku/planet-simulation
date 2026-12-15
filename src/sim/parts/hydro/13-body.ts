@@ -7,41 +7,41 @@
         let dispElev = imported && imported.faithful && !editorTerrain && !authored ? eD : null;
         if (lakeSource?.preserveRelief) {
             dispElev = Float32Array.from(lakeSource.surface);
-            for (let i = 0; i < N; i++) {
-                if (lake[i] && !lakeSource.lake[i]) dispElev[i] = Math.max(0.5, lakeLevel[i]);
-                if (!lake[i] && lakeSource.lake[i]) dispElev[i] = eD[i];
+            for (let i = 0; i < NHyd; i++) {
+                if (lakeHyd[i] && !lakeSource.lake[i]) dispElev[i] = Math.max(0.5, lakeLevel[i]);
+                if (!lakeHyd[i] && lakeSource.lake[i]) dispElev[i] = eD[i];
             }
         }
         if (!dispElev) {
-            const disp = Float32Array.from(eD), isW = new Uint8Array(N);
-            for (let i = 0; i < N; i++) {
-                if (ocean[i]) {
+            const disp = Float32Array.from(eD), isW = new Uint8Array(NHyd);
+            for (let i = 0; i < NHyd; i++) {
+                if (oceanHyd[i]) {
                     isW[i] = 1;
                     continue;
                 }
-                if (lake[i]) {
+                if (lakeHyd[i]) {
                     if (lakeLevel[i] > 0)
                         disp[i] = Math.max(0.5, lakeLevel[i]);
                     if (lakeLevel[i] > 0 || inputLakes?.[i])
                         isW[i] = 1;
                 }
-                else if (!cfg.authoredPresent && stream[i] && !drawnChannels?.has(i) && e[i] < eD[i])
+                else if (!cfg.authoredPresent && stream[i] && !drawnChannels?.has(i) && eHyd[i] < eD[i])
                     breach.add(i);
             }
             const RB = 2.5;
-            for (const x of breach) {
-                const base = Math.max(0.5, e[x]), cut = eD[x] - base;
+            for (const x of (breach as any)) {
+                const base = Math.max(0.5, eHyd[x]), cut = eD[x] - base;
                 if (!(cut > 0))
                     continue;
-                const y = (x / W) | 0, xx = x - y * W;
+                const y = (x / WHyd) | 0, xx = x - y * WHyd;
                 // Give the smoothed river a continuous valley floor across diagonal steps.
                 const floorWidth = stream[x] && !drawnChannels?.has(x) ? 1.35 : 0;
                 for (let dy = -2; dy <= 2; dy++) {
                     const yy = y + dy;
-                    if (yy < 0 || yy >= H)
+                    if (yy < 0 || yy >= HHyd)
                         continue;
                     for (let dx = -2; dx <= 2; dx++) {
-                        const j = yy * W + ((xx + dx) % W + W) % W;
+                        const j = yy * WHyd + ((xx + dx) % WHyd + WHyd) % WHyd;
                         if (isW[j] || locked?.[j])
                             continue;
                         const t = Math.max(0, (Math.hypot(dx, dy) - floorWidth) / (RB - floorWidth));
@@ -57,7 +57,7 @@
                 // Carry the visible base relief through the same displacement as the brush.
                 // The drainage surface was already filled above; dry hand-drawn hollows
                 // remain hollows on the map. Preserve actual lake surfaces and outlet cuts.
-                for (let i = 0; i < N; i++) {
+                for (let i = 0; i < NHyd; i++) {
                     if (isW[i])
                         continue;
                     const surface = lakeSource.lake[i] ? eD[i] :
@@ -66,19 +66,19 @@
                 }
             }
             else if (!editorTerrain) {
-                const hp = new Heap(1 << 16), done = new Uint8Array(N);
-                for (let i = 0; i < N; i++) {
-                    const y = (i / W) | 0;
-                    if (isW[i] || y === 0 || y === H - 1) {
+                const hp = new (HeapHyd as any)(1 << 16), done = new Uint8Array(NHyd);
+                for (let i = 0; i < NHyd; i++) {
+                    const y = (i / WHyd) | 0;
+                    if (isW[i] || y === 0 || y === HHyd - 1) {
                         done[i] = 1;
-                        if (!ocean[i] || hasLandNb(i))
+                        if (!oceanHyd[i] || hasLandNb(i))
                             hp.push(i, disp[i]);
                     }
                 }
                 while (hp.n) {
                     const i = hp.pop(), fi = disp[i];
                     for (let k = 0; k < 8; k++) {
-                        const j = nb(i, k);
+                        const j = nbHyd(i, k);
                         if (j < 0 || done[j])
                             continue;
                         done[j] = 1;
@@ -91,8 +91,8 @@
             dispElev = disp;
         } // 只用于显示设色、晕渲与等高线：推演（城市、国家、地名）仍用原地表，同一种子推演结果不变
         if (inputLakes) {
-            for (let i = 0; i < N; i++) {
-                if (locked && locked[i] && !(authored && lake[i]))
+            for (let i = 0; i < NHyd; i++) {
+                if (locked && locked[i] && !(authored && lakeHyd[i]))
                     dispElev[i] = eD[i];
                 if (inputLakes[i])
                     lakeSize[i] = 65535;

@@ -1,5 +1,5 @@
   // 相邻格共用平滑的排水倾向，减弱缓坡上八方向网格造成的平行直沟。
-  function floodplainDrift(W, H, seed) {
+  function floodplainDrift(W: number, H: number, seed: number) {
     const step = Math.max(5, Math.min(16, W / 110));
     const cols = Math.max(2, Math.round(W / step)), rows = Math.ceil(H / step) + 1;
     const ax = new Float32Array(cols * rows), ay = new Float32Array(ax.length);
@@ -10,11 +10,11 @@
       ay[i] = Math.sin(angle);
     }
     const direction = [0, 0];
-    return i => {
+    return (i: number) => {
       const y = Math.floor(i / W), gx = (i - y * W) * cols / W, gy = y / step;
       const col = Math.floor(gx), row = Math.floor(gy), tx = gx - col, ty = gy - row;
       const a = row * cols + col, b = row * cols + (col + 1) % cols;
-      const blend = field => (1 - ty) * (field[a] + tx * (field[b] - field[a])) +
+      const blend = (field: any) => (1 - ty) * (field[a] + tx * (field[b] - field[a])) +
         ty * (field[a + cols] + tx * (field[b + cols] - field[a + cols]));
       direction[0] = blend(ax);
       direction[1] = blend(ay);
@@ -23,17 +23,17 @@
   }
 
   // 按河长决定弯距，缓慢改变相位和振幅，编辑器与水系使用相同的河曲。
-  function bendPhase(seed, x, y) {
+  function bendPhase(seed: number, x: number, y: number) {
     const phase = Math.sin((seed & 65535) * 0.021 + x * 0.17 + y * 0.29);
     return phase * 4.7;
   }
-  function riverBend(distance, phase) {
+  function riverBend(distance: number, phase: number) {
     const wave = distance * 0.87 + phase + 0.82 * Math.sin(distance * 0.24 + phase);
     return Math.sin(wave) * (0.8 + 0.2 * Math.sin(distance * 0.31 - phase));
   }
   // Limit each normal displacement to the upstream and downstream cross sections.
   // Consecutive samples then advance along the original channel even inside a tight bend.
-  function constrainRiverBends(points, guide, offsets, stride, width) {
+  function constrainRiverBends(points: any, guide: any, offsets: any, stride: number, width: number) {
     const n = guide.length / 2, weight = new Float32Array(n).fill(1);
     for (let r = 1; r < offsets.length; r++) {
       const start = offsets[r - 1], end = offsets[r];
@@ -59,8 +59,8 @@
         points[i * stride + 1] = guide[i * 2 + 1] + target[i * 2 + 1] * weight[i];
       }
       if (pass === 4) break;
-      const hits = new Map();
-      const mark = (reach, i) => {
+      const hits = new Map<any, any>();
+      const mark = (reach: any, i: any) => {
         if (!hits.has(reach)) hits.set(reach, new Set());
         hits.get(reach).add(i);
       };
@@ -83,9 +83,9 @@
   }
 
   // Intersections on the wrapped world; shared confluences may meet at segment endpoints.
-  function riverConflicts(points, offsets, stride, width, mark, guide) {
+  function riverConflicts(points: any, offsets: any, stride: number, width: number, mark: any, guide?: any) {
     const cellSize = guide ? 3 : Math.max(3, width / Math.max(12, Math.sqrt(offsets.at(-1)) * 2));
-    const cols = Math.max(1, Math.round(width / cellSize)), bin = width / cols, cells = new Map();
+    const cols = Math.max(1, Math.round(width / cellSize)), bin = width / cols, cells = new Map<any, any>();
     const stamps = new Int32Array(offsets.at(-1));
     for (let r = 0; r + 1 < offsets.length; r++) {
       const a = offsets[r], b = offsets[r + 1];
@@ -135,18 +135,18 @@
       }
     }
   }
-  function simpleRiverGuide(knots, width) {
+  function simpleRiverGuide(knots: any, width: number) {
     let simple = true;
     riverConflicts(knots, [0, knots.length / 2], 2, width, () => { simple = false; });
     return simple;
   }
   // Surface relief follows geological channels. Split only at authored stretches, so
   // an existing receiving river keeps its own valley immediately below a confluence.
-  function riverTerrain(hydro) {
+  function riverTerrain(hydro: any) {
     if (hydro.terrainChannels) return hydro.terrainChannels;
     const rivers = hydro.riversView || hydro.rivers, drawn = hydro.drawnChannels;
     if (!drawn?.size) return { rivers, qth: hydro.qth };
-    const pts = [], offs = [0], cells = rivers.cells;
+    const pts: number[] = [], offs = [0], cells = rivers.cells;
     for (let r = 0; r + 1 < rivers.offs.length; r++) {
       let start = -1;
       const end = rivers.offs[r + 1];
@@ -164,8 +164,8 @@
     }
     return { rivers: { pts: Float32Array.from(pts), offs: Int32Array.from(offs) }, qth: hydro.qth };
   }
-    function Heap(cap) { this.k = new Int32Array(cap); this.v = new Float64Array(cap); this.n = 0; }
-    Heap.prototype.push = function (key, val) {
+    function HeapHyd(this: any, cap: number): any { this.k = new Int32Array(cap); this.v = new Float64Array(cap); this.n = 0; }
+    HeapHyd.prototype.push = function (this: any, key: number, val: number) {
         if (this.n >= this.k.length) {
             const k = new Int32Array(this.k.length * 2);
             k.set(this.k);
@@ -187,7 +187,7 @@
         k[i] = key;
         v[i] = val;
     };
-    Heap.prototype.pop = function () {
+    HeapHyd.prototype.pop = function (this: any) {
         const k = this.k, v = this.v, top = k[0], lk = k[--this.n], lv = v[this.n];
         let i = 0;
         for (;;) {
@@ -207,20 +207,20 @@
         return top;
     };
     const LAKE_WARP = 0.75; // 显示湖岸的域扭曲幅度（格）
-    const bindLakeGeometry = lakeRel => G.Noise.setCoastWarp(lakeRel, LAKE_WARP, 0.4);
-    const DX = [1, 1, 0, -1, -1, -1, 0, 1], DY = [0, 1, 1, 1, 0, -1, -1, -1], DL = [1, 1.4142, 1, 1.4142, 1, 1.4142, 1, 1.4142], DC = [10, 14, 10, 14, 10, 14, 10, 14];
-    const neighborsOf = (W, H) => (i, k) => {
-        const y = (i / W) | 0, yy = y + DY[k];
+    const bindLakeGeometry = (lakeRel: any) => G.Noise.setCoastWarp(lakeRel, LAKE_WARP, 0.4);
+    const DXHyd = [1, 1, 0, -1, -1, -1, 0, 1], DYHyd = [0, 1, 1, 1, 0, -1, -1, -1], DLHyd = [1, 1.4142, 1, 1.4142, 1, 1.4142, 1, 1.4142], DC = [10, 14, 10, 14, 10, 14, 10, 14];
+    const neighborsOf = (W: number, H: number) => (i: number, k: number) => {
+        const y = (i / W) | 0, yy = y + DYHyd[k];
         if (yy < 0 || yy >= H)
             return -1;
-        let xx = i - y * W + DX[k];
+        let xx = i - y * W + DXHyd[k];
         if (xx < 0)
             xx += W;
         else if (xx >= W)
             xx -= W;
         return yy * W + xx;
     };
-    function touchesLand(i, nb, ocean) {
+    function touchesLand(i: number, nb: any, ocean: any) {
         for (let k = 0; k < 8; k++) {
             const j = nb(i, k);
             if (j >= 0 && !ocean[j])
@@ -229,11 +229,11 @@
         return false;
     }
     const FloodBuffer = { elevation: 0, ocean: 1, outlets: 2, filled: 3, from: 4, order: 5, levels: 6, mask: 7 };
-    let floodKernel;
-    function bindPriorityFlood(instance) {
+    let floodKernel: any;
+    function bindPriorityFlood(instance: any) {
         floodKernel = instance.exports;
     }
-    function maxHeight(a, b) {
+    function maxHeight(a: number, b: number) {
         if (a > b) return a;
         if (a < b) return b;
         if (a === b) return a === 0 && b === 0 ? 0 : a; // 与 Rust f32 位与一致：+0 与 -0 得 +0
@@ -243,8 +243,8 @@
     // 堆的平局规则与 Rust 逐字对齐（等值不交换），保证 from/popOrder 归属一致。
     function makeJsFloodKernel() {
         const memory = { buffer: new ArrayBuffer(0) };
-        let W = 0, cells = 0, offsets = {}, views = {};
-        function prepare(w, h, track) {
+        let W = 0, cells = 0, offsets: any = {}, views: any = {};
+        function prepare(w: number, h: number, track: any) {
             if (!Number.isSafeInteger(w) || !Number.isSafeInteger(h) || w <= 0 || h <= 0)
                 return 0;
             W = w; cells = w * h;
@@ -272,10 +272,10 @@
             if (views.from) views.from.fill(-1);
             return 1;
         }
-        function runGrid(drawnShore, masked) {
+        function runGrid(drawnShore: any, masked: any) {
             const { elevation: elev, ocean: oc, outlets: outs, filled: fl, from: fr, order: ord, levels, mask, visited } = views;
-            const isPole = i => i < W || i >= cells - W;
-            const neighbors = i => {
+            const isPole = (i: number) => i < W || i >= cells - W;
+            const neighbors = (i: number) => {
                 const x = i % W;
                 const west = x === 0 ? i + W - 1 : i - 1;
                 const east = x + 1 === W ? i - x : i + 1;
@@ -286,10 +286,10 @@
             };
             // 兜底与 Rust 的分工差异：极行对角格的高程在 JS 侧按“不存在”（-Infinity）处理，
             // 不会像直译 Rust 那样越界读网格外索引；其余判定逐字对齐。
-            const elevAt = j => j < 0 ? -Infinity : elev[j];
-            const heap = new Heap(Math.min(cells, 1 << 18) || 16);
+            const elevAt = (j: number) => j < 0 ? -Infinity : elev[j];
+            const heap = new (HeapHyd as any)(Math.min(cells, 1 << 18) || 16);
             for (let index = 0; index < cells; index++) {
-                let level;
+                let level: number;
                 if (masked) {
                     if (!mask[index] && !isPole(index)) continue;
                     level = mask[index] ? levels[index] : elev[index];
@@ -331,15 +331,15 @@
         return {
             memory,
             flood_prepare: prepare,
-            flood_buffer: slot => offsets[slot] ?? 0,
-            flood_run: drawnShore => runGrid(Boolean(drawnShore), false),
-            flood_run_masked: drawnShore => runGrid(Boolean(drawnShore), true),
+            flood_buffer: (slot: number) => offsets[slot] ?? 0,
+            flood_run: (drawnShore: any) => runGrid(Boolean(drawnShore), false),
+            flood_run_masked: (drawnShore: any) => runGrid(Boolean(drawnShore), true),
         };
     }
     function bindPriorityFloodFallback() {
         floodKernel = makeJsFloodKernel();
     }
-    function fillFloodInputs(kernel, elevation, ocean, filled) {
+    function fillFloodInputs(kernel: any, elevation: any, ocean: any, filled: any) {
         const cells = elevation.length;
         let buffer = kernel.memory.buffer;
         new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.elevation), cells).set(elevation);
@@ -347,7 +347,7 @@
         new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.filled), cells).set(filled);
         return cells;
     }
-    function readFloodOutputs(kernel, filled, from, popOrder, count) {
+    function readFloodOutputs(kernel: any, filled: any, from: any, popOrder: any, count: number) {
         const cells = filled.length;
         const buffer = kernel.memory.buffer;
         filled.set(new Float32Array(buffer, kernel.flood_buffer(FloodBuffer.filled), cells));
@@ -357,7 +357,7 @@
         }
     }
     // The worker reuses the Wasm workspace for lake levels and drainage passes.
-    function floodToOutlets(elevation, W, H, ocean, filled, outlet, from, popOrder, drawnShore = false) {
+    function floodToOutlets(elevation: any, W: number, H: number, ocean: any, filled: any, outlet: (i: number) => number, from: any, popOrder: any, drawnShore = false) {
         if (!floodKernel)
             throw new Error('水文计算内核尚未就绪');
         const { flood_prepare, flood_buffer, flood_run } = floodKernel;
@@ -373,14 +373,14 @@
     }
     // 掩码版：出口判定（哪些格是出口、出口高程多少）仍由调用方按业务规则算，
     // 但整表只拷贝两次进内核，种子筛选与堆入在 Rust（或 JS 兜底）里完成。
-    function floodToOutletsMasked(elevation, W, H, ocean, filled, levels, mask, from, popOrder, drawnShore = false) {
+    function floodToOutletsMasked(elevation: any, W: number, H: number, ocean: any, filled: any, levels: any, mask: any, from: any, popOrder: any, drawnShore = false) {
         if (!floodKernel)
             throw new Error('水文计算内核尚未就绪');
         if (typeof floodKernel.flood_run_masked !== 'function') {
             const outlets = new Float32Array(elevation.length);
             for (let i = 0; i < outlets.length; i++)
                 outlets[i] = mask[i] ? levels[i] : NaN;
-            return floodToOutlets(elevation, W, H, ocean, filled, i => outlets[i], from, popOrder, drawnShore);
+            return floodToOutlets(elevation, W, H, ocean, filled, (i: number) => outlets[i], from, popOrder, drawnShore);
         }
         const { flood_prepare, flood_buffer, flood_run_masked } = floodKernel;
         if (!flood_prepare(W, H, Number(popOrder !== null)))
@@ -393,14 +393,14 @@
         readFloodOutputs(floodKernel, filled, from, popOrder, count);
         return count;
     }
-    let runoffKernel;
-    function bindRunoff(instance) {
+    let runoffKernel: any;
+    function bindRunoff(instance: any) {
         runoffKernel = instance.exports;
     }
     function bindRunoffFallback() {
         runoffKernel = null; // JS 兜底即下方 accumulateRunoffJs 原实现
     }
-    function accumulateRunoffJs(down, ocean, cutMask, q, qs) {
+    function accumulateRunoffJs(down: any, ocean: any, cutMask: any, q: any, qs: any) {
         const N = q.length;
         const indeg = new Int32Array(N);
         for (let i = 0; i < N; i++)
@@ -444,7 +444,7 @@
         return { order: order.slice(0, nOrd), nOrd, basin };
     }
     // 拓扑序 + 径流累积 + 流域编号：down/ocean/cutMask 为输入，q/qs 原地累加。
-    function accumulateRunoff(down, ocean, cutMask, q, qs) {
+    function accumulateRunoff(down: any, ocean: any, cutMask: any, q: any, qs: any) {
         if (!runoffKernel || typeof runoffKernel.accum_prepare !== 'function')
             return accumulateRunoffJs(down, ocean, cutMask, q, qs);
         const N = q.length;
@@ -456,11 +456,11 @@
         new Uint8Array(buffer, accum_buffer(1), N).set(ocean);
         new Uint8Array(buffer, accum_buffer(2), N).set(cutMask);
         new Float32Array(buffer, accum_buffer(4), N).set(q);
-        qs.forEach((season, s) => new Float32Array(buffer, accum_buffer(5) + s * N * 4, N).set(season));
+        qs.forEach((season: any, s: number) => new Float32Array(buffer, accum_buffer(5) + s * N * 4, N).set(season));
         const nOrd = accum_run(qs.length);
         buffer = memory.buffer;
         q.set(new Float32Array(buffer, accum_buffer(4), N));
-        qs.forEach((season, s) => season.set(new Float32Array(buffer, accum_buffer(5) + s * N * 4, N)));
+        qs.forEach((season: any, s: number) => season.set(new Float32Array(buffer, accum_buffer(5) + s * N * 4, N)));
         return {
             order: new Int32Array(buffer, accum_buffer(3), nOrd).slice(),
             nOrd,
@@ -469,17 +469,17 @@
     }
     // The signed drawing stores underwater samples as depths. The lowest connected
     // escape saddle on the surrounding dry terrain supplies their absolute datum.
-    function authoredLakeSpills(e, W, H, lakes) {
+    function authoredLakeSpills(e: any, W: number, H: number, lakes: any) {
         const ocean = new Uint8Array(e.length), filled = new Float32Array(e.length);
         for (let i = 0; i < e.length; i++)
             ocean[i] = e[i] <= 0 && !lakes[i] ? 1 : 0;
         floodToOutletsMasked(e, W, H, ocean, filled, e, ocean, null, null, true);
         return filled;
     }
-    const sourceSpills = new WeakMap();
+    const sourceSpills = new WeakMap<any, any>();
     // Distinguish an intact lake, a moved spillway above an intact bed, and a
     // deliberately altered bed. Only the first two inherit the original water body.
-    function unchangedLakeBasins(source, elevation, neighbor) {
+    function unchangedLakeBasins(source: any, elevation: any, neighbor: (i: number, k: number) => number) {
         const flags = new Uint8Array(elevation.length);
         const { lake, before } = source;
         for (let start = 0; start < lake.length; start++) {
@@ -514,7 +514,7 @@
         }
         return flags;
     }
-    function editedLakeConstraints(e, W, H, marked, spill, source, lake, surface, kept, outline, authoredPresent = false) {
+    function editedLakeConstraints(e: any, W: number, H: number, marked: any, spill: any, source: any, lake: any, surface: any, kept: any, outline: any, authoredPresent = false) {
         // Connectivity supplies the drawn shoreline. The spill elevation sets only its water level.
         for (let i = 0; i < e.length; i++)
             if (marked[i] && e[i] <= 0) {
@@ -528,7 +528,7 @@
             for (let i = 0; i < e.length; i++)
                 if (!marked[i])
                     kept[i] = 0;
-        let prior = source && sourceSpills.get(source.before), bedShift;
+        let prior: any = source && sourceSpills.get(source.before), bedShift: any;
         if (kept)
             for (let i = 0; i < e.length; i++)
                 if (kept[i] >= 2) {
@@ -551,7 +551,7 @@
             projectMountainLakes(e, W, H, marked, spill, lake, surface, !!outline);
         return { kept, bedShift };
     }
-    function projectMountainLakes(e, W, H, marked, spill, lake, surface, diagonal = true) {
+    function projectMountainLakes(e: any, W: number, H: number, marked: any, spill: any, lake: any, surface: any, diagonal = true) {
         const nb = neighborsOf(W, H);
         // In an absolute-height lakebed the original shoreline bounds the water
         // level. Every wet cell of a connected lake shares the same surface.
@@ -580,14 +580,14 @@
                     surface[i] = Number.isFinite(level) ? level : bed + .01;
             }
     }
-    function mountainLakeSurface(e, W, H, marked) {
-        if (!marked?.some((v, i) => v && e[i] > 0))
+    function mountainLakeSurface(e: any, W: number, H: number, marked: any) {
+        if (!marked?.some((v: any, i: number) => v && e[i] > 0))
             return;
         const surface = e.slice();
         projectMountainLakes(e, W, H, marked, null, new Uint8Array(e.length), surface);
         return surface;
     }
-    function lakeGeometry(W, H, eD, dispElev, lake, lakeLevel, ocean, marked, bedShift, nb) {
+    function lakeGeometry(W: number, H: number, eD: any, dispElev: any, lake: any, lakeLevel: any, ocean: any, marked: any, bedShift: any, nb: any) {
         const N = eD.length;
         const lakeRel = new Float32Array(N).fill(300), lakeLv = new Float32Array(N);
         const dist = new Uint8Array(N).fill(255), qq = new Int32Array(N);
@@ -630,10 +630,10 @@
         }
         return { lakeRel, lakeLv, lakeNear: dist };
     }
-    function authoredLakePreview(elev, W, H, marked, source, outline = false) {
+    function authoredLakePreview(elev: any, W: number, H: number, marked: any, source: any, outline = false) {
         const N = elev.length, lake = new Uint8Array(N), surface = new Float32Array(N);
         const nb = neighborsOf(W, H), kept = source && unchangedLakeBasins(source, elev, nb);
-        const needSpills = marked.some((v, i) => v && elev[i] <= 0) || kept?.includes(3);
+        const needSpills = marked.some((v: any, i: number) => v && elev[i] <= 0) || kept?.includes(3);
         const spills = needSpills ? authoredLakeSpills(elev, W, H, marked) : null;
         const { bedShift } = editedLakeConstraints(elev, W, H, marked, spills, source, lake, surface, kept, outline);
         const display = Float32Array.from(elev), ocean = new Uint8Array(N);
@@ -651,10 +651,10 @@
     // 笔迹坐标是全图比例（0–1）。按半格步长取样成 8 邻接的格链，东西方向走最短的一边（跨日界线）；笔迹自己绕回时剪掉回环
     // 曲线河（1.6.4）：j 是各节点在 p 里的点序号，返回的 seg 记下每一格属于第几段（两节点之间为一段）
     // 曲线河另记 at：每格里笔迹经过的精确点（格坐标），河道就照这些点画，不再走格心
-    function riverCells(p, W, H, j) {
-        const cells = [], seg = [], at = [], seen = new Map();
+    function riverCells(p: any, W: number, H: number, j?: any): any {
+        const cells: number[] = [], seg: number[] = [], at: any[] = [], seen = new Map<any, any>();
         let cur = 0;
-        const push = (x, y) => {
+        const push = (x: number, y: number) => {
             const yy = Math.min(H - 1, Math.max(0, Math.floor(y))), xx = ((Math.floor(x) % W) + W) % W, c = yy * W + xx;
             const pt = [((x % W) + W) % W, Math.min(H - 1e-3, Math.max(0, y)), cur];
             if (cells[cells.length - 1] === c) {
@@ -691,20 +691,20 @@
             px += dx;
             py += dy;
         }
-        cells.seg = seg;
-        cells.at = at;
+        (cells as any).seg = seg;
+        (cells as any).at = at;
         return cells;
     }
-    const riverSourceKey = channel => channel ? channel.width + ':' + channel.start : null;
-    function riverVertexKey(x, y, W) {
+    const riverSourceKey = (channel: any) => channel ? channel.width + ':' + channel.start : null;
+    function riverVertexKey(x: number, y: number, W: number) {
         x -= Math.floor(x / W) * W;
         return Math.fround(x) % W + ',' + Math.fround(y);
     }
 
     // A natural reach has one draft. A tributary keeps its receiver when a
     // saved edit contains multiple drafts of that same reach.
-    function uniqueRiverEdits(list) {
-        const latest = new Map(), aliases = new Map();
+    function uniqueRiverEdits(list: any) {
+        const latest = new Map<any, any>(), aliases = new Map<any, any>();
         for (const r of list)
             if (r.channel) latest.set(riverSourceKey(r.channel), r);
         for (const r of list) {
@@ -712,10 +712,10 @@
             if (current && current !== r) aliases.set(r.id, current.id);
         }
         if (!aliases.size) return list;
-        const remaining = list.filter(r => !aliases.has(r.id));
-        const byId = new Map(remaining.map(r => [r.id, r]));
-        const recipient = r => aliases.get(r?.outlet?.river) || r?.outlet?.river;
-        return remaining.map(r => {
+        const remaining = list.filter((r: any) => !aliases.has(r.id));
+        const byId = new Map<any, any>(remaining.map((r: any) => [r.id, r]));
+        const recipient = (r: any) => aliases.get(r?.outlet?.river) || r?.outlet?.river;
+        return remaining.map((r: any) => {
             if (!aliases.has(r.outlet?.river)) return r;
             const seen = new Set([r.id]), target = recipient(r);
             for (let id = target; id; id = recipient(byId.get(id))) {
@@ -725,8 +725,8 @@
             return { ...r, outlet: { ...r.outlet, river: target } };
         });
     }
-    function riverCutCells(list, W, H) {
-        const cut = new Set();
+    function riverCutCells(list: any, W: number, H: number) {
+        const cut = new Set<number>();
         for (const r of list) {
             if (r.k !== 'cut') continue;
             const cells = riverCells(r.p, W, H);
@@ -742,8 +742,8 @@
     }
 
     // 画河：沿笔迹逐格改写流向（先到海、湖为止）；会让水流绕回自己上游的那一步不改，保证水系无环。截断：笔迹两侧的格让河水渗入地下
-    function applyRiverEdits(list, W, H, ocean, lake, down, nb) {
-        const N = W * H, paths = [], exact = new Map(), mouths = new Set(), rejected = [];
+    function applyRiverEdits(list: any, W: number, H: number, ocean: any, lake: any, down: any, nb: any) {
+        const N = W * H, paths: any[] = [], exact = new Map<any, any>(), mouths = new Set<any>(), rejected: any[] = [];
         list = uniqueRiverEdits(list);
         const cut = riverCutCells(list, W, H), replaced = new Set();
         for (const c of cut)
@@ -758,8 +758,8 @@
             for (const cell of c === last ? oldCells : channel.cells.slice(0, -1)) replaced.add(cell);
         }
         // Install the recipient channel before its tributaries, also after draft reordering.
-        const byId = new Map(list.map(r => [r.id, r])), ordered = [], visited = new Set();
-        function visit(r) {
+        const byId = new Map<any, any>(list.map((r: any) => [r.id, r])), ordered: any[] = [], visited = new Set<any>();
+        function visit(r: any) {
             if (visited.has(r.id)) return;
             visited.add(r.id);
             const recipient = byId.get(r.outlet?.river);
@@ -767,7 +767,7 @@
             ordered.push(r);
         }
         list.forEach(visit);
-        const junctions = new Map();
+        const junctions = new Map<any, any>();
         for (const r of ordered) {
             if (r.k === 'cut') continue;
             const segmented = Array.isArray(r.w) && Array.isArray(r.j) && r.w.length === r.j.length - 1;
@@ -800,7 +800,7 @@
                 continue;
             }
             const shifted = drawn !== r.p;
-            const cells = riverCells(points, W, H, segmented ? (shifted ? r.j.map((v,i) => i ? v + 1 : v) : r.j) : null);
+            const cells = riverCells(points, W, H, segmented ? (shifted ? r.j.map((v: any, i: number) => i ? v + 1 : v) : r.j) : null);
             let a = 0;
             while (a < cells.length && (ocean[cells[a]] || lake[cells[a]]))
                 a++;
@@ -826,7 +826,7 @@
                 }
             }
             const joined = !severed && valid && path.at(-1) === cell && goal.kind === 'river';
-            const drainsFrom = start => {
+            const drainsFrom = (start: number) => {
                 const downstream = new Set();
                 for (let c = start; c >= 0 && !downstream.has(c); c = cut.has(c) ? -1 : down[c])
                     downstream.add(c);
@@ -855,7 +855,7 @@
                     if (c === receivingCell) continue;
                     let segment = cells.at[a + k];
                     if (joined && c === tipCell) {
-                        const nearest = segment.findIndex(p => Math.hypot(p[0]-tip[0],p[1]-tip[1]) < 1e-5);
+                        const nearest = segment.findIndex((p: any) => Math.hypot(p[0]-tip[0],p[1]-tip[1]) < 1e-5);
                         if (nearest >= 0) segment = segment.slice(0,nearest + 1);
                     }
                     exact.set(c, bridge ? [tip] : segment);
@@ -885,7 +885,7 @@
         for (const c of cut) down[c] = -1;
         for (const path of paths) {
             // Runoff can still start a separate downstream reach after a cut.
-            const stop = path.cells.findIndex(c => cut.has(c));
+            const stop = path.cells.findIndex((c: any) => cut.has(c));
             if (stop >= 0) {
                 path.cells.length = stop;
                 if (path.seg) path.seg.length = stop;
@@ -906,7 +906,7 @@
         return { paths, cut: cut.size ? cut : null, replaced, exact, mouths, rejected };
     }
     // 汇流和点读共享气候场的周期储水与融雪计算。
-    function runoffSeasons(Cl, i, elevation, seasonal) {
+    function runoffSeasons(Cl: any, i: number, elevation: any, seasonal: any) {
         return G.Climate.waterYear(Cl.Ts, Cl.Ps, i, elevation, seasonal);
     }
 

@@ -1,9 +1,9 @@
         // ---------- 6. 平滑 + 蜿蜒（端点固定、两端收为零、不入水） ----------
-        const bendScale = Math.max(0.85, Math.min(1.6, W / 900));
-        const wet = (x, y) => G.Noise.coastSurface(eD, W, H, x, y) <= 0 || G.Noise.surface(lakeSoft, W, H, x, y) >= 0.5;
-        const out = [], outCells = [], guide = [], offs = [0];
+        const bendScale = Math.max(0.85, Math.min(1.6, WHyd / 900));
+        const wet = (x: number, y: number) => G.Noise.coastSurface(eD, WHyd, HHyd, x, y) <= 0 || G.Noise.surface(lakeSoft, WHyd, HHyd, x, y) >= 0.5;
+        const outHyd: any[] = [], outCells: any[] = [], guide: any[] = [], offs = [0];
         for (const L of reaches) {
-            let pts = L, cells = L.cells, fx = null;
+            let pts: any = L, cells: any = L.cells, fx: any = null;
             if (fixedV.size) { // 曲线河的顶点：原样保留
                 fx = new Uint8Array(L.length / 7);
                 let any = 0;
@@ -13,8 +13,8 @@
                     fx = null;
             }
             for (let it = 0; it < 2; it++) {
-                const n = pts.length / 7, np = [], nf = [], nc = [];
-                const put = (k, f) => {
+                const n = pts.length / 7, np: any[] = [], nf: any[] = [], nc: any[] = [];
+                const put = (k: number, f: number) => {
                     for (let c = 0; c < 7; c++)
                         np.push(pts[k * 7 + c]);
                     nf.push(f);
@@ -52,7 +52,7 @@
             }
             const n = pts.length / 7;
             // 离笔迹点越近蜿蜒越弱，接上曲线河时不起折
-            let near = null;
+            let near: any = null;
             if (fx) {
                 near = new Float64Array(n).fill(1e9);
                 for (let k = 0, last = -1e9; k < n; k++) {
@@ -78,80 +78,80 @@
             if (fx?.[k]) continue;
             const norm = Math.hypot(tx, ty);
             if (norm < 1e-6) continue;
-            let cx = Math.floor(x) % W;
-            if (cx < 0) cx += W;
-            const cell = Math.max(0, Math.min(H - 1, Math.floor(y))) * W + cx;
+            let cx = Math.floor(x) % WHyd;
+            if (cx < 0) cx += WHyd;
+            const cell = Math.max(0, Math.min(HHyd - 1, Math.floor(y))) * WHyd + cx;
             const downstream = down[cell];
             const drop = downstream >= 0 ? Math.abs(eD[cell] - eD[downstream]) : 0;
             const freedom = 0.16 + 0.77 / (1 + drop / lowGrade);
             const taper = Math.min(1, k / 7, (n - 1 - k) / 7, near ? near[k] / 7 : 1);
             const offset = riverBend(distance / bendScale, phase) * freedom * taper;
             const nx = x - ty / norm * offset, ny = y + tx / norm * offset;
-            if (ny < 0 || ny >= H || wet(nx, ny)) continue;
+            if (ny < 0 || ny >= HHyd || wet(nx, ny)) continue;
             // 保持河道在谷底，尤其是两侧很陡、河床本身平坦的山谷。
             if (bil(eD, nx, ny) > bil(eD, x, y) + lowGrade) continue;
             pts[j] = nx;
             pts[j + 1] = ny;
           }
-            for (const v of pts) out.push(v);
+            for (const v of pts) outHyd.push(v);
             for (const c of cells) outCells.push(c);
-            offs.push(out.length / 7);
+            offs.push(outHyd.length / 7);
         }
-        constrainRiverBends(out, guide, offs, 7, W);
+        constrainRiverBends(outHyd, guide, offs, 7, WHyd);
         // 汇入湖泊出口的支流：出湖河段从湖岸起笔，平滑后经过出口格的位置已不在格心，支流末端贴到出湖河段上（不留缝）
         {
-            const first = new Map();
+            const first = new Map<any, any>();
             meta.forEach((m, i) => { if (m.start >= 0 && lakeIn[m.start] && !first.has(m.start))
                 first.set(m.start, i); });
             meta.forEach((m, i) => {
                 if (m.kind !== 'conf' || !first.has(m.cell))
                     return;
-                const t = first.get(m.cell), c0 = center(m.cell), e0 = offs[i + 1] - 1;
+                const t = first.get(m.cell), c0 = centerHyd(m.cell), e0 = offs[i + 1] - 1;
                 let best = -1, bd = Infinity;
                 for (let k = offs[t]; k < Math.min(offs[t + 1], offs[t] + 12); k++) {
-                    let dx = out[k * 7] - c0[0];
-                    dx -= Math.round(dx / W) * W;
-                    const d = Math.hypot(dx, out[k * 7 + 1] - c0[1]);
+                    let dx = outHyd[k * 7] - c0[0];
+                    dx -= Math.round(dx / WHyd) * WHyd;
+                    const d = Math.hypot(dx, outHyd[k * 7 + 1] - c0[1]);
                     if (d < bd) {
                         bd = d;
                         best = k;
                     }
                 }
                 if (best >= 0) {
-                    let x = out[best * 7];
-                    x += Math.round((out[e0 * 7] - x) / W) * W;
-                    out[e0 * 7] = x;
-                    out[e0 * 7 + 1] = out[best * 7 + 1];
+                    let x = outHyd[best * 7];
+                    x += Math.round((outHyd[e0 * 7] - x) / WHyd) * WHyd;
+                    outHyd[e0 * 7] = x;
+                    outHyd[e0 * 7 + 1] = outHyd[best * 7 + 1];
                 }
             });
         }
         // ---------- 7. 河口三角洲（原版地貌符号：三角洲平原 + 水下三角洲沉积前缘，面状表达，不画分汊） ----------
-        const deltas = [], plume = new Float32Array(N), wetland = new Uint8Array(N), deltaPlain = new Uint8Array(N);
+        const deltas: any[] = [], plume = new Float32Array(NHyd), wetland = new Uint8Array(NHyd), deltaPlain = new Uint8Array(NHyd);
         deltaCand.sort((a, b) => b.q - a.q);
         for (const D of deltaCand) {
-            if (e[D.cell] > 80)
+            if (eHyd[D.cell] > 80)
                 continue; // 只在低平海岸成三角洲
             if (deltas.some(o => Math.hypot(o.x - D.x, o.y - D.y) < 7))
                 continue;
             const l = Math.hypot(D.dx, D.dy) || 1, ux = D.dx / l, uy = D.dy / l;
-            const size = Math.min(5, 1.6 + 0.9 * Math.log10(D.q / qth));
+            const size = Math.min(5, 1.6 + 0.9 * Math.log10(D.q / qthHyd));
             deltas.push({ x: D.x, y: D.y, ux, uy, size, q: D.q });
             const R = Math.ceil(size * 2.6), cy = Math.round(D.y - 0.5), cx = Math.round(D.x - 0.5);
             for (let oy = -R; oy <= R; oy++)
                 for (let ox = -R; ox <= R; ox++) {
                     const yy = cy + oy;
-                    if (yy < 0 || yy >= H)
+                    if (yy < 0 || yy >= HHyd)
                         continue;
-                    const j = yy * W + ((cx + ox) % W + W) % W;
+                    const j = yy * WHyd + ((cx + ox) % WHyd + WHyd) % WHyd;
                     const along = ox * ux + oy * uy, across = Math.abs(-ox * uy + oy * ux), dist = Math.hypot(ox, oy);
-                    if (ocean[j]) {
-                        if (along > -0.3 && e[j] > -300 && across < size * 0.5 + along * 0.9) {
+                    if (oceanHyd[j]) {
+                        if (along > -0.3 && eHyd[j] > -300 && across < size * 0.5 + along * 0.9) {
                             const v = Math.max(0, 1 - dist / (size * 2.3));
                             if (v > plume[j])
                                 plume[j] = v;
                         }
                     }
-                    else if (!lake[j] && (e[j] < 60 || (e[j] < 160 && dist < size)) && along <= 0.6 && along > -size * 1.6 && across < size * 0.3 + (along + size * 1.6) * 0.55)
+                    else if (!lakeHyd[j] && (eHyd[j] < 60 || (eHyd[j] < 160 && dist < size)) && along <= 0.6 && along > -size * 1.6 && across < size * 0.3 + (along + size * 1.6) * 0.55)
                         deltaPlain[j] = 1;
                 }
         }

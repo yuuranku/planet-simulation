@@ -337,7 +337,7 @@
     let worker = null, seq = 0;
     const pending = new Map();
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1704-perf3');
+        worker = new Worker('core/worker.js?build=1705');
         worker.onmessage = e => onMsg(e.data);
         worker.onerror = e => {
             const error = new Error('推演线程失败：' + e.message);
@@ -3835,6 +3835,7 @@
         generate(stateOf(rec), { name: rec.name, ms: rec.ms }, undefined, opts);
         return true;
     };
+    app.leaveGlobe = () => { if (!$('globeWrap').hidden) showGlobe(false); };
     app.studioClosed = () => { if (!app.data && !pendingGeneration)
         G.Home.show(); };
     function toast(s, ms) { const t = $('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || 3200); }

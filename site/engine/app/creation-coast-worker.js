@@ -1,5 +1,5 @@
 'use strict';
-importScripts('../core/coast-field.js?build=1703r1', '../core/creation.js?build=1704');
+importScripts('../core/coast-field.js?build=1703r1', '../core/creation.js?build=1705');
 const wasmUrl = new URL('terrain-analysis.wasm?build=1703r1', self.location.href);
 self.onmessage = async ({ data }) => {
     try {

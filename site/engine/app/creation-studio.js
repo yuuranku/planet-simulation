@@ -61,7 +61,7 @@
     const tx = (mode, fn) => openDB().then(db => new Promise((res, rej) => { const t = db.transaction('drafts', mode), q = fn(t.objectStore('drafts')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('草稿读写失败')); }));
     async function gzip(bytes) { if (typeof CompressionStream !== 'function')
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
-    function gzipDraft(doc) { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1704'); const done = (fn, value) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot = {}; for (const k of Object.keys(doc))
+    function gzipDraft(doc) { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1705'); const done = (fn, value) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot = {}; for (const k of Object.keys(doc))
         if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
             snapshot[k] = doc[k]; snapshot._summaryLakes = S?.doc === doc ? analysisLakes(S) : doc.generatedLakes || doc.currentLakes; worker.postMessage(snapshot); }); }
     async function gunzip(bytes) { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b)
@@ -1054,9 +1054,7 @@
       <button class="btn primary ed-go${pend ? ' pend' : ''}" data-act="apply" ${S.applying ? 'disabled' : ''} title="${applyTitle}">${pend ? '<i class="ed-pdot"></i>' : ''}${S.applying ? '应用中…' : applyLabel}</button>
       <button class="btn ghost ed-done" data-act="exit" title="离开编辑；改动保留在草稿里">退出</button>`;
     }
-    function eraserHelp() { if (doc().generatedElevation)
-        return '恢复笔刷经过处上次自动生成的地形'; return S.full ? '恢复笔刷经过处的原始地形' : '恢复笔刷经过处的初始海底'; }
-    function eraserRef() { const B = terrainBase().T; return i => B[i]; }
+    function eraserHelp() { return '把经过处的陆地擦回海洋。可撤销、重做。'; }
     function hint(t) { if (!ui)
         return; ui.hint.textContent = t ? t + (matchMedia('(pointer: coarse)').matches ? '　·　双指拖动平移、捏合缩放' : '　·　右键或空格拖动平移，滚轮缩放') : ''; ui.hint.hidden = !t || !on; }
     // ---------- 视图：跟随世界地图的镜头；没有可跟随的世界时用自己的镜头 ----------
@@ -1342,7 +1340,7 @@
         ctx.setTransform(1, 0, 0, 1, 0, 0);
         ctx.clearRect(0, 0, cv.width, cv.height);
         if (!fol) {
-            ctx.fillStyle = '#0f3439';
+            ctx.fillStyle = '#17181b';
             ctx.fillRect(0, 0, cv.width, cv.height);
         }
         if ((S.compare || S.ro) && fol) {
@@ -4471,16 +4469,6 @@
             S.stroke = C.beginStroke(d, t, brush(), terrainBase());
             if (S.stroke.lockCoast && S.lakePreviewRev === d.terrainRev)
                 S.stroke.knownLakes = S.lakePreview?.lake || null;
-            if (t === 'eraseT') {
-                const original = d.generatedElevation ? null : S.baseDoc;
-                S.stroke.fineRef = original?.fineOutline;
-                S.stroke.ref = eraserRef();
-                S.stroke.coastRef = original?.coastStrength;
-                S.stroke.reliefRef = original?.reliefStrength;
-                S.stroke.preciseRef = original?.preciseOutline;
-                S.stroke.preciseHeightRef = original?.preciseHeight;
-                S.stroke.preciseOriginRef = original?.preciseOrigin;
-            }
             C.strokeTo(d, S.stroke, x, y);
             growBox(x, y);
             growLiveBox(x, y, null);
@@ -5306,7 +5294,7 @@
             const landSpec = G.Config.CUSTOM.land[0];
             h += genBlock('outline', '海陆', `${num('land', '陆地占比 %', S.opt.land, landSpec.min, landSpec.max, landSpec.step)}${S.follow ? '<p class="st-note">当前世界种子 ' + d.seed + '</p>' : num('seed', '随机种子', d.seed, -2147483648, 2147483647)}
         <div class="st-row"><button class="btn ghost" data-act="tectonic" title="使用世界生成器的板块构造引擎（与“创建世界”相同）">板块推演生成</button><button class="btn ghost" data-act="blank">清空为一片汪洋</button></div>
-        <p class="st-note">两种都会覆盖当前轮廓与地形，可撤销。生成后照样可以继续画。</p>`, '', '', d.modes.terrain === 'empty');
+        <p class="st-note">每次板块推演都随机换种子。两种操作都会覆盖轮廓与地形，可撤销。</p>`, '', '', d.modes.terrain === 'empty');
             h += sec('当前轮廓', `<p class="st-p">陆地约 <b>${(S.A ? S.A.landFrac * 100 : 0).toFixed(1)}%</b> · ${S.A ? S.A.nLand : 0} 块陆地 · ${S.A ? (S.A.lakeN ? '有湖泊' : '无湖泊') : ''}</p>`, chip(d.modes.terrain));
             if (!S.follow)
                 h += sec('世界精度', `<label class="st-num"><span>推演网格</span><select data-opt="res">${G.Config.GRID_WIDTHS.map(w => `<option value="${w}" ${d.W * 2 === w ? 'selected' : ''}>${w} × ${w / 2}</option>`).join('')}</select></label><p class="st-note">改精度会按比例重采样已画的内容（清空撤销记录）。</p>`);
@@ -6117,7 +6105,7 @@
     }
     function buildCoast(box) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1704');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1705');
         worker.onmessage = e => {
             worker.terminate();
             if (st.coastWorker === worker)
@@ -6365,12 +6353,18 @@
         return st;
     }
     async function tectonic() {
-        const d = doc(), before = C.snapshotState(d, ['terrain']), cfg = cfgFor(d);
+        const session = S, d = doc(), before = C.snapshotState(d, ['terrain']), state = baseState(d);
+        before.plateSeed = d.seed;
+        const candidate = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000000;
+        state.seed = candidate === d.seed ? (candidate + 1) % 1000000000 : candidate;
+        const cfg = G.Config.toCfg(state);
         const r = await work('板块构造推演中…', 'creationTerrain', { cfg });
+        if (S !== session || !on) return;
         C.installGeneratedTerrain(d, r.full);
+        d.seed = state.seed;
         d.terrainRev++;
         d.modes.terrain = 'auto';
-        push({ type: 'state', before, after: C.snapshotState(d, ['terrain']) });
+        push({ type: 'state', before, after: { ...C.snapshotState(d, ['terrain']), plateSeed: d.seed } });
         changed('terrain');
     }
     async function loadGeography(st) {
@@ -8878,6 +8872,7 @@
         }
         st.savedAt = opt.savedAt;
         analyzeNow(st);
+        app.leaveGlobe();
         show(st);
         if (st.follow)
             syncMap();

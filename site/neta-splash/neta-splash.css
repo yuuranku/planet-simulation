@@ -1,0 +1,7 @@
+#neta-splash{position:fixed;top:0;right:0;bottom:0;left:0;z-index:2147483000;margin:0;padding:0;background:linear-gradient(180deg,#e2e4e5 0%,#eaecec 8.3%,#e1e4e5 16.7%,#dbdfe0 25%,#d2d5d7 33.3%,#c5c9cb 41.7%,#b8bdbe 50%,#adb2b4 58.3%,#a5abad 66.7%,#9da4a6 75%,#949b9e 83.3%,#8b9294 91.7%,#858c8f 100%);-webkit-animation:neta-splash-auto .3s ease-out 2.5s forwards;animation:neta-splash-auto .3s ease-out 2.5s forwards}
+#neta-splash.neta-splash-out{opacity:0;visibility:hidden;pointer-events:none;-webkit-transition:opacity .18s ease-out,visibility 0s .18s;transition:opacity .18s ease-out,visibility 0s .18s}
+#neta-splash img{position:absolute;left:50%;top:50%;margin-top:-8px;width:169px;height:auto;-webkit-transform:translate(-50%,-50%);transform:translate(-50%,-50%);-webkit-animation:neta-splash-in .2s cubic-bezier(.33,1,.68,1) both;animation:neta-splash-in .2s cubic-bezier(.33,1,.68,1) both}
+@-webkit-keyframes neta-splash-in{from{opacity:0;-webkit-transform:translate(-50%,-50%) scale(.94)}to{opacity:1;-webkit-transform:translate(-50%,-50%) scale(1)}}
+@keyframes neta-splash-in{from{opacity:0;transform:translate(-50%,-50%) scale(.94)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+@-webkit-keyframes neta-splash-auto{from{opacity:1}to{opacity:0;visibility:hidden}}
+@keyframes neta-splash-auto{from{opacity:1}to{opacity:0;visibility:hidden}}

@@ -199,11 +199,14 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Verify package, test and build Go server on Windows
-        run: |
-          node scripts/verify-package.cjs
-          go test -v ./server-go
-          go build -o planet-server.exe ./server-go
+      - name: Verify package on Windows
+        run: node scripts/verify-package.cjs
+
+      - name: Run Go tests on Windows
+        run: go test -v ./server-go
+
+      - name: Build Go server on Windows
+        run: go build -o planet-server.exe ./server-go
 
       - name: Run tests
         run: node --test "tests/*.test.cjs"

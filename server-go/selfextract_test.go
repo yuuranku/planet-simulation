@@ -68,12 +68,13 @@ func TestAcquireExtractLockBasicAndStaleTakeover(t *testing.T) {
 	}
 }
 
-func TestHasKeyFiles(t *testing.T) {
+func TestPayloadComplete(t *testing.T) {
 	dir := t.TempDir()
-	if hasKeyFiles(dir) {
-		t.Fatalf("empty dir must fail hasKeyFiles")
+	embedded := payloadManifest{Version: "1.7.0.5", PayloadSha256: "abc123"}
+	if payloadComplete(dir, embedded) {
+		t.Fatalf("empty dir must fail payloadComplete")
 	}
-	for _, rel := range keyFiles {
+	for _, rel := range payloadKeyFiles {
 		full := filepath.Join(dir, filepath.FromSlash(rel))
 		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 			t.Fatalf("mkdir %s: %v", full, err)
@@ -82,12 +83,27 @@ func TestHasKeyFiles(t *testing.T) {
 			t.Fatalf("write %s: %v", full, err)
 		}
 	}
-	if !hasKeyFiles(dir) {
-		t.Fatalf("complete dir must pass hasKeyFiles")
+	// 缺 manifest.json 必须判失败
+	if payloadComplete(dir, embedded) {
+		t.Fatalf("dir without manifest.json must fail payloadComplete")
+	}
+	// manifest 哈希不一致必须判失败
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"version":"1.7.0.5","payloadSha256":"other"}`), 0o644); err != nil {
+		t.Fatalf("write mismatch manifest: %v", err)
+	}
+	if payloadComplete(dir, embedded) {
+		t.Fatalf("mismatched sha256 must fail payloadComplete")
+	}
+	// manifest 匹配且关键文件齐全非空应通过
+	if err := os.WriteFile(filepath.Join(dir, "manifest.json"), []byte(`{"version":"1.7.0.5","payloadSha256":"abc123"}`), 0o644); err != nil {
+		t.Fatalf("write matching manifest: %v", err)
+	}
+	if !payloadComplete(dir, embedded) {
+		t.Fatalf("complete dir must pass payloadComplete")
 	}
 	// 删掉 engine/index.html 必须判失败
 	_ = os.Remove(filepath.Join(dir, "engine", "index.html"))
-	if hasKeyFiles(dir) {
-		t.Fatalf("missing engine/index.html must fail hasKeyFiles")
+	if payloadComplete(dir, embedded) {
+		t.Fatalf("missing engine/index.html must fail payloadComplete")
 	}
 }

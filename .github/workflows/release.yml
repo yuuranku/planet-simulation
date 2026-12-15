@@ -125,7 +125,7 @@ jobs:
           test -n "$ok"
           curl -sf http://127.0.0.1:18971/ -o /dev/null
           curl -sf "http://127.0.0.1:18971/engine/app/terrain-analysis.wasm?build=$BUILD" -o /dev/null
-          test -s "$tmp_home/.local/share/planetsimulation/payload/manifest.json"
+          ls "$tmp_home"/.local/share/planetsimulation/payload-*/manifest.json > /dev/null
           kill "$pid" 2>/dev/null || true
           trap - EXIT
           echo "single-file smoke OK (build=$BUILD)"

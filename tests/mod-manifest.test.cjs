@@ -190,3 +190,13 @@ test('documented multi-file package loads with its dependency and wizard choices
         assert.ok(row && q.o.every(([v])=>row.includes('`'+v+'` ')));
     }
 });
+
+test('schema and unknown declarations fail closed on import and snapshot restore', async () => {
+    const M=env.ModManifest;
+    for (const extra of [{schema:2},{schema:'1'},{logic:{}},{rules:{futureColor:'#abcdef'}}]) {
+        const item=mod('future',extra);
+        await assert.rejects(M.unpack(Buffer.from(JSON.stringify(item))),/升级游戏客户端/);
+        assert.throws(()=>M.restore([item]),/升级游戏客户端/);
+    }
+    assert.throws(()=>M.validate(mod('bad',{rules:{accent:'red'}})),/值无效/);
+});

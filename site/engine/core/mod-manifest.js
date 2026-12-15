@@ -42,9 +42,9 @@
         return Object.fromEntries(Object.entries(rules).filter(([k]) => scopes.includes(describe(k)?.scope)));
     }
     function validate(m) {
-        check(record(m) && m.schema === 1, '不支持的模组清单格式');
+        check(record(m) && m.schema === 1, '仅支持 schema 1，请检查清单或升级游戏客户端');
         for (const field of Object.keys(m))
-            check(fields.has(field), '不支持的模组字段 ' + field);
+            check(fields.has(field), '不支持的模组字段 ' + field + '，请检查拼写或升级游戏客户端');
         check(matches(id, m.id), '无效的模组 ID');
         const key = m.id;
         check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100, key + ' 名称无效');
@@ -67,7 +67,8 @@
         for (const [k,v] of Object.entries(input)) {
             const spec = describe(k);
             const value = spec?.normalize ? spec.normalize(v) : v;
-            check(spec && typeof value==='string' && spec.validate(value), key + ' 不支持的扩展字段或值 ' + k);
+            check(spec, key+' 不支持的扩展字段 '+k+'，请检查拼写或升级游戏客户端');
+            check(typeof value==='string' && spec.validate(value), key+' 扩展字段值无效 '+k);
             rules[k]=value;
         }
         const games = list(m.gameVersions, target, key + ' gameVersions');

@@ -19,8 +19,9 @@
   .ob-foot .libs:has(#openNativeMods) button{margin:0;padding:0 2px;min-height:44px;gap:4px;justify-content:center;min-width:0}
 }
 @media (orientation:landscape) and (max-height:540px) {
-  .ob-foot:has(#openNativeMods){gap:4px}
-  .ob-foot .libs:has(#openNativeMods){display:grid;flex:1;min-width:0;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));height:100%}
+  .ob-foot:has(#openNativeMods){gap:0;padding-inline:4px}
+  .ob-foot:has(#openNativeMods) .link{margin-left:0}
+  .ob-foot .libs:has(#openNativeMods){display:grid;flex:1;min-width:0;grid-template-columns:repeat(4,minmax(0,1fr));height:100%}
   .ob-foot .libs:has(#openNativeMods) button{margin:0;padding:0;min-width:0;justify-content:center;white-space:nowrap}
   .ob-foot .libs:has(#openNativeMods) :is(.g,span){display:none}
   .ob-foot .libs:has(#openNativeMods) b{letter-spacing:0}

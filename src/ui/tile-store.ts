@@ -3,29 +3,44 @@
     'use strict';
     const byteLength = 256 * 256 * 4;
     const maxTiles = G.AtlasViewport.android ? 128 : 384;
-    let opening: any;
+    type TileStoreHandle = { db: IDBDatabase; keys: Set<IDBValidKey> };
+    let opening: Promise<TileStoreHandle | null> | null = null;
 
-    function openStore() {
-        return new Promise(resolve => {
+    function openStore(): Promise<TileStoreHandle | null> {
+        const p = new Promise<TileStoreHandle | null>(resolve => {
+            let rejectedByBlock = false;
             const request = indexedDB.open('atlas-map-tiles', 1);
             request.onupgradeneeded = () => {
                 const tiles = request.result.createObjectStore('tiles');
                 tiles.createIndex('written', 'written');
             };
-            request.onerror = request.onblocked = () => resolve(null);
+            request.onerror = () => resolve(null);
+            request.onblocked = () => { rejectedByBlock = true; resolve(null); };
             request.onsuccess = () => {
                 const db = request.result;
-                db.onversionchange = () => db.close();
+                if (rejectedByBlock) {
+                    db.close();
+                    return;
+                }
+                db.onversionchange = () => { db.close(); if (opening === p) opening = null; };
+                db.onclose = () => { if (opening === p) opening = null; };
                 const keys = db.transaction('tiles').objectStore('tiles').getAllKeys();
-                keys.onerror = () => resolve(null);
+                keys.onerror = () => { db.close(); resolve(null); };
                 keys.onsuccess = () => resolve({ db, keys: new Set(keys.result) });
             };
+        }).then(store => {
+            if (!store && opening === p) opening = null;
+            return store;
+        }, () => {
+            if (opening === p) opening = null;
+            return null;
         });
+        return p;
     }
 
-    async function forWorld(worldKey: any, width: any, height: any) {
+    async function forWorld(worldKey: string, width: number, height: number) {
         if (!worldKey || !G.crypto?.subtle || !G.indexedDB) return null;
-        opening ||= openStore().catch(() => null);
+        if (!opening) opening = openStore();
         // Include the renderer revision, imported assets and applied edit hash.
         const source = JSON.stringify(['1705', width, height, worldKey]);
         const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(source));
@@ -36,9 +51,9 @@
         let writable = true;
         return {
             prefix,
-            has: (key: any) => keys.has(key),
-            read(key: any) {
-                return new Promise(resolve => {
+            has: (key: IDBValidKey) => keys.has(key),
+            read(key: IDBValidKey) {
+                return new Promise<Uint8ClampedArray | null>(resolve => {
                     const request = db.transaction('tiles').objectStore('tiles').get(key);
                     request.onerror = () => resolve(null);
                     request.onsuccess = () => {
@@ -50,12 +65,12 @@
                     };
                 }).catch(() => null);
             },
-            write(key: any, pixels: any) {
+            write(key: IDBValidKey, pixels: Uint8ClampedArray) {
                 if (!writable || pixels.length !== byteLength) return;
                 try {
                     const tx = db.transaction('tiles', 'readwrite');
                     const tiles = tx.objectStore('tiles');
-                    const removed: any[] = [];
+                    const removed: IDBValidKey[] = [];
                     tx.onabort = () => { writable = false; };
                     tx.oncomplete = () => {
                         keys.add(key);

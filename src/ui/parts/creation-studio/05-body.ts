@@ -980,7 +980,7 @@
             return;
         if (!(await confirmBox('放弃全部改动？', '地形、魔法、国家、省份、文化、城市与道路都回到这张地图原来的样子（可以撤销）。', '放弃改动')))
             return;
-        const parts = ['name', 'magic', 'terrain', ...C.LABELS, 'cities', 'roads'], before = C.snapshotState(d, parts);
+        const parts = ['name', 'magic', 'terrain', ...C.LABELS, 'cities', 'roads', 'rivers'], before = C.snapshotState(d, parts);
         before.plateSeed = d.seed;
         if (S.baseDoc) {
             d.name = S.baseDoc.name;
@@ -988,8 +988,12 @@
                 d.seed = S.baseDoc.seed;
         }
         delete d._lastPlateSeed;
-        if (app.state.magic) d.baseState.magic=structuredClone(app.state.magic);
-        else delete d.baseState.magic;
+        if (app.state.magic) {
+            if (!d.baseState) d.baseState = G.Config.defaults();
+            d.baseState.magic = structuredClone(app.state.magic);
+        }
+        else if (d.baseState)
+            delete d.baseState.magic;
         S.nat=S.natureBinding=S.natPainted=null;
         d.generatedLakes = S.baseDoc?.generatedLakes;
         d.generatedElevation = S.baseDoc?.generatedElevation;
@@ -1030,8 +1034,11 @@
                 if (S.baseL[k] && S.baseL[k].length === d.layers[k].length)
                     d.layers[k].set(S.baseL[k]);
         if (S.baseDoc) {
-            for (const k of ['countries', 'provinces', 'cultures', 'languages', 'religions', 'cities', 'roads'])
-                d[k] = JSON.parse(JSON.stringify(S.baseDoc[k]));
+            for (const k of ['countries', 'provinces', 'cultures', 'languages', 'religions', 'cities', 'roads', 'rivers'])
+                if (Array.isArray(S.baseDoc[k]))
+                    d[k] = JSON.parse(JSON.stringify(S.baseDoc[k]));
+                else if (k === 'rivers')
+                    d[k] = [];
             Object.assign(d.modes, S.baseDoc.modes);
         }
         if (S.baseDoc?.human)
@@ -1048,7 +1055,7 @@
     }
     // 按轮廓生成地形：交给世界生成器的地形引擎（受约束的假想板块 + 侵蚀），海岸线、岛屿、湖泊不动
     // again：换一版——回到上一次按轮廓生成之前的地形，换一个随机种子重新生成（同一轮廓、同样的范围，山脉与平原的布局不同）；撤销一步回到上一版
-    async function reliefFromOutline(again?: any) {
+    async function reliefFromOutline(again?: boolean) {
         if (S.busy)
             return;
         const d = doc(), scope = S.full ? S.opt.reliefScope : 'all';

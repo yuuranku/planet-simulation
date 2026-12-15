@@ -1164,8 +1164,8 @@
                 seaStep(y, pw, cs);
             convergeStep(y, pw, cs);
             admin(y);
-            if (worksSim && worksSim.enabled && y % 25 === 0) {
-                worksSim.step(y, { owner, alivePs, cs, sg, ptype, has, ev, bigCity, popOf: (r: any) => human.total(r), TICK: 25, nomadAt, looseAt });
+            if (worksSim && worksSim.enabled && y % 20 === 0) {
+                worksSim.step(y, { owner, alivePs, cs, sg, ptype, has, ev, bigCity, popOf: (r: number) => human.total(r), TICK: 20, nomadAt, looseAt });
             }
             unrestStep(y, alivePs, cs, cap, reach);
             colonize(y, alivePs, cs);

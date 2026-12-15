@@ -440,7 +440,11 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
   apply();ui('globe-play').textContent='暂停';ui('globe-play').setAttribute('aria-pressed','true');schedule();queueMicrotask(()=>{worker();worker();});
   function prepareFrame(){environment.refresh();const focal=mount.clientHeight/(2*Math.tan(camera.fov*Math.PI/360));
     relief.refresh(focal/Math.sqrt(Math.max(.001,camera.position.lengthSq()-1)),terrainUniform.value>.5);}
-  return{spin,updateLabels,prepareFrame,frameCamera,dispose,refreshNames(){starLabel.textContent=displayName(config.star);
+  return{spin,updateLabels,prepareFrame,frameCamera,dispose,restoreTextures(){
+    environment.restoreTextures?.();
+    relief.restoreTextures?.();
+    for(const texture of textures.values())texture.needsUpdate=true;
+  },refreshNames(){starLabel.textContent=displayName(config.star);
     for(const item of all)item.label.textContent=displayName(item.definition);updateLabels();draw();},setTheme:key=>{terrainUniform.value=key==='terrain'?1:0;environment.setTheme(key);},
     occluders:()=>[star,...all.map(item=>item.mesh)].filter(mesh=>{
       for(let node=mesh;node;node=node.parent)if(!node.visible)return false;

@@ -218,18 +218,25 @@ interface Window {
                 openCity(selected, { regenerate: true, keepSeed: true, resetCamera: true });
         });
     byId('random-city').addEventListener('click', async () => {
-        const pool = catalog.filter(city => !city.imported && city.id !== 'border-site-001'), pick = (list: any[]): any => list[Math.floor(Math.random() * list.length)];
+        if (busy) return;
+        const pool = catalog.filter(city => !city.imported && city.id !== 'border-site-001');
+        if (!pool.length) return;
+        const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.length)];
         const place = pick(pool);
         eraSelect.value = pick(['ancient', 'ancient', 'industrial', 'industrial', 'medieval', 'preindustrial']);
         cultureSelect.value = Math.random() < .35 ? 'input' : pick(CULTURES).id;
         select.value = place.id;
         if (!payloads.has(place.id)) {
+            setBusy(true);
             try {
                 await loadInput(place);
             }
-            catch (error: any) {
-                status.textContent = error.message;
+            catch (error: unknown) {
+                status.textContent = error instanceof Error ? error.message : String(error);
                 return;
+            }
+            finally {
+                setBusy(false);
             }
         }
         await openCity(place, { regenerate: true, resetCamera: true });
@@ -349,7 +356,8 @@ interface Window {
                     forceReload = true;
                 }
             }
-            embedPending = { place, payload: deferredPayload, label, forceReload };
+            const prevForce = Boolean(embedPending && embedPending.place === place && embedPending.forceReload);
+            embedPending = { place, payload: deferredPayload, label, forceReload: forceReload || prevForce };
             await drainEmbed();
         }
         catch (error: any) {

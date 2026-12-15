@@ -45,6 +45,18 @@ test('scanText: 抑制注释单独计数（含 parts 顶层 return 场景）', (
     assert.equal(counts.colonAny, undefined);
 });
 
+test('scanText: 块注释不误报、行首内联注释不逃逸、三元泛型中间位 any 可检出', () => {
+    assert.deepEqual(scanText('/*\n example: any\n cast as any\n*/\nconst ok: number = 1;\n'), {});
+    const inline = scanText('/* cast */ const x: any = y as any;\n');
+    assert.equal(inline.colonAny, 1);
+    assert.equal(inline.asAny, 1);
+    const tri = scanText('type T = Foo<string, any, number>;\n');
+    assert.equal(tri.genericAny, 1);
+    // 元组 [any, any, any] 不误计入 genericAny
+    const tup = scanText('const b = x as [any, any, any];\n');
+    assert.equal(tup.genericAny, undefined);
+});
+
 test('compareBaseline: 等于基线通过、增加失败、减少通过、新文件失败', () => {
     const baseline = { 'src/a.ts': { colonAny: 2 } };
     assert.deepEqual(compareBaseline({ 'src/a.ts': { colonAny: 2 } }, baseline), []);

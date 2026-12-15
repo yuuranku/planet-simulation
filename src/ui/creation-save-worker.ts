@@ -1,7 +1,8 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-noise.js?build=1705-fix6', '../core/creation.js?build=1705-fix6');
-self.onmessage = async ({ data: doc }: any) => {
+importScripts('../core/coast-noise.js?build=1705-fix7', '../core/creation.js?build=1705-fix7');
+self.onmessage = async (event: MessageEvent) => {
+    const doc = event.data;
     try {
         const packed = (self as any).Creation.pack(doc);
         let bytes: ArrayBuffer;

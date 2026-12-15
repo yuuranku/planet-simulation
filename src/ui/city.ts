@@ -481,18 +481,29 @@ interface Window {
         if (Number.isInteger(fort?.refugeIndex)) {
             const idx = fort.refugeIndex, c = app.data.cities[idx];
             if (!c?.pop || c.refuge?.rows?.length !== 12 || Number.isFinite(year)) return;
-            const recorded = app.data.forts?.find((f: any) => f.x === c.x && f.y === c.y && G.FortLifecycle.at(f, Infinity)?.status === 'active');
+            const recorded = app.data.forts?.find((f: { x: number; y: number }) => f.x === c.x && f.y === c.y && G.FortLifecycle.at(f, Infinity)?.status === 'active');
             if (recorded) return openFort(recorded);
+            G.Person?.hide();
+            G.MilitaryMap?.hide();
+            G.PoiUI?.closeCard?.();
             ++pendingToken;
             current = null;
             currentFort = fort;
+            currentWonder = null;
+            currentWork = null;
+            currentNatural = null;
+            pendingIdx = null;
             currentLocation = {column:c.x, row:c.y};
-            G.TownView.close();
+            if (G.TownView && G.TownView.isOpen) G.TownView.close();
+            if ($('cityGenBox')) $('cityGenBox').hidden = true;
+            if ($('cityCard')) $('cityCard').hidden = true;
+            document.body.classList.add('city-open');
             const back = () => { if (currentFort === fort) open(idx); };
-            G.TownView.open({host:app, idx:-1, t0:performance.now(), nameId:'ward:' + idx,
-                store:townStore('town:ward:' + idx), tagKey:'ward:' + idx,
+            const wardKey = 'ward:' + idx;
+            G.TownView.open({host:app, idx:-1, t0:performance.now(), nameId:wardKey,
+                store:townStore('town:' + wardKey), tagKey:wardKey,
                 inputType:'fortInput', inputArgs:{fortId:{refugeIndex:idx}},
-                eyebrow:c.name + ' · 城内轮守', title:'霜晶守望堡',
+                eyebrow:c.name + ' · 城内轮守', title:app.nameOf ? app.nameOf(wardKey, '霜晶守望堡') : '霜晶守望堡',
                 facts:[['所属聚落', c.name], ['轮守', '本城居民共用越冬补给，不另计人口']],
                 onClose:back, onLocate:() => app.map.flyTo(c.x, c.y, 10)});
             app.map.draw();
@@ -609,8 +620,14 @@ interface Window {
             const nat = (app.data.naturals || []).find((x: any) => x.id === currentNatural);
             if (nat) syncTitle(app.nameOf ? app.nameOf('natural:' + nat.id, nat.name) : nat.name);
         } else if (currentFort !== null) {
-            const f = (app.data.forts || []).find((x: any) => String(x.id) === String(currentFort));
-            if (f) syncTitle(app.nameOf ? app.nameOf('fort:' + f.id, f.name) : f.name);
+            if (Number.isInteger(currentFort.refugeIndex)) {
+                const key = 'ward:' + currentFort.refugeIndex;
+                syncTitle(app.nameOf ? app.nameOf(key, '霜晶守望堡') : '霜晶守望堡');
+            } else {
+                const fortId = typeof currentFort === 'object' ? currentFort.id : currentFort;
+                const f = (app.data.forts || []).find((x: { id: unknown }) => String(x.id) === String(fortId));
+                if (f) syncTitle(app.nameOf ? app.nameOf('fort:' + f.id, f.name) : f.name);
+            }
         } else if (currentLocation?.deepLayer != null && currentLocation.deepIndex != null) {
             const layer = G.DeepMap?.layer;
             const c = layer?.kind === currentLocation.deepLayer ? layer.cities?.[currentLocation.deepIndex] : null;

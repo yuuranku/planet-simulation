@@ -204,7 +204,7 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
             }
             try { return JSON.stringify(obj).length <= 200000; } catch { return false; }
         }
-        if (/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+|deep:(?:cave|sea):\d+)$/.test(key)) {
+        if (/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+|deep:(?:cave|seabed|sea):\d+)$/.test(key)) {
             return typeof val === "string" && val.length <= 1000;
         }
         if (/^town(?::[a-zA-Z0-9_.-]+)+$/.test(key)) {

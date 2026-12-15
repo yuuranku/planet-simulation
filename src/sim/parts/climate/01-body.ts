@@ -66,13 +66,14 @@
         return d;
     }
     const trapMapCl: WeakMap<object, Set<() => void>> = ((G as any).__atlasWasmTraps ||= new WeakMap());
-    function registerWasmTrapCl(ex: any, fb: () => void) {
+    const validGridCl = (w: number, h: number) => Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0;
+    function registerWasmTrapCl(ex: object | null | undefined, fb: () => void) {
         if (!ex || typeof ex !== 'object') return;
         let set = trapMapCl.get(ex);
         if (!set) trapMapCl.set(ex, set = new Set());
         set.add(fb);
     }
-    function poisonWasmCl(ex: any, fb: () => void) {
+    function poisonWasmCl(ex: object | null | undefined, fb: () => void) {
         const set = ex && trapMapCl.get(ex);
         if (set) {
             trapMapCl.delete(ex);
@@ -86,13 +87,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exchamferKernel || !exchamferKernel.memory || ['chamfer_buffer','chamfer_prepare','chamfer_run'].some(n => typeof exchamferKernel[n] !== 'function')) { bindChamferFallback(); return; }
         chamferKernel = exchamferKernel;
-        registerWasmTrapCl(exchamferKernel, bindChamferFallback);
+        registerWasmTrapCl(exchamferKernel, () => { if (chamferKernel === exchamferKernel) bindChamferFallback(); });
     }
     function bindChamferFallback() {
         chamferKernel = null; // JS 兜底即 chamferJs 原两遍倒角传播
     }
     function chamfer(W: number, H: number, isSrc: (i: number) => boolean, cellKm: number, cosLat: ArrayLike<number>) {
-        if (!chamferKernel)
+        if (!chamferKernel || !validGridCl(W, H))
             return chamferJs(W, H, isSrc, cellKm, cosLat);
         const n = W * H;
         // 外部回调 isSrc 留在 WASM try 之外，避免业务异常误卸载内核。
@@ -115,7 +116,7 @@
             new Float64Array(memory.buffer, chamfer_buffer(3), H).set(dgRow);
             chamfer_run();
             return new Float32Array(memory.buffer, chamfer_buffer(1), n).slice();
-        } catch (e) { poisonWasmCl(kernel, bindChamferFallback); return chamferJs(W, H, isSrc, cellKm, cosLat); }
+        } catch (e) { poisonWasmCl(kernel, () => { if (chamferKernel === kernel) bindChamferFallback(); }); return chamferJs(W, H, isSrc, cellKm, cosLat); }
     }
     let blurKernel: any;
     function bindBlur(instance: any) {
@@ -123,13 +124,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exblurKernel || !exblurKernel.memory || ['blur_buffer','blur_prepare','blur_run'].some(n => typeof exblurKernel[n] !== 'function')) { bindBlurFallback(); return; }
         blurKernel = exblurKernel;
-        registerWasmTrapCl(exblurKernel, bindBlurFallback);
+        registerWasmTrapCl(exblurKernel, () => { if (blurKernel === exblurKernel) bindBlurFallback(); });
     }
     function bindBlurFallback() {
         blurKernel = null; // JS 兜底即下方 blurJs 原实现
     }
-    function blurSim(a: ArrayLike<number>, W: number, H: number, r: number, passes: number) {
-        if (!blurKernel || a.length !== W * H)
+    function blurSim(a: ArrayLike<number>, W: number, H: number, r: number, passes = 1) {
+        if (!blurKernel || !validGridCl(W, H) || a.length !== W * H || !Number.isInteger(r) || r < 0 || r >= Math.max(W, H) || !Number.isInteger(passes) || passes < 0 || passes > 0xFFFFFFFF)
             return blurJs(a, W, H, r, passes);
         const kernel = blurKernel;
         try {
@@ -143,11 +144,11 @@
             return new Float32Array(buffer, blur_buffer(0), a.length).slice();
         } catch (e) {
             // WASM trap 时联动熔断同实例并走 JS 兜底。
-            poisonWasmCl(kernel, bindBlurFallback);
+            poisonWasmCl(kernel, () => { if (blurKernel === kernel) bindBlurFallback(); });
             return blurJs(a, W, H, r, passes);
         }
     }
-    function blurJs(a: ArrayLike<number>, W: number, H: number, r: number, passes: number) {
+    function blurJs(a: ArrayLike<number>, W: number, H: number, r: number, passes = 1) {
         let src = Float32Array.from(a), tmp = new Float32Array(a.length);
         for (let p = 0; p < passes; p++) {
             for (let y = 0; y < H; y++) {
@@ -291,13 +292,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exoceanKernel || !exoceanKernel.memory || ['ocean_buffer','ocean_prepare','ocean_run'].some(n => typeof exoceanKernel[n] !== 'function')) { bindOceanTransportFallback(); return; }
         oceanKernel = exoceanKernel;
-        registerWasmTrapCl(exoceanKernel, bindOceanTransportFallback);
+        registerWasmTrapCl(exoceanKernel, () => { if (oceanKernel === exoceanKernel) bindOceanTransportFallback(); });
     }
     function bindOceanTransportFallback() {
         oceanKernel = null; // JS 兜底即 oceanTransportJs 原三段递推
     }
     function oceanTransport(C: any, isLand: ArrayLike<number>, distLand: ArrayLike<number>, westD: ArrayLike<number>, eastD: ArrayLike<number>, cellKm: number, hE: number, fE: number, retro: number, annualAir: ArrayLike<number>) {
-        if (!oceanKernel)
+        if (!oceanKernel || !C || !validGridCl(C.W, C.H))
             return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir);
         const kernel = oceanKernel;
         try {
@@ -315,7 +316,7 @@
             ocean_run(cellKm, hE, fE, retro);
             const sl = (k: number) => new Float32Array(memory.buffer, ocean_buffer(k), N).slice();
             return { curU: sl(0), curV: sl(1), anomaly: sl(2) };
-        } catch (e) { poisonWasmCl(kernel, bindOceanTransportFallback); return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir); }
+        } catch (e) { poisonWasmCl(kernel, () => { if (oceanKernel === kernel) bindOceanTransportFallback(); }); return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir); }
     }
     // Trace the reach of open-ocean air and the last upwind ridge on the climate grid.
     // Short crossings of bays or inland seas cannot supply a continental monsoon by themselves.
@@ -372,13 +373,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exmexpKernel || !exmexpKernel.memory || ['mexp_buffer','mexp_prepare','mexp_run'].some(n => typeof exmexpKernel[n] !== 'function')) { bindMarineExposureFallback(); return; }
         mexpKernel = exmexpKernel;
-        registerWasmTrapCl(exmexpKernel, bindMarineExposureFallback);
+        registerWasmTrapCl(exmexpKernel, () => { if (mexpKernel === exmexpKernel) bindMarineExposureFallback(); });
     }
     function bindMarineExposureFallback() {
         mexpKernel = null; // JS 兜底即 marineExposureJs 原追踪循环
     }
     function marineExposure(C: any, land: ArrayLike<number>, elevation: ArrayLike<number>, cellKm: number, retro: number) {
-        if (!mexpKernel)
+        if (!mexpKernel || !C || !validGridCl(C.W, C.H))
             return marineExposureJs(C, land, elevation, cellKm, retro);
         const kernel = mexpKernel;
         try {
@@ -406,7 +407,7 @@
                 east: { sea: sl(0), lee: sl(1) }, west: { sea: sl(2), lee: sl(3) },
                 equator: { sea: sl(4), lee: sl(5) }, equatorDeep: { sea: sl(6), lee: sl(7) },
             };
-        } catch (e) { poisonWasmCl(kernel, bindMarineExposureFallback); return marineExposureJs(C, land, elevation, cellKm, retro); }
+        } catch (e) { poisonWasmCl(kernel, () => { if (mexpKernel === kernel) bindMarineExposureFallback(); }); return marineExposureJs(C, land, elevation, cellKm, retro); }
     }
     // 沿当季上风向回溯，越过山脊的海洋水汽按高度损失。
     function windMarineJs(C: any, isLand: ArrayLike<number>, height: ArrayLike<number>, cellKm: number, u: ArrayLike<number>, v: ArrayLike<number>, reachKm: number) {
@@ -443,13 +444,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exwindMarineKernel || !exwindMarineKernel.memory || ['windmarine_buffer','windmarine_prepare','windmarine_run'].some(n => typeof exwindMarineKernel[n] !== 'function')) { bindWindMarineFallback(); return; }
         windMarineKernel = exwindMarineKernel;
-        registerWasmTrapCl(exwindMarineKernel, bindWindMarineFallback);
+        registerWasmTrapCl(exwindMarineKernel, () => { if (windMarineKernel === exwindMarineKernel) bindWindMarineFallback(); });
     }
     function bindWindMarineFallback() {
         windMarineKernel = null; // JS 兜底即 windMarineJs 原回溯循环
     }
     function windMarine(C: any, isLand: ArrayLike<number>, height: ArrayLike<number>, cellKm: number, u: ArrayLike<number>, v: ArrayLike<number>, reachKm: number) {
-        if (!windMarineKernel)
+        if (!windMarineKernel || !C || !validGridCl(C.W, C.H))
             return windMarineJs(C, isLand, height, cellKm, u, v, reachKm);
         const kernel = windMarineKernel;
         try {
@@ -471,7 +472,7 @@
             new Float64Array(memory.buffer, windmarine_buffer(6), N).set(speed);
             windmarine_run(Math.exp(-cellKm / 2200), reachSteps);
             return new Float32Array(memory.buffer, windmarine_buffer(0), N).slice();
-        } catch (e) { poisonWasmCl(kernel, bindWindMarineFallback); return windMarineJs(C, isLand, height, cellKm, u, v, reachKm); }
+        } catch (e) { poisonWasmCl(kernel, () => { if (windMarineKernel === kernel) bindWindMarineFallback(); }); return windMarineJs(C, isLand, height, cellKm, u, v, reachKm); }
     }
     // A fine coastal land cell may sit inside a mostly marine climate cell. Sample both
     // sides of the same coastal air mass before the final bilinear interpolation.
@@ -501,13 +502,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!excoastLandKernel || !excoastLandKernel.memory || ['coastland_buffer','coastland_prepare','coastland_run'].some(n => typeof excoastLandKernel[n] !== 'function')) { bindNearestCoastLandFallback(); return; }
         coastLandKernel = excoastLandKernel;
-        registerWasmTrapCl(excoastLandKernel, bindNearestCoastLandFallback);
+        registerWasmTrapCl(excoastLandKernel, () => { if (coastLandKernel === excoastLandKernel) bindNearestCoastLandFallback(); });
     }
     function bindNearestCoastLandFallback() {
         coastLandKernel = null; // JS 兜底即 nearestCoastLandJs 原 5x5 搜索
     }
     function nearestCoastLand(C: any, land: ArrayLike<number>, distance: ArrayLike<number>, cellKm: number) {
-        if (!coastLandKernel)
+        if (!coastLandKernel || !C || !validGridCl(C.W, C.H))
             return nearestCoastLandJs(C, land, distance, cellKm);
         const kernel = coastLandKernel;
         try {
@@ -520,7 +521,7 @@
             new Float32Array(memory.buffer, coastland_buffer(3), C.H).set(C.cosLat);
             coastland_run(cellKm);
             return new Int32Array(memory.buffer, coastland_buffer(0), n).slice();
-        } catch (e) { poisonWasmCl(kernel, bindNearestCoastLandFallback); return nearestCoastLandJs(C, land, distance, cellKm); }
+        } catch (e) { poisonWasmCl(kernel, () => { if (coastLandKernel === kernel) bindNearestCoastLandFallback(); }); return nearestCoastLandJs(C, land, distance, cellKm); }
     }
     // Low-order calibration of the circulation model. Latitude bands follow the simulated
     // Hadley edge, seasons follow tilt, and the coast axes follow the direction of rotation.
@@ -554,13 +555,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!excircKernel || !excircKernel.memory || ['circ_buffer','circ_prepare','circ_run'].some(n => typeof excircKernel[n] !== 'function')) { bindCirculationFallback(); return; }
         circKernel = excircKernel;
-        registerWasmTrapCl(excircKernel, bindCirculationFallback);
+        registerWasmTrapCl(excircKernel, () => { if (circKernel === excircKernel) bindCirculationFallback(); });
     }
     function bindCirculationFallback() {
         circKernel = null; // JS 兜底即 circulationContextJs 原逐行偏移取样
     }
     function circulationContext(C: any, land: ArrayLike<number>, terrain: ArrayLike<number>, cellKm: number, retro: number) {
-        if (!circKernel)
+        if (!circKernel || !C || !validGridCl(C.W, C.H))
             return circulationContextJs(C, land, terrain, cellKm, retro);
         const { W, H } = C, N = W * H;
         const highland = blurSim(terrain, W, H, Math.max(1, Math.round(240 / cellKm)), 1);
@@ -586,7 +587,7 @@
             new Int32Array(memory.buffer, circ_buffer(11), H).set(dxRow);
             circ_run();
             return Array.from({ length: 7 }, (_, k) => new Float32Array(memory.buffer, circ_buffer(k), N).slice());
-        } catch (e) { poisonWasmCl(kernel, bindCirculationFallback); return circulationContextJs(C, land, terrain, cellKm, retro); }
+        } catch (e) { poisonWasmCl(kernel, () => { if (circKernel === kernel) bindCirculationFallback(); }); return circulationContextJs(C, land, terrain, cellKm, retro); }
     }
     function moistureTerms(out: Float64Array, fields: ArrayLike<ArrayLike<number>>, i: number, tropical: number, subtropical: number, middle: number, warm: number, spring: number) {
         const e = fields[0][i], w = fields[1][i], q = fields[2][i], land = fields[3][i];
@@ -646,13 +647,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!extfetchKernel || !extfetchKernel.memory || ['tfetch_buffer','tfetch_prepare','tfetch_run'].some(n => typeof extfetchKernel[n] !== 'function')) { bindTransientFetchFallback(); return; }
         tfetchKernel = extfetchKernel;
-        registerWasmTrapCl(extfetchKernel, bindTransientFetchFallback);
+        registerWasmTrapCl(extfetchKernel, () => { if (tfetchKernel === extfetchKernel) bindTransientFetchFallback(); });
     }
     function bindTransientFetchFallback() {
         tfetchKernel = null; // JS 兜底即 transientFetchJs 原偏移表累加
     }
     function transientFetch(C: any, land: ArrayLike<number>, height: ArrayLike<number>, km: number, reachKm: number) {
-        if (!tfetchKernel)
+        if (!tfetchKernel || !C || !validGridCl(C.W, C.H))
             return transientFetchJs(C, land, height, km, reachKm);
         const kernel = tfetchKernel;
         try {
@@ -666,7 +667,7 @@
             tfetch_run(km, Math.exp(-190 / reachKm));
             const dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
             return { fields: Array.from({ length: 8 }, (_, d) => new Float32Array(memory.buffer, tfetch_buffer(d), N).slice()), dirs };
-        } catch (e) { poisonWasmCl(kernel, bindTransientFetchFallback); return transientFetchJs(C, land, height, km, reachKm); }
+        } catch (e) { poisonWasmCl(kernel, () => { if (tfetchKernel === kernel) bindTransientFetchFallback(); }); return transientFetchJs(C, land, height, km, reachKm); }
     }
     // 用气温图同一递减率把参考气压换算到地表，取类地重力和干空气气体常数。
     function surfacePressure(reference: number, seaLevelC: number, height: number) {
@@ -756,7 +757,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exswaterKernel || !exswaterKernel.memory || ['swater_buffer','swater_prepare','swater_run'].some(n => typeof exswaterKernel[n] !== 'function')) { bindSeasonalWaterFallback(); return; }
         swaterKernel = exswaterKernel;
-        registerWasmTrapCl(exswaterKernel, bindSeasonalWaterFallback);
+        registerWasmTrapCl(exswaterKernel, () => { if (swaterKernel === exswaterKernel) bindSeasonalWaterFallback(); });
     }
     function bindSeasonalWaterFallback() {
         swaterKernel = null; // JS 兜底即 seasonalWaterJs 原体（含 waterYear 迭代）
@@ -785,7 +786,7 @@
                 Ps[s].set(out[s]);
         } catch (e) {
             for (let s = 0; s < 4; s++) Ps[s].set(psBackup[s]);
-            poisonWasmCl(kernel, bindSeasonalWaterFallback);
+            poisonWasmCl(kernel, () => { if (swaterKernel === kernel) bindSeasonalWaterFallback(); });
             return seasonalWaterJs(T0, Ps, land, height, fronts, weight);
         }
     }

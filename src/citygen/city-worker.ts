@@ -4,8 +4,8 @@ interface Window {
     WorldAtlasCitySite?: any;
     WorldAtlasCities?: any;
 }
-(self as any).window = self;
-importScripts('city-era.js?build=1705-fix6', 'city-character.js?build=1705-fix6', 'city-detail.js?build=1705-fix6', 'city-site-libs.js?build=1705-fix6', 'city-site.js?build=1705-fix6');
+Object.assign(self, { window: self });
+importScripts('city-era.js?build=1705-fix7', 'city-character.js?build=1705-fix7', 'city-detail.js?build=1705-fix7', 'city-site-libs.js?build=1705-fix7', 'city-site.js?build=1705-fix7');
 self.onmessage = (event: MessageEvent): void => {
     const { id, recipe, siteContext, seed, grid } = event.data;
     try {

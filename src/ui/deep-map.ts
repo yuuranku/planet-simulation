@@ -24,8 +24,8 @@ interface DeepMapScope {
     };
     const bar=el('nav','select'), modes=el('nav','mode'), canvas=el('canvas','map');
     const card=el('aside','card'), note=el('div','note');
-    const keys: any={surface:'地表',cave:'地下',seabed:'海底'}, views: any={land:'地貌',lens:'透视',split:'对照',info:'聚落实景'};
-    const topics: any={terrain:'地貌',species:'种族分布',country:'国家疆域',province:'省份疆域'};
+    const keys: Record<string, string>={surface:'地表',cave:'地下',seabed:'海底'}, views: Record<string, string>={land:'地貌',lens:'透视',split:'对照',info:'聚落实景'};
+    const topics: Record<string, string>={terrain:'地貌',species:'种族分布',country:'国家疆域',province:'省份疆域'};
     const ctx: any=canvas.getContext('2d');
     let app: any,kind: any=null,layer: any=null,year=0,mode='land',topic='terrain',active=-1,token=0,inHistory=false;
     let point: any,relief: any,political: any,record: any,chains: any,borders: any,events: any,frames: any,marks: any,frame=-1,selected=-1;
@@ -37,8 +37,9 @@ interface DeepMapScope {
         else app.map.scheduleFrame();
     }
     const fmt=(n: number): string=>Math.round(n).toLocaleString('zh-CN');
-    const esc=(s: any)=>String(s).replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+    const esc=(s: unknown)=>String(s ?? '').replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
     const wrap=(x: number,w: number): number=>x-Math.floor(x/w)*w;
+    const cityName=(c: { id: number; name: string }): string=>kind && app?.nameOf ? app.nameOf('deep:'+kind+':'+c.id, c.name) : c.name;
     function buttons(root: any,items: any,key: any){
         root.innerHTML=Object.entries(items).map(([k,v])=>`<button type="button" data-value="${k}" aria-pressed="${key===k}">${v}</button>`).join('');
     }
@@ -47,7 +48,7 @@ interface DeepMapScope {
         if(!layer)return null;
         const ranked=layer.cities.filter((c: any)=>c.year<=year).map((c: any)=>{
             const state=atDate(c);
-            return {name:c.name,id:c.id,pop:state.pop,species:layer.species[state.species].label};
+            return {name:cityName(c),id:c.id,pop:state.pop,species:layer.species[state.species].label};
         });
         ranked.sort((a: any,b: any)=>b.pop-a.pop);
         const n=layer.countries.filter((c: any)=>c.year<=year).length,p=layer.provinces.filter((p: any)=>p.year<=year).length;
@@ -63,8 +64,11 @@ interface DeepMapScope {
         const q=query.trim();
         if(!layer || !q)return [];
         const hits=[];
-        for(const c of layer.cities)if(c.year<=year && c.name.includes(q))
-            hits.push({index:c.id,name:c.name,kind:c.type});
+        for(const c of layer.cities){
+            const cn=cityName(c);
+            if(c.year<=year && (cn.includes(q) || c.name.includes(q)))
+                hits.push({index:c.id,name:cn,kind:c.type});
+        }
         for(const civ of layer.cultures)if(civ.year<=year && civ.name.includes(q))
             hits.push({index:civ.origin,name:civ.name,kind:keys[kind]+'文明'});
         for(const p of layer.provinces)if(p.year<=year && p.name.includes(q))
@@ -211,7 +215,7 @@ interface DeepMapScope {
         const t=layer.cities[active],state=t&&atDate(t),nation=t&&layer.countries[t.country-1],province=t&&layer.provinces[t.province-1];
         const pop=towns.reduce((s: any,c: any)=>s+atDate(c).pop,0),countries=layer.countries.filter((c: any)=>c.year<=year).length;
         card.innerHTML=`<header>${keys[kind]}聚落　<small>${towns.length} 城 · ${countries} 国</small><button type="button" aria-label="关闭聚落详情" id="deep-close">×</button></header>
-        <select aria-label="选择本层城市" id="deep-city" ${towns.length?'':'disabled'}><option value="-1">${towns.length?'选择聚落查看实景':'暂无聚落'}</option>${towns.map((c: any)=>`<option value="${c.id}" ${active===c.id?'selected':''}>${esc(c.name)} · ${esc(c.type)}</option>`).join('')}</select>
+        <select aria-label="选择本层城市" id="deep-city" ${towns.length?'':'disabled'}><option value="-1">${towns.length?'选择聚落查看实景':'暂无聚落'}</option>${towns.map((c: any)=>`<option value="${c.id}" ${active===c.id?'selected':''}>${esc(cityName(c))} · ${esc(c.type)}</option>`).join('')}</select>
         <div class="stat">${fmt(state?state.pop:pop)} <small>人</small></div>
         ${t?`<div>${esc(nation.name)} · ${esc(province.name)}</div>
             <div class="sub">建城文明　${esc(cultureLabel(layer.cultures[t.civ]))}</div>
@@ -220,7 +224,7 @@ interface DeepMapScope {
         <div class="sub">全省 ${fmt(atDate(province).area)} km² · ${fmt(atDate(province).pop)} 人<br>全国 ${fmt(atDate(nation).area)} km² · ${fmt(atDate(nation).pop)} 人</div>
         <details><summary>全国种族构成</summary>${compositionRows(atDate(nation))}</details>
         <div class="sub">年产粮 ${fmt(state.food)} · 需求 ${fmt(state.need)}<br>调入 ${fmt(state.imports)} · 调出 ${fmt(state.exports)} 人年</div>
-        <button type="button" class="primary" id="deep-enter">${year===layer.year?'进入'+esc(t.name)+'实景':'回到当代查看聚落'}</button>`:
+        <button type="button" class="primary" id="deep-enter">${year===layer.year?'进入'+esc(cityName(t))+'实景':'回到当代查看聚落'}</button>`:
         `<small>${record?esc(record):towns.length?'点选地图上的城市或从上方选择聚落。':emptyMessage()}</small>`}`;
         $('deep-close').onclick=()=>{card.hidden=true;active=-1;refresh()};
         $('deep-city').onchange=(e: any)=>{
@@ -530,7 +534,7 @@ interface DeepMapScope {
                 if(!focus&&!seat&&level<1.7&&layer.countries[t.country-1].cities.length<3)continue;
                 const name=!focus && seat && level<12 ? district.name :
                     !focus && topic==='country' && level<7 && t.capital ? layer.countries[t.country-1].name :
-                    !focus && topic==='country' && district.capital===t.id && level>=7 && level<12 ? district.name : t.name;
+                    !focus && topic==='country' && district.capital===t.id && level>=7 && level<12 ? district.name : cityName(t);
                 c.font=(focus||t.capital?'bold 14px':'12px')+' "Microsoft YaHei", sans-serif';
                 const a=c.measureText(name).width+12;
                 if(!focus&&occupied.some(([u,b,len]: any)=>Math.abs(y-b)<18 && x<u+len && x+a>u))continue;
@@ -586,6 +590,13 @@ interface DeepMapScope {
         }
         refresh();
     };
-    G.DeepMap={reset,draw,setTopic,summary,search,action,surface,locate,open,move,click,legend,position,yearAt,historyMode,historyYear,band,
+    function refreshNames(){
+        if(!layer)return;
+        painted='';
+        cardBody();
+        draw();
+        refresh();
+    }
+    G.DeepMap={reset,draw,setTopic,summary,search,action,surface,locate,open,move,click,legend,position,yearAt,historyMode,historyYear,band,refreshNames,
         get topic(){return topic},get opaque(){return opaque()},get startYear(){return startYear()},get layer(){return layer},get kind(){return kind}};
 })(window as unknown as DeepMapScope);

@@ -18,8 +18,19 @@
         root.dataset.theme = theme === 'light' ? 'light' : 'dark';
     }
     read();
-    if (source)
-        new MutationObserver(read).observe(source, { attributes: true, attributeFilter: ['data-theme'] });
+    let observer = null;
+    if (source) {
+        observer = new MutationObserver(read);
+        observer.observe(source, { attributes: true, attributeFilter: ['data-theme'] });
+        const cleanup = () => {
+            if (observer) {
+                observer.disconnect();
+                observer = null;
+            }
+        };
+        window.addEventListener('pagehide', cleanup);
+        window.addEventListener('unload', cleanup);
+    }
     window.addEventListener('storage', event => { if (event.key === 'atlas-theme')
         read(); });
 })();

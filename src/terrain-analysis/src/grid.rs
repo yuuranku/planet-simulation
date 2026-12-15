@@ -28,35 +28,56 @@ impl GridBlur {
     }
 
     fn run(&mut self, r: i32, passes: u32) {
+        if self.width == 0
+            || self.height == 0
+            || r < 0
+            || passes == 0
+            || r > i32::MAX / 2 - 1
+            || self.width > i32::MAX as usize
+            || self.height > i32::MAX as usize
+        {
+            return;
+        }
+        let Some(cells) = self.width.checked_mul(self.height) else {
+            return;
+        };
+        if cells > self.src.len() || cells > self.tmp.len() {
+            return;
+        }
         let (w, h) = (self.width as i32, self.height as i32);
+        let w64 = w as i64;
+        let r64 = r as i64;
         let width = self.width;
-        let window = (2 * r + 1) as f64;
+        let window = (2 * r64 + 1) as f64;
         for _ in 0..passes {
             for y in 0..h {
                 let o = (y as usize) * width;
                 let mut acc = 0.0f64;
-                for k in -r..=r {
-                    acc += self.src[o + (k + w).rem_euclid(w) as usize] as f64;
+                for k in -r64..=r64 {
+                    acc += self.src[o + k.rem_euclid(w64) as usize] as f64;
                 }
                 for x in 0..w {
                     let xu = x as usize;
+                    let x64 = x as i64;
                     self.tmp[o + xu] = (acc / window) as f32;
-                    let add = self.src[o + (x + r + 1).rem_euclid(w) as usize] as f64;
-                    let sub = self.src[o + (x - r + w).rem_euclid(w) as usize] as f64;
+                    let add = self.src[o + (x64 + r64 + 1).rem_euclid(w64) as usize] as f64;
+                    let sub = self.src[o + (x64 - r64).rem_euclid(w64) as usize] as f64;
                     acc += add - sub;
                 }
             }
             for x in 0..self.width {
                 let mut acc = 0.0f64;
-                for k in -r..=r {
-                    let yy = k.clamp(0, h - 1) as usize;
+                let h64 = h as i64;
+                for k in -r64..=r64 {
+                    let yy = k.clamp(0, h64 - 1) as usize;
                     acc += self.tmp[yy * width + x] as f64;
                 }
                 for y in 0..h {
                     let yu = y as usize;
+                    let y64 = y as i64;
                     self.src[yu * width + x] = (acc / window) as f32;
-                    let add = self.tmp[((y + r + 1).min(h - 1)) as usize * width + x] as f64;
-                    let sub = self.tmp[((y - r).max(0)) as usize * width + x] as f64;
+                    let add = self.tmp[((y64 + r64 + 1).min(h64 - 1)) as usize * width + x] as f64;
+                    let sub = self.tmp[((y64 - r64).max(0)) as usize * width + x] as f64;
                     acc += add - sub;
                 }
             }
@@ -90,22 +111,27 @@ impl Resample {
     }
 
     fn upsample(&mut self, sw: usize, sh: usize, w: usize, h: usize) {
+        if sw == 0 || sh == 0 || w == 0 || h == 0 {
+            return;
+        }
+        let (Some(src_need), Some(out_need)) = (sw.checked_mul(sh), w.checked_mul(h)) else {
+            return;
+        };
+        if src_need > self.src.len() || out_need > self.out.len() {
+            return;
+        }
         let fx = sw as f64 / w as f64;
         let fy = sh as f64 / h as f64;
+        let sw64 = sw as i64;
         let mut x0s = vec![0usize; w];
         let mut x1s = vec![0usize; w];
         let mut txs = vec![0.0f32; w];
         for x in 0..w {
             let sx = (x as f64 + 0.5) * fx - 0.5;
-            let mut x0 = sx.floor() as i64;
-            txs[x] = (sx - x0 as f64) as f32;
-            let mut x1 = x0 + 1;
-            if x0 < 0 {
-                x0 += sw as i64;
-            }
-            if x1 >= sw as i64 {
-                x1 -= sw as i64;
-            }
+            let xf = sx.floor() as i64;
+            txs[x] = (sx - xf as f64) as f32;
+            let x0 = xf.rem_euclid(sw64);
+            let x1 = (x0 + 1) % sw64;
             x0s[x] = x0 as usize;
             x1s[x] = x1 as usize;
         }
@@ -274,6 +300,15 @@ impl Accumulate {
 
     fn run(&mut self, season_count: usize) -> usize {
         let n = self.down.len();
+        if n == 0 {
+            return 0;
+        }
+        let Some(season_cells) = n.checked_mul(season_count) else {
+            return 0;
+        };
+        if season_cells > self.seasons.len() {
+            return 0;
+        }
         // 下游下标来自 JS 侧整表，防御性限定在 [0,n)：越界值按无下游处理，与 JS 兜底对 n 外短路一致。
         let down_ok = |d: i32| d >= 0 && (d as usize) < n;
         self.indeg.fill(0);
@@ -424,22 +459,48 @@ impl Gradient {
     }
 
     fn run(&mut self, w: usize, h: usize, gb: i32, cw: usize, ch: usize, own: f64) {
+        if w == 0 || h == 0 || gb <= 0 || cw == 0 || ch == 0 {
+            return;
+        }
+        let (Some(cells), Some(coarse)) = (w.checked_mul(h), cw.checked_mul(ch)) else {
+            return;
+        };
+        let Some(out_need) = cells.checked_mul(4) else {
+            return;
+        };
+        if cells > self.reg.len()
+            || coarse > self.cn.len()
+            || coarse > self.cr.len()
+            || out_need > self.out.len()
+            || self.ga.is_empty()
+        {
+            return;
+        }
+        let regions = self.ga.len();
         for v in [&mut self.cr, &mut self.cg, &mut self.cb, &mut self.ca] {
             v.fill(0.0);
         }
         for y in 0..h {
-            let cy = (y as i32 / gb) as usize * cw;
+            let cy_idx = (y as i32 / gb) as usize;
+            if cy_idx >= ch {
+                continue;
+            }
+            let cy = cy_idx * cw;
             for x in 0..w {
                 let i = y * w + x;
                 let r = self.reg[i] as usize;
-                if r == 0 {
+                if r == 0 || r >= regions {
                     continue;
                 }
                 let a = self.ga[r] as f64;
                 if a == 0.0 {
                     continue;
                 }
-                let k = cy + (x as i32 / gb) as usize;
+                let cx = (x as i32 / gb) as usize;
+                if cx >= cw {
+                    continue;
+                }
+                let k = cy + cx;
                 self.cr[k] = (self.cr[k] as f64 + self.gr[r] as f64 * a) as f32;
                 self.cg[k] = (self.cg[k] as f64 + self.gg[r] as f64 * a) as f32;
                 self.cb[k] = (self.cb[k] as f64 + self.gb[r] as f64 * a) as f32;
@@ -464,7 +525,7 @@ impl Gradient {
             for x in 0..w {
                 let i = y * w + x;
                 let r = self.reg[i] as usize;
-                if r == 0 || self.crisp[r] != 0 {
+                if r == 0 || r >= regions || self.crisp[r] != 0 {
                     continue;
                 }
                 let u = (x as f64 + 0.5) / gb as f64 - 0.5;

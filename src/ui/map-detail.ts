@@ -76,7 +76,10 @@ interface MapDetailScope {
             this.inspector.show(false);
             this.selected=this.selectedLayer=null;
             this.worker?.terminate();
-            for(const layer of this.neighbours || [])layer.worker.terminate();
+            for (const layer of this.neighbours || []) {
+                layer.abort?.();
+                layer.worker?.terminate();
+            }
             this.neighbours=[];
             clearTimeout(this.settle);
             this.settle=this.lastCamera=this.snapshot=null;
@@ -415,21 +418,31 @@ interface MapDetailScope {
         }
         regionReady(msg: any) {
             const m = this.map;
-            this.renderer.setRegion(msg);
-            const e=this.entry;
-            if(e.workInput)G.RegionWorks.prepare(msg,this.renderer.sk,e.workInput,this.site.item,this.site.segIndex,m.W);
-            delete e.workInput;
             this.region = msg;
-            $('detailInfoToggle').disabled=false;
-            this.region.start = performance.now();
-            if(['city','fort','natural'].includes(this.site.kind))this.loadNeighbours(e,e.towns).catch(err=>console.warn('邻城生成失败',err));
-            const target = this.deferred;
-            this.deferred = null;
-            if (target) {
-                this.glide = target.s;
-                m.zoomAt(target.x, target.y, target.s/m.view.s, 620);
+            try {
+                this.renderer.setRegion(msg);
+                const e = this.entry;
+                if (e.workInput) G.RegionWorks.prepare(msg, this.renderer.sk, e.workInput, this.site.item, this.site.segIndex, m.W);
+                delete e.workInput;
+                ($('detailInfoToggle') as HTMLButtonElement).disabled = false;
+                this.region.start = performance.now();
+                if (['city', 'fort', 'natural'].includes(this.site.kind))
+                    this.loadNeighbours(e, e.towns).catch((err: unknown) => console.warn('邻城生成失败', err));
+                const target = this.deferred;
+                this.deferred = null;
+                if (target) {
+                    this.glide = target.s;
+                    m.zoomAt(target.x, target.y, target.s / m.view.s, 620);
+                }
+                m.draw();
+            } catch (err) {
+                msg?.detail?.close?.();
+                msg?.image?.close?.();
+                msg?.density?.close?.();
+                msg?.crowns?.close?.();
+                if (this.region === msg) this.region = null;
+                throw err;
             }
-            m.draw();
         }
         constrain() {
             const m = this.map, e = this.entry, v = m.view;
@@ -524,27 +537,36 @@ interface MapDetailScope {
                 const layer: any={site,worker:w,x:(this.wrap(frame.originX,f.originX)-f.originX)*f.metresX,
                     y:(frame.originY-f.originY)*f.metresY};
                 this.neighbours.push(layer);
-                await new Promise<void>(done=>{
-                    w.onerror=()=>{w.terminate();done();};
-                    w.onmessage=({data:msg}: any)=>{
-                        if(entry!==this.entry){w.terminate();done();return;}
-                        if(msg.type==='skeleton') {
-                            const r=G.TownView.createRenderer(document.createElement('canvas'));
-                            r.wonderInput=input.city;
-                            if(input.city.treeCity)r.treeCenter=input.ancientGround.center;
-                            r.climate=input.climate;
-                            layer.bounds=G.TownView.layoutBounds(msg.skeleton,input);
-                            r.cityName=this.title(site);
-                            r.labelNames=labelNames;
+                await new Promise<void>(resolve => {
+                    let finished = false;
+                    const done = () => {
+                        if (finished) return;
+                        finished = true;
+                        layer.abort = null;
+                        resolve();
+                    };
+                    layer.abort = () => { w.terminate(); done(); };
+                    w.onerror = () => { w.terminate(); done(); };
+                    w.onmessageerror = () => { w.terminate(); done(); };
+                    w.onmessage = ({ data: msg }: MessageEvent) => {
+                        if (entry !== this.entry) { w.terminate(); done(); return; }
+                        if (msg.type === 'skeleton') {
+                            const r = G.TownView.createRenderer(document.createElement('canvas'));
+                            r.wonderInput = input.city;
+                            if (input.city.treeCity) r.treeCenter = input.ancientGround.center;
+                            r.climate = input.climate;
+                            layer.bounds = G.TownView.layoutBounds(msg.skeleton, input);
+                            r.cityName = this.title(site);
+                            r.labelNames = labelNames;
                             r.setSkeleton(msg.skeleton);
-                            r.overlayMask=this.neighbourMask();
-                            layer.renderer=r;
+                            r.overlayMask = this.neighbourMask();
+                            layer.renderer = r;
                             done();
-                        } else if(msg.type==='details')this.addDetails(layer,msg);
-                        else if(msg.type==='error'){w.terminate();done();}
+                        } else if (msg.type === 'details') this.addDetails(layer, msg);
+                        else if (msg.type === 'error') { w.terminate(); done(); }
                         this.map.drawDynamic();
                     };
-                    w.postMessage({type:'skeleton',job:1,input,axes,variant});
+                    w.postMessage({ type: 'skeleton', job: 1, input, axes, variant });
                 });
             }
         }

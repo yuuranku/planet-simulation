@@ -280,7 +280,9 @@ public final class MainActivity extends Activity {
                     }
                     saveToken = token;
                 }
-                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(type).putExtra(Intent.EXTRA_TITLE, filename);
+                String normalizedType = Intent.normalizeMimeType(type);
+                if (normalizedType == null || normalizedType.isEmpty()) normalizedType = "*/*";
+                Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType(normalizedType).putExtra(Intent.EXTRA_TITLE, filename);
                 try { startActivityForResult(intent, SAVE_FILE); }
                 catch (ActivityNotFoundException e) {
                     synchronized (downloadBridge) {
@@ -319,7 +321,13 @@ public final class MainActivity extends Activity {
             synchronized (downloadBridge) {
                 token = saveToken;
             }
-            if (token == null) return;
+            if (token == null) {
+                if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                    try { DocumentsContract.deleteDocument(getContentResolver(), data.getData()); } catch (Exception ignored) {}
+                    Toast.makeText(this, "保存会话已失效，请重新保存", Toast.LENGTH_SHORT).show();
+                }
+                return;
+            }
             restoreTimers();
             if (resultCode != RESULT_OK || data == null || data.getData() == null) {
                 synchronized (downloadBridge) {

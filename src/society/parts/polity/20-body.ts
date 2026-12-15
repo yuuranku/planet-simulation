@@ -1,5 +1,5 @@
         // ---------- 大航海与殖民 ----------
-        function colonize(y: any, alivePs: any, cs: any) {
+        function colonize(y: number, alivePs: number[], cs: Int8Array | number[]) {
             if (!nwCoast.length)
                 return;
             const coastRegs = new Map();
@@ -151,8 +151,12 @@
                 }
                 const o0 = owner[b];
                 setOwner(b, p, y);
-                if (o0 >= 0 && PPol[o0].n === 0)
-                    kill(o0, y, p);
+                if (o0 >= 0 && PPol[o0].died === null) {
+                    if (PPol[o0].n === 0)
+                        kill(o0, y, p);
+                    else if (PPol[o0].cap === b)
+                        moveCapital(o0, y, 'sack');
+                }
                 if (rndK() < 0.6)
                     setCult(b, q.civ, y);
                 if (rndK() < 0.6 && rel[q.cap] >= 0)

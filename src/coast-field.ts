@@ -140,13 +140,13 @@ function makeJsCoastExports(): CoastFieldExports {
 
 (() => {
     const trapMap: WeakMap<object, Set<() => void>> = ((globalThis as any).__atlasWasmTraps ||= new WeakMap());
-    const registerTrap = (ex: any, fb: () => void) => {
+    const registerTrap = (ex: object | null | undefined, fb: () => void) => {
         if (!ex || typeof ex !== "object") return;
         let set = trapMap.get(ex);
         if (!set) trapMap.set(ex, set = new Set());
         set.add(fb);
     };
-    const poisonExports = (ex: any, fb: () => void) => {
+    const poisonExports = (ex: object | null | undefined, fb: () => void) => {
         const set = ex && trapMap.get(ex);
         if (set) {
             trapMap.delete(ex);
@@ -170,8 +170,12 @@ function makeJsCoastExports(): CoastFieldExports {
             || (preciseOutline && preciseOutline.length !== cells))
             throw new Error("海岸计算网格尺寸无效");
         const flags = Number(Boolean(coastStrength)) | (Number(Boolean(preciseOutline)) << 1);
+        let prepFailed = false;
         try {
-            if (!active.coast_prepare(W, H, flags)) throw new Error("海岸计算网格尺寸返回无效");
+            if (!active.coast_prepare(W, H, flags)) {
+                prepFailed = true;
+                throw new Error("海岸计算网格尺寸返回无效");
+            }
             const { buffer } = active.memory;
             new Float32Array(buffer, active.coast_buffer(0), cells).set(terrain);
             if (coastStrength) new Uint8Array(buffer, active.coast_buffer(1), cells).set(coastStrength);
@@ -184,22 +188,23 @@ function makeJsCoastExports(): CoastFieldExports {
             };
         } catch (e) {
             // panic="abort" 下 WASM trap 毒化同实例，联动熔断共享实例的全部内核后改走 JS 兜底重试一次。
-            if (usingJs) throw e;
-            poisonExports(active, fallbackCoast);
+            if (prepFailed || usingJs) throw e;
+            poisonExports(active, () => { if (wasm === active) fallbackCoast(); });
             return computeCoast(draft);
         }
     }
     (globalThis as unknown as CoastFieldScope).AtlasCoastField = {
         bind(instance) {
-            const exports = instance && instance.exports as unknown as CoastFieldExports;
+            const raw = instance && instance.exports;
             // 导出不齐只降级本内核（JS 兜底），不抛错连坐同一实例上的其余内核。
-            if (!exports || !exports.memory || ["coast_prepare", "coast_buffer", "coast_run"].some(n => typeof (exports as any)[n] !== "function")) {
+            if (!raw || !raw.memory || ["coast_prepare", "coast_buffer", "coast_run"].some(n => typeof raw[n] !== "function")) {
                 fallbackCoast();
                 return;
             }
+            const exports = raw as unknown as CoastFieldExports;
             wasm = exports;
             usingJs = false;
-            registerTrap(exports, fallbackCoast);
+            registerTrap(exports, () => { if (wasm === exports) fallbackCoast(); });
         },
         bindFallback: fallbackCoast,
         compute: computeCoast,

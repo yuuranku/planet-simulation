@@ -526,9 +526,12 @@
                     place = Q().location(h, { kind: 'city', id: c.id }, arrT);
                     const owner = place.owner, why0 = c.detour ? `原定的路走不通，先绕道到${place.name}，再作打算` : typeof purpose === 'function' ? purpose(c) : purpose, why = /[。！？）]$/.test(why0) ? why0 : why0 + '。';
                     const e = add('migration', arrT, { title: c.detour ? '绕道' : typeof title === 'function' ? title(c) : title, text: `由${from.name}${journey.modeId === 'horse' ? '策马' : journey.modeId === 'carriage' ? '乘车' : '步行'}${journey.seaKm > 0 ? '、渡海' : ''}${journey.routeKind === 'offroad' ? '翻越无路之地' : journey.routeKind === 'mixed' ? '经道路与荒野' : '沿驿路'}前往${place.name}，行程约 ${journey.km} 公里、${journey.days.toFixed(0)} 日。${why}`, from, travelDays: journey.days, distanceKm: journey.km, routeKind: journey.routeKind, resourceCost: +cost.toFixed(1), pursuit: true, purpose: why, polity: polityName(h, owner, arrT), owner, newPolity: owner >= 0 && !p._footprint.polities.has(owner), ...extra });
-                    e.date = { ...arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
+                    if (arrT <= end()) {
+                        e.date = { ...arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
+                        e.year = arrival.year;
+                    }
                     clock = eventTime(p, e);
-                    p.trajectory.push({ eventId: e.id, year: arrival.year, day: arrival.day, from, to: placeRef(place), journey });
+                    p.trajectory.push({ eventId: e.id, year: e.year, day: e.date.day, from, to: placeRef(place), journey });
                     p.story.journeys.push(e.id);
                     p._footprint.km += journey.km;
                     visit();
@@ -704,9 +707,12 @@
                     const from = placeRef(place), arrT = dTime(j.arrival);
                     place = placeInRegion(c.target, arrT, j.pts.at(-2), j.pts.at(-1));
                     const e = add('migration', arrT, { title: '行军', text: `随大军自${from.name}开拔，行军约 ${j.km} 公里、${j.days.toFixed(0)} 日，兵临${place.name}。`, from, travelDays: j.days, distanceKm: j.km, routeKind: 'mixed', resourceCost: 0, pursuit: false, march: true, campaignId: c.id, polity: polityName(h, place.owner, arrT), owner: place.owner });
-                    e.date = { ...j.arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
+                    if (arrT <= end()) {
+                        e.date = { ...j.arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
+                        e.year = j.arrival.year;
+                    }
                     clock = eventTime(p, e);
-                    p.trajectory.push({ eventId: e.id, year: j.arrival.year, day: j.arrival.day, from, to: placeRef(place), journey: j });
+                    p.trajectory.push({ eventId: e.id, year: e.year, day: e.date.day, from, to: placeRef(place), journey: j });
                     p.story.journeys.push(e.id);
                     p._footprint.km += j.km;
                     visit();
@@ -1210,7 +1216,7 @@
                         return;
                     return note('revolt', clock, '招兵买马', `在${place.name}为${rebelName}招募流民、筹集粮草${up ? '，升为' + rankName() : ''}。`, { rankTitle: rankName() });
                 }
-                const rev = yearsOf(idx.byYear, clock - 1.5, clock + .6).filter((e: any) => ['revolt', 'steppeRevolt', 'revolution'].includes(e.kind) && e.time >= clock - 1.5 && e.p >= 0 && alivePolity(h, e.p, Math.max(clock, e.time) + .01) && dist(place, { x: h.cx[e.r], y: h.cy[e.r] }) < 160);
+                const rev = yearsOf(idx.byYear, clock - 1.5, clock).filter((e: { kind: string; time: number; p: number; r: number }) => ['revolt', 'steppeRevolt', 'revolution'].includes(e.kind) && e.time >= clock - 1.5 && e.time <= clock && e.p >= 0 && alivePolity(h, e.p, clock + .01) && dist(place, { x: h.cx[e.r], y: h.cy[e.r] }) < 160);
                 if (rev.length) {
                     const e = draw(rev, rnd, (x: any) => band(dist(place, { x: h.cx[x.r], y: h.cy[x.r] }), 35));
                     const id = nearestCity(e.r, Math.max(clock, e.time), h.cx[e.r], h.cy[e.r]);
@@ -1601,6 +1607,8 @@
             local(year);
             if (p.death)
                 break;
+            if (service)
+                continue;
             court(year);
             if (p.death)
                 break;

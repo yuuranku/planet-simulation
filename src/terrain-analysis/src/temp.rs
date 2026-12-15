@@ -77,7 +77,7 @@ impl TempSeason {
 
     fn normal_adjust(&self, y: usize, i: usize, warm: f64, spring: f64, base: f64, cell_km: f64) -> f64 {
         let j = self.coast_land[i];
-        if j < 0 {
+        if j < 0 || (j as usize) >= self.f_east_sea.len() {
             return 0.0;
         }
         let ju = j as usize;
@@ -120,6 +120,10 @@ impl TempSeason {
 
     fn run(&mut self, first: bool, cell_km: f64, temp_bias: f64, flux_term: f64) {
         let w = self.w;
+        if w == 0 || self.h == 0 {
+            return;
+        }
+        let cells = self.f_east_sea.len();
         for y in 0..self.h {
             let rc = &self.row_const[y * ROWP..y * ROWP + ROWP];
             let ta = rc[0];
@@ -160,7 +164,7 @@ impl TempSeason {
                     }
                 }
                 let shore = self.coast_land[i];
-                if shore >= 0 {
+                if shore >= 0 && (shore as usize) < cells {
                     let ju = shore as usize;
                     let east = self.f_east_sea[ju] as f64;
                     let west = self.f_west_sea[ju] as f64;

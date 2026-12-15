@@ -8467,15 +8467,17 @@ const water=site.fbil(site.fine.cd,x,y);
     // 模块加载成功但导出版本不对齐时走 JS 兜底，避免后续调用缺失函数直接报错。
     if (!exterrainPrepKernel || !exterrainPrepKernel.memory || ['img_buffer','img_prepare','img_run'].some(n => typeof exterrainPrepKernel[n] !== 'function')) { bindTerrainPrepFallback(); return; }
     terrainPrepKernel = exterrainPrepKernel;
-    registerWasmTrapTown(exterrainPrepKernel, bindTerrainPrepFallback);
+    registerWasmTrapTown(exterrainPrepKernel, () => { if (terrainPrepKernel === exterrainPrepKernel) bindTerrainPrepFallback(); });
   }
-  function bindTerrainPrepFallback() : any{
+  function bindTerrainPrepFallback() {
     terrainPrepKernel = null;
   }
-  function terrainPrep(site: any, input: any, nf: any, W2: any, H: any, half: any, s: any) : any{
+  function terrainPrep(site: any, input: any, nf: number, W2: number, H: number, half: number, s: number) {
     const fz = site.fine;
-    const isF32 = (a: any): any => Object.prototype.toString.call(a) === '[object Float32Array]';
-    if (terrainPrepKernel && typeof terrainPrepKernel.img_prepare === 'function' && isF32(fz.dem) && isF32(fz.depth)
+    const isF32 = (a: unknown): a is Float32Array => Object.prototype.toString.call(a) === '[object Float32Array]';
+    if (terrainPrepKernel && typeof terrainPrepKernel.img_prepare === 'function'
+      && Number.isInteger(nf) && nf > 0 && Number.isInteger(W2) && W2 > 0 && Number.isInteger(H) && H > 0 && Number.isFinite(s) && s > 0
+      && isF32(fz.dem) && isF32(fz.depth)
       && fz.dem.length === nf * nf && fz.depth.length === nf * nf) {
       const rad = Math.max(1, Math.round((input._siteStyle ? 4 : 14) / s));
       const radW = Math.max(1, Math.round(38 / s));
@@ -8495,7 +8497,7 @@ const water=site.fbil(site.fine.cd,x,y);
           depthS: new Float64Array(buffer, img_buffer(9), W2 * H).slice(),
         };
       }
-      } catch (e) { poisonWasmTown(kernel, bindTerrainPrepFallback); }
+      } catch (e) { poisonWasmTown(kernel, () => { if (terrainPrepKernel === kernel) bindTerrainPrepFallback(); }); }
     }
     return terrainPrepJs(site, input, nf, W2, H, half, s);
   }

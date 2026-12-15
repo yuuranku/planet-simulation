@@ -476,17 +476,18 @@
                 : `${w.builder.country}${w.builder.ruler ? w.builder.ruler : ''}在${motiveText}之际，命${w.builder.architect.name}主持兴建${w.name}。`;
             const p2 = proto.base === 'city'
                 ? `至${G.HistoryDate.label(w.start)}气象已成，城郭形制迥异寻常。`
-                : `前后征发民夫约 ${w.labor} 万人，历时 ${w.done ? Math.max(4, Math.round(w.done - w.start)) : Math.max(8, Math.round((proto.size.w[0] || 80) * 0.25))} 年${w.done ? '告成' : '而中途未竟'}。`;
-            const trNames = traits.map((t: any) => t.name).join('、');
+                : `前后征发民夫约 ${w.labor} 万人，历时 ${w.done ? Math.max(4, Math.round(w.done - w.start)) : Math.max(8, Math.round((proto.size.w[0] || 80) * 0.25))} 年${w.done ? '告成' : w.now === 'build' ? '至今仍在兴筑' : '而中途未竟'}。`;
+            const trNames = traits.map((t: { name: string }) => t.name).join('、');
             const p3 = proto.base === 'city'
                 ? (trNames ? `此城尤以${trNames}著称于世。` : '')
                 : `其主体广约 ${w.size.w} 米、高约 ${w.size.h} 米${trNames ? `，兼备${trNames}之绝艺` : ''}。`;
             const extraLore = proto.myth === 3 ? [proto.core+'。'] : [];
             if (inspiredName) extraLore.push(`时人皆称此构慕「${inspiredName}」之宏丽而作，欲与争胜千秋。`);
             if (spoliaNames && spoliaNames.length) extraLore.push(`其基石与雕饰颇有取自旧废「${spoliaNames[0]}」之遗构者，古今一脉相承。`);
-            const logSummary = w.log.slice(1).filter((x: any) => x[1] !== 'whole').slice(-2).map((x: any) => `${G.HistoryDate.shortLabel(x[0])}，${x[2]}`).join('；');
+            const logSummary = w.log.slice(1).filter((x: [number, string, string]) => x[1] !== 'whole').slice(-2).map((x: [number, string, string]) => `${G.HistoryDate.shortLabel(x[0])}，${x[2]}`).join('；');
             const p4 = logSummary ? `沧桑沿革：${logSummary}。` : '';
-            const stateLabel: any = ({ whole: '至今屹立完好，犹可窥当年盛景', hurt: '虽历劫残损，雄浑气韵犹存', convert: '虽已改作他用，古构风骨仍在', unfinished: '虽为未竟之构，宏伟台基仍令观者动容', ruin: '如今已成沧桑废墟，唯余断垣台基供人凭吊', lost: '地面遗构已湮灭无踪，唯余古籍舆图中的模糊方位' } as any)[w.now] || '';
+            const stateLabels: Record<string, string> = { build: '至今仍在宏大兴筑之中', whole: '至今屹立完好，犹可窥当年盛景', hurt: '虽历劫残损，雄浑气韵犹存', convert: '虽已改作他用，古构风骨仍在', unfinished: '虽为未竟之构，宏伟台基仍令观者动容', ruin: '如今已成沧桑废墟，唯余断垣台基供人凭吊', lost: '地面遗构已湮灭无踪，唯余古籍舆图中的模糊方位' };
+            const stateLabel = stateLabels[w.now] || '';
             const p5 = stateLabel ? `今日现状：${stateLabel}。` : '';
 
             // 传说档（默认 mythLvl >= 1）附 1 句《水经注》式民间传说
@@ -791,8 +792,15 @@
 
                 // 依据母体确定落点
                 let hostKind = 'city', hostRef = -1, hx = R.cx[capR], hy = R.cy[capR], hr = capR, hostCity = capCity;
-                const fitsCity = (c: any) => (cityWonderCount.get(c.idx) || 0) < 3 && !occupiedHost.has(`c:${c.idx}:${proto.base}`) &&
-                    siteMatch(proto, siteTagsAt(c.x, c.y, c));
+                const cityKeyOf = (c: { idx?: number; r?: number; x?: number; y?: number; founded?: number } | null | undefined) =>
+                    c && typeof c.idx === 'number' && c.idx >= 0
+                        ? String(c.idx)
+                        : `lost:${c?.r ?? 0}:${Math.round((c?.x ?? 0) * 10)}:${Math.round((c?.y ?? 0) * 10)}:${c?.founded ?? 0}`;
+                const fitsCity = (c: { idx: number; r: number; x: number; y: number; founded?: number }) => {
+                    const ck = cityKeyOf(c);
+                    return (cityWonderCount.get(ck) || 0) < 3 && !occupiedHost.has(`c:${ck}:${proto.base}`) &&
+                        siteMatch(proto, siteTagsAt(c.x, c.y, c));
+                };
                 const fortHost = proto.base === 'fort' && forts.find((f: any) => !occupiedHost.has(`f:${f.id}`) && siteMatch(proto, siteTagsAt(f.x, f.y, null)));
                 if (fortHost) {
                     hostKind = 'fort'; hostRef = fortHost.id; hx = fortHost.x; hy = fortHost.y; hr = fortHost.region || capR; hostCity = null;
@@ -831,10 +839,11 @@
                     hostRef = hostCity.idx; hx = hostCity.x; hy = hostCity.y; hr = hostCity.r;
                 }
 
-                // 单城 ≤ 3 座，单母体同城不重复（不会同时出现两座奇观宫殿）
-                if (hostCity && hostCity.idx >= 0) {
-                    if ((cityWonderCount.get(hostCity.idx) || 0) >= 3) continue;
-                    if (occupiedHost.has(`c:${hostCity.idx}:${proto.base}`)) continue;
+                // 单城 ≤ 3 座，单母体同城不重复（不会同时出现两座奇观宫殿）；古城废墟（idx === -1）按坐标键独立计槽
+                if (hostCity) {
+                    const ck = cityKeyOf(hostCity);
+                    if ((cityWonderCount.get(ck) || 0) >= 3) continue;
+                    if (occupiedHost.has(`c:${ck}:${proto.base}`)) continue;
                 }
                 if (hostKind === 'fort' && occupiedHost.has(`f:${hostRef}`)) continue;
 
@@ -877,7 +886,10 @@
             const traits = pickTraits(proto, tags, relPow, rnd);
             const nm = makeWonderNames(proto, culture, q, y, hostCity, rnd);
             const dur = Math.round(12 + rnd() * 38);
-            const wid = 'w_' + hashHex(`${proto.id}:${hostKind}:${hostRef}:${y}`);
+            const hostKey = hostKind === 'city' && hostCity
+                ? (hostCity.idx >= 0 ? String(hostCity.idx) : `lost:${hostCity.r ?? 0}:${Math.round((hostCity.x ?? 0) * 10)}:${Math.round((hostCity.y ?? 0) * 10)}:${hostCity.founded ?? 0}`)
+                : String(hostRef);
+            const wid = 'w_' + hashHex(`${proto.id}:${hostKind}:${hostKey}:${y}`);
             const scaleMul = traits.reduce((a: any, t: any) => a * (t.scaleMul || 1), 1);
             const sz = {
                 w: Math.round((proto.size.w[0] + rnd() * (proto.size.w[1] - proto.size.w[0])) * scaleMul),
@@ -937,11 +949,13 @@
             const life = simulateLife(w, proto, traits, hostCity, y, y + dur, rnd);
             w.now = life.now;
             w.log = life.log;
+            if (!life.finished) w.done = null;
             if (w.now === 'lost' && mythLvl >= 1) w.vague = 3.5 + rnd() * 4.5;
 
             // 奇观伴生工程（悬园宫 / 大浴场 → 引水渡槽）
-            if (proto.companionWork && hostCity && !hostCity.lost && w.now !== 'lost' && hostCity.idx >= 0 && Cv.cities[hostCity.idx] && G.HistoryWorksGeo && (proto.companionWork === 'work-breakwater' || rnd() < 0.72)) {
-                const mw = G.HistoryWorksGeo.createMicroWork(world, proto.companionWork, hostCity, w.builder, y, w.now === 'ruin' ? 'ruin' : 'active');
+            if (proto.companionWork && hostCity && !hostCity.lost && w.now !== 'lost' && w.now !== 'unfinished' && hostCity.idx >= 0 && Cv.cities[hostCity.idx] && G.HistoryWorksGeo && (proto.companionWork === 'work-breakwater' || rnd() < 0.72)) {
+                const mwState = w.now === 'ruin' ? 'ruin' : w.now === 'build' ? 'build' : 'active';
+                const mw = G.HistoryWorksGeo.createMicroWork(world, proto.companionWork, hostCity, w.builder, y, mwState);
                 if (mw) { (Cv.works = Cv.works || []).push(mw); w.companionWorks.push(mw.id); }
             }
 
@@ -961,9 +975,12 @@
             linTotalCount.set(lin, (linTotalCount.get(lin) || 0) + 1);
             if (w.now === 'whole' || w.now === 'hurt' || w.now === 'convert') linActiveCount.set(lin, (linActiveCount.get(lin) || 0) + 1);
             linLastYear.set(lin, y);
-            if (hostCity && hostCity.idx >= 0) {
-                cityWonderCount.set(hostCity.idx, (cityWonderCount.get(hostCity.idx) || 0) + 1);
-                occupiedHost.add(`c:${hostCity.idx}:${proto.base}`);
+            if (hostCity) {
+                const ck = hostCity.idx >= 0
+                    ? String(hostCity.idx)
+                    : `lost:${hostCity.r ?? 0}:${Math.round((hostCity.x ?? 0) * 10)}:${Math.round((hostCity.y ?? 0) * 10)}:${hostCity.founded ?? 0}`;
+                cityWonderCount.set(ck, (cityWonderCount.get(ck) || 0) + 1);
+                occupiedHost.add(`c:${ck}:${proto.base}`);
             }
             if (hostKind === 'fort') occupiedHost.add(`f:${hostRef}`);
             const pl = protoPlaced.get(proto.id) || [];

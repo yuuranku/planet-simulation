@@ -240,7 +240,7 @@ func probeInstance(client *http.Client, port int) (runningInfo, bool) {
 	}
 	got, err := io.ReadAll(io.LimitReader(resp.Body, 64))
 	resp.Body.Close()
-	if err != nil {
+	if err != nil || resp.StatusCode != http.StatusOK {
 		return info, false
 	}
 	b := strings.TrimSpace(string(got))
@@ -269,7 +269,7 @@ func probeInstance(client *http.Client, port int) (runningInfo, bool) {
 		if resp3, err := client.Get(base + "/engine/index.html"); err == nil {
 			data, rerr := io.ReadAll(io.LimitReader(resp3.Body, 16384))
 			resp3.Body.Close()
-			if rerr == nil {
+			if rerr == nil && resp3.StatusCode == http.StatusOK {
 				if i := strings.Index(string(data), "星球推演 "); i >= 0 {
 					rest := string(data)[i+len("星球推演 "):]
 					end := 0

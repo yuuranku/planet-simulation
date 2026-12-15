@@ -13,6 +13,7 @@ public partial class MainWindow : Window
 
     private readonly string siteDirectory = Path.Combine(AppContext.BaseDirectory, "site");
     private bool closed;
+    private bool initialLoaded;
 
     public MainWindow()
     {
@@ -48,12 +49,16 @@ public partial class MainWindow : Window
             {
                 if (args.IsSuccess)
                 {
+                    initialLoaded = true;
                     Status.Visibility = Visibility.Collapsed;
                     Browser.Visibility = Visibility.Visible;
                 }
                 else if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 {
-                    ShowStartupError($"页面加载失败（{args.WebErrorStatus}）。");
+                    if (!initialLoaded)
+                        ShowStartupError($"页面加载失败（{args.WebErrorStatus}）。");
+                    else
+                        MessageBox.Show(this, $"页面加载失败（{args.WebErrorStatus}），请重试。", "加载提示", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
             };
             webView.Navigate($"https://{AppHost}/index.html");

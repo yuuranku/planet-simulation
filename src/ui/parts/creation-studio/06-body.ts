@@ -516,10 +516,10 @@
         renderLegend();
         draw();
     }
-    function toast(t: any) { if (app && app.toast)
+    function toast(t: string) { if (app && app.toast)
         app.toast(t, 5000); }
-    function confirmBox(title: any, html: any, ok: any) {
-        return new Promise((res: any) => {
+    function confirmBox(title: string, html: string, ok: string) {
+        return new Promise<boolean>((res) => {
             const m = $('stModal');
             m.hidden = false;
             m.innerHTML = `<div class="st-dlg"><h3>${title}</h3><p>${html}</p><div class="st-row"><button class="btn ghost" data-r="0">取消</button><button class="btn primary" data-r="1">${ok}</button></div></div>`;
@@ -616,10 +616,17 @@
                     e.origin = e.origin.map((v: any) => v * f);
         d.W = W2;
         d.H = H2;
+        const cfg2 = G.Config.toCfg(d.baseState || G.Config.defaults());
+        S.metresPerCell = 2000 * Math.PI * cfg2.radius / d.W;
         if (physical)
             C.installGeneratedTerrain(d, physical, resampledLakes);
         S.coast = null;
         S.coastSamplerCache = null;
+        S.lakePreview = null;
+        S.lakePreviewRev = -1;
+        S.lakePaintCells = null;
+        S.liveLakeCells = null;
+        S.liveWaterPainted = false;
         S.scrKey = '';
         d.human = human;
         C.syncHumanCoarse(d);

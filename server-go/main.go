@@ -109,12 +109,12 @@ type cacheControlWriter struct {
 func (w *cacheControlWriter) WriteHeader(code int) {
 	if !w.wroteHeader {
 		w.wroteHeader = true
-		if w.allowImmutable && code == http.StatusOK {
+		if w.allowImmutable && (code == http.StatusOK || code == http.StatusNotModified) {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
-		if w.mimeOverride != "" && (code == http.StatusOK || code == http.StatusPartialContent) {
+		if w.mimeOverride != "" && (code == http.StatusOK || (code == http.StatusPartialContent && !strings.HasPrefix(strings.ToLower(w.Header().Get("Content-Type")), "multipart/"))) {
 			w.Header().Set("Content-Type", w.mimeOverride)
 		}
 	}
@@ -142,8 +142,8 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	allowImmutable := false
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
 		q := r.URL.RawQuery
-		path := r.URL.Path
-		if (strings.Contains(q, "v=") || strings.Contains(q, "build=")) && !strings.HasSuffix(path, ".html") && !strings.HasSuffix(path, "/") {
+		lowerPath := strings.ToLower(r.URL.Path)
+		if (strings.Contains(q, "v=") || strings.Contains(q, "build=")) && !strings.HasSuffix(lowerPath, ".html") && !strings.HasSuffix(lowerPath, "/") {
 			allowImmutable = true
 		}
 	}

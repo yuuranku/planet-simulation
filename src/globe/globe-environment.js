@@ -122,6 +122,7 @@ export function createGlobeEnvironment({scene,axis,spin,camera,mount,identity,na
       starVertexBytes:positions.byteLength+colors.byteLength+sizes.byteLength,
       cloudPhase:cloudUniforms.atlasCloudPhase.value,cloudCover:cover.diagnostics(),cloudModel:'single-alpha-shell',
       addedDraws:1+Number(clouds.visible)+Number(atmosphere.visible)}),
+    restoreTextures(){if(cover?.texture)cover.texture.needsUpdate=true;},
     dispose(){if(disposed)return;disposed=true;cover.dispose();
       cloudUniforms.atlasCloudReady.value=0;cloudUniforms.atlasCloudOpacity.value=0;
       for(const object of [clouds,atmosphere,stars]){object.geometry.dispose();object.material.dispose();object.removeFromParent();}}

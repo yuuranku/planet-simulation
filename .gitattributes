@@ -1,4 +1,16 @@
 * text=auto
+# Force LF for source, scripts, tests, config and shell scripts so Prettier format:check and start.sh work identically on Windows/Linux/macOS.
+*.ts text eol=lf
+*.cjs text eol=lf
+*.mjs text eol=lf
+*.js text eol=lf
+*.json text eol=lf
+*.sh text eol=lf
+*.rs text eol=lf
+*.go text eol=lf
+*.yml text eol=lf
+*.yaml text eol=lf
+*.md text eol=lf
 # Preserve the packaged site byte for byte, including its existing line endings.
 site/** -text
 *.ttf binary

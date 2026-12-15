@@ -883,17 +883,23 @@
         const id = 'k_' + hashHex(`${protoId}:c${city.idx}:${startYear}`);
         const cName = city.name;
         const name = cName + proto.suffix;
+        const endYear = world?.Hc?.D?.E;
+        const finishedYear = startYear + 14;
+        const ongoing = nowState === 'build' || (Number.isFinite(endYear) && finishedYear > endYear);
+        const effectiveNow = ongoing ? 'build' : (nowState || 'active');
+        const log: [number, string, string][] = [[startYear, 'build', '伴生兴筑']];
+        if (!ongoing) log.push([finishedYear, 'active', '通水启用']);
         return {
             id, proto: proto.id, cat: proto.cat, geom: 'micro', style: proto.style, glyph: proto.glyph,
             name, alias: [], x: city.x, y: city.y, city: city.idx,
             segs: [{
                 id: id + '_s0', pts, travelPts: lakeCrossing ? pts : undefined, regions: city.r ? [city.r] : [], cities: [city.idx], edges: [],
                 builder: builder || { q: -1, lin: -1, country: '', ruler: '' },
-                start: startYear, done: startYear + 14,
-                log: [[startYear, 'build', '伴生兴筑'], [startYear + 14, 'active', '通水启用']],
-                now: nowState || 'active'
+                start: startYear, done: ongoing ? null : finishedYear,
+                log,
+                now: effectiveNow
             }],
-            now: nowState || 'active',
+            now: effectiveNow,
             lenKm: aqueduct ? 28 : lakeCrossing ? Math.max(1, Math.round(Math.hypot(dx * Math.cos((.5-city.y/H)*Math.PI),dy) * 2*Math.PI*world.cfg.radius/W)) : 6,
             areaKm2: 0, locks: 0, passes: [],
             legend: `${proto.desc}依附${cName}而建（${G.HistoryDate.label(startYear)}兴工），点开城市可见城内实景。`,
@@ -920,8 +926,8 @@
         const ports = C.cities.filter((c: any) => c.idx >= 0 && !c.fort && routes.get(c.idx)?.size >= 3);
         ports.sort((a: any,b: any) => routes.get(b.idx).size - routes.get(a.idx).size || Cv.cities[b.idx].pop - Cv.cities[a.idx].pop);
         for (const port of ports) {
-            const served: any = routes.get(port.idx);
-            const opened: any = Array.from(served.values()).sort((a: any,b: any) => a-b)[2];
+            const served = routes.get(port.idx) as Map<number, number>;
+            const opened = Array.from(served.values()).sort((a: number, b: number) => a - b)[2];
             const start = Math.ceil(Math.max(opened, port.founded, D.Y[5 * D.NN + port.r]));
             if (!Number.isFinite(start) || start + 14 > D.E) continue;
             const work = createMicroWork(world, 'work-breakwater', port, null, start, 'active');

@@ -203,6 +203,9 @@ jobs:
       - name: Type-check TypeScript sources
         run: npm run check:types
 
+      - name: Check formatting (phase-1 scope)
+        run: npm run format:check
+
       - name: Set up Go
         uses: actions/setup-go@v5
         with:

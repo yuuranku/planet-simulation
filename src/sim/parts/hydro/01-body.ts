@@ -229,13 +229,13 @@
         return false;
     }
     const trapMapHyd: WeakMap<object, Set<() => void>> = ((G as any).__atlasWasmTraps ||= new WeakMap());
-    function registerWasmTrapHyd(ex: any, fb: () => void) {
+    function registerWasmTrapHyd(ex: object | null | undefined, fb: () => void) {
         if (!ex || typeof ex !== 'object') return;
         let set = trapMapHyd.get(ex);
         if (!set) trapMapHyd.set(ex, set = new Set());
         set.add(fb);
     }
-    function poisonWasmHyd(ex: any, fb: () => void) {
+    function poisonWasmHyd(ex: object | null | undefined, fb: () => void) {
         const set = ex && trapMapHyd.get(ex);
         if (set) {
             trapMapHyd.delete(ex);
@@ -252,7 +252,7 @@
         if (!exfloodKernel || !exfloodKernel.memory || ['flood_buffer','flood_prepare','flood_run','flood_run_masked'].some(n => typeof exfloodKernel[n] !== 'function')) { bindPriorityFloodFallback(); return; }
         floodKernel = exfloodKernel;
         floodIsJs = false;
-        registerWasmTrapHyd(exfloodKernel, bindPriorityFloodFallback);
+        registerWasmTrapHyd(exfloodKernel, () => { if (floodKernel === exfloodKernel) bindPriorityFloodFallback(); });
     }
     function maxHeight(a: number, b: number) {
         if (a > b) return a;
@@ -382,7 +382,10 @@
     function floodToOutlets(elevation: any, W: number, H: number, ocean: any, filled: any, outlet: (i: number) => number, from: any, popOrder: any, drawnShore = false) {
         if (!floodKernel)
             bindPriorityFloodFallback();
-        if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || elevation.length !== W * H)
+        const track = Boolean(from && popOrder);
+        if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !elevation || elevation.length !== W * H
+            || !ocean || ocean.length !== W * H || !filled || filled.length !== W * H
+            || (track && (from.length !== W * H || popOrder.length < W * H)))
             throw new Error('水文网格尺寸无效');
         const cells = elevation.length;
         // 先在 WASM try 块之外采样外部回调，避免回调业务异常误卸载 WASM 内核或期间 memory.buffer 失效。
@@ -393,7 +396,7 @@
         let prepFailed = false;
         try {
             const { flood_prepare, flood_buffer, flood_run } = kernel;
-            if (!flood_prepare(W, H, Number(popOrder !== null))) {
+            if (!flood_prepare(W, H, Number(track))) {
                 prepFailed = true;
                 throw new Error('水文网格尺寸无效');
             }
@@ -405,7 +408,7 @@
         } catch (e) {
             if (prepFailed || floodIsJs) throw e;
             // panic="abort" 下 WASM trap 毒化同实例，联动熔断后用 JS 内核重试一次。
-            poisonWasmHyd(kernel, bindPriorityFloodFallback);
+            poisonWasmHyd(kernel, () => { if (floodKernel === kernel) bindPriorityFloodFallback(); });
             return floodToOutlets(elevation, W, H, ocean, filled, (i: number) => outletValues[i], from, popOrder, drawnShore);
         }
     }
@@ -414,7 +417,11 @@
     function floodToOutletsMasked(elevation: any, W: number, H: number, ocean: any, filled: any, levels: any, mask: any, from: any, popOrder: any, drawnShore = false) {
         if (!floodKernel)
             bindPriorityFloodFallback();
-        if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || elevation.length !== W * H)
+        const track = Boolean(from && popOrder);
+        if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !elevation || elevation.length !== W * H
+            || !ocean || ocean.length !== W * H || !filled || filled.length !== W * H
+            || !levels || levels.length !== W * H || !mask || mask.length !== W * H
+            || (track && (from.length !== W * H || popOrder.length < W * H)))
             throw new Error('水文网格尺寸无效');
         const kernel = floodKernel;
         if (typeof kernel.flood_run_masked !== 'function') {
@@ -426,7 +433,7 @@
         let prepFailed = false;
         try {
             const { flood_prepare, flood_buffer, flood_run_masked } = kernel;
-            if (!flood_prepare(W, H, Number(popOrder !== null))) {
+            if (!flood_prepare(W, H, Number(track))) {
                 prepFailed = true;
                 throw new Error('水文网格尺寸无效');
             }
@@ -439,7 +446,7 @@
             return count;
         } catch (e) {
             if (prepFailed || floodIsJs) throw e;
-            poisonWasmHyd(kernel, bindPriorityFloodFallback);
+            poisonWasmHyd(kernel, () => { if (floodKernel === kernel) bindPriorityFloodFallback(); });
             return floodToOutletsMasked(elevation, W, H, ocean, filled, levels, mask, from, popOrder, drawnShore);
         }
     }
@@ -449,7 +456,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exrunoffKernel || !exrunoffKernel.memory || ['accum_buffer','accum_prepare','accum_run'].some(n => typeof exrunoffKernel[n] !== 'function')) { bindRunoffFallback(); return; }
         runoffKernel = exrunoffKernel;
-        registerWasmTrapHyd(exrunoffKernel, bindRunoffFallback);
+        registerWasmTrapHyd(exrunoffKernel, () => { if (runoffKernel === exrunoffKernel) bindRunoffFallback(); });
     }
     function bindRunoffFallback() {
         runoffKernel = null; // JS 兜底即下方 accumulateRunoffJs 原实现
@@ -457,9 +464,11 @@
     function accumulateRunoffJs(down: any, ocean: any, cutMask: any, q: any, qs: any) {
         const N = q.length;
         const indeg = new Int32Array(N);
-        for (let i = 0; i < N; i++)
-            if (down[i] >= 0)
-                indeg[down[i]]++;
+        for (let i = 0; i < N; i++) {
+            const d = down[i];
+            if (d >= 0 && d < N)
+                indeg[d]++;
+        }
         const order = new Int32Array(N);
         let oh = 0, ot = 0;
         for (let i = 0; i < N; i++)
@@ -467,7 +476,7 @@
                 order[ot++] = i;
         while (oh < ot) {
             const i = order[oh++], d = down[i];
-            if (d >= 0 && !ocean[d] && --indeg[d] === 0)
+            if (d >= 0 && d < N && !ocean[d] && --indeg[d] === 0)
                 order[ot++] = d;
         }
         const nOrd = ot; // 上游 → 下游
@@ -477,7 +486,7 @@
                 q[i] = 0;
                 continue;
             }
-            if (d >= 0)
+            if (d >= 0 && d < N)
                 q[d] += q[i];
         }
         for (const season of qs)
@@ -487,13 +496,13 @@
                     season[i] = 0;
                     continue;
                 }
-                if (d >= 0)
+                if (d >= 0 && d < N)
                     season[d] += season[i];
             }
         const basin = new Int32Array(N).fill(-1);
         for (let k = nOrd - 1; k >= 0; k--) {
             const i = order[k], d = down[i];
-            basin[i] = d >= 0 && !ocean[d] ? (basin[d] >= 0 ? basin[d] : d) : i;
+            basin[i] = d >= 0 && d < N && !ocean[d] ? (basin[d] >= 0 ? basin[d] : d) : i;
         }
         return { order: order.slice(0, nOrd), nOrd, basin };
     }
@@ -505,6 +514,8 @@
         const qBackup = q.slice(), qsBackup = qs.map((season: any) => season.slice());
         try {
             const N = q.length;
+            if (!down || !ocean || !cutMask || down.length !== N || ocean.length !== N || cutMask.length !== N)
+                return accumulateRunoffJs(down, ocean, cutMask, q, qs);
             const { memory, accum_prepare, accum_buffer, accum_run } = kernel;
             if (!accum_prepare(N, qs.length))
                 return accumulateRunoffJs(down, ocean, cutMask, q, qs);
@@ -527,7 +538,7 @@
             // 还原原数组再走 JS 兜底，避免半写回造成二次累加，并联动熔断同实例。
             q.set(qBackup);
             qs.forEach((season: any, s: number) => season.set(qsBackup[s]));
-            poisonWasmHyd(kernel, bindRunoffFallback);
+            poisonWasmHyd(kernel, () => { if (runoffKernel === kernel) bindRunoffFallback(); });
             return accumulateRunoffJs(down, ocean, cutMask, q, qs);
         }
     }

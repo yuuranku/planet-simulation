@@ -35,18 +35,23 @@
             if(next)recordCapital(q,y,'center',next.r,next.city,{fromCity:current,coreCount:next.coreCount,before:next.before,after:next.after});
         }
         // 曾经持有的土地已有索引。筛回现有疆域并按网格序遍历，保持历史选择及随机顺序。
-        function ownedRegions(p: any) {
+        function ownedRegions(p: number) {
             const regions = [];
             for (const r of PPol[p].heldRegions)
                 if (owner[r] === p)
                     regions.push(r);
             return regions.sort((a, b) => a - b);
         }
-        function reviewCapitals(y: number, alivePs: any, ptype: any) {
+        function reviewCapitals(y: number, alivePs: number[], ptype: Record<number, string>) {
             for (const p of alivePs) {
                 const q = PPol[p];
                 if (q.died !== null || q.n === 0 || q.rebel)
                     continue;
+                if (owner[q.cap] !== p) {
+                    moveCapital(p, y, 'sack');
+                    if (owner[q.cap] !== p)
+                        continue;
+                }
                 const own = ownedRegions(p);
                 const lastCity = q.caps[q.caps.length - 1].city;
                 // 1. 都城没有城邑：换到本国有城的地方（城建起来了就补记）

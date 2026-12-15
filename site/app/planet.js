@@ -530,8 +530,10 @@
         const paint = () => ctx.putImageData(sphere.draw(ctx, state.tex, state.rot, palette()), 0, 0);
         loadTexture(src).then(tex => { state.tex = tex; paint(); });
         paint();
-        const spin = () => { if (!state.hover)
-            return; state.rot += 1.6; paint(); state.raf = requestAnimationFrame(spin); };
+        const spin = () => { if (!state.hover || !canvas.isConnected) {
+            state.hover = false;
+            return;
+        } state.rot += 1.6; paint(); state.raf = requestAnimationFrame(spin); };
         const host = options.host || canvas;
         if (!options.onDemand) {
             host.addEventListener('pointerenter', () => { state.hover = true; cancelAnimationFrame(state.raf); spin(); });

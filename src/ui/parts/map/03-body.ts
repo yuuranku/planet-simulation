@@ -348,20 +348,21 @@
             this.motion = requestAnimationFrame(step);
             return true;
         };
-        cv.addEventListener('pointerdown', (e: any) => {
+        cv.addEventListener('pointerdown', (e: PointerEvent) => {
             this.stopMotion();
             if (this.stillView?.captured) {
                 this.stillView=null;
                 this.lastViewKey=undefined;
                 this.render();
             }
+            if (customDrag !== null) return;
             if (e.button === 0 && !ptrs.size && !G.DeepMap?.layer && this.app.onCanvasPointerDown && this.app.onCanvasPointerDown(e, this)) {
                 customDrag = e.pointerId;
-                cv.setPointerCapture(e.pointerId);
+                try { cv.setPointerCapture(e.pointerId); } catch (_err) { /* ignore */ }
                 cv.focus({ preventScroll: true });
                 return;
             }
-            cv.setPointerCapture(e.pointerId);
+            try { cv.setPointerCapture(e.pointerId); } catch (_err) { /* ignore */ }
             if (!ptrs.size) {
                 moved = false;
                 multi = false;

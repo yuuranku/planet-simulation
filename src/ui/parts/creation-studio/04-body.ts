@@ -1405,9 +1405,9 @@
         S.coastSamplerCache = { terrain: T, weights, W: d.W, H: d.H, seed: d.seed, FW, amp, topology, sampler };
         return sampler;
     }
-    function buildCoast(box: any) {
+    function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1705-fix6');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1705-fix7');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)
@@ -1434,7 +1434,7 @@
                 st.dirtyBox = null;
             draw();
         };
-        worker.onerror = (e: any) => { worker.terminate(); if (st.coastWorker === worker)
+        worker.onerror = (e: ErrorEvent) => { worker.terminate(); if (st.coastWorker === worker)
             st.coastWorker = null; coastFailed(st, job, e.message); };
         worker.onmessageerror = () => { worker.terminate(); if (st.coastWorker === worker)
             st.coastWorker = null; coastFailed(st, job, '返回结果无效'); };

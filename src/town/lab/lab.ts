@@ -37,15 +37,16 @@ interface Window {
       cv.style.width = w + "px";
       cv.style.height = h + "px";
       const t0 = performance.now();
-      const st = buildSkeleton(realInput ? JSON.parse(JSON.stringify({})) && realInput : fixture(terrain), { culture: cu, material: ma, terrain: tsel, kind: kindSel, plan: planSel, grade: +(q.get("grade") || 0) }, 0);
+      const inputCopy = realInput ? structuredClone(realInput) : fixture(terrain);
+      const st = buildSkeleton(inputCopy, { culture: cu, material: ma, terrain: tsel, kind: kindSel, plan: planSel, grade: +(q.get("grade") || 0) }, 0);
       const overview = prepareOverview(st);
       const t1 = performance.now();
       const r = new TownRenderer(cv);
       r.setSkeleton(st.skeleton);
-      const details = st.skeleton.blocks.map((b: any) => overview.get(b.id) || blockDetail(st, b));
+      const details = st.skeleton.blocks.map((b: { id: number }) => overview.get(b.id) || blockDetail(st, b));
       for (const d of details) if (!r.hasDetail(d.id)) r.addDetail(d);
       const t2 = performance.now();
-      const mb = st.skeleton.blocks.find((b: any) => b.kind === 1);
+      const mb = st.skeleton.blocks.find((b: { kind: number }) => b.kind === 1);
       if (q.get("fit") === "city") {
         const bounds = cityBounds(st.skeleton);
         zoom = cityFitScale(bounds, w, h);

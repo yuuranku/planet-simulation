@@ -12,7 +12,7 @@ const path = require('node:path');
 const TYPE_PATTERNS = {
     colonAny: /:\s*any\b/g,
     asAny: /\bas\s+any\b/g,
-    genericAny: /<\s*any\s*(?=[,>|])|,\s*any\s*>/g,
+    genericAny: /<\s*any\s*(?=[,>|])|,\s*any\s*>|<[^<>[\]()\n]*,\s*any\s*,[^<>[\]()\n]*>/g,
     arrayAny: /\bany\s*\[\]/g,
     unionAny: /\|\s*any\b|\bany\s*(?=\|)/g,
     doubleAssert: /\bas\s+unknown\s+as\b/g
@@ -29,15 +29,73 @@ function countMatches(line, re) {
     return [...line.matchAll(re)].length;
 }
 
+// 剥离单行与块注释（保留字符串字面量，简化为单/双引号与模板引号状态），避免注释内说明文字误报或行首内联注释逃逸。
+function stripComments(text) {
+    let out = '';
+    let state = 'code'; // 'code' | 'line' | 'block' | 'sq' | 'dq' | 'tpl'
+    for (let i = 0; i < text.length; i++) {
+        const ch = text[i];
+        const next = text[i + 1];
+        if (state === 'line') {
+            if (ch === '\n' || ch === '\r') {
+                state = 'code';
+                out += ch;
+            }
+            continue;
+        }
+        if (state === 'block') {
+            if (ch === '*' && next === '/') {
+                state = 'code';
+                out += ' ';
+                i++;
+            } else if (ch === '\n' || ch === '\r') {
+                out += ch;
+            }
+            continue;
+        }
+        if (state === 'sq' || state === 'dq' || state === 'tpl') {
+            out += ch;
+            if (ch === '\\' && i + 1 < text.length) {
+                out += next;
+                i++;
+            } else if (
+                (state === 'sq' && ch === "'") ||
+                (state === 'dq' && ch === '"') ||
+                (state === 'tpl' && ch === '`')
+            ) {
+                state = 'code';
+            }
+            continue;
+        }
+        if (ch === '/' && next === '/') {
+            state = 'line';
+            i++;
+            continue;
+        }
+        if (ch === '/' && next === '*') {
+            state = 'block';
+            out += ' ';
+            i++;
+            continue;
+        }
+        if (ch === "'") state = 'sq';
+        else if (ch === '"') state = 'dq';
+        else if (ch === '`') state = 'tpl';
+        out += ch;
+    }
+    return out;
+}
+
 function scanText(text) {
+    const raw = String(text);
     const counts = {};
-    for (const line of String(text).split(/\r?\n/)) {
+    for (const line of raw.split(/\r?\n/)) {
         for (const [name, re] of Object.entries(SUPPRESS_PATTERNS)) {
             const n = countMatches(line, re);
             if (n > 0) counts[name] = (counts[name] || 0) + n;
         }
-        const trimmed = line.trimStart();
-        if (trimmed.startsWith('//') || trimmed.startsWith('*') || trimmed.startsWith('/*')) continue;
+    }
+    for (const line of stripComments(raw).split(/\r?\n/)) {
         for (const [name, re] of Object.entries(TYPE_PATTERNS)) {
             const n = countMatches(line, re);
             if (n > 0) counts[name] = (counts[name] || 0) + n;
@@ -123,9 +181,11 @@ function changedFiles(root, baseRef) {
     const mergeBase = execFileSync('git', ['merge-base', baseRef, 'HEAD'], { cwd: root, encoding: 'utf8' }).trim();
     const tracked = gitLines(root, ['diff', '--name-only', mergeBase, '--', 'src']);
     const untracked = gitLines(root, ['ls-files', '--others', '--exclude-standard', '--', 'src']);
+    const untrackedSet = new Set(untracked);
     const files = [...new Set([...tracked, ...untracked])].filter((f) => f.endsWith('.ts'));
     const whitespaceOnly = new Set();
     for (const file of files) {
+        if (untrackedSet.has(file)) continue;
         const r = spawnSync(
             'git',
             ['diff', '--ignore-all-space', '--ignore-blank-lines', '--quiet', mergeBase, '--', file],
@@ -163,7 +223,7 @@ if (require.main === module) {
     const root = path.resolve(__dirname, '..');
     const valueOf = (flag, fallback) => {
         const i = args.indexOf(flag);
-        return i >= 0 && args[i + 1] ? args[i + 1] : fallback;
+        return i >= 0 && args[i + 1] && !args[i + 1].startsWith('--') ? args[i + 1] : fallback;
     };
     const srcDir = path.resolve(root, valueOf('--src', 'src'));
     const baselinePath = path.resolve(root, valueOf('--baseline', 'scripts/type-baseline.json'));

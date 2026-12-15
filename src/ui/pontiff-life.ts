@@ -132,13 +132,18 @@
             ev(e.time, KIND(e), `${ageAt(e.time)} 岁，${X.unpre(e.text)}${react(e)}。`);
         // 任内落成的本教圣所类奇观（1.6.6）
         const allWonders = (H.wonders || (G.app && G.app.data && G.app.data.wonders) || []);
-        const holyWonders = allWonders.filter((w: any) => (w.base === 'sanctuary' || w.proto === 'city-temples') && w.done >= from && w.done < endT && w.builder && w.builder.p >= 0 && sr(w.builder.p, w.done) === f);
+        const holyWonders = allWonders.filter((w: { base?: string; proto?: string; done?: number | null; now?: string; builder?: { p?: number }; id?: string; name?: string }) =>
+            (w.base === 'sanctuary' || w.proto === 'city-temples') &&
+            typeof w.done === 'number' && Number.isFinite(w.done) &&
+            w.now !== 'build' && w.now !== 'unfinished' &&
+            w.done >= from && w.done < endT &&
+            w.builder && (w.builder.p ?? -1) >= 0 && sr(w.builder.p, w.done) === f);
         const nameOf = (k: string, fb: string) => G.app && typeof G.app.nameOf === 'function' ? G.app.nameOf(k, fb) : fb;
         for (const w of holyWonders.slice(0, 2)) {
             ev(w.done, 'reign', `${ageAt(w.done)} 岁，圣所奇观「${nameOf('wonder:' + w.id, w.name)}」落成，${h.name}遣使祝圣，教声大振。`);
         }
         // 五、身后
-        const lastSeat = cityAt(seatAt(Math.max(from, stop - 1 / 12))[1], stop), age = (y: any) => `享年 ${ageAt(y)} 岁`;
+        const lastSeat = cityAt(seatAt(Math.max(from, stop - 1 / 12))[1], stop), age = (y: number) => `享年 ${ageAt(y)} 岁`;
         const succ = next ? `；${next.name}继任` : '';
         const tail = death === null ? '，至今仍在世' : `，${D(death)}去世，${age(death)}`;
         const deathText: any = ({

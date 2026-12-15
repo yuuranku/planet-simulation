@@ -1,4 +1,4 @@
-    function handle(m, post) {
+    function handle(m: any, post: any) {
         try {
             if (m.natureKey != null && (!boundNature || boundNature.key !== m.natureKey || boundNature.world !== world ||
                 boundNature.current !== !!m.useCurrentNature || boundNature.config !== natureConfigKey(m.cfg))) {
@@ -7,7 +7,7 @@
             }
             if (m.bindNature) {
                 const send = post;
-                post = (message, buffers) => {
+                post = (message: any, buffers: any) => {
                     if (message.type === m.type && boundNature)
                         message.natureRef = { key: boundNature.key, current: boundNature.current };
                     send(message, buffers);
@@ -15,30 +15,30 @@
             }
             // 编辑器的地形、湖泊与自然预览都是作者画定的海岸（应用后按 terrainInput 渲染）：海岸不加 v2 扭曲，预览与应用一致
             if (/^creation(Terrain|LakePreview|RebuildTerrain|Nature|Relief)$/.test(m.type))
-                G.Noise.setCoastVersion(1);
+                GWor.Noise.setCoastVersion(1);
             if (m.type === 'generate' && m.earthReference && m.earthCacheKey) {
                 const key = RESOURCE_BUILD + ':' + m.earthCacheKey + ':' + m.earthReference.identity;
                 const run = async () => {
                     post({ type: 'progress', stage: '地球 · 读取本机存档', f: 0 });
-                    const base = await G.EarthCache.read(key).catch(() => null);
-                    await generate(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key, base });
+                    const base = await GWor.EarthCache.read(key).catch(() => null);
+                    await generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key, base });
                 };
-                const task = G.navigator?.locks ? G.navigator.locks.request('planet-earth-generation', run) : run();
-                task.catch(error => post({ type: 'error', requestType: 'generate', message: error.message, stack: error.stack }));
+                const task = GWor.navigator?.locks ? GWor.navigator.locks.request('planet-earth-generation', run) : run();
+                task.catch((error: any) => post({ type: 'error', requestType: 'generate', message: error.message, stack: error.stack }));
             }
             else if (m.type === 'generate')
-                generate(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
+                (generateWor as any)(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
             else if (m.type === 'soloReroll') {
                 if (!world)
                     throw Error('当前没有打开的世界');
                 const t0 = Date.now();
-                const progress = (stage, f) => post({ type: 'progress', stage, f });
+                const progress = (stage: any, f: any) => post({ type: 'progress', stage, f });
                 const prevCfg = world.cfg, prevCount = prevCfg?.soloRolls?.[m.topic] | 0;
                 try {
                     world.cfg = m.cfg;
                     applySoloTopic(world, m.topic, m.count | 0, progress);
                 }
-                catch (err) {
+                catch (err: any) {
                     // 没算完就放回这张图原来的那一版，世界保持原样
                     world.cfg = prevCfg;
                     restoreSoloBackup(world, m.topic);
@@ -55,7 +55,7 @@
                     throw Error('当前没有打开的世界');
                 if (preparedCurrent || rollbackCurrent)
                     throw Error('已有待完成的修改');
-                const next = prepareCurrentWorld(world, m.input), renderer = G.Render.create(next);
+                const next = prepareCurrentWorld(world, m.input), renderer = GWor.Render.create(next);
                 renderer.political();
                 preparedCurrent = { base: world, next, renderer };
                 post({ type: m.type, id: m.id });
@@ -92,10 +92,10 @@
             else if (m.type === 'creationRebuildTerrain')
                 creationRebuildTerrain(m, post);
             else if (m.type === 'creationRenderBrush') {
-                if (!R)
+                if (!RWor)
                     throw Error('请先打开要编辑的地图');
                 const water = brushLakes?.base === world && brushLakes?.key === m.lakeKey ? brushLakes : null;
-                const pixels = R.renderTerrainPatch(m.req, m.patch, water);
+                const pixels = RWor.renderTerrainPatch(m.req, m.patch, water);
                 post({ type: m.type, id: m.id, data: pixels || { empty: true } }, pixels ? [pixels.buffer] : []);
             }
             else if (m.type === 'creationClearTerrain') {
@@ -124,9 +124,9 @@
             else if (['creationHuman', 'creationTransport', 'creationCities', 'creationSuitability', 'creationProvinces', 'creationSeatScores'].includes(m.type))
                 creationHuman(m, post);
             else if (m.type === 'render') {
-                if (!R)
+                if (!RWor)
                     return;
-                const renderer = m.req.terrainKey ? terrainPreviews.get(m.req.terrainKey)?.renderer : R;
+                const renderer = m.req.terrainKey ? terrainPreviews.get(m.req.terrainKey)?.renderer : RWor;
                 if (!renderer)
                     throw new Error('地形预览已更新');
                 if (m.req.overview || (m.req.strips && m.req.s > 0 && m.req.s < 0.9)) {
@@ -140,9 +140,9 @@
                 }
             }
             else if (m.type === 'exportHeight') { // 导出：按带取高程场（与地图同一张地表）
-                if (!R)
+                if (!RWor)
                     throw new Error('当前没有打开的世界');
-                const f = R.render(Object.assign({}, m.req, { field: 'height' }));
+                const f = RWor.render(Object.assign({}, m.req, { field: 'height' }));
                 post({ type: m.type, id: m.id, data: f }, [f.height.buffer, f.lake.buffer]);
             }
             else if (m.type === 'cancelRender') {
@@ -164,53 +164,53 @@
             else if (m.type === 'probe') {
                 const preview = m.terrainKey ? terrainPreviews.get(m.terrainKey) : null;
                 const fields = m.terrainKey ? preview?.previewWorld : world;
-                const renderer = m.topic === 'pop' ? (preview?.renderer || R) : null;
+                const renderer = m.topic === 'pop' ? (preview?.renderer || RWor) : null;
                 post({ type: 'probe', id: m.id, data: fields ? probe(m.gx, m.gy, m.season || 0, fields, m.wantBasin, renderer) : null });
             }
             else if (m.type === 'deepAtlas') {
                 post({type:m.type,id:m.id,data:deepLayer(m.layerKind)});
             }
             else if (m.type === 'deepCityInput') {
-                const input=G.CityInput.buildDeep(world,deepLayer(m.layerKind),m.idx,m.worldKey);
-                post({type:m.type,id:m.id,data:input},input?G.CityInput.transfers(input):[]);
+                const input=GWor.CityInput.buildDeep(world,deepLayer(m.layerKind),m.idx,m.worldKey);
+                post({type:m.type,id:m.id,data:input},input?GWor.CityInput.transfers(input):[]);
             }
             else if (m.type === 'regionInput') {
-                const input = world ? G.CityInput.buildRegion(atlas, R, m.x, m.y, m.half) : null;
-                post({ type: m.type, id: m.id, data: input }, input ? G.CityInput.transfers(input) : []);
+                const input = world ? GWor.CityInput.buildRegion(atlas, RWor, m.x, m.y, m.half) : null;
+                post({ type: m.type, id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'cityInput') {
-                const input = world ? G.CityInput.build(atlas, R, m.idx, m.worldKey) : null;
-                post({ type: 'cityInput', id: m.id, data: input }, input ? G.CityInput.transfers(input) : []);
+                const input = world ? GWor.CityInput.build(atlas, RWor, m.idx, m.worldKey) : null;
+                post({ type: 'cityInput', id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'fortInput') {
-                const input = world ? G.CityInput.buildFort(Number.isFinite(m.year) ? world : atlas, R, m.fortId, m.year, m.worldKey) : null;
-                post({ type: 'fortInput', id: m.id, data: input }, input ? G.CityInput.transfers(input) : []);
+                const input = world ? GWor.CityInput.buildFort(Number.isFinite(m.year) ? world : atlas, RWor, m.fortId, m.year, m.worldKey) : null;
+                post({ type: 'fortInput', id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'wonderInput') {
-                const input = world ? G.CityInput.buildWonder(world, R, m.wonderId, m.year, m.worldKey) : null;
-                post({ type: 'wonderInput', id: m.id, data: input }, input ? G.CityInput.transfers(input) : []);
+                const input = world ? GWor.CityInput.buildWonder(world, RWor, m.wonderId, m.year, m.worldKey) : null;
+                post({ type: 'wonderInput', id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'workInput') {
-                const input = world ? G.CityInput.buildWork(world, R, m.workId, m.segIndex, m.year, m.worldKey) : null;
-                post({ type: 'workInput', id: m.id, data: input }, input ? G.CityInput.transfers(input) : []);
+                const input = world ? GWor.CityInput.buildWork(world, RWor, m.workId, m.segIndex, m.year, m.worldKey) : null;
+                post({ type: 'workInput', id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'heritageInput') {
-                const input = world ? G.CityInput.buildHeritage(atlas, R, m.heritageId, m.worldKey) : null;
-                post({ type: 'heritageInput', id: m.id, data: input }, input ? G.CityInput.transfers(input) : []);
+                const input = world ? GWor.CityInput.buildHeritage(atlas, RWor, m.heritageId, m.worldKey) : null;
+                post({ type: 'heritageInput', id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'naturalInput') {
-                const input = world ? G.CityInput.buildNatural(atlas, R, m.naturalId, m.worldKey) : null;
-                post({ type: 'naturalInput', id: m.id, data: input }, input ? G.CityInput.transfers(input) : []);
+                const input = world ? GWor.CityInput.buildNatural(atlas, RWor, m.naturalId, m.worldKey) : null;
+                post({ type: 'naturalInput', id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'fortSite')
-                post({ type: 'fortSite', id: m.id, data: world ? G.CitySite.fortPayload(world, m.fortId, m.year) : null });
+                post({ type: 'fortSite', id: m.id, data: world ? GWor.CitySite.fortPayload(world, m.fortId, m.year) : null });
             else if (m.type === 'history') { // 历史时间线：按需推演一次，结果缓存在本世界上
                 const source = world?.historySource || world;
-                const pending = G.EarthCache?.history(source?.Hc?.Pol?.military);
+                const pending = GWor.EarthCache?.history(source?.Hc?.Pol?.military);
                 if (pending) {
                     pending.then(() => {
                         if ((world?.historySource || world) === source) handle(m, post);
-                    }, error => post({ type: 'error', requestType: 'history', id: m.id, message: error.message }));
+                    }, (error: any) => post({ type: 'error', requestType: 'history', id: m.id, message: error.message }));
                     return;
                 }
                 if (!world?.Hc)
@@ -218,7 +218,7 @@
                 else {
                     if (!world.history) {
                         const past = source.historyCv ? { ...source, Cv: source.historyCv } : source;
-                        world.history = G.History.run(past, (stage, f) => post({ type: 'histProgress', stage, f }), world.Cv);
+                        world.history = GWor.History.run(past, (stage: any, f: any) => post({ type: 'histProgress', stage, f }), world.Cv);
                     }
                     if (world.historySource)
                         world.historySource.history = world.history;
@@ -226,8 +226,8 @@
                     if (!historyIds.has(world.history)) historyIds.set(world.history, m.id);
                     historyJobs.set(m.id, { military, fields: ['campaigns', 'armies'], field: 0, offset: 0 });
                     const historyWorld = world.historySource || world, lanes = world.history.lanes;
-                    const views = riverLaneViews(historyWorld.Hy, lanes.filter(l => l.kind === 'river').flatMap(l => l.lines));
-                    const visibleLanes = views.size ? lanes.map(l => l.kind === 'river' ? { ...l, lines: l.lines.map(line => views.get(line) || line) } : l) : lanes;
+                    const views = riverLaneViews(historyWorld.Hy, lanes.filter((l: any) => l.kind === 'river').flatMap((l: any) => l.lines));
+                    const visibleLanes = views.size ? lanes.map((l: any) => l.kind === 'river' ? { ...l, lines: l.lines.map((line: any) => views.get(line) || line) } : l) : lanes;
                     post({ type: 'historyStart', id: m.id, data: { ...world.history, lanes: visibleLanes, military: { ...military, historyId: historyIds.get(world.history), campaigns: [], effects: undefined, armies: [] } } });
                 }
             }
@@ -248,15 +248,15 @@
             else if (m.type === 'personGenerate') {
                 if (!world || !world.history)
                     throw Error('请先载入该世界已有历史。');
-                const person = G.Life.generate(world.history, world.cfg, m.request, G.Navigation.historyRouter(world.historySource || world));
-                G.Life.validateRecord(person, m.request.worldKey);
+                const person = GWor.Life.generate(world.history, world.cfg, m.request, GWor.Navigation.historyRouter(world.historySource || world));
+                GWor.Life.validateRecord(person, m.request.worldKey);
                 post({ type: 'personGenerate', id: m.id, data: person });
             }
         }
-        catch (err) {
+        catch (err: any) {
             if (m.type === 'history' || m.type === 'historyNext')
                 historyJobs.delete(m.id);
-            const failure = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: String(err && err.message || err), stack: String(err && err.stack || err) };
+            const failure: any = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: String(err && err.message || err), stack: String(err && err.stack || err) };
             if (err?.provinceSeat)
                 failure.provinceSeat = err.provinceSeat;
             post(failure);

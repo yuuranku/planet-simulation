@@ -2,20 +2,20 @@
     const RESOURCE_BUILD = '1702';
     if (inWorker)
         importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + RESOURCE_BUILD));
-    const G = self;
-    let world = null, atlas = null, R = null, preparedCurrent = null, rollbackCurrent = null;
+    const GWor: any = self;
+    let world: any = null, atlas: any = null, RWor: any = null, preparedCurrent: any = null, rollbackCurrent: any = null;
     const terrainPreviews = new Map();
-    let brushLakes = null;
-    let editorNature = null;
-    let boundNature = null, natureSequence = 0;
+    let brushLakes: any = null;
+    let editorNature: any = null;
+    let boundNature: any = null, natureSequence = 0;
     const generatedSocieties = new WeakMap();
-    function humanConfigKey(cfg) {
+    function humanConfigKey(cfg: any) {
         // The physical inputs are checked by identity. Image import metadata is not a society parameter.
         const { terrainInput, creationTerrain, ...settings } = cfg;
         return JSON.stringify(settings);
     }
-    const natureConfigKey = G.Creation.natureConfigKey;
-    function equalRaster(a, b) {
+    const natureConfigKey = GWor.Creation.natureConfigKey;
+    function equalRaster(a: ArrayLike<number> | null | undefined, b: ArrayLike<number> | null | undefined) {
         if (a === b)
             return true;
         if (!a || !b || a.length !== b.length)
@@ -26,12 +26,12 @@
         return true;
     }
     // ---------- 等值线（Marching Squares + 连线） ----------
-    function contours(field, W, H, levels, scale, wrap, exact) {
-        const out = [];
+    function contours(field: ArrayLike<number>, W: number, H: number, levels: Iterable<number>, scale: number, wrap?: boolean, exact?: boolean) {
+        const out: any[] = [];
         const HE = W * H;
         for (const L of levels) {
-            const segA = [], segB = [], adj = new Map(), ex = new Map(), ey = new Map();
-            const ep = id => {
+            const segA: number[] = [], segB: number[] = [], adj: Map<any, any> = new Map(), ex: Map<any, any> = new Map(), ey: Map<any, any> = new Map();
+            const ep = (id: number) => {
                 if (ex.has(id))
                     return;
                 let x0, y0, x1, y1;
@@ -49,10 +49,10 @@
                 const e0 = field[y0 * W + (x0 % W)], e1 = field[y1 * W + (x1 % W)];
                 let t = (L - e0) / (e1 - e0 || 1e-9);
                 if (exact) { // 沿格边用 Catmull-Rom 三次曲线求交点，与显示用的三次插值地表一致
-                    const hz = x1 !== x0, at = (k) => hz ? field[y0 * W + (((x0 + k) % W) + W) % W] : field[Math.min(H - 1, Math.max(0, y0 + k)) * W + (x0 % W)];
+                    const hz = x1 !== x0, at = (k: number) => hz ? field[y0 * W + (((x0 + k) % W) + W) % W] : field[Math.min(H - 1, Math.max(0, y0 + k)) * W + (x0 % W)];
                     const p0 = at(-1), p3 = at(2);
                     let a = 0, b = 1;
-                    const f = u => G.Noise.cr(p0, e0, e1, p3, u) - L, fa = f(0);
+                    const f = (u: number) => GWor.Noise.cr(p0, e0, e1, p3, u) - L, fa = f(0);
                     for (let it = 0; it < 14; it++) {
                         const m = (a + b) / 2;
                         if ((f(m) > 0) === (fa > 0))
@@ -65,7 +65,7 @@
                 ex.set(id, (x0 + (x1 - x0) * t + 0.5) * scale);
                 ey.set(id, (y0 + (y1 - y0) * t + 0.5) * scale);
             };
-            const add = (a, b) => { const s = segA.length; segA.push(a); segB.push(b); ep(a); ep(b); (adj.get(a) || adj.set(a, []).get(a)).push(s); (adj.get(b) || adj.set(b, []).get(b)).push(s); };
+            const add = (a: number, b: number) => { const s = segA.length; segA.push(a); segB.push(b); ep(a); ep(b); (adj.get(a) || adj.set(a, []).get(a)).push(s); (adj.get(b) || adj.set(b, []).get(b)).push(s); };
             // The seam is one topological edge. Trace the whole contour before the
             // minimum-length test, then unfold its longitudes for smoothing/clipping.
             const XN = wrap === false ? W - 1 : W;
@@ -121,7 +121,7 @@
                 if (used[s0])
                     continue;
                 used[s0] = 1;
-                const walk = (start) => { const arr = [start]; let cur = start; for (;;) {
+                const walk = (start: number) => { const arr = [start]; let cur = start; for (;;) {
                     const l = adj.get(cur);
                     let nx = -1;
                     for (const s of l)
@@ -139,7 +139,7 @@
                 const ch = b.concat(f);
                 if (ch.length < 6)
                     continue;
-                const pts = [], width = W * scale;
+                const pts: number[] = [], width = W * scale;
                 let prevX = ex.get(ch[0]);
                 for (const id of ch) {
                     let x = ex.get(id);
@@ -162,22 +162,22 @@
     }
     // 等高线按海岸地表裁剪：陆上等高线只留在陆上、海深线只留在海里。
     // 设色海岸用 coastSurface（带格下小岬、小湾），等高线取自格网高程，二者在近岸会错开——不裁剪时低等高线会伸出海岸、漂在海面上。
-    function clipCoast(list, A, W, H, STEP) {
+    function clipCoast(list: any, A: any, W: number, H: number, STEP: number) {
         // 远景矢量等高线：全球批量裁剪，用格网距离快速估算（放大出图的栅格等高线另按精确岸距）
-        G.Noise.setCoastDistFast(true);
+        GWor.Noise.setCoastDistFast(true);
         try {
             return clipCoastRun(list, A, W, H, STEP);
         }
         finally {
-            G.Noise.setCoastDistFast(false);
+            GWor.Noise.setCoastDistFast(false);
         }
     }
-    function clipCoastRun(list, A, W, H, STEP) {
-        const out = [], cs = (x, y) => G.Noise.coastSurface(A, W, H, x, y, true);
+    function clipCoastRun(list: any, A: any, W: number, H: number, STEP: number) {
+        const out: any[] = [], cs = (x: number, y: number) => GWor.Noise.coastSurface(A, W, H, x, y, true);
         for (const c of list) {
             // 陆上等高线还要落在近岸收口后的地表上（与设色、晕渲的岸坡一致），不再一头扒到海岸线上
-            const a = c.pts, want = c.level > 0, L = c.level, ok = want ? (v, x, y) => G.Noise.coastKeeps(L, v, A, W, H, x, y) : v => v <= 0;
-            let run = null;
+            const a = c.pts, want = c.level > 0, L = c.level, ok: any = want ? (v: number, x: number, y: number) => GWor.Noise.coastKeeps(L, v, A, W, H, x, y) : (v: number) => v <= 0;
+            let run: any = null;
             const flush = () => { if (run && run.length >= 4)
                 out.push(Object.assign({}, c, { pts: Float32Array.from(run) })); run = null; };
             let px = a[0], py = a[1], pv = cs(px, py);
@@ -229,8 +229,8 @@
         return out;
     }
     // ---------- 边界折线：标签格边 → 连线 → 抽稀 + Chaikin 平滑 ----------
-    function boundaryLines(lab, W, H, accept, scale, fine) {
-        const segs = [];
+    function boundaryLines(lab: ArrayLike<number>, W: number, H: number, accept: (a: number, b: number, i: number, r: number) => boolean, scale: number, fine?: boolean) {
+        const segs: number[] = [];
         for (let y = 0; y < H; y++)
             for (let x = 0; x < W; x++) {
                 const i = y * W + x, a = lab[i];
@@ -243,7 +243,7 @@
                         segs.push(x, y + 1, x + 1, y + 1);
                 }
             }
-        const key = (x, y) => y * W + (x % W), adj = new Map();
+        const key = (x: number, y: number) => y * W + (x % W), adj: Map<any, any> = new Map();
         for (let k = 0; k < segs.length; k += 4)
             for (const kk of [key(segs[k], segs[k + 1]), key(segs[k + 2], segs[k + 3])]) {
                 let l = adj.get(kk);
@@ -251,12 +251,12 @@
                     adj.set(kk, l = []);
                 l.push(k);
             }
-        const used = new Uint8Array(segs.length / 4), out = [];
+        const used = new Uint8Array(segs.length / 4), out: any[] = [];
         for (let s0 = 0; s0 < segs.length; s0 += 4) {
             if (used[s0 / 4])
                 continue;
             used[s0 / 4] = 1;
-            const walk = (x, y) => { const pts = []; for (;;) {
+            const walk = (x: number, y: number) => { const pts: any[] = []; for (;;) {
                 const here = key(x, y), l = adj.get(here);
                 let nx = -1;
                 for (const s of l)
@@ -326,9 +326,9 @@
     }
     // ---------- 专题注记：每个专题图把自己的类别（文明、语言、宗教、制度、气候带、群系、流域、分级区间）直接写在地图对应的区域里 ----------
     // 同类相连成片：每片取离边缘最远处为锚点（可容纳注记的最大内切圆半径 d，单位为半分辨率格），并给出主轴方向与长短轴比
-    function zoneLabels(cls, cw, ch, minN, cap) {
+    function zoneLabels(cls: ArrayLike<number>, cw: number, ch: number, minN: number, cap: number) {
         const N = cw * ch, dist = new Int16Array(N).fill(-1), q = new Int32Array(N), lab = new Uint8Array(N);
-        const nb4 = (i, k) => { const y = (i / cw) | 0, x = i - y * cw; if (k === 0)
+        const nb4 = (i: number, k: number) => { const y = (i / cw) | 0, x = i - y * cw; if (k === 0)
             return y * cw + (x + 1) % cw; if (k === 1)
             return y * cw + (x - 1 + cw) % cw; if (k === 2)
             return y > 0 ? i - cw : -1; return y < ch - 1 ? i + cw : -1; };
@@ -356,7 +356,7 @@
                 }
             }
         }
-        const out = [], extra = [];
+        const out: any[] = [], extra: any[] = [];
         let gid = 0;
         for (let s0 = 0; s0 < N; s0++) {
             const c = cls[s0];
@@ -400,7 +400,7 @@
             out.push(z0);
             // 大片区域再按 24 格分块各取一个内部锚点：放大后主锚点移出视野，区域里仍有注记（页面按同类间距去重）
             if (n >= 300) {
-                const B = 24, blk = new Map();
+                const B = 24, blk: Map<any, any> = new Map();
                 for (let h2 = 0; h2 < e; h2++) {
                     const i = q[h2];
                     if (dist[i] < 4)
@@ -424,7 +424,7 @@
         extra.sort((a, b) => b.d - a.d);
         return main.concat(extra.slice(0, 2500));
     }
-    function blurPopulationGrid(F, cw, ch) {
+    function blurPopulationGrid(F: ArrayLike<number>, cw: number, ch: number) {
         const N = cw * ch;
         let A = Float32Array.from(F);
         const T = new Float32Array(N), r = 2;
@@ -451,12 +451,12 @@
         }
         return A;
     }
-    function populationDensityScale(Cv, settledCoasts, rowArea = Cv.hist?.area) {
+    function populationDensityScale(Cv: any, settledCoasts?: any, rowArea: any = Cv.hist?.area) {
         // 同一世界以有人陆地的面积加权分位数分级；平滑时海洋、冰盖和无人区不参与平均。
         const { W, H } = Cv, N = Cv.popDensity.length;
         const smoothDensity = Cv.populationDensitySmoothed = new Float32Array(N), weights = new Float32Array(N);
         const tmpDensity = new Float32Array(N), tmpWeights = new Float32Array(N);
-        const occupied = i => Cv.popDensity[i] > 0 && (Cv.land[i] && !Cv.ice[i] || settledCoasts?.has(i));
+        const occupied = (i: number) => Cv.popDensity[i] > 0 && (Cv.land[i] && !Cv.ice[i] || settledCoasts?.has(i));
         // 在对数域平滑（几何平均）：稠密核心与稀疏四野之间是等比的渐变，不会被几个极值格拉成一圈深色硬边
         for (let i = 0; i < N; i++)
             if (occupied(i)) {
@@ -534,7 +534,7 @@
                     hist[k] += rowArea[(i / Cv.W) | 0];
                 }
             // 最高一档的色带延伸到 99.5% 分位：最稠密的核心仍有由浅入深的层次，不会整片涂成同一种最深色
-            const percentiles = [0.1, 0.35, 0.65, 0.9, 0.995], values = [];
+            const percentiles = [0.1, 0.35, 0.65, 0.9, 0.995], values: number[] = [];
             let sum = 0, next = 0;
             for (let k = 0; k < bins && next < percentiles.length; k++) {
                 sum += hist[k];
@@ -553,9 +553,9 @@
         }
     }
   // 双向积分后按顺流排列；横坐标展开，跨越日期线的线段仍然相邻。
-  function oceanCurrentLines(K, P, Hy) {
+  function oceanCurrentLines(K: any, P: any, Hy: any) {
     const { cW, cH, curU, curV, anomaly, isLand } = K;
-    const f = P.W / cW, wrap = (x, width) => (x % width + width) % width;
+    const f = P.W / cW, wrap = (x: number, width: number) => (x % width + width) % width;
     const increment = Math.max(0.46, cW / 480);
     const parallelScale = new Float32Array(cH);
     for (let y = 0; y < cH; y++) {
@@ -563,7 +563,7 @@
     }
 
     // 沿整段遍历细网格，窄地峡、小岛及湖泊同样能阻断洋流。
-    function seaSegment(ax, ay, bx, by) {
+    function seaSegment(ax: number, ay: number, bx: number, by: number) {
       if (by < 0.5 || by >= cH - 0.5) return false;
       const x0 = ax * f, y0 = ay * f, x1 = bx * f, y1 = by * f;
       const dx = x1 - x0, dy = y1 - y0, sx = Math.sign(dx), sy = Math.sign(dy);
@@ -589,13 +589,13 @@
       // 格心间的局部岛岸也用与地图相同的零等值线筛查。
       if (K.distLand[coarse] <= 2 * K.cellKm) {
         for (let t = 0.25; t <= 1; t += 0.25) {
-          if (G.Noise.coastSurface(P.elev, P.W, P.H, x0 + dx * t, y0 + dy * t, true) >= 0) return false;
+          if (GWor.Noise.coastSurface(P.elev, P.W, P.H, x0 + dx * t, y0 + dy * t, true) >= 0) return false;
         }
       }
       return true;
     }
 
-    function sample(x, y, out) {
+    function sample(x: number, y: number, out: Float64Array) {
       if (y < 0.5 || y >= cH - 0.5 || isLand[Math.floor(y) * cW + wrap(Math.floor(x), cW)]) return false;
       const col = Math.floor(x - 0.5), row = Math.floor(y - 0.5);
       const tx = x - 0.5 - col, ty = y - 0.5 - row, left = wrap(col, cW), right = (left + 1) % cW;
@@ -620,9 +620,9 @@
       return true;
     }
 
-    const xy = [], heat = [], tiers = [], speeds = [], offsets = [0], lane = [], smooth = [], mains = [];
+    const xy: number[] = [], heat: number[] = [], tiers: number[] = [], speeds: number[] = [], offsets = [0], lane: number[] = [], smooth: number[] = [], mains: any[] = [];
     const state = new Float64Array(4), mid = new Float64Array(4);
-    function storePath(path, tier, side) {
+    function storePath(path: any, tier: number, side: number) {
       const shift = Math.floor(path[0][0] / cW) * cW;
       let speed = 0;
       for (const [x, y, t, flow] of path) {
@@ -637,14 +637,14 @@
       lane.push(side);
     }
     // 从主流两侧的独立海格出发，按相同的速度场积分。遇海岸、汇合或分流即结束伴线。
-    function companion(path, pivot, side, separation) {
+    function companion(path: any, pivot: number, side: number, separation: number) {
       const before = path[pivot - 1], center = path[pivot], after = path[pivot + 1];
       const dx = after[0] - before[0], dy = after[1] - before[1], norm = Math.hypot(dx, dy);
       if (norm < 0.001) return null;
       const x0 = center[0] - side * separation * dy / norm, y0 = center[1] + side * separation * dx / norm;
       if (!seaSegment(center[0], center[1], x0, y0) || !sample(x0, y0, state)) return null;
       const seed = [x0, y0, state[2], state[3]];
-      function follow(sign) {
+      function follow(sign: number) {
         const points = [];
         let x = x0, y = y0;
         for (let j = pivot + sign; j >= 0 && j < path.length; j += sign) {
@@ -668,7 +668,7 @@
       const gap = cW / [31, 58, 95][tier];
       const cols = Math.ceil(cW / (gap / 2.5)), step = cW / cols, rows = Math.ceil(cH / step);
       const occupied = new Uint8Array(cols * rows);
-      function mark(x, y) {
+      function mark(x: number, y: number) {
         const col = Math.floor(x / step), row = Math.floor(y / step);
         for (let dy = -2; dy <= 2; dy++) {
           const r = row + dy;
@@ -678,7 +678,7 @@
           }
         }
       }
-      const nearLine = (x, y) => occupied[Math.floor(y / step) * cols + wrap(Math.floor(x / step), cols)];
+      const nearLine = (x: number, y: number) => occupied[Math.floor(y / step) * cols + wrap(Math.floor(x / step), cols)];
       for (let j = 0; j < xy.length; j += 2) mark(xy[j] / f, xy[j + 1] / f);
       const seeds = [], pitch = Math.max(2, Math.round(gap * 0.86));
       const stride = Math.max(1, Math.floor(pitch / 5));
@@ -702,8 +702,8 @@
       seeds.sort((a, b) => b.score - a.score);
       const maxSteps = Math.ceil(cW * [0.235, 0.16, 0.10][tier] / increment);
       const minSteps = Math.max(4, Math.ceil(cW * [0.052, 0.039, 0.026][tier] / increment));
-      function trace(seed, sign) {
-        const points = [];
+      function trace(seed: any, sign: number) {
+        const points: any = [];
         let x = seed.x, y = seed.y;
         for (let k = 0; k < maxSteps; k++) {
           if (!sample(x, y, state)) break;

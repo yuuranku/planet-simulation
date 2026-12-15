@@ -338,3 +338,10 @@ site/engine/core/parts/planet/11-body.js
 site/engine/core/parts/planet/12-body.js
 site/engine/core/parts/planet/14-body.js
 site/engine/core/planet.js
+site/engine/core/parts/worker/01-body.js
+site/engine/core/parts/worker/02-body.js
+site/engine/core/parts/worker/03-body.js
+site/engine/core/parts/worker/04-body.js
+site/engine/core/parts/worker/05-body.js
+site/engine/core/parts/worker/06-body.js
+site/engine/core/worker.js

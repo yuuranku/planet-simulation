@@ -1,4 +1,4 @@
-    function compoFields(fields) {
+    function compoFields(fields: any) {
         const { P, Cl, Hy, Cv } = fields, W = P.W, H = P.H, N = W * H, E = Hy.dispElev || P.elev;
         const ev = new Int16Array(N), rg = new Uint8Array(N), bi = new Uint8Array(N), vg = new Uint8Array(N), fl = new Uint8Array(N), sd = new Uint8Array(N);
         for (let i = 0; i < N; i++) {
@@ -50,7 +50,7 @@
             if (Cl.snow[i] === 2 || Cl.snow[i] === 4)
                 fl[i] |= 4;
         }
-        const pass = (fw) => {
+        const pass = (fw: boolean) => {
             for (let yy = 0; yy < H; yy++) {
                 const y = fw ? yy : H - 1 - yy;
                 for (let xx = 0; xx < W; xx++) {
@@ -89,7 +89,7 @@
                         RD[yi * W + ((Math.floor(x) % W) + W) % W] = 0;
                     }
                 }
-        const pass2 = (fw) => {
+        const pass2 = (fw: boolean) => {
             for (let yy = 0; yy < H; yy++) {
                 const y = fw ? yy : H - 1 - yy;
                 for (let xx = 0; xx < W; xx++) {
@@ -113,11 +113,11 @@
             rd[i] = Math.min(255, Math.round(RD[i] * 16));
         return { W, H, ev, rg, bi, vg, fl, sd, rd, tree: fields.P.ancient?.tree, magicStrength: fields.M?.surface?.strength.slice() };
     }
-    function globeAssets(w, h) {
+    function globeAssets(w: number, h: number) {
         const { P, Cl, Hy } = world, W = P.W, H = P.H, N = W * H, e = P.elev;
         const albedo = new Uint8ClampedArray(w * h * 4), water = new Uint8ClampedArray(w * h * 4), relief = new Uint8ClampedArray(w * h * 4);
         // 与群系图共用气候模型的色表，包含山地常绿林、山地疏林与草地。
-        const BIO = G.Climate.BIOMES.map(([, color]) => {
+        const BIO = GWor.Climate.BIOMES.map(([, color]: any) => {
             const rgb = parseInt(color.slice(1), 16);
             return [rgb >> 16, (rgb >> 8) & 255, rgb & 255];
         });
@@ -140,7 +140,7 @@
             C[i * 3 + 2] = b;
             Wt[i] = 1;
         }
-        const blur = (S, ch, R) => {
+        const blur = (S: any, ch: number, R: number) => {
             const O = new Float32Array(S.length), T = new Float32Array(S.length);
             for (let y = 0; y < H; y++)
                 for (let c = 0; c < ch; c++) {
@@ -174,22 +174,22 @@
             snowF[i] = SNOW[Cl.snow[i]] || 0;
         const snowB = blur(blur(snowF, 1, 2), 1, 2);
         const kS = 1 / 25 / 25;
-        const depthB = blur(blur(Float32Array.from(e, v => Math.min(0, v)), 1, 3), 1, 3);
+        const depthB = blur(blur(Float32Array.from(e, (v: number) => Math.min(0, v)), 1, 3), 1, 3);
         const kD = 1 / 49 / 49;
         const lakeF = blur(Float32Array.from(Hy.lake), 1, 1).map(v => v / 9);
-        const bil = (A, x, y, ch = 1, c = 0) => {
+        const bil = (A: any, x: number, y: number, ch = 1, c = 0) => {
             let sx = x - 0.5, sy = Math.min(H - 1.001, Math.max(0, y - 0.5));
             sx = ((sx % W) + W) % W;
             const x0 = sx | 0, tx = sx - x0, x1 = x0 + 1 === W ? 0 : x0 + 1, y0 = sy | 0, ty = sy - y0, y1 = Math.min(H - 1, y0 + 1);
             return (A[(y0 * W + x0) * ch + c] * (1 - tx) + A[(y0 * W + x1) * ch + c] * tx) * (1 - ty) + (A[(y1 * W + x0) * ch + c] * (1 - tx) + A[(y1 * W + x1) * ch + c] * tx) * ty;
         };
-        const n2 = G.Noise.simplex2(world.cfg.seed + 5150), R = world.cfg.radius * 1000, dyM = Math.PI * R / H;
+        const n2 = GWor.Noise.simplex2(world.cfg.seed + 5150), R = world.cfg.radius * 1000, dyM = Math.PI * R / H;
         const sx = W / w, sy = H / h;
-        const M = world.M, paintRealm = M?.surface && G.Render.realmPainter(world,'globe');
-        const forest=P.ancient?.tree && G.Render.forestSurface(P.ancient.tree,'globe');
+        const M = world.M, paintRealm = M?.surface && GWor.Render.realmPainter(world,'globe');
+        const forest=P.ancient?.tree && GWor.Render.forestSurface(P.ancient.tree,'globe');
         const tint = [0,0,0,0,0,0];
         for (let py = 0; py < h; py++) {
-            const row = paintRealm && G.Render.sampleRow((py+.5)*sy,H,W,H);
+            const row = paintRealm && GWor.Render.sampleRow((py+.5)*sy,H,W,H);
             const gy = (py + 0.5) * sy, lat = (90 - gy / H * 180) * Math.PI / 180, dxM = Math.max(0.05, Math.cos(lat)) * 2 * Math.PI * R / W;
             for (let px = 0; px < w; px++) {
                 const gx = (px + 0.5) * sx, o = (py * w + px) * 4;
@@ -197,7 +197,7 @@
                 const wx = gx + n2(gx * 0.11, gy * 0.11) * 0.9, wy = gy + n2(gy * 0.11 + 40, gx * 0.11) * 0.9;
                 const h0 = bil(e, gx, gy), lk = bil(lakeF, gx, gy) >= 0.5, isWater = h0 <= 0 || lk;
                 const sn = bil(snowB, gx, gy) * kS;
-                let r, g, b;
+                let r: number, g: number, b: number;
                 if (isWater) {
                     const d = lk ? 900 : Math.max(-h0 * 0.35, -bil(depthB, gx, gy) * kD), t = Math.min(1, d / 4500); // 湖泊与外海同一水色（按深水处理）
                     r = 46 - 34 * t;
@@ -279,7 +279,7 @@
         }
         return { albedo, water, relief };
     }
-    function basinOutlet(P, Hy, cell) {
+    function basinOutlet(P: any, Hy: any, cell: number) {
         const shown = Hy.basinOutlets[Hy.basinId[cell] - 1];
         if (shown)
             return shown;
@@ -295,16 +295,16 @@
         return null;
     }
     // 总览球体共用地貌索引，风系的浮点栅格仍留在推演线程。
-    function magicView({ schools, nodes, ley, lines, storms, sites, source, settings, regions, cW, cH, surface }) {
+    function magicView({ schools, nodes, ley, lines, storms, sites, source, settings, regions, cW, cH, surface }: any) {
         // 星球预览使用低分辨率 regions，地图点选与地貌查询共用逐格的 zone。
         return { schools, nodes, ley, lines, storms, sites, source,
             ...(settings.terrain ? { regions, cW, cH, zone:surface.zone } : {}) };
     }
-    function magicProbe(fields, i, gx, gy, season) {
+    function magicProbe(fields: any, i: number, gx: number, gy: number, season: number) {
         const { M, P } = fields;
-        const wind = M.dom[i], tide = G.Render.magicTide(M, gy / P.H, season);
+        const wind = M.dom[i], tide = GWor.Render.magicTide(M, gy / P.H, season);
         const u = M.U[i], v = M.V[i];
-        let node, best = Infinity;
+        let node: any, best = Infinity;
         for (const n of M.nodes) {
             const dx = Math.abs(n.x - gx);
             const dist = Math.hypot(Math.min(dx, P.W - dx) * Math.sin(Math.PI * gy / P.H), n.y - gy);
@@ -313,13 +313,13 @@
         const j = Math.floor(gy)*P.W + Math.floor(gx);
         const zone = M.surface?.zone[j], strength = zone ? M.surface.strength[j] : 0;
         const tree=P.ancient?.tree;
-        const leaf=tree && P.elev[j]>0 && !fields.Hy.lake[j] && G.WorldTree.sample(tree,gx-.5,gy-.5);
+        const leaf=tree && P.elev[j]>0 && !fields.Hy.lake[j] && GWor.WorldTree.sample(tree,gx-.5,gy-.5);
         return { zone, strength, canopy: leaf && Math.round(leaf.crown*100), root: leaf && Math.round(leaf.root*100), mana: Math.min(100, Math.round(M.mana[i] * tide)), wind, node: node?.name,
             share: Math.round(100 * M.winds[wind][i] / Math.max(0.0001, M.mana[i])),
             speed: (Math.hypot(u, v) * tide).toFixed(1),
             direction: ['北','东北','东','东南','南','西南','西','西北'][(Math.round(Math.atan2(u, v) * 4 / Math.PI) + 8) % 8] };
     }
-    function probe(gx, gy, season, fields = world, wantBasin = false, populationRenderer) {
+    function probe(gx: number, gy: number, season: number, fields: any = world, wantBasin = false, populationRenderer?: any) {
         const { P, Cl, Hy, K } = fields, Cv = mapSociety(fields);
         const W = P.W, H = P.H;
         gx = ((gx % W) + W) % W;
@@ -336,48 +336,48 @@
         const bed=P.elev[fi], measured=P.surveyedRelief?.(gx,gy) ?? bed;
         const e = lake ? Math.max(0, Hy.lakeLv?.[fi] ?? Hy.dispElev[fi])
             : surveyedCoast == null ? bed : land ? Math.max(.5,measured) : Math.min(-.5,measured);
-        const lakeDepth = lake ? Math.max(0, bed <= 0 ? -bed : e - (bed + (Hy.lakeBedShift?.get(fi) || 0))) : null;
-        const row = G.Render.sampleRow(gy, H, W, H);
+        const lakeDepth: any = lake ? Math.max(0, bed <= 0 ? -bed : e - (bed + (Hy.lakeBedShift?.get(fi) || 0))) : null;
+        const row = GWor.Render.sampleRow(gy, H, W, H);
         // 各专题都查指针所在的同一原始网格。分类交界的混色仅影响显示。
         const outlet = wantBasin && (land || lake) ? basinOutlet(P, Hy, fi) : null;
-        let climateCell = null;
+        let climateCell: any = null;
         if (land) {
             const lapse = Math.max(0, bed) * 0.0065;
             // 世界完成后释放全图四季细网格。按推演时的相同格心插值取回本格的八个样本。
             const centerX = Math.floor(gx) + 0.5, centerY = Math.floor(gy) + 0.5;
-            const climateRow = G.Render.sampleRow(centerY, H, K.cW, K.cH);
-            const center = field => [Math.fround(G.Render.sampleGrid(field, centerX, W, climateRow, K.cW))];
+            const climateRow = GWor.Render.sampleRow(centerY, H, K.cW, K.cH);
+            const center = (field: any) => [Math.fround(GWor.Render.sampleGrid(field, centerX, W, climateRow, K.cW))];
             const cellWeather = { Ts: K.T0.map(center), Ps: K.Ps.map(center) };
-            const temperatures = cellWeather.Ts.map(([v]) => v - lapse);
-            const rain = cellWeather.Ps.map(([v]) => v);
+            const temperatures = cellWeather.Ts.map(([v]: any) => v - lapse);
+            const rain = cellWeather.Ps.map(([v]: any) => v);
             const latitude = 90 - (Math.floor(gy) + 0.5) / H * 180;
             const north = Math.max(0, Math.min(1, 0.5 + latitude / 20));
             const runoff = new Float64Array(4);
-            const annualRunoff = G.Hydro.runoffSeasons(cellWeather, 0, bed, runoff);
+            const annualRunoff = GWor.Hydro.runoffSeasons(cellWeather, 0, bed, runoff);
             climateCell = {
-                ...G.Climate.temperatureMonths(...temperatures),
+                ...GWor.Climate.temperatureMonths(...temperatures),
                 temperatures, rain, summerRain: rain[1] * north + rain[3] * (1 - north),
                 winterRain: rain[3] * north + rain[1] * (1 - north),
                 annualRunoff, seasonRunoff: runoff[season]
             };
         }
-        const weatherRow = G.Render.sampleRow(gy, H, K.cW, K.cH);
-        const weatherAt = field => G.Render.sampleGrid(field, gx, W, weatherRow, K.cW);
+        const weatherRow = GWor.Render.sampleRow(gy, H, K.cW, K.cH);
+        const weatherAt = (field: any) => GWor.Render.sampleGrid(field, gx, W, weatherRow, K.cW);
         const referencePressure = weatherAt(K.Pr[season]);
-        if (climateCell && G.Climate.KOPPEN[Cl.koppen[fi]]?.[0].startsWith('Dw')) {
+        if (climateCell && GWor.Climate.KOPPEN[Cl.koppen[fi]]?.[0].startsWith('Dw')) {
             const summer = gy <= H / 2 ? 1 : 3, winter = 4 - summer;
             const su = weatherAt(K.U[summer]), sv = weatherAt(K.V[summer]);
             const wu = weatherAt(K.U[winter]), wv = weatherAt(K.V[winter]);
             climateCell.monsoonReversal = weatherAt(K.monsoon[summer]) > 0.5 && weatherAt(K.monsoon[winter]) < -0.5 &&
                 Math.hypot(su, sv) > 0.5 && Math.hypot(wu, wv) > 0.5 && su * wu + sv * wv < 0;
         }
-        const vRow = G.Render.sampleRow(gy, H, Cv.W, Cv.H);
-        const valueAt = field => G.Render.sampleGrid(field, gx, W, vRow, Cv.W);
+        const vRow = GWor.Render.sampleRow(gy, H, Cv.W, Cv.H);
+        const valueAt = (field: any) => GWor.Render.sampleGrid(field, gx, W, vRow, Cv.W);
         const k = Cv.countryF ? Cv.countryF[fi] : Cv.country[vi], pr = Cv.provinceF ? Cv.provinceF[fi] : Cv.province[vi];
         const human = fields.Hc?.Pol.human, snapshot = human?.snapshots.at(-1), region = fields.Hc ? Math.max(0, fields.Hc.regionF[fi]) : 0;
-        const govDays = G.HistoryAdministration.presentValue(fields, fi, vi, true);
-        const gov = G.HistoryAdministration.presentValue(fields, fi, vi, false);
-        const groups = [];
+        const govDays = GWor.HistoryAdministration.presentValue(fields, fi, vi, true);
+        const gov = GWor.HistoryAdministration.presentValue(fields, fi, vi, false);
+        const groups: any[] = [];
         if (land && region)
             for (let p = snapshot.offsets[region]; p < snapshot.offsets[region + 1]; p++) {
                 const culture = snapshot.culture[p];
@@ -394,8 +394,8 @@
             magic: fields.M ? magicProbe(fields, ci, gx, gy, season) : null,
             newWorld: land && !!Cv.hist?.newW?.[vi], lat: 90 - gy / H * 180, lon: gx / W * 360 - 180, elev: Math.round(e), land, lake, lakeDepth: lake ? Math.round(lakeDepth) : null,
             tann: Cl.Tann[fi], pann: Cl.Pann[fi], koppen: Cl.koppen[fi], biome: Cl.biome[fi], climateCell,
-            ...(climateCell ? { ts: climateCell.temperatures[season], ps: climateCell.rain[season] } : G.Render.seasonalSample(P, Hy, K, gx, gy, season)), referencePressure,
-            pres: G.Climate.surfacePressure(referencePressure, weatherAt(K.T0[season]), e),
+            ...(climateCell ? { ts: climateCell.temperatures[season], ps: climateCell.rain[season] } : GWor.Render.seasonalSample(P, Hy, K, gx, gy, season)), referencePressure,
+            pres: GWor.Climate.surfacePressure(referencePressure, weatherAt(K.T0[season]), e),
             wind: [weatherAt(K.U[season]), weatherAt(K.V[season])],
             monsoon: weatherAt(K.monsoon[season]), currentHeat: weatherAt(K.coastalAnomaly),
             current: !land && !lake ? [weatherAt(K.curU), weatherAt(K.curV)] : null,
@@ -404,25 +404,25 @@
             basinOutlet: outlet ? { kind: outlet.kind, lat: 90 - (Math.floor(outlet.cell / W) + 0.5) / H * 180,
                 lon: (outlet.cell % W + 0.5) / W * 360 - 180 } : null,
             country: k, province: pr, dejure: Cv.dejureF ? Cv.dejureF[fi] : -1, dejureRoot: Cv.dejureRootF ? Cv.dejureRootF[fi] : -1, dejureKing: Cv.dejureKing && region ? Cv.dejureKing.of[region] : -1, species: Cv.speciesF ? Cv.speciesF[fi] : Cv.species[vi], culture: Cv.cultureF ? Cv.cultureF[fi] : Cv.culture[vi], language: Cv.languageF ? Cv.languageF[fi] : Cv.language[vi], religion: Cv.religionF ? Cv.religionF[fi] : Cv.religion[vi], nominal: Cv.nominal[vi],
-            gov: gov / 255, govDays, tribe: Cv.tribe[vi], jimi: Cv.jimi ? Cv.jimi[vi] : -1, pop: land ? Cv.popDensity[vi] : 0, populationMap: populationRenderer && land ? populationRenderer.samplePopulation(gx, vRow, [0, 0])[0] : null, agri: land ? valueAt(Cv.agri) : 0, hab: land ? valueAt(Cv.hab) : 0, snow: Cl.snow[fi], frost: Cl.frost[fi], veg: land && Cl.veg ? G.Render.sampleGrid(Cl.veg, gx, W, row, W) / 255 : -1,
-            soil: land ? G.Soil.sample(fields, fi) : null
+            gov: gov / 255, govDays, tribe: Cv.tribe[vi], jimi: Cv.jimi ? Cv.jimi[vi] : -1, pop: land ? Cv.popDensity[vi] : 0, populationMap: populationRenderer && land ? populationRenderer.samplePopulation(gx, vRow, [0, 0])[0] : null, agri: land ? valueAt(Cv.agri) : 0, hab: land ? valueAt(Cv.hab) : 0, snow: Cl.snow[fi], frost: Cl.frost[fi], veg: land && Cl.veg ? GWor.Render.sampleGrid(Cl.veg, gx, W, row, W) / 255 : -1,
+            soil: land ? GWor.Soil.sample(fields, fi) : null
         };
     }
     // ---------- 地图与人物共用的道路、渡运及越野导航 ----------
-    let roadNet = null;
-    function roadRoute(points, mode, year) {
+    let roadNet: any = null;
+    function roadRoute(points: any, mode: any, year: any) {
         if (year != null) {
             if (!world.history)
                 throw Error('请先载入该世界已有历史。');
-            const navigate = G.Navigation.historyRouter(world.historySource || world);
+            const navigate = GWor.Navigation.historyRouter(world.historySource || world);
             if (points.length !== 2)
                 throw Error('历史旅程需要起点与终点。');
-            const place = p => ({ kind: p.city == null ? 'rural' : 'city', id: p.city, x: p.x, y: p.y });
+            const place = (p: any) => ({ kind: p.city == null ? 'rural' : 'city', id: p.city, x: p.x, y: p.y });
             return navigate(place(points[0]), place(points[1]), year, mode);
         }
         if (!roadNet)
-            roadNet = G.Navigation.buildNetwork(atlas);
-        return G.Navigation.route(roadNet, points, mode);
+            roadNet = GWor.Navigation.buildNetwork(atlas);
+        return GWor.Navigation.route(roadNet, points, mode);
     }
     // ---------- 城市生成器：只读世界输入（town-input-v1），由城市 Worker 生成街区 ----------
     // ---------- 渐进瓦片：先发预览帧（关闭缩放细节，快数倍），再按横条带补全细节 ----------
@@ -433,11 +433,11 @@
     function scheduleStrips() { if (!stripTimer)
         stripTimer = setTimeout(runStrips, 0); }
     // 缩小与跨经线平移也要有完整底图，完整地表与条带在其后细化。
-    function renderOverviewStep(job) {
+    function renderOverviewStep(job: any) {
         const req = job.req, first = !job.previewed, region = first ? req.firstFrame : req;
         const { w,h,x0,y0,s } = region;
-        if (first && req.topic==='magic' && world.M && job.renderer===R) {
-            const buf=G.Render.magicPreview(world,{...req,...region});
+        if (first && req.topic==='magic' && world.M && job.renderer===RWor) {
+            const buf=GWor.Render.magicPreview(world,{...req,...region});
             job.previewed=true;
             job.post({type:'frame',id:job.id,w,h,buf,preview:true},[buf.buffer]);
             return false;
@@ -509,7 +509,7 @@
                     job.post({ type: 'stripEnd', id: job.id });
             }
         }
-        catch (err) {
+        catch (err: any) {
             job.post({ type: 'error', id: job.id, requestType: 'render', message: String(err && err.stack || err) });
         }
         if (STRIP_JOBS.size)
@@ -518,8 +518,8 @@
     // ---------- 生成后的覆盖层（等高线 / 风场 / 洋流 / 等压线 / 国界省界 / 专题注记）----------
     // 世界一建好就发 ready 让地图开始渲染，覆盖层拆成小块任务在后台分时推进：
     // 每个任务之间让出控制权，且瓦片渲染（STRIP_JOBS）优先，全部完成后一次送达主线程
-    let OVERLAY_DATA = null, overlayPost = null;
-    const OVERLAY_TASKS = [];
+    let OVERLAY_DATA: any = null, overlayPost: any = null;
+    const OVERLAY_TASKS: any[] = [];
     let overlayTimer = 0;
     function scheduleOverlays() { if (!overlayTimer && overlayPost)
         overlayTimer = setTimeout(runOverlay, 0); }
@@ -527,7 +527,7 @@
         overlayTimer = 0;
         if (!overlayPost)
             return;
-        if (Array.from(STRIP_JOBS.values()).some(job=>!job.previewed)) {
+        if (Array.from(STRIP_JOBS.values()).some((job: any)=>!job.previewed)) {
             overlayTimer = setTimeout(runOverlay, 20);
             return;
         } // 首张底图优先，图层与精绘交替，拖动时也能拿到国界和河流。
@@ -542,7 +542,7 @@
         try {
             OVERLAY_TASKS.shift()();
         }
-        catch (err) {
+        catch (err: any) {
             OVERLAY_TASKS.length = 0;
             const p = overlayPost;
             OVERLAY_DATA = null;
@@ -555,16 +555,16 @@
     }
     // 首开只传地图、战史统计与折叠卡片需要的字段。完整军报和结算流水由当前世界持有。
     const historyJobs = new Map(), historyIds = new WeakMap();
-    function campaignBrief(c) {
+    function campaignBrief(c: any) {
         const { id, attacker, defender, source, target, startTime, resultTime, endTime, objective, status,
             route, forces, battle, siege, naval, allies, control } = c;
-        const brief = { id, attacker, defender, source, target, startTime, resultTime, endTime, objective, status };
+        const brief: any = { id, attacker, defender, source, target, startTime, resultTime, endTime, objective, status };
         if (!forces) return brief;
-        const force = f => ({ mobilized: f.mobilized, deaths: f.deaths });
+        const force = (f: any) => ({ mobilized: f.mobilized, deaths: f.deaths });
         brief.forces = { attacker: force(forces.attacker), defender: force(forces.defender) };
         if (allies) brief.allies = allies;
         // 连续行军只需时点、阶段与双方进度，实际查询月份时才解出逐帧对象。
-        const motion = brief.motion = [];
+        const motion: any = brief.motion = [];
         for (const n of c.timeline)
             motion.push(n.at, n.phase, n.attacker.progress, n.attacker.active, n.defender.progress, n.defender.active);
         if (!battle) return brief;
@@ -575,11 +575,11 @@
         if (siege) brief.siege = { city: siege.city, fort: !!siege.fort, walls: !!siege.walls,
             outcome: siege.outcome, posture: siege.posture,
             garrison: { total: siege.garrison.total }, relief: { n: siege.relief.n } };
-        if (c.tactics?.length) brief.tactics = c.tactics.map(t => t.id === 'ambush' ? { id: t.id, detail: t.detail } :
+        if (c.tactics?.length) brief.tactics = c.tactics.map((t: any) => t.id === 'ambush' ? { id: t.id, detail: t.detail } :
             t.id === 'supply-raid' ? { id: t.id, effect: { attackerShortage: t.effect?.attackerShortage } } : { id: t.id });
         return brief;
     }
-    function sendHistoryBatch(id, post) {
+    function sendHistoryBatch(id: any, post: any) {
         const job = historyJobs.get(id);
         if (!job)
             return;
@@ -599,7 +599,7 @@
         post({ type: 'history', id, done: true });
     }
     // ---------- 世界创作台的推演服务（不改动当前世界） ----------
-    const half = (A, W, H) => {
+    const half = (A: any, W: number, H: number) => {
         const w = W >> 1, hh = H >> 1, o = new Float32Array(w * hh);
         for (let y = 0; y < hh; y++)
             for (let x = 0; x < w; x++) {
@@ -608,16 +608,16 @@
             }
         return o;
     };
-    const geographicPotential = new WeakMap();
-    function geographicFields(fields, cfg, progress) {
+    const geographicPotential: any = new WeakMap();
+    function geographicFields(fields: any, cfg: any, progress: any) {
         const key = humanConfigKey(cfg), cached = geographicPotential.get(fields.Cl);
         if (cached?.key === key && cached.M === fields.M)
             return cached.values;
-        const values = G.Society.run(fields.P, fields.Cl, fields.Hy, stageConfig(cfg, 's'), progress, { M: fields.M, geographyOnly: true });
+        const values = GWor.Society.run(fields.P, fields.Cl, fields.Hy, stageConfig(cfg, 's'), progress, { M: fields.M, geographyOnly: true });
         geographicPotential.set(fields.Cl, { key, M: fields.M, values });
         return values;
     }
-    function currentCell(cv, city) {
+    function currentCell(cv: any, city: any) {
         return Math.max(0, Math.min(cv.H - 1, Math.floor(city.y / 2))) * cv.W +
             ((Math.floor(city.x / 2) % cv.W) + cv.W) % cv.W;
     }
@@ -625,9 +625,9 @@
     // Remove only the difference at their original location, then put urban
     // additions at today's actual site. Restart this calculation from history
     // every time, including when restoring or reverting a saved edit.
-    function currentPopulation(world, base, geography) {
+    function currentPopulation(world: any, base: any, geography: any) {
         const cv = world.Cv, h = base.hist, R = world.Hc.R, delta = new Map();
-        function add(city, sign) {
+        function add(city: any, sign: number) {
             if (!city.pop || city.tier === 'site')
                 return;
             const i = currentCell(cv, city);
@@ -671,7 +671,7 @@
                 for (let i = 0; i < h.N; i++)
                     if (regions[i] && current.land[i] && !current.ice[i])
                         weight[regions[i]] += current.weight[i];
-            G.HistoryApply.distributePopulation(cv, { ...h, weight: current.weight, area: current.area }, { ...R, weight }, totals);
+            GWor.HistoryApply.distributePopulation(cv, { ...h, weight: current.weight, area: current.area }, { ...R, weight }, totals);
             let distributed = 0;
             for (let i = 0; i < h.N; i++) {
                 if (!current.land[i] || current.ice[i])
@@ -697,33 +697,33 @@
         populationDensityScale(cv, settledCoasts);
         return true;
     }
-    function refreshAdministration(world, base, geography, affected, changedCells, realms = new Set()) {
+    function refreshAdministration(world: any, base: any, geography: any, affected: any, changedCells: any, realms: any = new Set()) {
         const cv = world.Cv, h = base.hist || world.authoredGeography, current = geography || h, { N, W, cellKm } = h;
-        const D = G.HistoryAdministration;
+        const D = GWor.HistoryAdministration;
         // 沿用分省的治理半径。松散诸部用该政体已标出的直辖范围，交通速度照时代计算。
-        const limits = cv.countries.map(c => {
-            const profile = G.RegimeProvinces.PROFILE[G.AdminSys.classOfCountry(c)];
+        const limits = cv.countries.map((c: any) => {
+            const profile = GWor.RegimeProvinces.PROFILE[GWor.AdminSys.classOfCountry(c)];
             const range = c.loose ? c.gradKm / cv.admin.walk : profile?.cap;
             return (c.regimeOverride || world.authoredGeography) && range > 0 ? Math.min(range,cv.admin.response) : cv.admin.response;
         });
         const direct = new Set(), fallback = new Map();
-        const district = i => cv.province[i] >= 0 ? cv.province[i] : -2-cv.country[i];
+        const district = (i: number) => cv.province[i] >= 0 ? cv.province[i] : -2-cv.country[i];
         // 底稿可只画国家。行政中心用于估算路程，不据此新建城市、省份或指定首都。
-        const capitals = cv.countries.map(c => cv.cities[c.capital]);
+        const capitals = cv.countries.map((c: any) => cv.cities[c.capital]);
         for (const city of cv.cities) {
             const k = city.country;
             if (k < 0 || city.tier === 'site' || city.ruined || cv.countries[k]?.capital >= 0) continue;
             if (!capitals[k] || city.pop > capitals[k].pop) capitals[k] = city;
         }
-        const centers = cv.countries.map((c,k) => {
+        const centers = cv.countries.map((c: any, k: number) => {
             const pole = capitals[k] || (Number.isFinite(c.lx) && Number.isFinite(c.ly) ? {x:c.lx,y:c.ly} : null);
             const i = pole ? currentCell(cv,pole) : -1;
             if (c.gradKm && (c.regimeOverride || !(c.gradCell>=0))) c.gradCell = i;
             return i;
         });
         const tier = new Uint8Array(N), legs = new Map(), walk = new Float32Array(N), road = new Float32Array(N);
-        const cell = (x, y) => currentCell(cv, { x, y });
-        function trace(line, visit) {
+        const cell = (x: number, y: number) => currentCell(cv, { x, y });
+        function trace(line: any, visit?: any) {
             let km = 0;
             for (let i = 2; i < line.length; i += 2) {
                 let dx = line[i] - line[i - 2];
@@ -737,10 +737,10 @@
             }
             return km;
         }
-        for (const [k, v] of [['local', 1], ['regional', 2], ['trunk', 3]])
+        for (const [k, v] of [['local', 1], ['regional', 2], ['trunk', 3]] as any[])
             for (const line of cv.roads[k])
-                trace(line, i => { tier[i] = Math.max(tier[i], v); });
-        cv.roads.sea.forEach((line, i) => {
+                trace(line, (i: number) => { tier[i] = Math.max(tier[i], v); });
+        cv.roads.sea.forEach((line: any, i: number) => {
             const s = cv.roadSources?.sea?.[i];
             if (!s || s.needsRebuild || s.cityA == null || s.cityB == null)
                 return;
@@ -755,7 +755,7 @@
             }
         });
         const days = cv.govDays = base.govDays.slice(), gov = cv.gov = base.gov.slice(), distance = new Float64Array(N).fill(Infinity);
-        const queue = new G.HistoryRegions.Heap(1024);
+        const queue = new GWor.HistoryRegions.Heap(1024);
         for (let i = 0; i < N; i++) {
             const p = cv.province[i];
             const k = cv.country[i];
@@ -777,12 +777,12 @@
             road[i] = D.landDays(edge, cv.admin, true);
         }
         cv.directCountries = direct;
-        const seatCells = [], sites = new Map(cv.cities.filter(c => c.tier === 'site').map(c => [c.baseIndex, c]));
+        const seatCells = [], sites = new Map(cv.cities.filter((c: any) => c.tier === 'site').map((c: any) => [c.baseIndex, c]));
         for (const p of affected) {
             const provincial = cv.provinces[p];
             let seat = cv.cities[provincial.seat];
             if (!seat) {
-                const site = sites.get(base.provinces[provincial.baseIndex]?.seat);
+                const site: any = sites.get(base.provinces[provincial.baseIndex]?.seat);
                 if (!site)
                     continue;
                 const x = (Math.floor(site.x) % world.P.W + world.P.W) % world.P.W, f = Math.floor(site.y) * world.P.W + x;
@@ -828,7 +828,7 @@
             distance[i]=0;
             queue.push(i,0);
         }
-        function relax(i, j, d) {
+        function relax(i: number, j: number, d: number) {
             if (j < 0 || !walk[j] || cv.country[j] !== cv.country[i] || cv.province[j] !== cv.province[i] || d > limits[cv.country[i]] || d >= distance[j])
                 return;
             distance[j] = d;

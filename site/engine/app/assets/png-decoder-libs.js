@@ -1,4 +1,6 @@
-var PngDecoder = (() => {
+/* 第三方库静态段（从 png-decoder.js 打包文件中切出，2026-12-15）：fflate + iobuffer + fast-png 的打包代码原样保留，
+ * 尾部把自有解码段需要的三个函数暴露到 globalThis.PngLibs。自有代码在 src/ui/png-decoder.ts。 */
+(function () {
   var __defProp = Object.defineProperty;
   var __getOwnPropDesc = Object.getOwnPropertyDescriptor;
   var __getOwnPropNames = Object.getOwnPropertyNames;
@@ -2591,45 +2593,5 @@ var PngDecoder = (() => {
     const encoder2 = new PngEncoder(png, options);
     return encoder2.encode();
   }
-
-  // src/site/engine/app/png-decoder-src.ts
-  function rgba(bytes) {
-    const header = bytes instanceof ArrayBuffer ? new Uint8Array(bytes) : new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    if (header.length >= 29 && header[24] < 8 && header[28] === 1) throw new Error("\u4F4E\u4F4D\u6DF1\u4EA4\u9519 PNG \u9700\u8981\u6D4F\u89C8\u5668\u56FE\u7247\u89E3\u7801\u3002");
-    const png = decodePng(bytes, { checkCrc: true });
-    const bitDepth = png.depth === 16 ? 16 : 8, max2 = 2 ** bitDepth - 1;
-    const out = bitDepth === 16 ? new Uint16Array(png.width * png.height * 4) : new Uint8Array(png.width * png.height * 4);
-    const paletteData = png.palette ? convertIndexedToRgb(png) : null;
-    const paletteChannels = png.palette && png.palette[0].length;
-    const packedStride = Math.ceil(png.width * png.depth / 8), sampleMask = (1 << png.depth) - 1;
-    for (let i = 0; i < png.width * png.height; i++) {
-      const s = i * png.channels, d = i * 4;
-      if (paletteData) {
-        const p = i * paletteChannels;
-        out[d] = paletteData[p];
-        out[d + 1] = paletteData[p + 1];
-        out[d + 2] = paletteData[p + 2];
-        out[d + 3] = paletteChannels === 4 ? paletteData[p + 3] : max2;
-      } else if (png.depth < 8) {
-        const x = i % png.width, y = Math.floor(i / png.width), bit = x * png.depth;
-        const sample = png.data[y * packedStride + (bit >> 3)] >> 8 - png.depth - (bit & 7) & sampleMask;
-        out[d] = out[d + 1] = out[d + 2] = Math.round(sample * 255 / sampleMask);
-        out[d + 3] = png.transparency && sample === png.transparency[0] ? 0 : max2;
-      } else if (png.channels <= 2) {
-        out[d] = out[d + 1] = out[d + 2] = png.data[s];
-        out[d + 3] = png.channels === 2 ? png.data[s + 1] : png.transparency && png.data[s] === png.transparency[0] ? 0 : max2;
-      } else {
-        out[d] = png.data[s];
-        out[d + 1] = png.data[s + 1];
-        out[d + 2] = png.data[s + 2];
-        out[d + 3] = png.channels === 4 ? png.data[s + 3] : png.transparency && png.transparency.every((v, k) => png.data[s + k] === v) ? 0 : max2;
-      }
-    }
-    return { width: png.width, height: png.height, bitDepth, data: out };
-  }
-  function encodeHeightmap(width, height, gray) {
-    if (!Number.isInteger(width) || !Number.isInteger(height) || width < 1 || height < 1 || !(gray instanceof Uint16Array) || gray.length !== width * height) throw new Error("\u9AD8\u7A0B\u56FE\u7247\u6570\u636E\u65E0\u6548\u3002");
-    return encodePng({ width, height, depth: 16, channels: 1, data: gray }, { zlib: { level: 6 } });
-  }
-  return __toCommonJS(png_decoder_src_exports);
+globalThis.PngLibs = { decodePng, encodePng, convertIndexedToRgb };
 })();

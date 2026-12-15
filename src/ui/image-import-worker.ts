@@ -1,9 +1,8 @@
 /* 图像解码、高程估算和 PNG 编码都在独立线程完成。 */
 'use strict';
 declare function importScripts(...urls: string[]): void;
-declare const PngDecoder: any;
 declare const ImageHeightmap: any;
-importScripts('png-decoder.js', '../core/image-heightmap.js');
+importScripts('assets/png-decoder-libs.js', 'png-decoder.js', '../core/image-heightmap.js');
 const progress = (message: any) => (postMessage as any)({ type: 'progress', message });
 const checkSize = (width: any, height: any) => {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 4 || height < 2 || width > 16384 || height > 16384 || width * height > 67108864)

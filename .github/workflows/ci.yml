@@ -141,8 +141,8 @@ jobs:
           node scripts/verify-package.cjs
           npm run prepare:single
           node scripts/write-manifest.cjs --channel desktop-single --os linux --arch amd64 --out server-go/payload-manifest.json --payload-info server-go/payload-info.json
-          go build ./server-go
-          go build -tags payload ./server-go
+          go build -o /tmp/planet-server ./server-go
+          go build -tags payload -o /tmp/planet-server-single ./server-go
 
       - name: Run tests and save log
         shell: bash

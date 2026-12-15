@@ -170,4 +170,4 @@ jobs:
         run: npm run check:types
 
       - name: Run tests
-        run: node --test tests
+        run: node --test "tests/*.test.cjs"

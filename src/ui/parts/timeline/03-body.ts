@@ -38,7 +38,10 @@
     const kmR = (a: any, b: any) => { const dx = UXr[a] - UXr[b], dy = UYr[a] - UYr[b], dz = UZr[a] - UZr[b]; return Math.sqrt(dx * dx + dy * dy + dz * dz) * (H.Rkm || 6371); };
     let gradientKernel: any;
     function bindGradient(instance: any) {
-        gradientKernel = instance.exports;
+        const exgradientKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exgradientKernel || !exgradientKernel.memory || ['gradient_buffer','gradient_prepare','gradient_run'].some(n => typeof exgradientKernel[n] !== 'function')) { bindGradientFallback(); return; }
+        gradientKernel = exgradientKernel;
     }
     function bindGradientFallback() {
         gradientKernel = null; // JS 兜底即下方 buildGradientJs 原实现

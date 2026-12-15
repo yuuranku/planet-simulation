@@ -1,5 +1,8 @@
     function bindPrecip(instance: any) {
-        precipKernel = instance.exports;
+        const exprecipKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exprecipKernel || !exprecipKernel.memory || ['precip_buffer','precip_prepare','precip_run'].some(n => typeof exprecipKernel[n] !== 'function')) { bindPrecipFallback(); return; }
+        precipKernel = exprecipKernel;
     }
     function bindPrecipFallback() {
         precipKernel = null;

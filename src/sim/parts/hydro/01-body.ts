@@ -231,7 +231,10 @@
     const FloodBuffer = { elevation: 0, ocean: 1, outlets: 2, filled: 3, from: 4, order: 5, levels: 6, mask: 7 };
     let floodKernel: any;
     function bindPriorityFlood(instance: any) {
-        floodKernel = instance.exports;
+        const exfloodKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exfloodKernel || !exfloodKernel.memory || ['flood_buffer','flood_prepare','flood_run','flood_run_masked'].some(n => typeof exfloodKernel[n] !== 'function')) { bindPriorityFloodFallback(); return; }
+        floodKernel = exfloodKernel;
     }
     function maxHeight(a: number, b: number) {
         if (a > b) return a;
@@ -395,7 +398,10 @@
     }
     let runoffKernel: any;
     function bindRunoff(instance: any) {
-        runoffKernel = instance.exports;
+        const exrunoffKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exrunoffKernel || !exrunoffKernel.memory || ['accum_buffer','accum_prepare','accum_run'].some(n => typeof exrunoffKernel[n] !== 'function')) { bindRunoffFallback(); return; }
+        runoffKernel = exrunoffKernel;
     }
     function bindRunoffFallback() {
         runoffKernel = null; // JS 兜底即下方 accumulateRunoffJs 原实现

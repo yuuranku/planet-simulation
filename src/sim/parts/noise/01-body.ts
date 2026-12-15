@@ -243,7 +243,10 @@
     const coastN = simplex3(424242);
     let proxKernel: any = null;
     function bindCoastProx(instance: any) {
-        proxKernel = instance.exports;
+        const exproxKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exproxKernel || !exproxKernel.memory || ['prox_buffer','prox_prepare','prox_run'].some(n => typeof exproxKernel[n] !== 'function')) { bindCoastProxFallback(); return; }
+        proxKernel = exproxKernel;
     }
     function bindCoastProxFallback() {
         proxKernel = null; // JS 兜底即 coastProx/shoreGrade 的原实现
@@ -492,14 +495,20 @@
     const COAST_REACH = 2.2; // 远包络作用范围（格）
     let sdKernel: any = null;
     function bindCoastSD(instance: any) {
-        sdKernel = instance.exports;
+        const exsdKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exsdKernel || !exsdKernel.memory || ['sd_buffer','sd_prepare','sd_run'].some(n => typeof exsdKernel[n] !== 'function')) { bindCoastSDFallback(); return; }
+        sdKernel = exsdKernel;
     }
     function bindCoastSDFallback() {
         sdKernel = null; // JS 兜底即下方 coastSD 的原两遍倒角距离变换
     }
     let dtKernel: any = null;
     function bindCoastDt(instance: any) {
-        dtKernel = instance.exports;
+        const exdtKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exdtKernel || !exdtKernel.memory || ['dt_buffer','dt_prepare','dt_run'].some(n => typeof exdtKernel[n] !== 'function')) { bindCoastDtFallback(); return; }
+        dtKernel = exdtKernel;
     }
     function bindCoastDtFallback() {
         dtKernel = null; // JS 兜底即 buildCoastDT 内的种子+edt1 原实现

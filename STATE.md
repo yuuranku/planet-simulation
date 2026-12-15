@@ -25,6 +25,8 @@ TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / �
 
 | 打包与渠道规范（一主三辅，docs/packaging.md） | 完成 | 规范与实现同轮落地：scripts/payload-info.cjs（哈希口径唯一定义）+ prepare-single/write-manifest/verify-package 三脚本，verify-package 校验关键文件、版本四处一致、index 引用与 worker 依赖存在性、manifest 与 payload 哈希；Go 单文件自解压（-tags payload 构建，server-go/selfextract.go：先探在跑实例、临时目录解压后原子替换、保留 payload.prev 回滚、状态目录独立于 payload）本地实测通过（首启解压、再启复用、1.7.0.4→1.7.0.5 升级替换且上一版保留、开发模式旁路不回归）；release.yml 改双渠道（ZIP完整包+单文件）同一 payload 构建、逐包统一校验、linux 单文件冒烟步骤；手工 Windows ZIP 取消（文档口径）。WebView2 仍冻结实验，待转化条件满足再议 |
 
+| 维护者三轮反馈五项必修（WASM旧缓存绑定/个人地球瓦片/Android打包导出/试打包误上传/本地测试步骤） | 完成 | ①全部29个 bind* 改为校验 memory+必需导出，缺失统一调各自 Fallback（水文 flood 兜底是 JS 内核对象不是置空，adv 需复位 advRustReady，故不写死 null）；terrain-analysis 客户端额外交验 terrain_* 三导出；WASM/terrain-analysis.js/coast-field/noise/hydro/timeline 及 worker RESOURCE_BUILD 统一抬戳 1704-wasm1，town-worker 头部 site.js/skeleton.js 单独抬戳；新增 tests/wasm-missing-exports.test.cjs（3 项：hydro/climate 绑只有 memory 的旧模块走兜底逐值一致、客户端 ready() 降级）。②Config 新增 tileKey 与 encode 分离（分享固定键不变，瓦片键含种子/重摇/编辑摘要），main 两处 setData 改用 tileKey；新增 tests/tile-cache-key.test.cjs（内存 IndexedDB：种子101像素不被202读到）。③android/build.gradle 删 main.js 缩进注入（源码 download() 已统一走 native-download 桥接）、copySite 检查关键文件齐全非空；取消保存弹提示；android/README 补 build:all/build:wasm 前置。本机无 Gradle/Android SDK 未实跑，待维护者 Windows 复核。④release.yml 上传条件改为 github.event_name=='push' && startsWith(refs/tags/)。⑤AGENTS.md 与 docs/test-baseline.md 全量测试前置补 build:wasm 与 wasm32 目标说明。全量 129/129、check:types 零错误、verify-package PASS；HTTP 实测 index/worker 新戳与 wasm 新戳 URL 200。本机无 cargo 未重编 wasm（Rust 未改），无桌面浏览器未复现保留缓存场景，以上两点在 PR 回复中如实说明 |
+
 ## 结构现状
 
 - 运行时仍是经典脚本加 `G.*` 全局注册，加载顺序见各 HTML 与 `worker.js` 的 importScripts 清单。

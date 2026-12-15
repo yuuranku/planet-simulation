@@ -8463,7 +8463,10 @@ const water=site.fbil(site.fine.cd,x,y);
   // 地形底图预处理（Rust img_* 内核）：采样与盒模糊整表进出，绘制循环不变、读 demS/depthS。
   let terrainPrepKernel: any;
   function bindTerrainPrep(instance: any) : any{
-    terrainPrepKernel = instance.exports;
+    const exterrainPrepKernel = instance && instance.exports;
+    // 模块加载成功但导出版本不对齐时走 JS 兜底，避免后续调用缺失函数直接报错。
+    if (!exterrainPrepKernel || !exterrainPrepKernel.memory || ['img_buffer','img_prepare','img_run'].some(n => typeof exterrainPrepKernel[n] !== 'function')) { bindTerrainPrepFallback(); return; }
+    terrainPrepKernel = exterrainPrepKernel;
   }
   function bindTerrainPrepFallback() : any{
     terrainPrepKernel = null;

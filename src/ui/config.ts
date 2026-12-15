@@ -546,6 +546,11 @@
         return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
     }
     // URL：#w=<答案串>&s=<种子>&r=<分辨率>&x=<附加>
+    // 瓦片缓存键与分享链接分离：个人地球的分享键固定不变，但种子/重摇/编辑一变，
+    // 旧像素必须失效，故瓦片键走普通编码（种子 s、重摇 x 段、编辑摘要 h 全在内）。
+    function tileKey(st: any) {
+        return st.earthReference === true ? encode({ ...st, earthReference: false }) : encode(st);
+    }
     function encode(st: any) {
         if (st.earthReference === true) return G.BuiltinEarth.record.key;
         const ans = Q.map(q => q.o.findIndex(o => o[0] === st.a[q.id])).join('');
@@ -683,5 +688,5 @@
     // 选项查找：含只为旧存档保留的档位（问卷只显示 q.o）
     function optOf(q: any, v: string) { return q.o.find((x: any) => x[0] === v) || null; }
     // 用旧存档的设置重新打开问卷时，把旧档位换成新问卷里对应的档位（重新推演会生成新世界，原存档不变）
-    G.Config = { TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
+    G.Config = { TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, tileKey, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
 })(window);

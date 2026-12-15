@@ -80,7 +80,10 @@ declare const procedural: any;
     // 水滴侵蚀：高度换算到无量纲单位后运算
     let erodeKernel: any = null;
     function bindErode(instance: any) {
-        erodeKernel = instance.exports;
+        const exerodeKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exerodeKernel || !exerodeKernel.memory || ['erode_buffer','erode_finish','erode_prepare','erode_rng_state','erode_run','erode_seed'].some(n => typeof exerodeKernel[n] !== 'function')) { bindErodeFallback(); return; }
+        erodeKernel = exerodeKernel;
     }
     function bindErodeFallback() {
         erodeKernel = null; // JS 兜底即下方 erodeJs 原实现

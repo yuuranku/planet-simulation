@@ -143,7 +143,7 @@ function makeJsCoastExports(): CoastFieldExports {
     (globalThis as unknown as CoastFieldScope).AtlasCoastField = {
         bind(instance) {
             const exports = instance.exports as unknown as CoastFieldExports;
-            if (typeof exports.coast_prepare !== "function")
+            if (!exports.memory || ["coast_prepare", "coast_buffer", "coast_run"].some(n => typeof (exports as any)[n] !== "function"))
                 throw new Error("海岸计算模块版本不匹配");
             wasm = exports;
         },

@@ -67,7 +67,10 @@
     }
     let chamferKernel: any = null;
     function bindChamfer(instance: any) {
-        chamferKernel = instance.exports;
+        const exchamferKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exchamferKernel || !exchamferKernel.memory || ['chamfer_buffer','chamfer_prepare','chamfer_run'].some(n => typeof exchamferKernel[n] !== 'function')) { bindChamferFallback(); return; }
+        chamferKernel = exchamferKernel;
     }
     function bindChamferFallback() {
         chamferKernel = null; // JS 兜底即 chamferJs 原两遍倒角传播
@@ -98,7 +101,10 @@
     }
     let blurKernel: any;
     function bindBlur(instance: any) {
-        blurKernel = instance.exports;
+        const exblurKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exblurKernel || !exblurKernel.memory || ['blur_buffer','blur_prepare','blur_run'].some(n => typeof exblurKernel[n] !== 'function')) { bindBlurFallback(); return; }
+        blurKernel = exblurKernel;
     }
     function bindBlurFallback() {
         blurKernel = null; // JS 兜底即下方 blurJs 原实现
@@ -253,7 +259,10 @@
     }
     let oceanKernel: any = null;
     function bindOceanTransport(instance: any) {
-        oceanKernel = instance.exports;
+        const exoceanKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exoceanKernel || !exoceanKernel.memory || ['ocean_buffer','ocean_prepare','ocean_run'].some(n => typeof exoceanKernel[n] !== 'function')) { bindOceanTransportFallback(); return; }
+        oceanKernel = exoceanKernel;
     }
     function bindOceanTransportFallback() {
         oceanKernel = null; // JS 兜底即 oceanTransportJs 原三段递推
@@ -329,7 +338,10 @@
 
     let mexpKernel: any = null;
     function bindMarineExposure(instance: any) {
-        mexpKernel = instance.exports;
+        const exmexpKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exmexpKernel || !exmexpKernel.memory || ['mexp_buffer','mexp_prepare','mexp_run'].some(n => typeof exmexpKernel[n] !== 'function')) { bindMarineExposureFallback(); return; }
+        mexpKernel = exmexpKernel;
     }
     function bindMarineExposureFallback() {
         mexpKernel = null; // JS 兜底即 marineExposureJs 原追踪循环
@@ -395,7 +407,10 @@
     }
     let windMarineKernel: any = null;
     function bindWindMarine(instance: any) {
-        windMarineKernel = instance.exports;
+        const exwindMarineKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exwindMarineKernel || !exwindMarineKernel.memory || ['windmarine_buffer','windmarine_prepare','windmarine_run'].some(n => typeof exwindMarineKernel[n] !== 'function')) { bindWindMarineFallback(); return; }
+        windMarineKernel = exwindMarineKernel;
     }
     function bindWindMarineFallback() {
         windMarineKernel = null; // JS 兜底即 windMarineJs 原回溯循环
@@ -448,7 +463,10 @@
     }
     let coastLandKernel: any = null;
     function bindNearestCoastLand(instance: any) {
-        coastLandKernel = instance.exports;
+        const excoastLandKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!excoastLandKernel || !excoastLandKernel.memory || ['coastland_buffer','coastland_prepare','coastland_run'].some(n => typeof excoastLandKernel[n] !== 'function')) { bindNearestCoastLandFallback(); return; }
+        coastLandKernel = excoastLandKernel;
     }
     function bindNearestCoastLandFallback() {
         coastLandKernel = null; // JS 兜底即 nearestCoastLandJs 原 5x5 搜索
@@ -496,7 +514,10 @@
     }
     let circKernel: any = null;
     function bindCirculation(instance: any) {
-        circKernel = instance.exports;
+        const excircKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!excircKernel || !excircKernel.memory || ['circ_buffer','circ_prepare','circ_run'].some(n => typeof excircKernel[n] !== 'function')) { bindCirculationFallback(); return; }
+        circKernel = excircKernel;
     }
     function bindCirculationFallback() {
         circKernel = null; // JS 兜底即 circulationContextJs 原逐行偏移取样
@@ -581,7 +602,10 @@
     }
     let tfetchKernel: any = null;
     function bindTransientFetch(instance: any) {
-        tfetchKernel = instance.exports;
+        const extfetchKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!extfetchKernel || !extfetchKernel.memory || ['tfetch_buffer','tfetch_prepare','tfetch_run'].some(n => typeof extfetchKernel[n] !== 'function')) { bindTransientFetchFallback(); return; }
+        tfetchKernel = extfetchKernel;
     }
     function bindTransientFetchFallback() {
         tfetchKernel = null; // JS 兜底即 transientFetchJs 原偏移表累加
@@ -686,7 +710,10 @@
 
     let swaterKernel: any = null;
     function bindSeasonalWater(instance: any) {
-        swaterKernel = instance.exports;
+        const exswaterKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exswaterKernel || !exswaterKernel.memory || ['swater_buffer','swater_prepare','swater_run'].some(n => typeof exswaterKernel[n] !== 'function')) { bindSeasonalWaterFallback(); return; }
+        swaterKernel = exswaterKernel;
     }
     function bindSeasonalWaterFallback() {
         swaterKernel = null; // JS 兜底即 seasonalWaterJs 原体（含 waterYear 迭代）

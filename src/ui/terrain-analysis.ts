@@ -140,6 +140,9 @@ declare const Timeline: any;
         const response = await fetch(wasmUrl);
         if (!response.ok) throw new Error(`\u5730\u5F62\u5206\u6790\u6A21\u5757\u52A0\u8F7D\u5931\u8D25\uFF08${response.status}\uFF09`);
         const loaded = await WebAssembly.instantiateStreaming(response);
+        const ex = loaded.instance.exports;
+        if (!ex.memory || ['terrain_prepare','terrain_buffer','terrain_analyze'].some(n => typeof ex[n] !== 'function'))
+          throw new Error("地形分析模块版本不匹配");
         Hydro.bindPriorityFlood(loaded.instance);
         AtlasCoastField.bind(loaded.instance);
         if (typeof Climate !== "undefined" && Climate.bindBlur) Climate.bindBlur(loaded.instance);

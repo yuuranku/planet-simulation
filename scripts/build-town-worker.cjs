@@ -37,7 +37,9 @@ const lines = [
 // 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）
 for (let i = 0; i < convertedOutputs.length; i += 10) {
   const chunk = convertedOutputs.slice(i, i + 10);
-  lines.push(`importScripts(${chunk.map((n) => `"${n}?build=1703r1"`).join(", ")});`);
+  // site.js / skeleton.js 本轮改了 WASM 绑定校验，戳单独抬高（ town-worker 头部生成同批失效 ）。
+  const stamp = (n) => (n === "site.js" || n === "skeleton.js") ? "1704-wasm1" : "1703r1";
+  lines.push(`importScripts(${chunk.map((n) => `"${n}?build=${stamp(n)}"`).join(", ")});`);
 }
 
 const text = lines.join("\n") + "\n";

@@ -49,11 +49,12 @@
 ```bash
 npm ci
 npm run build:all            # 全部网页运行文件（生成产物不入库，CI 会重新构建）
+npm run build:wasm           # Rust 内核（需 rustup target add wasm32-unknown-unknown）；干净检出只改 TS 也必须先跑这一步再测，否则内核对照测试成批失败
 npm run check:types          # 全仓 TS 类型检查，必须零错误
 node --test tests/*.test.cjs # 全量测试；记录通过/失败数，与 docs/test-baseline.md 对照
 ```
 
-- 碰了 Rust 或 WASM 绑定：另跑 `npm run build:wasm`，覆盖 JS 兜底与 WASM 两条路径跑同输入对照（既有 harness 如 `tests/town-generation-hash.test.cjs`、`tests/erode-kernel.test.cjs`、`tests/wasm-kernel-fallback.test.cjs`）；再手动验证一次 WASM 加载失败时页面能降级运行（例如临时改名/拦截 wasm 请求后生成一个世界，走通保存与导出）。
+- 碰了 Rust 或 WASM 绑定：`npm run build:wasm` 已在上面的全量测试前置步骤里（干净检出必跑），覆盖 JS 兜底与 WASM 两条路径跑同输入对照（既有 harness 如 `tests/town-generation-hash.test.cjs`、`tests/erode-kernel.test.cjs`、`tests/wasm-kernel-fallback.test.cjs`）；再手动验证一次 WASM 加载失败时页面能降级运行（例如临时改名/拦截 wasm 请求后生成一个世界，走通保存与导出）。
 - 碰了分段拼装文件：跑对应拼装脚本后对产物做运行时冒烟（vm 加载注册键、同种子生成链），不要只看语法通过；改名后用搜索确认无旧名残留（exports 简写 `{x}`、解构属性名最易漏）。
 - 碰了页面/交互：用本地服务跑手工验证——`python windows/server.py` 或 `go run ./server-go`，至少走通首页、创建一个世界、地图与时间线、导入导出，并看控制台无新增错误（清单见 `docs/manual-validation.md`）。
 - 碰了存档格式或推演规则版本：用当前版与声明支持的旧版存档各导一次、重新打开推演，记录差异。

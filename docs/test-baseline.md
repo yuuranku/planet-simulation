@@ -8,10 +8,14 @@
 
 ```powershell
 npm ci
+npm run build:all
+npm run build:wasm
 node --test tests/*.test.cjs
 ```
 
 CI 使用同一条 Node 测试命令，并将完整输出作为构建产物上传。
+
+注意：干净检出后生成产物都不在仓库里，即使只改 TS，也必须在全量测试前执行 `npm run build:all`（全部网页运行文件，包含分段拼装与 globe bundle）和 `npm run build:wasm`（Rust 内核）。`build:wasm` 需要 Rust 的 `wasm32-unknown-unknown` 目标，先执行 `rustup target add wasm32-unknown-unknown`（无 rustup 时以本机工具链安装该目标为准）。跳过这两步跑测试，WASM 内核对照类测试会因缺少 `site/engine/app/terrain-analysis.wasm` 成批失败（上一轮 Windows 记录为 35 项）。
 
 ## 1.7.0.2 验证记录（基线恢复，2026-12-14）
 

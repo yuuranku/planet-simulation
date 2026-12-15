@@ -22,7 +22,10 @@
     }
     let onshoreKernel: any = null;
     function bindSeasonalOnshore(instance: any) {
-        onshoreKernel = instance.exports;
+        const exonshoreKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exonshoreKernel || !exonshoreKernel.memory || ['onshore_buffer','onshore_prepare','onshore_run'].some(n => typeof exonshoreKernel[n] !== 'function')) { bindSeasonalOnshoreFallback(); return; }
+        onshoreKernel = exonshoreKernel;
     }
     function bindSeasonalOnshoreFallback() {
         onshoreKernel = null; // JS 兜底即 seasonalOnshoreJs 原梯度投影循环
@@ -115,7 +118,10 @@
     }
     let advKernel: any = null, advRustReady = false;
     function bindAdvect(instance: any) {
-        advKernel = instance.exports;
+        const exadvKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exadvKernel || !exadvKernel.memory || ['adv_buffer','adv_iterate','adv_prepare','adv_upstream'].some(n => typeof exadvKernel[n] !== 'function')) { bindAdvectFallback(); return; }
+        advKernel = exadvKernel;
     }
     function bindAdvectFallback() {
         advKernel = null;
@@ -202,7 +208,10 @@
     }
     let cadvKernel: any = null;
     function bindCoastAdvect(instance: any) {
-        cadvKernel = instance.exports;
+        const excadvKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!excadvKernel || !excadvKernel.memory || ['cadv_buffer','cadv_prepare','cadv_run'].some(n => typeof excadvKernel[n] !== 'function')) { bindCoastAdvectFallback(); return; }
+        cadvKernel = excadvKernel;
     }
     function bindCoastAdvectFallback() {
         cadvKernel = null;
@@ -287,7 +296,10 @@
     }
     let tempKernel: any = null;
     function bindTemperature(instance: any) {
-        tempKernel = instance.exports;
+        const extempKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!extempKernel || !extempKernel.memory || ['temp_buffer','temp_prepare','temp_run'].some(n => typeof extempKernel[n] !== 'function')) { bindTemperatureFallback(); return; }
+        tempKernel = extempKernel;
     }
     function bindTemperatureFallback() {
         tempKernel = null;
@@ -376,7 +388,10 @@ for (let y = 0; y < cH; y++)
     }
     let pressKernel: any = null;
     function bindPressure(instance: any) {
-        pressKernel = instance.exports;
+        const expressKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!expressKernel || !expressKernel.memory || ['press_buffer','press_prepare','press_run'].some(n => typeof expressKernel[n] !== 'function')) { bindPressureFallback(); return; }
+        pressKernel = expressKernel;
     }
     function bindPressureFallback() {
         pressKernel = null;
@@ -445,7 +460,10 @@ for (let y = 0; y < cH; y++) {
     }
     let windKernel: any = null;
     function bindWind(instance: any) {
-        windKernel = instance.exports;
+        const exwindKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exwindKernel || !exwindKernel.memory || ['wind_buffer','wind_prepare','wind_run'].some(n => typeof exwindKernel[n] !== 'function')) { bindWindFallback(); return; }
+        windKernel = exwindKernel;
     }
     function bindWindFallback() {
         windKernel = null;
@@ -548,7 +566,10 @@ for (let y = 0; y < cH; y++) {
     }
     let itczKernel: any = null;
     function bindItcz(instance: any) {
-        itczKernel = instance.exports;
+        const exitczKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exitczKernel || !exitczKernel.memory || ['itcz_buffer','itcz_prepare','itcz_run'].some(n => typeof exitczKernel[n] !== 'function')) { bindItczFallback(); return; }
+        itczKernel = exitczKernel;
     }
     function bindItczFallback() {
         itczKernel = null;
@@ -604,7 +625,10 @@ for (let y = 0; y < cH; y++) {
     }
     let evapKernel: any = null;
     function bindPrecipEvap(instance: any) {
-        evapKernel = instance.exports;
+        const exevapKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exevapKernel || !exevapKernel.memory || ['evap_buffer','evap_prepare','evap_run'].some(n => typeof exevapKernel[n] !== 'function')) { bindPrecipEvapFallback(); return; }
+        evapKernel = exevapKernel;
     }
     function bindPrecipEvapFallback() {
         evapKernel = null;

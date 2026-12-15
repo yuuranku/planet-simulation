@@ -1106,7 +1106,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             applyNames();
             applyPrefix();
             buildIndex();
-            map.setData(m, worldKey, pending);
+            map.setData(m, G.Config.tileKey(state), pending);
             Object.assign(map.view, oldView);
             map.clamp();
             map.draw();

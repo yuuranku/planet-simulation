@@ -323,8 +323,11 @@
   // 带 canTraverse 回调的调用（湖岸 straight/clear 判定）留在 JS，两处都是低频。
   let pathKernel: any;
   function bindTownPaths(instance: any) {
-    pathKernel = instance.exports;
-  }
+    const expathKernel = instance && instance.exports;
+    // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+    if (!expathKernel || !expathKernel.memory || ['path_astar','path_buffer','path_dijkstra','path_prepare'].some(n => typeof expathKernel[n] !== 'function')) { bindTownPathsFallback(); return; }
+    pathKernel = expathKernel;
+    }
   function bindTownPathsFallback() {
     pathKernel = null;
   }
@@ -332,7 +335,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1703r1', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1704-wasm1', self.location.href);
         const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl));
         bindTownPaths(instance);
         bindCostKernel(instance);
@@ -516,8 +519,11 @@
   // snowMask/realmBad/attract 三项纯判定在 JS 预计算整表（attract 含 Math.exp 留 JS 保证逐位一致）。
   let costKernel: any;
   function bindCostKernel(instance: any) {
-    costKernel = instance.exports;
-  }
+    const excostKernel = instance && instance.exports;
+    // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+    if (!excostKernel || !excostKernel.memory || ['cost_buffer','cost_prepare','cost_run'].some(n => typeof excostKernel[n] !== 'function')) { bindCostKernelFallback(); return; }
+    costKernel = excostKernel;
+    }
   function bindCostKernelFallback() {
     costKernel = null;
   }

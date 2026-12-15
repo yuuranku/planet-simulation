@@ -274,7 +274,7 @@ public final class MainActivity extends Activity {
             fileCallback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(resultCode, data)); fileCallback = null;
         } else if (requestCode == SAVE_FILE && saveToken != null) {
             String token = saveToken;
-            if (resultCode != RESULT_OK || data == null || data.getData() == null) { saveToken = null; callJs("__atlasCancelSave", token); return; }
+            if (resultCode != RESULT_OK || data == null || data.getData() == null) { saveToken = null; callJs("__atlasCancelSave", token); Toast.makeText(this, "已取消保存文件", Toast.LENGTH_SHORT).show(); return; }
             try {
                 saveStream = getContentResolver().openOutputStream(data.getData(), "w");
                 if (saveStream == null) throw new IOException("无法打开文件");

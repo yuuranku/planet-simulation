@@ -17,7 +17,10 @@
     }
     let resampleKernel: any;
     function bindResample(instance: any) {
-        resampleKernel = instance.exports;
+        const exresampleKernel = instance && instance.exports;
+        // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
+        if (!exresampleKernel || !exresampleKernel.memory || ['grid_buffer','grid_downsample','grid_prepare','grid_upsample'].some(n => typeof exresampleKernel[n] !== 'function')) { bindResampleFallback(); return; }
+        resampleKernel = exresampleKernel;
     }
     function bindResampleFallback() {
         resampleKernel = null; // JS 兜底即下方原实现

@@ -278,6 +278,7 @@
     appMain.objName = (id: any) => { if (id === 'world')
         return mainDollar('worldName').textContent; const o = objOf(id); return o ? o.name : null; };
     appMain.worldKey = () => G.Config.encode(appMain.state);
+    appMain.tileKey = () => G.Config.tileKey(appMain.state);
     appMain.isBuiltinEarth = () => appMain.state?.earthReference === true;
     appMain.setRaw = (id: any, v: any) => { if (!fixedEarthName(id)) { appMain.names[id] = v; saveWorld(); } };
     appMain.editName = (current: any, cx: any, cy: any, onSave: any) => {
@@ -845,7 +846,7 @@
             G.Evidence.load(reroll && !stored ? (keepGeoOverlays ? reroll.evidence : null) : stored?.evidence, tools.markers);
         clearTools();
         const prevView = reroll?.scope === 'only' && reroll.view ? reroll.view : null;
-        map.setData(m, newKey);
+        map.setData(m, appMain.tileKey());
         if (prevView) {
             Object.assign(map.view, prevView);
             map.clamp();

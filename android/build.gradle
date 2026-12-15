@@ -44,21 +44,19 @@ def copySite = tasks.register('copySite', Sync) {
     filesMatching(["engine/index.html","engine/town/lab.html","index.html"]) {
         filter { String line -> line.replace('<head>', '<head>\n<script src="/native-download.js"></script>') }
     }
-    filesMatching("engine/app/main.js") {
-        filter { String line -> line == '        const { blob, markers, names } = data;' ? line + '''
-        if (window.AndroidDownload) {
-            const url = URL.createObjectURL(blob);
-            try {
-                await window.top.__atlasSaveBlob(url, `${rec.name}.planet.zip`);
-            } finally {
-                URL.revokeObjectURL(url);
-            }
-            return true;
-        }''' : line }
-    }
+    // 世界导出不再在此按缩进注入：源码里的 download() 创建带 download 属性的 blob 链接，
+    // 由随包注入的 /native-download.js 统一拦截走 AndroidDownload 桥接（保存成功/取消提示见 MainActivity）。
     doFirst {
-        if (!file('../site/index.html').isFile()) {
-            throw new GradleException('Shared site/index.html is missing')
+        // 关键文件齐全才打包：生成产物不入库，干净检出须先在仓库根目录执行
+        // npm run build:all 与 npm run build:wasm（Rust 目标 wasm32-unknown-unknown）再构建 APK，
+        // 只查首页会把缺核心 JS/WASM 的半成品打进包里。
+        def required = ['index.html', 'engine/index.html', 'engine/core/worker.js',
+                        'engine/core/history/polity.js', 'engine/globe/globe-bundle.js',
+                        'engine/app/world-package.js', 'engine/app/terrain-analysis.wasm']
+        def missing = required.findAll { !file('../site/' + it).isFile() || file('../site/' + it).length() == 0 }
+        if (!missing.isEmpty()) {
+            throw new GradleException('Shared site is incomplete, missing or empty: ' + missing.join(', ') +
+                '. Run `npm run build:all` and `npm run build:wasm` in the repository root first.')
         }
     }
 }

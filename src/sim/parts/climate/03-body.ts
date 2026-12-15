@@ -15,6 +15,9 @@
             const n = cW * cH;
             if (!precip_prepare(cW, cH))
                 return false;
+            // 旧 wasm 没有 51/52 槽位（返回 0）时在拷贝前就放弃本路走 JS 兜底，避免往地址 0 写入、也省下整轮拷贝。
+            if (!precip_buffer(51) || !precip_buffer(52))
+                return false;
             const bands = new Float64Array(cH * 4), ridge = new Float64Array(n);
             const summerRow = new Float64Array(cH), winterRow = new Float64Array(cH), springRow = new Float64Array(cH), warmRow = new Float64Array(cH);
             // normal_adjust 专用的钳制行（与 JS 的 normalAdjustment 同口径）；warm/spring 原行仍供其余计算，未钳制。
@@ -82,9 +85,6 @@
             new Float64Array(buf(), precip_buffer(48), cH).set(winterRow);
             new Float64Array(buf(), precip_buffer(49), cH).set(springRow);
             new Float64Array(buf(), precip_buffer(50), cH).set(warmRow);
-            // 旧 wasm 没有 51/52 槽位（返回 0）时放弃本路，由调用方走 JS 兜底，避免往地址 0 写入。
-            if (!precip_buffer(51) || !precip_buffer(52))
-                return false;
             new Float64Array(buf(), precip_buffer(51), cH).set(normalWarmRow);
             new Float64Array(buf(), precip_buffer(52), cH).set(normalSpringRow);
             precip_run(hE, fE, cellKm, moisture, vapourGain, extraMoisture, itczBase);
@@ -92,7 +92,11 @@
             passing.set(new Float32Array(buf(), precip_buffer(1), n));
             weightsByCell.set(new Float32Array(buf(), precip_buffer(2), n));
             return true;
-        } catch (e) { return false; }
+        } catch (e) {
+            // trap 后解绑本内核走 JS 兜底：panic=abort 下反复进同一实例会持续泄漏共享 shadow stack。
+            bindPrecipFallback();
+            return false;
+        }
     }
     function simulate(P: any, cfg: any, progress: any) {
         const { cW, cH, C } = P;

@@ -37,7 +37,8 @@ test("globe bundle: 构建产物包含上述接线", () => {
     const bundlePath = path.join(root, "site/engine/globe/globe-bundle.js");
     assert.ok(fs.existsSync(bundlePath), "globe-bundle.js 不存在：先跑 npm run build:all");
     const bundle = fs.readFileSync(bundlePath, "utf8");
-    // loadEpoch 是内部变量、压缩后被改名，只在源码层钉住；产物层钉住对外的全局接线名。
-    for (const marker of ["loadAtlasTheme", "mountGlobeMagic", "globe-clouds"])
+    // loadEpoch 是内部变量、压缩后被改名，只在源码层钉住；产物层钉住对外的全局接线名与方法名
+    // （属性名在压缩后保留），覆盖失败收尾、点击探测与可见过滤三条链。
+    for (const marker of ["loadAtlasTheme", "mountGlobeMagic", "globe-clouds", "WorldAtlasMapLoading", ".fail(", ".pick(", ".visible("])
         assert.ok(bundle.includes(marker), `构建产物应包含 ${marker}（用 build:globe 从当前 src/globe 重新打包）`);
 });

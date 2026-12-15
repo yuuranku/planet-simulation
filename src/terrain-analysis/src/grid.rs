@@ -246,6 +246,9 @@ impl Accumulate {
         let Some(season_cells) = n.checked_mul(season_count) else {
             return false;
         };
+        if season_cells > isize::MAX as usize / 4 {
+            return false;
+        }
         self.down.resize(n, -1);
         self.ocean.resize(n, 0);
         self.cut.resize(n, 0);

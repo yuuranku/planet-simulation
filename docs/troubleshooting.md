@@ -4,7 +4,7 @@
 
 1. 确认命令从仓库根目录执行。
 2. 使用 `python windows/server.py --no-browser` 启动服务。
-3. 确认访问 `http://127.0.0.1:18860/`。
+3. 确认访问 `http://127.0.0.1:18971/`。
 4. 检查端口是否被其他程序占用。
 5. 检查 `site/index.html` 是否存在。
 6. 查看浏览器开发者工具中的网络和控制台错误。
@@ -23,7 +23,7 @@
 - 检查 `site/engine/app/terrain-analysis.wasm` 是否存在且非空。
 - 检查服务器是否将 `.wasm` 返回为 `application/wasm`。
 - 检查浏览器控制台是否报告跨域、路径或 MIME 类型错误。
-- Rust 源码变更后确认 WASM 产物已经重新生成并提交。
+- Rust 源码变更后在仓库根目录执行 `npm run build:wasm` 重新生成并验证可加载（产物不入库，不要提交 `.wasm` 文件；发布包在打包时统一构建）。
 
 ## npm 构建失败
 

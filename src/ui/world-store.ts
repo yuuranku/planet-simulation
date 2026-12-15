@@ -91,26 +91,29 @@
                 return;
             }
             const request = G.indexedDB.open(name, version);
-            let blocked = false;
+            let rejected = false;
             request.onupgradeneeded = () => { if (!request.result.objectStoreNames.contains(store)) request.result.createObjectStore(store); };
             request.onsuccess = () => {
                 const db = request.result;
-                if (blocked) {
-                    // 曾被占用后迟到的连接直接关掉并失效缓存，避免坏连接被当成可用连接复用。
-                    dbCache.delete(name);
+                if (rejected) {
+                    // blockedMessage 路径已拒绝后迟到的连接：关掉并只在缓存仍是本 pending 时失效，
+                    // 避免误删重试后写入的健康新连接。
+                    if (dbCache.get(name) === pending) dbCache.delete(name);
                     db.close();
-                    reject(new Error(opts?.blockedMessage || opts?.errorMessage || '存储连接被其他页面占用'));
                     return;
                 }
-                db.onversionchange = () => { db.close(); dbCache.delete(name); };
-                db.onclose = () => { dbCache.delete(name); };
+                db.onversionchange = () => { db.close(); if (dbCache.get(name) === pending) dbCache.delete(name); };
+                db.onclose = () => { if (dbCache.get(name) === pending) dbCache.delete(name); };
                 resolve(db);
             };
             request.onerror = () => reject(request.error || new Error(opts?.errorMessage || '无法打开存储'));
             request.onblocked = () => {
-                blocked = true;
-                if (opts?.blockedMessage)
+                // 只有给了 blockedMessage 的调用方才立即拒绝；其余调用方阻塞多半是几毫秒的瞬时占用，
+                // 等对方释放后 onsuccess 照常拿到连接，不把可恢复的阻塞改成必然失败。
+                if (opts?.blockedMessage) {
+                    rejected = true;
                     reject(new Error(opts.blockedMessage));
+                }
             };
         });
         pending.catch(() => { if (dbCache.get(name) === pending) dbCache.delete(name); });

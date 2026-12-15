@@ -95,7 +95,8 @@ impl CostWorkspace {
             return false;
         };
         // nf==1 时双线性插值访问 k+1/k+nf+1 必越界；JS 侧 prepare 返回假走兜底。
-        if n == 0 || nf < 2 || cells > isize::MAX as usize / 4 {
+        // attract 是 Vec<f64>（按 cells 计），上限须按 8 字节收紧；fine_cells 同理补上限（creek 是 f32，按 /4）。
+        if n == 0 || nf < 2 || cells > isize::MAX as usize / 8 || fine_cells > isize::MAX as usize / 4 {
             return false;
         }
         self.cost.resize(cells, 0.0);
@@ -335,7 +336,8 @@ impl TerrainPrep {
         let Some(fine_cells) = nf.checked_mul(nf) else {
             return false;
         };
-        if nf < 2 || cells == 0 || fine_cells > isize::MAX as usize / 4 || cells > isize::MAX as usize / 4 {
+        // dem_s/depth_s 是 Vec<f64>（按 cells 计），上限按 8 字节收紧。
+        if nf < 2 || cells == 0 || fine_cells > isize::MAX as usize / 4 || cells > isize::MAX as usize / 8 {
             return false;
         }
         self.dem.resize(fine_cells, 0.0);

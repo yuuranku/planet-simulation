@@ -21,3 +21,8 @@ charset = unset
 end_of_line = unset
 insert_final_newline = unset
 trim_trailing_whitespace = unset
+
+# site/ 手工文件保留原始行尾（.gitattributes 里 site/** -text），编辑器不得强行转 LF，
+# 否则会触发上万行假 diff（如 town-view.js）。
+[site/**]
+end_of_line = unset

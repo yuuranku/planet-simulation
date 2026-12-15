@@ -141,6 +141,7 @@ jobs:
           node scripts/verify-package.cjs
           npm run prepare:single
           node scripts/write-manifest.cjs --channel desktop-single --os linux --arch amd64 --out server-go/payload-manifest.json --payload-info server-go/payload-info.json
+          node scripts/verify-package.cjs --site server-go/payload --manifest server-go/payload-manifest.json
           go build -o /tmp/planet-server ./server-go
           go build -tags payload -o /tmp/planet-server-single ./server-go
 
@@ -189,6 +190,16 @@ jobs:
 
       - name: Type-check TypeScript sources
         run: npm run check:types
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+
+      - name: Verify package and build Go server
+        run: |
+          node scripts/verify-package.cjs
+          go build -o planet-server.exe ./server-go
 
       - name: Run tests
         run: node --test "tests/*.test.cjs"

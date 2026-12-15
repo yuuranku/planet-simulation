@@ -38,7 +38,7 @@ const lines = [
 for (let i = 0; i < convertedOutputs.length; i += 10) {
   const chunk = convertedOutputs.slice(i, i + 10);
   // site.js / skeleton.js 本轮改了 WASM 绑定校验，戳单独抬高（ town-worker 头部生成同批失效 ）。
-  const stamp = (n) => n === "site.js" ? "1705-town2" : n === "skeleton.js" ? "1704-wasm1" : "1703r1";
+  const stamp = (n) => (n === "site.js" || n === "skeleton.js") ? "1705-town2" : "1703r1";
   lines.push(`importScripts(${chunk.map((n) => `"${n}?build=${stamp(n)}"`).join(", ")});`);
 }
 

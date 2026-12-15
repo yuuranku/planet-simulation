@@ -1018,8 +1018,11 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (b.dataset.saveas !== undefined)
             exportWorld(w, 'saveAs');
         if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？`)) {
-            void storeSaved(list.filter((_: any, k: any) => k !== i)).then((ok: any) => { if (ok) void files.del(w.key); });
-            renderSaved();
+            // 先等落盘成功再重绘：写入失败时列表回滚，UI 不假删除。
+            if (await storeSaved(list.filter((_: any, k: any) => k !== i))) {
+                await files.del(w.key);
+                renderSaved();
+            }
         }
     });
     mainDollar('importFile').addEventListener('change', (e: any) => { const f = e.target.files[0]; if (f)

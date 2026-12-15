@@ -28,6 +28,12 @@ function fakeIndexedDB(behavior) {
             req.result = db;
             queueMicrotask(() => {
                 if (behavior === "blocked") { req.onblocked && req.onblocked(); return; }
+                if (behavior === "blocked-then-ok") {
+                    req.onblocked && req.onblocked();
+                    req.onupgradeneeded && req.onupgradeneeded();
+                    req.onsuccess && req.onsuccess();
+                    return;
+                }
                 if (behavior === "error") { req.error = new Error("boom"); req.onerror && req.onerror(); return; }
                 req.onupgradeneeded && req.onupgradeneeded();
                 req.onsuccess && req.onsuccess();
@@ -79,4 +85,24 @@ test("openDb: blockedMessage 时拒绝并带消息", async () => {
         store.openDb("planet-world-assets-1.4.3", 1, "assets", { blockedMessage: "地图资源库被其他页面占用" }),
         /被其他页面占用/,
     );
+});
+
+test("openDb: 瞬时阻塞后成功（无 blockedMessage）不拒绝", async () => {
+    const store = loadWorldStore(fakeIndexedDB("blocked-then-ok"));
+    const db = await store.openDb("planet-forge-files", 1, "h");
+    assert.equal(db.closed, false);
+    assert.equal(db.objectStoreNames.contains("h"), true);
+});
+
+test("openDb: 迟到的旧连接回调不误删新连接缓存", async () => {
+    const idb = fakeIndexedDB("ok");
+    const store = loadWorldStore(idb);
+    const db1 = await store.openDb("planet-forge-files", 1, "h");
+    db1.onclose();
+    const db2 = await store.openDb("planet-forge-files", 1, "h");
+    assert.notEqual(db2, db1);
+    db1.onversionchange(); // 旧连接迟到回调不得清掉 db2 的缓存
+    const db3 = await store.openDb("planet-forge-files", 1, "h");
+    assert.equal(db3, db2);
+    assert.equal(idb.calls.length, 2);
 });

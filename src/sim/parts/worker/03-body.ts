@@ -695,6 +695,8 @@
         // creationCommitCurrent 在本函数返回后才重新设置 rollbackCurrent，不受影响。
         rollbackCurrent = null;
         preparedCurrent = null;
+        for (const pendingId of historyJobs.keys())
+            post({ type: 'aborted', requestType: 'history', id: pendingId });
         historyJobs.clear();
         brushLakes = null;
         atlas = display;
@@ -716,7 +718,13 @@
         scheduleOverlays();
         // 全精度 35 层等高线已改由栅格按设色地表逐像素描出（render.js），不再补算矢量线
         if (!reuseGeography)
-            setTimeout(() => { if (typeof nextRenderer.warmCoastElev === 'function') nextRenderer.warmCoastElev(P.elev, P.W, P.H, 1, P.H / 2); }, 0);
+            setTimeout(() => {
+                if (RWor !== nextRenderer)
+                    return; // 已切换到别的世界：旧世界的海岸预热作废
+                try {
+                    if (typeof nextRenderer.warmCoastElev === 'function') nextRenderer.warmCoastElev(P.elev, P.W, P.H, 1, P.H / 2);
+                } catch (e) { /* 预热失败不影响已发布的世界 */ }
+            }, 0);
     }
     function schedulePhysicalOverlays(P: any, Hy: any, K: any, D: any) {
         // 等高线（半分辨率，逐两层分块；湖面取湖水位，湖内不画等高线）

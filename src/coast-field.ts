@@ -141,7 +141,7 @@ function makeJsCoastExports(): CoastFieldExports {
 (() => {
     let wasm: CoastFieldExports | undefined;
     let usingJs = false;
-    (globalThis as unknown as CoastFieldScope).AtlasCoastField = {
+    const api: CoastFieldScope["AtlasCoastField"] = {
         bind(instance) {
             const exports = instance.exports as unknown as CoastFieldExports;
             // 导出不齐只降级本内核（JS 兜底），不抛错连坐同一实例上的其余内核。
@@ -182,8 +182,9 @@ function makeJsCoastExports(): CoastFieldExports {
                 if (usingJs) throw e;
                 wasm = makeJsCoastExports();
                 usingJs = true;
-                return this.compute(draft);
+                return api.compute(draft); // 不用 this：compute 被解构调用时 this 会丢，闭包引用 api 才稳
             }
         },
     };
+    (globalThis as unknown as CoastFieldScope).AtlasCoastField = api;
 })();

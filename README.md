@@ -8,9 +8,9 @@
 
 在空世界里反复点击「板块推演生成」，可以尝试不同的大陆轮廓。选好后，用橡皮擦把不需要的陆地擦回海洋。
 
-**[下载 Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.5/planet-simulation-1.7.0.5-windows-x64-portable.zip)** · **[下载 Android APK](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.5/planet-simulation-1.7.0.5-android.apk)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [地球数据来源](site/engine/data/earth/SOURCES.md)
+**[下载 Windows 版](https://github.com/yuuranku/planet-simulation/releases)**（ZIP 完整包 `planet-simulation-<版本>-windows-amd64.zip` 或单文件版 `planet-server-<版本>-windows-amd64.exe`，见附件列表） · **[下载 Android APK](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.5/planet-simulation-1.7.0.5-android.apk)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [地球数据来源](site/engine/data/earth/SOURCES.md)
 
-- **Windows x64**　完整解压到新文件夹，双击 `启动世界生成器.cmd`，使用期间保留启动窗口。若旧版有 `本机端口.txt`，请先关闭旧版，把文件复制到新版启动器旁，用原浏览器打开。默认端口是 `18971`。
+- **Windows x64**　单文件版双击 `planet-server-<版本>-windows-amd64.exe` 即用（升级只需替换这一个文件）；ZIP 版完整解压后运行 `planet-server.exe`。使用期间保留启动窗口。若旧版有 `本机端口.txt`，请先关闭旧版，把文件复制到新版启动器旁，用原浏览器打开。默认端口是 `18971`。
 - **Android 8.0 及以上**　下载 APK 后直接覆盖安装。包名和签名与上一版相同，卸载旧版会清除本地数据。
 
 **升级前请导出重要世界和资料库。** 保留旧版目录，确认新版能打开存档后再处理旧文件。
@@ -36,7 +36,7 @@
 
 | 平台 | 使用方法 |
 | --- | --- |
-| [Windows x64 便携版](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.5/planet-simulation-1.7.0.5-windows-x64-portable.zip) | 完整解压 ZIP，双击 `启动世界生成器.cmd`。已内置运行环境，使用期间请保留启动窗口。 |
+| [Windows 版](https://github.com/yuuranku/planet-simulation/releases) | 单文件版双击 `planet-server-<版本>-windows-amd64.exe` 即用；或下载 ZIP 完整包，解压后运行 `planet-server.exe`。已内置运行环境，使用期间请保留启动窗口。 |
 | [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.5/planet-simulation-1.7.0.5-android.apk) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
 
 **更新前请先导出重要存档和资料库。** Windows 版默认端口从 `18860` 改为 `18971`，旧版世界不会自动出现在新端口的列表中。请在旧版导出世界文件，再到新版总览选择「导入存档」。Android 版沿用上一版的包名和签名，建议直接覆盖安装，避免卸载时清除本地数据。
@@ -115,7 +115,7 @@
     go build -o planet-server ./server-go
     ./planet-server            # 或在 Windows/macOS 改为对应可执行文件名
 
-正式发布包有两种形态（见 [<code>docs/packaging.md</code>](docs/packaging.md)）：ZIP 完整包（可执行文件 + `site/` + `manifest.json`），以及单文件自解压版（`planet-server-<版本>-<系统>-<架构>`，payload 内嵌在二进制里，双击即用，升级只需替换这一个文件）。单文件本地构建：先 `npm run build:all && npm run build:wasm && npm run prepare:single`，再用 `-tags payload` 构建（需先生成 `server-go/payload-manifest.json`，见发布工作流）。
+正式发布包有两种形态（见 [<code>docs/packaging.md</code>](docs/packaging.md)）：ZIP 完整包（可执行文件 + `site/` + `manifest.json`），以及单文件自解压版（`planet-server-<版本>-<系统>-<架构>`，payload 内嵌在二进制里，双击即用，升级只需替换这一个文件）。单文件本地构建：依次执行 `npm run build:all`、`npm run build:wasm`、`npm run prepare:single`、`node scripts/write-manifest.cjs --channel desktop-single --os <系统> --arch amd64 --out server-go/payload-manifest.json --payload-info server-go/payload-info.json` 生成内嵌清单，再用 `-tags payload` 构建。注意 Windows PowerShell 5.1 不支持 `&&` 串联，请逐条执行（完整参数见发布工作流）。
 
 行为与 Python 版一致：只监听本机、占用时自动试备用端口、记住上次端口、重复启动自动复用已有实例；`--no-browser` 跳过自动打开浏览器，`-site <目录>` 或环境变量 `PLANET_SITE` 可指定网页目录（默认取可执行文件旁的 `site/`，其次当前工作目录的 `site/`）。在仓库根目录执行时直接读仓库的 `site/`。正式包里的桌面 ZIP 与单文件由 `.github/workflows/release.yml` 在推送版本 tag 时自动构建（六个目标：三系统 × amd64/arm64，同一 payload 构建两次封装），并经统一校验脚本核对关键文件与 manifest 哈希。
 
@@ -144,7 +144,7 @@
 
 ### Android 构建
 
-Android 构建需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools，以及 Gradle 8.9。构建前请阅读 [<code>android/README.md</code>](android/README.md)。在 <code>android/</code> 目录执行（先在仓库根目录跑 <code>npm run build:ts</code> 生成 <code>android/assets/native-download.js</code>，该文件不入库）
+Android 构建需要 JDK 17、Android SDK Platform 35、Android SDK Build Tools，以及 Gradle 8.9。构建前请阅读 [<code>android/README.md</code>](android/README.md)。在 <code>android/</code> 目录执行（先在仓库根目录跑 <code>npm run build:all</code> 与 <code>npm run build:wasm</code> 生成完整运行文件与 <code>android/assets/native-download.js</code> 等产物，该文件不入库；只跑 build:ts 会因缺核心文件被打包检查拦截）
 
     gradle assembleDebug
 

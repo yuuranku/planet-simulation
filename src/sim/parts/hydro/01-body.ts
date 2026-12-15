@@ -364,9 +364,9 @@
     }
     // The worker reuses the Wasm workspace for lake levels and drainage passes.
     function floodToOutlets(elevation: any, W: number, H: number, ocean: any, filled: any, outlet: (i: number) => number, from: any, popOrder: any, drawnShore = false) {
-        try {
         if (!floodKernel)
-            throw new Error('水文计算内核尚未就绪');
+            throw new Error('水文计算内核尚未就绪'); // 未就绪直接抛给调用方，不进 try 免得被静默降级吞掉
+        try {
         const { flood_prepare, flood_buffer, flood_run } = floodKernel;
         if (!flood_prepare(W, H, Number(popOrder !== null)))
             throw new Error('水文网格尺寸无效');
@@ -387,9 +387,9 @@
     // 掩码版：出口判定（哪些格是出口、出口高程多少）仍由调用方按业务规则算，
     // 但整表只拷贝两次进内核，种子筛选与堆入在 Rust（或 JS 兜底）里完成。
     function floodToOutletsMasked(elevation: any, W: number, H: number, ocean: any, filled: any, levels: any, mask: any, from: any, popOrder: any, drawnShore = false) {
-        try {
         if (!floodKernel)
             throw new Error('水文计算内核尚未就绪');
+        try {
         if (typeof floodKernel.flood_run_masked !== 'function') {
             const outlets = new Float32Array(elevation.length);
             for (let i = 0; i < outlets.length; i++)

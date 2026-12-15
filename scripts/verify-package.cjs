@@ -180,13 +180,27 @@ if (manifestPath) {
   const workerSrc = readIf('engine/core/worker.js');
   const rbM = workerSrc.match(/RESOURCE_BUILD = "([^"]+)"/);
   const rb = rbM ? rbM[1] : null;
-  const overlap = ['core/history/date.js', 'core/military.js', 'core/history/query.js', 'core/history/dejure.js', 'data/wonders.js', 'app/ruler-life.js'];
+  // 自动计算交集（旧硬编码名单漏了 render.js 等共用文件、还误填了 worker 里没有的 ruler-life.js）：
+  // worker 以 RESOURCE_BUILD 加载的模块 ∩ 页面 index 带戳脚本，专戳三件套除外，其余页面戳必须 == RESOURCE_BUILD。
+  const specials = new Set(['core/creation.js', 'core/city-input.js', 'core/society.js']);
+  const workerListSrc = (workerSrc.match(/importScripts\(\.\.\.\[([\s\S]*?)\]\.map\(/) || [])[1] || '';
+  const workerFiles = new Set([...workerListSrc.matchAll(/["']([^"']+\.js)["']/g)].map(m => m[1].startsWith('../') ? m[1].slice(3) : 'core/' + m[1]));
+  const indexStamps = new Map([...htmlAll.matchAll(/src="([^"?]+)\?build=([^"]+)"/g)].map(m => [m[1], m[2]]));
   if (rb) {
-    const bad = overlap.filter(rel => stampInHtml(rel) !== rb);
-    if (bad.length === 0) ok(`共用文件戳与 worker RESOURCE_BUILD 一致 (${rb})`);
-    else fail(`共用文件戳与 RESOURCE_BUILD(${rb}) 不一致: ${bad.join(', ')}`);
+    const shared = [...workerFiles].filter(f => !specials.has(f) && indexStamps.has(f));
+    const bad = shared.filter(f => indexStamps.get(f) !== rb);
+    if (bad.length === 0) ok(`共用文件戳与 worker RESOURCE_BUILD 一致 (${rb}，自动交集 ${shared.length} 个)`);
+    else fail(`共用文件戳与 RESOURCE_BUILD(${rb}) 不一致: ${bad.map(f => `${f}=${indexStamps.get(f)}`).join(', ')}`);
   } else {
     fail('worker.js 中未找到 RESOURCE_BUILD');
+  }
+
+  // town-worker 头部清单里内容已改的 site.js/skeleton.js 戳必须与入口 BUILD 同批。
+  const townWorker = readIf('engine/town/town-worker.js');
+  for (const mod of ['site.js', 'skeleton.js']) {
+    const m = townWorker.match(new RegExp(`"${mod.replace('.', '\\.')}\\?build=([^"]+)"`));
+    if (m && townBuildM && m[1] === townBuildM[1]) ok(`town-worker 头部 ${mod} 戳与 BUILD 同步 (${m[1]})`);
+    else fail(`town-worker 头部 ${mod} 戳不同步: ${m ? m[1] : '未找到'} vs BUILD=${townBuildM ? townBuildM[1] : '未找到'}`);
   }
 }
 

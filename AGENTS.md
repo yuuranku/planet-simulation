@@ -24,7 +24,11 @@
 
 - 改手写代码改 `src/` 下的 TS/JS 源文件，不要直接改 `site/` 下的生成运行文件。`site/` 手工维护例外（数据表、第三方库段、外壳脚本、页面与样式等，清单见 source-runtime-map）直接改运行文件并在 PR 说明。
 - 运行时保持经典脚本 + `G.*` 全局注册模型：TS 源文件默认不加 `import`/`export`，靠加载顺序共享全局。只有 `src/globe/` 是 ES 模块例外。新增文件要同步登记：`scripts/build-ts.cjs` 的编译清单（npm 入口不变，清单在脚本里，Windows 命令行长度限制下禁止把命令串回 `package.json`）、页面或 worker 的加载清单、建立上下文时先加载的依赖（如 noise-core 在 noise 之前）。
-- 巨型文件的分段源码命名 `src/<domain>/parts/<stem>/NN-body.ts`，同目录的 `00-head`/`99-tail` 等 `.part.js` 是拼装骨架片段（常驻、手工维护、不是完整脚本）。拼装脚本：`scripts/build-sim-parts.cjs`、`build-society-parts.cjs`、`build-ui-parts.cjs`。改分段时注意：跨段引用的名字属于同一个 TS 程序，不要加 `declare` 占位；与别的域同名的私有顶层名要按既定后缀改名（如 `*Sim`、`*Pol`、`*Tl`），改名须用拼装后单文件的符号级重命名，并同步 head/tail 片段与注册表的简写属性 `{旧名: 新名}`——历史上简写漏改出过真实 bug，改后必须跑运行时冒烟（见 §5）。
+- 巨型文件的分段源码命名 `src/<domain>/parts/<stem>/NN-body.ts`，同目录的 `00-head`/`99-tail` 等 `.part.js` 是拼装骨架片段（常驻、手工维护、不是完整脚本）。拼装脚本：`scripts/build-sim-parts.cjs`、`build-society-parts.cjs`、`build-ui-parts.cjs`。改分段时注意：跨段（TS→TS）引用的名字属于同一个 TS 程序，不要加 `declare` 占位；与 `.part.js` 骨架片段的边界（头尾片段声明的形参/函数签名）允许必要的 `declare` 桥接；与别的域同名的私有顶层名要按既定后缀改名（如 `*Sim`、`*Pol`、`*Tl`），改名须用拼装后单文件的符号级重命名，并同步 head/tail 片段与注册表的简写属性 `{旧名: 新名}`——历史上简写漏改出过真实 bug，改后必须跑运行时冒烟（见 §5）。
+
+- 缓存戳红线：改任何运行时 JS/WASM 内容后，必须同步抬高该文件在全部加载清单（页面、worker、子 worker）里的 `?build=` 戳；页面与 Worker 共用同一文件的戳须与 worker 的 `RESOURCE_BUILD` 一致。改完跑 `npm run verify:package`——它会自动计算页面与 Worker 的戳交集。历史教训：漏抬戳会让修复在老用户强缓存（`immutable`）里永远不生效。
+- `site/engine/town/town-view.js` 是内联多个历史模块的打包产物且没有构建命令重生成它：改 `src/town/` 不会自动更新主页面，必须手工同步或重打该文件（与 `src/town/` 的关系见 `docs/source-runtime-map.md`）。
+- 新增独立 TS 模块默认用 IIFE `(function (G) { ... })(window/globalThis)` 包裹并注册到 `G.*`，避免污染单一全局 tsconfig 命名空间、与别域顶层名相撞。
 
 ## 3. TS 与 Rust 的分工
 
@@ -51,6 +55,7 @@ npm ci
 npm run build:all            # 全部网页运行文件（生成产物不入库，CI 会重新构建）
 npm run build:wasm           # Rust 内核（需 rustup target add wasm32-unknown-unknown）；干净检出只改 TS 也必须先跑这一步再测，否则内核对照测试成批失败
 npm run check:types          # 全仓 TS 类型检查，必须零错误
+npm run verify:package       # 统一包校验：关键文件、版本四处一致、页面与 Worker 缓存戳交集同步
 node --test tests/*.test.cjs # 全量测试；记录通过/失败数，与 docs/test-baseline.md 对照
 ```
 

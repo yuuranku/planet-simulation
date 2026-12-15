@@ -69,7 +69,7 @@
 | --- | --- | --- |
 | Windows | `%LOCALAPPDATA%\PlanetSimulation\payload-<版本>-<哈希>/` | `%LOCALAPPDATA%\PlanetSimulation\state\` |
 | macOS | `~/Library/Application Support/PlanetSimulation/payload-<版本>-<哈希>/` | 同级 `state/` |
-| Linux | `${XDG_DATA_HOME:-~/.local/share}/planetsimulation/payload-<版本>-<哈希>/` | 同级 `../state/` |
+| Linux | `${XDG_DATA_HOME:-~/.local/share}/planetsimulation/payload-<版本>-<哈希>/` | 同级 `state/` |
 
 状态目录独立于 payload：各版本资源目录互不影响，端口记录只在状态目录；浏览器存档按来源（协议+主机+端口）隔离，状态目录保持端口稳定即保证升级后数据不变（见 §6 注）。
 
@@ -78,8 +78,8 @@
 Go 版（分发级）与 Python 版（开发级）都必须满足：
 
 - 只监听 `127.0.0.1`；默认端口 `18971`，被占用时按记录的上次端口优先、其次自默认端口起顺序尝试备用端口；上次端口写入状态目录的 `本机端口.txt`（内容仅数字）。
-- 提供身份端点 `/__planet_atlas_build__` 返回版本与构建号，供重复启动探测：同版本或更新版本实例存活时，新进程只打开浏览器指向运行实例，不再起第二个服务。
-- 支持 `--no-browser` 跳过自动开浏览器；支持 `-site <目录>`/`PLANET_SITE` 指定服务目录；Python 版对应参数保持同名。
+- 提供身份端点 `/__planet_atlas_build__` 返回构建号（纯数字串，如 `1705`），供重复启动探测：同版本或更新版本实例存活时，新进程只打开浏览器指向运行实例，不再起第二个服务。
+- 支持 `--no-browser` 跳过自动开浏览器；Go 版支持 `-site <目录>`/`PLANET_SITE` 指定服务目录，Python 开发版仅 `--no-browser`，服务目录固定为仓库根 `site/`。
 - 带版本号的静态资源可长期缓存（缓存戳规则见 §4）；无版本号资源不长期缓存。
 - 注（数据归属）：浏览器存档（IndexedDB）按来源隔离。`127.0.0.1:<端口>` 与 WebView2 虚拟主机 `https://<AppHost>` 是两个不同的数据仓库，跨外壳不自动互通；在各渠道说明中必须如实写明，不得把“换了个外壳”描述成数据丢失或数据迁移。
 

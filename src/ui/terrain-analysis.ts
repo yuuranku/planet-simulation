@@ -150,6 +150,7 @@ declare const Timeline: any;
         if (typeof Hydro !== "undefined" && Hydro.bindRunoff) Hydro.bindRunoff(loaded.instance);
         if (typeof Timeline !== "undefined" && Timeline.bindGradient) Timeline.bindGradient(loaded.instance);
         runtime = loaded;
+        fallback = false; // 加载成功复位降级标记，避免 markFallback 后状态撕裂（运行时已就绪却仍走永久兜底）
       } catch (error: any) {
         // WASM 加载失败降级到 JS 兜底并继续服务，不再整体拒绝。
         fallback = true;
@@ -179,8 +180,9 @@ declare const Timeline: any;
   }
   function analyze(input: any) {
     if (fallback) return analyzeTerrainJs(input);
+    const instance = getRuntime().instance; // 未就绪错误直接抛给调用方，不连坐降级其余正常内核
     try {
-      return analyzeTerrain(getRuntime().instance, input);
+      return analyzeTerrain(instance, input);
     } catch (e) {
       // WASM trap 不连坐：解绑全部已绑内核、本次与后续走 JS 兜底。
       markFallback();
@@ -192,7 +194,9 @@ declare const Timeline: any;
       let cancelled = false;
       Promise.resolve().then(() => {
         if (cancelled) return;
-        try { onSuccess(analyzeTerrainJs(input)); } catch (error: any) { onError(error); }
+        let analysis: any;
+        try { analysis = analyzeTerrainJs(input); } catch (error: any) { onError(error); return; }
+        onSuccess(analysis); // 回调异常不转 onError（那不是计算失败）
       });
       return { terminate() { cancelled = true; } };
     }
@@ -202,13 +206,17 @@ declare const Timeline: any;
       if (data.ok === true) onSuccess(data.analysis);
       else {
         // 工作线程内 trap/模块不匹配时主线程 JS 兜底重试一次，不直接报错给调用方。
-        try { onSuccess(analyzeTerrainJs(input)); }
-        catch (e) { onError(e instanceof Error ? e : new Error(String(e))); }
+        let analysis: any;
+        try { analysis = analyzeTerrainJs(input); }
+        catch (e) { onError(e instanceof Error ? e : new Error(String(e))); return; }
+        onSuccess(analysis);
       }
     };
     worker.onerror = (event) => {
-      try { onSuccess(analyzeTerrainJs(input)); }
-      catch (e) { onError(new Error(event.message || "\u5730\u5F62\u5206\u6790\u8FDB\u7A0B\u65E0\u6CD5\u8FD0\u884C")); }
+      let analysis: any;
+      try { analysis = analyzeTerrainJs(input); }
+      catch (e) { onError(new Error(event.message || "\u5730\u5F62\u5206\u6790\u8FDB\u7A0B\u65E0\u6CD5\u8FD0\u884C")); return; }
+      onSuccess(analysis);
     };
     worker.onmessageerror = () => onError(new Error("\u5730\u5F62\u5206\u6790\u7ED3\u679C\u65E0\u6548"));
     try {

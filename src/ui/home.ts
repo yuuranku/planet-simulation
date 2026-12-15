@@ -534,7 +534,7 @@ interface Window {
                 modal('更新说明', note(NOTES[0]) + (NOTES.length > 1 ? `<details class="notes-old"><summary>${NOTES[1][0]} 及更早版本（${NOTES.slice(1).reduce((n, x) => n + x[2].length, 0)} 条）</summary>${NOTES.slice(1).map(note).join('')}</details>` : ''), `<button class="btn primary" data-lm-close>知道了</button>`);
             };
         $('homeImport').onclick = () => hooks.pickImport ? hooks.pickImport() : $('importFile').click();
-        $('homeSaved').addEventListener('click', (e: any) => {
+        $('homeSaved').addEventListener('click', async (e: any) => {
             const b = e.target.closest('button');
             if (!b)
                 return;
@@ -571,7 +571,7 @@ interface Window {
             if (b.dataset.export !== undefined)
                 hooks.exportWorld(w);
             if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界的标记与改名也会一起删除。`)) {
-                hooks.deleteWorld(w);
+                await hooks.deleteWorld(w); // deleteWorld 内部先落盘成功才删句柄；等它完成再重绘，失败时不假删除
                 renderHome();
             }
         });

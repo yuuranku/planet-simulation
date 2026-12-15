@@ -235,7 +235,7 @@ declare const lakeSource: any;
         outletMask.fill(0);
         for (let i = 0; i < NHyd; i++) {
             if (oceanHyd[i]) { outletMask[i] = 1; outletLevels[i] = eHyd[i]; }
-            else if (endo[i] || (!surveyed && authored && inputLakes[i] && lakeHyd[i])) { outletMask[i] = 1; outletLevels[i] = lakeLevel[i]; }
+            else if (endo[i] || (!surveyed && authored && inputLakes?.[i] && lakeHyd[i])) { outletMask[i] = 1; outletLevels[i] = lakeLevel[i]; }
         }
         priorityFlood(outletLevels, outletMask, surveyed);
         if (G.LAKEDBG)
@@ -265,7 +265,7 @@ declare const lakeSource: any;
                             c.push(j);
                         }
                     }
-                if (authored && c.some(i => inputLakes[i] || kept?.[i] >= 2))
+                if (authored && c.some(i => inputLakes?.[i] || kept?.[i] >= 2))
                     fixedLakes.push(c);
                 else if (c.length < 6 && !c.some(i => endo[i] || inputLakes?.[i]))
                     for (const i of c) {

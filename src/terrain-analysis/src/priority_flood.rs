@@ -28,7 +28,7 @@ impl PriorityFlood {
         let Some(cells) = width.checked_mul(height) else {
             return false;
         };
-        if cells == 0 || cells > isize::MAX as usize / 4 {
+        if cells == 0 || cells > isize::MAX as usize / 8 {
             return false;
         }
         self.width = width;

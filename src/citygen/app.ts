@@ -306,8 +306,14 @@ interface Window {
         embedDraining = true;
         try {
             while (embedPending && !busy) {
-                const place = embedPending;
+                const { place, payload, label } = embedPending;
                 embedPending = null;
+                if (payload) {
+                    payloads.set(place.id, payload);
+                    place.name = payload.recipe?.name || payload.recipe?.id || place.name;
+                    if (label) place.label = label;
+                    refreshOptions();
+                }
                 select.value = place.id;
                 await openCity(place);
             }
@@ -324,14 +330,19 @@ interface Window {
             return;
         try {
             const payload = validateInput(msg.payload);
-            let place = embedPlaces.get(payload.recipe.id);
+            const worldPart = payload.site?.source?.worldId || payload.gridDigest || '';
+            const embedKey = `${worldPart}:${payload.recipe.id}`;
+            const label = msg.label || '世界地图城市';
+            let place = embedPlaces.get(embedKey);
+            let deferredPayload: any = null;
             if (!place) {
-                place = addImported(payload, msg.label || '世界地图城市');
-                embedPlaces.set(payload.recipe.id, place);
+                place = addImported(payload, label);
+                embedPlaces.set(embedKey, place);
             }
-            else
-                payloads.set(place.id, payload);
-            embedPending = place;
+            else {
+                deferredPayload = payload;
+            }
+            embedPending = { place, payload: deferredPayload, label };
             await drainEmbed();
         }
         catch (error: any) {

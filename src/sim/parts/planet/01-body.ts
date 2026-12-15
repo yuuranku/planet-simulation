@@ -74,7 +74,8 @@
     // 按块求平均下采样；fn 可为函数（走 JS 兜底）或模式串 'clamp'/'land'/空（走 Rust 内核）
     function downsample(src: ArrayLike<number>, W: number, H: number, sw: number, sh: number, fn: any) {
         const mode = fn === 'clamp' ? 1 : fn === 'land' ? 2 : fn == null ? 0 : -1;
-        if (resampleKernel && mode >= 0 && src.length === W * H && Number.isInteger(W / sw) && Number.isInteger(H / sh)) {
+        const validEqualScale = sw > 0 && sh > 0 && W >= sw && H >= sh && Number.isInteger(W / sw) && Number.isInteger(H / sh) && (W / sw) === (H / sh);
+        if (resampleKernel && mode >= 0 && src.length === W * H && validEqualScale) {
             try {
                 const { memory, grid_prepare, grid_buffer, grid_downsample } = resampleKernel;
                 if (grid_prepare(W, H, sw, sh)) {
@@ -87,13 +88,15 @@
         return downsampleJs(src, W, H, sw, sh, typeof fn === 'function' ? fn : mode === 1 ? ((v: number) => Math.max(v, -200)) : mode === 2 ? ((v: number) => v > 0 ? 1 : 0) : null);
     }
     function downsampleJs(src: ArrayLike<number>, W: number, H: number, sw: number, sh: number, fn: any) {
-        const out = new Float32Array(sw * sh), f = W / sw;
+        if (!(sw > 0 && sh > 0 && W >= sw && H >= sh))
+            return new Float32Array(Math.max(0, (sw | 0) * (sh | 0)));
+        const out = new Float32Array(sw * sh), fx = Math.max(1, Math.floor(W / sw)), fy = Math.max(1, Math.floor(H / sh));
         for (let y = 0; y < sh; y++)
             for (let x = 0; x < sw; x++) {
                 let s = 0, n = 0;
-                for (let dy = 0; dy < f; dy++)
-                    for (let dx = 0; dx < f; dx++) {
-                        const v = src[(y * f + dy) * W + x * f + dx];
+                for (let dy = 0; dy < fy; dy++)
+                    for (let dx = 0; dx < fx; dx++) {
+                        const v = src[(y * fy + dy) * W + x * fx + dx];
                         s += fn ? fn(v) : v;
                         n++;
                     }

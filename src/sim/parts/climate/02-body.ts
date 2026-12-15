@@ -50,7 +50,7 @@
             const fields = Array.from({ length: 4 }, (_: any, s: any) => new Float32Array(memory.buffer, onshore_buffer(s), N).slice());
             const radius = Math.max(1, Math.round(150 / km));
             return fields.map((field: any) => blurSim(field, W, H, radius, 2));
-        } catch (e) { return seasonalOnshoreJs(C, landFraction, U, V, km); }
+        } catch (e) { bindSeasonalOnshoreFallback(); return seasonalOnshoreJs(C, landFraction, U, V, km); }
     }
     // 水汽输送两段（simulate 内拆出，编排留 simulate、纯段成函数）：上游采样场构建与搬运迭代。
     // JS 原实现为兜底，Rust 路径同签名同语义（见 adv.rs）。
@@ -160,6 +160,7 @@
             advRustReady = true;
             return true;
         } catch (e) {
+            bindAdvectFallback();
             background.set(bg0);
             evap.set(ev0);
             return false;
@@ -178,7 +179,7 @@
             adv_iterate(IT);
             rain.set(new Float32Array(memory.buffer, adv_buffer(19), n));
             return true;
-        } catch (e) { return false; }
+        } catch (e) { bindAdvectFallback(); return false; }
     }
     // 海岸热异常平流（simulate 内拆出）：纬向两遍 + 经向两遍扫描，逐行常数含 tanh/exp 由 JS 预算传入 Rust。
     function coastalAdvectJs(anomaly: any, coastalAnomaly: any, isLand: any, lat: any, cosLat: any, hE: number, fE: number, retro: number, cellKm: number, cW: number, cH: number) {
@@ -245,7 +246,7 @@
             cadv_run(Math.exp(-cellKm / 440));
             coastalAnomaly.set(new Float32Array(memory.buffer, cadv_buffer(1), n));
             return true;
-        } catch (e) { return false; }
+        } catch (e) { bindCoastAdvectFallback(); return false; }
     }
     // 逐季温度场（simulate 季节循环内拆出）：逐行常量含 tanh/exp 由 JS 预算（Rust 路径）或行内现算（JS 路径）；
     // normalAdjustment 经 normAt 回调复用 simulate 闭包（Rust 路径不走回调，改预算 upwindRidge）。
@@ -378,7 +379,7 @@
             seaBreeze.set(new Float32Array(buf(), temp_buffer(1), n));
             T0ann.set(new Float32Array(buf(), temp_buffer(2), n));
             return true;
-        } catch (e) { return false; }
+        } catch (e) { bindTemperatureFallback(); return false; }
     }
     // 逐季气压场 Pp（simulate 季节循环内拆出）：四项纬带高斯 exp 由 JS 兜底原样、Rust 直算（容差验收）。
     function pressureFieldsJs(Pp: any, thB: any, lat: any, itczArr: any, itczBase: number, itczMix: any, hE: number, fE: number, cW: number, cH: number) {
@@ -414,7 +415,7 @@ for (let y = 0; y < cH; y++)
             press_run(hE, fE, itczBase);
             Pp.set(new Float32Array(memory.buffer, press_buffer(0), n));
             return true;
-        } catch (e) { return false; }
+        } catch (e) { bindPressureFallback(); return false; }
     }
     // 逐季风场（simulate 季节循环内拆出）：三圈环流+梯度风+越赤道气流，sin/cos/tanh/exp 直算（容差验收）。
     function windFieldsJs(u: any, v: any, seaBreeze: any, Pp: any, rowPressure: any, lat: any, cosLat: any, regionalLand: any, fetchEquatorSea: any, fetchEquatorDeepSea: any, coastX: any, coastY: any, itczArr: any, itczBase: number, itczMix: any, declSeason: number, declPrev: number, cellKm: number, hE: number, fE: number, retro: number, cW: number, cH: number) {
@@ -497,7 +498,7 @@ for (let y = 0; y < cH; y++) {
             v.set(new Float32Array(buf(), wind_buffer(1), n));
             seaBreeze.set(new Float32Array(buf(), wind_buffer(2), n));
             return true;
-        } catch (e) { return false; }
+        } catch (e) { bindWindFallback(); return false; }
     }
     // ITCZ（simulate 内拆出）：加权核（逐经度 exp 加权）入 Rust、平滑+摆动尾段留 JS；JS 全函数为兜底。
     function itczOfJs(T: any, s: number, isLand: any, cosLat: any, lat: any, declSeason: number, itczN: any, seasonalNoise: number, cW: number, cH: number) {
@@ -591,7 +592,7 @@ for (let y = 0; y < cH; y++) {
             itcz_run(base);
             out.set(new Float32Array(memory.buffer, itcz_buffer(0), cW));
             return true;
-        } catch (e) { return false; }
+        } catch (e) { bindItczFallback(); return false; }
     }
     // 降水蒸发预备段（simulate 季节循环内拆出）：evap/background/rateB/M 逐格计算，cl 的 simplex 调用留 JS。
     function precipEvapJs(M: any, evap: any, rateB: any, background: any, T: any, u: any, v: any, Pp: any, anomaly: any, isLand: any, lakeCover: any, distOcean: any, eC: any, lat: any, itczArr: any, itczBase: number, itczMix: any, itczWidth: any, itczN: any, phase: number, hE: number, fE: number, cW: number, cH: number) {
@@ -669,7 +670,7 @@ for (let y = 0; y < cH; y++) {
             background.set(new Float32Array(buf(), evap_buffer(2), n));
             M.set(new Float32Array(buf(), evap_buffer(3), n));
             return true;
-        } catch (e) { return false; }
+        } catch (e) { bindPrecipEvapFallback(); return false; }
     }
     // 降水终算段（simulate 季节循环内拆出）：海岸链闸门 + RAIN 归一订正 + 过境天气瞬时降水，exp/pow 直算（容差验收）。
     function precipFinalJs(pr: any, passing: any, weightsByCell: any, normAt: any, s: number, rain: any, background: any, isLand: any, coastLand: any, distLand: any, distOcean: any, eC: any, regionalLand: any, coastalAnomaly: any, seaBreeze: any, windSea: any, T: any, Pp: any, u: any, v: any, contin: any, fetchEastSea: any, fetchWestSea: any, fetchEquatorSea: any, fetchEastLee: any, fetchWestLee: any, influence: any, transient: any, latArr: any, itczArr: any, itczBase: number, itczMix: any, normalBands: any, declSeason: number, tilt: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, hE: number, fE: number, cW: number, cH: number) {

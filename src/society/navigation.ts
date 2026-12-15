@@ -580,9 +580,9 @@
         return { pts: continuous(pts, net.W), pointDays: Float64Array.from(pointDays), segments, km: Math.round(km), seaKm: 0, railKm: 0, days, mode: mode.label, modeId: mode.id, travelSpeed, routeKind: 'offroad', shipName: mode.shipName, legs, passed: [], year: net.historical ? year : null, roadIds: [], cost };
     }
     const historyNetworks = new WeakMap();
-    function historyRouter(world: any) { let net = historyNetworks.get(world); if (!net) {
+    function historyRouter(world: any) { const key = world?.history || world; let net = key ? historyNetworks.get(key) : null; if (!net) {
         net = buildNetwork(world, true);
-        historyNetworks.set(world, net);
+        if (key && typeof key === 'object') historyNetworks.set(key, net);
     } return (from: any, to: any, year: number, mode: any = 'walk', maxDays: number = Infinity, travelSpeed: number = 1, realm: number = -1) => { const point = (p: any) => { if (typeof p === 'number') {
         const c = world.history.cities[p];
         return c ? { x: c.x, y: c.y, city: p } : null;

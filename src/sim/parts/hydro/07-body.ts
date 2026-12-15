@@ -279,7 +279,7 @@
                             c.push(j);
                         }
                     }
-                if (c.length >= 6 || authored && c.some(i => inputLakes[i] || kept?.[i] >= 2))
+                if (c.length >= 6 || authored && c.some(i => inputLakes?.[i] || kept?.[i] >= 2))
                     continue;
                 let fed = false;
                 for (const i of c)

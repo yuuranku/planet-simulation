@@ -800,7 +800,7 @@
             if (r.k === 'cut') continue;
             const segmented = Array.isArray(r.w) && Array.isArray(r.j) && r.w.length === r.j.length - 1;
             const goal = r.outlet;
-            const cell = goal ? Math.min(H - 1, Math.floor(goal.cell[1] * H)) * W + Math.floor(goal.cell[0] * W) % W : -1;
+            const cell = goal ? Math.min(H - 1, Math.max(0, Math.floor(goal.cell[1] * H))) * W + ((Math.floor(goal.cell[0] * W) % W) + W) % W : -1;
             const valid = cell >= 0 && (goal.kind === 'sea' ? ocean[cell] : goal.kind === 'lake' ? lake[cell] : !ocean[cell] && !lake[cell]);
             // The visible river can meander outside its drainage cell. Route to the
             // selected physical channel while keeping the user’s exact visual junction.
@@ -876,7 +876,7 @@
             if (!severed && goal && !joined && (!valid || path.at(-1) !== cell)) rejected.push(r.id);
             if (!severed && valid && goal.kind !== 'river' && path.at(-1) === cell) mouths.add(path.at(-2));
             if (segmented) {
-                const tipCell = Math.min(H - 1, Math.floor(tip[1])) * W + Math.floor(tip[0]) % W;
+                const tipCell = Math.min(H - 1, Math.max(0, Math.floor(tip[1]))) * W + ((Math.floor(tip[0]) % W) + W) % W;
                 let bridge = false;
                 for (let k = 0; k < path.length; k++) {
                     const c = path[k];

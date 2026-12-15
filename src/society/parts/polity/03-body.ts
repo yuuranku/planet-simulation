@@ -113,7 +113,7 @@ declare const opt: any;
         const cityIn: any[] = Array.from({ length: nR + 1 }, () => []);
         CPol.cities.forEach((c: any, i: number) => { if (c.r && !c.fort)
             cityIn[c.r].push(i); });
-        const nT = CPol.popN, popAtPol = (i: number, y: number) => { const t = y / CPol.popStep, j = Math.min(nT - 2, Math.max(0, Math.floor(t))), f = Math.min(1, t - j); return CPol.pop[i * nT + j] * (1 - f) + CPol.pop[i * nT + j + 1] * f; };
+        const nT = CPol.popN, popAtPol = (i: number, y: number) => { if (nT <= 1) return CPol.pop[i * nT] || 0; const t = y / CPol.popStep, j = Math.max(0, Math.min(nT - 2, Math.floor(t))), f = Math.max(0, Math.min(1, t - j)); return CPol.pop[i * nT + j] * (1 - f) + CPol.pop[i * nT + j + 1] * f; };
         const alivePol = (c: any, y: number) => y >= c.founded && !(c.ruined && y >= c.ruined);
         const bigCity = (r: number, y: number) => { let b = -1, bp = 0; for (const i of cityIn[r]) {
             const c = CPol.cities[i];

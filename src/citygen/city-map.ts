@@ -45,13 +45,21 @@ interface CityMapCreateOptions {
     // One background worker; falls back to the main thread where workers fail.
     let worker: Worker | null = null, workerFailed = false, jobs = 0;
     const pending = new Map<any, any>();
-    function generateCity(recipe: any, siteContext: any, seed: any, grid: any, name: any): Promise<any> {
-        const status = document.getElementById('city-map-status')!, started = Date.now(), tick = setInterval(() => { status.textContent = `正在生成${name || ''}… ${Math.round((Date.now() - started) / 1000)} 秒`; }, 1000);
+    function generateCity(recipe: any, siteContext: any, seed: any, grid: any, name: any, signal?: AbortSignal, isCurrent?: () => boolean): Promise<any> {
+        const status = document.getElementById('city-map-status')!, started = Date.now();
+        const tick = setInterval(() => {
+            if (signal?.aborted || (isCurrent && !isCurrent())) {
+                clearInterval(tick);
+                return;
+            }
+            status.textContent = `正在生成${name || ''}… ${Math.round((Date.now() - started) / 1000)} 秒`;
+        }, 1000);
+        signal?.addEventListener('abort', () => clearInterval(tick), { once: true });
         const done = (value?: any) => { clearInterval(tick); return value; };
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix4', document.baseURI));
                     worker.onmessage = event => {
                         const job = pending.get(event.data.id);
                         if (!job)
@@ -1003,7 +1011,7 @@ interface CityMapCreateOptions {
                         const value = crypto.getRandomValues(new Uint32Array(1))[0];
                         nextSeed = value === layout?.seed ? (value + 1) >>> 0 : value;
                     }
-                    const { generated, cityPlan } = await generateCity({ ...structuredClone(payload.recipe), worldId, seed: nextSeed }, payload.siteContext, nextSeed, payload.grid, place.name);
+                    const { generated, cityPlan } = await generateCity({ ...structuredClone(payload.recipe), worldId, seed: nextSeed }, payload.siteContext, nextSeed, payload.grid, place.name, signal, () => current === request);
                     if (current !== request)
                         return null;
                     generatedCount++;

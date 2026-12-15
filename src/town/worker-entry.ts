@@ -137,8 +137,10 @@ interface Window {
         const {texture,...out} = self.RegionLandscape.paint(m.input,state,{rng,noise2,hash32,landscapeArt,lfDist,clipHalf,subdivideFurlong,marching,astar,dijkstra,chaikin,magicRock},surface);
         groundTexture=texture;
         if(!m.area)out.detail = bankMask(out.detail,state.site,state.skeleton);
-        post({type:"region",job,half:m.input.frame.half,...out},[...rootTransfers(out.buttress),out.detail,out.image,out.density,out.crowns,...out.relief.map((t: any)=>t.points.buffer),out.fields.pts.buffer,out.fields.off.buffer,out.fields.tone.buffer]);
+        const replyJob = m.job !== undefined ? m.job : job;
+        post({type:"region",job:replyJob,half:m.input.frame.half,...out},[...rootTransfers(out.buttress),out.detail,out.image,out.density,out.crowns,...out.relief.map((t: any)=>t.points.buffer),out.fields.pts.buffer,out.fields.off.buffer,out.fields.tone.buffer]);
       } else if (m.type === "texture") {
+        if (!groundTexture) return;
         const image=self.RegionTexture.draw(groundTexture,m.cam,noise2);
         post({type:"texture",image,cam:m.cam},[image]);
       } else if (m.type === "detail") {
@@ -164,7 +166,12 @@ interface Window {
         job = -1;
         queue = [];
         state = null;
+        groundTexture = null;
         cache.clear();
+        if (timer) {
+          clearTimeout(timer);
+          timer = 0;
+        }
       }
     } catch (err: any) {
       post({ type: "error", job: m.job, message: String(err && err.stack || err) });

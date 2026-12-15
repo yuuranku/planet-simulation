@@ -97,7 +97,7 @@
             new Float64Array(memory.buffer, chamfer_buffer(3), H).set(dgRow);
             chamfer_run();
             return new Float32Array(memory.buffer, chamfer_buffer(1), n).slice();
-        } catch (e) { return chamferJs(W, H, isSrc, cellKm, cosLat); }
+        } catch (e) { bindChamferFallback(); return chamferJs(W, H, isSrc, cellKm, cosLat); }
     }
     let blurKernel: any;
     function bindBlur(instance: any) {
@@ -293,7 +293,7 @@
             ocean_run(cellKm, hE, fE, retro);
             const sl = (k: number) => new Float32Array(memory.buffer, ocean_buffer(k), N).slice();
             return { curU: sl(0), curV: sl(1), anomaly: sl(2) };
-        } catch (e) { return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir); }
+        } catch (e) { bindOceanTransportFallback(); return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir); }
     }
     // Trace the reach of open-ocean air and the last upwind ridge on the climate grid.
     // Short crossings of bays or inland seas cannot supply a continental monsoon by themselves.
@@ -382,7 +382,7 @@
                 east: { sea: sl(0), lee: sl(1) }, west: { sea: sl(2), lee: sl(3) },
                 equator: { sea: sl(4), lee: sl(5) }, equatorDeep: { sea: sl(6), lee: sl(7) },
             };
-        } catch (e) { return marineExposureJs(C, land, elevation, cellKm, retro); }
+        } catch (e) { bindMarineExposureFallback(); return marineExposureJs(C, land, elevation, cellKm, retro); }
     }
     // 沿当季上风向回溯，越过山脊的海洋水汽按高度损失。
     function windMarineJs(C: any, isLand: ArrayLike<number>, height: ArrayLike<number>, cellKm: number, u: ArrayLike<number>, v: ArrayLike<number>, reachKm: number) {
@@ -445,7 +445,7 @@
             new Float64Array(memory.buffer, windmarine_buffer(6), N).set(speed);
             windmarine_run(Math.exp(-cellKm / 2200), reachSteps);
             return new Float32Array(memory.buffer, windmarine_buffer(0), N).slice();
-        } catch (e) { return windMarineJs(C, isLand, height, cellKm, u, v, reachKm); }
+        } catch (e) { bindWindMarineFallback(); return windMarineJs(C, isLand, height, cellKm, u, v, reachKm); }
     }
     // A fine coastal land cell may sit inside a mostly marine climate cell. Sample both
     // sides of the same coastal air mass before the final bilinear interpolation.
@@ -492,7 +492,7 @@
             new Float32Array(memory.buffer, coastland_buffer(3), C.H).set(C.cosLat);
             coastland_run(cellKm);
             return new Int32Array(memory.buffer, coastland_buffer(0), n).slice();
-        } catch (e) { return nearestCoastLandJs(C, land, distance, cellKm); }
+        } catch (e) { bindNearestCoastLandFallback(); return nearestCoastLandJs(C, land, distance, cellKm); }
     }
     // Low-order calibration of the circulation model. Latitude bands follow the simulated
     // Hadley edge, seasons follow tilt, and the coast axes follow the direction of rotation.
@@ -554,7 +554,7 @@
             new Int32Array(memory.buffer, circ_buffer(11), H).set(dxRow);
             circ_run();
             return Array.from({ length: 7 }, (_, k) => new Float32Array(memory.buffer, circ_buffer(k), N).slice());
-        } catch (e) { return circulationContextJs(C, land, terrain, cellKm, retro); }
+        } catch (e) { bindCirculationFallback(); return circulationContextJs(C, land, terrain, cellKm, retro); }
     }
     function moistureTerms(out: Float64Array, fields: ArrayLike<ArrayLike<number>>, i: number, tropical: number, subtropical: number, middle: number, warm: number, spring: number) {
         const e = fields[0][i], w = fields[1][i], q = fields[2][i], land = fields[3][i];
@@ -632,7 +632,7 @@
             tfetch_run(km, Math.exp(-190 / reachKm));
             const dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
             return { fields: Array.from({ length: 8 }, (_, d) => new Float32Array(memory.buffer, tfetch_buffer(d), N).slice()), dirs };
-        } catch (e) { return transientFetchJs(C, land, height, km, reachKm); }
+        } catch (e) { bindTransientFetchFallback(); return transientFetchJs(C, land, height, km, reachKm); }
     }
     // 用气温图同一递减率把参考气压换算到地表，取类地重力和干空气气体常数。
     function surfacePressure(reference: number, seaLevelC: number, height: number) {
@@ -745,7 +745,7 @@
             swater_run(1 - Math.pow(0.60, 4));
             for (let s = 0; s < 4; s++)
                 Ps[s].set(new Float32Array(memory.buffer, swater_buffer(s), N));
-        } catch (e) { return seasonalWaterJs(T0, Ps, land, height, fronts, weight); }
+        } catch (e) { bindSeasonalWaterFallback(); return seasonalWaterJs(T0, Ps, land, height, fronts, weight); }
     }
     // 季风是相对全年平均风的季节变化。用区域陆地比例的梯度指向陆侧，
     // 不按最近海岸给每个格子划区。两侧同为陆地或海洋时，方向权重连续趋零。

@@ -48,6 +48,12 @@ async function astronomyConfig(c) {
 }
 
 const status = document.getElementById('globe-status');
+let latestHostVisible = true;
+window.addEventListener('message', e => {
+  if (e.source === parent && e.data && e.data.type === 'globe-visibility') {
+    latestHostVisible = Boolean(e.data.visible);
+  }
+});
 async function start(data) {
   const astronomy = await astronomyConfig(data.cfg);
   const manifest = await (await fetch('celestial/manifest.json')).json();
@@ -108,7 +114,7 @@ async function start(data) {
       p.el.style.display = ''; p.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; p.el.style.opacity = Math.min(1, (facing - 0.25) * 4).toFixed(2);
     }
   }
-  let queued = false, hostVisible = true, contextLost = false, disposed = false, rafId = 0;
+  let queued = false, hostVisible = latestHostVisible, contextLost = false, disposed = false, rafId = 0;
   function draw() {
     if (queued || !hostVisible || document.hidden || contextLost || disposed) return;
     queued = true;
@@ -125,7 +131,10 @@ async function start(data) {
   function resize() { const { width, height } = mount.getBoundingClientRect(); if (width <= 0 || height <= 0) return; const prev = camera.aspect; camera.aspect = width / height; camera.updateProjectionMatrix(); celestial?.viewportChanged(prev); renderer.setPixelRatio(window.devicePixelRatio || 1); renderer.setSize(width, height, false); draw(); }
   const namesStub = { get: () => undefined, applyLabels() {}, attachEditor() {}, destroy() {} };
   const celestial = createCelestial({ scene, planet, camera, controls, mount, payload, names: namesStub, draw, surfaceUniforms: naturalSurface.uniforms, anisotropy: renderer.capabilities.getMaxAnisotropy() });
-  if (celestial) celestial.spin.add(graticule);
+  if (celestial) {
+    celestial.spin.add(graticule);
+    if (!hostVisible) celestial.setHostVisible?.(false);
+  }
   const themeTextures = new Map();
   let loadEpoch = 0;
   async function selectTheme(key) {

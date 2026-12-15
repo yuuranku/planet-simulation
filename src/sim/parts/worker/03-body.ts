@@ -702,6 +702,9 @@
         // creationCommitCurrent 在本函数返回后才重新设置 rollbackCurrent，不受影响。
         rollbackCurrent = null;
         preparedCurrent = null;
+        for (const hid of waitingHistory)
+            post({ type: 'aborted', requestType: 'history', id: hid });
+        waitingHistory.clear();
         for (const hid of historyJobs.keys())
             post({ type: 'aborted', requestType: 'history', id: hid });
         historyJobs.clear();

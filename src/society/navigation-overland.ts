@@ -123,8 +123,9 @@
         }
         return { medium, segment, berth };
     }
-    function create({ P, Cl, Hy, cfg }: any) {
-        const { W, H, elev } = P, N = W * H, radius = cfg.radius, biome = Cl.biome, lake = Hy.lake;
+    function create(world: any) {
+        const { P, Cl, Hy, cfg } = world;
+        const { W, H, elev } = P, N = W * H, radius = cfg.radius, biome = (world._soloBackup?.biome?.[0]?.[0]) || Cl.biome, lake = Hy.lake;
         if (!Number.isInteger(W) || W < 2 || !Number.isInteger(H) || H < 2 || !(radius > 0) || elev.length !== N || biome.length !== N || lake.length !== N)
             throw Error('越野寻路缺少完整物理网格');
         const wrap = (x: number) => ((x % W) + W) % W, cell = (x: number, y: number) => y * W + wrap(x);

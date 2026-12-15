@@ -27,9 +27,9 @@
             if (free && !free(x,y,radius)) continue;
             const lat = Math.PI/2-step*(y+.5), s = Math.sin(lat), c = Math.cos(lat);
             function at([d,u,v]: any) {
-                const row = Math.floor(Math.acos(s*d-c*v)/step);
+                const row = clamp(Math.floor(Math.acos(clamp(s*d-c*v, -1, 1))/step), 0, H - 1);
                 const col = x+Math.round(Math.atan2(u,c*d+s*v)/step);
-                return row*W+(col+W)%W;
+                return row*W+((col%W)+W)%W;
             }
             const gates=[];
             let outlet=0, inner: any=0, rim: any=0, outer: any=0, mountains=0, saddle=Infinity, phase=0;

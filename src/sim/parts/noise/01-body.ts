@@ -264,7 +264,7 @@
             const prox = new Float32Array(memory.buffer, prox_buffer(1), A.length).slice();
             const grd = grade ? new Float32Array(memory.buffer, prox_buffer(2), A.length).slice() : null;
             return { prox, grd };
-        } catch (e) { return null; }
+        } catch (e) { bindCoastProxFallback(); return null; }
     }
     function coastProx(A: any, W: number, H: number) {
         let P = CTX.proxCache.get(A);
@@ -531,7 +531,7 @@
             new Float64Array(memory.buffer, dt_buffer(2), n).set(rs);
             dt_run();
             return new Float32Array(memory.buffer, dt_buffer(1), m * m).slice();
-        } catch (e) { return null; }
+        } catch (e) { bindCoastDtFallback(); return null; }
     }
     function coastSDRust(A: any, W: number, H: number, globalH: number, firstRow: number) {
         if (!sdKernel || A.length !== W * H)
@@ -543,7 +543,7 @@
             new Float32Array(memory.buffer, sd_buffer(0), A.length).set(A);
             sd_run();
             return new Float32Array(memory.buffer, sd_buffer(1), A.length).slice();
-        } catch (e) { return null; }
+        } catch (e) { bindCoastSDFallback(); return null; }
     }
     function coastSD(A: any, W: number, H: number, globalH: number = H, firstRow: number = 0) {
         let S = CTX.sdCache.get(A);

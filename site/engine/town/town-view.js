@@ -4341,8 +4341,9 @@
       } else if (act === "wonderPin") {
         const w = opts.host && opts.host.data && (opts.host.data.wonders || []).find((x) => x.id === b.dataset.wid);
         if (w && opts.host && opts.host.addPoiMarker) {
-          opts.host.addPoiMarker(w.x, w.y, `${w.name} \xB7 ${w.form || "\u5947\u89C2"}`);
-          opts.host.toast && opts.host.toast(`\u5DF2\u5728\u5730\u56FE\u4E0A\u6807\u8BB0\u300C${w.name}\u300D`);
+          const nm = opts.host.nameOf ? opts.host.nameOf("wonder:" + w.id, w.name) : w.name;
+          opts.host.addPoiMarker(w.x, w.y, `${nm} \xB7 ${w.form || "\u5947\u89C2"}`);
+          opts.host.toast && opts.host.toast(`\u5DF2\u5728\u5730\u56FE\u4E0A\u6807\u8BB0\u300C${nm}\u300D`);
         }
       } else if (act === "workSeg") {
         const wk = opts.host && opts.host.data && (opts.host.data.works || []).find((x) => x.id === b.dataset.wkid);
@@ -4839,11 +4840,13 @@
     }
     return worker;
   }
-  var BUILD = "1705-town3";
+  var BUILD = "1705-town4";
+  let syncOnlyJob = -1;
   function onWorker(m) {
     if (m.job !== job) return;
     if (m.type === "error") {
       busy = false;
+      syncOnlyJob = -1;
       requested.clear();
       pendingAudit = false;
       status(viewKind() + "生成失败：" + String(m.message || "未知错误").split("\n")[0]);
@@ -4852,8 +4855,10 @@
     }
     if (m.type === "skeleton") {
       busy = false;
+      const isSyncOnly = m._syncOnly || syncOnlyJob === job;
+      if (syncOnlyJob === job) syncOnlyJob = -1;
       if (!m._fromCache) workerSyncedJob = job;
-      if (m._syncOnly) {
+      if (isSyncOnly) {
         if (pendingAudit) {
           pendingAudit = false;
           if (worker) worker.postMessage({ type: "audit", job });
@@ -4953,18 +4958,8 @@
     if (busy) return false;
     const w = getWorker();
     busy = true;
-    const syncJob = job;
-    const prevOnMsg = w.onmessage;
-    w.onmessage = (e) => {
-      const msg = e.data;
-      if (msg && msg.type === "skeleton" && msg.job === syncJob) {
-        w.onmessage = prevOnMsg;
-        onWorker({ ...msg, _syncOnly: true });
-        return;
-      }
-      if (prevOnMsg) prevOnMsg(e);
-    };
-    w.postMessage({ type: "skeleton", job: syncJob, input, axes, variant });
+    syncOnlyJob = job;
+    w.postMessage({ type: "skeleton", job, input, axes, variant });
     return false;
   }
   function requestDetails() {
@@ -5045,6 +5040,14 @@
     metrics.t0 = performance.now();
     status("正在生成" + viewKind() + "…");
     job++;
+    pendingAudit = false;
+    syncOnlyJob = -1;
+    if (worker && busy) {
+      worker.terminate();
+      worker = null;
+      busy = false;
+      workerSyncedJob = -1;
+    }
     metrics.tSkeletonSent = performance.now();
     metrics.detailBlocks = 0;
     metrics.detailWorkerMs = 0;
@@ -5309,21 +5312,22 @@
     const selectedPlot = sk?.wonderPrecincts?.find(pr => pr.wonderId === selW?.id);
     const plotDimensions = selectedPlot && ['urban', 'suburban', 'harbor'].includes(selectedPlot.mode)
       ? f("园区用地", Math.round(selectedPlot.bw) + " × " + Math.round(selectedPlot.bd) + " m") : "";
+    const hostName = (k, fb) => opts && opts.host && typeof opts.host.nameOf === "function" ? opts.host.nameOf(k, fb) : fb;
     const wonderBlock = cwList.length || mwList.length ? `<section class="town-sec">
-      ${cwList.length ? `<h4>\u57CE\u4E2D\u5947\u89C2</h4><div class="town-poi-list">${cwList.map((w) => `<button class="town-poi-item${selW && selW.id === w.id ? " on" : ""}" data-act="focusWonder" data-wid="${esc(w.id)}"><span>${esc(w.name)}</span><em>${esc(stLabel[w.now] || w.form || "")}</em></button>`).join("")}</div>` : ""}
+      ${cwList.length ? `<h4>\u57CE\u4E2D\u5947\u89C2</h4><div class="town-poi-list">${cwList.map((w) => `<button class="town-poi-item${selW && selW.id === w.id ? " on" : ""}" data-act="focusWonder" data-wid="${esc(w.id)}"><span>${esc(hostName("wonder:" + w.id, w.name))}</span><em>${esc(stLabel[w.now] || w.form || "")}</em></button>`).join("")}</div>` : ""}
       ${selW ? `<dl class="town-facts" style="margin-top:8px">${f("\u5F62\u5236", esc(selW.form || "\u5947\u89C2"))}${f("\u8425\u9020\u5E74\u4EE3", esc(`${fmtD(selW.start)}\u2013${selW.done ? fmtD(selW.done) : "\u672A\u7ADF"}`))}${f("\u8425\u9020\u56FD", esc(selW.builder && selW.builder.country || "\u2014"))}${f("史载主体尺度", esc(selW.size ? `${selW.size.w}\xD7${selW.size.d}m \xB7 \u9AD8${selW.size.h}m` : "\u2014"))}${plotDimensions}</dl>${selW.legend ? `<p class="town-poi-prose">${esc(selW.legend)}</p>` : ""}<div class="town-route" style="margin-top:6px"><button data-act="wonderTimeline" data-wid="${esc(selW.id)}">\u65F6\u95F4\u7EBF\u56DE\u671B</button><button data-act="wonderPin" data-wid="${esc(selW.id)}">\u6807\u8BB0</button></div>` : ""}
-      ${mwList.length ? `<h4 style="margin-top:8px">\u4F34\u751F\u57CE\u57DF\u5DE5\u7A0B</h4><p class="town-chips">${mwList.map((m) => `<span class="main">${esc(m.name)}</span>`).join("")}</p>` : ""}
+      ${mwList.length ? `<h4 style="margin-top:8px">\u4F34\u751F\u57CE\u57DF\u5DE5\u7A0B</h4><p class="town-chips">${mwList.map((m) => `<span class="main">${esc(hostName("work:" + m.id, m.name))}</span>`).join("")}</p>` : ""}
     </section>` : "";
     const nearby = [];
     if (!isFort && opts.idx >= 0) {
       for (const nat of opts.host.data.naturals || []) {
-        if (nat.cities?.includes(opts.idx)) nearby.push([nat.name, nat.impact]);
+        if (nat.cities?.includes(opts.idx)) nearby.push([hostName("natural:" + nat.id, nat.name), nat.impact]);
       }
       for (const work of opts.host.data.works || []) {
         const seg = work.segs.find(s => s.cities?.includes(opts.idx) && self.DataWorks.strength(s.now));
         if (!seg) continue;
         const effect = self.DataWorks.effects(self.DataWorks.BY_ID[work.proto], seg.now, seg);
-        nearby.push([work.name, self.PoiUI.workEffects(effect, seg.now).join("，")]);
+        nearby.push([hostName("work:" + work.id, work.name), self.PoiUI.workEffects(effect, seg.now).join("，")]);
       }
     }
     const factsWithWc = wc ? [["\u5947\u89C2\u57CE", (wc.nick || wc.name) + (wc.kind === "underground" ? "\uFF08\u53EF\u5207\u6362\u5730\u4E0B\u5C42\uFF09" : "")], ...facts] : facts;

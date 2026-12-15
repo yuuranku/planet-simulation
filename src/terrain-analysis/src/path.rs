@@ -26,7 +26,7 @@ impl PathWorkspace {
         let Some(cells) = n.checked_mul(n) else {
             return false;
         };
-        if n == 0 || cells > isize::MAX as usize / 4 {
+        if n == 0 || cells > isize::MAX as usize / 4 || source_count > isize::MAX as usize / 4 {
             return false;
         }
         self.cost.resize(cells, 0.0);
@@ -172,11 +172,12 @@ impl PathWorkspace {
         len as i32
     }
 
-    fn dijkstra(&mut self, n: i32) {
+    fn dijkstra(&mut self, n: i32, source_count: usize) {
         self.g.fill(f32::INFINITY);
         self.heap_keys.clear();
         self.heap_vals.clear();
-        let sources: Vec<i32> = self.sources.clone();
+        let count = source_count.min(self.sources.len());
+        let sources: Vec<i32> = self.sources[..count].to_vec();
         for s in sources {
             if s >= 0 && (s as usize) < self.cost.len() && self.cost[s as usize].is_finite() {
                 self.g[s as usize] = 0.0;
@@ -251,8 +252,6 @@ pub extern "C" fn path_astar(n: u32, start: i32, goal: i32, h_scale: f64, max_ex
 #[no_mangle]
 pub extern "C" fn path_dijkstra(n: u32, source_count: u32) {
     PATH.with(|p| {
-        let mut p = p.borrow_mut();
-        p.sources.truncate(source_count as usize);
-        p.dijkstra(n as i32);
+        p.borrow_mut().dijkstra(n as i32, source_count as usize);
     });
 }

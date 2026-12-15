@@ -136,7 +136,19 @@ impl Resample {
     }
 
     fn downsample(&mut self, w: usize, sw: usize, sh: usize, mode: u32) {
-        let f = (w as f64 / sw as f64) as usize;
+        if sw == 0 || sh == 0 || w < sw || w % sw != 0 {
+            return;
+        }
+        let f = w / sw;
+        let Some(need) = sh.checked_mul(f).and_then(|h| h.checked_mul(w)) else {
+            return;
+        };
+        let Some(out_need) = sw.checked_mul(sh) else {
+            return;
+        };
+        if need > self.src.len() || out_need > self.out.len() {
+            return;
+        }
         for y in 0..sh {
             for x in 0..sw {
                 let mut s = 0.0f64;
@@ -385,7 +397,15 @@ struct Gradient {
 
 impl Gradient {
     fn prepare(&mut self, cells: usize, regions: usize, coarse: usize, out_cells: usize) -> bool {
-        if cells == 0 || regions == 0 || coarse == 0 || out_cells == 0 {
+        if cells == 0
+            || regions == 0
+            || coarse == 0
+            || out_cells == 0
+            || cells > isize::MAX as usize / 4
+            || regions > isize::MAX as usize / 4
+            || coarse > isize::MAX as usize / 4
+            || out_cells > isize::MAX as usize / 4
+        {
             return false;
         }
         self.reg.resize(cells, 0);

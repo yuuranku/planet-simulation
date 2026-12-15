@@ -48,7 +48,7 @@
         const before=calendarRate(H,r), maturity=H.human?.species?.[r[10]]?.life?.maturity || 16;
         const birth = bornOf(p, i, r, H), death = fate === 'reigning' ? null : mon(Math.min(H.E + 11 / 12, stop + after));
         const mage=q.mageReigns?.find((m: any)=>m.i===i), rate=r[11]??1;
-        const ageAt = (y: any) => Math.max(0, Math.floor(y<start ? (y-birth)*before : accAge+(y-start)*rate)), house = q.houses && q.houses[r[3]] ? q.houses[r[3]][1] : '', houseName = (q.houses && q.houses.find((x: any) => x[1] === house) || [])[2] || house;
+        const ageAt = (y: any) => Math.max(0, Math.floor(y<start ? (y-birth)*before : accAge+(y-start)*rate)), house = q.houses && q.houses[r[3]] ? q.houses[r[3]][1] : '', houseName = house;
         const state = (y: any) => T.nameWhen(p, Math.max(q.born, Math.min(end, y)));
         const capCity = (y: any) => { const c = T.capAt(p, Math.max(q.born, Math.min(end, y))); return c && c[1] >= 0 ? T.cityName(c[1], y) : ''; };
         const nomad = q.nomad && !(q.settled != null && start >= q.settled), style = (() => { let g = null; for (const x of q.gov || []) {
@@ -126,14 +126,25 @@
         const appData = G.app && G.app.data;
         const allWonders = (H.wonders || (appData && appData.wonders) || []);
         const allWorks = (H.works || (appData && appData.works) || []);
-        const builtWonders = allWonders.filter((w: any) => w.builder && w.builder.p === p && w.start >= start && w.start < (nx ? stop : end + 1));
-        const builtWorks = allWorks.filter((wk: any) => wk.geom !== 'micro' && wk.builder && wk.builder.p === p && wk.start >= start && wk.start < (nx ? stop : end + 1));
+        const reignEnd = nx ? stop : end + 1;
+        const builtWonders = allWonders.filter((w: any) => w.builder && w.builder.p === p && w.start >= start && w.start < reignEnd);
+        const builtWorks: any[] = [];
+        for (const wk of allWorks) {
+            if (!wk || wk.geom === 'micro') continue;
+            const segs = Array.isArray(wk.segs) ? wk.segs : [];
+            const matchedSeg = segs.find((s: any) => s?.builder && (s.builder.q === p || s.builder.p === p) && s.start >= start && s.start < reignEnd);
+            if (matchedSeg) {
+                builtWorks.push({ wk, start: matchedSeg.start });
+            } else if (!segs.length && wk.builder && (wk.builder.q === p || wk.builder.p === p) && wk.start >= start && wk.start < reignEnd) {
+                builtWorks.push({ wk, start: wk.start });
+            }
+        }
         const nameOf = (k: string, fb: string) => G.app && typeof G.app.nameOf === 'function' ? G.app.nameOf(k, fb) : fb;
         for (const w of builtWonders.slice(0, 2)) {
             ev(w.start, 'reign', `${ageAt(w.start)} 岁，诏建奇观「${nameOf('wonder:' + w.id, w.name)}」（${w.form || '奇观'}）${w.builder.architect ? `，命大匠${w.builder.architect}主持营造` : ''}。`);
         }
-        for (const wk of builtWorks.slice(0, 2)) {
-            ev(wk.start, 'reign', `${ageAt(wk.start)} 岁，发民兴修重大工程「${nameOf('work:' + wk.id, wk.name)}」${wk.lenKm ? `（全长约 ${wk.lenKm} 公里）` : ''}。`);
+        for (const { wk, start: wkStart } of builtWorks.slice(0, 2)) {
+            ev(wkStart, 'reign', `${ageAt(wkStart)} 岁，发民兴修重大工程「${nameOf('work:' + wk.id, wk.name)}」${wk.lenKm ? `（全长约 ${wk.lenKm} 公里）` : ''}。`);
         }
         // 子嗣
         if (nx && ['son', 'son2', 'abdicated', 'grandson'].includes(nextAcc)) {

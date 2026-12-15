@@ -153,7 +153,7 @@ interface Window {
         if (!window.CULTURE_LIBRARIES && G.Home)
             await G.Home.loadBuiltin();
         if (!window.CITY_LIBRARIES)
-            await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'city/city-libraries.js'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
+            await new Promise((res, rej) => { const sc = document.createElement('script'); sc.src = 'city/city-libraries.js?build=1703r1'; sc.onload = res; sc.onerror = rej; document.head.appendChild(sc); });
     }
     const targetOrigin = () => location.origin === 'null' ? '*' : location.origin;
     function showFrame(payload: any, subtitle: string) {
@@ -176,7 +176,7 @@ interface Window {
         G.PoiUI?.closeCard?.();
         close();
         const token=++pendingToken, key='deep:'+layerKind+':'+index;
-        currentLocation={deepLayer:layerKind};
+        currentLocation={deepLayer:layerKind, deepIndex:index};
         const fmt = (v: number) => Math.round(v).toLocaleString('zh-CN');
         const facts=[['人口',fmtPop(c.pop)],['国家',state.name],['城型',c.type],
             ['地形',layer.legend[layer.terrain[q]].name],[cave?'岩床标高':'海深',fmt(cave?layer.height[q]:-layer.height[q])+' 米'],
@@ -190,7 +190,7 @@ interface Window {
         document.body.classList.add('city-open');
         G.TownView.open({host:app,idx:-1,t0:performance.now(),nameId:key,store:townStore('town:'+key),tagKey:key,
             inputType:'deepCityInput',inputArgs:{layerKind,idx:index},eyebrowParts,eyebrow:eyebrowParts.join(' · '),
-            title:c.name,facts,population:c.pop,onClose:()=>{if(token===pendingToken)close();},
+            title:app.nameOf ? app.nameOf(key, c.name) : c.name,facts,population:c.pop,onClose:()=>{if(token===pendingToken)close();},
             onLocate:()=>{close(); if(G.DeepMap.kind===layerKind)G.DeepMap.locate(index);}});
     }
     // 地表实景和专用测绘窗口读取同一份现世资料。主地图外仍由所在视图处理。
@@ -302,10 +302,11 @@ interface Window {
         const {facts,eyebrowParts} = wonderProfile(w);
         const dispTitle = app.nameOf('wonder:' + w.id,w.name);
         document.body.classList.add('city-open');
+        const wonderStoreKey = Number.isFinite(year) ? `town:w:${w.id}:${year}` : 'town:w:' + w.id;
         G.TownView.open({
             host: app, idx: -1, t0: performance.now(),
             nameId: 'wonder:' + w.id,
-            store: townStore('town:w:' + w.id),
+            store: townStore(wonderStoreKey),
             tagKey: 'w:' + w.id,
             inputType: 'wonderInput',
             inputArgs: Number.isFinite(year) ? { wonderId: w.id, year } : { wonderId: w.id },
@@ -370,10 +371,11 @@ interface Window {
         if (work.geom === 'line' && work.lenKm) facts.push(['总长度', `${work.lenKm.toLocaleString('zh-CN')} km`]);
         if (work.areaKm2) facts.push(['影响范围', `${work.areaKm2.toLocaleString('zh-CN')} km²`]);
         document.body.classList.add('city-open');
+        const workStoreKey = Number.isFinite(year) ? `town:wk:${work.id}:s${safeIdx}:${year}` : `town:wk:${work.id}:s${safeIdx}`;
         G.TownView.open({
             host: app, idx: -1, t0: performance.now(),
             nameId: 'work:' + work.id,
-            store: townStore(`town:wk:${work.id}:s${safeIdx}`),
+            store: townStore(workStoreKey),
             tagKey: `wk:${work.id}:s${safeIdx}`,
             inputType: 'workInput',
             inputArgs: Number.isFinite(year) ? { workId: work.id, segIndex: safeIdx, year } : { workId: work.id, segIndex: safeIdx },
@@ -589,20 +591,34 @@ interface Window {
         if (!G.TownView || !G.TownView.isOpen) return;
         const h = document.querySelector('#townBox .town-name');
         if (!h) return;
-        if (current !== null && app.data.cities[current]) {
-            if (h.textContent !== app.data.cities[current].name) {
-                h.textContent = app.data.cities[current].name;
+        const syncTitle = (nextName: string) => {
+            if (nextName && h.textContent !== nextName) {
+                h.textContent = nextName;
                 G.TownView.refreshCityName();
             }
+        };
+        if (current !== null && app.data.cities[current]) {
+            syncTitle(app.data.cities[current].name);
         } else if (currentWonder !== null) {
             const w = (app.data.wonders || []).find((x: any) => x.id === currentWonder);
-            if (w) h.textContent = app.nameOf ? app.nameOf('wonder:' + w.id, w.name) : w.name;
+            if (w) syncTitle(app.nameOf ? app.nameOf('wonder:' + w.id, w.name) : w.name);
         } else if (currentWork !== null) {
             const wk = (app.data.works || []).find((x: any) => x.id === currentWork);
-            if (wk) h.textContent = app.nameOf ? app.nameOf('work:' + wk.id, wk.name) : wk.name;
+            if (wk) syncTitle(app.nameOf ? app.nameOf('work:' + wk.id, wk.name) : wk.name);
         } else if (currentNatural !== null) {
             const nat = (app.data.naturals || []).find((x: any) => x.id === currentNatural);
-            if (nat) h.textContent = app.nameOf ? app.nameOf('natural:' + nat.id, nat.name) : nat.name;
+            if (nat) syncTitle(app.nameOf ? app.nameOf('natural:' + nat.id, nat.name) : nat.name);
+        } else if (currentFort !== null) {
+            const f = (app.data.forts || []).find((x: any) => String(x.id) === String(currentFort));
+            if (f) syncTitle(app.nameOf ? app.nameOf('fort:' + f.id, f.name) : f.name);
+        } else if (currentLocation?.deepLayer != null && currentLocation.deepIndex != null) {
+            const layer = G.DeepMap?.layer;
+            const c = layer?.kind === currentLocation.deepLayer ? layer.cities?.[currentLocation.deepIndex] : null;
+            const key = `deep:${currentLocation.deepLayer}:${currentLocation.deepIndex}`;
+            if (c) syncTitle(app.nameOf ? app.nameOf(key, c.name) : c.name);
+        } else {
+            const nid = (h as HTMLElement).dataset?.nameId;
+            if (nid && app.names?.[nid]) syncTitle(app.names[nid]);
         }
     } };
 })(window);

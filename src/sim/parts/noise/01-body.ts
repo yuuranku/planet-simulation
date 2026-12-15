@@ -242,21 +242,38 @@
     // 海岸地表：在统一地表上叠加只在零线附近起作用的分形起伏（格网以下的小岬、小湾、礁石），
     // 所有判断“是不是海”的地方（设色、河口、港口、城市）都用它，彼此一致；远离海岸时与 surface 完全相同。
     const coastN = simplex3(424242);
+    const trapMapNoi: WeakMap<object, Set<() => void>> = ((G as any).__atlasWasmTraps ||= new WeakMap());
+    function registerWasmTrapNoi(ex: any, fb: () => void) {
+        if (!ex || typeof ex !== 'object') return;
+        let set = trapMapNoi.get(ex);
+        if (!set) trapMapNoi.set(ex, set = new Set());
+        set.add(fb);
+    }
+    function poisonWasmNoi(ex: any, fb: () => void) {
+        const set = ex && trapMapNoi.get(ex);
+        if (set) {
+            trapMapNoi.delete(ex);
+            for (const fn of set) try { fn(); } catch (_) { }
+        }
+        fb();
+    }
     let proxKernel: any = null;
     function bindCoastProx(instance: any) {
         const exproxKernel = instance && instance.exports;
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exproxKernel || !exproxKernel.memory || ['prox_buffer','prox_prepare','prox_run'].some(n => typeof exproxKernel[n] !== 'function')) { bindCoastProxFallback(); return; }
         proxKernel = exproxKernel;
+        registerWasmTrapNoi(exproxKernel, bindCoastProxFallback);
     }
     function bindCoastProxFallback() {
         proxKernel = null; // JS 兜底即 coastProx/shoreGrade 的原实现
     }
     function coastProxRust(A: any, W: number, H: number, grade: boolean) {
-        if (!proxKernel || A.length !== W * H)
+        if (!proxKernel || !Number.isInteger(W) || W <= 0 || !Number.isInteger(H) || H <= 0 || A.length !== W * H)
             return null;
+        const kernel = proxKernel;
         try {
-            const { memory, prox_prepare, prox_buffer, prox_run } = proxKernel;
+            const { memory, prox_prepare, prox_buffer, prox_run } = kernel;
             if (!prox_prepare(W, H))
                 return null;
             new Float32Array(memory.buffer, prox_buffer(0), A.length).set(A);
@@ -264,7 +281,7 @@
             const prox = new Float32Array(memory.buffer, prox_buffer(1), A.length).slice();
             const grd = grade ? new Float32Array(memory.buffer, prox_buffer(2), A.length).slice() : null;
             return { prox, grd };
-        } catch (e) { bindCoastProxFallback(); return null; }
+        } catch (e) { poisonWasmNoi(kernel, bindCoastProxFallback); return null; }
     }
     function coastProx(A: any, W: number, H: number) {
         let P = CTX.proxCache.get(A);
@@ -501,6 +518,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exsdKernel || !exsdKernel.memory || ['sd_buffer','sd_prepare','sd_run'].some(n => typeof exsdKernel[n] !== 'function')) { bindCoastSDFallback(); return; }
         sdKernel = exsdKernel;
+        registerWasmTrapNoi(exsdKernel, bindCoastSDFallback);
     }
     function bindCoastSDFallback() {
         sdKernel = null; // JS 兜底即下方 coastSD 的原两遍倒角距离变换
@@ -511,15 +529,17 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exdtKernel || !exdtKernel.memory || ['dt_buffer','dt_prepare','dt_run'].some(n => typeof exdtKernel[n] !== 'function')) { bindCoastDtFallback(); return; }
         dtKernel = exdtKernel;
+        registerWasmTrapNoi(exdtKernel, bindCoastDtFallback);
     }
     function bindCoastDtFallback() {
         dtKernel = null; // JS 兜底即 buildCoastDT 内的种子+edt1 原实现
     }
     function buildCoastDTRust(cv: any, n: number, m: number, cy0: number, H: number) {
-        if (!dtKernel)
+        if (!dtKernel || !Number.isInteger(n) || n <= 0 || !Number.isInteger(m) || m <= 0 || !cv || cv.length !== n * n || !(H > 0))
             return null;
+        const kernel = dtKernel;
         try {
-            const { memory, dt_prepare, dt_buffer, dt_run } = dtKernel;
+            const { memory, dt_prepare, dt_buffer, dt_run } = kernel;
             if (!dt_prepare(n))
                 return null;
             new Float32Array(memory.buffer, dt_buffer(0), n * n).set(cv);
@@ -531,19 +551,20 @@
             new Float64Array(memory.buffer, dt_buffer(2), n).set(rs);
             dt_run();
             return new Float32Array(memory.buffer, dt_buffer(1), m * m).slice();
-        } catch (e) { bindCoastDtFallback(); return null; }
+        } catch (e) { poisonWasmNoi(kernel, bindCoastDtFallback); return null; }
     }
     function coastSDRust(A: any, W: number, H: number, globalH: number, firstRow: number) {
-        if (!sdKernel || A.length !== W * H)
+        if (!sdKernel || !Number.isInteger(W) || W <= 0 || !Number.isInteger(H) || H <= 0 || A.length !== W * H)
             return null;
+        const kernel = sdKernel;
         try {
-            const { memory, sd_prepare, sd_buffer, sd_run } = sdKernel;
+            const { memory, sd_prepare, sd_buffer, sd_run } = kernel;
             if (!sd_prepare(W, H, globalH, firstRow))
                 return null;
             new Float32Array(memory.buffer, sd_buffer(0), A.length).set(A);
             sd_run();
             return new Float32Array(memory.buffer, sd_buffer(1), A.length).slice();
-        } catch (e) { bindCoastSDFallback(); return null; }
+        } catch (e) { poisonWasmNoi(kernel, bindCoastSDFallback); return null; }
     }
     function coastSD(A: any, W: number, H: number, globalH: number = H, firstRow: number = 0) {
         let S = CTX.sdCache.get(A);
@@ -621,7 +642,16 @@
     }
     // Scratch elevations change between brush tiles. Rebuild their derived
     // coast fields over the sampled rectangle, preserving global latitude and wrap.
-    function prepareCoastPatch(A: any, W: number, H: number, left: number, top: number, width: number, height: number) {
+    function clearCoastCache(A: any) {
+        if (!A) return;
+        CTX.tCache.delete(A);
+        CTX.proxCache.delete(A);
+        CTX.shoreGradeCache.delete(A);
+        CTX.rgCache.delete(A);
+        CTX.sdCache.delete(A);
+        CTX.dtCache.delete(A);
+    }
+    function prepareCoastPatch(A: any, W: number, H: number, left: number, top: number, width: number, height: number, base?: any) {
         const bottom = Math.min(H, top + height);
         top = Math.max(0, top);
         height = bottom - top;
@@ -647,7 +677,8 @@
         for (const [cache, data] of fields) {
             let field = cache.get(A);
             if (!field) {
-                field = new Float32Array(A.length);
+                const seed = base && cache.get(base);
+                field = seed && seed.length === A.length ? seed.slice() : new Float32Array(A.length);
                 cache.set(A, field);
             }
             for (let row = 0; row < height; row++) {

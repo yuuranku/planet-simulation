@@ -2,7 +2,7 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
 declare const ImageHeightmap: any;
-importScripts('assets/png-decoder-libs.js?build=1705-fix4', 'png-decoder.js?build=1705-fix4', '../core/image-heightmap.js?build=1705-fix4');
+importScripts('assets/png-decoder-libs.js?build=1705-fix5', 'png-decoder.js?build=1705-fix5', '../core/image-heightmap.js?build=1705-fix5');
 const progress = (message: any) => (postMessage as any)({ type: 'progress', message });
 const checkSize = (width: any, height: any) => {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 4 || height < 2 || width > 16384 || height > 16384 || width * height > 67108864)

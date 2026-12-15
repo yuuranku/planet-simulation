@@ -248,7 +248,7 @@ func probeInstance(client *http.Client, port int) (runningInfo, bool) {
 		return info, false
 	}
 	for _, r := range b {
-		if r < '0' || r > '9' {
+		if !((r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || r == '-' || r == '_') {
 			return info, false
 		}
 	}
@@ -273,10 +273,10 @@ func probeInstance(client *http.Client, port int) (runningInfo, bool) {
 				if i := strings.Index(string(data), "星球推演 "); i >= 0 {
 					rest := string(data)[i+len("星球推演 "):]
 					end := 0
-					for end < len(rest) && (rest[end] >= '0' && rest[end] <= '9' || rest[end] == '.') {
+					for end < len(rest) && ((rest[end] >= '0' && rest[end] <= '9') || (rest[end] >= 'a' && rest[end] <= 'z') || (rest[end] >= 'A' && rest[end] <= 'Z') || rest[end] == '.' || rest[end] == '-') {
 						end++
 					}
-					info.version = strings.Trim(rest[:end], ".")
+					info.version = strings.Trim(rest[:end], ".-")
 				}
 			}
 		}
@@ -523,6 +523,7 @@ func extractPayload(appDir, payloadDir string) error {
 			return fmt.Errorf("payload 就位失败: %w", err)
 		}
 		cleanupTmp = false
+		_ = os.RemoveAll(staleDir)
 		return nil
 	}
 	if err := renameRetry(tmpDir, payloadDir); err != nil {

@@ -14,12 +14,15 @@
     function resolveEvent(event: any, cities: any) {
         event.text = event.text.replace(/\u0001city:(\d+)(?::(-?\d+(?:\.\d+)?))?\u0002/g, (_: any, id: any, fixedYear: any) => {
             const city = cities[+id], year = fixedYear === undefined ? event.year : +fixedYear;
-            let name = city.names[0][1];
-            for (const entry of city.names) {
-                if (entry[0] > year)
-                    break;
-                name = entry[1];
-            }
+            if (!city) return '';
+            const historyNames = Array.isArray(city.names) && city.names.length ? city.names : null;
+            let name = historyNames ? historyNames[0][1] : (city.name || '');
+            if (historyNames)
+                for (const entry of historyNames) {
+                    if (entry[0] > year)
+                        break;
+                    name = entry[1];
+                }
             return event.kind === 'found' && !city.lost && name !== city.name ? `${name}（今${city.name}）` : name;
         });
         return event;

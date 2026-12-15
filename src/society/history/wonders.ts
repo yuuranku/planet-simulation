@@ -122,8 +122,9 @@
             return s;
         };
         const hasIdea = (ideaId: string, r: number, y: number) => {
-            if (!r || !D.ideas || !D.ideaA) return true;
-            const idx = D.ideas.findIndex((x: any) => x.id === ideaId);
+            const ideasList = D.IDEAS || D.ideas;
+            if (!r || !ideasList || !D.ideaA) return true;
+            const idx = ideasList.findIndex((x: any) => x.id === ideaId);
             if (idx < 0) return true;
             return D.ideaA[idx * NN + r] <= y;
         };
@@ -888,8 +889,22 @@
 
             // 奇观谱系：寻找同母体高声望先驱奇观触发「仿建 / 争胜」
             const prior = wonders.find((o: any) => o.base === proto.base && o.start < y - 40 && o.prestige >= 78 && (o.builder.lin !== q.lin) && km(o.x, o.y, hx, hy) < 3500 && rnd() < 0.35);
-            // 拆作建材（spolia）：若附近有已毁奇观，30% 概率继承其构件
-            const ruinedNear: any = wonders.find((o: any) => o.now === 'ruin' && o.start < y - 100 && km(o.x, o.y, hx, hy) < 420 && rnd() < 0.32);
+            // 拆作建材（spolia）：按 y 年时的历史状态而非终局 o.now 判定先建奇观是否已毁，避免时间悖论
+            const stateAtY = (o: any, yr: number) => {
+                if (yr < o.start) return 'none';
+                if (o.done && yr < o.done) return 'building';
+                let st = 'whole';
+                for (const row of o.log || []) {
+                    if (row[0] > yr) break;
+                    st = row[1];
+                }
+                return st;
+            };
+            const ruinedNear: any = wonders.find((o: any) => {
+                if (o.start >= y - 100 || km(o.x, o.y, hx, hy) >= 420) return false;
+                const st = stateAtY(o, y);
+                return (st === 'ruin' || st === 'lost') && rnd() < 0.32;
+            });
 
             const w: any = {
                 id: wid, proto: proto.id, base: proto.base, core: proto.core,

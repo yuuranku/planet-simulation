@@ -15,27 +15,45 @@
         }
         return { W, H, N: W * H, lat, cosLat, sinLat, cosLon, sinLon };
     }
+    const trapMapPl: WeakMap<object, Set<() => void>> = ((G as any).__atlasWasmTraps ||= new WeakMap());
+    function registerWasmTrapPl(ex: any, fb: () => void) {
+        if (!ex || typeof ex !== 'object') return;
+        let set = trapMapPl.get(ex);
+        if (!set) trapMapPl.set(ex, set = new Set());
+        set.add(fb);
+    }
+    function poisonWasmPl(ex: any, fb: () => void) {
+        const set = ex && trapMapPl.get(ex);
+        if (set) {
+            trapMapPl.delete(ex);
+            for (const fn of set) try { fn(); } catch (_) { }
+        }
+        fb();
+    }
     let resampleKernel: any;
     function bindResample(instance: any) {
         const exresampleKernel = instance && instance.exports;
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exresampleKernel || !exresampleKernel.memory || ['grid_buffer','grid_downsample','grid_prepare','grid_upsample'].some(n => typeof exresampleKernel[n] !== 'function')) { bindResampleFallback(); return; }
         resampleKernel = exresampleKernel;
+        registerWasmTrapPl(exresampleKernel, bindResampleFallback);
     }
     function bindResampleFallback() {
         resampleKernel = null; // JS 兜底即下方原实现
     }
     // 双线性上采样（x 方向环绕）
     function upsample(src: ArrayLike<number>, sw: number, sh: number, W: number, H: number) {
-        if (resampleKernel && src.length === sw * sh) {
+        const validDims = Number.isInteger(sw) && sw > 0 && Number.isInteger(sh) && sh > 0 && Number.isInteger(W) && W > 0 && Number.isInteger(H) && H > 0;
+        if (resampleKernel && validDims && src.length === sw * sh) {
+            const kernel = resampleKernel;
             try {
-                const { memory, grid_prepare, grid_buffer, grid_upsample } = resampleKernel;
+                const { memory, grid_prepare, grid_buffer, grid_upsample } = kernel;
                 if (grid_prepare(sw, sh, W, H)) {
                     new Float32Array(memory.buffer, grid_buffer(0), sw * sh).set(src);
                     grid_upsample(sw, sh, W, H);
                     return new Float32Array(memory.buffer, grid_buffer(1), W * H).slice();
                 }
-            } catch (e) { bindResampleFallback(); }
+            } catch (e) { poisonWasmPl(kernel, bindResampleFallback); }
         }
         return upsampleJs(src, sw, sh, W, H);
     }
@@ -76,14 +94,15 @@
         const mode = fn === 'clamp' ? 1 : fn === 'land' ? 2 : fn == null ? 0 : -1;
         const validEqualScale = sw > 0 && sh > 0 && W >= sw && H >= sh && Number.isInteger(W / sw) && Number.isInteger(H / sh) && (W / sw) === (H / sh);
         if (resampleKernel && mode >= 0 && src.length === W * H && validEqualScale) {
+            const kernel = resampleKernel;
             try {
-                const { memory, grid_prepare, grid_buffer, grid_downsample } = resampleKernel;
+                const { memory, grid_prepare, grid_buffer, grid_downsample } = kernel;
                 if (grid_prepare(W, H, sw, sh)) {
                     new Float32Array(memory.buffer, grid_buffer(0), W * H).set(src);
                     grid_downsample(W, sw, sh, mode);
                     return new Float32Array(memory.buffer, grid_buffer(1), sw * sh).slice();
                 }
-            } catch (e) { bindResampleFallback(); }
+            } catch (e) { poisonWasmPl(kernel, bindResampleFallback); }
         }
         return downsampleJs(src, W, H, sw, sh, typeof fn === 'function' ? fn : mode === 1 ? ((v: number) => Math.max(v, -200)) : mode === 2 ? ((v: number) => v > 0 ? 1 : 0) : null);
     }

@@ -1214,7 +1214,8 @@
                 }
                 if (!holy.some((x: any) => !seenCity(x.id)) && chance(.6))
                     return ACT.wanderer();
-                const trip = holy.length ? travel(holy, (c: any) => { const r = h.religions[c.f]; return c.f === mine ? `徒步前往${r.name}的发源圣地，朝拜${pick(r.holyList || [r.holy || '圣地'])}。` : `去拜访${r.name}的圣地${pick(r.holyList || [r.holy || '圣地'])}，看看异教的信众如何修行。`; }, { title: '朝圣' }) : null;
+                const holyName = (r: any) => pick(r.holyList?.length ? r.holyList : [r.holy || '圣地']);
+                const trip = holy.length ? travel(holy, (c: any) => { const r = h.religions[c.f]; return c.f === mine ? `徒步前往${r.name}的发源圣地，朝拜${holyName(r)}。` : `去拜访${r.name}的圣地${holyName(r)}，看看异教的信众如何修行。`; }, { title: '朝圣' }) : null;
                 if (!trip)
                     return ACT.wanderer();
                 if (trip.target.f == null)
@@ -1225,7 +1226,7 @@
                 if (f !== mine && chance(.12 + (temper.id === 'adaptable' ? .12 : 0))) {
                     return convert(f, clock, `在${r.name}的圣地苦修多日，心有所悟，改奉${r.name}。`);
                 }
-                return note('sight', clock, f === mine ? '朝圣' : '访圣', f === mine ? `跪拜于${pick(r.holyList || [r.holy || '圣地'])}前，瞻仰${r.relic || '圣物'}，苦修 ${Math.round(10 + rnd() * 60)} 日。` : `在${r.name}的圣地与${r.clergy?.priest || '僧侣'}长谈，记下他们的教义与仪轨。`);
+                return note('sight', clock, f === mine ? '朝圣' : '访圣', f === mine ? `跪拜于${holyName(r)}前，瞻仰${r.relic || '圣物'}，苦修 ${Math.round(10 + rnd() * 60)} 日。` : `在${r.name}的圣地与${r.clergy?.priest || '僧侣'}长谈，记下他们的教义与仪轨。`);
             },
             scholar() {
                 const caps = new Set();
@@ -1686,7 +1687,7 @@
         if (!Array.isArray(j.pts) || j.pts.length < 4 || j.pts.length % 2 || j.pts.some((v: any) => !Number.isFinite(v)) || !Array.isArray(j.pointDays) || j.pointDays.length * 2 !== j.pts.length || !Number.isFinite(j.days) || j.days <= 0 || !Number.isFinite(j.km) || j.km <= 0 || !(j.width > 0) || !date(j.departure) || !date(j.arrival) || Math.abs(j.departure.year + (j.departure.day - 1 + j.departure.hour / p.calendar.hoursPerDay) / p.calendar.daysPerYear - j.year) > 1e-6 || j.arrival.year !== t.year || j.arrival.day !== t.day || j.calendar?.daysPerYear !== p.calendar.daysPerYear || j.calendar.hoursPerDay !== p.calendar.hoursPerDay || !['road', 'offroad', 'mixed'].includes(j.routeKind) || !Number.isFinite(j.travelSpeed) || j.travelSpeed < .25 || j.travelSpeed > 2 || !Array.isArray(j.segments))
             fail('行程');
         for (const s of j.segments)
-            if (!s || !integer(s.start) || !integer(s.end) || s.end < s.start || s.end >= j.pointDays.length || !['trunk', 'regional', 'local', 'path', 'offroad', 'sea', 'rail'].includes(s.cls) || !Number.isFinite(s.startDay) || !Number.isFinite(s.endDay) || s.startDay < 0 || s.endDay < s.startDay || s.endDay > j.days + 1e-6)
+            if (!s || !integer(s.start) || !integer(s.end) || s.end < s.start || s.end >= j.pointDays.length || !['trunk', 'regional', 'local', 'path', 'offroad', 'sea', 'rail', 'canal', 'imperial', 'river'].includes(s.cls) || !Number.isFinite(s.startDay) || !Number.isFinite(s.endDay) || s.startDay < 0 || s.endDay < s.startDay || s.endDay > j.days + 1e-6)
                 fail('行程分段');
         let prev = -Infinity;
         for (const d of j.pointDays) {

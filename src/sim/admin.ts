@@ -210,7 +210,8 @@
             const lord=countries[c.liege]?.fromHistory;
             const liege=c.liegeOverride==null && prior?.liege==null ? null : archive[lord] && lord!==i ? lord : -1;
             const regimeChanged=(prior?.regimeOverride ?? null)!==(c.regimeOverride ?? null);
-            if (!regimeChanged && (prior?.religion ?? null)===religion && (prior?.liege ?? null)===liege) continue;
+            const nameChanged = prior ? prior.name !== c.name : Boolean(c.nameOverride && c.nameOverride === c.name);
+            if (!regimeChanged && !nameChanged && (prior?.religion ?? null)===religion && (prior?.liege ?? null)===liege) continue;
             let gov=q.gov;
             if (regimeChanged) {
                 gov=q.gov.filter((g: any)=>g[0]<year);

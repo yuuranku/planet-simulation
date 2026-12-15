@@ -539,7 +539,7 @@
                 return '{' + Object.keys(value).sort().filter(k => value[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}';
             return JSON.stringify(value === undefined ? null : value);
         }
-        const data = stable({ engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
+        const data = stable({ engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
         let a = 2166136261, b = 2246822519;
         for (let i = 0; i < data.length; i++) {
             const n = data.charCodeAt(i);

@@ -350,7 +350,7 @@
             h.settlements.push({ cell, name, pop: basePop, type, tier, role, score: h.hab[cell] });
             R.cities[r].push(idx);
             const ci = C.cities.length;
-            C.cities.push({ name, x, y, r, founded: since, ruined: null, cause: null, type, tier, fort: false, lost: false, ancient: -1, idx, peakPop: pop, peakYear: D.E, final: pop });
+            C.cities.push({ name, names: [[since, name, 'found', k]], x, y, r, founded: since, ruined: null, cause: null, type, tier, fort: false, lost: false, ancient: -1, idx, peakPop: pop, peakYear: D.E, final: pop });
             added.push({ ci, r, since, pop, rural, others: citiesByRegion[r] });
             citiesByRegion[r] = citiesByRegion[r].concat(ci);
             return ci;
@@ -441,6 +441,8 @@
                 sP += popK[k];
                 sT += towns[k];
             } });
+            // 全松散政体世界下无定居基准国时跳过按比例爆建，避免除以 0 产生 Infinity。
+            if (sA > 0 && sP > 0) {
             const perArea = sA / Math.max(1, sT), perPop = sP / Math.max(1, sT);
             const km = (a: number, b: number) => h.gdist(R.center[a], R.center[b]) * h.cellKm;
             end.countries.forEach((country: any, k: any) => {
@@ -476,6 +478,7 @@
                     need--;
                 }
             });
+            }
         }
         // 在役水利和垦殖工程需要附近的常住人口。用本区乡村人口设集镇，随后与普通城镇一起接入路网和时间线。
         if (fillTowns && Pol.worksRaw?.length) {
@@ -539,7 +542,7 @@
         const ancientCulture = new Map();
         const registerAncient = (c: number) => { if (c > -2 || ancientCulture.has(c))
             return; const a = Hc.D.ancient[-2 - c]; if (!a)
-            throw new Error('历史文化引用无效'); ancientCulture.set(c, Cv.cultures.length); Cv.cultures.push({ name: a.name, species: a.species, libraryId: a.libId, style: a.libObj && a.libObj.label || a.lib, subsistence: a.type, library: a.libObj && a.libObj.label || a.lib, ancient: -2 - c }); };
+            throw new Error('历史文化引用无效'); const ci = Cv.cultures.length; ancientCulture.set(c, ci); Cv.cultures.push({ name: a.name, species: a.species, libraryId: a.libId, style: a.libObj && a.libObj.label || a.lib, subsistence: a.type, library: a.libObj && a.libObj.label || a.lib, ancient: -2 - c }); if (Array.isArray(h.civLib)) h.civLib[ci] = a.libObj || null; };
         for (let r = 1; r <= R.nR; r++)
             registerAncient(end.cult[r]);
         for (const country of end.countries)

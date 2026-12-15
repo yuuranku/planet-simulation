@@ -169,7 +169,8 @@
     appMain.people = [];
     appMain.savePeople = async () => { const rec = await saveWorld(); if (!rec || !appMain._lastSaveSucceeded)
         throw new Error('人物未写入本机存档，请导出世界文件保存'); return rec; };
-    const NAME_SRC: any = { country: 'countries', province: 'provinces', city: 'cities', label: 'labels', river: 'riverNames', tribe: 'tribes', jimi: 'jimis', plate: 'plates', culture: 'cultures', language: 'languages', religion: 'religions' };
+    const NAME_SRC: any = { country: 'countries', province: 'provinces', city: 'cities', label: 'labels', river: 'riverNames', tribe: 'tribes', jimi: 'jimis', plate: 'plates', culture: 'cultures', language: 'languages', religion: 'religions', heritage: 'heritage' };
+    const isDirectNameKey = (id: any) => /^(?:deep:(?:cave|sea):\d+|ward:\d+)$/.test(String(id || ''));
     function objOf(id: any) {
         const idx = id.indexOf(':');
         if (idx < 0 || !appMain.data) return null;
@@ -177,6 +178,11 @@
         if (k === 'wonder') return (appMain.data.wonders || []).find((x: any) => x.id === v) || null;
         if (k === 'work') return (appMain.data.works || []).find((x: any) => x.id === v) || null;
         if (k === 'natural') return (appMain.data.naturals || []).find((x: any) => x.id === v) || null;
+        if (k === 'fort') return (appMain.data.forts || []).find((x: any) => String(x.id) === v) || null;
+        if (k === 'heritage') {
+            const list = appMain.data.heritage || [];
+            return list[+v] || list.find((x: any) => String(x.id) === v) || null;
+        }
         const arr = appMain.data[NAME_SRC[k]];
         return arr ? arr[+v] : null;
     }
@@ -249,6 +255,12 @@
                 delete appMain.names.world;
             mainDollar('worldName').textContent = appMain.names.world || (appMain.data.stats.worldName + '星');
         }
+        else if (isDirectNameKey(id)) {
+            if (value)
+                appMain.names[id] = value;
+            else
+                delete appMain.names[id];
+        }
         else {
             const o = objOf(id);
             if (!o)
@@ -276,7 +288,7 @@
     }
     let nameEditor: any = null;
     appMain.objName = (id: any) => { if (id === 'world')
-        return mainDollar('worldName').textContent; const o = objOf(id); return o ? o.name : null; };
+        return mainDollar('worldName').textContent; const o = objOf(id); return o ? o.name : (appMain.names[id] ?? null); };
     appMain.worldKey = () => G.Config.encode(appMain.state);
     appMain.tileKey = () => G.Config.tileKey ? G.Config.tileKey(appMain.state) : G.Config.encode(appMain.state);
     appMain.isBuiltinEarth = () => appMain.state?.earthReference === true;
@@ -286,7 +298,7 @@
             nameEditor.remove();
         const box = document.createElement('div');
         box.className = 'name-editor';
-        box.innerHTML = `<input value="${(current || '').replace(/"/g, '&quot;')}" maxlength="40"><small>回车保存 · Esc 取消</small>`;
+        box.innerHTML = `<input value="${escMain(current || '')}" maxlength="40"><small>回车保存 · Esc 取消 · 清空恢复原名</small>`;
         document.body.appendChild(box);
         nameEditor = box;
         box.style.left = Math.max(8, Math.min(innerWidth - 260, cx - 120)) + 'px';
@@ -296,7 +308,7 @@
         inp.select();
         let done: any = false;
         const finish = (ok: any) => { if (done)
-            return; done = true; const v = inp.value.trim(); box.remove(); nameEditor = null; if (ok && v && v !== current)
+            return; done = true; const v = inp.value.trim(); box.remove(); nameEditor = null; if (ok && v !== current)
             onSave(v); };
         inp.addEventListener('keydown', (e: any) => { if (e.key === 'Enter')
             finish(true); if (e.key === 'Escape')
@@ -313,7 +325,7 @@
             nameEditor.remove();
         const box = document.createElement('div');
         box.className = 'name-editor';
-        box.innerHTML = `<input value="${(current || '').replace(/"/g, '&quot;')}" maxlength="40"><small>回车保存 · Esc 取消 · 清空恢复原名</small>`;
+        box.innerHTML = `<input value="${escMain(current || '')}" maxlength="40"><small>回车保存 · Esc 取消 · 清空恢复原名</small>`;
         document.body.appendChild(box);
         nameEditor = box;
         box.style.left = Math.max(8, Math.min(innerWidth - 260, cx - 120)) + 'px';
@@ -331,23 +343,24 @@
         inp.addEventListener('blur', () => finish(true));
     };
     document.addEventListener('dblclick', (e: any) => { const el = e.target.closest('[data-name-id]'); if (!el || !appMain.data)
-        return; e.preventDefault(); const id = el.dataset.nameId; const cur = id === 'world' ? mainDollar('worldName').textContent : (objOf(id) || {}).name; appMain.onRename(id, cur, e.clientX, e.clientY); });
+        return; e.preventDefault(); const id = el.dataset.nameId; const cur = id === 'world' ? mainDollar('worldName').textContent : ((objOf(id) || {}).name || appMain.names[id] || (el.textContent || '').trim()); appMain.onRename(id, cur, e.clientX, e.clientY); });
     // ---------- Worker ----------
-    let worker: any = null, seq: any = 0;
+    let worker: any = null, seq: any = 0, readySeq = 0;
     const pending = new Map();
+    function failWorkerPending(error: any) {
+        for (const request of pending.values())
+            request.reject(error);
+        pending.clear();
+        if (pendingGeneration)
+            generationFailed(error, true);
+        else
+            toastMain(error.message, 9000);
+    }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705-fix4');
+        worker = new Worker('core/worker.js?build=1705-fix5');
         worker.onmessage = (e: any) => onMsg(e.data);
-        worker.onerror = (e: any) => {
-            const error: any = new Error('推演线程失败：' + e.message);
-            for (const request of pending.values())
-                request.reject(error);
-            pending.clear();
-            if (pendingGeneration)
-                generationFailed(error, true);
-            else
-                toastMain(error.message, 9000);
-        };
+        worker.onerror = (e: any) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
+        worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
     }
     function postMain(m: any) { worker.postMessage(m); }
     function call(type: any, payload: any): any {
@@ -459,7 +472,7 @@
             }
         }
         if (m.type === 'contoursFine') {
-            if (appMain.data) {
+            if (appMain.data && (m.worldGen === undefined || m.worldGen === appMain._worldGen)) {
                 appMain.data.contoursFine = m.contours;
                 if (map.paths) {
                     map.paths.cont.fine = null;
@@ -660,7 +673,7 @@
         pendingGeneration = { state: st, restore, preparedTerrain, opts };
         try {
             await Promise.all([G.Home.loadBuiltin(), G.RelLib.load()]);
-            if (G.City && G.City.current !== null)
+            if (G.City)
                 G.City.close();
             map.cancelTiles();
             if (!st.libs)
@@ -780,11 +793,15 @@
     async function onReady(m: any) {
         if (!pendingGeneration)
             return;
+        const myReadySeq = ++readySeq;
+        if (m.worldGen !== undefined)
+            appMain._worldGen = m.worldGen;
         const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive } = pendingGeneration.opts || {};
         appMain.state = pendingGeneration.state;
         const reference = pendingGeneration.earthGeography;
-        appMain.historyShore = reference ? (() => {
-            const {width:w,height:h,elev,outlineLakes:lakes,shoreline,lakeShore,shoreSubdivisions:size=32} = reference;
+        appMain.earthGeography = reference && typeof reference === 'object' ? reference : null;
+        appMain.historyShore = appMain.earthGeography ? (() => {
+            const {width:w,height:h,elev,outlineLakes:lakes,shoreline,lakeShore,shoreSubdivisions:size=32} = appMain.earthGeography;
             let sample: any;
             return (x: any,y: any) => {
                 if(!sample) {
@@ -883,8 +900,12 @@
         const rerollOld = reroll && reroll.oldKey !== newKey ? recordOf(reroll.oldKey) : undefined;
         const rerollDrop = !!rerollOld && !(rerollOld.people && rerollOld.people.length);
         const savedRec = await saveWorld(true, rerollDrop ? reroll.oldKey : creationBuild?.replacesKey, earthArchive, importedRecord);
+        if (myReadySeq !== readySeq)
+            return;
         if (importHandle && savedRec && appMain._lastSaveSucceeded)
-            await files.set(savedRec.key, importHandle);
+            await files.set(savedRec, importHandle);
+        if (myReadySeq !== readySeq)
+            return;
         if (creationBuild && savedRec && appMain._lastSaveSucceeded) {
             if (creationBuild.replacesKey && creationBuild.replacesKey !== newKey)
                 await files.transfer(creationBuild.replacesKey, newKey);
@@ -895,6 +916,8 @@
                 creationNotice = '地图已保存，关联创作草稿时出错：' + e.message;
             }
         }
+        if (myReadySeq !== readySeq)
+            return;
         // 只有新世界确实落盘后才转移草稿关联与文件句柄；保存失败时旧世界、草稿链接和文件关联全部不动。
         // 文件句柄只在旧世界已被本次保存删除时转移给新世界；旧世界保留（有人物）时新世界首次保存另选文件，
         // 避免两个世界默认写回同一个文件互相覆盖。
@@ -934,6 +957,8 @@
     // 覆盖层（等高线 / 气象场 / 国界省界 / 专题注记）在 ready 之后补算完成，合并进数据并重画
     function onOverlays(m: any) {
         if (!appMain.data)
+            return;
+        if (m.worldGen !== undefined && m.worldGen !== appMain._worldGen)
             return;
         Object.assign(appMain.data, m.data);
         map.buildPaths();
@@ -1186,12 +1211,12 @@
             return;
         }
         G.Timeline?.cancelLoading();
-        if (G.City && G.City.current !== null)
+        if (G.City)
             G.City.close();
         map.cancelTiles();
         G.Config.validateState(st);
         const cfg = G.Config.toCfg(st);
-        pendingGeneration = { state: st, cfg, opts: { reroll: rerollMeta }, earthGeography: appMain.historyShore || undefined };
+        pendingGeneration = { state: st, cfg, opts: { reroll: rerollMeta }, earthGeography: appMain.earthGeography || undefined };
         genCfg = cfg;
         G.Home.setJob({ name: rerollMeta.name || '世界', seed: st.seed, stage: `正在仅重摇「${rerollMeta.label}」`, f: 0.25 });
         mainDollar('progress').hidden = false;

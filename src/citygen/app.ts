@@ -145,7 +145,7 @@ interface Window {
         payloads.set(place.id, payload);
         return payload;
     }
-    async function openCity(place: any, { regenerate = false, snapshot = null, keepSeed = false, resetCamera = false }: any = {}): Promise<void> {
+    async function openCity(place: any, { regenerate = false, snapshot = null, keepSeed = false, resetCamera = false, forceReload = false }: any = {}): Promise<void> {
         if (busy || !place)
             return;
         status.textContent = '';
@@ -160,7 +160,7 @@ interface Window {
                 value = await loadInput(place);
             ensureMap(value);
             selected = place;
-            const recipe = snapshot ? await map.importSnapshot(snapshot, place, { replace: true }) : await map.open(place, { regenerate, keepSeed, resetCamera });
+            const recipe = snapshot ? await map.importSnapshot(snapshot, place, { replace: true }) : await map.open(place, { regenerate, keepSeed, resetCamera, forceReload });
             if (!recipe)
                 throw new Error(byId('city-map-status').textContent || '城市生成失败。');
             describe(recipe);
@@ -186,7 +186,7 @@ interface Window {
         link.href = url;
         link.download = filename;
         document.body.append(link); link.click(); link.remove();
-        setTimeout(() => URL.revokeObjectURL(url), 1000);
+        setTimeout(() => URL.revokeObjectURL(url), 30000);
     }
     function safeFilename(name: any): string { return String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'); }
     function refreshOptions(): void {
@@ -306,7 +306,7 @@ interface Window {
         embedDraining = true;
         try {
             while (embedPending && !busy) {
-                const { place, payload, label } = embedPending;
+                const { place, payload, label, forceReload } = embedPending;
                 embedPending = null;
                 if (payload) {
                     payloads.set(place.id, payload);
@@ -315,7 +315,7 @@ interface Window {
                     refreshOptions();
                 }
                 select.value = place.id;
-                await openCity(place);
+                await openCity(place, { forceReload: Boolean(forceReload) });
             }
         }
         finally {
@@ -330,19 +330,26 @@ interface Window {
             return;
         try {
             const payload = validateInput(msg.payload);
-            const worldPart = payload.site?.source?.worldId || payload.gridDigest || '';
+            const worldPart = identityOf(payload).worldId || payload.gridDigest || '';
+            const fortYear = payload.recipe?.fortification?.year ?? null;
             const embedKey = `${worldPart}:${payload.recipe.id}`;
             const label = msg.label || '世界地图城市';
             let place = embedPlaces.get(embedKey);
             let deferredPayload: any = null;
+            let forceReload = fortYear !== null;
             if (!place) {
                 place = addImported(payload, label);
+                place._fortYear = fortYear;
                 embedPlaces.set(embedKey, place);
             }
             else {
                 deferredPayload = payload;
+                if (place._fortYear !== fortYear) {
+                    place._fortYear = fortYear;
+                    forceReload = true;
+                }
             }
-            embedPending = { place, payload: deferredPayload, label };
+            embedPending = { place, payload: deferredPayload, label, forceReload };
             await drainEmbed();
         }
         catch (error: any) {

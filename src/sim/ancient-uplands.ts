@@ -78,8 +78,11 @@
         const span=Math.ceil(1.28*radius), sx=Math.ceil(span/f.cos*1.2);
         if(kind==='pearls')P.lakeSeed ||= new Uint8Array(W*H);
         let peak=0,anchor: any;
-        for(let j=-span;j<=span;j++)for(let i=-sx;i<=sx;i++) {
-            const col=(x+i+W)%W, index=(y+j)*W+col, old=elev[index];
+        for(let j=-span;j<=span;j++){
+            const row=y+j;
+            if(row<0 || row>=H)continue;
+            for(let i=-sx;i<=sx;i++) {
+            const col=(x+i+W)%W, index=row*W+col, old=elev[index];
             if(old<=0)continue;
             const [u,v]=f.local(i,j), d=Math.hypot(u,v);
             if(d>=1.16)continue;
@@ -99,7 +102,8 @@
             P.minE=Math.min(P.minE,value);
             P.maxE=Math.max(P.maxE,value);
             const score=h-2.8*d;
-            if(score>peak || !anchor){peak=score;anchor={x:col,y:y+j};}
+            if(score>peak || !anchor){peak=score;anchor={x:col,y:row};}
+        }
         }
         return {...anchor,centerX:x,centerY:y,phase,age,radius,radiusKm:radius*cellKm};
     }

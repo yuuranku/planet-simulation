@@ -1174,15 +1174,25 @@
                                 d += g.deaths.combat + g.deaths.disease + g.deaths.starvation;
                         al.deaths = d;
                     }
-            // 战报只保留人口来源与兵种；结算用的中间量不进入输出，同来源同兵种的几支合并为一条
+            // 战报保留人口来源、兵种与分项阵亡数；同来源同兵种的几支合并为一条并累加 mobilized 与 deaths
             for (const force of [attacker, defender]) {
                 const m = new Map();
                 for (const g of force.groups) {
                     const k = `${g.source},${g.species},${g.culture},${g.religion},${g.unit},${g.role},${g.ally ?? ''}`, o = m.get(k);
-                    if (o)
+                    const gd = g.deaths || { combat: 0, disease: 0, starvation: 0 };
+                    if (o) {
                         o.mobilized += g.mobilized;
+                        o.deaths.combat += gd.combat || 0;
+                        o.deaths.disease += gd.disease || 0;
+                        o.deaths.starvation += gd.starvation || 0;
+                    }
                     else
-                        m.set(k, { source: g.source, species: g.species, culture: g.culture, religion: g.religion, mobilized: g.mobilized, role: g.role, unit: g.unit, ...(g.ally !== undefined ? { ally: g.ally } : {}) });
+                        m.set(k, {
+                            source: g.source, species: g.species, culture: g.culture, religion: g.religion,
+                            mobilized: g.mobilized, role: g.role, unit: g.unit,
+                            deaths: { combat: gd.combat || 0, disease: gd.disease || 0, starvation: gd.starvation || 0 },
+                            ...(g.ally !== undefined ? { ally: g.ally } : {})
+                        });
                 }
                 force.groups = [...m.values()];
             }

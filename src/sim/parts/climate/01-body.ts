@@ -65,12 +65,28 @@
         }
         return d;
     }
+    const trapMapCl: WeakMap<object, Set<() => void>> = ((G as any).__atlasWasmTraps ||= new WeakMap());
+    function registerWasmTrapCl(ex: any, fb: () => void) {
+        if (!ex || typeof ex !== 'object') return;
+        let set = trapMapCl.get(ex);
+        if (!set) trapMapCl.set(ex, set = new Set());
+        set.add(fb);
+    }
+    function poisonWasmCl(ex: any, fb: () => void) {
+        const set = ex && trapMapCl.get(ex);
+        if (set) {
+            trapMapCl.delete(ex);
+            for (const fn of set) try { fn(); } catch (_) { }
+        }
+        fb();
+    }
     let chamferKernel: any = null;
     function bindChamfer(instance: any) {
         const exchamferKernel = instance && instance.exports;
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exchamferKernel || !exchamferKernel.memory || ['chamfer_buffer','chamfer_prepare','chamfer_run'].some(n => typeof exchamferKernel[n] !== 'function')) { bindChamferFallback(); return; }
         chamferKernel = exchamferKernel;
+        registerWasmTrapCl(exchamferKernel, bindChamferFallback);
     }
     function bindChamferFallback() {
         chamferKernel = null; // JS 兜底即 chamferJs 原两遍倒角传播
@@ -78,26 +94,28 @@
     function chamfer(W: number, H: number, isSrc: (i: number) => boolean, cellKm: number, cosLat: ArrayLike<number>) {
         if (!chamferKernel)
             return chamferJs(W, H, isSrc, cellKm, cosLat);
+        const n = W * H;
+        // 外部回调 isSrc 留在 WASM try 之外，避免业务异常误卸载内核。
+        const mask = new Uint8Array(n);
+        for (let i = 0; i < n; i++)
+            mask[i] = isSrc(i) ? 1 : 0;
+        const dxRow = new Float64Array(H), dgRow = new Float64Array(H);
+        for (let y = 0; y < H; y++) {
+            const dx = cellKm * Math.max(0.05, cosLat[y]);
+            dxRow[y] = dx;
+            dgRow[y] = Math.hypot(dx, cellKm);
+        }
+        const kernel = chamferKernel;
         try {
-            const { memory, chamfer_prepare, chamfer_buffer, chamfer_run } = chamferKernel;
-            const n = W * H;
+            const { memory, chamfer_prepare, chamfer_buffer, chamfer_run } = kernel;
             if (!chamfer_prepare(W, H, cellKm))
                 return chamferJs(W, H, isSrc, cellKm, cosLat);
-            const mask = new Uint8Array(n);
-            for (let i = 0; i < n; i++)
-                mask[i] = isSrc(i) ? 1 : 0;
-            const dxRow = new Float64Array(H), dgRow = new Float64Array(H);
-            for (let y = 0; y < H; y++) {
-                const dx = cellKm * Math.max(0.05, cosLat[y]);
-                dxRow[y] = dx;
-                dgRow[y] = Math.hypot(dx, cellKm);
-            }
             new Uint8Array(memory.buffer, chamfer_buffer(0), n).set(mask);
             new Float64Array(memory.buffer, chamfer_buffer(2), H).set(dxRow);
             new Float64Array(memory.buffer, chamfer_buffer(3), H).set(dgRow);
             chamfer_run();
             return new Float32Array(memory.buffer, chamfer_buffer(1), n).slice();
-        } catch (e) { bindChamferFallback(); return chamferJs(W, H, isSrc, cellKm, cosLat); }
+        } catch (e) { poisonWasmCl(kernel, bindChamferFallback); return chamferJs(W, H, isSrc, cellKm, cosLat); }
     }
     let blurKernel: any;
     function bindBlur(instance: any) {
@@ -105,6 +123,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exblurKernel || !exblurKernel.memory || ['blur_buffer','blur_prepare','blur_run'].some(n => typeof exblurKernel[n] !== 'function')) { bindBlurFallback(); return; }
         blurKernel = exblurKernel;
+        registerWasmTrapCl(exblurKernel, bindBlurFallback);
     }
     function bindBlurFallback() {
         blurKernel = null; // JS 兜底即下方 blurJs 原实现
@@ -112,8 +131,9 @@
     function blurSim(a: ArrayLike<number>, W: number, H: number, r: number, passes: number) {
         if (!blurKernel || a.length !== W * H)
             return blurJs(a, W, H, r, passes);
+        const kernel = blurKernel;
         try {
-            const { memory, blur_prepare, blur_buffer, blur_run } = blurKernel;
+            const { memory, blur_prepare, blur_buffer, blur_run } = kernel;
             if (!blur_prepare(W, H))
                 return blurJs(a, W, H, r, passes);
             let buffer = memory.buffer;
@@ -122,8 +142,8 @@
             buffer = memory.buffer;
             return new Float32Array(buffer, blur_buffer(0), a.length).slice();
         } catch (e) {
-            // WASM trap 时解绑并走 JS 兜底，与 chamfer 等同文件内核的降级口径一致。
-            bindBlurFallback();
+            // WASM trap 时联动熔断同实例并走 JS 兜底。
+            poisonWasmCl(kernel, bindBlurFallback);
             return blurJs(a, W, H, r, passes);
         }
     }
@@ -271,6 +291,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exoceanKernel || !exoceanKernel.memory || ['ocean_buffer','ocean_prepare','ocean_run'].some(n => typeof exoceanKernel[n] !== 'function')) { bindOceanTransportFallback(); return; }
         oceanKernel = exoceanKernel;
+        registerWasmTrapCl(exoceanKernel, bindOceanTransportFallback);
     }
     function bindOceanTransportFallback() {
         oceanKernel = null; // JS 兜底即 oceanTransportJs 原三段递推
@@ -278,9 +299,10 @@
     function oceanTransport(C: any, isLand: ArrayLike<number>, distLand: ArrayLike<number>, westD: ArrayLike<number>, eastD: ArrayLike<number>, cellKm: number, hE: number, fE: number, retro: number, annualAir: ArrayLike<number>) {
         if (!oceanKernel)
             return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir);
+        const kernel = oceanKernel;
         try {
             const { W, H } = C, N = W * H;
-            const { memory, ocean_prepare, ocean_buffer, ocean_run } = oceanKernel;
+            const { memory, ocean_prepare, ocean_buffer, ocean_run } = kernel;
             if (!ocean_prepare(W, H))
                 return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir);
             new Uint8Array(memory.buffer, ocean_buffer(3), N).set(isLand);
@@ -293,7 +315,7 @@
             ocean_run(cellKm, hE, fE, retro);
             const sl = (k: number) => new Float32Array(memory.buffer, ocean_buffer(k), N).slice();
             return { curU: sl(0), curV: sl(1), anomaly: sl(2) };
-        } catch (e) { bindOceanTransportFallback(); return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir); }
+        } catch (e) { poisonWasmCl(kernel, bindOceanTransportFallback); return oceanTransportJs(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir); }
     }
     // Trace the reach of open-ocean air and the last upwind ridge on the climate grid.
     // Short crossings of bays or inland seas cannot supply a continental monsoon by themselves.
@@ -350,6 +372,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exmexpKernel || !exmexpKernel.memory || ['mexp_buffer','mexp_prepare','mexp_run'].some(n => typeof exmexpKernel[n] !== 'function')) { bindMarineExposureFallback(); return; }
         mexpKernel = exmexpKernel;
+        registerWasmTrapCl(exmexpKernel, bindMarineExposureFallback);
     }
     function bindMarineExposureFallback() {
         mexpKernel = null; // JS 兜底即 marineExposureJs 原追踪循环
@@ -357,9 +380,10 @@
     function marineExposure(C: any, land: ArrayLike<number>, elevation: ArrayLike<number>, cellKm: number, retro: number) {
         if (!mexpKernel)
             return marineExposureJs(C, land, elevation, cellKm, retro);
+        const kernel = mexpKernel;
         try {
             const { W, H } = C, N = W * H;
-            const { memory, mexp_prepare, mexp_buffer, mexp_run } = mexpKernel;
+            const { memory, mexp_prepare, mexp_buffer, mexp_run } = kernel;
             if (!mexp_prepare(W, H))
                 return marineExposureJs(C, land, elevation, cellKm, retro);
             const keepRow = new Float64Array(H), ridgeRow = new Float64Array(H), rechargeRow = new Float64Array(H), wRow = new Float64Array(H);
@@ -382,7 +406,7 @@
                 east: { sea: sl(0), lee: sl(1) }, west: { sea: sl(2), lee: sl(3) },
                 equator: { sea: sl(4), lee: sl(5) }, equatorDeep: { sea: sl(6), lee: sl(7) },
             };
-        } catch (e) { bindMarineExposureFallback(); return marineExposureJs(C, land, elevation, cellKm, retro); }
+        } catch (e) { poisonWasmCl(kernel, bindMarineExposureFallback); return marineExposureJs(C, land, elevation, cellKm, retro); }
     }
     // 沿当季上风向回溯，越过山脊的海洋水汽按高度损失。
     function windMarineJs(C: any, isLand: ArrayLike<number>, height: ArrayLike<number>, cellKm: number, u: ArrayLike<number>, v: ArrayLike<number>, reachKm: number) {
@@ -419,6 +443,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exwindMarineKernel || !exwindMarineKernel.memory || ['windmarine_buffer','windmarine_prepare','windmarine_run'].some(n => typeof exwindMarineKernel[n] !== 'function')) { bindWindMarineFallback(); return; }
         windMarineKernel = exwindMarineKernel;
+        registerWasmTrapCl(exwindMarineKernel, bindWindMarineFallback);
     }
     function bindWindMarineFallback() {
         windMarineKernel = null; // JS 兜底即 windMarineJs 原回溯循环
@@ -426,9 +451,10 @@
     function windMarine(C: any, isLand: ArrayLike<number>, height: ArrayLike<number>, cellKm: number, u: ArrayLike<number>, v: ArrayLike<number>, reachKm: number) {
         if (!windMarineKernel)
             return windMarineJs(C, isLand, height, cellKm, u, v, reachKm);
+        const kernel = windMarineKernel;
         try {
             const { W, H } = C, N = W * H;
-            const { memory, windmarine_prepare, windmarine_buffer, windmarine_run } = windMarineKernel;
+            const { memory, windmarine_prepare, windmarine_buffer, windmarine_run } = kernel;
             if (!windmarine_prepare(W, H))
                 return windMarineJs(C, isLand, height, cellKm, u, v, reachKm);
             const reachSteps = Math.max(12, Math.round(reachKm / cellKm));
@@ -445,7 +471,7 @@
             new Float64Array(memory.buffer, windmarine_buffer(6), N).set(speed);
             windmarine_run(Math.exp(-cellKm / 2200), reachSteps);
             return new Float32Array(memory.buffer, windmarine_buffer(0), N).slice();
-        } catch (e) { bindWindMarineFallback(); return windMarineJs(C, isLand, height, cellKm, u, v, reachKm); }
+        } catch (e) { poisonWasmCl(kernel, bindWindMarineFallback); return windMarineJs(C, isLand, height, cellKm, u, v, reachKm); }
     }
     // A fine coastal land cell may sit inside a mostly marine climate cell. Sample both
     // sides of the same coastal air mass before the final bilinear interpolation.
@@ -475,6 +501,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!excoastLandKernel || !excoastLandKernel.memory || ['coastland_buffer','coastland_prepare','coastland_run'].some(n => typeof excoastLandKernel[n] !== 'function')) { bindNearestCoastLandFallback(); return; }
         coastLandKernel = excoastLandKernel;
+        registerWasmTrapCl(excoastLandKernel, bindNearestCoastLandFallback);
     }
     function bindNearestCoastLandFallback() {
         coastLandKernel = null; // JS 兜底即 nearestCoastLandJs 原 5x5 搜索
@@ -482,8 +509,9 @@
     function nearestCoastLand(C: any, land: ArrayLike<number>, distance: ArrayLike<number>, cellKm: number) {
         if (!coastLandKernel)
             return nearestCoastLandJs(C, land, distance, cellKm);
+        const kernel = coastLandKernel;
         try {
-            const { memory, coastland_prepare, coastland_buffer, coastland_run } = coastLandKernel;
+            const { memory, coastland_prepare, coastland_buffer, coastland_run } = kernel;
             const n = C.W * C.H;
             if (!coastland_prepare(C.W, C.H))
                 return nearestCoastLandJs(C, land, distance, cellKm);
@@ -492,7 +520,7 @@
             new Float32Array(memory.buffer, coastland_buffer(3), C.H).set(C.cosLat);
             coastland_run(cellKm);
             return new Int32Array(memory.buffer, coastland_buffer(0), n).slice();
-        } catch (e) { bindNearestCoastLandFallback(); return nearestCoastLandJs(C, land, distance, cellKm); }
+        } catch (e) { poisonWasmCl(kernel, bindNearestCoastLandFallback); return nearestCoastLandJs(C, land, distance, cellKm); }
     }
     // Low-order calibration of the circulation model. Latitude bands follow the simulated
     // Hadley edge, seasons follow tilt, and the coast axes follow the direction of rotation.
@@ -526,6 +554,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!excircKernel || !excircKernel.memory || ['circ_buffer','circ_prepare','circ_run'].some(n => typeof excircKernel[n] !== 'function')) { bindCirculationFallback(); return; }
         circKernel = excircKernel;
+        registerWasmTrapCl(excircKernel, bindCirculationFallback);
     }
     function bindCirculationFallback() {
         circKernel = null; // JS 兜底即 circulationContextJs 原逐行偏移取样
@@ -533,10 +562,13 @@
     function circulationContext(C: any, land: ArrayLike<number>, terrain: ArrayLike<number>, cellKm: number, retro: number) {
         if (!circKernel)
             return circulationContextJs(C, land, terrain, cellKm, retro);
+        const { W, H } = C, N = W * H;
+        const highland = blurSim(terrain, W, H, Math.max(1, Math.round(240 / cellKm)), 1);
+        const kernel = circKernel;
+        if (!kernel)
+            return circulationContextJs(C, land, terrain, cellKm, retro);
         try {
-            const { W, H } = C, N = W * H;
-            const highland = blurSim(terrain, W, H, Math.max(1, Math.round(240 / cellKm)), 1);
-            const { memory, circ_prepare, circ_buffer, circ_run } = circKernel;
+            const { memory, circ_prepare, circ_buffer, circ_run } = kernel;
             if (!circ_prepare(W, H))
                 return circulationContextJs(C, land, terrain, cellKm, retro);
             const dy = Math.max(1, Math.round(1150 / cellKm));
@@ -554,7 +586,7 @@
             new Int32Array(memory.buffer, circ_buffer(11), H).set(dxRow);
             circ_run();
             return Array.from({ length: 7 }, (_, k) => new Float32Array(memory.buffer, circ_buffer(k), N).slice());
-        } catch (e) { bindCirculationFallback(); return circulationContextJs(C, land, terrain, cellKm, retro); }
+        } catch (e) { poisonWasmCl(kernel, bindCirculationFallback); return circulationContextJs(C, land, terrain, cellKm, retro); }
     }
     function moistureTerms(out: Float64Array, fields: ArrayLike<ArrayLike<number>>, i: number, tropical: number, subtropical: number, middle: number, warm: number, spring: number) {
         const e = fields[0][i], w = fields[1][i], q = fields[2][i], land = fields[3][i];
@@ -614,6 +646,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!extfetchKernel || !extfetchKernel.memory || ['tfetch_buffer','tfetch_prepare','tfetch_run'].some(n => typeof extfetchKernel[n] !== 'function')) { bindTransientFetchFallback(); return; }
         tfetchKernel = extfetchKernel;
+        registerWasmTrapCl(extfetchKernel, bindTransientFetchFallback);
     }
     function bindTransientFetchFallback() {
         tfetchKernel = null; // JS 兜底即 transientFetchJs 原偏移表累加
@@ -621,9 +654,10 @@
     function transientFetch(C: any, land: ArrayLike<number>, height: ArrayLike<number>, km: number, reachKm: number) {
         if (!tfetchKernel)
             return transientFetchJs(C, land, height, km, reachKm);
+        const kernel = tfetchKernel;
         try {
             const { W, H } = C, N = W * H;
-            const { memory, tfetch_prepare, tfetch_buffer, tfetch_run } = tfetchKernel;
+            const { memory, tfetch_prepare, tfetch_buffer, tfetch_run } = kernel;
             if (!tfetch_prepare(W, H))
                 return transientFetchJs(C, land, height, km, reachKm);
             new Float32Array(memory.buffer, tfetch_buffer(8), N).set(land);
@@ -632,7 +666,7 @@
             tfetch_run(km, Math.exp(-190 / reachKm));
             const dirs = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]];
             return { fields: Array.from({ length: 8 }, (_, d) => new Float32Array(memory.buffer, tfetch_buffer(d), N).slice()), dirs };
-        } catch (e) { bindTransientFetchFallback(); return transientFetchJs(C, land, height, km, reachKm); }
+        } catch (e) { poisonWasmCl(kernel, bindTransientFetchFallback); return transientFetchJs(C, land, height, km, reachKm); }
     }
     // 用气温图同一递减率把参考气压换算到地表，取类地重力和干空气气体常数。
     function surfacePressure(reference: number, seaLevelC: number, height: number) {
@@ -722,6 +756,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exswaterKernel || !exswaterKernel.memory || ['swater_buffer','swater_prepare','swater_run'].some(n => typeof exswaterKernel[n] !== 'function')) { bindSeasonalWaterFallback(); return; }
         swaterKernel = exswaterKernel;
+        registerWasmTrapCl(exswaterKernel, bindSeasonalWaterFallback);
     }
     function bindSeasonalWaterFallback() {
         swaterKernel = null; // JS 兜底即 seasonalWaterJs 原体（含 waterYear 迭代）
@@ -729,9 +764,11 @@
     function seasonalWater(T0: ArrayLike<ArrayLike<number>>, Ps: Float32Array[], land: ArrayLike<number>, height: ArrayLike<number>, fronts: Float32Array[], weight: ArrayLike<ArrayLike<number>>) {
         if (!swaterKernel)
             return seasonalWaterJs(T0, Ps, land, height, fronts, weight);
+        const kernel = swaterKernel;
+        const psBackup = Ps.map(p => p.slice());
         try {
             const N = land.length;
-            const { memory, swater_prepare, swater_buffer, swater_run } = swaterKernel;
+            const { memory, swater_prepare, swater_buffer, swater_run } = kernel;
             if (!swater_prepare(N))
                 return seasonalWaterJs(T0, Ps, land, height, fronts, weight);
             for (let s = 0; s < 4; s++) {
@@ -743,9 +780,14 @@
             new Float32Array(memory.buffer, swater_buffer(16), N).set(land);
             new Float32Array(memory.buffer, swater_buffer(17), N).set(height);
             swater_run(1 - Math.pow(0.60, 4));
+            const out = Array.from({ length: 4 }, (_, s) => new Float32Array(memory.buffer, swater_buffer(s), N).slice());
             for (let s = 0; s < 4; s++)
-                Ps[s].set(new Float32Array(memory.buffer, swater_buffer(s), N));
-        } catch (e) { bindSeasonalWaterFallback(); return seasonalWaterJs(T0, Ps, land, height, fronts, weight); }
+                Ps[s].set(out[s]);
+        } catch (e) {
+            for (let s = 0; s < 4; s++) Ps[s].set(psBackup[s]);
+            poisonWasmCl(kernel, bindSeasonalWaterFallback);
+            return seasonalWaterJs(T0, Ps, land, height, fronts, weight);
+        }
     }
     // 季风是相对全年平均风的季节变化。用区域陆地比例的梯度指向陆侧，
     // 不按最近海岸给每个格子划区。两侧同为陆地或海洋时，方向权重连续趋零。

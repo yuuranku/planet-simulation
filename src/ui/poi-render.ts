@@ -247,13 +247,13 @@
         if (wantLine) {
             for (const w of works) {
                 if (w.geom !== 'line') continue;
-                if (w.now === 'superseded') continue;
+                if (year === undefined && w.now === 'superseded') continue;
                 const lyr = layerOfWork(w);
                 if (layers && !layers.has(lyr)) continue;
                 if (catFilter && catFilter[w.cat] === 0) continue;
                 if (lv === 0 && !detailed && w.lenKm < 380 && w.style !== 'rail' && w.proto !== 'work-great-wall' && w.proto !== 'work-grand-canal' && w.proto !== 'work-isthmus-canal') continue;
                 for (const seg of (w.segs || [])) {
-                    if (seg.supersededBy) continue;
+                    if (year === undefined && seg.supersededBy) continue;
                     if (year !== undefined && seg.start > year) continue;
                     const st = year !== undefined ? stateAtYear(seg, year) : seg.now;
                     if (st === 'superseded') continue;

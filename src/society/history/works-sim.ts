@@ -501,7 +501,7 @@
                                 const distance = k * step, score = distance + peak * .65;
                                 if (k < 3 || distance < 86 || score >= cost) break;
                                 const mx = x + (k>>1)*dx, my = y + (k>>1)*dy;
-                                if ([1,-1].some(s => elev[(my+s*dx)*W+mx+s*dy] <= 0)) break;
+                                if ([1,-1].some(s => { const ny = my + s * dx; if (ny < 0 || ny >= H) return true; const nx = ((mx + s * dy) % W + W) % W; return elev[ny * W + nx] <= 0; })) break;
                                 cost = score;
                                 best = { regs: Array.from(regs), edges: [], cut: [x+.5-dx/2,y+.5-dy/2,xx+.5-dx/2,yy+.5-dy/2] };
                                 break;

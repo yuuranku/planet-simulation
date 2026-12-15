@@ -34,7 +34,7 @@ impl Ocean {
         let Some(cells) = w.checked_mul(h) else {
             return false;
         };
-        if cells == 0 || cells > isize::MAX as usize / 4 {
+        if cells == 0 || cells > isize::MAX as usize / 8 {
             return false;
         }
         self.w = w;

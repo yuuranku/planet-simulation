@@ -6,6 +6,7 @@ interface Window {
 }
   var state: any = null;
   var job: number = 0;
+  var textureJob: any = -1;
   var queue: any[] = [];
   var timer: number = 0;
   var cache: Map<any, any> = /* @__PURE__ */ new Map();
@@ -111,6 +112,8 @@ interface Window {
       await ensureTownPathKernel();
       if (m.type === "skeleton") {
         job = m.job;
+        textureJob = -1;
+        groundTexture = null;
         queue = [];
         cache.clear();
         if (timer) {
@@ -138,11 +141,13 @@ interface Window {
         groundTexture=texture;
         if(!m.area)out.detail = bankMask(out.detail,state.site,state.skeleton);
         const replyJob = m.job !== undefined ? m.job : job;
+        textureJob = replyJob;
         post({type:"region",job:replyJob,half:m.input.frame.half,...out},[...rootTransfers(out.buttress),out.detail,out.image,out.density,out.crowns,...out.relief.map((t: any)=>t.points.buffer),out.fields.pts.buffer,out.fields.off.buffer,out.fields.tone.buffer]);
       } else if (m.type === "texture") {
-        if (!groundTexture) return;
+        if ((m.job !== undefined && m.job !== textureJob) || !groundTexture) return;
         const image=self.RegionTexture.draw(groundTexture,m.cam,noise2);
-        post({type:"texture",image,cam:m.cam},[image]);
+        const replyJob = m.job !== undefined ? m.job : textureJob;
+        post({type:"texture",job:replyJob,image,cam:m.cam},[image]);
       } else if (m.type === "detail") {
         if (m.job !== job || !state) return;
         queue = m.ids.slice();
@@ -164,6 +169,7 @@ interface Window {
         post({ type: "classify", job: m.job, result: { axes: a.axes, why: a.why, stats: an.stats, population: m.input.city.population, lib: m.input.city.lib } });
       } else if (m.type === "cancel") {
         job = -1;
+        textureJob = -1;
         queue = [];
         state = null;
         groundTexture = null;

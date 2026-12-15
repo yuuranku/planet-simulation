@@ -1152,10 +1152,21 @@
         const nIdeas = q.ideaAdopt ? q.ideaAdopt.length : 0;
         // 本朝营建：该国（或本国统）立项兴修的奇观与重大工程
         const myWonders = (tlApp.data?.wonders || []).filter((w: any) => w.builder && (w.builder.p === p || (w.builder.lin != null && w.builder.lin === q.lin)));
-        const myWorks = (tlApp.data?.works || []).filter((wk: any) => wk.geom !== 'micro' && wk.builder && (wk.builder.p === p || (wk.builder.lin != null && wk.builder.lin === q.lin)));
+        const myWorks: any[] = [];
+        for (const wk of (tlApp.data?.works || [])) {
+            if (!wk || wk.geom === 'micro') continue;
+            const segs = Array.isArray(wk.segs) ? wk.segs : [];
+            const matched = segs.filter((s: any) => s?.builder && (s.builder.q === p || s.builder.p === p || (s.builder.lin != null && s.builder.lin === q.lin)));
+            if (matched.length) {
+                const startYear = matched.reduce((mn: number, s: any) => Math.min(mn, s.start), Infinity);
+                myWorks.push({ wk, start: startYear });
+            } else if (!segs.length && wk.builder && (wk.builder.q === p || wk.builder.p === p || (wk.builder.lin != null && wk.builder.lin === q.lin))) {
+                myWorks.push({ wk, start: wk.start });
+            }
+        }
         const worksHtml = (myWonders.length || myWorks.length) ? (
             (myWonders.length ? sec('营建奇观', `${myWonders.length} 座`, `<ul class="tf-annals tf-fade">${myWonders.map((w: any) => `<li data-year="${w.done || w.start}"><b>${shortDate(w.start)}</b><span>◆ ${escTl(tlApp.nameOf ? tlApp.nameOf('wonder:' + w.id, w.name) : w.name)} <small>${escTl(w.form || '')}</small></span></li>`).join('')}</ul>`) : '')
-            + (myWorks.length ? sec('重大工程', `${myWorks.length} 项`, `<ul class="tf-annals tf-fade">${myWorks.map((wk: any) => `<li data-year="${wk.start}"><b>${shortDate(wk.start)}</b><span>▣ ${escTl(tlApp.nameOf ? tlApp.nameOf('work:' + wk.id, wk.name) : wk.name)}${wk.lenKm ? ` <small>${wk.lenKm} km</small>` : ''}</span></li>`).join('')}</ul>`) : '')
+            + (myWorks.length ? sec('重大工程', `${myWorks.length} 项`, `<ul class="tf-annals tf-fade">${myWorks.map(({ wk, start: wkStart }: any) => `<li data-year="${wkStart}"><b>${shortDate(wkStart)}</b><span>▣ ${escTl(tlApp.nameOf ? tlApp.nameOf('work:' + wk.id, wk.name) : wk.name)}${wk.lenKm ? ` <small>${wk.lenKm} km</small>` : ''}</span></li>`).join('')}</ul>`) : '')
         ) : '';
         // 与兵制、王朝记事共用逐年跳转。只收录参与过的迫害、安置与逐风迁徙。
         const episodes=evAll.filter((e: any)=>['displacement','mageMigration','mageState','resettle','policyChange','mageDynasty','mageFall'].includes(e.kind));

@@ -1,9 +1,18 @@
     if (inWorker) {
         const wasmUrl = new URL('../app/terrain-analysis.wasm?build=' + RESOURCE_BUILD, self.location.href);
+        const loadWasm = async () => {
+            const res = await fetch(wasmUrl);
+            if (res && !res.ok) throw new Error('WASM HTTP ' + res.status);
+            if (typeof WebAssembly.instantiateStreaming === 'function') {
+                try { return await WebAssembly.instantiateStreaming(res && typeof res.clone === 'function' ? res.clone() : res); } catch (_) { }
+            }
+            if (!res || typeof res.arrayBuffer !== 'function') throw new Error('WASM 响应不可读');
+            return await WebAssembly.instantiate(await res.arrayBuffer());
+        };
         let nativeReady;
         self.onmessage = async ({ data }) => {
             try {
-                nativeReady ??= WebAssembly.instantiateStreaming(fetch(wasmUrl))
+                nativeReady ??= loadWasm()
                     .then(({ instance }) => {
                         GWor.Hydro.bindPriorityFlood(instance);
                         GWor.AtlasCoastField.bind(instance);
@@ -36,8 +45,8 @@
             }
             catch (error) {
                 // WASM 加载失败时降级到 JS 兜底内核继续服务同一条消息，不再整条拒绝。
-                GWor.Hydro.bindPriorityFloodFallback();
-                GWor.AtlasCoastField.bindFallback();
+                GWor.Hydro?.bindPriorityFloodFallback?.();
+                GWor.AtlasCoastField?.bindFallback?.();
                 if (GWor.Climate && GWor.Climate.bindBlurFallback) GWor.Climate.bindBlurFallback();
                 if (GWor.Planet && GWor.Planet.bindResampleFallback) GWor.Planet.bindResampleFallback();
                 if (GWor.Planet && GWor.Planet.bindErodeFallback) GWor.Planet.bindErodeFallback();

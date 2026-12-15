@@ -243,7 +243,7 @@ if (manifestPath) {
   else
     fail(`缓存戳未同步: config=${cfgStamp} main=${mainStamp} worker=${workerStamp}（三处必须同批抬戳）`);
 
-  // 6b) 城市场景：index 的 town-view.js、town-view BUILD、town-worker 的 site/skeleton/landform、lab.html 的 town-lab.js 同批
+  // 6b) 城市场景：index 的 town-view.js、town-view BUILD、town-worker 全部转换子模块、lab.html 的 town-lab.js 同批
   const townView = readIf("engine/town/town-view.js");
   const townBuildM = townView.match(/var BUILD = "([^"]+)"/);
   const townStamp = stampInHtml("town/town-view.js");
@@ -254,13 +254,24 @@ if (manifestPath) {
     const m = townWorkerSrc.match(new RegExp(`"${name.replace(".", "\\.")}\\?build=([^"]+)"`));
     return m ? m[1] : null;
   };
-  const townSubBad = ["site.js", "skeleton.js", "landform.js", "graph.js", "worker-entry.js"].filter((n) => twSubStamp(n) !== townStamp);
+  const handWrittenTown = new Set([
+    "institution-placement.js", "institution-grounds.js", "bridge-water.js",
+    "civic-prefabs.js", "tree-ground.js", "fort-courts.js",
+    "region-biomes.js", "region-naturals.js", "region-landscape.js", "region-texture.js",
+  ]);
+  const townWorkerConverted = [...townWorkerSrc.matchAll(/"([a-z0-9\-]+\.js)\?build=([^"]+)"/g)]
+    .filter((m) => !handWrittenTown.has(m[1]));
+  const townRequired = ["site.js", "skeleton.js", "landform.js", "graph.js", "worker-entry.js"];
+  const townSubBad = [
+    ...townRequired.filter((n) => twSubStamp(n) !== townStamp),
+    ...townWorkerConverted.filter((m) => m[2] !== townStamp).map((m) => `${m[1]}=${m[2]}`),
+  ];
   if (townBuildM && townStamp && townBuildM[1] === townStamp && townSubBad.length === 0 && townLabM && townLabM[1] === townStamp)
-    ok(`town 批缓存戳全同步 (${townStamp}: town-view/BUILD/town-worker子模块/town-lab)`);
+    ok(`town 批缓存戳全同步 (${townStamp}: town-view/BUILD/town-worker全部${townWorkerConverted.length}个转换子模块/town-lab)`);
   else
-    fail(`town 批缓存戳不同步: index=${townStamp} BUILD=${townBuildM?.[1]} lab=${townLabM?.[1]} subBad=${townSubBad.join(",")}`);
+    fail(`town 批缓存戳不同步: index=${townStamp} BUILD=${townBuildM?.[1]} lab=${townLabM?.[1]} subBad=${[...new Set(townSubBad)].join(",")}`);
 
-  // 6c) 子 Worker 外层 new Worker 缓存戳必须严格等于主 RESOURCE_BUILD
+  // 6c) 子 Worker 外层 new Worker 缓存戳（含 export/city/creation-analysis/deep-atlas）必须严格等于主 RESOURCE_BUILD
   const workerSrc = readIf("engine/core/worker.js");
   const rbM = workerSrc.match(/RESOURCE_BUILD\s*=\s*["']([^"']+)["']/);
   const rb = rbM ? rbM[1] : null;
@@ -269,10 +280,22 @@ if (manifestPath) {
   const saveM = studio.match(/creation-save-worker\.js\?build=([^'"]+)/);
   const mapImp = readIf("engine/app/map-import.js");
   const imgWorkerM = mapImp.match(/image-import-worker\.js\?build=([^'"]+)/);
-  if (rb && coastM?.[1] === rb && saveM?.[1] === rb && imgWorkerM?.[1] === rb)
-    ok(`子 Worker 外层加载戳与 RESOURCE_BUILD 同步 (${rb}: coast/save/image-import)`);
+  const exportStudio = readIf("engine/app/export-studio.js");
+  const expWorkerM = exportStudio.match(/export-worker\.js\?build=([^'"]+)/);
+  const cityMapSrc = readIf("engine/citygen/assets/city-map.js");
+  const cityWorkerM = cityMapSrc.match(/city-worker\.js\?build=([^'"]+)/);
+  const taSrc = readIf("engine/app/terrain-analysis.js");
+  const taHtmlStamp6c = stampInHtml("app/terrain-analysis.js");
+  const taWorkerOk = taHtmlStamp6c === rb && (
+    /creation-analysis-worker\.js/.test(taSrc) && /workerUrl\.search\s*=\s*scriptUrl\.search/.test(taSrc)
+    || new RegExp(`creation-analysis-worker\\.js\\?build=${rb}`).test(taSrc)
+  );
+  const deepAtlasExists = fs.existsSync(path.join(siteDir, "engine/core/deep-atlas.js"));
+  const deepAtlasStampOk = deepAtlasExists && /deep-atlas\.js\?build=['"]\s*\+\s*RESOURCE_BUILD/.test(workerSrc);
+  if (rb && coastM?.[1] === rb && saveM?.[1] === rb && imgWorkerM?.[1] === rb && expWorkerM?.[1] === rb && cityWorkerM?.[1] === rb && taWorkerOk && deepAtlasStampOk)
+    ok(`子 Worker 外层加载戳与 RESOURCE_BUILD 同步 (${rb}: coast/save/image-import/export/city/analysis/deep-atlas)`);
   else
-    fail(`子 Worker 外层加载戳未与 RESOURCE_BUILD(${rb}) 同步: coast=${coastM?.[1]} save=${saveM?.[1]} image-import=${imgWorkerM?.[1]}`);
+    fail(`子 Worker 外层加载戳未与 RESOURCE_BUILD(${rb}) 同步: coast=${coastM?.[1]} save=${saveM?.[1]} image-import=${imgWorkerM?.[1]} export=${expWorkerM?.[1]} city=${cityWorkerM?.[1]} analysis=${taWorkerOk} deep-atlas=${deepAtlasStampOk}`);
 
   const studioStamp = stampInHtml("app/creation-studio.js");
   if (rb && studioStamp === rb) ok(`creation-studio.js 戳与 RESOURCE_BUILD 同步 (${studioStamp})`);
@@ -358,7 +381,30 @@ if (isDefaultRepoSite) {
   else fail(`发现未登记进 scripts/build-ts.cjs 的 TS 文件: ${unregisteredTs.join(", ")}`);
 
   if (fs.existsSync(path.join(root, ".git"))) {
-    const outFiles = registeredPairs.map((m) => m[2]).filter((o) => !o.startsWith("android/"));
+    const assembledGenerated = [
+      "site/engine/app/world-package.js",
+      "site/engine/globe/globe-bundle.js",
+      "site/engine/app/terrain-analysis.wasm",
+      "site/engine/town/town-worker.js",
+      "site/engine/town/town-lab.js",
+      "site/engine/core/worker.js",
+      "site/engine/core/creation.js",
+      "site/engine/core/noise.js",
+      "site/engine/core/climate.js",
+      "site/engine/core/hydro.js",
+      "site/engine/core/planet.js",
+      "site/engine/core/render.js",
+      "site/engine/core/society.js",
+      "site/engine/core/history/polity.js",
+      "site/engine/app/main.js",
+      "site/engine/app/timeline.js",
+      "site/engine/app/creation-studio.js",
+      "site/engine/app/map.js",
+    ];
+    const outFiles = [...new Set([
+      ...registeredPairs.map((m) => m[2]).filter((o) => !o.startsWith("android/")),
+      ...assembledGenerated,
+    ])];
     // 使用单次 git check-ignore --stdin 校验，避免 Windows 命令行长度限制
     let ignored = new Set();
     try {
@@ -374,7 +420,7 @@ if (isDefaultRepoSite) {
       }
     }
     const unignored = outFiles.filter((o) => !ignored.has(o));
-    if (unignored.length === 0) ok(`三表守门: build-ts.cjs 的 ${outFiles.length} 个 site/ 输出均被 .gitignore 覆盖`);
+    if (unignored.length === 0) ok(`三表守门: 全部 ${outFiles.length} 个 site/ 构建/拼装/打包输出均被 .gitignore 覆盖`);
     else fail(`发现未被 .gitignore 覆盖的构建输出 (前 10 个): ${unignored.slice(0, 10).join(", ")}`);
 
     // 7a2) 已跟踪文件守门：生成产物被强制 add 入库（被忽略规则挡不住已跟踪文件）、
@@ -383,12 +429,7 @@ if (isDefaultRepoSite) {
     const tracked = execFileSync("git", ["ls-files"], { cwd: root, encoding: "utf8" }).split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
     const generatedSet = new Set([
       ...registeredPairs.map((m) => m[2]),
-      "site/engine/globe/globe-bundle.js", "site/engine/app/terrain-analysis.wasm",
-      "site/engine/town/town-worker.js", "site/engine/town/town-lab.js",
-      "site/engine/core/worker.js", "site/engine/core/creation.js", "site/engine/core/noise.js",
-      "site/engine/core/climate.js", "site/engine/core/hydro.js", "site/engine/core/planet.js",
-      "site/engine/core/render.js", "site/engine/core/society.js", "site/engine/core/history/polity.js",
-      "site/engine/app/main.js", "site/engine/app/timeline.js", "site/engine/app/creation-studio.js", "site/engine/app/map.js",
+      ...assembledGenerated,
     ]);
     const generatedPrefixes = ["site/engine/core/parts/", "site/engine/core/history/parts/", "site/engine/app/parts/"];
     const trackedGenerated = tracked.filter((f) => generatedSet.has(f) || generatedPrefixes.some((p) => f.startsWith(p)));

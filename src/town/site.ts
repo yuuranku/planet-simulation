@@ -321,12 +321,28 @@
   };
   // 寻路内核（Rust path.rs）：无回调时整表进出、堆序与 JS 逐字一致；
   // 带 canTraverse 回调的调用（湖岸 straight/clear 判定）留在 JS，两处都是低频。
+  const trapMapTown: WeakMap<object, Set<() => void>> = ((globalThis as any).__atlasWasmTraps ||= new WeakMap());
+  function registerWasmTrapTown(ex: any, fb: () => void) {
+    if (!ex || typeof ex !== 'object') return;
+    let set = trapMapTown.get(ex);
+    if (!set) trapMapTown.set(ex, set = new Set());
+    set.add(fb);
+  }
+  function poisonWasmTown(ex: any, fb: () => void) {
+    const set = ex && trapMapTown.get(ex);
+    if (set) {
+      trapMapTown.delete(ex);
+      for (const fn of set) try { fn(); } catch (_) { }
+    }
+    fb();
+  }
   let pathKernel: any;
   function bindTownPaths(instance: any) {
     const expathKernel = instance && instance.exports;
     // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
     if (!expathKernel || !expathKernel.memory || ['path_astar','path_buffer','path_dijkstra','path_prepare'].some(n => typeof expathKernel[n] !== 'function')) { bindTownPathsFallback(); return; }
     pathKernel = expathKernel;
+    registerWasmTrapTown(expathKernel, bindTownPathsFallback);
     }
   function bindTownPathsFallback() {
     pathKernel = null;
@@ -335,8 +351,15 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1705-fix4', self.location.href);
-        const { instance } = await WebAssembly.instantiateStreaming(fetch(wasmUrl));
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1705-fix5', self.location.href);
+        const res = await fetch(wasmUrl);
+        if (!res.ok) throw new Error('WASM HTTP ' + res.status);
+        let loaded: any;
+        if (typeof WebAssembly.instantiateStreaming === 'function') {
+          try { loaded = await WebAssembly.instantiateStreaming(res.clone()); } catch (_) { }
+        }
+        if (!loaded) loaded = await WebAssembly.instantiate(await res.arrayBuffer());
+        const { instance } = loaded;
         bindTownPaths(instance);
         bindCostKernel(instance);
         bindTerrainPrep(instance);
@@ -352,15 +375,19 @@
     if (pathKernel && !canTraverse && typeof pathKernel.path_astar === 'function') {
       const N = n * n;
       if (Number.isInteger(n) && n > 0 && cost.length === N && start >= 0 && start < N && goal >= 0 && goal < N) {
+        // 钳制到 u32 范围：防止 Infinity 截断为 0（必无路）或负值截断为 4294967295（行为反转）。
+        const limitU32 = maxExpand <= 0 ? 0 : !Number.isFinite(maxExpand) || maxExpand >= 0xFFFFFFFF ? 0xFFFFFFFF : Math.floor(maxExpand);
+        if (limitU32 === 0) return start === goal ? [start] : null;
+        const kernel = pathKernel;
         try {
-          const { memory, path_prepare, path_buffer, path_astar } = pathKernel;
+          const { memory, path_prepare, path_buffer, path_astar } = kernel;
           if (path_prepare(n, 0)) {
             new Float32Array(memory.buffer, path_buffer(0), N).set(cost);
-            const len = path_astar(n, start, goal, hScale, maxExpand);
+            const len = path_astar(n, start, goal, hScale, limitU32);
             if (len > 0) return Array.from(new Int32Array(memory.buffer, path_buffer(4), len));
             return null;
           }
-        } catch (e) { bindTownPathsFallback(); }
+        } catch (e) { poisonWasmTown(kernel, bindTownPathsFallback); }
       }
     }
     return astarJs(n, cost, start, goal, hScale, maxExpand, canTraverse);
@@ -370,15 +397,16 @@
       const N = n * n;
       const srcs = sources instanceof Int32Array ? sources : Int32Array.from(sources || []);
       if (Number.isInteger(n) && n > 0 && cost.length === N) {
+        const kernel = pathKernel;
         try {
-          const { memory, path_prepare, path_buffer, path_dijkstra } = pathKernel;
+          const { memory, path_prepare, path_buffer, path_dijkstra } = kernel;
           if (path_prepare(n, srcs.length)) {
             new Float32Array(memory.buffer, path_buffer(0), N).set(cost);
             new Int32Array(memory.buffer, path_buffer(5), srcs.length).set(srcs);
             path_dijkstra(n, srcs.length);
             return new Float32Array(memory.buffer, path_buffer(1), N).slice();
           }
-        } catch (e) { bindTownPathsFallback(); }
+        } catch (e) { poisonWasmTown(kernel, bindTownPathsFallback); }
       }
     }
     return dijkstraJs(n, cost, sources);
@@ -527,6 +555,7 @@
     // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
     if (!excostKernel || !excostKernel.memory || ['cost_buffer','cost_prepare','cost_run'].some(n => typeof excostKernel[n] !== 'function')) { bindCostKernelFallback(); return; }
     costKernel = excostKernel;
+    registerWasmTrapTown(excostKernel, bindCostKernelFallback);
     }
   function bindCostKernelFallback() {
     costKernel = null;
@@ -569,7 +598,8 @@
           const near = Math.min(site.shoreD[k], Math.max(0, site.riverD[k]));
           attract[k] = 1 - p.waterAttract * Math.exp(-near / 350) * 0.6;
         }
-        const { memory, cost_prepare, cost_buffer, cost_run } = costKernel;
+        const kernel = costKernel;
+        const { memory, cost_prepare, cost_buffer, cost_run } = kernel;
         try {
         if (cost_prepare(n, fine.nf, Number(hasSnow), Number(hasRealm), Number(attractOn), Number(!!deep), Number(sealed), Number(!!ancient), Number(creekOn))) {
           let buffer = memory.buffer;
@@ -592,7 +622,7 @@
           buffer = memory.buffer;
           return new Float32Array(buffer, cost_buffer(0), N).slice();
         }
-        } catch (e) { bindCostKernelFallback(); }
+        } catch (e) { poisonWasmTown(kernel, bindCostKernelFallback); }
       }
     }
     return buildCostJs(site, p, forBuild);

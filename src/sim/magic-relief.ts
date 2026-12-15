@@ -10,7 +10,7 @@
         const ridged = (x: number) => (1 - Math.abs(x)) ** 3;
         const eyes = M.sites.filter((s: any) => s.metrics.region === 1);
         const dx = TAU/W;
-        let top = 0, bottom = 0;
+        let top = -Infinity, bottom = Infinity;
         for (let y = 0; y < H; y++) {
             const lat = dx * (y + .5), sin = Math.sin(lat), cos = Math.cos(lat);
             for (let x = 0; x < W; x++) {
@@ -61,8 +61,8 @@
                 if (elev[i]<bottom) bottom=elev[i];
             }
         }
-        P.minE = bottom;
-        P.maxE = top;
+        P.minE = Number.isFinite(bottom) ? bottom : 0;
+        P.maxE = Number.isFinite(top) ? top : 0;
     }
 
     function climate(M: any, K: any) {

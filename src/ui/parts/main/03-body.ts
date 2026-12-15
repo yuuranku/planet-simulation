@@ -815,12 +815,47 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             renderSaved();
         return rec;
     }
-    // 关联的世界文件句柄（File System Access）：按世界 key 存在 IndexedDB，刷新页面后仍记得保存位置
+    // 关联的世界文件句柄（File System Access）：优先按记录版本键存在 IndexedDB，向后兼容旧 key，刷新页面后仍记得保存位置
+    const fileHandleKey = (recOrKey: any) => {
+        if (recOrKey && typeof recOrKey === 'object')
+            return `${recOrKey.key ?? ''}\0${recOrKey.engineVersion ?? ''}\0${recOrKey.rulesVersion ?? ''}`;
+        const s = String(recOrKey ?? '');
+        return s.includes('\0') ? s : `${s}\0${VER}\0${G.HumanRules.VERSION}`;
+    };
+    const fileLegacyKey = (recOrKey: any) => {
+        if (recOrKey && typeof recOrKey === 'object') return String(recOrKey.key ?? '');
+        const s = String(recOrKey ?? '');
+        const idx = s.indexOf('\0');
+        return idx >= 0 ? s.slice(0, idx) : s;
+    };
     const files = (() => {
         const open = () => G.WorldStore.openDb('planet-forge-files', 1, 'h');
         const tx = (mode: any, fn: any) => open().then((db: any) => new Promise((res: any, rej: any) => { const t = db.transaction('h', mode), q = fn(t.objectStore('h')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
-        return { get: (k: any) => tx('readonly', (s: any) => s.get(k)).catch(() => null), set: (k: any, h: any) => tx('readwrite', (s: any) => s.put(h, k)).catch(() => null), del: (k: any) => tx('readwrite', (s: any) => s.delete(k)).catch(() => null),
-            transfer: (from: any, to: any) => G.WorldStore.moveFileHandle ? G.WorldStore.moveFileHandle(from, to).catch(() => null) : tx('readwrite', (s: any) => s.get(from)).then((h: any) => h ? tx('readwrite', (s: any) => s.put(h, to)) : null).catch(() => null) };
+        const move = (a: string, b: string) => G.WorldStore.moveFileHandle
+            ? G.WorldStore.moveFileHandle(a, b).catch(() => null)
+            : tx('readwrite', (s: any) => s.get(a)).then((h: any) => h ? tx('readwrite', (s: any) => s.put(h, b)) : null).catch(() => null);
+        return {
+            get: async (k: any) => {
+                const vk = fileHandleKey(k), lk = fileLegacyKey(k);
+                const h = await tx('readonly', (s: any) => s.get(vk)).catch(() => null);
+                if (h) return h;
+                if (lk && lk !== vk) return tx('readonly', (s: any) => s.get(lk)).catch(() => null);
+                return null;
+            },
+            set: (k: any, h: any) => tx('readwrite', (s: any) => s.put(h, fileHandleKey(k))).catch(() => null),
+            del: async (k: any, keepLegacy?: boolean) => {
+                const vk = fileHandleKey(k), lk = fileLegacyKey(k);
+                await tx('readwrite', (s: any) => s.delete(vk)).catch(() => null);
+                if (!keepLegacy && lk && lk !== vk) await tx('readwrite', (s: any) => s.delete(lk)).catch(() => null);
+            },
+            transfer: async (from: any, to: any) => {
+                const fv = fileHandleKey(from), tv = fileHandleKey(to), fl = fileLegacyKey(from);
+                const hasVer = await tx('readonly', (s: any) => s.get(fv)).catch(() => null);
+                if (hasVer) return move(fv, tv);
+                if (fl && fl !== fv) return move(fl, tv);
+                return null;
+            }
+        };
     })();
     const canPick = () => typeof window.showSaveFilePicker === 'function';
     const FILE_TYPES = [{ description: '星球推演世界文件', accept: { 'application/zip': ['.zip'] } }];
@@ -853,7 +888,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const { blob, markers, names } = data;
         const what = ['生成设置与种子', rec.state.terrainInput ? '原始地图' : '', rec.people?.length ? `${rec.people.length} 位人物` : '', Object.keys(names).length ? '改名' : '', markers.length ? `${markers.length} 个标记` : ''].filter(Boolean).join('、');
         const tail = G.BuiltinEarth.matches(rec.key) ? "已包含实测底图。个人档案同时保存推演设置、编辑和标注。" : `记录了${what}；打开时会按同样设置重新推演${rec.ms ? `（约 ${secs(rec.ms)} 秒）` : ''}。`;
-        const linked = mode === 'saveAs' ? null : await files.get(rec.key);
+        const linked = mode === 'saveAs' ? null : await files.get(rec);
         if (linked) {
             try {
                 await writeHandle(linked, blob);
@@ -871,7 +906,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             try {
                 const h = await window.showSaveFilePicker({ suggestedName: `${rec.name}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
                 await writeHandle(h, blob);
-                await files.set(rec.key, h);
+                await files.set(rec, h);
                 renderFileInfo();
                 toastMain(`已保存到你选的位置「${h.name}」（${APP_VER}）：${tail}之后“保存到世界文件”会直接更新这个文件。`, 7000);
                 return true;
@@ -894,7 +929,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     // 各处显示“已关联的世界文件”
     async function fileInfo(key: any) { const h = await files.get(key); return h ? h.name : ''; }
     function renderFileInfo() {
-        document.querySelectorAll('[data-fileinfo]').forEach(async (el: any) => { const n = await fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
+        document.querySelectorAll('[data-fileinfo]').forEach(async (el: any) => { const n = await fileInfo(el.dataset.filever || el.dataset.fileinfo); el.hidden = !n; if (n)
             el.querySelector('b')!.textContent = n; });
         const cur = appMain.state ? G.Config.encode(appMain.state) : null, mi = mainDollar('menuFile');
         if (mi) {
@@ -951,8 +986,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
             const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
             if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
-            if (G.Evidence) await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
             const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
+            if (G.Evidence) await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
             const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
             // 推演未成功前，保留同键旧世界和原来的文件关联；失败重试复用此次导入参数。
             const options: any = { importedRecord, importHandle: f.upgradedFrom ? null : handle };
@@ -968,7 +1003,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     function renderSaved() {
         const list = loadSaved();
         mainDollar('savedBody').innerHTML = (list.length ? list.map((w: any, i: any) => `<div class="saved-item"><img src="${escMain(w.builtin || /^data:image\/(jpeg|png);base64,/.test(w.thumb || '') ? w.thumb : '')}" alt=""><div><b>${escMain(w.name)}</b><small>${escMain(w.summary || '')}<br>种子 ${w.state.seed}${w.builtin ? (w.updated ? ' · 本机个人地球' : ' · 待推演') : ' · 保存于 ' + new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}</small>
-      <small class="file-info" data-fileinfo="${w.key}" hidden>世界文件：<b></b></small>
+      <small class="file-info" data-fileinfo="${escMain(w.key)}" data-filever="${escMain(fileHandleKey(w))}" hidden>世界文件：<b></b></small>
       <div class="row"><button class="chip primary" data-open="${i}">打开</button>${w.builtin ? `<button class="chip" data-export="${i}">导出地球存档</button>` : `<button class="chip" data-rename="${i}">改名</button><button class="chip" data-export="${i}">保存到文件</button><button class="chip" data-saveas="${i}">另存为…</button><button class="chip" data-delete="${i}">删除</button>`}</div></div></div>`).join('')
             : '<p class="saved-empty">还没有保存的世界。每次推演完成都会自动保存在这个浏览器里；也可以从菜单导入之前导出的世界文件。</p>')
             + '<p class="saved-note">世界文件包含生成设置、原始地图、人物、改名与标记；打开时按当前规则重新推演世界。保存到文件时可以自选位置。</p>'
@@ -1021,8 +1056,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？`)) {
             const nextList = list.filter((_: any, k: any) => k !== i);
             const ok = await storeSaved(nextList);
-            if (ok && !loadSaved().some((x: any) => x.key === w.key))
-                await files.del(w.key);
+            if (ok)
+                await files.del(w, loadSaved().some((x: any) => x.key === w.key));
             renderSaved();
         }
     });
@@ -1099,10 +1134,12 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const oldState = appMain.state, oldNames = appMain.names, oldPeople = appMain.people, oldData = appMain.data, oldView = { ...map.view };
         let committed: any = false;
         const install = (m: any, state: any, names: any, people: any, worldKey: any, pending: any = false) => {
+            if (m.worldGen !== undefined)
+                appMain._worldGen = m.worldGen;
             appMain.state = state;
             appMain.names = names;
             appMain.people = people;
-            m.cfg = oldData.cfg;
+            m.cfg = G.Config.toCfg(state);
             G.Timeline?.reset();
             appMain.data = m;
             G.DeepMap.reset(appMain);
@@ -1237,8 +1274,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 if (w.builtin) return false;
                 const nextList = loadSaved().filter((x: any) => !(x.key === w.key && x.engineVersion === w.engineVersion && (w.rulesVersion === undefined || x.rulesVersion === w.rulesVersion)));
                 const ok = await storeSaved(nextList);
-                if (ok && !loadSaved().some((x: any) => x.key === w.key))
-                    await files.del(w.key);
+                if (ok)
+                    await files.del(w, loadSaved().some((x: any) => x.key === w.key));
                 return ok;
             },
             renameWorld: renameSavedWorld,

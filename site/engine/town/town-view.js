@@ -4650,11 +4650,13 @@
   function loadTags() {
     const T2 = ensureTags();
     if (!T2) return;
-    tagKey = opts.tagKey || "";
+    if (T2.flush) T2.flush();
+    const nextKey = opts.tagKey || "";
+    tagKey = nextKey;
     const doc = tagKey && self.Evidence.townDoc ? self.Evidence.townDoc(tagKey) : null;
     const o = opts;
     tagsReady.then(() => {
-      if (opts === o) T2.load(doc, []);
+      if (opts === o && tagKey === nextKey) T2.load(doc, []);
     });
   }
   function toggleTags() {
@@ -4828,6 +4830,7 @@
       worker.onmessage = (e) => onWorker(e.data);
       worker.onerror = (e) => {
         busy = false;
+        syncOnlyJob = -1;
         requested.clear();
         pendingAudit = false;
         workerSyncedJob = -1;
@@ -4840,7 +4843,7 @@
     }
     return worker;
   }
-  var BUILD = "1705-town4";
+  var BUILD = "1705-town5";
   let syncOnlyJob = -1;
   function onWorker(m) {
     if (m.job !== job) return;
@@ -4877,10 +4880,12 @@
       requested.clear();
       lru = [];
       if (siteKey) {
-        const cache = siteCache.get(opts.host.data);
-        cache.delete(siteKey);
-        cache.set(siteKey, skeleton);
-        if (cache.size > 3) cache.delete(cache.keys().next().value);
+        const cache = opts?.host?.data && siteCache.get(opts.host.data);
+        if (cache) {
+          cache.delete(siteKey);
+          cache.set(siteKey, skeleton);
+          if (cache.size > 3) cache.delete(cache.keys().next().value);
+        }
       }
       syncAxes();
       resize();
@@ -5047,14 +5052,18 @@
       worker = null;
       busy = false;
       workerSyncedJob = -1;
+    } else if (worker) {
+      worker.postMessage({ type: "cancel" });
+      workerSyncedJob = -1;
     }
     metrics.tSkeletonSent = performance.now();
     metrics.detailBlocks = 0;
     metrics.detailWorkerMs = 0;
     const city = input.city, site = city.heritage || city.naturalSite || city.workSite || city.wonderSite;
+    const cacheableSite = site && (!city.heritage || city.heritage.ruined != null);
     siteKey = null;
     metrics.cacheHit = false;
-    if (site && opts.host.data) {
+    if (cacheableSite && opts?.host?.data) {
       const world = opts.host.data;
       if (!siteCache.has(world)) siteCache.set(world, new Map());
       siteKey = JSON.stringify([input.key, site, city.lib, axes, variant]);
@@ -5413,14 +5422,26 @@
     status("正在读取" + viewKind() + "地形…");
     renderInfo();
     const myJob = ++job;
+    syncOnlyJob = -1;
     if (worker && busy) {
       worker.terminate();
       worker = null;
       busy = false;
       workerSyncedJob = -1;
+    } else if (worker) {
+      worker.postMessage({ type: "cancel" });
+      workerSyncedJob = -1;
     }
     const t1 = performance.now();
-    const m = await o.host.call(o.inputType || "cityInput", o.inputArgs ? { ...o.inputArgs, worldKey: o.host.worldKey() } : { idx: o.idx, worldKey: o.host.worldKey() });
+    let m;
+    try {
+      m = await o.host.call(o.inputType || "cityInput", o.inputArgs ? { ...o.inputArgs, worldKey: o.host.worldKey() } : { idx: o.idx, worldKey: o.host.worldKey() });
+    } catch (err) {
+      if (myJob !== job || opts !== o) return;
+      status(viewKind() + "载入失败：" + (err?.message || "地形读取出错"));
+      console.error(err);
+      return;
+    }
     if (myJob !== job || opts !== o) return;
     input = m && m.data;
     metrics.inputMs = +(performance.now() - t1).toFixed(1);
@@ -5430,7 +5451,15 @@
       return;
     }
     renderInfo();
-    const layout = await prepareLayout(input, o.store?.get());
+    let layout;
+    try {
+      layout = await prepareLayout(input, o.store?.get());
+    } catch (err) {
+      if (myJob !== job || opts !== o) return;
+      status(viewKind() + "载入失败：" + (err?.message || "布局参数出错"));
+      console.error(err);
+      return;
+    }
     if (myJob !== job || opts !== o) return;
     ({ axes, variant, labelNames } = layout);
     o._stored = layout.restored;
@@ -5439,15 +5468,23 @@
   }
   function close() {
     if (!box2 || box2.hidden) return;
-    if (tagsUI && tagsUI.isOpen) tagsUI.toggle(false);
+    if (tagsUI) {
+      if (tagsUI.flush) tagsUI.flush();
+      if (tagsUI.isOpen) tagsUI.toggle(false);
+    }
+    tagKey = "";
     box2.hidden = true;
     if (tagsUI) tagsUI.sync();
     document.body.classList.remove("town-open");
     job++;
+    syncOnlyJob = -1;
     if (worker && busy) {
       worker.terminate();
       worker = null;
       busy = false;
+      workerSyncedJob = -1;
+    } else if (worker) {
+      worker.postMessage({ type: "cancel" });
       workerSyncedJob = -1;
     }
     const o = opts;

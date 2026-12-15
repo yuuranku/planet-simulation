@@ -25,7 +25,8 @@
         }
         function cell(u: any, v: any) {
             const [dx,dy] = point(u,v);
-            return (y+Math.round(dy))*W+(W+x+Math.round(dx))%W;
+            const row = Math.max(0, Math.min(H - 1, y + Math.round(dy)));
+            return row * W + (W + x + Math.round(dx)) % W;
         }
         function local(dx: any, dy: any) {
             const a = lat-dy*step, b = dx*step;

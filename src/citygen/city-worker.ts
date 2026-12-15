@@ -5,7 +5,7 @@ interface Window {
     WorldAtlasCities?: any;
 }
 (self as any).window = self;
-importScripts('city-era.js', 'city-character.js', 'city-detail.js', 'city-site-libs.js', 'city-site.js');
+importScripts('city-era.js?build=1705-fix5', 'city-character.js?build=1705-fix5', 'city-detail.js?build=1705-fix5', 'city-site-libs.js?build=1705-fix5', 'city-site.js?build=1705-fix5');
 self.onmessage = (event: any): void => {
     const { id, recipe, siteContext, seed, grid } = event.data;
     try {

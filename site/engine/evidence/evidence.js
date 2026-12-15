@@ -7,6 +7,7 @@
     'use strict';
     /* 世界与实景共用面板和交互，按地点切换数据与坐标系；内存照片池跨实例共享。 */
     const sharedPhotos = new Map();
+    const pendingPhotos = new Map(); // id -> Set<() => void>，防止空串占位锁死与跨实例不重绘
     function makeEvidence(G, cfg) {
     const BASE = 'evidence/';
     const PIN_SCALE = 0.11; // 图钉素材像素 → 屏幕像素
@@ -108,12 +109,26 @@
         cfg.persist(S.doc);
     else if (app && app.persistEvidence)
         app.persistEvidence(); };
+    function schedulePersist(delay) {
+        clearTimeout(saveT);
+        saveT = setTimeout(() => { saveT = 0; persistNow(); }, delay);
+    }
+    function flushPending() {
+        if (!saveT) return;
+        clearTimeout(saveT);
+        saveT = 0;
+        persistNow();
+    }
+    function cancelPending() {
+        if (!saveT) return;
+        clearTimeout(saveT);
+        saveT = 0;
+    }
     function changed(all) {
         if (all)
             S.dirtyAll = true;
         render();
-        clearTimeout(saveT);
-        saveT = setTimeout(() => { persistNow(); }, 700);
+        schedulePersist(700);
         renderList();
         notify();
     }
@@ -165,6 +180,11 @@
         d.items = Array.isArray(d.items) ? d.items.filter(it => it && typeof it === 'object') : [];
         for (const it of d.items) {
             it.id = safeToken(it.id, 'i' + (d.seq++).toString(36));
+            it.x = Number.isFinite(+it.x) ? +it.x : 0;
+            it.y = Number.isFinite(+it.y) ? +it.y : 0;
+            it.h = Number.isFinite(+it.h) && +it.h > 0 ? +it.h : 40;
+            it.r = Number.isFinite(+it.r) ? +it.r : 0;
+            it.z = Number.isFinite(+it.z) ? +it.z : 0;
             if (it.asset != null) it.asset = safeToken(it.asset, '');
             if (it.on != null) it.on = safeToken(it.on, null);
             if (Array.isArray(it.binds)) it.binds = it.binds.map(b => safeToken(b, '')).filter(Boolean);
@@ -201,6 +221,7 @@
             p.style = safeToken(p.style, 'pin-01-red');
             p.x = +p.x; p.y = +p.y;
             p.on = p.on ? safeToken(p.on, null) : null;
+            p.size = Number.isFinite(+p.size) && +p.size > 0 ? clamp(+p.size, 0.2, 5) : 1;
             p.label = typeof p.label === 'string' ? p.label.slice(0, 500) : '';
         }
         d.threads = Array.isArray(d.threads) ? d.threads.filter(t => t && typeof t === 'object') : [];
@@ -284,15 +305,25 @@
     function photoUrl(id, cb) {
         if (!id)
             return '';
-        if (S.photos.has(id))
-            return S.photos.get(id);
-        S.photos.set(id, '');
-        photoDb.get(id).then(v => { if (v) {
-            S.photos.set(id, v);
-            S.dirtyAll = true;
-            render();
-            cb && cb();
-        } });
+        const cached = S.photos.get(id);
+        if (cached)
+            return cached;
+        const notifySelf = () => { S.dirtyAll = true; render(); cb && cb(); };
+        let waiters = pendingPhotos.get(id);
+        if (waiters) {
+            waiters.add(notifySelf);
+            return '';
+        }
+        waiters = new Set([notifySelf]);
+        pendingPhotos.set(id, waiters);
+        photoDb.get(id).then(v => {
+            const list = pendingPhotos.get(id);
+            pendingPhotos.delete(id);
+            if (v) {
+                S.photos.set(id, v);
+                if (list) for (const fn of list) try { fn(); } catch (_) { }
+            }
+        });
         return '';
     }
     function photoIds() {
@@ -713,7 +744,7 @@
         const st = `left:${(b.x * 100).toFixed(3)}%;top:${(b.y * 100).toFixed(3)}%;width:${((b.w || 0.6) * 100).toFixed(3)}%;`;
         if (b.type === 'photo') {
             const src = photoUrl(b.photo);
-            return `<div class="ev-pblock ev-f-${b.filter || 'none'}${b.border === 'none' ? '' : ' bordered'}${picked}" data-b="${i}" style="${st}transform:rotate(${b.r || 0}deg)"><img src="${src}" alt="" draggable="false">${editing ? '<i class="ev-grip" title="拖动；点一下选中后按 Delete 删除"></i><i class="ev-bdel in" data-del="' + i + '" title="删除这张照片">×</i>' : ''}</div>`;
+            return `<div class="ev-pblock ev-f-${b.filter || 'none'}${b.border === 'none' ? '' : ' bordered'}${picked}" data-b="${i}" style="${st}transform:rotate(${b.r || 0}deg)"><img src="${esc(src)}" alt="" draggable="false">${editing ? '<i class="ev-grip" title="拖动；点一下选中后按 Delete 删除"></i><i class="ev-bdel in" data-del="' + i + '" title="删除这张照片">×</i>' : ''}</div>`;
         }
         const font = `font-family:${fontStack(b.font || 'SpecialElite')};font-size:${(b.fs || 1).toFixed(3)}em;color:${b.color || '#1f1d1b'};`;
         const cls = 'ev-block' + (b.type === 'stamp' ? ' ev-stamp' : '') + (b.color === '#f3efe6' ? ' light' : '') + (/(SpecialElite|CourierPrime|CutiveMono)/.test(b.font || '') ? ' typed' : '') + picked;
@@ -726,11 +757,11 @@
         let html = '';
         if (it.kind === 'frame' && a) {
             const w = a.window || { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }, src = it.photo ? photoUrl(it.photo.id) : '';
-            html += `<div class="ev-window ev-f-${(it.photo && it.photo.filter) || 'none'}" style="left:${w.x * 100}%;top:${w.y * 100}%;width:${w.w * 100}%;height:${w.h * 100}%">${src ? `<img src="${src}" alt="" draggable="false">` : '<span>放照片</span>'}</div>`;
+            html += `<div class="ev-window ev-f-${(it.photo && it.photo.filter) || 'none'}" style="left:${w.x * 100}%;top:${w.y * 100}%;width:${w.w * 100}%;height:${w.h * 100}%">${src ? `<img src="${esc(src)}" alt="" draggable="false">` : '<span>放照片</span>'}</div>`;
         }
         if (it.kind === 'photo') {
             const src = photoUrl(it.photo && it.photo.id);
-            html += `<div class="ev-photo-solo${it.photo && it.photo.cut ? ' cut' : ''} ev-f-${(it.photo && it.photo.filter) || 'none'}">${src ? `<img src="${src}" alt="" draggable="false">` : ''}</div>`;
+            html += `<div class="ev-photo-solo${it.photo && it.photo.cut ? ' cut' : ''} ev-f-${(it.photo && it.photo.filter) || 'none'}">${src ? `<img src="${esc(src)}" alt="" draggable="false">` : ''}</div>`;
         }
         else if (a)
             html += `<img class="ev-img" src="${BASE}assets/${a.file}" alt="" draggable="false">`;
@@ -1482,8 +1513,7 @@
             if (!b)
                 return;
             b.html = clean(be);
-            clearTimeout(saveT);
-            saveT = setTimeout(() => persistNow(), 900);
+            schedulePersist(900);
         });
         layer.addEventListener('focusin', e => { const be = e.target.closest('.ev-block'); if (be) {
             S.focusBlock = +be.dataset.b;
@@ -1646,7 +1676,7 @@
         window.addEventListener('resize', () => render());
     }
     let wheelT = 0;
-    function schedSave() { clearTimeout(saveT); saveT = setTimeout(() => persistNow(), 700); }
+    function schedSave() { schedulePersist(700); }
     function hitThread(sx, sy) {
         let best = null, bd = 8;
         for (const t of threadPaths)
@@ -2934,7 +2964,7 @@
         const body = panel.querySelector('#evBody');
         if (!body || S.tab !== 'list')
             return;
-        const row = (k, id, dot, text, sub) => `<div class="ev-row" role="button" tabindex="0" data-p="go" data-k="${k}" data-id="${id}">${dot}<span class="ev-row-t">${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><button class="ev-rm" data-p="rm" data-k="${k}" data-id="${id}" title="删除">×</button></div>`;
+        const row = (k, id, dot, text, sub) => `<div class="ev-row" role="button" tabindex="0" data-p="go" data-k="${esc(k)}" data-id="${esc(id)}">${dot}<span class="ev-row-t">${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><button class="ev-rm" data-p="rm" data-k="${esc(k)}" data-id="${esc(id)}" title="删除">×</button></div>`;
         const sec = (name, list, empty) => `<h4>${name} · ${list.length}</h4>${list.length ? list.join('') : `<p class="ev-note">${empty}</p>`}`;
         const sheets = items().filter(isSheet), props = items().filter(i => !isSheet(i));
         const where = it => it.on ? `贴在「${sheetTitle(itemById(it.on) || {})}」上` : '地图上';
@@ -3110,6 +3140,7 @@
         return d;
     }
     function load(doc, markers) {
+        cancelPending();
         if (board) switchBoard(null);
         exitEdit(true);
         clearDom();
@@ -3165,7 +3196,7 @@
         const remap = new Map();
         const validIds = new Set();
         for (const [id, v] of Object.entries(map)) {
-            if (!/^ph[a-z0-9]+$/.test(id) || typeof v !== 'string' || !/^data:image\/(webp|jpeg|png);base64,/.test(v)) continue;
+            if (!/^ph[a-z0-9]+$/.test(id) || typeof v !== 'string' || v.length > 25 * 1024 * 1024 || !/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(v)) continue;
             validIds.add(id);
             const prior = S.photos.get(id) || await photoDb.get(id);
             if (prior === v) continue;
@@ -3247,8 +3278,7 @@
             renderBody();
             notify();
         }
-        clearTimeout(saveT);
-        saveT = setTimeout(persistNow, 500);
+        schedulePersist(500);
     }
     function addWorldPin(opts) {
         if (!opts || !Number.isFinite(+opts.x) || !Number.isFinite(+opts.y)) return null;
@@ -3262,8 +3292,7 @@
             renderList();
             notify();
         }
-        clearTimeout(saveT);
-        saveT = setTimeout(persistNow, 300);
+        schedulePersist(300);
         return p;
     }
     function snapshot() {
@@ -3317,7 +3346,7 @@
         render();
     }
     let onOpenHook = null;
-    return { init, toggle, load, setHidden, snapshot, markers, addWorldPin, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = {}; if (t && typeof t === 'object' && !Array.isArray(t)) { for (const [tk, tv] of Object.entries(t)) { if (tk !== '__proto__' && tk !== 'constructor' && tk !== 'prototype' && tv && typeof tv === 'object') TOWNS[tk] = normDoc(clone(tv)); } } }, sync, refreshList: () => renderList(), handleShortcut: op => { if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, get _S() { return S; } };
+    return { init, toggle, load, flush: flushPending, cancelPending, setHidden, snapshot, markers, addWorldPin, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = {}; if (t && typeof t === 'object' && !Array.isArray(t)) { for (const [tk, tv] of Object.entries(t)) { if (tk !== '__proto__' && tk !== 'constructor' && tk !== 'prototype' && tv && typeof tv === 'object') TOWNS[tk] = normDoc(clone(tv)); } } }, sync, refreshList: () => renderList(), handleShortcut: op => { if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, get _S() { return S; } };
     }
     G0.makeEvidence = makeEvidence;
     G0.Evidence = makeEvidence(G0, {});

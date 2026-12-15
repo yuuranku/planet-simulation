@@ -30,8 +30,21 @@
       park: "#" + garden4
     }];
   }));
-  function landscapeArt({ zone, cover }: any) {
-    return palettes[cover] || palettes[zone];
+  // 院落裸地、树冠和幸存耕地沿用同一地方材料，保持与城外地表的过渡。
+  const realmPaint: Record<string, string[]> = {
+    "永燃火原": ["946844", "a59058", "69523b", "b78c6e"],
+    "霜魂冰原": ["618582", "b4c7b5", "819d96", "d0dce0"],
+    "结晶荒原": ["676375", "aaa78e", "90839c", "b6adbc"],
+    "古灵森林": ["255847", "8eb481", "609060", "b0b395"],
+    "虚空裂隙": ["51435b", "aaa18e", "88728c", "b6a7ad"],
+    "魔瘴沼泽": ["4d5c44", "97a778", "747e60", "aaa389"],
+    "禁魔区": ["676956", "b9b08e", "94937c", "c2baa8"]
+  };
+  function landscapeArt({ zone, cover, realm, realmShare }: any) {
+    const art = palettes[cover] || palettes[zone], ink = realmPaint[realm];
+    if (!ink || realmShare < 0.2) return art;
+    const [wood, leaf, park, bare] = ink;
+    return { ...art, wood: "#" + wood, leaf: "#" + leaf, park: "#" + park, bare: "#" + bare, garden: rgb(leaf) };
   }
   function irrigationReach(site: any, x: number, y: number, slope: number, variation: number) {
     return (1 - site.freshWaterDistance(x, y) / (320 + 95 * variation)) * (1 - Math.min(1, slope / 0.22));

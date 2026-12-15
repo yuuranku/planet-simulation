@@ -163,6 +163,9 @@
             c.culture = c.civ;
             if (c.liege < 0) delete c.liege;
             if (affectedCountries.has(i)) delete c.gradCell;
+            if (old.countries[previous.country[i]] && e.name !== old.countries[previous.country[i]].name) {
+                c.nameOverride = e.name;
+            }
             if (!c.short || (old.countries[previous.country[i]] && e.name !== old.countries[previous.country[i]].name)) {
                 c.short = e.name.replace(/(王国|帝国|公国|联邦|共和国|汗国|王朝|城邦)$/, '') || e.name;
                 c.bare = c.short;
@@ -227,11 +230,14 @@
                 }
             return labelsAt(src, best);
         }
-        const cityIds = new Map(), citySources: any[] = [], cities = input.cities.map((e: any, i: any) => {
+        const cityIds = new Map(), citySources: any[] = [], oldCityToNew = new Int32Array((old.cities || []).length).fill(-1);
+        const cities = input.cities.map((e: any, i: any) => {
             if (cityIds.has(e.id))
                 throw Error('城市标识重复');
             cityIds.set(e.id, i);
             const j = previousIndex(old.cities, e), src = j >= 0 ? old.cities[j] : null, x = e.x * 2, y = e.y * 2;
+            if (j >= 0 && oldCityToNew[j] < 0)
+                oldCityToNew[j] = i;
             if (!Number.isFinite(x) || !Number.isFinite(y) || y < 0 || y >= P.H)
                 throw Error('城市位置无效');
             const fx = ((Math.floor(x) % P.W) + P.W) % P.W, fy = Math.floor(y), f = fy * P.W + fx;
@@ -323,12 +329,52 @@
         });
         // Archaeological sites are not editor cities. Keep them in the present world while history retains its original index space.
         (old.cities || []).forEach((site: any, i: any) => { if (site.tier !== 'site' || citySources.includes(site))
-            return; const x = ((Math.floor(site.x) % P.W) + P.W) % P.W, y = Math.max(0, Math.min(P.H - 1, Math.floor(site.y))), f = y * P.W + x; cities.push(Object.assign({}, site, H.land[f] ? labelsAt(site, f) : cityLabels(site, x, y), { baseIndex: world.historyCv ? site.baseIndex : i })); });
+            return; const x = ((Math.floor(site.x) % P.W) + P.W) % P.W, y = Math.max(0, Math.min(P.H - 1, Math.floor(site.y))), f = y * P.W + x; const ni = cities.length; oldCityToNew[i] = ni; cities.push(Object.assign({}, site, H.land[f] ? labelsAt(site, f) : cityLabels(site, x, y), { baseIndex: world.historyCv ? site.baseIndex : i })); });
+        const remapCity = (idx: any) => Number.isInteger(idx) && idx >= 0 && idx < oldCityToNew.length ? oldCityToNew[idx] : -1;
+        const remapRel = (idx: any) => Number.isInteger(idx) && idx >= 0 ? (oldToNew.religion[idx] ?? -1) : -1;
+        const wonders = old.wonders ? old.wonders.map((w: any) => w && w.city != null && w.city >= 0 ? { ...w, city: remapCity(w.city) } : w) : old.wonders;
+        const works = old.works ? old.works.map((wk: any) => !wk ? wk : {
+            ...wk,
+            ...(wk.city != null && wk.city >= 0 ? { city: remapCity(wk.city) } : {}),
+            ...(Array.isArray(wk.segs) ? { segs: wk.segs.map((seg: any) => !seg || !Array.isArray(seg.cities) ? seg : { ...seg, cities: seg.cities.map(remapCity).filter((ci: number) => ci >= 0) }) } : {})
+        }) : old.works;
+        const naturals = old.naturals ? old.naturals.map((nt: any) => {
+            if (!nt) return nt;
+            const nextNt: any = { ...nt };
+            if (nt.city != null && nt.city >= 0) nextNt.city = remapCity(nt.city);
+            if (Array.isArray(nt.cities)) nextNt.cities = nt.cities.map(remapCity).filter((ci: number) => ci >= 0);
+            if (nt.holyRel != null && nt.holyRel >= 0) nextNt.holyRel = remapRel(nt.holyRel);
+            if (Array.isArray(nt.holy)) nextNt.holy = nt.holy.map((hItem: any) => hItem && hItem.rel != null && hItem.rel >= 0 ? { ...hItem, rel: remapRel(hItem.rel) } : hItem).filter((hItem: any) => !hItem || hItem.rel == null || hItem.rel >= 0);
+            return nextNt;
+        }) : old.naturals;
+        const heritage = old.heritage ? old.heritage.map((he: any) => {
+            if (!he) return he;
+            const nextHe: any = { ...he };
+            if (he.city != null && he.city >= 0) nextHe.city = remapCity(he.city);
+            if (he.rel != null && he.rel >= 0) nextHe.rel = remapRel(he.rel);
+            return nextHe;
+        }) : old.heritage;
+        const oldRailLinks = Array.isArray(old.railLinks) ? old.railLinks : null;
+        const oldRailLines = (old.roads && Array.isArray(old.roads.rail)) ? old.roads.rail : [];
+        let railLinks = old.railLinks;
+        let remappedRailLines = oldRailLines;
+        if (oldRailLinks) {
+            const nextLinks: any[] = [], nextLines: any[] = [];
+            oldRailLinks.forEach((lk: any, idx: number) => {
+                const a = remapCity(lk.a), b = remapCity(lk.b);
+                if (a >= 0 && b >= 0) {
+                    nextLinks.push({ ...lk, a, b });
+                    if (idx < oldRailLines.length) nextLines.push(oldRailLines[idx]);
+                }
+            });
+            railLinks = nextLinks;
+            remappedRailLines = nextLines;
+        }
         cities.forEach((c: any) => { if (c.country >= 0 && c.tier !== 'site')
             countries[c.country].cities++; });
         if (!Array.isArray(input.roads) || !Array.isArray(input.waterways))
             throw Error('人文底稿缺少完整道路与水路');
-        const roads: any = { trunk: [], regional: [], local: [], sea: [], seaTrunk: [], rail: (old.roads && old.roads.rail) || [], river: (old.roads && old.roads.river) || [], riverTrunk: (old.roads && old.roads.riverTrunk) || [] };
+        const roads: any = { trunk: [], regional: [], local: [], sea: [], seaTrunk: [], rail: remappedRailLines, river: (old.roads && old.roads.river) || [], riverTrunk: (old.roads && old.roads.riverTrunk) || [] };
         // Keep editing provenance alongside the rendered geometry, in the same order.
         // City references use the published city indices, not transient draft IDs.
         const roadSources: any = { trunk: [], regional: [], local: [], sea: [] };
@@ -360,6 +406,7 @@
         const changedRoads = ['trunk', 'regional', 'local', 'sea', 'seaTrunk'].some(k => !sameLines(roads[k], old.roads?.[k] || []));
         const stats = Object.assign({}, old.stats, { countries: countries.length, looseCountries: countries.filter((c: any) => c.gradKm).length, provinces: provinces.length, settlements: cities.length });
         const Cv = Object.assign({}, old, { countries, provinces, cultures: tables.culture, languages: tables.language, religions: tables.religion, cities, stats,
+            wonders, works, naturals, heritage, ...(railLinks !== undefined ? { railLinks } : {}),
             country: coarse.country, province: coarse.province, culture: coarse.culture, language: coarse.language, religion: coarse.religion,
             countryF: fine.country, provinceF: fine.province, cultureF: fine.culture, languageF: fine.language, religionF: fine.religion, roads, roadSources, bridges: changedRoads ? [] : old.bridges, nominal: Int16Array.from(coarse.country) });
         // History and its original simulation data are intentionally shared and never modified.

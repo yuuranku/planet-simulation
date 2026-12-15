@@ -84,6 +84,7 @@ declare const procedural: any;
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exerodeKernel || !exerodeKernel.memory || ['erode_buffer','erode_finish','erode_prepare','erode_rng_state','erode_run','erode_seed'].some(n => typeof exerodeKernel[n] !== 'function')) { bindErodeFallback(); return; }
         erodeKernel = exerodeKernel;
+        registerWasmTrapPl(exerodeKernel, bindErodeFallback);
     }
     function bindErodeFallback() {
         erodeKernel = null; // JS 兜底即下方 erodeJs 原实现
@@ -91,9 +92,11 @@ declare const procedural: any;
     function erode(elev: Float32Array, W: number, H: number, count: number, rnd: any, onP: any, locked: any) {
         // Rust 路：随机流必须是带状态读写口的 mulberry32（续流消费与 JS 原实现一致）；
         // 分段推进，每段回报一次进度（与原实现相同的 32768 步进），跑完把状态写回 rnd。
-        if (erodeKernel && count > 0 && elev.length === W * H && rnd && typeof rnd.getState === 'function' && typeof rnd.setState === 'function') {
+        if (erodeKernel && count > 0 && Number.isInteger(W) && W > 0 && Number.isInteger(H) && H > 0 && elev.length === W * H && rnd && typeof rnd.getState === 'function' && typeof rnd.setState === 'function') {
+            const kernel = erodeKernel;
+            let inCallback = false;
             try {
-                const { memory, erode_prepare, erode_buffer, erode_seed, erode_run, erode_finish, erode_rng_state } = erodeKernel;
+                const { memory, erode_prepare, erode_buffer, erode_seed, erode_run, erode_finish, erode_rng_state } = kernel;
                 if (erode_prepare(W, H, rnd.getState() >>> 0)) {
                     const n = W * H;
                     new Float32Array(memory.buffer, erode_buffer(0), n).set(elev);
@@ -104,8 +107,11 @@ declare const procedural: any;
                         lk.fill(0);
                     erode_seed();
                     for (let d0 = 0; d0 < count; d0 += 32768) {
-                        if (onP)
+                        if (onP) {
+                            inCallback = true;
                             onP(d0 / count);
+                            inCallback = false;
+                        }
                         erode_run(Math.min(32768, count - d0));
                     }
                     erode_finish();
@@ -113,7 +119,10 @@ declare const procedural: any;
                     rnd.setState(erode_rng_state() | 0);
                     return;
                 }
-            } catch (e) { bindErodeFallback(); /* 内核 trap 后解绑，避免 RefCell 毒化后反复重试；落回 JS 原实现 */ }
+            } catch (e) {
+                if (inCallback) throw e;
+                poisonWasmPl(kernel, bindErodeFallback); /* 内核 trap 后联动熔断同实例，避免 RefCell/影栈毒化；落回 JS 原实现 */
+            }
         }
         erodeJs(elev, W, H, count, rnd, onP, locked);
     }

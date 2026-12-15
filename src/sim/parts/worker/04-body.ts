@@ -384,11 +384,12 @@
         const govDays = GWor.HistoryAdministration.presentValue(fields, fi, vi, true);
         const gov = GWor.HistoryAdministration.presentValue(fields, fi, vi, false);
         const groups: any[] = [];
-        if (land && region)
+        if (land && region && snapshot)
             for (let p = snapshot.offsets[region]; p < snapshot.offsets[region + 1]; p++) {
                 const culture = snapshot.culture[p];
-                const religion = snapshot.religion[p], source = world.historyCv || Cv;
-                groups.push({ species: snapshot.species[p], culture, cultureName: culture <= -2 ? world.Hc.D.ancient[-2 - culture].name : source.cultures[culture]?.name || null, religion, religionName: source.religions[religion]?.name || null, population: snapshot.population[p] });
+                const religion = snapshot.religion[p], source = fields.historyCv || Cv;
+                const ancientList = fields.Hc?.D?.ancient;
+                groups.push({ species: snapshot.species[p], culture, cultureName: culture <= -2 ? (ancientList?.[-2 - culture]?.name || null) : source.cultures[culture]?.name || null, religion, religionName: source.religions[religion]?.name || null, population: snapshot.population[p] });
             }
         const economy = human?.economy;
         return {
@@ -537,7 +538,7 @@
     // ---------- 生成后的覆盖层（等高线 / 风场 / 洋流 / 等压线 / 国界省界 / 专题注记）----------
     // 世界一建好就发 ready 让地图开始渲染，覆盖层拆成小块任务在后台分时推进：
     // 每个任务之间让出控制权，且瓦片渲染（STRIP_JOBS）优先，全部完成后一次送达主线程
-    let OVERLAY_DATA: any = null, overlayPost: any = null;
+    let OVERLAY_DATA: any = null, OVERLAY_GEN = 0, overlayPost: any = null;
     const OVERLAY_TASKS: any[] = [];
     let overlayTimer = 0;
     function scheduleOverlays() { if (!overlayTimer && overlayPost)
@@ -551,11 +552,11 @@
             return;
         } // 首张底图优先，图层与精绘交替，拖动时也能拿到国界和河流。
         if (!OVERLAY_TASKS.length) { // 全部完成：一次送达
-            const p = overlayPost, data = OVERLAY_DATA;
+            const p = overlayPost, data = OVERLAY_DATA, gen = OVERLAY_GEN;
             OVERLAY_DATA = null;
             overlayPost = null;
             if (p && data)
-                p({ type: 'overlays', data });
+                p({ type: 'overlays', data, worldGen: gen });
             return;
         }
         try {

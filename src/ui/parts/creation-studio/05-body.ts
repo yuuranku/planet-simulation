@@ -214,17 +214,27 @@
     }
     async function tectonic() {
         const session = S, d = doc(), before = C.snapshotState(d, ['terrain']), state = baseState(d);
-        before.plateSeed = d.seed;
+        const follow = !!S.follow;
+        const prevSeed = follow ? (d._lastPlateSeed ?? d.seed) : d.seed;
+        if (!follow)
+            before.plateSeed = d.seed;
         const candidate = crypto.getRandomValues(new Uint32Array(1))[0] % 1000000000;
-        state.seed = candidate === d.seed ? (candidate + 1) % 1000000000 : candidate;
+        state.seed = candidate === prevSeed ? (candidate + 1) % 1000000000 : candidate;
         const cfg = G.Config.toCfg(state);
         const r = await work('板块构造推演中…', 'creationTerrain', { cfg });
         if (S !== session || !on) return;
         C.installGeneratedTerrain(d, r.full);
-        d.seed = state.seed;
+        // 编辑已有世界（S.follow）时 doc.seed 作为与当前世界的强一致门禁不可改写，仅空世界同步更新 d.seed。
+        if (follow)
+            d._lastPlateSeed = state.seed;
+        else
+            d.seed = state.seed;
         d.terrainRev++;
         d.modes.terrain = 'auto';
-        push({ type: 'state', before, after: { ...C.snapshotState(d, ['terrain']), plateSeed: d.seed } });
+        const after = C.snapshotState(d, ['terrain']);
+        if (!follow)
+            after.plateSeed = d.seed;
+        push({ type: 'state', before, after });
         changed('terrain');
     }
     async function loadGeography(st: any) {
@@ -971,8 +981,13 @@
         if (!(await confirmBox('放弃全部改动？', '地形、魔法、国家、省份、文化、城市与道路都回到这张地图原来的样子（可以撤销）。', '放弃改动')))
             return;
         const parts = ['name', 'magic', 'terrain', ...C.LABELS, 'cities', 'roads'], before = C.snapshotState(d, parts);
-        if (S.baseDoc)
+        before.plateSeed = d.seed;
+        if (S.baseDoc) {
             d.name = S.baseDoc.name;
+            if (S.baseDoc.seed !== undefined)
+                d.seed = S.baseDoc.seed;
+        }
+        delete d._lastPlateSeed;
         if (app.state.magic) d.baseState.magic=structuredClone(app.state.magic);
         else delete d.baseState.magic;
         S.nat=S.natureBinding=S.natPainted=null;
@@ -1022,7 +1037,9 @@
         if (S.baseDoc?.human)
             d.human = C.unpack(C.pack(S.baseDoc)).human;
         d.terrainRev++;
-        push({ type: 'state', before, after: C.snapshotState(d, parts) });
+        const afterDiscard = C.snapshotState(d, parts);
+        afterDiscard.plateSeed = d.seed;
+        push({ type: 'state', before, after: afterDiscard });
         changed('terrain');
         setPending(false);
         S.dirty = true;

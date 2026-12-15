@@ -2,7 +2,29 @@
 (function (G: any) {
     'use strict';
     let earth: any = null, initialSeed = 0;
-    let db: any = null, cache: any = [], committed: any = [], revision = 0, initPromise: any = null, writes = Promise.resolve();
+    let db: any = null, cache: any = [], committed: any = [], revision = 0, pendingWrites = 0, initPromise: any = null, writes = Promise.resolve();
+    const syncChannel: any = typeof G.BroadcastChannel === 'function' ? (() => {
+        try {
+            const ch = new G.BroadcastChannel('planet-forge-world-store');
+            ch.onmessage = (ev: any) => {
+                const msg = ev?.data;
+                if (!msg || pendingWrites > 0) return;
+                if (msg.type === 'worlds' && Array.isArray(msg.worlds)) {
+                    cache = copy(userRecords(msg.worlds));
+                    committed = copy(cache);
+                } else if (msg.type === 'earth' && msg.earth && typeof msg.earth === 'object') {
+                    earth = copy(msg.earth);
+                }
+            };
+            return ch;
+        } catch (_e) {
+            return null;
+        }
+    })() : null;
+    const broadcast = (payload: any) => {
+        if (!syncChannel) return;
+        try { syncChannel.postMessage(payload); } catch (_e) {}
+    };
     const copy = (value: any) => JSON.parse(JSON.stringify(value));
     const userRecords = (list: any) => list.filter((w: any) => !G.BuiltinEarth.matches(w.key));
     const recId = (w: any) => `${w?.key ?? ''}\0${w?.engineVersion ?? ''}\0${w?.rulesVersion ?? ''}`;
@@ -124,6 +146,7 @@
         const value = copy(userRecords(list)), current = ++revision;
         const delta = computeDelta(prevSnapshot, value);
         cache = value;
+        pendingWrites++;
         const op = writes.catch(() => { }).then(() => new Promise<any[]>((resolve, reject) => {
             if (!db) {
                 reject(new Error('世界存储连接已关闭'));
@@ -145,10 +168,13 @@
             tx.onerror = () => reject(tx.error || new Error('无法保存世界记录'));
             tx.onabort = () => reject(tx.error || new Error('保存世界记录中断'));
         })).then((merged) => {
+            pendingWrites = Math.max(0, pendingWrites - 1);
             committed = copy(merged);
             if (current === revision)
                 cache = copy(merged);
+            broadcast({ type: 'worlds', worlds: merged });
         }, error => {
+            pendingWrites = Math.max(0, pendingWrites - 1);
             if (current === revision)
                 cache = copy(committed);
             throw error;
@@ -160,13 +186,28 @@
         if (!db)
             return Promise.reject(new Error('世界存储尚未初始化'));
         const value = copy({ ...rec, builtin: true, key: G.BuiltinEarth.record.key });
-        return new Promise((resolve, reject) => {
+        pendingWrites++;
+        const op = writes.catch(() => { }).then(() => new Promise<boolean>((resolve, reject) => {
+            if (!db) {
+                reject(new Error('世界存储连接已关闭'));
+                return;
+            }
             const tx = db.transaction('state', 'readwrite');
             tx.objectStore('state').put(value, 'earth-world');
             if (archive) tx.objectStore('state').put(archive, 'earth-reference');
-            tx.oncomplete = () => { earth = value; resolve(true); };
+            tx.oncomplete = () => resolve(true);
             tx.onerror = tx.onabort = () => reject(tx.error || new Error('无法保存个人地球'));
+        })).then((ok) => {
+            pendingWrites = Math.max(0, pendingWrites - 1);
+            earth = value;
+            broadcast({ type: 'earth', earth: value });
+            return ok;
+        }, error => {
+            pendingWrites = Math.max(0, pendingWrites - 1);
+            throw error;
         });
+        writes = op.then(() => { }, () => { });
+        return op;
     }
     function earthArchive(blob: any) {
         if (!db)

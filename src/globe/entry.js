@@ -48,19 +48,43 @@ async function astronomyConfig(c) {
 }
 
 const status = document.getElementById('globe-status');
+const TARGET_ORIGIN = location.origin === 'null' ? '*' : location.origin;
+const isTrustedParent = e => e.source === parent && (TARGET_ORIGIN === '*' || e.origin === location.origin);
 let latestHostVisible = true;
 window.addEventListener('message', e => {
-  if (e.source === parent && e.data && e.data.type === 'globe-visibility') {
+  if (isTrustedParent(e) && e.data && e.data.type === 'globe-visibility') {
     latestHostVisible = Boolean(e.data.visible);
   }
 });
 async function start(data) {
+  if (typeof data.visible === 'boolean') latestHostVisible = data.visible;
+  let disposed = false, clouds = null, naturalSurface = null, celestial = null;
+  const closeIncomingBitmaps = () => {
+    for (const k of ['albedo', 'water', 'relief']) {
+      if (data[k] && typeof data[k].close === 'function') { try { data[k].close(); } catch (_e) {} }
+    }
+    if (clouds && typeof clouds.close === 'function') { try { clouds.close(); } catch (_e) {} }
+    if (data.themes) {
+      for (const entry of Object.values(data.themes)) {
+        if (entry?.bitmap && typeof entry.bitmap.close === 'function') {
+          try { entry.bitmap.close(); } catch (_e) {}
+          entry.bitmap = null;
+        }
+      }
+    }
+  };
+  const earlyDispose = () => {
+    if (disposed) return;
+    disposed = true;
+    closeIncomingBitmaps();
+  };
+  window.addEventListener('pagehide', earlyDispose);
   const astronomy = await astronomyConfig(data.cfg);
   const manifest = await (await fetch('celestial/manifest.json')).json();
   for (const cat of ['textures', 'planetTextures']) for (const e of Object.values(manifest[cat])) for (const a of Object.values(e)) a.url = 'celestial/' + a.filename;
   manifest.ring.url = 'celestial/' + manifest.ring.filename; manifest.star.url = 'celestial/' + manifest.star.filename;
-  let clouds = null;
   try { const r = await fetch('celestial/clouds.jpg'); clouds = await createImageBitmap(await r.blob(), { imageOrientation: 'flipY', colorSpaceConversion: 'none' }); } catch (e) { clouds = null; }
+  if (disposed) { closeIncomingBitmaps(); return; }
   const gridDigest = 'world-' + data.cfg.seed;
   const payload = { gridDigest, astronomy, celestialAssets: manifest,
     naturalSurface: { inMemory: true, schema: 'world-atlas-natural-surface-v1', gridDigest, latitudeOrder: 'north-to-south', width: data.albedo.width, height: data.albedo.height,
@@ -88,7 +112,7 @@ async function start(data) {
   const camera = new THREE.PerspectiveCamera(38, initAspect, 0.01, 100); camera.position.set(0, 0.25, 3.4);
   const controls = new OrbitControls(camera, renderer.domElement); controls.enablePan = false; controls.minDistance = 1.08; controls.maxDistance = 5.5; controls.enableDamping = false;
   const material = new THREE.MeshBasicMaterial(), planet = new THREE.Mesh(new THREE.SphereGeometry(1, 256, 128), material); scene.add(planet);
-  const naturalSurface = createNaturalSurface({ payload, draw });
+  naturalSurface = createNaturalSurface({ payload, draw });
   const globePoint = (lon, lat) => { const a = lat * Math.PI / 180, o = lon * Math.PI / 180; return new THREE.Vector3(Math.cos(a) * Math.cos(o), Math.sin(a), -Math.cos(a) * Math.sin(o)); };
   const gp = []; for (let la = -60; la <= 60; la += 30) for (let lo = -180; lo < 180; lo += 2) gp.push(globePoint(lo, la).multiplyScalar(1.001), globePoint(lo + 2, la).multiplyScalar(1.001));
   for (let lo = -180; lo < 180; lo += 30) for (let la = -90; la < 90; la += 2) gp.push(globePoint(lo, la).multiplyScalar(1.001), globePoint(lo, la + 2).multiplyScalar(1.001));
@@ -114,7 +138,7 @@ async function start(data) {
       p.el.style.display = ''; p.el.style.transform = `translate(${x.toFixed(1)}px,${y.toFixed(1)}px) translate(-50%,-50%)`; p.el.style.opacity = Math.min(1, (facing - 0.25) * 4).toFixed(2);
     }
   }
-  let queued = false, hostVisible = latestHostVisible, contextLost = false, disposed = false, rafId = 0;
+  let queued = false, hostVisible = latestHostVisible, contextLost = false, rafId = 0;
   function draw() {
     if (queued || !hostVisible || document.hidden || contextLost || disposed) return;
     queued = true;
@@ -130,7 +154,7 @@ async function start(data) {
   }
   function resize() { const { width, height } = mount.getBoundingClientRect(); if (width <= 0 || height <= 0) return; const prev = camera.aspect; camera.aspect = width / height; camera.updateProjectionMatrix(); celestial?.viewportChanged(prev); renderer.setPixelRatio(window.devicePixelRatio || 1); renderer.setSize(width, height, false); draw(); }
   const namesStub = { get: () => undefined, applyLabels() {}, attachEditor() {}, destroy() {} };
-  const celestial = createCelestial({ scene, planet, camera, controls, mount, payload, names: namesStub, draw, surfaceUniforms: naturalSurface.uniforms, anisotropy: renderer.capabilities.getMaxAnisotropy() });
+  celestial = createCelestial({ scene, planet, camera, controls, mount, payload, names: namesStub, draw, surfaceUniforms: naturalSurface.uniforms, anisotropy: renderer.capabilities.getMaxAnisotropy() });
   if (celestial) {
     celestial.spin.add(graticule);
     if (!hostVisible) celestial.setHostVisible?.(false);
@@ -156,12 +180,12 @@ async function start(data) {
   resizeObserver.observe(mount);
   document.addEventListener('visibilitychange', draw);
   const onHostVisibility = e => {
-    if (e.source !== parent || !e.data || e.data.type !== 'globe-visibility') return;
+    if (!isTrustedParent(e) || !e.data || e.data.type !== 'globe-visibility') return;
     hostVisible = Boolean(e.data.visible);
-    celestial?.setHostVisible?.(hostVisible);
+    celestial?.setHostVisible?.(hostVisible && !contextLost);
     if (!hostVisible) {
       if (rafId) { cancelAnimationFrame(rafId); rafId = 0; queued = false; }
-    } else {
+    } else if (!contextLost) {
       resize();
       draw();
     }
@@ -177,6 +201,9 @@ async function start(data) {
   const onContextRestored = () => {
     contextLost = false;
     status.textContent = '';
+    for (const tex of themeTextures.values()) tex.needsUpdate = true;
+    if (naturalSurface?.colorTexture) naturalSurface.colorTexture.needsUpdate = true;
+    material.needsUpdate = true;
     if (hostVisible) celestial?.setHostVisible?.(true);
     resize();
     draw();
@@ -193,12 +220,13 @@ async function start(data) {
     renderer.domElement.removeEventListener('webglcontextlost', onContextLost, false);
     renderer.domElement.removeEventListener('webglcontextrestored', onContextRestored, false);
     celestial?.dispose?.();
-    naturalSurface.dispose?.();
+    naturalSurface?.dispose?.();
     for (const tex of themeTextures.values()) {
       if (tex.image && typeof tex.image.close === 'function') { try { tex.image.close(); } catch (_e) {} }
       tex.dispose();
     }
     themeTextures.clear();
+    closeIncomingBitmaps();
     planet.geometry.dispose();
     material.dispose();
     graticule.geometry.dispose();
@@ -206,6 +234,7 @@ async function start(data) {
     controls.dispose();
     renderer.dispose();
   };
+  window.removeEventListener('pagehide', earlyDispose);
   window.addEventListener('pagehide', disposeGlobe);
   themeSelect.addEventListener('change', e => selectTheme(e.target.value).catch(err => status.textContent = '纹理加载失败：' + err.message));
   document.getElementById('globe-graticule').addEventListener('change', e => { graticule.visible = e.target.checked; draw(); });
@@ -226,12 +255,12 @@ async function start(data) {
   await selectTheme('terrain');
   if (data.magic) globeMagic = window.mountGlobeMagic({ world: data, places, planet, camera, controls, sky: celestial, draw, textures: themeTextures });
   window.WorldAtlasMapLoading?.ready();
-  parent.postMessage({ type: 'globe-ready' }, '*');
+  parent.postMessage({ type: 'globe-ready' }, TARGET_ORIGIN);
 }
 let globeStarted = false;
-document.getElementById('atlas-link').addEventListener('click', e => { e.preventDefault(); parent.postMessage({ type: 'globe-close' }, '*'); });
+document.getElementById('atlas-link').addEventListener('click', e => { e.preventDefault(); parent.postMessage({ type: 'globe-close' }, TARGET_ORIGIN); });
 window.addEventListener('message', e => {
-  if (e.source !== parent || !e.data || e.data.type !== 'globe-world' || globeStarted) return;
+  if (!isTrustedParent(e) || !e.data || e.data.type !== 'globe-world' || globeStarted) return;
   globeStarted = true;
   start(e.data).catch(err => {
     globeStarted = false;
@@ -240,4 +269,4 @@ window.addEventListener('message', e => {
     console.error(err);
   });
 });
-parent.postMessage({ type: 'globe-loaded' }, '*');
+parent.postMessage({ type: 'globe-loaded' }, TARGET_ORIGIN);

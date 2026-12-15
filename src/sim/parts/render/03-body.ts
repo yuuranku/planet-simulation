@@ -25,7 +25,8 @@ declare const createWithCoast: any;
             }
             return createWithCoast(world, coastCtx);
         });
-        // 预热必须在渲染器自己的海岸上下文里（默认上下文预热渲染器命中不到）
-        renderer.warmCoastElev = (A: any, W: number, H: number, x: number, y: number) => G.Noise.withCoastContext(coastCtx, () => G.Noise.coastElev(1, 50, A, W, H, x, y));
+        // 预热与覆盖层海岸裁剪必须在渲染器自己的海岸上下文里（默认上下文预热渲染器命中不到且易受他任务污染）
+        renderer.withCoastContext = (fn: any) => G.Noise.withCoastContext(coastCtx, fn);
+        renderer.warmCoastElev = (A: any, W: number, H: number, x: number, y: number) => G.Noise.withCoastContext(coastCtx, () => G.Noise.coastElev(1, 50, renderer.marineField || A, W, H, x, y));
         return renderer;
     }

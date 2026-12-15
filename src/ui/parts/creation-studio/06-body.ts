@@ -636,6 +636,7 @@
     // ---------- 入口 ----------
     // 创作世界：板块推演 / 继续草稿；空世界：直接从一片汪洋开始。都在世界地图上编辑。
     function startDialog(draftsOnly: any = false) {
+        app.leaveGlobe?.();
         buildStudio();
         const drafts = listDrafts(), m = ui.modal;
         G.Home.hide();
@@ -1036,6 +1037,7 @@
         return confirmBox('草稿与当前地图的尺寸不同', `旧草稿为 ${draft.W * 2}×${draft.H * 2}，会保留在草稿库。继续将从当前地图的 ${world.W * 2}×${world.H * 2} 原始地形开始编辑。`, '保留旧草稿，编辑当前地图');
     }
     async function editWorld(state: any, name: any) {
+        app.leaveGlobe?.();
         buildStudio();
         const sequence = ++openSequence;
         S = S || freshState(C.newDoc({ W: 1088, H: 544, seed: 1 }));

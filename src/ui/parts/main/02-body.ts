@@ -360,7 +360,7 @@ declare let auxOpen: any;
             else if (d.info.geologyStatus === 'hypothetical')
                 h += '<p>假想构造：依照导入地形生成，并非从图片反推出真实板块历史。</p>';
             h += `<h5>构造边界</h5><div class="sym"><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#2f5b4f" stroke-width="2.4"/><path d="M9 7l3-5 3 5z" fill="#2f5b4f"/></svg>汇聚边界（造山 / 海沟 / 岛弧）</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#d14b42" stroke-width="2"/></svg>离散边界（洋中脊 / 裂谷）</span><span><svg viewBox="0 0 28 14"><path d="M1 7h26" stroke="#e09a37" stroke-width="1.7" stroke-dasharray="5 3"/></svg>转换断层</span></div>`;
-            h += `<h5>板块</h5><div class="sw">${d.plates.map((p: any, i: any) => `<span data-name-id="plate:${i}"><i style="background:${palColor(pal.plate, i)}"></i><em>${p.name}</em></span>`).join('')}</div>`;
+            h += `<h5>板块</h5><div class="sw">${d.plates.map((p: any, i: any) => `<span data-name-id="plate:${i}"><i style="background:${palColor(pal.plate, i)}"></i><em>${escMain(p.name)}</em></span>`).join('')}</div>`;
         }
         else if (t === 'poi' || t === 'heritage') {
             h += G.PoiUI ? G.PoiUI.renderLegendHtml(appMain, d) : '<p>兴趣点地图</p>';
@@ -943,11 +943,20 @@ declare let auxOpen: any;
             frame.title = '球体';
             wrap.appendChild(frame);
         }
-        else if (!globeSent && globeLoaded)
+        else if (!globeSent && globeLoaded) {
+            globeLoaded = false;
             frame.contentWindow.location.reload();
+        }
         else {
-            if (frame.contentWindow)
+            if (frame.contentWindow) {
                 frame.contentWindow.postMessage({ type: 'globe-visibility', visible: true }, location.origin);
+                if (!globeSent && globeLoaded) {
+                    sendGlobe(frame.contentWindow).catch((err: any) => {
+                        console.error(err);
+                        frame.contentWindow?.WorldAtlasMapLoading?.fail?.('球体数据准备失败：' + err.message);
+                    });
+                }
+            }
             if (globeSent && appMain.magic && ['magic','compo'].includes(appMain.topic()))
                 frame.contentWindow.postMessage({type:'globe-magic-view',options:G.MagicMap.globeOptions(appMain)},location.origin);
         }
@@ -966,6 +975,10 @@ declare let auxOpen: any;
         const tw = topic === 'compo' ? 4096 : 2048, th = tw / 2;
         const img = await appMain.render({ w: tw, h: th, x0: 0, y0: 0, s: d.W / tw, topic, season: 0, aux: { elev: true, depth: true, lakes: true, snow: true, coast: true,
             naturals: topic !== 'compo' || appMain.auxForTopic('compo').naturals } });
+        if (appMain.data !== d) {
+            img?.close?.();
+            throw new DOMException('世界已切换', 'AbortError');
+        }
         const c = document.createElement('canvas');
         c.width = tw;
         c.height = th;
@@ -977,7 +990,7 @@ declare let auxOpen: any;
             x.setTransform(k, 0, 0, k, 0, 0);
             x.lineCap = 'round';
             x.lineJoin = 'round';
-            if (topic === 'country' || topic === 'poi') {
+            if ((topic === 'country' || topic === 'poi') && map.paths?.borders?.country) {
                 const boundary = map.paths.borders.country;
                 x.strokeStyle = topic === 'poi' ? 'rgba(80,62,48,.45)' : 'rgba(60,45,38,.85)';
                 x.lineWidth = (topic === 'poi' ? 1.0 : 1.6) / k;
@@ -1011,6 +1024,7 @@ declare let auxOpen: any;
         if (topic === 'compo') {
             x.resetTransform();
             const symbols = await G.CompoMap.exportSymbols(appMain,tw,0,0,true);
+            if (appMain.data !== d) throw new DOMException('世界已切换', 'AbortError');
             symbols(x,0,th);
         }
         return createImageBitmap(c, { imageOrientation: 'flipY' });
@@ -1041,16 +1055,19 @@ declare let auxOpen: any;
             places.push({ name: '◆ ' + w.name + (w.legendary ? ' · 传说方位' : ''), kind: 'city', major: true, lon: lon(w.x), lat: lat(w.y) });
         });
         const c = d.cfg;
-        const msg = { type: 'globe-world', name: mainDollar('worldName').textContent, cfg: { seed: c.seed >>> 0, radius: c.radius, day: c.day, retro: c.retro, yearDays: c.yearDays, tilt: c.tilt, moons: c.moons, moonCount: c.moonCount }, albedo, water, relief, themes, places, magic };
+        const msg = { type: 'globe-world', visible: !mainDollar('globeWrap').hidden, name: mainDollar('worldName').textContent, cfg: { seed: c.seed >>> 0, radius: c.radius, day: c.day, retro: c.retro, yearDays: c.yearDays, tilt: c.tilt, moons: c.moons, moonCount: c.moonCount }, albedo, water, relief, themes, places, magic };
         win.postMessage(msg, location.origin, [albedo, water, relief]);
         globeSent = true;
     }
     window.addEventListener('message', (e: any) => {
         const f = mainDollar('globeFrame');
-        if (!f || e.source !== f.contentWindow)
+        if (!f || e.source !== f.contentWindow || e.origin !== location.origin || !e.data || typeof e.data !== 'object')
             return;
         if (e.data.type === 'globe-loaded') {
             globeLoaded = true;
+            const visible = !mainDollar('globeWrap').hidden;
+            f.contentWindow.postMessage({ type: 'globe-visibility', visible }, location.origin);
+            if (!visible) return;
             const loading = f.contentWindow.WorldAtlasMapLoading;
             sendGlobe(f.contentWindow).catch((err: any) => {
                 console.error(err);
@@ -1231,13 +1248,13 @@ declare let auxOpen: any;
             const modes = tp.modes.map((m: any) => `<button class="chip${(tools.mode || 'walk') === m.id ? ' on' : ''}" data-mode="${m.id}">${m.label}</button>`).join('');
             const slot = (p: any, i: any) => {
                 const tag = i === 0 ? '起' : i === last ? '终' : '经', cls = i === 0 ? 'st' : i === last ? 'en' : 'vi';
-                return `<div class="nav-slot"><i class="nav-dot ${cls}">${tag}</i><input list="navCities" data-slot="${i}" placeholder="${i === 0 ? '起点' : i === last ? '终点' : '途经点'}：输入地名或在地图上点选" value="${p ? p.n.replace(/"/g, '&quot;') : ''}">
+                return `<div class="nav-slot"><i class="nav-dot ${cls}">${tag}</i><input list="navCities" data-slot="${i}" placeholder="${i === 0 ? '起点' : i === last ? '终点' : '途经点'}：输入地名或在地图上点选" value="${p ? escMain(p.n) : ''}">
           <button class="nav-pick${tools.pick === i ? ' on' : ''}" data-pick="${i}" title="在地图上选点">选点</button>${i > 0 && i < last ? `<button class="nav-x" data-unvia="${i}" title="移除途经点">✕</button>` : ''}</div>`;
             };
             let h: any = `<h4>路线导航 · ${tp.era === 'industrial' ? '工业时代' : '前工业时代'}</h4><div class="nav-slots">${r.map(slot).join('')}</div>
         <div class="row" style="margin:6px 0 8px;gap:6px"><button class="chip" data-tc="via">＋ 途经点</button><button class="chip" data-tc="swap">⇅ 交换起终点</button><button class="chip" data-tc="clear">清除</button></div>
         <div class="row" style="flex-wrap:wrap;margin:0 0 8px">${modes}</div>`;
-            h += `<datalist id="navCities">${appMain.data.cities.filter((c: any) => c.tier !== 'site').map((c: any) => `<option value="${c.name}">`).join('')}</datalist>`;
+            h += `<datalist id="navCities">${appMain.data.cities.filter((c: any) => c.tier !== 'site').map((c: any) => `<option value="${escMain(c.name)}">`).join('')}</datalist>`;
             if (tools.pick >= 0)
                 h += `<p class="nav-hint">在地图上点击一个城市或任意位置，作为${tools.pick === 0 ? '起点' : tools.pick === last ? '终点' : '途经点'}。</p>`;
             if (tools.busy)
@@ -1260,7 +1277,7 @@ declare let auxOpen: any;
                 h += `<div class="big">${fmtDays(res.days)}</div>${res.mode} · 全程 ${res.km.toLocaleString()} km${res.seaKm > 20 ? ` · 其中${res.shipName} ${res.seaKm.toLocaleString()} km` : ''}${res.canalKm > 10 ? ` · 运河水运 ${res.canalKm.toLocaleString()} km` : ''}${res.railKm > 20 ? ` · 铁路 ${res.railKm.toLocaleString()} km` : ''}${res.worksPassed && res.worksPassed.length ? `<div class="muted" style="margin-top:4px;font-size:12px;color:#7a561e">经由重大工程：${res.worksPassed.map(escMain).join('、')}</div>` : ''}`;
                 if (res.legs.length > 1)
                     h += `<div class="nav-legs">${res.legs.map((L: any, k: any) => `<span>第 ${k + 1} 段 ${L.km.toLocaleString()} km · ${fmtDays(L.days)}</span>`).join('')}</div>`;
-                h += `<ol class="nav-steps">${segs.slice(0, 14).map((sg: any) => `<li><b>${CLS[sg.cls] || sg.cls}</b> 经 ${sg.towns.slice(0, 6).join('、')}${sg.towns.length > 6 ? ' 等' : ''}</li>`).join('')}</ol><p class="nav-note">${(res.segments || []).slice(0, 20).map((sg: any) => `${CLS[sg.cls] || sg.cls} ${fmtDays(sg.endDay - sg.startDay)}`).join(' · ')}<br>${tp.note} 越野按实际地形和坡度减速。</p>`;
+                h += `<ol class="nav-steps">${segs.slice(0, 14).map((sg: any) => `<li><b>${CLS[sg.cls] || sg.cls}</b> 经 ${sg.towns.slice(0, 6).map(escMain).join('、')}${sg.towns.length > 6 ? ' 等' : ''}</li>`).join('')}</ol><p class="nav-note">${(res.segments || []).slice(0, 20).map((sg: any) => `${CLS[sg.cls] || sg.cls} ${fmtDays(sg.endDay - sg.startDay)}`).join(' · ')}<br>${tp.note} 越野按实际地形和坡度减速。</p>`;
             }
             else
                 h += '<p class="nav-hint">填好起点和终点后自动规划；可添加多个途经点，按顺序经过。</p>';
@@ -1278,7 +1295,7 @@ declare let auxOpen: any;
         }
         else if (appMain.tool === 'marker') {
             const ms = tools.markers;
-            card.innerHTML = `<h4>标记</h4>${ms.length ? '' : '点击地图放置标记，可在此改名。'}<div class="list">${ms.map((m: any, i: any) => `<div style="display:flex;gap:6px;align-items:center"><input data-mk="${i}" value="${m.n.replace(/"/g, '&quot;')}" style="flex:1;height:30px;border:1px solid #e3e8ec;border-radius:8px;padding:0 8px;font:13px inherit"><button class="chip" data-go="${i}">定位</button><button class="chip" data-del="${i}">删除</button></div>`).join('')}</div>`;
+            card.innerHTML = `<h4>标记</h4>${ms.length ? '' : '点击地图放置标记，可在此改名。'}<div class="list">${ms.map((m: any, i: any) => `<div style="display:flex;gap:6px;align-items:center"><input data-mk="${i}" value="${escMain(m.n)}" style="flex:1;height:30px;border:1px solid #e3e8ec;border-radius:8px;padding:0 8px;font:13px inherit"><button class="chip" data-go="${i}">定位</button><button class="chip" data-del="${i}">删除</button></div>`).join('')}</div>`;
             if (focusName) {
                 const ins = card.querySelectorAll('input');
                 const last = ins[ins.length - 1];

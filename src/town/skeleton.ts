@@ -8467,6 +8467,7 @@ const water=site.fbil(site.fine.cd,x,y);
     // 模块加载成功但导出版本不对齐时走 JS 兜底，避免后续调用缺失函数直接报错。
     if (!exterrainPrepKernel || !exterrainPrepKernel.memory || ['img_buffer','img_prepare','img_run'].some(n => typeof exterrainPrepKernel[n] !== 'function')) { bindTerrainPrepFallback(); return; }
     terrainPrepKernel = exterrainPrepKernel;
+    registerWasmTrapTown(exterrainPrepKernel, bindTerrainPrepFallback);
   }
   function bindTerrainPrepFallback() : any{
     terrainPrepKernel = null;
@@ -8478,7 +8479,8 @@ const water=site.fbil(site.fine.cd,x,y);
       && fz.dem.length === nf * nf && fz.depth.length === nf * nf) {
       const rad = Math.max(1, Math.round((input._siteStyle ? 4 : 14) / s));
       const radW = Math.max(1, Math.round(38 / s));
-      const { memory, img_prepare, img_buffer, img_run } = terrainPrepKernel;
+      const kernel = terrainPrepKernel;
+      const { memory, img_prepare, img_buffer, img_run } = kernel;
       try {
       if (img_prepare(nf, W2 * H)) {
         let buffer = memory.buffer;
@@ -8493,7 +8495,7 @@ const water=site.fbil(site.fine.cd,x,y);
           depthS: new Float64Array(buffer, img_buffer(9), W2 * H).slice(),
         };
       }
-      } catch (e) { bindTerrainPrepFallback(); }
+      } catch (e) { poisonWasmTown(kernel, bindTerrainPrepFallback); }
     }
     return terrainPrepJs(site, input, nf, W2, H, half, s);
   }

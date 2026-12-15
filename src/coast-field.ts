@@ -49,7 +49,7 @@ function makeJsCoastExports(): CoastFieldExports {
         let total = 0;
         offsets = [];
         for (const size of sizes) {
-            total = (total + 3) & ~3; // 槽位按 4 字节对齐，与真身分配器的自然对齐一致
+            total = Math.ceil(total / 4) * 4; // 槽位按 4 字节对齐，避免 32 位位运算溢出
             offsets.push(total);
             total += size;
         }
@@ -139,10 +139,30 @@ function makeJsCoastExports(): CoastFieldExports {
 }
 
 (() => {
+    const trapMap: WeakMap<object, Set<() => void>> = ((globalThis as any).__atlasWasmTraps ||= new WeakMap());
+    const registerTrap = (ex: any, fb: () => void) => {
+        if (!ex || typeof ex !== "object") return;
+        let set = trapMap.get(ex);
+        if (!set) trapMap.set(ex, set = new Set());
+        set.add(fb);
+    };
+    const poisonExports = (ex: any, fb: () => void) => {
+        const set = ex && trapMap.get(ex);
+        if (set) {
+            trapMap.delete(ex);
+            for (const fn of set) try { fn(); } catch (_) { }
+        }
+        fb();
+    };
     let wasm: CoastFieldExports | undefined;
     let usingJs = false;
+    function fallbackCoast() {
+        wasm = makeJsCoastExports();
+        usingJs = true;
+    }
     function computeCoast(draft: CoastFieldInput): CoastFieldBuffers {
-        if (!wasm) throw new Error("海岸计算内核尚未就绪");
+        if (!wasm) fallbackCoast();
+        const active = wasm!;
         const { W, H, terrain, coastStrength, preciseOutline } = draft;
         const cells = W * H;
         if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !Number.isSafeInteger(cells)
@@ -151,41 +171,37 @@ function makeJsCoastExports(): CoastFieldExports {
             throw new Error("海岸计算网格尺寸无效");
         const flags = Number(Boolean(coastStrength)) | (Number(Boolean(preciseOutline)) << 1);
         try {
-            if (!wasm.coast_prepare(W, H, flags)) throw new Error("海岸计算网格尺寸返回无效");
-            const { buffer } = wasm.memory;
-            new Float32Array(buffer, wasm.coast_buffer(0), cells).set(terrain);
-            if (coastStrength) new Uint8Array(buffer, wasm.coast_buffer(1), cells).set(coastStrength);
-            if (preciseOutline) new Uint8Array(buffer, wasm.coast_buffer(2), cells).set(preciseOutline);
-            wasm.coast_run();
-            const live = wasm.memory.buffer;
+            if (!active.coast_prepare(W, H, flags)) throw new Error("海岸计算网格尺寸返回无效");
+            const { buffer } = active.memory;
+            new Float32Array(buffer, active.coast_buffer(0), cells).set(terrain);
+            if (coastStrength) new Uint8Array(buffer, active.coast_buffer(1), cells).set(coastStrength);
+            if (preciseOutline) new Uint8Array(buffer, active.coast_buffer(2), cells).set(preciseOutline);
+            active.coast_run();
+            const live = active.memory.buffer;
             return {
-                sdf: new Float32Array(live, wasm.coast_buffer(3), cells).slice(),
-                hard: new Uint8Array(live, wasm.coast_buffer(4), cells).slice(),
+                sdf: new Float32Array(live, active.coast_buffer(3), cells).slice(),
+                hard: new Uint8Array(live, active.coast_buffer(4), cells).slice(),
             };
         } catch (e) {
-            // WASM trap/异常：解绑本内核改走 JS 兜底并重试一次，不影响其余内核。
+            // panic="abort" 下 WASM trap 毒化同实例，联动熔断共享实例的全部内核后改走 JS 兜底重试一次。
             if (usingJs) throw e;
-            wasm = makeJsCoastExports();
-            usingJs = true;
+            poisonExports(active, fallbackCoast);
             return computeCoast(draft);
         }
     }
     (globalThis as unknown as CoastFieldScope).AtlasCoastField = {
         bind(instance) {
-            const exports = instance.exports as unknown as CoastFieldExports;
+            const exports = instance && instance.exports as unknown as CoastFieldExports;
             // 导出不齐只降级本内核（JS 兜底），不抛错连坐同一实例上的其余内核。
-            if (!exports.memory || ["coast_prepare", "coast_buffer", "coast_run"].some(n => typeof (exports as any)[n] !== "function")) {
-                wasm = makeJsCoastExports();
-                usingJs = true;
+            if (!exports || !exports.memory || ["coast_prepare", "coast_buffer", "coast_run"].some(n => typeof (exports as any)[n] !== "function")) {
+                fallbackCoast();
                 return;
             }
             wasm = exports;
             usingJs = false;
+            registerTrap(exports, fallbackCoast);
         },
-        bindFallback() {
-            wasm = makeJsCoastExports();
-            usingJs = true;
-        },
+        bindFallback: fallbackCoast,
         compute: computeCoast,
     };
 })();

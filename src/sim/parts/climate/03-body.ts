@@ -3,6 +3,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exprecipKernel || !exprecipKernel.memory || ['precip_buffer','precip_prepare','precip_run'].some(n => typeof exprecipKernel[n] !== 'function')) { bindPrecipFallback(); return; }
         precipKernel = exprecipKernel;
+        registerWasmTrapCl(exprecipKernel, bindPrecipFallback);
     }
     function bindPrecipFallback() {
         precipKernel = null;
@@ -10,8 +11,9 @@
     function precipFinal(pr: any, passing: any, weightsByCell: any, s: number, rain: any, background: any, isLand: any, coastLand: any, distLand: any, distOcean: any, eC: any, regionalLand: any, coastalAnomaly: any, seaBreeze: any, windSea: any, T: any, Pp: any, u: any, v: any, contin: any, fetchEastSea: any, fetchWestSea: any, fetchEquatorSea: any, fetchEastLee: any, fetchWestLee: any, influence: any, transient: any, latArr: any, itczArr: any, itczBase: number, itczMix: any, normalBands: any, declSeason: number, tilt: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, hE: number, fE: number, cW: number, cH: number) {
         if (!precipKernel)
             return false;
+        const kernel = precipKernel;
         try {
-            const { memory, precip_prepare, precip_buffer, precip_run } = precipKernel;
+            const { memory, precip_prepare, precip_buffer, precip_run } = kernel;
             const n = cW * cH;
             if (!precip_prepare(cW, cH))
                 return false;
@@ -95,7 +97,7 @@
             weightsByCell.set(new Float32Array(buf(), precip_buffer(2), n));
             return true;
         } catch (e) {
-            bindPrecipFallback();
+            poisonWasmCl(kernel, bindPrecipFallback);
             return false;
         }
     }

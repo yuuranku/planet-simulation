@@ -39,6 +39,14 @@ interface Window {
             ed.remove();
             return true;
         }
+        if ((window as any).LibDesk?.isOpen?.()) {
+            (window as any).LibDesk.close();
+            return true;
+        }
+        if (vis('stModal')) {
+            var stModal = $('stModal');
+            return tap(stModal.querySelector('[data-r="0"], [data-close], .x')) || (stModal.click(), (stModal.hidden = true), true);
+        }
         if (vis('libModal')) {
             return tap($('libModal').querySelector('[data-lm-close]')) || (($('libModal').hidden = true), true);
         }

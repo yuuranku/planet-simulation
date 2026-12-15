@@ -14,8 +14,8 @@
                     send(message, buffers);
                 };
             }
-            // 编辑器的地形、湖泊与自然预览都是作者画定的海岸（应用后按 terrainInput 渲染）：海岸不加 v2 扭曲，预览与应用一致
-            if (/^creation(Terrain|LakePreview|RebuildTerrain|Nature|Relief)$/.test(m.type)) {
+            // 编辑器的地形、湖泊、自然与人文预览都是作者画定的海岸（应用后按 terrainInput 渲染）：海岸不加 v2 扭曲，预览与应用一致
+            if (/^creation(Terrain|LakePreview|RebuildTerrain|Nature|Relief|MagicPreview|Theme|Human|Transport|Cities|Suitability|Provinces|SeatScores)$/.test(m.type)) {
                 // 预览用 v1 海岸，处理完（同步分支或抛错）恢复进入时的版本，避免污染在跑的 v2 后台任务
                 prevCoastVersion = GWor.Noise.coastVersionOf ? GWor.Noise.coastVersionOf() : undefined;
                 GWor.Noise.setCoastVersion(1);
@@ -207,11 +207,11 @@
                 post({ type: 'fortInput', id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'wonderInput') {
-                const input = world ? GWor.CityInput.buildWonder(world, RWor, m.wonderId, m.year, m.worldKey) : null;
+                const input = world ? GWor.CityInput.buildWonder(Number.isFinite(m.year) ? world : atlas, RWor, m.wonderId, m.year, m.worldKey) : null;
                 post({ type: 'wonderInput', id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'workInput') {
-                const input = world ? GWor.CityInput.buildWork(world, RWor, m.workId, m.segIndex, m.year, m.worldKey) : null;
+                const input = world ? GWor.CityInput.buildWork(Number.isFinite(m.year) ? world : atlas, RWor, m.workId, m.segIndex, m.year, m.worldKey) : null;
                 post({ type: 'workInput', id: m.id, data: input }, input ? GWor.CityInput.transfers(input) : []);
             }
             else if (m.type === 'heritageInput') {

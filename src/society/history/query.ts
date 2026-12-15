@@ -74,7 +74,8 @@
             if (!c)
                 throw Error('城市不存在。');
             const active = exists(c, year), nm = rowAt(c.names, year);
-            return { kind, id, year, exists: active, regions: [c.r], name: nm ? nm[1] : '尚未建成的城市', x: c.x, y: c.y, ...district(h, c.r, year), reason: active ? '' : `所选年份城市${year < c.founded ? '尚未建立' : '已经毁弃'}。可选择该地乡村出生。` };
+            const cityName = nm ? nm[1] : (active && c.name ? c.name : '尚未建成的城市');
+            return { kind, id, year, exists: active, regions: [c.r], name: cityName, x: c.x, y: c.y, ...district(h, c.r, year), reason: active ? '' : `所选年份城市${year < c.founded ? '尚未建立' : '已经毁弃'}。可选择该地乡村出生。` };
         }
         if (kind === 'province') {
             const p = h.provinces[id];

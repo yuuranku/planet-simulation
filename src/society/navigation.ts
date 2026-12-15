@@ -204,7 +204,8 @@
         }
         const cities = historical ? h.cities : Cv.cities, lines: any = [];
         if (historical) {
-            const cityByIdx: any = new Map(cities.map((c: any, i: any) => [c.idx, i]));
+            const cityByIdx: any = new Map();
+            cities.forEach((c: any, i: any) => { if (Number.isInteger(c.idx) && c.idx >= 0) cityByIdx.set(c.idx, i); });
             for (const rd of h.roads || []) {
                 const a = rd.sa < 0 ? null : cityByIdx.get(rd.sa), b = rd.sb < 0 ? null : cityByIdx.get(rd.sb);
                 if (a === undefined || b === undefined)
@@ -219,14 +220,23 @@
                     lines.push({line:Cv.roads.rail[i], cls:'rail', record:{a,b,year:link.year}});
             }
             for (const lane of h.lanes || []) {
-                if (lane.kind !== 'sea' && lane.kind !== 'river')
-                    continue;
-                const a = cityByIdx.get(lane.sa), b = cityByIdx.get(lane.sb);
-                if (a === undefined || b === undefined)
-                    continue;
-                const record = { year: lane.year, a, b };
-                for (const line of lane.lines)
-                    lines.push({ line, cls: lane.kind, record });
+                if (lane.kind === 'sea') {
+                    const a = cityByIdx.get(lane.sa), b = cityByIdx.get(lane.sb);
+                    if (a === undefined || b === undefined)
+                        continue;
+                    const record = { year: lane.year, a, b };
+                    for (const line of lane.lines || [])
+                        lines.push({ line, cls: 'sea', record });
+                } else if (lane.kind === 'river') {
+                    const sas = Array.isArray(lane.sas)
+                        ? lane.sas.map((idx: any) => cityByIdx.get(idx)).filter((ci: any) => ci !== undefined)
+                        : [cityByIdx.get(lane.sa), cityByIdx.get(lane.sb)].filter((ci: any) => ci !== undefined);
+                    if (!sas.length)
+                        continue;
+                    const record = { year: lane.year, sas };
+                    for (const line of lane.lines || [])
+                        lines.push({ line, cls: 'river', record });
+                }
             }
         }
         else
@@ -398,6 +408,7 @@
             const rec = ed.record;
             if (!rec || rec.year > year) return false;
             if (rec.segment) return workStrength(rec) > 0;
+            if (rec.sas) return rec.sas.some((ci: number) => exists(cities[ci], year));
             return (rec.a == null || exists(cities[rec.a], year)) && (rec.b == null || exists(cities[rec.b], year));
         };
         const active = historical ? adj.map((rows: any) => rows.some(allowed)) : null;

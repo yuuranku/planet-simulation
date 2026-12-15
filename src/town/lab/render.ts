@@ -654,7 +654,7 @@ declare const TownCivicArt: any;
       c.fill(P2.blockMarket);
       c.fillStyle = this.groundArt.park;
       c.fill(P2.blockGarden);
-      c.fillStyle = this.sk.landscape.zone === "desert" ? "#cfb88e" : "#bdb99d";
+      c.fillStyle = this.groundArt.bare || (this.sk.landscape.zone === "desert" ? "#cfb88e" : "#bdb99d");
       c.fill(P2.bareCourts);
       if (FT) {
         c.fillStyle = "#e2d3ae";
@@ -716,7 +716,7 @@ declare const TownCivicArt: any;
         for (const B of list) for (const [key, p] of B.yards) {
           if (B.civicArt && ["y4", "y5", "y6", "y7"].includes(key)) continue;
           const planted = key === "g" || key === "y0" || key === "y2" || key === "y6";
-          c.fillStyle = planted && B.bareCourt ? sk.landscape.zone === "desert" ? "#cfb88e" : "#bdb99d" : key === "g" || key === "y6" ? this.groundArt.park : YARD[+key.slice(1)] || YARD[0];
+          c.fillStyle = planted && B.bareCourt ? this.groundArt.bare || (sk.landscape.zone === "desert" ? "#cfb88e" : "#bdb99d") : key === "g" || key === "y6" ? this.groundArt.park : YARD[+key.slice(1)] || YARD[0];
           c.fill(p);
         }
         for (const B of list) if (B.civicArt) TownCivicArt.ground(c, B.civicArt, s, this.culture, B.bareCourt);

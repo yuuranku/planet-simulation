@@ -447,11 +447,13 @@
         }
     }
     // ---------- 世系河流图 ----------
-    const RIV: any = { data: null, cache: null, geo: null };
+    const RIV: any = { data: null, cache: null, geo: null, forH: null };
     function toggleRiver(force?: any) { const el = tlDollar('tlRiver'); el.hidden = force === undefined ? !el.hidden : !force; tlDollar('tlRiverBtn').classList.toggle('on', !el.hidden); if (!el.hidden) {
         G.PowerRank?.hide();
-        if (!RIV.data)
+        if (!RIV.data || RIV.forH !== H) {
             RIV.data = buildRiver();
+            RIV.forH = H;
+        }
         RIV.cache = null;
         drawRiver();
     } }

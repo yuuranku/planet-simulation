@@ -228,6 +228,21 @@
         }
         return false;
     }
+    const trapMapHyd: WeakMap<object, Set<() => void>> = ((G as any).__atlasWasmTraps ||= new WeakMap());
+    function registerWasmTrapHyd(ex: any, fb: () => void) {
+        if (!ex || typeof ex !== 'object') return;
+        let set = trapMapHyd.get(ex);
+        if (!set) trapMapHyd.set(ex, set = new Set());
+        set.add(fb);
+    }
+    function poisonWasmHyd(ex: any, fb: () => void) {
+        const set = ex && trapMapHyd.get(ex);
+        if (set) {
+            trapMapHyd.delete(ex);
+            for (const fn of set) try { fn(); } catch (_) { }
+        }
+        fb();
+    }
     const FloodBuffer = { elevation: 0, ocean: 1, outlets: 2, filled: 3, from: 4, order: 5, levels: 6, mask: 7 };
     let floodKernel: any;
     let floodIsJs = false;
@@ -237,6 +252,7 @@
         if (!exfloodKernel || !exfloodKernel.memory || ['flood_buffer','flood_prepare','flood_run','flood_run_masked'].some(n => typeof exfloodKernel[n] !== 'function')) { bindPriorityFloodFallback(); return; }
         floodKernel = exfloodKernel;
         floodIsJs = false;
+        registerWasmTrapHyd(exfloodKernel, bindPriorityFloodFallback);
     }
     function maxHeight(a: number, b: number) {
         if (a > b) return a;
@@ -257,7 +273,7 @@
             let total = 0;
             offsets = {};
             for (let s = 0; s < sizes.length; s++) {
-                total = (total + 3) & ~3; // 槽位按 4 字节对齐，与真身分配器的自然对齐一致
+                total = Math.ceil(total / 4) * 4; // 槽位按 4 字节对齐，避免 32 位位运算溢出
                 offsets[s] = total;
                 total += sizes[s];
             }
@@ -365,50 +381,65 @@
     // The worker reuses the Wasm workspace for lake levels and drainage passes.
     function floodToOutlets(elevation: any, W: number, H: number, ocean: any, filled: any, outlet: (i: number) => number, from: any, popOrder: any, drawnShore = false) {
         if (!floodKernel)
-            throw new Error('水文计算内核尚未就绪');
-        try {
-        const { flood_prepare, flood_buffer, flood_run } = floodKernel;
-        if (!flood_prepare(W, H, Number(popOrder !== null)))
-            throw new Error('水文网格尺寸无效');
-        const cells = fillFloodInputs(floodKernel, elevation, ocean, filled);
-        const outlets = new Float32Array(floodKernel.memory.buffer, flood_buffer(FloodBuffer.outlets), cells);
-        for (let i = 0; i < cells; i++)
-            outlets[i] = outlet(i);
-        const count = flood_run(Number(drawnShore));
-        readFloodOutputs(floodKernel, filled, from, popOrder, count);
-        return count;
-        } catch (e) {
-            // WASM trap 后解绑并用 JS 内核重试一次；已是 JS 内核再抛则原样抛出。
-            if (floodIsJs) throw e;
             bindPriorityFloodFallback();
-            return floodToOutlets(elevation, W, H, ocean, filled, outlet, from, popOrder, drawnShore);
+        if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || elevation.length !== W * H)
+            throw new Error('水文网格尺寸无效');
+        const cells = elevation.length;
+        // 先在 WASM try 块之外采样外部回调，避免回调业务异常误卸载 WASM 内核或期间 memory.buffer 失效。
+        const outletValues = new Float32Array(cells);
+        for (let i = 0; i < cells; i++)
+            outletValues[i] = outlet(i);
+        const kernel = floodKernel;
+        let prepFailed = false;
+        try {
+            const { flood_prepare, flood_buffer, flood_run } = kernel;
+            if (!flood_prepare(W, H, Number(popOrder !== null))) {
+                prepFailed = true;
+                throw new Error('水文网格尺寸无效');
+            }
+            fillFloodInputs(kernel, elevation, ocean, filled);
+            new Float32Array(kernel.memory.buffer, flood_buffer(FloodBuffer.outlets), cells).set(outletValues);
+            const count = flood_run(Number(drawnShore));
+            readFloodOutputs(kernel, filled, from, popOrder, count);
+            return count;
+        } catch (e) {
+            if (prepFailed || floodIsJs) throw e;
+            // panic="abort" 下 WASM trap 毒化同实例，联动熔断后用 JS 内核重试一次。
+            poisonWasmHyd(kernel, bindPriorityFloodFallback);
+            return floodToOutlets(elevation, W, H, ocean, filled, (i: number) => outletValues[i], from, popOrder, drawnShore);
         }
     }
     // 掩码版：出口判定（哪些格是出口、出口高程多少）仍由调用方按业务规则算，
     // 但整表只拷贝两次进内核，种子筛选与堆入在 Rust（或 JS 兜底）里完成。
     function floodToOutletsMasked(elevation: any, W: number, H: number, ocean: any, filled: any, levels: any, mask: any, from: any, popOrder: any, drawnShore = false) {
         if (!floodKernel)
-            throw new Error('水文计算内核尚未就绪');
-        try {
-        if (typeof floodKernel.flood_run_masked !== 'function') {
+            bindPriorityFloodFallback();
+        if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || elevation.length !== W * H)
+            throw new Error('水文网格尺寸无效');
+        const kernel = floodKernel;
+        if (typeof kernel.flood_run_masked !== 'function') {
             const outlets = new Float32Array(elevation.length);
             for (let i = 0; i < outlets.length; i++)
                 outlets[i] = mask[i] ? levels[i] : NaN;
             return floodToOutlets(elevation, W, H, ocean, filled, (i: number) => outlets[i], from, popOrder, drawnShore);
         }
-        const { flood_prepare, flood_buffer, flood_run_masked } = floodKernel;
-        if (!flood_prepare(W, H, Number(popOrder !== null)))
-            throw new Error('水文网格尺寸无效');
-        const cells = fillFloodInputs(floodKernel, elevation, ocean, filled);
-        let buffer = floodKernel.memory.buffer;
-        new Float32Array(buffer, flood_buffer(FloodBuffer.levels), cells).set(levels);
-        new Uint8Array(buffer, flood_buffer(FloodBuffer.mask), cells).set(mask);
-        const count = flood_run_masked(Number(drawnShore));
-        readFloodOutputs(floodKernel, filled, from, popOrder, count);
-        return count;
+        let prepFailed = false;
+        try {
+            const { flood_prepare, flood_buffer, flood_run_masked } = kernel;
+            if (!flood_prepare(W, H, Number(popOrder !== null))) {
+                prepFailed = true;
+                throw new Error('水文网格尺寸无效');
+            }
+            const cells = fillFloodInputs(kernel, elevation, ocean, filled);
+            const buffer = kernel.memory.buffer;
+            new Float32Array(buffer, flood_buffer(FloodBuffer.levels), cells).set(levels);
+            new Uint8Array(buffer, flood_buffer(FloodBuffer.mask), cells).set(mask);
+            const count = flood_run_masked(Number(drawnShore));
+            readFloodOutputs(kernel, filled, from, popOrder, count);
+            return count;
         } catch (e) {
-            if (floodIsJs) throw e;
-            bindPriorityFloodFallback();
+            if (prepFailed || floodIsJs) throw e;
+            poisonWasmHyd(kernel, bindPriorityFloodFallback);
             return floodToOutletsMasked(elevation, W, H, ocean, filled, levels, mask, from, popOrder, drawnShore);
         }
     }
@@ -418,6 +449,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exrunoffKernel || !exrunoffKernel.memory || ['accum_buffer','accum_prepare','accum_run'].some(n => typeof exrunoffKernel[n] !== 'function')) { bindRunoffFallback(); return; }
         runoffKernel = exrunoffKernel;
+        registerWasmTrapHyd(exrunoffKernel, bindRunoffFallback);
     }
     function bindRunoffFallback() {
         runoffKernel = null; // JS 兜底即下方 accumulateRunoffJs 原实现
@@ -469,9 +501,11 @@
     function accumulateRunoff(down: any, ocean: any, cutMask: any, q: any, qs: any) {
         if (!runoffKernel || typeof runoffKernel.accum_prepare !== 'function')
             return accumulateRunoffJs(down, ocean, cutMask, q, qs);
+        const kernel = runoffKernel;
+        const qBackup = q.slice(), qsBackup = qs.map((season: any) => season.slice());
         try {
             const N = q.length;
-            const { memory, accum_prepare, accum_buffer, accum_run } = runoffKernel;
+            const { memory, accum_prepare, accum_buffer, accum_run } = kernel;
             if (!accum_prepare(N, qs.length))
                 return accumulateRunoffJs(down, ocean, cutMask, q, qs);
             let buffer = memory.buffer;
@@ -482,16 +516,18 @@
             qs.forEach((season: any, s: number) => new Float32Array(buffer, accum_buffer(5) + s * N * 4, N).set(season));
             const nOrd = accum_run(qs.length);
             buffer = memory.buffer;
-            q.set(new Float32Array(buffer, accum_buffer(4), N));
-            qs.forEach((season: any, s: number) => season.set(new Float32Array(buffer, accum_buffer(5) + s * N * 4, N)));
-            return {
-                order: new Int32Array(buffer, accum_buffer(3), nOrd).slice(),
-                nOrd,
-                basin: new Int32Array(buffer, accum_buffer(6), N).slice(),
-            };
+            const qOut = new Float32Array(buffer, accum_buffer(4), N).slice();
+            const qsOut = qs.map((_: any, s: number) => new Float32Array(buffer, accum_buffer(5) + s * N * 4, N).slice());
+            const order = new Int32Array(buffer, accum_buffer(3), nOrd).slice();
+            const basin = new Int32Array(buffer, accum_buffer(6), N).slice();
+            q.set(qOut);
+            qs.forEach((season: any, s: number) => season.set(qsOut[s]));
+            return { order, nOrd, basin };
         } catch (e) {
-            // WASM trap 时解绑并走 JS 兜底（与 floodToOutlets 同口径）；输入已拷进内核缓冲、JS 侧数组未被半写，重跑安全。
-            bindRunoffFallback();
+            // 还原原数组再走 JS 兜底，避免半写回造成二次累加，并联动熔断同实例。
+            q.set(qBackup);
+            qs.forEach((season: any, s: number) => season.set(qsBackup[s]));
+            poisonWasmHyd(kernel, bindRunoffFallback);
             return accumulateRunoffJs(down, ocean, cutMask, q, qs);
         }
     }

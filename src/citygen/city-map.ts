@@ -59,7 +59,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix4', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix5', document.baseURI));
                     worker.onmessage = event => {
                         const job = pending.get(event.data.id);
                         if (!job)
@@ -73,22 +73,72 @@ interface CityMapCreateOptions {
                     worker.onerror = event => {
                         event.preventDefault?.();
                         workerFailed = true;
+                        const stale = worker;
                         worker = null;
-                        for (const job of pending.values())
-                            job.fallback();
+                        try { stale?.terminate(); } catch {}
+                        const queued = Array.from(pending.values());
                         pending.clear();
+                        for (const job of queued) {
+                            if (job.signal?.aborted || (job.isCurrent && !job.isCurrent()))
+                                job.reject(new DOMException('已取消生成', 'AbortError'));
+                            else
+                                job.fallback();
+                        }
                     };
                 }
                 const id = ++jobs;
                 return new Promise<any>((resolve, reject) => {
-                    pending.set(id, { resolve: (value: any) => resolve(done(value)), reject: (error: any) => { done(); reject(error); },
-                        fallback: () => { try {
-                            resolve(done(generateHere()));
+                    let settled = false;
+                    const timeout = setTimeout(() => {
+                        if (settled) return;
+                        settled = true;
+                        pending.delete(id);
+                        done();
+                        if (worker && pending.size === 0) {
+                            try { worker.terminate(); } catch {}
+                            worker = null;
                         }
-                        catch (error: any) {
-                            done();
-                            reject(error);
-                        } } });
+                        reject(new Error('城市布局计算超时'));
+                    }, 60000);
+                    const finish = (fn: () => void) => {
+                        if (settled) return;
+                        settled = true;
+                        clearTimeout(timeout);
+                        done();
+                        fn();
+                    };
+                    const onAbort = () => {
+                        pending.delete(id);
+                        if (worker && pending.size === 0) {
+                            try { worker.terminate(); } catch {}
+                            worker = null;
+                        }
+                        finish(() => reject(new DOMException('已取消生成', 'AbortError')));
+                    };
+                    if (signal?.aborted) {
+                        onAbort();
+                        return;
+                    }
+                    signal?.addEventListener('abort', onAbort, { once: true });
+                    pending.set(id, {
+                        signal,
+                        isCurrent,
+                        resolve: (value: any) => {
+                            signal?.removeEventListener('abort', onAbort);
+                            finish(() => resolve(value));
+                        },
+                        reject: (error: any) => {
+                            signal?.removeEventListener('abort', onAbort);
+                            finish(() => reject(error));
+                        },
+                        fallback: () => {
+                            signal?.removeEventListener('abort', onAbort);
+                            finish(() => {
+                                try { resolve(generateHere()); }
+                                catch (error: any) { reject(error); }
+                            });
+                        }
+                    });
                     worker!.postMessage({ id, recipe, siteContext, seed, grid });
                 });
             }
@@ -973,7 +1023,7 @@ interface CityMapCreateOptions {
             if (recipe)
                 updateCamera();
         }
-        async function open(place: any, { regenerate = false, keepSeed = false, resetCamera = false }: any = {}) {
+        async function open(place: any, { regenerate = false, keepSeed = false, resetCamera = false, forceReload = false }: any = {}) {
             if (!place || place.kind !== 'city') {
                 clear();
                 return null;
@@ -994,7 +1044,7 @@ interface CityMapCreateOptions {
                 let layout = await layouts.read(place.sourceId);
                 if (current !== request)
                     return null;
-                if (!layout || regenerate) {
+                if (!layout || regenerate || forceReload) {
                     const payload = await loadCity(place, { signal });
                     if (current !== request)
                         return null;
@@ -1178,7 +1228,7 @@ interface CityMapCreateOptions {
                 outerCity: container.querySelectorAll('.city-blocks .city-block').length,
                 farmland: Array.from(container.querySelectorAll<SVGElement>('[data-farmland-count]'), node => Number(node.dataset.farmlandCount)).reduce((a, b) => a + b, 0),
                 waterSource: recipe?.localSite.waterSource || null, camera: { scale, translateX, translateY, width, height, extent, minimumScale, maximumScale } }),
-            destroy() { clear(); interaction.destroy(); observer.disconnect(); listeners.forEach(remove => remove()); updateButton.remove(); } };
+            destroy() { clear(); interaction.destroy(); observer.disconnect(); listeners.forEach(remove => remove()); updateButton.remove(); reliefKey.remove(); } };
     }
     window.WorldAtlasCityMap = { create };
 })();

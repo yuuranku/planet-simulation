@@ -23,7 +23,7 @@
         const inputLakesRen = authoredLakes && HyRen.lakeRel ? null : PRen.editedLakes || PRen.terrainImport?.lakes;
         if (faithful) {
             G.TerrainImport.bind(PRen);
-            for (const field of [elevDRen, HyRen.lakeSoft, HyRen.lakeView])
+            for (const field of [elevDRen, marineElev, HyRen.lakeSoft, HyRen.lakeView])
                 G.Noise.bindTerrain(field, PRen.terrainImport);
             if (surveyedRen) G.Noise.bindSurveyedShore(marineElev, PRen.surveyedShore);
         }
@@ -59,7 +59,7 @@
         G.Noise.setCoastScale(cellKmRen);
         // 地形 v2 的海岸（新世界）；旧存档为 v1；编辑器与上传图纸的海岸是作者画定的，不加扭曲。
         // Worker 里可能同时有多个渲染器（地形预览），每次出图前重设一次
-        const coastV = world.cfg.terrainInput ? 1 : world.cfg.terrainV;
+        const coastV = world.cfg.earthReference || world.cfg.terrainInput ? 1 : world.cfg.terrainV;
         G.Noise.setCoastVersion(coastV);
         // 陆地等高线层（与 worker 中 23 层 hypsometry 相同：档界按平方递增，低地加密）
         const CLV = contourLevels(PRen.maxE || 6000);

@@ -11,12 +11,20 @@
             const { x, y, w, h, values } = patch;
             if (!scratch) {
                 scratch = { physical: elevRen.slice(), marine: liftedBeds ? marineElev.slice() : null, display: elevDRen.slice(), sea: depthSoftRen.slice(), buffers: Object.create(null) };
-                if (faithful)
-                    for (const field of [scratch.physical, scratch.display])
-                        G.Noise.bindTerrain(field, PRen.terrainImport);
+                if (faithful) {
+                    for (const field of [scratch.physical, scratch.display, scratch.marine])
+                        if (field) G.Noise.bindTerrain(field, PRen.terrainImport);
+                    if (surveyedRen && scratch.marine)
+                        G.Noise.bindSurveyedShore(scratch.marine, PRen.surveyedShore);
+                }
             }
-            if (projection && !scratch.marine)
+            if (projection && !scratch.marine) {
                 scratch.marine = marineElev.slice();
+                if (faithful) {
+                    G.Noise.bindTerrain(scratch.marine, PRen.terrainImport);
+                    if (surveyedRen) G.Noise.bindSurveyedShore(scratch.marine, PRen.surveyedShore);
+                }
+            }
             const modified = new Uint8Array(w * h);
             const water: any = scratch.water = { outlineLakes: projection?.outlineLakes }, restored: any[] = [];
             let hasWater = false, changed = false;
@@ -123,11 +131,11 @@
                 }
                 if (!faithful && !req.preview && req.s < .9) {
                     // 写入范围要覆盖 buildCoastDT 分块采样范围（16 格块 + 2.5 边距 + 双线性模板约 20.5 格），
-                    // 否则块边界外读到派生缓存里未填充的全 0，近岸出现伪海岸线。外扩 24 格写入。
+                    // 首次建缓存从基准派生场拷贝而非零填充，避免块边界外出现伪岸线。外扩 24 格写入。
                     const coastPad = 24;
-                    G.Noise.prepareCoastPatch(scratch.marine || scratch.physical, WRen, HRen, left - coastPad, top - coastPad, width + coastPad * 2, height + coastPad * 2);
+                    G.Noise.prepareCoastPatch(scratch.marine || scratch.physical, WRen, HRen, left - coastPad, top - coastPad, width + coastPad * 2, height + coastPad * 2, scratch.marine ? marineElev : elevRen);
                     if (water.rel)
-                        G.Noise.prepareCoastPatch(water.rel, WRen, HRen, left - coastPad, top - coastPad, width + coastPad * 2, height + coastPad * 2);
+                        G.Noise.prepareCoastPatch(water.rel, WRen, HRen, left - coastPad, top - coastPad, width + coastPad * 2, height + coastPad * 2, LREL);
                 }
                 const pixels = render(req, scratch);
                 // Leave untouched vectors and labels on the original map. Where the
@@ -156,6 +164,12 @@
                     scratch.marine[k] = marineElev[k]; scratch.display[k] = elevDRen[k]; if (hasWater)
                     scratch.sea[k] = depthSoftRen[k]; for (const [local, base] of restored)
                     local[k] = base[k]; });
+                // 还原 scratch 后清理 coastCtx 中以复用数组为键的局部派生缓存，避免后续远景/preview/撤销命中脏缓存。
+                if (G.Noise.clearCoastCache) {
+                    G.Noise.clearCoastCache(scratch.physical);
+                    if (scratch.marine) G.Noise.clearCoastCache(scratch.marine);
+                    if (water.rel) G.Noise.clearCoastCache(water.rel);
+                }
             }
         }
         // 与 render 相同的带细节起伏的地表高程（城市图等高线用，保证与晕渲一致）
@@ -200,4 +214,4 @@
             return e + d * Math.min(1, Math.abs(e) / (amp * 2.2)) * (1 - Math.min(1, G.Noise.surfaceRaw(LAKE_VIEW, WRen, HRen, gx, gy) * 3));
         }
         // @ts-ignore 段内 return 在拼装后回到函数内，单独成段时是顶层 return
-        return { render, renderTerrainPatch, pal, sampleElev, samplePopulation, political, setLakePorts };
+        return { render, renderTerrainPatch, pal, sampleElev, samplePopulation, political, setLakePorts, marineField: marineElev };

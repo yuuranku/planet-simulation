@@ -671,6 +671,9 @@ declare const G: any;
     async function openTl() {
         if (!tlApp.data || tlApp.data.info?.hasHistory === false)
             return;
+        // 打开历史时间线前关闭 3D 球体，并提前触发主线程 WASM 绑定使 gradient 内核生效。
+        tlApp.leaveGlobe?.();
+        G.TerrainAnalysis?.ready?.();
         if (!tlOn && tlApp.onHistory)
             tlApp.onHistory(true);
         if (!tlOn && tlApp.historyLayerFor) {
@@ -788,7 +791,7 @@ declare const G: any;
     }
     const toggle = () => tlOn ? closeTl() : openTl();
     function reset() { if (tlOn)
-        closeTl(true); relCard = null; const relEl = tlDollar('tlRel'); if (relEl) relEl.hidden = true; G.PowerRank?.reset(); G.MilitaryMap?.reset(); G.Person && G.Person.reset(); tlApp.history = null; H = null; ticks=[]; capEvents=[]; magicEvents=[]; ideaSel=-1; diplomacy = null; hFor = null; loading = null; ov = null; }
+        closeTl(true); relCard = null; const relEl = tlDollar('tlRel'); if (relEl) relEl.hidden = true; if (typeof RIV !== 'undefined') { RIV.data = null; RIV.cache = null; RIV.geo = null; RIV.forH = null; } G.PowerRank?.reset(); G.MilitaryMap?.reset(); G.Person && G.Person.reset(); tlApp.history = null; H = null; ticks=[]; capEvents=[]; magicEvents=[]; ideaSel=-1; diplomacy = null; hFor = null; loading = null; ov = null; }
     function progressTl(m: any) { if (!tlOn)
         return; tlDollar('tlLoadText').textContent = '正在推演历史 · ' + m.stage; tlDollar('tlLoadBar').style.width = Math.round(m.f * 100) + '%'; }
     // ---------- 配色：相邻者不同色 ----------
@@ -840,6 +843,7 @@ declare const G: any;
     // ---------- 数据准备 ----------
     let rows: any = [], NAME_W: any = 120;
     function prepare() {
+        if (typeof RIV !== 'undefined') { RIV.data = null; RIV.cache = null; RIV.geo = null; RIV.forH = null; }
         // 当代编辑可单独改国色。按政权身份映射到已生成的历史快照，选年无需重新配色。
         const edited = new Map();
         for (const country of tlApp.data.countries) {
@@ -1118,20 +1122,24 @@ declare const G: any;
     const POP_BIN = ['人烟稀少', '人口稀疏', '人口中等', '人口稠密', '人口密集'];
     // 细采样的末个点位于终年，最后一段可能不足十年。
     function populationSample(values: any, id: any, year: any) {
-        if (!values)
+        const n = H.popN;
+        if (!values || !(n > 0))
             return 0;
-        const n = H.popN, offset = id * n;
+        const offset = id * n;
         const disasters=H.human?.peoples?.disasters;
         if (disasters?.length) {
             const r=values===H.cityPop ? H.cities[id]?.r : id;
             for (const z of disasters) if (z.r===r) {
                 if (year>=z.year && year<(z.reopened ?? Infinity)) return 0;
-                // 灾变从当年生效。上一个十年采样不能提前降为空城。
-                if (year<z.year && year>z.year-H.popStep) return values[offset+Math.max(0,z.year/H.popStep-1)];
+                // 灾变从当年生效。上一个采样下标须取整并钳制，避免 popStep=50 时浮点下标读出 undefined 传播 NaN。
+                if (year<z.year && year>z.year-H.popStep) {
+                    const prevIdx = Math.min(n - 1, Math.max(0, Math.floor(z.year / H.popStep) - 1));
+                    return values[offset + prevIdx] ?? 0;
+                }
             }
         }
         if (n === 1 || year >= H.E)
-            return values[offset + n - 1];
+            return values[offset + n - 1] ?? 0;
         const y = Math.max(0, year), left = Math.min(n - 2, Math.floor(y / H.popStep));
         const from = left * H.popStep, to = left === n - 2 ? H.E : from + H.popStep;
         const f = (y - from) / (to - from);

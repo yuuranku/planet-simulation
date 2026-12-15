@@ -43,6 +43,7 @@ interface MapDetailScope {
         declare renderer: any;
         declare frame: any;
         declare bounds: any;
+        declare _nbMask: any;
         declare waiting: any;
         declare opaque: any;
         declare deferred: any;
@@ -331,7 +332,7 @@ interface MapDetailScope {
                     this.renderer=G.TownView.createRenderer(document.createElement('canvas'));
                     this.regionReady(msg);
                 };
-                w.postMessage({type:'region',area:true,input:data});
+                w.postMessage({type:'region',job:1,area:true,input:data});
                 return;
             }
             const [type,args,key] = kind === 'city' ? ['cityInput',{idx:id},'town:c:' + id] :
@@ -492,6 +493,21 @@ interface MapDetailScope {
             if (this.opaque && (m.inflight?.size || m.queue?.length)) m.cancelTiles();
         }
         // 相邻聚落共用区域地表及投影，每座城只生成一次自己的街坊。
+        neighbourMask() {
+            if (this._nbMask) return this._nbMask;
+            const s = 256, cv = document.createElement('canvas');
+            cv.width = cv.height = s;
+            const ctx = cv.getContext('2d');
+            if (ctx) {
+                const g = ctx.createRadialGradient(s / 2, s / 2, s * 0.34, s / 2, s / 2, s * 0.49);
+                g.addColorStop(0, 'rgba(0,0,0,1)');
+                g.addColorStop(0.75, 'rgba(0,0,0,0.92)');
+                g.addColorStop(1, 'rgba(0,0,0,0)');
+                ctx.fillStyle = g;
+                ctx.fillRect(0, 0, s, s);
+            }
+            return (this._nbMask = cv);
+        }
         async loadNeighbours(entry: any,towns: any) {
             const f=this.frame, app=this.map.app;
             const near=towns.filter((t: any)=>t.pop>0 && (this.site.kind!=='city' || t.id!==this.site.id) && Math.hypot(t.x,t.y)<22000)
@@ -511,7 +527,7 @@ interface MapDetailScope {
                 await new Promise<void>(done=>{
                     w.onerror=()=>{w.terminate();done();};
                     w.onmessage=({data:msg}: any)=>{
-                        if(entry!==this.entry)return;
+                        if(entry!==this.entry){w.terminate();done();return;}
                         if(msg.type==='skeleton') {
                             const r=G.TownView.createRenderer(document.createElement('canvas'));
                             r.wonderInput=input.city;
@@ -521,7 +537,7 @@ interface MapDetailScope {
                             r.cityName=this.title(site);
                             r.labelNames=labelNames;
                             r.setSkeleton(msg.skeleton);
-                            r.overlayMask=this.region.detail;
+                            r.overlayMask=this.neighbourMask();
                             layer.renderer=r;
                             done();
                         } else if(msg.type==='details')this.addDetails(layer,msg);
@@ -554,7 +570,7 @@ interface MapDetailScope {
             if(old && s===old.s && dpr===old.dpr &&
                Math.abs(cx-old.cx)*s<=(old.w-w*1.12-2)/2 && Math.abs(cy-old.cy)*s<=(old.h-h*1.12-2)/2)return;
             r.pending=true;
-            this.worker.postMessage({type:'texture',cam:{cx,cy,s,w:w*1.18,h:h*1.18,dpr}});
+            this.worker.postMessage({type:'texture',job:1,cam:{cx,cy,s,w:w*1.18,h:h*1.18,dpr}});
         }
         addDetails(layer: any,msg: any) {
             for(const block of msg.details)layer.renderer.addDetail(block);

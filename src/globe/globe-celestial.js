@@ -335,7 +335,7 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
   event('globe-focus','change',event=>{state.focus=event.target.value;apply();});
   event('globe-show-moons','click',()=>{state.focus='moons';apply();});
   document.addEventListener('visibilitychange',()=>{
-    clock.suspend();if(document.hidden&&animation!==null){cancelAnimationFrame(animation);animation=null;}else schedule();
+    clock.suspend();if((document.hidden||!hostVisible)&&animation!==null){cancelAnimationFrame(animation);animation=null;}else if(!document.hidden&&hostVisible)schedule();
   },{signal:eventController.signal});
 
   async function bitmap(asset,taskSignal){

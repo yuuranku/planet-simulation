@@ -999,7 +999,7 @@
             await gateClose(next);
             const hadActiveEditor = nativeMode === 'edit';
             if (next === 'overview') {
-                if (nativeMode !== 'map' && !await driveMode('overview'))
+                if ((nativeMode !== 'map' || controls?.tools?.globe) && !await driveMode('overview'))
                     return;
                 draft = null;
                 setWorkspace(next);
@@ -1118,7 +1118,7 @@
         }).catch(error => { sheet = false; render(); toast(error.message); });
     }
     function closeSheet() { if (!sheet)
-        return; sheet = false; render(); refreshHomeInfo(); }
+        return; sheet = false; if (ready) post({ action: 'closeSheets' }); render(); refreshHomeInfo(); }
     function refreshHomeInfo() { if (ready)
         post({ action: 'homeinfo' }); }
     /* ---------- 搜索 ---------- */

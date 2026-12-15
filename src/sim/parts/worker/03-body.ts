@@ -56,7 +56,11 @@
     }
     function generateWor(cfg: any, post: any, terrainRaster: any, creation: any, current: any, creationFull: any, earthReference: any, checkpoint: any) {
         const t0 = Date.now();
-        GWor.Noise.setCoastVersion(earthReference || cfg.terrainInput ? 1 : cfg.terrainV); // 海岸规则随世界版本：模拟（河口、港口、城址）与显示共用；作者画定的海岸不加扭曲
+        const prevCoastV = GWor.Noise.coastVersionOf ? GWor.Noise.coastVersionOf() : undefined;
+        const targetCoastV = earthReference || cfg.terrainInput ? 1 : cfg.terrainV;
+        let published = false;
+        GWor.Noise.setCoastVersion(targetCoastV); // 海岸规则随世界版本：模拟（河口、港口、城址）与显示共用；作者画定的海岸不加扭曲
+        try {
         editorNature = null;
         boundNature = null;
         abortStripJobs(); // 新世界作废所有在途条带
@@ -198,18 +202,22 @@
         if (checkpoint) {
             const myEpoch = checkpoint.epoch;
             progress('地球 · 保存本机推演结果', 0.985);
+            published = true; // 异步收尾自行恢复/提交 coastVersion
             return GWor.EarthCache.save(checkpoint.key, nextWorld).then(() => {
                 if (myEpoch !== undefined && myEpoch !== genEpoch)
                     return;
+                GWor.Noise.setCoastVersion(targetCoastV);
                 finish(nextWorld);
             }, (error: any) => {
                 if (myEpoch !== undefined && myEpoch !== genEpoch)
                     return;
+                GWor.Noise.setCoastVersion(targetCoastV);
                 nextWorld.cacheWarning = error.message || String(error);
                 finish(nextWorld);
             });
         }
         finish(nextWorld);
+        published = true;
         function finish(nextWorld: any) {
             if (current)
                 nextWorld = prepareCurrentWorld(nextWorld, current, progress);
@@ -218,6 +226,10 @@
             applySoloRolls(nextWorld, progress);
             progress('地图 · 准备图层与渲染', 0.99);
             publishWorld(nextWorld, post, 'ready');
+        }
+        } finally {
+            if (!published && prevCoastV !== undefined)
+                GWor.Noise.setCoastVersion(prevCoastV);
         }
     }
     // ---------- 仅重摇本图：只换这一张图自己的随机，其余专题图、国家、城市与标注原样保留；可回到上一版 ----------
@@ -673,9 +685,10 @@
             }
             return { monsoon, gyre, arrows: Float32Array.from(arrows) };
         })();
+        const myWorldGen = ++worldGen;
         // 地图先就绪：栅格瓦片不依赖覆盖层，越早发 ready 越早开始渲染
         post({
-            type, id, W: P.W, H: P.H, info, stats: Cv.stats, pal, topicAnchors: topicAnchors(Cv),
+            type, id, worldGen: myWorldGen, W: P.W, H: P.H, info, stats: Cv.stats, pal, topicAnchors: topicAnchors(Cv),
             magic: nextWorld.M ? magicView(nextWorld.M) : null,
             species: Cv.speciesLibraries.map((s: any) => ({ ...s, name: s.label })), forts: Cv.forts,
             ...(reuseGeography ? { reuseGeography: true } : {
@@ -722,8 +735,9 @@
         overlayPost = null;
         // —— 覆盖层后台补算：等高线、气象场、国界省界、专题注记，分块推进 ——
         const D: any = OVERLAY_DATA = {};
+        OVERLAY_GEN = myWorldGen;
         overlayPost = post;
-        if (!reuseGeography) schedulePhysicalOverlays(P, Hy, K, D);
+        if (!reuseGeography) schedulePhysicalOverlays(P, Hy, K, D, nextRenderer);
         scheduleHumanOverlays(nextWorld, Cv, D);
         scheduleOverlays();
         // 全精度 35 层等高线已改由栅格按设色地表逐像素描出（render.js），不再补算矢量线
@@ -734,7 +748,7 @@
                 try { nextRenderer.warmCoastElev(P.elev, P.W, P.H, 1, P.H / 2); } catch (_e) { }
             }, 0);
     }
-    function schedulePhysicalOverlays(P: any, Hy: any, K: any, D: any) {
+    function schedulePhysicalOverlays(P: any, Hy: any, K: any, D: any, renderer?: any) {
         // 等高线（半分辨率，逐两层分块；湖面取湖水位，湖内不画等高线）
         const eC = Float32Array.from(P.elev);
         for (let i = 0; i < eC.length; i++)
@@ -745,11 +759,13 @@
         // sampled by render.js at the target resolution.
         const allLv = [-5000, -3000, -1000, -200];
         D.contours = [];
+        const marine = renderer?.marineField || P.elev;
+        const runInCoast = (fn: any) => renderer && typeof renderer.withCoastContext === 'function' ? renderer.withCoastContext(fn) : fn();
         for (let i = 0; i < allLv.length; i += 2) {
             const lv = allLv.slice(i, i + 2);
             OVERLAY_TASKS.push(() => {
                 const cs = contours(eH, P.W / 2, P.H / 2, lv, 2).map((c: any) => ({ level: c.level, pts: c.pts, k: 0 }));
-                D.contours.push(...clipCoast(cs, P.elev, P.W, P.H, 0.3)); // 全图级只用半分辨率线，粗步长足够
+                D.contours.push(...runInCoast(() => clipCoast(cs, marine, P.W, P.H, 0.3))); // 全图级只用半分辨率线，粗步长足够
             });
         }
         pressureOverlays(K, P.W, D, (fn: any) => OVERLAY_TASKS.push(fn));

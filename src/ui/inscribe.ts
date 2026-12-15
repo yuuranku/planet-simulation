@@ -43,7 +43,7 @@
         const minLv = clamp(Math.round(Number(raw.minLv ?? base.minLv)), 0, 3);
         const maxLv = clamp(Math.round(Number(raw.maxLv ?? base.maxLv)), minLv, 3);
         return {
-            id: typeof raw.id === 'string' && raw.id.length <= 48 ? raw.id : uid(),
+            id: typeof raw.id === 'string' && /^[a-zA-Z0-9_-]{1,48}$/.test(raw.id) ? raw.id : uid(),
             text,
             preset,
             pts,
@@ -920,7 +920,8 @@
                     : `${prop === 'size' ? Math.round(cur[prop]) : cur[prop]}px`;
         }
         if (prop === 'text' || prop === 'color') {
-            const row = card?.querySelector(`[data-ins-sel="${cur.id}"]`);
+            const safeId = typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(cur.id) : String(cur.id).replace(/["\\]/g, '\\$&');
+            const row = card?.querySelector(`[data-ins-sel="${safeId}"]`);
             if (row) {
                 const b: any = row.querySelector('b'), sw: any = row.querySelector('.ins-swatch');
                 if (b && prop === 'text') b.textContent = cur.text || '（未命名）';

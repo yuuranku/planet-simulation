@@ -923,8 +923,11 @@
             }
         }
         // 社会模拟只区分工业和前工业，城图还需要向导中选定的历史阶段。
-        const year = ctx.year === 'present' || !Number.isFinite(ctx.year) ? cfg.endYear : ctx.year;
-        const era = year >= 3500 && year < 4450 ? 'medieval' : Cv.era || 'preindustrial';
+        const hasHistoryYear = Number.isFinite(ctx.year);
+        const year = hasHistoryYear ? ctx.year : cfg.endYear;
+        const era = hasHistoryYear
+            ? (year < 3500 ? 'ancient' : year < 4450 ? 'medieval' : year < 4780 ? 'preindustrial' : 'industrial')
+            : (year >= 3500 && year < 4450 ? 'medieval' : Cv.era || 'preindustrial');
         const input: any = {
             schema: 'town-input-v1',
             key: { worldSeed: cfg.seed >>> 0, gridW: W, gridH: H, worldKey: String(worldKey || ''), cityIndex: idx, year: ctx.year ?? 'present' },
@@ -1190,7 +1193,8 @@
             ore:layer.ore[id],flow:layer.flow[id],water:layer.water[id],heat:layer.heat[id],food:layer.food[id]};
         const lib={id:civ.libraryId,label:civ.library,
             plan:{tradition:cave?'dwarven':'astral',plan:cave||c.aquatic?'organic':'radial',wall:cave?'follow':'none',moat:'none',suburb:'none'}};
-        const naming=civ.custom ? settlementNaming(G.NameGen.libraries(world.cfg).find((l: any)=>l.id===lib.id)) :
+        const customLib = civ.custom ? G.NameGen.libraries(world.cfg).find((l: any)=>l.id===lib.id) : null;
+        const naming = customLib ? settlementNaming(customLib) :
             {libraryId:lib.id,roots,prefixes:[],suffixes:[],streets,faith:null};
         const city={name:c.name,population:pop,tier:pop>=100000?'metropolis':pop>=10000?'city':'town',
             type:kind,capital:!!c.capital,seat:false,era:'preindustrial',lib,naming,culture:civ.name,species:civ.species,

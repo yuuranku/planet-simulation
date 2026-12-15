@@ -82,14 +82,16 @@
             return periods;
         };
         // 附近没有城时：借全图最近的一座城加方位称呼（某城以北），不出现“无名”
+        // C.cities[].x 与 R.cx[r] 均为全分辨率坐标 [0, 2 * h.W)，经度折返周期必须用 FW = h.W * 2。
+        const FW = h.W ? h.W * 2 : 0;
         const farName = (r: number) => {
             let best = -1, bd = Infinity;
             C.cities.forEach((c: any, i: any) => { if (c.lost || c.fort || !c.name)
-                return; let dx = c.x - R.cx[r]; if (h.W) {
-                if (dx > h.W / 2)
-                    dx -= h.W;
-                else if (dx < -h.W / 2)
-                    dx += h.W;
+                return; let dx = c.x - R.cx[r]; if (FW) {
+                if (dx > FW / 2)
+                    dx -= FW;
+                else if (dx < -FW / 2)
+                    dx += FW;
             } const d = dx * dx + (c.y - R.cy[r]) ** 2; if (d < bd) {
                 bd = d;
                 best = i;
@@ -98,11 +100,11 @@
                 return '';
             const c = C.cities[best];
             let dx = R.cx[r] - c.x;
-            if (h.W) {
-                if (dx > h.W / 2)
-                    dx -= h.W;
-                else if (dx < -h.W / 2)
-                    dx += h.W;
+            if (FW) {
+                if (dx > FW / 2)
+                    dx -= FW;
+                else if (dx < -FW / 2)
+                    dx += FW;
             }
             const dy = R.cy[r] - c.y;
             return c.name + (Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? '以东' : '以西') : (dy > 0 ? '以南' : '以北'));

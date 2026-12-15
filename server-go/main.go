@@ -99,27 +99,57 @@ type handler struct {
 	handler http.Handler
 }
 
-func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == IdentityPath {
-		w.Header().Set("Content-Type", "text/plain")
-		w.Header().Set("Content-Length", strconv.Itoa(len(h.build)))
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(h.build)
-		return
-	}
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		q := r.URL.RawQuery
-		path := r.URL.Path
-		if (strings.Contains(q, "v=") || strings.Contains(q, "build=")) && !strings.HasSuffix(path, ".html") && !strings.HasSuffix(path, "/") {
+type cacheControlWriter struct {
+	http.ResponseWriter
+	allowImmutable bool
+	mimeOverride   string
+	wroteHeader    bool
+}
+
+func (w *cacheControlWriter) WriteHeader(code int) {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		if w.allowImmutable && code == http.StatusOK {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
+		if w.mimeOverride != "" && (code == http.StatusOK || code == http.StatusPartialContent) {
+			w.Header().Set("Content-Type", w.mimeOverride)
+		}
 	}
-	if ct, ok := mimeOverrides[strings.ToLower(filepath.Ext(r.URL.Path))]; ok {
-		w.Header().Set("Content-Type", ct)
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *cacheControlWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
 	}
-	h.handler.ServeHTTP(w, r)
+	return w.ResponseWriter.Write(p)
+}
+
+func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == IdentityPath {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Length", strconv.Itoa(len(h.build)))
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(h.build)
+		}
+		return
+	}
+	allowImmutable := false
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		q := r.URL.RawQuery
+		path := r.URL.Path
+		if (strings.Contains(q, "v=") || strings.Contains(q, "build=")) && !strings.HasSuffix(path, ".html") && !strings.HasSuffix(path, "/") {
+			allowImmutable = true
+		}
+	}
+	ct := mimeOverrides[strings.ToLower(filepath.Ext(r.URL.Path))]
+	cw := &cacheControlWriter{ResponseWriter: w, allowImmutable: allowImmutable, mimeOverride: ct}
+	h.handler.ServeHTTP(cw, r)
 }
 
 // Windows bind returns Winsock error numbers, not the POSIX aliases.

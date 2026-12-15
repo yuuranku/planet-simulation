@@ -643,6 +643,15 @@
                     for (const { idx } of stops) if (!railCities.includes(idx)) railCities.push(idx);
                     if (railCities.length < 2) { seg.unlocatedReason = '沿线未匹配两座车站'; continue; }
                 }
+                let segRuler = seg.builder?.ruler || '';
+                if (!segRuler && qObj && Array.isArray(qObj.rulers) && qObj.rulers.length) {
+                    let cur: any = qObj.rulers[0];
+                    for (const row of qObj.rulers) {
+                        if (row[0] > seg.start) break;
+                        cur = row;
+                    }
+                    if (cur) segRuler = cur[2] ? cur[2] + cur[1] : (cur[1] || '');
+                }
                 const record: any = {
                     pts,
                     sourceId: seg.sourceId, regions: seg.regions.slice(),
@@ -654,7 +663,7 @@
                         q: seg.builder?.q ?? seg.builderP,
                         lin: seg.builder?.lin ?? (qObj ? qObj.lin : -1),
                         country: stateName,
-                        ruler: seg.builder?.ruler || ''
+                        ruler: segRuler
                     },
                     start: seg.start,
                     done: seg.done ?? null,
@@ -819,7 +828,7 @@
             if (score > best) { best = score; dx = tx; dy = ty; }
         }
         if (!Number.isFinite(best)) return null;
-        const pts = Float32Array.from([city.x, city.y, wrapX(city.x + dx), Math.max(1, Math.min(H - 2, city.y + dy))]);
+        const pts = Float32Array.from([city.x, city.y, city.x + dx, Math.max(1, Math.min(H - 2, city.y + dy))]);
         const id = 'k_' + hashHex(`${protoId}:c${city.idx}:${startYear}`);
         const cName = city.name;
         const name = cName + proto.suffix;

@@ -1,8 +1,7 @@
 "use strict";
 declare const Hydro: any;
 declare const AtlasCoastField: any;
-declare const Climate: any;
-declare const Planet: any;
+declare const Noise: any;
 declare const Timeline: any;
 (() => {
   // terrain-analysis/src/kernel.ts
@@ -134,21 +133,46 @@ declare const Timeline: any;
   var loading;
   var runtime: any;
   var fallback = false;
+  var trapMapTa: WeakMap<object, Set<() => void>> = ((globalThis as any).__atlasWasmTraps ||= new WeakMap());
+  function registerTrapTa(ex: any, fb: () => void) {
+    if (!ex || typeof ex !== "object") return;
+    let set = trapMapTa.get(ex);
+    if (!set) trapMapTa.set(ex, set = new Set());
+    set.add(fb);
+  }
+  function poisonExportsTa(ex: any, fb: () => void) {
+    const set = ex && trapMapTa.get(ex);
+    if (set) {
+      trapMapTa.delete(ex);
+      for (const fn of set) try { fn(); } catch (_) { }
+    }
+    fb();
+  }
+  async function loadWasmTa(url: URL) {
+    const response = await fetch(url);
+    if (!response.ok) throw new Error(`\u5730\u5F62\u5206\u6790\u6A21\u5757\u52A0\u8F7D\u5931\u8D25\uFF08${response.status}\uFF09`);
+    if (typeof WebAssembly.instantiateStreaming === "function") {
+      try {
+        return await WebAssembly.instantiateStreaming(response.clone());
+      } catch (_) { /* 非 application/wasm MIME 时回退 arrayBuffer 实例化 */ }
+    }
+    return await WebAssembly.instantiate(await response.arrayBuffer());
+  }
   function ready() {
     loading ??= (async () => {
       try {
-        const response = await fetch(wasmUrl);
-        if (!response.ok) throw new Error(`\u5730\u5F62\u5206\u6790\u6A21\u5757\u52A0\u8F7D\u5931\u8D25\uFF08${response.status}\uFF09`);
-        const loaded = await WebAssembly.instantiateStreaming(response);
+        const loaded = await loadWasmTa(wasmUrl);
         const ex = loaded.instance.exports;
         if (!ex.memory || ['terrain_prepare','terrain_buffer','terrain_analyze'].some(n => typeof ex[n] !== 'function'))
           throw new Error("地形分析模块版本不匹配");
-        Hydro.bindPriorityFlood(loaded.instance);
-        AtlasCoastField.bind(loaded.instance);
-        if (typeof Climate !== "undefined" && Climate.bindBlur) Climate.bindBlur(loaded.instance);
-        if (typeof Planet !== "undefined" && Planet.bindResample) Planet.bindResample(loaded.instance);
+        if (typeof Hydro !== "undefined" && Hydro.bindPriorityFlood) Hydro.bindPriorityFlood(loaded.instance);
+        if (typeof AtlasCoastField !== "undefined" && AtlasCoastField.bind) AtlasCoastField.bind(loaded.instance);
+        if (typeof Noise !== "undefined" && Noise.bindCoastSD) Noise.bindCoastSD(loaded.instance);
+        if (typeof Noise !== "undefined" && Noise.bindCoastDt) Noise.bindCoastDt(loaded.instance);
+        if (typeof Noise !== "undefined" && Noise.bindCoastProx) Noise.bindCoastProx(loaded.instance);
         if (typeof Hydro !== "undefined" && Hydro.bindRunoff) Hydro.bindRunoff(loaded.instance);
         if (typeof Timeline !== "undefined" && Timeline.bindGradient) Timeline.bindGradient(loaded.instance);
+        registerTrapTa(ex, markFallback);
         runtime = loaded;
         fallback = false;
       } catch (error: any) {
@@ -173,8 +197,9 @@ declare const Timeline: any;
     fallback = true;
     runtime = undefined;
     if (typeof Hydro !== "undefined" && Hydro.bindPriorityFloodFallback) Hydro.bindPriorityFloodFallback();
-    if (typeof Climate !== "undefined" && Climate.bindBlurFallback) Climate.bindBlurFallback();
-    if (typeof Planet !== "undefined" && Planet.bindResampleFallback) Planet.bindResampleFallback();
+    if (typeof Noise !== "undefined" && Noise.bindCoastSDFallback) Noise.bindCoastSDFallback();
+    if (typeof Noise !== "undefined" && Noise.bindCoastDtFallback) Noise.bindCoastDtFallback();
+    if (typeof Noise !== "undefined" && Noise.bindCoastProxFallback) Noise.bindCoastProxFallback();
     if (typeof Hydro !== "undefined" && Hydro.bindRunoffFallback) Hydro.bindRunoffFallback();
     if (typeof Timeline !== "undefined" && Timeline.bindGradientFallback) Timeline.bindGradientFallback();
     if (typeof AtlasCoastField !== "undefined" && AtlasCoastField.bindFallback) AtlasCoastField.bindFallback();
@@ -186,8 +211,8 @@ declare const Timeline: any;
     try {
       return analyzeTerrain(active.instance, input);
     } catch (e) {
-      // 仅在 WASM 运行期 trap/调用失败时解绑并切 JS 兜底，不误把“未就绪”或入参错误当成 trap。
-      markFallback();
+      // 仅在 WASM 运行期 trap/调用失败时联动熔断同实例并切 JS 兜底，不误把“未就绪”或入参错误当成 trap。
+      poisonExportsTa(active.instance?.exports, markFallback);
       return analyzeTerrainJs(input);
     }
   }

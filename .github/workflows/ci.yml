@@ -136,14 +136,17 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Verify package and build Go server (both modes)
+      - name: Verify package, run Go tests, and build Go server (both modes + Windows cross-compile)
         run: |
           node scripts/verify-package.cjs
           npm run prepare:single
           node scripts/write-manifest.cjs --channel desktop-single --os linux --arch amd64 --out server-go/payload-manifest.json --payload-info server-go/payload-info.json
           node scripts/verify-package.cjs --site server-go/payload --manifest server-go/payload-manifest.json
+          go test -v ./server-go
           go build -o /tmp/planet-server ./server-go
           go build -tags payload -o /tmp/planet-server-single ./server-go
+          GOOS=windows GOARCH=amd64 go build -o /tmp/planet-server.exe ./server-go
+          GOOS=windows GOARCH=amd64 go build -tags payload -o /tmp/planet-server-single.exe ./server-go
 
       - name: Run tests and save log
         shell: bash
@@ -196,9 +199,10 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Verify package and build Go server
+      - name: Verify package, test and build Go server on Windows
         run: |
           node scripts/verify-package.cjs
+          go test -v ./server-go
           go build -o planet-server.exe ./server-go
 
       - name: Run tests

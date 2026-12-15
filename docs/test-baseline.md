@@ -10,14 +10,24 @@
 npm ci
 npm run build:all
 npm run build:wasm
-node --test tests/*.test.cjs
+npm run check:types
+npm run verify:package
+node --test "tests/*.test.cjs"
+go test ./server-go
 ```
 
-CI 使用同一条 Node 测试命令，并将完整输出作为构建产物上传。
+CI 使用同一套命令，并将完整测试输出作为构建产物上传。
 
-注意：干净检出后生成产物都不在仓库里，即使只改 TS，也必须在全量测试前执行 `npm run build:all`（全部网页运行文件，包含分段拼装与 globe bundle）和 `npm run build:wasm`（Rust 内核）。`build:wasm` 需要 Rust 的 `wasm32-unknown-unknown` 目标，先执行 `rustup target add wasm32-unknown-unknown`（无 rustup 时以本机工具链安装该目标为准）。跳过这两步跑测试，WASM 内核对照类测试会因缺少 `site/engine/app/terrain-analysis.wasm` 成批失败（上一轮 Windows 记录为 35 项）。
+注意：
+- 干净检出后生成产物都不在仓库里，即使只改 TS，也必须在全量测试前执行 `npm run build:all` 和 `npm run build:wasm`（需 `rustup target add wasm32-unknown-unknown`）。跳过 `build:wasm` 会导致 WASM 内核对照类测试因缺少 `site/engine/app/terrain-analysis.wasm` 成批失败。
+- `tests/` 下另有 3 个非 `.test.cjs` 结尾的脚本（`climate-desert.cjs`、`military-fixture-terrain.cjs`、`wall-from.cjs`），属于测试辅助夹具/诊断脚本，不作为独立用例接入 `node --test "tests/*.test.cjs"`。
 
-## 1.7.0.2 验证记录（基线恢复，2026-12-14）
+## 1.7.0.5 现行验证基线（TS + Rust 重构与存量修复，2026-12-15）
+
+- Linux（GitHub Actions `ubuntu-latest`，Node.js 20）与 Windows（`windows-latest`，Node.js 22）：执行 `npm ci`、`npm run build:all`、`npm run build:wasm`、`npm run check:types`、`npm run verify:package`、`go test ./server-go` 与 `node --test "tests/*.test.cjs"`，**全部 0 失败、退出码 0**。
+- 测试套件覆盖：文明建国与社会历史规则、军事征召回滚与时间轴、法理/教会/摇篮/省治、全部 31 组 Rust WASM 内核同输入对照与缺失导出/trap 降级、三维地球入口契约、13 个拼装产物 + `town-lab.js` 冒烟、PNG 编解码与资源库、打包校验脚本、WorldStore 多窗口原子合并、存档导入导出兼容及 Go 单文件自解压单元测试。
+
+## 1.7.0.2 历史记录（基线恢复，2026-12-14）
 
 Linux（WSL2），Node.js 24.19.0。执行 `npm ci` 和 `node --test tests/*.test.cjs`，共 58 项，58 项通过，0 项失败，退出码 0。CI 的 `test-baseline` 任务自此移除 `continue-on-error`，测试失败将阻断合并。
 
@@ -57,9 +67,13 @@ Linux（WSL2），Node.js 24.19.0。执行 `npm ci` 和 `node --test tests/*.tes
 Pull Request 中应记录
 
 ```text
-环境：Windows 11、Node.js 20.x
+环境：Windows 11 / Linux、Node.js 22.x
 命令：npm ci
-命令：node --test tests/*.test.cjs
+命令：npm run build:all
+命令：npm run build:wasm
+命令：npm run check:types
+命令：npm run verify:package
+命令：node --test "tests/*.test.cjs"
 结果：退出码 0
 通过：N
 失败：0

@@ -1,11 +1,9 @@
-// 三个 WASM 内核的 ABI 冻结表与 provider 接口。
+// 全仓 Rust WASM 内核的 ABI 冻结表与 provider 接口契约（31 组内核缓冲表与导出签名）。
 //
 // ABI（应用二进制接口）= JS 与 Rust 两边说定的函数名、槽位编号和数组布局，
 // 相当于插头规格：编号只增不改、不复用，任何一端单独改都会读错内存。
-// 槽位编号与 src/terrain-analysis/src/{lib,coast,priority_flood}.rs 的 buffer 函数
-// 以及 JS 侧 terrain-analysis.js / coast-field.js / hydro.js 的既有用法逐字对齐。
-// 本文件只定契约、暂无运行时输出；地基轮之后接入顺序是：补 JS 兜底 provider →
-// 再把 wasm provider 接进 worker，届时才按 site 侧既有挂接方式生成运行文件。
+// 槽位编号与 src/terrain-analysis/src/*.rs 的 buffer 函数以及 JS 侧各 bind* 桥接逐字对齐，
+// 并由 scripts/verify-package.cjs 的 Rust/ABI 守门在 CI 阶段持续校验导出完整性。
 
 /** flood_buffer 槽位：优先洪泛填洼（priority_flood.rs），与 hydro.js 的 FloodBuffer 一致。 */
 export const FloodBuffer = {

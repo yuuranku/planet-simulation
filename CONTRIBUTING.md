@@ -4,7 +4,7 @@
 
 ## 开始开发
 
-项目同时包含网页运行文件、部分 TypeScript 源文件、Rust/WASM 模块、Windows 本地服务和 Android WebView 容器。修改前请先阅读 [<code>README.md</code>](README.md) 的项目结构和构建关系。
+项目采用全量 TypeScript / ES 模块源码（`src/`）、Rust/WASM 计算内核、Go 跨平台桌面服务端、Python 开发服务与 Android WebView 容器架构。开始修改前请先阅读唯一开发规范入口 [<code>AGENTS.md</code>](AGENTS.md) 与 [<code>README.md</code>](README.md)。
 
 常用命令如下
 
@@ -12,7 +12,8 @@
     npm run build:all
     npm run build:wasm
     npm run check:types
-    node --test tests/*.test.cjs
+    npm run verify:package
+    node --test "tests/*.test.cjs"
     python windows/server.py
 
 <code>site/</code> 是运行树：手写源码全部在 <code>src/</code>（按领域分目录，归属表见 [<code>AGENTS.md</code>](AGENTS.md)），绝大部分 <code>site/</code> 下的 JS 由构建生成、不入库，克隆后先执行 <code>npm run build:all</code> 才能运行页面；干净检出跑全量测试前还必须执行 <code>npm run build:wasm</code>（需要先安装 <code>wasm32-unknown-unknown</code> 目标，如 <code>rustup target add wasm32-unknown-unknown</code>），否则内核对照测试会因 WASM 文件缺失成批失败——只改 TS 也不例外。修改手写代码改 <code>src/</code> 对应源文件，运行对应构建验证生成成功即可，<b>不要提交生成产物</b>（<code>.gitignore</code> 已收录，CI 会在干净检出上重新构建）。<code>site/</code> 下的手工维护例外（数据表、第三方库段、外壳脚本、evidence、部分 town 数据模块、全部页面与样式资源）直接改运行文件，并在 Pull Request 中说明原因和验证步骤；例外清单见 [<code>docs/source-runtime-map.md</code>](docs/source-runtime-map.md)。
@@ -336,7 +337,7 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 | Commitlint | 检查 Commit 信息 | 规范已定义，仓库当前未强制安装 |
 | Husky 或原生 Git hooks | 提交前执行检查 | 按维护者决定启用 |
 | EditorConfig | 统一编辑器格式 | 已通过根目录 <code>.editorconfig</code> 提供基础约定 |
-| GitHub Actions | 自动构建、测试和检查 | 可按仓库权限和运行环境配置 |
+| GitHub Actions | 自动构建、测试、Go 编译与包校验 | 已通过 `.github/workflows/ci.yml` 与 `release.yml` 阻断启用 |
 | Dependabot | 依赖更新和安全维护 | 可按需启用 |
 | Gitleaks | 检测密码和密钥 | 建议在公开发布前加入 CI |
 | semantic-release | 自动版本发布 | 当前使用人工版本发布流程 |

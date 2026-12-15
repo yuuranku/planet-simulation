@@ -1,11 +1,18 @@
 "use strict";
-// 统一包校验（docs/packaging.md §9 第 4 项），本地与 CI 共用同一脚本。
-// 用法: node scripts/verify-package.cjs [--site <目录, 默认 site>] [--manifest <路径>]
-// 检查: 关键文件齐全非空、版本号四处一致（config / server.py / android / 页面标题）、
-//       index.html 引用的带戳脚本存在、worker importScripts 依赖存在、
-//       manifest 字段与 payload 哈希一致。
+// 统一包校验与架构守门（docs/packaging.md §9 第 4 项），本地与 CI 共用同一脚本。
+// 用法: node scripts/verify-package.cjs [--site <目录, 默认 site>] [--manifest <路径>] [--skip-source-gates]
+// 检查:
+//   1. 关键文件齐全非空
+//   2. 版本单一来源全位点一致（config / server.py / android gradle+Manifest / site 首页与引擎页标题）
+//   3. 全部 5 个 HTML 入口与 worker.js / town-worker.js 依赖文件存在
+//   4. manifest 字段（含 os 枚举）与 payload 哈希一致（如提供 --manifest）
+//   5. 全链路缓存戳同步：config/main/worker、页面与 worker 全交集、4 处 WASM URL 戳、
+//      town-view/town-worker(site+skeleton+landform)/town-lab、creation-studio/coast-worker、png-decoder 双文件
+//   6. 仓库源守门（默认 site 模式）：src/**/*.ts ↔ scripts/build-ts.cjs ↔ .gitignore 三表一致性，
+//      以及 src/terrain-analysis/src/*.rs 所有 pub extern "C" fn 与 JS 绑定/ABI 对齐检查。
 const fs = require("node:fs");
 const path = require("node:path");
+const { execFileSync } = require("node:child_process");
 const { readVersion, versionBuild, versionCode, computePayloadInfo } = require("./payload-info.cjs");
 
 const root = path.resolve(__dirname, "..");
@@ -15,10 +22,15 @@ function arg(name, def) {
 }
 const siteDir = path.resolve(root, arg("--site", "site"));
 const manifestPath = arg("--manifest");
+const skipSourceGates = process.argv.includes("--skip-source-gates");
 
 const fails = [];
 const ok = (msg) => console.log(`  ok: ${msg}`);
 const fail = (msg) => { fails.push(msg); console.log(`  FAIL: ${msg}`); };
+const readIf = (rel) => {
+  const fp = path.join(siteDir, rel);
+  return fs.existsSync(fp) ? fs.readFileSync(fp, "utf8") : "";
+};
 
 console.log(`verify-package: site=${path.relative(root, siteDir) || "."}`);
 
@@ -38,7 +50,7 @@ for (const rel of KEY_FILES) {
   else fail(`${rel} 缺失或为空`);
 }
 
-// 2. 版本单一来源一致性
+// 2. 版本单一来源全位点一致性
 const version = readVersion(root);
 const expectBuild = versionBuild(version);
 const py = fs.readFileSync(path.join(root, "windows/server.py"), "utf8");
@@ -58,44 +70,86 @@ const expectCode = String(versionCode(version));
 if (vc && vc[1] === expectCode) ok(`android versionCode=${expectCode}`);
 else fail(`android versionCode 应为 ${expectCode} (实际 ${vc ? vc[1] : "未找到"})`);
 
+const androidManifest = fs.readFileSync(path.join(root, "android/AndroidManifest.xml"), "utf8");
+if (androidManifest.includes(`android:label="星球推演 ${version}"`)) ok(`android/AndroidManifest.xml label=${version}`);
+else fail(`android/AndroidManifest.xml android:label 与版本 ${version} 不一致`);
+
+const portalIndexHtml = readIf("index.html");
+if (portalIndexHtml) {
+  if (portalIndexHtml.includes(`<title>星球推演 ${version}</title>`)) ok(`site/index.html 标题版本 ${version}`);
+  else fail(`site/index.html 标题与版本 ${version} 不一致`);
+}
+
 const engineIndex = path.join(siteDir, "engine/index.html");
 if (fs.existsSync(engineIndex)) {
   const html = fs.readFileSync(engineIndex, "utf8");
   if (html.includes(`<title>星球推演 ${version}</title>`)) ok(`engine/index.html 标题版本 ${version}`);
   else fail(`engine/index.html 标题与版本不一致`);
-
-  // 3. index.html 中带戳引用的文件必须存在
-  const engineDir = path.dirname(engineIndex);
-  const refs = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|wasm))[^"]*"/g)].map((m) => m[1]);
-  let checked = 0;
-  for (const ref of refs) {
-    if (/^(https?:|data:)/.test(ref)) continue;
-    const target = path.resolve(engineDir, ref);
-    checked++;
-    if (!fs.existsSync(target)) fail(`index.html 引用缺失: ${ref}`);
-  }
-  if (checked > 0) ok(`index.html 引用的 ${checked} 个文件均存在`);
 }
 
-// 4. worker importScripts 依赖存在（按 worker.js 所在目录解析）
+// 3. 全 5 个 HTML 入口引用的本地资源必须存在
+const HTML_ENTRIES = [
+  "index.html",
+  "engine/index.html",
+  "engine/globe/globe.html",
+  "engine/town/lab.html",
+  "engine/citygen/index.html",
+];
+for (const entryRel of HTML_ENTRIES) {
+  const entryPath = path.join(siteDir, entryRel);
+  if (!fs.existsSync(entryPath)) {
+    fail(`HTML 入口缺失: ${entryRel}`);
+    continue;
+  }
+  const html = fs.readFileSync(entryPath, "utf8");
+  const entryDir = path.dirname(entryPath);
+  const refs = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css|wasm))[^"]*"/g)].map((m) => m[1]);
+  let checked = 0;
+  let missing = 0;
+  for (const ref of refs) {
+    if (/^(https?:|data:)/.test(ref)) continue;
+    const target = path.resolve(entryDir, ref);
+    checked++;
+    if (!fs.existsSync(target)) { fail(`${entryRel} 引用缺失: ${ref}`); missing++; }
+  }
+  if (checked > 0 && missing === 0) ok(`${entryRel} 引用的 ${checked} 个文件均存在`);
+}
+
+// 4. worker.js 与 town-worker.js importScripts 依赖存在
 const workerPath = path.join(siteDir, "engine/core/worker.js");
+let workerDeps = [];
 if (fs.existsSync(workerPath)) {
   const src = fs.readFileSync(workerPath, "utf8");
   const seg = src.match(/importScripts\(\.\.\.\[([\s\S]*?)\]\.map/);
   if (seg) {
-    const deps = [...seg[1].matchAll(/['"]([^'"]+\.js)['"]/g)].map((m) => m[1]);
+    workerDeps = [...seg[1].matchAll(/['"]([^'"]+\.js)['"]/g)].map((m) => m[1]);
     const coreDir = path.dirname(workerPath);
     let missing = 0;
-    for (const dep of deps) {
+    for (const dep of workerDeps) {
       if (!fs.existsSync(path.resolve(coreDir, dep))) { fail(`worker 依赖缺失: ${dep}`); missing++; }
     }
-    if (missing === 0) ok(`worker importScripts 的 ${deps.length} 个依赖均存在`);
+    if (missing === 0) ok(`worker importScripts 的 ${workerDeps.length} 个依赖均存在`);
   } else {
     fail("worker.js 中未找到 importScripts 清单段");
   }
 }
 
+const townWorkerPath = path.join(siteDir, "engine/town/town-worker.js");
+if (fs.existsSync(townWorkerPath)) {
+  const src = fs.readFileSync(townWorkerPath, "utf8");
+  const townDir = path.dirname(townWorkerPath);
+  const deps = [...src.matchAll(/["']([^"']+\.js)(?:\?[^"']*)?["']/g)].map((m) => m[1]);
+  let missing = 0;
+  for (const dep of deps) {
+    if (!fs.existsSync(path.resolve(townDir, dep))) { fail(`town-worker 依赖缺失: ${dep}`); missing++; }
+  }
+  if (deps.length > 0 && missing === 0) ok(`town-worker importScripts 的 ${deps.length} 个依赖均存在`);
+} else {
+  fail("engine/town/town-worker.js 缺失");
+}
+
 // 5. manifest（如提供）
+const ALLOWED_OS = new Set(["windows", "macos", "linux", "android"]);
 if (manifestPath) {
   const mp = path.resolve(root, manifestPath);
   let m = null;
@@ -107,8 +161,8 @@ if (manifestPath) {
     else fail(`manifest version 与单一来源不一致 (${m.version} != ${version})`);
     if (m.build === expectBuild) ok(`manifest build=${expectBuild}`);
     else fail(`manifest build 不一致 (${m.build} != ${expectBuild})`);
-    if (m.entry === "index.html" && m.channel && m.os && m.arch) ok(`manifest channel/os/arch/entry 齐全 (${m.channel} ${m.os}/${m.arch})`);
-    else fail("manifest channel/os/arch/entry 不完整");
+    if (m.entry === "index.html" && m.channel && ALLOWED_OS.has(m.os) && m.arch) ok(`manifest channel/os/arch/entry 齐全 (${m.channel} ${m.os}/${m.arch})`);
+    else fail(`manifest channel/os/arch/entry 无效或 os 不在枚举内 (${m.os})`);
     const info = computePayloadInfo(siteDir);
     if (m.payloadFiles === info.payloadFiles) ok(`manifest payloadFiles=${info.payloadFiles}`);
     else fail(`manifest payloadFiles 不一致 (${m.payloadFiles} != ${info.payloadFiles})`);
@@ -117,90 +171,160 @@ if (manifestPath) {
   }
 }
 
-// 同批缓存戳同步：config/main（index.html 引用）与 worker 入口（main.js 内创建）出现新旧混搭时，
-// 新 main 调旧 config 的新函数（如 tileKey）会在 setData 前中断。历史先例已两次踩坑，
-// 故强制三处同批：任一处漏抬戳都会在这里失败。内容哈希全自动戳留待后续统一改造。
+// 6. 全链路强缓存版本戳同步检查
 {
-  const stampOf = (html, file) => {
-    const m = html.match(new RegExp(file.replace('.', '\\.') + '\\?build=([^"\']+)'));
+  const htmlAll = readIf("engine/index.html");
+  const stampInHtml = (rel) => {
+    const m = htmlAll.match(new RegExp('src="' + rel.replace(/\//g, "\\/").replace(/\./g, "\\.") + '\\?build=([^"]+)"'));
     return m ? m[1] : null;
   };
-  const html0 = fs.existsSync(path.join(siteDir, 'engine/index.html'))
-    ? fs.readFileSync(path.join(siteDir, 'engine/index.html'), 'utf8') : '';
-  const cfgStamp = stampOf(html0, 'config.js');
-  const mainStamp = stampOf(html0, 'main.js');
-  const mainSrc = fs.existsSync(path.join(siteDir, 'engine/app/main.js'))
-    ? fs.readFileSync(path.join(siteDir, 'engine/app/main.js'), 'utf8') : '';
+
+  // 6a) config / main / worker 三处同批
+  const cfgStamp = stampInHtml("app/config.js");
+  const mainStamp = stampInHtml("app/main.js");
+  const mainSrc = readIf("engine/app/main.js");
   const workerStampM = mainSrc.match(/core\/worker\.js\?build=([^'"]+)/);
   const workerStamp = workerStampM ? workerStampM[1] : null;
   if (cfgStamp && mainStamp && workerStamp && cfgStamp === mainStamp && mainStamp === workerStamp)
     ok(`同批缓存戳同步 (${cfgStamp}: config/main/worker)`);
   else
     fail(`缓存戳未同步: config=${cfgStamp} main=${mainStamp} worker=${workerStamp}（三处必须同批抬戳）`);
-}
 
-// 本轮新增戳同步面（同一文件被多入口以不同戳加载时，一处漏抬就会新旧混跑）：
-// 1) 城市场景：index 的 town-view.js 戳必须与 town-view 内 town-worker 的 BUILD 一致；
-// 2) creation-coast-worker 入口戳不得与上游 1.7.0.5 的 plain '1705' 碰撞；
-// 3) 页面与 Worker 共用同一文件的戳必须与 worker 的 RESOURCE_BUILD 一致（历史文件层级戳已取消统一走 RESOURCE_BUILD）。
-{
-  const readIf = (rel) => {
-    const fp = path.join(siteDir, rel);
-    return fs.existsSync(fp) ? fs.readFileSync(fp, 'utf8') : '';
-  };
-  const htmlAll = readIf('engine/index.html');
-  const stampInHtml = (rel) => {
-    const m = htmlAll.match(new RegExp('src="' + rel.replace(/\//g, '\\/').replace(/\./g, '\\.') + '\\?build=([^"]+)"'));
+  // 6b) 城市场景：index 的 town-view.js、town-view BUILD、town-worker 的 site/skeleton/landform、lab.html 的 town-lab.js 同批
+  const townView = readIf("engine/town/town-view.js");
+  const townBuildM = townView.match(/var BUILD = "([^"]+)"/);
+  const townStamp = stampInHtml("town/town-view.js");
+  const townWorkerSrc = readIf("engine/town/town-worker.js");
+  const townLabHtml = readIf("engine/town/lab.html");
+  const townLabM = townLabHtml.match(/town-lab\.js\?build=([^"]+)/);
+  const twSubStamp = (name) => {
+    const m = townWorkerSrc.match(new RegExp(`"${name.replace(".", "\\.")}\\?build=([^"]+)"`));
     return m ? m[1] : null;
   };
-  const townView = readIf('engine/town/town-view.js');
-  const townBuildM = townView.match(/var BUILD = "([^"]+)"/);
-  const townStamp = stampInHtml('town/town-view.js');
-  if (townBuildM && townStamp && townBuildM[1] === townStamp) ok(`town-worker 入口戳同步 (${townStamp})`);
-  else fail(`town-worker 入口戳不同步: town-view.js 脚本戳=${townStamp} BUILD=${townBuildM ? townBuildM[1] : '未找到'}`);
+  const townSubBad = ["site.js", "skeleton.js", "landform.js"].filter((n) => twSubStamp(n) !== townStamp);
+  if (townBuildM && townStamp && townBuildM[1] === townStamp && townSubBad.length === 0 && townLabM && townLabM[1] === townStamp)
+    ok(`town 批缓存戳全同步 (${townStamp}: town-view/BUILD/site/skeleton/landform/town-lab)`);
+  else
+    fail(`town 批缓存戳不同步: index=${townStamp} BUILD=${townBuildM?.[1]} lab=${townLabM?.[1]} subBad=${townSubBad.join(",")}`);
 
-  const studio = readIf('engine/app/creation-studio.js');
+  // 6c) creation-studio 与 creation-coast-worker 戳必须脱离上游 1705
+  const studio = readIf("engine/app/creation-studio.js");
   const coastM = studio.match(/creation-coast-worker\.js\?build=([^'"]+)/);
-  if (coastM && coastM[1] !== '1705') ok(`creation-coast-worker 戳独立 (${coastM[1]})`);
-  else fail(`creation-coast-worker 戳与上游 1705 碰撞或缺失: ${coastM ? coastM[1] : '未找到'}`);
+  if (coastM && coastM[1] !== "1705") ok(`creation-coast-worker 戳独立 (${coastM[1]})`);
+  else fail(`creation-coast-worker 戳与上游 1705 碰撞或缺失: ${coastM ? coastM[1] : "未找到"}`);
 
-  // creation-studio.js 内容已改（内部 coast worker 戳为 1705-coast1），页面戳必须脱离上游 1705，
-  // 否则强缓存用户永远拿不到新编辑器与 coast worker 修复（与上条同类事故）。
-  const studioStamp = stampInHtml('app/creation-studio.js');
-  if (studioStamp && studioStamp !== '1705') ok(`creation-studio.js 戳已脱离上游 1705 (${studioStamp})`);
+  const studioStamp = stampInHtml("app/creation-studio.js");
+  if (studioStamp && studioStamp !== "1705") ok(`creation-studio.js 戳已脱离上游 1705 (${studioStamp})`);
   else fail(`creation-studio.js 戳仍与上游 1705 碰撞或缺失: ${studioStamp}`);
 
-  // png-decoder 已拆为 libs + 自有段两文件，两条戳必须同步且脱离上游自包含单文件的 1703r1，
-  // 否则新 decoder 可能配到旧/缺失 libs 而初始化即失败。
-  const pngLibsStamp = stampInHtml('app/assets/png-decoder-libs.js');
-  const pngDecStamp = stampInHtml('app/png-decoder.js');
-  if (pngLibsStamp && pngLibsStamp === pngDecStamp && pngDecStamp !== '1703r1') ok(`png-decoder 双文件戳同步 (${pngDecStamp})`);
+  // 6d) png-decoder 双文件戳同步且脱离 1703r1
+  const pngLibsStamp = stampInHtml("app/assets/png-decoder-libs.js");
+  const pngDecStamp = stampInHtml("app/png-decoder.js");
+  if (pngLibsStamp && pngLibsStamp === pngDecStamp && pngDecStamp !== "1703r1") ok(`png-decoder 双文件戳同步 (${pngDecStamp})`);
   else fail(`png-decoder 戳不同步或仍为上游 1703r1: libs=${pngLibsStamp} decoder=${pngDecStamp}`);
 
-  const workerSrc = readIf('engine/core/worker.js');
-  const rbM = workerSrc.match(/RESOURCE_BUILD = "([^"]+)"/);
+  // 6e) 自动计算 engine/index.html 与 worker.js importScripts 的完整交集，全部须与 RESOURCE_BUILD 一致
+  const workerSrc = readIf("engine/core/worker.js");
+  const rbM = workerSrc.match(/RESOURCE_BUILD\s*=\s*["']([^"']+)["']/);
   const rb = rbM ? rbM[1] : null;
-  // 自动计算交集（旧硬编码名单漏了 render.js 等共用文件、还误填了 worker 里没有的 ruler-life.js）：
-  // worker 以 RESOURCE_BUILD 加载的模块 ∩ 页面 index 带戳脚本，专戳三件套除外，其余页面戳必须 == RESOURCE_BUILD。
-  const specials = new Set(['core/creation.js', 'core/city-input.js', 'core/society.js']);
-  const workerListSrc = (workerSrc.match(/importScripts\(\.\.\.\[([\s\S]*?)\]\.map\(/) || [])[1] || '';
-  const workerFiles = new Set([...workerListSrc.matchAll(/["']([^"']+\.js)["']/g)].map(m => m[1].startsWith('../') ? m[1].slice(3) : 'core/' + m[1]));
-  const indexStamps = new Map([...htmlAll.matchAll(/src="([^"?]+)\?build=([^"]+)"/g)].map(m => [m[1], m[2]]));
   if (rb) {
-    const shared = [...workerFiles].filter(f => !specials.has(f) && indexStamps.has(f));
-    const bad = shared.filter(f => indexStamps.get(f) !== rb);
-    if (bad.length === 0) ok(`共用文件戳与 worker RESOURCE_BUILD 一致 (${rb}，自动交集 ${shared.length} 个)`);
-    else fail(`共用文件戳与 RESOURCE_BUILD(${rb}) 不一致: ${bad.map(f => `${f}=${indexStamps.get(f)}`).join(', ')}`);
+    const htmlScriptMap = new Map();
+    for (const m of htmlAll.matchAll(/<script[^>]+src="([^"?]+\.js)(?:\?build=([^"]+))?"/g)) {
+      htmlScriptMap.set(m[1], m[2] || null);
+    }
+    const overlap = [];
+    for (const dep of workerDeps) {
+      const normalized = path.posix.normalize(path.posix.join("core", dep));
+      if (htmlScriptMap.has(normalized)) overlap.push(normalized);
+    }
+    const bad = overlap.filter((rel) => htmlScriptMap.get(rel) !== rb);
+    if (overlap.length > 0 && bad.length === 0) ok(`页面与 worker 全部 ${overlap.length} 个共用文件戳与 RESOURCE_BUILD(${rb}) 一致`);
+    else fail(`共用文件戳与 RESOURCE_BUILD(${rb}) 不一致: ${bad.map((r) => `${r}=${htmlScriptMap.get(r)}`).join(", ")}`);
+
+    // 6f) 4 处 terrain-analysis.wasm 加载戳一致性
+    const taHtmlStamp = stampInHtml("app/terrain-analysis.js");
+    const coastWorkerSrc = readIf("engine/app/creation-coast-worker.js");
+    const cwWasmM = coastWorkerSrc.match(/terrain-analysis\.wasm\?build=([^'"]+)/);
+    const townSiteSrc = readIf("engine/town/site.js");
+    const tsWasmM = townSiteSrc.match(/terrain-analysis\.wasm\?build=([^'"]+)/);
+    const wasmStamps = {
+      worker: rb,
+      "terrain-analysis.js": taHtmlStamp,
+      "creation-coast-worker.js": cwWasmM ? cwWasmM[1] : null,
+      "town/site.js": tsWasmM ? tsWasmM[1] : null,
+    };
+    const wasmBad = Object.entries(wasmStamps).filter(([, v]) => v !== rb);
+    if (wasmBad.length === 0) ok(`全部 4 处 terrain-analysis.wasm 加载戳同步 (${rb})`);
+    else fail(`WASM 缓存戳未全同步 (期望 ${rb}): ${wasmBad.map(([k, v]) => `${k}=${v}`).join(", ")}`);
   } else {
-    fail('worker.js 中未找到 RESOURCE_BUILD');
+    fail("worker.js 中未找到 RESOURCE_BUILD");
+  }
+}
+
+// 7. 仓库源守门（默认 site 目录且存在 src/ 时运行）：三表一致性 + Rust/ABI 导出对齐
+const isDefaultRepoSite = !skipSourceGates && !manifestPath && siteDir === path.resolve(root, "site") && fs.existsSync(path.join(root, "src"));
+if (isDefaultRepoSite) {
+  // 7a) src/**/*.ts ↔ scripts/build-ts.cjs ↔ .gitignore 三表守门
+  const tsFiles = [];
+  const walkTs = (dir) => {
+    for (const ent of fs.readdirSync(dir, { withFileTypes: true })) {
+      const full = path.join(dir, ent.name);
+      if (ent.isDirectory()) walkTs(full);
+      else if (ent.isFile() && ent.name.endsWith(".ts") && !ent.name.endsWith(".d.ts")) {
+        tsFiles.push(path.relative(root, full).replace(/\\/g, "/"));
+      }
+    }
+  };
+  walkTs(path.join(root, "src"));
+  const buildTsSrc = fs.readFileSync(path.join(root, "scripts/build-ts.cjs"), "utf8");
+  const registeredPairs = [...buildTsSrc.matchAll(/\[\s*"([^"]+\.ts)"\s*,\s*"([^"]+\.js)"\s*\]/g)];
+  const registeredTs = new Set(registeredPairs.map((m) => m[1]));
+  const TS_WHITELIST = new Set(["src/world-package.ts", "src/rust-kernel/kernel-abi.ts"]);
+  const unregisteredTs = tsFiles.filter((f) => !registeredTs.has(f) && !TS_WHITELIST.has(f));
+  if (unregisteredTs.length === 0) ok(`三表守门: 全部 ${tsFiles.length} 个 src/**/*.ts 均已登记构建`);
+  else fail(`发现未登记进 scripts/build-ts.cjs 的 TS 文件: ${unregisteredTs.join(", ")}`);
+
+  if (fs.existsSync(path.join(root, ".git"))) {
+    const outFiles = registeredPairs.map((m) => m[2]).filter((o) => !o.startsWith("android/"));
+    // 使用单次 git check-ignore --stdin 校验，避免 Windows 命令行长度限制
+    let ignored = new Set();
+    try {
+      const stdout = execFileSync("git", ["check-ignore", "--stdin"], {
+        cwd: root,
+        input: outFiles.join("\n") + "\n",
+        encoding: "utf8",
+      });
+      ignored = new Set(stdout.split(/\r?\n/).map((s) => s.trim()).filter(Boolean));
+    } catch (e) {
+      if (e.stdout) {
+        ignored = new Set(String(e.stdout).split(/\r?\n/).map((s) => s.trim()).filter(Boolean));
+      }
+    }
+    const unignored = outFiles.filter((o) => !ignored.has(o));
+    if (unignored.length === 0) ok(`三表守门: build-ts.cjs 的 ${outFiles.length} 个 site/ 输出均被 .gitignore 覆盖`);
+    else fail(`发现未被 .gitignore 覆盖的构建输出 (前 10 个): ${unignored.slice(0, 10).join(", ")}`);
   }
 
-  // town-worker 头部清单里内容已改的 site.js/skeleton.js 戳必须与入口 BUILD 同批。
-  const townWorker = readIf('engine/town/town-worker.js');
-  for (const mod of ['site.js', 'skeleton.js']) {
-    const m = townWorker.match(new RegExp(`"${mod.replace('.', '\\.')}\\?build=([^"]+)"`));
-    if (m && townBuildM && m[1] === townBuildM[1]) ok(`town-worker 头部 ${mod} 戳与 BUILD 同步 (${m[1]})`);
-    else fail(`town-worker 头部 ${mod} 戳不同步: ${m ? m[1] : '未找到'} vs BUILD=${townBuildM ? townBuildM[1] : '未找到'}`);
+  // 7b) Rust pub extern "C" fn 导出 ↔ JS 绑定/ABI 对齐守门
+  const rustSrcDir = path.join(root, "src/terrain-analysis/src");
+  const rustExports = [];
+  for (const ent of fs.readdirSync(rustSrcDir)) {
+    if (!ent.endsWith(".rs")) continue;
+    const text = fs.readFileSync(path.join(rustSrcDir, ent), "utf8");
+    for (const m of text.matchAll(/pub\s+extern\s+"C"\s+fn\s+([a-zA-Z0-9_]+)/g)) {
+      rustExports.push({ file: ent, name: m[1] });
+    }
+  }
+  const jsCorpusParts = [fs.readFileSync(path.join(root, "src/rust-kernel/kernel-abi.ts"), "utf8")];
+  for (const tsFile of tsFiles) {
+    jsCorpusParts.push(fs.readFileSync(path.join(root, tsFile), "utf8"));
+  }
+  const jsCorpus = jsCorpusParts.join("\n");
+  const orphanExports = rustExports.filter(({ name }) => !jsCorpus.includes(name));
+  if (rustExports.length > 0 && orphanExports.length === 0) {
+    ok(`ABI 守门: 全部 ${rustExports.length} 个 Rust extern "C" 导出均有对应 ABI/JS 绑定`);
+  } else {
+    fail(`发现未在 JS/ABI 中引用的 Rust 导出: ${orphanExports.map((e) => `${e.file}:${e.name}`).join(", ")}`);
   }
 }
 

@@ -1,3 +1,5 @@
+> 已归档历史台账（原根目录 STATE.md）：TS + Rust 渐进迁移、上游移植与多轮复查全过程记录已完结并归档至此；当前有效开发规范请见 [AGENTS.md](../../AGENTS.md)、[docs/change-runbooks.md](../change-runbooks.md) 与 [docs/save-and-rules-contract.md](../save-and-rules-contract.md)。
+
 # STATE
 
 TS + Rust 重构台账。子任务状态只有四种：未开始 / 进行中 / 完成附证据 / 放弃附理由。

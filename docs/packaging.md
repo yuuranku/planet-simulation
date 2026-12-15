@@ -39,13 +39,13 @@
 }
 ```
 
-- 包内布局（完整包）：可执行文件 `planet-server[.exe]`、目录 `site/`、`manifest.json`、随包说明（含许可证指向）。单文件渠道的 manifest 内嵌于二进制，解压后写入 payload 目录根部同名文件，两者内容一致。
-- 文件命名：桌面 ZIP 为 `planet-simulation-<version>-<os>-<arch>.zip`；单文件为 `planet-server-<version>-<os>-<arch>[.exe]`；APK 为 `planet-simulation-<version>-android.apk`。同一版本同一渠道只能有一个现行产物，旧版本不要在下载页与现行产物并列误导。
-- Android 的 manifest 放在 APK 的 `assets/` 根下，`channel` 为 `android`，`arch` 为 `none`。
+- 包内布局（完整包）：可执行文件 `planet-server[.exe]`、目录 `site/`（同时附 `site/manifest.json` 供 HTTP 探测）、根目录 `manifest.json`、随包许可说明（`LICENSE`、`NOTICE.md`）。单文件渠道的 manifest 内嵌于二进制，解压后写入 payload 目录根部同名文件，两者内容一致。
+- 文件命名：桌面 ZIP 为 `planet-simulation-<version>-<os>-<arch>.zip`（macOS 统一用 `macos`）；单文件为 `planet-server-<version>-<os>-<arch>[.exe]`；APK 为 `planet-simulation-<version>-android.apk`。同一版本同一渠道只能有一个现行产物，旧版本不要在下载页与现行产物并列误导。
+- Android 的 manifest 目标位置在 APK 的 `assets/` 根下，`channel` 为 `android`，`arch` 为 `none`（当前 Gradle 打包尚未自动写入，待发版脚本补齐）。
 
 ## 4. 版本单一来源
 
-- 唯一版本源：`src/ui/config.ts` 的 `APP_VERSION`（当前 `1.7.0.5`）。其余位置一律派生或校验，禁止手写第二份：前端页面标题等由构建传播；Go 服务端由发布工作流 `-ldflags` 注入 (`main.AppVersion`/`main.Build`)；Python 服务的 `APP_VERSION`/`BUILD` 与来源逐字一致（校验脚本核对）；Android 的 `versionName` 等于来源，`versionCode` 按公式派生：`major*1000000 + minor*10000 + patch*100 + build`（如 `1.7.0.5` → `1070005`，三段版本号 build 位为 0）。
+- 唯一版本源：`src/ui/config.ts` 的 `APP_VERSION`（当前 `1.7.0.5`）。其余位置一律由发布脚本注入或由 `scripts/verify-package.cjs` 强校验同步（`site/index.html` 与 `site/engine/index.html` 标题、`windows/server.py` 的 `APP_VERSION`/`BUILD`、`android/build.gradle` 的 `versionName`/`versionCode`、`android/AndroidManifest.xml` 的 `android:label`）；Go 服务端由发布工作流 `-ldflags` 注入 (`main.AppVersion`/`main.Build`)；Android `versionCode` 按公式派生：`major*1000000 + minor*10000 + patch*100 + build`（如 `1.7.0.5` → `1070005`，三段版本号 build 位为 0）。
 - 缓存戳（脚本 `?build=`/`?v=`）是派生项不是版本：任何会改变行为的脚本改动，必须同步抬高该文件在全部加载清单（页面、worker importScripts、子 worker）中的戳；worker 依赖的戳与主线程入口戳同批核对（先例：#9 的 city-input/society 漏抬戳导致同端口升级继续用旧逻辑）。校验脚本应覆盖“内容变了但戳没变”的检查面。
 - 构建号 `build` 是版本数字拼接（去掉点，如 `1.7.0.5` → `1705`）加可选的迭代后缀，仅用于缓存命名，规则由打包脚本生成，禁止各处手写不一致。
 
@@ -58,8 +58,8 @@
 1. 若命令行带 `-site <目录>` 或环境变量 `PLANET_SITE`，直接服务该目录（开发/调试旁路，不走自解压），行为与现行一致。
 2. 否则先按 §6 的复用规则探测本机已运行实例：若已有同版本或更新版本的实例在跑，打开浏览器指向它并退出（不解压、不覆盖）。
 3. 本版本资源放在专属目录 `payload-<版本>-<内容哈希前8位>/`，不同版本互不覆盖：
-   - 检查该目录下 `<payload>/manifest.json` 与内嵌 manifest 一致，且关键文件（首页、worker、polity、globe bundle、world-package、WASM）齐全非空 → 直接服务。
-   - 目录不存在或不完整 → 在提取锁（状态目录同级 `.extract.lock`，等待至多 15 秒、过期锁可接管）内先解压到带 PID 后缀的临时目录，写齐全部文件后将 manifest 作为最后一笔写完，再改名就位；目标已存在但不完整时先改名留存为 `.stale-<时间戳>`，禁止替换正在服务旧版的目录。
+   - 检查该目录下 `<payload>/manifest.json` 与内嵌 manifest 一致，且 7 个关键文件（`index.html`、`engine/index.html`、`engine/core/worker.js`、`engine/core/history/polity.js`、`engine/globe/globe-bundle.js`、`engine/app/world-package.js`、`engine/app/terrain-analysis.wasm`）齐全非空 → 直接服务。
+   - 目录不存在或不完整 → 在提取锁（`appDir` 下 `.extract.lock`，单轮等待至多 15 秒、最多重试 3 轮即最长 45 秒、滞留 120 秒的过期锁改名接管并清理）内先解压到带 PID 后缀的临时目录，写齐全部文件后将 manifest 作为最后一笔写完，再改名就位；目标已存在但不完整时先改名留存为 `.stale-<纳秒>`，不同版本以各自 `payload-<版本>-<哈希8>/` 目录共存、互不覆盖。
    - 只有旧版在跑时：新版仍解压到自己的目录并在备用端口服务，旧版在其目录里不受影响（代价是端口不同、浏览器按端口隔离存档，这正是必须先关旧版再双击新版一次的原因）。
 4. 服务行为与现行 Go 服务一致（§6）。
 
@@ -78,8 +78,8 @@
 Go 版（分发级）与 Python 版（开发级）都必须满足：
 
 - 只监听 `127.0.0.1`；默认端口 `18971`，被占用时按记录的上次端口优先、其次自默认端口起顺序尝试备用端口；上次端口写入状态目录的 `本机端口.txt`（内容仅数字）。
-- 提供身份端点 `/__planet_atlas_build__` 返回构建号（纯数字串，如 `1705`），供重复启动探测：同版本或更新版本实例存活时，新进程只打开浏览器指向运行实例，不再起第二个服务。
-- 支持 `--no-browser` 跳过自动开浏览器；Go 版支持 `-site <目录>`/`PLANET_SITE` 指定服务目录，Python 开发版仅 `--no-browser`，服务目录固定为仓库根 `site/`。
+- 提供身份端点 `/__planet_atlas_build__` 返回纯数字构建号（如 `1705`），配合 `/manifest.json`（或回退读取 `/engine/index.html` 标题）供重复启动探测：同版本（且内容哈希一致）或更新版本实例存活时，新进程只打开浏览器指向运行实例，不再起第二个服务。
+- 支持 `--no-browser` 跳过自动开浏览器；Go 与 Python 均支持 `-site <目录>` / `PLANET_SITE` 指定服务目录。
 - 带版本号的静态资源可长期缓存（缓存戳规则见 §4）；无版本号资源不长期缓存。
 - 注（数据归属）：浏览器存档（IndexedDB）按来源隔离。`127.0.0.1:<端口>` 与 WebView2 虚拟主机 `https://<AppHost>` 是两个不同的数据仓库，跨外壳不自动互通；在各渠道说明中必须如实写明，不得把“换了个外壳”描述成数据丢失或数据迁移。
 
@@ -99,8 +99,8 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 1. 同步版本单一来源（§4），跑全量构建与测试（`AGENTS.md` §5 的提交前检查在发版时全量执行）。
 2. 构建 payload 一次，记录其哈希（§3 计算口径）。
 3. 各渠道从同一 payload 打包并生成各自 manifest，文件名按 §3。
-4. 对每个包跑统一校验（同一脚本，本地与 CI 共用），至少包含：manifest 字段完整且版本与单一来源一致；关键文件存在且非空（`site/index.html`、`site/engine/index.html`、`core/worker.js`、`history/polity.js`、`globe-bundle.js`、`app/terrain-analysis.wasm`）；payload 哈希与记录一致；解压后本地服务启动冒烟（首页与关键脚本可达、身份端点版本正确）。
-5. 发布工作流在推送版本 tag 时执行 2–4 并上传附件（桌面 ZIP 与 `sha256sums.txt`）；正式发布前应先以 `workflow_dispatch` 试打包一次。Android APK 按同一清单手工校验后上传。
+4. 对每个包跑统一校验（`scripts/verify-package.cjs`，本地与 CI 共用），包含：manifest 字段完整（含 `os` 枚举）且版本与单一来源一致；7 个关键文件齐全非空（`site/index.html`、`site/engine/index.html`、`engine/core/worker.js`、`engine/core/history/polity.js`、`engine/globe/globe-bundle.js`、`engine/app/world-package.js`、`engine/app/terrain-analysis.wasm`）；全部 5 个 HTML 入口与 `worker.js`/`town-worker.js` 依赖齐全；全链路缓存戳同步（含页面与 Worker 全部交集及 4 处 WASM 戳）；payload 哈希与记录一致；以及单文件本地服务启动冒烟。
+5. 发布工作流在推送版本 tag 时执行 2–4 并上传附件（桌面单文件自解压版 `planet-server-*`、桌面完整 ZIP 与 `sha256sums.txt`）；正式发布前应先以 `workflow_dispatch` 试打包一次。Android APK 按同一清单手工校验后上传。
 6. 纯删除类渠道调整（如下线手工 Windows ZIP）只改文档与工作流，不动 payload 内容。
 
 ## 10. 实施状态台账
@@ -109,7 +109,7 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 | --- | --- |
 | 本规范（渠道结构、包格式、版本单一来源、服务契约） | 已落盘（本文件） |
 | manifest 生成（`scripts/write-manifest.cjs`） | 已实现（`--channel/--os/--arch`，payload 口径由 `scripts/payload-info.cjs` 唯一定义） |
-| 统一校验脚本（§9 第 4 项，`scripts/verify-package.cjs`） | 已实现（关键文件、版本四处一致、index 引用与 worker 依赖存在性、manifest 与 payload 哈希） |
-| Go 单文件自解压（§5；`-tags payload` 构建，`server-go/selfextract.go`） | 已实现并本地验证（解压、复用在跑实例、版本升级替换并保留上一版、开发模式旁路） |
+| 统一校验脚本（§9 第 4 项，`scripts/verify-package.cjs`） | 已实现（7 关键文件、全位点版本一致、5 HTML + 2 Worker 依赖、全链路缓存戳、manifest 与 payload 哈希、三表与 ABI 守门） |
+| Go 单文件自解压（§5；`-tags payload` 构建，`server-go/selfextract.go`） | 已实现并配单元测试（按版本哈希专属目录共存、25 端口探测复用同版/更新版、SemVer 预发布比较、提取锁退避、开发模式旁路） |
 | 发布工作流产出单文件渠道、取消手工 Windows ZIP | 已实现（`release.yml` 双渠道打包 + linux/amd64 单文件冒烟步骤）；手工 Windows ZIP 仅文档口径取消，工作流从未产出过 |
 | WebView2 转化（§7 条件） | 冻结，待原型维护者决定 |

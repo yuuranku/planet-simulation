@@ -3,7 +3,7 @@
 ## 页面无法打开
 
 1. 确认命令从仓库根目录执行。
-2. 使用 `python windows/server.py --no-browser` 启动服务。
+2. 使用 `python windows/server.py --no-browser` 或 `go run ./server-go --no-browser` 启动服务（首次运行前需先跑 `npm run build:all` 与 `npm run build:wasm`）。
 3. 确认访问 `http://127.0.0.1:18971/`。
 4. 检查端口是否被其他程序占用。
 5. 检查 `site/index.html` 是否存在。
@@ -23,7 +23,7 @@
 - 检查 `site/engine/app/terrain-analysis.wasm` 是否存在且非空。
 - 检查服务器是否将 `.wasm` 返回为 `application/wasm`。
 - 检查浏览器控制台是否报告跨域、路径或 MIME 类型错误。
-- Rust 源码变更后在仓库根目录执行 `npm run build:wasm` 重新生成并验证可加载（产物不入库，不要提交 `.wasm` 文件；发布包在打包时统一构建）。
+- Rust 源码变更后执行 `npm run build:wasm` 重新生成本地 `site/engine/app/terrain-analysis.wasm` 并验证（产物不入库，**切勿提交 `.wasm`**）。
 
 ## npm 构建失败
 
@@ -31,21 +31,23 @@
 
 ```powershell
 npm ci
-npm run build:globe
-npm run build:world-package
+npm run build:all
+npm run build:wasm
+npm run check:types
+npm run verify:package
 ```
 
 如果出现 `esbuild is not recognized`，说明依赖没有安装或 `node_modules` 不完整。删除本地 `node_modules` 后重新执行 `npm ci`。不要提交 `node_modules`。
 
 ## 测试失败
 
-执行
+先执行 `npm run build:all` 与 `npm run build:wasm`，再运行
 
 ```powershell
-node --test tests/*.test.cjs
+node --test "tests/*.test.cjs"
 ```
 
-先记录完整错误和提交号，再与 [<code>docs/test-baseline.md</code>](test-baseline.md) 对照。基线中已经存在的失败应在 Pull Request 中明确说明。新增失败需要标记具体测试、复现条件和影响范围。
+先记录完整错误和提交号，再与 [<code>docs/test-baseline.md</code>](test-baseline.md) 对照。CI 全部测试已为阻断检查，合入前应全部通过。
 
 ## 存档导入失败
 
@@ -68,8 +70,8 @@ node --test tests/*.test.cjs
 
 - 确认 JDK 17、Android SDK Platform 35 和 Build Tools 35 已安装。
 - 确认 Gradle 版本为项目要求的 8.9。
-- 从 `android/` 目录执行 `gradle assembleDebug`。
-- 检查 `site/index.html` 是否存在。
+- 从仓库根目录先执行 `npm run build:all` 和 `npm run build:wasm`（生成 `site/` 产物与 `android/assets/native-download.js`），再在 `android/` 目录执行 `gradle assembleDebug`。
+- 检查 `site/index.html`、`site/engine/core/worker.js`、`site/engine/app/terrain-analysis.wasm` 与 `android/assets/native-download.js` 是否存在且非空。
 - 检查构建生成目录中的 `assets/site/` 是否包含网页文件。
 - 不要把签名密钥、密码或本地 SDK 路径写入仓库。
 

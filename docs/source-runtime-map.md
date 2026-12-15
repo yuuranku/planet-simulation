@@ -42,11 +42,11 @@
 
 ## 分段源码约定
 
-巨型文件在源目录的 `parts/<stem>/` 下按语句/节边界切段：`NN-body.ts` 是转 TS 后的片段（同属一个 TS 程序、跨段名字全局可见、不要加 `declare` 占位）；`00-head` / `02-open` / `99-tail` 等 `.part.js` 是拼装骨架（IIFE 头尾、函数头尾），常驻手工维护、本身不是完整脚本。拼装脚本为 `scripts/build-sim-parts.cjs`、`build-society-parts.cjs`、`build-ui-parts.cjs`。与别的域同名的私有顶层名在转 TS 时已加域后缀改名（如 `*Sim`、`*Pol`、`*Tl`、`*Main`、`*Studio`、`*Wor`、`*Hyd`、`*Pl`），不要改回。新拆段沿用同一配方并补拼装后等价/冒烟验证（见 `AGENTS.md` 第 5 节）。
+巨型文件在源目录的 `parts/<stem>/` 下按语句/节边界切段：`NN-body.ts` 是转 TS 后的片段（同一 TS 程序内段间 TS→TS 互引不加 `declare`；引用 `.part.js` 骨架形参或 `site/` 手工全局时按需加 `declare`）；`00-head` / `02-open` / `99-tail` 等 `.part.js` 是拼装骨架（IIFE 头尾、函数头尾），常驻手工维护、本身不是完整脚本。拼装脚本为 `scripts/build-sim-parts.cjs`、`build-society-parts.cjs`、`build-ui-parts.cjs`。与别的域同名的私有顶层名在转 TS 时已加域后缀改名（如 `*Sim`、`*SimCre`、`*Pol`、`*Soc`、`*Hyd`、`*Pl`、`*Wor`、`*Ren`、`*RenB`、`*Tl`、`*Main`、`*Studio`），不要改回。新拆段沿用同一配方并补拼装后等价/冒烟验证（见 `AGENTS.md` §4 与 `docs/change-runbooks.md`）。
 
 ## Rust/WASM
 
-修改 Rust 后运行 `npm run build:wasm`（脚本 `scripts/build-wasm.cjs`：cargo release 构建 `wasm32-unknown-unknown` 并写入 `site/engine/app/terrain-analysis.wasm`，打印字节数与 sha256），再检查网页能加载 WASM 且加载失败时走 JS 兜底。CI 的 rust 任务做 `cargo check` + release 构建并校验产物非空。ABI 槽位表冻结在 `src/rust-kernel/kernel-abi.ts`（只追加、不重编号），分工与进度见 `docs/ts-rust-refactor.md` 与根目录 `STATE.md`。
+修改 Rust 后运行 `npm run build:wasm`（脚本 `scripts/build-wasm.cjs`：cargo release 构建 `wasm32-unknown-unknown` 并写入 `site/engine/app/terrain-analysis.wasm`，打印字节数与 sha256），再检查网页能加载 WASM 且加载失败时走 JS 兜底。CI 的 rust 任务做 `cargo check` + release 构建并校验产物非空。ABI 槽位表冻结在 `src/rust-kernel/kernel-abi.ts`（只追加、不重编号，并由 `scripts/verify-package.cjs` 守门），分工见 `docs/ts-rust-refactor.md`，历史迁移台账已归档至 `docs/history/ts-rust-refactor-log.md`。
 
 ## 构建相关 PR 的要求
 

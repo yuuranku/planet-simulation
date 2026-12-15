@@ -181,9 +181,12 @@
     // 地形规则版本：2 = 岛屿分型、沿岸性格、分形海岸与内陆起伏分区（新世界默认）。
     // 旧存档的设置里没有 tv（视为 1），仍按原地形规则逐字节复现，存档里的人物、标注与历史不会错位。
     const TERRAIN_V = 2;
+    const TERRAIN_VERSIONS = [1, TERRAIN_V];
     const SOIL_V = 1; // 1.6.3：土壤肥力计入农业潜力。没有 sv 的旧世界按原规则（柯本带粗估）重放
+    const SOIL_VERSIONS = [SOIL_V];
     // 类地季节、纬向热量与海陆水汽收支共用此版本的物理缓存。
     const CLIMATE_V = 8; // 暖湿环境下的大陆水汽输送。
+    const CLIMATE_VERSIONS = [2, 3, 4, 5, 6, 7, CLIMATE_V];
     // 1.6.5：参照地球史校准的通用人口、城市与列国史规则；1.6.5.2：按政体分省（hv=3）；1.6.6：重大工程实时反哺历史数值（hv=4）。旧世界按它自己的版本重放。
     const HISTORY_V = 4;
     const HISTORY_V_MIN = 2;
@@ -217,7 +220,7 @@
     const VERSION = '1.4.11'; // 区域生计、市场路网与海运。
     const APP_VERSION = '1.7.0.5';
     const verOf = (f: any) => f && f.engineVersion ? String(f.engineVersion) : '';
-    const verCmp = (a: any, b: any) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); for (let k = 0; k < 3; k++) {
+    const verCmp = (a: any, b: any) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); const len = Math.max(pa.length, pb.length, 3); for (let k = 0; k < len; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);
         if (d)
             return d;
@@ -286,11 +289,11 @@
             throw new Error('种子无效');
         if (st.res !== null && st.res !== undefined && !GRID_WIDTHS.includes(st.res))
             throw new Error('地图网格无效');
-        if (st.tv !== undefined && st.tv !== 1 && st.tv !== 2)
+        if (st.tv !== undefined && !TERRAIN_VERSIONS.includes(st.tv))
             throw new Error('地形规则版本无效');
-        if (st.sv !== undefined && st.sv !== 1)
+        if (st.sv !== undefined && !SOIL_VERSIONS.includes(st.sv))
             throw new Error('土壤规则版本无效');
-        if (st.cv !== undefined && ![2, 3, 4, 5, 6, 7, CLIMATE_V].includes(st.cv))
+        if (st.cv !== undefined && !CLIMATE_VERSIONS.includes(st.cv))
             throw new Error('气候规则版本无效');
         if (st.hv !== undefined && (!Number.isInteger(st.hv) || st.hv < HISTORY_V_MIN || st.hv > HISTORY_V))
             throw new Error('历史规则版本无效');
@@ -596,15 +599,16 @@
         st.tv = 1; // 没有 v 参数的链接与存档键来自旧版地形规则
         if (q.has('v')) {
             const v = Number(q.get('v'));
-            if (v !== 2)
+            if (v === 1 || !TERRAIN_VERSIONS.includes(v))
                 return null;
             st.tv = v;
         }
         delete st.sv; // 没有 o 参数：1.6.3 以前的世界，农业潜力不计土壤
         if (q.has('o')) {
-            if (q.get('o') !== '1')
+            const sv = Number(q.get('o'));
+            if (!SOIL_VERSIONS.includes(sv))
                 return null;
-            st.sv = 1;
+            st.sv = sv;
         }
         delete st.hv; // 没有 y 参数：1.6.5 以前的世界，人口、城市与列国史按原规则
         if (q.has('y')) {
@@ -616,13 +620,13 @@
         delete st.cv;
         if (q.has('k')) {
             const version = Number(q.get('k'));
-            if (![2, 3, 4, 5, 6, 7, CLIMATE_V].includes(version))
+            if (!CLIMATE_VERSIONS.includes(version))
                 return null;
             st.cv = version;
         }
         if (q.has('r')) {
             const r = Number(q.get('r'));
-            if (![1088, 1632, 2176, 2720].includes(r))
+            if (!GRID_WIDTHS.includes(r))
                 return null;
             st.res = r;
         }

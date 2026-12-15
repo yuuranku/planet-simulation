@@ -24,9 +24,10 @@
 
 ## 源码和发布文件
 
-- [ ] 已确认修改文件属于源码、运行文件或构建产物。
-- [ ] 修改 `src/` 后已本地构建确认生成产物能正常产生（生成产物不入库，不要提交 `site/` 下的构建生成文件）。
-- [ ] 修改了没有对应源文件的运行文件，并已在下方说明原因。
+- [ ] 已确认修改文件属于 `src/` 源码、`site/` 手工维护例外或文档配置（见 `docs/source-runtime-map.md`）。
+- [ ] 修改 `src/` 后已在本地跑通 `npm run build:all` 与 `npm run build:wasm`，且**未提交**构建生成产物（`git status` 无生成 JS/WASM）。
+- [ ] 若修改了任何被浏览器强缓存的运行时脚本或 WASM，已同步抬高对应 `?build=` 缓存戳并通过 `npm run verify:package`。
+- [ ] 若修改了 `site/` 手工维护文件，已确认未携带整文件行尾 diff，并在下方说明原因。
 - [ ] 没有提交 `node_modules`、构建目录、APK、日志、用户存档、密钥或本地配置。
 
 说明：
@@ -36,12 +37,12 @@
 执行过的命令：
 
 ```text
-<!-- 例如 npm ci、node --test tests/*.test.cjs、npm run build:globe -->
+<!-- 例如 npm ci、npm run build:all、npm run build:wasm、npm run check:types、npm run verify:package、node --test "tests/*.test.cjs" -->
 ```
 
 测试结果：
 
-<!-- 记录通过、失败和已知基线失败。 -->
+<!-- 记录全部通过/失败数；CI 全部任务为阻断检查，合入前应全绿。 -->
 
 手工验证：
 

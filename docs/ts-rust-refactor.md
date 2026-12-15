@@ -55,7 +55,7 @@ src/
 3. 消息协议：`worker.js` 的约 30 种 `m.type` 与回执形状、town Worker 的 7 入 7 出、跨 iframe 的 `daylight-atlas` 与 `globe-*` 信封。统一成带判别字段的联合类型。
 4. Noise 上下文：把 `setCoastVersion/setCoastScale/setCoastWarp` 等「先设置、后采样」的时序接口冻结为显式传入的 `CoastContext` 对象（含五个 WeakMap 缓存的归属）。不做完这步，不动海岸距离场的 Rust 化。
 5. Creation 底稿格式：doc 字段与 `pack()` 打包格式，主线程、保存 Worker、推演 Worker 三方共享。
-6. 内核 ABI：三个内核的槽位编号表冻结在 `src/rust-kernel/kernel-abi.ts`。任何一端改编号，另一端就读错内存，所以编号只增不改、不复用。
+6. 内核 ABI：全仓 31 组 Rust 内核（100 个 `extern "C"` 导出）的槽位编号表冻结在 `src/rust-kernel/kernel-abi.ts`，并由 `scripts/verify-package.cjs` 在 CI 中守门。编号只增不改、不复用。
 
 ## Rust 迁移清单
 
@@ -87,7 +87,7 @@ src/
 
 ## 施工顺序
 
-状态（2026-12-15）：七步全部完成，逐簇验收证据见 `STATE.md`。
+状态（2026-12-15）：七步全部完成，历史逐簇验收记录已归档至 [`docs/history/ts-rust-refactor-log.md`](history/ts-rust-refactor-log.md)。
 
 1. 地基：本文档、`STATE.md` 台账、`npm run build:wasm`、`src/rust-kernel/kernel-abi.ts` 冻结 ABI、CI 从只有 `cargo check` 改为真正 `cargo build` 出 WASM 产物。
 2. 内核兜底：给三个内核补 JS 参考实现与 provider 接口，WASM 加载失败降级而不拒绝消息；`creation-coast-worker` 改为只加载一次 WASM。
@@ -105,6 +105,6 @@ src/
 
 ## 已知约束
 
-- 基线是 #4–#7 全部合并后的统一仓库：重构在 `refactor/ts-rust-foundation` 分支上完成（fork 默认分支已切到该分支），`build:ts`、`check:types` 已在。本地基线落后于 #5 的那批修复，跑测试时以同批测试失败名单与基线工作区对照为准，不要为基线失败逐个追改。
+- 全量测试基线已全绿并设为 CI 阻断检查（见 [`docs/test-baseline.md`](test-baseline.md)），任何测试失败均须定位修复，不得忽略基线失败。
 - WASM 产物和全部生成文件都不入库：CI 只校验构建成功和产物非空。不同工具链版本生成的 WASM 字节可能不同，这与 globe bundle 同类，不做字节级漂移校验。
 - `globe-bundle.js` 漂移已定性：是工具链漂移不是源码漂移，已按当前源码重新生成；现为生成产物、不入库，由 `build:globe` 构建。

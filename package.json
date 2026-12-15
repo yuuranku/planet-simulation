@@ -27,7 +27,6 @@
   },
   "version": "1.0.0",
   "description": "星球推演是一款可以离线使用的架空世界生成器。给它一颗随机种子，或亲手画出第一块陆地，就能从山脉和河流开始，推演气候、居民、文明与国家的历史。你可以在三维地球上看四季变化，沿时间轴追溯一座城的兴衰，再放大到街区，看河道、桥梁和院落。",
-  "main": "index.js",
   "directories": {
     "doc": "docs",
     "test": "tests"
@@ -38,7 +37,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "PolyForm-Noncommercial-1.0.0",
+  "license": "SEE LICENSE IN LICENSE",
   "type": "commonjs",
   "bugs": {
     "url": "https://github.com/yuuranku/planet-simulation/issues"

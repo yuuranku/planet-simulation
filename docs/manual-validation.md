@@ -46,7 +46,7 @@ Node 测试和构建检查不能覆盖浏览器、WebGL、文件选择器、下�
 
 ## 首页和世界入口
 
-- [ ] 启动 `python windows/server.py --no-browser`。
+- [ ] 启动 `python windows/server.py --no-browser`（或 `go run ./server-go --no-browser`）。
 - [ ] 打开 `http://127.0.0.1:18971/`。
 - [ ] 首页样式、字体、图标和星球预览正常加载。
 - [ ] 能从首页进入世界引擎。

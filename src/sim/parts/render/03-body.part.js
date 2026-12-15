@@ -1,0 +1,25 @@
+    function create(world) {
+        // Per-renderer coast context: snapshot generation-time warp/terrain registrations
+        // from the default context, replay them into the new context, then this renderer's
+        // version/scale/registries stay isolated instead of overwriting the globals.
+        const coastCtx = G.Noise.createCoastContext();
+        const Hg = world.Hy || {}, Pg = world.P || {}, inherit = [];
+        for (const A of [Hg.lakeRel, Hg.lakeSoft, Hg.lakeView, Hg.dispElev, Pg.elev]) {
+            if (!A)
+                continue;
+            const warp = G.Noise.coastWarpOf(A), policy = G.Noise.terrainPolicyOf(A), shore = G.Noise.surveyedShoreOf(A);
+            if (warp || policy || shore)
+                inherit.push([A, warp, policy, shore]);
+        }
+        return G.Noise.withCoastContext(coastCtx, () => {
+            for (const [A, warp, policy, shore] of inherit) {
+                if (warp)
+                    G.Noise.setCoastWarp(A, warp.amp, warp.rough);
+                if (policy)
+                    G.Noise.bindTerrain(A, policy);
+                if (shore)
+                    G.Noise.bindSurveyedShore(A, shore);
+            }
+            return createWithCoast(world, coastCtx);
+        });
+    }

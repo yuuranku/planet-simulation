@@ -15,28 +15,48 @@ const root = path.join(__dirname, "..");
 function fakeIndexedDB() {
     const data = new Map();
     const idb = { failPut: false };
-    const settle = (fn) => queueMicrotask(() => queueMicrotask(fn));
     function makeTx() {
+        let pending = 0;
+        let scheduled = false;
+        const scheduleComplete = () => {
+            if (scheduled) return;
+            scheduled = true;
+            queueMicrotask(() => {
+                scheduled = false;
+                if (pending === 0 && !tx.error) tx.oncomplete && tx.oncomplete();
+            });
+        };
+        const runReq = (fn) => {
+            pending++;
+            queueMicrotask(() => {
+                try { fn(); } finally {
+                    pending--;
+                    if (pending === 0) scheduleComplete();
+                }
+            });
+        };
         const tx = {
             oncomplete: null, onerror: null, onabort: null, error: null,
             objectStore() {
                 return {
                     get: (key) => {
-                        const req = { result: data.get(key) };
-                        queueMicrotask(() => req.onsuccess && req.onsuccess());
+                        const req = { result: data.get(key), onsuccess: null, onerror: null };
+                        runReq(() => req.onsuccess && req.onsuccess());
                         return req;
                     },
                     add: (value, key) => {
                         data.set(key, value);
-                        const req = { result: undefined };
-                        queueMicrotask(() => req.onsuccess && req.onsuccess());
+                        const req = { result: undefined, onsuccess: null, onerror: null };
+                        runReq(() => req.onsuccess && req.onsuccess());
                         return req;
                     },
                     put: (value, key) => {
-                        const req = { result: undefined };
-                        queueMicrotask(() => {
+                        const req = { result: undefined, onsuccess: null, onerror: null };
+                        runReq(() => {
                             if (idb.failPut) {
                                 tx.error = new Error("quota exceeded");
+                                req.error = tx.error;
+                                req.onerror && req.onerror();
                                 tx.onerror && tx.onerror();
                                 return;
                             }
@@ -48,7 +68,7 @@ function fakeIndexedDB() {
                 };
             },
         };
-        settle(() => { if (!tx.error) tx.oncomplete && tx.oncomplete(); });
+        scheduleComplete();
         return tx;
     }
     const db = {

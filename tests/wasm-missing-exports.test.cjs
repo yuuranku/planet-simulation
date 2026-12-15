@@ -115,3 +115,97 @@ test("terrain-analysis 客户端: 模块缺 terrain_* 导出时 ready() 降级�
         server.close();
     }
 });
+
+test("planet resample & erode: 缺导出旧模块走 JS 兜底，结果与显式兜底一致", () => {
+    const sandbox = {
+        console,
+        Noise: { mulberry32: seed => mulberry(seed), makeNoise: () => () => 0 },
+    };
+    sandbox.self = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(root, "site/engine/core/planet.js"), "utf8"), sandbox);
+    const Planet = sandbox.Planet;
+    const src = new Float32Array(16 * 8);
+    const rand = mulberry(777);
+    for (let i = 0; i < src.length; i++) src[i] = rand() * 10 - 3;
+
+    Planet.bindResampleFallback();
+    const jsDown = Planet.downsample(src, 16, 8, 8, 4);
+    const jsUp = Planet.upsample(jsDown, 8, 4, 16, 8);
+    Planet.bindResample(staleInstance());
+    eqArray(Planet.downsample(src, 16, 8, 8, 4), jsDown);
+    eqArray(Planet.upsample(jsDown, 8, 4, 16, 8), jsUp);
+
+    Planet.bindErodeFallback();
+    const a1 = Float32Array.from(src), a2 = Float32Array.from(src);
+    Planet.erodeConstrained(a1, 16, 8, 200, mulberry(99), null, null);
+    Planet.bindErode(staleInstance());
+    Planet.erodeConstrained(a2, 16, 8, 200, mulberry(99), null, null);
+    eqArray(a2, a1);
+});
+
+test("coast-field: 缺导出旧模块只降级本内核，不抛错连坐其余内核", () => {
+    const sandbox = { console };
+    sandbox.self = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(root, "site/engine/core/coast-field.js"), "utf8"), sandbox);
+    const CF = sandbox.AtlasCoastField;
+    const terrain = new Float32Array([-2, -1, 1, 2, -1, 1, 2, 3, -2, -1, 0.5, 1, -3, -2, -1, 1]);
+    CF.bindFallback();
+    const js = CF.compute({ W: 4, H: 4, terrain });
+    assert.doesNotThrow(() => CF.bind(staleInstance()));
+    const afterStale = CF.compute({ W: 4, H: 4, terrain });
+    eqArray(afterStale.sdf, js.sdf);
+    eqArray(afterStale.hard, js.hard);
+});
+
+test("town path/cost/terrainPrep: 缺导出旧模块均安全回退 JS 兜底", () => {
+    const sandbox = { console };
+    sandbox.self = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(root, "site/engine/town/skeleton.js"), "utf8"), sandbox);
+    vm.runInContext(fs.readFileSync(path.join(root, "site/engine/town/site.js"), "utf8"), sandbox);
+    assert.doesNotThrow(() => sandbox.bindTownPaths(staleInstance()));
+    assert.doesNotThrow(() => sandbox.bindCostKernel(staleInstance()));
+    assert.doesNotThrow(() => sandbox.bindTerrainPrep(staleInstance()));
+    // 验证 bindCostKernel 降级后可正常计算浮点 land 代价场
+    const n = 4, N = n * n;
+    const site = {
+        n, half: 100, cell: 50,
+        land: new Float32Array(N).fill(0.5),
+        kind: new Uint8Array(N),
+        slope: new Float32Array(N).fill(0.01),
+        riverD: new Float32Array(N).fill(100),
+        shoreD: new Float32Array(N).fill(100),
+    };
+    const cost = sandbox.buildCost(site, { slopeCost: 1, waterAttract: 0 }, false, null, null, null, null, null, null);
+    assert.equal(cost.length, N);
+    assert.ok(Number.isFinite(cost[0]), "缺导出降级后 (0,1) 浮点陆地应算出有限代价");
+});
+
+test("timeline gradient: 缺导出旧模块走 JS 兜底不抛错", () => {
+    const stubEl = {
+        style: { setProperty() {} }, classList: { add() {}, remove() {}, toggle() {} }, dataset: {},
+        addEventListener() {}, appendChild() {}, querySelector() { return stubEl; }, querySelectorAll() { return []; },
+        getContext() { return { createImageData: (w, h) => ({ data: new Uint8ClampedArray(w * h * 4) }), putImageData() {} }; },
+    };
+    const sandbox = {
+        console,
+        document: {
+            body: stubEl, documentElement: stubEl,
+            getElementById: () => stubEl, querySelector: () => stubEl, querySelectorAll: () => [],
+            createElement: () => stubEl, addEventListener() {},
+        },
+        window: null,
+        requestAnimationFrame: () => 1, cancelAnimationFrame() {},
+    };
+    sandbox.window = sandbox;
+    sandbox.self = sandbox;
+    sandbox.globalThis = sandbox;
+    vm.createContext(sandbox);
+    vm.runInContext(fs.readFileSync(path.join(root, "site/engine/app/timeline.js"), "utf8"), sandbox);
+    assert.doesNotThrow(() => sandbox.Timeline.bindGradient(staleInstance()));
+});

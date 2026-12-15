@@ -12,6 +12,7 @@
 4. **修改 `site/` 手工文件严禁带入全文件行尾 diff**：修改前后务必跑 `git diff --stat` 检查，禁止编辑器自动把既有的 CRLF 手工文件整文件翻成 LF。特别警惕 `site/engine/town/town-view.js`——它是内联 18 个历史模块的打包快照（无自动构建命令），改动 `src/town/` 不会自动更新主页面加载的 `town-view.js`。
 5. **所有 Rust WASM 内核必须保留可降级的 JS 兜底与 ABI 追加原则**：`src/rust-kernel/kernel-abi.ts` 槽位只增不改、不复用；每个 `bind*` 缺失导出时只降级本内核（不连坐其他内核）；每个 WASM 调用点必须有 `try/catch` trap 解绑重试（`panic = "abort"` 下 trap 会毒化 `RefCell`）。
 6. **提交前必须跑通全部阻断校验**：包含 `npm run build:all`、`npm run build:wasm`、`npm run check:types`、`npm run verify:package` 与全量测试。禁止用 `package.json` 单行长命令串接 esbuild（会击穿 Windows 命令行长度上限，统一维护在 `scripts/build-ts.cjs`）。
+7. **TS 类型安全棘轮与格式化范围**：新增/改动代码禁止显式 `any`（含 `as any`、`Array<any>`、`any[]`、联合里的 `any`）与 `@ts-ignore`/`@ts-nocheck`/`@ts-expect-error`/`eslint-disable` 抑制注释；接口契约（存档、Worker 消息、Rust 绑定）同样禁止，边界适配用 `unknown` + 类型收窄或具体接口。存量命中按 `scripts/type-baseline.json` 按文件×类别计数、只许减少不许增加（`npm run verify:package` 强制校验）；确需上调基线必须在 PR 中说明边界理由。已在 parts 分段登记的 `@ts-ignore`（顶层 return 拼装场景）是唯一例外。新文件格式化以 `.prettierrc.json` 为准，`npm run format:check` 第一阶段只覆盖守门脚本与测试，存量域随第二阶段样板逐域加入（见 [`docs/change-runbooks.md`](docs/change-runbooks.md) §6）。
 
 ---
 
@@ -23,6 +24,7 @@
 | 新增或调整 `parts/` 分段 | [`docs/change-runbooks.md#2`](docs/change-runbooks.md) | `scripts/build-*-parts.cjs`、`.github/workflows/ci.yml`、`.gitignore` |
 | 新增或修改 Rust WASM 导出/槽位 | [`docs/change-runbooks.md#3`](docs/change-runbooks.md) | `src/terrain-analysis/src/*.rs`、`kernel-abi.ts`、4 处 WASM 加载点与戳、对照/降级测试 |
 | 新增 Worker 或 HTML 脚本引用 | [`docs/change-runbooks.md#4`](docs/change-runbooks.md) | 对应 HTML / Worker、`scripts/verify-package.cjs` |
+| 修改 TS 类型、新增显式 any 或扩格式化范围 | [`docs/change-runbooks.md#6`](docs/change-runbooks.md) | `scripts/check-type-safety.cjs`、`scripts/type-baseline.json`、`.prettierrc.json` |
 | 修改存档格式、分享键或推演规则版本 | [`docs/save-and-rules-contract.md`](docs/save-and-rules-contract.md) | `src/ui/config.ts`、`src/world-package.ts`、`src/sim/human-rules.ts` |
 | 修改打包流程、发布新版本 | [`docs/packaging.md`](docs/packaging.md) & [`docs/release-checklist.md`](docs/release-checklist.md) | `src/ui/config.ts`（唯一 `APP_VERSION`）、`windows/server.py`、`android/`、`.github/workflows/release.yml` |
 
@@ -49,7 +51,8 @@
 - 巨型单文件分段位于 `src/<domain>/parts/<stem>/NN-body.ts`，同目录的 `00-head`/`02-open`/`99-tail` 等 `.part.js` 为手工维护拼装骨架（非完整脚本）。
 - **`declare` 精准口径**：同一 TS 程序内段间互引（TS → TS）不要加多余 `declare`；但引用定义在 `.part.js` 骨架头里的函数形参/局部绑定，或引用 `site/` 手工脚本全局对象时，允许并需要按需声明 `declare`。
 - **跨域同名符号后缀规范**：与他域冲突的私有顶层名按域后缀隔离（既有约定：`*Sim`、`*SimCre`、`*Pol`、`*Soc`、`*Hyd`、`*Pl`、`*Wor`、`*Ren`、`*RenB`、`*Tl`、`*Main`、`*Studio`），改名后必须审计对象字面量简写 `{x}` 与解构 `{x}`，并用运行时冒烟验证。
-- **类型收紧原则**：新增代码与接口契约（存档、Worker 消息、Rust 绑定）尽量避免新增 `any`，存量代码随修改逐步收紧。
+- **类型收紧原则（棘轮）**：`strict: true` 已拦隐式 `any`，显式 `any` 则按红线第 7 条执行：新增为零、存量只降不升。新函数参数/返回值/接口字段要写具体类型；接无类型边界（`window`/`globalThis` 挂载、Worker 消息）先落 `unknown` 再用类型谓词或运行时校验收窄；IIFE 的 `(function (G: any))` 存量随所在域第二阶段样板逐域收紧为具体 Scope 接口，不在单次 PR 里全仓改名。
+- **格式化口径**：以 `.prettierrc.json`（4 空格、单引号、`printWidth 120`、行尾 LF）为准，与存量全文件风格对齐，避免为格式化本身制造千行空白 diff。`parts/` 分段片段不是完整程序，不做 Prettier 对象；`site/` 生成产物与 `scripts/type-baseline.json`（机器生成基线）同样豁免。某域进入样板/推广阶段时，把该域完整 `.ts` 文件加入 `package.json` 的 `format`/`format:check` 清单并在同 PR 格式化 + 跑测试。
 
 ---
 
@@ -67,6 +70,8 @@ npm ci
 npm run build:all                  # 全量网页产物（Windows PowerShell 5.1 请逐条执行，勿用 &&）
 npm run build:wasm                 # 构建 Rust WASM（需 wasm32-unknown-unknown；干净检出必跑）
 npm run check:types                # 全仓 tsc --noEmit，必须 0 错误
+npm run check:type-safety          # 显式 any / 抑制注释棘轮（也含在 verify:package 内）
+npm run format:check               # 第一阶段范围格式化检查（清单见 package.json）
 npm run verify:package             # 版本号、全 HTML/Worker 依赖、全链路缓存戳、三表与 ABI 守门
 node --test "tests/*.test.cjs"     # 全量 Node 回归测试（Windows 下必须带引号 glob）
 go test ./server-go                # 若修改了 server-go/，必须补跑 Go 单元测试与双模式编译

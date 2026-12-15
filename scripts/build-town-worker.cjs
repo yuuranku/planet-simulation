@@ -31,8 +31,8 @@ const convertedOutputs = [
 
 const lines = [
   'importScripts("institution-placement.js?build=1703r1", "institution-grounds.js?build=1703r1", "bridge-water.js?build=1703r1");',
-  'importScripts("../data/wonders.js?build=1705-fix5", "civic-prefabs.js?build=1703r1");',
-  'importScripts("../core/ancient-uplands.js?build=1705-fix5", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");',
+  'importScripts("../data/wonders.js?build=1705-fix6", "civic-prefabs.js?build=1703r1");',
+  'importScripts("../core/ancient-uplands.js?build=1705-fix6", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");',
 ];
 // 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）；全部 62 个转换模块统一走当前城镇批戳（与 town-view.js BUILD 同步）。
 const TOWN_STAMP = "1705-town5";

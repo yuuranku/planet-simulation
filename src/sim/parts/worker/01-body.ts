@@ -1,5 +1,5 @@
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1705-fix5';
+    const RESOURCE_BUILD = '1705-fix6';
     if (inWorker)
         importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + RESOURCE_BUILD));
     const GWor: any = self;
@@ -10,7 +10,7 @@
     let editorNature: any = null;
     let boundNature: any = null, natureSequence = 0;
     const generatedSocieties = new WeakMap();
-    function humanConfigKey(cfg: any) {
+    function humanConfigKey(cfg: { terrainInput?: unknown; creationTerrain?: unknown; [key: string]: unknown }) {
         // The physical inputs are checked by identity. Image import metadata is not a society parameter.
         const { terrainInput, creationTerrain, ...settings } = cfg;
         return JSON.stringify(settings);
@@ -31,7 +31,7 @@
         const out: any[] = [];
         const HE = W * H;
         for (const L of levels) {
-            const segA: number[] = [], segB: number[] = [], adj: Map<any, any> = new Map(), ex: Map<any, any> = new Map(), ey: Map<any, any> = new Map();
+            const segA: number[] = [], segB: number[] = [], adj = new Map<number, number[]>(), ex = new Map<number, number>(), ey = new Map<number, number>();
             const ep = (id: number) => {
                 if (ex.has(id))
                     return;
@@ -66,7 +66,7 @@
                 ex.set(id, (x0 + (x1 - x0) * t + 0.5) * scale);
                 ey.set(id, (y0 + (y1 - y0) * t + 0.5) * scale);
             };
-            const add = (a: number, b: number) => { const s = segA.length; segA.push(a); segB.push(b); ep(a); ep(b); (adj.get(a) || adj.set(a, []).get(a)).push(s); (adj.get(b) || adj.set(b, []).get(b)).push(s); };
+            const add = (a: number, b: number) => { const s = segA.length; segA.push(a); segB.push(b); ep(a); ep(b); (adj.get(a) || adj.set(a, []).get(a)!).push(s); (adj.get(b) || adj.set(b, []).get(b)!).push(s); };
             // The seam is one topological edge. Trace the whole contour before the
             // minimum-length test, then unfold its longitudes for smoothing/clipping.
             const XN = wrap === false ? W - 1 : W;
@@ -123,7 +123,7 @@
                     continue;
                 used[s0] = 1;
                 const walk = (start: number) => { const arr = [start]; let cur = start; for (;;) {
-                    const l = adj.get(cur);
+                    const l = adj.get(cur) || [];
                     let nx = -1;
                     for (const s of l)
                         if (!used[s]) {
@@ -141,12 +141,12 @@
                 if (ch.length < 6)
                     continue;
                 const pts: number[] = [], width = W * scale;
-                let prevX = ex.get(ch[0]);
+                let prevX = ex.get(ch[0])!;
                 for (const id of ch) {
-                    let x = ex.get(id);
+                    let x = ex.get(id)!;
                     if (wrap !== false && Math.abs(x - prevX) > width / 2)
                         x += Math.round((prevX - x) / width) * width;
-                    pts.push(x, ey.get(id));
+                    pts.push(x, ey.get(id)!);
                     prevX = x;
                 }
                 // Chaikin 平滑

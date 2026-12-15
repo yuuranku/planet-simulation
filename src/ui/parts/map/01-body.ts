@@ -3,18 +3,18 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
     const SANS = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif', SERIFMap = '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif';
     let FONT: any = SERIFMap; // 默认注记用宋体，与界面的古籍风格一致；“现代”风格用黑体
     // 地图风格（矢量部分）：线条与注记统一换色（canvas 滤镜），古典与水墨用宋体
-    const VSTYLE: any = { default: { filter: 'none', bg: '#e8f3f7', coast: 'rgba(110,150,185,.2)' }, antique: { filter: 'sepia(0.85) saturate(1.15) brightness(0.92)', font: SERIFMap, bg: '#e8dcc0' }, modern: { filter: 'none', font: SANS, bg: '#f7f8f7', river: '#82afea', coast: 'rgba(116,159,209,.18)' },
+    const VSTYLE: Record<string, { filter: string; bg: string; coast?: string; font?: string; river?: string; political?: boolean }> = { default: { filter: 'none', bg: '#e8f3f7', coast: 'rgba(110,150,185,.2)' }, antique: { filter: 'sepia(0.85) saturate(1.15) brightness(0.92)', font: SERIFMap, bg: '#e8dcc0' }, modern: { filter: 'none', font: SANS, bg: '#f7f8f7', river: '#82afea', coast: 'rgba(116,159,209,.18)' },
         nautical: { filter: 'saturate(0.55) brightness(0.85)', font: SERIFMap, bg: '#f4f0e4' }, blueprint: { filter: 'grayscale(1) invert(1) brightness(1.6)', bg: '#0f2f5a' },
         ink: { filter: 'grayscale(1) contrast(1.25) brightness(0.8)', font: SERIFMap, bg: '#f2efe8' }, night: { filter: 'invert(0.9) hue-rotate(180deg) saturate(1.2)', bg: '#0b1422' },
         political: { filter: 'none', bg: '#cfe9f6', political: true } };
     G.MAP_STYLES = VSTYLE;
     // 屏幕尺度分级：与原版相同的阈值
-    const LEVELS: any = ['world', 'region', 'local', 'detail'];
-    const AREA_MAJOR: any = { plain: 900, plateau: 450, basin: 40 }; // 全图即显示的大片地貌（半格数）
+    const LEVELS: readonly string[] = ['world', 'region', 'local', 'detail'];
+    const AREA_MAJOR: Record<string, number> = { plain: 900, plateau: 450, basin: 40 }; // 全图即显示的大片地貌（半格数）
     const PHONE_W = (w: number) => w < 600;
     const touchDisplay = G.AtlasViewport.android || matchMedia('(hover: none), (pointer: coarse)').matches;
     const compactRaster = (width: number) => touchDisplay || width < 700;
-    const cityIconBox = (x: number, y: number, r: number, port: any, hasHoly: any, hasWonderPip: any) => [
+    const cityIconBox = (x: number, y: number, r: number, port: boolean, hasHoly: boolean, hasWonderPip: boolean): [number, number, number, number] => [
         x - r - (hasHoly ? 9 : 1),
         y - r - (hasHoly || hasWonderPip ? 9 : 1),
         x + r + (hasWonderPip ? 8 : 1),
@@ -22,14 +22,14 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
     ];
     const levelOf = (ratio: number) => ratio < 2.5 ? 0 : ratio < 7 ? 1 : ratio < 18 ? 2 : 3;
     // CSS 像素。底图的起伏和设色越强，越需要一层很淡的衬线。
-    const roadInk: any = [
+    const roadInk: [string, number, number, string, string][] = [
         ['local',    7,   .84, '#aa783e', '#edb455'],
         ['regional', 2.5, 1.42, '#cc6725', '#f59c32'],
         ['trunk',    2.5, 2.05, '#ad411a', '#ec731e']
     ];
-    MapView.roadStrokes = (zr: any, light: any) => {
+    MapView.roadStrokes = (zr: number, light: boolean) => {
         const weight = Math.max(.74, Math.min(1.22, 1 + .14 * Math.log2(zr / 10)));
-        const beds: any = [], lines: any = [];
+        const beds: { key: string; color: string; width: number; alpha: number }[] = [], lines: { key: string; color: string; width: number; alpha: number }[] = [];
         for (const [key, min, size, color, amber] of roadInk) {
             if (zr < min) continue;
             const width = size * weight * (light ? .82 : 1);
@@ -42,7 +42,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
     };
     const bridgeVisible = (imp: number, lv: number) => [1, 2, 3][imp] <= lv;
     // 以国家为主题的人文专题：国名、省界、部族名属于专题本身；其余专题（文明、语言、宗教、人口……）只写自己的类别，国名要打开“国界与国名”才显示
-    const POLITICAL_TOPIC: any = { country: 1, govern: 1, province: 1, heritage: 1 };
+    const POLITICAL_TOPIC: Record<string, number> = { country: 1, govern: 1, province: 1, heritage: 1 };
     G.POLITICAL_TOPIC = POLITICAL_TOPIC;
     function MapView(this: any, canvas: HTMLCanvasElement, app: any) {
         this.cv = canvas;
@@ -91,14 +91,38 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
     // 全图矢量（河流、国界、道路……）按子路径包围盒分进 32×16 个桶。放大后只把视口附近的桶拼成一条路径来描：
     // 每条子路径整条保留，同一图层仍是一次描边（虚线相位、半透明叠加与原先一致），只是不再让光栅化处理视野外的成千上万段线。
     // 仍是 Path2D 子类：需要整幅路径的地方（球体纹理、缩略图）照常直接使用。
+    interface MapSPathSub {
+        pts: number[];
+        closed: boolean;
+        x0: number;
+        y0: number;
+        x1: number;
+        y1: number;
+    }
+    interface MapSPathBin {
+        p: Path2D;
+        x0: number;
+        y0: number;
+        x1: number;
+        y1: number;
+    }
+    interface MapSPathInstance extends Path2D {
+        _view(x0: number, y0: number, x1: number, y1: number): Path2D;
+    }
     const BIN_X = 32, BIN_Y = 16;
-    let SPath: any = null;
+    let SPath: (new (W: number, H: number) => MapSPathInstance) | null = null;
     try {
         SPath = class extends Path2D {
-            constructor(W: any, H: any) { super(); (this as any)._W = W; (this as any)._H = H; (this as any)._subs = []; (this as any)._cur = null; (this as any)._bins = null; (this as any)._views = []; }
-            moveTo(this: any, x: any, y: any) { super.moveTo(x, y); if (this._bins)
-                return; this._cur = { pts: [x, y], closed: false, x0: x, y0: y, x1: x, y1: y }; this._subs.push(this._cur); }
-            lineTo(this: any, x: any, y: any) { super.lineTo(x, y); const s = this._cur; if (!s || this._bins)
+            declare _W: number;
+            declare _H: number;
+            declare _subs: MapSPathSub[] | null;
+            declare _cur: MapSPathSub | null;
+            declare _bins: MapSPathBin[] | null;
+            declare _views: MapSPathBin[];
+            constructor(W: number, H: number) { super(); this._W = W; this._H = H; this._subs = []; this._cur = null; this._bins = null; this._views = []; }
+            override moveTo(x: number, y: number): void { super.moveTo(x, y); if (this._bins)
+                return; this._cur = { pts: [x, y], closed: false, x0: x, y0: y, x1: x, y1: y }; this._subs!.push(this._cur); }
+            override lineTo(x: number, y: number): void { super.lineTo(x, y); const s = this._cur; if (!s || this._bins)
                 return; s.pts.push(x, y); if (x < s.x0)
                 s.x0 = x;
             else if (x > s.x1)
@@ -106,18 +130,18 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
                 s.y0 = y;
             else if (y > s.y1)
                 s.y1 = y; }
-            closePath(this: any) { super.closePath(); if (this._cur && !this._bins)
+            override closePath(): void { super.closePath(); if (this._cur && !this._bins)
                 this._cur.closed = true; }
-            _finalize(this: any) {
-                const bins = new Map(), bw = this._W / BIN_X, bh = this._H / BIN_Y;
-                for (const sp of this._subs) {
+            _finalize(): void {
+                const bins = new Map<number, MapSPathBin>(), bw = this._W / BIN_X, bh = this._H / BIN_Y;
+                for (const sp of this._subs || []) {
                     const bx = Math.floor((sp.x0 + sp.x1) / 2 / bw), by = Math.max(0, Math.min(BIN_Y - 1, Math.floor((sp.y0 + sp.y1) / 2 / bh))), key = by * 4096 + bx + 2048;
-                    let b: any = bins.get(key);
+                    let b = bins.get(key);
                     if (!b)
                         bins.set(key, b = { p: new Path2D(), x0: sp.x0, y0: sp.y0, x1: sp.x1, y1: sp.y1 });
                     const a = sp.pts;
                     b.p.moveTo(a[0], a[1]);
-                    for (let k: any = 2; k < a.length; k += 2)
+                    for (let k = 2; k < a.length; k += 2)
                         b.p.lineTo(a[k], a[k + 1]);
                     if (sp.closed)
                         b.p.closePath();
@@ -135,7 +159,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
                 this._cur = null;
             }
             // 当前副本的可见范围（格坐标）→ 视口附近子路径拼成的路径；视野占全图近半时直接用整幅
-            _view(this: any, x0: any, y0: any, x1: any, y1: any) {
+            _view(x0: number, y0: number, x1: number, y1: number): Path2D {
                 if (x1 - x0 >= this._W * 0.45)
                     return this;
                 if (!this._bins)
@@ -144,8 +168,8 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
                 for (const v of this._views)
                     if (v.x0 <= x0 - mx && v.x1 >= x1 + mx && v.y0 <= y0 - my && v.y1 >= y1 + my)
                         return v.p;
-                const px = (x1 - x0) * 0.35, py = (y1 - y0) * 0.35, w: any = { x0: x0 - px, y0: y0 - py, x1: x1 + px, y1: y1 + py, p: new Path2D() };
-                for (const b of this._bins)
+                const px = (x1 - x0) * 0.35, py = (y1 - y0) * 0.35, w: MapSPathBin = { x0: x0 - px, y0: y0 - py, x1: x1 + px, y1: y1 + py, p: new Path2D() };
+                for (const b of this._bins!)
                     if (b.x0 <= w.x1 && b.x1 >= w.x0 && b.y0 <= w.y1 && b.y1 >= w.y0)
                         w.p.addPath(b.p);
                 this._views.unshift(w);
@@ -156,7 +180,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         };
         new SPath(2, 1).moveTo(0, 0);
     }
-    catch (e: any) {
+    catch (_e: unknown) {
         SPath = null;
     }
     MP.newPath = function (this: any) { return SPath ? new SPath(this.W, this.H) : new Path2D(); };

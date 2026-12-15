@@ -67,7 +67,7 @@ interface DecodeOptions {
 
 type Decoded = { earthReference: unknown } | (Manifest & {
     upgradedFrom: string | null;
-    earthArchive?: Blob;
+    earthArchive?: Blob | undefined;
     earthData?: unknown;
 });
 
@@ -271,7 +271,7 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
     let earthData: unknown;
     if (world.earthBase) {
         earthArchive = validated.find(([, hash]) => hash === world.earthBase!.hash)![0];
-        const decoded = await decode(earthArchive, { decodeEarth });
+        const decoded = await decode(earthArchive, decodeEarth ? { decodeEarth } : {});
         if (!("earthReference" in decoded) || !decoded.earthReference) throw new Error("个人地球存档的实测底图无效");
         earthData = decoded.earthReference;
     }

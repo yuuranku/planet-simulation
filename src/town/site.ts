@@ -347,14 +347,14 @@
   function bindTownPathsFallback() {
     pathKernel = null;
   }
-  let townPathReady: any;
+  let townPathReady: Promise<void> | undefined;
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1705-fix5', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1705-fix6', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
-        let loaded: any;
+        let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
         if (typeof WebAssembly.instantiateStreaming === 'function') {
           try { loaded = await WebAssembly.instantiateStreaming(res.clone()); } catch (_) { }
         }

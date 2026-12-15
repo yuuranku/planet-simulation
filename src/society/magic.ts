@@ -2,10 +2,24 @@
 (function (G: any) {
     'use strict';
 
+    interface MagicFieldGrid {
+        cW: number;
+        cH: number;
+        f: number;
+        U: Float32Array;
+        V: Float32Array;
+        dom: Uint8Array;
+        [key: string]: unknown;
+    }
+    interface MagicFlowLine {
+        points: [number, number][];
+        tier: number;
+        wind: number;
+    }
     const unit = (x: number) => Math.max(0, Math.min(1, x));
     const wrap = (x: number, w: number) => x - Math.floor(x / w) * w;
     const delta = (x: number, w: number) => x - Math.round(x / w) * w;
-    function cell(M: any, x: number, y: number) {
+    function cell(M: Pick<MagicFieldGrid, 'cW' | 'cH' | 'f'>, x: number, y: number): number {
         return Math.max(0, Math.min(M.cH - 1, Math.floor(y / M.f))) * M.cW +
             wrap(Math.floor(x / M.f), M.cW);
     }
@@ -284,26 +298,27 @@
         });
     }
 
-    function flowLines(M: any, rng: any) {
-        const { cW, cH, f, U, V, dom } = M, lines = [];
+    function flowLines(M: MagicFieldGrid, rng: () => number): MagicFlowLine[] {
+        const { cW, cH, f, U, V, dom } = M, lines: MagicFlowLine[] = [];
         // 两阶中点积分。经线展开只发生在路径坐标，取样始终经度环绕。
-        function vector(x: number, y: number) {
-            if (y < .5 || y >= cH - .5) return;
+        function vector(x: number, y: number): [number, number] | undefined {
+            if (y < .5 || y >= cH - .5) return undefined;
             const ix = Math.floor(x - .5), iy = Math.floor(y - .5);
             const tx = x - .5 - ix, ty = y - .5 - iy;
             const a = iy * cW + wrap(ix, cW), b = iy * cW + wrap(ix + 1, cW);
-            const interp = (arr: any) => (arr[a] * (1 - tx) + arr[b] * tx) * (1 - ty)
+            const interp = (arr: Float32Array) => (arr[a] * (1 - tx) + arr[b] * tx) * (1 - ty)
                 + (arr[a+cW] * (1 - tx) + arr[b+cW] * tx) * ty;
             const u = interp(U) / Math.max(.24, Math.sin(y * Math.PI / cH)), v = -interp(V);
             const speed = Math.hypot(u, v);
             if (speed > .08) return [u / speed, v / speed];
+            return undefined;
         }
         for (let tier = 0; tier < 3; tier++) {
             const pitch = cW / [33,63,107][tier];
             const res = pitch / 2, cols = Math.round(cW / res), rows = Math.ceil(cH / res);
             const seen = new Uint8Array(cols * rows);
             const occupied = (x: number,y: number) => seen[Math.floor(y / res) * cols + wrap(Math.floor(x / res), cols)];
-            function mark(points: any) {
+            function mark(points: [number, number][]) {
                 for (const [x,y] of points) {
                     const row = Math.floor(y / f / res), col = Math.floor(x / f / res);
                     for (let dy = -1; dy <= 1; dy++)
@@ -313,8 +328,8 @@
             }
             for (const l of lines) mark(l.points);
             const step = Math.max(.58, cW / 450);
-            const trace = (sx: number, sy: number, dt: number) => {
-                const points: any = [];
+            const trace = (sx: number, sy: number, dt: number): [number, number][] & { closed?: boolean } => {
+                const points: [number, number][] & { closed?: boolean } = [];
                 let x = sx, y = sy;
                 for (let k = 0; k < 3.6 * pitch / step; k++) {
                     const d = vector(x,y);
@@ -335,7 +350,7 @@
             for (let j = 0; j < 1300 && lines.length - start < [54,100,170][tier]; j++) {
                 const x = rng() * cW, y = 1 + rng() * (cH - 2);
                 if (occupied(x,y)) continue;
-                const down = trace(x,y,step), up = down.closed ? [] : trace(x,y,-step);
+                const down = trace(x,y,step), up: [number, number][] & { closed?: boolean } = down.closed ? [] : trace(x,y,-step);
                 const points = up.reverse().concat([[x*f, y*f]], up.closed ? [] : down);
                 if (points.length < 4 || points.length * step < 1.65 * pitch) continue;
                 const center = points[Math.floor(points.length / 2)];
@@ -347,7 +362,7 @@
     }
 
     // 区域编号与综合图的地表着色一致，跨经线的区域按同一片地貌计算。
-    const regionIds: any = { maelstrom:1, ember:2, frost:3, crystal:4, grove:5, rift:6, miasma:7, null:8 };
+    const regionIds: Record<string, number> = { maelstrom:1, ember:2, frost:3, crystal:4, grove:5, rift:6, miasma:7, null:8 };
     function invalid(kind: string,x: number,y: number,reason: string) {
         const name=G.DataNaturals.BY_ID['magic-'+kind]?.name || '魔法地貌';
         throw Error(name+'（'+x+'，'+y+'）'+reason);

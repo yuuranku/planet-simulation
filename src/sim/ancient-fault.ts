@@ -1,34 +1,85 @@
 /* 1.6.9 远古断裂。按原大陆的海岸、山系和河谷选址，水系在变形完成后统一求解。 */
 (function (G: any) {
     'use strict';
+    interface FaultPlanet {
+        W: number;
+        H: number;
+        elev: Float32Array;
+        minE?: number;
+        maxE?: number;
+        lakeSeed?: Uint8Array;
+    }
+    interface FaultFrame {
+        point(u: number, v: number): [number, number];
+        sample(u: number, v: number): number;
+        cell(u: number, v: number): number;
+        local(dx: number, dy: number): [number, number];
+        cos: number;
+    }
+    interface FaultBlock {
+        u: number;
+        v: number;
+        h: number;
+        dx: number;
+        dy: number;
+        c: number;
+        s: number;
+        drop: number;
+    }
+    interface FaultTrace {
+        u: number;
+        v: number;
+        first: FaultBlock;
+        second: FaultBlock;
+        old: number;
+    }
+    interface BankMatch {
+        i: number;
+        a: number;
+        b: number;
+    }
+    interface FaultPairData {
+        sourceX: number;
+        sourceY: number;
+        sourceElev: number;
+        aX: number;
+        aY: number;
+        bX: number;
+        bY: number;
+    }
+    interface FaultPair {
+        u: number;
+        v: number;
+        data: FaultPairData;
+    }
     const tau = 2*Math.PI;
-    const mix = (a: any, b: any, t: any) => a+(b-a)*t;
-    const clamp = (x: any, a: any, b: any) => Math.max(a, Math.min(x,b));
-    function smooth(a: any, b: any, x: any) {
+    const mix = (a: number, b: number, t: number): number => a+(b-a)*t;
+    const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(x,b));
+    function smooth(a: number, b: number, x: number): number {
         const t = clamp((x-a)/(b-a),0,1);
         return t*t*(3-2*t);
     }
 
     // 方位等距投影。u 正向通往海岸，v 正向与之垂直，单位为事件半径。
-    function frame(P: any, x: any, y: any, radius: any, phase: any) {
+    function frame(P: FaultPlanet, x: number, y: number, radius: number, phase: number): FaultFrame {
         const {W,H,elev} = P, step = tau/W, arc = radius*step;
         const lat = Math.PI/2-step*(y+.5), s = Math.sin(lat), c = Math.cos(lat);
         const ca = Math.cos(phase), sa = Math.sin(phase);
-        function point(u: any, v: any) {
+        function point(u: number, v: number): [number, number] {
             const r = Math.hypot(u,v), k = r ? Math.sin(arc*r)/r : arc;
             const a = (u*ca-v*sa)*k, b = (u*sa+v*ca)*k, z = Math.cos(arc*r);
             return [Math.atan2(a,c*z+s*b)/step,(Math.acos(clamp(s*z-c*b,-1,1))/step-y-.5)];
         }
-        function sample(u: any, v: any) {
+        function sample(u: number, v: number): number {
             const [dx,dy] = point(u,v);
             return G.Noise.surfaceRaw(elev,W,H,x+.5+dx,y+.5+dy);
         }
-        function cell(u: any, v: any) {
+        function cell(u: number, v: number): number {
             const [dx,dy] = point(u,v);
             const row = Math.max(0, Math.min(H - 1, y + Math.round(dy)));
             return row * W + (W + x + Math.round(dx)) % W;
         }
-        function local(dx: any, dy: any) {
+        function local(dx: number, dy: number): [number, number] {
             const a = lat-dy*step, b = dx*step;
             const e = Math.cos(a)*Math.sin(b), d = Math.cos(a)*Math.cos(b);
             const south = s*d-c*Math.sin(a), len = Math.hypot(e,south);
@@ -124,22 +175,23 @@
 
     // 母大陆先沿不规则的断面划分为岩块，再绕各自的支点旋转、侧移和沉降。
     // 逐格做逆变换，只读取原图，全部候选验收通过后才写回。两岸山脊由此能追溯至同一旧山脉。
-    function breakup(f: any, noise: any, rnd: any, age: any, manual: any) {
-        const blocks = [[-.82,-.02],[-.32,-.77],[.48,-.82],[.94,-.22],[.67,.62],[-.12,.94],[-.78,.69],
-            [-.26,-.16],[.13,.34],[.34,-.24]].map(([u, v]: any)=>{
+    function breakup(f: FaultFrame, noise: (x: number, y: number) => number, rnd: () => number, age: number, manual: boolean) {
+        const blockSeeds: [number, number][] = [[-.82,-.02],[-.32,-.77],[.48,-.82],[.94,-.22],[.67,.62],[-.12,.94],[-.78,.69],
+            [-.26,-.16],[.13,.34],[.34,-.24]];
+        const blocks: FaultBlock[] = blockSeeds.map(([u, v]: [number, number]): FaultBlock=>{
             u+=.21*(rnd()-.5);
             v+=.19*(rnd()-.5);
             const spin=(rnd()-.5)*.32, shove=.225+.098*rnd();
             return {u,v,h:(u*u+v*v)/2,dx:u*shove,dy:v*shove,
                 c:Math.cos(spin),s:Math.sin(spin),drop:33+(60+170*age)*rnd()};
         });
-        const traces: any[]=[];
-        function height(u: any, v: any, old: any) {
+        const traces: FaultTrace[]=[];
+        function height(u: number, v: number, old: number): number {
             const r=Math.hypot(u,v), t=smooth(1.5,.79,r);
             if (!t) return old;
             const a=u+.118*noise(1.65*u,1.65*v)+.04*noise(6*u,5*v);
             const b=v+.134*noise(1.74*u,1.72*v+7)+.036*noise(5*u,7*v);
-            let best=-Infinity, rock: any, first: any, second: any, q1=-Infinity, q2=-Infinity;
+            let best=-Infinity, rock: { x: number; y: number; p: FaultBlock } = { x: u, y: v, p: blocks[0] }, first: FaultBlock | undefined, second: FaultBlock | undefined, q1=-Infinity, q2=-Infinity;
             for (const p of blocks) {
                 const score=p.u*a+p.v*b-p.h;
                 if (score>q1) { q2=q1; second=first; q1=score; first=p; }
@@ -154,7 +206,7 @@
                 const interior=p.u*wx+p.v*wy-p.h-runner;
                 if (interior>best) { best=interior; rock={x,y,p}; }
             }
-            if (r<.74 && old>0 && q1-q2<.028) traces.push({u,v,first,second,old});
+            if (r<.74 && old>0 && q1-q2<.028 && first && second) traces.push({u,v,first,second,old});
             const base=f.sample(rock.x,rock.y);
             const fold=noise(6*u,6*v), grit=noise(18*u,18*v);
             // 低平手绘陆地若只有数米高，断块一起下沉将不剩任何陆壳。沿褶皱抬升陆块，海槽仍与原外洋连通。
@@ -169,18 +221,19 @@
     }
 
     // 从同一条断面向两块的内部追索岸崖。只记录真正被外洋隔开的对应点。
-    function matches(traces: any, at: any, wet: any, z: any, index: any, W: any, w: any, radius: any) {
-        const pairs: any[]=[];
-        function bank(u: any, v: any, p: any) {
+    function matches(traces: FaultTrace[], at: (u: number, v: number) => number, wet: Uint8Array, z: Float32Array, index: (i: number) => number, W: number, w: number, radius: number): FaultPairData[] {
+        const pairs: FaultPair[]=[];
+        function bank(u: number, v: number, p: FaultBlock): BankMatch | undefined {
             for (let k=0;k<=12;k++) {
                 const x=(u-p.u)*(1-.032*k), y=(v-p.v)*(1-.032*k);
                 const a=p.u+p.dx+x*p.c-y*p.s, b=p.v+p.dy+y*p.c+x*p.s;
                 const i=at(a,b);
                 if (z[i]>0) return {i,a,b};
             }
+            return undefined;
         }
-        for (const {u,v,first,second,old} of traces.sort((a: any, b: any)=>b.old-a.old)) {
-            if (pairs.some((p: any)=>Math.hypot(p.u-u,p.v-v)<.33)) continue;
+        for (const {u,v,first,second,old} of traces.sort((a: FaultTrace, b: FaultTrace)=>b.old-a.old)) {
+            if (pairs.some((p: FaultPair)=>Math.hypot(p.u-u,p.v-v)<.33)) continue;
             const a=bank(u,v,first), b=bank(u,v,second);
             if (!a || !b || Math.hypot(a.a-b.a,a.b-b.b)*radius<2) continue;
             // 在最终像素网格核对两崖之间的水道，避免投影取整后指向相连的山脚。
@@ -191,7 +244,7 @@
                 aX:j%W,aY:Math.floor(j/W),bX:k%W,bY:Math.floor(k/W)}});
             if (pairs.length===2) break;
         }
-        return pairs.map((p: any)=>p.data);
+        return pairs.map((p: FaultPair)=>p.data);
     }
 
     function deform(P: any, site: any, radius: any, sea: any, broken: any, age: any, rnd: any, noise: any) {

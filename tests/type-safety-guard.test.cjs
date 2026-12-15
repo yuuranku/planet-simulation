@@ -1,6 +1,7 @@
 'use strict';
 // 类型安全棘轮（scripts/check-type-safety.cjs）：基线只许下降、新文件零容忍、抑制注释单独计数。
 const assert = require('node:assert/strict');
+const { execFileSync, spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const os = require('node:os');
 const path = require('node:path');
@@ -86,4 +87,36 @@ test('scanTree: 临时 src 树端到端扫描', () => {
     assert.equal(current['src/dirty.ts'].colonAny, 1);
     assert.equal(compareBaseline(current, {}).length, 1);
     assert.deepEqual(compareBaseline(current, { 'src/dirty.ts': { colonAny: 1 } }), []);
+});
+
+test('CLI --changed: 先 --write-baseline 压低基线再跑 --changed 仍以 merge-base 为锚通过', () => {
+    const repo = fs.mkdtempSync(path.join(os.tmpdir(), 'type-changed-cli-'));
+    try {
+        const git = (args) => execFileSync('git', args, { cwd: repo, encoding: 'utf8' });
+        git(['init']);
+        git(['config', 'user.email', 'test@example.com']);
+        git(['config', 'user.name', 'Test']);
+        fs.mkdirSync(path.join(repo, 'src'), { recursive: true });
+        fs.mkdirSync(path.join(repo, 'scripts'), { recursive: true });
+        fs.writeFileSync(path.join(repo, 'src/a.ts'), 'export function f(a: any, b: any) { return [a, b]; }\n');
+        fs.copyFileSync(
+            path.join(__dirname, '../scripts/check-type-safety.cjs'),
+            path.join(repo, 'scripts/check-type-safety.cjs')
+        );
+        const script = path.join(repo, 'scripts/check-type-safety.cjs');
+        execFileSync(process.execPath, [script, '--write-baseline'], { cwd: repo });
+        git(['add', '.']);
+        git(['commit', '-m', 'base']);
+
+        fs.writeFileSync(path.join(repo, 'src/a.ts'), 'export function f(a: number, b: any) { return [a, b]; }\n');
+        execFileSync(process.execPath, [script, '--write-baseline'], { cwd: repo });
+        const okRes = spawnSync(process.execPath, [script, '--changed', 'HEAD'], { cwd: repo, encoding: 'utf8' });
+        assert.equal(okRes.status, 0, okRes.stdout + okRes.stderr);
+
+        fs.writeFileSync(path.join(repo, 'src/a.ts'), 'export function f(a: any, b: any) { return [a, b]; }\n');
+        const badRes = spawnSync(process.execPath, [script, '--changed', 'HEAD'], { cwd: repo, encoding: 'utf8' });
+        assert.notEqual(badRes.status, 0, '未压低基线或回升必须被拦截');
+    } finally {
+        fs.rmSync(repo, { recursive: true, force: true });
+    }
 });

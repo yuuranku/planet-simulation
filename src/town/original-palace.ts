@@ -40,7 +40,7 @@ interface OriginalPalaceRoof {
 interface OriginalPalaceYard {
     kind: number;
     estateLink?: boolean;
-    surface?: string;
+    surface?: string | undefined;
     poly: number[];
 }
 interface OriginalPalacePlan {
@@ -48,7 +48,7 @@ interface OriginalPalacePlan {
     yards: OriginalPalaceYard[];
     walls: number[][];
 }
-  function originalPalacePlan({ b, p }: OriginalPalaceInput, _poly: any, F: OriginalPalaceFrame, variant: number = 0): OriginalPalacePlan {
+  function originalPalacePlan({ b, p }: OriginalPalaceInput, _poly: unknown, F: OriginalPalaceFrame, variant: number = 0): OriginalPalacePlan {
     const { W: W2, D } = F, culture = p.axes.culture, east = culture === "east", mid = culture === "mideast";
     const imperial = !!b.imperial, seed = hash32(p.seed, "court", b.id, variant);
     const plan2: OriginalPalacePlan = { roofs: [], yards: [], walls: [] };

@@ -1,8 +1,8 @@
-    function lakeDepth(L, SZ, W, H, drawn) {
+    function lakeDepth(L: ArrayLike<number>, SZ: any, W: number, H: number, drawn?: any) {
         const N = W * H, D = new Float32Array(N), INF = 1e9;
         for (let i = 0; i < N; i++)
             D[i] = L[i] ? INF : 0;
-        const pass = (y0, y1, dy, x0, x1, dx) => {
+        const pass = (y0: number, y1: number, dy: number, x0: number, x1: number, dx: number) => {
             for (let y = y0; y !== y1; y += dy)
                 for (let x = x0; x !== x1; x += dx) {
                     const i = y * W + x;
@@ -54,22 +54,22 @@
             A[i] = A[i] * A[i] * (3 - 2 * A[i]) * 0.92 + A[i] * 0.08; // 缓入缓出，岸边留宽一点的浅色
         return A;
     }
-    function sampleRow(gy, H, width, height) {
+    function sampleRow(gy: number, H: number, width: number, height: number) {
         const fy = Math.min(height - 1, Math.max(0, gy / H * height - 0.5)), y = Math.floor(fy);
         return { ty: fy - y, r0: y * width, r1: Math.min(height - 1, y + 1) * width };
     }
-    function sampleGrid(A, gx, W, row, width) {
+    function sampleGrid(A: ArrayLike<number>, gx: number, W: number, row: { ty: number; r0: number; r1: number }, width: number) {
         const fx = gx / W * width - 0.5;
         const x = Math.floor(fx), tx = fx - x, a = ((x % width) + width) % width, b = (a + 1) % width;
         return (A[row.r0 + a] * (1 - tx) + A[row.r0 + b] * tx) * (1 - row.ty)
             + (A[row.r1 + a] * (1 - tx) + A[row.r1 + b] * tx) * row.ty;
     }
     // 二次 B 样条在九个格心间平滑过渡。按扫描行复用纵向混色，放大时每列只访问三格。
-    function classSampler(field, palette, width, height, elevation, lake, unclaimed) {
+    function classSampler(field: ArrayLike<number>, palette: ArrayLike<number> | null, width: number, height: number, elevation: ArrayLike<number>, lake: ArrayLike<number>, unclaimed: any) {
       const stamp = new Int32Array(width), columns = new Float64Array(width * 4);
       const rows = new Int32Array(3), weights = new Float64Array(3);
       let line = 0;
-      function setRow(gy) {
+      function setRow(gy: number) {
         line++;
         const y = Math.min(height - 1, Math.max(0, Math.floor(gy))), t = gy - Math.floor(gy);
         rows[0] = Math.max(0, y - 1) * width;
@@ -79,7 +79,7 @@
         weights[2] = 0.5 * t * t;
         weights[1] = 1 - weights[0] - weights[2];
       }
-      function column(x) {
+      function column(x: number) {
         const offset = x * 4;
         if (stamp[x] === line) return offset;
         stamp[x] = line;
@@ -100,7 +100,7 @@
         columns[offset + 3] = total;
         return offset;
       }
-      function sample(gx, out) {
+      function sample(gx: number, out: number[]) {
         const x = Math.floor(gx), t = gx - x;
         const a = column(x === 0 ? width - 1 : x - 1), b = column(x), c = column(x + 1 === width ? 0 : x + 1);
         const wa = 0.5 * (1 - t) * (1 - t), wc = 0.5 * t * t, wb = 1 - wa - wc;
@@ -114,9 +114,9 @@
     }
 
     // 快图与精绘共用插值和色表。列的气候格、权重只算一次，主导风边界仍逐风插值。
-    function magicSampler(P, M, mode, x0, s, w) {
+    function magicSampler(P: any, M: any, mode: string, x0: number, s: number, w: number) {
         const { W, cW } = P, { winds, mana } = M;
-        const palette = mode === 'dominant' && M.schools.map(t => hex(t.color));
+        const palette = mode === 'dominant' && M.schools.map((t: any) => hexRen(t.color));
         const scalar = winds[mode] || mana;
         const left = new Int32Array(w), right = new Int32Array(w), weight = new Float64Array(w);
         const worldX = new Float64Array(w), surfaceX = new Float64Array(w), color = [0, 0, 0];
@@ -128,10 +128,10 @@
             right[x] = k + 1 === cW ? 0 : k + 1;
             weight[x] = f - k;
         }
-        function sample(A, a, b, c, d, tx, ty) {
+        function sample(A: ArrayLike<number>, a: number, b: number, c: number, d: number, tx: number, ty: number) {
             return (A[a] * (1 - tx) + A[b] * tx) * (1 - ty) + (A[c] * (1 - tx) + A[d] * tx) * ty;
         }
-        function paint(x, row, tide) {
+        function paint(x: number, row: { ty: number; r0: number; r1: number }, tide: number) {
             const a = row.r0 + left[x], b = row.r0 + right[x], c = row.r1 + left[x], d = row.r1 + right[x];
             const tx = weight[x], ty = row.ty, value = sample(scalar, a, b, c, d, tx, ty) * tide;
             if (!palette) return rampColor(RAMPS.magic, value, color);
@@ -150,18 +150,18 @@
     }
 
     // 第一帧只采样真实地表与气候网格，按相邻像素勾海岸。山影、湖岸细节由精绘条带接替。
-    function magicPreview({ P, M, Hy }, { w, h, x0, y0, s, season = 0, aux = {} }) {
+    function magicPreview({ P, M, Hy }: any, { w, h, x0, y0, s, season = 0, aux = {} }: any) {
         const { W, H, cW, cH, elev } = P, lakes = aux.lakes !== false && Hy.lake;
         const { paint, worldX } = magicSampler(P, M, aux.magicMode, x0, s, w);
-        const out = new Uint8ClampedArray(w * h * 4), land = new Uint8Array(w * h);
-        const lake = hex(thematicStyle.lake), coast = hex(thematicStyle.coast), alpha = thematicStyle.coastA;
+        const out = new Uint8ClampedArray(w * h * 4), land: any = new Uint8Array(w * h);
+        const lake = hexRen(thematicStyle.lake), coast = hexRen(thematicStyle.coast), alpha = thematicStyle.coastA;
         for (let y = 0; y < h; y++) {
             const gy = Math.fround(y0 + (y + 0.5) * s), offset = Math.min(H - 1, Math.max(0, gy | 0)) * W;
             const row = sampleRow(gy, H, cW, cH), tide = magicTide(M, gy / H, season);
             for (let x = 0; x < w; x++) {
                 const i = offset + (worldX[x] | 0), o = y * w + x, j = 4 * o, e = elev[i];
                 const rgb = lakes && lakes[i] ? lake : paint(x, row, tide);
-                const sea = e <= 0 && rgb !== lake, gain = sea ? 0.82 + Math.max(-0.24, e / 26000) : 1;
+                const sea: boolean = e <= 0 && rgb !== lake, gain = sea ? 0.82 + Math.max(-0.24, e / 26000) : 1;
                 land[o] = !sea;
                 out[j] = rgb[0] * gain;
                 out[j + 1] = rgb[1] * gain;
@@ -183,19 +183,19 @@
 
     // 土壤色缘由相邻土样共同决定。底层保留较宽的扩散带，表层色团在世界坐标中轻微弯曲；
     // 图例、点读、土壤模拟均继续使用原始类别。海、湖不参与陆上混色。
-    function soilSampler(field, palette, width, height, elevation, lake, noise, pixelSize) {
+    function soilSampler(field: ArrayLike<number>, palette: ArrayLike<number>, width: number, height: number, elevation: ArrayLike<number>, lake: ArrayLike<number>, noise: (x: number, y: number) => number, pixelSize: number) {
         const diffuseColor = classSampler(field, palette, width, height, elevation, lake, null);
         const fineDetail = Math.max(0, Math.min(1, 1.3 - 2.4 * pixelSize));
         const broadDetail = Math.max(0, Math.min(1, (1.4 - pixelSize) * 2));
         let gy = 0, previousKnot = -Infinity;
         const left = new Float64Array(3), right = new Float64Array(3);
-        function setRow(y) {
+        function setRow(y: number) {
             gy = y;
             diffuseColor.setRow(y);
             previousKnot = -Infinity;
         }
         // 东侧最后两格接入西侧的同一噪声场，放大或跨日界线时色缘连续。
-        function wash(x, frequency, ox, oy) {
+        function wash(x: number, frequency: number, ox: number, oy: number) {
             const y = gy * frequency + oy;
             const a = noise(x * frequency + ox, y);
             if (x <= width - 2) return a;
@@ -203,17 +203,17 @@
             return a + (noise((x - width) * frequency + ox, y) - a) * t * t * (3 - 2 * t);
         }
         // 极端放大时将同一扫描线的色纹按 1/8 模型格取样，避免重复计算同一段噪声。
-        function knot(k, dest) {
+        function knot(k: number, dest: Float64Array) {
             const x = k / 8;
             dest[0] = wash(x, .46, 13.6, 27.8) * broadDetail;
             dest[1] = wash(x, .52, 53.1, -9.2) * broadDetail;
             dest[2] = fineDetail ? wash(x, 1.65, -18.1, 32.7) * fineDetail : 0;
         }
-        function pigment(weight, edge) {
+        function pigment(weight: number, edge: number) {
             const w2 = weight * weight;
             return w2 * weight * (edge + (1 - edge) * weight);
         }
-        function sample(x, out) {
+        function sample(x: number, out: number[]) {
             let flow = 0, cross = 0, detail = 0;
             if (broadDetail && pixelSize < .125) {
                 const k = Math.floor(x * 8);
@@ -242,7 +242,7 @@
             const b = elevation[ib] > 0 && !lake[ib] ? field[ib] : 255;
             const c = elevation[ic] > 0 && !lake[ic] ? field[ic] : 255;
             const d = elevation[id] > 0 && !lake[id] ? field[id] : 255;
-            let red, green, blue, halo = 0;
+            let red: number, green: number, blue: number, halo: number = 0;
             if (a === b && a === c && a === d && a !== 255) {
                 const p = a * 3;
                 red = palette[p]; green = palette[p + 1]; blue = palette[p + 2];
@@ -284,14 +284,14 @@
         return { setRow, sample };
     }
 
-    function rampColor(ramp, value, out) {
+    function rampColor(ramp: { n: number; lo: number; hi: number; out: ArrayLike<number> }, value: number, out: number[]) {
       const f = Math.max(0, Math.min(ramp.n - 1, (value - ramp.lo) / (ramp.hi - ramp.lo) * (ramp.n - 1)));
       const i = Math.min(ramp.n - 2, Math.floor(f)), t = f - i, k = i * 3;
       for (let j = 0; j < 3; j++) out[j] = ramp.out[k + j] + (ramp.out[k + j + 3] - ramp.out[k + j]) * t;
       return out;
     }
 
-    function seasonalTemperature(T, gx, W, climateRow, climateWidth, elev, lake, lakeSurface, cell, terrainRow) {
+    function seasonalTemperature(T: ArrayLike<number>, gx: number, W: number, climateRow: { ty: number; r0: number; r1: number }, climateWidth: number, elev: ArrayLike<number>, lake: ArrayLike<number>, lakeSurface: any, cell: number, terrainRow: { ty: number; r0: number; r1: number }) {
         let height = 0;
         if (lake[cell])
             height = lakeSurface?.[cell] ?? elev[cell];
@@ -299,7 +299,7 @@
             height = sampleGrid(elev, gx, W, terrainRow, W);
         return sampleGrid(T, gx, W, climateRow, climateWidth) - 0.0065 * Math.max(0, height);
     }
-    function seasonalSample(P, Hy, K, gx, gy, season) {
+    function seasonalSample(P: any, Hy: any, K: any, gx: number, gy: number, season: number) {
         const { W, H } = P, { cW, cH } = K;
         const climateRow = sampleRow(gy, H, cW, cH), terrainRow = sampleRow(gy, H, W, H);
         const cell = Math.floor(gy) * W + Math.floor(gx);
@@ -308,14 +308,14 @@
             ps: sampleGrid(K.Ps[season], gx, W, climateRow, cW) };
     }
     // 河谷只调整陆地高程。港城和航线在 projectSites 中贴合真实岸线，显示层不再挖湾。
-    function valleyKit({ W, H }, marine, baseAt, terrainChannels) {
+    function valleyKit({ W, H }: any, marine: any, baseAt: (x: number, y: number) => number, terrainChannels: any) {
         const N = W * H;
-        const wrapX = x => ((x % W) + W) % W;
-        let kit; // 首次放大出图时才建（约百万次地表采样），之后整张世界复用
-        const cellOf = (gx, gy) => Math.min(H - 1, Math.max(0, Math.floor(gy))) * W + wrapX(Math.floor(gx));
+        const wrapX = (x: number) => ((x % W) + W) % W;
+        let kit: any; // 首次放大出图时才建（约百万次地表采样），之后整张世界复用
+        const cellOf = (gx: number, gy: number) => Math.min(H - 1, Math.max(0, Math.floor(gy))) * W + wrapX(Math.floor(gx));
         const out = [0, 0];
         return {
-            near(gx, gy) {
+            near(gx: number, gy: number) {
                 if (kit === undefined) {
                     G.Noise.setCoastDistFast(true);
                     try {
@@ -330,14 +330,14 @@
                 const c = cellOf(gx, gy);
                 return kit.cnt[c + 1] > kit.cnt[c];
             },
-            apply(gx, gy, eR, eB) { return applyKit(kit, gx, gy, eR, eB); }
+            apply(gx: number, gy: number, eR: number, eB: number) { return applyKit(kit, gx, gy, eR, eB); }
         };
         function buildKit() {
         const R = terrainChannels.rivers, qth = terrainChannels.qth || 1;
-        const seaV = (x, y) => G.Noise.coastSurface(marine, W, H, x, y, true);
-        const S = []; // 河谷段：x0 y0 x1 y1 f0 f1 r0 r1 b0 b1 k0 k1（f 谷底高程，r 谷壁影响半径，b 谷底半宽，单位：格；k 下切强度）
+        const seaV = (x: number, y: number) => G.Noise.coastSurface(marine, W, H, x, y, true);
+        const S: number[] = []; // 河谷段：x0 y0 x1 y1 f0 f1 r0 r1 b0 b1 k0 k1（f 谷底高程，r 谷壁影响半径，b 谷底半宽，单位：格；k 下切强度）
         if (R && R.pts && R.offs) {
-            const { pts, offs } = R, nR = offs.length - 1, keyAt = v => Math.round(((pts[v * 7] % W) + W) % W * 64) * 1e6 + Math.round(pts[v * 7 + 1] * 64);
+            const { pts, offs } = R, nR = offs.length - 1, keyAt = (v: number) => Math.round(((pts[v * 7] % W) + W) % W * 64) * 1e6 + Math.round(pts[v * 7 + 1] * 64);
             const startOf = new Map(), into = new Map(); // 节点 → 从这里起笔的河段；节点 → 在这里收笔的河段
             for (let r = 0; r < nR; r++)
                 if (offs[r + 1] - offs[r] >= 2) {
@@ -371,7 +371,7 @@
             const pend = new Int32Array(nR), order = [];
             for (let r = 0; r < nR; r++)
                 if (RS[r])
-                    pend[r] = (into.get(RS[r].ks) || []).filter(i => i !== r).length;
+                    pend[r] = (into.get(RS[r].ks) || []).filter((i: number) => i !== r).length;
             for (let r = 0; r < nR; r++)
                 if (RS[r] && !pend[r])
                     order.push(r);
@@ -400,8 +400,8 @@
                 const Q = RS[r];
                 if (!Q)
                     continue;
-                const { n, xs, ys, rw, bw, sEnd, f } = Q, source = !(into.get(Q.ks) || []).some(i => i !== r);
-                const down = (startOf.get(Q.ke) || []).find(i => i !== r);
+                const { n, xs, ys, rw, bw, sEnd, f } = Q, source = !(into.get(Q.ks) || []).some((i: number) => i !== r);
+                const down = (startOf.get(Q.ke) || []).find((i: number) => i !== r);
                 if (down !== undefined && RS[down]) {
                     const fJ = RS[down].f[0], Lb = 1;
                     for (let k = 0; k < n; k++)
@@ -431,7 +431,7 @@
         if (!S.length) return null;
         // 按格分桶（CSR），只登记影响各格的河谷段。
         const nS = S.length / SN, cnt = new Int32Array(N + 1);
-        const cover = (x0, y0, x1, y1, r, fn) => {
+        const cover = (x0: number, y0: number, x1: number, y1: number, r: number, fn: (c: number) => void) => {
             const ya = Math.max(0, Math.floor(Math.min(y0, y1) - r)), yb = Math.min(H - 1, Math.floor(Math.max(y0, y1) + r));
             const xa = Math.floor(Math.min(x0, x1) - r), xb = Math.floor(Math.max(x0, x1) + r);
             if (xb - xa > W / 2)
@@ -440,7 +440,7 @@
                 for (let x = xa; x <= xb; x++)
                     fn(y * W + wrapX(x));
         };
-        const each = fn => {
+        const each = (fn: (c: number, i: number) => void) => {
             for (let i = 0; i < nS; i++) {
                 const o = i * SN;
                 cover(S[o], S[o + 1], S[o + 2], S[o + 3], WIDEN * Math.max(S[o + 6], S[o + 7]), c => fn(c, i));
@@ -453,7 +453,7 @@
         each((c, i) => { ids[fill[c]++] = i; });
         return { cnt, ids, Sf: Float64Array.from(S) };
         }
-        function applyKit({ cnt, ids, Sf }, gx, gy, eR, eB) {
+        function applyKit({ cnt, ids, Sf }: any, gx: number, gy: number, eR: number, eB: number) {
             const c = cellOf(gx, gy);
             let r0 = eR, b0 = eB, gR = 1, fR = 0, gB = 1, fB = 0;
             for (let k = cnt[c]; k < cnt[c + 1]; k++) {

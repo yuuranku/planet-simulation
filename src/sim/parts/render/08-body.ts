@@ -1,99 +1,100 @@
+declare const edit: any;
             G.Noise.setCoastVersion(coastV);
-            const elev = edit?.physical || P.elev, elevD = edit?.display || Hy.dispElev || P.elev;
-            const marine = edit?.marine || (edit ? elev : marineElev);
-            const depthSoft = edit?.sea || baseDepth, water = edit?.water;
-            const outline = water?.outlineLakes || P.outlineLakes;
-            const drawnShore = edit ? drawnSampler(elev, water?.lake || Hy.lake, outline) : baseDrawnShore;
-            const wetF = water?.wetSoft || Hy.wetSoft, deltaF = water?.deltaSoft || Hy.deltaSoft;
-            const inputLakeField = water?.inputLakes || inputLakes;
-            const pad = req.pad || 0, s = req.s, w = req.w + 2 * pad, h = req.h + 2 * pad, x0 = req.x0 - pad * s, y0 = req.y0 - pad * s;
+            const elevRenB = edit?.physical || PRen.elev, elevDRenB = edit?.display || HyRen.dispElev || PRen.elev;
+            const marine = edit?.marine || (edit ? elevRenB : marineElev);
+            const depthSoftRenB = edit?.sea || baseDepth, waterRen = edit?.water;
+            const outlineRen = waterRen?.outlineLakes || PRen.outlineLakes;
+            const drawnShore = edit ? drawnSampler(elevRenB, waterRen?.lake || HyRen.lake, outlineRen) : baseDrawnShore;
+            const wetF = waterRen?.wetSoft || HyRen.wetSoft, deltaF = waterRen?.deltaSoft || HyRen.deltaSoft;
+            const inputLakeField = waterRen?.inputLakes || inputLakesRen;
+            const pad = req.pad || 0, s = req.s, w = req.w + 2 * pad, hRen = req.h + 2 * pad, x0 = req.x0 - pad * s, y0 = req.y0 - pad * s;
             const { topic, season = 0, aux = {}, transparentWater } = req;
             const transparentSea = transparentWater?.sea === true, transparentLakes = transparentWater?.lakes === true;
             const magic = topic === 'magic' && world.M;
             const realms = world.M?.surface && !edit && !aux.gray &&
                 (topic === 'compo' || topic === 'terrain') && world.M;
             const paintRealm = realms && realmPainter(world,topic), tint = [0,0,0];
-            const forest=realms && aux.landform!==false && P.ancient?.tree && forestSurface(P.ancient.tree,topic);
-            const wind = magic && magicSampler(P, magic, aux.magicMode, x0, s, w);
+            const forest=realms && aux.landform!==false && PRen.ancient?.tree && forestSurface(PRen.ancient.tree,topic);
+            const wind = magic && magicSampler(PRen, magic, aux.magicMode, x0, s, w);
             const manaColor = wind && wind.paint;
-            const flowField = topic === 'smonsoon' ? K.monsoon[season] : topic === 'scurrent' ? K.coastalAnomaly : null;
+            const flowField = topic === 'smonsoon' ? KRen.monsoon[season] : topic === 'scurrent' ? KRen.coastalAnomaly : null;
             const seasonal = !!flowField || topic === 'stemp' || topic === 'sprecip';
-            const seasonLake = water?.lake || Hy.lake, seasonLakeSurface = water?.lakeLv || Hy.lakeLv || elevD;
+            const seasonLake = waterRen?.lake || HyRen.lake, seasonLakeSurface = waterRen?.lakeLv || HyRen.lakeLv || elevDRenB;
             let openDepthField = edit?.open;
             const currentOpenDepth = () => openDepthField || (openDepthField = depthOpen());
             const analytical = analyticalTopics.has(topic);
             const blendTopic = topic === 'compo' && aux.humA > 0.001 ? aux.hum : topic;
-            const influence = blendTopic === 'culture' || blendTopic === 'language' || blendTopic === 'religion' || blendTopic === 'species';
-            const classes = topic === 'koppen' ? Cl.koppen : topic === 'biome' ? Cl.biome :
-              topic === 'soil' ? G.Soil.of(world).type : topic === 'basin' ? Hy.basinId : influence ? Cv[blendTopic + 'F'] : null;
+            const influenceRen = blendTopic === 'culture' || blendTopic === 'language' || blendTopic === 'religion' || blendTopic === 'species';
+            const classes = topic === 'koppen' ? ClRen.koppen : topic === 'biome' ? ClRen.biome :
+              topic === 'soil' ? G.Soil.of(world).type : topic === 'basin' ? HyRen.basinId : influenceRen ? Cv[blendTopic + 'F'] : null;
             const classColors = topic === 'koppen' ? KC : topic === 'biome' ? BC : topic === 'soil' ? SC : pal[blendTopic];
-            const colors = topic === 'soil' ? soilSampler(classes, SC, W, H, elev, seasonLake, n2, s) :
-              classes ? classSampler(classes, classColors, W, H, elev, seasonLake, influence ? WILD : null) : null;
-            const ST = analytical ? thematicStyle : STYLES[aux.style] || STYLES.default, CROSSD = ST.crossDeep ? hex(ST.crossDeep) : null, lakeDF = ST.lakeDepth ? (water?.depth || lakeDFget()) : null, CROSS = ST.cross ? hex(ST.cross) : null, LKR = ST.lakeDepth || null, COASTA = ST.coastA || 0.9, LEC = ST.lakeEdge ? hex(ST.lakeEdge) : [92, 140, 176], LEA = ST.lakeEdgeA || 0.75, CTA = ST.contourA ?? 1, GLOWC = ST.glow ? hex(ST.glow) : null, GLOWF = GLOWC ? glowField() : null, SHMIN = ST.shMin || 0.55, SHMAX = ST.shMax || 1.2, LINEK = Math.max(1, Math.min(6, +aux.lineK || 1)), LANDR = ST.land || RAMPS.land, SEAR = ST.sea || RAMPS.sea, LAKEC = ST.lake ? hex(ST.lake) : LAKE, COASTC = ST.coast ? hex(ST.coast) : COAST, SHK = ST.shade || 0.62, BG = ST.bg ? hex(ST.bg) : [236, 242, 245];
+            const colorsRen = topic === 'soil' ? soilSampler(classes, SC, WRen, HRen, elevRenB, seasonLake, n2Ren, s) :
+              classes ? classSampler(classes, classColors, WRen, HRen, elevRenB, seasonLake, influenceRen ? WILD : null) : null;
+            const ST = analytical ? thematicStyle : (STYLES as any)[aux.style] || STYLES.default, CROSSD = ST.crossDeep ? hexRen(ST.crossDeep) : null, lakeDF = ST.lakeDepth ? (waterRen?.depth || lakeDFget()) : null, CROSS = ST.cross ? hexRen(ST.cross) : null, LKR = ST.lakeDepth || null, COASTA = ST.coastA || 0.9, LEC = ST.lakeEdge ? hexRen(ST.lakeEdge) : [92, 140, 176], LEA = ST.lakeEdgeA || 0.75, CTA = ST.contourA ?? 1, GLOWC: any = ST.glow ? hexRen(ST.glow) : null, GLOWF = GLOWC ? glowField() : null, SHMIN = ST.shMin || 0.55, SHMAX = ST.shMax || 1.2, LINEK = Math.max(1, Math.min(6, +aux.lineK || 1)), LANDR = ST.land || RAMPS.land, SEAR = ST.sea || RAMPS.sea, LAKEC = ST.lake ? hexRen(ST.lake) : LAKE, COASTC = ST.coast ? hexRen(ST.coast) : COAST, SHK = ST.shade || 0.62, BG = ST.bg ? hexRen(ST.bg) : [236, 242, 245];
             // 综合地图：群系水彩表；人文叠图（不透明度 humA）把底图褶成暖灰并以正片叠底叠上人文颜色
             const compo = topic === 'compo', dprK = compo ? Math.max(1, Math.min(3, aux.dpr || 1)) : 1, bioT = compo ? table('compoBio') : null;
-            let HL = null;
-            const humEnabled = compo && HUM_OK[aux.hum] && aux.humA > 0.001;
-            const humT = humEnabled && !colors ? table(aux.hum === 'dejure' && aux.djRoot && Cv.dejureRootF ? 'dejureRoot' : aux.hum) : null, humA = humEnabled ? Math.min(1, aux.humA) : 0, humCrisp = !!(humT && FULL[aux.hum] && Cv.countryF && humT.lab);
+            let HLRen: any = null;
+            const humEnabled = compo && (HUM_OK as any)[aux.hum] && aux.humA > 0.001;
+            const humT = humEnabled && !colorsRen ? table(aux.hum === 'dejure' && aux.djRoot && Cv.dejureRootF ? 'dejureRoot' : aux.hum) : null, humA = humEnabled ? Math.min(1, aux.humA) : 0, humCrisp = !!(humT && FULL[aux.hum] && Cv.countryF && humT.lab);
             if (humT && humCrisp) {
-                HL = new Int32Array(w * h).fill(-9);
+                HLRen = new Int32Array(w * hRen).fill(-9);
             }
             const detail = !req.preview && s < 0.9; // preview：跳过缩放细节（渐进瓦片的预览帧）
-            const fastCoast = req.sharpOverview && s < 0.9 && !faithful ? G.Noise.coastProx(marine, W, H) : null;
+            const fastCoast = req.sharpOverview && s < 0.9 && !faithful ? G.Noise.coastProx(marine, WRen, HRen) : null;
             const octs = detail && !faithful ? Math.min(5, Math.ceil(Math.log2(1 / s)) + 1) : 0;
             // Consecutive topics share the same projection and physical shore. Retain only one screen of
             // fast terrain bands. The detailed pass and brush surfaces keep their original sampling.
-            let terrainBand, bandKey;
+            let terrainBand: any, bandKey: any;
             const firstFrame = !edit && req.sharpOverview && req.firstFrame;
             if (firstFrame) {
                 const g = firstFrame, key = [g.x0, g.y0, g.s, g.w, g.h, pad, aux.lakes !== false].join('/');
                 if (firstFrameTerrain?.key !== key) firstFrameTerrain = { key, bands: new Map(), bytes: 0 };
-                bandKey = y0 + '/' + h;
+                bandKey = y0 + '/' + hRen;
                 terrainBand = firstFrameTerrain.bands.get(bandKey);
             }
-            const eb = terrainBand?.eb || new Float32Array(w * h), er = firstFrame ? eb : new Float32Array(w * h);
-            const cs = terrainBand?.cs || new Float32Array(w * h), lb = terrainBand?.lb || new Float32Array(w * h);
-            const physicalLakes = terrainBand?.physicalLakes || (inputLakeField && aux.lakes !== false ? new Uint8Array(w * h) : null);
+            const eb = terrainBand?.eb || new Float32Array(w * hRen), er = firstFrame ? eb : new Float32Array(w * hRen);
+            const cs = terrainBand?.cs || new Float32Array(w * hRen), lb = terrainBand?.lb || new Float32Array(w * hRen);
+            const physicalLakes = terrainBand?.physicalLakes || (inputLakeField && aux.lakes !== false ? new Uint8Array(w * hRen) : null);
             // 湖泊分级显示：全图只画大湖（≥ 40 格），区域级 ≥ 8 格，再放大全部
-            const zr0 = W / (s * 1400), minLake = zr0 < 2.5 ? 40 : zr0 < 7 ? 8 : 0;
-            const lakeVis = water?.view || (LREL ? LAKE_VIEW : minLake ? (lakeMasks[minLake] || (lakeMasks[minLake] = hideLakes(minLake))) : LAKE_VIEW);
-            const LR = aux.lakes !== false ? water?.rel || (LREL && minLake ? (lakeRels[minLake] || (lakeRels[minLake] = hideRel(minLake))) : LREL) : null;
-            if (LR && water?.rel && water.lakeNear)
-                G.Noise.setLakeNear(LR, water.lakeNear);
-            const gyA = new Float32Array(h);
+            const zr0 = WRen / (s * 1400), minLake = zr0 < 2.5 ? 40 : zr0 < 7 ? 8 : 0;
+            const lakeVis = waterRen?.view || (LREL ? LAKE_VIEW : minLake ? ((lakeMasks as any)[minLake] || ((lakeMasks as any)[minLake] = hideLakes(minLake))) : LAKE_VIEW);
+            const LR = aux.lakes !== false ? waterRen?.rel || (LREL && minLake ? ((lakeRels as any)[minLake] || ((lakeRels as any)[minLake] = hideRel(minLake))) : LREL) : null;
+            if (LR && waterRen?.rel && waterRen.lakeNear)
+                G.Noise.setLakeNear(LR, waterRen.lakeNear);
+            const gyA = new Float32Array(hRen);
             const LV = lakeVis; // 湖泊场在整趟渲染中不变，提出循环
-            const lakeGrid = magic && !octs && !edit && !surveyed && !physicalLakes && !P.surveyedLake && LR && LNR;
+            const lakeGrid = magic && !octs && !edit && !surveyedRen && !physicalLakes && !PRen.surveyedLake && LR && LNR;
             // 1) 高程（双线性 + 缩放细节）与湖泊连续场
-            for (let py = 0; py < h; py++) {
+            for (let py = 0; py < hRen; py++) {
                 const gy = y0 + (py + 0.5) * s;
                 gyA[py] = gy;
                 if (terrainBand) continue;
-                const sy = Math.min(H - 1.001, Math.max(0, gy - 0.5)), yi = sy | 0, ty = sy - yi, r0 = yi * W, r1 = Math.min(H - 1, yi + 1) * W;
+                const sy = Math.min(HRen - 1.001, Math.max(0, gy - 0.5)), yi = sy | 0, ty = sy - yi, r0 = yi * WRen, r1 = Math.min(HRen - 1, yi + 1) * WRen;
                 for (let px = 0; px < w; px++) {
                     const gx = x0 + (px + 0.5) * s;
-                    const sx = wind ? wind.surfaceX[px] : (((gx - 0.5) % W) + W) % W;
-                    const xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1;
-                    let e, lv;
+                    const sx = wind ? wind.surfaceX[px] : (((gx - 0.5) % WRen) + WRen) % WRen;
+                    const xi = sx | 0, tx = sx - xi, xj = xi + 1 === WRen ? 0 : xi + 1;
+                    let e: number, lv: number;
                     if (octs) {
-                        const e2 = G.Noise.surfaceRaw2(elevD, LV, W, H, gx, gy);
+                        const e2 = G.Noise.surfaceRaw2(elevDRenB, LV, WRen, HRen, gx, gy);
                         e = e2[0];
                         lv = e2[1];
                         // 近岸陆地随显示岸线一起弯曲（地形 v2）：高程在岸线弯曲后的同一位置取样
-                        const wq = faithful ? null : G.Noise.elevPos(marine, W, H, gx, gy);
+                        const wq = faithful ? null : G.Noise.elevPos(marine, WRen, HRen, gx, gy);
                         if (wq)
-                            e = G.Noise.surfaceRaw(elevD, W, H, wq[0], wq[1]);
+                            e = G.Noise.surfaceRaw(elevDRenB, WRen, HRen, wq[0], wq[1]);
                     }
                     else {
-                        e = (elevD[r0 + xi] * (1 - tx) + elevD[r0 + xj] * tx) * (1 - ty) + (elevD[r1 + xi] * (1 - tx) + elevD[r1 + xj] * tx) * ty;
+                        e = (elevDRenB[r0 + xi] * (1 - tx) + elevDRenB[r0 + xj] * tx) * (1 - ty) + (elevDRenB[r1 + xi] * (1 - tx) + elevDRenB[r1 + xj] * tx) * ty;
                         lv = LR ? 0 : (LV[r0 + xi] * (1 - tx) + LV[r0 + xj] * tx) * (1 - ty) + (LV[r1 + xi] * (1 - tx) + LV[r1 + xj] * tx) * ty;
                     }
-                    if (P.surveyedRelief && !edit && s < 1.5) {
+                    if (PRen.surveyedRelief && !edit && s < 1.5) {
                         const blend = Math.min(1, 1.5 - s);
-                        e += (P.surveyedRelief(gx, gy) - e) * blend;
+                        e += (PRen.surveyedRelief(gx, gy) - e) * blend;
                     }
                     const atShore = fastCoast && (Math.abs(fastCoast[r0 + xi]) < 1 || Math.abs(fastCoast[r0 + xj]) < 1
                       || Math.abs(fastCoast[r1 + xi]) < 1 || Math.abs(fastCoast[r1 + xj]) < 1);
-                    let cv = surveyed || octs || atShore ? G.Noise.coastSurface(marine, W, H, gx, gy, true) : e; // 海陆判断
+                    let cv = surveyedRen || octs || atShore ? G.Noise.coastSurface(marine, WRen, HRen, gx, gy, true) : e; // 海陆判断
                     const o = py * w + px;
                     // 平面专题远离海湖时无需再定位湖岸、校正岸坡；仍保留原有的连续湖面场。
                     if (lakeGrid && !atShore && lakeGrid[r0 + xi] > 4 && lakeGrid[r0 + xj] > 4
@@ -106,25 +107,25 @@
                     // 校准高度图的海拔零线直接给出水岸；有水文湖面的世界使用相对湖面。
                     const physicalLake = physicalLakes && (physicalLakes[o] = inputLakeAt(inputLakeField, gx, gy) ? 1 : 0);
                     let lkv = 100, Lp = 0, nearLk = false, lkw = 0, signedShore = false;
-                    if (P.surveyedLake && !edit) {
-                        lkv = -P.surveyedLake(gx, gy);
+                    if (PRen.surveyedLake && !edit) {
+                        lkv = -PRen.surveyedLake(gx, gy);
                         if (lkv < 0) cv = Math.max(.5, cv);
                     } else if (LR && !physicalLake) {
-                        const q = lakeAt(LR, gx, gy, octs > 0 || !!fastCoast, water?.lakeNear, water?.lakeLv, edit || authoredLakes ? elev : null, water?.lake, drawnShore, outline);
+                        const q = lakeAt(LR, gx, gy, octs > 0 || !!fastCoast, waterRen?.lakeNear, waterRen?.lakeLv, edit || authoredLakes ? elevRenB : null, waterRen?.lake, drawnShore, outlineRen);
                         lkv = q[0];
                         Lp = q[1];
                         nearLk = q[2] === 1;
                         lkw = q[3];
                         signedShore = q[4] === 1;
                         // 湖面优先：低平湖底（与海同生的湖底只高出海面一两米）在近海处会被海岸地表判成“海”，湖里冒出一块块浅色海水
-                        if (nearLk && lkv <= 0 && cv <= 0 && (q[4] || !oceanCell(gx, gy, elev, water?.lake)))
+                        if (nearLk && lkv <= 0 && cv <= 0 && (q[4] || !oceanCell(gx, gy, elevRenB, waterRen?.lake)))
                             cv = 0.5;
                     }
-                    if (!minLake && !edit && !water && !physicalLake && lakePorts.size && aux.lakes !== false)
+                    if (!minLake && !edit && !waterRen && !physicalLake && lakePorts.size && aux.lakes !== false)
                         lkv = portBank(gx,gy,lkv);
                     cs[py * w + px] = cv;
                     if (octs)
-                        e = G.Noise.coastElev(e, cv, marine, W, H, gx, gy); // 近岸高程收口：海岸线处归零、向内沿岸坡平滑回升（不再按海陆硬裁）
+                        e = G.Noise.coastElev(e, cv, marine, WRen, HRen, gx, gy); // 近岸高程收口：海岸线处归零、向内沿岸坡平滑回升（不再按海陆硬裁）
                     else if (cv > 0 && e <= 0)
                         e = 0.5;
                     else if (cv <= 0 && e > 0)
@@ -136,7 +137,7 @@
                         e = G.Noise.drawnBankHeight(e, Lp, lkv / 100);
                     else {
                         if (aboveL && octs)
-                            e = Lp + G.Noise.coastLimit(e - Lp, lkv, LR, W, H, gx, gy);
+                            e = Lp + G.Noise.coastLimit(e - Lp, lkv, LR, WRen, HRen, gx, gy);
                         if (aw > 0 && lkv > 0 && e < lkFloor)
                             e += (lkFloor - e) * aw;
                     }
@@ -173,7 +174,7 @@
                         e = k[1];
                     }
                     eb[o] = e;
-                    lb[o] = P.surveyedLake && !edit ? Math.max(0,Math.min(1,.5-lkv/200)) : physicalLake ? 0 : LR ? Math.max(0, Math.min(1, 0.5 - lkv / 200)) : lv > 0.02 ? lv : 0;
+                    lb[o] = PRen.surveyedLake && !edit ? Math.max(0,Math.min(1,.5-lkv/200)) : physicalLake ? 0 : LR ? Math.max(0, Math.min(1, 0.5 - lkv / 200)) : lv > 0.02 ? lv : 0;
                 }
             }
             if (firstFrame && !terrainBand) {
@@ -188,15 +189,15 @@
             if (req.field === 'height') {
                 const height = new Float32Array(req.w * req.h), lake = new Uint8Array(req.w * req.h);
                 for (let y = 0; y < req.h; y++) {
-                    const gy = gyA[y + pad], rp = rowP(gy, W, H);
+                    const gy = gyA[y + pad], rp = rowP(gy, WRen, HRen);
                     for (let x = 0; x < req.w; x++) {
                         const o = (y + pad) * w + x + pad, k = y * req.w + x, land = cs[o] > 0, inland = !!physicalLakes?.[o];
                         let e = eb[o];
                         if (!land && !inland && aux.depth !== false) {
-                            const gx = (((x0 + (x + pad + 0.5) * s) % W) + W) % W;
-                            e = Math.min(-1, bilinR(depthSoft, gx, rp, W));
+                            const gx = (((x0 + (x + pad + 0.5) * s) % WRen) + WRen) % WRen;
+                            e = Math.min(-1, bilinR(depthSoftRenB, gx, rp, WRen));
                             if (ST.seaSmooth && e < -700) {
-                                const o2 = Math.min(-1, bilinR(currentOpenDepth(), gx, rp, W)), t = Math.min(1, (-700 - e) / 1300);
+                                const o2 = Math.min(-1, bilinR(currentOpenDepth(), gx, rp, WRen)), t = Math.min(1, (-700 - e) / 1300);
                                 e += (o2 - e) * t * 0.85;
                             }
                         }
@@ -204,61 +205,62 @@
                         lake[k] = aux.lakes !== false && (inland ? !land : land && lb[o] > 0.5) ? 1 : 0;
                     }
                 }
+                // @ts-ignore 段内 return 在拼装后回到函数内，单独成段时是顶层 return
                 return { height, lake };
             }
-            const out = new Uint8ClampedArray(w * h * 4), surface = req.surfaceMask ? new Uint8ClampedArray(w * h * 4) : null;
+            const outRen = new Uint8ClampedArray(w * hRen * 4), surfaceRen = req.surfaceMask ? new Uint8ClampedArray(w * hRen * 4) : null;
             const lx = -0.5, ly = -0.5, lz = 0.7071, Z = 12 * Math.pow(Math.min(1, Math.max(0.04, s)), 0.6) * (aux.relief || 1);
-            const isHuman = { country: 1, province: 1, culture: 1, species: 1, language: 1, religion: 1, govern: 1, heritage: 1, poi: 1, system: 1, dejure: 1 }[topic];
-            const zoomR = W / (s * 1400), lfOn = aux.landform !== false && zoomR >= 2.2 && topic !== 'plates' && topic !== 'compo' && !ST.political;
+            const isHuman = ({ country: 1, province: 1, culture: 1, species: 1, language: 1, religion: 1, govern: 1, heritage: 1, poi: 1, system: 1, dejure: 1 } as any)[topic];
+            const zoomR = WRen / (s * 1400), lfOn = aux.landform !== false && zoomR >= 2.2 && topic !== 'plates' && topic !== 'compo' && !ST.political;
             const polT = ST.political && topic === 'terrain' && Cv.countryF ? table('atlas') : null; // 政区图：底图陆地改用国家粉彩
             // 原版地貌面状图式：8×8 短线纹（屏幕像素对齐，跨瓦片连续）
             // 霜冻点阵与宣称斜纹按屏幕绝对坐标取相位（+2·pad 与原整帧相位一致），条带、瓦片之间连续
-            const dash = (X, Y, k) => { const u = ((X % 10) + 10) % 10, v = ((Y % 10) + 10) % 10; return k === 0 ? ((v === 2 && u >= 1 && u <= 3) || (v === 6 && u >= 5 && u <= 8) || (v === 3 && u >= 2 && u <= 3)) : ((v === 2 && u >= 1 && u <= 4) || (v === 6 && u >= 5 && u <= 8)); };
+            const dash = (X: number, Y: number, k: number) => { const u = ((X % 10) + 10) % 10, v = ((Y % 10) + 10) % 10; return k === 0 ? ((v === 2 && u >= 1 && u <= 3) || (v === 6 && u >= 5 && u <= 8) || (v === 3 && u >= 2 && u <= 3)) : ((v === 2 && u >= 1 && u <= 4) || (v === 6 && u >= 5 && u <= 8)); };
             const softOn = (topic === 'country' || topic === 'province') && Cv.countryF && !!softLayer() && !!political();
-            const jit = FULL[topic] && Cv.countryF ? 0 : 0.35, catTopic = (isHuman || topic === 'plates') && !colors, catT = catTopic ? table(topic === 'dejure' && aux.djRoot && Cv.dejureRootF ? 'dejureRoot' : topic) : null;
-            for (let py = 0; py < h; py++) {
-                const gy = gyA[py], inMap = gy >= 0 && gy < H;
-                if (colors && inMap) colors.setRow(gy);
-                const latR = (90 - gy / H * 180) * Math.PI / 180, cl = Math.max(0.05, Math.cos(latR));
-                const pxKmX = s * cellKm * cl, pxKmY = s * cellKm;
-                const tide = magic ? magicTide(magic, gy / H, season) : 1;
-                const Ys = Math.floor(gy / s), rpW = rowP(gy, W, H), rpC = rowP(gy, cW, cH), rpV = rowP(gy, vW, vH);
+            const jit = FULL[topic] && Cv.countryF ? 0 : 0.35, catTopic = (isHuman || topic === 'plates') && !colorsRen, catT = catTopic ? table(topic === 'dejure' && aux.djRoot && Cv.dejureRootF ? 'dejureRoot' : topic) : null;
+            for (let py = 0; py < hRen; py++) {
+                const gy = gyA[py], inMap = gy >= 0 && gy < HRen;
+                if (colorsRen && inMap) colorsRen.setRow(gy);
+                const latR = (90 - gy / HRen * 180) * Math.PI / 180, cl = Math.max(0.05, Math.cos(latR));
+                const pxKmX = s * cellKmRen * cl, pxKmY = s * cellKmRen;
+                const tide = magic ? magicTide(magic, gy / HRen, season) : 1;
+                const Ys = Math.floor(gy / s), rpW = rowP(gy, WRen, HRen), rpC = rowP(gy, cWRen, cHRen), rpV = rowP(gy, vW, vH);
                 for (let px = 0; px < w; px++) {
                     const o = py * w + px, oo = o * 4;
                     if (!inMap) {
-                        out[oo] = BG[0];
-                        out[oo + 1] = BG[1];
-                        out[oo + 2] = BG[2];
-                        out[oo + 3] = 255;
+                        outRen[oo] = BG[0];
+                        outRen[oo + 1] = BG[1];
+                        outRen[oo + 2] = BG[2];
+                        outRen[oo + 3] = 255;
                         continue;
                     }
                     const gxr = x0 + (px + 0.5) * s;
-                    const gx = wind ? wind.worldX[px] : ((gxr % W) + W) % W;
+                    const gx = wind ? wind.worldX[px] : ((gxr % WRen) + WRen) % WRen;
                     const e = er[o], land = cs[o] > 0;
                     const isLake = aux.lakes !== false && (physicalLakes?.[o] ? !land : land && lb[o] > 0.5);
                     const temp = seasonal && !isLake && (topic === 'stemp' || aux.snow)
-                        ? seasonalTemperature(K.T0[season], gx, W, rpC, cW, elev, seasonLake, seasonLakeSurface, (gy | 0) * W + (gx | 0), rpW) : 0;
-                    if (surface && land && !isLake) {
-                        surface[oo] = surface[oo + 1] = surface[oo + 2] = 255;
-                        surface[oo + 3] = 255;
+                        ? seasonalTemperature(KRen.T0[season], gx, WRen, rpC, cWRen, elevRenB, seasonLake, seasonLakeSurface, (gy | 0) * WRen + (gx | 0), rpW) : 0;
+                    if (surfaceRen && land && !isLake) {
+                        surfaceRen[oo] = surfaceRen[oo + 1] = surfaceRen[oo + 2] = 255;
+                        surfaceRen[oo + 3] = 255;
                     }
                     // 轻微扰动采样位置，使分类过渡更有机
                     let jx = gx, jy = gy;
                     if (catTopic && jit) {
-                        jx = gx + j2(gx * 0.21, gy * 0.21) * jit * (W / vW);
-                        jy = gy + j2(gy * 0.21 + 50, gx * 0.21) * jit * (H / vH);
+                        jx = gx + j2(gx * 0.21, gy * 0.21) * jit * (WRen / vW);
+                        jy = gy + j2(gy * 0.21 + 50, gx * 0.21) * jit * (HRen / vH);
                     }
-                    let r, g, b, whirlpool=false;
+                    let r: number, g: number, b: number, whirlpool=false;
                     if (land && !isLake) {
                         if (polT) {
-                            const c = crisp(polT, gx, gy);
+                            const c = crispRen(polT, gx, gy);
                             r = c[0];
                             g = c[1];
                             b = c[2];
                         }
                         else if (compo) {
                             const c = bl3(bioT, gx + j2(gx * 0.21, gy * 0.21) * 0.7, gy + j2(gy * 0.21 + 50, gx * 0.21) * 0.7);
-                            const vv = Math.min(1, bilinR(Cl.veg, gx, rpW, W) / 255 * 1.25), k = 0.62 + 0.38 * vv; // 植被越密，水彩越浓
+                            const vv = Math.min(1, bilinR(ClRen.veg, gx, rpW, WRen) / 255 * 1.25), k = 0.62 + 0.38 * vv; // 植被越密，水彩越浓
                             r = CPAPER[0] + (c[0] - CPAPER[0]) * k;
                             g = CPAPER[1] + (c[1] - CPAPER[1]) * k;
                             b = CPAPER[2] + (c[2] - CPAPER[2]) * k;
@@ -279,7 +281,7 @@
                                 g += (157 - g) * cover;
                                 b += (85 - b) * cover;
                             }
-                            const mt = n2(gx * 0.03 + 17, gy * 0.03) * 0.55 + n2(gx * 0.11, gy * 0.11 + 9) * 0.3 + n2(gx * 0.4 + 3, gy * 0.4) * 0.15, mk = 1 + mt * 0.045;
+                            const mt = n2Ren(gx * 0.03 + 17, gy * 0.03) * 0.55 + n2Ren(gx * 0.11, gy * 0.11 + 9) * 0.3 + n2Ren(gx * 0.4 + 3, gy * 0.4) * 0.15, mk = 1 + mt * 0.045;
                             r *= mk;
                             g *= mk;
                             b *= mk; // 水彩的浓淡不匀
@@ -298,8 +300,8 @@
                                 b = LANDFLAT[2];
                             }
                         }
-                        else if (colors) {
-                            const color = colors.sample(gx, acc);
+                        else if (colorsRen) {
+                            const color = colorsRen.sample(gx, acc);
                             r = color[0];
                             g = color[1];
                             b = color[2];
@@ -311,7 +313,7 @@
                             b = c[2];
                         }
                         else if (isHuman) {
-                            const c = FULL[topic] && Cv.countryF ? crisp(catT, gx, gy) : bl3(catT, jx, jy);
+                            const c = FULL[topic] && Cv.countryF ? crispRen(catT, gx, gy) : bl3(catT, jx, jy);
                             r = c[0];
                             g = c[1];
                             b = c[2];
@@ -328,7 +330,7 @@
                                 }
                             }
                             if (aux.nominal && (topic === 'country' || topic === 'govern' || topic === 'province')) {
-                                const vi = Math.min(vH - 1, (jy / H * vH) | 0) * vW + (((jx / W * vW) | 0) + vW) % vW;
+                                const vi = Math.min(vH - 1, (jy / HRen * vH) | 0) * vW + (((jx / WRen * vW) | 0) + vW) % vW;
                                 const nom = Cv.nominal[vi];
                                 if (Cv.country[vi] < 0 && nom >= 0 && ((Math.floor(gxr / s) + Ys + 2 * pad) % 7 + 7) % 7 < 2) {
                                     r = r * 0.5 + pal.country[nom * 3] * 0.5;
@@ -338,10 +340,10 @@
                             }
                         }
                         else if (topic === 'agri' || topic === 'habit' || topic === 'pop' || topic === 'veg') {
-                            let v;
-                            const L = RAMPS[topic];
+                            let v: number;
+                            const L = (RAMPS as any)[topic];
                             if (topic === 'veg')
-                                v = bilinR(Cl.veg, gx, rpW, W) / 255;
+                                v = bilinR(ClRen.veg, gx, rpW, WRen) / 255;
                             else if (topic === 'pop') {
                                 const local = samplePopulation(gx, rpV, acc);
                                 const coverage = Math.max(0, Math.min(1, (local[1] - 0.15) / 0.7));
@@ -359,8 +361,8 @@
                             r = tint[0]; g = tint[1]; b = tint[2];
                         }
                         else if (seasonal) {
-                            const v = flowField ? bilinR(flowField, gx, rpC, cW) : topic === 'sprecip' ? bilinR(K.Ps[season], gx, rpC, cW) : temp;
-                            const L = RAMPS[topic];
+                            const v = flowField ? bilinR(flowField, gx, rpC, cWRen) : topic === 'sprecip' ? bilinR(KRen.Ps[season], gx, rpC, cWRen) : temp;
+                            const L = (RAMPS as any)[topic];
                             const color = rampColor(L, v, acc);
                             r = color[0];
                             g = color[1];
@@ -381,7 +383,7 @@
                         }
                         // 附庸不再画斜纹：同色系已能看出宗藩关系
                         if (aux.elev !== false) {
-                            const xl = px > 0 ? eb[o - 1] : e, xr = px < w - 1 ? eb[o + 1] : e, yu = py > 0 ? eb[o - w] : e, yd = py < h - 1 ? eb[o + w] : e;
+                            const xl = px > 0 ? eb[o - 1] : e, xr = px < w - 1 ? eb[o + 1] : e, yu = py > 0 ? eb[o - w] : e, yd = py < hRen - 1 ? eb[o + w] : e;
                             const dzx = (Math.max(0, xr) - Math.max(0, xl)) / (2 * pxKmX * 1000) * Z, dzy = (Math.max(0, yd) - Math.max(0, yu)) / (2 * pxKmY * 1000) * Z;
                             const nl = Math.sqrt(dzx * dzx + dzy * dzy + 1);
                             let sh = ((-dzx) * lx + (-dzy) * ly + lz) / nl / lz;
@@ -397,7 +399,7 @@
                                 b *= sh * (1 - w2 * 0.2);
                             } // 暖褐阴影：像墨里掺了赭石
                             else {
-                                if (topic === 'terrain' && !polT && (edit || P.terrainImport?.editor || P.editedLakes))
+                                if (topic === 'terrain' && !polT && (edit || PRen.terrainImport?.editor || PRen.editedLakes))
                                     sh = reliefLight(sh, Math.max(r, g, b), e);
                                 r *= sh;
                                 g *= sh;
@@ -407,7 +409,7 @@
                         // 地貌符号：湿地范围、三角洲平原（面状短线纹 + 极淡底色）
                         if (lfOn) {
                             const X = Math.floor(gxr / s), Y = Ys;
-                            const wv = wetF ? bilinR(wetF, gx, rpW, W) : 0, dv = deltaF ? bilinR(deltaF, gx, rpW, W) : 0;
+                            const wv = wetF ? bilinR(wetF, gx, rpW, WRen) : 0, dv = deltaF ? bilinR(deltaF, gx, rpW, WRen) : 0;
                             if (dv > 0.42) {
                                 const a = Math.min(1, (dv - 0.42) * 6);
                                 r += (222 - r) * 0.3 * a;
@@ -434,15 +436,15 @@
                             }
                         }
                         if (aux.snow) {
-                            let amt;
+                            let amt: number;
                             if (seasonal) {
-                                amt = Math.max(bilinR(Cl.snow, gx, rpW, W) >= 1.5 ? 0.86 : 0, 0.34 * Math.min(1, Math.max(0, (-1 - temp) / 4)));
+                                amt = Math.max(bilinR(ClRen.snow, gx, rpW, WRen) >= 1.5 ? 0.86 : 0, 0.34 * Math.min(1, Math.max(0, (-1 - temp) / 4)));
                             }
                             else
-                                amt = bilinR(snowField, gx, rpW, W);
+                                amt = bilinR(snowField, gx, rpW, WRen);
                             if (amt > 0.01) {
-                                const glacial = realms && realms.surface.zone[(gy|0)*W+(gx|0)]===3;
-                                const a = Math.min(0.9, amt)*(glacial ? 1-.82*bilinR(realms.surface.strength,gx,rpW,W)/255 : 1);
+                                const glacial = realms && realms.surface.zone[(gy|0)*WRen+(gx|0)]===3;
+                                const a = Math.min(0.9, amt)*(glacial ? 1-.82*bilinR(realms.surface.strength,gx,rpW,WRen)/255 : 1);
                                 if (compo) {
                                     r += (246 - r) * a;
                                     g += (245 - g) * a;
@@ -456,16 +458,16 @@
                             }
                         }
                         if (aux.frost) {
-                            const fr = bilinR(frostField, gx, rpW, W);
+                            const fr = bilinR(frostField, gx, rpW, WRen);
                             if (fr > .05) {
                                 const tint = Math.min(1,fr/2) * .27;
                                 r += (111-r)*tint; g += (123-g)*tint; b += (155-b)*tint;
                             }
                         }
                         if (humEnabled) { // 人文叠图：不透明度越高，底图越褶成暖灰（山体明暗保留），人文颜色越浓；拉满即灰度底图上的人文图
-                            const hc = colors ? colors.sample(gx, acc) : humCrisp ? crisp(humT, gx, gy) : bl3(humT, gx, gy);
-                            if (HL)
-                                HL[o] = humCrisp ? crispLab : -9;
+                            const hc = colorsRen ? colorsRen.sample(gx, acc) : humCrisp ? crispRen(humT, gx, gy) : bl3(humT, gx, gy);
+                            if (HLRen)
+                                HLRen[o] = humCrisp ? crispLab : -9;
                             const hcx = hc, hl = 0.3 * hcx[0] + 0.59 * hcx[1] + 0.11 * hcx[2], h0 = hcx[0] + (hl + 6 - hcx[0]) * 0.28, h1 = hcx[1] + (hl + 2 - hcx[1]) * 0.28, h2 = hcx[2] + (hl - 8 - hcx[2]) * 0.28; // 人文色收成旧地图集的淡彩
                             const L = 0.3 * r + 0.59 * g + 0.11 * b, gv = L * 0.86 + 30;
                             r += (gv + 4 - r) * humA;
@@ -483,7 +485,7 @@
                             b = CLAKE[2];
                         }
                         else if (LKR && lakeDF) {
-                            const t = Math.max(0, Math.min(1, bilinR(lakeDF, gx, rpW, W))), k = Math.min(255, (t * 255) | 0) * 3;
+                            const t = Math.max(0, Math.min(1, bilinR(lakeDF, gx, rpW, WRen))), k = Math.min(255, (t * 255) | 0) * 3;
                             r = LKR.out[k];
                             g = LKR.out[k + 1];
                             b = LKR.out[k + 2];
@@ -496,8 +498,8 @@
                     }
                     else {
                         if (seasonal) {
-                            const v = flowField ? bilinR(flowField, gx, rpC, cW) : topic === 'sprecip' ? bilinR(K.Ps[season], gx, rpC, cW) : temp;
-                            const L = RAMPS[topic];
+                            const v = flowField ? bilinR(flowField, gx, rpC, cWRen) : topic === 'sprecip' ? bilinR(KRen.Ps[season], gx, rpC, cWRen) : temp;
+                            const L = (RAMPS as any)[topic];
                             const color = rampColor(L, v, acc);
                             r = color[0];
                             g = color[1];
@@ -522,19 +524,19 @@
                             b = c[2] * 0.75 + 57;
                         }
                         else if (compo) {
-                            const ee = aux.depth !== false ? Math.min(-1, bilinR(currentOpenDepth(), gx, rpW, W) * 0.6 + bilinR(depthSoft, gx, rpW, W) * 0.4) : -200, k = Math.max(0, Math.min(255, ((ee + 7000) / 7000 * 255) | 0)) * 3;
+                            const ee = aux.depth !== false ? Math.min(-1, bilinR(currentOpenDepth(), gx, rpW, WRen) * 0.6 + bilinR(depthSoftRenB, gx, rpW, WRen) * 0.4) : -200, k = Math.max(0, Math.min(255, ((ee + 7000) / 7000 * 255) | 0)) * 3;
                             r = COMPO.sea.out[k];
                             g = COMPO.sea.out[k + 1];
                             b = COMPO.sea.out[k + 2];
-                            const mt = n2(gx * 0.03 + 5, gy * 0.03 + 11) * 0.7 + n2(gx * 0.12, gy * 0.12) * 0.3, mk = 1 + mt * 0.04;
+                            const mt = n2Ren(gx * 0.03 + 5, gy * 0.03 + 11) * 0.7 + n2Ren(gx * 0.12, gy * 0.12) * 0.3, mk = 1 + mt * 0.04;
                             r *= mk;
                             g *= mk;
                             b *= mk;
                         }
                         else if (aux.depth !== false) {
-                            let ee = Math.min(-1, bilinR(depthSoft, gx, rpW, W));
+                            let ee = Math.min(-1, bilinR(depthSoftRenB, gx, rpW, WRen));
                             if (ST.seaSmooth && ee < -700) {
-                                const o2 = Math.min(-1, bilinR(currentOpenDepth(), gx, rpW, W)), t = Math.min(1, (-700 - ee) / 1300);
+                                const o2 = Math.min(-1, bilinR(currentOpenDepth(), gx, rpW, WRen)), t = Math.min(1, (-700 - ee) / 1300);
                                 ee += (o2 - ee) * t * 0.85;
                             }
                             const banded = ST.post === 'bands', k = seaRampIndex(banded ? e : ee, banded);
@@ -553,7 +555,7 @@
                             if (whirlpool) [r,g,b]=tint;
                         }
                         if (GLOWF) {
-                            const gl = Math.min(1, 2 * bilinR(GLOWF, gx, rpW, W));
+                            const gl = Math.min(1, 2 * bilinR(GLOWF, gx, rpW, WRen));
                             if (gl > 0.002) {
                                 const a = gl * (0.75 + 0.25 * gl);
                                 r += (GLOWC[0] - r) * a;
@@ -563,12 +565,12 @@
                         }
                         // （水下三角洲沉积前缘不在海面上画，避免像误画的地貌符号）
                         if (aux.snow) {
-                            let amt;
+                            let amt: number;
                             if (seasonal) {
                                 amt = 0.4 * Math.min(1, Math.max(0, (-1.5 - temp) / 3));
                             }
                             else
-                                amt = bilinR(snowField, gx, rpW, W);
+                                amt = bilinR(snowField, gx, rpW, WRen);
                             if (amt > 0.01) {
                                 const a = Math.min(0.8, amt);
                                 r += (244 - r) * a;
@@ -578,13 +580,13 @@
                         }
                     }
                     if (compo) {
-                        const X = Math.floor(gxr / s), gn = n2(X * 0.9, Ys * 0.9) * 0.4 + n2(X * 0.012 + 7, Ys * 0.9) * 0.6, k = 1 + gn * 0.035;
+                        const X = Math.floor(gxr / s), gn = n2Ren(X * 0.9, Ys * 0.9) * 0.4 + n2Ren(X * 0.012 + 7, Ys * 0.9) * 0.6, k = 1 + gn * 0.035;
                         r *= k;
                         g *= k;
                         b *= k;
                     } // 纸纹：细颗粒 + 横向纤维
                     else if (CROSS && !aux.gray && !land && !isLake && !whirlpool && topic !== 'plates') {
-                        const dp = bilinR(depthSoft, gx, rpW, W), a = crossAt(Math.floor(gxr / s), Ys, dp);
+                        const dp = bilinR(depthSoftRenB, gx, rpW, WRen), a = crossAt(Math.floor(gxr / s), Ys, dp);
                         if (a > 0) {
                             const C = CROSSD && dp > -2200 ? CROSSD : CROSS, k = C === CROSS ? a * 0.95 : a * 0.8;
                             r += (C[0] - r) * k;
@@ -605,9 +607,9 @@
                         g = land ? tint + 3 : tint + 21;
                         b = land ? tint - 4 : tint + 34;
                     }
-                    out[oo] = r;
-                    out[oo + 1] = g;
-                    out[oo + 2] = b;
-                    out[oo + 3] = (transparentLakes && isLake || transparentSea && !isLake && !land) ? 0 : 255;
+                    outRen[oo] = r;
+                    outRen[oo + 1] = g;
+                    outRen[oo + 2] = b;
+                    outRen[oo + 3] = (transparentLakes && isLake || transparentSea && !isLake && !land) ? 0 : 255;
                 }
             }

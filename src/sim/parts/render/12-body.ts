@@ -1,26 +1,26 @@
         // Brush previews call the same renderer as published map tiles. The worker
         // reuses immutable climate fields and two scratch elevation rasters; no
         // brush operation or exception can mutate the displayed world's terrain.
-        const baseDepth = depthSoft;
-        let scratch;
-        function renderTerrainPatch(req, patch, projection) {
+        const baseDepth = depthSoftRen;
+        let scratch: any;
+        function renderTerrainPatch(req: any, patch: any, projection: any) {
             return G.Noise.withCoastContext(coastCtx, () => renderTerrainPatchBody(req, patch, projection));
         }
-        function renderTerrainPatchBody(req, patch, projection) {
+        function renderTerrainPatchBody(req: any, patch: any, projection: any) {
             G.Noise.setCoastVersion(coastV);
             const { x, y, w, h, values } = patch;
             if (!scratch) {
-                scratch = { physical: elev.slice(), marine: liftedBeds ? marineElev.slice() : null, display: elevD.slice(), sea: depthSoft.slice(), buffers: Object.create(null) };
+                scratch = { physical: elevRen.slice(), marine: liftedBeds ? marineElev.slice() : null, display: elevDRen.slice(), sea: depthSoftRen.slice(), buffers: Object.create(null) };
                 if (faithful)
                     for (const field of [scratch.physical, scratch.display])
-                        G.Noise.bindTerrain(field, P.terrainImport);
+                        G.Noise.bindTerrain(field, PRen.terrainImport);
             }
             if (projection && !scratch.marine)
                 scratch.marine = marineElev.slice();
             const modified = new Uint8Array(w * h);
-            const water = scratch.water = { outlineLakes: projection?.outlineLakes }, restored = [];
+            const water: any = scratch.water = { outlineLakes: projection?.outlineLakes }, restored: any[] = [];
             let hasWater = false, changed = false;
-            function project(name, field, k, value) {
+            function project(name: string, field: any, k: number, value: any) {
                 if (!field || field[k] === value)
                     return;
                 if (!water[name]) {
@@ -29,38 +29,38 @@
                 }
                 water[name][k] = value;
             }
-            function visit(fn) {
+            function visit(fn: (k: number, i: number) => void) {
                 for (let j = 0; j < h; j++)
                     for (let i = 0; i < w; i++)
-                        fn((y + j) * W + ((x + i) % W + W) % W, j * w + i);
+                        fn((y + j) * WRen + ((x + i) % WRen + WRen) % WRen, j * w + i);
             }
             try {
-                visit((k, i) => {
-                    const z = values[i], before = elev[k];
+                visit((k: number, i: number) => {
+                    const z = values[i], before = elevRen[k];
                     const projectedWet = projection && !!projection.lake[k];
-                    const shifted = projection && (projectedWet !== !!Hy.lake[k] || projectedWet && projection.surface[k] !== elevD[k]);
+                    const shifted = projection && (projectedWet !== !!HyRen.lake[k] || projectedWet && projection.surface[k] !== elevDRen[k]);
                     if (z === before && !shifted)
                         return;
                     changed = true;
                     modified[i] = 1;
                     scratch.physical[k] = z;
-                    const wet = !!Hy.lake[k], surface = Hy.lakeLv?.[k] ?? elevD[k];
+                    const wet = !!HyRen.lake[k], surface = HyRen.lakeLv?.[k] ?? elevDRen[k];
                     const keepLake = projection ? projectedWet : wet && (z <= 0 || G.TerrainImport.retainsLake(before, z, wet, surface));
-                    scratch.display[k] = projectedWet ? projection.surface[k] : wet && !keepLake ? z : G.TerrainImport.editedDisplay(before, z, elevD[k], wet, keepLake);
+                    scratch.display[k] = projectedWet ? projection.surface[k] : wet && !keepLake ? z : G.TerrainImport.editedDisplay(before, z, elevDRen[k], wet, keepLake);
                     if (scratch.marine)
                         scratch.marine[k] = z <= 0 && keepLake ? Math.max(.5, projection ? projection.surface[k] : surface) : z;
                     if (!projection && keepLake !== wet) {
-                        project('lake', Hy.lake, k, +keepLake);
+                        project('lake', HyRen.lake, k, +keepLake);
                         project('lakeView', LAKE_VIEW, k, 0);
                         project('lakeRel', LREL, k, 300);
                         project('lakeNear', LNR, k, 255);
                         project('lakeLv', LLV, k, 0);
-                        project('lakeSize', Hy.lakeSize, k, 0);
+                        project('lakeSize', HyRen.lakeSize, k, 0);
                     }
-                    project('inputLakes', inputLakes, k, +(z <= 0 && keepLake));
+                    project('inputLakes', inputLakesRen, k, +(z <= 0 && keepLake));
                     if ((before > 0) !== (z > 0)) {
-                        project('wetSoft', Hy.wetSoft, k, 0);
-                        project('deltaSoft', Hy.deltaSoft, k, 0);
+                        project('wetSoft', HyRen.wetSoft, k, 0);
+                        project('deltaSoft', HyRen.deltaSoft, k, 0);
                     }
                     if (z <= 0 || before <= 0)
                         hasWater = true;
@@ -68,29 +68,29 @@
                 if (!changed)
                     return null;
                 if (hasWater) {
-                    const at = seaDepthSampler((xx, yy) => scratch.physical[yy * W + xx], W, H);
-                    visit((k) => { scratch.sea[k] = at(k % W, Math.floor(k / W)); });
+                    const at = seaDepthSampler((xx: number, yy: number) => scratch.physical[yy * WRen + xx], WRen, HRen);
+                    visit((k: number) => { scratch.sea[k] = at(k % WRen, Math.floor(k / WRen)); });
                 }
-                const style = STYLES[req.aux?.style] || STYLES.default;
+                const style = (STYLES as any)[req.aux?.style] || STYLES.default;
                 const openWater = hasWater && (style.seaSmooth || req.topic === 'compo') && req.aux?.depth !== false;
                 scratch.open = null;
                 if (openWater) {
-                    scratch.open = scratch.openBuffer || (scratch.openBuffer = new Float32Array(W * H));
-                    refreshOpenDepth(scratch.sea, scratch.open, W, H, req);
+                    scratch.open = scratch.openBuffer || (scratch.openBuffer = new Float32Array(WRen * HRen));
+                    refreshOpenDepth(scratch.sea, scratch.open, WRen, HRen, req);
                 }
                 const compoMargin = req.topic === 'compo' && req.aux?.coast !== false ? Math.ceil(19 * Math.min(3, Math.max(1, req.aux?.dpr || 1))) + 2 : 0;
                 const pad = (compoMargin + (req.pad || 0)) * req.s + 4;
                 const left = Math.floor(req.x0 - pad), top = Math.max(0, Math.floor(req.y0 - pad));
-                const width = Math.min(W, Math.ceil(req.x0 + req.w * req.s + pad) - left), height = Math.min(H, Math.ceil(req.y0 + req.h * req.s + pad)) - top;
+                const width = Math.min(WRen, Math.ceil(req.x0 + req.w * req.s + pad) - left), height = Math.min(HRen, Math.ceil(req.y0 + req.h * req.s + pad)) - top;
                 if ((water.lake || water.lakeRel) && req.aux?.lakes !== false) {
-                    const zr = W / (req.s * 1400), minLake = zr < 2.5 ? 40 : zr < 7 ? 8 : 0;
-                    const lakes = water.lake || Hy.lake, size = water.lakeSize || Hy.lakeSize, view = water.lakeView || LAKE_VIEW;
+                    const zr = WRen / (req.s * 1400), minLake = zr < 2.5 ? 40 : zr < 7 ? 8 : 0;
+                    const lakes = water.lake || HyRen.lake, size = water.lakeSize || HyRen.lakeSize, view = water.lakeView || LAKE_VIEW;
                     water.view = view;
                     if (!LREL && minLake && size) {
-                        const field = scratch.buffers.filteredView || (scratch.buffers.filteredView = new Float32Array(W * H));
+                        const field = scratch.buffers.filteredView || (scratch.buffers.filteredView = new Float32Array(WRen * HRen));
                         for (let j = top; j < top + height; j++)
                             for (let i = left; i < left + width; i++) {
-                                const k = j * W + ((i % W) + W) % W;
+                                const k = j * WRen + ((i % WRen) + WRen) % WRen;
                                 field[k] = visibleLake(k, minLake, lakes, size, view);
                             }
                         water.view = field;
@@ -102,20 +102,20 @@
                             const base = lakeRels[minLake] || (lakeRels[minLake] = hideRel(minLake));
                             water.rel = scratch.buffers[key] || (scratch.buffers[key] = base.slice());
                             restored.push([water.rel, base]);
-                            visit(k => { water.rel[k] = lakes[k] && size[k] < minLake ? 300 : water.lakeRel[k]; });
+                            visit((k: number) => { water.rel[k] = lakes[k] && size[k] < minLake ? 300 : water.lakeRel[k]; });
                         }
                         else
                             G.Hydro.bindLakeGeometry(water.rel);
                     }
                     if (style.lakeDepth && water.lake) {
-                        water.depth = scratch.buffers.depth || (scratch.buffers.depth = new Float32Array(W * H));
+                        water.depth = scratch.buffers.depth || (scratch.buffers.depth = new Float32Array(WRen * HRen));
                         patchLakeDepth(water.depth, lakes, size, left, top, width, height);
                     }
                 }
                 if (!faithful && !req.preview && req.s < .9) {
-                    G.Noise.prepareCoastPatch(scratch.marine || scratch.physical, W, H, left, top, width, height);
+                    G.Noise.prepareCoastPatch(scratch.marine || scratch.physical, WRen, HRen, left, top, width, height);
                     if (water.rel)
-                        G.Noise.prepareCoastPatch(water.rel, W, H, left, top, width, height);
+                        G.Noise.prepareCoastPatch(water.rel, WRen, HRen, left, top, width, height);
                 }
                 if (projection) {
                     Object.assign(water, { lake: projection.lake, rel: projection.rel, lakeNear: projection.lakeNear, lakeLv: projection.lakeLv });
@@ -145,34 +145,34 @@
                 return pixels;
             }
             finally {
-                visit((k) => { scratch.physical[k] = elev[k]; if (scratch.marine)
-                    scratch.marine[k] = marineElev[k]; scratch.display[k] = elevD[k]; if (hasWater)
-                    scratch.sea[k] = depthSoft[k]; for (const [local, base] of restored)
+                visit((k: number) => { scratch.physical[k] = elevRen[k]; if (scratch.marine)
+                    scratch.marine[k] = marineElev[k]; scratch.display[k] = elevDRen[k]; if (hasWater)
+                    scratch.sea[k] = depthSoftRen[k]; for (const [local, base] of restored)
                     local[k] = base[k]; });
             }
         }
         // 与 render 相同的带细节起伏的地表高程（城市图等高线用，保证与晕渲一致）
-        function sampleElev(gx, gy, s, detail) {
+        function sampleElev(gx: number, gy: number, s: number, detail: number) {
             return G.Noise.withCoastContext(coastCtx, () => sampleElevBody(gx, gy, s, detail));
         }
-        function sampleElevBody(gx, gy, s, detail) {
+        function sampleElevBody(gx: number, gy: number, s: number, detail: number) {
             G.Noise.setCoastVersion(coastV);
-            if (P.surveyedRelief) return P.surveyedRelief(gx, gy);
+            if (PRen.surveyedRelief) return PRen.surveyedRelief(gx, gy);
             if (faithful)
-                return G.Noise.terrainSurface(elevD, W, H, gx, gy);
-            let cv = G.Noise.coastSurface(marineElev, W, H, gx, gy, true);
-            const q = lakeAt(inputLakeAt(inputLakes, gx, gy) ? null : LREL, gx, gy, true), lkv = q[0], Lp = q[1], nearLk = q[2] === 1;
+                return G.Noise.terrainSurface(elevDRen, WRen, HRen, gx, gy);
+            let cv = G.Noise.coastSurface(marineElev, WRen, HRen, gx, gy, true);
+            const q = lakeAt(inputLakeAt(inputLakesRen, gx, gy) ? null : LREL, gx, gy, true), lkv = q[0], Lp = q[1], nearLk = q[2] === 1;
             if (nearLk && lkv <= 0 && (q[4] || !oceanCell(gx, gy)))
                 return Lp;
-            const wq = G.Noise.elevPos(marineElev, W, H, gx, gy);
-            let e = G.Noise.coastElev(wq ? G.Noise.surfaceRaw(elevD, W, H, wq[0], wq[1]) : G.Noise.surfaceRaw(elevD, W, H, gx, gy), cv, marineElev, W, H, gx, gy);
+            const wq = G.Noise.elevPos(marineElev, WRen, HRen, gx, gy);
+            let e = G.Noise.coastElev(wq ? G.Noise.surfaceRaw(elevDRen, WRen, HRen, wq[0], wq[1]) : G.Noise.surfaceRaw(elevDRen, WRen, HRen, gx, gy), cv, marineElev, WRen, HRen, gx, gy);
             const octs = Math.min(5, Math.ceil(Math.log2(1 / s)) + 1);
             const aboveL = nearLk && cv > 0 && e > Lp - 0.5, lkFloor = Lp + 0.5 - (1 - q[3]) * 60, aw = nearLk && cv > 0 ? lakeLiftW(e, Lp) : 0;
             if (q[4] && cv > 0)
                 e = G.Noise.drawnBankHeight(e, Lp, lkv / 100);
             else {
                 if (aboveL)
-                    e = Lp + G.Noise.coastLimit(e - Lp, lkv, LREL, W, H, gx, gy);
+                    e = Lp + G.Noise.coastLimit(e - Lp, lkv, LREL, WRen, HRen, gx, gy);
                 if (aw > 0 && lkv > 0 && e < lkFloor)
                     e += (lkFloor - e) * aw;
             }
@@ -190,6 +190,7 @@
                     e += (lkFloor - e) * aw;
                 return e;
             }
-            return e + d * Math.min(1, Math.abs(e) / (amp * 2.2)) * (1 - Math.min(1, G.Noise.surfaceRaw(LAKE_VIEW, W, H, gx, gy) * 3));
+            return e + d * Math.min(1, Math.abs(e) / (amp * 2.2)) * (1 - Math.min(1, G.Noise.surfaceRaw(LAKE_VIEW, WRen, HRen, gx, gy) * 3));
         }
+        // @ts-ignore 段内 return 在拼装后回到函数内，单独成段时是顶层 return
         return { render, renderTerrainPatch, pal, sampleElev, samplePopulation, political, setLakePorts };

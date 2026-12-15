@@ -1,9 +1,9 @@
             // The editor uses the exact same continuous coast and lake classification as this raster.
-            if (surface)
-                for (let py = 1; py < h - 1; py++)
+            if (surfaceRen)
+                for (let py = 1; py < hRen - 1; py++)
                     for (let px = 1; px < w - 1; px++) {
                         const o = py * w + px, a = o * 4 + 3;
-                        if (!surface[a])
+                        if (!surfaceRen[a])
                             continue;
                         const gx = (cs[o + 1] - cs[o - 1]) * .5, gy = (cs[o + w] - cs[o - w]) * .5, gm = Math.hypot(gx, gy);
                         const cross = cs[o + 1] <= 0 || cs[o - 1] <= 0 || cs[o + w] <= 0 || cs[o - w] <= 0 || cs[o + w + 1] <= 0 || cs[o - w - 1] <= 0;
@@ -13,28 +13,28 @@
                             if (lm > 1e-6)
                                 coverage = Math.min(coverage, Math.max(0, Math.min(1, (.5 - lb[o]) / lm - .3)));
                         }
-                        surface[a] = Math.round(255 * coverage);
+                        surfaceRen[a] = Math.round(255 * coverage);
                     }
             // 1b) 综合地图的水线：在屏幕像素里求到真实海岸线（与上面同一张海陆地表）的欧氏距离——
             //     瓦片外扩 M 像素取海岸上下文，线在瓦片与条带之间连续；离岸三道平行水线逐道变淡，近岸一带海水泛白，岸上一线略加深
             if (compo && !req.sharpOverview && aux.coast !== false) {
-                const M = Math.ceil(19 * dprK) + 3, EW = w + 2 * M, EH = h + 2 * M, NE = EW * EH, ES = new Float32Array(NE);
+                const M = Math.ceil(19 * dprK) + 3, EW = w + 2 * M, EH = hRen + 2 * M, NE = EW * EH, ES = new Float32Array(NE);
                 for (let ey = 0; ey < EH; ey++) {
-                    const py = ey - M, gy = y0 + (py + 0.5) * s, sy = Math.min(H - 1.001, Math.max(0, gy - 0.5)), yi = sy | 0, ty = sy - yi, r0 = yi * W, r1 = Math.min(H - 1, yi + 1) * W;
+                    const py = ey - M, gy = y0 + (py + 0.5) * s, sy = Math.min(HRen - 1.001, Math.max(0, gy - 0.5)), yi = sy | 0, ty = sy - yi, r0 = yi * WRen, r1 = Math.min(HRen - 1, yi + 1) * WRen;
                     for (let ex = 0; ex < EW; ex++) {
                         const px = ex - M;
-                        let v;
-                        if (px >= 0 && px < w && py >= 0 && py < h)
+                        let v: any;
+                        if (px >= 0 && px < w && py >= 0 && py < hRen)
                             v = cs[py * w + px];
                         else {
                             const gx = x0 + (px + 0.5) * s;
-                            if (surveyed || octs)
-                                v = G.Noise.coastSurface(marine, W, H, gx, gy, true);
+                            if (surveyedRen || octs)
+                                v = G.Noise.coastSurface(marine, WRen, HRen, gx, gy, true);
                             else {
                                 let sx = gx - 0.5;
-                                sx = ((sx % W) + W) % W;
-                                const xi = sx | 0, tx = sx - xi, xj = xi + 1 === W ? 0 : xi + 1;
-                                v = (elevD[r0 + xi] * (1 - tx) + elevD[r0 + xj] * tx) * (1 - ty) + (elevD[r1 + xi] * (1 - tx) + elevD[r1 + xj] * tx) * ty;
+                                sx = ((sx % WRen) + WRen) % WRen;
+                                const xi = sx | 0, tx = sx - xi, xj = xi + 1 === WRen ? 0 : xi + 1;
+                                v = (elevDRenB[r0 + xi] * (1 - tx) + elevDRenB[r0 + xj] * tx) * (1 - ty) + (elevDRenB[r1 + xi] * (1 - tx) + elevDRenB[r1 + xj] * tx) * ty;
                             }
                         }
                         ES[ey * EW + ex] = v;
@@ -56,7 +56,7 @@
                         SX[i] = ex - gxv / gm * d;
                         SY[i] = ey - gyv / gm * d;
                     } // 种子落在亚像素的海岸点上
-                const tryN = (i, j, ex, ey) => { if (SX[j] < -1e5)
+                const tryN = (i: number, j: number, ex: number, ey: number) => { if (SX[j] < -1e5)
                     return; const dx = ex - SX[j], dy = ey - SY[j], ox = ex - SX[i], oy = ey - SY[i]; if (dx * dx + dy * dy < ox * ox + oy * oy) {
                     SX[i] = SX[j];
                     SY[i] = SY[j];
@@ -94,9 +94,9 @@
                         tryN(ey * EW + ex, ey * EW + ex - 1, ex, ey);
                 }
                 const LW = [4.2 * dprK, 9.4 * dprK, 15.6 * dprK], LA = [0.78, 0.58, 0.38], hw = 0.5 * dprK, SH = 13 * dprK, BAND = 5 * dprK;
-                for (let py = 0; py < h; py++) {
+                for (let py = 0; py < hRen; py++) {
                     const gy = gyA[py];
-                    if (gy < 0 || gy >= H)
+                    if (gy < 0 || gy >= HRen)
                         continue;
                     for (let px = 0; px < w; px++) {
                         const o = py * w + px;
@@ -109,64 +109,64 @@
                         if (cs[o] <= 0) { // 海：近岸泛白 + 水线
                             if (D < SH) {
                                 const t = 1 - D / SH, a = 0.62 * Math.sqrt(t);
-                                out[oo] += (CSHORE[0] - out[oo]) * a;
-                                out[oo + 1] += (CSHORE[1] - out[oo + 1]) * a;
-                                out[oo + 2] += (CSHORE[2] - out[oo + 2]) * a;
+                                outRen[oo] += (CSHORE[0] - outRen[oo]) * a;
+                                outRen[oo + 1] += (CSHORE[1] - outRen[oo + 1]) * a;
+                                outRen[oo + 2] += (CSHORE[2] - outRen[oo + 2]) * a;
                             }
                             for (let k = 0; k < 3; k++) {
                                 const ch = Math.min(1, hw + 0.5 - Math.abs(D - LW[k] - 1.1 * dprK));
                                 if (ch > 0) {
                                     const a = ch * LA[k] * 0.55;
-                                    out[oo] += (CLIFT[0] - out[oo]) * a;
-                                    out[oo + 1] += (CLIFT[1] - out[oo + 1]) * a;
-                                    out[oo + 2] += (CLIFT[2] - out[oo + 2]) * a;
+                                    outRen[oo] += (CLIFT[0] - outRen[oo]) * a;
+                                    outRen[oo + 1] += (CLIFT[1] - outRen[oo + 1]) * a;
+                                    outRen[oo + 2] += (CLIFT[2] - outRen[oo + 2]) * a;
                                 }
                                 const cov = Math.min(1, hw + 0.5 - Math.abs(D - LW[k]));
                                 if (cov > 0) {
                                     const a = cov * LA[k];
-                                    out[oo] += (CWAVE[0] - out[oo]) * a;
-                                    out[oo + 1] += (CWAVE[1] - out[oo + 1]) * a;
-                                    out[oo + 2] += (CWAVE[2] - out[oo + 2]) * a;
+                                    outRen[oo] += (CWAVE[0] - outRen[oo]) * a;
+                                    outRen[oo + 1] += (CWAVE[1] - outRen[oo + 1]) * a;
+                                    outRen[oo + 2] += (CWAVE[2] - outRen[oo + 2]) * a;
                                 }
                             }
                         }
                         else if (D < BAND) {
                             const t = 1 - D / BAND, a = 0.12 * t * t;
-                            out[oo] += (150 - out[oo]) * a;
-                            out[oo + 1] += (132 - out[oo + 1]) * a;
-                            out[oo + 2] += (104 - out[oo + 2]) * a; // 岸上：沿岸一线略深
+                            outRen[oo] += (150 - outRen[oo]) * a;
+                            outRen[oo + 1] += (132 - outRen[oo + 1]) * a;
+                            outRen[oo + 2] += (104 - outRen[oo + 2]) * a; // 岸上：沿岸一线略深
                             const cov = Math.min(1, 0.55 * dprK + 0.5 - Math.abs(D - 1.75 * dprK));
                             if (cov > 0) {
                                 const a2 = cov * 0.7;
-                                out[oo] += (CLIFT[0] - out[oo]) * a2;
-                                out[oo + 1] += (CLIFT[1] - out[oo + 1]) * a2;
-                                out[oo + 2] += (CLIFT[2] - out[oo + 2]) * a2;
+                                outRen[oo] += (CLIFT[0] - outRen[oo]) * a2;
+                                outRen[oo + 1] += (CLIFT[1] - outRen[oo + 1]) * a2;
+                                outRen[oo + 2] += (CLIFT[2] - outRen[oo + 2]) * a2;
                             }
                         } // 压印高光：岸线内侧一道浅线，像墨线压进纸里
                     }
                 }
             }
             // 1c) 人文叠图的界线：相邻像素政区不同处描一道细棕墨线；界线内侧几像素里颜料略积（水彩边），像手绘地图集的政区
-            if (HL) {
+            if (HLRen) {
                 const R = Math.max(2, Math.round(3 * dprK)), D8 = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]];
-                for (let py = 1; py < h - 1; py++)
+                for (let py = 1; py < hRen - 1; py++)
                     for (let px = 1; px < w - 1; px++) {
-                        const o = py * w + px, L0 = HL[o];
+                        const o = py * w + px, L0 = HLRen[o];
                         if (L0 === -9 || !(cs[o] > 0))
                             continue;
                         const oo = o * 4;
-                        const nb = (j) => { const L = HL[j]; return L !== -9 && L !== L0; };
+                        const nb = (j: number) => { const L = HLRen[j]; return L !== -9 && L !== L0; };
                         if (nb(o + 1) || nb(o - 1) || nb(o + w) || nb(o - w)) {
                             const a = 0.55 * humA + 0.15;
-                            out[oo] += (78 - out[oo]) * a;
-                            out[oo + 1] += (56 - out[oo + 1]) * a;
-                            out[oo + 2] += (38 - out[oo + 2]) * a;
+                            outRen[oo] += (78 - outRen[oo]) * a;
+                            outRen[oo + 1] += (56 - outRen[oo + 1]) * a;
+                            outRen[oo + 2] += (38 - outRen[oo + 2]) * a;
                             continue;
                         }
                         let pool = 0;
                         for (const [dx, dy] of D8) {
                             const x2 = px + dx * R, y2 = py + dy * R;
-                            if (x2 < 0 || y2 < 0 || x2 >= w || y2 >= h)
+                            if (x2 < 0 || y2 < 0 || x2 >= w || y2 >= hRen)
                                 continue;
                             if (nb(y2 * w + x2)) {
                                 pool = 1;
@@ -175,16 +175,16 @@
                         }
                         if (pool) {
                             const k = 1 - 0.1 * humA;
-                            out[oo] *= k;
-                            out[oo + 1] *= k * 0.99;
-                            out[oo + 2] *= k * 0.97;
+                            outRen[oo] *= k;
+                            outRen[oo + 1] *= k * 0.99;
+                            outRen[oo + 2] *= k * 0.97;
                         }
                     }
             }
             // 2) 抗锯齿海岸线与湖岸线：按到等值线的像素距离着色
             const CWID = compo ? 0.85 + 0.55 * dprK : 1.1 * LINEK, LWID = compo ? 1 : LINEK, CAA = compo ? 0.92 : COASTA, CCOL = compo ? CCOAST : COASTC, LEC2 = compo ? CCOAST : LEC, LEA2 = compo ? 0.55 : LEA;
             if (aux.coast !== false)
-                for (let py = 1; py < h - 1; py++)
+                for (let py = 1; py < hRen - 1; py++)
                     for (let px = 1; px < w - 1; px++) {
                         const o = py * w + px, oo = o * 4, e = cs[o];
                         const gxv = (cs[o + 1] - cs[o - 1]) * 0.5, gyv = (cs[o + w] - cs[o - w]) * 0.5, gm = Math.sqrt(gxv * gxv + gyv * gyv);
@@ -193,9 +193,9 @@
                             const d = Math.abs(e) / gm;
                             if (d < CWID) {
                                 const a = CAA * Math.min(1, (CWID - d) / 1.1);
-                                out[oo] += (CCOL[0] - out[oo]) * a;
-                                out[oo + 1] += (CCOL[1] - out[oo + 1]) * a;
-                                out[oo + 2] += (CCOL[2] - out[oo + 2]) * a;
+                                outRen[oo] += (CCOL[0] - outRen[oo]) * a;
+                                outRen[oo + 1] += (CCOL[1] - outRen[oo + 1]) * a;
+                                outRen[oo + 2] += (CCOL[2] - outRen[oo + 2]) * a;
                             }
                         }
                         if (aux.lakes !== false && e > 0) {
@@ -206,9 +206,9 @@
                                 const d = Math.abs(l) / lg;
                                 if (d < LWID) {
                                     const a = LEA2 * Math.min(1, LWID - d);
-                                    out[oo] += (LEC2[0] - out[oo]) * a;
-                                    out[oo + 1] += (LEC2[1] - out[oo + 1]) * a;
-                                    out[oo + 2] += (LEC2[2] - out[oo + 2]) * a;
+                                    outRen[oo] += (LEC2[0] - outRen[oo]) * a;
+                                    outRen[oo + 1] += (LEC2[1] - outRen[oo + 1]) * a;
+                                    outRen[oo + 2] += (LEC2[2] - outRen[oo + 2]) * a;
                                 }
                             }
                         }
@@ -216,8 +216,8 @@
             // 3) 陆地等高线：直接在设色所用的同一张连续地表（er，已与海岸线对齐、海岸线即 0 m 线）上逐像素描出，
             //    因而等高线与色带、晕渲、海岸线处处一致：沿海岸绕行、在半岛与海湾处自然折返，不会在岸边断开。
             if (aux.coast !== false && !aux.gray && !ST.political && !compo && CTA > 0) {
-                const lv0 = W / (s * 1400) < 2.5, aR = lv0 ? 0.2 : 0.3, aI = lv0 ? 0.32 : 0.46, CC = ST.contour ? hex(ST.contour) : [118, 105, 79], NL = CLV.length;
-                for (let py = 1; py < h - 1; py++)
+                const lv0 = WRen / (s * 1400) < 2.5, aR = lv0 ? 0.2 : 0.3, aI = lv0 ? 0.32 : 0.46, CC = ST.contour ? hexRen(ST.contour) : [118, 105, 79], NL = CLV.length;
+                for (let py = 1; py < hRen - 1; py++)
                     for (let px = 1; px < w - 1; px++) {
                         const o = py * w + px;
                         if (!(cs[o] > 0))
@@ -255,23 +255,25 @@
                         if (cov <= 0)
                             continue;
                         const a = cov * (idx ? aI : aR) * CTA, oo = o * 4;
-                        out[oo] += (CC[0] - out[oo]) * a;
-                        out[oo + 1] += (CC[1] - out[oo + 1]) * a;
-                        out[oo + 2] += (CC[2] - out[oo + 2]) * a;
+                        outRen[oo] += (CC[0] - outRen[oo]) * a;
+                        outRen[oo + 1] += (CC[1] - outRen[oo + 1]) * a;
+                        outRen[oo + 2] += (CC[2] - outRen[oo + 2]) * a;
                     }
             }
             if (!pad) {
-                if (surface)
-                    out.surfaceMask = surface;
-                return out;
+                if (surfaceRen)
+                    (outRen as any).surfaceMask = surfaceRen;
+                // @ts-ignore 段内 return 在拼装后回到函数内，单独成段时是顶层 return
+                return outRen;
             }
-            const crop = new Uint8ClampedArray(req.w * req.h * 4), mask = surface ? new Uint8ClampedArray(req.w * req.h * 4) : null;
+            const crop: any = new Uint8ClampedArray(req.w * req.h * 4), mask = surfaceRen ? new Uint8ClampedArray(req.w * req.h * 4) : null;
             for (let y = 0; y < req.h; y++) {
                 const from = ((y + pad) * w + pad) * 4, to = from + req.w * 4, at = y * req.w * 4;
-                crop.set(out.subarray(from, to), at);
+                crop.set(outRen.subarray(from, to), at);
                 if (mask)
-                    mask.set(surface.subarray(from, to), at);
+                    mask.set((surfaceRen as any).subarray(from, to), at);
             }
             if (mask)
                 crop.surfaceMask = mask;
+            // @ts-ignore 段内 return 在拼装后回到函数内，单独成段时是顶层 return
             return crop;

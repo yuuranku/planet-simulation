@@ -1,6 +1,6 @@
-    const hex = h => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
-    function lut(stops, lo, hi, n = 256) {
-        const s = stops.map(([v, c]) => [v, hex(c)]), out = new Uint8Array(n * 3);
+    const hexRen = (h: string): number[] => [parseInt(h.slice(1, 3), 16), parseInt(h.slice(3, 5), 16), parseInt(h.slice(5, 7), 16)];
+    function lut(stops: Array<[number, string]>, lo: number, hi: number, n: number = 256) {
+        const s: Array<[number, number[]]> = stops.map(([v, c]) => [v, hexRen(c)]), out = new Uint8Array(n * 3);
         for (let k = 0; k < n; k++) {
             const v = lo + (hi - lo) * k / (n - 1);
             let c = s[s.length - 1][1];
@@ -22,17 +22,17 @@
     // 二分二至的魔潮随纬度错相。只改变此时的强度，全年宜居度仍取年均场。
     // 平面与球面共用地貌边界、经线接缝、海岸裁切和涡心旋向。
     // 与高程、坡向共用采样坐标。先定地表材质，再由正常的晕渲、降雪、河网和等高线完成地图。
-    function realmPainter(world, topic) {
+    function realmPainter(world: any, topic: string) {
         const {M, P} = world, {W,H, surface:{zone,strength}}=M;
         const compo=topic==='compo', sphere=topic==='globe', step=2*Math.PI/W;
         const noise=G.Noise.simplex3(M.seed ^ 0x4d4f5250);
-        const unit=x=>Math.max(0,Math.min(1,x));
-        const soft=x=>{const t=unit(x);return t*t*(3-2*t);};
-        const eyes=M.sites.filter(s=>s.metrics.region===1).map(({x,y,metrics:m})=>({
+        const unit=(x: number) =>Math.max(0,Math.min(1,x));
+        const soft=(x: number) =>{const t=unit(x);return t*t*(3-2*t);};
+        const eyes=M.sites.filter((s: any)=>s.metrics.region===1).map(({x,y,metrics:m}: any)=>({
             x,y, ...m, sin:Math.sin(y*step), cos:Math.cos(y*step), scale:1/(step*m.radius)
         }));
         // 在两格之间只混合实际有覆盖的地貌，避免用最近格的编号截出方边。
-        return (gx,gy,row,land,rgb,h) => {
+        return (gx: number, gy: number, row: any, land: boolean, rgb: number[], h: number) => {
             const ix=Math.floor(gx-.5), x0=ix<0?W-1:ix, x1=x0===W-1?0:x0+1;
             const a=row.r0+x0, b=row.r0+x1, c=row.r1+x0, d=row.r1+x1;
             if (!(zone[a]|zone[b]|zone[c]|zone[d])) return false;
@@ -51,7 +51,7 @@
             // 噪声只扰动中间的过渡带。强度趋零时，色差也必须连续归零。
             const fringe=Math.min(1-power,power*2);
             let mix=soft(power*1.34+fringe*(.27*grit+.14*dust))* (compo ? .58 : .88);
-            let r,g,bl;
+            let r: any, g: any, bl: any;
             if (id===1) {
                 // 海眼的深色主体来自下切的海床；以不同螺距的断续流纹表现表层剪切。
                 for (const eye of eyes) {
@@ -121,10 +121,10 @@
         };
     }
     // 母树使用地形原有的山体光照。叶簇只改变林地材质，根谷间保留原生土色与水道。
-    function forestSurface(tree, topic) {
+    function forestSurface(tree: any, topic: string) {
         const orbital=topic==='globe', amount=orbital ? .83 : topic==='compo' ? .42 : .62;
         const R=tree.radius, noise=G.Noise.simplex2(tree.seed ^ 0x6f616b);
-        return (gx,gy,col) => {
+        return (gx: number, gy: number, col: number[]) => {
             const y=gy-.5;
             if (Math.abs(y-tree.y)>1.55*R) return false;
             const delta=gx-.5-tree.x, u=(delta-Math.round(delta/tree.W)*tree.W)*tree.cos/R;
@@ -144,7 +144,7 @@
             return true;
         };
     }
-    function magicTide(M, y, season) {
+    function magicTide(M: any, y: number, season: number) {
         if (M.settings.flow !== 'tide') return 1;
         const phase = season * Math.PI / 2;
         return 1 + 0.26 * Math.sin(phase) * Math.cos(Math.PI * y) +
@@ -209,14 +209,14 @@
       shade: 0.21, shMin: 0.91, shMax: 1.06, contourA: 0, bg: '#e7eff0'
     };
     const HUM_OK = { country: 1, province: 1, govern: 1, system: 1, culture: 1, language: 1, religion: 1, species: 1, dejure: 1 };
-    function hsl(h, s, l) {
-        const a = s * Math.min(l, 1 - l), f = n => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
+    function hslRen(h: number, s: number, l: number) {
+        const a = s * Math.min(l, 1 - l), f = (n: number) => { const k = (n + h / 30) % 12; return l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)); };
         return [f(0) * 255, f(8) * 255, f(4) * 255];
     }
-    function catPalette(n, s = 0.5, l = 0.74, seed = 0) {
+    function catPalette(n: number, s: number = 0.5, l: number = 0.74, seed: number = 0) {
         const out = new Uint8Array(Math.max(1, n) * 3);
         for (let k = 0; k < n; k++) {
-            const h = (k * 137.508 + seed * 53) % 360, ll = l + ((k * 7) % 3 - 1) * 0.04, c = hsl(h, s, ll);
+            const h = (k * 137.508 + seed * 53) % 360, ll = l + ((k * 7) % 3 - 1) * 0.04, c = hslRen(h, s, ll);
             out[k * 3] = c[0];
             out[k * 3 + 1] = c[1];
             out[k * 3 + 2] = c[2];
@@ -226,15 +226,15 @@
     // 35 层（原 23 层）：档界按平方递增，低地最密，平原丘陵也分得出高低。第 6、12、18… 层恰与原第 4、8、12… 层（原计曲线）重合，
     // 计曲线改为每 6 层一条，粗线位置与旧版相同，其间加密细线
     const CONTOUR_MAJOR = 6;
-    function contourLevels(maxElevation = 6000, n = 35) {
-        return Array.from({ length: n }, (_, i) => {
+    function contourLevels(maxElevation: number = 6000, n: number = 35) {
+        return Array.from({ length: n }, (_: any, i: number) => {
             const t = (i + 1) / (n + 1);
             return Math.max(5, Math.round(maxElevation * t * t));
         });
     }
     // Roll the bright end of the land ramp into paper white, retaining slope
     // differences that would otherwise all clamp to the same RGB value.
-    function reliefLight(shade, topChannel, elevation) {
+    function reliefLight(shade: number, topChannel: number, elevation: number) {
         const peak = shade * topChannel;
         if (peak <= 225 || elevation <= 3900)
             return shade;
@@ -242,16 +242,16 @@
         const soft = (225 - 30 * Math.expm1(-(peak - 225) / 30)) / topChannel;
         return shade + (soft - shade) * blend * blend * (3 - 2 * blend);
     }
-    function seaRampIndex(depth, banded) {
+    function seaRampIndex(depth: number, banded: boolean) {
         const e = banded && depth <= -30 ? (depth > -200 ? -100 : depth > -1000 ? -600 : -3000) : depth;
         return Math.max(0, Math.min(255, ((Math.min(-1, e) + 7000) / 7000 * 255) | 0)) * 3;
     }
     // Three 3×3 box passes factor into the same seven-tap kernel on each axis.
     // Evaluate requested cells only, so a single painted bay never filters the whole world.
-    function seaDepthSampler(heightAt, width, height) {
+    function seaDepthSampler(heightAt: (x: number, y: number) => number, width: number, height: number) {
         const weights = [1, 3, 6, 7, 6, 3, 1].map(n => n / 27);
         const edgeWeights = new Map();
-        function weightsAt(y) {
+        function weightsAt(y: number) {
             if (y >= 3 && y < height - 3)
                 return weights;
             if (edgeWeights.has(y))
@@ -272,7 +272,7 @@
         }
         const horiz = new Float32Array(width * 8), hRows = new Int32Array(width * 8);
         const result = new Float32Array(width * 2), rRows = new Int32Array(width * 2);
-        function horizontal(x, y) {
+        function horizontal(x: number, y: number) {
             const i = (y & 7) * width + x;
             if (hRows[i] !== y + 1) {
                 let v = 0;
@@ -285,7 +285,7 @@
             }
             return horiz[i];
         }
-        return (x, y) => {
+        return (x: number, y: number) => {
             const i = (y & 1) * width + x;
             if (rRows[i] !== y + 1) {
                 const wy = weightsAt(y);
@@ -298,7 +298,7 @@
             return result[i];
         };
     }
-    function blurOpenDepth(field, W, H) {
+    function blurOpenDepth(field: ArrayLike<number>, W: number, H: number) {
         const A = Float32Array.from(field), T = new Float32Array(W * H);
         for (let pass = 0; pass < 4; pass++) {
             for (let y = 0; y < H; y++)
@@ -324,8 +324,8 @@
         }
         return A;
     }
-    function refreshOpenDepth(soft, open, W, H, req) {
-        const wrap = x => ((x % W) + W) % W, pad = (req.pad || 0) * req.s + 2;
+    function refreshOpenDepth(soft: Float32Array, open: Float32Array, W: number, H: number, req: any) {
+        const wrap = (x: number) => ((x % W) + W) % W, pad = (req.pad || 0) * req.s + 2;
         const left = Math.floor(req.x0 - pad), right = Math.ceil(req.x0 + req.w * req.s + pad);
         const top = Math.max(0, Math.floor(req.y0 - pad)), bottom = Math.min(H, Math.ceil(req.y0 + req.h * req.s + pad));
         if (top >= bottom)
@@ -347,8 +347,8 @@
                 open.set(blurred.subarray(o + n, o + width), r);
         }
     }
-    function themePalette(key, rows, fine) {
-        const params = { culture: [0.5, 0.72, 3], language: [0.48, 0.74, 4], religion: [0.5, 0.73, 5] };
+    function themePalette(key: 'culture' | 'language' | 'religion', rows: any[], fine: boolean) {
+        const params: { culture: [number, number, number], language: [number, number, number], religion: [number, number, number] } = { culture: [0.5, 0.72, 3], language: [0.48, 0.74, 4], religion: [0.5, 0.73, 5] };
         const colors = catPalette(rows.length, ...params[key]);
         for (let i = 0; i < rows.length; i++) {
             const color = rows[i].color;
@@ -365,12 +365,12 @@
         '#819fca', '#bbba70', '#e39eb4', '#719c75', '#a682b5', '#dc9f65',
         '#77ab98', '#c77b62', '#9896c9', '#dacb81', '#669eb1', '#baa281',
         '#c59aaf', '#97c4a2', '#b880a3', '#ecb18c', '#7789af', '#a7b672'
-    ].map(hex);
-    function countryInk(id) {
+    ].map(hexRen);
+    function countryInk(id: number) {
         return countryInks[id % countryInks.length].slice();
     }
     // OKLab 色差同时考虑明度和色相。预先缓存每种邻国用色到候选色表的距离。
-    function inkLab(rgb) {
+    function inkLab(rgb: number[]) {
         const [r, g, b] = rgb.map(byte => {
             const t = byte / 255;
             return t <= .04045 ? t / 12.92 : ((t + .055) / 1.055) ** 2.4;
@@ -383,9 +383,9 @@
             .02590404*l + .78277177*m - .80867577*s ];
     }
     const inkLabs = countryInks.map(inkLab);
-    const inkDistance = (a, b) => (a[0]-b[0])**2 + (a[1]-b[1])**2 + (a[2]-b[2])**2;
+    const inkDistance = (a: number[], b: number[]) => (a[0]-b[0])**2 + (a[1]-b[1])**2 + (a[2]-b[2])**2;
     const inkDistances = inkLabs.map(a => inkLabs.map(b => inkDistance(a,b)));
-    function assignCountryColors(adjacency, order, fixedColors = [], predecessors = []) {
+    function assignCountryColors(adjacency: any[], order: number[], fixedColors: any[] = [], predecessors: number[] = []) {
         const count = adjacency.length, output = new Array(count), distances = new Array(count), slots = new Int16Array(count).fill(-1);
         const used = new Uint32Array(countryInks.length), min = new Float64Array(countryInks.length);
         const nearby = new Uint8Array(countryInks.length);
@@ -433,13 +433,13 @@
         }
         return output;
     }
-    function countryPalette(Cv) {
+    function countryPalette(Cv: any) {
         const countries = Cv.countries, count = countries.length;
-        let colors = countries.map(k => k.color);
-        if (colors.some(c => !c)) {
+        let colors = countries.map((k: any) => k.color);
+        if (colors.some((c: any) => !c)) {
             const adjacency = Array.from({ length: count }, () => new Set());
             const W = Cv.W, H = Cv.H, field = Cv.country;
-            function connect(a, b) {
+            function connect(a: number, b: number) {
                 if (a < 0 || b < 0 || a === b) return;
                 adjacency[a].add(b); adjacency[b].add(a);
             }
@@ -456,7 +456,7 @@
         for (let i = 0; i < count; i++) country.set(colors[i], i*3);
         return { country, atlas: country };
     }
-    function humanPalette(Cv, provCountry = Int16Array.from(Cv.provinces.map(p => p.country))) {
+    function humanPalette(Cv: any, provCountry: Int16Array = Int16Array.from(Cv.provinces.map((p: any) => p.country))) {
         const vW = Cv.W, vH = Cv.H;
         const pal = {
             ...countryPalette(Cv), province: catPalette(Cv.provinces.length, 0.45, 0.76, 2),
@@ -465,7 +465,7 @@
         };
         // 省份配色：同一国家的省用该国色相的深浅与微小色相偏移，相邻省按贪心着色错开
         {
-            const nP = Cv.provinces.length, adj = Array.from({ length: nP }, () => new Set()), PV = Cv.province;
+            const nP = Cv.provinces.length, adj = Array.from({ length: nP }, () => new Set<number>()), PV = Cv.province;
             for (let y = 0; y < vH; y++)
                 for (let x = 0; x < vW; x++) {
                     const i = y * vW + x, a = PV[i];
@@ -493,7 +493,7 @@
                     k++;
                 shade[p] = k;
             }
-            const cH0 = Cv.countries.map((c, k) => {
+            const cH0 = Cv.countries.map((c: any, k: number) => {
                 const r = pal.country[k * 3] / 255, g = pal.country[k * 3 + 1] / 255, b = pal.country[k * 3 + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
                 let h = 0;
                 if (d)
@@ -501,21 +501,21 @@
                 return [(h * 60 + 360) % 360, d ? d / (1 - Math.abs(2 * l - 1)) : 0, l];
             });
             for (let p = 0; p < nP; p++) {
-                const c = cH0[provCountry[p]] || [0, 0, 0.8], v = SH[shade[p]], col = hsl((c[0] + v[1] + 360) % 360, Math.max(0.15, Math.min(0.8, c[1] + v[2])), Math.max(0.5, Math.min(0.88, c[2] + v[0])));
+                const c = cH0[provCountry[p]] || [0, 0, 0.8], v = SH[shade[p]], col = hslRen((c[0] + v[1] + 360) % 360, Math.max(0.15, Math.min(0.8, c[1] + v[2])), Math.max(0.5, Math.min(0.88, c[2] + v[0])));
                 pal.province[p * 3] = col[0];
                 pal.province[p * 3 + 1] = col[1];
                 pal.province[p * 3 + 2] = col[2];
             }
         }
-        Cv.provinces.forEach((p, i) => { if (p.color)
+        Cv.provinces.forEach((p: any, i: number) => { if (p.color)
             for (let c = 0; c < 3; c++)
                 pal.province[i * 3 + c] = p.color[c]; });
         return pal;
     }
     // Among the four physical samples, only water carries a body type. On opposite
     // sides of a diagonal saddle their interpolation weights select lake or sea.
-    function drawnLakeAt(a, b, c, d, la, lb, lc, ld, tx, ty) {
-        const water = (z, lake) => z > 0 ? 0 : lake ? 1 : -1;
+    function drawnLakeAt(a: number, b: number, c: number, d: number, la: boolean, lb: boolean, lc: boolean, ld: boolean, tx: number, ty: number) {
+        const water = (z: number, lake: boolean) => z > 0 ? 0 : lake ? 1 : -1;
         // The bank extends through dry grid centres. At an exactly dry corner the
         // weighted sum is zero even when the only nearby water belongs to the lake.
         if ((a > 0 || la) && (b > 0 || lb) && (c > 0 || lc) && (d > 0 || ld))

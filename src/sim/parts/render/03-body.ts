@@ -1,9 +1,12 @@
-    function create(world) {
+declare const coastCtx: any;
+declare const req: any;
+declare const createWithCoast: any;
+    function create(world: any) {
         // Per-renderer coast context: snapshot generation-time warp/terrain registrations
         // from the default context, replay them into the new context, then this renderer's
         // version/scale/registries stay isolated instead of overwriting the globals.
         const coastCtx = G.Noise.createCoastContext();
-        const Hg = world.Hy || {}, Pg = world.P || {}, inherit = [];
+        const Hg = world.Hy || {}, Pg = world.P || {}, inherit: any[] = [];
         for (const A of [Hg.lakeRel, Hg.lakeSoft, Hg.lakeView, Hg.dispElev, Pg.elev]) {
             if (!A)
                 continue;

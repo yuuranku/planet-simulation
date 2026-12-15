@@ -345,3 +345,12 @@ site/engine/core/parts/worker/04-body.js
 site/engine/core/parts/worker/05-body.js
 site/engine/core/parts/worker/06-body.js
 site/engine/core/worker.js
+site/engine/core/parts/render/01-body.js
+site/engine/core/parts/render/02-body.js
+site/engine/core/parts/render/03-body.js
+site/engine/core/parts/render/05-body.js
+site/engine/core/parts/render/06-body.js
+site/engine/core/parts/render/08-body.js
+site/engine/core/parts/render/09-body.js
+site/engine/core/parts/render/12-body.js
+site/engine/core/render.js

@@ -1,5 +1,5 @@
-        const { P, Cl, K, Hy, Cv } = world;
-        const popPosition = value => {
+        const { P: PRen, Cl: ClRen, K: KRen, Hy: HyRen, Cv } = world;
+        const popPosition = (value: number) => {
             if (!(value > 0))
                 return 0;
             if (Cv.stats.populationDensityUniform)
@@ -11,64 +11,64 @@
             const lo = c ? cuts[c - 1] : 0, hi = c < cuts.length ? cuts[c] : Cv.stats.populationDensityHigh;
             return c + (hi > lo ? (lo > 0 ? Math.max(0, Math.min(1, Math.log(value / lo) / Math.log(hi / lo))) : Math.max(0, Math.min(1, (value - lo) / (hi - lo)))) : 0.5); // 档内按对数插值：密度是等比变化的
         };
-        const W = P.W, H = P.H, cW = P.cW, cH = P.cH, vW = Cv.W, vH = Cv.H;
-        const elev = P.elev, elevD = Hy.dispElev || P.elev; // elevD：与水系对齐的显示地表（湖面齐平、洼地填平、湖口开谷），只用于设色、晕渲与等高线
-        const faithful = !!(P.terrainImport && !P.terrainImport.editor); // 上传图纸：逐像素忠实；编辑器地形：按程序世界渲染
-        const surveyed = !!P.surveyedShore;
-        const authoredLakes = surveyed || !!(P.editedLakes || P.terrainImport?.editor);
+        const WRen = PRen.W, HRen = PRen.H, cWRen = PRen.cW, cHRen = PRen.cH, vW = Cv.W, vH = Cv.H;
+        const elevRen = PRen.elev, elevDRen = HyRen.dispElev || PRen.elev; // elevD：与水系对齐的显示地表（湖面齐平、洼地填平、湖口开谷），只用于设色、晕渲与等高线
+        const faithful = !!(PRen.terrainImport && !PRen.terrainImport.editor); // 上传图纸：逐像素忠实；编辑器地形：按程序世界渲染
+        const surveyedRen = !!PRen.surveyedShore;
+        const authoredLakes = surveyedRen || !!(PRen.editedLakes || PRen.terrainImport?.editor);
         // Negative authored lake samples encode depth below their local water surface.
         // Only the marine field may be tested against sea level to draw the ocean.
-        const liftedBeds = authoredLakes && Hy.lakeLv && Hy.lake.some((wet, i) => wet && elev[i] <= 0);
-        const marineElev = liftedBeds ? Float32Array.from(elev, (z, i) => z <= 0 && Hy.lake[i] ? Math.max(.5, Hy.lakeLv[i]) : z) : elev;
-        const inputLakes = authoredLakes && Hy.lakeRel ? null : P.editedLakes || P.terrainImport?.lakes;
+        const liftedBeds = authoredLakes && HyRen.lakeLv && HyRen.lake.some((wet: any, i: number) => wet && elevRen[i] <= 0);
+        const marineElev = liftedBeds ? Float32Array.from(elevRen, (z: any, i: number) => z <= 0 && HyRen.lake[i] ? Math.max(.5, HyRen.lakeLv[i]) : z) : elevRen;
+        const inputLakesRen = authoredLakes && HyRen.lakeRel ? null : PRen.editedLakes || PRen.terrainImport?.lakes;
         if (faithful) {
-            G.TerrainImport.bind(P);
-            for (const field of [elevD, Hy.lakeSoft, Hy.lakeView])
-                G.Noise.bindTerrain(field, P.terrainImport);
-            if (surveyed) G.Noise.bindSurveyedShore(marineElev, P.surveyedShore);
+            G.TerrainImport.bind(PRen);
+            for (const field of [elevDRen, HyRen.lakeSoft, HyRen.lakeView])
+                G.Noise.bindTerrain(field, PRen.terrainImport);
+            if (surveyedRen) G.Noise.bindSurveyedShore(marineElev, PRen.surveyedShore);
         }
-        const n2 = G.Noise.simplex2(world.cfg.seed + 4242), j2 = G.Noise.simplex2(world.cfg.seed + 4343);
-        const wrappedReliefNoise = G.Noise.reliefSampler(W,n2,j2);
-        const KC = Uint8Array.from(G.Climate.KOPPEN.flatMap(k => hex(k[2])));
-        const BC = Uint8Array.from(G.Climate.BIOMES.flatMap(b => hex(b[1])));
-        const SC = Uint8Array.from(G.Soil.TYPES.flatMap(t => hex(t[2])));
-        const provCountry = Int16Array.from(Cv.provinces.map(p => p.country));
-        const pal = {
+        const n2Ren = G.Noise.simplex2(world.cfg.seed + 4242), j2 = G.Noise.simplex2(world.cfg.seed + 4343);
+        const wrappedReliefNoise = G.Noise.reliefSampler(WRen,n2Ren,j2);
+        const KC = Uint8Array.from(G.Climate.KOPPEN.flatMap((k: any) => hexRen(k[2])));
+        const BC = Uint8Array.from(G.Climate.BIOMES.flatMap((b: any) => hexRen(b[1])));
+        const SC = Uint8Array.from(G.Soil.TYPES.flatMap((t: any) => hexRen(t[2])));
+        const provCountry = Int16Array.from(Cv.provinces.map((p: any) => p.country));
+        const pal: any = {
             ...humanPalette(Cv, provCountry),
-            species: Uint8Array.from(Cv.speciesLibraries.flatMap(s => s.color)),
-            plate: catPalette(P.plates.length, 0.4, 0.78, 6),
-            basin: catPalette(Hy.basinCount + 1, 0.45, 0.76, 7),
-            dejure: Uint8Array.from((Cv.dejureTitles || []).flatMap(t => t.rgb)) // 法理头衔：配色与历史时间线同一套
+            species: Uint8Array.from(Cv.speciesLibraries.flatMap((s: any) => s.color)),
+            plate: catPalette(PRen.plates.length, 0.4, 0.78, 6),
+            basin: catPalette(HyRen.basinCount + 1, 0.45, 0.76, 7),
+            dejure: Uint8Array.from((Cv.dejureTitles || []).flatMap((t: any) => t.rgb)) // 法理头衔：配色与历史时间线同一套
         };
         pal.basin.set([236, 232, 222], 0);
         // 行政制度：每个国家按制度类着色（行政制 / 封建制 / 游牧制……），同一制度的相邻国家靠国界区分
         pal.system = new Uint8Array(Math.max(1, Cv.countries.length) * 3);
         // 一种制度一种颜色（参考 CK3 政体地图），同制度的国家连成一片；附庸保留本国制度色、略浅
         if (G.AdminSys) {
-            const A = G.AdminSys, top = i => { let x = i; for (let g = 0; g < 8; g++) {
+            const A = G.AdminSys, top = (i: number) => { let x = i; for (let g = 0; g < 8; g++) {
                 const l = Cv.countries[x].liege;
                 if (l === undefined || l < 0 || l === x || !Cv.countries[l])
                     break;
                 x = l;
             } return x; };
-            Cv.countries.forEach(k => { k.sys = A.mapClass(k); });
-            Cv.countries.forEach((k, i) => { const t = top(i), cl = k.sys, c = A.COL[cl], w = t !== i ? 0.5 : 0.36; for (let j = 0; j < 3; j++)
+            Cv.countries.forEach((k: any) => { k.sys = A.mapClass(k); });
+            Cv.countries.forEach((k: any, i: number) => { const t = top(i), cl = k.sys, c = A.COL[cl], w = t !== i ? 0.5 : 0.36; for (let j = 0; j < 3; j++)
                 pal.system[i * 3 + j] = Math.round(c[j] * (1 - w) + 255 * w); });
         }
-        const cellKm = 2 * Math.PI * world.cfg.radius / W;
-        G.Noise.setCoastScale(cellKm);
+        const cellKmRen = 2 * Math.PI * world.cfg.radius / WRen;
+        G.Noise.setCoastScale(cellKmRen);
         // 地形 v2 的海岸（新世界）；旧存档为 v1；编辑器与上传图纸的海岸是作者画定的，不加扭曲。
         // Worker 里可能同时有多个渲染器（地形预览），每次出图前重设一次
         const coastV = world.cfg.terrainInput ? 1 : world.cfg.terrainV;
         G.Noise.setCoastVersion(coastV);
         // 陆地等高线层（与 worker 中 23 层 hypsometry 相同：档界按平方递增，低地加密）
-        const CLV = contourLevels(P.maxE || 6000);
-        const CPAPER = hex(COMPO.paper), CBIO = COMPO.bio.map(hex), CHYP = COMPO.hyp.map(([e, c]) => [e, c && hex(c)]), CLAKE = hex(COMPO.lake), CCOAST = hex(COMPO.coast), CWAVE = hex(COMPO.wave), CSHORE = hex(COMPO.shore), CLIFT = hex(COMPO.lift);
-        const TRIBAL = hex('#efe6d2'), WILD = hex('#f3efe6'), LAKE = hex('#a7d3ea'), COAST = hex('#3d5a73'), SEAFLAT = hex('#b9dcec'), LANDFLAT = hex('#e9e4d2');
+        const CLV = contourLevels(PRen.maxE || 6000);
+        const CPAPER = hexRen(COMPO.paper), CBIO = COMPO.bio.map(hexRen), CHYP: any = COMPO.hyp.map(([e, c]) => [e, c && hexRen(c as any)]), CLAKE = hexRen(COMPO.lake), CCOAST = hexRen(COMPO.coast), CWAVE = hexRen(COMPO.wave), CSHORE = hexRen(COMPO.shore), CLIFT = hexRen(COMPO.lift);
+        const TRIBAL = hexRen('#efe6d2'), WILD = hexRen('#f3efe6'), LAKE = hexRen('#a7d3ea'), COAST = hexRen('#3d5a73'), SEAFLAT = hexRen('#b9dcec'), LANDFLAT = hexRen('#e9e4d2');
         // 分类数据的颜色：四邻格按双线性权重混合 → 自然渐变（不出现方块）
         const SNOW_AMT = [0, 0.34, 0.86, 0.22, 0.8];
-        const civCol = (topic, vi, out) => {
-            let id = -1, arr = null;
+        const civCol = (topic: string, vi: number, out: any) => {
+            let id = -1, arr: any = null;
             if (topic === 'country' || topic === 'govern' || topic === 'heritage' || topic === 'poi') {
                 id = Cv.country[vi];
                 arr = pal.country;
@@ -123,10 +123,10 @@
         };
         const tmpC = [0, 0, 0], acc = [0, 0, 0];
         // 国家 / 实际治理 / 省份：使用全分辨率细化疆界（与矢量国界、省界完全一致）
-        const FULL = { country: 1, govern: 1, province: 1, heritage: 1, poi: 1, atlas: 1, system: 1, dejure: 1 };
+        const FULL: any = { country: 1, govern: 1, province: 1, heritage: 1, poi: 1, atlas: 1, system: 1, dejure: 1 };
         // 法理疆域：全分辨率区块编号图上的最高法理头衔；有国家而无法理头衔的土地画浅灰褐，无主之地沿用部族 / 荒野底色
-        const DJ_NONE = hex('#e4ddcf');
-        const dejureCol = (f, out, A) => {
+        const DJ_NONE = hexRen('#e4ddcf');
+        const dejureCol = (f: number, out: any, A?: any) => {
             const t = (A || Cv.dejureF)[f];
             if (t >= 0) {
                 out[0] = pal.dejure[t * 3];
@@ -140,12 +140,12 @@
             out[2] = c[2];
         };
         // 附庸国 → 直接宗主（-1 为独立）；地图上附庸只用同色系，不画斜纹
-        const VAS = (() => { const v = new Int16Array(Cv.countries.length).fill(-1); let any = false; Cv.countries.forEach((k, i) => { if (k.liege !== undefined && k.liege >= 0 && k.liege !== i) {
+        const VAS = (() => { const v = new Int16Array(Cv.countries.length).fill(-1); let any = false; Cv.countries.forEach((k: any, i: number) => { if (k.liege !== undefined && k.liege >= 0 && k.liege !== i) {
             v[i] = k.liege;
             any = true;
         } }); return any ? v : null; })();
-        const fullCol = (topic, f, out) => {
-            const y = (f / W) | 0, x = f - y * W, vi = Math.min(vH - 1, y >> 1) * vW + Math.min(vW - 1, x >> 1);
+        const fullCol = (topic: string, f: number, out: any) => {
+            const y = (f / WRen) | 0, x = f - y * WRen, vi = Math.min(vH - 1, y >> 1) * vW + Math.min(vW - 1, x >> 1);
             // 标签取政区标签场（与显示用湖岸一致）：显示为陆地的湖岸格也有国家，显示为湖面的格不画国界
             const m = POL ? POL.MF[f] : null, k = m === null ? Cv.countryF[f] : m >= 2000000 ? m - 2000000 : m >= 1000000 ? provCountry[m - 1000000] : m < -1 ? -2 : m;
             if (k >= 0) {
@@ -193,15 +193,15 @@
         // 疆界松散的国家（apply.js 标出 gradKm）：与历史时间线一样由都城向外渐淡、与相邻的部族之地相互晕开，不画硬边。
         // 软层在半分辨率网格上：松散国家的格记“预乘透明度的颜色”，无主陆地记透明（参与平均、使边缘淡出），疆界清晰的国家与水面不参与；
         // 两遍方框模糊后逐像素双线性取样，叠在部族底色上
-        const GRADK = Cv.countries.map(k => k.gradKm > 0 ? k.gradKm : 0), anyGrad = GRADK.some(v => v > 0);
-        let SOFT = null;
+        const GRADK = Cv.countries.map((k: any) => k.gradKm > 0 ? k.gradKm : 0), anyGrad = GRADK.some((v: number) => v > 0);
+        let SOFT: any = null;
         function softLayer() {
             if (SOFT || !anyGrad)
                 return SOFT;
             const N0 = vW * vH, Rk = (Cv.hist && Cv.hist.R) || world.cfg.radius || 6371;
             const L = [new Float32Array(N0), new Float32Array(N0), new Float32Array(N0), new Float32Array(N0), new Float32Array(N0)]; // R·a, G·a, B·a, a, 覆盖
-            const unit = i => { const y = (i / vW) | 0, x = i - y * vW, lon = (x + 0.5) / vW * 2 * Math.PI, lat = (0.5 - (y + 0.5) / vH) * Math.PI; return [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)]; };
-            const capU = Cv.countries.map((k, i) => GRADK[i] ? unit(k.gradCell >= 0 ? k.gradCell : 0) : null);
+            const unit = (i: number) => { const y = (i / vW) | 0, x = i - y * vW, lon = (x + 0.5) / vW * 2 * Math.PI, lat = (0.5 - (y + 0.5) / vH) * Math.PI; return [Math.cos(lat) * Math.cos(lon), Math.cos(lat) * Math.sin(lon), Math.sin(lat)]; };
+            const capU = Cv.countries.map((k: any, i: number) => GRADK[i] ? unit(k.gradCell >= 0 ? k.gradCell : 0) : null);
             for (let i = 0; i < N0; i++) {
                 if (!Cv.land[i] || Cv.ice[i])
                     continue;
@@ -219,7 +219,7 @@
                 L[3][i] = t;
             }
             const T = new Float32Array(N0), Rb = 2;
-            const pass = A => {
+            const pass = (A: any) => {
                 for (let y = 0; y < vH; y++) {
                     const row = y * vW;
                     let v = 0;
@@ -252,7 +252,7 @@
         }
         // 软层取样：返回透明度（0 表示不覆盖），颜色写入 softC
         const softC = [0, 0, 0];
-        function softAt(gx, rp) {
+        function softAt(gx: number, rp: any) {
             const L = SOFT, cov = bilinR(L[4], gx, rp, vW);
             if (!(cov > 1e-4))
                 return 0;
@@ -265,7 +265,7 @@
             return Math.min(1, a / cov);
         }
         // 文明 / 语言影响：核心浓、边缘淡，交界处两侧颜色相互渗透（与实际治理同样的渐变表达）
-        function gradient(name, arr, gw, gh) {
+        function gradient(name: string, arr: any, gw: number, gh: number) {
             const id = name === 'culture' ? Cv.culture : Cv.language, N0 = gw * gh;
             // 到异族（或无主地）边界的距离 → 影响强度
             const dd = new Float32Array(N0).fill(1e9), qq = new Int32Array(N0);
@@ -298,7 +298,7 @@
                 A[i * 3 + 2] *= Wt[i];
             }
             const R = 5;
-            const pass = (S, ch, horiz) => {
+            const pass = (S: any, ch: number, horiz: boolean) => {
                 const O = new Float32Array(S.length);
                 if (horiz)
                     for (let y = 0; y < gh; y++) {
@@ -344,40 +344,40 @@
         }
         // 预计算每格颜色表（RGB），渲染时只做无闭包的双线性混合
         const tables = new Map();
-        function table(name) {
+        function table(name: string) {
             if (tables.has(name))
                 return tables.get(name);
-            let gw, gh, fn;
+            let gw: number, gh: number, fn: any;
             if (name === 'compoBio') {
-                gw = W;
-                gh = H;
-                fn = (i, o) => { const k = Cl.biome[i], c = k === 255 || !CBIO[k] ? CPAPER : CBIO[k]; o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; };
+                gw = WRen;
+                gh = HRen;
+                fn = (i: number, o: any) => { const k = ClRen.biome[i], c = k === 255 || !CBIO[k] ? CPAPER : CBIO[k]; o[0] = c[0]; o[1] = c[1]; o[2] = c[2]; };
             }
             else if (name === 'plates') {
-                gw = cW;
-                gh = cH;
+                gw = cWRen;
+                gh = cHRen;
                 fn = plateAt;
             }
             else if (name === 'dejure' && Cv.dejureF) {
-                gw = W;
-                gh = H;
+                gw = WRen;
+                gh = HRen;
                 fn = dejureCol;
             }
             else if (name === 'dejureRoot' && Cv.dejureRootF) {
-                gw = W;
-                gh = H;
-                fn = (f, o) => dejureCol(f, o, Cv.dejureRootF);
+                gw = WRen;
+                gh = HRen;
+                fn = (f: number, o: any) => dejureCol(f, o, Cv.dejureRootF);
             }
             else if (FULL[name] && Cv.countryF) {
-                gw = W;
-                gh = H;
+                gw = WRen;
+                gh = HRen;
                 political();
-                fn = (f, o) => fullCol(name, f, o);
+                fn = (f: number, o: any) => fullCol(name, f, o);
             }
             else {
                 gw = vW;
                 gh = vH;
-                fn = (i, o) => civCol(name, i, o);
+                fn = (i: number, o: any) => civCol(name, i, o);
             }
             const arr = new Uint8Array(gw * gh * 3);
             for (let i = 0; i < gw * gh; i++) {
@@ -389,14 +389,14 @@
             if (name === 'compoBio') { // 群系水彩：在陆地上模糊约 2.5 格，交界处颜色晕开，不留硬边
                 const N0 = gw * gh, Wt = new Float32Array(N0), A = new Float32Array(N0 * 3);
                 for (let i = 0; i < N0; i++)
-                    if (Cl.biome[i] !== 255 && elev[i] > 0) {
+                    if (ClRen.biome[i] !== 255 && elevRen[i] > 0) {
                         Wt[i] = 1;
                         A[i * 3] = arr[i * 3];
                         A[i * 3 + 1] = arr[i * 3 + 1];
                         A[i * 3 + 2] = arr[i * 3 + 2];
                     }
                 const R = 2, T = new Float32Array(N0 * 3), T1 = new Float32Array(N0);
-                const pass = (S3, S1) => {
+                const pass = (S3: any, S1: any) => {
                     for (let y = 0; y < gh; y++)
                         for (let x = 0; x < gw; x++) {
                             let r = 0, g2 = 0, b2 = 0, w2 = 0;
@@ -439,13 +439,13 @@
                         arr[i * 3 + 2] = A[i * 3 + 2] / Wt[i];
                     }
             }
-            const t = { arr, gw, gh };
-            if (name === 'dejure' && Cv.dejureF && gw === W)
+            const t: any = { arr, gw, gh };
+            if (name === 'dejure' && Cv.dejureF && gw === WRen)
                 t.lab = Cv.dejureF; // 法理：按头衔取清晰边缘
-            else if (name === 'dejureRoot' && Cv.dejureRootF && gw === W)
+            else if (name === 'dejureRoot' && Cv.dejureRootF && gw === WRen)
                 t.lab = Cv.dejureRootF;
-            else if (FULL[name] && Cv.countryF && gw === W) { // 标签：省份图按省，其余按国；无国家的陆地区分名义宣称与荒野
-                const M = political().MF, toLab = name === 'province' ? (m => m) : topicOf;
+            else if (FULL[name] && Cv.countryF && gw === WRen) { // 标签：省份图按省，其余按国；无国家的陆地区分名义宣称与荒野
+                const M = political().MF, toLab = name === 'province' ? ((m: any) => m) : topicOf;
                 t.lab = name === 'province' ? M : Int32Array.from(M, topicOf);
                 t.map = toLab;
             }
@@ -453,20 +453,20 @@
             return t;
         }
         // 政区标签（全分辨率）：1000000+省 / 2000000+无省的国家 / -1 名义宣称的无主地 / -3 荒野 / -4 冰盖 / -2 水
-        const topicOf = m => m >= 2000000 ? m - 2000000 : m >= 1000000 ? provCountry[m - 1000000] : m;
+        const topicOf = (m: number) => m >= 2000000 ? m - 2000000 : m >= 1000000 ? provCountry[m - 1000000] : m;
         // 政区界线：所有陆地标签之间的界线只算一次（edges.js，与历史时间线同一套算法），国界、省界、边疆线与政区填色都取自这里
-        let POL = null;
+        let POL: any = null;
         function political() {
             if (POL || !Cv.countryF)
                 return POL;
-            const M = new Int32Array(W * H), LV = Hy.lakeView || Hy.lakeSoft, NEED = -9;
+            const M = new Int32Array(WRen * HRen), LV = HyRen.lakeView || HyRen.lakeSoft, NEED = -9;
             // 湖岸以显示用湖面（闭运算、平滑后的形状）为准：显示为湖面的格不属任何国家（国界不会伸进湖里），
             // 显示为陆地、而逐格湖泊掩膜算作湖面的格，取最近的陆上政区（湖湾尽头不会留下未填色的空白）
-            const dispLake = f => LV && Hy.lake[f] ? LV[f] > 0.5 : !!(LV && LV[f] > 0.5 && P.elev[f] > 0);
-            for (let f = 0; f < W * H; f++) {
+            const dispLake = (f: number) => LV && HyRen.lake[f] ? LV[f] > 0.5 : !!(LV && LV[f] > 0.5 && PRen.elev[f] > 0);
+            for (let f = 0; f < WRen * HRen; f++) {
                 const k = Cv.countryF[f];
                 if (k === -2) {
-                    M[f] = Hy.lake[f] && P.elev[f] > 0 && LV && !(LV[f] > 0.5) ? NEED : -2;
+                    M[f] = HyRen.lake[f] && PRen.elev[f] > 0 && LV && !(LV[f] > 0.5) ? NEED : -2;
                     continue;
                 }
                 if (k !== -4 && dispLake(f)) {
@@ -480,19 +480,19 @@
                 else if (k === -4)
                     M[f] = -4;
                 else {
-                    const vi = Math.min(vH - 1, ((f / W) | 0) >> 1) * vW + Math.min(vW - 1, (f % W) >> 1);
+                    const vi = Math.min(vH - 1, ((f / WRen) | 0) >> 1) * vW + Math.min(vW - 1, (f % WRen) >> 1);
                     M[f] = Cv.nominal[vi] >= 0 ? -1 : -3;
                 }
             }
             {
-                const qq = [], nb4 = (f, fn) => { const y = (f / W) | 0, x = f - y * W; if (y > 0)
-                    fn(f - W); if (y < H - 1)
-                    fn(f + W); fn(y * W + (x + 1) % W); fn(y * W + (x - 1 + W) % W); };
-                const ok = m => m !== -2 && m !== -4 && m !== NEED;
-                for (let f = 0; f < W * H; f++)
+                const qq: any[] = [], nb4 = (f: number, fn: any) => { const y = (f / WRen) | 0, x = f - y * WRen; if (y > 0)
+                    fn(f - WRen); if (y < HRen - 1)
+                    fn(f + WRen); fn(y * WRen + (x + 1) % WRen); fn(y * WRen + (x - 1 + WRen) % WRen); };
+                const ok = (m: number) => m !== -2 && m !== -4 && m !== NEED;
+                for (let f = 0; f < WRen * HRen; f++)
                     if (M[f] === NEED) {
                         let lab = NEED;
-                        nb4(f, j => { if (lab === NEED && ok(M[j]))
+                        nb4(f, (j: number) => { if (lab === NEED && ok(M[j]))
                             lab = M[j]; });
                         if (lab !== NEED)
                             qq.push(f, lab);
@@ -502,21 +502,21 @@
                     if (M[f] !== NEED)
                         continue;
                     M[f] = qq[i + 1];
-                    nb4(f, j => { if (M[j] === NEED)
+                    nb4(f, (j: number) => { if (M[j] === NEED)
                         qq.push(j, M[f]); });
                 }
-                for (let f = 0; f < W * H; f++)
+                for (let f = 0; f < WRen * HRen; f++)
                     if (M[f] === NEED)
                         M[f] = -3;
             }
             // 填色用的标签：湖面格也带上最近的陆上政区（低缩放时小湖隐去、显示为陆地，也不会露出空白）；界线仍用 M
             const MF = Int32Array.from(M);
             {
-                const qq = [];
-                for (let f = 0; f < W * H; f++)
-                    if (MF[f] === -2 && Hy.lake[f]) {
-                        const y = (f / W) | 0, x = f - y * W;
-                        for (const j of [y > 0 ? f - W : -1, y < H - 1 ? f + W : -1, y * W + (x + 1) % W, y * W + (x - 1 + W) % W])
+                const qq: any[] = [];
+                for (let f = 0; f < WRen * HRen; f++)
+                    if (MF[f] === -2 && HyRen.lake[f]) {
+                        const y = (f / WRen) | 0, x = f - y * WRen;
+                        for (const j of [y > 0 ? f - WRen : -1, y < HRen - 1 ? f + WRen : -1, y * WRen + (x + 1) % WRen, y * WRen + (x - 1 + WRen) % WRen])
                             if (j >= 0 && MF[j] !== -2 && MF[j] !== -4) {
                                 qq.push(f, MF[j]);
                                 break;
@@ -527,24 +527,24 @@
                     if (MF[f] !== -2)
                         continue;
                     MF[f] = qq[i + 1];
-                    const y = (f / W) | 0, x = f - y * W;
-                    for (const j of [y > 0 ? f - W : -1, y < H - 1 ? f + W : -1, y * W + (x + 1) % W, y * W + (x - 1 + W) % W])
-                        if (j >= 0 && MF[j] === -2 && Hy.lake[j])
+                    const y = (f / WRen) | 0, x = f - y * WRen;
+                    for (const j of [y > 0 ? f - WRen : -1, y < HRen - 1 ? f + WRen : -1, y * WRen + (x + 1) % WRen, y * WRen + (x - 1 + WRen) % WRen])
+                        if (j >= 0 && MF[j] === -2 && HyRen.lake[j])
                             qq.push(j, MF[f]);
                 }
             }
-            const C = G.Edges.chains(M, W, H, (a, b) => a !== -2 && b !== -2);
-            POL = { M, MF, C, I: G.Edges.index(C, W, H), topicOf };
+            const C = G.Edges.chains(M, WRen, HRen, (a: number, b: number) => a !== -2 && b !== -2);
+            POL = { M, MF, C, I: G.Edges.index(C, WRen, HRen), topicOf };
             return POL;
         }
-        const snowField = new Float32Array(W * H);
-        for (let i = 0; i < W * H; i++)
-            snowField[i] = Cl.snow[i] === 1 ? .08 + .14 * Math.max(0, Math.min(1, -Cl.Tann[i]/12)) :
-                SNOW_AMT[Cl.snow[i]] || 0;
-        const frostField = Float32Array.from(Cl.frost);
-        function bl3(t, gx, gy) {
+        const snowField = new Float32Array(WRen * HRen);
+        for (let i = 0; i < WRen * HRen; i++)
+            snowField[i] = ClRen.snow[i] === 1 ? .08 + .14 * Math.max(0, Math.min(1, -ClRen.Tann[i]/12)) :
+                SNOW_AMT[ClRen.snow[i]] || 0;
+        const frostField = Float32Array.from(ClRen.frost);
+        function bl3(t: any, gx: number, gy: number) {
             const gw = t.gw, gh = t.gh, A = t.arr;
-            const fx = gx / W * gw - 0.5, fy = Math.min(gh - 1.001, Math.max(0, gy / H * gh - 0.5));
+            const fx = gx / WRen * gw - 0.5, fy = Math.min(gh - 1.001, Math.max(0, gy / HRen * gh - 0.5));
             const x0 = Math.floor(fx), y0 = fy | 0, tx = fx - x0, ty = fy - y0;
             const xa = ((x0 % gw) + gw) % gw, xb = xa + 1 === gw ? 0 : xa + 1, r0 = y0 * gw, r1 = (y0 + 1 < gh ? y0 + 1 : y0) * gw;
             const a = (r0 + xa) * 3, b = (r0 + xb) * 3, c = (r1 + xa) * 3, d = (r1 + xb) * 3;
@@ -557,24 +557,24 @@
         // 国家 / 省份硬边填色：界线附近按最近一段政区界线（edges.js 的曲线）判断点在哪一侧——填色边界与矢量国界、省界是同一条线；
         // 查不到界线时（如只有海岸）退回 4×4 邻格按 B 样条权重取多数标签。同一标签内部（治理强度等）仍做平滑插值。
         const cIds = new Int32Array(16), cWt = new Float64Array(16), wx4 = new Float64Array(4), wy4 = new Float64Array(4);
-        const bspW = (t, o4) => { const u = 1 - t; o4[0] = u * u * u / 6; o4[1] = (3 * t * t * t - 6 * t * t + 4) / 6; o4[2] = (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6; o4[3] = t * t * t / 6; };
+        const bspW = (t: number, o4: any) => { const u = 1 - t; o4[0] = u * u * u / 6; o4[1] = (3 * t * t * t - 6 * t * t + 4) / 6; o4[2] = (-3 * t * t * t + 3 * t * t + 3 * t + 1) / 6; o4[3] = t * t * t / 6; };
         let crispLab = -9; // 最近一次 crisp() 取到的标签（松散国家的软层要知道这一像素归谁）
-        function crisp(t, gx, gy) {
-            if (surveyed) {
-                const at = Math.floor(gy) * W + ((Math.floor(gx) % W + W) % W);
-                if (elev[at] <= 0 || Hy.lake[at]) {
-                    const f = P.surveyedAnchor(gx,gy);
+        function crispRen(t: any, gx: number, gy: number) {
+            if (surveyedRen) {
+                const at = Math.floor(gy) * WRen + ((Math.floor(gx) % WRen + WRen) % WRen);
+                if (elevRen[at] <= 0 || HyRen.lake[at]) {
+                    const f = PRen.surveyedAnchor(gx,gy);
                     if (f >= 0) { crispLab=t.lab[f]; for(let j=0;j<3;j++) acc[j]=t.arr[3*f+j]; return acc; }
                 }
             }
-            const fx = gx - 0.5, fy = Math.min(H - 1.001, Math.max(0, gy - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), L = t.lab, A = t.arr;
+            const fx = gx - 0.5, fy = Math.min(HRen - 1.001, Math.max(0, gy - 0.5)), x0 = Math.floor(fx), y0 = Math.floor(fy), L = t.lab, A = t.arr;
             bspW(fx - x0, wx4);
             bspW(fy - y0, wy4);
             for (let j = 0; j < 4; j++) {
-                const yy = Math.min(H - 1, Math.max(0, y0 - 1 + j));
+                const yy = Math.min(HRen - 1, Math.max(0, y0 - 1 + j));
                 for (let k = 0; k < 4; k++) {
                     const n = j * 4 + k;
-                    cIds[n] = yy * W + ((x0 - 1 + k) % W + W) % W;
+                    cIds[n] = yy * WRen + ((x0 - 1 + k) % WRen + WRen) % WRen;
                     cWt[n] = wy4[j] * wx4[k];
                 }
             }
@@ -584,7 +584,7 @@
             for (let n = 1; uni && n < 16; n++)
                 if (L[cIds[n]] !== l0)
                     uni = false;
-            let best, bw;
+            let best: any, bw: any;
             if (uni) {
                 best = l0;
                 bw = 1;
@@ -642,8 +642,8 @@
             return acc;
         }
         // 在 (gx, gy) 处对“格 → 颜色”函数做双线性混合；gw/gh 为该数据网格尺寸
-        function blend(gx, gy, gw, gh, colorAt) {
-            const fx = gx / W * gw - 0.5, fy = Math.min(gh - 1.001, Math.max(0, gy / H * gh - 0.5));
+        function blend(gx: number, gy: number, gw: number, gh: number, colorAt: any) {
+            const fx = gx / WRen * gw - 0.5, fy = Math.min(gh - 1.001, Math.max(0, gy / HRen * gh - 0.5));
             const x0 = Math.floor(fx), y0 = fy | 0, tx = fx - x0, ty = fy - y0;
             const xa = ((x0 % gw) + gw) % gw, xb = (xa + 1) % gw, ya = y0, yb = Math.min(gh - 1, y0 + 1);
             acc[0] = acc[1] = acc[2] = 0;

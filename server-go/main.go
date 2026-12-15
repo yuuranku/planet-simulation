@@ -1,0 +1,276 @@
+// 星球推演桌面服务器：windows/server.py 的跨平台等价实现。
+//
+// 与 Python 版逐项对齐的行为:
+//   - 只监听 127.0.0.1，默认端口 18971，被占用时按顺序尝试后续 24 个端口，
+//     优先使用「本机端口.txt」里记录的上次端口（浏览器按端口分开保存世界与资料库）；
+//   - 端口被占时先探身份接口与首页内容，确认是同版本实例才复用并退出（防重复启动）；
+//   - 带版本查询参数（?v= / ?build=）的非 HTML 资源长期强缓存，其余每次校验；
+//   - .wasm 等类型按与 Python 版一致的映射返回。
+//
+// 构建产物是一个不依赖任何第三方包的独立可执行文件：把 exe 放在 site/ 文件夹旁
+// （或以 -site 指定、或在仓库根目录运行）即可，无需预装 Python/Node。
+package main
+
+import (
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// 发布工作流通过 -X main.AppVersion / -X main.Build 注入。
+var (
+	AppVersion = "dev"
+	Build      = "dev"
+)
+
+const (
+	DefaultPort  = 18971
+	PortRange    = 25
+	PortFileName = "本机端口.txt"
+	IdentityPath = "/__planet_atlas_build__"
+)
+
+var mimeOverrides = map[string]string{
+	".js":   "text/javascript",
+	".mjs":  "text/javascript",
+	".css":  "text/css",
+	".webp": "image/webp",
+	".wasm": "application/wasm",
+}
+
+func exeDir() string {
+	exe, err := os.Executable()
+	if err != nil {
+		return "."
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	return filepath.Dir(exe)
+}
+
+func findSite(flagSite string) (string, error) {
+	candidates := []string{}
+	if flagSite != "" {
+		candidates = append(candidates, flagSite)
+	}
+	if env := os.Getenv("PLANET_SITE"); env != "" {
+		candidates = append(candidates, env)
+	}
+	ed := exeDir()
+	cwd, _ := os.Getwd()
+	candidates = append(candidates,
+		filepath.Join(ed, "site"),
+		filepath.Join(cwd, "site"),
+		filepath.Join(ed, "..", "site"),
+		filepath.Join(cwd, "..", "site"),
+	)
+	for _, c := range candidates {
+		if st, err := os.Stat(filepath.Join(c, "index.html")); err == nil && !st.IsDir() {
+			abs, err := filepath.Abs(c)
+			if err == nil {
+				return abs, nil
+			}
+			return c, nil
+		}
+	}
+	return "", errors.New("未找到网页文件。请完整解压压缩包，不要移动或删除其中的文件。")
+}
+
+type handler struct {
+	site    string
+	build   []byte
+	handler http.Handler
+}
+
+func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == IdentityPath {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Content-Length", strconv.Itoa(len(h.build)))
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(h.build)
+		return
+	}
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		q := r.URL.RawQuery
+		path := r.URL.Path
+		if (strings.Contains(q, "v=") || strings.Contains(q, "build=")) && !strings.HasSuffix(path, ".html") && !strings.HasSuffix(path, "/") {
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		} else {
+			w.Header().Set("Cache-Control", "no-cache")
+		}
+	}
+	if ct, ok := mimeOverrides[strings.ToLower(filepath.Ext(r.URL.Path))]; ok {
+		w.Header().Set("Content-Type", ct)
+	}
+	h.handler.ServeHTTP(w, r)
+}
+
+// Windows bind returns Winsock error numbers, not the POSIX aliases.
+func isPortUnavailable(err error) bool {
+	if errors.Is(err, syscall.EADDRINUSE) || errors.Is(err, syscall.EACCES) {
+		return true
+	}
+	if runtime.GOOS == "windows" {
+		const wsaAccessDenied = syscall.Errno(10013)
+		const wsaAddrInUse = syscall.Errno(10048)
+		return errors.Is(err, wsaAccessDenied) || errors.Is(err, wsaAddrInUse)
+	}
+	return false
+}
+
+// startLocal 按与 Python 版相同的顺序试端口；已在运行时返回 (port, nil, nil)。
+func startLocal(site string, portFile string, build []byte) (int, net.Listener, error) {
+	entry, err := os.ReadFile(filepath.Join(site, "index.html"))
+	if err != nil {
+		return 0, nil, err
+	}
+	preferred := DefaultPort
+	if data, err := os.ReadFile(portFile); err == nil {
+		if v, err := strconv.Atoi(strings.TrimSpace(string(data))); err == nil {
+			preferred = v
+		}
+	}
+	ports := make([]int, 0, PortRange)
+	for p := DefaultPort; p < DefaultPort+PortRange; p++ {
+		ports = append(ports, p)
+	}
+	for i, p := range ports {
+		if p == preferred && i != 0 {
+			copy(ports[1:i+1], ports[:i])
+			ports[0] = p
+			break
+		}
+	}
+
+	client := &http.Client{
+		Timeout:   350 * time.Millisecond,
+		Transport: &http.Transport{Proxy: nil},
+	}
+	for _, port := range ports {
+		addr := net.JoinHostPort("127.0.0.1", strconv.Itoa(port))
+		ln, err := net.Listen("tcp", addr)
+		if err == nil {
+			return port, ln, nil
+		}
+		if !isPortUnavailable(err) {
+			return 0, nil, err
+		}
+		// 端口被占：探一下是不是同版本实例已经在跑。
+		if sameInstance(client, port, build, entry) {
+			return port, nil, nil
+		}
+	}
+	return 0, nil, errors.New("预留的本机端口都在使用中")
+}
+
+func sameInstance(client *http.Client, port int, build, entry []byte) bool {
+	base := "http://127.0.0.1:" + strconv.Itoa(port)
+	resp, err := client.Get(base + IdentityPath)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	got, err := io.ReadAll(io.LimitReader(resp.Body, int64(len(build))+1))
+	if err != nil || string(got) != string(build) {
+		return false
+	}
+	resp2, err := client.Get(base + "/index.html")
+	if err != nil {
+		return false
+	}
+	defer resp2.Body.Close()
+	head, err := io.ReadAll(io.LimitReader(resp2.Body, int64(len(entry))+1))
+	if err != nil || string(head) != string(entry) {
+		return false
+	}
+	return true
+}
+
+func openBrowser(url string) bool {
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "windows":
+		cmd = exec.Command("rundll32", "url.dll,FileProtocolHandler", url)
+	case "darwin":
+		cmd = exec.Command("open", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	if err := cmd.Start(); err != nil {
+		return false
+	}
+	go func() { _ = cmd.Wait() }()
+	return true
+}
+
+func main() {
+	siteFlag := flag.String("site", "", "site 目录路径（默认在 exe 旁或当前目录下查找）")
+	noBrowser := flag.Bool("no-browser", false, "不自动打开浏览器")
+	flag.Parse()
+
+	site, err := findSite(*siteFlag)
+	if err != nil {
+		fmt.Println(err.Error())
+		os.Exit(1)
+	}
+	portFile := filepath.Join(exeDir(), PortFileName)
+	build := []byte(Build)
+
+	port, listener, err := startLocal(site, portFile, build)
+	if err != nil {
+		fmt.Printf("本机服务启动失败，%v\n", err)
+		os.Exit(1)
+	}
+
+	// 与 Python 版一致：端口不是默认端口、或端口记录文件已存在时回写。
+	if _, serr := os.Stat(portFile); port != DefaultPort || serr == nil {
+		if werr := os.WriteFile(portFile, []byte(strconv.Itoa(port)), 0o644); werr != nil {
+			fmt.Println("本目录不可写，本次使用的端口无法保存。")
+		}
+	}
+
+	url := fmt.Sprintf("http://127.0.0.1:%d/?v=%s", port, AppVersion)
+	fmt.Printf("星球推演 %s 已启动。\n", AppVersion)
+	fmt.Println(url)
+	if port != DefaultPort {
+		fmt.Printf("正在使用备用端口 %d。浏览器按端口分开保存世界和资料库。切回原端口的方法见使用说明。\n", port)
+	}
+	if !*noBrowser {
+		if !openBrowser(url) {
+			fmt.Println("请在浏览器中打开上面的地址。")
+		}
+	}
+	if listener == nil {
+		// 已有同版本实例在运行，复用它并退出（与 Python 版一致）。
+		return
+	}
+
+	srv := &http.Server{
+		Handler: &handler{site: site, build: build, handler: http.FileServer(http.Dir(site))},
+	}
+	// 浏览器加载六十多个引擎脚本时复用长连接，Go 默认即支持 HTTP/1.1 keep-alive。
+	done := make(chan os.Signal, 1)
+	signal.Notify(done, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		<-done
+		_ = srv.Close()
+	}()
+	fmt.Println("请保持此窗口打开，关闭窗口即可停止。")
+	if err := srv.Serve(listener); err != nil && !errors.Is(err, http.ErrServerClosed) {
+		fmt.Printf("本机服务启动失败，%v\n", err)
+		os.Exit(1)
+	}
+}

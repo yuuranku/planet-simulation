@@ -354,3 +354,5 @@ site/engine/core/parts/render/08-body.js
 site/engine/core/parts/render/09-body.js
 site/engine/core/parts/render/12-body.js
 site/engine/core/render.js
+/windows/desktop/bin/
+/windows/desktop/obj/

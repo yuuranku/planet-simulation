@@ -906,7 +906,7 @@
         return { paths, cut: cut.size ? cut : null, replaced, exact, mouths, rejected };
     }
     // 汇流和点读共享气候场的周期储水与融雪计算。
-    function runoffSeasons(Cl: any, i: number, elevation: any, seasonal: any) {
+    function runoffSeasons(Cl: any, i: number, elevation: any, seasonal?: any) {
         return G.Climate.waterYear(Cl.Ts, Cl.Ps, i, elevation, seasonal);
     }
 

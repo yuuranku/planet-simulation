@@ -311,6 +311,11 @@ test('declarative registrations validate ranges and overlaps', async () => {
   assert.equal(w.modRuntime.periods.length, 1);
   assert.equal(w.modRuntime.regions.length, 1);
   assert.equal(w.modRuntime.metrics[0].modId, 'register.pkg');
+  const derived = ModHost.deriveMetrics(w, { stats: { population: 1000 } });
+  assert.equal(derived.length, 1);
+  assert.equal(derived[0].scope, 'world');
+  assert.deepEqual(derived[0].labels, ['双倍']);
+  assert.equal(derived[0].rows[0].values[0], 2000);
   const overlap = packFor('overlap.pkg', { intents: [{ op: 'set', target: 'period', entry: { ...period, from: 150, until: 250 } }] });
   await setup(overlap, w);
   for (const perm of ['read', 'register']) await ModHost.grant(w, overlap.mod, 'fixture', perm);

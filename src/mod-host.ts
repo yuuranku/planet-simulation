@@ -24,7 +24,7 @@
             sha256(bytes: Uint8Array | string): Promise<string>; digestBytes(value: unknown): string; stable(value: unknown): string;
             LIMITS: Record<string, number>; HOST_API: string; ABI: number; STATE_SCHEMA: number; PERMISSIONS: readonly string[];
         };
-        ModManifest: { describe(key: string): { scope: string; type: string; label: string; validate: (v: string) => boolean } | undefined; validate(input: unknown): Json; plan(items: unknown): unknown; SCHEMA: Record<string, unknown> };
+        ModManifest: { describe(key: string): { scope: string; type: string; label: string; validate: (v: string) => boolean } | undefined; validate(input: unknown): Json; plan(items: unknown): unknown; SCHEMA: Record<string, unknown>; evaluate(items: unknown, world: unknown, index?: number): { name: string; x?: number; y?: number; values: (number | null)[] }[] };
         Config?: { APP_VERSION?: string };
         HumanRules?: unknown;
         indexedDB?: IDBFactory;
@@ -607,10 +607,30 @@
         });
     }
 
+    type DerivedMetric = { modId: string; scope: string; labels: string[]; rows: { name: string; x?: number; y?: number; values: (number | null)[] }[]; error?: string };
+    // Host-free evaluation of registered derived metrics against the caller's read-only view (never writes world state).
+    function deriveMetrics(world: WorldState, view?: Json | null): DerivedMetric[] {
+        const ov = overlayOf(world);
+        const source: unknown = json(view) ? view : world;
+        const result: DerivedMetric[] = [];
+        for (const block of ov.metrics) {
+            if (!Array.isArray(block.rows) || !block.rows.length) continue;
+            const labels = block.rows.map((row) => typeof row.label === 'string' ? row.label : '指标').slice(0, 32);
+            const pkg = { schema: 1, id: 'runtime.metric', name: block.modId, version: '1.0.0', gameVersions: ['9999.0.0.0'], scope: block.scope, system: block.rows };
+            try {
+                const rows = M.evaluate([pkg], source, 0).slice(0, 128).map((row) => ({ name: row.name, ...(typeof row.x === 'number' ? { x: row.x } : {}), ...(typeof row.y === 'number' ? { y: row.y } : {}), values: row.values.slice(0, 32) }));
+                result.push({ modId: block.modId, scope: block.scope, labels, rows });
+            } catch (e) {
+                result.push({ modId: block.modId, scope: block.scope, labels, rows: [], error: e instanceof Error ? e.message : String(e) });
+            }
+        }
+        return result;
+    }
+
     Object.assign(G, {
         ModHost: Object.freeze({
             useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, hasGrant, installPackage, packages, storedFiles, overlayOf,
-            run, runAuto, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, HostError,
+            run, runAuto, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, HostError,
         }),
     });
 })(globalThis);

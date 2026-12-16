@@ -19,6 +19,7 @@
             runtimeExport(world: Json): Json; runtimeImport(world: Json, payload: unknown): Promise<{ revision: number; modules: number }>;
             bindModule(world: Json, mod: Mod, moduleId: string): Promise<void>; unbindModule(world: Json, mod: Mod, moduleId: string): Promise<void>;
             runAuto(world: Json, phase: string, view?: Json | null): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }>;
+            deriveMetrics(world: Json, view?: Json | null): { modId: string; scope: string; labels: string[]; rows: { name: string; x?: number; y?: number; values: (number | null)[] }[]; error?: string }[];
         };
     };
     const S = G as typeof globalThis & Scope;
@@ -213,6 +214,18 @@
             }
             list.append(section);
         }
+        try {
+            for (const block of S.ModHost.deriveMetrics(world, app?.data ?? null)) {
+                const sec = el('section');
+                sec.append(el('h3', '派生指标 · ' + block.modId + ' · ' + block.scope));
+                if (block.error) sec.append(el('p', '暂无数据：' + block.error));
+                for (const row of block.rows.slice(0, 8)) {
+                    const values = block.labels.map((label, i) => label + ' ' + (row.values[i] == null ? '暂无' : String(row.values[i]))).join('；');
+                    sec.append(el('p', row.name + '：' + values));
+                }
+                list.append(sec);
+            }
+        } catch { /* derived metrics are optional display */ }
     }
     async function open(): Promise<void> {
         const d = await ensureDialog();

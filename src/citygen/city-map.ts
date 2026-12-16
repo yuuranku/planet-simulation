@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix7', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix8', document.baseURI));
                     worker.onmessage = event => {
                         workerCrashCount = 0;
                         const job = pending.get(event.data.id);
@@ -343,7 +343,7 @@ interface CityMapCreateOptions {
             notify('');
             refreshUpdateButton();
         }
-        function joinHarborRoadLayers(city: SVGElement, harbor: SVGElement, cityPlan: any) {
+        function joinHarborRoadLayers(city: SVGElement, harbor: SVGElement, cityPlan: { gridCellKilometres: number }) {
             const ground = harbor.querySelector('.city-harbor-ground');
             if (!ground)
                 return;

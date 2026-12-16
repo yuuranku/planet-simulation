@@ -2,7 +2,7 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
 declare const ImageHeightmap: any;
-importScripts('assets/png-decoder-libs.js?build=1705-fix7', 'png-decoder.js?build=1705-fix7', '../core/image-heightmap.js?build=1705-fix7');
+importScripts('assets/png-decoder-libs.js?build=1705-fix8', 'png-decoder.js?build=1705-fix8', '../core/image-heightmap.js?build=1705-fix8');
 const progress = (message: string) => (postMessage as any)({ type: 'progress', message });
 const checkSize = (width: number, height: number) => {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 4 || height < 2 || width > 16384 || height > 16384 || width * height > 67108864)
@@ -38,7 +38,7 @@ self.onmessage = async (event: MessageEvent) => {
             const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
             try {
                 checkSize(bitmap.width, bitmap.height);
-                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), ctx: any = canvas.getContext('2d', { willReadFrequently: true });
+                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), ctx = canvas.getContext('2d', { willReadFrequently: true })!;
                 ctx.drawImage(bitmap, 0, 0);
                 decoded = { width: bitmap.width, height: bitmap.height, bitDepth: 8, data: ctx.getImageData(0, 0, bitmap.width, bitmap.height).data };
             }
@@ -52,7 +52,7 @@ self.onmessage = async (event: MessageEvent) => {
         const png = PngDecoder.encodeHeightmap(result.width, result.height, result.gray);
         (postMessage as any)({ ...result, type: 'ready', bytes: png, mime, sourceWidth: decoded.width, sourceHeight: decoded.height }, [png.buffer, result.gray.buffer]);
     }
-    catch (error: any) {
-        (postMessage as any)({ type: 'error', message: error.message || '图片处理失败，请更换图片重试。' });
+    catch (error: unknown) {
+        (postMessage as any)({ type: 'error', message: error instanceof Error && error.message || '图片处理失败，请更换图片重试。' });
     }
 };

@@ -1,12 +1,16 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-field.js?build=1705-fix7', '../core/creation.js?build=1705-fix7');
-const wasmUrl = new URL('terrain-analysis.wasm?build=1705-fix7', self.location.href);
+importScripts('../core/coast-field.js?build=1705-fix8', '../core/creation.js?build=1705-fix8');
+const wasmUrl = new URL('terrain-analysis.wasm?build=1705-fix8', self.location.href);
 let nativeReady: Promise<void> | undefined;
 self.onmessage = async (event: MessageEvent) => {
     const { data } = event;
     try {
-        const mask = (self as any).Creation.flipMask(data.doc, data.base);
+        // importScripts 把 G.Creation / G.AtlasCoastField 注册为 Worker 全局；此处按具体契约读取。
+        const creation = Reflect.get(self, 'Creation') as CreationWorkerApi | undefined;
+        const coast = Reflect.get(self, 'AtlasCoastField') as AtlasCoastFieldApi | undefined;
+        if (!creation || !coast) throw new Error('Creation 或 AtlasCoastField 脚本未加载');
+        const mask = creation.flipMask(data.doc, data.base);
         if (mask) {
             // 只加载一次 WASM（与主 Worker 的 nativeReady ??= 同模式）；非 application/wasm MIME 时回退 arrayBuffer，失败降级 JS 兜底。
             nativeReady ??= (async () => {
@@ -17,17 +21,17 @@ self.onmessage = async (event: MessageEvent) => {
                 }
                 return await WebAssembly.instantiate(await res.arrayBuffer());
             })()
-                .then(({ instance }: WebAssembly.WebAssemblyInstantiatedSource) => (self as any).AtlasCoastField.bind(instance))
-                .catch(() => (self as any).AtlasCoastField.bindFallback());
+                .then(({ instance }: WebAssembly.WebAssemblyInstantiatedSource) => coast.bind(instance))
+                .catch(() => coast.bindFallback());
             await nativeReady;
         }
-        const field = mask ? (self as any).Creation.coastField((self as any).Creation.coastSource(data.doc, data.base)) : null;
-        const transfer = mask ? [mask.buffer, field.sdf.buffer, field.hard.buffer] : [];
+        const field = mask ? creation.coastField(creation.coastSource(data.doc, data.base)) : null;
+        const transfer = mask && field ? [mask.buffer, field.sdf.buffer, field.hard.buffer] : [];
         (self as any).postMessage({ mask, field }, transfer);
     }
     catch (e: unknown) {
-        const msg = e && typeof e === 'object' && 'message' in e && (e as { message?: unknown }).message
-            ? (e as { message?: unknown }).message
+        const msg = e instanceof Error && e.message
+            ? e.message
             : String(e);
         (self as any).postMessage({ error: msg });
     }

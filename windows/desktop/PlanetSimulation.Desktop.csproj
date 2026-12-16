@@ -8,13 +8,29 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>PlanetSimulation</AssemblyName>
+    <!-- 唯一版本来源：src/ui/config.ts 的 APP_VERSION；程序集版本、文件版本、产品版本与 manifest 共用，不维护独立手写版本号。 -->
+    <AppVersionSource>$(MSBuildProjectDirectory)\..\..\src\ui\config.ts</AppVersionSource>
+    <AppVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(AppVersionSource)')), "APP_VERSION\s*=\s*'([^']+)'").Groups[1].Value)</AppVersion>
+    <Version>$(AppVersion)</Version>
+    <AssemblyVersion>$(AppVersion)</AssemblyVersion>
+    <FileVersion>$(AppVersion)</FileVersion>
+    <InformationalVersion>$(AppVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+    <AssemblyTitle>星球推演</AssemblyTitle>
+    <AssemblyDescription>星球推演 Windows 桌面客户端</AssemblyDescription>
+    <Description>星球推演 Windows 桌面客户端</Description>
+    <Company>星球推演项目</Company>
     <Product>星球推演</Product>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
   </PropertyGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.Web.WebView2" Version="1.0.4370.26" />
-    <Content Include="../../site/**/*">
+    <!-- 与 scripts/payload-info.cjs 的 EXCLUDED_DIRS 保持一致：分段中间碎片不随客户端发布。 -->
+    <Content Include="../../site/**/*"
+             Exclude="../../site/engine/app/parts/**;../../site/engine/core/parts/**;../../site/engine/core/history/parts/**;../../site/engine/town/lab/**">
       <Link>site/%(RecursiveDir)%(Filename)%(Extension)</Link>
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
@@ -29,5 +45,24 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </Content>
+    <Resource Include="app.ico" />
   </ItemGroup>
+
+  <!-- 构建前置检查：防止网页资源或 WASM 缺失时仍编译出无法启动的客户端。 -->
+  <Target Name="ValidateDesktopPrerequisites" BeforeTargets="BeforeBuild">
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(AppVersion)', '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'))"
+           Text="无法从 src/ui/config.ts 的 APP_VERSION 解析客户端版本号（实际值：'$(AppVersion)'）。唯一版本来源必须存在且为 x.y.z.b 四段格式。" />
+    <Error Condition="'$(Version)' != '$(AppVersion)'"
+           Text="Version=$(Version) 与唯一版本来源 APP_VERSION=$(AppVersion) 不一致；请勿单独覆盖客户端版本号。" />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\index.html')"
+           Text="缺少 site/index.html：网页运行资源尚未构建。请在仓库根目录执行 npm run build:all（需要 Rust 时再执行 npm run build:wasm），或直接使用 node scripts/windows-desktop-build.cjs 一键构建。" />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\engine\index.html') OR !Exists('$(MSBuildProjectDirectory)\..\..\site\engine\core\worker.js')"
+           Text="site/engine 运行资源不完整。请在仓库根目录执行 npm run build:all 后重试。" />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\engine\app\terrain-analysis.wasm')"
+           Text="缺少 site/engine/app/terrain-analysis.wasm：请在仓库根目录执行 npm run build:wasm（需要 Rust wasm32-unknown-unknown 目标），或使用 node scripts/windows-desktop-build.cjs。" />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\engine\globe\globe-bundle.js') OR !Exists('$(MSBuildProjectDirectory)\..\..\site\engine\app\world-package.js') OR !Exists('$(MSBuildProjectDirectory)\..\..\site\engine\town\town-worker.js')"
+           Text="关键打包产物（globe-bundle.js / world-package.js / town-worker.js）缺失。请在仓库根目录执行 npm run build:all 后重试。" />
+    <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\engine\data\earth\earth.planet.zip')"
+           Text="缺少内置地球资源 site/engine/data/earth/earth.planet.zip，请确认仓库检出完整。" />
+  </Target>
 </Project>

@@ -55,7 +55,7 @@
     const tx = (mode: any, fn: any) => openDB().then((db: any) => new Promise((res, rej) => { const t = db.transaction('drafts', mode), q = fn(t.objectStore('drafts')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('草稿读写失败')); }));
     async function gzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> { if (typeof CompressionStream !== 'function')
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
-    function gzipDraft(doc: any): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1705-fix7'); const done = (fn: (v: any) => void, value: unknown) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: Record<string, unknown> = {}; for (const k of Object.keys(doc))
+    function gzipDraft(doc: any): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1705-fix8'); const done = (fn: (v: any) => void, value: unknown) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: Record<string, unknown> = {}; for (const k of Object.keys(doc))
         if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
             snapshot[k] = doc[k]; snapshot._summaryLakes = S?.doc === doc ? analysisLakes(S) : doc.generatedLakes || doc.currentLakes; worker.postMessage(snapshot); }); }
     async function gunzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b)
@@ -67,7 +67,7 @@
     catch (e) {
         return [];
     } };
-    const storeList = (a: any) => localStorage.setItem(LIST_KEY, JSON.stringify(a));
+    const storeList = (a: unknown) => localStorage.setItem(LIST_KEY, JSON.stringify(a));
     async function saveDraft(doc: any, thumb: any) {
         const id = doc.id, name = doc.name, W = doc.W;
         const countries = doc.countries.length, cities = doc.cities.length;
@@ -86,7 +86,7 @@
             throw new Error('草稿数据格式无效');
         return C.validate(C.unpack(await gunzip(new Uint8Array(await blob.arrayBuffer()))));
     }
-    async function deleteDraft(id: any) {
+    async function deleteDraft(id: string) {
         const list = listDrafts(), entry = list.find(d => d.id === id);
         storeList(list.filter(d => d.id !== id));
         try {
@@ -696,6 +696,29 @@
             e.preventDefault();
             e.returnValue = true;
         });
+        // 桌面宿主关闭协商：只暴露查询与按请求 ID 回执的草稿保存入口，WebView2 原生窗口不会触发 beforeunload。
+        const desktopHost = window.top || window;
+        desktopHost.__planetDesktopHasUnsavedChanges = () => Boolean(on && S && (S.dirty || S.saveP || S.stroke || dragCity?.moved || S.saveErr));
+        desktopHost.__planetDesktopSaveDraft = (requestId: string) => {
+            const st = S;
+            const reply = (saved: boolean) => {
+                const webview = desktopHost.chrome?.webview || window.chrome?.webview;
+                if (webview)
+                    webview.postMessage(JSON.stringify({ type: 'draft-save-result', requestId, saved }));
+            };
+            if (!on || !st) {
+                reply(true);
+                return;
+            }
+            if (st.stroke || dragCity?.moved) {
+                reply(false);
+                return;
+            }
+            clearTimeout(st.saveT);
+            void flushSave().then(() => {
+                reply(S === st && on && !st.dirty && !st.saveP && !st.saveErr);
+            }, () => reply(false));
+        };
         document.addEventListener('visibilitychange', () => {
             if (document.visibilityState === 'hidden' && on && S.dirty && !S.stroke)
                 void flushSave();

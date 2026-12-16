@@ -218,6 +218,9 @@
     const HEIGHT_AUX = { elev: true, depth: true, lakes: true, snow: false, coast: true, landform: false, style: 'default', borders: false, nominal: false, gray: false };
     // ---------- 界面 ----------
     let dlg: any, S: any, job: any = null;
+    // 桌面宿主关闭前读取：导出任务（含取消/收尾）未结束前不得退出。
+    const desktopHost = window.top || window;
+    desktopHost.__planetDesktopIsExporting = () => Boolean(job);
     function readPrefs(): any {
         try {
             return JSON.parse(localStorage.getItem(PREFS) as string) || {};
@@ -673,12 +676,19 @@
         dlg.addEventListener('cancel', (e: any) => { if (job)
             e.preventDefault(); });
     }
-    function status(text: string, p?: any): void {
+    function status(text: string, p?: number | null): void {
         $('.xp-status', dlg).innerHTML = text;
         const bar = $('.xp-prog', dlg);
         bar.hidden = p == null;
         if (p != null)
             bar.firstElementChild.style.width = (Math.max(0, Math.min(1, p)) * 100).toFixed(1) + '%';
+    }
+    // WebView2 宿主用原生保存对话框接管下载，真实结果以客户端通知栏为准；浏览器仍显示已导出。
+    function statusAfterDownload(doneText: string, pendingText: string): void {
+        if (window.__planetDesktopHost)
+            status(pendingText, null);
+        else
+            status(doneText, 1);
     }
     let jobSeq = 0;
     function open(): void {
@@ -814,7 +824,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1705-fix7');
+        const worker = new Worker('app/export-worker.js?build=1705-fix8');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {
@@ -833,7 +843,9 @@
             throw CANCEL;
         const name = `${safeName(w.name)}-高程图-${ow}x${oh}${lonTag()}.svg`;
         save(blob, name);
-        status(`已导出 <b>${esc(name)}</b> · ${fmtBytes(blob.size)} · ${use.length} 个高度档 · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`, 1);
+        statusAfterDownload(
+            `已导出 <b>${esc(name)}</b> · ${fmtBytes(blob.size)} · ${use.length} 个高度档 · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`,
+            `导出数据已生成，保存结果会显示在客户端通知栏：<b>${esc(name)}</b> · ${fmtBytes(blob.size)}`);
     }
     async function exportGray(j: any, w: any): Promise<void> {
         status('测算海拔范围…', 0);
@@ -888,7 +900,9 @@
         rate.height = ow * oh / ((performance.now() - j.t0) / 1000);
         const name = `${safeName(w.name)}-灰度高程-${o.depth}bit-${ow}x${oh}-黑${lo}m-白${hi}m${lonTag()}.png`;
         save(blob, name);
-        status(`已导出 <b>${esc(name)}</b> · ${fmtBytes(blob.size)} · 实际海拔 ${fmtM(mn)} 至 ${fmtM(mx)}${clipped ? ` · ${clipped} 个像素超出黑白点被截平` : ''} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`, 1);
+        statusAfterDownload(
+            `已导出 <b>${esc(name)}</b> · ${fmtBytes(blob.size)} · 实际海拔 ${fmtM(mn)} 至 ${fmtM(mx)}${clipped ? ` · ${clipped} 个像素超出黑白点被截平` : ''} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`,
+            `导出数据已生成，保存结果会显示在客户端通知栏：<b>${esc(name)}</b> · ${fmtBytes(blob.size)}`);
     }
     function overlayPainter(w: any, o: any, ow: number): any {
         const map = app().map, k = ow / w.W, paths = map?.paths;
@@ -1070,7 +1084,9 @@
         rate.map = ow * oh / ((performance.now() - j.t0) / 1000);
         const name = `${safeName(w.name)}-晕渲底图-${o.sea === 'gray' ? '灰' : '蓝'}-${ow}x${oh}${lonTag()}.${o.format}`;
         save(r.blob, name);
-        status(`已导出 <b>${esc(name)}</b> · ${fmtBytes(r.blob.size)} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`, 1);
+        statusAfterDownload(
+            `已导出 <b>${esc(name)}</b> · ${fmtBytes(r.blob.size)} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`,
+            `导出数据已生成，保存结果会显示在客户端通知栏：<b>${esc(name)}</b> · ${fmtBytes(r.blob.size)}`);
     }
     async function exportTopics(j: any, w: any): Promise<void> {
         const o = S.topics, m = o.m, ow = w.W * m, oh = w.H * m, format = o.format;
@@ -1155,12 +1171,15 @@
         }
         if (blob) {
             save(blob, name);
-            status(`已导出 <b>${esc(name)}</b> · ${fmtBytes(blob.size)} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`, 1);
+            statusAfterDownload(
+                `已导出 <b>${esc(name)}</b> · ${fmtBytes(blob.size)} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`,
+                `导出数据已生成，保存结果会显示在客户端通知栏：<b>${esc(name)}</b> · ${fmtBytes(blob.size)}`);
         }
         else { // 超过 ZIP 上限：逐张下载
             for (const f of files)
                 save(f.blob, f.name);
-            status(`已分别导出 ${files.length} 个文件 · 共 ${fmtBytes(total2)}`, 1);
+            statusAfterDownload(`已分别导出 ${files.length} 个文件 · 共 ${fmtBytes(total2)}`,
+                `已生成 ${files.length} 个文件 · 共 ${fmtBytes(total2)}；请在客户端逐个确认保存位置。`);
         }
     }
     function exportPoiGazetteer(): void {
@@ -1212,7 +1231,8 @@
         }
         const blob = new Blob([md.join('\n')], { type: 'text/markdown;charset=utf-8' });
         save(blob, `${wName.replace(/[\\/:*?"<>|]/g, '_')}-奇观大工志.md`);
-        status(`已导出《${esc(wName)} · 奇观大工志.md》`, 1);
+        statusAfterDownload(`已导出《${esc(wName)} · 奇观大工志.md》`,
+            `已生成《${esc(wName)} · 奇观大工志.md》，保存结果会显示在客户端通知栏。`);
     }
     G.ExportStudio = { open, _png: PngStream, _zip: zipStore, _state: () => S };
 })(window);

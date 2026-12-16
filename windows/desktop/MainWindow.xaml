@@ -4,14 +4,31 @@
         xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="星球推演"
         Width="1280" Height="820" MinWidth="420" MinHeight="320"
+        Icon="/PlanetSimulation;component/app.ico"
         WindowStartupLocation="CenterScreen"
-        Loaded="InitializeAsync">
+        Loaded="InitializeAsync"
+        Closing="OnWindowClosing">
     <Grid Background="#0C0D10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
         <wv2:WebView2 x:Name="Browser" Visibility="Collapsed" />
         <TextBlock x:Name="Status"
                    Margin="32" HorizontalAlignment="Center" VerticalAlignment="Center"
                    Foreground="#F2EFE6" FontSize="16" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite"
                    Text="正在打开星球推演…" />
+        <!-- WebView2 使用独立 HWND，消息栏需要独占一行以免被网页遮挡。 -->
+        <Border x:Name="DownloadNotice" Grid.Row="1"
+                Padding="14,10"
+                HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                MaxWidth="640" CornerRadius="6"
+                Background="#E91B2026"
+                Visibility="Collapsed"
+                AutomationProperties.LiveSetting="Polite">
+            <TextBlock x:Name="DownloadNoticeText"
+                       Foreground="#FFF8EE" TextWrapping="Wrap" />
+        </Border>
     </Grid>
 </Window>

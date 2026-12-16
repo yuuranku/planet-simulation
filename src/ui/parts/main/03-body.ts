@@ -875,8 +875,14 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         return { blob: await G.WorldPackage.encode(file, G.WorldAssets, rec.builtin ? await G.BuiltinEarth.archive() : null), markers, names };
     }
     const secs = (ms: any) => Math.max(1, Math.round(ms / 1000));
+    // 直接写文件不触发 WebView2 DownloadStarting，直到写入、关闭流并记录句柄后才可退出。
+    let worldExports = 0;
+    if (G.__planetDesktopHost)
+        (G.top || G).__planetDesktopIsSavingWorld = () => worldExports > 0;
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
     async function exportWorld(rec: any, mode?: any, extra?: any) {
+        worldExports++;
+        try {
         let data: any;
         try {
             data = await worldFile(rec, extra);
@@ -903,31 +909,47 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
         }
         if (canPick()) {
+            let handle;
             try {
-                const h = await window.showSaveFilePicker({ suggestedName: `${rec.name}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
-                await writeHandle(h, blob);
-                await files.set(rec, h);
-                renderFileInfo();
-                toastMain(`已保存到你选的位置「${h.name}」（${APP_VER}）：${tail}之后“保存到世界文件”会直接更新这个文件。`, 7000);
-                return true;
+                handle = await window.showSaveFilePicker({ suggestedName: `${rec.name}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
             }
             catch (e: any) {
                 if (e.name === 'AbortError')
                     return false; // 用户取消
-                download(blob, rec.name);
-                if (!(window as any).AndroidDownload)
-                    toastMain(`当前环境不允许选择保存位置（例如页面嵌在其他页面中），已下载到浏览器默认的下载文件夹；在新标签页打开本页即可自选位置。${tail}`, 8000);
-                return true;
+                if (!['SecurityError', 'NotAllowedError'].includes(e.name)) {
+                    toastMain(`选择保存位置失败：${e.message || e.name}`, 8000);
+                    return false;
+                }
+            }
+            if (handle) {
+                try {
+                    await writeHandle(handle, blob);
+                    await files.set(rec, handle);
+                    renderFileInfo();
+                    toastMain(`已保存到你选的位置「${handle.name}」（${APP_VER}）：${tail}之后“保存到世界文件”会直接更新这个文件。`, 7000);
+                    return true;
+                }
+                catch (e: any) {
+                    if (e.name !== 'AbortError')
+                        toastMain(`世界文件写入失败：${e.message || e.name}。原世界存档仍保留。`, 9000);
+                    return false;
+                }
             }
         }
         download(blob, rec.name);
-        if (!(window as any).AndroidDownload)
+        if (G.__planetDesktopHost)
+            toastMain('世界文件已生成，请在系统保存对话框中确认；最终保存状态会显示在客户端通知栏。', 7000);
+        else if (!(window as any).AndroidDownload)
             toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
-        return true;
+        return !G.__planetDesktopHost;
+        }
+        finally {
+            worldExports--;
+        }
     }
-    function download(blob: any, name: any) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+    function download(blob: Blob, name: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
     // 各处显示“已关联的世界文件”
-    async function fileInfo(key: any) { const h = await files.get(key); return h ? h.name : ''; }
+    async function fileInfo(key: string) { const h = await files.get(key); return h ? h.name : ''; }
     function renderFileInfo() {
         document.querySelectorAll('[data-fileinfo]').forEach(async (el: any) => { const n = await fileInfo(el.dataset.filever || el.dataset.fileinfo); el.hidden = !n; if (n)
             el.querySelector('b')!.textContent = n; });
@@ -1085,11 +1107,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             G.RelLib.show();
         if (act === 'species')
             G.SpeciesLib.show();
-        if ((act === 'export' || act === 'saveAs') && appMain.data) {
-            const rec: any = await saveWorld();
-            if (rec)
-                exportWorld(rec, act === 'saveAs' ? 'saveAs' : undefined);
-        }
+        if ((act === 'export' || act === 'saveAs') && appMain.data)
+            await exportWorld(saveWorld(), act === 'saveAs' ? 'saveAs' : undefined);
         if (act === 'import')
             pickImport();
         if (act === 'wizard')
@@ -1114,11 +1133,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             else
                 mainDollar('map').toBlob((b2: any) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b2); a.download = `${appMain.data.stats.worldName}星.png`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); });
         }
-        if (act === 'share' && appMain.data) {
-            const rec: any = await saveWorld();
-            if (rec)
-                exportWorld(rec, 'saveAs');
-        }
+        if (act === 'share' && appMain.data)
+            await exportWorld(saveWorld(), 'saveAs');
     });
     let toastT: any = 0;
     appMain.toast = (s: any, ms: any) => toastMain(s, ms);

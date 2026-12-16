@@ -30,7 +30,7 @@
       "genericAny": 2
     },
     "src/citygen/city-map.ts": {
-      "colonAny": 98,
+      "colonAny": 97,
       "genericAny": 7,
       "asAny": 13,
       "arrayAny": 10
@@ -41,9 +41,6 @@
     },
     "src/citygen/city-style.ts": {
       "colonAny": 9
-    },
-    "src/citygen/city-worker.ts": {
-      "colonAny": 2
     },
     "src/coast-field.ts": {
       "doubleAssert": 3,
@@ -326,7 +323,7 @@
       "asAny": 1
     },
     "src/sim/parts/worker/01-body.ts": {
-      "colonAny": 30,
+      "colonAny": 29,
       "arrayAny": 5
     },
     "src/sim/parts/worker/02-body.ts": {
@@ -936,7 +933,7 @@
       "colonAny": 2
     },
     "src/town/site.ts": {
-      "colonAny": 41,
+      "colonAny": 39,
       "arrayAny": 8,
       "asAny": 3
     },
@@ -1001,14 +998,14 @@
       "asAny": 2
     },
     "src/ui/creation-coast-worker.ts": {
-      "asAny": 7
+      "asAny": 2
     },
     "src/ui/creation-human-preview.ts": {
       "colonAny": 65,
       "doubleAssert": 1
     },
     "src/ui/creation-save-worker.ts": {
-      "asAny": 4
+      "asAny": 2
     },
     "src/ui/deep-map.ts": {
       "colonAny": 129,
@@ -1029,7 +1026,7 @@
       "colonAny": 19
     },
     "src/ui/export-studio.ts": {
-      "colonAny": 128,
+      "colonAny": 127,
       "arrayAny": 11,
       "asAny": 4,
       "genericAny": 6
@@ -1054,7 +1051,7 @@
       "colonAny": 10
     },
     "src/ui/image-import-worker.ts": {
-      "colonAny": 4,
+      "colonAny": 2,
       "asAny": 3
     },
     "src/ui/inscribe.ts": {
@@ -1088,7 +1085,7 @@
       "doubleAssert": 1
     },
     "src/ui/map-import.ts": {
-      "colonAny": 53,
+      "colonAny": 49,
       "genericAny": 1,
       "asAny": 1,
       "doubleAssert": 1
@@ -1112,7 +1109,7 @@
       "asAny": 3
     },
     "src/ui/parts/creation-studio/01-body.ts": {
-      "colonAny": 165,
+      "colonAny": 163,
       "asAny": 2
     },
     "src/ui/parts/creation-studio/02-body.ts": {
@@ -1123,7 +1120,7 @@
       "colonAny": 163
     },
     "src/ui/parts/creation-studio/04-body.ts": {
-      "colonAny": 235,
+      "colonAny": 229,
       "asAny": 5
     },
     "src/ui/parts/creation-studio/05-body.ts": {
@@ -1136,7 +1133,7 @@
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 200,
+      "colonAny": 199,
       "asAny": 5,
       "genericAny": 1
     },
@@ -1145,9 +1142,9 @@
       "asAny": 3
     },
     "src/ui/parts/main/03-body.ts": {
-      "colonAny": 224,
+      "colonAny": 220,
       "arrayAny": 1,
-      "asAny": 3
+      "asAny": 2
     },
     "src/ui/parts/map/01-body.ts": {
       "colonAny": 267,

@@ -365,12 +365,12 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705-fix7');
+        worker = new Worker('core/worker.js?build=1705-fix8');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
     }
-    function postMain(m: any) { worker.postMessage(m); }
+    function postMain(m: Record<string, unknown>) { worker.postMessage(m); }
     function call(type: any, payload: any): any {
         const id = ++seq;
         const promise = new Promise((resolve: any, reject: any) => { pending.set(id, { resolve, reject, type }); try {

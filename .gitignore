@@ -358,6 +358,8 @@ site/engine/core/parts/render/12-body.js
 site/engine/core/render.js
 /windows/desktop/bin/
 /windows/desktop/obj/
+/windows/desktop-tests/bin/
+/windows/desktop-tests/obj/
 server-go/payload/
 server-go/payload-info.json
 server-go/payload-manifest.json

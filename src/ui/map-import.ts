@@ -77,7 +77,7 @@ interface MapImportScope {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise<any>((resolve, reject) => {
-            const worker = new Worker('app/image-import-worker.js?build=1705-fix7');
+            const worker = new Worker('app/image-import-worker.js?build=1705-fix8');
             let finished = false;
             const done = (error?: unknown, value?: unknown) => { if (finished)
                 return; finished = true; worker.terminate(); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };
@@ -181,7 +181,7 @@ interface MapImportScope {
                 if (mask) {
                     // 与推演共用环绕连通规则，标注按预览尺寸估算的内湖与小岛。
                     const W = canvas.width, H = canvas.height, lakes = G.TerrainImport.inlandLakes(mask, W, H);
-                    const color = (i: any,r: any,g: any,b: any) => { image.data[i*4]=r; image.data[i*4+1]=g; image.data[i*4+2]=b; };
+                    const color = (i: number, r: number, g: number, b: number) => { image.data[i*4]=r; image.data[i*4+1]=g; image.data[i*4+2]=b; };
                     for (let i = 0; i < lakes.length; i++)
                         if (lakes[i]) color(i, 48, 211, 222);
                     G.TerrainImport.components(mask, W, H, true, (cells: any) => {

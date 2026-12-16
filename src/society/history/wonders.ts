@@ -93,8 +93,8 @@
         const seedWonder = (baseSeed ^ 0x574e4452 ^ Math.imul(rollIdx + 1, 0x9e3779b1)) | 0;
         const subRnd = (key: string) => mulberry32(seedWonder ^ hash32(String(key)));
 
-        const densityMul = DENSITY_MUL[(cfg && cfg.wonderDensity) || 'normal'] || 1.0;
-        const survMul = SURVIVAL_MUL[(cfg && cfg.wonderSurvival) || 'normal'] || 1.0;
+        const densityMul = (cfg?.wonderFrequency ?? 1) * (DENSITY_MUL[(cfg && cfg.wonderDensity) || 'normal'] || 1.0);
+        const survMul = (cfg?.wonderRetention ?? 1) * (SURVIVAL_MUL[(cfg && cfg.wonderSurvival) || 'normal'] || 1.0);
         const magic = world.M?.settings;
         const locateMagic = magic && G.MagicCivil.region(world);
         const mythLvl = magic ? 3 : MYTH_LEVEL[(cfg && cfg.wonderMyth) || 'legend'] ?? 1;
@@ -990,7 +990,7 @@
 
         // ==================== 阶段 C：大航海视野版「世界奇观榜」 ====================
         const wonderLists = [];
-        const contactYear = (Pol.events || []).find((e: any) => e.kind === 'discovery' || e.kind === 'nwLane')?.year ?? Infinity;
+        const contactYear = (Pol.events || []).find((e: {kind:string;year:number}) => e.kind === 'discovery' || e.kind === 'nwLane')?.year ?? Infinity;
         const checkpoints = [
             { id: 'list-classical', era: '古典时代末', y: Math.min(E, 3450) },
             { id: 'list-medieval',  era: '中世纪末',   y: Math.min(E, 4420) },

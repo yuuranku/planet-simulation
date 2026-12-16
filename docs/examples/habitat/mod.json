@@ -1,0 +1,54 @@
+{
+  "schema": 1,
+  "id": "demo.habitat",
+  "version": "1.0.0",
+  "gameVersions": [
+    "1.7.*"
+  ],
+  "name": "温带栖息地",
+  "scope": "cells",
+  "system": [
+    {
+      "key": "warm",
+      "label": "温度达标",
+      "op": "gte",
+      "a": "temperature",
+      "b": 8
+    },
+    {
+      "key": "cool",
+      "label": "未超过耐热上限",
+      "op": "lte",
+      "a": "temperature",
+      "b": 26
+    },
+    {
+      "key": "wet",
+      "label": "年降水达标",
+      "op": "gte",
+      "a": "rainfall",
+      "b": 500
+    },
+    {
+      "key": "band",
+      "label": "适温",
+      "op": "multiply",
+      "a": "warm",
+      "b": "cool"
+    },
+    {
+      "key": "suitable",
+      "label": "适温陆地",
+      "op": "multiply",
+      "a": "land",
+      "b": "band"
+    },
+    {
+      "key": "habitat",
+      "label": "适生区",
+      "op": "multiply",
+      "a": "suitable",
+      "b": "wet"
+    }
+  ]
+}

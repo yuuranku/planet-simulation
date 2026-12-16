@@ -543,7 +543,30 @@
             out.era = out.endYear >= INDUSTRIAL_FROM ? 2 : 1;
             out.ageLabel = ageLabel(out.endYear);
         }
-        if (st.modSnapshot?.length) out.modVisuals = G.ModManifest.pick(G.ModManifest.restore(st.modSnapshot),'map','town');
+        if (st.modSnapshot?.some((m:{scope?:string})=>m.scope==='cells')) out.modCells=true;
+        if (st.modSnapshot?.length) {
+            const rules=G.ModManifest.restore(st.modSnapshot);
+            const regions=G.ModManifest.regionRules(st.modSnapshot);
+            if(regions.length)out.regionRules=regions;
+            out.modVisuals=G.ModManifest.pick(rules,'map','town');
+            if(rules['agriculture.soilExponent'])out.soilExponent=Number(rules['agriculture.soilExponent']);
+            if(rules['agriculture.irrigation'])out.irrigationGain=Number(rules['agriculture.irrigation']);
+            if(rules['settlement.floodPenalty'])out.floodPenalty=Number(rules['settlement.floodPenalty']);
+            if(rules['cities.capitalWeight'])out.capitalWeight=Number(rules['cities.capitalWeight']);
+            if(rules['cities.metroWeight'])out.metroWeight=Number(rules['cities.metroWeight']);
+            if(rules['cities.townWeight'])out.townWeight=Number(rules['cities.townWeight']);
+            if(rules['population.foodDaily'])out.foodDaily=Number(rules['population.foodDaily']);
+            if(rules['population.habitatExponent'])out.habitatExponent=Number(rules['population.habitatExponent']);
+            if(rules['wonders.frequency'])out.wonderFrequency=Number(rules['wonders.frequency']);
+            if(rules['wonders.survival'])out.wonderRetention=Number(rules['wonders.survival']);
+            if(rules['water.channelThreshold'])out.channelThreshold=Number(rules['water.channelThreshold']);
+            if(rules['geology.plateSpeed'])out.plateSpeed=Number(rules['geology.plateSpeed']);
+            if(rules['climate.tropicalEdge'])out.tropicalEdge=Number(rules['climate.tropicalEdge']);
+            if(rules['climate.polarEdge'])out.polarEdge=Number(rules['climate.polarEdge']);
+            if(rules['agriculture.yield'])out.foodMultiplier=Number(rules['agriculture.yield']);
+            if(rules['cities.urbanShare'])out.urbanShare=Number(rules['cities.urbanShare']);
+            if(rules['roads.level'])out.transport=Number(rules['roads.level']);
+        }
         return out;
     }
     function gridFor(radiusKm: number) { const k = Math.round(2 * Math.PI * radiusKm / 18.48 / 544); return 544 * Math.max(2, Math.min(5, k)); }

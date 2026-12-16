@@ -1,0 +1,44 @@
+{
+  "schema": 1,
+  "id": "demo.agropolis",
+  "version": "1.0.0",
+  "gameVersions": [
+    "1.7.*"
+  ],
+  "name": "高产都市",
+  "scope": "countries",
+  "system": [
+    {
+      "key": "density",
+      "label": "人口与面积之比",
+      "op": "divide",
+      "a": "pop",
+      "b": "area"
+    }
+  ],
+  "rules": {
+    "agriculture.yield": "1.8",
+    "cities.urbanShare": "0.48",
+    "cities.capitalWeight": "2.5",
+    "roads.level": "2",
+    "wonders.frequency": "1.3"
+  },
+  "regions": [
+    {
+      "target": "agriculture",
+      "field": "rainfall",
+      "low": 0,
+      "high": 250,
+      "factor": 1,
+      "offset": 0.3
+    },
+    {
+      "target": "capacity",
+      "field": "coastal",
+      "low": 1,
+      "high": 1,
+      "factor": 1.25,
+      "offset": 0
+    }
+  ]
+}

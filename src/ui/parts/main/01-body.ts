@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705-fix8');
+        worker = new Worker('core/worker.js?build=1705-fix9');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -849,6 +849,7 @@
             G.Timeline.reset();
         m.cfg = genCfg;
         appMain.data = m;
+        G.NativeMods?.syncSystems?.(appMain.state?.modSnapshot,m,map);
         G.DeepMap.reset(appMain);
         appMain.magic = m.magic ? G.MagicMap.create(m) : null;
         if (!m.magic && appMain.topics.geo === 'magic') appMain.topics.geo = 'terrain';

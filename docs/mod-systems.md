@@ -1,0 +1,72 @@
+# 声明式世界扩展（草案）
+
+## 影响生成结果的规则
+
+将下表的键写在 mod.json 的 rules 内，值用十进制字符串。创建世界时绑定组合。参数作用于使用该算法的生成阶段，已有世界不会因安装新包而变化。手工地图、固定历史或外部资料可能绕过部分生成步骤。默认不启用任何修改。道路等级限整数。
+
+| 键 | 含义 | 范围 |
+|---|---|---|
+| `agriculture.soilExponent` | 土壤敏感度 | 0.1–3 |
+| `agriculture.irrigation` | 灌溉增益 | 0–4 |
+| `settlement.floodPenalty` | 泛滥惩罚 | 0–1 |
+| `cities.capitalWeight` | 首都吸引力 | 0.1–6 |
+| `cities.metroWeight` | 大都会权重 | 0.1–10 |
+| `cities.townWeight` | 城镇权重 | 0.1–5 |
+| `population.foodDaily` | 每日能量需求 | 1000–5000 |
+| `population.habitatExponent` | 宜居敏感度 | 0.1–3 |
+| `wonders.frequency` | 奇观生成倍率 | 0.1–3 |
+| `wonders.survival` | 奇观留存倍率 | 0–2 |
+| `water.channelThreshold` | 河道流量阈值倍率 | 0.5–3 |
+| `geology.plateSpeed` | 板块运动倍率 | 0.2–3 |
+| `climate.tropicalEdge` | 热带环流边界纬度 | 18–42 |
+| `climate.polarEdge` | 极地环流边界纬度 | 44–74 |
+| `agriculture.yield` | 农业产能倍率 | 0.25–4 |
+| `cities.urbanShare` | 城镇人口分配比例 | 0.01–0.95 |
+| `roads.level` | 交通等级 | 0–2 |
+
+### 区域写入
+
+参见 [高产都市](examples/agropolis/mod.json)。顶层 regions 的每条规则用 field 在 low 到 high 的闭区间内筛选格子。可用 temperature、rainfall、biome、climate、slope（归一化）、coastal（0 或 1）。农业和宜居度只处理非冰陆地。capacity 仅影响已适宜定居的区域。
+
+每次执行 新值 = 旧值 × factor + offset，按依赖排序及包内顺序生效。factor 范围 0–4，offset 范围 −1–1。agriculture 和 habitability 每步限制在 0–1，capacity 从倍率 1 开始，每步限制在 0–4。每包最多 16 条，组合最多 24 条。修改的是人文计算，地表群系本身不改变。
+
+## 分布图与指标
+
+[城市电网](examples/power/mod.json) 估算城市日供需，[温带栖息地](examples/habitat/mod.json) 计算适生条件。导入示例 mod.json，启用并保存组合，新建世界，在地图底栏选择「系统指标」。选择指标后点「显示图层」，正值绿、负值红，点大小随绝对值增大。显示当前世界数据，应用人文编辑后重新读取。无坐标的对象仅提供列表。支持搜索和分页。模组定义随世界快照保存，派生值按需计算。
+
+顶层 scope 默认 world，可用下表的集合名逐条计算（上限 16384 条），或 cells 读取环境采样点（最多 128×64）。cities 可读 pop、capitalFlag、seatFlag，countries 可读 pop、area。cells 提供 elevation、temperature、rainfall、biome、climate、lake、flow、frost、irrigation、land。坐标为 x、y。year 是世界结束年份。地表采样不能代表精确边界。
+
+| 领域 | 输入 | 可用于 |
+| --- | --- | --- |
+| 人口 | `population` 总人口、`populationDensityMean` 有人居住陆地平均人口密度 | 估算粮食、能源需求 |
+| 聚落与行政 | `cities` 城市、`countries` 国家、`provinces` 省份 | 计算平均每国城市数 |
+| 物种与部落 | `species` 物种资料库条目、`tribes` 部落 | 统计资料覆盖和部落规模（数量） |
+| 文化 | `cultures` 文化、`languages` 语言、`religions` 宗教 | 比较文化、语言条目数量 |
+| 工程与交通 | `works` 工程、`bridges` 桥梁、`forts` 要塞 | 估算每百城设施数 |
+| 地标 | `heritage` 遗产、`naturals` 自然景观、`wonders` 奇观 | 自定义景观评分 |
+| 水文 | `rivers` 河流、`smallLakes` 小湖、`deltas` 三角洲、`basinCount` 流域数 | 计算河流与流域数量比 |
+| 板块 | `plates` 板块 | 统计世界构造复杂度 |
+| 魔法 | `magicEnabled` 有魔法数据为 1，否则为 0 | 控制魔法加成 |
+
+除人口两项、流域数和魔法标志外，均取世界视图数组长度。视图可能简化或省略内容，空数组计零，缺失或非数组显示暂无数据。物种条目数不能代表野外种群数。
+
+## 编写方式
+
+在已有 mod.json 顶层添加下面的 system 数组。示例假设每人每天用电 8 千瓦时，换算成每日兆瓦时。系数由作者自行设定。
+
+```json
+{
+  "system": [
+    {"key":"daily","label":"每日用电量（千瓦时）","op":"multiply","a":"population","b":8},
+    {"key":"mwh","label":"每日用电量（兆瓦时）","op":"divide","a":"daily","b":1000}
+  ]
+}
+```
+
+每包 1–32 行。a、b 可填常数、输入名、同包前面定义的指标名。支持 add、subtract、multiply、divide、min、max、gt、gte、lt、lte、eq、abs、floor。比较返回 0 或 1，abs 和 floor 的 b 填 0。除零或缺数据的结果及后续依赖项显示暂无数据。不同包独立命名，禁止执行脚本。旧版客户端不认识 system，将拒绝加载。
+
+## 范围与限制
+
+问卷、18 个向导数值和工程、奇观选项属于预填，玩家可以修改。system 用来计算指标和图层，不能写回世界。算法写入必须通过前述明确支持的 rules 和 regions。客户端不执行包内代码。
+
+尚未提供任意修改国界、制度、语言、物种、文化和宗教资料库、重建城市建筑、创建历史事件、继续历史推演或保存独立动态系统状态的接口。新增写入目标需要本体实现校验、依赖重算、存档兼容和回归测试。

@@ -26,3 +26,14 @@
   .ob-foot .libs:has(#openNativeMods) :is(.g,span){display:none}
   .ob-foot .libs:has(#openNativeMods) b{letter-spacing:0}
 }
+
+#shell:not([data-mode="map"]) #modReportButton { display:none }
+#modReportButton { flex:none; cursor:pointer; color:inherit; background:transparent; border:1px solid currentColor }
+body > #modReportButton { position:fixed; bottom:12px; left:12px; z-index:5 }
+#modReport { max-height:75vh; max-width:85vw; overflow:auto; overflow-wrap:anywhere; padding:1.5rem }
+#modReport::backdrop { background:#10182588 }
+
+#modReport { width:38rem; color:var(--ink,#202830); background:var(--ground,#fff); border:1px solid currentColor }
+#modReport :is(button,input,select) { padding:.4em; margin:.2em; max-width:100%; font:inherit }
+#modReport > div > div { display:flex; justify-content:space-between; gap:1rem; padding:.4rem; border-bottom:1px solid #8884 }
+#modReport > div { max-height:40vh; overflow:auto }

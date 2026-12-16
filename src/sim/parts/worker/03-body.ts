@@ -573,6 +573,16 @@
     }
     function publishWorld(nextWorld: any, post: any, type: string, id?: any, renderer?: any, reuseGeography: boolean = false) {
         const { P, K, Cl, Hy, cfg } = nextWorld, Cv = mapSociety(nextWorld);
+        const modCells:Record<string,number>[]=[];
+        if(cfg.modCells){
+            const step=Math.max(1,Math.ceil(P.W/128),Math.ceil(P.H/64));
+            for(let y=Math.floor(step/2);y<P.H;y+=step)for(let x=Math.floor(step/2);x<P.W;x+=step){
+                const i=y*P.W+x;
+                modCells.push({x,y,elevation:P.elev[i],temperature:Cl.Tann?.[i],rainfall:Cl.Pann?.[i],
+                    biome:Cl.biome?.[i],climate:Cl.koppen?.[i],lake:+!!Hy.lake?.[i],flow:Hy.q?.[i],
+                    frost:Cl.frost?.[i],irrigation:Hy.irrigationReliability?.[i],land:+(P.elev[i]>0&&!Hy.lake?.[i])});
+            }
+        }
         const nextRenderer = renderer || GWor.Render.create({ ...nextWorld, Cv });
         // 35 层等高线（档界按平方递增，低地加密；每 6 层一条计曲线，与原 23 层的计曲线同位）+ 海深线的档位
         const landLevels = GWor.Render.contourLevels(P.maxE || 6000);
@@ -707,7 +717,7 @@
         const myWorldGen = ++worldGen;
         // 地图先就绪：栅格瓦片不依赖覆盖层，越早发 ready 越早开始渲染
         post({
-            type, id, worldGen: myWorldGen, W: P.W, H: P.H, info, modVisuals: cfg.modVisuals, stats: Cv.stats, pal, topicAnchors: topicAnchors(Cv),
+            type, id, worldGen: myWorldGen, W: P.W, H: P.H, info, modCells, modVisuals: cfg.modVisuals, stats: Cv.stats, pal, topicAnchors: topicAnchors(Cv),
             magic: nextWorld.M ? magicView(nextWorld.M) : null,
             species: Cv.speciesLibraries.map((s: any) => ({ ...s, name: s.label })), forts: Cv.forts,
             ...(reuseGeography ? { reuseGeography: true } : {

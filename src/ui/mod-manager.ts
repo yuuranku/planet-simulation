@@ -6,8 +6,10 @@
         WorldStore:{openDb(name:string,version:number,store:string,options:{blockedMessage:string}):Promise<IDBDatabase>};
         NativeMods:unknown;
         ModManifest:{
+            evaluate(items:unknown,world:unknown,index:number):Result[];
             resolve(input:unknown,version:string):readonly ModItem[];
             analyze(items:readonly ModItem[],version:string):{rules:ModRules;overrides:readonly ModOverride[]};
+            settings(rules:ModRules):Record<string,unknown>;
             presets(rules:ModRules,questions:unknown):ModRules;
             pick(rules:ModRules,...scopes:string[]):ModRules;
             restore(input:unknown):ModRules;
@@ -18,7 +20,7 @@
     };
     const M = G.ModManifest, version = G.Config.APP_VERSION;
     const dbName = 'planet-native-mods-1';
-    type ModItem = {id:string; name:string; version:string; rules:Record<string,string>;
+    type ModItem = {regions?:readonly unknown[];system?:readonly {label:string}[];id:string; name:string; version:string; rules:Record<string,string>;
         requires:Record<string,string>; gameVersions:readonly string[]; conflicts:readonly string[];
         author?:string; description?:string; license?:string; homepage?:string};
     type ModState = {packages:ModItem[]; current:number; profiles:{name:string;order:string[]}[]; revision:number};
@@ -48,7 +50,7 @@
       <p>只影响下一次创建的世界。已有世界沿用创建时保存的模组快照。关闭将放弃未保存的更改。</p>
       <section><select aria-label="当前组合"></select><button id="mcRename">改名</button><button id="mcNew">复制组合</button>
       <button id="mcDelete">删除组合</button><button id="mcExport">导出组合</button><button id="mcReset">恢复原版</button><button id="mcImport">导入 JSON / ZIP</button>
-      <input type="file" hidden accept=".json,.zip"><select id="mcFilter" aria-label="筛选模组"><option value="all">全部</option><option value="on">已启用</option><option value="off">已禁用</option><option value="theme">外观</option><option value="preset">向导预设</option></select><input type="search" placeholder="搜索名称或 ID"></section>
+      <input type="file" hidden accept=".json,.zip"><select id="mcFilter" aria-label="筛选模组"><option value="all">全部</option><option value="on">已启用</option><option value="off">已禁用</option><option value="system">系统</option><option value="theme">外观</option><option value="preset">向导预设</option></select><input type="search" placeholder="搜索名称或 ID"></section>
       <main></main><footer aria-live="polite"></footer><button id="mcSave">保存组合</button> <button id="mcReport">导出诊断</button>`;
     // The visible home page belongs to the shell. Keep storage and the
     // world lifecycle in the engine, with the dialog in the active document.
@@ -144,7 +146,8 @@
             }
             const filter=el('#mcFilter').value;
             if(filter==='on' && !active().includes(id) || filter==='off' && active().includes(id)) continue;
-            if(filter==='preset' && !Object.keys(M.pick(m.rules,'wizard')).length) continue;
+            if(filter==='system' && !m.regions?.length && !m.system?.length && !Object.keys(M.pick(m.rules,'simulation')).length) continue;
+            if(filter==='preset' && !Object.keys(M.pick(m.rules,'wizard','poi')).length) continue;
             if(filter==='theme' && !Object.keys(M.pick(m.rules,'ui','map','town')).length) continue;
             if (!(m.name + id).toLowerCase().includes(q)) continue;
             const row = document.createElement('article'), name = document.createElement('span');
@@ -156,7 +159,7 @@
                 b.onclick = () => { fn(); render(); };
                 row.append(b);
             };
-            name.textContent = m.name + ' · ' + id + '  ' + Object.entries(m.rules).map(([k,v]) =>
+            name.textContent = m.name + (m.regions?.length?' · 区域规则 × '+m.regions.length:'')+(m.system?.length?' · 指标 × '+m.system.length:'') + ' · ' + id + '  ' + Object.entries(m.rules).map(([k,v]) =>
                 M.describe(k)?.label+' '+k+' '+(M.describe(k)?.type==='bitmap'?'9×9':v)).join('  ');
             const info = document.createElement('small');
             info.textContent = [m.author,m.description,m.license,m.homepage].filter(Boolean).map(v=>v+' · ').join('')+'适用 '+m.gameVersions.join(' / ')+
@@ -307,7 +310,7 @@
     function selection() {
         const applied = new WeakSet();
         let selected:boolean|undefined;
-        return (st:{a:Record<string,string>;modSnapshot?:readonly ModItem[]}) => {
+        return (st:{a:Record<string,string>;custom?:Record<string,unknown>;poi?:ModRules;modSnapshot?:readonly ModItem[]}) => {
             if (applied.has(st.a)) return;
             applied.add(st.a);
             delete st.modSnapshot;
@@ -315,8 +318,95 @@
             selected ??= confirm('使用当前组合创建世界？取消将使用原版。\n'+saved.map(key).join('\n'));
             if (!selected) return;
             st.modSnapshot=structuredClone(saved);
-            Object.assign(st.a,M.presets(compile(saved),G.Config.Q));
+            const rules=compile(saved);
+            Object.assign(st.a,M.presets(rules,G.Config.Q));
+            Object.assign(st.custom??={},M.settings(rules));
+            Object.assign(st.poi??={},M.pick(rules,'poi'));
         };
     }
-    G.NativeMods={ready,apply,open:button.onclick,selection};
+    type Result={name:string;x?:number;y?:number;values:(number|null)[]};
+    type View={W:number;vw:number;vh:number;draw():void;toScreen(x:number,y:number):number[]};
+    let overlay:{view:View;points:number[][]}|undefined;
+    function drawLayer(ctx:CanvasRenderingContext2D,view:View,copies:number[]){
+        if(!overlay || overlay.view!==view)return;
+        ctx.save();
+        ctx.globalAlpha=.72;
+        for(const k of copies)for(const [x,y,v] of overlay.points){
+            const [sx,sy]=view.toScreen(x+k*view.W,y);
+            if(sx<-6||sy<-6||sx>view.vw+6||sy>view.vh+6)continue;
+            ctx.fillStyle=v<0?'#fc6755':'#00a89d';
+            const r=2+4*Math.sqrt(Math.abs(v));
+            ctx.fillRect(sx-r,sy-r,r*2,r*2);
+        }
+        ctx.restore();
+    }
+    function syncSystems(items:ModItem[]|undefined,world:unknown,view:View) {
+        overlay=undefined;
+        host.getElementById('modReport')?.remove();
+        host.getElementById('modReportButton')?.remove();
+        if(!items?.some(m=>m.system))return;
+        const make=<T extends keyof HTMLElementTagNameMap>(tag:T,text='')=>{
+            const node=host.createElement(tag);node.textContent=text;return node;
+        };
+        const report=make('dialog'), launch=make('button','系统指标'), close=make('button','关闭');
+        const systems=make('select'), fields=make('select'), pager=make('span'), body=make('div');
+        const back=make('button','上一页'), next=make('button','下一页');
+        const layer=make('button','显示图层'), off=make('button','关闭图层');
+        const status=make('p'), search=make('input');
+        search.placeholder='搜索对象';
+        systems.setAttribute('aria-label','系统');fields.setAttribute('aria-label','指标');
+        items.forEach((m,i)=>{if(m.system){const opt=make('option',m.name);opt.value=String(i);systems.append(opt);}});
+        let rows:Result[]=[],page=0;
+        function renderPage(){
+            const col=fields.selectedIndex, q=search.value.trim();
+            const result=q?rows.filter(r=>r.name.includes(q)):rows;
+            const pages=Math.max(1,Math.ceil(result.length/30));
+            page=Math.min(pages-1,Math.max(0,page));
+            pager.textContent=' '+(page+1)+' / '+pages+' · '+result.length+' 项 ';
+            back.disabled=!page;next.disabled=page+1>=pages;
+            body.replaceChildren();
+            for(const row of result.slice(page*30,page*30+30)){
+                const line=make('div'), value=row.values[col];
+                line.append(make('span',row.name),make('strong',value==null?'暂无数据':value.toLocaleString('zh-CN',{maximumFractionDigits:3})));
+                body.append(line);
+            }
+        }
+        function clearLayer(){overlay=undefined;view.draw();}
+        function update(){
+            rows=M.evaluate(items!,world,Number(systems.value));
+            status.textContent='当前世界 · 绿色为正，红色为负，零值隐藏';
+            layer.disabled=!rows.some(r=>Number.isFinite(r.x)&&Number.isFinite(r.y));
+            page=0;renderPage();
+        }
+        systems.onchange=()=>{
+            fields.replaceChildren();
+            for(const metric of items[Number(systems.value)].system??[])fields.append(make('option',metric.label));
+            search.value='';update();
+        };
+        search.oninput=fields.onchange=()=>{page=0;renderPage();};
+        back.onclick=()=>{page--;renderPage();};
+        next.onclick=()=>{page++;renderPage();};
+        off.onclick=clearLayer;
+        layer.onclick=()=>{
+            const points:number[][]=[];
+            let max=0;
+            for(const row of rows){
+                const value=row.values[fields.selectedIndex];
+                if(!value||!Number.isFinite(row.x)||!Number.isFinite(row.y))continue;
+                max=Math.max(max,Math.abs(value));
+                points.push([row.x!,row.y!,value]);
+            }
+            for(const point of points)point[2]/=max;
+            overlay={view,points};report.close();view.draw();
+        };
+        report.id='modReport';
+        report.setAttribute('aria-label','世界系统指标');
+        launch.id='modReportButton';
+        close.onclick=()=>report.close();
+        launch.onclick=()=>{if(!report.open){if(!fields.length)systems.dispatchEvent(new Event('change'));report.showModal();}};
+        report.append(close,systems,fields,search,status,layer,off,make('hr'),back,pager,next,body);
+        host.body.append(report);
+        (host.getElementById('statusbar')??host.body).append(launch);
+    }
+    G.NativeMods={drawLayer,syncSystems,ready,apply,open:button.onclick,selection};
 })(globalThis);

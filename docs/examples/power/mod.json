@@ -1,0 +1,47 @@
+{
+  "schema": 1,
+  "id": "demo.power",
+  "version": "1.0.0",
+  "gameVersions": [
+    "1.7.*"
+  ],
+  "name": "城市电网",
+  "scope": "cities",
+  "system": [
+    {
+      "key": "base",
+      "label": "基础供电量 MWh",
+      "op": "multiply",
+      "a": "pop",
+      "b": 0.006
+    },
+    {
+      "key": "extra",
+      "label": "首都附加 MWh",
+      "op": "multiply",
+      "a": "capitalFlag",
+      "b": 800
+    },
+    {
+      "key": "supply",
+      "label": "日供电量 MWh",
+      "op": "add",
+      "a": "base",
+      "b": "extra"
+    },
+    {
+      "key": "demand",
+      "label": "每日用电量 MWh",
+      "op": "multiply",
+      "a": "pop",
+      "b": 0.008
+    },
+    {
+      "key": "balance",
+      "label": "每日余缺 MWh",
+      "op": "subtract",
+      "a": "supply",
+      "b": "demand"
+    }
+  ]
+}

@@ -62,7 +62,7 @@
         // A narrow island or an ice-free valley can be smaller than the coarse
         // water/ice majority. Represent each disconnected area at its land anchor.
         const unresolved = new Uint8Array(FW * PSoc.H);
-        const coarse = (f: any) => (Math.floor(f / FW) >> 1) * WSoc + ((f % FW) >> 1);
+        const coarse = (f: number) => (Math.floor(f / FW) >> 1) * WSoc + ((f % FW) >> 1);
         const worldTree = PSoc.ancient?.tree, ringSea = PSoc.ancient?.ring;
         const treePixel = worldTree ? worldTree.y * FW + worldTree.x : -1;
         const treeCell = worldTree ? coarse(treePixel) : -1;
@@ -215,6 +215,21 @@
         // 宜居度 / 土地潜力
         // 1.6.3 土壤：新世界（sv ≥ 1）按土类肥力计入农业潜力——冲积土、黑土、火山灰土最肥，盐碱、冻土、泥炭与石质薄土最瘦；
         // 旧世界仍按柯本带粗估，原样重放
+        // Evaluate only active targets; no per-cell object construction.
+        type LocalRule={target:string;field:string;low:number;high:number;factor:number;offset:number};
+        const localRules:LocalRule[]=cfg.regionRules??[];
+        const cropRules=localRules.filter(r=>r.target==='agriculture');
+        const homeRules=localRules.filter(r=>r.target==='habitability');
+        const capacityRules=localRules.filter(r=>r.target==='capacity');
+        function localValue(i:number,value:number,rules:LocalRule[],upper:number){
+            for(const rule of rules){
+                const v=rule.field==='temperature'?T[i]:rule.field==='rainfall'?Pr[i]:
+                    rule.field==='climate'?kop[i]:rule.field==='biome'?biome[i]:
+                    rule.field==='slope'?slopeN[i]:Number(!!oceanCoast[i]);
+                if(v>=rule.low&&v<=rule.high)value=clampSoc(value*rule.factor+rule.offset,0,upper);
+            }
+            return value;
+        }
         const soilF = cfg.soilV >= 1 && G.Soil ? G.Soil.coarseFertility({ P: PSoc, Cl, Hy, cfg }, WSoc, HSoc) : null;
         const pot = new Float32Array(N), hab = new Float32Array(N);
         const magicLand = magicLandUse(options.M, { W: WSoc, H: HSoc, cellKm, cosL });
@@ -241,7 +256,7 @@
             // 灌溉可缓冲暖季缺水；湿季盈水在平坦河漫滩更容易积涝。
             const drought = dry * (1 - 0.65 * waterSupply), flooding = excess * fs * (0.6 + 0.4 * riv);
             const harvest = (1 - 0.30 * drought) * (1 - 0.20 * flooding) * (1 - 0.12 * thermal);
-            const soilResponse = Math.pow(soil, 0.78);
+            const soilResponse = Math.pow(soil, cfg.soilExponent ?? 0.78);
             pot[i] = productiveWindow * fs * fe * soilResponse * harvest;
             if (histV >= 2) {
                 // 1.6.5 农业潜力（只看气候、河流与地势，不看位置；以地球前工业时代的人口分布为参照校准系数）：
@@ -264,7 +279,7 @@
                 // 蓄水能改善旱地，仍受热量、坡度和土壤限制。宜居度只经下方食物供给项计入一次。
                 const gain = magicLand(i, fy);
                 const base = gain > 0 ? Math.max(pot[i], .28 * fs * fe * soilResponse * fitHeat/cells) : pot[i];
-                pot[i] = clampSoc(pot[i] + gain * base, 0, 1);
+                pot[i] = clampSoc(pot[i] + (cfg.irrigationGain ?? 1) * gain * base, 0, 1);
             }
             if (worldTree) {
                 const forest = G.WorldTree.sample(worldTree, 2*(i%WSoc)+.5,2*fy+.5);
@@ -283,9 +298,11 @@
             // Access to water supports a coastal settlement within the local food and heat limits.
             const access = Math.max(waterSupply, lakeCoast[i] ? 0.74 : 0, oceanCoast[i] ? 0.38 : 0);
             const safeWater = Math.max(freshwater, waterSupply, lakeCoast[i] ? 0.72 : 0);
+            if(cropRules.length)pot[i]=localValue(i,pot[i],cropRules,1);
             const settlement = 0.58 * pot[i] + 0.27 * comfort * (0.4 + 0.6 * fs) * safeWater +
                 0.15 * access * safeWater * (0.30 + 0.70 * fitHeat / cells);
-            hab[i] = clampSoc(settlement * (1 - 0.12 * flooding), 0, 1);
+            hab[i] = clampSoc(settlement * (1 - (cfg.floodPenalty ?? 0.12) * flooding), 0, 1);
+            if(homeRules.length)hab[i]=localValue(i,hab[i],homeRules,1);
         }
         // 新大陆
         const newW = new Uint8Array(N);

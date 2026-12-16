@@ -42,9 +42,9 @@
                 }
                 plate[i] = bp;
             }
-        const poles: any[] = [], omega: any[] = [];
+        const poles: any[] = [], omega: number[] = [];
         for (let p = 0; p < PPl; p++) {
             poles.push(randUnit(rndPl));
-            omega.push((0.35 + 0.85 * rndPl()) * cfg.activity);
+            omega.push((0.35 + 0.85 * rndPl()) * cfg.activity * (cfg.plateSpeed ?? 1));
         }
         const vel = (p: number, x: number, y: number, z: number) => { const e = poles[p], w = omega[p]; return [w * (e[1] * z - e[2] * y), w * (e[2] * x - e[0] * z), w * (e[0] * y - e[1] * x)]; };

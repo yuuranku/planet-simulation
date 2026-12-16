@@ -1,7 +1,7 @@
         // ================= 1. 自然承载人口（粮食当量模型） =================
         progressSoc('人文 · 承载人口', 0.87);
         const yearEarthDays = cfg.yearDays * cfg.day / 24;
-        const idealDensity = YIELD[era] * 100 * 1000 * 3340 * 0.25 * 0.5 / (2100 * yearEarthDays); // 人/km²·单位潜力面积
+        const idealDensity = (cfg.foodMultiplier ?? 1) * YIELD[era] * 100 * 1000 * 3340 * 0.25 * 0.5 / ((cfg.foodDaily ?? 2100) * yearEarthDays); // 人/km²·单位潜力面积
         // 先按生境形成相连的原始聚居区。此时尚未选定任何文明、语言或宗教。
         const founders = new Int16Array(N).fill(-1);
         const habitats = speciesLibraries.map((_: any, k: any) => simplex2((cfg.seed | 0) + 12719 + k * 1879));
@@ -10,7 +10,7 @@
         for (let i = 0; i < N; i++) {
             if (!domain[i] || hab[i] <= 0)
                 continue;
-            const y = (i / WSoc) | 0, a = areaSoc[y], res = Math.pow(hab[i], 1.1);
+            const y = (i / WSoc) | 0, a = areaSoc[y], res = Math.pow(hab[i], cfg.habitatExponent ?? 1.1);
             let s = Math.pow(pot[i], 1.55) * res * a;
             // 非农生计：采集、游牧、海岸（取最大值，不叠加）
             const b = biome[i];
@@ -54,7 +54,7 @@
             }
             if (physiology <= 0.02)
                 continue;
-            support[i] = s * physiology;
+            support[i] = s * physiology * (capacityRules.length ? localValue(i,1,capacityRules,4) : 1);
             total += support[i];
         }
         // 树心周围的菌圃、林果和根下蓄水供养一个小镇。只补足本格欠缺的承载量。
@@ -72,7 +72,7 @@
                 ...(options.authored && { W: WSoc, H: HSoc, N, R, cellKm, NB, cosL, era, admin: AD }) };
         }
         const ERA_RANGE = [[1e8, 1.6e8], [2.5e8, 4e8], [6.5e8, 9.5e8]][cfg.popIdx !== undefined ? cfg.popIdx : cfg.era]; // 人口规模（与文明时代分开）
-        let popMin: any, popMax: any;
+        let popMin: number, popMax: number;
         const capMin = Math.floor(total * idealDensity * 0.75), capMax = Math.ceil(total * idealDensity * 1.25);
         if (cfg.popMode === 'range' && cfg.popRange) {
             popMin = cfg.popRange[0];

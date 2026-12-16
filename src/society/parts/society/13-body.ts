@@ -2,7 +2,7 @@
         // 城址落到真实地物上：港口贴海岸线、湖港贴湖岸、河城落在河道上（全分辨率）
         {
             const FHh = PSoc.H, PEe = PSoc.elev, HQq = Hy.q, HLk = Hy.lake, HLs = Hy.lakeSoft;
-            const isSeaF = (j: any) => PEe[j] <= 0 && !HLk[j];
+            const isSeaF = (j: number) => PEe[j] <= 0 && !HLk[j];
             // 港口靠岸时优先选有陆侧出口的岸段。邻近的离岸岩礁不能抢走大陆城址。
             const outlets = new Map<any, any>();
             function shorePenalty(start: any) {
@@ -175,8 +175,8 @@
             }
         }
         function populateSettlements(sites: any) {
-            const urbanShare = era === 'industrial' ? 0.24 : 0.11;
-            const tierWeight: any = { metropolis: 3.2, city: 1.4, town: 0.55, site: 0.12 };
+            const urbanShare = cfg.urbanShare ?? (era === 'industrial' ? 0.24 : 0.11);
+            const tierWeight: any = { metropolis: cfg.metroWeight ?? 3.2, city: 1.4, town: cfg.townWeight ?? 0.55, site: 0.12 };
             let totalWeight = 0;
             for (const site of sites) {
                 const y = Math.floor(site.cell / WSoc), x = site.cell % WSoc;
@@ -185,7 +185,7 @@
                     for (let dx = -2; dx <= 2; dx++)
                         localWeight += weight[row * WSoc + (x + dx + WSoc) % WSoc];
                 }
-                site.lw = localWeight * tierWeight[site.tier] * (site.capital !== undefined ? 1.6 : 1);
+                site.lw = localWeight * tierWeight[site.tier] * (site.capital !== undefined ? (cfg.capitalWeight ?? 1.6) : 1);
                 totalWeight += site.lw;
             }
             for (const site of sites) {

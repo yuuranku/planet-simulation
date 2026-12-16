@@ -125,7 +125,7 @@
         for (let i = 0; i < N; i++)
             isLand[i] = landC[i] >= 0.5 ? 1 : 0;
         const distOcean = chamfer(cW, cH, (i: number) => !isLand[i], cellKm, C.cosLat);
-        const distLand = chamfer(cW, cH, (i: number): any => isLand[i], cellKm, C.cosLat);
+        const distLand = chamfer(cW, cH, (i: number): boolean => !!isLand[i], cellKm, C.cosLat);
         const retro = cfg.retro ? -1 : 1;
         const tilt = cfg.tilt, S0 = cfg.flux;
         const decl = [0, tilt, 0, -tilt], prev = [3, 0, 1, 2];
@@ -177,7 +177,7 @@
                         eastD[i] = Math.min(999, last - x);
                 }
         }
-        const hE = Math.max(18, Math.min(42, 30 + (cfg.day - 24) * 4 / 6)), fE = Math.max(44, Math.min(74, 60 + (cfg.day - 24)));
+        const hE = cfg.tropicalEdge ?? Math.max(18, Math.min(42, 30 + (cfg.day - 24) * 4 / 6)), fE = cfg.polarEdge ?? Math.max(44, Math.min(74, 60 + (cfg.day - 24)));
         const { curU, curV, anomaly } = oceanTransport(C, isLand, distLand, westD, eastD, cellKm, hE, fE, retro, annualAir);
         const regionalLand = blurSim(landC, cW, cH, Math.max(2, Math.round(650 / cellKm)), 2);
         const influence = circulationContext(C, regionalLand, eC, cellKm, retro);

@@ -9,12 +9,12 @@
                     qa.push(qHyd[i]);
             }
         qa.sort((a, b) => b - a);
-        const qthHyd = Math.max(60, qa[Math.min(qa.length - 1, Math.floor(landN * 0.03))] || 60);
+        const qthHyd = (cfgHyd.channelThreshold ?? 1) * Math.max(60, qa[Math.min(qa.length - 1, Math.floor(landN * 0.03))] || 60);
         const mainQ = qthHyd * 8;
         // 手绘河流的源头水量不够成河时补上泉水（小河 / 中河 / 大河），一路加到河口；遇到截断处就此渗入地下
         // 曲线河（1.6.4）每段可定宽度：第一段与旧版一样只补不减；之后设了宽度的段在段首补泉水变宽，或让多出的水渗入地下变窄；“自动”段随汇入的水量自然变化
         const RIVER_Q = [1.6, 6, 30, 120];
-        const riverWidthsByCell = new Map<any, any>(), riverEditsByCell = new Map<any, any>(), riverVertexWidths = new Map<any, any>(), nativeRiverWidths = new Map<any, any>();
+        const riverWidthsByCell = new Map<number, number>(), riverEditsByCell = new Map<any, any>(), riverVertexWidths = new Map<any, any>(), nativeRiverWidths = new Map<any, any>();
         const flowBeforeDraw: any = edits ? new Map<any, any>() : null;
         const shiftFlow = (from: number, delta: number) => {
             for (let c = from, n = 0; c >= 0 && n < NHyd; c = down[c], n++) {

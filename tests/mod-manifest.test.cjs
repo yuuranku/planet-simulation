@@ -256,3 +256,52 @@ test('creator CLI checks both published examples',t=>{
         [path.join(__dirname,'../docs/check-mod.cjs'),path.join(root,'theme/mod.json'),zip],{encoding:'utf8'});
     assert.match(out,/example.oasis.*example.jade.*accent/);
 });
+
+const sample = key => JSON.parse(fs.readFileSync(path.join(__dirname,'../docs/examples',key,'mod.json'),'utf8'));
+test('mod systems: city balance follows edits without altering the source',()=>{
+    const M=env.ModManifest, mods=[sample('power')], world={cities:[{pop:10000,capital:0},{pop:200000}]};
+    const run=()=>M.evaluate(mods,world);
+    assert.equal(run()[0].values[4],780);
+    assert.equal(run()[1].values[4],-400);
+    world.cities[0].pop=50000;
+    assert.equal(run()[0].values[4],700);
+    assert.equal(world.cities[0].pop,50000);
+});
+test('mod systems: sampled habitat thresholds and missing inputs',()=>{
+    const cells=[{temperature:8,rainfall:500,land:1},{temperature:27,rainfall:900,land:1},{temperature:12,rainfall:700,land:0},{}];
+    const rows=env.ModManifest.evaluate([sample('habitat')],{modCells:cells});
+    assert.deepEqual(Array.from(rows,r=>r.values[5]),[1,0,0,null]);
+});
+test('mod systems: reject arbitrary fields, cycles, unsafe inputs and unbounded work',()=>{
+    const M=env.ModManifest, m=sample('power'), row=m.system[0];
+    for(const patch of [{scope:'__proto__'},{scope:'stats'},{system:[]},{system:Array(33).fill(row)},
+        ...[{op:'eval'},{code:'x'},{a:'constructor'},{a:'supply'},{a:'stock'},{b:Infinity},{key:'pop'}].map(p=>({system:[{...row,...p}]}))])
+        assert.throws(()=>M.validate({...m,...patch}));
+    assert.throws(()=>M.validate({...m,action:"advance"}));
+    assert.equal(M.evaluate([sample('agropolis')],{countries:[{pop:1,area:0}]})[0].values[0],null);
+});
+test('mod systems: generation controls in config are independent of questionnaire',()=>{
+    const M=env.ModManifest,G={ModManifest:M,HumanRules:{VERSION:1},Military:{validateRules:()=>({})}};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/config.js'),'utf8'),{window:G,URLSearchParams});
+    const st=G.Config.defaults(), original=G.Config.toCfg(st);
+    st.modSnapshot=[sample('agropolis'),sample('habitat')];
+    const cfg=G.Config.toCfg(st);
+    assert.equal(original.foodMultiplier,undefined);
+    assert.equal(cfg.foodMultiplier,1.8);
+    assert.equal(cfg.urbanShare,.48);
+    assert.equal(cfg.capitalWeight,2.5);
+    assert.equal(cfg.transport,2);
+    assert.equal(cfg.modCells,true);
+    assert.equal(M.settings({'land.landPercent':'44'}).land.v.landPercent,44);
+    assert.throws(()=>M.validate(mod('bad',{rules:{'cities.urbanShare':'1.5'}})));
+});
+
+test('regional writes: allow only bounded changes and cap the combined cost',()=>{
+    const M=env.ModManifest, m=sample('agropolis'), rule=m.regions[0];
+    assert.equal(M.regionRules([m])[0].offset,.3);
+    for(const patch of [{target:'cfg'},{field:'__proto__'},{low:300},{factor:Infinity},{offset:2},{callback:true}]){
+        assert.throws(()=>M.validate({...m,regions:[{...rule,...patch}]}));
+    }
+    const regions=Array(13).fill(rule);
+    assert.throws(()=>M.restore([mod('a',{regions}),mod('b',{regions})]),/24/);
+});

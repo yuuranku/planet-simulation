@@ -1142,6 +1142,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             m.cfg = G.Config.toCfg(state);
             G.Timeline?.reset();
             appMain.data = m;
+            G.NativeMods?.syncSystems?.(state.modSnapshot,m,map);
             G.DeepMap.reset(appMain);
             appMain.magic = m.magic ? G.MagicMap.create(m) : null;
             mainDollar('worldName').textContent = names.world || m.stats.worldName + '星';

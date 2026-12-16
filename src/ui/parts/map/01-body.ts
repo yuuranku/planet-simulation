@@ -1554,6 +1554,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
             this.drawPolar();
         if (aux.landform && tab !== 'plates')
             this.drawSymbols(ks, zr);
+        G.NativeMods?.drawLayer?.(c,this,ks);
         app.drawTools && app.drawTools(c, this, ks);
         if (!this.detail.active || !this.detail.regionFade) this.drawLabels(ks, zr, lv);
         this.ctx = mainCtx;

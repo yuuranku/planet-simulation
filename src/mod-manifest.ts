@@ -5,11 +5,11 @@
     type ModPackage = Readonly<{
         schema: 1; id:string; version:string; name:string; rules:ModRules; gameVersions:readonly string[];
         requires:ModRules; conflicts:readonly string[]; loadAfter:readonly string[];
-        author?:string; description?:string; license?:string; homepage?:string;
+        regions?:readonly Region[]; system?:readonly Metric[]; scope?:string; author?:string; description?:string; license?:string; homepage?:string;
     }>;
     type ModSpec = {scope:string; type:string; label:string; validate:(v:string)=>boolean; normalize?:(v:unknown)=>unknown};
     const metadata = Object.freeze({author:100, description:500, license:100, homepage:512});
-    const fields = new Set([...Object.keys(metadata), 'schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'rules']);
+    const fields = new Set([...Object.keys(metadata), 'schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'system', 'scope', 'regions', 'rules']);
     const version = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
     const gameVersion = /^\d{1,9}(?:\.\d{1,9}){3}$/;
     const id = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
@@ -28,7 +28,49 @@
     }
     const target = /^\d{1,9}\.\d{1,9}\.(?:\*|\d{1,9}\.(?:\*|\d{1,9}))$/;
     const color = (scope:string,label:string) => ({scope,label,type:'color',validate:(v:string) => /^#[a-f0-9]{6}$/i.test(v)});
+    const numeric=(label:string,min:number,max:number,integer=false):ModSpec=>({
+        scope:'wizard',type:'number',label,validate:v=>/^[0-9]{1,8}(?:[.][0-9]{1,6})?$/.test(v)&&+v>=min&&+v<=max&&(!integer||Number.isInteger(+v))
+    });
     const SCHEMA:Readonly<Record<string,ModSpec>> = Object.freeze({
+        'agriculture.soilExponent':{...numeric('土壤敏感度',0.1,3),scope:'simulation'},
+        'agriculture.irrigation':{...numeric('灌溉增益',0,4),scope:'simulation'},
+        'settlement.floodPenalty':{...numeric('泛滥惩罚',0,1),scope:'simulation'},
+        'cities.capitalWeight':{...numeric('首都吸引力',0.1,6),scope:'simulation'},
+        'cities.metroWeight':{...numeric('大都会权重',0.1,10),scope:'simulation'},
+        'cities.townWeight':{...numeric('城镇权重',0.1,5),scope:'simulation'},
+        'population.foodDaily':{...numeric('每日能量需求',1000,5000),scope:'simulation'},
+        'population.habitatExponent':{...numeric('宜居敏感度',0.1,3),scope:'simulation'},
+        'wonders.frequency':{...numeric('奇观生成倍率',0.1,3),scope:'simulation'},
+        'wonders.survival':{...numeric('奇观留存倍率',0,2),scope:'simulation'},
+        'water.channelThreshold':{...numeric('河道流量阈值倍率',0.5,3),scope:'simulation'},
+        'geology.plateSpeed':{...numeric('板块运动倍率',0.2,3),scope:'simulation'},
+        'climate.tropicalEdge':{...numeric('热带环流边界纬度',18,42),scope:'simulation'},
+        'climate.polarEdge':{...numeric('极地环流边界纬度',44,74),scope:'simulation'},
+        'agriculture.yield':{...numeric('农业产能倍率',0.25,4),scope:'simulation'},
+        'cities.urbanShare':{...numeric('城镇人口分配比例',0.01,0.95),scope:'simulation'},
+        'roads.level':{...numeric('交通等级',0,2,true),scope:'simulation'},
+        workScale:{scope:'poi',label:'工程规模',type:'enum',validate:v=>['off','modest','normal','grand'].includes(v)},
+        wonderDensity:{scope:'poi',label:'奇观密度',type:'enum',validate:v=>['sparse','normal','rich'].includes(v)},
+        wonderSurvival:{scope:'poi',label:'奇观留存',type:'enum',validate:v=>['low','normal','high'].includes(v)},
+        wonderMyth:{scope:'poi',label:'奇观叙事',type:'enum',validate:v=>['realistic','legend','fantasy'].includes(v)},
+        'north.areaPercent':numeric('北极大陆占比',.5,10),
+        'south.areaPercent':numeric('南极大陆占比',.5,10),
+        'star.solarConstantWm2':numeric('辐照度',800,1800),
+        'radius.radiusKm':numeric('半径',3000,10000),
+        'day.rotationPeriodHours':numeric('自转周期',6,96),
+        'orbit.orbitalPeriodDays':numeric('公转周期',60,1200),
+        'orbit.axialTiltDegrees':numeric('轴倾角',0,90),
+        'moons.moonCount':numeric('卫星数',0,8,true),
+        'plates.plateCount':numeric('板块数',4,32,true),
+        'plates.tectonicActivity':numeric('构造活动',0,1),
+        'land.landPercent':numeric('陆地占比',5,80),
+        'structure.continentCount':numeric('大陆核心数',3,12,true),
+        'culture.civilizationCount':numeric('文化圈数',1,40,true),
+        'culture.languageCount':numeric('语言数',1,80,true),
+        'culture.religionCount':numeric('宗教数',1,40,true),
+        'politics.stateCount':numeric('国家数量目标',1,480,true),
+        'nomad.nomadPercent':numeric('游牧部落占比',0,60),
+        'age.year':numeric('历史结束年份',1800,4840,true),
         accent: color('ui','强调色'),
         titleColor: color('ui','世界名称'),
         statsColor: color('ui','世界统计'),
@@ -48,12 +90,110 @@
     function pick(rules:ModRules,...scopes:string[]) {
         return Object.fromEntries(Object.entries(rules).filter(([k]) => scopes.includes(describe(k)?.scope ?? "")));
     }
+    // World summary API v1. Only named numbers cross the boundary.
+    const collections = Object.freeze(['cities','countries','provinces','cultures','languages','religions',
+        'species','tribes','forts','heritage','naturals','works','wonders','bridges','rivers','smallLakes','deltas','plates']);
+    const inputs = Object.freeze([...collections,'population','populationDensityMean','basinCount','magicEnabled']);
+    const scopes = Object.freeze({
+        world:[], cities:['pop','capitalFlag','seatFlag','x','y'], countries:['pop','area','x','y'],
+        cells:['x','y','elevation','temperature','rainfall','biome','climate','lake','flow','frost','irrigation','land'],
+        ...Object.fromEntries(collections.filter(k=>k!=='cities' && k!=='countries').map(k=>[k,['x','y']]))
+    }) as Readonly<Record<string,readonly string[]>>;
+    for(const keys of Object.values(scopes))Object.freeze(keys);
+    const operations = ['gt','gte','eq','lt','lte','abs','floor','add','subtract','multiply','divide','min','max'] as const;
+    type Metric = Readonly<{key:string; label:string; op:typeof operations[number]; a:string|number; b:string|number}>;
+    type Region = Readonly<{target:string;field:string;low:number;high:number;factor:number;offset:number}>;
+    function regions(raw:unknown):readonly Region[]{
+        check(Array.isArray(raw)&&raw.length>0&&raw.length<=16,'区域规则需要 1–16 条');
+        return Object.freeze(raw.map((entry:unknown)=>{
+            check(record(entry)&&Object.keys(entry).every(k=>['target','field','low','high','factor','offset'].includes(k)),'未知区域规则字段');
+            const {target,field,low,high,factor,offset}=entry;
+            check(typeof target==='string'&&['agriculture','habitability','capacity'].includes(target),'无效区域写入目标');
+            check(typeof field==='string'&&['temperature','rainfall','biome','climate','slope','coastal'].includes(field),'无效区域条件');
+            check(typeof low==='number'&&typeof high==='number'&&low>=-1e6&&high<=1e6&&low<=high,'区域条件范围无效');
+            check(typeof factor==='number'&&factor>=0&&factor<=4&&typeof offset==='number'&&Math.abs(offset)<=1,'区域修正范围无效');
+            return Object.freeze({target,field,low,high,factor,offset});
+        }));
+    }
+    function system(raw:unknown,scope:string):readonly Metric[] {
+        check(Array.isArray(raw) && raw.length>0 && raw.length<=32,'系统需要 1–32 个指标');
+        const known = new Set([...inputs,...scopes[scope],'year']);
+        const operand = (v:unknown):string|number => {
+            check(typeof v==='number' ? Number.isFinite(v) && Math.abs(v)<=1e15 :
+                typeof v==='string' && known.has(v),'无效常数或未知指标 '+String(v));
+            return v as string|number;
+        };
+        return Object.freeze(raw.map((row:unknown)=>{
+            check(record(row) && Object.keys(row).every(k=>['key','label','op','a','b'].includes(k)),'未知指标字段，请检查或升级');
+            const {key,label}=row;
+            const op=operations.find(x=>x===row.op);
+            check(matches(id,key) && !known.has(key) && typeof label==='string' && label.trim() && label.length<=48 && op,'指标名称、标识或运算无效');
+            const a=operand(row.a), b=operand(row.b);
+            known.add(key);
+            return Object.freeze({key,label,op,a,b});
+        }));
+    }
+    function evaluate(items:unknown, world:unknown, index=0) {
+        check(record(world),'缺少世界数据');
+        const m=resolve(items,snapshot)[index];
+        check(m?.system,'缺少系统');
+        const scope=m.scope??'world';
+        const base=new Map<string,number>();
+        if(record(world.cfg)&&typeof world.cfg.endYear==='number')base.set('year',world.cfg.endYear);
+        for(const key of collections) {
+            const list=world[key];
+            if(Array.isArray(list)) base.set(key,list.length);
+        }
+        for(const key of ['population','populationDensityMean','basinCount']) {
+            const value=key==='basinCount'?world[key]:record(world.stats)?world.stats[key]:undefined;
+            if(typeof value==='number' && Number.isFinite(value)) base.set(key,value);
+        }
+        if('magic' in world) base.set('magicEnabled',world.magic?1:0);
+        const source=scope==='world'?[{}]:scope==='cells'?world.modCells:world[scope];
+        if(!Array.isArray(source)) return [];
+        const rows: {name:string;x:number|undefined;y:number|undefined;values:(number|null)[]}[]=[];
+        const values=new Map(base);
+        const read=(v:string|number)=>typeof v==='number'?v:values.get(v)??NaN;
+        for(const item of source.slice(0,16384)){
+            if(!record(item))continue;
+            for(const k of scopes[scope]){
+                const v=k==='capitalFlag'?Number(item.capital!==undefined):k==='seatFlag'?Number(item.seat!==undefined):
+                    scope==='countries' && k==='x'?item.lx:scope==='countries' && k==='y'?item.ly:item[k];
+                values.set(k,typeof v==='number' && Number.isFinite(v)?v:NaN);
+            }
+            const result=m.system.map(row=>{
+                const a=read(row.a), b=read(row.b);
+                let v=NaN;
+                if(Number.isFinite(a)&&Number.isFinite(b))switch(row.op){
+                    case 'add':v=a+b;break;
+                    case 'subtract':v=a-b;break;
+                    case 'multiply':v=a*b;break;
+                    case 'divide':v=a/b;break;
+                    case 'min':v=Math.min(a,b);break;
+                    case 'max':v=Math.max(a,b);break;
+                    case 'gt':v=+(a>b);break;
+                    case 'gte':v=+(a>=b);break;
+                    case 'eq':v=+(a===b);break;
+                    case 'lt':v=+(a<b);break;
+                    case 'lte':v=+(a<=b);break;
+                    case 'abs':v=Math.abs(a);break;
+                    case 'floor':v=Math.floor(a);break;
+                }
+                values.set(row.key,Number.isFinite(v)?v:NaN);
+                return Number.isFinite(v)?v:null;
+            });
+            rows.push({name:typeof item.name==='string'?item.name:scope==='world'?m.name:'#'+(rows.length+1),x:values.get('x'),y:values.get('y'),values:result});
+        }
+        return rows;
+    }
     function validate(m:unknown):ModPackage {
         check(record(m) && m.schema === 1, '仅支持 schema 1，请检查清单或升级游戏客户端');
         for (const field of Object.keys(m))
             check(fields.has(field), '不支持的模组字段 ' + field + '，请检查拼写或升级游戏客户端');
         check(matches(id, m.id), '无效的模组 ID');
         const key = m.id;
+        const scope=m.scope===undefined?'world':m.scope;
+        check(typeof scope==='string' && Object.hasOwn(scopes,scope) && (m.scope===undefined || m.system!==undefined),'无效系统作用域');
         check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100, key + ' 名称无效');
         check(matches(version, m.version), key + ' 版本无效');
         const info:ModRules = {};
@@ -86,7 +226,7 @@
             check(matches(id, dep) && (wanted === '*' || matches(version, wanted)), key + ' 依赖格式错误 ' + dep);
         const refs = (field:string) => list(m[field] === undefined ? [] : m[field], id, key + ' ' + field);
         return Object.freeze({
-            ...info, rules: Object.freeze(rules), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
+            ...info, ...(m.regions===undefined?{}:{regions:regions(m.regions)}), ...(m.system === undefined ? {} : {scope,system:system(m.system,scope)}), rules: Object.freeze(rules), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
             requires: Object.freeze({ ...deps } as ModRules), loadAfter: refs('loadAfter'), conflicts: refs('conflicts')
         });
     }
@@ -145,6 +285,7 @@
         const rules:ModRules = {};
         const owners = new Map<string,string>();
         const ordered = resolve(items, game);
+        check(ordered.reduce((n,m)=>n+(m.regions?.length??0),0)<=24,'组合最多允许 24 条区域规则');
         check(JSON.stringify(ordered).length <= 262144, '组合快照超过容量限制');
         for (const m of ordered) {
             for (const [name, value] of Object.entries(m.rules)) {
@@ -232,6 +373,20 @@
         return validate({...manifest,rules:combined});
     }
     // Only built-in wizard choices may be preset. Never write arbitrary paths.
+    function regionRules(items:unknown){
+        return resolve(items,snapshot).flatMap(m=>m.regions??[]);
+    }
+    function settings(rules:ModRules){
+        const custom:Record<string,{on:true;v:Record<string,number>}>={};
+        for(const [name,value] of Object.entries(rules)){
+            const spec=describe(name);
+            if(spec?.type!=='number'||spec.scope!=='wizard')continue;
+            check(spec.validate(value),'无效数值 '+name);
+            const [q,k]=name.split('.');
+            (custom[q]??={on:true,v:{}}).v[k]=Number(value);
+        }
+        return custom;
+    }
     function presets(rules:ModRules, questions:{id:string;o:string[][]}[]) {
         const values:ModRules = {};
         for (const [k,v] of Object.entries(rules)) {
@@ -252,5 +407,5 @@
             ? Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]])) : v);
         return stable(a) === stable(b);
     }
-    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
+    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, regionRules, settings, inputs, scopes, evaluate, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
 })(globalThis);

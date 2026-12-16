@@ -29,7 +29,7 @@
     const legacyFactor = (k: number) => k === 0 ? 0.6 : G.Climate.isPolar(k) ? 0.2 : 1;
     function compute(world: any) {
         const { P, Cl, Hy } = world, W = P.W, H = P.H, N = W * H, e = P.elev;
-        const radius = world.cfg?.radius || 6400, cellKm = 2 * Math.PI * radius / W;
+        const radius = world.cfg?.radius || 6400, cellKm = 2 * Math.PI * radius / W, fertMul = world.cfg?.fertilityMultiplier ?? 1;
         const lake = Hy.lake, q = Hy.q, qth = Hy.qth || 1, filled = Hy.filled, wet = Hy.wetland, delta = Hy.deltaSoft;
         const land = new Uint8Array(N);
         for (let i = 0; i < N; i++)
@@ -162,7 +162,7 @@
             const erosion = excess * smooth(1, 12, s) * 0.17;
             const leaching = excess * (1 - dry) * (c === T.acrisol || c === T.ferralsol || c === T.podzol ? 0.13 : 0);
             const salt = c === T.solonchak || c === T.aridisol ? dry * 0.16 : 0;
-            fert[i] = Math.round(255 * D[3] * thin * (1 - erosion - leaching - salt));
+            fert[i] = Math.round(255 * Math.max(0, Math.min(1, D[3] * thin * (1 - erosion - leaching - salt) * fertMul)));
             depth[i] = Math.round(D[5] * thin * (1 - erosion));
             // Surface pH responds to climatic leaching and base accumulation even within one soil group.
             // Parent material remains a first-order influence in peat, saline soils and volcanic ash.
@@ -199,13 +199,14 @@
     function of(world: any) {
         if (world && world.soloSoil)
             return world.soloSoil;
-        const radius = world.cfg?.radius || 6400;
+        const radius = world.cfg?.radius || 6400, fertMul = world.cfg?.fertilityMultiplier ?? 1;
         let r = cache.get(world.Hy);
-        if (!r || r.P !== world.P || r.Cl !== world.Cl || r.radius !== radius) {
+        if (!r || r.P !== world.P || r.Cl !== world.Cl || r.radius !== radius || r.fertMul !== fertMul) {
             r = compute(world);
             r.P = world.P;
             r.Cl = world.Cl;
             r.radius = radius;
+            r.fertMul = fertMul;
             cache.set(world.Hy, r);
         }
         return r;

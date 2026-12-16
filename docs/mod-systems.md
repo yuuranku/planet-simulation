@@ -38,6 +38,7 @@
 | `history.revolt` | 动乱概率倍率 | 0–2 |
 | `history.famine` | 饥荒触发倍率 | 0–2 |
 | `agriculture.yield` | 农业产能倍率 | 0.25–4 |
+| `soil.fertilityMultiplier` | 土壤肥力倍率（作用于 Soil.compute 肥力并夹在 0–1） | 0.25–3 |
 | `cities.urbanShare` | 城镇人口分配比例 | 0.01–0.95 |
 | `roads.level` | 交通等级 | 0–2 |
 | `works.frequency` | 工程开工概率倍率 | 0–3 |

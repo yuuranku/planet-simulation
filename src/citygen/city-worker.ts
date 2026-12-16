@@ -1,7 +1,7 @@
 /* Generation runs off the main thread so the page stays responsive. */
 declare function importScripts(...urls: string[]): void;
 Object.assign(self, { window: self });
-importScripts('city-era.js?build=1705-fix14', 'city-character.js?build=1705-fix14', 'city-detail.js?build=1705-fix14', 'city-site-libs.js?build=1705-fix14', 'city-site.js?build=1705-fix14');
+importScripts('city-era.js?build=1705-fix15', 'city-character.js?build=1705-fix15', 'city-detail.js?build=1705-fix15', 'city-site-libs.js?build=1705-fix15', 'city-site.js?build=1705-fix15');
 self.onmessage = (event: MessageEvent): void => {
     const { id, recipe, siteContext, seed, grid } = event.data;
     try {

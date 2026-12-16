@@ -606,7 +606,8 @@
         'politics.republicStage': 'republicStage', 'history.unrest': 'unrestThreshold', 'agriculture.yield': 'foodMultiplier',
         'cities.urbanShare': 'urbanShare', 'roads.level': 'transport',
         'population.capacityBaseline': 'capacityBaseline', 'population.eraCap': 'populationEraCap', 'population.capMax': 'populationCapMax',
-        'climate.temperatureOffset': 'temperatureOffset', 'climate.precipitationMultiplier': 'precipitationMultiplier'
+        'climate.temperatureOffset': 'temperatureOffset', 'climate.precipitationMultiplier': 'precipitationMultiplier',
+        'soil.fertilityMultiplier': 'fertilityMultiplier'
     });
     function applyRuleValues(out: Record<string, unknown>, rules: Record<string, string>) {
         for (const [key, field] of Object.entries(RULE_FIELDS)) {

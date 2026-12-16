@@ -17,6 +17,7 @@
 | 地形高度补丁（程序生成地形） | 部分支持（Node 真实算法 A/B 实测） | `terrain` 意图 → `modRuntime.terrainPatches` → `Config.toCfg` 的 `cfg.terrainPatches` → worker 在 `Planet.build` 后、`naturalWorld` 前调用 `TerrainPatches.apply`；影响真实高程、气候派生与水文径流。上传地图、地球参考底图、创作底稿被拒绝；不重算湖盆种子与板块 |
 | 人口承载基线/时代上限/硬上限（规则） | 部分支持（边界函数单测 + Society 接线） | 新增 `population.capacityBaseline`、`population.eraCap`、`population.capMax` 三个规则 → `cfg.capacityBaseline/populationEraCap/populationCapMax` → `Society` 用 `PopulationCapacity.bounds`（双精度）计算 `popMin/popMax`；支持 50,000,000,000 与 2^31/2^32 精确整数；整链 `Society.run` 长程 A/B 与显示层审计未做 |
 | 气候温度偏移/降水倍率（规则） | 部分支持（真实 `Climate.derive` A/B 实测） | 新增 `climate.temperatureOffset`（±20℃）、`climate.precipitationMultiplier`（0.1–5）规则，在 `Climate.derive` 升采样后统一调整季节温度/降水；实测 `Tann` 偏移 +8℃、`Pann`×1.8，影响雪线/胁迫/分类与下游水文；不支持局地格点场写入与模拟气象场改写 |
+| 土壤肥力倍率（规则） | 部分支持（真实 `Soil.compute/coarseFertility` A/B 实测） | 新增 `soil.fertilityMultiplier`（0.25–3）规则 → `cfg.fertilityMultiplier`；`Soil.compute` 逐格肥力乘倍率并夹在 0–1，内部缓存键包含倍率避免串值；实测全分辨率肥力按倍率变化、`coarseFertility` 供 Society 的 `soilF` 随之变化；**整链 `Society.run` 农业潜力/人口 A/B 未做**，仅支持全局倍率 |
 | 受控面板、声明动作、显式推进一步（tick） | 已支持（Node 逻辑 + Chrome 无头实测） | 纯文本面板；动作与 tick 都需要独立权限；Chrome 无头夹具验证了面板打开、授权复选框、真实 Worker/IndexedDB 运行与超时终止 |
 | 独立系统命名空间、实体与持久状态 | 已支持 | 宿主不含任何专有系统分支；随世界存档保存 |
 | 历史续演场景（原版历史求解器检查点） | **不在 #28 职责内** | #28 只提供通用读写、持久化、受控调用与显式 tick 等底层能力；续演算法、推进按钮和专用历史状态由 Mod 作者自行定义（见 §8 与依赖分析文档） |

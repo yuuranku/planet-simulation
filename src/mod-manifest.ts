@@ -71,6 +71,7 @@
         'politics.republicStage':{...numeric('首都革命所需发展阶段',3,8,true),scope:'simulation'},
         'history.unrest':{...numeric('动乱阈值倍率',0.5,1.5),scope:'simulation'},
         'agriculture.yield':{...numeric('农业产能倍率',0.25,4),scope:'simulation'},
+        'soil.fertilityMultiplier':{...numeric('土壤肥力倍率',0.25,3),scope:'simulation'},
         'cities.urbanShare':{...numeric('城镇人口分配比例',0.01,0.95),scope:'simulation'},
         'population.capacityBaseline':{...numeric('承载基线倍率',0.05,1000),scope:'simulation'},
         'population.eraCap':bigInteger('时代承载上限（人）',1,1e12),

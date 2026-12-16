@@ -44,7 +44,7 @@ interface Window {
                     ['city.suburb', '城外街区', 'sel', [['auto', '自动'], ['ribbon', '关厢：城门外沿大道'], ['none', '不设']]]]]];
     };
     const getP = (o: any, path: string) => path.split('.').reduce((a: any, k: string) => a == null ? a : a[k], o);
-    const setP = (o: any, path: string, v: any) => { const ks = path.split('.'); let a = o; for (let i = 0; i < ks.length - 1; i++)
+    const setP = (o: any, path: string, v: unknown) => { const ks = path.split('.'); let a = o; for (let i = 0; i < ks.length - 1; i++)
         a = a[ks[i]] = a[ks[i]] || {}; a[ks[ks.length - 1]] = v; };
     const xOf = (l: any) => window.CultureExt ? window.CultureExt.ext(JSON.parse(JSON.stringify(l))) : null;
     const SEL_KEY = 'planet-culture-selection-v1', CUSTOM_KEY = 'planet-culture-custom-v1', OVR_KEY = 'planet-culture-override-v1';

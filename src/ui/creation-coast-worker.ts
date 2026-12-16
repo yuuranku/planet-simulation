@@ -29,6 +29,6 @@ self.onmessage = async (event: MessageEvent) => {
         const msg = e && typeof e === 'object' && 'message' in e && (e as { message?: unknown }).message
             ? (e as { message?: unknown }).message
             : String(e);
-        (self as any).postMessage({ error: msg });
+        self.postMessage({ error: msg });
     }
 };

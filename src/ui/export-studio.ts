@@ -14,7 +14,7 @@
     const SEA: [number, string][] = [[-7000, '#86bcdc'], [-4500, '#93c6e2'], [-2500, '#a6d2ea'], [-900, '#b9ddee'], [-180, '#cbe7f3'], [0, '#d7eef6']];
     const PREFS = 'planet-export-prefs';
     const $ = (sel: string, root?: any): any => (root || document).querySelector(sel);
-    const esc = (x: any) => String(x ?? '').replace(/[&<>"]/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
+    const esc = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
     const fmtM = (v: number) => (v < 0 ? '−' : '') + Math.abs(Math.round(v)).toLocaleString('zh-CN') + ' m';
     const fmtMP = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MP' : Math.round(n / 1e3) + ' K';
     const fmtBytes = (n: number) => n >= 1 << 30 ? (n / (1 << 30)).toFixed(2) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';

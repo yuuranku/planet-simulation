@@ -155,7 +155,7 @@
             }
             if (g.moved && (g.c.x !== g.x || g.c.y !== g.y)) {
                 const to = C.cityAffiliation(d, g.c).province;
-                const ids = [g.province, to].filter((id: any) => id != null && id >= 0);
+                const ids = [g.province, to].filter((id: number) => id != null && id >= 0);
                 if (ids.length && to !== g.province && !seatScoresReady(d)) {
                     const end = [g.c.x, g.c.y];
                     g.c.x = g.x;

@@ -75,7 +75,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (i === undefined)
             return;
         const v = e.target.value.trim(), d = appMain.data;
-        const ci = d.cities.findIndex((c: any) => c.name === v);
+        const ci = d.cities.findIndex((c: { name: string }) => c.name === v);
         if (ci < 0) {
             tools.route[+i] = null;
             invalidateRoute();

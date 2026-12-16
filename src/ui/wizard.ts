@@ -19,7 +19,7 @@ interface WizardScope {
     'use strict';
     const { Q, PAGES } = G.Config;
     const $ = (id: string): any => document.getElementById(id);
-    const esc = (value: any) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+    const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
     let st: any = null, page = -2, mapMode = false, onDone: any = null, canClose = false;
     const BLANK_SIZE = -3;
     let selectMods: ((state: typeof st) => void) | undefined;

@@ -24,7 +24,7 @@
             x: w.x, y: w.y, legend: w.legend || '', log: (w.log || []).slice(0, 12)
         };
     }
-    function collectCityPois(Cv: any, idx: any) {
+    function collectCityPois(Cv: any, idx: number) {
         const wonders: any[] = [], microWorks: any[] = [];
         let wonderCity: any = null;
         if (idx >= 0 && idx < 900000) {

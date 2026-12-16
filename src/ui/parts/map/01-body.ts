@@ -1,7 +1,7 @@
 declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; let drawPressureMarks: any; let sampleCurve: any; let HER_COL: any; let HER_ICON: any; let herKey: any; let herSvg: any; let LEVELS: any; let levelOf: any; }
     'use strict';
     const SANS = '-apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif', SERIFMap = '"Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong", "Noto Serif CJK SC", "SimSun", serif';
-    let FONT: any = SERIFMap; // 默认注记用宋体，与界面的古籍风格一致；“现代”风格用黑体
+    let FONT: string = SERIFMap; // 默认注记用宋体，与界面的古籍风格一致；“现代”风格用黑体
     // 地图风格（矢量部分）：线条与注记统一换色（canvas 滤镜），古典与水墨用宋体
     const VSTYLE: Record<string, { filter: string; bg: string; coast?: string; font?: string; river?: string; political?: boolean }> = { default: { filter: 'none', bg: '#e8f3f7', coast: 'rgba(110,150,185,.2)' }, antique: { filter: 'sepia(0.85) saturate(1.15) brightness(0.92)', font: SERIFMap, bg: '#e8dcc0' }, modern: { filter: 'none', font: SANS, bg: '#f7f8f7', river: '#82afea', coast: 'rgba(116,159,209,.18)' },
         nautical: { filter: 'saturate(0.55) brightness(0.85)', font: SERIFMap, bg: '#f4f0e4' }, blueprint: { filter: 'grayscale(1) invert(1) brightness(1.6)', bg: '#0f2f5a' },

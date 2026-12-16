@@ -300,7 +300,7 @@
     }
     /** 河道段与线段的交点：返回 {t, x, y, nx, ny（河道法向）, w} */
     riverCrossings(ax: number, ay: number, bx: number, by: number) {
-      const out: any[] = [];
+      const out: { t: number; x: number; y: number; tx: number; ty: number; w: number }[] = [];
       if (!this.rseg.length) return out;
       const ids: number[] = [];
       this.rmark++;

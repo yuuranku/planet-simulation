@@ -592,7 +592,7 @@
                     adj.get(kk).push(s);
                 }
             }
-            const used = new Uint8Array(segs.length), out: any[] = [];
+            const used = new Uint8Array(segs.length), out: Float32Array[] = [];
             for (let s0 = 0; s0 < segs.length; s0++) {
                 if (used[s0])
                     continue;

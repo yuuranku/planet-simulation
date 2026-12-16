@@ -6,7 +6,7 @@ interface Window {
 }
   var state: any = null;
   var job: number = 0;
-  var textureJob: any = -1;
+  var textureJob: number = -1;
   var queue: any[] = [];
   var timer: number = 0;
   var cache: Map<any, any> = /* @__PURE__ */ new Map();

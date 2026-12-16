@@ -13,7 +13,7 @@ interface MapImportScope {
     const drafts = new WeakMap();
     const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
     const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
-    const seaPercent = (m: any) => m.seaGray * 100 / (2 ** m.bitDepth - 1);
+    const seaPercent = (m: { seaGray: number; bitDepth: number }) => m.seaGray * 100 / (2 ** m.bitDepth - 1);
     const meters = (value: number) => `${Math.round(value).toLocaleString('zh-CN')} 米`;
     function landCount(d: any, m: any) {
         if (!d.gray)

@@ -1180,7 +1180,7 @@ interface CityMapCreateOptions {
                 throw error;
             }
         }
-        async function renameFeature(id: any, name: string) {
+        async function renameFeature(id: string | number, name: string) {
             if (!saved || !recipe || loading)
                 throw new Error('请先打开城市');
             if (typeof name !== 'string' || !name.trim())

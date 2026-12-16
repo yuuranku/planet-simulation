@@ -1,51 +1,82 @@
-# Windows 独立窗口原型
+# Windows 独立客户端（WPF + WebView2）
 
-本客户端用 C#、.NET 10 WPF 和 Microsoft Edge WebView2 显示仓库中的 `site/`。网页、世界引擎、城市和三维球体共用固定来源 `https://planet-simulation.example/`，发布时将同一提交的 `site/` 原样复制到 EXE 旁。默认 WebView2 用户数据目录为 `%LOCALAPPDATA%\PlanetSimulation\WebView2`，与程序文件分开，且不会读取便携版或浏览器配置。
+本目录是 Windows 桌面客户端宿主：C#、.NET 10 WPF 与 Microsoft Edge WebView2。网页、世界引擎、城市和三维球体共用主线同一份 `src/` 构建出的 `site/`，通过固定虚拟来源 `https://planet-simulation.example/` 加载。默认 WebView2 用户数据目录为 `%LOCALAPPDATA%\PlanetSimulation\WebView2`，与程序文件分开，不读取便携版、浏览器或测试存档。
 
-## 环境与构建
+当前为面向上游 TypeScript + Rust 重构（`1.7.0.5`）的适配版本，仍属实验渠道（`webview2-lab`），未进入正式发布工作流，也不出现在正式下载推荐位。适配细节与实测结果见 [`docs/windows-desktop-refactor-adaptation.md`](../../docs/windows-desktop-refactor-adaptation.md) 与 [`docs/manual-validation.md`](../../docs/manual-validation.md)。
 
-需要 Windows x64、`global.json` 固定的 .NET SDK 10.0.405、Microsoft Edge WebView2 Evergreen Runtime。项目通过 `packages.lock.json` 锁定 `Microsoft.Web.WebView2`，未添加其他 NuGet 依赖。
+## 环境与一键构建
 
-在 PowerShell 中从本目录构建：
+需要 Windows x64、仓库 `.gitignore` 之外的项目依赖与工具：
+
+- Node.js 20+；在仓库根目录先安装锁定依赖（`npm ci` 或按锁文件安装）。网页构建依赖 `node_modules` 中的 `esbuild`、`typescript`，格式检查另需 `prettier`。
+- Rust 工具链需包含 `wasm32-unknown-unknown` 目标，用于 `npm run build:wasm`（可使用项目本地 `RUSTUP_HOME`/`RUSTUP_TOOLCHAIN`，不要求修改全局配置）。
+- `.NET SDK 10.0.405`（`windows/desktop/global.json` 固定，`rollForward: latestPatch`）。可放在 PATH，或使用仓库内 `.local/windows-tools/dotnet-10.0.405/dotnet.exe`（脚本优先使用该本地路径）。
+- WebView2 Evergreen Runtime（运行客户端时由系统提供）。
+
+在仓库根目录执行：
 
 ```powershell
-dotnet restore --locked-mode
-dotnet publish -c Release --no-restore -o ../../dist/windows-desktop-publish
-& ../../dist/windows-desktop-publish/PlanetSimulation.exe
+node scripts/build-windows-desktop.cjs --out dist/windows-desktop-publish
 ```
 
-若使用仓库内的 SDK，可将 `dotnet` 替换为 `../../.local/windows-tools/dotnet-10.0.405/dotnet.exe`。分发或手工复制时保留整个发布目录，不能只复制 EXE。此版本为目录式自包含发布，运行时仍需要 WebView2 Evergreen Runtime。
-Microsoft.Web.WebView2 NuGet 包的许可随客户端发布在 `licenses/Microsoft.Web.WebView2-LICENSE.txt`；项目自有许可和声明也会复制到发布目录。
+脚本依次执行：环境检查 → `npm run build:all` → `npm run build:wasm` → `npm run verify:package` → `npm run check:type-safety` → `dotnet restore --locked-mode` → `dotnet build -c Release --no-restore -warnaserror` → `dotnet publish -c Release -r win-x64 --self-contained true --no-restore` → `scripts/write-manifest.cjs --channel webview2-lab --os windows --arch amd64`（根与 `site/manifest.json` 各一份）→ `scripts/verify-package.cjs --site ... --manifest ...` → `scripts/verify-windows-desktop-publish.cjs`。目标目录非空时会拒绝写入；要换新目录或确认后加 `--overwrite`。已有网页/WASM 产物可加 `--skip-web` 或 `--skip-wasm` 复用（仍会经过 `verify:package` 校验）。
+
+也可以手工分步执行（PowerShell 逐条运行）：
+
+```powershell
+npm.cmd run build:all
+npm.cmd run build:wasm
+npm.cmd run verify:package
+dotnet restore windows/desktop/PlanetSimulation.Desktop.csproj --locked-mode
+dotnet publish windows/desktop/PlanetSimulation.Desktop.csproj -c Release -r win-x64 --self-contained true --no-restore -warnaserror -o dist/windows-desktop-publish
+node scripts/write-manifest.cjs --channel webview2-lab --os windows --arch amd64 --site dist/windows-desktop-publish/site --out dist/windows-desktop-publish/manifest.json
+Copy-Item dist/windows-desktop-publish/manifest.json dist/windows-desktop-publish/site/manifest.json
+node scripts/verify-windows-desktop-publish.cjs dist/windows-desktop-publish
+& ./dist/windows-desktop-publish/PlanetSimulation.exe
+```
+
+分发时必须保留整个发布目录（EXE、托管/原生运行库、`site/`、`licenses/`、`LICENSE`、`NOTICE.md`、`manifest.json`），不能只复制 EXE。这是目录式自包含发布，运行时仍依赖系统 WebView2 Evergreen Runtime。
+
+## 版本、资源与发布校验
+
+- 版本号唯一来源是 `src/ui/config.ts` 的 `APP_VERSION`（当前 `1.7.0.5`）。`PlanetSimulation.Desktop.csproj` 构建时直接从该文件解析 `Version/AssemblyVersion/FileVersion/InformationalVersion`，不读取生成的 `config.js`，也不维护手写版本号；`manifest.json` 与站点显示版本来自同一处。
+- `PlanetSimulation.Desktop.csproj` 的 `BeforeBuild` 检查 `site/` 入口、引擎核心、`globe-bundle.js`、`world-package.js`、`town-worker.js`、`terrain-analysis.wasm`、内置地球 ZIP 等关键资源；缺失时给出需执行的恢复命令。`site/engine/{app,core,core/history}/parts` 与 `site/engine/town/lab` 不随桌面发布，发布目录的 `site/` 与统一 payload 口径相同。
+- `scripts/verify-windows-desktop-publish.cjs` 校验运行文件与许可、站点资源、根/站点 manifest 一致、manifest 与 `src/ui/config.ts` 及 `site/` 实际哈希一致，并拒绝夹带 `DesktopChecks`、`CheckDialogs`、`checks.js`、日志、`desktop-window.json`、`EBWebView` 用户数据或已排除目录。
 
 ## 隔离测试配置
 
-验收客户端数据时必须使用新建的专用目录，避免读写默认的用户资料。仅在命令行显式提供 `--test-profile <绝对路径>` 时，客户端才会将 WebView2 配置改到该目录；未提供时仍使用上面的固定默认目录。测试目录不能等于默认目录。
+验收时必须使用新建的专用绝对路径，避免读写默认用户资料。仅当命令行显式提供 `--test-profile <绝对路径>` 时才会改到该目录；该路径不能等于默认目录。
 
 ```powershell
 $profile = Join-Path $env:TEMP 'PlanetSimulation-Desktop-Test'
-& ../../dist/windows-desktop-publish/PlanetSimulation.exe --test-profile $profile
+& ./dist/windows-desktop-publish/PlanetSimulation.exe --test-profile $profile
 ```
 
-隔离配置可反复用于单实例、文件导入导出、关闭确认和重启持久化测试。不要将测试存档、测试配置或运行日志提交到 Git。
+隔离配置中会生成 `EBWebView/`、`logs/client.log`、`desktop-window.json`。这些运行数据不得提交到 Git，也不得放入发布目录。
 
-## 第一阶段验证场景
+## 桌面集成行为
 
-1. 在隔离配置中启动，确认首页版本、固定 HTTPS 来源、内置资源和 WebView2 Runtime。
-2. 断开外网后打开首页及引擎，创建世界并检查 Worker、WASM、内置地球 ZIP 的本地加载。
-3. 打开城市地图与三维球体，检查画布完成绘制。
-4. 点击外部 HTTPS 链接，确认系统浏览器接管且桌面主窗口保留在本地应用来源。
+- 单实例：按当前用户 SID 的 `Local\PlanetSimulation.Desktop.<SID>` 互斥量；再次启动经命名管道通知已有窗口恢复并激活，不产生并行数据目录。
+- 下载与保存：WebView2 `DownloadStarting` 由宿主接管到系统保存对话框并跟踪状态，通知栏显示“正在保存/已保存/已取消/失败”；下载进行中阻止关闭。网页在桌面宿主下不再宣称“已导出”，而以客户端通知栏结果为准（`__planetDesktopIsExporting`、`__planetDesktopIsSavingWorld`）。
+- 世界文件：File System Access 直接写入不触发下载事件，句柄关闭后保存计数才归零；失败、取消、配额与权限错误均有桌面提示；重启后可从 IndexedDB 文件句柄继续回写。
+- 关闭协商：关闭时通过顶层桥接读取导出中、保存世界中、草稿未保存；必要时弹原生提示。草稿保存请求带随机 `requestId`，仅接受固定来源的 `draft-save-result` 且 `requestId` 匹配，30 秒超时按失败处理。渲染进程失败（`ProcessFailed`）时提示“网页渲染组件无响应或已退出（ProcessFailedKind）”，关闭时提供继续保留或确认退出。
+- 诊断日志：`logs/client.log` 只写事件名、错误类型/HRESULT 与关闭路径标志（`window.closing.requested.*`、`window.close.allowed`、`window.closed.allowed`、`webview.process.failed.*` 等），不写存档正文、保存内容或用户路径。
+- 外链：仅用户主动点击的外部 HTTP/HTTPS 链接交给系统默认浏览器；应用内云层许可链接在原生只读窗口显示。
 
-第二阶段验收清单和记录见 [`docs/manual-validation.md`](../../docs/manual-validation.md)。安装器、覆盖升级和卸载保留数据留待第三阶段。
+## 自动化检查
 
-## 第一阶段验证记录
+`windows/desktop-tests/` 是独立的 WPF/WebView2 进程内检查工程（不属于发布目录）。还原/构建并运行（隔离临时 profile、无需人工操作真实文件对话框）：
 
-验证日期：2026-12-14。源码基线：`ba282dd`（项目版本 `1.7.0.2`）加本地第一阶段改动。Windows 主机安装的 WebView2 Evergreen Runtime 为 `158.0.4370.61`，构建使用仓库内 .NET SDK `10.0.405`。
+```powershell
+dotnet restore windows/desktop-tests/DesktopChecks.csproj --locked-mode
+dotnet build windows/desktop-tests/DesktopChecks.csproj -c Release --no-restore -warnaserror
+& ./windows/desktop-tests/bin/Release/net10.0-windows/win-x64/DesktopChecks.exe
+```
 
-- `dotnet restore --locked-mode` 成功。
-- Release、`win-x64`、自包含目录发布成功，无编译警告或错误；完整发布目录位于 `.local/windows-desktop-stage1-review/publish/`。入口为 `PlanetSimulation.exe`，请保留旁边全部运行库和 `site/` 资源。
-- `node --test tests/*.test.cjs`：59 项通过、0 项失败。主线原有 58 项之外新增了三维球体群系调色板回归测试。
-- 使用 `%TEMP%\PlanetSimulation-Stage1-验证-20261214` 隔离配置启动，首页显示 `1.7.0.2`，虚拟来源为 `https://planet-simulation.example`。
-- 新建世界完成生成（218 个国家、1200 个省份、3810 处聚落）；内置地球 ZIP 加载并完成推演（219 个国家、1209 个省份、3858 处聚落）。城市实景地图和 WebGL 三维球体均已实际显示。
-- 关闭并重新启动隔离配置后，保存世界列表仍包含地球与新建世界，共 2 个世界。测试没有使用默认 `%LOCALAPPDATA%\PlanetSimulation\WebView2` 用户资料。
+`DesktopChecks` 以两个独立子进程（write/read）覆盖：固定来源、资料库导出导入及重复 ID 拒绝、地球 ZIP 写入/重启后句柄回写与 SHA-256、下载接管/覆盖/关闭拦截、关闭协商（导出、保存世界、草稿保存失败、放弃退出）、地图与图层真实 PNG/ZIP 解码与 CRC/透明度断言、取消与编码失败清理、图片导入（灰度/海陆图/损坏/不支持格式）、城市布局往返。结果与范围见 `docs/windows-desktop-refactor-adaptation.md`；它不能替代真实桌面输入、DPI、物理断网等人工验收。
 
-本轮没有断开网络来验证离线启动，也没有点击外部链接验证默认浏览器接管；这两项仍需手工验收。浏览器版、便携版和 Android 的完整流程未在本轮重复验收。第二阶段的文件对话框、单实例、关闭保护、窗口恢复和 DPI 场景见手工清单。
+## 当前验收状态摘要（2026-12-16）
+
+- 构建、类型检查、类型棘轮、格式检查、`verify:package`、Node 回归（215/215）、DesktopChecks 均通过。
+- 发布版 EXE 在隔离 profile 中启动、生成/恢复世界、打开三维球体、长时自然地表浸泡见 `docs/windows-desktop-refactor-adaptation.md` §6–§7；早期浸泡尝试中曾出现应用自行退出（`app.stopped`）与球体被自动隐藏，已加入关闭诊断日志并以新构建重测。
+- 尚未实测：真实桌面输入（CUA 授权超时）、多 DPI/多屏恢复、物理断网与 DNS 阻断模拟下的冷启动、物理缺失 Runtime/站点资源的界面提示、Android/Go 测试。旧第二阶段实测记录保留在备份分支历史中，不作为本轮结果引用；安装器、升级与卸载仍属第三阶段，本轮未开始。

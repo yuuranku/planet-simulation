@@ -1,6 +1,6 @@
 # 星球推演 Windows 独立客户端实施计划
 
-审计日期：2026-12-14。当前项目版本：`1.7.0.2`。本地桌面开发分支从审计时的 `origin/main`（`ba282dd`）创建。历史原型基线 `4d542b4` 比远程主线落后 13 个提交，因此本分支以新主线的网页、构建、测试和发布文件为准，未将旧网页树覆盖到新主线。
+审计日期：2026-12-14。当前项目版本：`1.7.0.5`。本地桌面开发分支从审计时的 `origin/main`（`ba282dd`）创建；上游随后完成 TypeScript + Rust 重构与多轮修复并推进到 `ae1f6ec`（1.7.0.5）。第二阶段成果保留在 `feature/windows-desktop-integration`（`a4ee6d0`）与备份分支；新适配分支 `feature/windows-desktop-refactor-adaptation` 从 `origin/main` 的 `ae1f6ec` 创建，将宿主与共享前端桥接重新落在主线 TS 源码和统一 payload/manifest 上。历史原型基线 `4d542b4` 不再作为当前依据；未将旧网页树覆盖到新主线。适配细节与实测见 [`docs/windows-desktop-refactor-adaptation.md`](windows-desktop-refactor-adaptation.md)。
 
 ## 一、目标和固定决策
 
@@ -31,8 +31,8 @@
 
 | 阶段 | 交付范围 | 状态 |
 | --- | --- | --- |
-| 1. 独立窗口渲染原型 | WPF、固定 HTTPS 虚拟主机、本地资源、Worker/WASM、世界生成、内置地球、城市与三维球体。 | 已完成；构建、Node 回归测试、新世界生成、城市/球体渲染及隔离配置重启持久性通过；离线断网和外部链接接管尚未验证。详见 `windows/desktop/README.md` 与 `docs/manual-validation.md`。 |
-| 2. 桌面功能集成 | 单实例、原生保存对话框与下载状态、导入导出兼容、关闭保护、固定数据持久化、窗口状态、异常日志、外链和高 DPI。 | 开发中；逐项在手工清单记录。 |
+| 1. 独立窗口渲染原型 | WPF、固定 HTTPS 虚拟主机、本地资源、Worker/WASM、世界生成、内置地球、城市与三维球体。 | 已并入第二阶段适配；2026-12-16 复测构建与发布目录校验通过。详见 `windows/desktop/README.md` 与 `docs/windows-desktop-refactor-adaptation.md`。 |
+| 2. 桌面功能集成 | 单实例、原生保存对话框与下载状态、导入导出兼容、关闭保护、固定数据持久化、窗口状态、异常日志、外链和高 DPI。 | 开发中（适配 1.7.0.5 主线）：宿主、桥接、统一构建与发布校验、DesktopChecks 自动化已在新主线通过；实机浸泡与未验证项见 `docs/windows-desktop-refactor-adaptation.md` §6–§8。 |
 | 3. 安装、升级与卸载 | Inno Setup、干净环境安装、覆盖升级、卸载和重装保留数据。 | 未开始，当前不实施。 |
 | 4. 发布准备 | Windows CI、正式安装器、签名与 GitHub Release。 | 未开始，当前不实施。 |
 
@@ -42,12 +42,12 @@
 
 | 用途 | 路径 | 处理方式 |
 | --- | --- | --- |
-| 唯一网页运行树 | `site/` | 作为桌面发布文件原样复制；只在确有集成需求时最小改动。 |
-| 桌面宿主 | `windows/desktop/` | WPF、WebView2、原生文件/窗口/生命周期、版本和发布配置。 |
-| 网页保存和导入 | `site/engine/app/main.js`、`export-studio.js`、`home.js`、`religion-lib.js`、`species-lib.js` | 审计现有 ZIP、图片、图层、城市与资料库文件流程，桌面适配不得改变格式。 |
-| 草稿和离开页面 | `site/engine/app/creation-studio.js`、`world-store.js`、`world-assets.js` | 保持原有草稿、自动保存和浏览器存储行为；桌面关闭时明确协商。 |
-| Worker 和三维数据 | `site/engine/core/worker.js`、`site/engine/core/climate.js`、`site/engine/globe/` | 共享引擎只在回归修复必要范围改动。 |
-| 验收记录 | `docs/manual-validation.md`、`windows/desktop/README.md` | 记录实际系统、Runtime、版本、步骤、结果及未验证原因。 |
+| 唯一网页运行树 | 由 `src/` 构建出的 `site/` | 作为桌面发布文件复制并排除分段编译中间目录；只在确有集成需求时改 `src/` 并抬缓存戳。 |
+| 桌面宿主 | `windows/desktop/` | WPF、WebView2、原生文件/窗口/生命周期、版本和发布配置；统一构建脚本 `scripts/build-windows-desktop.cjs`、发布校验 `scripts/verify-windows-desktop-publish.cjs`。 |
+| 网页保存和导入 | `src/ui/export-studio.ts`、`src/ui/parts/main/03-body.ts`、`src/ui/map-import.ts`、`src/ui/home.ts`、`src/ui/religion-lib.ts`、`src/ui/species-lib.ts`、`src/citygen/app.ts` | 审计现有 ZIP、图片、图层、城市与资料库文件流程，桌面适配不得改变格式；上游已吸收的修复不重复迁移。 |
+| 草稿和离开页面 | `src/ui/parts/creation-studio/01-body.ts`、`src/ui/world-store.ts` 等、`src/ui/desktop-bridge.d.ts` | 保持原有草稿、自动保存和浏览器存储行为；桌面关闭时明确协商。 |
+| Worker 和三维数据 | `src/sim/parts/worker/`、`src/ui/creation-*-worker.ts`、`src/globe/` | 共享引擎只在回归修复必要范围改动；本次仅做类型收紧与既有桥接，不改推演/球体算法。 |
+| 验收记录 | `docs/windows-desktop-refactor-adaptation.md`、`docs/manual-validation.md`、`windows/desktop/README.md` | 记录实际系统、Runtime、版本、步骤、结果及未验证原因。 |
 
 ## 五、数据与安全边界
 

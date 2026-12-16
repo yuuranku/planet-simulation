@@ -32,7 +32,28 @@ Node 测试和构建检查不能覆盖浏览器、WebGL、文件选择器、下�
 - [ ] 断开网络后冷启动并重复打开本地资源。未验证：本轮没有断网。
 - [ ] 点击 HTTP/HTTPS 外部链接并确认由系统默认浏览器打开。未验证：本轮没有执行外链点击。
 
-### 第二阶段待验收
+### 适配 TS + Rust 重构（1.7.0.5）后的第二阶段记录
+
+日期：2026-12-16；项目版本：`1.7.0.5`；分支 `feature/windows-desktop-refactor-adaptation`（从 `origin/main` `ae1f6ec` 创建）；系统 Windows x64；Node v24.22.1；.NET SDK `10.0.405`；WebView2 Runtime `159.0.4402.55`；隔离资料 `.local/windows-desktop-refactor-review/soak-profile`（测试专用 `--test-profile`，未使用默认用户资料）。
+
+完整过程、数据与未验证项见 [`docs/windows-desktop-refactor-adaptation.md`](windows-desktop-refactor-adaptation.md)。以下复选框只勾选本轮实际有过验证证据的条目；标注“自动化”的为 `DesktopChecks` 或 CDP 驱动隔离实例的结果，不等同于真实键盘/鼠标体验。
+
+- [x] `npm run build:all`、`npm run build:wasm`、`check:types`、`type-safety`（全量 + changed）、`format:check`、`verify:package` 通过；`dotnet restore --locked-mode`、Release `warnaserror` 构建/发布通过，0 警告 0 错误（发布目录 `.local/windows-desktop-refactor-review/publish/`，诊断构建另见 `publish-diag/`）。
+- [x] 首页固定 `https://planet-simulation.example`、`__planetDesktopHost=true`（CDP 实测），页面标题“星球推演 1.7.0.5”、首页版本标签 `v1.7.0.5`，WebView2 Runtime `Edg/159.0.4402.55`。
+- [x] 内置地球 ZIP 在隔离 profile 首页推演完成（2176×1088、3842 聚落）；种子 468044692“穆里赫星”创建完成（1088×544、3404 聚落）并在关闭/重启后由首页卡片恢复，`names.world` 与球体标题一致。
+- [x] 三维球体 WebGL2 打开、自然地表 1 小时/秒运行；长时浸泡数据、交互与异常观察见适配文档 §7。
+- [x] 资料库（宗教/种族）真实导出 Blob、带唯一 ID 导入、重复 ID 拒绝、重启后持久化（DesktopChecks 自动化，通过）。
+- [x] 世界 ZIP 导出：桌面通知栏状态、写回原 IndexedDB 句柄、保存中阻止关闭、失败/取消/配额错误注入与恢复（DesktopChecks 自动化，通过）；旧阶段人工另存为、覆盖确认、权限不足/磁盘写满的系统对话框未逐一手动点击，见下方未验证项。
+- [x] 地图专题 PNG 1088×544 真实解码并浏览器 `createImageBitmap` 解码；独立图层四张 PNG 从 ZIP 实际解出、CRC-32、尺寸、RGBA、透明背景与可见笔画、导出中/完成/取消/失败状态（DesktopChecks 自动化，通过）。
+- [x] 图片导入：灰度与彩色海陆图 `processFile` 结果一致性与资产哈希；非图片/损坏 PNG 拒绝；城市布局导出/导入往返（DesktopChecks 自动化，通过）。
+- [x] 下载接管：真实 WebView2 `DownloadStarting` 改为含空格中文路径并覆盖既有夹具文件，下载中重复 Close 只提示一次“正在保存文件”，完成后通知栏“已保存”；另模拟取消（无完成提示并记 `download.cancelled`）、草稿保存失败回执、放弃退出（DesktopChecks 自动化，通过）。
+- [x] 便携版 Python 服务器（3.14.6）首页/引擎页 200、标题版本一致、`1705-fix8` 强缓存头、桥接符号与 WASM/ZIP 可获取（HTTP 回归，非完整 UI 手工）。
+- [ ] 真实键盘/鼠标、中文输入法、系统保存对话框人工操作、标题栏/Alt+F4 原生关闭：本会话 CUA 授权超时，未做真实桌面输入；自动化仅覆盖注入对话框与真实下载事件，见未验证项。
+- [ ] 100%/125%/150%/200% DPI、多显示器移动与分辨率变化：未实测。
+- [ ] 物理断网冷启动、WebView2 外部 DNS 阻断模拟、物理缺失 Runtime/站点资源的界面提示：本轮未做；仅有工程 `BeforeBuild` 资源检查与代码审阅。
+- [ ] Android 构建/真机、`go test ./server-go`：本机环境缺失，未执行。
+
+### 第二阶段待验收（旧清单，保留供逐项核对）
 
 - [ ] 重复启动同一客户端会聚焦已有窗口；最小化后可恢复；启动竞争和异常退出不产生并行数据目录。
 - [ ] 对每种网页下载使用 Windows 保存对话框，覆盖中文路径、空格文件名、覆盖确认、取消、权限不足和写入失败。

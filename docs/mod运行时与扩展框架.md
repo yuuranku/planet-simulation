@@ -110,7 +110,7 @@
 - 写入先克隆叠加层到草稿，按模块输出逐条校验，全部通过后只赋值一次 `world.modRuntime` 并 `revision+1`；任何错误都不留半个世界。同一事务重复写同一 `(目标,键/ID)` 返回 `CONFLICT`。
 - 模块不得递归触发其他模块；每个任务只执行一次 `run`，没有模块间回调通道。
 - 阶段由宿主在对应流程调用 `ModHost.run({world, mod, moduleId, phase})`。`tick` 必须给出严格递增的正整数，并同时要求 `advance` 授权；任何阶段都不会自动推进。
-- 世界绑定与自动阶段：面板中的「为此世界绑定」调用 `ModHost.bindModule`（写入 `modRuntime.bindings`，修订号 +1，不授予权限）。只有**已绑定**、逻辑包与摘要仍匹配、且模块声明的全部权限都已授予的模块，才会在世界就绪（`onReady`）时由 `ModHost.runAuto(world, 'world.afterCreate')` 自动执行该阶段**一次**；`modRuntime.autoRuns` 记录已执行项，重载/重算不会重复触发。缺包（`MISSING_PACKAGE`）、内容变化（`DIGEST_CHANGED`）、权限不足（`PERMISSION`）只进入跳过诊断，不执行也不删除世界数据；`tick` 被 `runAuto` 硬拒绝。自动阶段若产生规则类 dirty，仍需用户在面板显式点击「应用更改并重算人文层」。
+- 世界绑定与自动阶段：面板中的「为此世界绑定」调用 `ModHost.bindModule`（写入 `modRuntime.bindings`，修订号 +1，不授予权限）。只有**已绑定**、逻辑包与摘要仍匹配、且模块声明的全部权限都已授予的模块，才会在世界就绪（`onReady`）时由 `ModHost.runAuto(world, 'world.afterCreate')` 自动执行该阶段**一次**，并在面板点击「导出运行时」时先由 `ModHost.runAuto(world, 'world.export')` 执行导出前阶段**一次**；`modRuntime.autoRuns` 记录已执行项，重载/重算/重复导出不会重复触发。缺包（`MISSING_PACKAGE`）、内容变化（`DIGEST_CHANGED`）、权限不足（`PERMISSION`）只进入跳过诊断，不执行也不删除世界数据；`tick` 被 `runAuto` 硬拒绝。自动阶段若产生规则类 dirty，仍需用户在面板显式点击「应用更改并重算人文层」。
 - `dirty` 域：`rules/libraries/periods/regions/metrics/state/entities`。修改规则、资料、阶段或区域后需要重算（宿主界面提供「应用更改并重算人文层」按钮，走既有生成流程）；只改模块状态/实体时只需保存与刷新面板；`state` 与 `entities` 不影响本体求解。
 - 模块面板：模块返回 `panel:{title, rows:[{label,value}], actions?:[{id,label}]}`（≤ 16 行、纯文本）；宿主用 `textContent` 渲染，不接受 HTML/CSS/脚本。动作只允许把面板中声明的 `action id` 发送给模块，且要求 `interact`。
 

@@ -256,6 +256,11 @@ test('bound module runs its declared world.afterCreate phase once after full gra
   r = await ModHost.runAuto(w, 'world.afterCreate');
   assert.equal(r.ran.length, 0);
   assert.equal(w.modRuntime.revision, after);
+  r = await ModHost.runAuto(w, 'world.export');
+  assert.deepEqual(r.ran, ['auto.pkg@1.0.0#fixture']);
+  assert.equal(w.modRuntime.autoRuns['auto.pkg@1.0.0#fixture|world.export'], true);
+  r = await ModHost.runAuto(w, 'world.export');
+  assert.equal(r.ran.length, 0);
   await assert.rejects(ModHost.runAuto(w, 'tick'), (e) => e.code === 'BAD_PHASE');
   const w2 = world({ seed: 777 });
   await ModHost.useMemoryStores();

@@ -73,10 +73,12 @@
             catch (e) { message('重算失败 · ' + (e instanceof Error ? e.message : String(e))); }
         };
         const rtFile = d.querySelector<HTMLInputElement>('#mrRtFile');
-        d.querySelector<HTMLButtonElement>('#mrExportRt')!.onclick = () => {
+        d.querySelector<HTMLButtonElement>('#mrExportRt')!.onclick = async () => {
             const world = stateOf();
             if (!world) { message('请先打开一个世界'); return; }
             try {
+                const hooks = await S.ModHost.runAuto(world, 'world.export');
+                if (hooks.ran.length) await save();
                 const payload = S.ModHost.runtimeExport(world);
                 const a = el('a');
                 a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
@@ -84,7 +86,7 @@
                 document.body.append(a);
                 try { a.click(); } finally { a.remove(); }
                 setTimeout(() => URL.revokeObjectURL(a.href), 30000);
-                message('已导出运行时状态（不含任何授权记录）');
+                message('已导出运行时状态（不含任何授权记录）' + (hooks.ran.length ? ' · 导出前阶段已运行 ' + hooks.ran.length + ' 个模块' : ''));
             } catch (e) { message('导出失败 · ' + (e instanceof Error ? e.message : String(e))); }
         };
         d.querySelector<HTMLButtonElement>('#mrImportRt')!.onclick = () => rtFile?.click();

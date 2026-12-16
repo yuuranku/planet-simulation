@@ -14,11 +14,11 @@
 | 显式权限授权、按世界/摘要绑定 | 已支持 | IndexedDB 独立存储 `planet-mod-runtime-1`，不随世界导出 |
 | 有类型意图事务：规则、资料、阶段、区域、指标、实体、模块状态 | 已支持 | 提交前整批校验；失败不改世界；修订号乐观并发 |
 | 规则写入进入真实求解器 | 已支持（A/B 实测） | `state.modRuntime.rules` 经 `Config.toCfg` 进入水文/人文/历史 cfg |
-| 受控面板、声明动作、显式推进一步（tick） | 已支持（Node 逻辑实测；浏览器交互未实测） | 纯文本面板；动作与 tick 都需要独立权限 |
+| 受控面板、声明动作、显式推进一步（tick） | 已支持（Node 逻辑 + Chrome 无头实测） | 纯文本面板；动作与 tick 都需要独立权限；Chrome 无头夹具验证了面板打开、授权复选框、真实 Worker/IndexedDB 运行与超时终止 |
 | 独立系统命名空间、实体与持久状态 | 已支持 | 宿主不含任何专有系统分支；随世界存档保存 |
 | **原版历史求解器检查点与续演** | **未实现** | 现有求解器不保留可恢复终态/随机流；本阶段只提供模块自己的显式 tick，不冒充续演 |
 | 直接重建城图/建筑、任意国界编辑等逐域适配 | 未实现 | 需要各域事务适配器；现仅给出通用规则/注册/实体/状态通道 |
-| 浏览器手动交互、Android 真机 | 未实测 | 构建与静态守门已通过；交互回归待补 |
+| 浏览器（Chrome 无头夹具）、Android 真机 | 部分实测 | Chrome 无头通过 CDP 夹具验证真实 Worker、IndexedDB 授权、模块运行/自动阶段/超时与面板打开；完整游戏外壳、移动窄屏、主题与 Android WebView 未实测 |
 | 绝对安全保证 | 不宣传 | 详见 §6 安全模型与残余风险 |
 
 ## 2. 版本契约
@@ -164,4 +164,5 @@
 - `tests/mod-third-stage.test.cjs`：能力表一致性、Schema 2 校验、ZIP 显式清单/篡改/长度、混合解析、Worker 策略拒绝、授权门控、过期修订号、失败回滚、冲突、实体/状态/面板/tick、注册区间重叠、无限循环看门狗硬终止、世界导出不带授权。
 - `tests/mod-runtime-config.test.cjs`：同种子 A/B，`state.modRuntime.rules['water.channelThreshold']='2'` 经 `Config.toCfg` 使真实 `Hydro.simulate` 阈值翻倍且上游径流不变。
 - `tests/fixtures/mods/`：原 #28 的 power/habitat/agropolis/estuary 玩法示例已从 `docs/examples/` 迁入，只用于自动化验证，不再作为面向玩家的发布示例；`docs/examples/` 只保留 #11 的外观/问卷/依赖模板。
-- 未完成：原版历史续演检查点；逐域（地形/气候/城市/政治/工程/UI 图层）专用事务适配；浏览器与 Android 实机交互回归；真实第三方发布的不可信包压力评估。评审时应把以上项视为待办而不是已完成。
+- 浏览器实测（仓库外证据）：`D:\GPT\星球模拟器\_reviewdata\browser-test.cjs` 启动本机 Chrome 无头（CDP）加载临时夹具页，真实执行 `ModHost.useIndexedDb → unpackWithFiles → installPackage → bindModule → grant → run → tick → runAuto → 无限循环超时 → ModUi.attach/对话框`：全部成功、无控制台异常，IndexedDB 授权保持、真实 Worker 超时约 1513 ms；截图 `D:\GPT\星球模拟器\_reviewdata\浏览器实测-扩展运行时.png`。该夹具不覆盖完整游戏外壳与移动端。
+- 未完成：原版历史续演检查点；逐域（地形/气候/城市/政治/工程/UI 图层）专用事务适配；完整游戏外壳/主题/移动窄屏与 Android 实机交互回归；真实第三方发布的不可信包压力评估。评审时应把以上项视为待办而不是已完成。

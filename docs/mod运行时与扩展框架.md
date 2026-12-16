@@ -168,6 +168,7 @@
 
 - `tests/mod-third-stage.test.cjs`：能力表一致性、Schema 2 校验、ZIP 显式清单/篡改/长度、混合解析、Worker 策略拒绝、授权门控、过期修订号、失败回滚、冲突、实体/状态/面板/tick、注册区间重叠、无限循环看门狗硬终止、世界导出不带授权。
 - `tests/mod-runtime-config.test.cjs`：同种子 A/B，`state.modRuntime.rules['water.channelThreshold']='2'` 经 `Config.toCfg` 使真实 `Hydro.simulate` 阈值翻倍且上游径流不变。
+- `tests/mod-domain-climate.test.cjs`：同种子 A/B，运行时规则 `climate.tropicalEdge='18'`（基线为默认 30）经 `Config.toCfg` 改变真实 `Climate.simulate/derive` 的派生数组摘要，非法值（'99'）被拒绝；这是气候域的规则适配证据，不代表结构性地貌/温度场写入已实现。
 - `tests/fixtures/mods/`：原 #28 的 power/habitat/agropolis/estuary 玩法示例已从 `docs/examples/` 迁入，只用于自动化验证，不再作为面向玩家的发布示例；`docs/examples/` 只保留 #11 的外观/问卷/依赖模板。
 - 浏览器实测（仓库外证据）：`D:\GPT\星球模拟器\_reviewdata\browser-test.cjs` 启动本机 Chrome 无头（CDP）加载临时夹具页，真实执行 `ModHost.useIndexedDb → unpackWithFiles → installPackage → bindModule → grant → run → tick → runAuto → 无限循环超时 → ModUi.attach/对话框`：全部成功、无控制台异常，IndexedDB 授权保持、真实 Worker 超时约 1513 ms；截图 `D:\GPT\星球模拟器\_reviewdata\浏览器实测-扩展运行时.png`。该夹具不覆盖完整游戏外壳与移动端。
 - 不在 #28 职责内：具体历史续演算法、推进按钮或任何成品玩法 Mod；由 Mod 作者通过本框架自行实现。

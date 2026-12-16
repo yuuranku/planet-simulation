@@ -454,6 +454,42 @@ test('terrain patch intent requires write grant, validates bounds, overwrites by
   assert.throws(() => ModHost.applyOutput(w, p.mod, decl, remove, w.modRuntime.revision, new Set(['write'])), (e) => e.code === 'MISSING_PATCH');
 });
 
+test('state migration runs the new module state.migrate phase with persist grant and moves state to the new version key', async () => {
+  const oldP = packFor('mig.pkg', { state: { v: 1 } }, { stateSchema: 1, phases: ['world.edit'] });
+  const w = await setup(oldP, world());
+  await ModHost.grant(w, oldP.mod, 'fixture', 'persist');
+  await ModHost.run({ world: w, mod: oldP.mod, moduleId: 'fixture', phase: 'world.edit' });
+  const oldKey = 'mig.pkg@1.0.0#fixture';
+  assert.deepEqual(w.modRuntime.modules[oldKey].state, { v: 1 });
+  const bytes2 = H.makeWasm({ state: { v: 2 } });
+  const decl2 = H.logicDecl(bytes2, { stateSchema: 2, phases: ['state.migrate', 'world.edit'] });
+  const newMod = ModApi.validate({ ...H.manifest('mig.pkg', decl2), version: '2.0.0' });
+  await ModHost.installPackage(newMod, new Map([[decl2.file, bytes2]]));
+  const before = JSON.stringify(w);
+  await assert.rejects(ModHost.migrateModule(w, oldP.mod, newMod, 'fixture'), (e) => e.code === 'PERMISSION');
+  assert.equal(JSON.stringify(w), before);
+  await ModHost.grant(w, newMod, 'fixture', 'persist');
+  const migrated = await ModHost.migrateModule(w, oldP.mod, newMod, 'fixture');
+  assert.equal(migrated.fromStateSchema, 1);
+  assert.equal(migrated.toStateSchema, 2);
+  assert.equal(w.modRuntime.modules[oldKey], undefined);
+  const newKey = 'mig.pkg@2.0.0#fixture';
+  assert.equal(w.modRuntime.modules[newKey].stateSchema, 2);
+  assert.deepEqual(w.modRuntime.modules[newKey].state, { v: 2 });
+  // the migrated module can run under its new key
+  const next = await ModHost.run({ world: w, mod: newMod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.equal(next.revision, migrated.revision + 1);
+  // same schema does not migrate
+  const same = packFor('mig.same', { state: { v: 3 } }, { stateSchema: 1 });
+  const bytesSame = H.makeWasm({ state: { v: 4 } });
+  const declSame = H.logicDecl(bytesSame, { stateSchema: 1, phases: ['state.migrate'] });
+  const same2Mod = ModApi.validate({ ...H.manifest('mig.same', declSame), version: '2.0.0' });
+  const w2 = await setup(same, world({ seed: 42 }));
+  await ModHost.installPackage(same2Mod, new Map([[declSame.file, bytesSame]]));
+  await ModHost.grant(w2, same2Mod, 'fixture', 'persist');
+  await assert.rejects(ModHost.migrateModule(w2, same.mod, same2Mod, 'fixture'), (e) => e.code === 'NO_MIGRATION');
+});
+
 test('dedicated worker watchdog terminates an infinite loop and leaves world unchanged', { timeout: 10000 }, async () => {
   ModHost.setWorkerFactory(nodeWorkerFactory());
   const p = packFor('loop.pkg', { state: { x: 1 } }, {}, { infiniteLoop: true });

@@ -33,7 +33,7 @@
     const MAX_TOTAL_BYTES = 1024 * 1024;
     const PERMISSIONS = ['read', 'write', 'register', 'render', 'interact', 'persist', 'advance'] as const;
     type Permission = typeof PERMISSIONS[number];
-    const PHASES = ['world.beforeCreate', 'world.afterCreate', 'human.afterCreate', 'history.afterSolve', 'world.edit', 'world.export', 'world.unload', 'tick'] as const;
+    const PHASES = ['world.beforeCreate', 'world.afterCreate', 'human.afterCreate', 'history.afterSolve', 'world.edit', 'world.export', 'world.unload', 'tick', 'state.migrate'] as const;
     type Phase = typeof PHASES[number];
     type LogicModule = Readonly<{ id: string; file: string; sha256: string; bytes: number; permissions: readonly Permission[]; phases: readonly Phase[]; stateSchema: number; apiVersion: string; abi: number }>;
     type Package2 = Readonly<DeclaredPackage & {

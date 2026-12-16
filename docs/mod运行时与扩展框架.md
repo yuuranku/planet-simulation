@@ -78,7 +78,7 @@
 | 单模块字节 | 1–262144（256 KiB）；声明 `bytes` 与实际长度必须相等 |
 | 摘要 | `sha256` 64 位小写十六进制，宿主对实际字节重新计算 |
 | 权限 | `read write register render interact persist advance` 的子集，无重复 |
-| 阶段 | `world.beforeCreate world.afterCreate human.afterCreate history.afterSolve world.edit world.export world.unload tick` 的非空子集 |
+| 阶段 | `world.beforeCreate world.afterCreate human.afterCreate history.afterSolve world.edit world.export world.unload tick state.migrate` 的非空子集 |
 | 整包上限 | 压缩包 ≤ 2 MiB；解压逻辑文件总量 ≤ 1 MiB；ZIP64 拒绝 |
 | ZIP 结构 | 根目录仅 `mod.json` + 声明逻辑文件；中央目录项数 ≤ 9；支持 store/deflate-raw；逐项 CRC32、长度、区间不重叠、可执行位/加密标志拒绝 |
 
@@ -159,13 +159,14 @@
 - 模块可用任意命名空间的 `entities`、`state` 定义自己的实体/资源/计数器；宿主没有为任何系统写专用分支；卸载逻辑包或换世界通过 `worldId + 模块键` 隔离。
 - 用户可在面板选择 `tick` 阶段并显式推进一步（修订号每步 +1）；输入带 `tick`。随机性应由模块用输入里的确定字段（世界种子可由模块自身的持久状态保存）派生；宿主不注入墙钟或网络随机。
 - 独立状态检查点：`ModHost.exportCheckpoint(world, 模块键)` 导出 `{format:1, worldId, moduleKey, revision, digest, stateSchema, tick, state, entities, checksum}`（不含授权）；`ModHost.importCheckpoint(world, mod, moduleId, checkpoint)` 校验校验和/世界/模块摘要/状态版本/实体配额后恢复并把世界修订号 +1，可用于回滚后在同一 tick 重算。面板提供「导出运行时 / 导入运行时」按钮（整份运行时叠加层，同样不含授权）。
+- 状态版本迁移：`ModHost.migrateModule(world, fromMod, toMod, moduleId)` 仅在新旧模块 `stateSchema` 不同、旧状态摘要与 `fromMod` 相符、新模块声明 `state.migrate` 阶段且用户已对新模块授予 `persist` 时执行；新模块在 Worker 中以 `phase:'state.migrate'` 收到 `{state, entities, fromStateSchema, toStateSchema, world:null}`，只能返回新的 `state`（拒绝 intents/panel），成功后状态迁到新版本键并删除旧键、修订号 +1；失败、缺少授权或校验不符时世界不变。迁移前建议先 `exportCheckpoint` 备份，失败可用 `importCheckpoint` 回滚；面板尚无迁移按钮，需宿主调用。
 - 这只是**模块自定义的时间模拟**，不是本体玩法。#28 不提供具体历史续演算法、全局「推进一回合」按钮或原版 `History` 检查点接口；历史续演只是检验 API 自由度的假设性应用场景，由 Mod 作者用自己的状态、事件与推演循环实现。原版求解器为何不能直接续算、以及 Mod 若要与原版风格历史交互需要自备哪些状态，见[历史续演检查点依赖分析](历史续演检查点依赖分析.md)（供作者参考，不是框架待办）。
 
 ## 9. 交互入口与辅助 API
 
 - 引擎页面加载：`core/mod-api.js`（依赖 `core/mod-manifest.js`）、`app/mod-host.js`、`app/mod-ui.js`；专用 Worker 为 `app/mod-worker.js`（独立线程加载，不经 HTML 引入）。
 - `ModApi`：`validate/resolve/analyze/unpack/unpackWithFiles/moduleBytes/sha256/capabilities/LIMITS`。
-- `ModHost`：`useIndexedDb/useMemoryStores/setWorkerFactory/installPackage/uninstallPackage/packages/grant/revoke/revokeAll/hasGrant/listGrants/bindModule/unbindModule/runAuto/run/overlayOf/snapshot/deriveMetrics/ownEntities/checkpoint/exportCheckpoint/importCheckpoint/runtimeExport/runtimeImport/worldId`。
+- `ModHost`：`useIndexedDb/useMemoryStores/setWorkerFactory/installPackage/uninstallPackage/packages/grant/revoke/revokeAll/hasGrant/listGrants/bindModule/unbindModule/runAuto/migrateModule/run/overlayOf/snapshot/deriveMetrics/ownEntities/checkpoint/exportCheckpoint/importCheckpoint/runtimeExport/runtimeImport/worldId`。
 - `ModUi.attach(app, save, recompute)`：在世界就绪时由 `main` 调用，添加「扩展运行时」按钮与面板；导入、逐项授权、运行阶段、面板动作、重算按钮都在该对话框内。
 - CLI：`node docs/check-mod.cjs 文件...` 同时支持 Schema 1 与 Schema 2；逻辑包只做静态校验（长度/摘要/策略不执行），输出会标明逻辑模块数量。
 

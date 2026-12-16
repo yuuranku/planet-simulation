@@ -696,6 +696,37 @@
         world.modRuntime = clone(payload.runtime as Overlay);
         return { revision: (world.modRuntime as Overlay).revision, modules: Object.keys((world.modRuntime as Overlay).modules).length };
     }
+    // Explicit state migration across module versions/schemas: only the new module's declared state.migrate phase runs.
+    // It receives the old state as input and may return only a new state object; intents/panel are rejected.
+    async function migrateModule(world: WorldState, fromMod: Mod, toMod: Mod, moduleId: string): Promise<{ revision: number; fromStateSchema: number; toStateSchema: number }> {
+        await ready();
+        const fromDecl = moduleOf(fromMod, moduleId), toDecl = moduleOf(toMod, moduleId);
+        if (fromDecl.stateSchema === toDecl.stateSchema) fail('NO_MIGRATION', '状态版本相同，无需迁移');
+        if (!toDecl.phases.includes('state.migrate')) fail('PHASE', '新模块未声明 state.migrate 阶段');
+        const ov = overlayOf(world);
+        const oldKey = modKey(fromMod, moduleId), newKey = modKey(toMod, moduleId);
+        const old = ov.modules[oldKey];
+        if (!old) fail('CHECKPOINT_MISSING', '没有可迁移的旧状态 ' + oldKey);
+        if (old.digest !== fromDecl.sha256) fail('STATE_VERSION', '旧状态摘要与 fromMod 不符');
+        const bytes = storedFiles(toMod).get(toDecl.file) ?? API.moduleBytes(toMod, toDecl.id);
+        if (!bytes || bytes.length !== toDecl.bytes || await API.sha256(bytes) !== toDecl.sha256) fail('DIGEST_MISMATCH', modKey(toMod, moduleId) + ' 模块字节与摘要不匹配');
+        if (!(await hasGrant(world, toMod, moduleId, 'persist'))) fail('PERMISSION', modKey(toMod, moduleId) + ' 迁移需要对新模块授予 persist 授权');
+        const response = await runWorkerJob(bytes, {
+            apiVersion: API.HOST_API, abi: API.ABI, modId: toMod.id, modVersion: toMod.version, moduleId, moduleDigest: toDecl.sha256,
+            phase: 'state.migrate', action: null, inputs: {}, tick: null, worldId: ov.worldId, baseRevision: ov.revision, world: null,
+            state: clone(old.state), entities: clone(old.entities), fromStateSchema: old.stateSchema, toStateSchema: toDecl.stateSchema,
+        }, LIM.RUN_TIMEOUT_MS);
+        const output = validateOutput(response, toDecl, true);
+        if ((Array.isArray(output.intents) && output.intents.length > 0) || output.panel !== undefined) fail('BAD_OUTPUT', '迁移阶段只允许返回 state');
+        if (!json(output.state)) fail('BAD_STATE', '迁移输出缺少 state');
+        const draft = clone(ov);
+        const previousNew = draft.modules[newKey];
+        draft.modules[newKey] = { ...(previousNew ?? {}), digest: toDecl.sha256, stateSchema: toDecl.stateSchema, state: clone(output.state), entities: clone(old.entities), tick: old.tick, ...(old.panel ? { panel: old.panel } : {}) };
+        if (oldKey !== newKey) delete draft.modules[oldKey];
+        draft.revision = ov.revision + 1;
+        world.modRuntime = draft;
+        return { revision: draft.revision, fromStateSchema: old.stateSchema, toStateSchema: toDecl.stateSchema };
+    }
     async function bindModule(world: WorldState, mod: Mod, moduleId: string): Promise<void> {
         const decl = moduleOf(mod, moduleId);
         const ov = overlayOf(world);
@@ -770,7 +801,7 @@
     Object.assign(G, {
         ModHost: Object.freeze({
             useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, revokeAll, hasGrant, listGrants, installPackage, uninstallPackage, packages, storedFiles, overlayOf,
-            run, runAuto, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, HostError,
+            run, runAuto, migrateModule, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, HostError,
         }),
     });
 })(globalThis);

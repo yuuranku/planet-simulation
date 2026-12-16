@@ -7,7 +7,8 @@
     type ModuleDecl = { id: string; file: string; sha256: string; bytes: number; permissions: string[]; phases: string[]; stateSchema: number; apiVersion: string; abi: number };
     type Permission = 'read' | 'write' | 'register' | 'render' | 'interact' | 'persist' | 'advance';
     type Intent = Json & { op?: unknown; target?: unknown };
-    type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[] };
+    type PanelField = { id: string; label: string; type: 'number' | 'text' | 'select'; options?: string[]; default?: number | string };
+    type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[]; fields?: PanelField[] };
     type ModuleState = { digest: string; stateSchema: number; state: Json; entities: Record<string, Record<string, Json>>; panel?: Panel; tick: number };
     type MetricBlock = { modId: string; scope: string; rows: Json[] };
     type Binding = { modId: string; modVersion: string; moduleId: string; digest: string };
@@ -360,7 +361,30 @@
                 return { id: a.id, label: a.label };
             });
         }
-        return { title: raw.title, rows, ...(actions ? { actions } : {}) };
+        let fields: PanelField[] | undefined;
+        if (raw.fields !== undefined) {
+            if (!Array.isArray(raw.fields) || raw.fields.length > 8) fail('BAD_PANEL', '面板输入字段无效');
+            const ids = new Set<string>();
+            fields = raw.fields.map((f) => {
+                if (!json(f) || typeof f.id !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(f.id) || ids.has(f.id) || typeof f.label !== 'string' || f.label.length > 48) fail('BAD_PANEL', '面板输入字段标识无效或重复');
+                ids.add(f.id);
+                const type = f.type;
+                if (type !== 'number' && type !== 'text' && type !== 'select') fail('BAD_PANEL', '面板输入字段类型无效');
+                if (type === 'select') {
+                    if (!Array.isArray(f.options) || f.options.length < 1 || f.options.length > 16 || f.options.some((o) => typeof o !== 'string' || o.length > 48)) fail('BAD_PANEL', '面板选择项无效');
+                    const options = f.options as string[];
+                    if (f.default !== undefined && (typeof f.default !== 'string' || !options.includes(f.default))) fail('BAD_PANEL', '面板选择默认值无效');
+                    return { id: f.id, label: f.label, type, options: options.slice(), ...(typeof f.default === 'string' ? { default: f.default } : {}) };
+                }
+                if (type === 'number') {
+                    if (f.default !== undefined && (typeof f.default !== 'number' || !Number.isFinite(f.default))) fail('BAD_PANEL', '面板数值默认值无效');
+                    return { id: f.id, label: f.label, type, ...(typeof f.default === 'number' ? { default: f.default } : {}) };
+                }
+                if (f.default !== undefined && (typeof f.default !== 'string' || f.default.length > 200)) fail('BAD_PANEL', '面板文本默认值无效');
+                return { id: f.id, label: f.label, type, ...(typeof f.default === 'string' ? { default: f.default } : {}) };
+            });
+        }
+        return { title: raw.title, rows, ...(actions ? { actions } : {}), ...(fields ? { fields } : {}) };
     }
     function sizeOf(v: unknown): number { return new TextEncoder().encode(JSON.stringify(v)).length; }
     function validateOutput(raw: Json, decl: ModuleDecl, hasPersist: boolean): Json {
@@ -538,7 +562,7 @@
     }
 
     // ---- explicit run ----
-    type RunOptions = { world: WorldState; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null };
+    type RunOptions = { world: WorldState; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null; inputs?: Json };
     const queues = new Map<string, Promise<unknown>>();
     function serial<T>(key: string, task: () => Promise<T>): Promise<T> {
         const previous = queues.get(key) ?? Promise.resolve();
@@ -565,9 +589,28 @@
                 const declaredActions = ov.modules[modKey(mod, decl.id)]?.panel?.actions ?? [];
                 if (!declaredActions.some((a) => a.id === options.action)) fail('UNDECLARED_ACTION', '动作未在模块已提交面板中声明 ' + options.action);
             }
+            const cleanInputs: Json = {};
+            if (options.inputs !== undefined) {
+                if (options.action === undefined) fail('BAD_INPUTS', 'inputs 必须与已声明动作一起使用');
+                if (!json(options.inputs)) fail('INVALID_INPUT', 'inputs 必须为对象');
+                const declaredFields = ov.modules[modKey(mod, decl.id)]?.panel?.fields ?? [];
+                const byId = new Map(declaredFields.map((f) => [f.id, f]));
+                for (const [name, value] of Object.entries(options.inputs)) {
+                    const field = byId.get(name);
+                    if (!field) fail('INVALID_INPUT', '输入字段未在面板中声明 ' + name);
+                    if (field.type === 'number') {
+                        if (typeof value !== 'number' || !Number.isFinite(value)) fail('INVALID_INPUT', '输入需要有限数值 ' + name);
+                    } else if (field.type === 'text') {
+                        if (typeof value !== 'string' || value.length > 200) fail('INVALID_INPUT', '输入文本无效（≤200 字符） ' + name);
+                    } else if (typeof value !== 'string' || !(field.options ?? []).includes(value)) {
+                        fail('INVALID_INPUT', '输入选择项无效 ' + name);
+                    }
+                    cleanInputs[name] = value;
+                }
+            }
             const response = await runWorkerJob(bytes, {
                 apiVersion: API.HOST_API, abi: API.ABI, modId: mod.id, modVersion: mod.version, moduleId, moduleDigest: decl.sha256,
-                phase, action: options.action ?? null, tick: options.tick ?? null, worldId: ov.worldId, baseRevision: ov.revision,
+                phase, action: options.action ?? null, inputs: cleanInputs, tick: options.tick ?? null, worldId: ov.worldId, baseRevision: ov.revision,
                 world: snapshot(world, granted.has('read'), options.view ?? null),
                 state: clone(ov.modules[modKey(mod, decl.id)]?.state ?? {}),
                 entities: ownEntities(world, mod, decl.id),

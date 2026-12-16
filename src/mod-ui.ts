@@ -3,7 +3,8 @@
     'use strict';
     type Json = Record<string, unknown>;
     type AppLike = { state?: Json; data?: Json };
-    type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[] };
+    type PanelField = { id: string; label: string; type: 'number' | 'text' | 'select'; options?: string[]; default?: number | string };
+    type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[]; fields?: PanelField[] };
     type Decl = { id: string; phases: string[]; permissions: string[]; stateSchema: number };
     type Mod = Json & { id: string; version: string; name?: string; logic?: Decl[] };
     type Scope = typeof globalThis & {
@@ -15,7 +16,7 @@
             useIndexedDb(): Promise<void>; packages(): Promise<Mod[]>; grant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>;
             revoke(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>; hasGrant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<boolean>;
             listGrants(world: Json, mod: Mod, moduleId: string): Promise<string[]>; revokeAll(world: Json, mod: Mod, moduleId: string): Promise<string[]>;
-            installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; uninstallPackage(mod: Mod): Promise<boolean>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
+            installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; uninstallPackage(mod: Mod): Promise<boolean>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null; inputs?: Json }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
             overlayOf(world: Json): { modules: Record<string, { tick: number; state: Json; digest: string; panel?: Panel }>; bindings?: { modId: string; modVersion: string; moduleId: string; digest: string }[] };
             runtimeExport(world: Json): Json; runtimeImport(world: Json, payload: unknown): Promise<{ revision: number; modules: number }>;
             bindModule(world: Json, mod: Mod, moduleId: string): Promise<void>; unbindModule(world: Json, mod: Mod, moduleId: string): Promise<void>;
@@ -121,13 +122,49 @@
             line.append(el('span', row.label + '：'), el('span', row.value));
             box.append(line);
         }
+        const controls: { field: PanelField; input: HTMLInputElement | HTMLSelectElement }[] = [];
+        for (const field of panel.fields ?? []) {
+            const label = el('label', field.label + ' ');
+            let input: HTMLInputElement | HTMLSelectElement;
+            if (field.type === 'select') {
+                const select = el('select');
+                for (const option of field.options ?? []) {
+                    const opt = el('option', option);
+                    opt.value = option;
+                    select.append(opt);
+                }
+                if (typeof field.default === 'string') select.value = field.default;
+                input = select;
+            } else {
+                const text = el('input');
+                text.type = field.type === 'number' ? 'number' : 'text';
+                text.maxLength = 200;
+                if (field.default !== undefined) text.value = String(field.default);
+                input = text;
+            }
+            label.append(input);
+            box.append(label);
+            controls.push({ field, input });
+        }
         for (const action of panel.actions ?? []) {
             const act = el('button', action.label);
             act.type = 'button';
             act.onclick = async () => {
                 try {
                     const phase = decl.phases.find((p) => p === 'world.edit' || p === 'world.afterCreate' || p === 'tick') ?? decl.phases[0];
-                    await S.ModHost.run({ world, mod, moduleId: decl.id, phase, action: action.id, view: app?.data ?? null });
+                    const inputs: Json = {};
+                    for (const { field, input } of controls) {
+                        if (field.type === 'number') {
+                            const raw = input.value.trim();
+                            if (raw === '') continue;
+                            const num = Number(raw);
+                            if (!Number.isFinite(num)) throw Error('请输入有效的数值：' + field.label);
+                            inputs[field.id] = num;
+                        } else {
+                            inputs[field.id] = input.value;
+                        }
+                    }
+                    await S.ModHost.run({ world, mod, moduleId: decl.id, phase, action: action.id, inputs, view: app?.data ?? null });
                     await save();
                     message('已执行声明动作 ' + action.label + '，修订号已增加');
                     await render();

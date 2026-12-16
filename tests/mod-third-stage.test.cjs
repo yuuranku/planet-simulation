@@ -396,7 +396,11 @@ test('grants and bindings are isolated per world; the same module must be author
 });
 
 test('declared actions need interact permission and undeclared phases are rejected before execution', async () => {
-  const p = packFor('act.pkg', { panel: { title: '菜单', rows: [], actions: [{ id: 'go', label: '执行' }] } });
+  const p = packFor('act.pkg', { panel: { title: '菜单', rows: [], actions: [{ id: 'go', label: '执行' }], fields: [
+    { id: 'amount', label: '数量', type: 'number', default: 1 },
+    { id: 'mode', label: '模式', type: 'select', options: ['a', 'b'], default: 'a' },
+    { id: 'note', label: '备注', type: 'text' },
+  ] } });
   const w = await setup(p, world());
   await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go' }), (e) => e.code === 'PERMISSION');
   await ModHost.grant(w, p.mod, 'fixture', 'interact');
@@ -410,7 +414,12 @@ test('declared actions need interact permission and undeclared phases are reject
   await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'PERMISSION');
   assert.equal(w.modRuntime.revision, 1);
   await ModHost.grant(w, p.mod, 'fixture', 'render');
-  const ok = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go' });
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go', inputs: { amount: 'x' } }), (e) => e.code === 'INVALID_INPUT');
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go', inputs: { zzz: 1 } }), (e) => e.code === 'INVALID_INPUT');
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go', inputs: { mode: 'c' } }), (e) => e.code === 'INVALID_INPUT');
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', inputs: { amount: 1 } }), (e) => e.code === 'BAD_INPUTS');
+  assert.equal(w.modRuntime.revision, 1);
+  const ok = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go', inputs: { amount: 3, mode: 'b', note: 'hi' } });
   assert.equal(ok.revision, 2);
   const decl = { ...p.mod.logic[0], phases: ['world.edit'] };
   const limited = ModApi.validate(H.manifest('phase.pkg', decl));

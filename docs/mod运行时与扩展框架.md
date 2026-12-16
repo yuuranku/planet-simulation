@@ -92,7 +92,7 @@
   2. 调用 `alloc(len)` 得到指针，复核 `ptr + len` 位于当前内存内，写入输入；
   3. 调用 `run(len)`，返回 i64：高 32 位为输出指针，低 32 位为输出字节长度；
   4. 复核输出长度 ≤ 64 KiB、指针在界内、UTF-8 合法、JSON 合法（嵌套 ≤ 12、数组 ≤ 4096、字段 ≤ 512、禁止 `__proto__/constructor/prototype`）、顶层为对象并只含 `state,intents,panel,log`。
-- 输入 JSON 字段：`apiVersion,abi,modId,modVersion,moduleId,moduleDigest,phase,action,tick,worldId,baseRevision,world,state,entities`。`entities` 只包含本模块命名空间（`id@version#模块id`）上一提交的实体集合副本；`ModHost.ownEntities(world, mod, moduleId)` 可在宿主侧读取同一份受控副本。
+- 输入 JSON 字段：`apiVersion,abi,modId,modVersion,moduleId,moduleDigest,phase,action,inputs,tick,worldId,baseRevision,world,state,entities`。`entities` 只包含本模块命名空间（`id@version#模块id`）上一提交的实体集合副本；`ModHost.ownEntities(world, mod, moduleId)` 可在宿主侧读取同一份受控副本。`inputs` 只在已提交面板声明动作后发送，键必须是该面板 `fields` 中声明的字段，数值须为有限数字、文本 ≤200 字符、选择须在 `options` 内。
 - `world` 仅在授予 `read` 后提供，否则为 `null`；宿主把当前状态与只读计算视图（面板在调用时传入 `appMain.data`）裁剪为：`worldId,revision,year,stats{最多 32 个有限数值字段},rules{声明式与运行时规则合并，最多 64 项},cities[≤48]{x,y,pop,name},countries[≤48]{pop,area,x,y,name},collections{cultures,religions,languages,provinces,works,wonders,rivers,tribes,species,heritage,naturals 各 {count,names[≤16]}},modules`（其他模块的私有状态与实体被剔除）。
   - `state` 仅为本模块上一提交的 `state`（其它模块状态不跨命名空间）。
 - 资源与超时：模块大小、输入/输出、内存页由宿主静态与运行时双重限制；宿主对每次 `run` 新建专用 Worker 并设置 **1500 ms 看门狗**，超时 `terminate()` 并返回 `TIMEOUT`。编译、实例化、执行全部在该 Worker 中发生。同步 WebAssembly 指令数没有逐条计数，依靠有界内存 + 无导入 + 硬超时；这是明确的能力边界，而非绝对安全保证。
@@ -116,7 +116,7 @@
 - 世界绑定与自动阶段：面板中的「为此世界绑定」调用 `ModHost.bindModule`（写入 `modRuntime.bindings`，修订号 +1，不授予权限）。只有**已绑定**、逻辑包与摘要仍匹配、且模块声明的全部权限都已授予的模块，才会在世界就绪（`onReady`）时由 `ModHost.runAuto(world, 'world.afterCreate')` 自动执行该阶段**一次**，并在面板点击「导出运行时」时先由 `ModHost.runAuto(world, 'world.export')` 执行导出前阶段**一次**；`modRuntime.autoRuns` 记录已执行项，重载/重算/重复导出不会重复触发。缺包（`MISSING_PACKAGE`）、内容变化（`DIGEST_CHANGED`）、权限不足（`PERMISSION`）只进入跳过诊断，不执行也不删除世界数据；`tick` 被 `runAuto` 硬拒绝。自动阶段若产生规则类 dirty，仍需用户在面板显式点击「应用更改并重算人文层」。
 - `dirty` 域：`rules/libraries/periods/regions/metrics/state/entities`。修改规则、资料、阶段或区域后需要重算（宿主界面提供「应用更改并重算人文层」按钮，走既有生成流程）；只改模块状态/实体时只需保存与刷新面板；`state` 与 `entities` 不影响本体求解。
 - 派生指标消费：`ModHost.deriveMetrics(world, view)` 把 `modRuntime.metrics` 中每个模块注册的表达式交给既有 `ModManifest.evaluate` 对传入只读视图求值（每块最多 128 行、每行最多 32 个值），运行时面板以纯文本显示前 8 行；不写回世界、不改变本体状态。
-- 模块面板：模块返回 `panel:{title, rows:[{label,value}], actions?:[{id,label}]}`（≤ 16 行、纯文本）；宿主用 `textContent` 渲染，不接受 HTML/CSS/脚本。动作只允许把面板中声明的 `action id` 发送给模块，且要求 `interact`。
+- 模块面板：模块返回 `panel:{title, rows:[{label,value}], actions?:[{id,label}], fields?:[{id,label,type:'number'|'text'|'select',options?:[string],default?:number|string}]}`（≤ 16 行、≤ 8 动作、≤ 8 字段、选择项 ≤ 16、纯文本）；宿主用 `textContent`/原生控件渲染，不接受 HTML/CSS/脚本。动作只允许把面板中声明的 `action id` 发送给模块，且要求 `interact`；输入值仅转发 `fields` 声明字段并通过宿主类型校验（`INVALID_INPUT`；无动作传 inputs 为 `BAD_INPUTS`）。
 
 ### 6.1 意图格式
 
@@ -146,7 +146,7 @@
 | `PERMISSION / UNDECLARED_ACTION` | 缺少声明或用户授权；或动作未在已提交面板中声明 | 由用户显式授权；动作标识必须来自当前模块面板 | 
 | `STALE_REVISION / STALE_TICK` | 世界或 tick 已前进 | 重新读取面板后重试；旧任务不得重放 |
 | `CONFLICT / MISSING_ENTITY / MISSING_RULE / MISSING_LIBRARY / MISSING_PATCH / ENTITY_LIMIT / STATE_TOO_LARGE` | 重复写入、移除不存在的运行时项或配额超限 | 调整事务内容；失败不改世界 |
-| `INVALID_INTENT / BAD_INTENT / BAD_PANEL / BAD_STATE` | 内容校验失败 | 修正输出；世界未变 |
+| `INVALID_INTENT / BAD_INTENT / BAD_PANEL / BAD_STATE / INVALID_INPUT / BAD_INPUTS` | 内容校验失败（含未声明/类型不符的动作输入、或未伴随动作的 inputs） | 修正输出；世界未变 |
 | `DIGEST_MISMATCH / PACKAGE_CONFLICT` | 字节与声明不符或同版本内容不同 | 重新打包并授权 |
 | `CORRUPT_RUNTIME / WRONG_WORLD / STATE_VERSION` | 世界叠加层损坏/串档/状态版本变化 | 保留原世界；从备份恢复或提供显式迁移；不自动覆盖 |
 

@@ -18,6 +18,7 @@
 | 人口承载基线/时代上限/硬上限（规则） | 部分支持（边界函数单测 + Society 接线） | 新增 `population.capacityBaseline`、`population.eraCap`、`population.capMax` 三个规则 → `cfg.capacityBaseline/populationEraCap/populationCapMax` → `Society` 用 `PopulationCapacity.bounds`（双精度）计算 `popMin/popMax`；支持 50,000,000,000 与 2^31/2^32 精确整数；整链 `Society.run` 长程 A/B 与显示层审计未做 |
 | 气候温度偏移/降水倍率（规则） | 部分支持（真实 `Climate.derive` A/B 实测） | 新增 `climate.temperatureOffset`（±20℃）、`climate.precipitationMultiplier`（0.1–5）规则，在 `Climate.derive` 升采样后统一调整季节温度/降水；实测 `Tann` 偏移 +8℃、`Pann`×1.8，影响雪线/胁迫/分类与下游水文；不支持局地格点场写入与模拟气象场改写 |
 | 土壤肥力倍率（规则） | 部分支持（真实 `Soil.compute/coarseFertility` A/B 实测） | 新增 `soil.fertilityMultiplier`（0.25–3）规则 → `cfg.fertilityMultiplier`；`Soil.compute` 逐格肥力乘倍率并夹在 0–1，内部缓存键包含倍率避免串值；实测全分辨率肥力按倍率变化、`coarseFertility` 供 Society 的 `soilF` 随之变化；**整链 `Society.run` 农业潜力/人口 A/B 未做**，仅支持全局倍率 |
+| 文化/宗教/物种资料注册（runtime libraries） | 部分支持（文化与冲突路径已验证） | `library` 意图经 `HumanRules.validateLibrary` 校验后写入 `modRuntime.libraries`，`Config.toCfg` 合并进 `customLibraries/customReligions/speciesLibraries`；测试覆盖文化注册→cfg 合并、重复 ID 冲突、移除后 cfg 不再包含、缺失 `MISSING_LIBRARY`；**宗教/物种的抽取与传播 A/B、编辑器/全局资料库同步未做** |
 | 受控面板、声明动作、显式推进一步（tick） | 已支持（Node 逻辑 + Chrome 无头实测） | 纯文本面板；动作与 tick 都需要独立权限；Chrome 无头夹具验证了面板打开、授权复选框、真实 Worker/IndexedDB 运行与超时终止 |
 | 独立系统命名空间、实体与持久状态 | 已支持 | 宿主不含任何专有系统分支；随世界存档保存 |
 | 历史续演场景（原版历史求解器检查点） | **不在 #28 职责内** | #28 只提供通用读写、持久化、受控调用与显式 tick 等底层能力；续演算法、推进按钮和专用历史状态由 Mod 作者自行定义（见 §8 与依赖分析文档） |
@@ -176,6 +177,7 @@
 - `tests/mod-runtime-config.test.cjs`：同种子 A/B，`state.modRuntime.rules['water.channelThreshold']='2'` 经 `Config.toCfg` 使真实 `Hydro.simulate` 阈值翻倍且上游径流不变。
 - `tests/mod-domain-climate.test.cjs`：同种子 A/B，运行时规则 `climate.tropicalEdge='18'`（基线为默认 30）经 `Config.toCfg` 改变真实 `Climate.simulate/derive` 的派生数组摘要，非法值（'99'）被拒绝；这是气候域的规则适配证据，不代表结构性地貌/温度场写入已实现。
 - `tests/mod-domain-terrain.test.cjs`：地形补丁 `{x,y,radius,delta}` 经 `Config.toCfg` 输出到 cfg，`TerrainPatches.apply` 改变真实 `Planet.build` 高程（中心叠加 delta、远处不变、minE/maxE 更新），并改变真实 `Climate.derive/Hydro.simulate` 输出；越界/超范围/未知字段/重复位置均拒绝。意图层（`terrain` set/remove、授权、同 id 覆盖、移除缺失报 `MISSING_PATCH`、越界与超限拒绝）由 `tests/mod-third-stage.test.cjs` 覆盖。
+- `tests/mod-domain-library.test.cjs`：`library` 意图通过 `HumanRules.validateLibrary` 校验并写入 `modRuntime.libraries`，`Config.toCfg` 输出 `customLibraries` 含该条目；重复写入返回 `CONFLICT` 且世界不变；移除意图后 cfg 不再注入，再次移除返回 `MISSING_LIBRARY`。
 - `tests/fixtures/mods/`：原 #28 的 power/habitat/agropolis/estuary 玩法示例已从 `docs/examples/` 迁入，只用于自动化验证，不再作为面向玩家的发布示例；`docs/examples/` 只保留 #11 的外观/问卷/依赖模板。
 - 浏览器实测（仓库外证据）：`D:\GPT\星球模拟器\_reviewdata\browser-test.cjs` 启动本机 Chrome 无头（CDP）加载临时夹具页，真实执行 `ModHost.useIndexedDb → unpackWithFiles → installPackage → bindModule → grant → run → tick → runAuto → 无限循环超时 → ModUi.attach/对话框`：全部成功、无控制台异常，IndexedDB 授权保持、真实 Worker 超时约 1513 ms；截图 `D:\GPT\星球模拟器\_reviewdata\浏览器实测-扩展运行时.png`。该夹具不覆盖完整游戏外壳与移动端。
 - 不在 #28 职责内：具体历史续演算法、推进按钮或任何成品玩法 Mod；由 Mod 作者通过本框架自行实现。

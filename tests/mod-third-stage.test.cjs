@@ -369,6 +369,26 @@ test('snapshot projects a computed world view: stats, collections, cities and me
   assert.equal(ModHost.snapshot(w, false, view), null);
 });
 
+test('grants and bindings are isolated per world; the same module must be authorized separately', async () => {
+  const p = packFor('world.pkg', { intents: [{ op: 'set', target: 'rules', key: 'agriculture.yield', value: '2' }] }, { permissions: ['read', 'write'], phases: ['world.edit'] });
+  const w1 = await setup(p, world({ seed: 111 }));
+  const w2 = world({ seed: 222 });
+  await ModHost.installPackage(p.mod, p.files);
+  for (const perm of ['read', 'write']) await ModHost.grant(w1, p.mod, 'fixture', perm);
+  assert.deepEqual(await ModHost.listGrants(w1, p.mod, 'fixture'), ['read', 'write']);
+  assert.deepEqual(await ModHost.listGrants(w2, p.mod, 'fixture'), []);
+  await assert.rejects(ModHost.run({ world: w2, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'PERMISSION');
+  assert.equal(w2.modRuntime, undefined);
+  await ModHost.bindModule(w2, p.mod, 'fixture');
+  for (const perm of ['read', 'write']) await ModHost.grant(w2, p.mod, 'fixture', perm);
+  const r2 = await ModHost.run({ world: w2, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.equal(r2.revision, 2);
+  const r1 = await ModHost.run({ world: w1, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.equal(r1.revision, 1);
+  await ModHost.revokeAll(w1, p.mod, 'fixture');
+  assert.deepEqual(await ModHost.listGrants(w2, p.mod, 'fixture'), ['read', 'write']);
+});
+
 test('dedicated worker watchdog terminates an infinite loop and leaves world unchanged', { timeout: 10000 }, async () => {
   ModHost.setWorkerFactory(nodeWorkerFactory());
   const p = packFor('loop.pkg', { state: { x: 1 } }, {}, { infiniteLoop: true });

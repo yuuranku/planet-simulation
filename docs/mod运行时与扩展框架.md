@@ -140,7 +140,7 @@
 | `WASM_FORMAT / WASM_SIZE / WASM_IMPORT / WASM_TABLE / WASM_MEMORY / WASM_EXPORT / WASM_START / WASM_INVALID` | 模块不符合静态策略 | 修正模块并重新打包；已装旧内容不受影响 |
 | `TIMEOUT` | 单次运行超过 1500 ms | Worker 已终止，世界未修改；优化算法后重试 |
 | `TRAP / BAD_UTF8 / BAD_JSON / BAD_OUTPUT / OUT_OF_BOUNDS / OUTPUT_TOO_LARGE / INPUT_TOO_LARGE` | 执行异常或输出不合协议 | 世界未修改；修正模块 |
-| `PERMISSION` | 缺少声明或用户授权 | 由用户在面板中显式授权 |
+| `PERMISSION / UNDECLARED_ACTION` | 缺少声明或用户授权；或动作未在已提交面板中声明 | 由用户显式授权；动作标识必须来自当前模块面板 | 
 | `STALE_REVISION / STALE_TICK` | 世界或 tick 已前进 | 重新读取面板后重试；旧任务不得重放 |
 | `CONFLICT / MISSING_ENTITY / MISSING_RULE / MISSING_LIBRARY / ENTITY_LIMIT / STATE_TOO_LARGE` | 重复写入、移除不存在的运行时项或配额超限 | 调整事务内容；失败不改世界 |
 | `INVALID_INTENT / BAD_INTENT / BAD_PANEL / BAD_STATE` | 内容校验失败 | 修正输出；世界未变 |

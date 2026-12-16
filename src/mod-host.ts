@@ -530,6 +530,10 @@
             for (const p of decl.permissions) if (await hasGrant(world, mod, moduleId, p)) granted.add(p);
             if (phase === 'tick' && !granted.has('advance')) fail('PERMISSION', modKey(mod, moduleId) + ' 缺少 advance 授权');
             if (options.action !== undefined && !granted.has('interact')) fail('PERMISSION', modKey(mod, moduleId) + ' 缺少 interact 授权');
+            if (options.action !== undefined) {
+                const declaredActions = ov.modules[modKey(mod, decl.id)]?.panel?.actions ?? [];
+                if (!declaredActions.some((a) => a.id === options.action)) fail('UNDECLARED_ACTION', '动作未在模块已提交面板中声明 ' + options.action);
+            }
             const response = await runWorkerJob(bytes, {
                 apiVersion: API.HOST_API, abi: API.ABI, modId: mod.id, modVersion: mod.version, moduleId, moduleDigest: decl.sha256,
                 phase, action: options.action ?? null, tick: options.tick ?? null, worldId: ov.worldId, baseRevision: ov.revision,

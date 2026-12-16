@@ -400,18 +400,24 @@ test('declared actions need interact permission and undeclared phases are reject
   const w = await setup(p, world());
   await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go' }), (e) => e.code === 'PERMISSION');
   await ModHost.grant(w, p.mod, 'fixture', 'interact');
-  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go' }), (e) => e.code === 'PERMISSION');
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go' }), (e) => e.code === 'UNDECLARED_ACTION');
   assert.equal(w.modRuntime, undefined);
   await ModHost.grant(w, p.mod, 'fixture', 'render');
+  const published = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.equal(published.revision, 1);
+  assert.equal(published.panel.actions[0].id, 'go');
+  await ModHost.revoke(w, p.mod, 'fixture', 'render');
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'PERMISSION');
+  assert.equal(w.modRuntime.revision, 1);
+  await ModHost.grant(w, p.mod, 'fixture', 'render');
   const ok = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go' });
-  assert.equal(ok.revision, 1);
-  assert.equal(ok.panel.actions[0].id, 'go');
+  assert.equal(ok.revision, 2);
   const decl = { ...p.mod.logic[0], phases: ['world.edit'] };
   const limited = ModApi.validate(H.manifest('phase.pkg', decl));
   await ModHost.installPackage(limited, new Map([[decl.file, p.bytes]]));
   await ModHost.grant(w, limited, 'fixture', 'render');
   await assert.rejects(ModHost.run({ world: w, mod: limited, moduleId: 'fixture', phase: 'world.afterCreate' }), (e) => e.code === 'PHASE');
-  assert.equal(w.modRuntime.revision, 1);
+  assert.equal(w.modRuntime.revision, 2);
 });
 
 test('dedicated worker watchdog terminates an infinite loop and leaves world unchanged', { timeout: 10000 }, async () => {

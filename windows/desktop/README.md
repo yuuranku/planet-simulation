@@ -77,6 +77,7 @@ dotnet build windows/desktop-tests/DesktopChecks.csproj -c Release --no-restore 
 
 ## 当前验收状态摘要（2026-12-16）
 
-- 构建、类型检查、类型棘轮、格式检查、`verify:package`、Node 回归（215/215）、DesktopChecks 均通过。
+- 构建、类型检查、类型棘轮、格式检查、`verify:package`、Node 回归（216/216）、DesktopChecks 均通过；最终统一入口发布产物位于 `.local/windows-desktop-refactor-review/publish-release/`（通过 `verify-package --site --manifest` 与 `verify-windows-desktop-publish`）。
+- 单实例：隔离 profile 中第二进程 5 秒内退出码 0、仅保留一个窗口；修复了被重定向的第二实例写入默认 `client.log` 的缺陷并已在发布版复测。
 - 发布版 EXE 在隔离 profile 中启动、生成/恢复世界、打开三维球体、长时自然地表浸泡见 `docs/windows-desktop-refactor-adaptation.md` §6–§7；早期浸泡尝试中曾出现应用自行退出（`app.stopped`）与球体被自动隐藏，已加入关闭诊断日志并以新构建重测。
 - 尚未实测：真实桌面输入（CUA 授权超时）、多 DPI/多屏恢复、物理断网与 DNS 阻断模拟下的冷启动、物理缺失 Runtime/站点资源的界面提示、Android/Go 测试。旧第二阶段实测记录保留在备份分支历史中，不作为本轮结果引用；安装器、升级与卸载仍属第三阶段，本轮未开始。

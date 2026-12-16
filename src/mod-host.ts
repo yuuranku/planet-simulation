@@ -10,9 +10,11 @@
     type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[] };
     type ModuleState = { digest: string; stateSchema: number; state: Json; entities: Record<string, Record<string, Json>>; panel?: Panel; tick: number };
     type MetricBlock = { modId: string; scope: string; rows: Json[] };
+    type Binding = { modId: string; modVersion: string; moduleId: string; digest: string };
     type Overlay = {
         format: 1; revision: number; worldId: string; modules: Record<string, ModuleState>;
         rules: Record<string, string>; libraries: Json[]; periods: Json[]; regions: Json[]; metrics: MetricBlock[];
+        bindings?: Binding[]; autoRuns?: Record<string, boolean>;
     };
     type WorldState = Json & { modRuntime?: Overlay };
     type Scope = {
@@ -140,7 +142,7 @@
         return 'w-' + API.digestBytes({ seed: world.seed, res: world.res, a });
     }
     function emptyOverlay(world: WorldState): Overlay {
-        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [] };
+        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [], bindings: [], autoRuns: {} };
     }
     function overlayOf(world: WorldState): Overlay {
         const raw = world.modRuntime;
@@ -149,6 +151,8 @@
             || !json(raw.modules) || !json(raw.rules) || !Array.isArray(raw.libraries) || !Array.isArray(raw.periods) || !Array.isArray(raw.regions) || !Array.isArray(raw.metrics)) {
             fail('CORRUPT_RUNTIME', '世界扩展运行时数据损坏或与当前世界不匹配');
         }
+        if (raw.bindings !== undefined && !Array.isArray(raw.bindings)) fail('CORRUPT_RUNTIME', '运行时世界绑定数据损坏');
+        if (raw.autoRuns !== undefined && !json(raw.autoRuns)) fail('CORRUPT_RUNTIME', '运行时自动阶段记录损坏');
         return raw;
     }
     function modKey(mod: Mod, moduleId?: string): string { return mod.id + '@' + mod.version + (moduleId ? '#' + moduleId : ''); }
@@ -524,11 +528,61 @@
         world.modRuntime = clone(payload.runtime as Overlay);
         return { revision: (world.modRuntime as Overlay).revision, modules: Object.keys((world.modRuntime as Overlay).modules).length };
     }
+    async function bindModule(world: WorldState, mod: Mod, moduleId: string): Promise<void> {
+        const decl = moduleOf(mod, moduleId);
+        const ov = overlayOf(world);
+        const bindings = (ov.bindings ?? []).filter((b) => !(b.modId === mod.id && b.modVersion === mod.version && b.moduleId === moduleId));
+        bindings.push({ modId: mod.id, modVersion: mod.version, moduleId, digest: decl.sha256 });
+        const draft = clone(ov);
+        draft.bindings = bindings;
+        draft.revision = ov.revision + 1;
+        world.modRuntime = draft;
+    }
+    async function unbindModule(world: WorldState, mod: Mod, moduleId: string): Promise<void> {
+        const ov = overlayOf(world);
+        const draft = clone(ov);
+        draft.bindings = (ov.bindings ?? []).filter((b) => !(b.modId === mod.id && b.modVersion === mod.version && b.moduleId === moduleId));
+        draft.revision = ov.revision + 1;
+        world.modRuntime = draft;
+    }
+    async function runAuto(world: WorldState, phase: string): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }> {
+        await ready();
+        if (phase === 'tick') fail('BAD_PHASE', 'tick 只能由用户显式触发，自动阶段拒绝');
+        return serial('auto:' + worldId(world), async () => {
+            const result = { ran: [] as string[], skipped: [] as { key: string; reason: string }[], failed: [] as { key: string; code: string; message: string }[], dirty: [] as string[] };
+            const bindingList = overlayOf(world).bindings ?? [];
+            for (const binding of bindingList) {
+                const key = binding.modId + '@' + binding.modVersion + '#' + binding.moduleId;
+                const doneKey = key + '|' + phase;
+                if ((overlayOf(world).autoRuns ?? {})[doneKey]) continue;
+                const pkg = stores.packages.get(binding.modId + '@' + binding.modVersion);
+                if (!pkg) { result.skipped.push({ key, reason: 'MISSING_PACKAGE' }); continue; }
+                const decl = pkg.mod.logic?.find((lg) => lg.id === binding.moduleId);
+                if (!decl || decl.sha256 !== binding.digest) { result.skipped.push({ key, reason: 'DIGEST_CHANGED' }); continue; }
+                if (!decl.phases.includes(phase)) continue;
+                let granted = true;
+                for (const permission of decl.permissions) if (!(await hasGrant(world, pkg.mod, decl.id, permission))) { granted = false; break; }
+                if (!granted) { result.skipped.push({ key, reason: 'PERMISSION' }); continue; }
+                try {
+                    const runResult = await run({ world, mod: pkg.mod, moduleId: decl.id, phase });
+                    const after = overlayOf(world);
+                    const draft = clone(after);
+                    draft.autoRuns = { ...(draft.autoRuns ?? {}), [doneKey]: true };
+                    world.modRuntime = draft;
+                    result.ran.push(key);
+                    for (const d of runResult.dirty) if (!result.dirty.includes(d)) result.dirty.push(d);
+                } catch (e) {
+                    result.failed.push({ key, code: e instanceof HostError ? e.code : 'ERROR', message: e instanceof Error ? e.message : String(e) });
+                }
+            }
+            return result;
+        });
+    }
 
     Object.assign(G, {
         ModHost: Object.freeze({
             useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, hasGrant, installPackage, packages, storedFiles, overlayOf,
-            run, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, HostError,
+            run, runAuto, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, HostError,
         }),
     });
 })(globalThis);

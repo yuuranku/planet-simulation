@@ -15,8 +15,10 @@
             useIndexedDb(): Promise<void>; packages(): Promise<Mod[]>; grant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>;
             revoke(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>; hasGrant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<boolean>;
             installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
-            overlayOf(world: Json): { modules: Record<string, { tick: number; state: Json; digest: string; panel?: Panel }> };
+            overlayOf(world: Json): { modules: Record<string, { tick: number; state: Json; digest: string; panel?: Panel }>; bindings?: { modId: string; modVersion: string; moduleId: string; digest: string }[] };
             runtimeExport(world: Json): Json; runtimeImport(world: Json, payload: unknown): Promise<{ revision: number; modules: number }>;
+            bindModule(world: Json, mod: Mod, moduleId: string): Promise<void>; unbindModule(world: Json, mod: Mod, moduleId: string): Promise<void>;
+            runAuto(world: Json, phase: string): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }>;
         };
     };
     const S = G as typeof globalThis & Scope;
@@ -166,6 +168,20 @@
                     perms.append(label);
                 }
                 card.append(perms);
+                const bound = (overlay.bindings ?? []).some((b) => b.modId === mod.id && b.modVersion === mod.version && b.moduleId === decl.id);
+                const bindButton = el('button', bound ? '解除世界绑定' : '为此世界绑定');
+                bindButton.type = 'button';
+                bindButton.title = '绑定决定该模块可在此世界被自动阶段选中；不授予任何权限';
+                bindButton.onclick = async () => {
+                    try {
+                        if (bound) await S.ModHost.unbindModule(world, mod, decl.id);
+                        else await S.ModHost.bindModule(world, mod, decl.id);
+                        await save();
+                        message(bound ? '已解除世界绑定' : '已绑定到当前世界，尚未授予任何权限');
+                        await render();
+                    } catch (e) { message('绑定操作失败 · ' + (e instanceof Error ? e.message : String(e))); }
+                };
+                card.append(bindButton);
                 const controls = el('p');
                 const select = el('select');
                 for (const phase of decl.phases) {
@@ -212,7 +228,21 @@
             button.onclick = () => { void open(); };
             (document.getElementById('statusbar') ?? document.body).append(button);
         }
-        void S.ModHost.useIndexedDb().then(() => { if (button) button.disabled = false; }).catch(() => { if (button) button.title = '当前环境不支持扩展存储'; });
+        void S.ModHost.useIndexedDb().then(() => {
+            if (button) button.disabled = false;
+            const startedWorld = stateOf();
+            if (!startedWorld) return;
+            setTimeout(() => {
+                if (stateOf() !== startedWorld) return;
+                void S.ModHost.runAuto(startedWorld, 'world.afterCreate').then(async (r) => {
+                    if (!r.ran.length) return;
+                    await save();
+                    const needsRecompute = r.dirty.some((k) => ['rules', 'libraries', 'periods', 'regions'].includes(k));
+                    message('世界就绪自动阶段已运行 ' + r.ran.join('、') + (needsRecompute ? ' · 请在面板确认后点击重算' : ''));
+                    if (button) button.title = '自动阶段已运行 ' + r.ran.length + ' 个模块';
+                }).catch(() => undefined);
+            }, 0);
+        }).catch(() => { if (button) button.title = '当前环境不支持扩展存储'; });
         void S.ModHost.packages().catch(() => undefined);
     }
     Object.assign(G, { ModUi: Object.freeze({ attach, open }) });

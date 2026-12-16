@@ -227,6 +227,34 @@ test('state, entities, panel, action and tick are namespaced, persisted and neve
   await assert.rejects(ModHost.runtimeImport(empty, wrong), (e) => e.code === 'WRONG_WORLD');
 });
 
+test('bound module runs its declared world.afterCreate phase once after full grants; missing package skips', async () => {
+  const p = packFor('auto.pkg', { state: { auto: 1 }, intents: [{ op: 'set', target: 'entity', collection: 'marks', id: 'a1', value: { ok: true } }] }, { permissions: ['read', 'write', 'persist'] });
+  const w = world();
+  await ModHost.useMemoryStores();
+  await ModHost.installPackage(p.mod, p.files);
+  await ModHost.bindModule(w, p.mod, 'fixture');
+  let r = await ModHost.runAuto(w, 'world.afterCreate');
+  assert.equal(r.ran.length, 0);
+  assert.equal(r.skipped[0].reason, 'PERMISSION');
+  assert.equal(w.modRuntime.revision, 1);
+  for (const perm of ['read', 'write', 'persist']) await ModHost.grant(w, p.mod, 'fixture', perm);
+  r = await ModHost.runAuto(w, 'world.afterCreate');
+  assert.deepEqual(r.ran, ['auto.pkg@1.0.0#fixture']);
+  const after = w.modRuntime.revision;
+  assert.equal(w.modRuntime.modules['auto.pkg@1.0.0#fixture'].state.auto, 1);
+  assert.equal(w.modRuntime.autoRuns['auto.pkg@1.0.0#fixture|world.afterCreate'], true);
+  r = await ModHost.runAuto(w, 'world.afterCreate');
+  assert.equal(r.ran.length, 0);
+  assert.equal(w.modRuntime.revision, after);
+  await assert.rejects(ModHost.runAuto(w, 'tick'), (e) => e.code === 'BAD_PHASE');
+  const w2 = world({ seed: 777 });
+  await ModHost.useMemoryStores();
+  await ModHost.bindModule(w2, p.mod, 'fixture');
+  r = await ModHost.runAuto(w2, 'world.afterCreate');
+  assert.equal(r.skipped[0].reason, 'MISSING_PACKAGE');
+  assert.equal(w2.modRuntime.modules['auto.pkg@1.0.0#fixture'], undefined);
+});
+
 test('explicit module checkpoint restores state and tick, then resumes; tamper and wrong world are rejected', async () => {
   const p = packFor('ckpt.pkg', { state: { n: 1 } });
   const w = await setup(p, world());

@@ -462,7 +462,7 @@
         const { P, Cv, cfg } = world, W = P.W, H = P.H;
         const cellKm = 2 * M.PI * cfg.radius / W, lat = 90 - c.y / H * 180;
         const kmX = cellKm * M.max(0.05, M.cos(lat * M.PI / 180)), kmY = M.PI * cfg.radius / H;
-        const pop = M.max(0, M.round(c.pop)), dens = DENSITY[Cv.era] || 11000;
+        const pop = M.max(0, M.round(c.pop)), dens = (DENSITY[Cv.era] || 11000) * (cfg.builtDensity ?? 1);
         const rBuilt = M.min(2.8, M.sqrt(M.max(200, ctx.siteCapacity ?? pop) / dens / M.PI)) * 1000;
         const half = ctx.half || (c.treeCity ? 2100 : M.round(M.min(6500, M.max(1300, rBuilt * 2.4 + 700))));
         return { cellKm, lat, kmX, kmY, pop, rBuilt, half };
@@ -560,7 +560,7 @@
     function sameSiteGrid(world: any, prior: any) {
         const { Cv } = world;
         if (!prior || world.P !== prior.P || world.Hy !== prior.Hy ||
-            world.cfg.radius !== prior.cfg.radius || Cv.hist !== prior.Cv.hist ||
+            world.cfg.radius !== prior.cfg.radius || world.cfg.builtDensity !== prior.cfg.builtDensity || Cv.hist !== prior.Cv.hist ||
             Cv.era !== prior.Cv.era || Cv.cities.length !== prior.Cv.cities.length) return false;
         return Cv.cities.every((c: any, i: number) => c.x === prior.Cv.cities[i].x && c.y === prior.Cv.cities[i].y);
     }
@@ -931,7 +931,7 @@
         const input: any = {
             schema: 'town-input-v1',
             key: { worldSeed: cfg.seed >>> 0, gridW: W, gridH: H, worldKey: String(worldKey || ''), cityIndex: idx, year: ctx.year ?? 'present' },
-            city: { townTint: cfg.modVisuals?.townTint, name: c.name, population: pop, tier: c.tier || 'town', type: c.type || '', capital: c.capital !== undefined, seat: c.seat !== undefined, era,
+            city: { builtDensity: cfg.builtDensity, blockLength: cfg.blockLength, blockDepth: cfg.blockDepth, gridWeight: cfg.gridWeight, townTint: cfg.modVisuals?.townTint, name: c.name, population: pop, tier: c.tier || 'town', type: c.type || '', capital: c.capital !== undefined, seat: c.seat !== undefined, era,
                 lib: { id: lib.id, label: lib.label || '', cat: lib.cat || '', style: lib.style | 0,
                     plan: lib.x?.city ? { ...lib.x.city, custom: lib.mode === 'custom' } : null }, naming, culture: pick(Cv.cultures, c.civ), religion: pick(Cv.religions, c.rel), country: c.countryName !== undefined ? c.countryName : pick(Cv.countries, c.country), realm,
                 wonders: poi.wonders, wonderCity: poi.wonderCity, microWorks: poi.microWorks, station,

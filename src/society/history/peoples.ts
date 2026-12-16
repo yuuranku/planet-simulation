@@ -393,7 +393,7 @@
             if(top)report(y,top.to,'mageMigration',{arcane:'wind',major:top.population>=10,
                 q:top.source>=0?top.source:undefined,regions:[top.from,top.to],route:top});
         }
-        function advance(y: any,sample: any) {
+        function advance(y: number,sample: any) {
             tide=sample;
             if(magic){
                 restore(y);
@@ -401,7 +401,7 @@
                 ideas.remember(tide);
             }
             if(withLives)for(const q of P)if(q.died===null)succession(q,y);
-            if(!plural || y%50!==0)return;
+            if(!plural || y%(cfg.policyInterval ?? 50)!==0)return;
             const cases=new Map(), live=new Set();
             for(let r=1;r<n;r++){
                 const p=country(r);

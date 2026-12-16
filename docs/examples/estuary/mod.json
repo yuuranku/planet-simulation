@@ -1,0 +1,78 @@
+{
+  "schema": 1,
+  "id": "demo.estuary",
+  "name": "河口诸邦",
+  "version": "1.0.0",
+  "gameVersions": [
+    "1.7.*"
+  ],
+  "libraries": [
+    {
+      "kind": "culture",
+      "id": "estuary.delta",
+      "label": "河口文化",
+      "mode": "custom",
+      "cat": "maritime",
+      "n": {
+        "cities": [
+          "白沙港",
+          "银湾"
+        ],
+        "states": [
+          "澄海"
+        ],
+        "rivers": [
+          "长汐"
+        ]
+      }
+    },
+    {
+      "kind": "religion",
+      "id": "estuary.tide",
+      "label": "潮汐信仰",
+      "mode": "fantasy",
+      "type": "polytheist",
+      "spread": "syncretic",
+      "names": {
+        "faiths": [
+          "潮汐教"
+        ],
+        "holy": [
+          "白沙湾"
+        ]
+      }
+    },
+    {
+      "kind": "species",
+      "id": "estuary.folk",
+      "label": "潮民",
+      "color": [
+        38,
+        125,
+        141
+      ],
+      "temperature": [
+        8,
+        35
+      ],
+      "mountainMobility": 0.9,
+      "foodNeed": 1.1,
+      "spaces": [
+        "surface"
+      ],
+      "life": {
+        "maturity": 18,
+        "oldAge": 60,
+        "maximum": 110,
+        "infantMortality": 0.035,
+        "adultMortality": 0.004,
+        "oldAgeMortality": 0.035
+      }
+    }
+  ],
+  "rules": {
+    "culture.assimilation": "0.8",
+    "religion.spread": "1.2",
+    "history.birthRate": "1.1"
+  }
+}

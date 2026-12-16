@@ -20,7 +20,7 @@
     };
     const M = G.ModManifest, version = G.Config.APP_VERSION;
     const dbName = 'planet-native-mods-1';
-    type ModItem = {regions?:readonly unknown[];system?:readonly {label:string}[];id:string; name:string; version:string; rules:Record<string,string>;
+    type ModItem = {libraries?:readonly unknown[];regions?:readonly unknown[];system?:readonly {label:string}[];id:string; name:string; version:string; rules:Record<string,string>;
         requires:Record<string,string>; gameVersions:readonly string[]; conflicts:readonly string[];
         author?:string; description?:string; license?:string; homepage?:string};
     type ModState = {packages:ModItem[]; current:number; profiles:{name:string;order:string[]}[]; revision:number};
@@ -146,7 +146,7 @@
             }
             const filter=el('#mcFilter').value;
             if(filter==='on' && !active().includes(id) || filter==='off' && active().includes(id)) continue;
-            if(filter==='system' && !m.regions?.length && !m.system?.length && !Object.keys(M.pick(m.rules,'simulation')).length) continue;
+            if(filter==='system' && !m.libraries?.length && !m.regions?.length && !m.system?.length && !Object.keys(M.pick(m.rules,'simulation')).length) continue;
             if(filter==='preset' && !Object.keys(M.pick(m.rules,'wizard','poi')).length) continue;
             if(filter==='theme' && !Object.keys(M.pick(m.rules,'ui','map','town')).length) continue;
             if (!(m.name + id).toLowerCase().includes(q)) continue;
@@ -159,7 +159,7 @@
                 b.onclick = () => { fn(); render(); };
                 row.append(b);
             };
-            name.textContent = m.name + (m.regions?.length?' · 区域规则 × '+m.regions.length:'')+(m.system?.length?' · 指标 × '+m.system.length:'') + ' · ' + id + '  ' + Object.entries(m.rules).map(([k,v]) =>
+            name.textContent = m.name + (m.libraries?.length?' · 资料 × '+m.libraries.length:'')+(m.regions?.length?' · 区域规则 × '+m.regions.length:'')+(m.system?.length?' · 指标 × '+m.system.length:'') + ' · ' + id + '  ' + Object.entries(m.rules).map(([k,v]) =>
                 M.describe(k)?.label+' '+k+' '+(M.describe(k)?.type==='bitmap'?'9×9':v)).join('  ');
             const info = document.createElement('small');
             info.textContent = [m.author,m.description,m.license,m.homepage].filter(Boolean).map(v=>v+' · ').join('')+'适用 '+m.gameVersions.join(' / ')+

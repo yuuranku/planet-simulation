@@ -546,6 +546,12 @@
         if (st.modSnapshot?.some((m:{scope?:string})=>m.scope==='cells')) out.modCells=true;
         if (st.modSnapshot?.length) {
             const rules=G.ModManifest.restore(st.modSnapshot);
+            for(const {kind,...entry} of G.ModManifest.content(st.modSnapshot)){
+                const key=kind==='culture'?'customLibraries':kind==='religion'?'customReligions':'speciesLibraries';
+                const existing=out[key]??(kind==='species'?[G.HumanRules.SPECIES[0]]:[]);
+                if(existing.some((d:{id:string})=>d.id===entry.id))throw Error('世界资料 ID 重复 '+entry.id);
+                out[key]=[...existing,JSON.parse(JSON.stringify(entry))];
+            }
             const regions=G.ModManifest.regionRules(st.modSnapshot);
             if(regions.length)out.regionRules=regions;
             out.modVisuals=G.ModManifest.pick(rules,'map','town');
@@ -563,6 +569,16 @@
             if(rules['geology.plateSpeed'])out.plateSpeed=Number(rules['geology.plateSpeed']);
             if(rules['climate.tropicalEdge'])out.tropicalEdge=Number(rules['climate.tropicalEdge']);
             if(rules['climate.polarEdge'])out.polarEdge=Number(rules['climate.polarEdge']);
+            if(rules['history.birthRate'])out.birthMultiplier=Number(rules['history.birthRate']);
+            if(rules['culture.assimilation'])out.assimilationMultiplier=Number(rules['culture.assimilation']);
+            if(rules['religion.spread'])out.spreadMultiplier=Number(rules['religion.spread']);
+            if(rules['history.policyInterval'])out.policyInterval=Number(rules['history.policyInterval']);
+            if(rules['town.density'])out.builtDensity=Number(rules['town.density']);
+            if(rules['town.blockLength'])out.blockLength=Number(rules['town.blockLength']);
+            if(rules['town.blockDepth'])out.blockDepth=Number(rules['town.blockDepth']);
+            if(rules['town.grid'])out.gridWeight=Number(rules['town.grid']);
+            if(rules['history.revolt'])out.revoltMultiplier=Number(rules['history.revolt']);
+            if(rules['history.famine'])out.famineMultiplier=Number(rules['history.famine']);
             if(rules['agriculture.yield'])out.foodMultiplier=Number(rules['agriculture.yield']);
             if(rules['cities.urbanShare'])out.urbanShare=Number(rules['cities.urbanShare']);
             if(rules['roads.level'])out.transport=Number(rules['roads.level']);

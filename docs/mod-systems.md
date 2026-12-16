@@ -20,9 +20,23 @@
 | `geology.plateSpeed` | 板块运动倍率 | 0.2–3 |
 | `climate.tropicalEdge` | 热带环流边界纬度 | 18–42 |
 | `climate.polarEdge` | 极地环流边界纬度 | 44–74 |
+| `history.birthRate` | 出生倍率 | 0–1.5 |
+| `culture.assimilation` | 文化同化倍率 | 0–3 |
+| `religion.spread` | 信仰传播倍率 | 0–3 |
+| `history.policyInterval` | 多物种政策评估周期 | 10–200 |
+| `town.density` | 建成区密度倍率 | 0.5–2 |
+| `town.blockLength` | 街区长度倍率 | 0.65–1.8 |
+| `town.blockDepth` | 街区纵深倍率 | 0.65–1.8 |
+| `town.grid` | 网格路网权重 | 0–1 |
+| `history.revolt` | 动乱概率倍率 | 0–2 |
+| `history.famine` | 饥荒触发倍率 | 0–2 |
 | `agriculture.yield` | 农业产能倍率 | 0.25–4 |
 | `cities.urbanShare` | 城镇人口分配比例 | 0.01–0.95 |
 | `roads.level` | 交通等级 | 0–2 |
+
+### 人文资料
+
+[河口诸邦](examples/estuary/mod.json) 包含三种 libraries 条目。每项使用带命名空间的 id，kind 为 culture、religion 或 species，按游戏的人文资料规则校验。新增条目进入本世界的生成候选库，不修改玩家的全局库。候选项不保证被抽中。每包最多 32 项，组合最多 128 项。多物种政策周期取整数。以示例为起点，用 node docs/check-mod.cjs 文件路径 执行校验。
 
 ### 区域写入
 
@@ -69,4 +83,4 @@
 
 问卷、18 个向导数值和工程、奇观选项属于预填，玩家可以修改。system 用来计算指标和图层，不能写回世界。算法写入必须通过前述明确支持的 rules 和 regions。客户端不执行包内代码。
 
-尚未提供任意修改国界、制度、语言、物种、文化和宗教资料库、重建城市建筑、创建历史事件、继续历史推演或保存独立动态系统状态的接口。新增写入目标需要本体实现校验、依赖重算、存档兼容和回归测试。
+尚未提供任意修改国界、制度、语言、直接重建单个城市的建筑、创建历史事件、继续历史推演或保存独立动态系统状态的接口。新增写入目标需要本体实现校验、依赖重算、存档兼容和回归测试。

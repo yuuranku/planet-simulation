@@ -75,7 +75,7 @@
             const anyCiv = (() => { for (let c = 0; c < (h.civLib || []).length; c++)
                 if (civilized(c))
                     return c; return -1; })();
-            const civNear = (r0: any) => { const q0 = [r0], s0 = new Set(q0); for (let i = 0; i < q0.length && i < 400; i++) {
+            const civNear = (r0: number) => { const q0 = [r0], s0 = new Set(q0); for (let i = 0; i < q0.length && i < 400; i++) {
                 const r = q0[i];
                 for (const c of [cult[r], RPol.civ[r]])
                     if (civilized(c))
@@ -287,7 +287,7 @@
             // 灾年：干旱区多大旱，大河两岸多大水，其余是蝗灾与饥荒；一次覆盖一片相连的地方
             for (let r = 1; r <= nR; r++)
                 famine[r] *= 0.5;
-            if (rndU() < 0.3) {
+            if (rndU() < 0.3 * (opt.fullTerrain.cfg.famineMultiplier ?? 1)) {
                 const wv = (r: any) => owner[r] >= 0 ? vuln[r] * clampPol((y - lastFam[r]) / 150, 0.05, 1) : 0;
                 let tot = 0;
                 for (let r = 1; r <= nR; r++)
@@ -387,7 +387,7 @@
                 if ((sg[r] || 0) < 2)
                     continue; // 尚无农耕定居的边地：没有可以揭竿的编户
                 const thr = st >= 5 ? 0.58 : 0.66;
-                if (u < thr || rndU() > REVOLT_K[st] * Math.min(0.6, u - thr + 0.04))
+                if (u < thr || rndU() > (opt.fullTerrain.cfg.revoltMultiplier ?? 1) * REVOLT_K[st] * Math.min(0.6, u - thr + 0.04))
                     continue; // 民怨再高，十年里揭竿的机会也有上限
                 const q = PPol[p], cl = [r], seen = new Set(cl), maxN = Math.max(1, Math.min(8, Math.floor(q.n * 0.35)));
                 for (let i = 0; i < cl.length && cl.length < maxN; i++)

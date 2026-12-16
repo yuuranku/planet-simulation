@@ -8,6 +8,8 @@ for (const file of ['core/mod-manifest.js','app/config.js']) {
     }
 }
 global.window = globalThis;
+global.self = globalThis;
+require('../site/engine/core/human-rules.js');
 require('../site/engine/core/mod-manifest.js');
 require('../site/engine/app/config.js');
 const {APP_VERSION, Q} = window.Config;

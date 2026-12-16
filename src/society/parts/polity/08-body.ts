@@ -79,7 +79,7 @@
             holyOf[o.origin] = f; o.cult = o.origin ? RPol.civ[o.origin] : -1; o.usedBr = new Set(); o.lastSchism = -1e9; });
         // 相同种族、有效文化和宗教的组共享已编译效果；地方吸收产生新文化对象，自然形成新缓存键。
         const bundles = species.map(() => new Map());
-        function groupEffects(r: any, g: any) {
+        function groupEffects(r: number, g: any) {
             const culture = effectiveCulture(r, g.culture), religion = g.religion >= 0 ? RELS[g.religion] : null;
             let byReligion = bundles[g.species].get(culture);
             if (!byReligion)
@@ -174,7 +174,7 @@
                                 const lead = Math.max(0, sg[PPol[p].cap] - sg[r]), em = imperial.has(p) ? 1.5 : 1;
                                 pr = 0.016 * clampPol((y - linOwnSince[r] - 60) / 240, 0, 1) * (sg[r] >= 5 ? 1.3 : 1) * (1 + 0.45 * lead) * em;
                             }
-                            pr *= G.HumanRules.multiplier(influenceAt(PPol[p].cap).assimilation) / G.HumanRules.multiplier(influenceAt(r).culturalResistance);
+                            pr *= (opt.fullTerrain.cfg.assimilationMultiplier ?? 1) * G.HumanRules.multiplier(influenceAt(PPol[p].cap).assimilation) / G.HumanRules.multiplier(influenceAt(r).culturalResistance);
                             if (rc === fin)
                                 pr *= 1 + 3 * gf;
                             if (c === fin)
@@ -244,7 +244,7 @@
                 for (let g = 0; g < nRel; g++) {
                     if (!relCnt[g])
                         continue;
-                    let pr = (1 - Math.pow(1 - (cur === -1 ? 0.32 : 0.05) * (SPREAD_N[relSpreadOf(g)] || 1) * ethnicMul(g, r), relCnt[g])) / resistance;
+                    let pr = (1 - Math.pow(1 - (cur === -1 ? 0.32 : 0.05) * (SPREAD_N[relSpreadOf(g)] || 1) * ethnicMul(g, r), relCnt[g])) / resistance * (opt.fullTerrain.cfg.spreadMultiplier ?? 1);
                     if (g === rf)
                         pr *= 1 + 3 * gf;
                     if (cur === rf)
@@ -313,7 +313,7 @@
                     let best = -1, bestScore = 0, bestRoute: any = null;
                     const here = habitat[g.species][r];
                     const effects = groupEffects(r, g);
-                    const born = Math.floor(oldPopulation * (0.010 + 0.035 * room) * (1 - 0.5 * shortage) * (1 - 0.4 * u) * (1 - 0.4 * fam) * G.HumanRules.multiplier(effects.birthRate));
+                    const born = Math.floor(oldPopulation * (0.010 + 0.035 * room) * (1 - 0.5 * shortage) * (1 - 0.4 * u) * (1 - 0.4 * fam) * G.HumanRules.multiplier(effects.birthRate) * (opt.fullTerrain.cfg.birthMultiplier ?? 1));
                     const dead = Math.min(oldPopulation + born, Math.floor(oldPopulation * (0.010 + shortage * 0.02 + Math.min(0.03, Math.max(0, occupancy - 1) * 0.03) + 0.008 * u + (1 - here) * 0.002) * G.HumanRules.multiplier(effects.deathRate)));
                     human.adjust(r, g.species, g.culture, g.religion, born - dead);
                     births += born;

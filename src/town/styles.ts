@@ -79,7 +79,7 @@
     estuary: { contourWeight: 0.3, shoreWeight: 1.8, arterialWeight: 0.6, maxSlope: 0.2, slopeCost: 2, waterAttract: 0.7, floodBand: 22, shoreBuffer: 9, densityFalloff: 1.1, terraces: false }
   };
   function autoAxes(input: any, site: any, want: any = {}) {
-    const manual = (k: any) => k && k !== "auto";
+    const manual = (k: unknown) => k && k !== "auto";
     const lib = input.city.lib;
     const worldCulture = chooseTradition(lib);
     if(input.city.deep)return {axes:{culture:worldCulture,material:"stone",terrain:input.city.deep.kind==="cave"?"valley":"plain"},
@@ -210,7 +210,10 @@
       p.branchProb *= 0.88 + 0.12 * f(5);
     }
     const ind = input.city.era === "industrial";
-    p.density = ind ? 15e3 : 11e3;
+    p.blockLen *= input.city.blockLength ?? 1;
+    p.blockDepth *= input.city.blockDepth ?? 1;
+    p.gridWeight = input.city.gridWeight ?? p.gridWeight;
+    p.density = (ind ? 15e3 : 11e3) * (input.city.builtDensity ?? 1);
     if (axes.culture === "mideast") p.density *= 1.25;
     if (axes.material === "stone") p.density *= 1.1;
     // 岩洞和穹室内住房集中，按人口调节小城公共用地所占的比例。

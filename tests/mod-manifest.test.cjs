@@ -305,3 +305,21 @@ test('regional writes: allow only bounded changes and cap the combined cost',()=
     const regions=Array(13).fill(rule);
     assert.throws(()=>M.restore([mod('a',{regions}),mod('b',{regions})]),/24/);
 });
+
+test('library additions reach world generation and survive snapshots without mutating player libraries',()=>{
+    const G={URL,TextEncoder,TextDecoder,Military:{validateRules:()=>({})}};
+    G.self=G.window=G;
+    for(const script of ['core/human-rules','core/mod-manifest','app/config'])
+        vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/'+script+'.js'),'utf8'),G);
+    const M=G.ModManifest,m=sample('estuary'),st=G.Config.defaults();
+    st.modSnapshot=JSON.parse(JSON.stringify([M.validate(m)]));
+    const cfg=G.Config.toCfg(st);
+    assert.equal(cfg.customLibraries.at(-1).id,'estuary.delta');
+    assert.equal(cfg.customReligions.at(-1).id,'estuary.tide');
+    assert.equal(cfg.speciesLibraries.at(-1).id,'estuary.folk');
+    assert.equal(cfg.birthMultiplier,1.1);
+    assert.equal(G.Config.toCfg(st).speciesLibraries.length,cfg.speciesLibraries.length);
+    assert.throws(()=>M.restore([m,{...m,id:'duplicate'}]),/重复/);
+    assert.throws(()=>M.validate({...m,libraries:[{...m.libraries[2],temperature:[8,-3]}]}));
+    assert.throws(()=>M.validate({...m,libraries:[{...m.libraries[0],n:{cities:['<b>']}}]}));
+});

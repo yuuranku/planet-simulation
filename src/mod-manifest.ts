@@ -5,11 +5,11 @@
     type ModPackage = Readonly<{
         schema: 1; id:string; version:string; name:string; rules:ModRules; gameVersions:readonly string[];
         requires:ModRules; conflicts:readonly string[]; loadAfter:readonly string[];
-        regions?:readonly Region[]; system?:readonly Metric[]; scope?:string; author?:string; description?:string; license?:string; homepage?:string;
+        libraries?:readonly Library[]; regions?:readonly Region[]; system?:readonly Metric[]; scope?:string; author?:string; description?:string; license?:string; homepage?:string;
     }>;
     type ModSpec = {scope:string; type:string; label:string; validate:(v:string)=>boolean; normalize?:(v:unknown)=>unknown};
     const metadata = Object.freeze({author:100, description:500, license:100, homepage:512});
-    const fields = new Set([...Object.keys(metadata), 'schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'system', 'scope', 'regions', 'rules']);
+    const fields = new Set([...Object.keys(metadata), 'schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'system', 'scope', 'regions', 'libraries', 'rules']);
     const version = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
     const gameVersion = /^\d{1,9}(?:\.\d{1,9}){3}$/;
     const id = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
@@ -46,6 +46,16 @@
         'geology.plateSpeed':{...numeric('板块运动倍率',0.2,3),scope:'simulation'},
         'climate.tropicalEdge':{...numeric('热带环流边界纬度',18,42),scope:'simulation'},
         'climate.polarEdge':{...numeric('极地环流边界纬度',44,74),scope:'simulation'},
+        'history.birthRate':{...numeric('出生倍率',0,1.5),scope:'simulation'},
+        'culture.assimilation':{...numeric('文化同化倍率',0,3),scope:'simulation'},
+        'religion.spread':{...numeric('信仰传播倍率',0,3),scope:'simulation'},
+        'history.policyInterval':{...numeric('多物种政策评估周期',10,200,true),scope:'simulation'},
+        'town.density':{...numeric('建成区密度倍率',0.5,2),scope:'simulation'},
+        'town.blockLength':{...numeric('街区长度倍率',0.65,1.8),scope:'simulation'},
+        'town.blockDepth':{...numeric('街区纵深倍率',0.65,1.8),scope:'simulation'},
+        'town.grid':{...numeric('网格路网权重',0,1),scope:'simulation'},
+        'history.revolt':{...numeric('动乱概率倍率',0,2),scope:'simulation'},
+        'history.famine':{...numeric('饥荒触发倍率',0,2),scope:'simulation'},
         'agriculture.yield':{...numeric('农业产能倍率',0.25,4),scope:'simulation'},
         'cities.urbanShare':{...numeric('城镇人口分配比例',0.01,0.95),scope:'simulation'},
         'roads.level':{...numeric('交通等级',0,2,true),scope:'simulation'},
@@ -102,6 +112,40 @@
     for(const keys of Object.values(scopes))Object.freeze(keys);
     const operations = ['gt','gte','eq','lt','lte','abs','floor','add','subtract','multiply','divide','min','max'] as const;
     type Metric = Readonly<{key:string; label:string; op:typeof operations[number]; a:string|number; b:string|number}>;
+    type Library={kind:string;id:string;[key:string]:unknown};
+    const libraryKeys=new Map([
+        ['culture',['cat','mode','style','n','t','c']],
+        ['religion',['mode','type','spread','cats','names','doctrines','clergy','symbol','relic']],
+        ['species',['spaces','description','temperature','mountainMobility','foodNeed','life']]
+    ]);
+    function libraryData(v:unknown,depth=0):unknown{
+        check(depth<=6,'资料嵌套过深');
+        if(Array.isArray(v)){
+            check(v.length<=512,'资料列表过长');
+            return Object.freeze(v.map(x=>libraryData(x,depth+1)));
+        }
+        if(record(v)){
+            for(const key of Object.keys(v))check(!Object.hasOwn(Object.prototype,key)&&key!=='prototype','保留资料字段');
+            return Object.freeze(Object.fromEntries(Object.entries(v).map(([key,x])=>[key,libraryData(x,depth+1)])));
+        }
+        check((typeof v==='string'&&v.length<=256&&!/[<>]/.test(v))||Number.isFinite(v),'无效资料值');
+        return v;
+    }
+    function libraries(raw:unknown):readonly Library[]{
+        const rules=(G as typeof globalThis & {HumanRules?:{validateLibrary:(d:unknown,k:string)=>void}}).HumanRules;
+        check(rules&&Array.isArray(raw)&&raw.length>0&&raw.length<=32,'资料包需加载人文规则且包含 1–32 项');
+        return Object.freeze(raw.map((entry:unknown)=>{
+            check(record(entry)&&typeof entry.kind==='string','缺少资料类别');
+            const {kind,...payload}=entry;
+            const extra=libraryKeys.get(kind);
+            check(extra&&Object.keys(payload).every(k=>['id','label','color','traits',...extra].includes(k)),'未知资料字段或类别');
+            const definition=libraryData(payload) as Record<string,unknown>;
+            check(matches(id,definition.id)&&definition.id.includes('.'),'资料 ID 需要带命名空间');
+            if(definition.traits!==undefined)check(Array.isArray(definition.traits)&&definition.traits.every((t:unknown)=>record(t)&&Object.keys(t).every(k=>k==='strength'||k==='id')),'词条字段无效');
+            rules.validateLibrary(definition,kind);
+            return Object.freeze({kind,...definition,id:definition.id});
+        }));
+    }
     type Region = Readonly<{target:string;field:string;low:number;high:number;factor:number;offset:number}>;
     function regions(raw:unknown):readonly Region[]{
         check(Array.isArray(raw)&&raw.length>0&&raw.length<=16,'区域规则需要 1–16 条');
@@ -226,7 +270,7 @@
             check(matches(id, dep) && (wanted === '*' || matches(version, wanted)), key + ' 依赖格式错误 ' + dep);
         const refs = (field:string) => list(m[field] === undefined ? [] : m[field], id, key + ' ' + field);
         return Object.freeze({
-            ...info, ...(m.regions===undefined?{}:{regions:regions(m.regions)}), ...(m.system === undefined ? {} : {scope,system:system(m.system,scope)}), rules: Object.freeze(rules), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
+            ...info, ...(m.libraries===undefined?{}:{libraries:libraries(m.libraries)}), ...(m.regions===undefined?{}:{regions:regions(m.regions)}), ...(m.system === undefined ? {} : {scope,system:system(m.system,scope)}), rules: Object.freeze(rules), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
             requires: Object.freeze({ ...deps } as ModRules), loadAfter: refs('loadAfter'), conflicts: refs('conflicts')
         });
     }
@@ -285,6 +329,12 @@
         const rules:ModRules = {};
         const owners = new Map<string,string>();
         const ordered = resolve(items, game);
+        const libraryIds=new Set<string>();
+        for(const m of ordered)for(const lib of m.libraries??[]){
+            const key=lib.kind+':'+lib.id;
+            check(!libraryIds.has(key)&&libraryIds.size<128,'资料重复或组合超过 128 项 '+key);
+            libraryIds.add(key);
+        }
         check(ordered.reduce((n,m)=>n+(m.regions?.length??0),0)<=24,'组合最多允许 24 条区域规则');
         check(JSON.stringify(ordered).length <= 262144, '组合快照超过容量限制');
         for (const m of ordered) {
@@ -373,6 +423,9 @@
         return validate({...manifest,rules:combined});
     }
     // Only built-in wizard choices may be preset. Never write arbitrary paths.
+    function content(items:unknown){
+        return resolve(items,snapshot).flatMap(m=>m.libraries??[]);
+    }
     function regionRules(items:unknown){
         return resolve(items,snapshot).flatMap(m=>m.regions??[]);
     }
@@ -407,5 +460,5 @@
             ? Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]])) : v);
         return stable(a) === stable(b);
     }
-    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, regionRules, settings, inputs, scopes, evaluate, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
+    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, content, regionRules, settings, inputs, scopes, evaluate, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
 })(globalThis);

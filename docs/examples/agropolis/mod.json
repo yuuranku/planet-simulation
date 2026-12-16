@@ -21,7 +21,10 @@
     "cities.urbanShare": "0.48",
     "cities.capitalWeight": "2.5",
     "roads.level": "2",
-    "wonders.frequency": "1.3"
+    "wonders.frequency": "1.3",
+    "town.density": "1.4",
+    "town.grid": "0.9",
+    "town.blockLength": "1.25"
   },
   "regions": [
     {

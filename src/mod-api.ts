@@ -331,6 +331,19 @@
         return { mod, files };
     }
     // Cheap routing probe so the schema-1 manager can point logic packages at the runtime dialog.
+    // Convert runtime metric blocks into schema-1 style packages so the existing indicator/map-layer evaluator consumes them.
+    function metricPackages(world: unknown): readonly unknown[] {
+        if (!json(world) || !json(world.modRuntime) || !Array.isArray(world.modRuntime.metrics)) return Object.freeze([]);
+        const out: unknown[] = [];
+        for (const raw of world.modRuntime.metrics) {
+            if (out.length >= 32) break;
+            if (!json(raw) || typeof raw.modId !== 'string' || typeof raw.scope !== 'string' || !Array.isArray(raw.rows)) continue;
+            const id = 'runtime.' + raw.modId;
+            if (!idPattern.test(id) || id.length > 64 || !Array.isArray(raw.rows) || raw.rows.length === 0 || raw.rows.length > 32) continue;
+            out.push({ schema: 1, id, name: '运行时指标 · ' + raw.modId, version: '1.0.0', gameVersions: ['9999.0.0.0'], scope: raw.scope, system: raw.rows });
+        }
+        return Object.freeze(out);
+    }
     async function packageSchema(bytes: Uint8Array): Promise<1 | 2> {
         check(bytes.length > 0 && bytes.length <= MAX_ARCHIVE_BYTES, '模组包为空或超过 2 MiB');
         if (bytes[0] !== 80) {
@@ -354,7 +367,7 @@
                 MAX_MEMORY_PAGES: 64, MAX_INTENTS: 64, MAX_STATE_BYTES: 16384, MAX_ENTITIES: 256, RUN_TIMEOUT_MS: 1500,
             }),
             capabilities, validate, validate2, resolve, analyze, unpack: async (bytes: Uint8Array) => (await unpackWithFiles(bytes)).mod,
-            unpackWithFiles, packageSchema, moduleBytes, sha256, digestBytes, stable,
+            unpackWithFiles, packageSchema, metricPackages, moduleBytes, sha256, digestBytes, stable,
         }),
     });
 })(globalThis);

@@ -118,7 +118,7 @@
 - 阶段由宿主在对应流程调用 `ModHost.run({world, mod, moduleId, phase})`。`tick` 必须给出严格递增的正整数，并同时要求 `advance` 授权；任何阶段都不会自动推进。
 - 世界绑定与自动阶段：面板中的「为此世界绑定」调用 `ModHost.bindModule`（写入 `modRuntime.bindings`，修订号 +1，不授予权限）。只有**已绑定**、逻辑包与摘要仍匹配、且模块声明的全部权限都已授予的模块，才会在世界就绪（`onReady`）时由 `ModHost.runAuto(world, 'world.afterCreate')` 自动执行该阶段**一次**，并在面板点击「导出运行时」时先由 `ModHost.runAuto(world, 'world.export')` 执行导出前阶段**一次**；`modRuntime.autoRuns` 记录已执行项，重载/重算/重复导出不会重复触发。缺包（`MISSING_PACKAGE`）、内容变化（`DIGEST_CHANGED`）、权限不足（`PERMISSION`）只进入跳过诊断，不执行也不删除世界数据；`tick` 被 `runAuto` 硬拒绝。自动阶段若产生规则类 dirty，仍需用户在面板显式点击「应用更改并重算人文层」。
 - `dirty` 域：`rules/libraries/periods/regions/metrics/state/entities`。修改规则、资料、阶段或区域后需要重算（宿主界面提供「应用更改并重算人文层」按钮，走既有生成流程）；只改模块状态/实体时只需保存与刷新面板；`state` 与 `entities` 不影响本体求解。
-- 派生指标消费：`ModHost.deriveMetrics(world, view)` 把 `modRuntime.metrics` 中每个模块注册的表达式交给既有 `ModManifest.evaluate` 对传入只读视图求值（每块最多 128 行、每行最多 32 个值），运行时面板以纯文本显示前 8 行；不写回世界、不改变本体状态。
+- 派生指标消费：`ModHost.deriveMetrics(world, view)` 把 `modRuntime.metrics` 中每个模块注册的表达式交给既有 `ModManifest.evaluate` 对传入只读视图求值（每块最多 128 行、每行最多 32 个值），运行时面板以纯文本显示前 8 行；不写回世界、不改变本体状态。`ModApi.metricPackages(world)` 把运行时指标块转换为 Schema 1 形态的临时包，由 `NativeMods.syncSystems` 合并进既有「系统指标」查询/地图叠加面板（`M.evaluate` 求值、有坐标时沿用现有点层绘制与搜索分页）；运行时注册/移除后需重新进入世界或重新同步地图才会刷新该系统面板。
 - 模块面板：模块返回 `panel:{title, rows:[{label,value}], actions?:[{id,label}], fields?:[{id,label,type:'number'|'text'|'select',options?:[string],default?:number|string}]}`（≤ 16 行、≤ 8 动作、≤ 8 字段、选择项 ≤ 16、纯文本）；宿主用 `textContent`/原生控件渲染，不接受 HTML/CSS/脚本。动作只允许把面板中声明的 `action id` 发送给模块，且要求 `interact`；输入值仅转发 `fields` 声明字段并通过宿主类型校验（`INVALID_INPUT`；无动作传 inputs 为 `BAD_INPUTS`）。
 
 ### 6.1 意图格式

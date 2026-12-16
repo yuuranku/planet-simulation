@@ -1,6 +1,6 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-noise.js?build=1705-fix16', '../core/creation.js?build=1705-fix16');
+importScripts('../core/coast-noise.js?build=1705-fix17', '../core/creation.js?build=1705-fix17');
 self.onmessage = async (event: MessageEvent) => {
     const doc = event.data;
     try {

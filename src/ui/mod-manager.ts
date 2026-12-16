@@ -4,7 +4,7 @@
     const G = hostGlobal as typeof globalThis & {
         Config:{APP_VERSION:string;Q:unknown};
         WorldStore:{openDb(name:string,version:number,store:string,options:{blockedMessage:string}):Promise<IDBDatabase>};
-        ModApi?:{packageSchema(bytes:Uint8Array):Promise<1|2>};
+        ModApi?:{packageSchema(bytes:Uint8Array):Promise<1|2>;metricPackages?(world:unknown):readonly unknown[]};
         NativeMods:unknown;
         ModManifest:{
             evaluate(items:unknown,world:unknown,index:number):Result[];
@@ -22,7 +22,7 @@
     };
     const M = G.ModManifest, version = G.Config.APP_VERSION;
     const dbName = 'planet-native-mods-1';
-    type ModItem = {periods?:readonly unknown[];libraries?:readonly unknown[];regions?:readonly unknown[];system?:readonly {label:string}[];id:string; name:string; version:string; rules:Record<string,string>;
+    type ModItem = {periods?:readonly unknown[];libraries?:readonly unknown[];regions?:readonly unknown[];system?:readonly {label:string}[];scope?:string;id:string; name:string; version:string; rules:Record<string,string>;
         requires:Record<string,string>; gameVersions:readonly string[]; conflicts:readonly string[]; loadAfter:readonly string[];
         author?:string; description?:string; license?:string; homepage?:string};
     type ModState = {packages:ModItem[]; current:number; profiles:{name:string;order:string[]}[]; revision:number};
@@ -454,7 +454,9 @@
         overlay=undefined;
         host.getElementById('modReport')?.remove();
         host.getElementById('modReportButton')?.remove();
-        if(!items?.some(m=>m.system))return;
+        const runtime = G.ModApi?.metricPackages?.(world);
+        const all:ModItem[]=[...(items??[]),...(runtime?runtime as ModItem[]:[])];
+        if(!all.some(m=>m.system))return;
         const make=<T extends keyof HTMLElementTagNameMap>(tag:T,text='')=>{
             const node=host.createElement(tag);node.textContent=text;return node;
         };
@@ -465,7 +467,7 @@
         const status=make('p'), search=make('input');
         search.placeholder='搜索对象';
         systems.setAttribute('aria-label','系统');fields.setAttribute('aria-label','指标');
-        items.forEach((m,i)=>{if(m.system){const opt=make('option',m.name);opt.value=String(i);systems.append(opt);}});
+        all.forEach((m,i)=>{if(m.system){const opt=make('option',m.name);opt.value=String(i);systems.append(opt);}});
         let rows:Result[]=[],page=0;
         function renderPage(){
             const col=fields.selectedIndex, q=search.value.trim();
@@ -483,14 +485,14 @@
         }
         function clearLayer(){overlay=undefined;view.draw();}
         function update(){
-            rows=M.evaluate(items!,world,Number(systems.value));
+            rows=M.evaluate(all,world,Number(systems.value));
             status.textContent='当前世界 · 绿色为正，红色为负，零值隐藏';
             layer.disabled=!rows.some(r=>Number.isFinite(r.x)&&Number.isFinite(r.y));
             page=0;renderPage();
         }
         systems.onchange=()=>{
             fields.replaceChildren();
-            for(const metric of items[Number(systems.value)].system??[])fields.append(make('option',metric.label));
+            for(const metric of all[Number(systems.value)].system??[])fields.append(make('option',metric.label));
             search.value='';update();
         };
         search.oninput=fields.onchange=()=>{page=0;renderPage();};

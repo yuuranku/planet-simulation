@@ -192,6 +192,10 @@
         if (!decl) fail('MODULE_UNKNOWN', '未声明的逻辑模块 ' + moduleId);
         return decl;
     }
+    function ownEntities(world: WorldState, mod: Mod, moduleId: string): Json {
+        const ov = overlayOf(world);
+        return clone(ov.modules[modKey(mod, moduleId)]?.entities ?? {}) as Json;
+    }
     async function installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void> {
         await ready();
         const key = mod.id + '@' + mod.version;
@@ -521,6 +525,7 @@
                 phase, action: options.action ?? null, tick: options.tick ?? null, worldId: ov.worldId, baseRevision: ov.revision,
                 world: snapshot(world, granted.has('read'), options.view ?? null),
                 state: clone(ov.modules[modKey(mod, decl.id)]?.state ?? {}),
+                entities: ownEntities(world, mod, decl.id),
             }, LIM.RUN_TIMEOUT_MS);
             const output = validateOutput(response, decl, granted.has('persist'));
             if (phase === 'tick' && typeof options.tick === 'number' && options.tick <= (ov.modules[modKey(mod, decl.id)]?.tick ?? 0)) fail('STALE_TICK', 'tick 必须递增');
@@ -664,7 +669,7 @@
     Object.assign(G, {
         ModHost: Object.freeze({
             useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, revokeAll, hasGrant, listGrants, installPackage, packages, storedFiles, overlayOf,
-            run, runAuto, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, HostError,
+            run, runAuto, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, HostError,
         }),
     });
 })(globalThis);

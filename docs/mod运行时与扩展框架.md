@@ -90,7 +90,7 @@
   2. 调用 `alloc(len)` 得到指针，复核 `ptr + len` 位于当前内存内，写入输入；
   3. 调用 `run(len)`，返回 i64：高 32 位为输出指针，低 32 位为输出字节长度；
   4. 复核输出长度 ≤ 64 KiB、指针在界内、UTF-8 合法、JSON 合法（嵌套 ≤ 12、数组 ≤ 4096、字段 ≤ 512、禁止 `__proto__/constructor/prototype`）、顶层为对象并只含 `state,intents,panel,log`。
-- 输入 JSON 字段：`apiVersion,abi,modId,modVersion,moduleId,moduleDigest,phase,action,tick,worldId,baseRevision,world,state`。
+- 输入 JSON 字段：`apiVersion,abi,modId,modVersion,moduleId,moduleDigest,phase,action,tick,worldId,baseRevision,world,state,entities`。`entities` 只包含本模块命名空间（`id@version#模块id`）上一提交的实体集合副本；`ModHost.ownEntities(world, mod, moduleId)` 可在宿主侧读取同一份受控副本。
 - `world` 仅在授予 `read` 后提供，否则为 `null`；宿主把当前状态与只读计算视图（面板在调用时传入 `appMain.data`）裁剪为：`worldId,revision,year,stats{最多 32 个有限数值字段},rules{声明式与运行时规则合并，最多 64 项},cities[≤48]{x,y,pop,name},countries[≤48]{pop,area,x,y,name},collections{cultures,religions,languages,provinces,works,wonders,rivers,tribes,species,heritage,naturals 各 {count,names[≤16]}},modules`（其他模块的私有状态与实体被剔除）。
   - `state` 仅为本模块上一提交的 `state`（其它模块状态不跨命名空间）。
 - 资源与超时：模块大小、输入/输出、内存页由宿主静态与运行时双重限制；宿主对每次 `run` 新建专用 Worker 并设置 **1500 ms 看门狗**，超时 `terminate()` 并返回 `TIMEOUT`。编译、实例化、执行全部在该 Worker 中发生。同步 WebAssembly 指令数没有逐条计数，依靠有界内存 + 无导入 + 硬超时；这是明确的能力边界，而非绝对安全保证。

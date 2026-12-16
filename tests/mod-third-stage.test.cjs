@@ -223,6 +223,7 @@ test('state, entities, panel, action and tick are namespaced, persisted and neve
   const ms = w.modRuntime.modules['state.pkg@1.0.0#fixture'];
   assert.deepEqual(ms.state, { counter: 7 });
   assert.deepEqual(ms.entities.towers.t1, { level: 3 });
+  assert.deepEqual(ModHost.ownEntities(w, p.mod, 'fixture').towers.t1, { level: 3 });
   assert.equal(ms.panel.title, '测试面板');
   assert.ok(r.dirty.includes('state') && r.dirty.includes('entities'));
   const tick1 = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'tick', tick: 1 });

@@ -153,3 +153,90 @@ test("被重定向到已有主实例的第二次启动不向默认客户端日�
     assert.match(app, /if\s*\(!delegatedToExistingInstance\)\s*\n\s*ClientLog\.Write\("app\.stopped"\)/, "仅主实例记录 app.stopped");
     assert.equal((app.match(/ClientLog\.Write\("app\.stopped"\)/g) || []).length, 1, "app.stopped 只应在受保护的一处写入");
 });
+
+test("P1-02 桌面发布校验：实际 site 树夹带任一被 payload 规则排除的 cmd 编译碎片/子目录都必须拒绝", () => {
+    for (const rel of [
+        "engine/app/parts/stray.js",
+        "engine/core/parts/stray.js",
+        "engine/core/history/parts/stray.js",
+        "engine/town/lab/stray.js",
+        "engine/core/parts/deep/nested/stray.js",
+    ]) {
+        const { dir, write } = makeFakePublish();
+        try {
+            writeManifest(dir);
+            assert.equal(verifyWindowsDesktopPublish(dir, { quiet: true }).ok, true, "baseline fixture passes");
+            write("site/" + rel, "// build fragment never shipped");
+            const r = verifyWindowsDesktopPublish(dir, { quiet: true });
+            assert.equal(r.ok, false, rel + " 必须被拒绝");
+            assert.ok(r.problems.some((p) => p.includes("编译碎片") && p.includes(rel)), r.problems.join("; "));
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    }
+    const { isPayloadExcluded, listPayloadFiles } = require("../scripts/payload-info.cjs");
+    for (const rel of ["engine/app/parts/stray.js", "engine\\core\\parts\\stray.js", "engine/core/history/parts/a.js", "engine/town/lab/a.js"]) {
+        assert.equal(isPayloadExcluded(rel), true, rel);
+    }
+    const { dir, write } = makeFakePublish();
+    try {
+        writeManifest(dir);
+        write("site/engine/core/parts/extra.js", "// stray");
+        assert.equal(listPayloadFiles(path.join(dir, "site")).includes("engine/core/parts/extra.js"), false, "统一清单依旧排除碎片");
+        assert.equal(verifyWindowsDesktopPublish(dir, { quiet: true }).ok, false, "但实际树校验必须拒绝它");
+    } finally {
+        fs.rmSync(dir, { recursive: true, force: true });
+    }
+});
+
+test("P1-02 桌面发布校验：实际树出现未登记的非排除文件/空文件、根与站点 manifest 不一致都拒绝", () => {
+    {
+        const { dir, write } = makeFakePublish();
+        try {
+            writeManifest(dir);
+            write("site/engine/app/new-unlisted.js", "// not in manifest");
+            const r = verifyWindowsDesktopPublish(dir, { quiet: true });
+            assert.equal(r.ok, false);
+            assert.ok(r.problems.some((p) => p.includes("payloadFiles") || p.includes("payloadSha256")), r.problems.join("; "));
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    }
+    {
+        const { dir, write } = makeFakePublish();
+        try {
+            writeManifest(dir);
+            write("site/engine/app/empty.js", "");
+            const r = verifyWindowsDesktopPublish(dir, { quiet: true });
+            assert.equal(r.ok, false);
+            assert.ok(r.problems.some((p) => p.includes("空文件")), r.problems.join("; "));
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    }
+    {
+        const { dir } = makeFakePublish();
+        try {
+            writeManifest(dir);
+            const site = JSON.parse(fs.readFileSync(path.join(dir, "site/manifest.json"), "utf8"));
+            site.channel = "tampered";
+            fs.writeFileSync(path.join(dir, "site/manifest.json"), JSON.stringify(site));
+            const r = verifyWindowsDesktopPublish(dir, { quiet: true });
+            assert.equal(r.ok, false);
+            assert.ok(r.problems.some((p) => p.includes("site/manifest.json") && p.includes("不一致")), r.problems.join("; "));
+        } finally {
+            fs.rmSync(dir, { recursive: true, force: true });
+        }
+    }
+});
+
+test("P2-01 csproj 的恢复命令都指向真实存在的构建脚本", () => {
+    const csproj = fs.readFileSync(path.join(root, "windows/desktop/PlanetSimulation.Desktop.csproj"), "utf8");
+    const commands = [...csproj.matchAll(/node\s+(scripts\/[A-Za-z0-9_.-]+\.cjs)/g)].map((m) => m[1]);
+    assert.ok(commands.length >= 2, "应找到至少两处恢复命令");
+    for (const script of commands) {
+        assert.ok(fs.existsSync(path.join(root, script)), "csproj 引用了不存在的脚本: " + script);
+    }
+    assert.ok(!csproj.includes("scripts/windows-desktop-build.cjs"), "不得保留错误文件名");
+    assert.match(csproj, /scripts\/build-windows-desktop\.cjs/, "应指向实际的脚本");
+});

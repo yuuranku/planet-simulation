@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705-fix8');
+        worker = new Worker('core/worker.js?build=1705-fix9');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -912,13 +912,27 @@
         const savedRec = await saveWorld(true, rerollDrop ? reroll.oldKey : creationBuild?.replacesKey, earthArchive, importedRecord);
         if (myReadySeq !== readySeq)
             return;
-        if (importHandle && savedRec && appMain._lastSaveSucceeded)
-            await files.set(savedRec, importHandle);
+        if (importHandle && savedRec && appMain._lastSaveSucceeded) {
+            try {
+                await files.set(savedRec, importHandle);
+            }
+            catch (e: unknown) {
+                const reason = e instanceof Error ? e.message || e.name : String(e);
+                creationNotice = '世界已保存到本机，但未能记住导入文件的保存位置（' + reason + '）；下次保存需要重新选择位置。';
+            }
+        }
         if (myReadySeq !== readySeq)
             return;
         if (creationBuild && savedRec && appMain._lastSaveSucceeded) {
-            if (creationBuild.replacesKey && creationBuild.replacesKey !== newKey)
-                await files.transfer(creationBuild.replacesKey, newKey);
+            if (creationBuild.replacesKey && creationBuild.replacesKey !== newKey) {
+                try {
+                    await files.transfer(creationBuild.replacesKey, newKey);
+                }
+                catch (e: unknown) {
+                    const reason = e instanceof Error ? e.message || e.name : String(e);
+                    creationNotice = '世界已保存到本机，但未能更新旧世界文件的位置关联（' + reason + '）；请重新选择保存位置，避免写回旧文件。';
+                }
+            }
             try {
                 await creationBuild.onDone(savedRec, m);
             }
@@ -938,8 +952,10 @@
                 if (rerollDrop)
                     await files.transfer(reroll.oldKey, newKey);
             }
-            catch (e: any) {
-                console.warn('重摇后未能带上草稿关联', e);
+            catch (e: unknown) {
+                console.warn('重摇后未能带上草稿或文件关联', e);
+                const reason = e instanceof Error ? e.message || e.name : String(e);
+                creationNotice = '世界已保存到本机，但未能带上重摇前的草稿或文件位置关联（' + reason + '）；请重新选择保存位置。';
             }
         }
         G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });

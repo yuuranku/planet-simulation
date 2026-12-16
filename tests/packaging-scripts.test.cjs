@@ -16,7 +16,7 @@ function makeMinimalSite(dir, version) {
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, content, "utf8");
     };
-    const stamp = "1705-fix8";
+    const stamp = "1705-fix9";
     const townStamp = "1705-town6";
     write("index.html", `<title>星球推演 ${version}</title>`);
     write("engine/index.html", [
@@ -136,7 +136,7 @@ test("write-manifest + verify-package: 正常通过、篡改哈希/非法 os/漏
         fs.writeFileSync(manifestPath, JSON.stringify(m, null, 2), "utf8");
         const idxPath = path.join(siteDir, "engine/index.html");
         const origIdx = fs.readFileSync(idxPath, "utf8");
-        fs.writeFileSync(idxPath, origIdx.replace('core/noise.js?build=1705-fix8', 'core/noise.js?build=1703r1'), "utf8");
+        fs.writeFileSync(idxPath, origIdx.replace('core/noise.js?build=1705-fix9', 'core/noise.js?build=1703r1'), "utf8");
         const stampBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
         assert.notEqual(stampBad.status, 0, "共用文件戳与 RESOURCE_BUILD 不一致必须被拦截");
         assert.match(stampBad.stdout, /core\/noise\.js/);

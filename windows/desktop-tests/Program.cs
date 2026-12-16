@@ -10,8 +10,15 @@ internal static class Program
     [STAThread]
     public static int Main(string[] args)
     {
+        if (args is ["--policy-only"])
+        {
+            ProcessHealthChecks.Run();
+            return 0;
+        }
+
         if (args.Length == 0)
         {
+            ProcessHealthChecks.Run();
             // Run in two processes so the persistence test cannot use a cached in-memory WebView.
             string folder = Directory.CreateTempSubdirectory("PlanetSimulation-Checks-").FullName;
             Console.WriteLine($"Test profile: {folder}");
@@ -51,6 +58,8 @@ internal static class Program
         {
             if (result == 0 && args[2] == "write")
                 dialogs.VerifyDiscard();
+            if (result == 0 && args[2] == "read")
+                dialogs.VerifyProcessGuardsBeforeClose();
             app.Shutdown(result);
         };
         window.Loaded += async (_, _) =>
@@ -81,6 +90,10 @@ internal static class Program
                 {
                     await dialogs.CheckDownloadAsync(profile);
                     await dialogs.CheckCloseAsync();
+                }
+                if (args[2] == "read")
+                {
+                    await dialogs.CheckProcessHealthAsync();
                 }
                 result = 0;
                 window.Close();

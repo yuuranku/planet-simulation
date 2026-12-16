@@ -20,15 +20,25 @@
                    AutomationProperties.LiveSetting="Polite"
                    Text="正在打开星球推演…" />
         <!-- WebView2 使用独立 HWND，消息栏需要独占一行以免被网页遮挡。 -->
-        <Border x:Name="DownloadNotice" Grid.Row="1"
-                Padding="14,10"
-                HorizontalAlignment="Right" VerticalAlignment="Bottom"
-                MaxWidth="640" CornerRadius="6"
-                Background="#E91B2026"
-                Visibility="Collapsed"
-                AutomationProperties.LiveSetting="Polite">
-            <TextBlock x:Name="DownloadNoticeText"
-                       Foreground="#FFF8EE" TextWrapping="Wrap" />
-        </Border>
+        <StackPanel Grid.Row="1">
+            <Border x:Name="ProcessNotice"
+                    Padding="14,10"
+                    Visibility="Collapsed"
+                    Background="#E9433212"
+                    AutomationProperties.LiveSetting="Assertive">
+                <TextBlock x:Name="ProcessNoticeText"
+                           Foreground="#FFFFF3D6" TextWrapping="Wrap" />
+            </Border>
+            <Border x:Name="DownloadNotice"
+                    Padding="14,10"
+                    HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                    MaxWidth="640" CornerRadius="6"
+                    Background="#E91B2026"
+                    Visibility="Collapsed"
+                    AutomationProperties.LiveSetting="Polite">
+                <TextBlock x:Name="DownloadNoticeText"
+                           Foreground="#FFF8EE" TextWrapping="Wrap" />
+            </Border>
+        </StackPanel>
     </Grid>
 </Window>

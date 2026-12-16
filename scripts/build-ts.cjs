@@ -331,6 +331,7 @@ const entries = [
   ["src/sim/parts/render/08-body.ts", "site/engine/core/parts/render/08-body.js"],
   ["src/sim/parts/render/09-body.ts", "site/engine/core/parts/render/09-body.js"],
   ["src/sim/parts/render/12-body.ts", "site/engine/core/parts/render/12-body.js"],
+  ["src/ui/world-file-export.ts", "site/engine/app/world-file-export.js"],
 ];
 
 async function main() {

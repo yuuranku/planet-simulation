@@ -55,11 +55,11 @@
     <Error Condition="'$(Version)' != '$(AppVersion)'"
            Text="Version=$(Version) 与唯一版本来源 APP_VERSION=$(AppVersion) 不一致；请勿单独覆盖客户端版本号。" />
     <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\index.html')"
-           Text="缺少 site/index.html：网页运行资源尚未构建。请在仓库根目录执行 npm run build:all（需要 Rust 时再执行 npm run build:wasm），或直接使用 node scripts/windows-desktop-build.cjs 一键构建。" />
+           Text="缺少 site/index.html：网页运行资源尚未构建。请在仓库根目录执行 npm run build:all（需要 Rust 时再执行 npm run build:wasm），或直接使用 node scripts/build-windows-desktop.cjs 一键构建。" />
     <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\engine\index.html') OR !Exists('$(MSBuildProjectDirectory)\..\..\site\engine\core\worker.js')"
            Text="site/engine 运行资源不完整。请在仓库根目录执行 npm run build:all 后重试。" />
     <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\engine\app\terrain-analysis.wasm')"
-           Text="缺少 site/engine/app/terrain-analysis.wasm：请在仓库根目录执行 npm run build:wasm（需要 Rust wasm32-unknown-unknown 目标），或使用 node scripts/windows-desktop-build.cjs。" />
+           Text="缺少 site/engine/app/terrain-analysis.wasm：请在仓库根目录执行 npm run build:wasm（需要 Rust wasm32-unknown-unknown 目标），或使用 node scripts/build-windows-desktop.cjs。" />
     <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\engine\globe\globe-bundle.js') OR !Exists('$(MSBuildProjectDirectory)\..\..\site\engine\app\world-package.js') OR !Exists('$(MSBuildProjectDirectory)\..\..\site\engine\town\town-worker.js')"
            Text="关键打包产物（globe-bundle.js / world-package.js / town-worker.js）缺失。请在仓库根目录执行 npm run build:all 后重试。" />
     <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\engine\data\earth\earth.planet.zip')"

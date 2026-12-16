@@ -5,6 +5,7 @@ declare const WorldAtlasCityLayouts: any;
 interface Window {
     cityAppReady?: boolean;
     cityMap?: any;
+    __planetDesktopHost?: boolean;
 }
 (() => {
     'use strict';
@@ -188,6 +189,8 @@ interface Window {
         document.body.append(link); link.click(); link.remove();
         setTimeout(() => URL.revokeObjectURL(url), 30000);
     }
+    // 桌面渠道只把 Blob 交给系统保存对话框；宿主通知栏才是最终保存结果，页面不能提前宣称已保存到文件。
+    const isDesktopHost = (): boolean => window.__planetDesktopHost === true;
     function safeFilename(name: any): string { return String(name).replace(/[<>:"/\\|?*\x00-\x1f]/g, '_'); }
     function refreshOptions(): void {
         select.replaceChildren(...catalog.map(city => {
@@ -247,16 +250,22 @@ interface Window {
     byId('export-input').addEventListener('click', () => {
         const payload = structuredClone(payloads.get(selected.id));
         payload.recipe.seed = map.stats().seed;
+        status.textContent = '';
         download(JSON.stringify(payload), `${safeFilename(selected.sourceId)}-input.json`, 'application/json');
+        if (isDesktopHost())
+            status.textContent = '城市输入 JSON 已生成；请在系统保存对话框中确认，最终保存状态会显示在客户端通知栏。';
     });
     byId('export-json').addEventListener('click', () => {
         try {
             const snapshot = map.exportSnapshot();
+            status.textContent = '';
             download(JSON.stringify(snapshot), `${safeFilename(snapshot.cityId)}-${snapshot.seed}-layout.json`, 'application/json');
-            status.textContent = '完整布局已导出，包含当前地形、街道、建筑与标注几何。';
+            status.textContent = isDesktopHost()
+                ? '完整布局数据已生成；请在系统保存对话框中确认，保存结果会显示在客户端通知栏。'
+                : '完整布局已导出，包含当前地形、街道、建筑与标注几何。';
         }
-        catch (error: any) {
-            status.textContent = error.message;
+        catch (error: unknown) {
+            status.textContent = error instanceof Error ? error.message : String(error);
         }
     });
     byId('export-svg').addEventListener('click', () => {
@@ -268,7 +277,10 @@ interface Window {
         const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
         style.textContent = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules].map(rule => rule.cssText)).join('\n');
         copy.prepend(style);
+        status.textContent = '';
         download(new XMLSerializer().serializeToString(copy), `${safeFilename(selected.sourceId)}-${map.stats().seed}.svg`, 'image/svg+xml');
+        if (isDesktopHost())
+            status.textContent = '城市 SVG 已生成；请在系统保存对话框中确认，最终保存状态会显示在客户端通知栏。';
     });
     byId('import-city').addEventListener('change', async (event: any): Promise<void> => {
         const input = event.currentTarget, file = input.files[0];

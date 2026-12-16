@@ -2,7 +2,7 @@
   "note": "类型安全棘轮基线：按文件×类别计数，CI 只许 <= 基线。人工下调：改好代码后运行 node scripts/check-type-safety.cjs --write-baseline 并在 PR 说明。上调基线必须在 PR 中给出边界理由。",
   "files": {
     "src/citygen/app.ts": {
-      "colonAny": 39,
+      "colonAny": 38,
       "genericAny": 11,
       "arrayAny": 2
     },
@@ -1044,8 +1044,7 @@
     },
     "src/ui/home.ts": {
       "colonAny": 95,
-      "arrayAny": 2,
-      "asAny": 2
+      "arrayAny": 2
     },
     "src/ui/icons.ts": {
       "colonAny": 10
@@ -1133,7 +1132,7 @@
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 199,
+      "colonAny": 198,
       "asAny": 5,
       "genericAny": 1
     },
@@ -1142,9 +1141,9 @@
       "asAny": 3
     },
     "src/ui/parts/main/03-body.ts": {
-      "colonAny": 220,
+      "colonAny": 187,
       "arrayAny": 1,
-      "asAny": 2
+      "asAny": 1
     },
     "src/ui/parts/map/01-body.ts": {
       "colonAny": 267,

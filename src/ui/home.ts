@@ -316,7 +316,7 @@ interface Window {
     function loadBuiltin() {
         if (builtin)
             return Promise.resolve(builtin);
-        const sc = (src: string) => new Promise<void>((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res as any; s.onerror = rej as any; document.head.appendChild(s); });
+        const sc = (src: string) => new Promise<void>((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = () => res(); s.onerror = (event) => rej(event); document.head.appendChild(s); });
         return (window.CULTURE_LIBRARIES ? Promise.resolve() : sc('core/libraries.js')).then(() => window.CultureExt ? null : sc('core/culture-ext.js')).then(() => builtin = window.CULTURE_LIBRARIES);
     }
     const getCustom = () => { try {
@@ -401,8 +401,12 @@ interface Window {
         }).join('')
             : `<div class="home-empty-card"><span class="hec-ico">${G.UIIcons ? G.UIIcons.logo : ''}</span><h3>还没有保存的世界</h3><p>推演完成后会自动保存在这里；<br>也可以导入之前导出的世界文件。</p><button class="btn primary hec-go" data-home-create="1">＋ 创建你的第一个世界</button><button class="link hec-imp" data-home-import="1"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>导入世界文件 · ${list.length} 个世界</button></div>`;
         if (hooks.fileInfo)
-            $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement) => { const n = await hooks.fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
-                el.querySelector('b')!.textContent = n; });
+            $('homeSaved').querySelectorAll('[data-fileinfo]').forEach((el: HTMLElement) => {
+                const key = el.dataset.fileinfo;
+                if (key === undefined) return;
+                hooks.fileInfo(key).then((n: string) => { el.hidden = !n; if (n) { const b = el.querySelector('b'); if (b) b.textContent = n; } },
+                    () => { el.hidden = false; el.textContent = '无法读取已关联的世界文件信息（保存时需要重新选择位置）'; });
+            });
     }
     function settingsHtml(st: any) {
         const Q = G.Config.Q, cu = st.custom || {};

@@ -295,6 +295,57 @@
             await until(() => !e.document.querySelector('[data-xp="go"]').disabled, 'export available after failure');
         }
         e.document.querySelector('[data-xp="close"]').click();
+
+        // P0-01 真实世界菜单路径：saveWorld() 返回 Promise，导出必须等待它并检查本机存档结果后才写文件。
+        // 系统文件选择器不自动操作：仅注入 OPFS 句柄（真实可写流 + IndexedDB 存储），不触碰真实用户文件。
+        byId('menu').hidden = false;
+        const menuExport = byId('menu').querySelector('[data-act="export"]');
+        const menuSave = await root.getFileHandle('菜单世界.planet.zip', { create: true });
+        let pickerCalls = 0;
+        e.showSaveFilePicker = async () => { pickerCalls++; return menuSave; };
+        byId('toast').textContent = '';
+        menuExport.click();
+        check(window.__planetDesktopIsSavingWorld(), 'menu export busy before awaiting saveWorld');
+        await until(() => !window.__planetDesktopIsSavingWorld(), 'menu export did not finish');
+        const menuBytes = new Uint8Array(await (await menuSave.getFile()).arrayBuffer());
+        check(menuBytes.length > 22 && menuBytes[0] === 0x50 && menuBytes[1] === 0x4b, 'menu export wrote real ZIP ' + menuBytes.length);
+        check(byId('toast').textContent.includes('已保存到你选的位置') && !byId('toast').textContent.includes('旧版或未知规则'),
+            'menu export success toast: ' + byId('toast').textContent.slice(0, 100));
+        // 第二次普通保存必须复用刚刚记住的句柄，不再弹出选择器。
+        const marker = await menuSave.createWritable();
+        await marker.write('invalidate');
+        await marker.close();
+        e.showSaveFilePicker = async () => { pickerCalls++; throw new Error('normal save must reuse linked handle'); };
+        byId('toast').textContent = '';
+        menuExport.click();
+        check(window.__planetDesktopIsSavingWorld(), 'menu second export busy');
+        await until(() => !window.__planetDesktopIsSavingWorld(), 'menu second export did not finish');
+        const linkedBytes = new Uint8Array(await (await menuSave.getFile()).arrayBuffer());
+        check(pickerCalls === 1 && linkedBytes.length > 22 && linkedBytes[0] === 0x50 && linkedBytes[1] === 0x4b,
+            'menu export reused remembered handle');
+        check(byId('toast').textContent.includes('已更新世界文件'), 'menu second export toast');
+
+        const saveAsHandle = await root.getFileHandle('菜单另存.planet.zip', { create: true });
+        e.showSaveFilePicker = async () => { pickerCalls++; return saveAsHandle; };
+        byId('toast').textContent = '';
+        byId('menu').querySelector('[data-act="saveAs"]').click();
+        check(window.__planetDesktopIsSavingWorld(), 'menu saveAs busy');
+        await until(() => !window.__planetDesktopIsSavingWorld(), 'saveAs did not finish');
+        const saveAsBytes = new Uint8Array(await (await saveAsHandle.getFile()).arrayBuffer());
+        check(pickerCalls === 2 && saveAsBytes.length > 22 && saveAsBytes[0] === 0x50 && saveAsBytes[1] === 0x4b,
+            'saveAs chose a new handle and wrote ZIP');
+        check(byId('toast').textContent.includes('已保存到你选的位置') && byId('toast').textContent.includes('菜单另存.planet.zip'),
+            'saveAs success toast');
+
+        const shareHandle = await root.getFileHandle('菜单分享.planet.zip', { create: true });
+        e.showSaveFilePicker = async () => { pickerCalls++; return shareHandle; };
+        byId('toast').textContent = '';
+        byId('menu').querySelector('[data-act="share"]').click();
+        check(window.__planetDesktopIsSavingWorld(), 'menu share busy');
+        await until(() => !window.__planetDesktopIsSavingWorld(), 'share did not finish');
+        const shareBytes = new Uint8Array(await (await shareHandle.getFile()).arrayBuffer());
+        check(pickerCalls === 3 && shareBytes.length > 22 && shareBytes[0] === 0x50 && shareBytes[1] === 0x4b &&
+            byId('toast').textContent.includes('菜单分享.planet.zip'), 'share/menu export path wrote ZIP');
         return report;
     }
     for (const name of ['AbortError', 'NotAllowedError', 'QuotaExceededError']) {
@@ -341,6 +392,15 @@
     await until(() => city.cityMap && !cityEl('export-json').disabled, 'city startup');
     const layout = await capture(city, cityEl('export-json'));
     const value = JSON.parse(await layout.blob.text());
+    check(cityEl('app-status').textContent.includes('请在系统保存对话框中确认') && !cityEl('app-status').textContent.includes('已导出'),
+        'city layout desktop pending status: ' + cityEl('app-status').textContent);
+    // 先对示例城市验证另外两个导出按钮，再导入改名的布局（导入快照没有原始输入载荷）。
+    const cityInput = await capture(city, cityEl('export-input'));
+    check(cityInput.blob.size > 0 && cityEl('app-status').textContent.includes('请在系统保存对话框中确认'),
+        'city input desktop pending status');
+    const citySvg = await capture(city, cityEl('export-svg'));
+    check(citySvg.blob.size > 0 && cityEl('app-status').textContent.includes('请在系统保存对话框中确认') && !cityEl('app-status').textContent.includes('已导出'),
+        'city svg desktop pending status ' + citySvg.blob.size);
     value.recipe.name = '验收城';
     selectFile(city, cityEl('import-layout'), new city.File([JSON.stringify(value)], '城市布局.json'));
     await until(() => !cityEl('export-json').disabled && city.cityMap.exportSnapshot().recipe.name === value.recipe.name, 'city import');
@@ -353,6 +413,7 @@
     selectFile(e, byId('importFile'), badZip);
     await until(() => byId('toast').textContent.includes('导入失败'), 'corrupt archive');
     check(e.WorldStore.list().length === 1, 'damaged archive rejected');
+
     return report;
 })().then(lines => { window.checkReport = 'PASS ' + lines.join('\n'); },
     error => { window.checkReport = 'FAIL ' + error + '\n' + error.stack; });

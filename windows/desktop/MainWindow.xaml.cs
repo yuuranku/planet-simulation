@@ -26,13 +26,16 @@ public partial class MainWindow : Window
     private readonly bool isolatedProfile;
     private readonly DispatcherTimer placementTimer;
     private readonly DispatcherTimer noticeTimer;
+    private readonly DispatcherTimer healthProbeTimer;
+    private readonly WebViewProcessHealth processHealth = new();
+    private const int HealthProbeIntervalMs = 2000;
+    private const int HealthProbeTimeoutMs = 2000;
     private readonly HashSet<CoreWebView2DownloadOperation> activeDownloads = [];
     private TaskCompletionSource<bool>? draftSaveCompletion;
     private string? draftSaveRequestId;
     private bool closed;
     private bool webViewReady;
     private bool initialLoaded;
-    private bool webViewProcessFailed;
     private bool closeAllowed;
     private bool closeCheckInProgress;
     private bool restoringPlacement;
@@ -61,6 +64,8 @@ public partial class MainWindow : Window
             noticeTimer.Stop();
             DownloadNotice.Visibility = Visibility.Collapsed;
         };
+        healthProbeTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(750) };
+        healthProbeTimer.Tick += (_, _) => ProbeHealthAsync();
         StateChanged += (_, _) => QueueWindowPlacementSave();
         LocationChanged += (_, _) => QueueWindowPlacementSave();
         SizeChanged += (_, _) => QueueWindowPlacementSave();
@@ -77,11 +82,11 @@ public partial class MainWindow : Window
                 throw new FileNotFoundException("缺少 site/index.html，请重新构建或完整解压客户端。");
 
             var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: userDataFolder);
-            if (closed)
+            if (closed || processHealth.State == ProcessHealthState.EnvironmentUnavailable)
                 return;
 
             await Browser.EnsureCoreWebView2Async(environment);
-            if (closed)
+            if (closed || processHealth.State == ProcessHealthState.EnvironmentUnavailable)
                 return;
 
             var webView = Browser.CoreWebView2;
@@ -90,6 +95,8 @@ public partial class MainWindow : Window
             webView.SetVirtualHostNameToFolderMapping(AppHost, siteDirectory, CoreWebView2HostResourceAccessKind.Deny);
             await webView.AddScriptToExecuteOnDocumentCreatedAsync(
                 "Object.defineProperty(window, '__planetDesktopHost', { value: true, configurable: false });");
+            if (closed || processHealth.State == ProcessHealthState.EnvironmentUnavailable)
+                return;
             webView.NavigationStarting += OnNavigationStarting;
             webView.FrameNavigationStarting += (_, args) =>
                 args.Cancel = args.Uri != "about:blank" && !IsAppUri(args.Uri);
@@ -109,7 +116,11 @@ public partial class MainWindow : Window
                 }
                 else if (args.WebErrorStatus != CoreWebView2WebErrorStatus.OperationCanceled)
                 {
+                    if (closed)
+                        return;
                     ClientLog.Write($"webview.navigation.failed.{args.WebErrorStatus}");
+                    if (PageProcessInterrupted)
+                        return;
                     if (!initialLoaded)
                         ShowStartupError($"页面加载失败（{args.WebErrorStatus}）。本机存档仍保存在独立用户数据目录中。");
                     else
@@ -342,9 +353,154 @@ public partial class MainWindow : Window
 
     private void OnProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
     {
-        webViewProcessFailed = true;
-        ClientLog.Write($"webview.process.failed.{e.ProcessFailedKind}");
-        ShowStartupError($"网页渲染组件无响应或已退出（{e.ProcessFailedKind}）。已写入的存档和草稿仍位于独立用户数据目录；无法确认最近的编辑是否已写入，请重新启动客户端并检查需要保留的内容。");
+        if (closed)
+            return;
+        var kind = MapProcessFailureKind(e.ProcessFailedKind);
+        var reason = MapProcessFailureReason(e.Reason);
+        int exitCode = e.ExitCode;
+        long now = Environment.TickCount64;
+        ProcessHealthDecision decision = processHealth.OnFailure(new ProcessFailureInfo(kind, reason, exitCode), now);
+        if (decision.ShouldLog)
+            ClientLog.Write($"webview.process.failed.{kind}.reason.{reason}.exit.{exitCode}.state.{decision.State}.episode.{decision.ConsecutiveUnresponsive}");
+        ApplyProcessHealth(decision);
+    }
+
+    private bool PageProcessInterrupted => processHealth.State is ProcessHealthState.Unresponsive
+        or ProcessHealthState.PageUnavailable or ProcessHealthState.EnvironmentUnavailable;
+
+    // DesktopChecks 内部观察/注入入口（仅测试程序集可见）：不暴露给网页，不改变正式实例的行为。
+    internal ProcessHealthState ProcessHealthStateForChecks => processHealth.State;
+    internal string ProcessNoticeTextForChecks => ProcessNoticeText.Text;
+    internal bool ProcessNoticeVisibleForChecks => ProcessNotice.Visibility == Visibility.Visible;
+
+    internal void InjectProcessFailureForChecks(ProcessFailureInfo failure)
+    {
+        if (closed)
+            return;
+        ProcessHealthDecision decision = processHealth.OnFailure(failure, Environment.TickCount64);
+        if (decision.ShouldLog)
+            ClientLog.Write($"webview.process.injected.{failure.Kind}.reason.{failure.Reason}.exit.{failure.ExitCode}.state.{decision.State}.episode.{decision.ConsecutiveUnresponsive}");
+        ApplyProcessHealth(decision);
+    }
+
+    private static ProcessFailureKind MapProcessFailureKind(CoreWebView2ProcessFailedKind kind) => kind switch
+    {
+        CoreWebView2ProcessFailedKind.BrowserProcessExited => ProcessFailureKind.BrowserExited,
+        CoreWebView2ProcessFailedKind.RenderProcessExited => ProcessFailureKind.RendererExited,
+        CoreWebView2ProcessFailedKind.RenderProcessUnresponsive => ProcessFailureKind.RendererUnresponsive,
+        CoreWebView2ProcessFailedKind.FrameRenderProcessExited => ProcessFailureKind.FrameRenderProcessExited,
+        CoreWebView2ProcessFailedKind.UtilityProcessExited => ProcessFailureKind.UtilityProcessExited,
+        CoreWebView2ProcessFailedKind.SandboxHelperProcessExited => ProcessFailureKind.SandboxHelperProcessExited,
+        CoreWebView2ProcessFailedKind.GpuProcessExited => ProcessFailureKind.GpuProcessExited,
+        CoreWebView2ProcessFailedKind.PpapiPluginProcessExited => ProcessFailureKind.PpapiPluginProcessExited,
+        CoreWebView2ProcessFailedKind.PpapiBrokerProcessExited => ProcessFailureKind.PpapiBrokerProcessExited,
+        _ => ProcessFailureKind.UnknownProcessExited
+    };
+
+    private static ProcessFailureReason MapProcessFailureReason(CoreWebView2ProcessFailedReason reason) => reason switch
+    {
+        CoreWebView2ProcessFailedReason.Unexpected => ProcessFailureReason.Unexpected,
+        CoreWebView2ProcessFailedReason.Unresponsive => ProcessFailureReason.Unresponsive,
+        CoreWebView2ProcessFailedReason.Terminated => ProcessFailureReason.Terminated,
+        CoreWebView2ProcessFailedReason.Crashed => ProcessFailureReason.Crashed,
+        CoreWebView2ProcessFailedReason.LaunchFailed => ProcessFailureReason.LaunchFailed,
+        CoreWebView2ProcessFailedReason.OutOfMemory => ProcessFailureReason.OutOfMemory,
+        CoreWebView2ProcessFailedReason.ProfileDeleted => ProcessFailureReason.ProfileDeleted,
+        CoreWebView2ProcessFailedReason.NormalExit => ProcessFailureReason.NormalExit,
+        CoreWebView2ProcessFailedReason.AbnormalExit => ProcessFailureReason.AbnormalExit,
+        CoreWebView2ProcessFailedReason.IntegrityFailure => ProcessFailureReason.IntegrityFailure,
+        _ => ProcessFailureReason.Unexpected
+    };
+
+    private void ApplyProcessHealth(ProcessHealthDecision decision)
+    {
+        if (closed)
+            return;
+        switch (decision.Action)
+        {
+            case ProcessHealthAction.DiagnoseOnly:
+            case ProcessHealthAction.None:
+                return;
+            case ProcessHealthAction.ShowUnresponsive:
+                ShowProcessNotice("网页暂时无响应，可能正在执行耗时计算。客户端不会关闭窗口或自动刷新页面，正在等待页面恢复；若长时间没有恢复，您可以关闭客户端后重新打开，已写入的草稿和存档不会因此被清除。");
+                healthProbeTimer.Start();
+                break;
+            case ProcessHealthAction.ShowPageUnavailable:
+                healthProbeTimer.Stop();
+                ShowProcessNotice("当前页面的渲染进程已退出，本页无法继续使用，最近的编辑可能尚未写入。客户端不会自动刷新页面；请关闭并重新启动客户端，已写入的存档和草稿仍保存在用户数据目录中。");
+                break;
+            case ProcessHealthAction.ShowEnvironmentUnavailable:
+                healthProbeTimer.Stop();
+                ShowProcessNotice("网页运行环境已退出，当前窗口无法继续显示页面，最近的编辑可能尚未写入。请关闭并重新启动客户端；已写入的存档和草稿仍保存在用户数据目录中。");
+                break;
+            case ProcessHealthAction.ClearNotice:
+                ProcessNotice.Visibility = Visibility.Collapsed;
+                ProcessNoticeText.Text = string.Empty;
+                ClientLog.Write($"webview.process.recovered.notice={decision.StateChanged}");
+                break;
+        }
+    }
+
+    private void ShowProcessNotice(string message)
+    {
+        ProcessNoticeText.Text = message;
+        ProcessNotice.Visibility = Visibility.Visible;
+    }
+
+    private async void ProbeHealthAsync()
+    {
+        if (closed || Browser.CoreWebView2 is null)
+            return;
+        long now = Environment.TickCount64;
+        long token = processHealth.TryBeginProbe(now, HealthProbeIntervalMs);
+        if (token < 0)
+            return;
+        Task<string> pending;
+        try
+        {
+            // 只读探针：不执行页面业务、不改状态、不保存/刷新；同一时刻仅一个且完成间隔受限。
+            pending = Browser.CoreWebView2.ExecuteScriptAsync("1");
+        }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException)
+        {
+            FinishProbe(token, false);
+            return;
+        }
+        try
+        {
+            string result = await pending.WaitAsync(TimeSpan.FromMilliseconds(HealthProbeTimeoutMs));
+            FinishProbe(token, result == "1");
+        }
+        catch (TimeoutException)
+        {
+            // 超时不等于底层脚本已结束：保留这唯一一只在途探针，不继续堆积；它真正完成后再判恢复或允许下一次。
+            _ = pending.ContinueWith(task =>
+            {
+                bool responsive = task.Status == TaskStatus.RanToCompletion && task.Result == "1";
+                try
+                {
+                    _ = Dispatcher.BeginInvoke(() => FinishProbe(token, responsive));
+                }
+                catch (Exception error) when (error is TaskCanceledException or InvalidOperationException)
+                {
+                    // 窗口关闭后不再回写任何界面或状态。
+                }
+            }, TaskScheduler.Default);
+        }
+        catch (Exception error) when (error is InvalidOperationException or ObjectDisposedException or System.Runtime.InteropServices.COMException or TaskCanceledException)
+        {
+            FinishProbe(token, false);
+        }
+    }
+
+    private void FinishProbe(long token, bool responsive)
+    {
+        if (closed)
+            return;
+        ProcessHealthDecision decision = processHealth.CompleteProbe(token, responsive, Environment.TickCount64);
+        if (decision.State == ProcessHealthState.Healthy)
+            healthProbeTimer.Stop();
+        ApplyProcessHealth(decision);
     }
 
     private MessageBoxResult ShowClosePrompt(string text, string caption, MessageBoxButton buttons, MessageBoxImage image) =>
@@ -363,17 +519,20 @@ public partial class MainWindow : Window
         if (closeAllowed)
             return;
 
-        ClientLog.Write($"window.closing.requested.ready={webViewReady}.failed={webViewProcessFailed}.downloads={activeDownloads.Count}.checking={closeCheckInProgress}");
+        ClientLog.Write($"window.closing.requested.ready={webViewReady}.health={processHealth.State}.downloads={activeDownloads.Count}.checking={closeCheckInProgress}");
         if (closeCheckInProgress || DownloadBlocksClose())
         {
             e.Cancel = true;
             return;
         }
 
-        if (webViewProcessFailed)
+        if (PageProcessInterrupted)
         {
+            string detail = processHealth.State == ProcessHealthState.Unresponsive
+                ? "网页渲染组件暂时无响应"
+                : "网页渲染组件已退出，当前页面无法继续使用";
             MessageBoxResult choice = ShowClosePrompt(
-                "网页渲染组件无响应，客户端无法检查或保存当前编辑。选择“是”退出（最近尚未写入草稿的修改可能丢失），选择“否”保持窗口打开；页面可能仍不可用。",
+                detail + "，客户端无法检查或保存当前编辑。选择“是”退出（最近尚未写入草稿的修改可能丢失），选择“否”保持窗口打开；若页面稍后恢复，客户端会自动解除此提示并恢复正常关闭保护。",
                 "无法确认编辑是否已保存", MessageBoxButton.YesNo, MessageBoxImage.Warning);
             e.Cancel = choice != MessageBoxResult.Yes;
             return;
@@ -396,6 +555,9 @@ public partial class MainWindow : Window
                 .WaitAsync(TimeSpan.FromSeconds(5));
             using var state = JsonDocument.Parse(result);
             JsonElement root = state.RootElement;
+            // 查询期间进程故障可能已到达：故障处理器已展示对应原生提示，这里不再沿用过期结果放行关闭。
+            if (closed || PageProcessInterrupted)
+                return;
             if (root.GetProperty("savingWorld").GetBoolean())
             {
                 ShowClosePrompt("世界文件仍在保存，请等待完成后再关闭客户端。", "正在保存世界", MessageBoxButton.OK, MessageBoxImage.Information);
@@ -421,7 +583,7 @@ public partial class MainWindow : Window
                 }
             }
 
-            if (DownloadBlocksClose() || webViewProcessFailed)
+            if (DownloadBlocksClose() || closed || PageProcessInterrupted)
                 return;
 
             ClientLog.Write("window.close.allowed");
@@ -430,6 +592,11 @@ public partial class MainWindow : Window
         }
         catch (Exception error)
         {
+            if (closed || PageProcessInterrupted)
+            {
+                ClientLog.Write("window.close.check.interrupted", error);
+                return;
+            }
             ClientLog.Write("window.close.check.failed", error);
             ShowClosePrompt("无法确认编辑草稿是否已保存。客户端保持打开，请检查页面状态后再试。", "无法安全关闭", MessageBoxButton.OK, MessageBoxImage.Error);
         }
@@ -548,8 +715,10 @@ public partial class MainWindow : Window
     {
         ClientLog.Write($"window.closed.allowed={closeAllowed}");
         closed = true;
+        processHealth.MarkClosed();
         placementTimer.Stop();
         noticeTimer.Stop();
+        healthProbeTimer.Stop();
         SaveWindowPlacement();
         try
         {

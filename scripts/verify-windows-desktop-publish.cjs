@@ -4,7 +4,7 @@
 // 校验：可执行文件/运行库/许可、manifest 字段、site 资源与统一 payload 哈希、无测试/用户数据夹带。
 const fs = require("node:fs");
 const path = require("node:path");
-const { readVersion, versionBuild, computePayloadInfo, listPayloadFiles } = require("./payload-info.cjs");
+const { readVersion, versionBuild, computePayloadInfo, listPayloadFiles, isPayloadExcluded } = require("./payload-info.cjs");
 
 const root = path.resolve(__dirname, "..");
 const CHANNEL = "webview2-lab";
@@ -110,8 +110,19 @@ function verifyWindowsDesktopPublish(publishDir, options = {}) {
         if (!listed.includes("engine/app/terrain-analysis.wasm") || fs.statSync(path.join(siteDir, "engine/app/terrain-analysis.wasm")).size <= 0) {
             fail("terrain-analysis.wasm 缺失或为空");
         } else ok.push("WASM 产物存在且非空");
-        const excludedLeaks = listed.filter((rel) => /^(engine\/app\/parts|engine\/core\/parts|engine\/core\/history\/parts|engine\/town\/lab)\//.test(rel));
-        if (excludedLeaks.length) fail(`发布目录含被排除的编译碎片: ${excludedLeaks.slice(0, 3).join(", ")}`);
+        // listed 已按同一规则跳过排除项，不能再用它查碎片；直接扫发布树，凡被统一规则排除又不是根部包 manifest 的条目都算泄漏。
+        const siteFiles = walk(siteDir);
+        const excludedLeaks = siteFiles
+            .map((rel) => rel.replace(/\\/g, "/"))
+            .filter((rel) => isPayloadExcluded(rel) && rel !== "manifest.json")
+            .sort();
+        if (excludedLeaks.length) fail(`发布目录含被统一 payload 规则排除的编译碎片: ${excludedLeaks.slice(0, 8).join(", ")}`);
+        else ok.push("site 实际树无被排除的编译碎片（engine/app/parts、engine/core/parts、engine/core/history/parts、engine/town/lab）");
+        const actualPayload = siteFiles.filter((rel) => !isPayloadExcluded(rel)).sort();
+        if (JSON.stringify(actualPayload) !== JSON.stringify(listed)) fail("site 实际 payload 文件集合与统一清单不一致");
+        else ok.push(`site 实际 payload 文件 ${actualPayload.length} 个，与统一清单一致（除 manifest 外无未计入文件）`);
+        const emptyFiles = actualPayload.filter((rel) => fs.statSync(path.join(siteDir, rel)).size === 0);
+        if (emptyFiles.length) fail(`site 含空文件: ${emptyFiles.slice(0, 5).join(", ")}`);
     }
 
     const result = { ok: problems.length === 0, problems, okLines: ok, manifest: null };

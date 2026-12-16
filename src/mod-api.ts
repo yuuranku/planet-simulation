@@ -329,6 +329,22 @@
         blobs.set(mod, byId);
         return { mod, files };
     }
+    // Cheap routing probe so the schema-1 manager can point logic packages at the runtime dialog.
+    async function packageSchema(bytes: Uint8Array): Promise<1 | 2> {
+        check(bytes.length > 0 && bytes.length <= MAX_ARCHIVE_BYTES, '模组包为空或超过 2 MiB');
+        if (bytes[0] !== 80) {
+            let raw: unknown;
+            try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '')); } catch { throw Error('无法读取模组清单'); }
+            return json(raw) && raw.schema === PACKAGE_SCHEMA ? 2 : 1;
+        }
+        check(bytes[1] === 75, 'ZIP 文件头错误');
+        const entries = zipEntries(bytes, 33);
+        const manifestEntry = entries.find((e) => e.name === 'mod.json');
+        check(manifestEntry, 'ZIP 缺少 mod.json');
+        let raw: unknown;
+        try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readEntry(bytes, manifestEntry))); } catch { throw Error('无法读取模组清单'); }
+        return json(raw) && raw.schema === PACKAGE_SCHEMA ? 2 : 1;
+    }
 
     Object.assign(G, {
         ModApi: Object.freeze({
@@ -337,7 +353,7 @@
                 MAX_MEMORY_PAGES: 64, MAX_INTENTS: 64, MAX_STATE_BYTES: 16384, MAX_ENTITIES: 256, RUN_TIMEOUT_MS: 1500,
             }),
             capabilities, validate, validate2, resolve, analyze, unpack: async (bytes: Uint8Array) => (await unpackWithFiles(bytes)).mod,
-            unpackWithFiles, moduleBytes, sha256, digestBytes, stable,
+            unpackWithFiles, packageSchema, moduleBytes, sha256, digestBytes, stable,
         }),
     });
 })(globalThis);

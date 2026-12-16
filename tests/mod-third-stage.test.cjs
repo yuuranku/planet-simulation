@@ -143,6 +143,16 @@ test('mixed resolution orders dependencies and reports cycles across schemas', (
   assert.equal(analyzed.modules[0].modId, 'mod.a');
 });
 
+test('schema probe routes logic packages to the runtime dialog and keeps schema 1 in the manager', async () => {
+  const bytes = H.makeWasm({ ok: 1 });
+  const decl = H.logicDecl(bytes);
+  const zip = H.makeZip({ 'mod.json': JSON.stringify(H.manifest('probe.pkg', decl)), [decl.file]: bytes });
+  assert.equal(await ModApi.packageSchema(new Uint8Array(zip)), 2);
+  assert.equal(await ModApi.packageSchema(new Uint8Array(fs.readFileSync(path.join(__dirname, '..', 'docs/examples/theme/mod.json')))), 1);
+  const oldZip = H.makeZip({ 'mod.json': JSON.stringify({ schema: 1, id: 'old.pkg', name: 'old', version: '1.0.0', gameVersions: [GAME] }) });
+  assert.equal(await ModApi.packageSchema(new Uint8Array(oldZip)), 1);
+});
+
 test('worker policy rejects imports, unbounded memory, extra exports and invalid output pointers', () => {
   assert.ok(WebAssembly.validate(H.makeWasm({ ok: true })));
   const ok = ModWorker.execute(H.makeWasm({ hello: 42 }), { input: 1 });

@@ -4,6 +4,7 @@
     const G = hostGlobal as typeof globalThis & {
         Config:{APP_VERSION:string;Q:unknown};
         WorldStore:{openDb(name:string,version:number,store:string,options:{blockedMessage:string}):Promise<IDBDatabase>};
+        ModApi?:{packageSchema(bytes:Uint8Array):Promise<1|2>};
         NativeMods:unknown;
         ModManifest:{
             evaluate(items:unknown,world:unknown,index:number):Result[];
@@ -337,6 +338,8 @@
             }
             if(profile && Object.hasOwn(profile,'profile') && profile.profile!==1)
                 throw Error('仅支持组合格式 1，请升级游戏客户端');
+            if(profile && Object.hasOwn(profile,'schema') && profile.schema===2)
+                throw Error('这是 Schema 2 逻辑包，请关闭本窗口后使用底栏「扩展运行时」导入并逐项授权');
             if(profile?.profile===1){
                 const items=M.resolve(profile.packages,version);
                 compile(items);
@@ -355,6 +358,8 @@
                 state.current=state.profiles.length-1;
                 selected=null;
             }else{
+                if(zip && G.ModApi && await G.ModApi.packageSchema(bytes)===2)
+                    throw Error('这是 Schema 2 逻辑包，请关闭本窗口后使用底栏「扩展运行时」导入并逐项授权');
                 if(!zip&&bytes.length>65536)throw Error('单包 JSON 不能超过 64 KiB');
                 const m=zip?await M.unpack(bytes):M.validate(profile);
                 M.presets(m.rules,G.Config.Q);

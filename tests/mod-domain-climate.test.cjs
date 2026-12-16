@@ -43,3 +43,22 @@ test('runtime climate.tropicalEdge reaches the real climate simulation and chang
   assert.notEqual(a, b, '不同 tropicalEdge 应改变真实气候派生结果');
   assert.throws(() => Config.toCfg({ ...state, modRuntime: runtime({ 'climate.tropicalEdge': '99' }) }), /运行时规则值无效/);
 });
+
+test('runtime temperatureOffset and precipitationMultiplier shift real derived climate arrays', () => {
+  const baseCfg = Config.toCfg(state);
+  const planet = Planet.build(baseCfg, () => {});
+  const baseDerived = Climate.derive(planet, Climate.simulate(planet, baseCfg, () => {}), baseCfg, () => {});
+  const cfg = Config.toCfg({ ...state, modRuntime: runtime({ 'climate.temperatureOffset': '8', 'climate.precipitationMultiplier': '1.8' }) });
+  assert.equal(cfg.temperatureOffset, 8);
+  assert.equal(cfg.precipitationMultiplier, 1.8);
+  const derived = Climate.derive(planet, Climate.simulate(planet, cfg, () => {}), cfg, () => {});
+  let rainSamples = 0;
+  for (let i = 0; i < baseDerived.Tann.length; i += 97) {
+    assert.ok(Math.abs((derived.Tann[i] - baseDerived.Tann[i]) - 8) < 0.05, 'Tann 应偏移 +8℃');
+    if (baseDerived.Pann[i] > 50) { assert.ok(Math.abs(derived.Pann[i] / baseDerived.Pann[i] - 1.8) < 0.01, 'Pann 应按 1.8 缩放'); rainSamples++; }
+  }
+  assert.ok(rainSamples > 0);
+  assert.notEqual(arrayDigest(baseDerived), arrayDigest(derived));
+  assert.throws(() => Config.toCfg({ ...state, modRuntime: runtime({ 'climate.temperatureOffset': '-30' }) }), /运行时规则值无效/);
+  assert.throws(() => Config.toCfg({ ...state, modRuntime: runtime({ 'climate.precipitationMultiplier': '9' }) }), /运行时规则值无效/);
+});

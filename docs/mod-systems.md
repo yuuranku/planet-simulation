@@ -25,6 +25,8 @@
 | `geology.plateSpeed` | 板块运动倍率 | 0.2–3 |
 | `climate.tropicalEdge` | 热带环流边界纬度 | 18–42 |
 | `climate.polarEdge` | 极地环流边界纬度 | 44–74 |
+| `climate.temperatureOffset` | 年均温偏移（℃，可为负） | -20–20 |
+| `climate.precipitationMultiplier` | 降水倍率 | 0.1–5 |
 | `history.birthRate` | 出生倍率 | 0–1.5 |
 | `culture.assimilation` | 文化同化倍率 | 0–3 |
 | `religion.spread` | 信仰传播倍率 | 0–3 |
@@ -48,6 +50,8 @@
 政体两项取整数。首都革命仍要求动乱波及首都。帝国规模按世界尺度调整。开工概率受原版上限限制，关闭工程时倍率无效。
 
 人口三项在 `PopulationCapacity.bounds` 中以双精度计算：承载基线倍率先作用于自然承载范围；未显式指定 `population.eraCap` 时沿用时代上限（超出时按原比例缩放最低值）；`population.capMax` 最后夹住上下界。实际人口取上下界中点，可达到 50,000,000,000 等极大值而不经过 32 位截断；但地图密度权重与显示仍沿用原版 Float32/界面规则，不保证极大值下逐格密度精度。
+
+气候两项在 `Climate.derive` 中对升采样后的季节温度/降水统一施加（温度加偏移、降水乘倍率），之后的 `Tann/Pann`、雪线、季节胁迫、柯本/群系与下游水文均读取调整后的值；`Climate.simulate` 的原始月/季场不改写。当前只支持全局参数，尚不支持局地温度/降水场写入与视效联动。
 
 ### 人文资料
 

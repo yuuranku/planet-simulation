@@ -34,6 +34,9 @@
     const bigInteger=(label:string,min:number,max:number):ModSpec=>({
         scope:'simulation',type:'number',label,validate:v=>/^(?:0|[1-9][0-9]{0,14})$/.test(v)&&+v>=min&&+v<=max
     });
+    const signedNumber=(label:string,min:number,max:number):ModSpec=>({
+        scope:'simulation',type:'number',label,validate:v=>/^-?[0-9]{1,6}(?:[.][0-9]{1,6})?$/.test(v)&&+v>=min&&+v<=max
+    });
     const SCHEMA:Readonly<Record<string,ModSpec>> = Object.freeze({
         'agriculture.soilExponent':{...numeric('土壤敏感度',0.1,3),scope:'simulation'},
         'agriculture.irrigation':{...numeric('灌溉增益',0,4),scope:'simulation'},
@@ -49,6 +52,8 @@
         'geology.plateSpeed':{...numeric('板块运动倍率',0.2,3),scope:'simulation'},
         'climate.tropicalEdge':{...numeric('热带环流边界纬度',18,42),scope:'simulation'},
         'climate.polarEdge':{...numeric('极地环流边界纬度',44,74),scope:'simulation'},
+        'climate.temperatureOffset':signedNumber('年均温偏移（℃）',-20,20),
+        'climate.precipitationMultiplier':{...numeric('降水倍率',0.1,5),scope:'simulation'},
         'history.birthRate':{...numeric('出生倍率',0,1.5),scope:'simulation'},
         'culture.assimilation':{...numeric('文化同化倍率',0,3),scope:'simulation'},
         'religion.spread':{...numeric('信仰传播倍率',0,3),scope:'simulation'},

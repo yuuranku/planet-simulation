@@ -282,7 +282,10 @@
     function validateState(st: any) {
         if (!st || typeof st !== 'object' || !st.a || typeof st.a !== 'object')
             throw new Error('世界设置缺失');
-        if (st.modSnapshot !== undefined) G.ModManifest.presets(G.ModManifest.restore(st.modSnapshot), Q);
+        if (st.modSnapshot !== undefined) {
+            const mixed = (G as typeof globalThis & { ModApi?: { analyze(items: unknown, game: string | null): { rules: Record<string, string> } } }).ModApi;
+            G.ModManifest.presets(mixed ? mixed.analyze(st.modSnapshot, null).rules : G.ModManifest.restore(st.modSnapshot), Q);
+        }
         for (const q of Q)
             if (!q.o.some(x => x[0] === st.a[q.id]))
                 throw new Error('无效或缺失的选项：' + q.t);
@@ -544,7 +547,8 @@
             out.ageLabel = ageLabel(out.endYear);
         }
         if (st.modSnapshot?.length) {
-            const {rules,content,regions,periods,cells}=G.ModManifest.plan(st.modSnapshot);
+            const mixedApi = (G as typeof globalThis & { ModApi?: { analyze(items: unknown, game: string | null): { rules: Record<string, string>; content: readonly unknown[]; regions: readonly unknown[]; periods: readonly unknown[]; cells: boolean } } }).ModApi;
+            const {rules,content,regions,periods,cells}=mixedApi ? mixedApi.analyze(st.modSnapshot,null) : G.ModManifest.plan(st.modSnapshot);
             if(cells)out.modCells=true;
             for(const {kind,...entry} of content){
                 const key=kind==='culture'?'customLibraries':kind==='religion'?'customReligions':'speciesLibraries';

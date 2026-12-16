@@ -81,3 +81,18 @@ test('world package keeps modRuntime and schema-1 snapshot; Config.toCfg consume
   assert.doesNotThrow(() => Config.validateState(oldWorld));
   assert.equal(Config.toCfg(oldWorld).foodMultiplier, undefined);
 });
+
+test('Config accepts a world snapshot containing schema 2 packages alongside schema 1', () => {
+  const state = Config.defaults();
+  state.libs = { ids: [], custom: [{ id: 'test.culture', label: '测试文化', cat: 'agrarian', mode: 'realistic', n: { states: ['阿'] } }] };
+  state.rlibs = { ids: [], custom: [{ id: 'test.religion', label: '测试宗教', mode: 'realistic', type: 'polytheist', spread: 'ethnic', names: { faiths: ['天神教'] } }] };
+  state.slibs = { libraries: HumanRules.SPECIES.slice(0, 1) };
+  const legacy = { schema: 1, id: 'legacy.one', name: 'legacy', version: '1.0.0', gameVersions: [Config.APP_VERSION], rules: { 'agriculture.yield': '1.5' } };
+  const bytes = H.makeWasm({ ok: 1 });
+  const decl = H.logicDecl(bytes);
+  const logicPkg = ModApi.validate(H.manifest('logic.two', decl, { gameVersions: [Config.APP_VERSION], rules: { 'agriculture.yield': '2.5' }, loadAfter: ['legacy.one'] }));
+  state.modSnapshot = [legacy, JSON.parse(JSON.stringify(logicPkg))];
+  assert.doesNotThrow(() => Config.validateState(JSON.parse(JSON.stringify(state))));
+  const cfg = Config.toCfg(state);
+  assert.equal(cfg.foodMultiplier, 2.5);
+});

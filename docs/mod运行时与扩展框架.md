@@ -19,6 +19,7 @@
 | 气候温度偏移/降水倍率（规则） | 部分支持（真实 `Climate.derive` A/B 实测） | 新增 `climate.temperatureOffset`（±20℃）、`climate.precipitationMultiplier`（0.1–5）规则，在 `Climate.derive` 升采样后统一调整季节温度/降水；实测 `Tann` 偏移 +8℃、`Pann`×1.8，影响雪线/胁迫/分类与下游水文；不支持局地格点场写入与模拟气象场改写 |
 | 土壤肥力倍率（规则） | 部分支持（真实 `Soil.compute/coarseFertility` A/B 实测） | 新增 `soil.fertilityMultiplier`（0.25–3）规则 → `cfg.fertilityMultiplier`；`Soil.compute` 逐格肥力乘倍率并夹在 0–1，内部缓存键包含倍率避免串值；实测全分辨率肥力按倍率变化、`coarseFertility` 供 Society 的 `soilF` 随之变化；**整链 `Society.run` 农业潜力/人口 A/B 未做**，仅支持全局倍率 |
 | 文化/宗教/物种资料注册（runtime libraries） | 部分支持（文化与冲突路径已验证） | `library` 意图经 `HumanRules.validateLibrary` 校验后写入 `modRuntime.libraries`，`Config.toCfg` 合并进 `customLibraries/customReligions/speciesLibraries`；测试覆盖文化注册→cfg 合并、重复 ID 冲突、移除后 cfg 不再包含、缺失 `MISSING_LIBRARY`；**宗教/物种的抽取与传播 A/B、编辑器/全局资料库同步未做** |
+| Schema 2 并入 #11 组合管理器 | 部分支持（代码接入与混合快照测试；管理器 UI 未浏览器实测） | 模组管理器可导入/启用/保存按组合选择的 Schema 2 包；`ModApi.resolve/analyze` 接管混合解析与声明式编译，`Config.validateState/toCfg` 用 `ModApi.analyze` 处理混合快照，`NativeMods` 指标评估先经 `ModApi.evaluatePackages` 投影；组合导出附带 `logicFiles`（base64 模块字节），导入时逐项校验长度/摘要并安装到 `ModHost` 包存储；**启用组合不会自动授权或自动绑定**，仍需在扩展运行时面板授权/绑定；含 Schema 2 快照的世界需要新客户端（旧 Schema 1 客户端会按版本拒绝） |
 | 受控面板、声明动作、显式推进一步（tick） | 已支持（Node 逻辑 + Chrome 无头实测） | 纯文本面板；动作与 tick 都需要独立权限；Chrome 无头夹具验证了面板打开、授权复选框、真实 Worker/IndexedDB 运行与超时终止 |
 | 独立系统命名空间、实体与持久状态 | 已支持 | 宿主不含任何专有系统分支；随世界存档保存 |
 | 历史续演场景（原版历史求解器检查点） | **不在 #28 职责内** | #28 只提供通用读写、持久化、受控调用与显式 tick 等底层能力；续演算法、推进按钮和专用历史状态由 Mod 作者自行定义（见 §8 与依赖分析文档） |
@@ -169,6 +170,7 @@
 - `ModApi`：`validate/resolve/analyze/unpack/unpackWithFiles/moduleBytes/sha256/capabilities/LIMITS`。
 - `ModHost`：`useIndexedDb/useMemoryStores/setWorkerFactory/installPackage/uninstallPackage/packages/grant/revoke/revokeAll/hasGrant/listGrants/bindModule/unbindModule/runAuto/migrateModule/run/overlayOf/snapshot/deriveMetrics/ownEntities/checkpoint/exportCheckpoint/importCheckpoint/runtimeExport/runtimeImport/worldId`。
 - `ModUi.attach(app, save, recompute)`：在世界就绪时由 `main` 调用，添加「扩展运行时」按钮与面板；导入、逐项授权、运行阶段、面板动作、重算按钮都在该对话框内。
+- 组合档案：模组管理器导出的 `{profile:1, packages}` 在包含 Schema 2 包时追加 `logicFiles:[{id,version,file,data(base64)}]`；导入时先解析/编译混合组合，再把 Schema 2 逻辑模块字节按长度与 SHA-256 校验后安装到 `ModHost` 包存储（不通过则不加入组合）。世界快照 `modSnapshot` 可同时包含 Schema 1 与 Schema 2 包；Schema 2 的声明式部分与运行时写入（`modRuntime`）分别生效，`loadAfter`/`requires` 负责声明式顺序。
 - CLI：`node docs/check-mod.cjs 文件...` 同时支持 Schema 1 与 Schema 2；逻辑包只做静态校验（长度/摘要/策略不执行），输出会标明逻辑模块数量。
 
 ## 10. 测试证据与未覆盖项

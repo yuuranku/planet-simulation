@@ -4,7 +4,16 @@
     const G = hostGlobal as typeof globalThis & {
         Config:{APP_VERSION:string;Q:unknown};
         WorldStore:{openDb(name:string,version:number,store:string,options:{blockedMessage:string}):Promise<IDBDatabase>};
-        ModApi?:{packageSchema(bytes:Uint8Array):Promise<1|2>;metricPackages?(world:unknown):readonly unknown[]};
+        ModApi?:{
+            packageSchema(bytes:Uint8Array):Promise<1|2>;metricPackages?(world:unknown):readonly unknown[];
+            validate?(input:unknown):ModItem;unpack?(bytes:Uint8Array):Promise<ModItem>;
+            resolve?(items:unknown,game:string):readonly ModItem[];analyze?(items:unknown,game:string|null):{rules:ModRules;overrides:readonly ModOverride[]};
+            evaluatePackages?(items:unknown):readonly unknown[];
+        };
+        ModHost?:{
+            installPackage(mod:ModItem,files:ReadonlyMap<string,Uint8Array>):Promise<void>;
+            packages():Promise<ModItem[]>;storedFiles(mod:ModItem):ReadonlyMap<string,Uint8Array>;
+        };
         NativeMods:unknown;
         ModManifest:{
             evaluate(items:unknown,world:unknown,index:number):Result[];
@@ -22,7 +31,7 @@
     };
     const M = G.ModManifest, version = G.Config.APP_VERSION;
     const dbName = 'planet-native-mods-1';
-    type ModItem = {periods?:readonly unknown[];libraries?:readonly unknown[];regions?:readonly unknown[];system?:readonly {label:string}[];scope?:string;id:string; name:string; version:string; rules:Record<string,string>;
+    type ModItem = {periods?:readonly unknown[];libraries?:readonly unknown[];regions?:readonly unknown[];system?:readonly {label:string}[];scope?:string;logic?:readonly {id:string;file:string;sha256:string;bytes:number}[];schema?:number;id:string; name:string; version:string; rules:Record<string,string>;
         requires:Record<string,string>; gameVersions:readonly string[]; conflicts:readonly string[]; loadAfter:readonly string[];
         author?:string; description?:string; license?:string; homepage?:string};
     type ModState = {packages:ModItem[]; current:number; profiles:{name:string;order:string[]}[]; revision:number};
@@ -30,11 +39,15 @@
     let state:ModState, revision:number;
     const key = (m:ModItem) => m.id + '@' + m.version;
     const active = () => state.profiles[state.current].order;
-    const resolve = () => M.resolve(active().map(k => {
+    const resolve = () => (G.ModApi?.resolve ? G.ModApi.resolve(active().map(k => {
         const item=state.packages.find(m=>key(m)===k);
         if(!item)throw Error('组合缺少模组 '+k+'，请重新导入或移除缺失项');
         return item;
-    }), version);
+    }), version) : M.resolve(active().map(k => {
+        const item=state.packages.find(m=>key(m)===k);
+        if(!item)throw Error('组合缺少模组 '+k+'，请重新导入或移除缺失项');
+        return item;
+    }), version));
     const button = document.createElement('button');
     button.className = 'hbtn';
     button.textContent = '模组';
@@ -112,7 +125,7 @@
         });
     }
     function compile(mods:readonly ModItem[], report?:ModOverride[]) {
-        const {rules,overrides}=M.analyze(mods,version);
+        const {rules,overrides}=G.ModApi?.analyze ? G.ModApi.analyze(mods,version) : M.analyze(mods,version);
         if(report) report.push(...overrides);
         for (const m of mods) M.presets(m.rules,G.Config.Q);
 
@@ -133,7 +146,15 @@
         try {
             const packages=resolve();
             compile(packages);
-            download('planet-mod-profile',{profile:1,packages});
+            const logicFiles:{id:string;version:string;file:string;data:string}[]=[];
+            for(const m of packages) if(m.schema===2) for(const lg of m.logic??[]){
+                const data=G.ModHost?.storedFiles(m).get(lg.file);
+                if(!data||data.length!==lg.bytes) throw Error('组合中的逻辑包 '+key(m)+' 缺少模块字节，请重新导入对应 ZIP 后再导出');
+                let bin='';
+                for(let i=0;i<data.length;i+=0x8000) bin+=String.fromCharCode(...data.subarray(i,i+0x8000));
+                logicFiles.push({id:m.id,version:m.version,file:lg.file,data:btoa(bin)});
+            }
+            download('planet-mod-profile',{profile:1,packages,...(logicFiles.length?{logicFiles}:{})});
         } catch(e){error(e);}
     };
     el('#mcDelete').onclick=()=>{
@@ -170,7 +191,7 @@
             }
         }
         for(const [label,count] of [
-            ['历史阶段',m.periods?.length],['人文资料',m.libraries?.length],['区域规则',m.regions?.length],['派生指标',m.system?.length]
+            ['历史阶段',m.periods?.length],['人文资料',m.libraries?.length],['区域规则',m.regions?.length],['派生指标',m.system?.length],['逻辑模块',m.logic?.length]
         ] as const) if(count)line(label,'× '+count);
         const remove=document.createElement('button');
         remove.textContent='卸载';
@@ -202,7 +223,7 @@
             }
             const filter=el('#mcFilter').value;
             if(filter==='on' && !active().includes(id) || filter==='off' && active().includes(id)) continue;
-            if(filter==='system' && !m.periods?.length && !m.libraries?.length && !m.regions?.length && !m.system?.length && !Object.keys(M.pick(m.rules,'simulation')).length) continue;
+            if(filter==='system' && !m.periods?.length && !m.libraries?.length && !m.regions?.length && !m.system?.length && !m.logic?.length && !Object.keys(M.pick(m.rules,'simulation')).length) continue;
             if(filter==='preset' && !Object.keys(M.pick(m.rules,'wizard','poi')).length) continue;
             if(filter==='theme' && !Object.keys(M.pick(m.rules,'ui','map','town')).length) continue;
             if (!(m.name + id).toLowerCase().includes(q)) continue;
@@ -226,6 +247,7 @@
                 m.libraries?.length?'资料 × '+m.libraries.length:'',
                 m.regions?.length?'区域规则 × '+m.regions.length:'',
                 m.system?.length?'指标 × '+m.system.length:'',
+                m.logic?.length?'逻辑模块 × '+m.logic.length:'',
                 Object.keys(M.pick(m.rules,'wizard')).length?'预设':'',
                 Object.keys(M.pick(m.rules,'town','map','ui')).length?'外观':''
             ].filter(Boolean);
@@ -327,7 +349,7 @@
         el('#mcSave').disabled=true;
         el('#mcImport').disabled=true;
         try {
-            if(f.size>1048576) throw Error('组合超过 1 MiB');
+            if(f.size>2*1024*1024) throw Error('文件超过 2 MiB');
             const bytes=new Uint8Array(await f.arrayBuffer());
             if(!bytes.length)throw Error('文件为空，请选择 JSON 或 ZIP');
             const zip=bytes[0]===80 && bytes[1]===75;
@@ -338,11 +360,26 @@
             }
             if(profile && Object.hasOwn(profile,'profile') && profile.profile!==1)
                 throw Error('仅支持组合格式 1，请升级游戏客户端');
-            if(profile && Object.hasOwn(profile,'schema') && profile.schema===2)
-                throw Error('这是 Schema 2 逻辑包，请关闭本窗口后使用底栏「扩展运行时」导入并逐项授权');
             if(profile?.profile===1){
-                const items=M.resolve(profile.packages,version);
+                const items=G.ModApi?.resolve ? G.ModApi.resolve(profile.packages,version) : M.resolve(profile.packages,version);
                 compile(items);
+                for(const m of items) if(m.schema===2 && G.ModHost){
+                    const installed=(await G.ModHost.packages()).find(x=>key(x)===key(m));
+                    if(installed && M.equivalent(installed,m)) continue;
+                    const files=new Map<string,Uint8Array>();
+                    for(const lg of m.logic??[]){
+                        const list:unknown[]=Array.isArray(profile.logicFiles)?profile.logicFiles:[];
+                        const entry=list.find(x=>!!x&&typeof x==='object'&&(x as {id?:unknown}).id===m.id&&(x as {version?:unknown}).version===m.version&&(x as {file?:unknown}).file===lg.file) as {data?:unknown}|undefined;
+                        if(!entry||typeof entry.data!=='string'||entry.data.length>400000) throw Error('组合缺少逻辑包 '+key(m)+' 的模块字节，请先单独导入对应 ZIP');
+                        let raw:string;
+                        try{raw=atob(entry.data);}catch{throw Error('组合中逻辑包字节编码无效 '+key(m));}
+                        if(raw.length!==lg.bytes) throw Error('组合中逻辑包长度不符 '+key(m));
+                        const arr=new Uint8Array(raw.length);
+                        for(let i=0;i<raw.length;i++) arr[i]=raw.charCodeAt(i);
+                        files.set(lg.file,arr);
+                    }
+                    await G.ModHost.installPackage(m,files);
+                }
                 const additions=[];
                 for(const m of items){
                     const old=state.packages.find(x=>key(x)===key(m));
@@ -358,10 +395,9 @@
                 state.current=state.profiles.length-1;
                 selected=null;
             }else{
-                if(zip && G.ModApi && await G.ModApi.packageSchema(bytes)===2)
-                    throw Error('这是 Schema 2 逻辑包，请关闭本窗口后使用底栏「扩展运行时」导入并逐项授权');
                 if(!zip&&bytes.length>65536)throw Error('单包 JSON 不能超过 64 KiB');
-                const m=zip?await M.unpack(bytes):M.validate(profile);
+                const m=zip?(G.ModApi?.unpack?await G.ModApi.unpack(bytes):await M.unpack(bytes)):(G.ModApi?.validate?G.ModApi.validate(profile):M.validate(profile));
+                if(m.schema===2 && G.ModHost) await G.ModHost.installPackage(m,new Map());
                 M.presets(m.rules,G.Config.Q);
                 if(state!==draft || !panel.open)return;
                 if(state.packages.some(x=>key(x)===key(m))) throw Error('同版本已安装');
@@ -405,7 +441,8 @@
         }catch(e){panel.inert=false;error(e);}
     };
     function apply(st:{modSnapshot?:unknown[]}) {
-        const theme:ModRules = st.modSnapshot?.length ? M.pick(M.restore(st.modSnapshot),'ui') : {};
+        const restored = st.modSnapshot?.length ? (G.ModApi?.analyze ? G.ModApi.analyze(st.modSnapshot,null).rules : M.restore(st.modSnapshot)) : {};
+        const theme:ModRules = M.pick(restored,'ui');
         for (const [element, prop, value] of [
             [document.documentElement,'--accent',theme.accent],
             [document.getElementById('worldName'),'color',theme.titleColor],
@@ -455,7 +492,8 @@
         host.getElementById('modReport')?.remove();
         host.getElementById('modReportButton')?.remove();
         const runtime = G.ModApi?.metricPackages?.(world);
-        const all:ModItem[]=[...(items??[]),...(runtime?runtime as ModItem[]:[])];
+        const projected = G.ModApi?.evaluatePackages ? G.ModApi.evaluatePackages(items??[]) : (items??[]);
+        const all:ModItem[]=[...(projected as readonly ModItem[]),...(runtime?runtime as readonly ModItem[]:[])];
         if(!all.some(m=>m.system))return;
         const make=<T extends keyof HTMLElementTagNameMap>(tag:T,text='')=>{
             const node=host.createElement(tag);node.textContent=text;return node;

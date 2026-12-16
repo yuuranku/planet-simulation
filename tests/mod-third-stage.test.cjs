@@ -141,6 +141,10 @@ test('mixed resolution orders dependencies and reports cycles across schemas', (
   const analyzed = ModApi.analyze([b, a], GAME);
   assert.equal(analyzed.modules.length, 1);
   assert.equal(analyzed.modules[0].modId, 'mod.a');
+  const sysMod = ModApi.validate(H.manifest('sys.pkg', H.logicDecl(H.makeWasm({ ok: 1 })), { scope: 'world', system: [{ key: 'double', label: '双倍', op: 'multiply', a: 'population', b: 2 }] }));
+  const projected = ModApi.evaluatePackages([sysMod]);
+  const rows = ModManifest.evaluate(projected, { stats: { population: 100 } }, 0);
+  assert.equal(rows[0].values[0], 200);
 });
 
 test('schema probe routes logic packages to the runtime dialog and keeps schema 1 in the manager', async () => {

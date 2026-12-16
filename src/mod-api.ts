@@ -145,6 +145,16 @@
         }
         return out;
     }
+    // Project mixed packages (including schema 2) into schema-1 shape for evaluators that only understand declarations.
+    function evaluatePackages(items: unknown): readonly unknown[] {
+        check(Array.isArray(items), '模组列表无效');
+        return Object.freeze(items.filter(json).map((m) => {
+            if (m.schema !== PACKAGE_SCHEMA) return m;
+            const out: Record<string, unknown> = { schema: 1 };
+            for (const key of declarativeKeys) if (m[key] !== undefined) out[key] = m[key];
+            return out;
+        }));
+    }
     function resolve(items: unknown, game: string | null): readonly VersionedPackage[] {
         check(game === null || (typeof game === 'string' && gameVersion.test(game)), '游戏版本格式错误');
         check(Array.isArray(items) && items.length <= 256, '组合最多允许 256 个模组');
@@ -367,7 +377,7 @@
                 MAX_MEMORY_PAGES: 64, MAX_INTENTS: 64, MAX_STATE_BYTES: 16384, MAX_ENTITIES: 256, RUN_TIMEOUT_MS: 1500,
             }),
             capabilities, validate, validate2, resolve, analyze, unpack: async (bytes: Uint8Array) => (await unpackWithFiles(bytes)).mod,
-            unpackWithFiles, packageSchema, metricPackages, moduleBytes, sha256, digestBytes, stable,
+            unpackWithFiles, packageSchema, metricPackages, evaluatePackages, moduleBytes, sha256, digestBytes, stable,
         }),
     });
 })(globalThis);

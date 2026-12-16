@@ -146,3 +146,10 @@ test("桌面工程以 src/ui/config.ts 为唯一版本来源并检查 WASM 等�
     assert.match(build, /write-manifest\.cjs/);
     assert.match(build, /verify-windows-desktop-publish\.cjs/);
 });
+
+test("被重定向到已有主实例的第二次启动不向默认客户端日志写入退出记录", () => {
+    const app = fs.readFileSync(path.join(root, "windows/desktop/App.xaml.cs"), "utf8");
+    assert.match(app, /delegatedToExistingInstance\s*=\s*true/, "委托给主实例的路径必须打标记");
+    assert.match(app, /if\s*\(!delegatedToExistingInstance\)\s*\n\s*ClientLog\.Write\("app\.stopped"\)/, "仅主实例记录 app.stopped");
+    assert.equal((app.match(/ClientLog\.Write\("app\.stopped"\)/g) || []).length, 1, "app.stopped 只应在受保护的一处写入");
+});

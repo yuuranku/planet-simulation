@@ -120,6 +120,13 @@ CUA 获取“星球推演”应用授权的请求超时未获批，按规则未�
 - 事件：该隔离实例的 `client.log` 在 20:34:58 启动后只有 `webview.initialize.begin`、`app.started`、`webview.navigation.completed`，62 分钟浸泡期间无 `window.closing.*`、无 `app.stopped`、无 `webview.process.failed.*`、无 `draft.save.timeout`；Windows Application/System 日志在浸泡窗口内无对应错误事件；采样于 21:39:25 结束后客户端仍存活，随后测试方仅针对该隔离实例 PID 136104 结束进程，21:42:12 起的日志记录 `window.closing.requested.ready=True.failed=False.downloads=0.checking=False`、`window.close.allowed`、`window.closed.allowed=True`、`app.stopped`，说明带诊断构建的关闭路径日志可按预期工作（该次关闭由测试清理触发，不属于浸泡期间的异常退出）。
 - 结论：在本轮 62 分钟自然地表播放中**未复现**旧架构约 8 分钟出现的 `RenderProcessUnresponsive`，也**未复现**早期两次尝试中的自动隐藏/自行退出（该两次发生在旧构建且无关闭诊断日志，原因仍未确定）；renderer 内存的缓慢上升趋势仍在，不能据此宣称内存问题或响应性根因已解决。物理断网、外部 DNS 阻断模拟和更长时间（>1 小时）未在本轮执行。
 
+### 单实例与最终发布版补测（2026-12-16 晚）
+
+- 以最终发布版（修复前 `publish-final`，PID 14644）在隔离 profile 正常启动：固定来源、`__planetDesktopHost=true`、标题“星球推演 1.7.0.5”、`client.log` 仅有 `webview.initialize.begin/app.started/webview.navigation.completed`。
+- 使用同一 profile 再启动第二个进程：第二进程 5 秒内以退出码 0 退出，系统中仍只有一个 `PlanetSimulation` 窗口（PID 14644）；其日志未见 `app.instance.signal.failed`。修复前发现第二进程在 `OnExit` 会向默认 `%LOCALAPPDATA%\PlanetSimulation\logs\client.log` 追加一条 `app.stopped`（默认日志因此多了一行，只含事件名；未触碰默认 `WebView2` 存档/配置）。已在 `App.xaml.cs` 以 `delegatedToExistingInstance` 标记委托启动，仅在自身拥有窗口的实例写 `app.stopped`。
+- 修复后发布到 `publish-v2/` 并通过发布校验；用隔离 profile 重测：主实例存活且 CDP 首页可操作，第二进程退出码 0，隔离日志仅主实例三条启动记录、默认日志尾部与修复前一致（未新增写入）。`DesktopChecks` 修复后重新完整运行仍全部 PASS。新增 Node 回归第 5 项断言委托路径不写 `app.stopped`。
+- 未做：主窗口最小化后再唤起的真实任务栏激活/闪烁视觉验证（第二进程已确认退出、主窗口仍在位），以及真实键盘/鼠标输入测试；这些继续列为人工验收项。
+
 ## 8. 未验证 / 仍需人工或后续确认
 
 - 真实键盘/鼠标/触屏与中文输入法交互、通过标题栏或 Alt+F4 的原生关闭操作、系统保存对话框的人工选择与取消：本会话 CUA 授权超时，自动化只覆盖注入的对话框选择与真实下载事件的接管策略，未进行真实桌面输入体验验收。

@@ -81,7 +81,8 @@ dotnet build windows/desktop-tests/DesktopChecks.csproj -c Release --no-restore 
 - 五项缺陷（P0-01 世界导出与句柄失败、P1-01 citygen 文案、P1-02 发布校验碎片盲区、P1-03 WebView2 进程失败恢复、P2-01 csproj 恢复命令）已修复并本地提交；Node 全量回归与包校验通过，最新全量数字见适配文档 §10。
 - 最终发布目录 `.local/windows-desktop-stage2-final-review/publish-final/`：`verify-package` 与 `verify-windows-desktop-publish` PASS（payload 619 文件、实际树无被排除碎片/无空文件），`PlanetSimulation.exe` 文件版本 `1.7.0.5`；运行时仍为实验渠道 `webview2-lab`。
 - 真实 WebView2 `DesktopChecks`（write/read 两独立进程）通过；进程健康部分中无响应/页面退出为**测试注入事件 + 真实只读探针/真实 WPF 提示与关闭流程**，GPU/Browser 退出至界面与真实自然故障仍未实机复现。
-- 稳定性长测以 `publish-final` 隔离实例进行（≥120 分钟），数据、起止时间与任何异常均写入适配文档 §10；不以旧构建的 62 分钟结果代替。
+- 稳定性长测已完成：最终 `publish-final` 隔离实例 `2026-12-17 01:45:01 → 03:50:10 +08:00` 共 **125.15 分钟**、**376/376** 有效样本（40 列 CSV，0 失败/0 CDP 错误，自然地表、持续播放，无自然 `webview.process.*`/`app.stopped` 事件）；renderer WS 首 2446MB→10 分钟后约 2358MB 并稳定至 2350–2359MB（峰值 2452MB），GPU 峰值 WS 273MB/私有 869MB，进程/关闭日志见适配文档 §10.7。真实故障恢复未自然复现，内存根因未定位，不以旧构建 62 分钟结果代替。
+- 进出循环：真实球体工具按钮 21/21 次退出/重新进入 WebGL 球体通过；另以真实 `CloseMainWindow` 正常关闭→重新启动在 21 个独立隔离 profile 上完成 **21/21** 次进程级循环（第二轮记录；首轮异步等待竞态 13/21 保留），每轮验证首页/引擎就绪、`app.stopped`、WebView2 残留 0。强制杀进程恢复未做，见适配文档 §10.6。
 - 尚未实测：真实桌面键鼠/中文输入法/系统保存对话框人工操作、多 DPI/多屏、物理断网、物理缺失 Runtime/站点资源、Android/Go、真实 WebView2 `ProcessFailed` 进程终止自然复现。安装器、升级与卸载仍属第三阶段，未开始。
 
 ## 历史验收状态摘要（2026-12-16，修复前）

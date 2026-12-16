@@ -54,6 +54,22 @@ Node 测试和构建检查不能覆盖浏览器、WebGL、文件选择器、下�
 - [ ] 物理断网冷启动、物理缺失 Runtime/站点资源的界面提示：本轮未做；仅有工程 `BeforeBuild` 资源检查与代码审阅。
 - [ ] Android 构建/真机、`go test ./server-go`：本机环境缺失，未执行。
 
+### 第二阶段专项缺陷修复（2026-12-17，1.7.0.5，`9305e39` / `bdee6bb`）
+
+日期：2026-12-17；系统 Windows x64；Node v24.22.1；.NET SDK 10.0.405；WebView2 Runtime 159.0.4402.55；最终发布 `.local/windows-desktop-stage2-final-review/publish-final/`；长测隔离资料 `%TEMP%\PlanetSimulation-Stage2-Final-20261217-014028`。过程、原始数据与边界见[适配文档 §10](windows-desktop-refactor-adaptation.md#10-第二阶段专项缺陷修复2026-12-17-9305e39-及后续文档提交)。以下仅勾选有证据项，复选框不等于人工验收。
+
+- [x] 自动化：`build:all`、`build:wasm`、`check:types`、`check:type-safety`、`verify:package`、`format:check` 通过；**Node 全量 229/229**（修复前 216；新增 `world-file-export.test.cjs` 10 项与发布校验 3 项，均通过）。`--changed origin/main` 类型棘轮通过；基线下调：`citygen/app.ts colonAny 39→38`，`ui/home.ts asAny 2→0`，`main/01-body.ts colonAny 199→198`，`main/03-body.ts colonAny 220→187、asAny 2→1`。
+- [x] 最终自包含发布重建：`publish-final/` EXE/DLL 版本 `1.7.0.5`，manifest `channel=webview2-lab/build=1705/payloadFiles=619`，两校验器 PASS；实际 site 620 项无排除碎片、无空文件、无测试/日志/用户数据。旧发布保留。
+- [x] 真实 WebView2 `DesktopChecks.exe` 无参两阶段退出码 0（write/read；WebView2 159.0.4402.55）。真实世界菜单 export/saveAs/share 走带 `saveWorld()` Promise 的产品路径，置忙→真实 OPFS ZIP→记住并复用句柄/另存为；citygen 真实 iframe 三个导出按钮待确认文案与布局往返通过；原下载接管、关闭拦截与放弃退出仍通过。**边界：picker 为 OPFS 夹具注入，未人工操作系统保存对话框。**
+- [x] P0-01 句柄/分区失败语义：Node 策略注入覆盖 save reject/`lastSaveSucceeded=false` 不写、写成功但 links.set 失败文案不误报、links.get 失败不写旧文件、write/close abort 回收与主错误保留、权限拒/取消/回退下载；真实 WebView2 验证保存中阻止关闭与真实 OPFS 写入。真实磁盘配额/权限拒绝对话框未人工覆盖。
+- [x] P1-02 发布校验新增 3 项回归通过：实际 site 树任一统一 payload 规则排除目录（含嵌套）碎片拒绝、实际树未登记文件/0 字节文件/根站点 manifest 不一致拒绝；旧真实发布与新最终发布均 PASS。P2-01 两处 csproj 恢复命令指向真实脚本并测试核对。
+- [x] P1-03 策略与界面：`ProcessHealthChecks --policy-only` 7 cases（无响应去重/采样、成功/迟到/失败探针、子进程只诊断、Renderer/Browser/Closed 状态）。真实 WPF/WebView2 read 阶段经仅测试可见的 `InjectProcessFailureForChecks` 模拟注入：无响应提示条出现一次→真实只读 `ExecuteScriptAsync("1")` 探针恢复健康并清空；RendererExited 提示且关闭经原生 No 保留、Yes 确认退出。**状态：模拟验证通过；自然 ProcessFailed 未复现；GPU/Utility/Sandbox/Frame/PPAPI、BrowserExited 到界面仅策略单测，非实机故障。**
+- [x] 最终 `publish-final` 隔离实例经真实首页按钮推演地球（2176×1088）并打开球体：真实 WebGL ANGLE RTX 5090、自然地表 `terrain`、速度 `1` 小时/秒、播放中；`globe-cycles.cjs` 用真实球体工具按钮完成 **21/21** 次退出/重新进入球体并校验可见 WebGL canvas，0 失败（`.local/.../globe-cycles.jsonl`）。这是球体 iframe 往返，不是进程重启循环。
+- [x] 进程级正常退出/重新启动循环 ≥20 次（最终 `publish-final` EXE）：第二轮 `process-cycles2.cjs` 在全新隔离目录创建 21 个独立 profile、21 个不同 PID，每次启动校验首页标题/固定来源/`__planetDesktopHost`、引擎 `MapImport/WorldStore/Home` 就绪与 `client.log` 的 `app.started`/`webview.navigation.completed`，仅经 `CloseMainWindow` 正常关闭，验证 `window.closed.allowed=True`、`app.stopped` 且同 profile 的 `msedgewebview2.exe` 残留 **0**；**21/21 通过、0 失败**（每轮约 6.08–7.15s，均值 6.40s，原始 `process-cycles-run2.jsonl`）。首轮 `process-cycles.cjs` 13/21 的失败记录保留：失败发生在首页已渲染后、测试脚本无等待提前读异步启动日志/引擎或受先前中止轮次残留影响，属测试竞态而非应用崩溃；修正等待后全通过。**这验证正常启停；未做强制杀进程后的恢复注入，真实 WebView2 崩溃/无响应恢复仍为模拟验证/自然未复现。**
+- [ ] 自然 WebView2 进程故障（GPU/Utility/Sandbox/Frame/PPAPI/renderer/browser 真实退出或 renderer 无响应）与真实 renderer 自动错误页+原生提示叠加：未自然复现/未验证。
+- [ ] 真实键鼠、中文输入法、原生保存对话框人工操作、多 DPI/多屏、物理断网冷启动、物理缺失 Runtime/站点资源、Android/Go：仍未人工/实机验收，延续上文未验证项。
+- [x] 球体 ≥120 分钟稳定性长测（最终 `publish-final` 隔离实例，真实 WebGL ANGLE RTX 5090，自然地表 `terrain`、速度 `1` 小时/秒、持续播放）：`2026-12-17 01:45:01 → 03:50:10 +08:00`，**125.15 分钟**；`soak.csv` **376 条样本、40 列全部行列数一致**（p50 20.008s），376/376 `visible/playing/frame_ok` 为真、0 failed/0 cdp_errors，PID 全程稳定、无 `webview.process.*`/`app.stopped` 事件；renderer WS 首 2446MB → 约 10 分钟后约 2358MB 并至末条稳定在 2350–2359MB（峰值 2452MB，末值 2358.41MB，比首次低约 88MB；未复现旧 62 分钟基准的持续阶梯上涨，但起点已高，内存根因未定位）；GPU 峰值 WS 273MB/私有 869MB、末值 235.54/585.61MB；测试后正常关闭并记 `app.stopped`。长测只读采样、未做每 5 分钟主题/指针交互；数据 `.local/windows-desktop-stage2-final-review/soak.csv`、`soak-summary.json`、`soak-analysis.json`；详见适配文档 §10.7。
+
 ### 第二阶段待验收（旧清单，保留供逐项核对）
 
 - [ ] 重复启动同一客户端会聚焦已有窗口；最小化后可恢复；启动竞争和异常退出不产生并行数据目录。

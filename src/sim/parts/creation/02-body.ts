@@ -496,8 +496,12 @@
             if (p === 'name')
                 doc.name = s.name;
             if (p === 'magic') {
-                if (s.magic) doc.baseState.magic=structuredClone(s.magic);
-                else delete doc.baseState.magic;
+                if (s.magic) {
+                    if (!doc.baseState) doc.baseState = {};
+                    doc.baseState.magic = structuredClone(s.magic);
+                }
+                else if (doc.baseState)
+                    delete doc.baseState.magic;
             }
             if (p === 'terrain') {
                 CSim.brushWeights(doc);
@@ -525,12 +529,14 @@
             const tab = p === 'terrain' ? null : CSim.TABLE[p] || p;
             if (tab && s['t_' + tab])
                 doc[tab] = JSON.parse(JSON.stringify(s['t_' + tab]));
+            else if (tab === 'rivers' && Array.isArray(doc.rivers))
+                doc.rivers = [];
         }
         Object.assign(doc.modes, s.modes);
         if (doc.human && s.parts.includes('terrain'))
             CSim.syncHumanCoarse(doc);
         else if (doc.human) {
-            const layers = s.parts.filter((p: any) => CSim.LABELS.includes(p));
+            const layers = s.parts.filter((p: string) => CSim.LABELS.includes(p));
             if (layers.length)
                 CSim.syncHumanCoarse(doc, layers);
         }

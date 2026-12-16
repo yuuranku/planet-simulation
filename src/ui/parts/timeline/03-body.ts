@@ -38,13 +38,13 @@
     }
     const kmR = (a: any, b: any) => { const dx = UXr[a] - UXr[b], dy = UYr[a] - UYr[b], dz = UZr[a] - UZr[b]; return Math.sqrt(dx * dx + dy * dy + dz * dz) * (H.Rkm || 6371); };
     const trapMapTl: WeakMap<object, Set<() => void>> = ((G as any).__atlasWasmTraps ||= new WeakMap());
-    function registerWasmTrapTl(ex: any, fb: () => void) {
+    function registerWasmTrapTl(ex: object | null | undefined, fb: () => void) {
         if (!ex || typeof ex !== 'object') return;
         let set = trapMapTl.get(ex);
         if (!set) trapMapTl.set(ex, set = new Set());
         set.add(fb);
     }
-    function poisonWasmTl(ex: any, fb: () => void) {
+    function poisonWasmTl(ex: object | null | undefined, fb: () => void) {
         const set = ex && trapMapTl.get(ex);
         if (set) {
             trapMapTl.delete(ex);
@@ -58,7 +58,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exgradientKernel || !exgradientKernel.memory || ['gradient_buffer','gradient_prepare','gradient_run'].some(n => typeof exgradientKernel[n] !== 'function')) { bindGradientFallback(); return; }
         gradientKernel = exgradientKernel;
-        registerWasmTrapTl(exgradientKernel, bindGradientFallback);
+        registerWasmTrapTl(exgradientKernel, () => { if (gradientKernel === exgradientKernel) bindGradientFallback(); });
     }
     function bindGradientFallback() {
         gradientKernel = null; // JS 兜底即下方 buildGradientJs 原实现
@@ -86,13 +86,13 @@
         }
         const W = H.W, Hh = H.H, reg = H.regionOf;
         let wasmDone = false;
-        if (gradientKernel && typeof gradientKernel.gradient_prepare === 'function') {
+        if (gradientKernel && typeof gradientKernel.gradient_prepare === 'function' && Number.isInteger(W) && W > 0 && Number.isInteger(Hh) && Hh > 0 && Number.isInteger(CW) && CW > 0 && Number.isInteger(CH) && CH > 0) {
             const kernel = gradientKernel;
             try {
                 const { memory, gradient_prepare, gradient_buffer, gradient_run } = kernel;
                 const cells = W * Hh, coarse = CW * CH;
                 if (gradient_prepare(cells, n, coarse, cells * 4)) {
-                    let buffer: any = memory.buffer;
+                    let buffer = memory.buffer;
                     new Uint32Array(buffer, gradient_buffer(0), cells).set(reg);
                     new Float32Array(buffer, gradient_buffer(1), n).set(gR);
                     new Float32Array(buffer, gradient_buffer(2), n).set(gG);
@@ -110,7 +110,7 @@
                     wasmDone = true;
                 }
             } catch (e) {
-                poisonWasmTl(kernel, bindGradientFallback);
+                poisonWasmTl(kernel, () => { if (gradientKernel === kernel) bindGradientFallback(); });
             }
         }
         if (!wasmDone)
@@ -1016,10 +1016,10 @@
         wonderDots = [];
         if (layer !== 'alliance' && tlApp.data?.wonders?.length && G.MapIcons?.drawWonder) {
             const zRel = map.zoomRel();
-            const wonderStateAt = (w: any, y: any) => {
+            const wonderStateAt = (w: { start: number; done?: number | null; log?: Array<[number, string, string]> }, y: number) => {
                 if (y < w.start) return null;
-                if (w.done > w.start && y < w.done) return { state: 'building', prog: Math.max(0.05, Math.min(0.99, (y - w.start) / (w.done - w.start))) };
-                let st: any = 'whole';
+                const done = typeof w.done === 'number' && Number.isFinite(w.done) ? w.done : null;
+                let st: string | null = null;
                 for (const ev of w.log || []) {
                     if (ev[0] > y) break;
                     if (ev[1] === 'hurt') st = 'damaged';
@@ -1029,8 +1029,16 @@
                     else if (ev[1] === 'convert') st = 'converted';
                     else if (ev[1] === 'unfinished') st = 'unfinished';
                     else if (ev[1] === 'done' || ev[1] === 'whole') st = 'whole';
+                    else if (ev[1] === 'build') st = 'building';
                 }
-                return { state: st, prog: 1 };
+                if (st && st !== 'building') return { state: st, prog: 1 };
+                if (done != null && done > w.start && y < done)
+                    return { state: 'building', prog: Math.max(0.05, Math.min(0.99, (y - w.start) / (done - w.start))) };
+                if (st === 'building' || done == null) {
+                    const estDur = Math.max(12, done != null ? done - w.start : 25);
+                    return { state: 'building', prog: Math.max(0.05, Math.min(0.95, (y - w.start) / estDur)) };
+                }
+                return { state: 'whole', prog: 1 };
             };
             for (const w of tlApp.data.wonders) {
                 if (zRel < 2.5 && (w.base === 'city' || zRel < 1.6)) continue;

@@ -42,7 +42,7 @@ interface Window {
             target.addEventListener(name, callback, options);
             listeners.push(() => target.removeEventListener(name, callback, options));
         };
-        const editable = (target: any) => target.closest('button,a,input,textarea,select,[contenteditable="true"]');
+        const editable = (target: EventTarget | null) => target instanceof Element ? target.closest('button,a,input,textarea,select,[contenteditable="true"]') : null;
         const cancelMotion = () => {
             if (motionFrame)
                 root.cancelAnimationFrame(motionFrame);
@@ -201,8 +201,15 @@ interface Window {
             viewport.focus({ preventScroll: true });
             viewport.classList.add('dragging');
             // Keep a name as the native double-click target until an actual drag begins.
-            if (!event.target.closest('[data-name-id], [data-city-screen-label][data-feature-id]:not([data-feature-kind="elevation"])'))
-                viewport.setPointerCapture(event.pointerId);
+            if (!(event.target instanceof Element) || !event.target.closest('[data-name-id], [data-city-screen-label][data-feature-id]:not([data-feature-kind="elevation"])')) {
+                try {
+                    viewport.setPointerCapture(event.pointerId);
+                } catch (_err) {
+                    pointers.delete(event.pointerId);
+                    if (!pointers.size) viewport.classList.remove('dragging');
+                    return;
+                }
+            }
         });
         listen(viewport, 'pointermove', event => {
             const previous = pointers.get(event.pointerId);
@@ -213,8 +220,9 @@ interface Window {
             const after = gesture();
             if (Math.hypot(event.clientX - previous.startX, event.clientY - previous.startY) > 5)
                 gestureMoved = true;
-            if ((gestureMoved || gestureMultiple) && !viewport.hasPointerCapture(event.pointerId))
-                viewport.setPointerCapture(event.pointerId);
+            if ((gestureMoved || gestureMultiple) && !viewport.hasPointerCapture(event.pointerId)) {
+                try { viewport.setPointerCapture(event.pointerId); } catch (_err) { /* ignore */ }
+            }
             const camera = getCamera(), bounds = viewport.getBoundingClientRect();
             const ratio = before.distance > 0 && after.distance > 0 ? after.distance / before.distance : 1;
             const nextScale = Math.max(camera.minimumScale, Math.min(camera.maximumScale, camera.scale * ratio));
@@ -242,6 +250,7 @@ interface Window {
         };
         for (const name of ['pointerup', 'pointercancel', 'lostpointercapture'])
             listen(viewport, name, finishPointer);
+        listen(root, 'blur', () => { if (pointers.size) stop(); });
         listen(viewport, 'selectstart', event => { if (!editable(event.target))
             event.preventDefault(); });
         listen(viewport, 'dragstart', event => event.preventDefault());

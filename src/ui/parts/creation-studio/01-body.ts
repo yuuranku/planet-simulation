@@ -1,9 +1,9 @@
     'use strict';
     const C = G.Creation, $ = (id: string): any => document.getElementById(id);
     const TerrainAnalysis = G.TerrainAnalysis;
-    const esc = (x: any) => String(x ?? '').replace(/[&<>"']/g, (c: any) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as any)[c]);
-    const rgbStudio = (c: any) => c ? `rgb(${c[0]},${c[1]},${c[2]})` : '#ccc';
-    const hex = (c: any) => '#' + (c || [200, 200, 200]).map((v: any) => Math.round(v).toString(16).padStart(2, '0')).join('');
+    const esc = (x: unknown): string => String(x ?? '').replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+    const rgbStudio = (c: readonly number[] | null | undefined): string => c ? `rgb(${c[0]},${c[1]},${c[2]})` : '#ccc';
+    const hex = (c: readonly number[] | null | undefined): string => '#' + (c || [200, 200, 200]).map((v: number) => Math.round(v).toString(16).padStart(2, '0')).join('');
     const unhex = (s: string) => [1, 3, 5].map(k => parseInt(s.slice(k, k + 2), 16));
     const clampStudio = (v: number, a: number, b: number): number => v < a ? a : v > b ? b : v;
     const BIOMES = [['冰盖', '#eef3f6'], ['苔原', '#bfc6b4'], ['北方针叶林', '#5f8f6e'], ['温带草原', '#c9d38c'], ['温带落叶林', '#7fb069'], ['温带雨林', '#3f8f6a'], ['地中海灌丛', '#b9b96a'], ['温带荒漠', '#dccb9a'], ['热带荒漠', '#ecd29a'], ['稀树草原', '#d6c66c'], ['热带季雨林', '#8cbf5a'], ['热带雨林', '#3f9a4c'], ['高山草甸与裸岩', '#b3a79a'], ['山地常绿林', '#648c62'], ['山地疏林与草地', '#a6af73']];
@@ -12,13 +12,13 @@
     const CITY_TYPES = [['market', '集镇'], ['port', '海港'], ['island-port', '岛港'], ['lake-port', '湖港'], ['river-city', '河港'], ['oasis', '绿洲']];
     const ROADCLS = [['trunk', '一级道路'], ['regional', '二级道路'], ['local', '三级道路']];
     const WATERCLS = [['trunk', '主航线'], ['regional', '普通航线']];
-    const ROAD_STYLE: any = {
+    const ROAD_STYLE: Record<string, Record<string, [string, number]>> = {
         land: { trunk: ['#c2462f', 2.6], regional: ['#bd6c31', 1.8], local: ['#93673f', 1.1] },
         water: { trunk: ['#24588c', 1.8], regional: ['#477ca9', 1.2] }
     };
-    const roadClasses = (kind: any) => kind === 'water' ? WATERCLS : ROADCLS;
-    const roadKind = (tool: any) => tool === 'road' ? 'land' : tool === 'waterway' ? 'water' : null;
-    const gradeOptions = (classes: any, selected: any) => classes.map(([k, label]: any) => `<option value="${k}" ${selected === k ? 'selected' : ''}>${label}</option>`).join('');
+    const roadClasses = (kind: string) => kind === 'water' ? WATERCLS : ROADCLS;
+    const roadKind = (tool: string) => tool === 'road' ? 'land' : tool === 'waterway' ? 'water' : null;
+    const gradeOptions = (classes: readonly string[][], selected: string) => classes.map(([k, label]: string[]) => `<option value="${k}" ${selected === k ? 'selected' : ''}>${label}</option>`).join('');
     // ---------- 步骤与工具 ----------
     const STEPS = [
         { id: 'outline', t: '世界轮廓', d: '画出大陆与岛屿，或让系统生成', layer: 'terrain' },
@@ -46,19 +46,19 @@
         TOOLS.label.at(-1)
     ];
     const toolsOf = (step: any) => step === 'country' || step === 'people' ? TOOLS.label.filter((t: any) => (t[0] !== 'origin' || step === 'people') && (!['annex', 'annexProvince'].includes(t[0]) || step === 'country')) : TOOLS[step] || [];
-    const needsSelection = (key: any) => ['paint', 'lasso', 'fill', 'erase', 'annex', 'annexProvince', 'origin', 'placeSeat'].includes(key);
+    const needsSelection = (key: string) => ['paint', 'lasso', 'fill', 'erase', 'annex', 'annexProvince', 'origin', 'placeSeat'].includes(key);
     const BRUSH_HELP: any = { land: '在海上画出陆地；大小调到 1 以下是细笔，直接画在地图原分辨率上，适合勾海岸、半岛和小岛', sea: '把陆地淹成海；大小调到 1 以下是细笔，可以刻出海峡、峡湾和细小水道', raise: '沿原有地势逐笔抬高', lower: '沿原有地势逐笔降低', smooth: '抹平局部高差', mountain: '沿笔迹塑造有峰峦和支脉的山地', hills: '绘制起伏柔和的丘陵', peak: '绘制独立山峰与周边坡地', valley: '沿笔迹切出山谷', plateau: '平顶陡边的高地', plain: '压平为低平原', basin: '四周高、中间低的内陆盆地', lake: '内陆积水成湖；连到外海就成了海湾' };
     const BRUSH_TOOLS = ['land', 'sea', 'raise', 'lower', 'smooth', 'mountain', 'hills', 'peak', 'valley', 'plateau', 'plain', 'basin', 'lake', 'eraseT', 'paint', 'erase'];
     // ---------- 存储：草稿（底稿二进制，gzip）在 IndexedDB，目录在 localStorage ----------
     const LIST_KEY = 'planet-creation-list-v1';
     const openDB = () => G.WorldStore.openDb('planet-creation-1', 1, 'drafts');
     const tx = (mode: any, fn: any) => openDB().then((db: any) => new Promise((res, rej) => { const t = db.transaction('drafts', mode), q = fn(t.objectStore('drafts')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('草稿读写失败')); }));
-    async function gzip(bytes: any) { if (typeof CompressionStream !== 'function')
+    async function gzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> { if (typeof CompressionStream !== 'function')
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
-    function gzipDraft(doc: any): any { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1705-fix6'); const done = (fn: any, value: any) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: any = {}; for (const k of Object.keys(doc))
+    function gzipDraft(doc: any): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1705-fix8'); const done = (fn: (v: any) => void, value: unknown) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: Record<string, unknown> = {}; for (const k of Object.keys(doc))
         if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
             snapshot[k] = doc[k]; snapshot._summaryLakes = S?.doc === doc ? analysisLakes(S) : doc.generatedLakes || doc.currentLakes; worker.postMessage(snapshot); }); }
-    async function gunzip(bytes: any) { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b)
+    async function gunzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b)
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
     const listDrafts = () => { try {
         const a = JSON.parse(localStorage.getItem(LIST_KEY) || '[]');
@@ -449,17 +449,17 @@
     }
     // Classify only the new brush footprint. An existing sea on its rim is an
     // outlet; a land-bounded component inherits the regular lake material.
-    function updateLiveWater(box: any) {
+    function updateLiveWater(box: [number, number, number, number]): [number, number, number, number] | undefined {
         const W = doc().W * 2, H = doc().H * 2, pad = C.coastReach * 2 + 5;
         const left = Math.floor(box[0] * 2) - pad, top = Math.max(0, Math.floor(box[1] * 2) - pad);
         const width = Math.min(W, Math.ceil(box[2] * 2) + pad - left + 1), bottom = Math.min(H, Math.ceil(box[3] * 2) + pad + 1);
         const guard = width === W ? 0 : 1, w = width + 2 * guard, h = bottom - top;
         if (h <= 0 || width <= 0)
-            return;
+            return undefined;
         const elev = new Float32Array(w * h).fill(1), wet = new Uint8Array(elev.length), outside = new Uint8Array(elev.length);
         const base = terrainBase(), projected = S.lakePreview, previous = projected?.lake || base.lakes;
         const local = S.liveLakeCells || { depth: new Map(), level: new Map(), tiles: new Set() }, sampled = editedElevation();
-        const worldX = (x: any) => ((left + x - guard) % W + W) % W;
+        const worldX = (x: number): number => ((left + x - guard) % W + W) % W;
         for (let y = 0; y < h; y++)
             for (let x = guard; x < width + guard; x++) {
                 const gx = worldX(x), gy = y + top, i = y * w + x, k = gy * W + gx;
@@ -472,8 +472,8 @@
                     outside[i] = +(known === undefined ? !previous?.[k] : known < 0);
                 }
             }
-        G.TerrainImport.components(elev, w, h, false, (cells: any) => {
-            if (!cells.some((i: any) => outside[i]))
+        G.TerrainImport.components(elev, w, h, false, (cells: number[]) => {
+            if (!cells.some((i: number) => outside[i]))
                 for (const i of cells)
                     wet[i] = 1;
         });
@@ -529,6 +529,7 @@
         // lighting stencil must be repainted even there, where the raw bed stayed put.
         if (maxX >= minX)
             return [(left + minX - guard - 5) / 2, (top + minY - 5) / 2, (left + maxX - guard + 6) / 2, (top + maxY + 6) / 2];
+        return undefined;
     }
     function waterShapeMayChange(st: any) {
         return st.lakePreviewRev !== st.doc.terrainRev || st.stroke?.kind === 'terrain' && !st.stroke.lockCoast;
@@ -836,7 +837,7 @@
         toast(S.pending || pending ? `改动已保存在本机草稿，还没应用到地图。下次点“编辑”会接着改；要让地图变成这样，点「${!S.follow ? '生成世界' : magicChanged(d) ? '重新推演' : pending ? '应用地形修改' : '应用人文修改'}」。` : '已退出编辑');
     }
     // ---------- 右侧图层条 ----------
-    function stepState(id: any) {
+    function stepState(id: string): string {
         const d = doc(), m = d.modes;
         if (id === 'outline' || id === 'terrain')
             return m.terrain;
@@ -859,23 +860,24 @@
         if (id === 'check') {
             if (S.checkDirty || !S.checkResult)
                 return 'unchecked';
-            const c = S.checkResult;
-            return c.some((x: any) => x.level === 'error') ? 'error' : c.some((x: any) => x.level === 'warn') ? 'warn' : 'ok';
+            const c = S.checkResult as { level: string }[];
+            return c.some((x: { level: string }) => x.level === 'error') ? 'error' : c.some((x: { level: string }) => x.level === 'warn') ? 'warn' : 'ok';
         }
         if (id === 'history')
             return S.worldKey ? 'done' : 'empty';
         return m[id] || 'empty';
     }
-    const CHIP: any = { disabled: ['未开启', ''], empty: ['未设置', ''], auto: ['自动', 'auto'], manual: ['手绘', 'manual'], edited: ['已修改', 'edited'], stale: ['待计算', 'warn'], unchecked: ['待检查', ''], error: ['有问题', 'error'], warn: ['有提醒', 'warn'], ok: ['就绪', 'auto'], done: ['已生成', 'auto'] };
-    function stepStatus(id: any) {
+    const CHIP: Record<string, [string, string]> = { disabled: ['未开启', ''], empty: ['未设置', ''], auto: ['自动', 'auto'], manual: ['手绘', 'manual'], edited: ['已修改', 'edited'], stale: ['待计算', 'warn'], unchecked: ['待检查', ''], error: ['有问题', 'error'], warn: ['有提醒', 'warn'], ok: ['就绪', 'auto'], done: ['已生成', 'auto'] };
+    function stepStatus(id: string): { label: string; tone: string } {
         const [label, tone] = CHIP[stepState(id)];
         return { label, tone };
     }
-    function chooseStep(id: any) {
-        if (!on || S.busy || !ui.modal.hidden) return;
+    function chooseStep(id: string): Promise<void> | undefined {
+        if (!on || S.busy || !ui.modal.hidden) return undefined;
         if (id === 'magic') return editMagic(doc());
         if (PEOPLE.includes(id)) requestStep('people', id);
         else requestStep(id);
+        return undefined;
     }
     function renderSteps() {
         const cur = stripOf();

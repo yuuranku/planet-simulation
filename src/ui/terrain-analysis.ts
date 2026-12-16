@@ -13,6 +13,7 @@ declare const Timeline: any;
     WaterComponents: 4,
     LandComponents: 5
   };
+  class TerrainPrepError extends Error {}
   function analyzeTerrain(instance: any, { W, H, terrain, fineLakes }: any) {
     const cells = W * H;
     if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !Number.isSafeInteger(cells) || terrain.length !== cells) {
@@ -20,7 +21,7 @@ declare const Timeline: any;
     }
     if (fineLakes && fineLakes.length !== cells * 4) throw new Error("\u6E56\u6CCA\u7F51\u683C\u5C3A\u5BF8\u4E0E\u5730\u5F62\u4E0D\u4E00\u81F4");
     const { memory, terrain_prepare, terrain_buffer, terrain_analyze } = instance.exports;
-    if (!terrain_prepare(W, H, Number(Boolean(fineLakes)))) throw new Error("\u65E0\u6CD5\u5206\u914D\u5730\u5F62\u5206\u6790\u7F51\u683C");
+    if (!terrain_prepare(W, H, Number(Boolean(fineLakes)))) throw new TerrainPrepError("\u65E0\u6CD5\u5206\u914D\u5730\u5F62\u5206\u6790\u7F51\u683C");
     new Float32Array(memory.buffer, terrain_buffer(BufferSlot.Terrain), cells).set(terrain);
     if (fineLakes) {
       new Uint8Array(memory.buffer, terrain_buffer(BufferSlot.FineLakes), fineLakes.length).set(fineLakes);
@@ -134,13 +135,13 @@ declare const Timeline: any;
   var runtime: any;
   var fallback = false;
   var trapMapTa: WeakMap<object, Set<() => void>> = ((globalThis as any).__atlasWasmTraps ||= new WeakMap());
-  function registerTrapTa(ex: any, fb: () => void) {
+  function registerTrapTa(ex: object | null | undefined, fb: () => void) {
     if (!ex || typeof ex !== "object") return;
     let set = trapMapTa.get(ex);
     if (!set) trapMapTa.set(ex, set = new Set());
     set.add(fb);
   }
-  function poisonExportsTa(ex: any, fb: () => void) {
+  function poisonExportsTa(ex: object | null | undefined, fb: () => void) {
     const set = ex && trapMapTa.get(ex);
     if (set) {
       trapMapTa.delete(ex);
@@ -172,7 +173,7 @@ declare const Timeline: any;
         if (typeof Noise !== "undefined" && Noise.bindCoastProx) Noise.bindCoastProx(loaded.instance);
         if (typeof Hydro !== "undefined" && Hydro.bindRunoff) Hydro.bindRunoff(loaded.instance);
         if (typeof Timeline !== "undefined" && Timeline.bindGradient) Timeline.bindGradient(loaded.instance);
-        registerTrapTa(ex, markFallback);
+        registerTrapTa(ex, () => { if (runtime?.instance?.exports === ex) markFallback(); });
         runtime = loaded;
         fallback = false;
       } catch (error: any) {
@@ -211,8 +212,9 @@ declare const Timeline: any;
     try {
       return analyzeTerrain(active.instance, input);
     } catch (e) {
-      // 仅在 WASM 运行期 trap/调用失败时联动熔断同实例并切 JS 兜底，不误把“未就绪”或入参错误当成 trap。
-      poisonExportsTa(active.instance?.exports, markFallback);
+      // prepare 拒绝分配（如超限尺寸）不是 WASM trap，不得连坐熔断同实例其余内核。
+      if (e instanceof TerrainPrepError) throw e;
+      poisonExportsTa(active.instance?.exports, () => { if (runtime === active) markFallback(); });
       return analyzeTerrainJs(input);
     }
   }

@@ -68,7 +68,7 @@ interface DecodeOptions {
 
 type Decoded = { earthReference: unknown } | (Manifest & {
     upgradedFrom: string | null;
-    earthArchive?: Blob;
+    earthArchive?: Blob | undefined;
     earthData?: unknown;
 });
 
@@ -205,7 +205,7 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
             }
             try { return JSON.stringify(obj).length <= 200000; } catch { return false; }
         }
-        if (/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+|deep:(?:cave|sea):\d+)$/.test(key)) {
+        if (/^(world|[a-zA-Z]+:[a-zA-Z0-9_-]+|deep:(?:cave|seabed|sea):\d+)$/.test(key)) {
             return typeof val === "string" && val.length <= 1000;
         }
         if (/^town(?::[a-zA-Z0-9_.-]+)+$/.test(key)) {
@@ -272,7 +272,7 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
     let earthData: unknown;
     if (world.earthBase) {
         earthArchive = validated.find(([, hash]) => hash === world.earthBase!.hash)![0];
-        const decoded = await decode(earthArchive, { decodeEarth });
+        const decoded = await decode(earthArchive, decodeEarth ? { decodeEarth } : {});
         if (!("earthReference" in decoded) || !decoded.earthReference) throw new Error("个人地球存档的实测底图无效");
         earthData = decoded.earthReference;
     }

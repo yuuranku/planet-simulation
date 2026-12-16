@@ -1,5 +1,5 @@
 // Schema 1 metadata shared by the page and classic workers. No package code runs here.
-(function (G: any) {
+(function (G: typeof globalThis) {
     'use strict';
     type ModRules = Record<string,string>;
     type ModPackage = Readonly<{
@@ -252,5 +252,5 @@
             ? Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]])) : v);
         return stable(a) === stable(b);
     }
-    G.ModManifest = Object.freeze({ SCHEMA, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets });
+    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
 })(globalThis);

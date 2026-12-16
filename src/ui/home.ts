@@ -7,7 +7,7 @@ interface Window {
 (function (G: any) {
     'use strict';
     const $ = (id: string): any => document.getElementById(id);
-    const esc = (s: any) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
+    const esc = (s: unknown) => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
     const CATS = [['agrarian', '农耕', '以定居农耕为主要参考。'], ['pastoral', '游牧', '以牧业与流动聚落为主要参考。'], ['maritime', '海洋', '以海运、港口和岛屿为主要参考。'], ['highland', '山地', '以山地聚落和区域联系为主要参考。'], ['tribal', '部族联盟', '以部族和联盟组织为主要参考。'], ['new-world', '新大陆原住民', '仅用于自然划定的新大陆原住民。']];
     const CAT_LABEL: Record<string, string> = Object.fromEntries(CATS.map(c => [c[0], c[1]]));
     const MODE_LABEL: Record<string, string> = { realistic: '写实', historical: '历史', fantasy: '幻想' };
@@ -390,16 +390,19 @@ interface Window {
             $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`;
             G.RelLib.load().then(() => { $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`; });
         }
-        $('homeSaved').innerHTML = list.length ? list.map((w: any, i: number) => `<div class="wcard"><div class="wthumb">${w.thumb ? `<img src="${w.thumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
+        $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; name?: string; state: { seed: number; modSnapshot?: {id:string;version:string}[] }; ms?: number; summary?: string; key?: string }, i: number) => {
+            const isCurrent = !!(w.builtin || hooks.currentRecord(w));
+            return `<div class="wcard"${isCurrent ? '' : ' data-old-ver="1"'}><div class="wthumb">${w.thumb ? `<img src="${w.thumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
       <div class="wbody"><span class="badge">${w.builtin ? (w.updated ? '个人地球 · 已保存' : '地球 · 待推演') : hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${i}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
-      <p class="wmeta">${Array.isArray(w.state.modSnapshot) && w.state.modSnapshot.length ? '模组 · ' + esc(w.state.modSnapshot.map((m: any) => m?.id + '@' + m?.version).join(' / ')) + '<br>' : ''}${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
+      <p class="wmeta">${Array.isArray(w.state.modSnapshot) && w.state.modSnapshot.length ? '模组 · ' + esc(w.state.modSnapshot.map((m) => m?.id + '@' + m?.version).join(' / ')) + '<br>' : ''}${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
       <p class="wfile" data-fileinfo="${esc(w.key)}" hidden>世界文件：<b></b></p>
       <button class="wlink" data-open="${i}">打开世界地图 ↗</button></div>
-      <div class="wfoot"><button data-settings="${i}">查看生成设置</button><button data-export="${i}">${w.builtin ? "导出地球存档" : "保存到文件"}</button>${w.builtin ? '' : `<button class="danger" data-delete="${i}">删除世界</button>`}</div></div>`).join('')
+      <div class="wfoot"><button data-settings="${i}">查看生成设置</button><button data-export="${i}">${w.builtin ? "导出地球存档" : "保存到文件"}</button>${w.builtin ? '' : `<button class="danger" data-delete="${i}">删除世界</button>`}</div></div>`;
+        }).join('')
             : `<div class="home-empty-card"><span class="hec-ico">${G.UIIcons ? G.UIIcons.logo : ''}</span><h3>还没有保存的世界</h3><p>推演完成后会自动保存在这里；<br>也可以导入之前导出的世界文件。</p><button class="btn primary hec-go" data-home-create="1">＋ 创建你的第一个世界</button><button class="link hec-imp" data-home-import="1"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>导入世界文件 · ${list.length} 个世界</button></div>`;
         if (hooks.fileInfo)
-            $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: any) => { const n = await hooks.fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
-                el.querySelector('b').textContent = n; });
+            $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement) => { const n = await hooks.fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
+                el.querySelector('b')!.textContent = n; });
     }
     function settingsHtml(st: any) {
         const Q = G.Config.Q, cu = st.custom || {};

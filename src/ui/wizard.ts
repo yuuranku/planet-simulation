@@ -22,7 +22,7 @@ interface WizardScope {
     const esc = (value: any) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
     let st: any = null, page = -2, mapMode = false, onDone: any = null, canClose = false;
     const BLANK_SIZE = -3;
-    let selectMods: ((state: any) => void) | undefined;
+    let selectMods: ((state: typeof st) => void) | undefined;
     let blankState: any, geographyOnly = false;
     // 世界名字：三种起点的界面最上面都有一栏，可自己填，也可点骰子从文化库的地名里随机抽一个；留空则沿用推演自动起的名字
     const NAME_TRIM = /(地区|平原|高原|山地|盆地|河谷|谷地|草原|荒原|半岛|海岸|湿地|荒野|峡地|旷原|牧野|林原|戈壁|沙海|沙漠|荒漠|环礁|丘陵|台地|高地|低地|山脉|雨林|森林|冰原|峡湾|海峡|海湾|三角洲|绿洲|林地|冻原|苔原|火山|雪原|沼泽|群岛|列岛|诸岛|岛|湾|岬)$/;
@@ -179,7 +179,7 @@ interface WizardScope {
         }
         return '';
     }
-    const optionOrder: any = {
+    const optionOrder: Record<string, string[]> = {
       radius: ['5200', '6371', '6400', '8000'],
       day: ['20', '24', '26', '32'],
       land: ['0.25', '0.29', '0.35', '0.45'],
@@ -256,6 +256,13 @@ interface WizardScope {
                   delete st.custom[o.dataset.q];
                 if (o.dataset.q === 'climate')
                   st.climateCustom = false;
+                if (o.dataset.q === 'era' && st.popMode === 'range') {
+                    const r = G.Config.ERA_RANGE[({ A: 0, B: 1, C: 2 } as Record<string, number>)[st.a.era] ?? 1];
+                    const lo = Number.isFinite(+st.popLo) && st.popLo !== null && st.popLo !== '' ? Math.max(r[0], Math.min(r[1], +st.popLo)) : r[0];
+                    const hi = Number.isFinite(+st.popHi) && st.popHi !== null && st.popHi !== '' ? Math.max(lo, Math.min(r[1], +st.popHi)) : r[1];
+                    st.popLo = lo;
+                    st.popHi = hi;
+                }
                 redraw();
                 return;
             }
@@ -263,6 +270,11 @@ interface WizardScope {
             if (sg) {
                 const k = sg.parentElement.dataset.x;
                 st[k] = k === 'res' ? +sg.dataset.v : sg.dataset.v;
+                if (k === 'popMode' && st.popMode === 'range') {
+                    const r = G.Config.ERA_RANGE[({ A: 0, B: 1, C: 2 } as Record<string, number>)[st.a.era] ?? 1];
+                    if (st.popLo == null || st.popLo === '' || !Number.isFinite(+st.popLo)) st.popLo = r[0];
+                    if (st.popHi == null || st.popHi === '' || !Number.isFinite(+st.popHi)) st.popHi = r[1];
+                }
                 redraw();
                 return;
             }
@@ -314,7 +326,18 @@ interface WizardScope {
                 redraw();
             }
             else if (t.dataset.f) {
-                st[t.dataset.f] = t.dataset.f === 'seed' ? (parseInt(t.value, 10) || 0) : t.value;
+                if (t.dataset.f === 'seed') {
+                    st.seed = parseInt(t.value, 10) || 0;
+                } else if (t.dataset.f === 'popLo' || t.dataset.f === 'popHi') {
+                    const r = G.Config.ERA_RANGE[({ A: 0, B: 1, C: 2 } as Record<string, number>)[st.a.era] ?? 1];
+                    const parsed = Number(t.value);
+                    const fallback = t.dataset.f === 'popLo' ? r[0] : r[1];
+                    const clamped = Number.isFinite(parsed) ? Math.max(r[0], Math.min(r[1], parsed)) : fallback;
+                    st[t.dataset.f] = clamped;
+                    t.value = String(clamped);
+                } else {
+                    st[t.dataset.f] = t.value;
+                }
                 if (t.type === 'range')
                     redraw();
             }

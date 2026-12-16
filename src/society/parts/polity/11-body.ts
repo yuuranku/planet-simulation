@@ -258,7 +258,7 @@
                         const o = owner[b];
                         if (o >= 0 && !looseAt(PPol[o], y))
                             continue;
-                        if (sg[b] < 3 || !habitable(b) || !human.total(b) || isNW(b) || !cityIn[b].some((i: any) => alivePol(CPol.cities[i], y)))
+                        if (sg[b] < 3 || !habitable(b) || !human.total(b) || isNW(b) || !cityIn[b].some((i: number) => alivePol(CPol.cities[i], y)))
                             continue;
                         const sc = (RPol.weight[b] + 0.05) / (1 + ed.km / 300) * (1 + rndFound() * 0.5);
                         if (sc > bs) {
@@ -272,12 +272,19 @@
                 const civ = civilized(q.civ) ? q.civ : civOfNew(best);
                 if (!civilized(civ) || typeOfCult(civ) === 'pastoral')
                     continue;
+                const prevO = owner[best];
                 const c = newPolity(y, best, [{ id: p, kind: 'colony' }], civ);
                 PPol[c].cityBorn = true;
                 PPol[c].colonyOf = p;
                 PPol[c].coh = 0.8;
                 PPol[c].nomad = false;
                 setOwner(best, c, y);
+                if (prevO >= 0 && prevO !== c && PPol[prevO].died === null) {
+                    if (PPol[prevO].n === 0)
+                        kill(prevO, y, c);
+                    else if (PPol[prevO].cap === best)
+                        moveCapital(prevO, y, 'sack');
+                }
                 ev(y, 'apoikia', { p: c, q: p, r: best, city: bigCity(best, y) });
             }
         }

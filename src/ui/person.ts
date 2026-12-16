@@ -434,7 +434,7 @@ interface PersonScope {
         focusJourney(trip);
     else
         focusPoint(e.place, 5); app.map.drawDynamic(); }
-    function onYear(year: any) { if (scrubbing || !panel || panel.hidden || view !== 'person' || monthKey(year) === shownMonth)
+    function onYear(year: number) { if (scrubbing || !panel || panel.hidden || view !== 'person' || monthKey(year) === shownMonth)
         return; const scroll = panel.scrollTop, sections = new Map([...panel.querySelectorAll('[data-person-section]')].map(el => [el.dataset.personSection, el.open])); show(activeId, { year, full }); for (const el of panel.querySelectorAll('[data-person-section]'))
         if (sections.has(el.dataset.personSection))
             el.open = sections.get(el.dataset.personSection); panel.scrollTop = scroll; }
@@ -446,7 +446,7 @@ interface PersonScope {
         G.Timeline.personBand?.(null);
         const items = records().map((p: any) => {
             const ok = p.version === G.Life.VERSION || p.version === G.Life.LEGACY_VERSION, d = ok && p.events.find((e: any) => e.kind === 'death'), path = p.version === G.Life.VERSION && G.LifePaths.BY[p.story.path], ep = path && G.LifePaths.epithetOf(p.story.path, p.state?.fame || 0);
-            return `<li><button data-person-record="${esc(p.id)}"><i class="${path ? 'g-' + esc(path.group) : ''}">${esc(path ? path.icon : p.name.slice(0, 1))}</i><span><b>${esc(p.name)}${ep ? ` <em>「${esc(ep)}」</em>` : ''}</b><small>${ok ? `${p.birth.year}–${d ? d.date.year : '?'} · ${path ? esc(path.label) + ' · ' : ''}${esc(p.birth.place.name)}${p.footprint ? ` · ${p.footprint.cities.length + 1} 城` : ''}` : '旧版人物 · 当前版本无法打开'}</small></span></button><button class="pp-del${pendingDelete === p.id ? ' armed' : ''}" data-person-delete="${esc(p.id)}" title="${pendingDelete === p.id ? '再点一次确认删除' : '删除这个人物'}" aria-label="删除">${pendingDelete === p.id ? '确认删除' : '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>'}</button></li>`;
+            return `<li><button data-person-record="${esc(p.id)}"><i class="${path ? 'g-' + esc(path.group) : ''}">${esc(path ? path.icon : p.name.slice(0, 1))}</i><span><b>${esc(p.name)}${ep ? ` <em>「${esc(ep)}」</em>` : ''}</b><small>${ok ? `${p.birth.year}–${d ? d.date.year : '?'} · ${path ? esc(path.label) + ' · ' : ''}${esc(p.birth.place.name)}${p.footprint ? ` · ${p.footprint.cities.length} 城` : ''}` : '旧版人物 · 当前版本无法打开'}</small></span></button><button class="pp-del${pendingDelete === p.id ? ' armed' : ''}" data-person-delete="${esc(p.id)}" title="${pendingDelete === p.id ? '再点一次确认删除' : '删除这个人物'}" aria-label="删除">${pendingDelete === p.id ? '确认删除' : '<svg viewBox="0 0 24 24"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg>'}</button></li>`;
         }).join('');
         render('已保存人物', records().length ? `<p class="tf-none pp-count">${records().length} 位人物 · 点选查看一生</p><ul class="person-list">${items}</ul>` : '<p class="tf-none">在历史地图上点一座当年存在的城市或一个省份，就能在那里生成人物：选好方向，看他随时局走遍天下。</p>');
         panel.scrollTop = 0;

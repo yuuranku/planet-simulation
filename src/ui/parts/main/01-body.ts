@@ -170,7 +170,7 @@
     appMain.savePeople = async () => { const rec = await saveWorld(); if (!rec || !appMain._lastSaveSucceeded)
         throw new Error('人物未写入本机存档，请导出世界文件保存'); return rec; };
     const NAME_SRC: any = { country: 'countries', province: 'provinces', city: 'cities', label: 'labels', river: 'riverNames', tribe: 'tribes', jimi: 'jimis', plate: 'plates', culture: 'cultures', language: 'languages', religion: 'religions', heritage: 'heritage' };
-    const isDirectNameKey = (id: any) => /^(?:deep:(?:cave|sea):\d+|ward:\d+)$/.test(String(id || ''));
+    const isDirectNameKey = (id: unknown) => /^(?:deep:(?:cave|seabed|sea):\d+|ward:\d+)$/.test(String(id || ''));
     function objOf(id: any) {
         const idx = id.indexOf(':');
         if (idx < 0 || !appMain.data) return null;
@@ -285,6 +285,8 @@
         globeSent = false;
         if (G.City)
             G.City.refresh();
+        if (G.DeepMap && typeof G.DeepMap.refreshNames === 'function')
+            G.DeepMap.refreshNames();
     }
     let nameEditor: any = null;
     appMain.objName = (id: any) => { if (id === 'world')
@@ -293,51 +295,57 @@
     appMain.tileKey = () => G.Config.tileKey ? G.Config.tileKey(appMain.state) : G.Config.encode(appMain.state);
     appMain.isBuiltinEarth = () => appMain.state?.earthReference === true;
     appMain.setRaw = (id: any, v: any) => { if (!fixedEarthName(id)) { appMain.names[id] = v; saveWorld(); } };
-    appMain.editName = (current: any, cx: any, cy: any, onSave: any) => {
-        if (nameEditor)
-            nameEditor.remove();
-        const box = document.createElement('div');
+    appMain.editName = (current: string, cx: number, cy: number, onSave: (v: string) => void) => {
+        if (nameEditor) {
+            if (typeof nameEditor._cancelRename === 'function') nameEditor._cancelRename();
+            else nameEditor.remove();
+        }
+        const box = document.createElement('div') as HTMLDivElement & { _cancelRename?: () => void };
         box.className = 'name-editor';
         box.innerHTML = `<input value="${escMain(current || '')}" maxlength="40"><small>回车保存 · Esc 取消 · 清空恢复原名</small>`;
         document.body.appendChild(box);
         nameEditor = box;
         box.style.left = Math.max(8, Math.min(innerWidth - 260, cx - 120)) + 'px';
         box.style.top = Math.max(8, Math.min(innerHeight - 80, cy - 22)) + 'px';
-        const inp: any = box.querySelector('input')!;
+        const inp = box.querySelector('input')!;
         inp.focus();
         inp.select();
-        let done: any = false;
-        const finish = (ok: any) => { if (done)
-            return; done = true; const v = inp.value.trim(); box.remove(); nameEditor = null; if (ok && v !== current)
+        let done = false;
+        const finish = (ok: boolean) => { if (done)
+            return; done = true; const v = inp.value.trim(); box.remove(); if (nameEditor === box) nameEditor = null; if (ok && v !== current)
             onSave(v); };
-        inp.addEventListener('keydown', (e: any) => { if (e.key === 'Enter')
+        box._cancelRename = () => finish(false);
+        inp.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter')
             finish(true); if (e.key === 'Escape')
             finish(false); e.stopPropagation(); });
         inp.addEventListener('blur', () => finish(true));
     };
-    appMain.onRename = (id: any, current: any, cx: any, cy: any) => {
+    appMain.onRename = (id: string, current: string, cx: number, cy: number) => {
         if (fixedEarthName(id)) { toastMain('这个名称属于实测底图'); return; }
         if (id && id.startsWith('custom:') && G.Inscribe) {
             G.Inscribe.openFor(id.slice(7));
             return;
         }
-        if (nameEditor)
-            nameEditor.remove();
-        const box = document.createElement('div');
+        if (nameEditor) {
+            if (typeof nameEditor._cancelRename === 'function') nameEditor._cancelRename();
+            else nameEditor.remove();
+        }
+        const box = document.createElement('div') as HTMLDivElement & { _cancelRename?: () => void };
         box.className = 'name-editor';
         box.innerHTML = `<input value="${escMain(current || '')}" maxlength="40"><small>回车保存 · Esc 取消 · 清空恢复原名</small>`;
         document.body.appendChild(box);
         nameEditor = box;
         box.style.left = Math.max(8, Math.min(innerWidth - 260, cx - 120)) + 'px';
         box.style.top = Math.max(8, Math.min(innerHeight - 80, cy - 22)) + 'px';
-        const inp: any = box.querySelector('input')!;
+        const inp = box.querySelector('input')!;
         inp.focus();
         inp.select();
-        let done: any = false;
-        const finish = (ok: any) => { if (done)
+        let done = false;
+        const finish = (ok: boolean) => { if (done)
             return; done = true; if (ok)
-            setName(id, inp.value); box.remove(); nameEditor = null; };
-        inp.addEventListener('keydown', (e: any) => { if (e.key === 'Enter')
+            setName(id, inp.value); box.remove(); if (nameEditor === box) nameEditor = null; };
+        box._cancelRename = () => finish(false);
+        inp.addEventListener('keydown', (e: KeyboardEvent) => { if (e.key === 'Enter')
             finish(true); if (e.key === 'Escape')
             finish(false); e.stopPropagation(); });
         inp.addEventListener('blur', () => finish(true));
@@ -357,9 +365,9 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705-fix6');
-        worker.onmessage = (e: any) => onMsg(e.data);
-        worker.onerror = (e: any) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
+        worker = new Worker('core/worker.js?build=1705-fix8');
+        worker.onmessage = (e: MessageEvent) => onMsg(e.data);
+        worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
     }
     function postMain(m: any) { worker.postMessage(m); }
@@ -670,6 +678,8 @@
             return;
         }
         G.Timeline?.cancelLoading();
+        if (G.Evidence && typeof G.Evidence.flush === 'function')
+            G.Evidence.flush();
         pendingGeneration = { state: st, restore, preparedTerrain, opts };
         try {
             await Promise.all([G.Home.loadBuiltin(), G.RelLib.load()]);
@@ -989,7 +999,10 @@
             if (rec && rec.thumbV !== PLANET_THUMB_V) {
                 rec.thumb = worldThumb() || rec.thumb;
                 rec.thumbV = PLANET_THUMB_V;
-                storeSaved(list);
+                if (rec.builtin)
+                    G.WorldStore.saveEarth(rec).catch(() => {});
+                else
+                    storeSaved(list);
             }
         }
         window.dispatchEvent(new Event('planet-texture'));

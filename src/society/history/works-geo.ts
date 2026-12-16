@@ -17,6 +17,51 @@
         return h.toString(16).padStart(8, '0').slice(0, 6);
     }
 
+    interface WorkCanalPoint {
+        x: number;
+        y: number;
+    }
+    interface WorkTerminal {
+        kind: string;
+        x: number;
+        y: number;
+        river?: unknown;
+        vertex?: unknown;
+    }
+    interface WorkCrossingMatch {
+        x: number;
+        y: number;
+        travelPts?: number[] | Float32Array;
+    }
+    interface WorkSegmentOut {
+        pts: Float32Array | number[];
+        sourceId: string;
+        regions: number[];
+        cities: number[];
+        edges: number[];
+        builder: {
+            p: number;
+            q: number;
+            lin: number;
+            country: string;
+            ruler: string;
+        };
+        start: number;
+        done: number | null;
+        log: [number, string, string][];
+        magic?: string;
+        now: string;
+        terminals?: WorkTerminal[];
+        travelPts?: number[] | Float32Array;
+        id?: string;
+        lenKm?: number;
+        supersededBy?: string;
+    }
+    interface WorkRiverMouth {
+        river: unknown;
+        vertex: unknown;
+    }
+
     // 这些原型在世界地图上统一表现为具体地点工程（不画粗糙范围框或跑偏蓝线）
     const POINT_WORK_PROTOS = new Set([
         'work-levee', 'work-seawall', 'work-dam', 'work-bridge', 'work-tunnel',
@@ -54,12 +99,12 @@
             const nm = dated(q.names, y)[1];
             return nm || q.short || '';
         };
-        const settlements = new Map();
+        const settlements = new Map<number, number[]>();
         for (const c of C?.cities || []) {
             const city = Cv.cities[c.idx];
             if (!city || city.ruined || city.pop <= 0 || city.tier === 'site') continue;
             if (!settlements.has(c.r)) settlements.set(c.r, []);
-            settlements.get(c.r).push(c.idx);
+            settlements.get(c.r)!.push(c.idx);
         }
         const cityInR = (r: number) => {
             let best = null, bp = -1;
@@ -214,7 +259,7 @@
             const pad=Math.ceil(Math.min(38,5+Math.hypot(b[0]-a[0],b[1]-a[1])*.26));
             const x0=Math.min(a[0],b[0])-pad, y0=Math.max(0,Math.min(a[1],b[1])-pad);
             const width=Math.max(a[0],b[0])+pad-x0+1, height=Math.min(H-1,Math.max(a[1],b[1])+pad)-y0+1;
-            const idx=(x: number,y: number)=>(y-y0)*width+x-x0, start=(idx as any)(...a), end=(idx as any)(...b);
+            const idx=(x: number,y: number)=>(y-y0)*width+x-x0, start=idx(a[0],a[1]), end=idx(b[0],b[1]);
             const costs=new Float64Array(width*height).fill(Infinity),parent=new Int32Array(costs.length).fill(-1);
             const heap=new G.HistoryRegions.Heap(128),closed=new Uint8Array(costs.length);
             costs[start]=0;heap.push(start,0);
@@ -243,8 +288,8 @@
             line.push(bx,by);return Float32Array.from(line);
         }
 
-        const canalSites: any=[];
-        const usedCanal=(a: any,b: any)=>canalSites.some(([p,q]: any)=>
+        const canalSites: WorkTerminal[][]=[];
+        const usedCanal=(a: WorkCanalPoint,b: WorkCanalPoint)=>canalSites.some(([p,q]: WorkTerminal[])=>
             Math.min(Math.max(km(a.x,a.y,p.x,p.y),km(b.x,b.y,q.x,q.y)),Math.max(km(a.x,a.y,q.x,q.y),km(b.x,b.y,p.x,p.y)))<58);
 
         // 大运河连接两条不同的通航河道。
@@ -382,8 +427,8 @@
             return pts;
         }
 
-        function lineStats(pts: any) {
-            let len = 0, climb = 0, prevZ = null;
+        function lineStats(pts: ArrayLike<number>) {
+            let len = 0, climb = 0, prevZ: number | null = null;
             for (let i = 0; i + 3 < pts.length; i += 2) {
                 const ax = pts[i], ay = pts[i + 1], bx = pts[i + 2], by = pts[i + 3];
                 len += km(ax, ay, bx, by);
@@ -393,13 +438,13 @@
             }
             return { len, climb };
         }
-        function publishableLine(pts: any) {
-            return pts.length >= 8 && !pts.some((v: any, i: any) => !Number.isFinite(v) ||
+        function publishableLine(pts: number[] | Float32Array) {
+            return pts.length >= 8 && !pts.some((v: number, i: number) => !Number.isFinite(v) ||
                 i >= 2 && i % 2 === 0 && Math.abs(v - pts[i - 2]) > W / 4) && lineStats(pts).len >= 85;
         }
 
-        function nearestFeature(items: any, x: number, y: number, max: number, kind: string, test: any = () => true) {
-            let best = null, bd = max;
+        function nearestFeature<T extends { x: number; y: number }>(items: T[] | null | undefined, x: number, y: number, max: number, kind: string, test: (item: T) => boolean = () => true) {
+            let best: { kind: string; x: number; y: number } | null = null, bd = max;
             const dyMax = max * H / (Math.PI * Rkm);
             for (const item of items || []) {
                 if (!item || Math.abs(item.y - y) > dyMax || !test(item)) continue;
@@ -409,23 +454,24 @@
             return best;
         }
         function geographyAt(x: number, y: number) {
-            const fort = nearestFeature(Cv.forts, x, y, 75, 'fort');
+            const fort = nearestFeature<{ x: number; y: number }>(Cv.forts, x, y, 75, 'fort');
             if (fort) return fort;
             const dy = 65 * H / (Math.PI * Rkm);
             const dx = dy * W / H / 2 / Math.max(0.015, Math.sin(Math.PI * y / H));
             const shore = nearestShore(x, y, Math.min(W / 2, Math.ceil(dx) + 1), Math.ceil(dy) + 1, 65, true);
             if (shore) return shore;
-            const peak = nearestFeature(Cv.labels, x, y, 75, 'peak', (l: any) => l.type === 'peak' || l.type === 'snow');
+            const peak = nearestFeature<{ x: number; y: number; type?: string }>(Cv.labels, x, y, 75, 'peak', (l) => l.type === 'peak' || l.type === 'snow');
             if (peak) return peak;
-            const river = nearestFeature(riverNodes, x, y, 65, 'river');
-            return river || nearestFeature(Cv.cities, x, y, 60, 'city', (c: any) => c.pop !== 0) || { kind: 'none', x, y };
+            const river = nearestFeature<{ x: number; y: number }>(riverNodes, x, y, 65, 'river');
+            return river || nearestFeature<{ x: number; y: number; pop?: number }>(Cv.cities, x, y, 60, 'city', (c) => c.pop !== 0) || { kind: 'none', x, y };
         }
-        function anchorLineTerminals(pts: any, kinds: any, road: any) {
-            return [0, 1].map(end => {
+        function anchorLineTerminals(pts: number[] | Float32Array, kinds: string[] | undefined, road: boolean): WorkTerminal[] {
+            return [0, 1].map((end: number): WorkTerminal => {
                 const i = end ? pts.length - 2 : 0, x = pts[i], y = pts[i + 1];
                 // 已连通真实水系的船闸不能被附近的陆上锚点拖离河道/海岸。
-                const near: any =kinds?null:geographyAt(x,y);
-                if(road && near?.kind==='fort'){
+                if (kinds) return { kind: kinds[end], x, y };
+                const near = geographyAt(x, y);
+                if(road && near.kind==='fort'){
                     const dx=wrapD(near.x-x),dy=near.y-y;
                     const steps=Math.ceil(Math.hypot(dx,dy)*8);
                     let dry=true;
@@ -438,49 +484,50 @@
                         return {kind:'fort',x:pts[i],y:pts[i+1]};
                     }
                 }
-                return {kind:kinds?kinds[end]:km(x,y,near.x,near.y)<15?near.kind:'none',x,y};
+                return {kind:km(x,y,near.x,near.y)<15?near.kind:'none',x,y};
             });
         }
-        function reverseLine(pts: any) {
+        function reverseLine(pts: number[] | Float32Array): void {
             for (let a = 0, b = pts.length - 2; a < b; a += 2, b -= 2) {
                 [pts[a], pts[b]] = [pts[b], pts[a]];
                 [pts[a + 1], pts[b + 1]] = [pts[b + 1], pts[a + 1]];
             }
         }
-        const flip = (seg: any) => { reverseLine(seg.pts); seg.terminals.reverse(); };
-        function joinLineSegments(input: any) {
-            const groups = [];
+        const flip = (seg: WorkSegmentOut): void => { reverseLine(seg.pts); seg.terminals!.reverse(); };
+        function joinLineSegments(input: WorkSegmentOut[]): WorkSegmentOut[][] {
+            const groups: WorkSegmentOut[][] = [];
             for (const seg of input) {
-                const group: any = groups.at(-1), last = group?.at(-1);
+                const group = groups.at(-1), last = group?.at(-1);
                 if (!last) { groups.push([seg]); continue; }
                 let near = .01001, a = -1, b = -1;
-                for (const u of group.length === 1 ? [0, 1] : [1]) for (const v of [0, 1]) {
-                    const p = last.terminals[u], q = seg.terminals[v], d = km(p.x, p.y, q.x, q.y);
+                for (const u of group!.length === 1 ? [0, 1] : [1]) for (const v of [0, 1]) {
+                    const p = last.terminals![u], q = seg.terminals![v], d = km(p.x, p.y, q.x, q.y);
                     if (d < near) { near = d; a = u; b = v; }
                 }
                 if (a < 0) { groups.push([seg]); continue; }
                 if (a === 0) flip(last);
                 if (b === 1) flip(seg);
-                const shift = Math.round((last.pts.at(-2) - seg.pts[0]) / W) * W;
+                const lastEndX = last.pts[last.pts.length - 2], lastEndY = last.pts[last.pts.length - 1];
+                const shift = Math.round((lastEndX - seg.pts[0]) / W) * W;
                 if (shift) for (let i = 0; i < seg.pts.length; i += 2) seg.pts[i] += shift;
-                seg.terminals[0].x = seg.pts[0]; seg.terminals[1].x = seg.pts.at(-2);
-                seg.pts[0] = seg.terminals[0].x = last.pts.at(-2);
-                seg.pts[1] = seg.terminals[0].y = last.pts.at(-1);
-                group.push(seg);
+                seg.terminals![0].x = seg.pts[0]; seg.terminals![1].x = seg.pts[seg.pts.length - 2];
+                seg.pts[0] = seg.terminals![0].x = lastEndX;
+                seg.pts[1] = seg.terminals![0].y = lastEndY;
+                group!.push(seg);
             }
             return groups;
         }
 
         const out = [], walls = [];
-        const source = new Map();
+        const source = new Map<WorkSegmentOut, { seg: any; si: number }>();
         const usedNames = new Set();
-        const usedPointSpots: any = [];
-        const pointFarEnough = (x: number, y: number) => usedPointSpots.every((p: any) => km(x, y, p[0], p[1]) >= 85);
+        const usedPointSpots: [number, number][] = [];
+        const pointFarEnough = (x: number, y: number) => usedPointSpots.every((p: [number, number]) => km(x, y, p[0], p[1]) >= 85);
         // 桥址取自路网与河道的交点。隧道采用已有越岭道路的高点，门户与导航共享道路顶点。
-        function crossingSite(proto: string, seg: any, x: number, y: number) {
+        function crossingSite(proto: string, seg: { regions: number[] }, x: number, y: number): WorkCrossingMatch | null {
             const bridge = proto === 'work-bridge';
             const inside = (px: number, py: number) => !regionF || seg.regions.includes(regionF[Math.floor(py) * W + Math.floor(wrapX(px))]);
-            let best = Infinity, match: any;
+            let best = Infinity, match: WorkCrossingMatch | undefined;
             if (bridge) {
                 for (const [bx, by, heading, rank, flow] of Cv.bridges || []) {
                     if (!inside(bx, by) || !pointFarEnough(bx, by)) continue;
@@ -490,12 +537,12 @@
                 if (!match) return null;
             }
             best = Infinity;
-            const at = (line: any, i: number) => elev[Math.floor(line[i + 1]) * W + Math.floor(wrapX(line[i]))];
+            const at = (line: ArrayLike<number>, i: number) => elev[Math.floor(line[i + 1]) * W + Math.floor(wrapX(line[i]))];
             for (const kind of ['trunk','regional','local']) for (const line of Cv.roads[kind] || []) {
                 for (let i = 2; i < line.length; i += 2) {
                     const ax = line[i - 2], ay = line[i - 1], bx = line[i], by = line[i+1];
                     if (Math.abs(ax-bx) > W / 2) continue;
-                    if (bridge) {
+                    if (bridge && match) {
                         const dx = bx - ax, dy = by - ay;
                         const t = ((match.x-ax)*dx + (match.y-ay)*dy) / (dx*dx + dy*dy || 1);
                         if (t < 0 || t > 1 || Math.hypot(ax+t*dx-match.x, ay+t*dy-match.y) > .001) continue;
@@ -514,12 +561,13 @@
             return match?.travelPts ? match : null;
         }
 
-        function landSite(cell: number) {
+        function landSite(cell: number): { x: number; y: number } | undefined {
             const x = cell % (W / 2) * 2, y = Math.floor(cell / (W / 2)) * 2;
             for (let k = 0; k < 4; k++) {
                 const px = x + (k & 1), py = y + (k >> 1), f = py * W + px;
                 if (elev[f] > 0 && !lake[f]) return { x: px + .5, y: py + .5 };
             }
+            return undefined;
         }
 
 
@@ -537,7 +585,7 @@
                 delete seg.unlocatedReason;
                 const qObj = Pol.polities?.[seg.builderP];
                 const stateName = polityShort(qObj, seg.start) || '古国';
-                let pts: any, terminalKinds, travelPts, mouths, servedTowns;
+                let pts: Float32Array | number[] = [], terminalKinds: string[] | undefined = undefined, travelPts: number[] | Float32Array | undefined = undefined, mouths: WorkRiverMouth[] | undefined = undefined, servedTowns: number[] | undefined = undefined;
 
                 if (effectiveGeom === 'line') {
                     if (proto.id === 'work-grand-canal') {
@@ -547,8 +595,10 @@
                         terminalKinds = ['river', 'river'];
                     } else if (proto.id === 'work-isthmus-canal') {
                         if (!seg.cut) { seg.unlocatedReason = '缺少地峡两侧岸线'; continue; }
-                        pts = (terrainRoute as any)(...seg.cut, 'canal');
-                        if (!pts) { seg.unlocatedReason = '运河无法跨越地形'; continue; }
+                        const cut = seg.cut as [number, number, number, number];
+                        const canalPts = terrainRoute(cut[0], cut[1], cut[2], cut[3], 'canal');
+                        if (!canalPts) { seg.unlocatedReason = '运河无法跨越地形'; continue; }
+                        pts = canalPts;
                         terminalKinds = ['coast', 'coast'];
                     } else if (proto.id === 'work-great-wall' || proto.id === 'work-beacon-line') {
                         // 直接从全分辨率 regionF 提取真实边疆山脊界线（100% 与原版国界同源！）
@@ -565,18 +615,19 @@
                         if (existing) {
                             pts = existing;
                         } else {
-                            const anchors = [];
+                            const anchors: [number, number][] = [];
                             for (const r of seg.regions) {
                                 const c = cityInR(r);
                                 if (proto.style === 'rail') {
-                                    const town = (settlements.get(r) || []).map((i: any) => Cv.cities[i]).sort((a: any,b: any) => b.pop - a.pop)[0];
+                                    const town = (settlements.get(r) || []).map((i: number) => Cv.cities[i]).sort((a: { pop: number }, b: { pop: number }) => b.pop - a.pop)[0];
                                     if (town) anchors.push([town.x, town.y]);
                                 } else anchors.push(c ? [c.x, c.y] : [R.cx[r], R.cy[r]]);
                             }
                             if (anchors.length < 2) { seg.unlocatedReason = '缺少有效起终点'; continue; }
-                            const road=[];
+                            const road: number[] = [];
                             for(let j=1;j<anchors.length;j++){
-                                const leg=(terrainRoute as any)(...anchors[j-1],...anchors[j],proto.style);
+                                const [ax, ay] = anchors[j - 1], [bx, by] = anchors[j];
+                                const leg=terrainRoute(ax, ay, bx, by, proto.style);
                                 if(!leg){road.length=0;break;}
                                 for(let i=j===1?0:2;i<leg.length;i++)road.push(leg[i]);
                             }
@@ -586,7 +637,7 @@
                     }
                     pts = continuous(pts);
                     if (pts.length < 8) pts = resample(pts);
-                    if (pts.some((x: any, i: any) => !Number.isFinite(x) || i >= 2 && i % 2 === 0 && Math.abs(x - pts[i - 2]) > W / 4)) { seg.unlocatedReason = '线路坐标不连续'; continue; }
+                    if (pts.some((x: number, i: number) => !Number.isFinite(x) || i >= 2 && i % 2 === 0 && Math.abs(x - pts[i - 2]) > W / 4)) { seg.unlocatedReason = '线路坐标不连续'; continue; }
                 } else {
                     // 具体工程坐标点（河堤吸附真实大河、海塘吸附真实海岸、渠系/梯田/屯田/大坝/大桥/隧道落位真实地理核心点）
                     const r = seg.regions[0] || 1;
@@ -610,11 +661,11 @@
                     }
                     const crossing = proto.id === 'work-bridge' || proto.id === 'work-tunnel';
                     const reach = crossing ? 140 : proto.id === 'work-dam' ? 90 : 65;
-                    servedTowns = seg.regions.flatMap((r: any) => settlements.get(r) || [])
-                        .map((idx: any) => ({ idx, distance: km(px, py, Cv.cities[idx].x, Cv.cities[idx].y) }))
-                        .filter((c: any) => c.distance <= reach)
-                        .sort((a: any,b: any) => a.distance - b.distance)
-                        .slice(0, 3).map((c: any) => c.idx);
+                    servedTowns = (seg.regions as number[]).flatMap((r: number) => settlements.get(r) || [])
+                        .map((idx: number) => ({ idx, distance: km(px, py, Cv.cities[idx].x, Cv.cities[idx].y) }))
+                        .filter((c: { idx: number; distance: number }) => c.distance <= reach)
+                        .sort((a: { idx: number; distance: number }, b: { idx: number; distance: number }) => a.distance - b.distance)
+                        .slice(0, 3).map((c: { idx: number; distance: number }) => c.idx);
                     if (!servedTowns.length && DW.strength(seg.state)) { seg.unlocatedReason = '影响范围内没有常住城镇'; continue; }
                     if (si === 0 && !pointFarEnough(px, py)) { seg.unlocatedReason = '与邻近工程落点过近'; continue; }
                     pts = Float32Array.from([px, py]);
@@ -623,14 +674,14 @@
                     }
                 }
 
-                const terminals: any = effectiveGeom === 'line' ? anchorLineTerminals(pts, terminalKinds, proto.id==="work-imperial-road") : null;
+                const terminals: WorkTerminal[] | null = effectiveGeom === 'line' ? anchorLineTerminals(pts, terminalKinds, proto.id==="work-imperial-road") : null;
                 if (terminals && !publishableLine(pts)) { seg.unlocatedReason = '端点校正后线路不可用'; continue; }
-                if (mouths) terminals.forEach((t: any, i: any) => Object.assign(t, mouths[i]));
-                if(proto.style==='canal' && terminals){if((usedCanal as any)(...terminals)){ seg.unlocatedReason = '运河端点与既有水道重复'; continue; }canalSites.push(terminals);}
+                if (mouths && terminals) terminals.forEach((t: WorkTerminal, i: number) => Object.assign(t, mouths![i]));
+                if(proto.style==='canal' && terminals && terminals.length >= 2){if(usedCanal(terminals[0], terminals[1])){ seg.unlocatedReason = '运河端点与既有水道重复'; continue; }canalSites.push(terminals);}
                 // 铁路在途经城址设置站点，不能按区域人口另选不在线上的城市。
-                const railCities: any = [];
+                const railCities: number[] = [];
                 if (proto.style === 'rail') {
-                    const stops = [];
+                    const stops: { idx: number; j: number }[] = [];
                     for (const r of seg.regions) for (const idx of settlements.get(r) || []) {
                         const city = Cv.cities[idx];
                         for (let j = 0; j < pts.length; j += 2) {
@@ -645,18 +696,18 @@
                 }
                 let segRuler = seg.builder?.ruler || '';
                 if (!segRuler && qObj && Array.isArray(qObj.rulers) && qObj.rulers.length) {
-                    let cur: any = qObj.rulers[0];
+                    let cur: [number, string, string?] = qObj.rulers[0];
                     for (const row of qObj.rulers) {
                         if (row[0] > seg.start) break;
                         cur = row;
                     }
                     if (cur) segRuler = cur[2] ? cur[2] + cur[1] : (cur[1] || '');
                 }
-                const record: any = {
+                const record: WorkSegmentOut = {
                     pts,
                     sourceId: seg.sourceId, regions: seg.regions.slice(),
-                    cities: servedTowns ?? (railCities.length ? railCities : seg.regions.flatMap((r: any) => settlements.get(r) || [])
-                        .sort((a: any, b: any) => Cv.cities[b].pop - Cv.cities[a].pop).slice(0, 3)),
+                    cities: servedTowns ?? (railCities.length ? railCities : seg.regions.flatMap((r: number) => settlements.get(r) || [])
+                        .sort((a: number, b: number) => Cv.cities[b].pop - Cv.cities[a].pop).slice(0, 3)),
                     edges: (seg.edges || []).slice(),
                     builder: {
                         p: seg.builderP,
@@ -688,13 +739,13 @@
             const groups = effectiveGeom === 'line' ? joinLineSegments(segsOut) : [segsOut];
             const original = raw.segs.reduce((a: any, b: any) => b.start < a.start ? b : a);
             for (const segsOut of groups) {
-                const firstSeg = segsOut.map(s => source.get(s).seg).reduce((a, b) => b.start < a.start ? b : a);
+                const firstSeg = segsOut.map(s => source.get(s)!.seg).reduce((a, b) => b.start < a.start ? b : a);
                 const firstR = firstSeg.regions[0] || 1;
-                const suffix = firstSeg === original ? '' : ':part:' + raw.seq + ':' + source.get(segsOut[0]).si;
+                const suffix = firstSeg === original ? '' : ':part:' + raw.seq + ':' + source.get(segsOut[0])!.si;
                 const workId = 'k_' + hashHex(`${proto.id}:${firstR}:${firstSeg.start}${suffix}`);
                 let totalLen = 0, totalClimb = 0;
                 for (const seg of segsOut) {
-                    seg.id = workId + '_s' + source.get(seg).si;
+                    seg.id = workId + '_s' + source.get(seg)!.si;
                     if (!seg.terminals) continue;
                     const { len, climb } = lineStats(seg.pts);
                     seg.lenKm = len;
@@ -775,17 +826,17 @@
         for (const item of out) {
             if (item.proto !== 'work-beacon-line') continue;
             for (const seg of item.segs) {
-                const raw = source.get(seg).seg, edges = [...new Set(seg.edges)];
+                const raw = source.get(seg)!.seg, edges = [...new Set(seg.edges)];
                 const candidates = edges.length ? walls.filter(w => edges.filter(e => w.seg.edges.includes(e)).length / edges.length >= 0.30) : [];
                 const cover = candidates.find(w => w.seq === raw.supersededBy) ||
                     candidates.sort((a, b) => a.seg.start - b.seg.start)[0];
-                const event = seg.log.find((row: any) => row[1] === 'superseded');
-                seg.log = seg.log.filter((row: any) => row[1] !== 'superseded');
+                const event = seg.log.find((row: [number, string, string]) => row[1] === 'superseded');
+                seg.log = seg.log.filter((row: [number, string, string]) => row[1] !== 'superseded');
                 if (!cover) continue;
                 seg.supersededBy = cover.item.id;
                 const year = Math.max(seg.start, cover.seg.start);
                 seg.log.push(event?.[0] === year ? event : [year, 'superseded', '改筑砖石长城，旧烽燧并入新墙']);
-                seg.log.sort((a: any, b: any) => a[0] - b[0]);
+                seg.log.sort((a: [number, string, string], b: [number, string, string]) => a[0] - b[0]);
             }
             if (item.segs.every(s => s.supersededBy)) item.now = 'superseded';
         }
@@ -832,17 +883,23 @@
         const id = 'k_' + hashHex(`${protoId}:c${city.idx}:${startYear}`);
         const cName = city.name;
         const name = cName + proto.suffix;
+        const endYear = world?.Hc?.D?.E;
+        const finishedYear = startYear + 14;
+        const ongoing = nowState === 'build' || (Number.isFinite(endYear) && finishedYear > endYear);
+        const effectiveNow = ongoing ? 'build' : (nowState || 'active');
+        const log: [number, string, string][] = [[startYear, 'build', '伴生兴筑']];
+        if (!ongoing) log.push([finishedYear, 'active', '通水启用']);
         return {
             id, proto: proto.id, cat: proto.cat, geom: 'micro', style: proto.style, glyph: proto.glyph,
             name, alias: [], x: city.x, y: city.y, city: city.idx,
             segs: [{
                 id: id + '_s0', pts, travelPts: lakeCrossing ? pts : undefined, regions: city.r ? [city.r] : [], cities: [city.idx], edges: [],
                 builder: builder || { q: -1, lin: -1, country: '', ruler: '' },
-                start: startYear, done: startYear + 14,
-                log: [[startYear, 'build', '伴生兴筑'], [startYear + 14, 'active', '通水启用']],
-                now: nowState || 'active'
+                start: startYear, done: ongoing ? null : finishedYear,
+                log,
+                now: effectiveNow
             }],
-            now: nowState || 'active',
+            now: effectiveNow,
             lenKm: aqueduct ? 28 : lakeCrossing ? Math.max(1, Math.round(Math.hypot(dx * Math.cos((.5-city.y/H)*Math.PI),dy) * 2*Math.PI*world.cfg.radius/W)) : 6,
             areaKm2: 0, locks: 0, passes: [],
             legend: `${proto.desc}依附${cName}而建（${G.HistoryDate.label(startYear)}兴工），点开城市可见城内实景。`,
@@ -869,8 +926,8 @@
         const ports = C.cities.filter((c: any) => c.idx >= 0 && !c.fort && routes.get(c.idx)?.size >= 3);
         ports.sort((a: any,b: any) => routes.get(b.idx).size - routes.get(a.idx).size || Cv.cities[b.idx].pop - Cv.cities[a.idx].pop);
         for (const port of ports) {
-            const served: any = routes.get(port.idx);
-            const opened: any = Array.from(served.values()).sort((a: any,b: any) => a-b)[2];
+            const served = routes.get(port.idx) as Map<number, number>;
+            const opened = Array.from(served.values()).sort((a: number, b: number) => a - b)[2];
             const start = Math.ceil(Math.max(opened, port.founded, D.Y[5 * D.NN + port.r]));
             if (!Number.isFinite(start) || start + 14 > D.E) continue;
             const work = createMicroWork(world, 'work-breakwater', port, null, start, 'active');

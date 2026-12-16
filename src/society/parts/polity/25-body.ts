@@ -7,9 +7,9 @@
         // 松散政体在历史里自然生成：无主之地上的诸部，到了酋邦阶段（或在草原上放牧、在山林水泽渔猎）便会结成部落联盟、游牧部族或落后诸部，
         // 与城邦、王国一同参与历史——会扩张、被征服、分裂，出现城邑后归于一统、成为有都城的国家。快要自行发展出城邦的地方留给城邦。
         // 群岛上的诸部可以隔着不远的海峡结盟（南岛式的跨岛酋邦）。final：终局只把零星的无主小块并入邻国，不再凭空新立政体
-        function formLoose(y: any, final: any) {
-            const live = (p: any) => p >= 0 && PPol[p].died === null && !PPol[p].rebel && PPol[p].n > 0, rndL = final ? mulberry32Pol((h.seed | 0) + 91019) : rndLoose;
-            const cityNow = (r: any) => cityIn[r].some((i: any) => alivePol(CPol.cities[i], y));
+        function formLoose(y: number, final: boolean) {
+            const live = (p: number) => p >= 0 && PPol[p].died === null && !PPol[p].rebel && PPol[p].n > 0, rndL = final ? mulberry32Pol((h.seed | 0) + 91019) : rndLoose;
+            const cityNow = (r: number) => cityIn[r].some((i: number) => alivePol(CPol.cities[i], y));
             const ok = (r: any) => owner[r] < 0 && habitable(r) && human.total(r) > 0 && (final || y >= D.settlementYear[r] + 40 || sg[r] >= 3) && (final || (sg[r] < 3 ? Y[3 * NN + r] > y + 150 : !cityNow(r)));
             const seen = new Uint8Array(nR + 1), comps = [];
             for (let r0 = 1; r0 <= nR; r0++) {
@@ -410,6 +410,8 @@
                 }
                 if (!civilized(civ)) {
                     releaseTribes(p, cl, y);
+                    if (q.died === null && q.n > 0 && owner[q.cap] !== p)
+                        moveCapital(p, y, 'sack');
                     continue;
                 }
                 if (revolution) {
@@ -443,6 +445,10 @@
                     unrest[k] *= 0.6;
                     dead += shock(k, 0.03 + 0.03 * Math.min(1, famine[k] || 0), 'revolt', y);
                 } // 揭竿之地：官军与义军反复拉锯
+                if (q.died === null && q.n === 0)
+                    kill(p, y, rb);
+                else if (q.died === null && q.n > 0 && owner[q.cap] !== p)
+                    moveCapital(p, y, 'sack');
                 ev(y, 'revolt', { p: rb, q: p, r: seat, rtype, cause: c0, famine: famine[r] > 0.3, dead });
             }
             // 起义的结局：被镇压 / 坚持六十年割据成国 / 朝廷先亡则自立

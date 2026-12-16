@@ -29,13 +29,14 @@ const convertedOutputs = [
   "bank-housing.js", "detail.js", "site.js", "harbor-access.js", "validate.js", "worker-entry.js",
 ];
 
+// 全部已转 TS 城图模块（含顶部 3 个已转 TS 的机构/水桥模块 + 62 个转换输出）统一走当前城镇批戳（与 town-view.js BUILD 同步）。
+const TOWN_STAMP = "1705-town7";
 const lines = [
-  'importScripts("institution-placement.js?build=1703r1", "institution-grounds.js?build=1703r1", "bridge-water.js?build=1703r1");',
-  'importScripts("../data/wonders.js?build=1705-fix6", "civic-prefabs.js?build=1703r1");',
-  'importScripts("../core/ancient-uplands.js?build=1705-fix6", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");',
+  `importScripts("institution-placement.js?build=${TOWN_STAMP}", "institution-grounds.js?build=${TOWN_STAMP}", "bridge-water.js?build=${TOWN_STAMP}");`,
+  'importScripts("../data/wonders.js?build=1705-fix8", "civic-prefabs.js?build=1703r1");',
+  'importScripts("../core/ancient-uplands.js?build=1705-fix8", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");',
 ];
-// 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）；全部 62 个转换模块统一走当前城镇批戳（与 town-view.js BUILD 同步）。
-const TOWN_STAMP = "1705-town6";
+// 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）。
 for (let i = 0; i < convertedOutputs.length; i += 10) {
   const chunk = convertedOutputs.slice(i, i + 10);
   lines.push(`importScripts(${chunk.map((n) => `"${n}?build=${TOWN_STAMP}"`).join(", ")});`);

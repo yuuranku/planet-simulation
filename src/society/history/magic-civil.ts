@@ -61,7 +61,43 @@
         };
     }
 
-    const types: any = {
+    type MagicCityKind = 'tower' | 'college' | 'cloud' | 'shrine' | 'ward' | 'mine' | 'port' | 'veil';
+    type MagicWorkEffect = 'canal' | 'weather' | 'gate' | 'seal';
+    interface MagicCityRecord {
+        pop: number;
+        tier?: string;
+        capital?: unknown;
+        seat?: unknown;
+        type?: string;
+        x: number;
+        y: number;
+        magicCity?: unknown;
+    }
+    interface MagicWonderSite {
+        city: number;
+        proto: string;
+        now: string;
+        base?: string;
+    }
+    interface MagicNodeRef {
+        name?: string;
+    }
+    interface MagicSchoolRef {
+        name: string;
+        color: string;
+    }
+    interface MagicLocateResult {
+        mana: number;
+        node: MagicNodeRef | null;
+        school: MagicSchoolRef;
+    }
+    interface MagicCivilWorld {
+        M: { settings: { intensity: number; seed: number; society: number } };
+        Cv: { cities: MagicCityRecord[] };
+        cfg: { seed: number };
+    }
+
+    const types: Record<MagicCityKind, [string, string, string]> = {
         tower:   ['法师塔城','法师塔','法师轮班守望塔顶的风标。标影越过铜环，街市便要停用法器，给灵脉留出回流的时间。'],
         college: ['学院城','魔法学院','学徒以绘制风图结业。每年有一半课时用来丈量井水和田亩，校正下一季的施法限额。'],
         cloud:   ['浮空城','传送阵','城内把每座宅院的承重刻在门楣上。传送阵收下多少货物，就要送走等重的石料。'],
@@ -72,14 +108,14 @@
         veil:    ['幻影城','镜影工坊','城中有两套街名。雾起时门牌上只留下倒影，邮差随身带着小镜子辨认去路。']
     };
 
-    function chooseCity(c: any, tags: any, mana: number, society: number, draw: number) {
+    function chooseCity(c: MagicCityRecord, tags: Set<string>, mana: number, society: number, draw: number): MagicCityKind | undefined {
         const has = (t: string) =>tags.has(t);
-        if (mana<12) return;
+        if (mana<12) return undefined;
         const major=c.tier==='metropolis'||c.tier==='city'||c.capital!=null||c.pop>=16000;
         const special=has('leyNode')||has('leyLine')||has('magic-isle')||has('magic-rift')||has('magic-miasma')||has('magic-crystal')||has('magic-storm');
-        if(!major && !special && !has('manaHigh')) return;
+        if(!major && !special && !has('manaHigh')) return undefined;
         const chance=[.05,.31,.57,.42][society]*(.28+mana/80+(major ? .32 : 0)+(special ? .86 : 0));
-        if(draw>=chance) return;
+        if(draw>=chance) return undefined;
         if(has('magic-rift')||has('magic-miasma')) return 'ward';
         if(has('magic-isle')) return 'cloud';
         if(has('magic-crystal')) return 'mine';
@@ -89,10 +125,11 @@
         if(has('strongNode')) return 'tower';
         if(major && society!==0 && c.pop>=2800) return 'college';
         if(has('leyLine')||has('manaHigh')) return 'tower';
+        return undefined;
     }
 
     // 浓度通过魔力场影响法师人数。已形成的学院城按生源与传授方式分院。
-    function schoolPlan(c: any, key: string, tags: any, mana: number, society: number, level: string) {
+    function schoolPlan(c: MagicCityRecord, key: MagicCityKind, tags: Set<string>, mana: number, society: number, level: string) {
         const students=c.pop*(c.capital!=null ? 1.3 : c.seat!=null ? 1.15 : 1)*[0,1,.8,.6][society];
         let colleges=0;
         if (key==='college' && society!==0) {
@@ -105,25 +142,25 @@
         return {level,colleges,workshop};
     }
 
-    function cities(world: any, locate: any, wonders: any) {
+    function cities(world: MagicCivilWorld, locate: (x: number, y: number, tags: Set<string>) => MagicLocateResult, wonders: MagicWonderSite[]): void {
         const {M,Cv}=world, {cities}=Cv, settings=M.settings;
         const level=settings.intensity<.8 ? '低魔' : settings.intensity<1.3 ? '中魔' : '高魔';
-        const floating=new Set(wonders.filter((w: any)=>w.proto==='city-floating').map((w: any)=>w.city));
-        const institutions=new Map();
+        const floating=new Set(wonders.filter((w: MagicWonderSite)=>w.proto==='city-floating').map((w: MagicWonderSite)=>w.city));
+        const institutions=new Map<number, MagicWonderSite>();
         for(const w of wonders) if(w.city>=0 && w.proto.startsWith('magic-') && ['whole','hurt'].includes(w.now))
             institutions.set(w.city,w);
         for(let i=0;i<cities.length;i++){
             const c=cities[i];
             delete c.magicCity;
             if(!c.pop || c.tier==='site') continue;
-            const tags=new Set(), {mana,node,school}=locate(c.x,c.y,tags);
+            const tags=new Set<string>(), {mana,node,school}=locate(c.x,c.y,tags);
             if(tags.has('magic-null')) continue;
             let seed=Math.imul(i+1,0x9e3779b1) ^ world.cfg.seed ^ settings.seed;
             seed=Math.imul(seed^(seed>>>16),0x85ebca6b);
             const draw=((seed^(seed>>>13))>>>0)/4294967296;
             const w=institutions.get(i);
-            const key=floating.has(i)?'cloud':chooseCity(c,tags,mana,settings.society,draw)
-                ||(w && (w.base==='academy'?'college':w.base==='sanctuary'?'shrine':'tower'));
+            const key: MagicCityKind | undefined=floating.has(i)?'cloud':chooseCity(c,tags,mana,settings.society,draw)
+                ||(w ? (w.base==='academy'?'college':w.base==='sanctuary'?'shrine':'tower') : undefined);
             if(!key) continue;
             const [kind,institution,lore]=types[key];
             c.magicCity={key, kind, legendary:key==='veil', institution, lore, wind:school.name, color:school.color,
@@ -160,16 +197,17 @@
             const r=R.regionOf[Math.floor(y/2)*(M.W/2)+col];
             if(r>0) linked.add(r);
         }
-        function work(id: string, regs: any) {
+        function work(id: string, regs: number[]): MagicWorkEffect | undefined {
             const mana = (r: number) =>M.mana[cells[r]], threshold=[67,45,39,43][society];
-            if(!regs.some((r: any)=>mana(r)>=threshold)) return;
+            if(!regs.some((r: number)=>mana(r)>=threshold)) return undefined;
             if(['work-grand-canal','work-isthmus-canal','work-irrigation','work-qanat'].includes(id)
-                && regs.some((r: any)=>linked.has(r))) return 'canal';
+                && regs.some((r: number)=>linked.has(r))) return 'canal';
             if(['work-irrigation','work-dam','work-seawall','work-levee','work-terraces'].includes(id))
                 return 'weather';
             if(['work-imperial-road','work-plank-road'].includes(id) && regs.length>=2 &&
                 mana(regs[0])>=threshold*.7 && mana(regs[regs.length-1])>=threshold*.7) return 'gate';
-            if(id==='work-great-wall' && danger && (danger>=2 || regs.some((r: any)=>hazardous.has(r)))) return 'seal';
+            if(id==='work-great-wall' && danger && (danger>=2 || regs.some((r: number)=>hazardous.has(r)))) return 'seal';
+            return undefined;
         }
         // 裂隙只在本纪元振幅最大的几次魔潮中爆发，每处至多一次。
         // 记录当轮的居民和封印，不能用推演终局的工程状态替代当时情况。

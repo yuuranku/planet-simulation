@@ -508,24 +508,25 @@
         if (geography) {
             // 历史中的工程记录及原工址不可被重算覆写。陆地被淹后停止套用原地改良。
             const h = base.hist, { Pol, R } = world.Hc;
-            const eligible = (i: any) => geography.domain[i] && !geography.ice[i];
-            const lost = new Set();
-            const works = Pol.worksRaw.map((w: any) => ({ ...w, segs:w.segs
-                .filter((s: any) => {
-                    if (!Number.isInteger(s.siteCell) || eligible(s.siteCell)) return true;
+            const eligible = (i: number) => Boolean(geography.domain[i] && !geography.ice[i]);
+            const lost = new Set<unknown>();
+            const works = Pol.worksRaw.map((w: Record<string, unknown> & { segs: Array<Record<string, unknown>> }) => ({ ...w, segs:w.segs
+                .filter((s) => {
+                    if (!Number.isInteger(s.siteCell) || eligible(s.siteCell as number)) return true;
                     lost.add(s.sourceId);
                     return false;
                 })
-                .map((s: any)=>({...s})) }));
-            cv.works = lost.size ? base.works.map((w: any) => {
-                if (!w.segs?.some((s: any) => lost.has(s.sourceId))) return w;
-                return { ...w, segs:w.segs.map((s: any) => lost.has(s.sourceId) ? { ...s, siteLost:true } : s) };
-            }) : base.works;
+                .map((s)=>({...s})) }));
+            const sourceWorks = Array.isArray(cv.works) ? cv.works : base.works;
+            cv.works = lost.size && Array.isArray(sourceWorks) ? sourceWorks.map((w: Record<string, unknown> & { segs?: Array<Record<string, unknown>> }) => {
+                if (!w?.segs?.some((s) => lost.has(s.sourceId))) return w;
+                return { ...w, segs:w.segs.map((s) => lost.has(s.sourceId) ? { ...s, siteLost:true } : s) };
+            }) : sourceWorks;
             const terrain = { ...h, ...geography, pot:geography.agri,
-                oasisSites:(h.oasisSites || []).filter((s: any)=>eligible(s.cell)) };
+                oasisSites:(h.oasisSites || []).filter((s: { cell: number })=>eligible(s.cell)) };
             const { agriculture } = G.HistoryWorksSim.shapeLand(terrain, R, works);
             cv.agri = agriculture;
-            cv.cultivated = Float32Array.from(agriculture, (value: any, i: any) => Math.max(0, value-geography.agri[i]));
+            cv.cultivated = Float32Array.from(agriculture, (value: number, i: number) => Math.max(0, value-geography.agri[i]));
         }
     }
 

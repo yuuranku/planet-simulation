@@ -590,8 +590,11 @@
             if (!t || t.tagName !== 'BUTTON')
                 return;
             if (t.dataset.xp === 'close') {
-                if (job)
-                    job.cancel();
+                if (job) {
+                    const old = job;
+                    job = null;
+                    old.cancel();
+                }
                 return dlg.close();
             }
             if (t.dataset.xp === 'cancel')
@@ -677,13 +680,21 @@
         if (p != null)
             bar.firstElementChild.style.width = (Math.max(0, Math.min(1, p)) * 100).toFixed(1) + '%';
     }
+    let jobSeq = 0;
     function open(): void {
         if (!app()?.data)
             return app()?.toast?.('先创建或打开一个世界');
         if (!dlg)
             build();
-        if (!job)
+        if (job && (job.cancelled || job.d !== app()?.data)) {
+            const old = job;
+            job = null;
+            old.cancel();
+        }
+        if (!job) {
             initState();
+            $('[data-xp="cancel"]', dlg).hidden = true;
+        }
         const w = world();
         $('.xp-sub', dlg).textContent = `${w.name} · 网格 ${w.W} × ${w.H} · 每格约 ${w.km.toFixed(1)} km`;
         draw();
@@ -695,24 +706,36 @@
         }
         if (S.tab !== 'layers' && (!scan || scan.d !== w.d))
             scanRange().then(() => { if (dlg.open && !job)
-                draw(); }, (error: any) => console.warn(error));
+                draw(); }, (error: unknown) => console.warn(error));
     }
     // ---------- 导出任务 ----------
-    function startJob(): any {
-        const j = { cancelled: false, t0: performance.now(), cancel() { this.cancelled = true; status('正在停止…', null); } };
+    function startJob(): { id: number; d: unknown; cancelled: boolean; t0: number; cancel(): void } {
+        const j = {
+            id: ++jobSeq,
+            d: app()?.data,
+            cancelled: false,
+            t0: performance.now(),
+            cancel() {
+                this.cancelled = true;
+                if (job === this) status('正在停止…', null);
+            }
+        };
         job = j;
         $('[data-xp="cancel"]', dlg).hidden = false;
         draw();
         return j;
     }
-    function endJob(): void {
+    function endJob(j: { id: number }): void {
+        if (job !== j) return;
         job = null;
         $('[data-xp="cancel"]', dlg).hidden = true;
         draw();
     }
     const CANCEL = new Error('已停止');
-    const check = (j: any): void => { if (j.cancelled)
-        throw CANCEL; };
+    const check = (j: { cancelled: boolean; d?: unknown }): void => {
+        if (j.cancelled || (j.d !== undefined && app()?.data !== j.d))
+            throw CANCEL;
+    };
     async function run(): Promise<void> {
         if (job)
             return;
@@ -728,15 +751,17 @@
                 await exportTopics(j, w);
         }
         catch (error) {
-            if (error === CANCEL)
-                status('已停止，没有生成文件。');
-            else {
-                console.error(error);
-                status('导出失败：' + esc((error as any).message || error));
+            if (job === j) {
+                if (error === CANCEL)
+                    status('已停止，没有生成文件。');
+                else {
+                    console.error(error);
+                    status('导出失败：' + esc(error instanceof Error ? error.message : String(error)));
+                }
             }
         }
         finally {
-            endJob();
+            endJob(j);
         }
     }
     function eta(j: any, done: number, total?: any): string {
@@ -772,7 +797,7 @@
         }, S.shift);
         check(j);
         const { levels, base } = svgLevels(), d = w.d;
-        const use = levels.filter((l: any) => l.v === 0 || (l.v < mx && l.v > mn));
+        const use = levels.filter((l: { v: number }) => l.v === 0 || (l.v < mx && l.v > mn));
         const lineW = Math.max(0.35, ow / 6000);
         const measuredStrokes: Record<string, number> = {};
         if (o.rivers && d.rivers?.widths)
@@ -789,10 +814,10 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1705-fix6');
-        const blob: any = await new Promise((resolve: any, reject: any) => {
+        const worker = new Worker('app/export-worker.js?build=1705-fix8');
+        const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
-            worker.onmessage = ({ data }: any) => {
+            worker.onmessage = ({ data }: MessageEvent) => {
                 if (data.type === 'progress')
                     status(`描绘 ${esc(data.label)}`, 0.45 + data.p * 0.55);
                 else if (data.type === 'done')
@@ -800,7 +825,7 @@
                 else
                     reject(new Error(data.message));
             };
-            worker.onerror = (e: any) => reject(new Error(e.message || '描绘线程出错'));
+            worker.onerror = (e: ErrorEvent) => reject(new Error(e.message || '描绘线程出错'));
             worker.onmessageerror = () => reject(new Error('无法读取高程图导出结果'));
             worker.postMessage({ w: ow, h: oh, field, lake, levels: use, opts }, [field.buffer, ...(lake ? [lake.buffer] : [])]);
         }).finally(() => worker.terminate());

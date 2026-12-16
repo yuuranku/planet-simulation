@@ -84,15 +84,15 @@ declare const procedural: any;
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exerodeKernel || !exerodeKernel.memory || ['erode_buffer','erode_finish','erode_prepare','erode_rng_state','erode_run','erode_seed'].some(n => typeof exerodeKernel[n] !== 'function')) { bindErodeFallback(); return; }
         erodeKernel = exerodeKernel;
-        registerWasmTrapPl(exerodeKernel, bindErodeFallback);
+        registerWasmTrapPl(exerodeKernel, () => { if (erodeKernel === exerodeKernel) bindErodeFallback(); });
     }
     function bindErodeFallback() {
         erodeKernel = null; // JS 兜底即下方 erodeJs 原实现
     }
-    function erode(elev: Float32Array, W: number, H: number, count: number, rnd: any, onP: any, locked: any) {
+    function erode(elev: Float32Array, W: number, H: number, count: number, rnd: any, onP: ((f: number) => void) | null | undefined, locked: Uint8Array | null | undefined) {
         // Rust 路：随机流必须是带状态读写口的 mulberry32（续流消费与 JS 原实现一致）；
         // 分段推进，每段回报一次进度（与原实现相同的 32768 步进），跑完把状态写回 rnd。
-        if (erodeKernel && count > 0 && Number.isInteger(W) && W > 0 && Number.isInteger(H) && H > 0 && elev.length === W * H && rnd && typeof rnd.getState === 'function' && typeof rnd.setState === 'function') {
+        if (erodeKernel && Number.isInteger(count) && count > 0 && Number.isInteger(W) && W > 0 && Number.isInteger(H) && H > 0 && elev.length === W * H && (!locked || locked.length === W * H) && rnd && typeof rnd.getState === 'function' && typeof rnd.setState === 'function') {
             const kernel = erodeKernel;
             let inCallback = false;
             try {
@@ -121,7 +121,7 @@ declare const procedural: any;
                 }
             } catch (e) {
                 if (inCallback) throw e;
-                poisonWasmPl(kernel, bindErodeFallback); /* 内核 trap 后联动熔断同实例，避免 RefCell/影栈毒化；落回 JS 原实现 */
+                poisonWasmPl(kernel, () => { if (erodeKernel === kernel) bindErodeFallback(); }); /* 内核 trap 后联动熔断同实例，避免 RefCell/影栈毒化；落回 JS 原实现 */
             }
         }
         erodeJs(elev, W, H, count, rnd, onP, locked);

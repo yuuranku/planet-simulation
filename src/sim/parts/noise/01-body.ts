@@ -243,13 +243,13 @@
     // 所有判断“是不是海”的地方（设色、河口、港口、城市）都用它，彼此一致；远离海岸时与 surface 完全相同。
     const coastN = simplex3(424242);
     const trapMapNoi: WeakMap<object, Set<() => void>> = ((G as any).__atlasWasmTraps ||= new WeakMap());
-    function registerWasmTrapNoi(ex: any, fb: () => void) {
+    function registerWasmTrapNoi(ex: object | null | undefined, fb: () => void) {
         if (!ex || typeof ex !== 'object') return;
         let set = trapMapNoi.get(ex);
         if (!set) trapMapNoi.set(ex, set = new Set());
         set.add(fb);
     }
-    function poisonWasmNoi(ex: any, fb: () => void) {
+    function poisonWasmNoi(ex: object | null | undefined, fb: () => void) {
         const set = ex && trapMapNoi.get(ex);
         if (set) {
             trapMapNoi.delete(ex);
@@ -263,7 +263,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exproxKernel || !exproxKernel.memory || ['prox_buffer','prox_prepare','prox_run'].some(n => typeof exproxKernel[n] !== 'function')) { bindCoastProxFallback(); return; }
         proxKernel = exproxKernel;
-        registerWasmTrapNoi(exproxKernel, bindCoastProxFallback);
+        registerWasmTrapNoi(exproxKernel, () => { if (proxKernel === exproxKernel) bindCoastProxFallback(); });
     }
     function bindCoastProxFallback() {
         proxKernel = null; // JS 兜底即 coastProx/shoreGrade 的原实现
@@ -281,7 +281,7 @@
             const prox = new Float32Array(memory.buffer, prox_buffer(1), A.length).slice();
             const grd = grade ? new Float32Array(memory.buffer, prox_buffer(2), A.length).slice() : null;
             return { prox, grd };
-        } catch (e) { poisonWasmNoi(kernel, bindCoastProxFallback); return null; }
+        } catch (e) { poisonWasmNoi(kernel, () => { if (proxKernel === kernel) bindCoastProxFallback(); }); return null; }
     }
     function coastProx(A: any, W: number, H: number) {
         let P = CTX.proxCache.get(A);
@@ -518,7 +518,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exsdKernel || !exsdKernel.memory || ['sd_buffer','sd_prepare','sd_run'].some(n => typeof exsdKernel[n] !== 'function')) { bindCoastSDFallback(); return; }
         sdKernel = exsdKernel;
-        registerWasmTrapNoi(exsdKernel, bindCoastSDFallback);
+        registerWasmTrapNoi(exsdKernel, () => { if (sdKernel === exsdKernel) bindCoastSDFallback(); });
     }
     function bindCoastSDFallback() {
         sdKernel = null; // JS 兜底即下方 coastSD 的原两遍倒角距离变换
@@ -529,7 +529,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exdtKernel || !exdtKernel.memory || ['dt_buffer','dt_prepare','dt_run'].some(n => typeof exdtKernel[n] !== 'function')) { bindCoastDtFallback(); return; }
         dtKernel = exdtKernel;
-        registerWasmTrapNoi(exdtKernel, bindCoastDtFallback);
+        registerWasmTrapNoi(exdtKernel, () => { if (dtKernel === exdtKernel) bindCoastDtFallback(); });
     }
     function bindCoastDtFallback() {
         dtKernel = null; // JS 兜底即 buildCoastDT 内的种子+edt1 原实现
@@ -551,7 +551,7 @@
             new Float64Array(memory.buffer, dt_buffer(2), n).set(rs);
             dt_run();
             return new Float32Array(memory.buffer, dt_buffer(1), m * m).slice();
-        } catch (e) { poisonWasmNoi(kernel, bindCoastDtFallback); return null; }
+        } catch (e) { poisonWasmNoi(kernel, () => { if (dtKernel === kernel) bindCoastDtFallback(); }); return null; }
     }
     function coastSDRust(A: any, W: number, H: number, globalH: number, firstRow: number) {
         if (!sdKernel || !Number.isInteger(W) || W <= 0 || !Number.isInteger(H) || H <= 0 || A.length !== W * H)
@@ -564,7 +564,7 @@
             new Float32Array(memory.buffer, sd_buffer(0), A.length).set(A);
             sd_run();
             return new Float32Array(memory.buffer, sd_buffer(1), A.length).slice();
-        } catch (e) { poisonWasmNoi(kernel, bindCoastSDFallback); return null; }
+        } catch (e) { poisonWasmNoi(kernel, () => { if (sdKernel === kernel) bindCoastSDFallback(); }); return null; }
     }
     function coastSD(A: any, W: number, H: number, globalH: number = H, firstRow: number = 0) {
         let S = CTX.sdCache.get(A);

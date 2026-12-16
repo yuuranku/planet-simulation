@@ -174,6 +174,14 @@ impl CoastDt {
 
     fn run(&mut self) {
         let n = self.n;
+        if n < 20 || self.cv.len() < n * n {
+            return;
+        }
+        let m = tile_m(n);
+        let off = (DT_MARGIN * DT_RES - 1.0) as usize;
+        if m == 0 || m + off > n || self.out.len() < m * m {
+            return;
+        }
         self.seed(true);
         self.pass();
         let to_sea = std::mem::take(&mut self.f);
@@ -183,8 +191,6 @@ impl CoastDt {
         let to_land = std::mem::take(&mut self.f);
         self.f = to_sea;
         let to_sea = &self.f;
-        let m = tile_m(n);
-        let off = (DT_MARGIN * DT_RES - 1.0) as usize;
         for j in 0..m {
             for i in 0..m {
                 let k = (j + off) * n + i + off;

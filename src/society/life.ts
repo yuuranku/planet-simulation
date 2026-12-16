@@ -3,7 +3,110 @@
  * 本模块从不改写世界人口、战争和随机数；所有“时局”都读自已推演完成的历史。 */
 (function (G: any) {
     'use strict';
-    const VERSION = 3, LEGACY_VERSION = 2, Q = () => G.HistoryQuery, LP = () => G.LifePaths, clone = (x: any) => JSON.parse(JSON.stringify(x));
+    interface LifeCity {
+        id?: number;
+        r: number;
+        tier: string;
+        type?: string;
+        founded: number;
+        ruined?: number;
+        x: number;
+        y: number;
+        name?: string;
+    }
+    interface LifeCityCandidate {
+        id: number;
+        w: number;
+        d?: number;
+        detour?: boolean;
+        spot?: { r: number; e?: LifeWorldEvent; war?: LifeWarEffect };
+        fort?: LifeFort;
+        cap?: LifeWorldEvent;
+    }
+    interface LifeWarEffect {
+        startYear: number;
+        regions?: number[];
+        exposure?: { region: number; combat?: boolean }[];
+        text?: string;
+        id?: unknown;
+        campaignId?: unknown;
+        severity: number;
+        kind?: string;
+    }
+    interface LifeFort {
+        name: string;
+        year: number;
+        region: number;
+        x: number;
+        y: number;
+        statusLog: unknown;
+    }
+    interface LifeCampaign {
+        id: unknown;
+        startTime: number;
+        endTime: number;
+        resultTime: number;
+        attacker: number;
+        defender: number;
+        source: number;
+        target: number;
+        status: string;
+        objective?: string;
+        route?: { points?: number[][]; kind?: string; km?: number };
+        plan?: { muster?: number; contact?: number };
+        control?: { to?: number };
+        tactics?: { side: string; label: string }[];
+        timeline?: { phase: string; at: number }[];
+        forces?: Record<string, { mobilized: number; travelDays?: number; deaths?: Record<string, number>; groups?: unknown[] }>;
+    }
+    interface LifeWorldEvent {
+        id?: unknown;
+        kind: string;
+        time: number;
+        year?: number;
+        month?: number;
+        text: string;
+        p: number;
+        q?: number;
+        r: number;
+        city?: number | null;
+        religion?: number | null;
+    }
+    interface LifeWorldIndex {
+        byYear: Map<number, LifeWorldEvent[]>;
+        campByYear: Map<number, LifeCampaign[]>;
+        campByPolity: Map<number, LifeCampaign[]>;
+        cityByRegion: Map<number, number[]>;
+        fortsByYear: Map<number, LifeFort[]>;
+        warByYear: Map<number, LifeWarEffect[]>;
+        W: number;
+        kmPerUnit: number;
+    }
+    interface LifePopGroup {
+        region: number;
+        species: string | number;
+        culture: number;
+        religion: number;
+        population: number;
+    }
+    interface LifeSimulateOpts {
+        cal: { daysPerYear: number; hoursPerDay: number; earthYearsPerYear: number; ageUnit: string };
+        year: number;
+        birthYear: number;
+        birthTime: number;
+        anchor: { exists: boolean; regions: number[] };
+        place: { kind: string; id: number; region: number; owner: number; name: string; x: number; y: number };
+        population: { year: number; calculatedThroughYear: number; source: string; groups: LifePopGroup[] };
+        groups: LifePopGroup[];
+    }
+    interface LifeOutcomeTask {
+        type: string;
+        at: number;
+        campaignId: unknown;
+        world: unknown;
+        dead: boolean;
+    }
+    const VERSION = 3, LEGACY_VERSION = 2, Q = () => G.HistoryQuery, LP = () => G.LifePaths, clone = <T>(x: T): T => JSON.parse(JSON.stringify(x));
     const CLASSES: Record<string, string> = { labor: '劳作家庭', craft: '工匠家庭', trade: '商贾家庭', learned: '文书家庭' };
     const OCCUPATIONS: Record<string, string> = { gatherer: '采集者', farmer: '农人', herder: '牧人', laborer: '雇工', artisan: '工匠', merchant: '商贩', scribe: '文书', caregiver: '照料者' };
     const NAV_MAX = 64;
@@ -11,8 +114,8 @@
         n ^= c.charCodeAt(0);
         n = Math.imul(n, 16777619);
     } return n >>> 0; }
-    function random(seed: any): () => number { let a = hash(seed); return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
-    function draw(list: any[],rnd: () => number,weight: (x: any) => number= (x: any) => x.population) { const sum = list.reduce((v: any,x: any) => v + weight(x), 0); if (!(sum > 0))
+    function random(seed: string): () => number { let a = hash(seed); return () => { a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+    function draw<T>(list: T[], rnd: () => number, weight: (x: T) => number = (x: T) => (x as { population?: number }).population ?? 0): T { const sum = list.reduce((v: number, x: T) => v + weight(x), 0); if (!(sum > 0))
         throw Error('没有符合条件的候选。'); let pick = rnd() * sum; for (const x of list) {
         pick -= weight(x);
         if (pick <= 0)
@@ -113,14 +216,14 @@
         return { cal, year, birthYear: by, birthTime, anchor, place: at, population: pop, groups };
     }
     // ---------- 时局索引：一次整理，按年份查询 ----------
-    const INDEX = new WeakMap(), LANDS = new WeakMap(), LAND = (h: any) => { let m = LANDS.get(h); if (!m)
+    const INDEX = new WeakMap<object, LifeWorldIndex>(), LANDS = new WeakMap(), LAND = (h: any) => { let m = LANDS.get(h); if (!m)
         LANDS.set(h, m = new Map()); return m; };
-    function worldIndex(h: any) {
+    function worldIndex(h: any): LifeWorldIndex {
         if (INDEX.has(h))
-            return INDEX.get(h);
-        const push = (m: any,k: any,v: any) => { let a = m.get(k); if (!a)
+            return INDEX.get(h)!;
+        const push = <K, V>(m: Map<K, V[]>, k: K, v: V): void => { let a = m.get(k); if (!a)
             m.set(k, a = []); a.push(v); };
-        const byYear = new Map(), campByYear = new Map(), campByPolity = new Map(), cityByRegion = new Map(), fortsByYear = new Map(), warByYear = new Map();
+        const byYear = new Map<number, LifeWorldEvent[]>(), campByYear = new Map<number, LifeCampaign[]>(), campByPolity = new Map<number, LifeCampaign[]>(), cityByRegion = new Map<number, number[]>(), fortsByYear = new Map<number, LifeFort[]>(), warByYear = new Map<number, LifeWarEffect[]>();
         for (const e of h.events || []) {
             if (e.kind === 'campaign' || e.kind === 'fortStatus')
                 continue;
@@ -136,14 +239,14 @@
         }
         for (const e of h.military?.effects || [])
             push(warByYear, Math.floor(e.startYear), e);
-        h.cities.forEach((c: any,i: any) => push(cityByRegion, c.r, i));
+        h.cities.forEach((c: LifeCity, i: number) => push(cityByRegion, c.r, i));
         for (const f of h.forts || [])
             push(fortsByYear, Math.floor(f.year), f);
         const W = h.FW || h.W * 2, result = { byYear, campByYear, campByPolity, cityByRegion, fortsByYear, warByYear, W, kmPerUnit: 2 * Math.PI * (h.Rkm || 6371) / W };
         INDEX.set(h, result);
         return result;
     }
-    function yearsOf(map: any,from: number,to: number) { const out = []; for (let y = Math.floor(from); y <= Math.floor(to); y++) {
+    function yearsOf<T>(map: Map<number, T[]>, from: number, to: number): T[] { const out: T[] = []; for (let y = Math.floor(from); y <= Math.floor(to); y++) {
         const a = map.get(y);
         if (a)
             for (const x of a)
@@ -225,7 +328,7 @@
             return best.result;
         throw Error('这个年龄与地点条件下没有找到存活样本。请降低年龄或调整出生日期。');
     }
-    function simulate(h: any,cfg: any,req: any,opts: any,attempt: any,navigate: any) {
+    function simulate(h: any,cfg: any,req: any,opts: LifeSimulateOpts,attempt: number,navigate: any) {
         const rnd = random(req.seed + ':life:' + attempt), { cal, birthYear, population } = opts, idx = worldIndex(h), group = draw(opts.groups, rnd), species = h.human.species[group.species];
         G.HumanRules.validateLibrary(species, 'species');
         const biology = species.life, lib = definition(h, cfg, group.culture) || borrowedLib(h, cfg, group.region, opts.birthTime, species.id), custom = customName(req.name), personName = custom || nameOf(lib, rnd);
@@ -262,10 +365,10 @@
             dx -= W; if (dx < -W / 2)
             dx += W; const dy = h.cy[c.r] - c.y, l = Math.hypot(dx, dy), out = l > .5 ? [{ x: c.x + dx / l * 1.5, y: c.y + dy / l * 1.5 }] : []; for (const [a, b] of [[0, 1], [-1, 0], [-2, -2], [2, 2], [0, -1], [1, 0]])
             out.push({ x: c.x + a, y: c.y + b }); return out; };
-        const probed = new Set(), blocked = new Set(), seenWorld = new Set(), seenFamine = new Set(), pendingOutcomes: any[] = [], served = new Map(), works: any[] = [], branches: any[] = [], preached: any[] = [];
+        const probed = new Set<number>(), blocked = new Set<string>(), seenWorld = new Set<unknown>(), seenFamine = new Set<string>(), pendingOutcomes: LifeOutcomeTask[] = [], served = new Map<number, { name: string; from: number }>(), works: { title: string; form: string }[] = [], branches: string[] = [], preached: { r: number; f: number; before: number; name: string }[] = [];
         const residentEnd = req.mode === 'resident' ? (G.HistoryDate.index(req.year) + 1) / 12 : -Infinity, locked = () => clock < residentEnd;
-        const W = idx.W, dist = (a: any,b: any) => { let dx = Math.abs(a.x - b.x); dx = Math.min(dx, W - dx); return Math.hypot(dx, a.y - b.y); };
-        const pick = (a: any) => a[Math.floor(rnd() * a.length) % a.length], chance = (x: any) => rnd() < x, clamp = (v: any,a: any,b: any) => Math.max(a, Math.min(b, v));
+        const W = idx.W, dist = (a: { x: number; y: number }, b: { x: number; y: number }): number => { let dx = Math.abs(a.x - b.x); dx = Math.min(dx, W - dx); return Math.hypot(dx, a.y - b.y); };
+        const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length) % a.length], chance = (x: number): boolean => rnd() < x, clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
         const ageAt = (t: number) => (t - opts.birthTime) * cal.earthYearsPerYear;
         // 官称随效力之国：统治文化的族系与当时的政体（酋邦、游牧、神权、共和、起义军）；传道人随所奉宗教的圣职
         const libCache = new Map(), cultureLib = (id: any) => { if (id == null || id === -1)
@@ -423,9 +526,12 @@
                     place = Q().location(h, { kind: 'city', id: c.id }, arrT);
                     const owner = place.owner, why0 = c.detour ? `原定的路走不通，先绕道到${place.name}，再作打算` : typeof purpose === 'function' ? purpose(c) : purpose, why = /[。！？）]$/.test(why0) ? why0 : why0 + '。';
                     const e = add('migration', arrT, { title: c.detour ? '绕道' : typeof title === 'function' ? title(c) : title, text: `由${from.name}${journey.modeId === 'horse' ? '策马' : journey.modeId === 'carriage' ? '乘车' : '步行'}${journey.seaKm > 0 ? '、渡海' : ''}${journey.routeKind === 'offroad' ? '翻越无路之地' : journey.routeKind === 'mixed' ? '经道路与荒野' : '沿驿路'}前往${place.name}，行程约 ${journey.km} 公里、${journey.days.toFixed(0)} 日。${why}`, from, travelDays: journey.days, distanceKm: journey.km, routeKind: journey.routeKind, resourceCost: +cost.toFixed(1), pursuit: true, purpose: why, polity: polityName(h, owner, arrT), owner, newPolity: owner >= 0 && !p._footprint.polities.has(owner), ...extra });
-                    e.date = { ...arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
+                    if (arrT <= end()) {
+                        e.date = { ...arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
+                        e.year = arrival.year;
+                    }
                     clock = eventTime(p, e);
-                    p.trajectory.push({ eventId: e.id, year: arrival.year, day: arrival.day, from, to: placeRef(place), journey });
+                    p.trajectory.push({ eventId: e.id, year: e.year, day: e.date.day, from, to: placeRef(place), journey });
                     p.story.journeys.push(e.id);
                     p._footprint.km += journey.km;
                     visit();
@@ -477,9 +583,9 @@
             }
             return out;
         }
-        const band = (d: any,pref: any) => Math.exp(-(((d - pref) / Math.max(8, pref)) ** 2)) + .04;
+        const band = (d: number, pref: number): number => Math.exp(-(((d - pref) / Math.max(8, pref)) ** 2)) + .04;
         const TIER: Record<string, number> = { metropolis: 4, city: 2.5, town: 1.2, site: .5 };
-        const seenCity = (i: any) => p._footprint.cities.has(i);
+        const seenCity = (i: number): boolean => p._footprint.cities.has(i);
         const nearestCity = (r: any,t: number,x: number,y: number) => { let best = null, bd = Infinity; for (const i of idx.cityByRegion.get(r) || []) {
             const c = h.cities[i];
             if (!Q().exists(c, t))
@@ -601,9 +707,12 @@
                     const from = placeRef(place), arrT = dTime(j.arrival);
                     place = placeInRegion(c.target, arrT, j.pts.at(-2), j.pts.at(-1));
                     const e = add('migration', arrT, { title: '行军', text: `随大军自${from.name}开拔，行军约 ${j.km} 公里、${j.days.toFixed(0)} 日，兵临${place.name}。`, from, travelDays: j.days, distanceKm: j.km, routeKind: 'mixed', resourceCost: 0, pursuit: false, march: true, campaignId: c.id, polity: polityName(h, place.owner, arrT), owner: place.owner });
-                    e.date = { ...j.arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
+                    if (arrT <= end()) {
+                        e.date = { ...j.arrival, month: G.HistoryDate.month(arrT), precision: 'day' };
+                        e.year = j.arrival.year;
+                    }
                     clock = eventTime(p, e);
-                    p.trajectory.push({ eventId: e.id, year: j.arrival.year, day: j.arrival.day, from, to: placeRef(place), journey: j });
+                    p.trajectory.push({ eventId: e.id, year: e.year, day: e.date.day, from, to: placeRef(place), journey: j });
                     p.story.journeys.push(e.id);
                     p._footprint.km += j.km;
                     visit();
@@ -828,14 +937,14 @@
                 return null;
             const far = [...p._footprint.cities].filter((x: any) => x >= 0).map((i: any) => ({ i, d: dist(p.birth.place, h.cities[i]) })).sort((a: any,b: any) => b.d - a.d)[0], farName = far ? cityName(far.i, clock) : p.birth.place.name;
             const lit = education === 'literate';
-            const T = ({ official: ['奏议', lit ? '手录成册' : '门生整理'], general: ['兵略', lit ? '手录成册' : '部将追记'], envoy: ['使' + farName + '录', '手录成册'], wanderer: [farName + '游记', lit ? '手录成册' : '口述成书'], merchant: ['商路图志', '账簿与路图'], explorer: ['远方山川图', '手绘地图'], missionary: ['传道书', '信众传抄'], pilgrim: ['朝圣记', lit ? '手录成册' : '口述成书'], scholar: ['论', lit ? '手录成册' : '弟子笔记'], physician: ['方', '手录成册'], bard: ['诗集', '众人传唱'], artisan: ['营造法式', '图样与口诀'], knight: ['剑侠传', '坊间传说'], mercenary: ['战记', '老兵口述'], rebel: ['檄文集', '民间传抄'] } as Record<string, any>)[pathId];
+            const T = ({ official: ['奏议', lit ? '手录成册' : '门生整理'], general: ['兵略', lit ? '手录成册' : '部将追记'], envoy: ['使' + farName + '录', '手录成册'], wanderer: [farName + '游记', lit ? '手录成册' : '口述成书'], merchant: ['商路图志', '账簿与路图'], explorer: ['远方山川图', '手绘地图'], missionary: ['传道书', '信众传抄'], pilgrim: ['朝圣记', lit ? '手录成册' : '口述成书'], scholar: ['论', lit ? '手录成册' : '弟子笔记'], physician: ['方', '手录成册'], bard: ['诗集', '众人传唱'], artisan: ['营造法式', '图样与口诀'], knight: ['剑侠传', '坊间传说'], mercenary: ['战记', '老兵口述'], rebel: ['檄文集', '民间传抄'] } as Record<string, [string, string]>)[pathId];
             if (!T || fame < 3)
                 return null;
-            const head = ({ official: p.birth.place.name.replace(/乡间$/, ''), general: '', scholar: pick(['天人', '治道', '名实', '性命', '万物']), physician: pick(['千金', '济世', '伤寒', '救急']), bard: pick(['行吟', '天涯', '长歌', '客路']) } as Record<string, any>)[pathId] || '';
+            const head = ({ official: p.birth.place.name.replace(/乡间$/, ''), general: '', scholar: pick(['天人', '治道', '名实', '性命', '万物']), physician: pick(['千金', '济世', '伤寒', '救急']), bard: pick(['行吟', '天涯', '长歌', '客路']) } as Record<string, string>)[pathId] || '';
             return { title: head + T[0], form: T[1] };
         }
         // ---------- 各方向的一次行动 ----------
-        const ACT: any = {
+        const ACT: Record<string, () => unknown> = {
             official() {
                 if (serving < 0 || !alivePolity(h, serving, clock)) {
                     if (findLord(clock) < 0)
@@ -900,7 +1009,7 @@
                 const war = yearsOf(idx.warByYear, clock - 2, clock).find((e: any) => e.regions?.includes(r) && e.startYear <= clock);
                 let deed;
                 if (near.length) {
-                    const e = near.at(-1);
+                    const e = near.at(-1)!;
                     deed = ({ disaster: '开仓赈济灾民', plague: '设立病坊、隔离疫区', revolt: '招抚流民、安定地方', sack: '收拾战后残局、重建城池', ruin: '安置流离失所的百姓' } as Record<string, string>)[e.kind] + `（${e.text}）`;
                 }
                 else if (war)
@@ -952,7 +1061,7 @@
                         return;
                 }
                 // 戍边
-                const forts = (h.forts || []).filter((f: any) => f.year <= clock && Q().logAt(h.own, f.region, clock, 'owner') === serving && (Q().rowAt(f.statusLog, clock)?.[1] ?? 'active') === 'active');
+                const forts: LifeFort[] = (h.forts || [] as LifeFort[]).filter((f: LifeFort) => f.year <= clock && Q().logAt(h.own, f.region, clock, 'owner') === serving && (Q().rowAt(f.statusLog, clock)?.[1] ?? 'active') === 'active');
                 if (forts.length) {
                     const f = pick(forts), c = cityNear(f.x, f.y, clock, 60);
                     if (c != null) {
@@ -1107,7 +1216,7 @@
                         return;
                     return note('revolt', clock, '招兵买马', `在${place.name}为${rebelName}招募流民、筹集粮草${up ? '，升为' + rankName() : ''}。`, { rankTitle: rankName() });
                 }
-                const rev = yearsOf(idx.byYear, clock - 1.5, clock + .6).filter((e: any) => ['revolt', 'steppeRevolt', 'revolution'].includes(e.kind) && e.time >= clock - 1.5 && e.p >= 0 && alivePolity(h, e.p, Math.max(clock, e.time) + .01) && dist(place, { x: h.cx[e.r], y: h.cy[e.r] }) < 160);
+                const rev = yearsOf(idx.byYear, clock - 1.5, clock).filter((e: { kind: string; time: number; p: number; r: number }) => ['revolt', 'steppeRevolt', 'revolution'].includes(e.kind) && e.time >= clock - 1.5 && e.time <= clock && e.p >= 0 && alivePolity(h, e.p, clock + .01) && dist(place, { x: h.cx[e.r], y: h.cy[e.r] }) < 160);
                 if (rev.length) {
                     const e = draw(rev, rnd, (x: any) => band(dist(place, { x: h.cx[x.r], y: h.cy[x.r] }), 35));
                     const id = nearestCity(e.r, Math.max(clock, e.time), h.cx[e.r], h.cy[e.r]);
@@ -1118,7 +1227,7 @@
                     serve(e.p, clock);
                     rebelName = (e.text.match(/爆发(.+?)（/) || e.text.match(/(\S+?起义军)/) || [])[1] || '义军';
                     if (served.has(e.p))
-                        served.get(e.p).name = rebelName;
+                        served.get(e.p)!.name = rebelName;
                     rank = 0;
                     fame += 1;
                     return note('revolt', Math.max(clock, e.time), '揭竿而起', `投入${rebelName}，成为一名${rankName()}。（${e.text}）`, { world: worldRef(e) });
@@ -1131,8 +1240,8 @@
                 return quiet('蛰伏', `在${place.name}隐忍蛰伏，等待天下有变。`);
             },
             merchant() {
-                const warNow = (r: any) => yearsOf(idx.warByYear, clock - 1.5, clock).some((e: any) => e.regions?.includes(r));
-                const trip = travel(cities((i: any,c: any,d: any) => (TIER[c.tier] || 1) * (c.type === 'market' ? 1.8 : c.type?.includes('port') ? 1.5 : 1) * band(d, 48) * (seenCity(i) ? .8 : 1.6) * (warNow(c.r) ? (temper.id === 'bold' ? 1.2 : .3) : 1)), (c: any) => `押着一批${pick(['丝绸', '茶叶', '食盐', '铁器', '皮毛', '香料', '瓷器', '马匹', '谷物', '药材', '宝石', '木材'])}前往${cityName(c.id, clock)}。`, { title: '押货远行' });
+                const warNow = (r: number) => yearsOf(idx.warByYear, clock - 1.5, clock).some((e: LifeWarEffect) => e.regions?.includes(r));
+                const trip = travel(cities((i: number, c: LifeCity, d: number) => (TIER[c.tier] || 1) * (c.type === 'market' ? 1.8 : c.type?.includes('port') ? 1.5 : 1) * band(d, 48) * (seenCity(i) ? .8 : 1.6) * (warNow(c.r) ? (temper.id === 'bold' ? 1.2 : .3) : 1)), (c: LifeCityCandidate) => `押着一批${pick(['丝绸', '茶叶', '食盐', '铁器', '皮毛', '香料', '瓷器', '马匹', '谷物', '药材', '宝石', '木材'])}前往${cityName(c.id, clock)}。`, { title: '押货远行' });
                 if (!trip)
                     return quiet('商路断绝', '商路不通，只能在本地小本经营。');
                 const d = trip.journey.km, tier = TIER[h.cities[place.id]?.tier] || 1, war = warNow(place.region), plague = recentWorld(place.region, clock - 2, clock, ['plague']).length;
@@ -1161,6 +1270,7 @@
                     wealth -= 10;
                     note('trade', clock, '开设商号', `在${place.name}开设分号，这是${TA}的第 ${branches.length} 家商号。`, { branch: place.name });
                 }
+                return undefined;
             },
             explorer() {
                 const trip = travel(cities((i: any,c: any,d: any) => { const young = clock - c.founded; return (young < 30 ? 5 : young < 80 ? 2 : .6) * (c.tier === 'site' || c.tier === 'town' ? 1.6 : 1) * band(d, 110) * (seenCity(i) ? .1 : 3); }, { maxD: 340 }), (c: any) => { const y = Math.floor(clock - h.cities[c.id].founded); return y < 30 ? `听说${cityName(c.id, clock)}建城才 ${y} 年，那里还有大片荒地。` : '朝着地图边缘走去。'; }, { title: '拓荒远行' });
@@ -1246,7 +1356,7 @@
                 fame += title === '著述' ? 2 : 1.2;
                 if (title === '著述' && chance(.5))
                     works.push({ title: pick(['天人', '名实', '治乱', '万物', '性命', '礼乐', '山海']) + pick(['论', '考', '通义', '新说']), form: education === 'literate' ? '手录成册' : '弟子笔记' });
-                return note('deed', clock, title, ({ 拜师: `在${place.name}拜一位名宿为师，执弟子礼三年。`, 论辩: `在${place.name}与各派学者公开论辩，${chance(.6) ? '辩倒对手，声名大噪' : '虽未取胜，却令众人折服'}。`, 讲学: `在${place.name}开坛讲学，四方学子慕名而来。`, 著述: `在${place.name}寓所著书，${works.length ? '写成《' + works.at(-1).title + '》' : '积稿盈箱'}。` } as Record<string, string>)[title], { scholar: true });
+                return note('deed', clock, title, ({ 拜师: `在${place.name}拜一位名宿为师，执弟子礼三年。`, 论辩: `在${place.name}与各派学者公开论辩，${chance(.6) ? '辩倒对手，声名大噪' : '虽未取胜，却令众人折服'}。`, 讲学: `在${place.name}开坛讲学，四方学子慕名而来。`, 著述: `在${place.name}寓所著书，${works.length ? '写成《' + works[works.length - 1].title + '》' : '积稿盈箱'}。` } as Record<string, string>)[title], { scholar: true });
             },
             physician() {
                 const spots = troubleSpots(clock - 2.5, clock, ['plague', 'disaster']).concat(yearsOf(idx.warByYear, clock - 1.5, clock).filter((e: any) => e.startYear <= clock).flatMap((e: any) => (e.exposure || []).filter((x: any) => x.combat).map((x: any) => ({ r: x.region, war: e, x: h.cx[x.region], y: h.cy[x.region] }))));
@@ -1284,7 +1394,7 @@
                 return note('deed', clock, plague ? '抗疫' : s ? '救治伤兵' : '行医', plague ? `在${place.name}疫区设药棚，救治约 ${n} 名病患。` : s ? `在${place.name}救治战后伤者约 ${n} 人。` : `在${place.name}行医，诊治 ${n} 人。`, { world: worldRef(s?.e), saved: n });
             },
             artisan() {
-                const forts = yearsOf(idx.fortsByYear, clock - .5, clock + 1.5).filter((f: any) => f.year >= clock - .5), caps = yearsOf(idx.byYear, clock - 3, clock).filter((e: any) => e.kind === 'capital' && e.city != null && e.time <= clock);
+                const forts = yearsOf(idx.fortsByYear, clock - .5, clock + 1.5).filter((f: LifeFort) => f.year >= clock - .5), caps = yearsOf(idx.byYear, clock - 3, clock).filter((e: LifeWorldEvent): e is LifeWorldEvent & { city: number } => e.kind === 'capital' && e.city != null && e.time <= clock);
                 const cands = [];
                 for (const f of forts) {
                     const id = cityNear(f.x, f.y, clock, 60);
@@ -1497,6 +1607,8 @@
             local(year);
             if (p.death)
                 break;
+            if (service)
+                continue;
             court(year);
             if (p.death)
                 break;

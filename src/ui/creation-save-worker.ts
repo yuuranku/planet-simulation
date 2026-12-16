@@ -1,7 +1,8 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-noise.js?build=1705-fix6', '../core/creation.js?build=1705-fix6');
-self.onmessage = async ({ data: doc }: any) => {
+importScripts('../core/coast-noise.js?build=1705-fix8', '../core/creation.js?build=1705-fix8');
+self.onmessage = async (event: MessageEvent) => {
+    const doc = event.data;
     try {
         const packed = (self as any).Creation.pack(doc);
         let bytes: ArrayBuffer;
@@ -20,7 +21,10 @@ self.onmessage = async ({ data: doc }: any) => {
                 land++;
         (self as any).postMessage({ bytes, land: land / doc.terrain.length }, [bytes]);
     }
-    catch (e: any) {
-        (self as any).postMessage({ error: e.message || String(e) });
+    catch (e: unknown) {
+        const msg = e && typeof e === 'object' && 'message' in e && (e as { message?: unknown }).message
+            ? (e as { message?: unknown }).message
+            : String(e);
+        (self as any).postMessage({ error: msg });
     }
 };

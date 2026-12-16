@@ -85,7 +85,15 @@ impl PathWorkspace {
     }
 
     fn astar(&mut self, n: i32, start: i32, goal: i32, h_scale: f64, max_expand: u32) -> i32 {
-        let cells = self.cost.len();
+        if n <= 0 {
+            return 0;
+        }
+        let Some(cells) = (n as usize).checked_mul(n as usize) else {
+            return 0;
+        };
+        if cells == 0 || cells > self.cost.len() {
+            return 0;
+        }
         if start < 0 || goal < 0 || start as usize >= cells || goal as usize >= cells {
             return 0;
         }
@@ -173,13 +181,22 @@ impl PathWorkspace {
     }
 
     fn dijkstra(&mut self, n: i32, source_count: usize) {
+        if n <= 0 {
+            return;
+        }
+        let Some(cells) = (n as usize).checked_mul(n as usize) else {
+            return;
+        };
+        if cells == 0 || cells > self.cost.len() {
+            return;
+        }
         self.g.fill(f32::INFINITY);
         self.heap_keys.clear();
         self.heap_vals.clear();
         let count = source_count.min(self.sources.len());
         let sources: Vec<i32> = self.sources[..count].to_vec();
         for s in sources {
-            if s >= 0 && (s as usize) < self.cost.len() && self.cost[s as usize].is_finite() {
+            if s >= 0 && (s as usize) < cells && self.cost[s as usize].is_finite() {
                 self.g[s as usize] = 0.0;
                 self.push(s, 0.0);
             }

@@ -1122,9 +1122,11 @@
                 '<p class="tp-note">遇害、外逃及接纳数自本国建立起累计。'+(state.mageState?'法师参与施政，人口承载力和国力各提高 8%。':'')+'</p></div>';
         }
         if(ethnic.size){
-            const heads=[...ethnic].sort((a: any,b: any)=>b[1]-a[1]).map(([key,n]: any)=>{
-                const [s,c]=key.split(',').map(Number);
-                return '<li><i style="background:'+(COLOR[0](s)||MIX_PAL[0])+'"></i><span>'+escTl(NAME[0](s)+' · '+NAME[1](c))+'</span><b>'+count(n)+' 人</b></li>';
+            const heads=[...ethnic].sort((a: [string, number], b: [string, number]) => b[1] - a[1]).map(([key, n]: [string, number]) => {
+                const [s, c] = key.split(',').map(Number);
+                const cObj = cultureDef(c);
+                const cLabel = cObj ? cObj.name : '尚未形成文化';
+                return '<li><i style="background:' + (COLOR[0](s) || MIX_PAL[0]) + '"></i><span>' + escTl(NAME[0](s) + ' · ' + cLabel) + '</span><b>' + count(n) + ' 人</b></li>';
             });
             community+='<details class="tp-block"><summary style="cursor:pointer">民族构成 · '+heads.length+' 支</summary>'+
                 '<p class="tp-note">第 '+snap.year+' 年采样，按种族和文化认同合计，未形成文化的居民另计。</p><ul class="tp-list">'+heads.join('')+'</ul></details>';

@@ -4,9 +4,9 @@ interface Window {
     WorldAtlasCitySite?: any;
     WorldAtlasCities?: any;
 }
-(self as any).window = self;
-importScripts('city-era.js?build=1705-fix6', 'city-character.js?build=1705-fix6', 'city-detail.js?build=1705-fix6', 'city-site-libs.js?build=1705-fix6', 'city-site.js?build=1705-fix6');
-self.onmessage = (event: any): void => {
+Object.assign(self, { window: self });
+importScripts('city-era.js?build=1705-fix8', 'city-character.js?build=1705-fix8', 'city-detail.js?build=1705-fix8', 'city-site-libs.js?build=1705-fix8', 'city-site.js?build=1705-fix8');
+self.onmessage = (event: MessageEvent): void => {
     const { id, recipe, siteContext, seed, grid } = event.data;
     try {
         const started = Date.now();
@@ -14,7 +14,10 @@ self.onmessage = (event: any): void => {
         const cityPlan = self.WorldAtlasCities.plan(generated, { grid });
         self.postMessage({ id, generated, cityPlan, generatorId: self.WorldAtlasCitySite.generatorId, ms: Date.now() - started });
     }
-    catch (error: any) {
-        self.postMessage({ id, error: error && error.message || String(error) });
+    catch (error: unknown) {
+        const msg = error && typeof error === 'object' && 'message' in error && (error as { message?: unknown }).message
+            ? (error as { message?: unknown }).message
+            : String(error);
+        self.postMessage({ id, error: msg });
     }
 };

@@ -2,13 +2,13 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
 declare const ImageHeightmap: any;
-importScripts('assets/png-decoder-libs.js?build=1705-fix6', 'png-decoder.js?build=1705-fix6', '../core/image-heightmap.js?build=1705-fix6');
-const progress = (message: any) => (postMessage as any)({ type: 'progress', message });
-const checkSize = (width: any, height: any) => {
+importScripts('assets/png-decoder-libs.js?build=1705-fix8', 'png-decoder.js?build=1705-fix8', '../core/image-heightmap.js?build=1705-fix8');
+const progress = (message: string) => (postMessage as any)({ type: 'progress', message });
+const checkSize = (width: number, height: number) => {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 4 || height < 2 || width > 16384 || height > 16384 || width * height > 67108864)
         throw new Error('图片尺寸须在 4×2 至 16384×16384 之间，且不超过 6400 万像素。');
 };
-function mimeOf(b: any) {
+function mimeOf(b: Uint8Array) {
     if (b.length >= 24 && b[0] === 137 && b[1] === 80 && b[2] === 78 && b[3] === 71)
         return 'image/png';
     if (b[0] === 255 && b[1] === 216 && b[2] === 255)
@@ -19,7 +19,8 @@ function mimeOf(b: any) {
         return 'image/webp';
     throw new Error('无法读取这张图片，请选择 PNG、JPG、WebP 或 BMP 文件。');
 }
-self.onmessage = async ({ data: { file, grid, method } }: any) => {
+self.onmessage = async (event: MessageEvent) => {
+    const { file, grid, method } = event.data;
     try {
         progress('正在读取图片…');
         const bytes = new Uint8Array(await file.arrayBuffer()), mime = mimeOf(bytes);

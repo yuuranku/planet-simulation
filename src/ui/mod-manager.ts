@@ -1,5 +1,21 @@
-(function (G:any) {
+(function (hostGlobal: typeof globalThis) {
     'use strict';
+    type ModRules = Record<string,string>;
+    const G = hostGlobal as typeof globalThis & {
+        Config:{APP_VERSION:string;Q:unknown};
+        WorldStore:{openDb(name:string,version:number,store:string,options:{blockedMessage:string}):Promise<IDBDatabase>};
+        NativeMods:unknown;
+        ModManifest:{
+            resolve(input:unknown,version:string):readonly ModItem[];
+            analyze(items:readonly ModItem[],version:string):{rules:ModRules;overrides:readonly ModOverride[]};
+            presets(rules:ModRules,questions:unknown):ModRules;
+            pick(rules:ModRules,...scopes:string[]):ModRules;
+            restore(input:unknown):ModRules;
+            equivalent(a:unknown,b:unknown):boolean;
+            unpack(bytes:Uint8Array):Promise<ModItem>;
+            describe(key:string):{label:string;type:string}|undefined;
+        }
+    };
     const M = G.ModManifest, version = G.Config.APP_VERSION;
     const dbName = 'planet-native-mods-1';
     type ModItem = {id:string; name:string; version:string; rules:Record<string,string>;
@@ -62,7 +78,7 @@
         el('#mcHelp').setAttribute('aria-expanded', String(!guide.hidden));
         panel.scrollTop = 0;
     };
-    const message = (text:string) => el('footer').textContent = text;
+    const message = (text:string) => { el('footer').textContent = text; };
     const error = (e:unknown) => message('操作失败 · ' + (e instanceof Error ? e.message : String(e)));
     const openDb = ():Promise<IDBDatabase> => G.WorldStore.openDb(dbName,1,'library',{
         blockedMessage:'请关闭占用模组库的其他标签页'
@@ -141,7 +157,7 @@
                 row.append(b);
             };
             name.textContent = m.name + ' · ' + id + '  ' + Object.entries(m.rules).map(([k,v]) =>
-                M.describe(k).label+' '+k+' '+(M.describe(k).type==='bitmap'?'9×9':v)).join('  ');
+                M.describe(k)?.label+' '+k+' '+(M.describe(k)?.type==='bitmap'?'9×9':v)).join('  ');
             const info = document.createElement('small');
             info.textContent = [m.author,m.description,m.license,m.homepage].filter(Boolean).map(v=>v+' · ').join('')+'适用 '+m.gameVersions.join(' / ')+
                 Object.entries(m.requires).map(([id,v])=>' · 依赖 '+id+' '+v).join('')+
@@ -276,12 +292,12 @@
         }catch(e){panel.inert=false;error(e);}
     };
     function apply(st:{modSnapshot?:unknown[]}) {
-        const theme = st.modSnapshot?.length ? M.pick(M.restore(st.modSnapshot),'ui') : {};
+        const theme:ModRules = st.modSnapshot?.length ? M.pick(M.restore(st.modSnapshot),'ui') : {};
         for (const [element, prop, value] of [
             [document.documentElement,'--accent',theme.accent],
             [document.getElementById('worldName'),'color',theme.titleColor],
             [document.getElementById('worldStats'),'color',theme.statsColor]
-        ]) {
+        ] as const) {
             if(!element) continue;
             if(value) element.style.setProperty(prop,value,'important');
             else element.style.removeProperty(prop);

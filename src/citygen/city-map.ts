@@ -20,7 +20,7 @@ interface CityMapCreateOptions {
 (() => {
     'use strict';
     const SVG_NS = 'http://www.w3.org/2000/svg';
-    const svg = (name: string, attributes: Record<string, any> = {}): SVGElement => {
+    const svg = (name: string, attributes: Record<string, string | number | boolean> = {}): SVGElement => {
         const node = document.createElementNS(SVG_NS, name) as SVGElement;
         for (const [key, value] of Object.entries(attributes))
             node.setAttribute(key, String(value));
@@ -43,9 +43,9 @@ interface CityMapCreateOptions {
         return rgba;
     }
     // One background worker; falls back to the main thread where workers fail.
-    let worker: Worker | null = null, workerFailed = false, jobs = 0;
-    const pending = new Map<any, any>();
-    function generateCity(recipe: any, siteContext: any, seed: any, grid: any, name: any, signal?: AbortSignal, isCurrent?: () => boolean): Promise<any> {
+    let worker: Worker | null = null, workerFailed = false, workerCrashCount = 0, jobs = 0;
+    const pending = new Map<number, { signal?: AbortSignal | undefined; isCurrent?: (() => boolean) | undefined; resolve: (v: unknown) => void; reject: (e: unknown) => void; fallback: () => void }>();
+    function generateCity(recipe: any, siteContext: any, seed: number, grid: any, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<any> {
         const status = document.getElementById('city-map-status')!, started = Date.now();
         const tick = setInterval(() => {
             if (signal?.aborted || (isCurrent && !isCurrent())) {
@@ -55,12 +55,28 @@ interface CityMapCreateOptions {
             status.textContent = `正在生成${name || ''}… ${Math.round((Date.now() - started) / 1000)} 秒`;
         }, 1000);
         signal?.addEventListener('abort', () => clearInterval(tick), { once: true });
-        const done = (value?: any) => { clearInterval(tick); return value; };
+        const done = (value?: unknown) => { clearInterval(tick); return value; };
+        const failWorkerInstance = () => {
+            workerCrashCount++;
+            if (workerCrashCount >= 2) workerFailed = true;
+            const stale = worker;
+            worker = null;
+            try { stale?.terminate(); } catch {}
+            const queued = Array.from(pending.values());
+            pending.clear();
+            for (const job of queued) {
+                if (job.signal?.aborted || (job.isCurrent && !job.isCurrent()))
+                    job.reject(new DOMException('已取消生成', 'AbortError'));
+                else
+                    job.fallback();
+            }
+        };
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix6', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix8', document.baseURI));
                     worker.onmessage = event => {
+                        workerCrashCount = 0;
                         const job = pending.get(event.data.id);
                         if (!job)
                             return;
@@ -72,18 +88,10 @@ interface CityMapCreateOptions {
                     };
                     worker.onerror = event => {
                         event.preventDefault?.();
-                        workerFailed = true;
-                        const stale = worker;
-                        worker = null;
-                        try { stale?.terminate(); } catch {}
-                        const queued = Array.from(pending.values());
-                        pending.clear();
-                        for (const job of queued) {
-                            if (job.signal?.aborted || (job.isCurrent && !job.isCurrent()))
-                                job.reject(new DOMException('已取消生成', 'AbortError'));
-                            else
-                                job.fallback();
-                        }
+                        failWorkerInstance();
+                    };
+                    worker.onmessageerror = () => {
+                        failWorkerInstance();
                     };
                 }
                 const id = ++jobs;
@@ -123,23 +131,40 @@ interface CityMapCreateOptions {
                     pending.set(id, {
                         signal,
                         isCurrent,
-                        resolve: (value: any) => {
+                        resolve: (value: unknown) => {
                             signal?.removeEventListener('abort', onAbort);
                             finish(() => resolve(value));
                         },
-                        reject: (error: any) => {
+                        reject: (error: unknown) => {
                             signal?.removeEventListener('abort', onAbort);
                             finish(() => reject(error));
                         },
                         fallback: () => {
                             signal?.removeEventListener('abort', onAbort);
                             finish(() => {
+                                if (signal?.aborted || (isCurrent && !isCurrent())) {
+                                    reject(new DOMException('已取消生成', 'AbortError'));
+                                    return;
+                                }
                                 try { resolve(generateHere()); }
-                                catch (error: any) { reject(error); }
+                                catch (error: unknown) { reject(error); }
                             });
                         }
                     });
-                    worker!.postMessage({ id, recipe, siteContext, seed, grid });
+                    try {
+                        worker!.postMessage({ id, recipe, siteContext, seed, grid });
+                    } catch (postError) {
+                        pending.delete(id);
+                        signal?.removeEventListener('abort', onAbort);
+                        finish(() => {
+                            if (signal?.aborted || (isCurrent && !isCurrent())) {
+                                reject(new DOMException('已取消生成', 'AbortError'));
+                                return;
+                            }
+                            try { resolve(generateHere()); }
+                            catch (error: unknown) { reject(error || postError); }
+                        });
+                    }
                 });
             }
             catch {
@@ -150,9 +175,13 @@ interface CityMapCreateOptions {
             const generated = WorldAtlasCitySite.generate(recipe, siteContext, { seed });
             return { generated, cityPlan: WorldAtlasCities.plan(generated, { grid }) };
         }
-        return new Promise<any>(resolve => setTimeout(resolve, 30)).then(() => {
+        return new Promise<void>(resolve => setTimeout(resolve, 30)).then(() => {
+            if (signal?.aborted || (isCurrent && !isCurrent())) {
+                done();
+                throw new DOMException('已取消生成', 'AbortError');
+            }
             try { return done(generateHere()); }
-            catch (error: any) { done(); throw error; }
+            catch (error: unknown) { done(); throw error; }
         });
     }
     function create({ viewport, container, worldId, gridDigest, loadCity, names }: CityMapCreateOptions) {

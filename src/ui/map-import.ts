@@ -12,9 +12,9 @@ interface MapImportScope {
     'use strict';
     const drafts = new WeakMap();
     const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value));
-    const esc = (value: any) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+    const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
     const seaPercent = (m: any) => m.seaGray * 100 / (2 ** m.bitDepth - 1);
-    const meters = (value: any) => `${Math.round(value).toLocaleString('zh-CN')} 米`;
+    const meters = (value: number) => `${Math.round(value).toLocaleString('zh-CN')} 米`;
     function landCount(d: any, m: any) {
         if (!d.gray)
             return null;
@@ -37,7 +37,7 @@ interface MapImportScope {
         }
         return d;
     }
-    function level(value: any) {
+    function level(value: number) {
         if (value === 0)
             return '保留图纸：按调整后的海陆与高程生成。';
         if (value <= 25)
@@ -77,9 +77,9 @@ interface MapImportScope {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise<any>((resolve, reject) => {
-            const worker = new Worker('app/image-import-worker.js?build=1705-fix6');
+            const worker = new Worker('app/image-import-worker.js?build=1705-fix8');
             let finished = false;
-            const done = (error?: any, value?: any) => { if (finished)
+            const done = (error?: unknown, value?: unknown) => { if (finished)
                 return; finished = true; worker.terminate(); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };
             const abort = () => done(new DOMException('图片处理已取消', 'AbortError'));
             signal?.addEventListener('abort', abort, { once: true });

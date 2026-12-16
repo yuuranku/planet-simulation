@@ -3238,6 +3238,11 @@
     }
     async function init(a) {
         app = a;
+        if (!init._unloadBound && typeof window !== 'undefined' && window.addEventListener) {
+            init._unloadBound = true;
+            window.addEventListener('pagehide', flushPending);
+            window.addEventListener('beforeunload', flushPending);
+        }
         try {
             cat = await fetch(BASE + 'assets/catalog.json').then(r => r.json());
         }
@@ -3302,7 +3307,10 @@
     function switchBoard(next) {
         exitEdit(true);
         clearDom();
-        if (board) rememberTown(board.key, S.doc);
+        if (board) {
+            rememberTown(board.key, S.doc);
+            if (saveT) flushPending();
+        }
         board = next;
         // 世界面板的开关、选项和撤销栈在实景期间原样保留。照片资源共享。
         S = board ? { ...world, doc: normDoc(TOWNS[board.key] ? clone(TOWNS[board.key]) : emptyDoc()), open: S.open,

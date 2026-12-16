@@ -398,11 +398,19 @@
                     }
                     if (!unit.n)
                         continue;
-                    const put = (r: number, n: number) => { if (n >= 1) {
-                        const st = { r, n: Math.floor(n), free: Math.floor(n), unit: unitKey };
-                        unit.stations.push(st);
-                        stations.push(st);
-                    } };
+                    const put = (r: number, n: number) => {
+                        const cnt = Math.floor(n);
+                        if (cnt < 1) return;
+                        const prev = unit.stations.find((s: { r: number }) => s.r === r);
+                        if (prev) {
+                            prev.n += cnt;
+                            prev.free += cnt;
+                        } else {
+                            const st = { r, n: cnt, free: cnt, unit: unitKey };
+                            unit.stations.push(st);
+                            stations.push(st);
+                        }
+                    };
                     if (where === 'cap' || !edges.length)
                         put(x.cap, unit.n);
                     else {
@@ -417,7 +425,7 @@
             }
         }
         function record(army: any, x: any, stations: any) {
-            const total = stations.reduce((s: any, t: any) => s + t.n, 0), rows = stations.map((t: any) => [t.r, t.n, t.unit]), last = army.log[army.log.length - 1];
+            const total = stations.reduce((s: number, t: { n: number }) => s + t.n, 0), rows = stations.map((t: { r: number; n: number; unit: string }) => [t.r, t.n, t.unit]), last = army.log[army.log.length - 1];
             // 调防：边地驻点换了地方，记下从哪里调到哪里
             if (last && last[3].length) {
                 for (const [r, n, u] of rows) {

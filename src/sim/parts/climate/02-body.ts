@@ -26,13 +26,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exonshoreKernel || !exonshoreKernel.memory || ['onshore_buffer','onshore_prepare','onshore_run'].some(n => typeof exonshoreKernel[n] !== 'function')) { bindSeasonalOnshoreFallback(); return; }
         onshoreKernel = exonshoreKernel;
-        registerWasmTrapCl(exonshoreKernel, bindSeasonalOnshoreFallback);
+        registerWasmTrapCl(exonshoreKernel, () => { if (onshoreKernel === exonshoreKernel) bindSeasonalOnshoreFallback(); });
     }
     function bindSeasonalOnshoreFallback() {
         onshoreKernel = null; // JS 兜底即 seasonalOnshoreJs 原梯度投影循环
     }
     function seasonalOnshore(C: any, landFraction: any, U: any, V: any, km: number) {
-        if (!onshoreKernel)
+        if (!onshoreKernel || !C || !validGridCl(C.W, C.H))
             return seasonalOnshoreJs(C, landFraction, U, V, km);
         const { W, H } = C, N = W * H;
         const span = Math.max(2, Math.round(430 / km));
@@ -52,8 +52,8 @@
             }
             new Float32Array(memory.buffer, onshore_buffer(13), H).set(C.cosLat);
             onshore_run(span);
-            fields = Array.from({ length: 4 }, (_: any, s: any) => new Float32Array(memory.buffer, onshore_buffer(s), N).slice());
-        } catch (e) { poisonWasmCl(kernel, bindSeasonalOnshoreFallback); return seasonalOnshoreJs(C, landFraction, U, V, km); }
+            fields = Array.from({ length: 4 }, (_: unknown, s: number) => new Float32Array(memory.buffer, onshore_buffer(s), N).slice());
+        } catch (e) { poisonWasmCl(kernel, () => { if (onshoreKernel === kernel) bindSeasonalOnshoreFallback(); }); return seasonalOnshoreJs(C, landFraction, U, V, km); }
         const radius = Math.max(1, Math.round(150 / km));
         return fields.map((field: any) => blurSim(field, W, H, radius, 2));
     }
@@ -130,7 +130,7 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exadvKernel || !exadvKernel.memory || ['adv_buffer','adv_iterate','adv_prepare','adv_upstream'].some(n => typeof exadvKernel[n] !== 'function')) { bindAdvectFallback(); return; }
         advKernel = exadvKernel;
-        registerWasmTrapCl(exadvKernel, bindAdvectFallback);
+        registerWasmTrapCl(exadvKernel, () => { if (advKernel === exadvKernel) bindAdvectFallback(); });
     }
     function bindAdvectFallback() {
         advKernel = null;
@@ -140,7 +140,7 @@
     function advectUpstream(adv: any, u: any, v: any, eC: any, T: any, rateB: any, background: any, evap: any, isLand: any, cosLat: any, cW: number, cH: number, tau: number, cellKm: number) {
         advRustReady = false;
         advPreparedCells = 0;
-        if (!advKernel)
+        if (!advKernel || !validGridCl(cW, cH))
             return false;
         const kernel = advKernel;
         const bg0 = background.slice(), ev0 = evap.slice();
@@ -173,7 +173,7 @@
             advPreparedCells = n;
             return true;
         } catch (e) {
-            poisonWasmCl(kernel, bindAdvectFallback);
+            poisonWasmCl(kernel, () => { if (advKernel === kernel) bindAdvectFallback(); });
             background.set(bg0);
             evap.set(ev0);
             return false;
@@ -185,6 +185,8 @@
         // IT<=0 与 JS 兜底同语义：循环不进、rain 保持调用方原值。Rust 侧 0 步不写输出槽会返回上次残留雨量，故在此守卫。
         if (!(IT > 0))
             return true;
+        if (!Number.isInteger(IT) || IT > 0xFFFFFFFF)
+            return false;
         const kernel = advKernel;
         try {
             const { memory, adv_buffer, adv_iterate } = kernel;
@@ -193,7 +195,7 @@
             adv_iterate(IT);
             rain.set(new Float32Array(memory.buffer, adv_buffer(19), n));
             return true;
-        } catch (e) { poisonWasmCl(kernel, bindAdvectFallback); return false; }
+        } catch (e) { poisonWasmCl(kernel, () => { if (advKernel === kernel) bindAdvectFallback(); }); return false; }
     }
     // 海岸热异常平流（simulate 内拆出）：纬向两遍 + 经向两遍扫描，逐行常数含 tanh/exp 由 JS 预算传入 Rust。
     function coastalAdvectJs(anomaly: any, coastalAnomaly: any, isLand: any, lat: any, cosLat: any, hE: number, fE: number, retro: number, cellKm: number, cW: number, cH: number) {
@@ -230,13 +232,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!excadvKernel || !excadvKernel.memory || ['cadv_buffer','cadv_prepare','cadv_run'].some(n => typeof excadvKernel[n] !== 'function')) { bindCoastAdvectFallback(); return; }
         cadvKernel = excadvKernel;
-        registerWasmTrapCl(excadvKernel, bindCoastAdvectFallback);
+        registerWasmTrapCl(excadvKernel, () => { if (cadvKernel === excadvKernel) bindCoastAdvectFallback(); });
     }
     function bindCoastAdvectFallback() {
         cadvKernel = null;
     }
     function coastalAdvect(anomaly: any, coastalAnomaly: any, isLand: any, lat: any, cosLat: any, hE: number, fE: number, retro: number, cellKm: number, cW: number, cH: number) {
-        if (!cadvKernel)
+        if (!cadvKernel || !validGridCl(cW, cH))
             return false;
         const kernel = cadvKernel;
         try {
@@ -262,7 +264,7 @@
             cadv_run(Math.exp(-cellKm / 440));
             coastalAnomaly.set(new Float32Array(memory.buffer, cadv_buffer(1), n));
             return true;
-        } catch (e) { poisonWasmCl(kernel, bindCoastAdvectFallback); return false; }
+        } catch (e) { poisonWasmCl(kernel, () => { if (cadvKernel === kernel) bindCoastAdvectFallback(); }); return false; }
     }
     // 逐季温度场（simulate 季节循环内拆出）：逐行常量含 tanh/exp 由 JS 预算（Rust 路径）或行内现算（JS 路径）；
     // normalAdjustment 经 normAt 回调复用 simulate 闭包（Rust 路径不走回调，改预算 upwindRidge）。
@@ -320,13 +322,13 @@
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!extempKernel || !extempKernel.memory || ['temp_buffer','temp_prepare','temp_run'].some(n => typeof extempKernel[n] !== 'function')) { bindTemperatureFallback(); return; }
         tempKernel = extempKernel;
-        registerWasmTrapCl(extempKernel, bindTemperatureFallback);
+        registerWasmTrapCl(extempKernel, () => { if (tempKernel === extempKernel) bindTemperatureFallback(); });
     }
     function bindTemperatureFallback() {
         tempKernel = null;
     }
     function temperatureSeason(T: any, seaBreeze: any, T0ann: any, first: boolean, season: number, tilt: number, isLand: any, lakeCover: any, continW: any, continS: any, coastalAnomaly: any, anomaly: any, coastLand: any, coastReach: any, distOcean: any, distLand: any, eC: any, regionalLand: any, fetchEastSea: any, fetchWestSea: any, fetchEquatorSea: any, fetchEastLee: any, fetchWestLee: any, normalBands: any, annualAir: any, Qs: any, Qprev: any, Qann: any, lat: any, declSeason: number, seasonResponse: number, hE: number, cellKm: number, tempBias: number, fluxTerm: number, cW: number, cH: number) {
-        if (!tempKernel)
+        if (!tempKernel || !validGridCl(cW, cH))
             return false;
         const kernel = tempKernel;
         try {
@@ -397,7 +399,7 @@
             seaBreeze.set(new Float32Array(buf(), temp_buffer(1), n));
             T0ann.set(new Float32Array(buf(), temp_buffer(2), n));
             return true;
-        } catch (e) { poisonWasmCl(kernel, bindTemperatureFallback); return false; }
+        } catch (e) { poisonWasmCl(kernel, () => { if (tempKernel === kernel) bindTemperatureFallback(); }); return false; }
     }
     // 逐季气压场 Pp（simulate 季节循环内拆出）：四项纬带高斯 exp 由 JS 兜底原样、Rust 直算（容差验收）。
     function pressureFieldsJs(Pp: any, thB: any, lat: any, itczArr: any, itczBase: number, itczMix: any, hE: number, fE: number, cW: number, cH: number) {
@@ -414,13 +416,13 @@ for (let y = 0; y < cH; y++)
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!expressKernel || !expressKernel.memory || ['press_buffer','press_prepare','press_run'].some(n => typeof expressKernel[n] !== 'function')) { bindPressureFallback(); return; }
         pressKernel = expressKernel;
-        registerWasmTrapCl(expressKernel, bindPressureFallback);
+        registerWasmTrapCl(expressKernel, () => { if (pressKernel === expressKernel) bindPressureFallback(); });
     }
     function bindPressureFallback() {
         pressKernel = null;
     }
     function pressureFields(Pp: any, thB: any, lat: any, itczArr: any, itczBase: number, itczMix: any, hE: number, fE: number, cW: number, cH: number) {
-        if (!pressKernel)
+        if (!pressKernel || !validGridCl(cW, cH))
             return false;
         const kernel = pressKernel;
         try {
@@ -435,7 +437,7 @@ for (let y = 0; y < cH; y++)
             press_run(hE, fE, itczBase);
             Pp.set(new Float32Array(memory.buffer, press_buffer(0), n));
             return true;
-        } catch (e) { poisonWasmCl(kernel, bindPressureFallback); return false; }
+        } catch (e) { poisonWasmCl(kernel, () => { if (pressKernel === kernel) bindPressureFallback(); }); return false; }
     }
     // 逐季风场（simulate 季节循环内拆出）：三圈环流+梯度风+越赤道气流，sin/cos/tanh/exp 直算（容差验收）。
     function windFieldsJs(u: any, v: any, seaBreeze: any, Pp: any, rowPressure: any, lat: any, cosLat: any, regionalLand: any, fetchEquatorSea: any, fetchEquatorDeepSea: any, coastX: any, coastY: any, itczArr: any, itczBase: number, itczMix: any, declSeason: number, declPrev: number, cellKm: number, hE: number, fE: number, retro: number, cW: number, cH: number) {
@@ -488,13 +490,13 @@ for (let y = 0; y < cH; y++) {
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exwindKernel || !exwindKernel.memory || ['wind_buffer','wind_prepare','wind_run'].some(n => typeof exwindKernel[n] !== 'function')) { bindWindFallback(); return; }
         windKernel = exwindKernel;
-        registerWasmTrapCl(exwindKernel, bindWindFallback);
+        registerWasmTrapCl(exwindKernel, () => { if (windKernel === exwindKernel) bindWindFallback(); });
     }
     function bindWindFallback() {
         windKernel = null;
     }
     function windFields(u: any, v: any, seaBreeze: any, Pp: any, rowPressure: any, lat: any, cosLat: any, regionalLand: any, fetchEquatorSea: any, fetchEquatorDeepSea: any, coastX: any, coastY: any, itczArr: any, itczBase: number, itczMix: any, declSeason: number, declPrev: number, cellKm: number, hE: number, fE: number, retro: number, cW: number, cH: number) {
-        if (!windKernel)
+        if (!windKernel || !validGridCl(cW, cH))
             return false;
         const kernel = windKernel;
         try {
@@ -520,7 +522,7 @@ for (let y = 0; y < cH; y++) {
             v.set(new Float32Array(buf(), wind_buffer(1), n));
             seaBreeze.set(new Float32Array(buf(), wind_buffer(2), n));
             return true;
-        } catch (e) { poisonWasmCl(kernel, bindWindFallback); return false; }
+        } catch (e) { poisonWasmCl(kernel, () => { if (windKernel === kernel) bindWindFallback(); }); return false; }
     }
     // ITCZ（simulate 内拆出）：加权核（逐经度 exp 加权）入 Rust、平滑+摆动尾段留 JS；JS 全函数为兜底。
     function itczOfJs(T: any, s: number, isLand: any, cosLat: any, lat: any, declSeason: number, itczN: any, seasonalNoise: number, cW: number, cH: number) {
@@ -596,13 +598,13 @@ for (let y = 0; y < cH; y++) {
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exitczKernel || !exitczKernel.memory || ['itcz_buffer','itcz_prepare','itcz_run'].some(n => typeof exitczKernel[n] !== 'function')) { bindItczFallback(); return; }
         itczKernel = exitczKernel;
-        registerWasmTrapCl(exitczKernel, bindItczFallback);
+        registerWasmTrapCl(exitczKernel, () => { if (itczKernel === exitczKernel) bindItczFallback(); });
     }
     function bindItczFallback() {
         itczKernel = null;
     }
     function itczCore(out: any, T: any, isLand: any, cosLat: any, lat: any, base: number, cW: number, cH: number) {
-        if (!itczKernel)
+        if (!itczKernel || !validGridCl(cW, cH))
             return false;
         const kernel = itczKernel;
         try {
@@ -616,7 +618,7 @@ for (let y = 0; y < cH; y++) {
             itcz_run(base);
             out.set(new Float32Array(memory.buffer, itcz_buffer(0), cW));
             return true;
-        } catch (e) { poisonWasmCl(kernel, bindItczFallback); return false; }
+        } catch (e) { poisonWasmCl(kernel, () => { if (itczKernel === kernel) bindItczFallback(); }); return false; }
     }
     // 降水蒸发预备段（simulate 季节循环内拆出）：evap/background/rateB/M 逐格计算，cl 的 simplex 调用留 JS。
     function precipEvapJs(M: any, evap: any, rateB: any, background: any, T: any, u: any, v: any, Pp: any, anomaly: any, isLand: any, lakeCover: any, distOcean: any, eC: any, lat: any, itczArr: any, itczBase: number, itczMix: any, itczWidth: any, itczN: any, phase: number, hE: number, fE: number, cW: number, cH: number) {
@@ -661,13 +663,13 @@ for (let y = 0; y < cH; y++) {
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!exevapKernel || !exevapKernel.memory || ['evap_buffer','evap_prepare','evap_run'].some(n => typeof exevapKernel[n] !== 'function')) { bindPrecipEvapFallback(); return; }
         evapKernel = exevapKernel;
-        registerWasmTrapCl(exevapKernel, bindPrecipEvapFallback);
+        registerWasmTrapCl(exevapKernel, () => { if (evapKernel === exevapKernel) bindPrecipEvapFallback(); });
     }
     function bindPrecipEvapFallback() {
         evapKernel = null;
     }
     function precipEvap(M: any, evap: any, rateB: any, background: any, T: any, u: any, v: any, Pp: any, anomaly: any, isLand: any, lakeCover: any, distOcean: any, eC: any, lat: any, itczArr: any, itczBase: number, itczMix: any, itczWidth: any, itczN: any, phase: number, hE: number, fE: number, cW: number, cH: number) {
-        if (!evapKernel)
+        if (!evapKernel || !validGridCl(cW, cH))
             return false;
         const n = cW * cH;
         // 外部噪声回调 itczN 放在 WASM try 之外，避免非 WASM 异常误卸载内核。
@@ -701,7 +703,7 @@ for (let y = 0; y < cH; y++) {
             background.set(new Float32Array(buf(), evap_buffer(2), n));
             M.set(new Float32Array(buf(), evap_buffer(3), n));
             return true;
-        } catch (e) { poisonWasmCl(kernel, bindPrecipEvapFallback); return false; }
+        } catch (e) { poisonWasmCl(kernel, () => { if (evapKernel === kernel) bindPrecipEvapFallback(); }); return false; }
     }
     // 降水终算段（simulate 季节循环内拆出）：海岸链闸门 + RAIN 归一订正 + 过境天气瞬时降水，exp/pow 直算（容差验收）。
     function precipFinalJs(pr: any, passing: any, weightsByCell: any, normAt: any, s: number, rain: any, background: any, isLand: any, coastLand: any, distLand: any, distOcean: any, eC: any, regionalLand: any, coastalAnomaly: any, seaBreeze: any, windSea: any, T: any, Pp: any, u: any, v: any, contin: any, fetchEastSea: any, fetchWestSea: any, fetchEquatorSea: any, fetchEastLee: any, fetchWestLee: any, influence: any, transient: any, latArr: any, itczArr: any, itczBase: number, itczMix: any, normalBands: any, declSeason: number, tilt: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, hE: number, fE: number, cW: number, cH: number) {

@@ -120,8 +120,33 @@ impl CostWorkspace {
 
     fn run(&mut self, prm: &Params) {
         let n = prm.n;
+        let Some(cells) = n.checked_mul(n) else {
+            return;
+        };
+        let Some(fine_cells) = prm.nf.checked_mul(prm.nf) else {
+            return;
+        };
+        if n == 0
+            || cells > self.cost.len()
+            || (prm.for_build && prm.has_snow && cells > self.snow_mask.len())
+            || (prm.has_realm && cells > self.realm_bad.len())
+            || (prm.for_build && prm.attract_on && cells > self.attract.len())
+        {
+            return;
+        }
+        let need_fine = prm.deep_on || prm.ancient_on || (!prm.for_build && prm.creek_on);
+        if need_fine && (prm.nf < 2 || !(prm.cf > 0.0) || !prm.cf.is_finite()) {
+            return;
+        }
+        if (prm.deep_on && fine_cells > self.deep_ridge.len())
+            || (prm.deep_on && prm.sealed_on && fine_cells > self.deep_reserve.len())
+            || (prm.ancient_on && fine_cells > self.ancient_ridge.len())
+            || (!prm.for_build && prm.creek_on && fine_cells > self.creek.len())
+        {
+            return;
+        }
         let s0 = 0.08f64;
-        for k in 0..n * n {
+        for k in 0..cells {
             let i = (k % n) as f64;
             let j = (k / n) as f64;
             let x = -prm.half + i * prm.cell;
@@ -299,7 +324,10 @@ struct TerrainPrep {
 }
 
 fn box_blur(src: &[f32], tmp: &mut [f32], out: &mut [f32], w: usize, h: usize, r: i32) {
-    let win = (2 * r + 1) as f64;
+    if w == 0 || h == 0 || r < 0 || r > i32::MAX / 2 - 1 || w > i32::MAX as usize || h > i32::MAX as usize {
+        return;
+    }
+    let win = (2 * r as i64 + 1) as f64;
     let wi = w as i32;
     let hi = h as i32;
     for j in 0..hi {
@@ -356,6 +384,22 @@ impl TerrainPrep {
     }
 
     fn run(&mut self, nf: usize, cf: f64, half: f64, w2: usize, h: usize, s: f64, rad: i32, rad_w: i32) {
+        let (Some(fine_cells), Some(cells)) = (nf.checked_mul(nf), w2.checked_mul(h)) else {
+            return;
+        };
+        if nf < 2
+            || w2 == 0
+            || h == 0
+            || !(cf > 0.0)
+            || !cf.is_finite()
+            || rad < 0
+            || rad_w < 0
+            || fine_cells > self.dem.len()
+            || fine_cells > self.depth.len()
+            || cells > self.eo.len()
+        {
+            return;
+        }
         for j in 0..h {
             let y = -half + (j as f64 + 0.5) * s;
             for i in 0..w2 {

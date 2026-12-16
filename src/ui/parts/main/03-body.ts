@@ -1011,15 +1011,15 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         renderFileInfo();
     }
     function openSaved() { G.Home.show(); }
-    async function renameSavedWorld(w: any, name: any) {
-        const list = loadSaved(), record = list.find((item: any) => item.key === w.key && item.engineVersion === w.engineVersion && (w.rulesVersion === undefined || item.rulesVersion === w.rulesVersion));
+    async function renameSavedWorld(w: { key: string; engineVersion?: string; rulesVersion?: number }, name: string) {
+        const list = loadSaved(), record = list.find((item: { key: string; engineVersion?: string; rulesVersion?: number }) => item.key === w.key && item.engineVersion === w.engineVersion && (w.rulesVersion === undefined || item.rulesVersion === w.rulesVersion));
         if (!record)
             return;
         record.name = name;
         record.names = { ...record.names, world: name };
         if (record.builtin ? !await G.WorldStore.saveEarth(record) : !await storeSaved(list))
             return;
-        if (appMain.state && G.Config.encode(appMain.state) === w.key) {
+        if (appMain.state && G.Config.encode(appMain.state) === w.key && currentRecord(record)) {
             appMain.names.world = name;
             mainDollar('worldName').textContent = name;
         }

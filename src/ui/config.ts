@@ -302,6 +302,25 @@
             throw new Error('个人地球必须使用完整的实测地形、板块和河湖');
         if (st.rivers !== undefined)
             validateRivers(st.rivers);
+        if (st.climateCustom !== undefined && typeof st.climateCustom !== 'boolean')
+            throw new Error('自定义气候开关无效');
+        if (st.climateCustom) {
+            const tb = Number(st.tempBias), mo = Number(st.moisture);
+            if (!Number.isFinite(tb) || tb < -15 || tb > 15 || !Number.isFinite(mo) || mo < 0.2 || mo > 3)
+                throw new Error('自定义冷热或水汽数值无效');
+        }
+        if (st.popMode !== undefined && st.popMode !== 'env' && st.popMode !== 'range')
+            throw new Error('人口基线方式无效');
+        if (st.popMode === 'range') {
+            const hasLo = st.popLo !== null && st.popLo !== undefined && st.popLo !== '';
+            const hasHi = st.popHi !== null && st.popHi !== undefined && st.popHi !== '';
+            if (hasLo && (!Number.isFinite(Number(st.popLo)) || Number(st.popLo) <= 0 || Number(st.popLo) > 50))
+                throw new Error('人口基线下限无效');
+            if (hasHi && (!Number.isFinite(Number(st.popHi)) || Number(st.popHi) <= 0 || Number(st.popHi) > 50))
+                throw new Error('人口基线上限无效');
+            if (hasLo && hasHi && Number(st.popLo) > Number(st.popHi))
+                throw new Error('人口基线下限不能大于上限');
+        }
         if (!st.custom || typeof st.custom !== 'object' || Array.isArray(st.custom))
             throw new Error('自定义设置无效');
         for (const [key, entry] of Object.entries(st.custom) as any[]) {
@@ -556,14 +575,24 @@
     function tileKey(st: any) {
         return st.earthReference === true ? 'earth:' + encode({ ...st, earthReference: false }) : encode(st);
     }
+    function popRangeBounds(st: { a?: Record<string, string>; popLo?: unknown; popHi?: unknown }): [number, number] {
+        const eraIdx = ({ A: 0, B: 1, C: 2 } as Record<string, number>)[st?.a?.era || 'B'] ?? 1;
+        const range = ERA_RANGE[eraIdx] || ERA_RANGE[1];
+        const rawLo = st.popLo !== null && st.popLo !== undefined && st.popLo !== '' ? Number(st.popLo) : NaN;
+        const rawHi = st.popHi !== null && st.popHi !== undefined && st.popHi !== '' ? Number(st.popHi) : NaN;
+        const lo = Number.isFinite(rawLo) ? Math.max(range[0], Math.min(range[1], rawLo)) : range[0];
+        const hi = Number.isFinite(rawHi) ? Math.max(lo, Math.min(range[1], rawHi)) : range[1];
+        return [lo, hi];
+    }
     function encode(st: any) {
         if (st.earthReference === true) return G.BuiltinEarth.record.key;
         const ans = Q.map(q => q.o.findIndex(o => o[0] === st.a[q.id])).join('');
-        const cj = (Object.entries(st.custom || {}) as any[]).filter(([, o]: any) => o.on).map(([q, o]: any) => q + ':' + Object.entries(o.v || {}).map(([k, v]: any) => k + '=' + v).join(',')).join(';');
+        const cj = (Object.entries(st.custom || {}) as [string, { on?: boolean; v?: Record<string, unknown> }][]).filter(([, o]) => o.on).map(([q, o]) => q + ':' + Object.entries(o.v || {}).map(([k, v]) => k + '=' + v).join(',')).join(';');
         const poiP = normalizePoi(st.poi);
         const poiTag = Object.keys(POI_DEFAULTS).some(k => poiP[k] !== POI_DEFAULTS[k])
             ? 'w' + [poiP.workScale, poiP.wonderDensity, poiP.wonderSurvival, poiP.wonderMyth].join('-') : '';
-        const x = [cj ? 'u' + encodeURIComponent(cj) : '', st.popMode === 'range' ? `p${st.popLo}-${st.popHi}` : '', st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.filter(k => k !== 'm' || r.m).map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st)), poiTag].filter(Boolean).join('~');
+        const popTag = st.popMode === 'range' ? (() => { const [lo, hi] = popRangeBounds(st); return `p${lo}-${hi}`; })() : '';
+        const x = [cj ? 'u' + encodeURIComponent(cj) : '', popTag, st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.filter(k => k !== 'm' || r.m).map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st)), poiTag].filter(Boolean).join('~');
         const q = new URLSearchParams({ w: ans, s: st.seed });
         if (st.res)
             q.set('r', st.res);
@@ -651,25 +680,35 @@
                 st.custom = {};
                 for (const seg of decodedCustom.split(';')) {
                     const [q, kv] = seg.split(':');
-                    if (!q)
+                    if (!q || q === '__proto__' || q === 'constructor' || q === 'prototype' || !Object.hasOwn(CUSTOM, q))
                         continue;
                     const v: Record<string, number> = {};
-                    (kv || '').split(',').forEach(p => { const [k, val] = p.split('='); if (k)
-                        v[k] = +val; });
+                    (kv || '').split(',').forEach(p => {
+                        const [k, val] = p.split('=');
+                        const numVal = +val;
+                        if (k && k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && Number.isFinite(numVal))
+                            v[k] = numVal;
+                    });
                     st.custom[q] = { on: true, v };
                 }
             }
             if (part[0] === 'p') {
                 const [lo, hi] = part.slice(1).split('-');
+                const nLo = +lo, nHi = +hi;
+                if (!Number.isFinite(nLo) || !Number.isFinite(nHi) || nLo <= 0 || nHi <= 0)
+                    return null;
                 st.popMode = 'range';
-                st.popLo = +lo;
-                st.popHi = +hi;
+                st.popLo = nLo;
+                st.popHi = nHi;
             }
             if (part[0] === 'c') {
                 const [tb, mo] = part.slice(1).split('_');
+                const nTb = +tb, nMo = +mo;
+                if (!Number.isFinite(nTb) || nTb < -15 || nTb > 15 || !Number.isFinite(nMo) || nMo < 0.2 || nMo > 3)
+                    return null;
                 st.climateCustom = true;
-                st.tempBias = +tb;
-                st.moisture = +mo;
+                st.tempBias = nTb;
+                st.moisture = nMo;
             }
             if (part[0] === 'g') {
                 const v = part.slice(1).split('-').map(Number);

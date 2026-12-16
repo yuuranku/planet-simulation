@@ -12,6 +12,7 @@
             pick(rules:ModRules,...scopes:string[]):ModRules;
             restore(input:unknown):ModRules;
             equivalent(a:unknown,b:unknown):boolean;
+            validate(input:unknown):ModItem;
             unpack(bytes:Uint8Array):Promise<ModItem>;
             describe(key:string):{label:string;type:string}|undefined;
         }
@@ -19,14 +20,18 @@
     const M = G.ModManifest, version = G.Config.APP_VERSION;
     const dbName = 'planet-native-mods-1';
     type ModItem = {id:string; name:string; version:string; rules:Record<string,string>;
-        requires:Record<string,string>; gameVersions:readonly string[]; conflicts:readonly string[];
+        requires:Record<string,string>; gameVersions:readonly string[]; conflicts:readonly string[]; loadAfter:readonly string[];
         author?:string; description?:string; license?:string; homepage?:string};
     type ModState = {packages:ModItem[]; current:number; profiles:{name:string;order:string[]}[]; revision:number};
     type ModOverride = {from:string;to:string;name:string};
     let state:ModState, revision:number;
     const key = (m:ModItem) => m.id + '@' + m.version;
     const active = () => state.profiles[state.current].order;
-    const resolve = () => M.resolve(active().map(k => state.packages.find(m => key(m) === k)), version);
+    const resolve = () => M.resolve(active().map(k => {
+        const item=state.packages.find(m=>key(m)===k);
+        if(!item)throw Error('组合缺少模组 '+k+'，请重新导入或移除缺失项');
+        return item;
+    }), version);
     const button = document.createElement('button');
     button.className = 'hbtn';
     button.textContent = '模组';
@@ -34,8 +39,18 @@
     const panel = document.createElement('dialog');
     panel.id = 'modCenter';
     panel.innerHTML = `
-      <header><strong>模组管理</strong><button id="mcHelp" aria-controls="mcGuide" aria-expanded="false">使用帮助</button><button id="mcClose">关闭</button></header>
-      <div id="mcGuide" hidden>
+      <header><button id="mcClose">← 返回</button><strong>模组管理</strong>
+        <button id="mcImport">导入 JSON / ZIP</button><button id="mcExport">导出组合</button>
+        <button id="mcReport">导出诊断</button><button id="mcSave">保存组合</button></header>
+      <div class="mc-grid">
+        <section><small>已启用</small><b id="mcTotal"></b><select aria-label="当前组合"></select>
+        <button id="mcRename">改名</button><button id="mcNew">复制组合</button>
+        <button id="mcDelete">删除组合</button><button id="mcReset">恢复原版</button><input type="file" hidden accept=".json,.zip,application/json,application/zip"><select id="mcFilter" aria-label="筛选模组"><option value="all">全部</option><option value="on">已启用</option><option value="off">已禁用</option><option value="theme">外观</option><option value="preset">向导预设</option></select>
+        <p>只影响新建世界。关闭将放弃未保存的更改。</p></section>
+        <div class="mc-index"><input type="search" aria-label="搜索模组" placeholder="搜索名称或 ID">
+        <small>状态　位次　名称与版本　／　排序</small><main></main></div>
+        <aside><button id="mcHelp" aria-controls="mcGuide" aria-expanded="false">使用帮助</button>
+        <div id="mcDetail"></div>      <div id="mcGuide" hidden>
         <strong>第一次使用</strong>
         <ol>
           <li>导入 JSON 或 ZIP。ZIP 根目录须直接包含 mod.json。</li>
@@ -45,11 +60,8 @@
         <p>同一模组只启用一个版本。缺少前置包时先安装并启用它。只有直接声明前置关系才能覆盖同名规则。↑↓ 调整同等条件下的加载顺序。</p>
         <p>恢复原版只清空当前组合。换设备前导出组合，并另外导出世界文件。反馈问题可使用导出诊断。</p>
       </div>
-      <p>只影响下一次创建的世界。已有世界沿用创建时保存的模组快照。关闭将放弃未保存的更改。</p>
-      <section><select aria-label="当前组合"></select><button id="mcRename">改名</button><button id="mcNew">复制组合</button>
-      <button id="mcDelete">删除组合</button><button id="mcExport">导出组合</button><button id="mcReset">恢复原版</button><button id="mcImport">导入 JSON / ZIP</button>
-      <input type="file" hidden accept=".json,.zip,application/json,application/zip"><select id="mcFilter" aria-label="筛选模组"><option value="all">全部</option><option value="on">已启用</option><option value="off">已禁用</option><option value="theme">外观</option><option value="preset">向导预设</option></select><input type="search" placeholder="搜索名称或 ID"></section>
-      <main></main><footer aria-live="polite"></footer><button id="mcSave">保存组合</button> <button id="mcReport">导出诊断</button>`;
+</aside>
+      </div><footer aria-live="polite"></footer>`;
     // The visible home page belongs to the shell. Keep storage and the
     // world lifecycle in the engine, with the dialog in the active document.
     let host = document;
@@ -75,6 +87,7 @@
     el('#mcHelp').onclick = () => {
         const guide = el('#mcGuide');
         guide.hidden = !guide.hidden;
+        el('#mcDetail').hidden=!guide.hidden;
         el('#mcHelp').setAttribute('aria-expanded', String(!guide.hidden));
         panel.scrollTop = 0;
     };
@@ -106,7 +119,8 @@
         const a=document.createElement('a');
         a.href=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
         a.download=name+'.json';
-        a.click();
+        document.body.append(a);
+        try { a.click(); } finally { a.remove(); }
         setTimeout(()=>URL.revokeObjectURL(a.href),30000);
     }
     el('#mcReport').onclick=()=>download('mod-report',{
@@ -127,7 +141,45 @@
             render();
         }
     };
+    function details(m:ModItem){
+        const detail=el('#mcDetail');
+        detail.replaceChildren();
+        const line=(title:string,value:string)=>{
+            const p=document.createElement('p');
+            p.textContent=title+'　'+value;
+            detail.append(p);
+            return p;
+        };
+        line(m.name,key(m));
+        for(const [label,v] of Object.entries({'作者':m.author,'简介':m.description,'协议':m.license,'主页':m.homepage,
+            '适用':m.gameVersions.join(' / '),'依赖':Object.entries(m.requires).map(([k,v])=>k+' '+v).join('、'),
+            '后置于':m.loadAfter.join('、'),'互斥':m.conflicts.join('、')}))if(v)line(label,v);
+        for(const [k,v] of Object.entries(m.rules)){
+            const spec=M.describe(k);
+            const row=line((spec?.label??'')+' · '+k,k==='marker'?'':v);
+            if(spec?.type==='color'&&/^#[0-9a-f]{6}$/i.test(v)){
+                const chip=document.createElement('i');chip.style.backgroundColor=v;row.append(chip);
+            }
+            if(k==='marker'){
+                const grid=document.createElement('pre');
+                grid.textContent=v.match(/.{9}/g)?.map(r=>r.replace(/0/g,' ').replace(/1/g,'█')).join('\n')??'';
+                detail.append(grid);
+            }
+        }
+        const remove=document.createElement('button');
+        remove.textContent='卸载';
+        remove.onclick=()=>{
+            if(!confirm('从所有组合移除 '+key(m)+'？已有世界保留规则副本。'))return;
+            state.packages=state.packages.filter(item=>key(item)!==key(m));
+            for(const p of state.profiles)p.order=p.order.filter(id=>id!==key(m));
+            render();
+        };
+        detail.append(remove);
+    }
     function render() {
+        el('#mcTotal').textContent=String(active().length);
+        const visible:ModItem[]=[];
+
         el('select').replaceChildren(...state.profiles.map((p,i) => new Option(p.name,String(i),false,i===state.current)));
         const list = el('main'), q = el('[type=search]').value.toLowerCase();
         list.replaceChildren();
@@ -147,61 +199,91 @@
             if(filter==='preset' && !Object.keys(M.pick(m.rules,'wizard')).length) continue;
             if(filter==='theme' && !Object.keys(M.pick(m.rules,'ui','map','town')).length) continue;
             if (!(m.name + id).toLowerCase().includes(q)) continue;
-            const row = document.createElement('article'), name = document.createElement('span');
+            const row = document.createElement('article'), name = document.createElement('button');
             const i = active().indexOf(id);
             const action = (title:string, fn:()=>void, disabled=false) => {
                 const b = document.createElement('button');
                 b.textContent = title;
                 b.disabled = disabled;
-                b.onclick = () => { fn(); render(); };
+                b.onclick = () => {
+                    selected=id;
+                    fn();
+                    if((filter==='on'&&title==='禁用')||(filter==='off'&&title==='启用'))el('#mcFilter').value='all';
+                    render();
+                };
                 row.append(b);
             };
-            name.textContent = m.name + ' · ' + id + '  ' + Object.entries(m.rules).map(([k,v]) =>
-                M.describe(k)?.label+' '+k+' '+(M.describe(k)?.type==='bitmap'?'9×9':v)).join('  ');
-            const info = document.createElement('small');
-            info.textContent = [m.author,m.description,m.license,m.homepage].filter(Boolean).map(v=>v+' · ').join('')+'适用 '+m.gameVersions.join(' / ')+
-                Object.entries(m.requires).map(([id,v])=>' · 依赖 '+id+' '+v).join('')+
-                m.conflicts.map(id=>' · 互斥 '+id).join('');
-            name.append(document.createElement('br'), info);
-            row.append(name);
+            visible.push(m);
+            const tags=[Object.keys(M.pick(m.rules,'wizard')).length?'预设':'',Object.keys(M.pick(m.rules,'town','map','ui')).length?'外观':''].filter(Boolean);
+            name.textContent=(i<0?'—':String(i+1))+'　'+m.name;
+            name.className='mc-name';
+            name.onclick=()=>{
+                selected=id;
+                if(!el('#mcGuide').hidden)el('#mcHelp').click();
+                render();
+                if(host.defaultView?.matchMedia?.('(max-width:680px)').matches)el('#mcDetail').scrollIntoView();
+            };
+            const info=document.createElement('small');
+            info.textContent=id+'　'+tags.join(' / ');
+            name.append(info);
             action(i<0?'启用':'禁用',()=> i<0 ? active().push(id) : active().splice(i,1));
+            row.append(name);
             for(const n of [-1,1]) action(n<0?'↑':'↓',()=>active().splice(i+n,0,active().splice(i,1)[0]),i<0||i+n<0||i+n>=active().length);
-            action('卸载',()=> {
-                if(confirm('从所有组合移除 '+id+'？已有世界保留规则副本。')) {
-                    state.packages = state.packages.filter(x=>key(x)!==id);
-                    for(const p of state.profiles) p.order=p.order.filter(k=>k!==id);
-                }
-            });
             list.append(row);
         }
+        const item=visible.find(m=>key(m)===selected)??visible[0];
+        selected=item?key(item):null;
+        if(item)details(item);
+        else el('#mcDetail').replaceChildren();
+        list.querySelectorAll?.('.mc-name').forEach((node,i)=>node.setAttribute('aria-pressed',String(visible[i]===item)));
         if (!list.children.length) list.textContent = state.packages.length?'没有匹配结果':'尚未安装模组。可导入 JSON 或含 mod.json 的 ZIP。';
         try {
             const mods=resolve();
             const overrides:ModOverride[]=[];
             compile(mods,overrides);
+            if(item){
+                const pos=mods.findIndex(m=>key(m)===selected);
+                const order=document.createElement('p');
+                order.textContent=(pos<0?'未启用':'实际加载位次 '+(pos+1))+overrides.filter(o=>o.from===item.id||o.to===item.id).map(o=>' · '+o.to+' 覆盖 '+o.from+' 的 '+o.name).join('');
+                el('#mcDetail').append(order);
+            }
             message('加载顺序 · '+(mods.map(key).join(' → ') || '原版')+
                 overrides.map(o=>' · '+o.to+' 覆盖 '+o.from+' 的 '+o.name).join(''));
             el('#mcSave').disabled=false;
         } catch(e) { error(e); el('#mcSave').disabled=true; }
     }
     let saved:readonly ModItem[] = [];
-    const ready = read().then(()=> { const items=resolve(); compile(items); saved=items; }).catch(e=>{
-        button.title=e.message;
+    let opening=false, baseline:ModState, selected:string|null=null;
+    async function refresh(){
+        await read();
+        baseline=structuredClone(state);
+        button.title='';
+        saved=[];
+        try{ const mods=resolve(); compile(mods); saved=mods; }
+        catch(e){button.title=e instanceof Error?e.message:String(e);}
         const launcher=host.getElementById('openNativeMods');
-        if(launcher) launcher.title=button.title;
-    }).finally(count);
-    button.onclick = async () => {
+        if(launcher)launcher.title=button.title;
+        count();
+    }
+    const ready=refresh().catch(e=>{button.title=e.message;count();});
+    button.onclick=async()=>{
         await ready;
-        if (panel.open) return;
-        panel.showModal();
-        if(!state) { message(button.title || '本机存储不可用'); panel.querySelectorAll<HTMLInputElement>('button:not(#mcClose):not(#mcHelp),input,select').forEach(b=>b.disabled=true); return; }
-        state=structuredClone(baseline || state);
-        render();
+        if(panel.open||opening)return;
+        opening=true;
+        try{
+            await refresh();
+            panel.querySelectorAll?.<HTMLInputElement>('button,input,select').forEach(b=>b.disabled=false);
+            panel.showModal();
+            render();
+        }catch(e){
+            if(!panel.open)panel.showModal();
+            error(e);
+            panel.querySelectorAll?.<HTMLInputElement>('button:not(#mcClose):not(#mcHelp),input,select').forEach(b=>b.disabled=true);
+        }finally{opening=false;}
     };
-    let baseline:ModState;
     panel.addEventListener('cancel',e=>{if(panel.inert)e.preventDefault();});
     panel.addEventListener('close',()=>{ if(!panel.open && baseline) state=structuredClone(baseline); });
-    ready.then(()=>baseline=structuredClone(state));
+
     el('#mcClose').onclick=()=>panel.close();
     el('#mcFilter').onchange=render;
     el('[type=search]').oninput=render;
@@ -233,7 +315,13 @@
         try {
             if(f.size>1048576) throw Error('组合超过 1 MiB');
             const bytes=new Uint8Array(await f.arrayBuffer());
-            const profile=bytes[0]!==80 && JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+            if(!bytes.length)throw Error('文件为空，请选择 JSON 或 ZIP');
+            const zip=bytes[0]===80 && bytes[1]===75;
+            let profile;
+            if(!zip){
+                try{profile=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
+                catch{throw Error('无法读取文件，请选择 UTF-8 JSON 或有效 ZIP');}
+            }
             if(profile && Object.hasOwn(profile,'profile') && profile.profile!==1)
                 throw Error('仅支持组合格式 1，请升级游戏客户端');
             if(profile?.profile===1){
@@ -252,19 +340,21 @@
                 while(names.has('导入组合 '+n)) n++;
                 state.profiles.push({name:'导入组合 '+n,order:items.map(key)});
                 state.current=state.profiles.length-1;
+                selected=null;
             }else{
-                const m=await M.unpack(bytes);
+                if(!zip&&bytes.length>65536)throw Error('单包 JSON 不能超过 64 KiB');
+                const m=zip?await M.unpack(bytes):M.validate(profile);
                 M.presets(m.rules,G.Config.Q);
                 if(state!==draft || !panel.open)return;
                 if(state.packages.some(x=>key(x)===key(m))) throw Error('同版本已安装');
                 state.packages.push(m);
-                el('#mcFilter').value='all';
-                el('[type=search]').value='';
-                render();
-                message('已导入 '+key(m)+' · 尚未启用，请保存组合。'+(el('footer').textContent??''));
-                return;
+                selected=key(m);
             }
+            el('#mcFilter').value='all';
+            el('[type=search]').value='';
             render();
+            const note=profile?.profile===1?'已导入组合 '+state.profiles[state.current].name:'已导入 '+selected+' · 尚未启用';
+            message(note+(el('#mcSave').disabled?' · 请先修复组合':' · 请点击保存组合')+' ｜ '+el('footer').textContent);
         } catch(err){
             if (panel.open && state===draft) { render(); error(err); }
         } finally {
@@ -275,13 +365,6 @@
         try {
             if (el('#mcImport').disabled) return message('请等待导入完成');
             const mods=resolve(), next=structuredClone(state);
-            for (const profile of next.profiles) {
-                try {
-                    compile(profile.order.map(id=>next.packages.find(m=>key(m)===id)!));
-                } catch(e) {
-                    throw Error(profile.name+' · '+(e instanceof Error ? e.message : String(e)));
-                }
-            }
             compile(mods);
             panel.inert=true;
             const db=await openDb();
@@ -289,12 +372,13 @@
             tx.addEventListener('abort',()=>panel.inert=false);
             tx.addEventListener('complete',()=>panel.inert=false);
             const get=store.get('data');
+            let stale=false;
             get.onsuccess=()=>{
-                if((get.result?.revision||0)!==revision) return tx.abort();
+                if((get.result?.revision||0)!==revision){stale=true;return tx.abort();}
                 next.revision=revision+1;
                 store.put(next,'data');
             };
-            tx.onabort=()=>message('保存失败。请检查空间或刷新后重试。');
+            tx.onabort=()=>message(stale?'其他窗口已保存新组合。请关闭并重新打开模组管理，再应用本次修改。':'保存失败，请检查存储空间。');
             tx.oncomplete=()=>{
                 baseline=next; revision=next.revision; saved=mods;
                 count();

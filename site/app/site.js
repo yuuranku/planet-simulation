@@ -121,9 +121,10 @@
         return bootPromise;
     }
     $('openNativeMods').onclick = async () => {
+        if (job || progress.active) return;
         try {
             await ensureEngine();
-            await engine.contentWindow.NativeMods.open();
+            if (!job && !progress.active) await engine.contentWindow.NativeMods.open();
         } catch(e) { toast('模组中心暂不可用 · '+e.message); }
     };
     function failBoot(message) {
@@ -204,7 +205,7 @@
         }
     }
     function render() {
-        syncWorldTheme(draft ? null : world?.theme);
+        syncWorldTheme(draft ? null : (world || latestRecord())?.theme);
         const state = phase();
         shell.dataset.mode = mode;
         shell.dataset.engine = state;

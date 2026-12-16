@@ -1,5 +1,7 @@
 # Mod API 开发文档 · Schema 1
 
+[制作规范与发布手册](mod规范与发布手册.md) · PR #11 / Schema 1
+
 接口接受声明式 JSON。没有第三方脚本执行入口。原本独立加载器的 scripts、任意 CSS、二进制贴图和自定义推演算法不能直接导入。
 
 ## 清单
@@ -44,7 +46,7 @@
 | accent | 引擎内的 `--accent` 变量，影响使用该变量的控件 |
 | titleColor、statsColor | 世界名称与统计文字颜色 |
 | roadColor | 地图陆路描边色，不改路网生成 |
-| marker、markerColor | 81 位 0/1 字符串或 9 个各含 9 位 0/1 的字符串组成的数组（自动合并为字符串），按行排列 9×9 像素，1 绘制、0 透明。颜色默认 #173957。港口、特殊地点和选中状态继续用原版标记 |
+| marker、markerColor | 81 位 0/1 字符串或 9 个各含 9 位 0/1 的字符串组成的数组（自动合并为字符串），按行排列 9×9 像素，1 绘制、0 透明。颜色默认 #173957。港口、site 和选中状态继续用原版标记，普通专题并未统一排除首都 |
 | townTint | 城镇线程对地表每个 RGB 通道混入八分之一指定颜色，不改变透明度 |
 | preset.题目ID | 采用游戏 Config.Q 中已有选项的字符串 ID。仅预填向导，不锁定用户选择 |
 
@@ -90,7 +92,7 @@ ZIP 只读入内存。根目录含 mod.json，其余 JSON 文件直接写规则�
 
 源码位于 `src/mod-manifest.ts` 和 `src/ui/mod-manager.ts`。源码仓库需先运行 `npm ci` 和 `npm run build:all` 生成网页脚本，再进行校验。unpack 解析字节，resolve 校验版本与依赖，compile 合并规则，presets 对照向导白名单检查选项。安装库在 IndexedDB 中，组合在单个读写事务中按修订号保存。世界状态 modSnapshot 保存清单并参与世界键计算，原版世界不新增字段。地图和城镇通过已有消息传递 modVisuals 及其所需的子集。新启用组合严格匹配游戏版本。已有世界按 Schema 1 恢复，仍验证声明、依赖和字段，但不要求补丁版本相同。空快照无效。
 
-运行 `node --test tests/mod-manifest.test.cjs` 检查解析、冲突、ZIP 与世界隔离。另见[制作教程](mod-tutorial.md)和[玩家指南](native-mods.md)。
+运行 `node --test tests/mod-manifest.test.cjs` 检查解析、冲突、ZIP 与世界隔离。另见[制作教程](mod制作入门教程.md)和[玩家指南](mod管理器使用指南.md)。
 
 ## 扩展边界
 

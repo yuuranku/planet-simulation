@@ -161,7 +161,7 @@
 - 模块可用任意命名空间的 `entities`、`state` 定义自己的实体/资源/计数器；宿主没有为任何系统写专用分支；卸载逻辑包或换世界通过 `worldId + 模块键` 隔离。
 - 用户可在面板选择 `tick` 阶段并显式推进一步（修订号每步 +1）；输入带 `tick`。随机性应由模块用输入里的确定字段（世界种子可由模块自身的持久状态保存）派生；宿主不注入墙钟或网络随机。
 - 独立状态检查点：`ModHost.exportCheckpoint(world, 模块键)` 导出 `{format:1, worldId, moduleKey, revision, digest, stateSchema, tick, state, entities, checksum}`（不含授权）；`ModHost.importCheckpoint(world, mod, moduleId, checkpoint)` 校验校验和/世界/模块摘要/状态版本/实体配额后恢复并把世界修订号 +1，可用于回滚后在同一 tick 重算。面板提供「导出运行时 / 导入运行时」按钮（整份运行时叠加层，同样不含授权）。
-- 状态版本迁移：`ModHost.migrateModule(world, fromMod, toMod, moduleId)` 仅在新旧模块 `stateSchema` 不同、旧状态摘要与 `fromMod` 相符、新模块声明 `state.migrate` 阶段且用户已对新模块授予 `persist` 时执行；新模块在 Worker 中以 `phase:'state.migrate'` 收到 `{state, entities, fromStateSchema, toStateSchema, world:null}`，只能返回新的 `state`（拒绝 intents/panel），成功后状态迁到新版本键并删除旧键、修订号 +1；失败、缺少授权或校验不符时世界不变。迁移前建议先 `exportCheckpoint` 备份，失败可用 `importCheckpoint` 回滚；面板尚无迁移按钮，需宿主调用。
+- 状态版本迁移：`ModHost.migrateModule(world, fromMod, toMod, moduleId)` 仅在新旧模块 `stateSchema` 不同、旧状态摘要与 `fromMod` 相符、新模块声明 `state.migrate` 阶段且用户已对新模块授予 `persist` 时执行；新模块在 Worker 中以 `phase:'state.migrate'` 收到 `{state, entities, fromStateSchema, toStateSchema, world:null}`，只能返回新的 `state`（拒绝 intents/panel），成功后状态迁到新版本键并删除旧键、修订号 +1；失败、缺少授权或校验不符时世界不变。迁移前建议先 `exportCheckpoint` 备份，失败可用 `importCheckpoint` 回滚；面板在检测到同模块旧 schema 状态时显示「从 vX（旧版本）迁移状态」按钮（需先为新模块勾选「保存独立状态」授权，界面按钮未浏览器实测）。
 - 这只是**模块自定义的时间模拟**，不是本体玩法。#28 不提供具体历史续演算法、全局「推进一回合」按钮或原版 `History` 检查点接口；历史续演只是检验 API 自由度的假设性应用场景，由 Mod 作者用自己的状态、事件与推演循环实现。原版求解器为何不能直接续算、以及 Mod 若要与原版风格历史交互需要自备哪些状态，见[历史续演检查点依赖分析](历史续演检查点依赖分析.md)（供作者参考，不是框架待办）。
 
 ## 9. 交互入口与辅助 API

@@ -5,7 +5,7 @@
     type AppLike = { state?: Json; data?: Json };
     type PanelField = { id: string; label: string; type: 'number' | 'text' | 'select'; options?: string[]; default?: number | string };
     type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[]; fields?: PanelField[] };
-    type Decl = { id: string; phases: string[]; permissions: string[]; stateSchema: number };
+    type Decl = { id: string; phases: string[]; permissions: string[]; stateSchema: number; file?: string; sha256?: string; bytes?: number };
     type Mod = Json & { id: string; version: string; name?: string; logic?: Decl[] };
     type Scope = typeof globalThis & {
         ModApi: {
@@ -17,9 +17,10 @@
             revoke(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>; hasGrant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<boolean>;
             listGrants(world: Json, mod: Mod, moduleId: string): Promise<string[]>; revokeAll(world: Json, mod: Mod, moduleId: string): Promise<string[]>;
             installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; uninstallPackage(mod: Mod): Promise<boolean>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null; inputs?: Json }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
-            overlayOf(world: Json): { modules: Record<string, { tick: number; state: Json; digest: string; panel?: Panel }>; bindings?: { modId: string; modVersion: string; moduleId: string; digest: string }[] };
+            overlayOf(world: Json): { modules: Record<string, { tick: number; state: Json; digest: string; stateSchema: number; panel?: Panel }>; bindings?: { modId: string; modVersion: string; moduleId: string; digest: string }[] };
             runtimeExport(world: Json): Json; runtimeImport(world: Json, payload: unknown): Promise<{ revision: number; modules: number }>;
             bindModule(world: Json, mod: Mod, moduleId: string): Promise<void>; unbindModule(world: Json, mod: Mod, moduleId: string): Promise<void>;
+            migrateModule(world: Json, fromMod: Mod, toMod: Mod, moduleId: string): Promise<{ revision: number; fromStateSchema: number; toStateSchema: number }>;
             runAuto(world: Json, phase: string, view?: Json | null): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }>;
             deriveMetrics(world: Json, view?: Json | null): { modId: string; scope: string; labels: string[]; rows: { name: string; x?: number; y?: number; values: (number | null)[] }[]; error?: string }[];
         };
@@ -231,6 +232,28 @@
                     } catch (e) { message('撤销授权失败 · ' + (e instanceof Error ? e.message : String(e))); }
                 };
                 card.append(revokeAllButton);
+                const currentKey = mod.id + '@' + mod.version + '#' + decl.id;
+                for (const [oldKey, oldState] of Object.entries(overlay.modules)) {
+                    if (oldKey === currentKey || !oldKey.startsWith(mod.id + '@') || oldKey.slice(oldKey.lastIndexOf('#') + 1) !== decl.id) continue;
+                    if (oldState.stateSchema === decl.stateSchema) continue;
+                    const oldVersion = oldKey.slice(mod.id.length + 1, oldKey.lastIndexOf('#'));
+                    const fromMod: Mod = {
+                        schema: 2, id: mod.id, version: oldVersion, name: mod.name ?? mod.id, rules: {},
+                        logic: [{ id: decl.id, file: decl.file ?? '', sha256: oldState.digest, bytes: decl.bytes ?? 0, permissions: decl.permissions, phases: decl.phases, stateSchema: oldState.stateSchema }],
+                    };
+                    const migrate = el('button', '从 v' + oldState.stateSchema + '（' + oldVersion + '）迁移状态');
+                    migrate.type = 'button';
+                    migrate.title = '需要先为本模块勾选「保存独立状态」授权；迁移失败世界不变';
+                    migrate.onclick = async () => {
+                        try {
+                            const res = await S.ModHost.migrateModule(world, fromMod, mod, decl.id);
+                            await save();
+                            message('状态已从 v' + res.fromStateSchema + ' 迁移到 v' + res.toStateSchema + '，修订 ' + res.revision);
+                            await render();
+                        } catch (e) { message('迁移失败 · ' + (e instanceof Error ? e.message : String(e))); }
+                    };
+                    card.append(migrate);
+                }
                 const bound = (overlay.bindings ?? []).some((b) => b.modId === mod.id && b.modVersion === mod.version && b.moduleId === decl.id);
                 const bindButton = el('button', bound ? '解除世界绑定' : '为此世界绑定');
                 bindButton.type = 'button';

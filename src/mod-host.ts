@@ -376,16 +376,32 @@
             if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity') { /* known */ }
             else fail('BAD_INTENT', '未知写入目标 ' + target);
             if (target === 'rules') {
-                if (intent.op !== 'set') fail('BAD_INTENT', 'rules 仅支持 set');
+                if (intent.op !== 'set' && intent.op !== 'remove') fail('BAD_INTENT', 'rules 仅支持 set/remove');
                 need('write');
                 const key = typeof intent.key === 'string' ? intent.key : fail('BAD_INTENT', 'rules 缺少 key');
                 const rawKey = key.startsWith('rule.') ? key.slice(5) : key;
                 const spec = M.describe(rawKey);
                 if (!spec || rawKey === 'preset.*' || rawKey.startsWith('preset.')) fail('BAD_INTENT', '未知或不可写规则 ' + rawKey);
-                if (typeof intent.value !== 'string' || !spec.validate(intent.value)) fail('INVALID_INTENT', '规则值无效 ' + rawKey);
-                once('rules:' + rawKey);
-                draft.rules[rawKey] = intent.value;
+                if (intent.op === 'remove') {
+                    once('rules:' + rawKey);
+                    if (!Object.hasOwn(draft.rules, rawKey)) fail('MISSING_RULE', '要移除的运行时规则不存在 ' + rawKey);
+                    delete draft.rules[rawKey];
+                } else {
+                    if (typeof intent.value !== 'string' || !spec.validate(intent.value)) fail('INVALID_INTENT', '规则值无效 ' + rawKey);
+                    once('rules:' + rawKey);
+                    draft.rules[rawKey] = intent.value;
+                }
                 dirty.add('rules');
+            } else if (target === 'library' && intent.op === 'remove') {
+                need('register');
+                const kind = typeof intent.kind === 'string' ? intent.kind : fail('BAD_INTENT', 'library 移除需要 kind');
+                const lid = typeof intent.id === 'string' ? intent.id : fail('BAD_INTENT', 'library 移除需要 id');
+                if (!['culture', 'religion', 'species'].includes(kind)) fail('BAD_INTENT', '资料类别无效');
+                once('library:' + kind + ':' + lid);
+                const at = draft.libraries.findIndex((x) => json(x) && x.kind === kind && x.id === lid);
+                if (at < 0) fail('MISSING_LIBRARY', '要移除的运行时资料不存在 ' + kind + ':' + lid);
+                draft.libraries.splice(at, 1);
+                dirty.add('libraries');
             } else if (target === 'library' || target === 'period' || target === 'region') {
                 if (intent.op !== 'set') fail('BAD_INTENT', target + ' 仅支持 set');
                 need('register');
@@ -416,17 +432,23 @@
                 }
                 dirty.add(target === 'library' ? 'libraries' : target === 'period' ? 'periods' : 'regions');
             } else if (target === 'metric') {
-                if (intent.op !== 'set') fail('BAD_INTENT', 'metric 仅支持 set');
-                need('register');
-                const scope = typeof intent.scope === 'string' ? intent.scope : fail('BAD_INTENT', 'metric 缺少 scope');
-                const base: Json = { schema: 1, id: mod.id + '.metric', name: 'metric', version: '1.0.0', gameVersions: ['9999.0.0.0'], scope, system: intent.system };
-                let validated: Json;
-                try { validated = M.validate(base); } catch (e) { return fail('INVALID_INTENT', 'metric 校验失败: ' + (e instanceof Error ? e.message : String(e))); }
-                once('metric:' + mod.id);
-                const rows: Json[] = Array.isArray(validated.system) ? validated.system as Json[] : [];
-                draft.metrics = draft.metrics.filter((x) => x.modId !== mod.id);
-                draft.metrics.push({ modId: mod.id, scope, rows });
-                dirty.add('metrics');
+                if (intent.op === 'remove') {
+                    need('register');
+                    once('metric:' + mod.id);
+                    draft.metrics = draft.metrics.filter((x) => x.modId !== mod.id);
+                    dirty.add('metrics');
+                } else if (intent.op === 'set') {
+                    need('register');
+                    const scope = typeof intent.scope === 'string' ? intent.scope : fail('BAD_INTENT', 'metric 缺少 scope');
+                    const base: Json = { schema: 1, id: mod.id + '.metric', name: 'metric', version: '1.0.0', gameVersions: ['9999.0.0.0'], scope, system: intent.system };
+                    let validated: Json;
+                    try { validated = M.validate(base); } catch (e) { return fail('INVALID_INTENT', 'metric 校验失败: ' + (e instanceof Error ? e.message : String(e))); }
+                    once('metric:' + mod.id);
+                    const rows: Json[] = Array.isArray(validated.system) ? validated.system as Json[] : [];
+                    draft.metrics = draft.metrics.filter((x) => x.modId !== mod.id);
+                    draft.metrics.push({ modId: mod.id, scope, rows });
+                    dirty.add('metrics');
+                } else fail('BAD_INTENT', 'metric 仅支持 set/remove');
             } else if (target === 'entity') {
                 need('write');
                 const collection = typeof intent.collection === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(intent.collection) ? intent.collection : fail('BAD_INTENT', 'entity 集合名无效');

@@ -120,6 +120,9 @@
 | 意图 | 权限 | 校验 |
 | --- | --- | --- |
 | `{"op":"set","target":"rules","key":"agriculture.yield","value":"2.5"}` | write | 键必须在 `ModManifest.SCHEMA` 且非 `preset.*`；值通过该规则校验器；同事务同键一次 |
+| `{"op":"remove","target":"rules","key":"agriculture.yield"}` | write | 仅移除 `modRuntime.rules` 中的运行时覆盖（不修改声明式包）；键不存在返回 `MISSING_RULE` |
+| `{"op":"remove","target":"metric"}` | register | 移除本模块已注册的指标块（无则无操作）；删除后 `deriveMetrics` 不再返回该块 |
+| `{"op":"remove","target":"library","kind":"culture","id":"x.y"}` | register | 仅移除 `modRuntime.libraries` 中对应 `kind+id` 的运行时资料；不存在返回 `MISSING_LIBRARY`，不动声明式内容 |
 | `{"op":"set","target":"library","entry":{...}}` | register | 用 Schema 1 `libraries` 校验器；`kind:id` 在模块内与声明式快照中唯一；组合总量 ≤ 128 |
 | `{"op":"set","target":"period","entry":{from,until,target,value,label}}` | register | Schema 1 `periods` 校验器；与声明式阶段及已有运行时阶段按目标不重叠 |
 | `{"op":"set","target":"region","entry":{...}}` | register | Schema 1 `regions` 校验器；运行时 + 声明式 ≤ 24 条 |
@@ -138,7 +141,7 @@
 | `TRAP / BAD_UTF8 / BAD_JSON / BAD_OUTPUT / OUT_OF_BOUNDS / OUTPUT_TOO_LARGE / INPUT_TOO_LARGE` | 执行异常或输出不合协议 | 世界未修改；修正模块 |
 | `PERMISSION` | 缺少声明或用户授权 | 由用户在面板中显式授权 |
 | `STALE_REVISION / STALE_TICK` | 世界或 tick 已前进 | 重新读取面板后重试；旧任务不得重放 |
-| `CONFLICT / MISSING_ENTITY / ENTITY_LIMIT / STATE_TOO_LARGE` | 重复写入、引用缺失或配额超限 | 调整事务内容 |
+| `CONFLICT / MISSING_ENTITY / MISSING_RULE / MISSING_LIBRARY / ENTITY_LIMIT / STATE_TOO_LARGE` | 重复写入、移除不存在的运行时项或配额超限 | 调整事务内容；失败不改世界 |
 | `INVALID_INTENT / BAD_INTENT / BAD_PANEL / BAD_STATE` | 内容校验失败 | 修正输出；世界未变 |
 | `DIGEST_MISMATCH / PACKAGE_CONFLICT` | 字节与声明不符或同版本内容不同 | 重新打包并授权 |
 | `CORRUPT_RUNTIME / WRONG_WORLD / STATE_VERSION` | 世界叠加层损坏/串档/状态版本变化 | 保留原世界；从备份恢复或提供显式迁移；不自动覆盖 |

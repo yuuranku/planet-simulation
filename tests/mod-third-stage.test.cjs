@@ -183,9 +183,13 @@ test('rules write requires explicit write grant, commits once and rejects stale 
   const output = ModHost.validateOutput({ intents: [{ op: 'set', target: 'rules', key: 'agriculture.yield', value: '3' }] }, decl, false);
   assert.throws(() => ModHost.applyOutput(w, p.mod, decl, output, 1, new Set(['write'])), (e) => e.code === 'STALE_REVISION');
   assert.equal(w.modRuntime.revision, 2);
+  const removeOut = ModHost.validateOutput({ intents: [{ op: 'remove', target: 'rules', key: 'agriculture.yield' }] }, decl, false);
+  const removedRule = ModHost.applyOutput(w, p.mod, decl, removeOut, w.modRuntime.revision, new Set(['write']));
+  assert.equal(removedRule.revision, 3);
+  assert.equal(w.modRuntime.rules['agriculture.yield'], undefined);
   await ModHost.revoke(w, p.mod, 'fixture', 'write');
   await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'PERMISSION');
-  assert.equal(w.modRuntime.revision, 2);
+  assert.equal(w.modRuntime.revision, 3);
 });
 
 test('invalid intents leave world untouched and duplicate writes conflict', async () => {
@@ -325,6 +329,11 @@ test('declarative registrations validate ranges and overlaps', async () => {
   for (const perm of ['read', 'register']) await ModHost.grant(w, badRegion.mod, 'fixture', perm);
   await assert.rejects(ModHost.run({ world: w, mod: badRegion.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'INVALID_INTENT');
   assert.equal(w.modRuntime.revision, r.revision);
+  const declGood = good.mod.logic[0];
+  const removedMetric = ModHost.applyOutput(w, good.mod, declGood, ModHost.validateOutput({ intents: [{ op: 'remove', target: 'metric' }] }, declGood, false), w.modRuntime.revision, new Set(['register']));
+  assert.equal(removedMetric.revision, r.revision + 1);
+  assert.equal(w.modRuntime.metrics.length, 0);
+  assert.equal(ModHost.deriveMetrics(w, { stats: { population: 1000 } }).length, 0);
 });
 
 test('snapshot projects a computed world view: stats, collections, cities and merged rules, gated by read', async () => {

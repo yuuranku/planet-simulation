@@ -227,6 +227,31 @@ test('state, entities, panel, action and tick are namespaced, persisted and neve
   await assert.rejects(ModHost.runtimeImport(empty, wrong), (e) => e.code === 'WRONG_WORLD');
 });
 
+test('explicit module checkpoint restores state and tick, then resumes; tamper and wrong world are rejected', async () => {
+  const p = packFor('ckpt.pkg', { state: { n: 1 } });
+  const w = await setup(p, world());
+  for (const perm of ['advance', 'persist']) await ModHost.grant(w, p.mod, 'fixture', perm);
+  await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'tick', tick: 1 });
+  await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'tick', tick: 2 });
+  const key = 'ckpt.pkg@1.0.0#fixture';
+  const saved = ModHost.exportCheckpoint(w, key);
+  assert.equal(saved.tick, 2);
+  assert.equal(saved.checksum.length, 16);
+  const tick3 = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'tick', tick: 3 });
+  assert.equal(tick3.revision, 3);
+  const restored = await ModHost.importCheckpoint(w, p.mod, 'fixture', saved);
+  assert.equal(restored.tick, 2);
+  assert.equal(w.modRuntime.modules[key].tick, 2);
+  assert.deepEqual(w.modRuntime.modules[key].state, { n: 1 });
+  // after rollback the same tick can be computed again, with a new world revision
+  const resumed = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'tick', tick: 3 });
+  assert.equal(resumed.revision, restored.revision + 1);
+  const tampered = { ...saved, state: { n: 99 } };
+  await assert.rejects(ModHost.importCheckpoint(w, p.mod, 'fixture', tampered), (e) => e.code === 'CHECKPOINT_INVALID');
+  const otherWorld = world({ seed: 999 });
+  await assert.rejects(ModHost.importCheckpoint(otherWorld, p.mod, 'fixture', JSON.parse(JSON.stringify(saved))), (e) => e.code === 'WRONG_WORLD');
+});
+
 test('declarative registrations validate ranges and overlaps', async () => {
   const period = { from: 100, until: 200, target: 'history.birthRate', value: 0.8, label: '阶段' };
   const region = { target: 'agriculture', field: 'temperature', low: 5, high: 20, factor: 1.2, offset: 0 };

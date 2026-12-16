@@ -469,6 +469,50 @@
         const ov = overlayOf(world);
         return { format: 1, worldId: ov.worldId, revision: ov.revision, modules: Object.fromEntries(Object.entries(ov.modules).map(([k, v]) => [k, { digest: v.digest, stateSchema: v.stateSchema, tick: v.tick }])) };
     }
+    function exportCheckpoint(world: WorldState, moduleKey: string): Json {
+        const ov = overlayOf(world);
+        const ms = ov.modules[moduleKey];
+        if (!ms) fail('CHECKPOINT_MISSING', '没有该模块的已提交状态 ' + moduleKey);
+        const payload: Json = { format: 1, worldId: ov.worldId, moduleKey, revision: ov.revision, digest: ms.digest, stateSchema: ms.stateSchema, tick: ms.tick, state: clone(ms.state), entities: clone(ms.entities) };
+        return { ...payload, checksum: API.digestBytes(payload) };
+    }
+    async function importCheckpoint(world: WorldState, mod: Mod, moduleId: string, raw: unknown): Promise<{ revision: number; tick: number }> {
+        if (!json(raw) || raw.format !== 1) fail('CHECKPOINT_INVALID', '检查点格式无效');
+        const decl = moduleOf(mod, moduleId);
+        const allowed = ['format', 'worldId', 'moduleKey', 'revision', 'digest', 'stateSchema', 'tick', 'state', 'entities', 'checksum'];
+        for (const k of Object.keys(raw)) if (!allowed.includes(k)) fail('CHECKPOINT_INVALID', '检查点含未知字段 ' + k);
+        const checksum = raw.checksum;
+        const payload: Json = {};
+        for (const k of allowed) if (k !== 'checksum' && raw[k] !== undefined) payload[k] = raw[k];
+        if (typeof checksum !== 'string' || checksum !== API.digestBytes(payload)) fail('CHECKPOINT_INVALID', '检查点校验和不匹配');
+        const ov = overlayOf(world);
+        const key = modKey(mod, moduleId);
+        if (payload.worldId !== ov.worldId || payload.moduleKey !== key) fail('WRONG_WORLD', '检查点属于其他世界或模块');
+        if (payload.digest !== decl.sha256) fail('STATE_VERSION', '检查点模块摘要与当前模块不符');
+        if (payload.stateSchema !== decl.stateSchema) fail('STATE_VERSION', '检查点状态版本不匹配，需要显式迁移');
+        if (typeof payload.revision !== 'number' || !Number.isInteger(payload.revision) || payload.revision < 0) fail('CHECKPOINT_INVALID', '检查点修订号无效');
+        if (typeof payload.tick !== 'number' || !Number.isInteger(payload.tick) || payload.tick < 0) fail('CHECKPOINT_INVALID', '检查点 tick 无效');
+        if (!json(payload.state) || sizeOf(payload.state) > LIM.MAX_STATE_BYTES) fail('CHECKPOINT_INVALID', '检查点状态无效或超限');
+        if (!json(payload.entities)) fail('CHECKPOINT_INVALID', '检查点实体无效');
+        const entities: Record<string, Record<string, Json>> = {};
+        let count = 0;
+        for (const [collection, bag] of Object.entries(payload.entities)) {
+            if (!/^[a-z][a-z0-9-]{0,31}$/.test(collection) || !json(bag)) fail('CHECKPOINT_INVALID', '实体集合无效');
+            const out: Record<string, Json> = {};
+            for (const [id, value] of Object.entries(bag)) {
+                if (!/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,63}$/.test(id) || !json(value) || sizeOf(value) > 2048) fail('CHECKPOINT_INVALID', '实体无效或超限');
+                out[id] = clone(value); count++;
+            }
+            entities[collection] = out;
+        }
+        if (count > LIM.MAX_ENTITIES) fail('ENTITY_LIMIT', '检查点实体超过上限');
+        const draft = clone(ov);
+        const previous = draft.modules[key];
+        draft.modules[key] = { ...(previous ?? {}), digest: decl.sha256, stateSchema: decl.stateSchema, state: clone(payload.state), entities, tick: payload.tick, ...(previous?.panel ? { panel: previous.panel } : {}) };
+        draft.revision = ov.revision + 1;
+        world.modRuntime = draft;
+        return { revision: draft.revision, tick: payload.tick };
+    }
     function runtimeExport(world: WorldState): Json {
         return { format: 1, runtime: clone(overlayOf(world)) };
     }
@@ -484,7 +528,7 @@
     Object.assign(G, {
         ModHost: Object.freeze({
             useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, hasGrant, installPackage, packages, storedFiles, overlayOf,
-            run, checkpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, HostError,
+            run, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, HostError,
         }),
     });
 })(globalThis);

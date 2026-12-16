@@ -16,6 +16,7 @@
             revoke(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>; hasGrant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<boolean>;
             installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
             overlayOf(world: Json): { modules: Record<string, { tick: number; state: Json; digest: string; panel?: Panel }> };
+            runtimeExport(world: Json): Json; runtimeImport(world: Json, payload: unknown): Promise<{ revision: number; modules: number }>;
         };
     };
     const S = G as typeof globalThis & Scope;
@@ -42,8 +43,10 @@
         d.innerHTML = '<header><strong>扩展运行时（实验）</strong><button id="mrClose">关闭</button></header>' +
             '<p id="mrHelp">逻辑包默认不执行。读取、写入、注册、绘制、交互、持久化与推进一步分别授权；授权只绑定当前世界与模块摘要，不随世界导出。</p>' +
             '<p><label><button id="mrImport" type="button">导入逻辑包（schema 2 ZIP/JSON）</button></label> ' +
-            '<button id="mrRecompute" type="button">应用更改并重算人文层</button></p>' +
+            '<button id="mrRecompute" type="button">应用更改并重算人文层</button> ' +
+            '<button id="mrExportRt" type="button">导出运行时</button> <button id="mrImportRt" type="button">导入运行时</button></p>' +
             '<input id="mrFile" type="file" hidden accept=".zip,.json,application/zip,application/json">' +
+            '<input id="mrRtFile" type="file" hidden accept=".json,application/json">' +
             '<p id="mrStatus" role="status"></p><div id="mrList"></div>';
         (document.getElementById('statusbar') ?? document.body).append(d);
         const close = d.querySelector<HTMLButtonElement>('#mrClose');
@@ -66,6 +69,39 @@
         d.querySelector<HTMLButtonElement>('#mrRecompute')!.onclick = async () => {
             try { message('正在重算…'); await recompute(); message('已应用并保存。若世界已重建，请重新打开本面板。'); }
             catch (e) { message('重算失败 · ' + (e instanceof Error ? e.message : String(e))); }
+        };
+        const rtFile = d.querySelector<HTMLInputElement>('#mrRtFile');
+        d.querySelector<HTMLButtonElement>('#mrExportRt')!.onclick = () => {
+            const world = stateOf();
+            if (!world) { message('请先打开一个世界'); return; }
+            try {
+                const payload = S.ModHost.runtimeExport(world);
+                const a = el('a');
+                a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
+                a.download = 'planet-mod-runtime.json';
+                document.body.append(a);
+                try { a.click(); } finally { a.remove(); }
+                setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+                message('已导出运行时状态（不含任何授权记录）');
+            } catch (e) { message('导出失败 · ' + (e instanceof Error ? e.message : String(e))); }
+        };
+        d.querySelector<HTMLButtonElement>('#mrImportRt')!.onclick = () => rtFile?.click();
+        if (rtFile) rtFile.onchange = async () => {
+            const f = rtFile.files?.[0];
+            rtFile.value = '';
+            if (!f) return;
+            const world = stateOf();
+            if (!world) { message('请先打开一个世界'); return; }
+            try {
+                if (f.size > 2 * 1024 * 1024) throw Error('运行时导出超过 2 MiB');
+                let payload: unknown;
+                try { payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(await f.arrayBuffer()))); }
+                catch { throw Error('文件不是有效的 UTF-8 JSON'); }
+                const result = await S.ModHost.runtimeImport(world, payload);
+                await save();
+                message('已导入运行时状态 · 修订 ' + result.revision + ' · 模块 ' + result.modules + ' 个 · 授权不会随导入自动授予');
+                await render();
+            } catch (e) { message('导入运行时失败 · ' + (e instanceof Error ? e.message : String(e))); }
         };
         dialog = d;
         return d;

@@ -187,6 +187,10 @@ test('rules write requires explicit write grant, commits once and rejects stale 
   const removedRule = ModHost.applyOutput(w, p.mod, decl, removeOut, w.modRuntime.revision, new Set(['write']));
   assert.equal(removedRule.revision, 3);
   assert.equal(w.modRuntime.rules['agriculture.yield'], undefined);
+  assert.ok((await ModHost.listGrants(w, p.mod, 'fixture')).includes('write'));
+  const revokedAll = await ModHost.revokeAll(w, p.mod, 'fixture');
+  assert.ok(revokedAll.includes('read') && revokedAll.includes('write'));
+  assert.equal((await ModHost.listGrants(w, p.mod, 'fixture')).length, 0);
   await ModHost.revoke(w, p.mod, 'fixture', 'write');
   await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'PERMISSION');
   assert.equal(w.modRuntime.revision, 3);

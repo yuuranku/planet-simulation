@@ -14,6 +14,7 @@
         ModHost: {
             useIndexedDb(): Promise<void>; packages(): Promise<Mod[]>; grant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>;
             revoke(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>; hasGrant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<boolean>;
+            listGrants(world: Json, mod: Mod, moduleId: string): Promise<string[]>; revokeAll(world: Json, mod: Mod, moduleId: string): Promise<string[]>;
             installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
             overlayOf(world: Json): { modules: Record<string, { tick: number; state: Json; digest: string; panel?: Panel }>; bindings?: { modId: string; modVersion: string; moduleId: string; digest: string }[] };
             runtimeExport(world: Json): Json; runtimeImport(world: Json, payload: unknown): Promise<{ revision: number; modules: number }>;
@@ -171,6 +172,16 @@
                     perms.append(label);
                 }
                 card.append(perms);
+                const revokeAllButton = el('button', '撤销此模块全部授权');
+                revokeAllButton.type = 'button';
+                revokeAllButton.onclick = async () => {
+                    try {
+                        const revoked = await S.ModHost.revokeAll(world, mod, decl.id);
+                        message(revoked.length ? '已撤销 ' + revoked.length + ' 项授权：' + revoked.map((p) => LABELS[p] ?? p).join('、') : '没有可撤销的授权');
+                        await render();
+                    } catch (e) { message('撤销授权失败 · ' + (e instanceof Error ? e.message : String(e))); }
+                };
+                card.append(revokeAllButton);
                 const bound = (overlay.bindings ?? []).some((b) => b.modId === mod.id && b.modVersion === mod.version && b.moduleId === decl.id);
                 const bindButton = el('button', bound ? '解除世界绑定' : '为此世界绑定');
                 bindButton.type = 'button';

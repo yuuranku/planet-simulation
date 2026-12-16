@@ -175,6 +175,18 @@
         if (!decl.permissions.includes(permission)) return false;
         return stores.grants.has(grantKey(worldId(world), mod, decl, permission));
     }
+    async function listGrants(world: WorldState, mod: Mod, moduleId: string): Promise<string[]> {
+        await ready();
+        const decl = moduleOf(mod, moduleId);
+        const out: string[] = [];
+        for (const permission of decl.permissions) if (stores.grants.has(grantKey(worldId(world), mod, decl, permission))) out.push(permission);
+        return out;
+    }
+    async function revokeAll(world: WorldState, mod: Mod, moduleId: string): Promise<string[]> {
+        const list = await listGrants(world, mod, moduleId);
+        for (const permission of list) await revoke(world, mod, moduleId, permission);
+        return list;
+    }
     function moduleOf(mod: Mod, moduleId: string): ModuleDecl {
         const decl = (mod.logic ?? []).find((m) => m.id === moduleId);
         if (!decl) fail('MODULE_UNKNOWN', '未声明的逻辑模块 ' + moduleId);
@@ -651,7 +663,7 @@
 
     Object.assign(G, {
         ModHost: Object.freeze({
-            useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, hasGrant, installPackage, packages, storedFiles, overlayOf,
+            useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, revokeAll, hasGrant, listGrants, installPackage, packages, storedFiles, overlayOf,
             run, runAuto, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, HostError,
         }),
     });

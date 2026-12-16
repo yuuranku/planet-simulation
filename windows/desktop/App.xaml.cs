@@ -13,6 +13,7 @@ public partial class App : Application
     private Mutex? instanceMutex;
     private CancellationTokenSource? pipeCancellation;
     private bool ownsInstanceMutex;
+    private bool delegatedToExistingInstance;
 
     protected override void OnStartup(StartupEventArgs e)
     {
@@ -27,6 +28,7 @@ public partial class App : Application
             instanceMutex = new Mutex(initiallyOwned: true, mutexName, out bool createdNew);
             if (!createdNew)
             {
+                delegatedToExistingInstance = true;
                 SignalExistingInstance(pipeName);
                 Shutdown();
                 return;
@@ -147,7 +149,10 @@ public partial class App : Application
             }
         }
 
-        ClientLog.Write("app.stopped");
+        // A second launch that handed activation to the running instance owns no window or data folder and must not
+        // write to the default (or any) client log; only the owning primary instance records app.stopped.
+        if (!delegatedToExistingInstance)
+            ClientLog.Write("app.stopped");
         base.OnExit(e);
     }
 

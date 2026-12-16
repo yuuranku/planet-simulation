@@ -528,6 +528,7 @@
                 entities: ownEntities(world, mod, decl.id),
             }, LIM.RUN_TIMEOUT_MS);
             const output = validateOutput(response, decl, granted.has('persist'));
+            if (output.panel !== undefined && !granted.has('render')) fail('PERMISSION', modKey(mod, moduleId) + ' 缺少 render 授权，拒绝保存面板');
             if (phase === 'tick' && typeof options.tick === 'number' && options.tick <= (ov.modules[modKey(mod, decl.id)]?.tick ?? 0)) fail('STALE_TICK', 'tick 必须递增');
             const committed = applyOutput(world, mod, decl, output, ov.revision, granted);
             const sealed = world.modRuntime as Overlay;

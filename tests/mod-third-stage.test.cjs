@@ -389,6 +389,25 @@ test('grants and bindings are isolated per world; the same module must be author
   assert.deepEqual(await ModHost.listGrants(w2, p.mod, 'fixture'), ['read', 'write']);
 });
 
+test('declared actions need interact permission and undeclared phases are rejected before execution', async () => {
+  const p = packFor('act.pkg', { panel: { title: '菜单', rows: [], actions: [{ id: 'go', label: '执行' }] } });
+  const w = await setup(p, world());
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go' }), (e) => e.code === 'PERMISSION');
+  await ModHost.grant(w, p.mod, 'fixture', 'interact');
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go' }), (e) => e.code === 'PERMISSION');
+  assert.equal(w.modRuntime, undefined);
+  await ModHost.grant(w, p.mod, 'fixture', 'render');
+  const ok = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit', action: 'go' });
+  assert.equal(ok.revision, 1);
+  assert.equal(ok.panel.actions[0].id, 'go');
+  const decl = { ...p.mod.logic[0], phases: ['world.edit'] };
+  const limited = ModApi.validate(H.manifest('phase.pkg', decl));
+  await ModHost.installPackage(limited, new Map([[decl.file, p.bytes]]));
+  await ModHost.grant(w, limited, 'fixture', 'render');
+  await assert.rejects(ModHost.run({ world: w, mod: limited, moduleId: 'fixture', phase: 'world.afterCreate' }), (e) => e.code === 'PHASE');
+  assert.equal(w.modRuntime.revision, 1);
+});
+
 test('dedicated worker watchdog terminates an infinite loop and leaves world unchanged', { timeout: 10000 }, async () => {
   ModHost.setWorkerFactory(nodeWorkerFactory());
   const p = packFor('loop.pkg', { state: { x: 1 } }, {}, { infiniteLoop: true });

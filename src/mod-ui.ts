@@ -15,7 +15,7 @@
             useIndexedDb(): Promise<void>; packages(): Promise<Mod[]>; grant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>;
             revoke(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>; hasGrant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<boolean>;
             listGrants(world: Json, mod: Mod, moduleId: string): Promise<string[]>; revokeAll(world: Json, mod: Mod, moduleId: string): Promise<string[]>;
-            installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
+            installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; uninstallPackage(mod: Mod): Promise<boolean>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
             overlayOf(world: Json): { modules: Record<string, { tick: number; state: Json; digest: string; panel?: Panel }>; bindings?: { modId: string; modVersion: string; moduleId: string; digest: string }[] };
             runtimeExport(world: Json): Json; runtimeImport(world: Json, payload: unknown): Promise<{ revision: number; modules: number }>;
             bindModule(world: Json, mod: Mod, moduleId: string): Promise<void>; unbindModule(world: Json, mod: Mod, moduleId: string): Promise<void>;
@@ -152,6 +152,18 @@
             if (mod.schema !== 2) continue;
             const section = el('section');
             section.append(el('h3', (mod.name ?? mod.id) + ' · ' + mod.id + '@' + mod.version));
+            const uninstall = el('button', '卸载逻辑包');
+            uninstall.type = 'button';
+            uninstall.title = '仅移除本地逻辑包；世界内的独立状态与授权记录保留，重新安装后可继续使用';
+            uninstall.onclick = async () => {
+                if (!confirm('卸载 ' + mod.id + '@' + mod.version + '？世界里的独立状态与授权记录会保留。')) return;
+                try {
+                    await S.ModHost.uninstallPackage(mod);
+                    message('已卸载 ' + mod.id + '@' + mod.version + '；世界状态保留');
+                    await render();
+                } catch (e) { message('卸载失败 · ' + (e instanceof Error ? e.message : String(e))); }
+            };
+            section.append(uninstall);
             for (const decl of mod.logic ?? []) {
                 const card = el('article');
                 card.append(el('p', '模块 ' + decl.id + ' · 状态版本 ' + decl.stateSchema + ' · 字段：' + decl.phases.join(', ')));

@@ -46,6 +46,7 @@
         grants: Map<string, Json>; packages: Map<string, { mod: Mod; files: Map<string, Uint8Array> }>;
         load(): Promise<void>; saveGrant(key: string, value: Json): Promise<void>; deleteGrant(key: string): Promise<void>;
         savePackage(key: string, value: { mod: Mod; files: Map<string, Uint8Array> }): Promise<void>;
+        deletePackage(key: string): Promise<void>;
     }
     class MemoryStores implements Stores {
         grants = new Map<string, Json>();
@@ -54,6 +55,7 @@
         async saveGrant(key: string, value: Json) { this.grants.set(key, clone(value)); }
         async deleteGrant(key: string) { this.grants.delete(key); }
         async savePackage(key: string, value: { mod: Mod; files: Map<string, Uint8Array> }) { this.packages.set(key, value); }
+        async deletePackage(key: string) { this.packages.delete(key); }
     }
     class IdbStores implements Stores {
         grants = new Map<string, Json>();
@@ -118,6 +120,7 @@
             this.packages.set(key, value);
             return this.write('packages', key, { mod: value.mod, files: Array.from(value.files.entries()) });
         }
+        deletePackage(key: string) { this.packages.delete(key); return this.remove('packages', key); }
     }
     let stores: Stores = new MemoryStores();
     let storeReady: Promise<void> | null = null;
@@ -213,6 +216,13 @@
     async function packages(): Promise<Mod[]> {
         await ready();
         return Array.from(stores.packages.values()).map((p) => p.mod);
+    }
+    async function uninstallPackage(mod: Mod): Promise<boolean> {
+        await ready();
+        const key = mod.id + '@' + mod.version;
+        const existed = stores.packages.has(key);
+        if (existed) await stores.deletePackage(key);
+        return existed;
     }
     function storedFiles(mod: Mod): ReadonlyMap<string, Uint8Array> {
         const p = stores.packages.get(mod.id + '@' + mod.version);
@@ -669,7 +679,7 @@
 
     Object.assign(G, {
         ModHost: Object.freeze({
-            useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, revokeAll, hasGrant, listGrants, installPackage, packages, storedFiles, overlayOf,
+            useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, revokeAll, hasGrant, listGrants, installPackage, uninstallPackage, packages, storedFiles, overlayOf,
             run, runAuto, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, HostError,
         }),
     });

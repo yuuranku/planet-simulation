@@ -102,6 +102,7 @@
 - 授权不随世界导出（`state.modRuntime` 不含授权）；导入组合、导入世界或恢复旧世界都不会自动授权。用户可随时逐项撤销或点击「撤销此模块全部授权」（`ModHost.revokeAll`，返回被撤销的权限列表），下一次运行立即生效；`ModHost.listGrants` 返回当前世界该模块已授予的权限清单，用于面板与审计显示。
 - 存储位置：`planet-mod-runtime-1` IndexedDB 的 `grants` 与 `packages` 两个对象仓库。`grants` 是用户本机授权记录；`packages` 保存逻辑包清单与模块字节（按 `id@version`，同版本内容不同直接拒绝）。内存后端仅用于测试。
 - 内容哈希只证明字节完整性，**不证明作者身份**。
+- 卸载逻辑包：`ModHost.uninstallPackage(mod)` 只移除本地包清单与模块字节（面板按钮「卸载逻辑包」），返回是否存在；世界里的 `modRuntime` 独立状态与授权记录保留，因此重新安装相同内容的包后可继续使用，缺包时不会执行该模块（`runAuto` 报 `MISSING_PACKAGE`）。
 
 ## 6. 世界事务与生命周期
 
@@ -159,7 +160,7 @@
 
 - 引擎页面加载：`core/mod-api.js`（依赖 `core/mod-manifest.js`）、`app/mod-host.js`、`app/mod-ui.js`；专用 Worker 为 `app/mod-worker.js`（独立线程加载，不经 HTML 引入）。
 - `ModApi`：`validate/resolve/analyze/unpack/unpackWithFiles/moduleBytes/sha256/capabilities/LIMITS`。
-- `ModHost`：`useIndexedDb/useMemoryStores/setWorkerFactory/installPackage/packages/grant/revoke/revokeAll/hasGrant/listGrants/bindModule/unbindModule/runAuto/run/overlayOf/snapshot/deriveMetrics/checkpoint/exportCheckpoint/importCheckpoint/runtimeExport/runtimeImport/worldId`。
+- `ModHost`：`useIndexedDb/useMemoryStores/setWorkerFactory/installPackage/uninstallPackage/packages/grant/revoke/revokeAll/hasGrant/listGrants/bindModule/unbindModule/runAuto/run/overlayOf/snapshot/deriveMetrics/ownEntities/checkpoint/exportCheckpoint/importCheckpoint/runtimeExport/runtimeImport/worldId`。
 - `ModUi.attach(app, save, recompute)`：在世界就绪时由 `main` 调用，添加「扩展运行时」按钮与面板；导入、逐项授权、运行阶段、面板动作、重算按钮都在该对话框内。
 - CLI：`node docs/check-mod.cjs 文件...` 同时支持 Schema 1 与 Schema 2；逻辑包只做静态校验（长度/摘要/策略不执行），输出会标明逻辑模块数量。
 

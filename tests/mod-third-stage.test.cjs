@@ -277,6 +277,11 @@ test('bound module runs its declared world.afterCreate phase once after full gra
   r = await ModHost.runAuto(w2, 'world.afterCreate');
   assert.equal(r.skipped[0].reason, 'MISSING_PACKAGE');
   assert.equal(w2.modRuntime.modules['auto.pkg@1.0.0#fixture'], undefined);
+  await ModHost.installPackage(p.mod, p.files);
+  assert.equal(await ModHost.uninstallPackage(p.mod), true);
+  assert.equal(await ModHost.uninstallPackage(p.mod), false);
+  assert.ok(!(await ModHost.packages()).some((m) => m.id === 'auto.pkg'));
+  assert.equal(w2.modRuntime.modules['auto.pkg@1.0.0#fixture'], undefined);
 });
 
 test('explicit module checkpoint restores state and tick, then resumes; tamper and wrong world are rejected', async () => {

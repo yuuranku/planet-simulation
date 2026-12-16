@@ -59,3 +59,40 @@ test('library intent validates with HumanRules, merges into runtime customLibrar
   // Removing a missing runtime library reports MISSING_LIBRARY.
   assert.throws(() => ModHost.applyOutput(state, mod, decl, removeOutput, state.modRuntime.revision, new Set(['register'])), (e) => e.code === 'MISSING_LIBRARY');
 });
+
+test('species and religion runtime libraries validate, merge into cfg and are resolved by HumanRules.species', async () => {
+  const species = {
+    kind: 'species', id: 'test.runtime-person', label: '测试族', color: [120, 150, 200], spaces: ['surface', 'cave'],
+    temperature: [0, 30], mountainMobility: 1, foodNeed: 1, traits: [],
+    life: { maturity: 14, oldAge: 60, maximum: 90, infantMortality: 0.1, adultMortality: 0.02, oldAgeMortality: 0.2 },
+  };
+  const religion = { kind: 'religion', id: 'test.religion-two', label: '测试宗教', mode: 'realistic', type: 'polytheist', spread: 'ethnic', names: { faiths: ['天神教'] } };
+  const bytes = H.makeWasm({ intents: [{ op: 'set', target: 'library', entry: species }, { op: 'set', target: 'library', entry: religion }] });
+  const decl = H.logicDecl(bytes, { permissions: ['register'], phases: ['world.edit'] });
+  const mod = ModApi.validate(H.manifest('lib2.pkg', decl, { gameVersions: [Config.APP_VERSION] }));
+  const state = Config.defaults();
+  await ModHost.useMemoryStores();
+  await ModHost.installPackage(mod, new Map([[decl.file, bytes]]));
+  ModHost.setWorkerFactory(() => {
+    const w = {
+      onmessage: null, onerror: null,
+      postMessage(msg) {
+        setImmediate(() => {
+          try { const output = ModWorker.execute(msg.moduleBytes, msg.input, msg.limits); if (w.onmessage) w.onmessage({ data: { type: 'result', jobId: msg.jobId, ok: true, output } }); }
+          catch (e) { if (w.onmessage) w.onmessage({ data: { type: 'result', jobId: msg.jobId, ok: false, error: { code: e.code || 'ERR', message: e.message } } }); }
+        });
+      },
+      terminate() {},
+    };
+    return w;
+  });
+  await ModHost.grant(state, mod, 'fixture', 'register');
+  await ModHost.run({ world: state, mod, moduleId: 'fixture', phase: 'world.edit' });
+  const cfg = Config.toCfg(state);
+  assert.ok(cfg.speciesLibraries.some((s) => s.id === 'test.runtime-person'));
+  assert.ok(cfg.customReligions.some((r) => r.id === 'test.religion-two'));
+  assert.doesNotThrow(() => HumanRules.validateLibrary(cfg.customReligions.find((r) => r.id === 'test.religion-two'), 'religion'));
+  const surface = HumanRules.species(cfg), seabed = HumanRules.species(cfg, 'seabed');
+  assert.ok(surface.some((s) => s.id === 'test.runtime-person'));
+  assert.ok(!seabed.some((s) => s.id === 'test.runtime-person'));
+});

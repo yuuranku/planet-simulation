@@ -53,6 +53,10 @@ site/engine/core/history/wonders.js
 site/engine/core/history/apply.js
 site/engine/core/naming.js
 site/engine/core/mod-manifest.js
+site/engine/core/mod-api.js
+site/engine/app/mod-worker.js
+site/engine/app/mod-host.js
+site/engine/app/mod-ui.js
 site/engine/core/noise-core.js
 site/engine/globe/globe-bundle.js
 site/engine/town/archipelago-shelf.js

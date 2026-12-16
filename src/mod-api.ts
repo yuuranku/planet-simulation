@@ -1,0 +1,343 @@
+// Mod package format v2 (logic packages) and the shared, machine-readable capability registry.
+// Schema 1 packages remain handled exclusively by ModManifest. No package code runs in this file.
+(function (G: typeof globalThis) {
+    'use strict';
+    type ModRules = Record<string, string>;
+    type DeclaredPackage = {
+        schema?: number; id: string; name: string; version: string; gameVersions: readonly string[];
+        requires: ModRules; conflicts: readonly string[]; loadAfter: readonly string[]; rules: ModRules;
+        periods?: readonly unknown[]; libraries?: readonly unknown[]; regions?: readonly unknown[]; system?: readonly unknown[]; scope?: string;
+        author?: string; description?: string; license?: string; homepage?: string;
+        apiVersion?: string; logic?: readonly LogicModule[];
+        [key: string]: unknown;
+    };
+    const M = (G as typeof globalThis & {
+        ModManifest: {
+            validate(input: unknown): DeclaredPackage;
+            analyze(items: unknown, game: string): { rules: ModRules; overrides: readonly unknown[]; periods: readonly unknown[]; content: readonly unknown[]; regions: readonly unknown[]; cells: boolean };
+            plan(items: unknown): { rules: ModRules; overrides: readonly unknown[]; periods: readonly unknown[]; content: readonly unknown[]; regions: readonly unknown[]; cells: boolean };
+            unpack(bytes: Uint8Array): Promise<DeclaredPackage>;
+            SCHEMA: Record<string, { scope: string; type: string; label: string; validate: (v: string) => boolean }>;
+            describe(key: string): { scope: string; type: string; label: string } | undefined;
+            equivalent(a: unknown, b: unknown): boolean;
+        };
+    }).ModManifest;
+
+    const HOST_API = '1.0.0';
+    const ABI = 1;
+    const PACKAGE_SCHEMA = 2;
+    const STATE_SCHEMA = 1;
+    const MAX_MODULES = 8;
+    const MAX_MODULE_BYTES = 262144;
+    const MAX_ARCHIVE_BYTES = 2 * 1024 * 1024;
+    const MAX_TOTAL_BYTES = 1024 * 1024;
+    const PERMISSIONS = ['read', 'write', 'register', 'render', 'interact', 'persist', 'advance'] as const;
+    type Permission = typeof PERMISSIONS[number];
+    const PHASES = ['world.beforeCreate', 'world.afterCreate', 'human.afterCreate', 'history.afterSolve', 'world.edit', 'world.export', 'world.unload', 'tick'] as const;
+    type Phase = typeof PHASES[number];
+    type LogicModule = Readonly<{ id: string; file: string; sha256: string; bytes: number; permissions: readonly Permission[]; phases: readonly Phase[]; stateSchema: number; apiVersion: string; abi: number }>;
+    type Package2 = Readonly<DeclaredPackage & {
+        schema: 2; id: string; name: string; version: string; apiVersion: string; gameVersions: readonly string[];
+        requires: ModRules; conflicts: readonly string[]; loadAfter: readonly string[]; rules: ModRules;
+        periods?: readonly unknown[]; libraries?: readonly unknown[]; regions?: readonly unknown[]; system?: readonly unknown[]; scope?: string;
+        author?: string; description?: string; license?: string; homepage?: string; logic: readonly LogicModule[];
+    }>;
+    type VersionedPackage = DeclaredPackage;
+    type Capability = Readonly<{
+        id: string; kind: string; input: string; output: string; unit: string; range: string; permission: Permission;
+        lifecycle: readonly Phase[]; cost: string; conflict: string; dependsOn: readonly string[]; since: string; notes: string;
+    }>;
+
+    const json = (v: unknown): v is Record<string, unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
+    function check(ok: unknown, message: string): asserts ok {
+        if (!ok) throw new Error(message);
+    }
+    function stable(value: unknown): string {
+        if (Array.isArray(value)) return '[' + value.map(stable).join(',') + ']';
+        if (json(value)) {
+            return '{' + Object.keys(value).sort().filter((k) => value[k] !== undefined)
+                .map((k) => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}';
+        }
+        return JSON.stringify(value === undefined ? null : value);
+    }
+    function digestBytes(value: unknown): string {
+        const text = typeof value === 'string' ? value : stable(value);
+        let a = 2166136261, b = 2246822519;
+        for (let i = 0; i < text.length; i++) {
+            const n = text.charCodeAt(i);
+            a = Math.imul(a ^ n, 16777619);
+            b = Math.imul(b ^ n, 16777619);
+        }
+        return (a >>> 0).toString(16).padStart(8, '0') + (b >>> 0).toString(16).padStart(8, '0');
+    }
+    async function sha256(bytes: Uint8Array | string): Promise<string> {
+        const data = typeof bytes === 'string' ? new TextEncoder().encode(bytes) : bytes;
+        const subtle = (G as typeof globalThis & { crypto?: { subtle?: { digest(alg: string, data: ArrayBufferView): Promise<ArrayBuffer> } } }).crypto?.subtle;
+        check(subtle, '当前环境缺少 SHA-256 能力');
+        const copy = new Uint8Array(data.byteLength);
+        copy.set(data);
+        const hash = await subtle.digest('SHA-256', copy);
+        return Array.from(new Uint8Array(hash), (b) => b.toString(16).padStart(2, '0')).join('');
+    }
+    const idPattern = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
+    const filePattern = /^logic\/[a-z0-9][a-z0-9-]{0,31}\.wasm$/;
+    const gameVersion = /^\d{1,9}(?:\.\d{1,9}){3}$/;
+    const hex64 = /^[a-f0-9]{64}$/;
+    const fields2 = new Set(['schema', 'id', 'name', 'version', 'apiVersion', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'rules',
+        'periods', 'libraries', 'regions', 'system', 'scope', 'author', 'description', 'license', 'homepage', 'logic']);
+    const declarativeKeys = ['id', 'name', 'version', 'rules', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'system', 'scope', 'regions',
+        'libraries', 'periods', 'author', 'description', 'license', 'homepage'];
+
+    function validateLogic(raw: unknown, context: string): readonly LogicModule[] {
+        check(Array.isArray(raw), context + ' logic 必须为数组');
+        check(raw.length <= MAX_MODULES, context + ' 逻辑模块超过 ' + MAX_MODULES + ' 个');
+        const ids = new Set<string>(), files = new Set<string>();
+        const result: LogicModule[] = [];
+        for (const entry of raw) {
+            check(json(entry), context + ' 逻辑模块声明无效');
+            const allowed = ['id', 'file', 'sha256', 'bytes', 'permissions', 'phases', 'stateSchema', 'apiVersion', 'abi'];
+            for (const key of Object.keys(entry)) check(allowed.includes(key), context + ' 未知逻辑模块字段 ' + key);
+            const { id, file, sha256: hash, bytes, permissions, phases, stateSchema, apiVersion, abi } = entry;
+            check(typeof id === 'string' && idPattern.test(id) && id.length <= 32 && !ids.has(id), context + ' 逻辑模块 ID 无效或重复');
+            check(typeof file === 'string' && filePattern.test(file) && !files.has(file), context + ' 逻辑模块文件路径无效或重复');
+            check(typeof hash === 'string' && hex64.test(hash), context + ' 逻辑模块摘要需为 64 位小写十六进制');
+            check(typeof bytes === 'number' && Number.isInteger(bytes) && bytes >= 1 && bytes <= MAX_MODULE_BYTES, context + ' 逻辑模块大小超限');
+            check(Array.isArray(permissions) && permissions.length <= PERMISSIONS.length && permissions.every((p) => typeof p === 'string' && (PERMISSIONS as readonly string[]).includes(p)) && new Set(permissions).size === permissions.length, context + ' 权限清单无效');
+            check(Array.isArray(phases) && phases.length > 0 && phases.length <= PHASES.length && phases.every((p) => typeof p === 'string' && (PHASES as readonly string[]).includes(p)) && new Set(phases).size === phases.length, context + ' 阶段清单无效');
+            check(apiVersion === HOST_API, context + ' 需要宿主 API ' + HOST_API);
+            check(abi === ABI, context + ' 需要模块 ABI ' + ABI);
+            check(typeof stateSchema === 'number' && Number.isInteger(stateSchema) && stateSchema >= 1 && stateSchema <= 1000, context + ' 状态版本无效');
+            ids.add(id); files.add(file);
+            result.push(Object.freeze({ id, file, sha256: hash, bytes, permissions: Object.freeze(permissions.slice() as Permission[]), phases: Object.freeze(phases.slice() as Phase[]), stateSchema, apiVersion, abi }));
+        }
+        return Object.freeze(result);
+    }
+
+    function validate2(input: unknown): Package2 {
+        check(json(input), '模组清单须为对象');
+        check(input.schema === PACKAGE_SCHEMA, '仅支持 schema 2 逻辑包');
+        const packageId = typeof input.id === 'string' ? input.id : '?';
+        for (const key of Object.keys(input)) check(fields2.has(key), '不支持的模组字段 ' + key + '，请检查拼写或升级游戏客户端');
+        const projection: Record<string, unknown> = { schema: 1 };
+        for (const key of declarativeKeys) if (input[key] !== undefined) projection[key] = input[key];
+        const declarative = M.validate(projection);
+        const apiVersion = input.apiVersion;
+        if (apiVersion !== HOST_API) throw new Error(packageId + ' 需要宿主 API ' + HOST_API);
+        const logic = validateLogic(input.logic === undefined ? [] : input.logic, packageId);
+        const rulesFilled = json(input.rules) && Object.keys(input.rules).length > 0;
+        check(logic.length > 0 || rulesFilled || input.libraries !== undefined || input.periods !== undefined || input.regions !== undefined || input.system !== undefined,
+            packageId + ' 逻辑包需要至少一项声明或逻辑模块');
+        return Object.freeze({ ...declarative, schema: PACKAGE_SCHEMA, apiVersion, logic });
+    }
+    function validate(input: unknown): VersionedPackage {
+        if (json(input) && input.schema === PACKAGE_SCHEMA) return validate2(input);
+        return M.validate(input);
+    }
+    function schemaOf(value: VersionedPackage): 1 | 2 {
+        return value.schema === 2 ? 2 : 1;
+    }
+    function projectionOf(m: VersionedPackage): Record<string, unknown> {
+        if (schemaOf(m) === 1) return m;
+        const out: Record<string, unknown> = { schema: 1 };
+        for (const key of declarativeKeys) {
+            const v = m[key];
+            if (v !== undefined) out[key] = v;
+        }
+        return out;
+    }
+    function resolve(items: unknown, game: string | null): readonly VersionedPackage[] {
+        check(game === null || (typeof game === 'string' && gameVersion.test(game)), '游戏版本格式错误');
+        check(Array.isArray(items) && items.length <= 256, '组合最多允许 256 个模组');
+        const byId = new Map<string, VersionedPackage>(), pending = new Map<string, Set<string>>(), result: VersionedPackage[] = [];
+        for (const raw of items) {
+            const m = validate(raw);
+            const id = m.id;
+            check(!byId.has(id), '组合中存在重复模组 ' + id);
+            const versions = m.gameVersions;
+            if (game !== null) check(versions.some((v) => v.endsWith('*') ? game.startsWith(v.slice(0, -1)) : game === v), id + ' 不支持游戏版本 ' + game);
+            byId.set(id, m);
+        }
+        for (const m of byId.values()) {
+            const rec = m;
+            const conflicts = rec.conflicts;
+            for (const other of conflicts) check(!byId.has(other), rec.id + ' 与 ' + other + ' 互斥');
+            const requires = rec.requires;
+            for (const [dep, wanted] of Object.entries(requires)) {
+                const found = byId.get(dep);
+                check(found, rec.id + ' 缺少依赖 ' + dep + ' ' + wanted);
+                check(wanted === '*' || wanted === found.version, rec.id + ' 需要 ' + dep + ' ' + wanted + '，当前为 ' + found.version);
+            }
+            const loadAfter = rec.loadAfter;
+            pending.set(rec.id, new Set([...Object.keys(requires), ...loadAfter.filter((k) => byId.has(k))]));
+        }
+        while (pending.size) {
+            let next: string | undefined;
+            for (const [key, deps] of pending) if (!deps.size) { next = key; break; }
+            if (next === undefined) {
+                const path: string[] = [];
+                let key = pending.keys().next().value as string;
+                while (!path.includes(key)) { path.push(key); key = pending.get(key)!.values().next().value as string; }
+                throw new Error('循环依赖 ' + path.slice(path.indexOf(key)).concat(key).join(' → '));
+            }
+            result.push(byId.get(next)!);
+            pending.delete(next);
+            for (const deps of pending.values()) deps.delete(next);
+        }
+        return Object.freeze(result);
+    }
+    function analyze(items: unknown, game: string | null) {
+        const ordered = resolve(items, game);
+        if (!ordered.length) {
+            return Object.freeze({ rules: Object.freeze({}) as ModRules, overrides: Object.freeze([]), periods: Object.freeze([]), content: Object.freeze([]), regions: Object.freeze([]), cells: false, modules: Object.freeze([]) });
+        }
+        const projected = ordered.map(projectionOf);
+        const base = game === null ? M.plan(projected) : M.analyze(projected, game);
+        const modules = Object.freeze(ordered.flatMap((m) => {
+            if (m.schema !== 2 || !m.logic) return [];
+            return m.logic.map((lg) => Object.freeze({ ...lg, modId: m.id, modVersion: m.version }));
+        }));
+        return Object.freeze({ ...base, modules });
+    }
+
+    // ---------- capability registry ----------
+    const capabilities = (): readonly Capability[] => {
+        const list: Capability[] = [
+            { id: 'read.world', kind: 'read', input: '{scopes:["meta","stats","cities","countries","rules"]}', output: 'bounded read-only snapshot', unit: '无', range: 'meta/stats 恒可读；其余需 read 授权；对象最多 64 条', permission: 'read', lifecycle: ['world.beforeCreate', 'world.afterCreate', 'human.afterCreate', 'history.afterSolve', 'world.edit', 'world.export', 'world.unload', 'tick'], cost: '≤ 64 KiB JSON', conflict: '只读无冲突', dependsOn: [], since: '1.0.0', notes: '投影由宿主裁剪，不含整份世界对象、DOM 或网络能力' },
+            { id: 'write.rules', kind: 'write', input: '{key:规则ID,value:十进制字符串}', output: 'state.modRuntime.rules', unit: '由规则定义', range: '由 ModManifest.SCHEMA 逐项校验', permission: 'write', lifecycle: ['world.beforeCreate', 'world.edit', 'tick'], cost: '每事务 ≤ 64 条', conflict: '同事务同键独占，后到写入需新修订号', dependsOn: ['read.world'], since: '1.0.0', notes: '进入 Config.toCfg，被气候/人文/历史算法真实消费' },
+            { id: 'write.state', kind: 'persist', input: 'JSON 对象', output: 'state.modRuntime.modules[模块键].state', unit: '无', range: '≤ 16 KiB/模块，禁止原型键', permission: 'persist', lifecycle: ['world.beforeCreate', 'world.afterCreate', 'world.edit', 'world.export', 'tick'], cost: '≤ 16 KiB', conflict: '按模块命名空间隔离，串行提交', dependsOn: ['read.world'], since: '1.0.0', notes: '随世界保存，不携带授权' },
+            { id: 'write.entity', kind: 'write', input: '{collection:名称,id:稳定ID,value?:JSON}', output: 'state.modRuntime.modules[模块键].entities[collection][id]', unit: '无', range: '每包 ≤ 256 实体，每个 ≤ 2 KiB', permission: 'write', lifecycle: ['world.afterCreate', 'world.edit', 'tick'], cost: '≤ 256 次操作/事务', conflict: '同集合同 ID 独占', dependsOn: ['read.world'], since: '1.0.0', notes: '自定义系统的命名空间实体，宿主不内置专有分支' },
+            { id: 'register.library', kind: 'register', input: 'culture/religion/species 资料条目', output: 'state.modRuntime.libraries', unit: '无', range: '按人文资料规则，组合 ≤ 128', permission: 'register', lifecycle: ['world.beforeCreate', 'world.edit'], cost: '每包 ≤ 32', conflict: '同 kind+id 唯一', dependsOn: ['read.world'], since: '1.0.0', notes: '合并进 Config.toCfg 的实际资料候选库' },
+            { id: 'register.period', kind: 'register', input: '{from,until,target,value,label}', output: 'state.modRuntime.periods', unit: '年/倍率', range: '目标 history.birthRate/culture.assimilation/religion.spread，区间不重叠', permission: 'register', lifecycle: ['world.beforeCreate', 'world.edit'], cost: '每包 ≤ 32', conflict: '同目标区间不可重叠', dependsOn: ['read.world'], since: '1.0.0', notes: '写入 cfg.historyPeriods，不延长推演' },
+            { id: 'register.region', kind: 'register', input: '{target,field,low,high,factor,offset}', output: 'state.modRuntime.regions', unit: '归一化/倍率', range: 'factor 0–4，|offset| ≤ 1', permission: 'register', lifecycle: ['world.beforeCreate', 'world.edit'], cost: '每包 ≤ 16', conflict: '组合 ≤ 24 条，有序执行', dependsOn: ['read.world'], since: '1.0.0', notes: '写入 cfg.regionRules，参与人文潜力计算' },
+            { id: 'register.metric', kind: 'register', input: '{scope,system:[{key,label,op,a,b}]}', output: 'state.modRuntime.metrics', unit: '作者定义', range: '1–32 行，只读表达式', permission: 'register', lifecycle: ['world.beforeCreate', 'world.edit'], cost: '每包 ≤ 32 行', conflict: '按模块键命名空间隔离', dependsOn: ['read.world'], since: '1.0.0', notes: '派生指标与地图叠加，不写回世界' },
+            { id: 'render.panel', kind: 'render', input: '{title,rows:[{label,value}],actions?:[{id,label}]}', output: '宿主渲染的受控面板', unit: '无', range: '≤ 16 行，≤ 8 个动作，纯文本', permission: 'render', lifecycle: ['world.afterCreate', 'world.edit', 'tick'], cost: '≤ 8 KiB', conflict: '每模块一个面板', dependsOn: [], since: '1.0.0', notes: '宿主用 textContent 渲染，不含 HTML/CSS/脚本' },
+            { id: 'interact.action', kind: 'interact', input: 'panel 声明的 actionId', output: '同一次 run 的 intents', unit: '无', range: '≤ 8 个声明动作', permission: 'interact', lifecycle: ['world.afterCreate', 'world.edit', 'tick'], cost: '一次模块调用', conflict: '串行，每动作新任务号', dependsOn: ['render.panel'], since: '1.0.0', notes: '只允许触发宿主转发的声明动作' },
+            { id: 'advance.tick', kind: 'advance', input: '显式 tick 序号 + 独立随机种子', output: '模块状态与意图', unit: '模块定义', range: '只能由用户显式触发，一次 +1', permission: 'advance', lifecycle: ['tick'], cost: '一次模块调用', conflict: '旧 tick 任务号被拒绝', dependsOn: ['write.state'], since: '1.0.0', notes: '独立系统时间模拟；不代表原版历史续演' },
+        ];
+        const rules: Capability[] = Object.keys(M.SCHEMA).filter((key) => key !== 'preset.*').map((key) => {
+            const spec = M.SCHEMA[key];
+            return Object.freeze({
+                id: 'rule.' + key, kind: 'declarative-rule', input: 'String', output: 'cfg.' + key, unit: spec.type === 'number' ? '作者单位（规则范围）' : '枚举/颜色/位图',
+                range: '由注册表 ' + key + ' 校验器约束', permission: 'write' as Permission, lifecycle: Object.freeze(['world.beforeCreate', 'world.edit'] as Phase[]),
+                cost: '写入 1 项规则', conflict: '同键独占，仅声明 loadAfter/requires 可覆盖', dependsOn: Object.freeze(['read.world']), since: HOST_API,
+                notes: spec.label + ' / scope ' + spec.scope,
+            });
+        }).map((c) => Object.freeze(c));
+        return Object.freeze([...list.map((c) => Object.freeze(c)), ...rules]);
+    };
+
+    // ---------- ZIP v2 ----------
+    type ZipEntry = { name: string; method: number; flags: number; crc: number; packed: number; size: number; off: number; start: number };
+    function zipEntries(bytes: Uint8Array, limit: number): ZipEntry[] {
+        const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.length);
+        const u16 = (i: number) => view.getUint16(i, true), u32 = (i: number) => view.getUint32(i, true);
+        const end = bytes.length - 22;
+        check(end >= 85 && u32(end) === 0x06054b50 && !u32(end + 4) && !u16(end + 20), 'ZIP 目录错误');
+        const count = u16(end + 10), directory = u32(end + 16);
+        check(count && count <= limit && count !== 0xffff && count === u16(end + 8) && directory + u32(end + 12) === end, 'ZIP 项数或长度错误');
+        const entries: ZipEntry[] = [];
+        let c = directory, names = new Set<string>();
+        for (let i = 0; i < count; i++) {
+            check(c + 46 <= end && u32(c) === 0x02014b50 && !u16(c + 34), '无效的 ZIP 文件目录');
+            const off = u32(c + 42), len = u16(c + 28), size = u32(c + 24), packed = u32(c + 20);
+            check(size !== 0xffffffff && packed !== 0xffffffff && off !== 0xffffffff && len <= 128, 'ZIP64 不受支持');
+            const next = c + 46 + len + u16(c + 30) + u16(c + 32);
+            check(next <= end && off + 30 <= directory && u32(off) === 0x04034b50, 'ZIP 文件头错误');
+            const name = new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(c + 46, c + 46 + len));
+            check(!names.has(name), 'ZIP 文件名重复 ' + name);
+            names.add(name);
+            const flags = u16(c + 8), method = u16(c + 10), start = off + 30 + len + u16(off + 28);
+            check(len === u16(off + 26) && name === new TextDecoder('utf-8', { fatal: true }).decode(bytes.subarray(off + 30, off + 30 + len)), 'ZIP 根目录文件名无效或重复');
+            check(start + packed <= directory && !(flags & ~2054) && flags === u16(off + 6) && [0, 8].includes(method) && method === u16(off + 8)
+                && size === u32(off + 22) && packed === u32(off + 18) && u32(off + 14) === u32(c + 16), '不支持的 ZIP 或容量超限');
+            entries.push({ name, method, flags, crc: u32(c + 16), packed, size, off, start });
+            c = next;
+        }
+        check(c === end, 'ZIP 长度错误');
+        const ranges = entries.map((e) => [e.off, e.start + e.packed]).sort((a, b) => a[0] - b[0]);
+        check(ranges.every((r, i) => r[0] === (i ? ranges[i - 1][1] : 0)) && ranges[ranges.length - 1][1] === directory, 'ZIP 区间异常');
+        return entries;
+    }
+    async function readEntry(bytes: Uint8Array, entry: ZipEntry): Promise<Uint8Array> {
+        let data = bytes.subarray(entry.start, entry.start + entry.packed);
+        if (entry.method === 8) {
+            const stream = new Blob([new Uint8Array(data)]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+            const reader = stream.getReader();
+            const out = new Uint8Array(entry.size);
+            let n = 0;
+            for (;;) {
+                const { done, value } = await reader.read();
+                if (done) break;
+                if (n + value.length > entry.size) { await reader.cancel(); throw Error('解压超限'); }
+                out.set(value, n); n += value.length;
+            }
+            check(n === entry.size, 'ZIP 长度错误');
+            data = out;
+        } else {
+            check(entry.packed === entry.size, 'ZIP 长度错误');
+        }
+        check(data.length === entry.size, 'ZIP 长度错误');
+        let crc = -1;
+        for (const b of data) { crc ^= b; for (let bit = 0; bit < 8; bit++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0); }
+        check((~crc >>> 0) === entry.crc, 'ZIP 校验失败');
+        return data;
+    }
+    const blobs = new WeakMap<object, ReadonlyMap<string, Uint8Array>>();
+    function moduleBytes(pkg: unknown, moduleId: string): Uint8Array | undefined {
+        check(json(pkg), '缺少逻辑包');
+        return blobs.get(pkg)?.get(moduleId);
+    }
+    async function unpackWithFiles(bytes: Uint8Array): Promise<{ mod: VersionedPackage; files: ReadonlyMap<string, Uint8Array> }> {
+        check(bytes.length > 0, '模组包为空');
+        check(bytes.length <= MAX_ARCHIVE_BYTES, '模组包超过 2 MiB');
+        if (bytes[0] !== 80) {
+            let raw: unknown;
+            try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '')); } catch { throw Error('无法读取模组清单'); }
+            const mod = validate(raw);
+            return { mod, files: new Map() };
+        }
+        check(bytes[1] === 75, 'ZIP 文件头错误');
+        const entries = zipEntries(bytes, 1 + MAX_MODULES);
+        const manifestEntry = entries.find((e) => e.name === 'mod.json');
+        check(manifestEntry, 'ZIP 缺少 mod.json');
+        let manifestRaw: unknown;
+        try { manifestRaw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readEntry(bytes, manifestEntry))); } catch { throw Error('无法读取模组清单'); }
+        if (json(manifestRaw) && manifestRaw.schema !== 2) {
+            return { mod: await M.unpack(bytes), files: new Map() };
+        }
+        const mod = validate2(manifestRaw);
+        const files = new Map<string, Uint8Array>();
+        const declared = new Set(mod.logic.map((m) => m.file));
+        let total = 0;
+        for (const entry of entries) {
+            if (entry.name === 'mod.json') continue;
+            check(declared.has(entry.name), 'ZIP 含未声明的文件 ' + entry.name);
+            check(entry.size <= MAX_MODULE_BYTES, '逻辑模块超过 256 KiB');
+            total += entry.size;
+            check(total <= MAX_TOTAL_BYTES, '解压总量超过 1 MiB');
+            const data = await readEntry(bytes, entry);
+            files.set(entry.name, data);
+        }
+        for (const lg of mod.logic) {
+            const data = files.get(lg.file);
+            check(data && data.length === lg.bytes, mod.id + ' 逻辑模块长度与声明不符 ' + lg.file);
+            check(await sha256(data) === lg.sha256, mod.id + ' 逻辑模块摘要不符 ' + lg.file);
+        }
+        check(entries.length === files.size + 1, 'ZIP 文件清单不完整');
+        const byId = new Map<string, Uint8Array>();
+        for (const lg of mod.logic) byId.set(lg.id, files.get(lg.file) as Uint8Array);
+        blobs.set(mod, byId);
+        return { mod, files };
+    }
+
+    Object.assign(G, {
+        ModApi: Object.freeze({
+            HOST_API, ABI, PACKAGE_SCHEMA, STATE_SCHEMA, PERMISSIONS, PHASES, LIMITS: Object.freeze({
+                MAX_MODULES, MAX_MODULE_BYTES, MAX_ARCHIVE_BYTES, MAX_TOTAL_BYTES, MAX_OUTPUT_BYTES: 65536, MAX_INPUT_BYTES: 65536,
+                MAX_MEMORY_PAGES: 64, MAX_INTENTS: 64, MAX_STATE_BYTES: 16384, MAX_ENTITIES: 256, RUN_TIMEOUT_MS: 1500,
+            }),
+            capabilities, validate, validate2, resolve, analyze, unpack: async (bytes: Uint8Array) => (await unpackWithFiles(bytes)).mod,
+            unpackWithFiles, moduleBytes, sha256, digestBytes, stable,
+        }),
+    });
+})(globalThis);

@@ -1,0 +1,183 @@
+// Controlled UI for the experimental runtime: explicit grants, declared phases, text-only panels.
+(function (G: typeof globalThis) {
+    'use strict';
+    type Json = Record<string, unknown>;
+    type AppLike = { state?: Json };
+    type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[] };
+    type Decl = { id: string; phases: string[]; permissions: string[]; stateSchema: number };
+    type Mod = Json & { id: string; version: string; name?: string; logic?: Decl[] };
+    type Scope = typeof globalThis & {
+        ModApi: {
+            LIMITS: Record<string, number>;
+            unpackWithFiles(bytes: Uint8Array): Promise<{ mod: Mod; files: ReadonlyMap<string, Uint8Array> }>;
+        };
+        ModHost: {
+            useIndexedDb(): Promise<void>; packages(): Promise<Mod[]>; grant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>;
+            revoke(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>; hasGrant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<boolean>;
+            installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
+            overlayOf(world: Json): { modules: Record<string, { tick: number; state: Json; digest: string; panel?: Panel }> };
+        };
+    };
+    const S = G as typeof globalThis & Scope;
+    const LABELS: Record<string, string> = {
+        read: '读取世界切片', write: '写入规则与实体', register: '注册资料/阶段/区域/指标', render: '显示受控面板', interact: '响应面板按钮', persist: '保存独立状态', advance: '显式推进一步',
+    };
+    let app: AppLike | null = null;
+    let save: () => Promise<unknown> | unknown = () => undefined;
+    let recompute: () => Promise<unknown> | unknown = () => undefined;
+    let button: HTMLButtonElement | null = null;
+    let dialog: HTMLDialogElement | null = null;
+    const el = <K extends keyof HTMLElementTagNameMap>(tag: K, text?: string, cls?: string): HTMLElementTagNameMap[K] => {
+        const node = document.createElement(tag);
+        if (text !== undefined) node.textContent = text;
+        if (cls) node.className = cls;
+        return node;
+    };
+    const message = (text: string) => { const m = dialog?.querySelector<HTMLElement>('#mrStatus'); if (m) m.textContent = text; };
+    const stateOf = (): Json | null => (app && app.state ? app.state : null);
+    async function ensureDialog(): Promise<HTMLDialogElement> {
+        if (dialog) return dialog;
+        const d = el('dialog');
+        d.id = 'modRuntimeDialog';
+        d.innerHTML = '<header><strong>扩展运行时（实验）</strong><button id="mrClose">关闭</button></header>' +
+            '<p id="mrHelp">逻辑包默认不执行。读取、写入、注册、绘制、交互、持久化与推进一步分别授权；授权只绑定当前世界与模块摘要，不随世界导出。</p>' +
+            '<p><label><button id="mrImport" type="button">导入逻辑包（schema 2 ZIP/JSON）</button></label> ' +
+            '<button id="mrRecompute" type="button">应用更改并重算人文层</button></p>' +
+            '<input id="mrFile" type="file" hidden accept=".zip,.json,application/zip,application/json">' +
+            '<p id="mrStatus" role="status"></p><div id="mrList"></div>';
+        (document.getElementById('statusbar') ?? document.body).append(d);
+        const close = d.querySelector<HTMLButtonElement>('#mrClose');
+        if (close) close.onclick = () => d.close();
+        const file = d.querySelector<HTMLInputElement>('#mrFile');
+        d.querySelector<HTMLButtonElement>('#mrImport')!.onclick = () => file?.click();
+        if (file) file.onchange = async () => {
+            const f = file.files?.[0];
+            file.value = '';
+            if (!f) return;
+            try {
+                if (f.size > S.ModApi.LIMITS.MAX_ARCHIVE_BYTES) throw Error('逻辑包超过 2 MiB');
+                const unpacked = await S.ModApi.unpackWithFiles(new Uint8Array(await f.arrayBuffer()));
+                if (unpacked.mod.schema !== 2) throw Error('这是声明式模组，请用原「模组」管理器导入');
+                await S.ModHost.installPackage(unpacked.mod, unpacked.files);
+                message('已安装 ' + unpacked.mod.id + '@' + unpacked.mod.version + '，尚未授予任何权限');
+                await render();
+            } catch (e) { message('导入失败 · ' + (e instanceof Error ? e.message : String(e))); }
+        };
+        d.querySelector<HTMLButtonElement>('#mrRecompute')!.onclick = async () => {
+            try { message('正在重算…'); await recompute(); message('已应用并保存。若世界已重建，请重新打开本面板。'); }
+            catch (e) { message('重算失败 · ' + (e instanceof Error ? e.message : String(e))); }
+        };
+        dialog = d;
+        return d;
+    }
+    function panelView(panel: Panel, mod: Mod, decl: Decl, world: Json): HTMLElement {
+        const box = el('section', undefined, 'mr-panel');
+        const h = el('strong', panel.title);
+        box.append(h);
+        for (const row of panel.rows) {
+            const line = el('div');
+            line.append(el('span', row.label + '：'), el('span', row.value));
+            box.append(line);
+        }
+        for (const action of panel.actions ?? []) {
+            const act = el('button', action.label);
+            act.type = 'button';
+            act.onclick = async () => {
+                try {
+                    const phase = decl.phases.find((p) => p === 'world.edit' || p === 'world.afterCreate' || p === 'tick') ?? decl.phases[0];
+                    await S.ModHost.run({ world, mod, moduleId: decl.id, phase, action: action.id });
+                    await save();
+                    message('已执行声明动作 ' + action.label + '，修订号已增加');
+                    await render();
+                } catch (e) { message('动作失败 · ' + (e instanceof Error ? e.message : String(e))); }
+            };
+            box.append(act);
+        }
+        return box;
+    }
+    async function render(): Promise<void> {
+        const d = await ensureDialog();
+        const list = d.querySelector<HTMLElement>('#mrList');
+        const world = stateOf();
+        if (!list) return;
+        list.replaceChildren();
+        if (!world) { list.append(el('p', '请先创建或打开一个世界。')); return; }
+        let packages: Mod[];
+        try { packages = await S.ModHost.packages(); } catch (e) { list.append(el('p', '读取逻辑包失败 · ' + String(e))); return; }
+        if (!packages.length) { list.append(el('p', '尚未安装逻辑包。')); return; }
+        const overlay = S.ModHost.overlayOf(world);
+        for (const mod of packages) {
+            if (mod.schema !== 2) continue;
+            const section = el('section');
+            section.append(el('h3', (mod.name ?? mod.id) + ' · ' + mod.id + '@' + mod.version));
+            for (const decl of mod.logic ?? []) {
+                const card = el('article');
+                card.append(el('p', '模块 ' + decl.id + ' · 状态版本 ' + decl.stateSchema + ' · 字段：' + decl.phases.join(', ')));
+                const perms = el('div');
+                for (const p of decl.permissions) {
+                    const label = el('label');
+                    const cb = el('input');
+                    cb.type = 'checkbox';
+                    cb.checked = await S.ModHost.hasGrant(world, mod, decl.id, p);
+                    cb.onchange = async () => {
+                        try {
+                            if (cb.checked) await S.ModHost.grant(world, mod, decl.id, p);
+                            else await S.ModHost.revoke(world, mod, decl.id, p);
+                            message(cb.checked ? '已授权 ' + LABELS[p] + '（仅当前世界、当前模块摘要）' : '已撤销 ' + LABELS[p]);
+                        } catch (e) { cb.checked = !cb.checked; message('授权变更失败 · ' + (e instanceof Error ? e.message : String(e))); }
+                    };
+                    label.append(cb, document.createTextNode(' ' + (LABELS[p] ?? p) + ' '));
+                    perms.append(label);
+                }
+                card.append(perms);
+                const controls = el('p');
+                const select = el('select');
+                for (const phase of decl.phases) {
+                    const opt = el('option', phase);
+                    opt.value = phase;
+                    select.append(opt);
+                }
+                const runButton = el('button', '运行所选阶段');
+                runButton.type = 'button';
+                runButton.onclick = async () => {
+                    try {
+                        const phase = select.value;
+                        const stateKey = mod.id + '@' + mod.version + '#' + decl.id;
+                        const tick = phase === 'tick' ? (overlay.modules[stateKey]?.tick ?? 0) + 1 : undefined;
+                        const result = await S.ModHost.run({ world, mod, moduleId: decl.id, phase, ...(tick !== undefined ? { tick } : {}) });
+                        await save();
+                        message('已提交 · 修订 ' + result.revision + ' · 变更域 ' + (result.dirty.join('、') || '无') + (result.dirty.some((k) => ['rules', 'libraries', 'periods', 'regions'].includes(k)) ? ' · 需要重算后生效' : ''));
+                        await render();
+                    } catch (e) { message('运行失败 · ' + (e instanceof Error ? e.message : String(e))); }
+                };
+                controls.append(select, runButton);
+                card.append(controls);
+                const modState = overlay.modules[mod.id + '@' + mod.version + '#' + decl.id];
+                card.append(el('small', '独立状态修订：' + String(modState?.tick ?? 0) + ' 次推进 · 已授权运行不会自动推进'));
+                if (modState?.panel) card.append(panelView(modState.panel, mod, decl, world));
+                section.append(card);
+            }
+            list.append(section);
+        }
+    }
+    async function open(): Promise<void> {
+        const d = await ensureDialog();
+        if (!d.open) { await render(); d.showModal(); }
+    }
+    function attach(target: AppLike, onSave?: () => Promise<unknown> | unknown, onRecompute?: () => Promise<unknown> | unknown): void {
+        app = target;
+        if (onSave) save = onSave;
+        if (onRecompute) recompute = onRecompute;
+        if (!button) {
+            button = el('button', '扩展运行时', 'hbtn');
+            button.id = 'modRuntimeButton';
+            button.type = 'button';
+            button.title = '实验：需逐项授权后才执行第三方逻辑包';
+            button.onclick = () => { void open(); };
+            (document.getElementById('statusbar') ?? document.body).append(button);
+        }
+        void S.ModHost.useIndexedDb().then(() => { if (button) button.disabled = false; }).catch(() => { if (button) button.title = '当前环境不支持扩展存储'; });
+        void S.ModHost.packages().catch(() => undefined);
+    }
+    Object.assign(G, { ModUi: Object.freeze({ attach, open }) });
+})(globalThis);

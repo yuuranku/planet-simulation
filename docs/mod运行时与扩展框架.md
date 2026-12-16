@@ -1,0 +1,165 @@
+# Mod 运行时与通用扩展框架（第三阶段）
+
+本文面向需要让第三方逻辑真正改变世界状态的作者、审核者与生成文档的 AI。**纯声明式 Schema 1（PR #11）保持原样**，其手册不教本文字段；本文描述独立的 **Schema 2 逻辑包 + 实验运行时**。
+
+> 状态说明：运行时默认关闭，逻辑包默认不执行。只有用户在「扩展运行时」面板为当前世界、当前模块摘要逐项授权后，对应阶段才会被调用。所有验证都由宿主完成；模块输出一律视为不可信。
+
+## 1. 能力与边界一览
+
+| 能力 | 状态 | 说明 |
+| --- | --- | --- |
+| Schema 1 纯声明式包、管理器、组合保存 | 已支持（继承 #11/#28） | 旧校验器拒绝 `schema:2`，不会把逻辑包当规则碎片加载 |
+| Schema 2 逻辑包校验与 ZIP 解包（显式文件清单、摘要、CRC、总量） | 已支持 | `ModApi.validate2` / `unpackWithFiles` |
+| 独立 Worker + 受限 WebAssembly 模块 | 已支持（Node 实测） | 每个任务新建 Worker，宿主看门狗超时终止 |
+| 显式权限授权、按世界/摘要绑定 | 已支持 | IndexedDB 独立存储 `planet-mod-runtime-1`，不随世界导出 |
+| 有类型意图事务：规则、资料、阶段、区域、指标、实体、模块状态 | 已支持 | 提交前整批校验；失败不改世界；修订号乐观并发 |
+| 规则写入进入真实求解器 | 已支持（A/B 实测） | `state.modRuntime.rules` 经 `Config.toCfg` 进入水文/人文/历史 cfg |
+| 受控面板、声明动作、显式推进一步（tick） | 已支持（Node 逻辑实测；浏览器交互未实测） | 纯文本面板；动作与 tick 都需要独立权限 |
+| 独立系统命名空间、实体与持久状态 | 已支持 | 宿主不含任何专有系统分支；随世界存档保存 |
+| **原版历史求解器检查点与续演** | **未实现** | 现有求解器不保留可恢复终态/随机流；本阶段只提供模块自己的显式 tick，不冒充续演 |
+| 直接重建城图/建筑、任意国界编辑等逐域适配 | 未实现 | 需要各域事务适配器；现仅给出通用规则/注册/实体/状态通道 |
+| 浏览器手动交互、Android 真机 | 未实测 | 构建与静态守门已通过；交互回归待补 |
+| 绝对安全保证 | 不宣传 | 详见 §6 安全模型与残余风险 |
+
+## 2. 版本契约
+
+| 维度 | 常量 | 值 | 作用 |
+| --- | --- | --- | --- |
+| 包格式 Schema | `ModApi.PACKAGE_SCHEMA` | `2` | 与 Schema 1 分开；旧客户端最先检查 `schema===1` |
+| 宿主 API | `ModApi.HOST_API` | `1.0.0` | 清单、模块声明与输入快照字段的契约版本 |
+| 模块 ABI | `ModApi.ABI` | `1` | WebAssembly 导出与 JSON 协议版本 |
+| 模块状态版本 | `logic[].stateSchema` | 1–1000 | 每个模块独立；变化时拒绝自动迁移 |
+| 游戏版本 | `gameVersions` | 四段数字或尾部 `*` | 创建时校验；已存世界的快照不受补丁版本影响 |
+| 运行时叠加层 | `state.modRuntime.format` | `1` | 世界内的运行时数据格式 |
+
+运行时叠加层不是发布版本号；游戏补丁不会自动使旧外观世界或旧运行时叠加层失效（规则值仍逐项校验）。
+
+## 3. Schema 2 逻辑包格式
+
+单包 JSON 只允许声明式内容；带逻辑模块必须打成 ZIP。ZIP 根目录只能有 `mod.json` 以及 `logic[].file` 明确列出的文件，禁止未声明文件、子目录碎片、远程引用或自动下载。
+
+```json
+{
+  "schema": 2,
+  "id": "demo.counter",
+  "name": "演示计数器",
+  "version": "1.0.0",
+  "apiVersion": "1.0.0",
+  "gameVersions": ["1.7.0.*"],
+  "requires": {}, "conflicts": [], "loadAfter": [],
+  "rules": {},
+  "logic": [{
+    "id": "counter",
+    "file": "logic/counter.wasm",
+    "sha256": "64位小写十六进制",
+    "bytes": 1234,
+    "permissions": ["read", "write", "persist", "render", "interact", "advance"],
+    "phases": ["world.afterCreate", "world.edit", "tick"],
+    "stateSchema": 1,
+    "apiVersion": "1.0.0",
+    "abi": 1
+  }]
+}
+```
+
+### 3.1 字段与限额（全部由程序强制）
+
+| 项 | 规则 |
+| --- | --- |
+| 顶层字段 | 仅 `schema,id,name,version,apiVersion,gameVersions,requires,loadAfter,conflicts,rules,periods,libraries,regions,system,scope,author,description,license,homepage,logic`；未知字段拒绝 |
+| 声明式部分 | 与 Schema 1 同一校验器（字段白名单、数值范围、资料/阶段/区域/指标上限） |
+| `logic` | 0–8 个模块；至少要有逻辑模块或非空声明，否则拒绝 |
+| 模块 ID | `^[a-z][a-z0-9]*([.-][a-z0-9]+)*$`，≤ 32 字符，包内唯一 |
+| 模块文件 | `^logic/[a-z0-9][a-z0-9-]{0,31}\.wasm$`；不得重复；ZIP 中每个文件都必须被声明 |
+| 单模块字节 | 1–262144（256 KiB）；声明 `bytes` 与实际长度必须相等 |
+| 摘要 | `sha256` 64 位小写十六进制，宿主对实际字节重新计算 |
+| 权限 | `read write register render interact persist advance` 的子集，无重复 |
+| 阶段 | `world.beforeCreate world.afterCreate human.afterCreate history.afterSolve world.edit world.export world.unload tick` 的非空子集 |
+| 整包上限 | 压缩包 ≤ 2 MiB；解压逻辑文件总量 ≤ 1 MiB；ZIP64 拒绝 |
+| ZIP 结构 | 根目录仅 `mod.json` + 声明逻辑文件；中央目录项数 ≤ 9；支持 store/deflate-raw；逐项 CRC32、长度、区间不重叠、可执行位/加密标志拒绝 |
+
+## 4. 模块 ABI（固定宿主协议）
+
+模块是纯计算 WebAssembly，**不能**访问页面、文件、网络、账号、凭据、进程或本体世界对象。
+
+- 静态策略（宿主解析二进制段，不依赖 `WebAssembly.validate` 单独判定）：
+  - 无任何 import；无函数表（table 段非空即拒绝）；无 `start` 段；唯一内存且必须带 max，`max ≤ 64` 页（≤ 4 MiB）；只能是经典无共享内存。
+  - 导出**恰好**为 `memory`（memory）、`alloc`（i32→i32）、`run`（i32→i64）。
+- 调用顺序：
+  1. 宿主把输入 JSON（UTF-8，≤ 64 KiB）序列化；
+  2. 调用 `alloc(len)` 得到指针，复核 `ptr + len` 位于当前内存内，写入输入；
+  3. 调用 `run(len)`，返回 i64：高 32 位为输出指针，低 32 位为输出字节长度；
+  4. 复核输出长度 ≤ 64 KiB、指针在界内、UTF-8 合法、JSON 合法（嵌套 ≤ 12、数组 ≤ 4096、字段 ≤ 512、禁止 `__proto__/constructor/prototype`）、顶层为对象并只含 `state,intents,panel,log`。
+- 输入 JSON 字段：`apiVersion,abi,modId,modVersion,moduleId,moduleDigest,phase,action,tick,worldId,baseRevision,world,state`。
+  - `world` 仅在授予 `read` 后提供，否则为 `null`；内容为：`worldId,revision,year,stats.population,rules,cities[≤48]{x,y,pop,name},countries[≤48]{pop,x,y,name},modules`（其他模块的私有状态与实体被剔除）。
+  - `state` 仅为本模块上一提交的 `state`（其它模块状态不跨命名空间）。
+- 资源与超时：模块大小、输入/输出、内存页由宿主静态与运行时双重限制；宿主对每次 `run` 新建专用 Worker 并设置 **1500 ms 看门狗**，超时 `terminate()` 并返回 `TIMEOUT`。编译、实例化、执行全部在该 Worker 中发生。同步 WebAssembly 指令数没有逐条计数，依靠有界内存 + 无导入 + 硬超时；这是明确的能力边界，而非绝对安全保证。
+
+## 5. 权限、授权与存储
+
+- 权限含义：`read` 读取世界切片；`write` 写规则与实体；`register` 注册资料/阶段/区域/指标；`render` 显示受控面板；`interact` 响应面板声明动作；`persist` 写模块状态；`advance` 显式推进一步。
+- 授权粒度：`(worldId, 模块 id@版本#模块 id, sha256, 权限)`。模块摘要变化即失效，必须重新授权。授权只通过面板中的复选框显式产生。
+- 授权不随世界导出（`state.modRuntime` 不含授权）；导入组合、导入世界或恢复旧世界都不会自动授权。用户可随时逐项撤销，下一次运行立即生效。
+- 存储位置：`planet-mod-runtime-1` IndexedDB 的 `grants` 与 `packages` 两个对象仓库。`grants` 是用户本机授权记录；`packages` 保存逻辑包清单与模块字节（按 `id@version`，同版本内容不同直接拒绝）。内存后端仅用于测试。
+- 内容哈希只证明字节完整性，**不证明作者身份**。
+
+## 6. 世界事务与生命周期
+
+- 运行时数据位于 `state.modRuntime`：`{format:1, worldId, revision, modules:{ "id@version#模块id": {digest, stateSchema, state, entities, panel, tick} }, rules, libraries, periods, regions, metrics}`。
+- `worldId` 由创建世界时的 `seed/res/a` 稳定摘要派生；每次写入绑定 `worldId + revision + 模块 + 摘要`。任务执行前记录基线修订号；提交时若世界修订号已变化返回 `STALE_REVISION`。
+- 写入先克隆叠加层到草稿，按模块输出逐条校验，全部通过后只赋值一次 `world.modRuntime` 并 `revision+1`；任何错误都不留半个世界。同一事务重复写同一 `(目标,键/ID)` 返回 `CONFLICT`。
+- 模块不得递归触发其他模块；每个任务只执行一次 `run`，没有模块间回调通道。
+- 阶段由宿主在对应流程调用 `ModHost.run({world, mod, moduleId, phase})`。`tick` 必须给出严格递增的正整数，并同时要求 `advance` 授权；任何阶段都不会自动推进。
+- `dirty` 域：`rules/libraries/periods/regions/metrics/state/entities`。修改规则、资料、阶段或区域后需要重算（宿主界面提供「应用更改并重算人文层」按钮，走既有生成流程）；只改模块状态/实体时只需保存与刷新面板；`state` 与 `entities` 不影响本体求解。
+- 模块面板：模块返回 `panel:{title, rows:[{label,value}], actions?:[{id,label}]}`（≤ 16 行、纯文本）；宿主用 `textContent` 渲染，不接受 HTML/CSS/脚本。动作只允许把面板中声明的 `action id` 发送给模块，且要求 `interact`。
+
+### 6.1 意图格式
+
+| 意图 | 权限 | 校验 |
+| --- | --- | --- |
+| `{"op":"set","target":"rules","key":"agriculture.yield","value":"2.5"}` | write | 键必须在 `ModManifest.SCHEMA` 且非 `preset.*`；值通过该规则校验器；同事务同键一次 |
+| `{"op":"set","target":"library","entry":{...}}` | register | 用 Schema 1 `libraries` 校验器；`kind:id` 在模块内与声明式快照中唯一；组合总量 ≤ 128 |
+| `{"op":"set","target":"period","entry":{from,until,target,value,label}}` | register | Schema 1 `periods` 校验器；与声明式阶段及已有运行时阶段按目标不重叠 |
+| `{"op":"set","target":"region","entry":{...}}` | register | Schema 1 `regions` 校验器；运行时 + 声明式 ≤ 24 条 |
+| `{"op":"set","target":"metric","scope":"world","system":[...]}` | register | Schema 1 `system` 校验器；每模块一组，覆盖本模块上一组 |
+| `{"op":"set"|"create"|"remove","target":"entity","collection":"towers","id":"t1","value":{...}}` | write | 集合/ID 具名格式；`create` 遇到既有 ID 冲突；`value` 为 JSON 对象 ≤ 2 KiB；总实体 ≤ 256；`remove` 不存在则拒绝 |
+| 模块状态 | persist | 来自输出顶层 `state`（对象，≤ 16 KiB）；非空修改必须有 `persist` 授权 |
+
+`world.state.modRuntime.rules` 由 `Config.toCfg` 合并进与声明式相同的规则字段表；`libraries/periods/regions` 追加进 `customLibraries/customReligions/speciesLibraries/historyPeriods/regionRules`。`libraries` 合并若与声明式 ID 冲突会被校验或 `toCfg` 拒绝。
+
+## 7. 错误码与恢复
+
+| 错误码 | 含义 | 恢复 |
+| --- | --- | --- |
+| `WASM_FORMAT / WASM_SIZE / WASM_IMPORT / WASM_TABLE / WASM_MEMORY / WASM_EXPORT / WASM_START / WASM_INVALID` | 模块不符合静态策略 | 修正模块并重新打包；已装旧内容不受影响 |
+| `TIMEOUT` | 单次运行超过 1500 ms | Worker 已终止，世界未修改；优化算法后重试 |
+| `TRAP / BAD_UTF8 / BAD_JSON / BAD_OUTPUT / OUT_OF_BOUNDS / OUTPUT_TOO_LARGE / INPUT_TOO_LARGE` | 执行异常或输出不合协议 | 世界未修改；修正模块 |
+| `PERMISSION` | 缺少声明或用户授权 | 由用户在面板中显式授权 |
+| `STALE_REVISION / STALE_TICK` | 世界或 tick 已前进 | 重新读取面板后重试；旧任务不得重放 |
+| `CONFLICT / MISSING_ENTITY / ENTITY_LIMIT / STATE_TOO_LARGE` | 重复写入、引用缺失或配额超限 | 调整事务内容 |
+| `INVALID_INTENT / BAD_INTENT / BAD_PANEL / BAD_STATE` | 内容校验失败 | 修正输出；世界未变 |
+| `DIGEST_MISMATCH / PACKAGE_CONFLICT` | 字节与声明不符或同版本内容不同 | 重新打包并授权 |
+| `CORRUPT_RUNTIME / WRONG_WORLD / STATE_VERSION` | 世界叠加层损坏/串档/状态版本变化 | 保留原世界；从备份恢复或提供显式迁移；不自动覆盖 |
+
+运行失败、超时、无效意图都不会修改 `state.modRuntime`。导入/授权写入失败只影响本地对应记录。世界导出仍包含 `modRuntime`（无授权），缺包或缺逻辑字节时只禁用该逻辑路径并保留世界与诊断，不静默跳过逻辑后覆盖存档。
+
+## 8. 独立系统与显式推进（tick）
+
+- 模块可用任意命名空间的 `entities`、`state` 定义自己的实体/资源/计数器；宿主没有为任何系统写专用分支；卸载逻辑包或换世界通过 `worldId + 模块键` 隔离。
+- 用户可在面板选择 `tick` 阶段并显式推进一步（修订号每步 +1）；输入带 `tick`。随机性应由模块用输入里的确定字段（世界种子可由模块自身的持久状态保存）派生；宿主不注入墙钟或网络随机。
+- 这只是**模块自定义的时间模拟**。原版历史求解器当前以终年一次性求解，不保留可续算的随机流/待处理事件/实体计数闭包；本阶段没有提供 `History` 检查点或续算接口，也没有全局「推进一回合」按钮。要做真正续演需要先重构历史求解器保留终态，并对比「连续跑至 T2」与「跑至 T1 存档重载续跑至 T2」，这不属于本阶段已实现能力。
+
+## 9. 交互入口与辅助 API
+
+- 引擎页面加载：`core/mod-api.js`（依赖 `core/mod-manifest.js`）、`app/mod-host.js`、`app/mod-ui.js`；专用 Worker 为 `app/mod-worker.js`（独立线程加载，不经 HTML 引入）。
+- `ModApi`：`validate/resolve/analyze/unpack/unpackWithFiles/moduleBytes/sha256/capabilities/LIMITS`。
+- `ModHost`：`useIndexedDb/useMemoryStores/setWorkerFactory/installPackage/packages/grant/revoke/hasGrant/run/overlayOf/checkpoint/runtimeExport/runtimeImport/worldId`。
+- `ModUi.attach(app, save, recompute)`：在世界就绪时由 `main` 调用，添加「扩展运行时」按钮与面板；导入、逐项授权、运行阶段、面板动作、重算按钮都在该对话框内。
+- CLI：`node docs/check-mod.cjs 文件...` 同时支持 Schema 1 与 Schema 2；逻辑包只做静态校验（长度/摘要/策略不执行），输出会标明逻辑模块数量。
+
+## 10. 测试证据与未覆盖项
+
+- `tests/mod-third-stage.test.cjs`：能力表一致性、Schema 2 校验、ZIP 显式清单/篡改/长度、混合解析、Worker 策略拒绝、授权门控、过期修订号、失败回滚、冲突、实体/状态/面板/tick、注册区间重叠、无限循环看门狗硬终止、世界导出不带授权。
+- `tests/mod-runtime-config.test.cjs`：同种子 A/B，`state.modRuntime.rules['water.channelThreshold']='2'` 经 `Config.toCfg` 使真实 `Hydro.simulate` 阈值翻倍且上游径流不变。
+- `tests/fixtures/mods/`：原 #28 的 power/habitat/agropolis/estuary 玩法示例已从 `docs/examples/` 迁入，只用于自动化验证，不再作为面向玩家的发布示例；`docs/examples/` 只保留 #11 的外观/问卷/依赖模板。
+- 未完成：原版历史续演检查点；逐域（地形/气候/城市/政治/工程/UI 图层）专用事务适配；浏览器与 Android 实机交互回归；真实第三方发布的不可信包压力评估。评审时应把以上项视为待办而不是已完成。

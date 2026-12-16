@@ -1,0 +1,490 @@
+// Host-side runtime: explicit grants, dedicated worker watchdog, typed intents and one-shot transactions.
+// This file is trusted host code. It never evals module output or merges arbitrary object paths.
+(function (G: typeof globalThis) {
+    'use strict';
+    type Json = Record<string, unknown>;
+    type Mod = Json & { id: string; version: string; schema: number; rules?: Record<string, string>; logic?: ModuleDecl[] };
+    type ModuleDecl = { id: string; file: string; sha256: string; bytes: number; permissions: string[]; phases: string[]; stateSchema: number; apiVersion: string; abi: number };
+    type Permission = 'read' | 'write' | 'register' | 'render' | 'interact' | 'persist' | 'advance';
+    type Intent = Json & { op?: unknown; target?: unknown };
+    type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[] };
+    type ModuleState = { digest: string; stateSchema: number; state: Json; entities: Record<string, Record<string, Json>>; panel?: Panel; tick: number };
+    type MetricBlock = { modId: string; scope: string; rows: Json[] };
+    type Overlay = {
+        format: 1; revision: number; worldId: string; modules: Record<string, ModuleState>;
+        rules: Record<string, string>; libraries: Json[]; periods: Json[]; regions: Json[]; metrics: MetricBlock[];
+    };
+    type WorldState = Json & { modRuntime?: Overlay };
+    type Scope = {
+        ModApi: {
+            validate(input: unknown): Mod; resolve(items: unknown, game: string | null): readonly Mod[]; analyze(items: unknown, game: string | null): { rules: Record<string, string>; overrides: readonly unknown[]; periods: readonly unknown[]; content: readonly unknown[]; regions: readonly unknown[]; cells: boolean };
+            unpackWithFiles(bytes: Uint8Array): Promise<{ mod: Mod; files: ReadonlyMap<string, Uint8Array> }>; moduleBytes(pkg: unknown, moduleId: string): Uint8Array | undefined;
+            sha256(bytes: Uint8Array | string): Promise<string>; digestBytes(value: unknown): string; stable(value: unknown): string;
+            LIMITS: Record<string, number>; HOST_API: string; ABI: number; STATE_SCHEMA: number; PERMISSIONS: readonly string[];
+        };
+        ModManifest: { describe(key: string): { scope: string; type: string; label: string; validate: (v: string) => boolean } | undefined; validate(input: unknown): Json; plan(items: unknown): unknown; SCHEMA: Record<string, unknown> };
+        Config?: { APP_VERSION?: string };
+        HumanRules?: unknown;
+        indexedDB?: IDBFactory;
+    };
+    const S = G as typeof globalThis & Scope;
+    const API = S.ModApi;
+    const M = S.ModManifest;
+    const LIM = API.LIMITS;
+    class HostError extends Error {
+        code: string;
+        constructor(code: string, message: string) { super(message); this.code = code; }
+    }
+    function fail(code: string, message: string): never { throw new HostError(code, message); }
+    const json = (v: unknown): v is Json => v !== null && typeof v === 'object' && !Array.isArray(v);
+    const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+    // ---- persistence adapters ----
+    interface Stores {
+        grants: Map<string, Json>; packages: Map<string, { mod: Mod; files: Map<string, Uint8Array> }>;
+        load(): Promise<void>; saveGrant(key: string, value: Json): Promise<void>; deleteGrant(key: string): Promise<void>;
+        savePackage(key: string, value: { mod: Mod; files: Map<string, Uint8Array> }): Promise<void>;
+    }
+    class MemoryStores implements Stores {
+        grants = new Map<string, Json>();
+        packages = new Map<string, { mod: Mod; files: Map<string, Uint8Array> }>();
+        async load() { /* memory */ }
+        async saveGrant(key: string, value: Json) { this.grants.set(key, clone(value)); }
+        async deleteGrant(key: string) { this.grants.delete(key); }
+        async savePackage(key: string, value: { mod: Mod; files: Map<string, Uint8Array> }) { this.packages.set(key, value); }
+    }
+    class IdbStores implements Stores {
+        grants = new Map<string, Json>();
+        packages = new Map<string, { mod: Mod; files: Map<string, Uint8Array> }>();
+        private db?: IDBDatabase;
+        async load() {
+            const idb = S.indexedDB ?? fail('NO_IDB', '当前环境缺少 IndexedDB');
+            this.db = await new Promise<IDBDatabase>((ok, no) => {
+                const req = idb.open('planet-mod-runtime-1', 1);
+                req.onupgradeneeded = () => {
+                    const db = req.result;
+                    if (!db.objectStoreNames.contains('grants')) db.createObjectStore('grants');
+                    if (!db.objectStoreNames.contains('packages')) db.createObjectStore('packages');
+                };
+                req.onsuccess = () => ok(req.result);
+                req.onerror = () => no(new HostError('IDB', '无法打开扩展运行时存储'));
+            });
+            const readAll = (store: string) => new Promise<Map<string, unknown>>((ok, no) => {
+                const out = new Map<string, unknown>();
+                const tx = this.db!.transaction(store, 'readonly');
+                const req = tx.objectStore(store).openCursor();
+                req.onsuccess = () => {
+                    const c = req.result as IDBCursorWithValue | null;
+                    if (!c) { ok(out); return; }
+                    out.set(String(c.key), c.value); c.continue();
+                };
+                req.onerror = () => no(new HostError('IDB', '读取扩展存储失败'));
+            });
+            for (const [k, v] of await readAll('grants')) if (json(v)) this.grants.set(k, v);
+            for (const [k, v] of await readAll('packages')) {
+                if (!json(v) || !json(v.mod) || !Array.isArray(v.files)) continue;
+                const files = new Map<string, Uint8Array>();
+                for (const pair of v.files as unknown[]) {
+                    if (!Array.isArray(pair) || typeof pair[0] !== 'string' || !(pair[1] instanceof Uint8Array)) continue;
+                    files.set(pair[0], pair[1]);
+                }
+                this.packages.set(k, { mod: v.mod as Mod, files });
+            }
+        }
+        private write(store: string, key: string, value: unknown): Promise<void> {
+            return new Promise<void>((ok, no) => {
+                const db = this.db ?? fail('NO_IDB', '存储尚未打开');
+                const tx = db.transaction(store, 'readwrite');
+                tx.objectStore(store).put(value, key);
+                tx.oncomplete = () => ok();
+                tx.onerror = () => no(new HostError('IDB', '写入扩展存储失败'));
+                tx.onabort = () => no(new HostError('IDB', '写入扩展存储被中止'));
+            });
+        }
+        private remove(store: string, key: string): Promise<void> {
+            return new Promise<void>((ok, no) => {
+                const db = this.db ?? fail('NO_IDB', '存储尚未打开');
+                const tx = db.transaction(store, 'readwrite');
+                tx.objectStore(store).delete(key);
+                tx.oncomplete = () => ok();
+                tx.onerror = () => no(new HostError('IDB', '删除扩展存储失败'));
+            });
+        }
+        saveGrant(key: string, value: Json) { this.grants.set(key, clone(value)); return this.write('grants', key, value); }
+        deleteGrant(key: string) { this.grants.delete(key); return this.remove('grants', key); }
+        savePackage(key: string, value: { mod: Mod; files: Map<string, Uint8Array> }) {
+            this.packages.set(key, value);
+            return this.write('packages', key, { mod: value.mod, files: Array.from(value.files.entries()) });
+        }
+    }
+    let stores: Stores = new MemoryStores();
+    let storeReady: Promise<void> | null = null;
+    let workerFactory: (() => WorkerLike) | null = null;
+    let jobSeq = 0;
+    interface WorkerLike { postMessage(message: unknown): void; terminate(): void; onmessage: ((event: MessageEvent) => void) | null; onerror: ((event: ErrorEvent) => void) | null }
+    function defaultWorker(): WorkerLike {
+        if (typeof Worker === 'function') return new Worker('app/mod-worker.js');
+        return fail('NO_WORKER', '当前环境缺少 Worker');
+    }
+    async function ready(): Promise<void> {
+        if (!storeReady) storeReady = stores.load();
+        await storeReady;
+    }
+    async function useMemoryStores(): Promise<void> { stores = new MemoryStores(); storeReady = stores.load(); await storeReady; }
+    async function useIndexedDb(): Promise<void> { stores = new IdbStores(); storeReady = stores.load(); await storeReady; }
+    function setWorkerFactory(factory: (() => WorkerLike) | null): void { workerFactory = factory; }
+
+    // ---- world identity, overlay ----
+    function worldId(world: WorldState): string {
+        const a = json(world.a) ? world.a : {};
+        return 'w-' + API.digestBytes({ seed: world.seed, res: world.res, a });
+    }
+    function emptyOverlay(world: WorldState): Overlay {
+        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [] };
+    }
+    function overlayOf(world: WorldState): Overlay {
+        const raw = world.modRuntime;
+        if (raw === undefined) return emptyOverlay(world);
+        if (!json(raw) || raw.format !== 1 || typeof raw.revision !== 'number' || !Number.isInteger(raw.revision) || raw.revision < 0 || raw.worldId !== worldId(world)
+            || !json(raw.modules) || !json(raw.rules) || !Array.isArray(raw.libraries) || !Array.isArray(raw.periods) || !Array.isArray(raw.regions) || !Array.isArray(raw.metrics)) {
+            fail('CORRUPT_RUNTIME', '世界扩展运行时数据损坏或与当前世界不匹配');
+        }
+        return raw;
+    }
+    function modKey(mod: Mod, moduleId?: string): string { return mod.id + '@' + mod.version + (moduleId ? '#' + moduleId : ''); }
+    function grantKey(world: string, mod: Mod, decl: ModuleDecl, permission: string): string { return world + '\n' + modKey(mod, decl.id) + '\n' + decl.sha256 + '\n' + permission; }
+    async function grant(world: WorldState, mod: Mod, moduleId: string, permission: string): Promise<void> {
+        await ready();
+        const decl = moduleOf(mod, moduleId);
+        if (!API.PERMISSIONS.includes(permission) || !decl.permissions.includes(permission)) fail('GRANT_INVALID', '模块未声明该权限 ' + permission);
+        const key = grantKey(worldId(world), mod, decl, permission);
+        await stores.saveGrant(key, { version: 1 });
+    }
+    async function revoke(world: WorldState, mod: Mod, moduleId: string, permission: string): Promise<void> {
+        await ready();
+        const decl = moduleOf(mod, moduleId);
+        await stores.deleteGrant(grantKey(worldId(world), mod, decl, permission));
+    }
+    async function hasGrant(world: WorldState, mod: Mod, moduleId: string, permission: string): Promise<boolean> {
+        await ready();
+        const decl = moduleOf(mod, moduleId);
+        if (!decl.permissions.includes(permission)) return false;
+        return stores.grants.has(grantKey(worldId(world), mod, decl, permission));
+    }
+    function moduleOf(mod: Mod, moduleId: string): ModuleDecl {
+        const decl = (mod.logic ?? []).find((m) => m.id === moduleId);
+        if (!decl) fail('MODULE_UNKNOWN', '未声明的逻辑模块 ' + moduleId);
+        return decl;
+    }
+    async function installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void> {
+        await ready();
+        const key = mod.id + '@' + mod.version;
+        const existing = stores.packages.get(key);
+        if (existing && !M_equivalent(existing.mod, mod)) fail('PACKAGE_CONFLICT', '同版本内容不同 ' + key);
+        const own: [string, Uint8Array][] = [];
+        for (const decl of mod.logic ?? []) {
+            const data = files.get(decl.file) ?? API.moduleBytes(mod, decl.id);
+            if (!data || data.length !== decl.bytes || await API.sha256(data) !== decl.sha256) fail('DIGEST_MISMATCH', modKey(mod, decl.id) + ' 缺少匹配摘要的模块字节');
+            own.push([decl.file, data]);
+        }
+        await stores.savePackage(key, { mod: clone(mod), files: new Map(own) });
+    }
+    function M_equivalent(a: unknown, b: unknown): boolean { return API.stable(a) === API.stable(b); }
+    async function packages(): Promise<Mod[]> {
+        await ready();
+        return Array.from(stores.packages.values()).map((p) => p.mod);
+    }
+    function storedFiles(mod: Mod): ReadonlyMap<string, Uint8Array> {
+        const p = stores.packages.get(mod.id + '@' + mod.version);
+        return p?.files ?? new Map();
+    }
+
+    // ---- bounded read-only snapshot ----
+    function snapshot(world: WorldState, granted: boolean): Json | null {
+        if (!granted) return null;
+        const cfg = json(world.cfg) ? world.cfg : {};
+        const stats = json(world.stats) ? world.stats : {};
+        const list = (key: string, fields: string[], limit = 64): Json[] => {
+            const src = world[key];
+            if (!Array.isArray(src)) return [];
+            return src.slice(0, limit).filter(json).map((item) => {
+                const out: Json = {};
+                for (const f of fields) if (typeof item[f] === 'number' && Number.isFinite(item[f])) out[f] = item[f];
+                if (typeof item.name === 'string') out.name = item.name.slice(0, 64);
+                return out;
+            });
+        };
+        const ov = world.modRuntime ?? emptyOverlay(world);
+        const next = clone((ov as Overlay).modules ?? {}) as Json;
+        for (const [key, value] of Object.entries(next)) {
+            if (!json(value) || !json(value.state)) continue;
+            // Other modules' private state must not cross namespaces.
+            delete value.state;
+            delete value.entities;
+        }
+        return {
+            worldId: worldId(world), revision: typeof ov.revision === 'number' ? ov.revision : 0,
+            year: typeof cfg.endYear === 'number' ? cfg.endYear : typeof world.endYear === 'number' ? world.endYear : null,
+            stats: { population: typeof stats.population === 'number' ? stats.population : null },
+            rules: clone(typeof ov.rules === 'object' ? ov.rules : {}),
+            cities: list('cities', ['x', 'y', 'pop'], 48),
+            countries: list('countries', ['pop', 'x', 'y'], 48),
+            modules: Object.keys(next),
+        };
+    }
+    function moduleStateFor(ov: Overlay, world: WorldState, mod: Mod, decl: ModuleDecl): ModuleState {
+        const key = modKey(mod, decl.id);
+        const previous = ov.modules[key];
+        if (previous && previous.digest !== decl.sha256) {
+            const p = previous as ModuleState;
+            if (p.stateSchema !== decl.stateSchema) fail('STATE_VERSION', key + ' 内容已变化且状态版本不同，需要显式迁移');
+            p.digest = decl.sha256;
+        }
+        if (!previous) {
+            const state: ModuleState = { digest: decl.sha256, stateSchema: decl.stateSchema, state: {}, entities: {}, tick: 0 };
+            ov.modules[key] = state;
+            return state;
+        }
+        if (previous.stateSchema !== decl.stateSchema) fail('STATE_VERSION', key + ' 状态版本不匹配');
+        return previous;
+    }
+
+    // ---- worker watchdog ----
+    function runWorkerJob(moduleBytes: Uint8Array, input: Json, timeoutMs: number): Promise<Json> {
+        return new Promise<Json>((ok, no) => {
+            let worker: WorkerLike;
+            try { worker = (workerFactory ?? defaultWorker)(); } catch (e) { no(e); return; }
+            let settled = false;
+            const timer = setTimeout(() => {
+                if (settled) return; settled = true;
+                try { worker.terminate(); } catch { /* already dead */ }
+                no(new HostError('TIMEOUT', '逻辑模块超过 ' + timeoutMs + ' ms，已终止专用线程'));
+            }, timeoutMs);
+            const finish = (error: unknown, value?: Json) => {
+                if (settled) return; settled = true; clearTimeout(timer);
+                try { worker.terminate(); } catch { /* already dead */ }
+                if (error) no(error); else ok(value ?? fail('WORKER', '逻辑模块无输出'));
+            };
+            worker.onerror = (event: ErrorEvent) => finish(new HostError('WORKER_ERROR', '逻辑模块线程错误: ' + (event.message ?? '未知')));
+            worker.onmessage = (event: MessageEvent) => {
+                const data = event.data;
+                if (!json(data) || data.type !== 'result') { finish(new HostError('WORKER_PROTOCOL', '逻辑模块线程返回未知消息')); return; }
+                if (data.ok === true) finish(null, json(data.output) ? data.output : fail('BAD_OUTPUT', '逻辑模块输出无效'));
+                else {
+                    const err = json(data.error) ? data.error : {};
+                    finish(new HostError(typeof err.code === 'string' ? err.code : 'EXEC_ERROR', typeof err.message === 'string' ? err.message : '逻辑模块执行失败'));
+                }
+            };
+            const jobId = ++jobSeq;
+            try {
+                worker.postMessage({ type: 'run', jobId, moduleBytes: new Uint8Array(moduleBytes), input, limits: { maxInputBytes: LIM.MAX_INPUT_BYTES, maxOutputBytes: LIM.MAX_OUTPUT_BYTES } });
+            } catch (e) { finish(new HostError('WORKER_POST', '无法发送模块任务: ' + (e instanceof Error ? e.message : String(e)))); }
+        });
+    }
+
+    // ---- result validation ----
+    function validatePanel(raw: unknown): Panel | undefined {
+        if (raw === undefined) return undefined;
+        if (!json(raw) || typeof raw.title !== 'string' || raw.title.length > 80) fail('BAD_PANEL', '面板标题无效');
+        if (!Array.isArray(raw.rows) || raw.rows.length > 16) fail('BAD_PANEL', '面板行数无效');
+        const rows = raw.rows.map((row) => {
+            if (!json(row) || typeof row.label !== 'string' || typeof row.value !== 'string' || row.label.length > 48 || row.value.length > 160) fail('BAD_PANEL', '面板行内容无效');
+            return { label: row.label, value: row.value };
+        });
+        let actions: { id: string; label: string }[] | undefined;
+        if (raw.actions !== undefined) {
+            if (!Array.isArray(raw.actions) || raw.actions.length > 8) fail('BAD_PANEL', '面板动作无效');
+            actions = raw.actions.map((a) => {
+                if (!json(a) || typeof a.id !== 'string' || !/^[a-z][a-z0-9-]{0,31}$/.test(a.id) || typeof a.label !== 'string' || a.label.length > 40) fail('BAD_PANEL', '面板动作标识无效');
+                return { id: a.id, label: a.label };
+            });
+        }
+        return { title: raw.title, rows, ...(actions ? { actions } : {}) };
+    }
+    function sizeOf(v: unknown): number { return new TextEncoder().encode(JSON.stringify(v)).length; }
+    function validateOutput(raw: Json, decl: ModuleDecl, hasPersist: boolean): Json {
+        for (const key of Object.keys(raw)) if (!['state', 'intents', 'panel', 'log'].includes(key)) fail('BAD_OUTPUT', '输出含未知字段 ' + key);
+        if (raw.state !== undefined) {
+            if (!json(raw.state)) fail('BAD_STATE', 'state 必须为对象');
+            if (sizeOf(raw.state) > LIM.MAX_STATE_BYTES) fail('STATE_TOO_LARGE', '模块状态超过 16 KiB');
+            if (!hasPersist) fail('PERMISSION', '写入状态需要 persist 授权');
+        }
+        if (raw.log !== undefined && (!Array.isArray(raw.log) || raw.log.length > 32 || raw.log.some((x) => typeof x !== 'string' || x.length > 200))) fail('BAD_OUTPUT', '日志无效');
+        const panel = validatePanel(raw.panel);
+        if (panel && !decl.permissions.includes('render')) fail('PERMISSION', '显示面板需要 render 授权');
+        const intents = raw.intents === undefined ? [] : raw.intents;
+        if (!Array.isArray(intents) || intents.length > LIM.MAX_INTENTS) fail('BAD_INTENTS', '意图数量超过上限');
+        return { ...raw, intents, ...(panel ? { panel } : {}) };
+    }
+    function validateDeclarativeEntry(target: string, entry: Json, mod: Mod): Json {
+        const base: Json = { schema: 1, id: 'rt.' + target, name: 'runtime', version: '1.0.0', gameVersions: ['9999.0.0.0'] };
+        try { base[target] = [entry]; M.validate(base); } catch (e) { fail('INVALID_INTENT', target + ' 校验失败: ' + (e instanceof Error ? e.message : String(e))); }
+        const validated = M.validate(base);
+        const list = validated[target];
+        if (Array.isArray(list) && json(list[0])) return list[0];
+        return fail('INVALID_INTENT', target + ' 校验结果无效');
+    }
+    // ---- transaction ----
+    function applyOutput(world: WorldState, mod: Mod, decl: ModuleDecl, output: Json, expectedRevision: number, granted: Set<string>): { revision: number; dirty: string[] } {
+        const current = overlayOf(world);
+        if (current.revision !== expectedRevision) fail('STALE_REVISION', '世界修订号已变化，拒绝过期写入');
+        if (current.worldId !== worldId(world)) fail('WRONG_WORLD', '写入与世界绑定不符');
+        const draft = clone(current);
+        const moduleState = moduleStateFor(draft, world, mod, decl);
+        const dirty = new Set<string>();
+        const seen = new Set<string>();
+        const baseDecl = Array.isArray(world.modSnapshot) && world.modSnapshot.length
+            ? M.plan(world.modSnapshot) as { periods?: Json[]; content?: Json[]; regions?: Json[] } : { periods: [], content: [], regions: [] };
+        const need = (p: Permission) => { if (!decl.permissions.includes(p) || !granted.has(p)) fail('PERMISSION', modKey(mod, decl.id) + ' 缺少 ' + p + ' 授权'); };
+        const once = (id: string) => { if (seen.has(id)) fail('CONFLICT', '同一事务重复写入 ' + id); seen.add(id); };
+        const intents = output.intents as Intent[];
+        for (const intent of intents) {
+            if (!json(intent) || typeof intent.op !== 'string' || typeof intent.target !== 'string') fail('BAD_INTENT', '意图缺少 op/target');
+            const target = intent.target;
+            if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity') { /* known */ }
+            else fail('BAD_INTENT', '未知写入目标 ' + target);
+            if (target === 'rules') {
+                if (intent.op !== 'set') fail('BAD_INTENT', 'rules 仅支持 set');
+                need('write');
+                const key = typeof intent.key === 'string' ? intent.key : fail('BAD_INTENT', 'rules 缺少 key');
+                const rawKey = key.startsWith('rule.') ? key.slice(5) : key;
+                const spec = M.describe(rawKey);
+                if (!spec || rawKey === 'preset.*' || rawKey.startsWith('preset.')) fail('BAD_INTENT', '未知或不可写规则 ' + rawKey);
+                if (typeof intent.value !== 'string' || !spec.validate(intent.value)) fail('INVALID_INTENT', '规则值无效 ' + rawKey);
+                once('rules:' + rawKey);
+                draft.rules[rawKey] = intent.value;
+                dirty.add('rules');
+            } else if (target === 'library' || target === 'period' || target === 'region') {
+                if (intent.op !== 'set') fail('BAD_INTENT', target + ' 仅支持 set');
+                need('register');
+                if (!json(intent.entry)) fail('BAD_INTENT', target + ' 缺少 entry');
+                const entry = validateDeclarativeEntry(target === 'library' ? 'libraries' : target === 'period' ? 'periods' : 'regions', intent.entry, mod);
+                if (target === 'library') {
+                    const id = String(entry.kind) + ':' + String(entry.id);
+                    once('library:' + id);
+                    if (draft.libraries.some((x) => json(x) && x.kind + ':' + x.id === id)) fail('CONFLICT', '资料 ID 重复 ' + id);
+                    if ((baseDecl.content ?? []).some((x) => json(x) && x.kind + ':' + x.id === id)) fail('CONFLICT', '资料 ID 与声明式模组重复 ' + id);
+                    draft.libraries.push(entry);
+                } else if (target === 'period') {
+                    const id = 'period:' + String(entry.target) + ':' + String(entry.from) + ':' + String(entry.until);
+                    once(id);
+                    draft.periods.push(entry);
+                    const sorted = [...(baseDecl.periods ?? []), ...draft.periods].sort((a, b) => Number((a as Json).from) - Number((b as Json).from));
+                    const ends = new Map<string, number>();
+                    for (const p of sorted) {
+                        const r = p as Json;
+                        if ((ends.get(String(r.target)) ?? 0) > Number(r.from)) fail('CONFLICT', '历史阶段重叠 ' + String(r.target));
+                        ends.set(String(r.target), Number(r.until));
+                    }
+                } else {
+                    const id = 'region:' + draft.regions.length + ':' + String(entry.target) + ':' + String(entry.field);
+                    once(id);
+                    draft.regions.push(entry);
+                    if (draft.regions.length + (baseDecl.regions?.length ?? 0) > 24) fail('CONFLICT', '区域规则合计超过 24 条');
+                }
+                dirty.add(target === 'library' ? 'libraries' : target === 'period' ? 'periods' : 'regions');
+            } else if (target === 'metric') {
+                if (intent.op !== 'set') fail('BAD_INTENT', 'metric 仅支持 set');
+                need('register');
+                const scope = typeof intent.scope === 'string' ? intent.scope : fail('BAD_INTENT', 'metric 缺少 scope');
+                const base: Json = { schema: 1, id: mod.id + '.metric', name: 'metric', version: '1.0.0', gameVersions: ['9999.0.0.0'], scope, system: intent.system };
+                let validated: Json;
+                try { validated = M.validate(base); } catch (e) { return fail('INVALID_INTENT', 'metric 校验失败: ' + (e instanceof Error ? e.message : String(e))); }
+                once('metric:' + mod.id);
+                const rows: Json[] = Array.isArray(validated.system) ? validated.system as Json[] : [];
+                draft.metrics = draft.metrics.filter((x) => x.modId !== mod.id);
+                draft.metrics.push({ modId: mod.id, scope, rows });
+                dirty.add('metrics');
+            } else if (target === 'entity') {
+                need('write');
+                const collection = typeof intent.collection === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(intent.collection) ? intent.collection : fail('BAD_INTENT', 'entity 集合名无效');
+                const id = typeof intent.id === 'string' && /^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,63}$/.test(intent.id) ? intent.id : fail('BAD_INTENT', 'entity 标识无效');
+                const key = 'entity:' + collection + ':' + id;
+                once(key);
+                const bag = moduleState.entities[collection] ?? {};
+                moduleState.entities[collection] = bag;
+                if (intent.op === 'remove') {
+                    if (!Object.hasOwn(bag, id)) fail('MISSING_ENTITY', '要移除的实体不存在 ' + collection + '/' + id);
+                    delete bag[id];
+                } else if (intent.op === 'set' || intent.op === 'create') {
+                    if (intent.op === 'create' && Object.hasOwn(bag, id)) fail('CONFLICT', '实体已存在 ' + collection + '/' + id);
+                    if (!json(intent.value) || sizeOf(intent.value) > 2048) fail('INVALID_INTENT', '实体值无效或超过 2 KiB');
+                    bag[id] = clone(intent.value);
+                } else fail('BAD_INTENT', 'entity 不支持 ' + intent.op);
+                const count = Object.values(moduleState.entities).reduce((n, b) => n + Object.keys(b).length, 0);
+                if (count > LIM.MAX_ENTITIES) fail('ENTITY_LIMIT', '实体总数超过 ' + LIM.MAX_ENTITIES);
+                dirty.add('entities');
+            }
+        }
+        if (output.state !== undefined) {
+            moduleState.state = clone(output.state as Json);
+            dirty.add('state');
+        }
+        if (output.panel !== undefined) moduleState.panel = output.panel as Panel;
+        draft.revision = current.revision + 1;
+        world.modRuntime = draft;
+        return { revision: draft.revision, dirty: Array.from(dirty) };
+    }
+
+    // ---- explicit run ----
+    type RunOptions = { world: WorldState; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number };
+    const queues = new Map<string, Promise<unknown>>();
+    function serial<T>(key: string, task: () => Promise<T>): Promise<T> {
+        const previous = queues.get(key) ?? Promise.resolve();
+        const next = previous.then(task, task);
+        queues.set(key, next.then(() => undefined, () => undefined));
+        return next;
+    }
+    async function run(options: RunOptions): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }> {
+        await ready();
+        const { world, mod, moduleId, phase } = options;
+        const decl = moduleOf(mod, moduleId);
+        if (!decl.phases.includes(phase)) fail('PHASE', modKey(mod, moduleId) + ' 未声明阶段 ' + phase);
+        if (phase === 'tick' && (typeof options.tick !== 'number' || !Number.isInteger(options.tick) || options.tick < 1)) fail('BAD_TICK', 'tick 必须为显式正整数');
+        const bytes = storedFiles(mod).get(decl.file) ?? API.moduleBytes(mod, decl.id);
+        if (!bytes || bytes.length !== decl.bytes || await API.sha256(bytes) !== decl.sha256) fail('DIGEST_MISMATCH', modKey(mod, moduleId) + ' 模块字节与摘要不匹配');
+        const key = worldId(world);
+        return serial(key, async () => {
+            const ov = overlayOf(world);
+            const granted = new Set<string>();
+            for (const p of decl.permissions) if (await hasGrant(world, mod, moduleId, p)) granted.add(p);
+            if (phase === 'tick' && !granted.has('advance')) fail('PERMISSION', modKey(mod, moduleId) + ' 缺少 advance 授权');
+            if (options.action !== undefined && !granted.has('interact')) fail('PERMISSION', modKey(mod, moduleId) + ' 缺少 interact 授权');
+            const response = await runWorkerJob(bytes, {
+                apiVersion: API.HOST_API, abi: API.ABI, modId: mod.id, modVersion: mod.version, moduleId, moduleDigest: decl.sha256,
+                phase, action: options.action ?? null, tick: options.tick ?? null, worldId: ov.worldId, baseRevision: ov.revision,
+                world: snapshot(world, granted.has('read')),
+                state: clone(ov.modules[modKey(mod, decl.id)]?.state ?? {}),
+            }, LIM.RUN_TIMEOUT_MS);
+            const output = validateOutput(response, decl, granted.has('persist'));
+            if (phase === 'tick' && typeof options.tick === 'number' && options.tick <= (ov.modules[modKey(mod, decl.id)]?.tick ?? 0)) fail('STALE_TICK', 'tick 必须递增');
+            const committed = applyOutput(world, mod, decl, output, ov.revision, granted);
+            const sealed = world.modRuntime as Overlay;
+            const ms = sealed.modules[modKey(mod, decl.id)];
+            if (phase === 'tick' && options.tick !== undefined) ms.tick = options.tick;
+            return { revision: committed.revision, dirty: committed.dirty, output, ...(ms.panel ? { panel: ms.panel } : {}) };
+        });
+    }
+    function checkpoint(world: WorldState): Json {
+        const ov = overlayOf(world);
+        return { format: 1, worldId: ov.worldId, revision: ov.revision, modules: Object.fromEntries(Object.entries(ov.modules).map(([k, v]) => [k, { digest: v.digest, stateSchema: v.stateSchema, tick: v.tick }])) };
+    }
+    function runtimeExport(world: WorldState): Json {
+        return { format: 1, runtime: clone(overlayOf(world)) };
+    }
+    async function runtimeImport(world: WorldState, payload: unknown): Promise<{ revision: number; modules: number }> {
+        if (!json(payload) || payload.format !== 1 || !json(payload.runtime)) fail('CORRUPT_RUNTIME', '运行时导出格式无效');
+        if (payload.runtime.worldId !== worldId(world)) fail('WRONG_WORLD', '运行时导出属于其他世界');
+        const current = overlayOf(world);
+        if (payload.runtime.revision !== current.revision && current.revision !== 0) fail('CONFLICT', '目标世界已有扩展运行时，拒绝覆盖');
+        world.modRuntime = clone(payload.runtime as Overlay);
+        return { revision: (world.modRuntime as Overlay).revision, modules: Object.keys((world.modRuntime as Overlay).modules).length };
+    }
+
+    Object.assign(G, {
+        ModHost: Object.freeze({
+            useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, hasGrant, installPackage, packages, storedFiles, overlayOf,
+            run, checkpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, HostError,
+        }),
+    });
+})(globalThis);

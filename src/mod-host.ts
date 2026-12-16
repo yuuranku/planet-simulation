@@ -600,7 +600,18 @@
     }
     async function runtimeImport(world: WorldState, payload: unknown): Promise<{ revision: number; modules: number }> {
         if (!json(payload) || payload.format !== 1 || !json(payload.runtime)) fail('CORRUPT_RUNTIME', '运行时导出格式无效');
-        if (payload.runtime.worldId !== worldId(world)) fail('WRONG_WORLD', '运行时导出属于其他世界');
+        const rt = payload.runtime;
+        if (rt.format !== 1 || typeof rt.revision !== 'number' || !Number.isInteger(rt.revision) || rt.revision < 0 || !json(rt.modules) || !json(rt.rules)
+            || !Array.isArray(rt.libraries) || !Array.isArray(rt.periods) || !Array.isArray(rt.regions) || !Array.isArray(rt.metrics)
+            || (rt.bindings !== undefined && !Array.isArray(rt.bindings)) || (rt.autoRuns !== undefined && !json(rt.autoRuns))) {
+            fail('CORRUPT_RUNTIME', '运行时导出结构无效');
+        }
+        for (const value of Object.values(rt.modules)) {
+            if (!json(value) || typeof value.tick !== 'number' || !Number.isInteger(value.tick) || value.tick < 0 || !json(value.state) || !json(value.entities)) {
+                fail('CORRUPT_RUNTIME', '运行时导出的模块状态无效');
+            }
+        }
+        if (rt.worldId !== worldId(world)) fail('WRONG_WORLD', '运行时导出属于其他世界');
         const current = overlayOf(world);
         if (payload.runtime.revision !== current.revision && current.revision !== 0) fail('CONFLICT', '目标世界已有扩展运行时，拒绝覆盖');
         world.modRuntime = clone(payload.runtime as Overlay);

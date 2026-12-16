@@ -244,6 +244,7 @@ test('state, entities, panel, action and tick are namespaced, persisted and neve
   const empty = world({ seed: 999 });
   const wrong = ModHost.runtimeExport(w);
   await assert.rejects(ModHost.runtimeImport(empty, wrong), (e) => e.code === 'WRONG_WORLD');
+  await assert.rejects(ModHost.runtimeImport(empty, { format: 1, runtime: { format: 1, worldId: ModHost.worldId(empty), revision: 0, modules: [], rules: {}, libraries: [], periods: [], regions: [], metrics: [] } }), (e) => e.code === 'CORRUPT_RUNTIME');
 });
 
 test('bound module runs its declared world.afterCreate phase once after full grants; missing package skips', async () => {

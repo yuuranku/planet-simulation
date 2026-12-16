@@ -403,6 +403,23 @@ test('grants and bindings are isolated per world; the same module must be author
   assert.deepEqual(await ModHost.listGrants(w2, p.mod, 'fixture'), ['read', 'write']);
 });
 
+test('no worker thread starts for init, bind or grants; only an authorized run spawns one', async () => {
+  await ModHost.useMemoryStores();
+  let spawned = 0;
+  const direct = directWorkerFactory();
+  ModHost.setWorkerFactory(() => { spawned++; return direct(); });
+  const p = packFor('spawn.pkg', { intents: [{ op: 'set', target: 'rules', key: 'agriculture.yield', value: '2' }] }, { permissions: ['write'], phases: ['world.edit'] });
+  await ModHost.installPackage(p.mod, p.files);
+  const w = world();
+  await ModHost.bindModule(w, p.mod, 'fixture');
+  assert.equal(spawned, 0, '安装与绑定不应启动逻辑线程');
+  await ModHost.grant(w, p.mod, 'fixture', 'write');
+  assert.equal(spawned, 0, '授权本身不应启动逻辑线程');
+  const r = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.equal(r.revision, 2);
+  assert.equal(spawned, 1, '一次授权运行只启动一个专用线程');
+});
+
 test('declared actions need interact permission and undeclared phases are rejected before execution', async () => {
   const p = packFor('act.pkg', { panel: { title: '菜单', rows: [], actions: [{ id: 'go', label: '执行' }], fields: [
     { id: 'amount', label: '数量', type: 'number', default: 1 },

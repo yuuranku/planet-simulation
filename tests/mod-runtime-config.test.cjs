@@ -29,3 +29,18 @@ test('runtime rule changes the real hydro threshold without changing upstream ru
   assert.deepEqual(changed.q, baseline.q);
   assert.throws(() => Config.toCfg({ ...state, modRuntime: { ...runtime, rules: { 'water.channelThreshold': '99' } } }), /运行时规则值无效/);
 });
+
+test('runtime periods, regions and libraries merge into the same cfg fields as declarative mods', () => {
+  require(R + 'core/human-rules.js');
+  const period = { from: 100, until: 200, target: 'history.birthRate', value: 0.8, label: '运行时阶段' };
+  const region = { target: 'agriculture', field: 'temperature', low: 5, high: 20, factor: 1.2, offset: 0 };
+  const culture = { kind: 'culture', id: 'test.runtime-culture', label: '运行时文化', cat: 'agrarian', mode: 'realistic', n: { states: ['阿'] } };
+  const merged = { ...runtime, periods: [period], regions: [region], libraries: [culture] };
+  const cfg = Config.toCfg({ ...state, modRuntime: merged });
+  assert.deepEqual(cfg.historyPeriods, [period]);
+  assert.deepEqual(cfg.regionRules, [region]);
+  assert.ok(cfg.customLibraries.some((entry) => entry.id === 'test.runtime-culture'));
+  // Declarative content and runtime registrations share one conflict check in toCfg.
+  const declarative = { schema: 1, id: 'decl.culture', name: 'decl', version: '1.0.0', gameVersions: [Config.APP_VERSION], libraries: [culture] };
+  assert.throws(() => Config.toCfg({ ...state, modSnapshot: [declarative], modRuntime: merged }), /世界资料 ID 重复/);
+});

@@ -2,7 +2,7 @@
 (function (G: typeof globalThis) {
     'use strict';
     type Json = Record<string, unknown>;
-    type AppLike = { state?: Json };
+    type AppLike = { state?: Json; data?: Json };
     type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[] };
     type Decl = { id: string; phases: string[]; permissions: string[]; stateSchema: number };
     type Mod = Json & { id: string; version: string; name?: string; logic?: Decl[] };
@@ -14,11 +14,11 @@
         ModHost: {
             useIndexedDb(): Promise<void>; packages(): Promise<Mod[]>; grant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>;
             revoke(world: Json, mod: Mod, moduleId: string, permission: string): Promise<void>; hasGrant(world: Json, mod: Mod, moduleId: string, permission: string): Promise<boolean>;
-            installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
+            installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void>; run(o: { world: Json; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null }): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }>;
             overlayOf(world: Json): { modules: Record<string, { tick: number; state: Json; digest: string; panel?: Panel }>; bindings?: { modId: string; modVersion: string; moduleId: string; digest: string }[] };
             runtimeExport(world: Json): Json; runtimeImport(world: Json, payload: unknown): Promise<{ revision: number; modules: number }>;
             bindModule(world: Json, mod: Mod, moduleId: string): Promise<void>; unbindModule(world: Json, mod: Mod, moduleId: string): Promise<void>;
-            runAuto(world: Json, phase: string): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }>;
+            runAuto(world: Json, phase: string, view?: Json | null): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }>;
         };
     };
     const S = G as typeof globalThis & Scope;
@@ -77,7 +77,7 @@
             const world = stateOf();
             if (!world) { message('请先打开一个世界'); return; }
             try {
-                const hooks = await S.ModHost.runAuto(world, 'world.export');
+                const hooks = await S.ModHost.runAuto(world, 'world.export', app?.data ?? null);
                 if (hooks.ran.length) await save();
                 const payload = S.ModHost.runtimeExport(world);
                 const a = el('a');
@@ -125,7 +125,7 @@
             act.onclick = async () => {
                 try {
                     const phase = decl.phases.find((p) => p === 'world.edit' || p === 'world.afterCreate' || p === 'tick') ?? decl.phases[0];
-                    await S.ModHost.run({ world, mod, moduleId: decl.id, phase, action: action.id });
+                    await S.ModHost.run({ world, mod, moduleId: decl.id, phase, action: action.id, view: app?.data ?? null });
                     await save();
                     message('已执行声明动作 ' + action.label + '，修订号已增加');
                     await render();
@@ -198,7 +198,7 @@
                         const phase = select.value;
                         const stateKey = mod.id + '@' + mod.version + '#' + decl.id;
                         const tick = phase === 'tick' ? (overlay.modules[stateKey]?.tick ?? 0) + 1 : undefined;
-                        const result = await S.ModHost.run({ world, mod, moduleId: decl.id, phase, ...(tick !== undefined ? { tick } : {}) });
+                        const result = await S.ModHost.run({ world, mod, moduleId: decl.id, phase, ...(tick !== undefined ? { tick } : {}), view: app?.data ?? null });
                         await save();
                         message('已提交 · 修订 ' + result.revision + ' · 变更域 ' + (result.dirty.join('、') || '无') + (result.dirty.some((k) => ['rules', 'libraries', 'periods', 'regions'].includes(k)) ? ' · 需要重算后生效' : ''));
                         await render();
@@ -236,7 +236,7 @@
             if (!startedWorld) return;
             setTimeout(() => {
                 if (stateOf() !== startedWorld) return;
-                void S.ModHost.runAuto(startedWorld, 'world.afterCreate').then(async (r) => {
+                void S.ModHost.runAuto(startedWorld, 'world.afterCreate', app?.data ?? null).then(async (r) => {
                     if (!r.ran.length) return;
                     await save();
                     const needsRecompute = r.dirty.some((k) => ['rules', 'libraries', 'periods', 'regions'].includes(k));

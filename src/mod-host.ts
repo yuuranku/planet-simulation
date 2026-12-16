@@ -204,20 +204,35 @@
     }
 
     // ---- bounded read-only snapshot ----
-    function snapshot(world: WorldState, granted: boolean): Json | null {
+    // `view` is the host's read-only computed world (for example appMain.data); state-only callers pass nothing.
+    function snapshot(world: WorldState, granted: boolean, view?: Json | null): Json | null {
         if (!granted) return null;
-        const cfg = json(world.cfg) ? world.cfg : {};
-        const stats = json(world.stats) ? world.stats : {};
+        const src: Json = json(view) ? view : world;
+        const cfg = json(world.cfg) ? world.cfg : json(src.cfg) ? src.cfg : {};
+        const rawStats = json(src.stats) ? src.stats : json(world.stats) ? world.stats : {};
+        const stats: Json = {};
+        let statCount = 0;
+        for (const [k, v] of Object.entries(rawStats)) {
+            if (statCount >= 32) break;
+            if (typeof v === 'number' && Number.isFinite(v)) { stats[k] = v; statCount++; }
+        }
         const list = (key: string, fields: string[], limit = 64): Json[] => {
-            const src = world[key];
-            if (!Array.isArray(src)) return [];
-            return src.slice(0, limit).filter(json).map((item) => {
+            const arr = src[key];
+            if (!Array.isArray(arr)) return [];
+            return arr.slice(0, limit).filter(json).map((item) => {
                 const out: Json = {};
                 for (const f of fields) if (typeof item[f] === 'number' && Number.isFinite(item[f])) out[f] = item[f];
                 if (typeof item.name === 'string') out.name = item.name.slice(0, 64);
                 return out;
             });
         };
+        const collections: Json = {};
+        for (const key of ['cultures', 'religions', 'languages', 'provinces', 'works', 'wonders', 'rivers', 'tribes', 'species', 'heritage', 'naturals']) {
+            const arr = src[key];
+            const names: string[] = [];
+            if (Array.isArray(arr)) for (const item of arr.slice(0, 16)) if (json(item) && typeof item.name === 'string') names.push(item.name.slice(0, 48));
+            collections[key] = { count: Array.isArray(arr) ? arr.length : 0, names };
+        }
         const ov = world.modRuntime ?? emptyOverlay(world);
         const next = clone((ov as Overlay).modules ?? {}) as Json;
         for (const [key, value] of Object.entries(next)) {
@@ -226,13 +241,26 @@
             delete value.state;
             delete value.entities;
         }
+        let declarative: Json = {};
+        if (Array.isArray(world.modSnapshot) && world.modSnapshot.length) {
+            try {
+                const planned = M.plan(world.modSnapshot) as { rules?: unknown };
+                if (json(planned.rules)) declarative = planned.rules;
+            } catch { declarative = {}; }
+        }
+        const rules: Json = {};
+        let ruleCount = 0;
+        for (const [k, v] of [...Object.entries(declarative), ...Object.entries(typeof ov.rules === 'object' ? ov.rules : {})]) {
+            if (ruleCount >= 64) break;
+            if (typeof v === 'string' && v.length <= 128) { rules[k] = v; ruleCount++; }
+        }
         return {
             worldId: worldId(world), revision: typeof ov.revision === 'number' ? ov.revision : 0,
             year: typeof cfg.endYear === 'number' ? cfg.endYear : typeof world.endYear === 'number' ? world.endYear : null,
-            stats: { population: typeof stats.population === 'number' ? stats.population : null },
-            rules: clone(typeof ov.rules === 'object' ? ov.rules : {}),
+            stats, rules,
             cities: list('cities', ['x', 'y', 'pop'], 48),
-            countries: list('countries', ['pop', 'x', 'y'], 48),
+            countries: list('countries', ['pop', 'area', 'x', 'y'], 48),
+            collections,
             modules: Object.keys(next),
         };
     }
@@ -431,7 +459,7 @@
     }
 
     // ---- explicit run ----
-    type RunOptions = { world: WorldState; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number };
+    type RunOptions = { world: WorldState; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null };
     const queues = new Map<string, Promise<unknown>>();
     function serial<T>(key: string, task: () => Promise<T>): Promise<T> {
         const previous = queues.get(key) ?? Promise.resolve();
@@ -457,7 +485,7 @@
             const response = await runWorkerJob(bytes, {
                 apiVersion: API.HOST_API, abi: API.ABI, modId: mod.id, modVersion: mod.version, moduleId, moduleDigest: decl.sha256,
                 phase, action: options.action ?? null, tick: options.tick ?? null, worldId: ov.worldId, baseRevision: ov.revision,
-                world: snapshot(world, granted.has('read')),
+                world: snapshot(world, granted.has('read'), options.view ?? null),
                 state: clone(ov.modules[modKey(mod, decl.id)]?.state ?? {}),
             }, LIM.RUN_TIMEOUT_MS);
             const output = validateOutput(response, decl, granted.has('persist'));
@@ -545,7 +573,7 @@
         draft.revision = ov.revision + 1;
         world.modRuntime = draft;
     }
-    async function runAuto(world: WorldState, phase: string): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }> {
+    async function runAuto(world: WorldState, phase: string, view?: Json | null): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }> {
         await ready();
         if (phase === 'tick') fail('BAD_PHASE', 'tick 只能由用户显式触发，自动阶段拒绝');
         return serial('auto:' + worldId(world), async () => {
@@ -564,7 +592,7 @@
                 for (const permission of decl.permissions) if (!(await hasGrant(world, pkg.mod, decl.id, permission))) { granted = false; break; }
                 if (!granted) { result.skipped.push({ key, reason: 'PERMISSION' }); continue; }
                 try {
-                    const runResult = await run({ world, mod: pkg.mod, moduleId: decl.id, phase });
+                    const runResult = await run({ world, mod: pkg.mod, moduleId: decl.id, phase, view: view ?? null });
                     const after = overlayOf(world);
                     const draft = clone(after);
                     draft.autoRuns = { ...(draft.autoRuns ?? {}), [doneKey]: true };

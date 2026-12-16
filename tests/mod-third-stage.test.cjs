@@ -322,6 +322,34 @@ test('declarative registrations validate ranges and overlaps', async () => {
   assert.equal(w.modRuntime.revision, r.revision);
 });
 
+test('snapshot projects a computed world view: stats, collections, cities and merged rules, gated by read', async () => {
+  const legacy = { schema: 1, id: 'legacy.snap', name: 'legacy', version: '1.0.0', gameVersions: [GAME], rules: { 'agriculture.yield': '1.5' } };
+  const p = packFor('snap.pkg', { intents: [{ op: 'set', target: 'rules', key: 'agriculture.yield', value: '2' }] }, { permissions: ['read', 'write'], phases: ['world.edit'] });
+  const w = await setup(p, world({ modSnapshot: [legacy] }));
+  for (const perm of ['read', 'write']) await ModHost.grant(w, p.mod, 'fixture', perm);
+  await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  const view = {
+    stats: { population: 123456, countries: 7, provinces: 21, settlements: 88, nonNumeric: 'ignored' },
+    cities: [{ x: 1, y: 2, pop: 50, name: '甲城' }, { x: 3, y: 4, pop: 60 }],
+    countries: [{ pop: 100, area: 9, name: 'C' }],
+    cultures: [{ name: '文化A' }, { name: '文化B' }],
+    religions: [{ name: '宗教C' }],
+    wonders: [],
+  };
+  const snap = ModHost.snapshot(w, true, view);
+  assert.equal(snap.stats.population, 123456);
+  assert.equal(snap.stats.provinces, 21);
+  assert.equal(snap.stats.nonNumeric, undefined);
+  assert.equal(snap.cities.length, 2);
+  assert.equal(snap.cities[0].name, '甲城');
+  assert.equal(snap.countries[0].area, 9);
+  assert.equal(snap.collections.cultures.count, 2);
+  assert.deepEqual(snap.collections.cultures.names, ['文化A', '文化B']);
+  assert.equal(snap.collections.religions.count, 1);
+  assert.equal(snap.rules['agriculture.yield'], '2');
+  assert.equal(ModHost.snapshot(w, false, view), null);
+});
+
 test('dedicated worker watchdog terminates an infinite loop and leaves world unchanged', { timeout: 10000 }, async () => {
   ModHost.setWorkerFactory(nodeWorkerFactory());
   const p = packFor('loop.pkg', { state: { x: 1 } }, {}, { infiniteLoop: true });

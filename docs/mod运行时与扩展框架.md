@@ -16,7 +16,7 @@
 | 规则写入进入真实求解器 | 已支持（A/B 实测） | `state.modRuntime.rules` 经 `Config.toCfg` 进入水文/人文/历史 cfg |
 | 受控面板、声明动作、显式推进一步（tick） | 已支持（Node 逻辑 + Chrome 无头实测） | 纯文本面板；动作与 tick 都需要独立权限；Chrome 无头夹具验证了面板打开、授权复选框、真实 Worker/IndexedDB 运行与超时终止 |
 | 独立系统命名空间、实体与持久状态 | 已支持 | 宿主不含任何专有系统分支；随世界存档保存 |
-| **原版历史求解器检查点与续演** | **未实现** | 现有求解器不保留可恢复终态/随机流；本阶段只提供模块自己的显式 tick，不冒充续演 |
+| 历史续演场景（原版历史求解器检查点） | **不在 #28 职责内** | #28 只提供通用读写、持久化、受控调用与显式 tick 等底层能力；续演算法、推进按钮和专用历史状态由 Mod 作者自行定义（见 §8 与依赖分析文档） |
 | 直接重建城图/建筑、任意国界编辑等逐域适配 | 未实现 | 需要各域事务适配器；现仅给出通用规则/注册/实体/状态通道 |
 | 浏览器（Chrome 无头夹具）、Android 真机 | 部分实测 | Chrome 无头通过 CDP 夹具验证真实 Worker、IndexedDB 授权、模块运行/自动阶段/超时与面板打开；完整游戏外壳、移动窄屏、主题与 Android WebView 未实测 |
 | 绝对安全保证 | 不宣传 | 详见 §6 安全模型与残余风险 |
@@ -91,7 +91,7 @@
   3. 调用 `run(len)`，返回 i64：高 32 位为输出指针，低 32 位为输出字节长度；
   4. 复核输出长度 ≤ 64 KiB、指针在界内、UTF-8 合法、JSON 合法（嵌套 ≤ 12、数组 ≤ 4096、字段 ≤ 512、禁止 `__proto__/constructor/prototype`）、顶层为对象并只含 `state,intents,panel,log`。
 - 输入 JSON 字段：`apiVersion,abi,modId,modVersion,moduleId,moduleDigest,phase,action,tick,worldId,baseRevision,world,state`。
-  - `world` 仅在授予 `read` 后提供，否则为 `null`；内容为：`worldId,revision,year,stats.population,rules,cities[≤48]{x,y,pop,name},countries[≤48]{pop,x,y,name},modules`（其他模块的私有状态与实体被剔除）。
+- `world` 仅在授予 `read` 后提供，否则为 `null`；宿主把当前状态与只读计算视图（面板在调用时传入 `appMain.data`）裁剪为：`worldId,revision,year,stats{最多 32 个有限数值字段},rules{声明式与运行时规则合并，最多 64 项},cities[≤48]{x,y,pop,name},countries[≤48]{pop,area,x,y,name},collections{cultures,religions,languages,provinces,works,wonders,rivers,tribes,species,heritage,naturals 各 {count,names[≤16]}},modules`（其他模块的私有状态与实体被剔除）。
   - `state` 仅为本模块上一提交的 `state`（其它模块状态不跨命名空间）。
 - 资源与超时：模块大小、输入/输出、内存页由宿主静态与运行时双重限制；宿主对每次 `run` 新建专用 Worker 并设置 **1500 ms 看门狗**，超时 `terminate()` 并返回 `TIMEOUT`。编译、实例化、执行全部在该 Worker 中发生。同步 WebAssembly 指令数没有逐条计数，依靠有界内存 + 无导入 + 硬超时；这是明确的能力边界，而非绝对安全保证。
 
@@ -149,7 +149,7 @@
 - 模块可用任意命名空间的 `entities`、`state` 定义自己的实体/资源/计数器；宿主没有为任何系统写专用分支；卸载逻辑包或换世界通过 `worldId + 模块键` 隔离。
 - 用户可在面板选择 `tick` 阶段并显式推进一步（修订号每步 +1）；输入带 `tick`。随机性应由模块用输入里的确定字段（世界种子可由模块自身的持久状态保存）派生；宿主不注入墙钟或网络随机。
 - 独立状态检查点：`ModHost.exportCheckpoint(world, 模块键)` 导出 `{format:1, worldId, moduleKey, revision, digest, stateSchema, tick, state, entities, checksum}`（不含授权）；`ModHost.importCheckpoint(world, mod, moduleId, checkpoint)` 校验校验和/世界/模块摘要/状态版本/实体配额后恢复并把世界修订号 +1，可用于回滚后在同一 tick 重算。面板提供「导出运行时 / 导入运行时」按钮（整份运行时叠加层，同样不含授权）。
-- 这只是**模块自定义的时间模拟**。原版历史求解器当前以终年一次性求解，不保留可续算的随机流/待处理事件/实体计数闭包；本阶段没有提供 `History` 检查点或续算接口，也没有全局「推进一回合」按钮。要做真正续演需要先重构历史求解器保留终态，并对比「连续跑至 T2」与「跑至 T1 存档重载续跑至 T2」，这不属于本阶段已实现能力。详细依赖拆分见[历史续演检查点依赖分析](历史续演检查点依赖分析.md)。
+- 这只是**模块自定义的时间模拟**，不是本体玩法。#28 不提供具体历史续演算法、全局「推进一回合」按钮或原版 `History` 检查点接口；历史续演只是检验 API 自由度的假设性应用场景，由 Mod 作者用自己的状态、事件与推演循环实现。原版求解器为何不能直接续算、以及 Mod 若要与原版风格历史交互需要自备哪些状态，见[历史续演检查点依赖分析](历史续演检查点依赖分析.md)（供作者参考，不是框架待办）。
 
 ## 9. 交互入口与辅助 API
 
@@ -165,4 +165,5 @@
 - `tests/mod-runtime-config.test.cjs`：同种子 A/B，`state.modRuntime.rules['water.channelThreshold']='2'` 经 `Config.toCfg` 使真实 `Hydro.simulate` 阈值翻倍且上游径流不变。
 - `tests/fixtures/mods/`：原 #28 的 power/habitat/agropolis/estuary 玩法示例已从 `docs/examples/` 迁入，只用于自动化验证，不再作为面向玩家的发布示例；`docs/examples/` 只保留 #11 的外观/问卷/依赖模板。
 - 浏览器实测（仓库外证据）：`D:\GPT\星球模拟器\_reviewdata\browser-test.cjs` 启动本机 Chrome 无头（CDP）加载临时夹具页，真实执行 `ModHost.useIndexedDb → unpackWithFiles → installPackage → bindModule → grant → run → tick → runAuto → 无限循环超时 → ModUi.attach/对话框`：全部成功、无控制台异常，IndexedDB 授权保持、真实 Worker 超时约 1513 ms；截图 `D:\GPT\星球模拟器\_reviewdata\浏览器实测-扩展运行时.png`。该夹具不覆盖完整游戏外壳与移动端。
-- 未完成：原版历史续演检查点；逐域（地形/气候/城市/政治/工程/UI 图层）专用事务适配；完整游戏外壳/主题/移动窄屏与 Android 实机交互回归；真实第三方发布的不可信包压力评估。评审时应把以上项视为待办而不是已完成。
+- 不在 #28 职责内：具体历史续演算法、推进按钮或任何成品玩法 Mod；由 Mod 作者通过本框架自行实现。
+- 未完成（框架能力）：更多逐域专用事务适配与受控视图；完整游戏外壳/主题/移动窄屏与 Android 实机交互回归；真实第三方发布的不可信包压力评估。评审时应把以上项视为待办而不是已完成。

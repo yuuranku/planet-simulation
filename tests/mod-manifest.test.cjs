@@ -256,3 +256,34 @@ test('creator CLI checks both published examples',t=>{
         [path.join(__dirname,'../docs/check-mod.cjs'),path.join(root,'theme/mod.json'),zip],{encoding:'utf8'});
     assert.match(out,/example.oasis.*example.jade.*accent/);
 });
+
+test('import reveals disabled packages and distinguishes future profile versions',async()=>{
+    const nodes=new Map();
+    function node(){
+        return {value:'',children:[],before(){},addEventListener(){},showModal(){this.open=true;},
+            append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},
+            querySelector(s){if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);}};
+    }
+    const result={current:0,profiles:[{name:'demo',order:[]}],packages:[],revision:0};
+    const get=()=>{const request={result};queueMicrotask(()=>request.onsuccess());return request;};
+    const db={transaction:()=>({objectStore:()=>({get})})};
+    const G={ModManifest:env.ModManifest,Config:{APP_VERSION:game,Q:[]},TextDecoder,Uint8Array,
+        Option:function(){},document:{createElement:node,getElementById:id=>id==='homeCreate'?node():null,body:node()},
+        WorldStore:{openDb:async()=>db},structuredClone};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/mod-manager.js'),'utf8'),G);
+    await G.NativeMods.open();
+    const input=nodes.get('[type=file]');
+    const load=async obj=>{input.files=[new Blob([JSON.stringify(obj)])];await input.onchange();};
+    nodes.get('#mcFilter').value='on';
+    nodes.get('[type=search]').value='hidden';
+    await load(mod('jade'));
+    assert.match(nodes.get('footer').textContent,/已导入 jade@1\.0\.0.*原版/);
+    assert.equal(nodes.get('main').children.length,1);
+    assert.equal(nodes.get('#mcFilter').value,'all');
+    assert.equal(nodes.get('[type=search]').value,'');
+    for(const profile of [null,2,'1']){
+        await load({profile,packages:[],padding:'x'.repeat(70000)});
+        assert.match(nodes.get('footer').textContent,/仅支持组合格式 1/);
+    }
+    assert.throws(()=>env.ModManifest.validate(mod('bad',{name:'a\nb'})),/名称无效/);
+});

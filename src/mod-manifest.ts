@@ -54,7 +54,7 @@
             check(fields.has(field), '不支持的模组字段 ' + field + '，请检查拼写或升级游戏客户端');
         check(matches(id, m.id), '无效的模组 ID');
         const key = m.id;
-        check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100, key + ' 名称无效');
+        check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100 && !/[\x00-\x1f\x7f]/.test(m.name), key + ' 名称无效');
         check(matches(version, m.version), key + ' 版本无效');
         const info:ModRules = {};
         for (const [field,limit] of Object.entries(metadata)) {

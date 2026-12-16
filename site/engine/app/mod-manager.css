@@ -1,4 +1,5 @@
-#modCenter{margin:auto;background:#152331;color:#f6eddb;width:min(850px,94vw);max-height:88vh;overflow:auto;padding:22px;border:1px solid #bca478;box-sizing:border-box;font:15px/1.6 system-ui}
+#modCenter option{background:#152331;color:#f6eddb}
+#modCenter{color-scheme:dark;margin:auto;background:#152331;color:#f6eddb;width:min(850px,94vw);max-height:88vh;overflow:auto;padding:22px;border:1px solid #bca478;box-sizing:border-box;font:15px/1.6 system-ui}
 #modCenter::backdrop{background:#07121caa}
 #modCenter header,#modCenter section,#modCenter article{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 #modCenter strong,#modCenter article span{flex:1;min-width:130px;overflow-wrap:anywhere}

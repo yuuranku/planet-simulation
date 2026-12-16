@@ -344,7 +344,7 @@ public partial class MainWindow : Window
     {
         webViewProcessFailed = true;
         ClientLog.Write($"webview.process.failed.{e.ProcessFailedKind}");
-        ShowStartupError("网页渲染组件无响应或已退出。已写入的存档和草稿仍位于独立用户数据目录；无法确认最近的编辑是否已写入，请重新启动客户端并检查需要保留的内容。");
+        ShowStartupError($"网页渲染组件无响应或已退出（{e.ProcessFailedKind}）。已写入的存档和草稿仍位于独立用户数据目录；无法确认最近的编辑是否已写入，请重新启动客户端并检查需要保留的内容。");
     }
 
     private MessageBoxResult ShowClosePrompt(string text, string caption, MessageBoxButton buttons, MessageBoxImage image) =>
@@ -363,6 +363,7 @@ public partial class MainWindow : Window
         if (closeAllowed)
             return;
 
+        ClientLog.Write($"window.closing.requested.ready={webViewReady}.failed={webViewProcessFailed}.downloads={activeDownloads.Count}.checking={closeCheckInProgress}");
         if (closeCheckInProgress || DownloadBlocksClose())
         {
             e.Cancel = true;
@@ -423,6 +424,7 @@ public partial class MainWindow : Window
             if (DownloadBlocksClose() || webViewProcessFailed)
                 return;
 
+            ClientLog.Write("window.close.allowed");
             closeAllowed = true;
             _ = Dispatcher.BeginInvoke(Close);
         }
@@ -544,6 +546,7 @@ public partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        ClientLog.Write($"window.closed.allowed={closeAllowed}");
         closed = true;
         placementTimer.Stop();
         noticeTimer.Stop();

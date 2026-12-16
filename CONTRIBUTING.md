@@ -4,17 +4,19 @@
 
 ## 开始开发
 
-项目同时包含网页运行文件、部分 TypeScript 源文件、Rust/WASM 模块、Windows 本地服务和 Android WebView 容器。修改前请先阅读 [<code>README.md</code>](README.md) 的项目结构和构建关系。
+项目采用全量 TypeScript / ES 模块源码（`src/`）、Rust/WASM 计算内核、Go 跨平台桌面服务端、Python 开发服务与 Android WebView 容器架构。开始修改前请先阅读唯一开发规范入口 [<code>AGENTS.md</code>](AGENTS.md) 与 [<code>README.md</code>](README.md)。
 
 常用命令如下
 
     npm ci
-    npm run build:globe
-    npm run build:world-package
-    node --test tests/*.test.cjs
+    npm run build:all
+    npm run build:wasm
+    npm run check:types
+    npm run verify:package
+    node --test "tests/*.test.cjs"
     python windows/server.py
 
-<code>site/</code> 是可以直接运行的网页发布树。涉及 <code>src/</code> 的修改时，需要根据 <code>package.json</code> 中的脚本生成对应运行文件。涉及 <code>site/engine/core/</code> 中没有对应源文件的模块时，应直接修改运行文件，并在 Pull Request 中说明原因和验证步骤。
+<code>site/</code> 是运行树：手写源码全部在 <code>src/</code>（按领域分目录，归属表见 [<code>AGENTS.md</code>](AGENTS.md)），绝大部分 <code>site/</code> 下的 JS 由构建生成、不入库，克隆后先执行 <code>npm run build:all</code> 才能运行页面；干净检出跑全量测试前还必须执行 <code>npm run build:wasm</code>（需要先安装 <code>wasm32-unknown-unknown</code> 目标，如 <code>rustup target add wasm32-unknown-unknown</code>），否则内核对照测试会因 WASM 文件缺失成批失败——只改 TS 也不例外。修改手写代码改 <code>src/</code> 对应源文件，运行对应构建验证生成成功即可，<b>不要提交生成产物</b>（<code>.gitignore</code> 已收录，CI 会在干净检出上重新构建）。<code>site/</code> 下的手工维护例外（数据表、第三方库段、外壳脚本、evidence、部分 town 数据模块、全部页面与样式资源）直接改运行文件，并在 Pull Request 中说明原因和验证步骤；例外清单见 [<code>docs/source-runtime-map.md</code>](docs/source-runtime-map.md)。
 
 ## Commit 提交规范
 
@@ -215,7 +217,7 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 - 不引入已知安全漏洞。
 - 不破坏现有功能，或已在 PR 中说明兼容性变化、迁移步骤和回滚方式。
 
-涉及 <code>site/</code> 发布文件的 PR 还应说明这些文件是否由 <code>src/</code> 构建得到，以及审查者如何复现构建结果。
+涉及 <code>site/</code> 下 JS 的 PR 应说明改动落在哪个 <code>src/</code> 源文件（或属于手工维护例外）、执行过的构建命令，以及审查者如何在干净检出上复现构建结果；生成产物不要随 PR 提交。
 
 ## 代码和资源规范
 
@@ -233,7 +235,7 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 | 依赖 | 固定版本并说明用途，更新依赖时同步检查许可证和构建结果 |
 | 测试 | 新功能和缺陷修复根据影响范围添加或更新必要测试 |
 
-<code>site/</code> 是发布树，仓库通过 <code>.gitattributes</code> 保留其中已有的文件字节和换行。修改 <code>site/</code> 时需要避免编辑器自动转换大量无关文件。
+<code>site/</code> 是运行树，其中大部分 JS 是构建生成物（不入库）；<code>.gitattributes</code> 保留手工维护文件的字节和换行。修改 <code>site/</code> 手工维护文件时避免编辑器自动转换大量无关文件，生成文件不要手动编辑（改 <code>src/</code> 后重新构建）。
 
 ### 依赖和构建产物
 
@@ -243,13 +245,15 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 
 - `package.json` 和 `package-lock.json`。
 - `src/terrain-analysis/Cargo.toml` 和 `src/terrain-analysis/Cargo.lock`。
-- 必须随网页运行的 `site/` 发布文件。
-- 必须随应用运行的 `site/engine/app/terrain-analysis.wasm`。
+- `src/` 下的手写源码（TS/Rust/globe ES 模块）与分段拼装骨架片段（`*.part.js`）。
+- `site/` 下的手工维护文件（数据表、第三方库段、外壳脚本、页面、样式与资源，清单见 [<code>docs/source-runtime-map.md</code>](docs/source-runtime-map.md)）。
 - 项目自有或已经确认许可证允许使用的字体、图片、纹理和其他资源。
 - 构建、Android 和 CI 配置文件。
 
-以下内容不得提交
+以下内容不得提交（生成产物，由 CI 与发布工作流构建，`.gitignore` 已收录）
 
+- `build:ts` 输出、三个分段拼装脚本的产物（worker/creation/noise/climate/hydro/planet/render/society/polity/main/timeline/creation-studio/map 等运行文件）、`town-worker.js` 头部、`town-lab.js`、`globe-bundle.js`、`world-package.js`、`android/assets/native-download.js`。
+- `site/engine/app/terrain-analysis.wasm`（用 `npm run build:wasm` 生成）。
 - `node_modules/`。
 - Android `build/`、Gradle 缓存和本地构建目录。
 - APK、AAB、临时安装包和本地导出的发布包。
@@ -257,7 +261,7 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 - 用户存档、个人设备数据和从受限制来源提取的素材。
 - 密钥、签名文件、密码、令牌和本地 SDK 路径配置。
 
-修改具有对应构建入口的 `src/` 文件后，必须执行对应构建命令，并将需要随网页运行的发布产物作为同一变更提交。修改没有对应源文件的 `site/engine/` 运行文件时，必须在提交或 Pull Request 中写明运行文件路径、是否存在对应源文件、是否需要重新生成其他 bundle，以及执行过的测试和手工验证。
+修改 `src/` 文件后，必须执行对应构建命令（或 `npm run build:all`）验证生成与拼装无误，但不要提交生成产物；CI 会在干净检出上重新构建并校验拼装产物存在与语法。修改 `site/` 手工维护例外文件时，必须在提交或 Pull Request 中写明运行文件路径、验证方式，以及是否需要同步其他页面或构建配置。
 
 新增、删除或升级依赖时，必须同步更新锁文件，并在提交说明中写明依赖用途、版本变化、许可证和对构建产物的影响。第三方资源必须在对应目录保留许可证或来源说明。
 
@@ -278,17 +282,19 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 
     node --test tests/*.test.cjs
 
-测试覆盖文明历史、文化和宗教、人物、军事、存档导入及 Worker 数据传输。部分历史规则测试使用旧版数据夹具，当前失败项需要在 PR 中如实记录，不能只报告通过的测试。
+测试覆盖文明历史、文化和宗教、人物、军事、存档导入及 Worker 数据传输。记录通过数量、失败数量和失败原因，与 [<code>docs/test-baseline.md</code>](docs/test-baseline.md) 的基线对照，不能只报告通过的测试。
 
 ### 构建验证
 
-修改三维地球或世界存档模块时执行相关构建命令
+提交前按 [<code>AGENTS.md</code>](AGENTS.md) 第 5 节执行：
 
     npm ci
-    npm run build:globe
-    npm run build:world-package
+    npm run build:all
+    npm run build:wasm
+    npm run check:types
+    node --test tests/*.test.cjs
 
-修改网页功能时运行 <code>python windows/server.py</code>，至少验证首页、世界生成、地图交互、受影响的导入导出流程和浏览器控制台错误。修改 Android 容器时，按照 [<code>android/README.md</code>](android/README.md) 构建调试 APK，并记录 Android 版本、设备和验证结果。
+<code>build:wasm</code> 是标准前置步骤（干净检出只改 TS 也必须先跑，否则内核对照测试成批失败）。修改 Rust 或 WASM 绑定时在此基础上另做 JS/WASM 双路径对照与加载失败降级验证。修改网页功能时运行 <code>python windows/server.py</code> 或 <code>go run ./server-go</code>，至少验证首页、世界生成、地图交互、受影响的导入导出流程和浏览器控制台错误。修改 Android 容器时，按照 [<code>android/README.md</code>](android/README.md) 构建调试 APK，并记录 Android 版本、设备和验证结果。
 
 ## 版本和发布
 
@@ -319,6 +325,7 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 - 三维地球、地图导出、城市地图和受影响的移动端流程已经验证。
 - 第三方依赖和资源许可说明完整。
 - 发布包不包含密码、密钥、调试日志、缓存和本地临时文件。
+- 桌面 ZIP 与单文件自解压版由 <code>.github/workflows/release.yml</code> 在干净检出上执行 <code>npm ci</code>、<code>build:all</code> 与 <code>build:wasm</code> 后用同一 payload 打包，并校验核心 JS 与 WASM 齐全；推送 tag 前可先用 workflow_dispatch 试打包验证。
 - 发布说明写明已知问题、兼容性变化和必要的迁移步骤。
 
 ## 自动化检查
@@ -330,7 +337,7 @@ Pull Request 标题建议沿用 Conventional Commits。正文需要让没有参�
 | Commitlint | 检查 Commit 信息 | 规范已定义，仓库当前未强制安装 |
 | Husky 或原生 Git hooks | 提交前执行检查 | 按维护者决定启用 |
 | EditorConfig | 统一编辑器格式 | 已通过根目录 <code>.editorconfig</code> 提供基础约定 |
-| GitHub Actions | 自动构建、测试和检查 | 可按仓库权限和运行环境配置 |
+| GitHub Actions | 自动构建、测试、Go 编译与包校验 | 已通过 `.github/workflows/ci.yml` 与 `release.yml` 阻断启用 |
 | Dependabot | 依赖更新和安全维护 | 可按需启用 |
 | Gitleaks | 检测密码和密钥 | 建议在公开发布前加入 CI |
 | semantic-release | 自动版本发布 | 当前使用人工版本发布流程 |

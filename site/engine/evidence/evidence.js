@@ -5,7 +5,9 @@
  * 历史地图里不显示标签。 */
 (function (G0) {
     'use strict';
-    /* 世界与实景共用面板和交互，按地点切换数据与坐标系。 */
+    /* 世界与实景共用面板和交互，按地点切换数据与坐标系；内存照片池跨实例共享。 */
+    const sharedPhotos = new Map();
+    const pendingPhotos = new Map(); // id -> Set<() => void>，防止空串占位锁死与跨实例不重绘
     function makeEvidence(G, cfg) {
     const BASE = 'evidence/';
     const PIN_SCALE = 0.11; // 图钉素材像素 → 屏幕像素
@@ -81,7 +83,7 @@
     let app = null, cat = null, catById = new Map();
     const world = { doc: emptyDoc(), open: false, mode: 'select', tab: 'paper', sel: null, editing: null, armed: null, threadFrom: null, threadColor: 'red',
         markTool: null, markColor: '#b3191f', markW: 1, pinStyle: 'pin-01-red', cursor: null, picked: null,
-        undo: [], redo: [], photos: new Map(), ink: { font: 'SpecialElite', fs: 1, color: '#1f1d1b', manual: false },
+        undo: [], redo: [], photos: sharedPhotos, ink: { font: 'SpecialElite', fs: 1, color: '#1f1d1b', manual: false },
         focusBlock: null, dirtyAll: true, pinK: 1, rotFlip: false };
     let S = world, board = null;
     const els = new Map(); // id → DOM（纸张、道具）
@@ -107,12 +109,26 @@
         cfg.persist(S.doc);
     else if (app && app.persistEvidence)
         app.persistEvidence(); };
+    function schedulePersist(delay) {
+        clearTimeout(saveT);
+        saveT = setTimeout(() => { saveT = 0; persistNow(); }, delay);
+    }
+    function flushPending() {
+        if (!saveT) return;
+        clearTimeout(saveT);
+        saveT = 0;
+        persistNow();
+    }
+    function cancelPending() {
+        if (!saveT) return;
+        clearTimeout(saveT);
+        saveT = 0;
+    }
     function changed(all) {
         if (all)
             S.dirtyAll = true;
         render();
-        clearTimeout(saveT);
-        saveT = setTimeout(() => { persistNow(); }, 700);
+        schedulePersist(700);
         renderList();
         notify();
     }
@@ -121,7 +137,124 @@
     function redo() { if (!S.redo.length)
         return; S.undo.push(JSON.stringify(S.doc)); S.doc = normDoc(JSON.parse(S.redo.pop())); afterRestore(); }
     function afterRestore() { S.sel = null; exitEdit(true); clearDom(); changed(true); }
-    function normDoc(d) { d.marks = d.marks || []; d.pinSize = d.pinSize || 1; d.wall = Object.assign({ on: false, tex: 'wall-cork', lamp: true }, d.wall); return d; }
+    const safeToken = (v, fb) => (typeof v === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(v)) ? v : fb;
+    const safeColor = (v, fb) => (typeof v === 'string' && /^#[0-9a-fA-F]{3,8}$/.test(v)) ? v : fb;
+    function unescBasic(s) {
+        return String(s).replace(/&(lt|gt|quot|#39|apos|nbsp|amp);/gi, (m, k) => {
+            const l = k.toLowerCase();
+            return l === 'lt' ? '<' : l === 'gt' ? '>' : l === 'quot' ? '"' : (l === '#39' || l === 'apos') ? "'" : l === 'nbsp' ? ' ' : '&';
+        });
+    }
+    // 离线纯字符串白名单清洗：仅允许 <br>、<s>、<span class="ev-redact">，不触发任何 DOM 解析或图片/脚本执行。
+    function cleanHtmlString(raw) {
+        if (typeof raw !== 'string' || !raw) return '';
+        const cleaned = raw.replace(/<(script|style)\b[^>]*>[\s\S]*?<\/\1>/gi, '');
+        const out = [], stack = [];
+        const re = /<\/?([a-zA-Z0-9]+)\b([^>]*)>/g;
+        let last = 0, m;
+        while ((m = re.exec(cleaned))) {
+            if (m.index > last) out.push(esc(unescBasic(cleaned.slice(last, m.index))));
+            last = re.lastIndex;
+            const full = m[0], isClose = full[1] === '/', tag = m[1].toUpperCase(), attrs = m[2] || '';
+            if (!isClose) {
+                if (tag === 'BR') out.push('<br>');
+                else if (tag === 'DIV' || tag === 'P') { if (out.length && out[out.length - 1] !== '<br>') out.push('<br>'); }
+                else if (tag === 'S' || tag === 'STRIKE') { stack.push('s'); out.push('<s>'); }
+                else if (tag === 'SPAN' && /\bclass\s*=\s*(?:"[^"]*\bev-redact\b[^"]*"|'[^']*\bev-redact\b[^']*')/i.test(attrs)) {
+                    stack.push('span'); out.push('<span class="ev-redact">');
+                }
+            } else if ((tag === 'S' || tag === 'STRIKE') && stack[stack.length - 1] === 's') {
+                stack.pop(); out.push('</s>');
+            } else if (tag === 'SPAN' && stack[stack.length - 1] === 'span') {
+                stack.pop(); out.push('</span>');
+            }
+        }
+        if (last < cleaned.length) out.push(esc(unescBasic(cleaned.slice(last))));
+        while (stack.length) out.push(stack.pop() === 's' ? '</s>' : '</span>');
+        return out.join('').replace(/(<br>)+$/, '');
+    }
+    function normDoc(d) {
+        if (!d || typeof d !== 'object' || Array.isArray(d)) return emptyDoc();
+        d.v = 1;
+        d.seq = Number.isFinite(d.seq) && d.seq >= 1 ? Math.floor(d.seq) : 1;
+        d.items = Array.isArray(d.items) ? d.items.filter(it => it && typeof it === 'object') : [];
+        for (const it of d.items) {
+            it.id = safeToken(it.id, 'i' + (d.seq++).toString(36));
+            it.x = Number.isFinite(+it.x) ? +it.x : 0;
+            it.y = Number.isFinite(+it.y) ? +it.y : 0;
+            it.h = Number.isFinite(+it.h) && +it.h > 0 ? +it.h : 40;
+            it.r = Number.isFinite(+it.r) ? +it.r : 0;
+            it.z = Number.isFinite(+it.z) ? +it.z : 0;
+            if (it.asset != null) it.asset = safeToken(it.asset, '');
+            if (it.on != null) it.on = safeToken(it.on, null);
+            if (Array.isArray(it.binds)) it.binds = it.binds.map(b => safeToken(b, '')).filter(Boolean);
+            else delete it.binds;
+            if (it.photo && typeof it.photo === 'object') {
+                it.photo.id = safeToken(it.photo.id, '');
+                it.photo.filter = safeToken(it.photo.filter, 'none');
+            }
+            if (Array.isArray(it.blocks)) {
+                it.blocks = it.blocks.filter(b => b && typeof b === 'object');
+                for (const b of it.blocks) {
+                    if (b.type === 'photo') {
+                        b.photo = safeToken(b.photo, '');
+                        b.filter = safeToken(b.filter, 'none');
+                        b.border = b.border === 'none' ? 'none' : undefined;
+                    } else {
+                        b.html = cleanHtmlString(b.html);
+                        b.font = safeToken(b.font, 'SpecialElite');
+                        b.color = safeColor(b.color, '#1f1d1b');
+                    }
+                    b.x = Number.isFinite(+b.x) ? +b.x : 0.1;
+                    b.y = Number.isFinite(+b.y) ? +b.y : 0.1;
+                    b.w = Number.isFinite(+b.w) ? +b.w : 0.6;
+                    b.r = Number.isFinite(+b.r) ? +b.r : 0;
+                    if (b.fs !== undefined) b.fs = Number.isFinite(+b.fs) ? +b.fs : 1;
+                }
+            } else {
+                it.blocks = [];
+            }
+        }
+        d.pins = Array.isArray(d.pins) ? d.pins.filter(p => p && typeof p === 'object' && Number.isFinite(+p.x) && Number.isFinite(+p.y)) : [];
+        for (const p of d.pins) {
+            p.id = safeToken(p.id, 'p' + (d.seq++).toString(36));
+            p.style = safeToken(p.style, 'pin-01-red');
+            p.x = +p.x; p.y = +p.y;
+            p.on = p.on ? safeToken(p.on, null) : null;
+            p.size = Number.isFinite(+p.size) && +p.size > 0 ? clamp(+p.size, 0.2, 5) : 1;
+            p.label = typeof p.label === 'string' ? p.label.slice(0, 500) : '';
+        }
+        d.threads = Array.isArray(d.threads) ? d.threads.filter(t => t && typeof t === 'object') : [];
+        for (const t of d.threads) {
+            t.id = safeToken(t.id, 't' + (d.seq++).toString(36));
+            t.a = safeToken(t.a, '');
+            t.b = safeToken(t.b, '');
+            t.color = Object.hasOwn(THREAD, t.color) ? t.color : 'red';
+            if (t.label !== undefined) t.label = typeof t.label === 'string' ? t.label.slice(0, 500) : '';
+        }
+        d.marks = Array.isArray(d.marks) ? d.marks.filter(m => m && typeof m === 'object' && Number.isFinite(+m.x1) && Number.isFinite(+m.y1) && Number.isFinite(+m.x2) && Number.isFinite(+m.y2)) : [];
+        for (const m of d.marks) {
+            m.id = safeToken(m.id, 'm' + (d.seq++).toString(36));
+            m.color = safeColor(m.color, '#b3191f');
+            m.x1 = +m.x1; m.y1 = +m.y1; m.x2 = +m.x2; m.y2 = +m.y2;
+            if (Array.isArray(m.pts)) m.pts = m.pts.filter(q => Array.isArray(q) && q.length >= 2 && Number.isFinite(+q[0]) && Number.isFinite(+q[1])).map(q => [+q[0], +q[1]]);
+            else delete m.pts;
+        }
+        d.pinSize = Number.isFinite(+d.pinSize) && +d.pinSize > 0 ? +d.pinSize : 1;
+        const rawWall = d.wall && typeof d.wall === 'object' ? d.wall : {};
+        d.wall = { on: !!rawWall.on, tex: safeToken(rawWall.tex, 'wall-cork'), lamp: rawWall.lamp !== false };
+        if (d.towns && typeof d.towns === 'object' && !Array.isArray(d.towns)) {
+            const cleanTowns = {};
+            for (const [tk, tv] of Object.entries(d.towns)) {
+                if (tk === '__proto__' || tk === 'constructor' || tk === 'prototype') continue;
+                if (tv && typeof tv === 'object' && !Array.isArray(tv)) cleanTowns[tk] = normDoc(tv);
+            }
+            d.towns = cleanTowns;
+        } else {
+            delete d.towns;
+        }
+        return d;
+    }
     // 同一叠：被夹子夹在一起的纸（连同夹子），贴在它们上面的东西，以及钉在它们上面的图钉
     function groupOf(it) {
         const set = new Set([it.id, ...(it.binds || [])]);
@@ -162,8 +295,7 @@
         S.threadFrom = null; }
     /* ---------------- 照片存储（IndexedDB，与世界记录分开，导出时打进世界文件） ---------------- */
     const photoDb = (() => {
-        let dbp = null;
-        const open = () => dbp || (dbp = new Promise((res, rej) => { const r = indexedDB.open('planet-evidence-1', 1); r.onupgradeneeded = () => r.result.createObjectStore('photos'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); }));
+        const open = () => G0.WorldStore.openDb('planet-evidence-1', 1, 'photos');
         const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('photos', mode), q = fn(t.objectStore('photos')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error || Error('照片存储中断')); }));
         return {
             get: (k) => tx('readonly', s => s.get(k)).then((v) => typeof v === 'string' ? v : null).catch(() => null),
@@ -173,15 +305,25 @@
     function photoUrl(id, cb) {
         if (!id)
             return '';
-        if (S.photos.has(id))
-            return S.photos.get(id);
-        S.photos.set(id, '');
-        photoDb.get(id).then(v => { if (v) {
-            S.photos.set(id, v);
-            S.dirtyAll = true;
-            render();
-            cb && cb();
-        } });
+        const cached = S.photos.get(id);
+        if (cached)
+            return cached;
+        const notifySelf = () => { S.dirtyAll = true; render(); cb && cb(); };
+        let waiters = pendingPhotos.get(id);
+        if (waiters) {
+            waiters.add(notifySelf);
+            return '';
+        }
+        waiters = new Set([notifySelf]);
+        pendingPhotos.set(id, waiters);
+        photoDb.get(id).then(v => {
+            const list = pendingPhotos.get(id);
+            pendingPhotos.delete(id);
+            if (v) {
+                S.photos.set(id, v);
+                if (list) for (const fn of list) try { fn(); } catch (_) { }
+            }
+        });
         return '';
     }
     function photoIds() {
@@ -245,7 +387,8 @@
         if (!data.startsWith('data:image/webp'))
             data = alpha ? c.toDataURL('image/png') : c.toDataURL('image/jpeg', 0.86);
         const id = 'ph' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
-        await photoDb.put(id, data);
+        if (await photoDb.put(id, data) !== id)
+            throw new Error('照片保存失败（浏览器存储空间可能不足），图片未添加：' + file.name);
         S.photos.set(id, data);
         return { id, w: c.width, h: c.height, alpha };
     }
@@ -601,7 +744,7 @@
         const st = `left:${(b.x * 100).toFixed(3)}%;top:${(b.y * 100).toFixed(3)}%;width:${((b.w || 0.6) * 100).toFixed(3)}%;`;
         if (b.type === 'photo') {
             const src = photoUrl(b.photo);
-            return `<div class="ev-pblock ev-f-${b.filter || 'none'}${b.border === 'none' ? '' : ' bordered'}${picked}" data-b="${i}" style="${st}transform:rotate(${b.r || 0}deg)"><img src="${src}" alt="" draggable="false">${editing ? '<i class="ev-grip" title="拖动；点一下选中后按 Delete 删除"></i><i class="ev-bdel in" data-del="' + i + '" title="删除这张照片">×</i>' : ''}</div>`;
+            return `<div class="ev-pblock ev-f-${b.filter || 'none'}${b.border === 'none' ? '' : ' bordered'}${picked}" data-b="${i}" style="${st}transform:rotate(${b.r || 0}deg)"><img src="${esc(src)}" alt="" draggable="false">${editing ? '<i class="ev-grip" title="拖动；点一下选中后按 Delete 删除"></i><i class="ev-bdel in" data-del="' + i + '" title="删除这张照片">×</i>' : ''}</div>`;
         }
         const font = `font-family:${fontStack(b.font || 'SpecialElite')};font-size:${(b.fs || 1).toFixed(3)}em;color:${b.color || '#1f1d1b'};`;
         const cls = 'ev-block' + (b.type === 'stamp' ? ' ev-stamp' : '') + (b.color === '#f3efe6' ? ' light' : '') + (/(SpecialElite|CourierPrime|CutiveMono)/.test(b.font || '') ? ' typed' : '') + picked;
@@ -614,11 +757,11 @@
         let html = '';
         if (it.kind === 'frame' && a) {
             const w = a.window || { x: 0.1, y: 0.1, w: 0.8, h: 0.8 }, src = it.photo ? photoUrl(it.photo.id) : '';
-            html += `<div class="ev-window ev-f-${(it.photo && it.photo.filter) || 'none'}" style="left:${w.x * 100}%;top:${w.y * 100}%;width:${w.w * 100}%;height:${w.h * 100}%">${src ? `<img src="${src}" alt="" draggable="false">` : '<span>放照片</span>'}</div>`;
+            html += `<div class="ev-window ev-f-${(it.photo && it.photo.filter) || 'none'}" style="left:${w.x * 100}%;top:${w.y * 100}%;width:${w.w * 100}%;height:${w.h * 100}%">${src ? `<img src="${esc(src)}" alt="" draggable="false">` : '<span>放照片</span>'}</div>`;
         }
         if (it.kind === 'photo') {
             const src = photoUrl(it.photo && it.photo.id);
-            html += `<div class="ev-photo-solo${it.photo && it.photo.cut ? ' cut' : ''} ev-f-${(it.photo && it.photo.filter) || 'none'}">${src ? `<img src="${src}" alt="" draggable="false">` : ''}</div>`;
+            html += `<div class="ev-photo-solo${it.photo && it.photo.cut ? ' cut' : ''} ev-f-${(it.photo && it.photo.filter) || 'none'}">${src ? `<img src="${esc(src)}" alt="" draggable="false">` : ''}</div>`;
         }
         else if (a)
             html += `<img class="ev-img" src="${BASE}assets/${a.file}" alt="" draggable="false">`;
@@ -644,7 +787,7 @@
     function pinStamp(p) { const m = M(); if (!m)
         return p; p.vs = m.view.s; p.k0 = pinKAt(m.zoomRel ? m.zoomRel() : 4); return p; }
     function pinDims(p) {
-        const a = catById.get(p.style) || catById.get('pin-01-red'), m = M();
+        const a = catById.get(p.style) || catById.get('pin-01-red') || { w: 160, h: 160, tipX: 80, tipY: 144, file: '' }, m = M();
         // 旧存档里的图钉没有记过比例：按「全图放大三倍」时的大小算
         const vs = p.vs || (m && m.fitScale ? m.fitScale() * 3 : 1), k0 = p.k0 || pinKAt(3);
         const sc = clamp(k0 * (p.size || 1) * (m ? m.view.s / vs : 1), 0.12, 4);
@@ -1370,8 +1513,7 @@
             if (!b)
                 return;
             b.html = clean(be);
-            clearTimeout(saveT);
-            saveT = setTimeout(() => persistNow(), 900);
+            schedulePersist(900);
         });
         layer.addEventListener('focusin', e => { const be = e.target.closest('.ev-block'); if (be) {
             S.focusBlock = +be.dataset.b;
@@ -1534,7 +1676,7 @@
         window.addEventListener('resize', () => render());
     }
     let wheelT = 0;
-    function schedSave() { clearTimeout(saveT); saveT = setTimeout(() => persistNow(), 700); }
+    function schedSave() { schedulePersist(700); }
     function hitThread(sx, sy) {
         let best = null, bd = 8;
         for (const t of threadPaths)
@@ -2738,7 +2880,7 @@
         });
         syncHiddenUi();
     }
-    function syncThreadColor() { panel.querySelectorAll('[data-p=tcolor]').forEach(x => x.classList.toggle('on', x.dataset.v === S.threadColor)); }
+    function syncThreadColor() { if (!panel) return; panel.querySelectorAll('[data-p=tcolor]').forEach(x => x.classList.toggle('on', x.dataset.v === S.threadColor)); }
     function syncHiddenUi() {
         const eye = panel && panel.querySelector('#evEye');
         if (!eye)
@@ -2759,7 +2901,7 @@
         foot();
     }
     function foot() {
-        const f = panel.querySelector('#evFoot');
+        const f = panel && panel.querySelector('#evFoot');
         if (!f)
             return;
         const a = S.armed && catById.get(S.armed), tool = S.markTool && MARK_TOOLS.find(t => t[0] === S.markTool);
@@ -2777,7 +2919,7 @@
     }
     function thumb(a) { return `<button class="ev-th ev-g-${a.group || a.kind}${S.armed === a.id ? ' armed' : ''}" data-asset="${a.id}" title="${esc(a.name)}"><img src="${BASE}assets/${a.thumb}" alt="" draggable="false"><span>${esc(a.name)}</span></button>`; }
     function renderBody() {
-        const body = panel.querySelector('#evBody');
+        const body = panel && panel.querySelector('#evBody');
         if (!body || !cat)
             return;
         body.classList.toggle('is-list', S.tab === 'list');
@@ -2822,7 +2964,7 @@
         const body = panel.querySelector('#evBody');
         if (!body || S.tab !== 'list')
             return;
-        const row = (k, id, dot, text, sub) => `<div class="ev-row" role="button" tabindex="0" data-p="go" data-k="${k}" data-id="${id}">${dot}<span class="ev-row-t">${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><button class="ev-rm" data-p="rm" data-k="${k}" data-id="${id}" title="删除">×</button></div>`;
+        const row = (k, id, dot, text, sub) => `<div class="ev-row" role="button" tabindex="0" data-p="go" data-k="${esc(k)}" data-id="${esc(id)}">${dot}<span class="ev-row-t">${esc(text)}${sub ? `<small>${esc(sub)}</small>` : ''}</span><button class="ev-rm" data-p="rm" data-k="${esc(k)}" data-id="${esc(id)}" title="删除">×</button></div>`;
         const sec = (name, list, empty) => `<h4>${name} · ${list.length}</h4>${list.length ? list.join('') : `<p class="ev-note">${empty}</p>`}`;
         const sheets = items().filter(isSheet), props = items().filter(i => !isSheet(i));
         const where = it => it.on ? `贴在「${sheetTitle(itemById(it.on) || {})}」上` : '地图上';
@@ -2947,7 +3089,7 @@
     }
     /* ---------------- 对外 ---------------- */
     function toggle(open) {
-        if (!app || !app.data)
+        if (!app || !app.data || !panel)
             return;
         const want = open === undefined ? !S.open : !!open;
         if (want && inHistory()) {
@@ -2998,6 +3140,7 @@
         return d;
     }
     function load(doc, markers) {
+        cancelPending();
         if (board) switchBoard(null);
         exitEdit(true);
         clearDom();
@@ -3035,18 +3178,26 @@
                     if (b.type === 'photo')
                         ids.add(b.photo);
             }
+        const missing = [];
         for (const id of ids) {
             const v = S.photos.get(id) || await photoDb.get(id);
             if (v)
                 out[id] = v;
+            else
+                missing.push(id);
         }
+        if (missing.length)
+            throw new Error('笔记有 ' + missing.length + ' 张照片在本机存储中缺失（如 ' + missing[0] + '），已停止导出以免生成缺图文件；请删除这些笔记或重新添加照片');
         return out;
     }
     async function importPhotos(map, doc) {
-        if (!map || typeof map !== 'object') return;
+        // map 缺失/为空时不跳过校验：笔记引用了照片却没图随文件来，仍要明确失败。
+        if (!map || typeof map !== 'object') map = {};
         const remap = new Map();
+        const validIds = new Set();
         for (const [id, v] of Object.entries(map)) {
-            if (!/^ph[a-z0-9]+$/.test(id) || typeof v !== 'string' || !/^data:image\/(webp|jpeg|png);base64,/.test(v)) continue;
+            if (!/^ph[a-z0-9]+$/.test(id) || typeof v !== 'string' || v.length > 25 * 1024 * 1024 || !/^data:image\/(webp|jpeg|png);base64,[A-Za-z0-9+/]+=*$/.test(v)) continue;
+            validIds.add(id);
             const prior = S.photos.get(id) || await photoDb.get(id);
             if (prior === v) continue;
             // 导入副本可能与旧档共享照片编号，不能用新图覆盖其他世界的笔记。
@@ -3055,13 +3206,34 @@
             if (target !== id) remap.set(id, target);
             S.photos.set(target, v);
         }
-        if (!doc || !remap.size) return;
-        for (const page of [doc, ...Object.values(doc.towns || {})]) {
-            for (const item of page?.items || []) {
-                if (item.photo && remap.has(item.photo.id)) item.photo.id = remap.get(item.photo.id);
-                for (const block of item.blocks || [])
-                    if (block.type === 'photo' && remap.has(block.photo)) block.photo = remap.get(block.photo);
+        if (doc)
+            for (const page of [doc, ...Object.values(doc.towns || {})]) {
+                for (const item of page?.items || []) {
+                    if (item.photo && remap.has(item.photo.id)) item.photo.id = remap.get(item.photo.id);
+                    for (const block of item.blocks || [])
+                        if (block.type === 'photo' && remap.has(block.photo)) block.photo = remap.get(block.photo);
+                }
             }
+        // 核对最终引用：文件里引用了照片但图没随文件来（或条目无效跳过）时明确失败，不静默缺图
+        if (doc) {
+            const missing = [];
+            for (const page of [doc, ...Object.values(doc.towns || {})])
+                for (const item of page?.items || []) {
+                    const refs = [];
+                    if (item.photo) refs.push(item.photo.id);
+                    for (const b of item.blocks || [])
+                        if (b.type === 'photo') refs.push(b.photo);
+                    for (const id of refs) {
+                        if (missing.includes(id)) continue;
+                        // 文件里有该条目但格式无效被跳过时优先判缺失，不拿会话缓存/库里旧图顶替（损坏条目不得静默通过）。
+                        if (Object.hasOwn(map, id) && !validIds.has(id)) { missing.push(id); continue; }
+                        if (S.photos.get(id) || validIds.has(id)) continue;
+                        if (await photoDb.get(id)) continue;
+                        missing.push(id);
+                    }
+                }
+            if (missing.length)
+                throw new Error('导入文件缺失 ' + missing.length + ' 张笔记照片（如 ' + missing[0] + '），已停止导入以免生成缺图笔记');
         }
     }
     async function init(a) {
@@ -3071,10 +3243,10 @@
         }
         catch (e) {
             console.warn('标签素材目录读取失败', e);
-            return;
+            cat = { eras: {}, papers: [], frames: [], props: [], walls: [] };
         }
         for (const k of ['papers', 'frames', 'props', 'walls'])
-            for (const x of cat[k]) {
+            for (const x of (cat && cat[k]) || []) {
                 if (CN[x.id])
                     x.name = CN[x.id];
                 catById.set(x.id, x);
@@ -3094,9 +3266,34 @@
         else delete TOWNS[key];
     }
     function saveTown(key, doc) {
-        rememberTown(key, doc && clone(doc));
-        clearTimeout(saveT);
-        saveT = setTimeout(persistNow, 500);
+        const normalized = doc ? normDoc(clone(doc)) : null;
+        rememberTown(key, normalized);
+        if (board && board.key === key) {
+            exitEdit(true);
+            clearDom();
+            S.doc = normDoc(normalized ? clone(normalized) : emptyDoc());
+            S.sel = null;
+            S.dirtyAll = true;
+            render();
+            renderBody();
+            notify();
+        }
+        schedulePersist(500);
+    }
+    function addWorldPin(opts) {
+        if (!opts || !Number.isFinite(+opts.x) || !Number.isFinite(+opts.y)) return null;
+        const targetDoc = world.doc;
+        const p = { id: 'p' + (targetDoc.seq++).toString(36), style: world.pinStyle || 'pin-01-red', x: +opts.x, y: +opts.y, on: null, label: String(opts.label || opts.title || '').slice(0, 500) };
+        if (!board) pinStamp(p);
+        targetDoc.pins.push(p);
+        if (!board) {
+            S.dirtyAll = true;
+            render();
+            renderList();
+            notify();
+        }
+        schedulePersist(300);
+        return p;
     }
     function snapshot() {
         if (board) rememberTown(board.key, S.doc);
@@ -3108,7 +3305,7 @@
         if (board) rememberTown(board.key, S.doc);
         board = next;
         // 世界面板的开关、选项和撤销栈在实景期间原样保留。照片资源共享。
-        S = board ? { ...world, doc: normDoc(TOWNS[board.key] || emptyDoc()), open: S.open,
+        S = board ? { ...world, doc: normDoc(TOWNS[board.key] ? clone(TOWNS[board.key]) : emptyDoc()), open: S.open,
             tab: S.tab === 'wall' ? 'paper' : S.tab, mode: 'select', undo: [], redo: [],
             armed: null, sel: null, threadFrom: null, cursor: null, markTool: null } : world;
         S.dirtyAll = true;
@@ -3116,17 +3313,22 @@
         document.body.classList.toggle('ev-open', S.open);
         if (board) {
             document.body.classList.remove('ev-wallmode');
-            layer.classList.remove('ev-lamp');
+            if (layer) layer.classList.remove('ev-lamp');
         }
-        const title = panel.querySelector('.ev-title');
-        title.firstChild.textContent = board ? (board.site.kind === 'city' ? '城市标签' : '实景标签') : '标签';
-        title.lastChild.textContent = board ? board.name : 'EVIDENCE';
-        title.title = board ? board.name : '';
-        title.style.overflow = 'hidden';
-        title.style.textOverflow = 'ellipsis';
-        panel.querySelector('[data-p=tab][data-v=wall]').style.display = board ? 'none' : '';
-        panel.querySelectorAll('[data-p=tab],[data-p=mode]').forEach(b =>
-            b.classList.toggle('on', b.dataset.v === S[b.dataset.p]));
+        if (panel) {
+            const title = panel.querySelector('.ev-title');
+            if (title) {
+                title.firstChild.textContent = board ? (board.site.kind === 'city' ? '城市标签' : '实景标签') : '标签';
+                title.lastChild.textContent = board ? board.name : 'EVIDENCE';
+                title.title = board ? board.name : '';
+                title.style.overflow = 'hidden';
+                title.style.textOverflow = 'ellipsis';
+            }
+            const wallTab = panel.querySelector('[data-p=tab][data-v=wall]');
+            if (wallTab) wallTab.style.display = board ? 'none' : '';
+            panel.querySelectorAll('[data-p=tab],[data-p=mode]').forEach(b =>
+                b.classList.toggle('on', b.dataset.v === S[b.dataset.p]));
+        }
         for (const id of photoIds()) photoUrl(id);
         syncThreadColor();
         renderBody();
@@ -3144,7 +3346,7 @@
         render();
     }
     let onOpenHook = null;
-    return { init, toggle, load, setHidden, snapshot, markers, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = t && typeof t === 'object' ? clone(t) : {}; }, sync, refreshList: () => renderList(), handleShortcut: op => { if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, get _S() { return S; } };
+    return { init, toggle, load, flush: flushPending, cancelPending, setHidden, snapshot, markers, addWorldPin, photosFor, importPhotos, townDoc, saveTown, setOnOpen: f => { onOpenHook = f; }, _hookOpen: () => onOpenHook && onOpenHook(), _setTowns: t => { TOWNS = {}; if (t && typeof t === 'object' && !Array.isArray(t)) { for (const [tk, tv] of Object.entries(t)) { if (tk !== '__proto__' && tk !== 'constructor' && tk !== 'prototype' && tv && typeof tv === 'object') TOWNS[tk] = normDoc(clone(tv)); } } }, sync, refreshList: () => renderList(), handleShortcut: op => { if (op === 'undo') { undo(); return true; } if (op === 'redo') { redo(); return true; } if (op === 'delete' && S.sel) { act('del'); return true; } return false; }, get isOpen() { return S.open; }, get hidden() { return !!S.doc.hidden; }, get count() { return count(); }, get _S() { return S; } };
     }
     G0.makeEvidence = makeEvidence;
     G0.Evidence = makeEvidence(G0, {});

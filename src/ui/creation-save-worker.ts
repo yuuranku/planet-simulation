@@ -1,0 +1,26 @@
+'use strict';
+declare function importScripts(...urls: string[]): void;
+importScripts('../core/coast-noise.js?build=1705-fix6', '../core/creation.js?build=1705-fix6');
+self.onmessage = async ({ data: doc }: any) => {
+    try {
+        const packed = (self as any).Creation.pack(doc);
+        let bytes: ArrayBuffer;
+        if (typeof CompressionStream === 'function') {
+            const stream = new Blob([packed]).stream().pipeThrough(new CompressionStream('gzip'));
+            bytes = await new Response(stream).arrayBuffer();
+        } else {
+            const copy = new Uint8Array(packed.byteLength);
+            copy.set(new Uint8Array(packed.buffer, packed.byteOffset, packed.byteLength));
+            bytes = copy.buffer;
+        }
+        const coarse = (self as any).Creation.coarseLakeMask(doc._summaryLakes, doc.W, doc.H);
+        let land = 0;
+        for (let i = 0; i < doc.terrain.length; i++)
+            if (doc.terrain[i] > 0 && !coarse?.[i])
+                land++;
+        (self as any).postMessage({ bytes, land: land / doc.terrain.length }, [bytes]);
+    }
+    catch (e: any) {
+        (self as any).postMessage({ error: e.message || String(e) });
+    }
+};

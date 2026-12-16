@@ -16,7 +16,7 @@ function climateBiomes() {
 
 function globePalette() {
     const source = fs.readFileSync(workerPath, 'utf8');
-    const match = source.match(/    function globeBiomeColors\(biomes\) \{[\s\S]*?\n    \}/);
+    const match = source.match(/function globeBiomeColors\(biomes\) \{[\s\S]*?\n\}/);
     assert.ok(match, 'worker must keep the globe biome palette helper');
     return vm.runInNewContext(`(${match[0].trim()})`, {}, { filename: 'globeBiomeColors.js' });
 }

@@ -61,7 +61,7 @@
     overlay.querySelector('[data-loading-retry]').addEventListener('click', () => location.reload());
     overlay.querySelector('[data-loading-back]').addEventListener('click', () => {
         if (page === 'globe' && parent !== window) {
-            parent.postMessage({ type: 'globe-close' }, location.origin);
+            parent.postMessage({ type: 'globe-close' }, location.origin === 'null' ? '*' : location.origin);
             return;
         }
         if (history.length > 1)
@@ -73,6 +73,10 @@
         if (!link || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || link.target === '_blank')
             return;
         event.preventDefault();
+        if (page === 'globe' && parent !== window && link.id === 'atlas-link') {
+            parent.postMessage({ type: 'globe-close' }, location.origin === 'null' ? '*' : location.origin);
+            return;
+        }
         if (navigating)
             return;
         navigating = true;

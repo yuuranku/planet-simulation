@@ -1,7 +1,31 @@
 use std::cell::RefCell;
 
+mod adv;
+mod cadv;
+mod chamfer;
+mod circ;
 mod coast;
+mod coastland;
+mod cost;
+mod dt;
+mod erode;
+mod evap;
+mod itcz;
+mod mexp;
+mod ocean;
+mod onshore;
+mod swater;
+mod tfetch;
+mod grid;
+mod path;
+mod precip;
+mod press;
 mod priority_flood;
+mod prox;
+mod sd;
+mod temp;
+mod wind;
+mod windmarine;
 
 #[derive(Default)]
 struct TerrainAnalysis {

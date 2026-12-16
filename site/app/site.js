@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1705mods3' + worldHash;
+            engine.src = 'engine/index.html?v=1705-fix6' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -124,7 +124,7 @@
         try {
             await ensureEngine();
             await engine.contentWindow.NativeMods.open();
-        } catch(e) { alert('模组中心暂不可用 · '+e.message); }
+        } catch(e) { toast('模组中心暂不可用 · '+e.message); }
     };
     function failBoot(message) {
         if (ready || !bootPromise)
@@ -1018,7 +1018,7 @@
             await gateClose(next);
             const hadActiveEditor = nativeMode === 'edit';
             if (next === 'overview') {
-                if (nativeMode !== 'map' && !await driveMode('overview'))
+                if ((nativeMode !== 'map' || controls?.tools?.globe) && !await driveMode('overview'))
                     return;
                 draft = null;
                 setWorkspace(next);
@@ -1070,6 +1070,8 @@
     function setDrawer(open) { drawerOpen = open; render(); if (open)
         renderDrawer(true); }
     function jobFailure(operation, message, context) {
+        if (!operation)
+            return;
         if (mode === 'overview' && context === 'generation') {
             job = null;
             setWorkspace('map');
@@ -1135,7 +1137,7 @@
         }).catch(error => { sheet = false; render(); toast(error.message); });
     }
     function closeSheet() { if (!sheet)
-        return; sheet = false; render(); refreshHomeInfo(); }
+        return; sheet = false; if (ready) post({ action: 'closeSheets' }); render(); refreshHomeInfo(); }
     function refreshHomeInfo() { if (ready)
         post({ action: 'homeinfo' }); }
     /* ---------- 搜索 ---------- */
@@ -1580,7 +1582,7 @@
             }
             if (mode === 'overview')
                 return false;
-            if (!draft && mode !== 'history' && engine.contentWindow?.__androidBack?.())
+            if (!draft && engine.contentWindow?.__androidBack?.(mode === 'history'))
                 return true;
             if (mode === 'edit' && engine.contentWindow?.__atlasCloseEditorPanel?.())
                 return true;
@@ -1622,11 +1624,19 @@
     $('retry').addEventListener('click', () => {
         if (!failure)
             return;
+        const prevFailure = failure;
         const { fields, context, destination } = failure;
         failure = null;
         if (context === 'generation') {
             render();
-            command({ action: 'retry' }).catch(error => jobFailure(job, error.message, context));
+            command({ action: 'retry' }).catch(error => {
+                if (job) {
+                    jobFailure(job, error.message, context);
+                } else {
+                    failure = { message: error.message || prevFailure.message, context, fields, destination: destination || 'map' };
+                    render();
+                }
+            });
         }
         else {
             job = null;

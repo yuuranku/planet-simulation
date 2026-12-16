@@ -36,7 +36,7 @@ function sample() {
 
 function harness(history, options = {}) {
   const source = fs.readFileSync(path.join(__dirname, '../site/engine/core/worker.js'), 'utf8');
-  const marker = 'let world = null, atlas = null, R = null, preparedCurrent = null, rollbackCurrent = null;';
+  const marker = 'let world = null, atlas = null, RWor = null, preparedCurrent = null, rollbackCurrent = null;';
   assert.ok(source.includes(marker), 'worker world 声明标记已变更，请同步 harness 注入方式');
   const messages = [];
   let chunkCount = 0;

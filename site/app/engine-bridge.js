@@ -75,7 +75,10 @@
         const field = app.data.magic;
         const realms = preview && app.state.magic?.terrain && field?.regions ?
             { key, cW: field.cW, cH: field.cH, regions: field.regions } : null;
-        send('world', { world: { preview, realms, key, name, theme: app.state.modSnapshot?.length ? window.ModManifest.pick(window.ModManifest.restore(app.state.modSnapshot),'ui') : null, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
+        let theme = null;
+        try { theme = app.state.modSnapshot?.length ? window.ModManifest.pick(window.ModManifest.restore(app.state.modSnapshot),'ui') : null; }
+        catch (err) { console.warn('无法读取模组主题', err); }
+        send('world', { world: { preview, realms, key, name, theme, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
                 width: app.data.W, height: app.data.H, countries: stats.countries, provinces: stats.provinces,
                 settlements: stats.settlements, population: stats.population } });
     }
@@ -168,6 +171,7 @@
         send('sheet', { open: false });
     }
     async function openSheet(target, key) {
+        app.leaveGlobe?.();
         if (target === 'library')
             await window.Home.showLibrary();
         else if (target === 'religions')
@@ -187,7 +191,8 @@
     }
     function recordCard(key) {
         window.Home.renderHome();
-        const card = [...document.querySelectorAll('#homeSaved [data-fileinfo]')].find(el => el.dataset.fileinfo === key)?.closest('.wcard');
+        const matches = [...document.querySelectorAll('#homeSaved [data-fileinfo]')].filter(el => el.dataset.fileinfo === key).map(el => el.closest('.wcard')).filter(Boolean);
+        const card = matches.find(c => !c.querySelector('.old-ver, [data-old-ver]')) || matches[0];
         if (!card)
             throw new Error('找不到这个世界的存档。');
         return card;
@@ -209,6 +214,8 @@
     function useTool(tool) {
         if (!app.data)
             throw new Error('请先创建或打开一个世界。');
+        if (tool !== 'globe')
+            app.leaveGlobe?.();
         if (tool === 'layers') {
             byId('layerBtn').click();
             publishControls();
@@ -231,8 +238,10 @@
     function press(target, key) {
         if (target === 'magic' && app.data?.magic && app.topic() === 'magic')
             app.magicCommand(key);
-        else if (target === 'deep')
+        else if (target === 'deep') {
+            app.leaveGlobe?.();
             DeepMap.action(key);
+        }
         else if (target === 'hlayer')
             document.querySelector('#tlLayer [data-l="' + key + '"]')?.click();
         else if (target === 'htool' && ['tlPowerBtn', 'tlWar', 'tlRiverBtn', 'tlPeople', 'tlRows', 'tlPrefix'].includes(key))
@@ -448,6 +457,8 @@
         if (mode !== 'edit')
             await leaveEditor();
         if (overview && DeepMap.layer) DeepMap.surface();
+        if (overview || mode !== 'map' || (topicKey && topicKey !== app.topic()))
+            app.leaveGlobe?.();
         document.body.classList.toggle('atlas-overview', overview);
         if (overview || mode !== 'map')
             byId('layerPanel').hidden = true;
@@ -523,6 +534,12 @@
         }
         catch (_) { }
         if(window.LibDesk?.isOpen()) window.LibDesk.close();
+        const stModal = byId('stModal');
+        if (stModal && !stModal.hidden) {
+            const cancelBtn = stModal.querySelector('[data-r="0"], [data-close], .x');
+            if (cancelBtn) cancelBtn.click();
+            stModal.hidden = true;
+        }
         for (const id of ['libPage', 'relPage', 'speciesPage', 'libModal'])
             if (byId(id))
                 byId(id).hidden = true;
@@ -530,6 +547,10 @@
     }
     async function handle(command) {
         const { action } = command;
+        if (action === 'closeSheets') {
+            closeSheets();
+            return;
+        }
         if (['open', 'create', 'import', 'mode', 'overview', 'topic', 'step', 'dismiss'].includes(action))
             closeSheets();
         if (action === 'list') {
@@ -701,6 +722,7 @@
         if (!byId('progress').hidden && action !== 'suspend')
             throw new Error('请先完成当前推演。');
         await leaveEditor();
+        app.leaveGlobe?.();
         if (Timeline.on)
             Timeline.close(true);
         if (action === 'open') {
@@ -708,7 +730,7 @@
                 throw new Error(byId('toast').textContent || '无法打开所选世界。');
         }
         else if (action === 'create') {
-            await window.NativeMods.ready;
+            await window.NativeMods?.ready;
             byId('homeCreate').click();
             if (command.source)
                 byId('wizBody').querySelector(`[data-world-source="${command.source}"]`)?.click();
@@ -729,9 +751,7 @@
             if (command.requestId !== undefined)
                 send('ack', { action: command.action, requestId: command.requestId });
         }).catch(error => {
-            // 推演本身抛错（不是进度卡里的失败）：告诉外层这是推演失败，首页与地图都能显示错误并可重试
-            const generation = ['generate', 'soloReroll'].includes(command.action);
-            send('error', { message: error.message, action: command.action, context: generation ? 'generation' : undefined, requestId: command.requestId });
+            send('error', { message: error.message, action: command.action, requestId: command.requestId });
             lastMode = '';
             publishMode();
         });

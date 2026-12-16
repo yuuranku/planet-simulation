@@ -7,8 +7,12 @@
 //   - 带版本查询参数（?v= / ?build=）的非 HTML 资源长期强缓存，其余每次校验；
 //   - .wasm 等类型按与 Python 版一致的映射返回。
 //
-// 构建产物是一个不依赖任何第三方包的独立可执行文件：把 exe 放在 site/ 文件夹旁
-// （或以 -site 指定、或在仓库根目录运行）即可，无需预装 Python/Node。
+// 构建产物是一个不依赖任何第三方包的独立可执行文件，两种形态：
+//   - 完整包/开发：exe 放在 site/ 文件夹旁（或以 -site 指定、或在仓库根目录运行）；
+//   - 单文件（-tags payload 构建，docs/packaging.md §5）：payload 内嵌进 exe，
+//     启动时按版本比对自解压到用户目录后服务，免手动解压。
+//
+// 均无需预装 Python/Node。
 package main
 
 import (
@@ -95,27 +99,57 @@ type handler struct {
 	handler http.Handler
 }
 
-func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.URL.Path == IdentityPath {
-		w.Header().Set("Content-Type", "text/plain")
-		w.Header().Set("Content-Length", strconv.Itoa(len(h.build)))
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(h.build)
-		return
-	}
-	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		q := r.URL.RawQuery
-		path := r.URL.Path
-		if (strings.Contains(q, "v=") || strings.Contains(q, "build=")) && !strings.HasSuffix(path, ".html") && !strings.HasSuffix(path, "/") {
+type cacheControlWriter struct {
+	http.ResponseWriter
+	allowImmutable bool
+	mimeOverride   string
+	wroteHeader    bool
+}
+
+func (w *cacheControlWriter) WriteHeader(code int) {
+	if !w.wroteHeader {
+		w.wroteHeader = true
+		if w.allowImmutable && code == http.StatusOK {
 			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
 		} else {
 			w.Header().Set("Cache-Control", "no-cache")
 		}
+		if w.mimeOverride != "" && (code == http.StatusOK || code == http.StatusPartialContent) {
+			w.Header().Set("Content-Type", w.mimeOverride)
+		}
 	}
-	if ct, ok := mimeOverrides[strings.ToLower(filepath.Ext(r.URL.Path))]; ok {
-		w.Header().Set("Content-Type", ct)
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *cacheControlWriter) Write(p []byte) (int, error) {
+	if !w.wroteHeader {
+		w.WriteHeader(http.StatusOK)
 	}
-	h.handler.ServeHTTP(w, r)
+	return w.ResponseWriter.Write(p)
+}
+
+func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path == IdentityPath {
+		w.Header().Set("Content-Type", "text/plain")
+		w.Header().Set("Cache-Control", "no-cache")
+		w.Header().Set("Content-Length", strconv.Itoa(len(h.build)))
+		w.WriteHeader(http.StatusOK)
+		if r.Method != http.MethodHead {
+			_, _ = w.Write(h.build)
+		}
+		return
+	}
+	allowImmutable := false
+	if r.Method == http.MethodGet || r.Method == http.MethodHead {
+		q := r.URL.RawQuery
+		path := r.URL.Path
+		if (strings.Contains(q, "v=") || strings.Contains(q, "build=")) && !strings.HasSuffix(path, ".html") && !strings.HasSuffix(path, "/") {
+			allowImmutable = true
+		}
+	}
+	ct := mimeOverrides[strings.ToLower(filepath.Ext(r.URL.Path))]
+	cw := &cacheControlWriter{ResponseWriter: w, allowImmutable: allowImmutable, mimeOverride: ct}
+	h.handler.ServeHTTP(cw, r)
 }
 
 // Windows bind returns Winsock error numbers, not the POSIX aliases.
@@ -132,7 +166,7 @@ func isPortUnavailable(err error) bool {
 }
 
 // startLocal 按与 Python 版相同的顺序试端口；已在运行时返回 (port, nil, nil)。
-func startLocal(site string, portFile string, build []byte) (int, net.Listener, error) {
+func startLocal(site string, portFile string, build []byte, wantSha string) (int, net.Listener, error) {
 	entry, err := os.ReadFile(filepath.Join(site, "index.html"))
 	if err != nil {
 		return 0, nil, err
@@ -169,14 +203,16 @@ func startLocal(site string, portFile string, build []byte) (int, net.Listener, 
 			return 0, nil, err
 		}
 		// 端口被占：探一下是不是同版本实例已经在跑。
-		if sameInstance(client, port, build, entry) {
+		if sameInstance(client, port, build, entry, wantSha) {
 			return port, nil, nil
 		}
 	}
 	return 0, nil, errors.New("预留的本机端口都在使用中")
 }
 
-func sameInstance(client *http.Client, port int, build, entry []byte) bool {
+// wantSha 非空（单文件渠道）时，运行实例的 manifest 内容哈希必须与内嵌一致才算同版实例；
+// 同版本重新打包只改了引擎资源时不会误开旧页面。开发/ZIP 模式 wantSha 为空，保持原行为。
+func sameInstance(client *http.Client, port int, build, entry []byte, wantSha string) bool {
 	base := "http://127.0.0.1:" + strconv.Itoa(port)
 	resp, err := client.Get(base + IdentityPath)
 	if err != nil {
@@ -195,6 +231,21 @@ func sameInstance(client *http.Client, port int, build, entry []byte) bool {
 	head, err := io.ReadAll(io.LimitReader(resp2.Body, int64(len(entry))+1))
 	if err != nil || string(head) != string(entry) {
 		return false
+	}
+	if wantSha != "" {
+		resp3, err := client.Get(base + "/manifest.json")
+		if err != nil {
+			return false
+		}
+		data, rerr := io.ReadAll(io.LimitReader(resp3.Body, 8192))
+		resp3.Body.Close()
+		if rerr != nil || resp3.StatusCode != http.StatusOK {
+			return false
+		}
+		m, perr := parseManifest(data)
+		if perr != nil || m.PayloadSha256 != wantSha {
+			return false
+		}
 	}
 	return true
 }
@@ -221,15 +272,51 @@ func main() {
 	noBrowser := flag.Bool("no-browser", false, "不自动打开浏览器")
 	flag.Parse()
 
-	site, err := findSite(*siteFlag)
-	if err != nil {
-		fmt.Println(err.Error())
-		os.Exit(1)
-	}
+	// 单文件渠道（docs/packaging.md §5）：无显式 -site 时先走自解压；
+	// 命中已运行的同版本实例直接复用退出；失败回退旧查找不阻断启动。
+	explicitSite := *siteFlag != "" || os.Getenv("PLANET_SITE") != ""
+	site := ""
+	payloadSha := ""
 	portFile := filepath.Join(exeDir(), PortFileName)
+	if !explicitSite && hasEmbeddedPayload() {
+		res, rerr := resolveEmbedded()
+		if rerr != nil {
+			fmt.Printf("自解压 payload 失败，回退到旧查找：%v\n", rerr)
+		} else if res.runningPort > 0 {
+			ver := AppVersion
+			if res.runningVersion != "" && res.runningVersion != AppVersion {
+				ver = "更新版本 " + res.runningVersion
+			} else if res.runningBuild != "" && res.runningBuild != Build {
+				// 已有更新版本在运行：打开它的页面，本进程不解压、不覆盖、不另起服务。
+				ver = "更新版本（构建 " + res.runningBuild + "）"
+			}
+			urlVer := AppVersion
+			if res.runningVersion != "" {
+				urlVer = res.runningVersion
+			}
+			url := fmt.Sprintf("http://127.0.0.1:%d/?v=%s", res.runningPort, urlVer)
+			fmt.Printf("星球推演 %s 已启动。\n%s\n", ver, url)
+			if !*noBrowser && !openBrowser(url) {
+				fmt.Println("请在浏览器中打开上面的地址。")
+			}
+			return
+		} else {
+			site = res.siteDir
+			payloadSha = res.payloadSha256
+			portFile = filepath.Join(res.stateDir, PortFileName)
+		}
+	}
+	if site == "" {
+		var err error
+		site, err = findSite(*siteFlag)
+		if err != nil {
+			fmt.Println(err.Error())
+			os.Exit(1)
+		}
+	}
 	build := []byte(Build)
 
-	port, listener, err := startLocal(site, portFile, build)
+	port, listener, err := startLocal(site, portFile, build, payloadSha)
 	if err != nil {
 		fmt.Printf("本机服务启动失败，%v\n", err)
 		os.Exit(1)

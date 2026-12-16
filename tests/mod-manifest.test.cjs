@@ -200,3 +200,59 @@ test('schema and unknown declarations fail closed on import and snapshot restore
     }
     assert.throws(()=>M.validate(mod('bad',{rules:{accent:'red'}})),/值无效/);
 });
+
+test('real world package round trip retains a validated mod snapshot', async () => {
+    const context = vm.createContext({Blob,DataView,TextDecoder,TextEncoder,Uint8Array,URL,queueMicrotask});
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/world-package.js'),'utf8'),context);
+    const {WorldPackage} = context;
+    const engineVersion='1.4.11', rulesVersion='test-rules';
+    const state={seed:81,modSnapshot:[mod('jade',{rules:{roadColor:'#036549'}})]};
+    const file=await WorldPackage.encode({engineVersion,rulesVersion,state,people:[],markers:[],names:{}},{});
+    let checked=false;
+    const restored=await WorldPackage.decode(file,{
+        engineVersion,rulesVersion,assets:{},validatePeople(){},
+        validateState(s) {
+            assert.equal(env.ModManifest.restore(s.modSnapshot).roadColor,'#036549');
+            checked=true;
+        }
+    });
+    assert.ok(checked);
+    assert.deepEqual(JSON.parse(JSON.stringify(restored.state.modSnapshot)),state.modSnapshot);
+});
+
+test('wizard shallow copy keeps manual answers and a separate blank state gets presets once',async()=>{
+    const pkg=mod('days',{rules:{'preset.day':'20'}});
+    const result={current:0,profiles:[{name:'demo',order:['days@1.0.0']}],packages:[pkg],revision:0};
+    const get=()=>{const request={result};queueMicrotask(()=>request.onsuccess());return request;};
+    const db={transaction:()=>({objectStore:()=>({get})})};
+    const element=()=>({before(){},addEventListener(){},querySelector:()=>({})});
+    let prompts=0;
+    const G={ModManifest:env.ModManifest,Config:{APP_VERSION:game,Q:[{id:'day',o:[['20']]}]},
+        document:{createElement:element,getElementById:id=>id==='homeCreate'?element():null,body:{append(){}}},
+        WorldStore:{openDb:async()=>db},structuredClone,confirm:()=>{prompts++;return true;}};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/mod-manager.js'),'utf8'),G);
+    await G.NativeMods.ready;
+    const choose=G.NativeMods.selection(),st={a:{}},blank={a:{}};
+    choose(st);
+    assert.equal(st.a.day,'20');
+    st.a.day='26';
+    const copy={...st};
+    choose(copy);
+    assert.equal(copy.a.day,'26');
+    assert.equal(copy.modSnapshot[0].id,'days');
+    choose(blank);
+    assert.equal(blank.a.day,'20');
+    assert.equal(prompts,1);
+});
+
+test('creator CLI checks both published examples',t=>{
+    const root=path.join(__dirname,'../docs/examples');
+    const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'planet-example-'));
+    t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
+    const zip=path.join(dir,'oasis.zip');
+    fs.writeFileSync(zip,require('fflate').zipSync(Object.fromEntries(
+        fs.readdirSync(path.join(root,'oasis')).filter(n=>n.endsWith('.json')).map(n=>[n,fs.readFileSync(path.join(root,'oasis',n))]))));
+    const out=require('node:child_process').execFileSync(process.execPath,
+        [path.join(__dirname,'../docs/check-mod.cjs'),path.join(root,'theme/mod.json'),zip],{encoding:'utf8'});
+    assert.match(out,/example.oasis.*example.jade.*accent/);
+});

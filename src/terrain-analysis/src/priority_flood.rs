@@ -14,6 +14,8 @@ struct PriorityFlood {
     elevation: Vec<f32>,
     ocean: Vec<u8>,
     outlets: Vec<f32>,
+    outlet_levels: Vec<f32>,
+    outlet_mask: Vec<u8>,
     filled: Vec<f32>,
     from: Vec<i32>,
     order: Vec<i32>,
@@ -26,13 +28,15 @@ impl PriorityFlood {
         let Some(cells) = width.checked_mul(height) else {
             return false;
         };
-        if cells == 0 || cells > isize::MAX as usize / 4 {
+        if cells == 0 || cells > isize::MAX as usize / 8 {
             return false;
         }
         self.width = width;
         self.elevation.resize(cells, 0.0);
         self.ocean.resize(cells, 0);
         self.outlets.resize(cells, f32::NAN);
+        self.outlet_levels.resize(cells, 0.0);
+        self.outlet_mask.resize(cells, 0);
         self.filled.resize(cells, 0.0);
         self.visited.resize(cells, 0);
         self.visited.fill(0);
@@ -47,19 +51,38 @@ impl PriorityFlood {
     }
 
     fn run(&mut self, drawn_shore: bool) -> usize {
+        self.run_inner(drawn_shore, false)
+    }
+
+    fn run_inner(&mut self, drawn_shore: bool, masked: bool) -> usize {
         let grid = Grid {
             width: self.width,
             cells: self.elevation.len(),
         };
         let tracked = !self.from.is_empty();
-        for (index, &outlet) in self.outlets.iter().enumerate() {
-            if outlet.is_nan() && !grid.is_pole(index) {
-                continue;
-            }
-            let level = if outlet.is_nan() {
-                self.elevation[index]
+        for index in 0..self.elevation.len() {
+            // Masked 模式：出口由 JS 按业务规则算成 levels+mask 两块数组整表传来，
+            // 种子判定与堆入在本内核里做（原 JS 逐格回调写 WASM 内存的那圈到此为止）。
+            // 极行格子例外保留：掩码为 0 也以自身高程为种子。
+            let level = if masked {
+                if self.outlet_mask[index] == 0 && !grid.is_pole(index) {
+                    continue;
+                }
+                if self.outlet_mask[index] != 0 {
+                    self.outlet_levels[index]
+                } else {
+                    self.elevation[index]
+                }
             } else {
-                outlet
+                let outlet = self.outlets[index];
+                if outlet.is_nan() && !grid.is_pole(index) {
+                    continue;
+                }
+                if outlet.is_nan() {
+                    self.elevation[index]
+                } else {
+                    outlet
+                }
             };
             self.filled[index] = level;
             self.visited[index] = 1;
@@ -242,6 +265,9 @@ pub extern "C" fn flood_buffer(slot: u32) -> usize {
             3 => flood.filled.as_mut_ptr() as usize,
             4 => flood.from.as_mut_ptr() as usize,
             5 => flood.order.as_mut_ptr() as usize,
+            // 6/7 为掩码版出口（levels+mask），只增不改既有槽位编号。
+            6 => flood.outlet_levels.as_mut_ptr() as usize,
+            7 => flood.outlet_mask.as_mut_ptr() as usize,
             _ => 0,
         }
     })
@@ -250,4 +276,9 @@ pub extern "C" fn flood_buffer(slot: u32) -> usize {
 #[no_mangle]
 pub extern "C" fn flood_run(drawn_shore: u32) -> usize {
     FLOOD.with(|flood| flood.borrow_mut().run(drawn_shore != 0))
+}
+
+#[no_mangle]
+pub extern "C" fn flood_run_masked(drawn_shore: u32) -> usize {
+    FLOOD.with(|flood| flood.borrow_mut().run_inner(drawn_shore != 0, true))
 }

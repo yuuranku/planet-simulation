@@ -6,11 +6,11 @@ const vm = require('node:vm');
 
 function history({ known = false, seed = 1, end = 500, arrivals = 200, unknownNeighbor = false, regions = 2, event = null, allCities = false, targetCountries = 80, site = path.join(__dirname, '../site/engine') } = {}) {
   const G = {}; G.self = G; vm.createContext(G);
-  for (const f of ['noise', 'libraries', 'society', 'human-rules', 'human-anchors', 'human-population', 'human-economy', 'human-fortifications', 'holy-war', 'history/date', 'military', 'navigation-overland', 'history/administration', 'history/regions', 'history/territory', 'history/peoples', 'history/works-sim', 'history/cities', 'naming', 'history/polity']) {
+  for (const f of ['noise-core', 'noise', 'libraries', 'society', 'human-rules', 'human-anchors', 'human-population', 'human-economy', 'human-fortifications', 'holy-war', 'history/date', 'military', 'navigation-overland', 'history/administration', 'history/regions', 'history/territory', 'history/peoples', 'history/works-sim', 'history/cities', 'naming', 'history/polity']) {
     let source=fs.readFileSync(path.join(site, 'core', f + '.js'), 'utf8');
     if(event&&f==='history/polity'){
-      source=source.replace('const rndU = mulberry32((h.seed | 0) + 4242)', 'const rndU = () => 0');
-      source=source.replace('      const fortPopulation =', '      if(G.scenario)G.scenario({y,P,owner,cult,dynasty,crisis,unrestStep,setOwner,unrest,calmUntil,events,countrySlots});\n      const fortPopulation =');
+      source=source.replace('const rndU = mulberry32Pol((h.seed | 0) + 4242)', 'const rndU = () => 0');
+      source=source.replace('  const fortPopulation =', '  if(G.scenario)G.scenario({y,P:PPol,owner,cult,dynasty,crisis,unrestStep,setOwner,unrest,calmUntil,events,countrySlots});\n  const fortPopulation =');
     }
     vm.runInContext(source, G);
   }

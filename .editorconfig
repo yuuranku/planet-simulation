@@ -21,3 +21,9 @@ charset = unset
 end_of_line = unset
 insert_final_newline = unset
 trim_trailing_whitespace = unset
+
+# 与 .gitattributes 中 `site/** -text` 保持一致，避免编辑器保存 site/ 既有 CRLF 手工文件时触发整文件翻行尾 diff
+[site/**]
+end_of_line = unset
+insert_final_newline = unset
+trim_trailing_whitespace = unset

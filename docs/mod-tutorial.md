@@ -57,7 +57,7 @@ macOS / Linux 在同一目录运行 `zip -X indigo-1.1.0.zip mod.json map.json`�
 
 [绿洲扩展](examples/oasis/mod.json)依赖[青玉](examples/theme/mod.json)，覆盖强调色。道路、图标和城镇配色在 [map.json](examples/oasis/map.json)，日长在 [wizard.json](examples/oasis/wizard.json)。进入 docs/examples/oasis，选中三个 JSON 压缩为 oasis.zip，或运行 `zip -X oasis.zip mod.json map.json wizard.json`。
 
-安装 Node.js 22 或更新版本。在仓库根目录运行以下命令，无需启动游戏或安装依赖。
+安装 Node.js 22 或更新版本。在仓库根目录运行以下命令，无需启动游戏。使用源码仓库时，先运行 `npm ci` 和 `npm run build:all`，将 `src/mod-manifest.ts` 与 `src/ui/mod-manager.ts` 等源码构建为网页脚本。
 
 ```sh
 node docs/check-mod.cjs docs/examples/theme/mod.json docs/examples/oasis/oasis.zip

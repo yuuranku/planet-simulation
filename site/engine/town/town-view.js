@@ -2435,7 +2435,7 @@
       }
       const s = cam2.s, k = cam2.dpr * s, px = 1 / s;
       c.setTransform(k, 0, 0, k, cam2.dpr * (cam2.w / 2 - cam2.cx * s), cam2.dpr * (cam2.h / 2 - cam2.cy * s));
-      if(!sk)return this.region && this.drawRegion(c,cam2,px);
+      if(!sk) { this.labelHits = []; return this.region && this.drawRegion(c,cam2,px); }
       const H = sk.half;
       c.save();
       c.imageSmoothingEnabled = true;
@@ -3182,7 +3182,7 @@
       if (self.TownWorkGrounds && this.wonderInput && this.wonderInput.workSite) {
         self.TownWorkGrounds.drawWorldLayer(c, sk, this.wonderInput, s, px, this);
       }
-    if (sk.sitePlan?.kind === "heritage") drawHeritageGrounds(c, sk, this.wonderInput.heritage, px);
+    if (sk.sitePlan?.kind === "heritage" && this.wonderInput) drawHeritageGrounds(c, sk, this.wonderInput.heritage, px);
     if (self.TownNaturalGrounds && this.wonderInput && this.wonderInput.naturalSite) {
         self.TownNaturalGrounds.drawWorldLayer(c, sk, this.wonderInput, s, px, this);
       }
@@ -3410,7 +3410,7 @@
     const sp = skeleton.sitePlan;
     const cx = sp?.cx ?? skeleton.center[0], cy = sp?.cy ?? skeleton.center[1];
     if (skeleton.remnants || sp?.kind === "heritage") {
-      const span = Math.max(300, sp.radius * 2.7);
+      const span = Math.max(300, (sp?.radius || 120) * 2.7);
       return { cx, cy, width: span, height: span };
     }
     if (wonderSite) {
@@ -4106,6 +4106,8 @@
   // 独立实景没有分块详情，重访可直接复用地形和构筑物。每个世界只保留最近三幅。
   const siteCache = new WeakMap();
   let siteKey = null;
+  let workerSyncedJob = -1;
+  let pendingAudit = false;
   function viewKind() {
     if(opts?.inputType==="deepCityInput")return opts.inputArgs.layerKind==="cave"?"地下城镇":"海底城镇";
     if (opts?.inputType === "naturalInput") return "自然奇观";
@@ -4339,8 +4341,9 @@
       } else if (act === "wonderPin") {
         const w = opts.host && opts.host.data && (opts.host.data.wonders || []).find((x) => x.id === b.dataset.wid);
         if (w && opts.host && opts.host.addPoiMarker) {
-          opts.host.addPoiMarker(w.x, w.y, `${w.name} \xB7 ${w.form || "\u5947\u89C2"}`);
-          opts.host.toast && opts.host.toast(`\u5DF2\u5728\u5730\u56FE\u4E0A\u6807\u8BB0\u300C${w.name}\u300D`);
+          const nm = opts.host.nameOf ? opts.host.nameOf("wonder:" + w.id, w.name) : w.name;
+          opts.host.addPoiMarker(w.x, w.y, `${nm} \xB7 ${w.form || "\u5947\u89C2"}`);
+          opts.host.toast && opts.host.toast(`\u5DF2\u5728\u5730\u56FE\u4E0A\u6807\u8BB0\u300C${nm}\u300D`);
         }
       } else if (act === "workSeg") {
         const wk = opts.host && opts.host.data && (opts.host.data.works || []).find((x) => x.id === b.dataset.wkid);
@@ -4448,7 +4451,7 @@
       return;
     }
     const key = kind + "|" + text;
-    const l = skeleton.labels.find(l=>l.kind===kind && l.text===text);
+    const l = skeleton && skeleton.labels ? skeleton.labels.find(l=>l.kind===kind && l.text===text) : null;
     const original = l ? displayLabel(l, renderer.cityName) : text;
     const cur = labelNames[key] || original;
     const save = (v) => {
@@ -4647,11 +4650,13 @@
   function loadTags() {
     const T2 = ensureTags();
     if (!T2) return;
-    tagKey = opts.tagKey || "";
+    if (T2.flush) T2.flush();
+    const nextKey = opts.tagKey || "";
+    tagKey = nextKey;
     const doc = tagKey && self.Evidence.townDoc ? self.Evidence.townDoc(tagKey) : null;
     const o = opts;
     tagsReady.then(() => {
-      if (opts === o) T2.load(doc, []);
+      if (opts === o && tagKey === nextKey) T2.load(doc, []);
     });
   }
   function toggleTags() {
@@ -4690,6 +4695,9 @@
   function clampCam() {
     if (!skeleton) return;
     const H = skeleton.half, minS = Math.min(fitS(), Math.min(cam.w, cam.h) / (2 * H) * 0.9);
+    if (!Number.isFinite(cam.s) || cam.s <= 0) cam.s = minS;
+    if (!Number.isFinite(cam.cx)) cam.cx = 0;
+    if (!Number.isFinite(cam.cy)) cam.cy = 0;
     cam.s = Math.max(minS, Math.min(12, cam.s));
     cam.cx = Math.max(-H, Math.min(H, cam.cx));
     cam.cy = Math.max(-H, Math.min(H, cam.cy));
@@ -4769,7 +4777,11 @@
       if (last) {
         cam.cx -= (mx - last.mx) / cam.s;
         cam.cy -= (my - last.my) / cam.s;
-        zoomAt(d / last.d, mx, my);
+        if (last.d > 1e-3 && d > 1e-3) {
+          zoomAt(d / last.d, mx, my);
+        } else {
+          schedule();
+        }
       }
       last = { d, mx, my };
     });
@@ -4818,22 +4830,45 @@
       worker.onmessage = (e) => onWorker(e.data);
       worker.onerror = (e) => {
         busy = false;
+        syncOnlyJob = -1;
+        requested.clear();
+        pendingAudit = false;
+        workerSyncedJob = -1;
+        if (worker) {
+          try { worker.terminate(); } catch (_err) {}
+          worker = null;
+        }
         status(viewKind() + "生成失败：" + (e.message || "线程错误"));
       };
     }
     return worker;
   }
-  var BUILD = "1705mods";
+  var BUILD = "1705-town6";
+  let syncOnlyJob = -1;
   function onWorker(m) {
     if (m.job !== job) return;
     if (m.type === "error") {
       busy = false;
-      status(viewKind() + "生成失败：" + m.message.split("\n")[0]);
+      syncOnlyJob = -1;
+      requested.clear();
+      pendingAudit = false;
+      status(viewKind() + "生成失败：" + String(m.message || "未知错误").split("\n")[0]);
       console.error(m.message);
       return;
     }
     if (m.type === "skeleton") {
       busy = false;
+      const isSyncOnly = m._syncOnly || syncOnlyJob === job;
+      if (syncOnlyJob === job) syncOnlyJob = -1;
+      if (!m._fromCache) workerSyncedJob = job;
+      if (isSyncOnly) {
+        if (pendingAudit) {
+          pendingAudit = false;
+          if (worker) worker.postMessage({ type: "audit", job });
+        }
+        requestDetails();
+        return;
+      }
       skeleton = m.skeleton;
       cityExtent = layoutBounds(skeleton, input);
       metrics.workerSkeletonMs = metrics.cacheHit ? 0 : skeleton.timings.total;
@@ -4845,10 +4880,12 @@
       requested.clear();
       lru = [];
       if (siteKey) {
-        const cache = siteCache.get(opts.host.data);
-        cache.delete(siteKey);
-        cache.set(siteKey, skeleton);
-        if (cache.size > 3) cache.delete(cache.keys().next().value);
+        const cache = opts?.host?.data && siteCache.get(opts.host.data);
+        if (cache) {
+          cache.delete(siteKey);
+          cache.set(siteKey, skeleton);
+          if (cache.size > 3) cache.delete(cache.keys().next().value);
+        }
       }
       syncAxes();
       resize();
@@ -4919,6 +4956,17 @@
       requested.delete(id);
     }
   }
+  function ensureWorkerSynced(forAudit) {
+    if (worker && workerSyncedJob === job) return true;
+    if (!input) return false;
+    if (forAudit) pendingAudit = true;
+    if (busy) return false;
+    const w = getWorker();
+    busy = true;
+    syncOnlyJob = job;
+    w.postMessage({ type: "skeleton", job, input, axes, variant });
+    return false;
+  }
   function requestDetails() {
     clearTimeout(detailTimer);
     if (!skeleton || busy || cam.s < 0.33 || requested.size) return;
@@ -4927,6 +4975,7 @@
       if (job !== detailJob || !skeleton || !box2 || box2.hidden || busy || cam.s < 0.33 || requested.size) return;
       const ids = renderer.visibleIds(cam, 0.3).filter((id) => !renderer.hasDetail(id));
       if (!ids.length) return;
+      if (!ensureWorkerSynced(false)) return;
       const blocks = skeleton.blocks;
       ids.sort((a, b) => dist2(blocks[a].bbox) - dist2(blocks[b].bbox));
       const take = ids.slice(0, MOBILE ? 100 : 240);
@@ -4996,25 +5045,38 @@
     metrics.t0 = performance.now();
     status("正在生成" + viewKind() + "…");
     job++;
+    pendingAudit = false;
+    syncOnlyJob = -1;
+    if (worker && busy) {
+      worker.terminate();
+      worker = null;
+      busy = false;
+      workerSyncedJob = -1;
+    } else if (worker) {
+      worker.postMessage({ type: "cancel" });
+      workerSyncedJob = -1;
+    }
     metrics.tSkeletonSent = performance.now();
     metrics.detailBlocks = 0;
     metrics.detailWorkerMs = 0;
     const city = input.city, site = city.heritage || city.naturalSite || city.workSite || city.wonderSite;
+    const cacheableSite = site && (!city.heritage || city.heritage.ruined != null);
     siteKey = null;
     metrics.cacheHit = false;
-    if (site && opts.host.data) {
+    if (cacheableSite && opts?.host?.data) {
       const world = opts.host.data;
       if (!siteCache.has(world)) siteCache.set(world, new Map());
       siteKey = JSON.stringify([input.key, site, city.lib, axes, variant]);
       const cached = siteCache.get(world).get(siteKey);
       if (cached) {
         metrics.cacheHit = true;
-        onWorker({ type: "skeleton", job, skeleton: cached });
+        onWorker({ type: "skeleton", job, skeleton: cached, _fromCache: true });
         return;
       }
     }
     const w = getWorker();
     busy = true;
+    pendingAudit = false;
     w.postMessage({ type: "skeleton", job, input, axes, variant });
   }
   function syncAxes() {
@@ -5068,7 +5130,7 @@
       </dl><p class="town-poi-prose">按每户 ${h.household} 人、${h.unitArea} 平方米楼面估算。只计城内和沿街近郊住宅，扣除店面、货栈及公共建筑。${h.capacity<population?"居民较密，图内住宅低于参考面积标准。":""}</p></section>`;
   }
   function refugePanel(r) {
-    if (!r?.rows) return "";
+    if (!r?.rows?.length) return "";
     const heat={mana:"魔力炉井",geothermal:"地热泉",ley:"灵脉暖塔"}[r.heatSource];
     const supply=r.supplySource==="coast"?"海岸":"谷地";
     const name={monastery:"白昼隐修城",geothermal:"地热谷城",dome:"冰穹城"}[r.kind];
@@ -5259,21 +5321,22 @@
     const selectedPlot = sk?.wonderPrecincts?.find(pr => pr.wonderId === selW?.id);
     const plotDimensions = selectedPlot && ['urban', 'suburban', 'harbor'].includes(selectedPlot.mode)
       ? f("园区用地", Math.round(selectedPlot.bw) + " × " + Math.round(selectedPlot.bd) + " m") : "";
+    const hostName = (k, fb) => opts && opts.host && typeof opts.host.nameOf === "function" ? opts.host.nameOf(k, fb) : fb;
     const wonderBlock = cwList.length || mwList.length ? `<section class="town-sec">
-      ${cwList.length ? `<h4>\u57CE\u4E2D\u5947\u89C2</h4><div class="town-poi-list">${cwList.map((w) => `<button class="town-poi-item${selW && selW.id === w.id ? " on" : ""}" data-act="focusWonder" data-wid="${esc(w.id)}"><span>${esc(w.name)}</span><em>${esc(stLabel[w.now] || w.form || "")}</em></button>`).join("")}</div>` : ""}
+      ${cwList.length ? `<h4>\u57CE\u4E2D\u5947\u89C2</h4><div class="town-poi-list">${cwList.map((w) => `<button class="town-poi-item${selW && selW.id === w.id ? " on" : ""}" data-act="focusWonder" data-wid="${esc(w.id)}"><span>${esc(hostName("wonder:" + w.id, w.name))}</span><em>${esc(stLabel[w.now] || w.form || "")}</em></button>`).join("")}</div>` : ""}
       ${selW ? `<dl class="town-facts" style="margin-top:8px">${f("\u5F62\u5236", esc(selW.form || "\u5947\u89C2"))}${f("\u8425\u9020\u5E74\u4EE3", esc(`${fmtD(selW.start)}\u2013${selW.done ? fmtD(selW.done) : "\u672A\u7ADF"}`))}${f("\u8425\u9020\u56FD", esc(selW.builder && selW.builder.country || "\u2014"))}${f("史载主体尺度", esc(selW.size ? `${selW.size.w}\xD7${selW.size.d}m \xB7 \u9AD8${selW.size.h}m` : "\u2014"))}${plotDimensions}</dl>${selW.legend ? `<p class="town-poi-prose">${esc(selW.legend)}</p>` : ""}<div class="town-route" style="margin-top:6px"><button data-act="wonderTimeline" data-wid="${esc(selW.id)}">\u65F6\u95F4\u7EBF\u56DE\u671B</button><button data-act="wonderPin" data-wid="${esc(selW.id)}">\u6807\u8BB0</button></div>` : ""}
-      ${mwList.length ? `<h4 style="margin-top:8px">\u4F34\u751F\u57CE\u57DF\u5DE5\u7A0B</h4><p class="town-chips">${mwList.map((m) => `<span class="main">${esc(m.name)}</span>`).join("")}</p>` : ""}
+      ${mwList.length ? `<h4 style="margin-top:8px">\u4F34\u751F\u57CE\u57DF\u5DE5\u7A0B</h4><p class="town-chips">${mwList.map((m) => `<span class="main">${esc(hostName("work:" + m.id, m.name))}</span>`).join("")}</p>` : ""}
     </section>` : "";
     const nearby = [];
     if (!isFort && opts.idx >= 0) {
       for (const nat of opts.host.data.naturals || []) {
-        if (nat.cities?.includes(opts.idx)) nearby.push([nat.name, nat.impact]);
+        if (nat.cities?.includes(opts.idx)) nearby.push([hostName("natural:" + nat.id, nat.name), nat.impact]);
       }
       for (const work of opts.host.data.works || []) {
         const seg = work.segs.find(s => s.cities?.includes(opts.idx) && self.DataWorks.strength(s.now));
         if (!seg) continue;
         const effect = self.DataWorks.effects(self.DataWorks.BY_ID[work.proto], seg.now, seg);
-        nearby.push([work.name, self.PoiUI.workEffects(effect, seg.now).join("，")]);
+        nearby.push([hostName("work:" + work.id, work.name), self.PoiUI.workEffects(effect, seg.now).join("，")]);
       }
     }
     const factsWithWc = wc ? [["\u5947\u89C2\u57CE", (wc.nick || wc.name) + (wc.kind === "underground" ? "\uFF08\u53EF\u5207\u6362\u5730\u4E0B\u5C42\uFF09" : "")], ...facts] : facts;
@@ -5307,8 +5370,9 @@
     inf.scrollTop = scroll;
   }
   function runAudit() {
-    if (!worker || !skeleton) return;
+    if (!skeleton) return;
     status("\u6B63\u5728\u9010\u5757\u751F\u6210\u5E76\u68C0\u67E5\u2026");
+    if (!ensureWorkerSynced(true)) return;
     worker.postMessage({ type: "audit", job });
   }
   async function open(o) {
@@ -5347,6 +5411,8 @@
     h.dataset.nameId = o.nameId || "city:" + o.idx;
     resize();
     renderer.sk = null;
+    renderer.labelHits = [];
+    pendingAudit = false;
     renderer._workAnchor = renderer._naturalAnchor = null;
     renderer.wonderInput = null;
     renderer.underground = false;
@@ -5356,13 +5422,26 @@
     status("正在读取" + viewKind() + "地形…");
     renderInfo();
     const myJob = ++job;
+    syncOnlyJob = -1;
     if (worker && busy) {
       worker.terminate();
       worker = null;
       busy = false;
+      workerSyncedJob = -1;
+    } else if (worker) {
+      worker.postMessage({ type: "cancel" });
+      workerSyncedJob = -1;
     }
     const t1 = performance.now();
-    const m = await o.host.call(o.inputType || "cityInput", o.inputArgs ? { ...o.inputArgs, worldKey: o.host.worldKey() } : { idx: o.idx, worldKey: o.host.worldKey() });
+    let m;
+    try {
+      m = await o.host.call(o.inputType || "cityInput", o.inputArgs ? { ...o.inputArgs, worldKey: o.host.worldKey() } : { idx: o.idx, worldKey: o.host.worldKey() });
+    } catch (err) {
+      if (myJob !== job || opts !== o) return;
+      status(viewKind() + "载入失败：" + (err?.message || "地形读取出错"));
+      console.error(err);
+      return;
+    }
     if (myJob !== job || opts !== o) return;
     input = m && m.data;
     metrics.inputMs = +(performance.now() - t1).toFixed(1);
@@ -5372,7 +5451,15 @@
       return;
     }
     renderInfo();
-    const layout = await prepareLayout(input, o.store?.get());
+    let layout;
+    try {
+      layout = await prepareLayout(input, o.store?.get());
+    } catch (err) {
+      if (myJob !== job || opts !== o) return;
+      status(viewKind() + "载入失败：" + (err?.message || "布局参数出错"));
+      console.error(err);
+      return;
+    }
     if (myJob !== job || opts !== o) return;
     ({ axes, variant, labelNames } = layout);
     o._stored = layout.restored;
@@ -5381,15 +5468,24 @@
   }
   function close() {
     if (!box2 || box2.hidden) return;
-    if (tagsUI && tagsUI.isOpen) tagsUI.toggle(false);
+    if (tagsUI) {
+      if (tagsUI.flush) tagsUI.flush();
+      if (tagsUI.isOpen) tagsUI.toggle(false);
+    }
+    tagKey = "";
     box2.hidden = true;
     if (tagsUI) tagsUI.sync();
     document.body.classList.remove("town-open");
     job++;
+    syncOnlyJob = -1;
     if (worker && busy) {
       worker.terminate();
       worker = null;
       busy = false;
+      workerSyncedJob = -1;
+    } else if (worker) {
+      worker.postMessage({ type: "cancel" });
+      workerSyncedJob = -1;
     }
     const o = opts;
     opts = null;
@@ -5401,7 +5497,10 @@
     const w = createWorker();
     try {
       return await new Promise((res, rej) => {
-        w.onmessage = (e) => res(e.data.result);
+        w.onmessage = (e) => {
+          if (e.data && e.data.type === "error") rej(new Error(e.data.message || "分类计算失败"));
+          else res(e.data && e.data.result);
+        };
         w.onerror = (e) => rej(e);
         w.postMessage({ type: "classify", job: -9, input: m.data });
       });

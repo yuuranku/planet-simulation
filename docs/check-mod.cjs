@@ -1,5 +1,13 @@
 const fs = require('node:fs/promises');
-global.window = {};
+const {existsSync} = require('node:fs');
+const path = require('node:path');
+for (const file of ['core/mod-manifest.js','app/config.js']) {
+    if (!existsSync(path.join(__dirname,'../site/engine',file))) {
+        console.error('缺少构建产物，请先运行 npm ci 和 npm run build:all');
+        process.exit(1);
+    }
+}
+global.window = globalThis;
 require('../site/engine/core/mod-manifest.js');
 require('../site/engine/app/config.js');
 const {APP_VERSION, Q} = window.Config;

@@ -423,12 +423,12 @@
         progress('气候分类', 0.76);
         const up = (a: any) => P.upsample(a, cW, cH, W, H);
         const tShift = Number(cfg.temperatureOffset ?? 0), pMul = Number(cfg.precipitationMultiplier ?? 1);
-        const Ts = K.T0.map((a: any) => {
+        const Ts = K.T0.map((a: ArrayLike<number>) => {
             const out = Float32Array.from(up(a));
             if (tShift) for (let i = 0; i < out.length; i++) out[i] += tShift;
             return out;
         });
-        const Ps = K.Ps.map((a: any) => {
+        const Ps = K.Ps.map((a: ArrayLike<number>) => {
             const out = Float32Array.from(up(a));
             if (pMul !== 1) for (let i = 0; i < out.length; i++) out[i] *= pMul;
             return out;

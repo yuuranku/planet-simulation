@@ -74,5 +74,14 @@
     "culture.assimilation": "0.8",
     "religion.spread": "1.2",
     "history.birthRate": "1.1"
-  }
+  },
+  "periods": [
+    {
+      "label": "沿岸信仰传播兴盛",
+      "target": "religion.spread",
+      "until": 1500,
+      "value": 1.7,
+      "from": 1200
+    }
+  ]
 }

@@ -10,10 +10,10 @@
         // 历史一路自由推演到现在：不再向事先生成的地图收拢；现在的政治地图由历史的终局写回（见 apply.js）
         const T0 = E + TICK, TG = Infinity;
         const v = new Float64Array(nR + 1);
-        const habitable = (r: any) => RPol.weight[r] > 0 && !peoples.closed[r];
+        const habitable = (r: number) => RPol.weight[r] > 0 && !peoples.closed[r];
         const ancientFallen = new Set();
         const NAMEBIG = 8 * scale;
-        const EMPN = Math.round(20 * scale); // 称帝所需的规模
+        const EMPN = Math.round((opt.fullTerrain.cfg.empireSize ?? 20) * scale); // 称帝所需的规模
         const stepStage = (y: any) => {
             for (let r = 1; r <= nR; r++) {
                 let s0 = sg[r];

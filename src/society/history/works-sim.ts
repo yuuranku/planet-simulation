@@ -14,7 +14,7 @@
     'use strict';
 
     const SCALE_MUL: any = { off: 0, modest: 0.62, normal: 1.0, grand: 1.48 };
-    const LABOR_COST: any = { small: 0.03, medium: 0.06, large: 0.11, huge: 0.17 };
+    const LABOR_COST: Record<string,number> = { small: 0.03, medium: 0.06, large: 0.11, huge: 0.17 };
 
     function mulberry32(a: number) {
         return function () {
@@ -109,6 +109,7 @@
     function create(ctx: any) {
         const { h, R, D, C, P, opt } = ctx;
         const nR = R.nR, nE = R.edges.length;
+        const settings = opt?.fullTerrain?.cfg;
         const scaleKey = (opt && opt.workScale) || 'normal';
         const scaleMul = SCALE_MUL[scaleKey] !== undefined ? SCALE_MUL[scaleKey] : 1.0;
         const active = !!(G.DataWorks && (h.histV | 0) >= 4 && scaleMul > 0);
@@ -311,7 +312,7 @@
                     const ef = G.DataWorks.baseEffect(proto, seg);
                     if (seg.state === 'build') {
                         // 在建期施加温和的征发民怨（强修大工叠荒年才容易爆起义）
-                        const uAdd = (ef.unrestBuild || LABOR_COST[proto.labor] || 0.04) * 0.72;
+                        const uAdd = (ef.unrestBuild || LABOR_COST[proto.labor] || 0.04) * 0.72 * (settings?.projectBurden ?? 1);
                         for (const r of seg.regions) {
                             if (r > 0 && r <= nR) laborUnrest[r] = Math.min(0.32, laborUnrest[r] + uAdd);
                         }
@@ -808,7 +809,7 @@
 
                 if (!candidates.length) continue;
                 // 触发概率随工程规模参数调节，避免刷爆
-                const openProb = Math.min(0.42, 0.13 * scaleMul * (q.n >= 16 ? 1.35 : 1.0));
+                const openProb = Math.min(0.42, 0.13 * (settings?.projectFrequency ?? 1) * scaleMul * (q.n >= 16 ? 1.35 : 1.0));
                 if (rnd() > openProb) continue;
 
                 let tot = 0;
@@ -817,7 +818,8 @@
                 for (const c of candidates) { pick -= c.score; if (pick <= 0) { chosen = c; break; } }
 
                 const { proto, plan }: any = chosen;
-                const dur = Math.round(proto.years[0] + rnd() * (proto.years[1] - proto.years[0]));
+                const years = proto.years[0] + rnd() * (proto.years[1] - proto.years[0]);
+                const dur = settings?.projectDuration === undefined ? Math.round(years) : Math.max(1, Math.round(years * settings.projectDuration));
                 const curRuler = q.rulers && q.rulers.length ? q.rulers[q.rulers.length - 1] : null;
                 const builder = {
                     p, q: q.id, lin: q.lin,

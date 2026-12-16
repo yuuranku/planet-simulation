@@ -114,7 +114,7 @@
         const t = den ? clamp01(-(ax * dx + ay * dy) / den) : 0;
         return [ax + t * dx, ay + t * dy];
     }
-    function nearestRoadKm(world: any, x: any, y: any) {
+    function nearestRoadKm(world: any, x: number, y: number) {
         const { W, H } = world.P, radius = world.cfg?.radius || 6371;
         const sx = 2 * M.PI * radius / W * M.max(0.05, M.cos((0.5 - y / H) * M.PI));
         const sy = M.PI * radius / H, roads = world.Cv.roads || {};

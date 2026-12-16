@@ -19,7 +19,7 @@
     const fmtMP = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MP' : Math.round(n / 1e3) + ' K';
     const fmtBytes = (n: number) => n >= 1 << 30 ? (n / (1 << 30)).toFixed(2) + ' GB' : n >= 1 << 20 ? (n / (1 << 20)).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB';
     const fmtTime = (s: number) => s < 60 ? Math.max(1, Math.round(s)) + ' 秒' : Math.round(s / 60) + ' 分钟';
-    const safeName = (s: any) => String(s || '星球').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60);
+    const safeName = (s: unknown) => String(s || '星球').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 60);
     const hex = (c: string): number[] => [1, 3, 5].map((i: number) => parseInt(c.slice(i, i + 2), 16));
     const toHex = (a: number[]) => '#' + a.map((v: number) => Math.round(Math.max(0, Math.min(255, v))).toString(16).padStart(2, '0')).join('');
     function ramp(stops: [number, string][], v: number): string {

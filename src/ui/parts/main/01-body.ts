@@ -1,7 +1,7 @@
     'use strict';
     const mainDollar = (id: any): any => document.getElementById(id);
     const escMain = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
-    const fmtPopMain = (n: any) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
+    const fmtPopMain = (n: number) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const SEASON_OVERLAYS = [['wind', '风向'], ['pressure', '气压'], ['currents', '冷暖洋流'], ['srivers', '季节河流']];
     const TOPICS = {

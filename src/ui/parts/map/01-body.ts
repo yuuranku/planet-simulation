@@ -202,7 +202,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         if (ct.tier === 'metropolis') return 'metro';
         return ct.tier === 'site' || ct.tier === 'city' ? ct.tier : 'town';
     }
-    const wonderRadius = (w: any, lv: any) => w.prestige >= 86 ? (lv >= 1 ? 8.2 : 7.4) : (lv >= 1 ? 7.2 : 6.6);
+    const wonderRadius = (w: {prestige:number}, lv: number) => w.prestige >= 86 ? (lv >= 1 ? 8.2 : 7.4) : (lv >= 1 ? 7.2 : 6.6);
     const naturalRadius = (n: any, lv: any) => n.prestige >= 88 ? (lv >= 1 ? 7.8 : 7) : (lv >= 1 ? 7 : 6.4);
     const byPrestige = (a: any, b: any) => (b.prestige || 0) - (a.prestige || 0);
 

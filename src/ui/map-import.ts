@@ -50,7 +50,7 @@ interface MapImportScope {
     }
     function html(st: any) {
         const d = state(st), m = d.input, accept = 'image/png,image/jpeg,image/webp,image/bmp,.png,.jpg,.jpeg,.webp,.bmp';
-        const slider = (key: any, label: any, min: any, max: any, step: any, value: any, out: any, note: any, outAttr: any) => `<div class="mi-slider"><label><span>${label}</span><input data-map-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"><b ${outAttr}>${out}</b></label><small${key === 'intervention' ? ' data-map-level' : ''}>${note}</small></div>`;
+        const slider = (key: string, label: string, min: any, max: any, step: any, value: any, out: any, note: any, outAttr: any) => `<div class="mi-slider"><label><span>${label}</span><input data-map-key="${key}" type="range" min="${min}" max="${max}" step="${step}" value="${value}"><b ${outAttr}>${out}</b></label><small${key === 'intervention' ? ' data-map-level' : ''}>${note}</small></div>`;
         return `<div class="q mi-wrap" data-map-import aria-busy="${d.pending}">
       <label class="mi-drop${m ? ' has' : ''}${d.pending ? ' busy' : ''}"><input data-map-file type="file" accept="${accept}" aria-label="${m || d.pending ? '更换世界地图图片' : '上传世界地图图片'}">
         <svg viewBox="0 0 48 48"><rect x="6" y="10" width="36" height="28" rx="4"/><path d="M6 32l10-10 8 7 6-5 12 9"/><circle cx="33" cy="18" r="3"/></svg>

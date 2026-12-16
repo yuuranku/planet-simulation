@@ -27,3 +27,15 @@ test("Hydro.simulate 全路径跑通且水系非空（JS 兜底）", () => {
   assert.ok(wet > 0, "有径流格");
   assert.ok(hydro.down && hydro.down.length === hydro.q.length, "下游方向场完整");
 });
+
+test('same seed: a mod changes the river threshold without changing upstream runoff', () => {
+  require(R + 'core/mod-manifest.js');
+  const baseline = Hydro.simulate(planet, derived, cfg, () => {});
+  const pack = { schema:1, id:'river.test', version:'1.0.0', name:'river',
+    gameVersions:[Config.APP_VERSION], rules:{'water.channelThreshold':'2'} };
+  const changed = Config.toCfg({...state,modSnapshot:[pack]});
+  const other = Hydro.simulate(planet, derived, changed, () => {});
+  assert.equal(other.qth,baseline.qth*2);
+  assert.deepEqual(other.q,baseline.q);
+  assert.equal(Config.toCfg(state).channelThreshold,undefined);
+});

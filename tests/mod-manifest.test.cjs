@@ -298,7 +298,7 @@ test('mod systems: generation controls in config are independent of questionnair
 
 test('regional writes: allow only bounded changes and cap the combined cost',()=>{
     const M=env.ModManifest, m=sample('agropolis'), rule=m.regions[0];
-    assert.equal(M.regionRules([m])[0].offset,.3);
+    assert.equal(M.plan([m]).regions[0].offset,.3);
     for(const patch of [{target:'cfg'},{field:'__proto__'},{low:300},{factor:Infinity},{offset:2},{callback:true}]){
         assert.throws(()=>M.validate({...m,regions:[{...rule,...patch}]}));
     }
@@ -319,7 +319,7 @@ test('library additions reach world generation and survive snapshots without mut
     assert.equal(cfg.speciesLibraries.at(-1).id,'estuary.folk');
     assert.equal(cfg.birthMultiplier,1.1);
     assert.equal(G.Config.toCfg(st).speciesLibraries.length,cfg.speciesLibraries.length);
-    assert.throws(()=>M.restore([m,{...m,id:'duplicate'}]),/重复/);
+    assert.throws(()=>M.restore([m,{...m,id:'duplicate',periods:undefined}]),/重复/);
     assert.throws(()=>M.validate({...m,libraries:[{...m.libraries[2],temperature:[8,-3]}]}));
     assert.throws(()=>M.validate({...m,libraries:[{...m.libraries[0],n:{cities:['<b>']}}]}));
 });
@@ -353,4 +353,24 @@ test('import reveals disabled packages and distinguishes future profile versions
         assert.match(nodes.get('footer').textContent,/仅支持组合格式 1/);
     }
     assert.throws(()=>env.ModManifest.validate(mod('bad',{name:'a\nb'})),/名称无效/);
+});
+
+test('polity and engineering rules preserve zero and enforce integral stages',()=>{
+    const M=env.ModManifest,G={ModManifest:M,HumanRules:{VERSION:1},Military:{validateRules:()=>({})}};
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/config.js'),'utf8'),{window:G,URLSearchParams});
+    const rules={'works.frequency':'0','works.duration':'2','works.burden':'0','politics.empireSize':'45','politics.republicStage':'6','history.unrest':'0.8'};
+    const cfg=G.Config.toCfg({...G.Config.defaults(),modSnapshot:[mod('effects',{rules})]});
+    assert.deepEqual([cfg.projectFrequency,cfg.projectDuration,cfg.projectBurden,cfg.empireSize,cfg.republicStage,cfg.unrestThreshold],[0,2,0,45,6,.8]);
+    assert.throws(()=>M.validate(mod('bad',{rules:{'politics.republicStage':'4.5'}})));
+});
+
+test('history periods: ordered, adjacent ranges accepted, overlaps and malformed data rejected',()=>{
+    const M=env.ModManifest, period={label:'new era',target:'history.birthRate',from:1200,until:1400,value:0};
+    const early=mod('early',{periods:[period]}), late=mod('late',{periods:[{...period,from:1400,until:1550}]});
+    const plan=M.plan([late,early]);
+    assert.equal(plan.periods[0].from,1200);
+    assert.equal(plan.periods[0].value,0);
+    assert.throws(()=>M.plan([early,{...early,id:'overlap'}]),/重叠/);
+    for(const change of [{from:-5},{from:1400},{until:2.5},{target:'constructor'},{label:'<img>'},{value:20},{script:true}])
+        assert.throws(()=>M.validate(mod('bad',{periods:[{...period,...change}]})));
 });

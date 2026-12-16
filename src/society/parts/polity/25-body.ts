@@ -386,7 +386,7 @@
                     continue;
                 if ((sg[r] || 0) < 2)
                     continue; // 尚无农耕定居的边地：没有可以揭竿的编户
-                const thr = st >= 5 ? 0.58 : 0.66;
+                const thr = (st >= 5 ? 0.58 : 0.66) * (opt.fullTerrain.cfg.unrestThreshold ?? 1);
                 if (u < thr || rndU() > (opt.fullTerrain.cfg.revoltMultiplier ?? 1) * REVOLT_K[st] * Math.min(0.6, u - thr + 0.04))
                     continue; // 民怨再高，十年里揭竿的机会也有上限
                 const q = PPol[p], cl = [r], seen = new Set(cl), maxN = Math.max(1, Math.min(8, Math.floor(q.n * 0.35)));
@@ -402,7 +402,7 @@
                     continue;
                 const c0 = cause[r], rtype = c0 === 3 ? 'ethnic' : c0 === 4 ? 'religious' : c0 === 5 ? 'loyalist' : 'peasant';
                 const seat = bigRegion(cl, y), civ = civOfNew(seat);
-                const revolution = cs[p] >= 7 && cl.includes(q.cap);
+                const revolution = cs[p] >= (opt.fullTerrain.cfg.republicStage ?? 7) && cl.includes(q.cap);
                 q.lastRevolt = y;
                 for (const k of cl) {
                     tradition[k] = Math.min(9, tradition[k] + 1);

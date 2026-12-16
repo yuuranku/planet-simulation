@@ -53,6 +53,6 @@ self.onmessage = async (event: MessageEvent) => {
         (postMessage as any)({ ...result, type: 'ready', bytes: png, mime, sourceWidth: decoded.width, sourceHeight: decoded.height }, [png.buffer, result.gray.buffer]);
     }
     catch (error: any) {
-        (postMessage as any)({ type: 'error', message: error.message || '图片处理失败，请更换图片重试。' });
+        postMessage({ type: 'error', message: error.message || '图片处理失败，请更换图片重试。' });
     }
 };

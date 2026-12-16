@@ -17,7 +17,7 @@ declare const G: any;
     const SANS_UI = '"Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", "Noto Sans CJK SC", sans-serif';
     const PRE = 0.12; // 史前在时间轴上所占的宽度
     const SPEEDS = [1, 3, 10];
-    const dateLabel = (time: any) => G.HistoryDate.label(time);
+    const dateLabel = (time: number) => G.HistoryDate.label(time);
     const shortDate = (time: any) => G.HistoryDate.shortLabel(time);
     const durationLabel = (span: any) => { const m = Math.max(0, Math.round(span * 12)); return `${Math.floor(m / 12)} 年${m % 12 ? ` ${m % 12} 个月` : ''}`; };
     let stateMonths: any = new Uint32Array(0);
@@ -972,6 +972,19 @@ declare const G: any;
         ownedN = new Int32Array(H.polities.length);
         polCap = new Int32Array(H.polities.length);
         ticks=H.events.filter(isMajor);
+        // Presentation annotations stay separate from canonical history indices.
+        const periods=tlApp.data?.cfg?.historyPeriods;
+        if(periods?.length){
+            for(const p of periods){
+                if(p.from>H.E)continue;
+                const note=G.HistoryDate.event({year:p.from,kind:'modPeriod',text:'【模组】'+p.label,major:true,r:0});
+                capEvents.push(note);
+                ticks.push(note);
+            }
+            const byTime=(a:{time:number},b:{time:number})=>a.time-b.time;
+            capEvents.sort(byTime);
+            ticks.sort(byTime);
+        }
         tickWidth=0;
         dirty = true;
     }

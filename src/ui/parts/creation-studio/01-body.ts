@@ -67,7 +67,7 @@
     catch (e) {
         return [];
     } };
-    const storeList = (a: any) => localStorage.setItem(LIST_KEY, JSON.stringify(a));
+    const storeList = (a: unknown) => localStorage.setItem(LIST_KEY, JSON.stringify(a));
     async function saveDraft(doc: any, thumb: any) {
         const id = doc.id, name = doc.name, W = doc.W;
         const countries = doc.countries.length, cities = doc.cities.length;

@@ -23,7 +23,7 @@ self.onmessage = async (event: MessageEvent) => {
         }
         const field = mask ? (self as any).Creation.coastField((self as any).Creation.coastSource(data.doc, data.base)) : null;
         const transfer = mask ? [mask.buffer, field.sdf.buffer, field.hard.buffer] : [];
-        (self as any).postMessage({ mask, field }, transfer);
+        (self as typeof self & {postMessage(data:unknown, transfer:Transferable[]):void}).postMessage({ mask, field }, transfer);
     }
     catch (e: unknown) {
         const msg = e && typeof e === 'object' && 'message' in e && (e as { message?: unknown }).message

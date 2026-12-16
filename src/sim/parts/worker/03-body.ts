@@ -558,7 +558,7 @@
         const anchors: any = {};
         for (const key of ['species', 'culture', 'language', 'religion', 'province']) {
             const fine = Cv[key + 'F'], raster = fine || Cv[key], width = fine ? 2 * Cv.W : Cv.W;
-            const scale = fine ? 1 : 2, points: any = anchors[key] = [], lengths: any[] = [];
+            const scale = fine ? 1 : 2, points: any = anchors[key] = [], lengths: number[] = [];
             for (let row = 0; row < raster.length; row += width) {
                 for (let x = 0; x < width;) {
                     const start = x, id = raster[row + x++];

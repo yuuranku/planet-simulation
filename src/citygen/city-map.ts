@@ -1080,7 +1080,7 @@ interface CityMapCreateOptions {
                     if (payload.schema !== 'world-atlas-city-map-v1' || payload.recipe?.id !== place.sourceId || payload.gridDigest !== gridDigest)
                         throw new Error('城市数据与当前世界不一致');
                     notify(`正在生成${place.name}…`);
-                    await new Promise<any>(resolve => requestAnimationFrame(resolve));
+                    await new Promise<number>(resolve => requestAnimationFrame(resolve));
                     if (current !== request)
                         return null;
                     let nextSeed = payload.recipe.seed;

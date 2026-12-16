@@ -219,7 +219,7 @@
     }
     const VERSION = '1.4.11'; // 区域生计、市场路网与海运。
     const APP_VERSION = '1.7.0.5';
-    const verOf = (f: any) => f && f.engineVersion ? String(f.engineVersion) : '';
+    const verOf = (f: {engineVersion?:unknown} | null | undefined) => f && f.engineVersion ? String(f.engineVersion) : '';
     const verCmp = (a: unknown, b: unknown) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); const len = Math.max(pa.length, pb.length, 3); for (let k = 0; k < len; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);
         if (d)
@@ -543,16 +543,16 @@
             out.era = out.endYear >= INDUSTRIAL_FROM ? 2 : 1;
             out.ageLabel = ageLabel(out.endYear);
         }
-        if (st.modSnapshot?.some((m:{scope?:string})=>m.scope==='cells')) out.modCells=true;
         if (st.modSnapshot?.length) {
-            const rules=G.ModManifest.restore(st.modSnapshot);
-            for(const {kind,...entry} of G.ModManifest.content(st.modSnapshot)){
+            const {rules,content,regions,periods,cells}=G.ModManifest.plan(st.modSnapshot);
+            if(cells)out.modCells=true;
+            for(const {kind,...entry} of content){
                 const key=kind==='culture'?'customLibraries':kind==='religion'?'customReligions':'speciesLibraries';
                 const existing=out[key]??(kind==='species'?[G.HumanRules.SPECIES[0]]:[]);
                 if(existing.some((d:{id:string})=>d.id===entry.id))throw Error('世界资料 ID 重复 '+entry.id);
                 out[key]=[...existing,JSON.parse(JSON.stringify(entry))];
             }
-            const regions=G.ModManifest.regionRules(st.modSnapshot);
+            if(periods.length)out.historyPeriods=periods;
             if(regions.length)out.regionRules=regions;
             out.modVisuals=G.ModManifest.pick(rules,'map','town');
             if(rules['agriculture.soilExponent'])out.soilExponent=Number(rules['agriculture.soilExponent']);
@@ -579,6 +579,12 @@
             if(rules['town.grid'])out.gridWeight=Number(rules['town.grid']);
             if(rules['history.revolt'])out.revoltMultiplier=Number(rules['history.revolt']);
             if(rules['history.famine'])out.famineMultiplier=Number(rules['history.famine']);
+            if(rules['works.frequency'])out.projectFrequency=Number(rules['works.frequency']);
+            if(rules['works.duration'])out.projectDuration=Number(rules['works.duration']);
+            if(rules['works.burden'])out.projectBurden=Number(rules['works.burden']);
+            if(rules['politics.empireSize'])out.empireSize=Number(rules['politics.empireSize']);
+            if(rules['politics.republicStage'])out.republicStage=Number(rules['politics.republicStage']);
+            if(rules['history.unrest'])out.unrestThreshold=Number(rules['history.unrest']);
             if(rules['agriculture.yield'])out.foodMultiplier=Number(rules['agriculture.yield']);
             if(rules['cities.urbanShare'])out.urbanShare=Number(rules['cities.urbanShare']);
             if(rules['roads.level'])out.transport=Number(rules['roads.level']);

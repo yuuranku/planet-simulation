@@ -122,7 +122,17 @@
         const SPREAD_N: Record<string, number> = { missionary: 1.35, ethnic: 1, syncretic: 0.85 }, SPREAD_S: Record<string, number> = { missionary: 1.15, ethnic: 1, syncretic: 0.8 };
         const relTypeOf = (f: any) => f >= 0 && RELS[f] ? RELS[f].type : null, relSpreadOf = (f: any) => f >= 0 && RELS[f] ? RELS[f].spread : null;
         const ethnicMul = (f: any, r: any) => relSpreadOf(f) === 'ethnic' && RELS[f].cult >= 0 && cult[r] !== RELS[f].cult ? 0.25 : 1; // 民族宗教：难以传给外族
+        function periodValueAt(target:string,y:number,base:number){
+            const periods=opt.fullTerrain.cfg.historyPeriods;
+            if(periods)for(const p of periods){
+                if(p.from>y)break;
+                if(p.target===target&&y<p.until)return p.value;
+            }
+            return base;
+        }
         function stepCR(y: any, gf: any) {
+            const assimilation=periodValueAt('culture.assimilation',y,opt.fullTerrain.cfg.assimilationMultiplier??1);
+            const spread=periodValueAt('religion.spread',y,opt.fullTerrain.cfg.spreadMultiplier??1);
             const started = Date.now();
             const influence = new Array(nR+1), influenceAt = (r: any) => influence[r] ||= regionEffects(r);
             const changeCulture = (r: any, c: any, fraction: any) => { setCult(r, c, y, fraction); influence[r]=null; };
@@ -174,7 +184,7 @@
                                 const lead = Math.max(0, sg[PPol[p].cap] - sg[r]), em = imperial.has(p) ? 1.5 : 1;
                                 pr = 0.016 * clampPol((y - linOwnSince[r] - 60) / 240, 0, 1) * (sg[r] >= 5 ? 1.3 : 1) * (1 + 0.45 * lead) * em;
                             }
-                            pr *= (opt.fullTerrain.cfg.assimilationMultiplier ?? 1) * G.HumanRules.multiplier(influenceAt(PPol[p].cap).assimilation) / G.HumanRules.multiplier(influenceAt(r).culturalResistance);
+                            pr *= assimilation * G.HumanRules.multiplier(influenceAt(PPol[p].cap).assimilation) / G.HumanRules.multiplier(influenceAt(r).culturalResistance);
                             if (rc === fin)
                                 pr *= 1 + 3 * gf;
                             if (c === fin)
@@ -244,7 +254,7 @@
                 for (let g = 0; g < nRel; g++) {
                     if (!relCnt[g])
                         continue;
-                    let pr = (1 - Math.pow(1 - (cur === -1 ? 0.32 : 0.05) * (SPREAD_N[relSpreadOf(g)] || 1) * ethnicMul(g, r), relCnt[g])) / resistance * (opt.fullTerrain.cfg.spreadMultiplier ?? 1);
+                    let pr = (1 - Math.pow(1 - (cur === -1 ? 0.32 : 0.05) * (SPREAD_N[relSpreadOf(g)] || 1) * ethnicMul(g, r), relCnt[g])) / resistance * spread;
                     if (g === rf)
                         pr *= 1 + 3 * gf;
                     if (cur === rf)
@@ -259,7 +269,7 @@
                     const sr = PPol[p].theoRel !== undefined ? PPol[p].theoRel : rel[PPol[p].cap];
                     if (sr >= 0) {
                         let pr = (PPol[p].theo !== undefined ? 1.8 : 1) * (SPREAD_S[relSpreadOf(sr)] || 1) * ethnicMul(sr, r) * (isNW(r) && (!isNW(PPol[p].cap) || PPol[p].colonialFrom !== undefined) ? 0.15 : (v2 ? (imperial.has(p) ? 0.085 : 0.065) * clampPol((y - linOwnSince[r]) / 150, 0.3, 1) : 0.04 * clampPol((y - linOwnSince[r]) / 200, 0.25, 1)) * (cur === -1 ? 2.5 : 1)); // 1.6.5 国教随征服推行得更快：宗教版图跟着帝国的疆界走
-                        pr *= G.HumanRules.multiplier(influenceAt(PPol[p].cap).religiousSpread) / resistance;
+                        pr *= spread * G.HumanRules.multiplier(influenceAt(PPol[p].cap).religiousSpread) / resistance;
                         if (sr === rf)
                             pr *= 1 + 3 * gf;
                         if (cur === rf)
@@ -284,6 +294,7 @@
             onMove:(n: any)=>{migrated+=n;},onDeath:(r: any,n: any,cause: any)=>{deaths+=n;noteShock(r,n,SHOCK.indexOf(cause));}});
         let firstWinter: any;
         function stepHuman(y: any) {
+            const birthsFactor=periodValueAt('history.birthRate',y,opt.fullTerrain.cfg.birthMultiplier??1);
             lastHumanTick = y;
             applyPlagues(y);
             const tide = opt.magic && opt.magic.start(y,capK,human,bigCity,owner);
@@ -313,7 +324,7 @@
                     let best = -1, bestScore = 0, bestRoute: any = null;
                     const here = habitat[g.species][r];
                     const effects = groupEffects(r, g);
-                    const born = Math.floor(oldPopulation * (0.010 + 0.035 * room) * (1 - 0.5 * shortage) * (1 - 0.4 * u) * (1 - 0.4 * fam) * G.HumanRules.multiplier(effects.birthRate) * (opt.fullTerrain.cfg.birthMultiplier ?? 1));
+                    const born = Math.floor(oldPopulation * (0.010 + 0.035 * room) * (1 - 0.5 * shortage) * (1 - 0.4 * u) * (1 - 0.4 * fam) * G.HumanRules.multiplier(effects.birthRate) * birthsFactor);
                     const dead = Math.min(oldPopulation + born, Math.floor(oldPopulation * (0.010 + shortage * 0.02 + Math.min(0.03, Math.max(0, occupancy - 1) * 0.03) + 0.008 * u + (1 - here) * 0.002) * G.HumanRules.multiplier(effects.deathRate)));
                     human.adjust(r, g.species, g.culture, g.religion, born - dead);
                     births += born;

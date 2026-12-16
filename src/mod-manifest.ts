@@ -5,11 +5,11 @@
     type ModPackage = Readonly<{
         schema: 1; id:string; version:string; name:string; rules:ModRules; gameVersions:readonly string[];
         requires:ModRules; conflicts:readonly string[]; loadAfter:readonly string[];
-        libraries?:readonly Library[]; regions?:readonly Region[]; system?:readonly Metric[]; scope?:string; author?:string; description?:string; license?:string; homepage?:string;
+        periods?:readonly Period[]; libraries?:readonly Library[]; regions?:readonly Region[]; system?:readonly Metric[]; scope?:string; author?:string; description?:string; license?:string; homepage?:string;
     }>;
     type ModSpec = {scope:string; type:string; label:string; validate:(v:string)=>boolean; normalize?:(v:unknown)=>unknown};
     const metadata = Object.freeze({author:100, description:500, license:100, homepage:512});
-    const fields = new Set([...Object.keys(metadata), 'schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'system', 'scope', 'regions', 'libraries', 'rules']);
+    const fields = new Set([...Object.keys(metadata), 'schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'system', 'scope', 'regions', 'libraries', 'periods', 'rules']);
     const version = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
     const gameVersion = /^\d{1,9}(?:\.\d{1,9}){3}$/;
     const id = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
@@ -56,6 +56,12 @@
         'town.grid':{...numeric('网格路网权重',0,1),scope:'simulation'},
         'history.revolt':{...numeric('动乱概率倍率',0,2),scope:'simulation'},
         'history.famine':{...numeric('饥荒触发倍率',0,2),scope:'simulation'},
+        'works.frequency':{...numeric('工程开工概率倍率',0,3),scope:'simulation'},
+        'works.duration':{...numeric('施工年限倍率',0.25,4),scope:'simulation'},
+        'works.burden':{...numeric('工程劳役压力倍率',0,3),scope:'simulation'},
+        'politics.empireSize':{...numeric('帝国基础规模门槛',5,100,true),scope:'simulation'},
+        'politics.republicStage':{...numeric('首都革命所需发展阶段',3,8,true),scope:'simulation'},
+        'history.unrest':{...numeric('动乱阈值倍率',0.5,1.5),scope:'simulation'},
         'agriculture.yield':{...numeric('农业产能倍率',0.25,4),scope:'simulation'},
         'cities.urbanShare':{...numeric('城镇人口分配比例',0.01,0.95),scope:'simulation'},
         'roads.level':{...numeric('交通等级',0,2,true),scope:'simulation'},
@@ -112,6 +118,29 @@
     for(const keys of Object.values(scopes))Object.freeze(keys);
     const operations = ['gt','gte','eq','lt','lte','abs','floor','add','subtract','multiply','divide','min','max'] as const;
     type Metric = Readonly<{key:string; label:string; op:typeof operations[number]; a:string|number; b:string|number}>;
+    type Period=Readonly<{from:number;until:number;label:string;target:string;value:number}>;
+    const periodTargets=new Map([['history.birthRate',1.5],['culture.assimilation',3],['religion.spread',3]]);
+    function periods(raw:unknown):readonly Period[]{
+        check(Array.isArray(raw)&&raw.length>0&&raw.length<=32,'历史阶段需要 1–32 条');
+        return Object.freeze(raw.map((item:unknown)=>{
+            check(record(item)&&Object.keys(item).every(k=>['from','until','target','value','label'].includes(k)),'未知历史阶段字段');
+            const {from,until,label,target,value}=item;
+            check(typeof from==='number'&&typeof until==='number'&&Number.isInteger(from)&&Number.isInteger(until)&&from>=0&&from<until&&until<=100000,'无效历史年份');
+            check(typeof target==='string'&&periodTargets.has(target)&&typeof value==='number'&&value>=0&&value<=periodTargets.get(target)!,'无效历史修正');
+            check(typeof label==='string'&&label.trim()&&label.length<=80&&!/[<>\x00-\x1f\x7f]/.test(label),'无效历史阶段标题');
+            return Object.freeze({from,until,label,target,value});
+        }));
+    }
+    function schedule(items:readonly ModPackage[]){
+        const list=items.flatMap(m=>m.periods??[]).sort((a,b)=>a.from-b.from);
+        check(list.length<=128,'组合历史阶段超过 128 条');
+        const ends=new Map<string,number>();
+        for(const p of list){
+            check((ends.get(p.target)??0)<=p.from,'历史阶段重叠 '+p.target);
+            ends.set(p.target,p.until);
+        }
+        return list;
+    }
     type Library={kind:string;id:string;[key:string]:unknown};
     const libraryKeys=new Map([
         ['culture',['cat','mode','style','n','t','c']],
@@ -270,7 +299,7 @@
             check(matches(id, dep) && (wanted === '*' || matches(version, wanted)), key + ' 依赖格式错误 ' + dep);
         const refs = (field:string) => list(m[field] === undefined ? [] : m[field], id, key + ' ' + field);
         return Object.freeze({
-            ...info, ...(m.libraries===undefined?{}:{libraries:libraries(m.libraries)}), ...(m.regions===undefined?{}:{regions:regions(m.regions)}), ...(m.system === undefined ? {} : {scope,system:system(m.system,scope)}), rules: Object.freeze(rules), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
+            ...info, ...(m.periods===undefined?{}:{periods:periods(m.periods)}), ...(m.libraries===undefined?{}:{libraries:libraries(m.libraries)}), ...(m.regions===undefined?{}:{regions:regions(m.regions)}), ...(m.system === undefined ? {} : {scope,system:system(m.system,scope)}), rules: Object.freeze(rules), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
             requires: Object.freeze({ ...deps } as ModRules), loadAfter: refs('loadAfter'), conflicts: refs('conflicts')
         });
     }
@@ -329,6 +358,7 @@
         const rules:ModRules = {};
         const owners = new Map<string,string>();
         const ordered = resolve(items, game);
+        const periods=Object.freeze(schedule(ordered));
         const libraryIds=new Set<string>();
         for(const m of ordered)for(const lib of m.libraries??[]){
             const key=lib.kind+':'+lib.id;
@@ -349,7 +379,10 @@
                 rules[name] = value;
             }
         }
-        return Object.freeze({rules:Object.freeze(rules), overrides:Object.freeze(overrides)});
+        return Object.freeze({rules:Object.freeze(rules), overrides:Object.freeze(overrides),periods,
+            content:Object.freeze(ordered.flatMap(m=>m.libraries??[])),
+            regions:Object.freeze(ordered.flatMap(m=>m.regions??[])),
+            cells:ordered.some(m=>m.scope==='cells')});
     }
     function compile(items:unknown,game:string|typeof snapshot) {
         return analyze(items,game).rules;
@@ -423,11 +456,9 @@
         return validate({...manifest,rules:combined});
     }
     // Only built-in wizard choices may be preset. Never write arbitrary paths.
-    function content(items:unknown){
-        return resolve(items,snapshot).flatMap(m=>m.libraries??[]);
-    }
-    function regionRules(items:unknown){
-        return resolve(items,snapshot).flatMap(m=>m.regions??[]);
+    function plan(items:unknown){
+        check(Array.isArray(items)&&items.length>0,'模组快照不能为空');
+        return analyze(items,snapshot);
     }
     function settings(rules:ModRules){
         const custom:Record<string,{on:true;v:Record<string,number>}>={};
@@ -460,5 +491,5 @@
             ? Object.fromEntries(Object.keys(v).sort().map(k => [k,v[k]])) : v);
         return stable(a) === stable(b);
     }
-    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, content, regionRules, settings, inputs, scopes, evaluate, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
+    Object.assign(G, {ModManifest: Object.freeze({ SCHEMA, plan, settings, inputs, scopes, evaluate, capabilities, describe, pick, analyze, restore, equivalent, validate, parse, resolve, compile, unpack, presets })});
 })(globalThis);

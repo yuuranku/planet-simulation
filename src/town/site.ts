@@ -18,7 +18,7 @@
     riverD: Float32Array;
     maxRiverW: number = 0;
     /** 城图用河道（世界河段 + 格下河曲），x,y,w */
-    rivers: any[] = [];
+    rivers: Float64Array[] = [];
     /** 精细地形与水面（先地形后城市）：dem 地面、wd 离水距离（水中为负）、rd 离河距离 */
     fine: any = null;
     declare hasSnow: boolean;

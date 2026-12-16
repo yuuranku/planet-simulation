@@ -128,7 +128,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
             c.restore();
         };
-        const dot = (x: any, y: any, color: any, label: any) => {
+        const dot = (x: number, y: number, color: any, label: any) => {
             for (const k of ks) {
                 const [sx, sy] = mv.toScreen(x + k * W, y);
                 c.beginPath();

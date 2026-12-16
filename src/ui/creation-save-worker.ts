@@ -19,7 +19,7 @@ self.onmessage = async (event: MessageEvent) => {
         for (let i = 0; i < doc.terrain.length; i++)
             if (doc.terrain[i] > 0 && !coarse?.[i])
                 land++;
-        (self as any).postMessage({ bytes, land: land / doc.terrain.length }, [bytes]);
+        (self as typeof self & {postMessage(data:unknown, transfer:Transferable[]):void}).postMessage({ bytes, land: land / doc.terrain.length }, [bytes]);
     }
     catch (e: unknown) {
         const msg = e && typeof e === 'object' && 'message' in e && (e as { message?: unknown }).message

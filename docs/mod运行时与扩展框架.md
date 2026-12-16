@@ -182,5 +182,6 @@
 - `tests/mod-domain-library.test.cjs`：`library` 意图通过 `HumanRules.validateLibrary` 校验并写入 `modRuntime.libraries`，`Config.toCfg` 输出 `customLibraries` 含该条目；重复写入返回 `CONFLICT` 且世界不变；移除意图后 cfg 不再注入，再次移除返回 `MISSING_LIBRARY`。
 - `tests/fixtures/mods/`：原 #28 的 power/habitat/agropolis/estuary 玩法示例已从 `docs/examples/` 迁入，只用于自动化验证，不再作为面向玩家的发布示例；`docs/examples/` 只保留 #11 的外观/问卷/依赖模板。
 - 浏览器实测（仓库外证据）：`D:\GPT\星球模拟器\_reviewdata\browser-test.cjs` 启动本机 Chrome 无头（CDP）加载临时夹具页，真实执行 `ModHost.useIndexedDb → unpackWithFiles → installPackage → bindModule → grant → run → tick → runAuto → 无限循环超时 → ModUi.attach/对话框`：全部成功、无控制台异常，IndexedDB 授权保持、真实 Worker 超时约 1513 ms；截图 `D:\GPT\星球模拟器\_reviewdata\浏览器实测-扩展运行时.png`。该夹具不覆盖完整游戏外壳与移动端。
+- 真实游戏外壳冒烟（仓库外 `_reviewdata/shell-smoke.cjs`）：Chrome 无头加载构建后的 `site/index.html`，首页与 `engine/index.html?v=1705-fix18` iframe 正常就绪，iframe 内 `ModUi/ModHost/ModApi` 均已加载（可在 `contentWindow` 访问），无未捕获异常/错误级控制台日志；截图 `D:\GPT\星球模拟器\_reviewdata\游戏外壳-首页.png`。尚未在真实外壳内走完“创建世界→绑定→授权→运行→重算→重开”的完整交互链路，也未覆盖主题明暗、窄屏、键盘/返回与 Android。
 - 不在 #28 职责内：具体历史续演算法、推进按钮或任何成品玩法 Mod；由 Mod 作者通过本框架自行实现。
 - 未完成（框架能力）：更多逐域专用事务适配与受控视图；完整游戏外壳/主题/移动窄屏与 Android 实机交互回归；真实第三方发布的不可信包压力评估。评审时应把以上项视为待办而不是已完成。

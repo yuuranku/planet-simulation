@@ -555,41 +555,55 @@
             if(periods.length)out.historyPeriods=periods;
             if(regions.length)out.regionRules=regions;
             out.modVisuals=G.ModManifest.pick(rules,'map','town');
-            if(rules['agriculture.soilExponent'])out.soilExponent=Number(rules['agriculture.soilExponent']);
-            if(rules['agriculture.irrigation'])out.irrigationGain=Number(rules['agriculture.irrigation']);
-            if(rules['settlement.floodPenalty'])out.floodPenalty=Number(rules['settlement.floodPenalty']);
-            if(rules['cities.capitalWeight'])out.capitalWeight=Number(rules['cities.capitalWeight']);
-            if(rules['cities.metroWeight'])out.metroWeight=Number(rules['cities.metroWeight']);
-            if(rules['cities.townWeight'])out.townWeight=Number(rules['cities.townWeight']);
-            if(rules['population.foodDaily'])out.foodDaily=Number(rules['population.foodDaily']);
-            if(rules['population.habitatExponent'])out.habitatExponent=Number(rules['population.habitatExponent']);
-            if(rules['wonders.frequency'])out.wonderFrequency=Number(rules['wonders.frequency']);
-            if(rules['wonders.survival'])out.wonderRetention=Number(rules['wonders.survival']);
-            if(rules['water.channelThreshold'])out.channelThreshold=Number(rules['water.channelThreshold']);
-            if(rules['geology.plateSpeed'])out.plateSpeed=Number(rules['geology.plateSpeed']);
-            if(rules['climate.tropicalEdge'])out.tropicalEdge=Number(rules['climate.tropicalEdge']);
-            if(rules['climate.polarEdge'])out.polarEdge=Number(rules['climate.polarEdge']);
-            if(rules['history.birthRate'])out.birthMultiplier=Number(rules['history.birthRate']);
-            if(rules['culture.assimilation'])out.assimilationMultiplier=Number(rules['culture.assimilation']);
-            if(rules['religion.spread'])out.spreadMultiplier=Number(rules['religion.spread']);
-            if(rules['history.policyInterval'])out.policyInterval=Number(rules['history.policyInterval']);
-            if(rules['town.density'])out.builtDensity=Number(rules['town.density']);
-            if(rules['town.blockLength'])out.blockLength=Number(rules['town.blockLength']);
-            if(rules['town.blockDepth'])out.blockDepth=Number(rules['town.blockDepth']);
-            if(rules['town.grid'])out.gridWeight=Number(rules['town.grid']);
-            if(rules['history.revolt'])out.revoltMultiplier=Number(rules['history.revolt']);
-            if(rules['history.famine'])out.famineMultiplier=Number(rules['history.famine']);
-            if(rules['works.frequency'])out.projectFrequency=Number(rules['works.frequency']);
-            if(rules['works.duration'])out.projectDuration=Number(rules['works.duration']);
-            if(rules['works.burden'])out.projectBurden=Number(rules['works.burden']);
-            if(rules['politics.empireSize'])out.empireSize=Number(rules['politics.empireSize']);
-            if(rules['politics.republicStage'])out.republicStage=Number(rules['politics.republicStage']);
-            if(rules['history.unrest'])out.unrestThreshold=Number(rules['history.unrest']);
-            if(rules['agriculture.yield'])out.foodMultiplier=Number(rules['agriculture.yield']);
-            if(rules['cities.urbanShare'])out.urbanShare=Number(rules['cities.urbanShare']);
-            if(rules['roads.level'])out.transport=Number(rules['roads.level']);
+            applyRuleValues(out, rules);
+        }
+        const runtime = (st as { modRuntime?: { format?: unknown; rules?: unknown; libraries?: unknown; periods?: unknown; regions?: unknown } }).modRuntime;
+        if (runtime && runtime.format === 1) {
+            if (runtime.rules && typeof runtime.rules === 'object' && !Array.isArray(runtime.rules)) {
+                const runtimeRules: Record<string, string> = {};
+                for (const [key, value] of Object.entries(runtime.rules as Record<string, unknown>))
+                    if (typeof value === 'string' && G.ModManifest.describe(key)) runtimeRules[key] = value;
+                applyRuleValues(out, runtimeRules);
+            }
+            if (Array.isArray(runtime.libraries))
+                for (const raw of runtime.libraries) {
+                    if (!raw || typeof raw !== 'object') continue;
+                    const { kind, ...entry } = raw as { kind?: unknown; id?: unknown };
+                    if (kind !== 'culture' && kind !== 'religion' && kind !== 'species') continue;
+                    const key = kind === 'culture' ? 'customLibraries' : kind === 'religion' ? 'customReligions' : 'speciesLibraries';
+                    const existing = out[key] ?? (kind === 'species' ? [G.HumanRules.SPECIES[0]] : []);
+                    if (existing.some((d: { id: string }) => d.id === entry.id)) throw Error('世界资料 ID 重复 ' + String(entry.id));
+                    out[key] = [...existing, JSON.parse(JSON.stringify(entry))];
+                }
+            if (Array.isArray(runtime.periods) && runtime.periods.length)
+                out.historyPeriods = [...(out.historyPeriods ?? []), ...runtime.periods];
+            if (Array.isArray(runtime.regions) && runtime.regions.length)
+                out.regionRules = [...(out.regionRules ?? []), ...runtime.regions];
         }
         return out;
+    }
+    // 声明式规则与运行时事务写入共用同一张表，避免两边字段映射漂移。
+    const RULE_FIELDS: Readonly<Record<string, string>> = Object.freeze({
+        'agriculture.soilExponent': 'soilExponent', 'agriculture.irrigation': 'irrigationGain', 'settlement.floodPenalty': 'floodPenalty',
+        'cities.capitalWeight': 'capitalWeight', 'cities.metroWeight': 'metroWeight', 'cities.townWeight': 'townWeight',
+        'population.foodDaily': 'foodDaily', 'population.habitatExponent': 'habitatExponent', 'wonders.frequency': 'wonderFrequency',
+        'wonders.survival': 'wonderRetention', 'water.channelThreshold': 'channelThreshold', 'geology.plateSpeed': 'plateSpeed',
+        'climate.tropicalEdge': 'tropicalEdge', 'climate.polarEdge': 'polarEdge', 'history.birthRate': 'birthMultiplier',
+        'culture.assimilation': 'assimilationMultiplier', 'religion.spread': 'spreadMultiplier', 'history.policyInterval': 'policyInterval',
+        'town.density': 'builtDensity', 'town.blockLength': 'blockLength', 'town.blockDepth': 'blockDepth', 'town.grid': 'gridWeight',
+        'history.revolt': 'revoltMultiplier', 'history.famine': 'famineMultiplier', 'works.frequency': 'projectFrequency',
+        'works.duration': 'projectDuration', 'works.burden': 'projectBurden', 'politics.empireSize': 'empireSize',
+        'politics.republicStage': 'republicStage', 'history.unrest': 'unrestThreshold', 'agriculture.yield': 'foodMultiplier',
+        'cities.urbanShare': 'urbanShare', 'roads.level': 'transport'
+    });
+    function applyRuleValues(out: Record<string, unknown>, rules: Record<string, string>) {
+        for (const [key, field] of Object.entries(RULE_FIELDS)) {
+            const value = rules[key];
+            if (typeof value !== 'string' || value === '') continue;
+            const spec = G.ModManifest.describe(key);
+            if (!spec || !spec.validate(value)) throw Error('运行时规则值无效 ' + key);
+            out[field] = Number(value);
+        }
     }
     function gridFor(radiusKm: number) { const k = Math.round(2 * Math.PI * radiusKm / 18.48 / 544); return 544 * Math.max(2, Math.min(5, k)); }
     function gridOf(st: any) { const r = st.custom && st.custom.radius && st.custom.radius.on && isFinite(+st.custom.radius.v.radiusKm) ? +st.custom.radius.v.radiusKm : +st.a.radius; const W = st.res || gridFor(r); return { W, H: W / 2, km: 2 * Math.PI * r / W }; }
@@ -605,7 +619,7 @@
                 return '{' + Object.keys(value).sort().filter(k => value[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}';
             return JSON.stringify(value === undefined ? null : value);
         }
-        const data = stable({ ...(st.modSnapshot?.length ? { modSnapshot: st.modSnapshot } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
+        const data = stable({ ...(st.modSnapshot?.length ? { modSnapshot: st.modSnapshot } : {}), ...(st.modRuntime ? { modRuntime: st.modRuntime } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
         let a = 2166136261, b = 2246822519;
         for (let i = 0; i < data.length; i++) {
             const n = data.charCodeAt(i);

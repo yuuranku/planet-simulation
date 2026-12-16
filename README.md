@@ -6,6 +6,8 @@
 
 在支持模组的版本中，从首页「模组管理」导入组合。参阅[制作规范与发布手册](docs/mod规范与发布手册.md)、[玩家指南](docs/mod管理器使用指南.md)、[制作教程](docs/mod制作入门教程.md)和[字段与预设速查](docs/mod接口与字段速查.md)。
 
+声明式规则（#28）见[声明式世界扩展](docs/mod-systems.md)；逻辑包、受限 WebAssembly 执行、权限授权、意图事务与独立系统见[运行时与通用扩展框架](docs/mod运行时与扩展框架.md)（实验能力，默认不执行任何逻辑包，原版历史续演未实现）。
+
 ## 当前版本
 
 **[星球推演 1.7.0.5 · 空世界编辑、橡皮擦与板块推演](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.5)**

@@ -1,5 +1,7 @@
 # 声明式世界扩展（草案）
 
+需要执行第三方逻辑、显式授权、事务写入和持久状态时，见独立的[运行时与通用扩展框架](mod运行时与扩展框架.md)（Schema 2，实验，默认不执行）；本文只描述 Schema 1 声明式路径，并保持其校验语义不变。
+
 ## 影响生成结果的规则
 
 将下表的键写在 mod.json 的 rules 内，值用十进制字符串。创建世界时绑定组合。参数作用于使用该算法的生成阶段，已有世界不会因安装新包而变化。手工地图、固定历史或外部资料可能绕过部分生成步骤。默认不启用任何修改。道路等级限整数。
@@ -44,17 +46,17 @@
 
 ### 人文资料
 
-[河口诸邦](examples/estuary/mod.json) 包含三种 libraries 条目。每项使用带命名空间的 id，kind 为 culture、religion 或 species，按游戏的人文资料规则校验。新增条目进入本世界的生成候选库，不修改玩家的全局库。候选项不保证被抽中。每包最多 32 项，组合最多 128 项。多物种政策周期取整数。以示例为起点，用 node docs/check-mod.cjs 文件路径 执行校验。
+自动化夹具 [河口诸邦](../tests/fixtures/mods/estuary/mod.json) 包含三种 libraries 条目。每项使用带命名空间的 id，kind 为 culture、religion 或 species，按游戏的人文资料规则校验。新增条目进入本世界的生成候选库，不修改玩家的全局库。候选项不保证被抽中。每包最多 32 项，组合最多 128 项。多物种政策周期取整数。以夹具为起点，用 node docs/check-mod.cjs 文件路径 执行校验。
 
 ### 区域写入
 
-参见 [高产都市](examples/agropolis/mod.json)。顶层 regions 的每条规则用 field 在 low 到 high 的闭区间内筛选格子。可用 temperature、rainfall、biome、climate、slope（归一化）、coastal（0 或 1）。农业和宜居度只处理非冰陆地。capacity 仅影响已适宜定居的区域。
+参见自动化夹具 [高产都市](../tests/fixtures/mods/agropolis/mod.json)。顶层 regions 的每条规则用 field 在 low 到 high 的闭区间内筛选格子。可用 temperature、rainfall、biome、climate、slope（归一化）、coastal（0 或 1）。农业和宜居度只处理非冰陆地。capacity 仅影响已适宜定居的区域。
 
 每次执行 新值 = 旧值 × factor + offset，按依赖排序及包内顺序生效。factor 范围 0–4，offset 范围 −1–1。agriculture 和 habitability 每步限制在 0–1，capacity 从倍率 1 开始，每步限制在 0–4。每包最多 16 条，组合最多 24 条。修改的是人文计算，地表群系本身不改变。
 
 ## 分布图与指标
 
-[城市电网](examples/power/mod.json) 估算城市日供需，[温带栖息地](examples/habitat/mod.json) 计算适生条件。导入示例 mod.json，启用并保存组合，新建世界，在地图底栏选择「系统指标」。选择指标后点「显示图层」，正值绿、负值红，点大小随绝对值增大。显示当前世界数据，应用人文编辑后重新读取。无坐标的对象仅提供列表。支持搜索和分页。模组定义随世界快照保存，派生值按需计算。
+自动化夹具 [城市电网](../tests/fixtures/mods/power/mod.json) 估算城市日供需，[温带栖息地](../tests/fixtures/mods/habitat/mod.json) 计算适生条件。这些夹具只用于测试，不随安装包分发，也不在默认组合启用。导入 mod.json，启用并保存组合，新建世界，在地图底栏选择「系统指标」。选择指标后点「显示图层」，正值绿、负值红，点大小随绝对值增大。显示当前世界数据，应用人文编辑后重新读取。无坐标的对象仅提供列表。支持搜索和分页。模组定义随世界快照保存，派生值按需计算。
 
 顶层 scope 默认 world，可用下表的集合名逐条计算（上限 16384 条），或 cells 读取环境采样点（最多 128×64）。cities 可读 pop、capitalFlag、seatFlag，countries 可读 pop、area。cells 提供 elevation、temperature、rainfall、biome、climate、lake、flow、frost、irrigation、land。坐标为 x、y。year 是世界结束年份。地表采样不能代表精确边界。
 
@@ -95,6 +97,6 @@
 
 ## 历史阶段
 
-参考 [河口诸邦](examples/estuary/mod.json) 中的 periods。每条包含 from（开始年份，含）、until（结束年份，不含）、label（时间轴注记）、target 和 value（该阶段的绝对倍率，数值类型）。目标限 history.birthRate、culture.assimilation 和 religion.spread，范围与上表一致。按原版各算法的计算时间点取值，区间结束后使用基础倍率。不会增加原版推演步数或延长历史。
+参考夹具 [河口诸邦](../tests/fixtures/mods/estuary/mod.json) 中的 periods。每条包含 from（开始年份，含）、until（结束年份，不含）、label（时间轴注记）、target 和 value（该阶段的绝对倍率，数值类型）。目标限 history.birthRate、culture.assimilation 和 religion.spread，范围与上表一致。按原版各算法的计算时间点取值，区间结束后使用基础倍率。不会增加原版推演步数或延长历史。
 
 同一目标的区间可以首尾相接，不能重叠。每包最多 32 条，每个组合最多 128 条。时间轴在起始年标记阶段，超出世界结束年份的阶段不显示。

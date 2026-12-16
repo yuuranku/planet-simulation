@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705-fix9');
+        worker = new Worker('core/worker.js?build=1705-fix10');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -809,6 +809,8 @@
         const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive } = pendingGeneration.opts || {};
         appMain.state = pendingGeneration.state;
         G.NativeMods?.apply(appMain.state);
+        const runtimeUi = (G as typeof globalThis & { ModUi?: { attach(state: unknown, save?: () => unknown, recompute?: () => unknown): void } }).ModUi;
+        runtimeUi?.attach(appMain, () => saveWorld(true), () => generate(stateOf(appMain)));
         const reference = pendingGeneration.earthGeography;
         appMain.earthGeography = reference && typeof reference === 'object' ? reference : null;
         appMain.historyShore = appMain.earthGeography ? (() => {

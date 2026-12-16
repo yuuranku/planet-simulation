@@ -257,7 +257,7 @@ test('creator CLI checks both published examples',t=>{
     assert.match(out,/example.oasis.*example.jade.*accent/);
 });
 
-const sample = key => JSON.parse(fs.readFileSync(path.join(__dirname,'../docs/examples',key,'mod.json'),'utf8'));
+const sample = key => JSON.parse(fs.readFileSync(path.join(__dirname,'fixtures/mods',key,'mod.json'),'utf8'));
 test('mod systems: city balance follows edits without altering the source',()=>{
     const M=env.ModManifest, mods=[sample('power')], world={cities:[{pop:10000,capital:0},{pop:200000}]};
     const run=()=>M.evaluate(mods,world);

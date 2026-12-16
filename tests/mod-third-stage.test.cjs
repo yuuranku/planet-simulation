@@ -1,0 +1,267 @@
+'use strict';
+const { test, beforeEach } = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs');
+const path = require('node:path');
+const { Worker } = require('node:worker_threads');
+const H = require('./helpers/mod-third-stage.cjs');
+global.self = global.window = global;
+const R = path.join(__dirname, '..', 'site', 'engine');
+require(R + '/core/mod-manifest.js');
+require(R + '/core/mod-api.js');
+require(R + '/app/mod-worker.js');
+require(R + '/app/mod-host.js');
+const { ModManifest, ModApi, ModWorker, ModHost } = global;
+const GAME = '1.7.0.5';
+const world = (extra = {}) => ({ seed: 12345, res: 544, a: { era: 'B' }, cfg: { endYear: 1800 }, stats: { population: 100000 }, cities: [], countries: [], ...extra });
+
+function directWorkerFactory() {
+  return () => {
+    const adapter = {
+      onmessage: null, onerror: null, terminated: false,
+      postMessage(msg) {
+        setImmediate(() => {
+          try {
+            const output = ModWorker.execute(msg.moduleBytes, msg.input, msg.limits);
+            if (adapter.onmessage) adapter.onmessage({ data: { type: 'result', jobId: msg.jobId, ok: true, output } });
+          } catch (e) {
+            if (adapter.onmessage) adapter.onmessage({ data: { type: 'result', jobId: msg.jobId, ok: false, error: { code: e.code || 'ERR', message: e.message } } });
+          }
+        });
+      },
+      terminate() { adapter.terminated = true; },
+    };
+    return adapter;
+  };
+}
+const workerPath = path.join(R, 'app', 'mod-worker.js');
+function nodeWorkerFactory() {
+  const script = [
+    "const { parentPort } = require('node:worker_threads');",
+    "const fs = require('node:fs'); const vm = require('node:vm');",
+    "globalThis.addEventListener = (t, fn) => { if (t === 'message') parentPort.on('message', (data) => fn({ data })); };",
+    "globalThis.postMessage = (m) => parentPort.postMessage(m);",
+    'vm.runInThisContext(fs.readFileSync(' + JSON.stringify(workerPath) + ", 'utf8'));",
+  ].join('\n');
+  return () => {
+    const worker = new Worker(script, { eval: true });
+    const adapter = { onmessage: null, onerror: null, postMessage(m) { worker.postMessage(m); }, terminate() { worker.terminate(); } };
+    worker.on('message', (data) => { if (adapter.onmessage) adapter.onmessage({ data }); });
+    worker.on('error', (err) => { if (adapter.onerror) adapter.onerror({ message: String(err && err.message || err) }); });
+    return adapter;
+  };
+}
+function packFor(id, output, overrides = {}, opts = {}) {
+  const bytes = H.makeWasm(output, opts);
+  const decl = H.logicDecl(bytes, overrides);
+  const mod = ModApi.validate(H.manifest(id, decl));
+  return { mod, bytes, files: new Map([[decl.file, bytes]]) };
+}
+async function setup(mod, worldState) {
+  await ModHost.useMemoryStores();
+  ModHost.setWorkerFactory(directWorkerFactory());
+  await ModHost.installPackage(mod.mod ?? mod, mod.files);
+  return worldState;
+}
+
+beforeEach(async () => {
+  await ModHost.useMemoryStores();
+  ModHost.setWorkerFactory(directWorkerFactory());
+});
+
+test('capability registry is machine-readable and mirrors declarative rules', () => {
+  const caps = ModApi.capabilities();
+  assert.ok(caps.length > 40);
+  assert.equal(new Set(caps.map((c) => c.id)).size, caps.length);
+  for (const c of caps) for (const key of ['id', 'kind', 'input', 'output', 'unit', 'range', 'permission', 'lifecycle', 'cost', 'conflict', 'dependsOn', 'since', 'notes'])
+    assert.ok(c[key] !== undefined, c.id + ' 缺少 ' + key);
+  for (const id of ['read.world', 'write.rules', 'write.state', 'write.entity', 'register.library', 'register.period', 'register.region', 'register.metric', 'render.panel', 'interact.action', 'advance.tick'])
+    assert.ok(caps.some((c) => c.id === id), id);
+  const ruleCaps = caps.filter((c) => c.id.startsWith('rule.'));
+  assert.equal(ruleCaps.length, Object.keys(ModManifest.SCHEMA).length - 1);
+  for (const cap of ruleCaps) assert.ok(ModManifest.describe(cap.id.slice(5)), cap.id);
+});
+
+test('schema 2 validation enforces versions, permissions, sizes and explicit fields', () => {
+  const bytes = H.makeWasm({ ok: true });
+  const good = H.manifest('demo.pkg', H.logicDecl(bytes));
+  const parsed = ModApi.validate(good);
+  assert.equal(parsed.schema, 2);
+  assert.equal(parsed.logic[0].abi, 1);
+  const bads = [
+    { ...good, apiVersion: '9.9.9' },
+    { ...good, logic: [{ ...good.logic[0], abi: 2 }] },
+    { ...good, logic: [{ ...good.logic[0], permissions: ['root'] }] },
+    { ...good, logic: [{ ...good.logic[0], bytes: 300000 }] },
+    { ...good, logic: [{ ...good.logic[0], file: 'logic/../evil.wasm' }] },
+    { ...good, logic: [{ ...good.logic[0], extra: 1 }] },
+    { ...good, scripts: {} },
+    { ...good, logic: Array.from({ length: 9 }, (_, i) => ({ ...good.logic[0], id: 'm' + i, file: 'logic/m' + i + '.wasm' })) },
+    { ...good, logic: [] },
+  ];
+  for (const bad of bads) assert.throws(() => ModApi.validate(bad));
+});
+
+test('schema 2 ZIP verifies explicit files, lengths and SHA-256; old schema 1 path stays unchanged', async () => {
+  const out = { state: { count: 1 } };
+  const bytes = H.makeWasm(out);
+  const decl = H.logicDecl(bytes);
+  const m1 = H.manifest('zip.pkg', decl, { logic: [decl], name: '包' });
+  const zip = H.makeZip({ 'mod.json': JSON.stringify(m1), [decl.file]: bytes });
+  const opened = await ModApi.unpackWithFiles(new Uint8Array(zip));
+  assert.equal(opened.mod.id, 'zip.pkg');
+  assert.equal(opened.files.get(decl.file).length, bytes.length);
+  assert.equal(ModApi.moduleBytes(opened.mod, 'fixture').length, bytes.length);
+  // undeclared file
+  const extraZip = H.makeZip({ 'mod.json': JSON.stringify(m1), [decl.file]: bytes, 'logic/evil.wasm': bytes });
+  await assert.rejects(ModApi.unpackWithFiles(new Uint8Array(extraZip)), /未声明/);
+  // tampered bytes
+  const tampered = Buffer.from(bytes); tampered[tampered.length - 1] ^= 1;
+  const badZip = H.makeZip({ 'mod.json': JSON.stringify(m1), [decl.file]: tampered });
+  await assert.rejects(ModApi.unpackWithFiles(new Uint8Array(badZip)), /摘要|校验/);
+  // length mismatch
+  const m2 = H.manifest('len.pkg', { ...decl, bytes: decl.bytes + 1 });
+  const badLen = H.makeZip({ 'mod.json': JSON.stringify(m2), [decl.file]: bytes });
+  await assert.rejects(ModApi.unpackWithFiles(new Uint8Array(badLen)), /长度/);
+  // schema 1 remains untouched
+  const old = fs.readFileSync(path.join(__dirname, '..', 'docs/examples/theme/mod.json'));
+  const oldParsed = await ModApi.unpack(new Uint8Array(old));
+  assert.equal(oldParsed.schema, 1);
+  assert.equal(ModManifest.validate(oldParsed).id, oldParsed.id);
+});
+
+test('mixed resolution orders dependencies and reports cycles across schemas', () => {
+  const bytes = H.makeWasm({ ok: 1 });
+  const a = H.manifest('mod.a', H.logicDecl(bytes), { requires: { 'mod.b': '*' }, loadAfter: ['mod.b'] });
+  const b = { schema: 1, id: 'mod.b', name: 'b', version: '1.0.0', gameVersions: [GAME] };
+  assert.deepEqual(ModApi.resolve([a, b], GAME).map((m) => m.id), ['mod.b', 'mod.a']);
+  const cycA = H.manifest('cyc.a', H.logicDecl(bytes), { loadAfter: ['cyc.b'] });
+  const cycB = H.manifest('cyc.b', H.logicDecl(bytes), { loadAfter: ['cyc.a'] });
+  assert.throws(() => ModApi.resolve([cycA, cycB], GAME), /循环依赖/);
+  const analyzed = ModApi.analyze([b, a], GAME);
+  assert.equal(analyzed.modules.length, 1);
+  assert.equal(analyzed.modules[0].modId, 'mod.a');
+});
+
+test('worker policy rejects imports, unbounded memory, extra exports and invalid output pointers', () => {
+  assert.ok(WebAssembly.validate(H.makeWasm({ ok: true })));
+  const ok = ModWorker.execute(H.makeWasm({ hello: 42 }), { input: 1 });
+  assert.deepEqual(ok, { hello: 42 });
+  assert.throws(() => ModWorker.execute(H.makeWasm({ ok: true }, { imports: true }), {}), (e) => e.code === 'WASM_IMPORT');
+  assert.throws(() => ModWorker.execute(H.makeWasm({ ok: true }, { noMax: true }), {}), (e) => e.code === 'WASM_MEMORY');
+  assert.throws(() => ModWorker.execute(H.makeWasm({ ok: true }, { extraExport: true }), {}), (e) => e.code === 'WASM_EXPORT');
+  assert.throws(() => ModWorker.execute(H.makeWasm('not json at all'), {}), (e) => e.code === 'BAD_JSON');
+  assert.throws(() => ModWorker.execute(H.makeWasm({ ok: true }, { badPointer: true }), {}), (e) => e.code === 'OUT_OF_BOUNDS');
+  assert.throws(() => ModWorker.execute(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0]), {}), (e) => e.code === 'WASM_MEMORY' || e.code === 'WASM_EXPORT');
+});
+
+test('rules write requires explicit write grant, commits once and rejects stale revisions', async () => {
+  const p = packFor('rules.pkg', { intents: [{ op: 'set', target: 'rules', key: 'agriculture.yield', value: '2.5' }] });
+  const w = await setup(p, world());
+  const before = JSON.stringify(w);
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'PERMISSION');
+  assert.equal(JSON.stringify(w), before);
+  await ModHost.grant(w, p.mod, 'fixture', 'read');
+  await ModHost.grant(w, p.mod, 'fixture', 'write');
+  const first = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.equal(first.revision, 1);
+  assert.equal(w.modRuntime.rules['agriculture.yield'], '2.5');
+  assert.ok(first.dirty.includes('rules'));
+  const second = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.equal(second.revision, 2);
+  const decl = p.mod.logic[0];
+  const output = ModHost.validateOutput({ intents: [{ op: 'set', target: 'rules', key: 'agriculture.yield', value: '3' }] }, decl, false);
+  assert.throws(() => ModHost.applyOutput(w, p.mod, decl, output, 1, new Set(['write'])), (e) => e.code === 'STALE_REVISION');
+  assert.equal(w.modRuntime.revision, 2);
+  await ModHost.revoke(w, p.mod, 'fixture', 'write');
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'PERMISSION');
+  assert.equal(w.modRuntime.revision, 2);
+});
+
+test('invalid intents leave world untouched and duplicate writes conflict', async () => {
+  const p = packFor('bad.pkg', { intents: [{ op: 'set', target: 'rules', key: 'agriculture.yield', value: '999' }] });
+  const w = await setup(p, world());
+  for (const perm of ['read', 'write']) await ModHost.grant(w, p.mod, 'fixture', perm);
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'INVALID_INTENT');
+  assert.equal(w.modRuntime, undefined);
+  const dup = packFor('dup.pkg', { intents: [{ op: 'set', target: 'rules', key: 'agriculture.yield', value: '2' }, { op: 'set', target: 'rules', key: 'agriculture.yield', value: '3' }] });
+  await setup(dup, w);
+  for (const perm of ['read', 'write']) await ModHost.grant(w, dup.mod, 'fixture', perm);
+  await assert.rejects(ModHost.run({ world: w, mod: dup.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'CONFLICT');
+  assert.equal(w.modRuntime, undefined);
+});
+
+test('state, entities, panel, action and tick are namespaced, persisted and never auto-advanced', async () => {
+  const output = {
+    state: { counter: 7 },
+    intents: [{ op: 'set', target: 'entity', collection: 'towers', id: 't1', value: { level: 3 } }],
+    panel: { title: '测试面板', rows: [{ label: '数量', value: '1' }], actions: [{ id: 'boost', label: '推进' }] },
+  };
+  const p = packFor('state.pkg', output);
+  const w = await setup(p, world());
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.afterCreate' }), (e) => e.code === 'PERMISSION');
+  for (const perm of ['read', 'write', 'persist', 'render', 'interact', 'advance']) await ModHost.grant(w, p.mod, 'fixture', perm);
+  const r = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.afterCreate' });
+  const ms = w.modRuntime.modules['state.pkg@1.0.0#fixture'];
+  assert.deepEqual(ms.state, { counter: 7 });
+  assert.deepEqual(ms.entities.towers.t1, { level: 3 });
+  assert.equal(ms.panel.title, '测试面板');
+  assert.ok(r.dirty.includes('state') && r.dirty.includes('entities'));
+  const tick1 = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'tick', tick: 1 });
+  assert.equal(tick1.revision, 2);
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'tick', tick: 1 }), (e) => e.code === 'STALE_TICK');
+  await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'tick', tick: 2 });
+  // world export carries state, not grants: a fresh host store cannot run without re-authorization
+  const exported = JSON.parse(JSON.stringify(w));
+  const snapshot = ModHost.checkpoint(w);
+  assert.equal(snapshot.revision, 3);
+  await ModHost.useMemoryStores();
+  await ModHost.installPackage(p.mod, p.files);
+  await assert.rejects(ModHost.run({ world: exported, mod: p.mod, moduleId: 'fixture', phase: 'tick', tick: 3 }), (e) => e.code === 'PERMISSION');
+  assert.deepEqual(exported.modRuntime.modules['state.pkg@1.0.0#fixture'].state, { counter: 7 });
+  assert.equal(exported.modRuntime.modules['state.pkg@1.0.0#fixture'].tick, 2);
+  const rt = ModHost.runtimeExport(w);
+  assert.equal(rt.format, 1);
+  const empty = world({ seed: 999 });
+  const wrong = ModHost.runtimeExport(w);
+  await assert.rejects(ModHost.runtimeImport(empty, wrong), (e) => e.code === 'WRONG_WORLD');
+});
+
+test('declarative registrations validate ranges and overlaps', async () => {
+  const period = { from: 100, until: 200, target: 'history.birthRate', value: 0.8, label: '阶段' };
+  const region = { target: 'agriculture', field: 'temperature', low: 5, high: 20, factor: 1.2, offset: 0 };
+  const metric = { scope: 'world', system: [{ key: 'double', label: '双倍', op: 'multiply', a: 'population', b: 2 }] };
+  const good = packFor('register.pkg', { intents: [
+    { op: 'set', target: 'period', entry: period },
+    { op: 'set', target: 'region', entry: region },
+    { op: 'set', target: 'metric', scope: 'world', system: metric.system },
+  ] });
+  const w = await setup(good, world());
+  for (const perm of ['read', 'register']) await ModHost.grant(w, good.mod, 'fixture', perm);
+  const r = await ModHost.run({ world: w, mod: good.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.deepEqual([...r.dirty].sort(), ['metrics', 'periods', 'regions']);
+  assert.equal(w.modRuntime.periods.length, 1);
+  assert.equal(w.modRuntime.regions.length, 1);
+  assert.equal(w.modRuntime.metrics[0].modId, 'register.pkg');
+  const overlap = packFor('overlap.pkg', { intents: [{ op: 'set', target: 'period', entry: { ...period, from: 150, until: 250 } }] });
+  await setup(overlap, w);
+  for (const perm of ['read', 'register']) await ModHost.grant(w, overlap.mod, 'fixture', perm);
+  await assert.rejects(ModHost.run({ world: w, mod: overlap.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'CONFLICT');
+  const badRegion = packFor('region.pkg', { intents: [{ op: 'set', target: 'region', entry: { ...region, factor: 9 } }] });
+  await setup(badRegion, w);
+  for (const perm of ['read', 'register']) await ModHost.grant(w, badRegion.mod, 'fixture', perm);
+  await assert.rejects(ModHost.run({ world: w, mod: badRegion.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'INVALID_INTENT');
+  assert.equal(w.modRuntime.revision, r.revision);
+});
+
+test('dedicated worker watchdog terminates an infinite loop and leaves world unchanged', { timeout: 10000 }, async () => {
+  ModHost.setWorkerFactory(nodeWorkerFactory());
+  const p = packFor('loop.pkg', { state: { x: 1 } }, {}, { infiniteLoop: true });
+  await ModHost.installPackage(p.mod, p.files);
+  const w = world();
+  for (const perm of ['read', 'persist']) await ModHost.grant(w, p.mod, 'fixture', perm);
+  const started = Date.now();
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'TIMEOUT');
+  assert.ok(Date.now() - started >= 1000);
+  assert.equal(w.modRuntime, undefined);
+});

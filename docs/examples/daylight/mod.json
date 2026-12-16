@@ -1,0 +1,16 @@
+{
+  "schema": 1,
+  "id": "example.daylight",
+  "name": "短昼 · 顺行",
+  "version": "1.0.0",
+  "gameVersions": [
+    "1.7.0.5"
+  ],
+  "author": "示例作者",
+  "description": "适合短昼世界。预填 20 小时日长和顺行自转，无依赖，不修改地图配色。",
+  "license": "CC0-1.0",
+  "rules": {
+    "preset.day": "20",
+    "preset.spin": "pro"
+  }
+}

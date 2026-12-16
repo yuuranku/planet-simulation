@@ -26,7 +26,13 @@
     let commandQueue = Promise.resolve();
     function summary(record) {
         const { key, name, updated, thumb, summary, builtin } = record;
-        return { key, name, updated, thumb, summary, builtin, mods: Array.isArray(record.state?.modSnapshot) ? record.state.modSnapshot.map(m => m?.id+'@'+m?.version) : [], seed: record.state?.seed };
+        let theme = null;
+        const snapshot = record.state?.modSnapshot;
+        if (snapshot?.length) {
+            try { theme = window.ModManifest.pick(window.ModManifest.restore(snapshot),'ui'); }
+            catch { /* Keep incompatible worlds visible in the library. */ }
+        }
+        return { key, name, updated, thumb, summary, builtin, theme, mods: Array.isArray(record.state?.modSnapshot) ? record.state.modSnapshot.map(m => m?.id+'@'+m?.version) : [], seed: record.state?.seed };
     }
     function publishWorlds() {
         send('worlds', { worlds: WorldStore.list().map(summary) });

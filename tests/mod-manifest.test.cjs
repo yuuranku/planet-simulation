@@ -184,7 +184,7 @@ test('documented multi-file package loads with its dependency and wizard choices
     assert.equal(r.marker.length,81);
     assert.equal(M.presets(r,G.Config.Q).day,'20');
     assert.equal(r.accent,child.rules.accent);
-    const api=fs.readFileSync(path.join(__dirname,'../docs/mod-api.md'),'utf8');
+    const api=fs.readFileSync(path.join(__dirname,'../docs/mod接口与字段速查.md'),'utf8');
     for(const q of G.Config.Q) {
         const row=api.split('\n').find(line=>line.startsWith('| `preset.'+q.id+'`'));
         assert.ok(row && q.o.every(([v])=>row.includes('`'+v+'` ')));
@@ -223,7 +223,7 @@ test('real world package round trip retains a validated mod snapshot', async () 
 test('wizard shallow copy keeps manual answers and a separate blank state gets presets once',async()=>{
     const pkg=mod('days',{rules:{'preset.day':'20'}});
     const result={current:0,profiles:[{name:'demo',order:['days@1.0.0']}],packages:[pkg],revision:0};
-    const get=()=>{const request={result};queueMicrotask(()=>request.onsuccess());return request;};
+    const get=()=>{const request={result:structuredClone(result)};queueMicrotask(()=>request.onsuccess());return request;};
     const db={transaction:()=>({objectStore:()=>({get})})};
     const element=()=>({before(){},addEventListener(){},querySelector:()=>({})});
     let prompts=0;
@@ -327,15 +327,19 @@ test('library additions reach world generation and survive snapshots without mut
 test('import reveals disabled packages and distinguishes future profile versions',async()=>{
     const nodes=new Map();
     function node(){
-        return {value:'',children:[],before(){},addEventListener(){},showModal(){this.open=true;},
+        return {value:'',children:[],before(){},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;},
             append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},
             querySelector(s){if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);}};
     }
     const result={current:0,profiles:[{name:'demo',order:[]}],packages:[],revision:0};
-    const get=()=>{const request={result};queueMicrotask(()=>request.onsuccess());return request;};
-    const db={transaction:()=>({objectStore:()=>({get})})};
+    const get=()=>{const request={result:structuredClone(result)};queueMicrotask(()=>request.onsuccess());return request;};
+    let written, panel;
+    const db={transaction:()=>{
+        const tx={abort(){tx.onabort();},addEventListener(){},objectStore:()=>({get,put(value){written=value;queueMicrotask(()=>tx.oncomplete());}})};
+        return tx;
+    }};
     const G={ModManifest:env.ModManifest,Config:{APP_VERSION:game,Q:[]},TextDecoder,Uint8Array,
-        Option:function(){},document:{createElement:node,getElementById:id=>id==='homeCreate'?node():null,body:node()},
+        Option:function(){},document:{createElement:node,getElementById:id=>id==='homeCreate'?node():null,body:{append(n){panel=n;}}},
         WorldStore:{openDb:async()=>db},structuredClone};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/mod-manager.js'),'utf8'),G);
     await G.NativeMods.open();
@@ -352,6 +356,40 @@ test('import reveals disabled packages and distinguishes future profile versions
         await load({profile,packages:[],padding:'x'.repeat(70000)});
         assert.match(nodes.get('footer').textContent,/仅支持组合格式 1/);
     }
+    input.files=[new Blob([])];await input.onchange();
+    assert.match(nodes.get('footer').textContent,/文件为空/);
+    input.files=[new Blob([new Uint8Array([255,254])])];await input.onchange();
+    assert.match(nodes.get('footer').textContent,/UTF-8/);
+    nodes.get('#mcFilter').value='off';
+    nodes.get('[type=search]').value='no match';
+    await load({profile:1,packages:[mod('jade')]});
+    assert.match(nodes.get('footer').textContent,/已导入组合.*保存组合/);
+    assert.equal(nodes.get('main').children.length,1);
+    assert.equal(nodes.get('#mcFilter').value,'all');
+    panel.close();
+    result.revision=4;
+    result.profiles.push({name:'old',order:['missing@1.0.0']});
+    result.current=1;
+    await G.NativeMods.open();
+    assert.match(nodes.get('footer').textContent,/缺少模组 missing@1.0.0/);
+    nodes.get('select').value='0';
+    nodes.get('select').onchange();
+    await nodes.get('#mcSave').onclick();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(written.revision,5);
+    result.current=0;
+    await G.NativeMods.open();
+    result.revision=9;
+    await nodes.get('#mcSave').onclick();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.match(nodes.get('footer').textContent,/其他窗口已保存/);
+    assert.equal(written.revision,5);
+    panel.close();
+    await G.NativeMods.open();
+    await nodes.get('#mcSave').onclick();
+    await new Promise(resolve=>setImmediate(resolve));
+    assert.equal(written.revision,10);
+    assert.equal(written.profiles[1].order[0],'missing@1.0.0');
     assert.throws(()=>env.ModManifest.validate(mod('bad',{name:'a\nb'})),/名称无效/);
 });
 

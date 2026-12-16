@@ -18,7 +18,9 @@ async function check(files) {
     if (!files.length) throw Error('用法 node docs/check-mod.cjs mod.json [子包.zip ...]');
     const items = [];
     for (const file of files) {
-        if ((await fs.stat(file)).size > 524288) throw Error(file+' 超过 512 KiB');
+        const stat = await fs.stat(file);
+        if (stat.isDirectory()) throw Error(file+' 是目录，请传入 .json 或 .zip 文件');
+        if (stat.size > 524288) throw Error(file+' 超过 512 KiB');
         const item = await ModManifest.unpack(await fs.readFile(file));
         ModManifest.presets(item.rules,Q);
         items.push(item);

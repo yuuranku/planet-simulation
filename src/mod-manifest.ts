@@ -238,7 +238,7 @@
         const key = m.id;
         const scope=m.scope===undefined?'world':m.scope;
         check(typeof scope==='string' && Object.hasOwn(scopes,scope) && (m.scope===undefined || m.system!==undefined),'无效系统作用域');
-        check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100, key + ' 名称无效');
+        check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100 && !/[\x00-\x1f\x7f]/.test(m.name), key + ' 名称无效');
         check(matches(version, m.version), key + ' 版本无效');
         const info:ModRules = {};
         for (const [field,limit] of Object.entries(metadata)) {

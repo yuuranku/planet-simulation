@@ -50,7 +50,7 @@
       <p>只影响下一次创建的世界。已有世界沿用创建时保存的模组快照。关闭将放弃未保存的更改。</p>
       <section><select aria-label="当前组合"></select><button id="mcRename">改名</button><button id="mcNew">复制组合</button>
       <button id="mcDelete">删除组合</button><button id="mcExport">导出组合</button><button id="mcReset">恢复原版</button><button id="mcImport">导入 JSON / ZIP</button>
-      <input type="file" hidden accept=".json,.zip"><select id="mcFilter" aria-label="筛选模组"><option value="all">全部</option><option value="on">已启用</option><option value="off">已禁用</option><option value="system">系统</option><option value="theme">外观</option><option value="preset">向导预设</option></select><input type="search" placeholder="搜索名称或 ID"></section>
+      <input type="file" hidden accept=".json,.zip,application/json,application/zip"><select id="mcFilter" aria-label="筛选模组"><option value="all">全部</option><option value="on">已启用</option><option value="off">已禁用</option><option value="system">系统</option><option value="theme">外观</option><option value="preset">向导预设</option></select><input type="search" placeholder="搜索名称或 ID"></section>
       <main></main><footer aria-live="polite"></footer><button id="mcSave">保存组合</button> <button id="mcReport">导出诊断</button>`;
     // The visible home page belongs to the shell. Keep storage and the
     // world lifecycle in the engine, with the dialog in the active document.
@@ -188,7 +188,11 @@
         } catch(e) { error(e); el('#mcSave').disabled=true; }
     }
     let saved:readonly ModItem[] = [];
-    const ready = read().then(()=> { const items=resolve(); compile(items); saved=items; }).catch(e=>{button.title=e.message;}).finally(count);
+    const ready = read().then(()=> { const items=resolve(); compile(items); saved=items; }).catch(e=>{
+        button.title=e.message;
+        const launcher=host.getElementById('openNativeMods');
+        if(launcher) launcher.title=button.title;
+    }).finally(count);
     button.onclick = async () => {
         await ready;
         if (panel.open) return;
@@ -233,6 +237,8 @@
             if(f.size>1048576) throw Error('组合超过 1 MiB');
             const bytes=new Uint8Array(await f.arrayBuffer());
             const profile=bytes[0]!==80 && JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+            if(profile && Object.hasOwn(profile,'profile') && profile.profile!==1)
+                throw Error('仅支持组合格式 1，请升级游戏客户端');
             if(profile?.profile===1){
                 const items=M.resolve(profile.packages,version);
                 compile(items);
@@ -255,6 +261,11 @@
                 if(state!==draft || !panel.open)return;
                 if(state.packages.some(x=>key(x)===key(m))) throw Error('同版本已安装');
                 state.packages.push(m);
+                el('#mcFilter').value='all';
+                el('[type=search]').value='';
+                render();
+                message('已导入 '+key(m)+' · 尚未启用，请保存组合。'+(el('footer').textContent??''));
+                return;
             }
             render();
         } catch(err){

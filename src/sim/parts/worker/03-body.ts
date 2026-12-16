@@ -83,7 +83,15 @@
         let P = earthReference ? GWor.TerrainImport.build(cfgAt('t'), { ...earthReference, surveyed: true }, progress)
             : GWor.Planet.build(cfgAt('t'), progress, terrainRaster);
         const fixedPlates = earthReference && applyEarthPlates(P, earthReference.plate);
-        const cached = checkpoint?.base;
+        const terrainPatches = cfg.terrainPatches;
+        if (Array.isArray(terrainPatches) && terrainPatches.length) {
+            if (earthReference || cfg.terrainInput || authored || creation?.overlayTerrain)
+                throw Error('地形高度补丁仅适用于程序生成地形，不支持地球参考底图、上传地图或创作底稿');
+            progress('地形 · 应用模组高度补丁', 0.855);
+            GWor.TerrainPatches.apply(P, terrainPatches);
+            checkpoint = null; // patched terrain must not reuse or poison EarthCache checkpoints
+        }
+        const cached = Array.isArray(terrainPatches) && terrainPatches.length ? null : checkpoint?.base;
         if (cached) {
             const h = cached.Cv.hist;
             h.gdist = GWor.Society.gridDistance(h.W);

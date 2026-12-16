@@ -11,10 +11,12 @@
     type ModuleState = { digest: string; stateSchema: number; state: Json; entities: Record<string, Record<string, Json>>; panel?: Panel; tick: number };
     type MetricBlock = { modId: string; scope: string; rows: Json[] };
     type Binding = { modId: string; modVersion: string; moduleId: string; digest: string };
+    type TerrainPatchItem = { owner: string; id: string; x: number; y: number; radius: number; delta: number };
     type Overlay = {
         format: 1; revision: number; worldId: string; modules: Record<string, ModuleState>;
         rules: Record<string, string>; libraries: Json[]; periods: Json[]; regions: Json[]; metrics: MetricBlock[];
         bindings?: Binding[]; autoRuns?: Record<string, boolean>;
+        terrainPatches?: TerrainPatchItem[];
     };
     type WorldState = Json & { modRuntime?: Overlay };
     type Scope = {
@@ -145,7 +147,7 @@
         return 'w-' + API.digestBytes({ seed: world.seed, res: world.res, a });
     }
     function emptyOverlay(world: WorldState): Overlay {
-        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [], bindings: [], autoRuns: {} };
+        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [], bindings: [], autoRuns: {}, terrainPatches: [] };
     }
     function overlayOf(world: WorldState): Overlay {
         const raw = world.modRuntime;
@@ -156,6 +158,7 @@
         }
         if (raw.bindings !== undefined && !Array.isArray(raw.bindings)) fail('CORRUPT_RUNTIME', '运行时世界绑定数据损坏');
         if (raw.autoRuns !== undefined && !json(raw.autoRuns)) fail('CORRUPT_RUNTIME', '运行时自动阶段记录损坏');
+        if (raw.terrainPatches !== undefined && !Array.isArray(raw.terrainPatches)) fail('CORRUPT_RUNTIME', '运行时地形补丁数据损坏');
         return raw;
     }
     function modKey(mod: Mod, moduleId?: string): string { return mod.id + '@' + mod.version + (moduleId ? '#' + moduleId : ''); }
@@ -399,7 +402,7 @@
         for (const intent of intents) {
             if (!json(intent) || typeof intent.op !== 'string' || typeof intent.target !== 'string') fail('BAD_INTENT', '意图缺少 op/target');
             const target = intent.target;
-            if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity') { /* known */ }
+            if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity' || target === 'terrain') { /* known */ }
             else fail('BAD_INTENT', '未知写入目标 ' + target);
             if (target === 'rules') {
                 if (intent.op !== 'set' && intent.op !== 'remove') fail('BAD_INTENT', 'rules 仅支持 set/remove');
@@ -475,6 +478,34 @@
                     draft.metrics.push({ modId: mod.id, scope, rows });
                     dirty.add('metrics');
                 } else fail('BAD_INTENT', 'metric 仅支持 set/remove');
+            } else if (target === 'terrain') {
+                need('write');
+                const id = typeof intent.id === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(intent.id) ? intent.id : fail('BAD_INTENT', '地形补丁需要稳定 id');
+                once('terrain:' + mod.id + ':' + id);
+                const list = (draft.terrainPatches ?? []).slice();
+                if (intent.op === 'remove') {
+                    const at = list.findIndex((p) => p.owner === mod.id && p.id === id);
+                    if (at < 0) fail('MISSING_PATCH', '要移除的地形补丁不存在 ' + id);
+                    list.splice(at, 1);
+                    draft.terrainPatches = list;
+                } else if (intent.op === 'set') {
+                    if (!json(intent.patch)) fail('BAD_INTENT', 'terrain 缺少 patch');
+                    const p = intent.patch;
+                    const x = p.x, y = p.y, radius = p.radius, delta = p.delta;
+                    if (typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x > 65535 || typeof y !== 'number' || !Number.isInteger(y) || y < 0 || y > 32767
+                        || typeof radius !== 'number' || !Number.isInteger(radius) || radius < 1 || radius > 64 || typeof delta !== 'number' || !Number.isFinite(delta) || Math.abs(delta) > 3000) {
+                        fail('INVALID_INTENT', '地形补丁参数无效');
+                    }
+                    if (typeof world.res === 'number' && (x >= world.res || y >= world.res / 2)) fail('INVALID_INTENT', '地形补丁中心超出地图网格');
+                    const rest = list.filter((item) => !(item.owner === mod.id && item.id === id));
+                    rest.push({ owner: mod.id, id, x, y, radius, delta });
+                    if (rest.length > 32) fail('CONFLICT', '地形补丁合计超过 32 条');
+                    for (let i = 0; i < rest.length; i++) for (let j = i + 1; j < rest.length; j++) {
+                        if (rest[i].x === rest[j].x && rest[i].y === rest[j].y && rest[i].radius === rest[j].radius) fail('CONFLICT', '地形补丁位置与半径重复');
+                    }
+                    draft.terrainPatches = rest;
+                } else fail('BAD_INTENT', 'terrain 仅支持 set/remove');
+                dirty.add('terrain');
             } else if (target === 'entity') {
                 need('write');
                 const collection = typeof intent.collection === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(intent.collection) ? intent.collection : fail('BAD_INTENT', 'entity 集合名无效');
@@ -607,7 +638,8 @@
         const rt = payload.runtime;
         if (rt.format !== 1 || typeof rt.revision !== 'number' || !Number.isInteger(rt.revision) || rt.revision < 0 || !json(rt.modules) || !json(rt.rules)
             || !Array.isArray(rt.libraries) || !Array.isArray(rt.periods) || !Array.isArray(rt.regions) || !Array.isArray(rt.metrics)
-            || (rt.bindings !== undefined && !Array.isArray(rt.bindings)) || (rt.autoRuns !== undefined && !json(rt.autoRuns))) {
+            || (rt.bindings !== undefined && !Array.isArray(rt.bindings)) || (rt.autoRuns !== undefined && !json(rt.autoRuns))
+            || (rt.terrainPatches !== undefined && !Array.isArray(rt.terrainPatches))) {
             fail('CORRUPT_RUNTIME', '运行时导出结构无效');
         }
         for (const value of Object.values(rt.modules)) {

@@ -420,6 +420,31 @@ test('declared actions need interact permission and undeclared phases are reject
   assert.equal(w.modRuntime.revision, 2);
 });
 
+test('terrain patch intent requires write grant, validates bounds, overwrites by id and supports remove', async () => {
+  const patch = { x: 10, y: 20, radius: 8, delta: 500 };
+  const p = packFor('terrain.pkg', { intents: [{ op: 'set', target: 'terrain', id: 'hill1', patch }] }, { permissions: ['read', 'write'], phases: ['world.edit'] });
+  const w = await setup(p, world());
+  await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'PERMISSION');
+  for (const perm of ['read', 'write']) await ModHost.grant(w, p.mod, 'fixture', perm);
+  const r1 = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.equal(r1.revision, 1);
+  assert.ok(r1.dirty.includes('terrain'));
+  assert.deepEqual(w.modRuntime.terrainPatches, [{ owner: 'terrain.pkg', id: 'hill1', ...patch }]);
+  await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.equal(w.modRuntime.terrainPatches.length, 1);
+  const decl = p.mod.logic[0];
+  const bad = ModHost.validateOutput({ intents: [{ op: 'set', target: 'terrain', id: 'x', patch: { ...patch, delta: 5000 } }] }, decl, false);
+  assert.throws(() => ModHost.applyOutput(w, p.mod, decl, bad, w.modRuntime.revision, new Set(['write'])), (e) => e.code === 'INVALID_INTENT');
+  const outOfBounds = ModHost.validateOutput({ intents: [{ op: 'set', target: 'terrain', id: 'x', patch: { ...patch, x: 600 } }] }, decl, false);
+  assert.throws(() => ModHost.applyOutput(w, p.mod, decl, outOfBounds, w.modRuntime.revision, new Set(['write'])), (e) => e.code === 'INVALID_INTENT');
+  assert.equal(w.modRuntime.terrainPatches.length, 1);
+  const remove = ModHost.validateOutput({ intents: [{ op: 'remove', target: 'terrain', id: 'hill1' }] }, decl, false);
+  const removed = ModHost.applyOutput(w, p.mod, decl, remove, w.modRuntime.revision, new Set(['write']));
+  assert.equal(w.modRuntime.terrainPatches.length, 0);
+  assert.equal(removed.revision, 3);
+  assert.throws(() => ModHost.applyOutput(w, p.mod, decl, remove, w.modRuntime.revision, new Set(['write'])), (e) => e.code === 'MISSING_PATCH');
+});
+
 test('dedicated worker watchdog terminates an infinite loop and leaves world unchanged', { timeout: 10000 }, async () => {
   ModHost.setWorkerFactory(nodeWorkerFactory());
   const p = packFor('loop.pkg', { state: { x: 1 } }, {}, { infiniteLoop: true });

@@ -557,7 +557,7 @@
             out.modVisuals=G.ModManifest.pick(rules,'map','town');
             applyRuleValues(out, rules);
         }
-        const runtime = (st as { modRuntime?: { format?: unknown; rules?: unknown; libraries?: unknown; periods?: unknown; regions?: unknown } }).modRuntime;
+        const runtime = (st as { modRuntime?: { format?: unknown; rules?: unknown; libraries?: unknown; periods?: unknown; regions?: unknown; terrainPatches?: unknown } }).modRuntime;
         if (runtime && runtime.format === 1) {
             if (runtime.rules && typeof runtime.rules === 'object' && !Array.isArray(runtime.rules)) {
                 const runtimeRules: Record<string, string> = {};
@@ -579,6 +579,16 @@
                 out.historyPeriods = [...(out.historyPeriods ?? []), ...runtime.periods];
             if (Array.isArray(runtime.regions) && runtime.regions.length)
                 out.regionRules = [...(out.regionRules ?? []), ...runtime.regions];
+            if (Array.isArray(runtime.terrainPatches) && runtime.terrainPatches.length) {
+                const tp = (G as typeof globalThis & { TerrainPatches?: { validate(raw: unknown): readonly { x: number; y: number; radius: number; delta: number }[] } }).TerrainPatches;
+                if (!tp) throw Error('地形补丁需要 terrain-patches.js');
+                const patches = runtime.terrainPatches.map((raw) => {
+                    const p = (raw ?? {}) as { x?: unknown; y?: unknown; radius?: unknown; delta?: unknown };
+                    return { x: p.x, y: p.y, radius: p.radius, delta: p.delta };
+                });
+                if (patches.some((p) => p.x === undefined)) throw Error('地形补丁数据无效');
+                out.terrainPatches = tp.validate(patches);
+            }
         }
         return out;
     }

@@ -54,6 +54,7 @@ site/engine/core/history/apply.js
 site/engine/core/naming.js
 site/engine/core/mod-manifest.js
 site/engine/core/mod-api.js
+site/engine/core/terrain-patches.js
 site/engine/app/mod-worker.js
 site/engine/app/mod-host.js
 site/engine/app/mod-ui.js

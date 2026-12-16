@@ -14,6 +14,7 @@
 | 显式权限授权、按世界/摘要绑定 | 已支持 | IndexedDB 独立存储 `planet-mod-runtime-1`，不随世界导出 |
 | 有类型意图事务：规则、资料、阶段、区域、指标、实体、模块状态 | 已支持 | 提交前整批校验；失败不改世界；修订号乐观并发 |
 | 规则写入进入真实求解器 | 已支持（A/B 实测） | `state.modRuntime.rules` 经 `Config.toCfg` 进入水文/人文/历史 cfg |
+| 地形高度补丁（程序生成地形） | 部分支持（Node 真实算法 A/B 实测） | `terrain` 意图 → `modRuntime.terrainPatches` → `Config.toCfg` 的 `cfg.terrainPatches` → worker 在 `Planet.build` 后、`naturalWorld` 前调用 `TerrainPatches.apply`；影响真实高程、气候派生与水文径流。上传地图、地球参考底图、创作底稿被拒绝；不重算湖盆种子与板块 |
 | 受控面板、声明动作、显式推进一步（tick） | 已支持（Node 逻辑 + Chrome 无头实测） | 纯文本面板；动作与 tick 都需要独立权限；Chrome 无头夹具验证了面板打开、授权复选框、真实 Worker/IndexedDB 运行与超时终止 |
 | 独立系统命名空间、实体与持久状态 | 已支持 | 宿主不含任何专有系统分支；随世界存档保存 |
 | 历史续演场景（原版历史求解器检查点） | **不在 #28 职责内** | #28 只提供通用读写、持久化、受控调用与显式 tick 等底层能力；续演算法、推进按钮和专用历史状态由 Mod 作者自行定义（见 §8 与依赖分析文档） |
@@ -129,6 +130,7 @@
 | `{"op":"set","target":"region","entry":{...}}` | register | Schema 1 `regions` 校验器；运行时 + 声明式 ≤ 24 条 |
 | `{"op":"set","target":"metric","scope":"world","system":[...]}` | register | Schema 1 `system` 校验器；每模块一组，覆盖本模块上一组 |
 | `{"op":"set"|"create"|"remove","target":"entity","collection":"towers","id":"t1","value":{...}}` | write | 集合/ID 具名格式；`create` 遇到既有 ID 冲突；`value` 为 JSON 对象 ≤ 2 KiB；总实体 ≤ 256；`remove` 不存在则拒绝 |
+| `{"op":"set"|"remove","target":"terrain","id":"hill1","patch":{x,y,radius,delta}}` | write | `id` 必填且同模块同名覆盖；`x,y` 为整数网格坐标（x 环绕、y 行），`radius` 1–64 格，`delta` ±3000 米；合计 ≤ 32 条、位置+半径不重复、中心须在 `world.res × res/2` 内；仅程序生成地形可用（地球参考底图/上传地图/创作底稿会拒绝）；`remove` 缺失返回 `MISSING_PATCH`。写入后 `dirty` 含 `terrain`，需重建世界生效 |
 | 模块状态 | persist | 来自输出顶层 `state`（对象，≤ 16 KiB）；非空修改必须有 `persist` 授权 |
 
 `world.state.modRuntime.rules` 由 `Config.toCfg` 合并进与声明式相同的规则字段表；`libraries/periods/regions` 追加进 `customLibraries/customReligions/speciesLibraries/historyPeriods/regionRules`。`libraries` 合并若与声明式 ID 冲突会被校验或 `toCfg` 拒绝。
@@ -142,7 +144,7 @@
 | `TRAP / BAD_UTF8 / BAD_JSON / BAD_OUTPUT / OUT_OF_BOUNDS / OUTPUT_TOO_LARGE / INPUT_TOO_LARGE` | 执行异常或输出不合协议 | 世界未修改；修正模块 |
 | `PERMISSION / UNDECLARED_ACTION` | 缺少声明或用户授权；或动作未在已提交面板中声明 | 由用户显式授权；动作标识必须来自当前模块面板 | 
 | `STALE_REVISION / STALE_TICK` | 世界或 tick 已前进 | 重新读取面板后重试；旧任务不得重放 |
-| `CONFLICT / MISSING_ENTITY / MISSING_RULE / MISSING_LIBRARY / ENTITY_LIMIT / STATE_TOO_LARGE` | 重复写入、移除不存在的运行时项或配额超限 | 调整事务内容；失败不改世界 |
+| `CONFLICT / MISSING_ENTITY / MISSING_RULE / MISSING_LIBRARY / MISSING_PATCH / ENTITY_LIMIT / STATE_TOO_LARGE` | 重复写入、移除不存在的运行时项或配额超限 | 调整事务内容；失败不改世界 |
 | `INVALID_INTENT / BAD_INTENT / BAD_PANEL / BAD_STATE` | 内容校验失败 | 修正输出；世界未变 |
 | `DIGEST_MISMATCH / PACKAGE_CONFLICT` | 字节与声明不符或同版本内容不同 | 重新打包并授权 |
 | `CORRUPT_RUNTIME / WRONG_WORLD / STATE_VERSION` | 世界叠加层损坏/串档/状态版本变化 | 保留原世界；从备份恢复或提供显式迁移；不自动覆盖 |
@@ -169,6 +171,7 @@
 - `tests/mod-third-stage.test.cjs`：能力表一致性、Schema 2 校验、ZIP 显式清单/篡改/长度、混合解析、Worker 策略拒绝、授权门控、过期修订号、失败回滚、冲突、实体/状态/面板/tick、注册区间重叠、无限循环看门狗硬终止、世界导出不带授权。
 - `tests/mod-runtime-config.test.cjs`：同种子 A/B，`state.modRuntime.rules['water.channelThreshold']='2'` 经 `Config.toCfg` 使真实 `Hydro.simulate` 阈值翻倍且上游径流不变。
 - `tests/mod-domain-climate.test.cjs`：同种子 A/B，运行时规则 `climate.tropicalEdge='18'`（基线为默认 30）经 `Config.toCfg` 改变真实 `Climate.simulate/derive` 的派生数组摘要，非法值（'99'）被拒绝；这是气候域的规则适配证据，不代表结构性地貌/温度场写入已实现。
+- `tests/mod-domain-terrain.test.cjs`：地形补丁 `{x,y,radius,delta}` 经 `Config.toCfg` 输出到 cfg，`TerrainPatches.apply` 改变真实 `Planet.build` 高程（中心叠加 delta、远处不变、minE/maxE 更新），并改变真实 `Climate.derive/Hydro.simulate` 输出；越界/超范围/未知字段/重复位置均拒绝。意图层（`terrain` set/remove、授权、同 id 覆盖、移除缺失报 `MISSING_PATCH`、越界与超限拒绝）由 `tests/mod-third-stage.test.cjs` 覆盖。
 - `tests/fixtures/mods/`：原 #28 的 power/habitat/agropolis/estuary 玩法示例已从 `docs/examples/` 迁入，只用于自动化验证，不再作为面向玩家的发布示例；`docs/examples/` 只保留 #11 的外观/问卷/依赖模板。
 - 浏览器实测（仓库外证据）：`D:\GPT\星球模拟器\_reviewdata\browser-test.cjs` 启动本机 Chrome 无头（CDP）加载临时夹具页，真实执行 `ModHost.useIndexedDb → unpackWithFiles → installPackage → bindModule → grant → run → tick → runAuto → 无限循环超时 → ModUi.attach/对话框`：全部成功、无控制台异常，IndexedDB 授权保持、真实 Worker 超时约 1513 ms；截图 `D:\GPT\星球模拟器\_reviewdata\浏览器实测-扩展运行时.png`。该夹具不覆盖完整游戏外壳与移动端。
 - 不在 #28 职责内：具体历史续演算法、推进按钮或任何成品玩法 Mod；由 Mod 作者通过本框架自行实现。

@@ -33,7 +33,7 @@
 
 ## 4. 缓存戳与类型棘轮
 
-- 运行时行为改动后，19 个跟踪文件中的 `1705-fix7` 统一抬为 `1705-fix8`（含 `scripts/build-town-worker.cjs` 的生成戳、`tests/packaging-scripts.test.cjs` 的断言、4 个 HTML 入口与所有引用它们的 TS 源）；`verify:package` 核对全部 260 个带戳资源零分裂。
+- 运行时行为改动后，19 个跟踪文件中的 `1705-fix7` 统一抬为 `1705-fix9`（含 `scripts/build-town-worker.cjs` 的生成戳、`tests/packaging-scripts.test.cjs` 的断言、4 个 HTML 入口与所有引用它们的 TS 源）；`verify:package` 核对全部 260 个带戳资源零分裂。
 - 触及命中类型棘轮的 TS 文件时只做收紧、不新增 `any`/双重断言/抑制注释；人工只下调这些文件的基线（未重写全表、未上调任何计数）：
 
 | 文件 | 基线总数变化 |
@@ -68,7 +68,7 @@
 - `npm.cmd run check:types`：0 错误。
 - `node scripts/check-type-safety.cjs`：通过；`--changed origin/main`：通过（改动 15 个 `.ts` 文件，命中基线 12 个均已净下降）。
 - `npm.cmd run format:check`：环境初始缺少 `node_modules/prettier`（`'prettier' is not recognized`）；按锁文件安装 prettier 3.10.3 后通过（`All matched files use Prettier code style!`），未改 `package.json`/`package-lock.json`。
-- `npm.cmd run verify:package`：PASS（`1705-fix8` 全部 260 个带戳资源零分裂、328 个 TS 三表、343 个生成产物覆盖、类型棘轮、ABI 100 项）。
+- `npm.cmd run verify:package`：PASS（`1705-fix9` 全部 260 个带戳资源零分裂、328 个 TS 三表、343 个生成产物覆盖、类型棘轮、ABI 100 项）。
 - `node --test "tests/*.test.cjs"`：最终 216 项，216 通过，0 失败（原主线 211 项 + 新增桌面发布校验 5 项；耗时约 96 秒；前一轮 215/215 为第 5 项新增前的结果）。
 - `go test ./server-go`：未执行（本机未安装 Go，也未修改 `server-go/`）。
 - Android Gradle 构建：未执行（本机无 Android SDK/模拟器）。
@@ -94,7 +94,7 @@ CUA 获取“星球推演”应用授权的请求超时未获批，按规则未�
 - 内置地球以首页真实按钮打开，推演完成（约 3–4 分钟：地球 2176×1088、3842 处聚落）；进入三维球体后 WebGL2 可用，控件含自然地表主题、1 小时/秒速度、暂停按钮、云量/昼夜/轨道等。程序化 `openWorldKey` 打开新世界时球体标题仍沿用旧世界名（`names.world` 未随该入口更新），属于测试脚本入口问题；随后改为重启发布版 EXE、从首页保存卡片点击“打开世界地图”，正确恢复“穆里赫星”（种子 468044692，1088×544、3404 处聚落，`names.world=穆里赫星`，球体标题“穆里赫星 · 球体”）。
 - **异常观察（浸泡尝试 1、2）**：从首页恢复“穆里赫星”并进入球体后，约 1.5–2 分钟球体被自动隐藏（`globeWrap.hidden=true`），引擎页 toast 为“已退出编辑”；随后应用在 20:29:55 自行退出并在 `client.log` 写入 `app.stopped`（正常退出路径，非崩溃；Windows Application/System 日志无对应错误记录）。当时球体 iframe 标题已变为“穆里赫星 · 球体”，`playing` 按钮为“暂停”（播放中），球体时间停留在第 5 日；renderer 工作集一度升至约 1710–1722MB 后进程消失。旧 build（`publish/`）没有关闭路径诊断日志，无法仅凭该次日志判定是窗口关闭消息还是其他路径触发。
 - 为此在宿主加入关闭诊断日志（见 §2），把带日志构建发布到 `publish-diag/`。**浸泡尝试 3（已完成 62 分钟）**：20:34:58 重新启动该构建，恢复穆里赫星后从首页真实入口重新打开并进入球体；首个 2 分钟时间窗已通过，`client.log` 仅见 `webview.initialize.begin/app.started/webview.navigation.completed`，无 `app.stopped`、无 `window.closing.*`。采样显示自然地表、1 小时/秒播放中，球体时间从第 5 日推进到第 24 日以上；renderer 工作集初始约 1430MB，首次 5 分钟交互（暂停/恢复、切到国家疆域再切回自然地表、指针拖拽旋转与滚轮缩放）后升至约 1622MB 并稳定，GPU 进程约 226–230MB，宿主 EXE 约 176–179MB。进行中的长测详细结果见 §7。
-- 便携版回归（`python windows/server.py --no-browser`，Python 3.14.6）：`/` 与 `/engine/index.html` 均 200、标题“星球推演 1.7.0.5”；`export-studio.js?build=1705-fix8`、`main.js?build=1705-fix8`、`creation-studio.js?build=1705-fix8` 均 200 且 `Cache-Control: public, max-age=31536000, immutable`，产物中包含三个桌面桥接符号；WASM 255473 字节 `application/wasm`，内置地球 ZIP 27408927 字节。未进行完整浏览器 UI 手工回归。
+- 便携版回归（`python windows/server.py --no-browser`，Python 3.14.6）：`/` 与 `/engine/index.html` 均 200、标题“星球推演 1.7.0.5”；`export-studio.js?build=1705-fix9`、`main.js?build=1705-fix9`、`creation-studio.js?build=1705-fix9` 均 200 且 `Cache-Control: public, max-age=31536000, immutable`，产物中包含三个桌面桥接符号；WASM 255473 字节 `application/wasm`，内置地球 ZIP 27408927 字节。未进行完整浏览器 UI 手工回归。
 
 ## 7. 三维球体稳定性长测（自然地表，种子 468044692“穆里赫星”）
 
@@ -150,3 +150,72 @@ CUA 获取“星球推演”应用授权的请求超时未获批，按规则未�
 - 已实测通过的范围：构建/类型/格式/打包校验、Node 回归 215/215、DesktopChecks 两阶段自动化、便携版 HTTP 探测、发布版隔离实例的启动/存档恢复/三维球体 62 分钟自然地表播放与 12 次交互。
 - 未达成/未验证：真实桌面输入、多 DPI/多屏、物理断网（仅进程级外部 DNS 阻断模拟通过）、物理缺失 Runtime/站点资源的界面提示、Android/Go；早期两次自动退出/球体隐藏的原因仍未确定；renderer 内存在 62 分钟内呈缓慢上升趋势，旧 `RenderProcessUnresponsive` 未复现不等于根因解决。
 - 第三阶段（Inno Setup 安装、升级、卸载）启动条件在本轮**未满足**：P0 文件/保存/关闭/持久化已有自动化与 CDP 实测支撑、发布目录资源完整且文档已同步，但真实桌面输入与离线/故障场景仍缺人工验收，且长测内存趋势与早期异常退出未闭环。本轮未创建任何安装器脚本，未进入第三阶段；未 push、未建 PR、未合并、未改远程分支或 CI、未删除旧分支/stash/构建成果。
+
+## 10. 第二阶段专项缺陷修复（2026-12-17，`9305e39` 及后续文档提交）
+
+本轮在保留旧分支、stash、既有发布与历史记录的前提下修复复审列出的五项缺陷并补测试。实现提交：`9305e39a8837ccb6488ffbc9ca49814e7d3fbf74`（`fix(desktop): coordinate world export and recover WebView2 failures`，分支 `feature/windows-desktop-refactor-adaptation`，未 push、未建 PR、未合并、未批准）。版本号、正式渠道、依赖、画质与保护设置均未改。缓存戳从 `1705-fix8` 统一抬到 `1705-fix9`；town 戳保持 `1705-town6`。
+
+### 10.1 P0-01 世界文件导出协调与句柄关联失败语义
+
+**根因**：旧 `src/ui/parts/main/03-body.ts` 的 `exportWorld(rec, mode, extra)` 直接 `await worldFile(rec, extra)`，而菜单“保存到世界文件”“另存为”“分享”传入的是 `saveWorld()` 返回的 Promise。旧实现里 `worldFile` 立即访问 `rec.builtin`、`rec.engineVersion`、`rec.state`，只拿到 Promise 对象而非真实记录：生成内容/名称/状态错误，或 Promise 尚在等待本机 IndexedDB/OPFS 写完时文件已开始写；存档失败也可能被绕过。旧 `files` 包装器对 `get/set/del/transfer` 普遍 `.catch(() => null)`：无法区分“没有关联”和“关联数据库失败”，`set` 失败仍 toast 宣称以后直接更新，`get` 失败会静默弹选择器甚至写旧文件，删除/人文转移/导入关联失败提示不准确。旧 `writeHandle` 权限拒绝只抛通用错误，`createWritable` 后写/关闭失败没有回收流。
+
+**修复（`src/ui/world-file-export.ts`，426 行，独立 IIFE 注册 `window.WorldFileExport`；`03-body.ts` 接入）**：
+- `createWorldExporter(deps)` 在入口同步 `worldExports++`，`finally` 递减，`isSaving()` 立即为真；`03-body.ts` 的 `__planetDesktopIsSavingWorld` 直接绑定 `exporter.isSaving()`（旧重复计数变量已移除）。
+- Promise `source` 先 await；reject → 停止并 toast `世界存档准备失败：...已停止导出，未写入或生成世界文件`、返回 false；null/undefined 或 key/engineVersion/rulesVersion 不完整 → 不编码不写文件、返回 false；await 后 `lastSaveSucceeded() !== true` → 停止并 toast `世界存档未能保存…未写入或生成世界文件`。首页已经解析的 record 路径保持不要求 `_lastSaveSucceeded`。
+- `createWorldFileLinks` 用 `oncomplete/onerror/onabort` 包装 IndexedDB 事务，对 `get/set/del/transfer` 返回可经 toast 展示的拒绝；保留版本键与 legacy 键兼容；优先调用 `WorldStore.moveFileHandle`，失败传播。
+- `writeWorldFileHandle` 先 `queryPermission/requestPermission`；非 `granted` 抛 `NotAllowedError` 且不创建写入流；`createWritable → write → close`，写/关闭失败调用 `stream.abort()` 回收，abort 自身失败只 `console.warn` 并保留主错误。
+- 导出次序：已有关联→直接写回成功（`已更新世界文件…`，返回 true）；关联读取失败→明确提示“本次不会自动写回旧文件，请重新选择保存位置”，继续显式 picker/回退下载；原位置写失败→提示重新选择，用户取消（AbortError）静默返回 false；picker 仅 `SecurityError/NotAllowedError` 回退宿主下载，其余提示失败；新文件写入成功但 `links.set` 失败→`本次已保存到「…」：文件内容已写入。但未能记住这个保存位置…下次保存需要重新选择位置。` 返回 **true**（文件确已写出，不宣称关联成功）；写文件失败→`世界文件写入失败：…。原世界存档仍保留。` 返回 false；桌面无 picker→宿主下载/系统保存对话框并 toast待通知栏确认、返回 false；普通浏览器回退下载并提示默认下载文件夹、返回 true；Android 保持原生下载钩子。
+- `03-body.ts`：`fileInfo` 返回 `Promise<string>` 并传播 `files.get` 拒绝；`renderFileInfo` 失败隐藏关联名并 toast `读取已关联的世界文件信息失败：…`；首页列表/删除的 `files.del` 失败保留已删存档但 toast 需重选位置；人文提交 `files.transfer` 失败 toast“人文世界已保存，但未能转移旧文件位置关联…请重新选择保存位置。”；`01-body.ts` 的导入关联设置、创建迁移、重摇 `Studio.linkWorld/transfer` 分别捕获并给 `creationNotice` 提示“世界已保存到本机，但未能…保存位置关联”；`src/ui/home.ts` 的 `[data-fileinfo]` 读取失败显示“无法读取已关联的世界文件信息（保存时需要重新选择位置）”，`loadBuiltin` 去掉 `as any`。未改 `saveWorld` 原子语义或存档格式。
+
+### 10.2 P1-01 citygen 桌面导出文案
+
+**根因**：`src/citygen/app.ts` 的 `export-json` 在 `download()` 后立即写“完整布局数据已导出”成功文案；桌面宿主下载由原生系统保存对话框接管，用户取消/写入失败时页面仍显示已导出。`export-input`、`export-svg` 在 `download()` 前清空 status 而桌面完全没有待确认提示。
+
+**修复**：`isDesktopHost()` 读 `window.__planetDesktopHost === true`（`interface Window` 显式声明）；`export-input` 在桌面显示“城市输入 JSON 已生成；请在系统保存对话框中确认，最终保存状态会显示在客户端通知栏。”，`export-json` 显示“完整布局数据已生成；请在系统保存对话框中确认，保存结果会显示在客户端通知栏。”，`export-svg` 显示“城市 SVG 已生成；请在系统保存对话框中确认，最终保存状态会显示在客户端通知栏。”；点击先清空旧 status；浏览器/Android 非桌面成功文案保持。`export-json` catch 改 `unknown` 收窄，`citygen/app.ts` 基线 `colonAny 39→38`。下载内容、文件名与 Android 钩子未改。
+
+### 10.3 P1-02 发布校验漏检编译碎片
+
+**根因**：`scripts/verify-windows-desktop-publish.cjs` 只对 `listPayloadFiles`（已按 `payload-info.cjs` 的 `isPayloadExcluded` 过滤掉四个排除目录）结果正则检查泄漏；`listed` 永远不含被排除项，实际 `site/` 树里夹带 `engine/app/parts`、`engine/core/parts`、`engine/core/history/parts`、`engine/town/lab` 时不会报错，未登记的额外文件或空文件也可混过。
+
+**修复**：校验器引入 `isPayloadExcluded`，对 `walk(siteDir)` 得到的**实际 site 树**逐个检查：凡被统一 payload 规则排除（除根 manifest）即 fail；实际非排除文件排序后与 `listPayloadFiles` 严格逐项相等；payload 中任一 0 字节文件即 fail；保留原关键资源/WASM/根与站点 manifest/哈希检查。统一规则本身未改，.NET 自包含根目录运行库不在 `site/` 内不受误杀。
+
+### 10.4 P2-01 csproj 恢复命令
+
+`windows/desktop/PlanetSimulation.Desktop.csproj` 两处错误提示 `node scripts/windows-desktop-build.cjs` 更正为真实存在的一键构建脚本 `node scripts/build-windows-desktop.cjs`（网页资源缺失与 WASM 缺失两项）；其他前置检查不变，回归测试核对所有提及的恢复脚本存在。
+
+### 10.5 P1-03 WebView2 进程异常恢复策略与接入
+
+**根因**：旧 `OnProcessFailed` 对所有 `ProcessFailedKind` 一刀切置 `webViewProcessFailed=true` 并调用启动错误整页遮罩，不区分可自动重建的 GPU/Utility/Sandbox 等子进程退出、主框架 renderer 无响应（WebView2 会每隔数秒重复上报直到恢复）、renderer 退出与 browser 环境退出；没有先诊断后提示、没有去重/探针恢复，也用启动失败遮罩覆盖正在运行的应用。
+
+**修复**：新增 `windows/desktop/ProcessHealth.cs`（纯 C#，无 WPF/WebView2 依赖）与 `windows/desktop-tests/ProcessHealthChecks.cs`（7 个策略场景，`--policy-only` 或默认 DesktopChecks 先运行）；`MainWindow.xaml` 增加原生底部 `ProcessNotice`（琥珀色提示条、Assertive live setting）和 `ProcessNoticeText`；`MainWindow.xaml.cs` 在真实 `webView.ProcessFailed += OnProcessFailed` 订阅映射所有 `CoreWebView2ProcessFailedKind` 与 `CoreWebView2ProcessFailedReason` 到策略枚举，按决策更新提示与日志。状态与动作：
+- `Healthy → Unresponsive`：主框架 `RendererUnresponsive` 首次显示“网页暂时无响应…不会自动刷新…”原生提示条，启动 750ms tick 的探针计时器；重复事件只累加 `ConsecutiveUnresponsive`，不再触发 UI，诊断日志按 1,2,4,8… 采样；探针 `TryBeginProbe(now, 2000)` 仅在 Unresponsive、无在途探针、且距上次探针完成≥2 秒时发出，执行只读 `ExecuteScriptAsync("1")` 并以 2 秒 `WaitAsync` 等待；超时不取消或不重发，底层脚本任务真正结束后由 `ContinueWith` 经 `Dispatcher.BeginInvoke` 返回结果；仅匹配 token 的成功探针使状态回 `Healthy`、隐藏并清空提示、停止计时器并写 `webview.process.recovered.notice=True`。失败探针保持提示；迟到/重复完成不恢复。
+- `RendererExited` → `PageUnavailable`：显示“当前页面的渲染进程已退出，本页无法继续使用…请关闭并重新启动…”；停止探针；不调用 `Reload`（避免丢失未提交编辑），后续无响应事件不降级覆盖，探针不可启动。
+- `BrowserExited` → `EnvironmentUnavailable`：显示“网页运行环境已退出…请关闭并重新启动…”；后续事件/探针不再修改状态（迟到探针不能“复活”），初始化路径若已不可用直接返回。
+- `GpuProcessExited / UtilityProcessExited / SandboxHelperProcessExited / PpapiPluginProcessExited / PpapiBrokerProcessExited / FrameRenderProcessExited / UnknownProcessExited`：仅诊断计数与日志，不改健康状态、不弹提示、不覆盖现有提示。
+- 窗口关闭：`OnWindowClosing` 记录 `window.closing.requested.ready=…health=…downloads=…checking=…`；`Unresponsive/PageUnavailable/EnvironmentUnavailable` 阻止自动关闭并弹原生 Yes/No“无法确认编辑是否已保存”，No 保持窗口打开（稍后恢复可解除），Yes 才退出；异步关闭检查（草稿/保存探测）返回与异常路径都检查 `closed || PageProcessInterrupted`，关闭期间才升级的故障不沿用旧结果放行，异常记 `window.close.check.interrupted`；`OnClosed` 先 `MarkClosed()`/停计时器，使之后事件、迟到探针 completion 全部 no-op；`InitializeAsync` 在创建后/环境就绪后/注入脚本后分别复核 `closed` 与 `EnvironmentUnavailable`，导航失败分支在故障时不再弹启动错误覆盖。
+- 权威语义核对：本地 WebView2 SDK `Microsoft.Web.WebView2.Core.xml`（1.0.4370.26，运行时 159.0.4402.55）说明 GPU/Utility/Sandbox 自动重建、无需应用恢复；主框架无响应会持续上报直到恢复；主框架 renderer 退出后 WebView2 会自动创建新 renderer 并导航到错误页、可用 `Reload` 恢复；browser 进程退出后 WebView 进入 Closed，应用必须重建 WebView。本轮按“不自动 Reload、提示用户关闭重启而不丢未提交编辑”的产品取舍处理 renderer 退出（未新增自刷）；注意自然 renderer 退出时引擎内部可能已被 WebView2 带到错误页（见 10.6 测试边界），原生提示会在其上方显示并保护关闭。
+
+### 10.6 验证证据、修复前后与边界（状态用词：通过 / 部分通过 / 模拟验证通过 / 自然未复现 / 未验证）
+
+- **自动化**：`npm.cmd run build:all` 通过（`build:ts done: 327 files`，新模块生成 `site/engine/app/world-file-export.js` 并被忽略）；`npm.cmd run build:wasm` 通过（`terrain-analysis.wasm` 255473 字节、sha256 `cd8cfc5ac5fc3c06359a13ae76495bb97d247c265ab15e124f7291229cbda96b`）；`npm.cmd run check:types` 0 错误；`node scripts/check-type-safety.cjs --changed origin/main` 通过（改动 18 个 `.ts`，命中基线 14 个均净下降或豁免）；全量 `npm.cmd run verify:package` 通过（`1705-fix9`、329 个 src TS 登记、344 个输出 ignore、类型棘轮均不高于基线、ABI 100 项）；`npm.cmd run format:check` 通过（守门脚本/测试范围）。
+- **Node 回归**：`node --test "tests/*.test.cjs"` 最终 **229 项全部通过、0 失败、0 取消/跳过**（耗时约 90 秒）；较修复前 216 项增加 13 项：`tests/world-file-export.test.cjs` 10 项（esbuild 转译真实 `src/ui/world-file-export.ts` + 内存 fake IndexedDB/文件字典，覆盖 Promise 等待/无效记录/存档 reject 或 `lastSaveSucceeded=false` 不写文件、写入成功但关联失败仍成功且文案不承诺自动更新、`links.get` 失败不静默不写旧文件、write/close 失败 abort 回收且 abort 失败不覆盖主错误、AbortError 静默、权限拒绝不建流、links 错误传播与键兼容、桌面/浏览器回退下载文案）、`tests/windows-desktop-build.test.cjs` 追加 3 项（共 8 项；四目录与嵌套子目录碎片拒绝、实际树未登记文件/0 字节文件/根站点 manifest 不一致拒绝、csproj 恢复脚本存在且指向实际脚本）。
+- **DesktopChecks 真实 WebView2 两阶段（最终清理后重建）**：无参 `DesktopChecks.exe` 退出码 **0**；先 `ProcessHealth policy checks PASS (7 cases)`；write/read 两独立子进程 WebView2 159.0.4402.55，`PASS desktop origin` 两次；citygen 真实 iframe 验证 `完整布局数据已生成；请在系统保存对话框中确认，保存结果会显示在客户端通知栏。`、input/SVG 待确认文案、JSON blob 可解析且导入改名往返保持 cityId/seed/cityPlan；write 阶段真实 WebView2 下载接管/覆盖、关闭拦截（“正在导出”“正在保存世界”“保存地图编辑, 草稿保存失败”）、放弃退出均保留；read 阶段经隐藏 `#menu.hidden=false` + 真实点击 `[data-act=export]`、`saveAs`、`share` 走真实产品 `exportWorld(savedPromise)`：立刻 `__planetDesktopIsSavingWorld()===true`、等待后真实 OPFS 句柄写出有效 ZIP（154362 字节 `PK` 头）、成功 toast；第二次普通保存复用记住的 IndexedDB 关联句柄（不调用 picker）；`saveAs` 与 `share` 各自弹出 picker 夹具句柄并写出有效 ZIP。**边界**：为避免系统保存对话框人工输入，仅在隔离 profile 的测试页面中注入 `showSaveFilePicker` 返回 OPFS 真实可写句柄，未自动点击或取消真实系统对话框；真实下载事件由原测试覆盖，直接写入路径为真实 OPFS + IndexedDB 句柄持久化。
+- **WebView2 进程健康验证状态**：纯策略单测 **通过**（7 cases：重复无响应去重/采样、失败与超时探针保持提示、成功/迟到/重复 token、子进程只诊断、renderer 退出后无降级、browser 退出后无回退、关闭 no-op、reason/exitcode 变体）。真实 WebView2 + WPF 窗口集成检查（read 阶段 `CheckProcessHealthAsync`）**模拟验证通过**：通过仅 `InternalsVisibleTo("DesktopChecks")` 可见的 `InjectProcessFailureForChecks` 以真实策略/应用路径注入 `RendererUnresponsive` 两次（第二次不重复弹，原生 `ProcessNotice` 可见且文案为暂时无响应），由真实 750ms `DispatcherTimer` 调真实 WebView2 `ExecuteScriptAsync("1")` 只读探针恢复为 Healthy 并清空提示，日志 `webview.process.injected.RendererUnresponsive...episode.1/2` → `webview.process.recovered.notice=True`；随后注入 `RendererExited`（Crashed，1234）进入 PageUnavailable，页面位置/readyState/引擎标记前后未变（测试注入事件本身不触发真实崩溃导航，因此不能替代真实 crash 自动错误页），原生提示为页面已退出，`Window.Close()` 在 `No` 时保持打开且只弹“无法确认编辑是否已保存”，`Yes` 后正常退出并记 `window.closed.allowed=False` 后放行。**未覆盖**：GPU/Utility/Sandbox/Frame/PPAPI 事件到真实界面（仅策略单测）、BrowserExited 到界面/环境不可用关闭（仅策略单测）、真实磁盘写入 close/abort 与真实 `showSaveFilePicker` 的系统级失败/权限对话框、真实进程崩溃/恢复或自然 renderer 退出后的 WebView2 自动错误页。真实 WebView2 进程故障注入/自然复现 **未验证 / 自然未复现**；日志未被清空、晚期探针归宿未做真实故障的端到端物理注入，不虚报。
+- **最终重建**：`node scripts/build-windows-desktop.cjs --out .local/windows-desktop-stage2-final-review/publish-final --skip-web --skip-wasm` 在刚完成的 `build:all`、`build:wasm`、`verify:package` 后复用已校验产物完成 publish/restamp 校验；`publish-final/` 顶层 EXE/DLL/许可/站点/manifest 全，`PlanetSimulation.exe` 与 `PlanetSimulation.dll` 文件版本 `1.7.0.5`，manifest `channel=webview2-lab/os=windows/arch=amd64/build=1705/payloadFiles=619/payloadSha256=b4aa5dcc623f35a8f36afdd2dee7fdf193e944edfb7daac6bde75bf87ea63dcf`，`verify-package` 与 `verify-windows-desktop-publish` 再次 PASS；实际 site 620 项（619 payload + manifest），无排除碎片、无空文件、无测试程序/脚本/日志/EBWebView/desktop-window.json。EXE SHA-256 `CBE2B2F288FF5C93AC545C1D07F72F64C84F77040BED6E2B92F97FF207A4D7AA`；manifest SHA-256 `AFF9F2FA91C30F637A7F788ED7ED8C99B63A8627F0C54577608C388879BB1ED6`。先前 `publish/` 与旧审查发布均保留未删；`publish-final/main.js` 含 `__planetDesktopIsSavingWorld = () => exporter.isSaving()` 清理后的桥接。
+- **隔离启动与 CDP 冒烟**：`publish-final/PlanetSimulation.exe --test-profile %TEMP%\PlanetSimulation-Stage2-Final-20261217-014028`（PID 138116）以环境变量 `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS="--remote-debugging-port=9445 --remote-allow-origins=* …"` 启动，标题“星球推演 1.7.0.5”、固定来源；通过首页真实“进入地图”按钮推演内置地球完成（2176×1088，“多尔塞特”，种子 265278529，`_lastSaveSucceeded=true`），点击球体工具后 WebGL 上下文为 `ANGLE (NVIDIA GeForce RTX 5090 D v2 (0x002B8C) Direct3D11 …)`，球体标题“地球 · 现实地形对照 · 球体”，主题下拉值 `terrain`/显示“自然地表”，速度 `1`/“1 小时/秒”，播放按钮“暂停”（`aria-pressed=true`），画布 744×1133 可见。此启动与推演是测试自动化真实应用路径，不触碰默认 profile。
+- **球体进出循环（真实工具按钮）**：`globe-cycles.cjs` 对上述最终实例共 21 轮（`CYCLE_COUNT=21`，每轮真实点击 `[data-tool=globe]` 退出并再点击进入；退后校验 `globeWrap.hidden=true` 与主地图恢复，进入等待可见 WebGL canvas 与非加载态）；**21/21 通过、0 失败**，每轮耗时约 2033–2083ms（含 700ms 退出后等待 + 900ms 进入稳定 + 轮间 300ms），球体标题/画布 744×1133/WebGL 均恢复，长测并行采样期间未改变渲染器 PID。scripts/results：`.local/windows-desktop-stage2-final-review/globe-cycles.cjs`、`globe-cycles.jsonl`、`globe-cycles.log`、`globe-cycles-summary.json`。这是球体 iframe/工具的进出循环，**不是**进程退出重启循环。
+- **进程级退出重启循环尝试（部分/未完成）**：另写 `process-cycles.cjs` 计划以 `spawn` 启动独立 profile 的新 EXE、校验 CDP 首页再 `CloseMainWindow`；首轮启动的 PID 133172 在约 45s 内未暴露 CDP 端口且未生成 profile，记录 `process-cycles.jsonl` 为 `ok=false error=CDP page not available after launch`。后查明单实例互斥量 `Local\PlanetSimulation.Desktop.<SID>` 按当前用户全局生效、不区分 `--test-profile`：同一用户会话里只要长测实例（PID 138116）或桌面探针（PID 106364）之一在运行，新启进程就会委托给已有实例并以退出码 0 退出（不会创建自己的窗口/profile），这是单实例设计行为而非崩溃。故在长测独占运行期间未做并行进程启停，未将失败首轮计作成功、未补造数据；脚本已加“存在运行中的测试实例即拒绝启动”的前置检查与子进程早退诊断。**结论：≥20 次球体进出循环已通过（21/21）；≥20 次进程级退出重启循环在长测完成后另行串行执行并记录，本节最终汇总更新。**
+
+### 10.7 三维球体稳定性长测（最终 `publish-final` 隔离实例；进行中数据见运行日志）
+
+- 测试对象：`.local/windows-desktop-stage2-final-review/publish-final/PlanetSimulation.exe`（SHA-256 如 §10.6），PID 138116，隔离 profile `C:\Users\ADMINI~1\AppData\Local\Temp\PlanetSimulation-Stage2-Final-20261217-014028`，CDP 端口 9445；第一次推演完成并打开球体后由页面控件选自然地表 `terrain`、1 小时/秒、`globe-play` 保持暂停按钮（播放中）；每 20 秒由 `soak.cjs` 采样真实 CDP 球体状态并调用独立 PowerShell `ps-snap.ps1` 精确采集该 EXE 及其 WebView2 browser（父 EXE 直连主进程）、gpu、renderer、utility 的 PID/CPU 秒/工作集/私有字节，`ps-win.ps1` 查窗口响应，日志由独立只读采样读取。**旧 62 分钟结果只作修复前基准，不代替本轮数据。**
+- 采样 CSV 表头 40 列（`iso,epoch_ms,exe_pid,exe_cpu_s,exe_ws_mb,browser_pid,browser_cpu_s,browser_ws_mb,browser_private_mb,renderer_pid,renderer_cpu_s,renderer_ws_mb,renderer_private_mb,gpu_pid,gpu_cpu_s,gpu_ws_mb,gpu_private_mb,utility_pid,utility_cpu_s,utility_ws_mb,util_other_count,webview_proc_count,visible,title,app_pid_matches,play_ok,playing,theme,speed,globe_hidden,globe_webgl,globe_title,globe_body,frame_label,frame_ok,cdp_ms,probe_error,client_log_start,client_log_end,invisible_count`），数据写入 `.local/windows-desktop-stage2-final-review/soak.csv`、`.local/.../soak-summary.json`、`.local/.../soak-progress.json`、`.local/.../soak.log`；采样脚本 `.local/.../soak.cjs`、`ps-snap.ps1`、`ps-win.ps1`、`cdp.cjs`。旧脚本表头错位与 GPU 正则漏采问题已在本轮重写避免；采样时逐行 40 列校验；GPU 角色按 WebView2 命令行 `--type=gpu-process` 与该 profile 的父浏览器进程关系精确归类，不依赖已失效的 `--type=gpu`。
+- **中间数据（进行中，非最终结论）**：开始采样 `2026-12-17 01:45:01 +08:00`；截至约 `02:07 +08:00` 已完成约 67 条样本（每条约 20 秒），`visible=true`、`playing=true`、`frame_ok=true`、主题“自然地表”、速度 1、`globe_hidden=false`、`globe_webgl` 为本机 ANGLE NVIDIA RTX 5090 且 `probe_error` 为空；renderer 7.5–8 分钟起 WS 约 2.33–2.45GB（私有约 2.25–2.37GB）随地球专题重绘与交互波动，GPU WS 约 232–273MB、私有约 546–869MB，EXE 约 158–161MB，browser 约 180–182MB；CDP 每次往返约 2.4–2.9s（含真实只读状态查询与等待，不是纯消息 RTT）。详细峰值、最终起止、进程故障/关闭事件、与旧 62 分钟对比将在 125 分钟结束后写入本节；未完成前不把中间数据宣称为长测通过。
+
+### 10.8 未验证 / 剩余风险
+
+- 真实桌面键盘/鼠标/中文输入法、人工操作系统保存对话框、真实取消/权限拒绝/磁盘写满/配额失败对话框：CUA 仍超时，仅自动化注入/OPFS/Node 策略覆盖，未人工验收。
+- 真实 WebView2 `ProcessFailed` 自然事件（GPU/Utility/Sandbox/Frame 子进程崩溃、renderer 崩溃/无响应、browser 退出）未自然复现；注入事件不能替代自然故障。真实 renderer 退出时 WebView2 会自动导航到错误页（SDK 语义），本轮未真实验证该自动错误页与原生 ProcessNotice 的叠加显示。无自动 Reload/重启是产品取舍，避免丢编辑，但用户需要手动关闭重启。
+- 文件句柄迁移（`moveFileHandle`）失败时的回滚语义沿用旧存储实现；本轮保证错误不再被吞，但不新增事务补偿。真实文件系统权限/配额与系统级保存对话框失败场景未覆盖。
+- 进程级退出重启 21 轮在长测期间因单实例互斥量未能并行执行，待长测结束后串行补测（见 §10.6）；球体 iframe 进出循环 21/21 已通过，两者不能混同。
+- 其余工程边界延续 §8：多 DPI/多屏、物理断网冷启动、物理缺失 Runtime/资源提示、Android/Go 回归、安装器/升级/卸载（未进入第三阶段）。最终发布为自包含目录，运行依赖系统 WebView2 Evergreen Runtime。

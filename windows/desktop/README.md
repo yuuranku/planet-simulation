@@ -57,10 +57,11 @@ $profile = Join-Path $env:TEMP 'PlanetSimulation-Desktop-Test'
 ## 桌面集成行为
 
 - 单实例：按当前用户 SID 的 `Local\PlanetSimulation.Desktop.<SID>` 互斥量；再次启动经命名管道通知已有窗口恢复并激活，不产生并行数据目录。
-- 下载与保存：WebView2 `DownloadStarting` 由宿主接管到系统保存对话框并跟踪状态，通知栏显示“正在保存/已保存/已取消/失败”；下载进行中阻止关闭。网页在桌面宿主下不再宣称“已导出”，而以客户端通知栏结果为准（`__planetDesktopIsExporting`、`__planetDesktopIsSavingWorld`）。
-- 世界文件：File System Access 直接写入不触发下载事件，句柄关闭后保存计数才归零；失败、取消、配额与权限错误均有桌面提示；重启后可从 IndexedDB 文件句柄继续回写。
-- 关闭协商：关闭时通过顶层桥接读取导出中、保存世界中、草稿未保存；必要时弹原生提示。草稿保存请求带随机 `requestId`，仅接受固定来源的 `draft-save-result` 且 `requestId` 匹配，30 秒超时按失败处理。渲染进程失败（`ProcessFailed`）时提示“网页渲染组件无响应或已退出（ProcessFailedKind）”，关闭时提供继续保留或确认退出。
-- 诊断日志：`logs/client.log` 只写事件名、错误类型/HRESULT 与关闭路径标志（`window.closing.requested.*`、`window.close.allowed`、`window.closed.allowed`、`webview.process.failed.*` 等），不写存档正文、保存内容或用户路径。
+- 下载与保存：WebView2 `DownloadStarting` 由宿主接管到系统保存对话框并跟踪状态，通知栏显示“正在保存/已保存/已取消/失败”；下载进行中阻止关闭。网页在桌面宿主下不再宣称“已导出”，而以客户端通知栏结果为准：地图导出由 `__planetDesktopIsExporting` 阻止关闭，城市输入/完整布局/SVG 导出仅显示“已生成，请在系统保存对话框中确认，保存结果在客户端通知栏”；世界文件由 `createWorldExporter` 在入口同步置忙（`__planetDesktopIsSavingWorld`）、`finally` 解除，自动写回/另存为路径经宿主保存对话框与通知栏确认。
+- 世界文件：`src/ui/world-file-export.ts` 集中处理本机世界记录与句柄。File System Access 直接写入不触发下载事件；写入前先等存档 Promise、核对 `_lastSaveSucceeded` 为 true；原位置写回失败/权限拒绝/写入中失败会释放写入流并提示改选位置或保留原存档；`links.get/set/del/transfer` 的 IndexedDB 失败明确提示“文件位置关联未更新/请重新选择保存位置”，不吞成“已自动更新”。取消静默返回，桌面无选择器时回退宿主下载并等待通知栏结果，重启后仍可从 IndexedDB 文件句柄继续回写。
+- 关闭协商：关闭时通过顶层桥接读取导出中、保存世界中、草稿未保存；必要时弹原生提示。草稿保存请求带随机 `requestId`，仅接受固定来源的 `draft-save-result` 且 `requestId` 匹配，30 秒超时按失败处理。
+- WebView2 进程健康（`ProcessHealth.cs` 与 `MainWindow.xaml.cs`）：`RenderProcessUnresponsive` 首次在原生底部提示条（`ProcessNotice`）显示暂时无响应，重复事件不刷屏，由每 2 秒间隔、2 秒超时的只读 `ExecuteScriptAsync("1")` 探针确认才恢复并清除提示；`RenderProcessExited` 显示当前页面不可继续并需重启，不自动 Reload（避免丢失未提交编辑）；`BrowserProcessExited` 显示运行环境已退出并需重启；GPU、Utility、Sandbox、PPAPI、未知子进程及 Frame 子进程事件只写诊断日志，不覆盖提示、不弹错。无响应/页面或环境不可用时（含关闭检查期间才升级的情况）阻止自动关闭，弹“无法确认编辑是否已保存”让用户选择是否退出；关闭后所有迟到事件/探针失效。
+- 诊断日志：`logs/client.log` 只写事件名、进程事件类别/原因/退出码/健康状态（`webview.process.failed.*`、`webview.process.recovered.notice=*`）与关闭路径标志（`window.closing.requested.*`、`window.close.allowed`、`window.closed.allowed`、`window.close.check.interrupted` 等），不写存档正文、保存内容或用户路径。`DesktopChecks` 的进程健康界面检查通过仅测试程序集可见的 `InjectProcessFailureForChecks` 走同一 `OnFailure/ApplyProcessHealth` 路径，日志前缀为 `webview.process.injected.*`，明确区别于真实 WebView2 事件。
 - 外链：仅用户主动点击的外部 HTTP/HTTPS 链接交给系统默认浏览器；应用内云层许可链接在原生只读窗口显示。
 
 ## 自动化检查
@@ -73,9 +74,17 @@ dotnet build windows/desktop-tests/DesktopChecks.csproj -c Release --no-restore 
 & ./windows/desktop-tests/bin/Release/net10.0-windows/win-x64/DesktopChecks.exe
 ```
 
-`DesktopChecks` 以两个独立子进程（write/read）覆盖：固定来源、资料库导出导入及重复 ID 拒绝、地球 ZIP 写入/重启后句柄回写与 SHA-256、下载接管/覆盖/关闭拦截、关闭协商（导出、保存世界、草稿保存失败、放弃退出）、地图与图层真实 PNG/ZIP 解码与 CRC/透明度断言、取消与编码失败清理、图片导入（灰度/海陆图/损坏/不支持格式）、城市布局往返。结果与范围见 `docs/windows-desktop-refactor-adaptation.md`；它不能替代真实桌面输入、DPI、物理断网等人工验收。
+`DesktopChecks` 以两个独立子进程（write/read）覆盖：固定来源、资料库导出导入及重复 ID 拒绝、地球 ZIP 写入/重启后句柄回写与 SHA-256、下载接管/覆盖/关闭拦截、关闭协商（导出、保存世界、草稿保存失败、放弃退出）、地图与图层真实 PNG/ZIP 解码与 CRC/透明度断言、取消与编码失败清理、图片导入（灰度/海陆图/损坏/不支持格式）、城市布局往返与 citygen 三个导出按钮的桌面待确认文案、世界菜单真实导出的同步置忙/等待存档/真实 ZIP 与句柄复用（OPFS 真实可写流，仅 `showSaveFilePicker` 用夹具句柄）、纯策略 `ProcessHealth` 检查（`--policy-only`），以及 read 阶段经测试注入触发的无响应→真实只读探针恢复提示与页面退出→原生关闭保护的界面集成检查。结果与范围见 `docs/windows-desktop-refactor-adaptation.md`；它不能替代真实桌面输入、DPI、物理断网、真实 WebView2 进程崩溃/恢复等人工或自然验收。
 
-## 当前验收状态摘要（2026-12-16）
+## 当前验收状态摘要（2026-12-17，第二阶段专项修复）
+
+- 五项缺陷（P0-01 世界导出与句柄失败、P1-01 citygen 文案、P1-02 发布校验碎片盲区、P1-03 WebView2 进程失败恢复、P2-01 csproj 恢复命令）已修复并本地提交；Node 全量回归与包校验通过，最新全量数字见适配文档 §10。
+- 最终发布目录 `.local/windows-desktop-stage2-final-review/publish-final/`：`verify-package` 与 `verify-windows-desktop-publish` PASS（payload 619 文件、实际树无被排除碎片/无空文件），`PlanetSimulation.exe` 文件版本 `1.7.0.5`；运行时仍为实验渠道 `webview2-lab`。
+- 真实 WebView2 `DesktopChecks`（write/read 两独立进程）通过；进程健康部分中无响应/页面退出为**测试注入事件 + 真实只读探针/真实 WPF 提示与关闭流程**，GPU/Browser 退出至界面与真实自然故障仍未实机复现。
+- 稳定性长测以 `publish-final` 隔离实例进行（≥120 分钟），数据、起止时间与任何异常均写入适配文档 §10；不以旧构建的 62 分钟结果代替。
+- 尚未实测：真实桌面键鼠/中文输入法/系统保存对话框人工操作、多 DPI/多屏、物理断网、物理缺失 Runtime/站点资源、Android/Go、真实 WebView2 `ProcessFailed` 进程终止自然复现。安装器、升级与卸载仍属第三阶段，未开始。
+
+## 历史验收状态摘要（2026-12-16，修复前）
 
 - 构建、类型检查、类型棘轮、格式检查、`verify:package`、Node 回归（216/216）、DesktopChecks 均通过；最终统一入口发布产物位于 `.local/windows-desktop-refactor-review/publish-release/`（通过 `verify-package --site --manifest` 与 `verify-windows-desktop-publish`）。
 - 单实例：隔离 profile 中第二进程 5 秒内退出码 0、仅保留一个窗口；修复了被重定向的第二实例写入默认 `client.log` 的缺陷并已在发布版复测。

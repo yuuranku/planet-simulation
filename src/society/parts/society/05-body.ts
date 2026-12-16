@@ -72,21 +72,12 @@
                 ...(options.authored && { W: WSoc, H: HSoc, N, R, cellKm, NB, cosL, era, admin: AD }) };
         }
         const ERA_RANGE = [[1e8, 1.6e8], [2.5e8, 4e8], [6.5e8, 9.5e8]][cfg.popIdx !== undefined ? cfg.popIdx : cfg.era]; // 人口规模（与文明时代分开）
-        let popMin: number, popMax: number;
-        const capMin = Math.floor(total * idealDensity * 0.75), capMax = Math.ceil(total * idealDensity * 1.25);
-        if (cfg.popMode === 'range' && cfg.popRange) {
-            popMin = cfg.popRange[0];
-            popMax = Math.min(cfg.popRange[1], capMax);
-            popMin = Math.min(popMin, popMax);
-        }
-        else if (capMax > ERA_RANGE[1]) {
-            popMax = ERA_RANGE[1];
-            popMin = Math.floor(capMin * ERA_RANGE[1] / capMax);
-        }
-        else {
-            popMin = capMin;
-            popMax = capMax;
-        }
+        const eraMax = cfg.populationEraCap ?? ERA_RANGE[1];
+        const capMin = Math.floor(total * idealDensity * 0.75 * (cfg.capacityBaseline ?? 1));
+        const capMax = Math.ceil(total * idealDensity * 1.25 * (cfg.capacityBaseline ?? 1));
+        const { popMin, popMax } = G.PopulationCapacity.bounds(total * idealDensity * 0.75, total * idealDensity * 1.25, {
+            popMode: cfg.popMode, popRange: cfg.popRange, eraMax, baseline: cfg.capacityBaseline, absoluteMax: cfg.populationCapMax,
+        });
         const popTotal = (popMin + popMax) / 2;
         if (!(popTotal > 0))
             throw new Error('所选种族无法在这个世界建立人口，请调整种族适温或世界气候');

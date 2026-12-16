@@ -16,6 +16,9 @@
 | `cities.townWeight` | 城镇权重 | 0.1–5 |
 | `population.foodDaily` | 每日能量需求 | 1000–5000 |
 | `population.habitatExponent` | 宜居敏感度 | 0.1–3 |
+| `population.capacityBaseline` | 自然承载基线倍率 | 0.05–1000 |
+| `population.eraCap` | 时代承载上限（人，双精度整数） | 1–1,000,000,000,000 |
+| `population.capMax` | 人口硬上限（人，双精度整数） | 0–1,000,000,000,000 |
 | `wonders.frequency` | 奇观生成倍率 | 0.1–3 |
 | `wonders.survival` | 奇观留存倍率 | 0–2 |
 | `water.channelThreshold` | 河道流量阈值倍率 | 0.5–3 |
@@ -43,6 +46,8 @@
 | `history.unrest` | 动乱阈值倍率 | 0.5–1.5 |
 
 政体两项取整数。首都革命仍要求动乱波及首都。帝国规模按世界尺度调整。开工概率受原版上限限制，关闭工程时倍率无效。
+
+人口三项在 `PopulationCapacity.bounds` 中以双精度计算：承载基线倍率先作用于自然承载范围；未显式指定 `population.eraCap` 时沿用时代上限（超出时按原比例缩放最低值）；`population.capMax` 最后夹住上下界。实际人口取上下界中点，可达到 50,000,000,000 等极大值而不经过 32 位截断；但地图密度权重与显示仍沿用原版 Float32/界面规则，不保证极大值下逐格密度精度。
 
 ### 人文资料
 

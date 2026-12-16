@@ -31,6 +31,9 @@
     const numeric=(label:string,min:number,max:number,integer=false):ModSpec=>({
         scope:'wizard',type:'number',label,validate:v=>/^[0-9]{1,8}(?:[.][0-9]{1,6})?$/.test(v)&&+v>=min&&+v<=max&&(!integer||Number.isInteger(+v))
     });
+    const bigInteger=(label:string,min:number,max:number):ModSpec=>({
+        scope:'simulation',type:'number',label,validate:v=>/^(?:0|[1-9][0-9]{0,14})$/.test(v)&&+v>=min&&+v<=max
+    });
     const SCHEMA:Readonly<Record<string,ModSpec>> = Object.freeze({
         'agriculture.soilExponent':{...numeric('土壤敏感度',0.1,3),scope:'simulation'},
         'agriculture.irrigation':{...numeric('灌溉增益',0,4),scope:'simulation'},
@@ -64,6 +67,9 @@
         'history.unrest':{...numeric('动乱阈值倍率',0.5,1.5),scope:'simulation'},
         'agriculture.yield':{...numeric('农业产能倍率',0.25,4),scope:'simulation'},
         'cities.urbanShare':{...numeric('城镇人口分配比例',0.01,0.95),scope:'simulation'},
+        'population.capacityBaseline':{...numeric('承载基线倍率',0.05,1000),scope:'simulation'},
+        'population.eraCap':bigInteger('时代承载上限（人）',1,1e12),
+        'population.capMax':bigInteger('人口硬上限（人）',0,1e12),
         'roads.level':{...numeric('交通等级',0,2,true),scope:'simulation'},
         workScale:{scope:'poi',label:'工程规模',type:'enum',validate:v=>['off','modest','normal','grand'].includes(v)},
         wonderDensity:{scope:'poi',label:'奇观密度',type:'enum',validate:v=>['sparse','normal','rich'].includes(v)},

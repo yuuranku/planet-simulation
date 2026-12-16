@@ -15,6 +15,7 @@
 | 有类型意图事务：规则、资料、阶段、区域、指标、实体、模块状态 | 已支持 | 提交前整批校验；失败不改世界；修订号乐观并发 |
 | 规则写入进入真实求解器 | 已支持（A/B 实测） | `state.modRuntime.rules` 经 `Config.toCfg` 进入水文/人文/历史 cfg |
 | 地形高度补丁（程序生成地形） | 部分支持（Node 真实算法 A/B 实测） | `terrain` 意图 → `modRuntime.terrainPatches` → `Config.toCfg` 的 `cfg.terrainPatches` → worker 在 `Planet.build` 后、`naturalWorld` 前调用 `TerrainPatches.apply`；影响真实高程、气候派生与水文径流。上传地图、地球参考底图、创作底稿被拒绝；不重算湖盆种子与板块 |
+| 人口承载基线/时代上限/硬上限（规则） | 部分支持（边界函数单测 + Society 接线） | 新增 `population.capacityBaseline`、`population.eraCap`、`population.capMax` 三个规则 → `cfg.capacityBaseline/populationEraCap/populationCapMax` → `Society` 用 `PopulationCapacity.bounds`（双精度）计算 `popMin/popMax`；支持 50,000,000,000 与 2^31/2^32 精确整数；整链 `Society.run` 长程 A/B 与显示层审计未做 |
 | 受控面板、声明动作、显式推进一步（tick） | 已支持（Node 逻辑 + Chrome 无头实测） | 纯文本面板；动作与 tick 都需要独立权限；Chrome 无头夹具验证了面板打开、授权复选框、真实 Worker/IndexedDB 运行与超时终止 |
 | 独立系统命名空间、实体与持久状态 | 已支持 | 宿主不含任何专有系统分支；随世界存档保存 |
 | 历史续演场景（原版历史求解器检查点） | **不在 #28 职责内** | #28 只提供通用读写、持久化、受控调用与显式 tick 等底层能力；续演算法、推进按钮和专用历史状态由 Mod 作者自行定义（见 §8 与依赖分析文档） |

@@ -604,7 +604,8 @@
         'history.revolt': 'revoltMultiplier', 'history.famine': 'famineMultiplier', 'works.frequency': 'projectFrequency',
         'works.duration': 'projectDuration', 'works.burden': 'projectBurden', 'politics.empireSize': 'empireSize',
         'politics.republicStage': 'republicStage', 'history.unrest': 'unrestThreshold', 'agriculture.yield': 'foodMultiplier',
-        'cities.urbanShare': 'urbanShare', 'roads.level': 'transport'
+        'cities.urbanShare': 'urbanShare', 'roads.level': 'transport',
+        'population.capacityBaseline': 'capacityBaseline', 'population.eraCap': 'populationEraCap', 'population.capMax': 'populationCapMax'
     });
     function applyRuleValues(out: Record<string, unknown>, rules: Record<string, string>) {
         for (const [key, field] of Object.entries(RULE_FIELDS)) {

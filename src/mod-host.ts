@@ -9,7 +9,7 @@
     type Intent = Json & { op?: unknown; target?: unknown };
     type PanelField = { id: string; label: string; type: 'number' | 'text' | 'select'; options?: string[]; default?: number | string };
     type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[]; fields?: PanelField[]; table?: { columns: string[]; rows: string[][] }; notice?: string };
-    type ModuleState = { digest: string; stateSchema: number; state: Json; entities: Record<string, Record<string, Json>>; panel?: Panel; tick: number };
+    type ModuleState = { digest: string; stateSchema: number; state: Json; entities: Record<string, Record<string, Json>>; panel?: Panel; tick: number; subs?: string[] };
     type MetricBlock = { modId: string; scope: string; rows: Json[] };
     type Binding = { modId: string; modVersion: string; moduleId: string; digest: string };
     type TerrainPatchItem = { owner: string; id: string; x: number; y: number; radius: number; delta: number };
@@ -453,7 +453,11 @@
     }
     function sizeOf(v: unknown): number { return new TextEncoder().encode(JSON.stringify(v)).length; }
     function validateOutput(raw: Json, decl: ModuleDecl, hasPersist: boolean): Json {
-        for (const key of Object.keys(raw)) if (!['state', 'intents', 'panel', 'log'].includes(key)) fail('BAD_OUTPUT', '输出含未知字段 ' + key);
+        for (const key of Object.keys(raw)) if (!['state', 'intents', 'panel', 'log', 'subscriptions'].includes(key)) fail('BAD_OUTPUT', '输出含未知字段 ' + key);
+        if (raw.subscriptions !== undefined) {
+            if (!Array.isArray(raw.subscriptions) || raw.subscriptions.length > 16 || raw.subscriptions.some((p) => typeof p !== 'string' || (p !== '*' && !/^[a-z][a-z0-9._-]{0,47}$/.test(p)))) fail('BAD_OUTPUT', 'subscriptions 需为最多 16 个事件类型或 *');
+            if (!decl.permissions.includes('read')) fail('PERMISSION', '订阅事件需要 read 授权');
+        }
         if (raw.state !== undefined) {
             if (!json(raw.state)) fail('BAD_STATE', 'state 必须为对象');
             if (sizeOf(raw.state) > LIM.MAX_STATE_BYTES) fail('STATE_TOO_LARGE', '模块状态超过 16 KiB');
@@ -690,13 +694,14 @@
             dirty.add('state');
         }
         if (output.panel !== undefined) moduleState.panel = output.panel as Panel;
+        if (output.subscriptions !== undefined) { moduleState.subs = (output.subscriptions as string[]).slice(); dirty.add('subscriptions'); }
         draft.revision = current.revision + 1;
         world.modRuntime = draft;
         return { revision: draft.revision, dirty: Array.from(dirty) };
     }
 
     // ---- explicit run ----
-    type RunOptions = { world: WorldState; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null; inputs?: Json };
+    type RunOptions = { world: WorldState; mod: Mod; moduleId: string; phase: string; action?: string; tick?: number; view?: Json | null; inputs?: Json; event?: RuntimeEvent | null };
     const queues = new Map<string, Promise<unknown>>();
     function serial<T>(key: string, task: () => Promise<T>): Promise<T> {
         const previous = queues.get(key) ?? Promise.resolve();
@@ -713,11 +718,13 @@
         const bytes = storedFiles(mod).get(decl.file) ?? API.moduleBytes(mod, decl.id);
         if (!bytes || bytes.length !== decl.bytes || await API.sha256(bytes) !== decl.sha256) fail('DIGEST_MISMATCH', modKey(mod, moduleId) + ' 模块字节与摘要不匹配');
         const key = worldId(world);
-        return serial(key, async () => {
+    const outcome = await serial(key, async () => {
             const ov = overlayOf(world);
             const granted = new Set<string>();
             for (const p of decl.permissions) if (await hasGrant(world, mod, moduleId, p)) granted.add(p);
-            if (phase === 'tick' && !granted.has('advance')) fail('PERMISSION', modKey(mod, moduleId) + ' 缺少 advance 授权');
+        if (phase === 'tick' && !granted.has('advance')) fail('PERMISSION', modKey(mod, moduleId) + ' 缺少 advance 授权');
+        if (phase === 'event.handle' && !granted.has('read')) fail('PERMISSION', modKey(mod, moduleId) + ' 处理事件需要 read 授权');
+        if (phase === 'event.handle' && !json(options.event)) fail('BAD_OUTPUT', 'event.handle 需要事件负载');
             if (options.action !== undefined && !granted.has('interact')) fail('PERMISSION', modKey(mod, moduleId) + ' 缺少 interact 授权');
             if (options.action !== undefined) {
                 const declaredActions = ov.modules[modKey(mod, decl.id)]?.panel?.actions ?? [];
@@ -744,7 +751,7 @@
             }
             const response = await runWorkerJob(bytes, {
                 apiVersion: API.HOST_API, abi: API.ABI, modId: mod.id, modVersion: mod.version, moduleId, moduleDigest: decl.sha256,
-                phase, action: options.action ?? null, inputs: cleanInputs, tick: options.tick ?? null, worldId: ov.worldId, baseRevision: ov.revision,
+        phase, action: options.action ?? null, inputs: cleanInputs, tick: options.tick ?? null, event: options.event ?? null, worldId: ov.worldId, baseRevision: ov.revision,
                 world: snapshot(world, granted.has('read'), options.view ?? null),
                 state: clone(ov.modules[modKey(mod, decl.id)]?.state ?? {}),
                 entities: ownEntities(world, mod, decl.id),
@@ -755,12 +762,64 @@
         if (world.modRuntime !== undefined) {
             try { await pushBackup(world, '自动 · 运行前 ' + phase); } catch { /* 自动备份不阻塞正常提交 */ }
         }
+        const beforeEventIds = new Set((ov.events ?? []).map((e) => e.id));
         const committed = applyOutput(world, mod, decl, output, ov.revision, granted);
-            const sealed = world.modRuntime as Overlay;
-            const ms = sealed.modules[modKey(mod, decl.id)];
-            if (phase === 'tick' && options.tick !== undefined) ms.tick = options.tick;
-            return { revision: committed.revision, dirty: committed.dirty, output, ...(ms.panel ? { panel: ms.panel } : {}) };
-        });
+        const sealed = world.modRuntime as Overlay;
+        const ms = sealed.modules[modKey(mod, decl.id)];
+        if (phase === 'tick' && options.tick !== undefined) ms.tick = options.tick;
+        const emitted = (sealed.events ?? []).filter((e) => !beforeEventIds.has(e.id));
+        return { result: { revision: committed.revision, dirty: committed.dirty, output, ...(ms.panel ? { panel: ms.panel } : {}) }, emitted };
+    });
+    if (outcome.emitted.length) {
+        try { await dispatchEvents(world, outcome.emitted, options.view ?? null); } catch { /* 事件派发失败不影响已提交事件 */ }
+    }
+    return outcome.result;
+    }
+    // ---- controlled event dispatch to subscribed modules (depth/loop bounded) ----
+    type DispatchResult = { ran: string[]; failed: { key: string; code: string; message: string }[]; truncated: boolean };
+    const pendingEvents = new Map<string, RuntimeEvent[]>();
+    const dispatchingWorlds = new Set<string>();
+    async function dispatchEvents(world: WorldState, events: RuntimeEvent[], view: Json | null = null): Promise<DispatchResult> {
+        const wid = worldId(world);
+        const queue = pendingEvents.get(wid) ?? [];
+        queue.push(...events);
+        pendingEvents.set(wid, queue);
+        if (dispatchingWorlds.has(wid)) return { ran: [], failed: [], truncated: false };
+        dispatchingWorlds.add(wid);
+        const result: DispatchResult = { ran: [], failed: [], truncated: false };
+        const MAX_DELIVERIES = 64;
+        let deliveries = 0;
+        try {
+            outer: while (true) {
+                const current = pendingEvents.get(wid) ?? [];
+                if (!current.length) break;
+                const ev = current.shift() as RuntimeEvent;
+                const ov = overlayOf(world);
+                for (const [key, ms] of Object.entries(ov.modules)) {
+                    if (!ms.subs || !ms.subs.some((p) => p === '*' || p === ev.type)) continue;
+                    if (deliveries >= MAX_DELIVERIES) { result.truncated = true; break outer; }
+                    const cut = key.lastIndexOf('#');
+                    const pkg = cut > 0 ? stores.packages.get(key.slice(0, cut)) : undefined;
+                    const moduleId = cut > 0 ? key.slice(cut + 1) : '';
+                    const decl = pkg?.mod.logic?.find((d) => d.id === moduleId);
+                    if (!pkg || !decl || decl.sha256 !== ms.digest || !decl.phases.includes('event.handle') || !decl.permissions.includes('read')) {
+                        result.failed.push({ key, code: 'UNSUPPORTED', message: '订阅者缺少匹配模块、read 权限声明或 event.handle 阶段' });
+                        continue;
+                    }
+                    deliveries++;
+                    try {
+                        await run({ world, mod: pkg.mod, moduleId, phase: 'event.handle', view, event: ev });
+                        result.ran.push(key + ' ← ' + ev.type);
+                    } catch (e) {
+                        result.failed.push({ key, code: e instanceof HostError ? e.code : 'ERROR', message: e instanceof Error ? e.message : String(e) });
+                    }
+                }
+            }
+        } finally {
+            dispatchingWorlds.delete(wid);
+            pendingEvents.delete(wid);
+        }
+        return result;
     }
     // ---- persistent runtime backups / rollback ----
     const MAX_BACKUPS = 8;

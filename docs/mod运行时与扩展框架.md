@@ -198,6 +198,8 @@
 - 读取：`ModHost.listEvents(world)` 返回完整日志；`snapshot(world,true)` 的 `events` 为最近 64 条（未授予 read 时为 null）。宿主不会因 emit 自动回调其他模块；其他模块在自己的 `run/tick` 中读取 `snapshot.events` 后自行响应（事件日志不是自动回调/订阅机制）。
 - 面板：存在事件时显示「事件时间线（最近 N / 共 M 条）」，按新到旧最多列出 12 条，包含年份/本地时间、类型、subject、message、来源模块。Chrome 无头夹具实测面板显示「事件时间线」「夹具事件」「fixture.ping」，控制台异常 0。
 - 测试 `tests/mod-events.test.cjs`：一次 emit 的字段/脏标记/`snapshot.events` 可见、无 read 时为 null、7 类非法输入不改世界、环形容纳 128 条并保留最新（首条 ev.1、末条 ev.128；快照仅 64）、备份恢复同时回滚事件日志。
+- **事件驱动派发（`event.handle`）**：模块输出可带 `subscriptions: ["<事件类型>", "*"]`（≤16 个），需声明 `read` 权限并已授予 `read`；存于模块状态 `subs`，随运行时持久化/备份。宿主在 `run` 提交了本次新产生的事件后，自动按事件顺序向同世界匹配订阅的模块调用 `run({phase:'event.handle', event})`；处理器必须声明 `event.handle` 阶段、已授予 `read`，并以 JSON 输入接收事件负载 `event`。每次级联最多 64 次投递（含处理中产生的新事件），到顶截断并丢弃剩余队列，防无限循环；处理器可继续 `emit` 新事件，队列继续投递（同一 `run` 内重入时只入队不重开派发器）。处理器运行与发布者同样受限：声明/授权/事务/自动备份/serial 串行；处理器失败只回滚它自己的本次提交，不影响发布者与其他订阅者。派发在发布者 `run` 返回前完成（可等待）；跨模块执行顺序按 `overlay.modules` 键顺序。仅本次事务新提交的事件参与当前级联；无 `event.handle` 阶段、缺包、摘要不符或缺少 `read` 声明/授权时记失败并跳过。测试 `tests/mod-events-dispatch.test.cjs` 覆盖发布→订阅处理→回执事件与两次提交的修订变化，以及自订阅死循环在 64 次投递被截断（总计 65 条事件、修订 +65，运行时从绑定后的 1 到 66）。
+
 ### 9.2 持久化运行时备份与回滚
 
 - `ModHost.backupRuntime(world, label='手动备份')`：把当前 `modRuntime` 完整覆盖层（规则、资料库、时段、区域规则、指标、模块状态/实体/面板、绑定、地形补丁、注册表）快照保存到本机存储，返回 `{id,label,at,revision,digest,bytes}`；标签 1–60 字符；单份上限 8 MB（超限 `BACKUP_TOO_LARGE`），每世界最多保留 8 份，超限时优先清理最旧的「自动 · …」备份，手动备份不会先被淘汰。

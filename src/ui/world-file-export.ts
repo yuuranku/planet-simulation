@@ -62,6 +62,8 @@ interface WorldFileLinks {
     set(key: unknown, handle: WorldExportHandle): Promise<void>;
     del(key: unknown, keepLegacy?: boolean): Promise<void>;
     transfer(from: unknown, to: unknown): Promise<void>;
+    /** 本会话关联变更代数：任何 set/del/transfer 尝试（包括失败）都会推进。 */
+    revision?(): number;
 }
 
 interface WorldExportDeps {
@@ -77,11 +79,17 @@ interface WorldExportDeps {
     toast(message: string, ms: number): void;
     refreshLinks(): void;
     isNativeAndroidDownload(): boolean;
+    /** 使用旧位置上一次被记住的句柄前，必须由用户明确确认；未提供时按拒绝自动写回处理。 */
+    confirmTarget?(handle: WorldExportHandle): boolean | Promise<boolean>;
+    /** 给用户最终下载名的适配层使用；未提供时传 archiveName（已是含唯一后缀的最终文件名）。 */
+    downloadArchive?(blob: Blob, name: string): void;
 }
 
 interface WorldExportCoordinator {
     exportWorld(source: unknown, mode?: string, extra?: unknown): Promise<boolean>;
     isSaving(): boolean;
+    /** 界面据实提示：当前关联是否还需要用户确认才可自动更新；不修改关联，也不代替导出时的最终校验。 */
+    requiresConfirmation(linkKey: string, handle: WorldExportHandle): boolean;
 }
 
 interface WorldExportScope {
@@ -92,6 +100,7 @@ interface WorldExportScope {
         ): WorldFileLinks;
         writeWorldFileHandle(handle: WorldExportHandle, blob: Blob): Promise<void>;
         createWorldExporter(deps: WorldExportDeps): WorldExportCoordinator;
+        worldArchiveFilename(name: unknown): string;
         worldFileErrorInfo(error: unknown): { name: string; message: string };
         worldFileKey(recOrKey: unknown, version: string, rulesVersion: string): string;
     };
@@ -126,6 +135,12 @@ interface Window {
         return error;
     }
 
+    // 最终文件名的唯一规则：空白或缺失的名字回退为“世界”；已有标准归档后缀的名字不再叠加；其余只追加一次。
+    function worldArchiveFilename(name: unknown): string {
+        const base = typeof name === 'string' && name.trim() ? name : '世界';
+        return base.endsWith('.planet.zip') ? base : `${base}.planet.zip`;
+    }
+
     function fileHandleKey(recOrKey: unknown, version: string, rulesVersion: string): string {
         if (recOrKey && typeof recOrKey === 'object') {
             const rec = recOrKey as { key?: unknown; engineVersion?: unknown; rulesVersion?: unknown };
@@ -151,6 +166,7 @@ interface Window {
         version: string = '',
         rulesVersion: string = RULES_VERSION
     ): WorldFileLinks {
+        let revisionCounter = 0;
         const tx = <T>(mode: 'readonly' | 'readwrite', fn: (store: WorldFileDbStore) => WorldFileDbRequest<T>): Promise<T> =>
             open().then(
                 (db) =>
@@ -192,6 +208,7 @@ interface Window {
             });
         };
         return {
+            revision: (): number => revisionCounter,
             get: async (k: unknown): Promise<WorldExportHandle | null> => {
                 const vk = fileHandleKey(k, version, rulesVersion);
                 const lk = fileLegacyKey(k);
@@ -204,15 +221,18 @@ interface Window {
                 return null;
             },
             set: async (k: unknown, h: WorldExportHandle): Promise<void> => {
+                revisionCounter++;
                 await tx('readwrite', (s) => s.put(h, fileHandleKey(k, version, rulesVersion)));
             },
             del: async (k: unknown, keepLegacy?: boolean): Promise<void> => {
+                revisionCounter++;
                 const vk = fileHandleKey(k, version, rulesVersion);
                 const lk = fileLegacyKey(k);
                 await tx('readwrite', (s) => s.delete(vk));
                 if (!keepLegacy && lk && lk !== vk) await tx('readwrite', (s) => s.delete(lk));
             },
             transfer: async (from: unknown, to: unknown): Promise<void> => {
+                revisionCounter++;
                 const fv = fileHandleKey(from, version, rulesVersion);
                 const tv = fileHandleKey(to, version, rulesVersion);
                 const fl = fileLegacyKey(from);
@@ -278,13 +298,49 @@ interface Window {
     }
 
     function createWorldExporter(deps: WorldExportDeps): WorldExportCoordinator {
-        let worldExports = 0;
-        const exportWorld = async (source: unknown, mode?: string, extra?: unknown): Promise<boolean> => {
-            worldExports++;
-            try {
+        let pendingExports = 0;
+        let queue: Promise<void> = Promise.resolve();
+        // 只信任本页面会话里由用户亲自选择并成功记住的目标，或旧目标经本次明确确认且写入成功的目标。
+        // 旧记录即使仍能从 IndexedDB 读到，也不能仅凭它存在就自动覆盖；刷新/重启后需要重新确认。
+        interface TrustedTarget {
+            handle: WorldExportHandle;
+            name: string;
+            revision: number | null;
+        }
+        const trustedTargets = new Map<string, TrustedTarget>();
+        const linksRevision = (): number | null =>
+            typeof deps.links.revision === 'function' ? deps.links.revision() : null;
+        const isTrustedTarget = (linkKey: string, handle: WorldExportHandle): boolean => {
+            const entry = trustedTargets.get(linkKey);
+            if (!entry) return false;
+            if (entry.revision !== linksRevision()) {
+                trustedTargets.delete(linkKey);
+                return false;
+            }
+            // 真实 IDB 读取可能克隆出新的句柄对象；有版本代数时按代数与名称核对，无代数时只信同一对象。
+            return entry.revision === null ? entry.handle === handle : !!entry.name && entry.name === handle.name;
+        };
+        const rememberTarget = (linkKey: string, handle: WorldExportHandle, revision: number | null): void => {
+            trustedTargets.set(linkKey, { handle, name: handle.name || '', revision });
+        };
+        type PreparedSource = { ok: true; value: unknown } | { ok: false; error: unknown };
+        const runExport = async (
+            source: unknown,
+            mode: string | undefined,
+            extra: unknown,
+            preparedSource?: Promise<PreparedSource>
+        ): Promise<boolean> => {
                 let record: unknown = source;
                 let awaited = false;
-                if (isThenable(source)) {
+                if (preparedSource) {
+                    awaited = true;
+                    const prepared = await preparedSource;
+                    if (!prepared.ok) {
+                        deps.toast('世界存档准备失败：' + errorText(prepared.error) + '。已停止导出，未写入或生成世界文件。', 9000);
+                        return false;
+                    }
+                    record = prepared.value;
+                } else if (isThenable(source)) {
                     awaited = true;
                     try {
                         record = await source;
@@ -330,6 +386,8 @@ interface Window {
                 const tail = deps.isBuiltinEarth(record.key)
                     ? '已包含实测底图。个人档案同时保存推演设置、编辑和标注。'
                     : `记录了${what}；打开时会按同样设置重新推演${record.ms ? `（约 ${Math.max(1, Math.round(record.ms / 1000))} 秒）` : ''}。`;
+                const archiveName = worldArchiveFilename(record.name);
+                const linkKey = `${record.key}\0${record.engineVersion}\0${record.rulesVersion}`;
 
                 let linked: WorldExportHandle | null = null;
                 if (mode !== 'saveAs') {
@@ -344,22 +402,61 @@ interface Window {
                     }
                 }
                 if (linked) {
-                    try {
-                        await writeWorldFileHandle(linked, blob);
-                        const linkedName = linked.name || '原文件';
-                        deps.toast(`已更新世界文件「${linkedName}」（${deps.appVersion}）：${tail}`, 6500);
-                        deps.refreshLinks();
-                        return true;
-                    } catch (error: unknown) {
-                        const info = worldFileErrorInfo(error);
-                        if (info.name === 'AbortError') return false;
-                        deps.toast('原位置写不进去（' + errorText(error) + '），请重新选择保存位置', 8000);
+                    let confirmedNow = false;
+                    const targetName = linked.name || '已关联文件';
+                    if (!isTrustedTarget(linkKey, linked)) {
+                        if (typeof deps.confirmTarget === 'function') {
+                            const revisionBeforeConfirm = linksRevision();
+                            let allowed = false;
+                            try {
+                                allowed = (await deps.confirmTarget(linked)) === true;
+                            } catch (error: unknown) {
+                                deps.toast(
+                                    `无法确认是否更新原文件「${targetName}」（${errorText(error)}）。本次未写入或生成世界文件；请保留当前页面，检查权限或存储空间后重试，或另存到新位置。`,
+                                    9000
+                                );
+                                return false;
+                            }
+                            if (linksRevision() !== revisionBeforeConfirm) {
+                                deps.toast('保存位置关联已发生变化，本次未写入或生成世界文件；请重试保存并确认当前目标。', 9000);
+                                return false;
+                            }
+                            if (!allowed) {
+                                deps.toast(
+                                    `已取消更新原文件「${targetName}」，未写入或生成世界文件。如需保留到其他位置，请使用“另存为”。`,
+                                    8000
+                                );
+                                return false;
+                            }
+                            confirmedNow = true;
+                        } else {
+                            // 缺少确认能力时旧记录不可信：不自动写回，按首次保存流程让用户重新选择位置。
+                            linked = null;
+                        }
+                    }
+                    const consentRevision = linksRevision();
+                    if (linked) {
+                        try {
+                            await writeWorldFileHandle(linked, blob);
+                            if (confirmedNow && linksRevision() === consentRevision)
+                                rememberTarget(linkKey, linked, consentRevision);
+                            const linkedName = linked.name || '原文件';
+                            deps.toast(`已更新世界文件「${linkedName}」（${deps.appVersion}）：${tail}`, 6500);
+                            deps.refreshLinks();
+                            return true;
+                        } catch (error: unknown) {
+                            const info = worldFileErrorInfo(error);
+                            if (info.name === 'AbortError') return false;
+                            // 写入失败后不再把这次确认当作持续有效：下次普通保存必须重新确认或选择位置。
+                            trustedTargets.delete(linkKey);
+                            deps.toast('原位置写不进去（' + errorText(error) + '），原世界存档仍保留。请重新选择保存位置', 8000);
+                        }
                     }
                 }
                 if (deps.canPick()) {
                     let handle: WorldExportHandle | undefined;
                     try {
-                        handle = await deps.pickSaveHandle(`${record.name || '世界'}.planet.zip`);
+                        handle = await deps.pickSaveHandle(archiveName);
                     } catch (error: unknown) {
                         const info = worldFileErrorInfo(error);
                         if (info.name === 'AbortError') return false;
@@ -377,12 +474,25 @@ interface Window {
                                 deps.toast(`世界文件写入失败：${errorText(error)}。原世界存档仍保留。`, 9000);
                             return false;
                         }
+                        // 新文件已经写入并关闭。在改绑结果明确前，先撤销这个世界的旧目标信任；
+                        // 即使下面 set/del 全部失败，旧目标也不会在没有再次确认的情况下被使用。
+                        trustedTargets.delete(linkKey);
                         let linkError: unknown = null;
+                        const revisionBeforeSet = linksRevision();
                         try {
                             await deps.links.set(record, handle);
+                            // set 入口会推进一次代数；等待期间若其他页面/流程再次改绑，代数已变，不能把这次旧目标记到新代数下。
+                            const expectedRevision = revisionBeforeSet === null ? null : revisionBeforeSet + 1;
+                            if (linksRevision() === expectedRevision) rememberTarget(linkKey, handle, expectedRevision);
                         } catch (error: unknown) {
                             linkError = error;
                             console.warn('保存世界文件后未能记住位置关联', error);
+                            // 尽力删除旧关联，避免后续把它当作当前目标；删除失败或数据库不可写时仍由上面的信任失效兜底。
+                            try {
+                                if (typeof deps.links.del === 'function') await deps.links.del(record);
+                            } catch (revokeError: unknown) {
+                                console.warn('新目标已保存但旧文件位置关联未能清除', revokeError);
+                            }
                         }
                         deps.refreshLinks();
                         const handleName = handle.name || '所选文件';
@@ -393,14 +503,15 @@ interface Window {
                             );
                         } else {
                             deps.toast(
-                                `本次已保存到「${handleName}」（${deps.appVersion}）：文件内容已写入。但未能记住这个保存位置（${errorText(linkError)}）；下次保存需要重新选择位置。`,
+                                `本次已保存到「${handleName}」（${deps.appVersion}）：文件内容已写入。但未能记住这个保存位置（${errorText(linkError)}）；已暂停更新此前关联的旧文件，下次保存需要重新选择位置。`,
                                 9000
                             );
                         }
                         return true;
                     }
                 }
-                deps.download(blob, record.name || '世界');
+                if (typeof deps.downloadArchive === 'function') deps.downloadArchive(blob, archiveName);
+                else deps.download(blob, archiveName);
                 if (deps.isDesktop) {
                     deps.toast(
                         '世界文件已生成，请在系统保存对话框中确认；最终保存状态会显示在客户端通知栏。',
@@ -415,12 +526,49 @@ interface Window {
                     );
                 }
                 return true;
-            } finally {
-                worldExports--;
-            }
         };
-        return { exportWorld, isSaving: () => worldExports > 0 };
+        const exportWorld = (source: unknown, mode?: string, extra?: unknown): Promise<boolean> => {
+            pendingExports++;
+            let released = false;
+            const release = (): void => {
+                if (released) return;
+                released = true;
+                pendingExports--;
+            };
+            let preparedSource: Promise<PreparedSource> | undefined;
+            try {
+                // 立刻接管调用时传入的本机保存结果（包括拒绝），避免它排在慢导出后面时短暂成为未处理的拒绝；
+                // 是否允许写入仍严格等前一次的写入/关闭/关联全部落定后才判断。
+                if (isThenable(source))
+                    preparedSource = Promise.resolve(source).then(
+                        (value): PreparedSource => ({ ok: true, value }),
+                        (error: unknown): PreparedSource => ({ ok: false, error })
+                    );
+            } catch (error: unknown) {
+                pendingExports--;
+                return Promise.reject(error);
+            }
+            // 入队即置忙（同步计数）。前一次写入/关闭/关联落定后才决定下一次目标，避免后发普通保存抢写旧文件。
+            const task = queue.then(() => runExport(source, mode, extra, preparedSource));
+            queue = task.then(
+                () => undefined,
+                () => undefined
+            );
+            return task.finally(release);
+        };
+        return {
+            exportWorld,
+            isSaving: () => pendingExports > 0,
+            requiresConfirmation: (linkKey, handle) => !isTrustedTarget(linkKey, handle),
+        };
     }
 
-    G.WorldFileExport = { createWorldFileLinks, writeWorldFileHandle, createWorldExporter, worldFileErrorInfo, worldFileKey: fileHandleKey };
+    G.WorldFileExport = {
+        createWorldFileLinks,
+        writeWorldFileHandle,
+        createWorldExporter,
+        worldArchiveFilename,
+        worldFileErrorInfo,
+        worldFileKey: fileHandleKey,
+    };
 })(window);

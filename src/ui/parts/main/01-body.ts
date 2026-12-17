@@ -1,6 +1,6 @@
     'use strict';
     const mainDollar = (id: any): any => document.getElementById(id);
-    const escMain = (x: any) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
+    const escMain = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: string) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]));
     const fmtPopMain = (n: any) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const SEASON_OVERLAYS = [['wind', '风向'], ['pressure', '气压'], ['currents', '冷暖洋流'], ['srivers', '季节河流']];
@@ -168,7 +168,7 @@
     appMain.names = {};
     appMain.people = [];
     appMain.savePeople = async () => { const rec = await saveWorld(); if (!rec || !appMain._lastSaveSucceeded)
-        throw new Error('人物未写入本机存档，请导出世界文件保存'); return rec; };
+        throw new Error('人物已保留在当前会话，但未能写入本机存档。请保留当前窗口，检查磁盘空间或权限后重试保存；本机保存恢复前暂不能导出世界文件。'); return rec; };
     const NAME_SRC: any = { country: 'countries', province: 'provinces', city: 'cities', label: 'labels', river: 'riverNames', tribe: 'tribes', jimi: 'jimis', plate: 'plates', culture: 'cultures', language: 'languages', religion: 'religions', heritage: 'heritage' };
     const isDirectNameKey = (id: unknown) => /^(?:deep:(?:cave|seabed|sea):\d+|ward:\d+)$/.test(String(id || ''));
     function objOf(id: any) {
@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705-fix9');
+        worker = new Worker('core/worker.js?build=1705-fix10');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -918,7 +918,7 @@
             }
             catch (e: unknown) {
                 const reason = e instanceof Error ? e.message || e.name : String(e);
-                creationNotice = '世界已保存到本机，但未能记住导入文件的保存位置（' + reason + '）；下次保存需要重新选择位置。';
+                creationNotice = '世界已保存到本机，但未能记住导入文件的保存位置（' + reason + '）；已暂停自动更新此前关联的旧文件，下次保存需要重新选择位置。';
             }
         }
         if (myReadySeq !== readySeq)
@@ -930,7 +930,7 @@
                 }
                 catch (e: unknown) {
                     const reason = e instanceof Error ? e.message || e.name : String(e);
-                    creationNotice = '世界已保存到本机，但未能更新旧世界文件的位置关联（' + reason + '）；请重新选择保存位置，避免写回旧文件。';
+                    creationNotice = '世界已保存到本机，但未能更新旧世界文件的位置关联（' + reason + '）；已暂停自动更新旧文件，下次保存需要确认或重新选择位置。';
                 }
             }
             try {
@@ -955,15 +955,15 @@
             catch (e: unknown) {
                 console.warn('重摇后未能带上草稿或文件关联', e);
                 const reason = e instanceof Error ? e.message || e.name : String(e);
-                creationNotice = '世界已保存到本机，但未能带上重摇前的草稿或文件位置关联（' + reason + '）；请重新选择保存位置。';
+                creationNotice = '世界已保存到本机，但未能带上重摇前的草稿或文件位置关联（' + reason + '）；已暂停自动更新旧文件，下次保存需要确认或重新选择位置。';
             }
         }
         G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
         const rollToast = () => {
-            if (importedRecord && !appMain._lastSaveSucceeded) return '已打开导入的地图，但本机保存失败。请先另存为文件。';
-            if (reroll && !appMain._lastSaveSucceeded) return '已重新推演，但未能保存到本机：原世界仍保留在「我的世界」里。请导出世界文件备份，或清理浏览器空间后重新保存。';
+            if (importedRecord && !appMain._lastSaveSucceeded) return '已打开导入的地图，但未能保存到本机。当前地图保留在本窗口；请检查磁盘空间或权限后重试保存，本机保存恢复前暂不能导出世界文件。';
+            if (reroll && !appMain._lastSaveSucceeded) return '已重新推演，但未能保存到本机：原世界仍保留在「我的世界」里，新地图保留在当前窗口。请检查磁盘空间或权限后重试保存，本机保存恢复前暂不能导出世界文件。';
             if (m.info.cacheWarning) return '已保存个人设置。浏览器空间不足或写入失败，下次打开需重新推演：' + m.info.cacheWarning;
-            if (creationNotice) return appMain._lastSaveSucceeded ? creationNotice : '地图已生成，但未能保存到本机';
+            if (creationNotice) return appMain._lastSaveSucceeded ? creationNotice : '地图已生成，但未能保存到本机。当前地图保留在本窗口；请检查磁盘空间或权限后重试保存，本机保存恢复前暂不能导出世界文件。';
             if (!reroll && m.info.fromEarthCache) return '已打开本机保存的个人地球';
             if (!reroll)
                 return `推演完成 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒 · 网格 ${m.W}×${m.H}`;

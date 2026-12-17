@@ -762,7 +762,15 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     const VER = G.Config.VERSION, APP_VER = G.Config.APP_VERSION;
     const RESTORE_NOTE = '文件包含生成设定、地图资源、人物与标记。手绘或编辑过的地形随创作底稿保存，打开时按世界设定还原。';
     const loadSaved = () => G.WorldStore.list();
-    const storeSaved = (list: any) => G.WorldStore.save(list).then(() => true).catch((error: any) => { toastMain('世界保存失败：' + error.message + '，请导出世界文件', 9000); return false; });
+    const saveFailureTip = '当前世界保留在当前窗口。请检查磁盘空间或权限后重试保存；本机保存恢复前暂不能导出世界文件。';
+    const errorTextMain = (error: unknown): string => {
+        if (typeof error === 'object' && error !== null && 'message' in error) {
+            const text = (error as { message?: unknown }).message;
+            if (typeof text === 'string' && text) return text;
+        }
+        return String(error);
+    };
+    const storeSaved = (list: unknown) => G.WorldStore.save(list).then(() => true).catch((error: unknown) => { toastMain('世界保存失败：' + errorTextMain(error) + '。' + saveFailureTip, 9000); return false; });
     const currentRecord = (w: any) => w?.engineVersion === VER && w.rulesVersion === G.HumanRules.VERSION;
     function recordOf(key: any, records: any = loadSaved()) {
         return records.find((w: any) => w.key === key && currentRecord(w));
@@ -808,7 +816,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
         if (appMain.isBuiltinEarth()) rec.builtin = true;
         const next = [rec, ...list.filter((w: any) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
-        appMain._lastSaveSucceeded = rec.builtin ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: any) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
+        appMain._lastSaveSucceeded = rec.builtin ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: unknown) => { toastMain('地球存档保存失败：' + errorTextMain(error) + '。' + saveFailureTip, 9000); return false; }) : await storeSaved(next);
         if (appMain._lastSaveSucceeded && !silent)
             toastMain('已保存到“我的世界”');
         if (!mainDollar('savedPanel').hidden)
@@ -850,18 +858,25 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         encode: (record: Record<string, unknown>, extra?: unknown) => worldFile(record, extra),
         isBuiltinEarth: (key: string) => G.BuiltinEarth.matches(key),
         links: files,
-        download: (blob: Blob, name: string) => download(blob, `${name}.planet.zip`),
+        downloadArchive: (blob: Blob, name: string) => download(blob, name),
         toast: toastMain,
         refreshLinks: () => renderFileInfo(),
         isNativeAndroidDownload: () => !!window.AndroidDownload,
+        confirmTarget: (handle: { name?: string }) => {
+            const name = handle.name || '已关联文件';
+            return window.confirm(`要更新世界文件「${name}」吗？\n将保存当前世界并覆盖这个文件的内容。\n点“取消”不会写入或生成世界文件；如需保存到其他位置，请使用“另存为”。`);
+        },
     });
     // 同步计数在 exporter 内维护（入口 await 前已置忙，任何退出路径经 finally 解除）；桥接只反映该计数。
     if (G.__planetDesktopHost)
         (G.top || G).__planetDesktopIsSavingWorld = () => exporter.isSaving();
     const exportWorld = exporter.exportWorld;
-    function download(blob: Blob, name: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+    function download(blob: Blob, name: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
     // 各处显示“已关联的世界文件”；读取数据库失败时抛出，由调用处显示不可确认，不能当作未关联或未处理拒绝。
-    async function fileInfo(key: string): Promise<string> { const h = await files.get(key); return h?.name || ''; }
+    async function fileInfo(key: string): Promise<{ name: string; needsConfirm: boolean }> {
+        const h = await files.get(key);
+        return h ? { name: h.name || '', needsConfirm: exporter.requiresConfirmation(fileHandleKey(key), h) } : { name: '', needsConfirm: false };
+    }
     const fileInfoError = (message: string, error: unknown): void => {
         const info = G.WorldFileExport.worldFileErrorInfo(error);
         toastMain(`${message}${info.message || info.name || '未知错误'}`, 8000);
@@ -870,9 +885,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         type FileInfoElement = HTMLElement & { dataset: { filever?: string; fileinfo?: string }; querySelector(selectors: string): Element | null };
         document.querySelectorAll('[data-fileinfo]').forEach((el) => {
             const node = el as FileInfoElement;
-            fileInfo(node.dataset.filever || node.dataset.fileinfo || '').then((n) => {
+            fileInfo(node.dataset.filever || node.dataset.fileinfo || '').then((info) => {
+                const n = info.name;
                 node.hidden = !n;
-                if (n) { const b = node.querySelector('b'); if (b) b.textContent = n; }
+                if (n) { const b = node.querySelector('b'); if (b) b.textContent = info.needsConfirm ? `${n}（保存时确认是否更新）` : n; }
             }, (error: unknown) => {
                 node.hidden = true;
                 fileInfoError('读取已关联的世界文件信息失败：', error);
@@ -883,7 +899,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             if (!cur)
                 mi.textContent = '设置 + 改名 + 标记，打开时重新推演';
             else
-                fileInfo(cur).then((n) => { mi.textContent = n ? `更新「${n}」` : canPick() ? '首次保存时选择位置' : '设置 + 改名 + 标记，打开时重新推演'; },
+                fileInfo(cur).then((info) => { const n = info.name; mi.textContent = n ? (info.needsConfirm ? `保存时确认是否更新「${n}」` : `更新「${n}」`) : canPick() ? '首次保存时选择位置' : '设置 + 改名 + 标记，打开时重新推演'; },
                     (error: unknown) => { mi.textContent = '未能读取已关联的文件（保存时需重新选择位置）'; fileInfoError('读取已关联的世界文件信息失败：', error); });
         }
     }
@@ -1156,7 +1172,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 }
                 catch (e: unknown) {
                     const reason = e instanceof Error ? e.message || e.name : String(e);
-                    toastMain('人文世界已保存，但未能转移旧文件位置关联：' + reason + '；请重新选择保存位置。', 9000);
+                    toastMain('人文世界已保存，但未能转移旧文件位置关联：' + reason + '；已暂停自动更新旧文件，下次保存需要确认或重新选择位置。', 9000);
                 }
             }
             history.replaceState(null, '', '#' + key);

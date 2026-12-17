@@ -15,7 +15,7 @@ interface PersonScope {
 
 (function (G: PersonScope) {
     'use strict';
-    const esc = (s: any) => String(s ?? '').replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+    const esc = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
     let footAll = false, app: any, panel: any, selection: any = null, activeId: any = null, full = false, view: any = null, shownYear: any = null, shownMonth: any = null, journeyView: any = null, journeyRaf = 0, requestToken = 0, lastJourneyLabel = 0, scrubbing = false, filter = 'all', lastGroups: any = [], pendingDelete: any = null;
     const form = { path: '', temperament: '', name: '' };
     const $ = (id: string): any => document.getElementById(id), history = () => app.history || G.Timeline.data, cfg = () => G.Config.toCfg(app.state), records = () => app.people || [];
@@ -198,7 +198,7 @@ interface PersonScope {
         app.people = list;
         const saved = await app.savePeople();
         if (!saved)
-            throw Error('人物已保留在当前会话，但世界存档保存失败。请保存或导出世界后再关闭。');
+            throw Error('人物已保留在当前会话，但未能写入本机存档。请保留当前窗口，检查磁盘空间或权限后重试保存；本机保存恢复前暂不能导出世界文件。');
         return person;
     }
     // ---------- 人物视图 ----------

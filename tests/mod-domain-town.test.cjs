@@ -60,11 +60,12 @@ function syntheticInput(seed) {
     names: { rivers: [] }, derived: [], ancientGround: null,
   };
 }
-async function townHeights(storeysScale) {
+async function townHeights(storeysScale, cityOverrides) {
   const msgs = [];
   const worker = loadWorker((m) => msgs.push(m));
   const input = syntheticInput(7);
   if (storeysScale !== undefined) input.city.storeysScale = storeysScale;
+  if (cityOverrides) Object.assign(input.city, cityOverrides);
   const axes = { culture: 'auto', material: 'auto', terrain: 'auto', kind: 'auto', plan: 'auto' };
   await worker.onmessage({ data: { type: 'skeleton', job: 1, input, axes, variant: 0 } });
   const err1 = msgs.find((m) => m.type === 'error');
@@ -98,4 +99,8 @@ test('runtime town.storeys reaches cfg and changes real town-worker building hei
   assert.ok(scaled.parts >= base.parts, '建筑部件数量不应减少');
   const same = await townHeights(1);
   assert.deepEqual(same, base, '倍率为 1 时保持原版输出');
+  const denseCfg = Config.toCfg({ ...state, modRuntime: runtime({ 'town.density': '1.6' }) });
+  assert.equal(denseCfg.builtDensity, 1.6);
+  const dense = await townHeights(undefined, { builtDensity: denseCfg.builtDensity });
+  assert.notDeepEqual(dense, base, '城镇密度规则应改变真实 town-worker 输出');
 });

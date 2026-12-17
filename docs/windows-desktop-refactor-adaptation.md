@@ -235,3 +235,43 @@ CUA 获取“星球推演”应用授权的请求超时未获批，按规则未�
 - 文件句柄迁移（`moveFileHandle`）失败时的回滚语义沿用旧存储实现；本轮保证错误不再被吞，但不新增事务补偿。真实文件系统权限/配额与系统级保存对话框失败场景未覆盖。
 - 进程级退出重启：正常启动→就绪→`CloseMainWindow` 正常退出循环第二轮 21/21 通过（首轮测试轮询竞态失败记录保留，见 §10.6）；球体 iframe 进出循环 21/21 通过，两者不同。强制杀进程或真实 WebView2 进程故障未做自然复现。
 - 其余工程边界延续 §8：多 DPI/多屏、物理断网冷启动、物理缺失 Runtime/资源提示、Android/Go 回归、安装器/升级/卸载（未进入第三阶段）。最终发布为自包含目录，运行依赖系统 WebView2 Evergreen Runtime。
+
+## 11. 第二阶段第三轮热修（2026-12-17，`1705-fix10`，P0-02 / P1-04 / P2-02）
+
+本节仅记录本轮新执行的结果；§6–§10 的历史测试与 125.15 分钟长测保持原文，不冒充本轮重跑。分支仍为 `feature/windows-desktop-refactor-adaptation`，版本 `1.7.0.5`、渠道 `webview2-lab` 未变；本轮只做本地提交，未 push、建 PR、合并、批准、签名、安装器、自动更新或正式 Release。
+
+### 11.1 修复摘要与源码位置
+
+- **P0-02（最高优先，旧目标误写回）**：`src/ui/world-file-export.ts` 在导出器内维护串行队列与同步忙碌计数；把 IndexedDB 旧关联仅当作“曾关联”，不跨页面会话直接信任。新关联/明确确认后的目标只记在当前页面会话，代数由 `WorldFileLinks.revision()` 提供（set/del/transfer 入口即使随后失败也推进）；外部改绑、删除尝试、重建页面后须重新确认或重选；写失败撤销该目标信任；新目标 set 期间若关联代数被外部改动则不记忆旧目标。set 失败尽力删除旧关联且不再静默吞错，但仍如实报告文件内容已写入新目标。只有确认返回 `true` 才写旧目标；取消/异常/关联变化或缺少确认能力均不自动写旧文件。`src/ui/parts/main/03-body.ts` 的 `confirmTarget` 接入真实 `window.confirm`，`fileInfo`/首页提示反映“保存时确认是否更新”，导入、另存、创作、重命名与删除关联失败的提示与真实状态一致。
+- **P1-04（最终下载名重复后缀）**：同一导出模块新增并导出 `worldArchiveFilename`，文件选择器建议名与下载回退 UI 共用它，只追加一次精确的 `.planet.zip`；空/空白/非字符串名回退为 `世界`。`03-body.ts` 的 `downloadArchive` 直接把规范化后的名字交给真实 `a.download`，不再二次追加。单元回归从生成产物提取真实主线程封装并用真实锚点路径核对；Android 无 toast、桌面待系统确认语义保留。
+- **P2-02（保存失败提示不可执行）**：`03-body.ts` 的 `storeSaved`/`saveEarth` 失败提示、`01-body.ts` 的 `savePeople` 与 `rollToast` 失败分支均改为保留当前窗口、检查磁盘空间/权限后重试、恢复前暂不能导出世界文件；移除保存失败时无法执行的“另存为/导出”建议，不吞错、不改变 `_lastSaveSucceeded` 的真值状态机。`cacheWarning` 属缓存层提示，保持原样；`person.ts` 的两个 catch 仍透传主流程错误。引擎/Save/SaveAs 仍等待真实记录和保存结果，保留原 P0-01 守卫。
+- 同步把 `1705-fix9 → 1705-fix10`，仅涉本轮运行时改动与打包戳测试夹具；`1705-town6`/`1705-globe5` 等其他域戳未动。为使抬戳触及的命中基线的 TS 文件满足类型棘轮，仅在这些文件做局部无 any 补类型/清理，不新增任何 `any` 或抑制注释；`scripts/type-baseline.json` 只下调本轮触及文件，命中文件 305→303，`colonAny 19618→19600`、`arrayAny 833→831`、`asAny 323→316`，其余类别不变。
+
+### 11.2 本轮真实执行的验证
+
+| 检查 | 结果 | 本轮证据 |
+| --- | --- | --- |
+| `npm.cmd run build:all` | 通过 | `.local/windows-desktop-stage2-hotfix-review/logs/build-all-final.log`，`build:ts done: 327 files`，全量拼装 exit 0 |
+| `npm.cmd run build:wasm` | 通过 | `logs/build-wasm-final.log` exit 0（本地隔离 rustup-home 的工具链，Release 缓存命中）；`terrain-analysis.wasm` 255473 字节，SHA-256 `cd8cfc5ac5fc3c06359a13ae76495bb97d247c265ab15e124f7291229cbda96b`，与旧发布相同，未改 Rust 源 |
+| `npm.cmd run check:types` | 通过 | `logs/check-types-final.log` exit 0 |
+| `node scripts/check-type-safety.cjs` | 通过 | `logs/check-type-safety-final.log`；修完仅抬戳文件的类型缺口后，改动模式 `--changed afdf0d3` 通过：改动 15 个 `.ts`，命中基线 11 个均已净下降 |
+| `npm.cmd run format:check` | 通过 | `logs/format-check-final.log`；三个新测试单独 Prettier（`logs/format-new-tests.log`），未全仓格式化 |
+| `npm.cmd run verify:package` | 通过 | `logs/verify-package-final.log`，含缓存戳全链路、三表守门（329 个 TS 登记、344 个生成文件忽略）、源守门 973 个跟踪文件、类型棘轮与 100 个 Rust 导出 ABI 绑定 |
+| 全量 Node `node --test "tests/*.test.cjs"` | 通过 | `logs/node-full-final.log`：246 tests / 246 pass / 0 fail，耗时约 96.47 s，exit 0（历史 229/229 不是本次结果） |
+| 原 repro 只读指向新发布 | 通过 | `logs/repro-old-script-on-new-publish.log`：`{ staleTargetWritten: false, incorrectDownloadName: false }`，exit 0；原脚本 SHA-256 `B50057B24F99965976B30230CCF1AE6C0955098BC4B9FC948B783063F1D2F27E`，执行前后哈希一致；脚本未改。输出中第一条成功 toast 如实说明 B 已写入但关联未记住，第二条显示 A 的确认函数缺失而不写回 |
+| 隔离新发布包 | 通过 | `node scripts/build-windows-desktop.cjs --out .local/windows-desktop-stage2-hotfix-review/publish-final --skip-web --skip-wasm --configuration Release`，`logs/build-desktop-publish.log` exit 0，`verify-windows-desktop-publish: PASS`；619 payload 文件，payloadSha256 `8f912fb1be79dbda125fc80ce39283de2c8c1ed90769e402a2c76cfdb79672c4`；manifest `version=1.7.0.5 build=1705 channel=webview2-lab os=windows arch=amd64` 未变；EXE 169472 字节 SHA-256 `CBE2B2F288FF5C93AC545C1D07F72F64C84F77040BED6E2B92F97FF207A4D7AA` 与本轮只改站点的预期一致；DLL 80384 字节 SHA-256 `8628BA910D88292ACF5921F3E304F7E8CF821B6A6713F1CED3F60646C9C66FA2`；manifest SHA-256 `A0CB28823FDF70EE14888B465E4FBC3C1D0C648EB49CBAEA0AAECA8602C5312D` |
+| 重建并运行 `DesktopChecks` | 通过（自动化、注入边界） | Release `-warnaserror` 构建 0 警告 0 错误（`logs/desktopchecks-build-final.log`，exit 0）；输出目录 `checks.js` 与源哈希一致 `AAFC1421EE1AC9729D1D500997CC8C879F1AB9CB97139A086FE3EE4A866985B9`；`logs/desktopchecks-final.stdout.log` + `.stderr.log` exit 0，总耗时 115.24 s；write/read 是两个独立子进程，WebView2 `159.0.4402.55`，`ProcessHealth policy checks PASS (7 cases)`；隔离 profile `C:\Users\Administrator\AppData\Local\Temp\PlanetSimulation-Checks-u0xbxv4d.vq5`；运行前无自己的 `PlanetSimulation`/`DesktopChecks` 进程，结束后退出；stderr 仅 libpng iCCP 警告与 PowerShell 包装提示。 |
+
+### 11.3 本轮新增回归、修复前对照与证据边界
+
+- `tests/world-file-export-safety.test.cjs`（P0-02，9 tests，esbuild 编译真实 TS IIFE + 真实 links 封装 + 持久内存 IndexedDB 替身，无真实用户文件）：修复后全部通过，覆盖同会话 set 失败/删除失败/删除接口缺失、页面重建与版本键失效、拒绝/确认/重复保存不再询问、取消另存/写入或关闭失败不误报、改绑 B 后只写 B 与外部改动失效、慢导出串行、异常后忙碌解除、旧目标写失败撤销信任、关联代数在 set 期间被外部改动时不沿用确认。修复前最终夹具（`logs/pre-fix-p0-02-v2.log`，旧 TS 快照、退出 1、7 tests 中 1 pass / 6 fail）：前两项旧真实写入 A（未确认自动写回）；其余四项为旧实现缺少确认接线/能力断言，最后一异常安全项旧实现已通过，不能概括成“旧实现全失败”。
+- `tests/world-download-name.test.cjs`（P1-04，5 tests，加载当前生成的 main.js/world-file-export.js）：修复后全部通过。旧发布对照 `logs/pre-fix-p1-04-old-release.log`（旧发布 main.js/world-file-export.js 与旧 TS，exit 1，5 tests 中 2 pass / 3 fail）：真实锚点重复后缀实际 `验收星.planet.zip.planet.zip`、Android/回退同样重复、旧发布没有共享 `worldArchiveFilename`；正常选择器与 P0-01 守卫旧版已通过，不夸大为全部失败。
+- `tests/save-failure-guidance.test.cjs`（P2-02，3 tests）：从当前生成 main.js 提取真实保存失败/toast 路径，检查抛配额错误时保留窗口/重试/不导出，不出现不可执行的导出/另存为建议；检查普通世界与地球存档失败均置 `_lastSaveSucceeded=false`、恢复置 true；源码静态核对各处失败提示与未误伤 `cacheWarning`、守卫仍存在。P2 原始问题来自二次复审静态指出，**未保留 P2 专属修复前运行日志**；不伪装已对旧实现跑过新测试。
+- 定向套件 `logs/unit-twelfth.log`：上述新测试加旧 `world-file-export`（10）与 `reroll-save-failure`（3）共 30 tests / 30 pass；最终全量 246/246 为权威全量结果。`checks.js` 仅改测试；期间旧测试夹具的错误（把首次重开导出留在无确认状态、把 P1 块误放入错误分支等）均由本轮调试发现并修正，未通过删断言或跳过测试规避；中间失败日志保留不当作最终结果。
+- **DesktopChecks 本轮新增断言**：read 阶段首次重开时跨进程信任失效——注入拒绝确认，旧 OPFS 内容仍为 `fixture`、只询问一次、toast 为取消更新且未写入；再注入明确确认 `true`，OPFS 真实恢复期望字节、未调用选择器且同会话第二次保存不重复询问；随后在删除隔离 profile 夹具后无选择器回退桌面导出，capture 拦截真实锚点并抓取 Blob，`a.download` 为 `地球 · 现实地形对照.planet.zip`；写阶段末真实普通世界名 `验收星` 无选择器回退，`a.download` 为 `验收星.planet.zip`（154365 字节）且 toast 待系统确认；检查结束恢复确认函数与原点击。**这些确认框、选择器和权限边界是在一次性测试 profile/JS 测试边界注入的，不等价于用户点击真实的系统原生 WebView2 confirm/SaveFileDialog，也未人工检查下载文件落盘。**
+- **未验证/未执行**：真实原生系统保存对话框、真实系统覆盖确认/取消的键鼠人工验收；磁盘满/配额失败的真实系统故障；真实用户数据目录与真实存档的操作；CUA 原生交互未重放；本轮未重跑两小时长测（前端热修无内存/进程策略改动，旧 125.15 分钟/376 有效样本/0 自然故障仅作为历史证据）。未改 Rust 源；未推送、建 PR、合并、批准、签发 Release、签名/安装器/自动更新。所有日志与隔离发布在 ignored `.local/windows-desktop-stage2-hotfix-review/`，不进提交；原旧发布目录和原旧 repro 保持只读。
+
+### 11.4 回滚策略
+
+- 运行时代码回滚：按 Conventional Commits 逐项 `git revert` 对应修复/测试/文档提交即可回到 `afdf0d3` 行为；不要回滚旧发布或旧 repro 目录，不重写历史、不推送。回滚后必须重跑构建、戳一致性校验与回归；本轮新测试在旧语义上会按上节预期失败，不能当作通过基线。
+- 数据兼容：未改版本号、存档格式、IndexedDB store 名/版本、Rust ABI 或规则；旧 IndexedDB 文件关联仍被读取，但跨页面会话需重新确认或重选，不迁移不删档。若需回退新发布，使用既有旧隔离发布目录，勿删除用户数据目录。回滚不涉及外部发布/服务器。

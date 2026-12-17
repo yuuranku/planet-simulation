@@ -161,14 +161,14 @@
     },
     "src/sim/parts/climate/01-body.ts": {
       "asAny": 1,
-      "colonAny": 30
+      "colonAny": 28
     },
     "src/sim/parts/climate/02-body.ts": {
-      "colonAny": 229,
+      "colonAny": 228,
       "asAny": 2
     },
     "src/sim/parts/climate/03-body.ts": {
-      "colonAny": 18,
+      "colonAny": 17,
       "asAny": 1
     },
     "src/sim/parts/creation/01-body.ts": {
@@ -190,7 +190,7 @@
       "arrayAny": 1
     },
     "src/sim/parts/hydro/01-body.ts": {
-      "colonAny": 126,
+      "colonAny": 112,
       "genericAny": 22,
       "asAny": 4,
       "arrayAny": 4
@@ -260,7 +260,7 @@
     },
     "src/sim/parts/planet/01-body.ts": {
       "asAny": 1,
-      "colonAny": 4
+      "colonAny": 2
     },
     "src/sim/parts/planet/04-body.ts": {
       "colonAny": 2,
@@ -335,7 +335,7 @@
       "arrayAny": 8
     },
     "src/sim/parts/worker/03-body.ts": {
-      "colonAny": 94,
+      "colonAny": 84,
       "arrayAny": 10,
       "genericAny": 5
     },
@@ -530,7 +530,7 @@
       "colonAny": 5
     },
     "src/society/parts/polity/14-body.ts": {
-      "colonAny": 75,
+      "colonAny": 61,
       "asAny": 16
     },
     "src/society/parts/polity/15-body.ts": {
@@ -936,12 +936,12 @@
       "colonAny": 2
     },
     "src/town/site.ts": {
-      "colonAny": 41,
+      "colonAny": 39,
       "arrayAny": 8,
       "asAny": 3
     },
     "src/town/skeleton.ts": {
-      "colonAny": 2309,
+      "colonAny": 2307,
       "asAny": 47,
       "arrayAny": 189
     },
@@ -991,13 +991,9 @@
       "arrayAny": 6
     },
     "src/ui/config.ts": {
-      "colonAny": 27,
-      "genericAny": 2,
-      "arrayAny": 5,
-      "asAny": 4
-    },
-    "src/ui/creation-analysis-worker.ts": {
-      "colonAny": 4,
+      "colonAny": 26,
+      "genericAny": 1,
+      "arrayAny": 3,
       "asAny": 2
     },
     "src/ui/creation-coast-worker.ts": {
@@ -1046,7 +1042,7 @@
       "colonAny": 11
     },
     "src/ui/home.ts": {
-      "colonAny": 95,
+      "colonAny": 90,
       "arrayAny": 2,
       "asAny": 2
     },
@@ -1145,7 +1141,7 @@
       "asAny": 3
     },
     "src/ui/parts/main/03-body.ts": {
-      "colonAny": 224,
+      "colonAny": 219,
       "arrayAny": 1,
       "asAny": 3
     },
@@ -1170,7 +1166,7 @@
       "arrayAny": 1
     },
     "src/ui/parts/timeline/03-body.ts": {
-      "colonAny": 220,
+      "colonAny": 213,
       "asAny": 1
     },
     "src/ui/parts/timeline/04-body.ts": {
@@ -1228,7 +1224,7 @@
       "asAny": 1
     },
     "src/ui/terrain-analysis.ts": {
-      "colonAny": 24,
+      "colonAny": 19,
       "arrayAny": 1,
       "asAny": 1
     },

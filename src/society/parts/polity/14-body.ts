@@ -1,20 +1,20 @@
         // ---------- 思潮与国力：军事思潮决定战场上的优势，治理思潮决定官僚体系的水平；只是加成，人口与疆土仍是根本 ----------
-        const IDX: any = {};
-        D.IDEAS.forEach((I: any, k: any) => IDX[I.id] = k);
-        const MILW: any = { iron: 1, feudal: 0.5, gunpowder: 1.5, manufactory: 0.5 }, ADMW: any = { bureau: 1, law: 0.5, coin: 0.5, academy: 0.5, print: 0.5 };
+        const IDX: Record<string, number> = {};
+        D.IDEAS.forEach((I: { id: string }, k: number) => IDX[I.id] = k);
+        const MILW: Record<string, number> = { iron: 1, feudal: 0.5, gunpowder: 1.5, manufactory: 0.5 }, ADMW: Record<string, number> = { bureau: 1, law: 0.5, coin: 0.5, academy: 0.5, print: 0.5 };
         if (opt.magic) ADMW.mageGuild = .35;
-        const has = (id: any, r: any, y: any) => IDX[id] !== undefined && D.ideaA[IDX[id] * NN + r] <= y;
-        const milAt = (r: any, y: any) => { let m = 0; for (const id in MILW)
+        const has = (id: string, r: number, y: number) => IDX[id] !== undefined && D.ideaA[IDX[id] * NN + r] <= y;
+        const milAt = (r: number, y: number) => { let m = 0; for (const id in MILW)
             if (has(id, r, y))
                 m += MILW[id]; return m; };
-        const admAt = (r: any, y: any) => { let m = 0; for (const id in ADMW)
+        const admAt = (r: number, y: number) => { let m = 0; for (const id in ADMW)
             if (has(id, r, y))
                 m += ADMW[id]; return m; };
         const ideaShare = new Float64Array(D.IDEAS.length);
         let shareYear = -1e9, totW = 0;
         for (let r = 1; r <= nR; r++)
             totW += RPol.weight[r];
-        const lagAt = (r: any, y: any) => { let n = 0; for (let k = 0; k < D.IDEAS.length; k++)
+        const lagAt = (r: number, y: number) => { let n = 0; for (let k = 0; k < D.IDEAS.length; k++)
             if (ideaShare[k] > 0.5 && !D.IDEAS[k].opt && D.ideaA[k * NN + r] > y)
                 n++; return n; }; // 世上过半人口已接纳、此地尚未接纳的思潮
         const ruinYears: any = [...new Set(CPol.cities.map((c: any) => c.ruined).filter((y: any) => Number.isFinite(y) && y >= ys && y <= E))].sort((a: any, b: any) => a - b);
@@ -1320,11 +1320,18 @@
                     ev(y, 'holyWarConquest', { p: w.attacker, q: w.defender, r: w.target, f: w.religion, war: w.id });
                     continue;
                 }
+                const prevO = owner[w.target];
                 const p = newPolity(y, w.target, [{ id: w.attacker, kind: 'holyWar' }], rulingCultureAtPol(PPol[w.attacker], y));
                 PPol[p].theo = y;
                 PPol[p].theoRel = w.religion;
                 PPol[p].stateRel = w.religion;
                 setOwner(w.target, p, y);
+                if (prevO >= 0 && prevO !== p && PPol[prevO].died === null) {
+                    if (PPol[prevO].n === 0)
+                        (kill as (id: number, year: number, by: number) => void)(prevO, y, p);
+                    else if (PPol[prevO].cap === w.target)
+                        moveCapital(prevO, y, 'sack');
+                }
                 w.createdPolity = p;
                 const campaign = military.campaignById(w.campaignId);
                 if (campaign)

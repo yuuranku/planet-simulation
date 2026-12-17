@@ -146,8 +146,16 @@
         }
     };
     const hintOf = (qid: string, v: string) => (HINTS[qid] || {})[v] || null;
-    const N_ = (key: string, label: string, def: number, min: number, max: number, step = 1) => ({ key, label, def, min, max, step });
-    const CUSTOM: Record<string, any> = {
+    interface CustomFieldSpec {
+        key: string;
+        label: string;
+        def: number;
+        min: number;
+        max: number;
+        step: number;
+    }
+    const N_ = (key: string, label: string, def: number, min: number, max: number, step = 1): CustomFieldSpec => ({ key, label, def, min, max, step });
+    const CUSTOM: Record<string, CustomFieldSpec[]> = {
         north: [N_('areaPercent', '北极大陆占星球表面积（%）', 3.5, 0.5, 10, 0.1)],
         south: [N_('areaPercent', '南极大陆占星球表面积（%）', 3.5, 0.5, 10, 0.1)],
         star: [N_('solarConstantWm2', '辐照度（W/m²）', 1361, 800, 1800, 0.1)],
@@ -322,17 +330,20 @@
         }
         if (!st.custom || typeof st.custom !== 'object' || Array.isArray(st.custom))
             throw new Error('自定义设置无效');
-        for (const [key, entry] of Object.entries(st.custom) as any[]) {
-            if (!entry || typeof entry.on !== 'boolean')
+        for (const [key, rawEntry] of Object.entries(st.custom as Record<string, unknown>)) {
+            if (!key || key === '__proto__' || key === 'constructor' || key === 'prototype' || !Object.hasOwn(CUSTOM, key))
+                throw new Error('未知自定义设置：' + key);
+            const entry = rawEntry as { on?: unknown; v?: unknown } | null;
+            if (!entry || typeof entry !== 'object' || typeof entry.on !== 'boolean')
                 throw new Error('自定义设置无效：' + key);
             if (!entry.on)
                 continue;
             const specs = CUSTOM[key];
-            if (!specs || !entry.v || typeof entry.v !== 'object')
+            if (!entry.v || typeof entry.v !== 'object' || Array.isArray(entry.v))
                 throw new Error('未知自定义设置：' + key);
-            for (const [field, value] of Object.entries(entry.v) as any[]) {
-                const spec = specs.find((x: any) => x.key === field);
-                if (!spec || !Number.isFinite(value) || value < spec.min || value > spec.max)
+            for (const [field, value] of Object.entries(entry.v as Record<string, unknown>)) {
+                const spec = specs.find((x: CustomFieldSpec) => x.key === field);
+                if (!spec || typeof value !== 'number' || !Number.isFinite(value) || value < spec.min || value > spec.max)
                     throw new Error('自定义数值无效：' + field);
             }
         }
@@ -681,10 +692,14 @@
                     if (!q || q === '__proto__' || q === 'constructor' || q === 'prototype' || !Object.hasOwn(CUSTOM, q))
                         continue;
                     const v: Record<string, number> = {};
+                    const specs = CUSTOM[q];
                     (kv || '').split(',').forEach(p => {
                         const [k, val] = p.split('=');
                         const numVal = +val;
-                        if (k && k !== '__proto__' && k !== 'constructor' && k !== 'prototype' && Number.isFinite(numVal))
+                        const spec = k && k !== '__proto__' && k !== 'constructor' && k !== 'prototype'
+                            ? specs.find((x: CustomFieldSpec) => x.key === k)
+                            : undefined;
+                        if (spec && Number.isFinite(numVal) && numVal >= spec.min && numVal <= spec.max)
                             v[k] = numVal;
                     });
                     st.custom[q] = { on: true, v };

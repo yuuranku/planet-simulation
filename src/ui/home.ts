@@ -362,6 +362,15 @@ interface Window {
     function hide() { $('home').hidden = true; }
     function setJob(j: any) { job = j; if (!$('home').hidden)
         renderJob(); }
+    const safeThumb = (src: unknown, allowRelative = false) => {
+        if (typeof src !== 'string' || !src)
+            return '';
+        if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(src))
+            return esc(src);
+        if (allowRelative && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(src) && !src.startsWith('//'))
+            return esc(src);
+        return '';
+    };
     function renderJob() {
         const box = $('homeJobs');
         $('homeJobSec').hidden = !job || !!job.done;
@@ -371,7 +380,8 @@ interface Window {
             return;
         }
         $('homeJobCount').textContent = '1 项任务';
-        box.innerHTML = `<div class="wcard"><div class="wthumb">${job.thumb ? `<img src="${job.thumb}" alt="">` : '<div class="wthumb-ph"><i></i></div>'}</div><div class="wcap">地形与水系</div>
+        const jThumb = safeThumb(job.thumb);
+        box.innerHTML = `<div class="wcard"><div class="wthumb">${jThumb ? `<img src="${jThumb}" alt="">` : '<div class="wthumb-ph"><i></i></div>'}</div><div class="wcap">地形与水系</div>
       <div class="wbody"><span class="badge run">${job.done ? '已完成' : '正在推演'}</span><h4>${esc(job.name || '新世界')} <code>${job.seed}</code></h4>
       <p class="wmeta">${esc(job.stage || '')} · ${Math.round((job.f || 0) * 100)}%</p><div class="bar"><i style="width:${Math.round((job.f || 0) * 100)}%"></i></div>
       ${job.done ? '<button class="wlink" data-home="current">打开世界地图 ↗</button>' : ''}</div></div>`;
@@ -392,7 +402,8 @@ interface Window {
         }
         $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; name?: string; state: { seed: number }; ms?: number; summary?: string; key?: string }, i: number) => {
             const isCurrent = !!(w.builtin || hooks.currentRecord(w));
-            return `<div class="wcard"${isCurrent ? '' : ' data-old-ver="1"'}><div class="wthumb">${w.thumb ? `<img src="${w.thumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
+            const wThumb = safeThumb(w.thumb, !!w.builtin);
+            return `<div class="wcard"${isCurrent ? '' : ' data-old-ver="1"'}><div class="wthumb">${wThumb ? `<img src="${wThumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
       <div class="wbody"><span class="badge">${w.builtin ? (w.updated ? '个人地球 · 已保存' : '地球 · 待推演') : hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${i}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
       <p class="wmeta">${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
       <p class="wfile" data-fileinfo="${esc(w.key)}" hidden>世界文件：<b></b></p>
@@ -404,16 +415,16 @@ interface Window {
             $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement) => { const n = await hooks.fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
                 el.querySelector('b')!.textContent = n; });
     }
-    function settingsHtml(st: any) {
-        const Q = G.Config.Q, cu = st.custom || {};
-        const rows = Q.map((q: any, i: number) => {
+    function settingsHtml(st: { a: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>; libs?: { ids: string[] | null; custom?: unknown[] }; rlibs?: { ids: string[] | null; custom?: unknown[] }; slibs?: { libraries?: unknown[] }; magic?: unknown; seed: number }) {
+        const Q: Array<{ id: string; t: string; o: string[][]; legacy?: string[][] }> = G.Config.Q, cu = st.custom || {};
+        const rows = Q.map((q, i: number) => {
             const o = G.Config.optOf(q, st.a[q.id]) || q.o[0];
-            const c = cu[q.id] && cu[q.id].on ? ' · 自定义：' + Object.entries(cu[q.id].v || {}).map(([k, v]) => { const f = (G.Config.CUSTOM[q.id] || []).find((x: any) => x.key === k); return (f ? f.label : k) + ' ' + v; }).join('，') : '';
+            const c = cu[q.id] && cu[q.id].on ? ' · 自定义：' + Object.entries(cu[q.id].v || {}).map(([k, v]) => { const f = (G.Config.CUSTOM[q.id] || []).find((x: { key: string; label: string }) => x.key === k); return esc(f ? f.label : k) + ' ' + esc(v); }).join('，') : '';
             return `<tr><td>${i + 1}</td><td>${q.t}</td><td><b>${'ABCDE'[Math.max(0, q.o.indexOf(o), (q.legacy || []).indexOf(o))]}</b> ${o[1]}${o[2] ? ' · ' + o[2] : ''}${c}</td></tr>`;
         }).join('');
         const libs = st.libs ? (st.libs.ids === null ? '全部内置文化库' : `${(st.libs.ids || []).length + (st.libs.custom || []).length} 个库`) : '全部内置文化库';
-        const magic = st.magic ? G.MagicSettings.summary(st).map((r: any) => `<tr><td>${r.n}</td><td>${esc(r.t)}</td><td>${esc(r.b)} · ${esc(r.s)}</td></tr>`).join('') : '';
-        return `<table class="settings">${rows}${magic}<tr><td>⚙</td><td>种子 / 网格</td><td>${st.seed} · ${((g: any) => g.W + '×' + g.H)(G.Config.gridOf(st))}（由星球大小决定）</td></tr><tr><td>📚</td><td>文化库</td><td>${libs}</td></tr><tr><td>✦</td><td>宗教库</td><td>${st.rlibs ? (st.rlibs.ids === null ? '全部内置宗教库' : `${(st.rlibs.ids || []).length + (st.rlibs.custom || []).length} 个库`) : '全部内置宗教库'}</td></tr><tr><td>◉</td><td>种族库</td><td>${st.slibs ? (st.slibs.libraries || []).length + ' 个种族' : '默认种族'}</td></tr></table>`;
+        const magic = st.magic ? G.MagicSettings.summary(st).map((r: { n: string; t: string; b: string; s: string }) => `<tr><td>${r.n}</td><td>${esc(r.t)}</td><td>${esc(r.b)} · ${esc(r.s)}</td></tr>`).join('') : '';
+        return `<table class="settings">${rows}${magic}<tr><td>⚙</td><td>种子 / 网格</td><td>${st.seed} · ${((g: { W: number; H: number }) => g.W + '×' + g.H)(G.Config.gridOf(st))}（由星球大小决定）</td></tr><tr><td>📚</td><td>文化库</td><td>${libs}</td></tr><tr><td>✦</td><td>宗教库</td><td>${st.rlibs ? (st.rlibs.ids === null ? '全部内置宗教库' : `${(st.rlibs.ids || []).length + (st.rlibs.custom || []).length} 个库`) : '全部内置宗教库'}</td></tr><tr><td>◉</td><td>种族库</td><td>${st.slibs ? (st.slibs.libraries || []).length + ' 个种族' : '默认种族'}</td></tr></table>`;
     }
     function modal(title: string, body: string, foot = '') { $('libModalBody').innerHTML = `<header class="lm-head"><h3>${title}</h3><button class="x" data-lm-close><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><div class="lm-body">${body}</div>${foot ? `<footer class="lm-foot">${foot}</footer>` : ''}`; $('libModal').hidden = false; }
     function closeModal() { $('libModal').hidden = true; }

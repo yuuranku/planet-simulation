@@ -1111,17 +1111,31 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (act === 'png' && appMain.data) {
             if (G.ExportStudio)
                 G.ExportStudio.open();
-            else
-                mainDollar('map').toBlob((b2: any) => { const a = document.createElement('a'); a.href = URL.createObjectURL(b2); a.download = `${appMain.data.stats.worldName}星.png`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); });
+            else {
+                const worldName = String(appMain.data.stats?.worldName || '世界');
+                mainDollar('map').toBlob((b2: Blob | null) => {
+                    if (!b2) {
+                        toastMain('无法生成截图');
+                        return;
+                    }
+                    const a = document.createElement('a');
+                    a.href = URL.createObjectURL(b2);
+                    a.download = `${worldName}星.png`;
+                    document.body.append(a);
+                    a.click();
+                    a.remove();
+                    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+                });
+            }
         }
         if (act === 'share' && appMain.data) {
-            const rec: any = await saveWorld();
+            const rec = await saveWorld();
             if (rec)
                 exportWorld(rec, 'saveAs');
         }
     });
-    let toastT: any = 0;
-    appMain.toast = (s: any, ms: any) => toastMain(s, ms);
+    let toastT = 0;
+    appMain.toast = (s: string, ms?: number) => toastMain(s, ms);
     // 创作台接口：生成历史、打开某一版历史、关闭后回到地图或首页
     appMain.loadSaved = () => loadSaved();
     appMain.recordOf = recordOf;

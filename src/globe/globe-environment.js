@@ -10,9 +10,9 @@ function randomFor(identity){
     value^=value+Math.imul(value^value>>>7,value|61);return((value^value>>>14)>>>0)/4294967296;};
 }
 
-export function createGlobeEnvironment({scene,axis,spin,camera,mount,identity,naturalSurface,gridDigest,anisotropy,solar,ring,dayNight,draw}){
+export function createGlobeEnvironment({scene,axis,spin,camera,mount,identity,naturalSurface,gridDigest,anisotropy,maxTextureSize,solar,ring,dayNight,draw}){
   let disposed=false,hours=0;
-  const cover=createCloudCover({naturalSurface,gridDigest,anisotropy}),cloudPhase=0;
+  const cover=createCloudCover({naturalSurface,gridDigest,anisotropy,maxTextureSize}),cloudPhase=0;
   const cloudUniforms={atlasCloudCover:{value:cover.texture},atlasCloudPhase:{value:cloudPhase},
     atlasCloudOpacity:{value:1},atlasCloudReady:{value:0}};
   const cloudLighting={...solar,...ring,...cloudUniforms,atlasDayNight:dayNight};

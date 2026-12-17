@@ -606,7 +606,7 @@
         'culture.assimilation': 'assimilationMultiplier', 'religion.spread': 'spreadMultiplier', 'history.policyInterval': 'policyInterval',
         'town.density': 'builtDensity', 'town.blockLength': 'blockLength', 'town.blockDepth': 'blockDepth', 'town.grid': 'gridWeight',
         'history.revolt': 'revoltMultiplier', 'history.famine': 'famineMultiplier', 'works.frequency': 'projectFrequency',
-        'works.duration': 'projectDuration', 'works.burden': 'projectBurden', 'politics.empireSize': 'empireSize',
+        'works.duration': 'projectDuration', 'works.burden': 'projectBurden', 'works.scale': 'workScale', 'wonders.density': 'wonderDensity', 'wonders.survivalMode': 'wonderSurvival', 'wonders.myth': 'wonderMyth', 'politics.empireSize': 'empireSize',
         'politics.republicStage': 'republicStage', 'history.unrest': 'unrestThreshold', 'agriculture.yield': 'foodMultiplier',
         'cities.urbanShare': 'urbanShare', 'roads.level': 'transport',
         'population.capacityBaseline': 'capacityBaseline', 'population.eraCap': 'populationEraCap', 'population.capMax': 'populationCapMax',
@@ -623,7 +623,7 @@
             if (typeof value !== 'string' || value === '') continue;
             const spec = G.ModManifest.describe(key);
             if (!spec || !spec.validate(value)) throw Error('运行时规则值无效 ' + key);
-            out[field] = Number(value);
+            out[field] = spec.type === 'number' ? Number(value) : value;
         }
     }
     function gridFor(radiusKm: number) { const k = Math.round(2 * Math.PI * radiusKm / 18.48 / 544); return 544 * Math.max(2, Math.min(5, k)); }

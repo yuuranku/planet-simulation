@@ -179,6 +179,10 @@
 
 ## 10. 测试证据与未覆盖项
 
+- 轻量性能基线（仓库外 D:\GPT\星球模拟器\_reviewdata\mod-bench.cjs，Node v24.20.0 / Intel Core Ultra 7 255HX）：8 次真实 worker_threads 冷启动+运行平均 38.13 ms/次；4000 城市/100 国家/50 文化的只读视图快照投影 0.062 ms/次、输出 6428 字节（200 次均值）；deriveMetrics 对 cities 范围求值 1.04 ms/次、每模块返回 128 行（50 次均值）。仅为 Node 进程内微基准，不含浏览器冷启动、完整游戏生成/平移缩放/城图渲染、Android 或峰值内存数据。
+
+
+
 - `tests/mod-third-stage.test.cjs`：能力表一致性、Schema 2 校验、ZIP 显式清单/篡改/长度、混合解析、Worker 策略拒绝、授权门控、过期修订号、失败回滚、冲突、实体/状态/面板/tick、注册区间重叠、无限循环看门狗硬终止、世界导出不带授权。
 - `tests/mod-runtime-config.test.cjs`：同种子 A/B，`state.modRuntime.rules['water.channelThreshold']='2'` 经 `Config.toCfg` 使真实 `Hydro.simulate` 阈值翻倍且上游径流不变。
 - `tests/mod-domain-climate.test.cjs`：同种子 A/B，运行时规则 `climate.tropicalEdge='18'`（基线为默认 30）经 `Config.toCfg` 改变真实 `Climate.simulate/derive` 的派生数组摘要，非法值（'99'）被拒绝；这是气候域的规则适配证据，不代表结构性地貌/温度场写入已实现。

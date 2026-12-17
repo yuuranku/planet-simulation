@@ -258,7 +258,9 @@
         p.slopeCost = Math.min(p.slopeCost, 2.4);
       }
     }
+    const storeysScale = Number(input.city.storeysScale ?? 1);
+    if (Number.isFinite(storeysScale) && storeysScale > 0 && storeysScale !== 1 && Array.isArray(p.storeys))
+      p.storeys = p.storeys.map((v: number) => Math.max(1, Math.round(v * storeysScale)));
     return p;
   }
   var TOWN_SEED_TAG = "town-seed-v1";
-

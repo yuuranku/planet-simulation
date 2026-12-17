@@ -62,6 +62,7 @@
         'town.blockLength':{...numeric('街区长度倍率',0.65,1.8),scope:'simulation'},
         'town.blockDepth':{...numeric('街区纵深倍率',0.65,1.8),scope:'simulation'},
         'town.grid':{...numeric('网格路网权重',0,1),scope:'simulation'},
+        'town.storeys':{...numeric('建筑楼层倍率',0.25,3),scope:'simulation'},
         'history.revolt':{...numeric('动乱概率倍率',0,2),scope:'simulation'},
         'history.famine':{...numeric('饥荒触发倍率',0,2),scope:'simulation'},
         'works.frequency':{...numeric('工程开工概率倍率',0,3),scope:'simulation'},

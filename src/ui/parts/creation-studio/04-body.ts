@@ -212,7 +212,7 @@
         const q = S.liveBox;
         S.liveBox = q ? [Math.min(q[0], x0), Math.min(q[1], y0), Math.max(q[2], x1), Math.max(q[3], y1)] : [x0, y0, x1, y1];
     }
-    function onWheel(e: any) { e.preventDefault(); cancelRoadGesture(); zoomAt(Math.exp(-Math.max(-240, Math.min(240, e.deltaY)) * 0.0022), e.offsetX, e.offsetY); }
+function onWheel(e: WheelEvent) { e.preventDefault(); cancelRoadGesture(); zoomAt(Math.exp(-Math.max(-240, Math.min(240, e.deltaY)) * 0.0022), e.offsetX, e.offsetY); }
     function cancelStroke() { if (S && S.stroke) {
         const st = S.stroke;
         S.stroke = null;
@@ -251,7 +251,7 @@
     } }
     // ---------- 领土结算：夺取、开拓、吞并都要让人知道 ----------
     const COUNTRY_PARTS = ['country', 'province', 'cities'];
-    const fmtArea = (a: any) => a >= 1e4 ? `${(a / 1e4).toFixed(a >= 1e5 ? 0 : 1)} 万平方公里` : `${Math.max(100, Math.round(a / 100) * 100).toLocaleString('zh-CN')} 平方公里`;
+const fmtArea = (a: number) => a >= 1e4 ? `${(a / 1e4).toFixed(a >= 1e5 ? 0 : 1)} 万平方公里` : `${Math.max(100, Math.round(a / 100) * 100).toLocaleString('zh-CN')} 平方公里`;
     const cellArea = (d: any, y: any) => { const R = d.radius || 6400; return (2 * Math.PI * R / d.W) * (Math.PI * R / d.H) * Math.max(0.02, Math.cos((0.5 - (y + 0.5) / d.H) * Math.PI)); };
     function countryDone(before: any, moved: any, actor: any, changedCells: any) {
         const d = doc(), h = C.humanView(d), B = before.h_country, L = h.layers.country, W = h.W, areaGrid = { W: h.W, H: h.H, radius: d.radius }, names = new Map((before.t_countries || []).map((e: any) => [e.id, e.name]));
@@ -280,10 +280,10 @@
             if (h.land[i])
                 landless.delete(L[i]);
         // 一国被涂光、圈光：它被吞并了。从国家列表移除，剩下没有土地的省份一并移除；都城重新确定
-        const gone = actor != null && actor >= 0 ? [...landless].filter((id: any) => names.has(id)) : [];
+        const gone = actor != null && actor >= 0 ? [...landless].filter((id: number) => names.has(id)) : [];
         if (gone.length) {
-            const g = new Set(gone), removed = new Set(d.provinces.filter((p: any) => g.has(p.country)).map((p: any) => p.id));
-            d.countries = d.countries.filter((e: any) => !g.has(e.id));
+            const g = new Set(gone), removed = new Set(d.provinces.filter((p: { country: number }) => g.has(p.country)).map((p: { id: number }) => p.id));
+            d.countries = d.countries.filter((e: { id: number }) => !g.has(e.id));
             d.provinces = d.provinces.filter((p: any) => !g.has(p.country));
             for (let i = 0; i < h.layers.province.length; i++) {
                 if (removed.has(h.layers.province[i]))
@@ -1407,7 +1407,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1705-fix9');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1705-fix10');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

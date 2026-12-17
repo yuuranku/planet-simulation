@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix9', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix10', document.baseURI));
                     worker.onmessage = event => {
                         workerCrashCount = 0;
                         const job = pending.get(event.data.id);
@@ -269,7 +269,7 @@ interface CityMapCreateOptions {
                 node.setAttribute('stroke-width', String(3 / (scale * metric.row)));
                 node.setAttribute('transform', `translate(${column - recipe.location.column} ${row - recipe.location.row}) scale(${metric.row / metric.column} 1) rotate(${angle})`);
                 node.setAttribute('font-weight', road ? '400' : '500');
-                const textWidth = Array.from(node.textContent as any).reduce((sum: number, c: any) => sum + (c.charCodeAt(0) > 255 ? 1 : .58), 0) * font + 12;
+                const textWidth = Array.from(node.textContent ?? '').reduce((sum: number, c: string) => sum + (c.charCodeAt(0) > 255 ? 1 : .58), 0) * font + 12;
                 const radians = angle * Math.PI / 180, w = Math.abs(Math.cos(radians)) * textWidth + Math.abs(Math.sin(radians)) * font + 8, h = Math.abs(Math.sin(radians)) * textWidth + Math.abs(Math.cos(radians)) * font + 8;
                 const box = { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
                 const visible = (natural || diameter >= [100, 250, 610][Number(node.dataset.detailLevel)])

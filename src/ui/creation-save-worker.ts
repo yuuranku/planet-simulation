@@ -1,7 +1,10 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-noise.js?build=1705-fix9', '../core/creation.js?build=1705-fix9');
+importScripts('../core/coast-noise.js?build=1705-fix10', '../core/creation.js?build=1705-fix10');
 self.onmessage = async (event: MessageEvent) => {
+    const postToMain = (message: unknown, transfer?: Transferable[]): void => {
+        Reflect.apply(postMessage, self, transfer ? [message, transfer] : [message]);
+    };
     const doc = event.data;
     try {
         // importScripts 把 G.Creation 注册为 Worker 全局；此处按具体契约读取，不改变运行方式。
@@ -22,12 +25,12 @@ self.onmessage = async (event: MessageEvent) => {
         for (let i = 0; i < doc.terrain.length; i++)
             if (doc.terrain[i] > 0 && !coarse?.[i])
                 land++;
-        (self as any).postMessage({ bytes, land: land / doc.terrain.length }, [bytes]);
+        postToMain({ bytes, land: land / doc.terrain.length }, [bytes]);
     }
     catch (e: unknown) {
         const msg = e instanceof Error && e.message
             ? e.message
             : String(e);
-        (self as any).postMessage({ error: msg });
+        postToMain({ error: msg });
     }
 };

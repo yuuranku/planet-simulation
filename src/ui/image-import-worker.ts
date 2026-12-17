@@ -2,8 +2,8 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
 declare const ImageHeightmap: any;
-importScripts('assets/png-decoder-libs.js?build=1705-fix9', 'png-decoder.js?build=1705-fix9', '../core/image-heightmap.js?build=1705-fix9');
-const progress = (message: string) => (postMessage as any)({ type: 'progress', message });
+importScripts('assets/png-decoder-libs.js?build=1705-fix10', 'png-decoder.js?build=1705-fix10', '../core/image-heightmap.js?build=1705-fix10');
+const progress = (message: string) => postMessage({ type: 'progress', message });
 const checkSize = (width: number, height: number) => {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 4 || height < 2 || width > 16384 || height > 16384 || width * height > 67108864)
         throw new Error('图片尺寸须在 4×2 至 16384×16384 之间，且不超过 6400 万像素。');
@@ -24,7 +24,7 @@ self.onmessage = async (event: MessageEvent) => {
     try {
         progress('正在读取图片…');
         const bytes = new Uint8Array(await file.arrayBuffer()), mime = mimeOf(bytes);
-        let decoded: any;
+        let decoded: { width: number; height: number; bitDepth?: number; data: Uint8Array | Uint8ClampedArray | Uint16Array } | undefined;
         if (mime === 'image/png') {
             const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
             checkSize(header.getUint32(16), header.getUint32(20));
@@ -53,6 +53,6 @@ self.onmessage = async (event: MessageEvent) => {
         (postMessage as any)({ ...result, type: 'ready', bytes: png, mime, sourceWidth: decoded.width, sourceHeight: decoded.height }, [png.buffer, result.gray.buffer]);
     }
     catch (error: unknown) {
-        (postMessage as any)({ type: 'error', message: error instanceof Error && error.message || '图片处理失败，请更换图片重试。' });
+        postMessage({ type: 'error', message: error instanceof Error && error.message || '图片处理失败，请更换图片重试。' });
     }
 };

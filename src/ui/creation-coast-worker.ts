@@ -1,8 +1,11 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-field.js?build=1705-fix9', '../core/creation.js?build=1705-fix9');
-const wasmUrl = new URL('terrain-analysis.wasm?build=1705-fix9', self.location.href);
+importScripts('../core/coast-field.js?build=1705-fix10', '../core/creation.js?build=1705-fix10');
+const wasmUrl = new URL('terrain-analysis.wasm?build=1705-fix10', self.location.href);
 let nativeReady: Promise<void> | undefined;
+const postToMain = (message: unknown, transfer?: Transferable[]): void => {
+    Reflect.apply(postMessage, self, transfer ? [message, transfer] : [message]);
+};
 self.onmessage = async (event: MessageEvent) => {
     const { data } = event;
     try {
@@ -27,12 +30,12 @@ self.onmessage = async (event: MessageEvent) => {
         }
         const field = mask ? creation.coastField(creation.coastSource(data.doc, data.base)) : null;
         const transfer = mask && field ? [mask.buffer, field.sdf.buffer, field.hard.buffer] : [];
-        (self as any).postMessage({ mask, field }, transfer);
+        postToMain({ mask, field }, transfer);
     }
     catch (e: unknown) {
         const msg = e instanceof Error && e.message
             ? e.message
             : String(e);
-        (self as any).postMessage({ error: msg });
+        postToMain({ error: msg });
     }
 };

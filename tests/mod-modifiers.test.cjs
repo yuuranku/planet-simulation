@@ -51,7 +51,7 @@ test('world modifiers layer on runtime rules in cfg build with modes, scopes and
     { op: 'set', target: 'rules', key: 'agriculture.yield', value: '1.2' },
     { op: 'set', target: 'modifier', id: 'frost', key: 'agriculture.yield', mode: 'multiply', value: 0.5, scope: 'world' },
     { op: 'set', target: 'modifier', id: 'warm', key: 'agriculture.yield', mode: 'add', value: 0.3, scope: 'world', fromYear: baseYear - 10, untilYear: baseYear + 10 },
-    { op: 'set', target: 'modifier', id: 'local', key: 'agriculture.yield', mode: 'set', value: 9, scope: 'country', scopeId: 'country:aurora' },
+    { op: 'set', target: 'modifier', id: 'local', key: 'town.storeys', mode: 'set', value: 9, scope: 'country', scopeId: 'country:aurora' },
     { op: 'set', target: 'modifier', id: 'cap', key: 'agriculture.yield', mode: 'min', value: 0.65, scope: 'world' },
     { op: 'set', target: 'modifier', id: 'floor', key: 'agriculture.yield', mode: 'max', value: 0.2, scope: 'world' },
   ] });
@@ -80,6 +80,8 @@ test('world modifiers layer on runtime rules in cfg build with modes, scopes and
   bad({ op: 'set', target: 'modifier', id: 'x', key: 'agriculture.yield', mode: 'power', value: 2 });
   bad({ op: 'set', target: 'modifier', id: 'x', key: 'agriculture.yield', mode: 'add', value: 2e9 });
   bad({ op: 'set', target: 'modifier', id: 'x', key: 'agriculture.yield', mode: 'add', value: 1, scope: 'country' });
+  bad({ op: 'set', target: 'modifier', id: 'x', key: 'agriculture.yield', mode: 'add', value: 1, scope: 'country', scopeId: 'aurora' });
+  bad({ op: 'set', target: 'modifier', id: 'x', key: 'town.grid', mode: 'multiply', value: 2, scope: 'city', scopeId: '青州' });
   bad({ op: 'set', target: 'modifier', id: 'x', key: 'agriculture.yield', mode: 'add', value: 1, fromYear: 10, untilYear: 5 });
   bad({ op: 'remove', target: 'modifier', id: 'nope' });
   assert.equal(JSON.stringify(w.modRuntime), before, '失败的事务不改动世界');

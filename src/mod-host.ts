@@ -603,6 +603,8 @@
                     if (typeof intent.value !== 'number' || !Number.isFinite(intent.value) || Math.abs(intent.value) > 1e9) fail('BAD_INTENT', 'modifier.value 需为有限数值且绝对值 ≤1e9');
                     const scope = intent.scope === undefined ? 'world' : intent.scope;
                     if (scope !== 'world' && scope !== 'country' && scope !== 'province' && scope !== 'city') fail('BAD_INTENT', 'modifier.scope 无效');
+                    if (scope !== 'world' && !['town.density', 'town.blockLength', 'town.blockDepth', 'town.storeys', 'town.coverage', 'town.lotFront'].includes(key))
+                        fail('BAD_INTENT', scope + ' 作用域当前仅支持城镇尺度键（town.density/blockLength/blockDepth/storeys/coverage/lotFront），拒绝写入无消费点的修正器 ' + key);
                     let scopeId: string | undefined;
                     if (scope !== 'world') {
                         if (typeof intent.scopeId !== 'string' || !intent.scopeId || intent.scopeId.length > 96) fail('BAD_INTENT', scope + ' 作用域修正器需要 1–96 字符的 scopeId');

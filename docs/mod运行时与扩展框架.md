@@ -177,6 +177,9 @@
 - 组合档案：模组管理器导出的 `{profile:1, packages}` 在包含 Schema 2 包时追加 `logicFiles:[{id,version,file,data(base64)}]`；导入时先解析/编译混合组合，再把 Schema 2 逻辑模块字节按长度与 SHA-256 校验后安装到 `ModHost` 包存储（不通过则不加入组合）。世界快照 `modSnapshot` 可同时包含 Schema 1 与 Schema 2 包；Schema 2 的声明式部分与运行时写入（`modRuntime`）分别生效，`loadAfter`/`requires` 负责声明式顺序。
 - CLI：`node docs/check-mod.cjs 文件...` 同时支持 Schema 1 与 Schema 2；逻辑包只做静态校验（长度/摘要/策略不执行），输出会标明逻辑模块数量。
 
+### 9.1 运行时诊断
+
+`ModHost.diagnose(world)` 返回 `{ok, issues:[{code,module?,message}], summary:{revision,modules,bound,patches,registries}|null}`：检查运行时规则是否仍通过 `ModManifest` 校验、每个世界绑定是否存在且摘要一致、绑定模块声明的权限是否全部授予、每个已有独立状态是否存在对应模块声明且摘要一致（不一致提示需要显式迁移），以及缺失逻辑包/MISSING_PACKAGE_STATE 等问题。运行时面板在末尾展示「运行时诊断」及最多 12 条问题；诊断只读，不修改世界与授权。
 ## 10. 测试证据与未覆盖项
 
 - 轻量性能基线（仓库外 D:\GPT\星球模拟器\_reviewdata\mod-bench.cjs，Node v24.20.0 / Intel Core Ultra 7 255HX）：8 次真实 worker_threads 冷启动+运行平均 38.13 ms/次；4000 城市/100 国家/50 文化的只读视图快照投影 0.062 ms/次、输出 6428 字节（200 次均值）；deriveMetrics 对 cities 范围求值 1.04 ms/次、每模块返回 128 行（50 次均值）。仅为 Node 进程内微基准，不含浏览器冷启动、完整游戏生成/平移缩放/城图渲染、Android 或峰值内存数据。

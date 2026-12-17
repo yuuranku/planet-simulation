@@ -536,6 +536,27 @@ test('public registry definitions are namespaced, visible in read snapshots and 
   assert.equal(ModHost.snapshot(w, false), null);
 });
 
+test('diagnose reports permission gaps, healthy bindings and missing packages', async () => {
+  await ModHost.useMemoryStores();
+  ModHost.setWorkerFactory(directWorkerFactory());
+  const p = packFor('diag.pkg', { intents: [{ op: 'set', target: 'rules', key: 'agriculture.yield', value: '2' }] }, { permissions: ['read', 'write'], phases: ['world.edit'] });
+  await ModHost.installPackage(p.mod, p.files);
+  const w = world();
+  await ModHost.bindModule(w, p.mod, 'fixture');
+  let d = await ModHost.diagnose(w);
+  assert.equal(d.ok, false);
+  assert.ok(d.issues.some((i) => i.code === 'PERMISSION'));
+  await ModHost.grant(w, p.mod, 'fixture', 'read');
+  await ModHost.grant(w, p.mod, 'fixture', 'write');
+  d = await ModHost.diagnose(w);
+  assert.equal(d.ok, true);
+  assert.equal(d.summary.bound, 1);
+  await ModHost.uninstallPackage(p.mod);
+  d = await ModHost.diagnose(w);
+  assert.ok(d.issues.some((i) => i.code === 'MISSING_PACKAGE'));
+  assert.equal(d.summary.bound, 1);
+});
+
 test('dedicated worker watchdog terminates an infinite loop and leaves world unchanged', { timeout: 10000 }, async () => {
   ModHost.setWorkerFactory(nodeWorkerFactory());
   const p = packFor('loop.pkg', { state: { x: 1 } }, {}, { infiniteLoop: true });

@@ -23,6 +23,7 @@
             migrateModule(world: Json, fromMod: Mod, toMod: Mod, moduleId: string): Promise<{ revision: number; fromStateSchema: number; toStateSchema: number }>;
             runAuto(world: Json, phase: string, view?: Json | null): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }>;
             deriveMetrics(world: Json, view?: Json | null): { modId: string; scope: string; labels: string[]; rows: { name: string; x?: number; y?: number; values: (number | null)[] }[]; error?: string }[];
+            diagnose(world: Json): Promise<{ ok: boolean; issues: { code: string; module?: string; message: string }[]; summary: { revision: number; modules: number; bound: number; patches: number; registries: number } | null }>;
         };
     };
     const S = G as typeof globalThis & Scope;
@@ -324,6 +325,14 @@
                 list.append(sec);
             }
         } catch { /* derived metrics are optional display */ }
+        try {
+            const diag = await S.ModHost.diagnose(world);
+            const sec = el('section');
+            sec.append(el('h3', '运行时诊断'));
+            sec.append(el('p', diag.ok ? '正常 · 修订 ' + (diag.summary?.revision ?? 0) + ' · 模块 ' + (diag.summary?.modules ?? 0) + ' · 绑定 ' + (diag.summary?.bound ?? 0) : '发现 ' + diag.issues.length + ' 个问题'));
+            for (const issue of diag.issues.slice(0, 12)) sec.append(el('p', issue.code + ' · ' + (issue.module ?? '') + ' · ' + issue.message));
+            list.append(sec);
+        } catch { /* diagnostics are optional display */ }
     }
     async function open(): Promise<void> {
         const d = await ensureDialog();

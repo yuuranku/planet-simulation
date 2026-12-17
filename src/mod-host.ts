@@ -838,6 +838,38 @@
         });
     }
 
+    type RuntimeIssue = { code: string; module?: string; message: string };
+    async function diagnose(world: WorldState): Promise<{ ok: boolean; issues: RuntimeIssue[]; summary: { revision: number; modules: number; bound: number; patches: number; registries: number } | null }> {
+        await ready();
+        const issues: RuntimeIssue[] = [];
+        let ov: Overlay;
+        try { ov = overlayOf(world); } catch (e) {
+            return { ok: false, issues: [{ code: e instanceof HostError ? e.code : 'CORRUPT_RUNTIME', message: e instanceof Error ? e.message : String(e) }], summary: null };
+        }
+        for (const [key, value] of Object.entries(ov.rules)) {
+            const spec = M.describe(key);
+            if (!spec || typeof value !== 'string' || !spec.validate(value)) issues.push({ code: 'INVALID_RULE', message: '运行时规则无效或未知 ' + key });
+        }
+        for (const binding of ov.bindings ?? []) {
+            const moduleKey = binding.modId + '@' + binding.modVersion + '#' + binding.moduleId;
+            const pkg = stores.packages.get(binding.modId + '@' + binding.modVersion);
+            if (!pkg) { issues.push({ code: 'MISSING_PACKAGE', module: moduleKey, message: '绑定的逻辑包未安装' }); continue; }
+            const decl = pkg.mod.logic?.find((d) => d.id === binding.moduleId);
+            if (!decl) { issues.push({ code: 'MODULE_MISSING', module: moduleKey, message: '绑定的模块声明不存在' }); continue; }
+            if (decl.sha256 !== binding.digest) issues.push({ code: 'DIGEST_CHANGED', module: moduleKey, message: '绑定摘要与当前模块不符，需要重新绑定与授权' });
+            for (const permission of decl.permissions) if (!(await hasGrant(world, pkg.mod, decl.id, permission))) issues.push({ code: 'PERMISSION', module: moduleKey, message: '缺少授权 ' + permission });
+        }
+        for (const [key, state] of Object.entries(ov.modules)) {
+            const cut = key.lastIndexOf('#');
+            const pkgKey = cut > 0 ? key.slice(0, cut) : key, moduleId = cut > 0 ? key.slice(cut + 1) : '';
+            const pkg = stores.packages.get(pkgKey);
+            if (!pkg) { issues.push({ code: 'MISSING_PACKAGE_STATE', module: key, message: '存在独立状态但对应逻辑包未安装' }); continue; }
+            const decl = pkg.mod.logic?.find((d) => d.id === moduleId);
+            if (!decl) { issues.push({ code: 'MODULE_MISSING', module: key, message: '状态对应的模块声明不存在' }); continue; }
+            if (decl.sha256 !== state.digest) issues.push({ code: 'STATE_VERSION', module: key, message: '状态摘要与当前模块不符，需要显式迁移' });
+        }
+        return { ok: issues.length === 0, issues, summary: { revision: ov.revision, modules: Object.keys(ov.modules).length, bound: (ov.bindings ?? []).length, patches: (ov.terrainPatches ?? []).length, registries: Object.keys(ov.registries ?? {}).length } };
+    }
     type DerivedMetric = { modId: string; scope: string; labels: string[]; rows: { name: string; x?: number; y?: number; values: (number | null)[] }[]; error?: string };
     // Host-free evaluation of registered derived metrics against the caller's read-only view (never writes world state).
     function deriveMetrics(world: WorldState, view?: Json | null): DerivedMetric[] {
@@ -861,7 +893,7 @@
     Object.assign(G, {
         ModHost: Object.freeze({
             useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, revokeAll, hasGrant, listGrants, installPackage, uninstallPackage, packages, storedFiles, overlayOf,
-            run, runAuto, migrateModule, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, HostError,
+            run, runAuto, migrateModule, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, diagnose, HostError,
         }),
     });
 })(globalThis);

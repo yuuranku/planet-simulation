@@ -615,7 +615,8 @@
         'planet.rotationHours': 'day', 'planet.yearDays': 'yearDays', 'planet.axialTilt': 'tilt',
         'planet.solarConstant': 'flux', 'planet.landFraction': 'land', 'planet.tectonicActivity': 'activity', 'planet.plateCount': 'plates',
         'society.countryCount': 'countries', 'society.cultureCount': 'cultures',
-        'society.languageCount': 'languages', 'society.religionCount': 'religions'
+        'society.languageCount': 'languages', 'society.religionCount': 'religions', 'society.townCount': 'towns',
+        'society.nomadShare': 'nomadShare', 'society.tribalShare': 'tribal'
     });
     function applyRuleValues(out: Record<string, unknown>, rules: Record<string, string>) {
         for (const [key, field] of Object.entries(RULE_FIELDS)) {

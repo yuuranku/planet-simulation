@@ -42,6 +42,9 @@
 | `society.cultureCount` | 文化数量 → cfg.cultures（整数） | 1–200 |
 | `society.languageCount` | 语言数量 → cfg.languages（整数） | 1–200 |
 | `society.religionCount` | 宗教数量 → cfg.religions（整数） | 1–100 |
+| `society.townCount` | 聚落目标数量 → cfg.towns（整数） | 1–20000 |
+| `society.nomadShare` | 游牧/自治人口比例 → cfg.nomadShare | 0–1 |
+| `society.tribalShare` | 部落向国家过渡比例（旧版目标）→ cfg.tribal | 0–1 |
 | `history.birthRate` | 出生倍率 | 0–1.5 |
 | `culture.assimilation` | 文化同化倍率 | 0–3 |
 | `religion.spread` | 信仰传播倍率 | 0–3 |

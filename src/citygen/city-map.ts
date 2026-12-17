@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1710-fix1', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711', document.baseURI));
                     worker.onmessage = event => {
                         workerCrashCount = 0;
                         const job = pending.get(event.data.id);
@@ -95,7 +95,7 @@ interface CityMapCreateOptions {
                     };
                 }
                 const id = ++jobs;
-                return new Promise<any>((resolve, reject) => {
+                return new Promise<unknown>((resolve, reject) => {
                     let settled = false;
                     const timeout = setTimeout(() => {
                         if (settled) return;

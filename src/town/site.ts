@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1710-fix1', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
@@ -371,7 +371,7 @@
     })();
     return townPathReady;
   }
-  function astar(n: number, cost: ArrayLike<number>, start: number, goal: number, hScale: number, maxExpand: number = 4e5, canTraverse?: any) {
+  function astar(n: number, cost: ArrayLike<number>, start: number, goal: number, hScale: number, maxExpand: number = 4e5, canTraverse?: ((from: number, to: number) => unknown) | null) {
     if (pathKernel && !canTraverse && typeof pathKernel.path_astar === 'function') {
       const N = n * n;
       if (Number.isInteger(n) && n > 0 && cost.length === N && Number.isInteger(start) && start >= 0 && start < N && Number.isInteger(goal) && goal >= 0 && goal < N) {

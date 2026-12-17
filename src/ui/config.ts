@@ -226,7 +226,7 @@
         };
     }
     const VERSION = '1.4.11'; // 区域生计、市场路网与海运。
-    const APP_VERSION = '1.7.10';
+    const APP_VERSION = '1.7.11';
     const verOf = (f: { engineVersion?: unknown } | null | undefined) => f && f.engineVersion ? String(f.engineVersion) : '';
     const verCmp = (a: unknown, b: unknown) => { const pa = String(a).split('.').map(n => parseInt(n, 10) || 0), pb = String(b).split('.').map(n => parseInt(n, 10) || 0); const len = Math.max(pa.length, pb.length, 3); for (let k = 0; k < len; k++) {
         const d = (pa[k] || 0) - (pb[k] || 0);
@@ -240,7 +240,7 @@
     function validateRivers(list: any[]) {
         if (!Array.isArray(list) || list.length > 400)
             throw new Error('手绘河流记录无效');
-        const unit = (v: any) => Number.isFinite(v) && v >= 0 && v <= 1;
+        const unit = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0 && v <= 1;
         for (const r of list) {
             if (!r || (r.k !== 'draw' && r.k !== 'cut') || !(r.k === 'cut' ? [1, 2, 3] : [1, 2, 3, 4]).includes(r.s) || typeof r.id !== 'string' || r.id.length > 40 ||
                 !Array.isArray(r.p) || r.p.length < 4 || r.p.length > 4000 || r.p.length % 2 || !r.p.every(unit))
@@ -250,7 +250,7 @@
                 if (r.k !== 'draw' || !Number.isInteger(n?.width) || n.width < 2 || n.width > 10000 || !Number.isInteger(n.start) || n.start < 0 || n.start >= maxCell ||
                     (n.reshaped !== undefined && n.reshaped !== true) ||
                     (n.cells !== undefined && (!Array.isArray(n.cells) || n.cells.length < 2 || n.cells.length > 2000 ||
-                        (!n.reshaped && n.cells.length !== r.p.length / 2) || n.cells.some((c: any) => !Number.isInteger(c) || c < 0 || c >= maxCell))))
+                        (!n.reshaped && n.cells.length !== r.p.length / 2) || n.cells.some((c: unknown) => typeof c !== 'number' || !Number.isInteger(c) || c < 0 || c >= maxCell))))
                     throw new Error('天然河道连接无效');
             }
             if (r.cutCells !== undefined) {

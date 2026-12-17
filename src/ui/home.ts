@@ -51,6 +51,11 @@ interface Window {
     // ---------- 更新说明（最新在前） ----------
     // 第一条是当前版本，展开显示；其余折叠
     const NOTES: [string, string, string[]][] = [
+      ['1.7.11', '地图缩放瓦片加载与海岸等高线清晰度优化 · 2026-12-17', [
+        '四叉树瓦片跨级回退与渐进上屏：重构地图瓦片合成逻辑，视野中心高清瓦片就绪即优先上屏；平移或继续放大时缺失区域自动回退裁剪最近一代已缓存祖先瓦片，缩小时自动下采样复用更高清子瓦片，消除因等待整屏凑齐或平移露边导致的整幅底图退回模糊现象。',
+        '缩放动画与持续手势防饥饿调度：桌面端地形专题在缩放过程中实时重绘锐利矢量与已缓存高清瓦片，取消整屏截图位图拉伸；连续滚轮或拖拽期间按节流推进瓦片预热并保留视口内即将完成的在途祖先瓦片，动画停稳当帧立即收口高清重绘。',
+        '底图分辨率感知与后台条带优先级：tileZoom 按实际已就绪底图分辨率判定瓦片切入时机，收紧临界欠采样容差；主推演线程在首帧全图底图送达后，将当前可见视口的全部高清瓦片条带排在后台全图精化之前优先完成。'
+      ]],
       ['1.7.10', 'TypeScript 与 Rust 双引擎架构、单文件自解压与稳定性升级 · 2026-12-17', [
         'TypeScript 与 Rust/WASM 双引擎架构：全仓约 19.4 万行源码按自然模拟、社会历史、页面编排、城镇生成、三维地球与计算内核六大领域迁移为严格模式 TypeScript（328 个模块），运行产物全部由构建脚本生成；海岸距离场、气候八段主循环、雨滴水力侵蚀、优先洪泛填洼、径流流域、城镇寻路与地形预处理、时间线渐变等 31 组数值重计算内核（100 个导出）统一由 Rust/WebAssembly 驱动，保留原有世界存档与规则版本兼容。',
         'WASM 实例级容错与全链路 JS 兜底：冻结内核 ABI 槽位契约，全部 31 组 Rust 内核均配备逐值或容差对齐的 JavaScript 参考兜底。单个导出缺失仅降级对应内核；运行期异常按 WASM 实例隔离熔断并自动回退 JS 重试，不中断推演、不跨实例连坐。',
@@ -701,19 +706,19 @@ interface Window {
         note: '推演时按文明的生计大类（农耕、游牧、海洋、山地、部族、新大陆）匹配已启用的库；至少启用一个。',
         load: () => loadBuiltin(),
         list: () => allLibs(),
-        enabled: () => getSel() || allLibs().map((l: any) => l.id),
-        setEnabled(id: string, on: boolean) { const libs = allLibs(); let sel = getSel() || libs.map((l: any) => l.id); if (on) {
+        enabled: () => getSel() || allLibs().map((l: { id: string }) => l.id),
+        setEnabled(id: string, on: boolean) { const libs = allLibs(); let sel = getSel() || libs.map((l: { id: string }) => l.id); if (on) {
             if (!sel.includes(id))
                 sel.push(id);
         }
         else {
             if (sel.length <= 1 && sel.includes(id))
                 return '至少启用一个文化库才能生成世界。';
-            sel = sel.filter((x: any) => x !== id);
+            sel = sel.filter((x: string) => x !== id);
         } setSel(sel); return ''; },
-        enableAll() { setSel(allLibs().map((l: any) => l.id)); },
+        enableAll() { setSel(allLibs().map((l: { id: string }) => l.id)); },
         filters: () => CATS.map(c => [c[0], c[1]]),
-        filterOf: (l: any) => l.cat,
+        filterOf: (l: { cat?: string }) => l.cat,
         row(l: any) { const n = l.n || {}; return { tag: CAT_LABEL[l.cat] || l.cat || '—', origin: l.builtin ? (MODE_LABEL[l.mode] || '内置') + (l.edited ? ' · 已改' : '') : '自定义', size: KEYS.reduce((s, [k]) => s + (n[k] || []).length, 0) + ' 名', sample: (n.states || []).slice(0, 3).concat((n.cities || []).slice(0, 3)).join('、') }; },
         meta: (l: any) => `${CAT_LABEL[l.cat] || ''} · ${l.builtin ? (MODE_LABEL[l.mode] || '内置') + (l.edited ? ' · 已修改' : '') : '自定义'}`,
         detail: (l: any) => viewHtml(l),

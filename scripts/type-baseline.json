@@ -31,7 +31,7 @@
     },
     "src/citygen/city-map.ts": {
       "colonAny": 95,
-      "genericAny": 7,
+      "genericAny": 6,
       "asAny": 12,
       "arrayAny": 10
     },
@@ -323,7 +323,7 @@
       "asAny": 1
     },
     "src/sim/parts/worker/01-body.ts": {
-      "colonAny": 26,
+      "colonAny": 25,
       "arrayAny": 4
     },
     "src/sim/parts/worker/02-body.ts": {
@@ -337,8 +337,8 @@
       "genericAny": 5
     },
     "src/sim/parts/worker/04-body.ts": {
-      "colonAny": 65,
-      "arrayAny": 3,
+      "colonAny": 60,
+      "arrayAny": 2,
       "genericAny": 1,
       "asAny": 1
     },
@@ -933,7 +933,7 @@
       "colonAny": 2
     },
     "src/town/site.ts": {
-      "colonAny": 35,
+      "colonAny": 34,
       "arrayAny": 7,
       "asAny": 3
     },
@@ -988,7 +988,7 @@
       "arrayAny": 6
     },
     "src/ui/config.ts": {
-      "colonAny": 23,
+      "colonAny": 21,
       "genericAny": 1,
       "arrayAny": 3,
       "asAny": 2
@@ -1016,7 +1016,7 @@
       "colonAny": 19
     },
     "src/ui/export-studio.ts": {
-      "colonAny": 124,
+      "colonAny": 123,
       "arrayAny": 11,
       "asAny": 4,
       "genericAny": 6
@@ -1033,7 +1033,7 @@
       "colonAny": 11
     },
     "src/ui/home.ts": {
-      "colonAny": 89,
+      "colonAny": 84,
       "arrayAny": 1
     },
     "src/ui/icons.ts": {
@@ -1105,7 +1105,7 @@
       "colonAny": 163
     },
     "src/ui/parts/creation-studio/04-body.ts": {
-      "colonAny": 220,
+      "colonAny": 219,
       "asAny": 5
     },
     "src/ui/parts/creation-studio/05-body.ts": {
@@ -1118,7 +1118,7 @@
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 193,
+      "colonAny": 188,
       "asAny": 4,
       "genericAny": 1
     },
@@ -1132,16 +1132,15 @@
       "asAny": 1
     },
     "src/ui/parts/map/01-body.ts": {
-      "colonAny": 267,
-      "asAny": 3
+      "colonAny": 234,
+      "asAny": 1
     },
     "src/ui/parts/map/02-body.ts": {
       "colonAny": 318,
       "asAny": 3
     },
     "src/ui/parts/map/03-body.ts": {
-      "colonAny": 199,
-      "asAny": 2
+      "colonAny": 184
     },
     "src/ui/parts/timeline/01-body.ts": {
       "colonAny": 404,

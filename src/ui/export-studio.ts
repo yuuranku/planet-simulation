@@ -791,7 +791,7 @@
         const o = S.svg, m = o.detail, ow = w.W * m, oh = w.H * m;
         const field = new Float32Array(ow * oh), lake = o.lakes ? new Uint8Array(ow * oh) : null;
         let mn = Infinity, mx = -Infinity;
-        await heightField(j, w, m, (f: any, y: number, n: number) => {
+        await heightField(j, w, m, (f: { height: Float32Array; lake: Uint8Array }, y: number, n: number) => {
             field.set(f.height, y * ow);
             if (lake)
                 lake.set(f.lake, y * ow);
@@ -824,7 +824,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1710-fix1');
+        const worker = new Worker('app/export-worker.js?build=1711');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {

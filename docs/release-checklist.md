@@ -42,7 +42,7 @@
 - [ ] 在 `android/` 目录执行 `gradle assembleDebug`。
 - [ ] 确认 `site/` 被复制到 APK 的 `assets/site/`。
 - [ ] 确认入口页面注入了 `native-download.js`。
-- [ ] 在 Android 8.0 或更高版本设备上启动应用。
+- [ ] 确认 `android/AndroidManifest.xml` 与 `MainActivity.java` 保持默认横屏（`sensorLandscape`），在 Android 8.0 或更高版本设备上启动即默认横屏并支持左右翻转切换。
 - [ ] 验证文件选择器导入图片和世界存档。
 - [ ] 验证世界、城市和资料库文件保存。
 - [ ] 验证地图、城市和三维地球页面。

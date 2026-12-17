@@ -2,7 +2,7 @@
 
 本目录是 Windows 桌面客户端宿主：C#、.NET 10 WPF 与 Microsoft Edge WebView2。网页、世界引擎、城市和三维球体共用主线同一份 `src/` 构建出的 `site/`，通过固定虚拟来源 `https://planet-simulation.example/` 加载。默认 WebView2 用户数据目录为 `%LOCALAPPDATA%\PlanetSimulation\WebView2`，与程序文件分开，不读取便携版、浏览器或测试存档。
 
-当前为面向上游 TypeScript + Rust 重构（`1.7.0.5`）的适配版本，仍属实验渠道（`webview2-lab`），未进入正式发布工作流，也不出现在正式下载推荐位。适配细节与实测结果见 [`docs/windows-desktop-refactor-adaptation.md`](../../docs/windows-desktop-refactor-adaptation.md) 与 [`docs/manual-validation.md`](../../docs/manual-validation.md)。
+当前为面向上游 TypeScript + Rust 重构（`1.7.10`）的适配版本，仍属实验渠道（`webview2-lab`），未进入正式发布工作流，也不出现在正式下载推荐位。适配细节与实测结果见 [`docs/windows-desktop-refactor-adaptation.md`](../../docs/windows-desktop-refactor-adaptation.md) 与 [`docs/manual-validation.md`](../../docs/manual-validation.md)。
 
 ## 环境与一键构建
 
@@ -39,7 +39,7 @@ node scripts/verify-windows-desktop-publish.cjs dist/windows-desktop-publish
 
 ## 版本、资源与发布校验
 
-- 版本号唯一来源是 `src/ui/config.ts` 的 `APP_VERSION`（当前 `1.7.0.5`）。`PlanetSimulation.Desktop.csproj` 构建时直接从该文件解析 `Version/AssemblyVersion/FileVersion/InformationalVersion`，不读取生成的 `config.js`，也不维护手写版本号；`manifest.json` 与站点显示版本来自同一处。
+- 版本号唯一来源是 `src/ui/config.ts` 的 `APP_VERSION`。三段产品版本（如 `1.7.10`）只在文件和程序集版本末尾补零（`1.7.10.0`），四段版本原样使用。每段取 0–65534。`PlanetSimulation.Desktop.csproj` 构建时直接从该文件解析 `Version/AssemblyVersion/FileVersion/InformationalVersion`，不读取生成的 `config.js`，也不维护手写版本号；`manifest.json` 与站点显示版本来自同一处。
 - `PlanetSimulation.Desktop.csproj` 的 `BeforeBuild` 检查 `site/` 入口、引擎核心、`globe-bundle.js`、`world-package.js`、`town-worker.js`、`terrain-analysis.wasm`、内置地球 ZIP 等关键资源；缺失时给出需执行的恢复命令。`site/engine/{app,core,core/history}/parts` 与 `site/engine/town/lab` 不随桌面发布，发布目录的 `site/` 与统一 payload 口径相同。
 - `scripts/verify-windows-desktop-publish.cjs` 校验运行文件与许可、站点资源、根/站点 manifest 一致、manifest 与 `src/ui/config.ts` 及 `site/` 实际哈希一致，并拒绝夹带 `DesktopChecks`、`CheckDialogs`、`checks.js`、日志、`desktop-window.json`、`EBWebView` 用户数据或已排除目录。
 

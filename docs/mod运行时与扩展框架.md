@@ -182,6 +182,9 @@
 `ModHost.diagnose(world)` 返回 `{ok, issues:[{code,module?,message}], summary:{revision,modules,bound,patches,registries}|null}`：检查运行时规则是否仍通过 `ModManifest` 校验、每个世界绑定是否存在且摘要一致、绑定模块声明的权限是否全部授予、每个已有独立状态是否存在对应模块声明且摘要一致（不一致提示需要显式迁移），以及缺失逻辑包/MISSING_PACKAGE_STATE 等问题。运行时面板在末尾展示「运行时诊断」及最多 12 条问题；诊断只读，不修改世界与授权。
 ## 10. 测试证据与未覆盖项
 
+- `tests/mod-domain-poi.test.cjs`：运行时枚举规则 `works.scale`、`wonders.density`、`wonders.survivalMode`、`wonders.myth` 经 `Config.toCfg` 覆盖 `cfg.workScale/wonderDensity/wonderSurvival/wonderMyth`（枚举值保持字符串，不转数字），并可与数值倍率 `works.frequency`/`wonders.survival` 共存；未知档位值抛 `运行时规则值无效`。真实历史/工程生成的整链 A/B 未在本测试中执行。
+
+
 - `tests/mod-domain-planet.test.cjs`：运行时规则 `planet.rotationHours/yearDays/axialTilt/solarConstant/landFraction/tectonicActivity` 与 `society.countryCount/cultureCount/languageCount/religionCount` 经 `Config.toCfg` 覆盖物理与数量 cfg 字段；同种子真实 `Planet.build`+`Climate.simulate/derive` 在基线/覆盖组合下派生数组摘要不同；越界、零值、非整数等非法值被拒。
 
 

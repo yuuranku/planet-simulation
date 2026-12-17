@@ -2,7 +2,7 @@
 
 本目录是 Windows 桌面客户端宿主：C#、.NET 10 WPF 与 Microsoft Edge WebView2。网页、世界引擎、城市和三维球体共用主线同一份 `src/` 构建出的 `site/`，通过固定虚拟来源 `https://planet-simulation.example/` 加载。默认 WebView2 用户数据目录为 `%LOCALAPPDATA%\PlanetSimulation\WebView2`，与程序文件分开，不读取便携版、浏览器或测试存档。
 
-当前为面向上游 TypeScript + Rust 重构（`1.7.10`）的适配版本，仍属实验渠道（`webview2-lab`），未进入正式发布工作流，也不出现在正式下载推荐位。适配细节与实测结果见 [`docs/windows-desktop-refactor-adaptation.md`](../../docs/windows-desktop-refactor-adaptation.md) 与 [`docs/manual-validation.md`](../../docs/manual-validation.md)。
+当前为面向上游 TypeScript + Rust 重构（`1.7.11`）的适配版本，仍属实验渠道（`webview2-lab`），未进入正式发布工作流，也不出现在正式下载推荐位。适配细节与实测结果见 [`docs/windows-desktop-refactor-adaptation.md`](../../docs/windows-desktop-refactor-adaptation.md) 与 [`docs/manual-validation.md`](../../docs/manual-validation.md)。
 
 ## 环境与一键构建
 

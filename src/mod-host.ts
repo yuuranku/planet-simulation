@@ -18,6 +18,7 @@
         rules: Record<string, string>; libraries: Json[]; periods: Json[]; regions: Json[]; metrics: MetricBlock[];
         bindings?: Binding[]; autoRuns?: Record<string, boolean>;
         terrainPatches?: TerrainPatchItem[];
+        registries?: Record<string, Record<string, Record<string, Json>>>;
     };
     type WorldState = Json & { modRuntime?: Overlay };
     type Scope = {
@@ -148,7 +149,7 @@
         return 'w-' + API.digestBytes({ seed: world.seed, res: world.res, a });
     }
     function emptyOverlay(world: WorldState): Overlay {
-        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [], bindings: [], autoRuns: {}, terrainPatches: [] };
+        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [], bindings: [], autoRuns: {}, terrainPatches: [], registries: {} };
     }
     function overlayOf(world: WorldState): Overlay {
         const raw = world.modRuntime;
@@ -160,6 +161,7 @@
         if (raw.bindings !== undefined && !Array.isArray(raw.bindings)) fail('CORRUPT_RUNTIME', '运行时世界绑定数据损坏');
         if (raw.autoRuns !== undefined && !json(raw.autoRuns)) fail('CORRUPT_RUNTIME', '运行时自动阶段记录损坏');
         if (raw.terrainPatches !== undefined && !Array.isArray(raw.terrainPatches)) fail('CORRUPT_RUNTIME', '运行时地形补丁数据损坏');
+        if (raw.registries !== undefined && !json(raw.registries)) fail('CORRUPT_RUNTIME', '运行时公共注册表数据损坏');
         return raw;
     }
     function modKey(mod: Mod, moduleId?: string): string { return mod.id + '@' + mod.version + (moduleId ? '#' + moduleId : ''); }
@@ -291,6 +293,27 @@
             cities: list('cities', ['x', 'y', 'pop'], 48),
             countries: list('countries', ['pop', 'area', 'x', 'y'], 48),
             collections,
+            registries: (() => {
+                const all = ov.registries ?? {};
+                const out: Record<string, unknown> = {};
+                let used = 0;
+                for (const [modId, collections] of Object.entries(all)) {
+                    if (used >= 32768) break;
+                    const chunk: Record<string, unknown> = {};
+                    for (const [name, bag] of Object.entries(collections)) {
+                        for (const [id, value] of Object.entries(bag)) {
+                            const bytes = sizeOf(value) + 48;
+                            if (used + bytes > 32768) break;
+                            used += bytes;
+                            const target = chunk[name] as Record<string, unknown> | undefined;
+                            const dest = target ?? (chunk[name] = {});
+                            dest[id] = clone(value);
+                        }
+                    }
+                    out[modId] = chunk;
+                }
+                return out;
+            })(),
             modules: Object.keys(next),
         };
     }
@@ -426,7 +449,7 @@
         for (const intent of intents) {
             if (!json(intent) || typeof intent.op !== 'string' || typeof intent.target !== 'string') fail('BAD_INTENT', '意图缺少 op/target');
             const target = intent.target;
-            if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity' || target === 'terrain') { /* known */ }
+            if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity' || target === 'terrain' || target === 'registry') { /* known */ }
             else fail('BAD_INTENT', '未知写入目标 ' + target);
             if (target === 'rules') {
                 if (intent.op !== 'set' && intent.op !== 'remove') fail('BAD_INTENT', 'rules 仅支持 set/remove');
@@ -502,6 +525,26 @@
                     draft.metrics.push({ modId: mod.id, scope, rows });
                     dirty.add('metrics');
                 } else fail('BAD_INTENT', 'metric 仅支持 set/remove');
+            } else if (target === 'registry') {
+                need('register');
+                const collection = typeof intent.collection === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(intent.collection) ? intent.collection : fail('BAD_INTENT', 'registry 集合名无效');
+                const id = typeof intent.id === 'string' && /^[a-z][a-z0-9._-]{0,63}$/.test(intent.id) ? intent.id : fail('BAD_INTENT', 'registry 定义 id 无效');
+                once('registry:' + collection + ':' + id);
+                const registries = draft.registries ?? (draft.registries = {});
+                const mine = registries[mod.id] ?? (registries[mod.id] = {});
+                const bag = mine[collection] ?? (mine[collection] = {});
+                if (intent.op === 'remove') {
+                    if (!Object.hasOwn(bag, id)) fail('MISSING_REGISTRY', '要移除的公共注册定义不存在 ' + collection + '/' + id);
+                    delete bag[id];
+                } else if (intent.op === 'set' || intent.op === 'create') {
+                    if (intent.op === 'create' && Object.hasOwn(bag, id)) fail('CONFLICT', '公共注册定义已存在 ' + collection + '/' + id);
+                    if (!json(intent.value) || sizeOf(intent.value) > 2048) fail('INVALID_INTENT', '公共注册定义值必须为 ≤2 KiB 的 JSON 对象');
+                    bag[id] = clone(intent.value);
+                } else fail('BAD_INTENT', 'registry 仅支持 set/create/remove');
+                let total = 0;
+                for (const collections of Object.values(registries)) for (const entries of Object.values(collections)) total += Object.keys(entries).length;
+                if (total > 256) fail('REGISTRY_LIMIT', '公共注册定义合计超过 256 条');
+                dirty.add('registry');
             } else if (target === 'terrain') {
                 need('write');
                 const id = typeof intent.id === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(intent.id) ? intent.id : fail('BAD_INTENT', '地形补丁需要稳定 id');
@@ -682,7 +725,7 @@
         if (rt.format !== 1 || typeof rt.revision !== 'number' || !Number.isInteger(rt.revision) || rt.revision < 0 || !json(rt.modules) || !json(rt.rules)
             || !Array.isArray(rt.libraries) || !Array.isArray(rt.periods) || !Array.isArray(rt.regions) || !Array.isArray(rt.metrics)
             || (rt.bindings !== undefined && !Array.isArray(rt.bindings)) || (rt.autoRuns !== undefined && !json(rt.autoRuns))
-            || (rt.terrainPatches !== undefined && !Array.isArray(rt.terrainPatches))) {
+            || (rt.terrainPatches !== undefined && !Array.isArray(rt.terrainPatches)) || (rt.registries !== undefined && !json(rt.registries))) {
             fail('CORRUPT_RUNTIME', '运行时导出结构无效');
         }
         for (const value of Object.values(rt.modules)) {

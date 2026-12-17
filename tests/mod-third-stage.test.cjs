@@ -515,6 +515,24 @@ test('state migration runs the new module state.migrate phase with persist grant
   await assert.rejects(ModHost.migrateModule(w2, same.mod, same2Mod, 'fixture'), (e) => e.code === 'NO_MIGRATION');
 });
 
+test('public registry definitions are namespaced, visible in read snapshots and removable', async () => {
+  const p = packFor('reg.pkg', { intents: [{ op: 'set', target: 'registry', collection: 'techs', id: 'steam', value: { cost: 10, tier: 2 } }] }, { permissions: ['read', 'register'], phases: ['world.edit'] });
+  const w = await setup(p, world());
+  for (const perm of ['read', 'register']) await ModHost.grant(w, p.mod, 'fixture', perm);
+  const r = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.ok(r.dirty.includes('registry'));
+  const snap = ModHost.snapshot(w, true);
+  assert.deepEqual(snap.registries['reg.pkg'].techs.steam, { cost: 10, tier: 2 });
+  const decl = p.mod.logic[0];
+  const bad = ModHost.validateOutput({ intents: [{ op: 'set', target: 'registry', collection: 'techs', id: 'big', value: { note: 'x'.repeat(3000) } }] }, decl, false);
+  assert.throws(() => ModHost.applyOutput(w, p.mod, decl, bad, w.modRuntime.revision, new Set(['register'])), (e) => e.code === 'INVALID_INTENT');
+  const remove = ModHost.validateOutput({ intents: [{ op: 'remove', target: 'registry', collection: 'techs', id: 'steam' }] }, decl, false);
+  ModHost.applyOutput(w, p.mod, decl, remove, w.modRuntime.revision, new Set(['register']));
+  assert.deepEqual(ModHost.snapshot(w, true).registries['reg.pkg'], {});
+  assert.throws(() => ModHost.applyOutput(w, p.mod, decl, remove, w.modRuntime.revision, new Set(['register'])), (e) => e.code === 'MISSING_REGISTRY');
+  assert.equal(ModHost.snapshot(w, false), null);
+});
+
 test('dedicated worker watchdog terminates an infinite loop and leaves world unchanged', { timeout: 10000 }, async () => {
   ModHost.setWorkerFactory(nodeWorkerFactory());
   const p = packFor('loop.pkg', { state: { x: 1 } }, {}, { infiniteLoop: true });

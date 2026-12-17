@@ -141,6 +141,9 @@
 
 `world.state.modRuntime.rules` 由 `Config.toCfg` 合并进与声明式相同的规则字段表；`libraries/periods/regions` 追加进 `customLibraries/customReligions/speciesLibraries/historyPeriods/regionRules`。`libraries` 合并若与声明式 ID 冲突会被校验或 `toCfg` 拒绝。
 
+### 6.2 公共注册表（跨包协作）
+
+模块可通过 `register` 权限写入自己命名空间的公共定义：`{"op":"set"|"create"|"remove","target":"registry","collection":"集合名","id":"稳定id","value":{...}}`。`collection` 为 `^[a-z][a-z0-9-]{0,31}$`，`id` 为 `^[a-z][a-z0-9._-]{0,63}$`；`value` 必须为 ≤2 KiB 的 JSON 对象；全组合共最多 256 条定义；同事务重复写冲突，`create` 遇既有 ID 冲突，`remove` 缺失报 `MISSING_REGISTRY`。数据存于 `state.modRuntime.registries[模块id][collection][id]`，随世界快照保存并可被 `ModHost.snapshot(world, true)` 的 `registries` 读取（总计 ≤32 KiB，超出截断；未授予 `read` 时为 null）。各模块只能写自己的命名空间，其他模块只读；删除只允许删自己的条目。用于科技/魔法/制度等未内置系统的作者自定义定义，由 Mod 逻辑自行解释，本体不内置专有分支。
 ## 7. 错误码与恢复
 
 | 错误码 | 含义 | 恢复 |

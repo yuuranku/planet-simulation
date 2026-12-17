@@ -1,0 +1,51 @@
+'use strict';
+// City-scoped modifiers reach the real CityInput town-input builder (applyCityModifiers is called in buildAt before town-worker input).
+const { test } = require('node:test');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+global.self = global.window = global;
+const R = path.join(__dirname, '..') + '/site/engine/';
+require(R + 'core/mod-manifest.js');
+require(R + 'core/military.js');
+require(R + 'app/config.js');
+require(R + 'core/city-input.js');
+const { Config, CityInput } = global;
+const runtime = (modifiers) => ({ format: 1, revision: 1, worldId: 'w-city', modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [], modifiers });
+
+test('city-scoped modifiers in cfg.modifiers transform only the named city town scales with modes and year windows', () => {
+  assert.equal(typeof CityInput.applyCityModifiers, 'function');
+  const modifiers = [
+    { id: 'd', modId: 'm', key: 'town.density', mode: 'multiply', value: 1.5, scope: 'city', scopeId: '青州' },
+    { id: 's', modId: 'm', key: 'town.storeys', mode: 'add', value: 1, scope: 'city', scopeId: '青州' },
+    { id: 'c', modId: 'm', key: 'town.coverage', mode: 'min', value: 0.8, scope: 'city', scopeId: '青州' },
+    { id: 'l', modId: 'm', key: 'town.lotFront', mode: 'max', value: 1.3, scope: 'city', scopeId: '青州' },
+    { id: 'b', modId: 'm', key: 'town.blockLength', mode: 'set', value: 1.7, scope: 'city', scopeId: '青州' },
+    { id: 'p', modId: 'm', key: 'town.blockDepth', mode: 'multiply', value: 0.5, scope: 'city', scopeId: '青州' },
+    { id: 'g', modId: 'm', key: 'town.grid', mode: 'multiply', value: 2, scope: 'city', scopeId: '青州' },
+    { id: 'other', modId: 'm', key: 'town.density', mode: 'set', value: 9, scope: 'city', scopeId: '别城' },
+    { id: 'country', modId: 'm', key: 'town.density', mode: 'set', value: 9, scope: 'country', scopeId: '青州' },
+    { id: 'future', modId: 'm', key: 'town.storeys', mode: 'multiply', value: 2, scope: 'city', scopeId: '青州', fromYear: 1900 },
+    { id: 'past', modId: 'm', key: 'town.lotFront', mode: 'set', value: 0.1, scope: 'city', scopeId: '青州', untilYear: 1700 },
+  ];
+  const state = Config.defaults();
+  const cfg = Config.toCfg({ ...state, modRuntime: runtime(modifiers) });
+  assert.equal(cfg.modifiers.length, modifiers.length);
+  assert.equal(cfg.foodMultiplier, Config.toCfg(state).foodMultiplier, 'city-scoped modifiers do not alter world cfg fields');
+  const city = { builtDensity: 1, blockLength: 1.2, blockDepth: 0.6, storeysScale: 1.5, coverageScale: 1, lotFrontScale: 1 };
+  CityInput.applyCityModifiers(city, cfg.modifiers, '青州', 1800);
+  assert.equal(city.builtDensity, 1.5);
+  assert.equal(city.storeysScale, 2.5);
+  assert.equal(city.coverageScale, 0.8);
+  assert.equal(city.lotFrontScale, 1.3);
+  assert.equal(city.blockLength, 1.7);
+  assert.ok(Math.abs(city.blockDepth - 0.3) < 1e-12);
+  assert.equal(city.gridWeight, undefined, 'unsupported town.grid modifier is ignored for city scope');
+  const other = { builtDensity: 1, storeysScale: 1.5, lotFrontScale: 1 };
+  CityInput.applyCityModifiers(other, cfg.modifiers, '别城', 1800);
+  assert.equal(other.builtDensity, 9);
+  assert.equal(other.storeysScale, 1.5, '青州-only modifier does not affect other city');
+  assert.equal(other.lotFrontScale, 1);
+  const empty = {};
+  CityInput.applyCityModifiers(empty, [{ key: 'town.coverage', mode: 'multiply', value: 0.75, scope: 'city', scopeId: '空城' }], '空城', 1800);
+  assert.equal(empty.coverageScale, 0.75, 'missing base scale defaults to 1');
+});

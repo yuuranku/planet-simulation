@@ -928,7 +928,7 @@
         const era = hasHistoryYear
             ? (year < 3500 ? 'ancient' : year < 4450 ? 'medieval' : year < 4780 ? 'preindustrial' : 'industrial')
             : (year >= 3500 && year < 4450 ? 'medieval' : Cv.era || 'preindustrial');
-        const input: any = {
+const input: any = {
             schema: 'town-input-v1',
             key: { worldSeed: cfg.seed >>> 0, gridW: W, gridH: H, worldKey: String(worldKey || ''), cityIndex: idx, year: ctx.year ?? 'present' },
             city: { builtDensity: cfg.builtDensity, blockLength: cfg.blockLength, blockDepth: cfg.blockDepth, gridWeight: cfg.gridWeight, storeysScale: cfg.storeysScale, coverageScale: cfg.coverageScale, lotFrontScale: cfg.lotFrontScale, townTint: cfg.modVisuals?.townTint, name: c.name, population: pop, tier: c.tier || 'town', type: c.type || '', capital: c.capital !== undefined, seat: c.seat !== undefined, era,
@@ -942,7 +942,8 @@
             frame: { ...frame, latitude: +lat.toFixed(3), gx: c.x, gy: c.y, cellKm: +cellKm.toFixed(3) },
             region, elevation, land, waterKind, wetland, freshLake, rivers, roads, climate, names: { rivers: riverNames }, derived
         };
-        if (c.refuge) {
+ applyCityModifiers(input.city, (cfg as { modifiers?: unknown }).modifiers, String(c.name), year);
+ if (c.refuge) {
             input.city.refuge = c.refuge;
             input.climate.biome = 0;
             input.city.wonderSig += '|ice|' + c.refuge.kind;
@@ -1242,5 +1243,31 @@
             out.push(r.pts.buffer);
         return out;
     }
-    G.CityInput = { projectSites, build, buildRegion, buildDeep, buildFort, buildWonder, buildWork, buildNatural, buildHeritage, transfers };
+ // City-scoped runtime modifiers (cfg.modifiers from state.modRuntime) adjust town layout scales for this city only.
+ function applyCityModifiers(city: Record<string, unknown>, modifiers: unknown, cityName: string, year: number): void {
+  if (!Array.isArray(modifiers)) return;
+  const fields: Record<string, string> = { 'town.density': 'builtDensity', 'town.blockLength': 'blockLength', 'town.blockDepth': 'blockDepth', 'town.storeys': 'storeysScale', 'town.coverage': 'coverageScale', 'town.lotFront': 'lotFrontScale' };
+  for (const item of modifiers) {
+   if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+   const m = item as Record<string, unknown>;
+   if (m.scope !== 'city' || m.scopeId !== cityName || typeof m.key !== 'string') continue;
+   const field = fields[m.key];
+   if (!field) continue;
+   if (typeof m.fromYear === 'number' && year < m.fromYear) continue;
+   if (typeof m.untilYear === 'number' && year > m.untilYear) continue;
+   const rawCur = city[field];
+   const cur = typeof rawCur === 'number' && Number.isFinite(rawCur) ? rawCur : 1;
+   const val = m.value;
+   if (typeof val !== 'number' || !Number.isFinite(val)) continue;
+   let v = cur;
+   if (m.mode === 'add') v = cur + val;
+   else if (m.mode === 'multiply') v = cur * val;
+   else if (m.mode === 'set') v = val;
+   else if (m.mode === 'min') v = Math.min(cur, val);
+   else if (m.mode === 'max') v = Math.max(cur, val);
+   else continue;
+   if (Number.isFinite(v)) city[field] = v;
+  }
+ }
+ G.CityInput = { projectSites, build, buildRegion, buildDeep, buildFort, buildWonder, buildWork, buildNatural, buildHeritage, transfers, applyCityModifiers };
 })(self);

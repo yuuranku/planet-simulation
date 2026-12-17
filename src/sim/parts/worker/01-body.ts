@@ -1,5 +1,5 @@
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1710';
+    const RESOURCE_BUILD = '1711';
     if (inWorker)
         importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + RESOURCE_BUILD));
     const GWor: any = self;
@@ -187,8 +187,8 @@
         const out: any[] = [], cs = (x: number, y: number) => GWor.Noise.coastSurface(A, W, H, x, y, true);
         for (const c of list) {
             // 陆上等高线还要落在近岸收口后的地表上（与设色、晕渲的岸坡一致），不再一头扒到海岸线上
-            const a = c.pts, want = c.level > 0, L = c.level, ok: any = want ? (v: number, x: number, y: number) => GWor.Noise.coastKeeps(L, v, A, W, H, x, y) : (v: number) => v <= 0;
-            let run: any = null;
+            const a = c.pts, want = c.level > 0, L = c.level, ok: (v: number, x: number, y: number) => boolean = want ? (v: number, x: number, y: number) => Boolean(GWor.Noise.coastKeeps(L, v, A, W, H, x, y)) : (v: number) => v <= 0;
+            let run: number[] | null = null;
             const flush = () => { if (run && run.length >= 4)
                 out.push(Object.assign({}, c, { pts: Float32Array.from(run) })); run = null; };
             let px = a[0], py = a[1], pv = cs(px, py);
@@ -217,7 +217,7 @@
                                 }
                             }
                             const cx = lok ? ax : bx, cy = lok ? ay : by;
-                            if (lok) {
+                            if (lok && run) {
                                 run.push(cx, cy);
                                 flush();
                             }
@@ -228,7 +228,7 @@
                         lx = x;
                         ly = y;
                     }
-                    if (lok)
+                    if (lok && run)
                         run.push(qx, qy);
                 }
                 px = qx;

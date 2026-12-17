@@ -4,16 +4,22 @@
 
 ## 当前版本
 
-**[星球推演 1.7.10 · TypeScript 与 Rust 双引擎架构、单文件自解压与稳定性升级](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10)**
+**[星球推演 1.7.11 · 地图缩放瓦片加载与海岸等高线清晰度优化](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11)**
 
-全面落地 TypeScript 严格类型架构与 31 组 Rust/WebAssembly 计算内核（含实例级容错与全链路 JS 兜底），桌面端升级为 Go 跨平台单文件自解压主线架构（Windows / macOS / Linux 六目标双击即用）。
+重构四叉树瓦片跨级回退合成与渐进上屏机制，优化连续缩放防饥饿调度与后台条带优先级，消除地图放大缩小及平移时海岸线与等高线变模糊的现象。
 
-**[下载桌面版与 Android APK（GitHub Releases）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [打包与渠道规范](docs/packaging.md) · [地球数据来源](site/engine/data/earth/SOURCES.md)
+**[下载桌面版与 Android APK（GitHub Releases）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [打包与渠道规范](docs/packaging.md) · [地球数据来源](site/engine/data/earth/SOURCES.md)
 
 - **Windows / macOS / Linux 桌面版**　优先下载对应平台的**单文件自解压版**（`planet-server-<版本>-<系统>-<架构>[.exe]`），双击即用，升级只需替换这一个文件；也提供包含 `site/` 目录的**免安装完整包 ZIP**（`planet-simulation-<版本>-<系统>-<架构>.zip`）。默认端口是 `18971`。
 - **Android 8.0 及以上**　下载 `planet-simulation-<版本>-android.apk` 后直接覆盖安装。包名和签名与上一版相同，卸载旧版会清除本地数据。
 
 **升级前请导出重要世界和资料库。** 保留旧版目录，确认新版能打开存档后再处理旧文件。
+
+## 1.7.11 · 地图缩放瓦片加载与海岸等高线清晰度优化
+
+- **四叉树瓦片跨级回退与渐进上屏**　重构地图瓦片合成逻辑，视野中心高清瓦片就绪后优先即时上屏；放大或平移露出未缓存边缘时自动回退裁剪最近一代已缓存祖先瓦片，从高倍率缩小时自动下采样复用已缓存的高清子瓦片，彻底解决等待整屏凑齐或平移露边时整幅底图退回低清概览导致的海岸线与等高线模糊问题。
+- **缩放动画与持续手势防饥饿调度**　桌面端地形与水系专题在缩放过程中实时重绘锐利矢量与已缓存四叉树瓦片，取消整屏截图拉伸预览；连续滚轮缩放或拖拽平移期间按节流推进瓦片预热，保留覆盖视口缺失区域的在途祖先瓦片，动画与手势停稳当帧立即收口高质量重绘。
+- **底图分辨率感知与后台条带优先级**　`tileZoom` 按当前实际已就绪底图分辨率判定瓦片切入时机并收紧临界欠采样容差；主推演线程在首帧全图底图送达后，将当前可见视口的全部高清瓦片条带排在后台全图精化之前优先完成。
 
 ## 1.7.10 · TypeScript 与 Rust 双引擎架构、单文件自解压与稳定性升级
 

@@ -561,14 +561,15 @@
             out.modVisuals=G.ModManifest.pick(rules,'map','town');
             applyRuleValues(out, rules);
         }
-        const runtime = (st as { modRuntime?: { format?: unknown; rules?: unknown; libraries?: unknown; periods?: unknown; regions?: unknown; terrainPatches?: unknown } }).modRuntime;
+        const runtime = (st as { modRuntime?: { format?: unknown; rules?: unknown; libraries?: unknown; periods?: unknown; regions?: unknown; terrainPatches?: unknown; modifiers?: unknown } }).modRuntime;
         if (runtime && runtime.format === 1) {
             if (runtime.rules && typeof runtime.rules === 'object' && !Array.isArray(runtime.rules)) {
                 const runtimeRules: Record<string, string> = {};
                 for (const [key, value] of Object.entries(runtime.rules as Record<string, unknown>))
                     if (typeof value === 'string' && G.ModManifest.describe(key)) runtimeRules[key] = value;
-                applyRuleValues(out, runtimeRules);
+            applyRuleValues(out, runtimeRules);
             }
+            applyRuntimeModifiers(out, runtime.modifiers);
             if (Array.isArray(runtime.libraries))
                 for (const raw of runtime.libraries) {
                     if (!raw || typeof raw !== 'object') continue;
@@ -626,6 +627,34 @@
             if (!spec || !spec.validate(value)) throw Error('运行时规则值无效 ' + key);
             out[field] = spec.type === 'number' ? Number(value) : value;
         }
+    }
+    // World-scoped modifiers are evaluated on top of explicit runtime rules at cfg build time.
+    // Each modifier targets a numeric runtime rule key and transforms its cfg field (in declaration order).
+    function applyRuntimeModifiers(out: Record<string, unknown>, raw: unknown): void {
+        if (!Array.isArray(raw)) return;
+        for (const item of raw) {
+            if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
+            const m = item as Record<string, unknown>;
+            if (m.scope !== 'world' || typeof m.key !== 'string' || typeof m.mode !== 'string' || typeof m.value !== 'number' || !Number.isFinite(m.value)) continue;
+            const field = RULE_FIELDS[m.key];
+            if (!field) continue;
+            const cur = out[field];
+            if (typeof cur !== 'number' || !Number.isFinite(cur)) continue;
+            const year = typeof out.endYear === 'number' ? out.endYear : null;
+            if (year !== null) {
+                if (typeof m.fromYear === 'number' && year < m.fromYear) continue;
+                if (typeof m.untilYear === 'number' && year > m.untilYear) continue;
+            }
+            let v = cur;
+            if (m.mode === 'add') v = cur + m.value;
+            else if (m.mode === 'multiply') v = cur * m.value;
+            else if (m.mode === 'set') v = m.value;
+            else if (m.mode === 'min') v = Math.min(cur, m.value);
+            else if (m.mode === 'max') v = Math.max(cur, m.value);
+            else continue;
+            if (Number.isFinite(v)) out[field] = v;
+        }
+        out.modifiers = JSON.parse(JSON.stringify(raw)) as unknown;
     }
     function gridFor(radiusKm: number) { const k = Math.round(2 * Math.PI * radiusKm / 18.48 / 544); return 544 * Math.max(2, Math.min(5, k)); }
     function gridOf(st: any) { const r = st.custom && st.custom.radius && st.custom.radius.on && isFinite(+st.custom.radius.v.radiusKm) ? +st.custom.radius.v.radiusKm : +st.a.radius; const W = st.res || gridFor(r); return { W, H: W / 2, km: 2 * Math.PI * r / W }; }

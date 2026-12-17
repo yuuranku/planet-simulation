@@ -13,12 +13,14 @@
     type MetricBlock = { modId: string; scope: string; rows: Json[] };
     type Binding = { modId: string; modVersion: string; moduleId: string; digest: string };
     type TerrainPatchItem = { owner: string; id: string; x: number; y: number; radius: number; delta: number };
+    type RuntimeModifier = { id: string; modId: string; key: string; mode: 'add' | 'multiply' | 'set' | 'min' | 'max'; value: number; scope: 'world' | 'country' | 'province' | 'city'; scopeId?: string; fromYear?: number; untilYear?: number };
     type Overlay = {
         format: 1; revision: number; worldId: string; modules: Record<string, ModuleState>;
         rules: Record<string, string>; libraries: Json[]; periods: Json[]; regions: Json[]; metrics: MetricBlock[];
         bindings?: Binding[]; autoRuns?: Record<string, boolean>;
         terrainPatches?: TerrainPatchItem[];
         registries?: Record<string, Record<string, Record<string, Json>>>;
+        modifiers?: RuntimeModifier[];
     };
     type WorldState = Json & { modRuntime?: Overlay };
     type Scope = {
@@ -166,7 +168,7 @@
         return 'w-' + API.digestBytes({ seed: world.seed, res: world.res, a });
     }
     function emptyOverlay(world: WorldState): Overlay {
-        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [], bindings: [], autoRuns: {}, terrainPatches: [], registries: {} };
+        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [], bindings: [], autoRuns: {}, terrainPatches: [], registries: {}, modifiers: [] };
     }
     function overlayOf(world: WorldState): Overlay {
         const raw = world.modRuntime;
@@ -179,6 +181,7 @@
         if (raw.autoRuns !== undefined && !json(raw.autoRuns)) fail('CORRUPT_RUNTIME', '运行时自动阶段记录损坏');
         if (raw.terrainPatches !== undefined && !Array.isArray(raw.terrainPatches)) fail('CORRUPT_RUNTIME', '运行时地形补丁数据损坏');
         if (raw.registries !== undefined && !json(raw.registries)) fail('CORRUPT_RUNTIME', '运行时公共注册表数据损坏');
+        if (raw.modifiers !== undefined && !Array.isArray(raw.modifiers)) fail('CORRUPT_RUNTIME', '运行时修正器数据损坏');
         return raw;
     }
     function modKey(mod: Mod, moduleId?: string): string { return mod.id + '@' + mod.version + (moduleId ? '#' + moduleId : ''); }
@@ -310,6 +313,7 @@
             cities: list('cities', ['x', 'y', 'pop'], 48),
             countries: list('countries', ['pop', 'area', 'x', 'y'], 48),
             collections,
+            modifiers: clone(ov.modifiers ?? []),
             registries: (() => {
                 const all = ov.registries ?? {};
                 const out: Record<string, unknown> = {};
@@ -483,7 +487,7 @@
         for (const intent of intents) {
             if (!json(intent) || typeof intent.op !== 'string' || typeof intent.target !== 'string') fail('BAD_INTENT', '意图缺少 op/target');
             const target = intent.target;
-            if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity' || target === 'terrain' || target === 'registry') { /* known */ }
+            if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity' || target === 'terrain' || target === 'registry' || target === 'modifier') { /* known */ }
             else fail('BAD_INTENT', '未知写入目标 ' + target);
             if (target === 'rules') {
                 if (intent.op !== 'set' && intent.op !== 'remove') fail('BAD_INTENT', 'rules 仅支持 set/remove');
@@ -559,6 +563,41 @@
                     draft.metrics.push({ modId: mod.id, scope, rows });
                     dirty.add('metrics');
                 } else fail('BAD_INTENT', 'metric 仅支持 set/remove');
+            } else if (target === 'modifier') {
+                need('write');
+                const id = typeof intent.id === 'string' && /^[a-zA-Z][a-zA-Z0-9._:-]{0,63}$/.test(intent.id) ? intent.id : fail('BAD_INTENT', 'modifier id 需为 1–64 位字母数字/._:-');
+                once('modifier:' + id);
+                const list = draft.modifiers ?? (draft.modifiers = []);
+                const at = list.findIndex((m) => m.modId === mod.id && m.id === id);
+                if (intent.op === 'remove') {
+                    if (at < 0) fail('MISSING_MODIFIER', '要移除的修正器不存在 ' + id);
+                    list.splice(at, 1);
+                } else if (intent.op === 'set') {
+                    const key = typeof intent.key === 'string' ? intent.key : fail('BAD_INTENT', 'modifier 缺少 key');
+                    const spec = M.describe(key);
+                    if (!spec || spec.type !== 'number' || key === 'preset.*' || key.startsWith('preset.')) fail('BAD_INTENT', 'modifier 仅支持数值型运行时规则键 ' + key);
+                    const mode = intent.mode;
+                    if (mode !== 'add' && mode !== 'multiply' && mode !== 'set' && mode !== 'min' && mode !== 'max') fail('BAD_INTENT', 'modifier.mode 需为 add/multiply/set/min/max');
+                    if (typeof intent.value !== 'number' || !Number.isFinite(intent.value) || Math.abs(intent.value) > 1e9) fail('BAD_INTENT', 'modifier.value 需为有限数值且绝对值 ≤1e9');
+                    const scope = intent.scope === undefined ? 'world' : intent.scope;
+                    if (scope !== 'world' && scope !== 'country' && scope !== 'province' && scope !== 'city') fail('BAD_INTENT', 'modifier.scope 无效');
+                    let scopeId: string | undefined;
+                    if (scope !== 'world') {
+                        if (typeof intent.scopeId !== 'string' || !intent.scopeId || intent.scopeId.length > 96) fail('BAD_INTENT', scope + ' 作用域修正器需要 1–96 字符的 scopeId');
+                        scopeId = intent.scopeId;
+                    }
+                    const yearOf = (raw: unknown, name: string): number | undefined => {
+                        if (raw === undefined) return undefined;
+                        if (typeof raw !== 'number' || !Number.isInteger(raw) || raw < -100000 || raw > 1000000) fail('BAD_INTENT', 'modifier.' + name + ' 需为整数年份');
+                        return raw;
+                    };
+                    const fromYear = yearOf(intent.fromYear, 'fromYear'), untilYear = yearOf(intent.untilYear, 'untilYear');
+                    if (fromYear !== undefined && untilYear !== undefined && fromYear > untilYear) fail('BAD_INTENT', 'modifier.fromYear 不能晚于 untilYear');
+                    const rec: RuntimeModifier = { id, modId: mod.id, key, mode, value: intent.value, scope, ...(scopeId !== undefined ? { scopeId } : {}), ...(fromYear !== undefined ? { fromYear } : {}), ...(untilYear !== undefined ? { untilYear } : {}) };
+                    if (at >= 0) list[at] = rec; else list.push(rec);
+                } else fail('BAD_INTENT', 'modifier 仅支持 set/remove');
+                if (list.length > 128) fail('MODIFIER_LIMIT', '运行时修正器合计超过 128 条');
+                dirty.add('modifiers');
             } else if (target === 'registry') {
                 need('register');
                 const collection = typeof intent.collection === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(intent.collection) ? intent.collection : fail('BAD_INTENT', 'registry 集合名无效');
@@ -816,7 +855,7 @@
         if (rt.format !== 1 || typeof rt.revision !== 'number' || !Number.isInteger(rt.revision) || rt.revision < 0 || !json(rt.modules) || !json(rt.rules)
             || !Array.isArray(rt.libraries) || !Array.isArray(rt.periods) || !Array.isArray(rt.regions) || !Array.isArray(rt.metrics)
             || (rt.bindings !== undefined && !Array.isArray(rt.bindings)) || (rt.autoRuns !== undefined && !json(rt.autoRuns))
-            || (rt.terrainPatches !== undefined && !Array.isArray(rt.terrainPatches)) || (rt.registries !== undefined && !json(rt.registries))) {
+            || (rt.terrainPatches !== undefined && !Array.isArray(rt.terrainPatches)) || (rt.registries !== undefined && !json(rt.registries)) || (rt.modifiers !== undefined && !Array.isArray(rt.modifiers))) {
             fail('CORRUPT_RUNTIME', '运行时导出结构无效');
         }
         for (const value of Object.values(rt.modules)) {

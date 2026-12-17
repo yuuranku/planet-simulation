@@ -180,6 +180,17 @@
 ### 9.1 运行时诊断
 
 `ModHost.diagnose(world)` 返回 `{ok, issues:[{code,module?,message}], summary:{revision,modules,bound,patches,registries}|null}`：检查运行时规则是否仍通过 `ModManifest` 校验、每个世界绑定是否存在且摘要一致、绑定模块声明的权限是否全部授予、每个已有独立状态是否存在对应模块声明且摘要一致（不一致提示需要显式迁移），以及缺失逻辑包/MISSING_PACKAGE_STATE 等问题。运行时面板在末尾展示「运行时诊断」及最多 12 条问题；诊断只读，不修改世界与授权。
+### 9.3 运行时修正器（modifier）与扩展阶段钩子
+
+**修正器意图**（`write` 权限）：`{"op":"set"|"remove","target":"modifier","id":"frost","key":"agriculture.yield","mode":"add"|"multiply"|"set"|"min"|"max","value":0.8,"scope":"world"|"country"|"province"|"city","scopeId":"...","fromYear":1800,"untilYear":1900}`。
+
+- `id` 为 `^[a-zA-Z][a-zA-Z0-9._:-]{0,63}$`，按 `(modId,id)` 唯一；同模块 set 覆盖、remove 缺失报 `MISSING_MODIFIER`。同一事务同一 id 只能写一次。
+- `key` 必须是 `ModManifest` 中存在的数值型规则键（枚举/未知键拒绝，报 `BAD_INTENT`）；`mode` 仅 add/multiply/set/min/max；`value` 有限数且绝对值 ≤1e9；`scope` 默认 `world`；非 world 作用域必须有 1–96 字符的 `scopeId`；`fromYear/untilYear` 为整数（−100000..1000000）且 from≤until。修正器合计 ≤128 条（`MODIFIER_LIMIT`）。
+- 存储：`state.modRuntime.modifiers: [{id,modId,key,mode,value,scope,scopeId?,fromYear?,untilYear?}]`，随运行时事务提交、持久化、备份、恢复和运行时导出；`ModHost.snapshot(world,true)` 返回公开的 `modifiers`（未授予 read 时为 null）。`diagnose` 目前不校验修正器语义。
+- **真实消费（世界作用域）**：`Config.toCfg` 在应用显式运行时规则之后调用 `applyRuntimeModifiers`，按数组声明顺序对 `RULE_FIELDS[key]` 指向的数值 cfg 字段执行运算，并只在 `cfg.endYear` 落入 `[fromYear,untilYear]`（省略即不限）时生效；`cfg.modifiers` 保留完整列表。`country/province/city` 作用域修正器目前仅通过校验与保存，本体求解器消费点尚未接入（后续做按政体/省/城市消费）。
+- 示例：`agriculture.yield=1.2` 叠加 frost `multiply 0.5`、warm `add 0.3`、cap `min 0.65`、floor `max 0.2` → 先 1.2×0.5=0.6，+0.3=0.9，国家作用域不影响全局，min→0.65，max→0.65；修改 warm 窗口越过 endYear 后 → 0.6。测试 `tests/mod-modifiers.test.cjs` 覆盖该顺序、年份窗口、快照可见、非法输入不改世界、移除与 `MISSING_MODIFIER`。
+
+**扩展阶段钩子**：`ModUi.attach` 在世界就绪后按固定顺序尽力自动运行 `human.afterCreate` → `history.afterSolve` → `world.afterCreate`（每个阶段对每个绑定模块最多成功记录一次，记录在 `autoRuns`；不满足声明/权限/摘要的模块按 `runAuto` 规则跳过；需在面板勾选对应权限并在模块中声明阶段）。`world.export` 在导出运行时前触发，`tick` 仅用户显式触发。`human.afterCreate`/`history.afterSolve` 目前是在整世界生成完成后（`world.afterCreate` 之前）调用的后置钩子，**不是**本体求解器内部的实时插入点；自动钩子使 `dirty` 含 `modifiers` 时会提示在面板点击重算。Chrome 无头夹具实测：同时声明两阶段的模块依次在 `human.afterCreate`、`history.afterSolve` 各成功运行一次、重复调用不再运行，并写入一条 `modifier`；控制台异常 0。
 ### 9.2 持久化运行时备份与回滚
 
 - `ModHost.backupRuntime(world, label='手动备份')`：把当前 `modRuntime` 完整覆盖层（规则、资料库、时段、区域规则、指标、模块状态/实体/面板、绑定、地形补丁、注册表）快照保存到本机存储，返回 `{id,label,at,revision,digest,bytes}`；标签 1–60 字符；单份上限 8 MB（超限 `BACKUP_TOO_LARGE`），每世界最多保留 8 份，超限时优先清理最旧的「自动 · …」备份，手动备份不会先被淘汰。

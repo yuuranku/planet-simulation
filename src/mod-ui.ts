@@ -397,16 +397,24 @@
             if (button) button.disabled = false;
             const startedWorld = stateOf();
             if (!startedWorld) return;
-            setTimeout(() => {
-                if (stateOf() !== startedWorld) return;
-                void S.ModHost.runAuto(startedWorld, 'world.afterCreate', app?.data ?? null).then(async (r) => {
-                    if (!r.ran.length) return;
-                    await save();
-                    const needsRecompute = r.dirty.some((k) => ['rules', 'libraries', 'periods', 'regions'].includes(k));
-                    message('世界就绪自动阶段已运行 ' + r.ran.join('、') + (needsRecompute ? ' · 请在面板确认后点击重算' : ''));
-                    if (button) button.title = '自动阶段已运行 ' + r.ran.length + ' 个模块';
-                }).catch(() => undefined);
-            }, 0);
+        setTimeout(() => {
+        if (stateOf() !== startedWorld) return;
+        void (async () => {
+        const ran: string[] = [], dirty = new Set<string>();
+        // Deterministic order after a world becomes ready: human summary hook, history post-solve hook, then world hook.
+        for (const phase of ['human.afterCreate', 'history.afterSolve', 'world.afterCreate']) {
+            if (stateOf() !== startedWorld) return;
+            const r = await S.ModHost.runAuto(startedWorld, phase, app?.data ?? null);
+            for (const key of r.ran) ran.push(key + ' @' + phase);
+            for (const key of r.dirty) dirty.add(key);
+        }
+        if (!ran.length) return;
+        await save();
+        const needsRecompute = Array.from(dirty).some((k) => ['rules', 'libraries', 'periods', 'regions', 'modifiers'].includes(k));
+        message('世界就绪自动阶段已运行 ' + ran.join('、') + (needsRecompute ? ' · 请在面板确认后点击重算' : ''));
+        if (button) button.title = '自动阶段已运行 ' + ran.length + ' 个模块';
+        })().catch(() => undefined);
+        }, 0);
         }).catch(() => { if (button) button.title = '当前环境不支持扩展存储'; });
         void S.ModHost.packages().catch(() => undefined);
     }

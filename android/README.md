@@ -20,6 +20,6 @@ gradle assembleDebug
 
 `copySite` 任务打包前会检查 `site/` 关键文件（首页、worker、polity、globe bundle、world-package、WASM）齐全且非空，缺失直接失败。世界导出走源码统一的下载桥接（`download()` 建 blob 链接 → `/native-download.js` 拦截 → `AndroidDownload` → 系统保存选择器）：保存完成弹「文件已保存」，在选择器取消弹「已取消保存文件」。
 
-调试 APK 位于 `build/outputs/apk/debug/`。项目的包名为 `cn.planet.world.offline`，最低支持 Android 8.0（API 26）。本版为 1.7.0.5，versionCode 为 1070005，首页右上角的「摄像头条」开关可在挖孔一侧留出黑边。默认关闭，应用会记住上次的选择。调试构建使用本机调试密钥签名。覆盖安装需要与现有应用使用相同的包名和签名。
+调试 APK 位于 `build/outputs/apk/debug/`。项目的包名为 `cn.planet.world.offline`，最低支持 Android 8.0（API 26）。本版为 1.7.10，versionCode 为 1071000，首页右上角的「摄像头条」开关可在挖孔一侧留出黑边。默认关闭，应用会记住上次的选择。调试构建使用本机调试密钥签名。覆盖安装需要与现有应用使用相同的包名和签名。
 
 正式发布需要使用原发布密钥签名。密钥和密码必须保存在仓库外，切勿提交；必须先妥善备份原密钥，否则新的 APK 无法覆盖此前发布的版本。此项目没有内置发布签名配置；未签名的 release APK 可通过 `gradle assembleRelease` 构建，再使用 Android SDK 的 `zipalign` 和 `apksigner` 签名及验证。更新已有安装时还需提高 `versionCode`。

@@ -4,16 +4,24 @@
 
 ## 当前版本
 
-**[星球推演 1.7.0.5 · 空世界编辑、橡皮擦与板块推演](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.5)**
+**[星球推演 1.7.10 · TypeScript 与 Rust 双引擎架构、单文件自解压与稳定性升级](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10)**
 
-在空世界里反复点击「板块推演生成」，可以尝试不同的大陆轮廓。选好后，用橡皮擦把不需要的陆地擦回海洋。
+全面落地 TypeScript 严格类型架构与 31 组 Rust/WebAssembly 计算内核（含实例级容错与全链路 JS 兜底），桌面端升级为 Go 跨平台单文件自解压主线架构（Windows / macOS / Linux 六目标双击即用）。
 
-**[下载桌面版与 Android APK（GitHub Releases）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.5)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [打包与渠道规范](docs/packaging.md) · [地球数据来源](site/engine/data/earth/SOURCES.md)
+**[下载桌面版与 Android APK（GitHub Releases）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10)** · [所有版本](https://github.com/yuuranku/planet-simulation/releases) · [打包与渠道规范](docs/packaging.md) · [地球数据来源](site/engine/data/earth/SOURCES.md)
 
 - **Windows / macOS / Linux 桌面版**　优先下载对应平台的**单文件自解压版**（`planet-server-<版本>-<系统>-<架构>[.exe]`），双击即用，升级只需替换这一个文件；也提供包含 `site/` 目录的**免安装完整包 ZIP**（`planet-simulation-<版本>-<系统>-<架构>.zip`）。默认端口是 `18971`。
 - **Android 8.0 及以上**　下载 `planet-simulation-<版本>-android.apk` 后直接覆盖安装。包名和签名与上一版相同，卸载旧版会清除本地数据。
 
 **升级前请导出重要世界和资料库。** 保留旧版目录，确认新版能打开存档后再处理旧文件。
+
+## 1.7.10 · TypeScript 与 Rust 双引擎架构、单文件自解压与稳定性升级
+
+- **TypeScript + Rust/WASM 双引擎架构**　全仓约 19.4 万行脚本按自然模拟、社会历史、页面编排、城镇生成、三维地球与纯计算内核六大领域迁移为严格模式 TypeScript（328 个模块），运行产物全部由构建脚本从源码生成；海岸有符号距离场、气候八段主循环、雨滴水力侵蚀、优先洪泛填洼、径流流域、城镇寻路与地形预处理、时间线渐变等 31 组数值重计算内核（100 个导出）统一迁入 Rust/WebAssembly，保留原有存档格式与推演规则兼容。
+- **WASM 实例级容错与全链路 JS 兜底**　冻结 `kernel-abi` 槽位契约，全部 31 组 WASM 内核均配备逐值或容差对齐的 JavaScript 参考实现。单个导出缺失仅降级对应内核；运行期异常按 WASM 实例隔离熔断并自动回退 JS 兜底重试，不中断推演、不跨实例连坐。
+- **一主三辅打包与跨平台单文件自解压**　桌面端采用 Go 原生服务端统一构建 Windows、macOS、Linux（amd64 / arm64）六目标产物，新增内嵌完整载荷的单文件自解压主线版（`planet-server-*`），首次运行按「版本 + 内容哈希」释放至独立用户目录并自动打开页面，重复启动自动探测复用同版或更新版实例；完整包 ZIP 与 Android 共享同一构建载荷并经 `manifest.json`（SHA-256）统一校验。
+- **城镇同源拆包与多窗口并发存储**　将 `town-worker` 与 `town-lab` 拆分为 62 个共享模块同源拼装，消除重复代码并保持 `layoutHash` 一致；`WorldStore` 升级多窗口三路增量合并、`BroadcastChannel` 跨标签页同步与断线自动重连，保护并发操作下的世界存档与地球资源。
+- **类型安全棘轮与全仓巡检修复**　启用八项 TypeScript 严格编译开关并建立类型安全棘轮、三表一致性与跨入口强缓存戳守门，扩展至 210 余项全平台阻断式回归测试；完成多轮全仓深度巡检修复（覆盖单图重摇省治选定、政权夺地与圣战建国迁都兜底、创作台草稿与河流恢复、三维地球贴图降采样及多端外壳边界防护）。
 
 ## 1.7.0.5 · 空世界编辑、橡皮擦与板块推演
 
@@ -36,9 +44,9 @@
 
 | 平台 | 使用方法 |
 | --- | --- |
-| [Windows / macOS / Linux 单文件版（主线）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.5) | 下载单个 `planet-server-<版本>-<系统>-<架构>[.exe]` 直接运行（macOS 未签名首次需右键「打开」），自动释放资源并打开浏览器。 |
-| [Windows / macOS / Linux 完整包 ZIP（备用）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.0.5) | 完整解压 `planet-simulation-<版本>-<系统>-<架构>.zip`，直接运行目录内的 `planet-server[.exe]`，使用期间保留启动窗口。 |
-| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.0.5/planet-simulation-1.7.0.5-android.apk) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
+| [Windows / macOS / Linux 单文件版（主线）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10) | 下载单个 `planet-server-<版本>-<系统>-<架构>[.exe]` 直接运行（macOS 未签名首次需右键「打开」），自动释放资源并打开浏览器。 |
+| [Windows / macOS / Linux 完整包 ZIP（备用）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10) | 完整解压 `planet-simulation-<版本>-<系统>-<架构>.zip`，直接运行目录内的 `planet-server[.exe]`，使用期间保留启动窗口。 |
+| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
 
 **更新前请先导出重要存档和资料库。** Windows 版默认端口从 `18860` 改为 `18971`，旧版世界不会自动出现在新端口的列表中。请在旧版导出世界文件，再到新版总览选择「导入存档」。Android 版沿用上一版的包名和签名，建议直接覆盖安装，避免卸载时清除本地数据。
 

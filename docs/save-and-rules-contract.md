@@ -8,7 +8,7 @@
 
 | 维度 | 定义位置 | 当前值 | 职责与影响范围 |
 | --- | --- | --- | --- |
-| **应用发布版本** | `src/ui/config.ts` (`APP_VERSION`) | `1.7.0.5` | 对外展示、GitHub Release Tag、桌面/Android 安装包、manifest、页面标题、服务端启动标识（唯一来源，详见 [`docs/packaging.md`](packaging.md)） |
+| **应用发布版本** | `src/ui/config.ts` (`APP_VERSION`) | `1.7.10` | 对外展示、GitHub Release Tag、桌面/Android 安装包、manifest、页面标题、服务端启动标识（唯一来源，详见 [`docs/packaging.md`](packaging.md)） |
 | **存档引擎版本** | `src/ui/config.ts` (`VERSION`) | `1.4.11` | 写入存档 `engineVersion`，决定同 `key` 存档记录区分、以及 `WorldPackage.decode` 是否判定为需要升级的旧档 |
 | **人类规则版本** | `src/sim/human-rules.ts` (`VERSION`) | `anchors-1.4.3-three-systems` | 写入存档 `rulesVersion`，标记人口/生计/军事基础规则契约 |
 | **世界包封装格式** | `src/world-package.ts` (`FORMAT`) | `5` | `.planet.zip` 内部 JSON 结构与资源清单格式版本 |

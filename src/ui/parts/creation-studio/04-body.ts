@@ -1387,7 +1387,7 @@
         S.dirtyBox = [ox0, oy0, ox1, oy1];
     }
     // 距离场只由海陆符号和硬边决定；采样时仍读取当前高程与海岸强度。
-    function coastSamplerCached(d: any, FW: any, amp: any, field: any) {
+    function coastSamplerCached(d: any, FW: number, amp: number, field: unknown) {
         const T = d.terrain, weights = d.coastStrength, old = S.coastSamplerCache;
         let same = old && old.terrain === T && old.weights === weights && old.W === d.W && old.H === d.H && old.seed === d.seed && old.FW === FW && old.amp === amp;
         if (same)
@@ -1407,7 +1407,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1705-fix7');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1710');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

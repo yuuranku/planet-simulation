@@ -103,4 +103,10 @@ test('runtime town.storeys reaches cfg and changes real town-worker building hei
   assert.equal(denseCfg.builtDensity, 1.6);
   const dense = await townHeights(undefined, { builtDensity: denseCfg.builtDensity });
   assert.notDeepEqual(dense, base, '城镇密度规则应改变真实 town-worker 输出');
+  const layoutCfg = Config.toCfg({ ...state, modRuntime: runtime({ 'town.blockLength': '1.3', 'town.blockDepth': '0.8', 'town.grid': '0.7' }) });
+  assert.equal(layoutCfg.blockLength, 1.3);
+  assert.equal(layoutCfg.blockDepth, 0.8);
+  assert.equal(layoutCfg.gridWeight, 0.7);
+  const layout = await townHeights(undefined, { blockLength: layoutCfg.blockLength, blockDepth: layoutCfg.blockDepth, gridWeight: layoutCfg.gridWeight });
+  assert.notDeepEqual(layout, base, '街区尺度与路网权重规则应改变真实 town-worker 输出');
 });

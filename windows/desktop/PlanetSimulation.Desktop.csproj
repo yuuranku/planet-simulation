@@ -12,8 +12,11 @@
     <AppVersionSource>$(MSBuildProjectDirectory)\..\..\src\ui\config.ts</AppVersionSource>
     <AppVersion>$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(AppVersionSource)')), "APP_VERSION\s*=\s*'([^']+)'").Groups[1].Value)</AppVersion>
     <Version>$(AppVersion)</Version>
-    <AssemblyVersion>$(AppVersion)</AssemblyVersion>
-    <FileVersion>$(AppVersion)</FileVersion>
+    <WindowsVersion>$(AppVersion)</WindowsVersion>
+    <VersionPart>0|[1-9][0-9]{0,3}|[1-5][0-9]{4}|6[0-4][0-9]{3}|65[0-4][0-9]{2}|655[0-2][0-9]|6553[0-4]</VersionPart>
+    <WindowsVersion Condition="$([System.Text.RegularExpressions.Regex]::IsMatch('$(AppVersion)', '^[0-9]+(\.[0-9]+){2}$'))">$(AppVersion).0</WindowsVersion>
+    <AssemblyVersion>$(WindowsVersion)</AssemblyVersion>
+    <FileVersion>$(WindowsVersion)</FileVersion>
     <InformationalVersion>$(AppVersion)</InformationalVersion>
     <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <AssemblyTitle>星球推演</AssemblyTitle>
@@ -50,8 +53,8 @@
 
   <!-- 构建前置检查：防止网页资源或 WASM 缺失时仍编译出无法启动的客户端。 -->
   <Target Name="ValidateDesktopPrerequisites" BeforeTargets="BeforeBuild">
-    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(AppVersion)', '^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$'))"
-           Text="无法从 src/ui/config.ts 的 APP_VERSION 解析客户端版本号（实际值：'$(AppVersion)'）。唯一版本来源必须存在且为 x.y.z.b 四段格式。" />
+    <Error Condition="!$([System.Text.RegularExpressions.Regex]::IsMatch('$(AppVersion)', '^($(VersionPart))(\.($(VersionPart))){2,3}$'))"
+           Text="无法从 src/ui/config.ts 的 APP_VERSION 解析客户端版本号（实际值：'$(AppVersion)'）。唯一版本来源必须存在且为 x.y.z 或 x.y.z.b 格式。" />
     <Error Condition="'$(Version)' != '$(AppVersion)'"
            Text="Version=$(Version) 与唯一版本来源 APP_VERSION=$(AppVersion) 不一致；请勿单独覆盖客户端版本号。" />
     <Error Condition="!Exists('$(MSBuildProjectDirectory)\..\..\site\index.html')"

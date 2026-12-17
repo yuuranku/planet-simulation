@@ -16,8 +16,8 @@ function makeMinimalSite(dir, version) {
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, content, "utf8");
     };
-    const stamp = "1705-fix10";
-    const townStamp = "1705-town6";
+    const stamp = "1710-fix1";
+    const townStamp = "1710-town1";
     write("index.html", `<title>星球推演 ${version}</title>`);
     write("engine/index.html", [
         `<title>星球推演 ${version}</title>`,
@@ -33,7 +33,7 @@ function makeMinimalSite(dir, version) {
         `<script src="town/institution-art.js?build=${townStamp}"></script>`,
         `<script src="town/town-view.js?build=${townStamp}"></script>`,
     ].join("\n"));
-    write("engine/globe/globe.html", `<script type="module" src="globe-bundle.js?build=1705-globe5"></script>`);
+    write("engine/globe/globe.html", `<script type="module" src="globe-bundle.js?build=1710-globe1"></script>`);
     write("engine/globe/globe-bundle.js", "export {};");
     write("engine/town/lab.html", `<script src="institution-placement.js?build=${townStamp}"></script><script src="institution-grounds.js?build=${townStamp}"></script><script src="institution-art.js?build=${townStamp}"></script><script src="bridge-water.js?build=${townStamp}"></script><script src="town-lab.js?build=${townStamp}"></script>`);
     write("engine/town/town-lab.js", "// ok");
@@ -138,13 +138,13 @@ test("write-manifest + verify-package: 正常通过、篡改哈希/非法 os/漏
         fs.writeFileSync(manifestPath, JSON.stringify(m, null, 2), "utf8");
         const idxPath = path.join(siteDir, "engine/index.html");
         const origIdx = fs.readFileSync(idxPath, "utf8");
-        fs.writeFileSync(idxPath, origIdx.replace('core/noise.js?build=1705-fix10', 'core/noise.js?build=1703r1'), "utf8");
+        fs.writeFileSync(idxPath, origIdx.replace('core/noise.js?build=1710-fix1', 'core/noise.js?build=1703r1'), "utf8");
         const stampBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
         assert.notEqual(stampBad.status, 0, "共用文件戳与 RESOURCE_BUILD 不一致必须被拦截");
         assert.match(stampBad.stdout, /core\/noise\.js/);
 
         // 5) 已转 TS 的 4 个城图模块漏抬戳必须被拦截（Bug #2 / #3）
-        fs.writeFileSync(idxPath, origIdx.replace('town/institution-art.js?build=1705-town6', 'town/institution-art.js?build=1703r1'), "utf8");
+        fs.writeFileSync(idxPath, origIdx.replace('town/institution-art.js?build=1710-town1', 'town/institution-art.js?build=1703r1'), "utf8");
         const artBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
         assert.notEqual(artBad.status, 0, "institution-art.js 漏抬戳必须被拦截");
         assert.match(artBad.stdout, /institution-art\.js/);
@@ -152,7 +152,7 @@ test("write-manifest + verify-package: 正常通过、篡改哈希/非法 os/漏
 
         const twPath = path.join(siteDir, "engine/town/town-worker.js");
         const origTw = fs.readFileSync(twPath, "utf8");
-        fs.writeFileSync(twPath, origTw.replace('institution-placement.js?build=1705-town6', 'institution-placement.js?build=1703r1'), "utf8");
+        fs.writeFileSync(twPath, origTw.replace('institution-placement.js?build=1710-town1', 'institution-placement.js?build=1703r1'), "utf8");
         const placeBad = runVerify(["--site", siteDir, "--skip-source-gates"]);
         assert.notEqual(placeBad.status, 0, "institution-placement.js 漏抬戳必须被拦截");
         assert.match(placeBad.stdout, /institution-placement\.js/);

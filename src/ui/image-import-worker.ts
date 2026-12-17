@@ -1,9 +1,24 @@
 /* 图像解码、高程估算和 PNG 编码都在独立线程完成。 */
 'use strict';
 declare function importScripts(...urls: string[]): void;
-declare const ImageHeightmap: any;
-importScripts('assets/png-decoder-libs.js?build=1705-fix10', 'png-decoder.js?build=1705-fix10', '../core/image-heightmap.js?build=1705-fix10');
-const progress = (message: string) => postMessage({ type: 'progress', message });
+interface DecodedImage {
+    width: number;
+    height: number;
+    bitDepth: number;
+    data: Uint8Array | Uint16Array | Uint8ClampedArray;
+}
+declare const ImageHeightmap: {
+    convert(decoded: DecodedImage, grid: unknown, method: unknown): { width: number; height: number; gray: Uint16Array; [key: string]: unknown };
+};
+importScripts('assets/png-decoder-libs.js?build=1710-fix1', 'png-decoder.js?build=1710-fix1', '../core/image-heightmap.js?build=1710-fix1');
+interface ImageWorkerScope {
+    postMessage(msg: unknown, transfer?: Transferable[]): void;
+}
+function isImageWorkerScope(s: unknown): s is ImageWorkerScope {
+    return typeof s === 'object' && s !== null && 'postMessage' in s;
+}
+const workerOut: ImageWorkerScope = isImageWorkerScope(self) ? self : { postMessage() { } };
+const progress = (message: string) => workerOut.postMessage({ type: 'progress', message });
 const checkSize = (width: number, height: number) => {
     if (!Number.isInteger(width) || !Number.isInteger(height) || width < 4 || height < 2 || width > 16384 || height > 16384 || width * height > 67108864)
         throw new Error('图片尺寸须在 4×2 至 16384×16384 之间，且不超过 6400 万像素。');
@@ -24,12 +39,12 @@ self.onmessage = async (event: MessageEvent) => {
     try {
         progress('正在读取图片…');
         const bytes = new Uint8Array(await file.arrayBuffer()), mime = mimeOf(bytes);
-        let decoded: { width: number; height: number; bitDepth?: number; data: Uint8Array | Uint8ClampedArray | Uint16Array } | undefined;
+        let decoded: DecodedImage | undefined;
         if (mime === 'image/png') {
             const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
             checkSize(header.getUint32(16), header.getUint32(20));
             if (bytes[24] >= 8)
-                decoded = PngDecoder.rgba(bytes);
+                decoded = PngDecoder.rgba(bytes) as DecodedImage;
         }
         // 低位索引/交错图片交给浏览器解码；8/16 位 PNG 保留原整数采样。
         if (!decoded) {
@@ -38,7 +53,9 @@ self.onmessage = async (event: MessageEvent) => {
             const bitmap = await createImageBitmap(new Blob([bytes], { type: mime }));
             try {
                 checkSize(bitmap.width, bitmap.height);
-                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), ctx = canvas.getContext('2d', { willReadFrequently: true })!;
+                const canvas = new OffscreenCanvas(bitmap.width, bitmap.height), ctx = canvas.getContext('2d', { willReadFrequently: true });
+                if (!ctx)
+                    throw new Error('当前浏览器无法创建后台画布上下文。');
                 ctx.drawImage(bitmap, 0, 0);
                 decoded = { width: bitmap.width, height: bitmap.height, bitDepth: 8, data: ctx.getImageData(0, 0, bitmap.width, bitmap.height).data };
             }
@@ -50,9 +67,10 @@ self.onmessage = async (event: MessageEvent) => {
         const result = ImageHeightmap.convert(decoded, grid, method);
         progress('正在生成高度图…');
         const png = PngDecoder.encodeHeightmap(result.width, result.height, result.gray);
-        (postMessage as any)({ ...result, type: 'ready', bytes: png, mime, sourceWidth: decoded.width, sourceHeight: decoded.height }, [png.buffer, result.gray.buffer]);
+        workerOut.postMessage({ ...result, type: 'ready', bytes: png, mime, sourceWidth: decoded.width, sourceHeight: decoded.height }, [png.buffer, result.gray.buffer]);
     }
     catch (error: unknown) {
-        postMessage({ type: 'error', message: error instanceof Error && error.message || '图片处理失败，请更换图片重试。' });
+        const message = error instanceof Error && error.message ? error.message : '图片处理失败，请更换图片重试。';
+        workerOut.postMessage({ type: 'error', message });
     }
 };

@@ -23,8 +23,10 @@
         const hash = await digest(file);
         if (expectedHash && hash !== expectedHash)
             throw new Error('原始地图校验失败，文件内容与保存时不一致');
-        await transaction('readwrite', store => store.put(file, hash));
-        return { hash, name: String(file.name || '地图.png').slice(0, 200), mime: file.type || 'image/png', byteLength: file.size };
+        const mime = file.type || 'image/png';
+        const stored = file.type ? file : new Blob([file], { type: mime });
+        await transaction('readwrite', store => store.put(stored, hash));
+        return { hash, name: String(file.name || '地图.png').slice(0, 200), mime, byteLength: file.size };
     }
     async function get(hash) {
         if (!hashPattern.test(hash || ''))

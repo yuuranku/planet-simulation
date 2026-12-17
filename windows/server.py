@@ -25,9 +25,9 @@ def _resolve_site():
 
 SITE = _resolve_site()
 PORT = 18971
-APP_VERSION = '1.7.0.5'
+APP_VERSION = '1.7.10'
 PORT_FILE = ROOT / '本机端口.txt'
-BUILD = b'1705'
+BUILD = b'1710'
 IDENTITY = '/__planet_atlas_build__'
 
 class Server(ThreadingHTTPServer):

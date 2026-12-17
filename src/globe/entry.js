@@ -102,7 +102,7 @@ async function start(data) {
   if (!moons) document.querySelector('#globe-focus [value="moons"]').disabled = true;
   if (ring) document.getElementById('globe-orbits').insertAdjacentHTML('afterend', '<label class="switch-row" for="globe-ring"><span>主世界星环</span><input id="globe-ring" type="checkbox" checked></label>');
   const themeSelect = document.getElementById('globe-theme');
-  themeSelect.innerHTML = '<option value="terrain">自然地表</option>' + Object.entries(data.themes).map(([k, t]) => `<option value="${k}">${t.label}</option>`).join('');
+  themeSelect.replaceChildren(new Option('自然地表', 'terrain'), ...Object.entries(data.themes).map(([k, t]) => new Option(t.label, k)));
 
   const mount = document.getElementById('globe');
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'low-power' });
@@ -162,7 +162,7 @@ async function start(data) {
   }
   function resize() { const { width, height } = mount.getBoundingClientRect(); if (width <= 0 || height <= 0) return; const prev = camera.aspect; camera.aspect = width / height; camera.updateProjectionMatrix(); celestial?.viewportChanged(prev); renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2)); renderer.setSize(width, height, false); draw(); }
   const namesStub = { get: () => undefined, applyLabels() {}, attachEditor() {}, destroy() {} };
-  celestial = createCelestial({ scene, planet, camera, controls, mount, payload, names: namesStub, draw, surfaceUniforms: naturalSurface.uniforms, anisotropy: renderer.capabilities.getMaxAnisotropy() });
+  celestial = createCelestial({ scene, planet, camera, controls, mount, payload, names: namesStub, draw, surfaceUniforms: naturalSurface.uniforms, anisotropy: renderer.capabilities.getMaxAnisotropy(), maxTextureSize: renderer.capabilities.maxTextureSize });
   if (celestial) {
     celestial.spin.add(graticule);
     if (!hostVisible) celestial.setHostVisible?.(false);

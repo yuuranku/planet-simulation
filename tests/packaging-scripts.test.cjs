@@ -85,6 +85,8 @@ function runVerify(args) {
 }
 
 test("payload-info: versionBuild 与 versionCode 派生正确", () => {
+    assert.equal(versionBuild("1.7.10"), "1710");
+    assert.equal(versionCode("1.7.10"), 1071000);
     assert.equal(versionBuild("1.7.0.5"), "1705");
     assert.equal(versionCode("1.7.0.5"), 1070005);
     assert.equal(versionCode("1.7.0"), 1070000);

@@ -78,7 +78,7 @@
         prevOwn = own;
         if (!prevGA)
             prevGA = new Float32Array(n * 4);
-        for (let r: any = 1; r < n; r++) {
+        for (let r = 1; r < n; r++) {
             prevGA[r * 4] = gA[r];
             prevGA[r * 4 + 1] = gR[r];
             prevGA[r * 4 + 2] = gG[r];
@@ -86,27 +86,30 @@
         }
         const W = H.W, Hh = H.H, reg = H.regionOf;
         let wasmDone = false;
-        if (gradientKernel && typeof gradientKernel.gradient_prepare === 'function' && Number.isInteger(W) && W > 0 && Number.isInteger(Hh) && Hh > 0 && Number.isInteger(CW) && CW > 0 && Number.isInteger(CH) && CH > 0) {
+        if (gradientKernel && typeof gradientKernel.gradient_prepare === 'function'
+            && Number.isInteger(W) && W > 0 && Number.isInteger(Hh) && Hh > 0
+            && Number.isInteger(CW) && CW > 0 && Number.isInteger(CH) && CH > 0
+            && reg && reg.length === W * Hh && gbuf && gbuf.length >= W * Hh * 4) {
             const kernel = gradientKernel;
             try {
                 const { memory, gradient_prepare, gradient_buffer, gradient_run } = kernel;
                 const cells = W * Hh, coarse = CW * CH;
                 if (gradient_prepare(cells, n, coarse, cells * 4)) {
                     let buffer = memory.buffer;
-                    new Uint32Array(buffer, gradient_buffer(0), cells).set(reg);
-                    new Float32Array(buffer, gradient_buffer(1), n).set(gR);
-                    new Float32Array(buffer, gradient_buffer(2), n).set(gG);
-                    new Float32Array(buffer, gradient_buffer(3), n).set(gB);
-                    new Float32Array(buffer, gradient_buffer(4), n).set(gA);
-                    new Uint8Array(buffer, gradient_buffer(5), n).set(crisp);
-                    new Float32Array(buffer, gradient_buffer(10), coarse).set(cN);
+                    new Uint32Array(buffer, gradient_buffer(0) >>> 0, cells).set(reg);
+                    new Float32Array(buffer, gradient_buffer(1) >>> 0, n).set(gR);
+                    new Float32Array(buffer, gradient_buffer(2) >>> 0, n).set(gG);
+                    new Float32Array(buffer, gradient_buffer(3) >>> 0, n).set(gB);
+                    new Float32Array(buffer, gradient_buffer(4) >>> 0, n).set(gA);
+                    new Uint8Array(buffer, gradient_buffer(5) >>> 0, n).set(crisp);
+                    new Float32Array(buffer, gradient_buffer(10) >>> 0, coarse).set(cN);
                     gradient_run(W, Hh, GB, CW, CH, own);
                     buffer = memory.buffer;
-                    cR.set(new Float32Array(buffer, gradient_buffer(6), coarse));
-                    cG.set(new Float32Array(buffer, gradient_buffer(7), coarse));
-                    cB.set(new Float32Array(buffer, gradient_buffer(8), coarse));
-                    cAa.set(new Float32Array(buffer, gradient_buffer(9), coarse));
-                    gbuf.set(new Float32Array(buffer, gradient_buffer(11), cells * 4));
+                    cR.set(new Float32Array(buffer, gradient_buffer(6) >>> 0, coarse));
+                    cG.set(new Float32Array(buffer, gradient_buffer(7) >>> 0, coarse));
+                    cB.set(new Float32Array(buffer, gradient_buffer(8) >>> 0, coarse));
+                    cAa.set(new Float32Array(buffer, gradient_buffer(9) >>> 0, coarse));
+                    gbuf.set(new Float32Array(buffer, gradient_buffer(11) >>> 0, cells * 4));
                     wasmDone = true;
                 }
             } catch (e) {
@@ -117,12 +120,12 @@
             buildGradientJs(W, Hh, reg, n, own);
         gctx.putImageData(gimg, 0, 0);
     }
-    function buildGradientJs(W: any, Hh: any, reg: any, n: any, own: any) {
+    function buildGradientJs(W: number, Hh: number, reg: ArrayLike<number>, n: number, own: number) {
         cR.fill(0);
         cG.fill(0);
         cB.fill(0);
         cAa.fill(0);
-        for (let y: any = 0; y < Hh; y++) {
+        for (let y = 0; y < Hh; y++) {
             const cy = ((y / GB) | 0) * CW;
             for (let x: any = 0; x < W; x++) {
                 const r = reg[y * W + x];

@@ -73,11 +73,11 @@ interface MapImportScope {
         <p class="mi-foot">彩色图的高程由画面估算。原图完整保留，非宽幅图片会保持比例补齐海域。</p>
         <button class="btn ghost mi-alt" data-map-remove type="button">不用图纸，改为程序生成</button></div>` : `<button class="btn ghost mi-alt" data-map-remove type="button">不用图纸，改为程序生成</button>`}</div>`;
     }
-    function processFile(file: any, grid: any, { signal, method = 'auto', onProgress = () => { } }: any = {}) {
+    function processFile(file: unknown, grid: { W: number; H: number }, { signal, method = 'auto', onProgress = () => { } }: { signal?: AbortSignal; method?: string; onProgress?: (msg: string) => void } = {}) {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise<any>((resolve, reject) => {
-            const worker = new Worker('app/image-import-worker.js?build=1705-fix10');
+            const worker = new Worker('app/image-import-worker.js?build=1710-fix1');
             let finished = false;
             const done = (error?: unknown, value?: unknown) => { if (finished)
                 return; finished = true; worker.terminate(); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };

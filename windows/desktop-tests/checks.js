@@ -22,20 +22,20 @@
     }
     // Capture the Blob URL of a download without opening the native Save dialog; fetch it before the app revokes it.
     async function capture(frame, button) {
-        const state = { url: null, revoked: null };
+        const state = { url: null, revoked: null, download: null };
         const anchor = frame.HTMLAnchorElement.prototype;
         const click = anchor.click;
         const revoke = frame.URL.revokeObjectURL;
         frame.URL.revokeObjectURL = value => { state.revoked = value; };
         try {
-            anchor.click = function () { state.url = this.href; };
+            anchor.click = function () { state.url = this.href; state.download = this.download; };
             button.click();
             await until(() => state.url?.startsWith('blob:'), 'Expected a Blob download: ' + button.id);
             const response = await frame.fetch(state.url);
             const blob = await response.blob();
             // Let the app finish its cleanup path (finally blocks / revoke) before checking busy state.
             await new Promise(resolve => setTimeout(resolve, 50));
-            return { blob, released: () => state.revoked === state.url };
+            return { blob, download: state.download, released: () => state.revoked === state.url };
         } finally {
             anchor.click = click;
             frame.URL.revokeObjectURL = revoke;
@@ -130,14 +130,49 @@
     };
     if (phase === 'read') {
         check(await linked(), 'ZIP persisted');
-        // Invalidate only the fixture, then verify the app uses the IndexedDB handle without a new picker.
-        const stream = await handle.createWritable();
-        await stream.write('fixture');
-        await stream.close();
+        // P0-02：重开进程后旧页面会话的信任已丢失，不能替用户在原生系统对话框里确认；
+        // 仅在此隔离检查边界替换确认框，不触碰真实桌面用户输入。先注入拒绝，旧 OPFS 内容应保持 "fixture"。
+        const prompts = [];
+        const realConfirm = e.confirm;
         let called = false;
+        try {
+            e.confirm = message => { prompts.push(message); return false; };
+            const fixture = await handle.createWritable();
+            await fixture.write('fixture');
+            await fixture.close();
+            e.showSaveFilePicker = async () => { called = true; throw new DOMException('', 'AbortError'); };
+            byId('toast').textContent = '';
+            await exportEarth();
+            const afterDecline = await (await handle.getFile()).text();
+            check(prompts.length === 1 && prompts[0].includes('地球.planet.zip') && afterDecline === 'fixture',
+                'P0-02 declined stale target untouched ' + prompts.length + ' ' + afterDecline);
+            check(byId('toast').textContent.includes('已取消更新原文件') && byId('toast').textContent.includes('未写入或生成世界文件'),
+                'P0-02 decline message: ' + byId('toast').textContent.slice(0, 80));
+            // 明确点“确定”后才复用已记住的 OPFS 句柄，不再弹出选择器；同会话第二次普通保存不重复询问。
+            e.confirm = message => { prompts.push(message); return true; };
+            byId('toast').textContent = '';
+            await exportEarth();
+            check(prompts.length === 2 && await linked() && !called, 'P0-02 confirmed remembered target rewritten ' + expected.size + ' bytes');
+            byId('toast').textContent = '';
+            await exportEarth();
+            check(prompts.length === 2 && await linked(), 'P0-02 confirmed target reused without repeat prompt');
+        } finally {
+            e.confirm = realConfirm;
+        }
+        // P1-04：无选择器时截获真实桌面回退路径的 a.download；先删除一次性 profile 里这份 OPFS 关联夹具，
+        // 让回退真实走到下载分支。capture 替换 click 避免打开原生保存对话框；不是对真实系统对话框的验证。
+        e.showSaveFilePicker = undefined;
+        const tempLinks = e.WorldFileExport.createWorldFileLinks(
+            () => e.WorldStore.openDb('planet-forge-files', 1, 'h'),
+            e.WorldStore.moveFileHandle, e.Config.VERSION, e.HumanRules.VERSION
+        );
+        await tempLinks.del(e.WorldStore.list()[0]);
+        byId('toast').textContent = '';
+        const fallbackCapture = await capture(e, byId('homeSaved').querySelector('[data-export]'));
+        check(fallbackCapture.download === '地球 · 现实地形对照.planet.zip',
+            'P1-04 desktop fallback anchor.download single suffix: ' + fallbackCapture.download);
+        check(byId('toast').textContent.includes('请在系统保存对话框中确认'), 'P1-04 desktop fallback stays pending host confirmation');
         e.showSaveFilePicker = async () => { called = true; throw new DOMException('', 'AbortError'); };
-        await exportEarth();
-        check(!called && await linked(), 'IndexedDB handle rewrote ' + expected.size + ' bytes');
         const state = {
             ...e.Config.defaults(), seed: 20261214, res: 1088,
             libs: e.Home.snapshot(), rlibs: e.RelLib.snapshot(), slibs: e.SpeciesLib.snapshot()
@@ -346,6 +381,17 @@
         const shareBytes = new Uint8Array(await (await shareHandle.getFile()).arrayBuffer());
         check(pickerCalls === 3 && shareBytes.length > 22 && shareBytes[0] === 0x50 && shareBytes[1] === 0x4b &&
             byId('toast').textContent.includes('菜单分享.planet.zip'), 'share/menu export path wrote ZIP');
+
+        // P1-04 真实普通世界名「验收星」无选择器：由 capture 拦下点击并抓取真实 Blob，核对最终 a.download 只追加一次后缀。
+        e.showSaveFilePicker = undefined;
+        byId('worldName').textContent = '验收星';
+        e.app.names.world = '验收星';
+        byId('menu').hidden = false;
+        byId('toast').textContent = '';
+        const fallbackWorld = await capture(e, byId('menu').querySelector('[data-act="saveAs"]'));
+        check(fallbackWorld.download === '验收星.planet.zip' && fallbackWorld.blob.size > 0,
+            'P1-04 no-picker normal world anchor.download=' + JSON.stringify(fallbackWorld.download) + ' bytes=' + fallbackWorld.blob.size);
+        check(byId('toast').textContent.includes('请在系统保存对话框中确认'), 'P1-04 normal-named fallback pending host confirmation');
         return report;
     }
     for (const name of ['AbortError', 'NotAllowedError', 'QuotaExceededError']) {

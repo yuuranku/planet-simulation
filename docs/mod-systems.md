@@ -21,6 +21,10 @@
 | `population.capMax` | 人口硬上限（人，双精度整数） | 0–1,000,000,000,000 |
 | `wonders.frequency` | 奇观生成倍率 | 0.1–3 |
 | `wonders.survival` | 奇观留存倍率 | 0–2 |
+| `works.scale` | 重大工程推演规模档（off/modest/normal/grand）→ cfg.workScale | 枚举 |
+| `wonders.density` | 奇观密度档（sparse/normal/rich）→ cfg.wonderDensity | 枚举 |
+| `wonders.survivalMode` | 奇观留存档（low/normal/high）→ cfg.wonderSurvival | 枚举 |
+| `wonders.myth` | 奇观叙事风格（realistic/legend/fantasy）→ cfg.wonderMyth | 枚举 |
 | `water.channelThreshold` | 河道流量阈值倍率 | 0.5–3 |
 | `geology.plateSpeed` | 板块运动倍率 | 0.2–3 |
 | `climate.tropicalEdge` | 热带环流边界纬度 | 18–42 |

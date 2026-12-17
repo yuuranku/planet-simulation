@@ -46,33 +46,40 @@
     const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
     // ---- persistence adapters ----
+    type BackupRecord = { id: string; label: string; at: number; revision: number; digest: string; runtime: unknown };
+    type BackupSummary = { id: string; label: string; at: number; revision: number; digest: string; bytes: number };
     interface Stores {
-        grants: Map<string, Json>; packages: Map<string, { mod: Mod; files: Map<string, Uint8Array> }>;
+        grants: Map<string, Json>; packages: Map<string, { mod: Mod; files: Map<string, Uint8Array> }>; backups: Map<string, BackupRecord[]>;
         load(): Promise<void>; saveGrant(key: string, value: Json): Promise<void>; deleteGrant(key: string): Promise<void>;
         savePackage(key: string, value: { mod: Mod; files: Map<string, Uint8Array> }): Promise<void>;
         deletePackage(key: string): Promise<void>;
+        saveBackups(world: string, list: BackupRecord[]): Promise<void>;
     }
     class MemoryStores implements Stores {
         grants = new Map<string, Json>();
         packages = new Map<string, { mod: Mod; files: Map<string, Uint8Array> }>();
+        backups = new Map<string, BackupRecord[]>();
         async load() { /* memory */ }
         async saveGrant(key: string, value: Json) { this.grants.set(key, clone(value)); }
         async deleteGrant(key: string) { this.grants.delete(key); }
         async savePackage(key: string, value: { mod: Mod; files: Map<string, Uint8Array> }) { this.packages.set(key, value); }
         async deletePackage(key: string) { this.packages.delete(key); }
+        async saveBackups(world: string, list: BackupRecord[]) { this.backups.set(world, clone(list)); }
     }
     class IdbStores implements Stores {
         grants = new Map<string, Json>();
         packages = new Map<string, { mod: Mod; files: Map<string, Uint8Array> }>();
+        backups = new Map<string, BackupRecord[]>();
         private db?: IDBDatabase;
         async load() {
             const idb = S.indexedDB ?? fail('NO_IDB', '当前环境缺少 IndexedDB');
             this.db = await new Promise<IDBDatabase>((ok, no) => {
-                const req = idb.open('planet-mod-runtime-1', 1);
+                const req = idb.open('planet-mod-runtime-1', 2);
                 req.onupgradeneeded = () => {
                     const db = req.result;
                     if (!db.objectStoreNames.contains('grants')) db.createObjectStore('grants');
                     if (!db.objectStoreNames.contains('packages')) db.createObjectStore('packages');
+                    if (!db.objectStoreNames.contains('backups')) db.createObjectStore('backups');
                 };
                 req.onsuccess = () => ok(req.result);
                 req.onerror = () => no(new HostError('IDB', '无法打开扩展运行时存储'));
@@ -97,6 +104,15 @@
                     files.set(pair[0], pair[1]);
                 }
                 this.packages.set(k, { mod: v.mod as Mod, files });
+            }
+            for (const [k, v] of await readAll('backups')) {
+                if (!Array.isArray(v)) continue;
+                const list: BackupRecord[] = [];
+                for (const entry of v as unknown[]) {
+                    if (!json(entry) || typeof entry.id !== 'string' || typeof entry.label !== 'string' || typeof entry.at !== 'number' || typeof entry.revision !== 'number' || typeof entry.digest !== 'string' || !json(entry.runtime)) continue;
+                    list.push({ id: entry.id, label: entry.label, at: entry.at, revision: entry.revision, digest: entry.digest, runtime: entry.runtime });
+                }
+                if (list.length) this.backups.set(k, list);
             }
         }
         private write(store: string, key: string, value: unknown): Promise<void> {
@@ -125,6 +141,7 @@
             return this.write('packages', key, { mod: value.mod, files: Array.from(value.files.entries()) });
         }
         deletePackage(key: string) { this.packages.delete(key); return this.remove('packages', key); }
+        saveBackups(world: string, list: BackupRecord[]) { this.backups.set(world, clone(list)); return this.write('backups', world, list); }
     }
     let stores: Stores = new MemoryStores();
     let storeReady: Promise<void> | null = null;
@@ -678,12 +695,69 @@
             const output = validateOutput(response, decl, granted.has('persist'));
             if (output.panel !== undefined && !granted.has('render')) fail('PERMISSION', modKey(mod, moduleId) + ' 缺少 render 授权，拒绝保存面板');
             if (phase === 'tick' && typeof options.tick === 'number' && options.tick <= (ov.modules[modKey(mod, decl.id)]?.tick ?? 0)) fail('STALE_TICK', 'tick 必须递增');
-            const committed = applyOutput(world, mod, decl, output, ov.revision, granted);
+        if (world.modRuntime !== undefined) {
+            try { await pushBackup(world, '自动 · 运行前 ' + phase); } catch { /* 自动备份不阻塞正常提交 */ }
+        }
+        const committed = applyOutput(world, mod, decl, output, ov.revision, granted);
             const sealed = world.modRuntime as Overlay;
             const ms = sealed.modules[modKey(mod, decl.id)];
             if (phase === 'tick' && options.tick !== undefined) ms.tick = options.tick;
             return { revision: committed.revision, dirty: committed.dirty, output, ...(ms.panel ? { panel: ms.panel } : {}) };
         });
+    }
+    // ---- persistent runtime backups / rollback ----
+    const MAX_BACKUPS = 8;
+    const MAX_BACKUP_BYTES = 8_000_000;
+    let backupSeq = 0;
+    function backupMeta(rec: BackupRecord): BackupSummary {
+        return { id: rec.id, label: rec.label, at: rec.at, revision: rec.revision, digest: rec.digest, bytes: sizeOf(rec.runtime) };
+    }
+    async function pushBackup(world: WorldState, label: string): Promise<BackupSummary> {
+        const ov = overlayOf(world);
+        const bytes = sizeOf(ov);
+        if (bytes > MAX_BACKUP_BYTES) fail('BACKUP_TOO_LARGE', '运行时状态超过 8 MB，无法创建备份');
+        const list = (stores.backups.get(ov.worldId) ?? []).slice();
+        backupSeq++;
+        const rec: BackupRecord = { id: 'bk-' + Date.now().toString(36) + '-' + backupSeq.toString(36), label: label.slice(0, 60), at: Date.now(), revision: ov.revision, digest: API.digestBytes(ov), runtime: clone(ov) };
+        list.unshift(rec);
+        if (list.length > MAX_BACKUPS) {
+            let autoAt = -1;
+            for (let i = list.length - 1; i >= 0; i--) if (list[i].label.startsWith('自动 · ')) { autoAt = i; break; }
+            if (autoAt >= 0) list.splice(autoAt, 1); else list.length = MAX_BACKUPS;
+        }
+        await stores.saveBackups(ov.worldId, list);
+        return backupMeta(rec);
+    }
+    async function backupRuntime(world: WorldState, label = '手动备份'): Promise<BackupSummary> {
+        await ready();
+        if (typeof label !== 'string' || !label.trim() || label.length > 60) fail('BAD_LABEL', '备份标签需为 1–60 字符');
+        return pushBackup(world, label.trim());
+    }
+    async function listBackups(world: WorldState): Promise<BackupSummary[]> {
+        await ready();
+        return (stores.backups.get(worldId(world)) ?? []).map(backupMeta);
+    }
+    async function restoreBackup(world: WorldState, id: string): Promise<BackupSummary> {
+        await ready();
+        const wid = worldId(world);
+        const list = stores.backups.get(wid) ?? [];
+        const rec = list.find((x) => x.id === id) ?? fail('BACKUP_MISSING', '找不到该运行时备份');
+        const validated = overlayOf({ ...world, modRuntime: clone(rec.runtime) } as WorldState);
+        if (world.modRuntime !== undefined) {
+            try { await pushBackup(world, '自动 · 恢复前'); } catch (e) { if (!(e instanceof HostError) || e.code !== 'CORRUPT_RUNTIME') { if (e instanceof HostError && e.code === 'BACKUP_TOO_LARGE') { /* 当前状态过大仍允许恢复较旧备份 */ } else throw e; } }
+        }
+        world.modRuntime = clone(validated);
+        return backupMeta(rec);
+    }
+    async function deleteBackup(world: WorldState, id: string): Promise<{ deleted: string }> {
+        await ready();
+        const wid = worldId(world);
+        const list = (stores.backups.get(wid) ?? []).slice();
+        const at = list.findIndex((x) => x.id === id);
+        if (at < 0) fail('BACKUP_MISSING', '找不到该运行时备份');
+        list.splice(at, 1);
+        await stores.saveBackups(wid, list);
+        return { deleted: id };
     }
     function checkpoint(world: WorldState): Json {
         const ov = overlayOf(world);
@@ -893,7 +967,7 @@
     Object.assign(G, {
         ModHost: Object.freeze({
             useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, revokeAll, hasGrant, listGrants, installPackage, uninstallPackage, packages, storedFiles, overlayOf,
-            run, runAuto, migrateModule, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, diagnose, HostError,
+            run, runAuto, migrateModule, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, diagnose, backupRuntime, listBackups, restoreBackup, deleteBackup, HostError,
         }),
     });
 })(globalThis);

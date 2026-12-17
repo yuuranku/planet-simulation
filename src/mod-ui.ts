@@ -24,6 +24,10 @@
             runAuto(world: Json, phase: string, view?: Json | null): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }>;
             deriveMetrics(world: Json, view?: Json | null): { modId: string; scope: string; labels: string[]; rows: { name: string; x?: number; y?: number; values: (number | null)[] }[]; error?: string }[];
             diagnose(world: Json): Promise<{ ok: boolean; issues: { code: string; module?: string; message: string }[]; summary: { revision: number; modules: number; bound: number; patches: number; registries: number } | null }>;
+            backupRuntime(world: Json, label?: string): Promise<{ id: string; label: string; at: number; revision: number; digest: string; bytes: number }>;
+            listBackups(world: Json): Promise<{ id: string; label: string; at: number; revision: number; digest: string; bytes: number }[]>;
+            restoreBackup(world: Json, id: string): Promise<{ id: string; label: string; at: number; revision: number; digest: string; bytes: number }>;
+            deleteBackup(world: Json, id: string): Promise<{ deleted: string }>;
         };
     };
     const S = G as typeof globalThis & Scope;
@@ -331,8 +335,47 @@
             sec.append(el('h3', '运行时诊断'));
             sec.append(el('p', diag.ok ? '正常 · 修订 ' + (diag.summary?.revision ?? 0) + ' · 模块 ' + (diag.summary?.modules ?? 0) + ' · 绑定 ' + (diag.summary?.bound ?? 0) : '发现 ' + diag.issues.length + ' 个问题'));
             for (const issue of diag.issues.slice(0, 12)) sec.append(el('p', issue.code + ' · ' + (issue.module ?? '') + ' · ' + issue.message));
-            list.append(sec);
+        list.append(sec);
         } catch { /* diagnostics are optional display */ }
+        try {
+            const sec = el('section');
+            sec.append(el('h3', '运行时备份与回滚'));
+            const makeBtn = el('button', '备份当前运行时');
+            makeBtn.type = 'button';
+            makeBtn.title = '保存当前 modRuntime 快照到本机（最多保留 8 份，每份 ≤8 MB）';
+            makeBtn.onclick = async () => {
+                try {
+                    const b = await S.ModHost.backupRuntime(world, '手动备份');
+                    message('已备份 · 修订 ' + b.revision + ' · ' + Math.ceil(b.bytes / 1024) + ' KiB');
+                    await render();
+                } catch (e) { message('备份失败 · ' + (e instanceof Error ? e.message : String(e))); }
+            };
+            sec.append(makeBtn);
+            const backups = await S.ModHost.listBackups(world);
+            if (!backups.length) sec.append(el('p', '尚无备份。运行模块前会自动保留上一份运行时状态。'));
+            for (const b of backups) {
+                const line = el('p', '[' + new Date(b.at).toLocaleString() + '] ' + b.label + ' · 修订 ' + b.revision + ' · ' + Math.ceil(b.bytes / 1024) + ' KiB');
+                const restoreBtn = el('button', '恢复');
+                restoreBtn.type = 'button';
+                restoreBtn.title = '恢复前会自动备份当前运行时（若可读取）';
+                restoreBtn.onclick = async () => {
+                    try {
+                        const r = await S.ModHost.restoreBackup(world, b.id);
+                        message('已恢复「' + r.label + '」· 修订 ' + r.revision + '（恢复前状态已自动备份）· 请重新打开面板核对');
+                        await render();
+                    } catch (e) { message('恢复失败 · ' + (e instanceof Error ? e.message : String(e))); }
+                };
+                const delBtn = el('button', '删除');
+                delBtn.type = 'button';
+                delBtn.onclick = async () => {
+                    try { await S.ModHost.deleteBackup(world, b.id); message('已删除备份 ' + b.id); await render(); }
+                    catch (e) { message('删除备份失败 · ' + (e instanceof Error ? e.message : String(e))); }
+                };
+                line.append(' ', restoreBtn, ' ', delBtn);
+                sec.append(line);
+            }
+            list.append(sec);
+        } catch { /* backups are optional display */ }
     }
     async function open(): Promise<void> {
         const d = await ensureDialog();

@@ -180,6 +180,15 @@
 ### 9.1 运行时诊断
 
 `ModHost.diagnose(world)` 返回 `{ok, issues:[{code,module?,message}], summary:{revision,modules,bound,patches,registries}|null}`：检查运行时规则是否仍通过 `ModManifest` 校验、每个世界绑定是否存在且摘要一致、绑定模块声明的权限是否全部授予、每个已有独立状态是否存在对应模块声明且摘要一致（不一致提示需要显式迁移），以及缺失逻辑包/MISSING_PACKAGE_STATE 等问题。运行时面板在末尾展示「运行时诊断」及最多 12 条问题；诊断只读，不修改世界与授权。
+### 9.2 持久化运行时备份与回滚
+
+- `ModHost.backupRuntime(world, label='手动备份')`：把当前 `modRuntime` 完整覆盖层（规则、资料库、时段、区域规则、指标、模块状态/实体/面板、绑定、地形补丁、注册表）快照保存到本机存储，返回 `{id,label,at,revision,digest,bytes}`；标签 1–60 字符；单份上限 8 MB（超限 `BACKUP_TOO_LARGE`），每世界最多保留 8 份，超限时优先清理最旧的「自动 · …」备份，手动备份不会先被淘汰。
+- `ModHost.listBackups(world)`：按新到旧列出摘要（不含快照正文）。
+- `ModHost.restoreBackup(world, id)`：先验证备份属于当前世界并通过 `overlayOf` 结构校验，再把快照恢复到 `world.modRuntime`；恢复前若当前运行时结构合法会自动插入一份「自动 · 恢复前」备份（当前状态过大时仍允许恢复旧备份）；找不到返回 `BACKUP_MISSING`。恢复不改动历史/地形/人物/模块安装与授权，也不触发重算；恢复后请重新打开面板核对并视需要点击重算。
+- `ModHost.deleteBackup(world, id)`：删除指定备份，缺失返回 `BACKUP_MISSING`。
+- 自动备份：`run` 在每次真正提交前（仅当世界已有 `modRuntime`）尽力保存「自动 · 运行前 <phase>」；自动备份失败（如存储配额）不阻塞本次提交。`bindModule`/`unbindModule`/`grant` 不单独备份，但会被下一次运行前快照包含。
+- 持久化：内存模式（测试）与 IndexedDB 模式均保存备份；IndexedDB 数据库 `planet-mod-runtime-1` 升级为版本 2，新增 `backups` 对象仓库（按 worldId 存数组），旧版本自动升级且不影响原 `grants`/`packages`。备份仅存于本机，不写入世界包/运行时导出（`runtimeExport` 不包含备份），也不包含授权记录。
+- 面板：「运行时备份与回滚」区提供「备份当前运行时」、列出各备份（时间、标签、修订、大小）及逐项「恢复」「删除」按钮；恢复/删除后刷新面板。Chrome 无头夹具实测点击备份按钮显示「已备份 · 修订 4 · 1 KiB」且列表出现「手动备份」，控制台异常 0；Node 测试覆盖自动备份、手动备份、恢复回滚规则/模块状态、恢复前自动备份、删除、标签与上限裁剪。
 ## 10. 测试证据与未覆盖项
 
 - `tests/mod-domain-society.test.cjs`：`society.townCount`（1–20000 整数）、`society.nomadShare`（0–1）、`society.tribalShare`（0–1）经 `Config.toCfg` 分别写入 `cfg.towns/nomadShare/tribal`，并验证零值可用及非整数/越界/非数字拒绝。对应消费点：`src/society/parts/society/12-body.ts`（`cfg.towns` 作为聚落目标）、`14-body.ts`（`cfg.nomadShare` 自治系数、`cfg.tribal` 旧版部族目标）、`src/society/history/index.ts` 传给 `HistoryPolity.run` 的目标参数。**整链 Society/历史生成 A/B 与统计一致性尚未在本测试中执行**。

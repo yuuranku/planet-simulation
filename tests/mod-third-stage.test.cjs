@@ -536,6 +536,46 @@ test('public registry definitions are namespaced, visible in read snapshots and 
   assert.equal(ModHost.snapshot(w, false), null);
 });
 
+test('runtime backups snapshot before every run, restore rolls back runtime state, delete works and retention keeps 8', async () => {
+  await ModHost.useMemoryStores();
+  ModHost.setWorkerFactory(directWorkerFactory());
+  const p = packFor('bak.pkg', { state: { n: 1 }, intents: [{ op: 'set', target: 'rules', key: 'agriculture.yield', value: '2' }] }, { permissions: ['read', 'write', 'persist'], phases: ['world.edit'] });
+  await ModHost.installPackage(p.mod, p.files);
+  const w = world();
+  await ModHost.bindModule(w, p.mod, 'fixture');
+  for (const perm of ['read', 'write', 'persist']) await ModHost.grant(w, p.mod, 'fixture', perm);
+  const r1 = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  assert.equal(w.modRuntime.rules['agriculture.yield'], '2');
+  let list = await ModHost.listBackups(w);
+  assert.equal(list.length, 1);
+  assert.ok(list[0].label.includes('运行前'));
+  assert.equal(list[0].revision, 1, '自动备份保存的是运行前（绑定后）修订');
+  const manual = await ModHost.backupRuntime(w, '里程碑');
+  assert.equal(manual.revision, r1.revision);
+  const r2 = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  list = await ModHost.listBackups(w);
+  assert.equal(list.length, 3);
+  assert.equal(list[0].label, '自动 · 运行前 world.edit');
+  assert.equal(list[0].revision, r1.revision);
+  const oldest = list[list.length - 1];
+  const restored = await ModHost.restoreBackup(w, oldest.id);
+  assert.equal(restored.revision, 1);
+  assert.equal(w.modRuntime.revision, 1);
+  assert.equal(w.modRuntime.rules['agriculture.yield'], undefined);
+  assert.equal(w.modRuntime.modules['bak.pkg@1.0.0#fixture'], undefined);
+  const afterRestore = await ModHost.listBackups(w);
+  assert.ok(afterRestore.some((b) => b.label === '自动 · 恢复前' && b.revision === r2.revision), '恢复前自动保留当前状态');
+  await assert.rejects(ModHost.restoreBackup(w, 'bk-nope'), (e) => e.code === 'BACKUP_MISSING');
+  await ModHost.deleteBackup(w, manual.id);
+  await assert.rejects(ModHost.deleteBackup(w, manual.id), (e) => e.code === 'BACKUP_MISSING');
+  await assert.rejects(ModHost.backupRuntime(w, ''), (e) => e.code === 'BAD_LABEL');
+  for (let i = 0; i < 9; i++) await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
+  const final = await ModHost.listBackups(w);
+  assert.equal(final.length, 8, '备份上限 8 条，超限优先清理最旧自动备份');
+  assert.equal(final[0].revision, 9, '最新备份是最后一次运行前的状态');
+  assert.equal(ModHost.overlayOf(w).revision, 10);
+});
+
 test('diagnose reports permission gaps, healthy bindings and missing packages', async () => {
   await ModHost.useMemoryStores();
   ModHost.setWorkerFactory(directWorkerFactory());

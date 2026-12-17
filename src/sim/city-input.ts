@@ -942,7 +942,7 @@ const input: any = {
             frame: { ...frame, latitude: +lat.toFixed(3), gx: c.x, gy: c.y, cellKm: +cellKm.toFixed(3) },
             region, elevation, land, waterKind, wetland, freshLake, rivers, roads, climate, names: { rivers: riverNames }, derived
         };
- applyCityModifiers(input.city, (cfg as { modifiers?: unknown }).modifiers, String(c.name), year);
+  applyCityModifiers(input.city, (cfg as { modifiers?: unknown }).modifiers, String(c.name), year, c.countryName !== undefined ? String(c.countryName) : String(pick(Cv.countries, c.country).name));
  if (c.refuge) {
             input.city.refuge = c.refuge;
             input.climate.biome = 0;
@@ -1244,13 +1244,15 @@ const input: any = {
         return out;
     }
  // City-scoped runtime modifiers (cfg.modifiers from state.modRuntime) adjust town layout scales for this city only.
- function applyCityModifiers(city: Record<string, unknown>, modifiers: unknown, cityName: string, year: number): void {
+ function applyCityModifiers(city: Record<string, unknown>, modifiers: unknown, cityName: string, year: number, countryName?: string): void {
   if (!Array.isArray(modifiers)) return;
   const fields: Record<string, string> = { 'town.density': 'builtDensity', 'town.blockLength': 'blockLength', 'town.blockDepth': 'blockDepth', 'town.storeys': 'storeysScale', 'town.coverage': 'coverageScale', 'town.lotFront': 'lotFrontScale' };
   for (const item of modifiers) {
    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
    const m = item as Record<string, unknown>;
-   if (m.scope !== 'city' || m.scopeId !== cityName || typeof m.key !== 'string') continue;
+   const ownCity = m.scope === 'city' && m.scopeId === cityName;
+   const ownCountry = typeof countryName === 'string' && countryName !== '' && m.scope === 'country' && m.scopeId === countryName;
+   if ((!ownCity && !ownCountry) || typeof m.key !== 'string') continue;
    const field = fields[m.key];
    if (!field) continue;
    if (typeof m.fromYear === 'number' && year < m.fromYear) continue;

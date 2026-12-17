@@ -28,6 +28,7 @@
             listBackups(world: Json): Promise<{ id: string; label: string; at: number; revision: number; digest: string; bytes: number }[]>;
             restoreBackup(world: Json, id: string): Promise<{ id: string; label: string; at: number; revision: number; digest: string; bytes: number }>;
             deleteBackup(world: Json, id: string): Promise<{ deleted: string }>;
+            listEvents(world: Json): { id: string; modId: string; type: string; at: number; year?: number; subject?: string; message?: string; data?: Json }[];
         };
     };
     const S = G as typeof globalThis & Scope;
@@ -337,6 +338,19 @@
             for (const issue of diag.issues.slice(0, 12)) sec.append(el('p', issue.code + ' · ' + (issue.module ?? '') + ' · ' + issue.message));
         list.append(sec);
         } catch { /* diagnostics are optional display */ }
+        try {
+            const events = S.ModHost.listEvents(world);
+            if (events.length) {
+                const sec = el('section');
+                sec.append(el('h3', '事件时间线（最近 ' + Math.min(events.length, 12) + ' / 共 ' + events.length + ' 条）'));
+                for (const ev of events.slice(-12).reverse()) {
+                    const when = (ev.year !== undefined ? '第 ' + ev.year + ' 年 · ' : '') + new Date(ev.at).toLocaleString();
+                    const subject = ev.subject ? ' · ' + ev.subject : '';
+                    sec.append(el('p', '[' + when + '] ' + ev.type + subject + ' · ' + (ev.message ?? '') + ' · 来自 ' + ev.modId));
+                }
+                list.append(sec);
+            }
+        } catch { /* event timeline is optional display */ }
         try {
             const sec = el('section');
             sec.append(el('h3', '运行时备份与回滚'));

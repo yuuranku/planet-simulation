@@ -14,6 +14,7 @@
     type Binding = { modId: string; modVersion: string; moduleId: string; digest: string };
     type TerrainPatchItem = { owner: string; id: string; x: number; y: number; radius: number; delta: number };
     type RuntimeModifier = { id: string; modId: string; key: string; mode: 'add' | 'multiply' | 'set' | 'min' | 'max'; value: number; scope: 'world' | 'country' | 'province' | 'city'; scopeId?: string; fromYear?: number; untilYear?: number };
+    type RuntimeEvent = { id: string; modId: string; type: string; at: number; year?: number; subject?: string; message?: string; data?: Json };
     type Overlay = {
         format: 1; revision: number; worldId: string; modules: Record<string, ModuleState>;
         rules: Record<string, string>; libraries: Json[]; periods: Json[]; regions: Json[]; metrics: MetricBlock[];
@@ -21,6 +22,7 @@
         terrainPatches?: TerrainPatchItem[];
         registries?: Record<string, Record<string, Record<string, Json>>>;
         modifiers?: RuntimeModifier[];
+        events?: RuntimeEvent[];
     };
     type WorldState = Json & { modRuntime?: Overlay };
     type Scope = {
@@ -168,7 +170,7 @@
         return 'w-' + API.digestBytes({ seed: world.seed, res: world.res, a });
     }
     function emptyOverlay(world: WorldState): Overlay {
-        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [], bindings: [], autoRuns: {}, terrainPatches: [], registries: {}, modifiers: [] };
+        return { format: 1, revision: 0, worldId: worldId(world), modules: {}, rules: {}, libraries: [], periods: [], regions: [], metrics: [], bindings: [], autoRuns: {}, terrainPatches: [], registries: {}, modifiers: [], events: [] };
     }
     function overlayOf(world: WorldState): Overlay {
         const raw = world.modRuntime;
@@ -182,6 +184,7 @@
         if (raw.terrainPatches !== undefined && !Array.isArray(raw.terrainPatches)) fail('CORRUPT_RUNTIME', '运行时地形补丁数据损坏');
         if (raw.registries !== undefined && !json(raw.registries)) fail('CORRUPT_RUNTIME', '运行时公共注册表数据损坏');
         if (raw.modifiers !== undefined && !Array.isArray(raw.modifiers)) fail('CORRUPT_RUNTIME', '运行时修正器数据损坏');
+        if (raw.events !== undefined && !Array.isArray(raw.events)) fail('CORRUPT_RUNTIME', '运行时事件数据损坏');
         return raw;
     }
     function modKey(mod: Mod, moduleId?: string): string { return mod.id + '@' + mod.version + (moduleId ? '#' + moduleId : ''); }
@@ -314,6 +317,7 @@
             countries: list('countries', ['pop', 'area', 'x', 'y'], 48),
             collections,
             modifiers: clone(ov.modifiers ?? []),
+            events: clone((ov.events ?? []).slice(-64)),
             registries: (() => {
                 const all = ov.registries ?? {};
                 const out: Record<string, unknown> = {};
@@ -487,7 +491,7 @@
         for (const intent of intents) {
             if (!json(intent) || typeof intent.op !== 'string' || typeof intent.target !== 'string') fail('BAD_INTENT', '意图缺少 op/target');
             const target = intent.target;
-            if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity' || target === 'terrain' || target === 'registry' || target === 'modifier') { /* known */ }
+            if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity' || target === 'terrain' || target === 'registry' || target === 'modifier' || target === 'event') { /* known */ }
             else fail('BAD_INTENT', '未知写入目标 ' + target);
             if (target === 'rules') {
                 if (intent.op !== 'set' && intent.op !== 'remove') fail('BAD_INTENT', 'rules 仅支持 set/remove');
@@ -563,6 +567,20 @@
                     draft.metrics.push({ modId: mod.id, scope, rows });
                     dirty.add('metrics');
                 } else fail('BAD_INTENT', 'metric 仅支持 set/remove');
+            } else if (target === 'event') {
+                need('write');
+                if (intent.op !== 'emit') fail('BAD_INTENT', 'event 仅支持 emit');
+                const type = typeof intent.type === 'string' && /^[a-z][a-z0-9._-]{0,47}$/.test(intent.type) ? intent.type : fail('BAD_INTENT', 'event.type 需为 1–48 位小写字母数字/._-');
+                let subject: string | undefined, message: string | undefined, year: number | undefined, data: Json | undefined;
+                if (intent.subject !== undefined) { if (typeof intent.subject !== 'string' || !intent.subject || intent.subject.length > 96) fail('BAD_INTENT', 'event.subject 需为 1–96 字符'); subject = intent.subject; }
+                if (intent.message !== undefined) { if (typeof intent.message !== 'string' || intent.message.length > 200) fail('BAD_INTENT', 'event.message 需为 ≤200 字符字符串'); message = intent.message; }
+                if (intent.year !== undefined) { if (typeof intent.year !== 'number' || !Number.isInteger(intent.year) || intent.year < -100000 || intent.year > 1000000) fail('BAD_INTENT', 'event.year 需为整数年份'); year = intent.year; }
+                if (intent.data !== undefined) { if (!json(intent.data) || sizeOf(intent.data) > 2048) fail('BAD_INTENT', 'event.data 需为 ≤2 KiB 的 JSON 对象'); data = clone(intent.data); }
+                const events = draft.events ?? (draft.events = []);
+                eventSeq++;
+                events.push({ id: 'ev-' + draft.revision.toString(36) + '-' + eventSeq.toString(36), modId: mod.id, type, at: Date.now(), ...(year !== undefined ? { year } : {}), ...(subject !== undefined ? { subject } : {}), ...(message !== undefined ? { message } : {}), ...(data !== undefined ? { data } : {}) });
+                if (events.length > 128) events.splice(0, events.length - 128);
+                dirty.add('events');
             } else if (target === 'modifier') {
                 need('write');
                 const id = typeof intent.id === 'string' && /^[a-zA-Z][a-zA-Z0-9._:-]{0,63}$/.test(intent.id) ? intent.id : fail('BAD_INTENT', 'modifier id 需为 1–64 位字母数字/._:-');
@@ -748,6 +766,7 @@
     const MAX_BACKUPS = 8;
     const MAX_BACKUP_BYTES = 8_000_000;
     let backupSeq = 0;
+    let eventSeq = 0;
     function backupMeta(rec: BackupRecord): BackupSummary {
         return { id: rec.id, label: rec.label, at: rec.at, revision: rec.revision, digest: rec.digest, bytes: sizeOf(rec.runtime) };
     }
@@ -797,6 +816,9 @@
         list.splice(at, 1);
         await stores.saveBackups(wid, list);
         return { deleted: id };
+    }
+    function listEvents(world: WorldState): RuntimeEvent[] {
+        return clone(overlayOf(world).events ?? []);
     }
     function checkpoint(world: WorldState): Json {
         const ov = overlayOf(world);
@@ -855,7 +877,7 @@
         if (rt.format !== 1 || typeof rt.revision !== 'number' || !Number.isInteger(rt.revision) || rt.revision < 0 || !json(rt.modules) || !json(rt.rules)
             || !Array.isArray(rt.libraries) || !Array.isArray(rt.periods) || !Array.isArray(rt.regions) || !Array.isArray(rt.metrics)
             || (rt.bindings !== undefined && !Array.isArray(rt.bindings)) || (rt.autoRuns !== undefined && !json(rt.autoRuns))
-            || (rt.terrainPatches !== undefined && !Array.isArray(rt.terrainPatches)) || (rt.registries !== undefined && !json(rt.registries)) || (rt.modifiers !== undefined && !Array.isArray(rt.modifiers))) {
+            || (rt.terrainPatches !== undefined && !Array.isArray(rt.terrainPatches)) || (rt.registries !== undefined && !json(rt.registries)) || (rt.modifiers !== undefined && !Array.isArray(rt.modifiers)) || (rt.events !== undefined && !Array.isArray(rt.events))) {
             fail('CORRUPT_RUNTIME', '运行时导出结构无效');
         }
         for (const value of Object.values(rt.modules)) {
@@ -1006,7 +1028,7 @@
     Object.assign(G, {
         ModHost: Object.freeze({
             useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, revokeAll, hasGrant, listGrants, installPackage, uninstallPackage, packages, storedFiles, overlayOf,
-            run, runAuto, migrateModule, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, diagnose, backupRuntime, listBackups, restoreBackup, deleteBackup, HostError,
+            run, runAuto, migrateModule, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, diagnose, backupRuntime, listBackups, restoreBackup, deleteBackup, listEvents, HostError,
         }),
     });
 })(globalThis);

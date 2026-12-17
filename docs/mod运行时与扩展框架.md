@@ -191,6 +191,13 @@
 - 示例：`agriculture.yield=1.2` 叠加 frost `multiply 0.5`、warm `add 0.3`、cap `min 0.65`、floor `max 0.2` → 先 1.2×0.5=0.6，+0.3=0.9，国家作用域不影响全局，min→0.65，max→0.65；修改 warm 窗口越过 endYear 后 → 0.6。测试 `tests/mod-modifiers.test.cjs` 覆盖该顺序、年份窗口、快照可见、非法输入不改世界、移除与 `MISSING_MODIFIER`。
 
 **扩展阶段钩子**：`ModUi.attach` 在世界就绪后按固定顺序尽力自动运行 `human.afterCreate` → `history.afterSolve` → `world.afterCreate`（每个阶段对每个绑定模块最多成功记录一次，记录在 `autoRuns`；不满足声明/权限/摘要的模块按 `runAuto` 规则跳过；需在面板勾选对应权限并在模块中声明阶段）。`world.export` 在导出运行时前触发，`tick` 仅用户显式触发。`human.afterCreate`/`history.afterSolve` 目前是在整世界生成完成后（`world.afterCreate` 之前）调用的后置钩子，**不是**本体求解器内部的实时插入点；自动钩子使 `dirty` 含 `modifiers` 时会提示在面板点击重算。Chrome 无头夹具实测：同时声明两阶段的模块依次在 `human.afterCreate`、`history.afterSolve` 各成功运行一次、重复调用不再运行，并写入一条 `modifier`；控制台异常 0。
+### 9.4 运行时事件日志与面板时间线
+
+- 事件意图（`write` 权限）：`{"op":"emit","target":"event","type":"harvest.good","subject":"省:青州","message":"丰收","year":1800,"data":{...}}`；仅支持 `emit`。`type` 匹配 `^[a-z][a-z0-9._-]{0,47}$`；`subject` 可选 1–96 字符；`message` 可选 ≤200 字符；`year` 可选整数（−100000..1000000）；`data` 可选 ≤2 KiB JSON 对象；违规抛 `BAD_INTENT` 且事务不落地。
+- 存储：`state.modRuntime.events` 公开环形日志，每条 `{id,modId,type,at,year?,subject?,message?,data?}`；最多 128 条，超出丢弃最旧；只追加不可修改/撤销（可用运行时备份回滚事件日志）。随事务提交、备份/恢复、运行时导出/导入与诊断数据保留。
+- 读取：`ModHost.listEvents(world)` 返回完整日志；`snapshot(world,true)` 的 `events` 为最近 64 条（未授予 read 时为 null）。宿主不会因 emit 自动回调其他模块；其他模块在自己的 `run/tick` 中读取 `snapshot.events` 后自行响应（事件日志不是自动回调/订阅机制）。
+- 面板：存在事件时显示「事件时间线（最近 N / 共 M 条）」，按新到旧最多列出 12 条，包含年份/本地时间、类型、subject、message、来源模块。Chrome 无头夹具实测面板显示「事件时间线」「夹具事件」「fixture.ping」，控制台异常 0。
+- 测试 `tests/mod-events.test.cjs`：一次 emit 的字段/脏标记/`snapshot.events` 可见、无 read 时为 null、7 类非法输入不改世界、环形容纳 128 条并保留最新（首条 ev.1、末条 ev.128；快照仅 64）、备份恢复同时回滚事件日志。
 ### 9.2 持久化运行时备份与回滚
 
 - `ModHost.backupRuntime(world, label='手动备份')`：把当前 `modRuntime` 完整覆盖层（规则、资料库、时段、区域规则、指标、模块状态/实体/面板、绑定、地形补丁、注册表）快照保存到本机存储，返回 `{id,label,at,revision,digest,bytes}`；标签 1–60 字符；单份上限 8 MB（超限 `BACKUP_TOO_LARGE`），每世界最多保留 8 份，超限时优先清理最旧的「自动 · …」备份，手动备份不会先被淘汰。

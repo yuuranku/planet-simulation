@@ -64,6 +64,7 @@
         'planet.solarConstant':{...numeric('恒星辐射（W/m²）',500,2000),scope:'simulation'},
         'planet.landFraction':{...numeric('陆地比例',0.05,0.95),scope:'simulation'},
         'planet.tectonicActivity':{...numeric('构造活动强度',0.2,3),scope:'simulation'},
+        'planet.plateCount':{...numeric('板块数量',2,64,true),scope:'simulation'},
         'society.countryCount':{...numeric('国家与政体数量',1,300,true),scope:'simulation'},
         'society.cultureCount':{...numeric('文化数量',1,200,true),scope:'simulation'},
         'society.languageCount':{...numeric('语言数量',1,200,true),scope:'simulation'},

@@ -37,6 +37,7 @@
 | `planet.solarConstant` | 恒星辐射（W/m²）→ cfg.flux | 500–2000 |
 | `planet.landFraction` | 陆地比例 → cfg.land | 0.05–0.95 |
 | `planet.tectonicActivity` | 构造活动强度 → cfg.activity | 0.2–3 |
+| `planet.plateCount` | 板块数量 → cfg.plates（整数） | 2–64 |
 | `society.countryCount` | 国家与政体数量 → cfg.countries（整数） | 1–300 |
 | `society.cultureCount` | 文化数量 → cfg.cultures（整数） | 1–200 |
 | `society.languageCount` | 语言数量 → cfg.languages（整数） | 1–200 |

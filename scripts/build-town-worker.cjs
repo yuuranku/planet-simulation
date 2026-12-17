@@ -33,8 +33,8 @@ const convertedOutputs = [
 const TOWN_STAMP = "1705-town7";
 const lines = [
   `importScripts("institution-placement.js?build=${TOWN_STAMP}", "institution-grounds.js?build=${TOWN_STAMP}", "bridge-water.js?build=${TOWN_STAMP}");`,
-  'importScripts("../data/wonders.js?build=1705-fix28", "civic-prefabs.js?build=1703r1");',
-  'importScripts("../core/ancient-uplands.js?build=1705-fix28", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");',
+  'importScripts("../data/wonders.js?build=1705-fix29", "civic-prefabs.js?build=1703r1");',
+  'importScripts("../core/ancient-uplands.js?build=1705-fix29", "tree-ground.js?build=1703r1", "fort-courts.js?build=1703r1", "region-biomes.js?build=1703r1", "region-naturals.js?build=1703r1", "region-landscape.js?build=1703r1", "region-texture.js?build=1703r1");',
 ];
 // 每行约 10 个文件，照拓扑序分行输出（换行不改变加载顺序）。
 for (let i = 0; i < convertedOutputs.length; i += 10) {

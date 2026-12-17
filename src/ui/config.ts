@@ -613,7 +613,7 @@
         'climate.temperatureOffset': 'temperatureOffset', 'climate.precipitationMultiplier': 'precipitationMultiplier',
         'soil.fertilityMultiplier': 'fertilityMultiplier', 'town.storeys': 'storeysScale', 'town.coverage': 'coverageScale', 'town.lotFront': 'lotFrontScale',
         'planet.rotationHours': 'day', 'planet.yearDays': 'yearDays', 'planet.axialTilt': 'tilt',
-        'planet.solarConstant': 'flux', 'planet.landFraction': 'land', 'planet.tectonicActivity': 'activity',
+        'planet.solarConstant': 'flux', 'planet.landFraction': 'land', 'planet.tectonicActivity': 'activity', 'planet.plateCount': 'plates',
         'society.countryCount': 'countries', 'society.cultureCount': 'cultures',
         'society.languageCount': 'languages', 'society.religionCount': 'religions'
     });

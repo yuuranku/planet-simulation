@@ -48,4 +48,12 @@ test('runtime planet/society rules override cfg physical parameters and change t
   for (const bad of [{ 'planet.solarConstant': '9999' }, { 'planet.yearDays': '0' }, { 'society.countryCount': '1.5' }, { 'planet.landFraction': '0.99' }]) {
     assert.throws(() => Config.toCfg({ ...state, modRuntime: runtime({ ...rules, ...bad }) }), /运行时规则值无效/);
   }
+  const few = Config.toCfg({ ...state, modRuntime: runtime({ 'planet.plateCount': '4' }) });
+  assert.equal(few.plates, 4);
+  assert.throws(() => Config.toCfg({ ...state, modRuntime: runtime({ 'planet.plateCount': '1.5' }) }), /运行时规则值无效/);
+  const many = Config.toCfg({ ...state, modRuntime: runtime({ 'planet.plateCount': '24', 'geology.plateSpeed': '2' }) });
+  assert.equal(many.plates, 24); assert.equal(many.plateSpeed, 2);
+  const P2 = Planet.build(few, () => {}), P3 = Planet.build(many, () => {});
+  const D2 = Climate.derive(P2, Climate.simulate(P2, few, () => {}), few, () => {}), D3 = Climate.derive(P3, Climate.simulate(P3, many, () => {}), many, () => {});
+  assert.notEqual(arrayDigest(D2), arrayDigest(D3), '板块数量/速度覆盖应改变同种子真实地形/气候派生');
 });

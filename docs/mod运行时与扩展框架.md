@@ -185,7 +185,7 @@
 - `tests/mod-domain-poi.test.cjs`：运行时枚举规则 `works.scale`、`wonders.density`、`wonders.survivalMode`、`wonders.myth` 经 `Config.toCfg` 覆盖 `cfg.workScale/wonderDensity/wonderSurvival/wonderMyth`（枚举值保持字符串，不转数字），并可与数值倍率 `works.frequency`/`wonders.survival` 共存；未知档位值抛 `运行时规则值无效`。真实历史/工程生成的整链 A/B 未在本测试中执行。
 
 
-- `tests/mod-domain-planet.test.cjs`：运行时规则 `planet.rotationHours/yearDays/axialTilt/solarConstant/landFraction/tectonicActivity` 与 `society.countryCount/cultureCount/languageCount/religionCount` 经 `Config.toCfg` 覆盖物理与数量 cfg 字段；同种子真实 `Planet.build`+`Climate.simulate/derive` 在基线/覆盖组合下派生数组摘要不同；越界、零值、非整数等非法值被拒。
+- `tests/mod-domain-planet.test.cjs`：运行时规则 `planet.rotationHours/yearDays/axialTilt/solarConstant/landFraction/tectonicActivity` 与 `society.countryCount/cultureCount/languageCount/religionCount` 经 `Config.toCfg` 覆盖物理与数量 cfg 字段；同种子真实 `Planet.build`+`Climate.simulate/derive` 在基线/覆盖组合下派生数组摘要不同；越界、零值、非整数等非法值被拒；``planet.plateCount``（2–64 整数）→ ``cfg.plates`` 与已有 ``geology.plateSpeed`` → ``cfg.plateSpeed`` 联合实测：4 板块基线 vs 24 板块×2 速的真实地形/气候派生不同。
 
 
 - 轻量性能基线（仓库外 D:\GPT\星球模拟器\_reviewdata\mod-bench.cjs，Node v24.20.0 / Intel Core Ultra 7 255HX）：8 次真实 worker_threads 冷启动+运行平均 38.13 ms/次；4000 城市/100 国家/50 文化的只读视图快照投影 0.062 ms/次、输出 6428 字节（200 次均值）；deriveMetrics 对 cities 范围求值 1.04 ms/次、每模块返回 128 行（50 次均值）。仅为 Node 进程内微基准，不含浏览器冷启动、完整游戏生成/平移缩放/城图渲染、Android 或峰值内存数据。

@@ -75,7 +75,7 @@ test('capability registry is machine-readable and mirrors declarative rules', ()
   assert.equal(new Set(caps.map((c) => c.id)).size, caps.length);
   for (const c of caps) for (const key of ['id', 'kind', 'input', 'output', 'unit', 'range', 'permission', 'lifecycle', 'cost', 'conflict', 'dependsOn', 'since', 'notes'])
     assert.ok(c[key] !== undefined, c.id + ' 缺少 ' + key);
-  for (const id of ['read.world', 'write.rules', 'write.state', 'write.entity', 'register.library', 'register.period', 'register.region', 'register.metric', 'render.panel', 'interact.action', 'advance.tick'])
+  for (const id of ['read.world', 'write.rules', 'write.state', 'write.entity', 'write.terrain', 'write.registry', 'register.library', 'register.period', 'register.region', 'register.metric', 'render.panel', 'interact.action', 'advance.tick'])
     assert.ok(caps.some((c) => c.id === id), id);
   const ruleCaps = caps.filter((c) => c.id.startsWith('rule.'));
   assert.equal(ruleCaps.length, Object.keys(ModManifest.SCHEMA).length - 1);

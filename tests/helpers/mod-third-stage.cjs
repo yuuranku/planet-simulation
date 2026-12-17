@@ -34,6 +34,7 @@ function makeWasm(output, opts = {}) {
   const text = typeof output === 'string' ? output : JSON.stringify(output);
   const data = Buffer.from(text, 'utf8');
   const dataOffset = 4096;
+  const allocBase = dataOffset + data.length + 16;
   const types = section(1, vec([
     Buffer.from([0x60, 1, 0x7f, 1, 0x7f]),
     Buffer.from([0x60, 1, 0x7f, 1, 0x7e]),
@@ -45,7 +46,7 @@ function makeWasm(output, opts = {}) {
   const memory = opts.noMax
     ? section(5, vec([Buffer.concat([Buffer.from([0x00]), uleb(1)])]))
     : section(5, vec([Buffer.concat([Buffer.from([0x01]), uleb(1), uleb(4)])]));
-  const globals = section(6, vec([Buffer.concat([Buffer.from([0x7f, 0x01, 0x41]), sleb(1024), Buffer.from([0x0b])])]));
+  const globals = section(6, vec([Buffer.concat([Buffer.from([0x7f, 0x01, 0x41]), sleb(allocBase), Buffer.from([0x0b])])]));
   const baseIndex = opts.imports ? 1 : 0;
   const exportsList = [
     Buffer.concat([str('memory'), Buffer.from([0x02]), uleb(0)]),

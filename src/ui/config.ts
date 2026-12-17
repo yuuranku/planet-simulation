@@ -611,7 +611,7 @@
         'cities.urbanShare': 'urbanShare', 'roads.level': 'transport',
         'population.capacityBaseline': 'capacityBaseline', 'population.eraCap': 'populationEraCap', 'population.capMax': 'populationCapMax',
         'climate.temperatureOffset': 'temperatureOffset', 'climate.precipitationMultiplier': 'precipitationMultiplier',
-        'soil.fertilityMultiplier': 'fertilityMultiplier', 'town.storeys': 'storeysScale',
+        'soil.fertilityMultiplier': 'fertilityMultiplier', 'town.storeys': 'storeysScale', 'town.coverage': 'coverageScale', 'town.lotFront': 'lotFrontScale',
         'planet.rotationHours': 'day', 'planet.yearDays': 'yearDays', 'planet.axialTilt': 'tilt',
         'planet.solarConstant': 'flux', 'planet.landFraction': 'land', 'planet.tectonicActivity': 'activity',
         'society.countryCount': 'countries', 'society.cultureCount': 'cultures',

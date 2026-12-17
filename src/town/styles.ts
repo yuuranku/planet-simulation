@@ -261,6 +261,12 @@
     const storeysScale = Number(input.city.storeysScale ?? 1);
     if (Number.isFinite(storeysScale) && storeysScale > 0 && storeysScale !== 1 && Array.isArray(p.storeys))
       p.storeys = p.storeys.map((v: number) => Math.max(1, Math.round(v * storeysScale)));
+    const coverageScale = Number(input.city.coverageScale ?? 1);
+    if (Number.isFinite(coverageScale) && coverageScale > 0 && coverageScale !== 1)
+      p.coverage = Math.max(0.05, Math.min(0.95, p.coverage * coverageScale));
+    const lotFrontScale = Number(input.city.lotFrontScale ?? 1);
+    if (Number.isFinite(lotFrontScale) && lotFrontScale > 0 && lotFrontScale !== 1)
+      p.lotFront *= lotFrontScale;
     return p;
   }
   var TOWN_SEED_TAG = "town-seed-v1";

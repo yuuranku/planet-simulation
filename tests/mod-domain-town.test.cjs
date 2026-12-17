@@ -109,4 +109,9 @@ test('runtime town.storeys reaches cfg and changes real town-worker building hei
   assert.equal(layoutCfg.gridWeight, 0.7);
   const layout = await townHeights(undefined, { blockLength: layoutCfg.blockLength, blockDepth: layoutCfg.blockDepth, gridWeight: layoutCfg.gridWeight });
   assert.notDeepEqual(layout, base, '街区尺度与路网权重规则应改变真实 town-worker 输出');
+  const detailCfg = Config.toCfg({ ...state, modRuntime: runtime({ 'town.coverage': '1.4', 'town.lotFront': '0.7' }) });
+  assert.equal(detailCfg.coverageScale, 1.4);
+  assert.equal(detailCfg.lotFrontScale, 0.7);
+  const detail = await townHeights(undefined, { coverageScale: detailCfg.coverageScale, lotFrontScale: detailCfg.lotFrontScale });
+  assert.notDeepEqual(detail, base, '覆盖率与临街面宽规则应改变真实 town-worker 输出');
 });

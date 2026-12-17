@@ -46,6 +46,8 @@
 | `town.blockDepth` | 街区纵深倍率 | 0.65–1.8 |
 | `town.grid` | 网格路网权重 | 0–1 |
 | `town.storeys` | 建筑楼层倍率（城镇风格楼层按四舍五入缩放，≥1） | 0.25–3 |
+| `town.coverage` | 建筑覆盖率倍率（覆盖率乘以倍率并夹在 0.05–0.95） | 0.5–1.5 |
+| `town.lotFront` | 临街面宽倍率（地块临街面宽乘以倍率） | 0.5–1.5 |
 | `history.revolt` | 动乱概率倍率 | 0–2 |
 | `history.famine` | 饥荒触发倍率 | 0–2 |
 | `agriculture.yield` | 农业产能倍率 | 0.25–4 |

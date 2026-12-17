@@ -29,6 +29,7 @@
             restoreBackup(world: Json, id: string): Promise<{ id: string; label: string; at: number; revision: number; digest: string; bytes: number }>;
             deleteBackup(world: Json, id: string): Promise<{ deleted: string }>;
             listEvents(world: Json): { id: string; modId: string; type: string; at: number; year?: number; subject?: string; message?: string; data?: Json }[];
+            listModifiers(world: Json): { id: string; modId: string; key: string; mode: string; value: number; scope: string; scopeId?: string; fromYear?: number; untilYear?: number }[];
         };
     };
     const S = G as typeof globalThis & Scope;
@@ -338,6 +339,19 @@
             for (const issue of diag.issues.slice(0, 12)) sec.append(el('p', issue.code + ' · ' + (issue.module ?? '') + ' · ' + issue.message));
         list.append(sec);
         } catch { /* diagnostics are optional display */ }
+        try {
+            const modifiers = S.ModHost.listModifiers(world);
+            if (modifiers.length) {
+                const sec = el('section');
+                sec.append(el('h3', '运行时修正器（' + modifiers.length + ' 条）'));
+                for (const m of modifiers) {
+                    const target = m.scope === 'world' ? '世界' : m.scope + (m.scopeId ? ':' + m.scopeId : '');
+                    const years = m.fromYear !== undefined || m.untilYear !== undefined ? ' · 年份 ' + (m.fromYear ?? '…') + '–' + (m.untilYear ?? '…') : '';
+                    sec.append(el('p', m.id + ' · ' + target + ' · ' + m.key + ' ' + m.mode + ' ' + String(m.value) + years + ' · 来自 ' + m.modId));
+                }
+                list.append(sec);
+            }
+        } catch { /* modifier list is optional display */ }
         try {
             const events = S.ModHost.listEvents(world);
             if (events.length) {

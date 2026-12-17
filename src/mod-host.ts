@@ -879,6 +879,9 @@
     function listEvents(world: WorldState): RuntimeEvent[] {
         return clone(overlayOf(world).events ?? []);
     }
+    function listModifiers(world: WorldState): RuntimeModifier[] {
+        return clone(overlayOf(world).modifiers ?? []);
+    }
     function checkpoint(world: WorldState): Json {
         const ov = overlayOf(world);
         return { format: 1, worldId: ov.worldId, revision: ov.revision, modules: Object.fromEntries(Object.entries(ov.modules).map(([k, v]) => [k, { digest: v.digest, stateSchema: v.stateSchema, tick: v.tick }])) };
@@ -1087,7 +1090,7 @@
     Object.assign(G, {
         ModHost: Object.freeze({
             useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, revokeAll, hasGrant, listGrants, installPackage, uninstallPackage, packages, storedFiles, overlayOf,
-            run, runAuto, migrateModule, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, diagnose, backupRuntime, listBackups, restoreBackup, deleteBackup, listEvents, HostError,
+            run, runAuto, migrateModule, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, diagnose, backupRuntime, listBackups, restoreBackup, deleteBackup, listEvents, listModifiers, HostError,
         }),
     });
 })(globalThis);

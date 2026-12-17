@@ -611,7 +611,11 @@
         'cities.urbanShare': 'urbanShare', 'roads.level': 'transport',
         'population.capacityBaseline': 'capacityBaseline', 'population.eraCap': 'populationEraCap', 'population.capMax': 'populationCapMax',
         'climate.temperatureOffset': 'temperatureOffset', 'climate.precipitationMultiplier': 'precipitationMultiplier',
-        'soil.fertilityMultiplier': 'fertilityMultiplier', 'town.storeys': 'storeysScale'
+        'soil.fertilityMultiplier': 'fertilityMultiplier', 'town.storeys': 'storeysScale',
+        'planet.rotationHours': 'day', 'planet.yearDays': 'yearDays', 'planet.axialTilt': 'tilt',
+        'planet.solarConstant': 'flux', 'planet.landFraction': 'land', 'planet.tectonicActivity': 'activity',
+        'society.countryCount': 'countries', 'society.cultureCount': 'cultures',
+        'society.languageCount': 'languages', 'society.religionCount': 'religions'
     });
     function applyRuleValues(out: Record<string, unknown>, rules: Record<string, string>) {
         for (const [key, field] of Object.entries(RULE_FIELDS)) {

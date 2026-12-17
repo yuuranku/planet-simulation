@@ -182,6 +182,9 @@
 `ModHost.diagnose(world)` 返回 `{ok, issues:[{code,module?,message}], summary:{revision,modules,bound,patches,registries}|null}`：检查运行时规则是否仍通过 `ModManifest` 校验、每个世界绑定是否存在且摘要一致、绑定模块声明的权限是否全部授予、每个已有独立状态是否存在对应模块声明且摘要一致（不一致提示需要显式迁移），以及缺失逻辑包/MISSING_PACKAGE_STATE 等问题。运行时面板在末尾展示「运行时诊断」及最多 12 条问题；诊断只读，不修改世界与授权。
 ## 10. 测试证据与未覆盖项
 
+- `tests/mod-domain-planet.test.cjs`：运行时规则 `planet.rotationHours/yearDays/axialTilt/solarConstant/landFraction/tectonicActivity` 与 `society.countryCount/cultureCount/languageCount/religionCount` 经 `Config.toCfg` 覆盖物理与数量 cfg 字段；同种子真实 `Planet.build`+`Climate.simulate/derive` 在基线/覆盖组合下派生数组摘要不同；越界、零值、非整数等非法值被拒。
+
+
 - 轻量性能基线（仓库外 D:\GPT\星球模拟器\_reviewdata\mod-bench.cjs，Node v24.20.0 / Intel Core Ultra 7 255HX）：8 次真实 worker_threads 冷启动+运行平均 38.13 ms/次；4000 城市/100 国家/50 文化的只读视图快照投影 0.062 ms/次、输出 6428 字节（200 次均值）；deriveMetrics 对 cities 范围求值 1.04 ms/次、每模块返回 128 行（50 次均值）。仅为 Node 进程内微基准，不含浏览器冷启动、完整游戏生成/平移缩放/城图渲染、Android 或峰值内存数据。
 
 

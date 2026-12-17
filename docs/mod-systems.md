@@ -27,6 +27,16 @@
 | `climate.polarEdge` | 极地环流边界纬度 | 44–74 |
 | `climate.temperatureOffset` | 年均温偏移（℃，可为负） | -20–20 |
 | `climate.precipitationMultiplier` | 降水倍率 | 0.1–5 |
+| `planet.rotationHours` | 自转周期（小时）→ cfg.day | 0.5–240 |
+| `planet.yearDays` | 公转周期（地球日）→ cfg.yearDays | 1–4000 |
+| `planet.axialTilt` | 轴倾角（度）→ cfg.tilt | 0–90 |
+| `planet.solarConstant` | 恒星辐射（W/m²）→ cfg.flux | 500–2000 |
+| `planet.landFraction` | 陆地比例 → cfg.land | 0.05–0.95 |
+| `planet.tectonicActivity` | 构造活动强度 → cfg.activity | 0.2–3 |
+| `society.countryCount` | 国家与政体数量 → cfg.countries（整数） | 1–300 |
+| `society.cultureCount` | 文化数量 → cfg.cultures（整数） | 1–200 |
+| `society.languageCount` | 语言数量 → cfg.languages（整数） | 1–200 |
+| `society.religionCount` | 宗教数量 → cfg.religions（整数） | 1–100 |
 | `history.birthRate` | 出生倍率 | 0–1.5 |
 | `culture.assimilation` | 文化同化倍率 | 0–3 |
 | `religion.spread` | 信仰传播倍率 | 0–3 |
@@ -54,6 +64,8 @@
 人口三项在 `PopulationCapacity.bounds` 中以双精度计算：承载基线倍率先作用于自然承载范围；未显式指定 `population.eraCap` 时沿用时代上限（超出时按原比例缩放最低值）；`population.capMax` 最后夹住上下界。实际人口取上下界中点，可达到 50,000,000,000 等极大值而不经过 32 位截断；但地图密度权重与显示仍沿用原版 Float32/界面规则，不保证极大值下逐格密度精度。
 
 气候两项在 `Climate.derive` 中对升采样后的季节温度/降水统一施加（温度加偏移、降水乘倍率），之后的 `Tann/Pann`、雪线、季节胁迫、柯本/群系与下游水文均读取调整后的值；`Climate.simulate` 的原始月/季场不改写。当前只支持全局参数，尚不支持局地温度/降水场写入与视效联动。
+
+星球/社会十项规则写入 `Config.toCfg` 的最终物理与数量字段，覆盖问卷值并参与真实 `Planet.build` → `Climate.simulate/derive` → 水文/人文流程（同种子实测太阳常数、自转/公转周期、轴倾角、陆地比例、构造活动组合覆盖会改变真实气候派生结果）；各值范围由规则校验器强制，非法值在 `toCfg` 抛出 `运行时规则值无效`。自转/公转/轴倾角/陆地比例大幅改动可能使既有历史与文化的合理性变差，由作者自行承担观感与一致性风险。
 
 ### 人文资料
 

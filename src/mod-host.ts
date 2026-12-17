@@ -8,7 +8,7 @@
     type Permission = 'read' | 'write' | 'register' | 'render' | 'interact' | 'persist' | 'advance';
     type Intent = Json & { op?: unknown; target?: unknown };
     type PanelField = { id: string; label: string; type: 'number' | 'text' | 'select'; options?: string[]; default?: number | string };
-    type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[]; fields?: PanelField[] };
+    type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[]; fields?: PanelField[]; table?: { columns: string[]; rows: string[][] }; notice?: string };
     type ModuleState = { digest: string; stateSchema: number; state: Json; entities: Record<string, Record<string, Json>>; panel?: Panel; tick: number };
     type MetricBlock = { modId: string; scope: string; rows: Json[] };
     type Binding = { modId: string; modVersion: string; moduleId: string; digest: string };
@@ -407,7 +407,24 @@
                 return { id: f.id, label: f.label, type, ...(typeof f.default === 'string' ? { default: f.default } : {}) };
             });
         }
-        return { title: raw.title, rows, ...(actions ? { actions } : {}), ...(fields ? { fields } : {}) };
+        let table: { columns: string[]; rows: string[][] } | undefined;
+        if (raw.table !== undefined) {
+            if (!json(raw.table) || !Array.isArray(raw.table.columns) || raw.table.columns.length < 1 || raw.table.columns.length > 8
+                || raw.table.columns.some((c) => typeof c !== 'string' || c.length > 32)) fail('BAD_PANEL', '面板表格列定义无效');
+            if (!Array.isArray(raw.table.rows) || raw.table.rows.length > 64) fail('BAD_PANEL', '面板表格行数无效');
+            const columns = raw.table.columns as string[];
+            const tableRows = raw.table.rows.map((row) => {
+                if (!Array.isArray(row) || row.length !== columns.length || row.some((c) => typeof c !== 'string' || c.length > 80)) fail('BAD_PANEL', '面板表格行内容无效');
+                return (row as string[]).slice();
+            });
+            table = { columns: columns.slice(), rows: tableRows };
+        }
+        let notice: string | undefined;
+        if (raw.notice !== undefined) {
+            if (typeof raw.notice !== 'string' || raw.notice.length > 300) fail('BAD_PANEL', '面板提示无效');
+            notice = raw.notice;
+        }
+        return { title: raw.title, rows, ...(actions ? { actions } : {}), ...(fields ? { fields } : {}), ...(table ? { table } : {}), ...(notice !== undefined ? { notice } : {}) };
     }
     function sizeOf(v: unknown): number { return new TextEncoder().encode(JSON.stringify(v)).length; }
     function validateOutput(raw: Json, decl: ModuleDecl, hasPersist: boolean): Json {

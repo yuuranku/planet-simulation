@@ -421,7 +421,7 @@ test('no worker thread starts for init, bind or grants; only an authorized run s
 });
 
 test('declared actions need interact permission and undeclared phases are rejected before execution', async () => {
-  const p = packFor('act.pkg', { panel: { title: '菜单', rows: [], actions: [{ id: 'go', label: '执行' }], fields: [
+  const p = packFor('act.pkg', { panel: { title: '菜单', rows: [], actions: [{ id: 'go', label: '执行' }], notice: '这是一条受控提示', table: { columns: ['列A', '列B'], rows: [['x', '1'], ['y', '2']] }, fields: [
     { id: 'amount', label: '数量', type: 'number', default: 1 },
     { id: 'mode', label: '模式', type: 'select', options: ['a', 'b'], default: 'a' },
     { id: 'note', label: '备注', type: 'text' },
@@ -435,6 +435,9 @@ test('declared actions need interact permission and undeclared phases are reject
   const published = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
   assert.equal(published.revision, 1);
   assert.equal(published.panel.actions[0].id, 'go');
+  assert.equal(published.panel.notice, '这是一条受控提示');
+  assert.deepEqual(published.panel.table, { columns: ['列A', '列B'], rows: [['x', '1'], ['y', '2']] });
+  assert.throws(() => ModHost.validateOutput({ panel: { title: 't', rows: [], table: { columns: ['a'], rows: [['1', '2']] } } }, p.mod.logic[0], true), (e) => e.code === 'BAD_PANEL');
   await ModHost.revoke(w, p.mod, 'fixture', 'render');
   await assert.rejects(ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' }), (e) => e.code === 'PERMISSION');
   assert.equal(w.modRuntime.revision, 1);

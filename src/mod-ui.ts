@@ -4,7 +4,7 @@
     type Json = Record<string, unknown>;
     type AppLike = { state?: Json; data?: Json };
     type PanelField = { id: string; label: string; type: 'number' | 'text' | 'select'; options?: string[]; default?: number | string };
-    type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[]; fields?: PanelField[] };
+    type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[]; fields?: PanelField[]; table?: { columns: string[]; rows: string[][] }; notice?: string };
     type Decl = { id: string; phases: string[]; permissions: string[]; stateSchema: number; file?: string; sha256?: string; bytes?: number };
     type Mod = Json & { id: string; version: string; name?: string; logic?: Decl[] };
     type Scope = typeof globalThis & {
@@ -118,6 +118,21 @@
         const box = el('section', undefined, 'mr-panel');
         const h = el('strong', panel.title);
         box.append(h);
+        if (panel.notice) box.append(el('p', panel.notice));
+        if (panel.table) {
+            const table = el('table');
+            const head = el('thead'), headRow = el('tr');
+            for (const column of panel.table.columns) headRow.append(el('th', column));
+            head.append(headRow);
+            const body = el('tbody');
+            for (const row of panel.table.rows) {
+                const tr = el('tr');
+                for (const cell of row) tr.append(el('td', cell));
+                body.append(tr);
+            }
+            table.append(head, body);
+            box.append(table);
+        }
         for (const row of panel.rows) {
             const line = el('div');
             line.append(el('span', row.label + '：'), el('span', row.value));

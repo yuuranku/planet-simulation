@@ -1097,9 +1097,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
         }
         if (act === 'share' && appMain.data) {
-            const rec = await saveWorld();
-            if (rec)
-                await exportWorld(rec, 'saveAs');
+            // Exporter marks busy synchronously and checks the resolved record and save result.
+            await exportWorld(saveWorld(), 'saveAs');
         }
     });
     let toastT = 0;

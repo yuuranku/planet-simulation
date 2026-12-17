@@ -875,7 +875,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     // 各处显示“已关联的世界文件”；读取数据库失败时抛出，由调用处显示不可确认，不能当作未关联或未处理拒绝。
     async function fileInfo(key: string): Promise<{ name: string; needsConfirm: boolean }> {
         const h = await files.get(key);
-        return h ? { name: h.name || '', needsConfirm: exporter.requiresConfirmation(fileHandleKey(key), h) } : { name: '', needsConfirm: false };
+        return h ? { name: h.name || '', needsConfirm: await exporter.requiresConfirmation(fileHandleKey(key), h) } : { name: '', needsConfirm: false };
     }
     const fileInfoError = (message: string, error: unknown): void => {
         const info = G.WorldFileExport.worldFileErrorInfo(error);

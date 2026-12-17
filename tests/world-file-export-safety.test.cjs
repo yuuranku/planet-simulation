@@ -775,3 +775,29 @@ test('P0-02 新目标关联写入期间发生外部关联变更：旧代数确�
     assert.equal(h.writes('B.planet.zip').length, 1);
     assert.equal(h.exporter.isSaving(), false);
 });
+
+for (const mode of ['reference', 'clone', 'different', 'renamed', 'missing', 'throw', 'race']) {
+    test('P0-03 shared database identity ' + mode, async () => {
+        const api = await loadApi();
+        const db = createDatabase();
+        const links = api.createWorldFileLinks(db.open, undefined, VER, RULES);
+        const other = api.createWorldFileLinks(db.open, undefined, VER, RULES);
+        const events = [];
+        const a = makeHandle('world.planet.zip', events);
+        const b = mode === 'reference' ? a : makeHandle(mode === 'renamed' ? 'b.zip' : a.name, events);
+        if (mode !== 'missing') {
+            a.isSameEntry = async (h) => {
+                if (mode === 'throw') throw new Error('identity unavailable');
+                if (mode === 'race') await links.set(REC, a);
+                return h === b && (mode === 'clone' || mode === 'race');
+            };
+        }
+        const page = makeHarness(api, { links, pickSaveHandle: async () => a, confirmTarget: () => false }).exporter;
+        await page.exportWorld(REC, 'saveAs');
+        await other.set(REC, b);
+        events.length = 0;
+        await page.exportWorld(REC);
+        assert.equal(events.filter((e) => e[0] === 'write').length, ['reference', 'clone'].includes(mode) ? 1 : 0);
+        assert.equal(page.isSaving(), false);
+    });
+}

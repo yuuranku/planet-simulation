@@ -28,6 +28,7 @@ interface WorldExportStream {
 }
 
 interface WorldExportHandle {
+    isSameEntry?(other: WorldExportHandle): Promise<boolean>;
     readonly name?: string;
     createWritable(): Promise<WorldExportStream>;
     getFile?(): Promise<File>;
@@ -89,7 +90,7 @@ interface WorldExportCoordinator {
     exportWorld(source: unknown, mode?: string, extra?: unknown): Promise<boolean>;
     isSaving(): boolean;
     /** 界面据实提示：当前关联是否还需要用户确认才可自动更新；不修改关联，也不代替导出时的最终校验。 */
-    requiresConfirmation(linkKey: string, handle: WorldExportHandle): boolean;
+    requiresConfirmation(linkKey: string, handle: WorldExportHandle): Promise<boolean>;
 }
 
 interface WorldExportScope {
@@ -310,15 +311,15 @@ interface Window {
         const trustedTargets = new Map<string, TrustedTarget>();
         const linksRevision = (): number | null =>
             typeof deps.links.revision === 'function' ? deps.links.revision() : null;
-        const isTrustedTarget = (linkKey: string, handle: WorldExportHandle): boolean => {
+        const isTrustedTarget = async (linkKey: string, handle: WorldExportHandle): Promise<boolean> => {
             const entry = trustedTargets.get(linkKey);
-            if (!entry) return false;
-            if (entry.revision !== linksRevision()) {
-                trustedTargets.delete(linkKey);
+            if (!entry || entry.revision !== linksRevision()) return false;
+            try {
+                const same = entry.handle === handle || (await entry.handle.isSameEntry?.(handle)) === true;
+                return same && trustedTargets.get(linkKey) === entry && entry.revision === linksRevision();
+            } catch {
                 return false;
             }
-            // 真实 IDB 读取可能克隆出新的句柄对象；有版本代数时按代数与名称核对，无代数时只信同一对象。
-            return entry.revision === null ? entry.handle === handle : !!entry.name && entry.name === handle.name;
         };
         const rememberTarget = (linkKey: string, handle: WorldExportHandle, revision: number | null): void => {
             trustedTargets.set(linkKey, { handle, name: handle.name || '', revision });
@@ -404,7 +405,18 @@ interface Window {
                 if (linked) {
                     let confirmedNow = false;
                     const targetName = linked.name || '已关联文件';
-                    if (!isTrustedTarget(linkKey, linked)) {
+                    const previous = trustedTargets.get(linkKey);
+                    const revision = linksRevision();
+                    const trusted = await isTrustedTarget(linkKey, linked);
+                    if (revision !== linksRevision()) {
+                        deps.toast('文件关联已变化，请重新选择保存位置。', 8000);
+                        return false;
+                    }
+                    if (!trusted) {
+                        if (previous && previous.handle !== linked && previous.name === linked.name) {
+                            deps.toast('同名文件身份已变化或无法核实，本次未写入。请使用“另存为”重新选择文件。', 9000);
+                            return false;
+                        }
                         if (typeof deps.confirmTarget === 'function') {
                             const revisionBeforeConfirm = linksRevision();
                             let allowed = false;
@@ -559,7 +571,7 @@ interface Window {
         return {
             exportWorld,
             isSaving: () => pendingExports > 0,
-            requiresConfirmation: (linkKey, handle) => !isTrustedTarget(linkKey, handle),
+            requiresConfirmation: async (linkKey, handle) => !(await isTrustedTarget(linkKey, handle)),
         };
     }
 

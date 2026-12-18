@@ -1116,7 +1116,7 @@
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 190,
+      "colonAny": 188,
       "asAny": 5,
       "genericAny": 1
     },
@@ -1125,7 +1125,7 @@
       "asAny": 3
     },
     "src/ui/parts/main/03-body.ts": {
-      "colonAny": 218,
+      "colonAny": 210,
       "arrayAny": 1,
       "asAny": 3
     },

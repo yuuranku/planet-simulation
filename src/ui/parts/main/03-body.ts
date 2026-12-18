@@ -799,16 +799,21 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     }
     function worldThumb() { const c = planetCurrent() ? appMain.planetCanvas : null; if (!c)
         return ''; const t = document.createElement('canvas'); t.width = 224; t.height = 112; t.getContext('2d')!.drawImage(c, 0, 0, 224, 112); return t.toDataURL('image/jpeg', 0.72); }
-    async function saveWorld(silent: any = true, replacesKey?: any, earthArchive?: any, importedRecord?: any) {
+    async function saveWorld(silent = true, replacesKey?: string, earthArchive?: Blob, importedRecord?: Record<string, unknown>) {
         if (!appMain.data || !appMain.state)
             return;
         const key = G.Config.encode(appMain.state), list = loadSaved(), s = appMain.data.stats;
         const existing = importedRecord || recordOf(replacesKey || key, list);
-        const rec: any = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state, names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: appMain.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: appMain.people, name: appMain.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
+        const rec: Record<string, unknown> = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state, names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: appMain.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: appMain.people, name: appMain.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
         if (appMain.isBuiltinEarth()) rec.builtin = true;
-        const next = [rec, ...list.filter((w: any) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
-        appMain._lastSaveSucceeded = rec.builtin ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: any) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
+        const next = [rec, ...list.filter((w: { key?: string; engineVersion?: string; rulesVersion?: string | number }) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
+        appMain._lastSaveSucceeded = rec.builtin ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: Error) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
+        if (appMain._lastSaveSucceeded && G.WorldRepository) {
+            try {
+                await G.WorldRepository.mirrorRecords(loadSaved(), 'save');
+            } catch (e) { console.warn('世界保存镜像到统一仓库失败：', e); }
+        }
         if (appMain._lastSaveSucceeded && !silent)
             toastMain('已保存到“我的世界”');
         if (!mainDollar('savedPanel').hidden)
@@ -1019,13 +1024,18 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         record.names = { ...record.names, world: name };
         if (record.builtin ? !await G.WorldStore.saveEarth(record) : !await storeSaved(list))
             return;
+        if (G.WorldRepository) {
+            try {
+                await G.WorldRepository.mirrorRecords(loadSaved(), 'rename');
+            } catch (e) { console.warn('世界重命名镜像到统一仓库失败：', e); }
+        }
         if (appMain.state && G.Config.encode(appMain.state) === w.key && currentRecord(record)) {
             appMain.names.world = name;
             mainDollar('worldName').textContent = name;
         }
         return record;
     }
-    appMain.renameCurrentWorld = (name: any) => renameSavedWorld({ key: G.Config.encode(appMain.state), engineVersion: VER, rulesVersion: G.HumanRules.VERSION }, name);
+    appMain.renameCurrentWorld = (name: string) => renameSavedWorld({ key: G.Config.encode(appMain.state), engineVersion: VER, rulesVersion: G.HumanRules.VERSION }, name);
     mainDollar('savedBody').addEventListener('click', async (e: any) => {
         const list = loadSaved(), b = e.target.closest('button');
         if (!b)

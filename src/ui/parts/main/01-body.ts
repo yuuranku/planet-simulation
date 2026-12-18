@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1711r2');
+        worker = new Worker('core/worker.js?build=1711r3');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -383,7 +383,7 @@
         return Object.assign(promise, { requestId: id });
     }
     appMain.call = call;
-    appMain.cancelHistory = (id: any) => {
+    appMain.cancelHistory = (id: number) => {
         const request = pending.get(id);
         if (!request || request.type !== 'history')
             return;
@@ -391,7 +391,7 @@
         try {
             postMain({ type: 'historyCancel', id });
         }
-        catch (_: any) { /* Worker 已不可用 */ }
+        catch { /* Worker 已不可用 */ }
         request.reject(new DOMException('历史加载已取消', 'AbortError'));
     };
     appMain.generatePerson = async (request: any) => {

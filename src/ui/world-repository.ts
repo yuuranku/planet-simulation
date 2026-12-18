@@ -60,7 +60,7 @@ interface WorldRepositoryApi {
     collectDraftIds(rec: RepoRecord, links: Record<string, string>): string[];
     buildEntityIndex(records: RepoRecord[]): { byIdentity: Map<string, string>; byWorldId: Map<string, RepoRecord[]> };
     planDeletion(records: RepoRecord[], target: RepoRecord, links?: Record<string, string>): RepoDeletionPlan;
-    mirrorRecords(records: RepoRecord[], source: string): Promise<number>;
+    mirrorRecords(records: RepoRecord[], source?: string): Promise<number>;
     migrateLegacy(records: RepoRecord[]): Promise<{ worlds: number; assets: number; photos: number; cityLayouts: number; drafts: number }>;
     executeDeletion(plan: RepoDeletionPlan): Promise<void>;
     resumeDeletions(): Promise<number>;
@@ -82,6 +82,7 @@ interface WorldRepositoryScope {
     indexedDB: IDBFactory;
     fetch?: typeof fetch;
     WorldStore?: { openDb(name: string, version: number, store: string): Promise<IDBDatabase> };
+    WorldAssets?: { get(hash: string): Promise<Blob> };
     WorldRepository?: WorldRepositoryApi;
 }
 
@@ -321,7 +322,7 @@ interface WorldRepositoryScope {
         });
     }
 
-    async function mirrorRecords(records: RepoRecord[], source: string): Promise<number> {
+    async function putRecordRows(records: RepoRecord[]): Promise<number> {
         const index = buildEntityIndex(records);
         const entities: [string, RepoEntityRow][] = [];
         const versions: [string, RepoVersionRow][] = [];
@@ -338,7 +339,65 @@ interface WorldRepositoryScope {
         }
         await putAll<RepoEntityRow>('entities', entities);
         await putAll<RepoVersionRow>('versions', versions);
-        await putAll('meta', [[MIGRATION_KEY, { source, at: now, worlds: records.length }]]);
+        return now;
+    }
+
+    async function readLegacyEntries(name: string, storeName: string, keys: string[]): Promise<Map<string, unknown>> {
+        const out = new Map<string, unknown>();
+        if (!keys.length || !G.indexedDB) return out;
+        const db = await new Promise<IDBDatabase | null>((resolve) => {
+            const request = G.indexedDB.open(name);
+            request.onerror = () => resolve(null);
+            request.onblocked = () => resolve(null);
+            request.onsuccess = () => resolve(request.result);
+            request.onupgradeneeded = () => { request.result.close(); resolve(null); };
+        });
+        if (!db) return out;
+        try {
+            if (!db.objectStoreNames.contains(storeName)) return out;
+            const store = db.transaction(storeName, 'readonly').objectStore(storeName);
+            const values = await Promise.all(keys.map(k => req(store.get(k)).catch(() => undefined)));
+            keys.forEach((key, i) => {
+                if (values[i] !== undefined) out.set(key, values[i]);
+            });
+            return out;
+        } catch {
+            return out;
+        } finally { db.close(); }
+    }
+
+    async function mirrorMissingAssets(records: RepoRecord[]): Promise<number> {
+        const needed = new Set<string>();
+        for (const rec of records) {
+            for (const h of collectAssetHashes(rec)) needed.add(h);
+        }
+        if (!needed.size) return 0;
+        const existing = new Set((await getAllKeys('contents')).map(String));
+        const missing = [...needed].filter(h => !existing.has(h));
+        if (!missing.length) return 0;
+        const entries: [string, unknown][] = [];
+        const fromLegacy = await readLegacyEntries('planet-world-assets-1.4.3', 'assets', missing);
+        for (const h of missing) {
+            const blob = fromLegacy.get(h);
+            if (blob !== undefined) {
+                entries.push([h, blob]);
+                continue;
+            }
+            if (G.WorldAssets?.get) {
+                try {
+                    const fallback = await G.WorldAssets.get(h);
+                    if (fallback !== undefined) entries.push([h, fallback]);
+                } catch { /* 缺失原图时保留其余记录镜像 */ }
+            }
+        }
+        if (entries.length) await putAll('contents', entries);
+        return entries.length;
+    }
+
+    async function mirrorRecords(records: RepoRecord[], source = 'mirror'): Promise<number> {
+        const now = await putRecordRows(records);
+        await mirrorMissingAssets(records);
+        await putAll('meta', [['last-mirror', { source, at: now, worlds: records.length }]]);
         return records.length;
     }
 
@@ -359,35 +418,46 @@ interface WorldRepositoryScope {
             const values = await req(db.transaction(storeName, 'readonly').objectStore(storeName).getAll());
             keys.forEach((key, i) => out.set(key, values[i]));
             return out;
-        } catch {
-            return out;
         } finally { db.close(); }
     }
 
     async function migrateLegacy(records: RepoRecord[]): Promise<{ worlds: number; assets: number; photos: number; cityLayouts: number; drafts: number }> {
         const done = await getOne('meta', MIGRATION_KEY);
         if (done) return { worlds: records.length, assets: 0, photos: 0, cityLayouts: 0, drafts: 0 };
-        await mirrorRecords(records, 'legacy-worlds+assets');
+        await putRecordRows(records);
+        const existingContents = new Set((await getAllKeys('contents')).map(String));
         const assetDb = await readLegacyDb('planet-world-assets-1.4.3', 'assets');
         if (assetDb.size) {
             const entries: [string, unknown][] = [];
-            for (const [hash, blob] of assetDb) entries.push([String(hash), blob]);
+            for (const [hash, blob] of assetDb) {
+                const key = String(hash);
+                if (!existingContents.has(key)) {
+                    entries.push([key, blob]);
+                    existingContents.add(key);
+                }
+            }
             await putAll('contents', entries);
         }
         const photoDb = await readLegacyDb('planet-evidence-1', 'photos');
         if (photoDb.size) {
+            const existingPhotos = new Set((await getAllKeys('photos')).map(String));
             const entries: [string, unknown][] = [];
-            for (const [id, value] of photoDb) entries.push([String(id), value]);
+            for (const [id, value] of photoDb) {
+                const key = String(id);
+                if (!existingPhotos.has(key)) entries.push([key, value]);
+            }
             await putAll('photos', entries);
         }
         const cityDb = await readLegacyDb('world-atlas-city-layouts-v3', 'layouts');
         let cityCount = 0;
         if (cityDb.size) {
+            const existingCities = new Set((await getAllKeys('cityLayouts')).map(String));
             const entries: [string, unknown][] = [];
             for (const value of cityDb.values()) {
                 if (isRecord(value) && typeof value.worldId === 'string' && typeof value.cityId === 'string') {
-                    entries.push([JSON.stringify([value.worldId, value.cityId]), value]);
+                    const key = JSON.stringify([value.worldId, value.cityId]);
                     cityCount++;
+                    if (!existingCities.has(key)) entries.push([key, value]);
                 }
             }
             await putAll('cityLayouts', entries);
@@ -395,9 +465,17 @@ interface WorldRepositoryScope {
         const draftDb = await readLegacyDb('planet-creation-1', 'drafts');
         if (draftDb.size) {
             const entries: [string, unknown][] = [];
-            for (const [id, blob] of draftDb) entries.push(['draft:' + String(id), blob]);
+            for (const [id, blob] of draftDb) {
+                const key = 'draft:' + String(id);
+                if (!existingContents.has(key)) {
+                    entries.push([key, blob]);
+                    existingContents.add(key);
+                }
+            }
             await putAll('contents', entries);
         }
+        // 仅在全部旧库拷贝完成后落盘迁移完成标记，中途任意一步失败均可安全重跑补齐。
+        await putAll('meta', [[MIGRATION_KEY, { source: 'legacy-worlds+assets', at: Date.now(), worlds: records.length, assets: assetDb.size, photos: photoDb.size, cityLayouts: cityCount, drafts: draftDb.size }]]);
         return { worlds: records.length, assets: assetDb.size, photos: photoDb.size, cityLayouts: cityCount, drafts: draftDb.size };
     }
 

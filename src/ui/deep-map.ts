@@ -565,7 +565,7 @@ interface DeepMapScope {
         if(mode==='split'&&x<app.map.vw/2)return;
         const hit=hitAt(x,y);
         if(hit){locate(hit[2]);return}
-        const [gx,gy]=app.map.toGrid(x,y),{f,W,H,terrain,height,legend,seat,cities,provinces,countries}=layer;
+        const [gx,gy]=app.map.toGrid(x,y),{f,H,terrain,height,legend,seat,cities,provinces,countries}=layer;
         if(gy<0||gy>=H*f)return;
         const i=G.DeepRelief.cell(layer,gx/f,gy/f);
         const t=cities[seat[i]-1];

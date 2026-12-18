@@ -80,7 +80,7 @@
         const other = (old: any, pool: any) => { if (pool.length <= 1)
             return old && pool.includes(old) ? old : pool[0]; const i = pool.indexOf(old); return i < 0 ? pool[Math.floor(rnd() * pool.length)] : pool[(i + 1 + Math.floor(rnd() * (pool.length - 1))) % pool.length]; };
         let house = inherited ? prior[1] : S[Math.floor(rnd() * S.length)];
-        const dynastyParent = dp && polities[dp.id], dynastyPrior = dynastyParent && datedName(dynastyParent.houses || [], q.born);
+        const dynastyParent = dp && polities[dp.id];
         if (!rp && dynastyParent) { // 同一法统里近几朝用过的家族不再重复（不会出现第四个“阿契美尼德王朝”）
             const recent = new Set();
             let a = dynastyParent;

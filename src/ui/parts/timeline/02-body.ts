@@ -425,7 +425,7 @@
         cand.sort((a: any, b: any) => b[0] - a[0]);
         const kept: any = [], named = [];
         let nd: any = 0, nn: any = 0;
-        for (const [sc, i, p, sx0, sy, capP0] of cand) {
+        for (const [, i, p, sx0, sy, capP0] of cand) {
             const pin = i === cardCity;
             if (nd >= dotBudget && !pin)
                 break;
@@ -1114,7 +1114,7 @@
         const govHtml = steps.length ? sec('官制沿革', '<span id="tlFocusGovStyle"></span>', `<ol class="tf-steps">${steps.map((g: any, i: any) => `<li data-year="${g[0]}" data-end="${i + 1 < steps.length ? steps[i + 1][0] : end + 1}"><i>${ord(i)}</i><span>${escTl(g[1])}</span><b>${shortDate(g[0])}</b></li>`).join('')}</ol>`) : '';
         // 君主世系：族谱竖线 + 在位长短
         const rulerChanged = !!q.creationCurrent?.rulerUnresolved;
-        const R = q.rulers || [], RS = R.slice(0, 160), rEnd = (i: any) => i + 1 < R.length ? R[i + 1][0] : end, maxReign = Math.max(1, ...RS.map((r: any, i: any) => rEnd(i) - r[0]));
+        const R = q.rulers || [], rEnd = (i: any) => i + 1 < R.length ? R[i + 1][0] : end;
         const rName = (s: any) => { const t = String(s).split(' '); return t.length === 2 ? `<em>${escTl(t[0])}</em>${escTl(t[1])}` : escTl(s); };
         const HS = q.houses, manyHouses = HS.length > 1; // 一个国家的历代统治家族
         // 君主世系：上面一条按年代排开的王朝色带（竖线为当前年份），下面按王朝分组，每组可展开看历代君主

@@ -366,7 +366,7 @@
     function formation(H: any, c: any, state: any) {
         const A = c.forces.attacker, D = c.forces.defender, ca = rgbOf(H, c.attacker), cd = rgbOf(H, c.defender), ka = colorOf(H, c.attacker), kd = colorOf(H, c.defender);
         const t = state.time, ph = state.phase, done = state.finished, won = c.status === 'won', pre = ph === 'muster' || ph === 'march';
-        const tac = new Set((c.tactics || []).map((x: any) => x.id)), W = 320, S = c.siege, ids: any[] = [];
+        const tac = new Set((c.tactics || []).map((x: any) => x.id)), W = 320, S = c.siege;
         const sa = state.attacker, sd = state.defender, fa = arrange(A, sa), fd = arrange(D, sd);
         const loseA = done && !won, loseD = done && won;
         let body = '', caption: string[] = [];

@@ -37,7 +37,7 @@
                 const ray=rays[j], near=elev[at(ray[0])], a=elev[at(ray[1])], b=elev[at(ray[2])];
                 const i=at(ray[3]), far=at(ray[4]);
                 inner+=near>0;
-                rim+=((a>0) as any)+((b>0) as any);
+                rim+=((a>0))+((b>0) as any);
                 outer+=elev[i]>0;
                 mountains+=clamp((a+b)/1800,0,1);
                 if (!basin && (elev[i]>0 || inland[i] || elev[far]>0 || inland[far])) continue;
@@ -61,7 +61,7 @@
     }
 
     function carve(P: any,center: any,radius: number,age: number,basin: boolean,noise: any,rnd: any) {
-        const { W,H,elev } = P, step = tau/W, arc = radius*step;
+        const { W,elev } = P, step = tau/W, arc = radius*step;
         const { x:cx,y:cy,s,c,phase } = center, ca = Math.cos(phase), sa = Math.sin(phase);
         const dy = Math.ceil(radius*1.9)+3;
         const dx = Math.ceil(Math.asin(Math.min(1,Math.sin(1.9*arc)/c))/step)+3;

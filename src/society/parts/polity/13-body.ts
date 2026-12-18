@@ -1,6 +1,6 @@
         // ---------- 国家的户口：每十年按当年疆域合计；同一片疆土上的户口大增大减写进编年史，并写明是谁、为什么 ----------
         let prevCum: any = null, prevCum2: any = null, prevCumYear = -1;
-        function trackPolityPop(y: any) {
+        function trackPolityPop(y: number) {
             const pop = new Float64Array(PPol.length), regs = new Map();
             for (let r = 1; r <= nR; r++) {
                 const p = owner[r];
@@ -12,7 +12,7 @@
                     regs.set(p, L = []);
                 L.push(r);
             }
-            for (const [p, L] of regs) {
+            for (const [p] of regs) {
                 const q = PPol[p];
                 (q.pops || (q.pops = [])).push(y, Math.round(pop[p]));
             }

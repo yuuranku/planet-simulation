@@ -16,7 +16,7 @@
       "arrayAny": 2
     },
     "src/citygen/city-detail.ts": {
-      "colonAny": 1180,
+      "colonAny": 1162,
       "arrayAny": 44,
       "genericAny": 35,
       "doubleAssert": 1
@@ -36,7 +36,7 @@
       "arrayAny": 10
     },
     "src/citygen/city-site.ts": {
-      "colonAny": 828,
+      "colonAny": 823,
       "arrayAny": 4
     },
     "src/citygen/city-style.ts": {
@@ -62,7 +62,7 @@
       "asAny": 4
     },
     "src/sim/ancient-fault.ts": {
-      "colonAny": 46,
+      "colonAny": 45,
       "arrayAny": 1
     },
     "src/sim/ancient-placement.ts": {
@@ -72,10 +72,10 @@
     },
     "src/sim/ancient-sea.ts": {
       "colonAny": 17,
-      "asAny": 2
+      "asAny": 1
     },
     "src/sim/ancient-uplands.ts": {
-      "colonAny": 7
+      "colonAny": 6
     },
     "src/sim/borders.ts": {
       "colonAny": 167,
@@ -83,12 +83,12 @@
       "genericAny": 1
     },
     "src/sim/city-input.ts": {
-      "colonAny": 234,
+      "colonAny": 233,
       "arrayAny": 5,
       "asAny": 1
     },
     "src/sim/citysite.ts": {
-      "colonAny": 152,
+      "colonAny": 151,
       "genericAny": 10,
       "arrayAny": 19
     },
@@ -114,7 +114,7 @@
       "arrayAny": 3
     },
     "src/sim/deep-atlas.ts": {
-      "colonAny": 124,
+      "colonAny": 123,
       "asAny": 1,
       "arrayAny": 2
     },
@@ -145,7 +145,7 @@
       "colonAny": 9
     },
     "src/sim/naturals.ts": {
-      "colonAny": 135,
+      "colonAny": 134,
       "arrayAny": 4,
       "genericAny": 1
     },
@@ -158,7 +158,7 @@
       "asAny": 2
     },
     "src/sim/parts/climate/03-body.ts": {
-      "colonAny": 17,
+      "colonAny": 16,
       "asAny": 1
     },
     "src/sim/parts/creation/01-body.ts": {
@@ -171,7 +171,7 @@
       "genericAny": 4
     },
     "src/sim/parts/creation/03-body.ts": {
-      "colonAny": 92,
+      "colonAny": 91,
       "arrayAny": 5
     },
     "src/sim/parts/creation/04-body.ts": {
@@ -375,7 +375,7 @@
       "arrayAny": 3
     },
     "src/society/history/church.ts": {
-      "colonAny": 27
+      "colonAny": 26
     },
     "src/society/history/cities.ts": {
       "colonAny": 134
@@ -384,21 +384,21 @@
       "doubleAssert": 1
     },
     "src/society/history/dawn.ts": {
-      "colonAny": 86
+      "colonAny": 85
     },
     "src/society/history/dejure.ts": {
-      "colonAny": 104,
+      "colonAny": 103,
       "arrayAny": 6
     },
     "src/society/history/domestic-roads.ts": {
       "colonAny": 57
     },
     "src/society/history/heritage.ts": {
-      "colonAny": 62,
+      "colonAny": 61,
       "arrayAny": 5
     },
     "src/society/history/index.ts": {
-      "colonAny": 70
+      "colonAny": 69
     },
     "src/society/history/magic-civil.ts": {
       "colonAny": 41,
@@ -429,7 +429,7 @@
       "arrayAny": 3
     },
     "src/society/history/works-geo.ts": {
-      "colonAny": 49
+      "colonAny": 48
     },
     "src/society/history/works-sim.ts": {
       "colonAny": 80,
@@ -455,7 +455,7 @@
       "colonAny": 17
     },
     "src/society/life.ts": {
-      "colonAny": 297,
+      "colonAny": 292,
       "arrayAny": 2
     },
     "src/society/magic.ts": {
@@ -517,7 +517,7 @@
       "colonAny": 6
     },
     "src/society/parts/polity/13-body.ts": {
-      "colonAny": 5
+      "colonAny": 4
     },
     "src/society/parts/polity/14-body.ts": {
       "colonAny": 59,
@@ -540,12 +540,12 @@
       "asAny": 1
     },
     "src/society/parts/polity/19-body.ts": {
-      "colonAny": 49,
+      "colonAny": 48,
       "arrayAny": 4,
       "asAny": 2
     },
     "src/society/parts/polity/20-body.ts": {
-      "colonAny": 13
+      "colonAny": 12
     },
     "src/society/parts/polity/21-body.ts": {
       "colonAny": 19
@@ -623,11 +623,11 @@
     },
     "src/society/parts/society/05-body.ts": {
       "suppressIgnore": 1,
-      "colonAny": 10
+      "colonAny": 9
     },
     "src/society/parts/society/07-body.ts": {
       "suppressIgnore": 1,
-      "colonAny": 39,
+      "colonAny": 38,
       "asAny": 2,
       "genericAny": 4,
       "arrayAny": 4
@@ -664,7 +664,7 @@
     },
     "src/society/parts/society/14-body.ts": {
       "suppressIgnore": 1,
-      "colonAny": 44,
+      "colonAny": 42,
       "asAny": 4,
       "arrayAny": 7,
       "genericAny": 1
@@ -744,7 +744,7 @@
       "asAny": 1
     },
     "src/town/castle-grounds.ts": {
-      "colonAny": 72,
+      "colonAny": 71,
       "arrayAny": 17,
       "asAny": 6,
       "genericAny": 1
@@ -842,7 +842,7 @@
       "colonAny": 4
     },
     "src/town/lab/render.ts": {
-      "colonAny": 31,
+      "colonAny": 30,
       "genericAny": 6,
       "arrayAny": 2
     },
@@ -928,12 +928,12 @@
       "asAny": 3
     },
     "src/town/skeleton.ts": {
-      "colonAny": 2306,
+      "colonAny": 2303,
       "asAny": 47,
       "arrayAny": 189
     },
     "src/town/stronghold.ts": {
-      "colonAny": 13,
+      "colonAny": 12,
       "arrayAny": 1
     },
     "src/town/styles.ts": {
@@ -970,7 +970,7 @@
       "colonAny": 23
     },
     "src/ui/city.ts": {
-      "colonAny": 59
+      "colonAny": 58
     },
     "src/ui/compo-map.ts": {
       "colonAny": 57,
@@ -1012,8 +1012,7 @@
       "genericAny": 6
     },
     "src/ui/export-worker.ts": {
-      "colonAny": 39,
-      "arrayAny": 1,
+      "colonAny": 38,
       "asAny": 1
     },
     "src/ui/fort-lifecycle.ts": {
@@ -1073,9 +1072,9 @@
       "asAny": 3
     },
     "src/ui/military-panel.ts": {
-      "colonAny": 106,
+      "colonAny": 105,
       "genericAny": 24,
-      "arrayAny": 5
+      "arrayAny": 4
     },
     "src/ui/military-settings.ts": {
       "colonAny": 34
@@ -1127,7 +1126,7 @@
       "asAny": 1
     },
     "src/ui/parts/map/02-body.ts": {
-      "colonAny": 318,
+      "colonAny": 317,
       "asAny": 3
     },
     "src/ui/parts/map/03-body.ts": {
@@ -1138,7 +1137,7 @@
       "asAny": 2
     },
     "src/ui/parts/timeline/02-body.ts": {
-      "colonAny": 364,
+      "colonAny": 362,
       "arrayAny": 1
     },
     "src/ui/parts/timeline/03-body.ts": {
@@ -1196,7 +1195,7 @@
       "colonAny": 1
     },
     "src/ui/species-lib.ts": {
-      "colonAny": 56,
+      "colonAny": 53,
       "asAny": 1
     },
     "src/ui/terrain-analysis.ts": {
@@ -1214,7 +1213,7 @@
       "colonAny": 3
     },
     "src/ui/wizard.ts": {
-      "colonAny": 107,
+      "colonAny": 106,
       "doubleAssert": 1
     },
     "src/ui/world-store.ts": {

@@ -127,7 +127,7 @@ interface Window {
         app.map.draw();
     }
     // ---------- 关塞布局页（iframe）：世界推演提供关塞输入 ----------
-    let frame: any = null, frameReady: any = null, pendingIdx: any = null;
+    let frame: any = null, frameReady: any = null;
     function ensureFrame() {
         if (frame)
             return frameReady;
@@ -492,7 +492,6 @@ interface Window {
             currentWonder = null;
             currentWork = null;
             currentNatural = null;
-            pendingIdx = null;
             currentLocation = {column:c.x, row:c.y};
             if (G.TownView && G.TownView.isOpen) G.TownView.close();
             if ($('cityGenBox')) $('cityGenBox').hidden = true;
@@ -523,7 +522,6 @@ interface Window {
         currentWonder = null;
         currentWork = null;
         currentNatural = null;
-        pendingIdx = null;
         currentLocation = { column: fort.x, row: fort.y };
         if (G.TownView && G.TownView.isOpen)
             G.TownView.close();
@@ -583,7 +581,6 @@ interface Window {
         currentWork = null;
         currentNatural = null;
         currentLocation = null;
-        pendingIdx = null;
         if ($('cityGenBox'))
             $('cityGenBox').hidden = true;
         if ($('cityCard'))

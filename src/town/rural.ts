@@ -307,7 +307,7 @@
     };
     const cc = Math.max(12, 2 * half / 620), cn = Math.ceil(2 * half / cc) + 1, cover = new Uint8Array(cn * cn);
     const nzF = noise2(hash32(seed, "forest")), nzA = noise2(hash32(seed, "arable")), nzW = noise2(hash32(seed, "wet"));
-    const cultR = Math.max(900, builtR * 2.2 + 900), villR = 650, agri = Math.max(0.1, cl.agri), veg = cl.veg;
+    const cultR = Math.max(900, builtR * 2.2 + 900), agri = Math.max(0.1, cl.agri), veg = cl.veg;
     const east = axes.culture === "east", mid = axes.culture === "mideast";
     const fieldSlope = east ? 0.1 : 0.12, terraceSlope = east || p.terraces ? 0.3 : 0;
     const gardenR = mid ? 95 : east ? 65 : 50, nzG = noise2(hash32(seed, "garden"));

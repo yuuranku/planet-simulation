@@ -2,7 +2,7 @@
 (function (G: any) {
     'use strict';
     const tau=2*Math.PI, clamp=(v: any,a: any,b: any)=>Math.max(a,Math.min(b,v));
-    const pct=(v: any): any=>Math.round(clamp(v,0,100));
+    const pct=(v: any)=>Math.round(clamp(v,0,100));
     const charts: any = {
         cave:[
             ['实岩墙','#302b36',false],['主洞厅','#946c54'],['洞台','#c99868'],['狭道','#795c51'],
@@ -168,7 +168,7 @@
         seabed:['碧沙','涌月','苍鲸','星螺','白浪','夏潮','海萤','燕鳐','飞沫','绯珊','珠母','流银','青鳞','海樽','靛蓝','幽鲸','虹帆','沉星','珀砂','暖流']
     };
     function chooseCities(D: any,cos: any,grade: any,rnd: any,aquatic: any) {
-        const {W,H,terrain,legend,water,food,heat,ore,height,flow}=D, cave=D.kind==='cave';
+        const {W,terrain,legend,water,food,heat,ore,height,flow}=D, cave=D.kind==='cave';
         if(!D.species.length){D.cities=[];return;}
         const founded=D.species.map(()=>0);
         const bins=new Map(), width=Math.max(4,Math.floor(W/52));

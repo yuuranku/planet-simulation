@@ -173,7 +173,6 @@
         return best != null ? definition(h, cfg, best) : null;
     }
     function rollName(h: any,cfg: any,culture: any,seed: any,sex: any,region: any,t: number,speciesId: any) { const lib = definition(h, cfg, Number(culture)) || (region != null ? borrowedLib(h, cfg, region, t, speciesId) : null); return nameOf(lib, random(String(seed) + ':name:' + (sex || ''))).full; }
-    function rollNameUnused(h: any,cfg: any,culture: any,seed: any,sex: any) { const lib = definition(h, cfg, Number(culture)); return nameOf(lib, random(String(seed) + ':name:' + (sex || ''))).full; }
     const birthYearOf = (request: any) => request.mode === 'resident' ? Math.floor(request.year) - request.age : request.birthYear ?? Math.floor(request.year);
     function chooseBirthday(h: any,req: any,cal: any) {
         if (req.birthDay !== null && req.birthDay !== undefined && req.birthDay !== '')
@@ -359,13 +358,13 @@
             selection: { kind: 'legendary', survivalThroughYear: Math.min(h.E, Math.max(req.mode === 'resident' ? Math.floor(req.year) : 0, birthYear + Math.floor(Math.min(biology.maturity + 18, biology.oldAge) / cal.earthYearsPerYear))), rule: '在种族寿命内，条件选取度过早年日常死亡风险的个人；战场、瘟疫与刑狱仍可终止人生' },
             story: { path: pathId, role: pathId, title: PATH.title, goal: PATH.goal, temperament: temper.label, disposition: temper.id, status: 'growing', fame: 0, rank: -1, journeys: [], works: [], navigationCalls: 0 } };
         const p = record;
-        let clock = opts.birthTime, health = 90 + rnd() * 10, wealth = wealth0, fame = 0, rank = -1, role = pathId, serving = -1, servedSince: any = null, education = 'none', occupation = null, married = false, children = 0, retired = false, nextAction = Infinity, minister = false, rebelName: any = null, captiveUntil = -1, lastStay = clock;
+        let clock = opts.birthTime, health = 90 + rnd() * 10, wealth = wealth0, fame = 0, rank = -1, role = pathId, serving = -1, servedSince: any = null, education = 'none', occupation = null, married = false, children = 0, retired = false, nextAction = Infinity, minister = false, rebelName: any = null, lastStay = clock;
         let currentCulture = group.culture, currentReligion = group.religion, lastOwner = place.owner, lastRegionFaith = Q().logAt(h.relLog, place.region, clock), service: any = null, navCalls = 0;
         const landings = (id: any) => { const c = h.cities[id]; let dx = h.cx[c.r] - c.x; if (dx > W / 2)
             dx -= W; if (dx < -W / 2)
             dx += W; const dy = h.cy[c.r] - c.y, l = Math.hypot(dx, dy), out = l > .5 ? [{ x: c.x + dx / l * 1.5, y: c.y + dy / l * 1.5 }] : []; for (const [a, b] of [[0, 1], [-1, 0], [-2, -2], [2, 2], [0, -1], [1, 0]])
             out.push({ x: c.x + a, y: c.y + b }); return out; };
-        const probed = new Set<number>(), blocked = new Set<string>(), seenWorld = new Set<unknown>(), seenFamine = new Set<string>(), pendingOutcomes: LifeOutcomeTask[] = [], served = new Map<number, { name: string; from: number }>(), works: { title: string; form: string }[] = [], branches: string[] = [], preached: { r: number; f: number; before: number; name: string }[] = [];
+        const probed = new Set<number>(), blocked = new Set<string>(), seenWorld = new Set<unknown>(), pendingOutcomes: LifeOutcomeTask[] = [], served = new Map<number, { name: string; from: number }>(), works: { title: string; form: string }[] = [], branches: string[] = [], preached: { r: number; f: number; before: number; name: string }[] = [];
         const residentEnd = req.mode === 'resident' ? (G.HistoryDate.index(req.year) + 1) / 12 : -Infinity, locked = () => clock < residentEnd;
         const W = idx.W, dist = (a: { x: number; y: number }, b: { x: number; y: number }): number => { let dx = Math.abs(a.x - b.x); dx = Math.min(dx, W - dx); return Math.hypot(dx, a.y - b.y); };
         const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length) % a.length], chance = (x: number): boolean => rnd() < x, clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
@@ -1650,7 +1649,6 @@
             const old = age >= biology.oldAge;
             if (!old && nextAction < year + 1 && !locked() && health > 20) {
                 clock = Math.max(clock, nextAction, year + rnd() * .15);
-                const before = p.events.length;
                 try {
                     (ACT[role] || ACT['wanderer'])();
                 }

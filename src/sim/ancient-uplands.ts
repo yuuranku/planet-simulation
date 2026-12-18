@@ -8,7 +8,7 @@
         return v*v*(3-2*v);
     }
     function profile(kind: string,age: number) {
-        const {sin,cos,abs,sqrt,hypot,max,min,round}=Math;
+        const {sin,cos,abs,hypot,max,round}=Math;
         if(kind==='spine')return (u: number,v: number)=>{
             // 先求弯曲的中轴，再沿两侧展开不等长的肋弓。向尾部逐渐收小。
             const y=v-.095*sin(u*4)-.036*sin(u*8);
@@ -77,7 +77,7 @@
         const {x,y,phase,f,z}=selected;
         const span=Math.ceil(1.28*radius), sx=Math.ceil(span/f.cos*1.2);
         if(kind==='pearls')P.lakeSeed ||= new Uint8Array(W*H);
-        let peak=0,anchor: any;
+        let peak=0,anchor: { x: number; y: number } | undefined;
         for(let j=-span;j<=span;j++){
             const row=y+j;
             if(row<0 || row>=H)continue;

@@ -135,7 +135,7 @@
                     target = i;
                     break;
                 }
-                const x = i % W, y = Math.floor(i / W), p = center(i), hi = half(i);
+                const x = i % W, y = Math.floor(i / W), hi = half(i);
                 for (let dy = -1; dy <= 1; dy++)
                     for (let dx = -1; dx <= 1; dx++) {
                         if (!dx && !dy || y + dy < 0 || y + dy >= H)

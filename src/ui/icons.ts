@@ -87,10 +87,6 @@
         const px = x + rr * Math.cos(a), py = y + rr * Math.sin(a);
         i ? c.lineTo(px, py) : c.moveTo(px, py);
     } c.closePath(); }
-    const starD = (x: number, y: number, R: number, r: number, n: number) => { let d = ''; for (let i = 0; i < 2 * n; i++) {
-        const a = -Math.PI / 2 + i * Math.PI / n, rr = i % 2 ? r : R;
-        d += (i ? 'L' : 'M') + (x + rr * Math.cos(a)).toFixed(2) + ' ' + (y + rr * Math.sin(a)).toFixed(2);
-    } return d + 'Z'; };
     const hexD = (x: number, y: number, R: number) => { let d = ''; for (let i = 0; i < 6; i++) {
         const a = -Math.PI / 2 + i * Math.PI / 3;
         d += (i ? 'L' : 'M') + (x + R * Math.cos(a)).toFixed(2) + ' ' + (y + R * Math.sin(a)).toFixed(2);

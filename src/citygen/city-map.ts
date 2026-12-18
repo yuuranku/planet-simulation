@@ -1031,7 +1031,7 @@ interface CityMapCreateOptions {
                 WorldAtlasCityStyle.apply(container, layout);
                 WorldAtlasCityStyle.grain(viewport);
             }
-            const messages: string[] = [], capacity = layout.cityPlan.housingCapacity;
+            const messages: string[] = [];
             // 不再提示住宅安置数量（地形限制属正常情况）
             if (recipe.localSite.railwayStatus?.state === 'unconnected')
                 messages.push('当地地形未找到可行车站，铁路保留至城外。');

@@ -94,7 +94,7 @@
         const t3 = Date.now();
         // 区块边界在全分辨率地形上按“山川形便”细化：沿山脊与大河，平原上有自然的犬牙交错
         progress && progress('历史 · 山川形便', 0.972);
-        const P = world.P, Hy = world.Hy, Cl = world.Cl, FW = P.W, FH = P.H;
+        const P = world.P, Hy = world.Hy, Cl = world.Cl, FW = P.W;
         const half = new Int32Array(h.N);
         for (let i = 0; i < h.N; i++)
             half[i] = R.regionOf[i] > 0 ? R.regionOf[i] : -2;
@@ -119,7 +119,7 @@
             // Move only the changed border pixels of each historical district. Each
             // receiving district grows from its own land, carrying its province and
             // complete recorded succession into the same pixels on the timeline.
-            const changed: any = [];
+            const changed = [];
             for (let f = 0; f < regionF.length; f++)
                 if (ownerOf(regionF[f]) !== countries[f])
                     changed.push(f);

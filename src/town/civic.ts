@@ -440,7 +440,7 @@ type CivicFrame = {
       const tv = 0.44, sw = Math.min(5, W2 * 0.03);
       street(0.5 - u(sw), 0.5 + u(sw), tv, 0.985);
       street(0.04, 0.96, tv - v(sw), tv + v(sw));
-      const pr = [0.38, 0.62, 0.07, tv - v(sw) - 0.025], pw = pr[1] - pr[0], pd = pr[3] - pr[2], th = Math.min(7, pw * W2 * 0.22);
+      const pr = [0.38, 0.62, 0.07, tv - v(sw) - 0.025], pw = pr[1] - pr[0], th = Math.min(7, pw * W2 * 0.22);
       box(pr[0], pr[1], pr[2], pr[2] + v(th * 1.4), ROOF.gable, stone, 4, 0);
       box(pr[0], pr[0] + u(th), pr[2] + v(th * 1.4), pr[3], ROOF.gable, stone, 2, 1);
       box(pr[1] - u(th), pr[1], pr[2] + v(th * 1.4), pr[3], ROOF.gable, stone, 2, 1);

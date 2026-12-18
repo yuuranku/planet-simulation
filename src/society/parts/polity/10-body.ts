@@ -29,7 +29,7 @@
             ev(y, 'uncrown', { p, q: by, r: q.cap, why }); }
         const KINGN = Math.max(4, Math.round(3 * scale)); // 由公国晋为王国的规模
         function crownStep(y: any, alivePs: any, cs: any) {
-            for (const [s, p] of [...crownOf])
+            for (const [, p] of [...crownOf])
                 if (PPol[p].died !== null)
                     uncrown(p, PPol[p].died);
             const top = new Map();

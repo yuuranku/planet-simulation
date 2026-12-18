@@ -276,7 +276,6 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         // Draw in one physical metric. Applying unequal map-cell axes directly
         // to SVG strokes made horizontal and vertical walls different thicknesses.
         const sourcePlan = preparedPlan || plan(recipe, { grid }), m = recipe.urban.gridCellKilometres, scalar = sourcePlan.gridCellKilometres, drawScale = { column: m.column / scalar, row: m.row / scalar }, project = (p: CityDetailPt) => ({ column: (p.column - origin.column) * drawScale.column, row: (p.row - origin.row) * drawScale.row }), cityPlan = drawingPlan(sourcePlan, origin, drawScale), drawing = svg('g', { class: 'city-physical-drawing', transform: `scale(${1 / drawScale.column} ${1 / drawScale.row})` });
-        const historical = ['tribal', 'ancient', 'medieval', 'early-modern', 'preindustrial'].includes(recipe.era);
         const palette = global.WorldAtlasCityCharacter.mapPalette;
         city.setAttribute('data-geometry-origin-column', origin.column);
         city.setAttribute('data-geometry-origin-row', origin.row);
@@ -755,7 +754,6 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             appendWallPaint(group, walls, cityPlan, width, 'city-' + name + '-walls');
         }
         for (const plaza of cityPlan.plazas.filter((p: any) => p.precinct)) {
-            const d = plaza.walls.map((p: any) => pathData(p, false)).join(' ');
             appendWallPaint(group, plaza.walls, cityPlan, cityPlan.streetWidths.collector * 1.9, 'city-palace-precinct');
         }
         group.appendChild(svg("path", { class: "city-wall-towers", "data-wall-tower-count": cityPlan.towers.length,
@@ -2222,45 +2220,6 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                 return false;
             } };
     }
-    function defensiveDitches(request: any, fortress: any, innerParcels: any, toWorld: (point: any) => any, _streets: any, landmarks: any): any {
-        const site = request.recipe.localSite;
-        if (!site || !request.character.defence.layers || !['plain', 'hills'].includes(site.form.kind))
-            return [];
-        const candidates = [];
-        if (fortress?.moatEligible)
-            candidates.push({ points: fortress.clearancePoints, name: request.character.prefix + '卫城' });
-        if (request.character.capital && innerParcels.length) {
-            const points = innerParcels.flatMap((p: any) => p.map(toWorld)), sorted = points.map((p: any) => ({ x: p.column, y: p.row })).sort((a: CityDetailXY, b: CityDetailXY) => a.x - b.x || a.y - b.y), cross = (a: CityDetailXY, b: CityDetailXY, c: CityDetailXY) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x), lower = [], upper = [];
-            for (const p of sorted) {
-                while (lower.length > 1 && cross(lower.at(-2), lower.at(-1), p) <= 0)
-                    lower.pop();
-                lower.push(p);
-            }
-            for (const p of sorted.slice().reverse()) {
-                while (upper.length > 1 && cross(upper.at(-2), upper.at(-1), p) <= 0)
-                    upper.pop();
-                upper.push(p);
-            }
-            candidates.push({ points: lower.slice(0, -1).concat(upper.slice(0, -1)).map(p => ({ column: p.x, row: p.y })), name: '内城' });
-        }
-        const result = [], metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns);
-        for (const candidate of candidates) {
-            if (candidate.points.length < 3)
-                continue;
-            const centre = polygonCentre(candidate.points.map((p: CityDetailPt) => ({ x: p.column, y: p.row }))), points = candidate.points.map((p: CityDetailPt) => {
-                const dx = p.column - centre.x, dy = p.row - centre.y, len = Math.hypot(dx, dy);
-                return { column: p.column + dx / len * .024 / metric, row: p.row + dy / len * .024 / metric };
-            });
-            if (!points.every((p: any, i: number) => segmentOnLand(p, points[(i + 1) % points.length], request.recipe)) || landmarks.some((l: any) => polygonNearRoute(l.compoundPoints, points.concat(points[0]), .012 / metric)))
-                continue;
-            const foundation = foundationAt(points, request.recipe);
-            if (foundation.reliefMetres > 8)
-                continue;
-            const wet = foundation.reliefMetres < 1.8 && site.channels.length > 0, widthMetres = candidate.name === '内城' ? 18 : 12;
-            result.push({ points, name: candidate.name + (wet ? '护城河' : '防御壕'), wet, widthMetres, crossings: [], foundation });
-        }
-        return result;
-    }
     function ditchCrossings(moat: any, streets: any, request: any): any {
         const crossings: any[] = [], { m } = defenceMetric(request), metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns), widths = streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns), points = moat.points;
         for (const street of streets.filter((street: any) => street.kind !== 'rail'))
@@ -2281,66 +2240,6 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                     crossings.push({ streetId: street.id, center, widthMetres, points: [-1, 1].map(sign => ({ column: center.column + dx / len * half * sign, row: center.row + dy / len * half * sign })) });
                 }
         return crossings;
-    }
-    function createBarbicans(gates: any, request: any, widths: any): any {
-        const courts = [], { m, distance, shift } = defenceMetric(request), width = widths.arterial * (m.column + m.row) * .5, depth = Math.max(width * 4, .065), opening = width * .9, roads = [...(request.recipe.transport?.corridors || []), ...(request.recipe.localSite?.ruralRoads || [])].filter(road => road.kind === 'road');
-        for (const gate of gates.filter((g: any) => g.layer === 'outer')) {
-            if (courts.length >= 4)
-                break;
-            const normal = gate.outward, tangent = { x: -normal.y, y: normal.x }, local = (p: CityDetailPt) => {
-                const x = (p.column - gate.center.column) * m.column, y = (p.row - gate.center.row) * m.row;
-                return { x: x * tangent.x + y * tangent.y, y: x * normal.x + y * normal.y };
-            }, at = (x: number, y: number) => shift(gate.center, tangent.x * x + normal.x * y, tangent.y * x + normal.y * y);
-            let entrance = null;
-            // The routed approach already passes through the main gate. Follow it
-            // to the outer court wall instead of inventing another straight exit.
-            for (const road of roads) {
-                const index = road.points.findIndex((p: any) => distance(p, gate.center) < 1e-6);
-                if (index < 0)
-                    continue;
-                for (const direction of [-1, 1]) {
-                    const access = [gate.center];
-                    for (let i = index + direction; i >= 0 && i < road.points.length; i += direction) {
-                        const a = access.at(-1), b = road.points[i], first = local(a), last = local(b);
-                        if (last.y < -.001)
-                            break;
-                        if (first.y <= depth && last.y >= depth && last.y - first.y > 1e-9) {
-                            const t = (depth - first.y) / (last.y - first.y), front = { column: a.column + (b.column - a.column) * t, row: a.row + (b.row - a.row) * t }, x = local(front).x;
-                            if (Math.abs(x) > depth)
-                                break;
-                            access.push(front);
-                            const remaining = distance(front, b);
-                            if (remaining > 1e-8) {
-                                const fraction = Math.min(1, width / remaining);
-                                access.push({ column: front.column + (b.column - front.column) * fraction, row: front.row + (b.row - front.row) * fraction });
-                            }
-                            entrance = { x, access };
-                            break;
-                        }
-                        if (Math.hypot(last.x, last.y) > depth * 3)
-                            break;
-                        access.push(b);
-                    }
-                    if (entrance)
-                        break;
-                }
-                if (entrance)
-                    break;
-            }
-            if (!entrance)
-                continue;
-            const half = Math.max(width * 2.2, .026, Math.abs(entrance.x) + opening + widths.collector * (m.column + m.row) / 2 * 1.4 + .002);
-            const points = [at(-half, 0), at(half, 0), at(half, depth), at(-half, depth)];
-            if (!points.every((p, i) => segmentOnLand(gate.center, p, request.recipe) && segmentOnLand(p, points[(i + 1) % points.length], request.recipe)))
-                continue;
-            const access = entrance.access, walls = fitWallOpenings([[points[0], points[3]], [points[1], points[2]], [points[3], at(entrance.x - opening, depth)], [at(entrance.x + opening, depth), points[2]]], [{ points: access, halfWidthKm: width * .5 + .001 }], widths.collector * 2.8, request);
-            if (!access.every((p, i) => !i || segmentOnLand(access[i - 1], p, request.recipe)))
-                continue;
-            if (masonryBlocksTransport(walls, widths.collector * 2.8, request, widths))
-                continue;
-            courts.push({ points, walls, access, gateId: gate.id, name: gate.name + '瓮城' });
-        }
-        return courts;
     }
     // Villages grow beside connected lanes, rather than inside urban BSP blocks.
     // Every lane uses the same dry ground and metre slope constraints as houses.
@@ -3790,7 +3689,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             }
             if (!chosen)
                 continue;
-            const { center, half, square, at } = chosen;
+            const { center, square } = chosen;
             used.add(chosen.index);
             placedKinds.add(kind);
             const name = character.prefix + civicName;
@@ -4696,7 +4595,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         return routes;
     }
     function masonryBlocksTransport(walls: any, width: any, request: any, widths: any, towers: any = []): any {
-        const { m } = defenceMetric(request), metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns), local = (p: any) => ({ column: (p.column - request.center.column) * m.column, row: (p.row - request.center.row) * m.row }), routes = transportSurfaceRoutes(request, widths).map((route: any) => ({ points: route.points.map(local), half: route.halfWidthKm }));
+        const { m } = defenceMetric(request), local = (p: any) => ({ column: (p.column - request.center.column) * m.column, row: (p.row - request.center.row) * m.row }), routes = transportSurfaceRoutes(request, widths).map((route: any) => ({ points: route.points.map(local), half: route.halfWidthKm }));
         const bodies = wallStrokePolygons(walls, request, width).map((points: any) => ({ points: points.map((p: CityDetailXY) => ({ column: p.x, row: p.y })), border: 0 }));
         bodies.push(...towers.flatMap((tower: any) => towerMasonryPolygons(tower.points, tower.border, request).map((points: any) => ({ points, border: 0 }))));
         return bodies.some((body: any) => routes.some((route: any) => polygonNearRoute(body.points, route.points, route.half + body.border)));
@@ -4939,7 +4838,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         return result;
     }
     function wallClearanceIndex(walls: any, request: any, widths: any): any {
-        const { m } = defenceMetric(request), metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns), local = (p: CityDetailPt) => ({ x: (p.column - request.center.column) * m.column, y: (p.row - request.center.row) * m.row }), bodies = wallMasonryPolygons(walls, request, widths).map((points: any) => ({ points, margin: 0 })), indexes = new Map();
+        const { m } = defenceMetric(request), metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns), bodies = wallMasonryPolygons(walls, request, widths).map((points: any) => ({ points, margin: 0 })), indexes = new Map();
         const intersectsBounds = (street: any, bounds: any) => street.points.some((p: CityDetailPt, i: number) => i && Math.max(p.column, street.points[i - 1].column) >= bounds.west
             && Math.min(p.column, street.points[i - 1].column) <= bounds.east && Math.max(p.row, street.points[i - 1].row) >= bounds.north && Math.min(p.row, street.points[i - 1].row) <= bounds.south);
         for (const group of request.masonryGroups || [])
@@ -5353,9 +5252,6 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                 connected.push(interval);
         }
         return connected.map(([minimum, maximum]) => ({ ...street, points: [minimum, maximum].map(t => ({ row: a.row + dy * t, column: a.column + dx * t })) }));
-    }
-    function routeNear(point: CityDetailPt, points: CityDetailPt[], clearance: number): boolean {
-        return points.slice(1).some((end, index) => { const near = nearestPoint(point, points[index], end); return Math.hypot(point.row - near.row, point.column - near.column) < clearance; });
     }
     function polygonNearRoute(polygon: CityDetailPt[], points: CityDetailPt[], clearance: number): boolean {
         const bounds = polygonBounds(polygon);

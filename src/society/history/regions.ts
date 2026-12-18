@@ -52,7 +52,7 @@
     };
     function build(h: any, opt: any) {
         opt = opt || {};
-        const { W, H, N, NB, domain, country, province, frontier, civ, eN, slopeN, area, cellKm } = h;
+        const { W, N, NB, domain, country, province, civ, eN, slopeN, area, cellKm } = h;
         // ---- 1. 分区（zone）：省 / 无省的国土 / 边疆（按文明） ----
         const zone = new Int32Array(N);
         for (let i = 0; i < N; i++) {
@@ -274,7 +274,7 @@
             coast: new Uint8Array(nR + 1), cx: A(), cy: A(), civCost: A(), relCost: A(), frontier: A(), newW: A(),
             country: new Int16Array(nR + 1).fill(-1), prov: new Int16Array(nR + 1).fill(-1), civ: new Int16Array(nR + 1).fill(-1), rel: new Int16Array(nR + 1).fill(-1), relRaw: new Int16Array(nR + 1).fill(-1),
             landComp: new Int32Array(nR + 1), center: new Int32Array(nR + 1), cities: Array.from({ length: nR + 1 }, () => []) };
-        const sx = new Float64Array(nR + 1), sy = new Float64Array(nR + 1), cxs = new Float64Array(nR + 1), sxs = new Float64Array(nR + 1);
+        const sy = new Float64Array(nR + 1), cxs = new Float64Array(nR + 1), sxs = new Float64Array(nR + 1);
         const vote = (map: any, r: any, v: any) => { if (v < 0)
             return; const k = r * 65536 + v; map.set(k, (map.get(k) || 0) + 1); };
         const vC = new Map(), vP = new Map(), vV = new Map(), vR = new Map(), vRR = new Map();

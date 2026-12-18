@@ -535,7 +535,6 @@
             for (let k = 1; k < comps.length; k++) {
                 const comp = comps[k], border = new Map();
                 for (const a of comp) {
-                    const ay = (a / W) | 0, ax = a - ay * W;
                     for (let d = 0; d < 8; d++) {
                         const j = NB[a * 8 + d];
                         if (j < 0)

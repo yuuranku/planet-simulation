@@ -1442,7 +1442,7 @@ declare const DBGF: any;
       input._siteStyle={proto:"nat-glacier",heading,baseZ:datum};
       visit(heading,(k: any,a: any,b: any,x: any,y: any): any =>{
         if(kind[k]===1) return;
-        const {ice,margin,fissure,head,fall}=glacierSection(a,b,h);
+        const {ice,margin,fissure,fall}=glacierSection(a,b,h);
         // Ice occupies inland hollows in this cirque. Change the water mask and
         // depth together so the shoreline and ripple passes see the same surface.
         if(kind[k]!==0) {kind[k]=0; waterChanged=true;}
@@ -8533,7 +8533,6 @@ const water=site.fbil(site.fine.cd,x,y);
       hi = Math.max(hi, dem[k]);
     }
     const span = Math.max(40, hi - lo), tspan = Math.max(300, hi - lo), snowLine = cl.snowLineM, tree2 = snowLine - 700;
-    const G = (x: any, y: any) : any => site.fbil(dem, x, y);
     const { Es, Ds, demS, depthS } = terrainPrep(site, input, nf, W2, H, half, s);
     let riverDist: any = null;
     if (anySea) {
@@ -8703,7 +8702,7 @@ const water=site.fbil(site.fine.cd,x,y);
       const st = input._siteStyle;
       if (st) {
         if (st.proto === "nat-volcano") {
-          const rel = e - st.baseZ, rV = Math.hypot(x, y);
+          const rel = e - st.baseZ;
           const ashMix = smooth01((rel - 65) / 175) * .56;
           const basalt = [145,133,115], darkLavaRock = [99,91,83];
           if (ashMix > 0.01) c = c.map((v: any, q: any) : any => v + (basalt[q] - v) * ashMix);
@@ -8734,7 +8733,7 @@ const water=site.fbil(site.fine.cd,x,y);
           c=snow.map((v: any,i: any): any =>mixNumber(mixNumber(v,rock[i],exposed),[172,183,175][i],turf*.57)+3*grain+exposed*(6*flutes+7*drift));
         } else if (st.proto === "nat-glacier") {
           const cs=Math.cos(st.heading),sn=Math.sin(st.heading),a=cs*x+sn*y,b=cs*y-sn*x;
-          const {ice,margin,main,fissure,moraine,flowBand,head,fall}=glacierSection(a,b,half);
+          const {ice,main,fissure,moraine,flowBand,head,fall}=glacierSection(a,b,half);
           const grain=nz(x/8,y/7), drift=nz(a/71,b/59);
           const aspect=(gx*.77+gy*.48)/Math.sqrt(.22+sl*sl);
           const scree=lfStep(.17,.70,sl-aspect*.20+.24*drift);

@@ -32,7 +32,7 @@
     // 摇篮的参考节奏（年）：第 s 阶段开始的年份；以及阶段的扩散速度（km/年）
     const S = [0, 0, 400, 1000, 1600, 2300, 3100, 3900, 4600];
     const V = [0, 1.6, 2, 2.6, 3.2, 4, 5, 7, 12];
-    const MAX_STAGE = [6, 7, 8], END = [3900, 4500, 5000];
+    const END = [3900, 4500, 5000];
     // 思潮（类似《欧陆风云》的制度）：在世界某处兴起，向四周传播；一个地方接纳了某阶段的全部必需思潮，才进入那个阶段。
     //  s 所属阶段；n 发源地数（all = 各摇篮独立出现）；aff 各文明类型的接纳快慢（<1 更快）；opt 非必需（远洋航海：只有接纳了它的国家才能殖民新大陆）
     const IDEAS: any = [
@@ -84,7 +84,6 @@
         const used = new Set(h.usedNames);
         const events: any = [];
         const ev = (year: number, kind: string, text: string, r: number, extra: any) => events.push(Object.assign({ year: G.HistoryDate.ceil(year), kind, text, r: r || 0 }, extra || {}));
-        const fmtY = (y: number) => Math.round(y);
         // ---------- 1. 摇篮分数 ----------
         let maxDen = 0;
         const den = new Float32Array(nR + 1);
@@ -608,12 +607,9 @@
             } });
         });
         // ---------- 4. 终点：各时代的发展上限；荒野地带（人文推演判为边疆的地方）停留在部落 ----------
-        const REQ = { chiefdom: 2, league: 2, nomadic: 3, cityRepublic: 3, monarchy: 4, republic: 4, empire: 5 };
         const stageAt = (r: number, y: number) => { let s = 0; for (let k = 1; k <= 8; k++)
             if (Y[k * NN + r] <= y)
                 s = k; return s; };
-        const countries = opt.countries || [];
-        const capR = countries.map((k: any) => { const s = h.settlements[k.capital]; return s ? R.regionOf[s.cell] : 0; });
         const finalStage = new Int8Array(NN);
         const setStage = (r: number, fs: number, ref: number) => {
             for (let s = 1; s <= 8; s++) {

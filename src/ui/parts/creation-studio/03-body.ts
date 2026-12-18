@@ -125,7 +125,6 @@
         draw();
     }
     function completeRiverEdit(g: any, e: any) {
-        const d = doc();
         if (e.type !== 'pointerup') {
             draw();
             return;

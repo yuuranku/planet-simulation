@@ -107,7 +107,7 @@
     }
 
     function create(ctx: any) {
-        const { h, R, D, C, P, opt } = ctx;
+        const { h, R, D, P, opt } = ctx;
         const nR = R.nR, nE = R.edges.length;
         const scaleKey = (opt && opt.workScale) || 'normal';
         const scaleMul = SCALE_MUL[scaleKey] !== undefined ? SCALE_MUL[scaleKey] : 1.0;

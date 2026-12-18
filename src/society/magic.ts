@@ -180,7 +180,7 @@
     }
 
     function circulation(M: any, field: any, rng: any) {
-        const { cW, cH, f, nodes, settings, winds, mana, U, V, storms } = M;
+        const { cW, cH, nodes, settings, winds, mana, U, V, storms } = M;
         const { potential } = field;
         const influence = new Float32Array(potential.length);
         function swell(x: number, y: number, radius: number, height: number) {

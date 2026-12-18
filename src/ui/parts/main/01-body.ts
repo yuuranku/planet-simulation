@@ -364,15 +364,16 @@
         else
             toastMain(error.message, 9000);
     }
-    let currentOverlay = '';
+    let currentOverlay = '', rendererReady = false;
     function startWorker(overlay = '') {
-        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix8');
+        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix9');
         if (worker) {
             worker.onmessage = worker.onerror = worker.onmessageerror = null;
             worker.terminate();
-            for (const request of pending.values()) request.reject(Error('推演模块已切换'));
+            for (const request of pending.values()) request.reject(new DOMException('推演模块已切换', 'AbortError'));
             pending.clear();
         }
+        rendererReady = false;
         worker = next;
         currentOverlay = overlay;
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
@@ -545,6 +546,8 @@
     appMain.render = function (req: any, onPixels: any) {
         const id = ++seq;
         const p = new Promise((resolve: any, reject: any) => {
+            // The previous map can still request tiles while the replacement worker is building.
+            if (!rendererReady) return reject(new DOMException('等待新世界地图', 'AbortError'));
             pending.set(id, { resolve, reject, onPixels, type: 'render' });
             try { postMain({ type: 'render', id, req }); }
             catch (error: any) { pending.delete(id); reject(error); }
@@ -819,6 +822,7 @@
         requestAnimationFrame(() => spinGlobe(job));
     }
     async function onReady(m: any) {
+        rendererReady = true;
         if (!pendingGeneration)
             return;
         const myReadySeq = ++readySeq;

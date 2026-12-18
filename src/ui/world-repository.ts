@@ -113,10 +113,24 @@ interface WorldRepositoryApi {
     stats(): Promise<{ entities: number; versions: number; contents: number; photos: number; cityLayouts: number }>;
 }
 
+interface AndroidWorldDataBridge {
+    ping(): string;
+    putBlob(hash: string, base64: string): boolean;
+    getBlob(hash: string): string | null;
+    deleteBlob(hash: string): boolean;
+    putKV(store: string, key: string, valueJson: string): boolean;
+    getKV(store: string, key: string): string | null;
+    deleteKV(store: string, key: string): boolean;
+    listKV(store: string): string | null;
+}
+
 interface WorldRepositoryScope {
     indexedDB?: IDBFactory;
     fetch?: typeof fetch;
     crypto?: Crypto;
+    btoa?: (data: string) => string;
+    atob?: (data: string) => string;
+    AndroidWorldData?: unknown;
     WorldStore?: { openDb(name: string, version: number, store: string): Promise<IDBDatabase> };
     WorldAssets?: { get(hash: string): Promise<Blob> };
     WorldRepository?: WorldRepositoryApi;
@@ -704,25 +718,114 @@ interface WorldRepositoryScope {
         } catch { return []; }
     }
 
-    // 原生存储客户端（Go 服务端 /__planet_data__/）：探活结果缓存，失败一律回退浏览器库不抛错。
-    let nativeProbe: Promise<boolean> | null = null;
+    // 原生存储客户端（安卓桥 window.AndroidWorldData 优先，其次桌面 Go 服务端 /__planet_data__/）：
+    // 探活结果缓存，失败一律回退浏览器库不抛错。
+    type NativeBackend = 'android' | 'http' | 'none';
+    const BASE64_CHARS = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/';
+    let nativeBackendPromise: Promise<NativeBackend> | null = null;
     let nativeSwitchInFlight: Promise<NativeSwitchResult> | null = null;
 
-    function detectNative(): Promise<boolean> {
-        if (!nativeProbe) {
-            nativeProbe = (async () => {
-                if (typeof G.fetch !== 'function') return false;
+    function getAndroidBridge(): AndroidWorldDataBridge | null {
+        const candidate = G.AndroidWorldData;
+        if (!candidate || typeof candidate !== 'object') return null;
+        const obj = candidate as Record<string, unknown>;
+        const methods = ['ping', 'putBlob', 'getBlob', 'deleteBlob', 'putKV', 'getKV', 'deleteKV', 'listKV'];
+        for (const name of methods) {
+            if (typeof obj[name] !== 'function') return null;
+        }
+        return candidate as AndroidWorldDataBridge;
+    }
+
+    function bytesToBase64(bytes: Uint8Array): string {
+        if (typeof G.btoa === 'function') {
+            const chunks: string[] = [];
+            const chunkSize = 0x8000;
+            for (let i = 0; i < bytes.length; i += chunkSize) {
+                const end = Math.min(i + chunkSize, bytes.length);
+                let part = '';
+                for (let j = i; j < end; j++) part += String.fromCharCode(bytes[j]);
+                chunks.push(part);
+            }
+            return G.btoa(chunks.join(''));
+        }
+        let out = '';
+        for (let i = 0; i < bytes.length; i += 3) {
+            const b0 = bytes[i];
+            const has1 = i + 1 < bytes.length;
+            const has2 = i + 2 < bytes.length;
+            const b1 = has1 ? bytes[i + 1] : 0;
+            const b2 = has2 ? bytes[i + 2] : 0;
+            out += BASE64_CHARS[b0 >> 2];
+            out += BASE64_CHARS[((b0 & 3) << 4) | (b1 >> 4)];
+            out += has1 ? BASE64_CHARS[((b1 & 15) << 2) | (b2 >> 6)] : '=';
+            out += has2 ? BASE64_CHARS[b2 & 63] : '=';
+        }
+        return out;
+    }
+
+    function base64ToBytes(base64: string): Uint8Array<ArrayBuffer> | null {
+        const cleaned = base64.replace(/[\r\n\t ]+/g, '');
+        if (cleaned.length === 0) return new Uint8Array(new ArrayBuffer(0));
+        if (typeof G.atob === 'function') {
+            try {
+                const binary = G.atob(cleaned);
+                const bytes = new Uint8Array(new ArrayBuffer(binary.length));
+                for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+                return bytes;
+            } catch {
+                return null;
+            }
+        }
+        if (cleaned.length % 4 !== 0) return null;
+        const pad = cleaned.endsWith('==') ? 2 : cleaned.endsWith('=') ? 1 : 0;
+        const outLen = (cleaned.length / 4) * 3 - pad;
+        const bytes = new Uint8Array(new ArrayBuffer(outLen));
+        let pos = 0;
+        for (let i = 0; i < cleaned.length; i += 4) {
+            const c0 = BASE64_CHARS.indexOf(cleaned[i]);
+            const c1 = BASE64_CHARS.indexOf(cleaned[i + 1]);
+            const isPad2 = cleaned[i + 2] === '=';
+            const isPad3 = cleaned[i + 3] === '=';
+            const c2 = isPad2 ? 0 : BASE64_CHARS.indexOf(cleaned[i + 2]);
+            const c3 = isPad3 ? 0 : BASE64_CHARS.indexOf(cleaned[i + 3]);
+            if (c0 < 0 || c1 < 0 || c2 < 0 || c3 < 0) return null;
+            if (isPad2 && !isPad3) return null;
+            if ((isPad2 || isPad3) && i + 4 !== cleaned.length) return null;
+            const n = (c0 << 18) | (c1 << 12) | (c2 << 6) | c3;
+            bytes[pos++] = (n >> 16) & 0xff;
+            if (!isPad2) bytes[pos++] = (n >> 8) & 0xff;
+            if (!isPad3) bytes[pos++] = n & 0xff;
+        }
+        return bytes;
+    }
+
+    function detectBackend(): Promise<NativeBackend> {
+        if (!nativeBackendPromise) {
+            nativeBackendPromise = (async (): Promise<NativeBackend> => {
+                const bridge = getAndroidBridge();
+                if (bridge) {
+                    try {
+                        if (bridge.ping() === 'ok') return 'android';
+                    } catch {
+                        // 安卓桥探活异常时静默继续尝试回退
+                    }
+                }
+                if (typeof G.fetch !== 'function') return 'none';
                 try {
                     const ctl = new AbortController();
                     const timer = setTimeout(() => ctl.abort(), 800);
                     try {
                         const resp = await G.fetch('/__planet_data__/ping', { signal: ctl.signal, cache: 'no-store' });
-                        return resp.ok && (await resp.text()) === 'ok';
+                        return resp.ok && (await resp.text()) === 'ok' ? 'http' : 'none';
                     } finally { clearTimeout(timer); }
-                } catch { return false; }
+                } catch { return 'none'; }
             })();
         }
-        return nativeProbe;
+        return nativeBackendPromise;
+    }
+
+    function detectNative(): Promise<boolean> {
+        return detectBackend().then(mode => mode !== 'none');
     }
 
     async function sha256Hex(input: string | Blob | ArrayBuffer): Promise<string> {
@@ -741,26 +844,62 @@ interface WorldRepositoryScope {
     }
 
     async function nativeFetch(path: string, init?: RequestInit): Promise<Response | null> {
-        if (typeof G.fetch !== 'function' || !await detectNative()) return null;
+        if (typeof G.fetch !== 'function' || (await detectBackend()) !== 'http') return null;
         try { return await G.fetch(path, init); } catch { return null; }
     }
 
     async function nativePutBlob(hash: string, body: Blob): Promise<boolean> {
+        const mode = await detectBackend();
+        if (mode === 'android') {
+            const bridge = getAndroidBridge();
+            if (!bridge) return false;
+            try {
+                const bytes = new Uint8Array(await body.arrayBuffer());
+                return bridge.putBlob(hash, bytesToBase64(bytes)) === true;
+            } catch { return false; }
+        }
+        if (mode !== 'http') return false;
         const resp = await nativeFetch('/__planet_data__/blob/' + hash, { method: 'PUT', body });
         return !!resp && resp.ok;
     }
 
     async function nativeGetBlob(hash: string): Promise<Blob | null> {
+        const mode = await detectBackend();
+        if (mode === 'android') {
+            const bridge = getAndroidBridge();
+            if (!bridge) return null;
+            try {
+                const raw = bridge.getBlob(hash);
+                if (typeof raw !== 'string') return null;
+                const bytes = base64ToBytes(raw);
+                return bytes ? new Blob([bytes]) : null;
+            } catch { return null; }
+        }
+        if (mode !== 'http') return null;
         const resp = await nativeFetch('/__planet_data__/blob/' + hash, { cache: 'no-store' });
         return resp && resp.ok ? resp.blob() : null;
     }
 
     async function nativeHeadBlob(hash: string): Promise<boolean> {
+        const mode = await detectBackend();
+        if (mode === 'android') {
+            const bridge = getAndroidBridge();
+            if (!bridge) return false;
+            try { return typeof bridge.getBlob(hash) === 'string'; } catch { return false; }
+        }
+        if (mode !== 'http') return false;
         const resp = await nativeFetch('/__planet_data__/blob/' + hash, { method: 'HEAD', cache: 'no-store' });
         return !!resp && resp.ok;
     }
 
     async function nativeDeleteBlob(hash: string): Promise<boolean> {
+        const mode = await detectBackend();
+        if (mode === 'android') {
+            const bridge = getAndroidBridge();
+            if (!bridge) return false;
+            try { return bridge.deleteBlob(hash) === true; } catch { return false; }
+        }
+        if (mode !== 'http') return false;
         const resp = await nativeFetch('/__planet_data__/blob/' + hash, { method: 'DELETE' });
         return !!resp && resp.ok;
     }
@@ -775,21 +914,57 @@ interface WorldRepositoryScope {
     }
 
     async function nativePutKV(store: string, key: string, value: string): Promise<boolean> {
+        const mode = await detectBackend();
+        if (mode === 'android') {
+            const bridge = getAndroidBridge();
+            if (!bridge) return false;
+            try { return bridge.putKV(store, key, value) === true; } catch { return false; }
+        }
+        if (mode !== 'http') return false;
         const resp = await nativeFetch('/__planet_data__/kv/' + store + '/' + encodeURIComponent(key), { method: 'PUT', body: value });
         return !!resp && resp.ok;
     }
 
     async function nativeGetKV(store: string, key: string): Promise<string | null> {
+        const mode = await detectBackend();
+        if (mode === 'android') {
+            const bridge = getAndroidBridge();
+            if (!bridge) return null;
+            try {
+                const value = bridge.getKV(store, key);
+                return typeof value === 'string' ? value : null;
+            } catch { return null; }
+        }
+        if (mode !== 'http') return null;
         const resp = await nativeFetch('/__planet_data__/kv/' + store + '/' + encodeURIComponent(key), { cache: 'no-store' });
         return resp && resp.ok ? resp.text() : null;
     }
 
     async function nativeDeleteKV(store: string, key: string): Promise<boolean> {
+        const mode = await detectBackend();
+        if (mode === 'android') {
+            const bridge = getAndroidBridge();
+            if (!bridge) return false;
+            try { return bridge.deleteKV(store, key) === true; } catch { return false; }
+        }
+        if (mode !== 'http') return false;
         const resp = await nativeFetch('/__planet_data__/kv/' + store + '/' + encodeURIComponent(key), { method: 'DELETE' });
         return !!resp && resp.ok;
     }
 
     async function nativeListKV(store: string): Promise<string[]> {
+        const mode = await detectBackend();
+        if (mode === 'android') {
+            const bridge = getAndroidBridge();
+            if (!bridge) return [];
+            try {
+                const raw = bridge.listKV(store);
+                if (typeof raw !== 'string') return [];
+                const data: unknown = JSON.parse(raw);
+                return Array.isArray(data) ? data.filter((v): v is string => typeof v === 'string') : [];
+            } catch { return []; }
+        }
+        if (mode !== 'http') return [];
         const resp = await nativeFetch('/__planet_data__/kv/' + store, { cache: 'no-store' });
         if (!resp || !resp.ok) return [];
         try {
@@ -799,6 +974,19 @@ interface WorldRepositoryScope {
     }
 
     async function nativeListKVWithValues(store: string): Promise<NativeKVListItem[]> {
+        const mode = await detectBackend();
+        if (mode === 'android') {
+            const keys = await nativeListKV(store);
+            const items: NativeKVListItem[] = [];
+            for (const key of keys) {
+                const value = await nativeGetKV(store, key);
+                if (typeof value === 'string') {
+                    items.push({ key, value, sha256: await sha256Hex(value) });
+                }
+            }
+            return items;
+        }
+        if (mode !== 'http') return [];
         const resp = await nativeFetch('/__planet_data__/kv/' + store + '?values=1', { cache: 'no-store' });
         if (!resp || !resp.ok) return [];
         try {
@@ -1008,10 +1196,19 @@ interface WorldRepositoryScope {
 
                 // 逐项校验（数量 + SHA-256 摘要）：全部通过前绝不写完成标记，也不删浏览器库。
                 if (expectedBlobs.size > 0) {
-                    const actualBlobs = new Set(await nativeListBlobs());
-                    for (const hash of expectedBlobs) {
-                        if (!actualBlobs.has(hash)) {
-                            return { active: false, migrated: false, verified: false, counts, error: '原生块校验缺失：' + hash };
+                    const backendMode = await detectBackend();
+                    if (backendMode === 'android') {
+                        for (const hash of expectedBlobs) {
+                            if (!await nativeHeadBlob(hash)) {
+                                return { active: false, migrated: false, verified: false, counts, error: '原生块校验缺失：' + hash };
+                            }
+                        }
+                    } else {
+                        const actualBlobs = new Set(await nativeListBlobs());
+                        for (const hash of expectedBlobs) {
+                            if (!actualBlobs.has(hash)) {
+                                return { active: false, migrated: false, verified: false, counts, error: '原生块校验缺失：' + hash };
+                            }
                         }
                     }
                 }

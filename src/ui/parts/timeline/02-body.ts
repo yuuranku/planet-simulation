@@ -945,7 +945,7 @@
                 if (q.restoreOf >= 0)
                     lins.add(P[q.restoreOf].lin);
             }
-            P.forEach((q: any, i: any) => { if (q.restoreOf >= 0 && set.has(q.restoreOf))
+            P.forEach((q: any, _i: any) => { if (q.restoreOf >= 0 && set.has(q.restoreOf))
                 lins.add(q.lin); });
         }
         P.forEach((q: any, i: any) => { if (lins.has(q.lin))

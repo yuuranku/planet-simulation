@@ -120,7 +120,7 @@
                 live: (p: any) => PPol[p].died === null && !PPol[p].rebel && PPol[p].n > 0,
                 maxRegions: (p: any) => Math.min(8, Math.max(1, Math.floor(PPol[p].n * .15))),
                 maxArea: (p: any) => Math.max(totalArea / Math.max(1, nR), countryArea[p] * .15),
-                budget: (p: any) => administration.budget,
+                budget: (_p: unknown) => administration.budget,
                 entryDays,
                 edgeDays: (edge: any) => G.HumanAnchors.travelDays(edge, null, null)
             });

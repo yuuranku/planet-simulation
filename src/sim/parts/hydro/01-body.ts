@@ -670,7 +670,7 @@
         projectMountainLakes(e, W, H, marked, null, new Uint8Array(e.length), surface);
         return surface;
     }
-    function lakeGeometry(W: number, H: number, eD: any, dispElev: any, lake: any, lakeLevel: any, ocean: any, marked: any, bedShift: any, nb: any) {
+    function lakeGeometry(_W: number, _H: number, eD: any, dispElev: any, lake: any, lakeLevel: any, ocean: any, marked: any, bedShift: any, nb: any) {
         const N = eD.length;
         const lakeRel = new Float32Array(N).fill(300), lakeLv = new Float32Array(N);
         const dist = new Uint8Array(N).fill(255), qq = new Int32Array(N);
@@ -825,7 +825,7 @@
     }
 
     // 画河：沿笔迹逐格改写流向（先到海、湖为止）；会让水流绕回自己上游的那一步不改，保证水系无环。截断：笔迹两侧的格让河水渗入地下
-    function applyRiverEdits(list: any, W: number, H: number, ocean: any, lake: any, down: any, nb: any) {
+    function applyRiverEdits(list: any, W: number, H: number, ocean: any, lake: any, down: any, _nb: unknown) {
         const N = W * H, paths: any[] = [], exact = new Map<any, any>(), mouths = new Set<any>(), rejected: any[] = [];
         list = uniqueRiverEdits(list);
         const cut = riverCutCells(list, W, H), replaced = new Set();

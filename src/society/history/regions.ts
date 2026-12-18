@@ -6,7 +6,7 @@
     'use strict';
     const DY = [-1, -1, -1, 0, 0, 1, 1, 1], DX = [-1, 0, 1, -1, 1, -1, 0, 1], DL = [Math.SQRT2, 1, Math.SQRT2, 1, 1, Math.SQRT2, 1, Math.SQRT2];
     const N4 = [1, 3, 4, 6];
-    function Heap(this: any, cap: any): any { this.k = new Int32Array(Math.max(16, cap)); this.v = new Float64Array(Math.max(16, cap)); this.n = 0; }
+    function Heap(this: any, cap: any) { this.k = new Int32Array(Math.max(16, cap)); this.v = new Float64Array(Math.max(16, cap)); this.n = 0; }
     Heap.prototype.push = function (this: any, key: any, val: any) {
         if (this.n >= this.k.length) {
             const k = new Int32Array(this.k.length * 2);
@@ -269,7 +269,7 @@
             if (lab[i])
                 regionOf[i] = remap[lab[i]];
         // ---- 4. 区块属性 ----
-        const A = (n?: any) => new Float32Array(nR + 1);
+        const A = (_n?: any) => new Float32Array(nR + 1);
         const R: any = { nR, regionOf, cells: new Int32Array(nR + 1), area: A(), weight: A(), pot: A(), hab: A(), eN: A(), slope: A(), T: A(), Pr: A(), arid: A(), semiArid: A(), pasture: A(), woodland: A(), river: new Uint8Array(nR + 1), riverCells: A(),
             coast: new Uint8Array(nR + 1), cx: A(), cy: A(), civCost: A(), relCost: A(), frontier: A(), newW: A(),
             country: new Int16Array(nR + 1).fill(-1), prov: new Int16Array(nR + 1).fill(-1), civ: new Int16Array(nR + 1).fill(-1), rel: new Int16Array(nR + 1).fill(-1), relRaw: new Int16Array(nR + 1).fill(-1),

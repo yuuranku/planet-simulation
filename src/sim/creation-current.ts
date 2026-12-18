@@ -104,7 +104,7 @@
         const oldToNew: any = {};
         for (const k of K) {
             const prior = old[T[k]] || [], map = oldToNew[k] = new Int32Array(prior.length).fill(-1);
-            input[T[k]].forEach((e: any, i: any) => { const j = previous[k][i]; if (j >= 0)
+            input[T[k]].forEach((_e: any, i: any) => { const j = previous[k][i]; if (j >= 0)
                 map[j] = i; });
         }
         const oldCountryToNew = oldToNew.country;

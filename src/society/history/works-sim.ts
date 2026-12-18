@@ -699,7 +699,7 @@
                         for (let i = 0; i < Math.min(4, riverHubs.length) && !found; i++) {
                             for (let j = i + 1; j < Math.min(8, riverHubs.length) && !found; j++) {
                                 if (basinOf[riverHubs[i]] === basinOf[riverHubs[j]]) continue;
-                                const path = findRegionPath(riverHubs[i], riverHubs[j], owner, p, 7, (u: any, v: any, ed: any) => (ed.rough > 2.2 ? Infinity : ed.km * (1 + (ed.rough || 0) * 1.4)));
+                                const path = findRegionPath(riverHubs[i], riverHubs[j], owner, p, 7, (_u: unknown, _v: any, ed: any) => (ed.rough > 2.2 ? Infinity : ed.km * (1 + (ed.rough || 0) * 1.4)));
                                 if (path && path.regs.length >= 3) found = path;
                             }
                         }
@@ -710,7 +710,7 @@
                         if (q.n < needN) continue;
                         const farHub = hubs.filter(r => r !== capR).sort((a, b) => popOf(b) - popOf(a))[0];
                         if (!farHub) continue;
-                        const path = findRegionPath(capR, farHub, owner, p, 8, (u: any, v: any, ed: any) => ed.km * (1 + (ed.rough || 0) * 0.5));
+                        const path = findRegionPath(capR, farHub, owner, p, 8, (_u: any, _v: any, ed: any) => ed.km * (1 + (ed.rough || 0) * 0.5));
                         if (!path || path.regs.length < 3) continue;
                         if (proto.id === 'work-railway') {
                             // 早期先修首府至邻近城市的一程，尚无跨大陆的铁路网络。
@@ -727,7 +727,7 @@
                         if (q.n < 5) continue;
                         const mtHub = hubs.find(r => r !== capR && (R.slope[r] || 0) > 0.06);
                         if (!mtHub) continue;
-                        const path = findRegionPath(capR, mtHub, owner, p, 6, (u: any, v: any, ed: any) => ed.km);
+                        const path = findRegionPath(capR, mtHub, owner, p, 6, (_u: any, _v: any, ed: any) => ed.km);
                         if (!path || !path.edges.some(e => (R.edges[e].rough || 0) > 1.2)) continue;
                         candidates.push({ proto, score: score * 2.1, plan: path });
                     } else if (proto.id === 'work-levee') {

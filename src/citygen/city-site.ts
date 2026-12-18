@@ -2198,7 +2198,7 @@ interface Window {
         // 乡道改为树状：扇形从桥头/城门散出的乡道，在离开起点一段后就近接到已有道路上（连接段不过河、不下水）
         { const net = finalCorridors.filter((rt) => rt.kind === "road" && rt.points.length > 1).map((rt) => rt.points.map(K));
           const nearestOnNet = (p: any) => { let best = null, bd = 1e9; for (const pts of net) for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], z = pts[i], dx = z.x - a.x, dy = z.y - a.y, L = dx * dx + dy * dy, t = L ? M.max(0, M.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0, q = { x: a.x + dx * t, y: a.y + dy * t }, d = M.hypot(p.x - q.x, p.y - q.y); if (d < bd) { bd = d; best = q; } } return best ? { q: best, d: bd } : null; };
-          const order = ruralRoads.map((r2, k) => k).filter((k) => !ruralRoads[k].fieldTrack && ruralRoads[k].kind === "road").sort((a, b) => ruralRoads[b].points.length - ruralRoads[a].points.length);
+          const order = ruralRoads.map((_r2, k) => k).filter((k) => !ruralRoads[k].fieldTrack && ruralRoads[k].kind === "road").sort((a, b) => ruralRoads[b].points.length - ruralRoads[a].points.length);
           const starts = new Map(); for (const k of order) { const p0 = K(ruralRoads[k].points[0]), key = M.round(p0.x / 0.06) + "," + M.round(p0.y / 0.06); starts.set(key, (starts.get(key) || 0) + 1); }
           for (const k of order) { const r2 = ruralRoads[k], P = r2.points.map(K), p0 = P[0], key = M.round(p0.x / 0.06) + "," + M.round(p0.y / 0.06);
             if ((starts.get(key) || 0) < 2) { net.push(P); continue; } // 起点不是扇形汇聚点，保留
@@ -2231,7 +2231,7 @@ interface Window {
           for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const k of buckets.get(bkey(i, j)) || []) if (sat(Q, accepted[k].Q)) return true; return false; };
         const register = (Q: any) => { const xs = Q.map((q: any) => q.x), ys = Q.map((q: any) => q.y), k = accepted.length - 1; for (let i = M.floor(M.min(...xs) / BS); i <= M.floor(M.max(...xs) / BS); i++) for (let j = M.floor(M.min(...ys) / BS); j <= M.floor(M.max(...ys) / BS); j++) { const key = bkey(i, j); if (!buckets.has(key)) buckets.set(key, []); buckets.get(key).push(k); } };
         const roadClear = (nominalWidths?.arterial || 10) / 2e3 + 0.006;
-        const tryPlot = (Q: any, u: any, nrm: any, ring: any) => {
+        const tryPlot = (Q: any, _u: unknown, _nrm: any, ring: any) => {
           if (accepted.length >= 1800) return false;
           const ctr = { x: (Q[0].x + Q[1].x + Q[2].x + Q[3].x) / 4, y: (Q[0].y + Q[1].y + Q[2].y + Q[3].y) / 4 };
           const probe = Q.concat([ctr, { x: (Q[0].x + Q[1].x) / 2, y: (Q[0].y + Q[1].y) / 2 }, { x: (Q[2].x + Q[3].x) / 2, y: (Q[2].y + Q[3].y) / 2 }, { x: (Q[1].x + Q[2].x) / 2, y: (Q[1].y + Q[2].y) / 2 }, { x: (Q[3].x + Q[0].x) / 2, y: (Q[3].y + Q[0].y) / 2 }]);

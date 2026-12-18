@@ -181,7 +181,7 @@ interface NameGenScope {
                     const e = nm.slice(-k);
                     cnt.set(e, (cnt.get(e) || 0) + 1);
                 }
-        const thr = Math.max(3, list.length * 0.1), ends = [...cnt].filter(([e, n]) => n >= thr).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length);
+        const thr = Math.max(3, list.length * 0.1), ends = [...cnt].filter(([_e, n]) => n >= thr).sort((a, b) => b[1] - a[1] || b[0].length - a[0].length);
         const keep: { e: string; n: number }[] = [];
         for (const [e, n] of ends)
             if (!keep.some(k => k.e.endsWith(e) && k.n >= n * 0.7))

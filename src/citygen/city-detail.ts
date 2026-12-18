@@ -911,7 +911,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         }
         city.appendChild(group);
     }
-    function featureAnnotations(recipe: any, fabric: any, character: any): any {
+    function featureAnnotations(recipe: any, fabric: any, _character: any): any {
         const result: any[] = [], prefix = recipe.name, center = (points: any) => {
             const p = polygonCentre(points.map((p: any) => ({ x: p.column, y: p.row })));
             return { row: p.y, column: p.x };
@@ -2028,7 +2028,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
     function accessibleFrontageBuildings(buildings: any, streets: any, request: any, widths: any): any {
         if (request.character.mobile || !buildings.length)
             return buildings;
-        const recipe = request.recipe, { m, distance, project } = defenceMetric(request), metric = gridCellKilometres(recipe, request.radiusRows, request.radiusColumns), regional = (recipe.transport?.corridors || []).filter((road: any) => road.kind === 'road'), roads = streets.filter((street: any) => street.kind !== 'rail').concat(regional, (recipe.localSite?.ruralRoads || []).filter((road: any) => road.kind !== 'rail'), (recipe.localSite?.ruralSettlements || []).flatMap((village: any) => village.localLanes)), regionalSet = new Set(regional), parents = roads.map((road: any, i: number) => i), root = (i: number): any => parents[i] === i ? i : parents[i] = root(parents[i]), join = (a: any, b: any) => { a = root(a); b = root(b); if (a !== b)
+        const recipe = request.recipe, { m, distance, project } = defenceMetric(request), metric = gridCellKilometres(recipe, request.radiusRows, request.radiusColumns), regional = (recipe.transport?.corridors || []).filter((road: any) => road.kind === 'road'), roads = streets.filter((street: any) => street.kind !== 'rail').concat(regional, (recipe.localSite?.ruralRoads || []).filter((road: any) => road.kind !== 'rail'), (recipe.localSite?.ruralSettlements || []).flatMap((village: any) => village.localLanes)), regionalSet = new Set(regional), parents = roads.map((_road: any, i: number) => i), root = (i: number): any => parents[i] === i ? i : parents[i] = root(parents[i]), join = (a: any, b: any) => { a = root(a); b = root(b); if (a !== b)
             parents[a] = b; }, half = (road: any) => (road.fieldTrack ? .0018 : ['arterial', 'collector', 'local'].includes(road.kind) ?
             widths[road.kind] * metric : (recipe.urban.streetWidthsMetres[road.local ? 'collector' : 'arterial'] / 1000)) * .5, segments = roads.flatMap((road: any, route: any) => road.points.slice(1).map((b: CityDetailPt, i: number) => {
             const a = road.points[i], margin = half(road);
@@ -2076,7 +2076,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             for (const key of groups)
                 components.get(key).count++;
         const primary = [...components.values()].filter(component => component.count).sort((a, b) => Number(b.regional) - Number(a.regional) || b.count - a.count || a.near - b.near || a.key - b.key)[0];
-        return primary ? buildings.filter((building: any, i: number) => memberships[i].includes(primary.key)) : [];
+        return primary ? buildings.filter((_building: any, i: number) => memberships[i].includes(primary.key)) : [];
     }
     // Allocate scarce population to whole runs of frontage. Randomly deleting
     // individual roofs after packing a terrace creates an uninhabited street.
@@ -2222,7 +2222,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                 return false;
             } };
     }
-    function defensiveDitches(request: any, fortress: any, innerParcels: any, toWorld: (point: any) => any, streets: any, landmarks: any): any {
+    function defensiveDitches(request: any, fortress: any, innerParcels: any, toWorld: (point: any) => any, _streets: any, landmarks: any): any {
         const site = request.recipe.localSite;
         if (!site || !request.character.defence.layers || !['plain', 'hills'].includes(site.form.kind))
             return [];
@@ -2888,7 +2888,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         return grade;
     }
     function joinLaneEnds(streets: any, maximum: any, recipe: any, valid: any, aroundObstacles: any = false): any {
-        const origin = recipe.location, m = recipe.urban.gridCellKilometres, bins = new Map<any, any>(), segments = new Map<any, any>(), ends = new Map<any, any>(), order = new Map<any, any>(streets.map((s: any, i: number) => [s, i])), distance = (a: CityDetailPt, b: CityDetailPt) => Math.hypot((a.column - b.column) * m.column, (a.row - b.row) * m.row), cell = (p: CityDetailPt) => [Math.floor((p.column - origin.column) * m.column / maximum), Math.floor((p.row - origin.row) * m.row / maximum)], key = (p: CityDetailPt) => cell(p).join(','), parent = streets.map((s: any, i: number) => i), root = (street: any): any => { let i = order.get(street); while (parent[i] !== i) {
+        const origin = recipe.location, m = recipe.urban.gridCellKilometres, bins = new Map<any, any>(), segments = new Map<any, any>(), ends = new Map<any, any>(), order = new Map<any, any>(streets.map((s: any, i: number) => [s, i])), distance = (a: CityDetailPt, b: CityDetailPt) => Math.hypot((a.column - b.column) * m.column, (a.row - b.row) * m.row), cell = (p: CityDetailPt) => [Math.floor((p.column - origin.column) * m.column / maximum), Math.floor((p.row - origin.row) * m.row / maximum)], key = (p: CityDetailPt) => cell(p).join(','), parent = streets.map((_s: any, i: number) => i), root = (street: any): any => { let i = order.get(street); while (parent[i] !== i) {
             parent[i] = parent[parent[i]];
             i = parent[i];
         } return i; }, connect = (a: any, b: any) => { parent[root(a)] = root(b); }, project = (p: CityDetailPt, a: CityDetailPt, b: CityDetailPt) => {
@@ -3187,7 +3187,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                 }
         }
         const cores = Array.from(kept, index => [domains[index].map(local)]);
-        return parcels.filter((parcel: any, index: number) => overlaps(rings[index], cores));
+        return parcels.filter((_parcel: any, index: number) => overlaps(rings[index], cores));
     }
     function wallServiceStreets(outer: any, inner: any, request: any, districts: any, widths: any, plazas: any): any {
         const { m } = defenceMetric(request), metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns), result = [], towers = cornerTowerSites([...outer, ...inner], request, metric), towerClearance = Math.max(.003, widths.collector * metric * .6) + .001;
@@ -4009,7 +4009,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
     // The first planning call has complete ungated spans. Gate cuts may remove
     // these reserved sites, but cannot reveal a new unreserved corner later.
     const wallCornerReservations = new WeakMap<any, any>();
-    function cornerTowerSites(walls: any, request: any, metric: any): any {
+    function cornerTowerSites(walls: any, request: any, _metric: any): any {
         const { m, distance } = defenceMetric(request), policy = wallTowerPolicy(request), { radius, lookahead } = policy, shape = (center: CityDetailPt, scale: any) => rectangle(center, radius * scale / m.column, radius * scale / m.row);
         if (!wallCornerReservations.has(request)) {
             const site = request.recipe.localSite, source = site?.wallSpans ? [...site.wallSpans, ...site.innerWallSpans || []] : walls, candidates = [];
@@ -4032,7 +4032,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                     chosen.push(candidate);
             wallCornerReservations.set(request, chosen);
         }
-        const supported = wallChains(walls, request).flatMap((chain: any) => chain.points.slice(0, -1).filter((p: CityDetailPt, i: number) => chain.closed ||
+        const supported = wallChains(walls, request).flatMap((chain: any) => chain.points.slice(0, -1).filter((_p: CityDetailPt, i: number) => chain.closed ||
             chain.distances[i] >= radius && chain.length - chain.distances[i] >= radius));
         return wallCornerReservations.get(request).filter((corner: any) => supported.some((p: CityDetailPt) => distance(corner.center, p) < 2e-6));
     }
@@ -4547,7 +4547,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         // A short road outside an inner wall can be an isolated terrain remnant.
         // Measure the actual road components before selecting a gate, so its outer
         // approach reaches the town rather than an otherwise unreachable forecourt.
-        const principal = roadSegments.map((segment: any) => segment.kind === 'arterial'), parents = roadSegments.map((segment: any, i: number) => i), root = (i: number): any => parents[i] === i ? i : parents[i] = root(parents[i]), connect = (a: any, b: any) => { a = root(a); b = root(b); if (a !== b) {
+        const principal = roadSegments.map((segment: any) => segment.kind === 'arterial'), parents = roadSegments.map((_segment: any, i: number) => i), root = (i: number): any => parents[i] === i ? i : parents[i] = root(parents[i]), connect = (a: any, b: any) => { a = root(a); b = root(b); if (a !== b) {
             parents[a] = b;
             principal[b] = principal[b] || principal[a];
         } }, boxes = roadSegments.map((segment: any, index: number) => ({ bounds: polygonBounds([segment.a, segment.b]), segment, index })), nearby = boundsIndex(boxes, request.center, .075 / Math.sqrt(m.row * m.column)), connected = (first: any, second: any) => {

@@ -218,7 +218,7 @@ declare let auxOpen: any;
     }
     function soilLegend(geo: any, d: any) {
         const share = geo.soilShare || d.soilShare || [], T = G.Soil.TYPES;
-        const rows = T.map((t: any, i: any) => [i, share[i] || 0]).filter(([, v]: any) => v > 0).sort((a: any, b: any) => b[1] - a[1]);
+        const rows = T.map((_t: any, i: any) => [i, share[i] || 0]).filter(([, v]: any) => v > 0).sort((a: any, b: any) => b[1] - a[1]);
         let h: any = `<p>土类交界处会融入邻近土色。指向地图可查看当地的主要土类。</p><h5>土类（占陆地面积 · 肥力）</h5><div class="soil-leg">${rows.map(([i, v]: any) => `<div class="soil-row" title="${escMain(T[i][6])}"><i style="background:${T[i][2]}"></i><em>${escMain(T[i][1])}</em><span>${escMain(shareText(v))}</span><b title="典型肥力 ${Math.round(T[i][3] * 100)} 分"><u style="width:${Math.round(T[i][3] * 100)}%"></u></b></div>`).join('')}</div>`;
         h += `<p>按成土因素推出：母质（火山灰、河流冲积、盐湖与海滨）、气候（年均温、年降水）、地形（坡度、海拔、洼地）、植被与水文（河漫滩、三角洲、沼泽、冻土）。改地形、画河流后随之变化。</p>`;
         h += (d.soilV || 0) >= 1 ? '<p>土壤肥力已计入农业潜力：冲积土、黑土、火山灰土最肥，盐碱土、冻土、泥炭与石质薄土最瘦，人口与城市随之分布。</p>'
@@ -606,7 +606,7 @@ declare let auxOpen: any;
         const d = appMain.data;
         index = [];
         for (const kind of Object.keys(topicKinds))
-            topicItems(d, kind).forEach((o: any,i: any) => index.push(topicRow(d, kind, i)));
+            topicItems(d, kind).forEach((_o: any,i: any) => index.push(topicRow(d, kind, i)));
         const TIER: any = { metropolis: '大都会', city: '城市', town: '城镇', site: '聚落' };
         d.cities.forEach((c: any, ci: any) => index.push({ ci, n: c.name, keywords:c.treeCity?'树下城 树中城 树洞城':'' , t: c.pop === 0 ? '无人聚落' : c.treeCity ? '树中城' : c.refuge ? (({monastery:'冰原隐修城',geothermal:'冰原地热谷城',dome:'冰原冰穹城'} as any))[c.refuge.kind] : c.ancientPort ? (c.ancientPort==='root'?'母树根港':'环海海峡港') : (c.capital !== undefined ? '首都 · ' : c.seat !== undefined ? '省会 · ' : '') + (c.tier === 'site' ? '聚落' : TIER[c.populationTier || c.tier] || '城镇'), x: c.x, y: c.y, z: 10, pop: c.pop }));
         (d.forts || []).forEach((f: any) => { const info = G.FortLifecycle.search(f, Infinity, d.cities, false); if (info)

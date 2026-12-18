@@ -506,7 +506,7 @@ interface CityMapCreateOptions {
                 }
                 return best;
             };
-            const allowed = (point: CityMapPt, corridor: any): boolean => {
+            const allowed = (point: CityMapPt, _corridor: any): boolean => {
                 const u = (point.column - bounds.west) / (bounds.east - bounds.west), v = (point.row - bounds.north) / (bounds.south - bounds.north);
                 if (u < 0 || u > 1 || v < 0 || v > 1)
                     return false;

@@ -652,7 +652,7 @@
                         pts[i][0] -= Math.round(dx / P.W) * P.W;
                 }
                 if (pts.length > 6)
-                    pts = pts.filter((p: any, k: number) => k % 3 === 0 || k === pts.length - 1);
+                    pts = pts.filter((_p: any, k: number) => k % 3 === 0 || k === pts.length - 1);
                 for (let it = 0; it < 3; it++) {
                     const np = [pts[0]];
                     for (let k = 0; k < pts.length - 1; k++) {

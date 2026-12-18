@@ -17,7 +17,7 @@
                 break;
             x = hh;
         } return x ? x[2] : ''; };
-        const DOC_LABEL = (id: any) => { const d = G.HumanRules.DOCTRINES.find((x: any) => x.id === id); return d ? d.label : id; }, OPT_LABEL = (id: any, v: any) => { const d = G.HumanRules.DOCTRINES.find((x: any) => x.id === id), o = d && d.options.find((x: any) => x.id === v); return o ? o.label : v; }, TENET = (id: any) => { const t = G.HumanRules.TRAITS.find((x: any) => x.id === id); return t ? t.label : id; };
+        const DOC_LABEL = (id: string) => { const d = G.HumanRules.DOCTRINES.find((x: any) => x.id === id); return d ? d.label : id; }, OPT_LABEL = (id: any, v: any) => { const d = G.HumanRules.DOCTRINES.find((x: any) => x.id === id), o = d && d.options.find((x: any) => x.id === v); return o ? o.label : v; }, TENET = (id: any) => { const t = G.HumanRules.TRAITS.find((x: any) => x.id === id); return t ? t.label : id; };
         const heresyDiffText = (F: any) => (F.diff || []).map((x: any) => x.kind === 'doctrine' ? `${DOC_LABEL(x.id)}改为${OPT_LABEL(x.id, x.to)}` : x.kind === 'tenetAdd' ? `新立教条「${TENET(x.id)}」` : `废弃教条「${TENET(x.id)}」`).join('，') || '另立教义';
         const texts: any[] = [];
         for (const e of events as any) {
@@ -338,7 +338,7 @@
                     break;
                 }
                 case 'depop': {
-                    const c = e.c || [], war = (c[0] || 0) + (c[1] || 0), parts = [[war, '战乱'], [c[2] || 0, '饥荒'], [c[3] || 0, '瘟疫'], [c[4] || 0, '民变'], [c[5] || 0, '迫害'], [c[6] || 0, '种族灭绝'], [c[7] || 0, '魔灾']].sort((a, b) => b[0] - a[0]).filter((x, i, L) => x[0] >= 1000 && x[0] >= 0.2 * L[0][0]); // 只写占得上分量的死因
+                    const c = e.c || [], war = (c[0] || 0) + (c[1] || 0), parts = [[war, '战乱'], [c[2] || 0, '饥荒'], [c[3] || 0, '瘟疫'], [c[4] || 0, '民变'], [c[5] || 0, '迫害'], [c[6] || 0, '种族灭绝'], [c[7] || 0, '魔灾']].sort((a, b) => b[0] - a[0]).filter((x, _i, L) => x[0] >= 1000 && x[0] >= 0.2 * L[0][0]); // 只写占得上分量的死因
                     const why = parts.length ? parts.slice(0, 2).map(x => ({ 战乱: '兵连祸结', 饥荒: '饥馑荐臻', 瘟疫: '疫疠流行', 民变: '民变四起', 迫害: '政府迫害居民', 种族灭绝: '发生种族灭绝', 魔灾: '遭受魔灾' } as any)[x[1]]).join('，') : '境内人口减少';
                     t = `${nameAt(e.p, y)}${why}，${e.span} 年间户口由 ${fmtHeadPol(e.a)} 减至 ${fmtHeadPol(e.b)}${parts.length ? `（${parts.map(x => `死于${x[1]}约 ${fmtHeadPol(x[0])}`).join('、')}）` : ''}`;
                     major = big(e.p) && e.a - e.b >= 1e6;

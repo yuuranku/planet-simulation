@@ -194,7 +194,7 @@
     // 君主怎样上位、怎样结束：[6] 上位方式 [7] 即位年龄 [8] 结局 [9] 退位或被废后又活了几年。
     // 由世系推出：开国之君看建国方式；同一王朝里多半父死子继，偶有兄终弟及、叔侄相承、幼主即位；换王朝看是政变还是绝嗣入继；
     // 结局由下一位怎样上位反推（被篡、被废、禅让），末代之君看国家怎样终结；其余寿终或病逝，偶有遇刺、战殁、意外。
-    function rulerLives(q: any, polities: any, rnd: any, govKey: any, end: number, warAt: any, terms: any) {
+    function rulerLives(q: any, _polities: unknown, rnd: any, govKey: any, end: number, warAt: any, terms: any) {
         const R = q.rulers;
         if (!R || !R.length)
             return;

@@ -764,7 +764,7 @@
             endJob(j);
         }
     }
-    function eta(j: any, done: number, total?: any): string {
+    function eta(j: any, done: number, _total?: any): string {
         const el = (performance.now() - j.t0) / 1000;
         return done > 0.02 && el > 1.5 ? ` · 还需约 ${fmtTime(el * (1 - done) / done)}` : '';
     }
@@ -1192,7 +1192,7 @@
         md.push('', '## 三、重大工程总录', '', '| 名称 | 类别 | 状态 | 主修国 | 长度/规模 | 年代 | 历史实效 |', '|---|---|---|---|---|---|---|');
         for (const k of wk) {
             // 工程段按地理走向排列，始修段不一定排在首位。
-            const parts = (k.segs || []).map((seg: any, i: number) => G.PoiUI.workProfile(k, i));
+            const parts = (k.segs || []).map((_seg: any, i: number) => G.PoiUI.workProfile(k, i));
             if (!parts.length) {
                 row(nameOf('work:' + k.id, k.name), k.cat || '工程', st[k.now] || k.now, k.builder?.country || '历代王朝', '—', Number.isFinite(k.start) ? fmtY(k.start) : '—', '—');
                 continue;

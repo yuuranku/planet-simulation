@@ -493,7 +493,7 @@
                     k++;
                 shade[p] = k;
             }
-            const cH0 = Cv.countries.map((c: any, k: number) => {
+            const cH0 = Cv.countries.map((_c: unknown, k: number) => {
                 const r = pal.country[k * 3] / 255, g = pal.country[k * 3 + 1] / 255, b = pal.country[k * 3 + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
                 let h = 0;
                 if (d)

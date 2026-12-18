@@ -184,7 +184,7 @@
         }
     }
     function clipCoastRun(list: any, A: any, W: number, H: number, STEP: number) {
-        const out: any[] = [], cs = (x: number, y: number) => GWor.Noise.coastSurface(A, W, H, x, y, true);
+        const out: { level: number; pts: Float32Array }[] = [], cs = (x: number, y: number) => GWor.Noise.coastSurface(A, W, H, x, y, true);
         for (const c of list) {
             // 陆上等高线还要落在近岸收口后的地表上（与设色、晕渲的岸坡一致），不再一头扒到海岸线上
             const a = c.pts, want = c.level > 0, L = c.level, ok: (v: number, x: number, y: number) => boolean = want ? (v: number, x: number, y: number) => Boolean(GWor.Noise.coastKeeps(L, v, A, W, H, x, y)) : (v: number) => v <= 0;
@@ -319,7 +319,7 @@
                 continue;
             }
             if (pts.length > 5)
-                pts = pts.filter((p, k) => k % 2 === 0 || k === pts.length - 1);
+                pts = pts.filter((_p, k) => k % 2 === 0 || k === pts.length - 1);
             for (let it = 0; it < 2; it++) {
                 const np = [pts[0]];
                 for (let k = 0; k < pts.length - 1; k++) {

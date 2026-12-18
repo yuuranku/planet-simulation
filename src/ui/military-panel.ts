@@ -345,7 +345,7 @@
     const arrow = (d: string, col: string, { dash = false, w = 2.2, head = true }: any = {}) => `<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dash ? ' stroke-dasharray="4 3"' : ''}${head ? ' marker-end="url(#mh)"' : ''} style="color:${col}"/>`;
     function sabres(x: number, y: number, k = 7) { return `<g transform="translate(${x} ${y})" stroke="#b4342a" stroke-width="1.8" stroke-linecap="round" fill="none"><path d="M${-k} ${k}Q0 ${k * .2} ${k} ${-k}M${k} ${k}Q0 ${k * .2} ${-k} ${-k}"/><path d="M${-k} ${k * .45}L${-k * .45} ${k}M${k} ${k * .45}L${k * .45} ${k}" stroke-width="1.5"/></g>`; }
     function sideTag(x: number, y: number, col: number[], text: string, anchor = 'start') { return `<g><rect x="${anchor === 'start' ? x : x - 8}" y="${y - 7}" width="8" height="8" rx="2" fill="rgb(${col.join(',')})"/><text x="${anchor === 'start' ? x + 12 : x - 12}" y="${y}" text-anchor="${anchor}" class="fb-side">${esc(text)}</text></g>`; }
-    function wall(x: number, y: number, w: number, h: number, level: number, col: number[]) {
+    function wall(x: number, y: number, w: number, h: number, level: number, _col: number[]) {
         // 城墙：外框 + 垛口；都城加一重外郭；城门在下方正中
         const m = [];
         for (let i = x + 4; i < x + w - 4; i += 8)
@@ -625,7 +625,7 @@
         const byUnit = new Map<any, any>();
         for (const s of cap)
             byUnit.set(s.unit, (byUnit.get(s.unit) || 0) + s.n);
-        const ideas = (q.ideaAdopt || []).filter(([k, t]: any) => H.ideas[k]?.mil || ['iron', 'feudal', 'gunpowder'].includes(H.ideas[k]?.id)).filter(([, t]: any) => t <= year);
+        const ideas = (q.ideaAdopt || []).filter(([k, _t]: any) => H.ideas[k]?.mil || ['iron', 'feudal', 'gunpowder'].includes(H.ideas[k]?.id)).filter(([, t]: any) => t <= year);
         const L = q.msys.filter((x: any, i: number) => i === 0 || x[1] !== q.msys[i - 1][1]);
         return `<section class="tf-sec wr-sys"><h4><span>军制</span><small>${esc(S.name)}</small></h4>
       <p class="wr-sysdesc">${esc(S.desc)}</p>

@@ -999,7 +999,7 @@ declare const DBGF: any;
         lips.push({u,drop:step*rand.range(.7,1.2),gap:rand.range(-.53,.53),arc:rand.range(.12,.38)});
       input._siteStyle={proto:id,cx,cy};
       const B=siteBasis(angle);
-      visit(0,(k: any,a: any,b: any,x: any,y: any): any =>{
+      visit(0,(k: any,_a: any,_b: any,x: any,y: any): any =>{
         const dx=x-cx,dy=y-cy;
         if(kind[k]||Math.abs(dx)>670||Math.abs(dy)>670||fine.wd[k]<10)return;
         // 两岸共用弯曲中线，受岩脊约束，陡坎在各自的缺口连通上下游。
@@ -1150,7 +1150,7 @@ declare const DBGF: any;
         b: Float32Array.from({ length: count }, (_: any, i: any) : any => side(r, start + i * step)),
         w: Float32Array.from({ length: count }, (_: any, i: any) : any => widthAt(r, start + i * step))
       }));
-      visit(heading, (k: any, a: any, b: any, x: any, y: any) : any => {
+      visit(heading, (k: any, a: any, b: any, _x: any, _y: any) : any => {
         const wx = a + 113 * distortion(a, b), wy = b + 87 * distortion(b, a + 820);
         // 岸线由入海方向、各汊口的堆积扇与潮沟决定，不沿局部画布四边混合海底高程。
         const lateral = (b - mouthMid) / h;
@@ -1225,7 +1225,7 @@ declare const DBGF: any;
       if (strait || !nativeBank) {
         edited = true;
         const angle = strait ? heading : natural?.seaHeading ?? heading;
-        visit(angle, (k: any, a: any, b: any, x: any, y: any) : any => {
+        visit(angle, (k: any, a: any, b: any, _x: any, _y: any) : any => {
           const u = a + 150 * distortion(a, b), v = b + 120 * distortion(b + 820, a);
           const bend = 105 * fbm(noise, v / 440, u / 640, 4) + 24 * noise(v / 135 + 7, u / 168);
           const throat = clamp(natural?.widthM / 2 || 100, h*.085, h*.18);
@@ -1316,7 +1316,7 @@ declare const DBGF: any;
         const radiusAt = (s: any): any => riverW*(.5+(pool?1.22:0)*lfStep(32,210,off-s)*
           (1-lfStep(h*.52,h*.95,off-s)))*(1+.08*noise(s/132,7));
         const reach = Math.min(.78*h, riverW*2.2+100);
-        visit(heading, (k: any, a: any, b: any, x: any, y: any) : any => {
+        visit(heading, (k: any, _a: any, _b: any, x: any, y: any) : any => {
           const q=line.near(x,y,reach);
           if (!q || kind[k]===1 || kind[k]===2) return;
           const radius=radiusAt(q.s), level=naturalLevel-.002*(q.s-off);
@@ -1339,7 +1339,7 @@ declare const DBGF: any;
         if (plank) input._siteStyle = {proto:id, baseZ:naturalLevel};
         if (canyon) input._siteStyle = { proto: "nat-canyon", baseZ: naturalLevel, relief: drop };
         if (plank) input._plankRiver = { line, off, widthAt, riverW };
-        visit(heading, (k: any, a: any, b: any, x: any, y: any) : any => {
+        visit(heading, (k: any, _a: any, _b: any, x: any, y: any) : any => {
           if (kind[k] === 1 || kind[k] === 2) return;
           const q = line.near(x, y, reach);
           if (!q && !canyon && !waterfall) return;
@@ -1506,7 +1506,7 @@ declare const DBGF: any;
         const craterR = clamp(h * 0.125, 105, 145);
         const rimR = craterR * 1.25;
         let peakZ = datum + 380;
-        visit(heading, (k: any, a: any, b: any, x: any, y: any) : any => {
+        visit(heading, (k: any, a: any, b: any, _x: any, _y: any) : any => {
           if (kind[k]) return;
           const wetFade = lfStep(0, 78, fine.wd[k]);
           const u = a + 92 * distortion(a, b), v = b + 84 * distortion(b + 720, a - 290);
@@ -1582,7 +1582,7 @@ declare const DBGF: any;
         });
         input._siteStyle={proto:id,baseZ:datum,topZ:datum+topElev};
       } else {
-        visit(heading,(k: any,a: any,b: any,x: any,y: any): any =>{
+        visit(heading,(k: any,a: any,b: any,_x: any,_y: any): any =>{
           if(kind[k])return;
           const u=a/h,phase=noise(5,9),axis=h*(.085*Math.sin(3.7*u+phase)+.055*Math.sin(6*u));
           const v=(b-axis)/h;
@@ -5589,7 +5589,7 @@ const water=site.fbil(site.fine.cd,x,y);
     let marketNode = fort?.stronghold ? g.locate(fort.stronghold.gate.x, fort.stronghold.gate.y, 1) : g.addNode(M[0], M[1]);
     g.nodeKeep[marketNode] = 1;
     const mk = site.idx(M[0], M[1]);
-    const order = gates.map((gt: any, i: any) : any => i).sort((a: any, b: any) : any => gates[a].cls - gates[b].cls || Math.hypot(gates[b].x, gates[b].y) - Math.hypot(gates[a].x, gates[a].y));
+    const order = gates.map((_gt: any, i: any) : any => i).sort((a: any, b: any) : any => gates[a].cls - gates[b].cls || Math.hypot(gates[b].x, gates[b].y) - Math.hypot(gates[a].x, gates[a].y));
     if (order.length > 2) {
       const a0 = Math.atan2(gates[order[0]].y - M[1], gates[order[0]].x - M[0]);
       let bi = 1, bs = -1;
@@ -8203,7 +8203,7 @@ const water=site.fbil(site.fine.cd,x,y);
     for (let i = 2; i < c.length; i += 2) if (!site.segDry(c[i - 2], c[i - 1], c[i], c[i + 1], 1.5, 3) || !bridgeAvoidsOpenWater(site, c[i - 2], c[i - 1], c[i], c[i + 1])) return pts;
     return c;
   }
-  function terrainImage(site: any, p: any, urban: any, input: any) : any{
+  function terrainImage(site: any, p: any, urban: any, _input: any) : any{
     const W2 = 720, H = 720, px = new Uint8ClampedArray(W2 * H * 4), half = site.half, s = 2 * half / W2;
     const { low: base, mid: deep } = landscapeArt(site.landscape);
     const nz = noise2(hash32(p.seed, "img"));
@@ -8417,7 +8417,7 @@ const water=site.fbil(site.fine.cd,x,y);
     }
   }
   // 地形底图预处理（JS 兜底）：Eo/Dw 采样 + 两遍盒模糊，并留存 demS/depthS 供绘制循环读。
-  function terrainPrepJs(site: any, input: any, nf: any, W2: any, H: any, half: any, s: any) : any{
+  function terrainPrepJs(site: any, input: any, _nf: any, W2: any, H: any, half: any, s: any) : any{
     const fz = site.fine, dem = fz.dem, depth = fz.depth;
     const G = (x: any, y: any) : any => site.fbil(dem, x, y);
     const Eo = new Float32Array(W2 * H), demS = new Float64Array(W2 * H), depthS = new Float64Array(W2 * H);

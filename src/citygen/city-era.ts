@@ -182,7 +182,7 @@ interface Window {
         }
         return lines;
     }
-    function monument(kind: string, w: number, h: number, context: any = {}): CityEraMonumentResult {
+    function monument(kind: string, w: number, h: number, _context: unknown = {}): CityEraMonumentResult {
         // w, h: half extents (metres). Returns {parts, decor, plaza?, size}
         const parts: CityEraMonumentPart[] = [], decor: number[][][] = [];
         const add = (points: number[][], roof: string, feature: string, fill?: string): number => parts.push({ points, roof, feature, ...(fill ? { fill } : {}) });

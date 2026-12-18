@@ -432,7 +432,7 @@
             wealth += 1 + rnd() * 3; return add(kind, time, { title, text, ...extra }, extra.world ? 'month' : 'day'); };
         const fails = new Map(), quiet = (title: any,text: any) => { const n = (fails.get(title) || 0) + 1; fails.set(title, n); return [1, 3, 7, 15].includes(n) ? note('trial', clock, title, n > 1 ? text.replace(/。$/, '') + `（已是第 ${n} 次）。` : text) : null; };
         const worldRef = (e: any) => e ? { text: e.text, year: e.year, month: e.month, kind: e.kind } : null;
-        function serve(pid: any,t: number,why?: string) { if (pid === serving)
+        function serve(pid: any,t: number,_why?: string) { if (pid === serving)
             return; serving = pid; servedSince = t; if (pid >= 0) {
             const n = polityName(h, pid, t);
             if (!served.has(pid))
@@ -893,7 +893,7 @@
         }
         function exile(t: number,why: string) {
             const t0 = Math.max(clock, t), caps = capitalsNear(t0, 160, serving).filter((x: any) => x.pid !== serving);
-            const trip = travel(caps.length ? caps.map((x: any) => ({ id: x.cap, w: band(x.d, 50), pid: x.pid })) : cities((i: any,c: any,d: any) => TIER[c.tier] * band(d, 40)), why, { title: '出走' });
+            const trip = travel(caps.length ? caps.map((x: any) => ({ id: x.cap, w: band(x.d, 50), pid: x.pid })) : cities((_i: any,c: any,d: any) => TIER[c.tier] * band(d, 40)), why, { title: '出走' });
             if (trip) {
                 const pid = Q().logAt(h.own, place.region, clock, 'owner');
                 if (pid >= 0 && pid !== serving && ['official', 'envoy', 'general', 'scholar'].includes(role) && capitalOf(h, pid, clock) === place.id) {

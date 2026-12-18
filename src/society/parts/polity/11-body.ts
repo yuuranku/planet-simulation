@@ -61,7 +61,7 @@
         }
         const rndImp = mulberry32Pol((h.seed | 0) + 60607);
         const impB = (p: any) => { const I = imperial.get(p); return !I ? 0 : I.kind === 'reunify' ? 0.85 : 1; }; // 帝国之势
-        function imperialStep(y: any, alivePs: any, pw: any, cs: any, modP: any) {
+        function imperialStep(y: any, alivePs: any, pw: any, cs: any, _modP: unknown) {
             // 1. 帝国的名分随国统传下（改朝换代、起义入主、外族整国入主）；称臣、疆土丧失过半、气数已尽则失去
             for (const [p, I] of [...imperial]) {
                 const q = PPol[p];

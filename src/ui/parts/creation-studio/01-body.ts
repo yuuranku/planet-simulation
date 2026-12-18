@@ -1458,7 +1458,7 @@
         if (layer?.field && S.ov.rivers) {
             const lakesFirst = !follow() && paintNatLakes();
             if (lakesFirst)
-                drawCopies((sc: any) => { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(lakesFirst, 0, 0, W, H); ctx.imageSmoothingEnabled = sm; });
+                drawCopies((_sc: any) => { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(lakesFirst, 0, 0, W, H); ctx.imageSmoothingEnabled = sm; });
             if (S.step === 'water') drawRiverOverlay(p, true);
             drawRiverLayer(layer, p, s, k0, k1, W, !!(panning || pinch));
         } else if (S.step === 'water') {

@@ -290,6 +290,14 @@
     function validateState(st: any) {
         if (!st || typeof st !== 'object' || !st.a || typeof st.a !== 'object')
             throw new Error('世界设置缺失');
+        if (st.modRuntime?.programs !== undefined) {
+            const programs: {owner:string;key:string}[] = G.ModManifest.programs(st.modRuntime.programs);
+            for (const p of programs) {
+                if (!Object.hasOwn(st.modRuntime.modules ?? {},p.owner)) throw Error('公式缺少所属模块');
+                if ((p.key==='terrain.delta'||p.key==='geology.rotation') && (st.earthReference||st.terrainInput||st.creation))
+                    throw Error('地形与板块公式仅支持程序生成的世界');
+            }
+        }
         if (st.modSnapshot !== undefined) {
             const mixed = (G as typeof globalThis & { ModApi?: { analyze(items: unknown, game: string | null): { rules: Record<string, string> } } }).ModApi;
             G.ModManifest.presets(mixed ? mixed.analyze(st.modSnapshot, null).rules : G.ModManifest.restore(st.modSnapshot), Q);
@@ -557,9 +565,14 @@
             out.era = out.endYear >= INDUSTRIAL_FROM ? 2 : 1;
             out.ageLabel = ageLabel(out.endYear);
         }
+        let hooks: readonly unknown[] = [];
         if (st.modSnapshot?.length) {
             const mixedApi = (G as typeof globalThis & { ModApi?: { analyze(items: unknown, game: string | null): { rules: Record<string, string>; content: readonly unknown[]; regions: readonly unknown[]; periods: readonly unknown[]; cells: boolean } } }).ModApi;
-            const {rules,content,regions,periods,cells}=mixedApi ? mixedApi.analyze(st.modSnapshot,null) : G.ModManifest.plan(st.modSnapshot);
+            const plan=mixedApi ? mixedApi.analyze(st.modSnapshot,null) : G.ModManifest.plan(st.modSnapshot);
+            const {rules,content,regions,periods,cells}=plan;
+            hooks=plan.hooks??[];
+            // A whole worker module may change any cached stage, even without formula hooks.
+            if(st.modSnapshot.some((m:{workerOverlay?:string})=>m.workerOverlay))out.hasModPrograms=true;
             if(cells)out.modCells=true;
             for(const {kind,...entry} of content){
                 const key=kind==='culture'?'customLibraries':kind==='religion'?'customReligions':'speciesLibraries';
@@ -572,7 +585,11 @@
             out.modVisuals=G.ModManifest.pick(rules,'map','town');
             applyRuleValues(out, rules);
         }
-        const runtime = (st as { modRuntime?: { format?: unknown; rules?: unknown; libraries?: unknown; periods?: unknown; regions?: unknown; terrainPatches?: unknown; metrics?: unknown; modifiers?: unknown } }).modRuntime;
+        const runtime = (st as { modRuntime?: { format?: unknown; programs?: unknown; rules?: unknown; libraries?: unknown; periods?: unknown; regions?: unknown; terrainPatches?: unknown; metrics?: unknown; modifiers?: unknown } }).modRuntime;
+        if(hooks.length && runtime?.format!==1){
+            applyPrograms(out,hooks,!!(st.earthReference || st.terrainInput || st.creation));
+            out.hasModPrograms=true;
+        }
         if (runtime && runtime.format === 1) {
             if (runtime.rules && typeof runtime.rules === 'object' && !Array.isArray(runtime.rules)) {
                 const runtimeRules: Record<string, string> = {};
@@ -581,6 +598,11 @@
             applyRuleValues(out, runtimeRules);
             }
             if (Array.isArray(runtime.metrics) && runtime.metrics.some(row => row?.scope === 'cells')) out.modCells = true;
+            if (runtime.programs !== undefined || hooks.length) {
+                if(runtime.programs!==undefined&&!Array.isArray(runtime.programs))throw Error('公式列表无效');
+                applyPrograms(out, [...hooks,...(runtime.programs??[])], !!(st.earthReference || st.terrainInput || st.creation));
+                if (hooks.length || (Array.isArray(runtime.programs) && runtime.programs.length)) out.hasModPrograms = true;
+            }
             applyRuntimeModifiers(out, runtime.modifiers);
             if (Array.isArray(runtime.libraries))
                 for (const raw of runtime.libraries) {
@@ -610,29 +632,9 @@
         return out;
     }
     // 声明式规则与运行时事务写入共用同一张表，避免两边字段映射漂移。
-    const RULE_FIELDS: Readonly<Record<string, string>> = Object.freeze({
-        'agriculture.soilExponent': 'soilExponent', 'agriculture.irrigation': 'irrigationGain', 'settlement.floodPenalty': 'floodPenalty',
-        'cities.capitalWeight': 'capitalWeight', 'cities.metroWeight': 'metroWeight', 'cities.townWeight': 'townWeight',
-        'population.foodDaily': 'foodDaily', 'population.habitatExponent': 'habitatExponent', 'wonders.frequency': 'wonderFrequency',
-        'wonders.survival': 'wonderRetention', 'water.channelThreshold': 'channelThreshold', 'geology.plateSpeed': 'plateSpeed',
-        'climate.tropicalEdge': 'tropicalEdge', 'climate.polarEdge': 'polarEdge', 'history.birthRate': 'birthMultiplier',
-        'culture.assimilation': 'assimilationMultiplier', 'religion.spread': 'spreadMultiplier', 'history.policyInterval': 'policyInterval',
-        'town.density': 'builtDensity', 'town.blockLength': 'blockLength', 'town.blockDepth': 'blockDepth', 'town.grid': 'gridWeight',
-        'history.revolt': 'revoltMultiplier', 'history.famine': 'famineMultiplier', 'works.frequency': 'projectFrequency',
-        'works.duration': 'projectDuration', 'works.burden': 'projectBurden', 'works.scale': 'workScale', 'wonders.density': 'wonderDensity', 'wonders.survivalMode': 'wonderSurvival', 'wonders.myth': 'wonderMyth', 'politics.empireSize': 'empireSize',
-        'politics.republicStage': 'republicStage', 'history.unrest': 'unrestThreshold', 'agriculture.yield': 'foodMultiplier',
-        'cities.urbanShare': 'urbanShare', 'roads.level': 'transport',
-        'population.capacityBaseline': 'capacityBaseline', 'population.eraCap': 'populationEraCap', 'population.capMax': 'populationCapMax',
-        'climate.temperatureOffset': 'temperatureOffset', 'climate.precipitationMultiplier': 'precipitationMultiplier',
-        'soil.fertilityMultiplier': 'fertilityMultiplier', 'town.storeys': 'storeysScale', 'town.coverage': 'coverageScale', 'town.lotFront': 'lotFrontScale',
-        'planet.rotationHours': 'day', 'planet.yearDays': 'yearDays', 'planet.axialTilt': 'tilt',
-        'planet.solarConstant': 'flux', 'planet.landFraction': 'land', 'planet.tectonicActivity': 'activity', 'planet.plateCount': 'plates',
-        'society.countryCount': 'countries', 'society.cultureCount': 'cultures',
-        'society.languageCount': 'languages', 'society.religionCount': 'religions', 'society.townCount': 'towns',
-        'society.nomadShare': 'nomadShare', 'society.tribalShare': 'tribal'
-    });
+    const channelFields = (): Readonly<Record<string, string>> => G.ModManifest.channelFields;
     function applyRuleValues(out: Record<string, unknown>, rules: Record<string, string>) {
-        for (const [key, field] of Object.entries(RULE_FIELDS)) {
+        for (const [key, field] of Object.entries(channelFields())) {
             const value = rules[key];
             if (typeof value !== 'string' || value === '') continue;
             const spec = G.ModManifest.describe(key);
@@ -653,6 +655,29 @@
     });
     // World-scoped modifiers are evaluated on top of explicit runtime rules at cfg build time.
     // Each modifier targets a numeric runtime rule key and transforms its cfg field (in declaration order).
+    function applyPrograms(out: Record<string, unknown>, raw: unknown, fixedTerrain: boolean) {
+        const api = G.ModManifest as {
+            programs(raw:unknown):{key:string;owner:string;code:(string|number)[]}[];
+            compilePrograms(raw:unknown):Record<string,(...values:number[])=>number>;
+            programKeys:readonly string[];
+        };
+        const entries = api.programs(raw);
+        if (fixedTerrain && entries.some(p=>p.key==='terrain.delta'||p.key==='geology.rotation'))
+            throw Error('地形与板块公式仅支持程序生成的世界');
+        const local = entries.filter(p=>api.programKeys.includes(p.key));
+        if(local.length) out.modPrograms = local;
+        const settings = api.compilePrograms(entries.filter(p=>!api.programKeys.includes(p.key)));
+        const inputs = ['endYear','radius','day','tilt','land','seed'].map(name=>Number(out[name] ?? 0));
+        for (const [key,run] of Object.entries(settings)) {
+            const field = channelFields()[key];
+            if (!field) throw Error('未映射的公式目标 '+key);
+            const base = out[field] ?? modifierDefaults[field] ?? (historyKeys.has(key)?1:undefined);
+            if (typeof base !== 'number' && entries.some(p=>p.key===key&&p.code.includes('base'))) throw Error('请先显式设定公式基值 '+key);
+            const value = Number(run(typeof base==='number'?base:0,...inputs).toFixed(6));
+            if (!G.ModManifest.describe(key)?.validate(String(value))) throw Error('公式结果超出字段范围 '+key);
+            out[field]=value;
+        }
+    }
     function applyRuntimeModifiers(out: Record<string, unknown>, raw: unknown): void {
         if (!Array.isArray(raw)) return;
         for (const item of raw) {
@@ -660,7 +685,7 @@
             const m = item as Record<string, unknown>;
             if (m.scope !== 'world' || typeof m.key !== 'string' || typeof m.mode !== 'string' || typeof m.value !== 'number' || !Number.isFinite(m.value)) continue;
             if (historyKeys.has(m.key)) continue;
-            const field = RULE_FIELDS[m.key];
+            const field = channelFields()[m.key];
             if (!field) continue;
 
             const year = typeof out.endYear === 'number' ? out.endYear : null;
@@ -711,7 +736,7 @@
                 return '{' + Object.keys(value).sort().filter(k => value[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}';
             return JSON.stringify(value === undefined ? null : value);
         }
-        const data = stable({ ...(st.modSnapshot?.length ? { modSnapshot: st.modSnapshot } : {}), ...(st.modRuntime ? { modRuntime: st.modRuntime } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
+        const data = stable({ ...(st.modLock ? {modLock:st.modLock} : {}), ...(st.modSnapshot?.length ? { modSnapshot: st.modSnapshot } : {}), ...(st.modRuntime ? { modRuntime: st.modRuntime } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
         let a = 2166136261, b = 2246822519;
         for (let i = 0; i < data.length; i++) {
             const n = data.charCodeAt(i);

@@ -23,7 +23,8 @@
         const W = P.W, H = P.H, R = cfg.radius, Q = G.HistoryQuery, overland = G.NavigationOverland.create({ P, Cl, Hy, cfg });
         const wrapD = (d: number) => d > W / 2 ? d - W : d < -W / 2 ? d + W : d;
         const km = (a: any, b: any) => { const la = (.5 - a.y / H) * Math.PI, lb = (.5 - b.y / H) * Math.PI, dl = wrapD(b.x - a.x) * 2 * Math.PI / W; const s = Math.sin((lb - la) / 2) ** 2 + Math.cos(la) * Math.cos(lb) * Math.sin(dl / 2) ** 2; return 2 * R * Math.asin(Math.sqrt(Math.min(1, s))); };
-        const cities = C.cities, cityByIdx: any = new Map();
+        const priority = cfg?.modPrograms?.length ? G.ModManifest.compilePrograms(cfg.modPrograms)['roads.priority'] : null;
+        const cities = C.cities, cityByIdx = new Map<number, number>();
         cities.forEach((c: any, i: any) => { if (c.idx >= 0)
             cityByIdx.set(c.idx, i); });
         const exists = (c: any, y: any) => c && c.founded <= y && !(c.ruined > 0 && y >= c.ruined);
@@ -49,7 +50,7 @@
                 own[r] = o;
             } return o; };
             // 当年已有的道路：全图端点并查集，只收“全程在同一国或无主地”的路
-            const alive = (s: any) => s < 0 || !cityByIdx.has(s) || exists(cities[cityByIdx.get(s)], T), roads = C.roads.filter((r: any) => r.year <= T && alive(r.sa) && alive(r.sb));
+            const alive = (s: any) => s < 0 || !cityByIdx.has(s) || exists(cities[cityByIdx.get(s) ?? -1], T), roads = C.roads.filter((r: any) => r.year <= T && alive(r.sa) && alive(r.sb));
             const ownerOfRoad: any = new Map();
             for (const r of roads) {
                 let o = -1, mixed = false;
@@ -152,7 +153,8 @@
                             for (const j of G0[b]) {
                                 const d = km(cities[i], cities[j]);
                                 if (d > 2600) continue;
-                                const cost = d / Math.sqrt(demand(i) * demand(j));
+                                const da=demand(i), db=demand(j), baseCost = d / Math.sqrt(da * db);
+                                const cost = priority ? Math.max(0, Math.min(1e12, priority(baseCost,d,da,db,T))) : baseCost;
                                 if (!best || cost < best[3]) best = [d, i, j, cost];
                             }
                         if (best) pairs.push([best[0], a, b, best[1], best[2], best[3]]);
@@ -213,13 +215,13 @@
         // 终局才出现的治所和集镇也要通路。只使用当前仍开通的边，玩家确认的道路不代改。
         let access=0;
         if (!Cv.creation?.layers.includes('roads')) {
-            const live = (i: number) => i<0 || (cityByIdx.has(i) && exists(cities[cityByIdx.get(i)], E));
+            const live = (i: number) => i<0 || (cityByIdx.has(i) && exists(cities[cityByIdx.get(i) ?? -1], E));
             const open = C.roads.filter((r: any)=>r.year<=E && live(r.sa) && live(r.sb));
             const sites = Cv.cities.map((c: any,i: any)=>live(i) ? c : null);
             for (const edge of G.Society.connectRoads(P, Hy, sites, open, surface)) {
                 const {sa,sb,imp,lines}=edge;
                 lines[0]=approaches.add(lines[0]);
-                const A=cities[cityByIdx.get(sa)], B=cities[cityByIdx.get(sb)];
+                const A=cities[cityByIdx.get(sa) ?? -1], B=cities[cityByIdx.get(sb) ?? -1];
                 const year=Math.min(E,Math.max(A.founded,B.founded)+12);
                 const raw={...edge, a:h.settlements[sa].cell, b:h.settlements[sb].cell, cells:[], domestic:true};
                 C.roads.push(G.HistoryCities.roadRecord(raw,h.roads.length,year));

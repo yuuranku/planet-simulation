@@ -93,6 +93,7 @@
         const seedWonder = (baseSeed ^ 0x574e4452 ^ Math.imul(rollIdx + 1, 0x9e3779b1)) | 0;
         const subRnd = (key: string) => mulberry32(seedWonder ^ hash32(String(key)));
 
+        const startProgram = cfg?.modPrograms?.length ? G.ModManifest.compilePrograms(cfg.modPrograms)['wonders.start'] : null;
         const densityMul = (cfg?.wonderFrequency ?? 1) * (DENSITY_MUL[(cfg && cfg.wonderDensity) || 'normal'] || 1.0);
         const survMul = (cfg?.wonderRetention ?? 1) * (SURVIVAL_MUL[(cfg && cfg.wonderSurvival) || 'normal'] || 1.0);
         const magic = world.M?.settings;
@@ -505,7 +506,7 @@
         {
             const cityProtos = DW.PROTOS.filter((p: any) => p.base === 'city' && (p.myth || 0) <= mythLvl);
             // 视觉反差权重：强烈优先白城/金城、正圆双郭圆城、穿城水城/湖心城、高楼泥城、地下城、千寺之城，压低平庸方城
-            const VISUAL_WEIGHT: any = {
+            const VISUAL_WEIGHT: Record<string,number> = {
                 'city-gleam': 1.75, 'city-round': 1.70, 'city-canal': 1.75, 'city-lake': 1.70,
                 'city-mudtower': 1.65, 'city-under': 1.75, 'city-temples': 1.65,
                 'city-cliff': 1.50, 'city-reef': 1.50, 'city-peak': 1.35,
@@ -765,7 +766,8 @@
 
             // 掷骰（密度 × 相对国力）
             const pRoll = Math.min(0.45, 0.085 * densityMul * Math.max(0.55, Math.min(2.2, relPow)));
-            if (rnd() > pRoll) continue;
+            const chance = startProgram ? Math.max(0, Math.min(1,startProgram(pRoll,y,relPow,densityMul))) : pRoll;
+            if (rnd() > chance) continue;
 
             const civKey = (D.civType && D.civType[q.civ]) || 'agrarian';
             const rFaithIdx = relAt(capR, y);

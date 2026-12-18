@@ -13,8 +13,10 @@
         const habitable = (r: number) => RPol.weight[r] > 0 && !peoples.closed[r];
         const ancientFallen = new Set();
         const NAMEBIG = 8 * scale;
-        const EMPN = Math.round((opt.fullTerrain.cfg.empireSize ?? 20) * scale); // 称帝所需的规模
-        const stepStage = (y: any) => {
+        const threshold = yearlyPrograms?.['politics.empireThreshold'];
+        const originalThreshold = Math.round((opt.fullTerrain.cfg.empireSize ?? 20) * scale);
+        const EMPN = threshold ? Math.max(1,Math.min(nR+1,Math.round(threshold(originalThreshold,scale)))) : originalThreshold; // 称帝所需的规模
+        const stepStage = (y: number) => {
             for (let r = 1; r <= nR; r++) {
                 let s0 = sg[r];
                 while (s0 < 8 && Y[(s0 + 1) * NN + r] <= y)

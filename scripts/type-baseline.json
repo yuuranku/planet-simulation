@@ -210,7 +210,7 @@
       "genericAny": 4
     },
     "src/sim/parts/hydro/07-body.ts": {
-      "genericAny": 15,
+      "genericAny": 13,
       "colonAny": 4,
       "arrayAny": 1
     },
@@ -258,10 +258,6 @@
     "src/sim/parts/planet/01-body.ts": {
       "asAny": 1,
       "colonAny": 2
-    },
-    "src/sim/parts/planet/04-body.ts": {
-      "colonAny": 1,
-      "arrayAny": 1
     },
     "src/sim/parts/planet/05-body.ts": {
       "colonAny": 14,
@@ -332,7 +328,7 @@
       "arrayAny": 8
     },
     "src/sim/parts/worker/03-body.ts": {
-      "colonAny": 82,
+      "colonAny": 80,
       "arrayAny": 8,
       "genericAny": 5
     },
@@ -398,7 +394,7 @@
       "arrayAny": 6
     },
     "src/society/history/domestic-roads.ts": {
-      "colonAny": 57
+      "colonAny": 56
     },
     "src/society/history/heritage.ts": {
       "colonAny": 62,
@@ -432,14 +428,14 @@
       "colonAny": 10
     },
     "src/society/history/wonders.ts": {
-      "colonAny": 105,
+      "colonAny": 104,
       "arrayAny": 3
     },
     "src/society/history/works-geo.ts": {
       "colonAny": 49
     },
     "src/society/history/works-sim.ts": {
-      "colonAny": 80,
+      "colonAny": 79,
       "asAny": 2
     },
     "src/society/human-anchors.ts": {
@@ -469,7 +465,7 @@
       "colonAny": 48
     },
     "src/society/military.ts": {
-      "colonAny": 171,
+      "colonAny": 168,
       "arrayAny": 7,
       "asAny": 2
     },
@@ -505,7 +501,7 @@
       "arrayAny": 5
     },
     "src/society/parts/polity/08-body.ts": {
-      "colonAny": 54,
+      "colonAny": 53,
       "arrayAny": 3
     },
     "src/society/parts/polity/09-body.ts": {
@@ -521,7 +517,7 @@
       "arrayAny": 3
     },
     "src/society/parts/polity/12-body.ts": {
-      "colonAny": 5
+      "colonAny": 4
     },
     "src/society/parts/polity/13-body.ts": {
       "colonAny": 5
@@ -625,12 +621,12 @@
       "colonAny": 6
     },
     "src/society/parts/society/04-body.ts": {
-      "colonAny": 13,
+      "colonAny": 12,
       "genericAny": 2
     },
     "src/society/parts/society/05-body.ts": {
       "suppressIgnore": 1,
-      "colonAny": 8
+      "colonAny": 7
     },
     "src/society/parts/society/07-body.ts": {
       "suppressIgnore": 1,
@@ -665,7 +661,7 @@
     "src/society/parts/society/13-body.ts": {
       "suppressIgnore": 1,
       "genericAny": 17,
-      "colonAny": 146,
+      "colonAny": 145,
       "arrayAny": 11,
       "asAny": 4
     },

@@ -176,7 +176,7 @@
         }
         function populateSettlements(sites: any) {
             const urbanShare = cfg.urbanShare ?? (era === 'industrial' ? 0.24 : 0.11);
-            const tierWeight: any = { metropolis: cfg.metroWeight ?? 3.2, city: 1.4, town: cfg.townWeight ?? 0.55, site: 0.12 };
+            const tierWeight: Record<string,number> = { metropolis: cfg.metroWeight ?? 3.2, city: 1.4, town: cfg.townWeight ?? 0.55, site: 0.12 };
             let totalWeight = 0;
             for (const site of sites) {
                 const y = Math.floor(site.cell / WSoc), x = site.cell % WSoc;
@@ -186,6 +186,7 @@
                         localWeight += weight[row * WSoc + (x + dx + WSoc) % WSoc];
                 }
                 site.lw = localWeight * tierWeight[site.tier] * (site.capital !== undefined ? (cfg.capitalWeight ?? 1.6) : 1);
+                if(cityWeightProgram) site.lw=clampSoc(cityWeightProgram(site.lw,localWeight,tierWeight[site.tier],+(site.capital!==undefined),pot[site.cell],T[site.cell],Pr[site.cell]),0,1e6);
                 totalWeight += site.lw;
             }
             for (const site of sites) {

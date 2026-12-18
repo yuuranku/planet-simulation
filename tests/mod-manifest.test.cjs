@@ -232,8 +232,10 @@ test('wizard shallow copy keeps manual answers and a separate blank state gets p
         WorldStore:{openDb:async()=>db},structuredClone,confirm:()=>{prompts++;return true;}};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/mod-manager.js'),'utf8'),G);
     await G.NativeMods.ready;
-    const choose=G.NativeMods.selection(),st={a:{}},blank={a:{}};
+    const choose=G.NativeMods.selection(),st={a:{},modRuntime:{format:1},modLock:{hash:"old"}},blank={a:{}};
     choose(st);
+    assert.equal(st.modRuntime,undefined);
+    assert.equal(st.modLock,undefined);
     assert.equal(st.a.day,'20');
     st.a.day='26';
     const copy={...st};

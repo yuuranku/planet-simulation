@@ -183,7 +183,7 @@
                         break;
                     }
                 }
-        const dCoast = bfsDist((i: any) => coastSea[i], () => true);
+        const dCoast = bfsDist((i: number) => coastSea[i], () => true);
         function bfsDist(isSrc: any, pass: any, limit: any = 1e9) {
             const dist = new Float32Array(N).fill(1e9), qq = new Int32Array(N);
             let h = 0, t = 0;
@@ -217,6 +217,10 @@
         // 旧世界仍按柯本带粗估，原样重放
         // Evaluate only active targets; no per-cell object construction.
         type LocalRule={target:string;field:string;low:number;high:number;factor:number;offset:number};
+        const cellPrograms = cfg.modPrograms?.length ? G.ModManifest.compilePrograms(cfg.modPrograms) : null;
+        const foodProgram = cellPrograms?.['cell.food'], habitatProgram = cellPrograms?.['cell.habitat'];
+        const supportProgram = cellPrograms?.['cell.support'], townProgram = cellPrograms?.['cell.town'];
+        const cityWeightProgram = cellPrograms?.['city.weight'];
         const localRules:LocalRule[]=cfg.regionRules??[];
         const cropRules=localRules.filter(r=>r.target==='agriculture');
         const homeRules=localRules.filter(r=>r.target==='habitability');
@@ -277,7 +281,9 @@
             }
             if (magicLand) {
                 // 蓄水能改善旱地，仍受热量、坡度和土壤限制。宜居度只经下方食物供给项计入一次。
-                const gain = magicLand(i, fy);
+                const originalGain = magicLand(i, fy);
+                const boost = cellPrograms?.['magic.irrigation'];
+                const gain = boost ? clampSoc(boost(originalGain,T[i],Pr[i],soil,biome[i]),0,4) : originalGain;
                 const base = gain > 0 ? Math.max(pot[i], .28 * fs * fe * soilResponse * fitHeat/cells) : pot[i];
                 pot[i] = clampSoc(pot[i] + (cfg.irrigationGain ?? 1) * gain * base, 0, 1);
             }
@@ -299,10 +305,12 @@
             const access = Math.max(waterSupply, lakeCoast[i] ? 0.74 : 0, oceanCoast[i] ? 0.38 : 0);
             const safeWater = Math.max(freshwater, waterSupply, lakeCoast[i] ? 0.72 : 0);
             if(cropRules.length)pot[i]=localValue(i,pot[i],cropRules,1);
+            if(foodProgram) pot[i]=clampSoc(foodProgram(pot[i],soil,T[i],Pr[i],biome[i],order[i],slopeN[i]),0,1);
             const settlement = 0.58 * pot[i] + 0.27 * comfort * (0.4 + 0.6 * fs) * safeWater +
                 0.15 * access * safeWater * (0.30 + 0.70 * fitHeat / cells);
             hab[i] = clampSoc(settlement * (1 - (cfg.floodPenalty ?? 0.12) * flooding), 0, 1);
             if(homeRules.length)hab[i]=localValue(i,hab[i],homeRules,1);
+            if(habitatProgram) hab[i]=clampSoc(habitatProgram(hab[i],pot[i],comfort,safeWater,flooding,T[i],Pr[i],biome[i]),0,1);
         }
         // 新大陆
         const newW = new Uint8Array(N);

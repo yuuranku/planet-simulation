@@ -49,7 +49,9 @@
         if (e.data !== undefined && (!json(e.data) || sizeOf(e.data) > 2048)) return '事件 data 无效';
         return null;
     }
+    type Program = {key:string; owner:string; code:(number|string)[]};
     type Overlay = {
+        programs?:Program[];
         format: 1; revision: number; worldId: string; modules: Record<string, ModuleState>;
         rules: Record<string, string>; libraries: Json[]; periods: Json[]; regions: Json[]; metrics: MetricBlock[];
         bindings?: Binding[]; autoRuns?: Record<string, boolean>;
@@ -66,7 +68,7 @@
             sha256(bytes: Uint8Array | string): Promise<string>; digestBytes(value: unknown): string; stable(value: unknown): string;
             LIMITS: Record<string, number>; HOST_API: string; ABI: number; STATE_SCHEMA: number; PERMISSIONS: readonly string[];
         };
-        ModManifest: { describe(key: string): { scope: string; type: string; label: string; validate: (v: string) => boolean } | undefined; validate(input: unknown): Json; plan(items: unknown): unknown; SCHEMA: Record<string, unknown>; evaluate(items: unknown, world: unknown, index?: number): { name: string; x?: number; y?: number; values: (number | null)[] }[] };
+        ModManifest: { programs(raw:unknown):Program[]; describe(key: string): { scope: string; type: string; label: string; validate: (v: string) => boolean } | undefined; validate(input: unknown): Json; plan(items: unknown): unknown; SCHEMA: Record<string, unknown>; evaluate(items: unknown, world: unknown, index?: number): { name: string; x?: number; y?: number; values: (number | null)[] }[] };
         Config?: { APP_VERSION?: string; toCfg?(st: WorldState): unknown };
         HumanRules?: unknown;
         indexedDB?: IDBFactory;
@@ -404,6 +406,7 @@
             cities: list('cities', ['x', 'y', 'pop'], 48),
             countries: list('countries', ['pop', 'area', 'x', 'y'], 48),
             collections,
+            programs: clone(ov.programs ?? []),
             modifiers: clone(ov.modifiers ?? []),
             events: clone((ov.events ?? []).slice(-64)),
             registries: (() => {
@@ -457,7 +460,7 @@
         if (sizeOf(input) <= target) return;
         const omitted: Record<string, number> = {};
         view.omitted = omitted;
-        for (const field of ['events', 'registries', 'collections', 'cities', 'countries', 'modifiers', 'modules']) {
+        for (const field of ['events', 'registries', 'collections', 'cities', 'countries', 'programs', 'modifiers', 'modules']) {
             const data = view[field];
             if (Array.isArray(data) && data.length) {
                 const newest = field === 'events';
@@ -618,9 +621,27 @@
         for (const intent of intents) {
             if (!json(intent) || typeof intent.op !== 'string' || typeof intent.target !== 'string') fail('BAD_INTENT', '意图缺少 op/target');
             const target = intent.target;
-            if (target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity' || target === 'terrain' || target === 'registry' || target === 'modifier' || target === 'event') { /* known */ }
+            if (target === 'program' || target === 'rules' || target === 'library' || target === 'period' || target === 'region' || target === 'metric' || target === 'entity' || target === 'terrain' || target === 'registry' || target === 'modifier' || target === 'event') { /* known */ }
             else fail('BAD_INTENT', '未知写入目标 ' + target);
-            if (target === 'rules') {
+            if (target === 'program') {
+                need('write');
+                const key = intent.key;
+                if (typeof key !== 'string' || !key || key.length > 64) fail('BAD_INTENT','公式目标无效');
+                if (intent.op==='set' && (key==='terrain.delta'||key==='geology.rotation') && (world.earthReference||world.terrainInput||world.creation))
+                    fail('BAD_INTENT','地形与板块公式仅支持程序生成的世界');
+                once('program:' + key);
+                const entries = draft.programs ?? [];
+                const previous = entries.find(p => p.key === key);
+                if (previous && previous.owner !== owner) fail('CONFLICT','公式已由其他模块占用 ' + key);
+                if (intent.op === 'remove') {
+                    if (!previous) fail('MISSING_PROGRAM','公式不存在');
+                    draft.programs = entries.filter(p => p.key !== key);
+                } else if (intent.op === 'set') {
+                    try { draft.programs = M.programs([...entries.filter(p => p.key !== key), {key,owner,code:intent.code}]); }
+                    catch (e) { fail('INVALID_INTENT',e instanceof Error ? e.message : '公式错误'); }
+                } else fail('BAD_INTENT','公式仅支持 set/remove');
+                dirty.add('programs');
+            } else if (target === 'rules') {
                 if (intent.op !== 'set' && intent.op !== 'remove') fail('BAD_INTENT', 'rules 仅支持 set/remove');
                 need('write');
                 const key = typeof intent.key === 'string' ? intent.key : fail('BAD_INTENT', 'rules 缺少 key');
@@ -824,7 +845,7 @@
             need('read');
             if (!decl.phases.includes('event.handle')) fail('PHASE', '订阅需要声明 event.handle');
             moduleState.subs = (output.subscriptions as string[]).slice(); dirty.add('subscriptions'); }
-        if ((dirty.has('rules') || dirty.has('modifiers')) && S.Config?.toCfg && json(world.a) && world.a.radius !== undefined) {
+        if ((dirty.has('programs') || dirty.has('rules') || dirty.has('modifiers')) && S.Config?.toCfg && json(world.a) && world.a.radius !== undefined) {
             try { S.Config.toCfg({ ...world, modRuntime: draft }); }
             catch (e) { fail('INVALID_INTENT', e instanceof Error ? e.message : '修正值无效'); }
         }
@@ -1137,6 +1158,11 @@
                 positions.add(pos);
             }
         }
+        if (rt.programs !== undefined) {
+            try {
+                for (const program of M.programs(rt.programs)) if (((program.key==='terrain.delta'||program.key==='geology.rotation') && (world.earthReference||world.terrainInput||world.creation)) || !Object.hasOwn(rt.modules,program.owner)) fail('CORRUPT_RUNTIME','公式缺少所属模块');
+            } catch { fail('CORRUPT_RUNTIME','公式无效或缺少所属模块'); }
+        }
         const issue = recordError(rt);
         if (issue) fail('CORRUPT_RUNTIME', issue);
         for (const value of Object.values(rt.modules)) {
@@ -1187,6 +1213,7 @@
         draft.modules[newKey] = { ...(previousNew ?? {}), digest: toDecl.sha256, stateSchema: toDecl.stateSchema, state: clone(output.state), entities: clone(old.entities), tick: old.tick, ...(old.panel ? { panel: old.panel } : {}) };
         if (oldKey !== newKey) {
             delete draft.modules[oldKey];
+            for (const p of draft.programs ?? []) if (p.owner === oldKey) p.owner = newKey;
             for (const item of [...(draft.modifiers ?? []), ...draft.metrics]) if (item.moduleKey === oldKey) item.moduleKey = newKey;
             for (const patch of draft.terrainPatches ?? []) if (patch.owner === oldKey) patch.owner = newKey;
             draft.bindings = (draft.bindings ?? []).filter(b => b.modId !== fromMod.id || b.modVersion !== fromMod.version || b.moduleId !== moduleId);

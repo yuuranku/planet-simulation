@@ -85,7 +85,7 @@
                 throw Error(`军事${label}必须在 ${lo}–${hi} 之间`);
         return rules;
     }
-    function create({ R, terrain, fullTerrain, human, species, effectsAt, cultureAt, rules: input, yearDays = 365, random, onDeaths = (_count: any, _group: any, _cause: any) => { } }: any) {
+    function create({ R, terrain, fullTerrain, human, species, effectsAt, cultureAt, rules: input, yearDays = 365, random, onDeaths = (_count: number, _group: unknown, _cause: unknown) => { } }: any) {
         const rules = validateRules(input);
         if (!(Number.isFinite(yearDays) && yearDays > 0))
             throw Error('军事推演缺少有效世界年长');
@@ -266,9 +266,13 @@
         }
         // 兵种素质：受科技阶段上限约束；世界设定的训练 / 装备投入整体放大或压低
         const tf = rules.training / DEFAULTS.training, ef = rules.equipment / DEFAULTS.equipment;
+        const programs = fullTerrain?.cfg?.modPrograms?.length ? G.ModManifest.compilePrograms(fullTerrain.cfg.modPrograms) : null;
+        const training = programs?.['military.training'], equipment = programs?.['military.equipment'];
         function quality(unit: string, stage: number) {
             const u = UNITS[unit] || UNITS.levy, s = stage || 1;
-            return { t: Math.min(clamp(s / 8 + .25, .2, 1), u.t * (.55 + .45 * tf)), e: Math.min(clamp(s / 8 + .12, .1, 1), u.e * (.55 + .45 * ef)) };
+            const t = Math.min(clamp(s / 8 + .25, .2, 1), u.t * (.55 + .45 * tf));
+            const e = Math.min(clamp(s / 8 + .12, .1, 1), u.e * (.55 + .45 * ef));
+            return { t: training ? clamp(training(t,s,tf,ef),0,1) : t, e: equipment ? clamp(equipment(e,s,tf,ef),0,1) : e };
         }
         function group(r: number, g: any, n: number, role: string, unit: string = 'levy', stage: number = 4) {
             const e = effectsAt(r, g), dry = R.Pr && R.Pr[r] < 400, q = quality(unit, stage);

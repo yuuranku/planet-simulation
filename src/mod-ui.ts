@@ -312,7 +312,7 @@
                         const tick = phase === 'tick' ? (overlay.modules[stateKey]?.tick ?? 0) + 1 : undefined;
                         const result = await S.ModHost.run({ world, mod, moduleId: decl.id, phase, ...(tick !== undefined ? { tick } : {}), view: app?.data ?? null });
                         await saveFor(world);
-                        message('已提交 · 修订 ' + result.revision + ' · 变更域 ' + (result.dirty.join('、') || '无') + (result.dirty.some((k) => ['rules', 'libraries', 'periods', 'regions'].includes(k)) ? ' · 需要重算后生效' : ''));
+                        message('已提交 · 修订 ' + result.revision + ' · 变更域 ' + (result.dirty.join('、') || '无') + (result.dirty.some((k) => ['programs', 'rules', 'libraries', 'periods', 'regions'].includes(k)) ? ' · 需要重算后生效' : ''));
                         await render();
                     } catch (e) { message('运行失败 · ' + (e instanceof Error ? e.message : String(e))); }
                 };
@@ -445,7 +445,7 @@
         }
         if (!ran.length) return;
         await saveFor(startedWorld);
-        const needsRecompute = Array.from(dirty).some((k) => ['rules', 'libraries', 'periods', 'regions', 'modifiers'].includes(k));
+        const needsRecompute = Array.from(dirty).some((k) => ['programs', 'rules', 'libraries', 'periods', 'regions', 'modifiers'].includes(k));
         message('世界就绪自动阶段已运行 ' + ran.join('、') + (needsRecompute ? ' · 请在面板确认后点击重算' : ''));
         if (button) button.title = '自动阶段已运行 ' + ran.length + ' 个模块';
         })().catch(e => { if (button) button.title = e instanceof Error ? e.message : String(e); });

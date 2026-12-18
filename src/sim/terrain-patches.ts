@@ -59,5 +59,20 @@
         }
         return changed;
     }
-    Object.assign(G, { TerrainPatches: Object.freeze({ validate, apply, LIMITS: Object.freeze({ MAX_PATCHES, MAX_RADIUS, MAX_DELTA }) }) });
+    function applyProgram(P:PatchTarget, program:(...args:number[])=>number, seed:number) {
+        const {W,H,elev}=P;
+        if (!elev || elev.length!==W*H) throw Error('地形公式需要完整高程');
+        let min=Infinity,max=-Infinity;
+        for(let y=0,i=0;y<H;y++){
+            const fy=(y+.5)/H;
+            for(let x=0;x<W;x++,i++){
+                const height=elev[i], delta=program(0,(x+.5)/W,fy,90-fy*180,height,seed);
+                const next=Math.min(20000,Math.max(-12000,height+Math.min(MAX_DELTA,Math.max(-MAX_DELTA,delta))));
+                elev[i]=next;
+                min=Math.min(min,elev[i]);max=Math.max(max,elev[i]);
+            }
+        }
+        P.minE=min; P.maxE=max;
+    }
+    Object.assign(G, { TerrainPatches: Object.freeze({ validate, apply, applyProgram, LIMITS: Object.freeze({ MAX_PATCHES, MAX_RADIUS, MAX_DELTA }) }) });
 })(globalThis);

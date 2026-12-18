@@ -3,7 +3,11 @@
 (function (G: typeof globalThis) {
     'use strict';
     type ModRules = Record<string, string>;
+    type Hook = {key:string;mode:'before'|'replace'|'after';code:(string|number)[]};
     type DeclaredPackage = {
+        hooks?:readonly Hook[];
+        framework?:number;
+        workerOverlay?:string;
         schema?: number; id: string; name: string; version: string; gameVersions: readonly string[];
         requires: ModRules; conflicts: readonly string[]; loadAfter: readonly string[]; rules: ModRules;
         periods?: readonly unknown[]; libraries?: readonly unknown[]; regions?: readonly unknown[]; system?: readonly unknown[]; scope?: string;
@@ -13,6 +17,7 @@
     };
     const M = (G as typeof globalThis & {
         ModManifest: {
+            programs(raw:unknown):unknown[];
             validate(input: unknown): DeclaredPackage;
             analyze(items: unknown, game: string): { rules: ModRules; overrides: readonly unknown[]; periods: readonly unknown[]; content: readonly unknown[]; regions: readonly unknown[]; cells: boolean };
             plan(items: unknown): { rules: ModRules; overrides: readonly unknown[]; periods: readonly unknown[]; content: readonly unknown[]; regions: readonly unknown[]; cells: boolean };
@@ -84,7 +89,7 @@
     const gameVersion = /^\d{1,9}(?:\.\d{1,9}){2,3}$/;
     const hex64 = /^[a-f0-9]{64}$/;
     const fields2 = new Set(['schema', 'id', 'name', 'version', 'apiVersion', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'rules',
-        'periods', 'libraries', 'regions', 'system', 'scope', 'author', 'description', 'license', 'homepage', 'logic']);
+        'periods', 'libraries', 'regions', 'system', 'scope', 'author', 'description', 'license', 'homepage', 'logic','framework','hooks','workerOverlay']);
     const declarativeKeys = ['id', 'name', 'version', 'rules', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'system', 'scope', 'regions',
         'libraries', 'periods', 'author', 'description', 'license', 'homepage'];
 
@@ -124,10 +129,23 @@
         const apiVersion = input.apiVersion;
         if (apiVersion !== HOST_API) throw new Error(packageId + ' 需要宿主 API ' + HOST_API);
         const logic = validateLogic(input.logic === undefined ? [] : input.logic, packageId);
+        const workerOverlay=input.workerOverlay;
+        if(workerOverlay!==undefined)check(typeof workerOverlay==='string'&&/^[0-9a-f]{64}$/.test(workerOverlay),'无效的推演模块摘要');
+        const hooks: Hook[] = [];
+        if(input.framework!==undefined || input.hooks!==undefined){
+            check(input.framework===1 && Array.isArray(input.hooks) && input.hooks.length>0 && input.hooks.length<=48, '仅支持扩展框架 1 和 1–48 个挂钩');
+            for(const h of input.hooks){
+                check(json(h)&&Object.keys(h).every(k=>['key','mode','code'].includes(k))&&typeof h.key==='string'&&
+                    (h.mode==='before'||h.mode==='after'||h.mode==='replace')&&Array.isArray(h.code),'挂钩格式错误');
+                const code=h.code.slice();
+                hooks.push({key:h.key,mode:h.mode,code});
+            }
+            M.programs(hooks.map(h=>({...h,owner:declarative.id+'@'+declarative.version+'#hooks'})));
+        }
         const rulesFilled = json(input.rules) && Object.keys(input.rules).length > 0;
-        check(logic.length > 0 || rulesFilled || input.libraries !== undefined || input.periods !== undefined || input.regions !== undefined || input.system !== undefined,
+        check(workerOverlay!==undefined || hooks.length>0 || logic.length > 0 || rulesFilled || input.libraries !== undefined || input.periods !== undefined || input.regions !== undefined || input.system !== undefined,
             packageId + ' 逻辑包需要至少一项声明或逻辑模块');
-        return Object.freeze({ ...declarative, schema: PACKAGE_SCHEMA, apiVersion, logic });
+        return Object.freeze({ ...declarative, schema: PACKAGE_SCHEMA, apiVersion, logic, ...(workerOverlay?{workerOverlay}:{}), ...(hooks.length?{framework:1,hooks}: {}) });
     }
     function validate(input: unknown): VersionedPackage {
         if (json(input) && input.schema === PACKAGE_SCHEMA) return validate2(input);
@@ -195,23 +213,83 @@
         }
         return Object.freeze(result);
     }
+    const EXECUTION_ABI = 1;
+    // Keep the lock independent of mutable module state. The latter is already in the world key.
+    async function lockFor(items:unknown) {
+        if(items===undefined || (Array.isArray(items)&&!items.length))return undefined;
+        const ordered=resolve(items,null);
+        if(!ordered.some(m=>m.framework||m.workerOverlay||m.logic?.length))return undefined;
+        const settings={resolver:1,channels:1,execution:EXECUTION_ABI,api:HOST_API};
+        const order=ordered.map(m=>m.id+'@'+m.version);
+        const resolved=analyze(ordered,null);
+        const hash=await sha256(stable({settings,ordered,rules:resolved.rules,hooks:'hooks' in resolved?resolved.hooks:[]}));
+        return {...settings,order,hash};
+    }
+    async function prepareWorld(st: {modSnapshot?:unknown;modLock?:unknown}) {
+        const overlay=workerFor(st.modSnapshot);
+        const lock=await lockFor(st.modSnapshot);
+        if(st.modLock!==undefined)check(lock&&stable(st.modLock)===stable(lock),'扩展顺序、内容或执行契约与存档不一致，请恢复原组合或使用兼容版本');
+        if(overlay){
+            const files=(G as typeof globalThis & {InstalledModFiles?:unknown}).InstalledModFiles;
+            check(Array.isArray(files)&&files.length>0&&files.length<=128,'独立构建缺少文件摘要表');
+            const read=async(name:string,hash:string)=>{
+                const response=await fetch('core/'+name,{cache:'no-store',redirect:'error'});
+                check(response.ok,'本地推演模块丢失 '+name);
+                const bytes=new Uint8Array(await response.arrayBuffer());
+                check(await sha256(bytes)===hash,'本地推演模块摘要不符 '+name);
+            };
+            await read('worker-'+overlay+'.js',overlay);
+            for(const hash of files){
+                check(typeof hash==='string'&&/^[0-9a-f]{64}$/.test(hash),'模块摘要错误');
+                await read('extension-'+hash+'.js',hash);
+            }
+        }
+        // Old logic-only worlds keep their original identity when opened.
+        const packages=st.modSnapshot;
+        if(lock && Array.isArray(packages)&&packages.some(m=>m.framework||m.workerOverlay)) st.modLock=lock;
+        return overlay;
+    }
+    function workerFor(items: unknown):string {
+        if(items===undefined)return '';
+        check(Array.isArray(items),'无效的模组列表');
+        const chosen=items.filter(json).filter(m=>m.workerOverlay!==undefined);
+        check(chosen.length<=1,'完整推演模块冲突，请仅保留一个版本，或先生成合并包');
+        if(!chosen.length)return '';
+        const key=chosen[0].workerOverlay;
+        const installed=(G as typeof globalThis & { InstalledModWorker?:string }).InstalledModWorker;
+        check(typeof key==='string' && /^[0-9a-f]{64}$/.test(key) && key===installed,
+            '此组合需要匹配的本地推演模块，请使用作者提供的可信独立构建');
+        return key;
+    }
     function analyze(items: unknown, game: string | null) {
         const ordered = resolve(items, game);
         if (!ordered.length) {
             return Object.freeze({ rules: Object.freeze({}) as ModRules, overrides: Object.freeze([]), periods: Object.freeze([]), content: Object.freeze([]), regions: Object.freeze([]), cells: false, modules: Object.freeze([]) });
         }
+        if(game!==null)workerFor(ordered);
+        if(ordered.some(m=>m.framework||m.workerOverlay))
+            check(JSON.stringify(ordered).length<=262144,'扩展组合快照超过容量限制');
         const projected = ordered.map(projectionOf);
         const base = game === null ? M.plan(projected) : M.analyze(projected, game);
         const modules = Object.freeze(ordered.flatMap((m) => {
             if (m.schema !== 2 || !m.logic) return [];
             return m.logic.map((lg) => Object.freeze({ ...lg, modId: m.id, modVersion: m.version }));
         }));
-        return Object.freeze({ ...base, modules });
+        const hooks=ordered.flatMap(m=>(m.hooks??[]).map(h=>({...h,owner:m.id+'@'+m.version+'#hooks'})));
+        const replacements=new Map<string,string>();
+        for(const h of hooks)if(h.mode==='replace'){
+            const old=replacements.get(h.key);
+            check(!old,'计算点 '+h.key+' 替换冲突 '+old+' 与 '+h.owner+'，请禁用其中一个替换或改用 after');
+            replacements.set(h.key,h.owner);
+        }
+        if(hooks.length)M.programs(hooks);
+        return Object.freeze({ ...base, modules, ...(hooks.length?{hooks}: {}) });
     }
 
     // ---------- capability registry ----------
     const capabilities = (): readonly Capability[] => {
         const list: Capability[] = [
+            { id:'write.program',kind:'write',input:'{op:"set"|"remove",target:"program",key,code?}',output:'modRuntime.programs → 生成或历史计算',unit:'目标字段单位',range:'每条 48 指令，栈深 12，合计 48 条',permission:'write',lifecycle:['world.edit','tick','world.afterCreate','history.afterSolve'],cost:'按目标调用次数 × 指令数',conflict:'同一目标仅允许一个模块持有',dependsOn:[],since:'1.0.0',notes:'ModManifest.programKeys 和 programInputs(key) 查询局部目标及参数，数值规则也可作为目标；保存后重算。'},
             { id: 'read.world', kind: 'read', input: '{scopes:["meta","stats","cities","countries","rules"]}', output: 'bounded read-only snapshot', unit: '无', range: '需 read 授权；城市与国家各最多 48 条；最近事件最多 64 条', permission: 'read', lifecycle: ['world.beforeCreate', 'world.afterCreate', 'human.afterCreate', 'history.afterSolve', 'world.edit', 'world.export', 'world.unload', 'tick'], cost: '完整输入 ≤ 1 MiB，共享投影按剩余预算裁剪', conflict: '只读无冲突', dependsOn: [], since: '1.0.0', notes: '投影由宿主裁剪，不含整份世界对象、DOM 或网络能力' },
             { id: 'write.rules', kind: 'write', input: '{key:规则ID,value:十进制字符串}', output: 'state.modRuntime.rules', unit: '由规则定义', range: '由 ModManifest.SCHEMA 逐项校验', permission: 'write', lifecycle: ['world.beforeCreate', 'world.edit', 'tick'], cost: '每事务 ≤ 64 条', conflict: '同事务同键独占，后到写入需新修订号', dependsOn: ['read.world'], since: '1.0.0', notes: '进入 Config.toCfg，被气候/人文/历史算法真实消费' },
             { id: 'write.state', kind: 'persist', input: 'JSON 对象', output: 'state.modRuntime.modules[模块键].state', unit: '无', range: '≤ 16 KiB/模块，禁止原型键', permission: 'persist', lifecycle: ['world.beforeCreate', 'world.afterCreate', 'world.edit', 'world.export', 'tick'], cost: '≤ 16 KiB', conflict: '按模块命名空间隔离，串行提交', dependsOn: ['read.world'], since: '1.0.0', notes: '随世界保存，不携带授权' },
@@ -312,24 +390,52 @@
             return { mod, files: new Map() };
         }
         check(bytes[1] === 75, 'ZIP 文件头错误');
-        const entries = zipEntries(bytes, 1 + MAX_MODULES);
+        const entries = zipEntries(bytes, 33);
         const manifestEntry = entries.find((e) => e.name === 'mod.json');
         check(manifestEntry, 'ZIP 缺少 mod.json');
+        check(manifestEntry.size<=65536,'mod.json 超过 64 KiB');
         let manifestRaw: unknown;
         try { manifestRaw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readEntry(bytes, manifestEntry))); } catch { throw Error('无法读取模组清单'); }
         if (json(manifestRaw) && manifestRaw.schema !== 2) {
             return { mod: await M.unpack(bytes), files: new Map() };
+        }
+        // Resolve package-local resources before storage. Snapshots carry their normalized content.
+        const resources=new Set<string>();
+        let expanded=0;
+        if(json(manifestRaw) && manifestRaw.resources!==undefined){
+            const refs=manifestRaw.resources;
+            check(Array.isArray(refs)&&refs.length>0&&refs.length<=24,'resources 需包含 1–24 个文件');
+            for(const path of refs){
+                check(typeof path==='string'&&/^(hooks|rules|regions|periods|libraries)\/[a-z][a-z0-9-]{0,47}\.json$/.test(path)&&!resources.has(path),'资源路径无效或重复 '+String(path));
+                resources.add(path);
+                const entry=entries.find(e=>e.name===path);
+                check(entry && entry.size<=65536,'资源缺失或超过 64 KiB '+path);
+                expanded+=entry.size;
+                check(expanded<=262144,'数据资源总量超过 256 KiB');
+                const role=path.split('/')[0];
+                const data:unknown=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(await readEntry(bytes,entry)));
+                const previous=manifestRaw[role];
+                if(role==='rules'){
+                    check(json(data)&&(previous===undefined||json(previous)),'规则文件格式错误');
+                    for(const key of Object.keys(data))check(!(previous&&Object.hasOwn(previous,key)),'规则重复 '+key);
+                    manifestRaw[role]={...previous,...data};
+                }else{
+                    check(Array.isArray(data)&&(previous===undefined||Array.isArray(previous)),'资源文件需要数组 '+path);
+                    manifestRaw[role]=[...(previous??[]),...data];
+                }
+            }
+            delete manifestRaw.resources;
         }
         const mod = validate2(manifestRaw);
         const files = new Map<string, Uint8Array>();
         const declared = new Set(mod.logic.map((m) => m.file));
         let total = 0;
         for (const entry of entries) {
-            if (entry.name === 'mod.json') continue;
+            if (entry.name === 'mod.json'||resources.has(entry.name)) continue;
             check(declared.has(entry.name), 'ZIP 含未声明的文件 ' + entry.name);
             check(entry.size <= MAX_MODULE_BYTES, '逻辑模块超过 256 KiB');
             total += entry.size;
-            check(total <= MAX_TOTAL_BYTES, '解压总量超过 1 MiB');
+            check(total + expanded <= MAX_TOTAL_BYTES, '解压总量超过 1 MiB');
             const data = await readEntry(bytes, entry);
             files.set(entry.name, data);
         }
@@ -338,7 +444,7 @@
             check(data && data.length === lg.bytes, mod.id + ' 逻辑模块长度与声明不符 ' + lg.file);
             check(await sha256(data) === lg.sha256, mod.id + ' 逻辑模块摘要不符 ' + lg.file);
         }
-        check(entries.length === files.size + 1, 'ZIP 文件清单不完整');
+        check(entries.length === files.size + resources.size + 1, 'ZIP 文件清单不完整');
         const byId = new Map<string, Uint8Array>();
         for (const lg of mod.logic) byId.set(lg.id, files.get(lg.file) as Uint8Array);
         blobs.set(mod, byId);
@@ -369,6 +475,7 @@
         const entries = zipEntries(bytes, 33);
         const manifestEntry = entries.find((e) => e.name === 'mod.json');
         check(manifestEntry, 'ZIP 缺少 mod.json');
+        check(manifestEntry.size<=65536,'mod.json 超过 64 KiB');
         let raw: unknown;
         try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readEntry(bytes, manifestEntry))); } catch { throw Error('无法读取模组清单'); }
         return json(raw) && raw.schema === PACKAGE_SCHEMA ? 2 : 1;
@@ -380,7 +487,7 @@
                 MAX_MODULES, MAX_MODULE_BYTES, MAX_ARCHIVE_BYTES, MAX_TOTAL_BYTES, MAX_OUTPUT_BYTES: 65536, MAX_INPUT_BYTES: 1048576,
                 MAX_MEMORY_PAGES: 64, MAX_INTENTS: 64, MAX_STATE_BYTES: 16384, MAX_ENTITIES: 256, RUN_TIMEOUT_MS: 1500,
             }),
-            capabilities, validate, validate2, resolve, analyze, unpack: async (bytes: Uint8Array) => (await unpackWithFiles(bytes)).mod,
+            capabilities, lockFor, prepareWorld, workerFor, validate, validate2, resolve, analyze, unpack: async (bytes: Uint8Array) => (await unpackWithFiles(bytes)).mod,
             unpackWithFiles, packageSchema, metricPackages, evaluatePackages, moduleBytes, sha256, digestBytes, stable,
         }),
     });

@@ -946,6 +946,18 @@ const input: any = {
   const provinceEntry = provinceIndex !== undefined && Array.isArray(Cv.provinces) ? Cv.provinces[provinceIndex] : undefined;
   const provinceName = provinceEntry && typeof provinceEntry.name === 'string' ? provinceEntry.name : '';
   applyCityModifiers(input.city, (cfg as { modifiers?: unknown }).modifiers, String(c.name), year, c.countryName !== undefined ? String(c.countryName) : String(pick(Cv.countries, c.country).name), provinceName);
+ if (cfg.modPrograms?.length) {
+    const programs = G.ModManifest.compilePrograms(cfg.modPrograms);
+    const fields: [string,string,number,number,number][]=[
+        ['density','builtDensity',1,0.5,2],['storeys','storeysScale',1,0.25,3],['grid','gridWeight',0.5,0,1],
+        ['coverage','coverageScale',1,0.5,1.5],['blockLength','blockLength',1,0.65,1.8],
+        ['blockDepth','blockDepth',1,0.65,1.8],['lotFront','lotFrontScale',1,0.5,1.5]
+    ];
+    for(const [key,field,fallback,min,max] of fields){
+        const run=programs['city.'+key];
+        if(run)input.city[field]=clamp(run(input.city[field]??fallback,pop,year,lat,+(c.capital!==undefined),Math.max(0,['ancient','medieval','preindustrial','industrial'].indexOf(era))),min,max);
+    }
+ }
  if (c.refuge) {
             input.city.refuge = c.refuge;
             input.climate.biome = 0;

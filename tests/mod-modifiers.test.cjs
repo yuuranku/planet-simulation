@@ -119,3 +119,114 @@ test('default world accepts set and multiplier without an explicit rule and reje
     await assert.rejects(ModHost.runtimeImport(st,{format:1,runtime}),{code:'CORRUPT_RUNTIME'});
     assert.equal(st.modRuntime,undefined);
 });
+
+test('WASM system persists its own state, changes generation programs and restores without code', async () => {
+  await ModHost.useMemoryStores();
+  ModHost.setWorkerFactory(directWorkerFactory());
+  const w=Config.defaults(), p=packFor('systems.fixture',{state:{counter:1},intents:[
+    {op:'set',target:'program',key:'population.capacityBaseline',code:['base',100,'mul']},
+    {op:'set',target:'program',key:'cell.food',code:['rain',200,'lt',0.8,'base','select']},
+    {op:'set',target:'program',key:'cell.town',code:['food',0.3,'gt']}
+  ]});
+  await ModHost.installPackage(p.mod,p.files);
+  const run=()=>ModHost.run({world:w,mod:p.mod,moduleId:'fixture',phase:'world.edit'});
+  await ModHost.grant(w,p.mod,'fixture','persist');
+  await assert.rejects(run(),e=>e.code==='PERMISSION');
+  assert.equal(w.modRuntime,undefined);
+  await ModHost.grant(w,p.mod,'fixture','write');
+  await ModHost.grant(w,p.mod,'fixture','read');
+  await run();
+  assert.equal(w.modRuntime.modules['systems.fixture@1.0.0#fixture'].state.counter,1);
+  const copy={...w};delete copy.modRuntime;
+  await ModHost.runtimeImport(copy,ModHost.runtimeExport(w));
+  const cfg=Config.toCfg(copy);
+  assert.equal(cfg.capacityBaseline,100);
+  const f=global.ModManifest.compilePrograms(cfg.modPrograms);
+  assert.equal(f['cell.food'](0.1,0,0,120),0.8);
+  assert.equal(f['cell.food'](0.1,0,0,300),0.1);
+  assert.equal(f['cell.town'](0,0,0,0,0.8),1);
+  const bad=ModHost.runtimeExport(w);
+  bad.runtime.programs[0].code=['constructor'];
+  await assert.rejects(ModHost.runtimeImport({...w,modRuntime:undefined},bad),e=>e.code==='CORRUPT_RUNTIME');
+});
+test('generation programs reject invalid inputs, cross-module replacement and arithmetic stack abuse',()=>{
+  const w=Config.defaults(),p=packFor('systems.a',{}),other=packFor('systems.b',{});
+  const put=(pkg,code,key='cell.support')=>ModHost.applyOutput(w,pkg.mod,pkg.decl,{intents:[{target:'program',op:'set',key,code}]},w.modRuntime?.revision??0,new Set(['write']));
+  for(const code of [['add'],['bad'],[1,2],Array(49).fill(1),[Infinity],[{}]])assert.throws(()=>put(p,code));
+  assert.throws(()=>put(p,[1],'__proto__'));
+  assert.throws(()=>put(p,[-2],'planet.plateCount'));
+  assert.equal(w.modRuntime,undefined);
+  put(p,['area',2,'mul']);
+  assert.throws(()=>put(other,[0]),e=>e.code==='CONFLICT');
+  assert.equal(w.modRuntime.revision,1);
+});
+
+test('all registered simulation numbers accept a validated replacement and leave the source world alone',()=>{
+  const M=global.ModManifest, w=Config.defaults(), before=JSON.stringify(w);
+  const keys=M.capabilities().filter(k=>M.describe(k)?.scope==='simulation' && M.describe(k).type==='number');
+  assert.ok(keys.length>=56);
+  for(const key of keys){
+    const spec=M.describe(key);
+    const value=[spec.min,1,0,0.1,0.3,0.5,2,5,10,20,50,100,1000,2100,100000,100000000].find(x=>spec.validate(String(x)));
+    assert.notEqual(value,undefined,key);
+    const input={...w,modRuntime:{format:1,programs:[{key,owner:'tests.all@1.0.0#main',code:[value]}]}};
+    const viaProgram=Config.toCfg(input);
+    delete viaProgram.hasModPrograms;
+    const viaRule=Config.toCfg({...w,modRuntime:{format:1,rules:{[key]:String(value)}}});
+    assert.deepEqual(viaProgram,viaRule,key);
+  }
+  assert.equal(JSON.stringify(w),before);
+});
+test('height program modifies real elevations, recomputes extrema and refuses reference maps',()=>{
+  require(R+'/core/terrain-patches.js');
+  const row={key:'terrain.delta',owner:'tests.all@1.0.0#main',code:['latitude',0,'gt',100,-100,'select']};
+  const p={W:2,H:2,elev:new Float32Array([-1,1,-1,1])};
+  const program=global.ModManifest.compilePrograms([row])[row.key];
+  global.TerrainPatches.applyProgram(p,program,42);
+  assert.deepEqual([...p.elev],[99,101,-101,-99]);
+  assert.equal(p.minE,-101);assert.equal(p.maxE,101);
+  assert.throws(()=>Config.toCfg({...Config.defaults(),earthReference:true,modRuntime:{format:1,programs:[row]}}),/程序生成/);
+});
+
+test('multi-file extensions compose in stage order after ZIP, save and restore',async()=>{
+  const pack=(id,mode,code)=>({schema:2,framework:1,apiVersion:'1.0.0',name:id,id,version:'1.0.0',gameVersions:['1.7.*'],rules:{},hooks:[{key:'cell.food',mode,code}]});
+  const row={target:'capacity',field:'temperature',low:1,high:3,factor:1,offset:0};
+  const report=ModApi.analyze([{...pack('regions','after',['base']),regions:[row,{...row,low:3},{...row,field:'slope'}]}],null);
+  assert.equal(report.overlapReport.length,3);
+  assert.equal(report.overlapReport[0].low,3);
+  assert.equal(report.overlapReport[1].kind,'cross-field');
+  const manifest=pack('alpha','after',['base',0.2,'add']);
+  const {hooks,...meta}=manifest;
+  const archive=H.makeZip({'mod.json':JSON.stringify({...meta,resources:['hooks/a.json','rules/b.json']}),'hooks/a.json':JSON.stringify(hooks),'rules/b.json':JSON.stringify({'population.capacityBaseline':'100'})});
+  const a=await ModApi.unpack(archive);
+  const b=pack('beta','replace',['base',2,'mul']), c=pack('gamma','before',['base',0.1,'add']);
+  const w={...Config.defaults(),modSnapshot:JSON.parse(JSON.stringify([a,b,c]))};
+  await ModApi.prepareWorld(w);
+  assert.match(w.modLock.hash,/^[0-9a-f]{64}$/);
+  await ModApi.prepareWorld(JSON.parse(JSON.stringify(w)));
+  await assert.rejects(ModApi.prepareWorld({...w,modSnapshot:[b,a,c]}),/不一致/);
+  await assert.rejects(ModApi.prepareWorld({...w,modLock:{...w.modLock,hash:'bad'}}),/不一致/);
+  assert.throws(()=>ModApi.workerFor([{workerOverlay:'0'.repeat(64)}]),/独立构建/);
+  const cfg=Config.toCfg(w);
+  assert.equal(cfg.capacityBaseline,100);
+  assert.ok(Math.abs(global.ModManifest.compilePrograms(cfg.modPrograms)['cell.food'](0.1)-0.6)<1e-9);
+  assert.throws(()=>ModApi.analyze([b,{...b,id:'other'}],null),/冲突/);
+  assert.throws(()=>ModApi.validate({...a,framework:2}),/框架/);
+  for(const path of ['../a.json','hooks/../a.json','hooks/a.js','rules/missing.json']){
+    await assert.rejects(ModApi.unpack(H.makeZip({'mod.json':JSON.stringify({...meta,resources:[path]})})));
+  }
+});
+
+test('whole worker modules isolate Earth checkpoints and reject corrupted local bytes',async t=>{
+  const mod={schema:2,apiVersion:'1.0.0',name:'overlay',id:'tests.overlay',version:'1.0.0',gameVersions:['1.7.*'],rules:{},workerOverlay:'0'.repeat(64)};
+  const state={...Config.defaults(),modSnapshot:[mod]};
+  assert.equal(Config.toCfg(state).hasModPrograms,true);
+  assert.equal(Config.toCfg(Config.defaults()).hasModPrograms,undefined);
+  const original=global.fetch;
+  t.after(()=>{global.fetch=original;delete global.InstalledModFiles;delete global.InstalledModWorker;});
+  global.InstalledModWorker=mod.workerOverlay;
+  global.InstalledModFiles=['1'.repeat(64)];
+  global.fetch=async()=>new Response('corrupt');
+  await assert.rejects(ModApi.prepareWorld(state),/摘要不符/);
+  assert.equal(state.modLock,undefined);
+});

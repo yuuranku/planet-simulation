@@ -7,7 +7,7 @@
         ModApi?:{
             packageSchema(bytes:Uint8Array):Promise<1|2>;metricPackages?(world:unknown):readonly unknown[];
             unpackWithFiles?(bytes:Uint8Array):Promise<Prepared>;validate?(input:unknown):ModItem;unpack?(bytes:Uint8Array):Promise<ModItem>;
-            resolve?(items:unknown,game:string):readonly ModItem[];analyze?(items:unknown,game:string|null):{rules:ModRules;overrides:readonly ModOverride[]};
+            resolve?(items:unknown,game:string):readonly ModItem[];analyze?(items:unknown,game:string|null):{overlapReport?:unknown;poolReport?:unknown;rules:ModRules;overrides:readonly ModOverride[]};
             evaluatePackages?(items:unknown):readonly unknown[];
         };
         ModHost?:{
@@ -37,7 +37,7 @@
     const pending=new Map<string,Prepared>();
     const profileLimit=16*1024*1024;
     const dbName = 'planet-native-mods-1';
-    type ModItem = {periods?:readonly unknown[];libraries?:readonly unknown[];regions?:readonly unknown[];system?:readonly {label:string}[];scope?:string;logic?:readonly {id:string;file:string;sha256:string;bytes:number}[];schema?:number;id:string; name:string; version:string; rules:Record<string,string>;
+    type ModItem = {workerOverlay?:string;hooks?:readonly {key:string;mode:string}[];periods?:readonly unknown[];libraries?:readonly unknown[];regions?:readonly unknown[];system?:readonly {label:string}[];scope?:string;logic?:readonly {id:string;file:string;sha256:string;bytes:number}[];schema?:number;id:string; name:string; version:string; rules:Record<string,string>;
         requires:Record<string,string>; gameVersions:readonly string[]; conflicts:readonly string[]; loadAfter:readonly string[];
         author?:string; description?:string; license?:string; homepage?:string};
     type ModState = {packages:ModItem[]; current:number; profiles:{name:string;order:string[]}[]; revision:number};
@@ -146,8 +146,14 @@
         try { a.click(); } finally { a.remove(); }
         setTimeout(()=>URL.revokeObjectURL(a.href),30000);
     }
+    function diagnostics(){
+        try {
+            const result=G.ModApi?.analyze?.(resolve(),version);
+            return {overlapReport:result?.overlapReport??[],poolReport:result?.poolReport??[]};
+        } catch(error){return {error:String(error)};}
+    }
     el('#mcReport').onclick=()=>download('mod-report',{
-        game:version, selected:active(), installed:state.packages.map(key), status:el('footer').textContent
+        ...diagnostics(),game:version, selected:active(), installed:state.packages.map(key), status:el('footer').textContent
     });
     el('#mcExport').onclick=()=>{
         try {
@@ -203,7 +209,7 @@
             }
         }
         for(const [label,count] of [
-            ['历史阶段',m.periods?.length],['人文资料',m.libraries?.length],['区域规则',m.regions?.length],['派生指标',m.system?.length],['逻辑模块',m.logic?.length]
+            ['历史阶段',m.periods?.length],['人文资料',m.libraries?.length],['区域规则',m.regions?.length],['派生指标',m.system?.length],['逻辑模块',m.logic?.length],['计算挂钩',m.hooks?.length],['独立推演构建',m.workerOverlay?1:0]
         ] as const) if(count)line(label,'× '+count);
         const remove=document.createElement('button');
         remove.textContent='卸载';
@@ -236,7 +242,7 @@
             }
             const filter=el('#mcFilter').value;
             if(filter==='on' && !active().includes(id) || filter==='off' && active().includes(id)) continue;
-            if(filter==='system' && !m.periods?.length && !m.libraries?.length && !m.regions?.length && !m.system?.length && !m.logic?.length && !Object.keys(M.pick(m.rules,'simulation')).length) continue;
+            if(filter==='system' && !m.hooks?.length && !m.workerOverlay && !m.periods?.length && !m.libraries?.length && !m.regions?.length && !m.system?.length && !m.logic?.length && !Object.keys(M.pick(m.rules,'simulation')).length) continue;
             if(filter==='preset' && !Object.keys(M.pick(m.rules,'wizard','poi')).length) continue;
             if(filter==='theme' && !Object.keys(M.pick(m.rules,'ui','map','town')).length) continue;
             if (!(m.name + id).toLowerCase().includes(q)) continue;
@@ -259,6 +265,7 @@
                 m.periods?.length?'历史阶段 × '+m.periods.length:'',
                 m.libraries?.length?'资料 × '+m.libraries.length:'',
                 m.regions?.length?'区域规则 × '+m.regions.length:'',
+                m.hooks?.length?'挂钩 × '+m.hooks.length:'',m.workerOverlay?'独立推演构建':'',
                 m.system?.length?'指标 × '+m.system.length:'',
                 m.logic?.length?'逻辑模块 × '+m.logic.length:'',
                 Object.keys(M.pick(m.rules,'wizard')).length?'预设':'',
@@ -299,6 +306,7 @@
                 else detail.append(order);
             }
             message('加载顺序 · '+(mods.map(key).join(' → ') || '原版')+
+                mods.map(m=>(m.workerOverlay?' · 可信推演构建 '+m.workerOverlay.slice(0,12):'')+(m.hooks?.length?' · '+m.id+' '+m.hooks.map(h=>h.key+' '+h.mode).join('、'):'')).join('')+
                 overrides.map(o=>' · '+o.to+' 覆盖 '+o.from+' 的 '+o.name).join(''));
             el('#mcSave').disabled=false;
         } catch(e) { error(e); el('#mcSave').disabled=true; }
@@ -484,10 +492,13 @@
     function selection() {
         const applied = new WeakSet();
         let selected:boolean|undefined;
-        return (st:{a:Record<string,string>;custom?:Record<string,unknown>;poi?:ModRules;modSnapshot?:readonly ModItem[]}) => {
+        return (st:{a:Record<string,string>;custom?:Record<string,unknown>;poi?:ModRules;modRuntime?:unknown;modLock?:unknown;modSnapshot?:readonly ModItem[]}) => {
             if (applied.has(st.a)) return;
             applied.add(st.a);
             delete st.modSnapshot;
+            delete st.modLock;
+            // A new wizard can start from a copy of the last world. Never inherit its runtime.
+            delete st.modRuntime;
             if (!saved.length) return;
             selected ??= confirm('使用当前组合创建世界？取消将使用原版。\n'+saved.map(key).join('\n'));
             if (!selected) return;

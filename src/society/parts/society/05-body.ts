@@ -55,6 +55,7 @@
             if (physiology <= 0.02)
                 continue;
             support[i] = s * physiology * (capacityRules.length ? localValue(i,1,capacityRules,4) : 1);
+            if(supportProgram) support[i]=clampSoc(supportProgram(support[i],pot[i],T[i],Pr[i],biome[i],a,physiology,coastal),0,Math.max(1,a)*100);
             total += support[i];
         }
         // 树心周围的菌圃、林果和根下蓄水供养一个小镇。只补足本格欠缺的承载量。
@@ -107,10 +108,11 @@
         posPop.sort((a: any, b: any) => a - b);
         const popFloor = posPop.length ? posPop[Math.floor(posPop.length * 0.22)] : 0;
         // 城镇最低供养（500 人）
-        const supportsTown = (i: any) => { let s = 0; const y = (i / WSoc) | 0, x = i - y * WSoc; for (let dy = -2; dy <= 2; dy++)
+        const supportsTown = (i: number) => { let s = 0; const y = (i / WSoc) | 0, x = i - y * WSoc; for (let dy = -2; dy <= 2; dy++)
             for (let dx = -2; dx <= 2; dx++) {
                 const yy = y + dy;
                 if (yy < 0 || yy >= HSoc)
                     continue;
                 s += weight[yy * WSoc + ((x + dx + WSoc) % WSoc)];
-            } return s * popMax * 0.25 >= 500; };
+            } const allowed = s * popMax * 0.25 >= 500;
+            return townProgram ? townProgram(+allowed,T[i],Pr[i],biome[i],pot[i],support[i],+!!oceanCoast[i]) > 0 : allowed; };

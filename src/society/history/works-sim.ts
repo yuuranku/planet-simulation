@@ -13,7 +13,7 @@
 (function (G: any) {
     'use strict';
 
-    const SCALE_MUL: any = { off: 0, modest: 0.62, normal: 1.0, grand: 1.48 };
+    const SCALE_MUL: Record<string,number> = { off: 0, modest: 0.62, normal: 1.0, grand: 1.48 };
     const LABOR_COST: Record<string,number> = { small: 0.03, medium: 0.06, large: 0.11, huge: 0.17 };
 
     function mulberry32(a: number) {
@@ -110,6 +110,7 @@
         const { h, R, D, C, P, opt } = ctx;
         const nR = R.nR, nE = R.edges.length;
         const settings = opt?.fullTerrain?.cfg;
+        const startProgram = settings?.modPrograms?.length ? G.ModManifest.compilePrograms(settings.modPrograms)['works.start'] : null;
         const scaleKey = (opt && opt.workScale) || 'normal';
         const scaleMul = SCALE_MUL[scaleKey] !== undefined ? SCALE_MUL[scaleKey] : 1.0;
         const active = !!(G.DataWorks && (h.histV | 0) >= 4 && scaleMul > 0);
@@ -810,7 +811,8 @@
                 if (!candidates.length) continue;
                 // 触发概率随工程规模参数调节，避免刷爆
                 const openProb = Math.min(0.42, 0.13 * (settings?.projectFrequency ?? 1) * scaleMul * (q.n >= 16 ? 1.35 : 1.0));
-                if (rnd() > openProb) continue;
+                const chance = startProgram ? Math.max(0, Math.min(1,startProgram(openProb,y,q.n,stg,scaleMul))) : openProb;
+                if (rnd() > chance) continue;
 
                 let tot = 0;
                 for (const c of candidates) tot += c.score;

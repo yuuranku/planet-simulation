@@ -91,7 +91,7 @@
             }
             return result;
         }
-        function regionEffects(r: any) {
+        function regionEffects(r: number) {
             const total = human.total(r), out = { combat: 0, attack: 0, defense: 0, assimilation: 0, culturalResistance: 0, religiousSpread: 0, religiousResistance: 0, tolerance: 0, governance: 0, autonomy: 0, constructionCost: 0 };
             if (!total)
                 return out;
@@ -122,6 +122,12 @@
         const SPREAD_N: Record<string, number> = { missionary: 1.35, ethnic: 1, syncretic: 0.85 }, SPREAD_S: Record<string, number> = { missionary: 1.15, ethnic: 1, syncretic: 0.8 };
         const relTypeOf = (f: any) => f >= 0 && RELS[f] ? RELS[f].type : null, relSpreadOf = (f: any) => f >= 0 && RELS[f] ? RELS[f].spread : null;
         const ethnicMul = (f: any, r: any) => relSpreadOf(f) === 'ethnic' && RELS[f].cult >= 0 && cult[r] !== RELS[f].cult ? 0.25 : 1; // 民族宗教：难以传给外族
+        const yearlyPrograms = opt.fullTerrain.cfg.modPrograms?.length ? G.ModManifest.compilePrograms(opt.fullTerrain.cfg.modPrograms) : null;
+        const yearlyTargets:Record<string,[string,number,number]>={
+            'history.birthRate':['history.birth',0,1.5], 'culture.assimilation':['history.assimilation',0,3],
+            'religion.spread':['history.spread',0,3], 'history.famine':['history.famineRisk',0,2],
+            'history.revolt':['history.revoltRisk',0,2], 'history.unrest':['history.unrestThreshold',0.5,1.5]
+        };
         function periodValueAt(target: string, y: number, base: number) {
             const cfg = opt.fullTerrain.cfg;
             // Snapshot and runtime periods are independently sorted. Their concatenation may not be.
@@ -130,6 +136,10 @@
                     base = p.value;
                     break;
                 }
+            }
+            if(yearlyPrograms && yearlyTargets[target]){
+                const [key,min,max]=yearlyTargets[target], program=yearlyPrograms[key];
+                if(program) base=Math.max(min,Math.min(max,program(base,y)));
             }
             if (cfg.modifiers) for (const m of cfg.modifiers) {
                 if (m.scope !== 'world' || m.key !== target || y < m.fromYear || y > m.untilYear) continue;

@@ -42,9 +42,11 @@
                 }
                 plate[i] = bp;
             }
-        const poles: any[] = [], omega: number[] = [];
+        const poles: ArrayLike<number>[] = [], omega: number[] = [];
+        const rotation = cfg.modPrograms?.length ? G.ModManifest.compilePrograms(cfg.modPrograms)['geology.rotation'] : null;
         for (let p = 0; p < PPl; p++) {
             poles.push(randUnit(rndPl));
-            omega.push((0.35 + 0.85 * rndPl()) * cfg.activity * (cfg.plateSpeed ?? 1));
+            const speed = (0.35 + 0.85 * rndPl()) * cfg.activity * (cfg.plateSpeed ?? 1);
+            omega.push(rotation ? Math.min(10, Math.max(0, rotation(speed,p,PPl,cfg.activity))) : speed);
         }
         const vel = (p: number, x: number, y: number, z: number) => { const e = poles[p], w = omega[p]; return [w * (e[1] * z - e[2] * y), w * (e[2] * x - e[0] * z), w * (e[0] * y - e[1] * x)]; };

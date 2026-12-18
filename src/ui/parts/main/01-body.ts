@@ -364,8 +364,17 @@
         else
             toastMain(error.message, 9000);
     }
-    function startWorker() {
-        worker = new Worker('core/worker.js?build=1711-fix6');
+    let currentOverlay = '';
+    function startWorker(overlay = '') {
+        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix7');
+        if (worker) {
+            worker.onmessage = worker.onerror = worker.onmessageerror = null;
+            worker.terminate();
+            for (const request of pending.values()) request.reject(Error('推演模块已切换'));
+            pending.clear();
+        }
+        worker = next;
+        currentOverlay = overlay;
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -695,6 +704,10 @@
             if (!restore)
                 await G.MapImport.ensureGrid(st);
             G.Config.validateState(st);
+            const api = (G as typeof globalThis & { ModApi?: {prepareWorld(state:unknown):Promise<string>} }).ModApi;
+            const overlay = await api?.prepareWorld(st) ?? '';
+            if (overlay && overlay !== currentOverlay && !confirm('此世界将运行独立构建内的自定义推演代码，拥有同源存储和网络访问权限。仅在信任该构建时继续。')) throw Error('已取消自定义推演');
+
             // 世界创作底稿：读出玩家确认的人文设定，随推演请求一起交给引擎（底稿本身只读，推演失败也不受影响）
             // 1.5.0 重摇编辑过的世界（partial）：只把你画过、改过的图层当设定，其余图层按种子与重摇版本重新推演
             const editRef = st.humanEdit?.partial ? st.humanEdit : null;
@@ -721,6 +734,7 @@
             G.Home.hide();
             mainDollar('libPage').hidden = true;
             genCfg = G.Config.toCfg(st);
+            if (overlay !== currentOverlay) startWorker(overlay);
             pendingGeneration.cfg = genCfg;
             pendingGeneration.earthGeography = earthReference;
             G.Home.setJob({ name: st.worldName || '新世界', seed: st.seed, stage: '准备推演', f: 0 });

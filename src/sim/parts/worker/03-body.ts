@@ -49,7 +49,7 @@
     // 没有选到地表居民时仍生成真实地形、河网和自然胜景。深层各自在首次查看时建城。
     function emptySurface(P: any, Hy: any, cfg: any) {
         const {W,H}=P, absent=new Int16Array(W*H).fill(-1);
-        const land=Uint8Array.from(P.elev,(z: any, i: number): any =>z>0&&!Hy.lake[i]);
+        const land=Uint8Array.from(P.elev,(z: number, i: number) =>Number(z>0&&!Hy.lake[i]));
         const layers=Object.fromEntries(['country','province','language','religion','culture'].map(k=>[k,absent]));
         return {name:cfg.worldName||'无居民地表',human:{W,H,land,layers},countries:[],provinces:[],cultures:[],
             languages:[],religions:[],cities:[],roads:[],waterways:[]};
@@ -77,12 +77,20 @@
         const cfgAt = (k: string) => stageConfig(cfg, k);
         const authored = !earthReference && creation?.buildMode === 'authored';
         const vacant=!authored&&!GWor.HumanRules.species(cfg).length;
-        if(vacant)checkpoint=null;
+        if(vacant || cfg.hasModPrograms)checkpoint=null;
         if (authored || vacant)
             cfg = { ...cfg, authoredPresent: true };
         let P = earthReference ? GWor.TerrainImport.build(cfgAt('t'), { ...earthReference, surveyed: true }, progress)
             : GWor.Planet.build(cfgAt('t'), progress, terrainRaster);
         const fixedPlates = earthReference && applyEarthPlates(P, earthReference.plate);
+        const heightProgram = cfg.modPrograms?.length ? GWor.ModManifest.compilePrograms(cfg.modPrograms)['terrain.delta'] : null;
+        if (heightProgram) {
+            if (earthReference || cfg.terrainInput || authored || creation?.overlayTerrain)
+                throw Error('高度公式仅支持程序生成的世界');
+            progress('地形 · 应用高度公式', 0.854);
+            GWor.TerrainPatches.applyProgram(P,heightProgram,cfg.seed);
+            checkpoint=null;
+        }
         const terrainPatches = cfg.terrainPatches;
         if (Array.isArray(terrainPatches) && terrainPatches.length) {
             if (earthReference || cfg.terrainInput || authored || creation?.overlayTerrain)

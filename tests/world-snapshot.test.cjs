@@ -63,14 +63,19 @@ function fakeIndexedDB() {
     };
 }
 
-function loadSnapshot() {
+function loadSnapshot(extra = {}) {
     const sandbox = {
         indexedDB: fakeIndexedDB(),
         CompressionStream: globalThis.CompressionStream,
         DecompressionStream: globalThis.DecompressionStream,
         Response: globalThis.Response,
         Blob: globalThis.Blob,
-        Float32Array, Uint8Array, console, setTimeout, queueMicrotask, WeakMap, WeakSet, Map, Set, ArrayBuffer, Object, JSON, Promise, Error
+        AbortController: globalThis.AbortController,
+        crypto: globalThis.crypto,
+        btoa: globalThis.btoa,
+        atob: globalThis.atob,
+        Float32Array, Uint8Array, console, setTimeout, clearTimeout, queueMicrotask, WeakMap, WeakSet, Map, Set, ArrayBuffer, Object, JSON, Promise, Error,
+        ...extra
     };
     sandbox.self = sandbox;
     sandbox.window = sandbox;
@@ -118,4 +123,73 @@ test("签名未命中返回 null；remove 后再读为 null", async () => {
     assert.equal(await snap.read("sig-b"), null);
     await snap.remove("sig-a");
     assert.equal(await snap.read("sig-a"), null);
+});
+
+test("原生接口可用时快照分块落原生 blob、清单落原生 kv，重启后空浏览器库仍可完整还原", async () => {
+    const blobs = new Map();
+    const kvs = new Map();
+    const nativeFetch = async (url, init = {}) => {
+        const method = (init.method || "GET").toUpperCase();
+        if (url === "/__planet_data__/ping") {
+            return new Response("ok", { status: 200 });
+        }
+        if (url.startsWith("/__planet_data__/blob/")) {
+            const hash = url.slice("/__planet_data__/blob/".length);
+            if (method === "PUT") {
+                const buf = Buffer.from(await init.body.arrayBuffer());
+                blobs.set(hash, buf);
+                return new Response(null, { status: 201 });
+            }
+            if (method === "GET") {
+                const hit = blobs.get(hash);
+                return hit ? new Response(hit, { status: 200 }) : new Response(null, { status: 404 });
+            }
+            if (method === "DELETE") {
+                blobs.delete(hash);
+                return new Response(null, { status: 200 });
+            }
+        }
+        if (url.startsWith("/__planet_data__/kv/snapshots/")) {
+            const key = decodeURIComponent(url.slice("/__planet_data__/kv/snapshots/".length));
+            if (method === "PUT") {
+                kvs.set(key, String(init.body));
+                return new Response(null, { status: 201 });
+            }
+            if (method === "GET") {
+                const hit = kvs.get(key);
+                return hit !== undefined ? new Response(hit, { status: 200 }) : new Response(null, { status: 404 });
+            }
+            if (method === "DELETE") {
+                kvs.delete(key);
+                return new Response(null, { status: 200 });
+            }
+        }
+        return new Response(null, { status: 404 });
+    };
+
+    // 第一个实例：写入快照（只落原生）
+    const snap1 = loadSnapshot({ fetch: nativeFetch });
+    const world = sampleWorld();
+    world.K.selfRef = world.K; // 循环引用验证
+    await snap1.save("sig-native-1", world);
+    assert.ok(blobs.size >= 4, "正文、大数组与历史分块应落原生 blob");
+    assert.equal(kvs.has("sig-native-1"), true, "快照清单应落原生 kv");
+
+    // 第二个实例：全新的空 IndexedDB（模拟换端口重启），应直接从原生完整还原
+    const snap2 = loadSnapshot({ fetch: nativeFetch });
+    const back = await snap2.read("sig-native-1");
+    assert.ok(back, "新实例应从原生命中快照");
+    assert.equal(back.K, back.Hy, "原生还原后共享对象引用仍应一致");
+    assert.equal(back.K.selfRef, back.K, "原生还原后循环引用应保持");
+    assert.ok(back.K.big instanceof Float32Array);
+    assert.equal(back.K.big[123], 4.5);
+    assert.deepEqual(plain(back.Hc.Pol.military.campaigns), []);
+    await snap2.history(back.Hc.Pol.military);
+    assert.deepEqual(plain(back.Hc.Pol.military.campaigns), [{ id: "c1" }]);
+    assert.deepEqual(plain(back.Hc.Pol.military.effects), [{ id: "e1" }]);
+    assert.deepEqual(plain(back.Hc.Pol.military.armies), [{ id: "a1" }]);
+
+    await snap2.remove("sig-native-1");
+    assert.equal(kvs.has("sig-native-1"), false);
+    assert.equal(await snap2.read("sig-native-1"), null);
 });

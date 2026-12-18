@@ -1,10 +1,11 @@
 package main
 
 // 本机数据接口（统一世界仓库的原生存储后端）：
-//   GET             /__planet_data__/ping                 探活（页面据此判断是否走原生存储）
-//   PUT/GET/HEAD/DELETE /__planet_data__/blob/<sha256>    内容寻址二进制块（原图、草稿、快照分块）
-//   PUT/GET/DELETE  /__planet_data__/kv/<store>/<key>     结构化记录（实体/版本账本等 JSON）
-//   GET             /__planet_data__/kv/<store>           列出该仓全部原始键
+//   GET                 /__planet_data__/ping                 探活（页面据此判断是否走原生存储）
+//   GET                 /__planet_data__/blob                 列出全部内容块摘要（按字典序）
+//   PUT/GET/HEAD/DELETE /__planet_data__/blob/<sha256>        内容寻址二进制块（原图、草稿、快照分块）
+//   PUT/GET/DELETE      /__planet_data__/kv/<store>/<key>     结构化记录（实体/版本账本等 JSON）
+//   GET                 /__planet_data__/kv/<store>           列出该仓全部原始键（?values=1 时批量返回键值与摘要）
 //
 // 数据落在 payloadAppDir() 下的 world-data/（可用 PLANET_WORLD_DATA 覆盖），
 // 与版本 payload 目录、端口状态目录同级但独立：升级换 exe 不动它。
@@ -23,6 +24,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -52,18 +55,26 @@ type kvEnvelope struct {
 	Value string `json:"v"` // base64
 }
 
+type kvListItem struct {
+	Key    string `json:"key"`
+	Value  string `json:"value"`
+	SHA256 string `json:"sha256"`
+}
+
 func kvFileName(key string) string {
 	sum := sha256.Sum256([]byte(key))
 	return hex.EncodeToString(sum[:]) + ".json"
 }
 
-func writeBlobAtomic(dir, name string, data []byte) error {
+func writeFileAtomic(dir, name string, data []byte, skipIfSameSize bool) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
 	final := filepath.Join(dir, name)
-	if st, err := os.Stat(final); err == nil && st.Size() == int64(len(data)) {
-		return nil // 内容寻址：同名同长即同内容（摘要已在写入前校验）
+	if skipIfSameSize {
+		if st, err := os.Stat(final); err == nil && st.Size() == int64(len(data)) {
+			return nil // 内容寻址：同名同长即同内容（摘要已在写入前校验）
+		}
 	}
 	tmp, err := os.CreateTemp(dir, ".tmp-*")
 	if err != nil {
@@ -100,6 +111,8 @@ func (h *handler) serveWorldData(w http.ResponseWriter, r *http.Request) {
 		}
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte("ok"))
+	case rest == "blob" || rest == "blob/":
+		h.serveDataBlobList(w, r)
 	case strings.HasPrefix(rest, "blob/"):
 		h.serveDataBlob(w, r, strings.TrimPrefix(rest, "blob/"))
 	case strings.HasPrefix(rest, "kv/"):
@@ -107,6 +120,37 @@ func (h *handler) serveWorldData(w http.ResponseWriter, r *http.Request) {
 	default:
 		http.NotFound(w, r)
 	}
+}
+
+func (h *handler) serveDataBlobList(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "方法不允许", http.StatusMethodNotAllowed)
+		return
+	}
+	dir := filepath.Join(h.dataDir, "contents")
+	h.dataMu.RLock()
+	entries, err := os.ReadDir(dir)
+	h.dataMu.RUnlock()
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			w.Header().Set("Content-Type", "application/json")
+			_, _ = w.Write([]byte("[]"))
+			return
+		}
+		http.Error(w, "读取失败", http.StatusInternalServerError)
+		return
+	}
+	hashes := []string{}
+	for _, e := range entries {
+		if e.IsDir() || !blobNameRe.MatchString(e.Name()) {
+			continue
+		}
+		hashes = append(hashes, e.Name())
+	}
+	sort.Strings(hashes)
+	out, _ := json.Marshal(hashes)
+	w.Header().Set("Content-Type", "application/json")
+	_, _ = w.Write(out)
 }
 
 func (h *handler) serveDataBlob(w http.ResponseWriter, r *http.Request, name string) {
@@ -127,13 +171,18 @@ func (h *handler) serveDataBlob(w http.ResponseWriter, r *http.Request, name str
 			http.Error(w, "内容摘要与块名不一致", http.StatusUnprocessableEntity)
 			return
 		}
-		if err := writeBlobAtomic(filepath.Dir(final), name, data); err != nil {
+		h.dataMu.Lock()
+		err = writeFileAtomic(filepath.Dir(final), name, data, true)
+		h.dataMu.Unlock()
+		if err != nil {
 			http.Error(w, "写入失败", http.StatusInternalServerError)
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
 	case http.MethodGet:
+		h.dataMu.RLock()
 		f, err := os.Open(final)
+		h.dataMu.RUnlock()
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -142,13 +191,20 @@ func (h *handler) serveDataBlob(w http.ResponseWriter, r *http.Request, name str
 		w.Header().Set("Content-Type", "application/octet-stream")
 		http.ServeContent(w, r, name, time.Time{}, f)
 	case http.MethodHead:
-		if _, err := os.Stat(final); err != nil {
+		h.dataMu.RLock()
+		st, err := os.Stat(final)
+		h.dataMu.RUnlock()
+		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
+		w.Header().Set("Content-Length", strconv.FormatInt(st.Size(), 10))
 		w.WriteHeader(http.StatusOK)
 	case http.MethodDelete:
-		if err := os.Remove(final); err != nil && !errors.Is(err, os.ErrNotExist) {
+		h.dataMu.Lock()
+		err := os.Remove(final)
+		h.dataMu.Unlock()
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			http.Error(w, "删除失败", http.StatusInternalServerError)
 			return
 		}
@@ -165,21 +221,26 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		return
 	}
 	dir := filepath.Join(h.dataDir, store)
-	if !hasKey {
+	if !hasKey || rawKey == "" {
 		if r.Method != http.MethodGet {
 			http.Error(w, "方法不允许", http.StatusMethodNotAllowed)
 			return
 		}
+		includeValues := r.URL.Query().Get("values") == "1"
+		h.dataMu.RLock()
 		entries, err := os.ReadDir(dir)
 		if err != nil {
+			h.dataMu.RUnlock()
 			if errors.Is(err, os.ErrNotExist) {
+				w.Header().Set("Content-Type", "application/json")
 				_, _ = w.Write([]byte("[]"))
 				return
 			}
 			http.Error(w, "读取失败", http.StatusInternalServerError)
 			return
 		}
-		keys := []string{}
+		var keys []string
+		var items []kvListItem
 		for _, e := range entries {
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 				continue
@@ -189,12 +250,40 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 				continue
 			}
 			var env kvEnvelope
-			if json.Unmarshal(data, &env) == nil && env.Key != "" {
+			if json.Unmarshal(data, &env) != nil || env.Key == "" {
+				continue
+			}
+			if includeValues {
+				raw, err := base64.StdEncoding.DecodeString(env.Value)
+				if err != nil {
+					continue
+				}
+				sum := sha256.Sum256(raw)
+				items = append(items, kvListItem{
+					Key:    env.Key,
+					Value:  string(raw),
+					SHA256: hex.EncodeToString(sum[:]),
+				})
+			} else {
 				keys = append(keys, env.Key)
 			}
 		}
-		out, _ := json.Marshal(keys)
+		h.dataMu.RUnlock()
 		w.Header().Set("Content-Type", "application/json")
+		if includeValues {
+			if items == nil {
+				items = []kvListItem{}
+			}
+			sort.Slice(items, func(i, j int) bool { return items[i].Key < items[j].Key })
+			out, _ := json.Marshal(items)
+			_, _ = w.Write(out)
+			return
+		}
+		if keys == nil {
+			keys = []string{}
+		}
+		sort.Strings(keys)
+		out, _ := json.Marshal(keys)
 		_, _ = w.Write(out)
 		return
 	}
@@ -213,13 +302,18 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		}
 		env := kvEnvelope{Key: key, Value: base64.StdEncoding.EncodeToString(data)}
 		raw, _ := json.Marshal(env)
-		if err := writeBlobAtomic(dir, kvFileName(key), raw); err != nil {
+		h.dataMu.Lock()
+		err = writeFileAtomic(dir, kvFileName(key), raw, false)
+		h.dataMu.Unlock()
+		if err != nil {
 			http.Error(w, "写入失败", http.StatusInternalServerError)
 			return
 		}
 		w.WriteHeader(http.StatusCreated)
 	case http.MethodGet:
+		h.dataMu.RLock()
 		data, err := os.ReadFile(final)
+		h.dataMu.RUnlock()
 		if err != nil {
 			http.NotFound(w, r)
 			return
@@ -237,7 +331,10 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		w.Header().Set("Content-Type", "application/octet-stream")
 		_, _ = w.Write(raw)
 	case http.MethodDelete:
-		if err := os.Remove(final); err != nil && !errors.Is(err, os.ErrNotExist) {
+		h.dataMu.Lock()
+		err := os.Remove(final)
+		h.dataMu.Unlock()
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
 			http.Error(w, "删除失败", http.StatusInternalServerError)
 			return
 		}

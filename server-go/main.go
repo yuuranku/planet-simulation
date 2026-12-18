@@ -29,6 +29,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -98,6 +99,7 @@ type handler struct {
 	build   []byte
 	handler http.Handler
 	dataDir string
+	dataMu  sync.RWMutex
 }
 
 type cacheControlWriter struct {

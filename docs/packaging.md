@@ -85,9 +85,18 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 
 ### 6.1 本机数据接口（统一世界仓库原生后端，Go 服务）
 
-- 数据目录：`payloadAppDir()/world-data`（与版本 payload 目录、状态目录同级但独立，升级换 exe 不动它），可用环境变量 `PLANET_WORLD_DATA` 覆盖。目录不可用时服务照常启动，页面回退浏览器存储。
-- 端点（均在回环监听内，`no-cache`）：`GET /__planet_data__/ping` 返回 `ok`；`PUT/GET/HEAD/DELETE /__planet_data__/blob/<sha256>` 内容寻址二进制块（写入时校验摘要一致，不一致 422，落盘为同目录临时文件加改名）；`PUT/GET/DELETE /__planet_data__/kv/<store>/<key>` 结构化记录（信封存原键，文件名是键的 SHA-256）；`GET /__planet_data__/kv/<store>` 列出全部原键。
-- 页面真源当前仍在浏览器统一世界仓库（`planet-world-repository-v1`）；原生接口先行就绪，删除世界时对专属块做原生回收，真源切换在后续阶段。Python 开发入口不实现该接口（页面探活失败自动回退，行为不变）。
+- 数据目录：`payloadAppDir()/world-data`（与版本 payload 目录、状态目录同级但独立，升级换 exe 或换端口重启均不动它），可用环境变量 `PLANET_WORLD_DATA` 覆盖。目录不可用时服务照常启动，页面静默回退浏览器存储。
+- 端点（均在回环监听内，`no-cache`）：
+  - `GET /__planet_data__/ping` 返回 `ok`；
+  - `GET /__planet_data__/blob` 列出全部内容块摘要（按字典序）；
+  - `PUT/GET/HEAD/DELETE /__planet_data__/blob/<sha256>` 内容寻址二进制块（写入时校验摘要一致，不一致 422，落盘为同目录临时文件加改名；`HEAD` 返回 `Content-Length`）；
+  - `PUT/GET/DELETE /__planet_data__/kv/<store>/<key>` 结构化记录（信封存原键，文件名是键的 SHA-256，每次写入均原子覆盖）；
+  - `GET /__planet_data__/kv/<store>` 列出全部原键（附 `?values=1` 时批量返回 `{key, value, sha256}` 用于启动加载与迁移校验）。
+- 桌面端真源切换与浏览器 IndexedDB 语义：
+  - **原生真源（`detectNative() === true`）**：桌面端 Go 服务就绪时，世界列表、实体/版本账本、删除计划与快照清单走原生 KV（`world-store`、`entities`、`versions`、`deletions`、`city-layouts`、`photos`、`snapshots`、`meta`），原图、草稿、个人地球档案与完整世界快照分块走原生 Blob（`/__planet_data__/blob/<sha256>`）。换端口重启或升级换 exe 后，即使新端口的浏览器 IndexedDB 为空，页面仍直接从原生真源完整读回全部世界与原图。
+  - **首次切换与并发防冲突**：首次探测到原生接口时，页面以单飞锁执行浏览器库到原生存储的增量搬运，只补原生缺失项（绝不用空浏览器库覆盖原生已有数据），并逐项校验数量与 SHA-256 摘要；**校验全部通过前不删除、不清空浏览器库**，校验通过后在原生 `kv/meta/native-source-v1` 落盘完成标记。
+  - **浏览器 IndexedDB 角色**：在原生真源模式下，浏览器 IndexedDB 仅作只读历史备份与本地回退兜底（不再作为权威真源）；删除世界时仍执行统一仓库、原生存储、旧浏览器库三边清理以防回退复活，共享块按引用保留。
+  - **静默回退（`detectNative() === false`）**：Python 开发入口（`windows/server.py`）、静态托管或 Go 数据目录不可用时，探活失败自动静默回退浏览器 IndexedDB，不向用户报错，行为与原有浏览器版完全一致。
 
 ## 7. WebView2 实验渠道规则（冻结扩散）
 

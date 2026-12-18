@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1711r3');
+        worker = new Worker('core/worker.js?build=1711r4');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -751,11 +751,11 @@
             // 普通世界完整快照签名：前段与仓库 legacyIdentity 同构（删世界时按此前缀回收快照），
             // 后段是阶段规则版本与重摇计数；带创作底稿/手绘地形/个人地球的世界不走这条路（见 Worker 守卫）。
             const snapshotSignature = st.earthReference || st.creation || st.humanEdit || st.terrainInput ? undefined
-                : [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|' + [genCfg.tv, genCfg.sv, genCfg.cv, genCfg.hv, JSON.stringify(genCfg.rolls || {}), JSON.stringify(genCfg.soloRolls || {})].join('|');
+                : [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|' + [genCfg.terrainV, genCfg.soilV, genCfg.climateV, genCfg.histV, JSON.stringify(genCfg.rolls || {}), JSON.stringify(genCfg.soloRolls || {})].join('|');
             postMain({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current, earthReference, earthCacheKey, snapshotSignature });
         }
-        catch (error: any) {
-            generationFailed(error);
+        catch (error: unknown) {
+            generationFailed(error instanceof Error ? error : new Error(String(error)));
         }
     }
     function onProgress(m: any) {

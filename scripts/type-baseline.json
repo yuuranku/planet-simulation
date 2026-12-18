@@ -313,7 +313,7 @@
       "asAny": 1
     },
     "src/sim/parts/worker/01-body.ts": {
-      "colonAny": 24,
+      "colonAny": 20,
       "arrayAny": 4
     },
     "src/sim/parts/worker/02-body.ts": {
@@ -395,7 +395,7 @@
       "arrayAny": 5
     },
     "src/society/history/index.ts": {
-      "colonAny": 69
+      "colonAny": 63
     },
     "src/society/history/magic-civil.ts": {
       "colonAny": 41,
@@ -1100,7 +1100,7 @@
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 188,
+      "colonAny": 187,
       "asAny": 5,
       "genericAny": 1
     },

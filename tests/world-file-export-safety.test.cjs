@@ -801,3 +801,64 @@ for (const mode of ['reference', 'clone', 'different', 'renamed', 'missing', 'th
         assert.equal(page.isSaving(), false);
     });
 }
+
+test('P1-05 independent world associations survive changes, failures and transfers', async () => {
+    const api = await loadApi();
+    const db = createDatabase();
+    const links = api.createWorldFileLinks(db.open, undefined, VER, RULES);
+    const events = [];
+    const handles = Object.fromEntries(['A','B','C'].map(n => [n, makeHandle(n + '.planet.zip', events)]));
+    let target = handles.A;
+    const h = makeHarness(api, { links, pickSaveHandle: async () => target, confirmTarget: () => false }, events);
+    const records = Object.fromEntries(['A','B','C'].map(n => [n, {...REC, key:'world-' + n, name:'same name'}]));
+    for (const n of ['A','B','C']) {
+        target = handles[n];
+        await h.exporter.exportWorld(records[n], 'saveAs');
+    }
+    for (const n of ['A','C','B','A']) {
+        events.length = 0;
+        await h.exporter.exportWorld(records[n]);
+        assert.deepEqual(events.filter(e => e[0] === 'write').map(e => e[1]), [n + '.planet.zip']);
+    }
+    const rev = links.revision(records.A);
+    await links.del(records.B);
+    assert.equal(links.revision(records.A), rev);
+    await links.transfer(records.C, {...records.C, key:'world-D'});
+    assert.equal(links.revision(records.A), rev);
+    events.length = 0;
+    await h.exporter.exportWorld(records.A);
+    assert.equal(events.filter(e => e[0] === 'write').length, 1);
+});
+
+test('P1-05 unrelated failed association preserves trusted target', async () => {
+    const api = await loadApi(), db = createDatabase(), events = [];
+    const links = api.createWorldFileLinks(db.open, undefined, VER, RULES);
+    const a = makeHandle('A.planet.zip', events), b = makeHandle('B.planet.zip', events);
+    let target = a;
+    const h = makeHarness(api, {links, pickSaveHandle:async()=>target, confirmTarget:()=>false}, events);
+    const other = {...REC, key:'other'};
+    await h.exporter.exportWorld(REC,'saveAs');
+    db.failure.put = new Error('unavailable');
+    target = b;
+    await h.exporter.exportWorld(other,'saveAs');
+    db.failure.put = null;
+    events.length = 0;
+    await h.exporter.exportWorld(REC);
+    assert.deepEqual(h.writes().map(x=>x[1]), ['A.planet.zip']);
+});
+test('P1-05 same world revision invalidates on failed mutation and shared legacy keys', async () => {
+    const api = await loadApi(), db = createDatabase();
+    const links = api.createWorldFileLinks(db.open, undefined, VER, RULES);
+    const old = links.revision(REC);
+    db.failure.del = new Error('unavailable');
+    await assert.rejects(links.del(REC));
+    assert.notEqual(links.revision(REC), old);
+    assert.equal(links.revision(REC.key + '\0old\0rules'), links.revision(REC));
+});
+test('P1-05 bounded revision storage cannot revive an old trust stamp', async () => {
+    const api = await loadApi(), db = createDatabase();
+    const links = api.createWorldFileLinks(db.open, undefined, VER, RULES);
+    const old = links.revision(REC);
+    for (let i=0;i<4100;i++) await links.set('key-' + i, {name:'unused'});
+    assert.notEqual(links.revision(REC), old);
+});

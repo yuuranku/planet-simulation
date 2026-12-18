@@ -10,7 +10,7 @@ interface DecodedImage {
 declare const ImageHeightmap: {
     convert(decoded: DecodedImage, grid: unknown, method: unknown): { width: number; height: number; gray: Uint16Array; [key: string]: unknown };
 };
-importScripts('assets/png-decoder-libs.js?build=1711', 'png-decoder.js?build=1711', '../core/image-heightmap.js?build=1711');
+importScripts('assets/png-decoder-libs.js?build=1711-fix1', 'png-decoder.js?build=1711-fix1', '../core/image-heightmap.js?build=1711-fix1');
 interface ImageWorkerScope {
     postMessage(msg: unknown, transfer?: Transferable[]): void;
 }

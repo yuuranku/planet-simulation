@@ -427,7 +427,12 @@ interface Window {
             $('homeSaved').querySelectorAll('[data-fileinfo]').forEach((el: HTMLElement) => {
                 const key = el.dataset.fileinfo;
                 if (key === undefined) return;
-                hooks.fileInfo(key).then((n: string) => { el.hidden = !n; if (n) { const b = el.querySelector('b'); if (b) b.textContent = n; } },
+                hooks.fileInfo(key).then((info: WorldFileInfo) => {
+                    const n = info.name;
+                    el.hidden = !n;
+                    const b = el.querySelector('b');
+                    if (b) b.textContent = n ? (info.needsConfirm ? n + '（保存时确认是否更新）' : n) : '';
+                },
                     () => { el.hidden = false; el.textContent = '无法读取已关联的世界文件信息（保存时需要重新选择位置）'; });
             });
     }

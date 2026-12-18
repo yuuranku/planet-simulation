@@ -873,7 +873,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     const exportWorld = exporter.exportWorld;
     function download(blob: Blob, name: string) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
     // 各处显示“已关联的世界文件”；读取数据库失败时抛出，由调用处显示不可确认，不能当作未关联或未处理拒绝。
-    async function fileInfo(key: string): Promise<{ name: string; needsConfirm: boolean }> {
+    async function fileInfo(key: string): Promise<WorldFileInfo> {
         const h = await files.get(key);
         return h ? { name: h.name || '', needsConfirm: await exporter.requiresConfirmation(fileHandleKey(key), h) } : { name: '', needsConfirm: false };
     }

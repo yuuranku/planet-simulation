@@ -1,3 +1,5 @@
+interface WorldFileInfo { name: string; needsConfirm: boolean; }
+
 /* 世界文件导出协调：先等待真实世界记录并确认本机存档结果，再写文件。
    文件内容写入成功与保存位置关联成功分开报告；本机关联读取/记录失败不伪装成“未关联”或成功。 */
 interface WorldExportRecord {
@@ -63,8 +65,8 @@ interface WorldFileLinks {
     set(key: unknown, handle: WorldExportHandle): Promise<void>;
     del(key: unknown, keepLegacy?: boolean): Promise<void>;
     transfer(from: unknown, to: unknown): Promise<void>;
-    /** 本会话关联变更代数：任何 set/del/transfer 尝试（包括失败）都会推进。 */
-    revision?(): number;
+    /** 按世界键读取关联变更代数。 */
+    revision?(key?: unknown): number;
 }
 
 interface WorldExportDeps {
@@ -168,6 +170,16 @@ interface Window {
         rulesVersion: string = RULES_VERSION
     ): WorldFileLinks {
         let revisionCounter = 0;
+        let revisionFloor = 0;
+        const revisions = new Map<string, number>();
+        const changed = (key: unknown): void => {
+            const n = ++revisionCounter;
+            if (revisions.size >= 4096) {
+                revisions.clear();
+                revisionFloor = n;
+            }
+            revisions.set(fileLegacyKey(key), n);
+        };
         const tx = <T>(mode: 'readonly' | 'readwrite', fn: (store: WorldFileDbStore) => WorldFileDbRequest<T>): Promise<T> =>
             open().then(
                 (db) =>
@@ -209,7 +221,7 @@ interface Window {
             });
         };
         return {
-            revision: (): number => revisionCounter,
+            revision: (key?: unknown): number => key === undefined ? revisionCounter : (revisions.get(fileLegacyKey(key)) ?? revisionFloor),
             get: async (k: unknown): Promise<WorldExportHandle | null> => {
                 const vk = fileHandleKey(k, version, rulesVersion);
                 const lk = fileLegacyKey(k);
@@ -222,18 +234,19 @@ interface Window {
                 return null;
             },
             set: async (k: unknown, h: WorldExportHandle): Promise<void> => {
-                revisionCounter++;
+                changed(k);
                 await tx('readwrite', (s) => s.put(h, fileHandleKey(k, version, rulesVersion)));
             },
             del: async (k: unknown, keepLegacy?: boolean): Promise<void> => {
-                revisionCounter++;
+                changed(k);
                 const vk = fileHandleKey(k, version, rulesVersion);
                 const lk = fileLegacyKey(k);
                 await tx('readwrite', (s) => s.delete(vk));
                 if (!keepLegacy && lk && lk !== vk) await tx('readwrite', (s) => s.delete(lk));
             },
             transfer: async (from: unknown, to: unknown): Promise<void> => {
-                revisionCounter++;
+                changed(from);
+                if (fileLegacyKey(from) !== fileLegacyKey(to)) changed(to);
                 const fv = fileHandleKey(from, version, rulesVersion);
                 const tv = fileHandleKey(to, version, rulesVersion);
                 const fl = fileLegacyKey(from);
@@ -309,14 +322,14 @@ interface Window {
             revision: number | null;
         }
         const trustedTargets = new Map<string, TrustedTarget>();
-        const linksRevision = (): number | null =>
-            typeof deps.links.revision === 'function' ? deps.links.revision() : null;
+        const linksRevision = (key: string): number | null =>
+            typeof deps.links.revision === 'function' ? deps.links.revision(key) : null;
         const isTrustedTarget = async (linkKey: string, handle: WorldExportHandle): Promise<boolean> => {
             const entry = trustedTargets.get(linkKey);
-            if (!entry || entry.revision !== linksRevision()) return false;
+            if (!entry || entry.revision !== linksRevision(linkKey)) return false;
             try {
                 const same = entry.handle === handle || (await entry.handle.isSameEntry?.(handle)) === true;
-                return same && trustedTargets.get(linkKey) === entry && entry.revision === linksRevision();
+                return same && trustedTargets.get(linkKey) === entry && entry.revision === linksRevision(linkKey);
             } catch {
                 return false;
             }
@@ -406,9 +419,9 @@ interface Window {
                     let confirmedNow = false;
                     const targetName = linked.name || '已关联文件';
                     const previous = trustedTargets.get(linkKey);
-                    const revision = linksRevision();
+                    const revision = linksRevision(linkKey);
                     const trusted = await isTrustedTarget(linkKey, linked);
-                    if (revision !== linksRevision()) {
+                    if (revision !== linksRevision(linkKey)) {
                         deps.toast('文件关联已变化，请重新选择保存位置。', 8000);
                         return false;
                     }
@@ -418,7 +431,7 @@ interface Window {
                             return false;
                         }
                         if (typeof deps.confirmTarget === 'function') {
-                            const revisionBeforeConfirm = linksRevision();
+                            const revisionBeforeConfirm = linksRevision(linkKey);
                             let allowed = false;
                             try {
                                 allowed = (await deps.confirmTarget(linked)) === true;
@@ -429,7 +442,7 @@ interface Window {
                                 );
                                 return false;
                             }
-                            if (linksRevision() !== revisionBeforeConfirm) {
+                            if (linksRevision(linkKey) !== revisionBeforeConfirm) {
                                 deps.toast('保存位置关联已发生变化，本次未写入或生成世界文件；请重试保存并确认当前目标。', 9000);
                                 return false;
                             }
@@ -446,11 +459,11 @@ interface Window {
                             linked = null;
                         }
                     }
-                    const consentRevision = linksRevision();
+                    const consentRevision = linksRevision(linkKey);
                     if (linked) {
                         try {
                             await writeWorldFileHandle(linked, blob);
-                            if (confirmedNow && linksRevision() === consentRevision)
+                            if (confirmedNow && linksRevision(linkKey) === consentRevision)
                                 rememberTarget(linkKey, linked, consentRevision);
                             const linkedName = linked.name || '原文件';
                             deps.toast(`已更新世界文件「${linkedName}」（${deps.appVersion}）：${tail}`, 6500);
@@ -490,12 +503,13 @@ interface Window {
                         // 即使下面 set/del 全部失败，旧目标也不会在没有再次确认的情况下被使用。
                         trustedTargets.delete(linkKey);
                         let linkError: unknown = null;
-                        const revisionBeforeSet = linksRevision();
+                        let expectedRevision: number | null = null;
                         try {
-                            await deps.links.set(record, handle);
+                            const setting = deps.links.set(record, handle);
+                            expectedRevision = linksRevision(linkKey);
+                            await setting;
                             // set 入口会推进一次代数；等待期间若其他页面/流程再次改绑，代数已变，不能把这次旧目标记到新代数下。
-                            const expectedRevision = revisionBeforeSet === null ? null : revisionBeforeSet + 1;
-                            if (linksRevision() === expectedRevision) rememberTarget(linkKey, handle, expectedRevision);
+                            if (linksRevision(linkKey) === expectedRevision) rememberTarget(linkKey, handle, expectedRevision);
                         } catch (error: unknown) {
                             linkError = error;
                             console.warn('保存世界文件后未能记住位置关联', error);

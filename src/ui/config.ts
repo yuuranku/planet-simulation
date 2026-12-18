@@ -232,7 +232,7 @@
     function validateRivers(list: any[]) {
         if (!Array.isArray(list) || list.length > 400)
             throw new Error('手绘河流记录无效');
-        const unit = (v: any) => Number.isFinite(v) && v >= 0 && v <= 1;
+        const unit = (v: unknown) => typeof v === "number" && Number.isFinite(v) && v >= 0 && v <= 1;
         for (const r of list) {
             if (!r || (r.k !== 'draw' && r.k !== 'cut') || !(r.k === 'cut' ? [1, 2, 3] : [1, 2, 3, 4]).includes(r.s) || typeof r.id !== 'string' || r.id.length > 40 ||
                 !Array.isArray(r.p) || r.p.length < 4 || r.p.length > 4000 || r.p.length % 2 || !r.p.every(unit))
@@ -628,6 +628,9 @@
             out[field] = spec.type === 'number' ? Number(value) : value;
         }
     }
+    // History workers evaluate these keys against simulation time, including default multipliers.
+    const historyKeys = new Set(['history.birthRate', 'culture.assimilation', 'religion.spread',
+        'history.famine', 'history.unrest', 'history.revolt']);
     // World-scoped modifiers are evaluated on top of explicit runtime rules at cfg build time.
     // Each modifier targets a numeric runtime rule key and transforms its cfg field (in declaration order).
     function applyRuntimeModifiers(out: Record<string, unknown>, raw: unknown): void {
@@ -636,6 +639,7 @@
             if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
             const m = item as Record<string, unknown>;
             if (m.scope !== 'world' || typeof m.key !== 'string' || typeof m.mode !== 'string' || typeof m.value !== 'number' || !Number.isFinite(m.value)) continue;
+            if (historyKeys.has(m.key)) continue;
             const field = RULE_FIELDS[m.key];
             if (!field) continue;
             const cur = out[field];

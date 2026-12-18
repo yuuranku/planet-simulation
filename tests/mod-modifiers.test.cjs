@@ -92,3 +92,15 @@ test('world modifiers layer on runtime rules in cfg build with modes, scopes and
   const again = ModHost.validateOutput({ intents: [{ op: 'remove', target: 'modifier', id: 'warm' }] }, p.decl, false);
   assert.throws(() => ModHost.applyOutput(w, p.mod, p.decl, again, w.modRuntime.revision, new Set(['write'])), (e) => e.code === 'MISSING_MODIFIER');
 });
+
+test('reject corrupted runtime records before replacing the world', async () => {
+    const w = world();
+    const payload = ModHost.runtimeExport(w);
+    const before = structuredClone(w);
+    for (const records of [{events:[null]}, {modifiers:[{id:'bad'}]}, {events:Array(129).fill({})}]) {
+        const runtime = {...payload.runtime, ...records};
+        await assert.rejects(ModHost.runtimeImport(w, {...payload, runtime}), e => e.code === 'CORRUPT_RUNTIME');
+        assert.deepEqual(w, before);
+        assert.equal((await ModHost.diagnose({...w, modRuntime:runtime})).ok, false);
+    }
+});

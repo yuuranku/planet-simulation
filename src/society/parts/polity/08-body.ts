@@ -122,11 +122,24 @@
         const SPREAD_N: Record<string, number> = { missionary: 1.35, ethnic: 1, syncretic: 0.85 }, SPREAD_S: Record<string, number> = { missionary: 1.15, ethnic: 1, syncretic: 0.8 };
         const relTypeOf = (f: any) => f >= 0 && RELS[f] ? RELS[f].type : null, relSpreadOf = (f: any) => f >= 0 && RELS[f] ? RELS[f].spread : null;
         const ethnicMul = (f: any, r: any) => relSpreadOf(f) === 'ethnic' && RELS[f].cult >= 0 && cult[r] !== RELS[f].cult ? 0.25 : 1; // 民族宗教：难以传给外族
-        function periodValueAt(target:string,y:number,base:number){
-            const periods=opt.fullTerrain.cfg.historyPeriods;
-            if(periods)for(const p of periods){
-                if(p.from>y)break;
-                if(p.target===target&&y<p.until)return p.value;
+        function periodValueAt(target: string, y: number, base: number) {
+            const cfg = opt.fullTerrain.cfg;
+            // Snapshot and runtime periods are independently sorted. Their concatenation may not be.
+            if (cfg.historyPeriods) for (const p of cfg.historyPeriods) {
+                if (p.target === target && p.from <= y && y < p.until) {
+                    base = p.value;
+                    break;
+                }
+            }
+            if (cfg.modifiers) for (const m of cfg.modifiers) {
+                if (m.scope !== 'world' || m.key !== target || y < m.fromYear || y > m.untilYear) continue;
+                let next = base;
+                if (m.mode === 'add') next += m.value;
+                else if (m.mode === 'multiply') next *= m.value;
+                else if (m.mode === 'set') next = m.value;
+                else if (m.mode === 'min') next = Math.min(base, m.value);
+                else if (m.mode === 'max') next = Math.max(base, m.value);
+                if (Number.isFinite(next)) base = next;
             }
             return base;
         }
@@ -293,7 +306,7 @@
             magic:opt.magic,speciesOf,cfg:opt.fullTerrain.cfg,carryOf,effectiveCulture,regionEffects,unrest,famine,sync,cultureNames:opt.cultureNames,
             onMove:(n: any)=>{migrated+=n;},onDeath:(r: any,n: any,cause: any)=>{deaths+=n;noteShock(r,n,SHOCK.indexOf(cause));}});
         let firstWinter: any;
-        function stepHuman(y: any) {
+        function stepHuman(y: number) {
             const birthsFactor=periodValueAt('history.birthRate',y,opt.fullTerrain.cfg.birthMultiplier??1);
             lastHumanTick = y;
             applyPlagues(y);

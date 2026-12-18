@@ -4,7 +4,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-function history({ known = false, seed = 1, end = 500, arrivals = 200, unknownNeighbor = false, regions = 2, event = null, allCities = false, targetCountries = 80, site = path.join(__dirname, '../site/engine') } = {}) {
+function history({ overrides = {}, known = false, seed = 1, end = 500, arrivals = 200, unknownNeighbor = false, regions = 2, event = null, allCities = false, targetCountries = 80, site = path.join(__dirname, '../site/engine') } = {}) {
   const G = {}; G.self = G; vm.createContext(G);
   for (const f of ['noise-core', 'noise', 'libraries', 'society', 'human-rules', 'human-anchors', 'human-population', 'human-economy', 'human-fortifications', 'holy-war', 'history/date', 'military', 'navigation-overland', 'history/administration', 'history/regions', 'history/territory', 'history/peoples', 'history/works-sim', 'history/cities', 'naming', 'history/polity']) {
     let source=fs.readFileSync(path.join(site, 'core', f + '.js'), 'utf8');
@@ -59,7 +59,7 @@ function history({ known = false, seed = 1, end = 500, arrivals = 200, unknownNe
     }
     throw done;
   };
-  let out;try{out = G.HistoryPolity.run(h, R, D, C, { countries: [], origin: G.HistoryPeoples.origins(h, R), fullTerrain: { P: { W: h.W, H: h.H, elev: new Float32Array(h.W * h.H).fill(100) }, Cl: { biome: new Uint8Array(h.W * h.H).fill(3) }, Hy: { lake: new Uint8Array(h.W * h.H) }, cfg: { yearDays: 365.25, day: 24, radius: h.R, speciesLibraries: h.speciesLibraries } }, targetCountries, targetTribal: 0.35, provinces: [], religions: [], cultureNames: ['甲文明'], routes: [], admin: { response: 80, road: 90, sea: 160 } });}catch(error){if(error!==done)throw error;}
+  let out;try{out = G.HistoryPolity.run(h, R, D, C, { countries: [], origin: G.HistoryPeoples.origins(h, R), fullTerrain: { P: { W: h.W, H: h.H, elev: new Float32Array(h.W * h.H).fill(100) }, Cl: { biome: new Uint8Array(h.W * h.H).fill(3) }, Hy: { lake: new Uint8Array(h.W * h.H) }, cfg: { ...overrides, yearDays: 365.25, day: 24, radius: h.R, speciesLibraries: h.speciesLibraries } }, targetCountries, targetTribal: 0.35, provinces: [], religions: [], cultureNames: ['甲文明'], routes: [], admin: { response: 80, road: 90, sea: 160 } });}catch(error){if(error!==done)throw error;}
   if(event){assert.ok(observation,'scenario must actually run');return observation;}
   return JSON.parse(JSON.stringify({ out, cities: C.cities }, (_key, value) => ArrayBuffer.isView(value) ? Array.from(value) : value));
 }
@@ -200,4 +200,14 @@ test('an 80-country target stays within 70–90 without a sudden terminal collap
     // 「突然崩盘」指终局前骤降，故只验最后 10 年的落差。
     assert.ok(before-final<=10,`seed ${seed}: last 10 years fell from ${before} to ${final}`);
   }
+});
+
+test('history evaluates birth modifiers during simulation, independently of the terminal year', () => {
+    const run = (fromYear, untilYear) => history({ known: true, seed: 13, end: 500, overrides: {
+        modifiers: [{scope:'world', key:'history.birthRate', mode:'set', value:0, fromYear, untilYear}]
+    }}).out.human.snapshots.map(s => s.population);
+    const original = history({known:true, seed:13, end:500}).out.human.snapshots.map(s => s.population);
+    assert.deepEqual(run(501, 900), original);
+    assert.notDeepEqual(run(0, 400), original);
+    assert.deepEqual(run(0, 400), run(0, 400));
 });

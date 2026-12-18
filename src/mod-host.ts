@@ -15,6 +15,40 @@
     type TerrainPatchItem = { owner: string; id: string; x: number; y: number; radius: number; delta: number };
     type RuntimeModifier = { id: string; modId: string; key: string; mode: 'add' | 'multiply' | 'set' | 'min' | 'max'; value: number; scope: 'world' | 'country' | 'province' | 'city'; scopeId?: string; fromYear?: number; untilYear?: number };
     type RuntimeEvent = { id: string; modId: string; type: string; at: number; year?: number; subject?: string; message?: string; data?: Json };
+    const CITY_TOWN_KEYS: readonly string[] = Object.freeze(['town.density', 'town.blockLength', 'town.blockDepth', 'town.storeys', 'town.coverage', 'town.lotFront']);
+    function modifierShapeError(raw: unknown): string | null {
+        if (!json(raw)) return '修正器不是对象';
+        const m = raw as Record<string, unknown>;
+        if (typeof m.id !== 'string' || !/^[a-zA-Z][a-zA-Z0-9._:-]{0,63}$/.test(m.id)) return 'modifier.id 无效';
+        if (typeof m.modId !== 'string' || !m.modId) return 'modifier.modId 无效';
+        const spec = typeof m.key === 'string' ? M.describe(m.key) : undefined;
+        if (!spec || spec.type !== 'number') return 'modifier.key 不是数值规则键';
+        if (m.mode !== 'add' && m.mode !== 'multiply' && m.mode !== 'set' && m.mode !== 'min' && m.mode !== 'max') return 'modifier.mode 无效';
+        if (typeof m.value !== 'number' || !Number.isFinite(m.value) || Math.abs(m.value) > 1e9) return 'modifier.value 无效';
+        if (m.scope !== 'world' && m.scope !== 'country' && m.scope !== 'province' && m.scope !== 'city') return 'modifier.scope 无效';
+        if (m.scope !== 'world') {
+            if (typeof m.scopeId !== 'string' || !m.scopeId || m.scopeId.length > 96) return 'modifier.scopeId 无效';
+            if (!CITY_TOWN_KEYS.includes(m.key as string)) return '该作用域不支持此键 ' + String(m.key);
+        }
+        for (const k of ['fromYear', 'untilYear'] as const) {
+            const v = m[k];
+            if (v !== undefined && (typeof v !== 'number' || !Number.isInteger(v) || v < -100000 || v > 1000000)) return 'modifier.' + k + ' 无效';
+        }
+        if (typeof m.fromYear === 'number' && typeof m.untilYear === 'number' && m.fromYear > m.untilYear) return 'modifier 年份区间反向';
+        return null;
+    }
+    function eventShapeError(raw: unknown): string | null {
+        if (!json(raw)) return '事件不是对象';
+        const e = raw as Record<string, unknown>;
+        if (typeof e.id !== 'string' || !e.id || typeof e.modId !== 'string' || !e.modId) return '事件 id/modId 无效';
+        if (typeof e.type !== 'string' || !/^[a-z][a-z0-9._-]{0,47}$/.test(e.type)) return '事件 type 无效';
+        if (typeof e.at !== 'number' || !Number.isFinite(e.at)) return '事件 at 无效';
+        if (e.subject !== undefined && (typeof e.subject !== 'string' || !e.subject || e.subject.length > 96)) return '事件 subject 无效';
+        if (e.message !== undefined && (typeof e.message !== 'string' || e.message.length > 200)) return '事件 message 无效';
+        if (e.year !== undefined && (typeof e.year !== 'number' || !Number.isInteger(e.year) || e.year < -100000 || e.year > 1000000)) return '事件 year 无效';
+        if (e.data !== undefined && (!json(e.data) || sizeOf(e.data) > 2048)) return '事件 data 无效';
+        return null;
+    }
     type Overlay = {
         format: 1; revision: number; worldId: string; modules: Record<string, ModuleState>;
         rules: Record<string, string>; libraries: Json[]; periods: Json[]; regions: Json[]; metrics: MetricBlock[];
@@ -603,7 +637,7 @@
                     if (typeof intent.value !== 'number' || !Number.isFinite(intent.value) || Math.abs(intent.value) > 1e9) fail('BAD_INTENT', 'modifier.value 需为有限数值且绝对值 ≤1e9');
                     const scope = intent.scope === undefined ? 'world' : intent.scope;
                     if (scope !== 'world' && scope !== 'country' && scope !== 'province' && scope !== 'city') fail('BAD_INTENT', 'modifier.scope 无效');
-                    if (scope !== 'world' && !['town.density', 'town.blockLength', 'town.blockDepth', 'town.storeys', 'town.coverage', 'town.lotFront'].includes(key))
+                    if (scope !== 'world' && !CITY_TOWN_KEYS.includes(key))
                         fail('BAD_INTENT', scope + ' 作用域当前仅支持城镇尺度键（town.density/blockLength/blockDepth/storeys/coverage/lotFront），拒绝写入无消费点的修正器 ' + key);
                     let scopeId: string | undefined;
                     if (scope !== 'world') {
@@ -935,6 +969,21 @@
     function runtimeExport(world: WorldState): Json {
         return { format: 1, runtime: clone(overlayOf(world)) };
     }
+    function recordError(rt: { modifiers?: unknown; events?: unknown }): string | null {
+        for (const [items, check] of [[rt.modifiers, modifierShapeError], [rt.events, eventShapeError]] as const) {
+            if (items === undefined) continue;
+            if (!Array.isArray(items) || items.length > 128) return '修正器或事件列表无效';
+            const seen = new Set<string>();
+            for (const item of items) {
+                const issue = check(item);
+                if (issue) return issue;
+                const key = JSON.stringify([item.modId, item.id]);
+                if (seen.has(key)) return '重复记录 ' + key;
+                seen.add(key);
+            }
+        }
+        return null;
+    }
     async function runtimeImport(world: WorldState, payload: unknown): Promise<{ revision: number; modules: number }> {
         if (!json(payload) || payload.format !== 1 || !json(payload.runtime)) fail('CORRUPT_RUNTIME', '运行时导出格式无效');
         const rt = payload.runtime;
@@ -944,6 +993,8 @@
             || (rt.terrainPatches !== undefined && !Array.isArray(rt.terrainPatches)) || (rt.registries !== undefined && !json(rt.registries)) || (rt.modifiers !== undefined && !Array.isArray(rt.modifiers)) || (rt.events !== undefined && !Array.isArray(rt.events))) {
             fail('CORRUPT_RUNTIME', '运行时导出结构无效');
         }
+        const issue = recordError(rt);
+        if (issue) fail('CORRUPT_RUNTIME', issue);
         for (const value of Object.values(rt.modules)) {
             if (!json(value) || typeof value.tick !== 'number' || !Number.isInteger(value.tick) || value.tick < 0 || !json(value.state) || !json(value.entities)) {
                 fail('CORRUPT_RUNTIME', '运行时导出的模块状态无效');
@@ -1045,6 +1096,8 @@
         try { ov = overlayOf(world); } catch (e) {
             return { ok: false, issues: [{ code: e instanceof HostError ? e.code : 'CORRUPT_RUNTIME', message: e instanceof Error ? e.message : String(e) }], summary: null };
         }
+        const issue = recordError(ov);
+        if (issue) issues.push({ code: 'CORRUPT_RUNTIME', message: issue });
         for (const [key, value] of Object.entries(ov.rules)) {
             const spec = M.describe(key);
             if (!spec || typeof value !== 'string' || !spec.validate(value)) issues.push({ code: 'INVALID_RULE', message: '运行时规则无效或未知 ' + key });

@@ -43,15 +43,16 @@
     }
     // 双线性上采样（x 方向环绕）
     function upsample(src: ArrayLike<number>, sw: number, sh: number, W: number, H: number) {
-        const validDims = Number.isInteger(sw) && sw > 0 && Number.isInteger(sh) && sh > 0 && Number.isInteger(W) && W > 0 && Number.isInteger(H) && H > 0;
-        if (resampleKernel && validDims && src.length === sw * sh) {
+        const validDims = Number.isInteger(sw) && sw > 0 && sw <= 0x7fffffff && Number.isInteger(sh) && sh > 0 && sh <= 0x7fffffff
+            && Number.isInteger(W) && W > 0 && W <= 0x7fffffff && Number.isInteger(H) && H > 0 && H <= 0x7fffffff;
+        if (resampleKernel && validDims && src && src.length === sw * sh) {
             const kernel = resampleKernel;
             try {
                 const { memory, grid_prepare, grid_buffer, grid_upsample } = kernel;
                 if (grid_prepare(sw, sh, W, H)) {
-                    new Float32Array(memory.buffer, grid_buffer(0), sw * sh).set(src);
+                    new Float32Array(memory.buffer, grid_buffer(0) >>> 0, sw * sh).set(src);
                     grid_upsample(sw, sh, W, H);
-                    return new Float32Array(memory.buffer, grid_buffer(1), W * H).slice();
+                    return new Float32Array(memory.buffer, grid_buffer(1) >>> 0, W * H).slice();
                 }
             } catch (e) { poisonWasmPl(kernel, () => { if (resampleKernel === kernel) bindResampleFallback(); }); }
         }
@@ -90,23 +91,25 @@
         return out;
     }
     // 按块求平均下采样；fn 可为函数（走 JS 兜底）或模式串 'clamp'/'land'/空（走 Rust 内核）
-    function downsample(src: ArrayLike<number>, W: number, H: number, sw: number, sh: number, fn: any) {
+    function downsample(src: ArrayLike<number>, W: number, H: number, sw: number, sh: number, fn?: 'clamp' | 'land' | ((v: number) => number) | null) {
         const mode = fn === 'clamp' ? 1 : fn === 'land' ? 2 : fn == null ? 0 : -1;
-        const validEqualScale = Number.isInteger(W) && Number.isInteger(H) && Number.isInteger(sw) && Number.isInteger(sh) && sw > 0 && sh > 0 && W >= sw && H >= sh && Number.isInteger(W / sw) && Number.isInteger(H / sh) && (W / sw) === (H / sh);
-        if (resampleKernel && mode >= 0 && src.length === W * H && validEqualScale) {
+        const validEqualScale = Number.isInteger(W) && Number.isInteger(H) && Number.isInteger(sw) && Number.isInteger(sh)
+            && sw > 0 && sh > 0 && W >= sw && H >= sh && W <= 0x7fffffff && H <= 0x7fffffff
+            && Number.isInteger(W / sw) && Number.isInteger(H / sh) && (W / sw) === (H / sh);
+        if (resampleKernel && mode >= 0 && src && src.length === W * H && validEqualScale) {
             const kernel = resampleKernel;
             try {
                 const { memory, grid_prepare, grid_buffer, grid_downsample } = kernel;
                 if (grid_prepare(W, H, sw, sh)) {
-                    new Float32Array(memory.buffer, grid_buffer(0), W * H).set(src);
+                    new Float32Array(memory.buffer, grid_buffer(0) >>> 0, W * H).set(src);
                     grid_downsample(W, sw, sh, mode);
-                    return new Float32Array(memory.buffer, grid_buffer(1), sw * sh).slice();
+                    return new Float32Array(memory.buffer, grid_buffer(1) >>> 0, sw * sh).slice();
                 }
             } catch (e) { poisonWasmPl(kernel, () => { if (resampleKernel === kernel) bindResampleFallback(); }); }
         }
         return downsampleJs(src, W, H, sw, sh, typeof fn === 'function' ? fn : mode === 1 ? ((v: number) => Math.max(v, -200)) : mode === 2 ? ((v: number) => v > 0 ? 1 : 0) : null);
     }
-    function downsampleJs(src: ArrayLike<number>, W: number, H: number, sw: number, sh: number, fn: any) {
+    function downsampleJs(src: ArrayLike<number>, W: number, H: number, sw: number, sh: number, fn: ((v: number) => number) | null) {
         if (!(sw > 0 && sh > 0 && W >= sw && H >= sh))
             return new Float32Array(Math.max(0, (sw | 0) * (sh | 0)));
         const out = new Float32Array(sw * sh), fx = Math.max(1, Math.floor(W / sw)), fy = Math.max(1, Math.floor(H / sh));

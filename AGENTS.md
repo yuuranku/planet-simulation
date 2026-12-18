@@ -13,6 +13,7 @@
 5. **所有 Rust WASM 内核必须保留可降级的 JS 兜底与 ABI 追加原则**：`src/rust-kernel/kernel-abi.ts` 槽位只增不改、不复用；每个 `bind*` 缺失导出时只降级本内核（不连坐其他内核）；每个 WASM 调用点必须有 `try/catch` trap 解绑重试（`panic = "abort"` 下 trap 会毒化 `RefCell`）。
 6. **提交前必须跑通全部阻断校验**：包含 `npm run build:all`、`npm run build:wasm`、`npm run check:types`、`npm run verify:package` 与全量测试。禁止用 `package.json` 单行长命令串接 esbuild（会击穿 Windows 命令行长度上限，统一维护在 `scripts/build-ts.cjs`）。
 7. **TS 类型安全棘轮与格式化范围**：新增/改动代码禁止显式 `any`（含 `as any`、`Array<any>`、`any[]`、联合里的 `any`）与 `@ts-ignore`/`@ts-nocheck`/`@ts-expect-error`/`eslint-disable` 抑制注释；接口契约（存档、Worker 消息、Rust 绑定）同样禁止，边界适配用 `unknown` + 类型收窄或具体接口。存量命中按 `scripts/type-baseline.json` 按文件×类别计数、只许减少不许增加（`npm run verify:package` 强制校验）；PR 改动到命中基线的文件时，该文件类型洞总数还必须严格低于基线（CI 用 `check-type-safety.cjs --changed <base>` 对着改动清单自动验），基线为零的文件无净下降义务、只需保持零，纯空白 diff 自动豁免净下降；确需上调基线必须在 PR 中说明边界理由。已在 parts 分段登记的 `@ts-ignore`（顶层 return 拼装场景）是唯一例外。新文件格式化以 `.prettierrc.json` 为准，`npm run format:check` 第一阶段只覆盖守门脚本与测试，存量域随第二阶段样板逐域加入（见 [`docs/change-runbooks.md`](docs/change-runbooks.md) §6）。
+8. **Android 端必须保持默认横屏（`sensorLandscape`）**：`android/AndroidManifest.xml` 中 `MainActivity` 须固定 `android:screenOrientation="sensorLandscape"`（配合 `MainActivity.java` 运行时 `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`、`orientation|screenSize` 无重建旋转与横屏沉浸式系统栏隐藏），严禁改为竖屏或未锁定方向的 `unspecified` / `fullSensor`（`npm run verify:package` 强制校验）。
 
 ---
 

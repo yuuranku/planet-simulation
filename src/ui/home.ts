@@ -50,7 +50,19 @@ interface Window {
     const SEL_KEY = 'planet-culture-selection-v1', CUSTOM_KEY = 'planet-culture-custom-v1', OVR_KEY = 'planet-culture-override-v1';
     // ---------- 更新说明（最新在前） ----------
     // 第一条是当前版本，展开显示；其余折叠
-    const NOTES: any[] = [
+    const NOTES: [string, string, string[]][] = [
+      ['1.7.11', '地图缩放瓦片加载与海岸等高线清晰度优化 · 2026-12-17', [
+        '四叉树瓦片跨级回退与渐进上屏：重构地图瓦片合成逻辑，视野中心高清瓦片就绪即优先上屏；平移或继续放大时缺失区域自动回退裁剪最近一代已缓存祖先瓦片，缩小时自动下采样复用更高清子瓦片，消除因等待整屏凑齐或平移露边导致的整幅底图退回模糊现象。',
+        '缩放动画与持续手势防饥饿调度：桌面端地形专题在缩放过程中实时重绘锐利矢量与已缓存高清瓦片，取消整屏截图位图拉伸；连续滚轮或拖拽期间按节流推进瓦片预热并保留视口内即将完成的在途祖先瓦片，动画停稳当帧立即收口高清重绘。',
+        '底图分辨率感知与后台条带优先级：tileZoom 按实际已就绪底图分辨率判定瓦片切入时机，收紧临界欠采样容差；主推演线程在首帧全图底图送达后，将当前可见视口的全部高清瓦片条带排在后台全图精化之前优先完成。'
+      ]],
+      ['1.7.10', 'TypeScript 与 Rust 双引擎架构、单文件自解压与稳定性升级 · 2026-12-17', [
+        'TypeScript 与 Rust/WASM 双引擎架构：全仓约 19.4 万行源码按自然模拟、社会历史、页面编排、城镇生成、三维地球与计算内核六大领域迁移为严格模式 TypeScript（328 个模块），运行产物全部由构建脚本生成；海岸距离场、气候八段主循环、雨滴水力侵蚀、优先洪泛填洼、径流流域、城镇寻路与地形预处理、时间线渐变等 31 组数值重计算内核（100 个导出）统一由 Rust/WebAssembly 驱动，保留原有世界存档与规则版本兼容。',
+        'WASM 实例级容错与全链路 JS 兜底：冻结内核 ABI 槽位契约，全部 31 组 Rust 内核均配备逐值或容差对齐的 JavaScript 参考兜底。单个导出缺失仅降级对应内核；运行期异常按 WASM 实例隔离熔断并自动回退 JS 重试，不中断推演、不跨实例连坐。',
+        '跨平台单文件自解压桌面架构：桌面端由 Go 原生服务端统一构建 Windows、macOS、Linux（amd64 / arm64）六目标产物，新增内嵌完整载荷的单文件自解压主线版（planet-server），双击即按版本与内容哈希释放至独立用户目录并启动页面，重复运行自动探测复用同版或更新版实例；完整包 ZIP 与 Android 共享同一载荷并通过 manifest SHA-256 统一校验。',
+        '城镇同源拆包与多窗口并发存储：town-worker 与 town-lab 拆分为 62 个共享模块同源拼装，消除重复代码并保持生成布局一致；WorldStore 升级多窗口三路增量合并、BroadcastChannel 跨标签页同步与断线重连，保护并发操作下的世界存档与地球资源。',
+        '类型安全棘轮与全仓深度巡检修复：开启八项 TypeScript 严格编译开关并建立类型安全棘轮、三表一致性与全入口强缓存戳守门，扩展至 210 余项自动化回归测试；修复单图重摇省治选定、政权夺地与圣战建国迁都兜底、创作台草稿与河流恢复、三维地球贴图降采样及多端外壳边界缺陷。'
+      ]],
       ['1.7.0.5', '空世界编辑、橡皮擦与板块推演 · 2026-12-15', [
         '从空世界进入编辑器时，自动关闭星球视图，画布背景由青色改为深灰色。',
         '用地形橡皮擦可以把板块推演生成的陆地擦回海洋。撤销可恢复原地形，重做可再次擦除。',
@@ -362,6 +374,15 @@ interface Window {
     function hide() { $('home').hidden = true; }
     function setJob(j: any) { job = j; if (!$('home').hidden)
         renderJob(); }
+    const safeThumb = (src: unknown, allowRelative = false) => {
+        if (typeof src !== 'string' || !src)
+            return '';
+        if (/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/]+=*$/.test(src))
+            return esc(src);
+        if (allowRelative && !/^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(src) && !src.startsWith('//'))
+            return esc(src);
+        return '';
+    };
     function renderJob() {
         const box = $('homeJobs');
         $('homeJobSec').hidden = !job || !!job.done;
@@ -371,7 +392,8 @@ interface Window {
             return;
         }
         $('homeJobCount').textContent = '1 项任务';
-        box.innerHTML = `<div class="wcard"><div class="wthumb">${job.thumb ? `<img src="${job.thumb}" alt="">` : '<div class="wthumb-ph"><i></i></div>'}</div><div class="wcap">地形与水系</div>
+        const jThumb = safeThumb(job.thumb);
+        box.innerHTML = `<div class="wcard"><div class="wthumb">${jThumb ? `<img src="${jThumb}" alt="">` : '<div class="wthumb-ph"><i></i></div>'}</div><div class="wcap">地形与水系</div>
       <div class="wbody"><span class="badge run">${job.done ? '已完成' : '正在推演'}</span><h4>${esc(job.name || '新世界')} <code>${job.seed}</code></h4>
       <p class="wmeta">${esc(job.stage || '')} · ${Math.round((job.f || 0) * 100)}%</p><div class="bar"><i style="width:${Math.round((job.f || 0) * 100)}%"></i></div>
       ${job.done ? '<button class="wlink" data-home="current">打开世界地图 ↗</button>' : ''}</div></div>`;
@@ -392,7 +414,8 @@ interface Window {
         }
         $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; name?: string; state: { seed: number; modSnapshot?: {id:string;version:string}[] }; ms?: number; summary?: string; key?: string }, i: number) => {
             const isCurrent = !!(w.builtin || hooks.currentRecord(w));
-            return `<div class="wcard"${isCurrent ? '' : ' data-old-ver="1"'}><div class="wthumb">${w.thumb ? `<img src="${w.thumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
+            const wThumb = safeThumb(w.thumb, !!w.builtin);
+            return `<div class="wcard"${isCurrent ? '' : ' data-old-ver="1"'}><div class="wthumb">${wThumb ? `<img src="${wThumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
       <div class="wbody"><span class="badge">${w.builtin ? (w.updated ? '个人地球 · 已保存' : '地球 · 待推演') : hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${i}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
       <p class="wmeta">${Array.isArray(w.state.modSnapshot) && w.state.modSnapshot.length ? '模组 · ' + esc(w.state.modSnapshot.map((m) => m?.id + '@' + m?.version).join(' / ')) + '<br>' : ''}${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
       <p class="wfile" data-fileinfo="${esc(w.key)}" hidden>世界文件：<b></b></p>
@@ -404,16 +427,16 @@ interface Window {
             $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement) => { const n = await hooks.fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
                 el.querySelector('b')!.textContent = n; });
     }
-    function settingsHtml(st: any) {
-        const Q = G.Config.Q, cu = st.custom || {};
-        const rows = Q.map((q: any, i: number) => {
+    function settingsHtml(st: { a: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>; libs?: { ids: string[] | null; custom?: unknown[] }; rlibs?: { ids: string[] | null; custom?: unknown[] }; slibs?: { libraries?: unknown[] }; magic?: unknown; seed: number }) {
+        const Q: Array<{ id: string; t: string; o: string[][]; legacy?: string[][] }> = G.Config.Q, cu = st.custom || {};
+        const rows = Q.map((q, i: number) => {
             const o = G.Config.optOf(q, st.a[q.id]) || q.o[0];
-            const c = cu[q.id] && cu[q.id].on ? ' · 自定义：' + Object.entries(cu[q.id].v || {}).map(([k, v]) => { const f = (G.Config.CUSTOM[q.id] || []).find((x: any) => x.key === k); return (f ? f.label : k) + ' ' + v; }).join('，') : '';
+            const c = cu[q.id] && cu[q.id].on ? ' · 自定义：' + Object.entries(cu[q.id].v || {}).map(([k, v]) => { const f = (G.Config.CUSTOM[q.id] || []).find((x: { key: string; label: string }) => x.key === k); return esc(f ? f.label : k) + ' ' + esc(v); }).join('，') : '';
             return `<tr><td>${i + 1}</td><td>${q.t}</td><td><b>${'ABCDE'[Math.max(0, q.o.indexOf(o), (q.legacy || []).indexOf(o))]}</b> ${o[1]}${o[2] ? ' · ' + o[2] : ''}${c}</td></tr>`;
         }).join('');
         const libs = st.libs ? (st.libs.ids === null ? '全部内置文化库' : `${(st.libs.ids || []).length + (st.libs.custom || []).length} 个库`) : '全部内置文化库';
-        const magic = st.magic ? G.MagicSettings.summary(st).map((r: any) => `<tr><td>${r.n}</td><td>${esc(r.t)}</td><td>${esc(r.b)} · ${esc(r.s)}</td></tr>`).join('') : '';
-        return `<table class="settings">${rows}${magic}<tr><td>⚙</td><td>种子 / 网格</td><td>${st.seed} · ${((g: any) => g.W + '×' + g.H)(G.Config.gridOf(st))}（由星球大小决定）</td></tr><tr><td>📚</td><td>文化库</td><td>${libs}</td></tr><tr><td>✦</td><td>宗教库</td><td>${st.rlibs ? (st.rlibs.ids === null ? '全部内置宗教库' : `${(st.rlibs.ids || []).length + (st.rlibs.custom || []).length} 个库`) : '全部内置宗教库'}</td></tr><tr><td>◉</td><td>种族库</td><td>${st.slibs ? (st.slibs.libraries || []).length + ' 个种族' : '默认种族'}</td></tr></table>`;
+        const magic = st.magic ? G.MagicSettings.summary(st).map((r: { n: string; t: string; b: string; s: string }) => `<tr><td>${r.n}</td><td>${esc(r.t)}</td><td>${esc(r.b)} · ${esc(r.s)}</td></tr>`).join('') : '';
+        return `<table class="settings">${rows}${magic}<tr><td>⚙</td><td>种子 / 网格</td><td>${st.seed} · ${((g: { W: number; H: number }) => g.W + '×' + g.H)(G.Config.gridOf(st))}（由星球大小决定）</td></tr><tr><td>📚</td><td>文化库</td><td>${libs}</td></tr><tr><td>✦</td><td>宗教库</td><td>${st.rlibs ? (st.rlibs.ids === null ? '全部内置宗教库' : `${(st.rlibs.ids || []).length + (st.rlibs.custom || []).length} 个库`) : '全部内置宗教库'}</td></tr><tr><td>◉</td><td>种族库</td><td>${st.slibs ? (st.slibs.libraries || []).length + ' 个种族' : '默认种族'}</td></tr></table>`;
     }
     function modal(title: string, body: string, foot = '') { $('libModalBody').innerHTML = `<header class="lm-head"><h3>${title}</h3><button class="x" data-lm-close><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></header><div class="lm-body">${body}</div>${foot ? `<footer class="lm-foot">${foot}</footer>` : ''}`; $('libModal').hidden = false; }
     function closeModal() { $('libModal').hidden = true; }
@@ -679,19 +702,19 @@ interface Window {
         note: '推演时按文明的生计大类（农耕、游牧、海洋、山地、部族、新大陆）匹配已启用的库；至少启用一个。',
         load: () => loadBuiltin(),
         list: () => allLibs(),
-        enabled: () => getSel() || allLibs().map((l: any) => l.id),
-        setEnabled(id: string, on: boolean) { const libs = allLibs(); let sel = getSel() || libs.map((l: any) => l.id); if (on) {
+        enabled: () => getSel() || allLibs().map((l: { id: string }) => l.id),
+        setEnabled(id: string, on: boolean) { const libs = allLibs(); let sel = getSel() || libs.map((l: { id: string }) => l.id); if (on) {
             if (!sel.includes(id))
                 sel.push(id);
         }
         else {
             if (sel.length <= 1 && sel.includes(id))
                 return '至少启用一个文化库才能生成世界。';
-            sel = sel.filter((x: any) => x !== id);
+            sel = sel.filter((x: string) => x !== id);
         } setSel(sel); return ''; },
-        enableAll() { setSel(allLibs().map((l: any) => l.id)); },
+        enableAll() { setSel(allLibs().map((l: { id: string }) => l.id)); },
         filters: () => CATS.map(c => [c[0], c[1]]),
-        filterOf: (l: any) => l.cat,
+        filterOf: (l: { cat?: string }) => l.cat,
         row(l: any) { const n = l.n || {}; return { tag: CAT_LABEL[l.cat] || l.cat || '—', origin: l.builtin ? (MODE_LABEL[l.mode] || '内置') + (l.edited ? ' · 已改' : '') : '自定义', size: KEYS.reduce((s, [k]) => s + (n[k] || []).length, 0) + ' 名', sample: (n.states || []).slice(0, 3).concat((n.cities || []).slice(0, 3)).join('、') }; },
         meta: (l: any) => `${CAT_LABEL[l.cat] || ''} · ${l.builtin ? (MODE_LABEL[l.mode] || '内置') + (l.edited ? ' · 已修改' : '') : '自定义'}`,
         detail: (l: any) => viewHtml(l),

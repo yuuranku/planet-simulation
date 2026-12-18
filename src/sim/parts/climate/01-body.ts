@@ -449,34 +449,37 @@
     function bindWindMarineFallback() {
         windMarineKernel = null; // JS 兜底即 windMarineJs 原回溯循环
     }
-    function windMarine(C: any, isLand: ArrayLike<number>, height: ArrayLike<number>, cellKm: number, u: ArrayLike<number>, v: ArrayLike<number>, reachKm: number) {
-        if (!windMarineKernel || !C || !validGridCl(C.W, C.H))
+    function windMarine(C: { W: number; H: number } | null | undefined, isLand: ArrayLike<number>, height: ArrayLike<number>, cellKm: number, u: ArrayLike<number>, v: ArrayLike<number>, reachKm: number) {
+        if (!windMarineKernel || !C || !validGridCl(C.W, C.H) || !(cellKm > 0))
+            return windMarineJs(C, isLand, height, cellKm, u, v, reachKm);
+        const { W, H } = C, N = W * H;
+        if (!isLand || !height || !u || !v || isLand.length !== N || height.length !== N || u.length !== N || v.length !== N)
             return windMarineJs(C, isLand, height, cellKm, u, v, reachKm);
         const kernel = windMarineKernel;
         try {
-            const { W, H } = C, N = W * H;
             const { memory, windmarine_prepare, windmarine_buffer, windmarine_run } = kernel;
             if (!windmarine_prepare(W, H))
                 return windMarineJs(C, isLand, height, cellKm, u, v, reachKm);
-            const reachSteps = Math.max(12, Math.round(reachKm / cellKm));
+            const rawSteps = Math.round(reachKm / cellKm);
+            const reachSteps = Number.isNaN(rawSteps) ? 12 : Math.min(0xFFFFFFFF, Math.max(12, rawSteps));
             const cosRow = new Float64Array(H), speed = new Float64Array(N);
             for (let y = 0; y < H; y++)
                 cosRow[y] = Math.max(0.08, Math.cos((90 - (y + 0.5) / H * 180) * D2RSim));
             for (let i = 0; i < N; i++)
                 speed[i] = Math.hypot(u[i], v[i]);
-            new Uint8Array(memory.buffer, windmarine_buffer(1), N).set(isLand);
-            new Float32Array(memory.buffer, windmarine_buffer(2), N).set(height);
-            new Float32Array(memory.buffer, windmarine_buffer(3), N).set(u);
-            new Float32Array(memory.buffer, windmarine_buffer(4), N).set(v);
-            new Float64Array(memory.buffer, windmarine_buffer(5), H).set(cosRow);
-            new Float64Array(memory.buffer, windmarine_buffer(6), N).set(speed);
+            new Uint8Array(memory.buffer, windmarine_buffer(1) >>> 0, N).set(isLand);
+            new Float32Array(memory.buffer, windmarine_buffer(2) >>> 0, N).set(height);
+            new Float32Array(memory.buffer, windmarine_buffer(3) >>> 0, u.length).set(u);
+            new Float32Array(memory.buffer, windmarine_buffer(4) >>> 0, v.length).set(v);
+            new Float64Array(memory.buffer, windmarine_buffer(5) >>> 0, H).set(cosRow);
+            new Float64Array(memory.buffer, windmarine_buffer(6) >>> 0, N).set(speed);
             windmarine_run(Math.exp(-cellKm / 2200), reachSteps);
-            return new Float32Array(memory.buffer, windmarine_buffer(0), N).slice();
+            return new Float32Array(memory.buffer, windmarine_buffer(0) >>> 0, N).slice();
         } catch (e) { poisonWasmCl(kernel, () => { if (windMarineKernel === kernel) bindWindMarineFallback(); }); return windMarineJs(C, isLand, height, cellKm, u, v, reachKm); }
     }
     // A fine coastal land cell may sit inside a mostly marine climate cell. Sample both
     // sides of the same coastal air mass before the final bilinear interpolation.
-    function nearestCoastLandJs(C: any, land: ArrayLike<number>, distance: ArrayLike<number>, cellKm: number) {
+    function nearestCoastLandJs(C: { W: number; H: number; cosLat: ArrayLike<number> }, land: ArrayLike<number>, distance: ArrayLike<number>, cellKm: number) {
         const W = C.W, H = C.H, out = new Int32Array(W * H).fill(-1);
         for (let y = 0; y < H; y++) {
             const cos = Math.max(0.12, C.cosLat[y]);

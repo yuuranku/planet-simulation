@@ -435,12 +435,41 @@
     // ---------- 城市生成器：只读世界输入（town-input-v1），由城市 Worker 生成街区 ----------
     // ---------- 渐进瓦片：先发预览帧（关闭缩放细节，快数倍），再按横条带补全细节 ----------
     // 条带之间会让出控制权：取消的请求不再继续算，悬浮查询等消息也能及时处理
+    interface StripRenderRegion {
+        w: number;
+        h: number;
+        x0: number;
+        y0: number;
+        s: number;
+    }
+    interface StripRenderReq extends StripRenderRegion {
+        pad?: number;
+        topic?: string;
+        overview?: boolean;
+        nativeBands?: boolean;
+        firstFrame?: StripRenderRegion | null;
+        aux?: { dpr?: number; [key: string]: unknown };
+        [key: string]: unknown;
+    }
+    interface StripRenderBuffer extends Uint8ClampedArray {
+        surfaceMask?: Uint8ClampedArray;
+    }
+    interface StripRenderJob {
+        id: number;
+        req: StripRenderReq;
+        renderer: { render: (req: Record<string, unknown>) => StripRenderBuffer };
+        post: (msg: Record<string, unknown>, transfers?: Transferable[]) => void;
+        previewed: boolean;
+        row: number;
+        pixels?: Uint8ClampedArray | null;
+        cancelled?: boolean;
+    }
     function abortStripJobs() {
         for (const job of STRIP_JOBS.values())
             job.post({ type: 'aborted', requestType: 'render', id: job.id });
         STRIP_JOBS.clear();
     }
-    const STRIP_JOBS = new Map(); // id -> job
+    const STRIP_JOBS = new Map<number, StripRenderJob>(); // id -> job
     let stripScheduled = false;
     const STRIP_ROWS = 64;
     // Yield between strips for cancellations and input without chaining timers.
@@ -453,8 +482,8 @@
         else setTimeout(runStrips, 0);
     }
     // 缩小与跨经线平移也要有完整底图，完整地表与条带在其后细化。
-    function renderOverviewStep(job: any) {
-        const req = job.req, first = !job.previewed, region = first ? req.firstFrame : req;
+    function renderOverviewStep(job: StripRenderJob) {
+        const req = job.req, first = !job.previewed, region = first && req.firstFrame ? req.firstFrame : req;
         const { w,h,x0,y0,s } = region;
         if (first && req.topic==='magic' && world.M && job.renderer===RWor) {
             const buf=GWor.Render.magicPreview(world,{...req,...region});
@@ -464,7 +493,7 @@
         }
         const band = first ? Math.max(12, Math.floor((req.topic === 'compo' ? 100000 : 220000) / w)) : STRIP_ROWS;
         const rows = Math.min(band, h - job.row);
-        const overlap = req.topic === 'compo' ? Math.ceil(3 * Math.min(3, req.aux.dpr || 1)) : 0;
+        const overlap = req.topic === 'compo' ? Math.ceil(3 * Math.min(3, req.aux?.dpr || 1)) : 0;
         const top = Math.min(job.row, overlap), bottom = Math.min(h - job.row - rows, overlap);
         const strip = job.renderer.render({ ...req, x0, y0: y0 + (job.row - top) * s, s,
             w, h: top + rows + bottom, preview: first, sharpOverview: first });
@@ -483,14 +512,19 @@
     function runStrips() {
         stripScheduled = false;
         let job = STRIP_JOBS.values().next().value;
+        let firstNative: StripRenderJob | null = null;
         for (const queued of STRIP_JOBS.values()) {
             if (queued.req.overview && !queued.previewed) {
                 job = queued;
+                firstNative = null;
                 break;
             }
-            // Start the first visible native band promptly, then share refinement time with the overview.
-            if (job?.req.overview && queued.req.nativeBands && queued.row === 0) job = queued;
+            if (!firstNative && queued.req.nativeBands)
+                firstNative = queued;
         }
+        // 首帧底图已送达后，当前可见视口的全部高清瓦片条带均优先于后台全图精化，消除放大后等待全图条带的延迟。
+        if (firstNative && job?.req.overview && job.previewed)
+            job = firstNative;
         if (!job)
             return;
         STRIP_JOBS.delete(job.id);
@@ -507,8 +541,8 @@
             else {
                 const pad = job.req.pad || 0, s = job.req.s;
                 const n = Math.min(STRIP_ROWS, job.req.h - job.row);
-                let buf = job.renderer.render(Object.assign({}, job.req, { h: n + 2 * pad, y0: job.req.y0 + (job.row - pad) * s })); // 条带自带 pad 圈（render 会再向外扩一圈）提供接缝上下文，裁剪后与整幅逐位一致
-                let mask = buf.surfaceMask;
+                let buf: Uint8ClampedArray = job.renderer.render(Object.assign({}, job.req, { h: n + 2 * pad, y0: job.req.y0 + (job.row - pad) * s })); // 条带自带 pad 圈（render 会再向外扩一圈）提供接缝上下文，裁剪后与整幅逐位一致
+                let mask = (buf as StripRenderBuffer).surfaceMask;
                 if (pad) { // render 返回的已是裁剪后（req.w 宽）的图，pad 圈落在首尾各 pad 行；取中间内容行
                     const w2 = job.req.w, c2 = new Uint8ClampedArray(w2 * n * 4);
                     for (let r = 0; r < n; r++)
@@ -529,8 +563,9 @@
                     job.post({ type: 'stripEnd', id: job.id });
             }
         }
-        catch (err: any) {
-            job.post({ type: 'error', id: job.id, requestType: 'render', message: String(err && err.stack || err) });
+        catch (err: unknown) {
+            const msg = err instanceof Error ? (err.stack || err.message) : String(err);
+            job.post({ type: 'error', id: job.id, requestType: 'render', message: msg });
         }
         if (STRIP_JOBS.size)
             scheduleStrips();
@@ -539,7 +574,7 @@
     // 世界一建好就发 ready 让地图开始渲染，覆盖层拆成小块任务在后台分时推进：
     // 每个任务之间让出控制权，且瓦片渲染（STRIP_JOBS）优先，全部完成后一次送达主线程
     let OVERLAY_DATA: any = null, OVERLAY_GEN = 0, overlayPost: any = null;
-    const OVERLAY_TASKS: any[] = [];
+    const OVERLAY_TASKS: Array<() => void> = [];
     let overlayTimer = 0;
     function scheduleOverlays() { if (!overlayTimer && overlayPost)
         overlayTimer = setTimeout(runOverlay, 0); }
@@ -547,7 +582,7 @@
         overlayTimer = 0;
         if (!overlayPost || rollbackCurrent)
             return;
-        if (Array.from(STRIP_JOBS.values()).some((job: any)=>!job.previewed)) {
+        if (Array.from(STRIP_JOBS.values()).some((job: StripRenderJob)=>!job.previewed)) {
             overlayTimer = setTimeout(runOverlay, 20);
             return;
         } // 首张底图优先，图层与精绘交替，拖动时也能拿到国界和河流。
@@ -560,15 +595,16 @@
             return;
         }
         try {
-            OVERLAY_TASKS.shift()();
+            const task = OVERLAY_TASKS.shift();
+            if (task) task();
         }
-        catch (err: any) {
+        catch (err: unknown) {
             OVERLAY_TASKS.length = 0;
             const p = overlayPost;
             OVERLAY_DATA = null;
             overlayPost = null;
             if (p)
-                p({ type: 'error', message: String(err && err.stack || err) });
+                p({ type: 'error', message: err instanceof Error ? (err.stack || err.message) : String(err) });
             return;
         }
         scheduleOverlays();

@@ -209,6 +209,19 @@ impl Erode {
     }
 
     fn run(&mut self, drops: u32) {
+        let Some(cells) = self.w.checked_mul(self.h) else {
+            return;
+        };
+        if self.w < 2
+            || self.h < 5
+            || cells == 0
+            || self.hgt.len() < cells
+            || self.locked.len() < cells
+            || self.offs.is_empty()
+            || self.wts.len() != self.offs.len()
+        {
+            return;
+        }
         // h 由 JS 在 prepare 后写入原始高程缩放值，这里同步成工作场
         for _ in 0..drops {
             self.droplet();
@@ -216,7 +229,13 @@ impl Erode {
     }
 
     fn finish(&mut self) {
-        for i in 0..self.hgt.len() {
+        let n = self
+            .hgt
+            .len()
+            .min(self.elev.len())
+            .min(self.locked.len())
+            .min(self.out.len());
+        for i in 0..n {
             self.out[i] = if self.locked[i] != 0 {
                 self.elev[i]
             } else {
@@ -254,7 +273,8 @@ pub extern "C" fn erode_buffer(index: u32) -> usize {
 pub extern "C" fn erode_seed() {
     ERODE.with(|e| {
         let mut e = e.borrow_mut();
-        for i in 0..e.elev.len() {
+        let n = e.elev.len().min(e.hgt.len());
+        for i in 0..n {
             e.hgt[i] = (e.elev[i] as f64 * S) as f32;
         }
     });

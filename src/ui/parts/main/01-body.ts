@@ -353,9 +353,9 @@
     document.addEventListener('dblclick', (e: any) => { const el = e.target.closest('[data-name-id]'); if (!el || !appMain.data)
         return; e.preventDefault(); const id = el.dataset.nameId; const cur = id === 'world' ? mainDollar('worldName').textContent : ((objOf(id) || {}).name || appMain.names[id] || (el.textContent || '').trim()); appMain.onRename(id, cur, e.clientX, e.clientY); });
     // ---------- Worker ----------
-    let worker: any = null, seq: any = 0, readySeq = 0;
+    let worker!: Worker, seq = 0, readySeq = 0;
     const pending = new Map();
-    function failWorkerPending(error: any) {
+    function failWorkerPending(error: Error) {
         for (const request of pending.values())
             request.reject(error);
         pending.clear();
@@ -365,18 +365,18 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1705-fix8');
+        worker = new Worker('core/worker.js?build=1711-fix1');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
     }
-    function postMain(m: any) { worker.postMessage(m); }
-    function call(type: any, payload: any): any {
+    function postMain(m: unknown) { worker.postMessage(m); }
+    function call(type: string, payload: Record<string, unknown>): any {
         const id = ++seq;
-        const promise = new Promise((resolve: any, reject: any) => { pending.set(id, { resolve, reject, type }); try {
+        const promise = new Promise((resolve: (v: unknown) => void, reject: (e: unknown) => void) => { pending.set(id, { resolve, reject, type }); try {
             postMain({ ...payload, type, id });
         }
-        catch (error: any) {
+        catch (error: unknown) {
             pending.delete(id);
             reject(error);
         } });

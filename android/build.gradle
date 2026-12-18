@@ -11,8 +11,8 @@ android {
         applicationId 'cn.planet.world.offline'
         minSdk 26
         targetSdk 35
-        versionCode 1070005
-        versionName '1.7.0.5'
+        versionCode 1071100
+        versionName '1.7.11'
     }
 
     sourceSets {

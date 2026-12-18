@@ -290,11 +290,17 @@
                 mask: new Uint8Array(b, offsets[7], cells),
                 visited: new Uint8Array(cells),
             };
+            views.outlets.fill(NaN);
+            views.filled.fill(0);
+            views.mask.fill(0);
             if (views.from) views.from.fill(-1);
             return 1;
         }
-        function runGrid(drawnShore: any, masked: any) {
+        function runGrid(drawnShore: boolean, masked: boolean) {
             const { elevation: elev, ocean: oc, outlets: outs, filled: fl, from: fr, order: ord, levels, mask, visited } = views;
+            visited.fill(0);
+            fl.fill(0);
+            if (fr) fr.fill(-1);
             const isPole = (i: number) => i < W || i >= cells - W;
             const neighbors = (i: number) => {
                 const x = i % W;
@@ -353,8 +359,8 @@
             memory,
             flood_prepare: prepare,
             flood_buffer: (slot: number) => offsets[slot] ?? 0,
-            flood_run: (drawnShore: any) => runGrid(Boolean(drawnShore), false),
-            flood_run_masked: (drawnShore: any) => runGrid(Boolean(drawnShore), true),
+            flood_run: (drawnShore: unknown) => runGrid(Boolean(drawnShore), false),
+            flood_run_masked: (drawnShore: unknown) => runGrid(Boolean(drawnShore), true),
         };
     }
     function bindPriorityFloodFallback() {
@@ -507,37 +513,39 @@
         return { order: order.slice(0, nOrd), nOrd, basin };
     }
     // 拓扑序 + 径流累积 + 流域编号：down/ocean/cutMask 为输入，q/qs 原地累加。
-    function accumulateRunoff(down: any, ocean: any, cutMask: any, q: any, qs: any) {
-        if (!runoffKernel || typeof runoffKernel.accum_prepare !== 'function')
+    function accumulateRunoff(down: ArrayLike<number>, ocean: ArrayLike<number>, cutMask: ArrayLike<number>, q: Float32Array, qs: Float32Array[]) {
+        if (!runoffKernel || typeof runoffKernel.accum_prepare !== 'function' || !q || !Array.isArray(qs))
+            return accumulateRunoffJs(down, ocean, cutMask, q, qs);
+        const N = q.length;
+        if (!down || !ocean || !cutMask || down.length !== N || ocean.length !== N || cutMask.length !== N || qs.some(s => !s || s.length !== N))
             return accumulateRunoffJs(down, ocean, cutMask, q, qs);
         const kernel = runoffKernel;
-        const qBackup = q.slice(), qsBackup = qs.map((season: any) => season.slice());
+        const qBackup = q.slice(), qsBackup = qs.map((season: Float32Array) => season.slice());
         try {
-            const N = q.length;
-            if (!down || !ocean || !cutMask || down.length !== N || ocean.length !== N || cutMask.length !== N)
-                return accumulateRunoffJs(down, ocean, cutMask, q, qs);
             const { memory, accum_prepare, accum_buffer, accum_run } = kernel;
             if (!accum_prepare(N, qs.length))
                 return accumulateRunoffJs(down, ocean, cutMask, q, qs);
             let buffer = memory.buffer;
-            new Int32Array(buffer, accum_buffer(0), N).set(down);
-            new Uint8Array(buffer, accum_buffer(1), N).set(ocean);
-            new Uint8Array(buffer, accum_buffer(2), N).set(cutMask);
-            new Float32Array(buffer, accum_buffer(4), N).set(q);
-            qs.forEach((season: any, s: number) => new Float32Array(buffer, accum_buffer(5) + s * N * 4, N).set(season));
+            new Int32Array(buffer, accum_buffer(0) >>> 0, N).set(down);
+            new Uint8Array(buffer, accum_buffer(1) >>> 0, N).set(ocean);
+            new Uint8Array(buffer, accum_buffer(2) >>> 0, N).set(cutMask);
+            new Float32Array(buffer, accum_buffer(4) >>> 0, N).set(q);
+            const qsBase = accum_buffer(5) >>> 0;
+            qs.forEach((season: Float32Array, s: number) => new Float32Array(buffer, qsBase + s * N * 4, N).set(season));
             const nOrd = accum_run(qs.length);
             buffer = memory.buffer;
-            const qOut = new Float32Array(buffer, accum_buffer(4), N).slice();
-            const qsOut = qs.map((_: any, s: number) => new Float32Array(buffer, accum_buffer(5) + s * N * 4, N).slice());
-            const order = new Int32Array(buffer, accum_buffer(3), nOrd).slice();
-            const basin = new Int32Array(buffer, accum_buffer(6), N).slice();
+            const qOut = new Float32Array(buffer, accum_buffer(4) >>> 0, N).slice();
+            const qsOutBase = accum_buffer(5) >>> 0;
+            const qsOut = qs.map((_: Float32Array, s: number) => new Float32Array(buffer, qsOutBase + s * N * 4, N).slice());
+            const order = new Int32Array(buffer, accum_buffer(3) >>> 0, nOrd).slice();
+            const basin = new Int32Array(buffer, accum_buffer(6) >>> 0, N).slice();
             q.set(qOut);
-            qs.forEach((season: any, s: number) => season.set(qsOut[s]));
+            qs.forEach((season: Float32Array, s: number) => season.set(qsOut[s]));
             return { order, nOrd, basin };
         } catch (e) {
             // 还原原数组再走 JS 兜底，避免半写回造成二次累加，并联动熔断同实例。
             q.set(qBackup);
-            qs.forEach((season: any, s: number) => season.set(qsBackup[s]));
+            qs.forEach((season: Float32Array, s: number) => season.set(qsBackup[s]));
             poisonWasmHyd(kernel, () => { if (runoffKernel === kernel) bindRunoffFallback(); });
             return accumulateRunoffJs(down, ocean, cutMask, q, qs);
         }

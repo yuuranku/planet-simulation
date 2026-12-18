@@ -35,9 +35,12 @@ impl PriorityFlood {
         self.elevation.resize(cells, 0.0);
         self.ocean.resize(cells, 0);
         self.outlets.resize(cells, f32::NAN);
+        self.outlets.fill(f32::NAN);
         self.outlet_levels.resize(cells, 0.0);
         self.outlet_mask.resize(cells, 0);
+        self.outlet_mask.fill(0);
         self.filled.resize(cells, 0.0);
+        self.filled.fill(0.0);
         self.visited.resize(cells, 0);
         self.visited.fill(0);
 
@@ -55,6 +58,15 @@ impl PriorityFlood {
     }
 
     fn run_inner(&mut self, drawn_shore: bool, masked: bool) -> usize {
+        if self.width == 0 || self.elevation.is_empty() {
+            return 0;
+        }
+        self.visited.fill(0);
+        self.filled.fill(0.0);
+        if !self.from.is_empty() {
+            self.from.fill(-1);
+        }
+        self.heap.clear();
         let grid = Grid {
             width: self.width,
             cells: self.elevation.len(),

@@ -89,7 +89,8 @@
         guide.hidden = !guide.hidden;
         el('#mcDetail').hidden=!guide.hidden;
         el('#mcHelp').setAttribute('aria-expanded', String(!guide.hidden));
-        panel.scrollTop = 0;
+        if (!guide.hidden && host.defaultView?.matchMedia?.('(max-width:680px),(max-height:540px)').matches) guide.scrollIntoView({block:'nearest'});
+        else el('aside').scrollTop=0;
     };
     const message = (text:string) => { el('footer').textContent = text; };
     const error = (e:unknown) => message('操作失败 · ' + (e instanceof Error ? e.message : String(e)));
@@ -161,8 +162,13 @@
                 const chip=document.createElement('i');chip.style.backgroundColor=v;row.append(chip);
             }
             if(k==='marker'){
-                const grid=document.createElement('pre');
-                grid.textContent=v.match(/.{9}/g)?.map(r=>r.replace(/0/g,' ').replace(/1/g,'█')).join('\n')??'';
+                const grid=document.createElement('div');
+                grid.className='mc-marker';
+                for(const bit of v){
+                    const pixel=document.createElement('span');
+                    if(bit==='1') pixel.style.background='currentColor';
+                    grid.append(pixel);
+                }
                 detail.append(grid);
             }
         }
@@ -221,7 +227,7 @@
                 selected=id;
                 if(!el('#mcGuide').hidden)el('#mcHelp').click();
                 render();
-                if(host.defaultView?.matchMedia?.('(max-width:680px)').matches)el('#mcDetail').scrollIntoView();
+                if(host.defaultView?.matchMedia?.('(max-width:680px),(max-height:540px)').matches)el('#mcDetail').scrollIntoView();
             };
             const info=document.createElement('small');
             info.textContent=id+'　'+tags.join(' / ');
@@ -245,7 +251,9 @@
                 const pos=mods.findIndex(m=>key(m)===selected);
                 const order=document.createElement('p');
                 order.textContent=(pos<0?'未启用':'实际加载位次 '+(pos+1))+overrides.filter(o=>o.from===item.id||o.to===item.id).map(o=>' · '+o.to+' 覆盖 '+o.from+' 的 '+o.name).join('');
-                el('#mcDetail').append(order);
+                const detail=el('#mcDetail');
+                if(detail.lastElementChild) detail.lastElementChild.before(order);
+                else detail.append(order);
             }
             message('加载顺序 · '+(mods.map(key).join(' → ') || '原版')+
                 overrides.map(o=>' · '+o.to+' 覆盖 '+o.from+' 的 '+o.name).join(''));
@@ -304,7 +312,7 @@
         state.current=state.profiles.length-1;
         render();
     };
-    el('#mcReset').onclick=()=>{active().length=0;render();};
+    el('#mcReset').onclick=()=>{active().length=0;if(el('#mcFilter').value==='on')el('#mcFilter').value='all';render();};
     el('#mcImport').onclick=()=>el('[type=file]').click();
     el('[type=file]').onchange=async()=>{
         const f=el('[type=file]').files?.[0], draft=state;
@@ -381,6 +389,9 @@
             tx.onabort=()=>message(stale?'其他窗口已保存新组合。请关闭并重新打开模组管理，再应用本次修改。':'保存失败，请检查存储空间。');
             tx.oncomplete=()=>{
                 baseline=next; revision=next.revision; saved=mods;
+                button.title='';
+                const opener=host.getElementById('openNativeMods');
+                if(opener)opener.title='';
                 count();
                 panel.close();
             };

@@ -6,7 +6,8 @@
   "description": "修改道路与城镇配色，预填日长",
   "version": "1.0.0",
   "gameVersions": [
-    "1.7.0.*"
+    "1.7.0.*",
+    "1.7.11"
   ],
   "requires": {
     "example.jade": "1.0.0"

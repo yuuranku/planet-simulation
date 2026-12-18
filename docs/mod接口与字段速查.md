@@ -1,6 +1,6 @@
 # Mod API 开发文档 · Schema 1
 
-[制作规范与发布手册](mod规范与发布手册.md) · PR #11 / Schema 1
+[制作规范与发布手册](mod规范与发布手册.md) · 原生模组管理器 / Schema 1
 
 接口接受声明式 JSON。没有第三方脚本执行入口。原本独立加载器的 scripts、任意 CSS、二进制贴图和自定义推演算法不能直接导入。
 
@@ -12,7 +12,7 @@
 | id | 必填，最多 64 字符。小写字母开头，后接小写字母或数字，可用点或短横线分段，不能有空段 |
 | name | 必填，非空字符串，最多 100 个 UTF-16 代码单元 |
 | version | 必填，三段数字字符串，每段最多 9 位，无多余前导零 |
-| gameVersions | 必填，非空数组，四段精确版本或尾部通配 `1.7.*`、`1.7.0.*`，任一匹配即可。不能只写 * |
+| gameVersions | 必填，非空数组，三段或四段精确版本或尾部通配 `1.7.*`、`1.7.0.*`，任一匹配即可。不能只写 * |
 | requires | 可选，前置 ID 到精确版本或星号的映射 |
 | loadAfter | 可选，ID 数组，仅在目标已启用时建立顺序约束 |
 | conflicts | 可选，互斥 ID 数组，任一侧声明即可 |
@@ -31,7 +31,7 @@
   "id": "demo.indigo.extra",
   "name": "靛蓝强调色",
   "version": "1.0.0",
-  "gameVersions": ["1.7.0.5"],
+  "gameVersions": ["1.7.11"],
   "requires": {"demo.indigo": "1.1.0"},
   "loadAfter": ["demo.optional"],
   "conflicts": ["demo.other-accent"],

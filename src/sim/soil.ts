@@ -4,7 +4,7 @@
 (function (G: any) {
     'use strict';
     // [键, 名称, 配色, 基础肥力 0–1, pH, 典型土层厚度 cm, 简介]
-    const TYPES: any = [
+    const TYPES: [string,string,string,number,number,number,string][] = [
         ['ice', '冰原与裸岩', '#eef2f5', 0, 0, 0, '冰盖与常年积雪之下没有成形的土壤'],
         ['cryosol', '冻土（冰沼土）', '#b7c2d6', 0.18, 5.6, 40, '多年冻土上的薄层土，夏季表层融化、排水不畅'],
         ['leptosol', '石质薄土', '#a9a196', 0.38, 6.6, 25, '陡坡与高山上的粗骨薄土，岩石近地表'],

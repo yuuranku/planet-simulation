@@ -309,8 +309,8 @@
       "asAny": 1
     },
     "src/sim/parts/worker/01-body.ts": {
-      "colonAny": 24,
-      "arrayAny": 4
+      "colonAny": 23,
+      "arrayAny": 3
     },
     "src/sim/parts/worker/02-body.ts": {
       "colonAny": 84,
@@ -343,7 +343,7 @@
       "arrayAny": 1
     },
     "src/sim/soil.ts": {
-      "colonAny": 6,
+      "colonAny": 5,
       "genericAny": 2
     },
     "src/sim/terrain-coast.ts": {

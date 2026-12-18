@@ -262,7 +262,7 @@
                     adj.set(kk, l = []);
                 l.push(k);
             }
-        const used = new Uint8Array(segs.length / 4), out: any[] = [];
+        const used = new Uint8Array(segs.length / 4), out: Float32Array[] = [];
         for (let s0 = 0; s0 < segs.length; s0 += 4) {
             if (used[s0 / 4])
                 continue;

@@ -219,6 +219,17 @@
             rulesVersion: e.HumanRules.VERSION, markers: [], names: {}, people: [] }]);
         check(e.app.openWorldKey(key), 'world started');
         await until(() => e.app.data && e.app.map.paths && e.app._lastSaveSucceeded, 'world generation', 2100);
+        check(e.app.data.W > 0 && e.app.map.paths, 'generated map ready');
+        const globeButton = e.document.querySelector('[data-tool="globe"]');
+        globeButton.click();
+        await until(() => {
+            const d = byId('globeFrame')?.contentDocument;
+            return d?.getElementById('globe-world-name')?.textContent === '验收星' &&
+                !!d.querySelector('canvas')?.getContext('webgl2');
+        }, 'WebGL globe ready', 1800);
+        check(!byId('globeWrap').hidden, 'WebGL globe loaded');
+        globeButton.click();
+        check(byId('globeWrap').hidden, 'globe closed');
         e.ExportStudio.open();
         const options = e.ExportStudio._state();
         options.topics.m = 1;

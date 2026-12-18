@@ -1,7 +1,7 @@
         // ---------- 收束：最后一段历史把国家数量引向目标 ----------
         // 国家多于当年的收束曲线时，按“最容易被并掉”的次序结清：附庸被撤藩、海岛小国被渡海兼并、部落联盟被邻国吞并或并入更大的联盟、
         // 小国被十倍于己的强邻归并（联姻承袭）；国家太少时，疆土远超常规的大国分裂。每年只结清一部分差额，曲线平滑，不在最后一年突击
-        function convergeStep(y: any, pw: any, cs: any) {
+        function convergeStep(y: any, pw: any, _cs: unknown) {
             if (y < convStart || convFrom < 0)
                 return;
             const live = (p: any) => p >= 0 && PPol[p].died === null && !PPol[p].rebel && PPol[p].n > 0;

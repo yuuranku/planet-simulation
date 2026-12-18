@@ -12,7 +12,7 @@
         const cities = await regenerateCities(d, 'fill');
         if (cities.added || cities.removed)
             modified = true;
-        const kinds = ['land', 'water'].filter((k: any) => d.cities.length !== initialCityCount ||
+        const kinds = ['land', 'water'].filter((k) => d.cities.length !== initialCityCount ||
             d.modes[k === 'land' ? 'roads' : 'waterways'] === 'empty' || d.roads.some((r: any) => r.kind === k && r.needsRebuild));
         if (kinds.length && d.cities.length > 1) {
             const roads = await regenerateTransport(d, kinds);
@@ -491,7 +491,7 @@
         }
         if ((e.key === 'Delete' || e.key === 'Backspace') && S.step === 'province' && S.city != null) {
             const b = document.createElement('button');
-            b.dataset.act = 'delCity';
+            b.dataset['act'] = 'delCity';
             onClick({ target: b });
         }
         if ((e.key === 'Delete' || e.key === 'Backspace') && S.step === 'roads' && S.road != null) {

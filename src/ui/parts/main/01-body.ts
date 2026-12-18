@@ -366,7 +366,7 @@
     }
     let currentOverlay = '';
     function startWorker(overlay = '') {
-        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix7');
+        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix8');
         if (worker) {
             worker.onmessage = worker.onerror = worker.onmessageerror = null;
             worker.terminate();
@@ -392,7 +392,7 @@
         return Object.assign(promise, { requestId: id });
     }
     appMain.call = call;
-    appMain.cancelHistory = (id: any) => {
+    appMain.cancelHistory = (id: number) => {
         const request = pending.get(id);
         if (!request || request.type !== 'history')
             return;
@@ -400,7 +400,7 @@
         try {
             postMain({ type: 'historyCancel', id });
         }
-        catch (_: any) { /* Worker 已不可用 */ }
+        catch { /* Worker 已不可用 */ }
         request.reject(new DOMException('历史加载已取消', 'AbortError'));
     };
     appMain.generatePerson = async (request: any) => {
@@ -762,7 +762,11 @@
             spinT = performance.now();
             spinGlobe(pendingGeneration);
             const earthCacheKey = st.earthReference ? G.Config.encode({ ...st, earthReference: false, soloRolls: {}, humanEdit: editRef || undefined }) : undefined;
-            postMain({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current, earthReference, earthCacheKey });
+            // 普通世界完整快照签名：前段与仓库 legacyIdentity 同构（删世界时按此前缀回收快照），
+            // 后段是阶段规则版本与重摇计数；带创作底稿/手绘地形/个人地球的世界不走这条路（见 Worker 守卫）。
+            const snapshotSignature = st.earthReference || st.creation || st.humanEdit || st.terrainInput ? undefined
+                : [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|' + [genCfg.tv, genCfg.sv, genCfg.cv, genCfg.hv, JSON.stringify(genCfg.rolls || {}), JSON.stringify(genCfg.soloRolls || {})].join('|');
+            postMain({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current, earthReference, earthCacheKey, snapshotSignature });
         }
         catch (error: any) {
             generationFailed(error);
@@ -931,14 +935,15 @@
         const savedRec = await saveWorld(true, rerollDrop ? reroll.oldKey : runtimeSource?.key ?? creationBuild?.replacesKey, earthArchive, importedRecord);
         if (myReadySeq !== readySeq)
             return;
-        let runtimeSaveKey: string = savedRec?.key ?? newKey;
+        let runtimeSaveKey: string = savedRec?.['key'] ?? newKey;
         const runtimeWorld = appMain.state;
         runtimeUi?.attach(appMain, async () => {
             if (appMain.state !== runtimeWorld || myReadySeq !== readySeq) throw Error('当前世界已切换');
             const previous = runtimeSaveKey;
             const record = await saveWorld(true, previous);
             if (!record || !appMain._lastSaveSucceeded) throw Error('世界保存失败，请重试或导出备份');
-            runtimeSaveKey = record.key;
+            if(typeof record['key']!=='string')throw Error('无效的存档标识');
+            runtimeSaveKey = record['key'];
             if (previous !== runtimeSaveKey) {
                 await files.transfer(previous, runtimeSaveKey);
                 if (appMain.state === runtimeWorld && myReadySeq === readySeq)
@@ -975,17 +980,18 @@
                 if (rerollDrop)
                     await files.transfer(reroll.oldKey, newKey);
             }
-            catch (e: any) {
+            catch (e) {
                 console.warn('重摇后未能带上草稿关联', e);
             }
         }
-        G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
+        G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : m.info.fromSnapshot ? '已读取本机世界快照' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
         const rollToast = () => {
             if (importedRecord && !appMain._lastSaveSucceeded) return '已打开导入的地图，但本机保存失败。请先另存为文件。';
             if (reroll && !appMain._lastSaveSucceeded) return '已重新推演，但未能保存到本机：原世界仍保留在「我的世界」里。请导出世界文件备份，或清理浏览器空间后重新保存。';
             if (m.info.cacheWarning) return '已保存个人设置。浏览器空间不足或写入失败，下次打开需重新推演：' + m.info.cacheWarning;
             if (creationNotice) return appMain._lastSaveSucceeded ? creationNotice : '地图已生成，但未能保存到本机';
             if (!reroll && m.info.fromEarthCache) return '已打开本机保存的个人地球';
+            if (!reroll && m.info.fromSnapshot) return '已打开本机保存的世界快照';
             if (!reroll)
                 return `推演完成 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒 · 网格 ${m.W}×${m.H}`;
             if (reroll.topic === 'magic') return '已重新推演魔法与文明 · 第 ' + appMain.groupRollVersion('magic') + ' 版';

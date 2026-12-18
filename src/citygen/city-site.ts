@@ -140,11 +140,6 @@ interface Window {
       const fx = x - x0, fy = y - y0;
       return (values[y0 * columns + x0] * (1 - fx) + values[y0 * columns + x1] * fx) * (1 - fy) + (values[y1 * columns + x0] * (1 - fx) + values[y1 * columns + x1] * fx) * fy;
     }
-    function nearest(values: any, rows: any, columns: any, bounds: any, point: any) {
-      const x = clamp(M.round((point.column - bounds.west) / (bounds.east - bounds.west) * (columns - 1)), 0, columns - 1);
-      const y = clamp(M.round((point.row - bounds.north) / (bounds.south - bounds.north) * (rows - 1)), 0, rows - 1);
-      return values[y * columns + x];
-    }
     const lineCache = /* @__PURE__ */ new WeakMap();
     function distanceToLine(point: any, points: any, metric: any) {
       let cached = lineCache.get(points);
@@ -175,7 +170,7 @@ interface Window {
         candidates = index.search(x - radius, y - radius, x + radius, y + radius);
       }
       for (let i = 0; i < (candidates ? candidates.length : lines.length); i++) {
-        const sourceIndex = candidates ? candidates[i] : i, { a, b, dx, dy, length: length2, minDx, maxDx, minDy, maxDy } = lines[sourceIndex];
+        const sourceIndex = candidates ? candidates[i] : i, { a, dx, dy, length: length2, minDx, maxDx, minDy, maxDy } = lines[sourceIndex];
         const px = (point.column - a.column) * metric.column, py = (point.row - a.row) * metric.row;
         const bx = px < minDx ? minDx - px : px > maxDx ? px - maxDx : 0, by = py < minDy ? minDy - py : py > maxDy ? py - maxDy : 0;
         const bound = bx * bx + by * by;
@@ -1016,7 +1011,7 @@ interface Window {
       });
     }
     function riverCourse(surface: any, metric: any, center: any, { dx, dy, extent, stepKm, cityRadius, form, riverMode, bank, harbor, referenceWidthMetres, phase }: any) {
-      const widthKm = M.max(2e-3, referenceWidthMetres / 1e3), wavelength = M.max(6.5 * (widthKm * 3280.84) ** 1.1 / 3280.84, stepKm * 8), edge = form.kind === "plain" ? harbor ? 1.42 : 0.8 : M.max(0.36, form.crossScale * 1.35), baseline = bank * cityRadius * (riverMode === "through" ? 0.26 : edge), available = cityRadius * form.crossScale * (({ plain: 0.8, hills: 0.7, valley: 0.6, ridge: 0.25, hillside: 0.2, "coastal-slope": 0.2 } as Record<string, number>)[form.kind] || 0.2), maximum = M.min(widthKm * 2.2, available, cityRadius * (riverMode === "through" ? 0.38 : edge * 0.42)), count = M.max(128, M.ceil(extent * 2 / M.min(stepKm * 0.6, wavelength / 40))), points = [], at: any = (along: any, side: any) => ({ row: center.row + (dy * along + dx * side) / metric.row, column: center.column + (dx * along - dy * side) / metric.column }), height = (along: any, side: any) => elevationAt(surface, at(along, side)), probe = M.max(widthKm * 2, stepKm * 2);
+      const widthKm = M.max(2e-3, referenceWidthMetres / 1e3), wavelength = M.max(6.5 * (widthKm * 3280.84) ** 1.1 / 3280.84, stepKm * 8), edge = form.kind === "plain" ? harbor ? 1.42 : 0.8 : M.max(0.36, form.crossScale * 1.35), baseline = bank * cityRadius * (riverMode === "through" ? 0.26 : edge), available = cityRadius * form.crossScale * (({ plain: 0.8, hills: 0.7, valley: 0.6, ridge: 0.25, hillside: 0.2, "coastal-slope": 0.2 } as Record<string, number>)[form.kind] || 0.2), maximum = M.min(widthKm * 2.2, available, cityRadius * (riverMode === "through" ? 0.38 : edge * 0.42)), points = [], at: any = (along: any, side: any) => ({ row: center.row + (dy * along + dx * side) / metric.row, column: center.column + (dx * along - dy * side) / metric.column }), height = (along: any, side: any) => elevationAt(surface, at(along, side)), probe = M.max(widthKm * 2, stepKm * 2);
       // Natural meanders: integrate a Kinoshita heading along arc length.
       // Wavelength and bend angle drift slowly, bends lean downstream, and a
       // weak restoring term keeps the meander belt on its valley baseline.
@@ -2198,7 +2193,7 @@ interface Window {
         // 乡道改为树状：扇形从桥头/城门散出的乡道，在离开起点一段后就近接到已有道路上（连接段不过河、不下水）
         { const net = finalCorridors.filter((rt) => rt.kind === "road" && rt.points.length > 1).map((rt) => rt.points.map(K));
           const nearestOnNet = (p: any) => { let best = null, bd = 1e9; for (const pts of net) for (let i = 1; i < pts.length; i++) { const a = pts[i - 1], z = pts[i], dx = z.x - a.x, dy = z.y - a.y, L = dx * dx + dy * dy, t = L ? M.max(0, M.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / L)) : 0, q = { x: a.x + dx * t, y: a.y + dy * t }, d = M.hypot(p.x - q.x, p.y - q.y); if (d < bd) { bd = d; best = q; } } return best ? { q: best, d: bd } : null; };
-          const order = ruralRoads.map((r2, k) => k).filter((k) => !ruralRoads[k].fieldTrack && ruralRoads[k].kind === "road").sort((a, b) => ruralRoads[b].points.length - ruralRoads[a].points.length);
+          const order = ruralRoads.map((_r2, k) => k).filter((k) => !ruralRoads[k].fieldTrack && ruralRoads[k].kind === "road").sort((a, b) => ruralRoads[b].points.length - ruralRoads[a].points.length);
           const starts = new Map(); for (const k of order) { const p0 = K(ruralRoads[k].points[0]), key = M.round(p0.x / 0.06) + "," + M.round(p0.y / 0.06); starts.set(key, (starts.get(key) || 0) + 1); }
           for (const k of order) { const r2 = ruralRoads[k], P = r2.points.map(K), p0 = P[0], key = M.round(p0.x / 0.06) + "," + M.round(p0.y / 0.06);
             if ((starts.get(key) || 0) < 2) { net.push(P); continue; } // 起点不是扇形汇聚点，保留
@@ -2231,7 +2226,7 @@ interface Window {
           for (let i = i0; i <= i1; i++) for (let j = j0; j <= j1; j++) for (const k of buckets.get(bkey(i, j)) || []) if (sat(Q, accepted[k].Q)) return true; return false; };
         const register = (Q: any) => { const xs = Q.map((q: any) => q.x), ys = Q.map((q: any) => q.y), k = accepted.length - 1; for (let i = M.floor(M.min(...xs) / BS); i <= M.floor(M.max(...xs) / BS); i++) for (let j = M.floor(M.min(...ys) / BS); j <= M.floor(M.max(...ys) / BS); j++) { const key = bkey(i, j); if (!buckets.has(key)) buckets.set(key, []); buckets.get(key).push(k); } };
         const roadClear = (nominalWidths?.arterial || 10) / 2e3 + 0.006;
-        const tryPlot = (Q: any, u: any, nrm: any, ring: any) => {
+        const tryPlot = (Q: any, _u: unknown, _nrm: any, ring: any) => {
           if (accepted.length >= 1800) return false;
           const ctr = { x: (Q[0].x + Q[1].x + Q[2].x + Q[3].x) / 4, y: (Q[0].y + Q[1].y + Q[2].y + Q[3].y) / 4 };
           const probe = Q.concat([ctr, { x: (Q[0].x + Q[1].x) / 2, y: (Q[0].y + Q[1].y) / 2 }, { x: (Q[2].x + Q[3].x) / 2, y: (Q[2].y + Q[3].y) / 2 }, { x: (Q[1].x + Q[2].x) / 2, y: (Q[1].y + Q[2].y) / 2 }, { x: (Q[3].x + Q[0].x) / 2, y: (Q[3].y + Q[0].y) / 2 }]);
@@ -2658,7 +2653,7 @@ interface Window {
     }
     function landscape(recipe: any, surface: any, slopes: any, coordinates: any, land: any, seed: any, farmland: any, channels: any) {
       const SIZE = surface.rows;
-      const metric = recipe.urban.gridCellKilometres || { row: 10, column: 10 }, center = recipe.location, radius = recipe.urban.radiusKm;
+      const metric = recipe.urban.gridCellKilometres || { row: 10, column: 10 }, center = recipe.location;
       const trees = [], rocks = [], woods = [];
       const inside = (p: any, polygon: any) => {
         let result = false;

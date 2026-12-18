@@ -23,10 +23,10 @@
   }
   function getExports(instance: WebAssembly.Instance): AnalysisWorkerExports {
     const ex = instance.exports;
-    const mem = ex.memory;
-    const prep = ex.terrain_prepare;
-    const buf = ex.terrain_buffer;
-    const run = ex.terrain_analyze;
+    const mem = ex['memory'];
+    const prep = ex['terrain_prepare'];
+    const buf = ex['terrain_buffer'];
+    const run = ex['terrain_analyze'];
     if (!(mem instanceof WebAssembly.Memory) || typeof prep !== "function" || typeof buf !== "function" || typeof run !== "function") {
       throw new Error("\u5730\u5F62\u5206\u6790\u6A21\u5757\u7248\u672C\u4E0D\u5339\u914D");
     }

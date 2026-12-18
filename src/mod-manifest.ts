@@ -197,15 +197,15 @@
         const rules=(G as typeof globalThis & {HumanRules?:{validateLibrary:(d:unknown,k:string)=>void}}).HumanRules;
         check(rules&&Array.isArray(raw)&&raw.length>0&&raw.length<=32,'资料包需加载人文规则且包含 1–32 项');
         return Object.freeze(raw.map((entry:unknown)=>{
-            check(record(entry)&&typeof entry.kind==='string','缺少资料类别');
+            check(record(entry)&&typeof entry['kind']==='string','缺少资料类别');
             const {kind,...payload}=entry;
             const extra=libraryKeys.get(kind);
             check(extra&&Object.keys(payload).every(k=>['id','label','color','traits',...extra].includes(k)),'未知资料字段或类别');
             const definition=libraryData(payload) as Record<string,unknown>;
-            check(matches(id,definition.id)&&definition.id.includes('.'),'资料 ID 需要带命名空间');
-            if(definition.traits!==undefined)check(Array.isArray(definition.traits)&&definition.traits.every((t:unknown)=>record(t)&&Object.keys(t).every(k=>k==='strength'||k==='id')),'词条字段无效');
+            check(matches(id,definition['id'])&&definition['id'].includes('.'),'资料 ID 需要带命名空间');
+            if(definition['traits']!==undefined)check(Array.isArray(definition['traits'])&&definition['traits'].every((t:unknown)=>record(t)&&Object.keys(t).every(k=>k==='strength'||k==='id')),'词条字段无效');
             rules.validateLibrary(definition,kind);
-            return Object.freeze({kind,...definition,id:definition.id});
+            return Object.freeze({kind,...definition,id:definition['id']});
         }));
     }
     type Region = Readonly<{target:string;field:string;low:number;high:number;factor:number;offset:number}>;
@@ -232,9 +232,9 @@
         return Object.freeze(raw.map((row:unknown)=>{
             check(record(row) && Object.keys(row).every(k=>['key','label','op','a','b'].includes(k)),'未知指标字段，请检查或升级');
             const {key,label}=row;
-            const op=operations.find(x=>x===row.op);
+            const op=operations.find(x=>x===row['op']);
             check(matches(id,key) && !known.has(key) && typeof label==='string' && label.trim() && label.length<=48 && op,'指标名称、标识或运算无效');
-            const a=operand(row.a), b=operand(row.b);
+            const a=operand(row['a']), b=operand(row['b']);
             known.add(key);
             return Object.freeze({key,label,op,a,b});
         }));
@@ -245,17 +245,17 @@
         check(m?.system,'缺少系统');
         const scope=m.scope??'world';
         const base=new Map<string,number>();
-        if(record(world.cfg)&&typeof world.cfg.endYear==='number')base.set('year',world.cfg.endYear);
+        if(record(world['cfg'])&&typeof world['cfg']['endYear']==='number')base.set('year',world['cfg']['endYear']);
         for(const key of collections) {
             const list=world[key];
             if(Array.isArray(list)) base.set(key,list.length);
         }
         for(const key of ['population','populationDensityMean','basinCount']) {
-            const value=key==='basinCount'?world[key]:record(world.stats)?world.stats[key]:undefined;
+            const value=key==='basinCount'?world[key]:record(world['stats'])?world['stats'][key]:undefined;
             if(typeof value==='number' && Number.isFinite(value)) base.set(key,value);
         }
-        if('magic' in world) base.set('magicEnabled',world.magic?1:0);
-        const source=scope==='world'?[{}]:scope==='cells'?world.modCells:world[scope];
+        if('magic' in world) base.set('magicEnabled',world['magic']?1:0);
+        const source=scope==='world'?[{}]:scope==='cells'?world['modCells']:world[scope];
         if(!Array.isArray(source)) return [];
         const rows: {name:string;x:number|undefined;y:number|undefined;values:(number|null)[]}[]=[];
         const values=new Map(base);
@@ -263,8 +263,8 @@
         for(const item of source.slice(0,16384)){
             if(!record(item))continue;
             for(const k of scopes[scope]){
-                const v=k==='capitalFlag'?Number(item.capital!==undefined):k==='seatFlag'?Number(item.seat!==undefined):
-                    scope==='countries' && k==='x'?item.lx:scope==='countries' && k==='y'?item.ly:item[k];
+                const v=k==='capitalFlag'?Number(item['capital']!==undefined):k==='seatFlag'?Number(item['seat']!==undefined):
+                    scope==='countries' && k==='x'?item['lx']:scope==='countries' && k==='y'?item['ly']:item[k];
                 values.set(k,typeof v==='number' && Number.isFinite(v)?v:NaN);
             }
             const result=m.system.map(row=>{
@@ -288,20 +288,20 @@
                 values.set(row.key,Number.isFinite(v)?v:NaN);
                 return Number.isFinite(v)?v:null;
             });
-            rows.push({name:typeof item.name==='string'?item.name:scope==='world'?m.name:'#'+(rows.length+1),x:values.get('x'),y:values.get('y'),values:result});
+            rows.push({name:typeof item['name']==='string'?item['name']:scope==='world'?m.name:'#'+(rows.length+1),x:values.get('x'),y:values.get('y'),values:result});
         }
         return rows;
     }
     function validate(m:unknown):ModPackage {
-        check(record(m) && m.schema === 1, '仅支持 schema 1，请检查清单或升级游戏客户端');
+        check(record(m) && m['schema'] === 1, '仅支持 schema 1，请检查清单或升级游戏客户端');
         for (const field of Object.keys(m))
             check(fields.has(field), '不支持的模组字段 ' + field + '，请检查拼写或升级游戏客户端');
-        check(matches(id, m.id), '无效的模组 ID');
-        const key = m.id;
-        const scope=m.scope===undefined?'world':m.scope;
-        check(typeof scope==='string' && Object.hasOwn(scopes,scope) && (m.scope===undefined || m.system!==undefined),'无效系统作用域');
-        check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100 && !/[\x00-\x1f\x7f]/.test(m.name), key + ' 名称无效');
-        check(matches(version, m.version), key + ' 版本无效');
+        check(matches(id, m['id']), '无效的模组 ID');
+        const key = m['id'];
+        const scope=m['scope']===undefined?'world':m['scope'];
+        check(typeof scope==='string' && Object.hasOwn(scopes,scope) && (m['scope']===undefined || m['system']!==undefined),'无效系统作用域');
+        check(typeof m['name'] === 'string' && m['name'].trim() && m['name'].length <= 100 && !/[\x00-\x1f\x7f]/.test(m['name']), key + ' 名称无效');
+        check(matches(version, m['version']), key + ' 版本无效');
         const info:ModRules = {};
         for (const [field,limit] of Object.entries(metadata)) {
             if (!Object.hasOwn(m,field)) continue;
@@ -314,7 +314,7 @@
             }
             info[field]=v.trim();
         }
-        const input = m.rules === undefined ? {} : m.rules;
+        const input = m['rules'] === undefined ? {} : m['rules'];
         check(record(input), key + ' 规则须为对象');
         const rules:ModRules = {};
         for (const [k,v] of Object.entries(input)) {
@@ -324,15 +324,15 @@
             check(typeof value==='string' && spec.validate(value), key+' 扩展字段值无效 '+k);
             rules[k]=value;
         }
-        const games = list(m.gameVersions, target, key + ' gameVersions');
+        const games = list(m['gameVersions'], target, key + ' gameVersions');
         check(games.length, key + ' 未指定游戏版本');
-        const deps = m.requires === undefined ? {} : m.requires;
+        const deps = m['requires'] === undefined ? {} : m['requires'];
         check(record(deps) && Object.keys(deps).length <= 256, key + ' requires 必须为版本映射');
         for (const [dep, wanted] of Object.entries(deps))
             check(matches(id, dep) && (wanted === '*' || matches(version, wanted)), key + ' 依赖格式错误 ' + dep);
         const refs = (field:string) => list(m[field] === undefined ? [] : m[field], id, key + ' ' + field);
         return Object.freeze({
-            ...info, ...(m.periods===undefined?{}:{periods:periods(m.periods)}), ...(m.libraries===undefined?{}:{libraries:libraries(m.libraries)}), ...(m.regions===undefined?{}:{regions:regions(m.regions)}), ...(m.system === undefined ? {} : {scope,system:system(m.system,scope)}), rules: Object.freeze(rules), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
+            ...info, ...(m['periods']===undefined?{}:{periods:periods(m['periods'])}), ...(m['libraries']===undefined?{}:{libraries:libraries(m['libraries'])}), ...(m['regions']===undefined?{}:{regions:regions(m['regions'])}), ...(m['system'] === undefined ? {} : {scope,system:system(m['system'],scope)}), rules: Object.freeze(rules), schema: 1, id: key, name: m['name'].trim(), version: m['version'], gameVersions: games,
             requires: Object.freeze({ ...deps } as ModRules), loadAfter: refs('loadAfter'), conflicts: refs('conflicts')
         });
     }
@@ -493,7 +493,7 @@
         // Schema 1 reserves subdirectories for future formats. Only root JSON rule fragments are accepted.
         const combined=Object.create(null);
         for(const [name,text] of files){
-            const fragment=name==='mod.json' ? (manifest.rules===undefined ? {} : manifest.rules) : JSON.parse(text);
+            const fragment=name==='mod.json' ? (manifest['rules']===undefined ? {} : manifest['rules']) : JSON.parse(text);
             check(record(fragment),name+' 需要对象');
             for(const [key,value] of Object.entries(fragment)){
                 check(!Object.hasOwn(combined,key),name+' 重复定义 '+key);
@@ -576,9 +576,9 @@
         check(Array.isArray(raw)&&raw.length<=48,'公式列表无效或超过 48 项');
         const used=new Set<string>();
         return raw.map(row=>{
-            check(record(row)&&Object.keys(row).every(k=>['key','owner','code','mode'].includes(k))&&typeof row.key==='string'&&typeof row.owner==='string'&&/^[a-z][a-z0-9.-]*@[0-9.]+#[a-z][a-z0-9.-]*$/.test(row.owner)&&row.owner.length<=192,'公式归属或目标无效');
+            check(record(row)&&Object.keys(row).every(k=>['key','owner','code','mode'].includes(k))&&typeof row['key']==='string'&&typeof row['owner']==='string'&&/^[a-z][a-z0-9.-]*@[0-9.]+#[a-z][a-z0-9.-]*$/.test(row['owner'])&&row['owner'].length<=192,'公式归属或目标无效');
             const {key,owner,code}=row, inputs=programInputs(key);
-            const mode=row.mode;
+            const mode=row['mode'];
             check(mode===undefined||mode==='replace'||mode==='before'||mode==='after','未知挂钩阶段');
             if(!mode || mode==='replace'){
                 check(!used.has(key),'同一计算点存在多个替换 '+key);

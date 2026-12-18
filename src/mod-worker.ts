@@ -11,17 +11,6 @@
         constructor(code: string, message: string) { super(message); this.code = code; }
     }
     const fail = (code: string, message: string): never => { throw new ModError(code, message); };
-    const u = (bytes: Uint8Array, pos: number): number => {
-        let value = 0, shift = 0;
-        for (let i = 0; i < 5; i++) {
-            if (pos >= bytes.length) fail('WASM_FORMAT', '模块截断');
-            const byte = bytes[pos++];
-            value |= (byte & 0x7f) << shift;
-            if (!(byte & 0x80)) return value >>> 0;
-            shift += 7;
-        }
-        return fail('WASM_FORMAT', '模块 LEB128 超长');
-    };
     type Scan = { next: number; value: number };
     const readU = (bytes: Uint8Array, pos: number): Scan => {
         let value = 0, big = 0, shift = 0, p = pos;
@@ -47,7 +36,7 @@
         if (bytes.length < 8 || bytes[0] !== 0 || bytes[1] !== 0x61 || bytes[2] !== 0x73 || bytes[3] !== 0x6d) fail('WASM_FORMAT', '不是 WebAssembly 模块');
         if (bytes[4] !== 1 || bytes[5] !== 0 || bytes[6] !== 0 || bytes[7] !== 0) fail('WASM_FORMAT', '不支持的 WebAssembly 版本');
         const imports: string[] = [], exports: Record<string, number> = {};
-        let memory = false, memoryCount = 0, tableCount = 0, pos = 8;
+        let memory = false, tableCount = 0, pos = 8;
         while (pos < bytes.length) {
             const id = bytes[pos++];
             const size = readU(bytes, pos);
@@ -61,7 +50,7 @@
                 const count = readU(bytes, p); p = count.next; tableCount = count.value;
                 if (count.value > 0) fail('WASM_TABLE', '逻辑模块禁止使用表');
             } else if (id === 5) {
-                const count = readU(bytes, p); p = count.next; memoryCount = count.value;
+                const count = readU(bytes, p); p = count.next;
                 if (count.value !== 1) fail('WASM_MEMORY', '逻辑模块必须声明唯一内存');
                 const flags = bytes[p++];
                 if ((flags & 0x07) !== 0x01) fail('WASM_MEMORY', '逻辑模块必须声明内存上限');
@@ -89,7 +78,7 @@
         if (names.length !== 3 || names[0] !== 'alloc' || names[1] !== 'memory' || names[2] !== 'run') {
             fail('WASM_EXPORT', '逻辑模块必须且只能导出 memory、alloc、run');
         }
-        if (exports.alloc !== 0 || exports.run !== 0 || exports.memory !== 2) fail('WASM_EXPORT', '逻辑模块导出类型不符合 ABI');
+        if (exports['alloc'] !== 0 || exports['run'] !== 0 || exports['memory'] !== 2) fail('WASM_EXPORT', '逻辑模块导出类型不符合 ABI');
         return { imports, exports, memory };
     }
     function validateModule(bytes: Uint8Array): { imports: string[]; exports: Record<string, number>; memory: boolean } {
@@ -172,11 +161,11 @@
     if (typeof scope.addEventListener === 'function' && typeof scope.postMessage === 'function') {
         scope.addEventListener('message', (event: MessageEvent<unknown>) => {
             const data = event.data;
-            if (!plain(data) || data.type !== 'run') return;
-            const jobId = typeof data.jobId === 'number' ? data.jobId : -1;
+            if (!plain(data) || data['type'] !== 'run') return;
+            const jobId = typeof data['jobId'] === 'number' ? data['jobId'] : -1;
             try {
-                const moduleBytes = data.moduleBytes instanceof Uint8Array ? data.moduleBytes : fail('WASM_FORMAT', '缺少模块字节');
-                const output = execute(moduleBytes, data.input, plain(data.limits) ? data.limits as { maxInputBytes?: number; maxOutputBytes?: number } : undefined);
+                const moduleBytes = data['moduleBytes'] instanceof Uint8Array ? data['moduleBytes'] : fail('WASM_FORMAT', '缺少模块字节');
+                const output = execute(moduleBytes, data['input'], plain(data['limits']) ? data['limits'] as { maxInputBytes?: number; maxOutputBytes?: number } : undefined);
                 scope.postMessage?.({ type: 'result', jobId, ok: true, output });
             } catch (e) {
                 const err = e as { code?: unknown; message?: unknown };

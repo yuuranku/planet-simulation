@@ -15,7 +15,7 @@ interface Window {
   var grid = document.getElementById("grid") as HTMLElement;
   var realInput: any = null;
   var realLoad = q.get("real") ? fetch("../" + q.get("real")).then((r) => r.json()).then((D) => {
-    const raw = D.out.find((o: any) => String(o.__idx) === q.get("city")) || D.out[0];
+    const raw = D.out.find((o: { __idx?: unknown }) => String(o.__idx) === q.get("city")) || D.out[0];
     const TA: any = { elevation: Float32Array, land: Float32Array, waterKind: Uint8Array, freshLake: Uint8Array, wetland: Float32Array };
     for (const k in raw) if (TA[k] && Array.isArray(raw[k])) raw[k] = TA[k].from(raw[k]);
     for (const k of ["rivers", "roads"]) if (raw[k]) raw[k] = raw[k].map((r: any) => ({ ...r, pts: Float32Array.from(r.pts) }));
@@ -68,5 +68,5 @@ interface Window {
       (cell.querySelector("figcaption") as HTMLElement).textContent += ` \xB7 ${rep.buildings.count} \u680B \xB7 ${rep.ok ? "\u5408\u6CD5" : "\u6709\u95EE\u9898"} \xB7 ${rep.hash.slice(0, 8)}`;
     }
     window.__lab = out;
-    document.body.dataset.done = "1";
+    document.body.dataset['done'] = "1";
   });

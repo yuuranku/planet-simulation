@@ -78,7 +78,7 @@
                 pasR[r] = TR.pasture[r] || 0;
                 rivR[r] = (TR.river[r] || 0) >= 3 ? 1 : 0;
             }
-            ord.sort((a: any,b: any) => raw[a] - raw[b] || a - b);
+            ord.sort((a,b: any) => raw[a] - raw[b] || a - b);
             ord.forEach((r: any,i: any) => rugR[r] = ord.length > 1 ? i / (ord.length - 1) : 0.5);
         }
         const STEPPE = 0.45;
@@ -155,7 +155,6 @@
         const famHas = (f: number,e: number) => { for (let x = e, g = 0; x >= 0 && g < 12; x = T[x].parent, g++)
             if (x === f)
                 return true; return false; };
-        const famOf = (k: number) => { const e = T[k].emp; return e >= 0 ? rootOf(e) : -1; };
         function destroy(t: number,y: number,why: string) {
             const X = T[t];
             if (X.destroyed !== null)
@@ -523,7 +522,7 @@
                     famShare.set(b, (famShare.get(b) || 0) + 1);
                 }
             }
-            for (const [p, nAll] of nTop) {
+            for (const [p] of nTop) {
                 const q = P[p];
                 if (!emperor(q, y) || realm(p, y) !== p || empsHeld(p).length)
                     continue;

@@ -23,7 +23,7 @@
     // 平面与球面共用地貌边界、经线接缝、海岸裁切和涡心旋向。
     // 与高程、坡向共用采样坐标。先定地表材质，再由正常的晕渲、降雪、河网和等高线完成地图。
     function realmPainter(world: any, topic: string) {
-        const {M, P} = world, {W,H, surface:{zone,strength}}=M;
+        const {M} = world, {W, surface:{zone,strength}}=M;
         const compo=topic==='compo', sphere=topic==='globe', step=2*Math.PI/W;
         const noise=G.Noise.simplex3(M.seed ^ 0x4d4f5250);
         const unit=(x: number) =>Math.max(0,Math.min(1,x));
@@ -493,7 +493,7 @@
                     k++;
                 shade[p] = k;
             }
-            const cH0 = Cv.countries.map((c: any, k: number) => {
+            const cH0 = Cv.countries.map((_c: unknown, k: number) => {
                 const r = pal.country[k * 3] / 255, g = pal.country[k * 3 + 1] / 255, b = pal.country[k * 3 + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), l = (mx + mn) / 2, d = mx - mn;
                 let h = 0;
                 if (d)

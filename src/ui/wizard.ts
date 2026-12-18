@@ -20,7 +20,7 @@ interface WizardScope {
     const { Q, PAGES } = G.Config;
     const $ = (id: string): any => document.getElementById(id);
     const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
-    let st: any = null, page = -2, mapMode = false, onDone: any = null, canClose = false;
+    let st: any = null, page = -2, mapMode = false, onDone: any = null;
     const BLANK_SIZE = -3;
     let selectMods: ((state: typeof st) => void) | undefined;
     let blankState: any, geographyOnly = false;
@@ -55,7 +55,7 @@ interface WizardScope {
         for (const id of ['wizNext', 'wizPrev', 'wizRandom', 'wizSaved'])
             $(id).disabled = value;
     }
-    function open(state: any, done: any, closable: any, resume: any, chooseMods?: typeof selectMods) {
+    function open(state: any, done: any, _closable: unknown, resume: any, chooseMods?: typeof selectMods) {
         selectMods = chooseMods;
         G.MapImport.cancel(st);
         blankState = null;
@@ -64,7 +64,6 @@ interface WizardScope {
         onDone = done;
         page = resume ? 0 : -2;
         mapMode = !!st.terrainInput;
-        canClose = !!closable;
         if (!resume || typeof st.worldName !== 'string')
             st.worldName = randomWorldName(); // 新建时先随机一个；“修改设置”回来时保留刚才的名字
         preparing(false);

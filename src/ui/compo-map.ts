@@ -25,7 +25,7 @@
                     return;
                 S.data = d;
                 S.F = m.data;
-                S.F.ancients = (d.magic?.sites || []).filter((o: any) => o.metrics.ancient && o.proto!=='magic-worldtree')
+                S.F.ancients = (d.magic?.sites || []).filter((o: { metrics: { ancient?: boolean }; proto?: string }) => o.metrics.ancient && o.proto!=='magic-worldtree')
                     .map((s: any) => ({...s,cos:Math.cos((s.y/d.H-.5)*Math.PI)}));
                 if (d.magic) S.F.maelstroms = d.magic.sites.filter((s: any) => s.proto === 'magic-maelstrom');
                 S.tiles.clear();
@@ -383,11 +383,11 @@
             t.height = cv.height * 2;
             const tc: any = t.getContext('2d');
             tc.imageSmoothingQuality = 'high';
-            tc.drawImage(IMG.R, 0, m.y, m.len, m.h, 0, 0, t.width, t.height);
+            tc.drawImage(IMG['R'], 0, m.y, m.len, m.h, 0, 0, t.width, t.height);
             c.drawImage(t, 0, 0, cv.width, cv.height);
         }
         else
-            c.drawImage(IMG.R, 0, m.y, m.len, m.h, 0, 0, cv.width, cv.height);
+            c.drawImage(IMG['R'], 0, m.y, m.len, m.h, 0, 0, cv.width, cv.height);
         sp = { cv, len: cv.width, h: cv.height };
         S.sprites.set(key, sp);
         return sp;
@@ -627,7 +627,7 @@
     const PLACE_W: Record<string, number> = { capital: 30, metro: 28, city: 23, town: 18, site: 13, port: 22, holy: 22, fort: 16, ruin: 15, volcano: 18 }; // CSS 像素
     const localPlace: Record<string, number[]> ={wizard:[12,20],refuge:[13,22],pier:[14,22],sanctuary:[15,20]};
     // 画在 (sx, sy)：符号底边中点落在聚落位置下方一点；返回符号的屏幕外框 [x0, y0, x1, y1]
-    function placeBox(kind: string, sx: number, sy: number, zr: number) { const w = (localPlace[kind]?.[1] || PLACE_W[kind]) * Math.max(0.8, Math.min(1.5, 0.75 + 0.12 * Math.log2(Math.max(1, zr) + 1))), g = localPlace[kind]?ancient[localPlace[kind][0]]:GLY.P[PLACE[kind]], h = w * (g.h - 2 * g.pad) / (g.w - 2 * g.pad); return [sx - w / 2, sy + w * 0.18 - h, sx + w / 2, sy + w * 0.18]; }
+    function placeBox(kind: string, sx: number, sy: number, zr: number) { const w = (localPlace[kind]?.[1] || PLACE_W[kind]) * Math.max(0.8, Math.min(1.5, 0.75 + 0.12 * Math.log2(Math.max(1, zr) + 1))), g = localPlace[kind]?ancient[localPlace[kind][0]]:GLY['P'][PLACE[kind]], h = w * (g.h - 2 * g.pad) / (g.w - 2 * g.pad); return [sx - w / 2, sy + w * 0.18 - h, sx + w / 2, sy + w * 0.18]; }
     function drawPlace(c: CanvasRenderingContext2D, kind: string, sx: number, sy: number, zr: number, mono: number) {
         if (!ok() || !localPlace[kind] && PLACE[kind] === undefined)
             return null;
@@ -691,12 +691,12 @@
         if (!ok())
             return '';
         if (kind === 'bridge0' || kind === 'bridge1') {
-            const g = GLY.B[kind === 'bridge0' ? 0 : 1], sw = g.w - 2 * g.pad, sh = g.h - 2 * g.pad, k = Math.min((W - 6) / sw, (H - 4) / sh);
-            c.drawImage(IMG.B, g.x + g.pad, g.y + g.pad, sw, sh, (W - sw * k) / 2, (H - sh * k) / 2, sw * k, sh * k);
+            const g = GLY['B'][kind === 'bridge0' ? 0 : 1], sw = g.w - 2 * g.pad, sh = g.h - 2 * g.pad, k = Math.min((W - 6) / sw, (H - 4) / sh);
+            c.drawImage(IMG['B'], g.x + g.pad, g.y + g.pad, sw, sh, (W - sw * k) / 2, (H - sh * k) / 2, sw * k, sh * k);
             return cv.toDataURL('image/png');
         }
         const m = ROADTEX[RGRADE[kind]], hh = ({ trunk: 12, regional: 8, local: 6 } as Record<string, number>)[kind], k = hh / m.thick;
-        c.drawImage(IMG.R, 0, m.y, Math.min(m.len, W / k), m.h, 0, H / 2 - m.h * k / 2, Math.min(m.len * k, W), m.h * k);
+        c.drawImage(IMG['R'], 0, m.y, Math.min(m.len, W / k), m.h, 0, H / 2 - m.h * k / 2, Math.min(m.len * k, W), m.h * k);
         return cv.toDataURL('image/png');
     }
     let legendCache: any = null;

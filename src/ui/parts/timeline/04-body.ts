@@ -318,7 +318,7 @@
         else if (layer === 'stage')
             h = `<span><i style="background:rgb(${STAGE_COL[2]})"></i>部落 · 酋邦</span>` + STAGE_GENERIC.slice(3, H.maxStage + 1).map((n: any, k: any) => `<span><i style="background:rgb(${STAGE_COL[k + 3]})"></i>${n}</span>`).join('');
         else if (layer === 'culture') {
-            const [m, tot] = shareOf((r: any, cu: any) => cu);
+            const [m, tot] = shareOf((_r: unknown, cu: any) => cu);
             h = barRows([...m].map(([cu, n]: any) => [n, cultureName(cu), `rgb(${cuColor(cu)})`, cu <= -2 ? '<small>古</small>' : '', cu === -1 ? '早期农人：尚未归入任何文明' : '']), tot) + `<em>条形为各文明在人居之地所占的份额。辐射圈：传入越久颜色越浓，文明之间是过渡地带</em>`;
         }
         else {
@@ -510,7 +510,7 @@
             g.last = g.members.reduce((a: any, b: any) => (P[a].died ?? H.E) >= (P[b].died ?? H.E) ? a : b);
         }
         // 选出成过气候的国统（其余并成“诸小国”）
-        const ranked = L.map((g: any, i: any) => i).filter((i: any) => L[i].peak >= land * 0.0025).sort((a: any, b: any) => L[b].peak - L[a].peak).slice(0, 120);
+        const ranked = L.map((_g: any, i: any) => i).filter((i: any) => L[i].peak >= land * 0.0025).sort((a: any, b: any) => L[b].peak - L[a].peak).slice(0, 120);
         const shown = new Set(ranked);
         const others = new Float32Array(nS);
         L.forEach((g: any, i: any) => { if (!shown.has(i))
@@ -684,7 +684,7 @@
                 const ya = new Float32Array(D.nS), yb = new Float32Array(D.nS);
                 for (let k: any = 0; k < D.nS; k++) {
                     let last: any = top + (plotH - tot[k] * sc - gp * nGap[k]) / 2;
-                    D.order.forEach((li: any, j: any) => { if (Y1[j][k] > last)
+                    D.order.forEach((_li: any, j: any) => { if (Y1[j][k] > last)
                         last = Y1[j][k]; });
                     ya[k] = last + (D.others[k] > 0 ? gp : 0);
                     yb[k] = ya[k] + D.others[k] * sc;

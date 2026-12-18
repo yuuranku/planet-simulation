@@ -1,7 +1,7 @@
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1711-fix7';
+    const RESOURCE_BUILD = '1711-fix8';
     if (inWorker)
-        importScripts(...['mod-manifest.js', '../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'terrain-patches.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'population-capacity.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + RESOURCE_BUILD));
+        importScripts(...['mod-manifest.js', '../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'terrain-patches.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'population-capacity.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js', 'world-snapshot.js'].map(src => src + '?build=' + RESOURCE_BUILD));
     const GWor: any = self;
     let world: any = null, atlas: any = null, RWor: any = null, preparedCurrent: any = null, rollbackCurrent: any = null;
     let genEpoch = 0, worldGen = 0;
@@ -184,7 +184,7 @@
         }
     }
     function clipCoastRun(list: any, A: any, W: number, H: number, STEP: number) {
-        const out: { pts: Float32Array }[] = [], cs = (x: number, y: number) => GWor.Noise.coastSurface(A, W, H, x, y, true);
+        const out: { level: number; pts: Float32Array }[] = [], cs = (x: number, y: number) => GWor.Noise.coastSurface(A, W, H, x, y, true);
         for (const c of list) {
             // 陆上等高线还要落在近岸收口后的地表上（与设色、晕渲的岸坡一致），不再一头扒到海岸线上
             const a = c.pts, want = c.level > 0, L = c.level, ok: (v: number, x: number, y: number) => boolean = want ? (v: number, x: number, y: number) => Boolean(GWor.Noise.coastKeeps(L, v, A, W, H, x, y)) : (v: number) => v <= 0;
@@ -319,7 +319,7 @@
                 continue;
             }
             if (pts.length > 5)
-                pts = pts.filter((p, k) => k % 2 === 0 || k === pts.length - 1);
+                pts = pts.filter((_p, k) => k % 2 === 0 || k === pts.length - 1);
             for (let it = 0; it < 2; it++) {
                 const np = [pts[0]];
                 for (let k = 0; k < pts.length - 1; k++) {
@@ -713,8 +713,8 @@
       seeds.sort((a, b) => b.score - a.score);
       const maxSteps = Math.ceil(cW * [0.235, 0.16, 0.10][tier] / increment);
       const minSteps = Math.max(4, Math.ceil(cW * [0.052, 0.039, 0.026][tier] / increment));
-      function trace(seed: {x:number;y:number}, sign: number) {
-        const points: any = [];
+      function trace(seed: { x: number; y: number }, sign: number) {
+        const points: number[][] & { closed?: boolean } = [];
         let x = seed.x, y = seed.y;
         for (let k = 0; k < maxSteps; k++) {
           if (!sample(x, y, state)) break;

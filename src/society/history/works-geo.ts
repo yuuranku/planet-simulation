@@ -87,7 +87,7 @@
         const rawList = Pol.worksRaw;
         if (cfg?.workScale === 'off' || !rawList?.length) return [];
 
-        const dated = (list: any, y: number) => {
+        const dated = (list: Array<[number, string]> | null | undefined, y: number) => {
             if (!list || !list.length) return [0, ''];
             let v = list[0];
             for (const row of list) { if (row[0] > y) break; v = row; }
@@ -529,7 +529,7 @@
             const inside = (px: number, py: number) => !regionF || seg.regions.includes(regionF[Math.floor(py) * W + Math.floor(wrapX(px))]);
             let best = Infinity, match: WorkCrossingMatch | undefined;
             if (bridge) {
-                for (const [bx, by, heading, rank, flow] of Cv.bridges || []) {
+                for (const [bx, by, , rank, flow] of Cv.bridges || []) {
                     if (!inside(bx, by) || !pointFarEnough(bx, by)) continue;
                     const cost = km(x, y, bx, by) + rank * 16 - flow * 12;
                     if (cost < best) { best = cost; match = { x: bx, y: by }; }

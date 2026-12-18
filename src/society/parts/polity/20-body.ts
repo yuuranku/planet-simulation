@@ -107,7 +107,7 @@
                     continue;
                 // 选登陆点：优先选择己方跨洋航程可及、距离更近的新大陆沿岸，无主或本地政权弱小处；靠近已有据点更可能
                 let tot = 0;
-                const w = nwCoast.map((r: any) => {
+                const w = nwCoast.map((r) => {
                     const o = owner[r];
                     if (o === p)
                         return 0;
@@ -193,7 +193,7 @@
                     const q = PPol[p];
                     if (!q.colBase || q.died !== null)
                         continue;
-                    for (const [lc, base] of [...q.colBase]) {
+                    for (const [lc] of [...q.colBase]) {
                         if (y - q.colSince.get(lc) < 120)
                             continue;
                         const regs = [];

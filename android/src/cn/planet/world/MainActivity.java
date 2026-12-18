@@ -32,13 +32,21 @@ import android.view.WindowInsetsController;
 import android.window.OnBackInvokedDispatcher;
 import androidx.webkit.WebViewAssetLoader;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 import java.io.ByteArrayInputStream;
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.regex.Pattern;
 
 public final class MainActivity extends Activity {
     private static final String HOST = "appassets.androidplatform.net";
@@ -54,6 +62,7 @@ public final class MainActivity extends Activity {
     private volatile Uri saveUri;
     private WebViewAssetLoader assetLoader;
     private final DownloadBridge downloadBridge = new DownloadBridge();
+    private final WorldDataBridge worldDataBridge = new WorldDataBridge();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
@@ -115,6 +124,7 @@ public final class MainActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         webView.addJavascriptInterface(downloadBridge, "AndroidDownload");
+        webView.addJavascriptInterface(worldDataBridge, "AndroidWorldData");
         webView.setWebViewClient(new LocalClient());
         webView.setWebChromeClient(new ChromeClient());
         if (Build.VERSION.SDK_INT >= 33) {
@@ -311,6 +321,227 @@ public final class MainActivity extends Activity {
             saveStream = null; saveToken = null; saveUri = null;
             if (emptyUri != null) {
                 try { DocumentsContract.deleteDocument(getContentResolver(), emptyUri); } catch (Exception ignored) {}
+            }
+        }
+    }
+
+    private final class WorldDataBridge {
+        private final Pattern blobNameRe = Pattern.compile("^[a-f0-9]{64}$");
+        private final Pattern kvStoreRe = Pattern.compile("^[a-z0-9][a-z0-9-]{0,63}$");
+        private static final long MAX_BLOB_BYTES = 1L << 30;
+        private static final long MAX_KV_BYTES = 64L << 20;
+        private static final int MAX_KEY_UTF8_BYTES = 4096;
+
+        private File dataRoot() {
+            File base = getFilesDir();
+            if (base == null) return null;
+            return new File(base, "world-data");
+        }
+
+        private boolean isValidHash(String hash) {
+            return hash != null && blobNameRe.matcher(hash).matches();
+        }
+
+        private boolean isValidStore(String store) {
+            return store != null && kvStoreRe.matcher(store).matches();
+        }
+
+        private boolean isValidKey(String key) {
+            if (key == null || key.isEmpty()) return false;
+            return key.getBytes(StandardCharsets.UTF_8).length <= MAX_KEY_UTF8_BYTES;
+        }
+
+        private String sha256Hex(byte[] data) throws Exception {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(data);
+            char[] hex = new char[digest.length * 2];
+            final char[] digits = "0123456789abcdef".toCharArray();
+            for (int i = 0; i < digest.length; i++) {
+                int v = digest[i] & 0xff;
+                hex[i * 2] = digits[v >>> 4];
+                hex[i * 2 + 1] = digits[v & 0x0f];
+            }
+            return new String(hex);
+        }
+
+        private String kvFileName(String key) throws Exception {
+            return sha256Hex(key.getBytes(StandardCharsets.UTF_8)) + ".json";
+        }
+
+        private byte[] readFileBytes(File file, long maxBytes) throws IOException {
+            long len = file.length();
+            if (len > maxBytes) throw new IOException("file too large");
+            int initSize = (int) Math.min(Math.max(len, 256L), 1024L * 1024L);
+            ByteArrayOutputStream out = new ByteArrayOutputStream(initSize);
+            byte[] buf = new byte[16384];
+            long total = 0;
+            try (FileInputStream in = new FileInputStream(file)) {
+                int n;
+                while ((n = in.read(buf)) >= 0) {
+                    if (n == 0) continue;
+                    total += n;
+                    if (total > maxBytes) throw new IOException("file too large");
+                    out.write(buf, 0, n);
+                }
+            }
+            return out.toByteArray();
+        }
+
+        private boolean writeAtomic(File dir, String name, byte[] data, boolean skipIfSameLength) throws IOException {
+            if (!dir.isDirectory() && !dir.mkdirs() && !dir.isDirectory()) return false;
+            File target = new File(dir, name);
+            if (skipIfSameLength && target.isFile() && target.length() == data.length) {
+                return true;
+            }
+            File tmp = File.createTempFile(".tmp-", ".part", dir);
+            boolean moved = false;
+            try {
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    fos.write(data);
+                    fos.flush();
+                }
+                if (tmp.renameTo(target)) {
+                    moved = true;
+                    return true;
+                }
+                if (target.exists() && !target.delete()) return false;
+                moved = tmp.renameTo(target);
+                return moved;
+            } finally {
+                if (!moved) {
+                    //noinspection ResultOfMethodCallIgnored
+                    tmp.delete();
+                }
+            }
+        }
+
+        @JavascriptInterface public String ping() {
+            try {
+                File root = dataRoot();
+                if (root == null) return "";
+                if (!root.isDirectory() && !root.mkdirs() && !root.isDirectory()) return "";
+                return "ok";
+            } catch (Throwable ignored) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface public boolean putBlob(String hash, String base64) {
+            try {
+                if (!isValidHash(hash) || base64 == null) return false;
+                File root = dataRoot();
+                if (root == null) return false;
+                byte[] data = Base64.decode(base64, Base64.DEFAULT);
+                if (data.length > MAX_BLOB_BYTES) return false;
+                if (!sha256Hex(data).equals(hash)) return false;
+                return writeAtomic(new File(root, "contents"), hash, data, true);
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface public String getBlob(String hash) {
+            try {
+                if (!isValidHash(hash)) return null;
+                File root = dataRoot();
+                if (root == null) return null;
+                File target = new File(new File(root, "contents"), hash);
+                if (!target.isFile()) return null;
+                byte[] data = readFileBytes(target, MAX_BLOB_BYTES);
+                return Base64.encodeToString(data, Base64.NO_WRAP);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        @JavascriptInterface public boolean deleteBlob(String hash) {
+            try {
+                if (!isValidHash(hash)) return false;
+                File root = dataRoot();
+                if (root == null) return false;
+                File target = new File(new File(root, "contents"), hash);
+                if (!target.exists()) return true;
+                return target.delete();
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface public boolean putKV(String store, String key, String valueJson) {
+            try {
+                if (!isValidStore(store) || !isValidKey(key) || valueJson == null) return false;
+                File root = dataRoot();
+                if (root == null) return false;
+                byte[] valueBytes = valueJson.getBytes(StandardCharsets.UTF_8);
+                if (valueBytes.length > MAX_KV_BYTES) return false;
+                JSONObject env = new JSONObject();
+                env.put("k", key);
+                env.put("v", Base64.encodeToString(valueBytes, Base64.NO_WRAP));
+                byte[] envBytes = env.toString().getBytes(StandardCharsets.UTF_8);
+                return writeAtomic(new File(root, store), kvFileName(key), envBytes, false);
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface public String getKV(String store, String key) {
+            try {
+                if (!isValidStore(store) || !isValidKey(key)) return null;
+                File root = dataRoot();
+                if (root == null) return null;
+                File target = new File(new File(root, store), kvFileName(key));
+                if (!target.isFile()) return null;
+                byte[] envBytes = readFileBytes(target, MAX_KV_BYTES * 2L);
+                JSONObject env = new JSONObject(new String(envBytes, StandardCharsets.UTF_8));
+                if (env.isNull("k") || !key.equals(env.optString("k", ""))) return null;
+                if (!env.has("v") || env.isNull("v")) return null;
+                String encoded = env.optString("v", "");
+                byte[] raw = Base64.decode(encoded, Base64.DEFAULT);
+                return new String(raw, StandardCharsets.UTF_8);
+            } catch (Throwable ignored) {
+                return null;
+            }
+        }
+
+        @JavascriptInterface public boolean deleteKV(String store, String key) {
+            try {
+                if (!isValidStore(store) || !isValidKey(key)) return false;
+                File root = dataRoot();
+                if (root == null) return false;
+                File target = new File(new File(root, store), kvFileName(key));
+                if (!target.exists()) return true;
+                return target.delete();
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface public String listKV(String store) {
+            try {
+                if (!isValidStore(store)) return "[]";
+                File root = dataRoot();
+                if (root == null) return "[]";
+                File dir = new File(root, store);
+                if (!dir.isDirectory()) return "[]";
+                File[] files = dir.listFiles();
+                if (files == null) return "[]";
+                JSONArray keys = new JSONArray();
+                for (File f : files) {
+                    if (!f.isFile() || !f.getName().endsWith(".json")) continue;
+                    try {
+                        byte[] envBytes = readFileBytes(f, MAX_KV_BYTES * 2L);
+                        JSONObject env = new JSONObject(new String(envBytes, StandardCharsets.UTF_8));
+                        if (!env.isNull("k")) {
+                            String k = env.optString("k", "");
+                            if (!k.isEmpty()) keys.put(k);
+                        }
+                    } catch (Throwable ignoredItem) {
+                        // skip corrupted entry
+                    }
+                }
+                return keys.toString();
+            } catch (Throwable ignored) {
+                return "[]";
             }
         }
     }

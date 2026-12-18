@@ -76,7 +76,13 @@
 4. **压低基线时**：改好类型后跑 `node scripts/check-type-safety.cjs --write-baseline`，提交基线文件，PR 里报该文件前后计数。棘轮只比当前值与基线，不自动改基线。
 5. **抑制注释**：禁止新增 `@ts-ignore`/`@ts-nocheck`/`@ts-expect-error`/`eslint-disable`。唯一例外是 `parts/` 分段已登记的顶层 return 拼装场景（基线 16 处）；新增同类场景必须同时登记基线并在 PR 说明为何不能改分段骨架解决。
 6. **扩格式化范围**：确认某域完整 `.ts` 文件已在样板阶段跑通后，把文件加进 `package.json` 的 `format`/`format:check` 清单，跑 `npm run format` 再跑 `npm run build:all && npm run check:types && npm run verify:package` 与相关测试；格式化不改运行时行为时，生成产物应不变，若有变化按红线第 2 条同步抬戳。`parts/` 片段、生成的基线 JSON、`site/` 产物永远不进格式化清单。
-7. **更严的 tsconfig 开关**（如 `noUncheckedIndexedAccess`）：单开一个实验分支量错误数，按域逐个评估，禁止在未量测时直接改全仓开关。
+7. **更严的 tsconfig 开关（`noUncheckedIndexedAccess`）与越界守卫规范**：单开实验分支量错误数，按域逐个评估，**试点阶段绝不在全仓 `tsconfig.json` 直接开启**（当前全仓清理 `src/town/geom.ts` 后仍有 10,246 处错误，详测与分批方案见 [`docs/ts-tier3-pilot-report.md`](ts-tier3-pilot-report.md)）。编写或清理索引密集型代码时，遵循以下推荐守卫写法，**禁止用满屏 `!` 非空断言糊弄**：
+   - **前置长度校验**：在进入成对/多点几何循环前先守卫最小长度（如 `if (n < 4) return 0;`、`if (n < 3 || dist.length < n) return null;`），明确输入契约；
+   - **局部读取 + 显式 `undefined` 判空收窄**：先将 `p[i]`、`p[i + 1]` 读入局部变量再统一判空（`if (xi === undefined || yi === undefined) continue;`），既消除 `TS2532`/`TS18048`，又避免重复索引与奇数长度/稀疏数组引发的 `NaN` 污染；
+   - **定长元组替代宽泛 `number[]`**：固定维度的返回值或内部点对（如 `centroid(p): [number, number]`、`bbox(p): [number, number, number, number]`、`segX(...): [number, number] | null`、`V: Array<[number, number]>`）改用定长元组，可同时消除调用方大量级联越界错误；
+   - **循环弹栈替代 `.pop()!`**：用 `for (let top = st.pop(); top !== undefined; top = st.pop())` 替代 `while (st.length) { const x = st.pop()!; }`；
+   - **有界查表 / TypedArray 安全读取**：对已知长度不变式且缺省值语义明确的热循环查表（如 `Float64Array`/`Uint8Array` 或 `span.start[j]`），可用局部 `?? 0` 或判空分支收窄；切忌无脑加 `!`；
+   - **只读自查入口**：`node scripts/audit-tier3.cjs` 可一键复现全仓 `--noUncheckedIndexedAccess`、完整 `.ts` 的 `@typescript-eslint` 类型规则风险面及 `src/globe/` `checkJs`（`tsconfig.globe-check.json`）统计。
 8. **存量分配表（谁做什么，不搞清零运动）**：基线命中按域计数如下（`scripts/type-baseline.json` 生成时刻的存量；`rust-kernel/` 与 `world-package.ts` 为 0 命中）。总量靠每个碰代码的人在自己改的文件上顺手下压，不设「某一个 PR 清零两万处」的目标：
 
    | 域 | 命中文件 | 显式 any 合计 | `as unknown as` 双断言 | `@ts-ignore` |

@@ -15,7 +15,7 @@
             if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw Error('地形补丁 #' + index + ' 无效');
             const value = entry as Record<string, unknown>;
             for (const key of Object.keys(value)) if (!['x', 'y', 'radius', 'delta'].includes(key)) throw Error('地形补丁含未知字段 ' + key);
-            const x = value.x, y = value.y, radius = value.radius, delta = value.delta;
+            const x = value['x'], y = value['y'], radius = value['radius'], delta = value['delta'];
             if (typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x > 65535) throw Error('地形补丁 x 无效');
             if (typeof y !== 'number' || !Number.isInteger(y) || y < 0 || y > 32767) throw Error('地形补丁 y 无效');
             if (typeof radius !== 'number' || !Number.isInteger(radius) || radius < 1 || radius > MAX_RADIUS) throw Error('地形补丁半径需为 1–' + MAX_RADIUS + ' 格');

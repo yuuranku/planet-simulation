@@ -674,12 +674,12 @@
         if (!required && !roots.some(v=>v>12) && !shade.some(v=>v>12)) return;
         return {kind:'root',center,scale,squeeze,seed:tree.seed,limbs:tree.roots,side,roots,shade};
     }
-    function buildAt(world: any, R: any, c: any, ctx: any): any {
+    function buildAt(world: any, R: any, c: any, ctx: any) {
         const t0 = performance.now();
         const { P, Hy, Cv, Cl, cfg } = world, W = P.W, H = P.H;
         const idx = ctx.cityIndex, worldKey = ctx.worldKey;
         const dimensions=siteFrame(world,c,ctx);
-        const {cellKm,lat,kmX,kmY,pop,rBuilt,half}=dimensions;
+        const {cellKm,lat,kmX,kmY,pop,half}=dimensions;
         const n = ctx.regionOnly ? 385 : M.min(225, M.max(97, (M.round(2 * half / 24) | 1)));
         const cell = 2 * half / (n - 1);
         const Rv0 = Hy.riversView || Hy.rivers, lakeF0 = Hy.lakeView || Hy.lakeSoft;
@@ -1265,26 +1265,26 @@ const input: any = {
   for (const item of modifiers) {
    if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
    const m = item as Record<string, unknown>;
-   const ownCity = m.scope === 'city' && m.scopeId === cityName;
-   const ownCountry = typeof countryName === 'string' && countryName !== '' && m.scope === 'country' && m.scopeId === countryName;
-   const ownProvince = typeof provinceName === 'string' && provinceName !== '' && m.scope === 'province' && m.scopeId === provinceName;
-   if ((!ownCity && !ownCountry && !ownProvince) || typeof m.key !== 'string') continue;
-   const field = fields[m.key];
+   const ownCity = m['scope'] === 'city' && m['scopeId'] === cityName;
+   const ownCountry = typeof countryName === 'string' && countryName !== '' && m['scope'] === 'country' && m['scopeId'] === countryName;
+   const ownProvince = typeof provinceName === 'string' && provinceName !== '' && m['scope'] === 'province' && m['scopeId'] === provinceName;
+   if ((!ownCity && !ownCountry && !ownProvince) || typeof m['key'] !== 'string') continue;
+   const field = fields[m['key']];
    if (!field) continue;
-   if (typeof m.fromYear === 'number' && year < m.fromYear) continue;
-   if (typeof m.untilYear === 'number' && year > m.untilYear) continue;
+   if (typeof m['fromYear'] === 'number' && year < m['fromYear']) continue;
+   if (typeof m['untilYear'] === 'number' && year > m['untilYear']) continue;
    const rawCur = city[field];
    const cur = typeof rawCur === 'number' && Number.isFinite(rawCur) ? rawCur : 1;
-   const val = m.value;
+   const val = m['value'];
    if (typeof val !== 'number' || !Number.isFinite(val)) continue;
    let v = cur;
-   if (m.mode === 'add') v = cur + val;
-   else if (m.mode === 'multiply') v = cur * val;
-   else if (m.mode === 'set') v = val;
-   else if (m.mode === 'min') v = Math.min(cur, val);
-   else if (m.mode === 'max') v = Math.max(cur, val);
+   if (m['mode'] === 'add') v = cur + val;
+   else if (m['mode'] === 'multiply') v = cur * val;
+   else if (m['mode'] === 'set') v = val;
+   else if (m['mode'] === 'min') v = Math.min(cur, val);
+   else if (m['mode'] === 'max') v = Math.max(cur, val);
    else continue;
-   if (typeof m.min === 'number' && typeof m.max === 'number') v = Math.min(m.max, Math.max(m.min, v));
+   if (typeof m['min'] === 'number' && typeof m['max'] === 'number') v = Math.min(m['max'], Math.max(m['min'], v));
    if (Number.isFinite(v)) city[field] = v;
   }
  }

@@ -202,7 +202,7 @@
     }
     // 岸线起伏与陆上地势同源：海岸零线的格下岬湾来自 shoreValue 里的分形起伏，这里取它最低频的一层（不扭曲，岸坡只随之缓变）——
     // 岬角（起伏为正、陆地被推向海里）岸坡陡、山脊一路伸到海边；海湾（为负）岸坡缓、湾后是低平谷地。等高线于是随岸线的岬湾起伏，不再与岸线各走各的。
-    function coastBulge(A: any, W: number, H: number, x: number, y: number) {
+    function coastBulge(_A: unknown, W: number, H: number, x: number, y: number) {
         const lo = (x / W) * Math.PI * 2, la = (0.5 - y / H) * Math.PI, c = Math.cos(la), k = W / (2 * Math.PI);
         return coastN(c * Math.cos(lo) * k * 0.9, c * Math.sin(lo) * k * 0.9, Math.sin(la) * k * 0.9);
     }

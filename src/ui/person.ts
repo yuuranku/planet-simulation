@@ -358,7 +358,7 @@ interface PersonScope {
                 app.toast?.('推演失败：' + error.message.split('\n')[0]);
         }
     }
-    function storyHTML(p: any, time: any, all: any, st: any) {
+    function storyHTML(p: any, _time: unknown, _all: any, st: any) {
         if (!st.goal)
             return '';
         const state = ({ growing: '成长中', pursuing: '仍在路上', fulfilled: '功成名就', unfinished: '壮志未竟' } as Record<string, string>)[st.status];

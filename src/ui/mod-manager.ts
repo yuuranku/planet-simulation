@@ -479,9 +479,9 @@
         const restored = st.modSnapshot?.length ? (G.ModApi?.analyze ? G.ModApi.analyze(st.modSnapshot,null).rules : M.restore(st.modSnapshot)) : {};
         const theme:ModRules = M.pick(restored,'ui');
         for (const [element, prop, value] of [
-            [document.documentElement,'--accent',theme.accent],
-            [document.getElementById('worldName'),'color',theme.titleColor],
-            [document.getElementById('worldStats'),'color',theme.statsColor]
+            [document.documentElement,'--accent',theme['accent']],
+            [document.getElementById('worldName'),'color',theme['titleColor']],
+            [document.getElementById('worldStats'),'color',theme['statsColor']]
         ] as const) {
             if(!element) continue;
             if(value) element.style.setProperty(prop,value,'important');

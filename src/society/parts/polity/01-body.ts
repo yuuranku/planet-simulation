@@ -80,7 +80,7 @@
         const other = (old: any, pool: any) => { if (pool.length <= 1)
             return old && pool.includes(old) ? old : pool[0]; const i = pool.indexOf(old); return i < 0 ? pool[Math.floor(rnd() * pool.length)] : pool[(i + 1 + Math.floor(rnd() * (pool.length - 1))) % pool.length]; };
         let house = inherited ? prior[1] : S[Math.floor(rnd() * S.length)];
-        const dynastyParent = dp && polities[dp.id], dynastyPrior = dynastyParent && datedName(dynastyParent.houses || [], q.born);
+        const dynastyParent = dp && polities[dp.id];
         if (!rp && dynastyParent) { // 同一法统里近几朝用过的家族不再重复（不会出现第四个“阿契美尼德王朝”）
             const recent = new Set();
             let a = dynastyParent;
@@ -194,7 +194,7 @@
     // 君主怎样上位、怎样结束：[6] 上位方式 [7] 即位年龄 [8] 结局 [9] 退位或被废后又活了几年。
     // 由世系推出：开国之君看建国方式；同一王朝里多半父死子继，偶有兄终弟及、叔侄相承、幼主即位；换王朝看是政变还是绝嗣入继；
     // 结局由下一位怎样上位反推（被篡、被废、禅让），末代之君看国家怎样终结；其余寿终或病逝，偶有遇刺、战殁、意外。
-    function rulerLives(q: any, polities: any, rnd: any, govKey: any, end: number, warAt: any, terms: any) {
+    function rulerLives(q: any, _polities: unknown, rnd: any, govKey: any, end: number, warAt: any, terms: any) {
         const R = q.rulers;
         if (!R || !R.length)
             return;

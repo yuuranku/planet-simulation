@@ -257,7 +257,7 @@
                 const cut = r.cutCells;
                 if (r.k !== 'cut' || !Number.isInteger(cut?.width) || cut.width < 2 || cut.width > 10000 ||
                     !Array.isArray(cut.cells) || cut.cells.length > 2000 ||
-                    cut.cells.some((c: number) => !Number.isInteger(c) || c < 0 || c >= cut.width * cut.width / 2))
+                    cut.cells.some((c: unknown) => !Number.isInteger(c) || (c as number) < 0 || (c as number) >= cut.width * cut.width / 2))
                     throw new Error('河流截断位置无效');
             }
             if (r.outlet !== undefined) {
@@ -558,7 +558,7 @@
         {
             let y = cu('age', 'year');
             if (y === undefined) {
-                const r2 = mulberry(st.seed ^ 0x2545f491), rg = AGE[a.age] || AGE.preind;
+                const r2 = mulberry(st.seed ^ 0x2545f491), rg = AGE[a.age] || AGE['preind'];
                 y = rg[0] + r2() * (rg[1] - rg[0]);
             }
             out.endYear = Math.round(Math.max(AGE_MIN, Math.min(AGE_MAX, y)));
@@ -665,7 +665,7 @@
         if (fixedTerrain && entries.some(p=>p.key==='terrain.delta'||p.key==='geology.rotation'))
             throw Error('地形与板块公式仅支持程序生成的世界');
         const local = entries.filter(p=>api.programKeys.includes(p.key));
-        if(local.length) out.modPrograms = local;
+        if(local.length) out['modPrograms'] = local;
         const settings = api.compilePrograms(entries.filter(p=>!api.programKeys.includes(p.key)));
         const inputs = ['endYear','radius','day','tilt','land','seed'].map(name=>Number(out[name] ?? 0));
         for (const [key,run] of Object.entries(settings)) {
@@ -683,44 +683,44 @@
         for (const item of raw) {
             if (!item || typeof item !== 'object' || Array.isArray(item)) continue;
             const m = item as Record<string, unknown>;
-            if (m.scope !== 'world' || typeof m.key !== 'string' || typeof m.mode !== 'string' || typeof m.value !== 'number' || !Number.isFinite(m.value)) continue;
-            if (historyKeys.has(m.key)) continue;
-            const field = channelFields()[m.key];
+            if (m['scope'] !== 'world' || typeof m['key'] !== 'string' || typeof m['mode'] !== 'string' || typeof m['value'] !== 'number' || !Number.isFinite(m['value'])) continue;
+            if (historyKeys.has(m['key'])) continue;
+            const field = channelFields()[m['key']];
             if (!field) continue;
 
-            const year = typeof out.endYear === 'number' ? out.endYear : null;
+            const year = typeof out['endYear'] === 'number' ? out['endYear'] : null;
             if (year !== null) {
-                if (typeof m.fromYear === 'number' && year < m.fromYear) continue;
-                if (typeof m.untilYear === 'number' && year > m.untilYear) continue;
+                if (typeof m['fromYear'] === 'number' && year < m['fromYear']) continue;
+                if (typeof m['untilYear'] === 'number' && year > m['untilYear']) continue;
             }
-            const cur = out[field] ?? (m.mode === 'set' ? m.value : modifierDefaults[field]);
-            if (typeof cur !== 'number' || !Number.isFinite(cur)) throw Error('修正器需要显式基值 ' + m.key);
+            const cur = out[field] ?? (m['mode'] === 'set' ? m['value'] : modifierDefaults[field]);
+            if (typeof cur !== 'number' || !Number.isFinite(cur)) throw Error('修正器需要显式基值 ' + m['key']);
             let v = cur;
-            if (m.mode === 'add') v = cur + m.value;
-            else if (m.mode === 'multiply') v = cur * m.value;
-            else if (m.mode === 'set') v = m.value;
-            else if (m.mode === 'min') v = Math.min(cur, m.value);
-            else if (m.mode === 'max') v = Math.max(cur, m.value);
+            if (m['mode'] === 'add') v = cur + m['value'];
+            else if (m['mode'] === 'multiply') v = cur * m['value'];
+            else if (m['mode'] === 'set') v = m['value'];
+            else if (m['mode'] === 'min') v = Math.min(cur, m['value']);
+            else if (m['mode'] === 'max') v = Math.max(cur, m['value']);
             else continue;
-            if (!Number.isFinite(v)) throw Error('修正结果不是有限数 ' + m.key);
+            if (!Number.isFinite(v)) throw Error('修正结果不是有限数 ' + m['key']);
             const rounded = Number(v.toFixed(6));
-            if (!G.ModManifest.describe(m.key)?.validate(String(rounded))) throw Error('修正后数值超出规则范围 ' + m.key);
+            if (!G.ModManifest.describe(m['key'])?.validate(String(rounded))) throw Error('修正后数值超出规则范围 ' + m['key']);
             out[field] = rounded;
         }
         // Workers receive only bounds derived from the trusted rule table.
         const copied: Record<string, unknown>[] = JSON.parse(JSON.stringify(raw));
         for (const entry of copied) {
             if (!entry || typeof entry !== 'object') continue;
-            delete entry.min;
-            delete entry.max;
-            if (typeof entry.key !== 'string') continue;
-            const spec = G.ModManifest.describe(entry.key) as { min?: number; max?: number } | undefined;
+            delete entry['min'];
+            delete entry['max'];
+            if (typeof entry['key'] !== 'string') continue;
+            const spec = G.ModManifest.describe(entry['key']) as { min?: number; max?: number } | undefined;
             if (spec?.min !== undefined && spec.max !== undefined) {
-                entry.min = spec.min;
-                entry.max = spec.max;
+                entry['min'] = spec.min;
+                entry['max'] = spec.max;
             }
         }
-        out.modifiers = copied;
+        out['modifiers'] = copied;
     }
     function gridFor(radiusKm: number) { const k = Math.round(2 * Math.PI * radiusKm / 18.48 / 544); return 544 * Math.max(2, Math.min(5, k)); }
     function gridOf(st: any) { const r = st.custom && st.custom.radius && st.custom.radius.on && isFinite(+st.custom.radius.v.radiusKm) ? +st.custom.radius.v.radiusKm : +st.a.radius; const W = st.res || gridFor(r); return { W, H: W / 2, km: 2 * Math.PI * r / W }; }
@@ -752,7 +752,7 @@
         return st.earthReference === true ? 'earth:' + encode({ ...st, earthReference: false }) : encode(st);
     }
     function popRangeBounds(st: { a?: Record<string, string>; popLo?: unknown; popHi?: unknown }): [number, number] {
-        const eraIdx = ({ A: 0, B: 1, C: 2 } as Record<string, number>)[st?.a?.era || 'B'] ?? 1;
+        const eraIdx = ({ A: 0, B: 1, C: 2 } as Record<string, number>)[st?.a?.['era'] || 'B'] ?? 1;
         const range = ERA_RANGE[eraIdx] || ERA_RANGE[1];
         const rawLo = st.popLo !== null && st.popLo !== undefined && st.popLo !== '' ? Number(st.popLo) : NaN;
         const rawHi = st.popHi !== null && st.popHi !== undefined && st.popHi !== '' ? Number(st.popHi) : NaN;
@@ -766,9 +766,9 @@
         const cj = (Object.entries(st.custom || {}) as [string, { on?: boolean; v?: Record<string, unknown> }][]).filter(([, o]) => o.on).map(([q, o]) => q + ':' + Object.entries(o.v || {}).map(([k, v]) => k + '=' + v).join(',')).join(';');
         const poiP = normalizePoi(st.poi);
         const poiTag = Object.keys(POI_DEFAULTS).some(k => poiP[k] !== POI_DEFAULTS[k])
-            ? 'w' + [poiP.workScale, poiP.wonderDensity, poiP.wonderSurvival, poiP.wonderMyth].join('-') : '';
+            ? 'w' + [poiP['workScale'], poiP['wonderDensity'], poiP['wonderSurvival'], poiP['wonderMyth']].join('-') : '';
         const popTag = st.popMode === 'range' ? (() => { const [lo, hi] = popRangeBounds(st); return `p${lo}-${hi}`; })() : '';
-        const x = [cj ? 'u' + encodeURIComponent(cj) : '', popTag, st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.filter(k => k !== 'm' || r.m).map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st)), poiTag].filter(Boolean).join('~');
+        const x = [cj ? 'u' + encodeURIComponent(cj) : '', popTag, st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.filter(k => k !== 'm' || r['m']).map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st)), poiTag].filter(Boolean).join('~');
         const q = new URLSearchParams({ w: ans, s: st.seed });
         if (st.res)
             q.set('r', st.res);

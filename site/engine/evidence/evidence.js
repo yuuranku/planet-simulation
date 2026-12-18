@@ -299,9 +299,12 @@
         const tx = (mode, fn) => open().then(db => new Promise((res, rej) => { const t = db.transaction('photos', mode), q = fn(t.objectStore('photos')); t.oncomplete = () => res(q.result); t.onerror = t.onabort = () => rej(t.error || Error('照片存储中断')); }));
         return {
             get: (k) => tx('readonly', s => s.get(k)).then((v) => typeof v === 'string' ? v : null).catch(() => null),
-            put: (k, v) => tx('readwrite', s => s.put(v, k)).catch(() => null),
+            put: (k, v) => tx('readwrite', s => s.put(v, k)).then(() => k).catch(() => null),
+            del: (k) => tx('readwrite', s => s.delete(k)).then(() => true).catch(() => false),
+            list: () => tx('readonly', s => s.getAllKeys()).then((v) => Array.isArray(v) ? v.map(String) : []).catch(() => []),
         };
     })();
+    if (typeof window !== 'undefined') window.__planetEvidencePhotoDb = photoDb;
     function photoUrl(id, cb) {
         if (!id)
             return '';

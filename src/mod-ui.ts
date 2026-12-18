@@ -75,9 +75,9 @@
             file.value = '';
             if (!f) return;
             try {
-                if (f.size > S.ModApi.LIMITS.MAX_ARCHIVE_BYTES) throw Error('逻辑包超过 2 MiB');
+                if (f.size > S.ModApi.LIMITS['MAX_ARCHIVE_BYTES']) throw Error('逻辑包超过 2 MiB');
                 const unpacked = await S.ModApi.unpackWithFiles(new Uint8Array(await f.arrayBuffer()));
-                if (unpacked.mod.schema !== 2) throw Error('这是声明式模组，请用原「模组」管理器导入');
+                if (unpacked.mod['schema'] !== 2) throw Error('这是声明式模组，请用原「模组」管理器导入');
                 await S.ModHost.installPackage(unpacked.mod, unpacked.files);
                 message('已安装 ' + unpacked.mod.id + '@' + unpacked.mod.version + '，尚未授予任何权限');
                 await render();
@@ -213,7 +213,7 @@
         if (!packages.length) { list.append(el('p', '尚未安装逻辑包。')); return; }
         const overlay = S.ModHost.overlayOf(world);
         for (const mod of packages) {
-            if (mod.schema !== 2) continue;
+            if (mod['schema'] !== 2) continue;
             const section = el('section');
             section.append(el('h3', (mod.name ?? mod.id) + ' · ' + mod.id + '@' + mod.version));
             const uninstall = el('button', '卸载逻辑包');

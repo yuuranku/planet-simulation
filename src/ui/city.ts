@@ -27,12 +27,12 @@ interface Window {
             comp.suffixes = a && a.suffixes.length ? a.suffixes.slice() : comp.roots.slice();
         }
         // 街道：库里有街道名单就用；内置库用它自带的街名；自定义库没填时，用本库的城名、地区名与词根加“街、路、大街、巷”
-        const streets = (builtin: any) => {
+        const streets = (builtin?: string[]) => {
             if (lib.streets && lib.streets.length >= 60)
                 return lib.streets;
             const out = new Set(lib.streets || []);
             if (builtin && builtin.length)
-                builtin.forEach((x: any) => out.add(x));
+                builtin.forEach((x) => out.add(x));
             if (out.size < 60) {
                 const stems = [...(lib.cities || []), ...(lib.regions || []), ...comp.roots].map(x => String(x).replace(/(城|镇|村|州|府|郡|平原|高原|盆地|地区)$/, '')).filter(Boolean);
                 for (const end of ['街', '路', '大街', '巷'])
@@ -127,7 +127,7 @@ interface Window {
         app.map.draw();
     }
     // ---------- 关塞布局页（iframe）：世界推演提供关塞输入 ----------
-    let frame: any = null, frameReady: any = null, pendingIdx: any = null;
+    let frame: any = null, frameReady: any = null;
     function ensureFrame() {
         if (frame)
             return frameReady;
@@ -492,7 +492,6 @@ interface Window {
             currentWonder = null;
             currentWork = null;
             currentNatural = null;
-            pendingIdx = null;
             currentLocation = {column:c.x, row:c.y};
             if (G.TownView && G.TownView.isOpen) G.TownView.close();
             if ($('cityGenBox')) $('cityGenBox').hidden = true;
@@ -523,7 +522,6 @@ interface Window {
         currentWonder = null;
         currentWork = null;
         currentNatural = null;
-        pendingIdx = null;
         currentLocation = { column: fort.x, row: fort.y };
         if (G.TownView && G.TownView.isOpen)
             G.TownView.close();
@@ -583,7 +581,6 @@ interface Window {
         currentWork = null;
         currentNatural = null;
         currentLocation = null;
-        pendingIdx = null;
         if ($('cityGenBox'))
             $('cityGenBox').hidden = true;
         if ($('cityCard'))
@@ -634,7 +631,7 @@ interface Window {
             const key = `deep:${currentLocation.deepLayer}:${currentLocation.deepIndex}`;
             if (c) syncTitle(app.nameOf ? app.nameOf(key, c.name) : c.name);
         } else {
-            const nid = (h as HTMLElement).dataset?.nameId;
+            const nid = (h as HTMLElement).dataset?.['nameId'];
             if (nid && app.names?.[nid]) syncTitle(app.names[nid]);
         }
     } };

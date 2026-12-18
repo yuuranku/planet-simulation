@@ -9,7 +9,7 @@ interface LabGateFeature {
     s: number;
     x: number;
     y: number;
-    [key: string]: any;
+    [key: string]: unknown;
 }
 type LabGateForm = "paired" | "porch" | "forecourt" | "tower" | "shoulders";
 interface LabBridgeRoad {
@@ -20,7 +20,7 @@ interface LabBridgeRoad {
 type LabBridgeForm = "moat" | "ramp" | "timber" | "plaza" | "bank";
   function cropColors(traditional: string[], landscape: any): string[] {
     const art = landscapeArt(landscape);
-    if (art === palettes.temperate) return traditional;
+    if (art === palettes['temperate']) return traditional;
     const crop = art.garden;
     return traditional.map((color) => {
       const base = rgb(color.slice(1)).map((value, i) => Math.round(value * 0.54 + crop[i] * 0.46));

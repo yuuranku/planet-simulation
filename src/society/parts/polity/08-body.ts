@@ -5,7 +5,7 @@
             return; const k = r * NS + c; shockAcc.set(k, (shockAcc.get(k) || 0) + n); cumShock[k] += n; };
         const flushShocks = (y: any) => { for (const [k, n] of shockAcc)
             shockLog.push(y, (k / NS) | 0, k % NS, n); shockAcc.clear(); };
-        function shock(r: any, frac: any, cause: any, y: any) {
+        function shock(r: any, frac: any, cause: any, _y: unknown) {
             if (!(frac > 0) || !(r > 0) || !human.total(r))
                 return 0;
             const f = Math.min(0.9, frac);

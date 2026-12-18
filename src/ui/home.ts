@@ -20,7 +20,7 @@ interface Window {
     const TITLE_PH: Record<string, string> = { nomadic: '松散政体 · 草原游牧的国家：汗国、部族邦联……；留空用族系预设', tribal: '松散政体 · 已有酋长与村社的部落国家：部落联盟、诸部会盟……', primitive: '松散政体 · 仍以采集渔猎为生的落后部族：诸部、林中百姓……', nomad: '游牧政体不设省份，境内各部称：部、旗、盟、鄂托克……（随机取用）', tribe: '部落政体境内各部称：部落、寨、峒……', clan: '落后政体境内各部称：氏族、部落……', monarchy: '第一项是王国级后缀；其余项只在现今地图上给大国换着用', duchy: '王国之下一级（小国用），可填多个：公国、伯国、雅尔国……；留空则从君主国后缀里找“公国 / 侯国”，没有就不设，大小国都用君主国后缀', city: '城邦时代的后缀（农耕、山地文明）；留空为“城邦”', cityRepublic: '海洋文明的城邦，以及现今地图上只有一座城的国家', empire: '称帝以后的国号后缀（帝号是文化圈里最高的法理名分）', nomadEmpire: '游牧政权称帝后的后缀；留空则用帝国后缀' };
     const RULER_KEYS = [['chief', '酋邦首领'], ['city', '城邦之主'], ['king', '国王'], ['empire', '皇帝'], ['nomad', '游牧君主'], ['nomadEmpire', '游牧帝国君主'], ['republic', '共和执政'], ['vassal', '附庸之主'], ['colony', '殖民地长官'], ['rebel', '起义首领']];
     const ORG_LABEL = [['chief', '酋邦'], ['city', '城邦'], ['king', '王国'], ['empire', '帝国'], ['feudal', '封建时代'], ['clan', '氏族制'], ['central', '集权时代'], ['nomad', '游牧政权'], ['republic', '共和'], ['theo', '神权'], ['vassal', '附庸'], ['colony', '殖民地'], ['rebel', '起义军']];
-    const XFIELDS = (): any => {
+    const XFIELDS = () => {
         const CE = window.CultureExt;
         const fam = CE ? Object.entries(CE.FAMILIES).map(([k, f]: any) => [k, f.label]) : [];
         return [['族系与人名', [['family', '族系（提供以下各项的默认值）', 'sel', fam], ['people.surnames', '姓氏 / 家族名', 'list'], ['people.given', '人名', 'list'], ['regnal', '君主名号', 'sel', [['number', '名字加序数（亨利三世）'], ['temple', '庙号（太祖、太宗……）'], ['plain', '直呼其名']]], ['house', '王朝名格式（{s} 为姓氏）', 'text'], ['succession', '改朝换代', 'sel', [['state', '新朝换国号（汉 → 唐）'], ['house', '国号不变，只换王朝（安茹 → 金雀花 → 都铎；拜占庭）']]]]],
@@ -328,7 +328,7 @@ interface Window {
     function loadBuiltin() {
         if (builtin)
             return Promise.resolve(builtin);
-        const sc = (src: string) => new Promise<void>((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res as any; s.onerror = rej as any; document.head.appendChild(s); });
+        const sc = (src: string) => new Promise<void>((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = () => res(); s.onerror = () => rej(new Error('加载脚本失败：' + src)); document.head.appendChild(s); });
         return (window.CULTURE_LIBRARIES ? Promise.resolve() : sc('core/libraries.js')).then(() => window.CultureExt ? null : sc('core/culture-ext.js')).then(() => builtin = window.CULTURE_LIBRARIES);
     }
     const getCustom = () => { try {
@@ -337,22 +337,22 @@ interface Window {
     catch (e) {
         return [];
     } };
-    const setCustom = (v: any) => localStorage.setItem(CUSTOM_KEY, JSON.stringify(v));
+    const setCustom = (v: unknown[]) => localStorage.setItem(CUSTOM_KEY, JSON.stringify(v));
     const getOvr = () => { try {
         return JSON.parse(localStorage.getItem(OVR_KEY) || '{}');
     }
     catch (e) {
         return {};
     } };
-    const setOvr = (v: any) => localStorage.setItem(OVR_KEY, JSON.stringify(v));
-    const getSel = () => { try {
-        const v = JSON.parse(localStorage.getItem(SEL_KEY) || 'null');
-        return Array.isArray(v) ? v : null;
+    const setOvr = (v: Record<string, unknown>) => localStorage.setItem(OVR_KEY, JSON.stringify(v));
+    const getSel = (): string[] | null => { try {
+        const v: unknown = JSON.parse(localStorage.getItem(SEL_KEY) || 'null');
+        return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
     }
     catch (e) {
         return null;
     } };
-    const setSel = (v: any) => localStorage.setItem(SEL_KEY, JSON.stringify(v));
+    const setSel = (v: string[]) => localStorage.setItem(SEL_KEY, JSON.stringify(v));
     // 冻结每个所选库的完整定义，避免内置库变化改变既有世界。
     function snapshot() {
         if (!builtin)
@@ -368,7 +368,53 @@ interface Window {
     }
     function selectedCount() { const sel = getSel(); return sel ? sel.length : (builtin ? builtin.length : 32); }
     // ---------- 首页 ----------
+    interface HomeOrphanSummary {
+        contents: string[];
+        photos: string[];
+        drafts: string[];
+        totalCount: number;
+        totalBytes: number;
+    }
     let hooks: any = null, job: any = null;
+    let orphanReport: HomeOrphanSummary | null = null;
+    function formatOrphanBytes(bytes: number): string {
+        if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+        if (bytes < 1024) return `${Math.round(bytes)} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+    function setOrphanSummary(report: HomeOrphanSummary | null): void {
+        orphanReport = report;
+        renderSavedFoot();
+    }
+    function renderSavedFoot(): void {
+        const saved = document.getElementById('homeSaved');
+        if (!saved || !saved.parentElement) return;
+        let foot = document.getElementById('homeSavedFoot');
+        if (!foot) {
+            foot = document.createElement('div');
+            foot.id = 'homeSavedFoot';
+            foot.className = 'home-saved-foot';
+            foot.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;margin-top:14px;font-size:12px;line-height:1.6;color:var(--ink3,#6c7680);';
+            saved.insertAdjacentElement('afterend', foot);
+            foot.addEventListener('click', (ev: MouseEvent) => {
+                const btn = (ev.target as Element | null)?.closest('#homeCleanOrphans');
+                if (btn && hooks?.cleanupOrphans) {
+                    void hooks.cleanupOrphans();
+                }
+            });
+        }
+        const statusText = orphanReport
+            ? (orphanReport.totalCount > 0
+                ? `静默扫描发现 ${orphanReport.totalCount} 项无引用数据（约 ${formatOrphanBytes(orphanReport.totalBytes)}）`
+                : '本机无引用数据：0 项')
+            : '';
+        const btnLabel = orphanReport && orphanReport.totalCount > 0
+            ? `清理无引用数据（${orphanReport.totalCount} 项 · 约 ${formatOrphanBytes(orphanReport.totalBytes)}）`
+            : '清理无引用数据';
+        foot.innerHTML = `<span class="home-port-tip">提示：已保存的世界按浏览器与访问端口隔离存储；换端口或换浏览器看不到旧世界时，请先回到旧端口导出 <code>.planet.zip</code> 世界文件，再在此处导入。</span>`
+            + `<span class="home-orphan-bar" style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;">${statusText ? `<span id="homeOrphanStatus">${esc(statusText)}</span>` : ''}<button class="link" id="homeCleanOrphans" type="button">${esc(btnLabel)}</button></span>`;
+    }
     function init(h: any) { hooks = h; bind(); }
     function show() { $('home').hidden = false; renderHome(); }
     function hide() { $('home').hidden = true; }
@@ -424,8 +470,9 @@ interface Window {
         }).join('')
             : `<div class="home-empty-card"><span class="hec-ico">${G.UIIcons ? G.UIIcons.logo : ''}</span><h3>还没有保存的世界</h3><p>推演完成后会自动保存在这里；<br>也可以导入之前导出的世界文件。</p><button class="btn primary hec-go" data-home-create="1">＋ 创建你的第一个世界</button><button class="link hec-imp" data-home-import="1"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>导入世界文件 · ${list.length} 个世界</button></div>`;
         if (hooks.fileInfo)
-            $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement) => { const n = await hooks.fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
+            $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement) => { const n = await hooks.fileInfo(el.dataset['fileinfo']); el.hidden = !n; if (n)
                 el.querySelector('b')!.textContent = n; });
+        renderSavedFoot();
     }
     function settingsHtml(st: { a: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>; libs?: { ids: string[] | null; custom?: unknown[] }; rlibs?: { ids: string[] | null; custom?: unknown[] }; slibs?: { libraries?: unknown[] }; magic?: unknown; seed: number }) {
         const Q: Array<{ id: string; t: string; o: string[][]; legacy?: string[][] }> = G.Config.Q, cu = st.custom || {};
@@ -554,9 +601,9 @@ interface Window {
         if ($('homeRel'))
             $('homeRel').onclick = () => G.RelLib && G.RelLib.show();
         if ($('homeNotes'))
-            $('homeNotes').onclick = (e: any) => {
+            $('homeNotes').onclick = (e: MouseEvent) => {
                 e.preventDefault();
-                const note = ([v, title, items]: any) => `<h5>${v} · ${title}</h5><ul class="notes">${items.map((x: any) => `<li>${x}</li>`).join('')}</ul>`;
+                const note = ([v, title, items]: [string, string, string[]]) => `<h5>${v} · ${title}</h5><ul class="notes">${items.map((x: string) => `<li>${x}</li>`).join('')}</ul>`;
                 modal('更新说明', note(NOTES[0]) + (NOTES.length > 1 ? `<details class="notes-old"><summary>${NOTES[1][0]} 及更早版本（${NOTES.slice(1).reduce((n, x) => n + x[2].length, 0)} 条）</summary>${NOTES.slice(1).map(note).join('')}</details>` : ''), `<button class="btn primary" data-lm-close>知道了</button>`);
             };
         $('homeImport').onclick = () => hooks.pickImport ? hooks.pickImport() : $('importFile').click();
@@ -596,7 +643,7 @@ interface Window {
             }
             if (b.dataset.export !== undefined)
                 hooks.exportWorld(w);
-            if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界的标记与改名也会一起删除。`)) {
+            if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) {
                 await hooks.deleteWorld(w);
                 renderHome();
             }
@@ -683,8 +730,8 @@ interface Window {
                 setSel(sel);
                 renderLibrary();
             }
-            catch (err: any) {
-                alert('导入失败：' + err.message);
+            catch (err) {
+                alert('导入失败：' + (err instanceof Error ? err.message : String(err)));
             }
         };
         $('libModal').addEventListener('click', (e: any) => { if (e.target.closest('[data-lm-close]') || e.target === $('libModal'))
@@ -730,5 +777,5 @@ interface Window {
         importFile: () => $('libFile').click(),
         exportEnabled: () => $('libExport').onclick(null),
     };
-    G.Home = { init, show, hide, setJob, renderHome, showLibrary, snapshot, selectedCount, loadBuiltin, settingsHtml, desk: deskApi };
+    G.Home = { init, show, hide, setJob, setOrphanSummary, renderHome, showLibrary, snapshot, selectedCount, loadBuiltin, settingsHtml, desk: deskApi };
 })(window);

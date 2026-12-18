@@ -120,7 +120,7 @@
             buildGradientJs(W, Hh, reg, n, own);
         gctx.putImageData(gimg, 0, 0);
     }
-    function buildGradientJs(W: number, Hh: number, reg: ArrayLike<number>, n: number, own: number) {
+    function buildGradientJs(W: number, Hh: number, reg: ArrayLike<number>, _n: number, own: number) {
         cR.fill(0);
         cG.fill(0);
         cB.fill(0);
@@ -969,7 +969,7 @@
             }
         });
         if (layer === 'religion')
-            H.religions.forEach((rg: any, f: any) => {
+            H.religions.forEach((rg: any, _f: unknown) => {
                 if (year < rg.founded)
                     return;
                 for (const k of ks) {

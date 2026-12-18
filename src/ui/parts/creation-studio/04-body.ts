@@ -155,7 +155,7 @@
             }
             if (g.moved && (g.c.x !== g.x || g.c.y !== g.y)) {
                 const to = C.cityAffiliation(d, g.c).province;
-                const ids = [g.province, to].filter((id: number) => id != null && id >= 0);
+                const ids = [g.province, to].filter((id) => id != null && id >= 0);
                 if (ids.length && to !== g.province && !seatScoresReady(d)) {
                     const end = [g.c.x, g.c.y];
                     g.c.x = g.x;
@@ -571,7 +571,7 @@
         el.textContent = t;
     }
     // ---------- 右侧面板 ----------
-    const chip = (m: any) => { const c = CHIP[m] || CHIP.empty; return `<i class="chip ${c[1]}">${c[0]}</i>`; };
+    const chip = (m: any) => { const c = CHIP[m] || CHIP['empty']; return `<i class="chip ${c[1]}">${c[0]}</i>`; };
     const sec = (title: any, body: any, extra?: any) => `<section class="st-sec"><h4>${title}${extra || ''}</h4>${body}</section>`;
     const numStudio: any = (key: any, label: any, v: any, min: any, max: any, step: any) => `<label class="st-num"><span>${label}</span><input type="number" data-opt="${key}" value="${v}" min="${min}" max="${max}" step="${step || 1}"></label>`;
     function renderPanel() {
@@ -1080,7 +1080,7 @@
             return;
         const L = curLayer(), d = doc();
         if (S.step === 'roads' && !S.ro) {
-            el.innerHTML = ROADCLS.map(([key, name]: any) => `<span><i class="ed-road-swatch" style="background:${ROAD_STYLE.land[key][0]};height:${ROAD_STYLE.land[key][1]}px"></i>${name}</span>`).join('') + '<span><i class="ed-road-swatch water"></i>水路</span>';
+            el.innerHTML = ROADCLS.map(([key, name]: any) => `<span><i class="ed-road-swatch" style="background:${ROAD_STYLE['land'][key][0]};height:${ROAD_STYLE['land'][key][1]}px"></i>${name}</span>`).join('') + '<span><i class="ed-road-swatch water"></i>水路</span>';
             el.hidden = false;
             return;
         }
@@ -1295,8 +1295,8 @@
     } const box = S.fullCoastPending ? null : S.liveBox; try {
         buildCoast(box);
     }
-    catch (e: any) {
-        coastFailed(state, state.coastJob, e.message);
+    catch (e) {
+        coastFailed(state, state.coastJob, e instanceof Error ? e.message : String(e));
     } }, now ? 0 : 120); }
     function coastFailed(st: any, job: any, error: any) { if (S !== st || !on || st.coastJob !== job)
         return; console.warn('海岸分析失败', error); if ((st.coastAttempts || 0) < 2) {
@@ -1407,7 +1407,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711-fix7');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711-fix8');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

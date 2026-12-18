@@ -89,7 +89,7 @@ declare const procedural: any;
     function bindErodeFallback() {
         erodeKernel = null; // JS 兜底即下方 erodeJs 原实现
     }
-    function erode(elev: Float32Array, W: number, H: number, count: number, rnd: any, onP: ((f: number) => void) | null | undefined, locked: Uint8Array | null | undefined) {
+    function erode(elev: Float32Array, W: number, H: number, count: number, rnd: (() => number) & { getState?: () => number; setState?: (s: number) => void }, onP: ((f: number) => void) | null | undefined, locked: Uint8Array | null | undefined) {
         // Rust 路：随机流必须是带状态读写口的 mulberry32（续流消费与 JS 原实现一致）；
         // 分段推进，每段回报一次进度（与原实现相同的 32768 步进），跑完把状态写回 rnd。
         if (erodeKernel && Number.isInteger(count) && count > 0 && Number.isInteger(W) && W > 0 && Number.isInteger(H) && H > 0 && elev.length === W * H && (!locked || locked.length === W * H) && rnd && typeof rnd.getState === 'function' && typeof rnd.setState === 'function') {
@@ -233,7 +233,7 @@ declare const procedural: any;
     }
     // 在大陆地势、侵蚀与高程标定结束后安放湖盆。所有判定先看未挖湖的
     // 原生地表，湖外的山脊、河谷和出口不作填筑，也不向海平面下压。
-    function placeOutlineLakes(elev: Float32Array, lakes: any, W: number, H: number, radius: number, distance: Uint16Array, queue: Int32Array, neighbors: any) {
+    function placeOutlineLakes(elev: Float32Array, lakes: any, W: number, _H: number, radius: number, distance: Uint16Array, queue: Int32Array, neighbors: any) {
         const seen = new Uint8Array(elev.length), cellKm = 2 * Math.PI * radius / W;
         function around(i: number, visit: any) {
             const x = i % W, left = x ? i - 1 : i + W - 1, right = x + 1 < W ? i + 1 : i - W + 1;

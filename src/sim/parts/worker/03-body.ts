@@ -110,7 +110,7 @@
             for (const field of [cached.Hy.lakeSoft, cached.Hy.lakeView, cached.Hy.dispElev])
                 if (field) GWor.Noise.bindTerrain(field, P.terrainImport);
             if (cached.Hy.lakeRel) GWor.Hydro.bindLakeGeometry(cached.Hy.lakeRel);
-            const merged = { ...cached, P, cfg: { ...cfg, soloRolls: {} }, fromEarthCache: true };
+            const merged = { ...cached, P, cfg: { ...cfg, soloRolls: {} }, fromEarthCache: !checkpoint.snapshot, fromSnapshot: !!checkpoint.snapshot };
             // 地球缓存命中后补算自然胜景、重大工程或按当前奇观参数重算奇观
             if (GWor.HistoryApply && merged.Hc && (!merged.Cv.wonders || !merged.Cv.naturals || !merged.Cv.works)) {
                 GWor.HistoryApply.buildPoiLayers(merged, merged.Hc, 0);
@@ -178,7 +178,7 @@
                 baseWorld: terrainBase }, progress);
             P = nextWorld.P;
         }
-        let { K, Cl, Hy } = nextWorld, provincePlan: any;
+        let { Cl, Hy } = nextWorld, provincePlan: any;
         // 工程选址与导航必须使用和地图完全相同的河段编号、顶点序列。
         Hy.riversView = earthReference ? Hy.rivers : riversForView(P, Hy);
         if (terrainBase)
@@ -218,18 +218,19 @@
             nextWorld = GWor.CreationFinalize.apply(nextWorld, creation, creationFull, !!creation.recomputeAutoHuman, provincePlan);
         if (checkpoint) {
             const myEpoch = checkpoint.epoch;
-            progress('地球 · 保存本机推演结果', 0.985);
+            progress(checkpoint.snapshot ? '世界 · 保存本机快照' : '地球 · 保存本机推演结果', 0.985);
             published = true; // 异步收尾自行恢复/提交 coastVersion
-            return GWor.EarthCache.save(checkpoint.key, nextWorld).then(() => {
+            const saving = checkpoint.snapshot ? GWor.WorldSnapshot.save(checkpoint.key, nextWorld) : GWor.EarthCache.save(checkpoint.key, nextWorld);
+            return saving.then(() => {
                 if (myEpoch !== undefined && myEpoch !== genEpoch)
                     return;
                 GWor.Noise.setCoastVersion(targetCoastV);
                 finish(nextWorld);
-            }, (error: any) => {
+            }, (error: unknown) => {
                 if (myEpoch !== undefined && myEpoch !== genEpoch)
                     return;
                 GWor.Noise.setCoastVersion(targetCoastV);
-                nextWorld.cacheWarning = error.message || String(error);
+                nextWorld.cacheWarning = error instanceof Error ? error.message : String(error);
                 finish(nextWorld);
             });
         }
@@ -376,8 +377,8 @@
             const proj = GWor.Borders.projectLayers(res, landMask(), P.W, [topic]);
             // 单图假设只供地图消费。城市、国家及历史记录继续引用本世界的字典。
             const theme = w[topic + 'Theme'] = { [topic]: res[topic], [topic + 'F']: proj[topic], [topic + 's']: res[topic + 's'] };
-            if (topic === 'culture') theme.civInf = null;
-            if (topic === 'language') theme.langInf = null;
+            if (topic === 'culture') theme['civInf'] = null;
+            if (topic === 'language') theme['langInf'] = null;
             return;
         }
         if (topic === 'species') {
@@ -459,7 +460,7 @@
         if (topic === 'province') {
             // 1.6.5.2：只重划省份也按各国的政体来（封建一城一堡一封、行政统筹犬牙交错……）
             if ((cfg.histV | 0) >= 3 && GWor.RegimeProvinces && Cv.hist && !(Cv.creation && Cv.creation.provinceCells)) {
-                const h = Cv.hist, W = h.W, H = h.H, state = Cv.country;
+                const h = Cv.hist, state = Cv.country;
                 const rp = GWor.RegimeProvinces.partition({ h, state, countryF: Cv.countryF, countries: Cv.countries, pop: GWor.RegimeProvinces.cellPopulation({ ...Cv, popDensity: w._soloBackup.pop?.[0][0] || Cv.popDensity }, h), cities: Cv.cities,
                     capital: Cv.countries.map((c: any) => c.capital | 0), seed: sSeed, classOf: GWor.AdminSys && GWor.AdminSys.classOfCountry });
                 if (rp) {
@@ -472,8 +473,8 @@
                     Cv.provinceF = GWor.Borders.provinceBoundaries(P, Hy, Cv.countryF, rp.province, rp.provinces,
                         Cv.cities, sSeed, new Int16Array(Cv.countryF.length));
                     Cv.cities = Cv.cities.map((c: Record<string, unknown>) => {
-                        const city: Record<string, unknown> = { ...c, prov: Cv.provinceF[Math.floor(Number(c.y)) * P.W + Math.floor(Number(c.x))] };
-                        delete city.seat;
+                        const city: Record<string, unknown> = { ...c, prov: Cv.provinceF[Math.floor(Number(c['y'])) * P.W + Math.floor(Number(c['x']))] };
+                        delete city['seat'];
                         return city;
                     });
                     GWor.HistoryApply.bindProvinceSeats(Cv,P,rp.provinces,true);
@@ -505,10 +506,10 @@
                 Cv.provinces = plan.provinces;
                 Cv.stats.provinces = plan.provinces.length;
                 Cv.cities = (Cv.cities || []).map((c: Record<string, unknown>) => {
-                    const cx = ((Math.floor(Number(c.x)) % P.W) + P.W) % P.W;
-                    const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c.y))));
+                    const cx = ((Math.floor(Number(c['x'])) % P.W) + P.W) % P.W;
+                    const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c['y']))));
                     const city: Record<string, unknown> = { ...c, prov: Cv.provinceF[cy * P.W + cx] };
-                    delete city.seat;
+                    delete city['seat'];
                     return city;
                 });
                 const seatScores: ArrayLike<number> | undefined = plan.seatScores;
@@ -518,17 +519,17 @@
                     let bestIdx = -1, bestRank = -Infinity;
                     for (let ci = 0; ci < Cv.cities.length; ci++) {
                         const c = Cv.cities[ci] as Record<string, unknown>;
-                        if (!c || c.tier === 'site' || c.country !== pv.country || c.prov !== i)
+                        if (!c || c['tier'] === 'site' || c['country'] !== pv.country || c['prov'] !== i)
                             continue;
-                        const cx = ((Math.floor(Number(c.x)) % P.W) + P.W) % P.W;
-                        const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c.y))));
+                        const cx = ((Math.floor(Number(c['x'])) % P.W) + P.W) % P.W;
+                        const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c['y']))));
                         if (Cv.countryF[cy * P.W + cx] !== pv.country)
                             continue;
                         const coarseCell = (cy >> 1) * Cv.W + (cx >> 1);
-                        const rank = (c.capital === pv.country ? 1e15 : 0)
+                        const rank = (c['capital'] === pv.country ? 1e15 : 0)
                             + (coarseCell === pv.cell ? 1e12 : 0)
                             + (Number(seatScores?.[coarseCell]) || 0) * 1e6
-                            + (Number(c.pop) || 0);
+                            + (Number(c['pop']) || 0);
                         if (rank > bestRank) {
                             bestRank = rank;
                             bestIdx = ci;
@@ -648,7 +649,7 @@
                 if (used[s0])
                     continue;
                 used[s0] = 1;
-                const walk = (x: number, y: number): any => { const pts: any[] = []; for (;;) {
+                const walk = (x: number, y: number) => { const pts: any[] = []; for (;;) {
                     const l = adj.get(key(x, y));
                     let nx = -1;
                     for (const s of l)
@@ -678,7 +679,7 @@
                         pts[i][0] -= Math.round(dx / P.W) * P.W;
                 }
                 if (pts.length > 6)
-                    pts = pts.filter((p: any, k: number) => k % 3 === 0 || k === pts.length - 1);
+                    pts = pts.filter((_p: any, k: number) => k % 3 === 0 || k === pts.length - 1);
                 for (let it = 0; it < 3; it++) {
                     const np = [pts[0]];
                     for (let k = 0; k < pts.length - 1; k++) {
@@ -693,7 +694,7 @@
             return out;
         });
         const info = {
-            fromEarthCache: !!nextWorld.fromEarthCache, cacheWarning: nextWorld.cacheWarning,
+            fromEarthCache: !!nextWorld.fromEarthCache, fromSnapshot: !!nextWorld.fromSnapshot, cacheWarning: nextWorld.cacheWarning,
             ms: nextWorld.generationMs, maxE: P.maxE, minE: P.minE, polar: P.polar, newWorld: P.newWorld,
             hE: K.hE, fE: K.fE, plates: P.plates.length,
             terrain: cfg.terrainInput && P.terrainImport ? { sourceHash: P.terrainImport.sourceHash, intervention: P.terrainImport.intervention, elevationSource: P.terrainImport.elevationSource } : null,
@@ -843,7 +844,7 @@
     function scheduleHumanOverlays(nextWorld: any, Cv: any, D: any) {
         const { P, Cl, Hy } = nextWorld;
         // 国界与省界（逐类）
-        const cw = Cv.W, chh = Cv.H, st = Cv.country, pv = Cv.province, nm = Cv.nominal;
+        const cw = Cv.W, chh = Cv.H, st = Cv.country, nm = Cv.nominal;
         const cF = Cv.countryF, pF = Cv.provinceF, FW2 = P.W, iceAt = (f: number) => { const y = (f / FW2) | 0, x = f - y * FW2; return Cv.ice[(y >> 1) * cw + (x >> 1)]; };
         D.borders = {};
         // 国界、边疆线、省界：取自政区填色同一组界线曲线（edges.js，与历史时间线同一套算法），线与填色严丝合缝

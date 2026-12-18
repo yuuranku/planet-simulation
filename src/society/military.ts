@@ -135,7 +135,7 @@
                     target = i;
                     break;
                 }
-                const x = i % W, y = Math.floor(i / W), p = center(i), hi = half(i);
+                const x = i % W, y = Math.floor(i / W), hi = half(i);
                 for (let dy = -1; dy <= 1; dy++)
                     for (let dx = -1; dx <= 1; dx++) {
                         if (!dx && !dy || y + dy < 0 || y + dy >= H)
@@ -1087,7 +1087,7 @@
                         won = true;
                         S.outcome = posture === 'open' ? 'open' : 'surrender';
                         result = contact + (posture === 'open' ? 1 : 2 + 3 * random());
-                        combat = [.004, .01, (g: any) => true, 0];
+                        combat = [.004, .01, (_g: any) => true, 0];
                         att = attack;
                         def = G0;
                     }

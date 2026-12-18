@@ -15,7 +15,7 @@ function isCityWorkerGlobals(s: unknown): s is CityWorkerGlobals {
     return typeof s === 'object' && s !== null && 'WorldAtlasCitySite' in s && 'WorldAtlasCities' in s;
 }
 Object.assign(self, { window: self });
-importScripts('city-era.js?build=1711-fix7', 'city-character.js?build=1711-fix7', 'city-detail.js?build=1711-fix7', 'city-site-libs.js?build=1711-fix7', 'city-site.js?build=1711-fix7');
+importScripts('city-era.js?build=1711-fix8', 'city-character.js?build=1711-fix8', 'city-detail.js?build=1711-fix8', 'city-site-libs.js?build=1711-fix8', 'city-site.js?build=1711-fix8');
 self.onmessage = (event: MessageEvent): void => {
     const { id, recipe, siteContext, seed, grid } = event.data;
     try {

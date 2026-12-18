@@ -120,35 +120,35 @@
 
     function validate2(input: unknown): Package2 {
         check(json(input), '模组清单须为对象');
-        check(input.schema === PACKAGE_SCHEMA, '仅支持 schema 2 逻辑包');
-        const packageId = typeof input.id === 'string' ? input.id : '?';
+        check(input['schema'] === PACKAGE_SCHEMA, '仅支持 schema 2 逻辑包');
+        const packageId = typeof input['id'] === 'string' ? input['id'] : '?';
         for (const key of Object.keys(input)) check(fields2.has(key), '不支持的模组字段 ' + key + '，请检查拼写或升级游戏客户端');
         const projection: Record<string, unknown> = { schema: 1 };
         for (const key of declarativeKeys) if (input[key] !== undefined) projection[key] = input[key];
         const declarative = M.validate(projection);
-        const apiVersion = input.apiVersion;
+        const apiVersion = input['apiVersion'];
         if (apiVersion !== HOST_API) throw new Error(packageId + ' 需要宿主 API ' + HOST_API);
-        const logic = validateLogic(input.logic === undefined ? [] : input.logic, packageId);
-        const workerOverlay=input.workerOverlay;
+        const logic = validateLogic(input['logic'] === undefined ? [] : input['logic'], packageId);
+        const workerOverlay=input['workerOverlay'];
         if(workerOverlay!==undefined)check(typeof workerOverlay==='string'&&/^[0-9a-f]{64}$/.test(workerOverlay),'无效的推演模块摘要');
         const hooks: Hook[] = [];
-        if(input.framework!==undefined || input.hooks!==undefined){
-            check(input.framework===1 && Array.isArray(input.hooks) && input.hooks.length>0 && input.hooks.length<=48, '仅支持扩展框架 1 和 1–48 个挂钩');
-            for(const h of input.hooks){
-                check(json(h)&&Object.keys(h).every(k=>['key','mode','code'].includes(k))&&typeof h.key==='string'&&
-                    (h.mode==='before'||h.mode==='after'||h.mode==='replace')&&Array.isArray(h.code),'挂钩格式错误');
-                const code=h.code.slice();
-                hooks.push({key:h.key,mode:h.mode,code});
+        if(input['framework']!==undefined || input['hooks']!==undefined){
+            check(input['framework']===1 && Array.isArray(input['hooks']) && input['hooks'].length>0 && input['hooks'].length<=48, '仅支持扩展框架 1 和 1–48 个挂钩');
+            for(const h of input['hooks']){
+                check(json(h)&&Object.keys(h).every(k=>['key','mode','code'].includes(k))&&typeof h['key']==='string'&&
+                    (h['mode']==='before'||h['mode']==='after'||h['mode']==='replace')&&Array.isArray(h['code']),'挂钩格式错误');
+                const code=h['code'].slice();
+                hooks.push({key:h['key'],mode:h['mode'],code});
             }
             M.programs(hooks.map(h=>({...h,owner:declarative.id+'@'+declarative.version+'#hooks'})));
         }
-        const rulesFilled = json(input.rules) && Object.keys(input.rules).length > 0;
-        check(workerOverlay!==undefined || hooks.length>0 || logic.length > 0 || rulesFilled || input.libraries !== undefined || input.periods !== undefined || input.regions !== undefined || input.system !== undefined,
+        const rulesFilled = json(input['rules']) && Object.keys(input['rules']).length > 0;
+        check(workerOverlay!==undefined || hooks.length>0 || logic.length > 0 || rulesFilled || input['libraries'] !== undefined || input['periods'] !== undefined || input['regions'] !== undefined || input['system'] !== undefined,
             packageId + ' 逻辑包需要至少一项声明或逻辑模块');
         return Object.freeze({ ...declarative, schema: PACKAGE_SCHEMA, apiVersion, logic, ...(workerOverlay?{workerOverlay}:{}), ...(hooks.length?{framework:1,hooks}: {}) });
     }
     function validate(input: unknown): VersionedPackage {
-        if (json(input) && input.schema === PACKAGE_SCHEMA) return validate2(input);
+        if (json(input) && input['schema'] === PACKAGE_SCHEMA) return validate2(input);
         return M.validate(input);
     }
     function schemaOf(value: VersionedPackage): 1 | 2 {
@@ -167,7 +167,7 @@
     function evaluatePackages(items: unknown): readonly unknown[] {
         check(Array.isArray(items), '模组列表无效');
         return Object.freeze(items.filter(json).map((m) => {
-            if (m.schema !== PACKAGE_SCHEMA) return m;
+            if (m['schema'] !== PACKAGE_SCHEMA) return m;
             const out: Record<string, unknown> = { schema: 1 };
             for (const key of declarativeKeys) if (m[key] !== undefined) out[key] = m[key];
             return out;
@@ -252,10 +252,10 @@
     function workerFor(items: unknown):string {
         if(items===undefined)return '';
         check(Array.isArray(items),'无效的模组列表');
-        const chosen=items.filter(json).filter(m=>m.workerOverlay!==undefined);
+        const chosen=items.filter(json).filter(m=>m['workerOverlay']!==undefined);
         check(chosen.length<=1,'完整推演模块冲突，请仅保留一个版本，或先生成合并包');
         if(!chosen.length)return '';
-        const key=chosen[0].workerOverlay;
+        const key=chosen[0]['workerOverlay'];
         const installed=(G as typeof globalThis & { InstalledModWorker?:string }).InstalledModWorker;
         check(typeof key==='string' && /^[0-9a-f]{64}$/.test(key) && key===installed,
             '此组合需要匹配的本地推演模块，请使用作者提供的可信独立构建');
@@ -396,14 +396,14 @@
         check(manifestEntry.size<=65536,'mod.json 超过 64 KiB');
         let manifestRaw: unknown;
         try { manifestRaw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readEntry(bytes, manifestEntry))); } catch { throw Error('无法读取模组清单'); }
-        if (json(manifestRaw) && manifestRaw.schema !== 2) {
+        if (json(manifestRaw) && manifestRaw['schema'] !== 2) {
             return { mod: await M.unpack(bytes), files: new Map() };
         }
         // Resolve package-local resources before storage. Snapshots carry their normalized content.
         const resources=new Set<string>();
         let expanded=0;
-        if(json(manifestRaw) && manifestRaw.resources!==undefined){
-            const refs=manifestRaw.resources;
+        if(json(manifestRaw) && manifestRaw['resources']!==undefined){
+            const refs=manifestRaw['resources'];
             check(Array.isArray(refs)&&refs.length>0&&refs.length<=24,'resources 需包含 1–24 个文件');
             for(const path of refs){
                 check(typeof path==='string'&&/^(hooks|rules|regions|periods|libraries)\/[a-z][a-z0-9-]{0,47}\.json$/.test(path)&&!resources.has(path),'资源路径无效或重复 '+String(path));
@@ -424,7 +424,7 @@
                     manifestRaw[role]=[...(previous??[]),...data];
                 }
             }
-            delete manifestRaw.resources;
+            delete manifestRaw['resources'];
         }
         const mod = validate2(manifestRaw);
         const files = new Map<string, Uint8Array>();
@@ -453,14 +453,14 @@
     // Cheap routing probe so the schema-1 manager can point logic packages at the runtime dialog.
     // Convert runtime metric blocks into schema-1 style packages so the existing indicator/map-layer evaluator consumes them.
     function metricPackages(world: unknown): readonly unknown[] {
-        if (!json(world) || !json(world.modRuntime) || !Array.isArray(world.modRuntime.metrics)) return Object.freeze([]);
+        if (!json(world) || !json(world['modRuntime']) || !Array.isArray(world['modRuntime']['metrics'])) return Object.freeze([]);
         const out: unknown[] = [];
-        for (const raw of world.modRuntime.metrics) {
+        for (const raw of world['modRuntime']['metrics']) {
             if (out.length >= 32) break;
-            if (!json(raw) || typeof raw.modId !== 'string' || typeof raw.scope !== 'string' || !Array.isArray(raw.rows)) continue;
-            const id = 'runtime.' + digestBytes([raw.modId, raw.moduleKey ?? '', out.length]);
-            if (!idPattern.test(id) || id.length > 64 || !Array.isArray(raw.rows) || raw.rows.length === 0 || raw.rows.length > 32) continue;
-            out.push({ schema: 1, id, name: ('运行时指标 · ' + (raw.moduleKey ?? raw.modId)).slice(0, 100), version: '1.0.0', gameVersions: ['9999.0.0.0'], scope: raw.scope, system: raw.rows });
+            if (!json(raw) || typeof raw['modId'] !== 'string' || typeof raw['scope'] !== 'string' || !Array.isArray(raw['rows'])) continue;
+            const id = 'runtime.' + digestBytes([raw['modId'], raw['moduleKey'] ?? '', out.length]);
+            if (!idPattern.test(id) || id.length > 64 || !Array.isArray(raw['rows']) || raw['rows'].length === 0 || raw['rows'].length > 32) continue;
+            out.push({ schema: 1, id, name: ('运行时指标 · ' + (raw['moduleKey'] ?? raw['modId'])).slice(0, 100), version: '1.0.0', gameVersions: ['9999.0.0.0'], scope: raw['scope'], system: raw['rows'] });
         }
         return Object.freeze(out);
     }
@@ -469,7 +469,7 @@
         if (bytes[0] !== 80) {
             let raw: unknown;
             try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(bytes).replace(/^\uFEFF/, '')); } catch { throw Error('无法读取模组清单'); }
-            return json(raw) && raw.schema === PACKAGE_SCHEMA ? 2 : 1;
+            return json(raw) && raw['schema'] === PACKAGE_SCHEMA ? 2 : 1;
         }
         check(bytes[1] === 75, 'ZIP 文件头错误');
         const entries = zipEntries(bytes, 33);
@@ -478,7 +478,7 @@
         check(manifestEntry.size<=65536,'mod.json 超过 64 KiB');
         let raw: unknown;
         try { raw = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readEntry(bytes, manifestEntry))); } catch { throw Error('无法读取模组清单'); }
-        return json(raw) && raw.schema === PACKAGE_SCHEMA ? 2 : 1;
+        return json(raw) && raw['schema'] === PACKAGE_SCHEMA ? 2 : 1;
     }
 
     Object.assign(G, {

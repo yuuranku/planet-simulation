@@ -172,7 +172,7 @@
             for (const i of ranked) {
                 const x = (i % cW + .5) * f, y = (Math.floor(i / cW) + .5) * f;
                 const cos = Math.max(.18, Math.sin(Math.PI * y / (cH * f)));
-                if (nodes.some((n: any) => Math.hypot(delta(n.x - x, cW * f) * cos, n.y - y) < gap * f)) continue;
+                if (nodes.some((n: { x: number; y: number }) => Math.hypot(delta(n.x - x, cW * f) * cos, n.y - y) < gap * f)) continue;
                 add(x,y,i);
                 if (nodes.length === settings.nodes) break;
             }
@@ -180,7 +180,7 @@
     }
 
     function circulation(M: any, field: any, rng: any) {
-        const { cW, cH, f, nodes, settings, winds, mana, U, V, storms } = M;
+        const { cW, cH, nodes, settings, winds, mana, U, V, storms } = M;
         const { potential } = field;
         const influence = new Float32Array(potential.length);
         function swell(x: number, y: number, radius: number, height: number) {
@@ -612,7 +612,7 @@
             sampleRegions(M,sites);
             // 手绘禁魔区也应当压低风系读数，后续地脉寻路和人口承载使用同一份魔力。
             if (places.some((p: any)=>p.kind==='null')) {
-                for (let i=0;i<M.regions.length;i++) if (M.regions[i]===regionIds.null) {
+                for (let i=0;i<M.regions.length;i++) if (M.regions[i]===regionIds['null']) {
                     mana[i]*=.05;
                     for (const wind of M.winds) wind[i]*=.05;
                 }

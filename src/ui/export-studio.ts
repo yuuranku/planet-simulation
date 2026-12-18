@@ -206,10 +206,15 @@
     // ---------- 推演线程：条带渲染 ----------
     const BAND_PX = 1 << 22; // 每条约 400 万像素：内存稳、进度细
     const bandRows = (w: number): number => Math.max(8, Math.min(1024, Math.floor(BAND_PX / w)));
-    function renderBand(req: any): Promise<Uint8Array> {
-        let buf: any = null;
-        const p = app().render(req, (m: any) => { buf = m.buf; });
-        return p.then(() => new Uint8Array(buf.buffer || buf, 0, req.w * req.h * 4));
+    function renderBand(req: { w: number; h: number; [key: string]: unknown }): Promise<Uint8Array> {
+        let buf: ArrayBuffer | ArrayBufferView | null = null;
+        const p = app().render(req, (m: { buf?: ArrayBuffer | ArrayBufferView | null }) => { buf = m.buf ?? null; });
+        return p.then(() => {
+            if (!buf) throw new Error('渲染条带未返回像素数据');
+            const need = req.w * req.h * 4;
+            if (ArrayBuffer.isView(buf)) return new Uint8Array(buf.buffer, buf.byteOffset, Math.min(need, buf.byteLength));
+            return new Uint8Array(buf, 0, Math.min(need, buf.byteLength));
+        });
     }
     async function heightBand(req: any): Promise<any> {
         const m = await app().call('exportHeight', { req });
@@ -814,7 +819,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711r2');
+        const worker = new Worker('app/export-worker.js?build=1711r5');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {
@@ -929,7 +934,7 @@
                 borders.frontier && ctx.stroke(borders.frontier);
                 ctx.setLineDash([]);
             }
-            if (weather?.pressure && paths.isobars[weather.season]) {
+            if (weather?.pressure && paths?.isobars?.[weather.season]) {
               ctx.strokeStyle = 'rgba(90,100,120,.5)';
               ctx.lineWidth = 0.9 / k;
               ctx.stroke(paths.isobars[weather.season]);
@@ -954,9 +959,9 @@
           if (flags) {
             const view = { W: w.W, H: w.H, vw: ow, vh: height, dpr: 1, view: { x: -sh * k, y: -y, s: k } };
             const copies = sh ? [0, 1] : [-1, 0, 1], data = w.d;
-            if (weather.currents) G.MapView.drawCurrentPaths(ctx, view, data.currents);
-            if (weather.wind) G.MapView.drawWindArrows(ctx, view, copies, data.winds[weather.season], data.weatherGridWidth);
-            if (weather.pressure) G.MapView.drawPressureMarks(ctx, view, data.isobars[weather.season]?.ext, copies);
+            if (weather.currents && data.currents) G.MapView.drawCurrentPaths(ctx, view, data.currents);
+            if (weather.wind && data.winds?.[weather.season]) G.MapView.drawWindArrows(ctx, view, copies, data.winds[weather.season], data.weatherGridWidth);
+            if (weather.pressure && data.isobars?.[weather.season]) G.MapView.drawPressureMarks(ctx, view, data.isobars[weather.season]?.ext, copies);
           }
         };
     }
@@ -1191,6 +1196,7 @@
         }
         md.push('', '## 三、重大工程总录', '', '| 名称 | 类别 | 状态 | 主修国 | 长度/规模 | 年代 | 历史实效 |', '|---|---|---|---|---|---|---|');
         for (const k of wk) {
+            if (!G.PoiUI) break;
             // 工程段按地理走向排列，始修段不一定排在首位。
             const parts = (k.segs || []).map((_seg: any, i: number) => G.PoiUI.workProfile(k, i));
             if (!parts.length) {
@@ -1205,13 +1211,15 @@
         }
         md.push('', '## 四、自然胜景总录', '', '| 名称 | 类别 | 规模参数 | 圣地 / 概述 |', '|---|---|---|---|');
         for (const n of nt) {
+            if (!G.PoiUI) break;
             const { facts, metricLabel, metricVal, prose } = G.PoiUI.naturalProfile(a, n);
             const info = Object.fromEntries(facts);
             const holy = info['宗教圣地'] ? `宗教圣地：${info['宗教圣地']}。` : '';
             row(nameOf('natural:' + n.id, n.name), info['地貌分类'], `${metricLabel} ${metricVal}`, holy + prose);
         }
         const blob = new Blob([md.join('\n')], { type: 'text/markdown;charset=utf-8' });
-        save(blob, `${wName.replace(/[\\/:*?"<>|]/g, '_')}-奇观大工志.md`);
+        const safeWName = wName.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim().slice(0, 100) || '世界';
+        save(blob, `${safeWName}-奇观大工志.md`);
         status(`已导出《${esc(wName)} · 奇观大工志.md》`, 1);
     }
     G.ExportStudio = { open, _png: PngStream, _zip: zipStore, _state: () => S };

@@ -986,11 +986,11 @@ declare const G: any;
     const cityName = (i: any, y: any) => { const c = H.cities[i]; return c ? eraOf(c.names, y, c.name) : ''; };
     const provName = (v: any, y: any) => { const X = H.provinces[v]; return X ? eraOf(X.names, y, X.name) : ''; };
     const cultureDef = (id: any) => id >= 0 ? H.civs[id] : id <= -2 ? H.ancient[-2 - id] : null;
-    const cultureOwner = (c: any) => H.human.species.find((s: any) => s.id === c.species).label;
-    function cultureName(id: any) {
+    const cultureOwner = (c: { species?: string }) => H.human?.species?.find((s: { id: string; label?: string }) => s.id === c.species)?.label || '';
+    function cultureName(id: number) {
         const c = cultureDef(id);
         if (!c) return '尚未形成文化';
-        return H.human.species.length > 1 ? cultureOwner(c) + ' · ' + c.name : c.name;
+        return (H.human?.species?.length || 0) > 1 && cultureOwner(c) ? cultureOwner(c) + ' · ' + c.name : c.name;
     }
     const rulingCultureAt = (q: any, y: any) => eraOf(q.rulingCulture, y, -1);
     const polityAlive = (q: any, y: any) => !!q && y >= q.born && (q.died == null || y < q.died);

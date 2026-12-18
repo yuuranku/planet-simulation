@@ -101,11 +101,24 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
         return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
     }
 
+    const FETCH_TIMEOUT_MS = 30000;
+
+    async function fetchWithTimeout(path: string, init?: RequestInit, timeoutMs = FETCH_TIMEOUT_MS): Promise<Response> {
+        const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+        const timer = ctl ? setTimeout(() => ctl.abort(), timeoutMs) : null;
+        try {
+            const nextInit: RequestInit = ctl && !init?.signal ? { ...init, signal: ctl.signal } : (init || {});
+            return await G.fetch!(path, nextInit);
+        } finally {
+            if (timer !== null) clearTimeout(timer);
+        }
+    }
+
     async function nativePutBlob(blob: Blob): Promise<string | null> {
         if (typeof G.fetch !== 'function') return null;
         try {
             const hash = await sha256Blob(blob);
-            const resp = await G.fetch('/__planet_data__/blob/' + hash, { method: 'PUT', body: blob });
+            const resp = await fetchWithTimeout('/__planet_data__/blob/' + hash, { method: 'PUT', body: blob });
             return resp.ok ? hash : null;
         } catch { return null; }
     }
@@ -113,15 +126,21 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
     async function nativeGetBlob(hash: string): Promise<Blob | null> {
         if (typeof G.fetch !== 'function' || !HASH_RE.test(hash)) return null;
         try {
-            const resp = await G.fetch('/__planet_data__/blob/' + hash, { cache: 'no-store' });
-            return resp.ok ? await resp.blob() : null;
+            const resp = await fetchWithTimeout('/__planet_data__/blob/' + hash, { cache: 'no-store' });
+            if (!resp.ok) return null;
+            const blob = await resp.blob();
+            if (G.crypto?.subtle) {
+                const actual = await sha256Blob(blob);
+                if (actual !== hash) return null;
+            }
+            return blob;
         } catch { return null; }
     }
 
     async function nativePutManifest(signature: string, manifest: NativeSnapshotManifest): Promise<boolean> {
         if (typeof G.fetch !== 'function') return false;
         try {
-            const resp = await G.fetch('/__planet_data__/kv/snapshots/' + encodeURIComponent(signature), {
+            const resp = await fetchWithTimeout('/__planet_data__/kv/snapshots/' + encodeURIComponent(signature), {
                 method: 'PUT',
                 body: JSON.stringify(manifest)
             });
@@ -132,13 +151,23 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
     async function nativeGetManifest(signature: string): Promise<NativeSnapshotManifest | null> {
         if (typeof G.fetch !== 'function') return null;
         try {
-            const resp = await G.fetch('/__planet_data__/kv/snapshots/' + encodeURIComponent(signature), { cache: 'no-store' });
+            const resp = await fetchWithTimeout('/__planet_data__/kv/snapshots/' + encodeURIComponent(signature), { cache: 'no-store' });
             if (!resp.ok) return null;
             const parsed: unknown = await resp.json();
-            if (!parsed || typeof parsed !== 'object') return null;
+            if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return null;
             const obj = parsed as Partial<NativeSnapshotManifest>;
-            if (obj.version !== 1 || obj.signature !== signature || typeof obj.bodyHash !== 'string' || !Array.isArray(obj.packed) || !obj.archives || typeof obj.archives !== 'object') {
+            if (obj.version !== 1 || obj.signature !== signature || typeof obj.bodyHash !== 'string' || !HASH_RE.test(obj.bodyHash) || !Array.isArray(obj.packed) || !obj.archives || typeof obj.archives !== 'object' || Array.isArray(obj.archives)) {
                 return null;
+            }
+            for (const item of obj.packed) {
+                if (!item || typeof item !== 'object' || typeof item.type !== 'string' || typeof item.hash !== 'string' || !HASH_RE.test(item.hash)) {
+                    return null;
+                }
+            }
+            for (const list of Object.values(obj.archives)) {
+                if (!Array.isArray(list) || list.some(h => typeof h !== 'string' || !HASH_RE.test(h))) {
+                    return null;
+                }
             }
             return obj as NativeSnapshotManifest;
         } catch { return null; }
@@ -147,17 +176,20 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
     async function nativeDeleteManifest(signature: string): Promise<boolean> {
         if (typeof G.fetch !== 'function') return false;
         try {
-            const resp = await G.fetch('/__planet_data__/kv/snapshots/' + encodeURIComponent(signature), { method: 'DELETE' });
+            const resp = await fetchWithTimeout('/__planet_data__/kv/snapshots/' + encodeURIComponent(signature), { method: 'DELETE' });
             return resp.ok;
         } catch { return false; }
     }
 
     function bytesToBase64(bytes: Uint8Array): string {
-        let bin = '';
+        const chunks: string[] = [];
         for (let i = 0; i < bytes.length; i += 0x8000) {
-            bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+            const end = Math.min(i + 0x8000, bytes.length);
+            let part = '';
+            for (let j = i; j < end; j++) part += String.fromCharCode(bytes[j]);
+            chunks.push(part);
         }
-        return btoa(bin);
+        return btoa(chunks.join(''));
     }
 
     function base64ToBytes(b64: string): Uint8Array {
@@ -184,6 +216,11 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
                 if (undefIdx < 0) { undefIdx = table.length; table.push(['u']); }
                 return [undefIdx];
             }
+            if (typeof value === 'bigint') {
+                const idx = table.length;
+                table.push(['bi', value.toString()]);
+                return [idx];
+            }
             if (typeof value !== 'object') {
                 if (undefIdx < 0) { undefIdx = table.length; table.push(['u']); }
                 return [undefIdx];
@@ -195,10 +232,17 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
             table.push(null);
             if (Array.isArray(value)) {
                 table[idx] = ['a', value.map(encodeVal)];
+            } else if (Object.prototype.toString.call(value) === '[object Date]') {
+                table[idx] = ['dt', (value as Date).getTime()];
+            } else if (Object.prototype.toString.call(value) === '[object RegExp]') {
+                table[idx] = ['re', (value as RegExp).source, (value as RegExp).flags];
             } else if (value instanceof Set) {
                 table[idx] = ['s', [...value].map(encodeVal)];
             } else if (value instanceof Map) {
                 table[idx] = ['m', [...value.entries()].map(([k, v]) => [encodeVal(k), encodeVal(v)])];
+            } else if (Object.prototype.toString.call(value) === '[object DataView]') {
+                const dv = value as DataView;
+                table[idx] = ['dv', bytesToBase64(new Uint8Array(dv.buffer, dv.byteOffset, dv.byteLength))];
             } else if (ArrayBuffer.isView(value)) {
                 table[idx] = ['ta', value.constructor.name, bytesToBase64(new Uint8Array(value.buffer, value.byteOffset, value.byteLength))];
             } else if (value instanceof ArrayBuffer) {
@@ -224,12 +268,20 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
             else if (kind === 's') instances[i] = new Set<unknown>();
             else if (kind === 'm') instances[i] = new Map<unknown, unknown>();
             else if (kind === 'u') instances[i] = undefined;
+            else if (kind === 'bi') instances[i] = BigInt(String(entry[1]));
+            else if (kind === 'dt') instances[i] = new Date(Number(entry[1]));
+            else if (kind === 're') instances[i] = new RegExp(String(entry[1]), String(entry[2] ?? ''));
             else if (kind === 'n') instances[i] = entry[1] === 'NaN' ? NaN : entry[1] === 'Infinity' ? Infinity : -Infinity;
             else if (kind === 'ab') {
                 const bytes = base64ToBytes(String(entry[1]));
                 const buf = new ArrayBuffer(bytes.byteLength);
                 new Uint8Array(buf).set(bytes);
                 instances[i] = buf;
+            } else if (kind === 'dv') {
+                const bytes = base64ToBytes(String(entry[1]));
+                const buf = new ArrayBuffer(bytes.byteLength);
+                new Uint8Array(buf).set(bytes);
+                instances[i] = new DataView(buf);
             } else if (kind === 'ta') {
                 const Ctor = ARRAY_CTORS[String(entry[1])];
                 if (!Ctor) throw new Error('快照包含未知数组类型：' + String(entry[1]));
@@ -317,6 +369,8 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
             if (seen.has(value)) return seen.get(value);
             const leaf = replace(value);
             if (leaf !== undefined) { seen.set(value, leaf); return leaf; }
+            const tag = Object.prototype.toString.call(value);
+            if (tag === '[object Date]' || tag === '[object RegExp]') return value;
             if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer || value instanceof Blob) return value;
             const out: unknown = Array.isArray(value) ? new Array<unknown>(value.length) : value instanceof Set ? new Set<unknown>() : value instanceof Map ? new Map<unknown, unknown>() : {};
             seen.set(value, out);
@@ -372,11 +426,16 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
         let missing = false;
         await eachPair(manifest.packed, async ({ type, hash }, i) => {
             if (missing) return;
-            const Ctor = ARRAY_CTORS[type];
-            if (!Ctor) throw new Error('快照包含未知数组类型：' + type);
             const blob = await nativeGetBlob(hash);
             if (!blob) { missing = true; return; }
-            arrays[i] = new Ctor(await new Response(expandStream(blob)).arrayBuffer());
+            const buf = await new Response(expandStream(blob)).arrayBuffer();
+            if (type === 'DataView') {
+                arrays[i] = new DataView(buf);
+                return;
+            }
+            const Ctor = ARRAY_CTORS[type];
+            if (!Ctor) throw new Error('快照包含未知数组类型：' + type);
+            arrays[i] = new Ctor(buf);
         });
         if (missing) return null;
         const world = graph(body, (value: object) => {
@@ -437,9 +496,14 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
         if (!data || data.signature !== signature) return null;
         const arrays: ArrayBufferView[] = [];
         await eachPair(data.packed, async ({ type, bytes }, i) => {
+            const buf = await new Response(expandStream(bytes)).arrayBuffer();
+            if (type === 'DataView') {
+                arrays[i] = new DataView(buf);
+                return;
+            }
             const Ctor = ARRAY_CTORS[type];
             if (!Ctor) throw new Error('快照包含未知数组类型：' + type);
-            arrays[i] = new Ctor(await new Response(expandStream(bytes)).arrayBuffer());
+            arrays[i] = new Ctor(buf);
         });
         const world = graph(data.body, (value: object) => {
             const hit = (value as Record<string, unknown>)['worldArray'];

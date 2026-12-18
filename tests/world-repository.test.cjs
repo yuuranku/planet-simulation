@@ -725,10 +725,89 @@ test("purgeOrphans：删除前按全部现存世界复核，共享块绝不误�
     assert.equal(legacyAssets.has(HASH_B), false);
     assert.equal(legacyPhotos.has("ph-orphan"), false);
     assert.equal(legacyDrafts.has("d-orphan"), false);
-    assert.deepEqual(nativeDeletes, ["/__planet_data__/blob/" + HASH_B]);
+    assert.deepEqual(nativeDeletes, [
+        "/__planet_data__/blob/" + HASH_B,
+        "/__planet_data__/kv/photos/ph-orphan",
+        "/__planet_data__/kv/drafts/d-orphan"
+    ]);
 
     // 再次清理无孤儿
     const again = plain(await repo.purgeOrphans([w1, w2], { w1: "d-shared" }));
     assert.equal(again.totalCount, 0);
     assert.equal(again.freedBytes, 0);
+});
+
+test("collectOrphans：原生模式下保护快照分块、地球档案与活跃创作草稿不被误删", async () => {
+    const snapBody = "1".repeat(64);
+    const snapPacked = "2".repeat(64);
+    const snapArch = "3".repeat(64);
+    const earthRef = "4".repeat(64);
+    const activeDraftHash = "5".repeat(64);
+    const orphanBlob = "6".repeat(64);
+    const allBlobs = [snapBody, snapPacked, snapArch, earthRef, activeDraftHash, orphanBlob];
+    const kv = new Map([
+        ["world-store/earth-reference-hash", earthRef],
+        ["snapshots/w1\x001.4.11\x00hv1|sig", JSON.stringify({
+            version: 1, signature: "w1\x001.4.11\x00hv1|sig",
+            bodyHash: snapBody, packed: [{ type: "Float32Array", hash: snapPacked }], archives: { campaigns: [snapArch] }
+        })],
+        ["drafts/draft-active", JSON.stringify({ id: "draft-active", hash: activeDraftHash })],
+        ["drafts/draft-stale", JSON.stringify({ id: "draft-stale", hash: orphanBlob })]
+    ]);
+    const ctx = {
+        console, Blob, Uint8Array, ArrayBuffer, TextEncoder, Map, Set, URL, AbortController, setTimeout, clearTimeout,
+        localStorage: { getItem: (k) => (k === "planet-creation-list-v1" ? JSON.stringify([{ id: "draft-active" }]) : null) },
+        fetch: async (url) => {
+            if (url === "/__planet_data__/ping") return new Response("ok", { status: 200 });
+            if (url === "/__planet_data__/blob") return new Response(JSON.stringify(allBlobs), { status: 200 });
+            if (url === "/__planet_data__/kv/photos") return new Response("[]", { status: 200 });
+            if (url === "/__planet_data__/kv/world-store/earth-reference-hash") {
+                return new Response(kv.get("world-store/earth-reference-hash"), { status: 200 });
+            }
+            if (url === "/__planet_data__/kv/snapshots?values=1") {
+                return new Response(JSON.stringify([{ key: "w1\x001.4.11\x00hv1|sig", value: kv.get("snapshots/w1\x001.4.11\x00hv1|sig"), sha256: "0".repeat(64) }]), { status: 200 });
+            }
+            if (url === "/__planet_data__/kv/drafts?values=1") {
+                return new Response(JSON.stringify([
+                    { key: "draft-active", value: kv.get("drafts/draft-active"), sha256: "0".repeat(64) },
+                    { key: "draft-stale", value: kv.get("drafts/draft-stale"), sha256: "0".repeat(64) }
+                ]), { status: 200 });
+            }
+            return new Response(null, { status: 404 });
+        }
+    };
+    ctx.window = ctx;
+    vm.runInNewContext(src, ctx, { filename: "world-repository.js" });
+    const orphans = plain(await ctx.WorldRepository.collectOrphans([], {}));
+    assert.deepEqual(orphans.contents, [orphanBlob]);
+    assert.deepEqual(orphans.drafts, ["draft-stale"]);
+});
+
+test("ensureNativePrimary：已存在 native-source-v1 标记时不再从旧浏览器库复活已删世界", async () => {
+    const kv = new Map([
+        ["meta/native-source-v1", JSON.stringify({ version: 1, verified: true })],
+        ["world-store/worlds", "[]"]
+    ]);
+    const writes = [];
+    const ctx = {
+        console, Blob, Uint8Array, ArrayBuffer, TextEncoder, Map, Set, AbortController, setTimeout, clearTimeout,
+        fetch: async (url, init = {}) => {
+            const method = (init.method || "GET").toUpperCase();
+            if (url === "/__planet_data__/ping") return new Response("ok", { status: 200 });
+            if (method === "PUT") { writes.push(url); return new Response(null, { status: 201 }); }
+            if (url.startsWith("/__planet_data__/kv/")) {
+                const rest = url.slice("/__planet_data__/kv/".length);
+                const slash = rest.indexOf("/");
+                const k = slash >= 0 ? rest.slice(0, slash) + "/" + decodeURIComponent(rest.slice(slash + 1)) : rest;
+                return kv.has(k) ? new Response(kv.get(k), { status: 200 }) : new Response(null, { status: 404 });
+            }
+            return new Response("[]", { status: 200 });
+        }
+    };
+    ctx.window = ctx;
+    vm.runInNewContext(src, ctx, { filename: "world-repository.js" });
+    const res = plain(await ctx.WorldRepository.ensureNativePrimary({ worlds: [rec("deleted-world")] }));
+    assert.equal(res.active, true);
+    assert.equal(res.migrated, false);
+    assert.deepEqual(writes, []);
 });

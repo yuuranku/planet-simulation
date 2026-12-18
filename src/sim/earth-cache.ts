@@ -127,6 +127,7 @@ interface EarthCacheScope {
     async function saveLegacy(key: unknown, world: EarthWorld): Promise<void> {
         const mil = world.Hc?.Pol?.military;
         const root: Record<string, unknown> = { K: world.K, Cl: world.Cl, Hy: world.Hy, Cv: world.Cv, historyCv: world.historyCv, Hc: world.Hc, generationMs: world.generationMs };
+        if (world.M !== undefined) root['M'] = world.M;
         const arrays: ArrayBufferView[] = [], packed: EarthPacked[] = [], archives: Record<string, Blob[]> = {};
         const exclude = new Set<object>();
         if (mil) for (const name of LOGS) { const v = mil[name]; if (v && typeof v === 'object') exclude.add(v); }
@@ -199,14 +200,20 @@ interface EarthCacheScope {
     async function save(key: unknown, world: EarthWorld): Promise<void> {
         if (G.WorldSnapshot) {
             await G.WorldSnapshot.save(String(key), world);
-            const db = await open();
-            await new Promise<void>((resolve, reject) => {
-                const tx = db.transaction('world', 'readwrite');
-                tx.objectStore('world').put(key, 'signature');
-                tx.oncomplete = () => resolve();
-                tx.onerror = () => reject(tx.error || new Error('个人地球签名未写入'));
-                tx.onabort = () => reject(tx.error || new Error('个人地球签名中断'));
-            });
+            if (!G.indexedDB) return;
+            try {
+                const db = await open();
+                await new Promise<void>((resolve, reject) => {
+                    const tx = db.transaction('world', 'readwrite');
+                    tx.objectStore('world').put(key, 'signature');
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error || new Error('个人地球签名未写入'));
+                    tx.onabort = () => reject(tx.error || new Error('个人地球签名中断'));
+                });
+            } catch (err: unknown) {
+                // 通用快照已写入成功（含原生模式），IDB 签名仅服务于旧备份读回，失败不应误报缓存失败。
+                console.warn('[EarthCache] 写入兼容签名失败，已保留快照：', err);
+            }
             return;
         }
         await saveLegacy(key, world);

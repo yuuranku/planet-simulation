@@ -135,12 +135,12 @@
             }
             if (s && s[1] > 0) {
                 const c = bigCity(X, [s[1]], y);
-                see = { seat: s[1], city: c >= 0 ? X.cityName(c, y) : '', exile: d.head === 'spiritual' && s[1] !== F.origin, title: CH.headTitle };
+                see = { seat: s[1], city: c >= 0 ? X.cityName(c, y) : '', exile: d?.head === 'spiritual' && s[1] !== F.origin, title: CH.headTitle };
             }
             else if (s)
                 see = { seat: -1, title: CH.headTitle };
-            head = CH.heads.find((h: any) => h.from <= y && (h.to === null || h.to > y)) || null;
-            if (d.head === 'temporal' && see && see.seat > 0 && head && head.polity !== undefined) {
+            head = CH.heads.find((h: { from: number; to: number | null }) => h.from <= y && (h.to === null || h.to > y)) || null;
+            if (d?.head === 'temporal' && see && see.seat > 0 && head && head.polity !== undefined) {
                 const c = X.capAt(head.polity, y);
                 if (c)
                     see = { seat: c[2], city: X.cityName(c[1], y), exile: false, title: CH.headTitle };

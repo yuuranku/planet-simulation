@@ -455,7 +455,7 @@
                 const have = cityRegs[k].slice();
                 while (need > 0 && cand.length) {
                     let bi = -1, bs = -Infinity;
-                    cand.forEach((r: any, i: any) => {
+                    cand.forEach((r: number, i: number) => {
                         let d = 4000;
                         for (const o of have)
                             d = Math.min(d, km(r, o));
@@ -465,6 +465,7 @@
                             bi = i;
                         }
                     });
+                    if (bi < 0) break;
                     const r = cand.splice(bi, 1)[0];
                     let since = D.E;
                     for (let i = Pol.own.off[r]; i < Pol.own.off[r + 1]; i++)
@@ -542,7 +543,7 @@
         const ancientCulture = new Map();
         const registerAncient = (c: number) => { if (c > -2 || ancientCulture.has(c))
             return; const a = Hc.D.ancient[-2 - c]; if (!a)
-            throw new Error('历史文化引用无效'); const ci = Cv.cultures.length; ancientCulture.set(c, ci); Cv.cultures.push({ name: a.name, species: a.species, libraryId: a.libId, style: a.libObj && a.libObj.label || a.lib, subsistence: a.type, library: a.libObj && a.libObj.label || a.lib, ancient: -2 - c }); if (Array.isArray(h.civLib)) h.civLib[ci] = a.libObj || null; };
+            throw new Error('历史文化引用无效'); const ci = Cv.cultures.length; ancientCulture.set(c, ci); Cv.cultures.push({ name: a.name, species: a.species, libraryId: a.libId, style: a.libObj && a.libObj.label || a.lib, subsistence: a.type, library: a.libObj && a.libObj.label || a.lib, ancient: -2 - c }); if (Array.isArray(h.civLib) && a.libObj) h.civLib[ci] = a.libObj; };
         for (let r = 1; r <= R.nR; r++)
             registerAncient(end.cult[r]);
         for (const country of end.countries)

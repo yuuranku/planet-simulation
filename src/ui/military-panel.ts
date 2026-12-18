@@ -9,15 +9,37 @@
     const date = (t: number) => `第 ${Math.floor(month(t) / 12)} 年 · ${month(t) % 12 + 1} 月`;
     const dateShort = (t: number) => `${Math.floor(month(t) / 12)}.${String(month(t) % 12 + 1).padStart(2, '0')}`;
     const cutoff = (t: number) => (month(t) + 1) / 12 - 1e-7;
-    function atMonth(c: any, t: number, options: any) {
-        if (c.motion) {
+    const decodedMotion = new WeakMap<object, unknown[]>();
+    function parseRgbColor(col: string): [number, number, number] {
+        const s = String(col || '').trim();
+        const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+        if (hex) {
+            const h = hex[1];
+            if (h.length === 3) return [parseInt(h[0] + h[0], 16), parseInt(h[1] + h[1], 16), parseInt(h[2] + h[2], 16)];
+            return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+        }
+        const nums = s.match(/\d+/g);
+        if (nums && nums.length >= 3) return [Number(nums[0]), Number(nums[1]), Number(nums[2])];
+        return [120, 110, 95];
+    }
+    function timelineOf(c: { motion?: ArrayLike<number> | null; timeline?: unknown[] }): unknown[] {
+        if (Array.isArray(c.timeline) && c.timeline.length) return c.timeline;
+        if (!c.motion) return [];
+        let timeline = decodedMotion.get(c);
+        if (!timeline) {
             const m = c.motion;
-            c.timeline = [];
+            timeline = [];
             for (let i = 0; i < m.length; i += 6)
-                c.timeline.push({ at: m[i], phase: m[i + 1], attacker: { progress: m[i + 2], active: m[i + 3] },
+                timeline.push({ at: m[i], phase: m[i + 1], attacker: { progress: m[i + 2], active: m[i + 3] },
                     defender: { progress: m[i + 4], active: m[i + 5] } });
-            c.motion = null;
-            c.events = [];
+            decodedMotion.set(c, timeline);
+        }
+        return timeline;
+    }
+    function atMonth(c: { motion?: ArrayLike<number> | null; timeline?: unknown[]; events?: unknown[]; [key: string]: unknown }, t: number, options?: { includeEnded?: boolean }) {
+        if (c.motion) {
+            const timeline = timelineOf(c);
+            return G.Military.atTime({ ...c, timeline, events: Array.isArray(c.events) ? c.events : [] }, cutoff(t), options);
         }
         return G.Military.atTime(c, cutoff(t), options);
     }
@@ -252,8 +274,8 @@
     function participantSide(c: any, matches: (p: any) => boolean) {
         if (matches(c.attacker)) return 'attacker';
         if (c.defender >= 0 && matches(c.defender)) return 'defender';
-        if (c.allies?.attacker.some((a: any) => matches(a.p))) return 'attacker';
-        if (c.allies?.defender.some((a: any) => matches(a.p))) return 'defender';
+        if (c.allies?.attacker?.some((a: { p: number }) => matches(a.p))) return 'attacker';
+        if (c.allies?.defender?.some((a: { p: number }) => matches(a.p))) return 'defender';
         return null;
     }
     const involves = (c: any, matches: (p: any) => boolean) => participantSide(c, matches) !== null;
@@ -262,9 +284,9 @@
     function nationalDeaths(c: any, side: string, p: number) {
         const allies = c.allies?.[side] || [];
         if (c[side] !== p)
-            return allies.find((a: any) => a.p === p).deaths;
+            return allies.find((a: { p: number; deaths?: number }) => a.p === p)?.deaths ?? 0;
         const d = c.forces[side].deaths;
-        return d.combat + d.disease + d.starvation - allies.reduce((sum: any, a: any) => sum + a.deaths, 0);
+        return d.combat + d.disease + d.starvation - allies.reduce((sum: number, a: { deaths?: number }) => sum + (a.deaths || 0), 0);
     }
     function verdict(c: any, state: any, side: string | null) {
         if (!state?.finished)
@@ -362,7 +384,7 @@
         const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .62 : r;
         pts.push(`${(cx + Math.cos(a) * rr).toFixed(1)},${(cy + Math.sin(a) * rr).toFixed(1)}`);
     } return `<polygon points="${pts.join(' ')}" fill="#f7f5f1" stroke="#6c665d" stroke-width="2.4" stroke-linejoin="round"/>`; }
-    function flag(x: number, y: number, col: string, white = false) { return `<path d="M${x} ${y}v-18" stroke="#4b463f" stroke-width="1.3"/><path d="M${x} ${y - 18}h12l-3 4 3 4h-12z" fill="${white ? '#fff' : col}" stroke="${white ? '#8a8378' : shade((col.match(/\d+/g) as string[]).map(Number), .6)}" stroke-width=".9"/>`; }
+    function flag(x: number, y: number, col: string, white = false) { return `<path d="M${x} ${y}v-18" stroke="#4b463f" stroke-width="1.3"/><path d="M${x} ${y - 18}h12l-3 4 3 4h-12z" fill="${white ? '#fff' : col}" stroke="${white ? '#8a8378' : shade(parseRgbColor(col), .6)}" stroke-width=".9"/>`; }
     function formation(H: any, c: any, state: any) {
         const A = c.forces.attacker, D = c.forces.defender, ca = rgbOf(H, c.attacker), cd = rgbOf(H, c.defender), ka = colorOf(H, c.attacker), kd = colorOf(H, c.defender);
         const t = state.time, ph = state.phase, done = state.finished, won = c.status === 'won', pre = ph === 'muster' || ph === 'march';
@@ -665,5 +687,5 @@
       ${aid ? `<p class="wr-tiny">主力参战 ${rows.length - aid} 场 · 出兵援盟 ${aid} 场（援攻 ${aidAttack}，援守 ${aidDefense}）</p>` : ''}
       ${recent.map(c => campaign(H, c, { time: year, perspective: polityId })).join('') || '<p class="tf-none">截至此月没有战役记录。</p>'}${rows.length > 20 ? '<p class="tf-none">只列最近 20 场；拖动时间轴可查看更早的战报。</p>' : ''}</section>`;
     }
-    G.MilitaryUI = { render, campaign, involves, name, date, dateShort, phaseLabel, atMonth, title, placeName, short, colorOf, msysAt, armyAt, movesAt, siegesOf, garrisonOf, sysName, unitName, SIEGE_OUT, POSTURE };
+    G.MilitaryUI = { render, campaign, involves, name, date, dateShort, phaseLabel, atMonth, timelineOf, title, placeName, short, colorOf, msysAt, armyAt, movesAt, siegesOf, garrisonOf, sysName, unitName, SIEGE_OUT, POSTURE };
 })(typeof window !== 'undefined' ? window : globalThis);

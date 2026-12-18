@@ -1186,7 +1186,7 @@
         for (const layer of C.LABELS)
             if (S.sel[layer] != null && !C.entity(d, layer, S.sel[layer]))
                 S.sel[layer] = null;
-        if (S.sel.language != null && C.entity(d, 'language', S.sel.language)?.culture !== S.sel.culture) S.sel.language = null;
+        if (S.sel.culture != null && S.sel.language != null && C.entity(d, 'language', S.sel.language)?.culture !== S.sel.culture) S.sel.language = null;
         if (S.provCountry != null && !C.entity(d, 'country', S.provCountry))
             S.provCountry = null;
         if (r.type === 'cityMove' && S.step === 'province' && S.city != null)
@@ -1194,13 +1194,26 @@
         changed(kindOf(r), r.type === 'terrain' ? r.rect : null, r, dir);
         setPending(differsFromBase());
     }
-    function undo() { const r = S.undo.pop(); if (!r) {
-        toast('没有可撤销的操作');
-        return;
-    } C.applyRecord(doc(), r, -1); S.redo.push(r); refreshAfterUndo(r, -1); }
-    function redo() { const r = S.redo.pop(); if (!r)
-        return; C.applyRecord(doc(), r, 1); S.undo.push(r); refreshAfterUndo(r, 1); }
-    function analysisLakes(st: any) {
+    function undo() {
+        const r = S.undo[S.undo.length - 1];
+        if (!r) {
+            toast('没有可撤销的操作');
+            return;
+        }
+        C.applyRecord(doc(), r, -1);
+        S.undo.pop();
+        S.redo.push(r);
+        refreshAfterUndo(r, -1);
+    }
+    function redo() {
+        const r = S.redo[S.redo.length - 1];
+        if (!r) return;
+        C.applyRecord(doc(), r, 1);
+        S.redo.pop();
+        S.undo.push(r);
+        refreshAfterUndo(r, 1);
+    }
+    function analysisLakes(st: { doc: { generatedLakes?: unknown; currentLakes?: unknown; terrainRev?: number }; baseDoc?: { currentLakes?: unknown }; lakePreviewRev?: number; lakePreview?: { lake?: unknown } }) {
         const lakes = st.doc.generatedLakes || st.doc.currentLakes || st.baseDoc?.currentLakes;
         if (!lakes)
             return null;
@@ -1407,7 +1420,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711r2');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711r5');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

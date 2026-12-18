@@ -48,7 +48,7 @@
         };
         return null;
     }
-    function build(P: any,cfg: any,seed: number,free: any,count: number=1,placement: any) {
+    function build(P: any, cfg: any, seed: number, free?: (x: number, y: number, radius: number) => boolean, count: number = 1, placement?: { x?: number; y?: number; radius?: number }) {
         const kind=cfg.magic.ancient, {elev,W,H}=P;
         const random=G.Noise.mulberry32(seed);
         const age=random(), relief=profile(kind,age);
@@ -82,7 +82,7 @@
             const row=y+j;
             if(row<0 || row>=H)continue;
             for(let i=-sx;i<=sx;i++) {
-            const col=(x+i+W)%W, index=row*W+col, old=elev[index];
+            const col = (((x + i) % W) + W) % W, index = row * W + col, old = elev[index];
             if(old<=0)continue;
             const [u,v]=f.local(i,j), d=Math.hypot(u,v);
             if(d>=1.16)continue;

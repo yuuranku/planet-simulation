@@ -52,7 +52,7 @@
                         const base = await GWor.WorldSnapshot.read(m.snapshotSignature).catch(() => null);
                         if (myEpoch !== genEpoch)
                             return;
-                        generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key: m.snapshotSignature, base, epoch: myEpoch, snapshot: true });
+                        await generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key: m.snapshotSignature, base, epoch: myEpoch, snapshot: true });
                     };
                     run().catch((error: unknown) => {
                         if (myEpoch !== genEpoch)
@@ -69,7 +69,7 @@
                 if (!world)
                     throw Error('当前没有打开的世界');
                 const t0 = Date.now();
-                const progress = (stage: any, f: any) => post({ type: 'progress', stage, f });
+                const progress = (stage: string, f: number) => post({ type: 'progress', stage, f });
                 const prevCfg = world.cfg, prevCount = prevCfg?.soloRolls?.[m.topic] | 0;
                 try {
                     world.cfg = m.cfg;

@@ -77,7 +77,7 @@ interface MapImportScope {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise<any>((resolve, reject) => {
-            const worker = new Worker('app/image-import-worker.js?build=1711r2');
+            const worker = new Worker('app/image-import-worker.js?build=1711r5');
             let finished = false;
             const done = (error?: unknown, value?: unknown) => { if (finished)
                 return; finished = true; worker.terminate(); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };
@@ -353,12 +353,14 @@ interface MapImportScope {
         try {
             message(st, '正在按世界设置适配高度图…');
             const blob = await G.WorldAssets.get(m.source.asset.hash);
-            const result = await processFile(new File([blob], m.source.asset.name, { type: m.source.asset.mime }), grid, { method, signal: controller.signal, onProgress: (text: any) => { if (serial === d.serial)
+            const result = await processFile(new File([blob], m.source.asset.name, { type: m.source.asset.mime }), grid, { method, signal: controller.signal, onProgress: (text: string) => { if (serial === d.serial)
                     message(st, text); } });
             if (serial !== d.serial)
                 throw new DOMException('图片处理已取消', 'AbortError');
+            const seaMax = Math.max(1, 2 ** result.input.bitDepth - 2);
+            const seaGray = Math.max(1, Math.min(seaMax, Math.round(seaPercent(m) * (2 ** result.input.bitDepth - 1) / 100)));
             const input = G.TerrainImport.validateInput({ ...result.input,
-                seaGray: Math.round(seaPercent(m) * (2 ** result.input.bitDepth - 1) / 100), minElevation: m.minElevation, maxElevation: m.maxElevation, invert: m.invert,
+                seaGray, minElevation: m.minElevation, maxElevation: m.maxElevation, invert: m.invert,
                 intervention: m.intervention, protectCoast: m.protectCoast, protectIslands: m.protectIslands, protectLakes: m.protectLakes, regions: m.regions });
             st.terrainInput = d.input = input;
             d.gray = result.gray;

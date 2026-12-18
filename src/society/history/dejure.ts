@@ -78,8 +78,8 @@
                 pasR[r] = TR.pasture[r] || 0;
                 rivR[r] = (TR.river[r] || 0) >= 3 ? 1 : 0;
             }
-            ord.sort((a,b: any) => raw[a] - raw[b] || a - b);
-            ord.forEach((r: any,i: any) => rugR[r] = ord.length > 1 ? i / (ord.length - 1) : 0.5);
+            ord.sort((a: number, b: number) => raw[a] - raw[b] || a - b);
+            ord.forEach((r: number, i: number) => rugR[r] = ord.length > 1 ? i / (ord.length - 1) : 0.5);
         }
         const STEPPE = 0.45;
         const cx = I.cx, cy = I.cy, FW = I.FW || 0;
@@ -1191,7 +1191,7 @@
                     if (seen.has(k))
                         continue; // 隔开的王国：与上层法统接壤则退回上层，否则独立
                     let to = -1;
-                    for (let par = X.parent; par >= 0 && to < 0; par = T[par].parent)
+                    for (let par = X.parent, guard = 0; par >= 0 && to < 0 && guard < 12; par = T[par].parent, guard++)
                         for (const b of kAdj.get(k) || [])
                             if (b >= 0 && T[b].emp >= 0 && famHas(par, T[b].emp)) {
                                 to = par;

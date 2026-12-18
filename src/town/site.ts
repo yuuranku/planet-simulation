@@ -162,7 +162,7 @@
       if (i < 0 || j < 0 || i >= this.n || j >= this.n) return -1;
       return j * this.n + i;
     }
-    bil(F: any, x: number, y: number) {
+    bil(F: ArrayLike<number>, x: number, y: number) {
       const n = this.n;
       let fx = (x + this.half) / this.cell, fy = (y + this.half) / this.cell;
       fx = fx < 0 ? 0 : fx > n - 1.0001 ? n - 1.0001 : fx;
@@ -176,7 +176,7 @@
     slopeAt(x: number, y: number) {
       return this.bil(this.slope, x, y);
     }
-    fbil(F: any, x: number, y: number) {
+    fbil(F: ArrayLike<number>, x: number, y: number) {
       const fz = this.fine, nf = fz.nf, c = fz.cf, h = this.half;
       let fx = (x + h) / c, fy = (y + h) / c;
       fx = fx < 0 ? 0 : fx > nf - 1.0001 ? nf - 1.0001 : fx;
@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711r2', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711r5', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;

@@ -4,7 +4,7 @@
     'use strict';
     const MAX_MODULE_BYTES = 262144;
     const MAX_MEMORY_PAGES = 64;
-    const MAX_INPUT_BYTES = 65536;
+    const MAX_INPUT_BYTES = 1048576;
     const MAX_OUTPUT_BYTES = 65536;
     class ModError extends Error {
         code: string;

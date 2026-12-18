@@ -332,13 +332,6 @@
             collections[key] = { count: Array.isArray(arr) ? arr.length : 0, names };
         }
         const ov = world.modRuntime ?? emptyOverlay(world);
-        const next = clone((ov as Overlay).modules ?? {}) as Json;
-        for (const [key, value] of Object.entries(next)) {
-            if (!json(value) || !json(value.state)) continue;
-            // Other modules' private state must not cross namespaces.
-            delete value.state;
-            delete value.entities;
-        }
         let declarative: Json = {};
         if (Array.isArray(world.modSnapshot) && world.modSnapshot.length) {
             declarative = API.analyze(world.modSnapshot, null).rules;
@@ -379,7 +372,7 @@
                 }
                 return out;
             })(),
-            modules: Object.keys(next),
+            modules: Object.keys(ov.modules),
         };
     }
     function moduleStateFor(ov: Overlay, world: WorldState, mod: Mod, decl: ModuleDecl): ModuleState {
@@ -400,7 +393,38 @@
     }
 
     // ---- worker watchdog ----
+    // Never drop private state or the triggering event. Keep shared data compact for small ABI allocators.
+    function budgetInput(input: Json): void {
+        const view = input.world;
+        if (!json(view)) return;
+        const privateBytes = sizeOf({ ...input, world: null });
+        const target = Math.min(LIM.MAX_INPUT_BYTES, Math.max(48 * 1024, privateBytes + 8192));
+        if (sizeOf(input) <= target) return;
+        const omitted: Record<string, number> = {};
+        view.omitted = omitted;
+        for (const field of ['events', 'registries', 'collections', 'cities', 'countries', 'modifiers', 'modules']) {
+            const data = view[field];
+            if (Array.isArray(data) && data.length) {
+                const newest = field === 'events';
+                let lo = 0, hi = data.length;
+                while (lo < hi) {
+                    const n = Math.ceil((lo + hi) / 2);
+                    omitted[field] = data.length - n;
+                    view[field] = newest ? data.slice(data.length - n) : data.slice(0, n);
+                    if (sizeOf(input) <= target) lo = n;
+                    else hi = n - 1;
+                }
+                view[field] = newest ? data.slice(data.length - lo) : data.slice(0, lo);
+                omitted[field] = data.length - lo;
+            } else if (json(data)) {
+                omitted[field] = Object.keys(data).length;
+                view[field] = {};
+            }
+            if (sizeOf(input) <= target) break;
+        }
+    }
     function runWorkerJob(moduleBytes: Uint8Array, input: Json, timeoutMs: number): Promise<Json> {
+        budgetInput(input);
         return new Promise<Json>((ok, no) => {
             let worker: WorkerLike;
             try { worker = (workerFactory ?? defaultWorker)(); } catch (e) { no(e); return; }

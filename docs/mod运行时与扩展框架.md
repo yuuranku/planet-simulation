@@ -93,10 +93,10 @@
   - 无任何 import；无函数表（table 段非空即拒绝）；无 `start` 段；唯一内存且必须带 max，`max ≤ 64` 页（≤ 4 MiB）；只能是经典无共享内存。
   - 导出**恰好**为 `memory`（memory）、`alloc`（i32→i32）、`run`（i32→i64）。
 - 调用顺序：
-  1. 宿主把输入 JSON（UTF-8，≤ 64 KiB）序列化；
+  1. 宿主把输入 JSON（UTF-8，≤ 1 MiB）序列化；
   2. 调用 `alloc(len)` 得到指针，复核 `ptr + len` 位于当前内存内，写入输入；
   3. 调用 `run(len)`，返回 i64：高 32 位为输出指针，低 32 位为输出字节长度；
-  4. 复核输出长度 ≤ 64 KiB、指针在界内、UTF-8 合法、JSON 合法（嵌套 ≤ 12、数组 ≤ 4096、字段 ≤ 512、禁止 `__proto__/constructor/prototype`）、顶层为对象并只含 `state,intents,panel,log`。
+  4. 复核输出长度 ≤ 64 KiB、指针在界内、UTF-8 合法、JSON 合法（嵌套 ≤ 12、数组 ≤ 4096、字段 ≤ 512、禁止 `__proto__/constructor/prototype`）、顶层为对象并只含 `state,intents,panel,log,subscriptions`。
 - 输入 JSON 字段：`apiVersion,abi,modId,modVersion,moduleId,moduleDigest,phase,action,inputs,tick,worldId,baseRevision,world,state,entities`。`entities` 只包含本模块命名空间（`id@version#模块id`）上一提交的实体集合副本；`ModHost.ownEntities(world, mod, moduleId)` 可在宿主侧读取同一份受控副本。`inputs` 只在已提交面板声明动作后发送，键必须是该面板 `fields` 中声明的字段，数值须为有限数字、文本 ≤200 字符、选择须在 `options` 内。
 - `world` 仅在授予 `read` 后提供，否则为 `null`；宿主把当前状态与只读计算视图（面板在调用时传入 `appMain.data`）裁剪为：`worldId,revision,year,stats{最多 32 个有限数值字段},rules{声明式与运行时规则合并，最多 64 项},cities[≤48]{x,y,pop,name},countries[≤48]{pop,area,x,y,name},collections{cultures,religions,languages,provinces,works,wonders,rivers,tribes,species,heritage,naturals 各 {count,names[≤16]}},modules`（其他模块的私有状态与实体被剔除）。
   - `state` 仅为本模块上一提交的 `state`（其它模块状态不跨命名空间）。
@@ -236,3 +236,7 @@
 - 真实游戏外壳交互（仓库外 `_reviewdata/shell-interactive.cjs`，无头 Chrome/CDP）：走完「首页 → 程序生成推荐 → 世界总结 → #wizNext 开始推演」，等待默认程序世界完成真实生成（地形/气候/人文/历史全链，约 138–170 s），世界就绪后 iframe 出现 `#modRuntimeButton`，点击打开 `#modRuntimeDialog`（标题「扩展运行时（实验）」）；随后在该世界的 `app.state`/`app.data`（真实视图约 4000 个城市）上通过 `ModHost` 安装测试 ZIP、绑定（修订 1）、授予 read/write/persist、以 `phase:'world.edit'` 运行：修订 2，`modRuntime.rules.water.channelThreshold='1.5'`、模块状态 `{n:1}`，`hasGrant` 为真，全程未捕获异常 0；再调用 `app.persistEvidence()`（内部走 `saveWorld`）保存，世界库查询命中 `rev=2` 且 `modules=['shell.fx@1.0.0#fixture']`；探针修正键名后复测确认保存记录中 `modRuntime.rules['water.channelThreshold']='1.5'`（`saveWorld` 原样保存 `app.state`）；截图 `D:\GPT\星球模拟器\_reviewdata\游戏外壳-交互.png`。**已验证保存→刷新→点击已保存世界重新打开**：刷新后点击 `#currentName`（已保存世界）重新载入并再次生成世界（约 120 s），重开后 `app.state.modRuntime.revision=2`、`modRuntime.rules['water.channelThreshold']='1.5'`、`app.data` 就绪且 `#modRuntimeButton` 存在，异常 0；**已修复并实测重算按钮**：此前 `ModUi.attach` 的 recompute 回调误传 `stateOf(appMain)`（`stateOf` 期望世界记录，触发「旧版或未知规则」错误）；改为 `generate(stateOf({engineVersion:VER,rulesVersion:HumanRules.VERSION,state:appMain.state}))` 后在重开世界点击 `#mrRecompute` 显示「已应用并保存。若世界已重建，请重新打开本面板。」（约 3 s、未捕获异常 0），state 的 `rev=2`、规则 `1.5` 保留；是否完整重跑世界并产生差异未单独确认（可能命中缓存或为异步生成）；随后读取面板 DOM 确认 open=true，含 `shell.fx`、`fixture`、「运行时诊断」与面板标题，异常 0，模块状态在重开/重算后的面板显示已核对；面板导出按钮下载点击仍未拦截验证（导入已在浏览器夹具验证）；主题明暗、窄屏、键盘/返回、Android 未测；`_reviewdata/shell-smoke.cjs` 仅做首页与 iframe 加载冒烟。测试夹具 wasm 的分配基址改为数据段之后，避免真实大视图输入覆盖静态输出。
 - 不在 #28 职责内：具体历史续演算法、推进按钮或任何成品玩法 Mod；由 Mod 作者通过本框架自行实现。
 - 未完成（框架能力）：更多逐域专用事务适配与受控视图；完整游戏外壳/主题/移动窄屏与 Android 实机交互回归；真实第三方发布的不可信包压力评估。评审时应把以上项视为待办而不是已完成。
+
+### 输入容量与裁剪
+
+每次调用完整输入上限为 1 MiB。调用者应按实际字节数分配 WASM 内存。宿主优先保留模块私有状态、实体、输入参数与触发事件。共享投影按完整消息的 UTF-8 字节数计量，目标为 48 KiB 或私有数据加 8 KiB 中较大者，受总上限约束。超出目标时先移除较旧事件，再按需缩减其他共享字段。world.omitted 记录本次额外裁剪的数组条数或对象顶层键数，未包含各字段初次采样时已排除的内容。没有 read 权限时 world 为 null。

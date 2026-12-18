@@ -711,3 +711,29 @@ test('unsupported worlds, non-simulation rules and missing event handling fail b
         assert.equal(w.modRuntime,undefined);
     }
 });
+
+test('large shared event history cannot block an independent reader', async () => {
+    const emitter = packFor('fixture.source', { intents: Array.from({length:8}, () => ({
+        op:'emit', target:'event', type:'fixture.log', data:{note:'测'.repeat(540)}
+    })) });
+    const w = await setup(emitter,world());
+    await ModHost.grant(w,emitter.mod,'fixture','write');
+    for(let i=0;i<6;i++) await ModHost.run({world:w,mod:emitter.mod,moduleId:'fixture',phase:'world.edit'});
+    assert.ok(Buffer.byteLength(JSON.stringify(ModHost.snapshot(w,true))) > 65536);
+    const reader=packFor('fixture.reader',{});
+    await ModHost.installPackage(reader.mod,reader.files);
+    await ModHost.grant(w,reader.mod,'fixture','read');
+    const make=directWorkerFactory();
+    let sent;
+    ModHost.setWorkerFactory(()=>{
+        const worker=make(), send=worker.postMessage.bind(worker);
+        worker.postMessage=msg=>{sent=msg.input;send(msg);};
+        return worker;
+    });
+    await ModHost.run({world:w,mod:reader.mod,moduleId:'fixture',phase:'world.edit'});
+    assert.ok(Buffer.byteLength(JSON.stringify(sent)) <= 48 * 1024);
+    assert.equal(sent.world.events.length + sent.world.omitted.events,48);
+    assert.equal(sent.world.events.at(-1).id,w.modRuntime.events.at(-1).id);
+    assert.equal(w.modRuntime.events.length,48);
+    assert.equal(ModApi.LIMITS.MAX_INPUT_BYTES,ModWorker.LIMITS.MAX_INPUT_BYTES);
+});

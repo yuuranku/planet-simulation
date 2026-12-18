@@ -212,7 +212,7 @@
     // ---------- capability registry ----------
     const capabilities = (): readonly Capability[] => {
         const list: Capability[] = [
-            { id: 'read.world', kind: 'read', input: '{scopes:["meta","stats","cities","countries","rules"]}', output: 'bounded read-only snapshot', unit: '无', range: 'meta/stats 恒可读；其余需 read 授权；对象最多 64 条', permission: 'read', lifecycle: ['world.beforeCreate', 'world.afterCreate', 'human.afterCreate', 'history.afterSolve', 'world.edit', 'world.export', 'world.unload', 'tick'], cost: '≤ 64 KiB JSON', conflict: '只读无冲突', dependsOn: [], since: '1.0.0', notes: '投影由宿主裁剪，不含整份世界对象、DOM 或网络能力' },
+            { id: 'read.world', kind: 'read', input: '{scopes:["meta","stats","cities","countries","rules"]}', output: 'bounded read-only snapshot', unit: '无', range: '需 read 授权；城市与国家各最多 48 条；最近事件最多 64 条', permission: 'read', lifecycle: ['world.beforeCreate', 'world.afterCreate', 'human.afterCreate', 'history.afterSolve', 'world.edit', 'world.export', 'world.unload', 'tick'], cost: '完整输入 ≤ 1 MiB，共享投影按剩余预算裁剪', conflict: '只读无冲突', dependsOn: [], since: '1.0.0', notes: '投影由宿主裁剪，不含整份世界对象、DOM 或网络能力' },
             { id: 'write.rules', kind: 'write', input: '{key:规则ID,value:十进制字符串}', output: 'state.modRuntime.rules', unit: '由规则定义', range: '由 ModManifest.SCHEMA 逐项校验', permission: 'write', lifecycle: ['world.beforeCreate', 'world.edit', 'tick'], cost: '每事务 ≤ 64 条', conflict: '同事务同键独占，后到写入需新修订号', dependsOn: ['read.world'], since: '1.0.0', notes: '进入 Config.toCfg，被气候/人文/历史算法真实消费' },
             { id: 'write.state', kind: 'persist', input: 'JSON 对象', output: 'state.modRuntime.modules[模块键].state', unit: '无', range: '≤ 16 KiB/模块，禁止原型键', permission: 'persist', lifecycle: ['world.beforeCreate', 'world.afterCreate', 'world.edit', 'world.export', 'tick'], cost: '≤ 16 KiB', conflict: '按模块命名空间隔离，串行提交', dependsOn: ['read.world'], since: '1.0.0', notes: '随世界保存，不携带授权' },
             { id: 'write.entity', kind: 'write', input: '{collection:名称,id:稳定ID,value?:JSON}', output: 'state.modRuntime.modules[模块键].entities[collection][id]', unit: '无', range: '每包 ≤ 256 实体，每个 ≤ 2 KiB', permission: 'write', lifecycle: ['world.afterCreate', 'world.edit', 'tick'], cost: '≤ 256 次操作/事务', conflict: '同集合同 ID 独占', dependsOn: ['read.world'], since: '1.0.0', notes: '自定义系统的命名空间实体，宿主不内置专有分支' },
@@ -377,7 +377,7 @@
     Object.assign(G, {
         ModApi: Object.freeze({
             HOST_API, ABI, PACKAGE_SCHEMA, STATE_SCHEMA, PERMISSIONS, PHASES, LIMITS: Object.freeze({
-                MAX_MODULES, MAX_MODULE_BYTES, MAX_ARCHIVE_BYTES, MAX_TOTAL_BYTES, MAX_OUTPUT_BYTES: 65536, MAX_INPUT_BYTES: 65536,
+                MAX_MODULES, MAX_MODULE_BYTES, MAX_ARCHIVE_BYTES, MAX_TOTAL_BYTES, MAX_OUTPUT_BYTES: 65536, MAX_INPUT_BYTES: 1048576,
                 MAX_MEMORY_PAGES: 64, MAX_INTENTS: 64, MAX_STATE_BYTES: 16384, MAX_ENTITIES: 256, RUN_TIMEOUT_MS: 1500,
             }),
             capabilities, validate, validate2, resolve, analyze, unpack: async (bytes: Uint8Array) => (await unpackWithFiles(bytes)).mod,

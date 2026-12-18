@@ -94,3 +94,4 @@ dotnet build windows/desktop-tests/DesktopChecks.csproj -c Release --no-restore 
 - 尚未实测：真实桌面输入（CUA 授权超时）、多 DPI/多屏恢复、物理断网冷启动、物理缺失 Runtime/站点资源的界面提示、Android/Go 测试。旧第二阶段实测记录保留在备份分支历史中，不作为本轮结果引用；安装器、升级与卸载仍属第三阶段，本轮未开始。
 
 第五轮文件关联修复按世界键隔离变更状态。首页文件信息显示及跨页面身份保护的验证范围见 [开发记录](../../docs/windows-desktop-refactor-adaptation.md)。
+第六轮共享前端统一使用版本化世界身份，保留旧键回退。真实 Windows 文件选择与覆盖的人工验收边界见本轮本地交付报告。测试启动须使用独立的 `--test-profile` 绝对路径。

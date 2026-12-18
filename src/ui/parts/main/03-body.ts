@@ -925,7 +925,15 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
         return true;
     }
-    function download(blob: any, name: any) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+    function download(blob: any, name: any) {
+        // 内嵌在桌面壳 iframe 里时，iframe 发起的 blob 下载会被 WebView2/权限策略静默吞掉；
+        // 把 Blob 交给顶层页面下载（顶层 <a download> 在浏览器与 WebView2 都可靠）。
+        if (window.parent !== window) {
+            try { window.parent.postMessage({ type: 'planet-download', blob, name: `${name}.planet.zip` }, location.origin); return; }
+            catch (_e) { /* 回退到本地下载 */ }
+        }
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }
     // 各处显示“已关联的世界文件”
     async function fileInfo(key: any) { const h = await files.get(key); return h ? h.name : ''; }
     function renderFileInfo() {
@@ -959,8 +967,48 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     function bindPersonToWorld(person: any, key: any) {
         return G.Life.validateRecord({ ...person, worldKey: key, request: person.request ? { ...person.request, worldKey: key } : person.request }, key);
     }
+    async function loadWorldSnapshot(buffer: ArrayBuffer, fallbackName: string, handle?: unknown): Promise<void> {
+        if (!G.WorldImport || typeof G.WorldImport.unzip !== 'function')
+            throw Error('当前版本不支持导入世界数据包');
+        const entries = G.WorldImport.unzip(buffer) as Map<string, Uint8Array>;
+        const manifestEntry = entries.get('manifest.json');
+        if (!manifestEntry) throw Error('数据包缺少清单');
+        const manifest = JSON.parse(new TextDecoder().decode(manifestEntry));
+        const source = manifest.sourceState;
+        if (!source || typeof source.seed !== 'number')
+            throw Error('数据包缺少原始世界设定，请用新版本重新导出');
+        const st = G.Config.validateState(JSON.parse(JSON.stringify(source)));
+        const name = manifest.name || fallbackName;
+        if (G.Evidence && manifest.evidencePhotos)
+            await G.Evidence.importPhotos(manifest.evidencePhotos, manifest.evidence || null);
+        const snapNames = manifest.names && typeof manifest.names === 'object' ? manifest.names : {};
+        const snapEvidence = manifest.evidence || null;
+        const importedRecord = {
+            key: G.Config.encode(st), engineVersion: manifest.engineVersion || VER, rulesVersion: manifest.rulesVersion || G.HumanRules.VERSION,
+            state: st, names: { ...(snapNames as Record<string, unknown>), world: name },
+            markers: Array.isArray(manifest.markers) ? manifest.markers : [],
+            customLabels: G.Inscribe ? G.Inscribe.normalizeList(manifest.customLabels) : (Array.isArray(manifest.customLabels) ? manifest.customLabels : []),
+            evidence: snapEvidence, people: Array.isArray(manifest.people) ? manifest.people : [],
+            name, created: Date.now(), updated: Date.now(), thumb: '', summary: '世界数据包', ms: null, ver: manifest.engineVersion || VER
+        };
+        mainDollar('savedPanel').hidden = true;
+        G.Wizard.close();
+        const opts = { importedRecord, importHandle: handle, fromSnapshot: true };
+        await G.app.importSnapshot(st, buffer, opts);
+    }
     async function importWorld(fileObj: any, handle?: any) {
         try {
+            // 世界数据包（v2 完整快照）：ZIP 内 manifest.json 含 planet-world-full 标记，
+            // 直接装载完整世界，不重新推演。旧 .planet.zip 走下面的 decode + generate 路径。
+            const head = new Uint8Array(await fileObj.slice(0, 8192).arrayBuffer());
+            const headText = new TextDecoder().decode(head);
+            if (headText.includes('planet-world-full')) {
+                const buffer = await fileObj.arrayBuffer();
+                const probe = new TextDecoder().decode(new Uint8Array(buffer, 0, Math.min(buffer.byteLength, 65536)));
+                const m = probe.match(/"name"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+                const snapName = m ? JSON.parse('"' + m[1] + '"') : (fileObj.name || '导入的世界').replace(/\.zip$/i, '');
+                return await loadWorldSnapshot(buffer, snapName, handle);
+            }
             const f = await G.WorldPackage.decode(fileObj, { engineVersion: VER, rulesVersion: G.HumanRules.VERSION, validateState: G.Config.validateState, validatePeople: (people: any, state: any, upgradedFrom: any) => {
                     if (people.length > 10000)
                         throw new Error('人物数量超过本版存档上限');

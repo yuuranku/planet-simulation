@@ -1147,6 +1147,21 @@
     /* ---------- 消息 ---------- */
     window.addEventListener('message', event => {
         const msg = event.data;
+        // engine 在 iframe 里的 <a download> 会被 WebView2/权限策略拦掉，改为把 Blob 交给顶层壳下载。
+        if (msg?.type === 'planet-download' && event.origin === location.origin && event.source === engine.contentWindow) {
+            try {
+                const a = document.createElement('a');
+                a.href = URL.createObjectURL(msg.blob);
+                a.download = msg.name || 'world.planet.zip';
+                document.body.append(a);
+                a.click();
+                a.remove();
+                setTimeout(() => URL.revokeObjectURL(a.href), 3e4);
+            } catch (error) {
+                toast(error.message || '导出文件失败');
+            }
+            return;
+        }
         if (event.origin !== location.origin || event.source !== engine.contentWindow || msg?.channel !== channel)
             return;
         if (msg.type === 'ready') {

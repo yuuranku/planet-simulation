@@ -365,16 +365,16 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1711');
+        worker = new Worker('core/worker.js?build=1711-export1');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
     }
-    function postMain(m: unknown) { worker.postMessage(m); }
-    function call(type: string, payload: Record<string, unknown>): any {
+    function postMain(m: unknown, transfer?: Transferable[]) { worker.postMessage(m, transfer || []); }
+    function call(type: string, payload: Record<string, unknown>, transfer?: Transferable[]): any {
         const id = ++seq;
         const promise = new Promise((resolve: (v: unknown) => void, reject: (e: unknown) => void) => { pending.set(id, { resolve, reject, type }); try {
-            postMain({ ...payload, type, id });
+            postMain({ ...payload, type, id }, transfer);
         }
         catch (error: unknown) {
             pending.delete(id);
@@ -754,6 +754,37 @@
             generationFailed(error);
         }
     }
+    // 导入完整世界数据包：不推演，直接让 worker 装载快照并走同一套 ready 后处理。
+    async function importSnapshot(st: Record<string, unknown>, buffer: ArrayBuffer, opts: { name?: string; importedRecord?: unknown; importHandle?: unknown; fromSnapshot?: boolean }): Promise<void> {
+        if (pendingGeneration) {
+            toastMain('当前世界仍在推演，请等待完成');
+            return;
+        }
+        G.Timeline?.cancelLoading();
+        if (G.Evidence && typeof G.Evidence.flush === 'function') G.Evidence.flush();
+        if (G.City) G.City.close();
+        map.cancelTiles();
+        genCfg = G.Config.toCfg(st);
+        pendingGeneration = { state: st, cfg: genCfg, opts };
+        progMax = 0;
+        mainDollar('progress').hidden = false;
+        mainDollar('progBar').style.width = '0%';
+        mainDollar('progStage').textContent = '正在读取世界快照…';
+        mainDollar('progTitle').textContent = `正在装载「${opts.name || '世界'}」`;
+        const restoreNote = mainDollar('progNote');
+        if (restoreNote) { restoreNote.hidden = true; restoreNote.textContent = ''; }
+        const actions = mainDollar('generationErrorActions');
+        if (actions) { actions.hidden = true; actions.style.display = 'none'; }
+        spinT = performance.now();
+        spinGlobe(pendingGeneration);
+        try {
+            await call('loadSnapshot', { buffer }, [buffer]);
+        }
+        catch (error: unknown) {
+            generationFailed(error);
+        }
+    }
+    appMain.importSnapshot = importSnapshot;
     function onProgress(m: any) {
         // 进度只进不退：各阶段的报告值偶有交错，界面上取已到达的最大值
         const f = progMax = Math.max(progMax, Math.min(1, m.f || 0));
@@ -806,7 +837,8 @@
         const myReadySeq = ++readySeq;
         if (m.worldGen !== undefined)
             appMain._worldGen = m.worldGen;
-        const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive } = pendingGeneration.opts || {};
+        const optsFromReady = pendingGeneration.opts || {};
+        const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive } = optsFromReady;
         appMain.state = pendingGeneration.state;
         const reference = pendingGeneration.earthGeography;
         appMain.earthGeography = reference && typeof reference === 'object' ? reference : null;
@@ -942,8 +974,12 @@
                 console.warn('重摇后未能带上草稿关联', e);
             }
         }
-        G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
+        G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: optsFromReady.fromSnapshot ? '已从世界数据包装载' : m.info.fromEarthCache ? '已读取本机地球存档' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
         const rollToast = () => {
+            if (optsFromReady && optsFromReady.fromSnapshot) {
+                if (!appMain._lastSaveSucceeded) return '已装载世界数据包，但本机保存失败。请先另存为文件。';
+                return '已从世界数据包装载完整世界（未重新推演）。';
+            }
             if (importedRecord && !appMain._lastSaveSucceeded) return '已打开导入的地图，但本机保存失败。请先另存为文件。';
             if (reroll && !appMain._lastSaveSucceeded) return '已重新推演，但未能保存到本机：原世界仍保留在「我的世界」里。请导出世界文件备份，或清理浏览器空间后重新保存。';
             if (m.info.cacheWarning) return '已保存个人设置。浏览器空间不足或写入失败，下次打开需重新推演：' + m.info.cacheWarning;

@@ -577,7 +577,7 @@
     <button type="button" role="tab" data-tab="layers"><b>独立图层</b><small>透明 PNG · 可批量</small></button>
   </nav>
   <div class="xp-body"></div>
-  <footer class="xp-foot"><div class="xp-prog" hidden><i></i></div><span class="xp-status" aria-live="polite"></span><span class="xp-sp"></span><button type="button" class="btn ghost" data-xp="poiDoc" title="导出本世界奇观、重大工程与自然胜景Markdown典籍总表">奇观大工志</button><button type="button" class="btn ghost" data-xp="cancel" hidden>停止</button><button type="button" class="btn primary" data-xp="go"></button></footer>
+  <footer class="xp-foot"><div class="xp-prog" hidden><i></i></div><span class="xp-status" aria-live="polite"></span><span class="xp-sp"></span><button type="button" class="btn ghost" data-xp="worldPack" title="完整导出本世界的地形、气候、水文、历史与人文数据，供二次开发">世界数据包</button><button type="button" class="btn ghost" data-xp="poiDoc" title="导出本世界奇观、重大工程与自然胜景Markdown典籍总表">奇观大工志</button><button type="button" class="btn ghost" data-xp="cancel" hidden>停止</button><button type="button" class="btn primary" data-xp="go"></button></footer>
 </form>`;
         document.body.append(dlg);
         G.addEventListener('planet-map-overlays', () => {
@@ -599,6 +599,8 @@
             }
             if (t.dataset.xp === 'cancel')
                 return job && job.cancel();
+            if (t.dataset.xp === 'worldPack')
+                return exportWorldPack();
             if (t.dataset.xp === 'poiDoc')
                 return exportPoiGazetteer();
             if (t.dataset.xp === 'go')
@@ -814,7 +816,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711');
+        const worker = new Worker('app/export-worker.js?build=1711-export1');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {
@@ -1161,6 +1163,30 @@
             for (const f of files)
                 save(f.blob, f.name);
             status(`已分别导出 ${files.length} 个文件 · 共 ${fmtBytes(total2)}`, 1);
+        }
+    }
+    async function exportWorldPack(): Promise<void> {
+        const a = app();
+        if (!a || !a.data) return a?.toast?.('先创建或打开一个世界');
+        const wName = (document.getElementById('worldName')?.textContent || '未命名世界').trim();
+        status('正在打包世界数据包…', 0);
+        try {
+            const evidence = G.Evidence ? G.Evidence.snapshot() : null;
+            const attachments = {
+                people: a.people ? JSON.parse(JSON.stringify(a.people)) : [],
+                names: a.names ? { ...a.names } : {},
+                markers: G.Evidence ? G.Evidence.markers() : [],
+                customLabels: a.customLabels ? a.customLabels.slice() : [],
+                evidence,
+                evidencePhotos: G.Evidence ? await G.Evidence.photosFor(evidence) : {}
+            };
+            const reply = await a.call('exportWorld', { name: wName, sourceState: a.state || null, ...attachments });
+            if (!reply || !reply.blob) throw Error('打包未返回文件');
+            const safe = String(wName || '世界').replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 48);
+            save(reply.blob as Blob, `${safe}-世界数据包.zip`);
+            status('世界数据包已导出。');
+        } catch (error: unknown) {
+            status('导出失败：' + (error instanceof Error ? error.message : String(error)));
         }
     }
     function exportPoiGazetteer(): void {

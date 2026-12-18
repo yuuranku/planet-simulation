@@ -280,6 +280,59 @@
                 GWor.Life.validateRecord(person, m.request.worldKey);
                 post({ type: 'personGenerate', id: m.id, data: person });
             }
+            else if (m.type === 'exportWorld') {
+                if (!world)
+                    throw Error('当前没有打开的世界');
+                const cfg = world.cfg || {}, full = {
+                    state: { ...cfg, seed: cfg.seed, tv: cfg.tv, sv: cfg.sv, cv: cfg.cv, hv: cfg.hv },
+                    P: world.P, K: world.K, Cl: world.Cl, Hy: world.Hy, M: world.M,
+                    Cv: world.Cv, historyCv: world.historyCv, Hc: world.Hc, history: world.history
+                };
+                const meta = {
+                    engineVersion: cfg.engineVersion || '', rulesVersion: cfg.rulesVersion || '', name: m.name || world.Cv?.name || '', sourceState: m.sourceState || null,
+                    people: m.people || [], names: m.names || {}, markers: m.markers || [], customLabels: m.customLabels || [],
+                    evidence: m.evidence || null, evidencePhotos: m.evidencePhotos || {}
+                };
+                GWor.WorldExport.build(full, meta).then((blob: Blob) => post({ type: 'exportWorld', id: m.id, blob }),
+                    (error: unknown) => post({ type: 'error', id: m.id, requestType: m.type, message: String(error) }));
+            }
+            else if (m.type === 'loadSnapshot') {
+                ++genEpoch;
+                const myEpoch = genEpoch;
+                GWor.WorldImport.decode(m.buffer as ArrayBuffer).then((res: { world: Record<string, unknown>; manifest: { name?: string } }) => {
+                    if (myEpoch !== genEpoch) return;
+                    const w = res.world;
+                    const dict = (v: unknown): Record<string, unknown> => v && typeof v === 'object' ? v as Record<string, unknown> : {};
+                    const P = dict(w.P), Cv = dict(w.Cv), Hc = dict(w.Hc), Hy = dict(w.Hy), K = dict(w.K);
+                    if (!P.terrainImport && !P.W || !Cv.hist || !Hc.R || !Hc.D || !Hy.lakeSoft || !K.hE)
+                        throw Error('数据包缺少必要的世界层');
+                    // P 上的函数（downsample/upsample）在导出时被 serialize 跳过，快照落地后必须补回，
+                    // 否则 publishWorld → schedulePhysicalOverlays 调 P.downsample 会抛错。
+                    P.downsample = GWor.Planet.downsample;
+                    P.upsample = GWor.Planet.upsample;
+                    // 重建无法序列化的函数性绑定（与 EarthCache 命中分支同款）
+                    const h = dict(Cv.hist);
+                    h.gdist = GWor.Society.gridDistance(h.W as number);
+                    const hcv = dict(w.historyCv), hcvHist = dict(hcv.hist);
+                    if (hcv.hist) hcvHist.gdist = h.gdist;
+                    const R = dict(Hc.R), D = dict(Hc.D);
+                    R.Heap = GWor.HistoryRegions.Heap;
+                    D.titlesOf = GWor.HistoryDawn.titlesOf;
+                    D.stageNamesOf = GWor.HistoryDawn.stageNamesFor(D.civType, h.civLib);
+                    for (const field of [Hy.lakeSoft, Hy.lakeView, Hy.dispElev])
+                        if (field && GWor.Noise.bindTerrain) GWor.Noise.bindTerrain(field, P.terrainImport);
+                    if (Hy.lakeRel && GWor.Hydro.bindLakeGeometry) GWor.Hydro.bindLakeGeometry(Hy.lakeRel);
+                    w.cfg = dict(w.state);
+                    w.fromEarthCache = true;
+                    w.generationMs = 0;
+                    w.nameFromSnapshot = res.manifest.name || '';
+                    publishWorld(w, post, 'ready');
+                    post({ type: 'loadSnapshot', id: m.id });
+                }, (error: unknown) => {
+                    if (myEpoch !== genEpoch) return;
+                    post({ type: 'error', id: m.id, requestType: m.type, message: error instanceof Error ? error.message : String(error) });
+                });
+            }
             else throw Error('未知推演请求：' + m.type);
             if (prevCoastVersion !== undefined)
                 GWor.Noise.setCoastVersion(prevCoastVersion);

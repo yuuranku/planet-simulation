@@ -94,6 +94,41 @@
     await until(() => byId('speciesExport')?.onclick && e.Home, 'engine init');
     await e.WorldStore.init();
     check(e.__planetDesktopHost && location.origin === 'https://planet-simulation.example', 'desktop origin');
+    // Exercise HTML parsing and in-place updates in the actual WebView2 DOM.
+    {
+        const api = e.WorldFileExport;
+        const records = [
+            { key: '同名%世界', engineVersion: 'v1', rulesVersion: 'r1' },
+            { key: '同名%世界', engineVersion: 'v2', rulesVersion: 'r1' },
+            { key: '同名%世界', engineVersion: 'v2', rulesVersion: 'r2' }
+        ];
+        const keys = records.map(record => api.worldFileKey(record, '', ''));
+        const box = e.document.createElement('div');
+        box.innerHTML = keys.map(key => '<p data-filever="' + encodeURIComponent(key) + '" hidden>世界文件：<b></b></p>').join('');
+        e.document.body.append(box);
+        try {
+            const nodes = Array.from(box.querySelectorAll('p'));
+            const label = nodes[0].querySelector('b');
+            check(nodes.every((node, i) => decodeURIComponent(node.dataset.filever) === keys[i]) &&
+                new Set(keys).size === 3, 'versioned identity survives real HTML parsing');
+            api.renderWorldFileInfo(nodes[0], async () => { throw Error('test read failure'); });
+            await until(() => label.textContent.includes('无法读取'), 'card read failure');
+            api.renderWorldFileInfo(nodes[0], async () => ({ name: '中文 <&>.planet.zip', needsConfirm: true }));
+            await until(() => label.textContent.includes('中文 <&>.planet.zip'), 'same card recovery');
+            check(nodes[0].querySelector('b') === label && !label.querySelector('*') &&
+                label.textContent.includes('确认'), 'same DOM label preserved with safe text');
+            let finish;
+            api.renderWorldFileInfo(nodes[0], () => new Promise(resolve => { finish = resolve; }));
+            api.renderWorldFileInfo(nodes[0], async () => ({ name: '', needsConfirm: false }));
+            await until(() => nodes[0].hidden, 'card hidden after unlink');
+            finish({ name: 'stale', needsConfirm: false });
+            await new Promise(resolve => setTimeout(resolve, 0));
+            check(nodes[0].hidden && label.textContent === '', 'stale result cannot restore removed association');
+            api.renderWorldFileInfo(nodes[0], async () => ({ name: 'relinked', needsConfirm: false }));
+            await until(() => !nodes[0].hidden && label.textContent === 'relinked', 'card relink');
+            check(nodes[1].hidden && nodes[2].hidden, 'other cards remain independent');
+        } finally { box.remove(); }
+    }
     const alerts = [];
     e.alert = message => alerts.push(message);
     for (const [prefix, key] of [['rel', 'planet-religion-custom-v1'], ['species', 'planet-species-custom-v2']]) {

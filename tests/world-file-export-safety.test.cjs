@@ -862,3 +862,47 @@ test('P1-05 bounded revision storage cannot revive an old trust stamp', async ()
     for (let i=0;i<4100;i++) await links.set('key-' + i, {name:'unused'});
     assert.notEqual(links.revision(REC), old);
 });
+
+test('versioned file identity separates engine and rules with legacy fallback',async()=>{
+    const api=await loadApi(),db=createDatabase();
+    const links=api.createWorldFileLinks(db.open,undefined,VER,RULES);
+    const a={...REC,engineVersion:'old'},b={...REC,rulesVersion:'other'};
+    const ha={name:'old'},hb={name:'rules'},hc={name:'current'};
+    db.rows.set(REC.key,{name:'legacy'});
+    await links.set(a,ha);await links.set(b,hb);await links.set(REC,hc);
+    for(const [record,handle] of [[a,ha],[b,hb],[REC,hc]]) {
+        const encoded=encodeURIComponent(api.worldFileKey(record,VER,RULES));
+        assert.equal(await links.get(decodeURIComponent(encoded)),handle);
+    }
+    await links.del(REC,true);
+    assert.equal((await links.get(REC)).name,'legacy');
+});
+for (const [scenario,linked] of [
+    ['only historical',0], ['only current',1]
+]) test('versioned association: '+scenario,async()=>{
+    const api=await loadApi(),db=createDatabase();
+    const links=api.createWorldFileLinks(db.open,undefined,VER,RULES);
+    const records=[{...REC,engineVersion:'old'},REC];
+    const handle={name:'同名.planet.zip',directory:scenario};
+    await links.set(records[linked],handle);
+    assert.equal(await links.get(records[linked]),handle);
+    assert.equal(await links.get(records[1-linked]),null);
+});
+test('versioned association takes precedence over a legacy name',async()=>{
+    const api=await loadApi(),db=createDatabase();
+    const links=api.createWorldFileLinks(db.open,undefined,VER,RULES);
+    const legacy={name:'legacy'},current={name:'current'};
+    db.rows.set(REC.key,legacy);
+    await links.set(REC,current);
+    assert.equal(await links.get(REC),current);
+    assert.equal(await links.get({...REC,rulesVersion:'old'}),legacy);
+});
+test('same display and file names retain distinct association identities',async()=>{
+    const api=await loadApi(),db=createDatabase();
+    const links=api.createWorldFileLinks(db.open,undefined,VER,RULES);
+    const other={...REC,rulesVersion:'other'};
+    const a={name:'同名.planet.zip',directory:'甲'},b={name:'同名.planet.zip',directory:'乙'};
+    await links.set(REC,a);await links.set(other,b);
+    assert.equal(await links.get(REC),a);
+    assert.equal(await links.get(other),b);
+});

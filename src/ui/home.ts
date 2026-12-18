@@ -412,28 +412,22 @@ interface Window {
             $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`;
             G.RelLib.load().then(() => { $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`; });
         }
-        $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; name?: string; state: { seed: number }; ms?: number; summary?: string; key?: string }, i: number) => {
+        $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; rulesVersion?: string; name?: string; state: { seed: number }; ms?: number; summary?: string; key?: string }, i: number) => {
             const isCurrent = !!(w.builtin || hooks.currentRecord(w));
             const wThumb = safeThumb(w.thumb, !!w.builtin);
             return `<div class="wcard"${isCurrent ? '' : ' data-old-ver="1"'}><div class="wthumb">${wThumb ? `<img src="${wThumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
       <div class="wbody"><span class="badge">${w.builtin ? (w.updated ? '个人地球 · 已保存' : '地球 · 待推演') : hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${i}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
       <p class="wmeta">${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
-      <p class="wfile" data-fileinfo="${esc(w.key)}" hidden>世界文件：<b></b></p>
+      <p class="wfile" data-fileinfo="" data-filever="${esc(encodeURIComponent(hooks.fileIdentity(w)))}" hidden>世界文件：<b></b></p>
       <button class="wlink" data-open="${i}">打开世界地图 ↗</button></div>
       <div class="wfoot"><button data-settings="${i}">查看生成设置</button><button data-export="${i}">${w.builtin ? "导出地球存档" : "保存到文件"}</button>${w.builtin ? '' : `<button class="danger" data-delete="${i}">删除世界</button>`}</div></div>`;
         }).join('')
             : `<div class="home-empty-card"><span class="hec-ico">${G.UIIcons ? G.UIIcons.logo : ''}</span><h3>还没有保存的世界</h3><p>推演完成后会自动保存在这里；<br>也可以导入之前导出的世界文件。</p><button class="btn primary hec-go" data-home-create="1">＋ 创建你的第一个世界</button><button class="link hec-imp" data-home-import="1"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>导入世界文件 · ${list.length} 个世界</button></div>`;
         if (hooks.fileInfo)
             $('homeSaved').querySelectorAll('[data-fileinfo]').forEach((el: HTMLElement) => {
-                const key = el.dataset.fileinfo;
+                const key = el.dataset.filever;
                 if (key === undefined) return;
-                hooks.fileInfo(key).then((info: WorldFileInfo) => {
-                    const n = info.name;
-                    el.hidden = !n;
-                    const b = el.querySelector('b');
-                    if (b) b.textContent = n ? (info.needsConfirm ? n + '（保存时确认是否更新）' : n) : '';
-                },
-                    () => { el.hidden = false; el.textContent = '无法读取已关联的世界文件信息（保存时需要重新选择位置）'; });
+                G.WorldFileExport.renderWorldFileInfo(el, () => hooks.fileInfo(decodeURIComponent(key)));
             });
     }
     function settingsHtml(st: { a: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>; libs?: { ids: string[] | null; custom?: unknown[] }; rlibs?: { ids: string[] | null; custom?: unknown[] }; slibs?: { libraries?: unknown[] }; magic?: unknown; seed: number }) {

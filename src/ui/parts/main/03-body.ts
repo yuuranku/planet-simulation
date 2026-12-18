@@ -881,26 +881,25 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const info = G.WorldFileExport.worldFileErrorInfo(error);
         toastMain(`${message}${info.message || info.name || '未知错误'}`, 8000);
     };
+    let menuFileInfoRequest = 0;
     function renderFileInfo() {
-        type FileInfoElement = HTMLElement & { dataset: { filever?: string; fileinfo?: string }; querySelector(selectors: string): Element | null };
-        document.querySelectorAll('[data-fileinfo]').forEach((el) => {
-            const node = el as FileInfoElement;
-            fileInfo(node.dataset.filever || node.dataset.fileinfo || '').then((info) => {
-                const n = info.name;
-                node.hidden = !n;
-                if (n) { const b = node.querySelector('b'); if (b) b.textContent = info.needsConfirm ? `${n}（保存时确认是否更新）` : n; }
-            }, (error: unknown) => {
-                node.hidden = true;
-                fileInfoError('读取已关联的世界文件信息失败：', error);
-            });
+        document.querySelectorAll<HTMLElement>('[data-fileinfo]').forEach(node => {
+            const encoded = node.dataset.filever;
+            if (encoded === undefined) return;
+            G.WorldFileExport.renderWorldFileInfo(node, () => fileInfo(decodeURIComponent(encoded)));
         });
         const cur = appMain.state ? G.Config.encode(appMain.state) : null, mi = mainDollar('menuFile');
+        const request = ++menuFileInfoRequest;
         if (mi) {
             if (!cur)
                 mi.textContent = '设置 + 改名 + 标记，打开时重新推演';
-            else
-                fileInfo(cur).then((info) => { const n = info.name; mi.textContent = n ? (info.needsConfirm ? `保存时确认是否更新「${n}」` : `更新「${n}」`) : canPick() ? '首次保存时选择位置' : '设置 + 改名 + 标记，打开时重新推演'; },
-                    (error: unknown) => { mi.textContent = '未能读取已关联的文件（保存时需重新选择位置）'; fileInfoError('读取已关联的世界文件信息失败：', error); });
+            else {
+                const identity = fileHandleKey(cur);
+                const isCurrent = () => request === menuFileInfoRequest && mi.isConnected && !!appMain.state
+                    && fileHandleKey(G.Config.encode(appMain.state)) === identity;
+                fileInfo(identity).then((info) => { if (!isCurrent()) return; const n = info.name; mi.textContent = n ? (info.needsConfirm ? `保存时确认是否更新「${n}」` : `更新「${n}」`) : canPick() ? '首次保存时选择位置' : '设置 + 改名 + 标记，打开时重新推演'; },
+                    (error: unknown) => { if (!isCurrent()) return; mi.textContent = '未能读取已关联的文件（保存时需重新选择位置）'; fileInfoError('读取已关联的世界文件信息失败：', error); });
+            }
         }
     }
     appMain.renderFileInfo = renderFileInfo;
@@ -967,7 +966,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     function renderSaved() {
         const list = loadSaved();
         mainDollar('savedBody').innerHTML = (list.length ? list.map((w: any, i: any) => `<div class="saved-item"><img src="${escMain(w.builtin || /^data:image\/(jpeg|png);base64,/.test(w.thumb || '') ? w.thumb : '')}" alt=""><div><b>${escMain(w.name)}</b><small>${escMain(w.summary || '')}<br>种子 ${w.state.seed}${w.builtin ? (w.updated ? ' · 本机个人地球' : ' · 待推演') : ' · 保存于 ' + new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}</small>
-      <small class="file-info" data-fileinfo="${escMain(w.key)}" data-filever="${escMain(fileHandleKey(w))}" hidden>世界文件：<b></b></small>
+      <small class="file-info" data-fileinfo="" data-filever="${escMain(encodeURIComponent(fileHandleKey(w)))}" hidden>世界文件：<b></b></small>
       <div class="row"><button class="chip primary" data-open="${i}">打开</button>${w.builtin ? `<button class="chip" data-export="${i}">导出地球存档</button>` : `<button class="chip" data-rename="${i}">改名</button><button class="chip" data-export="${i}">保存到文件</button><button class="chip" data-saveas="${i}">另存为…</button><button class="chip" data-delete="${i}">删除</button>`}</div></div></div>`).join('')
             : '<p class="saved-empty">还没有保存的世界。每次推演完成都会自动保存在这个浏览器里；也可以从菜单导入之前导出的世界文件。</p>')
             + '<p class="saved-note">世界文件包含生成设置、原始地图、人物、改名与标记；打开时按当前规则重新推演世界。保存到文件时可以自选位置。</p>'
@@ -1253,7 +1252,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (G.Studio)
             G.Studio.init(appMain);
         G.Home.init({
-            loadSaved, exportWorld, pickImport, fileInfo, currentRecord, checkWorld, rebuildEarth,
+            loadSaved, exportWorld, pickImport, fileInfo, fileIdentity: fileHandleKey, currentRecord, checkWorld, rebuildEarth,
             openWorld: (w: any) => { if (!checkWorld(w))
                 return false; generate(stateOf(w), { name: w.name, ms: w.ms }); return true; },
             recreate: (w: any) => { if (!checkWorld(w))

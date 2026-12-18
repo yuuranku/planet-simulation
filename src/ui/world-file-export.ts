@@ -106,6 +106,7 @@ interface WorldExportScope {
         worldArchiveFilename(name: unknown): string;
         worldFileErrorInfo(error: unknown): { name: string; message: string };
         worldFileKey(recOrKey: unknown, version: string, rulesVersion: string): string;
+        renderWorldFileInfo(node: HTMLElement, load: () => Promise<WorldFileInfo>): void;
     };
 }
 
@@ -116,6 +117,20 @@ interface Window {
 (function (G: WorldExportScope) {
     'use strict';
     const RULES_VERSION = '';
+
+    const fileInfoRequests = new WeakMap<HTMLElement, number>();
+    function renderWorldFileInfo(node: HTMLElement, load: () => Promise<WorldFileInfo>): void {
+        const request = (fileInfoRequests.get(node) || 0) + 1;
+        fileInfoRequests.set(node, request);
+        const update = (text: string, hidden: boolean): void => {
+            if (fileInfoRequests.get(node) !== request || node.isConnected === false) return;
+            const label = node.querySelector('b');
+            if (label) label.textContent = text;
+            node.hidden = hidden;
+        };
+        load().then(info => update(info.name ? info.name + (info.needsConfirm ? '（保存时确认是否更新）' : '') : '', !info.name),
+            () => update('无法读取已关联的世界文件信息（保存时需要重新选择位置）', false));
+    }
 
     function worldFileErrorInfo(error: unknown): { name: string; message: string } {
         if (typeof error === 'object' && error !== null) {
@@ -596,5 +611,6 @@ interface Window {
         worldArchiveFilename,
         worldFileErrorInfo,
         worldFileKey: fileHandleKey,
+        renderWorldFileInfo,
     };
 })(window);

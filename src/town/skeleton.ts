@@ -8472,32 +8472,36 @@ const water=site.fbil(site.fine.cd,x,y);
   function bindTerrainPrepFallback() {
     terrainPrepKernel = null;
   }
-  function terrainPrep(site: any, input: any, nf: number, W2: number, H: number, half: number, s: number) {
+  function terrainPrep(site: { fine: { dem: Float32Array; depth: Float32Array; cf: number } }, input: { _siteStyle?: unknown }, nf: number, W2: number, H: number, half: number, s: number) {
     const fz = site.fine;
     const isF32 = (a: unknown): a is Float32Array => Object.prototype.toString.call(a) === '[object Float32Array]';
     if (terrainPrepKernel && typeof terrainPrepKernel.img_prepare === 'function'
-      && Number.isInteger(nf) && nf > 0 && Number.isInteger(W2) && W2 > 0 && Number.isInteger(H) && H > 0 && Number.isFinite(s) && s > 0
+      && Number.isInteger(nf) && nf >= 2 && Number.isInteger(W2) && W2 > 0 && W2 <= 0x7fffffff
+      && Number.isInteger(H) && H > 0 && H <= 0x7fffffff && Number.isFinite(s) && s > 0
+      && fz && Number.isFinite(fz.cf) && fz.cf > 0
       && isF32(fz.dem) && isF32(fz.depth)
       && fz.dem.length === nf * nf && fz.depth.length === nf * nf) {
-      const rad = Math.max(1, Math.round((input._siteStyle ? 4 : 14) / s));
+      const rad = Math.max(1, Math.round((input?._siteStyle ? 4 : 14) / s));
       const radW = Math.max(1, Math.round(38 / s));
-      const kernel = terrainPrepKernel;
-      const { memory, img_prepare, img_buffer, img_run } = kernel;
-      try {
-      if (img_prepare(nf, W2 * H)) {
-        let buffer = memory.buffer;
-        new Float32Array(buffer, img_buffer(0), nf * nf).set(fz.dem);
-        new Float32Array(buffer, img_buffer(1), nf * nf).set(fz.depth);
-        img_run(nf, fz.cf, half, W2, H, s, rad, radW);
-        buffer = memory.buffer;
-        return {
-          Es: new Float32Array(buffer, img_buffer(6), W2 * H).slice(),
-          Ds: new Float32Array(buffer, img_buffer(7), W2 * H).slice(),
-          demS: new Float64Array(buffer, img_buffer(8), W2 * H).slice(),
-          depthS: new Float64Array(buffer, img_buffer(9), W2 * H).slice(),
-        };
+      if (rad <= 0x3ffffffe && radW <= 0x3ffffffe) {
+        const kernel = terrainPrepKernel;
+        const { memory, img_prepare, img_buffer, img_run } = kernel;
+        try {
+        if (img_prepare(nf, W2 * H)) {
+          let buffer = memory.buffer;
+          new Float32Array(buffer, img_buffer(0) >>> 0, nf * nf).set(fz.dem);
+          new Float32Array(buffer, img_buffer(1) >>> 0, nf * nf).set(fz.depth);
+          img_run(nf, fz.cf, half, W2, H, s, rad, radW);
+          buffer = memory.buffer;
+          return {
+            Es: new Float32Array(buffer, img_buffer(6) >>> 0, W2 * H).slice(),
+            Ds: new Float32Array(buffer, img_buffer(7) >>> 0, W2 * H).slice(),
+            demS: new Float64Array(buffer, img_buffer(8) >>> 0, W2 * H).slice(),
+            depthS: new Float64Array(buffer, img_buffer(9) >>> 0, W2 * H).slice(),
+          };
+        }
+        } catch (e) { poisonWasmTown(kernel, () => { if (terrainPrepKernel === kernel) bindTerrainPrepFallback(); }); }
       }
-      } catch (e) { poisonWasmTown(kernel, () => { if (terrainPrepKernel === kernel) bindTerrainPrepFallback(); }); }
     }
     return terrainPrepJs(site, input, nf, W2, H, half, s);
   }

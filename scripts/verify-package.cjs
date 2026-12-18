@@ -74,6 +74,8 @@ else fail(`android versionCode 应为 ${expectCode} (实际 ${vc ? vc[1] : "未�
 const androidManifest = fs.readFileSync(path.join(root, "android/AndroidManifest.xml"), "utf8");
 if (androidManifest.includes(`android:label="星球推演 ${version}"`)) ok(`android/AndroidManifest.xml label=${version}`);
 else fail(`android/AndroidManifest.xml android:label 与版本 ${version} 不一致`);
+if (androidManifest.includes('android:screenOrientation="sensorLandscape"')) ok("android/AndroidManifest.xml 默认横屏 (sensorLandscape)");
+else fail('android/AndroidManifest.xml 必须保持默认横屏 android:screenOrientation="sensorLandscape"');
 
 const portalIndexHtml = readIf("index.html");
 if (portalIndexHtml) {

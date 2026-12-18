@@ -115,16 +115,16 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1705-fix40' + worldHash;
+            engine.src = 'engine/index.html?v=1711-fix2' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
     }
     $('openNativeMods').onclick = async () => {
-        if (job || progress.active) return;
+        if (job || progress.active) return toast('请等本次推演完成。');
         try {
             await ensureEngine();
-            if (!job && !progress.active) await engine.contentWindow.NativeMods.open();
+            if (!job && !progress.active && !sheet) await engine.contentWindow.NativeMods.open();
         } catch(e) { toast('模组中心暂不可用 · '+e.message); }
     };
     function failBoot(message) {
@@ -1595,6 +1595,7 @@
         if (event.isComposing)
             return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+            if (document.querySelector('dialog[open]')) return;
             event.preventDefault();
             shortcuts('search');
             return;

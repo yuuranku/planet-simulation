@@ -8,7 +8,7 @@
 | --- | --- | --- | --- |
 | **桌面主线** | Go 单文件（自解压）`planet-server[.exe]` | 桌面官方默认渠道：下载一个文件双击即用，免解压、免安装 | 已实现：发布工作流构建时内嵌 payload，启动时按版本自解压（见 §5） |
 | **桌面完整包（备用）** | ZIP：`planet-server[.exe]` + `site/` + `manifest.json` | 可检查、可替换单个数据文件、便于归档留底的备用渠道 | 已由 `.github/workflows/release.yml` 自动构建（六目标） |
-| **Android** | APK（Gradle/WebView 容器） | 移动渠道：同一份 payload、同源数据说明 | 手工/正式渠道，版本与 manifest 须与主线一致 |
+| **Android** | APK（Gradle/WebView 容器） | 移动渠道：同一份 payload、同源数据说明；固定默认双向感应横屏（`sensorLandscape`） | 手工/正式渠道，版本、默认横屏配置与 manifest 须与主线一致 |
 | **WebView2 桌面原型** | `windows/desktop/` C# 壳 | 实验渠道：不进正式发布；转化条件见 §7 | 原型，未接入发布工作流 |
 | **Python 本地服务** | `windows/server.py` | 仅开发入口（无 Go/Rust 环境时调试构建产物），不是分发渠道 | 保留，行为与 Go 版保持基本一致，不进任何发布包 |
 
@@ -45,7 +45,7 @@
 
 ## 4. 版本单一来源
 
-- 唯一版本源：`src/ui/config.ts` 的 `APP_VERSION`（当前 `1.7.0.5`）。其余位置一律由发布脚本注入或由 `scripts/verify-package.cjs` 强校验同步（`site/index.html` 与 `site/engine/index.html` 标题、`windows/server.py` 的 `APP_VERSION`/`BUILD`、`android/build.gradle` 的 `versionName`/`versionCode`、`android/AndroidManifest.xml` 的 `android:label`）；Go 服务端由发布工作流 `-ldflags` 注入 (`main.AppVersion`/`main.Build`)；Android `versionCode` 按公式派生：`major*1000000 + minor*10000 + patch*100 + build`（如 `1.7.0.5` → `1070005`，三段版本号 build 位为 0）。
+- 唯一版本源：`src/ui/config.ts` 的 `APP_VERSION`（当前 `1.7.11`）。其余位置一律由发布脚本注入或由 `scripts/verify-package.cjs` 强校验同步（`site/index.html` 与 `site/engine/index.html` 标题、`windows/server.py` 的 `APP_VERSION`/`BUILD`、`android/build.gradle` 的 `versionName`/`versionCode`、`android/AndroidManifest.xml` 的 `android:label`）；Go 服务端由发布工作流 `-ldflags` 注入 (`main.AppVersion`/`main.Build`)；Android `versionCode` 按公式派生：`major*1000000 + minor*10000 + patch*100 + build`（如 `1.7.10` → `1071000`、`1.7.0.5` → `1070005`，三段版本号 build 位为 0）。
 - 缓存戳（脚本 `?build=`/`?v=`）是派生项不是版本：任何会改变行为的脚本改动，必须同步抬高该文件在全部加载清单（页面、worker importScripts、子 worker）中的戳；worker 依赖的戳与主线程入口戳同批核对（先例：#9 的 city-input/society 漏抬戳导致同端口升级继续用旧逻辑）。校验脚本应覆盖“内容变了但戳没变”的检查面。
 - 构建号 `build` 是版本数字拼接（去掉点，如 `1.7.0.5` → `1705`）加可选的迭代后缀，仅用于缓存命名，规则由打包脚本生成，禁止各处手写不一致。
 

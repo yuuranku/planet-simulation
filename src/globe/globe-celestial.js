@@ -36,7 +36,7 @@ export function configureCompanionMaterial(material,{solar,shadows,dayNight,isMo
 }
 
 // This layer adds a small saved scene. It never supplies the main world's map.
-export function createCelestial({scene,planet,camera,controls,mount,payload,names,draw,surfaceUniforms={},anisotropy=1}){
+export function createCelestial({scene,planet,camera,controls,mount,payload,names,draw,surfaceUniforms={},anisotropy=1,maxTextureSize}){
   const config=payload.astronomy;
   if(!config)return null;
   const ui=id=>document.getElementById(id),status=ui('celestial-status');
@@ -116,7 +116,7 @@ export function createCelestial({scene,planet,camera,controls,mount,payload,name
   mainOrbit.renderOrder=-1;
   mainOrbit.name='main-world-orbit';group.add(mainOrbit);owned.add(mainOrbit);
   const environment=createGlobeEnvironment({scene,axis,spin,camera,mount,identity:payload.gridDigest,
-    naturalSurface:payload.naturalSurface,gridDigest:payload.gridDigest,solar:solarUniforms,ring:ringUniforms,dayNight:nightUniform,draw,anisotropy});
+    naturalSurface:payload.naturalSurface,gridDigest:payload.gridDigest,solar:solarUniforms,ring:ringUniforms,dayNight:nightUniform,draw,anisotropy,maxTextureSize});
   function displayName(definition){return names?.get('celestial:'+definition.id)||celestialDisplayName(definition.name,definition.id);}
   function label(definition){const node=document.createElement('span');node.textContent=displayName(definition);
     node.dataset.nameId='celestial:'+definition.id;node.dataset.celestialId=definition.id;labels.appendChild(node);return node;}

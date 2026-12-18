@@ -13,8 +13,14 @@ declare const Timeline: any;
     WaterComponents: 4,
     LandComponents: 5
   };
+  interface TerrainAnalysisInput {
+    W: number;
+    H: number;
+    terrain: ArrayLike<number>;
+    fineLakes?: ArrayLike<number> | null;
+  }
   class TerrainPrepError extends Error {}
-  function analyzeTerrain(instance: any, { W, H, terrain, fineLakes }: any) {
+  function analyzeTerrain(instance: any, { W, H, terrain, fineLakes }: TerrainAnalysisInput) {
     const cells = W * H;
     if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !Number.isSafeInteger(cells) || terrain.length !== cells) {
       throw new Error("\u5730\u5F62\u7F51\u683C\u5C3A\u5BF8\u65E0\u6548");
@@ -22,28 +28,28 @@ declare const Timeline: any;
     if (fineLakes && fineLakes.length !== cells * 4) throw new Error("\u6E56\u6CCA\u7F51\u683C\u5C3A\u5BF8\u4E0E\u5730\u5F62\u4E0D\u4E00\u81F4");
     const { memory, terrain_prepare, terrain_buffer, terrain_analyze } = instance.exports;
     if (!terrain_prepare(W, H, Number(Boolean(fineLakes)))) throw new TerrainPrepError("\u65E0\u6CD5\u5206\u914D\u5730\u5F62\u5206\u6790\u7F51\u683C");
-    new Float32Array(memory.buffer, terrain_buffer(BufferSlot.Terrain), cells).set(terrain);
+    new Float32Array(memory.buffer, terrain_buffer(BufferSlot.Terrain) >>> 0, cells).set(terrain);
     if (fineLakes) {
-      new Uint8Array(memory.buffer, terrain_buffer(BufferSlot.FineLakes), fineLakes.length).set(fineLakes);
+      new Uint8Array(memory.buffer, terrain_buffer(BufferSlot.FineLakes) >>> 0, fineLakes.length).set(fineLakes);
     }
-    const statsOffset = terrain_analyze();
+    const statsOffset = terrain_analyze() >>> 0;
     const buffer = memory.buffer;
     const [ocean, landN, lakeN, nLand] = new Uint32Array(buffer, statsOffset, 4);
     return {
-      water: new Uint8Array(buffer, terrain_buffer(BufferSlot.Water), cells).slice(),
-      lake: new Uint8Array(buffer, terrain_buffer(BufferSlot.Lake), cells).slice(),
+      water: new Uint8Array(buffer, terrain_buffer(BufferSlot.Water) >>> 0, cells).slice(),
+      lake: new Uint8Array(buffer, terrain_buffer(BufferSlot.Lake) >>> 0, cells).slice(),
       ocean,
-      comp: new Int32Array(buffer, terrain_buffer(BufferSlot.WaterComponents), cells).slice(),
+      comp: new Int32Array(buffer, terrain_buffer(BufferSlot.WaterComponents) >>> 0, cells).slice(),
       landN,
       lakeN,
-      landComp: new Int32Array(buffer, terrain_buffer(BufferSlot.LandComponents), cells).slice(),
+      landComp: new Int32Array(buffer, terrain_buffer(BufferSlot.LandComponents) >>> 0, cells).slice(),
       nLand,
       landFrac: landN / cells
     };
   }
 
   // JS 兜底：lib.rs 的直译，行优先种子保证连通编号与 Rust 版一致。
-  function analyzeTerrainJs({ W, H, terrain, fineLakes }: any) {
+  function analyzeTerrainJs({ W, H, terrain, fineLakes }: TerrainAnalysisInput) {
     const cells = W * H;
     if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !Number.isSafeInteger(cells) || terrain.length !== cells) {
       throw new Error("地形网格尺寸无效");
@@ -173,12 +179,12 @@ declare const Timeline: any;
         if (typeof Noise !== "undefined" && Noise.bindCoastProx) Noise.bindCoastProx(loaded.instance);
         if (typeof Hydro !== "undefined" && Hydro.bindRunoff) Hydro.bindRunoff(loaded.instance);
         if (typeof Timeline !== "undefined" && Timeline.bindGradient) Timeline.bindGradient(loaded.instance);
-        registerTrapTa(ex, () => { if (runtime?.instance?.exports === ex) markFallback(); });
+        registerTrapTa(ex, () => { if (runtime?.instance?.exports === ex) markFallback(false); });
         runtime = loaded;
         fallback = false;
-      } catch (error: any) {
-        // WASM 加载失败降级到 JS 兜底并继续服务，不再整体拒绝。
-        markFallback();
+      } catch (_error: unknown) {
+        // WASM 初次加载失败时降级到 JS 兜底并通知未绑定模块，继续服务。
+        markFallback(true);
       }
     })();
     return loading;
@@ -187,16 +193,17 @@ declare const Timeline: any;
     if (!runtime) throw new Error("\u5730\u5F62\u5206\u6790\u6A21\u5757\u5C1A\u672A\u5C31\u7EEA");
     return runtime;
   }
-  function validateAnalysisInput({ W, H, terrain, fineLakes }: any) {
+  function validateAnalysisInput({ W, H, terrain, fineLakes }: TerrainAnalysisInput) {
     const cells = W * H;
     if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !Number.isSafeInteger(cells) || !terrain || terrain.length !== cells) {
       throw new Error("\u5730\u5F62\u7F51\u683C\u5C3A\u5BF8\u65E0\u6548");
     }
     if (fineLakes && fineLakes.length !== cells * 4) throw new Error("\u6E56\u6CCA\u7F51\u683C\u5C3A\u5BF8\u4E0E\u5730\u5F62\u4E0D\u4E00\u81F4");
   }
-  function markFallback() {
+  function markFallback(bindSubFallbacks = false) {
     fallback = true;
     runtime = undefined;
+    if (!bindSubFallbacks) return;
     if (typeof Hydro !== "undefined" && Hydro.bindPriorityFloodFallback) Hydro.bindPriorityFloodFallback();
     if (typeof Noise !== "undefined" && Noise.bindCoastSDFallback) Noise.bindCoastSDFallback();
     if (typeof Noise !== "undefined" && Noise.bindCoastDtFallback) Noise.bindCoastDtFallback();
@@ -205,7 +212,7 @@ declare const Timeline: any;
     if (typeof Timeline !== "undefined" && Timeline.bindGradientFallback) Timeline.bindGradientFallback();
     if (typeof AtlasCoastField !== "undefined" && AtlasCoastField.bindFallback) AtlasCoastField.bindFallback();
   }
-  function analyze(input: any) {
+  function analyze(input: TerrainAnalysisInput) {
     validateAnalysisInput(input);
     if (fallback) return analyzeTerrainJs(input);
     const active = getRuntime();
@@ -214,7 +221,7 @@ declare const Timeline: any;
     } catch (e) {
       // prepare 拒绝分配（如超限尺寸）不是 WASM trap，不得连坐熔断同实例其余内核。
       if (e instanceof TerrainPrepError) throw e;
-      poisonExportsTa(active.instance?.exports, () => { if (runtime === active) markFallback(); });
+      poisonExportsTa(active.instance?.exports, () => { if (runtime === active) markFallback(false); });
       return analyzeTerrainJs(input);
     }
   }

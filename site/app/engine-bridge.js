@@ -29,7 +29,7 @@
         let theme = null;
         const snapshot = record.state?.modSnapshot;
         if (snapshot?.length) {
-            try { theme = window.ModManifest.pick(window.ModManifest.restore(snapshot),'ui'); }
+            try { theme = window.ModManifest.pick(window.ModApi.analyze(snapshot,null).rules,'ui'); }
             catch { /* Keep incompatible worlds visible in the library. */ }
         }
         return { key, name, updated, thumb, summary, builtin, theme, mods: Array.isArray(record.state?.modSnapshot) ? record.state.modSnapshot.map(m => m?.id+'@'+m?.version) : [], seed: record.state?.seed };
@@ -82,7 +82,7 @@
         const realms = preview && app.state.magic?.terrain && field?.regions ?
             { key, cW: field.cW, cH: field.cH, regions: field.regions } : null;
         let theme = null;
-        try { theme = app.state.modSnapshot?.length ? window.ModManifest.pick(window.ModManifest.restore(app.state.modSnapshot),'ui') : null; }
+        try { theme = app.state.modSnapshot?.length ? window.ModManifest.pick(window.ModApi.analyze(app.state.modSnapshot,null).rules,'ui') : null; }
         catch (err) { console.warn('无法读取模组主题', err); }
         send('world', { world: { preview, realms, key, name, theme, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
                 width: app.data.W, height: app.data.H, countries: stats.countries, provinces: stats.provinces,

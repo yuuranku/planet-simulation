@@ -81,7 +81,7 @@
     }
     const idPattern = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
     const filePattern = /^logic\/[a-z0-9][a-z0-9-]{0,31}\.wasm$/;
-    const gameVersion = /^\d{1,9}(?:\.\d{1,9}){3}$/;
+    const gameVersion = /^\d{1,9}(?:\.\d{1,9}){2,3}$/;
     const hex64 = /^[a-f0-9]{64}$/;
     const fields2 = new Set(['schema', 'id', 'name', 'version', 'apiVersion', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'rules',
         'periods', 'libraries', 'regions', 'system', 'scope', 'author', 'description', 'license', 'homepage', 'logic']);

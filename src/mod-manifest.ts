@@ -11,7 +11,7 @@
     const metadata = Object.freeze({author:100, description:500, license:100, homepage:512});
     const fields = new Set([...Object.keys(metadata), 'schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'system', 'scope', 'regions', 'libraries', 'periods', 'rules']);
     const version = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
-    const gameVersion = /^\d{1,9}(?:\.\d{1,9}){3}$/;
+    const gameVersion = /^\d{1,9}(?:\.\d{1,9}){2,3}$/;
     const id = /^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/;
     const record = (v:unknown): v is Record<string,unknown> => v !== null && typeof v === 'object' && !Array.isArray(v);
     function check(ok:unknown, message:string): asserts ok {
@@ -26,7 +26,7 @@
             context + ' 格式错误或存在重复项');
         return Object.freeze(values.slice());
     }
-    const target = /^\d{1,9}\.\d{1,9}\.(?:\*|\d{1,9}\.(?:\*|\d{1,9}))$/;
+    const target = /^\d{1,9}\.\d{1,9}\.(?:\*|\d{1,9}(?:\.(?:\*|\d{1,9}))?)$/;
     const color = (scope:string,label:string) => ({scope,label,type:'color',validate:(v:string) => /^#[a-f0-9]{6}$/i.test(v)});
     const numeric=(label:string,min:number,max:number,integer=false):ModSpec=>({
         scope:'wizard',type:'number',label,validate:v=>/^[0-9]{1,8}(?:[.][0-9]{1,6})?$/.test(v)&&+v>=min&&+v<=max&&(!integer||Number.isInteger(+v))

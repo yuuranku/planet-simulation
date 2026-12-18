@@ -293,6 +293,7 @@
                 const controls = el('p');
                 const select = el('select');
                 for (const phase of decl.phases) {
+                    if (phase === 'state.migrate' || phase === 'event.handle') continue;
                     const opt = el('option', phase);
                     opt.value = phase;
                     select.append(opt);

@@ -1,6 +1,6 @@
 # Mod 运行时与通用扩展框架（第三阶段）
 
-本文面向需要让第三方逻辑真正改变世界状态的作者、审核者与生成文档的 AI。**纯声明式 Schema 1（PR #11）保持原样**，其手册不教本文字段；本文描述独立的 **Schema 2 逻辑包 + 实验运行时**。
+本文面向需要让第三方逻辑真正改变世界状态的作者、审核者与生成文档的 AI。**纯声明式 Schema 1保持原样**，其手册不教本文字段；本文描述独立的 **Schema 2 逻辑包 + 实验运行时**。
 
 > 状态说明：运行时默认关闭，逻辑包默认不执行。只有用户在「扩展运行时」面板为当前世界、当前模块摘要逐项授权后，对应阶段才会被调用。所有验证都由宿主完成；模块输出一律视为不可信。
 
@@ -8,7 +8,7 @@
 
 | 能力 | 状态 | 说明 |
 | --- | --- | --- |
-| Schema 1 纯声明式包、管理器、组合保存 | 已支持（继承 #11/#28） | 旧校验器拒绝 `schema:2`，不会把逻辑包当规则碎片加载 |
+| Schema 1 纯声明式包、管理器、组合保存 | 已支持 | 旧校验器拒绝 `schema:2`，不会把逻辑包当规则碎片加载 |
 | Schema 2 逻辑包校验与 ZIP 解包（显式文件清单、摘要、CRC、总量） | 已支持 | `ModApi.validate2` / `unpackWithFiles` |
 | 独立 Worker + 受限 WebAssembly 模块 | 已支持（Node 实测） | 每个任务新建 Worker，宿主看门狗超时终止 |
 | 显式权限授权、按世界/摘要绑定 | 已支持 | IndexedDB 独立存储 `planet-mod-runtime-1`，不随世界导出 |
@@ -36,7 +36,7 @@
 | 宿主 API | `ModApi.HOST_API` | `1.0.0` | 清单、模块声明与输入快照字段的契约版本 |
 | 模块 ABI | `ModApi.ABI` | `1` | WebAssembly 导出与 JSON 协议版本 |
 | 模块状态版本 | `logic[].stateSchema` | 1–1000 | 每个模块独立；变化时拒绝自动迁移 |
-| 游戏版本 | `gameVersions` | 四段数字或尾部 `*` | 创建时校验；已存世界的快照不受补丁版本影响 |
+| 游戏版本 | `gameVersions` | 三段或四段数字或尾部 `*` | 创建时校验；已存世界的快照不受补丁版本影响 |
 | 运行时叠加层 | `state.modRuntime.format` | `1` | 世界内的运行时数据格式 |
 
 运行时叠加层不是发布版本号；游戏补丁不会自动使旧外观世界或旧运行时叠加层失效（规则值仍逐项校验）。
@@ -151,7 +151,7 @@
 | `WASM_FORMAT / WASM_SIZE / WASM_IMPORT / WASM_TABLE / WASM_MEMORY / WASM_EXPORT / WASM_START / WASM_INVALID` | 模块不符合静态策略 | 修正模块并重新打包；已装旧内容不受影响 |
 | `TIMEOUT` | 单次运行超过 1500 ms | Worker 已终止，世界未修改；优化算法后重试 |
 | `TRAP / BAD_UTF8 / BAD_JSON / BAD_OUTPUT / OUT_OF_BOUNDS / OUTPUT_TOO_LARGE / INPUT_TOO_LARGE` | 执行异常或输出不合协议 | 世界未修改；修正模块 |
-| `PERMISSION / UNDECLARED_ACTION` | 缺少声明或用户授权；或动作未在已提交面板中声明 | 由用户显式授权；动作标识必须来自当前模块面板 | 
+| `PERMISSION / UNDECLARED_ACTION` | 缺少声明或用户授权；或动作未在已提交面板中声明 | 由用户显式授权；动作标识必须来自当前模块面板 |
 | `STALE_REVISION / STALE_TICK` | 世界或 tick 已前进 | 重新读取面板后重试；旧任务不得重放 |
 | `CONFLICT / MISSING_ENTITY / MISSING_RULE / MISSING_LIBRARY / MISSING_PATCH / ENTITY_LIMIT / STATE_TOO_LARGE` | 重复写入、移除不存在的运行时项或配额超限 | 调整事务内容；失败不改世界 |
 | `INVALID_INTENT / BAD_INTENT / BAD_PANEL / BAD_STATE / INVALID_INPUT / BAD_INPUTS` | 内容校验失败（含未声明/类型不符的动作输入、或未伴随动作的 inputs） | 修正输出；世界未变 |

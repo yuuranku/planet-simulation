@@ -169,17 +169,17 @@
                 const tx = db.transaction(store, 'readwrite');
                 tx.objectStore(store).delete(key);
                 tx.oncomplete = () => ok();
-                tx.onerror = () => no(new HostError('IDB', '删除扩展存储失败'));
+                tx.onerror = tx.onabort = () => no(new HostError('IDB', '删除扩展存储失败'));
             });
         }
-        saveGrant(key: string, value: Json) { this.grants.set(key, clone(value)); return this.write('grants', key, value); }
-        deleteGrant(key: string) { this.grants.delete(key); return this.remove('grants', key); }
-        savePackage(key: string, value: { mod: Mod; files: Map<string, Uint8Array> }) {
+        async saveGrant(key: string, value: Json) { await this.write('grants', key, value); this.grants.set(key, clone(value)); }
+        async deleteGrant(key: string) { await this.remove('grants', key); this.grants.delete(key); }
+        async savePackage(key: string, value: { mod: Mod; files: Map<string, Uint8Array> }) {
+            await this.write('packages', key, { mod: value.mod, files: Array.from(value.files.entries()) });
             this.packages.set(key, value);
-            return this.write('packages', key, { mod: value.mod, files: Array.from(value.files.entries()) });
         }
-        deletePackage(key: string) { this.packages.delete(key); return this.remove('packages', key); }
-        saveBackups(world: string, list: BackupRecord[]) { this.backups.set(world, clone(list)); return this.write('backups', world, list); }
+        async deletePackage(key: string) { await this.remove('packages', key); this.packages.delete(key); }
+        async saveBackups(world: string, list: BackupRecord[]) { await this.write('backups', world, list); this.backups.set(world, clone(list)); }
     }
     let stores: Stores = new MemoryStores();
     let storeReady: Promise<void> | null = null;
@@ -195,7 +195,16 @@
         await storeReady;
     }
     async function useMemoryStores(): Promise<void> { stores = new MemoryStores(); storeReady = stores.load(); await storeReady; }
-    async function useIndexedDb(): Promise<void> { stores = new IdbStores(); storeReady = stores.load(); await storeReady; }
+    async function useIndexedDb(): Promise<void> {
+        if (stores instanceof IdbStores && storeReady) return storeReady;
+        const next = new IdbStores();
+        stores = next;
+        storeReady = next.load().catch(error => {
+            if (stores === next) storeReady = null;
+            throw error;
+        });
+        return storeReady;
+    }
     function setWorkerFactory(factory: (() => WorkerLike) | null): void { workerFactory = factory; }
 
     // ---- world identity, overlay ----
@@ -332,10 +341,7 @@
         }
         let declarative: Json = {};
         if (Array.isArray(world.modSnapshot) && world.modSnapshot.length) {
-            try {
-                const planned = M.plan(world.modSnapshot) as { rules?: unknown };
-                if (json(planned.rules)) declarative = planned.rules;
-            } catch { declarative = {}; }
+            declarative = API.analyze(world.modSnapshot, null).rules;
         }
         const rules: Json = {};
         let ruleCount = 0;
@@ -522,7 +528,7 @@
         const dirty = new Set<string>();
         const seen = new Set<string>();
         const baseDecl = Array.isArray(world.modSnapshot) && world.modSnapshot.length
-            ? M.plan(world.modSnapshot) as { periods?: Json[]; content?: Json[]; regions?: Json[] } : { periods: [], content: [], regions: [] };
+            ? API.analyze(world.modSnapshot, null) : { periods: [], content: [], regions: [] };
         const need = (p: Permission) => { if (!decl.permissions.includes(p) || !granted.has(p)) fail('PERMISSION', modKey(mod, decl.id) + ' 缺少 ' + p + ' 授权'); };
         const once = (id: string) => { if (seen.has(id)) fail('CONFLICT', '同一事务重复写入 ' + id); seen.add(id); };
         const intents = output.intents as Intent[];
@@ -749,7 +755,7 @@
         await ready();
         const { world, mod, moduleId, phase } = options;
         const decl = moduleOf(mod, moduleId);
-        if (!decl.phases.includes(phase)) fail('PHASE', modKey(mod, moduleId) + ' 未声明阶段 ' + phase);
+        if (phase === 'state.migrate' || !decl.phases.includes(phase)) fail('PHASE', modKey(mod, moduleId) + ' 未声明阶段 ' + phase);
         if (phase === 'tick' && (typeof options.tick !== 'number' || !Number.isInteger(options.tick) || options.tick < 1)) fail('BAD_TICK', 'tick 必须为显式正整数');
         const bytes = storedFiles(mod).get(decl.file) ?? API.moduleBytes(mod, decl.id);
         if (!bytes || bytes.length !== decl.bytes || await API.sha256(bytes) !== decl.sha256) fail('DIGEST_MISMATCH', modKey(mod, moduleId) + ' 模块字节与摘要不匹配');
@@ -1010,6 +1016,7 @@
     // It receives the old state as input and may return only a new state object; intents/panel are rejected.
     async function migrateModule(world: WorldState, fromMod: Mod, toMod: Mod, moduleId: string): Promise<{ revision: number; fromStateSchema: number; toStateSchema: number }> {
         await ready();
+        if (fromMod.id !== toMod.id) fail('STATE_VERSION', '不能跨模组迁移状态');
         const fromDecl = moduleOf(fromMod, moduleId), toDecl = moduleOf(toMod, moduleId);
         if (fromDecl.stateSchema === toDecl.stateSchema) fail('NO_MIGRATION', '状态版本相同，无需迁移');
         if (!toDecl.phases.includes('state.migrate')) fail('PHASE', '新模块未声明 state.migrate 阶段');
@@ -1030,6 +1037,7 @@
         if ((Array.isArray(output.intents) && output.intents.length > 0) || output.panel !== undefined) fail('BAD_OUTPUT', '迁移阶段只允许返回 state');
         if (!json(output.state)) fail('BAD_STATE', '迁移输出缺少 state');
         const draft = clone(ov);
+        if (overlayOf(world).revision !== ov.revision) fail('STALE_REVISION', '迁移期间世界已变化');
         const previousNew = draft.modules[newKey];
         draft.modules[newKey] = { ...(previousNew ?? {}), digest: toDecl.sha256, stateSchema: toDecl.stateSchema, state: clone(output.state), entities: clone(old.entities), tick: old.tick, ...(old.panel ? { panel: old.panel } : {}) };
         if (oldKey !== newKey) delete draft.modules[oldKey];

@@ -57,9 +57,13 @@ impl Advect {
         self.is_land.resize(cells, 0);
         self.cos_lat.resize(h, 0.0);
         self.a.resize(cells, 0);
+        self.a.fill(0);
         self.b.resize(cells, 0);
+        self.b.fill(0);
         self.c.resize(cells, 0);
+        self.c.fill(0);
         self.d.resize(cells, 0);
+        self.d.fill(0);
         self.tx.resize(cells, 0.0);
         self.ty.resize(cells, 0.0);
         self.rr.resize(cells, 0.0);
@@ -67,6 +71,7 @@ impl Advect {
         self.m.resize(cells, 0.0);
         self.mn.resize(cells, 0.0);
         self.rain.resize(cells, 0.0);
+        self.rain.fill(0.0);
         true
     }
 
@@ -135,20 +140,55 @@ impl Advect {
 
     fn iterate(&mut self, iters: u32) {
         let (wu, hu) = (self.w, self.h);
+        let Some(cells) = wu.checked_mul(hu) else {
+            self.rain.fill(0.0);
+            return;
+        };
+        if iters == 0
+            || wu == 0
+            || hu == 0
+            || cells == 0
+            || self.m.len() < cells
+            || self.mn.len() < cells
+            || self.rain.len() < cells
+            || self.a.len() < cells
+            || self.b.len() < cells
+            || self.c.len() < cells
+            || self.d.len() < cells
+            || self.tx.len() < cells
+            || self.ty.len() < cells
+            || self.rr.len() < cells
+            || self.rc.len() < cells
+            || self.evap.len() < cells
+        {
+            self.rain.fill(0.0);
+            return;
+        }
+        let sample = |m: &[f32], idx: i32| -> f64 {
+            if idx >= 0 && (idx as usize) < cells {
+                m[idx as usize] as f64
+            } else {
+                0.0
+            }
+        };
         for it in 0..iters {
             let last = it + 1 == iters;
-            for i in 0..self.m.len() {
+            for i in 0..cells {
                 let tx = self.tx[i];
                 let ty = self.ty[i];
-                let mu = (self.m[self.a[i] as usize] as f64 * (1.0 - tx) + self.m[self.b[i] as usize] as f64 * tx) * (1.0 - ty)
-                    + (self.m[self.c[i] as usize] as f64 * (1.0 - tx) + self.m[self.d[i] as usize] as f64 * tx) * ty;
+                let ma = sample(&self.m, self.a[i]);
+                let mb = sample(&self.m, self.b[i]);
+                let mc = sample(&self.m, self.c[i]);
+                let md = sample(&self.m, self.d[i]);
+                let mu = (ma * (1.0 - tx) + mb * tx) * (1.0 - ty)
+                    + (mc * (1.0 - tx) + md * tx) * ty;
                 if last {
                     self.rain[i] = (mu * self.rr[i]) as f32;
                 } else {
                     self.mn[i] = (mu * self.rc[i] + self.evap[i] as f64) as f32;
                 }
             }
-            if last || iters == 0 {
+            if last {
                 break;
             }
             for y in 0..hu {

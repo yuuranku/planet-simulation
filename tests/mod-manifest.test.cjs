@@ -245,7 +245,7 @@ test('wizard shallow copy keeps manual answers and a separate blank state gets p
     assert.equal(prompts,1);
 });
 
-test('creator CLI checks both published examples',t=>{
+test('creator CLI checks all published examples',t=>{
     const root=path.join(__dirname,'../docs/examples');
     const dir=fs.mkdtempSync(path.join(require('node:os').tmpdir(),'planet-example-'));
     t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
@@ -254,6 +254,7 @@ test('creator CLI checks both published examples',t=>{
         fs.readdirSync(path.join(root,'oasis')).filter(n=>n.endsWith('.json')).map(n=>[n,fs.readFileSync(path.join(root,'oasis',n))]))));
     const out=require('node:child_process').execFileSync(process.execPath,
         [path.join(__dirname,'../docs/check-mod.cjs'),path.join(root,'theme/mod.json'),zip],{encoding:'utf8'});
+    require('node:child_process').execFileSync(process.execPath,[path.join(__dirname,'../docs/check-mod.cjs'),path.join(root,'daylight/mod.json')]);
     assert.match(out,/example.oasis.*example.jade.*accent/);
 });
 
@@ -411,4 +412,10 @@ test('history periods: ordered, adjacent ranges accepted, overlaps and malformed
     assert.throws(()=>M.plan([early,{...early,id:'overlap'}]),/重叠/);
     for(const change of [{from:-5},{from:1400},{until:2.5},{target:'constructor'},{label:'<img>'},{value:20},{script:true}])
         assert.throws(()=>M.validate(mod('bad',{periods:[{...period,...change}]})));
+});
+
+test('three and four segment game versions stay distinct',()=>{
+    for(const v of ['1.7.11','1.7.0.5']) resolve([mod('exact',{gameVersions:[v]})],v);
+    assert.throws(()=>resolve([mod('old',{gameVersions:['1.7.0.*']})],'1.7.11'));
+    resolve([mod('wide',{gameVersions:['1.7.*']})],'1.7.11');
 });

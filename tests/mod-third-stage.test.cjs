@@ -608,3 +608,47 @@ test('dedicated worker watchdog terminates an infinite loop and leaves world unc
   assert.ok(Date.now() - started >= 1000);
   assert.equal(w.modRuntime, undefined);
 });
+
+test('1.7.11 resolves and executes a schema 2 snapshot with declarative rules', async () => {
+    const p = packFor('audit.mixed', { state: { count: 1 } });
+    const mod = ModApi.validate({ ...p.mod, gameVersions: ['1.7.11'], rules: { 'agriculture.yield': '1.5' } });
+    const w = await setup({ ...p, mod }, world({ modSnapshot: ModApi.resolve([mod], '1.7.11') }));
+    await ModHost.grant(w, mod, 'fixture', 'persist');
+    assert.equal(ModHost.snapshot(w,true).rules['agriculture.yield'], '1.5');
+    await ModHost.run({world:w, mod, moduleId:'fixture', phase:'world.edit'});
+    assert.equal(Object.values(w.modRuntime.modules)[0].state.count, 1);
+});
+
+test('failed IndexedDB writes do not publish permissions or packages and opening is shared', async t => {
+    const prior = global.indexedDB;
+    t.after(async () => {
+        global.indexedDB = prior;
+        await ModHost.useMemoryStores();
+    });
+    let opens = 0;
+    global.indexedDB = {
+        open() {
+            opens++;
+            const req = { result: { transaction() {
+                const tx = { objectStore: () => ({
+                    openCursor() {
+                        const cursor = { result: null };
+                        queueMicrotask(() => cursor.onsuccess());
+                        return cursor;
+                    },
+                    put() { queueMicrotask(() => tx.onabort()); }
+                }) };
+                return tx;
+            } } };
+            queueMicrotask(() => req.onsuccess());
+            return req;
+        }
+    };
+    await Promise.all([ModHost.useIndexedDb(), ModHost.useIndexedDb()]);
+    assert.equal(opens, 1);
+    const p = packFor('test.idb', {}), w = world();
+    await assert.rejects(ModHost.grant(w,p.mod,'fixture','write'), e => e.code === 'IDB');
+    assert.equal(await ModHost.hasGrant(w,p.mod,'fixture','write'), false);
+    await assert.rejects(ModHost.installPackage(p.mod,p.files), e => e.code === 'IDB');
+    assert.equal((await ModHost.packages()).length, 0);
+});

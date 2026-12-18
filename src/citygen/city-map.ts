@@ -27,7 +27,7 @@ interface CityMapCreateOptions {
         return node;
     };
     const path = (points: CityMapPt[], origin: CityMapPt = { column: 0, row: 0 }): string => points.map((p, i) => `${i ? 'L' : 'M'}${(p.column - origin.column).toFixed(9)} ${(p.row - origin.row).toFixed(9)}`).join(' ');
-    function terrainShadePixels(surface: any, metric: CityMapPt, dryAt: (point: CityMapPt) => boolean): Uint8ClampedArray {
+    function terrainShadePixels(surface: { rows: number; columns: number; bounds: CityMapBounds; elevationMetres: ArrayLike<number> }, metric: CityMapPt, dryAt: (point: CityMapPt) => boolean): Uint8ClampedArray {
         const { rows, columns, bounds, elevationMetres: height } = surface, rgba = new Uint8ClampedArray(rows * columns * 4), dx = (bounds.east - bounds.west) * metric.column * 1000 / (columns - 1), dy = (bounds.south - bounds.north) * metric.row * 1000 / (rows - 1), dry = Array.from({ length: rows * columns }, (_, i) => dryAt({
             column: bounds.west + (bounds.east - bounds.west) * (i % columns) / (columns - 1),
             row: bounds.north + (bounds.south - bounds.north) * Math.floor(i / columns) / (rows - 1)
@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1705-fix40', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711-fix2', document.baseURI));
                     worker.onmessage = event => {
                         workerCrashCount = 0;
                         const job = pending.get(event.data.id);
@@ -95,7 +95,7 @@ interface CityMapCreateOptions {
                     };
                 }
                 const id = ++jobs;
-                return new Promise<any>((resolve, reject) => {
+                return new Promise<unknown>((resolve, reject) => {
                     let settled = false;
                     const timeout = setTimeout(() => {
                         if (settled) return;

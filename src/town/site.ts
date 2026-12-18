@@ -337,7 +337,7 @@
     fb();
   }
   let pathKernel: any;
-  function bindTownPaths(instance: any) {
+  function bindTownPaths(instance: WebAssembly.Instance | null | undefined) {
     const expathKernel = instance && instance.exports;
     // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
     if (!expathKernel || !expathKernel.memory || ['path_astar','path_buffer','path_dijkstra','path_prepare'].some(n => typeof expathKernel[n] !== 'function')) { bindTownPathsFallback(); return; }
@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1705-fix40', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711-fix2', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
@@ -371,7 +371,7 @@
     })();
     return townPathReady;
   }
-  function astar(n: number, cost: ArrayLike<number>, start: number, goal: number, hScale: number, maxExpand: number = 4e5, canTraverse?: any) {
+  function astar(n: number, cost: ArrayLike<number>, start: number, goal: number, hScale: number, maxExpand: number = 4e5, canTraverse?: ((from: number, to: number) => unknown) | null) {
     if (pathKernel && !canTraverse && typeof pathKernel.path_astar === 'function') {
       const N = n * n;
       if (Number.isInteger(n) && n > 0 && cost.length === N && Number.isInteger(start) && start >= 0 && start < N && Number.isInteger(goal) && goal >= 0 && goal < N) {
@@ -579,7 +579,9 @@
       const sealedBad = !!(fine?.deep?.sealed && !isU8(fine.deep.reserve));
       const ancientBad = !!(fine?.ancient && !isU8(fine.ancient.ridge));
       const creekBad = !forBuild && !!(site.input?.hydro?.creeks?.length) && !isF32(fine?.cd);
+      const needFine = !!(deep || ancient || creekOn);
       if (Number.isInteger(n) && n > 0 && fine && Number.isInteger(fine.nf) && fine.nf > 0
+        && (!needFine || (fine.nf >= 2 && Number.isFinite(fine.cf) && fine.cf > 0))
         && site.land?.length === N && site.kind?.length === N && site.slope?.length === N
         && site.riverD?.length === N && site.shoreD?.length === N
         && !deepBad && !sealedBad && !ancientBad && !creekBad
@@ -607,31 +609,31 @@
         try {
         if (cost_prepare(n, fine.nf, Number(hasSnow), Number(hasRealm), Number(attractOn), Number(!!deep), Number(sealed), Number(!!ancient), Number(creekOn))) {
           let buffer = memory.buffer;
-          new Float32Array(buffer, cost_buffer(1), N).set(site.land);
-          new Uint8Array(buffer, cost_buffer(2), N).set(site.kind);
-          new Float32Array(buffer, cost_buffer(3), N).set(site.slope);
-          new Float32Array(buffer, cost_buffer(4), N).set(site.riverD);
-          new Float32Array(buffer, cost_buffer(5), N).set(site.shoreD);
-          if (hasSnow) new Uint8Array(buffer, cost_buffer(6), N).set(snowMask);
-          if (hasRealm) new Uint8Array(buffer, cost_buffer(7), N).set(realmBad);
-          if (attractOn) new Float64Array(buffer, cost_buffer(8), N).set(attract);
-          if (deep) new Uint8Array(buffer, cost_buffer(9), fine.nf * fine.nf).set(deep.ridge);
-          if (sealed) new Uint8Array(buffer, cost_buffer(10), fine.nf * fine.nf).set(deep.reserve);
-          if (ancient) new Uint8Array(buffer, cost_buffer(11), fine.nf * fine.nf).set(ancient.ridge);
-          if (creekOn) new Float32Array(buffer, cost_buffer(12), fine.nf * fine.nf).set(fine.cd);
+          new Float32Array(buffer, cost_buffer(1) >>> 0, N).set(site.land);
+          new Uint8Array(buffer, cost_buffer(2) >>> 0, N).set(site.kind);
+          new Float32Array(buffer, cost_buffer(3) >>> 0, N).set(site.slope);
+          new Float32Array(buffer, cost_buffer(4) >>> 0, N).set(site.riverD);
+          new Float32Array(buffer, cost_buffer(5) >>> 0, N).set(site.shoreD);
+          if (hasSnow) new Uint8Array(buffer, cost_buffer(6) >>> 0, N).set(snowMask);
+          if (hasRealm) new Uint8Array(buffer, cost_buffer(7) >>> 0, N).set(realmBad);
+          if (attractOn) new Float64Array(buffer, cost_buffer(8) >>> 0, N).set(attract);
+          if (deep) new Uint8Array(buffer, cost_buffer(9) >>> 0, fine.nf * fine.nf).set(deep.ridge);
+          if (sealed) new Uint8Array(buffer, cost_buffer(10) >>> 0, fine.nf * fine.nf).set(deep.reserve);
+          if (ancient) new Uint8Array(buffer, cost_buffer(11) >>> 0, fine.nf * fine.nf).set(ancient.ridge);
+          if (creekOn) new Float32Array(buffer, cost_buffer(12) >>> 0, fine.nf * fine.nf).set(fine.cd);
           cost_run(n, fine.nf, fine.cf, site.half, site.cell, Number(!!forBuild),
             p.slopeCost, p.maxSlope, p.floodBand, site.cell * 0.65 + p.wArterial / 2,
             Number(hasSnow), Number(hasRealm), Number(attractOn), Number(!!deep), Number(sealed),
             Number(!!ancient), Number(!!ancient?.forest), Number(creekOn));
           buffer = memory.buffer;
-          return new Float32Array(buffer, cost_buffer(0), N).slice();
+          return new Float32Array(buffer, cost_buffer(0) >>> 0, N).slice();
         }
         } catch (e) { poisonWasmTown(kernel, () => { if (costKernel === kernel) bindCostKernelFallback(); }); }
       }
     }
-    return buildCostJs(site, p, forBuild);
+    return buildCostJs(site, p, Boolean(forBuild));
   }
-  function buildCostJs(site: any, p: any, forBuild: any) {
+  function buildCostJs(site: any, p: { slopeCost: number; maxSlope: number; floodBand: number; wArterial: number; waterAttract: number }, forBuild: boolean) {
     const n = site.n, N = n * n, cost = new Float32Array(N);
     const s0 = 0.08;
     const creek = !forBuild && site.input?.hydro?.creeks?.length ? site.fine.cd : null;

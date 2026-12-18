@@ -199,9 +199,9 @@
                     Math.exp(-Math.pow((a - (hE + fE) / 2 - 2) / 15, 2)),
                     Math.max(0, Math.min(1, (a - fE + 5) / 25))];
         });
-        function normalAdjustment(y: number, i: number, season: number, base: number, weights: any) {
+        function normalAdjustment(y: number, i: number, season: number, base: number, weights: ArrayLike<number>) {
             const j = coastLand[i];
-            if (j < 0) return 0;
+            if (j < 0 || j >= N) return 0;
             const b = normalBands[y], hemisphere = Math.tanh(C.lat[y] / 9), tiltRatio = Math.min(1.55, tilt / EARTH_TILT);
             const warm = (season === 1 ? 1 : season === 3 ? -1 : 0) * hemisphere * tiltRatio;
             const spring = (season === 0 ? 1 : season === 2 ? -1 : 0) * hemisphere * tiltRatio;

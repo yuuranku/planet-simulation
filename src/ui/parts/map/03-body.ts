@@ -316,9 +316,12 @@
     };
     // ---------- 相机手势（原版：滚轮累积、捏合、惯性、键盘） ----------
     MP.bindInput = function (this: any) {
-        const cv = this.cv, ptrs = new Map(), samples: any = [];
-        let moved: any = false, multi: any = false, downAt: any = null, customDrag: any = null, wheelExp: any = 0;
-        const commit = () => this.scheduleFrame();
+        const cv: HTMLCanvasElement = this.cv, ptrs = new Map<number, [number, number, number, number]>(), samples: [number, number, number][] = [];
+        let moved = false, multi = false, downAt: [number, number] | null = null, customDrag: number | null = null, wheelExp = 0;
+        const commit = () => {
+            this.clearMotionPreview?.();
+            this.scheduleFrame();
+        };
         const record = () => { const t = performance.now(); samples.push([t, this.view.x, this.view.y]); while (samples.length && t - samples[0][0] > 160)
             samples.shift(); };
         const coast = () => {
@@ -329,7 +332,7 @@
                 samples.shift();
             if (samples.length < 2)
                 return false;
-            let first: any = Math.max(0, samples.length - 2);
+            let first = Math.max(0, samples.length - 2);
             while (first > 0 && samples[first - 1][0] >= t - 60)
                 first--;
             const [t0, x0, y0] = samples[first], dx = this.view.x - x0, dy = this.view.y - y0, dist = Math.hypot(dx, dy), el = t - t0;
@@ -339,12 +342,21 @@
             if (travel < 1)
                 return false;
             const sx = this.view.x, sy = this.view.y, st = performance.now();
-            const step = (now: any) => { const p = Math.min(1, (now - st) / (secs * 1000)), amt = travel * (2 * p - p * p) / dist; this.view.x = sx + dx * amt; this.view.y = sy + dy * amt; this.clamp(); this.draw(); if (p < 1)
-                this.motion = requestAnimationFrame(step);
-            else {
-                this.motion = 0;
-                commit();
-            } };
+            const step = (now: number) => {
+                const p = Math.min(1, (now - st) / (secs * 1000)), amt = travel * (2 * p - p * p) / dist;
+                this.view.x = sx + dx * amt;
+                this.view.y = sy + dy * amt;
+                this.clamp();
+                if (p >= 1) {
+                    this.motion = 0;
+                    this.clearMotionPreview?.();
+                }
+                this.draw();
+                if (p < 1)
+                    this.motion = requestAnimationFrame(step);
+                else
+                    this.scheduleFrame();
+            };
             this.motion = requestAnimationFrame(step);
             return true;
         };
@@ -375,9 +387,9 @@
                 multi = true;
             cv.focus({ preventScroll: true });
         });
-        const gesture = () => { const p = [...ptrs.values()].slice(0, 2); if (p.length === 1)
+        const gesture = (): [number, number, number] => { const p = [...ptrs.values()].slice(0, 2); if (p.length === 1)
             return [p[0][0], p[0][1], 0]; return [(p[0][0] + p[1][0]) / 2, (p[0][1] + p[1][1]) / 2, Math.hypot(p[0][0] - p[1][0], p[0][1] - p[1][1])]; };
-        cv.addEventListener('pointermove', (e: any) => {
+        cv.addEventListener('pointermove', (e: PointerEvent) => {
             if (customDrag === e.pointerId) {
                 this.app.onCanvasPointerMove && this.app.onCanvasPointerMove(e, this);
                 return;
@@ -418,7 +430,7 @@
             if (!multi)
                 record();
         });
-        const up = (e: any) => {
+        const up = (e: PointerEvent) => {
             if (customDrag === e.pointerId) {
                 customDrag = null;
                 this.app.onCanvasPointerUp && this.app.onCanvasPointerUp(e, this);
@@ -430,8 +442,13 @@
             if (ptrs.size)
                 return;
             cv.classList.remove('dragging');
-            if (!(e.type === 'pointerup' && moved && !multi && coast()))
+            if (!(e.type === 'pointerup' && moved && !multi && coast())) {
+                if (moved || multi) {
+                    this.clearMotionPreview?.();
+                    this.draw();
+                }
                 commit();
+            }
             if (e.type === 'pointerup' && e.button === 0 && !moved && !multi && downAt && this.d) {
                 const [gx, gy] = this.toGrid(downAt[0], downAt[1]);
                 if (G.DeepMap?.layer)
@@ -445,7 +462,7 @@
         };
         cv.addEventListener('pointerup', up);
         cv.addEventListener('pointercancel', up);
-        cv.addEventListener('contextmenu', (e: any) => {
+        cv.addEventListener('contextmenu', (e: MouseEvent) => {
             if (G.DeepMap?.layer || this.app.onCanvasContextMenu && this.app.onCanvasContextMenu(e, this))
                 e.preventDefault();
         });
@@ -466,7 +483,7 @@
             const goal = !d.deferred && this.wheelGoal && (this.wheelGoal-s)*(f-1)>0 ? this.wheelGoal : s;
             this.wheelGoal = this.zoomAt(x,y,goal*f/s,130);
         };
-        cv.addEventListener('wheel', (e: any) => {
+        cv.addEventListener('wheel', (e: WheelEvent) => {
             e.preventDefault();
             const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? this.vh : 1;
             if (!this.wheelFrame) {
@@ -475,7 +492,7 @@
             }
             wheelExp -= Math.max(-240, Math.min(240, e.deltaY * unit)) * (e.ctrlKey ? 0.01 : 0.0025);
         }, { passive: false });
-        cv.addEventListener('dblclick', (e: any) => {
+        cv.addEventListener('dblclick', (e: MouseEvent) => {
             if (this.detail.active || G.DeepMap?.layer) {
                 e.preventDefault();
                 this.zoomAt(this.vw / 2, this.vh / 2, e.shiftKey ? 0.5 : 2);
@@ -485,7 +502,7 @@
                 return;
             e.preventDefault();
             if (this.detailAt(e.offsetX,e.offsetY)) return;
-            const hit = (this.hits || []).slice().reverse().find((h: any) => e.offsetX >= h.box[0] - 3 && e.offsetX <= h.box[2] + 3 && e.offsetY >= h.box[1] - 3 && e.offsetY <= h.box[3] + 3);
+            const hit = (this.hits || []).slice().reverse().find((h: { box: [number, number, number, number]; id: string; name: string }) => e.offsetX >= h.box[0] - 3 && e.offsetX <= h.box[2] + 3 && e.offsetY >= h.box[1] - 3 && e.offsetY <= h.box[3] + 3);
             if (hit && this.app.onRename) {
                 this.app.onRename(hit.id, hit.name, e.clientX, e.clientY);
                 return;
@@ -493,7 +510,7 @@
             this.zoomAt(e.offsetX, e.offsetY, e.shiftKey ? 0.5 : 2);
         });
         cv.tabIndex = 0;
-        cv.addEventListener('keydown', (e: any) => {
+        cv.addEventListener('keydown', (e: KeyboardEvent) => {
             if (e.key === 'Escape' && this.detail.active) { this.detail.back(); return; }
             if (['+', '='].includes(e.key)) {
                 e.preventDefault();
@@ -506,6 +523,7 @@
             else if (e.key === '0') {
                 e.preventDefault();
                 this.stopMotion();
+                this.clearMotionPreview?.();
                 this.fit();
                 this.draw();
                 commit();
@@ -513,9 +531,12 @@
             else if (e.key.startsWith('Arrow')) {
                 e.preventDefault();
                 const dist = e.shiftKey ? 180 : 80;
-                this.view.x += ({ ArrowLeft: dist, ArrowRight: -dist } as any)[e.key] || 0;
-                this.view.y += ({ ArrowUp: dist, ArrowDown: -dist } as any)[e.key] || 0;
+                const arrowDx: Record<string, number> = { ArrowLeft: dist, ArrowRight: -dist };
+                const arrowDy: Record<string, number> = { ArrowUp: dist, ArrowDown: -dist };
+                this.view.x += arrowDx[e.key] || 0;
+                this.view.y += arrowDy[e.key] || 0;
                 this.clamp();
+                this.clearMotionPreview?.();
                 this.draw();
                 commit();
             }

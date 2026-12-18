@@ -1,6 +1,6 @@
 #modCenter {
-  --mc-bg:var(--coal,var(--ground,#101114));
-  --mc-panel:var(--console,var(--ground,#18191c));
+  --mc-bg:var(--coal,var(--plate,#101114));
+  --mc-panel:var(--console,var(--plate-2,#18191c));
   --mc-fg:var(--type,var(--ink,#eee));
   --mc-line:var(--soft-rule,var(--rule,#444));
   --mc-key:var(--signal,var(--survey,#e46c3b));
@@ -17,7 +17,7 @@ html[data-theme="light"] #modCenter{color-scheme:light}
 #modCenter header,#modCenter footer{position:static;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:12px;border-bottom:1px solid var(--mc-line)}
 #modCenter footer{display:block;border-top:1px solid var(--mc-line);max-height:16vh;overflow:auto;overflow-wrap:anywhere}
 #modCenter header strong{font-size:18px;margin-right:auto}
-#modCenter :is(button,input,select,option){background:var(--raised,var(--mc-panel));color:inherit;border:1px solid var(--rule-2,var(--mc-line));border-radius:0;font:inherit;padding:6px 9px;max-width:100%}
+#modCenter :is(button,input,select){background:var(--raised,var(--plate-3,var(--mc-panel)));color:inherit;border:1px solid var(--rule-2,var(--mc-line));border-radius:0;font:inherit;padding:6px 9px;max-width:100%}
 #modCenter button{cursor:pointer}
 #modCenter button:hover,#modCenter button[aria-pressed=true]{border-color:var(--mc-key)}
 #modCenter button[aria-pressed=true]{box-shadow:inset 3px 0 var(--mc-key)}
@@ -26,21 +26,24 @@ html[data-theme="light"] #modCenter{color-scheme:light}
 #modCenter .mc-grid{display:grid;grid-template-columns:210px minmax(0,1fr) minmax(260px,31%);min-height:0}
 #modCenter :is(section,aside,.mc-index){display:block;position:static;background:var(--mc-panel);padding:14px;overflow:auto;border-right:1px solid var(--mc-line)}
 #modCenter section button{margin:4px 2px}
-#modCenter :is(select,input){display:block;width:100%;margin:10px 0}
+#modCenter :is(select,input){display:inline-block;width:100%;margin:10px 0}
 #modCenter small,#modCenter section p{display:block;color:var(--secondary,var(--ink-2,currentColor));font:12px/1.6 var(--mono,monospace);overflow-wrap:anywhere}
 #mcTotal{display:block;font:44px/1.2 var(--mono,monospace)}
-#modCenter main{display:block;position:static;background:var(--inset,var(--mc-bg));margin:10px 0;overflow:visible}
+#modCenter main{display:block;position:static;background:var(--inset,var(--ground,var(--mc-bg)));margin:10px 0;overflow:visible}
 #modCenter article{display:flex;align-items:center;gap:4px;padding:6px 0;border-bottom:1px solid var(--mc-line)}
 #modCenter .mc-name{flex:1;text-align:left;overflow-wrap:anywhere}
 #modCenter aside{overflow-wrap:anywhere}
 #modCenter aside p{margin:9px 0;padding-bottom:7px;border-bottom:1px solid var(--mc-line)}
 #mcDetail p:first-child{font-weight:bold;font-size:16px}
 #mcDetail i{display:inline-block;vertical-align:middle;margin-left:6px;width:20px;height:20px;border:1px solid currentColor}
-#mcDetail pre{font:16px/10px monospace;white-space:pre;letter-spacing:0}
+#mcDetail .mc-marker{display:grid;width:90px;grid-template-columns:repeat(9,10px);grid-auto-rows:10px}
+#modCenter option{background:var(--mc-panel);color:inherit}
+#modCenter footer{border-bottom:0}
+#modCenter .mc-grid aside{border-right:0}
 #mcGuide ol{padding-left:22px;list-style:decimal}
 @media(max-width:930px){
   #modCenter .mc-grid{grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;overflow:auto}
-  #modCenter section{grid-column:1/-1}
+  #modCenter section{grid-column:1/-1;border-bottom:1px solid var(--mc-line)}
   #modCenter section :is(b,small,select){display:inline-block;width:auto;font-size:14px;margin:0 4px}
   #modCenter section p{margin:0}
   #modCenter :is(section,aside,.mc-index){overflow:visible;padding:8px}

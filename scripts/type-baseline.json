@@ -30,8 +30,8 @@
       "genericAny": 2
     },
     "src/citygen/city-map.ts": {
-      "colonAny": 97,
-      "genericAny": 6,
+      "colonAny": 96,
+      "genericAny": 5,
       "asAny": 13,
       "arrayAny": 10
     },
@@ -158,14 +158,14 @@
     },
     "src/sim/parts/climate/01-body.ts": {
       "asAny": 1,
-      "colonAny": 30
+      "colonAny": 28
     },
     "src/sim/parts/climate/02-body.ts": {
-      "colonAny": 229,
+      "colonAny": 228,
       "asAny": 2
     },
     "src/sim/parts/climate/03-body.ts": {
-      "colonAny": 17,
+      "colonAny": 16,
       "asAny": 1
     },
     "src/sim/parts/creation/01-body.ts": {
@@ -187,7 +187,7 @@
       "arrayAny": 1
     },
     "src/sim/parts/hydro/01-body.ts": {
-      "colonAny": 126,
+      "colonAny": 112,
       "genericAny": 22,
       "asAny": 4,
       "arrayAny": 4
@@ -257,7 +257,7 @@
     },
     "src/sim/parts/planet/01-body.ts": {
       "asAny": 1,
-      "colonAny": 4
+      "colonAny": 2
     },
     "src/sim/parts/planet/04-body.ts": {
       "colonAny": 1,
@@ -323,7 +323,7 @@
       "asAny": 1
     },
     "src/sim/parts/worker/01-body.ts": {
-      "colonAny": 28,
+      "colonAny": 25,
       "arrayAny": 4
     },
     "src/sim/parts/worker/02-body.ts": {
@@ -332,13 +332,13 @@
       "arrayAny": 8
     },
     "src/sim/parts/worker/03-body.ts": {
-      "colonAny": 92,
+      "colonAny": 82,
       "arrayAny": 8,
       "genericAny": 5
     },
     "src/sim/parts/worker/04-body.ts": {
-      "colonAny": 65,
-      "arrayAny": 3,
+      "colonAny": 60,
+      "arrayAny": 2,
       "genericAny": 1,
       "asAny": 1
     },
@@ -357,7 +357,7 @@
       "arrayAny": 1
     },
     "src/sim/soil.ts": {
-      "colonAny": 7,
+      "colonAny": 6,
       "genericAny": 2
     },
     "src/sim/terrain-coast.ts": {
@@ -527,7 +527,7 @@
       "colonAny": 5
     },
     "src/society/parts/polity/14-body.ts": {
-      "colonAny": 75,
+      "colonAny": 61,
       "asAny": 16
     },
     "src/society/parts/polity/15-body.ts": {
@@ -933,12 +933,12 @@
       "colonAny": 2
     },
     "src/town/site.ts": {
-      "colonAny": 39,
+      "colonAny": 35,
       "arrayAny": 6,
       "asAny": 3
     },
     "src/town/skeleton.ts": {
-      "colonAny": 2309,
+      "colonAny": 2307,
       "asAny": 47,
       "arrayAny": 189
     },
@@ -988,24 +988,14 @@
       "arrayAny": 6
     },
     "src/ui/config.ts": {
-      "colonAny": 23,
-      "genericAny": 2,
-      "arrayAny": 5,
-      "asAny": 4
-    },
-    "src/ui/creation-analysis-worker.ts": {
-      "colonAny": 4,
+      "colonAny": 19,
+      "genericAny": 1,
+      "arrayAny": 3,
       "asAny": 2
-    },
-    "src/ui/creation-coast-worker.ts": {
-      "asAny": 5
     },
     "src/ui/creation-human-preview.ts": {
       "colonAny": 65,
       "doubleAssert": 1
-    },
-    "src/ui/creation-save-worker.ts": {
-      "asAny": 2
     },
     "src/ui/deep-map.ts": {
       "colonAny": 129,
@@ -1026,7 +1016,7 @@
       "colonAny": 19
     },
     "src/ui/export-studio.ts": {
-      "colonAny": 126,
+      "colonAny": 123,
       "arrayAny": 11,
       "asAny": 4,
       "genericAny": 6
@@ -1043,16 +1033,12 @@
       "colonAny": 11
     },
     "src/ui/home.ts": {
-      "colonAny": 94,
-      "arrayAny": 2,
-      "asAny": 2
+      "colonAny": 83,
+      "asAny": 2,
+      "arrayAny": 1
     },
     "src/ui/icons.ts": {
       "colonAny": 10
-    },
-    "src/ui/image-import-worker.ts": {
-      "colonAny": 4,
-      "asAny": 1
     },
     "src/ui/inscribe.ts": {
       "colonAny": 52,
@@ -1085,7 +1071,7 @@
       "doubleAssert": 1
     },
     "src/ui/map-import.ts": {
-      "colonAny": 50,
+      "colonAny": 43,
       "genericAny": 1,
       "asAny": 1,
       "doubleAssert": 1
@@ -1109,7 +1095,7 @@
       "asAny": 3
     },
     "src/ui/parts/creation-studio/01-body.ts": {
-      "colonAny": 163,
+      "colonAny": 157,
       "asAny": 2
     },
     "src/ui/parts/creation-studio/02-body.ts": {
@@ -1120,7 +1106,7 @@
       "colonAny": 163
     },
     "src/ui/parts/creation-studio/04-body.ts": {
-      "colonAny": 233,
+      "colonAny": 229,
       "asAny": 5
     },
     "src/ui/parts/creation-studio/05-body.ts": {
@@ -1133,7 +1119,7 @@
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 198,
+      "colonAny": 189,
       "asAny": 5,
       "genericAny": 1
     },
@@ -1142,21 +1128,20 @@
       "asAny": 3
     },
     "src/ui/parts/main/03-body.ts": {
-      "colonAny": 221,
+      "colonAny": 216,
       "arrayAny": 1,
       "asAny": 3
     },
     "src/ui/parts/map/01-body.ts": {
-      "colonAny": 264,
-      "asAny": 3
+      "colonAny": 231,
+      "asAny": 1
     },
     "src/ui/parts/map/02-body.ts": {
       "colonAny": 318,
       "asAny": 3
     },
     "src/ui/parts/map/03-body.ts": {
-      "colonAny": 199,
-      "asAny": 2
+      "colonAny": 184
     },
     "src/ui/parts/timeline/01-body.ts": {
       "colonAny": 403,
@@ -1167,7 +1152,7 @@
       "arrayAny": 1
     },
     "src/ui/parts/timeline/03-body.ts": {
-      "colonAny": 220,
+      "colonAny": 213,
       "asAny": 1
     },
     "src/ui/parts/timeline/04-body.ts": {
@@ -1225,7 +1210,7 @@
       "asAny": 1
     },
     "src/ui/terrain-analysis.ts": {
-      "colonAny": 24,
+      "colonAny": 19,
       "arrayAny": 1,
       "asAny": 1
     },

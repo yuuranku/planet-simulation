@@ -21,7 +21,7 @@
         ['ferralsol', '砖红壤', '#c4573c', 0.5, 4.8, 320, '热带雨林下长期风化的铁铝土，深厚而养分少'],
         ['vertisol', '变性土（黑黏土）', '#7d6a83', 0.8, 7.6, 110, '干湿季分明的平原上的胀缩黏土，干裂湿黏，肥力较高']
     ];
-    const T = Object.fromEntries(TYPES.map((t: any, i: number) => [t[0], i]));
+    const T = Object.fromEntries(TYPES.map((t: readonly string[], i: number) => [t[0], i]));
     const NONE = 255;
     const cache = new WeakMap<any, any>();
     const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };

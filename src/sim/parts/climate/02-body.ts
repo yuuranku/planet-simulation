@@ -301,7 +301,7 @@
                   if (t < -1.8) t = -1.8 + 0.55 * (t + 1.8);
                 }
                 const shore = coastLand[i];
-                if (shore >= 0) {
+                if (shore >= 0 && shore < cW * cH) {
                   const east = fetchEastSea[shore], west = fetchWestSea[shore];
                   const coolSea = Math.min(1, Math.max(0, 0.28 - coastalAnomaly[i] / 2));
                   t += west * oceanWinter - moistLowland * east - west * coolSea * inversion;
@@ -317,7 +317,7 @@
         }
     }
     let tempKernel: any = null;
-    function bindTemperature(instance: any) {
+    function bindTemperature(instance: WebAssembly.Instance | null | undefined) {
         const extempKernel = instance && instance.exports;
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
         if (!extempKernel || !extempKernel.memory || ['temp_buffer','temp_prepare','temp_run'].some(n => typeof extempKernel[n] !== 'function')) { bindTemperatureFallback(); return; }
@@ -723,7 +723,7 @@ for (let y = 0; y < cH; y++) {
             // 此处的输送场为无量纲通量。海陆分别按一季有效输送量折合毫米。
             const rainMm = rain[i] * (14400 - 2000 * coastalMix);
             let mm = (rainMm > 900 ? 900 + (rainMm - 900) * 0.4 : rainMm) + background[i];
-            if (shore >= 0) {
+            if (shore >= 0 && shore < cW * cH) {
                 const marineRain = mm;
                 const east = fetchEastSea[shore], west = fetchWestSea[shore], south = fetchEquatorSea[shore];
                 const onshore = Math.max(east, south * (0.28 + 0.72 * summer));
@@ -768,7 +768,7 @@ for (let y = 0; y < cH; y++) {
 
             }
             pr[i] = mm * moisture;
-            if (shore >= 0) {
+            if (shore >= 0 && shore < cW * cH) {
                 const u0=u[i], v0=v[i], speed=3+Math.hypot(u0,v0);
                 let vapour=0, weights=0;
                 for(let d=0;d<8;d++){const [dx,dy]=transient.dirs[d];

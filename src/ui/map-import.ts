@@ -73,11 +73,11 @@ interface MapImportScope {
         <p class="mi-foot">彩色图的高程由画面估算。原图完整保留，非宽幅图片会保持比例补齐海域。</p>
         <button class="btn ghost mi-alt" data-map-remove type="button">不用图纸，改为程序生成</button></div>` : `<button class="btn ghost mi-alt" data-map-remove type="button">不用图纸，改为程序生成</button>`}</div>`;
     }
-    function processFile(file: any, grid: any, { signal, method = 'auto', onProgress = () => { } }: any = {}) {
+    function processFile(file: unknown, grid: { W: number; H: number }, { signal, method = 'auto', onProgress = () => { } }: { signal?: AbortSignal; method?: string; onProgress?: (msg: string) => void } = {}) {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise<any>((resolve, reject) => {
-            const worker = new Worker('app/image-import-worker.js?build=1705-fix40');
+            const worker = new Worker('app/image-import-worker.js?build=1711-fix2');
             let finished = false;
             const done = (error?: unknown, value?: unknown) => { if (finished)
                 return; finished = true; worker.terminate(); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };
@@ -181,7 +181,7 @@ interface MapImportScope {
                 if (mask) {
                     // 与推演共用环绕连通规则，标注按预览尺寸估算的内湖与小岛。
                     const W = canvas.width, H = canvas.height, lakes = G.TerrainImport.inlandLakes(mask, W, H);
-                    const color = (i: any,r: any,g: any,b: any) => { image.data[i*4]=r; image.data[i*4+1]=g; image.data[i*4+2]=b; };
+                    const color = (i: number,r: number,g: number,b: number) => { image.data[i*4]=r; image.data[i*4+1]=g; image.data[i*4+2]=b; };
                     for (let i = 0; i < lakes.length; i++)
                         if (lakes[i]) color(i, 48, 211, 222);
                     G.TerrainImport.components(mask, W, H, true, (cells: any) => {

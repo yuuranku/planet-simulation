@@ -460,21 +460,21 @@
                     Cv.stats.provinces = rp.provinces.length;
                     const budget = (w.Hc && w.Hc.Pol && w.Hc.Pol.end && w.Hc.Pol.end.adminBudget) || 80;
                     Cv.govDays = Float32Array.from(rp.days);
-                    Cv.gov = Uint8Array.from(rp.days, (d: any) => GWor.HistoryAdministration.control(d, budget));
+                    Cv.gov = Uint8Array.from(rp.days, (d: number) => GWor.HistoryAdministration.control(d, budget));
                     Cv.provinceF = GWor.Borders.provinceBoundaries(P, Hy, Cv.countryF, rp.province, rp.provinces,
                         Cv.cities, sSeed, new Int16Array(Cv.countryF.length));
-                    Cv.cities = Cv.cities.map((c: any) => {
-                        const city = { ...c, prov: Cv.provinceF[Math.floor(c.y) * P.W + Math.floor(c.x)] };
+                    Cv.cities = Cv.cities.map((c: Record<string, unknown>) => {
+                        const city: Record<string, unknown> = { ...c, prov: Cv.provinceF[Math.floor(Number(c.y)) * P.W + Math.floor(Number(c.x))] };
                         delete city.seat;
                         return city;
                     });
                     GWor.HistoryApply.bindProvinceSeats(Cv,P,rp.provinces,true);
                     const anchors = GWor.Borders.anchors(Cv.provinceF, P.W, rp.provinces.length);
-                    rp.provinces.forEach((p: any, i: number) => {
+                    rp.provinces.forEach((p: Record<string, unknown>, i: number) => {
                         const a = anchors[i];
                         if (a) Object.assign(p, { lx: a.x, ly: a.y, lsize: a.size });
                     });
-                    Cv.recalculatedProvinces = new Set(rp.provinces.map((_: any, i: number) => i));
+                    Cv.recalculatedProvinces = new Set(rp.provinces.map((_: unknown, i: number) => i));
                 }
             }
             else {
@@ -482,10 +482,10 @@
                 const draft = {
                     land: mask,
                     country: Cv.countryF,
-                    countries: Cv.countries.map((c: any, i: number) => ({ name: c.name, creation: i })),
-                    cities: (Cv.cities || []).filter((c: any) => c.tier !== 'site').map((c: any) => ({ x: c.x / 2, y: c.y / 2, capital: c.capital !== undefined })),
-                    cultures: (Cv.cultures || []).map((c: any, i: number) => ({ id: i, library: c.library, libraryId: c.libraryId, species: c.species, subsistence: c.subsistence })),
-                    languages: (Cv.languages || []).map((l: any, i: number) => ({ id: i, culture: l.culture })),
+                    countries: Cv.countries.map((c: { name: string }, i: number) => ({ name: c.name, creation: i })),
+                    cities: (Cv.cities || []).filter((c: { tier?: string }) => c.tier !== 'site').map((c: { x: number; y: number; capital?: number }) => ({ x: c.x / 2, y: c.y / 2, capital: c.capital !== undefined })),
+                    cultures: (Cv.cultures || []).map((c: { library?: unknown; libraryId?: unknown; species?: unknown; subsistence?: unknown }, i: number) => ({ id: i, library: c.library, libraryId: c.libraryId, species: c.species, subsistence: c.subsistence })),
+                    languages: (Cv.languages || []).map((l: { culture?: unknown }, i: number) => ({ id: i, culture: l.culture })),
                     culture: Cv.culture,
                     language: Cv.language,
                     roads: [],
@@ -503,6 +503,31 @@
                     delete city.seat;
                     return city;
                 });
+                const seatScores: ArrayLike<number> | undefined = plan.seatScores;
+                plan.provinces.forEach((pv: { country: number; cell?: number; seat?: number }, i: number) => {
+                    if (Number.isInteger(pv.seat) && (pv.seat as number) >= 0)
+                        return;
+                    let bestIdx = -1, bestRank = -Infinity;
+                    for (let ci = 0; ci < Cv.cities.length; ci++) {
+                        const c = Cv.cities[ci] as Record<string, unknown>;
+                        if (!c || c.tier === 'site' || c.country !== pv.country || c.prov !== i)
+                            continue;
+                        const cx = ((Math.floor(Number(c.x)) % P.W) + P.W) % P.W;
+                        const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c.y))));
+                        if (Cv.countryF[cy * P.W + cx] !== pv.country)
+                            continue;
+                        const coarseCell = (cy >> 1) * Cv.W + (cx >> 1);
+                        const rank = (c.capital === pv.country ? 1e15 : 0)
+                            + (coarseCell === pv.cell ? 1e12 : 0)
+                            + (Number(seatScores?.[coarseCell]) || 0) * 1e6
+                            + (Number(c.pop) || 0);
+                        if (rank > bestRank) {
+                            bestRank = rank;
+                            bestIdx = ci;
+                        }
+                    }
+                    pv.seat = bestIdx;
+                });
                 if (GWor.HistoryApply?.bindProvinceSeats)
                     GWor.HistoryApply.bindProvinceSeats(Cv, P, plan.provinces, true);
                 if (GWor.Borders?.anchors) {
@@ -519,7 +544,7 @@
         if (topic === 'poi' || topic === 'heritage') {
             report('兴趣点 · 仅重摇世界奇观', 0.6);
             // 复制 heritage 与 works 避免污染原备份，仅按新种子重摇奇观
-            Cv.heritage = (Cv.heritage || []).map((x: any) => Object.assign({}, x));
+            Cv.heritage = (Cv.heritage || []).map((x: Record<string, unknown>) => Object.assign({}, x));
             Cv.works = (Cv.works || []).slice();
             if (GWor.HistoryApply && w.Hc) GWor.HistoryApply.rebuildWondersOnly(w, w.Hc, count);
             return;

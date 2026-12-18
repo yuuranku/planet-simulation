@@ -1030,8 +1030,7 @@
       "colonAny": 11
     },
     "src/ui/home.ts": {
-      "colonAny": 83,
-      "asAny": 2,
+      "colonAny": 77,
       "arrayAny": 1
     },
     "src/ui/icons.ts": {
@@ -1116,7 +1115,7 @@
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 190,
+      "colonAny": 188,
       "asAny": 5,
       "genericAny": 1
     },
@@ -1125,7 +1124,7 @@
       "asAny": 3
     },
     "src/ui/parts/main/03-body.ts": {
-      "colonAny": 218,
+      "colonAny": 209,
       "arrayAny": 1,
       "asAny": 3
     },

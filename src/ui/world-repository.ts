@@ -50,6 +50,22 @@ interface RepoDeletionRow {
     phase?: string;
 }
 
+interface RepoOrphanReport {
+    contents: string[];
+    photos: string[];
+    drafts: string[];
+    totalCount: number;
+    totalBytes: number;
+}
+
+interface RepoOrphanPurgeResult {
+    contents: number;
+    photos: number;
+    drafts: number;
+    totalCount: number;
+    freedBytes: number;
+}
+
 interface WorldRepositoryApi {
     DB_NAME: string;
     HASH_RE: RegExp;
@@ -65,6 +81,9 @@ interface WorldRepositoryApi {
     executeDeletion(plan: RepoDeletionPlan): Promise<void>;
     resumeDeletions(): Promise<number>;
     collectOrphans(records: RepoRecord[], draftLinks?: Record<string, string>): Promise<{ contents: string[]; photos: string[]; drafts: string[] }>;
+    estimateValueBytes(value: unknown): number;
+    scanOrphans(records: RepoRecord[], draftLinks?: Record<string, string>): Promise<RepoOrphanReport>;
+    purgeOrphans(records: RepoRecord[], draftLinks?: Record<string, string>): Promise<RepoOrphanPurgeResult>;
     crawlDatabases(): Promise<string[]>;
     detectNative(): Promise<boolean>;
     nativePutBlob(hash: string, body: Blob): Promise<boolean>;
@@ -489,6 +508,82 @@ interface WorldRepositoryScope {
         return { contents, photos, drafts };
     }
 
+    function estimateValueBytes(value: unknown, seen = new Set<object>()): number {
+        if (value == null) return 0;
+        if (typeof value === 'string') return value.length * 2;
+        if (typeof value === 'number' || typeof value === 'boolean') return 8;
+        if (typeof value !== 'object') return 0;
+        if (seen.has(value)) return 0;
+        seen.add(value);
+        if (typeof Blob !== 'undefined' && value instanceof Blob) return value.size;
+        if (value instanceof ArrayBuffer) return value.byteLength;
+        if (ArrayBuffer.isView(value)) return value.byteLength;
+        if (Array.isArray(value)) {
+            let total = 0;
+            for (const item of value) total += estimateValueBytes(item, seen);
+            return total;
+        }
+        const rec = value as Record<string, unknown>;
+        if (typeof rec.size === 'number' && Number.isFinite(rec.size) && rec.size >= 0 && typeof rec.arrayBuffer === 'function') {
+            return rec.size;
+        }
+        let total = 0;
+        for (const [k, v] of Object.entries(rec)) {
+            total += k.length * 2 + estimateValueBytes(v, seen);
+        }
+        return total;
+    }
+
+    async function scanOrphans(records: RepoRecord[], draftLinks: Record<string, string> = {}): Promise<RepoOrphanReport> {
+        const orphans = await collectOrphans(records, draftLinks);
+        let totalBytes = 0;
+        for (const hash of orphans.contents) {
+            totalBytes += estimateValueBytes(await getOne('contents', hash));
+        }
+        for (const draftId of orphans.drafts) {
+            totalBytes += estimateValueBytes(await getOne('contents', 'draft:' + draftId));
+        }
+        for (const photoId of orphans.photos) {
+            totalBytes += estimateValueBytes(await getOne('photos', photoId));
+        }
+        const totalCount = orphans.contents.length + orphans.photos.length + orphans.drafts.length;
+        return {
+            contents: orphans.contents,
+            photos: orphans.photos,
+            drafts: orphans.drafts,
+            totalCount,
+            totalBytes
+        };
+    }
+
+    async function purgeOrphans(records: RepoRecord[], draftLinks: Record<string, string> = {}): Promise<RepoOrphanPurgeResult> {
+        // 删除前必须按全部现存世界重新复核引用，确保共享块绝不误删。
+        const verified = await scanOrphans(records, draftLinks);
+        if (!verified.totalCount) {
+            return { contents: 0, photos: 0, drafts: 0, totalCount: 0, freedBytes: 0 };
+        }
+        for (const hash of verified.contents) {
+            await deleteKeys('contents', [hash]);
+            await ignoreFailure(deleteFromLegacyDb('planet-world-assets-1.4.3', 'assets', hash));
+            await nativeDeleteBlob(hash).catch(() => false);
+        }
+        for (const photoId of verified.photos) {
+            await deleteKeys('photos', [photoId]);
+            await ignoreFailure(deleteFromLegacyDb('planet-evidence-1', 'photos', photoId));
+        }
+        for (const draftId of verified.drafts) {
+            await deleteKeys('contents', ['draft:' + draftId]);
+            await ignoreFailure(deleteFromLegacyDb('planet-creation-1', 'drafts', draftId));
+        }
+        return {
+            contents: verified.contents.length,
+            photos: verified.photos.length,
+            drafts: verified.drafts.length,
+            totalCount: verified.totalCount,
+            freedBytes: verified.totalBytes
+        };
+    }
+
     async function crawlDatabases(): Promise<string[]> {
         const databases: unknown = Reflect.get(G.indexedDB, 'databases');
         if (typeof databases !== 'function') return [];
@@ -577,7 +672,7 @@ interface WorldRepositoryScope {
         DB_NAME, HASH_RE,
         worldIdFor, legacyIdentity, collectAssetHashes, collectPhotoIds, collectDraftIds,
         buildEntityIndex, planDeletion, mirrorRecords, migrateLegacy, executeDeletion,
-        resumeDeletions, collectOrphans, crawlDatabases, detectNative,
+        resumeDeletions, collectOrphans, estimateValueBytes, scanOrphans, purgeOrphans, crawlDatabases, detectNative,
         nativePutBlob, nativeGetBlob, nativeDeleteBlob, nativePutKV, nativeGetKV, nativeDeleteKV, nativeListKV,
         openDb, stats
     };

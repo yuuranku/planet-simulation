@@ -328,7 +328,7 @@ interface Window {
     function loadBuiltin() {
         if (builtin)
             return Promise.resolve(builtin);
-        const sc = (src: string) => new Promise<void>((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = res as any; s.onerror = rej as any; document.head.appendChild(s); });
+        const sc = (src: string) => new Promise<void>((res, rej) => { const s = document.createElement('script'); s.src = src; s.onload = () => res(); s.onerror = () => rej(new Error('加载脚本失败：' + src)); document.head.appendChild(s); });
         return (window.CULTURE_LIBRARIES ? Promise.resolve() : sc('core/libraries.js')).then(() => window.CultureExt ? null : sc('core/culture-ext.js')).then(() => builtin = window.CULTURE_LIBRARIES);
     }
     const getCustom = () => { try {
@@ -337,22 +337,22 @@ interface Window {
     catch (e) {
         return [];
     } };
-    const setCustom = (v: any) => localStorage.setItem(CUSTOM_KEY, JSON.stringify(v));
+    const setCustom = (v: unknown[]) => localStorage.setItem(CUSTOM_KEY, JSON.stringify(v));
     const getOvr = () => { try {
         return JSON.parse(localStorage.getItem(OVR_KEY) || '{}');
     }
     catch (e) {
         return {};
     } };
-    const setOvr = (v: any) => localStorage.setItem(OVR_KEY, JSON.stringify(v));
-    const getSel = () => { try {
-        const v = JSON.parse(localStorage.getItem(SEL_KEY) || 'null');
-        return Array.isArray(v) ? v : null;
+    const setOvr = (v: Record<string, unknown>) => localStorage.setItem(OVR_KEY, JSON.stringify(v));
+    const getSel = (): string[] | null => { try {
+        const v: unknown = JSON.parse(localStorage.getItem(SEL_KEY) || 'null');
+        return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
     }
     catch (e) {
         return null;
     } };
-    const setSel = (v: any) => localStorage.setItem(SEL_KEY, JSON.stringify(v));
+    const setSel = (v: string[]) => localStorage.setItem(SEL_KEY, JSON.stringify(v));
     // 冻结每个所选库的完整定义，避免内置库变化改变既有世界。
     function snapshot() {
         if (!builtin)
@@ -368,7 +368,53 @@ interface Window {
     }
     function selectedCount() { const sel = getSel(); return sel ? sel.length : (builtin ? builtin.length : 32); }
     // ---------- 首页 ----------
+    interface HomeOrphanSummary {
+        contents: string[];
+        photos: string[];
+        drafts: string[];
+        totalCount: number;
+        totalBytes: number;
+    }
     let hooks: any = null, job: any = null;
+    let orphanReport: HomeOrphanSummary | null = null;
+    function formatOrphanBytes(bytes: number): string {
+        if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+        if (bytes < 1024) return `${Math.round(bytes)} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+    function setOrphanSummary(report: HomeOrphanSummary | null): void {
+        orphanReport = report;
+        renderSavedFoot();
+    }
+    function renderSavedFoot(): void {
+        const saved = document.getElementById('homeSaved');
+        if (!saved || !saved.parentElement) return;
+        let foot = document.getElementById('homeSavedFoot');
+        if (!foot) {
+            foot = document.createElement('div');
+            foot.id = 'homeSavedFoot';
+            foot.className = 'home-saved-foot';
+            foot.style.cssText = 'display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px 16px;margin-top:14px;font-size:12px;line-height:1.6;color:var(--ink3,#6c7680);';
+            saved.insertAdjacentElement('afterend', foot);
+            foot.addEventListener('click', (ev: MouseEvent) => {
+                const btn = (ev.target as Element | null)?.closest('#homeCleanOrphans');
+                if (btn && hooks?.cleanupOrphans) {
+                    void hooks.cleanupOrphans();
+                }
+            });
+        }
+        const statusText = orphanReport
+            ? (orphanReport.totalCount > 0
+                ? `静默扫描发现 ${orphanReport.totalCount} 项无引用数据（约 ${formatOrphanBytes(orphanReport.totalBytes)}）`
+                : '本机无引用数据：0 项')
+            : '';
+        const btnLabel = orphanReport && orphanReport.totalCount > 0
+            ? `清理无引用数据（${orphanReport.totalCount} 项 · 约 ${formatOrphanBytes(orphanReport.totalBytes)}）`
+            : '清理无引用数据';
+        foot.innerHTML = `<span class="home-port-tip">提示：已保存的世界按浏览器与访问端口隔离存储；换端口或换浏览器看不到旧世界时，请先回到旧端口导出 <code>.planet.zip</code> 世界文件，再在此处导入。</span>`
+            + `<span class="home-orphan-bar" style="display:inline-flex;align-items:center;gap:10px;flex-wrap:wrap;">${statusText ? `<span id="homeOrphanStatus">${esc(statusText)}</span>` : ''}<button class="link" id="homeCleanOrphans" type="button">${esc(btnLabel)}</button></span>`;
+    }
     function init(h: any) { hooks = h; bind(); }
     function show() { $('home').hidden = false; renderHome(); }
     function hide() { $('home').hidden = true; }
@@ -426,6 +472,7 @@ interface Window {
         if (hooks.fileInfo)
             $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement) => { const n = await hooks.fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
                 el.querySelector('b')!.textContent = n; });
+        renderSavedFoot();
     }
     function settingsHtml(st: { a: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>; libs?: { ids: string[] | null; custom?: unknown[] }; rlibs?: { ids: string[] | null; custom?: unknown[] }; slibs?: { libraries?: unknown[] }; magic?: unknown; seed: number }) {
         const Q: Array<{ id: string; t: string; o: string[][]; legacy?: string[][] }> = G.Config.Q, cu = st.custom || {};
@@ -554,9 +601,9 @@ interface Window {
         if ($('homeRel'))
             $('homeRel').onclick = () => G.RelLib && G.RelLib.show();
         if ($('homeNotes'))
-            $('homeNotes').onclick = (e: any) => {
+            $('homeNotes').onclick = (e: MouseEvent) => {
                 e.preventDefault();
-                const note = ([v, title, items]: any) => `<h5>${v} · ${title}</h5><ul class="notes">${items.map((x: any) => `<li>${x}</li>`).join('')}</ul>`;
+                const note = ([v, title, items]: [string, string, string[]]) => `<h5>${v} · ${title}</h5><ul class="notes">${items.map((x: string) => `<li>${x}</li>`).join('')}</ul>`;
                 modal('更新说明', note(NOTES[0]) + (NOTES.length > 1 ? `<details class="notes-old"><summary>${NOTES[1][0]} 及更早版本（${NOTES.slice(1).reduce((n, x) => n + x[2].length, 0)} 条）</summary>${NOTES.slice(1).map(note).join('')}</details>` : ''), `<button class="btn primary" data-lm-close>知道了</button>`);
             };
         $('homeImport').onclick = () => hooks.pickImport ? hooks.pickImport() : $('importFile').click();
@@ -730,5 +777,5 @@ interface Window {
         importFile: () => $('libFile').click(),
         exportEnabled: () => $('libExport').onclick(null),
     };
-    G.Home = { init, show, hide, setJob, renderHome, showLibrary, snapshot, selectedCount, loadBuiltin, settingsHtml, desk: deskApi };
+    G.Home = { init, show, hide, setJob, setOrphanSummary, renderHome, showLibrary, snapshot, selectedCount, loadBuiltin, settingsHtml, desk: deskApi };
 })(window);

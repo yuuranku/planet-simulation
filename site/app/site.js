@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1711-fix5' + worldHash;
+            engine.src = 'engine/index.html?v=1711-fix6' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;

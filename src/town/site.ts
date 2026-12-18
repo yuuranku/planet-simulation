@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711-fix5', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711-fix6', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;

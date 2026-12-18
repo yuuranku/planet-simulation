@@ -7,7 +7,7 @@
         requires:ModRules; conflicts:readonly string[]; loadAfter:readonly string[];
         periods?:readonly Period[]; libraries?:readonly Library[]; regions?:readonly Region[]; system?:readonly Metric[]; scope?:string; author?:string; description?:string; license?:string; homepage?:string;
     }>;
-    type ModSpec = {scope:string; type:string; label:string; validate:(v:string)=>boolean; normalize?:(v:unknown)=>unknown};
+    type ModSpec = {min?:number;max?:number;scope:string; type:string; label:string; validate:(v:string)=>boolean; normalize?:(v:unknown)=>unknown};
     const metadata = Object.freeze({author:100, description:500, license:100, homepage:512});
     const fields = new Set([...Object.keys(metadata), 'schema', 'id', 'name', 'version', 'gameVersions', 'requires', 'loadAfter', 'conflicts', 'system', 'scope', 'regions', 'libraries', 'periods', 'rules']);
     const version = /^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/;
@@ -29,7 +29,7 @@
     const target = /^\d{1,9}\.\d{1,9}\.(?:\*|\d{1,9}(?:\.(?:\*|\d{1,9}))?)$/;
     const color = (scope:string,label:string) => ({scope,label,type:'color',validate:(v:string) => /^#[a-f0-9]{6}$/i.test(v)});
     const numeric=(label:string,min:number,max:number,integer=false):ModSpec=>({
-        scope:'wizard',type:'number',label,validate:v=>/^[0-9]{1,8}(?:[.][0-9]{1,6})?$/.test(v)&&+v>=min&&+v<=max&&(!integer||Number.isInteger(+v))
+        scope:'wizard',type:'number',label,min,max,validate:v=>/^[0-9]{1,8}(?:[.][0-9]{1,6})?$/.test(v)&&+v>=min&&+v<=max&&(!integer||Number.isInteger(+v))
     });
     const bigInteger=(label:string,min:number,max:number):ModSpec=>({
         scope:'simulation',type:'number',label,validate:v=>/^(?:0|[1-9][0-9]{0,14})$/.test(v)&&+v>=min&&+v<=max

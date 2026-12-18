@@ -147,19 +147,31 @@
             }
         }
         database() { return this.db!; }
-        async readBackups(k: string): Promise<BackupRecord[]> {
+        async hasPermission(key: string): Promise<boolean> {
             return new Promise((ok, no) => {
-                const req = this.db!.transaction('backups').objectStore('backups').get(k);
+                const req = this.db!.transaction('grants').objectStore('grants').get(key);
+                req.onsuccess = () => ok(json(req.result));
+                req.onerror = () => no(new HostError('IDB', '读取权限失败'));
+            });
+        }
+        async readBackups(k: string, update?: (list: BackupRecord[]) => void): Promise<BackupRecord[]> {
+            return new Promise((ok, no) => {
+                const tx = this.db!.transaction('backups', update ? 'readwrite' : 'readonly');
+                const table = tx.objectStore('backups'), req = table.get(k);
+                const list: BackupRecord[] = [];
+                tx.onabort = () => no(new HostError('IDB', '备份事务已中止'));
+                tx.oncomplete = () => ok(list);
                 req.onerror = () => no(new HostError('IDB', '读取运行时备份失败'));
                 req.onsuccess = () => {
                 const v: unknown = req.result;
-                if (!Array.isArray(v)) return ok([]);
-                const list: BackupRecord[] = [];
-                for (const entry of v as unknown[]) {
+                if (Array.isArray(v)) for (const entry of v as unknown[]) {
                     if (!json(entry) || typeof entry.id !== 'string' || typeof entry.label !== 'string' || typeof entry.at !== 'number' || typeof entry.revision !== 'number' || typeof entry.digest !== 'string' || !json(entry.runtime)) continue;
                     list.push({ id: entry.id, label: entry.label, at: entry.at, revision: entry.revision, digest: entry.digest, runtime: entry.runtime });
                 }
-                ok(list);
+                if (update) {
+                    try { update(list); table.put(list, k); }
+                    catch (error) { no(error); tx.abort(); }
+                }
                 };
             });
         }
@@ -265,17 +277,20 @@
         const decl = moduleOf(mod, moduleId);
         await stores.deleteGrant(grantKey(localKey(world), mod, decl, permission));
     }
+    async function permissionExists(key: string) {
+        return stores instanceof IdbStores ? stores.hasPermission(key) : stores.grants.has(key);
+    }
     async function hasGrant(world: WorldState, mod: Mod, moduleId: string, permission: string): Promise<boolean> {
         await ready();
         const decl = moduleOf(mod, moduleId);
         if (!decl.permissions.includes(permission)) return false;
-        return stores.grants.has(grantKey(localKey(world), mod, decl, permission));
+        return permissionExists(grantKey(localKey(world), mod, decl, permission));
     }
     async function listGrants(world: WorldState, mod: Mod, moduleId: string): Promise<string[]> {
         await ready();
         const decl = moduleOf(mod, moduleId);
         const out: string[] = [];
-        for (const permission of decl.permissions) if (stores.grants.has(grantKey(localKey(world), mod, decl, permission))) out.push(permission);
+        for (const permission of decl.permissions) if (await permissionExists(grantKey(localKey(world), mod, decl, permission))) out.push(permission);
         return out;
     }
     async function revokeAll(world: WorldState, mod: Mod, moduleId: string): Promise<string[]> {
@@ -882,10 +897,9 @@
         if (world.modRuntime !== undefined) {
             try { await pushBackup(world, '自动 · 运行前 ' + phase); } catch { /* 自动备份不阻塞正常提交 */ }
         }
+        const valid = await Promise.all([...granted].map(p => permissionExists(grantKey(key, mod, decl, p))));
+        if (valid.includes(false)) fail('PERMISSION', '运行期间已撤销权限');
         if (key !== localKey(world) || (world.modRuntime && world.modRuntime !== ov)) fail('STALE_REVISION', '运行期间世界已变化');
-        for (const p of granted) {
-            if (!stores.grants.has(grantKey(key, mod, decl, p))) fail('PERMISSION', '运行期间已撤销权限 ' + p);
-        }
         const beforeEventIds = new Set((ov.events ?? []).map((e) => e.id));
         const committed = applyOutput(world, mod, decl, output, ov.revision, granted);
         const sealed = world.modRuntime as Overlay;
@@ -948,10 +962,15 @@
     // ---- persistent runtime backups / rollback ----
     const MAX_BACKUPS = 8;
     const MAX_BACKUP_BYTES = 8_000_000;
-    let backupSeq = 0;
     let eventSeq = 0;
     function backupMeta(rec: BackupRecord): BackupSummary {
         return { id: rec.id, label: rec.label, at: rec.at, revision: rec.revision, digest: rec.digest, bytes: sizeOf(rec.runtime) };
+    }
+    async function mutateBackups(k: string, update: (list: BackupRecord[]) => void) {
+        if (stores instanceof IdbStores) { await stores.readBackups(k, update); return; }
+        const list = (stores.backups.get(k) ?? []).slice();
+        update(list);
+        await stores.saveBackups(k, list);
     }
     async function readBackups(k: string) {
         return stores instanceof IdbStores ? stores.readBackups(k) : stores.backups.get(k) ?? [];
@@ -963,17 +982,17 @@
         const ov = overlayOf(world);
         const bytes = sizeOf(ov);
         if (bytes > MAX_BACKUP_BYTES) fail('BACKUP_TOO_LARGE', '运行时状态超过 8 MB，无法创建备份');
-        const list = (await readBackups(localKey(world))).slice();
-        backupSeq++;
-        const rec: BackupRecord = { id: 'bk-' + Date.now().toString(36) + '-' + backupSeq.toString(36), label: label.slice(0, 60), at: Date.now(), revision: ov.revision, digest: API.digestBytes(ov), runtime: clone(ov) };
-        list.unshift(rec);
-        if (list.length > MAX_BACKUPS) {
-            let autoAt = -1;
-            for (let i = list.length - 1; i >= 0; i--) if (list[i].label.startsWith('自动 · ')) { autoAt = i; break; }
-            if (autoAt === 0 && label === '自动 · 恢复前') fail('BACKUP_FULL', '手动备份已满，请先导出或移除一份备份再恢复');
-            if (autoAt >= 0) list.splice(autoAt, 1); else list.length = MAX_BACKUPS;
-        }
-        await stores.saveBackups(localKey(world), list);
+
+        const rec: BackupRecord = { id: 'bk-' + Array.from(crypto.getRandomValues(new Uint32Array(4)), n => n.toString(36)).join('-'), label: label.slice(0, 60), at: Date.now(), revision: ov.revision, digest: API.digestBytes(ov), runtime: clone(ov) };
+        await mutateBackups(localKey(world), list => {
+            list.unshift(rec);
+            if (list.length > MAX_BACKUPS) {
+                let autoAt = -1;
+                for (let i = list.length - 1; i >= 0; i--) if (list[i].label.startsWith('自动 · ')) { autoAt = i; break; }
+                if (autoAt === 0 && label === '自动 · 恢复前') fail('BACKUP_FULL', '手动备份已满，请先导出或移除一份备份再恢复');
+                if (autoAt >= 0) list.splice(autoAt, 1); else list.length = MAX_BACKUPS;
+            }
+        });
         return backupMeta(rec);
     }
     async function backupRuntime(world: WorldState, label = '手动备份'): Promise<BackupSummary> {
@@ -1006,11 +1025,11 @@
         return serial('backup:' + wid, () => removeBackup(wid, id));
     }
     async function removeBackup(wid: string, id: string) {
-        const list = (await readBackups(wid)).slice();
+        await mutateBackups(wid, list => {
         const at = list.findIndex((x) => x.id === id);
         if (at < 0) fail('BACKUP_MISSING', '找不到该运行时备份');
         list.splice(at, 1);
-        await stores.saveBackups(wid, list);
+        });
         return { deleted: id };
     }
     function listEvents(world: WorldState): RuntimeEvent[] {
@@ -1161,8 +1180,8 @@
         if ((Array.isArray(output.intents) && output.intents.length > 0) || output.panel !== undefined) fail('BAD_OUTPUT', '迁移阶段只允许返回 state');
         if (!json(output.state)) fail('BAD_STATE', '迁移输出缺少 state');
         const draft = clone(ov);
-        if (overlayOf(world).revision !== ov.revision) fail('STALE_REVISION', '迁移期间世界已变化');
-        if (!stores.grants.has(grantKey(localKey(world), toMod, toDecl, 'persist'))) fail('PERMISSION', '迁移权限已撤销');
+        if (!await permissionExists(grantKey(localKey(world), toMod, toDecl, 'persist'))) fail('PERMISSION', '迁移权限已撤销');
+        if (overlayOf(world).revision !== ov.revision || world.modRuntime !== ov) fail('STALE_REVISION', '迁移期间世界已变化');
         if (newKey !== oldKey && draft.modules[newKey]) fail('CONFLICT', '迁移目标已有状态');
         const previousNew = draft.modules[newKey];
         draft.modules[newKey] = { ...(previousNew ?? {}), digest: toDecl.sha256, stateSchema: toDecl.stateSchema, state: clone(output.state), entities: clone(old.entities), tick: old.tick, ...(old.panel ? { panel: old.panel } : {}) };

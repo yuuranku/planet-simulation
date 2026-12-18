@@ -211,3 +211,11 @@ test('history evaluates birth modifiers during simulation, independently of the 
     assert.notDeepEqual(run(0, 400), original);
     assert.deepEqual(run(0, 400), run(0, 400));
 });
+
+test('historical multipliers stay within their rule bounds after stacking', () => {
+    const run = values => history({known:true, seed:13, end:500, overrides:{
+        modifiers:values.map((value,i)=>({scope:'world', key:'history.birthRate', mode:i?'multiply':'set', value, min:0, max:1.5}))
+    }}).out.human.snapshots.map(s=>s.population);
+    assert.deepEqual(run([1.4, 10]), run([1.5]));
+    assert.deepEqual(run([1, -10]), run([0]));
+});

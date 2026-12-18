@@ -1272,6 +1272,7 @@ const input: any = {
    else if (m.mode === 'min') v = Math.min(cur, val);
    else if (m.mode === 'max') v = Math.max(cur, val);
    else continue;
+   if (typeof m.min === 'number' && typeof m.max === 'number') v = Math.min(m.max, Math.max(m.min, v));
    if (Number.isFinite(v)) city[field] = v;
   }
  }

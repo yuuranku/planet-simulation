@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1711-fix5');
+        worker = new Worker('core/worker.js?build=1711-fix6');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -806,7 +806,7 @@
         const myReadySeq = ++readySeq;
         if (m.worldGen !== undefined)
             appMain._worldGen = m.worldGen;
-        const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive } = pendingGeneration.opts || {};
+        const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive, runtimeSource } = pendingGeneration.opts || {};
         appMain.state = pendingGeneration.state;
         G.NativeMods?.apply(appMain.state);
         const runtimeUi = (G as typeof globalThis & { ModUi?: { attach(state: unknown, save?: () => unknown, recompute?: () => unknown): void } }).ModUi;
@@ -828,9 +828,9 @@
         genCfg = pendingGeneration.cfg;
         pendingGeneration = null;
         const newKey = G.Config.encode(appMain.state);
-        const previous = importedRecord || recordOf(creationBuild?.replacesKey || newKey);
+        const previous = importedRecord || recordOf(runtimeSource?.key || creationBuild?.replacesKey || newKey);
         const modStore = (G as typeof globalThis & { ModHost?: { localKey(world: object, saved?: unknown): string } }).ModHost;
-        modStore?.localKey(appMain.state, importedRecord ? undefined : previous?.modLocalKey);
+        modStore?.localKey(appMain.state, importedRecord ? undefined : runtimeSource?.localKey ?? previous?.modLocalKey);
         const stored = appMain.isBuiltinEarth() && reroll ? null : previous;
         // 只重置本图：国家、城市与历史都没变，当前重摇前的人物、改名与标注始终优先带过来（即使目标版本此前因含人物留在库中也以最新编辑为准）
         const isSoloOnly = reroll?.scope === 'only';
@@ -914,7 +914,7 @@
         // 写入失败（配额等）时旧记录原样保留，不再先写新后删旧导致新旧皆失。
         const rerollOld = reroll && reroll.oldKey !== newKey ? recordOf(reroll.oldKey) : undefined;
         const rerollDrop = !!rerollOld && !(rerollOld.people && rerollOld.people.length);
-        const savedRec = await saveWorld(true, rerollDrop ? reroll.oldKey : creationBuild?.replacesKey, earthArchive, importedRecord);
+        const savedRec = await saveWorld(true, rerollDrop ? reroll.oldKey : runtimeSource?.key ?? creationBuild?.replacesKey, earthArchive, importedRecord);
         if (myReadySeq !== readySeq)
             return;
         let runtimeSaveKey: string = savedRec?.key ?? newKey;
@@ -930,7 +930,11 @@
                 if (appMain.state === runtimeWorld && myReadySeq === readySeq)
                     history.replaceState(null, '', '#' + runtimeSaveKey);
             }
-        }, () => generate(stateOf({ engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state })));
+        }, () => {
+            if (appMain.state !== runtimeWorld || myReadySeq !== readySeq) throw Error('当前世界已切换');
+            const state = stateOf({ engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: runtimeWorld });
+            return generate(state, undefined, undefined, { runtimeSource: { key: runtimeSaveKey, localKey: modStore?.localKey(runtimeWorld) } });
+        });
         if (importHandle && savedRec && appMain._lastSaveSucceeded)
             await files.set(savedRec, importHandle);
         if (myReadySeq !== readySeq)

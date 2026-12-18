@@ -1,7 +1,7 @@
 'use strict';
 declare function importScripts(...urls: string[]): void;
-importScripts('../core/coast-field.js?build=1711-fix5', '../core/creation.js?build=1711-fix5');
-const wasmUrl = new URL('terrain-analysis.wasm?build=1711-fix5', self.location.href);
+importScripts('../core/coast-field.js?build=1711-fix6', '../core/creation.js?build=1711-fix6');
+const wasmUrl = new URL('terrain-analysis.wasm?build=1711-fix6', self.location.href);
 let nativeReady: Promise<void> | undefined;
 interface CoastWorkerGlobals {
     Creation: {

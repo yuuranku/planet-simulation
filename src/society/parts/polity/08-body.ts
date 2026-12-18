@@ -23,7 +23,7 @@
         }
         // 大瘟疫：年份、震中与烈度由城市推演定下，在人口账本上按距震中远近减员（乡村比城市稍轻）
         const plagueList = (CPol.plagueRaw || []).map((p: any) => ({ ...p, dead: 0, kids: new Map(), done: false }));
-        function applyPlagues(y: any) {
+        function applyPlagues(y: number) {
             for (const pl of plagueList) {
                 if (pl.done || y < pl.year)
                     continue;
@@ -139,6 +139,7 @@
                 else if (m.mode === 'set') next = m.value;
                 else if (m.mode === 'min') next = Math.min(base, m.value);
                 else if (m.mode === 'max') next = Math.max(base, m.value);
+                if (typeof m.min === 'number' && typeof m.max === 'number') next = Math.min(m.max, Math.max(m.min, next));
                 if (Number.isFinite(next)) base = next;
             }
             return base;

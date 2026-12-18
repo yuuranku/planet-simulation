@@ -682,7 +682,20 @@
             if (!G.ModManifest.describe(m.key)?.validate(String(rounded))) throw Error('修正后数值超出规则范围 ' + m.key);
             out[field] = rounded;
         }
-        out.modifiers = JSON.parse(JSON.stringify(raw)) as unknown;
+        // Workers receive only bounds derived from the trusted rule table.
+        const copied: Record<string, unknown>[] = JSON.parse(JSON.stringify(raw));
+        for (const entry of copied) {
+            if (!entry || typeof entry !== 'object') continue;
+            delete entry.min;
+            delete entry.max;
+            if (typeof entry.key !== 'string') continue;
+            const spec = G.ModManifest.describe(entry.key) as { min?: number; max?: number } | undefined;
+            if (spec?.min !== undefined && spec.max !== undefined) {
+                entry.min = spec.min;
+                entry.max = spec.max;
+            }
+        }
+        out.modifiers = copied;
     }
     function gridFor(radiusKm: number) { const k = Math.round(2 * Math.PI * radiusKm / 18.48 / 544); return 544 * Math.max(2, Math.min(5, k)); }
     function gridOf(st: any) { const r = st.custom && st.custom.radius && st.custom.radius.on && isFinite(+st.custom.radius.v.radiusKm) ? +st.custom.radius.v.radiusKm : +st.a.radius; const W = st.res || gridFor(r); return { W, H: W / 2, km: 2 * Math.PI * r / W }; }

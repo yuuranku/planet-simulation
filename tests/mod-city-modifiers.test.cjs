@@ -38,20 +38,29 @@ test('city-scoped modifiers in cfg.modifiers transform only the named city town 
   const city = { builtDensity: 1, blockLength: 1.2, blockDepth: 0.6, storeysScale: 1.5, coverageScale: 1, lotFrontScale: 1 };
   CityInput.applyCityModifiers(city, cfg.modifiers, '青州', 1800, '大夏', '青州府');
   assert.equal(city.builtDensity, 1.5);
-  assert.equal(city.storeysScale, 5, 'city add 1 then country 大夏 multiply 2 applies in declaration order');
+  assert.equal(city.storeysScale, 3, 'city and country modifiers respect the storey limit');
   assert.equal(city.coverageScale, 0.8);
   assert.equal(city.lotFrontScale, 1.3);
   assert.equal(city.blockLength, 1.7);
-  assert.ok(Math.abs(city.blockDepth - 0.5) < 1e-12, '省作用域 add 0.2 在基础 .6*.5=.3 之后 => .5');
+  assert.ok(Math.abs(city.blockDepth - 0.85) < 1e-12, '街区纵深先限制到 0.65，再叠加省级 0.2');
   assert.equal(city.gridWeight, undefined, 'unsupported town.grid modifier is ignored for city scope');
   const other = { builtDensity: 1, storeysScale: 1.5, lotFrontScale: 1 };
   CityInput.applyCityModifiers(other, cfg.modifiers, '别城', 1800, '大夏', '河朔府');
-  assert.equal(other.builtDensity, 9);
+  assert.equal(other.builtDensity, 2);
   assert.equal(other.storeysScale, 3, '同属大夏的另一座城继承国家作用域楼层倍率，但不受青州城市作用域影响');
   assert.equal(other.lotFrontScale, 1);
-  assert.equal(other.blockLength, 9, '河朔府省级 town.blockLength set 作用于该省城市');
+  assert.equal(other.blockLength, 1.8, '河朔府省级 town.blockLength set 作用于该省城市');
   assert.equal(city.blockLength, 1.7, '河朔府省级修正不覆盖青州府城市');
   const empty = {};
   CityInput.applyCityModifiers(empty, [{ key: 'town.coverage', mode: 'multiply', value: 0.75, scope: 'city', scopeId: '空城' }], '空城', 1800);
   assert.equal(empty.coverageScale, 0.75, 'missing base scale defaults to 1');
+});
+
+test('configuration replaces untrusted limits with the declared history and city ranges', () => {
+  const modifiers = ['history.birthRate','town.density'].map((key,i)=>({
+    key, scope:i?'city':'world', scopeId:'test', mode:'multiply', value:10, min:-999, max:999
+  }));
+  const cfg = Config.toCfg({...Config.defaults(), modRuntime:runtime(modifiers)});
+  assert.deepEqual(cfg.modifiers.map(({min,max})=>[min,max]), [[0,1.5],[0.5,2]]);
+  assert.equal(modifiers[0].max,999);
 });

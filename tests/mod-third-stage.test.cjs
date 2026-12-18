@@ -632,6 +632,11 @@ test('failed IndexedDB writes do not publish permissions or packages and opening
             opens++;
             const req = { result: { transaction() {
                 const tx = { objectStore: () => ({
+                    get() {
+                        const request = { result: undefined };
+                        queueMicrotask(() => request.onsuccess());
+                        return request;
+                    },
                     openCursor() {
                         const cursor = { result: null };
                         queueMicrotask(() => cursor.onsuccess());

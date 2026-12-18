@@ -168,6 +168,7 @@ site/engine/app/ruler-life.js
 site/engine/app/military-settings.js
 site/engine/app/mobile.js
 site/engine/app/world-store.js
+site/engine/app/world-repository.js
 site/engine/app/detail-inspector.js
 site/engine/app/builtin-earth.js
 site/engine/app/left-dock.js
@@ -298,6 +299,7 @@ site/engine/core/road-display.js
 site/engine/core/magic-relief.js
 site/engine/core/ice-refuge.js
 site/engine/core/earth-cache.js
+site/engine/core/world-snapshot.js
 site/engine/core/ancient-uplands.js
 site/engine/core/ancient-placement.js
 site/engine/core/holy-war.js

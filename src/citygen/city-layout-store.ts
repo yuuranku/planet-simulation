@@ -105,12 +105,13 @@ interface Window {
             const db = await database();
             return new Promise((resolve, reject) => {
                 const transaction = db.transaction('layouts', 'readonly'), request = transaction.objectStore('layouts').get(key(cityId));
-                let value: any;
+                let value: unknown;
                 request.onsuccess = () => { value = request.result; };
                 transaction.oncomplete = () => {
                     try {
                         if (value === undefined) return resolve(null);
-                        if (value && typeof value === 'object' && value.worldId === worldId && value.cityId === cityId && typeof value.gridDigest === 'string' && value.gridDigest !== gridDigest) {
+                        const rec = value as Record<string, unknown> | null;
+                        if (rec && typeof rec === 'object' && rec.worldId === worldId && rec.cityId === cityId && typeof rec.gridDigest === 'string' && rec.gridDigest !== gridDigest) {
                             return resolve(null);
                         }
                         resolve(validate(value, { worldId, cityId, gridDigest }));
@@ -162,7 +163,17 @@ interface Window {
                 transaction.onerror = () => { failure ||= transaction.error; };
             });
         }
-        return { read, write, validate: (record: any): any => validate(record, { worldId, gridDigest }) };
+        async function remove(cityId: string): Promise<boolean> {
+            const db = await database();
+            return new Promise((resolve, reject) => {
+                const transaction = db.transaction('layouts', 'readwrite');
+                transaction.objectStore('layouts').delete(key(cityId));
+                transaction.oncomplete = () => resolve(true);
+                transaction.onerror = () => reject(transaction.error || new Error('城市布局删除失败'));
+                transaction.onabort = () => reject(transaction.error || new Error('城市布局删除中断'));
+            });
+        }
+        return { read, write, remove, validate: (record: any): any => validate(record, { worldId, gridDigest }) };
     }
     window.WorldAtlasCityLayouts = Object.freeze({ create, validate, schema });
 })();

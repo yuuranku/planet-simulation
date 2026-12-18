@@ -83,6 +83,12 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 - 带版本号的静态资源可长期缓存（缓存戳规则见 §4）；无版本号资源不长期缓存。
 - 注（数据归属）：浏览器存档（IndexedDB）按来源隔离。`127.0.0.1:<端口>` 与 WebView2 虚拟主机 `https://<AppHost>` 是两个不同的数据仓库，跨外壳不自动互通；在各渠道说明中必须如实写明，不得把“换了个外壳”描述成数据丢失或数据迁移。
 
+### 6.1 本机数据接口（统一世界仓库原生后端，Go 服务）
+
+- 数据目录：`payloadAppDir()/world-data`（与版本 payload 目录、状态目录同级但独立，升级换 exe 不动它），可用环境变量 `PLANET_WORLD_DATA` 覆盖。目录不可用时服务照常启动，页面回退浏览器存储。
+- 端点（均在回环监听内，`no-cache`）：`GET /__planet_data__/ping` 返回 `ok`；`PUT/GET/HEAD/DELETE /__planet_data__/blob/<sha256>` 内容寻址二进制块（写入时校验摘要一致，不一致 422，落盘为同目录临时文件加改名）；`PUT/GET/DELETE /__planet_data__/kv/<store>/<key>` 结构化记录（信封存原键，文件名是键的 SHA-256）；`GET /__planet_data__/kv/<store>` 列出全部原键。
+- 页面真源当前仍在浏览器统一世界仓库（`planet-world-repository-v1`）；原生接口先行就绪，删除世界时对专属块做原生回收，真源切换在后续阶段。Python 开发入口不实现该接口（页面探活失败自动回退，行为不变）。
+
 ## 7. WebView2 实验渠道规则（冻结扩散）
 
 - `windows/desktop/` 保持实验定位：不进发布工作流、不出现在正式下载推荐位，README 的正式下载区不链接它。

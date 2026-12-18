@@ -783,8 +783,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         stateOf(w);
         return true;
     }
-    catch (e: any) {
-        toastMain(e.message, 8000);
+    catch (e) {
+        toastMain(e instanceof Error ? e.message : String(e), 8000);
         return false;
     } };
     function rebuildEarth(record: any, state: any) {
@@ -1053,11 +1053,18 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             exportWorld(w);
         if (b.dataset.saveas !== undefined)
             exportWorld(w, 'saveAs');
-        if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？`)) {
+        if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) {
             const nextList = list.filter((_: any, k: any) => k !== i);
             const ok = await storeSaved(nextList);
-            if (ok)
-                await files.del(w, loadSaved().some((x: any) => x.key === w.key));
+            if (ok) {
+                await files.del(w, nextList.some((x: any) => x.key === w.key));
+                if (G.WorldRepository) {
+                    try {
+                        const links = (() => { try { return JSON.parse(localStorage.getItem('planet-creation-world-drafts-v1') || '{}'); } catch { return {}; } })();
+                        await G.WorldRepository.executeDeletion(G.WorldRepository.planDeletion(list, w, links));
+                    } catch (e) { console.warn('世界关联数据清理不完整，已记录待续跑：', e); }
+                }
+            }
             renderSaved();
         }
     });
@@ -1265,6 +1272,12 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     // ---------- 启动 ----------
     async function boot() {
         await Promise.all([G.WorldStore.init(), G.Home.loadBuiltin(), G.RelLib.load()]);
+        if (G.WorldRepository) {
+            try {
+                await G.WorldRepository.migrateLegacy(loadSaved());
+                await G.WorldRepository.resumeDeletions();
+            } catch (e) { console.warn('世界仓库迁移或删除续跑失败，旧库数据保持不变：', e); }
+        }
         startWorker();
         map.resize();
         const fromHash = G.Config.decode(location.hash);
@@ -1286,10 +1299,18 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
             deleteWorld: async (w: any) => {
                 if (w.builtin) return false;
-                const nextList = loadSaved().filter((x: any) => !(x.key === w.key && x.engineVersion === w.engineVersion && (w.rulesVersion === undefined || x.rulesVersion === w.rulesVersion)));
+                const all = loadSaved();
+                const nextList = all.filter((x: any) => !(x.key === w.key && x.engineVersion === w.engineVersion && (w.rulesVersion === undefined || x.rulesVersion === w.rulesVersion)));
                 const ok = await storeSaved(nextList);
-                if (ok)
-                    await files.del(w, loadSaved().some((x: any) => x.key === w.key));
+                if (!ok) return false;
+                await files.del(w, nextList.some((x: any) => x.key === w.key));
+                if (G.WorldRepository) {
+                    try {
+                        const links = (() => { try { return JSON.parse(localStorage.getItem('planet-creation-world-drafts-v1') || '{}'); } catch { return {}; } })();
+                        const plan = G.WorldRepository.planDeletion(all, w, links);
+                        await G.WorldRepository.executeDeletion(plan);
+                    } catch (e) { console.warn('世界关联数据清理不完整，已记录待续跑：', e); }
+                }
                 return ok;
             },
             renameWorld: renameSavedWorld,

@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711r2', document.baseURI));
                     worker.onmessage = event => {
                         workerCrashCount = 0;
                         const job = pending.get(event.data.id);
@@ -1101,13 +1101,13 @@ interface CityMapCreateOptions {
                 }
                 return drawLayout(layout, reuseCamera);
             }
-            catch (error: any) {
+            catch (error) {
                 if (signal.aborted || current !== request)
                     return null;
                 loading = false;
                 recipe = null;
                 saved = null;
-                notify('城市布局未能载入或保存：' + error.message);
+                notify('城市布局未能载入或保存：' + (error instanceof Error ? error.message : String(error)));
                 return null;
             }
         }

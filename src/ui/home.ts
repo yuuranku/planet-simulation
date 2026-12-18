@@ -596,7 +596,7 @@ interface Window {
             }
             if (b.dataset.export !== undefined)
                 hooks.exportWorld(w);
-            if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界的标记与改名也会一起删除。`)) {
+            if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) {
                 await hooks.deleteWorld(w);
                 renderHome();
             }
@@ -683,8 +683,8 @@ interface Window {
                 setSel(sel);
                 renderLibrary();
             }
-            catch (err: any) {
-                alert('导入失败：' + err.message);
+            catch (err) {
+                alert('导入失败：' + (err instanceof Error ? err.message : String(err)));
             }
         };
         $('libModal').addEventListener('click', (e: any) => { if (e.target.closest('[data-lm-close]') || e.target === $('libModal'))

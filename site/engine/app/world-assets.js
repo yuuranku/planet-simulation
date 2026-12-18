@@ -38,5 +38,18 @@
             throw new Error('原始地图已损坏，请重新导入世界文件');
         return file;
     }
-    G.WorldAssets = { put, get, digest };
+    async function del(hash) {
+        if (!hashPattern.test(hash || '')) return false;
+        await transaction('readwrite', store => store.delete(hash));
+        return true;
+    }
+    async function listHashes() {
+        const db = await open();
+        return new Promise((resolve, reject) => {
+            const request = db.transaction('assets', 'readonly').objectStore('assets').getAllKeys();
+            request.onsuccess = () => resolve(request.result.map(String));
+            request.onerror = () => reject(request.error || new Error('地图资源枚举失败'));
+        });
+    }
+    G.WorldAssets = { put, get, digest, del, listHashes };
 })(window);

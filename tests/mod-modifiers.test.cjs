@@ -104,3 +104,18 @@ test('reject corrupted runtime records before replacing the world', async () => 
         assert.equal((await ModHost.diagnose({...w, modRuntime:runtime})).ok, false);
     }
 });
+
+test('default world accepts set and multiplier without an explicit rule and rejects invalid effective values', async () => {
+    const st=Config.defaults();
+    const runtime=ModHost.runtimeExport(st).runtime;
+    runtime.modifiers=['population.capacityBaseline','agriculture.yield','town.storeys'].map((key,i)=>({
+        key,id:'m'+i,modId:'audit.defaults',scope:'world',mode:i?'multiply':'set',value:2
+    }));
+    const cfg=Config.toCfg({...st,modRuntime:runtime});
+    assert.deepEqual([cfg.capacityBaseline,cfg.foodMultiplier,cfg.storeysScale],[2,2,2]);
+    runtime.rules['planet.plateCount']='12';
+    runtime.modifiers[0]={...runtime.modifiers[0],key:'planet.plateCount',value:-1.5};
+    assert.throws(()=>Config.toCfg({...st,modRuntime:runtime}),/修正后/);
+    await assert.rejects(ModHost.runtimeImport(st,{format:1,runtime}),{code:'CORRUPT_RUNTIME'});
+    assert.equal(st.modRuntime,undefined);
+});

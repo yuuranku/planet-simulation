@@ -572,7 +572,7 @@
             out.modVisuals=G.ModManifest.pick(rules,'map','town');
             applyRuleValues(out, rules);
         }
-        const runtime = (st as { modRuntime?: { format?: unknown; rules?: unknown; libraries?: unknown; periods?: unknown; regions?: unknown; terrainPatches?: unknown; modifiers?: unknown } }).modRuntime;
+        const runtime = (st as { modRuntime?: { format?: unknown; rules?: unknown; libraries?: unknown; periods?: unknown; regions?: unknown; terrainPatches?: unknown; metrics?: unknown; modifiers?: unknown } }).modRuntime;
         if (runtime && runtime.format === 1) {
             if (runtime.rules && typeof runtime.rules === 'object' && !Array.isArray(runtime.rules)) {
                 const runtimeRules: Record<string, string> = {};
@@ -580,6 +580,7 @@
                     if (typeof value === 'string' && G.ModManifest.describe(key)) runtimeRules[key] = value;
             applyRuleValues(out, runtimeRules);
             }
+            if (Array.isArray(runtime.metrics) && runtime.metrics.some(row => row?.scope === 'cells')) out.modCells = true;
             applyRuntimeModifiers(out, runtime.modifiers);
             if (Array.isArray(runtime.libraries))
                 for (const raw of runtime.libraries) {
@@ -642,6 +643,14 @@
     // History workers evaluate these keys against simulation time, including default multipliers.
     const historyKeys = new Set(['history.birthRate', 'culture.assimilation', 'religion.spread',
         'history.famine', 'history.unrest', 'history.revolt']);
+    const modifierDefaults: Readonly<Record<string, number>> = Object.freeze({
+        soilExponent: 0.78, irrigationGain: 1, floodPenalty: 0.12, capitalWeight: 1.6, metroWeight: 3.2,
+        townWeight: 0.55, foodDaily: 2100, habitatExponent: 1.1, wonderFrequency: 1, wonderRetention: 1,
+        channelThreshold: 1, plateSpeed: 1, policyInterval: 50, builtDensity: 1, blockLength: 1, blockDepth: 1,
+        projectFrequency: 1, projectDuration: 1, projectBurden: 1, empireSize: 20, republicStage: 7, foodMultiplier: 1,
+        capacityBaseline: 1, temperatureOffset: 0, precipitationMultiplier: 1, fertilityMultiplier: 1, storeysScale: 1,
+        coverageScale: 1, lotFrontScale: 1
+    });
     // World-scoped modifiers are evaluated on top of explicit runtime rules at cfg build time.
     // Each modifier targets a numeric runtime rule key and transforms its cfg field (in declaration order).
     function applyRuntimeModifiers(out: Record<string, unknown>, raw: unknown): void {
@@ -653,13 +662,14 @@
             if (historyKeys.has(m.key)) continue;
             const field = RULE_FIELDS[m.key];
             if (!field) continue;
-            const cur = out[field];
-            if (typeof cur !== 'number' || !Number.isFinite(cur)) continue;
+
             const year = typeof out.endYear === 'number' ? out.endYear : null;
             if (year !== null) {
                 if (typeof m.fromYear === 'number' && year < m.fromYear) continue;
                 if (typeof m.untilYear === 'number' && year > m.untilYear) continue;
             }
+            const cur = out[field] ?? (m.mode === 'set' ? m.value : modifierDefaults[field]);
+            if (typeof cur !== 'number' || !Number.isFinite(cur)) throw Error('修正器需要显式基值 ' + m.key);
             let v = cur;
             if (m.mode === 'add') v = cur + m.value;
             else if (m.mode === 'multiply') v = cur * m.value;
@@ -667,7 +677,10 @@
             else if (m.mode === 'min') v = Math.min(cur, m.value);
             else if (m.mode === 'max') v = Math.max(cur, m.value);
             else continue;
-            if (Number.isFinite(v)) out[field] = v;
+            if (!Number.isFinite(v)) throw Error('修正结果不是有限数 ' + m.key);
+            const rounded = Number(v.toFixed(6));
+            if (!G.ModManifest.describe(m.key)?.validate(String(rounded))) throw Error('修正后数值超出规则范围 ' + m.key);
+            out[field] = rounded;
         }
         out.modifiers = JSON.parse(JSON.stringify(raw)) as unknown;
     }

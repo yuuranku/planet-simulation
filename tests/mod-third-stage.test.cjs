@@ -270,6 +270,7 @@ test('bound module runs its declared world.afterCreate phase once after full gra
   r = await ModHost.runAuto(w, 'world.afterCreate');
   assert.equal(r.ran.length, 0);
   assert.equal(w.modRuntime.revision, after);
+  assert.equal(r.skipped[0].reason, 'ALREADY_RAN');
   r = await ModHost.runAuto(w, 'world.export');
   assert.deepEqual(r.ran, ['auto.pkg@1.0.0#fixture']);
   assert.equal(w.modRuntime.autoRuns['auto.pkg@1.0.0#fixture|world.export'], true);
@@ -466,7 +467,7 @@ test('terrain patch intent requires write grant, validates bounds, overwrites by
   const r1 = await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
   assert.equal(r1.revision, 1);
   assert.ok(r1.dirty.includes('terrain'));
-  assert.deepEqual(w.modRuntime.terrainPatches, [{ owner: 'terrain.pkg', id: 'hill1', ...patch }]);
+  assert.deepEqual(w.modRuntime.terrainPatches, [{ owner: 'terrain.pkg@1.0.0#fixture', id: 'hill1', ...patch }]);
   await ModHost.run({ world: w, mod: p.mod, moduleId: 'fixture', phase: 'world.edit' });
   assert.equal(w.modRuntime.terrainPatches.length, 1);
   const decl = p.mod.logic[0];
@@ -736,4 +737,51 @@ test('large shared event history cannot block an independent reader', async () =
     assert.equal(sent.world.events.at(-1).id,w.modRuntime.events.at(-1).id);
     assert.equal(w.modRuntime.events.length,48);
     assert.equal(ModApi.LIMITS.MAX_INPUT_BYTES,ModWorker.LIMITS.MAX_INPUT_BYTES);
+});
+
+test('local authority stays with the local record and cannot travel with a cloned world', async () => {
+    const w=world(), p=packFor('audit.local',{});
+    await setup(p,w);
+    const saved=ModHost.localKey(w);
+    await ModHost.grant(w,p.mod,'fixture','read');
+    await ModHost.backupRuntime(w);
+    const clone=structuredClone(w);
+    assert.equal(await ModHost.hasGrant(clone,p.mod,'fixture','read'),false);
+    assert.equal((await ModHost.listBackups(clone)).length,0);
+    const reopened=structuredClone(w);
+    ModHost.localKey(reopened,saved);
+    assert.equal(await ModHost.hasGrant(reopened,p.mod,'fixture','read'),true);
+    assert.equal((await ModHost.listBackups(reopened)).length,1);
+    assert.ok(!JSON.stringify(ModHost.runtimeExport(w)).includes(saved));
+});
+
+test('sibling modules cannot overwrite or remove each other’s patches, modifiers or metrics', async () => {
+    const base=packFor('audit.siblings',{}), first=base.mod.logic[0];
+    const mod=ModApi.validate({...base.mod,logic:[first,{...first,id:'second',file:'logic/second.wasm'}]});
+    const w=world();
+    for(const [index,decl] of mod.logic.entries()) {
+        const intents=[
+            {target:'modifier',op:'set',id:'x',key:'agriculture.yield',mode:'set',value:1+index},
+            {target:'terrain',op:'set',id:'x',patch:{x:index+1,y:1,radius:1,delta:10}},
+            {target:'metric',op:'set',scope:'world',system:[{key:'double',label:'double',op:'multiply',a:'population',b:2}]}
+        ];
+        ModHost.applyOutput(w,mod,decl,ModHost.validateOutput({intents},decl,false),index,new Set(['write','register']));
+    }
+    for(const field of ['modifiers','terrainPatches','metrics']) assert.equal(w.modRuntime[field].length,2);
+    assert.equal(new Set(ModApi.metricPackages(w).map(p=>p.id)).size,2);
+    const intents=['modifier','terrain','metric'].map(target=>({target,op:'remove',id:'x'}));
+    ModHost.applyOutput(w,mod,first,ModHost.validateOutput({intents},first,false),2,new Set(['write','register']));
+    for(const field of ['modifiers','terrainPatches','metrics']) assert.equal(w.modRuntime[field].length,1);
+    assert.equal(w.modRuntime.modifiers[0].value,2);
+});
+
+test('concurrent manual backups keep both records and staged package validation has no side effects', async () => {
+  await ModHost.useMemoryStores();
+  const w = world(), p = packFor('audit.stage', { state: { a: 1 } });
+  await Promise.all(['one', 'two'].map(label => ModHost.backupRuntime(w, label)));
+  assert.deepEqual((await ModHost.listBackups(w)).map(r => r.label).sort(), ['one', 'two']);
+  const item = await ModHost.preparePackage(p.mod, p.files);
+  assert.equal(item.files.size, 1);
+  await assert.rejects(ModHost.preparePackage(p.mod, new Map([['logic/fixture.wasm', new Uint8Array(1)]])), e => e.code === 'DIGEST_MISMATCH');
+  assert.equal((await ModHost.packages()).length, 0);
 });

@@ -20,7 +20,7 @@
 | 土壤肥力倍率（规则） | 部分支持（真实 `Soil.compute/coarseFertility` A/B 实测） | 新增 `soil.fertilityMultiplier`（0.25–3）规则 → `cfg.fertilityMultiplier`；`Soil.compute` 逐格肥力乘倍率并夹在 0–1，内部缓存键包含倍率避免串值；实测全分辨率肥力按倍率变化、`coarseFertility` 供 Society 的 `soilF` 随之变化；**整链 `Society.run` 农业潜力/人口 A/B 未做**，仅支持全局倍率 |
 | 文化/宗教/物种资料注册（runtime libraries） | 部分支持（三类资料校验与 cfg 合并已验证，传播未测） | `library` 意图经 `HumanRules.validateLibrary` 校验后写入 `modRuntime.libraries`，`Config.toCfg` 合并进 `customLibraries/customReligions/speciesLibraries`；测试覆盖文化注册→cfg 合并/冲突/移除，以及物种与宗教注册→cfg→`HumanRules.species(cfg)` 地表/海底解析；**传播/适应性 A/B、编辑器与全局资料库同步未做** |
 | 城镇建筑楼层参数（规则） | 部分支持（真实 town-worker 细节层 A/B 实测） | 新增 `town.storeys`（0.25–3）→ `cfg.storeysScale` → `CityInput.buildAt` 的 `city.storeysScale` → `town/styles.ts resolveParams` 缩放 `p.storeys`（≥1）；测试用真实 town-worker skeleton+detail 消息比较 `partH` 总高度：1.8 倍率提高总高度且部件数不减少、倍率 1 与原版输出一致；并覆盖 `town.density/builtDensity`、`town.blockLength/blockDepth/grid→blockLength/blockDepth/gridWeight`、`town.coverage/lotFront→coverageScale/lotFrontScale`（覆盖率夹 0.05–0.95、临街面宽缩放）改变真实 town-worker 输出；**未覆盖真实城图 UI、缓存键与重开**，城市布局/建筑类型/选址结构写入仍未实现 |
-| Schema 2 并入 #11 组合管理器 | 部分支持（代码接入与混合快照测试；管理器 UI 未浏览器实测） | 模组管理器可导入/启用/保存按组合选择的 Schema 2 包；`ModApi.resolve/analyze` 接管混合解析与声明式编译，`Config.validateState/toCfg` 用 `ModApi.analyze` 处理混合快照，`NativeMods` 指标评估先经 `ModApi.evaluatePackages` 投影；组合导出附带 `logicFiles`（base64 模块字节），导入时逐项校验长度/摘要并安装到 `ModHost` 包存储；**启用组合不会自动授权或自动绑定**，仍需在扩展运行时面板授权/绑定；含 Schema 2 快照的世界需要新客户端（旧 Schema 1 客户端会按版本拒绝） |
+| Schema 2 并入 #11 组合管理器 | 部分支持（代码接入与混合快照测试；已在 Chrome 测试组合导入、取消、保存及刷新） | 模组管理器可导入/启用/保存按组合选择的 Schema 2 包；`ModApi.resolve/analyze` 接管混合解析与声明式编译，`Config.validateState/toCfg` 用 `ModApi.analyze` 处理混合快照，`NativeMods` 指标评估先经 `ModApi.evaluatePackages` 投影；组合导出附带 `logicFiles`（base64 模块字节），导入时逐项校验长度/摘要并安装到 `ModHost` 包存储；**启用组合不会自动授权或自动绑定**，仍需在扩展运行时面板授权/绑定；含 Schema 2 快照的世界需要新客户端（旧 Schema 1 客户端会按版本拒绝） |
 | 受控面板、声明动作、显式推进一步（tick） | 已支持（Node 逻辑 + Chrome 无头实测） | 纯文本面板；动作与 tick 都需要独立权限；Chrome 无头夹具验证了面板打开、授权复选框、真实 Worker/IndexedDB 运行与超时终止 |
 | 独立系统命名空间、实体与持久状态 | 已支持 | 宿主不含任何专有系统分支；随世界存档保存 |
 | 历史续演场景（原版历史求解器检查点） | **不在 #28 职责内** | #28 只提供通用读写、持久化、受控调用与显式 tick 等底层能力；续演算法、推进按钮和专用历史状态由 Mod 作者自行定义（见 §8 与依赖分析文档） |
@@ -240,3 +240,11 @@
 ### 输入容量与裁剪
 
 每次调用完整输入上限为 1 MiB。调用者应按实际字节数分配 WASM 内存。宿主优先保留模块私有状态、实体、输入参数与触发事件。共享投影按完整消息的 UTF-8 字节数计量，目标为 48 KiB 或私有数据加 8 KiB 中较大者，受总上限约束。超出目标时先移除较旧事件，再按需缩减其他共享字段。world.omitted 记录本次额外裁剪的数组条数或对象顶层键数，未包含各字段初次采样时已排除的内容。没有 read 权限时 world 为 null。
+
+## 组合保存与本地权限
+
+组合 JSON 的导入和导出均以 16 MiB 为限，包含 Base64 模块字节及 JSON 格式开销。超限时请拆分组合。单包的清单、ZIP、模块大小限制仍分别生效。导入只修改草稿。点击“保存组合”后，组合与逻辑文件在同一 IndexedDB 事务中写入。其他窗口已保存新版本时，请重新打开管理器。首次读取优先使用运行时库，缺少组合记录时读取旧管理器库，首次成功保存后使用新库。
+
+授权和运行时备份按本机存档标识隔离。导入副本需重新授权，同一种子不能共享权限。旧测试版按种子派生的授权和备份不会自动关联到新标识。请在升级前先导出重要世界。每个世界按需读取最多八份运行时备份。恢复会先尝试保留当前运行时，手动备份占满时请先腾出一个位置。
+
+自动阶段按包版本、模块 ID 和阶段记录一次。更换同版本模块字节需要重新授权，已经执行的阶段返回 ALREADY_RAN，避免重复写入。状态版本相同可沿用原状态，版本不同需要显式迁移。地形补丁、修正器与动态指标按模块区分所有者。

@@ -6,13 +6,15 @@
         WorldStore:{openDb(name:string,version:number,store:string,options:{blockedMessage:string}):Promise<IDBDatabase>};
         ModApi?:{
             packageSchema(bytes:Uint8Array):Promise<1|2>;metricPackages?(world:unknown):readonly unknown[];
-            validate?(input:unknown):ModItem;unpack?(bytes:Uint8Array):Promise<ModItem>;
+            unpackWithFiles?(bytes:Uint8Array):Promise<Prepared>;validate?(input:unknown):ModItem;unpack?(bytes:Uint8Array):Promise<ModItem>;
             resolve?(items:unknown,game:string):readonly ModItem[];analyze?(items:unknown,game:string|null):{rules:ModRules;overrides:readonly ModOverride[]};
             evaluatePackages?(items:unknown):readonly unknown[];
         };
         ModHost?:{
             useIndexedDb?():Promise<void>;
-            installPackage(mod:ModItem,files:ReadonlyMap<string,Uint8Array>):Promise<void>;
+            libraryDatabase?():Promise<IDBDatabase>;
+            preparePackage(mod:ModItem,files:ReadonlyMap<string,Uint8Array>):Promise<Prepared>;
+            stagePackages(tx:IDBTransaction,items:Map<string,Prepared>,removed:string[]):void;
             packages():Promise<ModItem[]>;storedFiles(mod:ModItem):ReadonlyMap<string,Uint8Array>;
         };
         NativeMods:unknown;
@@ -31,6 +33,9 @@
         }
     };
     const M = G.ModManifest, version = G.Config.APP_VERSION;
+    type Prepared = {mod:ModItem;files:Map<string,Uint8Array>};
+    const pending=new Map<string,Prepared>();
+    const profileLimit=16*1024*1024;
     const dbName = 'planet-native-mods-1';
     type ModItem = {periods?:readonly unknown[];libraries?:readonly unknown[];regions?:readonly unknown[];system?:readonly {label:string}[];scope?:string;logic?:readonly {id:string;file:string;sha256:string;bytes:number}[];schema?:number;id:string; name:string; version:string; rules:Record<string,string>;
         requires:Record<string,string>; gameVersions:readonly string[]; conflicts:readonly string[]; loadAfter:readonly string[];
@@ -111,20 +116,18 @@
     };
     const message = (text:string) => { el('footer').textContent = text; };
     const error = (e:unknown) => message('操作失败 · ' + (e instanceof Error ? e.message : String(e)));
-    const openDb = ():Promise<IDBDatabase> => G.WorldStore.openDb(dbName,1,'library',{
+    const legacyDb = ():Promise<IDBDatabase> => G.WorldStore.openDb(dbName,1,'library',{
         blockedMessage:'请关闭占用模组库的其他标签页'
     });
+    const openDb=()=>G.ModHost?.libraryDatabase?.()??legacyDb();
     async function read() {
-        const db = await openDb();
-        return new Promise<void>((ok, fail) => {
+        const load=(db:IDBDatabase)=>new Promise<ModState|undefined>((ok, fail) => {
             const get = db.transaction('library').objectStore('library').get('data');
             get.onerror = () => fail(get.error);
-            get.onsuccess = () => {
-                state = get.result || { current: 0, profiles: [{name:'默认',order:[]}], packages:[], revision:0 };
-                revision = state.revision;
-                ok();
-            };
+            get.onsuccess = () => ok(get.result);
         });
+        state=await load(await openDb()) ?? (G.ModHost?.libraryDatabase ? await load(await legacyDb()) : undefined) ?? { current: 0, profiles: [{name:'默认',order:[]}], packages:[], revision:0 };
+        revision=state.revision;
     }
     function compile(mods:readonly ModItem[], report?:ModOverride[]) {
         const {rules,overrides}=G.ModApi?.analyze ? G.ModApi.analyze(mods,version) : M.analyze(mods,version);
@@ -135,7 +138,9 @@
     }
     function download(name:string, value:unknown) {
         const a=document.createElement('a');
-        a.href=URL.createObjectURL(new Blob([JSON.stringify(value,null,2)],{type:'application/json'}));
+        const blob=new Blob([JSON.stringify(value,null,2)],{type:'application/json'});
+        if(blob.size>profileLimit)throw Error('组合超过 16 MiB，请拆分导出');
+        a.href=URL.createObjectURL(blob);
         a.download=name+'.json';
         document.body.append(a);
         try { a.click(); } finally { a.remove(); }
@@ -150,7 +155,7 @@
             compile(packages);
             const logicFiles:{id:string;version:string;file:string;data:string}[]=[];
             for(const m of packages) if(m.schema===2) for(const lg of m.logic??[]){
-                const data=G.ModHost?.storedFiles(m).get(lg.file);
+                const data=(pending.get(key(m))?.files??G.ModHost?.storedFiles(m))?.get(lg.file);
                 if(!data||data.length!==lg.bytes) throw Error('组合中的逻辑包 '+key(m)+' 缺少模块字节，请重新导入对应 ZIP 后再导出');
                 let bin='';
                 for(let i=0;i<data.length;i+=0x8000) bin+=String.fromCharCode(...data.subarray(i,i+0x8000));
@@ -204,6 +209,7 @@
         remove.textContent='卸载';
         remove.onclick=()=>{
             if(!confirm('从所有组合移除 '+key(m)+'？已有世界保留规则副本。'))return;
+            pending.delete(key(m));
             state.packages=state.packages.filter(item=>key(item)!==key(m));
             for(const p of state.profiles)p.order=p.order.filter(id=>id!==key(m));
             render();
@@ -327,7 +333,7 @@
         }finally{opening=false;}
     };
     panel.addEventListener('cancel',e=>{if(panel.inert)e.preventDefault();});
-    panel.addEventListener('close',()=>{ if(!panel.open && baseline) state=structuredClone(baseline); });
+    panel.addEventListener('close',()=>{ if(!panel.open && baseline){pending.clear();state=structuredClone(baseline);} });
 
     el('#mcClose').onclick=()=>panel.close();
     el('#mcFilter').onchange=render;
@@ -358,10 +364,11 @@
         el('#mcSave').disabled=true;
         el('#mcImport').disabled=true;
         try {
-            if(f.size>2*1024*1024) throw Error('文件超过 2 MiB');
+            if(f.size>profileLimit) throw Error('组合超过 16 MiB');
             const bytes=new Uint8Array(await f.arrayBuffer());
             if(!bytes.length)throw Error('文件为空，请选择 JSON 或 ZIP');
             const zip=bytes[0]===80 && bytes[1]===75;
+            if(zip&&bytes.length>2*1024*1024)throw Error('ZIP 超过 2 MiB');
             let profile;
             if(!zip){
                 try{profile=JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes));}
@@ -372,6 +379,7 @@
             if(profile?.profile===1){
                 const items=G.ModApi?.resolve ? G.ModApi.resolve(profile.packages,version) : M.resolve(profile.packages,version);
                 compile(items);
+                const batch=new Map<string,Prepared>();
                 for(const m of items) if(m.schema===2 && G.ModHost){
                     const installed=(await G.ModHost.packages()).find(x=>key(x)===key(m));
                     if(installed && M.equivalent(installed,m)) continue;
@@ -387,7 +395,7 @@
                         for(let i=0;i<raw.length;i++) arr[i]=raw.charCodeAt(i);
                         files.set(lg.file,arr);
                     }
-                    await G.ModHost.installPackage(m,files);
+                    batch.set(key(m),await G.ModHost.preparePackage(m,files));
                 }
                 const additions=[];
                 for(const m of items){
@@ -396,6 +404,7 @@
                     else if(!M.equivalent(old,m)) throw Error('同版本内容不同 '+key(m));
                 }
                 if(state!==draft || !panel.open)return;
+                for(const [id,item] of batch)pending.set(id,item);
                 state.packages.push(...additions);
                 let n=1;
                 const names=new Set(state.profiles.map(p=>p.name));
@@ -405,11 +414,13 @@
                 selected=null;
             }else{
                 if(!zip&&bytes.length>65536)throw Error('单包 JSON 不能超过 64 KiB');
-                const m=zip?(G.ModApi?.unpack?await G.ModApi.unpack(bytes):await M.unpack(bytes)):(G.ModApi?.validate?G.ModApi.validate(profile):M.validate(profile));
-                if(m.schema===2 && G.ModHost) await G.ModHost.installPackage(m,new Map());
+                const unpacked=zip?await G.ModApi?.unpackWithFiles?.(bytes):undefined;
+                const m=unpacked?.mod??(zip?(G.ModApi?.unpack?await G.ModApi.unpack(bytes):await M.unpack(bytes)):(G.ModApi?.validate?G.ModApi.validate(profile):M.validate(profile)));
+                const item=m.schema===2 && G.ModHost?await G.ModHost.preparePackage(m,unpacked?.files??new Map()):null;
                 M.presets(m.rules,G.Config.Q);
                 if(state!==draft || !panel.open)return;
                 if(state.packages.some(x=>key(x)===key(m))) throw Error('同版本已安装');
+                if(item)pending.set(key(m),item);
                 state.packages.push(m);
                 selected=key(m);
             }
@@ -431,14 +442,18 @@
             compile(mods);
             panel.inert=true;
             const db=await openDb();
-            const tx=db.transaction('library','readwrite'), store=tx.objectStore('library');
+            const runtime=G.ModHost?.libraryDatabase?G.ModHost:null;
+            const tx=db.transaction(runtime?['library','packages']:'library','readwrite'), store=tx.objectStore('library');
             tx.addEventListener('abort',()=>panel.inert=false);
             tx.addEventListener('complete',()=>panel.inert=false);
             const get=store.get('data');
             let stale=false;
             get.onsuccess=()=>{
-                if((get.result?.revision||0)!==revision){stale=true;return tx.abort();}
+                if((get.result?.revision??(runtime?revision:0))!==revision){stale=true;return tx.abort();}
                 next.revision=revision+1;
+                const keep=new Set(next.packages.map(key));
+                const removed=(baseline?.packages??[]).filter(m=>m.schema===2&&!keep.has(key(m))).map(key);
+                runtime?.stagePackages(tx,new Map(pending),removed);
                 store.put(next,'data');
             };
             tx.onabort=()=>message(stale?'其他窗口已保存新组合。请关闭并重新打开模组管理，再应用本次修改。':'保存失败，请检查存储空间。');
@@ -499,11 +514,11 @@
         }
         ctx.restore();
     }
-    function syncSystems(items:ModItem[]|undefined,world:unknown,view:View) {
+    function syncSystems(items:ModItem[]|undefined,world:unknown,view:View,state?:unknown) {
         overlay=undefined;
         host.getElementById('modReport')?.remove();
         host.getElementById('modReportButton')?.remove();
-        const runtime = G.ModApi?.metricPackages?.(world);
+        const runtime = G.ModApi?.metricPackages?.(state ?? world);
         const projected = G.ModApi?.evaluatePackages ? G.ModApi.evaluatePackages(items??[]) : (items??[]);
         const all:ModItem[]=[...(projected as readonly ModItem[]),...(runtime?runtime as readonly ModItem[]:[])];
         if(!all.some(m=>m.system))return;

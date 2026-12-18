@@ -118,7 +118,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             for (const k of mv.lineCopies(path.west, path.east)) {
                 const v = mv.view, scale = v.s * mv.dpr;
                 c.setTransform(scale, 0, 0, scale, (v.x + k * W * v.s) * mv.dpr, v.y * mv.dpr);
-                c.setLineDash(dash ? dash.map((n: any) => n / v.s) : []);
+                c.setLineDash(dash ? dash.map((n: number) => n / v.s) : []);
                 c.lineWidth = (width + 3) / v.s;
                 c.strokeStyle = 'rgba(255,255,255,.85)';
                 c.stroke(path);
@@ -806,6 +806,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const existing = importedRecord || recordOf(replacesKey || key, list);
         const rec: any = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state, names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: appMain.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: appMain.people, name: appMain.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
+        const modStore = (G as typeof globalThis & { ModHost?: { localKey(world: object): string } }).ModHost;
+        if (modStore) rec.modLocalKey = modStore.localKey(appMain.state);
         if (appMain.isBuiltinEarth()) rec.builtin = true;
         const next = [rec, ...list.filter((w: any) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
         appMain._lastSaveSucceeded = rec.builtin ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: any) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
@@ -1156,7 +1158,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             m.cfg = G.Config.toCfg(state);
             G.Timeline?.reset();
             appMain.data = m;
-            G.NativeMods?.syncSystems?.(state.modSnapshot,m,map);
+            G.NativeMods?.syncSystems?.(state.modSnapshot,m,map,state);
             G.DeepMap.reset(appMain);
             appMain.magic = m.magic ? G.MagicMap.create(m) : null;
             mainDollar('worldName').textContent = names.world || m.stats.worldName + '星';

@@ -10,10 +10,10 @@
     type PanelField = { id: string; label: string; type: 'number' | 'text' | 'select'; options?: string[]; default?: number | string };
     type Panel = { title: string; rows: { label: string; value: string }[]; actions?: { id: string; label: string }[]; fields?: PanelField[]; table?: { columns: string[]; rows: string[][] }; notice?: string };
     type ModuleState = { digest: string; stateSchema: number; state: Json; entities: Record<string, Record<string, Json>>; panel?: Panel; tick: number; subs?: string[] };
-    type MetricBlock = { modId: string; scope: string; rows: Json[] };
+    type MetricBlock = { moduleKey?: string; modId: string; scope: string; rows: Json[] };
     type Binding = { modId: string; modVersion: string; moduleId: string; digest: string };
     type TerrainPatchItem = { owner: string; id: string; x: number; y: number; radius: number; delta: number };
-    type RuntimeModifier = { id: string; modId: string; key: string; mode: 'add' | 'multiply' | 'set' | 'min' | 'max'; value: number; scope: 'world' | 'country' | 'province' | 'city'; scopeId?: string; fromYear?: number; untilYear?: number };
+    type RuntimeModifier = { moduleKey?: string; id: string; modId: string; key: string; mode: 'add' | 'multiply' | 'set' | 'min' | 'max'; value: number; scope: 'world' | 'country' | 'province' | 'city'; scopeId?: string; fromYear?: number; untilYear?: number };
     type RuntimeEvent = { id: string; modId: string; type: string; at: number; year?: number; subject?: string; message?: string; data?: Json };
     const CITY_TOWN_KEYS: readonly string[] = Object.freeze(['town.density', 'town.blockLength', 'town.blockDepth', 'town.storeys', 'town.coverage', 'town.lotFront']);
     function modifierShapeError(raw: unknown): string | null {
@@ -67,7 +67,7 @@
             LIMITS: Record<string, number>; HOST_API: string; ABI: number; STATE_SCHEMA: number; PERMISSIONS: readonly string[];
         };
         ModManifest: { describe(key: string): { scope: string; type: string; label: string; validate: (v: string) => boolean } | undefined; validate(input: unknown): Json; plan(items: unknown): unknown; SCHEMA: Record<string, unknown>; evaluate(items: unknown, world: unknown, index?: number): { name: string; x?: number; y?: number; values: (number | null)[] }[] };
-        Config?: { APP_VERSION?: string };
+        Config?: { APP_VERSION?: string; toCfg?(st: WorldState): unknown };
         HumanRules?: unknown;
         indexedDB?: IDBFactory;
     };
@@ -112,14 +112,16 @@
         async load() {
             const idb = S.indexedDB ?? fail('NO_IDB', '当前环境缺少 IndexedDB');
             this.db = await new Promise<IDBDatabase>((ok, no) => {
-                const req = idb.open('planet-mod-runtime-1', 2);
+                const req = idb.open('planet-mod-runtime-1', 3);
                 req.onupgradeneeded = () => {
                     const db = req.result;
+                    if (!db.objectStoreNames.contains('library')) db.createObjectStore('library');
                     if (!db.objectStoreNames.contains('grants')) db.createObjectStore('grants');
                     if (!db.objectStoreNames.contains('packages')) db.createObjectStore('packages');
                     if (!db.objectStoreNames.contains('backups')) db.createObjectStore('backups');
                 };
-                req.onsuccess = () => ok(req.result);
+                req.onblocked = () => no(new HostError('IDB', '请关闭其他游戏页面再重试'));
+                req.onsuccess = () => { const db = req.result; db.onversionchange = () => db.close(); ok(db); };
                 req.onerror = () => no(new HostError('IDB', '无法打开扩展运行时存储'));
             });
             const readAll = (store: string) => new Promise<Map<string, unknown>>((ok, no) => {
@@ -143,15 +145,23 @@
                 }
                 this.packages.set(k, { mod: v.mod as Mod, files });
             }
-            for (const [k, v] of await readAll('backups')) {
-                if (!Array.isArray(v)) continue;
+        }
+        database() { return this.db!; }
+        async readBackups(k: string): Promise<BackupRecord[]> {
+            return new Promise((ok, no) => {
+                const req = this.db!.transaction('backups').objectStore('backups').get(k);
+                req.onerror = () => no(new HostError('IDB', '读取运行时备份失败'));
+                req.onsuccess = () => {
+                const v: unknown = req.result;
+                if (!Array.isArray(v)) return ok([]);
                 const list: BackupRecord[] = [];
                 for (const entry of v as unknown[]) {
                     if (!json(entry) || typeof entry.id !== 'string' || typeof entry.label !== 'string' || typeof entry.at !== 'number' || typeof entry.revision !== 'number' || typeof entry.digest !== 'string' || !json(entry.runtime)) continue;
                     list.push({ id: entry.id, label: entry.label, at: entry.at, revision: entry.revision, digest: entry.digest, runtime: entry.runtime });
                 }
-                if (list.length) this.backups.set(k, list);
-            }
+                ok(list);
+                };
+            });
         }
         private write(store: string, key: string, value: unknown): Promise<void> {
             return new Promise<void>((ok, no) => {
@@ -179,7 +189,7 @@
             this.packages.set(key, value);
         }
         async deletePackage(key: string) { await this.remove('packages', key); this.packages.delete(key); }
-        async saveBackups(world: string, list: BackupRecord[]) { await this.write('backups', world, list); this.backups.set(world, clone(list)); }
+        async saveBackups(world: string, list: BackupRecord[]) { await this.write('backups', world, list); }
     }
     let stores: Stores = new MemoryStores();
     let storeReady: Promise<void> | null = null;
@@ -208,6 +218,17 @@
     function setWorkerFactory(factory: (() => WorkerLike) | null): void { workerFactory = factory; }
 
     // ---- world identity, overlay ----
+    // Local authority belongs to the saved record. Portable state and module JSON never choose this key.
+    const localKeys = new WeakMap<WorldState, string>();
+    function localKey(world: WorldState, saved?: unknown): string {
+        let id = localKeys.get(world);
+        if (!id) {
+            id = typeof saved === 'string' && /^local-[0-9a-f]{32}$/.test(saved) ? saved :
+                'local-' + Array.from(crypto.getRandomValues(new Uint8Array(16)), n => n.toString(16).padStart(2,'0')).join('');
+            localKeys.set(world, id);
+        }
+        return id;
+    }
     function worldId(world: WorldState): string {
         const a = json(world.a) ? world.a : {};
         return 'w-' + API.digestBytes({ seed: world.seed, res: world.res, a });
@@ -236,25 +257,25 @@
         await ready();
         const decl = moduleOf(mod, moduleId);
         if (!API.PERMISSIONS.includes(permission) || !decl.permissions.includes(permission)) fail('GRANT_INVALID', '模块未声明该权限 ' + permission);
-        const key = grantKey(worldId(world), mod, decl, permission);
+        const key = grantKey(localKey(world), mod, decl, permission);
         await stores.saveGrant(key, { version: 1 });
     }
     async function revoke(world: WorldState, mod: Mod, moduleId: string, permission: string): Promise<void> {
         await ready();
         const decl = moduleOf(mod, moduleId);
-        await stores.deleteGrant(grantKey(worldId(world), mod, decl, permission));
+        await stores.deleteGrant(grantKey(localKey(world), mod, decl, permission));
     }
     async function hasGrant(world: WorldState, mod: Mod, moduleId: string, permission: string): Promise<boolean> {
         await ready();
         const decl = moduleOf(mod, moduleId);
         if (!decl.permissions.includes(permission)) return false;
-        return stores.grants.has(grantKey(worldId(world), mod, decl, permission));
+        return stores.grants.has(grantKey(localKey(world), mod, decl, permission));
     }
     async function listGrants(world: WorldState, mod: Mod, moduleId: string): Promise<string[]> {
         await ready();
         const decl = moduleOf(mod, moduleId);
         const out: string[] = [];
-        for (const permission of decl.permissions) if (stores.grants.has(grantKey(worldId(world), mod, decl, permission))) out.push(permission);
+        for (const permission of decl.permissions) if (stores.grants.has(grantKey(localKey(world), mod, decl, permission))) out.push(permission);
         return out;
     }
     async function revokeAll(world: WorldState, mod: Mod, moduleId: string): Promise<string[]> {
@@ -271,18 +292,37 @@
         const ov = overlayOf(world);
         return clone(ov.modules[modKey(mod, moduleId)]?.entities ?? {}) as Json;
     }
-    async function installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void> {
+    async function libraryDatabase() {
+        await useIndexedDb();
+        if (!(stores instanceof IdbStores)) fail('NO_IDB', '模组库存储不可用');
+        return stores.database();
+    }
+    async function preparePackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>) {
         await ready();
         const key = mod.id + '@' + mod.version;
         const existing = stores.packages.get(key);
         if (existing && !M_equivalent(existing.mod, mod)) fail('PACKAGE_CONFLICT', '同版本内容不同 ' + key);
         const own: [string, Uint8Array][] = [];
         for (const decl of mod.logic ?? []) {
-            const data = files.get(decl.file) ?? API.moduleBytes(mod, decl.id);
+            const data = (files.get(decl.file) ?? API.moduleBytes(mod, decl.id))?.slice();
             if (!data || data.length !== decl.bytes || await API.sha256(data) !== decl.sha256) fail('DIGEST_MISMATCH', modKey(mod, decl.id) + ' 缺少匹配摘要的模块字节');
             own.push([decl.file, data]);
         }
-        await stores.savePackage(key, { mod: clone(mod), files: new Map(own) });
+        return { mod: clone(mod), files: new Map(own) };
+    }
+    async function installPackage(mod: Mod, files: ReadonlyMap<string, Uint8Array>): Promise<void> {
+        const value = await preparePackage(mod, files);
+        await stores.savePackage(mod.id + '@' + mod.version, value);
+    }
+    function stagePackages(tx: IDBTransaction, pending: Map<string, Awaited<ReturnType<typeof preparePackage>>>, removed: string[]) {
+        if (!(stores instanceof IdbStores) || tx.db !== stores.database()) fail('IDB', '模组库连接已变化');
+        const cache = stores.packages, table = tx.objectStore('packages');
+        for (const key of removed) table.delete(key);
+        for (const [key, value] of pending) table.put({ mod: value.mod, files: Array.from(value.files) }, key);
+        tx.addEventListener('complete', () => {
+            for (const key of removed) cache.delete(key);
+            for (const [key, value] of pending) cache.set(key, value);
+        });
     }
     function M_equivalent(a: unknown, b: unknown): boolean { return API.stable(a) === API.stable(b); }
     async function packages(): Promise<Mod[]> {
@@ -551,6 +591,10 @@
         const moduleState = moduleStateFor(draft, world, mod, decl);
         const dirty = new Set<string>();
         const seen = new Set<string>();
+        const owner = modKey(mod, decl.id);
+        const isMine = (entry: { modId: string; moduleKey?: string }) =>
+            entry.moduleKey ? entry.moduleKey === owner : entry.modId === mod.id && mod.logic?.length === 1;
+        const ownsPatch = (p: TerrainPatchItem) => p.owner === owner || (p.owner === mod.id && mod.logic?.length === 1);
         const baseDecl = Array.isArray(world.modSnapshot) && world.modSnapshot.length
             ? API.analyze(world.modSnapshot, null) : { periods: [], content: [], regions: [] };
         const need = (p: Permission) => { if (!decl.permissions.includes(p) || !granted.has(p)) fail('PERMISSION', modKey(mod, decl.id) + ' 缺少 ' + p + ' 授权'); };
@@ -621,7 +665,7 @@
                 if (intent.op === 'remove') {
                     need('register');
                     once('metric:' + mod.id);
-                    draft.metrics = draft.metrics.filter((x) => x.modId !== mod.id);
+                    draft.metrics = draft.metrics.filter((x) => !isMine(x));
                     dirty.add('metrics');
                 } else if (intent.op === 'set') {
                     need('register');
@@ -631,8 +675,8 @@
                     try { validated = M.validate(base); } catch (e) { return fail('INVALID_INTENT', 'metric 校验失败: ' + (e instanceof Error ? e.message : String(e))); }
                     once('metric:' + mod.id);
                     const rows: Json[] = Array.isArray(validated.system) ? validated.system as Json[] : [];
-                    draft.metrics = draft.metrics.filter((x) => x.modId !== mod.id);
-                    draft.metrics.push({ modId: mod.id, scope, rows });
+                    draft.metrics = draft.metrics.filter((x) => !isMine(x));
+                    draft.metrics.push({ moduleKey: owner, modId: mod.id, scope, rows });
                     dirty.add('metrics');
                 } else fail('BAD_INTENT', 'metric 仅支持 set/remove');
             } else if (target === 'event') {
@@ -654,7 +698,7 @@
                 const id = typeof intent.id === 'string' && /^[a-zA-Z][a-zA-Z0-9._:-]{0,63}$/.test(intent.id) ? intent.id : fail('BAD_INTENT', 'modifier id 需为 1–64 位字母数字/._:-');
                 once('modifier:' + id);
                 const list = draft.modifiers ?? (draft.modifiers = []);
-                const at = list.findIndex((m) => m.modId === mod.id && m.id === id);
+                const at = list.findIndex((m) => isMine(m) && m.id === id);
                 if (intent.op === 'remove') {
                     if (at < 0) fail('MISSING_MODIFIER', '要移除的修正器不存在 ' + id);
                     list.splice(at, 1);
@@ -681,7 +725,7 @@
                     };
                     const fromYear = yearOf(intent.fromYear, 'fromYear'), untilYear = yearOf(intent.untilYear, 'untilYear');
                     if (fromYear !== undefined && untilYear !== undefined && fromYear > untilYear) fail('BAD_INTENT', 'modifier.fromYear 不能晚于 untilYear');
-                    const rec: RuntimeModifier = { id, modId: mod.id, key, mode, value: intent.value, scope, ...(scopeId !== undefined ? { scopeId } : {}), ...(fromYear !== undefined ? { fromYear } : {}), ...(untilYear !== undefined ? { untilYear } : {}) };
+                    const rec: RuntimeModifier = { moduleKey: owner, id, modId: mod.id, key, mode, value: intent.value, scope, ...(scopeId !== undefined ? { scopeId } : {}), ...(fromYear !== undefined ? { fromYear } : {}), ...(untilYear !== undefined ? { untilYear } : {}) };
                     if (at >= 0) list[at] = rec; else list.push(rec);
                 } else fail('BAD_INTENT', 'modifier 仅支持 set/remove');
                 if (list.length > 128) fail('MODIFIER_LIMIT', '运行时修正器合计超过 128 条');
@@ -712,7 +756,7 @@
                 once('terrain:' + mod.id + ':' + id);
                 const list = (draft.terrainPatches ?? []).slice();
                 if (intent.op === 'remove') {
-                    const at = list.findIndex((p) => p.owner === mod.id && p.id === id);
+                    const at = list.findIndex((p) => ownsPatch(p) && p.id === id);
                     if (at < 0) fail('MISSING_PATCH', '要移除的地形补丁不存在 ' + id);
                     list.splice(at, 1);
                     draft.terrainPatches = list;
@@ -726,8 +770,8 @@
                         fail('INVALID_INTENT', '地形补丁参数无效');
                     }
                     if (typeof world.res === 'number' && (x >= world.res || y >= world.res / 2)) fail('INVALID_INTENT', '地形补丁中心超出地图网格');
-                    const rest = list.filter((item) => !(item.owner === mod.id && item.id === id));
-                    rest.push({ owner: mod.id, id, x, y, radius, delta });
+                    const rest = list.filter((item) => !(ownsPatch(item) && item.id === id));
+                    rest.push({ owner, id, x, y, radius, delta });
                     if (rest.length > 32) fail('CONFLICT', '地形补丁合计超过 32 条');
                     for (let i = 0; i < rest.length; i++) for (let j = i + 1; j < rest.length; j++) {
                         if (rest[i].x === rest[j].x && rest[i].y === rest[j].y && rest[i].radius === rest[j].radius) fail('CONFLICT', '地形补丁位置与半径重复');
@@ -765,6 +809,10 @@
             need('read');
             if (!decl.phases.includes('event.handle')) fail('PHASE', '订阅需要声明 event.handle');
             moduleState.subs = (output.subscriptions as string[]).slice(); dirty.add('subscriptions'); }
+        if ((dirty.has('rules') || dirty.has('modifiers')) && S.Config?.toCfg && json(world.a) && world.a.radius !== undefined) {
+            try { S.Config.toCfg({ ...world, modRuntime: draft }); }
+            catch (e) { fail('INVALID_INTENT', e instanceof Error ? e.message : '修正值无效'); }
+        }
         draft.revision = current.revision + 1;
         world.modRuntime = draft;
         return { revision: draft.revision, dirty: Array.from(dirty) };
@@ -776,7 +824,9 @@
     function serial<T>(key: string, task: () => Promise<T>): Promise<T> {
         const previous = queues.get(key) ?? Promise.resolve();
         const next = previous.then(task, task);
-        queues.set(key, next.then(() => undefined, () => undefined));
+        const tail = next.then(() => undefined, () => undefined);
+        queues.set(key, tail);
+        void tail.then(() => { if (queues.get(key) === tail) queues.delete(key); });
         return next;
     }
     async function run(options: RunOptions): Promise<{ revision: number; dirty: string[]; output: Json; panel?: Panel }> {
@@ -787,7 +837,7 @@
         if (phase === 'tick' && (typeof options.tick !== 'number' || !Number.isInteger(options.tick) || options.tick < 1)) fail('BAD_TICK', 'tick 必须为显式正整数');
         const bytes = storedFiles(mod).get(decl.file) ?? API.moduleBytes(mod, decl.id);
         if (!bytes || bytes.length !== decl.bytes || await API.sha256(bytes) !== decl.sha256) fail('DIGEST_MISMATCH', modKey(mod, moduleId) + ' 模块字节与摘要不匹配');
-        const key = worldId(world);
+        const key = localKey(world);
     const outcome = await serial(key, async () => {
             const ov = overlayOf(world);
             const granted = new Set<string>();
@@ -832,7 +882,7 @@
         if (world.modRuntime !== undefined) {
             try { await pushBackup(world, '自动 · 运行前 ' + phase); } catch { /* 自动备份不阻塞正常提交 */ }
         }
-        if (key !== worldId(world) || (world.modRuntime && world.modRuntime !== ov)) fail('STALE_REVISION', '运行期间世界已变化');
+        if (key !== localKey(world) || (world.modRuntime && world.modRuntime !== ov)) fail('STALE_REVISION', '运行期间世界已变化');
         for (const p of granted) {
             if (!stores.grants.has(grantKey(key, mod, decl, p))) fail('PERMISSION', '运行期间已撤销权限 ' + p);
         }
@@ -854,7 +904,7 @@
     const pendingEvents = new Map<string, RuntimeEvent[]>();
     const dispatchingWorlds = new Set<string>();
     async function dispatchEvents(world: WorldState, events: RuntimeEvent[], view: Json | null = null): Promise<DispatchResult> {
-        const wid = worldId(world);
+        const wid = localKey(world);
         const queue = pendingEvents.get(wid) ?? [];
         queue.push(...events);
         pendingEvents.set(wid, queue);
@@ -903,11 +953,17 @@
     function backupMeta(rec: BackupRecord): BackupSummary {
         return { id: rec.id, label: rec.label, at: rec.at, revision: rec.revision, digest: rec.digest, bytes: sizeOf(rec.runtime) };
     }
-    async function pushBackup(world: WorldState, label: string): Promise<BackupSummary> {
+    async function readBackups(k: string) {
+        return stores instanceof IdbStores ? stores.readBackups(k) : stores.backups.get(k) ?? [];
+    }
+    function pushBackup(world: WorldState, label: string): Promise<BackupSummary> {
+        return serial('backup:' + localKey(world), () => writeBackup(world, label));
+    }
+    async function writeBackup(world: WorldState, label: string): Promise<BackupSummary> {
         const ov = overlayOf(world);
         const bytes = sizeOf(ov);
         if (bytes > MAX_BACKUP_BYTES) fail('BACKUP_TOO_LARGE', '运行时状态超过 8 MB，无法创建备份');
-        const list = (stores.backups.get(ov.worldId) ?? []).slice();
+        const list = (await readBackups(localKey(world))).slice();
         backupSeq++;
         const rec: BackupRecord = { id: 'bk-' + Date.now().toString(36) + '-' + backupSeq.toString(36), label: label.slice(0, 60), at: Date.now(), revision: ov.revision, digest: API.digestBytes(ov), runtime: clone(ov) };
         list.unshift(rec);
@@ -917,7 +973,7 @@
             if (autoAt === 0 && label === '自动 · 恢复前') fail('BACKUP_FULL', '手动备份已满，请先导出或移除一份备份再恢复');
             if (autoAt >= 0) list.splice(autoAt, 1); else list.length = MAX_BACKUPS;
         }
-        await stores.saveBackups(ov.worldId, list);
+        await stores.saveBackups(localKey(world), list);
         return backupMeta(rec);
     }
     async function backupRuntime(world: WorldState, label = '手动备份'): Promise<BackupSummary> {
@@ -927,12 +983,12 @@
     }
     async function listBackups(world: WorldState): Promise<BackupSummary[]> {
         await ready();
-        return (stores.backups.get(worldId(world)) ?? []).map(backupMeta);
+        return (await readBackups(localKey(world))).map(backupMeta);
     }
     async function restoreBackup(world: WorldState, id: string): Promise<BackupSummary> {
         await ready();
-        const wid = worldId(world);
-        const list = stores.backups.get(wid) ?? [];
+        const wid = localKey(world);
+        const list = await readBackups(wid);
         const rec = list.find((x) => x.id === id) ?? fail('BACKUP_MISSING', '找不到该运行时备份');
         if (rec.digest !== API.digestBytes(rec.runtime)) fail('CORRUPT_RUNTIME', '备份摘要不匹配');
         const target = { ...world };
@@ -946,8 +1002,11 @@
     }
     async function deleteBackup(world: WorldState, id: string): Promise<{ deleted: string }> {
         await ready();
-        const wid = worldId(world);
-        const list = (stores.backups.get(wid) ?? []).slice();
+        const wid = localKey(world);
+        return serial('backup:' + wid, () => removeBackup(wid, id));
+    }
+    async function removeBackup(wid: string, id: string) {
+        const list = (await readBackups(wid)).slice();
         const at = list.findIndex((x) => x.id === id);
         if (at < 0) fail('BACKUP_MISSING', '找不到该运行时备份');
         list.splice(at, 1);
@@ -1019,7 +1078,7 @@
             for (const item of items) {
                 const issue = check(item);
                 if (issue) return issue;
-                const key = JSON.stringify([item.modId, item.id]);
+                const key = JSON.stringify([item.moduleKey ?? item.modId, item.id]);
                 if (seen.has(key)) return '重复记录 ' + key;
                 seen.add(key);
             }
@@ -1069,7 +1128,12 @@
         if (rt.worldId !== worldId(world)) fail('WRONG_WORLD', '运行时导出属于其他世界');
         const current = overlayOf(world);
         if (world.modRuntime !== undefined && API.stable(current) !== API.stable(rt)) fail('CONFLICT', '目标世界已有扩展运行时，拒绝覆盖');
-        world.modRuntime = clone(payload.runtime as Overlay);
+        const next = clone(payload.runtime as Overlay);
+        if (S.Config?.toCfg && json(world.a) && world.a.radius !== undefined) {
+            try { S.Config.toCfg({ ...world, modRuntime: next }); }
+            catch (e) { fail('CORRUPT_RUNTIME', e instanceof Error ? e.message : '导入配置无效'); }
+        }
+        world.modRuntime = next;
         return { revision: (world.modRuntime as Overlay).revision, modules: Object.keys((world.modRuntime as Overlay).modules).length };
     }
     // Explicit state migration across module versions/schemas: only the new module's declared state.migrate phase runs.
@@ -1098,11 +1162,16 @@
         if (!json(output.state)) fail('BAD_STATE', '迁移输出缺少 state');
         const draft = clone(ov);
         if (overlayOf(world).revision !== ov.revision) fail('STALE_REVISION', '迁移期间世界已变化');
-        if (!stores.grants.has(grantKey(ov.worldId, toMod, toDecl, 'persist'))) fail('PERMISSION', '迁移权限已撤销');
+        if (!stores.grants.has(grantKey(localKey(world), toMod, toDecl, 'persist'))) fail('PERMISSION', '迁移权限已撤销');
         if (newKey !== oldKey && draft.modules[newKey]) fail('CONFLICT', '迁移目标已有状态');
         const previousNew = draft.modules[newKey];
         draft.modules[newKey] = { ...(previousNew ?? {}), digest: toDecl.sha256, stateSchema: toDecl.stateSchema, state: clone(output.state), entities: clone(old.entities), tick: old.tick, ...(old.panel ? { panel: old.panel } : {}) };
-        if (oldKey !== newKey) delete draft.modules[oldKey];
+        if (oldKey !== newKey) {
+            delete draft.modules[oldKey];
+            for (const item of [...(draft.modifiers ?? []), ...draft.metrics]) if (item.moduleKey === oldKey) item.moduleKey = newKey;
+            for (const patch of draft.terrainPatches ?? []) if (patch.owner === oldKey) patch.owner = newKey;
+            draft.bindings = (draft.bindings ?? []).filter(b => b.modId !== fromMod.id || b.modVersion !== fromMod.version || b.moduleId !== moduleId);
+        }
         draft.revision = ov.revision + 1;
         world.modRuntime = draft;
         return { revision: draft.revision, fromStateSchema: old.stateSchema, toStateSchema: toDecl.stateSchema };
@@ -1127,13 +1196,13 @@
     async function runAuto(world: WorldState, phase: string, view?: Json | null): Promise<{ ran: string[]; skipped: { key: string; reason: string }[]; failed: { key: string; code: string; message: string }[]; dirty: string[] }> {
         await ready();
         if (phase === 'tick') fail('BAD_PHASE', 'tick 只能由用户显式触发，自动阶段拒绝');
-        return serial('auto:' + worldId(world), async () => {
+        return serial('auto:' + localKey(world), async () => {
             const result = { ran: [] as string[], skipped: [] as { key: string; reason: string }[], failed: [] as { key: string; code: string; message: string }[], dirty: [] as string[] };
             const bindingList = overlayOf(world).bindings ?? [];
             for (const binding of bindingList) {
                 const key = binding.modId + '@' + binding.modVersion + '#' + binding.moduleId;
                 const doneKey = key + '|' + phase;
-                if ((overlayOf(world).autoRuns ?? {})[doneKey]) continue;
+                if ((overlayOf(world).autoRuns ?? {})[doneKey]) { result.skipped.push({ key, reason: 'ALREADY_RAN' }); continue; }
                 const pkg = stores.packages.get(binding.modId + '@' + binding.modVersion);
                 if (!pkg) { result.skipped.push({ key, reason: 'MISSING_PACKAGE' }); continue; }
                 const decl = pkg.mod.logic?.find((lg) => lg.id === binding.moduleId);
@@ -1188,7 +1257,7 @@
             if (!pkg) { issues.push({ code: 'MISSING_PACKAGE_STATE', module: key, message: '存在独立状态但对应逻辑包未安装' }); continue; }
             const decl = pkg.mod.logic?.find((d) => d.id === moduleId);
             if (!decl) { issues.push({ code: 'MODULE_MISSING', module: key, message: '状态对应的模块声明不存在' }); continue; }
-            if (decl.sha256 !== state.digest) issues.push({ code: 'STATE_VERSION', module: key, message: '状态摘要与当前模块不符，需要显式迁移' });
+            if (decl.stateSchema !== state.stateSchema) issues.push({ code: 'STATE_VERSION', module: key, message: '状态版本不符，需要显式迁移' });
         }
         return { ok: issues.length === 0, issues, summary: { revision: ov.revision, modules: Object.keys(ov.modules).length, bound: (ov.bindings ?? []).length, patches: (ov.terrainPatches ?? []).length, registries: Object.keys(ov.registries ?? {}).length } };
     }
@@ -1214,7 +1283,7 @@
 
     Object.assign(G, {
         ModHost: Object.freeze({
-            useMemoryStores, useIndexedDb, setWorkerFactory, worldId, grant, revoke, revokeAll, hasGrant, listGrants, installPackage, uninstallPackage, packages, storedFiles, overlayOf,
+            useMemoryStores, useIndexedDb, setWorkerFactory, worldId, localKey, grant, revoke, revokeAll, hasGrant, listGrants, libraryDatabase, preparePackage, stagePackages, installPackage, uninstallPackage, packages, storedFiles, overlayOf,
             run, runAuto, migrateModule, bindModule, unbindModule, checkpoint, exportCheckpoint, importCheckpoint, runtimeExport, runtimeImport, validateOutput, applyOutput, snapshot, deriveMetrics, ownEntities, diagnose, backupRuntime, listBackups, restoreBackup, deleteBackup, listEvents, listModifiers, HostError,
         }),
     });

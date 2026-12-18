@@ -352,9 +352,9 @@
         for (const raw of world.modRuntime.metrics) {
             if (out.length >= 32) break;
             if (!json(raw) || typeof raw.modId !== 'string' || typeof raw.scope !== 'string' || !Array.isArray(raw.rows)) continue;
-            const id = 'runtime.' + raw.modId;
+            const id = 'runtime.' + digestBytes([raw.modId, raw.moduleKey ?? '', out.length]);
             if (!idPattern.test(id) || id.length > 64 || !Array.isArray(raw.rows) || raw.rows.length === 0 || raw.rows.length > 32) continue;
-            out.push({ schema: 1, id, name: '运行时指标 · ' + raw.modId, version: '1.0.0', gameVersions: ['9999.0.0.0'], scope: raw.scope, system: raw.rows });
+            out.push({ schema: 1, id, name: ('运行时指标 · ' + (raw.moduleKey ?? raw.modId)).slice(0, 100), version: '1.0.0', gameVersions: ['9999.0.0.0'], scope: raw.scope, system: raw.rows });
         }
         return Object.freeze(out);
     }

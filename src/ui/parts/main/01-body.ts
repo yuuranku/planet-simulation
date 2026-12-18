@@ -171,7 +171,7 @@
         throw new Error('人物未写入本机存档，请导出世界文件保存'); return rec; };
     const NAME_SRC: any = { country: 'countries', province: 'provinces', city: 'cities', label: 'labels', river: 'riverNames', tribe: 'tribes', jimi: 'jimis', plate: 'plates', culture: 'cultures', language: 'languages', religion: 'religions', heritage: 'heritage' };
     const isDirectNameKey = (id: unknown) => /^(?:deep:(?:cave|seabed|sea):\d+|ward:\d+)$/.test(String(id || ''));
-    function objOf(id: any) {
+    function objOf(id: string) {
         const idx = id.indexOf(':');
         if (idx < 0 || !appMain.data) return null;
         const k: any = id.slice(0, idx), v = id.slice(idx + 1);
@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1711-fix4');
+        worker = new Worker('core/worker.js?build=1711-fix5');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -829,6 +829,8 @@
         pendingGeneration = null;
         const newKey = G.Config.encode(appMain.state);
         const previous = importedRecord || recordOf(creationBuild?.replacesKey || newKey);
+        const modStore = (G as typeof globalThis & { ModHost?: { localKey(world: object, saved?: unknown): string } }).ModHost;
+        modStore?.localKey(appMain.state, importedRecord ? undefined : previous?.modLocalKey);
         const stored = appMain.isBuiltinEarth() && reroll ? null : previous;
         // 只重置本图：国家、城市与历史都没变，当前重摇前的人物、改名与标注始终优先带过来（即使目标版本此前因含人物留在库中也以最新编辑为准）
         const isSoloOnly = reroll?.scope === 'only';
@@ -850,7 +852,7 @@
             G.Timeline.reset();
         m.cfg = genCfg;
         appMain.data = m;
-        G.NativeMods?.syncSystems?.(appMain.state?.modSnapshot,m,map);
+        G.NativeMods?.syncSystems?.(appMain.state?.modSnapshot,m,map,appMain.state);
         G.DeepMap.reset(appMain);
         appMain.magic = m.magic ? G.MagicMap.create(m) : null;
         if (!m.magic && appMain.topics.geo === 'magic') appMain.topics.geo = 'terrain';

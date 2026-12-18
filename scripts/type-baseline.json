@@ -787,10 +787,6 @@
       "colonAny": 4,
       "asAny": 4
     },
-    "src/town/geom.ts": {
-      "arrayAny": 3,
-      "colonAny": 3
-    },
     "src/town/graph.ts": {
       "colonAny": 1
     },

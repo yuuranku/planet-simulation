@@ -13,7 +13,7 @@
     const LAND: [number, string][] = [[0, '#a9d18a'], [150, '#bcd98f'], [450, '#dfe29c'], [900, '#efd796'], [1500, '#e6b878'], [2200, '#d09062'], [3000, '#ae7452'], [3900, '#94705e'], [4800, '#d9d2cc'], [5600, '#f7f5f2']];
     const SEA: [number, string][] = [[-7000, '#86bcdc'], [-4500, '#93c6e2'], [-2500, '#a6d2ea'], [-900, '#b9ddee'], [-180, '#cbe7f3'], [0, '#d7eef6']];
     const PREFS = 'planet-export-prefs';
-    const $ = (sel: string, root?: any) => (root || document).querySelector(sel);
+    const $ = <T extends HTMLElement = HTMLElement>(sel: string, root?: ParentNode | null): T | null => (root || document).querySelector<T>(sel);
     const esc = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
     const fmtM = (v: number) => (v < 0 ? '−' : '') + Math.abs(Math.round(v)).toLocaleString('zh-CN') + ' m';
     const fmtMP = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MP' : Math.round(n / 1e3) + ' K';
@@ -556,16 +556,19 @@
     }
     function draw(): void {
         const body = $('.xp-body', dlg);
+        if (!body) return;
         body.innerHTML = ({ svg: paneSvg, gray: paneGray, topics: paneTopics, layers: paneLayers } as Record<string, any>)[S.tab]();
         if (dlg.open) paintPan();
         if (S.tab === 'topics') queueMicrotask(() => loadTopicThumbs().catch(console.warn));
         dlg.querySelectorAll('.xp-tabs button').forEach((b: any) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
-        const go = $('[data-xp="go"]', dlg);
-        go.textContent = goLabel();
-        const w = world();
-        const sizeAvailable = S.tab === 'svg' || sizes(w.W, w.H, null, rasterFormat(S.tab)).length > 0;
-        go.disabled = !!job || !sizeAvailable || (S.tab === 'topics' && (!S.topics.picked.size || weatherPending()))
-            || (S.tab === 'layers' && (!pickedLayers().length || borderLayersPending()));
+        const go = $<HTMLButtonElement>('[data-xp="go"]', dlg);
+        if (go) {
+            go.textContent = goLabel();
+            const w = world();
+            const sizeAvailable = S.tab === 'svg' || sizes(w.W, w.H, null, rasterFormat(S.tab)).length > 0;
+            go.disabled = !!job || !sizeAvailable || (S.tab === 'topics' && (!S.topics.picked.size || weatherPending()))
+                || (S.tab === 'layers' && (!pickedLayers().length || borderLayersPending()));
+        }
         dlg.querySelectorAll('.xp-tabs button').forEach((b: any) => { b.disabled = !!job; });
         body.classList.toggle('busy', !!job);
         keep();
@@ -604,12 +607,12 @@
             }
             if (t.dataset.xp === 'cancel')
                 return job && job.cancel();
-            if (t.dataset.xp === 'poiDoc')
-                return exportPoiGazetteer();
             if (t.dataset.xp === 'go')
                 return run();
             if (job)
                 return;
+            if (t.dataset.xp === 'poiDoc')
+                return exportPoiGazetteer();
             if (t.dataset.xp === 'reset') {
                 panRevision++;
                 S.shift = 0;
@@ -679,10 +682,12 @@
             e.preventDefault(); });
     }
     function status(text: string, p?: any): void {
-        $('.xp-status', dlg).innerHTML = text;
+        const st = $('.xp-status', dlg);
+        if (st) st.innerHTML = text;
         const bar = $('.xp-prog', dlg);
+        if (!bar) return;
         bar.hidden = p == null;
-        if (p != null)
+        if (p != null && bar.firstElementChild instanceof HTMLElement)
             bar.firstElementChild.style.width = (Math.max(0, Math.min(1, p)) * 100).toFixed(1) + '%';
     }
     let jobSeq = 0;
@@ -698,10 +703,12 @@
         }
         if (!job) {
             initState();
-            $('[data-xp="cancel"]', dlg).hidden = true;
+            const cancelBtn = $('[data-xp="cancel"]', dlg);
+            if (cancelBtn) cancelBtn.hidden = true;
         }
         const w = world();
-        $('.xp-sub', dlg).textContent = `${w.name} · 网格 ${w.W} × ${w.H} · 每格约 ${w.km.toFixed(1)} km`;
+        const sub = $('.xp-sub', dlg);
+        if (sub) sub.textContent = `${w.name} · 网格 ${w.W} × ${w.H} · 每格约 ${w.km.toFixed(1)} km`;
         draw();
         if (!job)
             status('');
@@ -726,14 +733,16 @@
             }
         };
         job = j;
-        $('[data-xp="cancel"]', dlg).hidden = false;
+        const cancelBtn = $('[data-xp="cancel"]', dlg);
+        if (cancelBtn) cancelBtn.hidden = false;
         draw();
         return j;
     }
     function endJob(j: { id: number }): void {
         if (job !== j) return;
         job = null;
-        $('[data-xp="cancel"]', dlg).hidden = true;
+        const cancelBtn = $('[data-xp="cancel"]', dlg);
+        if (cancelBtn) cancelBtn.hidden = true;
         draw();
     }
     const CANCEL = new Error('已停止');
@@ -819,7 +828,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711r5');
+        const worker = new Worker('app/export-worker.js?build=1711r6');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {
@@ -1072,7 +1081,7 @@
         const o = S.gray, m = o.m, ow = w.W * m, oh = w.H * m;
         const ov = Object.assign(reliefOverlay(o), { shift: S.shift, text: { Title: `${w.name} · 晕渲底图`, Description: `Shaded relief ${ow}x${oh}, equirectangular, ~${(w.km / m).toFixed(2)} km/px, center longitude ${centerLon()}.`, Software: '星球推演 · 世界生成器' } });
         const r = await rasterImage(j, w, ow, oh, 'terrain', 0, reliefAux(o, ow), ov, (p: number) => status(`渲染并压缩 ${Math.round(p * 100)}%${eta(j, p)}`, p * 0.98), o.format);
-        rate['map'] = ow * oh / ((performance.now() - j.t0) / 1000);
+        rate['map'] = ow * oh / Math.max(1e-3, (performance.now() - j.t0) / 1000);
         const name = `${safeName(w.name)}-晕渲底图-${o.sea === 'gray' ? '灰' : '蓝'}-${ow}x${oh}${lonTag()}.${o.format}`;
         save(r.blob, name);
         status(`已导出 <b>${esc(name)}</b> · ${fmtBytes(r.blob.size)} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`, 1);

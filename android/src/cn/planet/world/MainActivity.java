@@ -314,16 +314,12 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public synchronized boolean finish(String token) {
             if (token == null || !token.equals(saveToken) || saveStream == null) return false;
             OutputStream stream = saveStream;
-            Uri emptyUri = saveUri;
             saveStream = null; saveToken = null; saveUri = null;
             try {
                 stream.close();
                 runOnUiThread(() -> Toast.makeText(MainActivity.this, "文件已保存", Toast.LENGTH_SHORT).show());
                 return true;
             } catch (IOException e) {
-                if (emptyUri != null) {
-                    try { DocumentsContract.deleteDocument(getContentResolver(), emptyUri); } catch (Exception ignored) {}
-                }
                 return false;
             }
         }
@@ -413,6 +409,7 @@ public final class MainActivity extends Activity {
                 try (FileOutputStream fos = new FileOutputStream(tmp)) {
                     fos.write(data);
                     fos.flush();
+                    fos.getFD().sync();
                 }
                 if (tmp.renameTo(target)) {
                     moved = true;

@@ -175,7 +175,7 @@
         };
         const breakwaters = (Cv.works || []).filter((w: any) => w.proto === 'work-breakwater');
         function harborAt(x: number, y: number) {
-            return breakwaters.find((w: any) => segKm(w.x, w.y, x, y) <= kmPer * 1.25)?.segs[0];
+            return breakwaters.find((w: { x: number; y: number; segs?: unknown[] }) => segKm(w.x, w.y, x, y) <= kmPer * 1.25)?.segs?.[0];
         }
         function addLine(pts: any, cls: any, record: any = null) {
             if (pts.length < 4)
@@ -263,7 +263,7 @@
                 if (!historical && !G.DataWorks.strength(seg.now)) continue;
                 if (historical && seg.done == null) continue;
                 if (wk.proto === 'work-grand-canal' && rivers) {
-                    for (const { river, vertex } of seg.terminals) {
+                    for (const { river, vertex } of seg.terminals || []) {
                         if (feeders.has(river)) continue;
                         const start = rivers.offs[river], end = rivers.offs[river+1];
                         if (!(vertex >= start && vertex < end)) continue;
@@ -459,8 +459,9 @@
             const climb = reverse ? ed.descent : ed.climb;
             if (mode.id === 'carriage' && ed.cls !== 'imperial' && ed.lengths.some((km: any, i: any) => Math.max(ed.up[i], ed.down[i]) / Math.max(1, km * 1000) > .1))
                 return null;
-            const boost = ed.cls === 'imperial'
-                ? 1 / (1 - (1 - G.DataWorks.baseEffect(G.DataWorks.BY_ID[ed.record.workProto], ed.record.segment).speed) * strength) : 1;
+            const proto = ed.cls === 'imperial' ? G.DataWorks.BY_ID[ed.record?.workProto] : null;
+            const boost = proto
+                ? 1 / Math.max(1e-3, 1 - (1 - G.DataWorks.baseEffect(proto, ed.record.segment).speed) * strength) : 1;
             const speed = (mode.rail ? 5 * mode.travelSpeed : mode.speed) * (ed.cls === 'imperial' ? boost : CLS[ed.cls] || .8);
             const climbRate = (mode.id === 'walk' ? 500 : 800) * mode.travelSpeed * boost;
             const daily = mode.rail ? Math.min(8, prof.dayHours) : mode.daily;

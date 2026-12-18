@@ -87,7 +87,10 @@ func writeFileAtomic(dir, name string, data []byte, skipIfSameSize bool) error {
 		tmp.Close()
 		return err
 	}
-	_ = tmp.Sync()
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
@@ -105,7 +108,9 @@ func writeFileAtomic(dir, name string, data []byte, skipIfSameSize bool) error {
 	}
 	if err := os.Rename(tmpName, final); err != nil {
 		if hadBak {
-			_ = os.Rename(bak, final)
+			if rbErr := os.Rename(bak, final); rbErr != nil {
+				return errors.Join(err, rbErr)
+			}
 		}
 		return err
 	}
@@ -130,6 +135,9 @@ func isLocalLoopbackHost(host string) bool {
 func (h *handler) serveWorldData(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
 	if !isLocalLoopbackHost(r.Host) {
+		if r.Body != nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 4<<20))
+		}
 		http.Error(w, "仅允许本机回环访问", http.StatusForbidden)
 		return
 	}

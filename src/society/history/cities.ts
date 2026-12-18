@@ -5,7 +5,7 @@
  *  - 道路年代：两端城市都建成、所在地的发展阶段足够之后才修通；干道要等到帝国时代。 */
 (function (G: any) {
     'use strict';
-    const clamp = (v: any, a: any, b: any) => v < a ? a : v > b ? b : v;
+    const clamp = (v: number, a: number, b: number) => v < a ? a : v > b ? b : v;
     const INF = 1e9;
     const STEP = 50; // 人口曲线的采样间隔（年）：推演用这一套，改了会让同一颗星球的历史变样
     const roadRecord = (rd: any, id: any, year: any) => ({ id, imp: rd.imp, year, lines: rd.lines, sa: rd.sa, sb: rd.sb });
@@ -174,7 +174,7 @@
             f = f < INF ? f + jit : E - 80 - 260 * q;
             if (f > E - 120 && r && stageYear(2, r) < E - 400)
                 f = stageYear(2, r) + (E - 120 - stageYear(2, r)) * (0.45 + 0.55 * q); // 推算太晚：在有人定居以后的时段里摊开
-            f = clamp(f, r ? Math.min(stageYear(1, r), E - 200) : 0, E - 40); // 荒漠里的要塞：所在地从未有过农业，也要有个建城年份
+            f = clamp(f, r ? Math.max(0, Math.min(stageYear(1, r), E - 200)) : 0, Math.max(0, E - 40)); // 荒漠里的要塞：所在地从未有过农业，也要有个建城年份
             return { k, r, name: s.name, x: X[k] ? X[k].x : (R.cx[r] || 0), y: X[k] ? X[k].y : (R.cy[r] || 0), final: s.pop || 0, founded: G.HistoryDate.ceil(f), ruined: null, cause: null, type: s.type, tier: s.tier, role: s.role, fort: false, lost: false };
         });
         // ---------- 2. 古城：古文明故地上没能活到今天的城市 ----------

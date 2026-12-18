@@ -233,7 +233,8 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
             if (Array.isArray(value)) {
                 table[idx] = ['a', value.map(encodeVal)];
             } else if (Object.prototype.toString.call(value) === '[object Date]') {
-                table[idx] = ['dt', (value as Date).getTime()];
+                const ms = (value as Date).getTime();
+                table[idx] = ['dt', Number.isFinite(ms) ? ms : 'NaN'];
             } else if (Object.prototype.toString.call(value) === '[object RegExp]') {
                 table[idx] = ['re', (value as RegExp).source, (value as RegExp).flags];
             } else if (value instanceof Set) {
@@ -269,7 +270,7 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
             else if (kind === 'm') instances[i] = new Map<unknown, unknown>();
             else if (kind === 'u') instances[i] = undefined;
             else if (kind === 'bi') instances[i] = BigInt(String(entry[1]));
-            else if (kind === 'dt') instances[i] = new Date(Number(entry[1]));
+            else if (kind === 'dt') instances[i] = new Date(entry[1] === 'NaN' || entry[1] === null ? NaN : Number(entry[1]));
             else if (kind === 're') instances[i] = new RegExp(String(entry[1]), String(entry[2] ?? ''));
             else if (kind === 'n') instances[i] = entry[1] === 'NaN' ? NaN : entry[1] === 'Infinity' ? Infinity : -Infinity;
             else if (kind === 'ab') {

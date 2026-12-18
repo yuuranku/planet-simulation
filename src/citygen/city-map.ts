@@ -15,7 +15,7 @@ interface CityMapCreateOptions {
     worldId?: string;
     gridDigest: string;
     loadCity: (place: any, options: any) => Promise<any>;
-    names?: any;
+    names?: { applyLabels: (container: Element) => void };
 }
 (() => {
     'use strict';
@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711r5', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711r6', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;

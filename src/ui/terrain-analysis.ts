@@ -20,29 +20,38 @@ declare const Timeline: any;
     fineLakes?: ArrayLike<number> | null;
   }
   class TerrainPrepError extends Error {}
-  function analyzeTerrain(instance: any, { W, H, terrain, fineLakes }: TerrainAnalysisInput) {
+  function analyzeTerrain(instance: WebAssembly.Instance, { W, H, terrain, fineLakes }: TerrainAnalysisInput) {
     const cells = W * H;
     if (!Number.isSafeInteger(W) || !Number.isSafeInteger(H) || W <= 0 || H <= 0 || !Number.isSafeInteger(cells) || terrain.length !== cells) {
       throw new Error("\u5730\u5F62\u7F51\u683C\u5C3A\u5BF8\u65E0\u6548");
     }
     if (fineLakes && fineLakes.length !== cells * 4) throw new Error("\u6E56\u6CCA\u7F51\u683C\u5C3A\u5BF8\u4E0E\u5730\u5F62\u4E0D\u4E00\u81F4");
     const { memory, terrain_prepare, terrain_buffer, terrain_analyze } = instance.exports;
-    if (!terrain_prepare(W, H, Number(Boolean(fineLakes)))) throw new TerrainPrepError("\u65E0\u6CD5\u5206\u914D\u5730\u5F62\u5206\u6790\u7F51\u683C");
-    new Float32Array(memory.buffer, terrain_buffer(BufferSlot.Terrain) >>> 0, cells).set(terrain);
-    if (fineLakes) {
-      new Uint8Array(memory.buffer, terrain_buffer(BufferSlot.FineLakes) >>> 0, fineLakes.length).set(fineLakes);
+    if (!(memory instanceof WebAssembly.Memory)
+      || typeof terrain_prepare !== "function"
+      || typeof terrain_buffer !== "function"
+      || typeof terrain_analyze !== "function") {
+      throw new TerrainPrepError("地形分析 WASM 导出接口不完整");
     }
-    const statsOffset = terrain_analyze() >>> 0;
+    const prepare = terrain_prepare as (w: number, h: number, hasFineLakes: number) => number;
+    const bufferOf = terrain_buffer as (slot: number) => number;
+    const analyze = terrain_analyze as () => number;
+    if (!prepare(W, H, Number(Boolean(fineLakes)))) throw new TerrainPrepError("\u65E0\u6CD5\u5206\u914D\u5730\u5F62\u5206\u6790\u7F51\u683C");
+    new Float32Array(memory.buffer, bufferOf(BufferSlot.Terrain) >>> 0, cells).set(terrain);
+    if (fineLakes) {
+      new Uint8Array(memory.buffer, bufferOf(BufferSlot.FineLakes) >>> 0, fineLakes.length).set(fineLakes);
+    }
+    const statsOffset = analyze() >>> 0;
     const buffer = memory.buffer;
     const [ocean, landN, lakeN, nLand] = new Uint32Array(buffer, statsOffset, 4);
     return {
-      water: new Uint8Array(buffer, terrain_buffer(BufferSlot.Water) >>> 0, cells).slice(),
-      lake: new Uint8Array(buffer, terrain_buffer(BufferSlot.Lake) >>> 0, cells).slice(),
+      water: new Uint8Array(buffer, bufferOf(BufferSlot.Water) >>> 0, cells).slice(),
+      lake: new Uint8Array(buffer, bufferOf(BufferSlot.Lake) >>> 0, cells).slice(),
       ocean,
-      comp: new Int32Array(buffer, terrain_buffer(BufferSlot.WaterComponents) >>> 0, cells).slice(),
+      comp: new Int32Array(buffer, bufferOf(BufferSlot.WaterComponents) >>> 0, cells).slice(),
       landN,
       lakeN,
-      landComp: new Int32Array(buffer, terrain_buffer(BufferSlot.LandComponents) >>> 0, cells).slice(),
+      landComp: new Int32Array(buffer, bufferOf(BufferSlot.LandComponents) >>> 0, cells).slice(),
       nLand,
       landFrac: landN / cells
     };
@@ -246,11 +255,12 @@ declare const Timeline: any;
     }
     const request = { module: getRuntime().module, input };
     const worker = new Worker(workerUrl);
-    worker.onmessage = ({ data }) => {
+    worker.onmessage = ({ data }: { data: { ok?: boolean; analysis?: unknown; fatal?: boolean; error?: string } }) => {
+      worker.terminate();
       if (data.ok === true) onSuccess(data.analysis);
+      else if (data.fatal === true) onError(new Error(data.error || "\u5730\u5F62\u5206\u6790\u5931\u8D25"));
       else {
         // 工作线程内 trap/模块不匹配时关闭异常 Worker 并主线程 JS 兜底重试一次。
-        worker.terminate();
         runJsFallback(input, onSuccess, onError);
       }
     };

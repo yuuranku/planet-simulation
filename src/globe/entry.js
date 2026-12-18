@@ -100,7 +100,7 @@ async function start(data) {
   document.getElementById('globe-moons-note').textContent = moons ? '查看全部卫星及其轨道。' : ring ? '本世界选择主星环，没有卫星。' : '本世界没有卫星。';
   document.getElementById('globe-show-moons').disabled = !moons;
   if (!moons) document.querySelector('#globe-focus [value="moons"]').disabled = true;
-  if (ring) document.getElementById('globe-orbits').insertAdjacentHTML('afterend', '<label class="switch-row" for="globe-ring"><span>主世界星环</span><input id="globe-ring" type="checkbox" checked></label>');
+  if (ring && !document.getElementById('globe-ring')) document.getElementById('globe-orbits').insertAdjacentHTML('afterend', '<label class="switch-row" for="globe-ring"><span>主世界星环</span><input id="globe-ring" type="checkbox" checked></label>');
   const themeSelect = document.getElementById('globe-theme');
   themeSelect.replaceChildren(new Option('自然地表', 'terrain'), ...Object.entries(data.themes).map(([k, t]) => new Option(t.label, k)));
 
@@ -112,6 +112,7 @@ async function start(data) {
     disposed = true;
     closeIncomingBitmaps();
     renderer.dispose();
+    renderer.forceContextLoss?.();
     renderer.domElement.remove();
   };
   try {
@@ -242,6 +243,7 @@ async function start(data) {
     graticule.material.dispose();
     controls.dispose();
     renderer.dispose();
+    renderer.forceContextLoss?.();
     renderer.domElement.remove();
   };
   window.removeEventListener('pagehide', earlyDispose);

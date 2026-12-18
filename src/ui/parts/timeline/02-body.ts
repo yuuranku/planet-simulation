@@ -1,10 +1,11 @@
-    function openDj(t: any) {
+    function openDj(t: number) {
         if (!H || !H.dejure || t < 0 || !H.dejure.titles[t])
             return closeDj();
         G.Person?.hide();
         tlDollar('tlCity').hidden = true;
         cardCity = -1;
         closeProv();
+        closeRel();
         if (focusP >= 0)
             clearFocus();
         djCard = { t };
@@ -775,8 +776,11 @@
         }
         return out.map((x: any) => [x[0], x[1], x[2] === null ? (H.provinces[x[1]].abolished ?? H.E + 1) : x[2]]).filter((x: any) => x[2] > x[0]); // 同一年设了又撤的过渡省略去
     }
-    function openProv(r: any) {
+    function openProv(r: number) {
         G.Person?.hide();
+        closeDj();
+        closeRel();
+        if (focusP >= 0) clearFocus();
         const seq = provSeqOf(r);
         const now = provAt(r, year), o = ownerAt(r, year);
         let v: any = now >= 0 && o >= 0 ? now : -1;
@@ -960,6 +964,7 @@
             return;
         G.Person?.hide();
         closeDj();
+        closeRel();
         focusP = p;
         focusLin = lineageOf(p);
         const q = H.polities[p];

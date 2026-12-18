@@ -113,6 +113,8 @@ function hasZipEocd(bytes: Uint8Array): boolean {
     return false;
 }
 
+class AbortUnzipError extends Error {}
+
 function unpack(bytes: Uint8Array) {
     return new Promise<Unzipped>((resolve, reject) => {
         if (!hasZipEocd(bytes)) {
@@ -124,16 +126,22 @@ function unpack(bytes: Uint8Array) {
         let pendingFiles = 0;
         const seen = new Set<string>();
         const files: Unzipped = {};
-        const fail = (message: string) => {
-            if (failed) return;
-            failed = true;
-            reject(new Error(message));
+        const fail = (message: string, abortNow = false) => {
+            if (!failed) {
+                failed = true;
+                reject(new Error(message));
+            }
+            if (abortNow) throw new AbortUnzipError(message);
         };
         const u = new Unzip(file => {
-            if (failed) return;
+            if (failed) {
+                file.terminate?.();
+                throw new AbortUnzipError("aborted");
+            }
             const name = file.name;
             if (seen.has(name) || !/^(world\.json|assets\/[a-f0-9]{64}\.(png|jpg|webp|bmp|bin))$/.test(name)) {
-                fail("世界文件大小或资源路径无效");
+                file.terminate?.();
+                fail("世界文件大小或资源路径无效", true);
                 return;
             }
             seen.add(name);
@@ -141,15 +149,20 @@ function unpack(bytes: Uint8Array) {
             const chunks: Uint8Array[] = [];
             let entrySize = 0;
             file.ondata = (error, chunk, final) => {
-                if (failed) return;
+                if (failed) {
+                    file.terminate?.();
+                    throw new AbortUnzipError("aborted");
+                }
                 if (error) {
-                    fail("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+                    file.terminate?.();
+                    fail("无法读取世界存档 ZIP，文件可能不完整或已损坏", true);
                     return;
                 }
                 total += chunk.byteLength;
                 entrySize += chunk.byteLength;
                 if (total > LIMIT || entrySize > LIMIT) {
-                    fail("世界文件大小或资源路径无效");
+                    file.terminate?.();
+                    fail("世界文件大小或资源路径无效", true);
                     return;
                 }
                 if (chunk.byteLength) chunks.push(chunk);
@@ -166,8 +179,10 @@ function unpack(bytes: Uint8Array) {
         u.register(UnzipInflate);
         try {
             u.push(bytes, true);
-        } catch {
-            fail("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+        } catch (err: unknown) {
+            if (!(err instanceof AbortUnzipError)) {
+                fail("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+            }
             return;
         }
         if (pendingFiles !== 0) {

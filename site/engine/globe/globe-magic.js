@@ -85,6 +85,7 @@
         }
         G.addEventListener('message',e=>{
             if(e.source!==parent || (targetOrigin !== '*' && e.origin!==location.origin)) return;
+            if (!e.data || typeof e.data !== 'object') return;
             const {type,id,bitmap,probe:sample,error}=e.data;
             if(type==='globe-magic-view'){
                 const next=e.data.options;

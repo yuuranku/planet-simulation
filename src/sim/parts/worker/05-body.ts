@@ -305,7 +305,7 @@
         const origin = base && { before: base.full, lake: base.lakes, surface: base.display || base.full, bedShift: source.Hy.lakeBedShift };
         const projection = GWor.Hydro.authoredLakePreview(elev, W, H, marked, origin, outline);
         const { lake, surface, lakeRel, lakeNear, lakeLv } = projection;
-        GWor.Hydro.bindLakeGeometry(lakeRel);
+        if (base) GWor.Hydro.bindLakeGeometry(lakeRel);
         // Drawn lakes use the full depth ramp at every scale, as in the published map.
         const depth = GWor.Render.lakeDepth(lake, source?.Hy.lakeSize, W, H, marked);
         let bounds = null, affectedLakes;
@@ -352,7 +352,7 @@
         const d = m.doc, C = GWor.Creation;
         if (!m.base) {
             const { elev } = C.fullRaster(d), lakes = d.generatedLakes && C.outlineLakes(d, elev);
-            const land = lakes ? Uint8Array.from(elev, (z: any, i: any) => +(z > 0 && !lakes[i])) : Uint8Array.from(elev, (z: any) => +(z > 0));
+            const land = lakes ? Uint8Array.from(elev, (z: number, i: number) => +(z > 0 && !lakes[i])) : Uint8Array.from(elev, (z: number) => +(z > 0));
             post({ type: m.type, id: m.id, data: { elev, land } }, [elev.buffer, land.buffer]);
             return;
         }

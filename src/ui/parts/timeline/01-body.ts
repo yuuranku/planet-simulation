@@ -6,7 +6,7 @@ declare const G: any;
     const STAGE_COL = [null, [222, 214, 186], [204, 190, 148], [240, 168, 52], [221, 78, 58], [158, 44, 122], [88, 76, 172], [36, 126, 192], [24, 150, 118]];
     const STAGE_GENERIC = ['游群采集', '农业村落', '酋邦', '城邦', '王国', '古典帝国', '封建', '集权', '当代'];
     const FARMER = [214, 206, 182];
-    let ideaSel: any = -1; // 思潮图层：选中一条思潮时，只看它的传播（接纳 / 未接纳）
+    let ideaSel: number = -1; // 思潮图层：选中一条思潮时，只看它的传播（接纳 / 未接纳）
     const ideaAt = (k: any, r: any) => H.ideaA ? H.ideaA[k * (H.nR + 1) + r] : 1e9;
     const ideasOf = (r: any, y: any) => { const out: any = []; if (!H.ideas)
         return out; H.ideas.forEach((I: any, k: any) => { if (I.born !== null && ideaAt(k, r) <= y)
@@ -790,8 +790,49 @@ declare const G: any;
         tlApp.map.draw();
     }
     const toggle = () => tlOn ? closeTl() : openTl();
-    function reset() { if (tlOn)
-        closeTl(true); relCard = null; const relEl = tlDollar('tlRel'); if (relEl) relEl.hidden = true; if (typeof RIV !== 'undefined') { RIV.data = null; RIV.cache = null; RIV.geo = null; RIV.forH = null; } G.PowerRank?.reset(); G.MilitaryMap?.reset(); G.Person && G.Person.reset(); tlApp.history = null; H = null; ticks=[]; capEvents=[]; magicEvents=[]; ideaSel=-1; diplomacy = null; hFor = null; loading = null; ov = null; }
+    function reset() {
+        if (tlOn) closeTl(true);
+        if (evRaf) { cancelAnimationFrame(evRaf); evRaf = 0; }
+        if (pulseRaf) { cancelAnimationFrame(pulseRaf); pulseRaf = 0; }
+        relCard = null;
+        provCard = null;
+        provPath = null;
+        djCard = null;
+        djPath = null;
+        djMemo = null;
+        focusP = -1;
+        focusLin = null;
+        ghostPath = null;
+        cardCity = -1;
+        pulses = [];
+        evHi = null;
+        plifeMemo = null;
+        popScaleCache = null;
+        magicFeed = false;
+        magicFilter = '';
+        magicPage = 0;
+        feedSig = '';
+        feedAllSig = '';
+        saved = null;
+        for (const id of ['tlRel', 'tlProv', 'tlDj', 'tlFocus', 'tlCity', 'tlLife']) {
+            const el = tlDollar(id);
+            if (el) el.hidden = true;
+        }
+        if (typeof RIV !== 'undefined') { RIV.data = null; RIV.cache = null; RIV.geo = null; RIV.forH = null; }
+        G.PowerRank?.reset();
+        G.MilitaryMap?.reset();
+        G.Person && G.Person.reset();
+        tlApp.history = null;
+        H = null;
+        ticks = [];
+        capEvents = [];
+        magicEvents = [];
+        ideaSel = -1;
+        diplomacy = null;
+        hFor = null;
+        loading = null;
+        ov = null;
+    }
     function progressTl(m: any) { if (!tlOn)
         return; tlDollar('tlLoadText').textContent = '正在推演历史 · ' + m.stage; tlDollar('tlLoadBar').style.width = Math.round(m.f * 100) + '%'; }
     // ---------- 配色：相邻者不同色 ----------

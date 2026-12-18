@@ -113,7 +113,7 @@
       return w ? sum / w : d[k];
     }
     /** 世界河段加密并加格下河曲：幅度随河宽，端点（汇口、入海处）渐收为零，不推入海湖 */
-    meander(src: any, seed: number) {
+    meander(src: ArrayLike<number>, seed: number) {
       const pts: number[] = [], n = src.length / 3;
       if (n < 2) return Float64Array.from(src);
       const cr = (a0: number, a1: number, a2: number, a3: number, t: number) => 0.5 * (2 * a1 + (-a0 + a2) * t + (2 * a0 - 5 * a1 + 4 * a2 - a3) * t * t + (-a0 + 3 * a1 - 3 * a2 + a3) * t * t * t);
@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711r5', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711r6', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;

@@ -502,19 +502,36 @@ interface WorldRepositoryScope {
         return now;
     }
 
+    async function probeDatabases(): Promise<{ supported: boolean; names: string[] }> {
+        if (!G.indexedDB) return { supported: false, names: [] };
+        const databases: unknown = Reflect.get(G.indexedDB, 'databases');
+        if (typeof databases !== 'function') return { supported: false, names: [] };
+        try {
+            const infos = await (databases as (this: IDBFactory) => Promise<{ name?: string }[]>).call(G.indexedDB);
+            return { supported: true, names: infos.map(info => String(info.name ?? '')).filter(Boolean) };
+        } catch {
+            return { supported: false, names: [] };
+        }
+    }
+
     async function legacyDbExists(name: string): Promise<boolean> {
-        const names = await crawlDatabases();
-        return !names.length || names.includes(name);
+        const probe = await probeDatabases();
+        return !probe.supported || probe.names.includes(name);
     }
 
     async function openExistingLegacyDb(name: string): Promise<IDBDatabase | null> {
         if (!G.indexedDB) return null;
         if (!(await legacyDbExists(name))) return null;
         return new Promise<IDBDatabase | null>((resolve) => {
+            let blocked = false;
             const request = G.indexedDB!.open(name);
             request.onerror = () => resolve(null);
-            request.onblocked = () => resolve(null);
-            request.onsuccess = () => resolve(request.result);
+            request.onblocked = () => { blocked = true; resolve(null); };
+            request.onsuccess = () => {
+                const opened = request.result;
+                if (blocked) { opened.close(); return; }
+                resolve(opened);
+            };
             request.onupgradeneeded = () => {
                 // 仅 abort() 事务才能避免在全新环境提交一个 version=1 且无 objectStore 的空库。
                 try { request.transaction?.abort(); } catch { /* 忽略中止异常 */ }
@@ -760,17 +777,17 @@ interface WorldRepositoryScope {
             for (const identity of legacyIdentities) mark(await nativeDeleteKV('versions', identity).catch(() => false));
             mark(await nativeDeleteKV('entities', plan.worldId).catch(() => false));
         }
+        const candidateBlobs = new Set<string>();
         for (const hash of assetHashes) {
             if (G.indexedDB) await track(deleteKeys('contents', [hash]));
             await track(deleteFromLegacyDb('planet-world-assets-1.4.3', 'assets', hash));
-            if (nativeActive) mark(await nativeDeleteBlob(hash).catch(() => false));
+            if (nativeActive && HASH_RE.test(hash)) candidateBlobs.add(hash);
         }
         for (const id of photoIds) {
             if (G.indexedDB) await track(deleteKeys('photos', [id]));
             await track(deleteFromLegacyDb('planet-evidence-1', 'photos', id));
             if (nativeActive) mark(await nativeDeleteKV('photos', id).catch(() => false));
         }
-        const candidateBlobs = new Set<string>();
         const doomedDraftIds = new Set<string>(draftIds);
         for (const d of draftIds) {
             if (G.indexedDB) await track(deleteKeys('contents', ['draft:' + d]));
@@ -779,14 +796,32 @@ interface WorldRepositoryScope {
                 const rawDraft = await nativeGetKV('drafts', d).catch(() => null);
                 const draftHash = rawDraft ? collectDraftHashFromJson(rawDraft) : null;
                 if (draftHash) candidateBlobs.add(draftHash);
-                mark(await nativeDeleteKV('drafts', d).catch(() => false));
             }
         }
-        // 按仓库 worldId 与 src/ui/city.ts 实际使用的 planet-<key> 格式双口径回收全部城市布局。
+        // 按仓库 worldId 与 src/ui/city.ts 实际使用的 planet-<key> 格式双口径回收全部城市布局；
+        // 若同 key 仍有其他版本的记录存活，保留共享的 planet-<key> 布局以免误删。
         const targetCityWorldIds = new Set<string>([plan.worldId]);
+        const liveCityWorldIds = new Set<string>();
+        const doomedIdentitySet = new Set<string>(legacyIdentities);
+        if (nativeActive) {
+            const liveVersionKeys = await nativeListKV('versions').catch(() => []);
+            for (const vk of liveVersionKeys) {
+                if (doomedIdentitySet.has(vk)) continue;
+                const cwid = cityWorldIdOfIdentity(vk);
+                if (cwid) liveCityWorldIds.add(cwid);
+            }
+        }
+        if (G.indexedDB) {
+            const liveRepoVersions = (await getAllKeys('versions').catch(() => [])).map(String);
+            for (const vk of liveRepoVersions) {
+                if (doomedIdentitySet.has(vk)) continue;
+                const cwid = cityWorldIdOfIdentity(vk);
+                if (cwid) liveCityWorldIds.add(cwid);
+            }
+        }
         for (const identity of legacyIdentities) {
             const cwid = cityWorldIdOfIdentity(identity);
-            if (cwid) targetCityWorldIds.add(cwid);
+            if (cwid && !liveCityWorldIds.has(cwid)) targetCityWorldIds.add(cwid);
         }
         const cityCompositeKeys = new Set<string>(cityKeys.map(key => JSON.stringify([key.worldId, key.cityId])));
         if (G.indexedDB) {
@@ -839,15 +874,24 @@ interface WorldRepositoryScope {
             for (const sk of doomedSnapKeys) {
                 const rawSnap = await nativeGetKV('snapshots', sk).catch(() => null);
                 if (rawSnap) for (const hash of collectSnapshotBlobHashes(rawSnap)) candidateBlobs.add(hash);
-                mark(await nativeDeleteKV('snapshots', sk).catch(() => false));
             }
+            // 先按引用复核并删除 blob，确认全部删除成功后再删除 drafts/snapshots 索引，保证续跑不会漏删孤儿块。
+            let blobsOk = true;
             if (candidateBlobs.size) {
                 const protectedBlobs = await collectNativeProtectedBlobs(doomedSnapKeys, doomedDraftIds);
                 for (const hash of candidateBlobs) {
                     if (!protectedBlobs.has(hash)) {
-                        mark(await nativeDeleteBlob(hash).catch(() => false));
+                        const ok = await nativeDeleteBlob(hash).catch(() => false);
+                        if (!ok) {
+                            blobsOk = false;
+                            allOk = false;
+                        }
                     }
                 }
+            }
+            if (blobsOk) {
+                for (const d of draftIds) mark(await nativeDeleteKV('drafts', d).catch(() => false));
+                for (const sk of doomedSnapKeys) mark(await nativeDeleteKV('snapshots', sk).catch(() => false));
             }
         }
         if (!allOk) return;
@@ -914,6 +958,17 @@ interface WorldRepositoryScope {
                 } else {
                     draftSet.add(item.key);
                 }
+            }
+            const versionItems = await nativeListKVWithValues('versions').catch(() => []);
+            for (const item of versionItems) {
+                try {
+                    const parsed: unknown = JSON.parse(item.value);
+                    if (isRecord(parsed) && Array.isArray(parsed['assets'])) {
+                        for (const hash of parsed['assets']) {
+                            if (typeof hash === 'string' && HASH_RE.test(hash)) usedAssets.add(hash);
+                        }
+                    }
+                } catch { /* 忽略损坏版本行 */ }
             }
             const blobs = await nativeListBlobs();
             const photoKeys = await nativeListKV('photos');
@@ -1501,17 +1556,30 @@ interface WorldRepositoryScope {
                     }
                 }
 
-                // 搬运原图内容块（单个旧坏块跳过并记录警告，不阻断整体真源切换）
+                // 搬运原图内容块：仅当旧库 Blob 损坏/摘要不符时警告跳过；原生写入失败则中止切换以便下次重试。
                 for (const [hashKey, value] of assetDb) {
                     const hash = String(hashKey);
                     if (HASH_RE.test(hash) && isBlob(value)) {
+                        let actual: string;
                         try {
-                            if (!await putVerifiedBlob(hash, value)) {
-                                console.warn('[WorldRepository] 跳过异常或写入失败的旧原图块：', hash);
-                            }
+                            actual = await sha256Hex(value);
                         } catch (err: unknown) {
                             console.warn('[WorldRepository] 读取旧原图块异常，已跳过：', hash, err);
+                            continue;
                         }
+                        if (actual !== hash) {
+                            console.warn('[WorldRepository] 旧原图块摘要不匹配，已跳过：', hash);
+                            continue;
+                        }
+                        if (!existingBlobs.has(hash)) {
+                            const ok = await nativePutBlob(hash, value);
+                            if (!ok) {
+                                return { active: false, migrated: false, verified: false, counts, error: '写入原生原图块失败：' + hash };
+                            }
+                            existingBlobs.add(hash);
+                        }
+                        expectedBlobs.add(hash);
+                        counts.blobs++;
                     }
                 }
 

@@ -49,7 +49,7 @@
     // 没有选到地表居民时仍生成真实地形、河网和自然胜景。深层各自在首次查看时建城。
     function emptySurface(P: any, Hy: any, cfg: any) {
         const {W,H}=P, absent=new Int16Array(W*H).fill(-1);
-        const land=Uint8Array.from(P.elev,(z: any, i: number): any =>z>0&&!Hy.lake[i]);
+        const land = Uint8Array.from(P.elev, (z: number, i: number): number => +(z > 0 && !Hy.lake[i]));
         const layers=Object.fromEntries(['country','province','language','religion','culture'].map(k=>[k,absent]));
         return {name:cfg.worldName||'无居民地表',human:{W,H,land,layers},countries:[],provinces:[],cultures:[],
             languages:[],religions:[],cities:[],roads:[],waterways:[]};
@@ -85,12 +85,6 @@
         const fixedPlates = earthReference && applyEarthPlates(P, earthReference.plate);
         const cached = checkpoint?.base;
         if (cached) {
-            const sculptableCached = !earthReference && (!terrainRaster || cfg.creationTerrain);
-            if (sculptableCached && cfg.magic?.enabled && cfg.magic.terrain && cached.M?.surface) {
-                // 快照不保存 P：命中魔法塑形世界时须重放选址与塑形，保证 P.elev 与缓存 Cl/Hy/Cv/M 对齐。
-                prepareMagicTerrain(P, cfg);
-                GWor.MagicRelief.sculpt(P, cached.M);
-            }
             const h = cached.Cv.hist;
             h.gdist = GWor.Society.gridDistance(h.W);
             if (cached.historyCv?.hist) cached.historyCv.hist.gdist = h.gdist;
@@ -216,12 +210,13 @@
             }).then(() => {
                 if (myEpoch !== undefined && myEpoch !== genEpoch)
                     return;
+                GWor.Noise.setCoastVersion(targetCoastV);
                 try {
-                    GWor.Noise.setCoastVersion(targetCoastV);
                     finish(nextWorld);
-                } finally {
+                } catch (err: unknown) {
                     if (prevCoastV !== undefined)
                         GWor.Noise.setCoastVersion(prevCoastV);
+                    throw err;
                 }
             });
         }

@@ -336,7 +336,7 @@ interface Window {
             plaster: { base: "#d7ccaf", edge: "#9b947b", highlight: "#f3ebd5", joint: "#b9af93", spacingMetres: 5.8, jointMetres: 0.12 },
             felt: { base: "#d6c7a7", edge: "#94836a", highlight: "#eee3c9", joint: "#bbaa8c", spacingMetres: 3.4, jointMetres: 0.1 }
         };
-        function materialProfile(recipe: any, mobile: boolean): any {
+        function materialProfile(recipe: any, mobile: boolean) {
             const selected = recipe.culture.cityLayout.materials;
             if (!selected || !Object.hasOwn(wallMaterials, selected.wall) || selected.wall === "felt")
                 throw new TypeError("Unknown city wall material: " + selected?.wall);
@@ -385,7 +385,7 @@ interface Window {
             const layers = defensive ? 1 : 0;
             const barbicans = defensive && !small && recipe.era !== "ancient" && recipe.era !== "industrial" && (capital || population > 8500 || ["fortress", "border-pass"].includes(kind));
             const tradition = city_naming_default[layout.architecture];
-            const namingTradition = recipe.naming?.culture === "han" ? city_naming_default.courtyard : tradition;
+            const namingTradition = recipe.naming?.culture === "han" ? city_naming_default['courtyard'] : tradition;
             const plan = small ? mobile ? "camp" : "village" : mechanism.plan;
             const form = recipe.localSite?.form, explicit = recipe.citySettings?.streetPattern, openGround = form ? form.kind === "plain" : !["rolling", "steep", "escarpment"].includes(recipe.terrain?.slopeClass), regular = openGround && (explicit === "grid" || !small && explicit !== "organic" && ["axial", "orthogonal"].includes(plan)), waterfront = !!recipe.harbor || ["port", "island-port", "lake-port", "river-city"].includes(type) || ["seaport", "island-harbor", "lakefront", "riverfront"].includes(recipe.water?.kind) || ["bank-parallel", "shore-parallel", "quay-linear", "contour-following"].includes(recipe.morphology?.streetPattern), rectangular = regular && (explicit === "grid" || plan === "axial" && (capital || population >= 15e3) && (!waterfront || recipe.harbor?.kind === "river" || ["river-city", "lake-port"].includes(type)));
             const mechanisms = {

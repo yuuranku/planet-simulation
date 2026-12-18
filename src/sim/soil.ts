@@ -21,7 +21,7 @@
         ['ferralsol', '砖红壤', '#c4573c', 0.5, 4.8, 320, '热带雨林下长期风化的铁铝土，深厚而养分少'],
         ['vertisol', '变性土（黑黏土）', '#7d6a83', 0.8, 7.6, 110, '干湿季分明的平原上的胀缩黏土，干裂湿黏，肥力较高']
     ];
-    const T = Object.fromEntries(TYPES.map((t: any, i: number) => [t[0], i]));
+    const T = Object.fromEntries(TYPES.map((t: [string, ...unknown[]], i: number) => [t[0], i]));
     const NONE = 255;
     const cache = new WeakMap<any, any>();
     const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
@@ -119,57 +119,57 @@
             const arid = k === 3 || k === 4 || p < 260, semi = k === 5 || k === 6;
             let c;
             if (snow[i] === 2 || k === 21)
-                c = T.ice;
+                c = T['ice'];
             else if (k === 20 || (code[0] === 'D' && code[2] === 'd') || frost[i] === 2)
-                c = T.cryosol;
+                c = T['cryosol'];
             else if (s > 12 || (h > 3000 && (s > 5 || B[i] === 12)))
-                c = T.leptosol;
+                c = T['leptosol'];
             else if (wet && wet[i] && (t < 8 || p > 1800) && dry < 0.55)
-                c = T.histosol;
+                c = T['histosol'];
             else if (plain[i] >= 0 || (wet && wet[i]) || (delta && delta[i] > 0.35))
-                c = T.fluvisol;
+                c = T['fluvisol'];
             else if ((arid || semi && p < 380) && (nearLake[i] || (filled && filled[i] - h > 3 && s < 3) || (h < 40 && s < 2 && coastal(x, y))))
-                c = T.solonchak;
+                c = T['solonchak'];
             else if (volc[i] && p >= 350)
-                c = T.andosol;
+                c = T['andosol'];
             else if (t > -3 && t < 7 && p > 550 && dry < 0.32 && s < 1.2 && h < 400)
-                c = T.histosol;
+                c = T['histosol'];
             else if (arid)
-                c = T.aridisol;
+                c = T['aridisol'];
             else if (k === 5)
-                c = s < 3 && p >= 450 && dry > 0.42 && excess > 0.28 ? T.vertisol : p >= 350 ? T.kastanozem : T.aridisol;
+                c = s < 3 && p >= 450 && dry > 0.42 && excess > 0.28 ? T['vertisol'] : p >= 350 ? T['kastanozem'] : T['aridisol'];
             else if (k === 6)
-                c = T.kastanozem;
+                c = T['kastanozem'];
             else if (t > 14 && s < 2.5 && p >= 550 && p <= 2000 && dry > 0.48 && excess > 0.42)
-                c = T.vertisol;
+                c = T['vertisol'];
             else if (k === 0)
-                c = T.ferralsol;
+                c = T['ferralsol'];
             else if (k === 1)
-                c = p > 2000 ? T.ferralsol : T.acrisol;
+                c = p > 2000 ? T['ferralsol'] : T['acrisol'];
             else if (k === 2)
-                c = s < 2.5 && p >= 650 && p < 1200 && dry > 0.42 && excess > 0.28 ? T.vertisol : p > 1600 ? T.ferralsol : T.acrisol;
+                c = s < 2.5 && p >= 650 && p < 1200 && dry > 0.42 && excess > 0.28 ? T['vertisol'] : p > 1600 ? T['ferralsol'] : T['acrisol'];
             else if ((code[0] === 'D' || code[0] === 'C') && code[2] === 'c')
-                c = T.podzol;
+                c = T['podzol'];
             else if (code[0] === 'D')
-                c = B[i] === 2 ? T.podzol : B[i] === 3 ? T.chernozem : T.luvisol;
+                c = B[i] === 2 ? T['podzol'] : B[i] === 3 ? T['chernozem'] : T['luvisol'];
             else if (k === 9 || k === 11)
-                c = t >= 15 && p >= 1000 ? T.acrisol : B[i] === 3 ? T.chernozem : T.luvisol;
+                c = t >= 15 && p >= 1000 ? T['acrisol'] : B[i] === 3 ? T['chernozem'] : T['luvisol'];
             else
-                c = B[i] === 3 ? T.chernozem : T.luvisol;
-            const D = TYPES[c], thin = c === T.leptosol ? 1 - 0.3 * smooth(12, 40, s) : 1 - 0.35 * smooth(4, 12, s);
+                c = B[i] === 3 ? T['chernozem'] : T['luvisol'];
+            const D = TYPES[c], thin = c === T['leptosol'] ? 1 - 0.3 * smooth(12, 40, s) : 1 - 0.35 * smooth(4, 12, s);
             type[i] = c;
             // 湿季盈水在坡地侵蚀表土，在湿热、少旱的老土上加重淋洗。
             const erosion = excess * smooth(1, 12, s) * 0.17;
-            const leaching = excess * (1 - dry) * (c === T.acrisol || c === T.ferralsol || c === T.podzol ? 0.13 : 0);
-            const salt = c === T.solonchak || c === T.aridisol ? dry * 0.16 : 0;
+            const leaching = excess * (1 - dry) * (c === T['acrisol'] || c === T['ferralsol'] || c === T['podzol'] ? 0.13 : 0);
+            const salt = c === T['solonchak'] || c === T['aridisol'] ? dry * 0.16 : 0;
             fert[i] = Math.round(255 * D[3] * thin * (1 - erosion - leaching - salt));
             depth[i] = Math.round(D[5] * thin * (1 - erosion));
             // Surface pH responds to climatic leaching and base accumulation even within one soil group.
             // Parent material remains a first-order influence in peat, saline soils and volcanic ash.
-            if (c !== T.ice) {
+            if (c !== T['ice']) {
                 const moistureRatio = p / (400 + 19 * Math.max(0, t));
                 const regionalPh = 7.8 - 2.45 * smooth(0.30, 1.65, moistureRatio);
-                const material = c === T.histosol || c === T.solonchak || c === T.andosol ? 0.56 : 0.36;
+                const material = c === T['histosol'] || c === T['solonchak'] || c === T['andosol'] ? 0.56 : 0.36;
                 ph[i] = Math.round(10 * (material * D[4] + (1 - material) * regionalPh + salt * 0.55 - leaching));
             }
         }

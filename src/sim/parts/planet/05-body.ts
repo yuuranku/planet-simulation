@@ -13,9 +13,9 @@ declare const importedElev: any;
             if (polar[k] === 'random')
                 polar[k] = ['land', 'ocean', 'separate'][(rndPl() * 3) | 0];
         const latLimit = (la: number) => {
-            if (la > 0 && polar.N === 'separate')
+            if (la > 0 && polar['N'] === 'separate')
                 return la < 46;
-            if (la < 0 && polar.S === 'separate')
+            if (la < 0 && polar['S'] === 'separate')
                 return la > -46;
             return Math.abs(la) < 62;
         };
@@ -25,7 +25,7 @@ declare const importedElev: any;
         const oldSpread = newWorldPl ? Math.min(spread, 75) : spread;
         for (let k = 0; k < K; k++) {
             const isNew = k >= K - nNew;
-            let c: any = null;
+            let c = null;
             for (let t = 0; t < 400; t++) {
                 let la: number, lo: number;
                 if (isNew) {
@@ -96,7 +96,7 @@ declare const importedElev: any;
             }
         }
         const shareSum = coresPl.reduce((s: any, c: any) => s + (c.fixedArea ? 0 : c.share), 0);
-        const restArea = Math.max(0.08, cfg.land - polarArea.N - polarArea.S);
+        const restArea = Math.max(0.08, cfg.land - polarArea['N'] - polarArea['S']);
         for (const c of coresPl) {
             const a = c.fixedArea || restArea * c.share / shareSum * 1.32;
             c.r = Math.acos(1 - 2 * a) / D2RPl; // 球冠半径（度）
@@ -171,13 +171,13 @@ declare const importedElev: any;
                 // v2：再叠中、高频两层起伏，极地海岸在数百公里尺度上转折、生出半岛与海湾，不再顺纬线拉成长直边
                 const la = Math.asin(Math.max(-1, Math.min(1, qz[i]))) / D2RPl + 7 * fbm3Pl(nF, px * 2.2, py * 2.2, pz * 2.2, 3) + 2.5 * fbm3Pl(nE, px * 6, py * 6, pz * 6, 2)
                     + (V2 ? 6 * fbm3Pl(nPw, px * 5.5, py * 5.5, pz * 5.5, 3) + 3 * fbm3Pl(nPw, px * 14 + 9.1, py * 14, pz * 14, 3) : 0);
-                if (la > 0 && polar.N === 'ocean')
+                if (la > 0 && polar['N'] === 'ocean')
                     v -= 1.4 * smoothPl(58, 74, la);
-                if (la < 0 && polar.S === 'ocean')
+                if (la < 0 && polar['S'] === 'ocean')
                     v -= 1.4 * smoothPl(58, 74, -la);
-                if (la > 0 && polar.N === 'separate')
+                if (la > 0 && polar['N'] === 'separate')
                     v -= 1.6 * bump(la, 60, 4 + 2.5 * (0.5 + 0.5 * fbm3Pl(nG, px * 3, py * 3, pz * 3, 2)));
-                if (la < 0 && polar.S === 'separate')
+                if (la < 0 && polar['S'] === 'separate')
                     v -= 1.6 * bump(-la, 60, 4 + 2.5 * (0.5 + 0.5 * fbm3Pl(nG, px * 3, py * 3, pz * 3, 2)));
                 crust[i] = v; // 先存原始值，下面按面积标定
                 coreOf[i] = bk;

@@ -55,7 +55,7 @@
             fields = Array.from({ length: 4 }, (_: unknown, s: number) => new Float32Array(memory.buffer, onshore_buffer(s), N).slice());
         } catch (e) { poisonWasmCl(kernel, () => { if (onshoreKernel === kernel) bindSeasonalOnshoreFallback(); }); return seasonalOnshoreJs(C, landFraction, U, V, km); }
         const radius = Math.max(1, Math.round(150 / km));
-        return fields.map((field: any) => blurSim(field, W, H, radius, 2));
+        return fields.map((field) => blurSim(field, W, H, radius, 2));
     }
     // 水汽输送两段（simulate 内拆出，编排留 simulate、纯段成函数）：上游采样场构建与搬运迭代。
     // JS 原实现为兜底，Rust 路径同签名同语义（见 adv.rs）。
@@ -320,7 +320,7 @@
     function bindTemperature(instance: WebAssembly.Instance | null | undefined) {
         const extempKernel = instance && instance.exports;
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
-        if (!extempKernel || !extempKernel.memory || ['temp_buffer','temp_prepare','temp_run'].some(n => typeof extempKernel[n] !== 'function')) { bindTemperatureFallback(); return; }
+        if (!extempKernel || !extempKernel['memory'] || ['temp_buffer','temp_prepare','temp_run'].some(n => typeof extempKernel[n] !== 'function')) { bindTemperatureFallback(); return; }
         tempKernel = extempKernel;
         registerWasmTrapCl(extempKernel, () => { if (tempKernel === extempKernel) bindTemperatureFallback(); });
     }

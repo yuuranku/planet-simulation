@@ -29,7 +29,7 @@ declare let auxOpen: any;
     function renderPanelMain() {
         const tab = appMain.tab;
         document.querySelectorAll('#tabs button').forEach((b: any) => b.classList.toggle('on', b.dataset.tab === tab));
-        let h: any = `<p class="ax-now">当前专题 <b>${escMain(TOPIC_NAME[appMain.topic()] || '')}</b></p>`;
+        let h = `<p class="ax-now">当前专题 <b>${escMain(TOPIC_NAME[appMain.topic()] || '')}</b></p>`;
         if (usesWeatherOverlays(appMain.topic())) {
             h += '<h3>' + (appMain.topic() === 'scurrent' ? '洋流线束' : '风场与水文叠图') + '</h3>';
             h += '<div class="ax-grid">' + appMain.seasonOverlays().map(({ key, label, on }: any) =>
@@ -593,13 +593,13 @@ declare let auxOpen: any;
             localStorage.setItem('planet-map-style', appMain.aux.style);
         }
         catch (er: any) { /* */ }
-        document.body.dataset.mapStyle = appMain.aux.style;
+        document.body.dataset['mapStyle'] = appMain.aux.style;
         renderStyles();
         renderLegendMain();
         map.refreshRaster();
         map.draw();
     });
-    document.body.dataset.mapStyle = appMain.aux.style;
+    document.body.dataset['mapStyle'] = appMain.aux.style;
     // ---------- 搜索 ----------
     let index: any = [];
     function buildIndex() {

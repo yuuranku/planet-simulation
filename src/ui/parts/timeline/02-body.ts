@@ -65,7 +65,7 @@
             return;
         if (hd.polity !== undefined) {
             const p = hd.polity, R = H.polities[p].rulers || [];
-            let i: any = -1;
+            let i = -1;
             for (let j: any = 0; j < R.length; j++) {
                 if (R[j][0] <= hd.from + 1e-6)
                     i = j;
@@ -680,7 +680,7 @@
             const key = scope + ':' + (h.firstChild ? h.firstChild.textContent : '').trim();
             const d = document.createElement('details');
             d.className = 'tl-fold';
-            d.dataset.fold = key;
+            d.dataset['fold'] = key;
             if (foldOpen.has(key))
                 d.open = true;
             const sm = document.createElement('summary');

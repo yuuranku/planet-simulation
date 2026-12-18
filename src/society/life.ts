@@ -948,13 +948,13 @@
             official() {
                 if (serving < 0 || !alivePolity(h, serving, clock)) {
                     if (findLord(clock) < 0)
-                        return ACT.wanderer();
+                        return ACT['wanderer']();
                 }
                 const pol = () => polityName(h, serving, clock);
                 if (rank < 0) {
                     const cap = capitalOf(h, serving, clock);
                     if (cap == null)
-                        return ACT.wanderer();
+                        return ACT['wanderer']();
                     const tries = fails.get('落第') || 0, blockedN = fails.get('行程受阻') || 0;
                     if (tries + blockedN >= 3) {
                         rank = 0;
@@ -1027,7 +1027,7 @@
             general() {
                 if (serving < 0 || !alivePolity(h, serving, clock)) {
                     if (findLord(clock) < 0)
-                        return ACT.mercenary();
+                        return ACT['mercenary']();
                 }
                 const pol = polityName(h, serving, clock);
                 if (rank < 0) {
@@ -1080,7 +1080,7 @@
             envoy() {
                 if (serving < 0 || !alivePolity(h, serving, clock)) {
                     if (findLord(clock) < 0)
-                        return ACT.wanderer();
+                        return ACT['wanderer']();
                 }
                 const pol = polityName(h, serving, clock), home = capitalOf(h, serving, clock);
                 if (rank < 0) {
@@ -1290,7 +1290,7 @@
                         convert(f, clock, `在${place.name}聆听${religionName(h, f)}的讲道，皈依此教，立誓将它传扬远方。`);
                     }
                     else
-                        return ACT.pilgrim();
+                        return ACT['pilgrim']();
                 }
                 const mine = currentReligion, trip = travel(cities((i: any,c: any,d: any) => { const f = Q().logAt(h.relLog, c.r, clock); return (f === mine ? .25 : f < 0 ? 2.2 : 3) * (TIER[c.tier] || 1) * band(d, 55) * (seenCity(i) ? .5 : 1.6); }), (c: any) => { const f = Q().logAt(h.relLog, h.cities[c.id].r, clock); return f === mine ? '去探望当地的同道。' : `那里奉行${religionName(h, f)}，${TA}决意前去传扬${religionName(h, mine)}。`; }, { title: '远行传道' });
                 if (!trip)
@@ -1323,11 +1323,11 @@
                         holy.push({ id, f, w: (f === mine ? 8 : r.parent === mine || h.religions[mine]?.parent === f ? 3 : 1) * (seenCity(id) ? .08 : 1) * band(dist(place, h.cities[id]), 90) });
                 }
                 if (!holy.some((x: any) => !seenCity(x.id)) && chance(.6))
-                    return ACT.wanderer();
+                    return ACT['wanderer']();
                 const holyName = (r: any) => pick(r.holyList?.length ? r.holyList : [r.holy || '圣地']);
                 const trip = holy.length ? travel(holy, (c: any) => { const r = h.religions[c.f]; return c.f === mine ? `徒步前往${r.name}的发源圣地，朝拜${holyName(r)}。` : `去拜访${r.name}的圣地${holyName(r)}，看看异教的信众如何修行。`; }, { title: '朝圣' }) : null;
                 if (!trip)
-                    return ACT.wanderer();
+                    return ACT['wanderer']();
                 if (trip.target.f == null)
                     return sight(trip, '见闻');
                 const f = trip.target.f, r = h.religions[f];
@@ -1494,7 +1494,7 @@
                 queue.push({ at: ruined, type: 'ruin', region, city: place.id });
             while (queue.length && !p.death) {
                 queue.sort((a: any,b: any) => a.at - b.at);
-                const f: any = queue.shift(), at: any = f.at;
+                const f = queue.shift(), at: any = f.at;
                 if (f.type === 'outcome') {
                     if (service?.campaignId !== f.campaignId)
                         continue;
@@ -1652,7 +1652,7 @@
                 clock = Math.max(clock, nextAction, year + rnd() * .15);
                 const before = p.events.length;
                 try {
-                    (ACT[role] || ACT.wanderer)();
+                    (ACT[role] || ACT['wanderer'])();
                 }
                 catch (err: any) {
                     if (!/没有符合条件/.test(err.message))

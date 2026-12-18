@@ -46,7 +46,7 @@
     if (!primary) return [];
     return streetGates(wall.pts.slice(0, -2), graph, site, Math.max(8, primary.s * 0.8), primary, court2);
   }
-  function vacantSeat(c: any, fort: any, blocks: any[], g: any): any {
+  function vacantSeat(c: any, fort: any, blocks: any[], g: any) {
     const { site, M, p, builtR } = c;
     const range = Math.max(100, builtR * 1.12), walled = fort && fort.wall !== "open";
     let best: any;
@@ -125,17 +125,17 @@
       F.walls.push({ pts: Float32Array.from([...ring, ring[0], ring[1]]), closed: true, w: width, kind: role === "castle" ? "citadel" : "palace" });
       F.features.push(gate);
       const inner = garden4.inner, [cx, cy] = centroidOf(inner);
-      block.kind = BLOCK_KIND.civic;
-      block.role = role;
-      block.imperial = imperial;
-      block.front = [Math.cos(gate.ang), Math.sin(gate.ang)];
-      block.entry = gate.access.slice(-2);
+      block['kind'] = BLOCK_KIND.civic;
+      block['role'] = role;
+      block['imperial'] = imperial;
+      block['front'] = [Math.cos(gate.ang), Math.sin(gate.ang)];
+      block['entry'] = gate.access.slice(-2);
       if (role === "castle") {
-        block.seatWall = F.walls.length - 1;
+        block['seatWall'] = F.walls.length - 1;
       }
       block.poly = Float32Array.from(inner);
       block.area = area(inner);
-      block.bbox = bbox(inner);
+      block['bbox'] = bbox(inner);
       if (role === "castle") {
         for (let i = 0; i < ring.length; i += 2) {
           const j = (i + ring.length - 2) % ring.length, k = (i + 2) % ring.length;

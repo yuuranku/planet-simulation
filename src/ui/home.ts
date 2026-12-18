@@ -20,7 +20,7 @@ interface Window {
     const TITLE_PH: Record<string, string> = { nomadic: '松散政体 · 草原游牧的国家：汗国、部族邦联……；留空用族系预设', tribal: '松散政体 · 已有酋长与村社的部落国家：部落联盟、诸部会盟……', primitive: '松散政体 · 仍以采集渔猎为生的落后部族：诸部、林中百姓……', nomad: '游牧政体不设省份，境内各部称：部、旗、盟、鄂托克……（随机取用）', tribe: '部落政体境内各部称：部落、寨、峒……', clan: '落后政体境内各部称：氏族、部落……', monarchy: '第一项是王国级后缀；其余项只在现今地图上给大国换着用', duchy: '王国之下一级（小国用），可填多个：公国、伯国、雅尔国……；留空则从君主国后缀里找“公国 / 侯国”，没有就不设，大小国都用君主国后缀', city: '城邦时代的后缀（农耕、山地文明）；留空为“城邦”', cityRepublic: '海洋文明的城邦，以及现今地图上只有一座城的国家', empire: '称帝以后的国号后缀（帝号是文化圈里最高的法理名分）', nomadEmpire: '游牧政权称帝后的后缀；留空则用帝国后缀' };
     const RULER_KEYS = [['chief', '酋邦首领'], ['city', '城邦之主'], ['king', '国王'], ['empire', '皇帝'], ['nomad', '游牧君主'], ['nomadEmpire', '游牧帝国君主'], ['republic', '共和执政'], ['vassal', '附庸之主'], ['colony', '殖民地长官'], ['rebel', '起义首领']];
     const ORG_LABEL = [['chief', '酋邦'], ['city', '城邦'], ['king', '王国'], ['empire', '帝国'], ['feudal', '封建时代'], ['clan', '氏族制'], ['central', '集权时代'], ['nomad', '游牧政权'], ['republic', '共和'], ['theo', '神权'], ['vassal', '附庸'], ['colony', '殖民地'], ['rebel', '起义军']];
-    const XFIELDS = (): any => {
+    const XFIELDS = () => {
         const CE = window.CultureExt;
         const fam = CE ? Object.entries(CE.FAMILIES).map(([k, f]: any) => [k, f.label]) : [];
         return [['族系与人名', [['family', '族系（提供以下各项的默认值）', 'sel', fam], ['people.surnames', '姓氏 / 家族名', 'list'], ['people.given', '人名', 'list'], ['regnal', '君主名号', 'sel', [['number', '名字加序数（亨利三世）'], ['temple', '庙号（太祖、太宗……）'], ['plain', '直呼其名']]], ['house', '王朝名格式（{s} 为姓氏）', 'text'], ['succession', '改朝换代', 'sel', [['state', '新朝换国号（汉 → 唐）'], ['house', '国号不变，只换王朝（安茹 → 金雀花 → 都铎；拜占庭）']]]]],
@@ -424,7 +424,7 @@ interface Window {
         }).join('')
             : `<div class="home-empty-card"><span class="hec-ico">${G.UIIcons ? G.UIIcons.logo : ''}</span><h3>还没有保存的世界</h3><p>推演完成后会自动保存在这里；<br>也可以导入之前导出的世界文件。</p><button class="btn primary hec-go" data-home-create="1">＋ 创建你的第一个世界</button><button class="link hec-imp" data-home-import="1"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>导入世界文件 · ${list.length} 个世界</button></div>`;
         if (hooks.fileInfo)
-            $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement) => { const n = await hooks.fileInfo(el.dataset.fileinfo); el.hidden = !n; if (n)
+            $('homeSaved').querySelectorAll('[data-fileinfo]').forEach(async (el: HTMLElement) => { const n = await hooks.fileInfo(el.dataset['fileinfo']); el.hidden = !n; if (n)
                 el.querySelector('b')!.textContent = n; });
     }
     function settingsHtml(st: { a: Record<string, string>; custom?: Record<string, { on?: boolean; v?: Record<string, unknown> }>; libs?: { ids: string[] | null; custom?: unknown[] }; rlibs?: { ids: string[] | null; custom?: unknown[] }; slibs?: { libraries?: unknown[] }; magic?: unknown; seed: number }) {

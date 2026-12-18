@@ -185,13 +185,13 @@ declare const DBGF: any;
     const k = clamp(Math.round((y+site.half)/cf),0,nf-1)*nf+clamp(Math.round((x+site.half)/cf),0,nf-1);
     const h=realm.power[k]/255, seam=realm.seam[k]/255;
     switch (realm.zone[k]) {
-      case 2: return h>.66 || h*seam>.25 ? COVER.rock : h>.44 ? COVER.barren : 0;
-      case 3: return h>.68 || h*seam>.31 ? COVER.rock : h>.46 ? COVER.barren : 0;
-      case 4: return h*(.65+.75*seam)>.47 ? COVER.rock : 0;
-      case 5: return h*(.84+.6*seam)>.54 ? COVER.forest : 0;
-      case 6: return h*seam>.09 || h>.84 ? COVER.rock : 0;
-      case 7: return h*(.48+.73*seam)>.46 ? COVER.marsh : 0;
-      case 8: return h*(.83+.45*seam)>.65 ? COVER.barren : 0;
+      case 2: return h>.66 || h*seam>.25 ? COVER['rock'] : h>.44 ? COVER['barren'] : 0;
+      case 3: return h>.68 || h*seam>.31 ? COVER['rock'] : h>.46 ? COVER['barren'] : 0;
+      case 4: return h*(.65+.75*seam)>.47 ? COVER['rock'] : 0;
+      case 5: return h*(.84+.6*seam)>.54 ? COVER['forest'] : 0;
+      case 6: return h*seam>.09 || h>.84 ? COVER['rock'] : 0;
+      case 7: return h*(.48+.73*seam)>.46 ? COVER['marsh'] : 0;
+      case 8: return h*(.83+.45*seam)>.65 ? COVER['barren'] : 0;
       default: return 0;
     }
   }
@@ -223,7 +223,7 @@ declare const DBGF: any;
       const number=d.geology===3 ? 28 : d.geology===2 ? 21 : 15;
       for(let i=0;i<number;i++) {
         const angle=phase+Math.PI*2*(i+R()*.62)/number, dist=radius*(.68+R()*.86);
-        if(d.directions.some((a: any): any=>Math.cos(angle-a)>.984)) continue;
+        if(d.directions.some((a: any)=>Math.cos(angle-a)>.984)) continue;
         pillars.push({x:Math.cos(angle)*dist,y:Math.sin(angle)*dist,r:clamp(radius*(.04+.095*R()),28,132)});
       }
     }
@@ -3231,7 +3231,7 @@ declare const DBGF: any;
       const banks=field.banks;
       delete field.banks;
       const size=Math.abs(area(field.pts)), [cx,cy]=centroidOf(field.pts);
-      if(site.fine.realm && magicCover(site,cx,cy)===COVER.rock)continue;
+      if(site.fine.realm && magicCover(site,cx,cy)===COVER['rock'])continue;
       total+=size;
       if(size<6000 || !banks.length || !dry(cx,cy) || site.slopeAt(cx,cy)>.21)continue;
       const distance=Math.hypot(cx-origin[0],cy-origin[1]);
@@ -3374,7 +3374,7 @@ declare const DBGF: any;
         continue;
       }
       const [x,y]=centroidOf(pts);
-      if (site.fine.realm && magicCover(site,x,y)===COVER.rock) continue;
+      if (site.fine.realm && magicCover(site,x,y)===COVER['rock']) continue;
       const key=hash32(seed,"irrigated-strips",i), rand=rng(key);
       const gx=site.groundAt(x+10,y)-site.groundAt(x-10,y),gy=site.groundAt(x,y+10)-site.groundAt(x,y-10);
       const bank=Math.atan2(pts[3]-pts[1],pts[2]-pts[0]),cross=rand()<.28?Math.PI/2:0;
@@ -3481,14 +3481,14 @@ declare const DBGF: any;
       const terraceGrove=district?.terrace && !desert && slope<.42 && !site.snowAt(x,y) &&
         (grove+.4*nz(x/162-7,y/168)>.01 || Math.hypot(x-plan.cx,y-plan.cy)<186);
       const soil = fine.realm ? magicCover(site,x,y) : 0;
-      if (soil === COVER.rock || soil === COVER.barren) {
+      if (soil === COVER['rock'] || soil === COVER['barren']) {
         cover.v[k] = soil;
         continue;
       }
-      const supports = terraceGrove || oasisGrove || (woodland || soil === COVER.forest) && supportsTrees(site,x,y);
-      cover.v[k] = (rockyZone || slope > 0.48) ? COVER.rock : marsh > 0.53 ? COVER.marsh :
-        supports ? COVER.forest : bank < 13 ? COVER.strand : desert ? COVER.barren : COVER.meadow;
-      if (soil === COVER.marsh || (soil === COVER.forest && supports)) cover.v[k] = soil;
+      const supports = terraceGrove || oasisGrove || (woodland || soil === COVER['forest']) && supportsTrees(site,x,y);
+      cover.v[k] = (rockyZone || slope > 0.48) ? COVER['rock'] : marsh > 0.53 ? COVER['marsh'] :
+        supports ? COVER['forest'] : bank < 13 ? COVER['strand'] : desert ? COVER['barren'] : COVER['meadow'];
+      if (soil === COVER['marsh'] || (soil === COVER['forest'] && supports)) cover.v[k] = soil;
       if (inCore || noTreeZone || bank < 3 || slope > 0.38) continue;
       const px = clamp(x + (R() - 0.5) * cell * 0.83, -half + 2, half - 2);
       const py = clamp(y + (R() - 0.5) * cell * 0.83, -half + 2, half - 2);
@@ -3518,7 +3518,7 @@ declare const DBGF: any;
       }
       const r = forest ? 5.2 + R()*8.4 + lfStep(.12,.43,grove)*10 : 2.4 + R()*4.5;
       if (occupied(px,py,r) || site.wet(px, py, r + 1) || !clearStream(px, py, r)) continue;
-      if (soil === COVER.marsh) {
+      if (soil === COVER['marsh']) {
         if (R()<.71) wet.push(px,py,r*1.5);
         continue;
       }
@@ -4671,8 +4671,8 @@ const water=site.fbil(site.fine.cd,x,y);
       if(!pick)break;
       seen.add(pick.b);
       const b=commitFrontage(blocks,pick.b,pick.parcel);
-      b.courtFrame=pick.frame;
-      b.wonderQuarter="deep-"+kind;
+      b['courtFrame']=pick.frame;
+      b['wonderQuarter']="deep-"+kind;
       labels.unshift({kind:"landmark",text,x:pick.frame.x,y:pick.frame.y,municipal:true,signature:true,deepCourt:kind});
     }
   }
@@ -4690,10 +4690,10 @@ const water=site.fbil(site.fine.cd,x,y);
       if(!best)return null;
       used.add(best.b);
       const b=commitFrontage(blocks,best.b,best.parcel);
-      b.wonderQuarter=kind;b.courtFrame=best.frame;
+      b['wonderQuarter']=kind;b['courtFrame']=best.frame;
       const label: any={x:best.frame.x,y:best.frame.y,kind:"landmark",text,municipal:true,signature:true};
       if(kind.startsWith("magic-")) {
-        b.windColor=city.magicCity.color;
+        b['windColor']=city.magicCity.color;
         label.magicKey=kind.slice(6);
         labels.splice(magicLots.length,0,label);
         magicLots.push(best.frame);
@@ -4819,8 +4819,8 @@ const water=site.fbil(site.fine.cd,x,y);
         const f=frontage(parcel.lot);
         if(!f || g.ecls[f.e]>1 || markets.some((m: any): any=>Math.hypot(m.x-f.x,m.y-f.y)<380)) continue;
         const market=commitFrontage(blocks,b,parcel);
-        market.kind=BLOCK_KIND.market;
-        market.localMarket=true;
+        market['kind']=BLOCK_KIND.market;
+        market['localMarket']=true;
         markets.push(f);
         const dx=f.x-g.x[marketNode],dy=f.y-g.y[marketNode];
         const direction=Math.abs(dx)>Math.abs(dy) ? dx>0?"东":"西" : dy>0?"南":"北";
@@ -7033,7 +7033,7 @@ const water=site.fbil(site.fine.cd,x,y);
         for (const { b } of inside) {
           const parcel = planFrontage(b, 260, maxMarket, site);
           if (!parcel) continue;
-          commitFrontage(blocks, b, parcel).kind = BLOCK_KIND.market;
+          commitFrontage(blocks, b, parcel)['kind'] = BLOCK_KIND.market;
           break;
         }
       } else if (CP.kind !== "pass") {

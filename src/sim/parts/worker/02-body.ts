@@ -448,7 +448,7 @@
                 }
                 else { // 差一点到岸：沿末段流向延伸（最多 1.2 格），找不到再就近找岸线
                     const pv = V[V.length - 2], dx = x - pv[0], dy = y - pv[1], l = Math.hypot(dx, dy) || 1;
-                    let hit: any = null;
+                    let hit = null;
                     for (let t = 0.03; t <= 1.2; t += 0.03) {
                         const qx = x + dx / l * t, qy = y + dy / l * t;
                         if (f(qx, qy) <= 0) {
@@ -542,8 +542,8 @@
         }
         if (Cv.hist && cfg.rolls?.h > 0) {
             const h0 = Cv.hist.seed;
-            Cv.hist.seedDawn = (h0 + Math.imul(cfg.rolls?.h | 0, 0x9e3779b1) + SALT.d) | 0;
-            Cv.hist.seed = (h0 + Math.imul(cfg.rolls?.h | 0, 0x9e3779b1) + SALT.h) | 0;
+            Cv.hist.seedDawn = (h0 + Math.imul(cfg.rolls?.h | 0, 0x9e3779b1) + SALT['d']) | 0;
+            Cv.hist.seed = (h0 + Math.imul(cfg.rolls?.h | 0, 0x9e3779b1) + SALT['h']) | 0;
         } // 历史重摇：文明兴起的先后与列国兴亡一起换
         // 历史与现在互为因果：从文明之初自由推演到现在，终局写回现在的地图（国家、省份、文化、宗教、国界省界）
         const Hc = GWor.History.core({ P, Hy, Cl, Cv, M, cfg: cfgH }, progress);

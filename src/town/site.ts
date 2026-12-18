@@ -315,7 +315,7 @@
         const L = Math.hypot(sx, sy) || 1;
         out.push({ t, x: ax + rx * t, y: ay + ry * t, tx: sx / L, ty: sy / L, w: S[o + 4] + (S[o + 5] - S[o + 4]) * u });
       }
-      out.sort((a: any, b: any) => a.t - b.t);
+      out.sort((a, b: any) => a.t - b.t);
       return out;
     }
   };
@@ -340,7 +340,7 @@
   function bindTownPaths(instance: WebAssembly.Instance | null | undefined) {
     const expathKernel = instance && instance.exports;
     // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
-    if (!expathKernel || !expathKernel.memory || ['path_astar','path_buffer','path_dijkstra','path_prepare'].some(n => typeof expathKernel[n] !== 'function')) { bindTownPathsFallback(); return; }
+    if (!expathKernel || !expathKernel['memory'] || ['path_astar','path_buffer','path_dijkstra','path_prepare'].some(n => typeof expathKernel[n] !== 'function')) { bindTownPathsFallback(); return; }
     pathKernel = expathKernel;
     registerWasmTrapTown(expathKernel, () => { if (pathKernel === expathKernel) bindTownPathsFallback(); });
     }
@@ -597,7 +597,7 @@
         const realmBad = new Uint8Array(hasRealm ? N : 0);
         if (hasRealm) for (let k = 0; k < N; k++) {
           const soil = magicCover(site, site.X(k % n), site.Y(k / n | 0));
-          realmBad[k] = soil === COVER.rock || soil === COVER.marsh ? 1 : 0;
+          realmBad[k] = soil === COVER['rock'] || soil === COVER['marsh'] ? 1 : 0;
         }
         const attract = new Float64Array(attractOn ? N : 0);
         if (attractOn) for (let k = 0; k < N; k++) {
@@ -659,7 +659,7 @@
       if (site.fine?.realm) {
         const soil = magicCover(site,site.X(k % n),site.Y(k / n | 0));
         // 选址优先选避开热缝、沼地的地块，保留沿岸交通。
-        if (soil === COVER.rock || soil === COVER.marsh) c += forBuild ? 1.4 : .65;
+        if (soil === COVER['rock'] || soil === COVER['marsh']) c += forBuild ? 1.4 : .65;
       }
       if (forBuild) {
         if (s > p.maxSlope * 1.25) c += 30;

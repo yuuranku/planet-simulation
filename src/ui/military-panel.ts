@@ -51,7 +51,7 @@
         }
         if (!index.names.has(region)) {
             const at = cutoff(time), Q = G.HistoryQuery;
-            let value: any = null;
+            let value = null;
             for (const city of index.cities.get(region) || []) {
                 if (Q.exists(city, at))
                     value = Q.rowAt(city.names, at)?.[1];
@@ -308,10 +308,10 @@
             u.left = 0;
         }
         for (const u of inf)
-            fill('center', u, want.center);
+            fill('center', u, want['center']);
         for (const u of inf) {
-            fill('left', u, want.left);
-            fill('right', u, want.right);
+            fill('left', u, want['left']);
+            fill('right', u, want['right']);
         }
         for (const u of inf)
             if (u.left >= 1) {
@@ -396,10 +396,10 @@
                 body += flag(cx - (S.walls ? cityW / 2 : 22), S.walls ? 16 : 30, ka);
             // 攻方：主攻（中军）在城门前，两翼为左右营，后军为辎重与围营
             const fy = 142, bw = 78, bh = 22;
-            body += block(cx - bw / 2, fy, bw, bh, ca, fa.center, { label: '主攻 · 中军', fade: loseA });
-            body += block(cx - bw / 2 - bw - 10, fy - 14, bw, bh, ca, fa.left, { label: '左营', fade: loseA });
-            body += block(cx + bw / 2 + 10, fy - 14, bw, bh, ca, fa.right, { label: '右营', fade: loseA });
-            body += block(cx - bw / 2, fy + 52, bw, 18, ca, fa.rear, { label: '后军 · 辎重', fade: loseA, sub: false });
+            body += block(cx - bw / 2, fy, bw, bh, ca, fa['center'], { label: '主攻 · 中军', fade: loseA });
+            body += block(cx - bw / 2 - bw - 10, fy - 14, bw, bh, ca, fa['left'], { label: '左营', fade: loseA });
+            body += block(cx + bw / 2 + 10, fy - 14, bw, bh, ca, fa['right'], { label: '右营', fade: loseA });
+            body += block(cx - bw / 2, fy + 52, bw, 18, ca, fa['rear'], { label: '后军 · 辎重', fade: loseA, sub: false });
             if (!pre) {
                 if (S.method === 'blockade' || S.posture === 'hold' && S.method !== 'storm')
                     body += `<ellipse cx="${cx}" cy="${S.walls ? 57 : 58}" rx="${S.walls ? 92 : 58}" ry="${S.walls ? 58 : 46}" fill="none" stroke="${shade(ca, .6)}" stroke-width="1.4" stroke-dasharray="2 3"/>`;
@@ -430,10 +430,10 @@
             // 设伏：进攻军成纵队沿道路行军，守军伏于两侧高地
             body += `<path d="M0 118 C80 100 160 136 240 112 S300 108 320 112" fill="none" stroke="#d8d2c6" stroke-width="12" stroke-linecap="round"/><path d="M0 118 C80 100 160 136 240 112 S300 108 320 112" fill="none" stroke="#fff" stroke-width="1" stroke-dasharray="4 4"/>`;
             body += `<path d="M40 70 Q90 18 150 62 Q190 30 240 68Z" fill="#e9ecdf" stroke="#c7ccb6"/><path d="M70 168 Q130 196 200 160 Q240 190 290 166Z" fill="#e9ecdf" stroke="#c7ccb6"/>`;
-            const col = [fa.left, fa.center, fa.right, fa.rear];
+            const col = [fa['left'], fa['center'], fa['right'], fa['rear']];
             col.forEach((b, i) => { body += block(30 + i * 68, 106 + (i % 2 ? 6 : -4), 58, 18, ca, b, { fade: loseA, sub: false }); });
-            body += block(96, 44, 84, 18, cd, { n: Math.round((fd.center.n + fd.left.n)), units: [], cav: fd.left.cav, standing: fd.center.standing }, { label: '伏兵', dash: pre, fade: loseD, sub: false });
-            body += block(176, 164, 84, 18, cd, { n: Math.round(fd.right.n + fd.rear.n), units: [], cav: fd.right.cav }, { label: '伏兵', dash: pre, fade: loseD, sub: false });
+            body += block(96, 44, 84, 18, cd, { n: Math.round((fd['center'].n + fd['left'].n)), units: [], cav: fd['left'].cav, standing: fd['center'].standing }, { label: '伏兵', dash: pre, fade: loseD, sub: false });
+            body += block(176, 164, 84, 18, cd, { n: Math.round(fd['right'].n + fd['rear'].n), units: [], cav: fd['right'].cav }, { label: '伏兵', dash: pre, fade: loseD, sub: false });
             body += arrow('M140 64 L136 98', kd) + arrow('M214 164 L206 128', kd);
             body += sideTag(8, 16, cd, `守 · ${nd}`) + sideTag(8, 212, ca, `攻 · ${na}`);
             caption.push('野战', '设伏截击');
@@ -445,14 +445,14 @@
         const bw = 82, bh = 22, gx = [16, W / 2 - bw / 2, W - 16 - bw], dy = 64, ay = pre ? 162 : 146, clash = (dy + bh + 10 + ay - 14) / 2;
         // 守方面朝下：画面左边是守方右翼
         const dfade = loseD, dash = surprise && !done;
-        body += block(W / 2 - bw / 2, 18, bw, 18, cd, fd.rear, { label: '后军', dash, fade: dfade, sub: false });
-        body += block(gx[0], dy, bw, bh, cd, fd.right, { label: '右翼', dash, fade: dfade });
-        body += block(gx[1], dy, bw, bh, cd, fd.center, { label: '中军', dash, fade: dfade });
-        body += block(gx[2], dy, bw, bh, cd, fd.left, { label: '左翼', dash, fade: dfade });
-        body += block(gx[0], ay, bw, bh, ca, fa.left, { label: '左翼', fade: loseA });
-        body += block(gx[1], ay, bw, bh, ca, fa.center, { label: '中军', fade: loseA });
-        body += block(gx[2], ay, bw, bh, ca, fa.right, { label: '右翼', fade: loseA });
-        body += block(W / 2 - bw / 2, ay + 52, bw, 18, ca, fa.rear, { label: raid ? '后军 · 辎重' : '后军', fade: loseA, sub: false });
+        body += block(W / 2 - bw / 2, 18, bw, 18, cd, fd['rear'], { label: '后军', dash, fade: dfade, sub: false });
+        body += block(gx[0], dy, bw, bh, cd, fd['right'], { label: '右翼', dash, fade: dfade });
+        body += block(gx[1], dy, bw, bh, cd, fd['center'], { label: '中军', dash, fade: dfade });
+        body += block(gx[2], dy, bw, bh, cd, fd['left'], { label: '左翼', dash, fade: dfade });
+        body += block(gx[0], ay, bw, bh, ca, fa['left'], { label: '左翼', fade: loseA });
+        body += block(gx[1], ay, bw, bh, ca, fa['center'], { label: '中军', fade: loseA });
+        body += block(gx[2], ay, bw, bh, ca, fa['right'], { label: '右翼', fade: loseA });
+        body += block(W / 2 - bw / 2, ay + 52, bw, 18, ca, fa['rear'], { label: raid ? '后军 · 辎重' : '后军', fade: loseA, sub: false });
         if (pre) {
             body += arrow(`M${W / 2} ${ay - 8} L${W / 2} ${clash + 6}`, ka, { dash: true });
             body += `<text x="${W / 2 + 8}" y="${clash + 12}" class="fb-note">行军中 · 尚未接敌</text>`;

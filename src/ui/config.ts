@@ -257,7 +257,7 @@
                 const cut = r.cutCells;
                 if (r.k !== 'cut' || !Number.isInteger(cut?.width) || cut.width < 2 || cut.width > 10000 ||
                     !Array.isArray(cut.cells) || cut.cells.length > 2000 ||
-                    cut.cells.some((c: any) => !Number.isInteger(c) || c < 0 || c >= cut.width * cut.width / 2))
+                    cut.cells.some((c: unknown) => !Number.isInteger(c) || (c as number) < 0 || (c as number) >= cut.width * cut.width / 2))
                     throw new Error('河流截断位置无效');
             }
             if (r.outlet !== undefined) {
@@ -546,7 +546,7 @@
         {
             let y = cu('age', 'year');
             if (y === undefined) {
-                const r2 = mulberry(st.seed ^ 0x2545f491), rg = AGE[a.age] || AGE.preind;
+                const r2 = mulberry(st.seed ^ 0x2545f491), rg = AGE[a.age] || AGE['preind'];
                 y = rg[0] + r2() * (rg[1] - rg[0]);
             }
             out.endYear = Math.round(Math.max(AGE_MIN, Math.min(AGE_MAX, y)));
@@ -585,7 +585,7 @@
         return st.earthReference === true ? 'earth:' + encode({ ...st, earthReference: false }) : encode(st);
     }
     function popRangeBounds(st: { a?: Record<string, string>; popLo?: unknown; popHi?: unknown }): [number, number] {
-        const eraIdx = ({ A: 0, B: 1, C: 2 } as Record<string, number>)[st?.a?.era || 'B'] ?? 1;
+        const eraIdx = ({ A: 0, B: 1, C: 2 } as Record<string, number>)[st?.a?.['era'] || 'B'] ?? 1;
         const range = ERA_RANGE[eraIdx] || ERA_RANGE[1];
         const rawLo = st.popLo !== null && st.popLo !== undefined && st.popLo !== '' ? Number(st.popLo) : NaN;
         const rawHi = st.popHi !== null && st.popHi !== undefined && st.popHi !== '' ? Number(st.popHi) : NaN;
@@ -599,9 +599,9 @@
         const cj = (Object.entries(st.custom || {}) as [string, { on?: boolean; v?: Record<string, unknown> }][]).filter(([, o]) => o.on).map(([q, o]) => q + ':' + Object.entries(o.v || {}).map(([k, v]) => k + '=' + v).join(',')).join(';');
         const poiP = normalizePoi(st.poi);
         const poiTag = Object.keys(POI_DEFAULTS).some(k => poiP[k] !== POI_DEFAULTS[k])
-            ? 'w' + [poiP.workScale, poiP.wonderDensity, poiP.wonderSurvival, poiP.wonderMyth].join('-') : '';
+            ? 'w' + [poiP['workScale'], poiP['wonderDensity'], poiP['wonderSurvival'], poiP['wonderMyth']].join('-') : '';
         const popTag = st.popMode === 'range' ? (() => { const [lo, hi] = popRangeBounds(st); return `p${lo}-${hi}`; })() : '';
-        const x = [cj ? 'u' + encodeURIComponent(cj) : '', popTag, st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.filter(k => k !== 'm' || r.m).map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st)), poiTag].filter(Boolean).join('~');
+        const x = [cj ? 'u' + encodeURIComponent(cj) : '', popTag, st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.filter(k => k !== 'm' || r['m']).map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st)), poiTag].filter(Boolean).join('~');
         const q = new URLSearchParams({ w: ans, s: st.seed });
         if (st.res)
             q.set('r', st.res);

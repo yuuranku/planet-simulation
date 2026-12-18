@@ -323,7 +323,7 @@ type CivicFrame = {
     F.R = (a0_: number, a1_: number, b0_: number, b1_: number) => [...F.P(a0_, b0_), ...F.P(a1_, b0_), ...F.P(a1_, b1_), ...F.P(a0_, b1_)];
     return F;
   }
-  function strongholdPlan(block: any, poly: number[], wood: boolean): any {
+  function strongholdPlan(block: any, poly: number[], wood: boolean) {
     const layout = strongholdCore(block, poly, wood);
     return layout && (block.stronghold === "keep" ? layout : finishFortWard(layout, block, poly, wood));
   }
@@ -671,7 +671,7 @@ type CivicFrame = {
     const snap: Record<string, number> = {};
     for (const k of ["lots", "lotOff", "lotKind", "yards", "yardKind", "walls", "trees", "parts"]) snap[k] = o[k].length;
     const ok = instLayout(c, poly, role, F);
-    if (!ok || o.parts.length === snap.parts) {
+    if (!ok || o.parts.length === snap['parts']) {
       for (const k in snap) o[k].length = snap[k];
       return false;
     }
@@ -705,11 +705,11 @@ type CivicFrame = {
       // 马群活动范围留在能够居中查看的城图内侧，避开远景林冠的混合带。
       if (Math.hypot(x,y) + r > half * .61 || site.wet(x,y,r) || site.slopeAt(x,y) > .16) continue;
       const land = landAt(x,y);
-      if (land !== COVER.meadow && (open || i < 420 || land !== COVER.barren)) continue;
+      if (land !== COVER['meadow'] && (open || i < 420 || land !== COVER['barren'])) continue;
       if (fields.some((f: any) => Math.hypot(x - f.x, y - f.y) < f.r + r + reach * (i < 230 ? .48 : .16))) continue;
       if (!open && i < 120 && !site.segDry(M[0],M[1],x,y,0,9)) continue;
       const poly = box(x, y, Math.cos(angle), Math.sin(angle), a * 2, b * 2);
-      if (open && poly.some((u: number,k: number) => !(k%2) && landAt(u,poly[k+1]) !== COVER.meadow)) continue;
+      if (open && poly.some((u: number,k: number) => !(k%2) && landAt(u,poly[k+1]) !== COVER['meadow'])) continue;
       if (!site.polyDry(poly, 3, 4) || nearRoad(poly, 4) || precinctOverlap(precincts, poly)) continue;
       if (blocks.some(({bbox:q, poly:p}: any) => q[0] < x+r && q[1] < y+r && q[2] > x-r && q[3] > y-r &&
         (pointInPoly(x,y,p) || rimDistance([x,y],p) < r))) continue;

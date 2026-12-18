@@ -360,8 +360,8 @@
             const proj = GWor.Borders.projectLayers(res, landMask(), P.W, [topic]);
             // 单图假设只供地图消费。城市、国家及历史记录继续引用本世界的字典。
             const theme = w[topic + 'Theme'] = { [topic]: res[topic], [topic + 'F']: proj[topic], [topic + 's']: res[topic + 's'] };
-            if (topic === 'culture') theme.civInf = null;
-            if (topic === 'language') theme.langInf = null;
+            if (topic === 'culture') theme['civInf'] = null;
+            if (topic === 'language') theme['langInf'] = null;
             return;
         }
         if (topic === 'species') {
@@ -456,8 +456,8 @@
                     Cv.provinceF = GWor.Borders.provinceBoundaries(P, Hy, Cv.countryF, rp.province, rp.provinces,
                         Cv.cities, sSeed, new Int16Array(Cv.countryF.length));
                     Cv.cities = Cv.cities.map((c: Record<string, unknown>) => {
-                        const city: Record<string, unknown> = { ...c, prov: Cv.provinceF[Math.floor(Number(c.y)) * P.W + Math.floor(Number(c.x))] };
-                        delete city.seat;
+                        const city: Record<string, unknown> = { ...c, prov: Cv.provinceF[Math.floor(Number(c['y'])) * P.W + Math.floor(Number(c['x']))] };
+                        delete city['seat'];
                         return city;
                     });
                     GWor.HistoryApply.bindProvinceSeats(Cv,P,rp.provinces,true);
@@ -489,10 +489,10 @@
                 Cv.provinces = plan.provinces;
                 Cv.stats.provinces = plan.provinces.length;
                 Cv.cities = (Cv.cities || []).map((c: Record<string, unknown>) => {
-                    const cx = ((Math.floor(Number(c.x)) % P.W) + P.W) % P.W;
-                    const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c.y))));
+                    const cx = ((Math.floor(Number(c['x'])) % P.W) + P.W) % P.W;
+                    const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c['y']))));
                     const city: Record<string, unknown> = { ...c, prov: Cv.provinceF[cy * P.W + cx] };
-                    delete city.seat;
+                    delete city['seat'];
                     return city;
                 });
                 const seatScores: ArrayLike<number> | undefined = plan.seatScores;
@@ -502,17 +502,17 @@
                     let bestIdx = -1, bestRank = -Infinity;
                     for (let ci = 0; ci < Cv.cities.length; ci++) {
                         const c = Cv.cities[ci] as Record<string, unknown>;
-                        if (!c || c.tier === 'site' || c.country !== pv.country || c.prov !== i)
+                        if (!c || c['tier'] === 'site' || c['country'] !== pv.country || c['prov'] !== i)
                             continue;
-                        const cx = ((Math.floor(Number(c.x)) % P.W) + P.W) % P.W;
-                        const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c.y))));
+                        const cx = ((Math.floor(Number(c['x'])) % P.W) + P.W) % P.W;
+                        const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c['y']))));
                         if (Cv.countryF[cy * P.W + cx] !== pv.country)
                             continue;
                         const coarseCell = (cy >> 1) * Cv.W + (cx >> 1);
-                        const rank = (c.capital === pv.country ? 1e15 : 0)
+                        const rank = (c['capital'] === pv.country ? 1e15 : 0)
                             + (coarseCell === pv.cell ? 1e12 : 0)
                             + (Number(seatScores?.[coarseCell]) || 0) * 1e6
-                            + (Number(c.pop) || 0);
+                            + (Number(c['pop']) || 0);
                         if (rank > bestRank) {
                             bestRank = rank;
                             bestIdx = ci;
@@ -622,7 +622,7 @@
                 if (used[s0])
                     continue;
                 used[s0] = 1;
-                const walk = (x: number, y: number): any => { const pts: any[] = []; for (;;) {
+                const walk = (x: number, y: number) => { const pts: any[] = []; for (;;) {
                     const l = adj.get(key(x, y));
                     let nx = -1;
                     for (const s of l)

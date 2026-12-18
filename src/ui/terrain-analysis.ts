@@ -72,9 +72,9 @@ declare const Timeline: any;
       water[i] = terrain[i] <= 0 || lake[i] !== 0 ? 1 : 0;
       if (water[i] === 0) landN++;
     }
-    function components(target: any, land8: any) {
+    function components(target: number, land8: boolean) {
       const labels = new Int32Array(cells);
-      const stack: any[] = [];
+      const stack: number[] = [];
       let componentsCount = 0, largest = 0, largestSize = 0;
       for (let seed = 0; seed < cells; seed++) {
         if (water[seed] !== target || labels[seed] !== 0) continue;
@@ -83,12 +83,12 @@ declare const Timeline: any;
         stack.push(seed);
         let size = 0;
         while (stack.length) {
-          const cell = stack.pop();
+          const cell = stack.pop()!;
           if (!land8 && lake[cell] === 0) size++;
           const x = cell % W;
           const east = x + 1 === W ? cell - x : cell + 1;
           const west = x === 0 ? cell + W - 1 : cell - 1;
-          const visit = (neighbor: any) => {
+          const visit = (neighbor: number) => {
             if (water[neighbor] === target && labels[neighbor] === 0) {
               labels[neighbor] = componentsCount;
               stack.push(neighbor);
@@ -170,7 +170,7 @@ declare const Timeline: any;
       try {
         const loaded = await loadWasmTa(wasmUrl);
         const ex = loaded.instance.exports;
-        if (!ex.memory || ['terrain_prepare','terrain_buffer','terrain_analyze'].some(n => typeof ex[n] !== 'function'))
+        if (!ex['memory'] || ['terrain_prepare','terrain_buffer','terrain_analyze'].some(n => typeof ex[n] !== 'function'))
           throw new Error("地形分析模块版本不匹配");
         if (typeof Hydro !== "undefined" && Hydro.bindPriorityFlood) Hydro.bindPriorityFlood(loaded.instance);
         if (typeof AtlasCoastField !== "undefined" && AtlasCoastField.bind) AtlasCoastField.bind(loaded.instance);

@@ -13,7 +13,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
     const SVG_NS = "http://www.w3.org/2000/svg";
     const VALID_ERAS = new Set(["tribal", "ancient", "medieval", "early-modern", "preindustrial", "industrial", "contemporary"]);
     /* Return detached geometry for the selected city on the atlas. */
-    function render(recipe: any, { grid, clipPrefix = "city-detail", cityPlan, origin = { column: 0, row: 0 } }: any = {}): any {
+    function render(recipe: any, { grid, clipPrefix = "city-detail", cityPlan, origin = { column: 0, row: 0 } }: any = {}) {
         return cityNode(recipe, normalizeGrid(grid), clipPrefix, cityPlan, origin);
     }
     function cityRequest(recipe: any, options: any = {}): any {
@@ -651,7 +651,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
     }
     const wallMiterLimit = Math.SQRT2;
     function defenceWallWidth(widths: Record<string, number>, layer: string = 'outer'): number {
-        return widths.collector * (layer === 'inner' ? 3.1 : 2.6);
+        return widths['collector'] * (layer === 'inner' ? 3.1 : 2.6);
     }
     // A span subdivision is not a new wall end. Keep original coordinates and
     // join only shared vertices; finite gate openings remain separate runs.
@@ -1524,7 +1524,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         const widths = streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns);
         request.defenceWidths = widths;
         const metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns);
-        const roadGap = widths.arterial * metric / radiusKm * 0.58;
+        const roadGap = widths['arterial'] * metric / radiusKm * 0.58;
         const targetBlocks = character.small ? Math.max(8, Math.min(128, Math.round(character.buildingCount / 6))) : Math.max(25, Math.min(235, Math.round(character.buildingCount / character.morphology.householdsPerBlock)));
         const targetArea = Math.PI / (targetBlocks * (tribal ? 0.48 : 1));
         const groundForm = request.recipe.localSite?.form;
@@ -1709,7 +1709,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         const publicSpaces = createPublicSpaces(request, metric, streets, districtPolygons, publicConstraints);
         const { plazas, landmarks } = publicSpaces;
         request.masonryGroups = [...wardPlan.wards.map((ward: any) => ({ walls: ward.walls, width: .0012 / metric })),
-            ...plazas.filter((plaza: any) => plaza.precinct).map((plaza: any) => ({ walls: plaza.walls, width: widths.collector * 1.9 }))];
+            ...plazas.filter((plaza: any) => plaza.precinct).map((plaza: any) => ({ walls: plaza.walls, width: widths['collector'] * 1.9 }))];
         const defence = request.recipe.localSite?.gates ? request.recipe.localSite :
             planDefences(request, walled ? districtPolygons : [], walled ? innerEnclosures : [], streets, plazas, widths, metric, defenceGeometry);
         const wallSpans = defence.wallSpans || [], innerWallSpans = defence.innerWallSpans || [], gateStreets = defence.gateStreets || [], gates = (defence.gates || []).map((gate: any) => {
@@ -1723,7 +1723,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         });
         request.defenceGates = gates;
         fitWardOpenings(wardPlan.wards, transportSurfaceRoutes(request, widths).concat(streets.concat(gateStreets).filter(street => street.access && !street.ward).map(street => ({ points: street.points,
-            halfWidthKm: (widths[street.kind] || widths.local) * metric * .5 })), gates.map((gate: any) => ({ points: gate.passage, halfWidthKm: widths.arterial * metric * .5 }))), request);
+            halfWidthKm: (widths[street.kind] || widths['local']) * metric * .5 })), gates.map((gate: any) => ({ points: gate.passage, halfWidthKm: widths['arterial'] * metric * .5 }))), request);
         const walls = wallSpans.flatMap((span: any) => wallSegmentsWithGates(span[0], span[1], gates.filter((g: any) => g.layer === 'outer'), request));
         const innerWalls = innerWallSpans.flatMap((span: any) => wallSegmentsWithGates(span[0], span[1], gates.filter((g: any) => g.layer === 'inner' || g.sharedLayers?.includes('inner')), request));
         const protectedStreets = streetsClearOfWalls(streets, [...walls, ...innerWalls], request, widths);
@@ -1771,13 +1771,13 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         const fortress = defensiveEra && fortifiedSite && (!request.plannedCity?.governmentCenter || ['fortress', 'pass'].includes(request.recipe.siteType))
             ? createFortress(fortressParcels, request, toWorld, radiusKm, streets, plazas, publicConstraints) : null;
         if (fortress) {
-            request.masonryGroups.push({ walls: fortress.walls, width: widths.collector * 2.3 });
-            request.masonryTowers = fortress.towers.map((points: any) => ({ points, border: widths.local * metric * .2 }));
+            request.masonryGroups.push({ walls: fortress.walls, width: widths['collector'] * 2.3 });
+            request.masonryTowers = fortress.towers.map((points: any) => ({ points, border: widths['local'] * metric * .2 }));
         }
         const barbicans: any[] = []; // 星球推演：不设瓮城（城门外伸出的方盒在小比例尺下显得怪）
-        request.masonryGroups.push(...barbicans.map(court => ({ walls: court.walls, width: widths.collector * 2.8 })));
-        fitWardOpenings(wardPlan.wards, barbicans.map(court => ({ points: court.access, halfWidthKm: widths.arterial * metric * .5 }))
-            .concat(fortress ? [{ points: fortress.access, halfWidthKm: widths.collector * metric * .5 }] : []), request);
+        request.masonryGroups.push(...barbicans.map(court => ({ walls: court.walls, width: widths['collector'] * 2.8 })));
+        fitWardOpenings(wardPlan.wards, barbicans.map(court => ({ points: court.access, halfWidthKm: widths['arterial'] * metric * .5 }))
+            .concat(fortress ? [{ points: fortress.access, halfWidthKm: widths['collector'] * metric * .5 }] : []), request);
         if (fortress)
             streets.push({ id: 'fortress-access', kind: "collector", points: fortress.access, access: true, fortressAccess: true });
         joinStreetLanes(streets, request, widths, plazas, fortress, [], [...walls, ...innerWalls]);
@@ -1870,8 +1870,8 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                 lots.push({ polygon: occupied, channel: parcel.channel + 30000 });
             else
                 subdivideLots(occupied, 0, parcel.channel + 30000);
-            const lotBounds = { west: Math.min(...worldDistrict.map((p: CityDetailPt) => p.column)) - widths.arterial * 3, east: Math.max(...worldDistrict.map((p: CityDetailPt) => p.column)) + widths.arterial * 3,
-                north: Math.min(...worldDistrict.map((p: CityDetailPt) => p.row)) - widths.arterial * 3, south: Math.max(...worldDistrict.map((p: CityDetailPt) => p.row)) + widths.arterial * 3 };
+            const lotBounds = { west: Math.min(...worldDistrict.map((p: CityDetailPt) => p.column)) - widths['arterial'] * 3, east: Math.max(...worldDistrict.map((p: CityDetailPt) => p.column)) + widths['arterial'] * 3,
+                north: Math.min(...worldDistrict.map((p: CityDetailPt) => p.row)) - widths['arterial'] * 3, south: Math.max(...worldDistrict.map((p: CityDetailPt) => p.row)) + widths['arterial'] * 3 };
             const parcelStreets = streets.filter(s => s.points.some((p: CityDetailPt, i: number) => i && Math.max(p.column, s.points[i - 1].column) >= lotBounds.west
                 && Math.min(p.column, s.points[i - 1].column) <= lotBounds.east && Math.max(p.row, s.points[i - 1].row) >= lotBounds.north && Math.min(p.row, s.points[i - 1].row) <= lotBounds.south));
             const parcelRoadIndex = character.mobile ? null : streetClearanceIndex(parcelStreets, widths, request.center, .05 / metric), roadIndexLot = (points: any) => parcelRoadIndex?.intersects(points);
@@ -1902,7 +1902,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                     const { points } = home;
                     if (fortress && polygonsOverlap(points, fortress.clearancePoints))
                         continue;
-                    if (protectedRoutes.some(route => polygonNearRoute(points, route.points, (route.kind === "collector" ? widths.collector : widths.arterial) * 0.75)))
+                    if (protectedRoutes.some(route => polygonNearRoute(points, route.points, (route.kind === "collector" ? widths['collector'] : widths['arterial']) * 0.75)))
                         continue;
                     if (plazas.some((plaza: any) => polygonsOverlap(points, plaza.points)))
                         continue;
@@ -1988,7 +1988,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             })), [{ column: building.points.reduce((sum: number, p: CityDetailPt) => sum + p.column, 0) / building.points.length,
                     row: building.points.reduce((sum: number, p: CityDetailPt) => sum + p.row, 0) / building.points.length }]).every((point: any) => wallDomainContains(point, housingWallDomain)))
             && !reservations.some((points: any) => polygonsOverlap(building.points, points))
-            && ![...housingWalls, ...innerWalls].some(wall => polygonNearRoute(building.points, wall, widths.collector * 1.8))
+            && ![...housingWalls, ...innerWalls].some(wall => polygonNearRoute(building.points, wall, widths['collector'] * 1.8))
             && !roadIndex.intersects(building.points));
         rural.houses = rural.houses.filter((house: any) => !barbicans.some(b => polygonsOverlap(house.points, b.points)));
         nameStreets(safeStreets, request);
@@ -2018,7 +2018,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         for (const moat of moats)
             moat.crossings = ditchCrossings(moat, safeStreets, request);
         const farmland = (request.recipe.localSite?.farmland || []).filter((field: any) => !request.recipe.harbor?.reservedLand || !polygonsOverlap(field.points, request.recipe.harbor.reservedLand))
-            .filter((field: any) => !rural.lanes.some((lane: any) => polygonNearRoute(field.points, lane, widths.local * 1.2))
+            .filter((field: any) => !rural.lanes.some((lane: any) => polygonNearRoute(field.points, lane, widths['local'] * 1.2))
             && !rural.houses.some((house: any) => polygonsOverlap(field.points, house.yard)));
         const trees = global.WorldAtlasCitySite.clearTreeCrowns(request.recipe, safeStreets.concat(rural.lanes.map((points: any) => ({ kind: 'local', points }))), [...safeBuildings.map(building => building.plotPoints || building.points), ...rural.houses.map((home: any) => home.yard),
             ...plazas.map((plaza: any) => plaza.points), ...landmarks.map((landmark: any) => landmark.points)]);
@@ -2275,7 +2275,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                     const len = Math.hypot(dx * m.column, dy * m.row), half = moat.widthMetres * .8 / 1000;
                     if (len < 1e-12)
                         continue;
-                    const center = { column: a.column + dx * t, row: a.row + dy * t }, widthMetres = (widths[street.kind] || widths.collector) * metric * 1000;
+                    const center = { column: a.column + dx * t, row: a.row + dy * t }, widthMetres = (widths[street.kind] || widths['collector']) * metric * 1000;
                     if (crossings.some(crossing => crossing.streetId === street.id && Math.hypot((crossing.center.column - center.column) * m.column, (crossing.center.row - center.row) * m.row) < 1e-7))
                         continue;
                     crossings.push({ streetId: street.id, center, widthMetres, points: [-1, 1].map(sign => ({ column: center.column + dx / len * half * sign, row: center.row + dy / len * half * sign })) });
@@ -2686,7 +2686,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                     const a = toMetres(start), b = toMetres(end), dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
                     if (length < houseWidth[0])
                         continue;
-                    const u = { x: dx / length, y: dy / length }, baseNormal = { x: -u.y, y: u.x }, roadWidth = (widths[street.kind] || widths.local) * gridMetric * 1000;
+                    const u = { x: dx / length, y: dy / length }, baseNormal = { x: -u.y, y: u.x }, roadWidth = (widths[street.kind] || widths['local']) * gridMetric * 1000;
                     for (const side of [-1, 1]) {
                         const salt = channel + streetIndex * 7919 + segment * 131 + (side + 1) * 191, normal = { x: baseNormal.x * side, y: baseNormal.y * side }, at = (x: number, y: number) => ({ column: origin.column + (a.x + u.x * x + normal.x * y) / metric.column / 1000,
                             row: origin.row + (a.y + u.y * x + normal.y * y) / metric.row / 1000 }), projected = local.map((p: CityDetailXY) => ({ x: (p.x - a.x) * u.x + (p.y - a.y) * u.y, y: (p.x - a.x) * normal.x + (p.y - a.y) * normal.y }));
@@ -3416,8 +3416,8 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                     ...(kind === 'castle' ? { keep: square({ x: center.x - radius * 0.12, y: center.y - radius * 0.1 }, radius * 0.33).map(toWorld) } : {}),
                 };
                 const widths = streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns), metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns);
-                fortress.walls = fitWallOpenings(fortress.walls, [{ points: fortress.access, halfWidthKm: widths.collector * metric * .5 + .001 }], widths.collector * 2.3, request);
-                if (masonryBlocksTransport(fortress.walls, widths.collector * 2.3, request, widths, fortress.towers.map(points => ({ points, border: widths.local * metric * .2 }))))
+                fortress.walls = fitWallOpenings(fortress.walls, [{ points: fortress.access, halfWidthKm: widths['collector'] * metric * .5 + .001 }], widths['collector'] * 2.3, request);
+                if (masonryBlocksTransport(fortress.walls, widths['collector'] * 2.3, request, widths, fortress.towers.map(points => ({ points, border: widths['local'] * metric * .2 }))))
                     continue;
                 if (moatEligible)
                     return fortress;
@@ -3451,7 +3451,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         return plots;
     }
     function publicBuildingConstraints(request: any, districts: any, innerEnclosures: any, defence: any): any {
-        const { m } = defenceMetric(request), metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns), widths = streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns), physical = (p: any) => ({ x: (p.column - request.center.column) * m.column, y: (p.row - request.center.row) * m.row }), world = (p: any) => ({ column: request.center.column + p.x / m.column, row: request.center.row + p.y / m.row }), route = (p: any) => ({ column: p.x, row: p.y }), ground = districts.map((polygon: any) => polygon.map(physical)), innerGround = innerEnclosures.map((polygon: any) => polygon.map(physical)), walls = [...defence.wallSpans, ...defence.innerWallSpans].map(span => span.map((p: any) => route(physical(p)))), wallClearance = Math.max(.008, widths.collector * metric * 1.55) + .004, roads = [...(request.recipe.transport?.corridors || []).filter((road: any) => request.recipe.localSite?.gates || road.kind === 'rail'),
+        const { m } = defenceMetric(request), metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns), widths = streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns), physical = (p: any) => ({ x: (p.column - request.center.column) * m.column, y: (p.row - request.center.row) * m.row }), world = (p: any) => ({ column: request.center.column + p.x / m.column, row: request.center.row + p.y / m.row }), route = (p: any) => ({ column: p.x, row: p.y }), ground = districts.map((polygon: any) => polygon.map(physical)), innerGround = innerEnclosures.map((polygon: any) => polygon.map(physical)), walls = [...defence.wallSpans, ...defence.innerWallSpans].map(span => span.map((p: any) => route(physical(p)))), wallClearance = Math.max(.008, widths['collector'] * metric * 1.55) + .004, roads = [...(request.recipe.transport?.corridors || []).filter((road: any) => request.recipe.localSite?.gates || road.kind === 'rail'),
             ...(request.recipe.localSite?.gates ? request.recipe.localSite.ruralRoads || [] : [])].map(road => ({
             points: road.points.map((p: any) => route(physical(p))), width: widths[road.local ? 'collector' : 'arterial'] * metric * .6
         }));
@@ -3491,7 +3491,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                     && !(request.recipe.localSite?.railwayStations || []).some((station: any) => polygonsOverlap(edge, station.points));
             },
             access(points: any) {
-                const half = widths.collector * metric * .6;
+                const half = widths['collector'] * metric * .6;
                 for (let i = 1; i < points.length; i++) {
                     const a = physical(points[i - 1]), b = physical(points[i]), dx = b.x - a.x, dy = b.y - a.y, length = Math.hypot(dx, dy);
                     if (length < 1e-9)
@@ -3757,7 +3757,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                         if (!interior.every(p => districts.some((d: any) => containsPoint(d.map((q: CityDetailPt) => ({ x: q.column, y: q.row })), { x: p.column, y: p.row })))
                             || !fitsGround(candidate)
                             || plazas.some(p => polygonsOverlap(square, p.points))
-                            || streets.some((s: any) => s.authoritative && polygonNearRoute(square, s.points, streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns).arterial)))
+                            || streets.some((s: any) => s.authoritative && polygonNearRoute(square, s.points, streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns)['arterial'])))
                             continue;
                         chosen = { ...candidate, precinct: true };
                         break;
@@ -3780,7 +3780,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                     if (!square.every(p => containsPoint(parcel.points.map((q: CityDetailPt) => ({ x: q.column, y: q.row })), { x: p.column, y: p.row }))
                         || !fitsGround(candidate)
                         || plazas.some(p => polygonsOverlap(square, p.points))
-                        || streets.some((street: any) => polygonNearRoute(square, street.points, streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns).collector)))
+                        || streets.some((street: any) => polygonNearRoute(square, street.points, streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns)['collector'])))
                         continue;
                     chosen = { ...candidate, precinct: palace };
                     break;
@@ -3794,7 +3794,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             used.add(chosen.index);
             placedKinds.add(kind);
             const name = character.prefix + civicName;
-            const civicWidths = streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns), gateHalf = civicWidths.arterial * metric * 1.2, distance = (a: CityDetailPt, b: CityDetailPt) => Math.hypot((b.column - a.column) * m.column, (b.row - a.row) * m.row);
+            const civicWidths = streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns), gateHalf = civicWidths['arterial'] * metric * 1.2, distance = (a: CityDetailPt, b: CityDetailPt) => Math.hypot((b.column - a.column) * m.column, (b.row - a.row) * m.row);
             const wallPieces = square.flatMap((p, i) => {
                 const z = square[(i + 1) % square.length], q = nearestPoint(chosen.gate, p, z);
                 if (Math.hypot(q.row - chosen.gate.row, q.column - chosen.gate.column) > 1e-8)
@@ -3803,14 +3803,14 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                 const at = (v: number) => ({ column: p.column + (z.column - p.column) * v, row: p.row + (z.row - p.row) * v });
                 return [[p, at(t - delta)], [at(t + delta), z]];
             });
-            if (chosen.precinct && masonryBlocksTransport(wallPieces, civicWidths.collector * 1.9, request, civicWidths))
+            if (chosen.precinct && masonryBlocksTransport(wallPieces, civicWidths['collector'] * 1.9, request, civicWidths))
                 continue;
             plazas.push({ points: square, role: core.role, name, compoundId: 'compound-' + coreIndex, nameType: kind, nameSuffix: civicName, market: kind === 'market-hall' || kind === 'village-market', precinct: chosen.precinct,
                 phase: mechanisms.multiPhase && core.marketSide === '旧城' ? 'historic-core' : mechanisms.multiPhase ? 'preindustrial-extension' : null,
                 walls: wallPieces, gate: chosen.gate, design: palace ? design.family : null });
             if (chosen.precinct) {
                 // Reserve the entire civic compound before walls, houses and lanes.
-                const setback = civicWidths.collector * metric * (1.9 * .5 + .5) + .001, ring = expandConvexPolygon(square.map(p => ({ x: (p.column - center.column) * m.column, y: (p.row - center.row) * m.row })), setback)
+                const setback = civicWidths['collector'] * metric * (1.9 * .5 + .5) + .001, ring = expandConvexPolygon(square.map(p => ({ x: (p.column - center.column) * m.column, y: (p.row - center.row) * m.row })), setback)
                     .map(p => ({ column: center.column + p.x / m.column, row: center.row + p.y / m.row }));
                 const old = streets.splice(0);
                 streets.push(...old.flatMap((street: any) => streetOutsidePolygon(street, ring)));
@@ -3834,7 +3834,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             if (access && access.distance < Math.max(request.radiusRows, request.radiusColumns) * 0.5) {
                 streets.push({ id: 'public-access-' + coreIndex, kind: character.small ? "local" : "collector", points: access.points, access: true, plaza: true, palaceAccess: !!chosen.precinct });
                 if (chosen.precinct)
-                    plazas.at(-1).walls = fitWallOpenings(plazas.at(-1).walls, [{ points: access.points, halfWidthKm: civicWidths[character.small ? 'local' : 'collector'] * metric * .5 + .001 }], civicWidths.collector * 1.9, request);
+                    plazas.at(-1).walls = fitWallOpenings(plazas.at(-1).walls, [{ points: access.points, halfWidthKm: civicWidths[character.small ? 'local' : 'collector'] * metric * .5 + .001 }], civicWidths['collector'] * 1.9, request);
             }
             for (const [index, part] of parts.entries()) {
                 const points = componentPoints(chosen)[index];
@@ -4041,7 +4041,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
             const minimum = policy.minimum(center), bodies = towerMasonryPolygons(points, .000325, request);
             if (centers.some(other => distance(center, other.center) < Math.max(minimum, other.minimum))
                 || gates.some((gate: any) => distance(center, gate.center) < gate.widthKm + radius * Math.SQRT2 || gate.towers.some((tower: any) => polygonsOverlap(points, tower)))
-                || streets.some((street: any) => street.kind !== 'rail' && bodies.some((body: any) => polygonNearRoute(body, street.points.map(local), (widths[street.kind] || widths.local) * metric * .5)))
+                || streets.some((street: any) => street.kind !== 'rail' && bodies.some((body: any) => polygonNearRoute(body, street.points.map(local), (widths[street.kind] || widths['local']) * metric * .5)))
                 || masonryBlocksTransport([], 0, request, widths, [{ points, border: .000325 }])
                 || !completeWallTower(points, request))
                 return;
@@ -4234,7 +4234,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
         return result.length >= 3 ? result.concat([result[0]]) : closed;
     }
     function enclosureBoundary(enclosures: any, request: any): any {
-        const { m } = defenceMetric(request), local = (p: CityDetailPt) => [(p.column - request.center.column) * m.column, (p.row - request.center.row) * m.row], world = ([x, y]: any) => ({ column: request.center.column + x / 1e6 / m.column, row: request.center.row + y / 1e6 / m.row }), metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns), widths = streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns), minimumWidth = ((defenceWallWidth(widths) * .5 + widths.local * .5) * metric + .001) * 2e6, clearChord = (a: any, b: any) => {
+        const { m } = defenceMetric(request), local = (p: CityDetailPt) => [(p.column - request.center.column) * m.column, (p.row - request.center.row) * m.row], world = ([x, y]: any) => ({ column: request.center.column + x / 1e6 / m.column, row: request.center.row + y / 1e6 / m.row }), metric = gridCellKilometres(request.recipe, request.radiusRows, request.radiusColumns), widths = streetWidthsInGrid(request.recipe, request.radiusRows, request.radiusColumns), minimumWidth = ((defenceWallWidth(widths) * .5 + widths['local'] * .5) * metric + .001) * 2e6, clearChord = (a: any, b: any) => {
             const dx = b[0] - a[0], dy = b[1] - a[1], length = Math.hypot(dx, dy);
             if (length < 1)
                 return false;
@@ -5306,7 +5306,7 @@ type CityDetailBounds = { west: number; east: number; north: number; south: numb
                 valid.push([start, 1]);
             intervals = intervals.flatMap(([a, b]) => valid.map(([c, d]) => [Math.max(a, c), Math.min(b, d)]).filter(([a, b]) => b - a > 1e-10));
         }
-        const m = recipe.urban.gridCellKilometres, scalar = gridCellKilometres(recipe, recipe.urban.radiusRows, recipe.urban.radiusColumns), widths = streetWidthsInGrid(recipe, recipe.urban.radiusRows, recipe.urban.radiusColumns), kind = street.kind === 'road' ? (street.local ? 'collector' : 'arterial') : street.kind, halfWidth = (widths[kind] || widths.local) * scalar * .5;
+        const m = recipe.urban.gridCellKilometres, scalar = gridCellKilometres(recipe, recipe.urban.radiusRows, recipe.urban.radiusColumns), widths = streetWidthsInGrid(recipe, recipe.urban.radiusRows, recipe.urban.radiusColumns), kind = street.kind === 'road' ? (street.local ? 'collector' : 'arterial') : street.kind, halfWidth = (widths[kind] || widths['local']) * scalar * .5;
         // Only channel pieces whose reserved rectangle can reach this segment
         // are tested; the spatial index returns a superset, so results are exact.
         const exclusions = channelExclusionIndex(recipe), hc = halfWidth / m.column, hr = halfWidth / m.row;

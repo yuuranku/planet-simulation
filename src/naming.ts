@@ -77,10 +77,11 @@ interface NameGenApi {
 }
 
 interface NameGenScope {
-    NameGen: NameGenApi;
+    Math?: Math;
+    NameGen?: NameGenApi;
     CULTURE_LIBRARIES?: CultureLibraryInput[];
     CultureExt?: CultureExtApi;
-    Noise: { mulberry32(seed: number): NameRng };
+    Noise?: { mulberry32(seed: number): NameRng };
 }
 
 (function (G: NameGenScope) {
@@ -109,7 +110,7 @@ interface NameGenScope {
         // A newly drawn civilization has no historical library. Its stable ID
         // supplies one choice shared by every city, province and country pass.
         const group = LIBS.filter(l => l.cat === (culture.subsistence || 'agrarian'));
-        const pool = group.length ? group : LIBS, pick = G.Noise.mulberry32(seed ^ Math.imul(culture.id, 7919));
+        const pool = group.length ? group : LIBS, pick = G.Noise!.mulberry32(seed ^ Math.imul(culture.id, 7919));
         return pool[Math.floor(pick() * pool.length)];
     }
     function drawer(usedNames: Set<string>, nr: NameRng): NameDraw {
@@ -158,7 +159,7 @@ interface NameGenScope {
         return fortNameEnding; return (name: string): string => /[关堡塞寨砦城]$/.test(name) || name.endsWith(e) ? name : name + e; }; // 关名后缀取文化库的“要塞”后缀
     function makeFortName(lib: NameLib, used: Set<string>, rnd: NameRng): string {
         const ending = fortEndingOf(lib);
-        for (const base of (lib && lib.n && lib.n.cities) || []) {
+        for (const base of (lib && lib.n && lib.n['cities']) || []) {
             const name = ending(base);
             if (!used.has(name)) {
                 used.add(name);
@@ -170,10 +171,10 @@ interface NameGenScope {
     const NG_DIR = ['东', '西', '南', '北', '新', '上', '下', '大', '小', '内', '外', '中'];
     const ngEndCache = new WeakMap<object, NameEndings>();
     function ngEndings(lib: NameLib): NameEndings {
-        const key = lib.n?.provinces || lib;
+        const key = lib.n?.['provinces'] || lib;
         if (ngEndCache.has(key))
             return ngEndCache.get(key) as NameEndings;
-        const list = (lib.n && lib.n.provinces) || [], cnt = new Map();
+        const list = (lib.n && lib.n['provinces']) || [], cnt = new Map();
         for (const nm of list)
             for (const k of [1, 2])
                 if (nm.length > k + 1) {
@@ -200,7 +201,7 @@ interface NameGenScope {
         const pre = C.prefixes && C.prefixes.length ? C.prefixes : [''], suf = C.suffixes && C.suffixes.length ? C.suffixes : [''];
         const pick = (a: string[]): string => a[Math.floor(rnd() * a.length) % a.length] as string;
         // 自动词根（本库名称对半切出）：是否“单字国名”按本库国名（没有就按城名）的实际长度判断，不按切出来的半截长度
-        const refN = C.auto && lib && lib.n ? (lib.n.states && lib.n.states.length ? lib.n.states : lib.n.cities || []) : null;
+        const refN = C.auto && lib && lib.n ? (lib.n['states'] && lib.n['states'].length ? lib.n['states'] : lib.n['cities'] || []) : null;
         const avg = refN && refN.length ? refN.reduce((s, r) => s + [...r].length, 0) / refN.length - 0.5 : C.roots.reduce((s, r) => s + r.length, 0) / C.roots.length, single = avg < 1.5;
         const maxLen = opt.maxLen || (kind === 'state' ? (single ? 2 : 5) : kind === 'prov' ? (single ? 3 : 6) : single ? 3 : 6);
         const E: NameEndings = kind === 'prov' ? ngEndings(lib) : { ends: [], w: [], share: 0 };
@@ -249,4 +250,4 @@ interface NameGenScope {
     }
     G.NameGen = { make: makeName, fort: makeFortName, endings: ngEndings, libraries, draftLibrary, drawer, shortDraw, languageName,
     };
-})((typeof self !== 'undefined' ? self : this) as unknown as NameGenScope);
+})(typeof self !== 'undefined' ? self : globalThis);

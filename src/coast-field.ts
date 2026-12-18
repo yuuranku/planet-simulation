@@ -19,11 +19,13 @@ interface CoastFieldExports {
 }
 
 interface CoastFieldScope {
-    AtlasCoastField: {
+    Math?: Math;
+    AtlasCoastField?: {
         bind(instance: WebAssembly.Instance): void;
         bindFallback(): void;
         compute(draft: CoastFieldInput): CoastFieldBuffers;
     };
+    __atlasWasmTraps?: WeakMap<object, Set<() => void>>;
 }
 
 // JS 兜底内核：coast.rs 的直译，供 WASM 加载失败时降级，与 Rust 版逐数值对齐。
@@ -139,7 +141,8 @@ function makeJsCoastExports(): CoastFieldExports {
 }
 
 (() => {
-    const trapMap: WeakMap<object, Set<() => void>> = ((globalThis as any).__atlasWasmTraps ||= new WeakMap());
+    const scope: CoastFieldScope = globalThis;
+    const trapMap: WeakMap<object, Set<() => void>> = (scope.__atlasWasmTraps ||= new WeakMap());
     const registerTrap = (ex: object | null | undefined, fb: () => void) => {
         if (!ex || typeof ex !== "object") return;
         let set = trapMap.get(ex);
@@ -193,11 +196,11 @@ function makeJsCoastExports(): CoastFieldExports {
             return computeCoast(draft);
         }
     }
-    (globalThis as unknown as CoastFieldScope).AtlasCoastField = {
+    scope.AtlasCoastField = {
         bind(instance) {
             const raw = instance && instance.exports;
             // 导出不齐只降级本内核（JS 兜底），不抛错连坐同一实例上的其余内核。
-            if (!raw || !raw.memory || ["coast_prepare", "coast_buffer", "coast_run"].some(n => typeof raw[n] !== "function")) {
+            if (!raw || !raw['memory'] || ["coast_prepare", "coast_buffer", "coast_run"].some(n => typeof raw[n] !== "function")) {
                 fallbackCoast();
                 return;
             }

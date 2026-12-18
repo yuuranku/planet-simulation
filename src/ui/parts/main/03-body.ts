@@ -153,7 +153,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const routeOn = !(G.Timeline && G.Timeline.on); // 历史地图期间不画路线
         if (routeOn && tools.routeRes && tools.routeRes.pts) {
             const a = tools.routeRes.pts, pts = [];
-            for (let i: any = 0; i < a.length; i += 2)
+            for (let i = 0; i < a.length; i += 2)
                 pts.push([a[i], a[i + 1]]);
             line(pts, '#1a73e8', 3.5);
         }
@@ -1196,7 +1196,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
             const names = Object.fromEntries(Object.entries(oldNames).filter(([k]: any) => !/^(country|province|city|culture|language|religion):/.test(k)));
             if (worldName)
-                names.world = worldName;
+                names['world'] = worldName;
             const oldKey = G.Config.encode(oldState);
             const installed = G.PlayTrace?.begin('world.install');
             install(m, st, names, people, key, true);

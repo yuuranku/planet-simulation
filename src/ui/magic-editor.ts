@@ -12,7 +12,7 @@
         saltbasin:'内陆 · 需要整圈陆地',greatrift:'近海陆地 · 需要面向大海的出口',shatter:'近海山地 · 离岸约一个半径',
         storm:'无冰的海面', maelstrom:'无冰外海 · 水深超过 120 米',hub:'陆地或海面',fall:'河段上 · 避开源头和河口'
     };
-    const clamp=(x: any,a: any,b: any)=>Math.min(b,Math.max(a,x));
+    const clamp=(x: number,a: number,b: number)=>Math.min(b,Math.max(a,x));
     function limits(kind: any,W: any) {
         if(ancient[kind])return G.AncientPlacement.limits(ancient[kind],W);
         const t=points.includes(kind)?.003:['ember','frost','maelstrom'].includes(kind)?.018:.012;
@@ -159,7 +159,7 @@
             const list=$('[data-list]'), top=list.scrollTop;
             list.replaceChildren(...all.map((item: any,i: any)=>{
                 const b=document.createElement('button');
-                b.dataset.site=i;b.classList.toggle('on',i===sel);
+                b.dataset['site']=i;b.classList.toggle('on',i===sel);
                 b.textContent=(i+1)+'　'+name(item.kind);
                 const small=document.createElement('small');
                 small.textContent=Math.floor(item.x)+' , '+Math.floor(item.y);

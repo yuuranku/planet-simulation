@@ -543,7 +543,7 @@
                 const key = typeof intent.key === 'string' ? intent.key : fail('BAD_INTENT', 'rules 缺少 key');
                 const rawKey = key.startsWith('rule.') ? key.slice(5) : key;
                 const spec = M.describe(rawKey);
-                if (!spec || rawKey === 'preset.*' || rawKey.startsWith('preset.')) fail('BAD_INTENT', '未知或不可写规则 ' + rawKey);
+                if (spec?.scope !== 'simulation') fail('BAD_INTENT', '未知或不可写规则 ' + rawKey);
                 if (intent.op === 'remove') {
                     once('rules:' + rawKey);
                     if (!Object.hasOwn(draft.rules, rawKey)) fail('MISSING_RULE', '要移除的运行时规则不存在 ' + rawKey);
@@ -693,6 +693,7 @@
                     list.splice(at, 1);
                     draft.terrainPatches = list;
                 } else if (intent.op === 'set') {
+                    if (world.earthReference || world.terrainInput || world.creation) fail('BAD_INTENT', '地形补丁仅适用于程序生成的世界');
                     if (!json(intent.patch)) fail('BAD_INTENT', 'terrain 缺少 patch');
                     const p = intent.patch;
                     const x = p.x, y = p.y, radius = p.radius, delta = p.delta;
@@ -736,7 +737,10 @@
             dirty.add('state');
         }
         if (output.panel !== undefined) moduleState.panel = output.panel as Panel;
-        if (output.subscriptions !== undefined) { moduleState.subs = (output.subscriptions as string[]).slice(); dirty.add('subscriptions'); }
+        if (output.subscriptions !== undefined) {
+            need('read');
+            if (!decl.phases.includes('event.handle')) fail('PHASE', '订阅需要声明 event.handle');
+            moduleState.subs = (output.subscriptions as string[]).slice(); dirty.add('subscriptions'); }
         draft.revision = current.revision + 1;
         world.modRuntime = draft;
         return { revision: draft.revision, dirty: Array.from(dirty) };
@@ -803,6 +807,10 @@
             if (phase === 'tick' && typeof options.tick === 'number' && options.tick <= (ov.modules[modKey(mod, decl.id)]?.tick ?? 0)) fail('STALE_TICK', 'tick 必须递增');
         if (world.modRuntime !== undefined) {
             try { await pushBackup(world, '自动 · 运行前 ' + phase); } catch { /* 自动备份不阻塞正常提交 */ }
+        }
+        if (key !== worldId(world) || (world.modRuntime && world.modRuntime !== ov)) fail('STALE_REVISION', '运行期间世界已变化');
+        for (const p of granted) {
+            if (!stores.grants.has(grantKey(key, mod, decl, p))) fail('PERMISSION', '运行期间已撤销权限 ' + p);
         }
         const beforeEventIds = new Set((ov.events ?? []).map((e) => e.id));
         const committed = applyOutput(world, mod, decl, output, ov.revision, granted);
@@ -882,6 +890,7 @@
         if (list.length > MAX_BACKUPS) {
             let autoAt = -1;
             for (let i = list.length - 1; i >= 0; i--) if (list[i].label.startsWith('自动 · ')) { autoAt = i; break; }
+            if (autoAt === 0 && label === '自动 · 恢复前') fail('BACKUP_FULL', '手动备份已满，请先导出或移除一份备份再恢复');
             if (autoAt >= 0) list.splice(autoAt, 1); else list.length = MAX_BACKUPS;
         }
         await stores.saveBackups(ov.worldId, list);
@@ -901,11 +910,14 @@
         const wid = worldId(world);
         const list = stores.backups.get(wid) ?? [];
         const rec = list.find((x) => x.id === id) ?? fail('BACKUP_MISSING', '找不到该运行时备份');
-        const validated = overlayOf({ ...world, modRuntime: clone(rec.runtime) } as WorldState);
-        if (world.modRuntime !== undefined) {
-            try { await pushBackup(world, '自动 · 恢复前'); } catch (e) { if (!(e instanceof HostError) || e.code !== 'CORRUPT_RUNTIME') { if (e instanceof HostError && e.code === 'BACKUP_TOO_LARGE') { /* 当前状态过大仍允许恢复较旧备份 */ } else throw e; } }
-        }
-        world.modRuntime = clone(validated);
+        if (rec.digest !== API.digestBytes(rec.runtime)) fail('CORRUPT_RUNTIME', '备份摘要不匹配');
+        const target = { ...world };
+        delete target.modRuntime;
+        await runtimeImport(target, { format: 1, runtime: rec.runtime });
+        const previous = world.modRuntime;
+        if (previous !== undefined) await pushBackup(world, '自动 · 恢复前');
+        if (world.modRuntime !== previous) fail('STALE_REVISION', '备份期间世界已变化');
+        world.modRuntime = target.modRuntime!;
         return backupMeta(rec);
     }
     async function deleteBackup(world: WorldState, id: string): Promise<{ deleted: string }> {
@@ -999,16 +1011,40 @@
             || (rt.terrainPatches !== undefined && !Array.isArray(rt.terrainPatches)) || (rt.registries !== undefined && !json(rt.registries)) || (rt.modifiers !== undefined && !Array.isArray(rt.modifiers)) || (rt.events !== undefined && !Array.isArray(rt.events))) {
             fail('CORRUPT_RUNTIME', '运行时导出结构无效');
         }
+        for (const [key, value] of Object.entries(rt.rules)) {
+            const spec = M.describe(key);
+            if (spec?.scope !== 'simulation' || typeof value !== 'string' || !spec.validate(value)) fail('CORRUPT_RUNTIME', '无效运行时规则 ' + key);
+        }
+        for (const b of Array.isArray(rt.bindings) ? rt.bindings : []) {
+            if (!json(b) || ![b.modId, b.modVersion, b.moduleId].every(v => typeof v === 'string' && v.length > 0)
+                || typeof b.digest !== 'string' || !/^[a-f0-9]{64}$/.test(b.digest)) fail('CORRUPT_RUNTIME', '模块绑定无效');
+        }
+        if (Array.isArray(rt.terrainPatches) && rt.terrainPatches.length) {
+            if (world.earthReference || world.terrainInput || world.creation || rt.terrainPatches.length > 32) fail('CORRUPT_RUNTIME', '该世界无法应用地形补丁');
+            const positions = new Set<string>();
+            for (const patch of rt.terrainPatches) {
+                if (!json(patch) || typeof patch.owner !== 'string' || typeof patch.id !== 'string') fail('CORRUPT_RUNTIME', '地形补丁缺少来源');
+                const { x, y, radius, delta } = patch;
+                if (typeof x !== 'number' || !Number.isInteger(x) || x < 0 || x > 65535 ||
+                    typeof y !== 'number' || !Number.isInteger(y) || y < 0 || y > 32767 ||
+                    (typeof world.res === 'number' && (x >= world.res || y >= world.res / 2)) ||
+                    typeof radius !== 'number' || !Number.isInteger(radius) || radius < 1 || radius > 64 ||
+                    typeof delta !== 'number' || !Number.isFinite(delta) || Math.abs(delta) > 3000) fail('CORRUPT_RUNTIME', '地形补丁参数无效');
+                const pos = [x,y,radius].join(',');
+                if (positions.has(pos)) fail('CORRUPT_RUNTIME', '重复的地形补丁');
+                positions.add(pos);
+            }
+        }
         const issue = recordError(rt);
         if (issue) fail('CORRUPT_RUNTIME', issue);
         for (const value of Object.values(rt.modules)) {
-            if (!json(value) || typeof value.tick !== 'number' || !Number.isInteger(value.tick) || value.tick < 0 || !json(value.state) || !json(value.entities)) {
+            if (!json(value) || typeof value.digest !== 'string' || !/^[a-f0-9]{64}$/.test(value.digest) || typeof value.stateSchema !== 'number' || !Number.isSafeInteger(value.stateSchema) || value.stateSchema < 1 || typeof value.tick !== 'number' || !Number.isInteger(value.tick) || value.tick < 0 || !json(value.state) || !json(value.entities)) {
                 fail('CORRUPT_RUNTIME', '运行时导出的模块状态无效');
             }
         }
         if (rt.worldId !== worldId(world)) fail('WRONG_WORLD', '运行时导出属于其他世界');
         const current = overlayOf(world);
-        if (payload.runtime.revision !== current.revision && current.revision !== 0) fail('CONFLICT', '目标世界已有扩展运行时，拒绝覆盖');
+        if (world.modRuntime !== undefined && API.stable(current) !== API.stable(rt)) fail('CONFLICT', '目标世界已有扩展运行时，拒绝覆盖');
         world.modRuntime = clone(payload.runtime as Overlay);
         return { revision: (world.modRuntime as Overlay).revision, modules: Object.keys((world.modRuntime as Overlay).modules).length };
     }
@@ -1024,7 +1060,7 @@
         const oldKey = modKey(fromMod, moduleId), newKey = modKey(toMod, moduleId);
         const old = ov.modules[oldKey];
         if (!old) fail('CHECKPOINT_MISSING', '没有可迁移的旧状态 ' + oldKey);
-        if (old.digest !== fromDecl.sha256) fail('STATE_VERSION', '旧状态摘要与 fromMod 不符');
+        if (old.digest !== fromDecl.sha256 || old.stateSchema !== fromDecl.stateSchema) fail('STATE_VERSION', '旧状态摘要与 fromMod 不符');
         const bytes = storedFiles(toMod).get(toDecl.file) ?? API.moduleBytes(toMod, toDecl.id);
         if (!bytes || bytes.length !== toDecl.bytes || await API.sha256(bytes) !== toDecl.sha256) fail('DIGEST_MISMATCH', modKey(toMod, moduleId) + ' 模块字节与摘要不匹配');
         if (!(await hasGrant(world, toMod, moduleId, 'persist'))) fail('PERMISSION', modKey(toMod, moduleId) + ' 迁移需要对新模块授予 persist 授权');
@@ -1038,6 +1074,8 @@
         if (!json(output.state)) fail('BAD_STATE', '迁移输出缺少 state');
         const draft = clone(ov);
         if (overlayOf(world).revision !== ov.revision) fail('STALE_REVISION', '迁移期间世界已变化');
+        if (!stores.grants.has(grantKey(ov.worldId, toMod, toDecl, 'persist'))) fail('PERMISSION', '迁移权限已撤销');
+        if (newKey !== oldKey && draft.modules[newKey]) fail('CONFLICT', '迁移目标已有状态');
         const previousNew = draft.modules[newKey];
         draft.modules[newKey] = { ...(previousNew ?? {}), digest: toDecl.sha256, stateSchema: toDecl.stateSchema, state: clone(output.state), entities: clone(old.entities), tick: old.tick, ...(old.panel ? { panel: old.panel } : {}) };
         if (oldKey !== newKey) delete draft.modules[oldKey];

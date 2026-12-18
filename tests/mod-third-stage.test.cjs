@@ -652,3 +652,62 @@ test('failed IndexedDB writes do not publish permissions or packages and opening
     await assert.rejects(ModHost.installPackage(p.mod,p.files), e => e.code === 'IDB');
     assert.equal((await ModHost.packages()).length, 0);
 });
+
+test('runtime import rejects malformed entries and equal-revision replacements atomically', async () => {
+    const w = world(), base = ModHost.runtimeExport(w);
+    for (const bad of [{bindings:[null]}, {terrainPatches:[null]}, {rules:{workScale:'grand'}},
+        {modules:{x:{tick:1,state:{},entities:{}}}}]) {
+        await assert.rejects(ModHost.runtimeImport(w, {...base,runtime:{...base.runtime,...bad}}), {code:'CORRUPT_RUNTIME'});
+        assert.equal(w.modRuntime, undefined);
+    }
+    base.runtime.revision = 2;
+    await ModHost.runtimeImport(w,base);
+    await ModHost.runtimeImport(w,base);
+    const previous = structuredClone(w);
+    base.runtime.rules['agriculture.yield'] = '2';
+    await assert.rejects(ModHost.runtimeImport(w,base), {code:'CONFLICT'});
+    assert.deepEqual(w,previous);
+});
+
+test('restore refuses to discard the only rollback point when all eight slots are manual', async () => {
+    const w = world();
+    for (let i=0; i<8; i++) await ModHost.backupRuntime(w, 'manual'+i);
+    const saved = await ModHost.listBackups(w);
+    const p = packFor('audit.restore', {});
+    await ModHost.bindModule(w,p.mod,'fixture');
+    const previous = structuredClone(w);
+    await assert.rejects(ModHost.restoreBackup(w,saved[0].id), {code:'BACKUP_FULL'});
+    assert.deepEqual(w,previous);
+    assert.deepEqual(await ModHost.listBackups(w),saved);
+});
+
+test('in-flight persistence grant revoked before worker output cannot commit', async () => {
+    const p = packFor('audit.revoke',{state:{x:1}});
+    const w = await setup(p,world());
+    await ModHost.grant(w,p.mod,'fixture','persist');
+    const make = directWorkerFactory();
+    ModHost.setWorkerFactory(() => {
+        const worker = make();
+        const send = worker.postMessage.bind(worker);
+        worker.postMessage = async msg => {
+            await ModHost.revoke(w,p.mod,'fixture','persist');
+            send(msg);
+        };
+        return worker;
+    });
+    await assert.rejects(ModHost.run({world:w,mod:p.mod,moduleId:'fixture',phase:'world.edit'}),{code:'PERMISSION'});
+    assert.equal(w.modRuntime,undefined);
+});
+
+test('unsupported worlds, non-simulation rules and missing event handling fail before commit', async () => {
+    for (const [out,code] of [
+        [{intents:[{target:'terrain',op:'set',id:'test',patch:{x:1,y:1,radius:1,delta:1}}]},'BAD_INTENT'],
+        [{intents:[{target:'rules',op:'set',key:'workScale',value:'grand'}]},'BAD_INTENT'],
+        [{subscriptions:['test.ping']},'PERMISSION']
+    ]) {
+        const p = packFor('audit.intent',out), w = await setup(p,world({earthReference:true}));
+        await ModHost.grant(w,p.mod,'fixture','write');
+        await assert.rejects(ModHost.run({world:w,mod:p.mod,moduleId:'fixture',phase:'world.edit'}),{code});
+        assert.equal(w.modRuntime,undefined);
+    }
+});

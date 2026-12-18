@@ -48,6 +48,10 @@
         return node;
     };
     const message = (text: string) => { const m = dialog?.querySelector<HTMLElement>('#mrStatus'); if (m) m.textContent = text; };
+    async function saveFor(world: Json) {
+        if (world !== stateOf()) throw Error('当前世界已切换，无法保存原世界的操作');
+        await save();
+    }
     const stateOf = (): Json | null => (app && app.state ? app.state : null);
     async function ensureDialog(): Promise<HTMLDialogElement> {
         if (dialog) return dialog;
@@ -80,7 +84,7 @@
             } catch (e) { message('导入失败 · ' + (e instanceof Error ? e.message : String(e))); }
         };
         d.querySelector<HTMLButtonElement>('#mrRecompute')!.onclick = async () => {
-            try { message('正在重算…'); await recompute(); message('已应用并保存。若世界已重建，请重新打开本面板。'); }
+            try { message('正在重算…'); await recompute(); message('已请求重算，请等待世界生成完成后核对结果。'); }
             catch (e) { message('重算失败 · ' + (e instanceof Error ? e.message : String(e))); }
         };
         const rtFile = d.querySelector<HTMLInputElement>('#mrRtFile');
@@ -89,7 +93,7 @@
             if (!world) { message('请先打开一个世界'); return; }
             try {
                 const hooks = await S.ModHost.runAuto(world, 'world.export', app?.data ?? null);
-                if (hooks.ran.length) await save();
+                if (hooks.ran.length) await saveFor(world);
                 const payload = S.ModHost.runtimeExport(world);
                 const a = el('a');
                 a.href = URL.createObjectURL(new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' }));
@@ -113,7 +117,7 @@
                 try { payload = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(new Uint8Array(await f.arrayBuffer()))); }
                 catch { throw Error('文件不是有效的 UTF-8 JSON'); }
                 const result = await S.ModHost.runtimeImport(world, payload);
-                await save();
+                await saveFor(world);
                 message('已导入运行时状态 · 修订 ' + result.revision + ' · 模块 ' + result.modules + ' 个 · 授权不会随导入自动授予');
                 await render();
             } catch (e) { message('导入运行时失败 · ' + (e instanceof Error ? e.message : String(e))); }
@@ -187,8 +191,8 @@
                             inputs[field.id] = input.value;
                         }
                     }
-                    await S.ModHost.run({ world, mod, moduleId: decl.id, phase, action: action.id, inputs, view: app?.data ?? null });
-                    await save();
+                    await S.ModHost.run({ world, mod, moduleId: decl.id, phase, ...(phase === 'tick' ? {tick: (S.ModHost.overlayOf(world).modules[mod.id + '@' + mod.version + '#' + decl.id]?.tick ?? 0) + 1} : {}), action: action.id, inputs, view: app?.data ?? null });
+                    await saveFor(world);
                     message('已执行声明动作 ' + action.label + '，修订号已增加');
                     await render();
                 } catch (e) { message('动作失败 · ' + (e instanceof Error ? e.message : String(e))); }
@@ -269,7 +273,7 @@
                     migrate.onclick = async () => {
                         try {
                             const res = await S.ModHost.migrateModule(world, fromMod, mod, decl.id);
-                            await save();
+                            await saveFor(world);
                             message('状态已从 v' + res.fromStateSchema + ' 迁移到 v' + res.toStateSchema + '，修订 ' + res.revision);
                             await render();
                         } catch (e) { message('迁移失败 · ' + (e instanceof Error ? e.message : String(e))); }
@@ -284,7 +288,7 @@
                     try {
                         if (bound) await S.ModHost.unbindModule(world, mod, decl.id);
                         else await S.ModHost.bindModule(world, mod, decl.id);
-                        await save();
+                        await saveFor(world);
                         message(bound ? '已解除世界绑定' : '已绑定到当前世界，尚未授予任何权限');
                         await render();
                     } catch (e) { message('绑定操作失败 · ' + (e instanceof Error ? e.message : String(e))); }
@@ -300,13 +304,14 @@
                 }
                 const runButton = el('button', '运行所选阶段');
                 runButton.type = 'button';
+                runButton.disabled = !select.options.length;
                 runButton.onclick = async () => {
                     try {
                         const phase = select.value;
                         const stateKey = mod.id + '@' + mod.version + '#' + decl.id;
                         const tick = phase === 'tick' ? (overlay.modules[stateKey]?.tick ?? 0) + 1 : undefined;
                         const result = await S.ModHost.run({ world, mod, moduleId: decl.id, phase, ...(tick !== undefined ? { tick } : {}), view: app?.data ?? null });
-                        await save();
+                        await saveFor(world);
                         message('已提交 · 修订 ' + result.revision + ' · 变更域 ' + (result.dirty.join('、') || '无') + (result.dirty.some((k) => ['rules', 'libraries', 'periods', 'regions'].includes(k)) ? ' · 需要重算后生效' : ''));
                         await render();
                     } catch (e) { message('运行失败 · ' + (e instanceof Error ? e.message : String(e))); }
@@ -390,6 +395,7 @@
                 restoreBtn.onclick = async () => {
                     try {
                         const r = await S.ModHost.restoreBackup(world, b.id);
+                        await saveFor(world);
                         message('已恢复「' + r.label + '」· 修订 ' + r.revision + '（恢复前状态已自动备份）· 请重新打开面板核对');
                         await render();
                     } catch (e) { message('恢复失败 · ' + (e instanceof Error ? e.message : String(e))); }
@@ -438,11 +444,11 @@
             for (const key of r.dirty) dirty.add(key);
         }
         if (!ran.length) return;
-        await save();
+        await saveFor(startedWorld);
         const needsRecompute = Array.from(dirty).some((k) => ['rules', 'libraries', 'periods', 'regions', 'modifiers'].includes(k));
         message('世界就绪自动阶段已运行 ' + ran.join('、') + (needsRecompute ? ' · 请在面板确认后点击重算' : ''));
         if (button) button.title = '自动阶段已运行 ' + ran.length + ' 个模块';
-        })().catch(() => undefined);
+        })().catch(e => { if (button) button.title = e instanceof Error ? e.message : String(e); });
         }, 0);
         }).catch(() => { if (button) button.title = '当前环境不支持扩展存储'; });
         void S.ModHost.packages().catch(() => undefined);

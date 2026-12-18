@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1711-fix2');
+        worker = new Worker('core/worker.js?build=1711-fix3');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -810,7 +810,6 @@
         appMain.state = pendingGeneration.state;
         G.NativeMods?.apply(appMain.state);
         const runtimeUi = (G as typeof globalThis & { ModUi?: { attach(state: unknown, save?: () => unknown, recompute?: () => unknown): void } }).ModUi;
-        runtimeUi?.attach(appMain, () => saveWorld(true), () => generate(stateOf({ engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state })));
         const reference = pendingGeneration.earthGeography;
         appMain.earthGeography = reference && typeof reference === 'object' ? reference : null;
         appMain.historyShore = appMain.earthGeography ? (() => {
@@ -916,6 +915,20 @@
         const savedRec = await saveWorld(true, rerollDrop ? reroll.oldKey : creationBuild?.replacesKey, earthArchive, importedRecord);
         if (myReadySeq !== readySeq)
             return;
+        let runtimeSaveKey: string = savedRec?.key ?? newKey;
+        const runtimeWorld = appMain.state;
+        runtimeUi?.attach(appMain, async () => {
+            if (appMain.state !== runtimeWorld || myReadySeq !== readySeq) throw Error('当前世界已切换');
+            const previous = runtimeSaveKey;
+            const record = await saveWorld(true, previous);
+            if (!record || !appMain._lastSaveSucceeded) throw Error('世界保存失败，请重试或导出备份');
+            runtimeSaveKey = record.key;
+            if (previous !== runtimeSaveKey) {
+                await files.transfer(previous, runtimeSaveKey);
+                if (appMain.state === runtimeWorld && myReadySeq === readySeq)
+                    history.replaceState(null, '', '#' + runtimeSaveKey);
+            }
+        }, () => generate(stateOf({ engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state })));
         if (importHandle && savedRec && appMain._lastSaveSucceeded)
             await files.set(savedRec, importHandle);
         if (myReadySeq !== readySeq)

@@ -1295,8 +1295,8 @@
     } const box = S.fullCoastPending ? null : S.liveBox; try {
         buildCoast(box);
     }
-    catch (e: any) {
-        coastFailed(state, state.coastJob, e.message);
+    catch (e) {
+        coastFailed(state, state.coastJob, e instanceof Error ? e.message : String(e));
     } }, now ? 0 : 120); }
     function coastFailed(st: any, job: any, error: any) { if (S !== st || !on || st.coastJob !== job)
         return; console.warn('海岸分析失败', error); if ((st.coastAttempts || 0) < 2) {
@@ -1407,7 +1407,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711r2');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

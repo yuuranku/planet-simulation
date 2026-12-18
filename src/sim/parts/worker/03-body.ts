@@ -94,7 +94,7 @@
             for (const field of [cached.Hy.lakeSoft, cached.Hy.lakeView, cached.Hy.dispElev])
                 if (field) GWor.Noise.bindTerrain(field, P.terrainImport);
             if (cached.Hy.lakeRel) GWor.Hydro.bindLakeGeometry(cached.Hy.lakeRel);
-            const merged = { ...cached, P, cfg: { ...cfg, soloRolls: {} }, fromEarthCache: true };
+            const merged = { ...cached, P, cfg: { ...cfg, soloRolls: {} }, fromEarthCache: !checkpoint.snapshot, fromSnapshot: !!checkpoint.snapshot };
             // 地球缓存命中后补算自然胜景、重大工程或按当前奇观参数重算奇观
             if (GWor.HistoryApply && merged.Hc && (!merged.Cv.wonders || !merged.Cv.naturals || !merged.Cv.works)) {
                 GWor.HistoryApply.buildPoiLayers(merged, merged.Hc, 0);
@@ -202,18 +202,19 @@
             nextWorld = GWor.CreationFinalize.apply(nextWorld, creation, creationFull, !!creation.recomputeAutoHuman, provincePlan);
         if (checkpoint) {
             const myEpoch = checkpoint.epoch;
-            progress('地球 · 保存本机推演结果', 0.985);
+            progress(checkpoint.snapshot ? '世界 · 保存本机快照' : '地球 · 保存本机推演结果', 0.985);
             published = true; // 异步收尾自行恢复/提交 coastVersion
-            return GWor.EarthCache.save(checkpoint.key, nextWorld).then(() => {
+            const saving = checkpoint.snapshot ? GWor.WorldSnapshot.save(checkpoint.key, nextWorld) : GWor.EarthCache.save(checkpoint.key, nextWorld);
+            return saving.then(() => {
                 if (myEpoch !== undefined && myEpoch !== genEpoch)
                     return;
                 GWor.Noise.setCoastVersion(targetCoastV);
                 finish(nextWorld);
-            }, (error: any) => {
+            }, (error: unknown) => {
                 if (myEpoch !== undefined && myEpoch !== genEpoch)
                     return;
                 GWor.Noise.setCoastVersion(targetCoastV);
-                nextWorld.cacheWarning = error.message || String(error);
+                nextWorld.cacheWarning = error instanceof Error ? error.message : String(error);
                 finish(nextWorld);
             });
         }
@@ -667,7 +668,7 @@
             return out;
         });
         const info = {
-            fromEarthCache: !!nextWorld.fromEarthCache, cacheWarning: nextWorld.cacheWarning,
+            fromEarthCache: !!nextWorld.fromEarthCache, fromSnapshot: !!nextWorld.fromSnapshot, cacheWarning: nextWorld.cacheWarning,
             ms: nextWorld.generationMs, maxE: P.maxE, minE: P.minE, polar: P.polar, newWorld: P.newWorld,
             hE: K.hE, fE: K.fE, plates: P.plates.length,
             terrain: cfg.terrainInput && P.terrainImport ? { sourceHash: P.terrainImport.sourceHash, intervention: P.terrainImport.intervention, elevationSource: P.terrainImport.elevationSource } : null,

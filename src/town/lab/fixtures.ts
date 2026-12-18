@@ -9,7 +9,7 @@ interface FixtureRiver {
 }
   var FIXTURE_TERRAINS = ["plain", "valley", "river", "estuary", "hill", "mountain"];
   var LIB = { id: "fixture", label: "\u6837\u672C", cat: "agrarian", style: 1 };
-  function fixture(kind: string, seed: number = 7): any {
+  function fixture(kind: string, seed: number = 7) {
     const half = kind === "estuary" ? 2600 : kind === "mountain" ? 2e3 : 2300, n = 161, cell = 2 * half / (n - 1), N = n * n;
     const elevation = new Float32Array(N), land = new Float32Array(N).fill(100), waterKind = new Uint8Array(N);
     const nz = noise2(seed * 31 + kind.length);
@@ -57,7 +57,7 @@ interface FixtureRiver {
     } else if (kind === "hill") {
       pop = 12e3;
       sigma = 190;
-      fill((x, y) => 320 - y * 0.01);
+      fill((_x, y) => 320 - y * 0.01);
       rivers.push({ pts: line2([-4200, 1800, 24, 0, 900, 28, 4200, 1300, 30]), mouth: false });
       roads.push({ cls: "trunk", pts: line2([-4e3, -600, 0, 0, 4e3, 500]) });
       roads.push({ cls: "regional", pts: line2([0, 0, 300, -4e3]) });
@@ -66,7 +66,7 @@ interface FixtureRiver {
       sigma = 680;
       tier = "town";
       type = "pass";
-      fill((x, y) => 1250 + 1e-3 * y);
+      fill((_x, y) => 1250 + 1e-3 * y);
       roads.push({ cls: "trunk", pts: line2([-300, -4e3, 0, 0, 300, 4e3]) });
     }
     return {

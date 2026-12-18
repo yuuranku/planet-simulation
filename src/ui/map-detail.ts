@@ -17,7 +17,7 @@ interface MapDetailScope {
 (function (G: MapDetailScope) {
     'use strict';
     const $ = (id: string): any => document.getElementById(id);
-    const labels: any = { city: '城市', fort:'边关', wonder: '人文奇观', natural: '自然奇观', work: '重大工程', heritage:'历史遗迹' };
+    const labels: Record<string, string> = { city: '城市', fort:'边关', wonder: '人文奇观', natural: '自然奇观', work: '重大工程', heritage:'历史遗迹' };
     const clamp = (x: number, a: number, b: number): number => Math.max(a, Math.min(b, x));
     const smooth = (t: number): number => (t = clamp(t, 0, 1), t * t * (3 - 2 * t));
 
@@ -239,7 +239,7 @@ interface MapDetailScope {
                 if (!t) continue;
                 const b = document.createElement('button');
                 b.type = 'button';
-                b.dataset.kind = kind;
+                b.dataset['kind'] = kind;
                 b.innerHTML = '<small></small><span></span>';
                 b.firstChild!.textContent = labels[kind];
                 b.lastChild!.textContent = b.title = this.title(t);

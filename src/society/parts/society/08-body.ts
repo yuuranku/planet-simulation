@@ -121,7 +121,7 @@
                 if (represented.size === speciesLibraries.length) break;
             }
         }
-            const civSeeds: any = hearthCells.map((c: any, k: any) => ({ cell: c, strength: 0.88 + 0.2 * civScore[c], primary: true }));
+            const civSeeds: any = hearthCells.map((c: any, _k: unknown) => ({ cell: c, strength: 0.88 + 0.2 * civScore[c], primary: true }));
             let CV = territory(civSeeds, { valid: domain, friction: civFriction, trans: phys });
             // 未被触及的有人口陆块：独立地方文化
             {

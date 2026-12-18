@@ -101,7 +101,7 @@ interface Window {
             return opening;
         }
         const key = (cityId: string): string => JSON.stringify([worldId, cityId]);
-        async function read(cityId: string): Promise<any> {
+        async function read(cityId: string): Promise<unknown> {
             const db = await database();
             return new Promise((resolve, reject) => {
                 const transaction = db.transaction('layouts', 'readonly'), request = transaction.objectStore('layouts').get(key(cityId));
@@ -111,7 +111,7 @@ interface Window {
                     try {
                         if (value === undefined) return resolve(null);
                         const rec = value as Record<string, unknown> | null;
-                        if (rec && typeof rec === 'object' && rec.worldId === worldId && rec.cityId === cityId && typeof rec.gridDigest === 'string' && rec.gridDigest !== gridDigest) {
+                        if (rec && typeof rec === 'object' && rec['worldId'] === worldId && rec['cityId'] === cityId && typeof rec['gridDigest'] === 'string' && rec['gridDigest'] !== gridDigest) {
                             return resolve(null);
                         }
                         resolve(validate(value, { worldId, cityId, gridDigest }));

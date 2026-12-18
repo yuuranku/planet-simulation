@@ -380,7 +380,7 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
         });
         if (missing) return null;
         const world = graph(body, (value: object) => {
-            const hit = (value as Record<string, unknown>).worldArray;
+            const hit = (value as Record<string, unknown>)['worldArray'];
             return typeof hit === 'number' ? arrays[hit] : undefined;
         }) as SnapshotRoot;
         const mil = world.Hc?.Pol?.military;
@@ -391,7 +391,7 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
     async function save(signature: string, world: SnapshotRoot): Promise<void> {
         const mil = world.Hc?.Pol?.military;
         const root: Record<string, unknown> = { K: world.K, Cl: world.Cl, Hy: world.Hy, Cv: world.Cv, historyCv: world.historyCv, Hc: world.Hc, generationMs: world.generationMs };
-        if (world.M !== undefined) root.M = world.M;
+        if (world.M !== undefined) root['M'] = world.M;
         const arrays: ArrayBufferView[] = [], packed: SnapshotPacked[] = [], archives: Record<string, Blob[]> = {};
         const exclude = new Set<object>();
         if (mil) for (const name of LOGS) { const v = mil[name]; if (v && typeof v === 'object') exclude.add(v); }
@@ -442,7 +442,7 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
             arrays[i] = new Ctor(await new Response(expandStream(bytes)).arrayBuffer());
         });
         const world = graph(data.body, (value: object) => {
-            const hit = (value as Record<string, unknown>).worldArray;
+            const hit = (value as Record<string, unknown>)['worldArray'];
             return typeof hit === 'number' ? arrays[hit] : undefined;
         }) as SnapshotRoot;
         const mil = world.Hc?.Pol?.military;

@@ -351,7 +351,7 @@
         return Math.hypot(px - (ax + t * dx), py - (ay + t * dy));
     }
 
-    function hitWork(sx: any, sy: any, cache: any, view: any, maxDist = 8) {
+    function hitWork(sx: any, sy: any, cache: any, _view: unknown, maxDist = 8) {
         if (!cache) return null;
         let bestPt = null, bdPt = 9.5;
         for (const p of (cache.workPoints || [])) {

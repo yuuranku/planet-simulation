@@ -407,7 +407,7 @@
             }
             for (const [field, seeds] of [[civ, civSeeds], [language, langSeeds], [religionRaw, relSeeds]]) {
                 const rep = new Set(resolved.map((r: any) => field[r[0]]));
-                seeds.forEach((s: any, k: any) => { const id = k + 1; if (rep.has(id))
+                seeds.forEach((_s: unknown, k: any) => { const id = k + 1; if (rep.has(id))
                     return; let b = -1; for (let i = 0; i < N; i++)
                     if (field[i] === id && urbanPhysical[i] && isFinite(siteScore[i]) && (b < 0 || siteScore[i] > siteScore[b]))
                         b = i; if (b >= 0) {

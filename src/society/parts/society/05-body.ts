@@ -65,6 +65,7 @@
         }
         if (options.geographyOnly) {
             const weight = Float32Array.from(support, value => total > 0 ? value / total : 0);
+            void weight;
             // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
             return { agri: pot, hab, land, ice, oceanCoast, order, weight, domain, area: areaSoc, eN, slopeN,
                 aridity: dryStress, excessWater: wetStress,
@@ -113,7 +114,7 @@
         for (let i = 0; i < N; i++)
             if (popRel[i] > 0)
                 posPop.push(popRel[i]);
-        posPop.sort((a: any, b: any) => a - b);
+        posPop.sort((a, b: any) => a - b);
         const popFloor = posPop.length ? posPop[Math.floor(posPop.length * 0.22)] : 0;
         // 城镇最低供养（500 人）
         const supportsTown = (i: any) => { let s = 0; const y = (i / WSoc) | 0, x = i - y * WSoc; for (let dy = -2; dy <= 2; dy++)

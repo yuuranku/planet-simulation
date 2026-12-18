@@ -7,7 +7,7 @@
     const TYPE: any = { monotheist: '一神天启', dualist: '光暗二元', polytheist: '多神信仰', dharmic: '轮回觉悟', ancestral: '祖灵礼教', shamanic: '萨满万灵', philosophy: '哲学教化' };
     function build(Hc: any, Cv: any, h: any) {
         const { R, D, C, Pol } = Hc, end = Pol.end, P = Pol.polities, E = D.E, nR = R.nR, NN = nR + 1;
-        const out: any[] = [], usedCity = new Map(), km = (a: number, b: number) => h.gdist(R.center[a], R.center[b]) * h.cellKm;
+        const out: any[] = [], km = (a: number, b: number) => h.gdist(R.center[a], R.center[b]) * h.cellKm;
         const add = (o: any) => { o.id = out.length; out.push(o); return o; };
         const RELS = end.religions || Cv.religions || [];
         // 区块里现存最大的城（没有就用区块中心）
@@ -262,7 +262,7 @@
                 if (picked.some(o => km(o, r) < 450))
                     continue;
                 picked.push(r);
-                let bestK: any = null, bv = 0;
+                let bestK = null, bv = 0;
                 for (const [k, v] of pairs) {
                     if (typeof v !== 'number' || !k.startsWith(r + ':'))
                         continue;

@@ -224,10 +224,10 @@ interface WorldRepositoryScope {
             if (!value || typeof value !== 'object') return;
             if (Array.isArray(value)) { for (const item of value) visit(item); return; }
             const obj = value as Record<string, unknown>;
-            const photo = obj.photo;
-            if (isRecord(photo) && typeof photo.id === 'string') found.add(photo.id);
-            for (const block of Array.isArray(obj.blocks) ? obj.blocks : []) {
-                if (isRecord(block) && typeof block.photo === 'string') found.add(block.photo);
+            const photo = obj['photo'];
+            if (isRecord(photo) && typeof photo['id'] === 'string') found.add(photo['id']);
+            for (const block of Array.isArray(obj['blocks']) ? obj['blocks'] : []) {
+                if (isRecord(block) && typeof block['photo'] === 'string') found.add(block['photo']);
             }
             for (const item of Object.values(obj)) visit(item);
         };
@@ -240,7 +240,7 @@ interface WorldRepositoryScope {
         const state = asRecord(rec.state);
         for (const slot of ['creation', 'humanEdit'] as const) {
             const ref = state[slot];
-            if (isRecord(ref) && typeof ref.draft === 'string') ids.add(ref.draft);
+            if (isRecord(ref) && typeof ref['draft'] === 'string') ids.add(ref['draft']);
         }
         const linked = links[rec.key ?? ''];
         if (linked) ids.add(linked);
@@ -253,7 +253,7 @@ interface WorldRepositoryScope {
             if (!value || typeof value !== 'object') return;
             if (Array.isArray(value)) { for (const item of value) visit(item); return; }
             const obj = value as Record<string, unknown>;
-            if (isRecord(obj.towns)) for (const key of Object.keys(obj.towns)) ids.add(key);
+            if (isRecord(obj['towns'])) for (const key of Object.keys(obj['towns'])) ids.add(key);
             for (const item of Object.values(obj)) visit(item);
         };
         visit(rec.evidence ?? null);
@@ -559,8 +559,8 @@ interface WorldRepositoryScope {
             const existingCities = new Set((await getAllKeys('cityLayouts')).map(String));
             const entries: [string, unknown][] = [];
             for (const value of cityDb.values()) {
-                if (isRecord(value) && typeof value.worldId === 'string' && typeof value.cityId === 'string') {
-                    const key = JSON.stringify([value.worldId, value.cityId]);
+                if (isRecord(value) && typeof value['worldId'] === 'string' && typeof value['cityId'] === 'string') {
+                    const key = JSON.stringify([value['worldId'], value['cityId']]);
                     cityCount++;
                     if (!existingCities.has(key)) entries.push([key, value]);
                 }
@@ -752,8 +752,8 @@ interface WorldRepositoryScope {
             return total;
         }
         const rec = value as Record<string, unknown>;
-        if (typeof rec.size === 'number' && Number.isFinite(rec.size) && rec.size >= 0 && typeof rec.arrayBuffer === 'function') {
-            return rec.size;
+        if (typeof rec['size'] === 'number' && Number.isFinite(rec['size']) && rec['size'] >= 0 && typeof rec['arrayBuffer'] === 'function') {
+            return rec['size'];
         }
         let total = 0;
         for (const [k, v] of Object.entries(rec)) {
@@ -1098,9 +1098,9 @@ interface WorldRepositoryScope {
             if (!Array.isArray(data)) return [];
             return data.filter((item): item is NativeKVListItem => (
                 isRecord(item) &&
-                typeof item.key === 'string' &&
-                typeof item.value === 'string' &&
-                typeof item.sha256 === 'string'
+                typeof item['key'] === 'string' &&
+                typeof item['value'] === 'string' &&
+                typeof item['sha256'] === 'string'
             ));
         } catch { return []; }
     }
@@ -1253,8 +1253,8 @@ interface WorldRepositoryScope {
 
                 // 搬运城市布局
                 for (const value of cityDb.values()) {
-                    if (isRecord(value) && typeof value.worldId === 'string' && typeof value.cityId === 'string') {
-                        const key = JSON.stringify([value.worldId, value.cityId]);
+                    if (isRecord(value) && typeof value['worldId'] === 'string' && typeof value['cityId'] === 'string') {
+                        const key = JSON.stringify([value['worldId'], value['cityId']]);
                         if (!existingCities.has(key)) {
                             if (!await recordKV('city-layouts', key, JSON.stringify(value))) {
                                 return { active: false, migrated: false, verified: false, counts, error: '写入原生城市布局失败' };

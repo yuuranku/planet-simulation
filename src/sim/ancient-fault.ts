@@ -126,7 +126,7 @@
     // 张裂断层沿一条折线发展。支谷从两壁侵入主槽，窄阶地保留在谷肩。
     function valley(f: any, noise: any, rnd: any, age: any) {
         const sign = rnd()<.5 ? 1 : -1;
-        const bends = [0,-.1,.135,-.09,.085,-.14,.115,-.065,.052,0].map((a: any)=>a*sign*(.57+.68*rnd()));
+        const bends = [0,-.1,.135,-.09,.085,-.14,.115,-.065,.052,0].map((a) =>a*sign*(.57+.68*rnd()));
         const branches = Array.from({length:5},(_: any, i: any)=>({
             u:-.64+i*.305+.085*rnd(),side:sign*(i%2?1:-1),length:.35+.36*rnd(),lean:.25+.65*rnd()
         }));
@@ -248,7 +248,7 @@
     }
 
     function deform(P: any, site: any, radius: any, sea: any, broken: any, age: any, rnd: any, noise: any) {
-        const {W,H,elev}=P, {x,y,phase}=site;
+        const {W,elev}=P, {x,y,phase}=site;
         const f=frame(P,x,y,radius,phase);
         const dy=Math.ceil(1.58*radius)+3;
         const dx=Math.ceil(Math.asin(Math.min(1,Math.sin(1.58*radius*tau/W)/f.cos))*W/tau)+3;

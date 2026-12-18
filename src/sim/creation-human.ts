@@ -136,7 +136,7 @@
             }
         const matches = generatedLinks(doc, result, layer, mode === 'fill', layer === 'province' ? (k: any, e: any) => e.country === parentOf(k)
             : languageOwners ? (k: any, e: any) => languageOwners.has(e.culture) && e.culture === parentOf(k)
-                : scopedCountry ? (k: any, e: any) => localCountries.has(e.id) : null);
+                : scopedCountry ? (_k: unknown, e: any) => localCountries.has(e.id) : null);
         const previous = doc[table];
         const manual = new Set(previous.filter((e: any) => e.src !== 'auto').map((e: any) => e.id));
         // 国家手动指定的文明、语言、国教和宗主国也属于作者的选择。

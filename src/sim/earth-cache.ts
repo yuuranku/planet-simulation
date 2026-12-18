@@ -188,7 +188,7 @@ interface EarthCacheScope {
             arrays[i] = new Ctor(await new Response(expandStream(bytes)).arrayBuffer());
         });
         const world = graph(snap.body, (value: object) => {
-            const hit = (value as Record<string, unknown>).earthArray;
+            const hit = (value as Record<string, unknown>)['earthArray'];
             return typeof hit === 'number' ? arrays[hit] : undefined;
         }) as EarthWorld;
         const mil = world.Hc?.Pol?.military;

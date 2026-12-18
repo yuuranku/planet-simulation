@@ -33,7 +33,7 @@
       }
     }
   }
-  function chordConvex(poly: any, px: number, py: number, dx: number, dy: number): any {
+  function chordConvex(poly: any, px: number, py: number, dx: number, dy: number) {
     const n = poly.length, hits: number[] = [];
     for (let i = 0, k = n - 2; i < n; k = i, i += 2) {
       const ax = poly[k], ay = poly[k + 1], bx = poly[i], by = poly[i + 1];
@@ -307,7 +307,7 @@
     };
     const cc = Math.max(12, 2 * half / 620), cn = Math.ceil(2 * half / cc) + 1, cover = new Uint8Array(cn * cn);
     const nzF = noise2(hash32(seed, "forest")), nzA = noise2(hash32(seed, "arable")), nzW = noise2(hash32(seed, "wet"));
-    const cultR = Math.max(900, builtR * 2.2 + 900), villR = 650, agri = Math.max(0.1, cl.agri), veg = cl.veg;
+    const cultR = Math.max(900, builtR * 2.2 + 900), agri = Math.max(0.1, cl.agri), veg = cl.veg;
     const east = axes.culture === "east", mid = axes.culture === "mideast";
     const fieldSlope = east ? 0.1 : 0.12, terraceSlope = east || p.terraces ? 0.3 : 0;
     const gardenR = mid ? 95 : east ? 65 : 50, nzG = noise2(hash32(seed, "garden"));
@@ -327,7 +327,7 @@
         if(db<4) continue;
         const d=fz.deep, sl=slopeF(x,y), stone=site.fbil(d.ridge,x,y);
         const fertile=d.cave && site.fbil(d.food,x,y)>111 && db<half*.56 && sl<.13;
-        cover[k]=stone>76||sl>.19 ? COVER.rock : fertile ? COVER.field : COVER.barren;
+        cover[k]=stone>76||sl>.19 ? COVER['rock'] : fertile ? COVER['field'] : COVER['barren'];
         continue;
       }
       if (wetland && fz && !arid && biomeCover !== "ice") {
@@ -335,11 +335,11 @@
         if (distance4 < 53 && site.bil(wetland, x, y) >= 0.3 && slopeF(x, y) < 0.065) {
           const belt = 29 + 12 * nzW(x / 95, y / 95);
           if (distance4 < belt) {
-            cover[k] = COVER.marsh;
+            cover[k] = COVER['marsh'];
             continue;
           }
           if (distance4 < belt + 12) {
-            cover[k] = COVER.meadow;
+            cover[k] = COVER['meadow'];
             continue;
           }
         }
@@ -349,45 +349,45 @@
       const dc = Math.min(db, villageD(x, y) * 0.9 + 60);
       const fn = fbm(nzF, x / 1100, y / 1100, 3), an = fbm(nzA, x / 420, y / 420, 2);
       if (biomeCover === "ice" || e > snowLine || sl > 0.75) {
-        cover[k] = COVER.rock;
+        cover[k] = COVER['rock'];
         continue;
       }
       if (treeless || e > treeLine) {
-        cover[k] = sl > 0.45 ? COVER.rock : COVER.meadow;
+        cover[k] = sl > 0.45 ? COVER['rock'] : COVER['meadow'];
         continue;
       }
       const irrigable = arid ? irrigationReach(site, x, y, sl, an) : 0;
       if (archipelago && fz) {
         const shore = site.fbil(fz.wd, x, y);
         if (shore < 16 + 8 * fn && site.freshWaterDistance(x, y) > shore + 15) {
-          cover[k] = rainwood && above < 1 && sl < 0.035 ? COVER.marsh : COVER.strand;
+          cover[k] = rainwood && above < 1 && sl < 0.035 ? COVER['marsh'] : COVER['strand'];
           continue;
         }
       }
       if (arid && irrigable < 0.13) {
-        cover[k] = COVER.barren;
+        cover[k] = COVER['barren'];
         continue;
       }
       const riverEdge = site.maxRiverW && tAt(x, y) < 150 ? site.riverDist(x, y) : Infinity;
       const floodWidth = 26 + 30 * Math.max(0, 1 - above / 3) + 18 * nzW(x / 155, y / 155);
       if (riverEdge < floodWidth) {
-        cover[k] = arid && irrigable > 0.65 ? COVER.forest : above < 1.15 && sl < 0.045 && !arid ? COVER.marsh : COVER.meadow;
+        cover[k] = arid && irrigable > 0.65 ? COVER['forest'] : above < 1.15 && sl < 0.045 && !arid ? COVER['marsh'] : COVER['meadow'];
         continue;
       }
       if (above < 0.9 && sl < 0.03 && nzW(x / 260, y / 260) > -0.15) {
-        cover[k] = east && db < cultR ? COVER.field : COVER.marsh;
+        cover[k] = east && db < cultR ? COVER['field'] : COVER['marsh'];
         continue;
       }
       if (db < gardenR * (0.55 + 0.9 * (nzG(x / 240, y / 240) + 0.5)) && sl < 0.16 || villageD(x, y) < 90 && sl < 0.14) {
-        cover[k] = COVER.garden;
+        cover[k] = COVER['garden'];
         continue;
       }
       const reachF = Math.max(0, (dc - cultR) / cultR);
       const arable = agri * 1.15 + 0.35 + an * 0.45 - reachF * 0.9 - (dry3 && !east ? 0.1 : 0) - (above < 2.2 && !east ? 0.35 : 0);
       const wood = veg * 0.9 - 0.15 + forestBiome + fn * 1.1 + reachF * 0.45 - (arid ? 0.6 : 0) - (cold ? 0.1 : 0) + (above < 3 ? 0.1 : 0);
       if (sl > fieldSlope) {
-        if (terraceSlope && sl < terraceSlope && dc < cultR * 0.8 && arable > 0.5 && an > -0.1) cover[k] = COVER.terrace;
-        else cover[k] = wood > -0.05 ? COVER.forest : COVER.meadow;
+        if (terraceSlope && sl < terraceSlope && dc < cultR * 0.8 && arable > 0.5 && an > -0.1) cover[k] = COVER['terrace'];
+        else cover[k] = wood > -0.05 ? COVER['forest'] : COVER['meadow'];
         continue;
       }
       const wx = x + 380 * nzA(x / 1500 + 3.1, y / 1500), wy = y + 380 * nzA(x / 1500, y / 1500 - 7.7);
@@ -397,11 +397,11 @@
       const patch = fbm(nzF, wx / 900, wy / 900, 4);
       const cultivation = arid ? 0.55 * irrigable : humidTropics ? -0.35 : moistForest ? -0.24 : rainwood ? -0.1 : 0;
       const fieldS = prox * 1.3 + fert - 0.85 - patch * 0.4 + (east ? 0.12 : 0) + cultivation;
-      if (fieldS > 0) cover[k] = COVER.field;
-      else if (arid) cover[k] = irrigable > 0.6 && (fn > -0.25 || above < 2.5) ? COVER.forest : COVER.meadow;
+      if (fieldS > 0) cover[k] = COVER['field'];
+      else if (arid) cover[k] = irrigable > 0.6 && (fn > -0.25 || above < 2.5) ? COVER['forest'] : COVER['meadow'];
       else {
         const w2 = patch * 0.9 + nzW(wx / 700, wy / 700) * 0.5 - prox * 1.2;
-        cover[k] = COVER.meadow;
+        cover[k] = COVER['meadow'];
         wildCand.push(k);
         wildScore.push(w2);
       }
@@ -410,31 +410,31 @@
       const forestShare: Record<string, number> = { rainforest: 0.9, monsoon: 0.72, savanna: 0.23, steppe: 0.09, mediterranean: 0.32, boreal: 0.7 };
       const fr = biomeCover === "grassland" ? 0.075 : moistForest ? 0.84 : forestShare[biomeCover as string] ?? forestShare[zone as string] ?? Math.max(0.3, Math.min(0.72, 0.38 + veg * 0.3 + forestBiome * 0.4));
       const ord = wildCand.map((_, i) => i).sort((a2, b2) => wildScore[b2] - wildScore[a2]);
-      for (let q = 0; q < Math.round(ord.length * fr); q++) cover[wildCand[ord[q]]] = COVER.forest;
+      for (let q = 0; q < Math.round(ord.length * fr); q++) cover[wildCand[ord[q]]] = COVER['forest'];
     }
     for (let k = 0; k < cover.length; k++) {
-      if (fz?.realm && cover[k] && cover[k] !== COVER.strand && cover[k] !== COVER.rock) {
+      if (fz?.realm && cover[k] && cover[k] !== COVER['strand'] && cover[k] !== COVER['rock']) {
         const soil = magicCover(site,(k%cn)*cc-half,Math.floor(k/cn)*cc-half);
         if (soil) cover[k] = soil;
       }
-      if(fz?.ancient && cover[k] && cover[k]!==COVER.strand && cover[k]!==COVER.marsh) {
+      if(fz?.ancient && cover[k] && cover[k]!==COVER['strand'] && cover[k]!==COVER['marsh']) {
         const x=(k%cn)*cc-half,y=Math.floor(k/cn)*cc-half;
-        if(site.fbil(fz.ancient.ridge,x,y)>89) cover[k]=COVER.rock;
-        else if(fz.ancient.forest && site.fbil(fz.ancient.forest,x,y)>142 && cover[k]!==COVER.rock) cover[k]=COVER.forest;
+        if(site.fbil(fz.ancient.ridge,x,y)>89) cover[k]=COVER['rock'];
+        else if(fz.ancient.forest && site.fbil(fz.ancient.forest,x,y)>142 && cover[k]!==COVER['rock']) cover[k]=COVER['forest'];
       }
-      if (input.city.refuge && cover[k] && cover[k] !== COVER.rock) cover[k]=COVER.barren;
-      if (nomad && (cover[k] === COVER.field || cover[k] === COVER.garden || cover[k] === COVER.terrace)) cover[k] = COVER.meadow;
-      if (cover[k] === COVER.forest) nForest++;
+      if (input.city.refuge && cover[k] && cover[k] !== COVER['rock']) cover[k]=COVER['barren'];
+      if (nomad && (cover[k] === COVER['field'] || cover[k] === COVER['garden'] || cover[k] === COVER['terrace'])) cover[k] = COVER['meadow'];
+      if (cover[k] === COVER['forest']) nForest++;
     }
     for (let pass = 0; pass < 2; pass++) {
       const nxt = cover.slice();
       for (let j = 1; j < cn - 1; j++) for (let i = 1; i < cn - 1; i++) {
         const k = j * cn + i, v = cover[k];
-        if (v === 0 || v === COVER.rock || v === COVER.barren || v === COVER.strand) continue;
+        if (v === 0 || v === COVER['rock'] || v === COVER['barren'] || v === COVER['strand']) continue;
         const cnt = new Uint8Array(10);
         for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) cnt[cover[k + dj * cn + di]]++;
         let best = v;
-        for (let q = 1; q < cnt.length; q++) if (q !== COVER.rock && cnt[q] > cnt[best]) best = q;
+        for (let q = 1; q < cnt.length; q++) if (q !== COVER['rock'] && cnt[q] > cnt[best]) best = q;
         if (cnt[best] >= 5 && cnt[v] <= 3) nxt[k] = best;
       }
       cover.set(nxt);
@@ -455,12 +455,12 @@
       const gi0 = Math.floor(-half / spF), gi1 = Math.ceil(half / spF);
       const okCell = (x: number, y: number) => {
         const v = coverAt(x, y);
-        return v === COVER.field || v === COVER.garden || v === COVER.meadow || v === COVER.terrace;
+        return v === COVER['field'] || v === COVER['garden'] || v === COVER['meadow'] || v === COVER['terrace'];
       };
       for (let gj = gi0; gj <= gi1; gj++) for (let gi = gi0; gi <= gi1; gi++) {
         const h = hash32(seed, "farm", gi, gj), x = (gi + 0.5 + ((h & 1023) / 1023 - 0.5) * 0.8) * spF, y = (gj + 0.5 + ((h >>> 10 & 1023) / 1023 - 0.5) * 0.8) * spF;
         if (Math.abs(x) > half - 60 || Math.abs(y) > half - 60) continue;
-        if (coverAt(x, y) !== COVER.field && coverAt(x, y) !== COVER.terrace) continue;
+        if (coverAt(x, y) !== COVER['field'] && coverAt(x, y) !== COVER['terrace']) continue;
         const dt = tAt(x, y), dv = villageD(x, y);
         if (dt < 140 || dv < 200) continue;
         const pr = p.settlementScale * 0.62 * Math.exp(-Math.max(0, Math.min(dt, dv * 1.2) - 250) / 1500);
@@ -528,7 +528,7 @@
             const i = Math.round((cx + dx + half) / cc), j = Math.round((cy + dy + half) / cc);
             if (i < 0 || j < 0 || i >= cn || j >= cn) continue;
             const k = j * cn + i;
-            if (cover[k] === COVER.field || cover[k] === COVER.meadow) cover[k] = COVER.garden;
+            if (cover[k] === COVER['field'] || cover[k] === COVER['meadow']) cover[k] = COVER['garden'];
           }
         }
         notes.push(`周边有 ${farms} 处农庄用地，其中 ${tracks.length - hamletLinks} 处通过田间小路接入路网。`);
@@ -548,7 +548,7 @@
     };
     const enclosed = axes.culture === "west" && (input.city.era === "industrial" || (hash32(seed, "encl") & 3) === 0);
     const nzO = noise2(hash32(seed, "orient"));
-    const isArable = (v: number) => v === COVER.field || v === COVER.terrace;
+    const isArable = (v: number) => v === COVER['field'] || v === COVER['terrace'];
     const furlongs = [];
     for (let b = gx0; !nomad && b <= gx1; b++) for (let a = gx0; a <= gx1; a++) {
       const [sx, sy, h, keep] = seedPt(a, b);
@@ -571,7 +571,7 @@
         tot++;
         const v = coverAt(x, y);
         if (isArable(v)) good++;
-        if (v === COVER.terrace) terr++;
+        if (v === COVER['terrace']) terr++;
       }
       if (!tot || good / tot < 0.3) continue;
       furlongs.push({ poly, sx, sy, h, terr: terr / Math.max(1, good) > 0.5 });
@@ -615,20 +615,20 @@
     for (let y = -half; y < half; y += sp) for (let x = -half; x < half; x += sp) {
       const jx = x + (tn(x * 0.37, y * 0.37) + 0.5) * sp * 0.9, jy = y + (tn(y * 0.41 + 9, x * 0.41) + 0.5) * sp * 0.9;
       const v = coverAt(jx, jy);
-      if (v === COVER.forest) {
+      if (v === COVER['forest']) {
         const edge = fbm(nzF, jx / 1100, jy / 1100, 3);
         if (!rainwood && edge < -0.25 && tn(jx * 0.05, jy * 0.05) < 0) continue;
         const e = site.groundAt(jx, jy), conifer = e > treeLine - 600 || cold;
         const radius = (conifer ? 2.6 : rainwood ? 4.2 : biomeCover === "scrub" ? 1.6 : 3.4) + (rainwood ? 5.3 : biomeCover === "scrub" ? 1.7 : 2.6) * Math.abs(tn(jx * 0.9, jy * 0.9)) * (sp / 14);
         if (bAt(jx, jy) < radius + 1 || site.wet(jx, jy, radius)) continue;
         trees.push(jx, jy, radius);
-      } else if (v === COVER.meadow && !treeless && tn(jx * 0.11, jy * 0.13) > (dry3 || biomeCover === "grassland" ? 0.72 : 0.42) && bAt(jx, jy) > 8) trees.push(jx, jy, 3 + 2 * R());
-      else if (v === COVER.marsh && R() < 0.5) wet.push(jx, jy, 5 + R() * 8);
+      } else if (v === COVER['meadow'] && !treeless && tn(jx * 0.11, jy * 0.13) > (dry3 || biomeCover === "grassland" ? 0.72 : 0.42) && bAt(jx, jy) > 8) trees.push(jx, jy, 3 + 2 * R());
+      else if (v === COVER['marsh'] && R() < 0.5) wet.push(jx, jy, 5 + R() * 8);
     }
     if (!nomad) {
       const gs = mid ? 9 : 7;
       for (let y = -half; y < half; y += gs) for (let x = -half; x < half; x += gs) {
-        if (coverAt(x, y) !== COVER.garden) continue;
+        if (coverAt(x, y) !== COVER['garden']) continue;
         const db = bAt(x, y);
         if (db < 5 || site.wet(x, y, 3)) continue;
         const pi = Math.floor(x / 36), pj = Math.floor(y / 36), hk = hash32(seed, "plot", pi, pj);
@@ -641,11 +641,11 @@
         const hk = hash32(seed, "veg", Math.round(x), Math.round(y));
         if ((hk & 3) === 0) continue;
         const cx = x + gp / 2, cy = y + gp / 2;
-        if (coverAt(cx, cy) !== COVER.garden || (hash32(seed, "plot", Math.floor(cx / 36), Math.floor(cy / 36)) & 3) === 0) continue;
+        if (coverAt(cx, cy) !== COVER['garden'] || (hash32(seed, "plot", Math.floor(cx / 36), Math.floor(cy / 36)) & 3) === 0) continue;
         const ae = nearestArterialAngle(g, cx, cy, 300), a = ae ? ae[0] : 0, ux = Math.cos(a), uy = Math.sin(a), vx = -uy, vy = ux, hw = gp / 2 - 1.5;
         const q = [cx - ux * hw - vx * hw, cy - uy * hw - vy * hw, cx + ux * hw - vx * hw, cy + uy * hw - vy * hw, cx + ux * hw + vx * hw, cy + uy * hw + vy * hw, cx - ux * hw + vx * hw, cy - uy * hw + vy * hw];
         let ok = true;
-        for (let k = 0; k < 8; k += 2) if (bAt(q[k], q[k + 1]) < 4 || site.wet(q[k], q[k + 1], 2) || coverAt(q[k], q[k + 1]) !== COVER.garden) ok = false;
+        for (let k = 0; k < 8; k += 2) if (bAt(q[k], q[k + 1]) < 4 || site.wet(q[k], q[k + 1], 2) || coverAt(q[k], q[k + 1]) !== COVER['garden']) ok = false;
         if (!ok) continue;
         foff.push(fp.length / 2);
         fp.push(...q);
@@ -679,9 +679,9 @@
         const w = site.fbil(fz.wd, x, y);
         if (w < 3 || w > 22) continue;
         const v = coverAt(x, y);
-        if (v === COVER.field || v === COVER.barren || v === COVER.strand || treeless || v === 0) continue;
+        if (v === COVER['field'] || v === COVER['barren'] || v === COVER['strand'] || treeless || v === 0) continue;
         if (bAt(x, y) < 6) {
-          if (reeds && v === COVER.marsh && w > 6 && w < 19 && reeds() < 0.46) {
+          if (reeds && v === COVER['marsh'] && w > 6 && w < 19 && reeds() < 0.46) {
             wet.push(x + (reeds() - 0.5) * 5, y + (reeds() - 0.5) * 5, 3 + reeds() * 3);
           }
           continue;
@@ -696,7 +696,7 @@
         const off = cr[i + 2] / 2 + 6 + R() * 6, along = (R() - 0.5) * 10;
         const x = cr[i] - sg * tdy / tdl * off + tdx / tdl * along, y = cr[i + 1] + sg * tdx / tdl * off + tdy / tdl * along;
         const v = coverAt(x, y);
-        if (treeless || v === COVER.barren || v === COVER.strand || bAt(x, y) < 6 || site.wet(x, y, 3) || isArable(v) && R() < 0.6) continue;
+        if (treeless || v === COVER['barren'] || v === COVER['strand'] || bAt(x, y) < 6 || site.wet(x, y, 3) || isArable(v) && R() < 0.6) continue;
         trees.push(x, y, 2.6 + R() * 2.2);
       }
     }
@@ -705,7 +705,7 @@
       const counts: Record<string, number> = {};
       for (const v of cover) counts[v] = (counts[v] || 0) + 1;
       const share = (k: number) => ((counts[k] || 0) / cover.length * 100).toFixed(0) + "%";
-      if (nomad) notes.push("营地周围的草甸约占图内面积的 " + share(COVER.meadow) + "，水草丰茂处用来放牧。");
+      if (nomad) notes.push("营地周围的草甸约占图内面积的 " + share(COVER['meadow']) + "，水草丰茂处用来放牧。");
       else if(fz?.deep) notes.push(fz.deep.cave ?
         "沿渗水缓坡经营 "+ftone.length+" 畦菌床，岩脊占 "+share(6)+"。" :
         "海床沿水流分布着天然藻丛和礁群，礁台占 "+share(6)+"。");
@@ -730,11 +730,11 @@
   function growMushroomBeds(site: any, seed: number, coverAt: any, bAt: any, rAt: any, half: number, cc: number, cn: number, cover: any, fp: number[], foff: number[], ftone: number[]): void {
     const random=rng(hash32(seed,"mushroom")), occupied=new Set<number>(), pitch=6, stride=Math.ceil(half*2/pitch)+2;
     const cell=(x: number, y: number)=>Math.floor((x+half)/pitch)+stride*Math.floor((y+half)/pitch);
-    const ok=(x: number, y: number)=>coverAt(x,y)===COVER.field && bAt(x,y)>7 && rAt(x,y)>8 &&
+    const ok=(x: number, y: number)=>coverAt(x,y)===COVER['field'] && bAt(x,y)>7 && rAt(x,y)>8 &&
       !occupied.has(cell(x,y)) && !site.wet(x,y,4);
     const G=(x: number, y: number)=>site.groundAt(x,y);
     const candidates: number[]=[];
-    for(let k=0;k<cover.length;k++) if(cover[k]===COVER.field && random()<Math.min(.65,cc*cc/4750)) candidates.push(k);
+    for(let k=0;k<cover.length;k++) if(cover[k]===COVER['field'] && random()<Math.min(.65,cc*cc/4750)) candidates.push(k);
     for(const k of candidates){
       const x=(k%cn+random()-.5)*cc-half,y=((k/cn|0)+random()-.5)*cc-half;
       if(!ok(x,y)) continue;

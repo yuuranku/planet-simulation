@@ -70,7 +70,7 @@ interface Window {
     }
     function apply(container: Element, layout: any): void {
         const recipe = layout.recipe, plan = layout.cityPlan, m = recipe.urban.gridCellKilometres, loc = recipe.location, scalar = plan.gridCellKilometres, seed = (layout.seed >>> 0) || 1;
-        const km = (p: any): CityStylePoint => ({ x: (p.column - loc.column) * m.column, y: (p.row - loc.row) * m.row });
+        const km = (p: { column: number; row: number }): CityStylePoint => ({ x: (p.column - loc.column) * m.column, y: (p.row - loc.row) * m.row });
         const siteFrame = (attrs: Record<string, string | number | undefined>): Element => svg('g', { transform: `scale(${1 / m.column} ${1 / m.row})`, ...attrs });
         const cityFrame = (attrs: Record<string, string | number | undefined>): Element => svg('g', { transform: `scale(${1 / scalar})`, ...attrs });
         const site = container.querySelector('.city-local-site'), city = container.querySelector('.city-detail');
@@ -330,7 +330,7 @@ interface Window {
         }
         // ---- bridges: timber or stone decks with inked parapets ----
         for (const node of site.querySelectorAll('.city-bridge-deck'))
-            node.setAttribute('stroke', (node as HTMLElement).dataset.bridgeKind === 'rail' ? '#cfc5ad' : '#dfd0ab');
+            node.setAttribute('stroke', (node as HTMLElement).dataset['bridgeKind'] === 'rail' ? '#cfc5ad' : '#dfd0ab');
         site.querySelectorAll('.city-local-bridges > path').forEach(node => { if (node.getAttribute('stroke') === '#727e77' || node.getAttribute('stroke') === WorldAtlasCityCharacter.mapPalette.roadEdge)
             node.setAttribute('stroke', INK); });
         for (const node of container.querySelectorAll('.city-harbor-access-surface,.city-harbor-road-surfaces path'))
@@ -351,7 +351,7 @@ interface Window {
         for (const node of container.querySelectorAll('[data-city-screen-label]')) {
             node.setAttribute('font-family', '"Songti SC","STSong","Noto Serif SC","SimSun",serif');
             if (!node.closest('.city-harbor'))
-                node.setAttribute('fill', (node as HTMLElement).dataset.featureKind === 'road' ? '#6d5a40' : (node as HTMLElement).dataset.featureKind === 'river' ? '#3f6a72' : '#3e3124');
+                node.setAttribute('fill', (node as HTMLElement).dataset['featureKind'] === 'road' ? '#6d5a40' : (node as HTMLElement).dataset['featureKind'] === 'river' ? '#3f6a72' : '#3e3124');
             node.setAttribute('stroke', '#f1e9d3');
         }
     }

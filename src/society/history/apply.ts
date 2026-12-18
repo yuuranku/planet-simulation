@@ -800,7 +800,7 @@
         }
         // 名义宣称、部族与羁縻
         const nominal = Int16Array.from(state), tribe = Int16Array.from(Cv.tribe, (t: any, i: any) => state[i] < 0 ? t : -1), jimi = new Int16Array(N).fill(-1);
-        const tribes = Cv.tribes.map((t: any, i: any) => { const hx = Math.min(W - 1, Math.max(0, (t.x / 2) | 0)), hy = Math.min(H - 1, Math.max(0, (t.y / 2) | 0)); return state[hy * W + hx] < 0 ? t : Object.assign({}, t, { hidden: true }); });
+        const tribes = Cv.tribes.map((t: any, _i: unknown) => { const hx = Math.min(W - 1, Math.max(0, (t.x / 2) | 0)), hy = Math.min(H - 1, Math.max(0, (t.y / 2) | 0)); return state[hy * W + hx] < 0 ? t : Object.assign({}, t, { hidden: true }); });
         // 松散政体境内不设省份，各地是“某某部、某某旗、某某盟”：按历史区块把国土分成若干部，部名取统治文化的文化库
         looseUnits(Cv, h, R, Hc, countries, state, regionPopulation, tribe, tribes);
         Object.assign(Cv, { country: state, province, countries, provinces, gov, govDays, nominal, tribe, jimi, jimis: [], tribes: tribes.map((t: any) => t.hidden ? Object.assign({}, t, { x: -1e6, y: -1e6 }) : t) });

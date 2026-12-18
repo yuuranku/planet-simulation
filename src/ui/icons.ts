@@ -80,17 +80,13 @@
         natForest:    { d: 'M12 3 6.5 11h3l-3.5 6h12l-3.5-6h3L12 3Z M10.8 17h2.4v4h-2.4Z' }
     };
     const cache: Record<string, Path2D> = {};
-    const path = (k: string) => cache[k] || (cache[k] = new Path2D((GLYPH[k] || GLYPH.ruin).d));
+    const path = (k: string) => cache[k] || (cache[k] = new Path2D((GLYPH[k] || GLYPH['ruin']).d));
     // ---------- 形状 ----------
     function starPath(c: CanvasRenderingContext2D, x: number, y: number, R: number, r: number, n: number) { c.beginPath(); for (let i = 0; i < 2 * n; i++) {
         const a = -Math.PI / 2 + i * Math.PI / n, rr = i % 2 ? r : R;
         const px = x + rr * Math.cos(a), py = y + rr * Math.sin(a);
         i ? c.lineTo(px, py) : c.moveTo(px, py);
     } c.closePath(); }
-    const starD = (x: number, y: number, R: number, r: number, n: number) => { let d = ''; for (let i = 0; i < 2 * n; i++) {
-        const a = -Math.PI / 2 + i * Math.PI / n, rr = i % 2 ? r : R;
-        d += (i ? 'L' : 'M') + (x + rr * Math.cos(a)).toFixed(2) + ' ' + (y + rr * Math.sin(a)).toFixed(2);
-    } return d + 'Z'; };
     const hexD = (x: number, y: number, R: number) => { let d = ''; for (let i = 0; i < 6; i++) {
         const a = -Math.PI / 2 + i * Math.PI / 3;
         d += (i ? 'L' : 'M') + (x + R * Math.cos(a)).toFixed(2) + ' ' + (y + R * Math.sin(a)).toFixed(2);
@@ -104,7 +100,7 @@
     /* 聚落：kind = town | city | metro | capital | ancient（古城）| site（小聚落）
      *  o.r 自定半边长（历史图按人口连续缩放），o.sel 选中（蓝框） */
     // 港口：城市符号正下方的蓝色小锚（海港、岛港、湖港），不挡左右两侧的城名
-    const PORT = '#1f5f93', portOf = (ct: any) => !!ct && (ct.type === 'port' || ct.type === 'island-port' || ct.type === 'lake-port');
+    const PORT = '#1f5f93', portOf = (ct: { type?: string } | null | undefined) => !!ct && (ct.type === 'port' || ct.type === 'island-port' || ct.type === 'lake-port');
     function anchorPath(c: CanvasRenderingContext2D, x: number, y: number, k: number) {
         c.beginPath();
         c.arc(x, y - k * 0.78, k * 0.24, 0, Math.PI * 2);
@@ -352,7 +348,7 @@
         c.lineWidth = 1.5;
         c.strokeStyle = '#fff';
         c.stroke();
-        const ic = GLYPH[key] || GLYPH.ruin, sc = (R * (round ? 1.3 : 1.36)) / 24;
+        const ic = GLYPH[key] || GLYPH['ruin'], sc = (R * (round ? 1.3 : 1.36)) / 24;
         c.translate(x - 12 * sc, y - 12 * sc);
         c.scale(sc, sc);
         if (ic.s) {
@@ -406,7 +402,7 @@
             const k = 4.4, x = 14, y = 7, w = k * 1.15, h = k * 0.42, g = k * 0.36, t = k * 0.5;
             return wrap(`<path d="M${x - w} ${y - h}h${w - g}v${2 * h}h${-(w - g)}Z M${x + g} ${y - h}h${w - g}v${2 * h}h${-(w - g)}Z M${x - g - t} ${y - t * 1.35}h${t}v${t * 2.7}h${-t}Z M${x + g} ${y - t * 1.35}h${t}v${t * 2.7}h${-t}Z" style="fill:#4b3a2c;stroke:none"/>`);
         }
-        return wrap(`<path d="${GLYPH.fort.d}" transform="translate(8.2 1.1) scale(.5)" style="fill:#5a4430;stroke:rgba(255,253,247,.95);stroke-width:2.4;paint-order:stroke;stroke-linejoin:round;fill-rule:evenodd"/>`);
+        return wrap(`<path d="${GLYPH['fort'].d}" transform="translate(8.2 1.1) scale(.5)" style="fill:#5a4430;stroke:rgba(255,253,247,.95);stroke-width:2.4;paint-order:stroke;stroke-linejoin:round;fill-rule:evenodd"/>`);
     };
     const svgHoly = (col: string | undefined) => {
         col = col || HOLY;
@@ -417,9 +413,9 @@
         }
         return wrap(`<path d="${rays}" style="stroke:${col};stroke-width:1.3;stroke-linecap:round"/><circle cx="14" cy="7" r="2.5" style="fill:${col}"/>`);
     };
-    const svgRuin = () => `<svg class="mi" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:-3px;flex:none"><path d="${GLYPH.ruin.d}" style="fill:${RUIN};stroke:rgba(255,253,247,.95);stroke-width:3;paint-order:stroke;stroke-linejoin:round;fill-rule:evenodd"/></svg>`;
+    const svgRuin = () => `<svg class="mi" viewBox="0 0 24 24" width="16" height="16" style="display:inline-block;vertical-align:-3px;flex:none"><path d="${GLYPH['ruin'].d}" style="fill:${RUIN};stroke:rgba(255,253,247,.95);stroke-width:3;paint-order:stroke;stroke-linejoin:round;fill-rule:evenodd"/></svg>`;
     function svgBadge(key: string, col: string | undefined, size = 20, round?: boolean) {
-        const ic = GLYPH[key] || GLYPH.ruin, bg = round ? `<circle cx="12" cy="12" r="15" style="fill:${col};stroke:none"/>` : `<path d="${hexD(12, 12, 16.4)}" style="fill:${col};stroke:none"/>`;
+        const ic = GLYPH[key] || GLYPH['ruin'], bg = round ? `<circle cx="12" cy="12" r="15" style="fill:${col};stroke:none"/>` : `<path d="${hexD(12, 12, 16.4)}" style="fill:${col};stroke:none"/>`;
         const g = ic.s ? `<path d="${ic.d}" style="fill:none;stroke:#fff;stroke-width:2.6;stroke-linecap:round" transform="translate(2.4 2.4) scale(.8)"/>` : `<path d="${ic.d}" style="fill:#fff;stroke:none;fill-rule:evenodd" transform="translate(2.4 2.4) scale(.8)"/>`;
         return `<svg class="mi" viewBox="-5 -5 34 34" width="${size}" height="${size}" style="display:inline-block;vertical-align:-4px;margin-right:6px;flex:none">${bg}${g}</svg>`;
     }
@@ -457,7 +453,7 @@
         c.closePath();
     }
     function drawGlyph(c: CanvasRenderingContext2D, x: number, y: number, key: string, sc: number, color: string, strokeW: number | undefined) {
-        const ic = GLYPH[key] || GLYPH.wPalace;
+        const ic = GLYPH[key] || GLYPH['wPalace'];
         c.save();
         c.translate(x - 12 * sc, y - 12 * sc);
         c.scale(sc, sc);
@@ -684,7 +680,7 @@
     }
 
     function svgWonder(key: string, col = GOLD, size = 20) {
-        const ic = GLYPH[key] || GLYPH.wPalace;
+        const ic = GLYPH[key] || GLYPH['wPalace'];
         const bg = `<path d="M12 -2 L26 12 L12 26 L-2 12 Z" style="fill:${col};stroke:${PAPER};stroke-width:2.2"/><path d="M12 1.2 L22.8 12 L12 22.8 L1.2 12 Z" style="fill:none;stroke:rgba(255,246,214,.75);stroke-width:.9"/>`;
         const g = ic.s ? `<path d="${ic.d}" style="fill:none;stroke:#fffdf7;stroke-width:2.4;stroke-linecap:round" transform="translate(3.8 3.8) scale(.68)"/>`
             : `<path d="${ic.d}" style="fill:#fffdf7;stroke:none;fill-rule:evenodd" transform="translate(3.8 3.8) scale(.68)"/>`;
@@ -694,7 +690,7 @@
         return `<svg class="mi" viewBox="0 0 24 24" width="${size}" height="${size}" style="display:inline-block;vertical-align:-4px;margin-right:6px;flex:none"><rect x="3" y="3" width="18" height="18" style="fill:none;stroke:${GOLD};stroke-width:2"/><rect x="7" y="7" width="10" height="10" style="fill:${PAPER};stroke:${INK};stroke-width:1.6"/><rect x="10" y="10" width="4" height="4" style="fill:${INK}"/></svg>`;
     }
     function svgWorkPoint(key: string, col = '#255d87', size = 18) {
-        const ic = GLYPH[key] || GLYPH.workDam;
+        const ic = GLYPH[key] || GLYPH['workDam'];
         const bg = `<rect x="0" y="0" width="24" height="24" rx="3.2" style="fill:${col};stroke:${PAPER};stroke-width:1.8"/>`;
         const g = ic.s ? `<path d="${ic.d}" style="fill:none;stroke:#fffdf7;stroke-width:2.3;stroke-linecap:round" transform="translate(3.2 3.2) scale(.73)"/>`
             : `<path d="${ic.d}" style="fill:#fffdf7;stroke:none;fill-rule:evenodd" transform="translate(3.2 3.2) scale(.73)"/>`;
@@ -709,7 +705,7 @@
         return wrap(`<path d="M1 7h26" style="stroke:${col || '#255d87'};stroke-width:2"/>`);
     }
     function svgNatural(key: string, col = '#2a7c6f', size = 20) {
-        const ic = GLYPH[key] || GLYPH.natPeak;
+        const ic = GLYPH[key] || GLYPH['natPeak'];
         const bg = `<path d="M12 -1 C19.5 -1 25 4.5 25 12 C25 19.5 19.5 25 12 25 C4.5 25 -1 19.5 -1 12 C-1 4.5 4.5 -1 12 -1 Z" style="fill:${col};stroke:${PAPER};stroke-width:2"/>`;
         const g = ic.s ? `<path d="${ic.d}" style="fill:none;stroke:#fffdf7;stroke-width:2.4;stroke-linecap:round" transform="translate(3.4 3.4) scale(.72)"/>`
             : `<path d="${ic.d}" style="fill:#fffdf7;stroke:none;fill-rule:evenodd" transform="translate(3.4 3.4) scale(.72)"/>`;

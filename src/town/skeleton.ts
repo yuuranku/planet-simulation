@@ -185,13 +185,13 @@ declare const DBGF: any;
     const k = clamp(Math.round((y+site.half)/cf),0,nf-1)*nf+clamp(Math.round((x+site.half)/cf),0,nf-1);
     const h=realm.power[k]/255, seam=realm.seam[k]/255;
     switch (realm.zone[k]) {
-      case 2: return h>.66 || h*seam>.25 ? COVER.rock : h>.44 ? COVER.barren : 0;
-      case 3: return h>.68 || h*seam>.31 ? COVER.rock : h>.46 ? COVER.barren : 0;
-      case 4: return h*(.65+.75*seam)>.47 ? COVER.rock : 0;
-      case 5: return h*(.84+.6*seam)>.54 ? COVER.forest : 0;
-      case 6: return h*seam>.09 || h>.84 ? COVER.rock : 0;
-      case 7: return h*(.48+.73*seam)>.46 ? COVER.marsh : 0;
-      case 8: return h*(.83+.45*seam)>.65 ? COVER.barren : 0;
+      case 2: return h>.66 || h*seam>.25 ? COVER['rock'] : h>.44 ? COVER['barren'] : 0;
+      case 3: return h>.68 || h*seam>.31 ? COVER['rock'] : h>.46 ? COVER['barren'] : 0;
+      case 4: return h*(.65+.75*seam)>.47 ? COVER['rock'] : 0;
+      case 5: return h*(.84+.6*seam)>.54 ? COVER['forest'] : 0;
+      case 6: return h*seam>.09 || h>.84 ? COVER['rock'] : 0;
+      case 7: return h*(.48+.73*seam)>.46 ? COVER['marsh'] : 0;
+      case 8: return h*(.83+.45*seam)>.65 ? COVER['barren'] : 0;
       default: return 0;
     }
   }
@@ -223,7 +223,7 @@ declare const DBGF: any;
       const number=d.geology===3 ? 28 : d.geology===2 ? 21 : 15;
       for(let i=0;i<number;i++) {
         const angle=phase+Math.PI*2*(i+R()*.62)/number, dist=radius*(.68+R()*.86);
-        if(d.directions.some((a: any): any=>Math.cos(angle-a)>.984)) continue;
+        if(d.directions.some((a: any)=>Math.cos(angle-a)>.984)) continue;
         pillars.push({x:Math.cos(angle)*dist,y:Math.sin(angle)*dist,r:clamp(radius*(.04+.095*R()),28,132)});
       }
     }
@@ -999,7 +999,7 @@ declare const DBGF: any;
         lips.push({u,drop:step*rand.range(.7,1.2),gap:rand.range(-.53,.53),arc:rand.range(.12,.38)});
       input._siteStyle={proto:id,cx,cy};
       const B=siteBasis(angle);
-      visit(0,(k: any,a: any,b: any,x: any,y: any): any =>{
+      visit(0,(k: any,_a: any,_b: any,x: any,y: any): any =>{
         const dx=x-cx,dy=y-cy;
         if(kind[k]||Math.abs(dx)>670||Math.abs(dy)>670||fine.wd[k]<10)return;
         // 两岸共用弯曲中线，受岩脊约束，陡坎在各自的缺口连通上下游。
@@ -1150,7 +1150,7 @@ declare const DBGF: any;
         b: Float32Array.from({ length: count }, (_: any, i: any) : any => side(r, start + i * step)),
         w: Float32Array.from({ length: count }, (_: any, i: any) : any => widthAt(r, start + i * step))
       }));
-      visit(heading, (k: any, a: any, b: any, x: any, y: any) : any => {
+      visit(heading, (k: any, a: any, b: any, _x: any, _y: any) : any => {
         const wx = a + 113 * distortion(a, b), wy = b + 87 * distortion(b, a + 820);
         // 岸线由入海方向、各汊口的堆积扇与潮沟决定，不沿局部画布四边混合海底高程。
         const lateral = (b - mouthMid) / h;
@@ -1225,7 +1225,7 @@ declare const DBGF: any;
       if (strait || !nativeBank) {
         edited = true;
         const angle = strait ? heading : natural?.seaHeading ?? heading;
-        visit(angle, (k: any, a: any, b: any, x: any, y: any) : any => {
+        visit(angle, (k: any, a: any, b: any, _x: any, _y: any) : any => {
           const u = a + 150 * distortion(a, b), v = b + 120 * distortion(b + 820, a);
           const bend = 105 * fbm(noise, v / 440, u / 640, 4) + 24 * noise(v / 135 + 7, u / 168);
           const throat = clamp(natural?.widthM / 2 || 100, h*.085, h*.18);
@@ -1316,7 +1316,7 @@ declare const DBGF: any;
         const radiusAt = (s: any): any => riverW*(.5+(pool?1.22:0)*lfStep(32,210,off-s)*
           (1-lfStep(h*.52,h*.95,off-s)))*(1+.08*noise(s/132,7));
         const reach = Math.min(.78*h, riverW*2.2+100);
-        visit(heading, (k: any, a: any, b: any, x: any, y: any) : any => {
+        visit(heading, (k: any, _a: any, _b: any, x: any, y: any) : any => {
           const q=line.near(x,y,reach);
           if (!q || kind[k]===1 || kind[k]===2) return;
           const radius=radiusAt(q.s), level=naturalLevel-.002*(q.s-off);
@@ -1339,7 +1339,7 @@ declare const DBGF: any;
         if (plank) input._siteStyle = {proto:id, baseZ:naturalLevel};
         if (canyon) input._siteStyle = { proto: "nat-canyon", baseZ: naturalLevel, relief: drop };
         if (plank) input._plankRiver = { line, off, widthAt, riverW };
-        visit(heading, (k: any, a: any, b: any, x: any, y: any) : any => {
+        visit(heading, (k: any, _a: any, _b: any, x: any, y: any) : any => {
           if (kind[k] === 1 || kind[k] === 2) return;
           const q = line.near(x, y, reach);
           if (!q && !canyon && !waterfall) return;
@@ -1442,7 +1442,7 @@ declare const DBGF: any;
       input._siteStyle={proto:"nat-glacier",heading,baseZ:datum};
       visit(heading,(k: any,a: any,b: any,x: any,y: any): any =>{
         if(kind[k]===1) return;
-        const {ice,margin,fissure,head,fall}=glacierSection(a,b,h);
+        const {ice,margin,fissure,fall}=glacierSection(a,b,h);
         // Ice occupies inland hollows in this cirque. Change the water mask and
         // depth together so the shoreline and ripple passes see the same surface.
         if(kind[k]!==0) {kind[k]=0; waterChanged=true;}
@@ -1506,7 +1506,7 @@ declare const DBGF: any;
         const craterR = clamp(h * 0.125, 105, 145);
         const rimR = craterR * 1.25;
         let peakZ = datum + 380;
-        visit(heading, (k: any, a: any, b: any, x: any, y: any) : any => {
+        visit(heading, (k: any, a: any, b: any, _x: any, _y: any) : any => {
           if (kind[k]) return;
           const wetFade = lfStep(0, 78, fine.wd[k]);
           const u = a + 92 * distortion(a, b), v = b + 84 * distortion(b + 720, a - 290);
@@ -1582,7 +1582,7 @@ declare const DBGF: any;
         });
         input._siteStyle={proto:id,baseZ:datum,topZ:datum+topElev};
       } else {
-        visit(heading,(k: any,a: any,b: any,x: any,y: any): any =>{
+        visit(heading,(k: any,a: any,b: any,_x: any,_y: any): any =>{
           if(kind[k])return;
           const u=a/h,phase=noise(5,9),axis=h*(.085*Math.sin(3.7*u+phase)+.055*Math.sin(6*u));
           const v=(b-axis)/h;
@@ -3231,7 +3231,7 @@ declare const DBGF: any;
       const banks=field.banks;
       delete field.banks;
       const size=Math.abs(area(field.pts)), [cx,cy]=centroidOf(field.pts);
-      if(site.fine.realm && magicCover(site,cx,cy)===COVER.rock)continue;
+      if(site.fine.realm && magicCover(site,cx,cy)===COVER['rock'])continue;
       total+=size;
       if(size<6000 || !banks.length || !dry(cx,cy) || site.slopeAt(cx,cy)>.21)continue;
       const distance=Math.hypot(cx-origin[0],cy-origin[1]);
@@ -3374,7 +3374,7 @@ declare const DBGF: any;
         continue;
       }
       const [x,y]=centroidOf(pts);
-      if (site.fine.realm && magicCover(site,x,y)===COVER.rock) continue;
+      if (site.fine.realm && magicCover(site,x,y)===COVER['rock']) continue;
       const key=hash32(seed,"irrigated-strips",i), rand=rng(key);
       const gx=site.groundAt(x+10,y)-site.groundAt(x-10,y),gy=site.groundAt(x,y+10)-site.groundAt(x,y-10);
       const bank=Math.atan2(pts[3]-pts[1],pts[2]-pts[0]),cross=rand()<.28?Math.PI/2:0;
@@ -3481,14 +3481,14 @@ declare const DBGF: any;
       const terraceGrove=district?.terrace && !desert && slope<.42 && !site.snowAt(x,y) &&
         (grove+.4*nz(x/162-7,y/168)>.01 || Math.hypot(x-plan.cx,y-plan.cy)<186);
       const soil = fine.realm ? magicCover(site,x,y) : 0;
-      if (soil === COVER.rock || soil === COVER.barren) {
+      if (soil === COVER['rock'] || soil === COVER['barren']) {
         cover.v[k] = soil;
         continue;
       }
-      const supports = terraceGrove || oasisGrove || (woodland || soil === COVER.forest) && supportsTrees(site,x,y);
-      cover.v[k] = (rockyZone || slope > 0.48) ? COVER.rock : marsh > 0.53 ? COVER.marsh :
-        supports ? COVER.forest : bank < 13 ? COVER.strand : desert ? COVER.barren : COVER.meadow;
-      if (soil === COVER.marsh || (soil === COVER.forest && supports)) cover.v[k] = soil;
+      const supports = terraceGrove || oasisGrove || (woodland || soil === COVER['forest']) && supportsTrees(site,x,y);
+      cover.v[k] = (rockyZone || slope > 0.48) ? COVER['rock'] : marsh > 0.53 ? COVER['marsh'] :
+        supports ? COVER['forest'] : bank < 13 ? COVER['strand'] : desert ? COVER['barren'] : COVER['meadow'];
+      if (soil === COVER['marsh'] || (soil === COVER['forest'] && supports)) cover.v[k] = soil;
       if (inCore || noTreeZone || bank < 3 || slope > 0.38) continue;
       const px = clamp(x + (R() - 0.5) * cell * 0.83, -half + 2, half - 2);
       const py = clamp(y + (R() - 0.5) * cell * 0.83, -half + 2, half - 2);
@@ -3518,7 +3518,7 @@ declare const DBGF: any;
       }
       const r = forest ? 5.2 + R()*8.4 + lfStep(.12,.43,grove)*10 : 2.4 + R()*4.5;
       if (occupied(px,py,r) || site.wet(px, py, r + 1) || !clearStream(px, py, r)) continue;
-      if (soil === COVER.marsh) {
+      if (soil === COVER['marsh']) {
         if (R()<.71) wet.push(px,py,r*1.5);
         continue;
       }
@@ -4671,8 +4671,8 @@ const water=site.fbil(site.fine.cd,x,y);
       if(!pick)break;
       seen.add(pick.b);
       const b=commitFrontage(blocks,pick.b,pick.parcel);
-      b.courtFrame=pick.frame;
-      b.wonderQuarter="deep-"+kind;
+      b['courtFrame']=pick.frame;
+      b['wonderQuarter']="deep-"+kind;
       labels.unshift({kind:"landmark",text,x:pick.frame.x,y:pick.frame.y,municipal:true,signature:true,deepCourt:kind});
     }
   }
@@ -4690,10 +4690,10 @@ const water=site.fbil(site.fine.cd,x,y);
       if(!best)return null;
       used.add(best.b);
       const b=commitFrontage(blocks,best.b,best.parcel);
-      b.wonderQuarter=kind;b.courtFrame=best.frame;
+      b['wonderQuarter']=kind;b['courtFrame']=best.frame;
       const label: any={x:best.frame.x,y:best.frame.y,kind:"landmark",text,municipal:true,signature:true};
       if(kind.startsWith("magic-")) {
-        b.windColor=city.magicCity.color;
+        b['windColor']=city.magicCity.color;
         label.magicKey=kind.slice(6);
         labels.splice(magicLots.length,0,label);
         magicLots.push(best.frame);
@@ -4819,8 +4819,8 @@ const water=site.fbil(site.fine.cd,x,y);
         const f=frontage(parcel.lot);
         if(!f || g.ecls[f.e]>1 || markets.some((m: any): any=>Math.hypot(m.x-f.x,m.y-f.y)<380)) continue;
         const market=commitFrontage(blocks,b,parcel);
-        market.kind=BLOCK_KIND.market;
-        market.localMarket=true;
+        market['kind']=BLOCK_KIND.market;
+        market['localMarket']=true;
         markets.push(f);
         const dx=f.x-g.x[marketNode],dy=f.y-g.y[marketNode];
         const direction=Math.abs(dx)>Math.abs(dy) ? dx>0?"东":"西" : dy>0?"南":"北";
@@ -5589,7 +5589,7 @@ const water=site.fbil(site.fine.cd,x,y);
     let marketNode = fort?.stronghold ? g.locate(fort.stronghold.gate.x, fort.stronghold.gate.y, 1) : g.addNode(M[0], M[1]);
     g.nodeKeep[marketNode] = 1;
     const mk = site.idx(M[0], M[1]);
-    const order = gates.map((gt: any, i: any) : any => i).sort((a: any, b: any) : any => gates[a].cls - gates[b].cls || Math.hypot(gates[b].x, gates[b].y) - Math.hypot(gates[a].x, gates[a].y));
+    const order = gates.map((_gt: any, i: any) : any => i).sort((a: any, b: any) : any => gates[a].cls - gates[b].cls || Math.hypot(gates[b].x, gates[b].y) - Math.hypot(gates[a].x, gates[a].y));
     if (order.length > 2) {
       const a0 = Math.atan2(gates[order[0]].y - M[1], gates[order[0]].x - M[0]);
       let bi = 1, bs = -1;
@@ -7033,7 +7033,7 @@ const water=site.fbil(site.fine.cd,x,y);
         for (const { b } of inside) {
           const parcel = planFrontage(b, 260, maxMarket, site);
           if (!parcel) continue;
-          commitFrontage(blocks, b, parcel).kind = BLOCK_KIND.market;
+          commitFrontage(blocks, b, parcel)['kind'] = BLOCK_KIND.market;
           break;
         }
       } else if (CP.kind !== "pass") {
@@ -8203,7 +8203,7 @@ const water=site.fbil(site.fine.cd,x,y);
     for (let i = 2; i < c.length; i += 2) if (!site.segDry(c[i - 2], c[i - 1], c[i], c[i + 1], 1.5, 3) || !bridgeAvoidsOpenWater(site, c[i - 2], c[i - 1], c[i], c[i + 1])) return pts;
     return c;
   }
-  function terrainImage(site: any, p: any, urban: any, input: any) : any{
+  function terrainImage(site: any, p: any, urban: any, _input: any) : any{
     const W2 = 720, H = 720, px = new Uint8ClampedArray(W2 * H * 4), half = site.half, s = 2 * half / W2;
     const { low: base, mid: deep } = landscapeArt(site.landscape);
     const nz = noise2(hash32(p.seed, "img"));
@@ -8417,7 +8417,7 @@ const water=site.fbil(site.fine.cd,x,y);
     }
   }
   // 地形底图预处理（JS 兜底）：Eo/Dw 采样 + 两遍盒模糊，并留存 demS/depthS 供绘制循环读。
-  function terrainPrepJs(site: any, input: any, nf: any, W2: any, H: any, half: any, s: any) : any{
+  function terrainPrepJs(site: any, input: any, _nf: any, W2: any, H: any, half: any, s: any) : any{
     const fz = site.fine, dem = fz.dem, depth = fz.depth;
     const G = (x: any, y: any) : any => site.fbil(dem, x, y);
     const Eo = new Float32Array(W2 * H), demS = new Float64Array(W2 * H), depthS = new Float64Array(W2 * H);
@@ -8533,7 +8533,6 @@ const water=site.fbil(site.fine.cd,x,y);
       hi = Math.max(hi, dem[k]);
     }
     const span = Math.max(40, hi - lo), tspan = Math.max(300, hi - lo), snowLine = cl.snowLineM, tree2 = snowLine - 700;
-    const G = (x: any, y: any) : any => site.fbil(dem, x, y);
     const { Es, Ds, demS, depthS } = terrainPrep(site, input, nf, W2, H, half, s);
     let riverDist: any = null;
     if (anySea) {
@@ -8703,7 +8702,7 @@ const water=site.fbil(site.fine.cd,x,y);
       const st = input._siteStyle;
       if (st) {
         if (st.proto === "nat-volcano") {
-          const rel = e - st.baseZ, rV = Math.hypot(x, y);
+          const rel = e - st.baseZ;
           const ashMix = smooth01((rel - 65) / 175) * .56;
           const basalt = [145,133,115], darkLavaRock = [99,91,83];
           if (ashMix > 0.01) c = c.map((v: any, q: any) : any => v + (basalt[q] - v) * ashMix);
@@ -8734,7 +8733,7 @@ const water=site.fbil(site.fine.cd,x,y);
           c=snow.map((v: any,i: any): any =>mixNumber(mixNumber(v,rock[i],exposed),[172,183,175][i],turf*.57)+3*grain+exposed*(6*flutes+7*drift));
         } else if (st.proto === "nat-glacier") {
           const cs=Math.cos(st.heading),sn=Math.sin(st.heading),a=cs*x+sn*y,b=cs*y-sn*x;
-          const {ice,margin,main,fissure,moraine,flowBand,head,fall}=glacierSection(a,b,half);
+          const {ice,main,fissure,moraine,flowBand,head,fall}=glacierSection(a,b,half);
           const grain=nz(x/8,y/7), drift=nz(a/71,b/59);
           const aspect=(gx*.77+gy*.48)/Math.sqrt(.22+sl*sl);
           const scree=lfStep(.17,.70,sl-aspect*.20+.24*drift);

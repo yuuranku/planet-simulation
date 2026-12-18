@@ -212,9 +212,9 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
             if (!val || typeof val !== "object" || Array.isArray(val)) return false;
             const obj = val as Record<string, unknown>;
             if (Object.keys(obj).some(k => k === "__proto__" || k === "constructor" || k === "prototype")) return false;
-            if (obj.names !== undefined) {
-                if (!obj.names || typeof obj.names !== "object" || Array.isArray(obj.names)) return false;
-                for (const [nk, nv] of Object.entries(obj.names as Record<string, unknown>)) {
+            if (obj['names'] !== undefined) {
+                if (!obj['names'] || typeof obj['names'] !== "object" || Array.isArray(obj['names'])) return false;
+                for (const [nk, nv] of Object.entries(obj['names'] as Record<string, unknown>)) {
                     if (nk === "__proto__" || nk === "constructor" || nk === "prototype" || typeof nv !== "string" || nv.length > 1000) return false;
                 }
             }
@@ -233,9 +233,9 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
         for (const listKey of ["items", "pins", "threads", "marks"]) {
             if (d[listKey] !== undefined && (!Array.isArray(d[listKey]) || (d[listKey] as unknown[]).length > 20000)) return false;
         }
-        if (d.towns !== undefined) {
-            if (!allowTowns || !d.towns || typeof d.towns !== "object" || Array.isArray(d.towns)) return false;
-            const towns = d.towns as Record<string, unknown>;
+        if (d['towns'] !== undefined) {
+            if (!allowTowns || !d['towns'] || typeof d['towns'] !== "object" || Array.isArray(d['towns'])) return false;
+            const towns = d['towns'] as Record<string, unknown>;
             const tKeys = Object.keys(towns);
             if (tKeys.length > 5000) return false;
             for (const tk of tKeys) {

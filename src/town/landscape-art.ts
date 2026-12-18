@@ -89,8 +89,8 @@
     if(site.fine?.deep) return false;
     if (site.fine?.realm) {
       const soil = magicCover(site,x,y);
-      if (soil === COVER.rock || soil === COVER.barren || soil === COVER.marsh) return false;
-      if (soil === COVER.forest) return !site.snowAt(x,y);
+      if (soil === COVER['rock'] || soil === COVER['barren'] || soil === COVER['marsh']) return false;
+      if (soil === COVER['forest']) return !site.snowAt(x,y);
     }
     if (cover === "ice" || cover === "tundra") return false;
     if (site.fine?.ancient) {
@@ -101,7 +101,7 @@
     if (site.groundAt(x, y) >= site.input.climate.snowLineM - 700) return false;
     return zone !== "desert" || site.freshWaterDistance(x, y) < 385;
   }
-  function canopyForm({ zone, cover }: any, tempC: number) {
+  function canopyForm({ zone, cover }: { zone?: string; cover?: string }, tempC: number) {
     if (cover === "alpine") return "needle";
     if (cover === "temperateRainforest") return tempC < 14 ? "needle" : "broad";
     if (cover === "scrub" || zone === "mediterranean") return "scrub";

@@ -255,15 +255,15 @@ interface CityMapCreateOptions {
             for (const node of container.querySelectorAll<SVGElement>('.city-harbor-fine-detail'))
                 (node.style as any).opacity = Math.max(0, Math.min(1, (scale * .006 - 1.5) / 4));
             for (const line of container.querySelectorAll<SVGElement>('.city-local-contours path'))
-                (line as any).setAttribute('stroke-opacity', line.dataset.major === 'true' ? .18 + terrainDetail * .13 : .035 + terrainDetail * .115);
+                (line as any).setAttribute('stroke-opacity', line.dataset['major'] === 'true' ? .18 + terrainDetail * .13 : .035 + terrainDetail * .115);
             for (const road of container.querySelectorAll<SVGElement>('.city-external-roads path'))
-                (road as any).setAttribute('stroke-width', Math.max(Number(road.dataset.width), Number(road.dataset.minimumPixels) / scale));
+                (road as any).setAttribute('stroke-width', Math.max(Number(road.dataset['width']), Number(road.dataset['minimumPixels']) / scale));
             const diameter = recipe.urban.radiusKm * 2 * scale, occupied: any[] = [], names: Set<any> = new Set();
-            const labels = Array.from(container.querySelectorAll<SVGElement>('[data-city-screen-label]')).sort((a, b) => (Number(a.dataset.priority) + (diameter > 640 && a.dataset.featureKind === 'square' ? 4 : 0))
-                - (Number(b.dataset.priority) + (diameter > 640 && b.dataset.featureKind === 'square' ? 4 : 0)));
+            const labels = Array.from(container.querySelectorAll<SVGElement>('[data-city-screen-label]')).sort((a, b) => (Number(a.dataset['priority']) + (diameter > 640 && a.dataset['featureKind'] === 'square' ? 4 : 0))
+                - (Number(b.dataset['priority']) + (diameter > 640 && b.dataset['featureKind'] === 'square' ? 4 : 0)));
             for (const node of labels) {
-                const road = node.dataset.featureKind === 'road', natural = ['terrain', 'forest', 'river', 'elevation'].includes(node.dataset.featureKind as string), font = node.dataset.featureKind === 'elevation' ? 9 : road ? 10.5 : 11.5, angle = road ? Number(node.dataset.angle) : 0;
-                const row = Number(node.dataset.anchorRow), column = Number(node.dataset.anchorColumn);
+                const road = node.dataset['featureKind'] === 'road', natural = ['terrain', 'forest', 'river', 'elevation'].includes(node.dataset['featureKind'] as string), font = node.dataset['featureKind'] === 'elevation' ? 9 : road ? 10.5 : 11.5, angle = road ? Number(node.dataset['angle']) : 0;
+                const row = Number(node.dataset['anchorRow']), column = Number(node.dataset['anchorColumn']);
                 const x = translateX + (column - recipe.location.column) * metric.column * scale, y = translateY + (row - recipe.location.row) * metric.row * scale;
                 node.setAttribute('font-size', String(font / (scale * metric.row)));
                 node.setAttribute('stroke-width', String(3 / (scale * metric.row)));
@@ -272,8 +272,8 @@ interface CityMapCreateOptions {
                 const textWidth = Array.from(node.textContent as any).reduce((sum: number, c: any) => sum + (c.charCodeAt(0) > 255 ? 1 : .58), 0) * font + 12;
                 const radians = angle * Math.PI / 180, w = Math.abs(Math.cos(radians)) * textWidth + Math.abs(Math.sin(radians)) * font + 8, h = Math.abs(Math.sin(radians)) * textWidth + Math.abs(Math.cos(radians)) * font + 8;
                 const box = { left: x - w / 2, right: x + w / 2, top: y - h / 2, bottom: y + h / 2 };
-                const visible = (natural || diameter >= [100, 250, 610][Number(node.dataset.detailLevel)])
-                    && (!road || Number(node.dataset.lengthKm) * scale > textWidth * 1.18) && x > 30 && x < width - 30 && y > 20 && y < height - 20
+                const visible = (natural || diameter >= [100, 250, 610][Number(node.dataset['detailLevel'])])
+                    && (!road || Number(node.dataset['lengthKm']) * scale > textWidth * 1.18) && x > 30 && x < width - 30 && y > 20 && y < height - 20
                     && !names.has(node.textContent) && !occupied.some(b => box.left < b.right && box.right > b.left && box.top < b.bottom && box.bottom > b.top);
                 node.style.display = visible ? '' : 'none';
                 if (visible) {
@@ -506,7 +506,7 @@ interface CityMapCreateOptions {
                 }
                 return best;
             };
-            const allowed = (point: CityMapPt, corridor: any): boolean => {
+            const allowed = (point: CityMapPt, _corridor: any): boolean => {
                 const u = (point.column - bounds.west) / (bounds.east - bounds.west), v = (point.row - bounds.north) / (bounds.south - bounds.north);
                 if (u < 0 || u > 1 || v < 0 || v > 1)
                     return false;
@@ -863,7 +863,7 @@ interface CityMapCreateOptions {
             const palette = WorldAtlasCityCharacter.profile(recipe).roof;
             for (let i = 0; i < capacity; i++) {
                 const base = capacity === 1 ? 0 : (i / (capacity - 1) * 2 - 1) * extent * .79 + (random(i + 301) - .5) * extent / capacity * .35;
-                let chosen: any = null;
+                let chosen = null;
                 for (const offset of [0, -.012, .012, -.025, .025]) {
                     const x = base + offset, y = bank(x);
                     if (y === null || !onQuay(x))
@@ -991,8 +991,8 @@ interface CityMapCreateOptions {
                         'stroke-width': .0005, class: 'city-harbor-beacon' }));
                 }
             }
-            group.dataset.berthCount = String(berths.length);
-            group.dataset.quayRuns = String(quays.length);
+            group.dataset['berthCount'] = String(berths.length);
+            group.dataset['quayRuns'] = String(quays.length);
             line(roadEdges, harbor.access, '#adb6bf', accessWidth * 1.20, { class: 'city-harbor-access-edge' });
             line(roadSurfaces, harbor.access, '#fffdf7', accessWidth, { class: 'city-harbor-access-surface' });
             if (harbor.sailing?.length)
@@ -1031,7 +1031,7 @@ interface CityMapCreateOptions {
                 WorldAtlasCityStyle.apply(container, layout);
                 WorldAtlasCityStyle.grain(viewport);
             }
-            const messages: string[] = [], capacity = layout.cityPlan.housingCapacity;
+            const messages: string[] = [];
             // 不再提示住宅安置数量（地形限制属正常情况）
             if (recipe.localSite.railwayStatus?.state === 'unconnected')
                 messages.push('当地地形未找到可行车站，铁路保留至城外。');
@@ -1046,8 +1046,8 @@ interface CityMapCreateOptions {
         function refreshNames() {
             refreshUpdateButton();
             for (const node of container.querySelectorAll<SVGElement>('[data-feature-id]'))
-                if ((node.dataset.featureId as string).startsWith('world-'))
-                    node.dataset.nameId = 'geography:' + (node.dataset.featureId as string).slice(6);
+                if ((node.dataset['featureId'] as string).startsWith('world-'))
+                    node.dataset['nameId'] = 'geography:' + (node.dataset['featureId'] as string).slice(6);
             names?.applyLabels(container);
             if (recipe)
                 updateCamera();
@@ -1243,19 +1243,19 @@ interface CityMapCreateOptions {
             clear, zoomBy, reset, setExtent, get recipe() { return recipe; }, stats: () => ({ selected: selected?.id || null, recipeId: recipe?.id || null,
                 layoutRevision: saved?.layoutRevision || null, revision: saved?.revision || null,
                 seed, generatedCount, loading, active: recipe ? 1 : 0, anchor: recipe ? { ...recipe.location } : null, population: recipe?.population || null,
-                buildings: Array.from(container.querySelectorAll<SVGElement>('[data-building-count]'), node => Number(node.dataset.buildingCount)).reduce((a, b) => a + b, 0),
+                buildings: Array.from(container.querySelectorAll<SVGElement>('[data-building-count]'), node => Number(node.dataset['buildingCount'])).reduce((a, b) => a + b, 0),
                 innerCity: container.querySelectorAll('.city-block-old-town,.city-block-civic').length,
                 innerWalls: Array.from(container.querySelectorAll('.city-inner-walls')).filter(node => node.getAttribute('d')).length,
-                gates: Number(container.querySelector<SVGElement>('[data-gate-count]')?.dataset.gateCount || 0),
+                gates: Number(container.querySelector<SVGElement>('[data-gate-count]')?.dataset['gateCount'] || 0),
                 bridges: recipe?.localSite.bridges.length || 0,
-                barbicans: Number(container.querySelector<SVGElement>('[data-barbican-count]')?.dataset.barbicanCount || 0),
-                moats: Number(container.querySelector<SVGElement>('[data-moat-count]')?.dataset.moatCount || 0), riverMode: recipe?.localSite.riverMode,
+                barbicans: Number(container.querySelector<SVGElement>('[data-barbican-count]')?.dataset['barbicanCount'] || 0),
+                moats: Number(container.querySelector<SVGElement>('[data-moat-count]')?.dataset['moatCount'] || 0), riverMode: recipe?.localSite.riverMode,
                 harbor: recipe?.harbor || null,
                 character: recipe ? WorldAtlasCityCharacter.profile(recipe).label : null,
                 labels: container.querySelectorAll<SVGElement>('[data-city-screen-label]').length,
                 visibleLabels: Array.from(container.querySelectorAll<SVGElement>('[data-city-screen-label]')).filter(node => node.style.display !== 'none').map(node => node.textContent),
                 outerCity: container.querySelectorAll('.city-blocks .city-block').length,
-                farmland: Array.from(container.querySelectorAll<SVGElement>('[data-farmland-count]'), node => Number(node.dataset.farmlandCount)).reduce((a, b) => a + b, 0),
+                farmland: Array.from(container.querySelectorAll<SVGElement>('[data-farmland-count]'), node => Number(node.dataset['farmlandCount'])).reduce((a, b) => a + b, 0),
                 waterSource: recipe?.localSite.waterSource || null, camera: { scale, translateX, translateY, width, height, extent, minimumScale, maximumScale } }),
             destroy() { clear(); interaction.destroy(); observer.disconnect(); listeners.forEach(remove => remove()); updateButton.remove(); reliefKey.remove(); } };
     }

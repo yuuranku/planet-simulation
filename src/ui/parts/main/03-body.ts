@@ -153,7 +153,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const routeOn = !(G.Timeline && G.Timeline.on); // 历史地图期间不画路线
         if (routeOn && tools.routeRes && tools.routeRes.pts) {
             const a = tools.routeRes.pts, pts = [];
-            for (let i: any = 0; i < a.length; i += 2)
+            for (let i = 0; i < a.length; i += 2)
                 pts.push([a[i], a[i + 1]]);
             line(pts, '#1a73e8', 3.5);
         }
@@ -806,9 +806,9 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const existing = importedRecord || recordOf(replacesKey || key, list);
         const rec: Record<string, unknown> = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state, names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: appMain.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: appMain.people, name: appMain.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
-        if (appMain.isBuiltinEarth()) rec.builtin = true;
+        if (appMain.isBuiltinEarth()) rec['builtin'] = true;
         const next = [rec, ...list.filter((w: { key?: string; engineVersion?: string; rulesVersion?: string | number }) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
-        appMain._lastSaveSucceeded = rec.builtin ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: Error) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
+        appMain._lastSaveSucceeded = rec['builtin'] ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: Error) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
         if (appMain._lastSaveSucceeded && G.WorldRepository) {
             try {
                 await G.WorldRepository.mirrorRecords(loadSaved(), 'save');
@@ -1132,26 +1132,26 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             await cleanupOrphansMain();
             return;
         }
-        const i = +(b.dataset.open ?? b.dataset.rename ?? b.dataset.export ?? b.dataset.saveas ?? b.dataset.delete ?? -1), w = list[i];
+        const i = +(b.dataset['open'] ?? b.dataset['rename'] ?? b.dataset['export'] ?? b.dataset['saveas'] ?? b.dataset['delete'] ?? -1), w = list[i];
         if (!w)
             return;
-        if (b.dataset.open !== undefined && checkWorld(w)) {
+        if (b.dataset['open'] !== undefined && checkWorld(w)) {
             mainDollar('savedPanel').hidden = true;
             G.Wizard.close();
             generate(stateOf(w), { name: w.name, ms: w.ms });
         }
-        if (!w.builtin && b.dataset.rename !== undefined) {
+        if (!w.builtin && b.dataset['rename'] !== undefined) {
             const n = prompt('新的名称', w.name);
             if (n?.trim()) {
                 await renameSavedWorld(w, n.trim());
                 renderSaved();
             }
         }
-        if (b.dataset.export !== undefined)
+        if (b.dataset['export'] !== undefined)
             exportWorld(w);
-        if (b.dataset.saveas !== undefined)
+        if (b.dataset['saveas'] !== undefined)
             exportWorld(w, 'saveAs');
-        if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) {
+        if (!w.builtin && b.dataset['delete'] !== undefined && confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) {
             const nextList = list.filter((_: any, k: any) => k !== i);
             const ok = await storeSaved(nextList);
             if (ok) {
@@ -1301,7 +1301,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
             const names = Object.fromEntries(Object.entries(oldNames).filter(([k]: any) => !/^(country|province|city|culture|language|religion):/.test(k)));
             if (worldName)
-                names.world = worldName;
+                names['world'] = worldName;
             const oldKey = G.Config.encode(oldState);
             const installed = G.PlayTrace?.begin('world.install');
             install(m, st, names, people, key, true);

@@ -23,7 +23,6 @@
     function snapshot() { const libs = all(), sel = selection(libs); const libraries = libs.filter((l: any) => sel.includes(l.id)).map(({ builtin, edited, ...l }: any) => clone(l)); if (!libraries.length)
         throw new Error('至少选择一个种族'); libraries.forEach((l: any) => G.HumanRules.validateLibrary(l, 'species')); return { libraries }; }
     function selectedCount() { return selection().length; }
-    const traitSummary = (l: any) => (l.traits || []).map((t: any) => G.HumanRules.TRAITS.find((x: any) => x.id === t.id && x.scope === 'species')?.label || t.id).join('、') || '无';
     function modal(title: any, body: any, foot = '') { $('libModalBody').innerHTML = `<header class="lm-head"><h3>${esc(title)}</h3><button class="x" data-lm-close>×</button></header><div class="lm-body">${body}</div><footer class="lm-foot">${foot}</footer>`; $('libModal').hidden = false; }
     function show() { G.LibNav && G.LibNav('speciesPage'); $('speciesPage').hidden = false; render(); }
     function render() {

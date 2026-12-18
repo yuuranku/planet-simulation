@@ -13,7 +13,7 @@
     const LAND: [number, string][] = [[0, '#a9d18a'], [150, '#bcd98f'], [450, '#dfe29c'], [900, '#efd796'], [1500, '#e6b878'], [2200, '#d09062'], [3000, '#ae7452'], [3900, '#94705e'], [4800, '#d9d2cc'], [5600, '#f7f5f2']];
     const SEA: [number, string][] = [[-7000, '#86bcdc'], [-4500, '#93c6e2'], [-2500, '#a6d2ea'], [-900, '#b9ddee'], [-180, '#cbe7f3'], [0, '#d7eef6']];
     const PREFS = 'planet-export-prefs';
-    const $ = (sel: string, root?: any): any => (root || document).querySelector(sel);
+    const $ = (sel: string, root?: any) => (root || document).querySelector(sel);
     const esc = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as Record<string, string>)[c]);
     const fmtM = (v: number) => (v < 0 ? '−' : '') + Math.abs(Math.round(v)).toLocaleString('zh-CN') + ' m';
     const fmtMP = (n: number) => n >= 1e6 ? (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MP' : Math.round(n / 1e3) + ' K';
@@ -465,13 +465,13 @@
             return kind + formatRow('gray') + panRow(true)
                 + row('海面', seg('gray', 'sea', [['navy', '深蓝', '沿岸泛光'], ['gray', '深灰', '整张纯灰阶']], o.sea))
                 + row('线条', '<div class="xp-chks">' + chk('gray', 'coast', '海岸与湖岸描黑', o.coast) + chk('gray', 'rivers', '河流', o.rivers) + chk('gray', 'borders', '国界', o.borders) + chk('gray', 'graticule', '经纬网 30°', o.graticule) + '</div>', '岸线粗细随分辨率等比放大；地名注记不随栅格导出。')
-                + row('分辨率', resList('gray', o.m, 1, rate.map), '高于网格的分辨率会补上缩放细节（与地图放大后看到的山体一致），不是简单拉伸。');
+                + row('分辨率', resList('gray', o.m, 1, rate['map']), '高于网格的分辨率会补上缩放细节（与地图放大后看到的山体一致），不是简单拉伸。');
         }
         const { lo, hi } = grayRange(), steps = o.depth === 16 ? 65535 : 255;
         return kind + panRow(false) + row('位深', seg('gray', 'depth', [[16, '16 位', '65 536 级 · 给引擎与建模'], [8, '8 位', '256 级 · 通用图片']], o.depth))
             + row('映射', seg('gray', 'range', [['full', '含海底', '最深处为黑'], ['land', '仅陆地', '海平面以下为黑']], o.range),
                 `黑 = <b>${fmtM(lo)}</b> · 白 = <b>${fmtM(hi)}</b> · 每级约 ${((hi - lo) / steps).toFixed(o.depth === 16 ? 2 : 1)} m。对应关系同时写进 PNG 文字信息与文件名。`)
-            + row('分辨率', resList('gray', o.m, 1, rate.height), '高于网格的分辨率会补上缩放细节（与地图放大后看到的山体一致），不是简单拉伸。');
+            + row('分辨率', resList('gray', o.m, 1, rate['height']), '高于网格的分辨率会补上缩放细节（与地图放大后看到的山体一致），不是简单拉伸。');
     }
     let loadingThumbs: any = null;
     async function loadTopicThumbs(): Promise<void> {
@@ -523,7 +523,7 @@
             + chk('topics', 'transparentSea', '海洋透明', o.transparentSea)
             + chk('topics', 'transparentLakes', '湖泊透明', o.transparentLakes) + '</div>') : '';
         return formatRow('topics') + water + panRow(false) + `<div class="xp-topics">${grid}</div>`
-            + row('分辨率', resList('topics', o.m, Math.max(1, n), rate.map), n > 1 ? `共 ${n} 张，导出后打包成一个 ZIP。时间按全部张数估算。` : '')
+            + row('分辨率', resList('topics', o.m, Math.max(1, n), rate['map']), n > 1 ? `共 ${n} 张，导出后打包成一个 ZIP。时间按全部张数估算。` : '')
             + row('叠加', '<div class="xp-chks">' + chk('topics', 'rivers', '河流', o.rivers) + chk('topics', 'borders', '国界', o.borders) + chk('topics', 'graticule', '经纬网 30°', o.graticule) + '</div>', weatherPending() ? '正在准备本世界的等压线。' : '风场、洋流和等压线沿用各专题的叠图开关。城市点位可在「独立图层」导出。');
     }
     const pickedLayers = (): any[] => layerExport.layers.filter(([key]: any) => S.layers[key]);
@@ -534,7 +534,7 @@
             ? '国界和省界正在生成。'
             : '每层保存为透明 PNG。多选时打包成一个 ZIP。';
         return row('图层', '<div class="xp-chks">' + checks + '</div>', note)
-            + row('分辨率', resList('layers', S.topics.m, 1, rate.map), '与专题 PNG 共用分辨率。')
+            + row('分辨率', resList('layers', S.topics.m, 1, rate['map']), '与专题 PNG 共用分辨率。')
             + panRow(false);
     }
     function goLabel(): string {
@@ -764,7 +764,7 @@
             endJob(j);
         }
     }
-    function eta(j: any, done: number, total?: any): string {
+    function eta(j: any, done: number, _total?: any): string {
         const el = (performance.now() - j.t0) / 1000;
         return done > 0.02 && el > 1.5 ? ` · 还需约 ${fmtTime(el * (1 - done) / done)}` : '';
     }
@@ -885,7 +885,7 @@
         status('写入文件…', 0.98);
         const { blob } = await png.finish();
         check(j);
-        rate.height = ow * oh / ((performance.now() - j.t0) / 1000);
+        rate['height'] = ow * oh / ((performance.now() - j.t0) / 1000);
         const name = `${safeName(w.name)}-灰度高程-${o.depth}bit-${ow}x${oh}-黑${lo}m-白${hi}m${lonTag()}.png`;
         save(blob, name);
         status(`已导出 <b>${esc(name)}</b> · ${fmtBytes(blob.size)} · 实际海拔 ${fmtM(mn)} 至 ${fmtM(mx)}${clipped ? ` · ${clipped} 个像素超出黑白点被截平` : ''} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`, 1);
@@ -1067,7 +1067,7 @@
         const o = S.gray, m = o.m, ow = w.W * m, oh = w.H * m;
         const ov = Object.assign(reliefOverlay(o), { shift: S.shift, text: { Title: `${w.name} · 晕渲底图`, Description: `Shaded relief ${ow}x${oh}, equirectangular, ~${(w.km / m).toFixed(2)} km/px, center longitude ${centerLon()}.`, Software: '星球推演 · 世界生成器' } });
         const r = await rasterImage(j, w, ow, oh, 'terrain', 0, reliefAux(o, ow), ov, (p: number) => status(`渲染并压缩 ${Math.round(p * 100)}%${eta(j, p)}`, p * 0.98), o.format);
-        rate.map = ow * oh / ((performance.now() - j.t0) / 1000);
+        rate['map'] = ow * oh / ((performance.now() - j.t0) / 1000);
         const name = `${safeName(w.name)}-晕渲底图-${o.sea === 'gray' ? '灰' : '蓝'}-${ow}x${oh}${lonTag()}.${o.format}`;
         save(r.blob, name);
         status(`已导出 <b>${esc(name)}</b> · ${fmtBytes(r.blob.size)} · 用时 ${fmtTime((performance.now() - j.t0) / 1000)}`, 1);
@@ -1096,7 +1096,7 @@
             const name = [safeName(w.name), safeName(label), ow + 'x' + oh + lonTag() + waterTag].join('-') + '.' + format;
             files.push({ name, ...file });
         }
-        rate.map = picked.length * ow * oh / ((performance.now() - j.t0) / 1000);
+        rate['map'] = picked.length * ow * oh / ((performance.now() - j.t0) / 1000);
         saveRasterSet(j, files, `${safeName(w.name)}-专题图-${files.length}张-${ow}x${oh}${lonTag()}${waterTag}.zip`);
     }
     function rasterText(w: any, label: string): any {
@@ -1192,7 +1192,7 @@
         md.push('', '## 三、重大工程总录', '', '| 名称 | 类别 | 状态 | 主修国 | 长度/规模 | 年代 | 历史实效 |', '|---|---|---|---|---|---|---|');
         for (const k of wk) {
             // 工程段按地理走向排列，始修段不一定排在首位。
-            const parts = (k.segs || []).map((seg: any, i: number) => G.PoiUI.workProfile(k, i));
+            const parts = (k.segs || []).map((_seg: any, i: number) => G.PoiUI.workProfile(k, i));
             if (!parts.length) {
                 row(nameOf('work:' + k.id, k.name), k.cat || '工程', st[k.now] || k.now, k.builder?.country || '历代王朝', '—', Number.isFinite(k.start) ? fmtY(k.start) : '—', '—');
                 continue;

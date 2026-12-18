@@ -89,9 +89,9 @@ function simplify(p: any, tol: any) {
     }
     const keep = new Uint8Array(n), t2 = tol * tol;
     keep[0] = keep[far] = 1;
-    const stack: any[] = [[0, far], [far, n]];
+    const stack: [number, number][] = [[0, far], [far, n]];
     while (stack.length) {
-        const [s, e] = stack.pop();
+        const [s, e] = stack.pop()!;
         if (e - s < 2)
             continue;
         const ax = p[2 * s], ay = p[2 * s + 1], ei = e % n, bx = p[2 * ei], by = p[2 * ei + 1];
@@ -181,7 +181,7 @@ function build(m: any) {
         const d = ringsToPath(trace(padField(lf, w, h), 0.5), geo);
         let small = '';
         const SL = opts.smallLakes || [];
-        for (let k = 0, q = 0; k < SL.length; k += 5) {
+        for (let k = 0; k < SL.length; k += 5) {
             const x0 = wrapX(SL[k]), y = SL[k + 1], r = SL[k + 2], sd = SL[k + 3];
             for (const x of x0 < 2 * r + 1 ? [x0, x0 + GW] : x0 > GW - 2 * r - 1 ? [x0, x0 - GW] : [x0]) {
             const n = 11, a0 = (sd % 628) / 100, ex = 0.65 + ((sd >> 3) % 70) / 100, rot = ((sd >> 6) % 314) / 100, ring = [];

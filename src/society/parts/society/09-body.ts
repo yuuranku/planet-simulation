@@ -106,7 +106,7 @@
                 fillIslands(LG);
             language = LG.labels;
         }
-        const langLib = langSeeds.map((s: any, k: any) => civLib[langFamily[k] - 1] || LIBS[0]); // 同一文明下的各语言共用该文明的文化库：命名风格在文明内部一致
+        const langLib = langSeeds.map((_s: unknown, k: any) => civLib[langFamily[k] - 1] || LIBS[0]); // 同一文明下的各语言共用该文明的文化库：命名风格在文明内部一致
         if (theme === 'language') {
             const base = { W: WSoc, H: HSoc, land, language: asLayer(language), languages: languageRows(), culture: asLayer(civ), cultures: cultureRows() };
             const result: any = base;

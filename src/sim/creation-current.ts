@@ -1,7 +1,7 @@
 /* Apply an editable present-day human map without changing natural or historical simulation. */
 (function (G: any) {
     'use strict';
-    const K: any = ['country', 'province', 'culture', 'language', 'religion'], T: any = { country: 'countries', province: 'provinces', culture: 'cultures', language: 'languages', religion: 'religions' };
+    const K = ['country', 'province', 'culture', 'language', 'religion'], T: any = { country: 'countries', province: 'provinces', culture: 'cultures', language: 'languages', religion: 'religions' };
     // Assemble the present directly from all five full-resolution editor layers.
     function fromDraft(world: any, input: any, geography: any) {
         const { W, H, N, era, admin, cellKm } = geography, absent = new Int16Array(N).fill(-1), P = world.P;
@@ -104,7 +104,7 @@
         const oldToNew: any = {};
         for (const k of K) {
             const prior = old[T[k]] || [], map = oldToNew[k] = new Int32Array(prior.length).fill(-1);
-            input[T[k]].forEach((e: any, i: any) => { const j = previous[k][i]; if (j >= 0)
+            input[T[k]].forEach((_e: any, i: any) => { const j = previous[k][i]; if (j >= 0)
                 map[j] = i; });
         }
         const oldCountryToNew = oldToNew.country;
@@ -512,15 +512,15 @@
             const lost = new Set<unknown>();
             const works = Pol.worksRaw.map((w: Record<string, unknown> & { segs: Array<Record<string, unknown>> }) => ({ ...w, segs:w.segs
                 .filter((s) => {
-                    if (!Number.isInteger(s.siteCell) || eligible(s.siteCell as number)) return true;
-                    lost.add(s.sourceId);
+                    if (!Number.isInteger(s['siteCell']) || eligible(s['siteCell'] as number)) return true;
+                    lost.add(s['sourceId']);
                     return false;
                 })
                 .map((s)=>({...s})) }));
             const sourceWorks = Array.isArray(cv.works) ? cv.works : base.works;
             cv.works = lost.size && Array.isArray(sourceWorks) ? sourceWorks.map((w: Record<string, unknown> & { segs?: Array<Record<string, unknown>> }) => {
-                if (!w?.segs?.some((s) => lost.has(s.sourceId))) return w;
-                return { ...w, segs:w.segs.map((s) => lost.has(s.sourceId) ? { ...s, siteLost:true } : s) };
+                if (!w?.segs?.some((s) => lost.has(s['sourceId']))) return w;
+                return { ...w, segs:w.segs.map((s) => lost.has(s['sourceId']) ? { ...s, siteLost:true } : s) };
             }) : sourceWorks;
             const terrain = { ...h, ...geography, pot:geography.agri,
                 oasisSites:(h.oasisSites || []).filter((s: { cell: number })=>eligible(s.cell)) };

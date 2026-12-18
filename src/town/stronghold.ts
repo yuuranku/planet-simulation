@@ -142,7 +142,7 @@ interface StrongholdCandidate {
     const target = Math.min(site.half * site.half * 0.42, (1500 + capacity * 31) * (0.78 + 0.58 * power));
     const radius = Math.min(site.half * 0.47, 620), step = Math.max(24, site.cell);
     const gridRadius = Math.floor(radius / step) * step;
-    const candidates: Array<{ x: number; y: number; h: any; road: StrongholdRoadHit | null; score: number }> = [];
+    const candidates: Array<{ x: number; y: number; h: number; road: StrongholdRoadHit | null; score: number }> = [];
     for (let dy = -gridRadius; dy <= gridRadius; dy += step) for (let dx = -gridRadius; dx <= gridRadius; dx += step) {
       const x = M[0] + dx, y = M[1] + dy, d = Math.hypot(dx, dy);
       if (site.cityIsland && !site.cityIsland[site.idx(x, y)]) continue;
@@ -195,7 +195,6 @@ interface StrongholdCandidate {
             const [rearX, rearY] = W2(0, -rearProbe), [leftX, leftY] = W2(-lateralProbe, 0), [rightX, rightY] = W2(lateralProbe, 0);
             const sideDrop = h - Math.min(site.groundAt(leftX, leftY), site.groundAt(rightX, rightY));
             const rearDrop = h - site.groundAt(rearX, rearY), rim = Math.max(sideDrop, rearDrop);
-            const waterAtFoot = site.wet(leftX, leftY, 7) || site.wet(rightX, rightY, 7) || site.wet(rearX, rearY, 7);
             const desired = capacity < 220 && rim < 12 ? smallPlan : relief && sideDrop > 7 && sideDrop > rearDrop * 1.25 + 3 ? "ridge" : relief && rim > 14 ? "rock" : levelPlan;
             if (kind !== desired && fraction > 0.4 && ((kind === "keep" || kind === "post") && capacity > 500 || kind === "ridge" && sideDrop < 6)) continue;
             const f = plan2.face * 2, n = (f + 2) % points.length;

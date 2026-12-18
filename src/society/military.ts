@@ -85,7 +85,7 @@
                 throw Error(`军事${label}必须在 ${lo}–${hi} 之间`);
         return rules;
     }
-    function create({ R, terrain, fullTerrain, human, species, effectsAt, cultureAt, rules: input, yearDays = 365, random, onDeaths = (_count: any, _group: any, _cause: any) => { } }: any) {
+    function create({ R, terrain, fullTerrain, human, species, effectsAt, cultureAt, rules: input, yearDays = 365, random, onDeaths = (_count: unknown, _group: any, _cause: any) => { } }: any) {
         const rules = validateRules(input);
         if (!(Number.isFinite(yearDays) && yearDays > 0))
             throw Error('军事推演缺少有效世界年长');
@@ -135,7 +135,7 @@
                     target = i;
                     break;
                 }
-                const x = i % W, y = Math.floor(i / W), p = center(i), hi = half(i);
+                const x = i % W, y = Math.floor(i / W), hi = half(i);
                 for (let dy = -1; dy <= 1; dy++)
                     for (let dx = -1; dx <= 1; dx++) {
                         if (!dx && !dy || y + dy < 0 || y + dy >= H)
@@ -1083,7 +1083,7 @@
                         won = true;
                         S.outcome = posture === 'open' ? 'open' : 'surrender';
                         result = contact + (posture === 'open' ? 1 : 2 + 3 * random());
-                        combat = [.004, .01, (g: any) => true, 0];
+                        combat = [.004, .01, (_g: any) => true, 0];
                         att = attack;
                         def = G0;
                     }

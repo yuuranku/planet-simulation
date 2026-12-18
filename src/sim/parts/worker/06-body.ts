@@ -40,8 +40,30 @@
                 });
             }
             else if (m.type === 'generate') {
-                ++genEpoch;
-                (generateWor as any)(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
+                // 普通世界完整快照：带创作底稿/手绘/当前编辑的世界不走快照（签名构成不同，见主页面守卫），
+                // 命中走 checkpoint.base 复用路径，未命中照常推演并在收尾存快照；读失败静默回退重算。
+                const snapshotUsable = m.snapshotSignature && !m.earthReference && !m.creation && !m.creationFull && !m.current && !m.terrainRaster && GWor.WorldSnapshot?.read;
+                if (snapshotUsable) {
+                    const myEpoch = ++genEpoch;
+                    const run = async () => {
+                        if (myEpoch !== genEpoch)
+                            return;
+                        post({ type: 'progress', stage: '世界 · 读取本机快照', f: 0 });
+                        const base = await GWor.WorldSnapshot.read(m.snapshotSignature).catch(() => null);
+                        if (myEpoch !== genEpoch)
+                            return;
+                        generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key: m.snapshotSignature, base, epoch: myEpoch, snapshot: true });
+                    };
+                    run().catch((error: unknown) => {
+                        if (myEpoch !== genEpoch)
+                            return;
+                        post({ type: 'error', id: m.id, requestType: 'generate', message: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? String(error.stack || error.message) : String(error) });
+                    });
+                }
+                else {
+                    ++genEpoch;
+                    (generateWor as any)(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
+                }
             }
             else if (m.type === 'soloReroll') {
                 if (!world)
@@ -284,13 +306,13 @@
             if (prevCoastVersion !== undefined)
                 GWor.Noise.setCoastVersion(prevCoastVersion);
         }
-        catch (err: any) {
+        catch (err) {
             if (prevCoastVersion !== undefined)
                 GWor.Noise.setCoastVersion(prevCoastVersion);
             if (m.type === 'history' || m.type === 'historyNext')
                 historyJobs.delete(m.id);
-            const failure: any = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: String(err && err.message || err), stack: String(err && err.stack || err) };
-            if (err?.provinceSeat)
+            const failure: any = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: err instanceof Error ? err.message : String(err && (err as { message?: unknown }).message || err), stack: err instanceof Error ? String(err.stack || err.message) : String(err && (err as { stack?: unknown }).stack || err) };
+            if (typeof err === 'object' && err && 'provinceSeat' in err && err.provinceSeat)
                 failure.provinceSeat = err.provinceSeat;
             post(failure);
         }

@@ -181,7 +181,7 @@ interface MapImportScope {
                 if (mask) {
                     // 与推演共用环绕连通规则，标注按预览尺寸估算的内湖与小岛。
                     const W = canvas.width, H = canvas.height, lakes = G.TerrainImport.inlandLakes(mask, W, H);
-                    const color = (i: any,r: any,g: any,b: any) => { image.data[i*4]=r; image.data[i*4+1]=g; image.data[i*4+2]=b; };
+                    const color = (i: number,r: number,g: number,b: number) => { image.data[i*4]=r; image.data[i*4+1]=g; image.data[i*4+2]=b; };
                     for (let i = 0; i < lakes.length; i++)
                         if (lakes[i]) color(i, 48, 211, 222);
                     G.TerrainImport.components(mask, W, H, true, (cells: any) => {

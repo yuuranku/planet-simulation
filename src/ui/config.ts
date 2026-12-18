@@ -257,7 +257,7 @@
                 const cut = r.cutCells;
                 if (r.k !== 'cut' || !Number.isInteger(cut?.width) || cut.width < 2 || cut.width > 10000 ||
                     !Array.isArray(cut.cells) || cut.cells.length > 2000 ||
-                    cut.cells.some((c: any) => !Number.isInteger(c) || c < 0 || c >= cut.width * cut.width / 2))
+                    cut.cells.some((c: number) => !Number.isInteger(c) || c < 0 || c >= cut.width * cut.width / 2))
                     throw new Error('河流截断位置无效');
             }
             if (r.outlet !== undefined) {

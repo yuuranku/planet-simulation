@@ -988,7 +988,7 @@
       "arrayAny": 6
     },
     "src/ui/config.ts": {
-      "colonAny": 21,
+      "colonAny": 20,
       "genericAny": 1,
       "arrayAny": 3,
       "asAny": 2
@@ -1016,7 +1016,7 @@
       "colonAny": 19
     },
     "src/ui/export-studio.ts": {
-      "colonAny": 125,
+      "colonAny": 124,
       "arrayAny": 11,
       "asAny": 4,
       "genericAny": 6
@@ -1071,7 +1071,7 @@
       "doubleAssert": 1
     },
     "src/ui/map-import.ts": {
-      "colonAny": 49,
+      "colonAny": 45,
       "genericAny": 1,
       "asAny": 1,
       "doubleAssert": 1
@@ -1133,7 +1133,7 @@
       "asAny": 3
     },
     "src/ui/parts/map/01-body.ts": {
-      "colonAny": 234,
+      "colonAny": 233,
       "asAny": 1
     },
     "src/ui/parts/map/02-body.ts": {

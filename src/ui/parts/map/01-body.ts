@@ -78,7 +78,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         this.bindInput();
     }
     const MP = MapView.prototype;
-    MP.level = function (this: any) { return levelOf(this.zoomRel()); };
+    MP.level = function (this: { zoomRel(): number }) { return levelOf(this.zoomRel()); };
     // 三个空间共用同一套行政区划笔触。传入已按当前视口裁剪过的路径。
     MP.strokeProvinces = function (c: CanvasRenderingContext2D, px: number, province: Path2D) {
         c.setLineDash([3 * px, 2.5 * px]);

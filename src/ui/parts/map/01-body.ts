@@ -285,7 +285,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         }
         city(c: any, x: any, y: any, kind: any, r: any, port: any) {
             this.paint(c, x, y, 'city:' + kind + ':' + r + ':' + port,
-                (g: any, a: any, b: any) => {
+                (g: CanvasRenderingContext2D, a: number, b: number) => {
                     const glyph = this.visuals?.marker;
                     if (!glyph || port || kind === 'site') return G.MapIcons.drawCity(g, a, b, kind, { r, port });
                     const size = r * 2 / 9;

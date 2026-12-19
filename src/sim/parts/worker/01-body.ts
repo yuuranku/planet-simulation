@@ -648,7 +648,7 @@
       lane.push(side);
     }
     // 从主流两侧的独立海格出发，按相同的速度场积分。遇海岸、汇合或分流即结束伴线。
-    function companion(path: any, pivot: number, side: number, separation: number) {
+    function companion(path: number[][], pivot: number, side: number, separation: number) {
       const before = path[pivot - 1], center = path[pivot], after = path[pivot + 1];
       const dx = after[0] - before[0], dy = after[1] - before[1], norm = Math.hypot(dx, dy);
       if (norm < 0.001) return null;

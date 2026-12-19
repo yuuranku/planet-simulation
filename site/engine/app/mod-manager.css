@@ -36,7 +36,7 @@ html[data-theme="light"] #modCenter{color-scheme:light}
 #modCenter aside p{margin:9px 0;padding-bottom:7px;border-bottom:1px solid var(--mc-line)}
 #mcDetail p:first-child{font-weight:bold;font-size:16px}
 #mcDetail i{display:inline-block;vertical-align:middle;margin-left:6px;width:20px;height:20px;border:1px solid currentColor}
-#mcDetail .mc-marker{display:grid;width:90px;grid-template-columns:repeat(9,10px);grid-auto-rows:10px}
+#mcDetail .mc-marker{display:grid;width:90px;background:#e4e4e4;outline:1px solid var(--mc-line);grid-template-columns:repeat(9,10px);grid-auto-rows:10px}
 #modCenter option{background:var(--mc-panel);color:inherit}
 #modCenter footer{border-bottom:0}
 #modCenter .mc-grid aside{border-right:0}

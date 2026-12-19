@@ -204,6 +204,7 @@
             if(k==='marker'){
                 const grid=document.createElement('div');
                 grid.className='mc-marker';
+                grid.style.color=m.rules['markerColor'] || '#173957';
                 for(const bit of v){
                     const pixel=document.createElement('span');
                     if(bit==='1') pixel.style.background='currentColor';
@@ -328,7 +329,12 @@
         if(launcher)launcher.title=button.title;
         count();
     }
-    const ready=Promise.all([refresh(), G.ModHost?.useIndexedDb?.()]).catch(e=>{button.title=e.message;count();});
+    const ready=Promise.all([refresh(), G.ModHost?.useIndexedDb?.()]).catch(e=>{
+        button.title=e.message;
+        const launcher=host.getElementById('openNativeMods');
+        if(launcher)launcher.title=button.title;
+        count();
+    });
     button.onclick=async()=>{
         await ready;
         if(panel.open||opening)return;
@@ -438,6 +444,7 @@
             }
             el('#mcFilter').value='all';
             el('[type=search]').value='';
+            if (!el('#mcGuide').hidden) el('#mcHelp').click();
             render();
             const note=profile?.profile===1?'已导入组合 '+state.profiles[state.current].name:'已导入 '+selected+' · 尚未启用';
             message(note+(el('#mcSave').disabled?' · 请先修复组合':' · 请点击保存组合')+' ｜ '+el('footer').textContent);

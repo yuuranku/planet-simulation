@@ -184,7 +184,7 @@
         }
     }
     // 覆盖事件之间插值过的整段笔迹，并按整段最靠近极点的纬度留出足迹和晕渲余量。
-    function growBox(x: any, y: any, last?: any) {
+    function growBox(x: number, y: number, last?: [number, number]) {
         const d = doc(), b = brush(), footprint = S.stroke?.kind === 'terrain' && S.stroke.liveRect;
         if (footprint) {
             const nb = [footprint[0] - 3, footprint[1] - 3, footprint[2] + 4, footprint[3] + 4], o = S.dirtyBox;
@@ -202,7 +202,7 @@
         }
     }
     // 收集上次自然预览后受影响的区域；海岸采样最多影响笔迹外 12 格。
-    function growLiveBox(x: any, y: any, last: any) {
+    function growLiveBox(x: number, y: number, last: [number, number] | null) {
         const d = doc(), r = brush().size * (S.tool === 'mountain' ? 5 : 1.9) + 14, y0 = Math.max(0, Math.min(y, last ? last[1] : y) - r), y1 = Math.min(d.H, Math.max(y, last ? last[1] : y) + r), lat = Math.min(y0, d.H - y1), cl = Math.max(0.05, Math.sin(Math.PI * Math.max(0, lat) / d.H)), rx = Math.min(d.W / 2, r / cl), lx = last ? last[0] : x;
         let x0 = Math.min(x, lx) - rx, x1 = Math.max(x, lx) + rx;
         if (x0 < 0 || x1 >= d.W || x1 - x0 >= d.W) {
@@ -212,7 +212,7 @@
         const q = S.liveBox;
         S.liveBox = q ? [Math.min(q[0], x0), Math.min(q[1], y0), Math.max(q[2], x1), Math.max(q[3], y1)] : [x0, y0, x1, y1];
     }
-    function onWheel(e: any) { e.preventDefault(); cancelRoadGesture(); zoomAt(Math.exp(-Math.max(-240, Math.min(240, e.deltaY)) * 0.0022), e.offsetX, e.offsetY); }
+    function onWheel(e: WheelEvent) { e.preventDefault(); cancelRoadGesture(); zoomAt(Math.exp(-Math.max(-240, Math.min(240, e.deltaY)) * 0.0022), e.offsetX, e.offsetY); }
     function cancelStroke() { if (S && S.stroke) {
         const st = S.stroke;
         S.stroke = null;
@@ -252,7 +252,7 @@
     // ---------- 领土结算：夺取、开拓、吞并都要让人知道 ----------
     const COUNTRY_PARTS = ['country', 'province', 'cities'];
     const fmtArea = (a: number) => a >= 1e4 ? `${(a / 1e4).toFixed(a >= 1e5 ? 0 : 1)} 万平方公里` : `${Math.max(100, Math.round(a / 100) * 100).toLocaleString('zh-CN')} 平方公里`;
-    const cellArea = (d: any, y: any) => { const R = d.radius || 6400; return (2 * Math.PI * R / d.W) * (Math.PI * R / d.H) * Math.max(0.02, Math.cos((0.5 - (y + 0.5) / d.H) * Math.PI)); };
+    const cellArea = (d: any, y: number) => { const R = d.radius || 6400; return (2 * Math.PI * R / d.W) * (Math.PI * R / d.H) * Math.max(0.02, Math.cos((0.5 - (y + 0.5) / d.H) * Math.PI)); };
     function countryDone(before: any, moved: any, actor: any, changedCells: any) {
         const d = doc(), h = C.humanView(d), B = before.h_country, L = h.layers.country, W = h.W, areaGrid = { W: h.W, H: h.H, radius: d.radius }, names = new Map((before.t_countries || []).map((e: any) => [e.id, e.name]));
         const lost = new Map(), takers = new Map();
@@ -1420,7 +1420,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711r8');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711r11');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

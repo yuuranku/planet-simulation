@@ -1,5 +1,5 @@
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1711r8';
+    const RESOURCE_BUILD = '1711r11';
     if (inWorker)
         importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js', 'world-snapshot.js', '../app/world-package.js'].map(src => src + '?build=' + RESOURCE_BUILD));
     const GWor: any = self;
@@ -573,7 +573,7 @@
         }
     }
   // 双向积分后按顺流排列；横坐标展开，跨越日期线的线段仍然相邻。
-  function oceanCurrentLines(K: any, P: any, Hy: any) {
+  function oceanCurrentLines(K: any, P: { W: number; H: number; elev: ArrayLike<number> }, Hy: any) {
     const { cW, cH, curU, curV, anomaly, isLand } = K;
     const f = P.W / cW, wrap = (x: number, width: number) => (x % width + width) % width;
     const increment = Math.max(0.46, cW / 480);
@@ -642,7 +642,7 @@
 
     const xy: number[] = [], heat: number[] = [], tiers: number[] = [], speeds: number[] = [], offsets = [0], lane: number[] = [], smooth: number[] = [], mains: { path: number[][]; tier: number }[] = [];
     const state = new Float64Array(4), mid = new Float64Array(4);
-    function storePath(path: any, tier: number, side: number) {
+    function storePath(path: number[][], tier: number, side: number) {
       const shift = Math.floor(path[0][0] / cW) * cW;
       let speed = 0;
       for (const [x, y, t, flow] of path) {
@@ -657,7 +657,7 @@
       lane.push(side);
     }
     // 从主流两侧的独立海格出发，按相同的速度场积分。遇海岸、汇合或分流即结束伴线。
-    function companion(path: any, pivot: number, side: number, separation: number) {
+    function companion(path: number[][], pivot: number, side: number, separation: number) {
       const before = path[pivot - 1], center = path[pivot], after = path[pivot + 1];
       const dx = after[0] - before[0], dy = after[1] - before[1], norm = Math.hypot(dx, dy);
       if (norm < 0.001) return null;

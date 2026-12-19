@@ -4,7 +4,7 @@ name: Release desktop packages
 # 也可手动触发（workflow_dispatch）只试打包、不上传附件，用于验证打包流程。
 # 打包前先执行 npm ci + npm run build:all + npm run build:wasm：生成产物不入库，
 # 干净检出直接复制 site/ 会缺核心 JS 与 WASM。
-# 只用 GitHub 官方免费的 ubuntu runner 交叉编译 Go（无需各平台编译机、无需任何密钥）；
+# 只用 GitHub 官方免费的 ubuntu runner 交叉编译 Go（无需各平台编译机）。正式标签发布需配置 DIAGNOSTICS_ARCHIVE_PASSWORD 以加密源码映射归档；
 # 二进制未签名，macOS 首次打开需右键选择「打开」绕过 Gatekeeper，见 README。
 # Android APK 仍按 docs/release-checklist.md 手工发布；手工 Windows 便携 ZIP 渠道已取消，桌面包统一由本工作流构建。
 
@@ -60,6 +60,29 @@ jobs:
           npm run build:wasm
           node scripts/verify-package.cjs
           npm run prepare:single
+
+      - name: Archive diagnostic symbols for tagged releases
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        env:
+          DIAGNOSTICS_ARCHIVE_PASSWORD: ${{ secrets.DIAGNOSTICS_ARCHIVE_PASSWORD }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "$DIAGNOSTICS_ARCHIVE_PASSWORD" || { echo "缺少诊断归档密码"; exit 1; }
+          archive=$(node scripts/archive-diagnostics-symbols.cjs .local/private-symbols)
+          mkdir -p .local/sealed-symbols
+          node scripts/seal-diagnostics-symbols.cjs seal "$archive" .local/sealed-symbols/diagnostics.sym
+          unset archive
+
+      - name: Preserve encrypted diagnostic symbols
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
+        uses: actions/upload-artifact@v4
+        with:
+          name: diagnostic-symbols-${{ github.ref_name }}
+          path: .local/sealed-symbols/diagnostics.sym
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 90
 
       - name: Build per-platform packages
         shell: bash

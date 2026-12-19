@@ -56,9 +56,10 @@ window.addEventListener('message', e => {
     latestHostVisible = Boolean(e.data.visible);
   }
 });
-async function start(data) {
+async function start(data, operation) {
+  const diag = window.PlanetDiagnostics;
   if (typeof data.visible === 'boolean') latestHostVisible = data.visible;
-  let disposed = false, clouds = null, naturalSurface = null, celestial = null;
+  let disposed = false, clouds = null, naturalSurface = null, celestial = null, running = 0;
   const closeIncomingBitmaps = () => {
     for (const k of ['albedo', 'water', 'relief']) {
       if (data[k] && typeof data[k].close === 'function') { try { data[k].close(); } catch (_e) {} }
@@ -202,6 +203,7 @@ async function start(data) {
   window.addEventListener('message', onHostVisibility);
   const onContextLost = e => {
     e.preventDefault();
+    diag?.log('GLOBE_CONTEXT_LOST', operation);
     contextLost = true;
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; queued = false; }
     celestial?.setHostVisible?.(false);
@@ -217,12 +219,14 @@ async function start(data) {
     if (hostVisible) celestial?.setHostVisible?.(true);
     resize();
     draw();
+    diag?.log('GLOBE_CONTEXT_RESTORED', operation);
   };
   renderer.domElement.addEventListener('webglcontextlost', onContextLost, false);
   renderer.domElement.addEventListener('webglcontextrestored', onContextRestored, false);
   disposeGlobe = () => {
     if (disposed) return;
     disposed = true;
+    if (running) { diag?.finish(running); running = 0; }
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; queued = false; }
     resizeObserver.disconnect();
     document.removeEventListener('visibilitychange', draw);
@@ -267,6 +271,8 @@ async function start(data) {
   await selectTheme('terrain');
   if (data.magic) globeMagic = window.mountGlobeMagic({ world: data, places, planet, camera, controls, sky: celestial, draw, textures: themeTextures });
   window.WorldAtlasMapLoading?.ready();
+  diag?.log('GLOBE_READY', operation);
+  running = diag?.begin('GLOBE_RUNNING') || 0;
   parent.postMessage({ type: 'globe-ready' }, TARGET_ORIGIN);
   } catch (err) {
     window.removeEventListener('pagehide', earlyDispose);
@@ -280,7 +286,9 @@ document.getElementById('atlas-link').addEventListener('click', e => { e.prevent
 window.addEventListener('message', e => {
   if (!isTrustedParent(e) || !e.data || e.data.type !== 'globe-world' || globeStarted) return;
   globeStarted = true;
-  start(e.data).catch(err => {
+  const operation = window.PlanetDiagnostics?.begin('GLOBE_INIT');
+  start(e.data, operation).catch(err => {
+    window.PlanetDiagnostics?.log('GLOBE_FAILED', operation, err);
     globeStarted = false;
     status.textContent = '此设备无法启用 WebGL 球体：' + err.message;
     window.WorldAtlasMapLoading.fail(status.textContent);

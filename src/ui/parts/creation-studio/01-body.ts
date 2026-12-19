@@ -45,7 +45,7 @@
         ['citySelect', '编辑城市', 'M4 20V10l5-3v13M9 20V5l6-2v17M15 20v-9l5 2v7'],
         TOOLS.label.at(-1)
     ];
-    const toolsOf = (step: any) => step === 'country' || step === 'people' ? TOOLS.label.filter((t: any) => (t[0] !== 'origin' || step === 'people') && (!['annex', 'annexProvince'].includes(t[0]) || step === 'country')) : TOOLS[step] || [];
+    const toolsOf = (step: any) => step === 'country' || step === 'people' ? TOOLS.label.filter((t: [string, string, string]) => (t[0] !== 'origin' || step === 'people') && (!['annex', 'annexProvince'].includes(t[0]) || step === 'country')) : TOOLS[step] || [];
     const needsSelection = (key: string) => ['paint', 'lasso', 'fill', 'erase', 'annex', 'annexProvince', 'origin', 'placeSeat'].includes(key);
     const BRUSH_HELP: Record<string, string> = { land: '在海上画出陆地；大小调到 1 以下是细笔，直接画在地图原分辨率上，适合勾海岸、半岛和小岛', sea: '把陆地淹成海；大小调到 1 以下是细笔，可以刻出海峡、峡湾和细小水道', raise: '沿原有地势逐笔抬高', lower: '沿原有地势逐笔降低', smooth: '抹平局部高差', mountain: '沿笔迹塑造有峰峦和支脉的山地', hills: '绘制起伏柔和的丘陵', peak: '绘制独立山峰与周边坡地', valley: '沿笔迹切出山谷', plateau: '平顶陡边的高地', plain: '压平为低平原', basin: '四周高、中间低的内陆盆地', lake: '内陆积水成湖；连到外海就成了海湾' };
     const BRUSH_TOOLS = ['land', 'sea', 'raise', 'lower', 'smooth', 'mountain', 'hills', 'peak', 'valley', 'plateau', 'plain', 'basin', 'lake', 'eraseT', 'paint', 'erase'];
@@ -57,7 +57,7 @@
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
     function gzipDraft(doc: { [key: string]: unknown }): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> {
         return new Promise((resolve, reject) => {
-            const worker = new Worker('app/creation-save-worker.js?build=1711r8');
+            const worker = new Worker('app/creation-save-worker.js?build=1711r11');
             const done = <T>(fn: (v: T) => void, value: T) => { worker.terminate(); fn(value); };
             worker.onmessage = e => e.data?.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land });
             worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败'));
@@ -84,25 +84,39 @@
         return [];
     } };
     const storeList = (a: unknown) => localStorage.setItem(LIST_KEY, JSON.stringify(a));
-    async function saveDraft(doc: any, thumb: any) {
+    interface DraftRecord extends Record<string, unknown> {
+        id: string; name: string; W: number; countries: unknown[]; cities: unknown[];
+    }
+    async function saveDraft(doc: DraftRecord, thumb: string) {
+        const op = globalThis.window?.PlanetDiagnostics?.begin('DRAFT_STARTED');
+        try {
+            const size = await persistDraft(doc, thumb);
+            globalThis.window?.PlanetDiagnostics?.log('DRAFT_SAVED', op);
+            return size;
+        } catch (error) {
+            globalThis.window?.PlanetDiagnostics?.log('DRAFT_FAILED', op, error);
+            throw error;
+        }
+    }
+    async function persistDraft(doc: DraftRecord, thumb: string) {
         const id = doc.id, name = doc.name, W = doc.W;
         const countries = doc.countries.length, cities = doc.cities.length;
         const { bytes, land } = await gzipDraft(doc);
-        await tx('readwrite', (s: any) => s.put(new Blob([bytes], { type: 'application/octet-stream' }), id));
+        await tx('readwrite', (s: IDBObjectStore) => s.put(new Blob([bytes], { type: 'application/octet-stream' }), id));
         const list = listDrafts().filter(d => d.id !== id);
         list.unshift({ id, name, updated: Date.now(), W, thumb: thumb || '', summary: `${countries} 国 · ${cities} 城 · 陆地 ${(land * 100).toFixed(0)}%` });
         storeList(list);
         return bytes.length;
     }
     async function loadDraft(id: string) {
-        const blob = await tx('readonly', (s: any) => s.get(id));
+        const blob = await tx('readonly', (s: IDBObjectStore) => s.get(id));
         if (blob === undefined)
             return null;
         if (!(blob instanceof Blob))
             throw new Error('草稿数据格式无效');
         return C.validate(C.unpack(await gunzip(new Uint8Array(await blob.arrayBuffer()))));
     }
-    async function deleteDraft(id: any) {
+    async function deleteDraft(id: string) {
         const list = listDrafts(), entry = list.find(d => d.id === id);
         storeList(list.filter(d => d.id !== id));
         try {
@@ -759,6 +773,7 @@
         S = state;
         if (!S.busy) ui.busy.hidden = true;
         on = true;
+        if (!studioDiagnosticOperation) studioDiagnosticOperation = G.PlanetDiagnostics?.begin('STUDIO_STARTED') || 0;
         document.body.classList.add('ed-on');
         document.body.classList.toggle('ed-solo', !S.follow);
         if (G.Timeline && G.Timeline.on)
@@ -782,7 +797,13 @@
         renderAll();
         saveBadge();
     }
+    let studioDiagnosticOperation = 0;
     function close() {
+        if (studioDiagnosticOperation) {
+            G.PlanetDiagnostics?.log('STUDIO_DONE', studioDiagnosticOperation);
+            G.PlanetDiagnostics?.finish(studioDiagnosticOperation);
+            studioDiagnosticOperation = 0;
+        }
         openSequence++;
         if (ui && !on) ui.busy.hidden = true;
         if (ui?.modal.querySelector('.st-publish, .mge'))

@@ -353,6 +353,9 @@
     document.addEventListener('dblclick', (e: any) => { const el = e.target.closest('[data-name-id]'); if (!el || !appMain.data)
         return; e.preventDefault(); const id = el.dataset.nameId; const cur = id === 'world' ? mainDollar('worldName').textContent : ((objOf(id) || {}).name || appMain.names[id] || (el.textContent || '').trim()); appMain.onRename(id, cur, e.clientX, e.clientY); });
     // ---------- Worker ----------
+    const diagnosticsMain = globalThis.window?.PlanetDiagnostics;
+    const engineOperation = diagnosticsMain?.begin('ENGINE_START');
+    let workerLog: Window['PlanetDiagnostics'];
     let worker!: Worker, seq = 0, readySeq = 0;
     const pending = new Map();
     function failWorkerPending(error: Error) {
@@ -364,11 +367,24 @@
         else
             toastMain(error.message, 9000);
     }
-    function startWorker() {
-        worker = new Worker('core/worker.js?build=1711r8');
+    function startWorker(operation?: number) {
+        const log = workerLog = diagnosticsMain?.worker();
+        try {
+            worker = new Worker('core/worker.js?build=1711r11');
+            log?.log('WORKER_CREATED');
+        } catch (error) {
+            log?.log('WORKER_ERROR', operation, error);
+            throw error;
+        }
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
-        worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
-        worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
+        worker.onerror = (e: ErrorEvent) => {
+            log?.log('WORKER_ERROR', pendingGeneration?.operation, e);
+            failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
+        };
+        worker.onmessageerror = () => {
+            log?.log('WORKER_MESSAGE_ERROR', pendingGeneration?.operation);
+            failWorkerPending(new Error('推演线程消息反序列化失败'));
+        };
     }
     function postMain(m: unknown) { worker.postMessage(m); }
     function call(type: string, payload: Record<string, unknown>, onProgressCb?: (stage: string, fraction: number) => void): any {
@@ -509,6 +525,8 @@
                 if (m.provinceSeat && m.requestType === 'creationPrepareCurrent')
                     return;
             }
+            if (m.requestType === 'generate' || m.requestType === 'soloReroll')
+                workerLog?.log('WORKER_ERROR', pendingGeneration?.operation, { stack: m.stack });
             if (m.requestType === 'generate' && pendingGeneration) {
                 console.error(m.stack || m.message);
                 generationFailed(new Error(m.message));
@@ -517,6 +535,7 @@
             // 只重置本图没算完：推演内核已把这张图放回原来的版本，地图保持原样
             if (m.requestType === 'soloReroll' && pendingGeneration) {
                 console.error(m.stack || m.message);
+                diagnosticsMain?.log('GENERATION_FAILED', pendingGeneration.operation);
                 pendingGeneration = null;
                 G.Home.setJob(null);
                 mainDollar('progress').hidden = true;
@@ -604,10 +623,15 @@
     ];
     let funKey: any = '';
     let genCfg: any = null, pendingGeneration: any = null, spinT: any = 0, progMax: any = 0;
-    function generationFailed(error: any, restartWorker: any = false) {
+    function generationFailed(error: Error, restartWorker = false) {
         const failed = pendingGeneration;
         if (!failed)
             return;
+        diagnosticsMain?.log(error.name === 'AbortError' ? 'GENERATION_CANCELLED' : 'GENERATION_FAILED', failed.operation, error);
+        if (failed.opts?.importOperation) {
+            diagnosticsMain?.log('IMPORT_FAILED', failed.opts.importOperation, error);
+            diagnosticsMain?.finish(failed.opts.importOperation);
+        }
         pendingGeneration = null;
         G.Home.setJob(null);
         mainDollar('progress').hidden = false;
@@ -639,14 +663,21 @@
             mainDollar('progress').hidden = true;
             if (restartWorker) {
                 worker.terminate();
+                workerLog?.log('WORKER_STOPPED');
                 startWorker();
             }
-            generate(failed.state, failed.restore, failed.preparedTerrain, failed.opts);
+            const retryOptions = failed.opts?.importOperation
+                ? { ...failed.opts, importOperation: diagnosticsMain?.begin('IMPORT_STARTED') }
+                : failed.opts;
+            if (retryOptions?.importOperation)
+                diagnosticsMain?.log('IMPORT_DECODED', retryOptions.importOperation);
+            generate(failed.state, failed.restore, failed.preparedTerrain, retryOptions);
         }, true);
         add('修改设置', () => {
             mainDollar('progress').hidden = true;
             if (restartWorker) {
                 worker.terminate();
+                workerLog?.log('WORKER_STOPPED');
                 startWorker();
             }
             const libraries = [['libs', () => G.Home.snapshot()], ['rlibs', () => G.RelLib.snapshot()], ['slibs', () => G.SpeciesLib.snapshot()]];
@@ -679,6 +710,7 @@
             note.textContent += '　创作底稿已保存，没有受到影响。';
             add('返回编辑修改', () => { mainDollar('progress').hidden = true; if (restartWorker) {
                 worker.terminate();
+                workerLog?.log('WORKER_STOPPED');
                 startWorker();
             } cb.onReturn({ restartWorker }); });
         }
@@ -699,7 +731,7 @@
         G.Timeline?.cancelLoading();
         if (G.Evidence && typeof G.Evidence.flush === 'function')
             G.Evidence.flush();
-        pendingGeneration = { state: st, restore, preparedTerrain, opts };
+        pendingGeneration = { state: st, restore, preparedTerrain, opts, operation: diagnosticsMain?.begin('GENERATION_STARTED') };
         try {
             await Promise.all([G.Home.loadBuiltin(), G.RelLib.load()]);
             if (G.City)
@@ -780,6 +812,11 @@
     function onProgress(m: any) {
         // 进度只进不退：各阶段的报告值偶有交错，界面上取已到达的最大值
         const f = progMax = Math.max(progMax, Math.min(1, m.f || 0));
+        const percent = Math.floor(f * 10) * 10;
+        if (pendingGeneration && pendingGeneration.lastPercent !== percent) {
+            pendingGeneration.lastPercent = percent;
+            workerLog?.log('GENERATION_PROGRESS', pendingGeneration.operation, undefined, percent);
+        }
         mainDollar('progStage').textContent = m.stage;
         mainDollar('progBar').style.width = Math.floor(f * 100) + '%';
         G.Home.setJob({ name: pendingGeneration?.state?.worldName || '新世界', seed: pendingGeneration?.state?.seed ?? appMain.state?.seed, stage: m.stage, f });
@@ -826,10 +863,11 @@
     async function onReady(m: any) {
         if (!pendingGeneration)
             return;
+        workerLog?.log('GENERATION_READY', pendingGeneration.operation);
         const myReadySeq = ++readySeq;
         if (m.worldGen !== undefined)
             appMain._worldGen = m.worldGen;
-        const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive } = pendingGeneration.opts || {};
+        const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, importRevision, importOperation, earthArchive } = pendingGeneration.opts || {};
         appMain.state = pendingGeneration.state;
         const reference = pendingGeneration.earthGeography;
         appMain.earthGeography = reference && typeof reference === 'object' ? reference : null;
@@ -933,10 +971,14 @@
         const rerollOld = reroll && reroll.oldKey !== newKey ? recordOf(reroll.oldKey) : undefined;
         const rerollDrop = !!rerollOld && !(rerollOld.people && rerollOld.people.length);
         const savedRec = await saveWorld(true, rerollDrop ? reroll.oldKey : creationBuild?.replacesKey, earthArchive, importedRecord);
+        if (importOperation) {
+            diagnosticsMain?.log(appMain._lastSaveSucceeded ? 'IMPORT_DONE' : 'IMPORT_FAILED', importOperation);
+            diagnosticsMain?.finish(importOperation);
+        }
         if (myReadySeq !== readySeq)
             return;
         if (importHandle && savedRec && appMain._lastSaveSucceeded)
-            await files.set(savedRec, importHandle);
+            await files.bindImported(savedRec, importHandle, importRevision);
         if (myReadySeq !== readySeq)
             return;
         if (creationBuild && savedRec && appMain._lastSaveSucceeded) {
@@ -1238,7 +1280,7 @@
     };
     const GROUP_ORDER = ['t', 'c', 'm', 's', 'h'];
     appMain.groupRollVersion = (t: any) => { const g = appMain.isBuiltinEarth() && t === 'basin' ? 'c' : ROLL_GROUP[t]; return g && appMain.state ? (G.Config.rollsOf(appMain.state)[g] || 0) + 1 : 1; };
-    appMain.soloRollVersion = (t: any) => appMain.state && G.Config.soloRollsOf ? (G.Config.soloRollsOf(appMain.state)[t] || 0) + 1 : 1;
+    appMain.soloRollVersion = (t: string) => appMain.state && G.Config.soloRollsOf ? (G.Config.soloRollsOf(appMain.state)[t] || 0) + 1 : 1;
     appMain.rollVersion = (t: any) => {
         const gv = appMain.groupRollVersion(t), sv = appMain.soloRollVersion(t);
         return gv + (sv - 1);
@@ -1254,7 +1296,7 @@
         map.cancelTiles();
         G.Config.validateState(st);
         const cfg = G.Config.toCfg(st);
-        pendingGeneration = { state: st, cfg, opts: { reroll: rerollMeta }, earthGeography: appMain.earthGeography || undefined };
+        pendingGeneration = { state: st, cfg, operation: diagnosticsMain?.begin('GENERATION_STARTED'), opts: { reroll: rerollMeta }, earthGeography: appMain.earthGeography || undefined };
         genCfg = cfg;
         G.Home.setJob({ name: rerollMeta.name || '世界', seed: st.seed, stage: `正在仅重摇「${rerollMeta.label}」`, f: 0.25 });
         mainDollar('progress').hidden = false;

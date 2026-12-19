@@ -2,9 +2,9 @@
 
 > 本文记录受限 WASM 运行时。新增计算挂钩、独立构建和存档锁见[第一版框架](模组框架第一版开发方案.md)。下文测试数字仅对应当时版本。
 
-本文面向需要让第三方逻辑真正改变世界状态的作者、审核者与生成文档的 AI。**纯声明式 Schema 1保持原样**，其手册不教本文字段；本文描述独立的 **Schema 2 逻辑包 + 实验运行时**。
+本文面向需要让第三方逻辑真正改变世界状态的作者、审核者与生成文档的 AI。**Schema 1 不执行脚本**，其手册不教本文字段；本文描述独立的 **Schema 2 逻辑包 + 实验运行时**。
 
-> 状态说明：运行时默认关闭，逻辑包默认不执行。只有用户在「扩展运行时」面板为当前世界、当前模块摘要逐项授权后，对应阶段才会被调用。所有验证都由宿主完成；模块输出一律视为不可信。
+> 状态说明：WASM 模块默认不执行。此授权流程只控制受限 WASM，不控制声明式规则、计算挂钩或可信代码包。只有用户在「扩展运行时」面板为当前世界、当前模块摘要逐项授权后，对应阶段才会被调用。所有验证都由宿主完成；模块输出一律视为不可信。
 
 ## 1. 能力与边界一览
 
@@ -45,7 +45,7 @@
 
 ## 3. Schema 2 逻辑包格式
 
-下例展示结构，打包前须用实际模块的字节数和 SHA-256 替换占位值。单包 JSON 只允许声明式内容；带逻辑模块必须打成 ZIP。ZIP 根目录只能有 `mod.json` 以及 `logic[].file` 明确列出的文件，禁止未声明文件、子目录碎片、远程引用或自动下载。
+下例展示结构，打包前须用实际模块的字节数和 SHA-256 替换占位值。单独导入的 JSON 可含内联规则和挂钩，不能携带 WASM 字节或引用分文件；带逻辑模块必须打成 ZIP。ZIP 根目录必须有 mod.json，其余文件须由 logic[].file 或 resources 显式列出。不要加入未声明的文件、独立目录条目或外部引用。resources 的路径和分文件示例见[计算挂钩与分文件](模组框架第一版开发方案.md#计算挂钩与分文件)。
 
 ```json
 {
@@ -77,7 +77,8 @@
 
 | 项 | 规则 |
 | --- | --- |
-| 顶层字段 | 仅 `schema,id,name,version,apiVersion,gameVersions,requires,loadAfter,conflicts,rules,periods,libraries,regions,system,scope,author,description,license,homepage,logic,framework,hooks,workerOverlay`；未知字段拒绝 |
+| 规范化后的顶层字段 | 仅 `schema,id,name,version,apiVersion,gameVersions,requires,loadAfter,conflicts,rules,periods,libraries,regions,system,scope,author,description,license,homepage,logic,framework,hooks,workerOverlay`；未知字段拒绝 |
+| ZIP 专用 resources | 1–24 个不同的相对路径。rules 文件为对象，其余为数组。按清单顺序合并，校验前移除 resources |
 | 声明式部分 | 与 Schema 1 同一校验器（字段白名单、数值范围、资料/阶段/区域/指标上限） |
 | `logic` | 0–8 个模块；至少要有逻辑模块、有效声明、计算挂钩或推演模块摘要，否则拒绝 |
 | 模块 ID | `^[a-z][a-z0-9]*([.-][a-z0-9]+)*$`，≤ 32 字符，包内唯一 |
@@ -85,9 +86,9 @@
 | 单模块字节 | 1–262144（256 KiB）；声明 `bytes` 与实际长度必须相等 |
 | 摘要 | `sha256` 64 位小写十六进制，宿主对实际字节重新计算 |
 | 权限 | `read write register render interact persist advance` 的子集，无重复 |
-| 阶段 | `world.beforeCreate world.afterCreate human.afterCreate history.afterSolve world.edit world.export world.unload tick state.migrate` 的非空子集 |
-| 整包上限 | 压缩包 ≤ 2 MiB；解压逻辑文件总量 ≤ 1 MiB；ZIP64 拒绝 |
-| ZIP 结构 | 根目录仅 `mod.json` + 声明逻辑文件；中央目录项数 ≤ 9；支持 store/deflate-raw；逐项 CRC32、长度、区间不重叠、可执行位/加密标志拒绝 |
+| 阶段 | `world.beforeCreate world.afterCreate human.afterCreate history.afterSolve world.edit world.export world.unload tick event.handle state.migrate` 的非空子集 |
+| 整包上限 | 压缩包 ≤ 2 MiB；清单与各 JSON 资源单独 ≤ 64 KiB，资源 JSON 合计 ≤ 256 KiB，资源 JSON 与 WASM 解压合计 ≤ 1 MiB；ZIP64 拒绝 |
+| ZIP 结构 | mod.json、已声明的模块和数据文件，中央目录项数 ≤ 33；支持 store/deflate-raw；逐项 CRC32、长度、区间不重叠、可执行位/加密标志拒绝 |
 
 ## 4. 模块 ABI（固定宿主协议）
 
@@ -102,26 +103,26 @@
   3. 调用 `run(len)`，返回 i64：高 32 位为输出指针，低 32 位为输出字节长度；
   4. 复核输出长度 ≤ 64 KiB、指针在界内、UTF-8 合法、JSON 合法（嵌套 ≤ 12、数组 ≤ 4096、字段 ≤ 512、禁止 `__proto__/constructor/prototype`）、顶层为对象并只含 `state,intents,panel,log,subscriptions`。
 - 输入 JSON 字段：`apiVersion,abi,modId,modVersion,moduleId,moduleDigest,phase,action,inputs,tick,worldId,baseRevision,world,state,entities`。`entities` 只包含本模块命名空间（`id@version#模块id`）上一提交的实体集合副本；`ModHost.ownEntities(world, mod, moduleId)` 可在宿主侧读取同一份受控副本。`inputs` 只在已提交面板声明动作后发送，键必须是该面板 `fields` 中声明的字段，数值须为有限数字、文本 ≤200 字符、选择须在 `options` 内。
-- `world` 仅在授予 `read` 后提供，否则为 `null`；宿主把当前状态与只读计算视图（面板在调用时传入 `appMain.data`）裁剪为：`worldId,revision,year,stats{最多 32 个有限数值字段},rules{声明式与运行时规则合并，最多 64 项},cities[≤48]{x,y,pop,name},countries[≤48]{pop,area,x,y,name},collections{cultures,religions,languages,provinces,works,wonders,rivers,tribes,species,heritage,naturals 各 {count,names[≤16]}},modules`（其他模块的私有状态与实体被剔除）。
+- `world` 仅在授予 `read` 后提供，否则为 `null`；宿主把当前状态与只读计算视图（面板在调用时传入 `appMain.data`）裁剪为：`worldId,revision,year,programs,modifiers,events（最多 64 条近期事件）,registries,stats{最多 32 个有限数值字段},rules{声明式与运行时规则合并，最多 64 项},cities[≤48]{x,y,pop,name},countries[≤48]{pop,area,x,y,name},collections{cultures,religions,languages,provinces,works,wonders,rivers,tribes,species,heritage,naturals 各 {count,names[≤16]}},modules`（其他模块的私有状态与实体被剔除）。
   - `state` 仅为本模块上一提交的 `state`（其它模块状态不跨命名空间）。
 - 资源与超时：模块大小、输入/输出、内存页由宿主静态与运行时双重限制；宿主对每次 `run` 新建专用 Worker 并设置 **1500 ms 看门狗**，超时 `terminate()` 并返回 `TIMEOUT`。编译、实例化、执行全部在该 Worker 中发生。同步 WebAssembly 指令数没有逐条计数，依靠有界内存 + 无导入 + 硬超时；这是明确的能力边界，而非绝对安全保证。
 
 ## 5. 权限、授权与存储
 
 - 权限含义：`read` 读取世界切片；`write` 写规则与实体；`register` 注册资料/阶段/区域/指标；`render` 显示受控面板；`interact` 响应面板声明动作；`persist` 写模块状态；`advance` 显式推进一步。
-- 授权粒度：`(worldId, 模块 id@版本#模块 id, sha256, 权限)`。模块摘要变化即失效，必须重新授权。授权只通过面板中的复选框显式产生。
+- 授权绑定本机存档标识、包 ID 与版本、模块 ID、模块 SHA-256 及具体权限。即使种子和问卷相同，独立导入的世界也须重新授权。
 - 授权不随世界导出（`state.modRuntime` 不含授权）；导入组合、导入世界或恢复旧世界都不会自动授权。用户可随时逐项撤销或点击「撤销此模块全部授权」（`ModHost.revokeAll`，返回被撤销的权限列表），下一次运行立即生效；`ModHost.listGrants` 返回当前世界该模块已授予的权限清单，用于面板与审计显示。
-- 存储位置：`planet-mod-runtime-1` IndexedDB 的 `grants` 与 `packages` 两个对象仓库。`grants` 是用户本机授权记录；`packages` 保存逻辑包清单与模块字节（按 `id@version`，同版本内容不同直接拒绝）。内存后端仅用于测试。
+- IndexedDB 数据库 `planet-mod-runtime-1` 包含四个对象仓库。library 保存管理器组合，packages 保存逻辑包及文件，grants 保存本机权限，backups 保存本机运行时备份。
 - 内容哈希只证明字节完整性，**不证明作者身份**。
 - 卸载逻辑包：`ModHost.uninstallPackage(mod)` 只移除本地包清单与模块字节（面板按钮「卸载逻辑包」），返回是否存在；世界里的 `modRuntime` 独立状态与授权记录保留，因此重新安装相同内容的包后可继续使用，缺包时不会执行该模块（`runAuto` 报 `MISSING_PACKAGE`）。
 
 ## 6. 世界事务与生命周期
 
 - 运行时数据位于 `state.modRuntime`：`{format:1, worldId, revision, modules:{ "id@version#模块id": {digest, stateSchema, state, entities, panel, tick} }, rules, libraries, periods, regions, metrics}`。
-- `worldId` 由创建世界时的 `seed/res/a` 稳定摘要派生；每次写入绑定 `worldId + revision + 模块 + 摘要`。任务执行前记录基线修订号；提交时若世界修订号已变化返回 `STALE_REVISION`。
+- `worldId` 由创建世界时的 `seed/res/a` 稳定摘要派生；该摘要不作为本机授权凭据。每次写入绑定 `worldId + revision + 模块 + 摘要`。任务执行前记录基线修订号；提交时若世界修订号已变化返回 `STALE_REVISION`。
 - 写入先克隆叠加层到草稿，按模块输出逐条校验，全部通过后只赋值一次 `world.modRuntime` 并 `revision+1`；任何错误都不留半个世界。同一事务重复写同一 `(目标,键/ID)` 返回 `CONFLICT`。
 - 模块不得递归触发其他模块；每个任务只执行一次 `run`，没有模块间回调通道。
-- 阶段由宿主在对应流程调用 `ModHost.run({world, mod, moduleId, phase})`。`tick` 必须给出严格递增的正整数，并同时要求 `advance` 授权；任何阶段都不会自动推进。
+- 阶段由宿主在对应流程调用 `ModHost.run({world, mod, moduleId, phase})`。`tick` 必须给出严格递增的正整数，并同时要求 `advance` 授权；tick 不会自动推进。
 - 世界绑定与自动阶段：面板中的「为此世界绑定」调用 `ModHost.bindModule`（写入 `modRuntime.bindings`，修订号 +1，不授予权限）。只有**已绑定**、逻辑包与摘要仍匹配、且模块声明的全部权限都已授予的模块，才会在世界就绪（`onReady`）时由 `ModHost.runAuto(world, 'world.afterCreate')` 自动执行该阶段**一次**，并在面板点击「导出运行时」时先由 `ModHost.runAuto(world, 'world.export')` 执行导出前阶段**一次**；`modRuntime.autoRuns` 记录已执行项，重载/重算/重复导出不会重复触发。缺包（`MISSING_PACKAGE`）、内容变化（`DIGEST_CHANGED`）、权限不足（`PERMISSION`）只进入跳过诊断，不执行也不删除世界数据；`tick` 被 `runAuto` 硬拒绝。自动阶段若产生规则类 dirty，仍需用户在面板显式点击「应用更改并重算人文层」。
 - `dirty` 域：`rules/libraries/periods/regions/metrics/state/entities`。修改规则、资料、阶段或区域后需要重算（宿主界面提供「应用更改并重算人文层」按钮，走既有生成流程）；只改模块状态/实体时只需保存与刷新面板；`state` 与 `entities` 不影响本体求解。
 - 派生指标消费：`ModHost.deriveMetrics(world, view)` 把 `modRuntime.metrics` 中每个模块注册的表达式交给既有 `ModManifest.evaluate` 对传入只读视图求值（每块最多 128 行、每行最多 32 个值），运行时面板以纯文本显示前 8 行；不写回世界、不改变本体状态。`ModApi.metricPackages(world)` 把运行时指标块转换为 Schema 1 形态的临时包，由 `NativeMods.syncSystems` 合并进既有「系统指标」查询/地图叠加面板（`M.evaluate` 求值、有坐标时沿用现有点层绘制与搜索分页）；运行时注册/移除后需重新进入世界或重新同步地图才会刷新该系统面板。
@@ -129,9 +130,12 @@
 
 ### 6.1 意图格式
 
+下表中 {...}、[...] 和未加引号的字段表示结构占位，使用时须换成合法 JSON。公式用法和可选键见[计算挂钩](模组框架第一版开发方案.md#目标速查)。
+
 | 意图 | 权限 | 校验 |
 | --- | --- | --- |
-| `{"op":"set","target":"rules","key":"agriculture.yield","value":"2.5"}` | write | 键必须在 `ModManifest.SCHEMA` 且非 `preset.*`；值通过该规则校验器；同事务同键一次 |
+| `{"op":"set","target":"program","key":"cell.food","code":["base",1.1,"mul"]}` | write | 同一运行时目标只能由持有它的模块改写。删除时用 remove 并省略 code。地形和板块公式只适用于程序生成世界 |
+| `{"op":"set","target":"rules","key":"agriculture.yield","value":"2.5"}` | write | 仅接受 scope 为 simulation 的规则，不能写外观或向导预填；值通过该规则校验器；同事务同键一次 |
 | `{"op":"remove","target":"rules","key":"agriculture.yield"}` | write | 仅移除 `modRuntime.rules` 中的运行时覆盖（不修改声明式包）；键不存在返回 `MISSING_RULE` |
 | `{"op":"remove","target":"metric"}` | register | 移除本模块已注册的指标块（无则无操作）；删除后 `deriveMetrics` 不再返回该块 |
 | `{"op":"remove","target":"library","kind":"culture","id":"x.y"}` | register | 仅移除 `modRuntime.libraries` 中对应 `kind+id` 的运行时资料；不存在返回 `MISSING_LIBRARY`，不动声明式内容 |
@@ -139,8 +143,8 @@
 | `{"op":"set","target":"period","entry":{from,until,target,value,label}}` | register | Schema 1 `periods` 校验器；与声明式阶段及已有运行时阶段按目标不重叠 |
 | `{"op":"set","target":"region","entry":{...}}` | register | Schema 1 `regions` 校验器；运行时 + 声明式 ≤ 24 条 |
 | `{"op":"set","target":"metric","scope":"world","system":[...]}` | register | Schema 1 `system` 校验器；每模块一组，覆盖本模块上一组 |
-| `{"op":"set"|"create"|"remove","target":"entity","collection":"towers","id":"t1","value":{...}}` | write | 集合/ID 具名格式；`create` 遇到既有 ID 冲突；`value` 为 JSON 对象 ≤ 2 KiB；总实体 ≤ 256；`remove` 不存在则拒绝 |
-| `{"op":"set"|"remove","target":"terrain","id":"hill1","patch":{x,y,radius,delta}}` | write | `id` 必填且同模块同名覆盖；`x,y` 为整数网格坐标（x 环绕、y 行），`radius` 1–64 格，`delta` ±3000 米；合计 ≤ 32 条、位置+半径不重复、中心须在 `world.res × res/2` 内；仅程序生成地形可用（地球参考底图/上传地图/创作底稿会拒绝）；`remove` 缺失返回 `MISSING_PATCH`。写入后 `dirty` 含 `terrain`，需重建世界生效 |
+| `{"op":"set","target":"entity","collection":"towers","id":"t1","value":{...}}` | write | 另可使用 create 或 remove。集合/ID 具名格式；`create` 遇到既有 ID 冲突；`value` 为 JSON 对象 ≤ 2 KiB；总实体 ≤ 256；`remove` 不存在则拒绝 |
+| `{"op":"set","target":"terrain","id":"hill1","patch":{x,y,radius,delta}}` | write | `id` 必填且同模块同名覆盖，删除用 remove；`x,y` 为整数网格坐标（x 环绕、y 行），`radius` 1–64 格，`delta` ±3000 米；合计 ≤ 32 条、位置+半径不重复、中心须在 `world.res × res/2` 内；仅程序生成地形可用（地球参考底图/上传地图/创作底稿会拒绝）；`remove` 缺失返回 `MISSING_PATCH`。写入后 `dirty` 含 `terrain`，需重建世界生效 |
 | 模块状态 | persist | 来自输出顶层 `state`（对象，≤ 16 KiB）；非空修改必须有 `persist` 授权 |
 
 `world.state.modRuntime.rules` 由 `Config.toCfg` 合并进与声明式相同的规则字段表；`libraries/periods/regions` 追加进 `customLibraries/customReligions/speciesLibraries/historyPeriods/regionRules`。`libraries` 合并若与声明式 ID 冲突会被校验或 `toCfg` 拒绝。
@@ -178,26 +182,27 @@
 - `ModApi`：`validate/resolve/analyze/unpack/unpackWithFiles/moduleBytes/sha256/capabilities/LIMITS`。
 - `ModHost`：`useIndexedDb/useMemoryStores/setWorkerFactory/installPackage/uninstallPackage/packages/grant/revoke/revokeAll/hasGrant/listGrants/bindModule/unbindModule/runAuto/migrateModule/run/overlayOf/snapshot/deriveMetrics/ownEntities/checkpoint/exportCheckpoint/importCheckpoint/runtimeExport/runtimeImport/worldId`。
 - `ModUi.attach(app, save, recompute)`：在世界就绪时由 `main` 调用，添加「扩展运行时」按钮与面板；导入、逐项授权、运行阶段、面板动作、重算按钮都在该对话框内。
-- 组合档案：模组管理器导出的 `{profile:1, packages}` 在包含 Schema 2 包时追加 `logicFiles:[{id,version,file,data(base64)}]`；导入时先解析/编译混合组合，再把 Schema 2 逻辑模块字节按长度与 SHA-256 校验后安装到 `ModHost` 包存储（不通过则不加入组合）。世界快照 `modSnapshot` 可同时包含 Schema 1 与 Schema 2 包；Schema 2 的声明式部分与运行时写入（`modRuntime`）分别生效，`loadAfter`/`requires` 负责声明式顺序。
+- 组合档案：模组管理器导出的 `{profile:1, packages}` 在包含 Schema 2 包时追加 `logicFiles:[{id,version,file,data(base64)}]`；导入时校验组合、模块长度和 SHA-256。校验通过先进入草稿，点击「保存组合」后写入本机存储。世界快照 `modSnapshot` 可同时包含 Schema 1 与 Schema 2 包；Schema 2 的声明式部分与运行时写入（`modRuntime`）分别生效，`loadAfter`/`requires` 负责声明式顺序。
 - CLI：`node docs/check-mod.cjs 文件...` 同时支持 Schema 1 与 Schema 2；逻辑包只做静态校验（长度/摘要/策略不执行），输出会标明逻辑模块数量。
 
 ### 9.1 运行时诊断
 
 `ModHost.diagnose(world)` 返回 `{ok, issues:[{code,module?,message}], summary:{revision,modules,bound,patches,registries}|null}`：检查运行时规则是否仍通过 `ModManifest` 校验、每个世界绑定是否存在且摘要一致、绑定模块声明的权限是否全部授予、每个已有独立状态是否存在对应模块声明且摘要一致（不一致提示需要显式迁移），以及缺失逻辑包/MISSING_PACKAGE_STATE 等问题。运行时面板在末尾展示「运行时诊断」及最多 12 条问题；诊断只读，不修改世界与授权。
-### 9.3 运行时修正器（modifier）与扩展阶段钩子
+
+### 9.2 运行时修正器（modifier）与扩展阶段钩子
 
 **修正器意图**（`write` 权限）：`{"op":"set"|"remove","target":"modifier","id":"frost","key":"agriculture.yield","mode":"add"|"multiply"|"set"|"min"|"max","value":0.8,"scope":"world"|"country"|"province"|"city","scopeId":"...","fromYear":1800,"untilYear":1900}`。
 
-- `id` 为 `^[a-zA-Z][a-zA-Z0-9._:-]{0,63}$`，按 `(modId,id)` 唯一；同模块 set 覆盖、remove 缺失报 `MISSING_MODIFIER`。同一事务同一 id 只能写一次。
+- `id` 为 `^[a-zA-Z][a-zA-Z0-9._:-]{0,63}$`，按模块标识和修正器 id 唯一；同模块 set 覆盖、remove 缺失报 `MISSING_MODIFIER`。同一事务同一 id 只能写一次。
 - `key` 必须是 `ModManifest` 中存在的数值型规则键（枚举/未知键拒绝，报 `BAD_INTENT`）；`mode` 仅 add/multiply/set/min/max；`value` 有限数且绝对值 ≤1e9；`scope` 默认 `world`；非 world 作用域必须有 1–96 字符的 `scopeId`；`fromYear/untilYear` 为整数（−100000..1000000）且 from≤until。修正器合计 ≤128 条（`MODIFIER_LIMIT`）。
-- 存储：`state.modRuntime.modifiers: [{id,modId,key,mode,value,scope,scopeId?,fromYear?,untilYear?}]`，随运行时事务提交、持久化、备份、恢复和运行时导出；`ModHost.snapshot(world,true)` 返回公开的 `modifiers`（未授予 read 时为 null）。`diagnose` 目前不校验修正器语义。
-- **真实消费（世界作用域）**：`Config.toCfg` 在应用显式运行时规则之后调用 `applyRuntimeModifiers`，按数组声明顺序对 `RULE_FIELDS[key]` 指向的数值 cfg 字段执行运算，并只在 `cfg.endYear` 落入 `[fromYear,untilYear]`（省略即不限）时生效；`cfg.modifiers` 保留完整列表。`city/country/province` 作用域的世界 cfg 字段不改写，它们的真实消费点在 `CityInput.buildAt` 的城镇尺度输入（见下条）；历史政体、经济、魔法、外交等其它本体求解器尚未接线。
+- 存储：`state.modRuntime.modifiers: [{id,modId,moduleKey?,key,mode,value,scope,scopeId?,fromYear?,untilYear?}]`，随运行时事务提交、持久化、备份、恢复和运行时导出；`ModHost.snapshot(world,true)` 返回公开的 `modifiers`（未授予 read 时为 null）。`diagnose` 目前不校验修正器语义。
+- **世界作用域**。写入目标应选 [生成参数](mod-systems.md)中映射到 ModManifest.channelFields 的数值键。向导预填键不提供运行时计算落点。常规修正器在 Config.toCfg 中按数组顺序处理，使用世界结束年份检查窗口。history.birthRate、culture.assimilation、religion.spread、history.famine、history.revolt 和 history.unrest 按历史求解年份计算。fromYear 与 untilYear 均含端点，与 periods 的右开区间不同。
 - 示例：`agriculture.yield=1.2` 叠加 frost `multiply 0.5`、warm `add 0.3`、cap `min 0.65`、floor `max 0.2` → 先 1.2×0.5=0.6，+0.3=0.9，国家作用域不影响全局，min→0.65，max→0.65；修改 warm 窗口越过 endYear 后 → 0.6。测试 `tests/mod-modifiers.test.cjs` 覆盖该顺序、年份窗口、快照可见、非法输入不改世界、移除与 `MISSING_MODIFIER`。
-- **城市/国家作用域真实消费（城镇尺度）**：`CityInput.buildAt` 构造 town-worker 输入后调用 `CityInput.applyCityModifiers(input.city, cfg.modifiers, c.name, year, countryName, provinceName)`（国家名取 `c.countryName ?? pick(Cv.countries, c.country).name`，省名取 `Cv.provinces[c.prov ?? c.province]?.name`；真实历史 `apply.ts` 会以 `Object.assign(Cv,{provinces})` 写入含 `name` 的省数组并给城市写 `c.prov`）。匹配 `scope:"city" && scopeId===城名`、`scope:"country" && scopeId===国名` 或 `scope:"province" && scopeId===省名`、年份落入窗口的修正器按声明顺序应用到该城 town 输入：`town.density → builtDensity`、`town.blockLength → blockLength`、`town.blockDepth → blockDepth`、`town.storeys → storeysScale`、`town.coverage → coverageScale`、`town.lotFront → lotFrontScale`，支持 add/multiply/set/min/max，缺失基础值按 1。城市级作用于该城，国家级作用于该国所有城市；其他城市/国家/省不匹配；`town.grid` 等未支持的键在主机 `applyOutput` 提交时即被 `BAD_INTENT` 拒绝，不会保存无消费点的假修正器（`world` 作用域仍可使用 `town.grid` 等任意数值规则键）。测试 `tests/mod-city-modifiers.test.cjs` 覆盖六键运算、城市 add 后国家 multiply 的声明顺序、同国另一城市继承国家倍率但不受别城城市修正影响、年份窗口、默认基础值与“city/country 修正器不改变世界级 cfg 字段”。`province` 作用域及国家/省在历史政体等其它求解器中的消费点仍是待接入项。
+- **城市/国家作用域真实消费（城镇尺度）**：`CityInput.buildAt` 构造 town-worker 输入后调用 `CityInput.applyCityModifiers(input.city, cfg.modifiers, c.name, year, countryName, provinceName)`（国家名取 `c.countryName ?? pick(Cv.countries, c.country).name`，省名由城市对应的省份记录提供；真实历史 `apply.ts` 会以 `Object.assign(Cv,{provinces})` 写入含 `name` 的省数组并给城市写 `c.prov`）。匹配 `scope:"city" && scopeId===城名`、`scope:"country" && scopeId===国名` 或 `scope:"province" && scopeId===省名`、年份落入窗口的修正器按声明顺序应用到该城 town 输入：`town.density → builtDensity`、`town.blockLength → blockLength`、`town.blockDepth → blockDepth`、`town.storeys → storeysScale`、`town.coverage → coverageScale`、`town.lotFront → lotFrontScale`，支持 add/multiply/set/min/max，缺失基础值按 1。城市级作用于该城，国家级作用于该国所有城市；其他城市/国家/省不匹配；`town.grid` 等未支持的键在主机 `applyOutput` 提交时即被 `BAD_INTENT` 拒绝，不会保存无消费点的假修正器（`world` 作用域仍可使用 `town.grid` 等有计算落点的数值规则键）。测试 `tests/mod-city-modifiers.test.cjs` 覆盖六键运算、城市 add 后国家 multiply 的声明顺序、同国另一城市继承国家倍率但不受别城城市修正影响、年份窗口、默认基础值与“city/country 修正器不改变世界级 cfg 字段”。省级修正已用于城镇输入，不会同步改写历史政体、经济或外交。
 
 
 **扩展阶段钩子**：`ModUi.attach` 在世界就绪后按固定顺序尽力自动运行 `human.afterCreate` → `history.afterSolve` → `world.afterCreate`（每个阶段对每个绑定模块最多成功记录一次，记录在 `autoRuns`；不满足声明/权限/摘要的模块按 `runAuto` 规则跳过；需在面板勾选对应权限并在模块中声明阶段）。`world.export` 在导出运行时前触发，`tick` 仅用户显式触发。`human.afterCreate`/`history.afterSolve` 目前是在整世界生成完成后（`world.afterCreate` 之前）调用的后置钩子，**不是**本体求解器内部的实时插入点；自动钩子使 `dirty` 含 `modifiers` 时会提示在面板点击重算。Chrome 无头夹具实测：同时声明两阶段的模块依次在 `human.afterCreate`、`history.afterSolve` 各成功运行一次、重复调用不再运行，并写入一条 `modifier`；控制台异常 0。
-### 9.4 运行时事件日志与面板时间线
+### 9.3 运行时事件日志与面板时间线
 
 - 事件意图（`write` 权限）：`{"op":"emit","target":"event","type":"harvest.good","subject":"省:青州","message":"丰收","year":1800,"data":{...}}`；仅支持 `emit`。`type` 匹配 `^[a-z][a-z0-9._-]{0,47}$`；`subject` 可选 1–96 字符；`message` 可选 ≤200 字符；`year` 可选整数（−100000..1000000）；`data` 可选 ≤2 KiB JSON 对象；违规抛 `BAD_INTENT` 且事务不落地。
 - 存储：`state.modRuntime.events` 公开环形日志，每条 `{id,modId,type,at,year?,subject?,message?,data?}`；最多 128 条，超出丢弃最旧；只追加不可修改/撤销（可用运行时备份回滚事件日志）。随事务提交、备份/恢复、运行时导出/导入与诊断数据保留。
@@ -206,7 +211,7 @@
 - 测试 `tests/mod-events.test.cjs`：一次 emit 的字段/脏标记/`snapshot.events` 可见、无 read 时为 null、7 类非法输入不改世界、环形容纳 128 条并保留最新（首条 ev.1、末条 ev.128；快照仅 64）、备份恢复同时回滚事件日志。
 - **事件驱动派发（`event.handle`）**：模块输出可带 `subscriptions: ["<事件类型>", "*"]`（≤16 个），需声明 `read` 权限并已授予 `read`；存于模块状态 `subs`，随运行时持久化/备份。宿主在 `run` 提交了本次新产生的事件后，自动按事件顺序向同世界匹配订阅的模块调用 `run({phase:'event.handle', event})`；处理器必须声明 `event.handle` 阶段、已授予 `read`，并以 JSON 输入接收事件负载 `event`。每次级联最多 64 次投递（含处理中产生的新事件），到顶截断并丢弃剩余队列，防无限循环；处理器可继续 `emit` 新事件，队列继续投递（同一 `run` 内重入时只入队不重开派发器）。处理器运行与发布者同样受限：声明/授权/事务/自动备份/serial 串行；处理器失败只回滚它自己的本次提交，不影响发布者与其他订阅者。派发在发布者 `run` 返回前完成（可等待）；跨模块执行顺序按 `overlay.modules` 键顺序。仅本次事务新提交的事件参与当前级联；无 `event.handle` 阶段、缺包、摘要不符或缺少 `read` 声明/授权时记失败并跳过。测试 `tests/mod-events-dispatch.test.cjs` 覆盖发布→订阅处理→回执事件与两次提交的修订变化，以及自订阅死循环在 64 次投递被截断（总计 65 条事件、修订 +65，运行时从绑定后的 1 到 66）。
 
-### 9.2 持久化运行时备份与回滚
+### 9.4 持久化运行时备份与回滚
 
 - `ModHost.backupRuntime(world, label='手动备份')`：把当前 `modRuntime` 完整覆盖层（规则、资料库、时段、区域规则、指标、模块状态/实体/面板、绑定、地形补丁、注册表）快照保存到本机存储，返回 `{id,label,at,revision,digest,bytes}`；标签 1–60 字符；单份上限 8 MB（超限 `BACKUP_TOO_LARGE`），每世界最多保留 8 份，超限时优先清理最旧的「自动 · …」备份，手动备份不会先被淘汰。
 - `ModHost.listBackups(world)`：按新到旧列出摘要（不含快照正文）。
@@ -226,7 +231,7 @@
 - `tests/mod-domain-planet.test.cjs`：运行时规则 `planet.rotationHours/yearDays/axialTilt/solarConstant/landFraction/tectonicActivity` 与 `society.countryCount/cultureCount/languageCount/religionCount` 经 `Config.toCfg` 覆盖物理与数量 cfg 字段；同种子真实 `Planet.build`+`Climate.simulate/derive` 在基线/覆盖组合下派生数组摘要不同；越界、零值、非整数等非法值被拒；``planet.plateCount``（2–64 整数）→ ``cfg.plates`` 与已有 ``geology.plateSpeed`` → ``cfg.plateSpeed`` 联合实测：4 板块基线 vs 24 板块×2 速的真实地形/气候派生不同。
 
 
-- 轻量性能基线（仓库外 D:\GPT\星球模拟器\_reviewdata\mod-bench.cjs，Node v24.20.0 / Intel Core Ultra 7 255HX）：8 次真实 worker_threads 冷启动+运行平均 38.13 ms/次；4000 城市/100 国家/50 文化的只读视图快照投影 0.062 ms/次、输出 6428 字节（200 次均值）；deriveMetrics 对 cities 范围求值 1.04 ms/次、每模块返回 128 行（50 次均值）。仅为 Node 进程内微基准，不含浏览器冷启动、完整游戏生成/平移缩放/城图渲染、Android 或峰值内存数据。
+- 在源码根目录构建后运行 `node --test "tests/mod*.test.cjs"`。用 `node scripts/test-mod-browser.cjs world` 单独验证可信代码包在浏览器中的集成。该命令不能替代 Android 或受限 WASM 授权面板实测。
 
 
 
@@ -236,16 +241,14 @@
 - `tests/mod-domain-terrain.test.cjs`：地形补丁 `{x,y,radius,delta}` 经 `Config.toCfg` 输出到 cfg，`TerrainPatches.apply` 改变真实 `Planet.build` 高程（中心叠加 delta、远处不变、minE/maxE 更新），并改变真实 `Climate.derive/Hydro.simulate` 输出；越界/超范围/未知字段/重复位置均拒绝。意图层（`terrain` set/remove、授权、同 id 覆盖、移除缺失报 `MISSING_PATCH`、越界与超限拒绝）由 `tests/mod-third-stage.test.cjs` 覆盖。
 - `tests/mod-domain-library.test.cjs`：`library` 意图通过 `HumanRules.validateLibrary` 校验并写入 `modRuntime.libraries`，`Config.toCfg` 输出 `customLibraries` 含该条目；重复写入返回 `CONFLICT` 且世界不变；移除意图后 cfg 不再注入，再次移除返回 `MISSING_LIBRARY`。
 - `tests/fixtures/mods/`：原 #28 的 power/habitat/agropolis/estuary 玩法示例已从 `docs/examples/` 迁入，只用于自动化验证，不再作为面向玩家的发布示例；`docs/examples/` 只保留 #11 的外观/问卷/依赖模板。
-- 浏览器实测（仓库外证据）：`D:\GPT\星球模拟器\_reviewdata\browser-test.cjs` 启动本机 Chrome 无头（CDP）加载临时夹具页，真实执行 `ModHost.useIndexedDb → unpackWithFiles → installPackage → bindModule → grant → run → tick → runAuto → 无限循环超时 → ModUi.attach/对话框`：全部成功、无控制台异常，IndexedDB 授权保持、真实 Worker 超时约 1513 ms；截图 `D:\GPT\星球模拟器\_reviewdata\浏览器实测-扩展运行时.png`。补测：向真实 `<input id=mrRtFile type=file>` 注入 runtime.json 并触发 change，面板显示「已导入运行时状态 · 修订 4 · 模块 1 个 · 授权不会随导入自动授予」，控制台异常 0；导出按钮的下载点击未拦截验证。另向真实 `<input id=mrFile type=file>` 注入 browser.pkg.zip 并触发 change，状态显示「已安装 browser.pkg@1.0.0，尚未授予任何权限」，控制台异常 0，验证了 ModUi 的 ZIP 导入处理器（解包/安装/刷新面板）。同一夹具中模块面板带 `table/notice`：真实对话框内渲染出 1 个原生 `<table>`，`td` 文本为「单元一」「42」，提示文本存在，异常 0。该夹具不覆盖完整游戏外壳与移动端。
-- 真实游戏外壳交互（仓库外 `_reviewdata/shell-interactive.cjs`，无头 Chrome/CDP）：走完「首页 → 程序生成推荐 → 世界总结 → #wizNext 开始推演」，等待默认程序世界完成真实生成（地形/气候/人文/历史全链，约 138–170 s），世界就绪后 iframe 出现 `#modRuntimeButton`，点击打开 `#modRuntimeDialog`（标题「扩展运行时（实验）」）；随后在该世界的 `app.state`/`app.data`（真实视图约 4000 个城市）上通过 `ModHost` 安装测试 ZIP、绑定（修订 1）、授予 read/write/persist、以 `phase:'world.edit'` 运行：修订 2，`modRuntime.rules.water.channelThreshold='1.5'`、模块状态 `{n:1}`，`hasGrant` 为真，全程未捕获异常 0；再调用 `app.persistEvidence()`（内部走 `saveWorld`）保存，世界库查询命中 `rev=2` 且 `modules=['shell.fx@1.0.0#fixture']`；探针修正键名后复测确认保存记录中 `modRuntime.rules['water.channelThreshold']='1.5'`（`saveWorld` 原样保存 `app.state`）；截图 `D:\GPT\星球模拟器\_reviewdata\游戏外壳-交互.png`。**已验证保存→刷新→点击已保存世界重新打开**：刷新后点击 `#currentName`（已保存世界）重新载入并再次生成世界（约 120 s），重开后 `app.state.modRuntime.revision=2`、`modRuntime.rules['water.channelThreshold']='1.5'`、`app.data` 就绪且 `#modRuntimeButton` 存在，异常 0；**已修复并实测重算按钮**：此前 `ModUi.attach` 的 recompute 回调误传 `stateOf(appMain)`（`stateOf` 期望世界记录，触发「旧版或未知规则」错误）；改为 `generate(stateOf({engineVersion:VER,rulesVersion:HumanRules.VERSION,state:appMain.state}))` 后在重开世界点击 `#mrRecompute` 显示「已应用并保存。若世界已重建，请重新打开本面板。」（约 3 s、未捕获异常 0），state 的 `rev=2`、规则 `1.5` 保留；是否完整重跑世界并产生差异未单独确认（可能命中缓存或为异步生成）；随后读取面板 DOM 确认 open=true，含 `shell.fx`、`fixture`、「运行时诊断」与面板标题，异常 0，模块状态在重开/重算后的面板显示已核对；面板导出按钮下载点击仍未拦截验证（导入已在浏览器夹具验证）；主题明暗、窄屏、键盘/返回、Android 未测；`_reviewdata/shell-smoke.cjs` 仅做首页与 iframe 加载冒烟。测试夹具 wasm 的分配基址改为数据段之后，避免真实大视图输入覆盖静态输出。
 - 不在 #28 职责内：具体历史续演算法、推进按钮或任何成品玩法 Mod；由 Mod 作者通过本框架自行实现。
 - 未完成（框架能力）：更多逐域专用事务适配与受控视图；完整游戏外壳/主题/移动窄屏与 Android 实机交互回归；真实第三方发布的不可信包压力评估。评审时应把以上项视为待办而不是已完成。
 
-### 输入容量与裁剪
+## 11. 输入容量与裁剪
 
 每次调用完整输入上限为 1 MiB。调用者应按实际字节数分配 WASM 内存。宿主优先保留模块私有状态、实体、输入参数与触发事件。共享投影按完整消息的 UTF-8 字节数计量，目标为 48 KiB 或私有数据加 8 KiB 中较大者，受总上限约束。超出目标时先移除较旧事件，再按需缩减其他共享字段。world.omitted 记录本次额外裁剪的数组条数或对象顶层键数，未包含各字段初次采样时已排除的内容。没有 read 权限时 world 为 null。
 
-## 组合保存与本地权限
+## 12. 组合保存与本地权限
 
 组合 JSON 的导入和导出均以 16 MiB 为限，包含 Base64 模块字节及 JSON 格式开销。超限时请拆分组合。单包的清单、ZIP、模块大小限制仍分别生效。导入只修改草稿。点击“保存组合”后，组合与逻辑文件在同一 IndexedDB 事务中写入。其他窗口已保存新版本时，请重新打开管理器。首次读取优先使用运行时库，缺少组合记录时读取旧管理器库，首次成功保存后使用新库。
 

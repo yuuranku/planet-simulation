@@ -8,9 +8,11 @@
 
 [第一版扩展框架与作者工具](docs/模组框架第一版开发方案.md)介绍计算挂钩、多文件包、离线合并和存档复现条件。
 
-在支持模组的版本中，从首页「模组管理」导入组合。参阅[制作规范与发布手册](docs/mod规范与发布手册.md)、[玩家指南](docs/mod管理器使用指南.md)、[制作教程](docs/mod制作入门教程.md)和[字段与预设速查](docs/mod接口与字段速查.md)。
+请先确认客户端包含相应功能。下方的主线发行包与本分支即使版本号相同，支持的模组类型也可能不同。
 
-声明式规则（#28）见[声明式世界扩展](docs/mod-systems.md)；逻辑包、受限 WebAssembly 执行、权限授权、意图事务与独立系统见[运行时与通用扩展框架](docs/mod运行时与扩展框架.md)（实验能力，默认不执行任何逻辑包，原版历史续演未实现）。
+从首页打开「模组管理」。Schema 1 和 2 使用「导入 JSON / ZIP」。Schema 3 使用「代码模组」里的独立入口，启用后还需「启动当前组合」。参阅[制作规范与发布手册](docs/mod规范与发布手册.md)、[玩家指南](docs/mod管理器使用指南.md)、[制作教程](docs/mod制作入门教程.md)和[字段与预设速查](docs/mod接口与字段速查.md)。
+
+声明式规则（#28）见[声明式世界扩展](docs/mod-systems.md)；逻辑包、受限 WebAssembly 执行、权限授权、意图事务与独立系统见[运行时与通用扩展框架](docs/mod运行时与扩展框架.md)（实验能力，WASM 模块默认不执行，原版历史续演未实现）。
 
 ## 当前版本
 
@@ -60,9 +62,9 @@
 
 | 平台 | 使用方法 |
 | --- | --- |
-| [Windows / macOS / Linux 单文件版（主线）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10) | 下载单个 `planet-server-<版本>-<系统>-<架构>[.exe]` 直接运行（macOS 未签名首次需右键「打开」），自动释放资源并打开浏览器。 |
-| [Windows / macOS / Linux 完整包 ZIP（备用）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10) | 完整解压 `planet-simulation-<版本>-<系统>-<架构>.zip`，直接运行目录内的 `planet-server[.exe]`，使用期间保留启动窗口。 |
-| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.10/planet-simulation-1.7.10-android.apk) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
+| [Windows / macOS / Linux 单文件版（主线）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11) | 下载单个 `planet-server-<版本>-<系统>-<架构>[.exe]` 直接运行（macOS 未签名首次需右键「打开」），自动释放资源并打开浏览器。 |
+| [Windows / macOS / Linux 完整包 ZIP（备用）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11) | 完整解压 `planet-simulation-<版本>-<系统>-<架构>.zip`，直接运行目录内的 `planet-server[.exe]`，使用期间保留启动窗口。 |
+| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
 
 **更新前请先导出重要存档和资料库。** Windows 版默认端口从 `18860` 改为 `18971`，旧版世界不会自动出现在新端口的列表中。请在旧版导出世界文件，再到新版总览选择「导入存档」。Android 版沿用上一版的包名和签名，建议直接覆盖安装，避免卸载时清除本地数据。
 

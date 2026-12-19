@@ -142,7 +142,7 @@ node docs/check-mod.cjs docs/examples/daylight/mod.json
 node docs/check-mod.cjs docs/examples/theme/mod.json docs/examples/oasis/oasis.zip
 ```
 
-校验命令返回 0 表示输入组合通过当前构建的静态检查。它不检查屏幕效果、存档往返、作者授权或未来游戏版本。
+校验命令返回 0 表示输入组合通过当前构建的静态检查。单独导入的 JSON 还须符合管理器的 64 KiB 上限，不能只看命令返回值。它不检查屏幕效果、存档往返、作者授权或未来游戏版本。
 
 | 现象 | 优先排查 |
 |---|---|

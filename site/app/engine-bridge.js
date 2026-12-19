@@ -503,7 +503,7 @@
         if (!importDialog) {
             importDialog = document.createElement('dialog');
             importDialog.className = 'daylight-import';
-            importDialog.innerHTML = '<form method="dialog"><h2>导入世界</h2><p>选择已导出的 .planet.zip 世界文件。</p><div><button class="btn ghost" value="cancel">取消</button><label class="btn primary">选择文件<input type="file" accept=".zip,application/zip" aria-label="选择世界文件"></label></div></form>';
+            importDialog.innerHTML = '<form method="dialog"><h2>导入世界</h2><p>选择已导出的 .planet.zip 世界文件或完整世界数据包。</p><div><button class="btn ghost" value="cancel">取消</button><label class="btn primary">选择文件<input type="file" accept=".zip,application/zip" aria-label="选择世界文件"></label></div></form>';
             const picker = importDialog.querySelector('input');
             picker.addEventListener('change', () => {
                 const file = picker.files[0];

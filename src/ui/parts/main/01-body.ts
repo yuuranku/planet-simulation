@@ -1,7 +1,7 @@
     'use strict';
     const mainDollar = (id: string): any => document.getElementById(id);
     const escMain = (x: any) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
-    const fmtPopMain = (n: any) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
+    const fmtPopMain = (n: number) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const SEASON_OVERLAYS = [['wind', '风向'], ['pressure', '气压'], ['currents', '冷暖洋流'], ['srivers', '季节河流']];
     const TOPICS = {
@@ -15,7 +15,7 @@
         aux: { elev: true, depth: true, grid: false, coast: true, lakes: true, snow: true, landform: true, style: (() => { try {
                 return localStorage.getItem('planet-map-style') || 'default';
             }
-            catch (e: any) {
+            catch (e) {
                 return 'default';
             } })(), frost: false, polar: true, rivers: true, names: true, cities: true, roads: true, borders: false, nominal: false, works: true, wonders: true, naturals: true,
             // 综合地图的人文叠图：叠哪一张人文图、不透明度（0 只看地理；拉满时地理底色褪成灰度，人文颜色盖在上面）
@@ -47,9 +47,9 @@
         govern: [['直接治理', '朝廷直辖'], ['间接治理', '委托地方'], ['名义统治', '宣称而难以控制']]
     };
     const BIN_INK: any = { pop: ['#7a6a52', '#8a6a3a', '#9a5a2a', '#8a2f24', '#5a1430'], agri: ['#7a6a52', '#7a6a2a', '#4f6a2a', '#1f5a32'], habit: ['#7a6a52', '#8a5a2a', '#6a6a2a', '#1f6a52'], veg: ['#7a6a52', '#7a6a3a', '#3f6a2f', '#1f5a32'], govern: ['#3f3a36', '#5a524a', '#7a6e62'] };
-    const hexInk = (h: any, k: any = 0.5) => { const n = parseInt(h.slice(1), 16); return `rgb(${Math.round((n >> 16 & 255) * k)},${Math.round((n >> 8 & 255) * k)},${Math.round((n & 255) * k)})`; };
-    const palInk = (arr: any, i: any, k: any = 0.5) => arr && arr.length >= i * 3 + 3 ? `rgb(${Math.round(arr[i * 3] * k)},${Math.round(arr[i * 3 + 1] * k)},${Math.round(arr[i * 3 + 2] * k)})` : null;
-    const fmtDensity = (n: any) => n === 0 ? '0' : n < 0.001 ? n.toPrecision(2) : String(Number(n.toPrecision(3)));
+    const hexInk = (h: string, k: number = 0.5) => { const n = parseInt(h.slice(1), 16); return `rgb(${Math.round((n >> 16 & 255) * k)},${Math.round((n >> 8 & 255) * k)},${Math.round((n & 255) * k)})`; };
+    const palInk = (arr: ArrayLike<number> | null | undefined, i: number, k: number = 0.5) => arr && arr.length >= i * 3 + 3 ? `rgb(${Math.round(arr[i * 3] * k)},${Math.round(arr[i * 3 + 1] * k)},${Math.round(arr[i * 3 + 2] * k)})` : null;
+    const fmtDensity = (n: number) => n === 0 ? '0' : n < 0.001 ? n.toPrecision(2) : String(Number(n.toPrecision(3)));
     const populationRange = (category: any, stats: any) => {
         if (stats.populationDensityUniform)
             return `约 ${fmtDensity(stats.populationDensityMean)} 人/km²`;
@@ -365,15 +365,15 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1711r6');
+        worker = new Worker('core/worker.js?build=1711r8');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
     }
     function postMain(m: unknown) { worker.postMessage(m); }
-    function call(type: string, payload: Record<string, unknown>): any {
+    function call(type: string, payload: Record<string, unknown>, onProgressCb?: (stage: string, fraction: number) => void): any {
         const id = ++seq;
-        const promise = new Promise((resolve: (v: unknown) => void, reject: (e: unknown) => void) => { pending.set(id, { resolve, reject, type }); try {
+        const promise = new Promise((resolve: (v: unknown) => void, reject: (e: unknown) => void) => { pending.set(id, { resolve, reject, type, onProgress: onProgressCb }); try {
             postMain({ ...payload, type, id });
         }
         catch (error: unknown) {
@@ -415,6 +415,13 @@
         }
         if (m.type === 'progress')
             return onProgress(m);
+        if (m.type === 'packProgress') {
+            const req = pending.get(m.id);
+            if (req && typeof req.onProgress === 'function') {
+                try { req.onProgress(String(m.stage || ''), Number(m.f) || 0); } catch { /* 进度回调异常不影响任务 */ }
+            }
+            return;
+        }
         if (m.type === 'terrainPreview') {
             if (!pendingGeneration || !(pendingGeneration.opts && pendingGeneration.opts.creationBuild))
                 return;
@@ -516,8 +523,11 @@
                 toastMain('这张图没能重摇成功，地图保持原样：' + m.message, 8000);
                 return;
             }
-            // 人物条件和地貌选址错误由对应表单呈现，不应误报为整个世界推演失败。
-            if (request && (m.requestType === 'personGenerate' || m.requestType === 'creationMagicPreview'))
+            // 人物条件、地貌选址与世界数据包操作错误由对应表单或导入/导出流程呈现，不应误报为整个世界推演失败。
+            if (request && (m.requestType === 'personGenerate' || m.requestType === 'creationMagicPreview'
+                || m.requestType === 'exportWorldPack' || m.requestType === 'decodeWorldPack'
+                || m.requestType === 'commitWorldPack' || m.requestType === 'discardWorldPack'
+                || m.requestType === 'estimateWorldPack'))
                 return;
             console.error(m.stack || m.message);
             if (request && m.requestType?.startsWith('creation'))
@@ -772,7 +782,7 @@
         const f = progMax = Math.max(progMax, Math.min(1, m.f || 0));
         mainDollar('progStage').textContent = m.stage;
         mainDollar('progBar').style.width = Math.floor(f * 100) + '%';
-        G.Home.setJob({ name: pendingGeneration?.state.worldName || '新世界', seed: pendingGeneration?.state.seed ?? appMain.state?.seed, stage: m.stage, f });
+        G.Home.setJob({ name: pendingGeneration?.state?.worldName || '新世界', seed: pendingGeneration?.state?.seed ?? appMain.state?.seed, stage: m.stage, f });
         const k: any = funKey !== 'restore' && FUN.find(([re]: any) => re.test(m.stage));
         if (k && k[0].source !== funKey) {
             funKey = k[0].source;
@@ -955,12 +965,13 @@
                 console.warn('重摇后未能带上草稿关联', e);
             }
         }
-        G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : m.info.fromSnapshot ? '已读取本机世界快照' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
+        G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromWorldPack ? '已从完整世界数据包载入（免推演）' : m.info.fromEarthCache ? '已读取本机地球存档' : m.info.fromSnapshot ? '已读取本机世界快照' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
         const rollToast = () => {
             if (importedRecord && !appMain._lastSaveSucceeded) return '已打开导入的地图，但本机保存失败。请先另存为文件。';
             if (reroll && !appMain._lastSaveSucceeded) return '已重新推演，但未能保存到本机：原世界仍保留在「我的世界」里。请导出世界文件备份，或清理浏览器空间后重新保存。';
             if (m.info.cacheWarning) return '已保存个人设置。浏览器空间不足或写入失败，下次打开需重新推演：' + m.info.cacheWarning;
             if (creationNotice) return appMain._lastSaveSucceeded ? creationNotice : '地图已生成，但未能保存到本机';
+            if (!reroll && m.info.fromWorldPack) return `已从完整世界数据包载入（免推演） · 网格 ${m.W}×${m.H}`;
             if (!reroll && m.info.fromEarthCache) return '已打开本机保存的个人地球';
             if (!reroll && m.info.fromSnapshot) return '已打开本机保存的世界快照';
             if (!reroll)

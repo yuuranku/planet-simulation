@@ -305,10 +305,26 @@ const server = http.createServer((req, res) => {
                 input.files = files.files;
                 input.dispatchEvent(new Event('change'));
                 for (let i = 0; i < 100 && !document.querySelector('article'); i++) await pause();
-                return document.getElementById('status').textContent;
+                const cache = await caches.open('planet-code-v1');
+                const req = (await cache.keys()).find((r) => r.url.includes('/package-'));
+                const bytes = await (await cache.match(req)).arrayBuffer();
+                await cache.put(req, new Response('damaged'));
+                const status = () => document.getElementById('status').textContent;
+                click('exportSet');
+                for (let i = 0; i < 100 && !status().includes('摘要不符'); i++) await pause();
+                if (!status().includes('摘要不符')) throw Error('已损坏的安装包仍可导出');
+                const retry = new DataTransfer();
+                retry.items.add(new File([blob], 'restore.planetmods'));
+                input.files = retry.files;
+                input.dispatchEvent(new Event('change'));
+                for (let i = 0; i < 100 && !status().includes('已还原'); i++) await pause();
+                const restored = await (await cache.match(req)).arrayBuffer();
+                if (restored.byteLength !== bytes.byteLength || (await ModLayer.hash(restored)) !== (await ModLayer.hash(bytes)))
+                    throw Error('完整组合未修复损坏的本地安装包 ' + status() + ' ' + restored.byteLength);
+                return status();
             };
             assert.match(await evaluate('(' + roundTrip.toString() + ')()'), /已还原 1/);
-            console.log('PASS · 组合导出、移除、重新导入');
+            console.log('PASS · 组合导出、移除、重新导入、损坏拒绝与修复');
             const firstLaunch = Date.now();
             await evaluate("document.getElementById('launch').click()");
             for (let i = 0; i < 180; i++) {

@@ -66,18 +66,14 @@
             if (i < 0)
                 row.append(
                     button('移除', async () => {
-                        await cache.delete(url('package-' + k));
+                        await locked(() => cache.delete(url('package-' + k)));
                         packages.delete(k);
                         render();
                     })
                 );
             row.append(
                 button('导出', async () => {
-                    const a = document.createElement('a');
-                    a.download = p.meta.id + '-' + p.meta.version + '.zip';
-                    a.href = URL.createObjectURL(await (await cache.match(url('package-' + k))).blob());
-                    a.click();
-                    setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+                    saveBlob(await checkedPackage(k), p.meta.id + '-' + p.meta.version + '.zip');
                 })
             );
             $('items').append(row);
@@ -229,14 +225,21 @@
         a.click();
         setTimeout(() => URL.revokeObjectURL(a.href), 30000);
     }
+    async function checkedPackage(key) {
+        const cached = await cache.match(url('package-' + key));
+        if (!cached) throw Error('找不到 ' + key);
+        const blob = await cached.blob();
+        if ((await api.hash(await blob.arrayBuffer())) !== key)
+            throw Error('安装包摘要不符，请重新导入原包或完整组合 ' + key);
+        return blob;
+    }
     async function exportSet() {
         if (!active.length) throw Error('请先启用代码包');
+        if (active.length > 128) throw Error('同一组合最多 128 个包');
         const parts = [],
             list = [];
         for (const key of active) {
-            const cached = await cache.match(url('package-' + key));
-            if (!cached) throw Error('找不到 ' + key);
-            const blob = await cached.blob();
+            const blob = await checkedPackage(key);
             parts.push(blob);
             list.push([key, blob.size]);
         }
@@ -270,9 +273,11 @@
         const written = [];
         try {
             for (const { key, blob } of validated) {
-                if (packages.has(key) && (await cache.match(url('package-' + key)))) continue;
+                const existing = await cache.match(url('package-' + key));
+                if (existing && (await api.hash(await existing.arrayBuffer())) === key) continue;
                 await cache.put(url('package-' + key), new Response(blob));
-                written.push(key);
+                // A repaired pre-existing package must survive rollback of an unrelated addition.
+                if (!existing) written.push(key);
             }
             localStorage.setItem(persist, JSON.stringify([...selected]));
         } catch (error) {
@@ -311,11 +316,11 @@
                 $('import').value = '';
                 for (const f of files) {
                     if (f.name.toLowerCase().endsWith('.planetmods')) {
-                        await importSet(f);
+                        await locked(() => importSet(f));
                         continue;
                     }
                     if (f.size > 134217728) throw Error('单包不能超过 128 MiB');
-                    const name = await remember(new Uint8Array(await f.arrayBuffer()));
+                    const name = await locked(async () => remember(new Uint8Array(await f.arrayBuffer())));
                     message('已导入 ' + name + '，请启用后启动。');
                     render();
                 }

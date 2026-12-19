@@ -49,7 +49,7 @@
     const BIN_INK: any = { pop: ['#7a6a52', '#8a6a3a', '#9a5a2a', '#8a2f24', '#5a1430'], agri: ['#7a6a52', '#7a6a2a', '#4f6a2a', '#1f5a32'], habit: ['#7a6a52', '#8a5a2a', '#6a6a2a', '#1f6a52'], veg: ['#7a6a52', '#7a6a3a', '#3f6a2f', '#1f5a32'], govern: ['#3f3a36', '#5a524a', '#7a6e62'] };
     const hexInk = (h: any, k: any = 0.5) => { const n = parseInt(h.slice(1), 16); return `rgb(${Math.round((n >> 16 & 255) * k)},${Math.round((n >> 8 & 255) * k)},${Math.round((n & 255) * k)})`; };
     const palInk = (arr: any, i: any, k: any = 0.5) => arr && arr.length >= i * 3 + 3 ? `rgb(${Math.round(arr[i * 3] * k)},${Math.round(arr[i * 3 + 1] * k)},${Math.round(arr[i * 3 + 2] * k)})` : null;
-    const fmtDensity = (n: any) => n === 0 ? '0' : n < 0.001 ? n.toPrecision(2) : String(Number(n.toPrecision(3)));
+    const fmtDensity = (n: number) => n === 0 ? '0' : n < 0.001 ? n.toPrecision(2) : String(Number(n.toPrecision(3)));
     const populationRange = (category: any, stats: any) => {
         if (stats.populationDensityUniform)
             return `约 ${fmtDensity(stats.populationDensityMean)} 人/km²`;
@@ -370,7 +370,7 @@
     function startWorker(operation?: number) {
         const log = workerLog = diagnosticsMain?.worker();
         try {
-            worker = new Worker('core/worker.js?build=1711r8');
+            worker = new Worker('core/worker.js?build=1711r9');
             log?.log('WORKER_CREATED');
         } catch (error) {
             log?.log('WORKER_ERROR', operation, error);
@@ -618,6 +618,10 @@
         if (!failed)
             return;
         diagnosticsMain?.log(error.name === 'AbortError' ? 'GENERATION_CANCELLED' : 'GENERATION_FAILED', failed.operation, error);
+        if (failed.opts?.importOperation) {
+            diagnosticsMain?.log('IMPORT_FAILED', failed.opts.importOperation, error);
+            diagnosticsMain?.finish(failed.opts.importOperation);
+        }
         pendingGeneration = null;
         G.Home.setJob(null);
         mainDollar('progress').hidden = false;
@@ -848,7 +852,7 @@
         const myReadySeq = ++readySeq;
         if (m.worldGen !== undefined)
             appMain._worldGen = m.worldGen;
-        const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive } = pendingGeneration.opts || {};
+        const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, importRevision, importOperation, earthArchive } = pendingGeneration.opts || {};
         appMain.state = pendingGeneration.state;
         const reference = pendingGeneration.earthGeography;
         appMain.earthGeography = reference && typeof reference === 'object' ? reference : null;
@@ -952,10 +956,14 @@
         const rerollOld = reroll && reroll.oldKey !== newKey ? recordOf(reroll.oldKey) : undefined;
         const rerollDrop = !!rerollOld && !(rerollOld.people && rerollOld.people.length);
         const savedRec = await saveWorld(true, rerollDrop ? reroll.oldKey : creationBuild?.replacesKey, earthArchive, importedRecord);
+        if (importOperation) {
+            diagnosticsMain?.log(appMain._lastSaveSucceeded ? 'IMPORT_DONE' : 'IMPORT_FAILED', importOperation);
+            diagnosticsMain?.finish(importOperation);
+        }
         if (myReadySeq !== readySeq)
             return;
         if (importHandle && savedRec && appMain._lastSaveSucceeded)
-            await files.set(savedRec, importHandle);
+            await files.bindImported(savedRec, importHandle, importRevision);
         if (myReadySeq !== readySeq)
             return;
         if (creationBuild && savedRec && appMain._lastSaveSucceeded) {

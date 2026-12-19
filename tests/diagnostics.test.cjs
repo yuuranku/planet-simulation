@@ -123,7 +123,7 @@ test('已拼接 main.js 首尾段与压缩 globe 实际生成位置映射回已�
             'src/ui/parts/main/01-body.ts',
             "new Worker('core/worker.js"
         ],
-        ['engine/app/main.js', 'await w.close()', 'src/ui/parts/main/03-body.ts', 'await w.close()'],
+        ['engine/app/main.js', 'function writeHandle', 'src/ui/parts/main/03-body.ts', 'function writeHandle'],
         ['engine/globe/globe-bundle.js', '"globe-world-name"', 'src/globe/entry.js', "'globe-world-name'"]
     ]) {
         const text = read('site/' + script);

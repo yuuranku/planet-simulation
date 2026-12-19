@@ -383,7 +383,7 @@ async function fallback(b) {
                 });
         }, fail);
         const p = await fixture(c);
-        assert.match(await p.locator('#diag-space').textContent(), /仅保留本次运行/);
+        assert.match(await p.locator('#diag-space').textContent(), /记录已暂停/);
         await p.click('#diag-freeze');
         const summary = await p.locator('#diag-panel textarea').inputValue();
         if (fail === 'locked')
@@ -477,7 +477,7 @@ async function wasm(b) {
     const c = await isolated(b);
     const p = await fixture(c);
     await p.route('**/terrain-analysis.wasm*', (r) => r.abort());
-    await p.addScriptTag({ url: '/engine/app/terrain-analysis.js?build=1711r8' });
+    await p.addScriptTag({ url: '/engine/app/terrain-analysis.js?build=1711r9' });
     await p.evaluate(async () => {
         await TerrainAnalysis.ready();
         TerrainAnalysis.analyze({ W: 31, H: 17, terrain: new Float32Array(527) });
@@ -531,6 +531,53 @@ async function reviewControls(b) {
     await other.waitForTimeout(250);
     const [headers] = await records(other);
     assert.ok(headers.every(h => !h.active));
+    await c.close();
+}
+async function reviewPrivacyConflict(b) {
+    const c = await isolated(b);
+    let p = await fixture(c);
+    await p.evaluate(() => {
+        const set = Storage.prototype.setItem;
+        Storage.prototype.setItem = function (key, value) {
+            if (key.endsWith('-control')) throw new DOMException('fixture', 'QuotaExceededError');
+            return set.call(this, key, value);
+        };
+    });
+    await p.click('#diag-pause');
+    await p.waitForTimeout(300);
+    assert.equal(await p.locator('#diag-pause').textContent(), '恢复记录');
+    const prefs = await p.evaluate(() => new Promise((resolve, reject) => {
+        const q = indexedDB.open('planet-diagnostics-v1');
+        q.onerror = () => reject(q.error);
+        q.onsuccess = () => {
+            const r = q.result.transaction('settings').objectStore('settings').get('preferences');
+            r.onsuccess = () => { q.result.close(); resolve(r.result); };
+            r.onerror = () => reject(r.error);
+        };
+    }));
+    assert.equal(prefs.paused, true);
+    await p.close();
+    p = await fixture(c, () => {
+        Object.defineProperty(window, 'indexedDB', { get() { throw Error('blocked'); } });
+    });
+    await p.evaluate(() => PlanetDiagnostics.log('JS_UNCAUGHT', 0, new TypeError('WORLD_SECRET')));
+    await p.click('#diag-freeze');
+    assert.equal((await save(p, 'conflict')).rows.length, 0);
+    await c.close();
+}
+async function reviewImport(b) {
+    const c = await isolated(b), p = await c.newPage();
+    await p.goto(origin + '/');
+    await p.waitForSelector('#engineState.on');
+    const frame = p.frames().find(f => f.url().includes('/engine/index'));
+    assert.ok(frame);
+    await frame.locator('#importFile').setInputFiles({ name: 'broken.zip', mimeType: 'application/zip', buffer: Buffer.from('invalid zip') });
+    await p.waitForTimeout(500);
+    await p.evaluate(() => PlanetDiagnostics.show());
+    const out = await save(p, 'bad-import');
+    const events = out.rows.filter(r => r.module === 'import');
+    assert.ok(events.some(r => r.code === 'IMPORT_FAILED'));
+    assert.ok(!events.some(r => r.code === 'IMPORT_DONE'));
     await c.close();
 }
 async function reviewInterruptions(b) {
@@ -599,6 +646,8 @@ async function manual(b) {
         console.log(b.version());
         for (const run of [
             reviewControls,
+            reviewPrivacyConflict,
+            reviewImport,
             reviewInterruptions,
             smoke,
             missing,

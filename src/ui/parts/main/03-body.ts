@@ -838,6 +838,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         return idx >= 0 ? s.slice(0, idx) : s;
     };
     const files = (() => {
+        type Binding = { token: string; handle: FileSystemFileHandle | null };
+        const confirmed = new Map<string, string>();
         const open = () => G.WorldStore.openDb('planet-forge-files', 1, 'h');
         const tx = <T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>) =>
             open().then((db: IDBDatabase) => new Promise<T>((resolve, reject) => {
@@ -845,36 +847,68 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 t.oncomplete = () => resolve(q.result);
                 t.onerror = t.onabort = () => reject(t.error || q.error);
             }));
-        const move = (a: string, b: string) => G.WorldStore.moveFileHandle
-            ? G.WorldStore.moveFileHandle(a, b).catch(() => null)
-            : tx('readwrite', (s: any) => s.get(a)).then((h: any) => h ? tx('readwrite', (s: any) => s.put(h, b)) : null).catch(() => null);
-        return {
-            get: async (k: any) => {
-                const vk = fileHandleKey(k), lk = fileLegacyKey(k);
-                const h = await tx('readonly', (s: any) => s.get(vk)).catch(() => null);
-                if (h) return h;
-                if (lk && lk !== vk) return tx('readonly', (s: any) => s.get(lk)).catch(() => null);
-                return null;
-            },
-            set: (k: unknown, h: unknown, op?: number) => tx('readwrite', (s: IDBObjectStore) => s.put(h, fileHandleKey(k))).catch((error: unknown) => {
+        const locked = <T>(key: unknown, work: () => Promise<T>): Promise<T> => {
+            const locks = navigator.locks;
+            // A missing lock cannot safely coordinate a change with another tab.
+            if (!locks) return Promise.reject(new Error('当前环境无法协调文件保存'));
+            return locks.request('planet-file-' + fileHandleKey(key), work);
+        };
+        const read = (key: unknown) => tx('readonly', s => s.get(fileHandleKey(key)) as IDBRequest<Binding | undefined>);
+        const invalidate = async (key: unknown) => {
+            const vk = fileHandleKey(key);
+            confirmed.delete(vk);
+            await tx('readwrite', s => {
+                s.delete(fileLegacyKey(key));
+                return s.delete(vk);
+            });
+        };
+        const setLocked = async (key: unknown, handle: FileSystemFileHandle, op?: number) => {
+            if (!navigator.locks) return null;
+            const vk = fileHandleKey(key);
+            const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+            try {
+                const result = await tx('readwrite', s => s.put({ token, handle } satisfies Binding, vk));
+                confirmed.set(vk, token);
+                return result;
+            } catch (error: unknown) {
                 diagnosticsMain?.log('WORLD_LINK_PUT_FAILED', op, error);
                 return null;
+            }
+        };
+        const get = async (key: unknown): Promise<FileSystemFileHandle | null> => {
+            if (!navigator.locks) return null;
+            const token = confirmed.get(fileHandleKey(key));
+            if (!token) return null;
+            const binding = await read(key).catch(() => undefined);
+            return binding?.token === token ? binding.handle : null;
+        };
+        return {
+            locked, get, invalidate, setLocked,
+            prepareImport: (key: unknown) => locked(key, async () => {
+                await invalidate(key);
+                const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+                try {
+                    await tx('readwrite', s => s.put({ token, handle: null } satisfies Binding, fileHandleKey(key)));
+                    return token;
+                } catch { return null; }
             }),
-            unlinkBeforeWrite: (k: unknown) => tx('readwrite', (s: IDBObjectStore) => {
-                s.delete(fileLegacyKey(k));
-                return s.delete(fileHandleKey(k));
-            }),
-            del: async (k: any, keepLegacy?: boolean) => {
-                const vk = fileHandleKey(k), lk = fileLegacyKey(k);
-                await tx('readwrite', (s: any) => s.delete(vk)).catch(() => null);
-                if (!keepLegacy && lk && lk !== vk) await tx('readwrite', (s: any) => s.delete(lk)).catch(() => null);
-            },
-            transfer: async (from: any, to: any) => {
-                const fv = fileHandleKey(from), tv = fileHandleKey(to), fl = fileLegacyKey(from);
-                const hasVer = await tx('readonly', (s: any) => s.get(fv)).catch(() => null);
-                if (hasVer) return move(fv, tv);
-                if (fl && fl !== fv) return move(fl, tv);
-                return null;
+            bindImported: (key: unknown, handle: FileSystemFileHandle, token?: string | null) => locked(key, async () => {
+                // A newer selection or invalidation in another tab takes precedence.
+                const binding = await read(key);
+                if (!token || binding?.token !== token || binding.handle) return null;
+                return setLocked(key, handle);
+            }).catch(() => null),
+            del: (key: unknown, _keepLegacy?: boolean) => locked(key, () => invalidate(key)).catch(() => null),
+            transfer: async (from: unknown, to: unknown) => {
+                const keys = [fileHandleKey(from), fileHandleKey(to)].sort();
+                if (keys[0] === keys[1]) return null;
+                return locked(keys[0], () => locked(keys[1], async () => {
+                    const handle = await get(from);
+                    await invalidate(from);
+                    if (!handle || await read(to)) return null;
+                    await invalidate(to);
+                    return setLocked(to, handle);
+                })).catch(() => null);
             }
         };
     })();
@@ -918,7 +952,12 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     const secs = (ms: number): number => Math.max(1, Math.round(ms / 1000));
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
     async function exportWorld(rec: ExportRecordMain, mode?: string, extra?: unknown, op = diagnosticsMain?.begin('WORLD_SAVE_STARTED')) {
-        try { return await exportWorldCore(rec, mode, extra, op); }
+        try { return await files.locked(rec, () => exportWorldCore(rec, mode, extra, op)); }
+        catch (error: unknown) {
+            diagnosticsMain?.log('WORLD_WRITE_FAILED', op, error);
+            toastMain('无法安全保存文件，请检查本机存储后重试。', 8000);
+            return false;
+        }
         finally { if (op) diagnosticsMain?.finish(op); }
     }
     async function exportWorldCore(rec: ExportRecordMain, mode?: string, extra?: unknown, op?: number) {
@@ -953,6 +992,13 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 toastMain('原位置写不进去（' + (e.message || e.name) + '），请重新选择保存位置');
             }
         }
+        // Invalidate before opening the picker, including its failure and download paths.
+        try { await files.invalidate(rec); }
+        catch (error: unknown) {
+            diagnosticsMain?.log('WORLD_LINK_PUT_FAILED', op, error);
+            toastMain('无法解除旧保存位置，本次未保存。请检查本机存储后重试。', 8000);
+            return false;
+        }
         const safeName = safeWorldFileName(rec.name || '');
         const requestDownload = () => {
             try {
@@ -969,17 +1015,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 diagnosticsMain?.log('WORLD_PICK', op);
                 const h = await window.showSaveFilePicker({ suggestedName: `${safeName}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
                 picked = true;
-                // A failed new association must never leave the previous destination active.
-                // Commit the unlink before touching the newly selected file.
-                try { await files.unlinkBeforeWrite(rec); }
-                catch (error: unknown) {
-                    diagnosticsMain?.log('WORLD_LINK_PUT_FAILED', op, error);
-                    toastMain('无法解除旧保存位置，本次未写入新文件。请检查本机存储后重试。', 8000);
-                    if (op) diagnosticsMain?.finish(op);
-                    return false;
-                }
                 await writeHandle(h, blob, op);
-                const linkedKey = await files.set(rec, h, op);
+                const linkedKey = await files.setLocked(rec, h, op);
                 if (linkedKey !== null) diagnosticsMain?.log('WORLD_LINKED', op);
                 renderFileInfo();
                 diagnosticsMain?.log('WORLD_REFRESH', op);
@@ -1000,15 +1037,6 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 if (!(window as any).AndroidDownload)
                     toastMain(`未能在所选位置完成保存，已发起浏览器下载，请检查下载结果。${tail}`, 8000);
                 return true;
-            }
-        }
-        if (mode === 'saveAs') {
-            try { await files.unlinkBeforeWrite(rec); }
-            catch (error: unknown) {
-                diagnosticsMain?.log('WORLD_LINK_PUT_FAILED', op, error);
-                toastMain('无法解除旧保存位置，本次未发起下载。请检查本机存储后重试。', 8000);
-                if (op) diagnosticsMain?.finish(op);
-                return false;
             }
         }
         requestDownload();
@@ -1070,12 +1098,15 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                     }
                 }, assets: G.WorldAssets, decodeEarth: G.BuiltinEarth.decode });
             diagnosticsMain?.log('IMPORT_DECODED', op);
-            if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
+            if (pendingGeneration) {
+                if (op) diagnosticsMain?.finish(op);
+                return toastMain('当前世界仍在推演，请等待完成');
+            }
             if (f.earthReference) {
                 const earth = recordOf(G.BuiltinEarth.record.key);
                 mainDollar('savedPanel').hidden = true;
                 G.Wizard.close();
-                await generate(stateOf(earth), { name: earth.name }, undefined, { earthReference: f.earthReference, earthArchive: fileObj });
+                await generate(stateOf(earth), { name: earth.name }, undefined, { earthReference: f.earthReference, earthArchive: fileObj, importOperation: op });
                 return;
             }
             const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
@@ -1085,7 +1116,9 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
             const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
             // 推演未成功前，保留同键旧世界和原来的文件关联；失败重试复用此次导入参数。
-            const options: any = { importedRecord, importHandle: f.upgradedFrom ? null : handle };
+            // Importing a replacement invalidates the old destination even without a file handle.
+            const importRevision = await files.prepareImport({ key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION });
+            const options = { importedRecord, importHandle: f.upgradedFrom ? null : handle, importRevision, importOperation: op };
             if (st.earthReference) Object.assign(options, { earthReference: f.earthData, earthArchive: f.earthArchive });
             mainDollar('savedPanel').hidden = true;
             G.Wizard.close();
@@ -1093,9 +1126,9 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         }
         catch (e: any) {
             diagnosticsMain?.log('IMPORT_FAILED', op, e);
+            if (op) diagnosticsMain?.finish(op);
             toastMain('导入失败：' + e.message, 8000);
         }
-        finally { if (op) { diagnosticsMain?.log('IMPORT_DONE', op); diagnosticsMain?.finish(op); } }
     }
     function readDraftLinksMain(): Record<string, string> {
         try {

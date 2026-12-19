@@ -77,7 +77,7 @@ interface MapImportScope {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise<any>((resolve, reject) => {
-            const worker = new Worker('app/image-import-worker.js?build=1711r8');
+            const worker = new Worker('app/image-import-worker.js?build=1711r9');
             let finished = false;
             const done = (error?: unknown, value?: unknown) => { if (finished)
                 return; finished = true; worker.terminate(); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };
@@ -208,7 +208,7 @@ interface MapImportScope {
             }
         }
     }
-    function schedulePaint(st: any, root: any) {
+    function schedulePaint(st: unknown, root: Element) {
         const d = state(st);
         if (d.frame)
             return;

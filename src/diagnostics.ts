@@ -251,7 +251,8 @@ declare global {
         } catch { return false; }
     }
     control = readControl();
-    if (control) paused = control.paused || control.clear;
+    // Recording starts only after the database confirms the persisted preference.
+    let consentReady = false;
     let db: IDBDatabase | undefined, channel: BroadcastChannel | undefined;
     let selected: Session | undefined,
         history: Session[] = [];
@@ -289,6 +290,7 @@ declare global {
         function log(code: Code, op = 0, err?: unknown, progress?: number) {
             if (
                 paused ||
+                !consentReady ||
                 busy ||
                 typeof code !== 'string' ||
                 !Object.hasOwn(schema.codes, code) ||
@@ -496,6 +498,10 @@ declare global {
     }
     function fallback() {
         if (memory) return;
+        consentReady = false;
+        paused = true;
+        current.active = 0;
+        activeOperations.clear();
         memory = true;
         opened = true;
         db?.close();
@@ -555,6 +561,7 @@ declare global {
                 writing = false;
                 opened = true;
                 if (boot) {
+                    consentReady = true;
                     if (!paused) api.log('APP_BOOT');
                     const latest = readControl();
                     if (pending?.clear && latest?.epoch === pending.epoch && latest.clear && latest.paused === pending.paused) {
@@ -665,6 +672,10 @@ declare global {
         }
     }
     function preference(clear: boolean) {
+        if (!clear && paused && (!db || !consentReady)) {
+            message('无法确认持久偏好，记录保持暂停。请恢复存储后重新打开页面。');
+            return;
+        }
         if (!clear && control?.clear) {
             message('持久历史仍待清空，请在存储恢复后重新打开页面。');
             return;
@@ -736,7 +747,7 @@ declare global {
             else {
                 if (saved.epoch !== epoch) reset();
                 epoch = saved.epoch;
-                paused = saved.paused || saved.clear;
+                paused = paused || saved.paused || saved.clear || !consentReady;
                 if (paused) { current.active = 0; activeOperations.clear(); }
             }
             refreshStatus();
@@ -745,7 +756,8 @@ declare global {
             channel = new BroadcastChannel(dbName);
             channel.onmessage = ({ data }) => {
                 if (typeof data?.paused !== 'boolean' || !Number.isSafeInteger(data.epoch)) return;
-                paused = data.paused;
+                const saved = readControl();
+                paused = data.paused || !consentReady || !saved || saved.paused || saved.clear;
                 if (data.epoch !== epoch) {
                     epoch = data.epoch;
                     reset();
@@ -943,7 +955,7 @@ declare global {
         panel.querySelector('#diag-space')!.textContent =
             (paused ? '记录已暂停 · ' : '') +
             (memory
-                ? '存储不可用，仅保留本次运行'
+                ? '存储不可用，记录已暂停'
                 : opened
                   ? '本机约 ' + (total / 1024).toFixed(1) + ' KiB 逻辑数据 · 最长 7 天'
                   : '正在读取本机记录');

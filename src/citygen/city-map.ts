@@ -86,7 +86,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711r8', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711r9', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
@@ -1196,7 +1196,7 @@ interface CityMapCreateOptions {
                 throw error;
             }
         }
-        async function renameFeature(id: any, name: string) {
+        async function renameFeature(id: string | number, name: string) {
             if (!saved || !recipe || loading)
                 throw new Error('请先打开城市');
             if (typeof name !== 'string' || !name.trim())

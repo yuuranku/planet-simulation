@@ -1287,7 +1287,7 @@
                 renderAnalysis();
             }, reportError);
         }
-        catch (error: any) {
+        catch (error) {
             reportError(error);
         }
     }
@@ -1420,7 +1420,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711r6');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711r8');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

@@ -115,7 +115,7 @@ function hasZipEocd(bytes: Uint8Array): boolean {
 
 class AbortUnzipError extends Error {}
 
-function unpack(bytes: Uint8Array) {
+function unpack(bytes: Uint8Array, allowed: RegExp = /^(world\.json|assets\/[a-f0-9]{64}\.(png|jpg|webp|bmp|bin))$/, limit: number = LIMIT) {
     return new Promise<Unzipped>((resolve, reject) => {
         if (!hasZipEocd(bytes)) {
             reject(new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏"));
@@ -139,7 +139,7 @@ function unpack(bytes: Uint8Array) {
                 throw new AbortUnzipError("aborted");
             }
             const name = file.name;
-            if (seen.has(name) || !/^(world\.json|assets\/[a-f0-9]{64}\.(png|jpg|webp|bmp|bin))$/.test(name)) {
+            if (seen.has(name) || !allowed.test(name)) {
                 file.terminate?.();
                 fail("世界文件大小或资源路径无效", true);
                 return;
@@ -160,7 +160,7 @@ function unpack(bytes: Uint8Array) {
                 }
                 total += chunk.byteLength;
                 entrySize += chunk.byteLength;
-                if (total > LIMIT || entrySize > LIMIT) {
+                if (total > limit || entrySize > limit) {
                     file.terminate?.();
                     fail("世界文件大小或资源路径无效", true);
                     return;
@@ -355,4 +355,266 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
         if (hash !== world.earthBase?.hash) await assets.put(blob, hash);
     }
     return { ...world, engineVersion, state, upgradedFrom, earthArchive, earthData };
+}
+
+// ---------- 完整世界数据包（FULL_EXPORT，与仓库快照共用编解码核心） ----------
+// 配方包（FORMAT=5，上方 encode/decode）只带设定，导入后重推；数据包把推演完的
+// 完整快照（经 WorldSnapshot.serialize 的可携带形态）连同城图布局与覆盖层
+// （人物/标记/命名/证据/照片，全量进包，缺失会被用户当作导出缺陷）一起打包，
+// 导入直接装载免推演。编解码核心归 WorldSnapshot（src/sim/world-snapshot.ts），
+// 本节只负责文件形态：manifest + 分块 + 每块 SHA-256 校验。交接清单见 #35。
+
+const PACK_LIMIT = 1024 * 1024 * 1024;
+const PACK_FORMAT = 1;
+const PACK_SCHEMA = "planet-world-pack";
+const PACK_ALLOWED = /^(manifest\.json|body\.json|overlays\.json|packed\/\d+\.bin|archives\/[a-z]+-\d+\.bin|cities\/\d+\.json|photos\/\d+\.bin)$/;
+const HASH64 = /^[a-f0-9]{64}$/;
+
+interface SnapshotSerializedLike {
+    bodyEncoded: unknown;
+    packed: { type: string; bytes: Blob }[];
+    archives: Record<string, Blob[]>;
+}
+
+interface SnapshotCodecLike {
+    serialize(world: Record<string, unknown>): Promise<SnapshotSerializedLike>;
+    deserialize(parts: SnapshotSerializedLike): Promise<Record<string, unknown>>;
+}
+
+export interface PackCityLayout {
+    worldId: string;
+    cityId: string;
+    record: unknown;
+}
+
+// 覆盖层：推演完成后用户攒下的全部成果，必须全量进包（丢了会被用户当导出缺陷）。
+// photos 按索引落块，id（证据文档内的照片编号）记在 manifest 覆盖层段里对位。
+export interface PackPhoto {
+    id: string;
+    blob: Blob;
+}
+
+export interface PackOverlays {
+    people?: unknown[];
+    markers?: unknown[];
+    names?: Record<string, unknown>;
+    customLabels?: unknown[];
+    evidence?: unknown;
+    photos?: PackPhoto[];
+}
+
+export interface PackOverlaysResult {
+    people: unknown[];
+    markers: unknown[];
+    names: Record<string, unknown>;
+    customLabels: unknown[];
+    evidence: unknown;
+    photos: PackPhoto[];
+}
+
+export interface PackMeta {
+    engineVersion: string;
+    rulesVersion: string;
+    signature?: string;
+}
+
+interface PackChunk {
+    path: string;
+    hash: string;
+    size: number;
+}
+
+interface PackManifest {
+    schema: string;
+    format: number;
+    engineVersion: string;
+    rulesVersion: string;
+    signature: string | null;
+    packedTypes: string[];
+    archives: Record<string, number>;
+    chunks: PackChunk[];
+    cityLayouts: { worldId: string; cityId: string; path: string }[];
+    overlays: { path: string; photos: { id: string; path: string }[] } | null;
+}
+
+async function sha256Hex(bytes: Uint8Array): Promise<string> {
+    const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
+    return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+export async function encodeFull(
+    world: Record<string, unknown>,
+    meta: PackMeta,
+    cityLayouts: PackCityLayout[],
+    codec: SnapshotCodecLike,
+    overlays?: PackOverlays,
+): Promise<Blob> {
+    if (!codec || typeof codec.serialize !== "function") throw new Error("完整快照编解码核心未加载");
+    const parts = await codec.serialize(world);
+    const entries: Zippable = {};
+    const chunks: PackChunk[] = [];
+    const addFile = async (path: string, bytes: Uint8Array) => {
+        entries[path] = [bytes, { level: 1 }];
+        chunks.push({ path, hash: await sha256Hex(bytes), size: bytes.byteLength });
+    };
+    await addFile("body.json", strToU8(JSON.stringify(parts.bodyEncoded)));
+    const packedTypes: string[] = [];
+    for (let i = 0; i < parts.packed.length; i++) {
+        packedTypes.push(parts.packed[i].type);
+        await addFile(`packed/${i}.bin`, new Uint8Array(await parts.packed[i].bytes.arrayBuffer()));
+    }
+    const archives: Record<string, number> = {};
+    for (const name of Object.keys(parts.archives).sort()) {
+        const blobs = parts.archives[name];
+        archives[name] = blobs.length;
+        for (let i = 0; i < blobs.length; i++) await addFile(`archives/${name}-${i}.bin`, new Uint8Array(await blobs[i].arrayBuffer()));
+    }
+    const cityRefs: PackManifest["cityLayouts"] = [];
+    for (let i = 0; i < cityLayouts.length; i++) {
+        const path = `cities/${i}.json`;
+        await addFile(path, strToU8(JSON.stringify(cityLayouts[i].record)));
+        cityRefs.push({ worldId: cityLayouts[i].worldId, cityId: cityLayouts[i].cityId, path });
+    }
+    let overlaysRef: PackManifest["overlays"] = null;
+    if (overlays) {
+        const photos = overlays.photos ?? [];
+        const photoRefs: { id: string; path: string }[] = [];
+        for (let i = 0; i < photos.length; i++) {
+            if (typeof photos[i].id !== "string") throw new Error("覆盖层照片缺少编号");
+            const path = `photos/${i}.bin`;
+            await addFile(path, new Uint8Array(await photos[i].blob.arrayBuffer()));
+            photoRefs.push({ id: photos[i].id, path });
+        }
+        const overlaysDoc = {
+            people: overlays.people ?? [],
+            markers: overlays.markers ?? [],
+            names: overlays.names ?? {},
+            customLabels: overlays.customLabels ?? [],
+            evidence: overlays.evidence ?? null,
+            photoIds: photos.map(p => p.id),
+        };
+        await addFile("overlays.json", strToU8(JSON.stringify(overlaysDoc)));
+        overlaysRef = { path: "overlays.json", photos: photoRefs };
+    }
+    const manifest: PackManifest = {
+        schema: PACK_SCHEMA, format: PACK_FORMAT,
+        engineVersion: meta.engineVersion, rulesVersion: meta.rulesVersion,
+        signature: meta.signature ?? null,
+        packedTypes, archives, chunks, cityLayouts: cityRefs, overlays: overlaysRef,
+    };
+    entries["manifest.json"] = strToU8(JSON.stringify(manifest));
+    const bytes = await pack(entries);
+    if (bytes.byteLength > PACK_LIMIT) throw new Error("世界数据包超过 1 GB 上限");
+    return new Blob([bytes as BlobPart], { type: "application/zip" });
+}
+
+export async function decodeFull(
+    file: Blob,
+    codec: SnapshotCodecLike,
+    options: { engineVersion?: string } = {},
+): Promise<{ world: Record<string, unknown>; cityLayouts: PackCityLayout[]; overlays: PackOverlaysResult | null; manifest: PackManifest }> {
+    if (!codec || typeof codec.deserialize !== "function") throw new Error("完整快照编解码核心未加载");
+    if (!file.size || file.size > PACK_LIMIT) throw new Error("世界数据包过大或为空");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const files = await unpack(bytes, PACK_ALLOWED, PACK_LIMIT);
+    if (!files["manifest.json"]) throw new Error("数据包里缺少清单");
+    let manifest: PackManifest;
+    try {
+        manifest = JSON.parse(strFromU8(files["manifest.json"])) as PackManifest;
+    } catch {
+        throw new Error("数据包清单无法读取");
+    }
+    if (!manifest || typeof manifest !== "object" || Array.isArray(manifest)
+        || manifest.schema !== PACK_SCHEMA || manifest.format !== PACK_FORMAT
+        || typeof manifest.engineVersion !== "string" || typeof manifest.rulesVersion !== "string"
+        || !Array.isArray(manifest.packedTypes) || manifest.packedTypes.some(t => typeof t !== "string")
+        || !manifest.archives || typeof manifest.archives !== "object" || Array.isArray(manifest.archives)
+        || Object.values(manifest.archives).some(n => !Number.isInteger(n) || (n as number) < 0)
+        || !Array.isArray(manifest.chunks) || !Array.isArray(manifest.cityLayouts)) {
+        throw new Error("世界数据包格式无效");
+    }
+    if (options.engineVersion && manifest.engineVersion !== options.engineVersion) {
+        throw new Error("此数据包使用其他引擎版本，请用对应版本打开");
+    }
+    const expected = new Set<string>(["manifest.json"]);
+    for (const chunk of manifest.chunks) {
+        if (!chunk || typeof chunk.path !== "string" || !PACK_ALLOWED.test(chunk.path) || chunk.path === "manifest.json"
+            || !HASH64.test(chunk.hash ?? "") || !Number.isInteger(chunk.size) || chunk.size < 0) {
+            throw new Error("数据包清单中的分块记录无效");
+        }
+        if (expected.has(chunk.path)) throw new Error("数据包清单中有重复分块：" + chunk.path);
+        expected.add(chunk.path);
+        const content = files[chunk.path];
+        if (!content) throw new Error("数据包缺少分块：" + chunk.path);
+        if (content.byteLength !== chunk.size) throw new Error("数据包分块大小不符：" + chunk.path);
+        if (await sha256Hex(content) !== chunk.hash) throw new Error("数据包分块校验失败：" + chunk.path);
+    }
+    for (const name of Object.keys(files)) {
+        if (!expected.has(name)) throw new Error("数据包含有未登记的分块：" + name);
+    }
+    if (!files["body.json"]) throw new Error("数据包缺少快照正文");
+    let bodyEncoded: unknown;
+    try {
+        bodyEncoded = JSON.parse(strFromU8(files["body.json"]));
+    } catch {
+        throw new Error("数据包快照正文无法读取");
+    }
+    const packed: SnapshotSerializedLike["packed"] = manifest.packedTypes.map((type, i) => {
+        const content = files[`packed/${i}.bin`];
+        if (!content) throw new Error(`数据包缺少大数组分块：packed/${i}.bin`);
+        return { type, bytes: new Blob([content as BlobPart]) };
+    });
+    const archives: Record<string, Blob[]> = {};
+    for (const [name, count] of Object.entries(manifest.archives)) {
+        const blobs: Blob[] = [];
+        for (let i = 0; i < count; i++) {
+            const content = files[`archives/${name}-${i}.bin`];
+            if (!content) throw new Error(`数据包缺少日志分块：archives/${name}-${i}.bin`);
+            blobs.push(new Blob([content as BlobPart]));
+        }
+        archives[name] = blobs;
+    }
+    const cityLayouts: PackCityLayout[] = [];
+    for (const ref of manifest.cityLayouts) {
+        if (!ref || typeof ref.worldId !== "string" || typeof ref.cityId !== "string" || typeof ref.path !== "string" || !expected.has(ref.path)) {
+            throw new Error("数据包城图布局引用无效");
+        }
+        try {
+            cityLayouts.push({ worldId: ref.worldId, cityId: ref.cityId, record: JSON.parse(strFromU8(files[ref.path])) as unknown });
+        } catch {
+            throw new Error("数据包城图布局无法读取：" + ref.path);
+        }
+    }
+    let overlays: PackOverlaysResult | null = null;
+    const overlaysRef = manifest.overlays;
+    if (overlaysRef !== null && overlaysRef !== undefined) {
+        if (typeof overlaysRef !== "object" || Array.isArray(overlaysRef)
+            || typeof overlaysRef.path !== "string" || !expected.has(overlaysRef.path)
+            || !Array.isArray(overlaysRef.photos)
+            || overlaysRef.photos.some(p => !p || typeof p.id !== "string" || typeof p.path !== "string" || !expected.has(p.path))) {
+            throw new Error("数据包覆盖层引用无效");
+        }
+        let doc: Record<string, unknown>;
+        try {
+            doc = JSON.parse(strFromU8(files[overlaysRef.path])) as Record<string, unknown>;
+        } catch {
+            throw new Error("数据包覆盖层无法读取");
+        }
+        if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("数据包覆盖层无法读取");
+        const photos: PackPhoto[] = overlaysRef.photos.map(ref => {
+            const content = files[ref.path];
+            if (!content) throw new Error("数据包缺少照片分块：" + ref.path);
+            return { id: ref.id, blob: new Blob([content as BlobPart]) };
+        });
+        overlays = {
+            people: Array.isArray(doc["people"]) ? doc["people"] as unknown[] : [],
+            markers: Array.isArray(doc["markers"]) ? doc["markers"] as unknown[] : [],
+            names: doc["names"] && typeof doc["names"] === "object" && !Array.isArray(doc["names"]) ? doc["names"] as Record<string, unknown> : {},
+            customLabels: Array.isArray(doc["customLabels"]) ? doc["customLabels"] as unknown[] : [],
+            evidence: doc["evidence"] ?? null,
+            photos,
+        };
+    }
+    const world = await codec.deserialize({ bodyEncoded, packed, archives });
+    return { world, cityLayouts, overlays, manifest };
 }

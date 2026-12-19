@@ -57,7 +57,7 @@
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
     function gzipDraft(doc: { [key: string]: unknown }): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> {
         return new Promise((resolve, reject) => {
-            const worker = new Worker('app/creation-save-worker.js?build=1711r6');
+            const worker = new Worker('app/creation-save-worker.js?build=1711r8');
             const done = <T>(fn: (v: T) => void, value: T) => { worker.terminate(); fn(value); };
             worker.onmessage = e => e.data?.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land });
             worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败'));
@@ -613,8 +613,8 @@
             busy(null);
             commit();
         }
-        catch (error: any) {
-            toast('地形切换失败：' + error.message);
+        catch (error) {
+            toast('地形切换失败：' + (error instanceof Error ? error.message : String(error)));
         }
         finally {
             st.terrainTransition = false;

@@ -57,7 +57,7 @@
         declare writer: any;
         declare out: Uint8Array[];
         declare done: Promise<void>;
-        constructor(w: number, h: number, { depth = 8, color = 2, text = {} }: any = {}) {
+        constructor(w: number, h: number, { depth = 8, color = 2, text = {} }: { depth?: number; color?: number; text?: Record<string, string> } = {}) {
             this.w = w;
             this.h = h;
             this.bpp = (color === 6 ? 4 : color === 2 ? 3 : 1) * (depth / 8);
@@ -828,7 +828,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711r6');
+        const worker = new Worker('app/export-worker.js?build=1711r8');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {

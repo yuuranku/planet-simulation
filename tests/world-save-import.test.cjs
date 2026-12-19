@@ -81,3 +81,18 @@ test("truncated ZIP and early JSON files report their own import errors", async 
     await assert.rejects(WorldPackage.decode(json, opts), /早期 \.planet\.json/);
     assert.equal(opts.stored.size, 0);
 });
+
+test("decode rejects non-object state and non-numeric customLabel coordinates", async () => {
+    const fflate = require("fflate");
+    const makeZip = (manifest) => new Blob([fflate.zipSync({ "world.json": fflate.strToU8(JSON.stringify(manifest)) })]);
+    const opts = importOptions();
+    await assert.rejects(WorldPackage.decode(makeZip({
+        schema: "planet-forge-world", format: 5, engineVersion: "1.4.6", rulesVersion,
+        state: 42, people: [], resources: [], markers: [], names: {}
+    }), opts), /世界设置无效/);
+    await assert.rejects(WorldPackage.decode(makeZip({
+        schema: "planet-forge-world", format: 5, engineVersion, rulesVersion,
+        state: { seed: 81 }, people: [{ id: "p1", worldKey: "old-world" }], resources: [], markers: [], names: {},
+        customLabels: [{ text: "测试", pts: [[null, ""]] }]
+    }), opts), /地图嵌字无效/);
+});

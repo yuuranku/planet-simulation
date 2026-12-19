@@ -297,8 +297,10 @@
                     if (entry[2] !== null)
                         entry[2] = J(entry[0], entry[2]);
                 }
-                if (A.to !== null)
-                    A.to = Math.max(...A.roster.map((x: any) => x[2]));
+                if (A.to !== null) {
+                    const ends = (A.roster as [number, number, number | null][]).map(x => x[2]).filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+                    A.to = ends.length ? Math.max(...ends) : null;
+                }
             }
             // 攻占和臣服跟随交接月。遭击退的战役必须在原守方仍控制目标时结束，
             // 允许各条战线在十年间分别发生，避免把同一国家的战报全部挤在一月。

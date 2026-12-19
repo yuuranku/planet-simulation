@@ -457,7 +457,7 @@
                 else if (f >= 0) {
                     rgb = relColor(f);
                     a = 0.32 + 0.5 * Math.min(1, (y - fSince) / 500);
-                    if (!relCard || relCard.f === f)
+                    if ((!relCard || relCard.f === f) && H.religions[f])
                         addLab('r' + f, H.religions[f].name, r, H.area[r], 0);
                 }
                 else {
@@ -496,8 +496,10 @@
             if (strp)
                 col[r] = (col[r] & 0x00ffffff) | (((col[r] >>> 24) - 1) << 24) >>> 0;
             stripe[r] = strp; // 斜纹区块颜色略作区分以便增量重涂
-            if (layer !== 'pop' && layer !== 'religion' && layer !== 'state' && layer !== 'alliance' && layer !== 'sys' && layer !== 'army' && layer !== 'dejure' && cu !== null && cu !== -1)
-                addLab(cu >= 0 ? 'c' + cu : 'a' + (-2 - cu), cu >= 0 ? H.civs[cu].name : H.ancient[-2 - cu].name, r, H.area[r], s);
+            if (layer !== 'pop' && layer !== 'religion' && layer !== 'state' && layer !== 'alliance' && layer !== 'sys' && layer !== 'army' && layer !== 'dejure' && cu !== null && cu !== -1) {
+                const cdef = cu >= 0 ? H.civs[cu] : H.ancient[-2 - cu];
+                if (cdef) addLab(cu >= 0 ? 'c' + cu : 'a' + (-2 - cu), cdef.name, r, H.area[r], s);
+            }
         }
         // 清晰层：全分辨率区块编号图查色，只重涂变了颜色的区块
         {
@@ -623,8 +625,8 @@
                         bw = g.st[s];
                         bs = s;
                     }
-                const names = g.key[0] === 'c' ? H.civs[+g.key.slice(1)].stageNames : H.ancient[+g.key.slice(1)].stageNames;
-                if (bs)
+                const names = g.key[0] === 'c' ? H.civs[+g.key.slice(1)]?.stageNames : H.ancient[+g.key.slice(1)]?.stageNames;
+                if (bs && names?.[bs])
                     name = name.replace(/文明$/, '') + ' · ' + names[bs];
             }
             const isV = g.key[0] === 'v';
@@ -853,8 +855,10 @@
     function drawAllianceLinks(c: any, map: any, ks: any) {
         const { active, byCountry } = diplomacy.at(year), chosen = byCountry.get(focusP)?.group;
         const { x, y, s } = map.view, W = map.W;
-        const seat = (p: any) => {
-            const [, i, r] = capAt(p, year), ct = H.cities[i];
+        const seat = (p: number) => {
+            const cap = capAt(p, year);
+            if (!cap) return null;
+            const [, i, r] = cap, ct = H.cities[i];
             return ct && alive(ct, year) ? [ct.x, ct.y] : [H.cx[r], H.cy[r]];
         };
         c.save();
@@ -862,11 +866,15 @@
         for (const group of active) {
             if (focusP >= 0 && chosen !== group) continue;
             const p = chosen ? focusP : group.members[0];
-            const [cx, cy] = seat(p);
+            const anchor = seat(p);
+            if (!anchor) continue;
+            const [cx, cy] = anchor;
             const line = new Path2D(), ends = new Path2D();
             for (const other of group.members) {
                 if (other === p) continue;
-                const [tx, ty] = seat(other);
+                const target = seat(other);
+                if (!target) continue;
+                const [tx, ty] = target;
                 const dx = (tx - cx - Math.round((tx - cx) / W) * W) * s, dy = (ty - cy) * s;
                 const d = Math.hypot(dx, dy), bend = Math.min(.19, 62 / d);
                 if (d < 14) continue;
@@ -1282,9 +1290,10 @@
             return;
         // 魔潮纪事覆盖全部年代，展开时不受当前月份的简报窗口限制。
         if (magicFeed) {
-            if (feedAllSig === 'magic')
+            const sig = `magic:${magicFilter}:${magicPage}`;
+            if (feedAllSig === sig)
                 return;
-            feedAllSig = 'magic';
+            feedAllSig = sig;
             const kinds=[['','全部'],['crown','法师王朝'],['mages','战争'],['idea','魔法思潮'],['people','迁徙与立国'],['disaster','魔灾与收成']];
             const indexes=magicFilter ? magicEvents.filter((i: any)=>{
                 const k=H.events[i].arcane;
@@ -1296,7 +1305,7 @@
             const rows = indexes.slice(magicPage*size,magicPage*size+size).map((i: any) => {
                 const e = H.events[i];
                 if (e.arcane) {
-                    const [mark,title]=e.arcane==='idea'?['思',escTl(H.ideas[e.k].name)+(e.kind==='idea'?'兴起':'获接纳')]:
+                    const [mark,title]=e.arcane==='idea'?['思',escTl(H.ideas?.[e.k]?.name || '思潮')+(e.kind==='idea'?'兴起':'获接纳')]:
                         e.arcane==='winter'?['冬','冰缘越冬']:
                         e.arcane==='rift'?['裂','裂隙爆发']:e.arcane==='mages'?['战','法师战争']:
                         e.arcane==='wind'?['风','法师迁徙']:e.arcane==='college'?['法','法师国家']:

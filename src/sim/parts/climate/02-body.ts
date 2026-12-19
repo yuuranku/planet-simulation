@@ -18,7 +18,7 @@
             }
         }
         const radius = Math.max(1, Math.round(150 / km));
-        return fields.map((field: any) => blurSim(field, W, H, radius, 2));
+        return fields.map((field: Float32Array) => blurSim(field, W, H, radius, 2));
     }
     let onshoreKernel: any = null;
     function bindSeasonalOnshore(instance: any) {
@@ -366,7 +366,7 @@
                     bands[y * 4 + k] = normalBands[y][k];
             for (let i = 0; i < n; i++) {
                 const j = coastLand[i];
-                if (j >= 0) {
+                if (j >= 0 && j < n) {
                     const b = normalBands[(i / cW) | 0];
                     ridge[i] = Math.log1p((b[2] * fetchWestLee[j] + b[0] * fetchEastLee[j]) / 650);
                 }

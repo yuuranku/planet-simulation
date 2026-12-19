@@ -53,6 +53,13 @@ function trace(P: any, L: any) {
         let e = start;
         for (let guard = 0; guard < 1e8; guard++) {
             const p = e >> 1, vert = e & 1, x0 = p % W2, y0 = (p / W2) | 0, v0 = f[p], v1 = f[vert ? p + W2 : p + 1];
+            if (!Number.isFinite(v0) || !Number.isFinite(v1)) {
+                const nx = next.get(e);
+                next.delete(e);
+                if (nx === undefined || nx === start) break;
+                e = nx;
+                continue;
+            }
             const t = Math.max(0, Math.min(1, (L - v0) / (v1 - v0 || 1e-9)));
             // 格点 (i,j) 对应样本中心：x = i − 2 + 0.5
             pts.push(vert ? x0 - 1.5 : x0 - 1.5 + t, vert ? y0 - 1.5 + t : y0 - 1.5);
@@ -200,11 +207,14 @@ function build(m: any) {
     // 末端离水不到半格时顺流补到水边——入海、入湖处与本图描出的岸线严丝合缝，不伸进海里，也不在岸前断开
     if (opts.rivers) {
         const { pts, offs, tiers, qth, maxTier, widths, measuredStrokes } = opts.rivers, cls = ['', '', '', '', ''];
-        const metres = Object.keys(measuredStrokes || {}).map(Number);
+        const measuredPairs: [number, number][] = Object.entries(measuredStrokes || {})
+            .map(([k, v]): [number, number] => [Number(k), Number(v)])
+            .filter(([m, s]) => Number.isFinite(m) && Number.isFinite(s));
+        const metres = measuredPairs.map(([m]) => m);
         const measuredClasses = new Map(metres.map((m, i) => [m, 5 + i]));
         cls.push(...metres.map(() => ''));
-        const clsOf = (q: any) => { const r = q / qth; return r < 3 ? 0 : r < 10 ? 1 : r < 40 ? 2 : r < 150 ? 3 : 4; };
-        const strokeClass = (sample: any, i: any) => measuredClasses.get(widths?.[sample]) ?? clsOf(pts[i * 7 + 2]);
+        const clsOf = (q: number) => { const r = q / qth; return r < 3 ? 0 : r < 10 ? 1 : r < 40 ? 2 : r < 150 ? 3 : 4; };
+        const strokeClass = (sample: number, i: number) => measuredClasses.get(widths?.[sample]) ?? clsOf(pts[i * 7 + 2]);
         const fieldAt = (x: any, y: any) => { // SVG 坐标处的地表（双线性；像素中心在 i + 0.5）
             const fx = Math.max(0, Math.min(w - 1.001, x - 0.5)), fy = Math.max(0, Math.min(h - 1.001, y - 0.5)), i = fx | 0, j = fy | 0, tx = fx - i, ty = fy - j, o = j * w + i;
             return (field[o] * (1 - tx) + field[o + 1] * tx) * (1 - ty) + (field[o + w] * (1 - tx) + field[o + w + 1] * tx) * ty;
@@ -261,7 +271,7 @@ function build(m: any) {
             out.push(`<clipPath id="landClip"><path d="${coast}" clip-rule="evenodd"/></clipPath>\n`);
         out.push(`<g id="rivers" inkscape:groupmode="layer" inkscape:label="河流" clip-path="url(#${coast ? 'landClip' : 'mapClip'})" fill="none" stroke="#4b8fc6" stroke-linecap="round" stroke-linejoin="round">\n`);
         cls.forEach((d, i) => { if (d)
-            out.push(`<path d="${d}" stroke-width="${i < 5 ? num(opts.riverW * (0.45 + i * 0.4)) : Number(measuredStrokes[metres[i - 5]].toFixed(5))}"${i < 5 ? '' : ` data-width-metres="${metres[i - 5]}"`}/>\n`); });
+            out.push(`<path d="${d}" stroke-width="${i < 5 ? num(opts.riverW * (0.45 + i * 0.4)) : Number(measuredPairs[i - 5][1].toFixed(5))}"${i < 5 ? '' : ` data-width-metres="${metres[i - 5]}"`}/>\n`); });
         out.push('</g>\n');
     }
     tick('河流');
@@ -269,7 +279,7 @@ function build(m: any) {
         out.push(lakeLayer);
     if (coast && opts.coast)
         out.push(`<g id="coastline" inkscape:groupmode="layer" inkscape:label="海岸线" clip-path="url(#mapClip)"><path d="${coast}" fill="none" stroke="#3d5a73" stroke-width="${opts.lineW * 2.2}" stroke-linejoin="round"/></g>\n`);
-    if (opts.graticule) {
+    if (Number.isFinite(opts.graticule) && opts.graticule > 0) {
         let d = '';
         for (let lon = -180; lon < 180; lon += opts.graticule) {
             const x = wrapX((lon + 180) / 360 * GW) * sc;

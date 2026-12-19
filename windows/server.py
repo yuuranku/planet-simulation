@@ -2,6 +2,7 @@ from functools import partial
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.request import build_opener, ProxyHandler
+from urllib.parse import parse_qs, urlsplit
 import errno
 import http.client
 import os
@@ -38,19 +39,22 @@ class Server(ThreadingHTTPServer):
 class Handler(SimpleHTTPRequestHandler):
     # 长连接：浏览器加载六十多个引擎脚本时复用连接，不再每个文件新开一次
     protocol_version = 'HTTP/1.1'
-    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".wasm": "application/wasm"}
+    extensions_map = {**SimpleHTTPRequestHandler.extensions_map, ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".webp": "image/webp", ".wasm": "application/wasm", ".svg": "image/svg+xml", ".json": "application/json", ".woff2": "font/woff2"}
 
     def do_GET(self):
-        if self.path != IDENTITY:
+        if urlsplit(self.path).path != IDENTITY:
             return super().do_GET()
         self.send_response(200)
         self.send_header('Content-Type', 'text/plain')
         self.send_header('Content-Length', str(len(BUILD)))
         self.end_headers()
-        self.wfile.write(BUILD)
+        try:
+            self.wfile.write(BUILD)
+        except (BrokenPipeError, ConnectionResetError, ConnectionAbortedError):
+            pass
 
     def do_HEAD(self):
-        if self.path != IDENTITY:
+        if urlsplit(self.path).path != IDENTITY:
             return super().do_HEAD()
         self.send_response(200)
         self.send_header('Content-Type', 'text/plain')
@@ -68,9 +72,11 @@ class Handler(SimpleHTTPRequestHandler):
         # 构建标记随发布刷新，仅 200 响应的版本化非 HTML 资源可以长期缓存；
         # 其余文件（页面、错误响应、字体表、素材清单）每次向本机校验，没改动时只回 304
         if self.command in ('GET', 'HEAD'):
-            path, _, query = self.path.partition('?')
+            parts = urlsplit(self.path)
+            path = parts.path
+            qs = parse_qs(parts.query)
             status_code = getattr(self, '_status_code', 200)
-            if status_code in (200, 304) and ('v=' in query or 'build=' in query) and not path.lower().endswith(('.html', '/')):
+            if status_code in (200, 304) and ('v' in qs or 'build' in qs) and not path.lower().endswith(('.html', '/')):
                 self.send_header('Cache-Control', 'public, max-age=31536000, immutable')
             else:
                 self.send_header('Cache-Control', 'no-cache')

@@ -15,7 +15,7 @@ interface CityMapCreateOptions {
     worldId?: string;
     gridDigest: string;
     loadCity: (place: any, options: any) => Promise<any>;
-    names?: any;
+    names?: { applyLabels: (container: Element) => void };
 }
 (() => {
     'use strict';
@@ -74,8 +74,9 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711r2', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711r6', document.baseURI));
                     worker.onmessage = event => {
+                        if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
                         const job = pending.get(event.data.id);
                         if (!job)
@@ -100,6 +101,7 @@ interface CityMapCreateOptions {
                     const timeout = setTimeout(() => {
                         if (settled) return;
                         settled = true;
+                        signal?.removeEventListener('abort', onAbort);
                         pending.delete(id);
                         done();
                         if (worker && pending.size === 0) {
@@ -501,12 +503,14 @@ interface CityMapCreateOptions {
             const nearLine = (p: CityMapPt, points: CityMapPt[]): number => {
                 let best = Infinity;
                 for (let i = 1; i < points.length; i++) {
-                    const a = points[i - 1], b = points[i], dx = (b.column - a.column) * metric.column, dy = (b.row - a.row) * metric.row, px = (p.column - a.column) * metric.column, py = (p.row - a.row) * metric.row, t = Math.max(0, Math.min(1, (px * dx + py * dy) / (dx * dx + dy * dy)));
+                    const a = points[i - 1], b = points[i], dx = (b.column - a.column) * metric.column, dy = (b.row - a.row) * metric.row, px = (p.column - a.column) * metric.column, py = (p.row - a.row) * metric.row;
+                    const denom = dx * dx + dy * dy;
+                    const t = denom > 1e-12 ? Math.max(0, Math.min(1, (px * dx + py * dy) / denom)) : 0;
                     best = Math.min(best, Math.hypot(px - dx * t, py - dy * t));
                 }
                 return best;
             };
-            const allowed = (point: CityMapPt, _corridor: any): boolean => {
+            const allowed = (point: CityMapPt, _corridor: unknown): boolean => {
                 const u = (point.column - bounds.west) / (bounds.east - bounds.west), v = (point.row - bounds.north) / (bounds.south - bounds.north);
                 if (u < 0 || u > 1 || v < 0 || v > 1)
                     return false;

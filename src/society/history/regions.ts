@@ -6,7 +6,7 @@
     'use strict';
     const DY = [-1, -1, -1, 0, 0, 1, 1, 1], DX = [-1, 0, 1, -1, 1, -1, 0, 1], DL = [Math.SQRT2, 1, Math.SQRT2, 1, 1, Math.SQRT2, 1, Math.SQRT2];
     const N4 = [1, 3, 4, 6];
-    function Heap(this: any, cap: any) { this.k = new Int32Array(Math.max(16, cap)); this.v = new Float64Array(Math.max(16, cap)); this.n = 0; }
+    function Heap(this: { k: Int32Array; v: Float64Array; n: number }, cap: number) { this.k = new Int32Array(Math.max(16, cap)); this.v = new Float64Array(Math.max(16, cap)); this.n = 0; }
     Heap.prototype.push = function (this: any, key: any, val: any) {
         if (this.n >= this.k.length) {
             const k = new Int32Array(this.k.length * 2);
@@ -338,8 +338,8 @@
             const n = R.cells[r] || 1;
             for (const key of ['pot', 'hab', 'eN', 'slope', 'T', 'Pr', 'arid', 'semiArid', 'civCost', 'relCost', 'frontier', 'newW'])
                 R[key][r] /= n;
-            R.pasture[r] /= R.area[r];
-            R.woodland[r] /= R.area[r];
+            R.pasture[r] = R.area[r] ? R.pasture[r] / R.area[r] : 0;
+            R.woodland[r] = R.area[r] ? R.woodland[r] / R.area[r] : 0;
             R.riverCells[r] /= n;
             let ang = Math.atan2(sxs[r], cxs[r]);
             if (ang < 0)

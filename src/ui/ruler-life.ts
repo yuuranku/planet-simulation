@@ -161,7 +161,12 @@
             ev(Math.max(start, stop - 3), 'heir', `膝下无子，立弟${nx[1]}为储。`);
         // 五、结局
         const nT = T.countAt ? [T.countAt(p, start + 0.01), T.countAt(p, Math.min(end, stop - 0.01))] : null;
-        const foe = (() => { const e = wars.filter((x: any) => x.time >= stop - 3).pop(); return e ? T.nameWhen(e.p === p ? e.q : e.p, e.time) : ''; })();
+        const foe = (() => {
+            const e = wars.filter((x: { time: number; p: number; q: number }) => x.time >= stop - 3).pop();
+            if (!e) return '';
+            const rival = e.p === p ? e.q : e.p;
+            return rival >= 0 ? (T.nameWhen(rival, e.time) || '') : '';
+        })();
         const deathText: any = ({
             reigning: currentUnknown ? '终局政体已调整，此人的最终在任情况未推演。' : `至${D(H.E + 11 / 12)}仍在位，已 ${tenure}，时年 ${ageAt(H.E + 11 / 12)} 岁。`,
             ill: `${D(death)}病逝于${capCity(death) || hall}，享年 ${ageAt(death)} 岁。`, old: `${D(death)}寿终正寝，享年 ${ageAt(death)} 岁。`, young: `${D(death)}早夭，年仅 ${ageAt(death)} 岁。`,

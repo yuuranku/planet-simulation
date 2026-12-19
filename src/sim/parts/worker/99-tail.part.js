@@ -14,32 +14,40 @@
             try {
                 nativeReady ??= loadWasm()
                     .then(({ instance }) => {
-                        GWor.Hydro.bindPriorityFlood(instance);
-                        GWor.AtlasCoastField.bind(instance);
-                        if (GWor.Climate && GWor.Climate.bindBlur) GWor.Climate.bindBlur(instance);
-                        if (GWor.Planet && GWor.Planet.bindResample) GWor.Planet.bindResample(instance);
-                        if (GWor.Planet && GWor.Planet.bindErode) GWor.Planet.bindErode(instance);
-                        if (GWor.Noise && GWor.Noise.bindCoastSD) GWor.Noise.bindCoastSD(instance);
-                        if (GWor.Noise && GWor.Noise.bindCoastDt) GWor.Noise.bindCoastDt(instance);
-                        if (GWor.Noise && GWor.Noise.bindCoastProx) GWor.Noise.bindCoastProx(instance);
-                        if (GWor.Climate && GWor.Climate.bindAdvect) GWor.Climate.bindAdvect(instance);
-                        if (GWor.Climate && GWor.Climate.bindCoastAdvect) GWor.Climate.bindCoastAdvect(instance);
-                        if (GWor.Climate && GWor.Climate.bindTemperature) GWor.Climate.bindTemperature(instance);
-                        if (GWor.Climate && GWor.Climate.bindPressure) GWor.Climate.bindPressure(instance);
-                        if (GWor.Climate && GWor.Climate.bindWind) GWor.Climate.bindWind(instance);
-                        if (GWor.Climate && GWor.Climate.bindItcz) GWor.Climate.bindItcz(instance);
-                        if (GWor.Climate && GWor.Climate.bindPrecipEvap) GWor.Climate.bindPrecipEvap(instance);
-                        if (GWor.Climate && GWor.Climate.bindPrecip) GWor.Climate.bindPrecip(instance);
-                        if (GWor.Climate && GWor.Climate.bindChamfer) GWor.Climate.bindChamfer(instance);
-                        if (GWor.Climate && GWor.Climate.bindNearestCoastLand) GWor.Climate.bindNearestCoastLand(instance);
-                        if (GWor.Climate && GWor.Climate.bindCirculation) GWor.Climate.bindCirculation(instance);
-                        if (GWor.Climate && GWor.Climate.bindMarineExposure) GWor.Climate.bindMarineExposure(instance);
-                        if (GWor.Climate && GWor.Climate.bindWindMarine) GWor.Climate.bindWindMarine(instance);
-                        if (GWor.Climate && GWor.Climate.bindOceanTransport) GWor.Climate.bindOceanTransport(instance);
-                        if (GWor.Climate && GWor.Climate.bindTransientFetch) GWor.Climate.bindTransientFetch(instance);
-                        if (GWor.Climate && GWor.Climate.bindSeasonalOnshore) GWor.Climate.bindSeasonalOnshore(instance);
-                        if (GWor.Climate && GWor.Climate.bindSeasonalWater) GWor.Climate.bindSeasonalWater(instance);
-                        if (GWor.Hydro.bindRunoff) GWor.Hydro.bindRunoff(instance);
+                        const tryBind = (mod, fn, fb) => {
+                            if (!mod || typeof mod[fn] !== 'function') return;
+                            try {
+                                mod[fn](instance);
+                            } catch (_) {
+                                if (typeof mod[fb] === 'function') mod[fb]();
+                            }
+                        };
+                        tryBind(GWor.Hydro, 'bindPriorityFlood', 'bindPriorityFloodFallback');
+                        tryBind(GWor.AtlasCoastField, 'bind', 'bindFallback');
+                        tryBind(GWor.Climate, 'bindBlur', 'bindBlurFallback');
+                        tryBind(GWor.Planet, 'bindResample', 'bindResampleFallback');
+                        tryBind(GWor.Planet, 'bindErode', 'bindErodeFallback');
+                        tryBind(GWor.Noise, 'bindCoastSD', 'bindCoastSDFallback');
+                        tryBind(GWor.Noise, 'bindCoastDt', 'bindCoastDtFallback');
+                        tryBind(GWor.Noise, 'bindCoastProx', 'bindCoastProxFallback');
+                        tryBind(GWor.Climate, 'bindAdvect', 'bindAdvectFallback');
+                        tryBind(GWor.Climate, 'bindCoastAdvect', 'bindCoastAdvectFallback');
+                        tryBind(GWor.Climate, 'bindTemperature', 'bindTemperatureFallback');
+                        tryBind(GWor.Climate, 'bindPressure', 'bindPressureFallback');
+                        tryBind(GWor.Climate, 'bindWind', 'bindWindFallback');
+                        tryBind(GWor.Climate, 'bindItcz', 'bindItczFallback');
+                        tryBind(GWor.Climate, 'bindPrecipEvap', 'bindPrecipEvapFallback');
+                        tryBind(GWor.Climate, 'bindPrecip', 'bindPrecipFallback');
+                        tryBind(GWor.Climate, 'bindChamfer', 'bindChamferFallback');
+                        tryBind(GWor.Climate, 'bindNearestCoastLand', 'bindNearestCoastLandFallback');
+                        tryBind(GWor.Climate, 'bindCirculation', 'bindCirculationFallback');
+                        tryBind(GWor.Climate, 'bindMarineExposure', 'bindMarineExposureFallback');
+                        tryBind(GWor.Climate, 'bindWindMarine', 'bindWindMarineFallback');
+                        tryBind(GWor.Climate, 'bindOceanTransport', 'bindOceanTransportFallback');
+                        tryBind(GWor.Climate, 'bindTransientFetch', 'bindTransientFetchFallback');
+                        tryBind(GWor.Climate, 'bindSeasonalOnshore', 'bindSeasonalOnshoreFallback');
+                        tryBind(GWor.Climate, 'bindSeasonalWater', 'bindSeasonalWaterFallback');
+                        tryBind(GWor.Hydro, 'bindRunoff', 'bindRunoffFallback');
                     });
                 await nativeReady;
             }

@@ -193,3 +193,49 @@ test("原生接口可用时快照分块落原生 blob、清单落原生 kv，重
     assert.equal(kvs.has("sig-native-1"), false);
     assert.equal(await snap2.read("sig-native-1"), null);
 });
+
+test("快照往返完整保留 Date、RegExp、BigInt 与 DataView（原生模式）", async () => {
+    const blobs = new Map();
+    const kvs = new Map();
+    const nativeFetch = async (url, init = {}) => {
+        const method = (init.method || "GET").toUpperCase();
+        if (url === "/__planet_data__/ping") return new Response("ok", { status: 200 });
+        if (url.startsWith("/__planet_data__/blob/")) {
+            const hash = url.slice("/__planet_data__/blob/".length);
+            if (method === "PUT") {
+                blobs.set(hash, Buffer.from(await init.body.arrayBuffer()));
+                return new Response(null, { status: 201 });
+            }
+            if (method === "GET") {
+                const hit = blobs.get(hash);
+                return hit ? new Response(hit, { status: 200 }) : new Response(null, { status: 404 });
+            }
+        }
+        if (url.startsWith("/__planet_data__/kv/snapshots/")) {
+            const key = decodeURIComponent(url.slice("/__planet_data__/kv/snapshots/".length));
+            if (method === "PUT") { kvs.set(key, String(init.body)); return new Response(null, { status: 201 }); }
+            if (method === "GET") {
+                const hit = kvs.get(key);
+                return hit !== undefined ? new Response(hit, { status: 200 }) : new Response(null, { status: 404 });
+            }
+        }
+        return new Response(null, { status: 404 });
+    };
+    const snap = loadSnapshot({ fetch: nativeFetch });
+    const dvBuf = new ArrayBuffer(8);
+    new DataView(dvBuf).setUint32(0, 0x12345678, false);
+    const createdAt = new Date("2026-12-19T00:00:00.000Z");
+    await snap.save("sig-special-types", {
+        K: { createdAt, pattern: /^abc\d+$/i, count: 9007199254740993n, view: new DataView(dvBuf) },
+        generationMs: 1
+    });
+    const back = await snap.read("sig-special-types");
+    assert.equal(Object.prototype.toString.call(back.K.createdAt), "[object Date]");
+    assert.equal(back.K.createdAt.toISOString(), "2026-12-19T00:00:00.000Z");
+    assert.equal(Object.prototype.toString.call(back.K.pattern), "[object RegExp]");
+    assert.equal(back.K.pattern.source, "^abc\\d+$");
+    assert.equal(back.K.pattern.flags, "i");
+    assert.equal(back.K.count, 9007199254740993n);
+    assert.equal(Object.prototype.toString.call(back.K.view), "[object DataView]");
+    assert.equal(back.K.view.getUint32(0, false), 0x12345678);
+});

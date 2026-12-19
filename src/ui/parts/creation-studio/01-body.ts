@@ -52,12 +52,28 @@
     // ---------- 存储：草稿（底稿二进制，gzip）在 IndexedDB，目录在 localStorage ----------
     const LIST_KEY = 'planet-creation-list-v1';
     const openDB = () => G.WorldStore.openDb('planet-creation-1', 1, 'drafts');
-    const tx = (mode: IDBTransactionMode, fn: any) => openDB().then((db: IDBDatabase) => new Promise((res, rej) => { const t = db.transaction('drafts', mode), q = fn(t.objectStore('drafts')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('草稿读写失败')); }));
+    const tx = (mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest | undefined) => openDB().then((db: IDBDatabase) => new Promise((res, rej) => { const t = db.transaction('drafts', mode), q = fn(t.objectStore('drafts')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('草稿读写失败')); }));
     async function gzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> { if (typeof CompressionStream !== 'function')
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
-    function gzipDraft(doc: { [key: string]: unknown }): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1711r2'); const done = <T>(fn: (v: T) => void, value: T) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: Record<string, unknown> = {}; for (const k of Object.keys(doc))
-        if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
-            snapshot[k] = doc[k]; snapshot['_summaryLakes'] = S?.doc === doc ? analysisLakes(S) : doc['generatedLakes'] || doc['currentLakes']; worker.postMessage(snapshot); }); }
+    function gzipDraft(doc: { [key: string]: unknown }): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> {
+        return new Promise((resolve, reject) => {
+            const worker = new Worker('app/creation-save-worker.js?build=1711r6');
+            const done = <T>(fn: (v: T) => void, value: T) => { worker.terminate(); fn(value); };
+            worker.onmessage = e => e.data?.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land });
+            worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败'));
+            worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效'));
+            const snapshot: Record<string, unknown> = {};
+            for (const k of Object.keys(doc))
+                if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
+                    snapshot[k] = doc[k];
+            snapshot['_summaryLakes'] = S?.doc === doc ? analysisLakes(S) : doc['generatedLakes'] || doc['currentLakes'];
+            try {
+                worker.postMessage(snapshot);
+            } catch (err: unknown) {
+                done(reject, err instanceof Error ? err : new Error(String(err)));
+            }
+        });
+    }
     async function gunzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b)
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
     const listDrafts = () => { try {
@@ -78,7 +94,7 @@
         storeList(list);
         return bytes.length;
     }
-    async function loadDraft(id: any) {
+    async function loadDraft(id: string) {
         const blob = await tx('readonly', (s: any) => s.get(id));
         if (blob === undefined)
             return null;

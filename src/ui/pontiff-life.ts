@@ -45,11 +45,15 @@
         const E = H.E + 11 / 12, from = h.from, to = h.to, stop = to === null ? E : to, len = Math.max(0, stop - from);
         const prev = k ? L[k - 1] : null, next = L[k + 1] || null, FT: any = fateOf(H, f, F, CH, k), fate = FT.fate, death = FT.death;
         const cityAt = (r: any, y: any) => { const c = r > 0 ? RC.bigCity(X, [r], y) : -1; return c >= 0 ? X.cityName(c, y) : ''; };
-        const seatAt = (y: any) => { let s = CH.see[0]; for (const x of CH.see) {
-            if (x[0] > y + 1e-6)
-                break;
-            s = x;
-        } return s; };
+        const seatAt = (y: number) => {
+            if (!CH.see?.length) return null;
+            let s = CH.see[0];
+            for (const x of CH.see) {
+                if (x[0] > y + 1e-6) break;
+                s = x;
+            }
+            return s;
+        };
         const sr = (p: any, y: any) => RC.stateRel(X, p, y), live = (q: any, y: any) => y >= q.born && (q.died === null || q.died === undefined || y < q.died);
         // 年龄：当选时多在四五十岁以上；在位长的当选得早些，免得活过百岁
         const after = death === null ? (to === null ? 0 : E - to) : Math.max(0, death - stop);
@@ -143,7 +147,8 @@
             ev(w.done, 'reign', `${ageAt(w.done)} 岁，圣所奇观「${nameOf('wonder:' + w.id, w.name)}」落成，${h.name}遣使祝圣，教声大振。`);
         }
         // 五、身后
-        const lastSeat = cityAt(seatAt(Math.max(from, stop - 1 / 12))[1], stop), age = (y: number) => `享年 ${ageAt(y)} 岁`;
+        const lastSee = seatAt(Math.max(from, stop - 1 / 12));
+        const lastSeat = lastSee ? cityAt(lastSee[1], stop) : '', age = (y: number) => `享年 ${ageAt(y)} 岁`;
         const succ = next ? `；${next.name}继任` : '';
         const tail = death === null ? '，至今仍在世' : `，${D(death)}去世，${age(death)}`;
         const deathText: any = ({

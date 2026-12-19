@@ -148,9 +148,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	allowImmutable := false
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		q := r.URL.RawQuery
+		qv := r.URL.Query()
 		lowerPath := strings.ToLower(r.URL.Path)
-		if (strings.Contains(q, "v=") || strings.Contains(q, "build=")) && !strings.HasSuffix(lowerPath, ".html") && !strings.HasSuffix(lowerPath, "/") {
+		if (qv.Has("v") || qv.Has("build")) && !strings.HasSuffix(lowerPath, ".html") && !strings.HasSuffix(lowerPath, "/") {
 			allowImmutable = true
 		}
 	}
@@ -358,7 +358,8 @@ func main() {
 		dataDir = ""
 	}
 	srv := &http.Server{
-		Handler: &handler{site: site, build: build, handler: http.FileServer(http.Dir(site)), dataDir: dataDir},
+		Handler:           &handler{site: site, build: build, handler: http.FileServer(http.Dir(site)), dataDir: dataDir},
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// 浏览器加载六十多个引擎脚本时复用长连接，Go 默认即支持 HTTP/1.1 keep-alive。
 	done := make(chan os.Signal, 1)

@@ -5,7 +5,7 @@
         if (!deepLayers.has(kind)) deepLayers.set(kind,GWor.DeepAtlas.build(world,kind));
         return deepLayers.get(kind);
     }
-    function addMagic(w: any, progress: any) {
+    function addMagic(w: { cfg: { magic?: { enabled?: boolean } }; M?: unknown }, progress: (stage: string, f: number) => void) {
         const { magic } = w.cfg;
         if (!magic?.enabled) return;
         progress('地理 · 推演魔法之风与灵脉', 0.861);
@@ -49,7 +49,7 @@
     // 没有选到地表居民时仍生成真实地形、河网和自然胜景。深层各自在首次查看时建城。
     function emptySurface(P: any, Hy: any, cfg: any) {
         const {W,H}=P, absent=new Int16Array(W*H).fill(-1);
-        const land=Uint8Array.from(P.elev,(z: any, i: number): any =>z>0&&!Hy.lake[i]);
+        const land = Uint8Array.from(P.elev, (z: number, i: number): number => +(z > 0 && !Hy.lake[i]));
         const layers=Object.fromEntries(['country','province','language','religion','culture'].map(k=>[k,absent]));
         return {name:cfg.worldName||'无居民地表',human:{W,H,land,layers},countries:[],provinces:[],cultures:[],
             languages:[],religions:[],cities:[],roads:[],waterways:[]};
@@ -205,17 +205,19 @@
             progress(checkpoint.snapshot ? '世界 · 保存本机快照' : '地球 · 保存本机推演结果', 0.985);
             published = true; // 异步收尾自行恢复/提交 coastVersion
             const saving = checkpoint.snapshot ? GWor.WorldSnapshot.save(checkpoint.key, nextWorld) : GWor.EarthCache.save(checkpoint.key, nextWorld);
-            return saving.then(() => {
-                if (myEpoch !== undefined && myEpoch !== genEpoch)
-                    return;
-                GWor.Noise.setCoastVersion(targetCoastV);
-                finish(nextWorld);
-            }, (error: unknown) => {
-                if (myEpoch !== undefined && myEpoch !== genEpoch)
-                    return;
-                GWor.Noise.setCoastVersion(targetCoastV);
+            return saving.then(() => undefined, (error: unknown) => {
                 nextWorld.cacheWarning = error instanceof Error ? error.message : String(error);
-                finish(nextWorld);
+            }).then(() => {
+                if (myEpoch !== undefined && myEpoch !== genEpoch)
+                    return;
+                GWor.Noise.setCoastVersion(targetCoastV);
+                try {
+                    finish(nextWorld);
+                } catch (err: unknown) {
+                    if (prevCoastV !== undefined)
+                        GWor.Noise.setCoastVersion(prevCoastV);
+                    throw err;
+                }
             });
         }
         finish(nextWorld);
@@ -446,7 +448,7 @@
             if ((cfg.histV | 0) >= 3 && GWor.RegimeProvinces && Cv.hist && !(Cv.creation && Cv.creation.provinceCells)) {
                 const h = Cv.hist, state = Cv.country;
                 const rp = GWor.RegimeProvinces.partition({ h, state, countryF: Cv.countryF, countries: Cv.countries, pop: GWor.RegimeProvinces.cellPopulation({ ...Cv, popDensity: w._soloBackup.pop?.[0][0] || Cv.popDensity }, h), cities: Cv.cities,
-                    capital: Cv.countries.map((c: any) => c.capital | 0), seed: sSeed, classOf: GWor.AdminSys && GWor.AdminSys.classOfCountry });
+                    capital: Cv.countries.map((c: { capital?: unknown }) => Number.isInteger(c.capital) ? Number(c.capital) : -1), seed: sSeed, classOf: GWor.AdminSys && GWor.AdminSys.classOfCountry });
                 if (rp) {
                     Cv.province = rp.province;
                     Cv.provinces = rp.provinces;
@@ -457,7 +459,9 @@
                     Cv.provinceF = GWor.Borders.provinceBoundaries(P, Hy, Cv.countryF, rp.province, rp.provinces,
                         Cv.cities, sSeed, new Int16Array(Cv.countryF.length));
                     Cv.cities = Cv.cities.map((c: Record<string, unknown>) => {
-                        const city: Record<string, unknown> = { ...c, prov: Cv.provinceF[Math.floor(Number(c['y'])) * P.W + Math.floor(Number(c['x']))] };
+                        const cx = ((Math.floor(Number(c['x'])) % P.W) + P.W) % P.W;
+                        const cy = Math.max(0, Math.min(P.H - 1, Math.floor(Number(c['y']))));
+                        const city: Record<string, unknown> = { ...c, prov: Cv.provinceF[cy * P.W + cx] };
                         delete city['seat'];
                         return city;
                     });

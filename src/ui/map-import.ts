@@ -77,7 +77,7 @@ interface MapImportScope {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise<any>((resolve, reject) => {
-            const worker = new Worker('app/image-import-worker.js?build=1711r2');
+            const worker = new Worker('app/image-import-worker.js?build=1711r6');
             let finished = false;
             const done = (error?: unknown, value?: unknown) => { if (finished)
                 return; finished = true; worker.terminate(); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };
@@ -231,16 +231,27 @@ interface MapImportScope {
         root.replaceWith(holder.firstElementChild);
         bind(d.container, st);
     }
-    function cancel(st: any) { if (!st)
-        return; const d = drafts.get(st); if (!d)
-        return; d.serial++; d.controller?.abort(); d.controller = null; if (d.frame) {
-        cancelAnimationFrame(d.frame);
-        d.frame = null;
-    } if (d.pending) {
-        d.pending = false;
-        d.failed = true;
-        d.message = '处理已取消，请重新上传图片。';
-    } }
+    function cancel(st: { [key: string]: unknown } | null | undefined) {
+        if (!st) return;
+        const d = drafts.get(st);
+        if (!d) return;
+        d.serial++;
+        d.controller?.abort();
+        d.controller = null;
+        if (d.frame) {
+            cancelAnimationFrame(d.frame);
+            d.frame = null;
+        }
+        if (d.pending) {
+            d.pending = false;
+            if (!d.input || !d.gray) {
+                d.failed = true;
+                d.message = '处理已取消，请重新上传图片。';
+            } else {
+                d.message = '已取消重算，继续使用上次结果。';
+            }
+        }
+    }
     function bind(container: any, st: any) {
         const root = container.querySelector('[data-map-import]');
         if (!root)
@@ -254,11 +265,15 @@ interface MapImportScope {
                 try {
                     await ensureGrid(st, t.value);
                 }
-                catch (error: any) {
-                    if (error.name === 'AbortError') return;
-                    d.message = '原图重算失败，已保留上次结果。' + error.message;
+                catch (error: unknown) {
+                    const errObj = error instanceof Error ? error : new Error(String(error));
+                    if (errObj.name === 'AbortError') return;
+                    message(st, '原图重算失败，已保留上次结果。' + errObj.message);
                 }
-                if (root.isConnected) redraw(st);
+                finally {
+                    if (root.isConnected) redraw(st);
+                    else if (t.isConnected) t.disabled = false;
+                }
                 return;
             }
             if (!t.matches('[data-map-file]'))
@@ -353,12 +368,14 @@ interface MapImportScope {
         try {
             message(st, '正在按世界设置适配高度图…');
             const blob = await G.WorldAssets.get(m.source.asset.hash);
-            const result = await processFile(new File([blob], m.source.asset.name, { type: m.source.asset.mime }), grid, { method, signal: controller.signal, onProgress: (text: any) => { if (serial === d.serial)
+            const result = await processFile(new File([blob], m.source.asset.name, { type: m.source.asset.mime }), grid, { method, signal: controller.signal, onProgress: (text: string) => { if (serial === d.serial)
                     message(st, text); } });
             if (serial !== d.serial)
                 throw new DOMException('图片处理已取消', 'AbortError');
+            const seaMax = Math.max(1, 2 ** result.input.bitDepth - 2);
+            const seaGray = Math.max(1, Math.min(seaMax, Math.round(seaPercent(m) * (2 ** result.input.bitDepth - 1) / 100)));
             const input = G.TerrainImport.validateInput({ ...result.input,
-                seaGray: Math.round(seaPercent(m) * (2 ** result.input.bitDepth - 1) / 100), minElevation: m.minElevation, maxElevation: m.maxElevation, invert: m.invert,
+                seaGray, minElevation: m.minElevation, maxElevation: m.maxElevation, invert: m.invert,
                 intervention: m.intervention, protectCoast: m.protectCoast, protectIslands: m.protectIslands, protectLakes: m.protectLakes, regions: m.regions });
             st.terrainInput = d.input = input;
             d.gray = result.gray;
@@ -372,11 +389,18 @@ interface MapImportScope {
             }
         }
     }
-    function validateForGenerate(st: any, container: any) {
+    function validateForGenerate(st: unknown, container: Element) {
         const d = state(st);
         if (!d.pending && !d.failed) {
-            const land = d.input ? landCount(d, d.input) : null;
-            if (land === null || (land > 0 && land < d.gray.length))
+            if (!d.input) return true;
+            const land = landCount(d, d.input);
+            if (land === null) {
+                d.container = container;
+                message(st, '正在加载高度图预览，请稍候再生成。');
+                container.querySelector('[data-map-import]')?.scrollIntoView({ block: 'center' });
+                return false;
+            }
+            if (land > 0 && land < d.gray.length)
                 return true;
             d.container = container;
             message(st, land === 0 ? '当前海平面使地图全部成为水域，请调低海平面。' : '当前海平面使地图全部成为陆地，请调高海平面。');

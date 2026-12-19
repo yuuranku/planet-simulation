@@ -325,7 +325,7 @@
             const [m, tot] = shareOf((r: any, cu: any) => religionAt(r, year, cu));
             const FOLK = 'repeating-linear-gradient(45deg,#efe8d8 0 3px,#d8cdb5 3px 5px)';
             h = barRows([...m].map(([f, n]: any) => { if (f < 0)
-                return [n, '原始宗教', FOLK, '', '各地自古相传的祖灵、自然与部族信仰']; const r = H.religions[f]; return [n, (r.symbol ? r.symbol + ' ' : '') + r.name, `rgb(${relColor(f)})`, r.kind === 'heresy' ? '<small>异</small>' : r.parent >= 0 ? '<small>派</small>' : '', (RTYPE[r.type] || '') + (r.parent >= 0 ? (r.kind === 'heresy' ? ' · 出自' : ' · 自') + H.religions[r.parent].name + (r.kind === 'heresy' ? '的异端' : '分出') : '') + (r.holy ? ' · 圣地 ' + r.holy : ''), undefined, f]; }), tot) + `<em>条形为各宗教在人居之地所占的份额。点一个宗教（或地图上它的土地）看它的历史、教义、信仰领袖、教区与异端</em>`;
+                return [n, '原始宗教', FOLK, '', '各地自古相传的祖灵、自然与部族信仰']; const r = H.religions[f]; return [n, (r.symbol ? r.symbol + ' ' : '') + r.name, `rgb(${relColor(f)})`, r.kind === 'heresy' ? '<small>异</small>' : r.parent >= 0 ? '<small>派</small>' : '', (RTYPE[r.type] || '') + (r.parent >= 0 && H.religions[r.parent] ? (r.kind === 'heresy' ? ' · 出自' : ' · 自') + H.religions[r.parent].name + (r.kind === 'heresy' ? '的异端' : '分出') : '') + (r.holy ? ' · 圣地 ' + r.holy : ''), undefined, f]; }), tot) + `<em>条形为各宗教在人居之地所占的份额。点一个宗教（或地图上它的土地）看它的历史、教义、信仰领袖、教区与异端</em>`;
         }
         const MI = G.MapIcons, sym = (svg: any, t: any) => `<span>${svg}${t}</span>`;
         const LNAME = ({ state: '国家', alliance: '同盟', prov: '省份', dejure: '法理', sys: '制度', army: '军制', stage: '思潮', pop: '人口', culture: '文明', religion: '宗教' } as Record<string, string>)[layer] || '';
@@ -707,10 +707,16 @@
                 }
             }
             // 汇流与复国的连线
-            const mid = (j: any, k: any) => (Y0[j][k] + Y1[j][k]) / 2, posOf = new Map(D.order.map((li: any, j: any) => [li, j])), kAt = (t: any) => Math.max(0, Math.min(D.nS - 1, D.S.findIndex((s0: any) => s0 >= t)));
+            const mid = (j: number, k: number) => (Y0[j][k] + Y1[j][k]) / 2, posOf = new Map<number, number>(D.order.map((li: number, j: number) => [li, j]));
+            const kAt = (t: number) => {
+                const idx = D.S.findIndex((s0: number) => s0 >= t);
+                return idx < 0 ? Math.max(0, D.nS - 1) : Math.max(0, Math.min(D.nS - 1, idx));
+            };
             x.lineWidth = 1.2;
             for (const [a, b, t] of D.merges) {
-                const ja = posOf.get(a), jb = posOf.get(b), k = kAt(t), kp = Math.max(0, k - 1);
+                const ja = posOf.get(a), jb = posOf.get(b);
+                if (ja === undefined || jb === undefined) continue;
+                const k = kAt(t), kp = Math.max(0, k - 1);
                 const xa = X[kp], ya = mid(ja, kp), xb = X[Math.min(D.nS - 1, k + 1)], yb = mid(jb, Math.min(D.nS - 1, k + 1));
                 x.strokeStyle = 'rgba(60,52,44,.28)';
                 x.beginPath();
@@ -720,7 +726,9 @@
             }
             x.setLineDash([3, 3]);
             for (const [a, b, t] of D.restores) {
-                const ja = posOf.get(a), jb = posOf.get(b), k = kAt(t), kp = Math.max(0, k - 1), ka = Math.max(0, k - 2), xb = riverX(t, w), f = k === kp ? 0 : (t - D.S[kp]) / (D.S[k] - D.S[kp]), yb = mid(jb, kp) + (mid(jb, k) - mid(jb, kp)) * f;
+                const ja = posOf.get(a), jb = posOf.get(b);
+                if (ja === undefined || jb === undefined || !D.L[b]) continue;
+                const k = kAt(t), kp = Math.max(0, k - 1), ka = Math.max(0, k - 2), xb = riverX(t, w), f = k === kp || D.S[k] === D.S[kp] ? 0 : (t - D.S[kp]) / (D.S[k] - D.S[kp]), yb = mid(jb, kp) + (mid(jb, k) - mid(jb, kp)) * f;
                 x.strokeStyle = `rgba(${D.L[b].color},.8)`;
                 x.beginPath();
                 x.moveTo(X[ka], mid(ja, ka));
@@ -891,7 +899,7 @@
         for (let s: any = 1; s <= 8; s++)
             if (row.ages[s] != null && row.ages[s] < row.end)
                 ages.push(`${row.stageNames[s]} ${row.ages[s]}`);
-        return `${row.name}（${cultureOwner(row)} · ${row.type}文明 · 文化库：${row.lib}）\n${ages.join(' → ')}${row.fallen ? `\n约${dateLabel(row.end)}衰亡，故地并入${row.succ >= 0 ? H.civs[row.succ].name : '后来者'}` : ''}${row.titles ? `\n政体称谓：${[row.titles[2], row.titles[3], row.titles[4], row.titles[5]].filter(Boolean).join(' → ')}` : ''}`;
+        return `${row.name}（${cultureOwner(row)} · ${row.type}文明 · 文化库：${row.lib}）\n${ages.join(' → ')}${row.fallen ? `\n约${dateLabel(row.end)}衰亡，故地并入${row.succ >= 0 && H.civs[row.succ] ? H.civs[row.succ].name : '后来者'}` : ''}${row.titles ? `\n政体称谓：${[row.titles[2], row.titles[3], row.titles[4], row.titles[5]].filter(Boolean).join(' → ')}` : ''}`;
     }
     // 人口只读最近一个不晚于当前年份的采样，不插值也不借用未来数据。
     function humanSnapshotAt(y: any) {
@@ -999,9 +1007,10 @@
         if(empty) return [['人口记录','魔灾封闭区 · 无人居住'],['灾变记录',dateLabel(empty.year)+'有 '+empty.moved.toLocaleString('zh-CN')+' 人撤离，'+empty.dead.toLocaleString('zh-CN')+' 人遇难']];
         const rows = humanGroupRows([r], snap), changes = H.human.exchange || [];
         if(disaster && disaster.reopened<=y) rows.push(['灾变记录', `${dateLabel(disaster.year)}撤离 ${disaster.moved.toLocaleString('zh-CN')} 人、遇难 ${disaster.dead.toLocaleString('zh-CN')} 人；${dateLabel(disaster.reopened)}恢复宜居，首批迁入 ${(disaster.resettled ?? 0).toLocaleString('zh-CN')} 人`]);
-        if(peoples?.initial[r]>0) rows.push(['最早居民', H.human.species[peoples.founder[r]].label+' · '+peoples.initial[r].toLocaleString('zh-CN')+' 人']);
+        const founderLabel = peoples?.founder?.[r] >= 0 ? H.human?.species?.[peoples.founder[r]]?.label : '';
+        if (peoples?.initial?.[r] > 0 && founderLabel) rows.push(['最早居民', founderLabel + ' · ' + peoples.initial[r].toLocaleString('zh-CN') + ' 人']);
         const state=H.polities[ownerAt(r,y)]?.community?.findLast((a: any)=>a.year<=y);
-        if(state && (tlApp.data.magic || H.human.species.length>1))
+        if(state && (tlApp.data.magic || (H.human?.species?.length || 0) > 1))
             rows.push(['族群政策',state.policy]);
         rows[0] = ['人口记录', `${dateLabel(y)}约 ${Math.round(regPopAt(r, y)).toLocaleString('zh-CN')} 人（户口逐十年记账）· 族群构成取第 ${snap.year} 年采样`];
         rows.push(...humanTraitRows(r, snap, y));
@@ -1148,7 +1157,7 @@
         if (!r)
             return null;
         const y = year, s = stageAt(r, y), cu = cultureAt(r, y, s), f = religionAt(r, y, cu);
-        const civ = cu >= 0 ? H.civs[cu] : cu !== null && cu <= -2 ? H.ancient[-2 - cu] : null;
+        const civ = cu !== null && cu >= 0 ? H.civs[cu] : cu !== null && cu <= -2 ? H.ancient[-2 - cu] : null;
         const names = civ ? civ.stageNames : STAGE_GENERIC;
         const civTitle = civ ? civ.name : s >= 1 ? '早期农人' : (H.weight[r] > 0 ? '采集游群' : '无人荒野');
         const F: any = {}, put = (k: any, a: any, b: any) => { (F[k] || (F[k] = [])).push([a, b]); };
@@ -1284,7 +1293,7 @@
                 }
             }
             else {
-                const loss=H.human?.peoples?.disasters.find((z: any)=>z.r===r&&y>=z.year&&y<(z.reopened??Infinity));
+                const loss = H.human?.peoples?.disasters?.find((z: { r: number; year: number; reopened?: number; moved: number; dead: number }) => z.r === r && y >= z.year && y < (z.reopened ?? Infinity));
                 put('density','人口',loss?'魔灾封闭区 · 无人居住':'无人居住');
                 if(loss) put('density','魔灾撤离',dateLabel(loss.year)+' · 撤离 '+loss.moved.toLocaleString('zh-CN')+' 人，遇难 '+loss.dead.toLocaleString('zh-CN')+' 人');
             }

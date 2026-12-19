@@ -328,12 +328,20 @@ interface MapDetailScope {
                 const closeBitmaps = (msg: any) => {
                     for (const k of ['image', 'detail', 'density', 'crowns']) msg?.[k]?.close?.();
                 };
-                w.onmessage=({data:msg}: any)=>{
-                    if(this.entry!==entry){closeBitmaps(msg);return;}
-                    if(msg.type==='error')return this.failed(entry,msg.message);
-                    if(msg.type==='texture')return this.textureReady(msg);
-                    this.renderer=G.TownView.createRenderer(document.createElement('canvas'));
-                    this.regionReady(msg);
+                w.onmessage = ({ data: msg }: MessageEvent) => {
+                    if (this.entry !== entry) { closeBitmaps(msg); return; }
+                    if (msg?.type === 'error') return this.failed(entry, msg.message);
+                    if (msg?.type === 'texture') return this.textureReady(msg);
+                    try {
+                        this.renderer = G.TownView.createRenderer(document.createElement('canvas'));
+                        this.regionReady(msg);
+                    } catch (err: unknown) {
+                        closeBitmaps(msg);
+                        this.failed(entry, err instanceof Error ? err.message : String(err));
+                    }
+                };
+                w.onmessageerror = () => {
+                    if (this.entry === entry) this.failed(entry, '周边地形结果无效');
                 };
                 w.postMessage({type:'region',job:1,area:true,input:data});
                 return;
@@ -545,11 +553,11 @@ interface MapDetailScope {
                         layer.abort = null;
                         resolve();
                     };
-                    layer.abort = () => { w.terminate(); done(); };
-                    w.onerror = () => { w.terminate(); done(); };
-                    w.onmessageerror = () => { w.terminate(); done(); };
+                    layer.abort = () => { w.terminate(); if (layer.worker === w) layer.worker = null; done(); };
+                    w.onerror = () => { w.terminate(); if (layer.worker === w) layer.worker = null; done(); };
+                    w.onmessageerror = () => { w.terminate(); if (layer.worker === w) layer.worker = null; done(); };
                     w.onmessage = ({ data: msg }: MessageEvent) => {
-                        if (entry !== this.entry) { w.terminate(); done(); return; }
+                        if (entry !== this.entry) { w.terminate(); if (layer.worker === w) layer.worker = null; done(); return; }
                         if (msg.type === 'skeleton') {
                             const r = G.TownView.createRenderer(document.createElement('canvas'));
                             r.wonderInput = input.city;
@@ -563,23 +571,27 @@ interface MapDetailScope {
                             layer.renderer = r;
                             done();
                         } else if (msg.type === 'details') this.addDetails(layer, msg);
-                        else if (msg.type === 'error') { w.terminate(); done(); }
+                        else if (msg.type === 'error') { w.terminate(); if (layer.worker === w) layer.worker = null; done(); }
                         this.map.drawDynamic();
                     };
                     w.postMessage({ type: 'skeleton', job: 1, input, axes, variant });
                 });
             }
         }
-        textureReady(msg: any) {
-            const r=this.region;
-            r.pending=false;
-            const cam=this.camera;
-            if(!cam || msg.cam.s!==cam.s || msg.cam.cx!==cam.cx || msg.cam.cy!==cam.cy) {
-                msg.image.close();
+        textureReady(msg: { image?: ImageBitmap; cam?: { s: number; cx: number; cy: number } }) {
+            const r = this.region;
+            if (!r) {
+                msg?.image?.close?.();
+                return;
+            }
+            r.pending = false;
+            const cam = this.camera;
+            if (!cam || !msg.cam || msg.cam.s !== cam.s || msg.cam.cx !== cam.cx || msg.cam.cy !== cam.cy) {
+                msg.image?.close?.();
             } else {
-                r.texture?.image.close();
-                r.texture=msg;
-                this.dirty=true;
+                r.texture?.image?.close?.();
+                r.texture = msg;
+                this.dirty = true;
             }
             this.map.drawDynamic();
         }

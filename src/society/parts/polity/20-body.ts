@@ -142,9 +142,9 @@
                     tot += v;
                     return v;
                 });
-                if (!tot)
+                if (!tot || !nwCoast.length)
                     continue;
-                let pick = rndK() * tot, b = 0;
+                let pick = rndK() * tot, b = nwCoast[0];
                 for (let i = 0; i < w.length && pick > 0; i++) {
                     pick -= w[i];
                     b = nwCoast[i];
@@ -213,7 +213,7 @@
                         for (const r of ranked) {
                             if (seeds.length >= k)
                                 break;
-                            if (seeds.every((s0: any) => kmBetween(s0, r) > 450))
+                            if (seeds.every((s0: number) => kmBetween(s0, r) > 450))
                                 seeds.push(r);
                         }
                         const part = new Map(seeds.map((s0: any, i: any) => [s0, i])), qq = seeds.slice();

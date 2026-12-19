@@ -142,6 +142,15 @@ const server = http.createServer((req, res) => {
                 ])
             );
 
+            payload['engine.js'] += `
+                PlanetMods.on('export.draw',({ctx,output,width,height,state})=>{
+                    if(output!=='png'||state.systemResult?.project?.final!==260)return;
+                    globalThis.exportCalls=(globalThis.exportCalls||0)+1;
+                    ctx.fillStyle='#4b19da';
+                    ctx.fillRect(0,0,4,4);
+                    ctx.fillRect(width-4,height-4,4,4);
+                });
+            `;
             payload['world.js'] += `
                 // Synthetic reclamation project. Turn a shallow marine cell into land before climate and rivers.
                 PlanetMods.on('terrain',({P,cfg})=>{
@@ -521,6 +530,55 @@ const server = http.createServer((req, res) => {
                 const metrics = await evaluate('(' + zoom.toString() + ')()');
                 console.log('缩放 90 帧', metrics);
                 assert.ok(metrics.draws > 0);
+                const exportMap = async () => {
+                    const g = document.querySelector('#engine').contentWindow;
+                    const link = g.HTMLAnchorElement.prototype;
+                    const old = link.click;
+                    let captured;
+                    try {
+                        link.click = function () {
+                            if (this.download.endsWith('.png')) captured = g.fetch(this.href).then((r) => r.blob());
+                        };
+                        g.ExportStudio.open();
+                        const s = g.ExportStudio._state();
+                        s.tab = 'topics';
+                        s.topics.picked = new g.Set(['terrain']);
+                        s.topics.m = 2;
+                        s.topics.format = 'png';
+                        const begin = performance.now();
+                        g.document.querySelector('[data-xp="go"]').click();
+                        for (let i = 0; i < 600 && !captured; i++) await new Promise((r) => setTimeout(r, 100));
+                        if (!captured)
+                            throw Error('export timeout ' + g.document.querySelector('.xp-status').textContent);
+                        const blob = await captured;
+                        const ms = performance.now() - begin;
+                        const img = await createImageBitmap(blob);
+                        const c = document.createElement('canvas');
+                        c.width = 2;
+                        c.height = 1;
+                        const ctx = c.getContext('2d');
+                        ctx.drawImage(img, 0, 0, 1, 1, 0, 0, 1, 1);
+                        ctx.drawImage(img, img.width - 1, img.height - 1, 1, 1, 1, 0, 1, 1);
+                        const result = {
+                            ms,
+                            width: img.width,
+                            height: img.height,
+                            bytes: blob.size,
+                            calls: g.exportCalls,
+                            pixels: [...ctx.getImageData(0, 0, 2, 1).data]
+                        };
+                        img.close();
+                        return result;
+                    } finally {
+                        link.click = old;
+                        g.document.querySelector('[data-xp="close"]')?.click();
+                    }
+                };
+                const exported = await evaluate('(' + exportMap.toString() + ')()');
+                console.log('PNG', exported);
+                assert.equal(exported.width, 2176);
+                assert.ok(exported.calls > 1);
+                assert.deepEqual(exported.pixels, [75, 25, 218, 255, 75, 25, 218, 255]);
                 const earth = await evaluate(`(() => {
                     const g = document.querySelector('#engine').contentWindow;
                     const stock = g.BuiltinEarth.state();

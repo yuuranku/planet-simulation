@@ -1000,10 +1000,26 @@
             }
             ctx.restore();
         } : null;
-        const paint = symbols || lines || poiLayer ? (ctx: any, y: number, height: number) => {
+        const extension = G.PlanetMods?.has('export.draw') ? G.PlanetMods : null;
+        const paint = symbols || lines || poiLayer || extension ? (ctx: CanvasRenderingContext2D, y: number, height: number) => {
           symbols?.(ctx, y, height);
           lines?.(ctx, y, height);
           poiLayer?.(ctx, y, height);
+          if (extension) {
+              ctx.save();
+              try {
+                  // Present full-image coordinates even for streaming PNG strips.
+                  ctx.setTransform(1, 0, 0, 1, 0, -y);
+                  ctx.beginPath();
+                  extension.run('export.draw', {
+                      ctx, topic, season, output, width: ow, height: oh, top: y, rows: height,
+                      scale: ow / w.W, shift: ov.shift || 0, state: app().state, data: w.d
+                  });
+              } finally {
+                  ctx.restore();
+                  ctx.beginPath();
+              }
+          }
         } : null;
         const fullCanvas = output !== 'png', preview = output === 'preview';
         const transparentWater = !fullCanvas && ov.transparentWater;

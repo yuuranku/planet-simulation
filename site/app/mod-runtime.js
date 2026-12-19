@@ -88,6 +88,7 @@
         registerSystem,
         register,
         entries: (kind) => [...(collections.get(kind) ?? [])],
+        has: (stage) => !!listeners.get(stage)?.size,
         registerStage: on,
         registerRenderer: (id, value) => api.registerLayer(id, value),
         registerContent: (id, value) => register('content', id, value),

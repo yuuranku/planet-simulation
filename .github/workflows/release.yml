@@ -4,7 +4,7 @@ name: Release desktop packages
 # 也可手动触发（workflow_dispatch）只试打包、不上传附件，用于验证打包流程。
 # 打包前先执行 npm ci + npm run build:all + npm run build:wasm：生成产物不入库，
 # 干净检出直接复制 site/ 会缺核心 JS 与 WASM。
-# 只用 GitHub 官方免费的 ubuntu runner 交叉编译 Go（无需各平台编译机、无需任何密钥）；
+# 只用 GitHub 官方免费的 ubuntu runner 交叉编译 Go（无需各平台编译机）。正式标签发布需配置 DIAGNOSTICS_ARCHIVE_PASSWORD 以加密源码映射归档；
 # 二进制未签名，macOS 首次打开需右键选择「打开」绕过 Gatekeeper，见 README。
 # Android APK 仍按 docs/release-checklist.md 手工发布；手工 Windows 便携 ZIP 渠道已取消，桌面包统一由本工作流构建。
 

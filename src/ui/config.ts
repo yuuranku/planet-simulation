@@ -290,7 +290,8 @@
     function validateState(st: any) {
         if (!st || typeof st !== 'object' || !st.a || typeof st.a !== 'object')
             throw new Error('世界设置缺失');
-        if (st.modSnapshot !== undefined) G.ModManifest.presets(G.ModManifest.restore(st.modSnapshot), Q);
+        // Presets only seed the wizard. The saved answers below are authoritative.
+        if (st.modSnapshot !== undefined) G.ModManifest.restore(st.modSnapshot);
         for (const q of Q)
             if (!q.o.some(x => x[0] === st.a[q.id]))
                 throw new Error('无效或缺失的选项：' + q.t);
@@ -752,7 +753,7 @@
         return st;
     }
     // 选项查找：含只为旧存档保留的档位（问卷只显示 q.o）
-    function optOf(q: any, v: string) { return q.o.find((x: any) => x[0] === v) || null; }
+    function optOf(q: {o:string[][]}, v: string) { return q.o.find((x: string[]) => x[0] === v) || null; }
     // 用旧存档的设置重新打开问卷时，把旧档位换成新问卷里对应的档位（重新推演会生成新世界，原存档不变）
     G.Config = { TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, tileKey, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
 })(window);

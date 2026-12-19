@@ -352,3 +352,35 @@ test('three and four segment game versions stay distinct',()=>{
     assert.throws(()=>resolve([mod('old',{gameVersions:['1.7.0.*']})],'1.7.11'));
     resolve([mod('wide',{gameVersions:['1.7.*']})],'1.7.11');
 });
+
+test('saved worlds keep retired presets without weakening current answers or new profile validation', async () => {
+    const G = vm.createContext({ Blob, DataView, TextDecoder, TextEncoder, Uint8Array, URL, URLSearchParams, queueMicrotask });
+    G.window = G.self = G;
+    for (const file of ['core/human-rules', 'core/military', 'core/mod-manifest', 'app/config', 'app/world-package']) {
+        vm.runInContext(fs.readFileSync(path.join(__dirname, '../site/engine', file + '.js'), 'utf8'), G);
+    }
+    const { Config, HumanRules, ModManifest, WorldPackage } = G;
+    const state = Config.defaults();
+    state.a.day = '24';
+    state.libs = { ids: [], custom: [{ id: 'test.culture', label: '测试文化', cat: 'agrarian', mode: 'realistic', n: { states: ['阿'] } }] };
+    state.rlibs = { ids: [], custom: [{ id: 'test.religion', label: '测试宗教', mode: 'realistic', type: 'polytheist', spread: 'ethnic', names: { faiths: ['天神教'] } }] };
+    state.slibs = { libraries: HumanRules.SPECIES.slice(0, 1) };
+    state.modSnapshot = [mod('daylight', { gameVersions: [Config.APP_VERSION], rules: { 'preset.day': '20', roadColor: '#036549' } })];
+    const rules = ModManifest.restore(state.modSnapshot);
+    assert.equal(ModManifest.presets(rules, Config.Q).day, '20');
+    const versions = { engineVersion: Config.VERSION, rulesVersion: HumanRules.VERSION };
+    const file = await WorldPackage.encode({ ...versions, state, people: [], markers: [], names: {} }, {});
+    // Simulate an update that removes the proposed value after the player selected a different one.
+    const day = Config.Q.find((q) => q.id === 'day');
+    day.o = day.o.filter(([value]) => value !== '20');
+    assert.throws(() => ModManifest.presets(rules, Config.Q), /无效向导选项/);
+    assert.throws(() => Config.validateState({ ...state, a: { ...state.a, day: '20' } }), /无效或缺失的选项/);
+    assert.throws(() => Config.validateState({ ...state, modSnapshot: [mod('bad', { schema: 2 })] }), /schema/);
+    const restored = await WorldPackage.decode(file, { ...versions, assets: {}, validatePeople() {}, validateState: Config.validateState });
+    assert.equal(restored.state.a.day, '24');
+    assert.equal(restored.state.modSnapshot[0].rules['preset.day'], '20');
+    assert.equal(Config.toCfg(restored.state).modVisuals.roadColor, '#036549');
+    // Share codes use current question indices. Compare both states under the same questionnaire.
+    assert.equal(Config.encode(restored.state), Config.encode(state));
+    assert.deepEqual(JSON.parse(JSON.stringify(restored.state.modSnapshot)), JSON.parse(JSON.stringify(state.modSnapshot)));
+});

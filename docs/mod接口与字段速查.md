@@ -90,7 +90,7 @@ ZIP 只读入内存。根目录含 mod.json，其余 JSON 文件直接写规则�
 
 ## 本体集成
 
-源码位于 `src/mod-manifest.ts` 和 `src/ui/mod-manager.ts`。源码仓库需先运行 `npm ci` 和 `npm run build:all` 生成网页脚本，再进行校验。unpack 解析字节，resolve 校验版本与依赖，compile 合并规则，presets 对照向导白名单检查选项。安装库在 IndexedDB 中，组合在单个读写事务中按修订号保存。世界状态 modSnapshot 保存清单并参与世界键计算，原版世界不新增字段。地图和城镇通过已有消息传递 modVisuals 及其所需的子集。新启用组合严格匹配游戏版本。已有世界按 Schema 1 恢复，仍验证声明、依赖和字段，但不要求补丁版本相同。空快照无效。
+源码位于 `src/mod-manifest.ts` 和 `src/ui/mod-manager.ts`。源码仓库需先运行 `npm ci` 和 `npm run build:all` 生成网页脚本，再进行校验。unpack 解析字节，resolve 校验版本与依赖，compile 合并规则，presets 对照向导白名单检查选项。安装库在 IndexedDB 中，组合在单个读写事务中按修订号保存。世界状态 modSnapshot 保存清单并参与世界键计算，原版世界不新增字段。地图和城镇通过已有消息传递 modVisuals 及其所需的子集。导入、保存组合和新建世界时会按当前问卷检查预设选项。启用组合时还会检查游戏版本。已有世界按 Schema 1 恢复，仍验证声明、依赖和字段，但不要求补丁版本相同。打开旧档时以存档中最终选项 st.a 为准，不再按当前问卷校验已失效的预填值。若最终选项本身无效，仍会拒绝载入。空快照无效。
 
 运行 `node --test tests/mod-manifest.test.cjs` 检查解析、冲突、ZIP 与世界隔离。另见[制作教程](mod制作入门教程.md)和[玩家指南](mod管理器使用指南.md)。
 

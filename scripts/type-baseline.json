@@ -967,7 +967,7 @@
       "arrayAny": 6
     },
     "src/ui/config.ts": {
-      "colonAny": 19,
+      "colonAny": 17,
       "genericAny": 1,
       "arrayAny": 3,
       "asAny": 2

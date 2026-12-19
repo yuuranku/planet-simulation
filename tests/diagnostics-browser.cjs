@@ -477,7 +477,7 @@ async function wasm(b) {
     const c = await isolated(b);
     const p = await fixture(c);
     await p.route('**/terrain-analysis.wasm*', (r) => r.abort());
-    await p.addScriptTag({ url: '/engine/app/terrain-analysis.js?build=1711r7' });
+    await p.addScriptTag({ url: '/engine/app/terrain-analysis.js?build=1711r8' });
     await p.evaluate(async () => {
         await TerrainAnalysis.ready();
         TerrainAnalysis.analyze({ W: 31, H: 17, terrain: new Float32Array(527) });
@@ -488,6 +488,65 @@ async function wasm(b) {
     assert.ok(out.rows.some((r) => r.code === 'WASM_LOAD_FAILED'));
     assert.ok(out.rows.some((r) => r.code === 'JS_RETRY_OK' && r.causeId));
     await c.close();
+}
+async function reviewControls(b) {
+    const c = await isolated(b);
+    let p = await fixture(c);
+    await p.evaluate(() => PlanetDiagnostics.log('JS_UNCAUGHT', 0, new TypeError('WORLD_SECRET')));
+    await p.click('#diag-freeze');
+    const manual = await save(p, 'manual-error');
+    assert.match(manual.text, /JS_UNCAUGHT TypeError/);
+    assert.match(await p.locator('textarea').inputValue(), /JS_UNCAUGHT/);
+    await p.waitForTimeout(350);
+    await p.close();
+    p = await fixture(c, () => {
+        Object.defineProperty(window, 'indexedDB', { get() { throw new Error('blocked'); } });
+    });
+    await p.click('#diag-pause');
+    await p.click('#diag-pause');
+    await p.close();
+    p = await fixture(c, () => {
+        Object.defineProperty(window, 'indexedDB', { get() { throw new Error('blocked'); } });
+    });
+    assert.equal(await p.locator('#diag-pause').textContent(), '恢复记录');
+    await p.evaluate(() => PlanetDiagnostics.log('JS_UNCAUGHT', 0, new Error('WORLD_SECRET')));
+    await p.click('#diag-freeze');
+    const paused = await save(p, 'paused-blocked');
+    assert.equal(paused.rows.length, 0);
+    p.once('dialog', d => d.accept());
+    await p.click('#diag-clear');
+    assert.match(await p.locator('[role=status]').textContent(), /尚未清空/);
+    await p.close();
+    p = await fixture(c);
+    assert.equal(await p.locator('#diag-previous').isDisabled(), true);
+    assert.equal(await p.locator('#diag-pause').textContent(), '恢复记录');
+    await c.close();
+}
+async function reviewInterruptions(b) {
+    for (const code of ['GENERATION_STARTED', 'WORLD_SAVE_STARTED', 'IMPORT_STARTED', 'GLOBE_INIT',
+        'GLOBE_RUNNING', 'MAP_LOAD_STARTED', 'IMAGE_EXPORT_STARTED', 'CITY_STARTED',
+        'STUDIO_STARTED', 'DRAFT_STARTED', 'LIBRARY_STARTED']) {
+        const c = await isolated(b);
+        let p = await fixture(c, () => {
+            for (const type of ['pagehide', 'visibilitychange'])
+                window.addEventListener(type, e => e.stopImmediatePropagation(), true);
+            Object.defineProperty(document, 'hidden', { value: false });
+        });
+        await p.evaluate(code => PlanetDiagnostics.begin(code), code);
+        await p.waitForTimeout(350);
+        await p.close();
+        p = await c.newPage();
+        await p.goto(origin + '/fixture');
+        await p.waitForSelector('#diag-notice');
+        const out = await save(p, 'interrupted-' + code, '#diag-notice button:first-child');
+        assert.equal(out.kind, 'interruption');
+        assert.ok(out.rows.some(r => r.code === code));
+        await p.close();
+        p = await fixture(c);
+        await p.click('#diag-previous');
+        assert.equal((await save(p, 'previous-' + code)).kind, 'none');
+        await c.close();
+    }
 }
 async function compact(b) {
     const c = await isolated(b),
@@ -528,6 +587,8 @@ async function manual(b) {
     try {
         console.log(b.version());
         for (const run of [
+            reviewControls,
+            reviewInterruptions,
             smoke,
             missing,
             workerMessage,

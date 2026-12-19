@@ -694,9 +694,11 @@ declare global {
                 if (!clear && paused) {
                     // Do not report an operation which the player explicitly stopped recording.
                     const sessions = tx.objectStore('sessions');
-                    const req = sessions.get(current.id);
+                    const req = sessions.getAll();
                     req.onsuccess = () => {
-                        if (req.result) sessions.put({ ...req.result, active: 0 }, current.id);
+                        for (const h of req.result as Header[]) {
+                            if (h.active) sessions.put({ ...h, active: 0 }, h.id);
+                        }
                     };
                 }
                 if (clear) {
@@ -735,6 +737,7 @@ declare global {
                 if (saved.epoch !== epoch) reset();
                 epoch = saved.epoch;
                 paused = saved.paused || saved.clear;
+                if (paused) { current.active = 0; activeOperations.clear(); }
             }
             refreshStatus();
         });

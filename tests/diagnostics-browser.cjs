@@ -520,6 +520,17 @@ async function reviewControls(b) {
     p = await fixture(c);
     assert.equal(await p.locator('#diag-previous').isDisabled(), true);
     assert.equal(await p.locator('#diag-pause').textContent(), '恢复记录');
+    await p.click('#diag-pause'); // resume after the pending clear has been applied
+    await p.waitForTimeout(200);
+    const other = await fixture(c);
+    await other.evaluate(() => PlanetDiagnostics.begin('WORLD_SAVE_STARTED'));
+    await other.waitForTimeout(350);
+    const [before] = await records(other);
+    assert.ok(before.some(h => h.active));
+    await p.click('#diag-pause');
+    await other.waitForTimeout(250);
+    const [headers] = await records(other);
+    assert.ok(headers.every(h => !h.active));
     await c.close();
 }
 async function reviewInterruptions(b) {

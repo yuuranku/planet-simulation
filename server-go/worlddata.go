@@ -41,14 +41,11 @@ var (
 )
 
 func worldDataDir() (string, error) {
-	if dir := os.Getenv("PLANET_WORLD_DATA"); dir != "" {
-		return dir, nil
-	}
-	appDir, err := payloadAppDir()
+	cfg, err := resolveWorldDataConfig("")
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(appDir, "world-data"), nil
+	return cfg.dataDir, nil
 }
 
 type kvEnvelope struct {
@@ -141,12 +138,16 @@ func (h *handler) serveWorldData(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "仅允许本机回环访问", http.StatusForbidden)
 		return
 	}
-	if h.dataDir == "" {
+	// 用转义路径切分：键里编码的 %2F 不会被解码成路径分隔符。
+	rest := strings.TrimPrefix(r.URL.EscapedPath(), worldDataPrefix)
+	if rest == "location" || strings.HasPrefix(rest, "location/") {
+		h.serveDataLocation(w, r, strings.TrimPrefix(rest, "location"))
+		return
+	}
+	if h.currentDataDir() == "" {
 		http.Error(w, "本机数据目录不可用", http.StatusServiceUnavailable)
 		return
 	}
-	// 用转义路径切分：键里编码的 %2F 不会被解码成路径分隔符。
-	rest := strings.TrimPrefix(r.URL.EscapedPath(), worldDataPrefix)
 	switch {
 	case rest == "ping":
 		if r.Method != http.MethodGet {
@@ -171,8 +172,8 @@ func (h *handler) serveDataBlobList(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "方法不允许", http.StatusMethodNotAllowed)
 		return
 	}
-	dir := filepath.Join(h.dataDir, "contents")
 	h.dataMu.RLock()
+	dir := filepath.Join(h.dataDir, "contents")
 	entries, err := os.ReadDir(dir)
 	h.dataMu.RUnlock()
 	if err != nil {
@@ -202,7 +203,6 @@ func (h *handler) serveDataBlob(w http.ResponseWriter, r *http.Request, name str
 		http.Error(w, "块名必须是 64 位十六进制摘要", http.StatusBadRequest)
 		return
 	}
-	final := filepath.Join(h.dataDir, "contents", name)
 	switch r.Method {
 	case http.MethodPut:
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBlobBytes))
@@ -221,6 +221,7 @@ func (h *handler) serveDataBlob(w http.ResponseWriter, r *http.Request, name str
 			return
 		}
 		h.dataMu.Lock()
+		final := filepath.Join(h.dataDir, "contents", name)
 		err = writeFileAtomic(filepath.Dir(final), name, data, true)
 		h.dataMu.Unlock()
 		if err != nil {
@@ -230,6 +231,7 @@ func (h *handler) serveDataBlob(w http.ResponseWriter, r *http.Request, name str
 		w.WriteHeader(http.StatusCreated)
 	case http.MethodGet:
 		h.dataMu.RLock()
+		final := filepath.Join(h.dataDir, "contents", name)
 		f, err := os.Open(final)
 		h.dataMu.RUnlock()
 		if err != nil {
@@ -241,6 +243,7 @@ func (h *handler) serveDataBlob(w http.ResponseWriter, r *http.Request, name str
 		http.ServeContent(w, r, name, time.Time{}, f)
 	case http.MethodHead:
 		h.dataMu.RLock()
+		final := filepath.Join(h.dataDir, "contents", name)
 		st, err := os.Stat(final)
 		h.dataMu.RUnlock()
 		if err != nil {
@@ -251,6 +254,7 @@ func (h *handler) serveDataBlob(w http.ResponseWriter, r *http.Request, name str
 		w.WriteHeader(http.StatusOK)
 	case http.MethodDelete:
 		h.dataMu.Lock()
+		final := filepath.Join(h.dataDir, "contents", name)
 		err := os.Remove(final)
 		h.dataMu.Unlock()
 		if err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -269,7 +273,6 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		http.Error(w, "仓名不合法", http.StatusBadRequest)
 		return
 	}
-	dir := filepath.Join(h.dataDir, store)
 	if !hasKey || rawKey == "" {
 		if r.Method != http.MethodGet {
 			http.Error(w, "方法不允许", http.StatusMethodNotAllowed)
@@ -277,6 +280,7 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		}
 		includeValues := r.URL.Query().Get("values") == "1"
 		h.dataMu.RLock()
+		dir := filepath.Join(h.dataDir, store)
 		entries, err := os.ReadDir(dir)
 		if err != nil {
 			h.dataMu.RUnlock()
@@ -349,7 +353,7 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		http.Error(w, "键不合法", http.StatusBadRequest)
 		return
 	}
-	final := filepath.Join(dir, kvFileName(key))
+	fileName := kvFileName(key)
 	switch r.Method {
 	case http.MethodPut:
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxKVBytes))
@@ -365,7 +369,8 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		env := kvEnvelope{Key: key, Value: base64.StdEncoding.EncodeToString(data)}
 		raw, _ := json.Marshal(env)
 		h.dataMu.Lock()
-		err = writeFileAtomic(dir, kvFileName(key), raw, false)
+		dir := filepath.Join(h.dataDir, store)
+		err = writeFileAtomic(dir, fileName, raw, false)
 		h.dataMu.Unlock()
 		if err != nil {
 			http.Error(w, "写入失败", http.StatusInternalServerError)
@@ -374,6 +379,7 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		w.WriteHeader(http.StatusCreated)
 	case http.MethodGet:
 		h.dataMu.RLock()
+		final := filepath.Join(h.dataDir, store, fileName)
 		data, err := os.ReadFile(final)
 		h.dataMu.RUnlock()
 		if err != nil {
@@ -394,6 +400,7 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		_, _ = w.Write(raw)
 	case http.MethodDelete:
 		h.dataMu.Lock()
+		final := filepath.Join(h.dataDir, store, fileName)
 		err := os.Remove(final)
 		h.dataMu.Unlock()
 		if err != nil && !errors.Is(err, os.ErrNotExist) {

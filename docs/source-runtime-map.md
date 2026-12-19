@@ -32,6 +32,7 @@
 
 以下文件没有构建入口、直接维护并入库（新增手工维护文件应先考虑能否进 `src/`，并在本节登记）：
 
+- 诊断面板样式 site/app/diagnostics.css。共享记录器由 src/diagnostics.ts 和 src/diagnostics-schema.json 打包为 site/app/diagnostics.js，构建索引脚本生成 site/app/diagnostics-build.js。两个 JS 均不提交，源码映射只在 .local/symbols/ 留存。
 - 数据表：`site/engine/core/libraries.js`、`site/engine/data/naturals.js`、`wonders.js`、`works.js`、`site/engine/city/city-libraries.js`；
 - 第三方库切分段：`site/engine/app/assets/png-decoder-libs.js`（fflate/iobuffer/fast-png，尾部暴露 `globalThis.PngLibs`）、`site/engine/citygen/assets/city-site-libs.js`（polygon-clipping 等，尾部暴露全局）；
 - 外壳与页面脚本：`site/app/site.js`、`engine-bridge.js`、`globe-shell.js`、`planet.js`、`site/engine/town/town-view.js`（内联多模块的打包产物，头部保留来源路径标注；当前没有构建命令重生成它，直接手工维护并入库——它是历史打包快照，改 `src/town/` 不会自动进入此文件，新增城图视图模块时注意双源漂移）、`site/engine/app/world-assets.js`（原始地图资源的独立 IndexedDB 存储）、`site/entry-init.js`（页面主题预设）、`site/engine/entry-init.js`（顶层页面跳转）；

@@ -6,7 +6,7 @@ declare const G: any;
     const STAGE_COL = [null, [222, 214, 186], [204, 190, 148], [240, 168, 52], [221, 78, 58], [158, 44, 122], [88, 76, 172], [36, 126, 192], [24, 150, 118]];
     const STAGE_GENERIC = ['游群采集', '农业村落', '酋邦', '城邦', '王国', '古典帝国', '封建', '集权', '当代'];
     const FARMER = [214, 206, 182];
-    let ideaSel: any = -1; // 思潮图层：选中一条思潮时，只看它的传播（接纳 / 未接纳）
+    let ideaSel: number = -1; // 思潮图层：选中一条思潮时，只看它的传播（接纳 / 未接纳）
     const ideaAt = (k: any, r: any) => H.ideaA ? H.ideaA[k * (H.nR + 1) + r] : 1e9;
     const ideasOf = (r: any, y: any) => { const out: any = []; if (!H.ideas)
         return out; H.ideas.forEach((I: any, k: any) => { if (I.born !== null && ideaAt(k, r) <= y)
@@ -790,8 +790,49 @@ declare const G: any;
         tlApp.map.draw();
     }
     const toggle = () => tlOn ? closeTl() : openTl();
-    function reset() { if (tlOn)
-        closeTl(true); relCard = null; const relEl = tlDollar('tlRel'); if (relEl) relEl.hidden = true; if (typeof RIV !== 'undefined') { RIV.data = null; RIV.cache = null; RIV.geo = null; RIV.forH = null; } G.PowerRank?.reset(); G.MilitaryMap?.reset(); G.Person && G.Person.reset(); tlApp.history = null; H = null; ticks=[]; capEvents=[]; magicEvents=[]; ideaSel=-1; diplomacy = null; hFor = null; loading = null; ov = null; }
+    function reset() {
+        if (tlOn) closeTl(true);
+        if (evRaf) { cancelAnimationFrame(evRaf); evRaf = 0; }
+        if (pulseRaf) { cancelAnimationFrame(pulseRaf); pulseRaf = 0; }
+        relCard = null;
+        provCard = null;
+        provPath = null;
+        djCard = null;
+        djPath = null;
+        djMemo = null;
+        focusP = -1;
+        focusLin = null;
+        ghostPath = null;
+        cardCity = -1;
+        pulses = [];
+        evHi = null;
+        plifeMemo = null;
+        popScaleCache = null;
+        magicFeed = false;
+        magicFilter = '';
+        magicPage = 0;
+        feedSig = '';
+        feedAllSig = '';
+        saved = null;
+        for (const id of ['tlRel', 'tlProv', 'tlDj', 'tlFocus', 'tlCity', 'tlLife']) {
+            const el = tlDollar(id);
+            if (el) el.hidden = true;
+        }
+        if (typeof RIV !== 'undefined') { RIV.data = null; RIV.cache = null; RIV.geo = null; RIV.forH = null; }
+        G.PowerRank?.reset();
+        G.MilitaryMap?.reset();
+        G.Person && G.Person.reset();
+        tlApp.history = null;
+        H = null;
+        ticks = [];
+        capEvents = [];
+        magicEvents = [];
+        ideaSel = -1;
+        diplomacy = null;
+        hFor = null;
+        loading = null;
+        ov = null;
+    }
     function progressTl(m: any) { if (!tlOn)
         return; tlDollar('tlLoadText').textContent = '正在推演历史 · ' + m.stage; tlDollar('tlLoadBar').style.width = Math.round(m.f * 100) + '%'; }
     // ---------- 配色：相邻者不同色 ----------
@@ -999,11 +1040,11 @@ declare const G: any;
     const cityName = (i: any, y: any) => { const c = H.cities[i]; return c ? eraOf(c.names, y, c.name) : ''; };
     const provName = (v: any, y: any) => { const X = H.provinces[v]; return X ? eraOf(X.names, y, X.name) : ''; };
     const cultureDef = (id: any) => id >= 0 ? H.civs[id] : id <= -2 ? H.ancient[-2 - id] : null;
-    const cultureOwner = (c: any) => H.human.species.find((s: any) => s.id === c.species).label;
-    function cultureName(id: any) {
+    const cultureOwner = (c: { species?: string }) => H.human?.species?.find((s: { id: string; label?: string }) => s.id === c.species)?.label || '';
+    function cultureName(id: number) {
         const c = cultureDef(id);
         if (!c) return '尚未形成文化';
-        return H.human.species.length > 1 ? cultureOwner(c) + ' · ' + c.name : c.name;
+        return (H.human?.species?.length || 0) > 1 && cultureOwner(c) ? cultureOwner(c) + ' · ' + c.name : c.name;
     }
     const rulingCultureAt = (q: any, y: any) => eraOf(q.rulingCulture, y, -1);
     const polityAlive = (q: any, y: any) => !!q && y >= q.born && (q.died == null || y < q.died);

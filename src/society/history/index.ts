@@ -204,11 +204,15 @@
             G.HistoryCities.resolveEvent(event, C.cities);
         const NN = R.nR + 1, dates = (a: any) => Float64Array.from(a);
         const regionOf = R.nR < 65535 ? Uint16Array.from(R.regionOf) : R.regionOf;
-        const ages = (a: any) => Array.from(a, (v: any) => v >= 1e8 ? null : G.HistoryDate.ceil(v));
-        const civs = Cv.cultures.slice(0, h.civLib.length).map((c: any, k: any) => {
+        const ages = (a: ArrayLike<number> | null | undefined): (number | null)[] =>
+            a ? Array.from(a, (v: number) => v >= 1e8 ? null : G.HistoryDate.ceil(v)) : [];
+        // apply.ts 会把延续至终局的古文明文化库追加到 h.civLib 供城图按文化索引反查；
+        // 时间线基础文明表必须按 HistoryDawn 生成的并行数组真实长度截取，避免越界读到 undefined。
+        const baseCivCount = Math.min(Cv.cultures.length, h.civLib.length, D.civAges.length, D.civType.length, D.civStart.length, D.hearthR.length);
+        const civs = Cv.cultures.slice(0, baseCivCount).map((c: { name: string; species: unknown }, k: number) => {
             const lib = h.civLib[k], type = D.civType[k], hr = D.hearthR[k];
-            return { name: c.name, species: c.species, type, typeLabel: D.TYPE_LABEL[type], lib: lib.label, libId: lib.id, traits: (lib.traits || []).map((t: any) => ({ id: t.id, strength: t.strength })), start: D.civStart[k] >= 1e8 ? null : G.HistoryDate.ceil(D.civStart[k]),
-                ages: ages(D.civAges[k]), stageNames: D.stageNamesOf ? D.stageNamesOf(k) : (D.STAGE_NAME[type] || D.GENERIC), titles: D.titlesOf(lib, type), hx: hr ? R.cx[hr] : 0, hy: hr ? R.cy[hr] : 0, cradle: D.cradles.findIndex((cr: any) => cr.civ === k && cr.ancient < 0) };
+            return { name: c.name, species: c.species, type, typeLabel: D.TYPE_LABEL[type], lib: lib.label, libId: lib.id, traits: (lib.traits || []).map((t: { id: unknown; strength: unknown }) => ({ id: t.id, strength: t.strength })), start: D.civStart[k] >= 1e8 ? null : G.HistoryDate.ceil(D.civStart[k]),
+                ages: ages(D.civAges[k]), stageNames: D.stageNamesOf ? D.stageNamesOf(k) : (D.STAGE_NAME[type] || D.GENERIC), titles: D.titlesOf(lib, type), hx: hr ? R.cx[hr] : 0, hy: hr ? R.cy[hr] : 0, cradle: D.cradles.findIndex((cr: { civ: number; ancient: number }) => cr.civ === k && cr.ancient < 0) };
         });
         const ancient = D.ancient.map((a: any, i: any) => ({ name: a.name, species: a.species, short: a.short, type: a.type, typeLabel: a.typeLabel, lib: a.lib, libId: a.libObj.id, traits: (a.libObj.traits || []).map((t: any) => ({ id: t.id, strength: t.strength })), fall: G.HistoryDate.ceil(a.fall), cradle: a.cradle, successor: a.successor,
             ages: ages(a.ages), stageNames: D.STAGE_NAME[a.type] || D.GENERIC, titles: a.titles, color: hsl(28 + i * 71, 0.42, 0.5), zone: a.zone.length }));

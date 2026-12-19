@@ -1,5 +1,5 @@
     'use strict';
-    const mainDollar = (id: any): any => document.getElementById(id);
+    const mainDollar = (id: string): any => document.getElementById(id);
     const escMain = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
     const fmtPopMain = (n: number) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
@@ -366,7 +366,7 @@
     }
     let currentOverlay = '', rendererReady = false;
     function startWorker(overlay = '') {
-        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix10');
+        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix11');
         if (worker) {
             worker.onmessage = worker.onerror = worker.onmessageerror = null;
             worker.terminate();
@@ -553,7 +553,16 @@
             catch (error: any) { pending.delete(id); reject(error); }
         });
         const out: any = onPixels ? p : p.then(async (m: any) => {
-            const img = new ImageData(new Uint8ClampedArray(m.buf.buffer || m.buf), req.w, req.h);
+            const toRgbaBytes = (raw: ArrayBufferView | ArrayBuffer): Uint8ClampedArray<ArrayBuffer> => {
+                if (ArrayBuffer.isView(raw)) {
+                    if (raw.buffer instanceof ArrayBuffer) {
+                        return new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength);
+                    }
+                    return new Uint8ClampedArray(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
+                }
+                return new Uint8ClampedArray(raw);
+            };
+            const img = new ImageData(toRgbaBytes(m.buf as ArrayBufferView | ArrayBuffer), req.w, req.h);
             let result: any;
             if ((window.createImageBitmap as any) && !req.surfaceMask)
                 result = await createImageBitmap(img);
@@ -567,19 +576,19 @@
                 const c = document.createElement('canvas');
                 c.width = req.w;
                 c.height = req.h;
-                c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(m.mask.buffer || m.mask), req.w, req.h), 0, 0);
+                c.getContext('2d')!.putImageData(new ImageData(toRgbaBytes(m.mask as ArrayBufferView | ArrayBuffer), req.w, req.h), 0, 0);
                 result.surfaceMask = c;
             }
             return result;
         });
         return Object.assign(out, { renderId: id });
     };
-    appMain.cancelRender = function (id: any) {
+    appMain.cancelRender = function (id: number) {
         const request = pending.get(id);
         if (request?.type !== 'render') return;
         pending.delete(id);
         request.reject(new DOMException('渲染已取消', 'AbortError'));
-        postMain({ type: 'cancelRender', id });
+        try { postMain({ type: 'cancelRender', id }); } catch { /* Worker 已关闭或重启时不中断取消循环 */ }
     };
     // ---------- 推演 ----------
     const STAGES = ['板块漂移', '大陆核心', '板块边界', '地壳均衡', '山脉细节', '水力侵蚀', '四季气候', '气候分类', '水系汇流', '河流流量', '流域划分', '河道描绘', '文明', '等高线与气象场'];
@@ -783,11 +792,11 @@
             // 普通世界完整快照签名：前段与仓库 legacyIdentity 同构（删世界时按此前缀回收快照），
             // 后段是阶段规则版本与重摇计数；带创作底稿/手绘地形/个人地球的世界不走这条路（见 Worker 守卫）。
             const snapshotSignature = st.earthReference || st.creation || st.humanEdit || st.terrainInput ? undefined
-                : [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|' + [genCfg.tv, genCfg.sv, genCfg.cv, genCfg.hv, JSON.stringify(genCfg.rolls || {}), JSON.stringify(genCfg.soloRolls || {})].join('|');
+                : [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|' + [genCfg.terrainV, genCfg.soilV, genCfg.climateV, genCfg.histV, JSON.stringify(genCfg.rolls || {})].join('|');
             postMain({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current, earthReference, earthCacheKey, snapshotSignature });
         }
-        catch (error: any) {
-            generationFailed(error);
+        catch (error: unknown) {
+            generationFailed(error instanceof Error ? error : new Error(String(error)));
         }
     }
     function onProgress(m: any) {

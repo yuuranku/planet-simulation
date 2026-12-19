@@ -869,12 +869,21 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     })();
     const canPick = () => typeof window.showSaveFilePicker === 'function';
     const FILE_TYPES = [{ description: '星球推演世界文件', accept: { 'application/zip': ['.zip'] } }];
-    async function writeHandle(h: any, text: any) {
-        if (h.queryPermission && (await h.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await h.requestPermission({ mode: 'readwrite' })) !== 'granted')
+    function safeWorldFileName(name: string): string {
+        const cleaned = String(name || '世界').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim();
+        return (cleaned || '世界').slice(0, 120);
+    }
+    async function writeHandle(h: { queryPermission?: (opts: { mode: string }) => Promise<string>; requestPermission?: (opts: { mode: string }) => Promise<string>; createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void>; abort?(): Promise<void> }> }, text: Blob) {
+        if (h.queryPermission && (await h.queryPermission({ mode: 'readwrite' })) !== 'granted' && (!h.requestPermission || (await h.requestPermission({ mode: 'readwrite' })) !== 'granted'))
             throw new Error('没有获得写入这个文件的权限');
         const w = await h.createWritable();
-        await w.write(text);
-        await w.close();
+        try {
+            await w.write(text);
+            await w.close();
+        } catch (err: unknown) {
+            try { await w.abort?.(); } catch { /* 忽略中止失败 */ }
+            throw err;
+        }
     }
     async function worldFile(rec: any, extra: any) {
         if (rec.builtin && !rec.updated) return { blob: await G.BuiltinEarth.archive(), markers: [], names: {} };
@@ -896,7 +905,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             return false;
         }
         const { blob, markers, names } = data;
-        const what = ['生成设置与种子', rec.state.terrainInput ? '原始地图' : '', rec.people?.length ? `${rec.people.length} 位人物` : '', Object.keys(names).length ? '改名' : '', markers.length ? `${markers.length} 个标记` : ''].filter(Boolean).join('、');
+        const what = ['生成设置与种子', rec.state?.terrainInput ? '原始地图' : '', rec.people?.length ? `${rec.people.length} 位人物` : '', Object.keys(names).length ? '改名' : '', markers.length ? `${markers.length} 个标记` : ''].filter(Boolean).join('、');
         const tail = G.BuiltinEarth.matches(rec.key) ? "已包含实测底图。个人档案同时保存推演设置、编辑和标注。" : `记录了${what}；打开时会按同样设置重新推演${rec.ms ? `（约 ${secs(rec.ms)} 秒）` : ''}。`;
         const linked = mode === 'saveAs' ? null : await files.get(rec);
         if (linked) {
@@ -912,9 +921,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 toastMain('原位置写不进去（' + (e.message || e.name) + '），请重新选择保存位置');
             }
         }
+        const safeName = safeWorldFileName(rec.name);
         if (canPick()) {
             try {
-                const h = await window.showSaveFilePicker({ suggestedName: `${rec.name}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
+                const h = await window.showSaveFilePicker({ suggestedName: `${safeName}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
                 await writeHandle(h, blob);
                 await files.set(rec, h);
                 renderFileInfo();
@@ -924,18 +934,18 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             catch (e: any) {
                 if (e.name === 'AbortError')
                     return false; // 用户取消
-                download(blob, rec.name);
+                download(blob, safeName);
                 if (!(window as any).AndroidDownload)
                     toastMain(`当前环境不允许选择保存位置（例如页面嵌在其他页面中），已下载到浏览器默认的下载文件夹；在新标签页打开本页即可自选位置。${tail}`, 8000);
                 return true;
             }
         }
-        download(blob, rec.name);
+        download(blob, safeName);
         if (!(window as any).AndroidDownload)
             toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
         return true;
     }
-    function download(blob: Blob, name: string): void { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+    function download(blob: Blob, name: string): void { const a = document.createElement('a'); const url = URL.createObjectURL(blob); a.href = url; a.download = `${safeWorldFileName(name)}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000); }
     // 各处显示“已关联的世界文件”
     async function fileInfo(key: unknown): Promise<string> { const h = await files.get(key); return h ? h.name : ''; }
     function renderFileInfo() {
@@ -987,6 +997,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                         people[i] = validated;
                     }
                 }, assets: G.WorldAssets, decodeEarth: G.BuiltinEarth.decode });
+            if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
             if (f.earthReference) {
                 const earth = recordOf(G.BuiltinEarth.record.key);
                 mainDollar('savedPanel').hidden = true;
@@ -995,9 +1006,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return;
             }
             const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
-            if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
             const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
-            if (G.Evidence) await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
+            if (G.Evidence && f.evidencePhotos && typeof f.evidencePhotos === 'object' && !Array.isArray(f.evidencePhotos)) {
+                await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
+            }
             const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
             // 推演未成功前，保留同键旧世界和原来的文件关联；失败重试复用此次导入参数。
             const options: any = { importedRecord, importHandle: f.upgradedFrom ? null : handle };
@@ -1332,6 +1344,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             return rec;
         }
         catch (error: any) {
+            map.deferRaster = false;
             if (committed) {
                 try {
                     const m = await call('creationRollbackCurrent', {});
@@ -1350,6 +1363,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             throw error;
         }
         finally {
+            map.deferRaster = false;
             applyingHuman = false;
         }
     };
@@ -1379,8 +1393,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (G.WorldRepository) {
             try {
                 await G.WorldRepository.migrateLegacy(loadSaved());
+            } catch (e) { console.warn('世界仓库迁移失败，旧库数据保持不变：', e); }
+            try {
                 await G.WorldRepository.resumeDeletions();
-            } catch (e) { console.warn('世界仓库迁移或删除续跑失败，旧库数据保持不变：', e); }
+            } catch (e) { console.warn('世界仓库删除续跑失败：', e); }
         }
         startWorker();
         map.resize();

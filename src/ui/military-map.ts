@@ -478,14 +478,15 @@
                     arrow(c, at, len, 0, progress, ink, 3.6, true);
                 continue;
             }
-            const peak = back ? Math.max(...cp.timeline.map((n: any) => n.attacker.progress)) : progress;
+            const nodes: { at: number; phase: string; attacker: { progress: number } }[] = U.timelineOf ? U.timelineOf(cp) : (cp.timeline || []);
+            const peak = back ? nodes.reduce((mx, n) => Math.max(mx, n.attacker?.progress || 0), progress) : progress;
             const width = Math.min(on ? 21 : 17, 4.4 + len * .027, Math.max(3, len * peak * .16));
             const decided = state.finished && month(cp.resultTime) === month(time);
             const clash = BATTLE_PHASES.includes(state.phase) || decided;
-            const naval = sea && cp.naval?.fought && cp.timeline.find((n: any) => n.phase === 'naval');
+            const naval = sea && cp.naval?.fought && nodes.find((n) => n.phase === 'naval');
             const showNaval = naval && month(naval.at) === month(time);
-            const atSea = cp.battle.kind === 'naval' || state.phase === 'naval';
-            const contact = cp.timeline.find((n: any) => n.phase === 'battle');
+            const atSea = cp.battle?.kind === 'naval' || state.phase === 'naval';
+            const contact = nodes.find((n) => n.phase === 'battle');
             const front = atSea ? .5 : cp.siege ? 1 : contact?.attacker.progress ?? peak;
             const tip = clash && len > 36 ? Math.min(peak, front - Math.min(.25, (width * .55 + 10) / len)) : peak;
             if (!back && !state.finished && progress < .97 && (detail || on)) {

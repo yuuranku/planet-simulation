@@ -113,7 +113,7 @@
       return w ? sum / w : d[k];
     }
     /** 世界河段加密并加格下河曲：幅度随河宽，端点（汇口、入海处）渐收为零，不推入海湖 */
-    meander(src: any, seed: number) {
+    meander(src: ArrayLike<number>, seed: number) {
       const pts: number[] = [], n = src.length / 3;
       if (n < 2) return Float64Array.from(src);
       const cr = (a0: number, a1: number, a2: number, a3: number, t: number) => 0.5 * (2 * a1 + (-a0 + a2) * t + (2 * a0 - 5 * a1 + 4 * a2 - a3) * t * t + (-a0 + 3 * a1 - 3 * a2 + a3) * t * t * t);
@@ -162,7 +162,7 @@
       if (i < 0 || j < 0 || i >= this.n || j >= this.n) return -1;
       return j * this.n + i;
     }
-    bil(F: any, x: number, y: number) {
+    bil(F: ArrayLike<number>, x: number, y: number) {
       const n = this.n;
       let fx = (x + this.half) / this.cell, fy = (y + this.half) / this.cell;
       fx = fx < 0 ? 0 : fx > n - 1.0001 ? n - 1.0001 : fx;
@@ -176,7 +176,7 @@
     slopeAt(x: number, y: number) {
       return this.bil(this.slope, x, y);
     }
-    fbil(F: any, x: number, y: number) {
+    fbil(F: ArrayLike<number>, x: number, y: number) {
       const fz = this.fine, nf = fz.nf, c = fz.cf, h = this.half;
       let fx = (x + h) / c, fy = (y + h) / c;
       fx = fx < 0 ? 0 : fx > nf - 1.0001 ? nf - 1.0001 : fx;
@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711-fix10', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711-fix11', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;

@@ -188,13 +188,15 @@ public final class MainActivity extends Activity {
 
     @Override protected void onStop() {
         // The app has one WebView. Leave it loaded so the current world survives a task switch.
-        webView.pauseTimers();
-        timersPaused = true;
+        if (webView != null) {
+            webView.pauseTimers();
+            timersPaused = true;
+        }
         super.onStop();
     }
 
     private void restoreTimers() {
-        if (timersPaused) {
+        if (timersPaused && webView != null) {
             webView.resumeTimers();
             timersPaused = false;
         }
@@ -314,16 +316,23 @@ public final class MainActivity extends Activity {
             });
         }
         @JavascriptInterface public synchronized boolean write(String token, String data) {
-            if (!token.equals(saveToken) || saveStream == null) return false;
+            if (token == null || data == null || !token.equals(saveToken) || saveStream == null) return false;
             try { saveStream.write(Base64.decode(data, Base64.DEFAULT)); return true; } catch (Exception e) { return false; }
         }
         @JavascriptInterface public synchronized boolean finish(String token) {
-            if (!token.equals(saveToken) || saveStream == null) return false;
-            try { saveStream.close(); saveStream = null; saveToken = null; saveUri = null; runOnUiThread(() -> Toast.makeText(MainActivity.this, "文件已保存", Toast.LENGTH_SHORT).show()); return true; }
-            catch (IOException e) { return false; }
+            if (token == null || !token.equals(saveToken) || saveStream == null) return false;
+            OutputStream stream = saveStream;
+            saveStream = null; saveToken = null; saveUri = null;
+            try {
+                stream.close();
+                runOnUiThread(() -> Toast.makeText(MainActivity.this, "文件已保存", Toast.LENGTH_SHORT).show());
+                return true;
+            } catch (IOException e) {
+                return false;
+            }
         }
         @JavascriptInterface public synchronized void abort(String token) {
-            if (!token.equals(saveToken)) return;
+            if (token == null || !token.equals(saveToken)) return;
             try { if (saveStream != null) saveStream.close(); } catch (IOException ignored) {}
             Uri emptyUri = saveUri;
             saveStream = null; saveToken = null; saveUri = null;
@@ -334,6 +343,7 @@ public final class MainActivity extends Activity {
     }
 
     private final class WorldDataBridge {
+        private final Object dataLock = new Object();
         private final Pattern blobNameRe = Pattern.compile("^[a-f0-9]{64}$");
         private final Pattern kvStoreRe = Pattern.compile("^[a-z0-9][a-z0-9-]{0,63}$");
         private static final long MAX_BLOB_BYTES = 1L << 30;
@@ -407,13 +417,27 @@ public final class MainActivity extends Activity {
                 try (FileOutputStream fos = new FileOutputStream(tmp)) {
                     fos.write(data);
                     fos.flush();
+                    fos.getFD().sync();
                 }
                 if (tmp.renameTo(target)) {
                     moved = true;
                     return true;
                 }
-                if (target.exists() && !target.delete()) return false;
+                File bak = new File(dir, name + ".bak");
+                if (bak.exists()) bak.delete();
+                boolean hadBak = false;
+                if (target.exists()) {
+                    if (!target.renameTo(bak)) return false;
+                    hadBak = true;
+                }
                 moved = tmp.renameTo(target);
+                if (!moved && hadBak) {
+                    //noinspection ResultOfMethodCallIgnored
+                    bak.renameTo(target);
+                } else if (moved && hadBak) {
+                    //noinspection ResultOfMethodCallIgnored
+                    bak.delete();
+                }
                 return moved;
             } finally {
                 if (!moved) {
@@ -442,9 +466,44 @@ public final class MainActivity extends Activity {
                 byte[] data = Base64.decode(base64, Base64.DEFAULT);
                 if (data.length > MAX_BLOB_BYTES) return false;
                 if (!sha256Hex(data).equals(hash)) return false;
-                return writeAtomic(new File(root, "contents"), hash, data, true);
+                synchronized (dataLock) {
+                    return writeAtomic(new File(root, "contents"), hash, data, true);
+                }
             } catch (Throwable ignored) {
                 return false;
+            }
+        }
+
+        @JavascriptInterface public boolean headBlob(String hash) {
+            try {
+                if (!isValidHash(hash)) return false;
+                File root = dataRoot();
+                if (root == null) return false;
+                synchronized (dataLock) {
+                    return new File(new File(root, "contents"), hash).isFile();
+                }
+            } catch (Throwable ignored) {
+                return false;
+            }
+        }
+
+        @JavascriptInterface public String listBlobs() {
+            try {
+                File root = dataRoot();
+                if (root == null) return "[]";
+                File dir = new File(root, "contents");
+                synchronized (dataLock) {
+                    if (!dir.isDirectory()) return "[]";
+                    File[] files = dir.listFiles();
+                    if (files == null) return "[]";
+                    JSONArray hashes = new JSONArray();
+                    for (File f : files) {
+                        if (f.isFile() && isValidHash(f.getName())) hashes.put(f.getName());
+                    }
+                    return hashes.toString();
+                }
+            } catch (Throwable ignored) {
+                return "[]";
             }
         }
 
@@ -453,9 +512,12 @@ public final class MainActivity extends Activity {
                 if (!isValidHash(hash)) return null;
                 File root = dataRoot();
                 if (root == null) return null;
-                File target = new File(new File(root, "contents"), hash);
-                if (!target.isFile()) return null;
-                byte[] data = readFileBytes(target, MAX_BLOB_BYTES);
+                byte[] data;
+                synchronized (dataLock) {
+                    File target = new File(new File(root, "contents"), hash);
+                    if (!target.isFile()) return null;
+                    data = readFileBytes(target, MAX_BLOB_BYTES);
+                }
                 return Base64.encodeToString(data, Base64.NO_WRAP);
             } catch (Throwable ignored) {
                 return null;
@@ -467,9 +529,11 @@ public final class MainActivity extends Activity {
                 if (!isValidHash(hash)) return false;
                 File root = dataRoot();
                 if (root == null) return false;
-                File target = new File(new File(root, "contents"), hash);
-                if (!target.exists()) return true;
-                return target.delete();
+                synchronized (dataLock) {
+                    File target = new File(new File(root, "contents"), hash);
+                    if (!target.exists()) return true;
+                    return target.delete();
+                }
             } catch (Throwable ignored) {
                 return false;
             }
@@ -486,7 +550,10 @@ public final class MainActivity extends Activity {
                 env.put("k", key);
                 env.put("v", Base64.encodeToString(valueBytes, Base64.NO_WRAP));
                 byte[] envBytes = env.toString().getBytes(StandardCharsets.UTF_8);
-                return writeAtomic(new File(root, store), kvFileName(key), envBytes, false);
+                String name = kvFileName(key);
+                synchronized (dataLock) {
+                    return writeAtomic(new File(root, store), name, envBytes, false);
+                }
             } catch (Throwable ignored) {
                 return false;
             }
@@ -497,9 +564,13 @@ public final class MainActivity extends Activity {
                 if (!isValidStore(store) || !isValidKey(key)) return null;
                 File root = dataRoot();
                 if (root == null) return null;
-                File target = new File(new File(root, store), kvFileName(key));
-                if (!target.isFile()) return null;
-                byte[] envBytes = readFileBytes(target, MAX_KV_BYTES * 2L);
+                String name = kvFileName(key);
+                byte[] envBytes;
+                synchronized (dataLock) {
+                    File target = new File(new File(root, store), name);
+                    if (!target.isFile()) return null;
+                    envBytes = readFileBytes(target, MAX_KV_BYTES * 2L);
+                }
                 JSONObject env = new JSONObject(new String(envBytes, StandardCharsets.UTF_8));
                 if (env.isNull("k") || !key.equals(env.optString("k", ""))) return null;
                 if (!env.has("v") || env.isNull("v")) return null;
@@ -516,9 +587,12 @@ public final class MainActivity extends Activity {
                 if (!isValidStore(store) || !isValidKey(key)) return false;
                 File root = dataRoot();
                 if (root == null) return false;
-                File target = new File(new File(root, store), kvFileName(key));
-                if (!target.exists()) return true;
-                return target.delete();
+                String name = kvFileName(key);
+                synchronized (dataLock) {
+                    File target = new File(new File(root, store), name);
+                    if (!target.exists()) return true;
+                    return target.delete();
+                }
             } catch (Throwable ignored) {
                 return false;
             }
@@ -530,24 +604,26 @@ public final class MainActivity extends Activity {
                 File root = dataRoot();
                 if (root == null) return "[]";
                 File dir = new File(root, store);
-                if (!dir.isDirectory()) return "[]";
-                File[] files = dir.listFiles();
-                if (files == null) return "[]";
-                JSONArray keys = new JSONArray();
-                for (File f : files) {
-                    if (!f.isFile() || !f.getName().endsWith(".json")) continue;
-                    try {
-                        byte[] envBytes = readFileBytes(f, MAX_KV_BYTES * 2L);
-                        JSONObject env = new JSONObject(new String(envBytes, StandardCharsets.UTF_8));
-                        if (!env.isNull("k")) {
-                            String k = env.optString("k", "");
-                            if (!k.isEmpty()) keys.put(k);
+                synchronized (dataLock) {
+                    if (!dir.isDirectory()) return "[]";
+                    File[] files = dir.listFiles();
+                    if (files == null) return "[]";
+                    JSONArray keys = new JSONArray();
+                    for (File f : files) {
+                        if (!f.isFile() || !f.getName().endsWith(".json")) continue;
+                        try {
+                            byte[] envBytes = readFileBytes(f, MAX_KV_BYTES * 2L);
+                            JSONObject env = new JSONObject(new String(envBytes, StandardCharsets.UTF_8));
+                            if (!env.isNull("k")) {
+                                String k = env.optString("k", "");
+                                if (!k.isEmpty()) keys.put(k);
+                            }
+                        } catch (Throwable ignoredItem) {
+                            // skip corrupted entry
                         }
-                    } catch (Throwable ignoredItem) {
-                        // skip corrupted entry
                     }
+                    return keys.toString();
                 }
-                return keys.toString();
             } catch (Throwable ignored) {
                 return "[]";
             }
@@ -627,10 +703,14 @@ public final class MainActivity extends Activity {
     }
     @Override protected void onDestroy() {
         if (fileCallback != null) fileCallback.onReceiveValue(null);
-        if (saveToken != null) downloadBridge.abort(saveToken);
+        String pendingSave;
+        synchronized (downloadBridge) {
+            pendingSave = saveToken;
+        }
+        if (pendingSave != null) downloadBridge.abort(pendingSave);
         restoreTimers();
-        content.removeView(webView);
-        webView.destroy();
+        if (content != null && webView != null) content.removeView(webView);
+        if (webView != null) webView.destroy();
         super.onDestroy();
     }
 }

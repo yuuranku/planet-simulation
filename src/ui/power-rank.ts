@@ -131,12 +131,14 @@
         return res;
     }
     // 天下格局：看前几名国力的落差
-    function pattern(L: any) {
+    function pattern(L: { score: number }[]) {
         if (L.length < 2)
             return L.length ? ['一国独存', '当世只有这一个国家'] : ['尚无国家', '这一年还没有成形的国家'];
-        const [a, b, c] = L.map((x: any) => x.score), r2 = b / a, r3 = c ? c / b : 0;
+        const [a, b, c] = L.map((x) => x.score);
+        if (!(a > 0)) return ['群雄并立', '强国之间互有短长'];
+        const r2 = b / a, r3 = c && b > 0 ? c / b : 0;
         if (r2 < 0.55)
-            return ['一超独霸', `居首者国力约为次席的 ${(a / b).toFixed(1)} 倍`];
+            return ['一超独霸', b > 0 ? `居首者国力约为次席的 ${(a / b).toFixed(1)} 倍` : '居首者国力遥遥领先'];
         if (r2 >= 0.8 && (!c || r3 < 0.62))
             return ['两强争霸', '前两名旗鼓相当，余国远远落后'];
         if (c && c / a >= 0.7)

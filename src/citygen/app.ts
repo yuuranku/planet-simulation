@@ -4,7 +4,7 @@ declare const WorldAtlasCityCharacter: any;
 declare const WorldAtlasCityLayouts: any;
 interface Window {
     cityAppReady?: boolean;
-    cityMap?: any;
+    cityMap?: { render?: unknown };
 }
 (() => {
     'use strict';
@@ -266,7 +266,9 @@ interface Window {
         copy.setAttribute('viewBox', `0 0 ${box.width} ${box.height}`);
         copy.style.background = getComputedStyle(byId('city-map-viewport')).backgroundColor;
         const style = document.createElementNS('http://www.w3.org/2000/svg', 'style');
-        style.textContent = [...document.styleSheets].flatMap(sheet => [...sheet.cssRules].map(rule => rule.cssText)).join('\n');
+        style.textContent = [...document.styleSheets].flatMap(sheet => {
+            try { return [...sheet.cssRules].map(rule => rule.cssText); } catch { return []; }
+        }).join('\n');
         copy.prepend(style);
         download(new XMLSerializer().serializeToString(copy), `${safeFilename(selected.sourceId)}-${map.stats().seed}.svg`, 'image/svg+xml');
     });
@@ -338,7 +340,7 @@ interface Window {
         try {
             const payload = validateInput(msg.payload);
             const worldPart = identityOf(payload).worldId || payload.gridDigest || '';
-            const fortYear = payload.recipe?.fortification?.year ?? null;
+            const fortYear = payload.fortification?.year ?? payload.recipe?.fortification?.year ?? null;
             const embedKey = `${worldPart}:${payload.recipe.id}`;
             const label = msg.label || '世界地图城市';
             let place = embedPlaces.get(embedKey);

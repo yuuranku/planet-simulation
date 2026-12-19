@@ -949,8 +949,11 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         return Math.max(1, Math.min(this.detail?.active ? MAX_TILE_Z : 7, Math.ceil(Math.log2(need) - 0.08)));
     };
     MP.tileGeom = function (this: any, z: number) { const g = (this.W / 2048) / Math.pow(2, z); return { g, span: TILE * g, nx: Math.ceil(this.W / (TILE * g)), ny: Math.ceil(this.H / (TILE * g)) }; };
-    MP.visibleTiles = function (this: any, z: number, prioritize: boolean = true): MapTileCoord[] {
-        const v = this.view, { span, nx, ny } = this.tileGeom(z);
+    MP.visibleTiles = function (this: { view: { x: number; y: number; s: number }; tileGeom(z: number): { span: number; nx: number; ny: number }; vw: number; vh: number; H: number }, z: number, prioritize: boolean = true): MapTileCoord[] {
+        const v = this.view;
+        if (!(v.s > 0) || !Number.isFinite(v.s)) return [];
+        const { span, nx, ny } = this.tileGeom(z);
+        if (!(span > 0) || !Number.isFinite(span)) return [];
         const gx0 = -v.x / v.s, gx1 = (this.vw - v.x) / v.s, gy0 = Math.max(0, -v.y / v.s), gy1 = Math.min(this.H, (this.vh - v.y) / v.s);
         const out: MapTileCoord[] = [], cx = (gx0 + gx1) / 2, cy = (gy0 + gy1) / 2;
         for (let ty = Math.max(0, Math.floor(gy0 / span)); ty <= Math.min(ny - 1, Math.floor(gy1 / span)); ty++)
@@ -1525,7 +1528,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         if (this.app.drawHistory)
             this.app.drawHistory(c, this, this.lineCopies()); // 历史时间线：区块着色（在河流、海岸等矢量层之下）
         // 风格滤镜：矢量层先画到离屏图层，最后整体套一次滤镜合成（避免逐个绘制调用加滤镜）
-        const styled = VS.filter !== 'none';
+        let styled = VS.filter !== 'none';
         if (styled) {
             if (!this.vcv) {
                 this.vcv = document.createElement('canvas');
@@ -1534,11 +1537,17 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
                 this.vcv.width = this.cv.width;
                 this.vcv.height = this.cv.height;
             }
-            c = this.vcv.getContext('2d');
-            c.setTransform(1, 0, 0, 1, 0, 0);
-            c.clearRect(0, 0, this.vcv.width, this.vcv.height);
-            this.ctx = c;
+            const vctx = this.vcv.getContext('2d');
+            if (vctx) {
+                c = vctx;
+                c.setTransform(1, 0, 0, 1, 0, 0);
+                c.clearRect(0, 0, this.vcv.width, this.vcv.height);
+                this.ctx = c;
+            } else {
+                styled = false;
+            }
         }
+        try {
         const app = this.app, aux = app.aux, tab = app.tab, zr = this.zoomRel(), lv = levelOf(zr), topic = app.topic(), px = 1 / s, d = this.d, terrainDraft = G.Studio?.terrainDraft;
         let curK: any = 0; // 当前世界副本：V(path) 取该副本视口附近的子路径
         const V = (P: any) => P && P._view ? P._view(-v.x / s - curK * W, -v.y / s, (this.vw - v.x) / s - curK * W, (this.vh - v.y) / s) : P;
@@ -1829,7 +1838,9 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         G.PlanetMods?.run('map.draw',{ctx:c,view:this,copies:ks});
         app.drawTools && app.drawTools(c, this, ks);
         if (!this.detail.active || !this.detail.regionFade) this.drawLabels(ks, zr, lv);
-        this.ctx = mainCtx;
+        } finally {
+            this.ctx = mainCtx;
+        }
         // A moving camera invalidates its snapshot before it can ever be reused.
         // Build the full-resolution cache only once the same static view is drawn again.
         if (this.lastFrameKey === frameKey)

@@ -41,7 +41,7 @@
             }
             for (let i = 0; i < n; i++) {
                 const j = coastLand[i];
-                if (j >= 0) {
+                if (j >= 0 && j < n) {
                     const b = normalBands[(i / cW) | 0];
                     ridge[i] = Math.log1p((b[2] * fetchWestLee[j] + b[0] * fetchEastLee[j]) / 650);
                 }
@@ -125,7 +125,7 @@
         for (let i = 0; i < N; i++)
             isLand[i] = landC[i] >= 0.5 ? 1 : 0;
         const distOcean = chamfer(cW, cH, (i: number) => !isLand[i], cellKm, C.cosLat);
-        const distLand = chamfer(cW, cH, (i: number): boolean => !!isLand[i], cellKm, C.cosLat);
+        const distLand = chamfer(cW, cH, (i: number): boolean => Boolean(isLand[i]), cellKm, C.cosLat);
         const retro = cfg.retro ? -1 : 1;
         const tilt = cfg.tilt, S0 = cfg.flux;
         const decl = [0, tilt, 0, -tilt], prev = [3, 0, 1, 2];

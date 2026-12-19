@@ -204,7 +204,16 @@ interface WorldStoreScope {
             }
             const request = G.indexedDB.open('planet-worlds-1.4.3', 1);
             let rejectedByBlock = false;
-            request.onupgradeneeded = () => request.result.createObjectStore('state');
+            request.onupgradeneeded = () => {
+                if (allowMissing) {
+                    // 原生探测模式下不主动建库，避免首次启动污染或损坏旧浏览器库。
+                    try { request.transaction?.abort(); } catch { /* ignore */ }
+                    request.result.close();
+                    resolve(null);
+                    return;
+                }
+                request.result.createObjectStore('state');
+            };
             request.onerror = () => {
                 if (allowMissing) resolve(null);
                 else reject(request.error || new Error('无法打开世界存储'));
@@ -221,10 +230,15 @@ interface WorldStoreScope {
                     opened.close();
                     return;
                 }
-                db = opened;
+                if (!allowMissing) db = opened;
                 opened.onversionchange = () => { opened.close(); if (db === opened) db = null; if (initPromise === pendingRef.p) initPromise = null; };
                 opened.onclose = () => { if (db === opened) db = null; if (initPromise === pendingRef.p) initPromise = null; };
-                const tx = opened.transaction('state', 'readwrite'), store = tx.objectStore('state');
+                if (allowMissing && !opened.objectStoreNames.contains('state')) {
+                    opened.close();
+                    resolve(null);
+                    return;
+                }
+                const tx = opened.transaction('state', allowMissing ? 'readonly' : 'readwrite'), store = tx.objectStore('state');
                 const get = store.get('worlds');
                 const personal = store.get('earth-world');
                 const seedReq = store.get('earth-seed');
@@ -233,22 +247,24 @@ interface WorldStoreScope {
                 personal.onsuccess = () => { snap.earth = (personal.result as WorldRec | undefined) || null; };
                 seedReq.onsuccess = () => {
                     if (seedReq.result == null) {
-                        const created = builtinEarth().newSeed();
-                        snap.seed = created;
-                        store.add(created, 'earth-seed');
+                        if (!allowMissing) {
+                            const created = builtinEarth().newSeed();
+                            snap.seed = created;
+                            store.add(created, 'earth-seed');
+                        }
                     } else {
                         snap.seed = Number(seedReq.result);
                     }
                 };
                 refReq.onsuccess = () => { snap.earthRef = isBlob(refReq.result) ? refReq.result : null; };
                 get.onsuccess = () => { snap.worlds = Array.isArray(get.result) ? userRecords(get.result as WorldRec[]) : []; };
-                tx.oncomplete = () => resolve(snap);
+                tx.oncomplete = () => { if (allowMissing) opened.close(); resolve(snap); };
                 tx.onerror = () => {
-                    if (allowMissing) resolve(null);
+                    if (allowMissing) { opened.close(); resolve(null); }
                     else reject(tx.error || new Error('无法读取世界记录'));
                 };
                 tx.onabort = () => {
-                    if (allowMissing) resolve(null);
+                    if (allowMissing) { opened.close(); resolve(null); }
                     else reject(new Error('读取世界记录中断'));
                 };
             };
@@ -287,7 +303,8 @@ interface WorldStoreScope {
                         initialSeed = parsedSeed;
                     } else {
                         initialSeed = idbSnap?.seed ?? builtinEarth().newSeed();
-                        await repo.nativePutKV('world-store', 'earth-seed', JSON.stringify(initialSeed));
+                        const seedOk = await repo.nativePutKV('world-store', 'earth-seed', JSON.stringify(initialSeed));
+                        if (!seedOk) console.warn('[WorldStore] 原生地球种子写入失败，本次暂用内存值');
                     }
                     useNative = true;
                     initialized = true;
@@ -295,13 +312,14 @@ interface WorldStoreScope {
                 }
             }
 
-            if (!idbSnap) {
+            const fallbackSnap = idbSnap && db ? idbSnap : await openBrowserStore(false, ref);
+            if (!fallbackSnap) {
                 throw new Error('当前环境不支持 IndexedDB');
             }
             useNative = false;
-            earth = idbSnap.earth;
-            initialSeed = idbSnap.seed ?? builtinEarth().newSeed();
-            cache = idbSnap.worlds;
+            earth = fallbackSnap.earth;
+            initialSeed = fallbackSnap.seed ?? builtinEarth().newSeed();
+            cache = fallbackSnap.worlds;
             committed = copy(cache);
             initialized = true;
         })();
@@ -396,7 +414,8 @@ interface WorldStoreScope {
                     const hash = await digestBlob(archive);
                     const blobOk = await G.WorldRepository.nativePutBlob(hash, archive);
                     if (!blobOk) throw new Error('无法保存个人地球档案块到原生存储');
-                    await G.WorldRepository.nativePutKV('world-store', 'earth-reference-hash', hash);
+                    const refOk = await G.WorldRepository.nativePutKV('world-store', 'earth-reference-hash', hash);
+                    if (!refOk) throw new Error('无法保存个人地球档案索引到原生存储');
                 }
                 return true;
             }
@@ -427,7 +446,8 @@ interface WorldStoreScope {
                 const hash = await digestBlob(blob);
                 const ok = await G.WorldRepository.nativePutBlob(hash, blob);
                 if (!ok) throw new Error('无法写入原生地球档案');
-                await G.WorldRepository.nativePutKV('world-store', 'earth-reference-hash', hash);
+                const refOk = await G.WorldRepository.nativePutKV('world-store', 'earth-reference-hash', hash);
+                if (!refOk) throw new Error('无法写入原生地球档案索引');
                 return hash;
             }
             const hash = await G.WorldRepository.nativeGetKV('world-store', 'earth-reference-hash');

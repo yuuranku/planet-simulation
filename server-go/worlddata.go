@@ -19,6 +19,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -86,17 +87,60 @@ func writeFileAtomic(dir, name string, data []byte, skipIfSameSize bool) error {
 		tmp.Close()
 		return err
 	}
+	if err := tmp.Sync(); err != nil {
+		tmp.Close()
+		return err
+	}
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	if err := os.Remove(final); err != nil && !errors.Is(err, os.ErrNotExist) {
+	if err := os.Rename(tmpName, final); err == nil {
+		return nil
+	}
+	// Windows 下目标已存在时直接 Rename 可能失败：先改名备份，新文件就位失败时回滚，避免先删后丢原文件。
+	bak := final + ".bak"
+	_ = os.Remove(bak)
+	hadBak := false
+	if err := os.Rename(final, bak); err == nil {
+		hadBak = true
+	} else if !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
-	return os.Rename(tmpName, final)
+	if err := os.Rename(tmpName, final); err != nil {
+		if hadBak {
+			if rbErr := os.Rename(bak, final); rbErr != nil {
+				return errors.Join(err, rbErr)
+			}
+		}
+		return err
+	}
+	if hadBak {
+		_ = os.Remove(bak)
+	}
+	return nil
+}
+
+func isLocalLoopbackHost(host string) bool {
+	if host == "" {
+		return true
+	}
+	h := host
+	if parsed, _, err := net.SplitHostPort(host); err == nil {
+		h = parsed
+	}
+	h = strings.ToLower(strings.Trim(h, "[]"))
+	return h == "127.0.0.1" || h == "localhost" || h == "::1"
 }
 
 func (h *handler) serveWorldData(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-cache")
+	if !isLocalLoopbackHost(r.Host) {
+		if r.Body != nil {
+			_, _ = io.Copy(io.Discard, io.LimitReader(r.Body, 4<<20))
+		}
+		http.Error(w, "仅允许本机回环访问", http.StatusForbidden)
+		return
+	}
 	if h.dataDir == "" {
 		http.Error(w, "本机数据目录不可用", http.StatusServiceUnavailable)
 		return
@@ -163,6 +207,11 @@ func (h *handler) serveDataBlob(w http.ResponseWriter, r *http.Request, name str
 	case http.MethodPut:
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBlobBytes))
 		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				http.Error(w, "块体超出大小上限", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "读取请求体失败", http.StatusBadRequest)
 			return
 		}
@@ -275,7 +324,11 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 				items = []kvListItem{}
 			}
 			sort.Slice(items, func(i, j int) bool { return items[i].Key < items[j].Key })
-			out, _ := json.Marshal(items)
+			out, merr := json.Marshal(items)
+			if merr != nil {
+				http.Error(w, "序列化失败", http.StatusInternalServerError)
+				return
+			}
 			_, _ = w.Write(out)
 			return
 		}
@@ -283,7 +336,11 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 			keys = []string{}
 		}
 		sort.Strings(keys)
-		out, _ := json.Marshal(keys)
+		out, merr := json.Marshal(keys)
+		if merr != nil {
+			http.Error(w, "序列化失败", http.StatusInternalServerError)
+			return
+		}
 		_, _ = w.Write(out)
 		return
 	}
@@ -297,6 +354,11 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 	case http.MethodPut:
 		data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxKVBytes))
 		if err != nil {
+			var maxErr *http.MaxBytesError
+			if errors.As(err, &maxErr) {
+				http.Error(w, "记录超出大小上限", http.StatusRequestEntityTooLarge)
+				return
+			}
 			http.Error(w, "读取请求体失败", http.StatusBadRequest)
 			return
 		}

@@ -963,9 +963,17 @@ declare let auxOpen: any;
                 frame.contentWindow.postMessage({type:'globe-magic-view',options:G.MagicMap.globeOptions(appMain)},location.origin);
         }
     }
-    function bitmapFrom(rgba: any, w: any, h: any) {
-        const data = new ImageData(new Uint8ClampedArray(rgba.buffer || rgba), w, h);
-        return createImageBitmap(data, { imageOrientation:'flipY', colorSpaceConversion:'none' });
+    function bitmapFrom(rgba: ArrayBufferView | ArrayBuffer, w: number, h: number) {
+        let bytes: Uint8ClampedArray<ArrayBuffer>;
+        if (ArrayBuffer.isView(rgba)) {
+            bytes = rgba.buffer instanceof ArrayBuffer
+                ? new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength)
+                : new Uint8ClampedArray(new Uint8Array(rgba.buffer, rgba.byteOffset, rgba.byteLength));
+        } else {
+            bytes = new Uint8ClampedArray(rgba);
+        }
+        const data = new ImageData(bytes, w, h);
+        return createImageBitmap(data, { imageOrientation: 'flipY', colorSpaceConversion: 'none' });
     }
     const globeList = [['terrainMap', 'terrain', '地形与水系'], ['country', 'country', '国家疆域'], ['poi', 'poi', '兴趣点与奇观'], ['koppen', 'koppen', '柯本气候分类'], ['biome', 'biome', '生物群系'], ['culture', 'culture', '文明影响范围']];
     // 进入球体只加载地表。切换专题时在当前世界按需制图。
@@ -984,52 +992,59 @@ declare let auxOpen: any;
         const c = document.createElement('canvas');
         c.width = tw;
         c.height = th;
-        const x: any = c.getContext('2d')!;
-        x.drawImage(img, 0, 0);
-        img.close?.();
-        if (topic === 'terrain' || topic === 'compo' || topic === 'country' || topic === 'poi') {
-            const k = tw / d.W;
-            x.setTransform(k, 0, 0, k, 0, 0);
-            x.lineCap = 'round';
-            x.lineJoin = 'round';
-            if ((topic === 'country' || topic === 'poi') && map.paths?.borders?.country) {
-                const boundary = map.paths.borders.country;
-                x.strokeStyle = topic === 'poi' ? 'rgba(80,62,48,.45)' : 'rgba(60,45,38,.85)';
-                x.lineWidth = (topic === 'poi' ? 1.0 : 1.6) / k;
-                for (const world of G.MapView.lineCopies(d.W, boundary.west ?? 0, boundary.east ?? d.W, 0, d.W)) {
-                    x.setTransform(k, 0, 0, k, world * tw, 0);
-                    x.stroke(boundary);
-                }
+        try {
+            const x: any = c.getContext('2d');
+            if (!x) throw new Error('无法创建球体贴图画布');
+            x.drawImage(img, 0, 0);
+            img.close?.();
+            if (topic === 'terrain' || topic === 'compo' || topic === 'country' || topic === 'poi') {
+                const k = tw / d.W;
                 x.setTransform(k, 0, 0, k, 0, 0);
-            }
-            x.strokeStyle = '#4b8fc6';
-            const rp = map.riverPaths(null);
-            [0, 1].forEach((t: any) => [1, 2, 3, 4].forEach((i: any) => { x.lineWidth = (0.5 + i * 0.3) / k; x.stroke(rp.byTier[t].cls[i]); }));
-            map.strokeMeasuredRivers(x, rp, k);
-            if (topic === 'poi' || topic === 'country') {
-                x.setTransform(1, 0, 0, 1, 0, 0);
-                if (G.PoiRender && d.works && d.works.length) {
-                    G.PoiRender.drawWorks(x, { W: d.W, vx: 0, vy: 0, s: k, vw: tw, vh: th, lv: 1, copies: [0] }, d.works, { detailed: topic === 'poi', riverColor: '#4b8fc6' });
-                }
-                if (topic === 'poi' && G.MapIcons) {
-                    for (const n of d.naturals || []) {
-                        G.MapIcons.drawNatural(x, n.x * k, n.y * k, n.glyph || 'natPeak', n.col || '#2a7c6f', n.holyRel >= 0, 6.5);
+                x.lineCap = 'round';
+                x.lineJoin = 'round';
+                if ((topic === 'country' || topic === 'poi') && map.paths?.borders?.country) {
+                    const boundary = map.paths.borders.country;
+                    x.strokeStyle = topic === 'poi' ? 'rgba(80,62,48,.45)' : 'rgba(60,45,38,.85)';
+                    x.lineWidth = (topic === 'poi' ? 1.0 : 1.6) / k;
+                    for (const world of G.MapView.lineCopies(d.W, boundary.west ?? 0, boundary.east ?? d.W, 0, d.W)) {
+                        x.setTransform(k, 0, 0, k, world * tw, 0);
+                        x.stroke(boundary);
                     }
-                    for (const w of d.wonders || []) {
-                        if (w.now === 'lost') continue;
-                        const bm = G.DataWonders && G.DataWonders.BASES && G.DataWonders.BASES[w.base];
-                        G.MapIcons.drawWonder(x, w.x * k, w.y * k, (bm && bm.glyph) || 'wPalace', w.now, w.prestige || 70, 7.5);
+                    x.setTransform(k, 0, 0, k, 0, 0);
+                }
+                x.strokeStyle = '#4b8fc6';
+                const rp = map.riverPaths(null);
+                [0, 1].forEach((t: any) => [1, 2, 3, 4].forEach((i: any) => { x.lineWidth = (0.5 + i * 0.3) / k; x.stroke(rp.byTier[t].cls[i]); }));
+                map.strokeMeasuredRivers(x, rp, k);
+                if (topic === 'poi' || topic === 'country') {
+                    x.setTransform(1, 0, 0, 1, 0, 0);
+                    if (G.PoiRender && d.works && d.works.length) {
+                        G.PoiRender.drawWorks(x, { W: d.W, vx: 0, vy: 0, s: k, vw: tw, vh: th, lv: 1, copies: [0] }, d.works, { detailed: topic === 'poi', riverColor: '#4b8fc6' });
+                    }
+                    if (topic === 'poi' && G.MapIcons) {
+                        for (const n of d.naturals || []) {
+                            G.MapIcons.drawNatural(x, n.x * k, n.y * k, n.glyph || 'natPeak', n.col || '#2a7c6f', n.holyRel >= 0, 6.5);
+                        }
+                        for (const w of d.wonders || []) {
+                            if (w.now === 'lost') continue;
+                            const bm = G.DataWonders && G.DataWonders.BASES && G.DataWonders.BASES[w.base];
+                            G.MapIcons.drawWonder(x, w.x * k, w.y * k, (bm && bm.glyph) || 'wPalace', w.now, w.prestige || 70, 7.5);
+                        }
                     }
                 }
             }
+            if (topic === 'compo') {
+                x.resetTransform();
+                const symbols = await G.CompoMap.exportSymbols(appMain,tw,0,0,true);
+                if (appMain.data !== d) throw new DOMException('世界已切换', 'AbortError');
+                symbols(x,0,th);
+            }
+            return await createImageBitmap(c, { imageOrientation: 'flipY' });
+        } finally {
+            img.close?.();
+            c.width = 0;
+            c.height = 0;
         }
-        if (topic === 'compo') {
-            x.resetTransform();
-            const symbols = await G.CompoMap.exportSymbols(appMain,tw,0,0,true);
-            if (appMain.data !== d) throw new DOMException('世界已切换', 'AbortError');
-            symbols(x,0,th);
-        }
-        return createImageBitmap(c, { imageOrientation: 'flipY' });
     };
     async function sendGlobe(win: Window) {
         const d = appMain.data;
@@ -1038,7 +1053,13 @@ declare let auxOpen: any;
         const myGen = ++globeGen;
         const w = 4096, h = 2048; // 地表贴图 4K
         const a = await call('globeAssets', { w, h });
-        const [albedo, water, relief] = await Promise.all([bitmapFrom(a.albedo, w, h), bitmapFrom(a.water, w, h), bitmapFrom(a.relief, w, h)]);
+        const settled = await Promise.allSettled([bitmapFrom(a.albedo, w, h), bitmapFrom(a.water, w, h), bitmapFrom(a.relief, w, h)]);
+        const firstErr = settled.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+        if (firstErr) {
+            for (const r of settled) if (r.status === 'fulfilled') r.value.close();
+            throw firstErr.reason;
+        }
+        const [albedo, water, relief] = settled.map(r => (r as PromiseFulfilledResult<ImageBitmap>).value);
         if (myGen !== globeGen || appMain.data !== d || win !== (mainDollar('globeFrame') as HTMLIFrameElement | null)?.contentWindow) {
             for (const img of [albedo, water, relief]) img.close();
             return;

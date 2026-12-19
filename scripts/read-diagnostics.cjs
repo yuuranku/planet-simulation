@@ -210,7 +210,7 @@ function describe(buf, dir) {
         locate = symbols(dir, b);
     const related = rows.filter((r) => r.operationId === m.focus);
     const failed = related.filter((r) => r.level === 'error');
-    const first = kind === 'error' ? (m.focus ? failed[0] : failed.findLast((r) => r.lastAt === m.at)) : undefined;
+    const first = m.focus ? failed[0] : rows.findLast((r) => r.level === 'error');
     const title = (r) => codes[r.code][2] + ' ' + r.code;
     const out = [
         '星球推演 · ' + m.reportId + ' · ' + m.at,
@@ -219,12 +219,13 @@ function describe(buf, dir) {
         '载荷 ' + (b.payloadSha256 || '未知'),
         '证据 · ' +
             {
-                interruption: '疑似中断，前台推演未完成',
+                interruption: '疑似中断，前台操作未完成',
                 manual: '手动冻结，显示问题需复现',
                 error: '异常记录',
                 none: '最近操作'
             }[kind],
-        '相关首次失败 · ' + (first ? title(first) + ' ' + first.errorType : '未记录'),
+        '相关首次失败 · ' + (first ? title(first) + ' ' + first.errorType + ' ×' + first.count : '未记录'),
+        ...(kind === 'manual' && first ? ['异常与玩家反馈的因果关系尚未确认。'] : []),
         '操作时间线 · 截断 ' + m.dropped + '，窗口外 ' + m.omitted
     ];
     for (const r of rows) {

@@ -54,6 +54,7 @@ interface Recorder {
     worker(): Recorder;
     show(): void;
     desktop(): void;
+    finish(op: number): void;
 }
 declare global {
     interface Window {
@@ -227,15 +228,59 @@ declare global {
     let operation = 0,
         errors = 0,
         dirty = 0,
-        paused = false,
+        paused = true,
         busy = false,
         opened = false,
         memory = false,
         total = 0;
+    const preferenceKey = dbName + '-control';
+    type Control = { paused: boolean; epoch: number; clear: boolean };
+    let control: Control | undefined;
+    function readControl(): Control | undefined {
+        try {
+            const value = JSON.parse(localStorage.getItem(preferenceKey) || 'null');
+            if (value && typeof value.paused === 'boolean' && Number.isSafeInteger(value.epoch) && value.epoch >= 0 && typeof value.clear === 'boolean') return value;
+        } catch {}
+        return undefined;
+    }
+    function storeControl(value: Control): boolean {
+        try {
+            localStorage.setItem(preferenceKey, JSON.stringify(value));
+            control = value;
+            return true;
+        } catch { return false; }
+    }
+    control = readControl();
+    if (control) paused = control.paused || control.clear;
     let db: IDBDatabase | undefined, channel: BroadcastChannel | undefined;
     let selected: Session | undefined,
         history: Session[] = [];
     const frequencies = new Map<string, Row>();
+    const activeOperations = new Map<number, Code>();
+    const starts = new Set<Code>([
+        'GENERATION_STARTED', 'WORLD_SAVE_STARTED', 'IMPORT_STARTED', 'GLOBE_INIT',
+        'GLOBE_RUNNING', 'DRAFT_STARTED', 'MAP_LOAD_STARTED', 'IMAGE_EXPORT_STARTED',
+        'CITY_STARTED', 'STUDIO_STARTED', 'LIBRARY_STARTED'
+    ]);
+    const ends: Partial<Record<Code, Code[]>> = {
+        GENERATION_STARTED: ['GENERATION_FAILED', 'GENERATION_CANCELLED', 'GENERATION_READY'],
+        WORLD_SAVE_STARTED: [],
+        IMPORT_STARTED: ['IMPORT_DONE', 'IMPORT_FAILED'],
+        GLOBE_INIT: ['GLOBE_READY', 'GLOBE_FAILED'],
+        GLOBE_RUNNING: [],
+        DRAFT_STARTED: ['DRAFT_SAVED', 'DRAFT_FAILED'],
+        MAP_LOAD_STARTED: ['MAP_LOAD_DONE', 'MAP_LOAD_FAILED'],
+        IMAGE_EXPORT_STARTED: ['IMAGE_EXPORT_DONE', 'IMAGE_EXPORT_FAILED'],
+        CITY_STARTED: ['CITY_DONE', 'CITY_FAILED'],
+        STUDIO_STARTED: ['STUDIO_DONE', 'STUDIO_FAILED'],
+        LIBRARY_STARTED: ['LIBRARY_DONE', 'LIBRARY_FAILED']
+    };
+    function finish(op: number) {
+        if (!activeOperations.delete(op)) return;
+        current.active = Array.from(activeOperations.keys()).at(-1) || 0;
+        dirty++;
+        schedule();
+    }
     let lastProgress = 0,
         slowOperation = 0;
     function attach(source: string): Recorder {
@@ -322,16 +367,19 @@ declare global {
                 }
                 if (fingerprint) frequencies.set(fingerprint, r);
                 list.push(r);
-                if (code === 'GENERATION_STARTED') {
+                if (op && starts.has(code)) {
+                    activeOperations.set(op, code);
                     current.active = op;
                     slowOperation = 0;
                 }
+                const activeCode = activeOperations.get(op);
+                if (activeCode && ends[activeCode]?.includes(code)) finish(op);
                 if (code === 'GENERATION_STARTED' || code === 'GENERATION_PROGRESS') lastProgress = Date.now();
                 if (
                     ['GENERATION_FAILED', 'GENERATION_CANCELLED', 'GENERATION_READY'].includes(code) &&
                     current.active === op
                 )
-                    current.active = 0;
+                    finish(op);
                 dirty++;
                 if (r.level === 'error') {
                     if (selected?.incident === 'error' && !panel?.open) selected = undefined;
@@ -353,7 +401,7 @@ declare global {
                     )
                         notify(schema.codes[code][2]);
                 }
-                if (dirty >= 20 || r.level === 'error' || code === 'GENERATION_STARTED' || code === 'APP_BOOT')
+                if (dirty >= 20 || r.level === 'error' || starts.has(code) || code === 'APP_BOOT')
                     schedule();
             } catch {
                 /* Diagnostics never re-enter global error handling. */
@@ -368,6 +416,7 @@ declare global {
                 return id;
             },
             log,
+            finish,
             worker: () => attach('worker'),
             show: () => show(),
             desktop
@@ -430,7 +479,7 @@ declare global {
         budget = 5 * 1024 * 1024;
     let scheduled = false,
         writing = false,
-        epoch = 0;
+        epoch = control?.epoch || 0;
     // A transient per-tab receipt also survives reload if the browser aborted the final IDB transaction.
     let navigationReceipt: string | null = null;
     try {
@@ -459,6 +508,7 @@ declare global {
         slowOperation = 0;
         current.incident = 'none';
         current.active = 0;
+        activeOperations.clear();
         current.dropped = 0;
         frequencies.clear();
         history = [];
@@ -476,6 +526,14 @@ declare global {
                 sessions = tx.objectStore('sessions'),
                 events = tx.objectStore('events');
             const settings = tx.objectStore('settings');
+            // A pending clear survives storage failures and is applied before history is read.
+            const pending = boot ? readControl() : undefined;
+            if (pending?.clear) {
+                sessions.clear();
+                events.clear();
+                settings.clear();
+                settings.put({ paused: pending.paused, epoch: pending.epoch }, 'preferences');
+            }
             const config = settings.get('preferences'),
                 ends = settings.getAllKeys(),
                 catalog = sessions.getAll();
@@ -497,6 +555,12 @@ declare global {
                 writing = false;
                 opened = true;
                 if (boot) {
+                    if (!paused) api.log('APP_BOOT');
+                    const latest = readControl();
+                    if (pending?.clear && latest?.epoch === pending.epoch && latest.clear && latest.paused === pending.paused) {
+                        storeControl({ ...pending, clear: false });
+                        paused = pending.paused;
+                    }
                     history = previous.sort((a, b) => b.touched - a.touched);
                     if (!selected && history.length && current.incident === 'none') selected = history[0];
                     if (recovered && !paused) {
@@ -511,10 +575,16 @@ declare global {
             catalog.onsuccess = () => {
                 try {
                     const prefs = config.result;
-                    if (prefs) {
-                        paused = prefs.paused === true;
-                        if (!boot && epoch !== prefs.epoch) reset();
-                        epoch = prefs.epoch;
+                    if (boot) {
+                        const saved = readControl();
+                        paused = saved ? saved.paused || saved.clear || prefs?.paused === true : prefs ? prefs.paused === true : false;
+                        epoch = saved?.epoch || prefs?.epoch || 0;
+                        if (!saved && prefs) storeControl({ paused, epoch, clear: false });
+                    } else if (prefs) {
+                        const saved = readControl();
+                        paused = saved ? saved.paused || saved.clear : prefs.paused === true;
+                        if (epoch !== (saved?.epoch || prefs.epoch)) reset();
+                        epoch = saved?.epoch || prefs.epoch;
                     }
                     if (boot && paused) reset();
                     const headers: Header[] = catalog.result.filter(
@@ -573,7 +643,7 @@ declare global {
                             h.incident = 'none';
                             sessions.put(h, h.id);
                         }
-                        if (boot && h.incident !== 'none' && !live?.has(h.id)) {
+                        if (boot && !live?.has(h.id)) {
                             const req = events.get(h.id);
                             req.onsuccess = () => {
                                 try {
@@ -595,12 +665,28 @@ declare global {
         }
     }
     function preference(clear: boolean) {
+        if (!clear && control?.clear) {
+            message('持久历史仍待清空，请在存储恢复后重新打开页面。');
+            return;
+        }
         if (clear) reset();
         else {
             paused = !paused;
             current.active = 0;
-            if (!paused) api.log('APP_BOOT');
+            activeOperations.clear();
         }
+        epoch = clear ? Date.now() : epoch;
+        const next = { paused, epoch, clear: clear || !!control?.clear };
+        const savedControl = storeControl(next);
+        if (!savedControl) {
+            paused = true;
+            if (!db) {
+                message(clear ? '持久记录清空失败。已清空本次内存记录。' : '无法保存诊断偏好。记录已暂停。');
+                refreshStatus();
+                return;
+            }
+        }
+        if (savedControl && !clear && !paused) api.log('APP_BOOT');
         try {
             if (db) {
                 const tx = db.transaction(stores, 'readwrite'),
@@ -617,21 +703,41 @@ declare global {
                     tx.objectStore('sessions').clear();
                     tx.objectStore('events').clear();
                     settings.clear();
-                    epoch = Date.now();
                 }
                 settings.put({ paused, epoch }, 'preferences');
-                tx.onabort = fallback;
+                tx.onabort = () => {
+                    fallback();
+                    if (clear) message('持久记录清空失败。已清空本次内存记录，下次打开页面时将重试。');
+                };
                 tx.oncomplete = () => {
+                    if (clear && readControl()?.epoch === epoch) storeControl({ paused, epoch, clear: false });
                     channel?.postMessage({ paused, epoch });
                     refreshStatus();
+                    if (clear) message('诊断历史与本次记录已清空。');
+                    else if (!savedControl) message('本地控制存储不可用，已在诊断库中暂停记录。');
                 };
+            } else if (clear) {
+                message('持久记录尚未清空。已清空本次内存记录，数据库恢复后将重试。');
             }
         } catch {
             fallback();
+            if (clear) message('持久记录清空失败。已清空本次内存记录。');
         }
         refreshStatus();
     }
     async function open() {
+        G.addEventListener('storage', (ev) => {
+            if (ev.key !== preferenceKey) return;
+            const saved = readControl();
+            control = saved;
+            if (!saved) { paused = true; reset(); }
+            else {
+                if (saved.epoch !== epoch) reset();
+                epoch = saved.epoch;
+                paused = saved.paused || saved.clear;
+            }
+            refreshStatus();
+        });
         try {
             channel = new BroadcastChannel(dbName);
             channel.onmessage = ({ data }) => {
@@ -641,7 +747,7 @@ declare global {
                     epoch = data.epoch;
                     reset();
                 }
-                if (paused) current.active = 0;
+                if (paused) { current.active = 0; activeOperations.clear(); }
                 refreshStatus();
             };
         } catch {}
@@ -752,11 +858,8 @@ declare global {
             undefined
         );
         const focus =
-            s.incident === 'interruption' ? s.active : s.incident === 'error' ? lastError?.operationId || 0 : 0;
-        const first =
-            s.incident === 'error'
-                ? s.rows.find((r) => r.level === 'error' && (focus ? r.operationId === focus : r === lastError))
-                : undefined;
+            s.incident === 'interruption' ? s.active : lastError?.operationId || 0;
+        const first = s.rows.find((r) => r.level === 'error' && (focus ? r.operationId === focus : r === lastError));
         const center = s.incident === 'error' && lastError ? Date.parse(lastError.lastAt) : s.touched;
         const rows = s.rows.filter(
             (r) =>
@@ -782,9 +885,9 @@ declare global {
         const related = rows.filter((r) => focus && r.operationId === focus);
         const evidence =
             s.incident === 'interruption'
-                ? '疑似异常中断，前台推演未完成，原因未知'
+                ? '疑似异常中断，前台操作未完成，原因未知'
                 : s.incident === 'manual'
-                  ? '手动冻结最近操作'
+                  ? '玩家手动反馈，最近操作中的异常与反馈的因果关系尚未确认'
                   : s.incident === 'error'
                     ? '已记录异常，无法据此判断进程退出'
                     : '最近操作';
@@ -796,7 +899,8 @@ declare global {
             '构建 ' + (b.buildId || '未知'),
             evidence,
             first
-                ? '选中问题的首次失败  ' + label(first) + ' · ' + first.code + ' · ' + first.errorType
+                ? '首次相关异常  ' + first.code + ' · ' + first.errorType + ' · 同类 ' + first.count + ' 次'
+                  + (s.incident === 'manual' ? '，因果关系尚未确认' : '')
                 : '未记录到相关异常',
             ...related
                 .filter(
@@ -877,7 +981,7 @@ declare global {
             panel.innerHTML =
                 '<button id="diag-close" aria-label="关闭">关闭</button><h2 id="diag-title">帮助与反馈</h2>' +
                 '<p>只在本机记录版本、操作阶段和错误位置。诊断包不含存档、截图或文件路径，不会自动上传。</p>' +
-                '<select aria-label="选择诊断记录"></select><div><button id="diag-freeze">报告刚刚的问题</button> <button id="diag-export">导出诊断包</button></div>' +
+                '<select aria-label="选择诊断记录"></select><button id="diag-previous">查看上一次运行</button><div><button id="diag-freeze">报告刚刚的问题</button> <button id="diag-export">导出诊断包</button></div>' +
                 '<p role="status"></p><details><summary>预览报告摘要</summary><textarea readonly aria-label="报告摘要"></textarea></details>' +
                 '<button id="diag-copy">复制简要报告</button><p id="diag-space"></p><button id="diag-pause"></button> <button id="diag-clear">清空诊断记录</button>';
             document.body.append(panel);
@@ -885,6 +989,9 @@ declare global {
             on('#diag-close', () => {
                 if (typeof panel?.close === 'function') panel.close();
                 else panel?.removeAttribute('open');
+            });
+            on('#diag-previous', () => {
+                if (history[0]) { selected = history[0]; show(selected); }
             });
             on('#diag-freeze', () => {
                 selected = safe({ ...current, incident: 'manual', touched: Date.now() });
@@ -913,12 +1020,13 @@ declare global {
             };
         }
         const choice = source || selected || current;
+        panel.querySelector<HTMLButtonElement>('#diag-previous')!.disabled = !history.length;
         const select = panel.querySelector('select')!;
         select.replaceChildren(new Option('本次运行', 'current'));
         for (const h of history)
             select.add(
                 new Option(
-                    (h.incident === 'interruption' ? '疑似中断' : '历史异常') +
+                    (h.incident === 'interruption' ? '疑似中断' : h.incident === 'error' ? '历史异常' : '历史运行') +
                         ' · ' +
                         new Date(h.touched).toLocaleString(),
                     h.id
@@ -966,6 +1074,5 @@ declare global {
         document.body.append(box);
         if (!s) setTimeout(() => box.remove(), 12000);
     }
-    api.log('APP_BOOT');
     void open().catch(fallback);
 })(window);

@@ -46,7 +46,18 @@ interface CityMapCreateOptions {
     let worker: Worker | null = null, workerFailed = false, workerCrashCount = 0, jobs = 0;
     const pending = new Map<number, { signal?: AbortSignal | undefined; isCurrent?: (() => boolean) | undefined; resolve: (v: GeneratedCity) => void; reject: (e: unknown) => void; fallback: () => void }>();
     interface GeneratedCity { generated: unknown; cityPlan: unknown }
-    function generateCity(recipe: unknown, siteContext: unknown, seed: number, grid: unknown, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<GeneratedCity> {
+    async function generateCity(recipe: unknown, siteContext: unknown, seed: number, grid: unknown, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<GeneratedCity> {
+        const diag = globalThis.window?.PlanetDiagnostics, op = diag?.begin('CITY_STARTED');
+        try {
+            const result = await generateCityCore(recipe, siteContext, seed, grid, name, signal, isCurrent);
+            diag?.log('CITY_DONE', op);
+            return result;
+        } catch (error: unknown) {
+            if (!(error instanceof DOMException && error.name === 'AbortError')) diag?.log('CITY_FAILED', op, error);
+            throw error;
+        } finally { if (op) diag?.finish(op); }
+    }
+    function generateCityCore(recipe: unknown, siteContext: unknown, seed: number, grid: unknown, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<GeneratedCity> {
         const status = document.getElementById('city-map-status')!, started = Date.now();
         const tick = setInterval(() => {
             if (signal?.aborted || (isCurrent && !isCurrent())) {
@@ -75,7 +86,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711r7', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711r8', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
@@ -303,7 +314,7 @@ interface CityMapCreateOptions {
                 const plan = saved.cityPlan, points = [...plan.walls.flat(), ...plan.innerWalls.flat(),
                     ...[...plan.buildings, ...plan.landmarks, ...plan.towers, ...plan.plazas, ...plan.barbicans, ...plan.moats]
                         .flatMap(item => item.compoundPoints || item.plotPoints || item.points),
-                    ...plan.gates.flatMap((gate: any) => gate.towers.flat()), ...(plan.fortress?.clearancePoints || [])];
+                    ...plan.gates.flatMap((gate: { towers: unknown[][] }) => gate.towers.flat()), ...(plan.fortress?.clearancePoints || [])];
                 if (!points.length)
                     points.push(recipe.location);
                 bounds = { west: Infinity, east: -Infinity, north: Infinity, south: -Infinity };

@@ -59,7 +59,7 @@ window.addEventListener('message', e => {
 async function start(data, operation) {
   const diag = window.PlanetDiagnostics;
   if (typeof data.visible === 'boolean') latestHostVisible = data.visible;
-  let disposed = false, clouds = null, naturalSurface = null, celestial = null;
+  let disposed = false, clouds = null, naturalSurface = null, celestial = null, running = 0;
   const closeIncomingBitmaps = () => {
     for (const k of ['albedo', 'water', 'relief']) {
       if (data[k] && typeof data[k].close === 'function') { try { data[k].close(); } catch (_e) {} }
@@ -226,6 +226,7 @@ async function start(data, operation) {
   disposeGlobe = () => {
     if (disposed) return;
     disposed = true;
+    if (running) { diag?.finish(running); running = 0; }
     if (rafId) { cancelAnimationFrame(rafId); rafId = 0; queued = false; }
     resizeObserver.disconnect();
     document.removeEventListener('visibilitychange', draw);
@@ -271,6 +272,7 @@ async function start(data, operation) {
   if (data.magic) globeMagic = window.mountGlobeMagic({ world: data, places, planet, camera, controls, sky: celestial, draw, textures: themeTextures });
   window.WorldAtlasMapLoading?.ready();
   diag?.log('GLOBE_READY', operation);
+  running = diag?.begin('GLOBE_RUNNING') || 0;
   parent.postMessage({ type: 'globe-ready' }, TARGET_ORIGIN);
   } catch (err) {
     window.removeEventListener('pagehide', earlyDispose);

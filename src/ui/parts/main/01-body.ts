@@ -1,7 +1,7 @@
     'use strict';
     const mainDollar = (id: string): any => document.getElementById(id);
     const escMain = (x: any) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
-    const fmtPopMain = (n: any) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
+    const fmtPopMain = (n: number) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const SEASON_OVERLAYS = [['wind', '风向'], ['pressure', '气压'], ['currents', '冷暖洋流'], ['srivers', '季节河流']];
     const TOPICS = {
@@ -370,7 +370,7 @@
     function startWorker(operation?: number) {
         const log = workerLog = diagnosticsMain?.worker();
         try {
-            worker = new Worker('core/worker.js?build=1711r7');
+            worker = new Worker('core/worker.js?build=1711r8');
             log?.log('WORKER_CREATED');
         } catch (error) {
             log?.log('WORKER_ERROR', operation, error);

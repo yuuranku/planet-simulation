@@ -15,7 +15,7 @@ interface MapImportScope {
     const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
     const seaPercent = (m: { seaGray: number; bitDepth: number }) => m.seaGray * 100 / (2 ** m.bitDepth - 1);
     const meters = (value: number) => `${Math.round(value).toLocaleString('zh-CN')} 米`;
-    function landCount(d: any, m: any) {
+    function landCount(d: { gray?: Uint8Array | Uint16Array; histogram?: Uint32Array; histogramGray?: Uint8Array | Uint16Array }, m: { seaGray: number; bitDepth: number; invert: boolean }) {
         if (!d.gray)
             return null;
         if (d.histogramGray !== d.gray) {
@@ -27,7 +27,7 @@ interface MapImportScope {
             d.histogram = histogram;
             d.histogramGray = d.gray;
         }
-        return m.invert ? d.histogram[Math.ceil(m.seaGray)] : d.gray.length - d.histogram[Math.floor(m.seaGray) + 1];
+        return m.invert ? d.histogram![Math.ceil(m.seaGray)] : d.gray.length - d.histogram![Math.floor(m.seaGray) + 1];
     }
     function state(st: any) {
         let d = drafts.get(st);
@@ -77,7 +77,7 @@ interface MapImportScope {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise<any>((resolve, reject) => {
-            const worker = new Worker('app/image-import-worker.js?build=1711r7');
+            const worker = new Worker('app/image-import-worker.js?build=1711r8');
             let finished = false;
             const done = (error?: unknown, value?: unknown) => { if (finished)
                 return; finished = true; worker.terminate(); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };
@@ -195,7 +195,7 @@ interface MapImportScope {
                     d.grayPainted = gray;
                 }
                 else {
-                    const coverage = root.querySelector('[data-map-coverage]'), fraction = land / gray.length;
+                    const coverage = root.querySelector('[data-map-coverage]'), fraction = (land ?? 0) / gray.length;
                     if (coverage)
                         coverage.textContent = `预览陆地约 ${(fraction * 100).toFixed(1)}% · 水域约 ${((1 - fraction) * 100).toFixed(1)}% · 高程 ${meters(m.minElevation)} 至 ${meters(m.maxElevation)} · 亮青为内湖，金黄为小岛`;
                 }
@@ -365,6 +365,7 @@ interface MapImportScope {
         d.controller?.abort();
         d.controller = controller;
         d.pending = true;
+        const diag = globalThis.window?.PlanetDiagnostics, op = diag?.begin('MAP_LOAD_STARTED');
         try {
             message(st, '正在按世界设置适配高度图…');
             const blob = await G.WorldAssets.get(m.source.asset.hash);
@@ -381,8 +382,14 @@ interface MapImportScope {
             d.gray = result.gray;
             d.failed = false;
             d.message = '已处理：高度图已适配世界设置。';
+            diag?.log('MAP_LOAD_DONE', op);
+        }
+        catch (error: unknown) {
+            if (!(error instanceof DOMException && error.name === 'AbortError')) diag?.log('MAP_LOAD_FAILED', op, error);
+            throw error;
         }
         finally {
+            if (op) diag?.finish(op);
             if (serial === d.serial) {
                 d.pending = false;
                 d.controller = null;

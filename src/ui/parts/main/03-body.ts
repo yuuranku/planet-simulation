@@ -860,6 +860,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 diagnosticsMain?.log('WORLD_LINK_PUT_FAILED', op, error);
                 return null;
             }),
+            unlinkBeforeWrite: (k: unknown) => tx('readwrite', (s: IDBObjectStore) => {
+                s.delete(fileLegacyKey(k));
+                return s.delete(fileHandleKey(k));
+            }),
             del: async (k: any, keepLegacy?: boolean) => {
                 const vk = fileHandleKey(k), lk = fileLegacyKey(k);
                 await tx('readwrite', (s: any) => s.delete(vk)).catch(() => null);
@@ -914,6 +918,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     const secs = (ms: number): number => Math.max(1, Math.round(ms / 1000));
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
     async function exportWorld(rec: ExportRecordMain, mode?: string, extra?: unknown, op = diagnosticsMain?.begin('WORLD_SAVE_STARTED')) {
+        try { return await exportWorldCore(rec, mode, extra, op); }
+        finally { if (op) diagnosticsMain?.finish(op); }
+    }
+    async function exportWorldCore(rec: ExportRecordMain, mode?: string, extra?: unknown, op?: number) {
         let data: Awaited<ReturnType<typeof worldFile>>;
         try {
             data = await worldFile(rec, extra, op);
@@ -961,6 +969,15 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 diagnosticsMain?.log('WORLD_PICK', op);
                 const h = await window.showSaveFilePicker({ suggestedName: `${safeName}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
                 picked = true;
+                // A failed new association must never leave the previous destination active.
+                // Commit the unlink before touching the newly selected file.
+                try { await files.unlinkBeforeWrite(rec); }
+                catch (error: unknown) {
+                    diagnosticsMain?.log('WORLD_LINK_PUT_FAILED', op, error);
+                    toastMain('无法解除旧保存位置，本次未写入新文件。请检查本机存储后重试。', 8000);
+                    if (op) diagnosticsMain?.finish(op);
+                    return false;
+                }
                 await writeHandle(h, blob, op);
                 const linkedKey = await files.set(rec, h, op);
                 if (linkedKey !== null) diagnosticsMain?.log('WORLD_LINKED', op);
@@ -983,6 +1000,15 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 if (!(window as any).AndroidDownload)
                     toastMain(`未能在所选位置完成保存，已发起浏览器下载，请检查下载结果。${tail}`, 8000);
                 return true;
+            }
+        }
+        if (mode === 'saveAs') {
+            try { await files.unlinkBeforeWrite(rec); }
+            catch (error: unknown) {
+                diagnosticsMain?.log('WORLD_LINK_PUT_FAILED', op, error);
+                toastMain('无法解除旧保存位置，本次未发起下载。请检查本机存储后重试。', 8000);
+                if (op) diagnosticsMain?.finish(op);
+                return false;
             }
         }
         requestDownload();
@@ -1021,7 +1047,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         }
         mainDollar('importFile').click();
     }
-    function bindPersonToWorld(person: any, key: any) {
+    function bindPersonToWorld(person: any, key: string) {
         return G.Life.validateRecord({ ...person, worldKey: key, request: person.request ? { ...person.request, worldKey: key } : person.request }, key);
     }
     async function importWorld(fileObj: Blob, handle?: unknown) {
@@ -1069,6 +1095,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             diagnosticsMain?.log('IMPORT_FAILED', op, e);
             toastMain('导入失败：' + e.message, 8000);
         }
+        finally { if (op) { diagnosticsMain?.log('IMPORT_DONE', op); diagnosticsMain?.finish(op); } }
     }
     function readDraftLinksMain(): Record<string, string> {
         try {
@@ -1259,7 +1286,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             const op = diagnosticsMain?.begin('WORLD_SAVE_STARTED');
             const rec = await saveWorld(true, undefined, undefined, undefined, op);
             if (rec)
-                exportWorld(rec, act === 'saveAs' ? 'saveAs' : undefined, undefined, op);
+                await exportWorld(rec, act === 'saveAs' ? 'saveAs' : undefined, undefined, op);
+            else if (op) diagnosticsMain?.finish(op);
         }
         if (act === 'import')
             pickImport();

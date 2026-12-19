@@ -1711,11 +1711,27 @@ interface WorldRepositoryScope {
         };
     }
 
+    async function diagnoseLibrary<T>(work: () => Promise<T>): Promise<T> {
+        const diag = globalThis.window?.PlanetDiagnostics, op = diag?.begin('LIBRARY_STARTED');
+        try {
+            const result = await work();
+            diag?.log('LIBRARY_DONE', op);
+            return result;
+        } catch (error: unknown) {
+            diag?.log('LIBRARY_FAILED', op, error);
+            throw error;
+        } finally { if (op) diag?.finish(op); }
+    }
     const api: WorldRepositoryApi = {
         DB_NAME, HASH_RE,
         worldIdFor, legacyIdentity, collectAssetHashes, collectPhotoIds, collectDraftIds,
-        buildEntityIndex, planDeletion, mirrorRecords, migrateLegacy, ensureNativePrimary, executeDeletion,
-        resumeDeletions, collectOrphans, estimateValueBytes, scanOrphans, purgeOrphans, crawlDatabases, detectNative,
+        buildEntityIndex, planDeletion,
+        mirrorRecords: (...args: Parameters<typeof mirrorRecords>) => diagnoseLibrary(() => mirrorRecords(...args)),
+        executeDeletion: (...args: Parameters<typeof executeDeletion>) => diagnoseLibrary(() => executeDeletion(...args)),
+        migrateLegacy, ensureNativePrimary,
+        resumeDeletions, collectOrphans, estimateValueBytes, scanOrphans,
+        purgeOrphans: (...args: Parameters<typeof purgeOrphans>) => diagnoseLibrary(() => purgeOrphans(...args)),
+        crawlDatabases, detectNative,
         nativePutBlob, nativeGetBlob, nativeHeadBlob, nativeDeleteBlob, nativeListBlobs,
         nativePutKV, nativeGetKV, nativeDeleteKV, nativeListKV, nativeListKVWithValues,
         openDb, stats

@@ -1,5 +1,5 @@
     function handle(m: any, post: any) {
-        let prevCoastVersion: any;
+        let prevCoastVersion: number | undefined;
         try {
             if (m.natureKey != null && (!boundNature || boundNature.key !== m.natureKey || boundNature.world !== world ||
                 boundNature.current !== !!m.useCurrentNature || boundNature.config !== natureConfigKey(m.cfg))) {
@@ -64,7 +64,7 @@
                 }
                 else {
                     ++genEpoch;
-                    (generateWor as any)(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
+                    generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
                 }
             }
             else if (m.type === 'soloReroll') {
@@ -297,6 +297,131 @@
             }
             else if (m.type === 'route')
                 post({ type: 'route', id: m.id, data: world ? roadRoute(m.points, m.mode || 'walk', m.year) : null });
+            else if (m.type === 'estimateWorldPack') {
+                post({ type: 'estimateWorldPack', id: m.id, data: world ? estimateWorldPackSummary(world as Record<string, unknown>) : null });
+            }
+            else if (m.type === 'exportWorldPack') {
+                if (!world) throw Error('当前没有打开的世界');
+                if (!GWor.WorldPackage?.encodeFull || !GWor.WorldSnapshot) throw Error('完整世界数据包核心未加载');
+                const reqId = m.id;
+                const activeWorld = world as Record<string, unknown>;
+                const meta = {
+                    ...(m.meta as Record<string, unknown>),
+                    includeTerrain: true,
+                    onProgress: (stage: string, f: number) => post({ type: 'packProgress', id: reqId, stage, f }),
+                };
+                Promise.resolve(GWor.WorldPackage.encodeFull(activeWorld, meta, Array.isArray(m.cityLayouts) ? m.cityLayouts : [], GWor.WorldSnapshot, m.overlays))
+                    .then((blob: Blob) => {
+                        post({ type: 'exportWorldPack', id: reqId, blob });
+                    }, (error: unknown) => {
+                        post({
+                            type: 'error', id: reqId, requestType: 'exportWorldPack',
+                            message: error instanceof Error ? error.message : String(error),
+                            stack: error instanceof Error ? String(error.stack || error.message) : String(error),
+                        });
+                    });
+            }
+            else if (m.type === 'decodeWorldPack') {
+                if (!GWor.WorldPackage?.decodeFull || !GWor.WorldSnapshot) throw Error('完整世界数据包核心未加载');
+                const reqId = m.id;
+                Promise.resolve(GWor.WorldPackage.decodeFull(m.file, GWor.WorldSnapshot, {
+                    engineVersion: typeof m.engineVersion === 'string' ? m.engineVersion : undefined,
+                    rulesVersion: typeof m.rulesVersion === 'string' ? m.rulesVersion : undefined,
+                    onProgress: (stage: string, f: number) => post({ type: 'packProgress', id: reqId, stage, f }),
+                })).then((decoded: {
+                    world: Record<string, unknown>;
+                    cityLayouts: unknown[];
+                    overlays: unknown;
+                    manifest: unknown;
+                    state: unknown;
+                    assets: unknown[];
+                    record: unknown;
+                }) => {
+                    const token = ++stagedPackSeq;
+                    stagedPack = { token, world: decoded.world, manifest: decoded.manifest };
+                    post({
+                        type: 'decodeWorldPack',
+                        id: reqId,
+                        token,
+                        manifest: decoded.manifest,
+                        state: decoded.state,
+                        record: decoded.record,
+                        cityLayouts: decoded.cityLayouts,
+                        overlays: decoded.overlays,
+                        assets: decoded.assets,
+                    });
+                }, (error: unknown) => {
+                    post({
+                        type: 'error', id: reqId, requestType: 'decodeWorldPack',
+                        message: error instanceof Error ? error.message : String(error),
+                        stack: error instanceof Error ? String(error.stack || error.message) : String(error),
+                    });
+                });
+            }
+            else if (m.type === 'commitWorldPack') {
+                if (!stagedPack || stagedPack.token !== m.token) throw Error('待装载的世界数据包已过期，请重新导入');
+                const packedWorld = stagedPack.world;
+                stagedPack = null;
+                const cfg = m.cfg as Record<string, unknown>;
+                const earthReference = m.earthReference as Record<string, unknown> | undefined;
+                const terrainRaster = m.terrainRaster as Record<string, unknown> | undefined;
+                const prevPackCoastV = GWor.Noise.coastVersionOf ? GWor.Noise.coastVersionOf() : undefined;
+                const targetCoastV = earthReference || cfg['terrainInput'] ? 1 : cfg['terrainV'];
+                let packPublished = false;
+                try {
+                    ++genEpoch;
+                    editorNature = null;
+                    boundNature = null;
+                    abortStripJobs();
+                    GWor.Noise.setCoastVersion(targetCoastV);
+                    post({ type: 'progress', stage: '数据包 · 绑定图层与准备渲染', f: 0.92 });
+                    const nextWorld = hydrateWorldPack(packedWorld, cfg, earthReference, terrainRaster);
+                    publishWorld(nextWorld, post, 'ready');
+                    packPublished = true;
+                    post({ type: 'commitWorldPack', id: m.id });
+                    // 等待首帧瓦片与覆盖层补算空闲后再异步写入本机快照库，避免抢占首帧出图
+                    const snapshotSignature = typeof m.snapshotSignature === 'string' ? m.snapshotSignature : '';
+                    const earthCacheKey = typeof m.earthCacheKey === 'string' ? m.earthCacheKey : '';
+                    let pendingSave: (() => Promise<unknown>) | null = null;
+                    if (earthReference && earthCacheKey && GWor.EarthCache?.save) {
+                        const earthIdentity = String((earthReference as { identity?: unknown }).identity || '');
+                        if (earthIdentity) {
+                            const key = '1703r9:' + earthCacheKey + ':' + earthIdentity;
+                            pendingSave = () => GWor.EarthCache.save(key, nextWorld);
+                        }
+                    } else if (snapshotSignature && GWor.WorldSnapshot?.save) {
+                        const magicCfg = cfg['magic'] as { enabled?: boolean; terrain?: boolean } | undefined;
+                        if (!(magicCfg?.enabled && magicCfg.terrain) && !cfg['terrainInput'] && !cfg['creation'] && !cfg['humanEdit']) {
+                            pendingSave = () => GWor.WorldSnapshot.save(snapshotSignature, nextWorld);
+                        }
+                    }
+                    if (pendingSave) {
+                        const runSave = pendingSave;
+                        const scheduleSnapshotSave = (delayMs: number): void => {
+                            packSnapshotTimer = setTimeout(() => {
+                                packSnapshotTimer = null;
+                                if (world !== nextWorld) return;
+                                if (STRIP_JOBS.size > 0 || OVERLAY_TASKS.length > 0) {
+                                    scheduleSnapshotSave(1000);
+                                    return;
+                                }
+                                runSave().catch(() => {});
+                            }, delayMs);
+                        };
+                        scheduleSnapshotSave(2000);
+                    }
+                } finally {
+                    if (!packPublished && prevPackCoastV !== undefined) {
+                        GWor.Noise.setCoastVersion(prevPackCoastV);
+                    }
+                }
+            }
+            else if (m.type === 'discardWorldPack') {
+                if (stagedPack && (m.token === undefined || stagedPack.token === m.token)) {
+                    stagedPack = null;
+                }
+                post({ type: 'discardWorldPack', id: m.id });
+            }
             else if (m.type === 'personGenerate') {
                 if (!world || !world.history)
                     throw Error('请先载入该世界已有历史。');

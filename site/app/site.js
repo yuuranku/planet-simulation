@@ -31,7 +31,7 @@
         ['4', '世界推演', [['check', '检查世界'], ['history', '生成历史']]],
     ];
     const mapTools = [['globe', '球体', 'g-globe'], ['route', '路线', 'g-arrowplane'], ['measure', '测距', 'g-tally'], ['marker', '标记', 'g-cross'], ['inscribe', '嵌字', 'g-inscribe'], ['style', '风格', 'g-circles'], ['hover', '悬浮信息', 'g-eyeg'], ['info', '星球档案', 'g-alert'], ['layers', '辅助图层', 'g-layers']];
-    const worldActs = [['export', '保存到文件', 'g-boxarrow'], ['saveAs', '另存为', 'g-enter'], ['png', '导出地图', 'g-steps'], ['reseed', '换一颗星球', 'g-cycle10']];
+    const worldActs = [['export', '保存到文件', 'g-boxarrow'], ['saveAs', '另存为', 'g-enter'], ['exportPack', '完整数据包', 'g-boxarrow'], ['png', '导出地图', 'g-steps'], ['reseed', '换一颗星球', 'g-cycle10']];
     const historyTools = [['tlPowerBtn', '国力', 'g-steps'], ['tlWar', '战事', 'g-burst'], ['tlRiverBtn', '世系', 'g-waves'], ['tlPeople', '人物', 'g-head'], ['tlRows', '脉络', 'g-tally'], ['tlPrefix', '去前缀', 'g-diamond']];
     const codeOf = (groups, key) => { for (const [g, , list] of groups) {
         const i = list.findIndex(([k]) => k === key);
@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1711' + worldHash;
+            engine.src = 'engine/index.html?v=1711r8' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -1063,7 +1063,7 @@
         if (job !== operation)
             return;
         if ((world || draft || operation.action === 'create' || operation.action === 'import') &&
-            !operation.started && context !== 'boot' && context !== 'generation') {
+            (!operation.started || operation.action === 'import') && context !== 'boot' && context !== 'generation') {
             job = null;
             failure = null;
             setWorkspace(operation.previous);

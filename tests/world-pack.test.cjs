@@ -138,3 +138,145 @@ test("引擎版本不符时拒绝装载；缺少编解码核心时明确报错",
         /编解码核心未加载/
     );
 });
+
+test("完整数据包扩展：state、记录元数据、附带原图资产、photo.mime 与坏块校验", async () => {
+    const sb = loadPack();
+    const { zipSync, unzipSync } = require("fflate");
+    const crypto = require("node:crypto");
+    const assetBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+    const assetHash = crypto.createHash("sha256").update(assetBytes).digest("hex");
+    const state = { seed: 424242, grid: "small", earthReference: false };
+    const progressLog = [];
+    const blob = await sb.WorldPackage.encodeFull(
+        sampleWorld(),
+        {
+            ...META,
+            state,
+            name: "苍梧测试星",
+            summary: "12 国 · 40 省",
+            created: 1730000000000,
+            ms: 2345,
+            builtin: false,
+            worldKey: "k-test",
+            assets: [{ hash: assetHash, mime: "image/png", blob: new Blob([assetBytes], { type: "image/png" }) }],
+            onProgress: (stage, f) => progressLog.push({ stage, f })
+        },
+        CITIES,
+        sb.WorldSnapshot,
+        {
+            ...OVERLAYS,
+            photos: [{ id: "photo-9", mime: "image/webp", blob: new Blob(["RIFF1234WEBPbody"], { type: "image/webp" }) }]
+        }
+    );
+    assert.ok(progressLog.length >= 3, "打包应回调多段进度");
+    assert.equal(progressLog[progressLog.length - 1].f, 1);
+
+    const out = await sb.WorldPackage.decodeFull(blob, sb.WorldSnapshot, {
+        engineVersion: META.engineVersion,
+        rulesVersion: META.rulesVersion
+    });
+    assert.deepEqual(plain(out.state), state);
+    assert.equal(out.record.name, "苍梧测试星");
+    assert.equal(out.record.summary, "12 国 · 40 省");
+    assert.equal(out.record.ms, 2345);
+    assert.equal(out.assets.length, 1);
+    assert.equal(out.assets[0].hash, assetHash);
+    assert.equal(out.assets[0].mime, "image/png");
+    assert.deepEqual(Array.from(new Uint8Array(await out.assets[0].blob.arrayBuffer())), Array.from(assetBytes));
+    assert.equal(out.overlays.photos[0].mime, "image/webp");
+
+    // 篡改 state.json 与附带资产必须精准报出块路径
+    const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+    assert.ok(files["state.json"]);
+    assert.ok(files[`assets/${assetHash}.bin`]);
+    const evilStateFiles = { ...files, "state.json": Uint8Array.from(files["state.json"]) };
+    evilStateFiles["state.json"][0] ^= 0x20;
+    await assert.rejects(
+        sb.WorldPackage.decodeFull(new Blob([zipSync(evilStateFiles)]), sb.WorldSnapshot),
+        /state\.json/
+    );
+    const evilAssetFiles = { ...files, [`assets/${assetHash}.bin`]: Uint8Array.from(files[`assets/${assetHash}.bin`]) };
+    evilAssetFiles[`assets/${assetHash}.bin`][0] ^= 0xff;
+    await assert.rejects(
+        sb.WorldPackage.decodeFull(new Blob([zipSync(evilAssetFiles)]), sb.WorldSnapshot),
+        new RegExp(`assets/${assetHash}\\.bin`)
+    );
+});
+
+test("includeTerrain 含地形对象 P 与单图重摇字段往返（函数安全剥离、大数组无损）", async () => {
+    const sb = loadPack();
+    const w = sampleWorld();
+    const elev = new Float32Array(20000);
+    elev[100] = 3210.5;
+    w.P = {
+        W: 200,
+        H: 100,
+        elev,
+        maxE: 3210.5,
+        minE: -4200,
+        upsample: () => {},
+        downsample: () => {}
+    };
+    w.soloSoil = { type: new Uint8Array([1, 2, 3]) };
+    w.cultureTheme = { cultures: [{ name: "云梦" }] };
+
+    const blob = await sb.WorldPackage.encodeFull(w, { ...META, includeTerrain: true }, [], sb.WorldSnapshot);
+    const out = await sb.WorldPackage.decodeFull(blob, sb.WorldSnapshot, { engineVersion: META.engineVersion });
+    assert.ok(out.world.P, "开启 includeTerrain 后必须保留 P");
+    assert.equal(out.world.P.W, 200);
+    assert.equal(out.world.P.H, 100);
+    assert.ok(out.world.P.elev instanceof Float32Array);
+    assert.equal(out.world.P.elev[100], 3210.5);
+    assert.equal(out.world.P.upsample, undefined, "函数字段应被安全剥离，由装载侧重绑");
+    assert.deepEqual(plain(out.world.cultureTheme), { cultures: [{ name: "云梦" }] });
+});
+
+test("回归：未展开懒加载军事日志的世界直接导出数据包不丢失战役与部队", async () => {
+    const sb = loadPack();
+    const firstPack = await sb.WorldPackage.encodeFull(sampleWorld(), META, [], sb.WorldSnapshot);
+    const loaded = await sb.WorldPackage.decodeFull(firstPack, sb.WorldSnapshot);
+    // 此时军事日志处于懒加载状态，mil.campaigns 仍是空占位 []
+    assert.deepEqual(plain(loaded.world.Hc.Pol.military.campaigns), []);
+
+    // 不展开历史面板，直接对 loaded.world 二次导出数据包
+    const secondPack = await sb.WorldPackage.encodeFull(loaded.world, META, [], sb.WorldSnapshot);
+    const reloaded = await sb.WorldPackage.decodeFull(secondPack, sb.WorldSnapshot);
+    await sb.WorldSnapshot.history(reloaded.world.Hc.Pol.military);
+    assert.deepEqual(plain(reloaded.world.Hc.Pol.military.campaigns), [{ id: "c1" }]);
+    assert.deepEqual(plain(reloaded.world.Hc.Pol.military.armies), [{ id: "a1" }]);
+});
+
+test("peekSchema 极速分流数据包与旧配方包；规则版本不符时拒绝装载", async () => {
+    const sb = loadPack();
+    const { zipSync, strToU8 } = require("fflate");
+    const packBlob = await sb.WorldPackage.encodeFull(sampleWorld(), META, [], sb.WorldSnapshot);
+    assert.equal(await sb.WorldPackage.peekSchema(packBlob), "planet-world-pack");
+
+    // 模拟一个大于 64 KiB 的旧配方包 ZIP，验证尾读中央目录分流准确
+    const bigPayload = new Uint8Array(90000);
+    bigPayload[0] = 42;
+    const recipeZip = new Blob([zipSync({
+        "world.json": strToU8(JSON.stringify({ schema: "planet-forge-world", format: 5 })),
+        "assets/0000000000000000000000000000000000000000000000000000000000000000.bin": [bigPayload, { level: 0 }]
+    })]);
+    assert.equal(await sb.WorldPackage.peekSchema(recipeZip), "planet-forge-world");
+    assert.equal(await sb.WorldPackage.peekSchema(new Blob(["not-a-zip"])), null);
+
+    await assert.rejects(
+        sb.WorldPackage.decodeFull(packBlob, sb.WorldSnapshot, { engineVersion: META.engineVersion, rulesVersion: "other-rules" }),
+        /规则版本/
+    );
+});
+
+test("回归：大条目数（3000 分块）数据包采用零递归迭代解包，不触发 Worker 调用栈溢出", async () => {
+    const sb = loadPack();
+    const w = sampleWorld();
+    // 构造 3000 个军事日志分块（192000 条极简效果记录 / 64 或大量战役分块），超过 Web Worker 调用栈递归上限
+    w.Hc.Pol.military.campaigns = Array.from({ length: 192000 }, (_, i) => i);
+    const blob = await sb.WorldPackage.encodeFull(w, META, [], sb.WorldSnapshot);
+    const out = await sb.WorldPackage.decodeFull(blob, sb.WorldSnapshot, { engineVersion: META.engineVersion });
+    assert.ok(out.manifest.chunks.length >= 3000, `应有 >=3000 个分块，实际 ${out.manifest.chunks.length}`);
+    await sb.WorldSnapshot.history(out.world.Hc.Pol.military);
+    assert.equal(out.world.Hc.Pol.military.campaigns.length, 192000);
+    assert.equal(out.world.Hc.Pol.military.campaigns[191999], 191999);
+});

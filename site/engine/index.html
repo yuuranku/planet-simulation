@@ -16,7 +16,7 @@
   <link rel="stylesheet" href="app/depth.css?build=1703r1">
   <link rel="stylesheet" href="app/left-dock.css?build=1703r1">
   <link rel="stylesheet" href="app/creation-studio.css?build=1711r8">
-  <link rel="stylesheet" href="app/export-studio.css?build=1703r1">
+  <link rel="stylesheet" href="app/export-studio.css?build=1711r8">
   <link rel="stylesheet" href="town/town.css?build=1703r1">
   <script src="../app/viewport.js?v=1703r2"></script>
   <script src="app/mobile.js?build=1711r8"></script>
@@ -151,11 +151,12 @@
     <button data-act="wizard">创建世界…</button>
     <button data-act="studio">编辑地图<small>切到哪张图就改哪张：地形、国家、省份、文化、城市、道路</small></button>
     <button data-act="reseed">同样设定，换一颗星球</button>
-    <button data-act="png">导出地图…<small>高程图、专题图、透明图层</small></button>
+    <button data-act="png">导出地图…<small>高程图、专题图、透明图层、完整数据包</small></button>
     <button data-act="share">复制分享链接</button>
     <button data-act="export">保存到世界文件<small id="menuFile">设置 + 改名 + 标记，打开时重新推演</small></button>
     <button data-act="saveAs">世界文件另存为…<small>自选保存位置</small></button>
-    <button data-act="import">导入世界文件…</button>
+    <button data-act="exportPack">导出完整数据包…<small>完整快照 + 城图 + 照片，导入免推演</small></button>
+    <button data-act="import">导入世界文件…<small>支持 .planet.zip 与完整数据包</small></button>
   </div>
 
   <!-- 推演进度 -->
@@ -355,6 +356,6 @@
   <script src="app/map-layer-export.js?build=1703r1"></script>
   <script src="app/export-studio.js?build=1711r8"></script>
   <script src="app/left-dock.js?build=1703r1"></script>
-<script src="../app/engine-bridge.js?v=1711"></script>
+<script src="../app/engine-bridge.js?v=1711r8"></script>
 </body>
 </html>

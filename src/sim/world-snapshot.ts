@@ -10,6 +10,7 @@ interface SnapshotMilitary {
 }
 
 interface SnapshotRoot {
+    P?: unknown;
     K?: unknown;
     Cl?: unknown;
     Hy?: unknown;
@@ -18,7 +19,19 @@ interface SnapshotRoot {
     Hc?: { Pol?: { military?: SnapshotMilitary }; [key: string]: unknown };
     generationMs?: unknown;
     M?: unknown;
+    authoredGeography?: unknown;
+    potential?: unknown;
+    soloSoil?: unknown;
+    cultureTheme?: unknown;
+    languageTheme?: unknown;
+    religionTheme?: unknown;
+    terrainBase?: unknown;
+    _soloBackup?: unknown;
     [key: string]: unknown;
+}
+
+interface SnapshotSerializeOptions {
+    includeTerrain?: boolean;
 }
 
 interface SnapshotPacked {
@@ -65,8 +78,9 @@ interface WorldSnapshotApi {
     remove(signature: string): Promise<void>;
     history(military: SnapshotMilitary | undefined): Promise<void> | null;
     registerHistory(military: SnapshotMilitary, archives: Record<string, Blob[]>): void;
+    archiveStats(military: SnapshotMilitary | undefined): { chunks: number; bytes: number; campaignChunks: number } | null;
     fingerprint(parts: unknown): string;
-    serialize(world: SnapshotRoot): Promise<SnapshotSerialized>;
+    serialize(world: SnapshotRoot, options?: SnapshotSerializeOptions): Promise<SnapshotSerialized>;
     deserialize(parts: SnapshotSerialized): Promise<SnapshotRoot>;
 }
 
@@ -463,10 +477,15 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
         return world;
     }
 
-    async function buildParts(world: SnapshotRoot): Promise<SnapshotParts> {
+    async function buildParts(world: SnapshotRoot, options?: SnapshotSerializeOptions): Promise<SnapshotParts> {
         const mil = world.Hc?.Pol?.military;
         const root: Record<string, unknown> = { K: world.K, Cl: world.Cl, Hy: world.Hy, Cv: world.Cv, historyCv: world.historyCv, Hc: world.Hc, generationMs: world.generationMs };
         if (world.M !== undefined) root['M'] = world.M;
+        if (options?.includeTerrain) {
+            for (const extra of ['P', 'authoredGeography', 'potential', 'soloSoil', 'cultureTheme', 'languageTheme', 'religionTheme', 'terrainBase', '_soloBackup'] as const) {
+                if (world[extra] !== undefined) root[extra] = world[extra];
+            }
+        }
         const arrays: ArrayBufferView[] = [], packed: SnapshotPacked[] = [], archives: Record<string, Blob[]> = {};
         const exclude = new Set<object>();
         if (mil) for (const name of LOGS) { const v = mil[name]; if (v && typeof v === 'object') exclude.add(v); }
@@ -482,18 +501,39 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
             packed[i] = { type: value.constructor.name, bytes: await compress(new Blob([value as BlobPart])) };
         });
         if (mil) {
-            for (const name of LOGS) {
-                const rows = Array.isArray(mil[name]) ? mil[name] as unknown[] : [];
-                const size = name === 'campaigns' ? 64 : 1024;
-                const chunks: Blob[] = archives[name] = [];
-                for (let i = 0; i < rows.length; i += size) chunks.push(await compress(new Blob([JSON.stringify(rows.slice(i, i + size))])));
+            let pending = lazyHistory.get(mil);
+            if (pending?.job) {
+                await pending.job;
+                pending = lazyHistory.get(mil);
+            }
+            if (pending) {
+                for (const name of LOGS) {
+                    if (pending.nativeArchives) {
+                        const hashes = pending.nativeArchives[name] ?? [];
+                        const chunks: Blob[] = archives[name] = [];
+                        for (const hash of hashes) {
+                            const blob = await nativeGetBlob(hash);
+                            if (!blob) throw new Error('缺少本机快照历史分块，无法完整导出：' + hash);
+                            chunks.push(blob);
+                        }
+                    } else {
+                        archives[name] = [...(pending.archives?.[name] ?? [])];
+                    }
+                }
+            } else {
+                for (const name of LOGS) {
+                    const rows = Array.isArray(mil[name]) ? mil[name] as unknown[] : [];
+                    const size = name === 'campaigns' ? 64 : 1024;
+                    const chunks: Blob[] = archives[name] = [];
+                    for (let i = 0; i < rows.length; i += size) chunks.push(await compress(new Blob([JSON.stringify(rows.slice(i, i + size))])));
+                }
             }
         }
         return { body, packed, archives };
     }
 
-    async function serialize(world: SnapshotRoot): Promise<SnapshotSerialized> {
-        const parts = await buildParts(world);
+    async function serialize(world: SnapshotRoot, options?: SnapshotSerializeOptions): Promise<SnapshotSerialized> {
+        const parts = await buildParts(world, options);
         return { bodyEncoded: encodeGraph(parts.body), packed: parts.packed, archives: parts.archives };
     }
 
@@ -561,6 +601,29 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
         lazyHistory.set(military, { archives });
     }
 
+    function archiveStats(military: SnapshotMilitary | undefined): { chunks: number; bytes: number; campaignChunks: number } | null {
+        if (!military) return null;
+        const pending = lazyHistory.get(military);
+        if (!pending) return null;
+        let chunks = 0;
+        let bytes = 0;
+        let campaignChunks = 0;
+        for (const name of LOGS) {
+            if (pending.nativeArchives) {
+                const list = pending.nativeArchives[name] ?? [];
+                chunks += list.length;
+                if (name === 'campaigns') campaignChunks += list.length;
+                bytes += list.length * 40 * 1024;
+            } else {
+                const list = pending.archives?.[name] ?? [];
+                chunks += list.length;
+                if (name === 'campaigns') campaignChunks += list.length;
+                for (const blob of list) bytes += blob.size;
+            }
+        }
+        return { chunks, bytes, campaignChunks };
+    }
+
     function history(military: SnapshotMilitary | undefined): Promise<void> | null {
         if (!military) return null;
         const pending = lazyHistory.get(military);
@@ -592,6 +655,6 @@ type SnapshotArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
         return 'fnv1a-' + h.toString(36) + '-' + text.length.toString(36);
     }
 
-    const api: WorldSnapshotApi = { save, read, remove, history, registerHistory, fingerprint, serialize, deserialize };
+    const api: WorldSnapshotApi = { save, read, remove, history, registerHistory, archiveStats, fingerprint, serialize, deserialize };
     G.WorldSnapshot = api;
 })(typeof self !== 'undefined' ? self : window);

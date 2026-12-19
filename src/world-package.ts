@@ -1,5 +1,5 @@
 /* 世界输入包包含推演设置、原始图纸和人物记录。 */
-import { zip, Unzip, UnzipInflate, strToU8, strFromU8, type Zippable, type Unzipped } from "fflate";
+import { zip, zipSync, Inflate, inflateSync, Unzip, UnzipInflate, strToU8, strFromU8, type Zippable, type Unzipped } from "fflate";
 
 const LIMIT = 160 * 1024 * 1024;
 const FORMAT = 5;
@@ -367,7 +367,7 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
 const PACK_LIMIT = 1024 * 1024 * 1024;
 const PACK_FORMAT = 1;
 const PACK_SCHEMA = "planet-world-pack";
-const PACK_ALLOWED = /^(manifest\.json|body\.json|overlays\.json|packed\/\d+\.bin|archives\/[a-z]+-\d+\.bin|cities\/\d+\.json|photos\/\d+\.bin)$/;
+const PACK_ALLOWED = /^(manifest\.json|body\.json|state\.json|overlays\.json|packed\/\d+\.bin|archives\/[a-z]+-\d+\.bin|cities\/\d+\.json|photos\/\d+\.bin|assets\/[a-f0-9]{64}\.bin)$/;
 const HASH64 = /^[a-f0-9]{64}$/;
 
 interface SnapshotSerializedLike {
@@ -377,7 +377,7 @@ interface SnapshotSerializedLike {
 }
 
 interface SnapshotCodecLike {
-    serialize(world: Record<string, unknown>): Promise<SnapshotSerializedLike>;
+    serialize(world: Record<string, unknown>, options?: { includeTerrain?: boolean }): Promise<SnapshotSerializedLike>;
     deserialize(parts: SnapshotSerializedLike): Promise<Record<string, unknown>>;
 }
 
@@ -392,6 +392,22 @@ export interface PackCityLayout {
 export interface PackPhoto {
     id: string;
     blob: Blob;
+    mime?: string;
+}
+
+export interface PackAsset {
+    hash: string;
+    mime: string;
+    blob: Blob;
+}
+
+export interface PackRecordMeta {
+    name?: string;
+    summary?: string;
+    created?: number;
+    ms?: number | null;
+    builtin?: boolean;
+    worldKey?: string;
 }
 
 export interface PackOverlays {
@@ -412,10 +428,14 @@ export interface PackOverlaysResult {
     photos: PackPhoto[];
 }
 
-export interface PackMeta {
+export interface PackMeta extends PackRecordMeta {
     engineVersion: string;
     rulesVersion: string;
     signature?: string;
+    state?: unknown;
+    assets?: PackAsset[];
+    includeTerrain?: boolean;
+    onProgress?: (stage: string, fraction: number) => void;
 }
 
 interface PackChunk {
@@ -424,7 +444,7 @@ interface PackChunk {
     size: number;
 }
 
-interface PackManifest {
+export interface PackManifest {
     schema: string;
     format: number;
     engineVersion: string;
@@ -434,12 +454,113 @@ interface PackManifest {
     archives: Record<string, number>;
     chunks: PackChunk[];
     cityLayouts: { worldId: string; cityId: string; path: string }[];
-    overlays: { path: string; photos: { id: string; path: string }[] } | null;
+    overlays: { path: string; photos: { id: string; path: string; mime?: string }[] } | null;
+    statePath?: string | null;
+    assets?: { hash: string; mime: string; path: string }[];
+    record?: PackRecordMeta | null;
+    exported?: number;
+}
+
+export interface DecodeFullOptions {
+    engineVersion?: string;
+    rulesVersion?: string;
+    onProgress?: (stage: string, fraction: number) => void;
+}
+
+export interface DecodeFullResult {
+    world: Record<string, unknown>;
+    cityLayouts: PackCityLayout[];
+    overlays: PackOverlaysResult | null;
+    manifest: PackManifest;
+    state: unknown;
+    assets: PackAsset[];
+    record: PackRecordMeta | null;
 }
 
 async function sha256Hex(bytes: Uint8Array): Promise<string> {
     const digest = await crypto.subtle.digest("SHA-256", bytes as BufferSource);
     return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, "0")).join("");
+}
+
+function readU16LE(view: Uint8Array, offset: number): number {
+    return view[offset] | (view[offset + 1] << 8);
+}
+
+function readU32LE(view: Uint8Array, offset: number): number {
+    return (view[offset] | (view[offset + 1] << 8) | (view[offset + 2] << 16) | (view[offset + 3] << 24)) >>> 0;
+}
+
+// 极速探测 ZIP 清单中的 schema，只读取尾部的中央目录与清单 JSON（几 KB），避免在分流判断时把百兆数据包整文件读入内存。
+export async function peekSchema(file: Blob): Promise<string | null> {
+    try {
+        if (!file || file.size < 22) return null;
+        const tailLen = Math.min(file.size, 65557);
+        const tailStart = file.size - tailLen;
+        const tail = new Uint8Array(await file.slice(tailStart, file.size).arrayBuffer());
+        let eocdPos = -1;
+        for (let i = tail.byteLength - 22; i >= 0; i--) {
+            if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 0x05 && tail[i + 3] === 0x06) {
+                const commentLen = readU16LE(tail, i + 20);
+                if (i + 22 + commentLen === tail.byteLength) {
+                    eocdPos = i;
+                    break;
+                }
+            }
+        }
+        if (eocdPos < 0) return null;
+        const cdSize = readU32LE(tail, eocdPos + 12);
+        const cdOffset = readU32LE(tail, eocdPos + 16);
+        // 超过 32 位 ZIP64 或中央目录过大（异常文件）则回退
+        if (cdSize === 0xffffffff || cdOffset === 0xffffffff || cdSize === 0 || cdSize > 16 * 1024 * 1024 || cdOffset + cdSize > file.size) {
+            return null;
+        }
+        const cd = new Uint8Array(await file.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
+        let target: { name: string; method: number; compSize: number; uncompSize: number; localOffset: number } | null = null;
+        let hasWorldJson = false;
+        let pos = 0;
+        while (pos + 46 <= cd.byteLength) {
+            if (readU32LE(cd, pos) !== 0x02014b50) break;
+            const method = readU16LE(cd, pos + 10);
+            const compSize = readU32LE(cd, pos + 20);
+            const uncompSize = readU32LE(cd, pos + 24);
+            const nameLen = readU16LE(cd, pos + 28);
+            const extraLen = readU16LE(cd, pos + 30);
+            const commentLen = readU16LE(cd, pos + 32);
+            const localOffset = readU32LE(cd, pos + 42);
+            if (pos + 46 + nameLen > cd.byteLength) break;
+            const name = strFromU8(cd.subarray(pos + 46, pos + 46 + nameLen));
+            if (name === "manifest.json") {
+                target = { name, method, compSize, uncompSize, localOffset };
+                break;
+            }
+            if (name === "world.json") hasWorldJson = true;
+            pos += 46 + nameLen + extraLen + commentLen;
+        }
+        if (!target) return hasWorldJson ? SCHEMA : null;
+        // 仅允许合理大小的 manifest.json（16 MB 上限）
+        if (target.compSize > 16 * 1024 * 1024 || target.uncompSize > 32 * 1024 * 1024 || target.localOffset + 30 > file.size) {
+            return null;
+        }
+        const localHead = new Uint8Array(await file.slice(target.localOffset, target.localOffset + 30).arrayBuffer());
+        if (readU32LE(localHead, 0) !== 0x04034b50) return null;
+        const lhNameLen = readU16LE(localHead, 26);
+        const lhExtraLen = readU16LE(localHead, 28);
+        const dataStart = target.localOffset + 30 + lhNameLen + lhExtraLen;
+        if (dataStart + target.compSize > file.size) return null;
+        const raw = new Uint8Array(await file.slice(dataStart, dataStart + target.compSize).arrayBuffer());
+        let plain: Uint8Array;
+        if (target.method === 0) {
+            plain = raw;
+        } else if (target.method === 8) {
+            plain = inflateSync(raw);
+        } else {
+            return null;
+        }
+        const parsed = JSON.parse(strFromU8(plain)) as { schema?: unknown };
+        return typeof parsed?.schema === "string" ? parsed.schema : null;
+    } catch {
+        return null;
+    }
 }
 
 export async function encodeFull(
@@ -450,40 +571,78 @@ export async function encodeFull(
     overlays?: PackOverlays,
 ): Promise<Blob> {
     if (!codec || typeof codec.serialize !== "function") throw new Error("完整快照编解码核心未加载");
-    const parts = await codec.serialize(world);
+    const report = (stage: string, fraction: number) => {
+        try { meta.onProgress?.(stage, fraction); } catch { /* 进度回调异常不影响打包 */ }
+    };
+    report("数据包 · 序列化世界快照", 0.05);
+    const parts = meta.includeTerrain
+        ? await codec.serialize(world, { includeTerrain: true })
+        : await codec.serialize(world);
+    report("数据包 · 写入与校验分块", 0.4);
     const entries: Zippable = {};
     const chunks: PackChunk[] = [];
-    const addFile = async (path: string, bytes: Uint8Array) => {
-        entries[path] = [bytes, { level: 1 }];
+    const addFile = async (path: string, bytes: Uint8Array, store: boolean = false) => {
+        entries[path] = [bytes, { level: store ? 0 : 1 }];
         chunks.push({ path, hash: await sha256Hex(bytes), size: bytes.byteLength });
     };
-    await addFile("body.json", strToU8(JSON.stringify(parts.bodyEncoded)));
+    await addFile("body.json", strToU8(JSON.stringify(parts.bodyEncoded)), false);
+    let statePath: string | null = null;
+    if (meta.state !== undefined) {
+        statePath = "state.json";
+        await addFile(statePath, strToU8(JSON.stringify(meta.state)), false);
+    }
     const packedTypes: string[] = [];
-    for (let i = 0; i < parts.packed.length; i++) {
+    const totalPacked = parts.packed.length;
+    for (let i = 0; i < totalPacked; i++) {
         packedTypes.push(parts.packed[i].type);
-        await addFile(`packed/${i}.bin`, new Uint8Array(await parts.packed[i].bytes.arrayBuffer()));
+        await addFile(`packed/${i}.bin`, new Uint8Array(await parts.packed[i].bytes.arrayBuffer()), true);
+        if (totalPacked > 0 && (i % 8 === 7 || i + 1 === totalPacked)) {
+            report(`数据包 · 校验大数组分块 (${i + 1}/${totalPacked})`, 0.4 + 0.3 * ((i + 1) / totalPacked));
+        }
     }
     const archives: Record<string, number> = {};
     for (const name of Object.keys(parts.archives).sort()) {
         const blobs = parts.archives[name];
         archives[name] = blobs.length;
-        for (let i = 0; i < blobs.length; i++) await addFile(`archives/${name}-${i}.bin`, new Uint8Array(await blobs[i].arrayBuffer()));
+        for (let i = 0; i < blobs.length; i++) await addFile(`archives/${name}-${i}.bin`, new Uint8Array(await blobs[i].arrayBuffer()), true);
+    }
+    report("数据包 · 写入原图、城图与覆盖层", 0.74);
+    const assetRefs: { hash: string; mime: string; path: string }[] = [];
+    if (meta.assets?.length) {
+        const seenAssets = new Set<string>();
+        for (const asset of meta.assets) {
+            if (!asset || typeof asset.hash !== "string" || !HASH64.test(asset.hash) || typeof asset.mime !== "string" || !(asset.blob instanceof Blob)) {
+                throw new Error("世界数据包中的附带原图资产无效");
+            }
+            if (seenAssets.has(asset.hash)) continue;
+            seenAssets.add(asset.hash);
+            const path = `assets/${asset.hash}.bin`;
+            const assetBytes = new Uint8Array(await asset.blob.arrayBuffer());
+            const actualHash = await sha256Hex(assetBytes);
+            if (actualHash !== asset.hash) throw new Error("附带原图资产内容与摘要不符：" + asset.hash);
+            entries[path] = [assetBytes, { level: 0 }];
+            chunks.push({ path, hash: actualHash, size: assetBytes.byteLength });
+            assetRefs.push({ hash: asset.hash, mime: asset.mime, path });
+        }
     }
     const cityRefs: PackManifest["cityLayouts"] = [];
     for (let i = 0; i < cityLayouts.length; i++) {
         const path = `cities/${i}.json`;
-        await addFile(path, strToU8(JSON.stringify(cityLayouts[i].record)));
+        await addFile(path, strToU8(JSON.stringify(cityLayouts[i].record)), false);
         cityRefs.push({ worldId: cityLayouts[i].worldId, cityId: cityLayouts[i].cityId, path });
     }
     let overlaysRef: PackManifest["overlays"] = null;
     if (overlays) {
         const photos = overlays.photos ?? [];
-        const photoRefs: { id: string; path: string }[] = [];
+        const photoRefs: { id: string; path: string; mime?: string }[] = [];
         for (let i = 0; i < photos.length; i++) {
             if (typeof photos[i].id !== "string") throw new Error("覆盖层照片缺少编号");
             const path = `photos/${i}.bin`;
-            await addFile(path, new Uint8Array(await photos[i].blob.arrayBuffer()));
-            photoRefs.push({ id: photos[i].id, path });
+            await addFile(path, new Uint8Array(await photos[i].blob.arrayBuffer()), true);
+            const ref: { id: string; path: string; mime?: string } = { id: photos[i].id, path };
+            const photoMime = photos[i].mime;
+            if (typeof photoMime === "string" && photoMime) ref.mime = photoMime;
+            photoRefs.push(ref);
         }
         const overlaysDoc = {
             people: overlays.people ?? [],
@@ -493,30 +652,163 @@ export async function encodeFull(
             evidence: overlays.evidence ?? null,
             photoIds: photos.map(p => p.id),
         };
-        await addFile("overlays.json", strToU8(JSON.stringify(overlaysDoc)));
+        await addFile("overlays.json", strToU8(JSON.stringify(overlaysDoc)), false);
         overlaysRef = { path: "overlays.json", photos: photoRefs };
     }
+    const recordMeta: PackRecordMeta = {};
+    if (typeof meta.name === "string" && meta.name) recordMeta.name = meta.name;
+    if (typeof meta.summary === "string") recordMeta.summary = meta.summary;
+    if (typeof meta.created === "number" && Number.isFinite(meta.created)) recordMeta.created = meta.created;
+    if (meta.ms !== undefined) recordMeta.ms = meta.ms;
+    if (meta.builtin !== undefined) recordMeta.builtin = !!meta.builtin;
+    if (typeof meta.worldKey === "string" && meta.worldKey) recordMeta.worldKey = meta.worldKey;
+    const hasRecordMeta = Object.keys(recordMeta).length > 0;
     const manifest: PackManifest = {
         schema: PACK_SCHEMA, format: PACK_FORMAT,
         engineVersion: meta.engineVersion, rulesVersion: meta.rulesVersion,
         signature: meta.signature ?? null,
         packedTypes, archives, chunks, cityLayouts: cityRefs, overlays: overlaysRef,
+        ...(statePath ? { statePath } : {}),
+        ...(assetRefs.length ? { assets: assetRefs } : {}),
+        ...(hasRecordMeta ? { record: recordMeta, exported: Date.now() } : {}),
     };
-    entries["manifest.json"] = strToU8(JSON.stringify(manifest));
-    const bytes = await pack(entries);
+    entries["manifest.json"] = [strToU8(JSON.stringify(manifest)), { level: 1 }];
+    report("数据包 · 封装 ZIP 归档", 0.85);
+    // 完整数据包本身在推演 Worker 中打包，使用 zipSync 避免在 Safari / Android WebView / 无嵌套 Worker 环境下触发 fflate 创建子 Worker 失败。
+    const bytes = zipSync(entries, { level: 1 });
     if (bytes.byteLength > PACK_LIMIT) throw new Error("世界数据包超过 1 GB 上限");
+    report("数据包 · 打包完成", 1);
     return new Blob([bytes as BlobPart], { type: "application/zip" });
+}
+
+// 纯迭代零递归 ZIP 解包器：专为完整世界数据包（数千分块、百兆级）设计。
+// fflate.Unzip.push 对每个条目进行两次同步递归，在 Web Worker 较小的调用栈中遇到 1500+ 分块会爆栈；
+// 这里直接遍历中央目录并按条目流式 Inflate，递归深度恒为 O(1)，同时保留路径白名单、防重复、防 ZIP 炸弹限额校验。
+function unpackFullPack(
+    bytes: Uint8Array,
+    allowed: RegExp,
+    limit: number,
+    onProgress?: (fraction: number) => void,
+): Unzipped {
+    if (bytes.byteLength < 22) throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+    const minEocd = Math.max(0, bytes.byteLength - 65557);
+    let eocdPos = -1;
+    for (let i = bytes.byteLength - 22; i >= minEocd; i--) {
+        if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) {
+            const commentLen = readU16LE(bytes, i + 20);
+            if (i + 22 + commentLen === bytes.byteLength) {
+                eocdPos = i;
+                break;
+            }
+        }
+    }
+    if (eocdPos < 0) throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+    const entryTotal = readU16LE(bytes, eocdPos + 10);
+    const cdSize = readU32LE(bytes, eocdPos + 12);
+    const cdOffset = readU32LE(bytes, eocdPos + 16);
+    if (cdSize === 0xffffffff || cdOffset === 0xffffffff || cdOffset + cdSize > bytes.byteLength) {
+        throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+    }
+    const files: Unzipped = {};
+    const seen = new Set<string>();
+    let total = 0;
+    let pos = cdOffset;
+    const cdEnd = cdOffset + cdSize;
+    let count = 0;
+    while (pos < cdEnd) {
+        if (pos + 46 > cdEnd || readU32LE(bytes, pos) !== 0x02014b50) {
+            throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+        }
+        const method = readU16LE(bytes, pos + 10);
+        const compSize = readU32LE(bytes, pos + 20);
+        const nameLen = readU16LE(bytes, pos + 28);
+        const extraLen = readU16LE(bytes, pos + 30);
+        const commentLen = readU16LE(bytes, pos + 32);
+        const localOffset = readU32LE(bytes, pos + 42);
+        if (pos + 46 + nameLen + extraLen + commentLen > cdEnd) {
+            throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+        }
+        const name = strFromU8(bytes.subarray(pos + 46, pos + 46 + nameLen));
+        pos += 46 + nameLen + extraLen + commentLen;
+        if (seen.has(name) || !allowed.test(name)) {
+            throw new Error("世界文件大小或资源路径无效");
+        }
+        seen.add(name);
+        if (localOffset + 30 > bytes.byteLength || readU32LE(bytes, localOffset) !== 0x04034b50) {
+            throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+        }
+        const lhNameLen = readU16LE(bytes, localOffset + 26);
+        const lhExtraLen = readU16LE(bytes, localOffset + 28);
+        const dataStart = localOffset + 30 + lhNameLen + lhExtraLen;
+        const dataEnd = dataStart + compSize;
+        if (dataEnd > bytes.byteLength) {
+            throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+        }
+        if (method === 0) {
+            total += compSize;
+            if (total > limit || compSize > limit) throw new Error("世界文件大小或资源路径无效");
+            files[name] = bytes.slice(dataStart, dataEnd);
+        } else if (method === 8) {
+            const parts: Uint8Array[] = [];
+            let entrySize = 0;
+            let finished = false;
+            const infl = new Inflate((chunk, final) => {
+                total += chunk.byteLength;
+                entrySize += chunk.byteLength;
+                if (total > limit || entrySize > limit) {
+                    throw new AbortUnzipError("世界文件大小或资源路径无效");
+                }
+                if (chunk.byteLength) parts.push(chunk);
+                if (final) finished = true;
+            });
+            try {
+                const STEP = 256 * 1024;
+                if (compSize === 0) {
+                    infl.push(new Uint8Array(0), true);
+                } else {
+                    for (let off = dataStart; off < dataEnd; off += STEP) {
+                        const end = Math.min(off + STEP, dataEnd);
+                        infl.push(bytes.subarray(off, end), end >= dataEnd);
+                    }
+                }
+            } catch (err: unknown) {
+                if (err instanceof AbortUnzipError) throw new Error(err.message);
+                throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+            }
+            if (!finished) throw new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+            const out = new Uint8Array(entrySize);
+            let outOff = 0;
+            for (const part of parts) {
+                out.set(part, outOff);
+                outOff += part.byteLength;
+            }
+            files[name] = out;
+        } else {
+            throw new Error("无法读取世界存档 ZIP，不支持的压缩方式");
+        }
+        count++;
+        if (onProgress && entryTotal > 0 && (count % 64 === 0 || pos >= cdEnd)) {
+            onProgress(Math.min(1, count / entryTotal));
+        }
+    }
+    return files;
 }
 
 export async function decodeFull(
     file: Blob,
     codec: SnapshotCodecLike,
-    options: { engineVersion?: string } = {},
-): Promise<{ world: Record<string, unknown>; cityLayouts: PackCityLayout[]; overlays: PackOverlaysResult | null; manifest: PackManifest }> {
+    options: DecodeFullOptions = {},
+): Promise<DecodeFullResult> {
     if (!codec || typeof codec.deserialize !== "function") throw new Error("完整快照编解码核心未加载");
     if (!file.size || file.size > PACK_LIMIT) throw new Error("世界数据包过大或为空");
+    const report = (stage: string, fraction: number) => {
+        try { options.onProgress?.(stage, fraction); } catch { /* 进度回调异常不影响解包 */ }
+    };
+    report("数据包 · 解压归档文件", 0.08);
     const bytes = new Uint8Array(await file.arrayBuffer());
-    const files = await unpack(bytes, PACK_ALLOWED, PACK_LIMIT);
+    const files = unpackFullPack(bytes, PACK_ALLOWED, PACK_LIMIT, p => {
+        report("数据包 · 解压归档文件", 0.08 + 0.16 * p);
+    });
     if (!files["manifest.json"]) throw new Error("数据包里缺少清单");
     let manifest: PackManifest;
     try {
@@ -534,10 +826,17 @@ export async function decodeFull(
         throw new Error("世界数据包格式无效");
     }
     if (options.engineVersion && manifest.engineVersion !== options.engineVersion) {
-        throw new Error("此数据包使用其他引擎版本，请用对应版本打开");
+        throw new Error(`此数据包使用其他引擎版本（${manifest.engineVersion}），请用对应版本打开`);
     }
+    if (options.rulesVersion && manifest.rulesVersion !== options.rulesVersion) {
+        throw new Error(`此数据包使用其他规则版本（${manifest.rulesVersion}），请用对应版本打开`);
+    }
+    report("数据包 · 逐块校验完整性", 0.25);
     const expected = new Set<string>(["manifest.json"]);
-    for (const chunk of manifest.chunks) {
+    const chunkHashByPath = new Map<string, string>();
+    const totalChunks = manifest.chunks.length;
+    for (let idx = 0; idx < totalChunks; idx++) {
+        const chunk = manifest.chunks[idx];
         if (!chunk || typeof chunk.path !== "string" || !PACK_ALLOWED.test(chunk.path) || chunk.path === "manifest.json"
             || !HASH64.test(chunk.hash ?? "") || !Number.isInteger(chunk.size) || chunk.size < 0) {
             throw new Error("数据包清单中的分块记录无效");
@@ -548,6 +847,10 @@ export async function decodeFull(
         if (!content) throw new Error("数据包缺少分块：" + chunk.path);
         if (content.byteLength !== chunk.size) throw new Error("数据包分块大小不符：" + chunk.path);
         if (await sha256Hex(content) !== chunk.hash) throw new Error("数据包分块校验失败：" + chunk.path);
+        chunkHashByPath.set(chunk.path, chunk.hash);
+        if (totalChunks > 0 && (idx % 10 === 9 || idx + 1 === totalChunks)) {
+            report(`数据包 · 校验分块 (${idx + 1}/${totalChunks})`, 0.25 + 0.35 * ((idx + 1) / totalChunks));
+        }
     }
     for (const name of Object.keys(files)) {
         if (!expected.has(name)) throw new Error("数据包含有未登记的分块：" + name);
@@ -558,6 +861,30 @@ export async function decodeFull(
         bodyEncoded = JSON.parse(strFromU8(files["body.json"]));
     } catch {
         throw new Error("数据包快照正文无法读取");
+    }
+    let state: unknown = null;
+    if (manifest.statePath !== undefined && manifest.statePath !== null) {
+        if (typeof manifest.statePath !== "string" || !expected.has(manifest.statePath)) {
+            throw new Error("数据包世界设定引用无效");
+        }
+        try {
+            state = JSON.parse(strFromU8(files[manifest.statePath]));
+        } catch {
+            throw new Error("数据包世界设定无法读取");
+        }
+    }
+    const assets: PackAsset[] = [];
+    if (manifest.assets !== undefined) {
+        if (!Array.isArray(manifest.assets)) throw new Error("数据包附带原图清单无效");
+        for (const ref of manifest.assets) {
+            if (!ref || typeof ref.hash !== "string" || !HASH64.test(ref.hash) || typeof ref.mime !== "string"
+                || typeof ref.path !== "string" || !expected.has(ref.path) || chunkHashByPath.get(ref.path) !== ref.hash) {
+                throw new Error("数据包附带原图引用无效：" + String(ref?.path ?? ""));
+            }
+            const content = files[ref.path];
+            if (!content) throw new Error("数据包缺少附带原图：" + ref.path);
+            assets.push({ hash: ref.hash, mime: ref.mime, blob: new Blob([content as BlobPart], { type: ref.mime }) });
+        }
     }
     const packed: SnapshotSerializedLike["packed"] = manifest.packedTypes.map((type, i) => {
         const content = files[`packed/${i}.bin`];
@@ -604,7 +931,9 @@ export async function decodeFull(
         const photos: PackPhoto[] = overlaysRef.photos.map(ref => {
             const content = files[ref.path];
             if (!content) throw new Error("数据包缺少照片分块：" + ref.path);
-            return { id: ref.id, blob: new Blob([content as BlobPart]) };
+            const photo: PackPhoto = { id: ref.id, blob: new Blob([content as BlobPart], ref.mime ? { type: ref.mime } : undefined) };
+            if (typeof ref.mime === "string" && ref.mime) photo.mime = ref.mime;
+            return photo;
         });
         overlays = {
             people: Array.isArray(doc["people"]) ? doc["people"] as unknown[] : [],
@@ -615,6 +944,11 @@ export async function decodeFull(
             photos,
         };
     }
+    const record: PackRecordMeta | null = manifest.record && typeof manifest.record === "object" && !Array.isArray(manifest.record)
+        ? manifest.record
+        : null;
+    report("数据包 · 还原世界快照", 0.65);
     const world = await codec.deserialize({ bodyEncoded, packed, archives });
-    return { world, cityLayouts, overlays, manifest };
+    report("数据包 · 校验与还原完成", 1);
+    return { world, cityLayouts, overlays, manifest, state, assets, record };
 }

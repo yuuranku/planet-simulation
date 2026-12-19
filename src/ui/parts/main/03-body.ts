@@ -862,7 +862,9 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
         };
     })();
-    const canPick = () => typeof window.showSaveFilePicker === 'function';
+    // Android WebView can expose the desktop pickers but abort before opening a dialog.
+    const nativeWorldFiles = () => Boolean((window as Window & { AndroidDownload?: unknown }).AndroidDownload);
+    const canPick = () => !nativeWorldFiles() && typeof window.showSaveFilePicker === 'function';
     const FILE_TYPES = [{ description: '星球推演世界文件', accept: { 'application/zip': ['.zip'] } }];
     function safeWorldFileName(name: string): string {
         const cleaned = String(name || '世界').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim();
@@ -930,13 +932,13 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 if (e.name === 'AbortError')
                     return false; // 用户取消
                 download(blob, safeName);
-                if (!(window as any).AndroidDownload)
+                if (!nativeWorldFiles())
                     toastMain(`当前环境不允许选择保存位置（例如页面嵌在其他页面中），已下载到浏览器默认的下载文件夹；在新标签页打开本页即可自选位置。${tail}`, 8000);
                 return true;
             }
         }
         download(blob, safeName);
-        if (!(window as any).AndroidDownload)
+        if (!nativeWorldFiles())
             toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
         return true;
     }
@@ -957,7 +959,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     appMain.renderFileInfo = renderFileInfo;
     // 导入：能拿到文件句柄时（showOpenFilePicker）关联保存位置。
     async function pickImport() {
-        if (typeof window.showOpenFilePicker === 'function') {
+        if (!nativeWorldFiles() && typeof window.showOpenFilePicker === 'function') {
             try {
                 const [h] = await window.showOpenFilePicker({ types: FILE_TYPES, id: 'planet-world' });
                 if (h)

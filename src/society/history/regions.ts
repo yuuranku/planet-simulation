@@ -6,7 +6,7 @@
     'use strict';
     const DY = [-1, -1, -1, 0, 0, 1, 1, 1], DX = [-1, 0, 1, -1, 1, -1, 0, 1], DL = [Math.SQRT2, 1, Math.SQRT2, 1, 1, Math.SQRT2, 1, Math.SQRT2];
     const N4 = [1, 3, 4, 6];
-    function Heap(this: any, cap: any): any { this.k = new Int32Array(Math.max(16, cap)); this.v = new Float64Array(Math.max(16, cap)); this.n = 0; }
+    function Heap(this: { k: Int32Array; v: Float64Array; n: number }, cap: number) { this.k = new Int32Array(Math.max(16, cap)); this.v = new Float64Array(Math.max(16, cap)); this.n = 0; }
     Heap.prototype.push = function (this: any, key: any, val: any) {
         if (this.n >= this.k.length) {
             const k = new Int32Array(this.k.length * 2);
@@ -52,7 +52,7 @@
     };
     function build(h: any, opt: any) {
         opt = opt || {};
-        const { W, H, N, NB, domain, country, province, frontier, civ, eN, slopeN, area, cellKm } = h;
+        const { W, N, NB, domain, country, province, civ, eN, slopeN, area, cellKm } = h;
         // ---- 1. 分区（zone）：省 / 无省的国土 / 边疆（按文明） ----
         const zone = new Int32Array(N);
         for (let i = 0; i < N; i++) {
@@ -269,12 +269,12 @@
             if (lab[i])
                 regionOf[i] = remap[lab[i]];
         // ---- 4. 区块属性 ----
-        const A = (n?: any) => new Float32Array(nR + 1);
+        const A = (_n?: any) => new Float32Array(nR + 1);
         const R: any = { nR, regionOf, cells: new Int32Array(nR + 1), area: A(), weight: A(), pot: A(), hab: A(), eN: A(), slope: A(), T: A(), Pr: A(), arid: A(), semiArid: A(), pasture: A(), woodland: A(), river: new Uint8Array(nR + 1), riverCells: A(),
             coast: new Uint8Array(nR + 1), cx: A(), cy: A(), civCost: A(), relCost: A(), frontier: A(), newW: A(),
             country: new Int16Array(nR + 1).fill(-1), prov: new Int16Array(nR + 1).fill(-1), civ: new Int16Array(nR + 1).fill(-1), rel: new Int16Array(nR + 1).fill(-1), relRaw: new Int16Array(nR + 1).fill(-1),
             landComp: new Int32Array(nR + 1), center: new Int32Array(nR + 1), cities: Array.from({ length: nR + 1 }, () => []) };
-        const sx = new Float64Array(nR + 1), sy = new Float64Array(nR + 1), cxs = new Float64Array(nR + 1), sxs = new Float64Array(nR + 1);
+        const sy = new Float64Array(nR + 1), cxs = new Float64Array(nR + 1), sxs = new Float64Array(nR + 1);
         const vote = (map: any, r: any, v: any) => { if (v < 0)
             return; const k = r * 65536 + v; map.set(k, (map.get(k) || 0) + 1); };
         const vC = new Map(), vP = new Map(), vV = new Map(), vR = new Map(), vRR = new Map();
@@ -338,8 +338,8 @@
             const n = R.cells[r] || 1;
             for (const key of ['pot', 'hab', 'eN', 'slope', 'T', 'Pr', 'arid', 'semiArid', 'civCost', 'relCost', 'frontier', 'newW'])
                 R[key][r] /= n;
-            R.pasture[r] /= R.area[r];
-            R.woodland[r] /= R.area[r];
+            R.pasture[r] = R.area[r] ? R.pasture[r] / R.area[r] : 0;
+            R.woodland[r] = R.area[r] ? R.woodland[r] / R.area[r] : 0;
             R.riverCells[r] /= n;
             let ang = Math.atan2(sxs[r], cxs[r]);
             if (ang < 0)

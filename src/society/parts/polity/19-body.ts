@@ -116,7 +116,6 @@
                 const R0 = RELS[F0.root] || F0;
                 if ((R0.nHeresyAll || 0) >= 5 || (F0.nHeresy || 0) >= 3 || cnt[f] < Math.max(8, nR * 0.01))
                     continue;
-                const e0 = G.HumanRules.effects(F0);
                 let w = Math.max(0.15, 1 + G.HumanRules.doctrineSum(F0, 'heresy'));
                 if (G.HumanRules.strength(F0, 'sectarian_disputes'))
                     w *= 1.6;
@@ -204,7 +203,7 @@
                 }
             }
             else {
-                const ranked = own.filter((r: any) => r !== q.cap).sort((a: any, b: any) => (regionPop(b, y) + RPol.weight[b] * 1e-3) - (regionPop(a, y) + RPol.weight[a] * 1e-3) || a - b);
+                const ranked = own.filter((r: any) => r !== q.cap).sort((a, b: any) => (regionPop(b, y) + RPol.weight[b] * 1e-3) - (regionPop(a, y) + RPol.weight[a] * 1e-3) || a - b);
                 for (const r of ranked) {
                     if (seeds.length >= k)
                         break;

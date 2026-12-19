@@ -1,10 +1,11 @@
-    function openDj(t: any) {
+    function openDj(t: number) {
         if (!H || !H.dejure || t < 0 || !H.dejure.titles[t])
             return closeDj();
         G.Person?.hide();
         tlDollar('tlCity').hidden = true;
         cardCity = -1;
         closeProv();
+        closeRel();
         if (focusP >= 0)
             clearFocus();
         djCard = { t };
@@ -59,13 +60,14 @@
     }
     // 宗座的一生：属灵领袖在宗教卡里展开；由君主兼任的世俗领袖，转到那个国家看这位君主的一生
     let plifeMemo: any = null;
-    function togglePontiffLife(k: any) {
+    function togglePontiffLife(k: number) {
+        if (!relCard) return;
         const CH = H.church && H.church[relCard.f], hd = CH && CH.heads[k];
         if (!hd)
             return;
         if (hd.polity !== undefined) {
             const p = hd.polity, R = H.polities[p].rulers || [];
-            let i: any = -1;
+            let i = -1;
             for (let j: any = 0; j < R.length; j++) {
                 if (R[j][0] <= hd.from + 1e-6)
                     i = j;
@@ -425,7 +427,7 @@
         cand.sort((a: any, b: any) => b[0] - a[0]);
         const kept: any = [], named = [];
         let nd: any = 0, nn: any = 0;
-        for (const [sc, i, p, sx0, sy, capP0] of cand) {
+        for (const [, i, p, sx0, sy, capP0] of cand) {
             const pin = i === cardCity;
             if (nd >= dotBudget && !pin)
                 break;
@@ -680,7 +682,7 @@
             const key = scope + ':' + (h.firstChild ? h.firstChild.textContent : '').trim();
             const d = document.createElement('details');
             d.className = 'tl-fold';
-            d.dataset.fold = key;
+            d.dataset['fold'] = key;
             if (foldOpen.has(key))
                 d.open = true;
             const sm = document.createElement('summary');
@@ -774,8 +776,11 @@
         }
         return out.map((x: any) => [x[0], x[1], x[2] === null ? (H.provinces[x[1]].abolished ?? H.E + 1) : x[2]]).filter((x: any) => x[2] > x[0]); // 同一年设了又撤的过渡省略去
     }
-    function openProv(r: any) {
+    function openProv(r: number) {
         G.Person?.hide();
+        closeDj();
+        closeRel();
+        if (focusP >= 0) clearFocus();
         const seq = provSeqOf(r);
         const now = provAt(r, year), o = ownerAt(r, year);
         let v: any = now >= 0 && o >= 0 ? now : -1;
@@ -945,7 +950,7 @@
                 if (q.restoreOf >= 0)
                     lins.add(P[q.restoreOf].lin);
             }
-            P.forEach((q: any, i: any) => { if (q.restoreOf >= 0 && set.has(q.restoreOf))
+            P.forEach((q: any, _i: any) => { if (q.restoreOf >= 0 && set.has(q.restoreOf))
                 lins.add(q.lin); });
         }
         P.forEach((q: any, i: any) => { if (lins.has(q.lin))
@@ -959,6 +964,7 @@
             return;
         G.Person?.hide();
         closeDj();
+        closeRel();
         focusP = p;
         focusLin = lineageOf(p);
         const q = H.polities[p];
@@ -1099,13 +1105,14 @@
             const MIL: any = { iron: 1, feudal: 0.5, gunpowder: 1.5, manufactory: 0.5 }, ADM: any = { bureau: 1, law: 0.5, coin: 0.5, academy: 0.5, print: 0.5, mageGuild: 0.35 };
             let m: any = 0, a: any = 0;
             for (const [k] of q.ideaAdopt) {
-                const id = H.ideas[k].id;
-                m += MIL[id] || 0;
-                a += ADM[id] || 0;
+                const idea = H.ideas[k];
+                if (!idea) continue;
+                m += MIL[idea.id] || 0;
+                a += ADM[idea.id] || 0;
             }
             const meter = (cls: any, label: any, v: any, mx: any, desc: any) => { const k = Math.round(Math.min(1, v / mx) * 12); return `<div class="tf-meter ${cls}"><b>${label}</b><i>${Array.from({ length: 12 }, (_: any, j: any) => `<s${j < k ? ' class="on"' : ''}></s>`).join('')}</i><em>${Math.round(Math.min(1, v / mx) * 100)}</em><small>${v ? desc : '尚无'}</small></div>`; };
             const KIND: any = { mil: '军事', adm: '治理', sea: '可远洋殖民' }, seen = new Set();
-            const tags = q.ideaAdopt.map(([k, t]: any) => { const I = H.ideas[k], kc = MIL[I.id] || I.mil ? 'mil' : ADM[I.id] ? 'adm' : I.id === 'navigation' ? 'sea' : ''; if (kc)
+            const tags = q.ideaAdopt.map(([k, t]: [number, number]) => { const I = H.ideas[k]; if (!I) return ''; const kc = MIL[I.id] || I.mil ? 'mil' : ADM[I.id] ? 'adm' : I.id === 'navigation' ? 'sea' : ''; if (kc)
                 seen.add(kc); return `<li class="${kc}" data-year="${t}"${I.arcane ? ` title="${escTl(I.cause+' · '+I.desc)}"` : kc ? ` title="${KIND[kc]}"` : ''}><b>${shortDate(t)}</b>${I.arcane?'魔法 · ':''}${escTl(I.name)}</li>`; }).join('');
             return sec('思潮与国力', `接纳 ${q.ideaAdopt.length} 条`, `<div class="tf-meters">${meter('mil', '军事', m, 3.5, '冶铁、骑士、火器……带来的战场优势')}${meter('adm', '治理', a, 3, '官僚、律法、货币……带来的赋税、管辖与稳定')}</div><ul class="tf-tags tf-fade">${tags}</ul>${seen.size ? `<p class="tf-key">${[...seen].map((k: any) => `<span class="${k}">${KIND[k]}</span>`).join('')}</p>` : ''}`);
         })() : '';
@@ -1114,9 +1121,9 @@
         const govHtml = steps.length ? sec('官制沿革', '<span id="tlFocusGovStyle"></span>', `<ol class="tf-steps">${steps.map((g: any, i: any) => `<li data-year="${g[0]}" data-end="${i + 1 < steps.length ? steps[i + 1][0] : end + 1}"><i>${ord(i)}</i><span>${escTl(g[1])}</span><b>${shortDate(g[0])}</b></li>`).join('')}</ol>`) : '';
         // 君主世系：族谱竖线 + 在位长短
         const rulerChanged = !!q.creationCurrent?.rulerUnresolved;
-        const R = q.rulers || [], RS = R.slice(0, 160), rEnd = (i: any) => i + 1 < R.length ? R[i + 1][0] : end, maxReign = Math.max(1, ...RS.map((r: any, i: any) => rEnd(i) - r[0]));
+        const R = q.rulers || [], rEnd = (i: any) => i + 1 < R.length ? R[i + 1][0] : end;
         const rName = (s: any) => { const t = String(s).split(' '); return t.length === 2 ? `<em>${escTl(t[0])}</em>${escTl(t[1])}` : escTl(s); };
-        const HS = q.houses, manyHouses = HS.length > 1; // 一个国家的历代统治家族
+        const HS = q.houses || [], manyHouses = HS.length > 1; // 一个国家的历代统治家族
         // 君主世系：上面一条按年代排开的王朝色带（竖线为当前年份），下面按王朝分组，每组可展开看历代君主
         const HC = ['#8d6a3f', '#4f6d8f', '#8a4b5c', '#4f7a5a', '#7a5f9a', '#9a7a3a', '#5d7f86', '#94593c'];
         const houseEnd = (k: any) => k + 1 < HS.length ? HS[k + 1][0] : end + 1, span0 = Math.max(1, end + 1 - q.born);
@@ -1275,7 +1282,7 @@
                     const mage=q.mageReigns?.find((m: any)=>m.i===i);
                     const age=Math.floor(r[7]+(year-r[0])*(r[11]??1));
                     const origin=H.human?.species?.[r[10]]?.label;
-                    const rank=mage ? '法师君主 · '+escTl(tlApp.data.magic.schools[mage.wind].name) : '在位';
+                    const rank = mage ? '法师君主 · ' + escTl(tlApp.data.magic?.schools?.[mage.wind]?.name || mage.wind) : '在位';
                     now.innerHTML = `<small>${dateLabel(year)} ${rank}</small><b>${escTl(r[1])}</b><span>${escTl(h)} · ${escTl(r[2])} · 第 ${i + 1} 位 · 已在位 ${G.HistoryDate.duration(r[0], year)}${origin?' · '+escTl(origin):''}${r[7] ? (mage?' · 生理年龄 ':' · ')+age+' 岁' : ''}</span>${r[6] ? `<span>上位：${escTl(G.RulerLife.ACC[G.RulerLife.accession(H, p, i)] || '')}${r[7] ? `（${r[7]} 岁即位）` : ''}</span>` : ''}<button class="tf-life-now" data-life="${i}">生成这位君主的一生</button>`;
                 }
                 const mk = tlDollar('tlReignMark');

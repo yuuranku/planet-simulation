@@ -2,7 +2,7 @@
         function territory(seeds: any, o: any) {
             const valid = o.valid, fr = o.friction, tr = o.trans, road = o.road, oc = o.owner || null, maxC = o.max || Infinity;
             const labels = new Int32Array(N).fill(0), cost = new Float64Array(N).fill(Infinity), acc = new Uint8Array(N);
-            const hp: any = new (Heap as any)(N);
+            const hp = new (Heap as any)(N);
             const seedAt = new Map<any, any>();
             seeds.forEach((s: any, k: any) => { if (cost[s.cell] === 0)
                 return; labels[s.cell] = k + 1; cost[s.cell] = 0; seedAt.set(s.cell, k + 1); hp.push(s.cell, 0); });
@@ -172,6 +172,10 @@
             const families = new Map((draft.languages || []).map((l: any) => [l.id, l.culture]));
             for (const name of draft.usedNames || [])
                 usedNames.add(name);
+            void movement;
+            void seats;
+            void libraries;
+            void families;
             // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
             return provincesWithin(draft, movement, access, [], seats, (cell: any) => drawSoc(libraries.get(families.get(draft.language?.[cell])) || libraries.get(draft.culture?.[cell]) || LIBS[0], 'provinces'), seats);
         }

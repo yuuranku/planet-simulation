@@ -33,10 +33,11 @@
             return cached = { time, active, byCountry };
         }
         // 退盟当月仍应把这条事件收入退盟者本国的编年，嗣后事件不再收录。
-        function concerns(e: any, p: any) {
+        function concerns(e: { allianceId?: number | null; time: number }, p: number) {
             if (e.allianceId == null) return false;
-            const a = treaties[e.allianceId];
-            return a.against === p || a.roster.some(([id, from, to]: any) => id === p && from <= e.time && (to == null || e.time <= to));
+            const a = treaties.find((t: { id: number }) => t.id === e.allianceId) || treaties[e.allianceId];
+            if (!a) return false;
+            return a.against === p || a.roster.some(([id, from, to]: [number, number, number | null]) => id === p && from <= e.time && (to == null || e.time <= to));
         }
         return { at, concerns, ordered };
     }

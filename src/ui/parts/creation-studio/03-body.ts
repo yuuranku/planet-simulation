@@ -67,7 +67,7 @@
         addRiver(item, '河道已断开。点右侧“预览水系与气候”可重算下游来水');
     }
     // 编辑：按下时判断是拖节点、在线上加节点（拖动）、选一段（轻点）还是改选别的河
-    function beginRiverEdit(e: any, x: any, y: any) {
+    function beginRiverEdit(e: PointerEvent, x: number, y: number) {
         const d = doc(), sel = selRiver(), radius = riverRadius(e.pointerType);
         const g: any = { pointerId: e.pointerId, kind: 'edit', sx: e.offsetX, sy: e.offsetY, x, y, tolerance: e.pointerType === 'touch' ? 8 : 4, moved: false };
         if (sel) {
@@ -125,7 +125,6 @@
         draw();
     }
     function completeRiverEdit(g: any, e: any) {
-        const d = doc();
         if (e.type !== 'pointerup') {
             draw();
             return;
@@ -860,7 +859,7 @@
                 roadPaths.set(pts, cached);
         }
         const styles = ROAD_STYLE[road.kind];
-        const [color, width] = styles[road.cls] || styles.regional;
+        const [color, width] = styles[road.cls] || styles['regional'];
         ctx.setLineDash(road.kind === 'water' || road.needsRebuild ? [4 * px, 3 * px] : []);
         const path = cached.path;
         for (const k of G.MapView.lineCopies(widthInCells, path.west, path.east, left, right)) {

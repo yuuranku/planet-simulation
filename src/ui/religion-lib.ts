@@ -197,14 +197,15 @@ interface Window {
             const b = e.target.closest('button');
             if (!b)
                 return;
-            const find = (id: any) => all().find((l: any) => l.id === id);
+            const find = (id: string) => all().find((l: { id: string; label?: string }) => l.id === id);
             if (b.dataset.rview)
                 view(find(b.dataset.rview));
             if (b.dataset.redit)
                 edit(find(b.dataset.redit), false);
             if (b.dataset.rcopy) {
                 const src = find(b.dataset.rcopy);
-                edit({ ...JSON.parse(JSON.stringify(src)), id: null, builtin: false, label: src.label.replace(/（.*?）$/, '') + '（副本）' }, true);
+                if (!src) return;
+                edit({ ...JSON.parse(JSON.stringify(src)), id: null, builtin: false, label: String(src.label || '').replace(/（.*?）$/, '') + '（副本）' }, true);
             }
             if (b.dataset.rreset && confirm('恢复这个内置宗教库的默认内容？已推演的世界不受影响。')) {
                 const o = get(OVR, {});

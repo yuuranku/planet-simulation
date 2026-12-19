@@ -164,6 +164,7 @@
             if(k==='marker'){
                 const grid=document.createElement('div');
                 grid.className='mc-marker';
+                grid.style.color=m.rules['markerColor'] || '#173957';
                 for(const bit of v){
                     const pixel=document.createElement('span');
                     if(bit==='1') pixel.style.background='currentColor';
@@ -273,7 +274,12 @@
         if(launcher)launcher.title=button.title;
         count();
     }
-    const ready=refresh().catch(e=>{button.title=e.message;count();});
+    const ready=refresh().catch(e=>{
+        button.title=e.message;
+        const launcher=host.getElementById('openNativeMods');
+        if(launcher)launcher.title=button.title;
+        count();
+    });
     button.onclick=async()=>{
         await ready;
         if(panel.open||opening)return;
@@ -360,6 +366,7 @@
             }
             el('#mcFilter').value='all';
             el('[type=search]').value='';
+            if (!el('#mcGuide').hidden) el('#mcHelp').click();
             render();
             const note=profile?.profile===1?'已导入组合 '+state.profiles[state.current].name:'已导入 '+selected+' · 尚未启用';
             message(note+(el('#mcSave').disabled?' · 请先修复组合':' · 请点击保存组合')+' ｜ '+el('footer').textContent);
@@ -400,9 +407,9 @@
     function apply(st:{modSnapshot?:unknown[]}) {
         const theme:ModRules = st.modSnapshot?.length ? M.pick(M.restore(st.modSnapshot),'ui') : {};
         for (const [element, prop, value] of [
-            [document.documentElement,'--accent',theme.accent],
-            [document.getElementById('worldName'),'color',theme.titleColor],
-            [document.getElementById('worldStats'),'color',theme.statsColor]
+            [document.documentElement,'--accent',theme['accent']],
+            [document.getElementById('worldName'),'color',theme['titleColor']],
+            [document.getElementById('worldStats'),'color',theme['statsColor']]
         ] as const) {
             if(!element) continue;
             if(value) element.style.setProperty(prop,value,'important');

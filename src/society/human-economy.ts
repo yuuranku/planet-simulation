@@ -29,7 +29,8 @@
             const start=C.cities[lane.sa], end=C.cities[lane.sb];
             if(!start?.r || !end?.r || start.r===end.r) continue;
             if(!h.settlements[start.idx]?.ancientPort && !h.settlements[end.idx]?.ancientPort) continue;
-            const source=h.seaLanes[Number(lane.id.slice(3))];
+            const source = h.seaLanes?.[Number(lane.id.slice(3))];
+            if (!source) continue;
             routes.push({a:start.r,b:end.r,start,end,year:lane.year,days:2+lane.km/seaSpeed,oneWay:source.oneWay});
         }
         return routes;
@@ -101,10 +102,10 @@
         const importedLaborCost = new Float64Array(n + 1), imported = new Float64Array(n + 1), exported = new Float64Array(n + 1), exportLoss = new Float64Array(n + 1);
         // 同一批余粮先给本地缺口率高的地区，缺口率相同则先走低成本路线。
         const routes = Array.from(cheapest.values()).sort((a, b) => b.urgency - a.urgency || a.price - b.price);
-        function deliver(p: any, wanted: number) {
+        function deliver(p: { from: number; to: number; retention: number; sentLimit: number; price: number; used?: boolean }, wanted: number): number {
             const { from, to, retention } = p;
             const quantity = Math.min(missing[to], wanted, Math.min(surplus[from], p.sentLimit) * retention);
-            if (!(quantity > 0)) return;
+            if (!(quantity > 0)) return 0;
             if (!p.used) { p.used = true; exchanges++; }
             const sent = quantity / retention;
             p.sentLimit = Math.max(0, p.sentLimit - sent);
@@ -119,6 +120,7 @@
             totalImport += quantity;
             loss += sent - quantity;
             importedLaborCost[to] += quantity * p.price;
+            return quantity;
         }
         const requested = new Float64Array(n + 1), offered = new Float64Array(n + 1);
         for (let i = 0, j; i < routes.length; i = j) {
@@ -131,7 +133,8 @@
             }
             // 同档同时报价。供方按缺口比例分粮，受方按报价比例收粮。遇到运力上限时再分剩余份额。
             let active = routes.slice(i, j);
-            while (active.length) {
+            const maxRounds = active.length * 4 + 32;
+            for (let round = 0; active.length && round < maxRounds; round++) {
                 for (const p of active) {
                     requested[p.from] += missing[p.to] / p.retention;
                     offered[p.to] = 0;
@@ -145,7 +148,9 @@
                     requested[p.from] = 0;
                     if (offered[p.to] > missing[p.to]) p.offer *= missing[p.to] / offered[p.to];
                 }
-                for (const p of active) deliver(p, p.offer);
+                let deliveredTotal = 0;
+                for (const p of active) deliveredTotal += deliver(p, p.offer);
+                if (deliveredTotal <= 1e-12) break;
                 active = active.filter(p => p.sentLimit > 1e-9 && missing[p.to] > 1e-9 && surplus[p.from] > 1e-9);
             }
         }

@@ -152,7 +152,7 @@ declare const renderBody: any;
             const fade = Math.min(1, (-depth - 150) / 700), base = 0.55 + ((h >>> 26) & 7) / 7 * 0.4;
             return base * fade * (arm === 5 ? 1 : 0.9);
         }
-        function stylePost(ST: any, r: number, g: number, b: number, land: any, X: number, Y: number) {
+        function stylePost(ST: any, r: number, g: number, b: number, _land: unknown, X: number, Y: number) {
             const p = ST.post;
             if (!p)
                 return;

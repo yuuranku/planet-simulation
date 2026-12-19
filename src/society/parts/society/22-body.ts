@@ -456,7 +456,7 @@
             // 修路顺序：干道 → 区域道路 → 地方道路 → 支路（新设县城接入路网）；后修的就近并入先修的
             {
                 const rank = (r: any) => (allNodes[r.b] && allNodes[r.b].kind === 'junction') ? 3 : r.imp === 'trunk' ? 0 : r.imp === 'regional' ? 1 : 2;
-                const order = roads.map((r: any, k: any) => k).sort((p: any, q2: any) => rank(roads[p]) - rank(roads[q2]) || p - q2);
+                const order = roads.map((_r: unknown, k: any) => k).sort((p: any, q2: any) => rank(roads[p]) - rank(roads[q2]) || p - q2);
                 function buildRoad(r: any, k: any) {
                     const A = allNodes[r.a], B = allNodes[r.b], pa = posOfNode(A), pb = posOfNode(B);
                     const junction = B?.kind === 'junction';

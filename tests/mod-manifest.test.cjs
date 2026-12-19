@@ -261,19 +261,23 @@ test('creator CLI checks all published examples',t=>{
 test('import reveals disabled packages and distinguishes future profile versions',async()=>{
     const nodes=new Map();
     function node(){
-        return {value:'',children:[],before(){},addEventListener(){},showModal(){this.open=true;},close(){this.open=false;},
-            append(...items){this.children.push(...items);},replaceChildren(...items){this.children=items;},
+        return {value:'',children:[],style:{},hidden:true,setAttribute(){},click(){this.onclick();},
+            get lastElementChild(){return this.children.at(-1);},
+            before(item){if(this.parent)this.parent.children.splice(this.parent.children.indexOf(this),0,item);},
+            addEventListener(){},showModal(){this.open=true;},close(){this.open=false;},
+            append(...items){for(const item of items)item.parent=this;this.children.push(...items);},replaceChildren(...items){this.children=items;},
             querySelector(s){if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);}};
     }
     const result={current:0,profiles:[{name:'demo',order:[]}],packages:[],revision:0};
     const get=()=>{const request={result:structuredClone(result)};queueMicrotask(()=>request.onsuccess());return request;};
     let written, panel;
+    const launcher=node();
     const db={transaction:()=>{
         const tx={abort(){tx.onabort();},addEventListener(){},objectStore:()=>({get,put(value){written=value;queueMicrotask(()=>tx.oncomplete());}})};
         return tx;
     }};
     const G={ModManifest:env.ModManifest,Config:{APP_VERSION:game,Q:[]},TextDecoder,Uint8Array,
-        Option:function(){},document:{createElement:node,getElementById:id=>id==='homeCreate'?node():null,body:{append(n){panel=n;}}},
+        Option:function(){},document:{createElement:node,getElementById:id=>id==='homeCreate'?node():id==='openNativeMods'?launcher:null,body:{append(n){panel=n;}}},
         WorldStore:{openDb:async()=>db},structuredClone};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/mod-manager.js'),'utf8'),G);
     await G.NativeMods.open();
@@ -300,17 +304,33 @@ test('import reveals disabled packages and distinguishes future profile versions
     assert.match(nodes.get('footer').textContent,/已导入组合.*保存组合/);
     assert.equal(nodes.get('main').children.length,1);
     assert.equal(nodes.get('#mcFilter').value,'all');
+    nodes.get('#mcFilter').value='on';
+    nodes.get('#mcReset').onclick();
+    assert.equal(nodes.get('#mcFilter').value,'all');
+    assert.equal(nodes.get('main').children.length,1);
+    nodes.get('#mcHelp').onclick();
+    await load(mod('diamond',{rules:{marker:['000010000',...Array(8).fill('000000000')],markerColor:'#325678'}}));
+    const detail=nodes.get('#mcDetail');
+    assert.equal(detail.hidden,false);
+    const grid=detail.children.find(child=>child.className==='mc-marker');
+    assert.equal(grid.children.length,81);
+    assert.equal(grid.style.color,'#325678');
+    assert.equal(grid.children[4].style.background,'currentColor');
+    assert.equal(detail.children.at(-1).textContent,'卸载');
+    assert.equal(detail.children.at(-2).textContent,'未启用');
     panel.close();
     result.revision=4;
     result.profiles.push({name:'old',order:['missing@1.0.0']});
     result.current=1;
     await G.NativeMods.open();
     assert.match(nodes.get('footer').textContent,/缺少模组 missing@1.0.0/);
+    assert.match(launcher.title,/missing@1.0.0/);
     nodes.get('select').value='0';
     nodes.get('select').onchange();
     await nodes.get('#mcSave').onclick();
     await new Promise(resolve=>setImmediate(resolve));
     assert.equal(written.revision,5);
+    assert.equal(launcher.title,'');
     result.current=0;
     await G.NativeMods.open();
     result.revision=9;

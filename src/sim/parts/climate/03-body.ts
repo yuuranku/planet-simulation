@@ -41,7 +41,7 @@
             }
             for (let i = 0; i < n; i++) {
                 const j = coastLand[i];
-                if (j >= 0) {
+                if (j >= 0 && j < n) {
                     const b = normalBands[(i / cW) | 0];
                     ridge[i] = Math.log1p((b[2] * fetchWestLee[j] + b[0] * fetchEastLee[j]) / 650);
                 }
@@ -125,7 +125,7 @@
         for (let i = 0; i < N; i++)
             isLand[i] = landC[i] >= 0.5 ? 1 : 0;
         const distOcean = chamfer(cW, cH, (i: number) => !isLand[i], cellKm, C.cosLat);
-        const distLand = chamfer(cW, cH, (i: number): any => isLand[i], cellKm, C.cosLat);
+        const distLand = chamfer(cW, cH, (i: number): boolean => Boolean(isLand[i]), cellKm, C.cosLat);
         const retro = cfg.retro ? -1 : 1;
         const tilt = cfg.tilt, S0 = cfg.flux;
         const decl = [0, tilt, 0, -tilt], prev = [3, 0, 1, 2];
@@ -191,7 +191,7 @@
         // 暖空气能携带更多水汽，只放大海洋输送项，增益不超过一倍。
         const vapourGain = 1 + Math.min(1, 0.07 * warming);
         const fronts = [], frontWeight = [];
-        const normalValues = new Float64Array(32), pathValues = new Float64Array(MOISTURE_PATH.length);
+        const normalValues = new Float64Array(32);
         const normalBands = Array.from(C.lat, (latitude: number) => {
             const a = Math.abs(latitude);
             return [Math.exp(-Math.pow(a / Math.max(9, hE * 0.6), 2)),
@@ -253,7 +253,6 @@
         }
         // 某格所用的辐合带纬度：偏移只作用于热带与副热带，向高纬渐隐（否则极区格距极小，经向起伏会被放大成竖条纹）
         const itczMix = Float32Array.from(C.lat, (la: number) => 1 - smoothstepSim(28, 62, Math.abs(la)));
-        const itczAt = (A: any, x: number, y: number) => A.base + A[x] * itczMix[y];
         const contin = new Float32Array(N);
         for (let i = 0; i < N; i++)
             contin[i] = isLand[i] ? Math.min(1, distOcean[i] / 1800) : 0;
@@ -445,7 +444,7 @@
                 const pa = p0 + p1 + p2 + p3;
                 Tann[i] = ta;
                 Pann[i] = pa;
-                const sumT = wN * t1 + wS * t3, winT = wN * t3 + wS * t1, sumP = wN * p1 + wS * p3, winP = wN * p3 + wS * p1;
+                const winT = wN * t3 + wS * t1, winP = wN * p3 + wS * p1;
                 const hiS = Math.max(t0, t1, t2, t3), loS = Math.min(t0, t1, t2, t3), ext = 0.06 * (hiS - loS);
                 if (land) temperatureMonths(t0, t1, t2, t3, month);
                 const tmax = land ? month.tmax : hiS + ext;

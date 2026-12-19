@@ -113,7 +113,7 @@
       return w ? sum / w : d[k];
     }
     /** 世界河段加密并加格下河曲：幅度随河宽，端点（汇口、入海处）渐收为零，不推入海湖 */
-    meander(src: any, seed: number) {
+    meander(src: ArrayLike<number>, seed: number) {
       const pts: number[] = [], n = src.length / 3;
       if (n < 2) return Float64Array.from(src);
       const cr = (a0: number, a1: number, a2: number, a3: number, t: number) => 0.5 * (2 * a1 + (-a0 + a2) * t + (2 * a0 - 5 * a1 + 4 * a2 - a3) * t * t + (-a0 + 3 * a1 - 3 * a2 + a3) * t * t * t);
@@ -162,7 +162,7 @@
       if (i < 0 || j < 0 || i >= this.n || j >= this.n) return -1;
       return j * this.n + i;
     }
-    bil(F: any, x: number, y: number) {
+    bil(F: ArrayLike<number>, x: number, y: number) {
       const n = this.n;
       let fx = (x + this.half) / this.cell, fy = (y + this.half) / this.cell;
       fx = fx < 0 ? 0 : fx > n - 1.0001 ? n - 1.0001 : fx;
@@ -176,7 +176,7 @@
     slopeAt(x: number, y: number) {
       return this.bil(this.slope, x, y);
     }
-    fbil(F: any, x: number, y: number) {
+    fbil(F: ArrayLike<number>, x: number, y: number) {
       const fz = this.fine, nf = fz.nf, c = fz.cf, h = this.half;
       let fx = (x + h) / c, fy = (y + h) / c;
       fx = fx < 0 ? 0 : fx > nf - 1.0001 ? nf - 1.0001 : fx;
@@ -315,7 +315,7 @@
         const L = Math.hypot(sx, sy) || 1;
         out.push({ t, x: ax + rx * t, y: ay + ry * t, tx: sx / L, ty: sy / L, w: S[o + 4] + (S[o + 5] - S[o + 4]) * u });
       }
-      out.sort((a: any, b: any) => a.t - b.t);
+      out.sort((a, b: any) => a.t - b.t);
       return out;
     }
   };
@@ -340,7 +340,7 @@
   function bindTownPaths(instance: WebAssembly.Instance | null | undefined) {
     const expathKernel = instance && instance.exports;
     // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
-    if (!expathKernel || !expathKernel.memory || ['path_astar','path_buffer','path_dijkstra','path_prepare'].some(n => typeof expathKernel[n] !== 'function')) { bindTownPathsFallback(); return; }
+    if (!expathKernel || !expathKernel['memory'] || ['path_astar','path_buffer','path_dijkstra','path_prepare'].some(n => typeof expathKernel[n] !== 'function')) { bindTownPathsFallback(); return; }
     pathKernel = expathKernel;
     registerWasmTrapTown(expathKernel, () => { if (pathKernel === expathKernel) bindTownPathsFallback(); });
     }
@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711-fix1', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711mods1', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
@@ -567,7 +567,7 @@
   function buildCost(site: any, p: any, forBuild: any) {
     if (costKernel && typeof costKernel.cost_prepare === 'function') {
       const n = site.n, N = n * n, fine = site.fine;
-      const isU8 = (a: any) => ArrayBuffer.isView(a) && (a as any).BYTES_PER_ELEMENT === 1;
+      const isU8 = (a: unknown) => ArrayBuffer.isView(a) && (a as { BYTES_PER_ELEMENT?: unknown }).BYTES_PER_ELEMENT === 1;
       const isF32 = (a: any) => Object.prototype.toString.call(a) === '[object Float32Array]';
       const deep = fine?.deep && isU8(fine.deep.ridge) ? fine.deep : null;
       const sealed = !!(deep && deep.sealed && isU8(deep.reserve));
@@ -597,7 +597,7 @@
         const realmBad = new Uint8Array(hasRealm ? N : 0);
         if (hasRealm) for (let k = 0; k < N; k++) {
           const soil = magicCover(site, site.X(k % n), site.Y(k / n | 0));
-          realmBad[k] = soil === COVER.rock || soil === COVER.marsh ? 1 : 0;
+          realmBad[k] = soil === COVER['rock'] || soil === COVER['marsh'] ? 1 : 0;
         }
         const attract = new Float64Array(attractOn ? N : 0);
         if (attractOn) for (let k = 0; k < N; k++) {
@@ -659,7 +659,7 @@
       if (site.fine?.realm) {
         const soil = magicCover(site,site.X(k % n),site.Y(k / n | 0));
         // 选址优先选避开热缝、沼地的地块，保留沿岸交通。
-        if (soil === COVER.rock || soil === COVER.marsh) c += forBuild ? 1.4 : .65;
+        if (soil === COVER['rock'] || soil === COVER['marsh']) c += forBuild ? 1.4 : .65;
       }
       if (forBuild) {
         if (s > p.maxSlope * 1.25) c += 30;

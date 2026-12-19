@@ -22,7 +22,7 @@
     ];
   }
   // Courtyard paving and roof access share the gate's connected pavement network.
-  function finishCastleWalks(gate: any, boundary: any, frame: any, site: any, roofs: any[], yards: any[], walls: any[], lanes: any[], sidePassage?: any): any {
+  function finishCastleWalks(gate: any, boundary: any, frame: any, site: any, roofs: any[], yards: any[], walls: any[], lanes: any[], sidePassage?: any) {
     const bounds = (poly: any) => {
       let l = Infinity,
         t = Infinity,
@@ -376,7 +376,7 @@
     walk(serviceApron, P2(0.165, front + 0.06), Math.min(4, approachWidth));
     let sidePassage;
     if (block.sideAccess) {
-      const landing = block.sideAccess.slice(4, 6), [u, v] = local(landing);
+      const landing = block.sideAccess.slice(4, 6), [, v] = local(landing);
       const y = Math.max(front + 0.045, Math.min(0.89, v)), target = P2(axis, y);
       sidePassage = walk(landing, target, 4.8);
       if (sidePassage) walk(target, P2(axis, throat), 4.8);

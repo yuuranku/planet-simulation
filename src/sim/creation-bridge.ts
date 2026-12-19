@@ -62,7 +62,7 @@
         // 到发源地的扩散代价（文明 / 宗教的“影响强度”与点亮先后）
         const costFrom = (L: any, seeds: any) => {
             const c = new Float64Array(N).fill(Infinity), hp = new G.HistoryRegions.Heap(1 << 15);
-            seeds.forEach((cell: any, k: any) => { if (cell >= 0) {
+            seeds.forEach((cell: any, _k: unknown) => { if (cell >= 0) {
                 c[cell] = 0;
                 hp.push(cell, 0);
             } });

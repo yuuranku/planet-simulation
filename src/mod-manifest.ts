@@ -49,13 +49,13 @@
         return Object.fromEntries(Object.entries(rules).filter(([k]) => scopes.includes(describe(k)?.scope ?? "")));
     }
     function validate(m:unknown):ModPackage {
-        check(record(m) && m.schema === 1, '仅支持 schema 1，请检查清单或升级游戏客户端');
+        check(record(m) && m['schema'] === 1, '仅支持 schema 1，请检查清单或升级游戏客户端');
         for (const field of Object.keys(m))
             check(fields.has(field), '不支持的模组字段 ' + field + '，请检查拼写或升级游戏客户端');
-        check(matches(id, m.id), '无效的模组 ID');
-        const key = m.id;
-        check(typeof m.name === 'string' && m.name.trim() && m.name.length <= 100 && !/[\x00-\x1f\x7f]/.test(m.name), key + ' 名称无效');
-        check(matches(version, m.version), key + ' 版本无效');
+        check(matches(id, m['id']), '无效的模组 ID');
+        const key = m['id'];
+        check(typeof m['name'] === 'string' && m['name'].trim() && m['name'].length <= 100 && !/[\x00-\x1f\x7f]/.test(m['name']), key + ' 名称无效');
+        check(matches(version, m['version']), key + ' 版本无效');
         const info:ModRules = {};
         for (const [field,limit] of Object.entries(metadata)) {
             if (!Object.hasOwn(m,field)) continue;
@@ -68,7 +68,7 @@
             }
             info[field]=v.trim();
         }
-        const input = m.rules === undefined ? {} : m.rules;
+        const input = m['rules'] === undefined ? {} : m['rules'];
         check(record(input), key + ' 规则须为对象');
         const rules:ModRules = {};
         for (const [k,v] of Object.entries(input)) {
@@ -78,15 +78,15 @@
             check(typeof value==='string' && spec.validate(value), key+' 扩展字段值无效 '+k);
             rules[k]=value;
         }
-        const games = list(m.gameVersions, target, key + ' gameVersions');
+        const games = list(m['gameVersions'], target, key + ' gameVersions');
         check(games.length, key + ' 未指定游戏版本');
-        const deps = m.requires === undefined ? {} : m.requires;
+        const deps = m['requires'] === undefined ? {} : m['requires'];
         check(record(deps) && Object.keys(deps).length <= 256, key + ' requires 必须为版本映射');
         for (const [dep, wanted] of Object.entries(deps))
             check(matches(id, dep) && (wanted === '*' || matches(version, wanted)), key + ' 依赖格式错误 ' + dep);
         const refs = (field:string) => list(m[field] === undefined ? [] : m[field], id, key + ' ' + field);
         return Object.freeze({
-            ...info, rules: Object.freeze(rules), schema: 1, id: key, name: m.name.trim(), version: m.version, gameVersions: games,
+            ...info, rules: Object.freeze(rules), schema: 1, id: key, name: m['name'].trim(), version: m['version'], gameVersions: games,
             requires: Object.freeze({ ...deps } as ModRules), loadAfter: refs('loadAfter'), conflicts: refs('conflicts')
         });
     }
@@ -222,7 +222,7 @@
         // Schema 1 reserves subdirectories for future formats. Only root JSON rule fragments are accepted.
         const combined=Object.create(null);
         for(const [name,text] of files){
-            const fragment=name==='mod.json' ? (manifest.rules===undefined ? {} : manifest.rules) : JSON.parse(text);
+            const fragment=name==='mod.json' ? (manifest['rules']===undefined ? {} : manifest['rules']) : JSON.parse(text);
             check(record(fragment),name+' 需要对象');
             for(const [key,value] of Object.entries(fragment)){
                 check(!Object.hasOwn(combined,key),name+' 重复定义 '+key);

@@ -41,7 +41,7 @@
     const formFit = variant.aspect ? 0.14 - Math.min(0.22, Math.abs(Math.log(aspect / target)) * 0.18) : 0;
     return (deficit > 0 ? -1.2 - deficit * 2 : 0) + formFit + (variant.terrain?.includes(terrain) ? 0.29 : 0);
   }
-  function narrowInstitution(variant: any, frame: any, footprint2: any, appearance: any): any {
+  function narrowInstitution(variant: any, frame: any, footprint2: any, appearance: any) {
     const wide = frame.W > frame.D, long = Math.max(frame.W, frame.D), short = Math.min(frame.W, frame.D);
     const context = { ...appearance, width: 64, depth: 56 };
     const plans2: any[] = [];
@@ -91,7 +91,7 @@
         axis: wide ? 0 : 1
       });
       occupied.push([start, end]);
-      yard(center - 1.25, center + 1.25, near, short - 0.8, YARDS.stone, "walk");
+      yard(center - 1.25, center + 1.25, near, short - 0.8, YARDS['stone'], "walk");
     }
     let since = 0, section = 0;
     for (const [start, end] of [...occupied, [long, long]]) {
@@ -103,11 +103,11 @@
       }
       since = end;
     }
-    yard(1.3, long - 1.3, short - 2.9, short - 0.8, YARDS.stone, "walk");
+    yard(1.3, long - 1.3, short - 2.9, short - 0.8, YARDS['stone'], "walk");
     if (appearance.estateEntry) {
       const end = wide ? frame.P(0.5, 1 - 1.7 / short) : frame.P(1 - 1.7 / short, 1 - 1.7 / long);
       const q = pathQuad(Array.from(appearance.estateEntry), end, 1.2, 0.28);
-      if (q && !roofs.some((r) => polysOverlap(q, r.poly))) yards.push({ poly: q, kind: YARDS.stone, estateLink: true });
+      if (q && !roofs.some((r) => polysOverlap(q, r.poly))) yards.push({ poly: q, kind: YARDS['stone'], estateLink: true });
     }
     return { roofs, yards, walls: [] };
   }
@@ -133,7 +133,7 @@
         const q = rect(l, t, r, b);
         if (!fits2(q)) return;
         const raised = surface === "terrace" || surface === "steps";
-        yards.push({ poly: q, kind: raised ? YARDS.stone : YARDS[surface], surface: raised ? surface : void 0 });
+        yards.push({ poly: q, kind: raised ? YARDS['stone'] : YARDS[surface], surface: raised ? surface : void 0 });
       },
       wall(u0: number, v0: number, u1: number, v1: number) {
         const a = frame.P(u0, v0), b = frame.P(u1, v1);
@@ -156,7 +156,7 @@
       for (const roof2 of roofs.filter((r) => r.height >= 4)) {
         const q = roof2.poly, ux = q[2] - q[0], uy = q[3] - q[1], vx = q[6] - q[0], vy = q[7] - q[1];
         const a = Math.hypot(ux, uy), b = Math.hypot(vx, vy);
-        for (const [step, kind] of [[2.2, 3], [1.05, YARDS.stone]]) {
+        for (const [step, kind] of [[2.2, 3], [1.05, YARDS['stone']]]) {
           const dx = ux / a * step, dy = uy / a * step, ex = vx / b * step, ey = vy / b * step;
           const base = [
             q[0] - dx - ex,
@@ -179,7 +179,7 @@
       for (const entry of entries) {
         const link = pathQuad(from, entry.a, entry.half, 0.35);
         if (link && hasRoof(link)) continue;
-        if (link) yards.push({ poly: link, kind: YARDS.stone, estateLink: true });
+        if (link) yards.push({ poly: link, kind: YARDS['stone'], estateLink: true });
         connected.push(entry);
         break;
       }
@@ -187,8 +187,8 @@
         const path = connected[i];
         for (const next of clear) if (!connected.includes(next) && polysOverlap(path.poly, next.poly)) connected.push(next);
       }
-      for (const p of connected) yards.push({ poly: p.poly, kind: YARDS.stone });
-    } else for (const p of clear) yards.push({ poly: p.poly, kind: YARDS.stone, surface: appearance.civicGround ? "walk" : void 0 });
+      for (const p of connected) yards.push({ poly: p.poly, kind: YARDS['stone'] });
+    } else for (const p of clear) yards.push({ poly: p.poly, kind: YARDS['stone'], surface: appearance.civicGround ? "walk" : void 0 });
     if (frame.W >= 31 && frame.D >= 38 && roofs.length) {
       const side = (context.seed & 1) === 0 ? 0.12 : 0.79, rear = (context.seed & 2) === 0 ? 0.18 : 0.6;
       const plot = rect(side, rear, side + 0.09, rear + 0.15);

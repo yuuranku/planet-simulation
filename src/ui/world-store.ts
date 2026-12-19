@@ -1,22 +1,71 @@
-/* 1.4.3 专用世界记录；完整库快照保存在 IndexedDB，不占用 localStorage 配额。 */
-(function (G: any) {
+/* 世界记录存储：桌面端 Go 原生数据接口就绪时以原生 KV/Blob 为真源，浏览器 IndexedDB 作只读备份与回退兜底；
+   原生不可用时自动静默回退浏览器 IndexedDB（planet-worlds-1.4.3），不占用 localStorage 配额。 */
+interface WorldStoreRecord {
+    key?: string | undefined;
+    engineVersion?: string | undefined;
+    rulesVersion?: string | undefined;
+    builtin?: boolean | undefined;
+    state?: unknown;
+    [key: string]: unknown;
+}
+
+interface WorldStoreOpenOpts {
+    errorMessage?: string;
+    blockedMessage?: string;
+}
+
+interface WorldStoreBuiltinEarth {
+    record: WorldStoreRecord;
+    matches(key: unknown): boolean;
+    newSeed(): number;
+    state(seed: number): unknown;
+}
+
+interface WorldStoreBroadcastMsg {
+    type?: string;
+    worlds?: unknown;
+    earth?: unknown;
+}
+
+interface WorldStoreScope {
+    indexedDB?: IDBFactory;
+    BroadcastChannel?: typeof BroadcastChannel;
+    crypto?: Crypto;
+    BuiltinEarth?: WorldStoreBuiltinEarth;
+    WorldRepository?: WorldRepositoryApi;
+    WorldStore?: {
+        init(): Promise<void>;
+        list(): WorldStoreRecord[];
+        save(list: WorldStoreRecord[]): Promise<void>;
+        saveEarth(rec: WorldStoreRecord, archive?: Blob | null): Promise<boolean>;
+        earthArchive(blob?: Blob): Promise<unknown>;
+        openDb(name: string, version: number, store: string, opts?: WorldStoreOpenOpts): Promise<IDBDatabase>;
+        moveFileHandle(from: string, to: string): Promise<void>;
+        isNative(): boolean;
+    };
+}
+
+(function (G: WorldStoreScope) {
     'use strict';
-    type WorldRec = Record<string, unknown> & { key?: string; engineVersion?: string; rulesVersion?: string; builtin?: boolean; state?: unknown };
+    type WorldRec = WorldStoreRecord;
     let earth: WorldRec | null = null, initialSeed = 0;
-    let db: IDBDatabase | null = null, initialized = false, cache: WorldRec[] = [], committed: WorldRec[] = [], revision = 0, pendingWorldsWrites = 0, pendingEarthWrites = 0, initPromise: Promise<void> | null = null, writes: Promise<unknown> = Promise.resolve();
+    let db: IDBDatabase | null = null, initialized = false, useNative = false;
+    let cache: WorldRec[] = [], committed: WorldRec[] = [], revision = 0, pendingWorldsWrites = 0, pendingEarthWrites = 0;
+    let initPromise: Promise<void> | null = null, writes: Promise<unknown> = Promise.resolve();
+
     const syncChannel: BroadcastChannel | null = typeof G.BroadcastChannel === 'function' ? (() => {
         try {
             const ch = new G.BroadcastChannel('planet-forge-world-store');
-            ch.onmessage = (ev: MessageEvent) => {
-                const msg = ev?.data;
-                if (!msg) return;
+            ch.onmessage = (ev: MessageEvent<unknown>) => {
+                const msg = ev?.data as WorldStoreBroadcastMsg | null | undefined;
+                if (!msg || typeof msg !== 'object') return;
                 if (msg.type === 'worlds' && Array.isArray(msg.worlds)) {
                     if (pendingWorldsWrites > 0) return;
-                    cache = copy(userRecords(msg.worlds));
+                    cache = copy(userRecords(msg.worlds as WorldRec[]));
                     committed = copy(cache);
                 } else if (msg.type === 'earth' && msg.earth && typeof msg.earth === 'object') {
                     if (pendingEarthWrites > 0) return;
-                    earth = copy(msg.earth);
+                    earth = copy(msg.earth as WorldRec);
                 }
             };
             return ch;
@@ -24,13 +73,33 @@
             return null;
         }
     })() : null;
-    const broadcast = (payload: unknown) => {
+
+    const broadcast = (payload: unknown): void => {
         if (!syncChannel) return;
         try { syncChannel.postMessage(payload); } catch (_e) {}
     };
-    const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value));
-    const userRecords = (list: WorldRec[]): WorldRec[] => list.filter((w: WorldRec) => !G.BuiltinEarth.matches(w.key));
-    const recId = (w: WorldRec | null | undefined) => `${w?.key ?? ''}\0${w?.engineVersion ?? ''}\0${w?.rulesVersion ?? ''}`;
+    const copy = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
+    const builtinEarth = (): WorldStoreBuiltinEarth => {
+        if (!G.BuiltinEarth) throw new Error('BuiltinEarth 尚未加载');
+        return G.BuiltinEarth;
+    };
+    const userRecords = (list: WorldRec[]): WorldRec[] => list.filter((w: WorldRec) => !builtinEarth().matches(w.key));
+    const recId = (w: WorldRec | null | undefined): string => `${w?.key ?? ''}\0${w?.engineVersion ?? ''}\0${w?.rulesVersion ?? ''}`;
+
+    const isBlob = (value: unknown): value is Blob => typeof Blob === 'function' && value instanceof Blob;
+
+    function parseJson<T>(raw: string | null): T | null {
+        if (!raw) return null;
+        try { return JSON.parse(raw) as T; } catch { return null; }
+    }
+
+    async function digestBlob(blob: Blob): Promise<string> {
+        const subtle = G.crypto?.subtle ?? globalThis.crypto?.subtle;
+        if (!subtle) throw new Error('当前环境不支持 SHA-256');
+        const digest = await subtle.digest('SHA-256', await blob.arrayBuffer());
+        return Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('');
+    }
+
     function computeDelta(base: WorldRec[], next: WorldRec[]) {
         const baseMap = new Map<string, string>();
         for (const w of base)
@@ -64,7 +133,8 @@
         }
         return { added, updated, promoted, removed, nextList: next };
     }
-    function applyDelta(latest: WorldRec[], delta: ReturnType<typeof computeDelta>, committedMap: Map<string, string>) {
+
+    function applyDelta(latest: WorldRec[], delta: ReturnType<typeof computeDelta>, committedMap: Map<string, string>): WorldRec[] {
         const out: WorldRec[] = [];
         const seen = new Set<string>();
         const latestIdSet = new Set<string>(latest.map(recId));
@@ -117,50 +187,149 @@
         }
         return out;
     }
-    function init() {
-        if (initPromise)
-            return initPromise;
-        const p = new Promise<void>((resolve, reject) => {
+
+    interface IdbBootSnapshot {
+        worlds: WorldRec[];
+        earth: WorldRec | null;
+        seed: number | null;
+        earthRef: Blob | null;
+    }
+
+    function openBrowserStore(allowMissing: boolean, pendingRef: { p: Promise<void> | null }): Promise<IdbBootSnapshot | null> {
+        return new Promise<IdbBootSnapshot | null>((resolve, reject) => {
             if (!G.indexedDB) {
+                if (allowMissing) { resolve(null); return; }
                 reject(new Error('当前环境不支持 IndexedDB'));
                 return;
             }
             const request = G.indexedDB.open('planet-worlds-1.4.3', 1);
             let rejectedByBlock = false;
-            request.onupgradeneeded = () => request.result.createObjectStore('state');
-            request.onerror = () => reject(request.error || new Error('无法打开世界存储'));
+            request.onupgradeneeded = () => {
+                if (allowMissing) {
+                    // 原生探测模式下不主动建库，避免首次启动污染或损坏旧浏览器库。
+                    try { request.transaction?.abort(); } catch { /* ignore */ }
+                    request.result.close();
+                    resolve(null);
+                    return;
+                }
+                request.result.createObjectStore('state');
+            };
+            request.onerror = () => {
+                if (allowMissing) resolve(null);
+                else reject(request.error || new Error('无法打开世界存储'));
+            };
             request.onblocked = () => {
                 rejectedByBlock = true;
-                reject(new Error('世界存储被其他页面占用'));
+                if (allowMissing) resolve(null);
+                else reject(new Error('世界存储被其他页面占用'));
             };
             request.onsuccess = () => {
                 const opened = request.result;
                 if (rejectedByBlock) {
-                    if (initPromise === p) initPromise = null;
+                    if (initPromise === pendingRef.p) initPromise = null;
                     opened.close();
                     return;
                 }
-                db = opened;
-                opened.onversionchange = () => { opened.close(); if (db === opened) db = null; if (initPromise === p) initPromise = null; };
-                opened.onclose = () => { if (db === opened) db = null; if (initPromise === p) initPromise = null; };
-                const tx = opened.transaction('state', 'readwrite'), store = tx.objectStore('state'), get = store.get('worlds');
-                const personal = store.get('earth-world'), seed = store.get('earth-seed');
-                personal.onsuccess = () => { earth = personal.result || null; };
-                seed.onsuccess = () => {
-                    initialSeed = seed.result ?? G.BuiltinEarth.newSeed();
-                    if (seed.result == null) store.add(initialSeed, 'earth-seed');
+                if (!allowMissing) db = opened;
+                opened.onversionchange = () => { opened.close(); if (db === opened) db = null; if (initPromise === pendingRef.p) initPromise = null; };
+                opened.onclose = () => { if (db === opened) db = null; if (initPromise === pendingRef.p) initPromise = null; };
+                if (allowMissing && !opened.objectStoreNames.contains('state')) {
+                    opened.close();
+                    resolve(null);
+                    return;
+                }
+                const tx = opened.transaction('state', allowMissing ? 'readonly' : 'readwrite'), store = tx.objectStore('state');
+                const get = store.get('worlds');
+                const personal = store.get('earth-world');
+                const seedReq = store.get('earth-seed');
+                const refReq = store.get('earth-reference');
+                const snap: IdbBootSnapshot = { worlds: [], earth: null, seed: null, earthRef: null };
+                personal.onsuccess = () => { snap.earth = (personal.result as WorldRec | undefined) || null; };
+                seedReq.onsuccess = () => {
+                    if (seedReq.result == null) {
+                        if (!allowMissing) {
+                            const created = builtinEarth().newSeed();
+                            snap.seed = created;
+                            store.add(created, 'earth-seed');
+                        }
+                    } else {
+                        snap.seed = Number(seedReq.result);
+                    }
                 };
-                get.onsuccess = () => { cache = Array.isArray(get.result) ? userRecords(get.result) : []; committed = copy(cache); };
-                tx.oncomplete = () => { initialized = true; resolve(); };
-                tx.onerror = () => reject(tx.error || new Error('无法读取世界记录'));
-                tx.onabort = () => reject(tx.error || new Error('读取世界记录中断'));
+                refReq.onsuccess = () => { snap.earthRef = isBlob(refReq.result) ? refReq.result : null; };
+                get.onsuccess = () => { snap.worlds = Array.isArray(get.result) ? userRecords(get.result as WorldRec[]) : []; };
+                tx.oncomplete = () => { if (allowMissing) opened.close(); resolve(snap); };
+                tx.onerror = () => {
+                    if (allowMissing) { opened.close(); resolve(null); }
+                    else reject(tx.error || new Error('无法读取世界记录'));
+                };
+                tx.onabort = () => {
+                    if (allowMissing) { opened.close(); resolve(null); }
+                    else reject(new Error('读取世界记录中断'));
+                };
             };
         });
+    }
+
+    function init(): Promise<void> {
+        if (initPromise)
+            return initPromise;
+        const ref: { p: Promise<void> | null } = { p: null };
+        const p = (async () => {
+            const repo = G.WorldRepository;
+            const nativeDetected = !!(repo && await repo.detectNative());
+            const idbSnap = await openBrowserStore(nativeDetected, ref);
+
+            if (nativeDetected && repo) {
+                const switched = await repo.ensureNativePrimary({
+                    worlds: idbSnap?.worlds ?? [],
+                    earth: idbSnap?.earth ?? null,
+                    earthSeed: idbSnap?.seed ?? null,
+                    earthReference: idbSnap?.earthRef ?? null
+                });
+                if (switched.active && switched.verified) {
+                    const [rawWorlds, rawEarth, rawSeed] = await Promise.all([
+                        repo.nativeGetKV('world-store', 'worlds'),
+                        repo.nativeGetKV('world-store', 'earth-world'),
+                        repo.nativeGetKV('world-store', 'earth-seed')
+                    ]);
+                    const parsedWorlds = parseJson<WorldRec[]>(rawWorlds);
+                    const parsedEarth = parseJson<WorldRec>(rawEarth);
+                    const parsedSeed = parseJson<number>(rawSeed);
+                    cache = Array.isArray(parsedWorlds) ? userRecords(parsedWorlds) : [];
+                    committed = copy(cache);
+                    earth = parsedEarth && typeof parsedEarth === 'object' ? parsedEarth : null;
+                    if (typeof parsedSeed === 'number' && Number.isFinite(parsedSeed)) {
+                        initialSeed = parsedSeed;
+                    } else {
+                        initialSeed = idbSnap?.seed ?? builtinEarth().newSeed();
+                        const seedOk = await repo.nativePutKV('world-store', 'earth-seed', JSON.stringify(initialSeed));
+                        if (!seedOk) console.warn('[WorldStore] 原生地球种子写入失败，本次暂用内存值');
+                    }
+                    useNative = true;
+                    initialized = true;
+                    return;
+                }
+            }
+
+            const fallbackSnap = idbSnap && db ? idbSnap : await openBrowserStore(false, ref);
+            if (!fallbackSnap) {
+                throw new Error('当前环境不支持 IndexedDB');
+            }
+            useNative = false;
+            earth = fallbackSnap.earth;
+            initialSeed = fallbackSnap.seed ?? builtinEarth().newSeed();
+            cache = fallbackSnap.worlds;
+            committed = copy(cache);
+            initialized = true;
+        })();
+        ref.p = p;
         p.catch(() => { if (initPromise === p) initPromise = null; });
         initPromise = p;
         return initPromise;
     }
-    async function ensureDb() {
+
+    async function ensureDb(): Promise<IDBDatabase> {
         if (db) return db;
         if (!initialized)
             throw new Error('世界存储尚未初始化');
@@ -169,19 +338,35 @@
             throw new Error('世界存储连接已关闭');
         return db;
     }
-    function list() { if (!db && !initialized)
-        throw new Error('世界存储尚未初始化'); return copy([earth || { ...G.BuiltinEarth.record, state: G.BuiltinEarth.state(initialSeed) }, ...cache]); }
-    function save(list: any) {
+
+    function list(): WorldRec[] {
+        if (!db && !initialized)
+            throw new Error('世界存储尚未初始化');
+        const be = builtinEarth();
+        return copy([earth || { ...be.record, state: be.state(initialSeed) }, ...cache]);
+    }
+
+    function save(listArg: WorldRec[]): Promise<void> {
         if (!db && !initialized)
             return Promise.reject(new Error('世界存储尚未初始化'));
-        if (!Array.isArray(list))
+        if (!Array.isArray(listArg))
             return Promise.reject(new Error('世界记录必须是数组'));
         const prevSnapshot = copy(cache);
-        const value = copy(userRecords(list)), current = ++revision;
+        const value = copy(userRecords(listArg)), current = ++revision;
         const delta = computeDelta(prevSnapshot, value);
         cache = value;
         pendingWorldsWrites++;
-        const op = writes.catch(() => { }).then(async () => {
+        const op = writes.catch(() => { }).then(async (): Promise<WorldRec[]> => {
+            if (useNative && G.WorldRepository) {
+                const rawLatest = await G.WorldRepository.nativeGetKV('world-store', 'worlds');
+                const parsedLatest = parseJson<WorldRec[]>(rawLatest);
+                const latest = Array.isArray(parsedLatest) ? userRecords(parsedLatest) : [];
+                const committedMap = new Map<string, string>(committed.map(w => [recId(w), JSON.stringify(w)]));
+                const merged = applyDelta(latest, delta, committedMap);
+                const ok = await G.WorldRepository.nativePutKV('world-store', 'worlds', JSON.stringify(merged));
+                if (!ok) throw new Error('无法保存世界记录到原生存储');
+                return merged;
+            }
             const activeDb = await ensureDb();
             return await new Promise<WorldRec[]>((resolve, reject) => {
                 const tx = activeDb.transaction('state', 'readwrite');
@@ -190,7 +375,7 @@
                 let merged: WorldRec[] = value;
                 get.onerror = () => reject(get.error || new Error('无法读取最新世界记录'));
                 get.onsuccess = () => {
-                    const latest = Array.isArray(get.result) ? userRecords(get.result) : [];
+                    const latest = Array.isArray(get.result) ? userRecords(get.result as WorldRec[]) : [];
                     const committedMap = new Map<string, string>(committed.map(w => [recId(w), JSON.stringify(w)]));
                     merged = applyDelta(latest, delta, committedMap);
                     const put = store.put(merged, 'worlds');
@@ -206,7 +391,7 @@
             if (current === revision)
                 cache = copy(merged);
             broadcast({ type: 'worlds', worlds: merged });
-        }, error => {
+        }, (error: unknown) => {
             pendingWorldsWrites = Math.max(0, pendingWorldsWrites - 1);
             if (current === revision)
                 cache = copy(committed);
@@ -215,12 +400,25 @@
         writes = op;
         return op;
     }
-    function saveEarth(rec: any, archive?: any) {
+
+    function saveEarth(rec: WorldRec, archive?: Blob | null): Promise<boolean> {
         if (!db && !initialized)
             return Promise.reject(new Error('世界存储尚未初始化'));
-        const value = copy({ ...rec, builtin: true, key: G.BuiltinEarth.record.key });
+        const value = copy({ ...rec, builtin: true, key: builtinEarth().record.key });
         pendingEarthWrites++;
-        const op = writes.catch(() => { }).then(async () => {
+        const op = writes.catch(() => { }).then(async (): Promise<boolean> => {
+            if (useNative && G.WorldRepository) {
+                const ok = await G.WorldRepository.nativePutKV('world-store', 'earth-world', JSON.stringify(value));
+                if (!ok) throw new Error('无法保存个人地球到原生存储');
+                if (isBlob(archive)) {
+                    const hash = await digestBlob(archive);
+                    const blobOk = await G.WorldRepository.nativePutBlob(hash, archive);
+                    if (!blobOk) throw new Error('无法保存个人地球档案块到原生存储');
+                    const refOk = await G.WorldRepository.nativePutKV('world-store', 'earth-reference-hash', hash);
+                    if (!refOk) throw new Error('无法保存个人地球档案索引到原生存储');
+                }
+                return true;
+            }
             const activeDb = await ensureDb();
             return await new Promise<boolean>((resolve, reject) => {
                 const tx = activeDb.transaction('state', 'readwrite');
@@ -234,16 +432,33 @@
             earth = value;
             broadcast({ type: 'earth', earth: value });
             return ok;
-        }, error => {
+        }, (error: unknown) => {
             pendingEarthWrites = Math.max(0, pendingEarthWrites - 1);
             throw error;
         });
         writes = op.then(() => { }, () => { });
         return op;
     }
-    async function earthArchive(blob?: any) {
+
+    async function earthArchive(blob?: Blob): Promise<unknown> {
+        if (useNative && G.WorldRepository) {
+            if (isBlob(blob)) {
+                const hash = await digestBlob(blob);
+                const ok = await G.WorldRepository.nativePutBlob(hash, blob);
+                if (!ok) throw new Error('无法写入原生地球档案');
+                const refOk = await G.WorldRepository.nativePutKV('world-store', 'earth-reference-hash', hash);
+                if (!refOk) throw new Error('无法写入原生地球档案索引');
+                return hash;
+            }
+            const hash = await G.WorldRepository.nativeGetKV('world-store', 'earth-reference-hash');
+            if (hash) {
+                const nativeBlob = await G.WorldRepository.nativeGetBlob(hash);
+                if (nativeBlob) return nativeBlob;
+            }
+            if (!db) return undefined;
+        }
         const activeDb = await ensureDb();
-        return await new Promise((resolve, reject) => {
+        return await new Promise<unknown>((resolve, reject) => {
             const tx = activeDb.transaction('state', blob ? 'readwrite' : 'readonly');
             const store = tx.objectStore('state');
             const request = blob ? store.put(blob, 'earth-reference') : store.get('earth-reference');
@@ -251,14 +466,15 @@
             tx.onerror = tx.onabort = () => reject(tx.error || new Error('无法读写地球档案'));
         });
     }
+
     // 共享 IndexedDB 打开助手：引擎页其余四处存储（地图资源/文件句柄/创作草稿/照片）共用同一套
     // 打开+缓存+失败重试+版本变更关闭逻辑；库名/版本/store 名由各调用方保留不变（用户数据兼容）。
-    const dbCache = new Map();
-    function openDb(name: any, version: any, store: any, opts?: any) {
+    const dbCache = new Map<string, Promise<IDBDatabase>>();
+    function openDb(name: string, version: number, store: string, opts?: WorldStoreOpenOpts): Promise<IDBDatabase> {
         let pending = dbCache.get(name);
         if (pending)
             return pending;
-        pending = new Promise((resolve, reject) => {
+        pending = new Promise<IDBDatabase>((resolve, reject) => {
             if (!G.indexedDB) {
                 reject(new Error('当前环境不支持 IndexedDB'));
                 return;
@@ -290,19 +506,20 @@
         dbCache.set(name, pending);
         return pending;
     }
+
     // 文件句柄原子转移：同一事务内把 from 的句柄挪到 to 并删除 from 键。
     // 只挪不删会留一份旧键，旧世界日后被恢复（如回到上一版）时又能读到同一文件，
     // 两个世界普通保存可能互相覆盖。目标已有独立关联时保留目标、仅删旧键。
-    async function moveFileHandle(from: any, to: any) {
+    async function moveFileHandle(from: string, to: string): Promise<void> {
         if (!from || !to || from === to)
             return;
-        const db = await openDb('planet-forge-files', 1, 'h');
+        const activeDb = await openDb('planet-forge-files', 1, 'h');
         await new Promise<void>((resolve, reject) => {
-            const tx = db.transaction('h', 'readwrite'), store = tx.objectStore('h');
+            const tx = activeDb.transaction('h', 'readwrite'), store = tx.objectStore('h');
             const qf = store.get(from);
             qf.onerror = () => reject(qf.error || new Error('读取文件关联失败'));
             qf.onsuccess = () => {
-                const handle = qf.result;
+                const handle: unknown = qf.result;
                 const qt = store.get(to);
                 qt.onerror = () => reject(qt.error || new Error('读取文件关联失败'));
                 qt.onsuccess = () => {
@@ -317,5 +534,10 @@
             tx.onabort = () => reject(tx.error || new Error('文件关联转移中断'));
         });
     }
-    G.WorldStore = { init, list, save, saveEarth, earthArchive, openDb, moveFileHandle };
+
+    function isNative(): boolean {
+        return useNative;
+    }
+
+    G.WorldStore = { init, list, save, saveEarth, earthArchive, openDb, moveFileHandle, isNative };
 })(window);

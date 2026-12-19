@@ -23,7 +23,7 @@
     }
     const originalCoastDistances = new WeakMap();
     const nativeLakeMasks = new WeakMap(), sculptLakeMasks = new WeakMap();
-    function substrateSampler(doc: any, base: any, prepared: any): any {
+    function substrateSampler(doc: any, base: any, prepared: any) {
         base = CSim.generatedBase(doc) || base;
         const { W, H, terrain: T } = doc, B = base.T, FW = base.fullW, FH = base.fullH, F = base.full, D = prepared.delta || new Float32Array(W * H);
         let any = !!prepared.any;
@@ -78,13 +78,12 @@
             const sy = clampSim((y + 0.5) * ky - 0.5, 0, H - 1), y0 = Math.floor(sy), y1 = Math.min(H - 1, y0 + 1), ty = sy - y0;
             let sx = (x + 0.5) * kx - 0.5;
             sx = ((sx % W) + W) % W;
-            const x0 = Math.floor(sx), x1 = (x0 + 1) % W, tx = sx - x0, o = y * FW + x;
+            const x0 = Math.floor(sx), x1 = (x0 + 1) % W, tx = sx - x0;
             const a = D[y0 * W + x0], b = D[y0 * W + x1], c = D[y1 * W + x0], d = D[y1 * W + x1];
             const edited = sampleMask(M, y0 * W + x0, y0 * W + x1, y1 * W + x0, y1 * W + x1, tx, ty);
             const m = edited;
             if (m > 0) {
                 const i00 = y0 * W + x0, i01 = y0 * W + x1, i10 = y1 * W + x0, i11 = y1 * W + x1;
-                const w00 = (1 - tx) * (1 - ty), w01 = tx * (1 - ty), w10 = (1 - tx) * ty, w11 = tx * ty;
                 const nc = cs(x, y), CT = coastDoc.terrain;
                 // 搜索范围还覆盖笔迹旁的深海和内陆，直接使用这些位置的原始物理高程。
                 if (Number.isNaN(nc) && a === 0 && b === 0 && c === 0 && d === 0)

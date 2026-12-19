@@ -455,7 +455,7 @@
                 const have = cityRegs[k].slice();
                 while (need > 0 && cand.length) {
                     let bi = -1, bs = -Infinity;
-                    cand.forEach((r: any, i: any) => {
+                    cand.forEach((r: number, i: number) => {
                         let d = 4000;
                         for (const o of have)
                             d = Math.min(d, km(r, o));
@@ -465,6 +465,7 @@
                             bi = i;
                         }
                     });
+                    if (bi < 0) break;
                     const r = cand.splice(bi, 1)[0];
                     let since = D.E;
                     for (let i = Pol.own.off[r]; i < Pol.own.off[r + 1]; i++)
@@ -542,7 +543,7 @@
         const ancientCulture = new Map();
         const registerAncient = (c: number) => { if (c > -2 || ancientCulture.has(c))
             return; const a = Hc.D.ancient[-2 - c]; if (!a)
-            throw new Error('历史文化引用无效'); const ci = Cv.cultures.length; ancientCulture.set(c, ci); Cv.cultures.push({ name: a.name, species: a.species, libraryId: a.libId, style: a.libObj && a.libObj.label || a.lib, subsistence: a.type, library: a.libObj && a.libObj.label || a.lib, ancient: -2 - c }); if (Array.isArray(h.civLib)) h.civLib[ci] = a.libObj || null; };
+            throw new Error('历史文化引用无效'); const ci = Cv.cultures.length; ancientCulture.set(c, ci); Cv.cultures.push({ name: a.name, species: a.species, libraryId: a.libId, style: a.libObj && a.libObj.label || a.lib, subsistence: a.type, library: a.libObj && a.libObj.label || a.lib, ancient: -2 - c }); if (Array.isArray(h.civLib) && a.libObj) h.civLib[ci] = a.libObj; };
         for (let r = 1; r <= R.nR; r++)
             registerAncient(end.cult[r]);
         for (const country of end.countries)
@@ -800,7 +801,7 @@
         }
         // 名义宣称、部族与羁縻
         const nominal = Int16Array.from(state), tribe = Int16Array.from(Cv.tribe, (t: any, i: any) => state[i] < 0 ? t : -1), jimi = new Int16Array(N).fill(-1);
-        const tribes = Cv.tribes.map((t: any, i: any) => { const hx = Math.min(W - 1, Math.max(0, (t.x / 2) | 0)), hy = Math.min(H - 1, Math.max(0, (t.y / 2) | 0)); return state[hy * W + hx] < 0 ? t : Object.assign({}, t, { hidden: true }); });
+        const tribes = Cv.tribes.map((t: any, _i: unknown) => { const hx = Math.min(W - 1, Math.max(0, (t.x / 2) | 0)), hy = Math.min(H - 1, Math.max(0, (t.y / 2) | 0)); return state[hy * W + hx] < 0 ? t : Object.assign({}, t, { hidden: true }); });
         // 松散政体境内不设省份，各地是“某某部、某某旗、某某盟”：按历史区块把国土分成若干部，部名取统治文化的文化库
         looseUnits(Cv, h, R, Hc, countries, state, regionPopulation, tribe, tribes);
         Object.assign(Cv, { country: state, province, countries, provinces, gov, govDays, nominal, tribe, jimi, jimis: [], tribes: tribes.map((t: any) => t.hidden ? Object.assign({}, t, { x: -1e6, y: -1e6 }) : t) });

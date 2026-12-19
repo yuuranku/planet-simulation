@@ -153,7 +153,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const routeOn = !(G.Timeline && G.Timeline.on); // 历史地图期间不画路线
         if (routeOn && tools.routeRes && tools.routeRes.pts) {
             const a = tools.routeRes.pts, pts = [];
-            for (let i: any = 0; i < a.length; i += 2)
+            for (let i = 0; i < a.length; i += 2)
                 pts.push([a[i], a[i + 1]]);
             line(pts, '#1a73e8', 3.5);
         }
@@ -783,8 +783,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         stateOf(w);
         return true;
     }
-    catch (e: any) {
-        toastMain(e.message, 8000);
+    catch (e) {
+        toastMain(e instanceof Error ? e.message : String(e), 8000);
         return false;
     } };
     function rebuildEarth(record: any, state: any) {
@@ -799,16 +799,21 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     }
     function worldThumb() { const c = planetCurrent() ? appMain.planetCanvas : null; if (!c)
         return ''; const t = document.createElement('canvas'); t.width = 224; t.height = 112; t.getContext('2d')!.drawImage(c, 0, 0, 224, 112); return t.toDataURL('image/jpeg', 0.72); }
-    async function saveWorld(silent: any = true, replacesKey?: any, earthArchive?: any, importedRecord?: any) {
+    async function saveWorld(silent = true, replacesKey?: string, earthArchive?: Blob, importedRecord?: Record<string, unknown>) {
         if (!appMain.data || !appMain.state)
             return;
         const key = G.Config.encode(appMain.state), list = loadSaved(), s = appMain.data.stats;
         const existing = importedRecord || recordOf(replacesKey || key, list);
-        const rec: any = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state, names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: appMain.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: appMain.people, name: appMain.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
+        const rec: Record<string, unknown> = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state, names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: appMain.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: appMain.people, name: appMain.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
-        if (appMain.isBuiltinEarth()) rec.builtin = true;
-        const next = [rec, ...list.filter((w: any) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
-        appMain._lastSaveSucceeded = rec.builtin ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: any) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
+        if (appMain.isBuiltinEarth()) rec['builtin'] = true;
+        const next = [rec, ...list.filter((w: { key?: string; engineVersion?: string; rulesVersion?: string | number }) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
+        appMain._lastSaveSucceeded = rec['builtin'] ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: Error) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
+        if (appMain._lastSaveSucceeded && G.WorldRepository) {
+            try {
+                await G.WorldRepository.mirrorRecords(loadSaved(), 'save');
+            } catch (e) { console.warn('世界保存镜像到统一仓库失败：', e); }
+        }
         if (appMain._lastSaveSucceeded && !silent)
             toastMain('已保存到“我的世界”');
         if (!mainDollar('savedPanel').hidden)
@@ -859,12 +864,21 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     })();
     const canPick = () => typeof window.showSaveFilePicker === 'function';
     const FILE_TYPES = [{ description: '星球推演世界文件', accept: { 'application/zip': ['.zip'] } }];
-    async function writeHandle(h: any, text: any) {
-        if (h.queryPermission && (await h.queryPermission({ mode: 'readwrite' })) !== 'granted' && (await h.requestPermission({ mode: 'readwrite' })) !== 'granted')
+    function safeWorldFileName(name: string): string {
+        const cleaned = String(name || '世界').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim();
+        return (cleaned || '世界').slice(0, 120);
+    }
+    async function writeHandle(h: { queryPermission?: (opts: { mode: string }) => Promise<string>; requestPermission?: (opts: { mode: string }) => Promise<string>; createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void>; abort?(): Promise<void> }> }, text: Blob) {
+        if (h.queryPermission && (await h.queryPermission({ mode: 'readwrite' })) !== 'granted' && (!h.requestPermission || (await h.requestPermission({ mode: 'readwrite' })) !== 'granted'))
             throw new Error('没有获得写入这个文件的权限');
         const w = await h.createWritable();
-        await w.write(text);
-        await w.close();
+        try {
+            await w.write(text);
+            await w.close();
+        } catch (err: unknown) {
+            try { await w.abort?.(); } catch { /* 忽略中止失败 */ }
+            throw err;
+        }
     }
     async function worldFile(rec: any, extra: any) {
         if (rec.builtin && !rec.updated) return { blob: await G.BuiltinEarth.archive(), markers: [], names: {} };
@@ -874,7 +888,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             engine: `星球推演 ${APP_VER} · 规则移植自世界生成器 1.4.0.dev164` }, extra || {}, { engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion });
         return { blob: await G.WorldPackage.encode(file, G.WorldAssets, rec.builtin ? await G.BuiltinEarth.archive() : null), markers, names };
     }
-    const secs = (ms: any) => Math.max(1, Math.round(ms / 1000));
+    const secs = (ms: number): number => Math.max(1, Math.round(ms / 1000));
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
     async function exportWorld(rec: any, mode?: any, extra?: any) {
         let data: any;
@@ -886,7 +900,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             return false;
         }
         const { blob, markers, names } = data;
-        const what = ['生成设置与种子', rec.state.terrainInput ? '原始地图' : '', rec.people?.length ? `${rec.people.length} 位人物` : '', Object.keys(names).length ? '改名' : '', markers.length ? `${markers.length} 个标记` : ''].filter(Boolean).join('、');
+        const what = ['生成设置与种子', rec.state?.terrainInput ? '原始地图' : '', rec.people?.length ? `${rec.people.length} 位人物` : '', Object.keys(names).length ? '改名' : '', markers.length ? `${markers.length} 个标记` : ''].filter(Boolean).join('、');
         const tail = G.BuiltinEarth.matches(rec.key) ? "已包含实测底图。个人档案同时保存推演设置、编辑和标注。" : `记录了${what}；打开时会按同样设置重新推演${rec.ms ? `（约 ${secs(rec.ms)} 秒）` : ''}。`;
         const linked = mode === 'saveAs' ? null : await files.get(rec);
         if (linked) {
@@ -902,9 +916,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 toastMain('原位置写不进去（' + (e.message || e.name) + '），请重新选择保存位置');
             }
         }
+        const safeName = safeWorldFileName(rec.name);
         if (canPick()) {
             try {
-                const h = await window.showSaveFilePicker({ suggestedName: `${rec.name}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
+                const h = await window.showSaveFilePicker({ suggestedName: `${safeName}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
                 await writeHandle(h, blob);
                 await files.set(rec, h);
                 renderFileInfo();
@@ -914,20 +929,20 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             catch (e: any) {
                 if (e.name === 'AbortError')
                     return false; // 用户取消
-                download(blob, rec.name);
+                download(blob, safeName);
                 if (!(window as any).AndroidDownload)
                     toastMain(`当前环境不允许选择保存位置（例如页面嵌在其他页面中），已下载到浏览器默认的下载文件夹；在新标签页打开本页即可自选位置。${tail}`, 8000);
                 return true;
             }
         }
-        download(blob, rec.name);
+        download(blob, safeName);
         if (!(window as any).AndroidDownload)
             toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
         return true;
     }
-    function download(blob: any, name: any) { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `${name}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30000); }
+    function download(blob: Blob, name: string): void { const a = document.createElement('a'); const url = URL.createObjectURL(blob); a.href = url; a.download = `${safeWorldFileName(name)}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000); }
     // 各处显示“已关联的世界文件”
-    async function fileInfo(key: any) { const h = await files.get(key); return h ? h.name : ''; }
+    async function fileInfo(key: unknown): Promise<string> { const h = await files.get(key); return h ? h.name : ''; }
     function renderFileInfo() {
         document.querySelectorAll('[data-fileinfo]').forEach(async (el: any) => { const n = await fileInfo(el.dataset.filever || el.dataset.fileinfo); el.hidden = !n; if (n)
             el.querySelector('b')!.textContent = n; });
@@ -977,6 +992,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                         people[i] = validated;
                     }
                 }, assets: G.WorldAssets, decodeEarth: G.BuiltinEarth.decode });
+            if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
             if (f.earthReference) {
                 const earth = recordOf(G.BuiltinEarth.record.key);
                 mainDollar('savedPanel').hidden = true;
@@ -985,9 +1001,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return;
             }
             const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
-            if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
             const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
-            if (G.Evidence) await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
+            if (G.Evidence && f.evidencePhotos && typeof f.evidencePhotos === 'object' && !Array.isArray(f.evidencePhotos)) {
+                await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
+            }
             const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
             // 推演未成功前，保留同键旧世界和原来的文件关联；失败重试复用此次导入参数。
             const options: any = { importedRecord, importHandle: f.upgradedFrom ? null : handle };
@@ -1000,14 +1017,98 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             toastMain('导入失败：' + e.message, 8000);
         }
     }
+    function readDraftLinksMain(): Record<string, string> {
+        try {
+            const raw: unknown = JSON.parse(localStorage.getItem('planet-creation-world-drafts-v1') || '{}');
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+            const out: Record<string, string> = {};
+            for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+                if (typeof v === 'string') out[k] = v;
+            }
+            return out;
+        } catch {
+            return {};
+        }
+    }
+    function formatOrphanBytesMain(bytes: number): string {
+        if (!Number.isFinite(bytes) || bytes <= 0) return '0 B';
+        if (bytes < 1024) return `${Math.round(bytes)} B`;
+        if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+        return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+    }
+    interface OrphanSummaryMain {
+        contents: string[];
+        photos: string[];
+        drafts: string[];
+        totalCount: number;
+        totalBytes: number;
+    }
+    let lastOrphanReportMain: OrphanSummaryMain | null = null;
+    async function scanOrphansQuietly(): Promise<OrphanSummaryMain | null> {
+        if (!G.WorldRepository?.scanOrphans) return null;
+        try {
+            const report: OrphanSummaryMain = await G.WorldRepository.scanOrphans(loadSaved(), readDraftLinksMain());
+            lastOrphanReportMain = report;
+            if (report.totalCount > 0) {
+                console.info(`[WorldRepository] 启动静默扫描：发现 ${report.totalCount} 项无引用数据（原图 ${report.contents.length}、照片 ${report.photos.length}、草稿 ${report.drafts.length}，预计可回收 ${formatOrphanBytesMain(report.totalBytes)}），未自动删除。`);
+            } else {
+                console.info('[WorldRepository] 启动静默扫描：未发现无引用数据。');
+            }
+            G.Home?.setOrphanSummary?.(report);
+            if (!mainDollar('savedPanel').hidden) renderSaved();
+            return report;
+        } catch (err: unknown) {
+            console.warn('[WorldRepository] 启动静默扫描失败：', err);
+            return null;
+        }
+    }
+    async function cleanupOrphansMain(): Promise<void> {
+        if (!G.WorldRepository?.scanOrphans || !G.WorldRepository?.purgeOrphans) {
+            toastMain('当前环境未启用统一世界仓库清理功能');
+            return;
+        }
+        try {
+            const preview: OrphanSummaryMain = await G.WorldRepository.scanOrphans(loadSaved(), readDraftLinksMain());
+            lastOrphanReportMain = preview;
+            G.Home?.setOrphanSummary?.(preview);
+            if (!preview.totalCount) {
+                toastMain('当前没有可清理的无引用数据（所有原图、照片与草稿均被现存世界引用）', 4500);
+                if (!mainDollar('savedPanel').hidden) renderSaved();
+                return;
+            }
+            const detail = [
+                preview.contents.length ? `无引用原图 ${preview.contents.length} 项` : '',
+                preview.photos.length ? `无引用照片 ${preview.photos.length} 项` : '',
+                preview.drafts.length ? `无引用草稿 ${preview.drafts.length} 项` : ''
+            ].filter(Boolean).join('、');
+            const ok = confirm(`检测到 ${preview.totalCount} 项无引用数据（${detail}），预计可释放约 ${formatOrphanBytesMain(preview.totalBytes)}。\n\n确认立即清理吗？清理前会按当前全部现存世界再次复核引用，共享资源不会被删除。`);
+            if (!ok) return;
+            // 删除前按当前全部现存世界重新读取并交由 purgeOrphans 再次复核引用。
+            const purged = await G.WorldRepository.purgeOrphans(loadSaved(), readDraftLinksMain());
+            const after: OrphanSummaryMain = await G.WorldRepository.scanOrphans(loadSaved(), readDraftLinksMain());
+            lastOrphanReportMain = after;
+            G.Home?.setOrphanSummary?.(after);
+            if (!mainDollar('savedPanel').hidden) renderSaved();
+            if (purged.totalCount > 0) {
+                toastMain(`已清理 ${purged.totalCount} 项无引用数据，释放约 ${formatOrphanBytesMain(purged.freedBytes)}`, 5000);
+            } else {
+                toastMain('复核后已无需要清理的数据（均被现存世界引用）', 4500);
+            }
+        } catch (err: unknown) {
+            toastMain('清理无引用数据失败：' + (err instanceof Error ? err.message : String(err)), 7000);
+        }
+    }
     function renderSaved() {
         const list = loadSaved();
+        const orphanNote = lastOrphanReportMain && lastOrphanReportMain.totalCount > 0
+            ? `（发现 ${lastOrphanReportMain.totalCount} 项 · 约 ${formatOrphanBytesMain(lastOrphanReportMain.totalBytes)}）`
+            : '';
         mainDollar('savedBody').innerHTML = (list.length ? list.map((w: any, i: any) => `<div class="saved-item"><img src="${escMain(w.builtin || /^data:image\/(jpeg|png);base64,/.test(w.thumb || '') ? w.thumb : '')}" alt=""><div><b>${escMain(w.name)}</b><small>${escMain(w.summary || '')}<br>种子 ${w.state.seed}${w.builtin ? (w.updated ? ' · 本机个人地球' : ' · 待推演') : ' · 保存于 ' + new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}</small>
       <small class="file-info" data-fileinfo="${escMain(w.key)}" data-filever="${escMain(fileHandleKey(w))}" hidden>世界文件：<b></b></small>
       <div class="row"><button class="chip primary" data-open="${i}">打开</button>${w.builtin ? `<button class="chip" data-export="${i}">导出地球存档</button>` : `<button class="chip" data-rename="${i}">改名</button><button class="chip" data-export="${i}">保存到文件</button><button class="chip" data-saveas="${i}">另存为…</button><button class="chip" data-delete="${i}">删除</button>`}</div></div></div>`).join('')
             : '<p class="saved-empty">还没有保存的世界。每次推演完成都会自动保存在这个浏览器里；也可以从菜单导入之前导出的世界文件。</p>')
-            + '<p class="saved-note">世界文件包含生成设置、原始地图、人物、改名与标记；打开时按当前规则重新推演世界。保存到文件时可以自选位置。</p>'
-            + '<div class="row" style="display:flex;gap:8px;margin-top:6px"><button class="btn ghost" id="savedImport">导入世界文件…</button></div>';
+            + '<p class="saved-note">世界文件包含生成设置、原始地图、人物、改名与标记；打开时按当前规则重新推演世界。保存到文件时可以自选位置。换端口或换浏览器看不到旧世界时，请先回到旧端口导出 .planet.zip 再导入。</p>'
+            + `<div class="row" style="display:flex;gap:8px;margin-top:6px;flex-wrap:wrap"><button class="btn ghost" id="savedImport">导入世界文件…</button><button class="btn ghost" id="savedCleanOrphans" type="button">清理无引用数据${orphanNote}</button></div>`;
         renderFileInfo();
     }
     function openSaved() { G.Home.show(); }
@@ -1019,45 +1120,61 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         record.names = { ...record.names, world: name };
         if (record.builtin ? !await G.WorldStore.saveEarth(record) : !await storeSaved(list))
             return;
+        if (G.WorldRepository) {
+            try {
+                await G.WorldRepository.mirrorRecords(loadSaved(), 'rename');
+            } catch (e) { console.warn('世界重命名镜像到统一仓库失败：', e); }
+        }
         if (appMain.state && G.Config.encode(appMain.state) === w.key && currentRecord(record)) {
             appMain.names.world = name;
             mainDollar('worldName').textContent = name;
         }
         return record;
     }
-    appMain.renameCurrentWorld = (name: any) => renameSavedWorld({ key: G.Config.encode(appMain.state), engineVersion: VER, rulesVersion: G.HumanRules.VERSION }, name);
-    mainDollar('savedBody').addEventListener('click', async (e: any) => {
-        const list = loadSaved(), b = e.target.closest('button');
+    appMain.renameCurrentWorld = (name: string) => renameSavedWorld({ key: G.Config.encode(appMain.state), engineVersion: VER, rulesVersion: G.HumanRules.VERSION }, name);
+    mainDollar('savedBody').addEventListener('click', async (e: MouseEvent) => {
+        const list = loadSaved(), b = (e.target as Element | null)?.closest('button') as HTMLButtonElement | null;
         if (!b)
             return;
         if (b.id === 'savedImport') {
             pickImport();
             return;
         }
-        const i = +(b.dataset.open ?? b.dataset.rename ?? b.dataset.export ?? b.dataset.saveas ?? b.dataset.delete), w = list[i];
+        if (b.id === 'savedCleanOrphans') {
+            await cleanupOrphansMain();
+            return;
+        }
+        const i = +(b.dataset['open'] ?? b.dataset['rename'] ?? b.dataset['export'] ?? b.dataset['saveas'] ?? b.dataset['delete'] ?? -1), w = list[i];
         if (!w)
             return;
-        if (b.dataset.open !== undefined && checkWorld(w)) {
+        if (b.dataset['open'] !== undefined && checkWorld(w)) {
             mainDollar('savedPanel').hidden = true;
             G.Wizard.close();
             generate(stateOf(w), { name: w.name, ms: w.ms });
         }
-        if (!w.builtin && b.dataset.rename !== undefined) {
+        if (!w.builtin && b.dataset['rename'] !== undefined) {
             const n = prompt('新的名称', w.name);
             if (n?.trim()) {
                 await renameSavedWorld(w, n.trim());
                 renderSaved();
             }
         }
-        if (b.dataset.export !== undefined)
+        if (b.dataset['export'] !== undefined)
             exportWorld(w);
-        if (b.dataset.saveas !== undefined)
+        if (b.dataset['saveas'] !== undefined)
             exportWorld(w, 'saveAs');
-        if (!w.builtin && b.dataset.delete !== undefined && confirm(`删除「${w.name}」？`)) {
+        if (!w.builtin && b.dataset['delete'] !== undefined && confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) {
             const nextList = list.filter((_: any, k: any) => k !== i);
             const ok = await storeSaved(nextList);
-            if (ok)
-                await files.del(w, loadSaved().some((x: any) => x.key === w.key));
+            if (ok) {
+                await files.del(w, nextList.some((x: any) => x.key === w.key));
+                if (G.WorldRepository) {
+                    try {
+                        const links = (() => { try { return JSON.parse(localStorage.getItem('planet-creation-world-drafts-v1') || '{}'); } catch { return {}; } })();
+                        await G.WorldRepository.executeDeletion(G.WorldRepository.planDeletion(list, w, links));
+                    } catch (e) { console.warn('世界关联数据清理不完整，已记录待续跑：', e); }
+                }
+            }
             renderSaved();
         }
     });
@@ -1196,7 +1313,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
             const names = Object.fromEntries(Object.entries(oldNames).filter(([k]: any) => !/^(country|province|city|culture|language|religion):/.test(k)));
             if (worldName)
-                names.world = worldName;
+                names['world'] = worldName;
             const oldKey = G.Config.encode(oldState);
             const installed = G.PlayTrace?.begin('world.install');
             install(m, st, names, people, key, true);
@@ -1221,6 +1338,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             return rec;
         }
         catch (error: any) {
+            map.deferRaster = false;
             if (committed) {
                 try {
                     const m = await call('creationRollbackCurrent', {});
@@ -1239,6 +1357,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             throw error;
         }
         finally {
+            map.deferRaster = false;
             applyingHuman = false;
         }
     };
@@ -1261,10 +1380,18 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     appMain.studioClosed = () => { if (!appMain.data && !pendingGeneration)
         G.Home.show(); };
     appMain.leaveGlobe = () => { if (!mainDollar('globeWrap').hidden) showGlobe(false); };
-    function toastMain(s: any, ms?: any) { const t = mainDollar('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || 3200); }
+    function toastMain(s: string, ms?: number): void { const t = mainDollar('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || 3200); }
     // ---------- 启动 ----------
     async function boot() {
         await Promise.all([G.WorldStore.init(), G.Home.loadBuiltin(), G.RelLib.load()]);
+        if (G.WorldRepository) {
+            try {
+                await G.WorldRepository.migrateLegacy(loadSaved());
+            } catch (e) { console.warn('世界仓库迁移失败，旧库数据保持不变：', e); }
+            try {
+                await G.WorldRepository.resumeDeletions();
+            } catch (e) { console.warn('世界仓库删除续跑失败：', e); }
+        }
         startWorker();
         map.resize();
         const fromHash = G.Config.decode(location.hash);
@@ -1280,21 +1407,32 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             G.Studio.init(appMain);
         G.Home.init({
             loadSaved, exportWorld, pickImport, fileInfo, currentRecord, checkWorld, rebuildEarth,
+            cleanupOrphans: cleanupOrphansMain,
             openWorld: (w: any) => { if (!checkWorld(w))
                 return false; generate(stateOf(w), { name: w.name, ms: w.ms }); return true; },
             recreate: (w: any) => { if (!checkWorld(w))
                 return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
             deleteWorld: async (w: any) => {
                 if (w.builtin) return false;
-                const nextList = loadSaved().filter((x: any) => !(x.key === w.key && x.engineVersion === w.engineVersion && (w.rulesVersion === undefined || x.rulesVersion === w.rulesVersion)));
+                const all = loadSaved();
+                const nextList = all.filter((x: any) => !(x.key === w.key && x.engineVersion === w.engineVersion && (w.rulesVersion === undefined || x.rulesVersion === w.rulesVersion)));
                 const ok = await storeSaved(nextList);
-                if (ok)
-                    await files.del(w, loadSaved().some((x: any) => x.key === w.key));
+                if (!ok) return false;
+                await files.del(w, nextList.some((x: any) => x.key === w.key));
+                if (G.WorldRepository) {
+                    try {
+                        const links = readDraftLinksMain();
+                        const plan = G.WorldRepository.planDeletion(all, w, links);
+                        await G.WorldRepository.executeDeletion(plan);
+                    } catch (e) { console.warn('世界关联数据清理不完整，已记录待续跑：', e); }
+                }
                 return ok;
             },
             renameWorld: renameSavedWorld,
             createWorld: () => G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true, false, G.NativeMods?.selection?.())
         });
+        // 启动后静默扫描孤儿数据（只统计不删除），不阻塞首屏。
+        void scanOrphansQuietly();
         if (G.BuiltinEarth.matches(location.hash.slice(1))) {
             const rec: any = recordOf(G.BuiltinEarth.record.key);
             await generate(stateOf(rec), { name: rec.name });
@@ -1319,4 +1457,4 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 toastMain('世界链接不完整，请导入完整世界文件', 7000);
         }
     }
-    boot().catch((error: any) => toastMain('启动失败：' + error.message, 9000));
+    boot().catch((error: unknown) => toastMain('启动失败：' + (error instanceof Error ? error.message : String(error)), 9000));

@@ -54,7 +54,7 @@
             years.push(y);
         if (!years.length || years[years.length - 1] < E)
             years.push(E);
-        const sizeAt = years.map((y: any) => { const n: any = new Map(); for (let r = 1; r <= nR; r++) {
+        const sizeAt = years.map((y: any) => { const n = new Map(); for (let r = 1; r <= nR; r++) {
             const o = ownAt(own, r, y);
             if (o >= 0)
                 n.set(o, (n.get(o) || 0) + 1);
@@ -77,7 +77,7 @@
             const end = F.extinct != null ? F.extinct : E;
             const see: any = [], heads: any = [], ev = (y: any, kind: any, o: any) => events.push(Object.assign({ year: y, kind, religion: f, major: false }, o));
             if (d.head === 'spiritual') {
-                let seat = F.origin, seatP = -1, miss = 0;
+                let seat = F.origin, miss = 0;
                 see.push([F.founded, seat, ownAt(own, seat, F.founded), 'origin']);
                 for (let k = 0; k < years.length; k++) {
                     const y = years[k];
@@ -89,7 +89,6 @@
                         if (seat !== F.origin) {
                             const from = seat;
                             seat = F.origin;
-                            seatP = -1;
                             see.push([y, seat, o, 'return']);
                             ev(y, 'seeReturn', { r: seat, p: o >= 0 ? o : undefined, text: `${headTitle}还驾${place(seat, y) || F.holy || '圣城'}，${F.name}宗座重归圣地` + (from < 0 ? '，结束虚悬' : '') });
                         }
@@ -105,7 +104,6 @@
                         if (r !== seat) {
                             const kind = seat === F.origin ? 'exile' : 'move';
                             seat = r;
-                            seatP = b;
                             see.push([y, r, b, kind]);
                             ev(y, 'seeMove', { r, p: b, major: kind === 'exile', text: kind === 'exile' ? `圣城${place(F.origin, y) || F.holy || ''}落入异教之手，${F.name}${headTitle}流亡${nameAt(b, y)}都城${place(r, y)}` : `${F.name}${headTitle}移驻${nameAt(b, y)}都城${place(r, y)}` });
                         }
@@ -113,7 +111,6 @@
                     else if (seat !== -1 && ++miss >= 3) {
                         miss = 0;
                         seat = -1;
-                        seatP = -1;
                         see.push([y, -1, -1, 'vacant']);
                         ev(y, 'seeVacant', { r: F.origin, text: `${F.name}失去一切信众国家的庇护，${headTitle}之位虚悬` });
                     }

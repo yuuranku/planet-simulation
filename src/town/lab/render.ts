@@ -98,7 +98,7 @@ declare const TownCivicArt: any;
     wood = false;
     declare palette: any;
     declare fortInk: any;
-    declare shadeImg: any;
+    declare shadeImg: HTMLCanvasElement | null;
     declare groundArt: any;
     declare fieldPal: any;
     lastFrame = 0;
@@ -1119,7 +1119,7 @@ declare const TownCivicArt: any;
         }
       }
       if (FT) {
-        const east = this.culture === "east", mid = this.culture === "mideast";
+        const east = this.culture === "east";
         const { stone: stone3, dark, top } = this.fortInk.wall;
         for (const w of FT.walls) {
           const lineCap: CanvasLineCap = c.lineCap;

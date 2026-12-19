@@ -155,7 +155,7 @@
             }
             if (g.moved && (g.c.x !== g.x || g.c.y !== g.y)) {
                 const to = C.cityAffiliation(d, g.c).province;
-                const ids = [g.province, to].filter((id: number) => id != null && id >= 0);
+                const ids = [g.province, to].filter((id) => id != null && id >= 0);
                 if (ids.length && to !== g.province && !seatScoresReady(d)) {
                     const end = [g.c.x, g.c.y];
                     g.c.x = g.x;
@@ -184,7 +184,7 @@
         }
     }
     // 覆盖事件之间插值过的整段笔迹，并按整段最靠近极点的纬度留出足迹和晕渲余量。
-    function growBox(x: any, y: any, last?: any) {
+    function growBox(x: number, y: number, last?: any) {
         const d = doc(), b = brush(), footprint = S.stroke?.kind === 'terrain' && S.stroke.liveRect;
         if (footprint) {
             const nb = [footprint[0] - 3, footprint[1] - 3, footprint[2] + 4, footprint[3] + 4], o = S.dirtyBox;
@@ -251,7 +251,7 @@
     } }
     // ---------- 领土结算：夺取、开拓、吞并都要让人知道 ----------
     const COUNTRY_PARTS = ['country', 'province', 'cities'];
-    const fmtArea = (a: any) => a >= 1e4 ? `${(a / 1e4).toFixed(a >= 1e5 ? 0 : 1)} 万平方公里` : `${Math.max(100, Math.round(a / 100) * 100).toLocaleString('zh-CN')} 平方公里`;
+    const fmtArea = (a: number) => a >= 1e4 ? `${(a / 1e4).toFixed(a >= 1e5 ? 0 : 1)} 万平方公里` : `${Math.max(100, Math.round(a / 100) * 100).toLocaleString('zh-CN')} 平方公里`;
     const cellArea = (d: any, y: any) => { const R = d.radius || 6400; return (2 * Math.PI * R / d.W) * (Math.PI * R / d.H) * Math.max(0.02, Math.cos((0.5 - (y + 0.5) / d.H) * Math.PI)); };
     function countryDone(before: any, moved: any, actor: any, changedCells: any) {
         const d = doc(), h = C.humanView(d), B = before.h_country, L = h.layers.country, W = h.W, areaGrid = { W: h.W, H: h.H, radius: d.radius }, names = new Map((before.t_countries || []).map((e: any) => [e.id, e.name]));
@@ -571,7 +571,7 @@
         el.textContent = t;
     }
     // ---------- 右侧面板 ----------
-    const chip = (m: any) => { const c = CHIP[m] || CHIP.empty; return `<i class="chip ${c[1]}">${c[0]}</i>`; };
+    const chip = (m: any) => { const c = CHIP[m] || CHIP['empty']; return `<i class="chip ${c[1]}">${c[0]}</i>`; };
     const sec = (title: any, body: any, extra?: any) => `<section class="st-sec"><h4>${title}${extra || ''}</h4>${body}</section>`;
     const numStudio: any = (key: any, label: any, v: any, min: any, max: any, step: any) => `<label class="st-num"><span>${label}</span><input type="number" data-opt="${key}" value="${v}" min="${min}" max="${max}" step="${step || 1}"></label>`;
     function renderPanel() {
@@ -1080,7 +1080,7 @@
             return;
         const L = curLayer(), d = doc();
         if (S.step === 'roads' && !S.ro) {
-            el.innerHTML = ROADCLS.map(([key, name]: any) => `<span><i class="ed-road-swatch" style="background:${ROAD_STYLE.land[key][0]};height:${ROAD_STYLE.land[key][1]}px"></i>${name}</span>`).join('') + '<span><i class="ed-road-swatch water"></i>水路</span>';
+            el.innerHTML = ROADCLS.map(([key, name]: any) => `<span><i class="ed-road-swatch" style="background:${ROAD_STYLE['land'][key][0]};height:${ROAD_STYLE['land'][key][1]}px"></i>${name}</span>`).join('') + '<span><i class="ed-road-swatch water"></i>水路</span>';
             el.hidden = false;
             return;
         }
@@ -1186,7 +1186,7 @@
         for (const layer of C.LABELS)
             if (S.sel[layer] != null && !C.entity(d, layer, S.sel[layer]))
                 S.sel[layer] = null;
-        if (S.sel.language != null && C.entity(d, 'language', S.sel.language)?.culture !== S.sel.culture) S.sel.language = null;
+        if (S.sel.culture != null && S.sel.language != null && C.entity(d, 'language', S.sel.language)?.culture !== S.sel.culture) S.sel.language = null;
         if (S.provCountry != null && !C.entity(d, 'country', S.provCountry))
             S.provCountry = null;
         if (r.type === 'cityMove' && S.step === 'province' && S.city != null)
@@ -1194,13 +1194,26 @@
         changed(kindOf(r), r.type === 'terrain' ? r.rect : null, r, dir);
         setPending(differsFromBase());
     }
-    function undo() { const r = S.undo.pop(); if (!r) {
-        toast('没有可撤销的操作');
-        return;
-    } C.applyRecord(doc(), r, -1); S.redo.push(r); refreshAfterUndo(r, -1); }
-    function redo() { const r = S.redo.pop(); if (!r)
-        return; C.applyRecord(doc(), r, 1); S.undo.push(r); refreshAfterUndo(r, 1); }
-    function analysisLakes(st: any) {
+    function undo() {
+        const r = S.undo[S.undo.length - 1];
+        if (!r) {
+            toast('没有可撤销的操作');
+            return;
+        }
+        C.applyRecord(doc(), r, -1);
+        S.undo.pop();
+        S.redo.push(r);
+        refreshAfterUndo(r, -1);
+    }
+    function redo() {
+        const r = S.redo[S.redo.length - 1];
+        if (!r) return;
+        C.applyRecord(doc(), r, 1);
+        S.redo.pop();
+        S.undo.push(r);
+        refreshAfterUndo(r, 1);
+    }
+    function analysisLakes(st: { doc: { generatedLakes?: unknown; currentLakes?: unknown; terrainRev?: number }; baseDoc?: { currentLakes?: unknown }; lakePreviewRev?: number; lakePreview?: { lake?: unknown } }) {
         const lakes = st.doc.generatedLakes || st.doc.currentLakes || st.baseDoc?.currentLakes;
         if (!lakes)
             return null;
@@ -1295,8 +1308,8 @@
     } const box = S.fullCoastPending ? null : S.liveBox; try {
         buildCoast(box);
     }
-    catch (e: any) {
-        coastFailed(state, state.coastJob, e.message);
+    catch (e) {
+        coastFailed(state, state.coastJob, e instanceof Error ? e.message : String(e));
     } }, now ? 0 : 120); }
     function coastFailed(st: any, job: any, error: any) { if (S !== st || !on || st.coastJob !== job)
         return; console.warn('海岸分析失败', error); if ((st.coastAttempts || 0) < 2) {
@@ -1407,7 +1420,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711-fix1');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711mods1');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

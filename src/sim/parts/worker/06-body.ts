@@ -33,21 +33,45 @@
                     await generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key, base, epoch: myEpoch });
                 };
                 const task = GWor.navigator?.locks ? GWor.navigator.locks.request('planet-earth-generation', run) : run();
-                task.catch((error: any) => {
+                task.catch((error: unknown) => {
                     if (myEpoch !== genEpoch)
                         return;
-                    post({ type: 'error', id: m.id, requestType: 'generate', message: String(error && error.message || error), stack: String(error && error.stack || error) });
+                    post({ type: 'error', id: m.id, requestType: 'generate', message: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? String(error.stack || error.message) : String(error) });
                 });
             }
             else if (m.type === 'generate') {
-                ++genEpoch;
-                (generateWor as any)(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
+                // 普通世界完整快照：带创作底稿/手绘/当前编辑/魔法地形塑形的世界不走快照
+                // （快照不保存 P，魔法地形塑形会改动 P.elev 且 reconcile 会原地裁剪 M），
+                // 命中走 checkpoint.base 复用路径，未命中照常推演并在收尾存快照；读失败静默回退重算。
+                const magicTerrain = !!(m.cfg?.magic?.enabled && m.cfg.magic.terrain);
+                const snapshotUsable = m.snapshotSignature && !magicTerrain && !m.earthReference && !m.creation && !m.creationFull && !m.current && !m.terrainRaster && GWor.WorldSnapshot?.read;
+                if (snapshotUsable) {
+                    const myEpoch = ++genEpoch;
+                    const run = async () => {
+                        if (myEpoch !== genEpoch)
+                            return;
+                        post({ type: 'progress', stage: '世界 · 读取本机快照', f: 0 });
+                        const base = await GWor.WorldSnapshot.read(m.snapshotSignature).catch(() => null);
+                        if (myEpoch !== genEpoch)
+                            return;
+                        await generateWor(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference, { key: m.snapshotSignature, base, epoch: myEpoch, snapshot: true });
+                    };
+                    run().catch((error: unknown) => {
+                        if (myEpoch !== genEpoch)
+                            return;
+                        post({ type: 'error', id: m.id, requestType: 'generate', message: error instanceof Error ? error.message : String(error), stack: error instanceof Error ? String(error.stack || error.message) : String(error) });
+                    });
+                }
+                else {
+                    ++genEpoch;
+                    (generateWor as any)(m.cfg, post, m.terrainRaster, m.creation, m.current, m.creationFull, m.earthReference);
+                }
             }
             else if (m.type === 'soloReroll') {
                 if (!world)
                     throw Error('当前没有打开的世界');
                 const t0 = Date.now();
-                const progress = (stage: any, f: any) => post({ type: 'progress', stage, f });
+                const progress = (stage: string, f: number) => post({ type: 'progress', stage, f });
                 const prevCfg = world.cfg, prevCount = prevCfg?.soloRolls?.[m.topic] | 0;
                 try {
                     world.cfg = m.cfg;
@@ -284,13 +308,13 @@
             if (prevCoastVersion !== undefined)
                 GWor.Noise.setCoastVersion(prevCoastVersion);
         }
-        catch (err: any) {
+        catch (err) {
             if (prevCoastVersion !== undefined)
                 GWor.Noise.setCoastVersion(prevCoastVersion);
             if (m.type === 'history' || m.type === 'historyNext')
                 historyJobs.delete(m.id);
-            const failure: any = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: String(err && err.message || err), stack: String(err && err.stack || err) };
-            if (err?.provinceSeat)
+            const failure: any = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: err instanceof Error ? err.message : String(err && (err as { message?: unknown }).message || err), stack: err instanceof Error ? String(err.stack || err.message) : String(err && (err as { stack?: unknown }).stack || err) };
+            if (typeof err === 'object' && err && 'provinceSeat' in err && err.provinceSeat)
                 failure.provinceSeat = err.provinceSeat;
             post(failure);
         }

@@ -173,7 +173,6 @@
         return best != null ? definition(h, cfg, best) : null;
     }
     function rollName(h: any,cfg: any,culture: any,seed: any,sex: any,region: any,t: number,speciesId: any) { const lib = definition(h, cfg, Number(culture)) || (region != null ? borrowedLib(h, cfg, region, t, speciesId) : null); return nameOf(lib, random(String(seed) + ':name:' + (sex || ''))).full; }
-    function rollNameUnused(h: any,cfg: any,culture: any,seed: any,sex: any) { const lib = definition(h, cfg, Number(culture)); return nameOf(lib, random(String(seed) + ':name:' + (sex || ''))).full; }
     const birthYearOf = (request: any) => request.mode === 'resident' ? Math.floor(request.year) - request.age : request.birthYear ?? Math.floor(request.year);
     function chooseBirthday(h: any,req: any,cal: any) {
         if (req.birthDay !== null && req.birthDay !== undefined && req.birthDay !== '')
@@ -359,13 +358,13 @@
             selection: { kind: 'legendary', survivalThroughYear: Math.min(h.E, Math.max(req.mode === 'resident' ? Math.floor(req.year) : 0, birthYear + Math.floor(Math.min(biology.maturity + 18, biology.oldAge) / cal.earthYearsPerYear))), rule: '在种族寿命内，条件选取度过早年日常死亡风险的个人；战场、瘟疫与刑狱仍可终止人生' },
             story: { path: pathId, role: pathId, title: PATH.title, goal: PATH.goal, temperament: temper.label, disposition: temper.id, status: 'growing', fame: 0, rank: -1, journeys: [], works: [], navigationCalls: 0 } };
         const p = record;
-        let clock = opts.birthTime, health = 90 + rnd() * 10, wealth = wealth0, fame = 0, rank = -1, role = pathId, serving = -1, servedSince: any = null, education = 'none', occupation = null, married = false, children = 0, retired = false, nextAction = Infinity, minister = false, rebelName: any = null, captiveUntil = -1, lastStay = clock;
+        let clock = opts.birthTime, health = 90 + rnd() * 10, wealth = wealth0, fame = 0, rank = -1, role = pathId, serving = -1, servedSince: any = null, education = 'none', occupation = null, married = false, children = 0, retired = false, nextAction = Infinity, minister = false, rebelName: any = null, lastStay = clock;
         let currentCulture = group.culture, currentReligion = group.religion, lastOwner = place.owner, lastRegionFaith = Q().logAt(h.relLog, place.region, clock), service: any = null, navCalls = 0;
         const landings = (id: any) => { const c = h.cities[id]; let dx = h.cx[c.r] - c.x; if (dx > W / 2)
             dx -= W; if (dx < -W / 2)
             dx += W; const dy = h.cy[c.r] - c.y, l = Math.hypot(dx, dy), out = l > .5 ? [{ x: c.x + dx / l * 1.5, y: c.y + dy / l * 1.5 }] : []; for (const [a, b] of [[0, 1], [-1, 0], [-2, -2], [2, 2], [0, -1], [1, 0]])
             out.push({ x: c.x + a, y: c.y + b }); return out; };
-        const probed = new Set<number>(), blocked = new Set<string>(), seenWorld = new Set<unknown>(), seenFamine = new Set<string>(), pendingOutcomes: LifeOutcomeTask[] = [], served = new Map<number, { name: string; from: number }>(), works: { title: string; form: string }[] = [], branches: string[] = [], preached: { r: number; f: number; before: number; name: string }[] = [];
+        const probed = new Set<number>(), blocked = new Set<string>(), seenWorld = new Set<unknown>(), pendingOutcomes: LifeOutcomeTask[] = [], served = new Map<number, { name: string; from: number }>(), works: { title: string; form: string }[] = [], branches: string[] = [], preached: { r: number; f: number; before: number; name: string }[] = [];
         const residentEnd = req.mode === 'resident' ? (G.HistoryDate.index(req.year) + 1) / 12 : -Infinity, locked = () => clock < residentEnd;
         const W = idx.W, dist = (a: { x: number; y: number }, b: { x: number; y: number }): number => { let dx = Math.abs(a.x - b.x); dx = Math.min(dx, W - dx); return Math.hypot(dx, a.y - b.y); };
         const pick = <T>(a: readonly T[]): T => a[Math.floor(rnd() * a.length) % a.length], chance = (x: number): boolean => rnd() < x, clamp = (v: number, a: number, b: number): number => Math.max(a, Math.min(b, v));
@@ -432,7 +431,7 @@
             wealth += 1 + rnd() * 3; return add(kind, time, { title, text, ...extra }, extra.world ? 'month' : 'day'); };
         const fails = new Map(), quiet = (title: any,text: any) => { const n = (fails.get(title) || 0) + 1; fails.set(title, n); return [1, 3, 7, 15].includes(n) ? note('trial', clock, title, n > 1 ? text.replace(/。$/, '') + `（已是第 ${n} 次）。` : text) : null; };
         const worldRef = (e: any) => e ? { text: e.text, year: e.year, month: e.month, kind: e.kind } : null;
-        function serve(pid: any,t: number,why?: string) { if (pid === serving)
+        function serve(pid: any,t: number,_why?: string) { if (pid === serving)
             return; serving = pid; servedSince = t; if (pid >= 0) {
             const n = polityName(h, pid, t);
             if (!served.has(pid))
@@ -893,7 +892,7 @@
         }
         function exile(t: number,why: string) {
             const t0 = Math.max(clock, t), caps = capitalsNear(t0, 160, serving).filter((x: any) => x.pid !== serving);
-            const trip = travel(caps.length ? caps.map((x: any) => ({ id: x.cap, w: band(x.d, 50), pid: x.pid })) : cities((i: any,c: any,d: any) => TIER[c.tier] * band(d, 40)), why, { title: '出走' });
+            const trip = travel(caps.length ? caps.map((x: any) => ({ id: x.cap, w: band(x.d, 50), pid: x.pid })) : cities((_i: any,c: any,d: any) => TIER[c.tier] * band(d, 40)), why, { title: '出走' });
             if (trip) {
                 const pid = Q().logAt(h.own, place.region, clock, 'owner');
                 if (pid >= 0 && pid !== serving && ['official', 'envoy', 'general', 'scholar'].includes(role) && capitalOf(h, pid, clock) === place.id) {
@@ -948,13 +947,13 @@
             official() {
                 if (serving < 0 || !alivePolity(h, serving, clock)) {
                     if (findLord(clock) < 0)
-                        return ACT.wanderer();
+                        return ACT['wanderer']();
                 }
                 const pol = () => polityName(h, serving, clock);
                 if (rank < 0) {
                     const cap = capitalOf(h, serving, clock);
                     if (cap == null)
-                        return ACT.wanderer();
+                        return ACT['wanderer']();
                     const tries = fails.get('落第') || 0, blockedN = fails.get('行程受阻') || 0;
                     if (tries + blockedN >= 3) {
                         rank = 0;
@@ -1027,7 +1026,7 @@
             general() {
                 if (serving < 0 || !alivePolity(h, serving, clock)) {
                     if (findLord(clock) < 0)
-                        return ACT.mercenary();
+                        return ACT['mercenary']();
                 }
                 const pol = polityName(h, serving, clock);
                 if (rank < 0) {
@@ -1080,7 +1079,7 @@
             envoy() {
                 if (serving < 0 || !alivePolity(h, serving, clock)) {
                     if (findLord(clock) < 0)
-                        return ACT.wanderer();
+                        return ACT['wanderer']();
                 }
                 const pol = polityName(h, serving, clock), home = capitalOf(h, serving, clock);
                 if (rank < 0) {
@@ -1290,7 +1289,7 @@
                         convert(f, clock, `在${place.name}聆听${religionName(h, f)}的讲道，皈依此教，立誓将它传扬远方。`);
                     }
                     else
-                        return ACT.pilgrim();
+                        return ACT['pilgrim']();
                 }
                 const mine = currentReligion, trip = travel(cities((i: any,c: any,d: any) => { const f = Q().logAt(h.relLog, c.r, clock); return (f === mine ? .25 : f < 0 ? 2.2 : 3) * (TIER[c.tier] || 1) * band(d, 55) * (seenCity(i) ? .5 : 1.6); }), (c: any) => { const f = Q().logAt(h.relLog, h.cities[c.id].r, clock); return f === mine ? '去探望当地的同道。' : `那里奉行${religionName(h, f)}，${TA}决意前去传扬${religionName(h, mine)}。`; }, { title: '远行传道' });
                 if (!trip)
@@ -1323,11 +1322,11 @@
                         holy.push({ id, f, w: (f === mine ? 8 : r.parent === mine || h.religions[mine]?.parent === f ? 3 : 1) * (seenCity(id) ? .08 : 1) * band(dist(place, h.cities[id]), 90) });
                 }
                 if (!holy.some((x: any) => !seenCity(x.id)) && chance(.6))
-                    return ACT.wanderer();
+                    return ACT['wanderer']();
                 const holyName = (r: any) => pick(r.holyList?.length ? r.holyList : [r.holy || '圣地']);
                 const trip = holy.length ? travel(holy, (c: any) => { const r = h.religions[c.f]; return c.f === mine ? `徒步前往${r.name}的发源圣地，朝拜${holyName(r)}。` : `去拜访${r.name}的圣地${holyName(r)}，看看异教的信众如何修行。`; }, { title: '朝圣' }) : null;
                 if (!trip)
-                    return ACT.wanderer();
+                    return ACT['wanderer']();
                 if (trip.target.f == null)
                     return sight(trip, '见闻');
                 const f = trip.target.f, r = h.religions[f];
@@ -1494,7 +1493,7 @@
                 queue.push({ at: ruined, type: 'ruin', region, city: place.id });
             while (queue.length && !p.death) {
                 queue.sort((a: any,b: any) => a.at - b.at);
-                const f: any = queue.shift(), at: any = f.at;
+                const f = queue.shift(), at: any = f.at;
                 if (f.type === 'outcome') {
                     if (service?.campaignId !== f.campaignId)
                         continue;
@@ -1650,9 +1649,8 @@
             const old = age >= biology.oldAge;
             if (!old && nextAction < year + 1 && !locked() && health > 20) {
                 clock = Math.max(clock, nextAction, year + rnd() * .15);
-                const before = p.events.length;
                 try {
-                    (ACT[role] || ACT.wanderer)();
+                    (ACT[role] || ACT['wanderer'])();
                 }
                 catch (err: any) {
                     if (!/没有符合条件/.test(err.message))

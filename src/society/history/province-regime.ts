@@ -354,7 +354,7 @@
             return tdist;
         }
         // 最终行程：每省从治所出发，只在本省内走（海岛与飞地保持「到不了」）
-        function seatDays(list: any, province: any, stat: any) {
+        function seatDays(list: any, province: any, _stat: unknown) {
             hp.n = 0;
             for (let i = 0; i < N; i++)
                 dist[i] = Infinity;
@@ -444,7 +444,7 @@
     }
 
     // 小于 MIN_CELLS 的省从小到大逐个并入同国共边最长的邻省（并入后立即生效，不会互相并空）
-    function mergeSmall(province: any, provinces: any, state: any, h: any, N: any, W: any, NB: any) {
+    function mergeSmall(province: any, provinces: any, _state: any, _h: any, N: any, _W: any, NB: any) {
         const cellsBy = new Map();
         for (let i = 0; i < N; i++) {
             const p = province[i];
@@ -490,7 +490,7 @@
     }
 
     // 优先保留治所所在的连通区，其余地块并入同国相邻的省
-    function compact(province: any, provinces: any, state: any, N: any, W: any, NB: any) {
+    function compact(province: any, provinces: any, _state: any, N: any, W: any, NB: any) {
         const cellsBy = new Map();
         for (let i = 0; i < N; i++) {
             const p = province[i];
@@ -535,7 +535,6 @@
             for (let k = 1; k < comps.length; k++) {
                 const comp = comps[k], border = new Map();
                 for (const a of comp) {
-                    const ay = (a / W) | 0, ax = a - ay * W;
                     for (let d = 0; d < 8; d++) {
                         const j = NB[a * 8 + d];
                         if (j < 0)

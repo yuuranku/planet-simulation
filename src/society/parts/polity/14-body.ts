@@ -2,7 +2,7 @@
         const IDX: Record<string, number> = {};
         D.IDEAS.forEach((I: { id: string }, k: number) => IDX[I.id] = k);
         const MILW: Record<string, number> = { iron: 1, feudal: 0.5, gunpowder: 1.5, manufactory: 0.5 }, ADMW: Record<string, number> = { bureau: 1, law: 0.5, coin: 0.5, academy: 0.5, print: 0.5 };
-        if (opt.magic) ADMW.mageGuild = .35;
+        if (opt.magic) ADMW['mageGuild'] = .35;
         const has = (id: string, r: number, y: number) => IDX[id] !== undefined && D.ideaA[IDX[id] * NN + r] <= y;
         const milAt = (r: number, y: number) => { let m = 0; for (const id in MILW)
             if (has(id, r, y))
@@ -25,7 +25,7 @@
         } };
         // 同盟在本轮战事与政局尘埃落定之后缔结，下轮起适用。名单按入盟、退盟月份查询。
         const rndA = mulberry32Pol((h.seed | 0) + 31337), alliances: any = [], allyOf = new Map(), recentWar = new Map(), pactEnd = new Map();
-        const warKey = (a: any, b: any) => a < b ? a * 65536 + b : b * 65536 + a;
+        const warKey = (a: number, b: number) => a < b ? a * 65536 + b : b * 65536 + a;
         const allianceOf = (p: any) => alliances[allyOf.get(p)];
         const allied = (a: any, b: any) => allyOf.has(a) && allyOf.get(a) === allyOf.get(b);
         function closeMember(A: any, p: any, y: any) {

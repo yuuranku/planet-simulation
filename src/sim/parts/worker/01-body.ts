@@ -1,7 +1,7 @@
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1711-fix1';
+    const RESOURCE_BUILD = '1711mods1';
     if (inWorker)
-        importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js'].map(src => src + '?build=' + RESOURCE_BUILD));
+        importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js', 'world-snapshot.js'].map(src => src + '?build=' + RESOURCE_BUILD));
     const GWor: any = self;
     let world: any = null, atlas: any = null, RWor: any = null, preparedCurrent: any = null, rollbackCurrent: any = null;
     let genEpoch = 0, worldGen = 0;
@@ -173,7 +173,7 @@
     }
     // 等高线按海岸地表裁剪：陆上等高线只留在陆上、海深线只留在海里。
     // 设色海岸用 coastSurface（带格下小岬、小湾），等高线取自格网高程，二者在近岸会错开——不裁剪时低等高线会伸出海岸、漂在海面上。
-    function clipCoast(list: any, A: any, W: number, H: number, STEP: number) {
+    function clipCoast(list: { level: number; pts: Float32Array }[], A: ArrayLike<number>, W: number, H: number, STEP: number) {
         // 远景矢量等高线：全球批量裁剪，用格网距离快速估算（放大出图的栅格等高线另按精确岸距）
         GWor.Noise.setCoastDistFast(true);
         try {
@@ -183,8 +183,8 @@
             GWor.Noise.setCoastDistFast(false);
         }
     }
-    function clipCoastRun(list: any, A: any, W: number, H: number, STEP: number) {
-        const out: { pts: Float32Array }[] = [], cs = (x: number, y: number) => GWor.Noise.coastSurface(A, W, H, x, y, true);
+    function clipCoastRun(list: { level: number; pts: Float32Array }[], A: ArrayLike<number>, W: number, H: number, STEP: number) {
+        const out: { level: number; pts: Float32Array }[] = [], cs = (x: number, y: number) => GWor.Noise.coastSurface(A, W, H, x, y, true);
         for (const c of list) {
             // 陆上等高线还要落在近岸收口后的地表上（与设色、晕渲的岸坡一致），不再一头扒到海岸线上
             const a = c.pts, want = c.level > 0, L = c.level, ok: (v: number, x: number, y: number) => boolean = want ? (v: number, x: number, y: number) => Boolean(GWor.Noise.coastKeeps(L, v, A, W, H, x, y)) : (v: number) => v <= 0;
@@ -262,7 +262,7 @@
                     adj.set(kk, l = []);
                 l.push(k);
             }
-        const used = new Uint8Array(segs.length / 4), out: any[] = [];
+        const used = new Uint8Array(segs.length / 4), out: Float32Array[] = [];
         for (let s0 = 0; s0 < segs.length; s0 += 4) {
             if (used[s0 / 4])
                 continue;
@@ -319,7 +319,7 @@
                 continue;
             }
             if (pts.length > 5)
-                pts = pts.filter((p, k) => k % 2 === 0 || k === pts.length - 1);
+                pts = pts.filter((_p, k) => k % 2 === 0 || k === pts.length - 1);
             for (let it = 0; it < 2; it++) {
                 const np = [pts[0]];
                 for (let k = 0; k < pts.length - 1; k++) {
@@ -462,7 +462,7 @@
         }
         return A;
     }
-    function populationDensityScale(Cv: any, settledCoasts?: any, rowArea: any = Cv.hist?.area) {
+    function populationDensityScale(Cv: any, settledCoasts?: { has(i: number): boolean }, rowArea: ArrayLike<number> | undefined = Cv.hist?.area) {
         // 同一世界以有人陆地的面积加权分位数分级；平滑时海洋、冰盖和无人区不参与平均。
         const { W, H } = Cv, N = Cv.popDensity.length;
         const smoothDensity = Cv.populationDensitySmoothed = new Float32Array(N), weights = new Float32Array(N);
@@ -633,7 +633,7 @@
 
     const xy: number[] = [], heat: number[] = [], tiers: number[] = [], speeds: number[] = [], offsets = [0], lane: number[] = [], smooth: number[] = [], mains: any[] = [];
     const state = new Float64Array(4), mid = new Float64Array(4);
-    function storePath(path: any, tier: number, side: number) {
+    function storePath(path: number[][], tier: number, side: number) {
       const shift = Math.floor(path[0][0] / cW) * cW;
       let speed = 0;
       for (const [x, y, t, flow] of path) {
@@ -713,8 +713,8 @@
       seeds.sort((a, b) => b.score - a.score);
       const maxSteps = Math.ceil(cW * [0.235, 0.16, 0.10][tier] / increment);
       const minSteps = Math.max(4, Math.ceil(cW * [0.052, 0.039, 0.026][tier] / increment));
-      function trace(seed: any, sign: number) {
-        const points: any = [];
+      function trace(seed: { x: number; y: number }, sign: number) {
+        const points: number[][] & { closed?: boolean } = [];
         let x = seed.x, y = seed.y;
         for (let k = 0; k < maxSteps; k++) {
           if (!sample(x, y, state)) break;

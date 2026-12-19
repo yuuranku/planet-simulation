@@ -9,7 +9,7 @@
         c.lineJoin = 'round';
         const minGap = lv === 0 ? 48 : lv === 1 ? 36 : 26;
         const placed: any = [];
-        for (let i: any = 0; i < arr.length; i += 5) {
+        for (let i = 0; i < arr.length; i += 5) {
             const gx = arr[i], gy = arr[i + 1], ang = arr[i + 2], kind = arr[i + 3], imp = arr[i + 4];
             if (imp > 0 && lv < 1)
                 continue;
@@ -1260,7 +1260,7 @@
         };
         const zoneSeen = new Map();
         const ZONE_FONT = (z: any) => Math.max(11, Math.min(26, 2 * z.d * s * 0.42));
-        for (const [pr, kind, o, id] of items) {
+        for (const [, kind, o, id] of items) {
             if (kind === 'custom') {
                 drawCustomLabel(o, id);
                 continue;

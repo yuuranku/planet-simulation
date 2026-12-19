@@ -1,5 +1,5 @@
 /* 世界输入包包含推演设置、原始图纸和人物记录。 */
-import { zip, unzip, strToU8, strFromU8, type Zippable, type Unzipped } from "fflate";
+import { zip, Unzip, UnzipInflate, strToU8, strFromU8, type Zippable, type Unzipped } from "fflate";
 
 const LIMIT = 160 * 1024 * 1024;
 const FORMAT = 5;
@@ -102,24 +102,95 @@ function pack(files: Zippable) {
     });
 }
 
+function hasZipEocd(bytes: Uint8Array): boolean {
+    if (bytes.byteLength < 22) return false;
+    const minPos = Math.max(0, bytes.byteLength - 65557);
+    for (let i = bytes.byteLength - 22; i >= minPos; i--) {
+        if (bytes[i] === 0x50 && bytes[i + 1] === 0x4b && bytes[i + 2] === 0x05 && bytes[i + 3] === 0x06) {
+            const commentLen = bytes[i + 20] | (bytes[i + 21] << 8);
+            if (i + 22 + commentLen === bytes.byteLength) return true;
+        }
+    }
+    return false;
+}
+
+class AbortUnzipError extends Error {}
+
 function unpack(bytes: Uint8Array) {
     return new Promise<Unzipped>((resolve, reject) => {
+        if (!hasZipEocd(bytes)) {
+            reject(new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏"));
+            return;
+        }
         let total = 0;
-        let rejected = false;
+        let failed = false;
+        let pendingFiles = 0;
         const seen = new Set<string>();
-        unzip(bytes, { filter: entry => {
-            total += entry.originalSize;
-            if (total > LIMIT || seen.has(entry.name)
-                || !/^(world\.json|assets\/[a-f0-9]{64}\.(png|jpg|webp|bmp|bin))$/.test(entry.name)) {
-                rejected = true;
+        const files: Unzipped = {};
+        const fail = (message: string, abortNow = false) => {
+            if (!failed) {
+                failed = true;
+                reject(new Error(message));
             }
-            seen.add(entry.name);
-            return !rejected;
-        } }, (error, files) => {
-            if (rejected) reject(new Error("世界文件大小或资源路径无效"));
-            else if (error) reject(new Error("无法读取世界存档 ZIP，文件可能不完整或已损坏"));
-            else resolve(files);
+            if (abortNow) throw new AbortUnzipError(message);
+        };
+        const u = new Unzip(file => {
+            if (failed) {
+                file.terminate?.();
+                throw new AbortUnzipError("aborted");
+            }
+            const name = file.name;
+            if (seen.has(name) || !/^(world\.json|assets\/[a-f0-9]{64}\.(png|jpg|webp|bmp|bin))$/.test(name)) {
+                file.terminate?.();
+                fail("世界文件大小或资源路径无效", true);
+                return;
+            }
+            seen.add(name);
+            pendingFiles++;
+            const chunks: Uint8Array[] = [];
+            let entrySize = 0;
+            file.ondata = (error, chunk, final) => {
+                if (failed) {
+                    file.terminate?.();
+                    throw new AbortUnzipError("aborted");
+                }
+                if (error) {
+                    file.terminate?.();
+                    fail("无法读取世界存档 ZIP，文件可能不完整或已损坏", true);
+                    return;
+                }
+                total += chunk.byteLength;
+                entrySize += chunk.byteLength;
+                if (total > LIMIT || entrySize > LIMIT) {
+                    file.terminate?.();
+                    fail("世界文件大小或资源路径无效", true);
+                    return;
+                }
+                if (chunk.byteLength) chunks.push(chunk);
+                if (final) {
+                    pendingFiles--;
+                    const out = new Uint8Array(entrySize);
+                    let off = 0;
+                    for (const part of chunks) { out.set(part, off); off += part.byteLength; }
+                    files[name] = out;
+                }
+            };
+            file.start();
         });
+        u.register(UnzipInflate);
+        try {
+            u.push(bytes, true);
+        } catch (err: unknown) {
+            if (!(err instanceof AbortUnzipError)) {
+                fail("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+            }
+            return;
+        }
+        if (pendingFiles !== 0) {
+            fail("无法读取世界存档 ZIP，文件可能不完整或已损坏");
+            return;
+        }
+        if (!failed) resolve(files);
     });
 }
 
@@ -137,7 +208,10 @@ export async function encode(record: WorldRecord, assets: Pick<Assets, "get" | "
     for (const meta of imageResources(record.state, manifest.earthBase).values()) {
         const blob = earthArchive && meta.hash === manifest.earthBase?.hash
             ? earthArchive.slice(0, earthArchive.size, meta.mime) : await assets.get(meta.hash);
-        if (blob.size !== meta.byteLength || blob.type !== meta.mime) throw new Error("图纸资源大小或格式与设置不一致");
+        const normMime = (v: string) => v.split(";")[0].trim().toLowerCase();
+        if (blob.size !== meta.byteLength || (blob.type && normMime(blob.type) !== normMime(meta.mime))) {
+            throw new Error("图纸资源大小或格式与设置不一致");
+        }
         if (await assets.digest(blob) !== meta.hash) throw new Error("图纸资源校验失败");
         entries[meta.path] = [new Uint8Array(await blob.arrayBuffer()), { level: 0 }];
         resourceBytes += blob.size;
@@ -180,7 +254,8 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
 
     // 旧档沿用保存的地图输入与设置，导入后的世界使用当前推演规则。
     const state = world.state;
-    if (upgradedFrom && state) delete state.engine;
+    if (!state || typeof state !== "object" || Array.isArray(state)) throw new Error("世界设置无效");
+    if (upgradedFrom) delete state.engine;
     validateState(state);
     if (!Array.isArray(world.people) || !Array.isArray(world.resources)) throw new Error("人物或资源清单无效");
     validatePeople(world.people, state, upgradedFrom);
@@ -191,7 +266,8 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
     if (world.customLabels !== undefined && (!Array.isArray(world.customLabels) || world.customLabels.length > 500
         || world.customLabels.some(label => !label || typeof label.text !== "string" || label.text.length > 200
             || !Array.isArray(label.pts) || label.pts.length > 64 || label.pts.some(point => !Array.isArray(point)
-                || point.length < 2 || !Number.isFinite(+point[0]) || !Number.isFinite(+point[1]))))) {
+                || point.length < 2 || typeof point[0] !== "number" || typeof point[1] !== "number"
+                || !Number.isFinite(point[0]) || !Number.isFinite(point[1]))))) {
         throw new Error("地图嵌字无效");
     }
     function isValidNameEntry([key, val]: [string, unknown]): boolean {
@@ -213,9 +289,9 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
             if (!val || typeof val !== "object" || Array.isArray(val)) return false;
             const obj = val as Record<string, unknown>;
             if (Object.keys(obj).some(k => k === "__proto__" || k === "constructor" || k === "prototype")) return false;
-            if (obj.names !== undefined) {
-                if (!obj.names || typeof obj.names !== "object" || Array.isArray(obj.names)) return false;
-                for (const [nk, nv] of Object.entries(obj.names as Record<string, unknown>)) {
+            if (obj['names'] !== undefined) {
+                if (!obj['names'] || typeof obj['names'] !== "object" || Array.isArray(obj['names'])) return false;
+                for (const [nk, nv] of Object.entries(obj['names'] as Record<string, unknown>)) {
                     if (nk === "__proto__" || nk === "constructor" || nk === "prototype" || typeof nv !== "string" || nv.length > 1000) return false;
                 }
             }
@@ -234,9 +310,9 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
         for (const listKey of ["items", "pins", "threads", "marks"]) {
             if (d[listKey] !== undefined && (!Array.isArray(d[listKey]) || (d[listKey] as unknown[]).length > 20000)) return false;
         }
-        if (d.towns !== undefined) {
-            if (!allowTowns || !d.towns || typeof d.towns !== "object" || Array.isArray(d.towns)) return false;
-            const towns = d.towns as Record<string, unknown>;
+        if (d['towns'] !== undefined) {
+            if (!allowTowns || !d['towns'] || typeof d['towns'] !== "object" || Array.isArray(d['towns'])) return false;
+            const towns = d['towns'] as Record<string, unknown>;
             const tKeys = Object.keys(towns);
             if (tKeys.length > 5000) return false;
             for (const tk of tKeys) {

@@ -11,7 +11,7 @@
             }
         }
         for (const a of byCiv.values())
-            a.sort((p: any, q2: any) => q2.score - p.score);
+            a.sort((p: { score: number }, q2: { score: number }) => q2.score - p.score);
         let stateCount = Math.min(cfg.countries, urban.length);
         const civPop = new Map(), civUrb = new Map(), civAcc = new Map();
         for (let i = 0; i < N; i++) {
@@ -655,6 +655,9 @@
             const religions = siteReligion ? siteReligion.seeds.map((s: any) => ({ ...s.row, creation: s.row.id })) : religionRows();
             progressSoc('人文 · 山川形便', 0.97);
             const countryF = G.Borders.countryBoundaries(PSoc, Hy, Cl, stateSoc, land, cfg.seed, urban);
+            void countries;
+            void religions;
+            void countryF;
             // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
             return { W: WSoc, H: HSoc, land, country: stateSoc, countryF, countries, religion: asLayer(religionRaw), religions };
         }

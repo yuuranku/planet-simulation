@@ -9,15 +9,37 @@
     const date = (t: number) => `第 ${Math.floor(month(t) / 12)} 年 · ${month(t) % 12 + 1} 月`;
     const dateShort = (t: number) => `${Math.floor(month(t) / 12)}.${String(month(t) % 12 + 1).padStart(2, '0')}`;
     const cutoff = (t: number) => (month(t) + 1) / 12 - 1e-7;
-    function atMonth(c: any, t: number, options: any) {
-        if (c.motion) {
+    const decodedMotion = new WeakMap<object, unknown[]>();
+    function parseRgbColor(col: string): [number, number, number] {
+        const s = String(col || '').trim();
+        const hex = s.match(/^#([0-9a-f]{3}|[0-9a-f]{6})$/i);
+        if (hex) {
+            const h = hex[1];
+            if (h.length === 3) return [parseInt(h[0] + h[0], 16), parseInt(h[1] + h[1], 16), parseInt(h[2] + h[2], 16)];
+            return [parseInt(h.slice(0, 2), 16), parseInt(h.slice(2, 4), 16), parseInt(h.slice(4, 6), 16)];
+        }
+        const nums = s.match(/\d+/g);
+        if (nums && nums.length >= 3) return [Number(nums[0]), Number(nums[1]), Number(nums[2])];
+        return [120, 110, 95];
+    }
+    function timelineOf(c: { motion?: ArrayLike<number> | null; timeline?: unknown[] }): unknown[] {
+        if (Array.isArray(c.timeline) && c.timeline.length) return c.timeline;
+        if (!c.motion) return [];
+        let timeline = decodedMotion.get(c);
+        if (!timeline) {
             const m = c.motion;
-            c.timeline = [];
+            timeline = [];
             for (let i = 0; i < m.length; i += 6)
-                c.timeline.push({ at: m[i], phase: m[i + 1], attacker: { progress: m[i + 2], active: m[i + 3] },
+                timeline.push({ at: m[i], phase: m[i + 1], attacker: { progress: m[i + 2], active: m[i + 3] },
                     defender: { progress: m[i + 4], active: m[i + 5] } });
-            c.motion = null;
-            c.events = [];
+            decodedMotion.set(c, timeline);
+        }
+        return timeline;
+    }
+    function atMonth(c: { motion?: ArrayLike<number> | null; timeline?: unknown[]; events?: unknown[]; [key: string]: unknown }, t: number, options?: { includeEnded?: boolean }) {
+        if (c.motion) {
+            const timeline = timelineOf(c);
+            return G.Military.atTime({ ...c, timeline, events: Array.isArray(c.events) ? c.events : [] }, cutoff(t), options);
         }
         return G.Military.atTime(c, cutoff(t), options);
     }
@@ -51,7 +73,7 @@
         }
         if (!index.names.has(region)) {
             const at = cutoff(time), Q = G.HistoryQuery;
-            let value: any = null;
+            let value = null;
             for (const city of index.cities.get(region) || []) {
                 if (Q.exists(city, at))
                     value = Q.rowAt(city.names, at)?.[1];
@@ -252,8 +274,8 @@
     function participantSide(c: any, matches: (p: any) => boolean) {
         if (matches(c.attacker)) return 'attacker';
         if (c.defender >= 0 && matches(c.defender)) return 'defender';
-        if (c.allies?.attacker.some((a: any) => matches(a.p))) return 'attacker';
-        if (c.allies?.defender.some((a: any) => matches(a.p))) return 'defender';
+        if (c.allies?.attacker?.some((a: { p: number }) => matches(a.p))) return 'attacker';
+        if (c.allies?.defender?.some((a: { p: number }) => matches(a.p))) return 'defender';
         return null;
     }
     const involves = (c: any, matches: (p: any) => boolean) => participantSide(c, matches) !== null;
@@ -262,9 +284,9 @@
     function nationalDeaths(c: any, side: string, p: number) {
         const allies = c.allies?.[side] || [];
         if (c[side] !== p)
-            return allies.find((a: any) => a.p === p).deaths;
+            return allies.find((a: { p: number; deaths?: number }) => a.p === p)?.deaths ?? 0;
         const d = c.forces[side].deaths;
-        return d.combat + d.disease + d.starvation - allies.reduce((sum: any, a: any) => sum + a.deaths, 0);
+        return d.combat + d.disease + d.starvation - allies.reduce((sum: number, a: { deaths?: number }) => sum + (a.deaths || 0), 0);
     }
     function verdict(c: any, state: any, side: string | null) {
         if (!state?.finished)
@@ -308,10 +330,10 @@
             u.left = 0;
         }
         for (const u of inf)
-            fill('center', u, want.center);
+            fill('center', u, want['center']);
         for (const u of inf) {
-            fill('left', u, want.left);
-            fill('right', u, want.right);
+            fill('left', u, want['left']);
+            fill('right', u, want['right']);
         }
         for (const u of inf)
             if (u.left >= 1) {
@@ -345,7 +367,7 @@
     const arrow = (d: string, col: string, { dash = false, w = 2.2, head = true }: any = {}) => `<path d="${d}" fill="none" stroke="${col}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round"${dash ? ' stroke-dasharray="4 3"' : ''}${head ? ' marker-end="url(#mh)"' : ''} style="color:${col}"/>`;
     function sabres(x: number, y: number, k = 7) { return `<g transform="translate(${x} ${y})" stroke="#b4342a" stroke-width="1.8" stroke-linecap="round" fill="none"><path d="M${-k} ${k}Q0 ${k * .2} ${k} ${-k}M${k} ${k}Q0 ${k * .2} ${-k} ${-k}"/><path d="M${-k} ${k * .45}L${-k * .45} ${k}M${k} ${k * .45}L${k * .45} ${k}" stroke-width="1.5"/></g>`; }
     function sideTag(x: number, y: number, col: number[], text: string, anchor = 'start') { return `<g><rect x="${anchor === 'start' ? x : x - 8}" y="${y - 7}" width="8" height="8" rx="2" fill="rgb(${col.join(',')})"/><text x="${anchor === 'start' ? x + 12 : x - 12}" y="${y}" text-anchor="${anchor}" class="fb-side">${esc(text)}</text></g>`; }
-    function wall(x: number, y: number, w: number, h: number, level: number, col: number[]) {
+    function wall(x: number, y: number, w: number, h: number, level: number, _col: number[]) {
         // 城墙：外框 + 垛口；都城加一重外郭；城门在下方正中
         const m = [];
         for (let i = x + 4; i < x + w - 4; i += 8)
@@ -362,11 +384,11 @@
         const a = -Math.PI / 2 + i * Math.PI / 5, rr = i % 2 ? r * .62 : r;
         pts.push(`${(cx + Math.cos(a) * rr).toFixed(1)},${(cy + Math.sin(a) * rr).toFixed(1)}`);
     } return `<polygon points="${pts.join(' ')}" fill="#f7f5f1" stroke="#6c665d" stroke-width="2.4" stroke-linejoin="round"/>`; }
-    function flag(x: number, y: number, col: string, white = false) { return `<path d="M${x} ${y}v-18" stroke="#4b463f" stroke-width="1.3"/><path d="M${x} ${y - 18}h12l-3 4 3 4h-12z" fill="${white ? '#fff' : col}" stroke="${white ? '#8a8378' : shade((col.match(/\d+/g) as string[]).map(Number), .6)}" stroke-width=".9"/>`; }
+    function flag(x: number, y: number, col: string, white = false) { return `<path d="M${x} ${y}v-18" stroke="#4b463f" stroke-width="1.3"/><path d="M${x} ${y - 18}h12l-3 4 3 4h-12z" fill="${white ? '#fff' : col}" stroke="${white ? '#8a8378' : shade(parseRgbColor(col), .6)}" stroke-width=".9"/>`; }
     function formation(H: any, c: any, state: any) {
         const A = c.forces.attacker, D = c.forces.defender, ca = rgbOf(H, c.attacker), cd = rgbOf(H, c.defender), ka = colorOf(H, c.attacker), kd = colorOf(H, c.defender);
         const t = state.time, ph = state.phase, done = state.finished, won = c.status === 'won', pre = ph === 'muster' || ph === 'march';
-        const tac = new Set((c.tactics || []).map((x: any) => x.id)), W = 320, S = c.siege, ids: any[] = [];
+        const tac = new Set((c.tactics || []).map((x: any) => x.id)), W = 320, S = c.siege;
         const sa = state.attacker, sd = state.defender, fa = arrange(A, sa), fd = arrange(D, sd);
         const loseA = done && !won, loseD = done && won;
         let body = '', caption: string[] = [];
@@ -396,10 +418,10 @@
                 body += flag(cx - (S.walls ? cityW / 2 : 22), S.walls ? 16 : 30, ka);
             // 攻方：主攻（中军）在城门前，两翼为左右营，后军为辎重与围营
             const fy = 142, bw = 78, bh = 22;
-            body += block(cx - bw / 2, fy, bw, bh, ca, fa.center, { label: '主攻 · 中军', fade: loseA });
-            body += block(cx - bw / 2 - bw - 10, fy - 14, bw, bh, ca, fa.left, { label: '左营', fade: loseA });
-            body += block(cx + bw / 2 + 10, fy - 14, bw, bh, ca, fa.right, { label: '右营', fade: loseA });
-            body += block(cx - bw / 2, fy + 52, bw, 18, ca, fa.rear, { label: '后军 · 辎重', fade: loseA, sub: false });
+            body += block(cx - bw / 2, fy, bw, bh, ca, fa['center'], { label: '主攻 · 中军', fade: loseA });
+            body += block(cx - bw / 2 - bw - 10, fy - 14, bw, bh, ca, fa['left'], { label: '左营', fade: loseA });
+            body += block(cx + bw / 2 + 10, fy - 14, bw, bh, ca, fa['right'], { label: '右营', fade: loseA });
+            body += block(cx - bw / 2, fy + 52, bw, 18, ca, fa['rear'], { label: '后军 · 辎重', fade: loseA, sub: false });
             if (!pre) {
                 if (S.method === 'blockade' || S.posture === 'hold' && S.method !== 'storm')
                     body += `<ellipse cx="${cx}" cy="${S.walls ? 57 : 58}" rx="${S.walls ? 92 : 58}" ry="${S.walls ? 58 : 46}" fill="none" stroke="${shade(ca, .6)}" stroke-width="1.4" stroke-dasharray="2 3"/>`;
@@ -430,10 +452,10 @@
             // 设伏：进攻军成纵队沿道路行军，守军伏于两侧高地
             body += `<path d="M0 118 C80 100 160 136 240 112 S300 108 320 112" fill="none" stroke="#d8d2c6" stroke-width="12" stroke-linecap="round"/><path d="M0 118 C80 100 160 136 240 112 S300 108 320 112" fill="none" stroke="#fff" stroke-width="1" stroke-dasharray="4 4"/>`;
             body += `<path d="M40 70 Q90 18 150 62 Q190 30 240 68Z" fill="#e9ecdf" stroke="#c7ccb6"/><path d="M70 168 Q130 196 200 160 Q240 190 290 166Z" fill="#e9ecdf" stroke="#c7ccb6"/>`;
-            const col = [fa.left, fa.center, fa.right, fa.rear];
+            const col = [fa['left'], fa['center'], fa['right'], fa['rear']];
             col.forEach((b, i) => { body += block(30 + i * 68, 106 + (i % 2 ? 6 : -4), 58, 18, ca, b, { fade: loseA, sub: false }); });
-            body += block(96, 44, 84, 18, cd, { n: Math.round((fd.center.n + fd.left.n)), units: [], cav: fd.left.cav, standing: fd.center.standing }, { label: '伏兵', dash: pre, fade: loseD, sub: false });
-            body += block(176, 164, 84, 18, cd, { n: Math.round(fd.right.n + fd.rear.n), units: [], cav: fd.right.cav }, { label: '伏兵', dash: pre, fade: loseD, sub: false });
+            body += block(96, 44, 84, 18, cd, { n: Math.round((fd['center'].n + fd['left'].n)), units: [], cav: fd['left'].cav, standing: fd['center'].standing }, { label: '伏兵', dash: pre, fade: loseD, sub: false });
+            body += block(176, 164, 84, 18, cd, { n: Math.round(fd['right'].n + fd['rear'].n), units: [], cav: fd['right'].cav }, { label: '伏兵', dash: pre, fade: loseD, sub: false });
             body += arrow('M140 64 L136 98', kd) + arrow('M214 164 L206 128', kd);
             body += sideTag(8, 16, cd, `守 · ${nd}`) + sideTag(8, 212, ca, `攻 · ${na}`);
             caption.push('野战', '设伏截击');
@@ -445,14 +467,14 @@
         const bw = 82, bh = 22, gx = [16, W / 2 - bw / 2, W - 16 - bw], dy = 64, ay = pre ? 162 : 146, clash = (dy + bh + 10 + ay - 14) / 2;
         // 守方面朝下：画面左边是守方右翼
         const dfade = loseD, dash = surprise && !done;
-        body += block(W / 2 - bw / 2, 18, bw, 18, cd, fd.rear, { label: '后军', dash, fade: dfade, sub: false });
-        body += block(gx[0], dy, bw, bh, cd, fd.right, { label: '右翼', dash, fade: dfade });
-        body += block(gx[1], dy, bw, bh, cd, fd.center, { label: '中军', dash, fade: dfade });
-        body += block(gx[2], dy, bw, bh, cd, fd.left, { label: '左翼', dash, fade: dfade });
-        body += block(gx[0], ay, bw, bh, ca, fa.left, { label: '左翼', fade: loseA });
-        body += block(gx[1], ay, bw, bh, ca, fa.center, { label: '中军', fade: loseA });
-        body += block(gx[2], ay, bw, bh, ca, fa.right, { label: '右翼', fade: loseA });
-        body += block(W / 2 - bw / 2, ay + 52, bw, 18, ca, fa.rear, { label: raid ? '后军 · 辎重' : '后军', fade: loseA, sub: false });
+        body += block(W / 2 - bw / 2, 18, bw, 18, cd, fd['rear'], { label: '后军', dash, fade: dfade, sub: false });
+        body += block(gx[0], dy, bw, bh, cd, fd['right'], { label: '右翼', dash, fade: dfade });
+        body += block(gx[1], dy, bw, bh, cd, fd['center'], { label: '中军', dash, fade: dfade });
+        body += block(gx[2], dy, bw, bh, cd, fd['left'], { label: '左翼', dash, fade: dfade });
+        body += block(gx[0], ay, bw, bh, ca, fa['left'], { label: '左翼', fade: loseA });
+        body += block(gx[1], ay, bw, bh, ca, fa['center'], { label: '中军', fade: loseA });
+        body += block(gx[2], ay, bw, bh, ca, fa['right'], { label: '右翼', fade: loseA });
+        body += block(W / 2 - bw / 2, ay + 52, bw, 18, ca, fa['rear'], { label: raid ? '后军 · 辎重' : '后军', fade: loseA, sub: false });
         if (pre) {
             body += arrow(`M${W / 2} ${ay - 8} L${W / 2} ${clash + 6}`, ka, { dash: true });
             body += `<text x="${W / 2 + 8}" y="${clash + 12}" class="fb-note">行军中 · 尚未接敌</text>`;
@@ -625,7 +647,7 @@
         const byUnit = new Map<any, any>();
         for (const s of cap)
             byUnit.set(s.unit, (byUnit.get(s.unit) || 0) + s.n);
-        const ideas = (q.ideaAdopt || []).filter(([k, t]: any) => H.ideas[k]?.mil || ['iron', 'feudal', 'gunpowder'].includes(H.ideas[k]?.id)).filter(([, t]: any) => t <= year);
+        const ideas = (q.ideaAdopt || []).filter(([k, _t]: any) => H.ideas[k]?.mil || ['iron', 'feudal', 'gunpowder'].includes(H.ideas[k]?.id)).filter(([, t]: any) => t <= year);
         const L = q.msys.filter((x: any, i: number) => i === 0 || x[1] !== q.msys[i - 1][1]);
         return `<section class="tf-sec wr-sys"><h4><span>军制</span><small>${esc(S.name)}</small></h4>
       <p class="wr-sysdesc">${esc(S.desc)}</p>
@@ -665,5 +687,5 @@
       ${aid ? `<p class="wr-tiny">主力参战 ${rows.length - aid} 场 · 出兵援盟 ${aid} 场（援攻 ${aidAttack}，援守 ${aidDefense}）</p>` : ''}
       ${recent.map(c => campaign(H, c, { time: year, perspective: polityId })).join('') || '<p class="tf-none">截至此月没有战役记录。</p>'}${rows.length > 20 ? '<p class="tf-none">只列最近 20 场；拖动时间轴可查看更早的战报。</p>' : ''}</section>`;
     }
-    G.MilitaryUI = { render, campaign, involves, name, date, dateShort, phaseLabel, atMonth, title, placeName, short, colorOf, msysAt, armyAt, movesAt, siegesOf, garrisonOf, sysName, unitName, SIEGE_OUT, POSTURE };
+    G.MilitaryUI = { render, campaign, involves, name, date, dateShort, phaseLabel, atMonth, timelineOf, title, placeName, short, colorOf, msysAt, armyAt, movesAt, siegesOf, garrisonOf, sysName, unitName, SIEGE_OUT, POSTURE };
 })(typeof window !== 'undefined' ? window : globalThis);

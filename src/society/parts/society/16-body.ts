@@ -26,7 +26,7 @@
         const gov = new Uint8Array(N), govDays = new Float32Array(N).fill(Infinity);
         {
             const hp = new (Heap as any)(N), dd = new Float64Array(N).fill(Infinity);
-            finalCores.forEach((k: any, st: any) => { dd[k.s.cell] = 0; hp.push(k.s.cell, 0); });
+            finalCores.forEach((k: any, _st: unknown) => { dd[k.s.cell] = 0; hp.push(k.s.cell, 0); });
             while (hp.n) {
                 const i = hp.pop(), c = hp.top;
                 if (c !== dd[i])

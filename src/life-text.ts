@@ -73,14 +73,15 @@ interface LifeTextApi {
 }
 
 interface LifeTextScope {
-    LifeText: LifeTextApi;
-    Life: {
+    Math?: Math;
+    LifeText?: LifeTextApi;
+    Life?: {
         CLASSES: Record<string, string>;
         OCCUPATIONS: Record<string, string>;
         VERSION: number;
         eventsAt(person: LifeTextPerson, limit: number, full: boolean): LifeTextEvent[];
     };
-    LifePaths: {
+    LifePaths?: {
         BY: Record<string, { label: string; goal: string } | undefined>;
     };
 }
@@ -96,16 +97,16 @@ interface LifeTextScope {
         religion: 'faith', faith: 'faith', culture: 'faith' };
     const CATEGORY_NAME: Record<string, string> = { all: '全部', career: '功业', road: '行旅', world: '时局', faith: '信仰与风俗', family: '家庭' };
     const categoryOf = (e: LifeTextEvent): string => e.result?.world && !['migration'].includes(e.kind) && CATEGORY[e.kind] !== 'faith' ? 'world' : CATEGORY[e.kind] || 'career';
-    function dateText(p: LifeTextPerson, date: LifeTextDate): string { const text = `第 ${date.year} 年 ${date.month} 月`; return date.precision === 'month' ? text : `${text}（年内第 ${date.day} 日）`; }
+    function dateText(_p: LifeTextPerson, date: LifeTextDate): string { const text = `第 ${date.year} 年 ${date.month} 月`; return date.precision === 'month' ? text : `${text}（年内第 ${date.day} 日）`; }
     const titleOf = (e: LifeTextEvent): string => e.result?.title || titles[e.kind] || e.kind;
     function eventText(p: LifeTextPerson, e: LifeTextEvent): string {
         const n = e.place.name, r = e.result || {} as LifeTextResult;
         if (r.text)
             return r.text;
         switch (e.kind) {
-            case 'birth': return `出生于${n}的${G.Life.CLASSES[r.familyClass as string]}。姓名取自出生家庭文化。`;
+            case 'birth': return `出生于${n}的${G.Life!.CLASSES[r.familyClass as string]}。姓名取自出生家庭文化。`;
             case 'education': return r.education === 'literate' ? `在${n}学习识字与记账。` : `在${n}跟随家人学习谋生技能。`;
-            case 'occupation': return `在${n}开始以${G.Life.OCCUPATIONS[r.occupation as string] || r.occupation}为业。${r.reason}。`;
+            case 'occupation': return `在${n}开始以${G.Life!.OCCUPATIONS[r.occupation as string] || r.occupation}为业。${r.reason}。`;
             case 'ruleChange': return `${n}的归属变为${r.polity}。个人姓名和早年出身保留。`;
             case 'migration': return `由${(r.from as { name?: string }).name}${r.routeKind === 'offroad' ? '越野' : r.routeKind === 'mixed' ? '经道路与越野路段' : '沿当年道路与渡运'}迁往${n}，导航行程约${r.distanceKm}公里、${r.travelDays.toFixed(1)}世界日。${r.reason || r.purpose || ''}。`;
             case 'partnership': return `在${n}与一位当地同种族成年居民建立家庭。`;
@@ -126,14 +127,14 @@ interface LifeTextScope {
         }
     }
     function biography(p: LifeTextPerson, { year = p.endYear + 11 / 12, full = false }: { year?: number; full?: boolean } = {}): string {
-        const limit = full ? p.endYear + 11 / 12 : Math.min(year, p.endYear + 11 / 12), events = G.Life.eventsAt(p, limit, full), displayYear = Math.floor(limit), month = Math.floor((limit - displayYear) * 12 + 1e-6) + 1;
+        const limit = full ? p.endYear + 11 / 12 : Math.min(year, p.endYear + 11 / 12), events = G.Life!.eventsAt(p, limit, full), displayYear = Math.floor(limit), month = Math.floor((limit - displayYear) * 12 + 1e-6) + 1;
         if (!events.some(e => e.kind === 'birth'))
             return `${p.name}在第 ${displayYear} 年第 ${month} 月尚未出生。`;
-        const v3 = p.version === G.Life.VERSION, path = v3 && G.LifePaths.BY[(p.story as { path?: string }).path as string];
-        const intro = v3 ? `${p.name}，${p.speciesName}，${dateText(p, p.events[0].date as LifeTextDate)}生于${p.birth.place.name}，出身${p.birth.cultureName === '尚未形成文化' ? '当地' : p.birth.cultureName}的${G.Life.CLASSES[p.familyClass as string]}，自幼信奉${p.birth.religionName}。一生所向：${(path as { label: string; goal: string }).label}——${(path as { label: string; goal: string }).goal}。`
+        const v3 = p.version === G.Life!.VERSION, path = v3 && G.LifePaths!.BY[(p.story as { path?: string }).path as string];
+        const intro = v3 ? `${p.name}，${p.speciesName}，${dateText(p, p.events[0].date as LifeTextDate)}生于${p.birth.place.name}，出身${p.birth.cultureName === '尚未形成文化' ? '当地' : p.birth.cultureName}的${G.Life!.CLASSES[p.familyClass as string]}，自幼信奉${p.birth.religionName}。一生所向：${(path as { label: string; goal: string }).label}——${(path as { label: string; goal: string }).goal}。`
             : `${p.name}，${p.speciesName}，${dateText(p, p.events[0].date as LifeTextDate)}生于${p.birth.place.name}。出生家庭属于${p.birth.cultureName}，信仰为${p.birth.religionName}。这是固定世界历史中的传奇条件样本，个人经历与小范围声望为叙事推演。`;
         const death = events.find(e => e.kind === 'death'), tail = death ? `人生记录止于${dateText(p, death.date as LifeTextDate)}。` : `截至第 ${displayYear} 年${displayYear === p.endYear && month === 12 ? '' : '第 ' + month + ' 月'}仍在世${displayYear === p.endYear && month === 12 ? '，后续未推演' : '；仅展示截至这个月的经历'}。`;
         return [intro, ...events.filter(e => e.kind !== 'birth').map(e => `${dateText(p, e.date as LifeTextDate)}【${titleOf(e)}】${eventText(p, e)}${e.result?.world && !eventText(p, e).includes(e.result.world.text as string) ? `（时局：${e.result.world.text}）` : ''}`), tail].join('\n\n');
     }
     G.LifeText = { titles, CATEGORY, CATEGORY_NAME, categoryOf, titleOf, eventText, biography, dateText };
-})((typeof self !== 'undefined' ? self : globalThis) as unknown as LifeTextScope);
+})(typeof self !== 'undefined' ? self : globalThis);

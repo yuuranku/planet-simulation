@@ -52,12 +52,28 @@
     // ---------- 存储：草稿（底稿二进制，gzip）在 IndexedDB，目录在 localStorage ----------
     const LIST_KEY = 'planet-creation-list-v1';
     const openDB = () => G.WorldStore.openDb('planet-creation-1', 1, 'drafts');
-    const tx = (mode: IDBTransactionMode, fn: any) => openDB().then((db: IDBDatabase) => new Promise((res, rej) => { const t = db.transaction('drafts', mode), q = fn(t.objectStore('drafts')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('草稿读写失败')); }));
+    const tx = (mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest | undefined) => openDB().then((db: IDBDatabase) => new Promise((res, rej) => { const t = db.transaction('drafts', mode), q = fn(t.objectStore('drafts')); t.oncomplete = () => res(q && q.result); t.onerror = t.onabort = () => rej(t.error || new Error('草稿读写失败')); }));
     async function gzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> { if (typeof CompressionStream !== 'function')
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
-    function gzipDraft(doc: { [key: string]: unknown }): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> { return new Promise((resolve, reject) => { const worker = new Worker('app/creation-save-worker.js?build=1711-fix1'); const done = <T>(fn: (v: T) => void, value: T) => { worker.terminate(); fn(value); }; worker.onmessage = e => e.data.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land }); worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败')); worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效')); const snapshot: Record<string, unknown> = {}; for (const k of Object.keys(doc))
-        if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
-            snapshot[k] = doc[k]; snapshot._summaryLakes = S?.doc === doc ? analysisLakes(S) : doc.generatedLakes || doc.currentLakes; worker.postMessage(snapshot); }); }
+    function gzipDraft(doc: { [key: string]: unknown }): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> {
+        return new Promise((resolve, reject) => {
+            const worker = new Worker('app/creation-save-worker.js?build=1711mods1');
+            const done = <T>(fn: (v: T) => void, value: T) => { worker.terminate(); fn(value); };
+            worker.onmessage = e => e.data?.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land });
+            worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败'));
+            worker.onmessageerror = () => done(reject, new Error('草稿压缩结果无效'));
+            const snapshot: Record<string, unknown> = {};
+            for (const k of Object.keys(doc))
+                if (k[0] !== '_' && k !== 'currentElevation' && k !== 'currentLakes')
+                    snapshot[k] = doc[k];
+            snapshot['_summaryLakes'] = S?.doc === doc ? analysisLakes(S) : doc['generatedLakes'] || doc['currentLakes'];
+            try {
+                worker.postMessage(snapshot);
+            } catch (err: unknown) {
+                done(reject, err instanceof Error ? err : new Error(String(err)));
+            }
+        });
+    }
     async function gunzip(bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> { if (bytes[0] !== 0x1f || bytes[1] !== 0x8b)
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
     const listDrafts = () => { try {
@@ -78,7 +94,7 @@
         storeList(list);
         return bytes.length;
     }
-    async function loadDraft(id: any) {
+    async function loadDraft(id: string) {
         const blob = await tx('readonly', (s: any) => s.get(id));
         if (blob === undefined)
             return null;
@@ -346,7 +362,7 @@
                 st.cameraAnchor = null;
                 draw();
             }
-            catch (error: any) {
+            catch (error) {
                 console.warn('湖面预览失败', error);
             }
             finally {
@@ -359,7 +375,7 @@
     function stillLake(full: any, i: any, z: any) {
         return z <= 0 || !!(full?.lakes?.[i] && full.full[i] > 0 && G.TerrainImport.retainsLake(full.full[i], z, true, full.display?.[i] ?? full.full[i]));
     }
-    function lakeSampler(water: any, W: any, H: any, raw: any): any {
+    function lakeSampler(water: any, W: any, H: any, raw: any) {
         const live = S.liveLakeCells, original = terrainBase();
         if (!water && !live && !original?.lakes)
             return null;
@@ -884,7 +900,7 @@
         ui.strip.innerHTML = STRIP.filter((it: any) => !(S.follow && app.isBuiltinEarth() && it.id === 'terrain')).map((it: any) => {
             if (it.sep)
                 return '<i class="ed-sep"></i>';
-            const st = PEOPLE.includes(it.id) ? doc().modes[it.id] : stepState(it.id), ch = CHIP[st] || CHIP.empty;
+            const st = PEOPLE.includes(it.id) ? doc().modes[it.id] : stepState(it.id), ch = CHIP[st] || CHIP['empty'];
             return `<button class="ed-step${cur === it.id ? ' on' : ''}" data-strip="${it.id}" title="${it.t}：${it.d}（${ch[0]}）"><svg viewBox="0 0 24 24"><path d="${it.icon}"/></svg><span>${it.t}</span><i class="ed-dot ${ch[1]}"></i></button>`;
         }).join('');
     }
@@ -1458,7 +1474,7 @@
         if (layer?.field && S.ov.rivers) {
             const lakesFirst = !follow() && paintNatLakes();
             if (lakesFirst)
-                drawCopies((sc: any) => { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(lakesFirst, 0, 0, W, H); ctx.imageSmoothingEnabled = sm; });
+                drawCopies((_sc: any) => { const sm = ctx.imageSmoothingEnabled; ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high'; ctx.drawImage(lakesFirst, 0, 0, W, H); ctx.imageSmoothingEnabled = sm; });
             if (S.step === 'water') drawRiverOverlay(p, true);
             drawRiverLayer(layer, p, s, k0, k1, W, !!(panning || pinch));
         } else if (S.step === 'water') {

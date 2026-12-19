@@ -171,7 +171,7 @@
     // ---------- 配色与起名 ----------
     function hslSim(h: number, s: number, l: number) { h = ((h % 360) + 360) % 360 / 360; const f = (n: number) => { const k = (n + h * 12) % 12, a = s * Math.min(l, 1 - l); return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))); }; return [f(0), f(8), f(4)]; }
     CSim.hsl = hslSim;
-    CSim.color = (k: number, kind: string) => { if (kind === 'country') return G.Render.countryInk(k); const L: any = { province: [0.38, 0.8], culture: [0.55, 0.66], language: [0.5, 0.7], religion: [0.6, 0.62] }[kind] || [0.5, 0.72]; return hslSim(k * 137.508 + (kind === 'religion' ? 20 : kind === 'culture' ? 200 : 0), L[0], L[1]); };
+    CSim.color = (k: number, kind: string) => { if (kind === 'country') return G.Render.countryInk(k); const L = { province: [0.38, 0.8], culture: [0.55, 0.66], language: [0.5, 0.7], religion: [0.6, 0.62] }[kind] || [0.5, 0.72]; return hslSim(k * 137.508 + (kind === 'religion' ? 20 : kind === 'culture' ? 200 : 0), L[0], L[1]); };
     const SYL = '安巴岑达厄法冈赫伊嘉喀岚玛纳欧帕奇若萨塔乌瓦西雅泽澜苍青云临洛溟璃翎曜昭衡渊梧桐蓟芮沧汐岱峦黎珂瑟琅邬楚荆陵弥罗诺丹夏伦图卡兰索维塞'.split('');
     const SUFFIX: Record<string, string[]> = {
         country: ['王国', '王国', '王国', '帝国', '公国', '联邦', '共和国', '汗国', '城邦'], province: ['州', '郡', '道', '府', '领', '邑', '州'],
@@ -596,7 +596,7 @@
             st.n++;
             return;
         }
-        footprintSim(doc, st, cx, cy, (i: number, w: number, u: number, v: number) => {
+        footprintSim(doc, st, cx, cy, (i: number, w: number, _u: number, v: number) => {
             const b = B[i], prev = T[i], x = i % doc.W, y = (i / doc.W) | 0;
             // 算法介入只影响地形细节，不代替笔刷强度；0 为平滑的手绘足迹。
             const a = clampSim(o.algorithm == null ? 0.6 : o.algorithm, 0, 1);

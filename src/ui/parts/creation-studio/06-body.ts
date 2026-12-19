@@ -12,7 +12,7 @@
         const cities = await regenerateCities(d, 'fill');
         if (cities.added || cities.removed)
             modified = true;
-        const kinds = ['land', 'water'].filter((k: any) => d.cities.length !== initialCityCount ||
+        const kinds = ['land', 'water'].filter((k) => d.cities.length !== initialCityCount ||
             d.modes[k === 'land' ? 'roads' : 'waterways'] === 'empty' || d.roads.some((r: any) => r.kind === k && r.needsRebuild));
         if (kinds.length && d.cities.length > 1) {
             const roads = await regenerateTransport(d, kinds);
@@ -491,7 +491,7 @@
         }
         if ((e.key === 'Delete' || e.key === 'Backspace') && S.step === 'province' && S.city != null) {
             const b = document.createElement('button');
-            b.dataset.act = 'delCity';
+            b.dataset['act'] = 'delCity';
             onClick({ target: b });
         }
         if ((e.key === 'Delete' || e.key === 'Backspace') && S.step === 'roads' && S.road != null) {
@@ -550,11 +550,14 @@
         if (d.generatedElevation) {
             const src = C.composite(d, terrainBase()).elev;
             const lake = C.outlineLakes(d, src, terrainBase());
-            resampledLakes = Uint8Array.from(fineMap, (i: any) => lake[i]);
+            resampledLakes = Uint8Array.from(fineMap, (i: number) => lake[i]);
             physical = new Float32Array(N2 * 4);
             for (let y = 0; y < H2 * 2; y++)
-                for (let x = 0; x < W2 * 2; x++)
-                    physical[y * W2 * 2 + x] = src[Math.floor((y + .5) * H / H2) * W * 2 + Math.floor((x + .5) * W / W2)];
+                for (let x = 0; x < W2 * 2; x++) {
+                    const sy = Math.min(H * 2 - 1, Math.floor((y + 0.5) * H / H2));
+                    const sx = Math.min(W * 2 - 1, Math.floor((x + 0.5) * W / W2));
+                    physical[y * W2 * 2 + x] = src[sy * W * 2 + sx];
+                }
         }
         const T = new Float32Array(N2);
         for (let i = 0; i < N2; i++)

@@ -83,6 +83,25 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 - 带版本号的静态资源可长期缓存（缓存戳规则见 §4）；无版本号资源不长期缓存。
 - 注（数据归属）：浏览器存档（IndexedDB）按来源隔离。`127.0.0.1:<端口>` 与 WebView2 虚拟主机 `https://<AppHost>` 是两个不同的数据仓库，跨外壳不自动互通；在各渠道说明中必须如实写明，不得把“换了个外壳”描述成数据丢失或数据迁移。
 
+### 6.1 本机数据接口（统一世界仓库原生后端：桌面 Go 服务与 Android 桥）
+
+- **桌面 Go 服务**：数据目录为 `payloadAppDir()/world-data`（与版本 payload 目录、状态目录同级但独立，升级换 exe 或换端口重启均不动它），可用环境变量 `PLANET_WORLD_DATA` 覆盖。目录不可用时服务照常启动，页面静默回退浏览器存储。
+  - 端点（均在回环监听内，`no-cache`）：
+    - `GET /__planet_data__/ping` 返回 `ok`；
+    - `GET /__planet_data__/blob` 列出全部内容块摘要（按字典序）；
+    - `PUT/GET/HEAD/DELETE /__planet_data__/blob/<sha256>` 内容寻址二进制块（写入时校验摘要一致，不一致 422，落盘为同目录临时文件加改名；`HEAD` 返回 `Content-Length`）；
+    - `PUT/GET/DELETE /__planet_data__/kv/<store>/<key>` 结构化记录（信封存原键，文件名是键的 SHA-256，每次写入均原子覆盖）；
+    - `GET /__planet_data__/kv/<store>` 列出全部原键（附 `?values=1` 时批量返回 `{key, value, sha256}` 用于启动加载与迁移校验）。
+- **Android WebView 桥（`window.AndroidWorldData`）**：与桌面 Go 接口采用同一数据协议与存储结构，提供同步 `@JavascriptInterface` 方法 `ping()`、`putBlob(hash, base64)`、`getBlob(hash)`、`deleteBlob(hash)`、`putKV(store, key, valueJson)`、`getKV(store, key)`、`deleteKV(store, key)`、`listKV(store)`（所有方法吞异常返回安全失败值，不向页面抛 Java 异常；写入同样校验 64 位小写 hex 摘要并采用同目录临时文件原子改名，KV 信封 JSON 与 Go 版同构）。
+  - 落盘根目录：应用私有目录 `getFilesDir()/world-data`，与 `AndroidDownload` 导出使用的系统文档/下载目录完全隔离。
+  - **数据生命周期（重要）**：安卓应用私有目录内的数据在覆盖安装升级时保留，但**随卸载应用或系统“清除存储空间”一并永久删除**，不会自动随系统备份或跨设备同步（`AndroidManifest.xml` 中 `android:allowBackup="false"`）。正式的跨设备迁移与长期备份方式仍是导出 `.planet.zip`。
+- **真源切换与浏览器 IndexedDB 语义**：
+  - **探测顺序**：页面侧（`WorldRepository`）优先探测 `window.AndroidWorldData`，其次探测 `/__planet_data__/ping`，失败一律静默回退浏览器库不抛错。
+  - **原生真源（`detectNative() === true`）**：原生接口就绪时，世界列表、实体/版本账本、删除计划与快照清单走原生 KV（`world-store`、`entities`、`versions`、`deletions`、`city-layouts`、`photos`、`snapshots`、`meta`），原图、草稿、个人地球档案与完整世界快照分块走原生 Blob。桌面端换端口重启或升级换 exe 后，即使新端口的浏览器 IndexedDB 为空，页面仍直接从原生真源完整读回全部世界与原图。
+  - **首次切换与并发防冲突**：首次探测到原生接口时，页面以单飞锁执行浏览器库到原生存储的增量搬运，只补原生缺失项（绝不用空浏览器库覆盖原生已有数据），并逐项校验数量与 SHA-256 摘要；**校验全部通过前不删除、不清空浏览器库**，校验通过后在原生 `kv/meta/native-source-v1` 落盘完成标记。
+  - **浏览器 IndexedDB 角色**：在原生真源模式下，浏览器 IndexedDB 仅作只读历史备份与本地回退兜底（不再作为权威真源）；删除世界时仍执行统一仓库、原生存储、旧浏览器库三边清理以防回退复活，共享块按引用保留。
+  - **静默回退（`detectNative() === false`）**：Python 开发入口（`windows/server.py`）、静态托管或原生数据目录不可用时，探活失败自动静默回退浏览器 IndexedDB，不向用户报错，行为与原有浏览器版完全一致。
+
 ## 7. WebView2 实验渠道规则（冻结扩散）
 
 - `windows/desktop/` 保持实验定位：不进发布工作流、不出现在正式下载推荐位，README 的正式下载区不链接它。

@@ -674,12 +674,12 @@
         if (!required && !roots.some(v=>v>12) && !shade.some(v=>v>12)) return;
         return {kind:'root',center,scale,squeeze,seed:tree.seed,limbs:tree.roots,side,roots,shade};
     }
-    function buildAt(world: any, R: any, c: any, ctx: any): any {
+    function buildAt(world: any, R: any, c: any, ctx: any) {
         const t0 = performance.now();
         const { P, Hy, Cv, Cl, cfg } = world, W = P.W, H = P.H;
         const idx = ctx.cityIndex, worldKey = ctx.worldKey;
         const dimensions=siteFrame(world,c,ctx);
-        const {cellKm,lat,kmX,kmY,pop,rBuilt,half}=dimensions;
+        const {cellKm,lat,kmX,kmY,pop,half}=dimensions;
         const n = ctx.regionOnly ? 385 : M.min(225, M.max(97, (M.round(2 * half / 24) | 1)));
         const cell = 2 * half / (n - 1);
         const Rv0 = Hy.riversView || Hy.rivers, lakeF0 = Hy.lakeView || Hy.lakeSoft;

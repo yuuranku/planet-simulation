@@ -17,7 +17,7 @@
         const speed = edge.sea ? 80 : 24 * mult(s.travelSpeed + c.travelSpeed);
         return Math.max(0, edge.km) / speed * (1 + .22 * rough) / mult(Math.min(1, edge.river || 0) * (s.riverTravel + c.riverTravel));
     }
-    function migration(species: any, R: any, from: any, to: number, edge: any, culture: any, rights: any) {
+    function migration(species: any, R: any, _from: unknown, to: number, edge: any, culture: any, rights: any) {
         const fit = habitat(species, R, to), days = travelDays(edge, species, culture);
         const risk = clamp((rights && rights.risk) || 0, 0, 1), toll = Math.max(0, (rights && rights.tollDays) || 0);
         const viable = !(rights && rights.allowed === false) && fit > .02 && risk < 1 && Number.isFinite(days);
@@ -26,7 +26,7 @@
         const food = species.foodNeed * mult(s.foodNeed + c.foodNeed + ((R.Pr && R.Pr[to] < 400) ? s.dryFoodNeed + c.dryFoodNeed : 0));
         return { viable, cost: viable ? (days * food + toll) * costFactor / (1 - risk) : Infinity, days, risk, reason: !viable ? '环境或通行权阻止迁入' : toll ? '通行税增加迁徙负担' : '交通、天赋与食物共同约束迁徙' };
     }
-    function contact(R: any, from: any, to: any, edge: any, culture: any, religion: any, pilgrimageAllowed: boolean = false) {
+    function contact(_R: any, _from: any, _to: any, edge: any, culture: any, religion: any, pilgrimageAllowed: boolean = false) {
         const days = travelDays(edge, null, culture);
         const c = effects(culture), r = effects(religion);
         return clamp(Math.exp(-days / 35) * mult(c.culturalExchange + r.culturalExchange + (pilgrimageAllowed ? r.pilgrimage : 0)), 0, 1);

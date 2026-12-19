@@ -20,7 +20,7 @@
         const { W, H } = world.P, radius = world.cfg?.radius || 6371;
         const kmY = Math.PI * radius / H;
         const kmX = 2 * Math.PI * radius / W * Math.max(0.05, Math.cos((0.5 - y / H) * Math.PI));
-        const wrapD = (d: any): any => d - Math.round(d / W) * W;
+        const wrapD = (d: any) => d - Math.round(d / W) * W;
         let best = null, bestD = maxKm * maxKm;
         const pts = rv.pts;
         for (let k = 0; k < rv.offs.length - 1; k++) {
@@ -75,7 +75,7 @@
 
     // 原始水文与制图河线的弯曲程度不同，标记、实景和区域水系使用同一版河线。
     function project(world: any) {
-        const {W,H,elev}=world.P, km=2*Math.PI*world.cfg.radius/W;
+        const {W,H}=world.P, km=2*Math.PI*world.cfg.radius/W;
         const lake=world.Hy.lakeView || world.Hy.lakeSoft;
         const wrap=(x: any): any=>(x%W+W)%W;
         return (world.Cv.naturals || []).map((n: any): any=>{
@@ -242,7 +242,6 @@
             const seen = new Uint8Array(N), lakes = [];
             const cellKm2 = (2 * Math.PI * Rkm / W) * (Math.PI * Rkm / H);
             for (let y = 1; y < H - 1; y++) {
-                const latW = Math.sin(Math.PI * (y + 0.5) / H);
                 for (let x = 0; x < W; x++) {
                     const i = y * W + x;
                     if (!lake[i] || seen[i]) continue;

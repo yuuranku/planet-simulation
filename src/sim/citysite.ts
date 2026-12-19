@@ -48,7 +48,7 @@
         const { Cv, Hc } = world;
         if (!Hc)
             return null;
-        const { R: regions, D, C, Pol } = Hc, f = Pol.forts.find((x: any) => x.id === fortId);
+        const { D, C, Pol } = Hc, f = Pol.forts.find((x: any) => x.id === fortId);
         if (!f)
             return null;
         if (requestedYear !== undefined && requestedYear !== Infinity && !Number.isFinite(requestedYear))
@@ -165,7 +165,7 @@
             }
         }
         if (!context.fortification && (isWater(at(row, column)) || !dryAt(cy, cx))) {
-            let best: any = null;
+            let best = null;
             for (let r = 1; r <= 4 && !best; r++)
                 for (let dy = -r; dy <= r; dy++)
                     for (let dx = -r; dx <= r; dx++) {

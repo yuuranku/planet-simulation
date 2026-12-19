@@ -507,7 +507,7 @@
         const lakeAt = aux.lakes !== false && lakeSampler(water, W, H, frame.sample);
         const precise = scale > 1, shaded: any = precise || lakeAt ? new Float32Array(stride * (h + 2)) : null;
         const sampled: any = shaded ? new Float32Array(shaded.length) : null, lakeInk: any = lakeAt && new Int16Array(shaded.length);
-        const bankPixels: any = lakeAt && !precise && new Uint8Array(shaded.length), live = st.liveLakeCells;
+        const bankPixels = lakeAt && !precise && new Uint8Array(shaded.length), live = st.liveLakeCells;
         const heightAt = live ? (x: any, y: any) => live.level.get(y * W + x) ?? display[y * W + x] : (x: any, y: any) => display[y * W + x];
         const coverage = new Map();
         function cover(x: any, y: any) {
@@ -1360,7 +1360,7 @@
         }
         const j = simplifyIdx(pts,.32);
         if (j.length > 400) {
-            const sparse = j.filter((v,i) => i === j.length-1 || i % Math.ceil(j.length/399) === 0);
+            const sparse = j.filter((_v,i) => i === j.length-1 || i % Math.ceil(j.length/399) === 0);
             j.splice(0,j.length,...sparse);
         }
         const end = r.outlets[hit.reach], kind = r.ends[hit.reach];

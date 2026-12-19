@@ -277,7 +277,7 @@
         }
     };
     // 综合地图：聚落画成手绘图例符号（都城、大都会、城市、城镇、村落、港口、圣城），城名写在符号右侧，纸色描边
-    MP.drawCityCompo = function (this: any, ct: any, sx: any, sy: any, free: any, lv: any, names: any, id: any, label: any) {
+    MP.drawCityCompo = function (this: any, ct: any, sx: any, sy: any, free: any, _lv: unknown, names: any, id: any, label: any) {
         const c = this.ctx, cap = ct.capital !== undefined, port = G.MapIcons.portOf(ct) && ct.tier !== 'site', holy = ct.holy && ct.holy.length;
         const kind = ct.refuge?'refuge':ct.ancientPort?'pier':ct.magicCity?.key==='shrine'?'sanctuary':ct.magicCity && !cap?'wizard': cap ? 'capital' : ct.tier === 'metropolis' ? 'metro' : holy && ct.tier !== 'site' ? 'holy' : port && ct.tier !== 'town' ? 'port' : ct.tier === 'city' ? 'city' : ct.tier === 'site' ? 'site' : 'town';
         const zr = this.zoomRel(), bx = G.CompoMap.placeBox(kind, sx, sy, zr);

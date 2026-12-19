@@ -17,7 +17,7 @@
   function fortMaterialInk(material: string, culture: string) {
     const m = MAT[material];
     if (!m) {
-      const c = gateColors[culture] || gateColors.west, [stone3, dark, top] = STONE_WALL[culture] || STONE_WALL.west;
+      const c = gateColors[culture] || gateColors['west'], [stone3, dark, top] = STONE_WALL[culture] || STONE_WALL['west'];
       return { base: c.base, edge: c.edge, crown: c.crown, rhythm: "ashlar", dash: [0.18, 0.18], wall: { stone: stone3, dark, top } };
     }
     return { base: m[0], edge: m[1], crown: m[2], rhythm: m[3], dash: m[4], wall: { stone: m[0], dark: m[1], top: m[2] } };
@@ -246,7 +246,7 @@
         if (px < 0.07) stroke(g.edge, col.edge, 0.035);
       }
       if (g.culture === "east") fill(g.lintels, "#854e3e");
-      const roof2 = (r: any) => {
+      const roof2 = (r: { edge: Path2D; sides: Path2D[]; tiles: Path2D; seams: Path2D; crest: Path2D; finials: Path2D }) => {
         fill(r.edge, col.roof);
         if (px < 0.18) {
           fill(r.sides[g.litSide], col.sun);

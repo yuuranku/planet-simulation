@@ -13,7 +13,7 @@
         return Math.max(existing, minTownPopulation, Math.min(3000, Math.round(rural * .08)));
     }
     // Use the same available ground for the terminal political decision and for the new town.
-    function townSites(h: any, R: any, C: any, year: number, P: any, Hy: any, regionF: any) {
+    function townSites(h: any, R: any, C: any, _year: number, P: any, Hy: any, regionF: any) {
         const occupied = new Set(), surface = G.NavigationOverland.surface(P, Hy);
         for (const c of C.cities)
             // 同址废城仍有历史归属，不能将它的细格改给另一国的新治所。
@@ -48,7 +48,7 @@
     }
     function tradingPorts(h: any, C: any) {
         const ports: any[] = [];
-        C.cities.forEach((city: any,index: any)=>{
+        C.cities.forEach((city: any,index: number)=>{
             if(!h.settlements[city.idx]?.ancientPort || !city.r) return;
             const links: any[] = [];
             for (const routes of [C.roads,C.lanes]) for(const path of routes) {

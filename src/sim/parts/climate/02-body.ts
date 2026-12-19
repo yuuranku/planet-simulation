@@ -18,7 +18,7 @@
             }
         }
         const radius = Math.max(1, Math.round(150 / km));
-        return fields.map((field: any) => blurSim(field, W, H, radius, 2));
+        return fields.map((field: Float32Array) => blurSim(field, W, H, radius, 2));
     }
     let onshoreKernel: any = null;
     function bindSeasonalOnshore(instance: any) {
@@ -55,7 +55,7 @@
             fields = Array.from({ length: 4 }, (_: unknown, s: number) => new Float32Array(memory.buffer, onshore_buffer(s), N).slice());
         } catch (e) { poisonWasmCl(kernel, () => { if (onshoreKernel === kernel) bindSeasonalOnshoreFallback(); }); return seasonalOnshoreJs(C, landFraction, U, V, km); }
         const radius = Math.max(1, Math.round(150 / km));
-        return fields.map((field: any) => blurSim(field, W, H, radius, 2));
+        return fields.map((field) => blurSim(field, W, H, radius, 2));
     }
     // 水汽输送两段（simulate 内拆出，编排留 simulate、纯段成函数）：上游采样场构建与搬运迭代。
     // JS 原实现为兜底，Rust 路径同签名同语义（见 adv.rs）。
@@ -320,7 +320,7 @@
     function bindTemperature(instance: WebAssembly.Instance | null | undefined) {
         const extempKernel = instance && instance.exports;
         // 模块加载成功但导出版本不对齐时走该内核的 JS 兜底（各内核兜底语义不同，统一调 Fallback）。
-        if (!extempKernel || !extempKernel.memory || ['temp_buffer','temp_prepare','temp_run'].some(n => typeof extempKernel[n] !== 'function')) { bindTemperatureFallback(); return; }
+        if (!extempKernel || !extempKernel['memory'] || ['temp_buffer','temp_prepare','temp_run'].some(n => typeof extempKernel[n] !== 'function')) { bindTemperatureFallback(); return; }
         tempKernel = extempKernel;
         registerWasmTrapCl(extempKernel, () => { if (tempKernel === extempKernel) bindTemperatureFallback(); });
     }
@@ -366,7 +366,7 @@
                     bands[y * 4 + k] = normalBands[y][k];
             for (let i = 0; i < n; i++) {
                 const j = coastLand[i];
-                if (j >= 0) {
+                if (j >= 0 && j < n) {
                     const b = normalBands[(i / cW) | 0];
                     ridge[i] = Math.log1p((b[2] * fetchWestLee[j] + b[0] * fetchEastLee[j]) / 650);
                 }
@@ -706,7 +706,7 @@ for (let y = 0; y < cH; y++) {
         } catch (e) { poisonWasmCl(kernel, () => { if (evapKernel === kernel) bindPrecipEvapFallback(); }); return false; }
     }
     // 降水终算段（simulate 季节循环内拆出）：海岸链闸门 + RAIN 归一订正 + 过境天气瞬时降水，exp/pow 直算（容差验收）。
-    function precipFinalJs(pr: any, passing: any, weightsByCell: any, normAt: any, s: number, rain: any, background: any, isLand: any, coastLand: any, distLand: any, distOcean: any, eC: any, regionalLand: any, coastalAnomaly: any, seaBreeze: any, windSea: any, T: any, Pp: any, u: any, v: any, contin: any, fetchEastSea: any, fetchWestSea: any, fetchEquatorSea: any, fetchEastLee: any, fetchWestLee: any, influence: any, transient: any, latArr: any, itczArr: any, itczBase: number, itczMix: any, normalBands: any, declSeason: number, tilt: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, hE: number, fE: number, cW: number, cH: number) {
+    function precipFinalJs(pr: any, passing: any, weightsByCell: any, normAt: any, s: number, rain: any, background: any, isLand: any, coastLand: any, distLand: any, distOcean: any, eC: any, _regionalLand: any, coastalAnomaly: any, seaBreeze: any, windSea: any, T: any, Pp: any, u: any, v: any, contin: any, fetchEastSea: any, fetchWestSea: any, fetchEquatorSea: any, fetchEastLee: any, fetchWestLee: any, influence: any, transient: any, latArr: any, itczArr: any, itczBase: number, itczMix: any, normalBands: any, declSeason: number, tilt: number, cellKm: number, moisture: number, vapourGain: number, extraMoisture: number, hE: number, fE: number, cW: number, cH: number) {
         const pathValues = new Float64Array(20);
 for (let y = 0; y < cH; y++) {
           const lat = latArr[y], al = Math.abs(lat), warm = (declSeason / 23.44) * Math.tanh(lat / 9);

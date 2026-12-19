@@ -1,80 +1,106 @@
-/* 个人地球保存一次完整推演。固定地形由实测底图提供，历史明细在打开时间线时解包。 */
-(function (G: any) {
+/* 个人地球快照兼容层：实现收归 world-snapshot 通用快照，本模块只保留地球签名与旧快照回退读取。
+   新写入走通用快照库并在旧库只写签名标记；旧 planet-personal-earth 快照仍按原格式还原读取。 */
+
+interface EarthMilitary {
+    campaigns?: unknown[];
+    effects?: unknown[];
+    armies?: unknown[];
+    [key: string]: unknown;
+}
+
+interface EarthWorld {
+    K?: unknown;
+    Cl?: unknown;
+    Hy?: unknown;
+    Cv?: unknown;
+    historyCv?: unknown;
+    Hc?: { Pol?: { military?: EarthMilitary }; [key: string]: unknown };
+    generationMs?: unknown;
+    M?: unknown;
+    [key: string]: unknown;
+}
+
+interface EarthPacked {
+    type: string;
+    bytes: Blob;
+}
+
+interface EarthLegacySnapshot {
+    body: unknown;
+    packed: EarthPacked[];
+    archives: Record<string, Blob[]>;
+}
+
+interface EarthSnapshotApi {
+    save(signature: string, world: EarthWorld): Promise<void>;
+    read(signature: string): Promise<EarthWorld | null>;
+    history(military: EarthMilitary | undefined): Promise<void> | null;
+    registerHistory(military: EarthMilitary, archives: Record<string, Blob[]>): void;
+}
+
+interface EarthCacheApi {
+    save(key: unknown, world: EarthWorld): Promise<void>;
+    read(key: unknown): Promise<EarthWorld | null>;
+    history(military: EarthMilitary | undefined): Promise<void> | null;
+}
+
+type EarthArrayCtor = new (buffer: ArrayBuffer) => ArrayBufferView;
+
+interface EarthCacheScope {
+    indexedDB: IDBFactory;
+    CompressionStream?: typeof CompressionStream;
+    DecompressionStream?: typeof DecompressionStream;
+    WorldSnapshot?: EarthSnapshotApi;
+    EarthCache?: EarthCacheApi;
+}
+
+(function (G: EarthCacheScope) {
     'use strict';
-    interface EarthMilitaryRecord {
-        campaigns: unknown[];
-        effects: unknown[];
-        armies: unknown[];
-        [key: string]: unknown;
-    }
-    interface EarthWorldInput {
-        K: unknown;
-        Cl: unknown;
-        Hy: unknown;
-        Cv: unknown;
-        historyCv: unknown;
-        Hc: { Pol: { military: EarthMilitaryRecord }; [key: string]: unknown };
-        generationMs: unknown;
-    }
-    interface PackedArrayEntry {
-        type: string;
-        bytes: Blob;
-    }
-    interface EarthCacheSnapshot {
-        body: unknown;
-        packed: PackedArrayEntry[];
-        archives: Record<string, Blob[]>;
-    }
-    interface LazyEarthHistory {
-        archives: Record<string, Blob[]>;
-        job?: Promise<void> | null;
-    }
-    const table = 'world', logs = ['campaigns', 'effects', 'armies'] as const;
-    const lazyHistory = new WeakMap<object, LazyEarthHistory>();
+    const DB_NAME = 'planet-personal-earth';
+    const ARRAY_CTORS: Record<string, EarthArrayCtor | undefined> = {
+        Int8Array, Uint8Array, Uint8ClampedArray, Int16Array, Uint16Array,
+        Int32Array, Uint32Array, Float32Array, Float64Array, BigInt64Array, BigUint64Array
+    };
+    const LOGS = ['campaigns', 'effects', 'armies'] as const;
     let database: Promise<IDBDatabase> | undefined;
+
     function open(): Promise<IDBDatabase> {
         if (!database) {
-            // 打开失败/被占用时不缓存坏 Promise：清缓存让下次调用重试（与 WorldStore.openDb 同口径）；
-            // onblocked 时先记标记，迟到的连接直接关掉拒绝，避免跨标签页升级卡死时连接悬挂。
             const pending = new Promise<IDBDatabase>((resolve, reject) => {
-                const req = indexedDB.open('planet-personal-earth', 1);
+                if (!G.indexedDB) { reject(new Error('个人地球存储打开失败')); return; }
+                const req = G.indexedDB.open(DB_NAME, 1);
                 let blocked = false;
-                req.onupgradeneeded = () => req.result.createObjectStore(table);
+                req.onupgradeneeded = () => req.result.createObjectStore('world');
+                req.onerror = () => reject(req.error || new Error('个人地球存储打开失败'));
+                req.onblocked = () => { blocked = true; reject(new Error('个人地球存储被其他页面占用')); };
                 req.onsuccess = () => {
                     const db = req.result;
-                    if (blocked) {
-                        db.close();
-                        reject(Error('个人地球存储被其他页面占用'));
-                        return;
-                    }
+                    if (blocked) { db.close(); if (database === pending) database = undefined; reject(new Error('个人地球存储被其他页面占用')); return; }
                     db.onversionchange = () => { db.close(); if (database === pending) database = undefined; };
                     db.onclose = () => { if (database === pending) database = undefined; };
                     resolve(db);
                 };
-                req.onerror = () => reject(req.error || Error('个人地球存储打开失败'));
-                req.onblocked = () => { blocked = true; reject(Error('个人地球存储被其他页面占用')); };
             });
             pending.catch(() => { if (database === pending) database = undefined; });
             database = pending;
         }
         return database;
     }
-    async function stored<T>(mode: IDBTransactionMode, visit: (store: IDBObjectStore) => { result?: T | undefined } | void): Promise<T | undefined> {
-        const db = await open();
-        return new Promise<T | undefined>((resolve, reject) => {
-            const tx = db.transaction(table, mode);
-            const result = visit(tx.objectStore(table));
-            tx.oncomplete = () => resolve(result?.result);
-            tx.onerror = tx.onabort = () => reject(tx.error || Error('个人地球快照未写入'));
-        });
-    }
-    const compress = (blob: Blob) => new Response(blob.stream().pipeThrough(new CompressionStream('gzip') as ReadableWritablePair<Uint8Array, Uint8Array>)).blob();
-    const expand = (blob: Blob) => new Response(blob.stream().pipeThrough(new DecompressionStream('gzip') as ReadableWritablePair<Uint8Array, Uint8Array>));
+
+    const compress = (blob: Blob): Promise<Blob> => {
+        if (typeof G.CompressionStream !== 'function') return Promise.resolve(blob);
+        return new Response(blob.stream().pipeThrough(new G.CompressionStream('gzip'))).blob();
+    };
+    const expandStream = (blob: Blob): ReadableStream<Uint8Array> => {
+        return typeof G.DecompressionStream === 'function'
+            ? blob.stream().pipeThrough(new G.DecompressionStream('gzip'))
+            : blob.stream();
+    };
+
     async function eachPair<T>(list: T[], run: (item: T, index: number) => Promise<void>): Promise<void> {
-        for (let i = 0; i < list.length; i += 2)
-            await Promise.all(list.slice(i, i + 2).map((item: T, offset: number) => run(item, i + offset)));
+        for (let i = 0; i < list.length; i += 2) await Promise.all(list.slice(i, i + 2).map((item, offset) => run(item, i + offset)));
     }
-    // 保持道路、流域等跨图层引用的同一性。大栅格独立压缩，保留原始数据类型和精度。
+
     function graph(root: unknown, replace: (value: object) => unknown): unknown {
         const seen = new WeakMap<object, unknown>();
         function visit(value: unknown): unknown {
@@ -87,20 +113,24 @@
             const out: unknown = Array.isArray(value) ? new Array<unknown>(value.length) : value instanceof Set ? new Set<unknown>() : value instanceof Map ? new Map<unknown, unknown>() : {};
             seen.set(value, out);
             if (out instanceof Set && value instanceof Set) { for (const item of value) out.add(visit(item)); }
-            else if (out instanceof Map && value instanceof Map) { for (const [key, item] of value) out.set(visit(key), visit(item)); }
+            else if (out instanceof Map && value instanceof Map) { for (const [k, v] of value) out.set(visit(k), visit(v)); }
             else {
-                const src = value as Record<string, unknown>;
-                const dst = out as Record<string, unknown>;
+                const src = value as Record<string, unknown>, dst = out as Record<string, unknown>;
                 for (const key of Object.keys(src)) dst[key] = visit(src[key]);
             }
             return out;
         }
         return visit(root);
     }
-    async function save(key: unknown, world: EarthWorldInput): Promise<void> {
-        const mil = world.Hc.Pol.military, root = { K: world.K, Cl: world.Cl, Hy: world.Hy, Cv: world.Cv, historyCv: world.historyCv, Hc: world.Hc, generationMs: world.generationMs };
-        const arrays: ArrayBufferView[] = [], packed: PackedArrayEntry[] = [], archives: Record<string, Blob[]> = {};
-        const exclude = new Set<object>(logs.map(name => mil[name]));
+
+    // 通用快照模块不可用时的旧格式写入（与原 EarthCache.save 逐字等价的存取形状）。
+    async function saveLegacy(key: unknown, world: EarthWorld): Promise<void> {
+        const mil = world.Hc?.Pol?.military;
+        const root: Record<string, unknown> = { K: world.K, Cl: world.Cl, Hy: world.Hy, Cv: world.Cv, historyCv: world.historyCv, Hc: world.Hc, generationMs: world.generationMs };
+        if (world.M !== undefined) root['M'] = world.M;
+        const arrays: ArrayBufferView[] = [], packed: EarthPacked[] = [], archives: Record<string, Blob[]> = {};
+        const exclude = new Set<object>();
+        if (mil) for (const name of LOGS) { const v = mil[name]; if (v && typeof v === 'object') exclude.add(v); }
         const body = graph(root, (value: object): unknown => {
             if (exclude.has(value)) return [];
             if (ArrayBuffer.isView(value) && value.buffer.byteLength >= 32768) {
@@ -109,55 +139,98 @@
             }
             return undefined;
         });
-        await eachPair(arrays, async (value: ArrayBufferView, i: number) => {
+        await eachPair(arrays, async (value, i) => {
             packed[i] = { type: value.constructor.name, bytes: await compress(new Blob([value as BlobPart])) };
         });
-        for (const name of logs) {
-            const rows = mil[name], size = name === 'campaigns' ? 64 : 1024;
-            const chunks: Blob[] = archives[name] = [];
-            for (let i = 0; i < rows.length; i += size)
-                chunks.push(await compress(new Blob([JSON.stringify(rows.slice(i, i + size))])));
+        if (mil) {
+            for (const name of LOGS) {
+                const rows = Array.isArray(mil[name]) ? mil[name] as unknown[] : [];
+                const size = name === 'campaigns' ? 64 : 1024;
+                const chunks: Blob[] = archives[name] = [];
+                for (let i = 0; i < rows.length; i += size) chunks.push(await compress(new Blob([JSON.stringify(rows.slice(i, i + size))])));
+            }
         }
-        await stored('readwrite', (store: IDBObjectStore) => {
-            store.put({ body, packed, archives }, 'snapshot');
+        const snap: EarthLegacySnapshot = { body, packed, archives };
+        const db = await open();
+        await new Promise<void>((resolve, reject) => {
+            const tx = db.transaction('world', 'readwrite');
+            const store = tx.objectStore('world');
+            store.put(snap, 'snapshot');
             store.put(key, 'signature');
+            tx.oncomplete = () => resolve();
+            tx.onerror = () => reject(tx.error || new Error('个人地球旧快照写入失败'));
+            tx.onabort = () => reject(tx.error || new Error('个人地球旧快照写入中断'));
         });
     }
-    async function read(key: unknown): Promise<EarthWorldInput | null> {
-        // 同一事务读取签名和快照，另一个标签页无法在中途换入不同种子的结果。
-        const data = await stored<EarthCacheSnapshot>('readonly', (store: IDBObjectStore) => {
-            const req = store.get('signature'), result: { result?: EarthCacheSnapshot | undefined } = {};
-            req.onsuccess = () => {
-                if (req.result === key) {
-                    const read = store.get('snapshot');
-                    read.onsuccess = () => { result.result = read.result as EarthCacheSnapshot | undefined; };
-                }
+
+    async function readLegacy(key: unknown): Promise<EarthWorld | null> {
+        const db = await open();
+        const snap = await new Promise<EarthLegacySnapshot | null>((resolve, reject) => {
+            const tx = db.transaction('world', 'readonly');
+            const store = tx.objectStore('world');
+            const sig = store.get('signature');
+            let found: EarthLegacySnapshot | null = null;
+            sig.onsuccess = () => {
+                if (sig.result !== key) return;
+                const one = store.get('snapshot');
+                one.onsuccess = () => { found = (one.result as EarthLegacySnapshot | undefined) ?? null; };
+                one.onerror = () => reject(one.error || new Error('个人地球快照读取失败'));
             };
-            return result;
+            sig.onerror = () => reject(sig.error || new Error('个人地球快照读取失败'));
+            tx.oncomplete = () => resolve(found);
+            tx.onerror = () => reject(tx.error || new Error('个人地球快照读取失败'));
+            tx.onabort = () => reject(tx.error || new Error('个人地球快照读取中断'));
         });
-        if (!data) return null;
+        if (!snap) return null;
         const arrays: ArrayBufferView[] = [];
-        await eachPair(data.packed, async ({ type, bytes }: PackedArrayEntry, i: number) => {
-            const Ctor = G[type] as new (buffer: ArrayBuffer) => ArrayBufferView;
-            arrays[i] = new Ctor(await expand(bytes).arrayBuffer());
+        await eachPair(snap.packed, async ({ type, bytes }, i) => {
+            const Ctor = ARRAY_CTORS[type];
+            if (!Ctor) throw new Error('个人地球快照包含未知数组类型：' + type);
+            arrays[i] = new Ctor(await new Response(expandStream(bytes)).arrayBuffer());
         });
-        const world = graph(data.body, (value: object) => Object.hasOwn(value, 'earthArray') ? arrays[(value as { earthArray: number }).earthArray] : undefined) as EarthWorldInput;
-        lazyHistory.set(world.Hc.Pol.military, { archives: data.archives });
+        const world = graph(snap.body, (value: object) => {
+            const hit = (value as Record<string, unknown>)['earthArray'];
+            return typeof hit === 'number' ? arrays[hit] : undefined;
+        }) as EarthWorld;
+        const mil = world.Hc?.Pol?.military;
+        if (mil && G.WorldSnapshot) G.WorldSnapshot.registerHistory(mil, snap.archives);
         return world;
     }
-    function history(military: EarthMilitaryRecord | null | undefined): Promise<void> | null {
-        const pending = military ? lazyHistory.get(military) : undefined;
-        if (!pending) return null;
-        return pending.job ||= (async () => {
-            const result: Record<string, unknown[]> = {};
-            for (const name of logs) {
-                const rows: unknown[] = result[name] = [];
-                for (const blob of pending.archives[name])
-                    rows.push(...await expand(blob).json() as unknown[]);
+
+    async function save(key: unknown, world: EarthWorld): Promise<void> {
+        if (G.WorldSnapshot) {
+            await G.WorldSnapshot.save(String(key), world);
+            if (!G.indexedDB) return;
+            try {
+                const db = await open();
+                await new Promise<void>((resolve, reject) => {
+                    const tx = db.transaction('world', 'readwrite');
+                    tx.objectStore('world').put(key, 'signature');
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error || new Error('个人地球签名未写入'));
+                    tx.onabort = () => reject(tx.error || new Error('个人地球签名中断'));
+                });
+            } catch (err: unknown) {
+                // 通用快照已写入成功（含原生模式），IDB 签名仅服务于旧备份读回，失败不应误报缓存失败。
+                console.warn('[EarthCache] 写入兼容签名失败，已保留快照：', err);
             }
-            Object.assign(military!, result);
-            lazyHistory.delete(military!);
-        })().catch((error: unknown) => { pending.job = null; throw error; });
+            return;
+        }
+        await saveLegacy(key, world);
     }
-    G.EarthCache = { save, read, history };
+
+    async function read(key: unknown): Promise<EarthWorld | null> {
+        if (G.WorldSnapshot) {
+            const hit = await G.WorldSnapshot.read(String(key)).catch(() => null);
+            if (hit) return hit;
+        }
+        return readLegacy(key);
+    }
+
+    function history(military: EarthMilitary | undefined): Promise<void> | null {
+        return G.WorldSnapshot?.history(military) ?? null;
+    }
+
+    const api: EarthCacheApi = { save, read, history };
+    G.EarthCache = api;
 })(typeof self !== 'undefined' ? self : window);

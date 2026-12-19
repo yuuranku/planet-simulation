@@ -29,6 +29,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -97,6 +98,8 @@ type handler struct {
 	site    string
 	build   []byte
 	handler http.Handler
+	dataDir string
+	dataMu  sync.RWMutex
 }
 
 type cacheControlWriter struct {
@@ -129,6 +132,10 @@ func (w *cacheControlWriter) Write(p []byte) (int, error) {
 }
 
 func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, worldDataPrefix) {
+		h.serveWorldData(w, r)
+		return
+	}
 	if r.URL.Path == IdentityPath {
 		w.Header().Set("Content-Type", "text/plain")
 		w.Header().Set("Cache-Control", "no-cache")
@@ -141,9 +148,9 @@ func (h *handler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	allowImmutable := false
 	if r.Method == http.MethodGet || r.Method == http.MethodHead {
-		q := r.URL.RawQuery
+		qv := r.URL.Query()
 		lowerPath := strings.ToLower(r.URL.Path)
-		if (strings.Contains(q, "v=") || strings.Contains(q, "build=")) && !strings.HasSuffix(lowerPath, ".html") && !strings.HasSuffix(lowerPath, "/") {
+		if (qv.Has("v") || qv.Has("build")) && !strings.HasSuffix(lowerPath, ".html") && !strings.HasSuffix(lowerPath, "/") {
 			allowImmutable = true
 		}
 	}
@@ -345,8 +352,14 @@ func main() {
 		return
 	}
 
+	dataDir, derr := worldDataDir()
+	if derr != nil {
+		fmt.Printf("本机数据目录不可用（页面将回退浏览器存储）：%v\n", derr)
+		dataDir = ""
+	}
 	srv := &http.Server{
-		Handler: &handler{site: site, build: build, handler: http.FileServer(http.Dir(site))},
+		Handler:           &handler{site: site, build: build, handler: http.FileServer(http.Dir(site)), dataDir: dataDir},
+		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// 浏览器加载六十多个引擎脚本时复用长连接，Go 默认即支持 HTTP/1.1 keep-alive。
 	done := make(chan os.Signal, 1)

@@ -21,7 +21,7 @@
                 if (dCoast[i] > dCoast[o.best])
                     o.best = i;
             }
-            const isl = [...info.values()].filter((o: any) => o.n >= 1 && o.n < 1500).map((o: any) => ({ ...o, cx: o.sx / o.n, cy: o.sy / o.n, g: -1 }));
+            const isl = [...info.values()].filter((o) => o.n >= 1 && o.n < 1500).map((o: any) => ({ ...o, cx: o.sx / o.n, cy: o.sy / o.n, g: -1 }));
             let ng = 0;
             for (const a of isl) {
                 if (a.g >= 0)
@@ -167,4 +167,4 @@
             }
         // ================= 14. 城市人口与输出 =================
         populateSettlements(allSettlements);
-        const cityOut = allSettlements.map((s: any, k: number) => { const [x, y] = s.fx !== undefined ? [s.fx, s.fy] : toFull(s.cell); return { x, y, ...(s.creation != null && { creation: s.creation }), ...(s.ancientPort && {ancientPort:s.ancientPort}), ...(s.refuge && {refuge:s.refuge}), ...(s.treeCity && {treeCity:true}), name: s.name, pop: s.pop, tier: s.tier, type: s.type, role: s.role, country: stateSoc[s.cell], capital: s.capital, seat: s.seat, prov: stateSoc[s.cell] >= 0 ? province[s.cell] : -1, gate: s.gate, coastal: !!(s.coastalTrue || oceanCoast[s.cell]), lib: libAt(s.cell).id, civ: civ[s.cell] - 1, lang: language[s.cell] - 1, rel: religion[s.cell] }; });
+        const cityOut = allSettlements.map((s: any, _k: number) => { const [x, y] = s.fx !== undefined ? [s.fx, s.fy] : toFull(s.cell); return { x, y, ...(s.creation != null && { creation: s.creation }), ...(s.ancientPort && {ancientPort:s.ancientPort}), ...(s.refuge && {refuge:s.refuge}), ...(s.treeCity && {treeCity:true}), name: s.name, pop: s.pop, tier: s.tier, type: s.type, role: s.role, country: stateSoc[s.cell], capital: s.capital, seat: s.seat, prov: stateSoc[s.cell] >= 0 ? province[s.cell] : -1, gate: s.gate, coastal: !!(s.coastalTrue || oceanCoast[s.cell]), lib: libAt(s.cell).id, civ: civ[s.cell] - 1, lang: language[s.cell] - 1, rel: religion[s.cell] }; });

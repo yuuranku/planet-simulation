@@ -101,7 +101,7 @@
     }
     return accepted.length;
   }
-  function dressCoast(input: any, fine: any, channels: any[], seed: any, builtR: number, rough: number) {
+  function dressCoast(_input: unknown, fine: any, channels: any[], seed: any, builtR: number, rough: number) {
     const { nf, cf, dem, kind, level } = fine, NF = nf * nf, half = (nf - 1) * cf / 2;
     const XF = (i: number) => -half + i * cf;
     const water = (k: number) => level[k] > -1e8 && dem[k] < level[k];

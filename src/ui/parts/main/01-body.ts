@@ -1,5 +1,5 @@
     'use strict';
-    const mainDollar = (id: any): any => document.getElementById(id);
+    const mainDollar = (id: string): any => document.getElementById(id);
     const escMain = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
     const fmtPopMain = (n: any) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1711-fix1');
+        worker = new Worker('core/worker.js?build=1711mods1');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -383,7 +383,7 @@
         return Object.assign(promise, { requestId: id });
     }
     appMain.call = call;
-    appMain.cancelHistory = (id: any) => {
+    appMain.cancelHistory = (id: number) => {
         const request = pending.get(id);
         if (!request || request.type !== 'history')
             return;
@@ -391,7 +391,7 @@
         try {
             postMain({ type: 'historyCancel', id });
         }
-        catch (_: any) { /* Worker 已不可用 */ }
+        catch { /* Worker 已不可用 */ }
         request.reject(new DOMException('历史加载已取消', 'AbortError'));
     };
     appMain.generatePerson = async (request: any) => {
@@ -541,7 +541,16 @@
             catch (error: any) { pending.delete(id); reject(error); }
         });
         const out: any = onPixels ? p : p.then(async (m: any) => {
-            const img = new ImageData(new Uint8ClampedArray(m.buf.buffer || m.buf), req.w, req.h);
+            const toRgbaBytes = (raw: ArrayBufferView | ArrayBuffer): Uint8ClampedArray<ArrayBuffer> => {
+                if (ArrayBuffer.isView(raw)) {
+                    if (raw.buffer instanceof ArrayBuffer) {
+                        return new Uint8ClampedArray(raw.buffer, raw.byteOffset, raw.byteLength);
+                    }
+                    return new Uint8ClampedArray(new Uint8Array(raw.buffer, raw.byteOffset, raw.byteLength));
+                }
+                return new Uint8ClampedArray(raw);
+            };
+            const img = new ImageData(toRgbaBytes(m.buf as ArrayBufferView | ArrayBuffer), req.w, req.h);
             let result: any;
             if ((window.createImageBitmap as any) && !req.surfaceMask)
                 result = await createImageBitmap(img);
@@ -555,19 +564,19 @@
                 const c = document.createElement('canvas');
                 c.width = req.w;
                 c.height = req.h;
-                c.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(m.mask.buffer || m.mask), req.w, req.h), 0, 0);
+                c.getContext('2d')!.putImageData(new ImageData(toRgbaBytes(m.mask as ArrayBufferView | ArrayBuffer), req.w, req.h), 0, 0);
                 result.surfaceMask = c;
             }
             return result;
         });
         return Object.assign(out, { renderId: id });
     };
-    appMain.cancelRender = function (id: any) {
+    appMain.cancelRender = function (id: number) {
         const request = pending.get(id);
         if (request?.type !== 'render') return;
         pending.delete(id);
         request.reject(new DOMException('渲染已取消', 'AbortError'));
-        postMain({ type: 'cancelRender', id });
+        try { postMain({ type: 'cancelRender', id }); } catch { /* Worker 已关闭或重启时不中断取消循环 */ }
     };
     // ---------- 推演 ----------
     const STAGES = ['板块漂移', '大陆核心', '板块边界', '地壳均衡', '山脉细节', '水力侵蚀', '四季气候', '气候分类', '水系汇流', '河流流量', '流域划分', '河道描绘', '文明', '等高线与气象场'];
@@ -748,10 +757,14 @@
             spinT = performance.now();
             spinGlobe(pendingGeneration);
             const earthCacheKey = st.earthReference ? G.Config.encode({ ...st, earthReference: false, soloRolls: {}, humanEdit: editRef || undefined }) : undefined;
-            postMain({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current, earthReference, earthCacheKey });
+            // 普通世界完整快照签名：前段与仓库 legacyIdentity 同构（删世界时按此前缀回收快照），
+            // 后段是阶段规则版本与重摇计数；带创作底稿/手绘地形/个人地球的世界不走这条路（见 Worker 守卫）。
+            const snapshotSignature = st.earthReference || st.creation || st.humanEdit || st.terrainInput ? undefined
+                : [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|' + [genCfg.terrainV, genCfg.soilV, genCfg.climateV, genCfg.histV, JSON.stringify(genCfg.rolls || {})].join('|');
+            postMain({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current, earthReference, earthCacheKey, snapshotSignature });
         }
-        catch (error: any) {
-            generationFailed(error);
+        catch (error: unknown) {
+            generationFailed(error instanceof Error ? error : new Error(String(error)));
         }
     }
     function onProgress(m: any) {
@@ -939,17 +952,18 @@
                 if (rerollDrop)
                     await files.transfer(reroll.oldKey, newKey);
             }
-            catch (e: any) {
+            catch (e) {
                 console.warn('重摇后未能带上草稿关联', e);
             }
         }
-        G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
+        G.Home.setJob({ name: mainDollar('worldName').textContent, seed: appMain.state.seed, stage: m.info.fromEarthCache ? '已读取本机地球存档' : m.info.fromSnapshot ? '已读取本机世界快照' : '推演完成 · 用时 ' + (m.info.ms / 1000).toFixed(1) + ' 秒', f: 1, done: true, thumb: worldThumb() });
         const rollToast = () => {
             if (importedRecord && !appMain._lastSaveSucceeded) return '已打开导入的地图，但本机保存失败。请先另存为文件。';
             if (reroll && !appMain._lastSaveSucceeded) return '已重新推演，但未能保存到本机：原世界仍保留在「我的世界」里。请导出世界文件备份，或清理浏览器空间后重新保存。';
             if (m.info.cacheWarning) return '已保存个人设置。浏览器空间不足或写入失败，下次打开需重新推演：' + m.info.cacheWarning;
             if (creationNotice) return appMain._lastSaveSucceeded ? creationNotice : '地图已生成，但未能保存到本机';
             if (!reroll && m.info.fromEarthCache) return '已打开本机保存的个人地球';
+            if (!reroll && m.info.fromSnapshot) return '已打开本机保存的世界快照';
             if (!reroll)
                 return `推演完成 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒 · 网格 ${m.W}×${m.H}`;
             if (reroll.topic === 'magic') return '已重新推演魔法与文明 · 第 ' + appMain.groupRollVersion('magic') + ' 版';

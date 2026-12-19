@@ -285,7 +285,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         }
         city(c: any, x: any, y: any, kind: any, r: any, port: any) {
             this.paint(c, x, y, 'city:' + kind + ':' + r + ':' + port,
-                (g: any, a: any, b: any) => {
+                (g: CanvasRenderingContext2D, a: number, b: number) => {
                     const glyph = this.visuals?.marker;
                     if (!glyph || port || kind === 'site') return G.MapIcons.drawCity(g, a, b, kind, { r, port });
                     const size = r * 2 / 9;
@@ -366,7 +366,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
     MapView.traceLine = (path: any, pts: any, width: any, endpoint?: any) => {
         if (pts.length < 2)
             return;
-        let x: any = pts[0];
+        let x = pts[0];
         if (x < 0 || x >= width)
             x -= Math.floor(x / width) * width;
         let west: any = x, east: any = x;
@@ -605,7 +605,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         if (dx && this.d)
             this.view.x += dx;
         if (snap) {
-            const c = this.ctx, VS = VSTYLE[this.app.aux.style] || VSTYLE.default;
+            const c = this.ctx, VS = VSTYLE[this.app.aux.style] || VSTYLE['default'];
             c.setTransform(1, 0, 0, 1, 0, 0);
             c.filter = 'none';
             c.globalAlpha = 1;
@@ -949,8 +949,11 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         return Math.max(1, Math.min(this.detail?.active ? MAX_TILE_Z : 7, Math.ceil(Math.log2(need) - 0.08)));
     };
     MP.tileGeom = function (this: any, z: number) { const g = (this.W / 2048) / Math.pow(2, z); return { g, span: TILE * g, nx: Math.ceil(this.W / (TILE * g)), ny: Math.ceil(this.H / (TILE * g)) }; };
-    MP.visibleTiles = function (this: any, z: number, prioritize: boolean = true): MapTileCoord[] {
-        const v = this.view, { span, nx, ny } = this.tileGeom(z);
+    MP.visibleTiles = function (this: { view: { x: number; y: number; s: number }; tileGeom(z: number): { span: number; nx: number; ny: number }; vw: number; vh: number; H: number }, z: number, prioritize: boolean = true): MapTileCoord[] {
+        const v = this.view;
+        if (!(v.s > 0) || !Number.isFinite(v.s)) return [];
+        const { span, nx, ny } = this.tileGeom(z);
+        if (!(span > 0) || !Number.isFinite(span)) return [];
         const gx0 = -v.x / v.s, gx1 = (this.vw - v.x) / v.s, gy0 = Math.max(0, -v.y / v.s), gy1 = Math.min(this.H, (this.vh - v.y) / v.s);
         const out: MapTileCoord[] = [], cx = (gx0 + gx1) / 2, cy = (gy0 + gy1) / 2;
         for (let ty = Math.max(0, Math.floor(gy0 / span)); ty <= Math.min(ny - 1, Math.floor(gy1 / span)); ty++)
@@ -1427,7 +1430,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
     MP.render = function (this: any) {
         let c: any = this.ctx;
         const dpr = this.dpr, v = this.view, mainCtx = this.ctx;
-        const VS = G.Render.analyticalTopics.has(this.app.topic()) ? VSTYLE.default : VSTYLE[this.app.aux.style] || VSTYLE.default;
+        const VS = G.Render.analyticalTopics.has(this.app.topic()) ? VSTYLE['default'] : VSTYLE[this.app.aux.style] || VSTYLE['default'];
         FONT = VS.font || SERIFMap;
         // Keep the last complete screen until the selected topic has its own pixels.
         if (this.waitingOverview) return;
@@ -1525,7 +1528,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         if (this.app.drawHistory)
             this.app.drawHistory(c, this, this.lineCopies()); // 历史时间线：区块着色（在河流、海岸等矢量层之下）
         // 风格滤镜：矢量层先画到离屏图层，最后整体套一次滤镜合成（避免逐个绘制调用加滤镜）
-        const styled = VS.filter !== 'none';
+        let styled = VS.filter !== 'none';
         if (styled) {
             if (!this.vcv) {
                 this.vcv = document.createElement('canvas');
@@ -1534,11 +1537,17 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
                 this.vcv.width = this.cv.width;
                 this.vcv.height = this.cv.height;
             }
-            c = this.vcv.getContext('2d');
-            c.setTransform(1, 0, 0, 1, 0, 0);
-            c.clearRect(0, 0, this.vcv.width, this.vcv.height);
-            this.ctx = c;
+            const vctx = this.vcv.getContext('2d');
+            if (vctx) {
+                c = vctx;
+                c.setTransform(1, 0, 0, 1, 0, 0);
+                c.clearRect(0, 0, this.vcv.width, this.vcv.height);
+                this.ctx = c;
+            } else {
+                styled = false;
+            }
         }
+        try {
         const app = this.app, aux = app.aux, tab = app.tab, zr = this.zoomRel(), lv = levelOf(zr), topic = app.topic(), px = 1 / s, d = this.d, terrainDraft = G.Studio?.terrainDraft;
         let curK: any = 0; // 当前世界副本：V(path) 取该副本视口附近的子路径
         const V = (P: any) => P && P._view ? P._view(-v.x / s - curK * W, -v.y / s, (this.vw - v.x) / s - curK * W, (this.vh - v.y) / s) : P;
@@ -1580,7 +1589,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         const isPoiTopic = tab === 'human' && (topic === 'poi' || topic === 'heritage');
         const pf = app.poiFilter || { wonders: 1, works: 1, naturals: 1, heritage: 1, status: 'all' };
         const showWorksLayer = !terrainDraft && !(G.Timeline && G.Timeline.on) && tab !== 'plates' && d.works && d.works.length && (isPoiTopic ? pf.works !== 0 : !!aux.works);
-        const riverCol = compo ? '#4d7590' : ((VSTYLE[aux.style] || VSTYLE.default).river || '#4b8fc6');
+        const riverCol = compo ? '#4d7590' : ((VSTYLE[aux.style] || VSTYLE['default']).river || '#4b8fc6');
         const workView: any = showWorksLayer && G.PoiRender ? { W, vx: v.x, vy: v.y, s, vw: this.vw, vh: this.vh, lv, zr, copies: lineCopies } : null;
         const workBaseOpts: any = workView ? {
             detailed: isPoiTopic,
@@ -1606,7 +1615,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
             each(() => {
                 for (let t: any = tierMax; t >= 0; t--) {
                     const T = rp.byTier[t], fade = t < tierMax ? 1 : lv === 0 ? 1 : 0.8;
-                    const RC = compo ? '#4d7590' : (VSTYLE[this.app.aux.style] || VSTYLE.default).river;
+                    const RC = compo ? '#4d7590' : (VSTYLE[this.app.aux.style] || VSTYLE['default']).river;
                     c.strokeStyle = historical ? (fade < 1 ? 'rgba(78,129,154,.53)' : 'rgba(69,122,152,.73)') : RC ? (fade < 1 ? RC + 'd9' : RC) : fade < 1 ? 'rgba(75,143,198,.85)' : '#4b8fc6';
                     if (compo) {
                         c.save();
@@ -1631,7 +1640,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
                         c.setLineDash([]);
                     }
                 }
-                c.strokeStyle = compo ? '#4d7590' : (VSTYLE[this.app.aux.style] || VSTYLE.default).river || '#4b8fc6';
+                c.strokeStyle = compo ? '#4d7590' : (VSTYLE[this.app.aux.style] || VSTYLE['default']).river || '#4b8fc6';
                 this.strokeMeasuredRivers(c, rp, s, 1, V);
             });
         }
@@ -1738,7 +1747,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
             this.drawSeaArrows(ks, lv, true);
         }
         if (showTransport && !compo) {
-            const light = VS === VSTYLE.modern;
+            const light = VS === VSTYLE['modern'];
             const strokes = MapView.roadStrokes(zr, light);
             const land = this.roadView().paths;
             each(() => {
@@ -1827,7 +1836,9 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
             this.drawSymbols(ks, zr);
         app.drawTools && app.drawTools(c, this, ks);
         if (!this.detail.active || !this.detail.regionFade) this.drawLabels(ks, zr, lv);
-        this.ctx = mainCtx;
+        } finally {
+            this.ctx = mainCtx;
+        }
         // A moving camera invalidates its snapshot before it can ever be reused.
         // Build the full-resolution cache only once the same static view is drawn again.
         if (this.lastFrameKey === frameKey)

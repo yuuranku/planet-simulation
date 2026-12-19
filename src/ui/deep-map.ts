@@ -26,7 +26,7 @@ interface DeepMapScope {
     const card=el('aside','card'), note=el('div','note');
     const keys: Record<string, string>={surface:'地表',cave:'地下',seabed:'海底'}, views: Record<string, string>={land:'地貌',lens:'透视',split:'对照',info:'聚落实景'};
     const topics: Record<string, string>={terrain:'地貌',species:'种族分布',country:'国家疆域',province:'省份疆域'};
-    const ctx: any=canvas.getContext('2d');
+    const ctx=canvas.getContext('2d');
     let app: any,kind: any=null,layer: any=null,year=0,mode='land',topic='terrain',active=-1,token=0,inHistory=false;
     let point: any,relief: any,political: any,record: any,chains: any,borders: any,events: any,frames: any,marks: any,frame=-1,selected=-1;
     const store=new Map(), labels: any=[];
@@ -560,12 +560,12 @@ interface DeepMapScope {
         if(mode==='split'&&x<app.map.vw/2)return false;
         return !!hitAt(x,y);
     }
-    const hitAt=(x: any,y: any)=>labels.find(([u,v,i,w]: any)=>Math.abs(y-v)<=10 && x>=u-10 && x<=u+Math.max(10,w));
+    const hitAt=(x: any,y: any)=>labels.find(([u,v,_i,w]: any)=>Math.abs(y-v)<=10 && x>=u-10 && x<=u+Math.max(10,w));
     function click(x: any,y: any){
         if(mode==='split'&&x<app.map.vw/2)return;
         const hit=hitAt(x,y);
         if(hit){locate(hit[2]);return}
-        const [gx,gy]=app.map.toGrid(x,y),{f,W,H,terrain,height,legend,seat,cities,provinces,countries}=layer;
+        const [gx,gy]=app.map.toGrid(x,y),{f,H,terrain,height,legend,seat,cities,provinces,countries}=layer;
         if(gy<0||gy>=H*f)return;
         const i=G.DeepRelief.cell(layer,gx/f,gy/f);
         const t=cities[seat[i]-1];

@@ -25,6 +25,8 @@ interface Resource extends Asset {
 }
 
 interface WorldState {
+    codeMount?: string;
+    codeAssets?: Record<string, Asset>;
     modSnapshot?: unknown[];
     earthReference?: boolean;
     engine?: string;
@@ -81,6 +83,16 @@ function imageResources(state: WorldState, earthBase?: Asset) {
     }
     if (state.creation?.pack) refs.push(state.creation.pack);
     if (state.humanEdit?.pack) refs.push(state.humanEdit.pack);
+    if (state.codeAssets !== undefined) {
+        const slots = state.codeAssets;
+        if (typeof state.codeMount !== 'string' || !/^[a-f0-9]{64}$/.test(state.codeMount)
+            || !slots || typeof slots !== 'object' || Array.isArray(slots)) throw new Error("模组资源缺少代码组合或清单无效");
+        for (const [key, asset] of Object.entries(slots)) {
+            if (!/^[a-z][a-z0-9.-]{0,63}\/[A-Za-z0-9._-]{1,96}$/.test(key) || asset?.mime !== "application/octet-stream"
+                || typeof asset.hash !== "string") throw new Error("模组资源引用无效");
+            refs.push({hash:asset.hash, mime:asset.mime, byteLength:asset.byteLength});
+        }
+    }
     const byHash = new Map<string, Resource>();
     for (const meta of refs) {
         if (!meta || !/^[a-f0-9]{64}$/.test(meta.hash) || !Object.hasOwn(extensions, meta.mime)

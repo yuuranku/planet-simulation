@@ -125,6 +125,7 @@ const server = http.createServer((req, res) => {
             await send('Page.navigate', { url: root + 'mods.html' });
             const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
             await sleep(1600);
+            const storageStart = await evaluate('(async()=> (await navigator.storage.estimate()).usage)()');
             const paths = ['shell', 'engine', 'world', 'city', 'town', 'export', 'editor', 'save', 'image', 'analysis'];
             const files = paths.map((name) => ({ op: 'add', target: 'mods/test/' + name + '.js', file: name + '.js' }));
             const entries = paths.map((context, i) => ({ context, phase: 'ready', path: files[i].target }));
@@ -134,13 +135,52 @@ const server = http.createServer((req, res) => {
                     name === 'world'
                         ? "PlanetMods.on('geography',({P,cfg})=>{cfg.systemState.land=P.W;});PlanetMods.on('history.stage',({year,cfg})=>{cfg.systemState.lastYear=year;});"
                         : name === 'engine'
-                          ? "PlanetMods.on('config',({cfg})=>{cfg.endYear=5300;cfg.systemState.ok=true;});globalThis.loaded=true;"
+                          ? "PlanetMods.on('config',({cfg})=>{cfg.endYear=5300;cfg.systemState.ok=true;});globalThis.loaded=true;PlanetMods.registerLayer('fixture',({ctx})=>{globalThis.drawCount=(globalThis.drawCount||0)+1;ctx.fillRect(1,1,2,2)});"
                           : name === 'shell'
                             ? 'globalThis.loaded=true;'
                             : 'postMessage({loaded:PlanetMods.key});'
                 ])
             );
 
+            payload['world.js'] += `
+                // Synthetic reclamation project. Turn a shallow marine cell into land before climate and rivers.
+                PlanetMods.on('terrain',({P,cfg})=>{
+                    const w=P.W;
+                    for(let y=Math.floor(P.H/3)*2;y<P.H-4;y+=2) {
+                        for(let x=2;x<w-4;x+=2) {
+                            const i=y*w+x;
+                            const cells=[i,i+1,i+w,i+w+1];
+                            if(!cells.every(j=>P.elev[j]<=0&&P.elev[j]>-1000)) continue;
+                            cfg.systemState.project={cell:i,previous:P.elev[i],societyCell:y/2*(w/2)+x/2};
+                            for(const j of cells) P.elev[j]=120;
+                            return;
+                        }
+                    }
+                    throw Error('no site');
+                });
+                PlanetMods.on('geography',({P,Cl,Hy,cfg})=>{
+                    const p=cfg.systemState.project;
+                    p.height=P.elev[p.cell];
+                    p.dry=!Hy.lake[p.cell];
+                    p.temperature=Cl.Tann[p.cell];
+                });
+                PlanetMods.on('history.complete',({Cv,cfg})=>{
+                    const p=cfg.systemState.project;
+                    p.land=!!Cv.land[p.societyCell];
+                });
+            `;
+            payload['city.js'] += `
+                PlanetMods.on('city.plan', ({generated, cityPlan}) => {
+                    const factor = [1,0.8,0.6][generated.culture.civilizationId % 3];
+                    for (const b of cityPlan.buildings) {
+                        const center = b.points[0];
+                        b.points = b.points.map(p => ({
+                            column:center.column+(p.column-center.column)*factor,
+                            row:center.row+(p.row-center.row)*factor
+                        }));
+                    }
+                });
+            `;
             const catalog = require('../site/mod-catalog.json');
             const data = (name) => fs.readFileSync(path.join(SITE, name));
             const replace = (target, bytes) => {
@@ -239,12 +279,23 @@ const server = http.createServer((req, res) => {
             };
             assert.match(await evaluate('(' + roundTrip.toString() + ')()'), /已还原 1/);
             console.log('PASS · 组合导出、移除、重新导入');
+            const firstLaunch = Date.now();
             await evaluate("document.getElementById('launch').click()");
             for (let i = 0; i < 180; i++) {
                 await sleep(500);
                 if (await evaluate("location.pathname.includes('/__mods/')")) break;
             }
             await sleep(6000);
+            console.log(
+                '首次启动至页面加载完成 ms',
+                (await evaluate(
+                    'performance.timeOrigin + performance.getEntriesByType("navigation")[0].loadEventEnd'
+                )) - firstLaunch
+            );
+            console.log(
+                '存储增量 bytes',
+                (await evaluate('(async()=> (await navigator.storage.estimate()).usage)()')) - storageStart
+            );
             const probe = async () => {
                 const g = document.querySelector('#engine').contentWindow;
                 const load = async (p) => {
@@ -304,6 +355,39 @@ const server = http.createServer((req, res) => {
             assert.ok(
                 result.loaded && result.assets && result.threads === 7 && result.year === 5300 && result.css === 'ok'
             );
+            const cityProbe = async ({ recipe, context }) => {
+                const worker = new Worker('engine/citygen/assets/city-worker.js');
+                try {
+                    const run = (id) =>
+                        new Promise((ok, no) => {
+                            const timer = setTimeout(() => no(Error('city timeout')), 60000);
+                            worker.onerror = (e) => no(Error(e.message));
+                            worker.onmessage = ({ data }) => {
+                                if (data.id !== id) return;
+                                clearTimeout(timer);
+                                if (data.error) return no(Error(data.error));
+                                const buildings = data.cityPlan.buildings;
+                                const pts = buildings[0].points;
+                                ok([
+                                    buildings.length,
+                                    Math.hypot(pts[1].row - pts[0].row, pts[1].column - pts[0].column)
+                                ]);
+                            };
+                            recipe.culture.civilizationId = id;
+                            worker.postMessage({ id, recipe, siteContext: context, seed: 42 });
+                        });
+                    return [await run(6), await run(7), await run(8), await run(7)];
+                } finally {
+                    worker.terminate();
+                }
+            };
+            const cities = await evaluate(
+                '(' + cityProbe.toString() + ')(' + JSON.stringify(require('../tests/mod-city-input.cjs')()) + ')'
+            );
+            console.log('City geometry', cities);
+            assert.deepEqual(cities[1], cities[3]);
+            assert.ok(cities[0][1] > cities[1][1] && cities[1][1] > cities[2][1]);
+            let initial;
             if (process.argv.includes('world')) {
                 const create = async () => {
                     const g = document.querySelector('#engine').contentWindow;
@@ -315,7 +399,7 @@ const server = http.createServer((req, res) => {
                     g.document.querySelector('#homeCreate').click();
                     for (let i = 0; i < 800; i++) {
                         await new Promise((r) => setTimeout(r, 500));
-                        if (g.app._lastSaveSucceeded)
+                        if (g.app._lastSaveSucceeded && g.drawCount > 0)
                             return {
                                 key: g.app.state.codeMount,
                                 state: g.app.state.systemResult,
@@ -326,13 +410,82 @@ const server = http.createServer((req, res) => {
                     }
                     throw Error(g.document.body.innerText.slice(-300));
                 };
+                const startWorld = Date.now();
                 const world = await evaluate('(' + create.toString() + ')()');
+                console.log('创建至保存且完成首绘 ms', Date.now() - startWorld);
+                initial = world.state;
                 console.log(world);
+                const backup = async () => {
+                    const g = document.querySelector('#engine').contentWindow;
+                    const rec = g.app.recordOf(g.Config.encode(g.app.state));
+                    const state = structuredClone(rec.state);
+                    await g.PlanetMods.writeAsset(state, 'test.world', 'grid', new g.Uint8Array([1, 2, 3, 4]));
+                    const blob = await g.WorldPackage.encode(
+                        { ...rec, state, people: [], markers: [], customLabels: [], names: {}, exported: Date.now() },
+                        g.WorldAssets,
+                        null
+                    );
+                    await g.WorldAssets.del(state.codeAssets['test.world/grid'].hash);
+                    const restored = await g.WorldPackage.decode(blob, {
+                        engineVersion: g.Config.VERSION,
+                        rulesVersion: g.HumanRules.VERSION,
+                        assets: g.WorldAssets,
+                        validateState: g.Config.validateState,
+                        validatePeople: () => {}
+                    });
+                    const grid = await g.PlanetMods.readAsset(restored.state, 'test.world', 'grid');
+                    if (!grid || new Uint8Array(await grid.arrayBuffer()).join() !== '1,2,3,4')
+                        throw Error('资源恢复失败');
+                    return { mount: restored.state.codeMount, state: restored.state.systemResult, draws: g.drawCount };
+                };
+                const saved = await evaluate('(' + backup.toString() + ')()');
+                assert.deepEqual(saved.state, initial);
+                assert.equal(saved.mount, result.key);
+                assert.ok(saved.draws > 0);
+                console.log('PASS · 世界 ZIP 编解码与地图图层', saved.draws);
                 assert.equal(result.key, world.key);
                 assert.equal(world.state.land, 1088);
+                const project = world.state.project;
+                assert.ok(
+                    project.previous <= 0 &&
+                        project.height === 120 &&
+                        project.dry &&
+                        Number.isFinite(project.temperature) &&
+                        project.land
+                );
                 assert.equal(world.state.lastYear, 5300);
                 assert.deepEqual(world.state, world.record);
                 assert.ok(world.state.cap > world.state.baseCap && world.state.suitable > 0 && world.state.other > 0);
+                const zoom = async () => {
+                    const g = document.querySelector('#engine').contentWindow;
+                    const map = g.app.map;
+                    const before = g.drawCount;
+                    const times = [];
+                    let peak = 0;
+                    const previous = map.zoomRel();
+                    let last = performance.now();
+                    for (let i = 0; i < 90; i++) {
+                        if (i % 9 === 0) map.zoomAt(map.vw / 2, map.vh / 2, i % 18 === 0 ? 1.6 : 1 / 1.6, 120);
+                        await new Promise((r) => requestAnimationFrame(r));
+                        const now = performance.now();
+                        times.push(now - last);
+                        last = now;
+                        peak = Math.max(peak, performance.memory?.usedJSHeapSize || 0);
+                    }
+                    times.sort((a, b) => a - b);
+                    return {
+                        draws: g.drawCount - before,
+                        previous,
+                        end: map.zoomRel(),
+                        p50: times[45],
+                        p95: times[85],
+                        over50: times.filter((x) => x > 50).length,
+                        peakHeap: peak
+                    };
+                };
+                const metrics = await evaluate('(' + zoom.toString() + ')()');
+                console.log('缩放 90 帧', metrics);
+                assert.ok(metrics.draws > 0);
                 const earth = await evaluate(`(() => {
                     const g = document.querySelector('#engine').contentWindow;
                     const stock = g.BuiltinEarth.state();
@@ -353,6 +506,7 @@ const server = http.createServer((req, res) => {
             await send('Page.reload');
             await sleep(6000);
             assert.equal(await evaluate('window.PlanetMods?.key'), result.key);
+            console.log('离线重载 ms', await evaluate('performance.getEntriesByType("navigation")[0].loadEventEnd'));
             await send('Network.emulateNetworkConditions', {
                 offline: false,
                 latency: 0,
@@ -362,6 +516,27 @@ const server = http.createServer((req, res) => {
             await send('Page.navigate', { url: root + 'index.html' });
             await sleep(4500);
             assert.equal(await evaluate('!!window.PlanetMods||!!window.replaced'), false);
+            if (initial) {
+                const open = await evaluate(`(()=>{
+                    const g=document.querySelector('#engine').contentWindow;
+                    g.confirm=()=>true;
+                    const record=g.WorldStore.list().find(r=>r.state?.codeMount);
+                    return g.app.openWorldKey(record.key,{});
+                })()`);
+                assert.equal(open, true);
+                await sleep(6000);
+                assert.equal(await evaluate('window.PlanetMods?.key'), result.key);
+                const reopened = await evaluate(`(async()=>{
+                    const g=document.querySelector('#engine').contentWindow;
+                    for(let i=0;i<800;i++){
+                        if(g.app?.data && g.drawCount) return g.app.state.systemResult;
+                        await new Promise(r=>setTimeout(r,500));
+                    }
+                    throw Error(g.document.body.innerText.slice(-400));
+                })()`);
+                assert.deepEqual(reopened, initial);
+                console.log('PASS · 从原版打开模组存档，切换组合并重现计算结果');
+            }
             await send('Page.navigate', { url: root + 'mods.html' });
             await sleep(1500);
             await evaluate("window.confirm=()=>true;document.querySelector('#history button').click()");
@@ -374,6 +549,25 @@ const server = http.createServer((req, res) => {
                 assert.ok(restored?.cap > restored?.baseCap && restored.lastYear === 5300);
                 console.log('PASS · 原版回到原组合后重读保存结果');
             }
+            // Damage only this temporary profile's mounted entry. Stock pages must still be reachable.
+            await evaluate(`(async()=>{
+                const key=PlanetMods.key;
+                const lock=JSON.parse(localStorage.getItem('planet-code-'+key));
+                const digest=lock.files.find(([path])=>path==='index.html')[1];
+                const cache=await caches.open('planet-code-v1');
+                await cache.put(PlanetMods.resolveAsset('../blob-'+digest),new Response('broken'));
+                return true;
+            })()`);
+            await send('Page.reload');
+            await sleep(2500);
+            assert.ok(await evaluate("location.pathname.endsWith('/mods.html')&&location.hash==='#recover'"));
+            await evaluate("window.confirm=()=>true;document.getElementById('launch').click()");
+            for (let i = 0; i < 180; i++) {
+                await sleep(500);
+                if (await evaluate('!!window.PlanetMods')) break;
+            }
+            assert.equal(await evaluate('window.PlanetMods?.key'), result.key);
+            console.log('PASS · 入口损坏自动进入救援页，重新启用恢复原组合');
             assert.deepEqual(errors, []);
             assert.deepEqual(logs, []);
             console.log('PASS · 组合、资源、线程、离线重载与原版回切');

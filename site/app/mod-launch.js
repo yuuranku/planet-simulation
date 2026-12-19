@@ -142,6 +142,7 @@
                 .join('\n');
         message(summary);
         if (
+            localStorage.getItem('planet-code-' + key) !== JSON.stringify(lock) &&
             !confirm(
                 '将运行第三方代码，具有同源存储、网络及可用原生接口的访问能力。请先备份存档。只启动你信任的代码。\n' +
                     summary.slice(0, 800)
@@ -159,7 +160,7 @@
                     while (tasks.length) {
                         const [name, digest] = tasks.pop();
                         const existing = await cache.match(url('blob-' + digest));
-                        if (!existing) {
+                        if (!existing || (await api.hash(await existing.arrayBuffer())) !== digest) {
                             const bytes = await get(name);
                             if ((await api.hash(bytes)) !== digest) throw Error('游戏基线过期 ' + name);
                             await put(digest, bytes);
@@ -216,6 +217,7 @@
         saveBlob(new Blob([size, header, ...parts], { type: 'application/octet-stream' }), 'planet-mods.planetmods');
     }
     async function importSet(file) {
+        if (file.size < 4) throw Error('组合文件不完整');
         const n = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0);
         if (n > 65536) throw Error('组合文件头过大');
         const head = JSON.parse(await file.slice(4, 4 + n).text());
@@ -235,10 +237,20 @@
             pos += length;
         }
         if (pos !== file.size) throw Error('组合长度不符');
-        for (const { key, meta, blob } of validated) {
-            await cache.put(url('package-' + key), new Response(blob));
-            packages.set(key, { meta });
+        // Publish the selection only once every package is durable.
+        const written = [];
+        try {
+            for (const { key, blob } of validated) {
+                if (packages.has(key) && (await cache.match(url('package-' + key)))) continue;
+                await cache.put(url('package-' + key), new Response(blob));
+                written.push(key);
+            }
+            localStorage.setItem(persist, JSON.stringify([...selected]));
+        } catch (error) {
+            await Promise.allSettled(written.map((key) => cache.delete(url('package-' + key))));
+            throw error;
         }
+        for (const { key, meta } of validated) packages.set(key, { meta });
         active.splice(0, active.length, ...selected);
         render();
         message('已还原 ' + active.length + ' 个代码包。请检查后启动。');
@@ -255,8 +267,14 @@
                 message('无法读取旧包 ' + e.message);
             }
         }
-        const prior = JSON.parse(localStorage.getItem(persist) || '[]');
-        active.push(...prior.filter((k) => packages.has(k)));
+        let prior;
+        try {
+            prior = JSON.parse(localStorage.getItem(persist) || '[]');
+        } catch {
+            prior = null;
+        }
+        if (Array.isArray(prior) && prior.every((k) => packages.has(k))) active.push(...new Set(prior));
+        else message('上次选择不完整，已停用全部代码包。请重新导入缺失的包后再启用。');
         render();
         $('import').onchange = () =>
             action(async () => {
@@ -275,6 +293,7 @@
             });
         $('exportSet').onclick = () => action(exportSet);
         $('launch').onclick = () => action(install);
+        if (location.hash === '#recover') message('代码组合缺失或损坏。请重新导入原包并启动，或返回原版游戏。');
         for (const k of Object.keys(localStorage).filter((s) => /^planet-code-[a-f0-9]{64}$/.test(s))) {
             const key = k.slice('planet-code-'.length);
             const raw = localStorage.getItem(k);

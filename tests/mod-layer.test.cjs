@@ -169,3 +169,29 @@ test('two contexts of one world can register stages and tear down without sharin
     assert.equal(cfg.value, 4);
     assert.equal(a.resolveAsset('mods/test.js'), 'https://host/site/__mods/' + 'a'.repeat(64) + '/mods/test.js');
 });
+
+test('SDK accepts page modules, rejects invalid module syntax and classic boot imports', async () => {
+    const modulePackage = (path, source, entries = []) =>
+        pkg('esm', [{ op: 'add', target: path, file: 'js' }], { entries }, { js: source });
+    await verify([modulePackage('mods/page.js', 'export const value=import.meta.url;')]);
+    await assert.rejects(verify([modulePackage('mods/broken.mjs', 'export const = 1')]), /broken.mjs/);
+    await assert.rejects(
+        verify([
+            modulePackage('mods/boot.js', 'export const value=1', [
+                { context: 'shell', phase: 'boot', path: 'mods/boot.js' }
+            ])
+        ]),
+        SyntaxError
+    );
+});
+
+test('author schema and handbook example match the runtime targets and API', () => {
+    const schema = require('../docs/代码模组清单.schema.json');
+    const targets = schema.properties.entries.items.oneOf[0].properties.context.enum;
+    assert.deepEqual([...targets].sort(), Object.keys(M.targets).sort());
+    const text = fs.readFileSync('docs/代码模组制作与加载.md', 'utf8');
+    const example = JSON.parse(text.split('~~~json')[1].split('~~~')[0]);
+    assert.equal(example.apiVersion, schema.properties.apiVersion.const);
+    assert.equal(example.schema, schema.properties.schema.const);
+    M.validate(example);
+});

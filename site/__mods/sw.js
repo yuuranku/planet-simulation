@@ -88,5 +88,18 @@ self.addEventListener('fetch', (e) => {
         .slice(scope.length)
         .split(/[?#]/)[0]
         .match(/^([a-f0-9]{64})\/(.*)$/);
-    if (match) e.respondWith(respond(e.request, match[1], decodeURIComponent(match[2] || 'index.html')));
+    if (!match) return;
+    e.respondWith(
+        (async () => {
+            let response;
+            try {
+                response = await respond(e.request, match[1], decodeURIComponent(match[2] || 'index.html'));
+            } catch {
+                response = new Response('无法读取代码组合', { status: 409 });
+            }
+            if (e.request.mode === 'navigate' && e.request.destination === 'document' && !response.ok)
+                return Response.redirect(new URL('../mods.html#recover', scope).href, 302);
+            return response;
+        })()
+    );
 });

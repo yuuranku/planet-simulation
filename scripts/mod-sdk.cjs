@@ -20,8 +20,30 @@ const catalog = JSON.parse(read(site, 'mod-catalog.json'));
 async function verify(data) {
     const packages = await Promise.all(data.map((bytes) => api.unpack(bytes)));
     const result = await api.resolve(packages, catalog, (name) => read(site, name));
-    for (const [name, bytes] of result.output)
-        if (bytes && name.endsWith('.js')) new Script(new TextDecoder().decode(bytes), { filename: name });
+    const classic = new Set(
+        packages.flatMap(({ meta }) =>
+            (meta.entries ?? []).flatMap((e) => [e.path, e.target ?? api.targets[e.context]])
+        )
+    );
+    for (const [name, bytes] of result.output) {
+        if (!bytes || !/\.m?js$/i.test(name)) continue;
+        const source = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+        if (!name.endsWith('.mjs')) {
+            try {
+                new Script(source, { filename: name });
+                continue;
+            } catch (error) {
+                if (classic.has(name) || Object.values(api.targets).includes(name)) throw error;
+            }
+        }
+        // JS referenced by module pages may use import/export. Parse only, never execute the package.
+        const checked = require('node:child_process').spawnSync(process.execPath, ['--input-type=module', '--check'], {
+            input: source,
+            encoding: 'utf8',
+            windowsHide: true
+        });
+        if (checked.status !== 0) throw new SyntaxError(name + ' ' + (checked.error?.message || checked.stderr));
+    }
     return result;
 }
 function write(file, data) {

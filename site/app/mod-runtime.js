@@ -38,7 +38,49 @@
             systems.delete(id);
         };
     }
+    // Output blobs belong to a saved world. Never insert raw bytes into the JSON state.
+    function assetSlot(state, owner, name) {
+        if (!G.WorldAssets || state?.codeMount !== root[1]) throw Error('仅能在当前组合的引擎页面访问世界资源');
+        if (
+            typeof owner !== 'string' ||
+            !/^[a-z][a-z0-9.-]{0,63}$/.test(owner) ||
+            typeof name !== 'string' ||
+            !/^[a-zA-Z0-9._-]{1,96}$/.test(name)
+        )
+            throw Error('模组资源标识无效');
+        return owner + '/' + name;
+    }
+    async function writeAsset(state, owner, name, data) {
+        const slot = assetSlot(state, owner, name);
+        if (!(data instanceof Blob || data instanceof ArrayBuffer || ArrayBuffer.isView(data)))
+            throw Error('需要二进制数据');
+        const blob = new Blob([data], { type: 'application/octet-stream' });
+        const { hash, byteLength, mime } = await G.WorldAssets.put(blob);
+        assetSlot(state, owner, name);
+        state.codeAssets = { ...state.codeAssets, [slot]: { hash, byteLength, mime } };
+        return hash;
+    }
+    async function readAsset(state, owner, name) {
+        const slot = assetSlot(state, owner, name);
+        const ref = state.codeAssets?.[slot];
+        if (!ref) return null;
+        const blob = await G.WorldAssets.get(ref.hash);
+        if (blob.size !== ref.byteLength) throw Error('模组资源长度不符');
+        return blob;
+    }
+    function unlinkAsset(state, owner, name) {
+        const slot = assetSlot(state, owner, name);
+        if (!state.codeAssets?.[slot]) return false;
+        const next = { ...state.codeAssets };
+        delete next[slot];
+        if (Object.keys(next).length) state.codeAssets = next;
+        else delete state.codeAssets;
+        return true;
+    }
     const api = {
+        writeAsset,
+        readAsset,
+        unlinkAsset,
         key: root[1],
         resolveAsset: (path) => new URL(path, root[0]).href,
         on,

@@ -43,7 +43,7 @@ def copySite = tasks.register('copySite', Sync) {
     filesMatching(["engine/citygen/index.html","engine/globe/globe.html"]) {
         filter { String line -> line.replace('<head>', '<head><script src="/native-download.js"></script>') }
     }
-    filesMatching(["engine/index.html","engine/town/lab.html","index.html"]) {
+    filesMatching(["engine/index.html","engine/town/lab.html","index.html","mods.html"]) {
         filter { String line -> line.replace('<head>', '<head>\n<script src="/native-download.js"></script>') }
     }
     // 世界导出不再在此按缩进注入：源码里的 download() 创建带 download 属性的 blob 链接，
@@ -52,7 +52,8 @@ def copySite = tasks.register('copySite', Sync) {
         // 关键文件齐全才打包：生成产物不入库，干净检出须先在仓库根目录执行
         // npm run build:all 与 npm run build:wasm（Rust 目标 wasm32-unknown-unknown）再构建 APK，
         // 只查首页会把缺核心 JS/WASM 的半成品打进包里。
-        def required = ['index.html', 'engine/index.html', 'engine/core/worker.js',
+        def required = ['mods.html', 'mod-catalog.json', 'app/mod-layer.js', 'app/mod-launch.js',
+                        'app/mod-launch.css', 'app/mod-runtime.js', 'index.html', 'engine/index.html', 'engine/core/worker.js',
                         'engine/core/history/polity.js', 'engine/globe/globe-bundle.js',
                         'engine/app/world-package.js', 'engine/app/terrain-analysis.wasm']
         def missing = required.findAll { !file('../site/' + it).isFile() || file('../site/' + it).length() == 0 }

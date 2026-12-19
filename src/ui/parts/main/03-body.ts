@@ -775,7 +775,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
     // 创建向导从当前世界的设置起步：编辑器做出来的世界（带创作底稿与它的地形图）不把底稿和编辑地形带进新世界，新世界照常按设置推演
     const wizardState = () => { if (!appMain.state || appMain.state.earthReference)
-        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(appMain.state)); delete st.codeMount; delete st.systemState; delete st.systemResult;
+        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(appMain.state)); delete st.codeMount; delete st.codeAssets; delete st.systemState; delete st.systemResult;
         if (G.PlanetMods) st.codeMount=G.PlanetMods.key;
         delete st.humanEdit; delete st.rivers; delete st.slibs; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (st.creation) {
         delete st.creation;

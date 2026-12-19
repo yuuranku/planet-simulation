@@ -1,0 +1,268 @@
+{
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "星球推演可信代码包 Schema 3",
+    "description": "清单结构辅助。路径、文件内容、前置包、基线匹配及合并结果由 mod-sdk.cjs validate 检查。",
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["schema", "apiVersion", "id", "name", "version", "gameVersions", "files"],
+    "properties": {
+        "schema": {
+            "const": 3
+        },
+        "apiVersion": {
+            "const": "2.0.0"
+        },
+        "id": {
+            "type": "string",
+            "pattern": "^[a-z][a-z0-9.-]{0,63}$"
+        },
+        "name": {
+            "type": "string",
+            "maxLength": 96,
+            "pattern": "\\S"
+        },
+        "version": {
+            "type": "string",
+            "pattern": "^\\d+\\.\\d+\\.\\d+$"
+        },
+        "gameVersions": {
+            "type": "array",
+            "minItems": 1,
+            "items": {
+                "type": "string",
+                "pattern": "^\\d+\\.\\d+(?:\\.\\d+)?\\.(?:\\*|\\d+)$"
+            }
+        },
+        "files": {
+            "type": "array",
+            "minItems": 1,
+            "maxItems": 4096,
+            "items": {
+                "oneOf": [
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["op", "target", "file"],
+                        "properties": {
+                            "op": {
+                                "const": "add"
+                            },
+                            "target": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\?#%:]+$"
+                            },
+                            "file": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\?#%:]+$"
+                            }
+                        }
+                    },
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["op", "target", "file", "baseSha256"],
+                        "properties": {
+                            "op": {
+                                "const": "replace"
+                            },
+                            "target": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\?#%:]+$"
+                            },
+                            "file": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\?#%:]+$"
+                            },
+                            "baseSha256": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{64}$"
+                            }
+                        }
+                    },
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["op", "target", "file", "baseSha256"],
+                        "properties": {
+                            "op": {
+                                "const": "patch"
+                            },
+                            "target": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\?#%:]+$"
+                            },
+                            "file": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\?#%:]+$"
+                            },
+                            "baseSha256": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{64}$"
+                            }
+                        }
+                    },
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["op", "target", "baseSha256"],
+                        "properties": {
+                            "op": {
+                                "const": "remove"
+                            },
+                            "target": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\?#%:]+$"
+                            },
+                            "baseSha256": {
+                                "type": "string",
+                                "pattern": "^[a-f0-9]{64}$"
+                            }
+                        }
+                    },
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["op", "target", "source"],
+                        "properties": {
+                            "op": {
+                                "const": "alias"
+                            },
+                            "target": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\?#%:]+$"
+                            },
+                            "source": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\?#%:]+$"
+                            }
+                        }
+                    }
+                ]
+            }
+        },
+        "author": {
+            "type": "string"
+        },
+        "description": {
+            "type": "string"
+        },
+        "license": {
+            "type": "string"
+        },
+        "requires": {
+            "type": "object",
+            "propertyNames": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9.-]{0,63}$"
+            },
+            "additionalProperties": {
+                "anyOf": [
+                    {
+                        "type": "string",
+                        "pattern": "^\\d+\\.\\d+\\.\\d+$"
+                    },
+                    {
+                        "const": "*"
+                    }
+                ]
+            }
+        },
+        "loadAfter": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9.-]{0,63}$"
+            }
+        },
+        "conflicts": {
+            "type": "array",
+            "items": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9.-]{0,63}$"
+            }
+        },
+        "entries": {
+            "type": "array",
+            "maxItems": 128,
+            "items": {
+                "oneOf": [
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["context", "phase", "path"],
+                        "properties": {
+                            "context": {
+                                "enum": [
+                                    "shell",
+                                    "engine",
+                                    "world",
+                                    "city",
+                                    "town",
+                                    "globe",
+                                    "export",
+                                    "editor",
+                                    "save",
+                                    "analysis",
+                                    "cityPage",
+                                    "image"
+                                ]
+                            },
+                            "phase": {
+                                "enum": ["boot", "ready"]
+                            },
+                            "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "\\.js$"
+                            }
+                        }
+                    },
+                    {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "required": ["context", "target", "phase", "path"],
+                        "properties": {
+                            "context": {
+                                "const": "custom"
+                            },
+                            "target": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "^(?!/)(?!.*(?:^|/)\\.{1,2}(?:/|$))[^\\\\?#%:]+$"
+                            },
+                            "phase": {
+                                "enum": ["boot", "ready"]
+                            },
+                            "path": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 240,
+                                "pattern": "\\.js$"
+                            }
+                        }
+                    }
+                ]
+            }
+        }
+    }
+}

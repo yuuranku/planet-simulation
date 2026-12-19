@@ -8,6 +8,7 @@ interface CitiesPlanModule {
     plan(generated: unknown, options: { grid: unknown }): unknown;
 }
 interface CityWorkerGlobals {
+    PlanetMods?: { run(stage: string, args: object): void };
     WorldAtlasCitySite: CitySiteModule;
     WorldAtlasCities: CitiesPlanModule;
 }
@@ -22,8 +23,11 @@ self.onmessage = (event: MessageEvent): void => {
         if (!isCityWorkerGlobals(self))
             throw new Error('City generator globals unavailable');
         const started = Date.now();
+        self.PlanetMods?.run('city.prepare', { recipe, siteContext, seed, grid });
         const generated = self.WorldAtlasCitySite.generate(recipe, siteContext, { seed });
+        self.PlanetMods?.run('city.site', { generated, grid });
         const cityPlan = self.WorldAtlasCities.plan(generated, { grid });
+        self.PlanetMods?.run('city.plan', { generated, cityPlan, grid });
         self.postMessage({ id, generated, cityPlan, generatorId: self.WorldAtlasCitySite.generatorId, ms: Date.now() - started });
     }
     catch (error: unknown) {

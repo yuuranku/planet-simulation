@@ -67,4 +67,3 @@ test('新关联成功后普通保存更新新文件', async () => {
     await x.save(x.rec);
     assert.deepEqual(x.writes.map(w => w[0]), ['B', 'B']);
 });
-

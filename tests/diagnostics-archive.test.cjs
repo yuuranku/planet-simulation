@@ -23,4 +23,3 @@ test('私有符号归档加密认证并拒绝错误密码和篡改', () => {
         assert.throws(() => seal(src, enc, 'short'));
     } finally { fs.rmSync(tmp, { recursive: true, force: true }); }
 });
-

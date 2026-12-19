@@ -884,15 +884,22 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         };
         return {
             locked, get, invalidate, setLocked,
-            prepareImport: (key: unknown) => locked(key, async () => {
-                await invalidate(key);
-                const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
-                try {
-                    await tx('readwrite', s => s.put({ token, handle: null } satisfies Binding, fileHandleKey(key)));
-                    return token;
-                } catch { return null; }
-            }),
-            bindImported: (key: unknown, handle: FileSystemFileHandle, token?: string | null) => locked(key, async () => {
+            forget: (key: unknown) => confirmed.delete(fileHandleKey(key)),
+            prepareImport: (key: unknown): Promise<string | null> => {
+                if (!navigator.locks) {
+                    confirmed.delete(fileHandleKey(key));
+                    return Promise.resolve(null);
+                }
+                return locked(key, async () => {
+                    await invalidate(key);
+                    const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
+                    try {
+                        await tx('readwrite', s => s.put({ token, handle: null } satisfies Binding, fileHandleKey(key)));
+                        return token;
+                    } catch { return null; }
+                });
+            },
+            bindImported: (key: unknown, handle: FileSystemFileHandle, token?: string | null) => !token || !navigator.locks ? Promise.resolve(null) : locked(key, async () => {
                 // A newer selection or invalidation in another tab takes precedence.
                 const binding = await read(key);
                 if (!token || binding?.token !== token || binding.handle) return null;
@@ -952,7 +959,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     const secs = (ms: number): number => Math.max(1, Math.round(ms / 1000));
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
     async function exportWorld(rec: ExportRecordMain, mode?: string, extra?: unknown, op = diagnosticsMain?.begin('WORLD_SAVE_STARTED')) {
-        try { return await files.locked(rec, () => exportWorldCore(rec, mode, extra, op)); }
+        try {
+            if (!navigator.locks) return await exportWorldCore(rec, mode, extra, op, false);
+            return await files.locked(rec, () => exportWorldCore(rec, mode, extra, op, true));
+        }
         catch (error: unknown) {
             diagnosticsMain?.log('WORLD_WRITE_FAILED', op, error);
             toastMain('无法安全保存文件，请检查本机存储后重试。', 8000);
@@ -960,7 +970,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         }
         finally { if (op) diagnosticsMain?.finish(op); }
     }
-    async function exportWorldCore(rec: ExportRecordMain, mode?: string, extra?: unknown, op?: number) {
+    async function exportWorldCore(rec: ExportRecordMain, mode?: string, extra?: unknown, op?: number, coordinated = true) {
         let data: Awaited<ReturnType<typeof worldFile>>;
         try {
             data = await worldFile(rec, extra, op);
@@ -992,13 +1002,6 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 toastMain('原位置写不进去（' + (e.message || e.name) + '），请重新选择保存位置');
             }
         }
-        // Invalidate before opening the picker, including its failure and download paths.
-        try { await files.invalidate(rec); }
-        catch (error: unknown) {
-            diagnosticsMain?.log('WORLD_LINK_PUT_FAILED', op, error);
-            toastMain('无法解除旧保存位置，本次未保存。请检查本机存储后重试。', 8000);
-            return false;
-        }
         const safeName = safeWorldFileName(rec.name || '');
         const requestDownload = () => {
             try {
@@ -1009,12 +1012,33 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 throw error;
             }
         };
+        const invalidate = async () => {
+            try { await files.invalidate(rec); return true; }
+            catch (error: unknown) {
+                diagnosticsMain?.log('WORLD_LINK_PUT_FAILED', op, error);
+                toastMain('无法解除旧保存位置，本次未保存。请检查本机存储后重试。', 8000);
+                return false;
+            }
+        };
+        const downloadCopy = () => {
+            requestDownload();
+            if (!('AndroidDownload' in window && window.AndroidDownload))
+                toastMain(`已发起独立文件下载，请检查下载结果（${APP_VER}）：${tail}`, 7000);
+            return true;
+        };
+        // Without a shared lock, leave all file associations untouched.
+        if (!coordinated) {
+            files.forget(rec);
+            return downloadCopy();
+        }
         if (canPick()) {
-            let picked = false;
+            let picked = false, invalidated = false;
             try {
                 diagnosticsMain?.log('WORLD_PICK', op);
                 const h = await window.showSaveFilePicker({ suggestedName: `${safeName}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
                 picked = true;
+                if (!await invalidate()) return false;
+                invalidated = true;
                 await writeHandle(h, blob, op);
                 const linkedKey = await files.setLocked(rec, h, op);
                 if (linkedKey !== null) diagnosticsMain?.log('WORLD_LINKED', op);
@@ -1033,16 +1057,16 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                     return false;
                 }
                 diagnosticsMain?.log(picked ? 'WORLD_WRITE_FAILED' : 'WORLD_PICK_FAILED', op, e);
+                // A cancelled picker keeps the old binding. A failed picker or write cannot.
+                if (!invalidated && !await invalidate()) return false;
                 requestDownload();
-                if (!(window as any).AndroidDownload)
+                if (!('AndroidDownload' in window && window.AndroidDownload))
                     toastMain(`未能在所选位置完成保存，已发起浏览器下载，请检查下载结果。${tail}`, 8000);
                 return true;
             }
         }
-        requestDownload();
-        if (!(window as any).AndroidDownload)
-            toastMain(`这个浏览器不支持自选保存位置，已发起下载，请检查下载结果（${APP_VER}）：${tail}`, 7000);
-        return true;
+        if (!await invalidate()) return false;
+        return downloadCopy();
     }
     function download(blob: Blob, name: string): void { const a = document.createElement('a'); const url = URL.createObjectURL(blob); a.href = url; a.download = `${safeWorldFileName(name)}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000); }
     // 各处显示“已关联的世界文件”

@@ -41,6 +41,8 @@ npm install --prefix .local --no-audit --no-fund playwright-core@1.57.0
 $env:NODE_PATH = "$(Get-Location)\.local\node_modules"
 node tests/diagnostics-browser.cjs
 node tests/diagnostics-generation.cjs
+node tests/diagnostics-targets.cjs
+node tests/diagnostics-retry.cjs
 ```
 
-第一组还覆盖暂停与清空失败、上次运行和各类操作模拟中断。第一组覆盖启动缺件、异常、源码映射、WASM 降级、WebGL 上下文恢复、离线手动导出、同源多页、刷新、模拟中断、限额、清空与失败降级。第二组使用固定种子进行两次推演，利用浏览器私有文件系统和模拟选择器检查四条文件路径。它不能替代真实系统文件选择器和 Android 设备验收。
+第一组还覆盖暂停与清空失败、上次运行和各类操作模拟中断。第一组覆盖启动缺件、异常、源码映射、WASM 降级、WebGL 上下文恢复、离线手动导出、同源多页、刷新、模拟中断、限额、清空与失败降级。第二组使用固定种子进行两次推演，利用浏览器私有文件系统和模拟选择器检查文件路径。存档专项测试覆盖取消、跨标签页和无锁降级。重试测试使用有效存档完成推演，检查导入终态编号和无锁下载。它不能替代真实系统文件选择器和 Android 设备验收。

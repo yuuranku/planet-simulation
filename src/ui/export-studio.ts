@@ -245,7 +245,7 @@
     function initState(): void {
         const w = world();
         const touchDevice = Boolean(G.AndroidDownload) || G.matchMedia('(pointer: coarse)').matches;
-        const defaultScale = touchDevice ? 1 : sizes(w.W, w.H).filter((o: any) => o.w <= 11000).pop()?.m || 1;
+        const defaultScale = touchDevice ? 1 : sizes(w.W, w.H).filter((o: { w: number }) => o.w <= 11000).pop()?.m || 1;
         const p = readPrefs();
         S = {
             tab: ['svg', 'gray', 'topics', 'layers'].includes(p.tab) ? p.tab : 'svg',
@@ -832,7 +832,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711r9');
+        const worker = new Worker('app/export-worker.js?build=1711r10');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {

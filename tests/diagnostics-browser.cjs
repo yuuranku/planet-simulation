@@ -477,7 +477,7 @@ async function wasm(b) {
     const c = await isolated(b);
     const p = await fixture(c);
     await p.route('**/terrain-analysis.wasm*', (r) => r.abort());
-    await p.addScriptTag({ url: '/engine/app/terrain-analysis.js?build=1711r9' });
+    await p.addScriptTag({ url: '/engine/app/terrain-analysis.js?build=1711r10' });
     await p.evaluate(async () => {
         await TerrainAnalysis.ready();
         TerrainAnalysis.analyze({ W: 31, H: 17, terrain: new Float32Array(527) });

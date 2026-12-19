@@ -21,6 +21,7 @@ async function tab(context) {
             q.onerror = () => reject(q.error);
         });
         let value = '', choice = 'B', picks = 0, failPut = false;
+        const nativeLocks = navigator.locks;
         const downloads = [];
         const put = IDBObjectStore.prototype.put;
         IDBObjectStore.prototype.put = function (...args) {
@@ -30,6 +31,7 @@ async function tab(context) {
         window.showSaveFilePicker = async () => {
             picks++;
             if (choice === 'error') throw new DOMException('fixture', 'SecurityError');
+            if (choice === 'cancel') throw new DOMException('fixture', 'AbortError');
             return handles[choice];
         };
         const scope = {
@@ -58,7 +60,8 @@ async function tab(context) {
                 if (withHandle) await files.bindImported(rec, handles.B, rev);
                 failPut = false;
             },
-            disableLocks() { Object.defineProperty(navigator, 'locks', { value: undefined }); },
+            disableLocks() { Object.defineProperty(navigator, 'locks', { value: undefined, configurable: true }); },
+            restoreLocks() { Object.defineProperty(navigator, 'locks', { value: nativeLocks, configurable: true }); },
             async contents() {
                 return Promise.all(['A', 'B', 'C'].map(async n => (await handles[n].getFile()).text()));
             }
@@ -69,7 +72,7 @@ async function tab(context) {
 (async () => {
     const browser = await chromium.launch({ channel: process.env.DIAG_BROWSER || 'msedge', headless: true });
     try {
-        for (const scenario of ['picker-error', 'import-fail', 'import-no-handle', 'two-tabs', 'no-locks']) {
+        for (const scenario of ['picker-error', 'picker-cancel', 'cancel-after-other-tab', 'import-fail', 'import-no-handle', 'two-tabs', 'no-locks']) {
             const c = await browser.newContext();
             await c.route('**/*', r => r.fulfill({ contentType: 'text/html', body: '<meta charset="utf-8">' }));
             const first = await tab(c);
@@ -79,14 +82,30 @@ async function tab(context) {
                 const result = await first.evaluate(() => fixture.save('normal', 'C', 'later'));
                 assert.deepEqual(result.downloads, ['download-B']);
                 assert.deepEqual(await first.evaluate(() => fixture.contents()), ['original-A', '', 'later']);
+            } else if (scenario === 'picker-cancel') {
+                const cancelled = await first.evaluate(() => fixture.save('as', 'cancel', 'unused'));
+                const saved = await first.evaluate(() => fixture.save('normal', 'C', 'later'));
+                assert.equal(saved.picks, cancelled.picks);
+                assert.deepEqual(await first.evaluate(() => fixture.contents()), ['later', '', '']);
+            } else if (scenario === 'cancel-after-other-tab') {
+                const second = await tab(c);
+                await second.evaluate(() => fixture.save('as', 'B', 'new-B'));
+                await first.evaluate(() => fixture.save('as', 'cancel', 'unused'));
+                await first.evaluate(() => fixture.save('normal', 'C', 'later'));
+                assert.deepEqual(await first.evaluate(() => fixture.contents()), ['original-A', 'new-B', 'later']);
             } else if (scenario.startsWith('import')) {
                 await first.evaluate(fail => fixture.imported(fail, fail), scenario === 'import-fail');
                 await first.evaluate(() => fixture.save('normal', 'C', 'later'));
                 assert.deepEqual(await first.evaluate(() => fixture.contents()), ['original-A', '', 'later']);
             } else if (scenario === 'no-locks') {
                 await first.evaluate(() => fixture.disableLocks());
-                await first.evaluate(() => fixture.save('normal', 'C', 'later'));
+                await first.evaluate(() => fixture.imported(true));
+                const saved = await first.evaluate(() => fixture.save('normal', 'C', 'later'));
+                assert.deepEqual(saved.downloads, ['later']);
                 assert.deepEqual(await first.evaluate(() => fixture.contents()), ['original-A', '', '']);
+                await first.evaluate(() => fixture.restoreLocks());
+                await first.evaluate(() => fixture.save('normal', 'C', 'after-restore'));
+                assert.deepEqual(await first.evaluate(() => fixture.contents()), ['original-A', '', 'after-restore']);
             } else {
                 const second = await tab(c);
                 await second.evaluate(() => fixture.save('as', 'B', 'new-B'));

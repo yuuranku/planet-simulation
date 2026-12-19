@@ -86,7 +86,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711r9', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711r10', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
@@ -426,7 +426,7 @@ interface CityMapCreateOptions {
             if (site.waterArea)
                 woodMask.append(svg('path', { d: sitePath(site.waterArea), fill: '#000', 'fill-rule': 'evenodd' })); // 星球推演：树林不进精细水面
             woodMask.append(svg('path', { d: [...site.farmland.map((field: any) => localPath(field.points) + 'Z'),
-                    ...site.lakes.flatMap((lake: any) => lake.patches.map((points: any) => localPath(points) + 'Z')),
+                    ...site.lakes.flatMap((lake: any) => lake.patches.map((points: CityMapPt[]) => localPath(points) + 'Z')),
                     ...site.channels.map((channel: any) => ribbon(channel, 1, .02))].join(' '), fill: '#000' }));
             const occupied = [...cityPlan.buildings.map((building: any) => building.plotPoints || building.points),
                 ...cityPlan.countryside.map((home: any) => home.yard), ...cityPlan.plazas.map((plaza: any) => plaza.points),

@@ -370,7 +370,7 @@
     function startWorker(operation?: number) {
         const log = workerLog = diagnosticsMain?.worker();
         try {
-            worker = new Worker('core/worker.js?build=1711r9');
+            worker = new Worker('core/worker.js?build=1711r10');
             log?.log('WORKER_CREATED');
         } catch (error) {
             log?.log('WORKER_ERROR', operation, error);
@@ -656,7 +656,12 @@
                 workerLog?.log('WORKER_STOPPED');
                 startWorker();
             }
-            generate(failed.state, failed.restore, failed.preparedTerrain, failed.opts);
+            const retryOptions = failed.opts?.importOperation
+                ? { ...failed.opts, importOperation: diagnosticsMain?.begin('IMPORT_STARTED') }
+                : failed.opts;
+            if (retryOptions?.importOperation)
+                diagnosticsMain?.log('IMPORT_DECODED', retryOptions.importOperation);
+            generate(failed.state, failed.restore, failed.preparedTerrain, retryOptions);
         }, true);
         add('修改设置', () => {
             mainDollar('progress').hidden = true;
@@ -1264,7 +1269,7 @@
     };
     const GROUP_ORDER = ['t', 'c', 'm', 's', 'h'];
     appMain.groupRollVersion = (t: any) => { const g = appMain.isBuiltinEarth() && t === 'basin' ? 'c' : ROLL_GROUP[t]; return g && appMain.state ? (G.Config.rollsOf(appMain.state)[g] || 0) + 1 : 1; };
-    appMain.soloRollVersion = (t: any) => appMain.state && G.Config.soloRollsOf ? (G.Config.soloRollsOf(appMain.state)[t] || 0) + 1 : 1;
+    appMain.soloRollVersion = (t: string) => appMain.state && G.Config.soloRollsOf ? (G.Config.soloRollsOf(appMain.state)[t] || 0) + 1 : 1;
     appMain.rollVersion = (t: any) => {
         const gv = appMain.groupRollVersion(t), sv = appMain.soloRollVersion(t);
         return gv + (sv - 1);

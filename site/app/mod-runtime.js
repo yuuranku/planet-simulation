@@ -9,8 +9,9 @@
         if (typeof fn !== 'function') throw Error('扩展需要回调函数');
         if (!listeners.has(stage)) listeners.set(stage, new Set());
         const list = listeners.get(stage);
-        list.add(fn);
-        return () => list.delete(fn);
+        const listener = (args) => fn(args);
+        list.add(listener);
+        return () => list.delete(listener);
     }
     function run(stage, context) {
         for (const fn of listeners.get(stage) ?? []) {
@@ -23,13 +24,16 @@
         const bag = collections.get(kind);
         if (bag.has(id)) throw Error('扩展 ID 重复 ' + kind + '/' + id);
         bag.set(id, value);
-        return () => bag.delete(id);
+        return () => bag.get(id) === value && bag.delete(id);
     }
     function registerSystem(id, hooks) {
         if (systems.has(id)) throw Error('系统已存在 ' + id);
-        const off = Object.entries(hooks).map(([key, fn]) => on(key, fn));
+        const entries = Object.entries(hooks);
+        if (entries.some(([, fn]) => typeof fn !== 'function')) throw Error('系统需要回调函数');
+        const off = entries.map(([key, fn]) => on(key, fn));
         systems.set(id, off);
         return () => {
+            if (systems.get(id) !== off) return;
             off.forEach((f) => f());
             systems.delete(id);
         };
@@ -47,14 +51,27 @@
         registerContent: (id, value) => register('content', id, value),
         registerPanel(id, render) {
             if (!G.document || typeof render !== 'function') throw Error('面板需要页面和绘制函数');
-            const remove=register('panel',id,render);
-            const box=G.document.createElement('dialog'),close=G.document.createElement('button'),body=G.document.createElement('section');
-            close.textContent='关闭';close.onclick=()=>box.close();box.append(close,body);
-            const open=(data)=>{if(!box.isConnected)G.document.body.append(box);body.replaceChildren();render(body,data);if(!box.open)box.showModal()};
-            open.dispose=()=>{box.remove();remove()};
+            const remove = register('panel', id, render);
+            const box = G.document.createElement('dialog'),
+                close = G.document.createElement('button'),
+                body = G.document.createElement('section');
+            close.textContent = '关闭';
+            close.onclick = () => box.close();
+            box.append(close, body);
+            const open = (data) => {
+                if (!box.isConnected) G.document.body.append(box);
+                body.replaceChildren();
+                render(body, data);
+                if (!box.open) box.showModal();
+            };
+            open.dispose = () => {
+                box.remove();
+                remove();
+            };
             return open;
         },
         registerLayer: (id, value) => {
+            if (typeof value !== 'function') throw Error('图层需要绘制函数');
             const remove = register('layer', id, value),
                 off = on('map.draw', (args) => {
                     args.ctx.save();

@@ -16,6 +16,7 @@ function makeMinimalSite(dir, version) {
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, content, "utf8");
     };
+    for (const name of ["mods.html", "__mods/sw.js", "app/mod-layer.js", "app/mod-launch.js", "app/mod-runtime.js", "app/mod-launch.css"]) write(name, "// stub");
     const stamp = "1705-fix7";
     const townStamp = "1705-town6";
     write("index.html", `<title>星球推演 ${version}</title>`);
@@ -75,6 +76,8 @@ function makeMinimalSite(dir, version) {
     // 放入编译期分段碎片目录，确认 payload-info 自动排除它们
     write("engine/app/parts/main/01-body.js", "// fragment");
     write("engine/town/lab/lab.js", "// fragment");
+    const files = require("../scripts/mod-catalog.cjs").catalogFiles(dir);
+    write("mod-catalog.json", JSON.stringify({game:version,files}));
 }
 
 function runVerify(args) {

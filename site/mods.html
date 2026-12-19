@@ -1,3 +1,35 @@
-<!doctype html><html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>代码模组 · 星球推演</title><link rel="stylesheet" href="app/mod-launch.css?v=1711-fix11">
-<script defer src="engine/core/mod-manifest.js?build=1711-fix11"></script><script defer src="engine/core/mod-api.js?build=1711-fix11"></script><script defer src="app/mod-layer.js?v=1711-fix11"></script><script defer src="app/mod-launch.js?v=1711-fix11"></script></head>
-<body><main><a href="index.html">← 返回原版游戏</a><h1>代码模组</h1><p>这里安装 Schema 3 ZIP。外观和规则包继续使用原管理器。代码包可以读写本地数据，请先备份世界，仅启用可信来源。</p><label>导入 ZIP<input id="import" multiple type="file" accept=".zip,application/zip"></label><section id="items"></section><button id="launch">启动当前组合</button><pre id="status" role="status">首次启动会校验并缓存游戏资源。移除安装包仍保留已启动的组合。</pre><h2>恢复历史组合</h2><section id="history"></section></main></body></html>
+<!doctype html>
+<html lang="zh-CN">
+    <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width,initial-scale=1" />
+        <title>代码模组 · 星球推演</title>
+        <link rel="stylesheet" href="app/mod-launch.css?v=1711-fix12" />
+        <script defer src="engine/core/mod-manifest.js?build=1711-fix12"></script>
+        <script defer src="engine/core/mod-api.js?build=1711-fix12"></script>
+        <script defer src="app/mod-layer.js?v=1711-fix12"></script>
+        <script defer src="app/mod-launch.js?v=1711-fix12"></script>
+    </head>
+    <body>
+        <main>
+            <a href="index.html">← 返回原版游戏</a>
+            <h1>代码模组</h1>
+            <p>
+                这里安装 Schema 3
+                ZIP。外观和规则包继续使用原管理器。代码包可以读写本地数据，请先备份世界，仅启用可信来源。
+            </p>
+            <label
+                >导入 ZIP 或 .planetmods<input
+                    id="import"
+                    multiple
+                    type="file"
+                    accept=".zip,.planetmods,application/zip,application/octet-stream"
+            /></label>
+            <section id="items"></section>
+            <button id="launch">启动当前组合</button><button id="exportSet">导出完整组合</button>
+            <pre id="status" role="status">首次启动会校验并缓存游戏资源。移除安装包仍保留已启动的组合。</pre>
+            <h2>恢复历史组合</h2>
+            <section id="history"></section>
+        </main>
+    </body>
+</html>

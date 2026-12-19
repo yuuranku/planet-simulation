@@ -80,3 +80,92 @@ test('line edits round trip with unicode, duplicate lines, BOM and mixed endings
         for (const next of ['', '一\n', 'a\nc\nb\n', 'a\nx\nb\nc\n', '\uFEFFx\r\n新增\nx\nx'])
             assert.equal(M.merge(base, [['test', M.diff(base, next)]], 'file'), next);
 });
+
+test('author CLI init, pack, validate, TS build differences and patch rebase use the same resolution rules', async (t) => {
+    const os = require('node:os'),
+        path = require('node:path'),
+        cp = require('node:child_process');
+    const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'planet-sdk-'));
+    t.after(() => fs.rmSync(tmp, { recursive: true, force: true }));
+    const run = (...args) => cp.execFileSync(process.execPath, ['scripts/mod-sdk.cjs', ...args], { encoding: 'utf8' });
+    const src = path.join(tmp, 'pkg'),
+        zip = path.join(tmp, 'example.zip');
+    run('init', src, 'sdk.test');
+    run('pack', src, zip);
+    assert.match(run('validate', zip), /mods\/sdk.test\/main.js/);
+    const target = 'entry-init.js',
+        base = fs.readFileSync('site/' + target, 'utf8');
+    const old = path.join(tmp, 'old'),
+        after = path.join(tmp, 'after');
+    for (const [folder, text] of [
+        [old, base],
+        [after, base + '\n// edited']
+    ]) {
+        fs.mkdirSync(folder);
+        fs.writeFileSync(path.join(folder, target), text);
+        fs.writeFileSync(
+            path.join(folder, 'mod-catalog.json'),
+            JSON.stringify({ game: cat.game, files: { [target]: await M.hash(text) } })
+        );
+    }
+    const diff = path.join(tmp, 'changes.zip');
+    run('from-build', old, after, 'sdk.patch', diff);
+    assert.match(run('validate', diff), /entry-init/);
+    const ancestor = '// old base\n' + base;
+    fs.writeFileSync(path.join(old, target), ancestor);
+    const stale = pkg(
+        'sdk.old',
+        [{ op: 'replace', target, file: 'x', baseSha256: await M.hash(ancestor) }],
+        {},
+        { x: ancestor + '\n// author' }
+    );
+    const outdated = path.join(tmp, 'old.zip'),
+        rebuilt = path.join(tmp, 'rebuilt.zip');
+    fs.writeFileSync(outdated, stale);
+    run('rebase', outdated, old, rebuilt);
+    assert.equal(
+        new TextDecoder().decode((await verify([fs.readFileSync(rebuilt)])).output.get(target)),
+        base + '\n// author'
+    );
+});
+test('two contexts of one world can register stages and tear down without sharing mutable globals', () => {
+    const vm = require('node:vm');
+    const create = () => {
+        const context = {
+            location: { href: 'https://host/site/__mods/' + 'a'.repeat(64) + '/engine/core/worker.js' },
+            URL
+        };
+        vm.runInNewContext(fs.readFileSync('site/app/mod-runtime.js', 'utf8'), context);
+        return context.PlanetMods;
+    };
+    const a = create(),
+        b = create();
+    assert.throws(() =>
+        a.registerSystem('broken', {
+            failed: () => {
+                throw Error('leaked');
+            },
+            invalid: null
+        })
+    );
+    a.run('failed', {});
+    const clear = a.registerContent('key', 1);
+    clear();
+    a.registerContent('key', 2);
+    clear();
+    assert.equal(a.entries('content')[0][1], 2);
+    const cfg = { value: 1 };
+    const dispose = a.registerSystem('one', {
+        'history.stage': (c) => {
+            c.value *= 4;
+        }
+    });
+    b.run('history.stage', cfg);
+    assert.equal(cfg.value, 1);
+    a.run('history.stage', cfg);
+    assert.equal(cfg.value, 4);
+    dispose();
+    a.run('history.stage', cfg);
+    assert.equal(cfg.value, 4);
+    assert.equal(a.resolveAsset('mods/test.js'), 'https://host/site/__mods/' + 'a'.repeat(64) + '/mods/test.js');
+});

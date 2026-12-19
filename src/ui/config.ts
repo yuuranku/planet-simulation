@@ -214,12 +214,12 @@
         }
         return o;
     }
-    function defaults() {
+    function defaults(bindMount = true) {
         const a: Record<string, string> = {};
         for (const q of Q)
             a[q.id] = q.d;
         return {
-            ...(G.PlanetMods ? {codeMount:G.PlanetMods.key}:{}),
+            ...(bindMount && G.PlanetMods ? {codeMount:G.PlanetMods.key}:{}),
             a, seed: (Math.random() * 1e9) | 0, res: null, tv: TERRAIN_V, sv: SOIL_V, cv: CLIMATE_V, hv: HISTORY_V,
             popMode: 'env', popLo: null, popHi: null,
             climateCustom: false, tempBias: 0, moisture: 1, custom: {},
@@ -291,6 +291,8 @@
     function validateState(st: any) {
         if (!st || typeof st !== 'object' || !st.a || typeof st.a !== 'object')
             throw new Error('世界设置缺失');
+        if (st.codeMount !== undefined && (typeof st.codeMount !== 'string' || !/^[a-f0-9]{64}$/.test(st.codeMount)))
+            throw new Error('代码组合摘要无效');
         if (st.modRuntime?.programs !== undefined) {
             const programs: {owner:string;key:string}[] = G.ModManifest.programs(st.modRuntime.programs);
             for (const p of programs) {
@@ -767,8 +769,8 @@
         const hi = Number.isFinite(rawHi) ? Math.max(lo, Math.min(range[1], rawHi)) : range[1];
         return [lo, hi];
     }
-    function encode(st: any) {
-        if (st.earthReference === true) return G.BuiltinEarth.record.key;
+    function encode(st: any): string {
+        if (st.earthReference === true) return st.codeMount ? 'mod-earth:'+st.codeMount+':'+encode({...st,earthReference:false}) : G.BuiltinEarth.record.key;
         const ans = Q.map(q => q.o.findIndex(o => o[0] === st.a[q.id])).join('');
         const cj = (Object.entries(st.custom || {}) as [string, { on?: boolean; v?: Record<string, unknown> }][]).filter(([, o]) => o.on).map(([q, o]) => q + ':' + Object.entries(o.v || {}).map(([k, v]) => k + '=' + v).join(',')).join(';');
         const poiP = normalizePoi(st.poi);

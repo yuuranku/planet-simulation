@@ -2,6 +2,10 @@
 
 手写源码全部在 `src/`（按领域分目录），`site/` 是运行树：大部分 JS 由构建生成、不入库，克隆后先跑 `npm run build:all` 才能直接运行页面。修改功能时改 `src/` 对应源文件，不要直接改生成运行文件。
 
+## 代码模组引导
+
+手写入口为 site/mods.html、site/app/mod-{launch,layer,runtime}.js、site/app/mod-launch.css 和 site/__mods/sw.js。桌面和 HTTPS 网页通过 Service Worker 挂载，Android 由 ModFiles.java 拦截。scripts/mod-catalog.cjs 扫描构建结果生成 site/mod-catalog.json，不要手改或提交生成物。详见[代码包手册](代码模组制作与加载.md)。
+
 ## 领域映射
 
 | 领域 | 开发源文件 | 运行文件 | 构建命令 |

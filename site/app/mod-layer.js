@@ -43,6 +43,8 @@
         export: 'engine/app/export-worker.js',
         editor: 'engine/app/creation-coast-worker.js',
         save: 'engine/app/creation-save-worker.js',
+        analysis: 'engine/app/creation-analysis-worker.js',
+        cityPage: 'engine/citygen/index.html',
         image: 'engine/app/image-import-worker.js'
     });
     function keys(x, names) {
@@ -96,6 +98,12 @@
                 '重复目标或未知操作 ' + key
             );
             names.add(key);
+            check(
+                (f.op === 'alias') === Object.hasOwn(f, 'source') &&
+                    ['add', 'replace', 'patch'].includes(f.op) === Object.hasOwn(f, 'file') &&
+                    ['replace', 'patch', 'remove'].includes(f.op) === Object.hasOwn(f, 'baseSha256'),
+                '文件操作参数不匹配 ' + key
+            );
             if (['replace', 'patch', 'remove'].includes(f.op)) check(hex(f.baseSha256), '缺少原文件摘要 ' + key);
             if (f.op === 'alias') path(f.source);
             else if (f.op !== 'remove') check(path(f.file) !== 'mod.json', '不能引用清单');
@@ -106,7 +114,7 @@
             check(
                 (Object.hasOwn(targets, e.context) || (e.context === 'custom' && path(e.target))) &&
                     ['ready', 'boot'].includes(e.phase) &&
-                    names.has(path(e.path)) &&
+                    m.files.some((f) => f.target === path(e.path) && f.op !== 'remove') &&
                     e.path.endsWith('.js'),
                 '脚本入口错误'
             );
@@ -353,6 +361,7 @@
                 entries.set(name, []);
         }
         for (const [name, items] of entries) {
+            for (const entry of items) check(output.get(entry.path) && entry.path !== name, '入口不可用 ' + entry.path);
             const data = output.has(name) ? output.get(name) : await base(name);
             check(data, '入口已删除 ' + name);
             const prefix = '../'.repeat(name.split('/').length - 1);
@@ -370,12 +379,7 @@
             let text = dec.decode(data);
             if (html) {
                 check(/<head\b[^>]*>/i.test(text) && /<\/body\s*>/i.test(text), '页面需要 head 和 body ' + name);
-                text = text
-                    .replace(
-                        /<head\b[^>]*>/i,
-                        (x) => x + pre
-                    )
-                    .replace(/<\/body\s*>/i, (x) => post + x);
+                text = text.replace(/<head\b[^>]*>/i, (x) => x + pre).replace(/<\/body\s*>/i, (x) => post + x);
             } else text = '"use strict";\n' + pre + text + '\n' + post;
             output.set(name, enc.encode(text));
         }

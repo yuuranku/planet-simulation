@@ -36,6 +36,7 @@ console.log(`verify-package: site=${path.relative(root, siteDir) || "."}`);
 
 // 1. 关键文件
 const KEY_FILES = [
+  "mods.html", "mod-catalog.json", "__mods/sw.js", "app/mod-layer.js", "app/mod-launch.js", "app/mod-runtime.js", "app/mod-launch.css",
   "index.html",
   "engine/index.html",
   "engine/core/worker.js",
@@ -50,6 +51,17 @@ for (const rel of KEY_FILES) {
   if (fs.existsSync(p) && fs.statSync(p).size > 0) ok(`${rel} 存在且非空`);
   else fail(`${rel} 缺失或为空`);
 }
+
+try {
+  const catalog = JSON.parse(fs.readFileSync(path.join(siteDir,"mod-catalog.json"),"utf8"));
+  for (const key of KEY_FILES) if (key !== "mod-catalog.json" && !catalog.files[key]) throw Error("遗漏 "+key);
+  const actual = require("./mod-catalog.cjs").catalogFiles(siteDir);
+  if (Object.keys(actual).length !== Object.keys(catalog.files).length) throw Error("资源目录与发布内容不一致");
+  for (const [key,sha] of Object.entries(catalog.files)) {
+    if (actual[key] !== sha) throw Error("文件摘要不符 "+key);
+  }
+  ok("代码模组资源目录 "+Object.keys(catalog.files).length+" 项");
+} catch (err) { fail("代码模组资源目录错误 "+err.message); }
 
 // 2. 版本单一来源全位点一致性
 const version = readVersion(root);

@@ -293,7 +293,7 @@
         return mainDollar('worldName').textContent; const o = objOf(id); return o ? o.name : (appMain.names[id] ?? null); };
     appMain.worldKey = () => G.Config.encode(appMain.state);
     appMain.tileKey = () => G.Config.tileKey ? G.Config.tileKey(appMain.state) : G.Config.encode(appMain.state);
-    appMain.isBuiltinEarth = () => appMain.state?.earthReference === true;
+    appMain.isBuiltinEarth = () => appMain.state?.earthReference === true && !appMain.state.codeMount;
     appMain.setRaw = (id: any, v: any) => { if (!fixedEarthName(id)) { appMain.names[id] = v; saveWorld(); } };
     appMain.editName = (current: string, cx: number, cy: number, onSave: (v: string) => void) => {
         if (nameEditor) {
@@ -366,7 +366,7 @@
     }
     let currentOverlay = '', rendererReady = false;
     function startWorker(overlay = '') {
-        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix11');
+        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix12');
         if (worker) {
             worker.onmessage = worker.onerror = worker.onmessageerror = null;
             worker.terminate();
@@ -715,6 +715,10 @@
                 st.slibs = G.SpeciesLib.snapshot();
             if (!restore)
                 await G.MapImport.ensureGrid(st);
+            // The stock Earth record has a fixed identity. Use a fresh per-mount copy.
+            if (st.earthReference && !st.codeMount && G.PlanetMods && !opts?.importedRecord) {
+                st.codeMount=G.PlanetMods.key;
+            }
             const mount = st.codeMount ?? '';
             if (mount !== (G.PlanetMods?.key ?? '')) {
                 if (mount && (typeof mount!=='string'|| !/^[a-f0-9]{64}$/.test(mount) || !localStorage.getItem('planet-code-'+mount)))

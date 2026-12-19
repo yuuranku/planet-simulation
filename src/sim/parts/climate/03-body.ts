@@ -420,7 +420,7 @@
     function derive(P: any, K: any, cfg: any, progress: any) {
         const W = P.W, H = P.H, N = W * H, cW = K.cW, cH = K.cH;
         progress('气候分类', 0.76);
-        const up = (a: any) => P.upsample(a, cW, cH, W, H);
+        const up = (a: ArrayLike<number>) => P.upsample(a, cW, cH, W, H);
         const tShift = Number(cfg.temperatureOffset ?? 0), pMul = Number(cfg.precipitationMultiplier ?? 1);
         const Ts = K.T0.map((a: ArrayLike<number>) => {
             const out = Float32Array.from(up(a));

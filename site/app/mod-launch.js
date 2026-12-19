@@ -123,19 +123,16 @@
     }
     async function install() {
         if (!active.length) throw Error('请先启用一个代码包，或返回原版');
+        if (active.length > 128) throw Error('同一组合最多 128 个包');
         const catalog = JSON.parse(new TextDecoder().decode(await get('mod-catalog.json')));
-        const result = await api.resolve(
-            active.map((k) => packages.get(k)),
-            catalog,
-            async (name) => {
-                if (native && name.endsWith('.html')) {
-                    const data = native.original(name);
-                    if (!data) throw Error('缺少原始页面 ' + name);
-                    return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
-                }
-                return get(name);
+        const result = await api.resolve(await Promise.all(active.map(readPackage)), catalog, async (name) => {
+            if (native && name.endsWith('.html')) {
+                const data = native.original(name);
+                if (!data) throw Error('缺少原始页面 ' + name);
+                return Uint8Array.from(atob(data), (c) => c.charCodeAt(0));
             }
-        );
+            return get(name);
+        });
         const { key, lock, output } = result;
         const summary =
             lock.packages.map(([id, v]) => id + '@' + v).join(' → ') +
@@ -182,6 +179,70 @@
         message('已准备完成\n' + summary);
         location.assign(url(key + '/index.html'));
     }
+    async function readPackage(key) {
+        const cached = await cache.match(url('package-' + key));
+        if (!cached) throw Error('缺少安装包 ' + key);
+        const pkg = await api.unpack(new Uint8Array(await cached.arrayBuffer()));
+        if (pkg.digest !== key) throw Error('安装包摘要不符 ' + key);
+        return pkg;
+    }
+    async function remember(bytes) {
+        const p = await api.unpack(bytes);
+        await cache.put(url('package-' + p.digest), new Response(bytes));
+        packages.set(p.digest, { meta: p.meta });
+        return p.meta.name;
+    }
+    function saveBlob(blob, name) {
+        const a = document.createElement('a');
+        a.download = name;
+        a.href = URL.createObjectURL(blob);
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    }
+    async function exportSet() {
+        if (!active.length) throw Error('请先启用代码包');
+        const parts = [],
+            list = [];
+        for (const key of active) {
+            const cached = await cache.match(url('package-' + key));
+            if (!cached) throw Error('找不到 ' + key);
+            const blob = await cached.blob();
+            parts.push(blob);
+            list.push([key, blob.size]);
+        }
+        const header = new TextEncoder().encode(JSON.stringify({ format: 'planet-code-1', list }));
+        const size = new DataView(new ArrayBuffer(4));
+        size.setUint32(0, header.length);
+        saveBlob(new Blob([size, header, ...parts], { type: 'application/octet-stream' }), 'planet-mods.planetmods');
+    }
+    async function importSet(file) {
+        const n = new DataView(await file.slice(0, 4).arrayBuffer()).getUint32(0);
+        if (n > 65536) throw Error('组合文件头过大');
+        const head = JSON.parse(await file.slice(4, 4 + n).text());
+        if (head.format !== 'planet-code-1' || !Array.isArray(head.list) || !head.list.length || head.list.length > 128)
+            throw Error('代码组合格式无效');
+        let pos = 4 + n;
+        const selected = new Set(),
+            validated = [];
+        for (const [key, length] of head.list) {
+            if (!Number.isSafeInteger(length) || length < 1 || length > 134217728 || selected.has(key))
+                throw Error('无效包长度或重复包');
+            const blob = file.slice(pos, pos + length);
+            const p = await api.unpack(new Uint8Array(await blob.arrayBuffer()));
+            if (p.digest !== key) throw Error('组合中的安装包摘要不符');
+            selected.add(key);
+            validated.push({ key, meta: p.meta, blob });
+            pos += length;
+        }
+        if (pos !== file.size) throw Error('组合长度不符');
+        for (const { key, meta, blob } of validated) {
+            await cache.put(url('package-' + key), new Response(blob));
+            packages.set(key, { meta });
+        }
+        active.splice(0, active.length, ...selected);
+        render();
+        message('已还原 ' + active.length + ' 个代码包。请检查后启动。');
+    }
     async function init() {
         if (!globalThis.caches) throw Error('本机缺少 Cache Storage 支持，请检查安全上下文');
         cache = await caches.open('planet-code-v1');
@@ -189,7 +250,7 @@
             if (!req.url.startsWith(url('package-'))) continue;
             try {
                 const p = await api.unpack(new Uint8Array(await (await cache.match(req)).arrayBuffer()));
-                if (req.url === url('package-' + p.digest)) packages.set(p.digest, p);
+                if (req.url === url('package-' + p.digest)) packages.set(p.digest, { meta: p.meta });
             } catch (e) {
                 message('无法读取旧包 ' + e.message);
             }
@@ -202,19 +263,23 @@
                 const files = Array.from($('import').files);
                 $('import').value = '';
                 for (const f of files) {
+                    if (f.name.toLowerCase().endsWith('.planetmods')) {
+                        await importSet(f);
+                        continue;
+                    }
                     if (f.size > 134217728) throw Error('单包不能超过 128 MiB');
-                    const data = new Uint8Array(await f.arrayBuffer()),
-                        p = await api.unpack(data);
-                    await cache.put(url('package-' + p.digest), new Response(data));
-                    packages.set(p.digest, p);
-                    message('已导入 ' + p.meta.name + '，请启用后启动。');
+                    const name = await remember(new Uint8Array(await f.arrayBuffer()));
+                    message('已导入 ' + name + '，请启用后启动。');
                     render();
                 }
             });
+        $('exportSet').onclick = () => action(exportSet);
         $('launch').onclick = () => action(install);
         for (const k of Object.keys(localStorage).filter((s) => /^planet-code-[a-f0-9]{64}$/.test(s))) {
             const key = k.slice('planet-code-'.length);
-            const lock = JSON.parse(localStorage.getItem(k));
+            const raw = localStorage.getItem(k);
+            if (!raw || (await api.hash(raw)) !== key) continue;
+            const lock = JSON.parse(raw);
             $('history').append(
                 button(key.slice(0, 12) + ' · ' + lock.packages.map((p) => p[0] + '@' + p[1]).join(' → '), async () => {
                     if (!confirm('重新加载已信任的代码组合 ' + key + '？')) return;

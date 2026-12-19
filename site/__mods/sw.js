@@ -5,6 +5,10 @@ self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
 const scope = self.registration.scope,
     store = caches.open('planet-code-v1');
 const mounts = new Map();
+async function matches(bytes, digest) {
+    const raw = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+    return Array.from(raw, (x) => x.toString(16).padStart(2, '0')).join('') === digest;
+}
 async function load(key) {
     const cache = await store;
     const res = await cache.match(scope + 'manifest-' + key);
@@ -17,7 +21,9 @@ async function load(key) {
     const lock = JSON.parse(raw),
         catalog = await cache.match(scope + 'blob-' + lock.base);
     if (!catalog) return null;
-    const files = new Map(Object.entries(await catalog.json()));
+    const bytes = await catalog.arrayBuffer();
+    if (!(await matches(bytes, lock.base))) return null;
+    const files = new Map(Object.entries(JSON.parse(new TextDecoder().decode(bytes))));
     for (const [path, h] of lock.files) files.set(path, h);
     mounts.set(key, files);
     return files;
@@ -28,8 +34,14 @@ async function respond(request, key, path) {
     const digest = files.get(path);
     if (!digest) return new Response(null, { status: 404 });
     const cache = await store;
-    const content = await cache.match(scope + 'blob-' + digest);
+    let content = await cache.match(scope + 'blob-' + digest);
     if (!content) return new Response('本地资源丢失 ' + path, { status: 410 });
+    const bytes = await content.arrayBuffer();
+    if (!(await matches(bytes, digest))) {
+        await cache.delete(scope + 'blob-' + digest);
+        return new Response('缓存损坏，请重新启用组合 ' + path, { status: 409 });
+    }
+    content = new Response(bytes);
     const ext = path.split('.').pop().toLowerCase();
     const type =
         {

@@ -6,7 +6,7 @@
   // 保持地球的固定链接，不把入口绑定到当前版本的问卷和资料库摘要。
   const key = 'w=1311303013111111100121&s=6371&r=2176&v=2&o=1&k=3&x=uradius%253AradiusKm%253D6371&h=20986ffc756afdaa';
   const newSeed = () => crypto.getRandomValues(new Uint32Array(1))[0] % 1000000000;
-  const state = (seed = 6371) => ({ ...G.Config.defaults(), seed, res: width, earthReference: true,
+  const state = (seed = 6371) => ({ ...G.Config.defaults(false), seed, res: width, earthReference: true,
     militaryRules: G.Military.validateRules() });
   const record = {
     key, name, builtin: true, state: state(), engineVersion: G.Config.VERSION, rulesVersion: G.HumanRules.VERSION,
@@ -14,7 +14,7 @@
     summary: '首次推演个人地球 · 实测板块、地形与河湖',
     thumb: new URL('data/earth/earth-thumb.png', document.baseURI).href
   };
-  const matches = (value: any) => value === key;
+  const matches = (value: unknown) => value === key;
   async function archive() {
     const saved = await G.WorldStore.earthArchive();
     if (saved) return saved;

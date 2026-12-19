@@ -774,7 +774,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         delete st.creation; if (!st.creation)
         delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
     // 创建向导从当前世界的设置起步：编辑器做出来的世界（带创作底稿与它的地形图）不把底稿和编辑地形带进新世界，新世界照常按设置推演
-    const wizardState = () => { if (!appMain.state || appMain.isBuiltinEarth())
+    const wizardState = () => { if (!appMain.state || appMain.state.earthReference)
         return G.Config.defaults(); const st = JSON.parse(JSON.stringify(appMain.state)); delete st.codeMount; delete st.systemState; delete st.systemResult;
         if (G.PlanetMods) st.codeMount=G.PlanetMods.key;
         delete st.humanEdit; delete st.rivers; delete st.slibs; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (st.creation) {
@@ -811,7 +811,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
         const modStore = (G as typeof globalThis & { ModHost?: { localKey(world: object): string } }).ModHost;
         if (modStore) rec['modLocalKey'] = modStore.localKey(appMain.state);
-        if (appMain.isBuiltinEarth()) rec['builtin'] = true;
+        if (appMain.isBuiltinEarth() && !appMain.state.codeMount) rec['builtin'] = true;
         const next = [rec, ...list.filter((w: { key?: string; engineVersion?: string; rulesVersion?: string | number }) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
         appMain._lastSaveSucceeded = rec['builtin'] ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: Error) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
         if (appMain._lastSaveSucceeded && G.WorldRepository) {
@@ -891,7 +891,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const markers = rec.markers || [], customLabels = rec.customLabels || [], names = rec.names || {};
         const file = Object.assign({ engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion, name: rec.name, note: RESTORE_NOTE, state: rec.state, people: rec.people || [], markers, customLabels, names, evidence: rec.evidence || null, evidencePhotos: G.Evidence ? await G.Evidence.photosFor(rec.evidence) : {}, summary: rec.summary, created: rec.created, exported: Date.now(), ms: rec.ms || null,
             engine: `星球推演 ${APP_VER} · 规则移植自世界生成器 1.4.0.dev164` }, extra || {}, { engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion });
-        return { blob: await G.WorldPackage.encode(file, G.WorldAssets, rec.builtin ? await G.BuiltinEarth.archive() : null), markers, names };
+        return { blob: await G.WorldPackage.encode(file, G.WorldAssets, rec.state.earthReference ? await G.BuiltinEarth.archive() : null), markers, names };
     }
     const secs = (ms: number): number => Math.max(1, Math.round(ms / 1000));
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置

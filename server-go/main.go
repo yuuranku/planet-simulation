@@ -95,11 +95,14 @@ func findSite(flagSite string) (string, error) {
 }
 
 type handler struct {
-	site    string
-	build   []byte
-	handler http.Handler
-	dataDir string
-	dataMu  sync.RWMutex
+	site           string
+	build          []byte
+	handler        http.Handler
+	dataDir        string
+	defaultDataDir string
+	configPath     string
+	lockReason     string
+	dataMu         sync.RWMutex
 }
 
 type cacheControlWriter struct {
@@ -276,6 +279,7 @@ func openBrowser(url string) bool {
 
 func main() {
 	siteFlag := flag.String("site", "", "site 目录路径（默认在 exe 旁或当前目录下查找）")
+	dataDirFlag := flag.String("data-dir", "", "自定义本机存档目录路径（可选，优先于界面设置）")
 	noBrowser := flag.Bool("no-browser", false, "不自动打开浏览器")
 	flag.Parse()
 
@@ -352,13 +356,23 @@ func main() {
 		return
 	}
 
-	dataDir, derr := worldDataDir()
+	dataCfg, derr := resolveWorldDataConfig(*dataDirFlag)
 	if derr != nil {
 		fmt.Printf("本机数据目录不可用（页面将回退浏览器存储）：%v\n", derr)
-		dataDir = ""
+		dataCfg.dataDir = ""
+	} else if dataCfg.dataDir != "" {
+		fmt.Printf("存档目录：%s\n", dataCfg.dataDir)
 	}
 	srv := &http.Server{
-		Handler:           &handler{site: site, build: build, handler: http.FileServer(http.Dir(site)), dataDir: dataDir},
+		Handler: &handler{
+			site:           site,
+			build:          build,
+			handler:        http.FileServer(http.Dir(site)),
+			dataDir:        dataCfg.dataDir,
+			defaultDataDir: dataCfg.defaultDir,
+			configPath:     dataCfg.configPath,
+			lockReason:     dataCfg.lockReason,
+		},
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// 浏览器加载六十多个引擎脚本时复用长连接，Go 默认即支持 HTTP/1.1 keep-alive。

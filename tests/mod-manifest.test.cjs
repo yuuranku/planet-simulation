@@ -441,3 +441,23 @@ test('three and four segment game versions stay distinct',()=>{
     assert.throws(()=>resolve([mod('old',{gameVersions:['1.7.0.*']})],'1.7.11'));
     resolve([mod('wide',{gameVersions:['1.7.*']})],'1.7.11');
 });
+
+test('handbooks cover declared numeric ranges and enumerated generation channels', () => {
+    const read = (file) => fs.readFileSync(path.join(__dirname, '../docs', file), 'utf8').split('\n');
+    const wizard = read('mod接口与字段速查.md');
+    const generation = read('mod-systems.md');
+    for (const [key, spec] of Object.entries(env.ModManifest.SCHEMA)) {
+        if (spec.type !== 'number' && !Object.hasOwn(env.ModManifest.channelFields, key)) continue;
+        const lines = spec.scope === 'wizard' ? wizard : generation;
+        const row = lines.find((line) => line.startsWith('| `' + key + '` |'));
+        assert.ok(row, 'missing rule ' + key);
+        if (spec.type !== 'number') continue;
+        const range = row.split('|')[3].replaceAll(',', '').match(/^\s*(-?\d+(?:\.\d+)?)–(-?\d+(?:\.\d+)?)/);
+        assert.ok(range, key);
+        const [, low, high] = range;
+        assert.ok(spec.validate(low) && spec.validate(high), key);
+        assert.ok(Number(low) < Number(high), key);
+        if (spec.min !== undefined) assert.equal(Number(low), spec.min, key);
+        if (spec.max !== undefined) assert.equal(Number(high), spec.max, key);
+    }
+});

@@ -19,11 +19,13 @@
 | author、license | 可选，各限 100 字符 |
 | description | 可选，限 500 字符 |
 | homepage | 可选，限 512 字符，HTTP/HTTPS 网址，不含账号密码，仅以文本显示 |
-| rules | 可选，以下字段到字符串值的映射，marker 也接受行数组 |
+| rules | 可选，外观、预填或[生成参数](mod-systems.md)到字符串值的映射，marker 也接受行数组 |
+| regions、periods、libraries | 可选，分别声明区域规则、历史阶段、候选资料，详见[世界扩展](mod-systems.md) |
+| system、scope | 可选，指标数组及其作用域。scope 需要同时声明 system |
 
-以上四项创作者信息需非空，不含控制字符，长度按 UTF-16 代码单元计算。
+author、license、description、homepage 提供时需非空，不含控制字符，长度按 UTF-16 代码单元计算。
 
-清单顶层数组和依赖表上限均为 256 项。仅接受数字 schema 1。遇到未知清单字段、规则名或更高 schema 时会拒绝加载并提示检查清单或升级客户端，恢复旧世界时也不会跳过这些检查。示例扩展包依赖教程第二版，另一个可选包存在时优先加载它。
+gameVersions、loadAfter、conflicts 和 requires 各最多 256 项。扩展数组另有限额。仅接受数字 schema 1。遇到未知清单字段、规则名或更高 schema 时会拒绝加载并提示检查清单或升级客户端，恢复旧世界时也不会跳过这些检查。示例扩展包依赖教程第二版，另一个可选包存在时优先加载它。
 
 ```json
 {
@@ -82,6 +84,35 @@
 | `preset.age` | 文明时代（现在是文明纪元第几年） | `classical` 古典时代、`medieval` 中世纪、`preind` 前工业时代、`industrial` 早期工业时代 |
 | `preset.nomad` | 游牧与部落政体占比 | `A` 约 35%、`B` 约 25%、`C` 约 15% |
 
+## 额外预填字段
+
+以下键直接写在 rules 中，无需 preset. 前缀。数值写为十进制字符串，例如 `"radius.radiusKm": "6371"`。玩家可在向导中修改预填值。
+
+| 键 | 含义 | 范围 |
+|---|---|---|
+| `north.areaPercent` | 北极大陆占比 | 0.5–10 |
+| `south.areaPercent` | 南极大陆占比 | 0.5–10 |
+| `star.solarConstantWm2` | 辐照度 | 800–1800 |
+| `radius.radiusKm` | 半径 | 3000–10000 |
+| `day.rotationPeriodHours` | 自转周期 | 6–96 |
+| `orbit.orbitalPeriodDays` | 公转周期 | 60–1200 |
+| `orbit.axialTiltDegrees` | 轴倾角 | 0–90 |
+| `moons.moonCount` | 卫星数 | 0–8，整数 |
+| `plates.plateCount` | 板块数 | 4–32，整数 |
+| `plates.tectonicActivity` | 构造活动 | 0–1 |
+| `land.landPercent` | 陆地占比 | 5–80 |
+| `structure.continentCount` | 大陆核心数 | 3–12，整数 |
+| `culture.civilizationCount` | 文化圈数 | 1–40，整数 |
+| `culture.languageCount` | 语言数 | 1–80，整数 |
+| `culture.religionCount` | 宗教数 | 1–40，整数 |
+| `politics.stateCount` | 国家数量目标 | 1–480，整数 |
+| `nomad.nomadPercent` | 游牧部落占比 | 0–60 |
+| `age.year` | 历史结束年份 | 1800–4840，整数 |
+| `workScale` | 工程规模 | off、modest、normal、grand |
+| `wonderDensity` | 奇观密度 | sparse、normal、rich |
+| `wonderSurvival` | 奇观留存 | low、normal、high |
+| `wonderMyth` | 奇观叙事 | realistic、legend、fantasy |
+
 ## 文件与容量
 
 ZIP 只读入内存。根目录含 mod.json，其余 JSON 文件直接写规则字段。Schema 1 的根目录碎片始终只包含规则，不要放入资料库或资源索引。命名子目录预留给后续格式，当前一律拒绝。文件名以小写字母开头，主名限小写字母、数字和短横线，最多 32 字符，扩展名 .json。禁止重名、子目录、加密、归档注释、流式数据描述符。仅支持存储或 Deflate。逐项核对长度和 CRC。
@@ -96,13 +127,10 @@ ZIP 只读入内存。根目录含 mod.json，其余 JSON 文件直接写规则�
 
 ## 扩展边界
 
-本体的 `ModManifest.SCHEMA` 保存只读字段描述，`capabilities()` 列出键，`describe("preset.day")` 返回匹配描述，`pick(rules,"map","town")` 从已校验规则提取指定作用域，另有 ui 和 wizard。`analyze(items,game)` 返回 rules 与 overrides（name、from、to）。这些是本体接口，模组不能执行代码或注册校验函数。
-
-例如要新增电力供需系统，需要本体先实现发电、消耗与跨地区输电的推演逻辑，明确线程传输、存档迁移和显示方式，再开放受限的设备参数供包作者配置。仅在 JSON 写新字段会被拒绝。
+本体的 `ModManifest.SCHEMA` 保存只读字段描述，`capabilities()` 列出键，`describe("preset.day")` 返回匹配描述，`pick(rules,"map","town")` 从已校验规则提取指定作用域，另有 ui、wizard、poi 和 simulation。`analyze(items,game)` 返回 rules 与 overrides（name、from、to）。这些是本体接口，模组不能执行代码或注册校验函数。
 
 ## 推演边界
 
-Schema 1 仅提供外观和向导预填。外观仅用于显示。预填选项可由玩家修改，最终选择与手动选择相同参数的作用一致。推演算法不读取 modSnapshot。当前不接受公式、脚本或自定义推演逻辑。
+外观只影响显示，向导预填可由玩家修改。[生成参数、区域规则、历史阶段与资料库](mod-systems.md)可改变生成结果。system 计算指标和图层，不写回世界。
 
-
-[世界生成参数、区域规则和自定义图层（草案）](mod-systems.md)
+例如，展示电力供需估算可以用 system。要实现跨区输电、持续保存电网状态等行为，请评估[受限运行时](mod运行时与扩展框架.md)或[可信代码包](代码模组制作与加载.md)。仅在 Schema 1 清单中加入自定义字段会被拒绝。

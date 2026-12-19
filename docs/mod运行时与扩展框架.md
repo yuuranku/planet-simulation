@@ -45,7 +45,7 @@
 
 ## 3. Schema 2 逻辑包格式
 
-单包 JSON 只允许声明式内容；带逻辑模块必须打成 ZIP。ZIP 根目录只能有 `mod.json` 以及 `logic[].file` 明确列出的文件，禁止未声明文件、子目录碎片、远程引用或自动下载。
+下例展示结构，打包前须用实际模块的字节数和 SHA-256 替换占位值。单包 JSON 只允许声明式内容；带逻辑模块必须打成 ZIP。ZIP 根目录只能有 `mod.json` 以及 `logic[].file` 明确列出的文件，禁止未声明文件、子目录碎片、远程引用或自动下载。
 
 ```json
 {
@@ -54,7 +54,7 @@
   "name": "演示计数器",
   "version": "1.0.0",
   "apiVersion": "1.0.0",
-  "gameVersions": ["1.7.0.*"],
+  "gameVersions": ["1.7.11"],
   "requires": {}, "conflicts": [], "loadAfter": [],
   "rules": {},
   "logic": [{
@@ -71,13 +71,15 @@
 }
 ```
 
+计算挂钩使用 `framework: 1` 和 1–48 个 hooks，每项包含 key、mode、code。mode 取 before、after 或 replace。workerOverlay 是 64 位小写十六进制摘要。两者的构建和适用范围见[框架说明](模组框架第一版开发方案.md)。
+
 ### 3.1 字段与限额（全部由程序强制）
 
 | 项 | 规则 |
 | --- | --- |
-| 顶层字段 | 仅 `schema,id,name,version,apiVersion,gameVersions,requires,loadAfter,conflicts,rules,periods,libraries,regions,system,scope,author,description,license,homepage,logic`；未知字段拒绝 |
+| 顶层字段 | 仅 `schema,id,name,version,apiVersion,gameVersions,requires,loadAfter,conflicts,rules,periods,libraries,regions,system,scope,author,description,license,homepage,logic,framework,hooks,workerOverlay`；未知字段拒绝 |
 | 声明式部分 | 与 Schema 1 同一校验器（字段白名单、数值范围、资料/阶段/区域/指标上限） |
-| `logic` | 0–8 个模块；至少要有逻辑模块或非空声明，否则拒绝 |
+| `logic` | 0–8 个模块；至少要有逻辑模块、有效声明、计算挂钩或推演模块摘要，否则拒绝 |
 | 模块 ID | `^[a-z][a-z0-9]*([.-][a-z0-9]+)*$`，≤ 32 字符，包内唯一 |
 | 模块文件 | `^logic/[a-z0-9][a-z0-9-]{0,31}\.wasm$`；不得重复；ZIP 中每个文件都必须被声明 |
 | 单模块字节 | 1–262144（256 KiB）；声明 `bytes` 与实际长度必须相等 |

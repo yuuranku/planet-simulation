@@ -77,7 +77,7 @@ interface MapImportScope {
         if (!(file instanceof Blob) || !file.size || file.size > 128 * 1024 * 1024)
             return Promise.reject(new Error('请选择 128 MB 以内的图片。'));
         return new Promise<any>((resolve, reject) => {
-            const worker = new Worker('app/image-import-worker.js?build=1711-fix9');
+            const worker = new Worker('app/image-import-worker.js?build=1711-fix10');
             let finished = false;
             const done = (error?: unknown, value?: unknown) => { if (finished)
                 return; finished = true; worker.terminate(); signal?.removeEventListener('abort', abort); error ? reject(error) : resolve(value); };
@@ -122,7 +122,7 @@ interface MapImportScope {
             worker.postMessage({ file, grid: { W: grid.W, H: grid.H }, method });
         });
     }
-    async function read(blob: any) {
+    async function read(blob: Blob) {
         const bytes = new Uint8Array(await blob.arrayBuffer()), header = G.TerrainImport.inspectPNG(bytes), decoded = G.PngDecoder.rgba(bytes);
         if (decoded.width !== header.width || decoded.height !== header.height || decoded.bitDepth !== header.bitDepth)
             throw new Error('高度图样本与文件头不一致。');

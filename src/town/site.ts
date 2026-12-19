@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711-fix9', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711-fix10', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
@@ -416,7 +416,7 @@
     return dijkstraJs(n, cost, sources);
   }
   if (typeof self !== 'undefined') (self as any).TownPathKernel = { astar, dijkstra, buildCost, terrainPrep, bindTerrainPrep, bindTerrainPrepFallback, bindTownPaths, bindTownPathsFallback, bindCostKernel, bindCostKernelFallback, ensureTownPathKernel };
-  function astarJs(n: number, cost: any, start: number, goal: number, hScale: number, maxExpand: number = 4e5, canTraverse?: any) {
+  function astarJs(n: number, cost: ArrayLike<number>, start: number, goal: number, hScale: number, maxExpand: number = 4e5, canTraverse?: any) {
     const N = n * n, g = new Float32Array(N).fill(Infinity), from = new Int32Array(N).fill(-1), closed = new Uint8Array(N);
     const heap: any[] = [], hf: any[] = [];
     const gi = goal % n, gj = goal / n | 0;

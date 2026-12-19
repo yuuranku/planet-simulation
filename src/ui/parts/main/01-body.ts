@@ -245,7 +245,7 @@
         toastMain(appMain.noPrefix ? '已关闭国号前缀：后唐帝国显示为唐帝国' : '已恢复国号前缀', 2200);
     };
     const fixedEarthName = (id: any) => appMain.isBuiltinEarth() && /^(plate|river|label|lake):/.test(id);
-    function setName(id: any, value: any) {
+    function setName(id: string, value: string) {
         if (fixedEarthName(id)) return;
         value = (value || '').trim();
         if (id === 'world') {
@@ -366,7 +366,7 @@
     }
     let currentOverlay = '', rendererReady = false;
     function startWorker(overlay = '') {
-        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix9');
+        const next = overlay ? new Worker('core/worker-' + overlay + '.js') : new Worker('core/worker.js?build=1711-fix10');
         if (worker) {
             worker.onmessage = worker.onerror = worker.onmessageerror = null;
             worker.terminate();
@@ -706,6 +706,21 @@
                 st.slibs = G.SpeciesLib.snapshot();
             if (!restore)
                 await G.MapImport.ensureGrid(st);
+            const mount = st.codeMount ?? '';
+            if (mount !== (G.PlanetMods?.key ?? '')) {
+                if (mount && (typeof mount!=='string'|| !/^[a-f0-9]{64}$/.test(mount) || !localStorage.getItem('planet-code-'+mount)))
+                    throw Error('缺少此世界的代码组合 '+mount+'。仍可导出备份，请在代码模组管理器恢复依赖。');
+                const key=G.Config.encode(st);
+                if (!restore || !recordOf(key) || opts?.importedRecord || opts?.creationBuild)
+                    throw Error('请在代码模组管理器切换到 '+(mount||'原版')+' 再打开此世界');
+                const root=new URL(parent.location.href.replace(/\/__mods\/[a-f0-9]{64}\//,'/'));
+                if(!confirm('此世界需要重新载入'+(mount?'已安装的可信代码组合 '+mount:'原版')+'。请确认当前工作已保存。继续？'))
+                    throw Error('已取消切换');
+                sessionStorage.setItem('planet-resume-code',JSON.stringify({key,mount}));
+                parent.location.assign(new URL((mount?'__mods/'+mount+'/':'')+'index.html',root).href);
+                return;
+            }
+            G.PlanetMods?.run('world.prepare',{state:st,restore});
             G.Config.validateState(st);
             const api = (G as typeof globalThis & { ModApi?: {prepareWorld(state:unknown):Promise<string>} }).ModApi;
             const overlay = await api?.prepareWorld(st) ?? '';
@@ -831,6 +846,7 @@
         const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive, runtimeSource } = pendingGeneration.opts || {};
         appMain.state = pendingGeneration.state;
         G.NativeMods?.apply(appMain.state);
+        if (G.PlanetMods && m.systemResult) appMain.state.systemResult=m.systemResult;
         const runtimeUi = (G as typeof globalThis & { ModUi?: { attach(state: unknown, save?: () => unknown, recompute?: () => unknown): void } }).ModUi;
         const reference = pendingGeneration.earthGeography;
         appMain.earthGeography = reference && typeof reference === 'object' ? reference : null;
@@ -874,6 +890,7 @@
             G.Timeline.reset();
         m.cfg = genCfg;
         appMain.data = m;
+        G.PlanetMods?.run('world.ready',{state:appMain.state,app:appMain,message:m,map});
         G.NativeMods?.syncSystems?.(appMain.state?.modSnapshot,m,map,appMain.state);
         G.DeepMap.reset(appMain);
         appMain.magic = m.magic ? G.MagicMap.create(m) : null;

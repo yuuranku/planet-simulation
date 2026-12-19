@@ -186,7 +186,7 @@
         return r === 0 || r === 180 || r === -180 ? Math.abs(r) + '°' : Math.abs(r) + '°' + (r > 0 ? 'E' : 'W');
     }
     const lonTag = () => S.shift ? `-中心${centerLon().replace('°', '')}` : '';
-    function sizes(W: number, H: number, speed?: any, format: string = 'png', selected: number = 0): any[] {
+    function sizes(W: number, H: number, speed?: number, format: string = 'png', selected: number = 0): any[] {
         const limits = imageExport.limits(format);
         const lowMem = Boolean(G.AndroidDownload) || ((navigator as any).deviceMemory ?? 4) < 4;
         const pixels = lowMem && format === 'png' ? Math.min(limits.pixels, 1.5e8) : limits.pixels;
@@ -558,7 +558,7 @@
         const go = $('[data-xp="go"]', dlg);
         go.textContent = goLabel();
         const w = world();
-        const sizeAvailable = S.tab === 'svg' || sizes(w.W, w.H, null, rasterFormat(S.tab)).length > 0;
+        const sizeAvailable = S.tab === 'svg' || sizes(w.W, w.H, undefined, rasterFormat(S.tab)).length > 0;
         go.disabled = !!job || !sizeAvailable || (S.tab === 'topics' && (!S.topics.picked.size || weatherPending()))
             || (S.tab === 'layers' && (!pickedLayers().length || borderLayersPending()));
         dlg.querySelectorAll('.xp-tabs button').forEach((b: any) => { b.disabled = !!job; });
@@ -814,7 +814,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711-fix9');
+        const worker = new Worker('app/export-worker.js?build=1711-fix10');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {

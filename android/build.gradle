@@ -39,6 +39,7 @@ def copySite = tasks.register('copySite', Sync) {
     into layout.buildDirectory.dir('generated/site-assets/site')
     exclude 'engine/app/parts/**', 'engine/core/parts/**', 'engine/core/history/parts/**', 'engine/town/lab/**'
     filteringCharset = 'UTF-8'
+    from('../site') { include '**/*.html'; into 'original-pages' }
     filesMatching(["engine/citygen/index.html","engine/globe/globe.html"]) {
         filter { String line -> line.replace('<head>', '<head><script src="/native-download.js"></script>') }
     }

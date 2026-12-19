@@ -12,11 +12,12 @@
         w.M = GWor.MagicField.build(w, magic, magicSeed(w.cfg));
     }
     // 先用自然水系选址。程序地形只塑形一次，手绘河流在最终地形上汇流。
-    function naturalWorld(P: any, cfg: any, progress: any, earthReference: any, procedural: any) {
+    function naturalWorld(P: any, cfg: any, progress: any, earthReference: any, procedural: boolean) {
         const climate = stageConfig(cfg,'c'), hydro = stageConfig(cfg,'t');
         const sculpt = procedural && cfg.magic?.enabled && cfg.magic.terrain;
         const K = GWor.Climate.simulate(P, climate, progress);
         const Cl = GWor.Climate.derive(P, K, climate, progress);
+        GWor.PlanetMods?.run('climate',{P,Cl,K,cfg});
         const Hy = GWor.Hydro.simulate(P, Cl, sculpt && hydro.riverEdits?.length ? { ...hydro, riverEdits: null } : hydro, progress);
         const riverNames = earthReference && applyEarthRivers(P, Hy, earthReference.geo, cfg.radius);
         const fields: any = { P, K, Cl, Hy, cfg };
@@ -74,6 +75,7 @@
             post({ type: 'progress', stage, f: a + (b - a) * (f - begin) / (end - begin) });
         };
         // 专题图单独重摇：各推演阶段可用独立的种子偏移（rolls），上游阶段不变，下游随之重算
+        GWor.PlanetMods?.run('world.generate',{cfg});
         const cfgAt = (k: string) => stageConfig(cfg, k);
         const authored = !earthReference && creation?.buildMode === 'authored';
         const vacant=!authored&&!GWor.HumanRules.species(cfg).length;
@@ -82,6 +84,7 @@
             cfg = { ...cfg, authoredPresent: true };
         let P = earthReference ? GWor.TerrainImport.build(cfgAt('t'), { ...earthReference, surveyed: true }, progress)
             : GWor.Planet.build(cfgAt('t'), progress, terrainRaster);
+        GWor.PlanetMods?.run('terrain',{P,cfg});
         const fixedPlates = earthReference && applyEarthPlates(P, earthReference.plate);
         const heightProgram = cfg.modPrograms?.length ? GWor.ModManifest.compilePrograms(cfg.modPrograms)['terrain.delta'] : null;
         if (heightProgram) {
@@ -170,6 +173,7 @@
             post({ type: 'terrainPreview', width: w, height: h, pixels }, [pixels.buffer]);
         }
         let { fields: nextWorld, riverNames } = naturalWorld(P,cfg,progress,earthReference,sculptable);
+        GWor.PlanetMods?.run('geography',nextWorld);
         // 编辑稿只覆盖物理高程，纯人文草稿不影响原生地形。
         if (!earthReference && !authored && creation?.overlayTerrain && creationFull?.currentElevation) {
             progress('地形 · 载入编辑后的地势', 0.9);
@@ -213,6 +217,7 @@
         }
         Cl.Ts = null;
         Cl.Ps = null; // 释放全分辨率四季场
+        GWor.PlanetMods?.run('history.complete',nextWorld);
         nextWorld.generationMs = Date.now() - t0;
         if (!authored && !vacant && creation && creationFull)
             nextWorld = GWor.CreationFinalize.apply(nextWorld, creation, creationFull, !!creation.recomputeAutoHuman, provincePlan);
@@ -759,6 +764,7 @@
         const myWorldGen = ++worldGen;
         // 地图先就绪：栅格瓦片不依赖覆盖层，越早发 ready 越早开始渲染
         post({
+            ...(cfg.codeMount ? {systemResult:cfg.systemState} : {}),
             type, id, worldGen: myWorldGen, W: P.W, H: P.H, info, modCells, modVisuals: cfg.modVisuals, stats: Cv.stats, pal, topicAnchors: topicAnchors(Cv),
             magic: nextWorld.M ? magicView(nextWorld.M) : null,
             species: Cv.speciesLibraries.map((s: any) => ({ ...s, name: s.label })), forts: Cv.forts,

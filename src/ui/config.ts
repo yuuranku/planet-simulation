@@ -219,6 +219,7 @@
         for (const q of Q)
             a[q.id] = q.d;
         return {
+            ...(G.PlanetMods ? {codeMount:G.PlanetMods.key}:{}),
             a, seed: (Math.random() * 1e9) | 0, res: null, tv: TERRAIN_V, sv: SOIL_V, cv: CLIMATE_V, hv: HISTORY_V,
             popMode: 'env', popLo: null, popHi: null,
             climateCustom: false, tempBias: 0, moisture: 1, custom: {},
@@ -629,6 +630,12 @@
                 out.terrainPatches = tp.validate(patches);
             }
         }
+        if(G.PlanetMods){
+            out.codeMount=G.PlanetMods.key;
+            out.hasModPrograms=true;
+            out.systemState=structuredClone(st.systemState??{});
+            G.PlanetMods.run('config',{state:st,cfg:out});
+        }
         return out;
     }
     // 声明式规则与运行时事务写入共用同一张表，避免两边字段映射漂移。
@@ -736,7 +743,7 @@
                 return '{' + Object.keys(value).sort().filter(k => value[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}';
             return JSON.stringify(value === undefined ? null : value);
         }
-        const data = stable({ ...(st.modLock ? {modLock:st.modLock} : {}), ...(st.modSnapshot?.length ? { modSnapshot: st.modSnapshot } : {}), ...(st.modRuntime ? { modRuntime: st.modRuntime } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
+        const data = stable({ ...(st.codeMount ? {codeMount:st.codeMount,systemState:st.systemState} : {}), ...(st.modLock ? {modLock:st.modLock} : {}), ...(st.modSnapshot?.length ? { modSnapshot: st.modSnapshot } : {}), ...(st.modRuntime ? { modRuntime: st.modRuntime } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
         let a = 2166136261, b = 2246822519;
         for (let i = 0; i < data.length; i++) {
             const n = data.charCodeAt(i);
@@ -917,7 +924,7 @@
         return st;
     }
     // 选项查找：含只为旧存档保留的档位（问卷只显示 q.o）
-    function optOf(q: any, v: string) { return q.o.find((x: any) => x[0] === v) || null; }
+    function optOf(q: {o:string[][]}, v: string) { return q.o.find((x: string[]) => x[0] === v) || null; }
     // 用旧存档的设置重新打开问卷时，把旧档位换成新问卷里对应的档位（重新推演会生成新世界，原存档不变）
     G.Config = { TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, tileKey, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
 })(window);

@@ -68,9 +68,16 @@ public final class MainActivity extends Activity {
         super.onCreate(state);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
         WebViewAssetLoader.AssetsPathHandler assets = new WebViewAssetLoader.AssetsPathHandler(this);
+        ModFiles mods = new ModFiles(this);
         assetLoader = new WebViewAssetLoader.Builder().addPathHandler("/", path -> {
             if (path.contains("..") || path.contains("\\")) return missing();
             if (path.isEmpty()) path = "index.html";
+            if (path.startsWith("__mods/")) {
+                String[] parts = path.split("/", 3);
+                if (parts.length != 3) return missing();
+                WebResourceResponse response = mods.serve(parts[1], parts[2], mime(parts[2]));
+                return response == null ? missing() : response;
+            }
             WebResourceResponse response = assets.handle(path.equals("native-download.js") ? path : "site/" + path);
             if (response == null || response.getData() == null) return missing();
             response.setMimeType(mime(path));
@@ -124,6 +131,7 @@ public final class MainActivity extends Activity {
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         webView.addJavascriptInterface(downloadBridge, "AndroidDownload");
+        webView.addJavascriptInterface(mods, "AndroidModFiles");
         webView.addJavascriptInterface(worldDataBridge, "AndroidWorldData");
         webView.setWebViewClient(new LocalClient());
         webView.setWebChromeClient(new ChromeClient());

@@ -71,7 +71,7 @@
         <p>只影响新建世界。关闭将放弃未保存的更改。</p></section>
         <div class="mc-index"><input type="search" aria-label="搜索模组" placeholder="搜索名称或 ID">
         <small>状态　位次　名称与版本　／　排序</small><main></main></div>
-        <aside><button id="mcHelp" aria-controls="mcGuide" aria-expanded="false">使用帮助</button>
+        <aside><button id="mcCode">代码模组</button><button id="mcHelp" aria-controls="mcGuide" aria-expanded="false">使用帮助</button>
         <div id="mcDetail"></div>      <div id="mcGuide" hidden>
         <strong>第一次使用</strong>
         <ol>
@@ -106,6 +106,10 @@
         if (!node) throw Error('缺少模组控件 '+s);
         return node;
     }
+    el('#mcCode').onclick = () => {
+        const href = host.location.href.replace(/\/__mods\/[a-f0-9]{64}\//, '/');
+        host.location.assign(new URL('mods.html',href).href);
+    };
     el('#mcHelp').onclick = () => {
         const guide = el('#mcGuide');
         guide.hidden = !guide.hidden;

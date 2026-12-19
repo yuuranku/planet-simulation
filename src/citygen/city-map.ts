@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711-fix9', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711-fix10', document.baseURI));
                     worker.onmessage = event => {
                         workerCrashCount = 0;
                         const job = pending.get(event.data.id);
@@ -300,7 +300,7 @@ interface CityMapCreateOptions {
                 const plan = saved.cityPlan, points = [...plan.walls.flat(), ...plan.innerWalls.flat(),
                     ...[...plan.buildings, ...plan.landmarks, ...plan.towers, ...plan.plazas, ...plan.barbicans, ...plan.moats]
                         .flatMap(item => item.compoundPoints || item.plotPoints || item.points),
-                    ...plan.gates.flatMap((gate: any) => gate.towers.flat()), ...(plan.fortress?.clearancePoints || [])];
+                    ...plan.gates.flatMap((gate: {towers:unknown[][]}) => gate.towers.flat()), ...(plan.fortress?.clearancePoints || [])];
                 if (!points.length)
                     points.push(recipe.location);
                 bounds = { west: Infinity, east: -Infinity, north: Infinity, south: -Infinity };

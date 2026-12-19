@@ -112,7 +112,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const line = (pts: any, color: any, width: any, dash?: any) => {
             if (pts.length < 2)
                 return;
-            const path: any = new Path2D();
+            const path = new Path2D() as Path2D & {west:number;east:number};
             G.MapView.traceLine(path, pts.flat(), W);
             c.save();
             for (const k of mv.lineCopies(path.west, path.east)) {
@@ -775,7 +775,9 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
     // 创建向导从当前世界的设置起步：编辑器做出来的世界（带创作底稿与它的地形图）不把底稿和编辑地形带进新世界，新世界照常按设置推演
     const wizardState = () => { if (!appMain.state || appMain.isBuiltinEarth())
-        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(appMain.state)); delete st.humanEdit; delete st.rivers; delete st.slibs; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (st.creation) {
+        return G.Config.defaults(); const st = JSON.parse(JSON.stringify(appMain.state)); delete st.codeMount; delete st.systemState; delete st.systemResult;
+        if (G.PlanetMods) st.codeMount=G.PlanetMods.key;
+        delete st.humanEdit; delete st.rivers; delete st.slibs; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; if (st.creation) {
         delete st.creation;
         delete st.terrainInput;
     } return st; };
@@ -802,6 +804,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     async function saveWorld(silent = true, replacesKey?: string, earthArchive?: Blob, importedRecord?: Record<string, unknown>) {
         if (!appMain.data || !appMain.state)
             return;
+        G.PlanetMods?.run('world.save',{state:appMain.state,app:appMain});
         const key = G.Config.encode(appMain.state), list = loadSaved(), s = appMain.data.stats;
         const existing = importedRecord || recordOf(replacesKey || key, list);
         const rec: Record<string, unknown> = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state, names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: appMain.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: appMain.people, name: appMain.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
@@ -1420,6 +1423,15 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         });
         // 启动后静默扫描孤儿数据（只统计不删除），不阻塞首屏。
         void scanOrphansQuietly();
+        let resumeKey='';
+        try {
+            const resume=JSON.parse(sessionStorage.getItem('planet-resume-code')||'null');
+            if (resume && resume.mount===(G.PlanetMods?.key??'') && typeof resume.key==='string') {
+                sessionStorage.removeItem('planet-resume-code');
+                resumeKey=resume.key;
+            }
+        } catch { /* Storage disabled, use the normal home screen. */ }
+        if (resumeKey && appMain.openWorldKey(resumeKey,{})) return;
         if (G.BuiltinEarth.matches(location.hash.slice(1))) {
             const rec: any = recordOf(G.BuiltinEarth.record.key);
             await generate(stateOf(rec), { name: rec.name });

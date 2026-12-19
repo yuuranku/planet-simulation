@@ -488,7 +488,7 @@
                 MAX_MEMORY_PAGES: 64, MAX_INTENTS: 64, MAX_STATE_BYTES: 16384, MAX_ENTITIES: 256, RUN_TIMEOUT_MS: 1500,
             }),
             capabilities, lockFor, prepareWorld, workerFor, validate, validate2, resolve, analyze, unpack: async (bytes: Uint8Array) => (await unpackWithFiles(bytes)).mod,
-            unpackWithFiles, packageSchema, metricPackages, evaluatePackages, moduleBytes, sha256, digestBytes, stable,
+            zipEntries, readEntry, unpackWithFiles, packageSchema, metricPackages, evaluatePackages, moduleBytes, sha256, digestBytes, stable,
         }),
     });
 })(globalThis);

@@ -154,7 +154,8 @@
             }
             return base;
         }
-        function stepCR(y: any, gf: any) {
+        function stepCR(y: number, gf: any) {
+            G.PlanetMods?.run('history.stage',{year:y,regions:RPol,owner,human,terrain:opt.fullTerrain,cfg:opt.fullTerrain.cfg});
             const assimilation=periodValueAt('culture.assimilation',y,opt.fullTerrain.cfg.assimilationMultiplier??1);
             const spread=periodValueAt('religion.spread',y,opt.fullTerrain.cfg.spreadMultiplier??1);
             const started = Date.now();

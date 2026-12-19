@@ -1,0 +1,68 @@
+#modCenter {
+  --mc-bg:var(--coal,var(--plate,#101114));
+  --mc-panel:var(--console,var(--plate-2,#18191c));
+  --mc-fg:var(--type,var(--ink,#eee));
+  --mc-line:var(--soft-rule,var(--rule,#444));
+  --mc-key:var(--signal,var(--survey,#e46c3b));
+  margin:auto;padding:0;width:min(1260px,96vw);height:min(820px,94dvh);
+  max-width:100%;max-height:100%;box-sizing:border-box;
+  background:var(--mc-bg);color:var(--mc-fg);border:1px solid var(--mc-line);
+  font:14px/1.55 var(--font,var(--sans,system-ui));color-scheme:dark;
+}
+html[data-theme="light"] #modCenter{color-scheme:light}
+#modCenter[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
+#modCenter::backdrop{background:rgb(0 0 0/.58)}
+#modCenter *{box-sizing:border-box;min-width:0}
+#modCenter [hidden]{display:none}
+#modCenter header,#modCenter footer{position:static;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:12px;border-bottom:1px solid var(--mc-line)}
+#modCenter footer{display:block;border-top:1px solid var(--mc-line);max-height:16vh;overflow:auto;overflow-wrap:anywhere}
+#modCenter header strong{font-size:18px;margin-right:auto}
+#modCenter :is(button,input,select){background:var(--raised,var(--plate-3,var(--mc-panel)));color:inherit;border:1px solid var(--rule-2,var(--mc-line));border-radius:0;font:inherit;padding:6px 9px;max-width:100%}
+#modCenter button{cursor:pointer}
+#modCenter button:hover,#modCenter button[aria-pressed=true]{border-color:var(--mc-key)}
+#modCenter button[aria-pressed=true]{box-shadow:inset 3px 0 var(--mc-key)}
+#modCenter button:disabled{opacity:.45;cursor:default}
+#modCenter #mcSave{background:var(--mc-fg);color:var(--mc-bg);font-weight:bold}
+#modCenter .mc-grid{display:grid;grid-template-columns:210px minmax(0,1fr) minmax(260px,31%);min-height:0}
+#modCenter :is(section,aside,.mc-index){display:block;position:static;background:var(--mc-panel);padding:14px;overflow:auto;border-right:1px solid var(--mc-line)}
+#modCenter section button{margin:4px 2px}
+#modCenter :is(select,input){display:inline-block;width:100%;margin:10px 0}
+#modCenter small,#modCenter section p{display:block;color:var(--secondary,var(--ink-2,currentColor));font:12px/1.6 var(--mono,monospace);overflow-wrap:anywhere}
+#mcTotal{display:block;font:44px/1.2 var(--mono,monospace)}
+#modCenter main{display:block;position:static;background:var(--inset,var(--ground,var(--mc-bg)));margin:10px 0;overflow:visible}
+#modCenter article{display:flex;align-items:center;gap:4px;padding:6px 0;border-bottom:1px solid var(--mc-line)}
+#modCenter .mc-name{flex:1;text-align:left;overflow-wrap:anywhere}
+#modCenter aside{overflow-wrap:anywhere}
+#modCenter aside p{margin:9px 0;padding-bottom:7px;border-bottom:1px solid var(--mc-line)}
+#mcDetail p:first-child{font-weight:bold;font-size:16px}
+#mcDetail i{display:inline-block;vertical-align:middle;margin-left:6px;width:20px;height:20px;border:1px solid currentColor}
+#mcDetail .mc-marker{display:grid;width:90px;background:#e4e4e4;outline:1px solid var(--mc-line);grid-template-columns:repeat(9,10px);grid-auto-rows:10px}
+#modCenter option{background:var(--mc-panel);color:inherit}
+#modCenter footer{border-bottom:0}
+#modCenter .mc-grid aside{border-right:0}
+#mcGuide ol{padding-left:22px;list-style:decimal}
+@media(max-width:930px){
+  #modCenter .mc-grid{grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;overflow:auto}
+  #modCenter section{grid-column:1/-1;border-bottom:1px solid var(--mc-line)}
+  #modCenter section :is(b,small,select){display:inline-block;width:auto;font-size:14px;margin:0 4px}
+  #modCenter section p{margin:0}
+  #modCenter :is(section,aside,.mc-index){overflow:visible;padding:8px}
+}
+@media(max-width:680px),(max-height:540px){
+  #modCenter[open],#modCenter .mc-grid{display:block;overflow:auto}
+  #modCenter header{padding:7px}
+  #modCenter button{min-height:36px;padding:5px}
+  #modCenter footer{position:sticky;bottom:0;background:var(--mc-bg)}
+}
+@media (max-width:820px) and (min-height:541px), (max-width:820px) and (orientation:portrait) {
+  .ob-foot .libs:has(#openNativeMods){display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));width:100%;gap:4px}
+  .ob-foot .libs:has(#openNativeMods) button{margin:0;padding:0 2px;min-height:44px;gap:4px;justify-content:center;min-width:0}
+}
+@media (orientation:landscape) and (max-height:540px) {
+  .ob-foot:has(#openNativeMods){gap:0;padding-inline:4px}
+  .ob-foot:has(#openNativeMods) .link{margin-left:0}
+  .ob-foot .libs:has(#openNativeMods){display:grid;flex:1;min-width:0;grid-template-columns:repeat(4,minmax(0,1fr));height:100%}
+  .ob-foot .libs:has(#openNativeMods) button{margin:0;padding:0;min-width:0;justify-content:center;white-space:nowrap}
+  .ob-foot .libs:has(#openNativeMods) :is(.g,span){display:none}
+  .ob-foot .libs:has(#openNativeMods) b{letter-spacing:0}
+}

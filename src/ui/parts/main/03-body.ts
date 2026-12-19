@@ -83,7 +83,7 @@ interface Window {
         if (i === undefined)
             return;
         const v = e.target.value.trim(), d = appMain.data;
-        const ci = d.cities.findIndex((c: any) => c.name === v);
+        const ci = d.cities.findIndex((c: { name: string }) => c.name === v);
         if (ci < 0) {
             tools.route[+i] = null;
             invalidateRoute();
@@ -870,7 +870,9 @@ interface Window {
             }
         };
     })();
-    const canPick = () => typeof window.showSaveFilePicker === 'function';
+    // Android WebView can expose the desktop pickers but abort before opening a dialog.
+    const nativeWorldFiles = () => Boolean((window as Window & { AndroidDownload?: unknown }).AndroidDownload);
+    const canPick = () => !nativeWorldFiles() && typeof window.showSaveFilePicker === 'function';
     const FILE_TYPES = [{ description: '星球推演世界文件', accept: { 'application/zip': ['.zip'] } }];
     function safeWorldFileName(name: string): string {
         const cleaned = String(name || '世界').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim();
@@ -938,13 +940,13 @@ interface Window {
                 if (e.name === 'AbortError')
                     return false; // 用户取消
                 download(blob, safeName);
-                if (!(window as any).AndroidDownload)
+                if (!nativeWorldFiles())
                     toastMain(`当前环境不允许选择保存位置（例如页面嵌在其他页面中），已下载到浏览器默认的下载文件夹；在新标签页打开本页即可自选位置。${tail}`, 8000);
                 return true;
             }
         }
         download(blob, safeName);
-        if (!(window as any).AndroidDownload)
+        if (!nativeWorldFiles())
             toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
         return true;
     }
@@ -1263,7 +1265,7 @@ interface Window {
     appMain.renderFileInfo = renderFileInfo;
     // 导入：能拿到文件句柄时（showOpenFilePicker）关联保存位置。
     async function pickImport() {
-        if (typeof window.showOpenFilePicker === 'function') {
+        if (!nativeWorldFiles() && typeof window.showOpenFilePicker === 'function') {
             try {
                 const [h] = await window.showOpenFilePicker({ types: FILE_TYPES, id: 'planet-world' });
                 if (h)
@@ -1696,7 +1698,7 @@ interface Window {
         if (act === 'import')
             pickImport();
         if (act === 'wizard')
-            G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true);
+            G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true, false, G.NativeMods?.selection?.());
         if (act === 'reseed' && appMain.state) {
             if (appMain.isBuiltinEarth()) {
                 const record = recordOf(G.BuiltinEarth.record.key);
@@ -1915,7 +1917,7 @@ interface Window {
                 return ok;
             },
             renameWorld: renameSavedWorld,
-            createWorld: () => G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true)
+            createWorld: () => G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true, false, G.NativeMods?.selection?.())
         });
         // 启动后静默扫描孤儿数据（只统计不删除），不阻塞首屏。
         void scanOrphansQuietly();

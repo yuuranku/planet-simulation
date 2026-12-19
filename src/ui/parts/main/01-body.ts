@@ -1,6 +1,6 @@
     'use strict';
     const mainDollar = (id: string): any => document.getElementById(id);
-    const escMain = (x: any) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
+    const escMain = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
     const fmtPopMain = (n: number) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const SEASON_OVERLAYS = [['wind', '风向'], ['pressure', '气压'], ['currents', '冷暖洋流'], ['srivers', '季节河流']];
@@ -365,7 +365,7 @@
             toastMain(error.message, 9000);
     }
     function startWorker() {
-        worker = new Worker('core/worker.js?build=1711r8');
+        worker = new Worker('core/worker.js?build=1711mods4');
         worker.onmessage = (e: MessageEvent) => onMsg(e.data);
         worker.onerror = (e: ErrorEvent) => failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
         worker.onmessageerror = () => failWorkerPending(new Error('推演线程消息反序列化失败'));
@@ -831,6 +831,7 @@
             appMain._worldGen = m.worldGen;
         const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, earthArchive } = pendingGeneration.opts || {};
         appMain.state = pendingGeneration.state;
+        G.NativeMods?.apply(appMain.state);
         const reference = pendingGeneration.earthGeography;
         appMain.earthGeography = reference && typeof reference === 'object' ? reference : null;
         appMain.historyShore = appMain.earthGeography ? (() => {

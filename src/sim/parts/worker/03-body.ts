@@ -651,7 +651,7 @@
                     adj.get(kk).push(s);
                 }
             }
-            const used = new Uint8Array(segs.length), out: any[] = [];
+            const used = new Uint8Array(segs.length), out: Float32Array[] = [];
             for (let s0 = 0; s0 < segs.length; s0++) {
                 if (used[s0])
                     continue;
@@ -766,7 +766,7 @@
         const myWorldGen = ++worldGen;
         // 地图先就绪：栅格瓦片不依赖覆盖层，越早发 ready 越早开始渲染
         post({
-            type, id, worldGen: myWorldGen, W: P.W, H: P.H, info, stats: Cv.stats, pal, topicAnchors: topicAnchors(Cv),
+            type, id, worldGen: myWorldGen, W: P.W, H: P.H, info, modVisuals: cfg.modVisuals, stats: Cv.stats, pal, topicAnchors: topicAnchors(Cv),
             magic: nextWorld.M ? magicView(nextWorld.M) : null,
             species: Cv.speciesLibraries.map((s: any) => ({ ...s, name: s.label })), forts: Cv.forts,
             ...(reuseGeography ? { reuseGeography: true } : {

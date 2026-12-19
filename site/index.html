@@ -12,8 +12,9 @@
   <link rel="stylesheet" href="app/home.css?v=1711r9">
   <link rel="stylesheet" href="app/android.css?v=1703r1">
   <script src="app/viewport.js?v=1703r2"></script>
-  <script defer src="app/planet.js?v=1711"></script>
-  <script defer src="app/site.js?v=1711r9"></script>
+  <script defer src="app/planet.js?v=1711mods4"></script>
+  <script defer src="app/site.js?v=1711mods4"></script>
+  <link rel="stylesheet" href="engine/app/mod-manager.css?build=1711mods4">
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -293,6 +294,7 @@
 
       <footer class="ob-foot">
         <nav class="libs" aria-label="生成素材库">
+          <button type="button" id="openNativeMods"><b>模组管理</b><span id="modCount">—</span></button>
           <button type="button" data-sheet="library"><svg class="g" aria-hidden="true"><use href="#g-dots"/></svg><b>文化库</b><span data-count="library">—</span></button>
           <button type="button" data-sheet="religions"><svg class="g" aria-hidden="true"><use href="#g-radial"/></svg><b>宗教库</b><span data-count="religions">—</span></button>
           <button type="button" data-sheet="species"><svg class="g" aria-hidden="true"><use href="#g-head"/></svg><b>种族库</b><span data-count="species">—</span></button>

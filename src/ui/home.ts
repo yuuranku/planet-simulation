@@ -44,7 +44,7 @@ interface Window {
                     ['city.suburb', '城外街区', 'sel', [['auto', '自动'], ['ribbon', '关厢：城门外沿大道'], ['none', '不设']]]]]];
     };
     const getP = (o: any, path: string) => path.split('.').reduce((a: any, k: string) => a == null ? a : a[k], o);
-    const setP = (o: any, path: string, v: any) => { const ks = path.split('.'); let a = o; for (let i = 0; i < ks.length - 1; i++)
+    const setP = (o: any, path: string, v: unknown) => { const ks = path.split('.'); let a = o; for (let i = 0; i < ks.length - 1; i++)
         a = a[ks[i]] = a[ks[i]] || {}; a[ks[ks.length - 1]] = v; };
     const xOf = (l: any) => window.CultureExt ? window.CultureExt.ext(JSON.parse(JSON.stringify(l))) : null;
     const SEL_KEY = 'planet-culture-selection-v1', CUSTOM_KEY = 'planet-culture-custom-v1', OVR_KEY = 'planet-culture-override-v1';
@@ -458,12 +458,12 @@ interface Window {
             $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`;
             G.RelLib.load().then(() => { $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`; });
         }
-        $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; name?: string; state: { seed: number }; ms?: number; summary?: string; key?: string }, i: number) => {
+        $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; name?: string; state: { seed: number; modSnapshot?: {id:string;version:string}[] }; ms?: number; summary?: string; key?: string }, i: number) => {
             const isCurrent = !!(w.builtin || hooks.currentRecord(w));
             const wThumb = safeThumb(w.thumb, !!w.builtin);
             return `<div class="wcard"${isCurrent ? '' : ' data-old-ver="1"'}><div class="wthumb">${wThumb ? `<img src="${wThumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
       <div class="wbody"><span class="badge">${w.builtin ? (w.updated ? '个人地球 · 已保存' : '地球 · 待推演') : hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${i}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
-      <p class="wmeta">${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
+      <p class="wmeta">${Array.isArray(w.state.modSnapshot) && w.state.modSnapshot.length ? '模组 · ' + esc(w.state.modSnapshot.map((m) => m?.id + '@' + m?.version).join(' / ')) + '<br>' : ''}${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
       <p class="wfile" data-fileinfo="${esc(w.key)}" hidden>世界文件：<b></b></p>
       <button class="wlink" data-open="${i}">打开世界地图 ↗</button></div>
       <div class="wfoot"><button data-settings="${i}">查看生成设置</button><button data-export="${i}">${w.builtin ? "导出地球存档" : "保存到文件"}</button>${w.builtin ? '' : `<button class="danger" data-delete="${i}">删除世界</button>`}</div></div>`;

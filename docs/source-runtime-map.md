@@ -12,7 +12,7 @@
 | 城市生成 | `src/town/*.ts`（含 `lab/`）；`src/citygen/*.ts` | `site/engine/town/*.js`、`site/engine/citygen/*.js` 与 `assets/*.js` | `npm run build:ts`；`town-worker.js` 头部与 `town-lab.js` 由 `build:town-worker` / `build:town-lab` 生成 |
 | 三维地球 | `src/globe/*.js`（ES 模块） | `site/engine/globe/globe-bundle.js` | `npm run build:globe` |
 | 世界存档打包 | `src/world-package.ts` | `site/engine/app/world-package.js`（IIFE） | `npm run build:world-package` |
-| 根目录小模块 | `src/naming.ts`、`src/life-text.ts`、`src/life-story.ts`、`src/viewport.ts`、`src/native-download.ts`、`src/coast-field.ts`、`src/coast-noise.ts`、`src/map-image-export.ts`、`src/map-layer-export.ts`、`src/kernels/noise-core.ts` | `site/engine/core/*.js`、`site/engine/app/*.js`、`site/app/viewport.js`、`android/assets/native-download.js` | `npm run build:ts` |
+| 根目录小模块 | `src/mod-manifest.ts`、`src/naming.ts`、`src/life-text.ts`、`src/life-story.ts`、`src/viewport.ts`、`src/native-download.ts`、`src/coast-field.ts`、`src/coast-noise.ts`、`src/map-image-export.ts`、`src/map-layer-export.ts`、`src/kernels/noise-core.ts` | `site/engine/core/*.js`、`site/engine/app/*.js`、`site/app/viewport.js`、`android/assets/native-download.js` | `npm run build:ts` |
 | Rust 内核 | `src/terrain-analysis/src/*.rs`（`cdylib`，目标 `wasm32-unknown-unknown`）；契约 `src/rust-kernel/kernel-abi.ts`（仅类型契约，无运行输出） | `site/engine/app/terrain-analysis.wasm` | `npm run build:wasm` |
 
 `npm run build:all` 一键执行上面除 WASM 外的全部构建（逐文件转译 + 三个分段拼装 + town 头部/lab + globe + world-package）。`npm run check:types` 对全部 TS 源码做严格模式类型检查。

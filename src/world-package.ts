@@ -25,6 +25,7 @@ interface Resource extends Asset {
 }
 
 interface WorldState {
+    modSnapshot?: unknown[];
     earthReference?: boolean;
     engine?: string;
     terrainInput?: { asset: Asset; source?: { asset: Asset } };

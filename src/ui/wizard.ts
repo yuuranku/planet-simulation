@@ -19,9 +19,10 @@ interface WizardScope {
     'use strict';
     const { Q, PAGES } = G.Config;
     const $ = (id: string): any => document.getElementById(id);
-    const esc = (value: any) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
+    const esc = (value: unknown) => String(value).replace(/[&<>"']/g, (c: string) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' } as Record<string, string>)[c]);
     let st: any = null, page = -2, mapMode = false, onDone: any = null;
     const BLANK_SIZE = -3;
+    let selectMods: ((state: typeof st) => void) | undefined;
     let blankState: any, geographyOnly = false;
     // 世界名字：三种起点的界面最上面都有一栏，可自己填，也可点骰子从文化库的地名里随机抽一个；留空则沿用推演自动起的名字
     const NAME_TRIM = /(地区|平原|高原|山地|盆地|河谷|谷地|草原|荒原|半岛|海岸|湿地|荒野|峡地|旷原|牧野|林原|戈壁|沙海|沙漠|荒漠|环礁|丘陵|台地|高地|低地|山脉|雨林|森林|冰原|峡湾|海峡|海湾|三角洲|绿洲|林地|冻原|苔原|火山|雪原|沼泽|群岛|列岛|诸岛|岛|湾|岬)$/;
@@ -54,7 +55,8 @@ interface WizardScope {
         for (const id of ['wizNext', 'wizPrev', 'wizRandom', 'wizSaved'])
             $(id).disabled = value;
     }
-    function open(state: any, done: any, _closable: unknown, resume: any) {
+    function open(state: any, done: any, _closable: unknown, resume: any, chooseMods?: typeof selectMods) {
+        selectMods = chooseMods;
         G.MapImport.cancel(st);
         blankState = null;
         geographyOnly = false;
@@ -451,7 +453,10 @@ interface WizardScope {
             const source = e.target.closest('[data-world-source]');
             if (source) {
                 if (source.dataset.worldSource === 'blank') {
-                    blankState ||= G.Config.defaults();
+                    if (!blankState) {
+                        blankState = G.Config.defaults();
+                        selectMods?.(blankState);
+                    }
                     page = BLANK_SIZE;
                     draw();
                     $('wizBody').scrollTop = 0;
@@ -469,6 +474,7 @@ interface WizardScope {
                     delete st.terrainInput;
                     delete st.creation;
                 }
+                selectMods?.(st);
                 page = mapMode ? -1 : 0;
                 draw();
                 $('wizBody').scrollTop = 0;

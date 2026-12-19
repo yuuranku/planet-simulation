@@ -143,6 +143,41 @@ const output = path.resolve('.local/diagnostics-review', process.env.DIAG_RUN ||
         assert.ok(report.rows.some(r => r.code === 'WORLD_DOWNLOAD'));
         fs.writeFileSync(file + '.offline.txt', describe(data, '.local/symbols'));
         fs.writeFileSync(path.join(output, 'retry-events.json'), JSON.stringify(finalRows, null, 2));
+        // Exercise the upstream full-pack path against the same world.
+        const packInfo = await frame.evaluate(async () => {
+            const pack = await app.exportWorldPack();
+            const schema = await WorldPackage.peekSchema(pack.blob);
+            const data = new DataTransfer();
+            data.items.add(new File([pack.blob], 'review.planet-pack.zip', { type: 'application/zip' }));
+            const input = document.querySelector('#importFile');
+            input.files = data.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+            return { schema, size: pack.blob.size };
+        });
+        assert.equal(packInfo.schema, 'planet-world-pack');
+        assert.ok(packInfo.size > 0);
+        await frame.waitForFunction(() => window.app?.data?.info?.fromWorldPack, null, { timeout: 120000 });
+        let packEvents = [];
+        for (let attempt = 0; attempt < 60; attempt++) {
+            packEvents = await page.evaluate(async () => {
+                const db = await new Promise(resolve => {
+                    const q = indexedDB.open('planet-diagnostics-v1');
+                    q.onsuccess = () => resolve(q.result);
+                });
+                const rows = await new Promise(resolve => {
+                    const q = db.transaction('events').objectStore('events').getAll();
+                    q.onsuccess = () => resolve(q.result.flat());
+                });
+                db.close();
+                return rows.filter(r => r.module === 'import').map(r => [r.operationId, r.code]);
+            });
+            if (packEvents.filter(r => r[1] === 'IMPORT_DONE').length >= 2) break;
+            await page.waitForTimeout(500);
+        }
+        assert.equal(packEvents.filter(r => r[1] === 'IMPORT_DONE').length, 2);
+        assert.equal(packEvents.filter(r => r[1] === 'IMPORT_FAILED').length, 1);
+        fs.writeFileSync(path.join(output, 'pack-import-events.json'), JSON.stringify(packEvents, null, 2));
+        console.log('PASS full world pack export and import', packInfo, packEvents);
         assert.deepEqual(external, []);
         console.log('PASS valid import without Web Locks, retry operation IDs, independent ZIP download', finalRows);
         await context.close();

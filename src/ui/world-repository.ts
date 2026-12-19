@@ -128,6 +128,9 @@ interface WorldRepositoryApi {
     nativeDeleteKV(store: string, key: string): Promise<boolean>;
     nativeListKV(store: string): Promise<string[]>;
     nativeListKVWithValues(store: string): Promise<NativeKVListItem[]>;
+    cityWorldIdForKey(worldKey: string): string;
+    listCityLayouts(worldId: string): Promise<{ worldId: string; cityId: string; record: unknown }[]>;
+    putCityLayouts(items: { worldId: string; cityId: string; record: unknown }[]): Promise<number>;
     openDb(): Promise<IDBDatabase>;
     stats(): Promise<{ entities: number; versions: number; contents: number; photos: number; cityLayouts: number }>;
 }
@@ -1722,6 +1725,98 @@ interface WorldRepositoryScope {
             throw error;
         } finally { if (op) diag?.finish(op); }
     }
+    function cityWorldIdForKey(worldKey: string): string {
+        return 'planet-' + String(worldKey || '').replace(/[^\w-]/g, '_');
+    }
+
+    function openLegacyCityDb(): Promise<IDBDatabase> {
+        return new Promise<IDBDatabase>((resolve, reject) => {
+            if (!G.indexedDB) { reject(new Error('当前环境不支持 IndexedDB')); return; }
+            const reqOpen = G.indexedDB.open('world-atlas-city-layouts-v3', 1);
+            let blocked = false;
+            reqOpen.onupgradeneeded = () => {
+                const db = reqOpen.result;
+                if (!db.objectStoreNames.contains('layouts')) db.createObjectStore('layouts');
+            };
+            reqOpen.onerror = () => reject(reqOpen.error || new Error('无法打开城市布局库'));
+            reqOpen.onblocked = () => { blocked = true; reject(new Error('城市布局库被其他页面占用')); };
+            reqOpen.onsuccess = () => {
+                const db = reqOpen.result;
+                if (blocked) { db.close(); reject(new Error('城市布局库被其他页面占用')); return; }
+                resolve(db);
+            };
+        });
+    }
+
+    async function listCityLayouts(worldId: string): Promise<{ worldId: string; cityId: string; record: unknown }[]> {
+        if (!worldId) return [];
+        const byCityId = new Map<string, { worldId: string; cityId: string; record: unknown; priority: number; revision: number }>();
+        const ingest = (raw: unknown, priority: number): void => {
+            if (!isRecord(raw)) return;
+            if (raw['worldId'] !== worldId || typeof raw['cityId'] !== 'string' || !raw['cityId']) return;
+            const cityId = raw['cityId'];
+            const revision = typeof raw['revision'] === 'number' && Number.isFinite(raw['revision']) ? raw['revision'] : 0;
+            const existing = byCityId.get(cityId);
+            if (!existing || priority > existing.priority || (priority === existing.priority && revision > existing.revision)) {
+                byCityId.set(cityId, { worldId, cityId, record: raw, priority, revision });
+            }
+        };
+        if (await detectNative()) {
+            const listed = await nativeListKVWithValues('city-layouts').catch(() => [] as NativeKVListItem[]);
+            for (const item of listed) {
+                try { ingest(JSON.parse(item.value), 1); } catch { /* 忽略损坏记录 */ }
+            }
+        }
+        if (G.indexedDB) {
+            const repoRows = await getAll<unknown>('cityLayouts').catch(() => [] as unknown[]);
+            for (const row of repoRows) ingest(row, 2);
+            const liveMap = await readLegacyDb('world-atlas-city-layouts-v3', 'layouts').catch(() => new Map<IDBValidKey, unknown>());
+            for (const value of liveMap.values()) ingest(value, 3);
+        }
+        return [...byCityId.values()]
+            .sort((a, b) => a.cityId.localeCompare(b.cityId))
+            .map(({ worldId: wid, cityId, record }) => ({ worldId: wid, cityId, record }));
+    }
+
+    async function putCityLayouts(items: { worldId: string; cityId: string; record: unknown }[]): Promise<number> {
+        if (!Array.isArray(items) || !items.length) return 0;
+        const normalized: [string, Record<string, unknown>][] = [];
+        for (const item of items) {
+            if (!item || typeof item.worldId !== 'string' || !item.worldId || typeof item.cityId !== 'string' || !item.cityId || !isRecord(item.record)) {
+                continue;
+            }
+            const rec = clone(item.record) as Record<string, unknown>;
+            rec['worldId'] = item.worldId;
+            rec['cityId'] = item.cityId;
+            normalized.push([JSON.stringify([item.worldId, item.cityId]), rec]);
+        }
+        if (!normalized.length) return 0;
+        if (G.indexedDB) {
+            const db = await openLegacyCityDb();
+            try {
+                await new Promise<void>((resolve, reject) => {
+                    const tx = db.transaction('layouts', 'readwrite');
+                    const store = tx.objectStore('layouts');
+                    for (const [k, v] of normalized) store.put(v, k);
+                    tx.oncomplete = () => resolve();
+                    tx.onerror = () => reject(tx.error || new Error('写入城市布局库失败'));
+                    tx.onabort = () => reject(tx.error || new Error('写入城市布局库中断'));
+                });
+            } finally {
+                db.close();
+            }
+            await ignoreFailure(putAll<Record<string, unknown>>('cityLayouts', normalized));
+        }
+        if (await detectNative()) {
+            for (const [k, v] of normalized) {
+                if (!await nativePutKV('city-layouts', k, JSON.stringify(v))) {
+                    console.warn('[WorldRepository] 写入原生城市布局失败：', k);
+                }
+            }
+        }
+        return normalized.length;
+    }
+
     const api: WorldRepositoryApi = {
         DB_NAME, HASH_RE,
         worldIdFor, legacyIdentity, collectAssetHashes, collectPhotoIds, collectDraftIds,
@@ -1734,6 +1829,7 @@ interface WorldRepositoryScope {
         crawlDatabases, detectNative,
         nativePutBlob, nativeGetBlob, nativeHeadBlob, nativeDeleteBlob, nativeListBlobs,
         nativePutKV, nativeGetKV, nativeDeleteKV, nativeListKV, nativeListKVWithValues,
+        cityWorldIdForKey, listCityLayouts, putCityLayouts,
         openDb, stats
     };
     G.WorldRepository = api;

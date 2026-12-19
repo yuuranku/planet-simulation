@@ -85,13 +85,18 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 
 ### 6.1 本机数据接口（统一世界仓库原生后端：桌面 Go 服务与 Android 桥）
 
-- **桌面 Go 服务**：数据目录为 `payloadAppDir()/world-data`（与版本 payload 目录、状态目录同级但独立，升级换 exe 或换端口重启均不动它），可用环境变量 `PLANET_WORLD_DATA` 覆盖。目录不可用时服务照常启动，页面静默回退浏览器存储。
-  - 端点（均在回环监听内，`no-cache`）：
+- **桌面 Go 服务**：默认数据目录为 `payloadAppDir()/world-data`（与版本 payload 目录、状态目录同级但独立，升级换 exe 或换端口重启均不动它）；支持在界面通过「存档位置」自定义任意目录，配置持久化至 `payloadAppDir()/state/storage-config.json`；优先级为命令行 `-data-dir` > 环境变量 `PLANET_WORLD_DATA` > `state/storage-config.json` > 默认 `world-data`（前两者会锁定界面修改）。目录不可用时服务照常启动，页面静默回退浏览器存储。
+  - 端点（均在回环监听内，`no-cache`；`POST /__planet_data__/location/*` 额外校验同源回环 `Origin`）：
     - `GET /__planet_data__/ping` 返回 `ok`；
     - `GET /__planet_data__/blob` 列出全部内容块摘要（按字典序）；
     - `PUT/GET/HEAD/DELETE /__planet_data__/blob/<sha256>` 内容寻址二进制块（写入时校验摘要一致，不一致 422，落盘为同目录临时文件加改名；`HEAD` 返回 `Content-Length`）；
     - `PUT/GET/DELETE /__planet_data__/kv/<store>/<key>` 结构化记录（信封存原键，文件名是键的 SHA-256，每次写入均原子覆盖）；
-    - `GET /__planet_data__/kv/<store>` 列出全部原键（附 `?values=1` 时批量返回 `{key, value, sha256}` 用于启动加载与迁移校验）。
+    - `GET /__planet_data__/kv/<store>` 列出全部原键（附 `?values=1` 时批量返回 `{key, value, sha256}` 用于启动加载与迁移校验）；
+    - `GET /__planet_data__/location` 返回当前与默认存档路径、是否自定义/锁定及受管文件与世界体积统计；
+    - `POST /__planet_data__/location/pick` 调用系统原生文件夹选择器（Windows/macOS/Linux）；
+    - `POST /__planet_data__/location/open` 在系统文件管理器中打开当前存档目录；
+    - `POST /__planet_data__/location/inspect` 预检目标目录（绝对路径、非盘符/系统根目录、非父子嵌套、可写权限与现存存档统计）；
+    - `POST /__planet_data__/location/set` 执行安全迁移（`mode="migrate"`，逐文件流式复制 + 双端 SHA-256 校验，默认保留旧目录副本，可选 `cleanupOld` 仅删受管文件不碰无关文件，拒绝覆盖非空目标仓）或直接切库（`mode="switch"`）及恢复默认（`reset: true`），全量通过后原子写入 `storage-config.json` 并热切换活跃目录。
 - **Android WebView 桥（`window.AndroidWorldData`）**：与桌面 Go 接口采用同一数据协议与存储结构，提供同步 `@JavascriptInterface` 方法 `ping()`、`putBlob(hash, base64)`、`getBlob(hash)`、`deleteBlob(hash)`、`putKV(store, key, valueJson)`、`getKV(store, key)`、`deleteKV(store, key)`、`listKV(store)`（所有方法吞异常返回安全失败值，不向页面抛 Java 异常；写入同样校验 64 位小写 hex 摘要并采用同目录临时文件原子改名，KV 信封 JSON 与 Go 版同构）。
   - 落盘根目录：应用私有目录 `getFilesDir()/world-data`，与 `AndroidDownload` 导出使用的系统文档/下载目录完全隔离。
   - **数据生命周期（重要）**：安卓应用私有目录内的数据在覆盖安装升级时保留，但**随卸载应用或系统“清除存储空间”一并永久删除**，不会自动随系统备份或跨设备同步（`AndroidManifest.xml` 中 `android:allowBackup="false"`）。正式的跨设备迁移与长期备份方式仍是导出 `.planet.zip`。

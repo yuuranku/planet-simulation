@@ -1,4 +1,12 @@
-interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
+interface Window {
+    showSaveFilePicker?: (options?: Record<string, unknown>) => Promise<{
+        name: string;
+        queryPermission?: (opts: { mode: string }) => Promise<string>;
+        requestPermission?: (opts: { mode: string }) => Promise<string>;
+        createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void>; abort?(): Promise<void> }>;
+    }>;
+    showOpenFilePicker?: (options?: Record<string, unknown>) => Promise<Array<{ name: string; getFile(): Promise<File> }>>;
+}
     mainDollar('toolCard').addEventListener('click', (e: any) => {
         if (G.Inscribe && G.Inscribe.handleCardClick(e))
             return;
@@ -162,12 +170,12 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return; const lastI = tools.route.length - 1; dot(p.x, p.y, i === 0 ? '#188038' : i === lastI ? '#d93025' : '#f29900', i === 0 ? '起点 ' + p.n : i === lastI ? '终点 ' + p.n : '途经 ' + p.n); });
         if (tools.measure.length) {
             const m = tools.measure;
-            let all: any = [];
-            for (let i: any = 1; i < m.length; i++)
+            let all: number[][] = [];
+            for (let i = 1; i < m.length; i++)
                 all = all.concat(gcPath(m[i - 1], m[i]));
             if (all.length)
                 line(all, '#e8710a', 2.2, [7, 5]);
-            let acc: any = 0;
+            let acc = 0;
             m.forEach((p: any, i: any) => { if (i)
                 acc += gc(m[i - 1], p); dot(p[0], p[1], '#e8710a', i ? Math.round(acc).toLocaleString() + ' km' : ''); });
         }
@@ -837,8 +845,9 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const idx = s.indexOf('\0');
         return idx >= 0 ? s.slice(0, idx) : s;
     };
+    type WorldFileHandle = Awaited<ReturnType<NonNullable<Window['showSaveFilePicker']>>>;
     const files = (() => {
-        type Binding = { token: string; handle: FileSystemFileHandle | null };
+        type Binding = { token: string; handle: WorldFileHandle | null };
         const confirmed = new Map<string, string>();
         const open = () => G.WorldStore.openDb('planet-forge-files', 1, 'h');
         const tx = <T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>) =>
@@ -862,7 +871,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return s.delete(vk);
             });
         };
-        const setLocked = async (key: unknown, handle: FileSystemFileHandle, op?: number) => {
+        const setLocked = async (key: unknown, handle: WorldFileHandle, op?: number) => {
             if (!navigator.locks) return null;
             const vk = fileHandleKey(key);
             const token = Array.from(crypto.getRandomValues(new Uint8Array(16)), b => b.toString(16).padStart(2, '0')).join('');
@@ -875,7 +884,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return null;
             }
         };
-        const get = async (key: unknown): Promise<FileSystemFileHandle | null> => {
+        const get = async (key: unknown): Promise<WorldFileHandle | null> => {
             if (!navigator.locks) return null;
             const token = confirmed.get(fileHandleKey(key));
             if (!token) return null;
@@ -899,7 +908,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                     } catch { return null; }
                 });
             },
-            bindImported: (key: unknown, handle: FileSystemFileHandle, token?: string | null) => !token || !navigator.locks ? Promise.resolve(null) : locked(key, async () => {
+            bindImported: (key: unknown, handle: WorldFileHandle, token?: string | null) => !token || !navigator.locks ? Promise.resolve(null) : locked(key, async () => {
                 // A newer selection or invalidation in another tab takes precedence.
                 const binding = await read(key);
                 if (!token || binding?.token !== token || binding.handle) return null;
@@ -1031,7 +1040,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             files.forget(rec);
             return downloadCopy();
         }
-        if (canPick()) {
+        if (typeof window.showSaveFilePicker === 'function') {
             let picked = false, invalidated = false;
             try {
                 diagnosticsMain?.log('WORLD_PICK', op);
@@ -1069,6 +1078,304 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         return downloadCopy();
     }
     function download(blob: Blob, name: string): void { const a = document.createElement('a'); const url = URL.createObjectURL(blob); a.href = url; a.download = `${safeWorldFileName(name)}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000); }
+    function downloadFile(blob: Blob, fileName: string): void { const a = document.createElement('a'); const url = URL.createObjectURL(blob); a.href = url; a.download = fileName; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000); }
+    // ---------- 完整世界数据包：收集、估算、打包与免推演导入 ----------
+    interface PackPhotoEntry {
+        id: string;
+        blob: Blob;
+        mime: string;
+    }
+    interface PackAssetEntry {
+        hash: string;
+        mime: string;
+        blob: Blob;
+    }
+    interface PackCityLayoutEntry {
+        worldId: string;
+        cityId: string;
+        record: unknown;
+    }
+    interface PackEstimateInfo {
+        worldName: string;
+        W: number;
+        H: number;
+        hasHistory: boolean;
+        campaignCount: number;
+        peopleCount: number;
+        markerCount: number;
+        nameCount: number;
+        customLabelCount: number;
+        evidenceItemCount: number;
+        photoCount: number;
+        photoBytes: number;
+        missingPhotoError: string | null;
+        cityLayoutCount: number;
+        cityLayoutBytes: number;
+        assetCount: number;
+        assetBytes: number;
+        estimatedSnapshotBytes: number;
+        estimatedTotalBytes: number;
+    }
+    function bytesToBase64Pack(bytes: Uint8Array): string {
+        const chunks: string[] = [];
+        for (let i = 0; i < bytes.length; i += 0x8000) {
+            const end = Math.min(i + 0x8000, bytes.length);
+            let part = '';
+            for (let j = i; j < end; j++) part += String.fromCharCode(bytes[j]);
+            chunks.push(part);
+        }
+        return btoa(chunks.join(''));
+    }
+    function sniffImageMime(bytes: Uint8Array, fallback?: string): string {
+        if (fallback && /^image\/(webp|png|jpeg|jpg|bmp|gif)$/i.test(fallback)) {
+            return fallback.toLowerCase() === 'image/jpg' ? 'image/jpeg' : fallback.toLowerCase();
+        }
+        if (bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46
+            && bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50) {
+            return 'image/webp';
+        }
+        if (bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47) {
+            return 'image/png';
+        }
+        if (bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) {
+            return 'image/jpeg';
+        }
+        return 'image/webp';
+    }
+    function dataUrlToPackPhoto(id: string, dataUrl: string): PackPhotoEntry {
+        const m = /^data:([^;,]+);base64,(.+)$/.exec(String(dataUrl || ''));
+        if (!m) throw new Error(`照片「${id}」格式异常，无法打包进完整世界数据包`);
+        const mime = m[1].trim().toLowerCase();
+        const bin = atob(m[2]);
+        const bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+        return { id, mime, blob: new Blob([bytes], { type: mime }) };
+    }
+    async function packPhotoToDataUrl(photo: { id: string; blob: Blob; mime?: string }): Promise<string> {
+        const bytes = new Uint8Array(await photo.blob.arrayBuffer());
+        const mime = sniffImageMime(bytes, photo.mime || photo.blob.type);
+        return `data:${mime};base64,${bytesToBase64Pack(bytes)}`;
+    }
+    function collectStateAssetRefs(st: Record<string, unknown>): Array<{ hash: string; mime: string }> {
+        const refs: Array<{ hash: string; mime: string }> = [];
+        const pushRef = (asset: unknown) => {
+            if (!asset || typeof asset !== 'object') return;
+            const obj = asset as Record<string, unknown>;
+            if (typeof obj['hash'] === 'string' && typeof obj['mime'] === 'string') {
+                refs.push({ hash: obj['hash'], mime: obj['mime'] });
+            }
+        };
+        const ti = st['terrainInput'] as Record<string, unknown> | undefined;
+        if (ti && typeof ti === 'object') {
+            pushRef(ti['asset']);
+            const src = ti['source'] as Record<string, unknown> | undefined;
+            if (src && typeof src === 'object') pushRef(src['asset']);
+        }
+        const cr = st['creation'] as Record<string, unknown> | undefined;
+        if (cr && typeof cr === 'object') pushRef(cr['pack']);
+        const he = st['humanEdit'] as Record<string, unknown> | undefined;
+        if (he && typeof he === 'object') pushRef(he['pack']);
+        const byHash = new Map<string, { hash: string; mime: string }>();
+        for (const r of refs) if (!byHash.has(r.hash)) byHash.set(r.hash, r);
+        return [...byHash.values()];
+    }
+    async function collectWorldPackAssets(st: Record<string, unknown>): Promise<PackAssetEntry[]> {
+        const refs = collectStateAssetRefs(st);
+        const out: PackAssetEntry[] = [];
+        for (const ref of refs) {
+            const blob = await G.WorldAssets.get(ref.hash);
+            if (!(blob instanceof Blob)) {
+                throw new Error(`世界引用的原始底图或编辑资产缺失（${ref.hash.slice(0, 12)}），无法打包`);
+            }
+            out.push({ hash: ref.hash, mime: ref.mime, blob });
+        }
+        return out;
+    }
+    function snapshotSignatureFor(st: Record<string, unknown>, cfg: Record<string, unknown>): string | undefined {
+        if (st['earthReference'] || st['creation'] || st['humanEdit'] || st['terrainInput']) return undefined;
+        return [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|'
+            + [cfg['terrainV'], cfg['soilV'], cfg['climateV'], cfg['histV'], JSON.stringify(cfg['rolls'] || {})].join('|');
+    }
+    function countEvidenceItems(ev: unknown): number {
+        if (!ev || typeof ev !== 'object') return 0;
+        const doc = ev as Record<string, unknown>;
+        const countOf = (page: unknown): number => {
+            if (!page || typeof page !== 'object') return 0;
+            const rec = page as Record<string, unknown>;
+            if (Array.isArray(rec['items'])) return rec['items'].length;
+            if (Array.isArray(rec['nodes'])) return rec['nodes'].length;
+            return 0;
+        };
+        let total = countOf(doc);
+        const towns = doc['towns'];
+        if (towns && typeof towns === 'object' && !Array.isArray(towns)) {
+            for (const sub of Object.values(towns as Record<string, unknown>)) {
+                total += countOf(sub);
+            }
+        }
+        return total;
+    }
+    async function listCurrentCityLayouts(worldKey: string): Promise<PackCityLayoutEntry[]> {
+        if (!G.WorldRepository?.listCityLayouts) return [];
+        const wid = G.WorldRepository.cityWorldIdForKey(worldKey);
+        return await G.WorldRepository.listCityLayouts(wid);
+    }
+    appMain.estimateWorldPack = async (): Promise<PackEstimateInfo> => {
+        if (!appMain.data || !appMain.state) throw new Error('请先创建或打开一个世界');
+        const st = appMain.state as Record<string, unknown>;
+        const key = String(G.Config.encode(st));
+        const rec = recordOf(key);
+        const worldName = String(appMain.names?.world || mainDollar('worldName')?.textContent || (appMain.data.stats?.worldName + '星') || '世界').trim();
+        const evidence = G.Evidence ? G.Evidence.snapshot() : (rec?.evidence ?? null);
+        const markers = G.Evidence ? G.Evidence.markers() : (tools.markers || []);
+        const people = Array.isArray(appMain.people) ? appMain.people : [];
+        const customLabels = Array.isArray(appMain.customLabels) ? appMain.customLabels : [];
+        const names = appMain.names && typeof appMain.names === 'object' ? appMain.names as Record<string, unknown> : {};
+        const [workerEstRes, cityLayouts] = await Promise.all([
+            call('estimateWorldPack', {}) as Promise<{ data?: { W: number; H: number; hasHistory: boolean; campaignCount: number; estimatedSnapshotBytes: number } | null }>,
+            listCurrentCityLayouts(key),
+        ]);
+        const workerEst = workerEstRes?.data || {
+            W: Number(appMain.data.W) || 0,
+            H: Number(appMain.data.H) || 0,
+            hasHistory: Boolean(appMain.data.info?.hasHistory),
+            campaignCount: 0,
+            estimatedSnapshotBytes: 0,
+        };
+        let photoCount = 0;
+        let photoBytes = 0;
+        let missingPhotoError: string | null = null;
+        if (G.Evidence && typeof G.Evidence.photosFor === 'function') {
+            try {
+                const photoMap = await G.Evidence.photosFor(evidence) as Record<string, string>;
+                for (const [id, dataUrl] of Object.entries(photoMap || {})) {
+                    const converted = dataUrlToPackPhoto(id, dataUrl);
+                    photoCount++;
+                    photoBytes += converted.blob.size;
+                }
+            } catch (err: unknown) {
+                missingPhotoError = err instanceof Error ? err.message : String(err);
+            }
+        }
+        let cityLayoutBytes = 0;
+        for (const c of cityLayouts) {
+            try { cityLayoutBytes += JSON.stringify(c.record).length; } catch { /* 忽略估算误差 */ }
+        }
+        let assetCount = 0;
+        let assetBytes = 0;
+        for (const ref of collectStateAssetRefs(st)) {
+            assetCount++;
+            try {
+                const blob = await G.WorldAssets.get(ref.hash);
+                if (blob instanceof Blob) assetBytes += blob.size;
+            } catch { /* 实际打包时再强校验 */ }
+        }
+        const estimatedTotalBytes = workerEst.estimatedSnapshotBytes + photoBytes + assetBytes + Math.round(cityLayoutBytes * 0.35);
+        return {
+            worldName,
+            W: workerEst.W,
+            H: workerEst.H,
+            hasHistory: workerEst.hasHistory,
+            campaignCount: workerEst.campaignCount,
+            peopleCount: people.length,
+            markerCount: Array.isArray(markers) ? markers.length : 0,
+            nameCount: Object.keys(names).length,
+            customLabelCount: customLabels.length,
+            evidenceItemCount: countEvidenceItems(evidence),
+            photoCount,
+            photoBytes,
+            missingPhotoError,
+            cityLayoutCount: cityLayouts.length,
+            cityLayoutBytes,
+            assetCount,
+            assetBytes,
+            estimatedSnapshotBytes: workerEst.estimatedSnapshotBytes,
+            estimatedTotalBytes,
+        };
+    };
+    appMain.exportWorldPack = async (onProgressCb?: (stage: string, fraction: number) => void): Promise<{ blob: Blob; suggestedName: string; stats: PackEstimateInfo }> => {
+        if (!appMain.data || !appMain.state) throw new Error('请先创建或打开一个世界');
+        if (pendingGeneration) throw new Error('当前世界仍在推演，请等待完成');
+        onProgressCb?.('数据包 · 收集覆盖层、照片与城图', 0.02);
+        if (G.Evidence && typeof G.Evidence.flush === 'function') G.Evidence.flush();
+        const savedRec = await saveWorld(true) as Record<string, unknown> | undefined;
+        const st = JSON.parse(JSON.stringify(appMain.state)) as Record<string, unknown>;
+        const key = String(G.Config.encode(st));
+        const cfg = G.Config.toCfg(st) as Record<string, unknown>;
+        const signature = snapshotSignatureFor(st, cfg) ?? [key, VER, G.HumanRules.VERSION].join('\0');
+        const evidence = G.Evidence ? G.Evidence.snapshot() : (savedRec?.['evidence'] ?? null);
+        const markers = G.Evidence ? G.Evidence.markers() : (tools.markers || []);
+        const people = Array.isArray(appMain.people) ? appMain.people : [];
+        const names = appMain.names && typeof appMain.names === 'object' ? { ...(appMain.names as Record<string, unknown>) } : {};
+        const customLabels = Array.isArray(appMain.customLabels) ? appMain.customLabels : [];
+        // 照片口径与旧导出完全一致：文档引用的照片有任何缺失即停止导出并列出缺失编号，避免生成残包。
+        const photoMap = G.Evidence && typeof G.Evidence.photosFor === 'function'
+            ? (await G.Evidence.photosFor(evidence) as Record<string, string>)
+            : {};
+        const photos: PackPhotoEntry[] = [];
+        for (const id of Object.keys(photoMap || {}).sort()) {
+            photos.push(dataUrlToPackPhoto(id, photoMap[id]));
+        }
+        const [cityLayouts, assets] = await Promise.all([
+            listCurrentCityLayouts(key),
+            collectWorldPackAssets(st),
+        ]);
+        const worldName = String(names['world'] || savedRec?.['name'] || mainDollar('worldName')?.textContent || (appMain.data.stats?.worldName + '星') || '世界').trim();
+        const meta = {
+            engineVersion: VER,
+            rulesVersion: String(G.HumanRules.VERSION),
+            signature,
+            state: st,
+            assets,
+            name: worldName,
+            summary: typeof savedRec?.['summary'] === 'string' ? savedRec['summary'] : '',
+            created: typeof savedRec?.['created'] === 'number' ? savedRec['created'] : Date.now(),
+            ms: appMain.data.info?.ms ?? null,
+            builtin: Boolean(appMain.isBuiltinEarth?.()),
+            worldKey: key,
+        };
+        const overlays = {
+            people,
+            markers: Array.isArray(markers) ? markers : [],
+            names,
+            customLabels,
+            evidence: evidence ?? null,
+            photos,
+        };
+        const res = await call('exportWorldPack', { meta, cityLayouts, overlays }, (stage, f) => {
+            onProgressCb?.(stage, 0.05 + 0.95 * Math.max(0, Math.min(1, f)));
+        }) as { blob?: Blob };
+        if (!(res?.blob instanceof Blob)) throw new Error('打包线程未返回有效的数据包');
+        const stats = await appMain.estimateWorldPack().catch(() => ({
+            worldName, W: Number(appMain.data.W) || 0, H: Number(appMain.data.H) || 0, hasHistory: Boolean(appMain.data.info?.hasHistory),
+            campaignCount: 0, peopleCount: people.length, markerCount: overlays.markers.length, nameCount: Object.keys(names).length,
+            customLabelCount: customLabels.length, evidenceItemCount: countEvidenceItems(evidence), photoCount: photos.length,
+            photoBytes: photos.reduce((s, p) => s + p.blob.size, 0), missingPhotoError: null,
+            cityLayoutCount: cityLayouts.length, cityLayoutBytes: 0, assetCount: assets.length,
+            assetBytes: assets.reduce((s, a) => s + a.blob.size, 0), estimatedSnapshotBytes: 0, estimatedTotalBytes: res.blob!.size,
+        }));
+        return { blob: res.blob, suggestedName: `${safeWorldFileName(worldName)}.planet-pack.zip`, stats };
+    };
+    appMain.saveWorldPackFile = async (blob: Blob, suggestedName: string): Promise<{ saved: boolean; cancelled?: boolean; fileName: string; picked: boolean }> => {
+        const fileName = suggestedName.endsWith('.zip') ? suggestedName : `${safeWorldFileName(suggestedName)}.planet-pack.zip`;
+        if (canPick() && typeof window.showSaveFilePicker === 'function') {
+            try {
+                const h = await window.showSaveFilePicker({
+                    suggestedName: fileName,
+                    types: [{ description: '星球推演完整世界数据包', accept: { 'application/zip': ['.zip'] } }],
+                    id: 'planet-world-pack',
+                });
+                await writeHandle(h, blob);
+                return { saved: true, fileName: h.name || fileName, picked: true };
+            } catch (e: unknown) {
+                if (e instanceof Error && e.name === 'AbortError') {
+                    return { saved: false, cancelled: true, fileName, picked: false };
+                }
+            }
+        }
+        downloadFile(blob, fileName);
+        return { saved: true, fileName, picked: false };
+    };
     // 各处显示“已关联的世界文件”
     async function fileInfo(key: unknown): Promise<string> { const h = await files.get(key); return h ? h.name : ''; }
     function renderFileInfo() {
@@ -1102,9 +1409,191 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     function bindPersonToWorld(person: any, key: string) {
         return G.Life.validateRecord({ ...person, worldKey: key, request: person.request ? { ...person.request, worldKey: key } : person.request }, key);
     }
+    async function importWorldPack(fileObj: Blob & { name?: string }, op?: number): Promise<void> {
+        if (pendingGeneration) {
+            diagnosticsMain?.log('IMPORT_FAILED', op);
+            if (op) diagnosticsMain?.finish(op);
+            toastMain('当前世界仍在推演，请等待完成');
+            return;
+        }
+        let stagedToken = 0;
+        const importJob: { state: Record<string, unknown> | null; cfg: unknown; earthGeography: unknown; opts: unknown } = {
+            state: { worldName: fileObj.name || '世界数据包' }, cfg: null, earthGeography: null, opts: null,
+        };
+        try {
+            G.Timeline?.cancelLoading?.();
+            if (G.Evidence && typeof G.Evidence.flush === 'function') G.Evidence.flush();
+            if (G.City) G.City.close();
+            mainDollar('savedPanel').hidden = true;
+            G.Wizard.close();
+            G.Home.hide();
+            mainDollar('libPage').hidden = true;
+            pendingGeneration = importJob;
+            progMax = 0;
+            funKey = 'restore';
+            const actions = mainDollar('generationErrorActions');
+            if (actions) {
+                actions.hidden = true;
+                actions.style.display = 'none';
+            }
+            const note = mainDollar('progNote');
+            if (note) {
+                note.hidden = true;
+                note.textContent = '';
+            }
+            mainDollar('terrainPreviewWrap').hidden = true;
+            mainDollar('spinGlobe').hidden = false;
+            mainDollar('progress').querySelector('.progress-card')!.classList.remove('has-terrain-preview');
+            mainDollar('progTitle').textContent = '正在导入完整世界数据包';
+            mainDollar('progTitle').style.opacity = '1';
+            mainDollar('progBar').style.width = '0%';
+            mainDollar('progStage').textContent = '数据包 · 解压与逐块校验…';
+            mainDollar('progress').hidden = false;
+            G.Home.setJob({ name: fileObj.name || '世界数据包', seed: null, stage: '数据包 · 解压与逐块校验', f: 0 });
+            spinT = performance.now();
+            spinGlobe(importJob);
+
+            const decoded = await call('decodeWorldPack', {
+                file: fileObj,
+                engineVersion: VER,
+                rulesVersion: String(G.HumanRules.VERSION),
+            }, (stage, f) => {
+                onProgress({ stage, f: Math.min(0.75, (Number(f) || 0) * 0.75) });
+            }) as {
+                token: number;
+                manifest: { engineVersion: string; rulesVersion: string; signature: string | null };
+                state: Record<string, unknown> | null;
+                record: { name?: string; summary?: string; created?: number; ms?: number | null; builtin?: boolean; worldKey?: string } | null;
+                cityLayouts: PackCityLayoutEntry[];
+                overlays: {
+                    people: unknown[];
+                    markers: unknown[];
+                    names: Record<string, unknown>;
+                    customLabels: unknown[];
+                    evidence: unknown;
+                    photos: { id: string; blob: Blob; mime?: string }[];
+                } | null;
+                assets: PackAssetEntry[];
+            };
+            stagedToken = decoded.token;
+            diagnosticsMain?.log('IMPORT_DECODED', op);
+            if (!decoded.state || typeof decoded.state !== 'object' || Array.isArray(decoded.state)) {
+                throw new Error('此完整世界数据包缺少世界设定，无法导入');
+            }
+            await Promise.all([G.Home.loadBuiltin(), G.RelLib.load()]);
+            const st = decoded.state;
+            G.Config.validateState(st);
+            const key = String(G.Config.encode(st));
+            await files.prepareImport({ key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION });
+
+            const overlays = decoded.overlays;
+            const rawPeople = Array.isArray(overlays?.people) ? [...overlays.people] : [];
+            if (rawPeople.length > 10000) throw new Error('人物数量超过本版存档上限');
+            const seenPeopleIds = new Set<string>();
+            for (let i = 0; i < rawPeople.length; i++) {
+                const validated = G.Life.validateRecord(rawPeople[i], key);
+                if (seenPeopleIds.has(validated.id)) throw new Error('人物编号重复');
+                seenPeopleIds.add(validated.id);
+                rawPeople[i] = validated;
+            }
+
+            onProgress({ stage: '数据包 · 写入原图、照片与城图布局', f: 0.8 });
+            for (const asset of decoded.assets || []) {
+                if (asset && asset.blob instanceof Blob && typeof asset.hash === 'string') {
+                    await G.WorldAssets.put(asset.blob, asset.hash);
+                }
+            }
+            const evidenceDoc = overlays?.evidence && typeof overlays.evidence === 'object' && (overlays.evidence as Record<string, unknown>)['v'] === 1
+                ? overlays.evidence
+                : null;
+            if (G.Evidence && overlays) {
+                const photoMap: Record<string, string> = {};
+                for (const photo of overlays.photos || []) {
+                    photoMap[photo.id] = await packPhotoToDataUrl(photo);
+                }
+                if (Object.keys(photoMap).length > 0 || evidenceDoc) {
+                    await G.Evidence.importPhotos(photoMap, evidenceDoc);
+                }
+            }
+            if (decoded.cityLayouts?.length && G.WorldRepository?.putCityLayouts) {
+                const cityWorldId = G.WorldRepository.cityWorldIdForKey(key);
+                const normalizedLayouts = decoded.cityLayouts.map(item => ({
+                    worldId: cityWorldId,
+                    cityId: item.cityId,
+                    record: item.record,
+                }));
+                await G.WorldRepository.putCityLayouts(normalizedLayouts);
+            }
+
+            const earthReference = st['earthReference'] ? await G.BuiltinEarth.load() : undefined;
+            const cfg = G.Config.toCfg(st) as Record<string, unknown>;
+            const namesObj = overlays?.names && typeof overlays.names === 'object' && !Array.isArray(overlays.names)
+                ? overlays.names
+                : {};
+            const worldName = String(namesObj['world'] || decoded.record?.name || '导入的世界');
+            const importedRecord = {
+                key,
+                engineVersion: decoded.manifest.engineVersion,
+                rulesVersion: decoded.manifest.rulesVersion,
+                state: st,
+                names: namesObj,
+                markers: Array.isArray(overlays?.markers) ? overlays.markers : [],
+                customLabels: G.Inscribe ? G.Inscribe.normalizeList(overlays?.customLabels) : (Array.isArray(overlays?.customLabels) ? overlays.customLabels : []),
+                evidence: evidenceDoc,
+                people: rawPeople,
+                name: worldName,
+                created: typeof decoded.record?.created === 'number' ? decoded.record.created : Date.now(),
+                updated: Date.now(),
+                thumb: '',
+                summary: typeof decoded.record?.summary === 'string' ? decoded.record.summary : '',
+                ms: decoded.record?.ms ?? null,
+                ver: decoded.manifest.engineVersion,
+            };
+            importJob.state = st;
+            importJob.cfg = cfg;
+            importJob.earthGeography = earthReference;
+            importJob.opts = { importedRecord, importOperation: op };
+            genCfg = cfg;
+            map.cancelTiles();
+
+            const editRef = (st['humanEdit'] as { partial?: boolean } | undefined)?.partial ? st['humanEdit'] : undefined;
+            const earthCacheKey = st['earthReference'] ? G.Config.encode({ ...st, earthReference: false, soloRolls: {}, humanEdit: editRef }) : undefined;
+            const snapshotSignature = snapshotSignatureFor(st, cfg);
+
+            onProgress({ stage: '数据包 · 免推演装载世界', f: 0.9 });
+            const tokenToCommit = stagedToken;
+            stagedToken = 0;
+            await call('commitWorldPack', {
+                token: tokenToCommit,
+                cfg,
+                earthReference,
+                earthCacheKey,
+                snapshotSignature,
+            });
+        } catch (err: unknown) {
+            if (stagedToken) {
+                call('discardWorldPack', { token: stagedToken }).catch(() => {});
+                stagedToken = 0;
+            }
+            if (pendingGeneration === importJob) pendingGeneration = null;
+            G.Home.setJob(null);
+            mainDollar('progress').hidden = true;
+            if (!appMain.data) G.Home.show();
+            diagnosticsMain?.log('IMPORT_FAILED', op, err);
+            if (op) diagnosticsMain?.finish(op);
+            toastMain('导入失败：' + (err instanceof Error ? err.message : String(err)), 9000);
+        }
+    }
     async function importWorld(fileObj: Blob, handle?: unknown) {
         const op = diagnosticsMain?.begin('IMPORT_STARTED');
         try {
+            const schema = typeof G.WorldPackage?.peekSchema === 'function'
+                ? await G.WorldPackage.peekSchema(fileObj)
+                : null;
+            if (schema === 'planet-world-pack') {
+                await importWorldPack(fileObj, op);
+                return;
+            }
             const f = await G.WorldPackage.decode(fileObj, { engineVersion: VER, rulesVersion: G.HumanRules.VERSION, validateState: G.Config.validateState, validatePeople: (people: any, state: any, upgradedFrom: any) => {
                     if (people.length > 10000)
                         throw new Error('人物数量超过本版存档上限');
@@ -1345,6 +1834,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             if (rec)
                 await exportWorld(rec, act === 'saveAs' ? 'saveAs' : undefined, undefined, op);
             else if (op) diagnosticsMain?.finish(op);
+        }
+        if (act === 'exportPack' && appMain.data) {
+            if (G.ExportStudio) G.ExportStudio.open('pack');
+            else toastMain('导出台尚未就绪，请稍候重试');
         }
         if (act === 'import')
             pickImport();

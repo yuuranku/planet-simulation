@@ -806,6 +806,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             return;
         G.PlanetMods?.run('world.save',{state:appMain.state,app:appMain});
         const key = G.Config.encode(appMain.state), list = loadSaved(), s = appMain.data.stats;
+        if (importedRecord?.['migrationTarget'] && (key !== importedRecord['migrationTarget'] || recordOf(key, list)))
+            throw Error('迁移目标已改变或被占用，未覆盖现有存档');
         const existing = importedRecord || recordOf(replacesKey || key, list);
         const rec: Record<string, unknown> = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state, names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: appMain.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: appMain.people, name: appMain.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
@@ -976,7 +978,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         }
         mainDollar('importFile').click();
     }
-    function bindPersonToWorld(person: any, key: any) {
+    function bindPersonToWorld(person: any, key: string) {
         return G.Life.validateRecord({ ...person, worldKey: key, request: person.request ? { ...person.request, worldKey: key } : person.request }, key);
     }
     async function importWorld(fileObj: any, handle?: any) {
@@ -1005,13 +1007,22 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 await generate(stateOf(earth), { name: earth.name }, undefined, { earthReference: f.earthReference, earthArchive: fileObj });
                 return;
             }
-            const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
+            const migration = G.PlanetMods?.canMigrate(f.state.codeMount) === true;
+            if (migration && !confirm('此存档使用旧代码组合 ' + f.state.codeMount + '。当前组合提供了转换规则。是否将文件导入为新的世界副本并重新推演？原存档和原文件将保留。')) return;
+            const st = migration ? G.Config.validateState(await G.PlanetMods.migrateState(f.state)) : f.state;
+            const key = G.Config.encode(st), name = (f.name || '导入的世界') + (migration ? '（迁移副本）' : '');
+            if (migration) {
+                if (recordOf(key) || key === G.Config.encode(f.state)) throw Error('目标世界已存在，已中止迁移以保留现有存档');
+                f.people = f.people.map((p: unknown) => bindPersonToWorld(p, key));
+                handle = null;
+            }
             const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
             if (G.Evidence && f.evidencePhotos && typeof f.evidencePhotos === 'object' && !Array.isArray(f.evidencePhotos)) {
                 await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
             }
             const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
             // 推演未成功前，保留同键旧世界和原来的文件关联；失败重试复用此次导入参数。
+            if (migration) Object.assign(importedRecord, { migrationTarget: key });
             const options: any = { importedRecord, importHandle: f.upgradedFrom ? null : handle };
             if (st.earthReference) Object.assign(options, { earthReference: f.earthData, earthArchive: f.earthArchive });
             mainDollar('savedPanel').hidden = true;

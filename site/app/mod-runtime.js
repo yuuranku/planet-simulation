@@ -77,7 +77,38 @@
         else delete state.codeAssets;
         return true;
     }
+    // A migration is only offered for a source mount explicitly supported by this build.
+    const migrations = new Map();
+    function registerMigration(source, convert) {
+        if (
+            typeof source !== 'string' ||
+            !/^[a-f0-9]{64}$/.test(source) ||
+            source === root[1] ||
+            typeof convert !== 'function'
+        )
+            throw Error('需要旧组合完整摘要和转换函数');
+        if (migrations.has(source)) throw Error('旧组合迁移重复注册');
+        const handler = (args) => convert(args);
+        migrations.set(source, handler);
+        return () => migrations.get(source) === handler && migrations.delete(source);
+    }
+    async function migrateState(original) {
+        const from = original?.codeMount;
+        const convert = migrations.get(from);
+        if (!convert) throw Error('当前组合没有为此存档声明迁移规则');
+        const state = structuredClone(original);
+        const previousResult = state.systemResult;
+        delete state.systemResult;
+        state.codeMount = root[1];
+        await convert({ from, to: root[1], state, previousResult });
+        if (state.codeMount !== root[1]) throw Error('迁移改变了目标组合');
+        delete state.systemResult;
+        return structuredClone(state);
+    }
     const api = {
+        registerMigration,
+        canMigrate: (source) => migrations.has(source),
+        migrateState,
         writeAsset,
         readAsset,
         unlinkAsset,

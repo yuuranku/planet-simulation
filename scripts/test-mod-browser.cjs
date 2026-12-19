@@ -630,8 +630,19 @@ const server = http.createServer((req, res) => {
                 assert.deepEqual(reopened, initial);
                 console.log('PASS · 从原版打开模组存档，切换组合并重现计算结果');
             }
+            await evaluate(`(async()=>{
+                const cache=await caches.open('planet-code-v1');
+                await cache.put(PlanetMods.resolveAsset('../blob-'+'0'.repeat(64)),new Response('incomplete'));
+            })()`);
             await send('Page.navigate', { url: root + 'mods.html' });
             await sleep(1500);
+            assert.equal(
+                await evaluate(
+                    `(async()=>!!await (await caches.open('planet-code-v1')).match('__mods/blob-'+'0'.repeat(64)))()`
+                ),
+                false
+            );
+            console.log('PASS · 回收未完成安装遗留的内容块');
             await evaluate("window.confirm=()=>true;document.querySelector('#history button').click()");
             await sleep(6000);
             assert.equal(await evaluate('window.PlanetMods?.key'), result.key);

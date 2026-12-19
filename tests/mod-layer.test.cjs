@@ -195,3 +195,26 @@ test('author schema and handbook example match the runtime targets and API', () 
     assert.equal(example.schema, schema.properties.schema.const);
     M.validate(example);
 });
+
+test('migration only accepts declared source, isolates changes and invalidates computed results', async () => {
+    const key = 'a'.repeat(64),
+        old = 'b'.repeat(64);
+    const ctx = { location: { href: 'https://host/__mods/' + key + '/engine/index.html' }, structuredClone };
+    require('node:vm').runInNewContext(fs.readFileSync('site/app/mod-runtime.js', 'utf8'), ctx);
+    const api = ctx.PlanetMods;
+    const original = { codeMount: old, systemState: { n: 2 }, systemResult: { n: 4 } };
+    await assert.rejects(api.migrateState(original), /迁移规则/);
+    const off = api.registerMigration(old, async ({ state, previousResult }) => {
+        state.systemState.n += previousResult.n;
+    });
+    const migrated = await api.migrateState(original);
+    assert.deepEqual(migrated, { codeMount: key, systemState: { n: 6 } });
+    assert.throws(() => api.registerMigration(old, () => {}), /重复/);
+    off();
+    api.registerMigration(old, ({ state }) => {
+        state.systemState.n = 7;
+        throw Error('failed');
+    });
+    await assert.rejects(api.migrateState(original), /failed/);
+    assert.deepEqual(original, { codeMount: old, systemState: { n: 2 }, systemResult: { n: 4 } });
+});

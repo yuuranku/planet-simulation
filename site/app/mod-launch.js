@@ -121,6 +121,35 @@
             }
         } else await cache.put(url('blob-' + digest), new Response(bytes));
     }
+    const locked = (task) => (navigator.locks ? navigator.locks.request('planet-code-install-v1', task) : task());
+    // Only remove unfinished writes. Historical mounts remain roots, even after package removal.
+    async function reclaimOrphans() {
+        if (native || !navigator.locks) return;
+        const keys = await cache.keys();
+        const live = new Set();
+        for (const key of keys) {
+            if (!key.url.startsWith(url('manifest-'))) continue;
+            const text = await (await cache.match(key)).text();
+            if (key.url !== url('manifest-' + (await api.hash(text)))) return;
+            const lock = JSON.parse(text);
+            if (lock.resolver !== 1) return;
+            if (!live.has(lock.base)) {
+                const catalog = await cache.match(url('blob-' + lock.base));
+                if (!catalog) return;
+                const data = await catalog.text();
+                if ((await api.hash(data)) !== lock.base) return;
+                for (const digest of Object.values(JSON.parse(data))) live.add(digest);
+            }
+            live.add(lock.base);
+            for (const [, digest] of lock.files) if (digest) live.add(digest);
+        }
+        const prefix = url('blob-');
+        for (const key of keys) {
+            if (!key.url.startsWith(prefix)) continue;
+            const digest = key.url.slice(prefix.length);
+            if (/^[a-f0-9]{64}$/.test(digest) && !live.has(digest)) await cache.delete(key);
+        }
+    }
     async function install() {
         if (!active.length) throw Error('请先启用一个代码包，或返回原版');
         if (active.length > 128) throw Error('同一组合最多 128 个包');
@@ -292,7 +321,8 @@
                 }
             });
         $('exportSet').onclick = () => action(exportSet);
-        $('launch').onclick = () => action(install);
+        $('launch').onclick = () => action(() => locked(install));
+        if (!native && navigator.locks) void locked(reclaimOrphans).catch(() => {});
         if (location.hash === '#recover') message('代码组合缺失或损坏。请重新导入原包并启动，或返回原版游戏。');
         for (const k of Object.keys(localStorage).filter((s) => /^planet-code-[a-f0-9]{64}$/.test(s))) {
             const key = k.slice('planet-code-'.length);

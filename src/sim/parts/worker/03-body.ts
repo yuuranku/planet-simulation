@@ -12,7 +12,7 @@
         w.M = GWor.MagicField.build(w, magic, magicSeed(w.cfg));
     }
     // 先用自然水系选址。程序地形只塑形一次，手绘河流在最终地形上汇流。
-    function naturalWorld(P: any, cfg: any, progress: any, earthReference: any, procedural: boolean) {
+    function naturalWorld(P: any, cfg: any, progress: (stage: string, fraction: number) => void, earthReference: any, procedural: boolean) {
         const climate = stageConfig(cfg,'c'), hydro = stageConfig(cfg,'t');
         const sculpt = procedural && cfg.magic?.enabled && cfg.magic.terrain;
         const K = GWor.Climate.simulate(P, climate, progress);
@@ -202,7 +202,10 @@
             refreshAuthored(nextWorld);
         }
         else {
-            const { Cv, Hc, generatedProvinces } = simulateHumanHistory(P, Cl, Hy, cfg, progress, creation, nextWorld.M);
+            const { Cv, Hc, generatedProvinces } = simulateHumanHistory(P, Cl, Hy, cfg, progress, creation, nextWorld.M,
+                !earthReference && !creation && !cfg.terrainInput && !nextWorld.M
+                    ? (seasonal: unknown) => { nextWorld.K = seasonal; }
+                    : undefined);
             if (!creation || (!Object.keys(creation.layers || {}).length && !creation.cities && !creation.cityAnchors && !creation.roads && !creation.waterways)) {
                 generatedSocieties.set(P, { Cl, Hy, key: humanConfigKey(cfg), Cv });
             }

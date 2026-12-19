@@ -4,7 +4,7 @@
         const idealDensity = (cfg.foodMultiplier ?? 1) * YIELD[era] * 100 * 1000 * 3340 * 0.25 * 0.5 / ((cfg.foodDaily ?? 2100) * yearEarthDays); // 人/km²·单位潜力面积
         // 先按生境形成相连的原始聚居区。此时尚未选定任何文明、语言或宗教。
         const founders = new Int16Array(N).fill(-1);
-        const habitats = speciesLibraries.map((_: any, k: any) => simplex2((cfg.seed | 0) + 12719 + k * 1879));
+        const habitats = speciesLibraries.map((_: unknown, k: number) => simplex2((cfg.seed | 0) + 12719 + k * 1879));
         const support = new Float64Array(N);
         let total = 0;
         for (let i = 0; i < N; i++) {
@@ -64,11 +64,35 @@
             support[treeCell] += extra;
             total += extra;
         }
+        function livelihoodFields(density: ArrayLike<number>, meanDensity: number) {
+            const grazing = new Uint8Array(N), woodland = new Uint8Array(N);
+            for (let i = 0; i < N; i++) {
+                if (!domain[i]) continue;
+                const b = biome[i], k = kop[i];
+                const steppe = k === 5 || k === 6;
+                const cover = b === 3 ? 1 : b === 9 ? 0.83 : b === 14 ? 0.72 :
+                    b === 12 ? 0.55 : steppe ? 0.9 : b === 6 ? 0.44 : b === 1 ? 0.22 :
+                    (b === 7 || b === 8) ? 0.17 : 0.05;
+                const water = Math.max(smoothstep(50, 300, Pr[i]), 0.65 * irrigationReliability[i] / 255, lakeCoast[i] ? 0.64 : 0);
+                const farm = smoothstep(0.29, 0.77, pot[i]);
+                const gentle = 1 - 0.73 * smoothstep(0.05, 0.20, slopeN[i]);
+                const forage = cover * (0.17 + 0.83 * water) * gentle * (1 - 0.78 * farm);
+                grazing[i] = Math.round(255 * forage);
+                const canopy = b === 2 ? 1 : b === 13 ? 0.88 : b === 4 || b === 5 || b === 11 ? 0.78 : b === 10 ? 0.59 : b === 14 ? 0.36 : 0;
+                const market = density[i] / (density[i] + Math.max(0.01, meanDensity));
+                const riverMarket = order[i] >= 3 ? 0.18 : 0;
+                woodland[i] = Math.round(255 * canopy * (1 - 0.76 * farm) * (1 - 0.40 * market - riverMarket));
+                if (canopyCover?.[i]) woodland[i] = Math.max(woodland[i], canopyCover[i]);
+            }
+            return { grazing, woodland };
+        }
         if (options.geographyOnly) {
             const weight = Float32Array.from(support, value => total > 0 ? value / total : 0);
             void weight;
             // @ts-ignore 段内 return 在拼装后回到 run 函数内，单独成段时是顶层 return
             return { agri: pot, hab, land, ice, oceanCoast, order, weight, domain, area: areaSoc, eN, slopeN,
+                ...(options.historyTerrain && { e, T, Pr, kop, biome, dCoast, basin: riverBasins(),
+                    ...livelihoodFields(options.historyTerrain.density, options.historyTerrain.meanDensity) }),
                 aridity: dryStress, excessWater: wetStress,
                 supportRange: [Math.floor(total * idealDensity * .75), Math.ceil(total * idealDensity * 1.25)],
                 ...(options.authored && { W: WSoc, H: HSoc, N, R, cellKm, NB, cosL, era, admin: AD }) };

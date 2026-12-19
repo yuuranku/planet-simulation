@@ -309,12 +309,12 @@
       "arrayAny": 3
     },
     "src/sim/parts/worker/02-body.ts": {
-      "colonAny": 84,
+      "colonAny": 83,
       "genericAny": 13,
       "arrayAny": 8
     },
     "src/sim/parts/worker/03-body.ts": {
-      "colonAny": 74,
+      "colonAny": 73,
       "arrayAny": 8,
       "genericAny": 5
     },
@@ -339,8 +339,7 @@
       "arrayAny": 1
     },
     "src/sim/soil.ts": {
-      "colonAny": 5,
-      "genericAny": 2
+      "colonAny": 5
     },
     "src/sim/terrain-coast.ts": {
       "colonAny": 13
@@ -612,7 +611,7 @@
     },
     "src/society/parts/society/05-body.ts": {
       "suppressIgnore": 1,
-      "colonAny": 6
+      "colonAny": 4
     },
     "src/society/parts/society/07-body.ts": {
       "suppressIgnore": 1,
@@ -623,7 +622,7 @@
     },
     "src/society/parts/society/08-body.ts": {
       "suppressIgnore": 1,
-      "colonAny": 50,
+      "colonAny": 49,
       "asAny": 1
     },
     "src/society/parts/society/09-body.ts": {

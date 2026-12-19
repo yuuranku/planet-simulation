@@ -26,26 +26,8 @@
             validCount += domain[i];
         // The agricultural field already includes soils, growing seasons and dependable irrigation.
         // Store these two distinct livelihoods once for culture origins, regional history and roads.
-        const grazing = new Uint8Array(N), woodland = new Uint8Array(N);
-        for (let i = 0; i < N; i++) {
-            if (!domain[i]) continue;
-            const b = biome[i], k = kop[i];
-            const steppe = k === 5 || k === 6;
-            const cover = b === 3 ? 1 : b === 9 ? 0.83 : b === 14 ? 0.72 :
-                b === 12 ? 0.55 : steppe ? 0.9 : b === 6 ? 0.44 : b === 1 ? 0.22 :
-                (b === 7 || b === 8) ? 0.17 : 0.05;
-            const water = Math.max(smoothstep(50, 300, Pr[i]), 0.65 * irrigationReliability[i] / 255, lakeCoast[i] ? 0.64 : 0);
-            const farm = smoothstep(0.29, 0.77, pot[i]);
-            const gentle = 1 - 0.73 * smoothstep(0.05, 0.20, slopeN[i]);
-            const forage = cover * (0.17 + 0.83 * water) * gentle * (1 - 0.78 * farm);
-            grazing[i] = Math.round(255 * forage);
-            const canopy = b === 2 ? 1 : b === 13 ? 0.88 : b === 4 || b === 5 || b === 11 ? 0.78 : b === 10 ? 0.59 : b === 14 ? 0.36 : 0;
-            const market = density[i] / (density[i] + Math.max(0.01, meanDensity));
-            const riverMarket = order[i] >= 3 ? 0.18 : 0;
-            woodland[i] = Math.round(255 * canopy * (1 - 0.76 * farm) * (1 - 0.40 * market - riverMarket));
-            if (canopyCover?.[i]) woodland[i] = Math.max(woodland[i], canopyCover[i]);
-        }
-        const pastureOf = (i: any) => grazing[i] / 255;
+        const { grazing, woodland } = livelihoodFields(density, meanDensity);
+        const pastureOf = (i: number) => grazing[i] / 255;
         function generateCultureOrigins() {
             const civTarget = Math.max(1, Math.min(cfg.cultures, nBuild));
             // 按陆块人口分配发源地配额（每个有足够人口的陆块至少一个）

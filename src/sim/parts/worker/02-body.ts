@@ -495,7 +495,7 @@
         return joinRiverWraps({ ...R, pts: Float32Array.from(out), cells: Int32Array.from(cells), offs: Int32Array.from(no) }, Hy.riverWraps, W);
     }
     const SALT: Record<string, number> = { t: 0x51ed27, c: 0x2c9277, w: 0x6a09e6, s: 0x3c6ef3, d: 0x1f83d9, h: 0x5be0cd };
-    function stageConfig(cfg: any, k: any) {
+    function stageConfig(cfg: any, k: string) {
         const roll = cfg.rolls?.[k];
         if (!(roll > 0))
             return cfg;
@@ -508,7 +508,7 @@
         return o;
     }
     // The world builder and the editor use the same present-day human geography.
-    function simulateHumanHistory(P: any, Cl: any, Hy: any, cfg: any, progress: (text: string, value: number) => void, creation: any, M: any) {
+    function simulateHumanHistory(P: any, Cl: any, Hy: any, cfg: any, progress: (text: string, value: number) => void, creation: any, M: any, setSeasonal?: (value: unknown) => void) {
         const scale = creation ? (P.W / 2) / creation.W : 1;
         const sites = (rows: any) => rows?.map((c: any) => ({ ...c, x: c.x * scale, y: c.y * scale,
             existing: Number.isInteger(c.sourceIndex) || Number.isInteger(c.sourceCreation) }));
@@ -546,7 +546,85 @@
             Cv.hist.seed = (h0 + Math.imul(cfg.rolls?.h | 0, 0x9e3779b1) + SALT['h']) | 0;
         } // 历史重摇：文明兴起的先后与列国兴亡一起换
         // 历史与现在互为因果：从文明之初自由推演到现在，终局写回现在的地图（国家、省份、文化、宗教、国界省界）
-        const Hc = GWor.History.core({ P, Hy, Cl, Cv, M, cfg: cfgH }, progress);
+        // The history solver keeps references to these rasters. Rebuild only on request,
+        // and publish into the same objects without re-running the polity or its random stream.
+        const mods = GWor.PlanetMods;
+        const detach = mods?.on('history.stage', (event: { year: number; regions: Record<string, ArrayLike<number> & {fill(value:number):void; [index:number]:number}> }) => {
+            let active = true;
+            const rebuild = (edit: (elev: Float32Array) => unknown) => {
+                if (!active) throw Error('地形重算只能在当前历史阶段内执行');
+                if (!setSeasonal) throw Error('历史地形重算需要普通程序生成世界，不支持实测底图、编辑稿或魔法地貌');
+                const elev = Float32Array.from(P.elev);
+                const result = edit(elev);
+                if (result && typeof result === 'object' && 'then' in result) throw Error('地形编辑必须同步完成');
+                let minE = Infinity, maxE = -Infinity, changed = 0;
+                for (let i = 0; i < elev.length; i++) {
+                    if (!Number.isFinite(elev[i])) throw Error('工程高程无效');
+                    minE = Math.min(minE, elev[i]);
+                    maxE = Math.max(maxE, elev[i]);
+                    if (elev[i] !== P.elev[i]) changed++;
+                }
+                if (!changed) return 0;
+                const temp = { ...P, elev, minE, maxE };
+                const scratch = { ...cfgH, systemState: structuredClone(cfgH.systemState) };
+                const notify = (step: string) => progress('工程 · ' + step, .968);
+                const { fields } = naturalWorld(temp, scratch, notify, null, false);
+                fields.Hy.riversView = riversForView(temp, fields.Hy);
+                const h = Cv.hist, r = event.regions;
+                let totalArea = 0, sumDensity = 0;
+                for (let i = 0; i < h.land.length; i++) {
+                    if (!h.domain[i]) continue;
+                    const area = h.area[Math.floor(i/h.W)];
+                    totalArea += area;
+                    sumDensity += area*h.density[i];
+                }
+                const grid = GWor.Society.run(temp, fields.Cl, fields.Hy, stageConfig(scratch,'s'), notify,
+                    { geographyOnly:true, historyTerrain:{ density:h.density, meanDensity:sumDensity/Math.max(1,totalArea) } });
+                // Region IDs, settlements and census rows index the original land cells.
+                for (let i=0;i<grid.land.length;i++) {
+                    if (h.land[i] && !grid.land[i] && r['regionOf'][i])
+                        throw Error('工程将淹没既有历史区块，请先在地形生成阶段调整海陆分布');
+                }
+                Object.assign(P,temp);
+                Object.assign(Cl,fields.Cl);
+                Object.assign(Hy,fields.Hy);
+                GWor.Soil.invalidate(Hy);
+                h.fineElevation=P.elev;
+                h.fineSnow=Cl.snow;
+                h.snowLine=Cl.snowLine;
+                setSeasonal(fields.K);
+                for (const field of ['e','T','Pr','kop','biome','dCoast','hab','land','ice','domain','oceanCoast','order','weight','eN','slopeN','basin','aridity','excessWater','woodland','grazing'])
+                    if (h[field] && grid[field]) h[field].set(grid[field]);
+                h.pot.set(grid.agri);
+                for (const field of ['pot','hab','eN','slope','T','Pr','arid','semiArid','river','riverCells','coast','weight','pasture','woodland'])
+                    r[field].fill(0);
+                for(let i=0;i<h.land.length;i++) {
+                    const id = r['regionOf'][i];
+                    if (!id) continue;
+                    const n = r['cells'][id] || 1;
+                    for (const field of ['pot','hab','eN','T','Pr']) r[field][id] += h[field][i]/n;
+                    r['slope'][id] += h.slopeN[i]/n;
+                    r['weight'][id] += h.weight[i];
+                    const share = h.area[Math.floor(i/h.W)] / (r['area'][id] || 1) / 255;
+                    r['pasture'][id] += share*h.grazing[i];
+                    r['woodland'][id] += share*h.woodland[i];
+                    if (h.kop[i]===3 || h.kop[i]===4) r['arid'][id]+=1/n;
+                    if (h.kop[i]===5 || h.kop[i]===6) r['semiArid'][id]+=1/n;
+                    if (h.oceanCoast[i]) r['coast'][id]=1;
+                    if (h.order[i]>=3) r['riverCells'][id]+=1/n;
+                    r['river'][id]=Math.max(r['river'][id],h.order[i]);
+                }
+                return changed;
+            };
+            try { mods.run('history.terrain', { ...event, rebuild }); }
+            finally { active = false; }
+        });
+        let Hc;
+        try {
+            Hc = GWor.History.core({ P, Hy, Cl, Cv, M, cfg: cfgH }, progress);
+        } finally {
+            detach?.();
+        }
         if (creation && GWor.CreationBridge) {
             progress('历史 · 对账到玩家确认的现在', 0.975);
             GWor.CreationBridge.reconcile({ P, Hy, Cl, Cv, M, cfg: cfgH }, Hc, creation);

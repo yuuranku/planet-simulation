@@ -164,7 +164,28 @@ const server = http.createServer((req, res) => {
                     p.dry=!Hy.lake[p.cell];
                     p.temperature=Cl.Tann[p.cell];
                 });
-                PlanetMods.on('history.complete',({Cv,cfg})=>{
+                PlanetMods.on('history.terrain',({year,cfg,rebuild,terrain,owner,human,regions})=>{
+                    const p=cfg.systemState.project;
+                    if(year<3000||p.year!==undefined) return;
+                    p.year=year;
+                    const previous=owner.slice();
+                    const oldFlow=terrain.Hy.down;
+                    const oldSoil=Soil.of(terrain);
+                    try { rebuild(elev=>{elev[p.cell]=NaN;}); }
+                    catch (e) {p.badEditRejected=terrain.P.elev[p.cell]===120 && terrain.Hy.down===oldFlow;}
+                    const census=Array.from({length:regions.cells.length-1},(_,i)=>human.total(i+1));
+                    p.noChange=rebuild(()=>{});
+                    p.changed=rebuild(elev=>{
+                        for(const j of [p.cell,p.cell+1,p.cell+terrain.P.W,p.cell+terrain.P.W+1]) elev[j]+=140;
+                    });
+                    p.newFlow=oldFlow!==terrain.Hy.down;
+                    p.newSoil=oldSoil!==Soil.of(terrain);
+                    p.newTemp=terrain.Cl.Tann[p.cell];
+                    p.preserved=previous.every((value,i)=>value===owner[i])&&census.every((value,i)=>value===human.total(i+1));
+                    p.after=terrain.P.elev[p.cell];
+                });
+                PlanetMods.on('history.complete',({Cv,cfg,P})=>{
+                    cfg.systemState.project.final=P.elev[cfg.systemState.project.cell];
                     const p=cfg.systemState.project;
                     p.land=!!Cv.land[p.societyCell];
                 });
@@ -399,6 +420,9 @@ const server = http.createServer((req, res) => {
                     g.document.querySelector('#homeCreate').click();
                     for (let i = 0; i < 800; i++) {
                         await new Promise((r) => setTimeout(r, 500));
+                        const toast = g.document.querySelector('#toast');
+                        if (toast && !toast.hidden && /失败|错误|异常|工程将淹没|不可用/.test(toast.textContent))
+                            throw Error(toast.textContent);
                         if (g.app._lastSaveSucceeded && g.drawCount > 0)
                             return {
                                 key: g.app.state.codeMount,
@@ -451,7 +475,18 @@ const server = http.createServer((req, res) => {
                         project.height === 120 &&
                         project.dry &&
                         Number.isFinite(project.temperature) &&
-                        project.land
+                        project.land &&
+                        project.noChange === 0 &&
+                        project.year >= 3000 &&
+                        project.year < 5300 &&
+                        project.changed === 4 &&
+                        project.after === 260 &&
+                        project.final === 260 &&
+                        project.badEditRejected &&
+                        project.newSoil &&
+                        Number.isFinite(project.newTemp) &&
+                        project.newFlow &&
+                        project.preserved
                 );
                 assert.equal(world.state.lastYear, 5300);
                 assert.deepEqual(world.state, world.record);

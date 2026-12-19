@@ -23,7 +23,8 @@
     ];
     const T = Object.fromEntries(TYPES.map((t: [string, ...unknown[]], i: number) => [t[0], i]));
     const NONE = 255;
-    const cache = new WeakMap<any, any>();
+    type SoilCache = ReturnType<typeof compute> & { P?: object; Cl?: object; radius?: number; fertMul?: number };
+    const cache = new WeakMap<object, SoilCache>();
     const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
     // 旧规则（1.6.2 及以前的世界）：农业潜力里的“土壤”只按柯本带粗估
     const legacyFactor = (k: number) => k === 0 ? 0.6 : G.Climate.isPolar(k) ? 0.2 : 1;
@@ -236,5 +237,5 @@
         return { type: c, fert: S.fert[fi] / 255, depth: S.depth[fi], ph: S.ph[fi] / 10,
           dryStress: Cl.dryStress[fi] / 255, wetStress: Cl.wetStress[fi] / 255, thermalStress: Cl.thermalStress[fi] / 255 };
     }
-    G.Soil = { TYPES, NONE, of, coarseFertility, sample, legacyFactor };
+    G.Soil = { invalidate: (hydrology: object) => cache.delete(hydrology), TYPES, NONE, of, coarseFertility, sample, legacyFactor };
 })(typeof self !== 'undefined' ? self : this);

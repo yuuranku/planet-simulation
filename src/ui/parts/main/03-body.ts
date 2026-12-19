@@ -869,7 +869,9 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             }
         };
     })();
-    const canPick = () => typeof window.showSaveFilePicker === 'function';
+    // Android WebView can expose the desktop pickers but abort before opening a dialog.
+    const nativeWorldFiles = () => Boolean((window as Window & { AndroidDownload?: unknown }).AndroidDownload);
+    const canPick = () => !nativeWorldFiles() && typeof window.showSaveFilePicker === 'function';
     const FILE_TYPES = [{ description: '星球推演世界文件', accept: { 'application/zip': ['.zip'] } }];
     function safeWorldFileName(name: string): string {
         const cleaned = String(name || '世界').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim();
@@ -937,13 +939,13 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 if (e.name === 'AbortError')
                     return false; // 用户取消
                 download(blob, safeName);
-                if (!(window as any).AndroidDownload)
+                if (!nativeWorldFiles())
                     toastMain(`当前环境不允许选择保存位置（例如页面嵌在其他页面中），已下载到浏览器默认的下载文件夹；在新标签页打开本页即可自选位置。${tail}`, 8000);
                 return true;
             }
         }
         download(blob, safeName);
-        if (!(window as any).AndroidDownload)
+        if (!nativeWorldFiles())
             toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
         return true;
     }
@@ -964,7 +966,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     appMain.renderFileInfo = renderFileInfo;
     // 导入：能拿到文件句柄时（showOpenFilePicker）关联保存位置。
     async function pickImport() {
-        if (typeof window.showOpenFilePicker === 'function') {
+        if (!nativeWorldFiles() && typeof window.showOpenFilePicker === 'function') {
             try {
                 const [h] = await window.showOpenFilePicker({ types: FILE_TYPES, id: 'planet-world' });
                 if (h)
@@ -1008,9 +1010,12 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 return;
             }
             const migration = G.PlanetMods?.canMigrate(f.state.codeMount) === true;
-            if (migration && !confirm('此存档使用旧代码组合 ' + f.state.codeMount + '。当前组合提供了转换规则。是否将文件导入为新的世界副本并重新推演？原存档和原文件将保留。')) return;
+            if (migration && !confirm('此存档使用旧代码组合 ' + f.state.codeMount + '。当前组合提供了转换规则。是否将文件导入为新的世界副本并重新推演？原存档和原文件将保留。')) {
+                window.dispatchEvent(new Event('planet-import-cancel'));
+                return;
+            }
             const st = migration ? G.Config.validateState(await G.PlanetMods.migrateState(f.state)) : f.state;
-            const key = G.Config.encode(st), name = (f.name || '导入的世界') + (migration ? '（迁移副本）' : '');
+            const key = G.Config.encode(st), name = migration ? String(f.name || '导入的世界').slice(0, 994) + '（迁移副本）' : (f.name || '导入的世界');
             if (migration) {
                 if (recordOf(key) || key === G.Config.encode(f.state)) throw Error('目标世界已存在，已中止迁移以保留现有存档');
                 f.people = f.people.map((p: unknown) => bindPersonToWorld(p, key));
@@ -1020,7 +1025,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             if (G.Evidence && f.evidencePhotos && typeof f.evidencePhotos === 'object' && !Array.isArray(f.evidencePhotos)) {
                 await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
             }
-            const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
+            const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: migration ? { ...f.names, world: name } : (f.names || {}), markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
             // 推演未成功前，保留同键旧世界和原来的文件关联；失败重试复用此次导入参数。
             if (migration) Object.assign(importedRecord, { migrationTarget: key });
             const options: any = { importedRecord, importHandle: f.upgradedFrom ? null : handle };

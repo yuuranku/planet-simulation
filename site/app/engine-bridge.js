@@ -500,6 +500,7 @@
         }
         publishMode();
     }
+    window.addEventListener('planet-import-cancel', () => send('cancel', { action: 'import' }));
     function requestImport(file) {
         if (file instanceof File) {
             const transfer = new DataTransfer();

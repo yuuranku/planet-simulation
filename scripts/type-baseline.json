@@ -1102,7 +1102,7 @@
     "src/ui/parts/main/03-body.ts": {
       "colonAny": 193,
       "arrayAny": 1,
-      "asAny": 3
+      "asAny": 1
     },
     "src/ui/parts/map/01-body.ts": {
       "colonAny": 224,

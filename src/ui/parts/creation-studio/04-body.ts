@@ -212,7 +212,7 @@
         const q = S.liveBox;
         S.liveBox = q ? [Math.min(q[0], x0), Math.min(q[1], y0), Math.max(q[2], x1), Math.max(q[3], y1)] : [x0, y0, x1, y1];
     }
-    function onWheel(e: any) { e.preventDefault(); cancelRoadGesture(); zoomAt(Math.exp(-Math.max(-240, Math.min(240, e.deltaY)) * 0.0022), e.offsetX, e.offsetY); }
+    function onWheel(e: WheelEvent) { e.preventDefault(); cancelRoadGesture(); zoomAt(Math.exp(-Math.max(-240, Math.min(240, e.deltaY)) * 0.0022), e.offsetX, e.offsetY); }
     function cancelStroke() { if (S && S.stroke) {
         const st = S.stroke;
         S.stroke = null;
@@ -1420,7 +1420,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711r6');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711r7');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

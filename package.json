@@ -2,7 +2,7 @@
   "name": "planet-simulation",
   "private": true,
   "scripts": {
-    "build:globe": "esbuild src/globe/entry.js --bundle --minify --format=esm --outfile=site/engine/globe/globe-bundle.js",
+    "build:globe": "node scripts/diagnostics-symbols.cjs globe",
     "build:world-package": "esbuild src/world-package.ts --bundle --format=iife --global-name=WorldPackage --outfile=site/engine/app/world-package.js",
     "build:wasm": "node scripts/build-wasm.cjs",
     "build:town-worker": "node scripts/build-town-worker.cjs",
@@ -10,7 +10,7 @@
     "build:ui-parts": "node scripts/build-ui-parts.cjs",
     "build:society-parts": "node scripts/build-society-parts.cjs",
     "build:sim-parts": "node scripts/build-sim-parts.cjs",
-    "build:all": "npm run build:ts && npm run build:town-worker && npm run build:town-lab && npm run build:ui-parts && npm run build:society-parts && npm run build:globe && npm run build:world-package && npm run build:sim-parts",
+    "build:all": "npm run build:ts && npm run build:town-worker && npm run build:town-lab && npm run build:ui-parts && npm run build:society-parts && npm run build:globe && npm run build:world-package && npm run build:sim-parts && node scripts/diagnostics-symbols.cjs index",
     "build:ts": "node scripts/build-ts.cjs",
     "check:types": "tsc --noEmit",
     "check:type-safety": "node scripts/check-type-safety.cjs",

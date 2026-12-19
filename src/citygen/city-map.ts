@@ -44,8 +44,9 @@ interface CityMapCreateOptions {
     }
     // One background worker; falls back to the main thread where workers fail.
     let worker: Worker | null = null, workerFailed = false, workerCrashCount = 0, jobs = 0;
-    const pending = new Map<number, { signal?: AbortSignal | undefined; isCurrent?: (() => boolean) | undefined; resolve: (v: unknown) => void; reject: (e: unknown) => void; fallback: () => void }>();
-    function generateCity(recipe: any, siteContext: any, seed: number, grid: any, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<any> {
+    const pending = new Map<number, { signal?: AbortSignal | undefined; isCurrent?: (() => boolean) | undefined; resolve: (v: GeneratedCity) => void; reject: (e: unknown) => void; fallback: () => void }>();
+    interface GeneratedCity { generated: unknown; cityPlan: unknown }
+    function generateCity(recipe: unknown, siteContext: unknown, seed: number, grid: unknown, name: string, signal?: AbortSignal, isCurrent?: () => boolean): Promise<GeneratedCity> {
         const status = document.getElementById('city-map-status')!, started = Date.now();
         const tick = setInterval(() => {
             if (signal?.aborted || (isCurrent && !isCurrent())) {
@@ -55,7 +56,7 @@ interface CityMapCreateOptions {
             status.textContent = `正在生成${name || ''}… ${Math.round((Date.now() - started) / 1000)} 秒`;
         }, 1000);
         signal?.addEventListener('abort', () => clearInterval(tick), { once: true });
-        const done = (value?: unknown) => { clearInterval(tick); return value; };
+        const done = () => { clearInterval(tick); };
         const failWorkerInstance = () => {
             workerCrashCount++;
             if (workerCrashCount >= 2) workerFailed = true;
@@ -74,7 +75,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711r6', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711r7', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
@@ -96,7 +97,7 @@ interface CityMapCreateOptions {
                     };
                 }
                 const id = ++jobs;
-                return new Promise<unknown>((resolve, reject) => {
+                return new Promise<GeneratedCity>((resolve, reject) => {
                     let settled = false;
                     const timeout = setTimeout(() => {
                         if (settled) return;
@@ -133,7 +134,7 @@ interface CityMapCreateOptions {
                     pending.set(id, {
                         signal,
                         isCurrent,
-                        resolve: (value: unknown) => {
+                        resolve: (value: GeneratedCity) => {
                             signal?.removeEventListener('abort', onAbort);
                             finish(() => resolve(value));
                         },
@@ -182,8 +183,8 @@ interface CityMapCreateOptions {
                 done();
                 throw new DOMException('已取消生成', 'AbortError');
             }
-            try { return done(generateHere()); }
-            catch (error: unknown) { done(); throw error; }
+            try { return generateHere(); }
+            finally { done(); }
         });
     }
     function create({ viewport, container, worldId, gridDigest, loadCity, names }: CityMapCreateOptions) {

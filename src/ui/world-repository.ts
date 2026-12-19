@@ -1198,7 +1198,9 @@ interface WorldRepositoryScope {
                     const timer = setTimeout(() => ctl.abort(), 800);
                     try {
                         const resp = await G.fetch('/__planet_data__/ping', { signal: ctl.signal, cache: 'no-store' });
-                        return resp.ok && (await resp.text()) === 'ok' ? 'http' : 'none';
+                        const reachable = resp.ok && (await resp.text()) === 'ok';
+                        if (reachable) globalThis.window?.PlanetDiagnostics?.desktop();
+                        return reachable ? 'http' : 'none';
                     } finally { clearTimeout(timer); }
                 } catch { return 'none'; }
             })();

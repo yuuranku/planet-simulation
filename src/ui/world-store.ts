@@ -202,6 +202,8 @@ interface WorldStoreScope {
                 reject(new Error('当前环境不支持 IndexedDB'));
                 return;
             }
+            const diagnostics = globalThis.window?.PlanetDiagnostics;
+            const op = diagnostics?.begin('DB_OPEN');
             const request = G.indexedDB.open('planet-worlds-1.4.3', 1);
             let rejectedByBlock = false;
             request.onupgradeneeded = () => {
@@ -215,11 +217,13 @@ interface WorldStoreScope {
                 request.result.createObjectStore('state');
             };
             request.onerror = () => {
+                if (!allowMissing) diagnostics?.log('DB_OPEN_FAILED', op, request.error);
                 if (allowMissing) resolve(null);
                 else reject(request.error || new Error('无法打开世界存储'));
             };
             request.onblocked = () => {
                 rejectedByBlock = true;
+                diagnostics?.log('DB_OPEN_FAILED', op);
                 if (allowMissing) resolve(null);
                 else reject(new Error('世界存储被其他页面占用'));
             };
@@ -230,6 +234,7 @@ interface WorldStoreScope {
                     opened.close();
                     return;
                 }
+                diagnostics?.log('DB_READY', op);
                 if (!allowMissing) db = opened;
                 opened.onversionchange = () => { opened.close(); if (db === opened) db = null; if (initPromise === pendingRef.p) initPromise = null; };
                 opened.onclose = () => { if (db === opened) db = null; if (initPromise === pendingRef.p) initPromise = null; };
@@ -260,6 +265,7 @@ interface WorldStoreScope {
                 get.onsuccess = () => { snap.worlds = Array.isArray(get.result) ? userRecords(get.result as WorldRec[]) : []; };
                 tx.oncomplete = () => { if (allowMissing) opened.close(); resolve(snap); };
                 tx.onerror = () => {
+                    diagnostics?.log('DB_READ_FAILED', op, tx.error);
                     if (allowMissing) { opened.close(); resolve(null); }
                     else reject(tx.error || new Error('无法读取世界记录'));
                 };
@@ -373,7 +379,10 @@ interface WorldStoreScope {
                 const store = tx.objectStore('state');
                 const get = store.get('worlds');
                 let merged: WorldRec[] = value;
-                get.onerror = () => reject(get.error || new Error('无法读取最新世界记录'));
+                get.onerror = () => {
+                    globalThis.window?.PlanetDiagnostics?.log('DB_READ_FAILED', 0, get.error);
+                    reject(get.error || new Error('无法读取最新世界记录'));
+                };
                 get.onsuccess = () => {
                     const latest = Array.isArray(get.result) ? userRecords(get.result as WorldRec[]) : [];
                     const committedMap = new Map<string, string>(committed.map(w => [recId(w), JSON.stringify(w)]));
@@ -383,7 +392,10 @@ interface WorldStoreScope {
                 };
                 tx.oncomplete = () => resolve(merged);
                 tx.onerror = () => reject(tx.error || new Error('无法保存世界记录'));
-                tx.onabort = () => reject(tx.error || new Error('保存世界记录中断'));
+                tx.onabort = () => {
+                    globalThis.window?.PlanetDiagnostics?.log('DB_WRITE_FAILED', 0, tx.error);
+                    reject(tx.error || new Error('保存世界记录中断'));
+                };
             });
         }).then((merged) => {
             pendingWorldsWrites = Math.max(0, pendingWorldsWrites - 1);

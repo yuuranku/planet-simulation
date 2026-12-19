@@ -1,0 +1,117 @@
+#diag-panel,
+#diag-notice {
+    background: #17191e;
+    color: #f2efe6;
+    border: 1px solid #64646b;
+    border-radius: 12px;
+    box-shadow: 0 10px 40px #0006;
+    font:
+        14px/1.6 system-ui,
+        sans-serif;
+    padding: 20px;
+    text-align: left;
+    letter-spacing: normal;
+    max-width: min(480px, 94vw);
+    max-height: 92vh;
+    overflow: auto;
+    pointer-events: auto;
+}
+#diag-panel {
+    margin: auto;
+    width: 460px;
+}
+#diag-panel::backdrop {
+    background: #080a10aa;
+}
+#diag-panel h2 {
+    font-size: 21px;
+    margin: 2px 0 12px;
+}
+#diag-panel p {
+    margin: 10px 0;
+    color: #d1d2d5;
+}
+#diag-panel [role='status'] {
+    color: #ffb08a;
+}
+#diag-panel textarea,
+#diag-panel button,
+#diag-panel select,
+#diag-notice button {
+    background: #272a30;
+    color: inherit;
+    border: 1px solid #52555e;
+    border-radius: 6px;
+    font: inherit;
+    padding: 6px 12px;
+    margin: 4px 0;
+    cursor: pointer;
+}
+#diag-panel button:hover,
+#diag-notice button:hover {
+    border-color: #ff7843;
+}
+#diag-panel #diag-export,
+#diag-notice button:first-child {
+    background: #ff7843;
+    color: #151515;
+    font-weight: 600;
+}
+#diag-panel textarea {
+    width: 100%;
+    height: 180px;
+    user-select: text;
+    cursor: text;
+}
+#diag-panel select {
+    width: 100%;
+}
+#diag-panel summary {
+    cursor: pointer;
+    padding: 6px 0;
+}
+#diag-close {
+    float: right;
+}
+#diag-notice {
+    position: fixed;
+    right: 3vw;
+    bottom: 5vh;
+    z-index: 2147483646;
+    padding: 10px;
+}
+#diag-notice button {
+    margin-left: 6px;
+}
+
+#home .ob-top-r [data-diagnostics] {
+    display: inline-flex;
+    flex: none;
+    width: auto;
+    height: 36px;
+    padding: 0 6px;
+    border: 0;
+    font-size: 13px;
+    white-space: nowrap;
+}
+@media (max-width: 860px) {
+    #home .ob-top-r #engineState,
+    #home .ob-top-r #worldTally {
+        display: none;
+    }
+    #home .ob-top-r {
+        gap: 6px;
+    }
+    #home .ob-top-r [data-diagnostics] {
+        font-size: 12px;
+        padding: 0 2px;
+    }
+}
+#diag-panel[open] {
+    position: fixed;
+    inset: 0;
+    z-index: 2147483647;
+}
+#diag-panel:not([open]) {
+    display: none;
+}

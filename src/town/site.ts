@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711r6', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711r7', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
@@ -564,11 +564,11 @@
   function bindCostKernelFallback() {
     costKernel = null;
   }
-  function buildCost(site: any, p: any, forBuild: any) {
+  function buildCost(site: InstanceType<typeof Site>, p: Parameters<typeof buildCostJs>[1], forBuild: boolean) {
     if (costKernel && typeof costKernel.cost_prepare === 'function') {
       const n = site.n, N = n * n, fine = site.fine;
       const isU8 = (a: unknown) => ArrayBuffer.isView(a) && (a as { BYTES_PER_ELEMENT?: unknown }).BYTES_PER_ELEMENT === 1;
-      const isF32 = (a: any) => Object.prototype.toString.call(a) === '[object Float32Array]';
+      const isF32 = (a: unknown) => Object.prototype.toString.call(a) === '[object Float32Array]';
       const deep = fine?.deep && isU8(fine.deep.ridge) ? fine.deep : null;
       const sealed = !!(deep && deep.sealed && isU8(deep.reserve));
       const ancient = fine?.ancient && isU8(fine.ancient.ridge) ? fine.ancient : null;

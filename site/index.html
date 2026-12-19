@@ -2,6 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
+  <script src="app/diagnostics-build.js"></script>
+  <script src="app/diagnostics.js?build=1711r7"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#0c0d10">
   <title>星球推演 1.7.11</title>
@@ -11,9 +13,10 @@
   <link rel="stylesheet" href="app/site.css?v=1703r1">
   <link rel="stylesheet" href="app/home.css?v=1703r1">
   <link rel="stylesheet" href="app/android.css?v=1703r1">
+  <link rel="stylesheet" href="app/diagnostics.css?v=1711r7">
   <script src="app/viewport.js?v=1703r2"></script>
   <script defer src="app/planet.js?v=1711"></script>
-  <script defer src="app/site.js?v=1711"></script>
+  <script defer src="app/site.js?v=1711r7"></script>
 </head>
 <body>
 <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -241,7 +244,7 @@
         <button type="button" class="brand" data-go="overview" aria-label="星球推演 1.7.11">
           <svg class="g" aria-hidden="true"><use href="#g-globe"/></svg><b>星球推演 1.7.11</b><span class="x-ext" lang="en">Fault Atlas</span>
         </button>
-        <span class="ob-top-r"><span id="engineState">引擎未连接</span><span id="worldTally">—</span><button type="button" class="theme-btn" data-theme-toggle title="切换黑白界面" aria-label="切换黑白界面"><svg class="icon"><use href="#i-contrast"/></svg><span class="theme-name">白色</span></button></span>
+        <span class="ob-top-r"><button type="button" class="btn-quiet" data-diagnostics>帮助与反馈</button><span id="engineState">引擎未连接</span><span id="worldTally">—</span><button type="button" class="theme-btn" data-theme-toggle title="切换黑白界面" aria-label="切换黑白界面"><svg class="icon"><use href="#i-contrast"/></svg><span class="theme-name">白色</span></button></span>
       </header>
 
       <div class="ob-stage" id="obStage">
@@ -345,7 +348,7 @@
 
     <section id="failure" hidden role="alert">
       <span class="code">ERR</span><p></p>
-      <div><button type="button" class="key key-line" data-go="overview">回到总览</button><button type="button" class="key key-build" id="retry">重新推演</button></div>
+      <div><button type="button" class="key key-line" data-go="overview">回到总览</button><button type="button" class="key key-line" data-diagnostics-export>导出诊断包</button><button type="button" class="key key-build" id="retry">重新推演</button></div>
     </section>
 
     <footer id="statusbar"><span class="sb-code" id="sbCode">M·A1</span><span id="topicStatus">地形与水系</span><span id="worldStats"></span></footer>
@@ -356,6 +359,7 @@
     <button type="button" data-tab="search" title="搜索（Ctrl+K）" aria-label="搜索"><svg class="g"><use href="#g-cross"/></svg></button>
     <button type="button" data-tab="archive" title="世界档案" aria-label="世界档案"><svg class="g"><use href="#g-boxarrow"/></svg></button>
     <button type="button" class="sp-util" data-theme-toggle title="切换黑白界面" aria-label="切换黑白界面"><svg class="icon"><use href="#i-contrast"/></svg></button>
+    <button type="button" class="sp-util" data-diagnostics title="帮助与反馈" aria-label="帮助与反馈"><svg class="icon"><use href="#i-info"/></svg></button>
     <button type="button" class="sp-util" id="uiHide" title="隐藏界面，只看地图（Esc 恢复）" aria-label="隐藏界面"><svg class="icon"><use href="#i-eye-off"/></svg></button>
   </div>
 

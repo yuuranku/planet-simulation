@@ -762,7 +762,11 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     const VER = G.Config.VERSION, APP_VER = G.Config.APP_VERSION;
     const RESTORE_NOTE = '文件包含生成设定、地图资源、人物与标记。手绘或编辑过的地形随创作底稿保存，打开时按世界设定还原。';
     const loadSaved = () => G.WorldStore.list();
-    const storeSaved = (list: any) => G.WorldStore.save(list).then(() => true).catch((error: any) => { toastMain('世界保存失败：' + error.message + '，请导出世界文件', 9000); return false; });
+    const storeSaved = (list: unknown[], op?: number) => G.WorldStore.save(list).then(() => true).catch((error: Error) => {
+        diagnosticsMain?.log('WORLD_LOCAL_FAILED', op, error);
+        toastMain('世界保存失败：' + error.message + '，请导出世界文件', 9000);
+        return false;
+    });
     const currentRecord = (w: any) => w?.engineVersion === VER && w.rulesVersion === G.HumanRules.VERSION;
     function recordOf(key: any, records: any = loadSaved()) {
         return records.find((w: any) => w.key === key && currentRecord(w));
@@ -799,7 +803,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     }
     function worldThumb() { const c = planetCurrent() ? appMain.planetCanvas : null; if (!c)
         return ''; const t = document.createElement('canvas'); t.width = 224; t.height = 112; t.getContext('2d')!.drawImage(c, 0, 0, 224, 112); return t.toDataURL('image/jpeg', 0.72); }
-    async function saveWorld(silent = true, replacesKey?: string, earthArchive?: Blob, importedRecord?: Record<string, unknown>) {
+    async function saveWorld(silent = true, replacesKey?: string, earthArchive?: Blob, importedRecord?: Record<string, unknown>, op?: number) {
         if (!appMain.data || !appMain.state)
             return;
         const key = G.Config.encode(appMain.state), list = loadSaved(), s = appMain.data.stats;
@@ -808,7 +812,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
         if (appMain.isBuiltinEarth()) rec['builtin'] = true;
         const next = [rec, ...list.filter((w: { key?: string; engineVersion?: string; rulesVersion?: string | number }) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
-        appMain._lastSaveSucceeded = rec['builtin'] ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: Error) => { toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next);
+        appMain._lastSaveSucceeded = rec['builtin'] ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: Error) => { diagnosticsMain?.log('WORLD_LOCAL_FAILED', op, error); toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next, op);
         if (appMain._lastSaveSucceeded && G.WorldRepository) {
             try {
                 await G.WorldRepository.mirrorRecords(loadSaved(), 'save');
@@ -835,7 +839,12 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     };
     const files = (() => {
         const open = () => G.WorldStore.openDb('planet-forge-files', 1, 'h');
-        const tx = (mode: any, fn: any) => open().then((db: any) => new Promise((res: any, rej: any) => { const t = db.transaction('h', mode), q = fn(t.objectStore('h')); t.oncomplete = () => res(q && q.result); t.onerror = () => rej(t.error); }));
+        const tx = <T>(mode: IDBTransactionMode, fn: (store: IDBObjectStore) => IDBRequest<T>) =>
+            open().then((db: IDBDatabase) => new Promise<T>((resolve, reject) => {
+                const t = db.transaction('h', mode), q = fn(t.objectStore('h'));
+                t.oncomplete = () => resolve(q.result);
+                t.onerror = t.onabort = () => reject(t.error || q.error);
+            }));
         const move = (a: string, b: string) => G.WorldStore.moveFileHandle
             ? G.WorldStore.moveFileHandle(a, b).catch(() => null)
             : tx('readwrite', (s: any) => s.get(a)).then((h: any) => h ? tx('readwrite', (s: any) => s.put(h, b)) : null).catch(() => null);
@@ -847,7 +856,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 if (lk && lk !== vk) return tx('readonly', (s: any) => s.get(lk)).catch(() => null);
                 return null;
             },
-            set: (k: any, h: any) => tx('readwrite', (s: any) => s.put(h, fileHandleKey(k))).catch(() => null),
+            set: (k: unknown, h: unknown, op?: number) => tx('readwrite', (s: IDBObjectStore) => s.put(h, fileHandleKey(k))).catch((error: unknown) => {
+                diagnosticsMain?.log('WORLD_LINK_PUT_FAILED', op, error);
+                return null;
+            }),
             del: async (k: any, keepLegacy?: boolean) => {
                 const vk = fileHandleKey(k), lk = fileLegacyKey(k);
                 await tx('readwrite', (s: any) => s.delete(vk)).catch(() => null);
@@ -868,35 +880,48 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const cleaned = String(name || '世界').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim();
         return (cleaned || '世界').slice(0, 120);
     }
-    async function writeHandle(h: { queryPermission?: (opts: { mode: string }) => Promise<string>; requestPermission?: (opts: { mode: string }) => Promise<string>; createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void>; abort?(): Promise<void> }> }, text: Blob) {
+    async function writeHandle(h: { queryPermission?: (opts: { mode: string }) => Promise<string>; requestPermission?: (opts: { mode: string }) => Promise<string>; createWritable(): Promise<{ write(data: Blob): Promise<void>; close(): Promise<void>; abort?(): Promise<void> }> }, text: Blob, op?: number) {
+        diagnosticsMain?.log('WORLD_PERMISSION', op);
         if (h.queryPermission && (await h.queryPermission({ mode: 'readwrite' })) !== 'granted' && (!h.requestPermission || (await h.requestPermission({ mode: 'readwrite' })) !== 'granted'))
             throw new Error('没有获得写入这个文件的权限');
+        diagnosticsMain?.log('WORLD_WRITE', op);
         const w = await h.createWritable();
         try {
             await w.write(text);
+            diagnosticsMain?.log('WORLD_CLOSING', op);
             await w.close();
+            diagnosticsMain?.log('WORLD_WRITE_CLOSED', op);
         } catch (err: unknown) {
             try { await w.abort?.(); } catch { /* 忽略中止失败 */ }
             throw err;
         }
     }
-    async function worldFile(rec: any, extra: any) {
+    interface ExportRecordMain {
+        key?: string; builtin?: boolean; updated?: number; created?: number; ms?: number;
+        engineVersion?: string; rulesVersion?: string; name?: string; summary?: string;
+        state?: { terrainInput?: unknown }; people?: unknown[]; markers?: unknown[];
+        customLabels?: unknown[]; names?: Record<string, unknown>; evidence?: unknown;
+    }
+    async function worldFile(rec: ExportRecordMain, extra: unknown, op?: number) {
         if (rec.builtin && !rec.updated) return { blob: await G.BuiltinEarth.archive(), markers: [], names: {} };
         stateOf(rec);
         const markers = rec.markers || [], customLabels = rec.customLabels || [], names = rec.names || {};
         const file = Object.assign({ engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion, name: rec.name, note: RESTORE_NOTE, state: rec.state, people: rec.people || [], markers, customLabels, names, evidence: rec.evidence || null, evidencePhotos: G.Evidence ? await G.Evidence.photosFor(rec.evidence) : {}, summary: rec.summary, created: rec.created, exported: Date.now(), ms: rec.ms || null,
             engine: `星球推演 ${APP_VER} · 规则移植自世界生成器 1.4.0.dev164` }, extra || {}, { engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion });
+        diagnosticsMain?.log('WORLD_ENCODING', op);
         return { blob: await G.WorldPackage.encode(file, G.WorldAssets, rec.builtin ? await G.BuiltinEarth.archive() : null), markers, names };
     }
     const secs = (ms: number): number => Math.max(1, Math.round(ms / 1000));
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
-    async function exportWorld(rec: any, mode?: any, extra?: any) {
-        let data: any;
+    async function exportWorld(rec: ExportRecordMain, mode?: string, extra?: unknown, op = diagnosticsMain?.begin('WORLD_SAVE_STARTED')) {
+        let data: Awaited<ReturnType<typeof worldFile>>;
         try {
-            data = await worldFile(rec, extra);
+            data = await worldFile(rec, extra, op);
+            diagnosticsMain?.log('WORLD_ENCODED', op);
         }
-        catch (e: any) {
-            toastMain(e.message, 8000);
+        catch (e: unknown) {
+            diagnosticsMain?.log('WORLD_ENCODE_FAILED', op, e);
+            toastMain(e instanceof Error ? e.message : String(e), 8000);
             return false;
         }
         const { blob, markers, names } = data;
@@ -905,39 +930,64 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         const linked = mode === 'saveAs' ? null : await files.get(rec);
         if (linked) {
             try {
-                await writeHandle(linked, blob);
+                await writeHandle(linked, blob, op);
                 toastMain(`已更新世界文件「${linked.name}」（${APP_VER}）：${tail}`, 6500);
                 renderFileInfo();
+                diagnosticsMain?.log('WORLD_REFRESH', op);
                 return true;
             }
             catch (e: any) {
-                if (e.name === 'AbortError')
+                if (e.name === 'AbortError') {
+                    diagnosticsMain?.log('WORLD_SAVE_CANCELLED', op);
                     return false;
+                }
+                diagnosticsMain?.log('WORLD_WRITE_FAILED', op, e);
                 toastMain('原位置写不进去（' + (e.message || e.name) + '），请重新选择保存位置');
             }
         }
-        const safeName = safeWorldFileName(rec.name);
-        if (canPick()) {
+        const safeName = safeWorldFileName(rec.name || '');
+        const requestDownload = () => {
             try {
+                download(blob, safeName);
+                diagnosticsMain?.log('WORLD_DOWNLOAD', op);
+            } catch (error) {
+                diagnosticsMain?.log('WORLD_DOWNLOAD_FAILED', op, error);
+                throw error;
+            }
+        };
+        if (canPick()) {
+            let picked = false;
+            try {
+                diagnosticsMain?.log('WORLD_PICK', op);
                 const h = await window.showSaveFilePicker({ suggestedName: `${safeName}.planet.zip`, types: FILE_TYPES, id: 'planet-world' });
-                await writeHandle(h, blob);
-                await files.set(rec, h);
+                picked = true;
+                await writeHandle(h, blob, op);
+                const linkedKey = await files.set(rec, h, op);
+                if (linkedKey !== null) diagnosticsMain?.log('WORLD_LINKED', op);
                 renderFileInfo();
+                diagnosticsMain?.log('WORLD_REFRESH', op);
+                if (linkedKey === null) {
+                    toastMain('世界文件已写入，但未能记住保存位置。下次请使用另存为。', 8000);
+                    return true;
+                }
                 toastMain(`已保存到你选的位置「${h.name}」（${APP_VER}）：${tail}之后“保存到世界文件”会直接更新这个文件。`, 7000);
                 return true;
             }
             catch (e: any) {
-                if (e.name === 'AbortError')
-                    return false; // 用户取消
-                download(blob, safeName);
+                if (e.name === 'AbortError') {
+                    diagnosticsMain?.log('WORLD_SAVE_CANCELLED', op);
+                    return false;
+                }
+                diagnosticsMain?.log(picked ? 'WORLD_WRITE_FAILED' : 'WORLD_PICK_FAILED', op, e);
+                requestDownload();
                 if (!(window as any).AndroidDownload)
-                    toastMain(`当前环境不允许选择保存位置（例如页面嵌在其他页面中），已下载到浏览器默认的下载文件夹；在新标签页打开本页即可自选位置。${tail}`, 8000);
+                    toastMain(`未能在所选位置完成保存，已发起浏览器下载，请检查下载结果。${tail}`, 8000);
                 return true;
             }
         }
-        download(blob, safeName);
+        requestDownload();
         if (!(window as any).AndroidDownload)
-            toastMain(`这个浏览器不支持自选保存位置，已下载到默认的下载文件夹（${APP_VER}）：${tail}`, 7000);
+            toastMain(`这个浏览器不支持自选保存位置，已发起下载，请检查下载结果（${APP_VER}）：${tail}`, 7000);
         return true;
     }
     function download(blob: Blob, name: string): void { const a = document.createElement('a'); const url = URL.createObjectURL(blob); a.href = url; a.download = `${safeWorldFileName(name)}.planet.zip`; document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(url), 120000); }
@@ -974,7 +1024,8 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
     function bindPersonToWorld(person: any, key: any) {
         return G.Life.validateRecord({ ...person, worldKey: key, request: person.request ? { ...person.request, worldKey: key } : person.request }, key);
     }
-    async function importWorld(fileObj: any, handle?: any) {
+    async function importWorld(fileObj: Blob, handle?: unknown) {
+        const op = diagnosticsMain?.begin('IMPORT_STARTED');
         try {
             const f = await G.WorldPackage.decode(fileObj, { engineVersion: VER, rulesVersion: G.HumanRules.VERSION, validateState: G.Config.validateState, validatePeople: (people: any, state: any, upgradedFrom: any) => {
                     if (people.length > 10000)
@@ -992,6 +1043,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                         people[i] = validated;
                     }
                 }, assets: G.WorldAssets, decodeEarth: G.BuiltinEarth.decode });
+            diagnosticsMain?.log('IMPORT_DECODED', op);
             if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
             if (f.earthReference) {
                 const earth = recordOf(G.BuiltinEarth.record.key);
@@ -1014,6 +1066,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
             await generate(st, { name, ms: f.ms, upgradedFrom: f.upgradedFrom }, terrainRaster, options);
         }
         catch (e: any) {
+            diagnosticsMain?.log('IMPORT_FAILED', op, e);
             toastMain('导入失败：' + e.message, 8000);
         }
     }
@@ -1203,9 +1256,10 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
         if (act === 'species')
             G.SpeciesLib.show();
         if ((act === 'export' || act === 'saveAs') && appMain.data) {
-            const rec: any = await saveWorld();
+            const op = diagnosticsMain?.begin('WORLD_SAVE_STARTED');
+            const rec = await saveWorld(true, undefined, undefined, undefined, op);
             if (rec)
-                exportWorld(rec, act === 'saveAs' ? 'saveAs' : undefined);
+                exportWorld(rec, act === 'saveAs' ? 'saveAs' : undefined, undefined, op);
         }
         if (act === 'import')
             pickImport();
@@ -1392,7 +1446,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 await G.WorldRepository.resumeDeletions();
             } catch (e) { console.warn('世界仓库删除续跑失败：', e); }
         }
-        startWorker();
+        startWorker(engineOperation);
         map.resize();
         const fromHash = G.Config.decode(location.hash);
         if (G.City)
@@ -1457,4 +1511,7 @@ interface Window { showSaveFilePicker: any; showOpenFilePicker: any; }
                 toastMain('世界链接不完整，请导入完整世界文件', 7000);
         }
     }
-    boot().catch((error: unknown) => toastMain('启动失败：' + (error instanceof Error ? error.message : String(error)), 9000));
+    boot().catch((error: unknown) => {
+        diagnosticsMain?.log('ENGINE_FAILED', engineOperation, error);
+        toastMain('启动失败：' + (error instanceof Error ? error.message : String(error)), 9000);
+    });

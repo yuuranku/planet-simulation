@@ -186,20 +186,21 @@
         return r === 0 || r === 180 || r === -180 ? Math.abs(r) + '°' : Math.abs(r) + '°' + (r > 0 ? 'E' : 'W');
     }
     const lonTag = () => S.shift ? `-中心${centerLon().replace('°', '')}` : '';
-    function sizes(W: number, H: number, speed?: any, format: string = 'png', selected: number = 0): any[] {
+    interface ExportSize { m: number; w: number; h: number; long?: boolean }
+    function sizes(W: number, H: number, speed?: number | null, format: string = 'png', selected: number = 0): ExportSize[] {
         const limits = imageExport.limits(format);
         const lowMem = Boolean(G.AndroidDownload) || ((navigator as any).deviceMemory ?? 4) < 4;
         const pixels = lowMem && format === 'png' ? Math.min(limits.pixels, 1.5e8) : limits.pixels;
         const max = Math.min(Math.floor(limits.side / Math.max(W, H)), Math.floor(Math.sqrt(pixels / (W * H))));
-        const out: any[] = [1, 2, 4, 8].filter((m: number) => m <= max).map((m: number) => ({ m, w: W * m, h: H * m }));
+        const out: ExportSize[] = [1, 2, 4, 8].filter((m: number) => m <= max).map((m: number) => ({ m, w: W * m, h: H * m }));
         if (speed && out.length) {
             const m = Math.min(max, Math.round(Math.sqrt(LONG_S * speed / (W * H))));
             if (m > out[out.length - 1].m)
                 out.push({ m, w: W * m, h: H * m, long: true });
         }
-        if (Number.isInteger(selected) && selected >= 1 && selected <= max && !out.some((o: any) => o.m === selected)) {
+        if (Number.isInteger(selected) && selected >= 1 && selected <= max && !out.some(o => o.m === selected)) {
             out.push({ m: selected, w: W * selected, h: H * selected });
-            out.sort((a: any, b: any) => a.m - b.m);
+            out.sort((a, b) => a.m - b.m);
         }
         return out;
     }
@@ -828,7 +829,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711r6');
+        const worker = new Worker('app/export-worker.js?build=1711r7');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {

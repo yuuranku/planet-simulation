@@ -57,7 +57,7 @@
         declare writer: any;
         declare out: Uint8Array[];
         declare done: Promise<void>;
-        constructor(w: number, h: number, { depth = 8, color = 2, text = {} }: any = {}) {
+        constructor(w: number, h: number, { depth = 8, color = 2, text = {} }: { depth?: number; color?: number; text?: Record<string, string> } = {}) {
             this.w = w;
             this.h = h;
             this.bpp = (color === 6 ? 4 : color === 2 ? 3 : 1) * (depth / 8);
@@ -241,13 +241,15 @@
         localStorage.setItem(PREFS, JSON.stringify({ svg: S.svg, gray: S.gray, topics: { ...S.topics, picked: [...S.topics.picked] }, layers: S.layers, tab: S.tab, rate, shift: { key: worldKey(), x: S.shift } }));
     }
     catch (e) { } };
-    function initState(): void {
+    function initState(initialTab?: string): void {
         const w = world();
         const touchDevice = Boolean(G.AndroidDownload) || G.matchMedia('(pointer: coarse)').matches;
         const defaultScale = touchDevice ? 1 : sizes(w.W, w.H).filter((o: any) => o.w <= 11000).pop()?.m || 1;
         const p = readPrefs();
+        const validTabs = ['svg', 'gray', 'topics', 'layers', 'pack'];
+        const chosenTab = initialTab && validTabs.includes(initialTab) ? initialTab : (validTabs.includes(p.tab) ? p.tab : 'svg');
         S = {
-            tab: ['svg', 'gray', 'topics', 'layers'].includes(p.tab) ? p.tab : 'svg',
+            tab: chosenTab,
             svg: Object.assign({ levels: 'standard', step: 250, detail: touchDevice ? 1 : 2, sea: true, lines: true, smooth: true, lakes: true, rivers: true, coast: true, graticule: false, legend: true }, p.svg),
             gray: Object.assign({ kind: 'relief', sea: 'navy', rivers: true, coast: true, borders: false, graticule: false, depth: 16, range: 'full', m: defaultScale }, p.gray),
             layers: Object.assign({ country: true, province: false, roads: false, cities: false }, p.layers),
@@ -542,7 +544,76 @@
             + row('分辨率', resList('layers', S.topics.m, 1, rate['map']), '与专题 PNG 共用分辨率。')
             + panRow(false);
     }
+    interface PackEstimateView {
+        worldName: string;
+        W: number;
+        H: number;
+        hasHistory: boolean;
+        campaignCount: number;
+        peopleCount: number;
+        markerCount: number;
+        nameCount: number;
+        customLabelCount: number;
+        evidenceItemCount: number;
+        photoCount: number;
+        photoBytes: number;
+        missingPhotoError: string | null;
+        cityLayoutCount: number;
+        cityLayoutBytes: number;
+        assetCount: number;
+        assetBytes: number;
+        estimatedSnapshotBytes: number;
+        estimatedTotalBytes: number;
+    }
+    let packInfo: { data: unknown; state: 'loading' | 'ready' | 'error'; info?: PackEstimateView; error?: string } | null = null;
+    function loadPackEstimate(): void {
+        const a = app(), curData = a?.data;
+        if (!curData || typeof a.estimateWorldPack !== 'function') return;
+        const entry = { data: curData, state: 'loading' as 'loading' | 'ready' | 'error' } as {
+            data: unknown; state: 'loading' | 'ready' | 'error'; info?: PackEstimateView; error?: string;
+        };
+        packInfo = entry;
+        a.estimateWorldPack().then((info: PackEstimateView) => {
+            if (packInfo !== entry || app()?.data !== curData) return;
+            entry.state = 'ready';
+            entry.info = info;
+            if (dlg?.open && !job && S?.tab === 'pack') draw();
+        }, (err: unknown) => {
+            if (packInfo !== entry || app()?.data !== curData) return;
+            entry.state = 'error';
+            entry.error = err instanceof Error ? err.message : String(err);
+            if (dlg?.open && !job && S?.tab === 'pack') draw();
+        });
+    }
+    function panePack(): string {
+        const a = app();
+        const curData = a?.data;
+        if (!packInfo || packInfo.data !== curData) loadPackEstimate();
+        const est = packInfo?.state === 'ready' ? packInfo.info : null;
+        const sizeText = est ? fmtBytes(est.estimatedTotalBytes) : (packInfo?.state === 'error' ? '估算失败' : '正在统计…');
+        const bigWarn = est && est.estimatedTotalBytes >= 50 * 1024 * 1024
+            ? `<p class="xp-pack-warn">预计包体约 <b>${esc(fmtBytes(est.estimatedTotalBytes))}</b>，打包与写入可能需要数秒至数十秒，导出完成前请勿关闭页面。</p>`
+            : '';
+        const missingWarn = est?.missingPhotoError
+            ? `<p class="xp-pack-err">检测到证据照片缺失：${esc(est.missingPhotoError)}。为避免生成残包，补齐或移除缺失照片引用前无法导出。</p>`
+            : '';
+        const itemsHtml = est
+            ? `<div class="xp-pack-grid">
+  <div class="xp-pack-item"><span>推演快照</span><b>${est.W} × ${est.H}</b><small>${est.hasHistory ? '含完整列国历史与军事日志' : '无历史推演'} · 约 ${esc(fmtBytes(est.estimatedSnapshotBytes))}</small></div>
+  <div class="xp-pack-item"><span>人物与标记</span><b>${est.peopleCount} 人物 · ${est.markerCount} 标记</b><small>改名 ${est.nameCount} 处 · 嵌字 ${est.customLabelCount} 条</small></div>
+  <div class="xp-pack-item"><span>标签与照片</span><b>${est.evidenceItemCount} 标签 · ${est.photoCount} 照片</b><small>${est.photoCount ? '照片体积 ' + esc(fmtBytes(est.photoBytes)) : '暂无附带照片'}</small></div>
+  <div class="xp-pack-item"><span>城图与原图</span><b>${est.cityLayoutCount} 城图 · ${est.assetCount} 底图</b><small>${est.assetBytes ? '原图/底稿 ' + esc(fmtBytes(est.assetBytes)) : '纯程序或地球底图'}</small></div>
+</div>`
+            : `<p class="xp-note">${packInfo?.state === 'error' ? '统计失败：' + esc(packInfo.error) : '正在统计当前世界快照、城图布局与覆盖层体积…'}</p>`;
+        const appVer = String(G.Config?.APP_VERSION || '');
+        const engVer = String(G.Config?.VERSION || '');
+        return row('包含内容', itemsHtml, '完整世界数据包始终全量包含推演快照、城图布局、人物、标记、改名、嵌字、标签文档与照片，不设跳过开关；每块附带 SHA-256 校验，损坏即报错拒装。')
+            + row('预计体积', `<div class="xp-pack-size"><b>${esc(sizeText)}</b><span>.planet-pack.zip（导入后直接点亮地图，免推演）</span></div>${bigWarn}${missingWarn}`)
+            + row('版本说明', `<p class="xp-note">本数据包绑定当前引擎与规则版本（应用 <b>${esc(appVer)}</b> · 内核 <b>${esc(engVer)}</b>），仅支持在同版本下免推演导入。<br>跨版本备份或仅分享世界设定，请继续使用菜单中的「保存到世界文件」（.planet.zip 配方包）。</p>`);
+    }
     function goLabel(): string {
+        if (S.tab === 'pack')
+            return '导出完整数据包';
         if (S.tab === 'svg')
             return '导出 SVG';
         if (S.tab === 'gray')
@@ -557,19 +628,22 @@
     function draw(): void {
         const body = $('.xp-body', dlg);
         if (!body) return;
-        body.innerHTML = ({ svg: paneSvg, gray: paneGray, topics: paneTopics, layers: paneLayers } as Record<string, any>)[S.tab]();
-        if (dlg.open) paintPan();
+        const paneMap: Record<string, () => string> = { svg: paneSvg, gray: paneGray, topics: paneTopics, layers: paneLayers, pack: panePack };
+        body.innerHTML = (paneMap[S.tab] || paneSvg)();
+        if (dlg.open && S.tab !== 'pack') paintPan();
         if (S.tab === 'topics') queueMicrotask(() => loadTopicThumbs().catch(console.warn));
-        dlg.querySelectorAll('.xp-tabs button').forEach((b: any) => b.setAttribute('aria-selected', String(b.dataset.tab === S.tab)));
+        dlg.querySelectorAll('.xp-tabs button').forEach((b: HTMLButtonElement) => b.setAttribute('aria-selected', String(b.dataset['tab'] === S.tab)));
         const go = $<HTMLButtonElement>('[data-xp="go"]', dlg);
         if (go) {
             go.textContent = goLabel();
             const w = world();
-            const sizeAvailable = S.tab === 'svg' || sizes(w.W, w.H, null, rasterFormat(S.tab)).length > 0;
-            go.disabled = !!job || !sizeAvailable || (S.tab === 'topics' && (!S.topics.picked.size || weatherPending()))
+            const sizeAvailable = S.tab === 'svg' || S.tab === 'pack' || sizes(w.W, w.H, null, rasterFormat(S.tab)).length > 0;
+            const packBlocked = S.tab === 'pack' && Boolean(packInfo?.state === 'ready' && packInfo.info?.missingPhotoError);
+            go.disabled = !!job || !sizeAvailable || packBlocked
+                || (S.tab === 'topics' && (!S.topics.picked.size || weatherPending()))
                 || (S.tab === 'layers' && (!pickedLayers().length || borderLayersPending()));
         }
-        dlg.querySelectorAll('.xp-tabs button').forEach((b: any) => { b.disabled = !!job; });
+        dlg.querySelectorAll('.xp-tabs button').forEach((b: HTMLButtonElement) => { b.disabled = !!job; });
         body.classList.toggle('busy', !!job);
         keep();
     }
@@ -583,6 +657,7 @@
     <button type="button" role="tab" data-tab="gray"><b>灰度地形</b><small>晕渲底图 / 高程数据</small></button>
     <button type="button" role="tab" data-tab="topics"><b>专题图</b><small>PNG / JPG / WebP · 可批量</small></button>
     <button type="button" role="tab" data-tab="layers"><b>独立图层</b><small>透明 PNG · 可批量</small></button>
+    <button type="button" role="tab" data-tab="pack"><b>世界数据包</b><small>完整存档 · 免推演</small></button>
   </nav>
   <div class="xp-body"></div>
   <footer class="xp-foot"><div class="xp-prog" hidden><i></i></div><span class="xp-status" aria-live="polite"></span><span class="xp-sp"></span><button type="button" class="btn ghost" data-xp="poiDoc" title="导出本世界奇观、重大工程与自然胜景Markdown典籍总表">奇观大工志</button><button type="button" class="btn ghost" data-xp="cancel" hidden>停止</button><button type="button" class="btn primary" data-xp="go"></button></footer>
@@ -629,6 +704,7 @@
             }
             if (t.dataset.tab) {
                 S.tab = t.dataset.tab;
+                if (S.tab === 'pack') packInfo = null;
                 status('');
                 return draw();
             }
@@ -691,7 +767,7 @@
             bar.firstElementChild.style.width = (Math.max(0, Math.min(1, p)) * 100).toFixed(1) + '%';
     }
     let jobSeq = 0;
-    function open(): void {
+    function open(initialTab?: string): void {
         if (!app()?.data)
             return app()?.toast?.('先创建或打开一个世界');
         if (!dlg)
@@ -702,7 +778,8 @@
             old.cancel();
         }
         if (!job) {
-            initState();
+            packInfo = null;
+            initState(initialTab);
             const cancelBtn = $('[data-xp="cancel"]', dlg);
             if (cancelBtn) cancelBtn.hidden = true;
         }
@@ -714,9 +791,9 @@
             status('');
         if (!dlg.open) {
             dlg.showModal();
-            paintPan();
+            if (S.tab !== 'pack') paintPan();
         }
-        if (S.tab !== 'layers' && (!scan || scan.d !== w.d))
+        if (S.tab !== 'layers' && S.tab !== 'pack' && (!scan || scan.d !== w.d))
             scanRange().then(() => { if (dlg.open && !job)
                 draw(); }, (error: unknown) => console.warn(error));
     }
@@ -750,12 +827,34 @@
         if (j.cancelled || (j.d !== undefined && app()?.data !== j.d))
             throw CANCEL;
     };
+    async function exportWorldPackTask(j: { id: number; d: unknown; cancelled: boolean; t0: number }): Promise<void> {
+        const a = app();
+        if (typeof a?.exportWorldPack !== 'function' || typeof a?.saveWorldPackFile !== 'function') {
+            throw new Error('完整世界数据包导出接口未就绪');
+        }
+        const result = await a.exportWorldPack((stage: string, fraction: number) => {
+            if (job === j && !j.cancelled) {
+                status(`${esc(stage)} · ${Math.round(Math.max(0, Math.min(1, fraction)) * 100)}%`, fraction * 0.96);
+            }
+        });
+        check(j);
+        status('数据包 · 写入文件…', 0.98);
+        const saved = await a.saveWorldPackFile(result.blob, result.suggestedName);
+        if (saved.cancelled) {
+            status('已取消保存。');
+            return;
+        }
+        const elapsed = fmtTime((performance.now() - j.t0) / 1000);
+        status(`已导出完整世界数据包 <b>${esc(saved.fileName)}</b> · ${fmtBytes(result.blob.size)} · 用时 ${elapsed}`, 1);
+    }
     async function run(): Promise<void> {
         if (job)
             return;
         const j = startJob(), w = world();
         try {
-            if (S.tab === 'svg')
+            if (S.tab === 'pack')
+                await exportWorldPackTask(j);
+            else if (S.tab === 'svg')
                 await exportSvg(j, w);
             else if (S.tab === 'gray')
                 await (S.gray.kind === 'relief' ? exportRelief(j, w) : exportGray(j, w));
@@ -828,7 +927,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711mods3');
+        const worker = new Worker('app/export-worker.js?build=1711mods4');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {

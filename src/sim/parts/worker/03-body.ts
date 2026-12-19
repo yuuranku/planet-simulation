@@ -54,7 +54,36 @@
         return {name:cfg.worldName||'无居民地表',human:{W,H,land,layers},countries:[],provinces:[],cultures:[],
             languages:[],religions:[],cities:[],roads:[],waterways:[]};
     }
-    function generateWor(cfg: any, post: any, terrainRaster: any, creation: any, current: any, creationFull: any, earthReference: any, checkpoint: any) {
+    interface GenerateCheckpointBase {
+        Cv: {
+            hist: { W: number; gdist?: unknown; civLib?: unknown };
+            wonders?: unknown;
+            naturals?: unknown;
+            works?: unknown;
+            [key: string]: unknown;
+        };
+        historyCv?: { hist?: { W: number; gdist?: unknown }; [key: string]: unknown };
+        Hc: {
+            R: { Heap?: unknown; [key: string]: unknown };
+            D: { titlesOf?: unknown; stageNamesOf?: unknown; civType?: unknown; [key: string]: unknown };
+            [key: string]: unknown;
+        };
+        Hy: {
+            lakeSoft?: unknown;
+            lakeView?: unknown;
+            dispElev?: unknown;
+            lakeRel?: unknown;
+            [key: string]: unknown;
+        };
+        [key: string]: unknown;
+    }
+    interface GenerateCheckpoint {
+        key: string;
+        base: GenerateCheckpointBase | null;
+        epoch?: number;
+        snapshot?: boolean;
+    }
+    function generateWor(cfg: any, post: any, terrainRaster: any, creation: any, current: any, creationFull: any, earthReference: any, checkpoint?: GenerateCheckpoint | null) {
         const t0 = Date.now();
         const prevCoastV = GWor.Noise.coastVersionOf ? GWor.Noise.coastVersionOf() : undefined;
         const targetCoastV = earthReference || cfg.terrainInput ? 1 : cfg.terrainV;
@@ -94,7 +123,7 @@
             for (const field of [cached.Hy.lakeSoft, cached.Hy.lakeView, cached.Hy.dispElev])
                 if (field) GWor.Noise.bindTerrain(field, P.terrainImport);
             if (cached.Hy.lakeRel) GWor.Hydro.bindLakeGeometry(cached.Hy.lakeRel);
-            const merged = { ...cached, P, cfg: { ...cfg, soloRolls: {} }, fromEarthCache: !checkpoint.snapshot, fromSnapshot: !!checkpoint.snapshot };
+            const merged = { ...cached, P, cfg: { ...cfg, soloRolls: {} }, fromEarthCache: !checkpoint?.snapshot, fromSnapshot: !!checkpoint?.snapshot };
             // 地球缓存命中后补算自然胜景、重大工程或按当前奇观参数重算奇观
             if (GWor.HistoryApply && merged.Hc && (!merged.Cv.wonders || !merged.Cv.naturals || !merged.Cv.works)) {
                 GWor.HistoryApply.buildPoiLayers(merged, merged.Hc, 0);
@@ -380,7 +409,7 @@
                 return;
             }
             const n2 = GWor.Noise.simplex2(sSeed ^ 0x41c64e6d);
-            const seeds: any[] = [];
+            const seeds: { s: number; x: number; y: number; w: number }[] = [];
             const validCells: number[] = [];
             for (let i = 0; i < N; i++)
                 if (Cv.species[i] >= 0)
@@ -585,7 +614,7 @@
     }
     // 专题定位取该类别最长连续行段的内部格，细小手绘区域也能搜到。经度两侧都以实际着色的像素为准。
     function topicAnchors(Cv: any) {
-        const anchors: any = {};
+        const anchors: Record<string, { x: number; y: number }[]> = {};
         for (const key of ['species', 'culture', 'language', 'religion', 'province']) {
             const fine = Cv[key + 'F'], raster = fine || Cv[key], width = fine ? 2 * Cv.W : Cv.W;
             const scale = fine ? 1 : 2, points: any = anchors[key] = [], lengths: any[] = [];
@@ -672,7 +701,7 @@
             return out;
         });
         const info = {
-            fromEarthCache: !!nextWorld.fromEarthCache, fromSnapshot: !!nextWorld.fromSnapshot, cacheWarning: nextWorld.cacheWarning,
+            fromEarthCache: !!nextWorld.fromEarthCache, fromSnapshot: !!nextWorld.fromSnapshot, fromWorldPack: !!nextWorld.fromWorldPack, cacheWarning: nextWorld.cacheWarning,
             ms: nextWorld.generationMs, maxE: P.maxE, minE: P.minE, polar: P.polar, newWorld: P.newWorld,
             hE: K.hE, fE: K.fE, plates: P.plates.length,
             terrain: cfg.terrainInput && P.terrainImport ? { sourceHash: P.terrainImport.sourceHash, intervention: P.terrainImport.intervention, elevationSource: P.terrainImport.elevationSource } : null,
@@ -779,6 +808,10 @@
         boundNature = null;
         terrainPreviews.clear();
         abortStripJobs();
+        if (packSnapshotTimer !== null) {
+            clearTimeout(packSnapshotTimer);
+            packSnapshotTimer = null;
+        }
         OVERLAY_TASKS.length = 0;
         OVERLAY_DATA = null;
         overlayPost = null;
@@ -867,6 +900,132 @@
         // 专题注记（逐类）
         const Z: any = D.zones = {};
         topicZones(P, Cl, Hy, Cv, Cv.riverNames, Z, (fn: any) => OVERLAY_TASKS.push(fn), false, nextWorld.cfg, nextWorld.soloSoil);
+    }
+    interface WorldPackEstimate {
+        W: number;
+        H: number;
+        rawArrayBytes: number;
+        arrayCount: number;
+        hasHistory: boolean;
+        campaignCount: number;
+        estimatedSnapshotBytes: number;
+    }
+    function estimateWorldPackSummary(w: Record<string, unknown>): WorldPackEstimate {
+        const seen = new WeakSet<object>();
+        let rawArrayBytes = 0;
+        let arrayCount = 0;
+        const visit = (val: unknown): void => {
+            if (!val || typeof val !== 'object') return;
+            if (seen.has(val)) return;
+            seen.add(val);
+            if (ArrayBuffer.isView(val)) {
+                if (val.buffer.byteLength >= 32768) {
+                    rawArrayBytes += val.byteLength;
+                    arrayCount++;
+                }
+                return;
+            }
+            if (val instanceof ArrayBuffer || val instanceof Blob) return;
+            if (val instanceof Set) { for (const item of val) visit(item); return; }
+            if (val instanceof Map) { for (const [k, v] of val) { visit(k); visit(v); } return; }
+            if (Array.isArray(val)) {
+                for (let i = 0; i < val.length; i++) visit(val[i]);
+                return;
+            }
+            const obj = val as Record<string, unknown>;
+            for (const key of Object.keys(obj)) {
+                if (key === 'campaigns' || key === 'effects' || key === 'armies') continue;
+                visit(obj[key]);
+            }
+        };
+        for (const rootKey of ['P', 'K', 'Cl', 'Hy', 'Cv', 'historyCv', 'Hc', 'M', 'soloSoil', 'cultureTheme', 'languageTheme', 'religionTheme', 'terrainBase'] as const) {
+            visit(w[rootKey]);
+        }
+        const P = w['P'] as { W?: number; H?: number } | undefined;
+        const Hc = w['Hc'] as { Pol?: { military?: { campaigns?: unknown[]; effects?: unknown[]; armies?: unknown[] } } } | undefined;
+        const mil = Hc?.Pol?.military;
+        const lazyStats = typeof GWor.WorldSnapshot?.archiveStats === 'function' ? GWor.WorldSnapshot.archiveStats(mil) : null;
+        const campaignCount = Array.isArray(mil?.campaigns) && mil.campaigns.length > 0
+            ? mil.campaigns.length
+            : (lazyStats ? lazyStats.campaignChunks * 64 : 0);
+        const logCount = (Array.isArray(mil?.campaigns) ? mil.campaigns.length : 0)
+            + (Array.isArray(mil?.effects) ? mil.effects.length : 0)
+            + (Array.isArray(mil?.armies) ? mil.armies.length : 0);
+        // 实测大数组 gzip 后约 30%；懒加载态直接加上军事归档真实字节数
+        const logBytes = lazyStats ? lazyStats.bytes : logCount * 680;
+        const estimatedSnapshotBytes = Math.round(rawArrayBytes * 0.30 + logBytes + 600 * 1024);
+        return {
+            W: Number(P?.W) || 0,
+            H: Number(P?.H) || 0,
+            rawArrayBytes,
+            arrayCount,
+            hasHistory: Boolean(Hc),
+            campaignCount,
+            estimatedSnapshotBytes,
+        };
+    }
+    function rebindPlanetObject(planetObj: Record<string, unknown>): void {
+        planetObj['upsample'] = GWor.Planet.upsample;
+        planetObj['downsample'] = GWor.Planet.downsample;
+        if (planetObj['terrainImport'] && GWor.TerrainImport?.bind) {
+            GWor.TerrainImport.bind(planetObj);
+        }
+    }
+    function hydrateWorldPack(
+        packedWorld: Record<string, unknown>,
+        cfg: Record<string, unknown>,
+        earthReference?: Record<string, unknown>,
+        terrainRaster?: Record<string, unknown>,
+    ): Record<string, unknown> {
+        let P = packedWorld['P'] as Record<string, unknown> | undefined;
+        if (cfg['earthReference'] && earthReference) {
+            const earthP = GWor.TerrainImport.build(stageConfig(cfg, 't'), { ...earthReference, surveyed: true }, () => {}) as Record<string, unknown>;
+            applyEarthPlates(earthP, earthReference['plate']);
+            if (P && P['W'] === earthP['W'] && P['H'] === earthP['H']) {
+                rebindPlanetObject(P);
+                for (const fnKey of ['surveyedShore', 'surveyedLake', 'surveyedRelief', 'surveyedAnchor', 'shoreCells'] as const) {
+                    if (earthP[fnKey] !== undefined) P[fnKey] = earthP[fnKey];
+                }
+            } else {
+                P = earthP;
+            }
+        } else if (P && typeof P === 'object') {
+            rebindPlanetObject(P);
+        } else {
+            P = GWor.Planet.build(stageConfig(cfg, 't'), () => {}, terrainRaster) as Record<string, unknown>;
+        }
+        const terrainBase = packedWorld['terrainBase'] as { P?: Record<string, unknown> } | undefined;
+        if (terrainBase?.P && typeof terrainBase.P === 'object') {
+            rebindPlanetObject(terrainBase.P);
+        }
+        const Cv = packedWorld['Cv'] as { hist?: { W: number; gdist?: unknown; civLib?: unknown } } | undefined;
+        const historyCv = packedWorld['historyCv'] as { hist?: { W: number; gdist?: unknown } } | undefined;
+        const h = Cv?.hist;
+        if (h) {
+            h.gdist = GWor.Society.gridDistance(h.W);
+            if (historyCv?.hist) historyCv.hist.gdist = h.gdist;
+        } else if (historyCv?.hist) {
+            historyCv.hist.gdist = GWor.Society.gridDistance(historyCv.hist.W);
+        }
+        const Hc = packedWorld['Hc'] as { R?: { Heap?: unknown }; D?: { titlesOf?: unknown; stageNamesOf?: unknown; civType?: unknown } } | undefined;
+        if (Hc?.R) Hc.R.Heap = GWor.HistoryRegions.Heap;
+        if (Hc?.D) {
+            Hc.D.titlesOf = GWor.HistoryDawn.titlesOf;
+            if (h?.civLib) Hc.D.stageNamesOf = GWor.HistoryDawn.stageNamesFor(Hc.D.civType, h.civLib);
+        }
+        const Hy = packedWorld['Hy'] as { lakeSoft?: unknown; lakeView?: unknown; dispElev?: unknown; lakeRel?: unknown } | undefined;
+        if (Hy) {
+            for (const field of [Hy.lakeSoft, Hy.lakeView, Hy.dispElev]) {
+                if (field) GWor.Noise.bindTerrain(field, P['terrainImport']);
+            }
+            if (Hy.lakeRel) GWor.Hydro.bindLakeGeometry(Hy.lakeRel);
+        }
+        return {
+            ...packedWorld,
+            P,
+            cfg,
+            fromWorldPack: true,
+        };
     }
     // ---------- 球体自然地表：反照率 / 液态水遮罩 / 地形法线（供用户版球体着色器） ----------
     // 综合地图的符号场：每格高程、起伏（5×5 窗口内高差）、群系、植被覆盖、到水边的距离与标记位，主线程据此摆放山、林、草、沙符号

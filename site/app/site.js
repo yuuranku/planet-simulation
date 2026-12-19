@@ -31,7 +31,7 @@
         ['4', '世界推演', [['check', '检查世界'], ['history', '生成历史']]],
     ];
     const mapTools = [['globe', '球体', 'g-globe'], ['route', '路线', 'g-arrowplane'], ['measure', '测距', 'g-tally'], ['marker', '标记', 'g-cross'], ['inscribe', '嵌字', 'g-inscribe'], ['style', '风格', 'g-circles'], ['hover', '悬浮信息', 'g-eyeg'], ['info', '星球档案', 'g-alert'], ['layers', '辅助图层', 'g-layers']];
-    const worldActs = [['export', '保存到文件', 'g-boxarrow'], ['saveAs', '另存为', 'g-enter'], ['png', '导出地图', 'g-steps'], ['reseed', '换一颗星球', 'g-cycle10']];
+    const worldActs = [['export', '保存到文件', 'g-boxarrow'], ['saveAs', '另存为', 'g-enter'], ['exportPack', '完整数据包', 'g-boxarrow'], ['png', '导出地图', 'g-steps'], ['reseed', '换一颗星球', 'g-cycle10']];
     const historyTools = [['tlPowerBtn', '国力', 'g-steps'], ['tlWar', '战事', 'g-burst'], ['tlRiverBtn', '世系', 'g-waves'], ['tlPeople', '人物', 'g-head'], ['tlRows', '脉络', 'g-tally'], ['tlPrefix', '去前缀', 'g-diamond']];
     const codeOf = (groups, key) => { for (const [g, , list] of groups) {
         const i = list.findIndex(([k]) => k === key);
@@ -115,7 +115,7 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1711mods3' + worldHash;
+            engine.src = 'engine/index.html?v=1711mods4' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -797,7 +797,7 @@
         const list = el('div', { class: 'd-list' });
         renderRecords(list, false);
         const busy = !!job || progress.active;
-        const actions = el('div', { class: 'd-actions' }, el('button', { type: 'button', class: 'key key-build wide', data: { home: 'create' }, disabled: busy }, '＋ 创建世界'), el('button', { type: 'button', class: 'key key-line', data: { home: 'import' }, disabled: busy }, '导入存档'), el('button', { type: 'button', class: 'key key-line', data: { home: 'export' }, disabled: !world || busy }, '导出当前'));
+        const actions = el('div', { class: 'd-actions' }, el('button', { type: 'button', class: 'key key-build wide', data: { home: 'create' }, disabled: busy }, '＋ 创建世界'), el('button', { type: 'button', class: 'key key-line', data: { home: 'import' }, disabled: busy }, '导入存档'), el('button', { type: 'button', class: 'key key-line', data: { home: 'export' }, disabled: !world || busy }, '导出当前'), el('button', { type: 'button', class: 'key key-line wide', data: { home: 'storage' }, disabled: busy }, '存档位置'));
         return [sec('A1', '已保存的世界', list), actions];
     }
     /* ---------- 加载：逐步记录真实的推演阶段与用时 ---------- */
@@ -1083,7 +1083,7 @@
         if (job !== operation)
             return;
         if ((world || draft || operation.action === 'create' || operation.action === 'import') &&
-            !operation.started && context !== 'boot' && context !== 'generation') {
+            (!operation.started || operation.action === 'import') && context !== 'boot' && context !== 'generation') {
             job = null;
             failure = null;
             setWorkspace(operation.previous);
@@ -1418,6 +1418,8 @@
                 $('worldFile').click();
             if (home.dataset.home === 'export' && world)
                 issue({ action: 'export' });
+            if (home.dataset.home === 'storage')
+                openStorageDialog();
         }
     });
     $('drawerFold').addEventListener('click', () => setDrawer(false));
@@ -1555,6 +1557,11 @@
     });
     if (android) {
         window.__androidBack = () => {
+            const stDlg = $('storageDlg');
+            if (stDlg?.open) {
+                if (!storageBusy) stDlg.close();
+                return true;
+            }
             const dialog = document.querySelector('dialog[open]');
             if (dialog) {
                 if (dialog.dispatchEvent(new Event('cancel', {cancelable:true})) && dialog.open)
@@ -1645,6 +1652,391 @@
             begin(fields, destination);
         }
     });
+    /* ---------- 自定义存档位置（桌面原生存储管理） ---------- */
+    let storageInfo = null;
+    let storageInspect = null;
+    let storageBusy = false;
+    let storageInspectSeq = 0;
+    let storageInspectTimer = 0;
+    let storageModeTouched = false;
+    const fmtStorageBytes = n => {
+        if (!Number.isFinite(n) || n <= 0)
+            return '0 B';
+        if (n < 1024)
+            return Math.round(n) + ' B';
+        if (n < 1024 * 1024)
+            return (n / 1024).toFixed(1) + ' KB';
+        if (n < 1024 * 1024 * 1024)
+            return (n / (1024 * 1024)).toFixed(1) + ' MB';
+        return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+    };
+    function shortStoragePath(dir) {
+        if (!dir)
+            return '';
+        if (dir.length <= 28)
+            return dir;
+        const sep = dir.includes('\\') ? '\\' : '/';
+        const parts = dir.split(/[\\/]+/).filter(Boolean);
+        if (parts.length >= 3)
+            return parts[0] + sep + '…' + sep + parts[parts.length - 1];
+        return '…' + dir.slice(-24);
+    }
+    function updateStorageBar() {
+        const bar = $('storageBar');
+        const note = $('storagePathNote');
+        const act = $('storageActLabel');
+        if (!bar || !note || !act)
+            return;
+        if (!storageInfo) {
+            bar.dataset.custom = '0';
+            note.textContent = android ? '应用私有目录' : '浏览器本地存储';
+            act.textContent = '说明';
+            bar.title = '查看存档保存位置说明';
+            return;
+        }
+        bar.dataset.custom = storageInfo.isCustom ? '1' : '0';
+        const sizeText = storageInfo.stats?.bytes > 0 ? ' · ' + fmtStorageBytes(storageInfo.stats.bytes) : '';
+        note.textContent = (storageInfo.isCustom ? shortStoragePath(storageInfo.currentDir) : '默认位置') + sizeText;
+        act.textContent = storageInfo.locked ? '查看' : '更改';
+        bar.title = '当前存档目录：' + storageInfo.currentDir;
+        const footNote = document.querySelector('.ob-foot .note');
+        if (footNote)
+            footNote.textContent = '世界保存在本机存档文件夹，换端口或升级版本均保留；可在上方「存档位置」自由更改目录。';
+    }
+    async function refreshStorageInfo() {
+        if (android) {
+            storageInfo = null;
+            updateStorageBar();
+            return null;
+        }
+        try {
+            const res = await fetch('/__planet_data__/location', { cache: 'no-store' });
+            if (!res.ok)
+                throw new Error('HTTP ' + res.status);
+            const data = await res.json();
+            if (!data || typeof data.currentDir !== 'string' || !data.currentDir)
+                throw new Error('empty');
+            storageInfo = data;
+        }
+        catch (_) {
+            storageInfo = null;
+        }
+        updateStorageBar();
+        return storageInfo;
+    }
+    function selectedStorageMode() {
+        return document.querySelector('input[name="stMode"]:checked')?.value || 'migrate';
+    }
+    function setStorageMode(val) {
+        const radio = document.querySelector(`input[name="stMode"][value="${val}"]`);
+        if (radio)
+            radio.checked = true;
+        updateStorageControls();
+    }
+    function setStorageStatus(msg, tone) {
+        const box = $('stStatus');
+        if (!box)
+            return;
+        box.hidden = !msg;
+        box.textContent = msg || '';
+        box.dataset.tone = tone || 'info';
+    }
+    function updateStorageControls() {
+        const modeVal = selectedStorageMode();
+        const cleanupWrap = $('stCleanupWrap');
+        if (cleanupWrap)
+            cleanupWrap.hidden = modeVal !== 'migrate';
+        const applyBtn = $('stApplyBtn');
+        const pickBtn = $('stPickBtn');
+        const openBtn = $('stOpenBtn');
+        const resetBtn = $('stResetBtn');
+        const cancelBtn = $('stCancelBtn');
+        const closeBtn = $('stClose');
+        const input = $('stTargetInput');
+        const cleanupChk = $('stCleanupOld');
+        const nativeOk = Boolean(storageInfo);
+        const locked = Boolean(storageInfo?.locked);
+        if (applyBtn) {
+            applyBtn.hidden = !nativeOk || locked;
+            const inspectOk = Boolean(storageInspect && storageInspect.valid && !storageInspect.sameAsCurrent);
+            const conflictMigrate = Boolean(storageInspect?.hasExistingData && modeVal === 'migrate');
+            applyBtn.disabled = storageBusy || !nativeOk || locked || !inspectOk || conflictMigrate;
+        }
+        if (pickBtn)
+            pickBtn.disabled = storageBusy || locked;
+        if (openBtn)
+            openBtn.disabled = storageBusy || !nativeOk;
+        if (resetBtn) {
+            resetBtn.hidden = !nativeOk || locked || !storageInfo.isCustom;
+            resetBtn.disabled = storageBusy;
+        }
+        if (cancelBtn)
+            cancelBtn.disabled = storageBusy;
+        if (closeBtn)
+            closeBtn.disabled = storageBusy;
+        if (input)
+            input.disabled = storageBusy || locked;
+        if (cleanupChk)
+            cleanupChk.disabled = storageBusy || locked;
+        for (const r of document.querySelectorAll('input[name="stMode"]'))
+            r.disabled = storageBusy || locked;
+    }
+    function renderStorageInspect() {
+        const box = $('stInspectBox');
+        if (!box)
+            return;
+        if (!storageInspect) {
+            box.hidden = true;
+            updateStorageControls();
+            return;
+        }
+        box.hidden = false;
+        if (!storageInspect.valid) {
+            box.dataset.tone = 'err';
+            box.textContent = storageInspect.error || '目标文件夹不可用';
+            updateStorageControls();
+            return;
+        }
+        if (storageInspect.sameAsCurrent) {
+            box.dataset.tone = 'info';
+            box.textContent = '这就是当前正在使用的存档文件夹，无需更改。';
+            updateStorageControls();
+            return;
+        }
+        if (storageInspect.hasExistingData) {
+            const st = storageInspect.stats || {};
+            const worldPart = st.worlds > 0 ? st.worlds + ' 颗世界、' : '';
+            const infoText = `检测到目标文件夹内已有星球推演存档（${worldPart}${st.files || 0} 个文件，共 ${fmtStorageBytes(st.bytes || 0)}）。`;
+            if (selectedStorageMode() === 'migrate') {
+                box.dataset.tone = 'err';
+                box.textContent = infoText + '为防止覆盖原有存档，不能把当前数据直接迁移进非空存档目录；请改选下方「直接切换」读取它，或另选一个空文件夹。';
+            }
+            else {
+                box.dataset.tone = 'info';
+                box.textContent = infoText + '选择「直接切换」将保留原位置不动，立即读取该目录中的世界。';
+            }
+            updateStorageControls();
+            return;
+        }
+        box.dataset.tone = 'ok';
+        box.textContent = (storageInspect.exists ? '目标文件夹可用（当前无存档文件）' : '目标文件夹尚不存在，应用时将自动新建') + '，可安全迁移或切换。';
+        updateStorageControls();
+    }
+    async function runStorageInspect(pathValue) {
+        const trimmed = String(pathValue || '').trim();
+        const mySeq = ++storageInspectSeq;
+        if (!trimmed) {
+            storageInspect = null;
+            renderStorageInspect();
+            return;
+        }
+        const box = $('stInspectBox');
+        if (box) {
+            box.hidden = false;
+            box.dataset.tone = 'info';
+            box.textContent = '正在检查目标文件夹权限与内容…';
+        }
+        try {
+            const res = await fetch('/__planet_data__/location/inspect', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: trimmed }),
+            });
+            if (mySeq !== storageInspectSeq)
+                return;
+            if (!res.ok)
+                throw new Error(await res.text() || ('检查失败（HTTP ' + res.status + '）'));
+            const data = await res.json();
+            if (mySeq !== storageInspectSeq)
+                return;
+            storageInspect = data;
+            if (data.valid && data.hasExistingData && !storageModeTouched)
+                setStorageMode('switch');
+            renderStorageInspect();
+        }
+        catch (err) {
+            if (mySeq !== storageInspectSeq)
+                return;
+            storageInspect = { valid: false, error: err instanceof Error ? err.message : String(err) };
+            renderStorageInspect();
+        }
+    }
+    function renderStorageDialogBody() {
+        const browserOnly = $('stBrowserOnly');
+        const nativePane = $('stNativePane');
+        if (!storageInfo) {
+            browserOnly.hidden = false;
+            nativePane.hidden = true;
+            updateStorageControls();
+            return;
+        }
+        browserOnly.hidden = true;
+        nativePane.hidden = false;
+        $('stCurrentDir').textContent = storageInfo.currentDir;
+        const badge = $('stBadge');
+        if (storageInfo.locked) {
+            badge.textContent = '启动参数固定';
+            badge.dataset.tone = 'locked';
+        }
+        else if (storageInfo.isCustom) {
+            badge.textContent = '自定义位置';
+            badge.dataset.tone = 'custom';
+        }
+        else {
+            badge.textContent = '默认位置';
+            badge.dataset.tone = 'default';
+        }
+        const st = storageInfo.stats || {};
+        const worldText = st.worlds > 0 ? st.worlds + ' 颗世界 · ' : '';
+        $('stStats').textContent = st.files > 0 ? `${worldText}${st.files} 个文件 · ${fmtStorageBytes(st.bytes || 0)}` : '当前目录暂无存档文件';
+        const lockNote = $('stLockNote');
+        if (storageInfo.locked) {
+            lockNote.hidden = false;
+            lockNote.textContent = `当前存档位置已由${storageInfo.lockReason}固定，如需在界面里自由更改，请取消该环境变量或启动参数后重启程序。`;
+        }
+        else {
+            lockNote.hidden = true;
+        }
+        $('stChangeSec').hidden = Boolean(storageInfo.locked);
+        $('stPickBtn').hidden = !storageInfo.canPickFolder;
+        $('stOpenBtn').hidden = !storageInfo.canOpenFolder;
+        updateStorageControls();
+    }
+    async function openStorageDialog() {
+        if (job || progress.active) {
+            toast('请先等当前世界推演完成后再查看或更改存档位置。');
+            return;
+        }
+        const dlg = $('storageDlg');
+        if (!dlg)
+            return;
+        storageInspect = null;
+        storageModeTouched = false;
+        setStorageStatus('');
+        $('stTargetInput').value = '';
+        $('stCleanupOld').checked = false;
+        setStorageMode('migrate');
+        renderStorageInspect();
+        renderStorageDialogBody();
+        if (!dlg.open)
+            dlg.showModal();
+        await refreshStorageInfo();
+        renderStorageDialogBody();
+    }
+    $('storageBar')?.addEventListener('click', () => openStorageDialog());
+    $('stClose')?.addEventListener('click', () => { if (!storageBusy) $('storageDlg')?.close(); });
+    $('stCancelBtn')?.addEventListener('click', () => { if (!storageBusy) $('storageDlg')?.close(); });
+    $('storageDlg')?.addEventListener('cancel', event => { if (storageBusy) event.preventDefault(); });
+    $('storageDlg')?.addEventListener('click', event => { if (event.target === $('storageDlg') && !storageBusy) $('storageDlg').close(); });
+    $('stOpenBtn')?.addEventListener('click', async () => {
+        if (storageBusy || !storageInfo)
+            return;
+        try {
+            const res = await fetch('/__planet_data__/location/open', { method: 'POST' });
+            if (!res.ok)
+                throw new Error((await res.text()).trim() || '无法打开文件夹');
+        }
+        catch (err) {
+            setStorageStatus('打开文件夹失败：' + (err instanceof Error ? err.message : String(err)), 'err');
+        }
+    });
+    $('stPickBtn')?.addEventListener('click', async () => {
+        if (storageBusy || !storageInfo || storageInfo.locked)
+            return;
+        const btn = $('stPickBtn');
+        const oldLabel = btn.textContent;
+        storageBusy = true;
+        btn.textContent = '等待选择…';
+        setStorageStatus('');
+        updateStorageControls();
+        try {
+            const res = await fetch('/__planet_data__/location/pick', { method: 'POST' });
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok)
+                throw new Error(data.error || ('打开文件夹选择器失败（HTTP ' + res.status + '）'));
+            if (data.supported === false) {
+                setStorageStatus('当前系统未安装图形文件夹选择工具，请直接将目标文件夹的完整路径粘贴到输入框中。', 'info');
+            }
+            else if (!data.cancelled && data.path) {
+                $('stTargetInput').value = data.path;
+                storageModeTouched = false;
+                storageBusy = false;
+                updateStorageControls();
+                await runStorageInspect(data.path);
+                return;
+            }
+        }
+        catch (err) {
+            setStorageStatus('选择文件夹失败：' + (err instanceof Error ? err.message : String(err)), 'err');
+        }
+        finally {
+            btn.textContent = oldLabel;
+            storageBusy = false;
+            updateStorageControls();
+        }
+    });
+    $('stTargetInput')?.addEventListener('input', event => {
+        clearTimeout(storageInspectTimer);
+        storageModeTouched = false;
+        setStorageStatus('');
+        const val = event.target.value;
+        storageInspectTimer = setTimeout(() => runStorageInspect(val), 350);
+    });
+    for (const r of document.querySelectorAll('input[name="stMode"]')) {
+        r.addEventListener('change', () => {
+            storageModeTouched = true;
+            renderStorageInspect();
+        });
+    }
+    $('stResetBtn')?.addEventListener('click', () => {
+        if (storageBusy || !storageInfo?.defaultDir)
+            return;
+        $('stTargetInput').value = storageInfo.defaultDir;
+        storageModeTouched = false;
+        setStorageStatus('已填入默认存档目录，请确认下方的「迁移」或「直接切换」方式后点击应用。', 'info');
+        void runStorageInspect(storageInfo.defaultDir);
+    });
+    $('stApplyBtn')?.addEventListener('click', async () => {
+        if (storageBusy || !storageInfo || storageInfo.locked)
+            return;
+        if (job || progress.active) {
+            setStorageStatus('请先等当前世界推演完成后再更换存档位置。', 'err');
+            return;
+        }
+        const targetPath = $('stTargetInput').value.trim();
+        if (!targetPath)
+            return;
+        const modeVal = selectedStorageMode();
+        const cleanupOld = modeVal === 'migrate' && Boolean($('stCleanupOld')?.checked);
+        storageBusy = true;
+        updateStorageControls();
+        setStorageStatus(modeVal === 'migrate' ? '正在复制并逐文件校验存档，请勿关闭页面…' : '正在切换存档目录…', 'info');
+        try {
+            const res = await fetch('/__planet_data__/location/set', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path: targetPath, mode: modeVal, cleanupOld }),
+            });
+            if (!res.ok)
+                throw new Error((await res.text()).trim() || ('操作失败（HTTP ' + res.status + '）'));
+            const result = await res.json();
+            if (result.location)
+                storageInfo = result.location;
+            updateStorageBar();
+            const summary = modeVal === 'migrate'
+                ? `已完成迁移（复制 ${result.copiedFiles || 0} 个文件，共 ${fmtStorageBytes(result.copiedBytes || 0)}；${result.cleanedOld ? '已清理旧目录备份' : (result.keptBackup ? '原目录保留为备份' : '无需搬运')}）`
+                : '已切换至目标存档文件夹';
+            const warnPart = result.cleanupWarn ? '；提示：' + result.cleanupWarn : '';
+            setStorageStatus(summary + warnPart + '，正在重新加载世界列表…', 'info');
+            setTimeout(() => location.reload(), 900);
+        }
+        catch (err) {
+            storageBusy = false;
+            updateStorageControls();
+            setStorageStatus('更换存档位置失败：' + (err instanceof Error ? err.message : String(err)), 'err');
+        }
+    });
+
     /* 开场：标题逐字、操作台逐块 */
     document.querySelectorAll('.way').forEach((s, i) => s.style.setProperty('--i', String(i)));
     document.querySelectorAll('.ob-facts > div').forEach((s, i) => s.style.setProperty('--i', String(i)));
@@ -1655,6 +2047,7 @@
     document.querySelectorAll('.rail').forEach((s, i) => s.style.setProperty('--i', String(i)));
     setTimeout(() => { shell.dataset.intro = 'done'; }, reduced || android ? 0 : 1000);
     /* 首页安静地连上本机存档，不触发推演 */
+    void refreshStorageInfo();
     setTimeout(() => ensureEngine().catch(() => { bootFailed = true; render(); }), motion.preload);
     render();
 })();

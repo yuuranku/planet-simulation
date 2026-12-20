@@ -379,10 +379,10 @@ interface WorldStoreScope {
     }
     async function nativeRows(repo: WorldRepositoryApi) {
         const raw = await (repo.strictNativeKV ?? repo.nativeGetKV)('world-store', 'worlds');
-        if (raw === null && !committed.length) return [];
+        if (raw === null && !committed.length) return {raw,rows:[]};
         const rows: unknown = parseJson(raw);
         if (!validRows(rows)) throw Error('读取最新世界清单失败，已停止保存');
-        return userRecords(rows);
+        return {raw,rows:userRecords(rows)};
     }
     async function withWorldSnapshot<T>(fn:(list:WorldRec[])=>Promise<T>):Promise<T> {
         await init();
@@ -393,7 +393,7 @@ interface WorldStoreScope {
             await writes;
             let rows: unknown, personal: unknown;
             if (useNative) {
-                rows = await nativeRows(repo);
+                rows = (await nativeRows(repo)).rows;
                 const raw = await repo.strictNativeKV('world-store', 'earth-world');
                 personal = raw === null ? undefined : JSON.parse(raw);
             } else {
@@ -432,13 +432,19 @@ interface WorldStoreScope {
         pendingWorldsWrites++;
         const op = writes.then(async (): Promise<WorldRec[]> => {
             if (useNative && G.WorldRepository) {
-                const latest = await nativeRows(G.WorldRepository);
-                const committedMap = new Map<string, string>(committed.map(w => [recId(w), JSON.stringify(w)]));
-                const merged = applyDelta(latest, delta, committedMap);
-                await G.WorldRepository.assertWritable?.();
-                const ok = await G.WorldRepository.nativePutKV('world-store', 'worlds', JSON.stringify(merged));
-                if (!ok) throw new Error('无法保存世界记录到原生存储');
-                return merged;
+                const repo = G.WorldRepository;
+                const base = new Map<string,string>(committed.map(w=>[recId(w),JSON.stringify(w)]));
+                const touched = new Set([...delta.added.map(recId), ...delta.updated.keys(), ...delta.removed]);
+                // 独立浏览器不共享 Web Locks。异键并发重读合并，同键变化不能覆盖。
+                for (let attempt=0; attempt<2; attempt++) {
+                    const {raw,rows} = await nativeRows(repo);
+                    const actual = new Map(rows.map(w=>[recId(w),JSON.stringify(w)]));
+                    if ([...touched].some(id=>actual.get(id)!==base.get(id))) break;
+                    const merged = applyDelta(rows,delta,base);
+                    await repo.assertWritable?.();
+                    if (await repo.nativePutKV('world-store','worlds',JSON.stringify(merged),raw)) return merged;
+                }
+                throw Error('存档已被其他窗口修改，请重新打开后再保存');
             }
             const activeDb = await ensureDb();
             await G.WorldRepository?.assertWritable?.();

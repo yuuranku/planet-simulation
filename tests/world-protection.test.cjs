@@ -202,7 +202,7 @@ test('地球设置在代码窗口只复制问卷，原版和已建副本沿用�
 
 test('导入持锁到写入回调，错误后可重试，过期持久化回调不释放其他记录的锁', async () => {
     const locks = [];
-    const box = uiFragment('let importingWorld:', 'async function persistWorld(', {
+    const box = uiFragment('let pendingSave =', 'async function persistWorld(', {
         pendingGeneration: null, setTimeout, clearTimeout, window:{dispatchEvent(){}},Event,
         appMain: { state: {} }, toastMain() {},
         G: {},
@@ -249,6 +249,16 @@ test('导入持锁到写入回调，错误后可重试，过期持久化回调�
     await box.saveWorld(true, undefined, undefined, rec);
     await ok;
     assert.equal(box.appMain.importReadOnly, false);
+    delete box.navigator.locks;
+    let busy=false, saves=0;
+    box.G.Config={encode:()=>rec.key};
+    box.G.WorldRepository={resumePackImports:async()=>{},pendingLayout:()=>false,async withStorageLease(run){
+        if(busy)throw Error('重入');
+        busy=true;
+        try{return await run();}finally{busy=false;}
+    }};
+    box.persistWorld=async()=>++saves;
+    assert.deepEqual(await Promise.all([box.saveWorld(),box.saveWorld()]),[1,2]);
     assert.deepEqual(locks, []);
 });
 
@@ -608,4 +618,40 @@ test('导入已结束时只接收当前世界的延迟图层', () => {
     uiFragment('function onMsg(', 'appMain.render =', env, 'main/01-body.ts');
     for (const worldGen of [2,1]) env.onMsg({type:'overlays',importTask:7,worldGen,data:{worldGen}});
     assert.equal(env.appMain.data.worldGen,2);
+});
+
+test('恢复保留编辑库后写的城图，另一窗口恢复后重试解除封锁',async()=>{
+    const indexedDB=new IDBFactory(), f=repository({indexedDB});
+    await f.commitImport();
+    const req=indexedDB.open('world-atlas-city-layouts-v3');
+    const db=await new Promise(resolve=>req.onsuccess=()=>resolve(req.result));
+    const key=f.cityKey.slice('city-layouts/'.length);
+    db.transaction('layouts','readwrite').objectStore('layouts').put({v:3},key);
+    await assert.rejects(f.api.resumePackImports(),/其他窗口/);
+    assert.equal(f.api.pendingLayout(f.key),true);
+    const read=db.transaction('layouts').objectStore('layouts').get(key);
+    assert.equal(await new Promise(resolve=>read.onsuccess=()=>resolve(read.result.v)),3);
+    db.close();
+    await f.restart(null).resumePackImports();
+    await f.api.resumePackImports(undefined,f.key);
+    assert.equal(f.api.pendingLayout(f.key),false);
+});
+
+test('世界重新导入后废弃旧删除计划，不再清除城图',async()=>{
+    const f=repository({indexedDB:new IDBFactory()});
+    const rec={key:f.key}, plan=f.api.planDeletion([rec],rec);
+    const db=await f.api.openDb();
+    db.transaction('deletions','readwrite').objectStore('deletions').put({plan},plan.worldId);
+    f.rows.set(f.cityKey,'{"v":3}');
+    assert.equal(await f.api.resumeDeletions([rec],{}),0);
+    assert.equal(await f.api.resumeDeletions([],{}),0);
+    assert.ok(f.rows.has(f.cityKey));
+});
+
+test('未提交的导入地图禁止直接重摇',()=>{
+    const messages=[];
+    const env={appMain:{importReadOnly:true,state:{},data:{}},toastMain:s=>messages.push(s)};
+    uiFragment('appMain.rerollTopic =','function rollDialog(',env,'main/01-body.ts');
+    env.appMain.rerollTopic('terrain');
+    assert.match(messages[0],/未提交/);
 });

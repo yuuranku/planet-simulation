@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711overlay9', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711overlay10', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
@@ -494,7 +494,7 @@
     }
     return path.reverse();
   }
-  function dijkstraJs(n: number, cost: any, sources: any) {
+  function dijkstraJs(n: number, cost: ArrayLike<number>, sources: any) {
     const N = n * n, g = new Float32Array(N).fill(Infinity), heap: any[] = [], hf: any[] = [];
     const push = (k: number, f: number) => {
       heap.push(k);

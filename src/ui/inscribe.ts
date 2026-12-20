@@ -72,7 +72,7 @@
             return [];
         const out: any[] = [];
         const seen = new Set<string>();
-        for (const item of items.slice(0, 500)) {
+        for (const item of items) {
             const n = normalizeItem(item);
             if (!n)
                 continue;
@@ -246,7 +246,14 @@
         notifyEvidenceList();
     }
 
-    function createLabel(gx: number, gy: number, presetId: string = defaultPreset): any {
+    function canAddLabel() {
+        const limit = G.WorldPackage.MAX_CUSTOM_LABELS;
+        if (list().length < limit) return true;
+        host.toast('地图嵌字最多支持 ' + limit + ' 项');
+        return false;
+    }
+    function createLabel(gx: number, gy: number, presetId: string = defaultPreset) {
+        if (!canAddLabel()) return;
         commitUndo();
         const p = PRESET_BY_ID[presetId] || PRESETS[0];
         const W = host.app.data.W, H = host.app.data.H;
@@ -845,7 +852,7 @@
         const dup = e.target.closest('[data-ins-dup]');
         if (dup) {
             const cl = list().find(x => x.id === dup.dataset.insDup);
-            if (cl) {
+            if (cl && canAddLabel()) {
                 commitUndo();
                 const W = host.app.data.W, H = host.app.data.H;
                 const copy = normalizeItem({

@@ -43,6 +43,7 @@ test('保留 schema 1 原始 JSON 与旧 ZIP 的容量、目录限制，未知�
     await assert.rejects(inspect(pack({ 'mod.json': json, 'x.json': ' '.repeat(65537) })), /容量/);
     await assert.rejects(inspect(pack({ 'mod.json': '{"schema":2}' })), /schema/);
     await assert.rejects(inspect(blob(root['mod.json'])), /schema/);
+    assert.equal((await inspect(pack({'mod.json':json,'profile.json':'{"accent":"#ff8800"}'}))).kind,'schema1');
     await assert.rejects(inspect(pack({ 'profile.json': '{}' })), /根目录/);
     await assert.rejects(inspect(pack({ 'x.js': 'x' })), /add/);
 });

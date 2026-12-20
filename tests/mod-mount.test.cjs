@@ -405,7 +405,12 @@ test('冷恢复并发只校验一轮，小范围读取仍能发现内容损坏',
     for (let n = 0; n < 5; n++) assert.equal(await (await read()).text(), '1');
     assert.deepEqual(f.digests, [10]);
     f.records.set('blob/' + file.digest, new Blob(['9876543210']));
-    assert.equal((await read()).status, 403);
+    for(const cold of [false,true]){
+        if(cold)f.restart();
+        f.notices.length=0;
+        assert.equal((await read()).status, 403);
+        assert.deepEqual(f.notices,[['s','mod-invalid']]);
+    }
 });
 
 test('旧服务仍激活时等待新版本安装，只有持续等待才提示关闭其他窗口', async () => {

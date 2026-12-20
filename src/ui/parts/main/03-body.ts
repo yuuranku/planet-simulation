@@ -838,6 +838,13 @@ interface Window {
     }
     function worldThumb() { const c = planetCurrent() ? appMain.planetCanvas : null; if (!c)
         return ''; const t = document.createElement('canvas'); t.width = 224; t.height = 112; t.getContext('2d')!.drawImage(c, 0, 0, 224, 112); return t.toDataURL('image/jpeg', 0.72); }
+    let pendingSave = Promise.resolve();
+    function worldNotice(message: string) {
+        toastMain(message,12000);
+        if (appMain.onNotice) appMain.onNotice(message);
+        else appMain.pendingNotice = message;
+    }
+    appMain.worldNotice = worldNotice;
     // 外层导入持有目录锁直到对应 onReady 写入完成，避免 saveWorld 再申请同一把锁。
     let importingWorld: { record: unknown; done(error?: unknown): void } | undefined;
     let importReading = false;
@@ -890,9 +897,9 @@ interface Window {
     appMain.retryWorldLayouts = async (key:string) => {
         try {
             await withWorldLocks(() => recoverWorld(key));
-            toastMain('布局已恢复');
+            worldNotice('布局已恢复');
             window.dispatchEvent(new Event('world-import-state'));
-        } catch (error) { toastMain('恢复尚未完成，可先备份存档。' + String(error), 12000); }
+        } catch (error) { worldNotice('恢复尚未完成，可先备份存档。' + String(error)); }
     };
     async function awaitImportedSave(record: unknown, start: () => Promise<unknown>) {
         if (importingWorld || (pendingGeneration && pendingGeneration.opts?.importedRecord !== record)) throw Error('已有导入或生成任务');
@@ -930,10 +937,19 @@ interface Window {
             if (state !== appMain.state) throw Error('保存时世界已切换');
             return persistWorld(silent, replacesKey, earthArchive, importedRecord);
         };
-        if (!importingWorld) return withWorldLocks(async () => {
-            if (state) await recoverWorld(G.Config.encode(state));
-            return persist();
-        });
+        if (!importingWorld) {
+            const save = () => withWorldLocks(async () => {
+                if (state) await recoverWorld(G.Config.encode(state));
+                return persist();
+            });
+            const result = navigator.locks ? save() : pendingSave.then(save);
+            if (!navigator.locks) pendingSave = result.then(()=>{},()=>{});
+            return result.catch((error:unknown) => {
+                appMain._lastSaveSucceeded = false;
+                worldNotice('世界保存失败，请重试。' + String(error));
+                return undefined;
+            });
+        }
         try {
             importStatus('正在保存世界和恢复布局');
             const rec = await persist();
@@ -2098,7 +2114,11 @@ interface Window {
     };
     appMain.startCreationBuild = (st: any, cb: any) => generate(st, null, null, { creationBuild: cb });
     appMain.openWorldKey = (key: any, opts: any) => {
-        const rec: any = recordOf(key);
+        if (G.parent?.__modExpired) {
+            toastMain('模组会话失效，请先备份并返回原版重新启动');
+            return false;
+        }
+        const rec = recordOf(key);
         if (!rec) {
             toastMain('找不到这版世界的存档');
             return false;
@@ -2123,13 +2143,14 @@ interface Window {
             try { await withWorldLocks(() => G.WorldRepository.resumePackImports()); }
             catch (error) {
                 appMain.packImportPending = false;
-                toastMain('正在恢复布局，已暂停写入。' + (error instanceof Error ? error.message : String(error)), 12000);
+                worldNotice('正在恢复布局，已暂停写入。' + (error instanceof Error ? error.message : String(error)));
             }
             try {
                 await G.WorldRepository.migrateLegacy(loadSaved());
             } catch (e) { console.warn('世界仓库迁移失败，旧库数据保持不变：', e); }
             try {
-                await G.WorldRepository.resumeDeletions();
+                await G.WorldStore.withWorldSnapshot((rows: WorldStoreRecord[]) =>
+                    G.WorldRepository.resumeDeletions(rows, readDraftLinksMain()));
             } catch (e) { console.warn('世界仓库删除续跑失败：', e); }
         }
         startWorker();
@@ -2166,10 +2187,10 @@ interface Window {
             const {codeMount,digest,expires} = transfer;
             if (codeMount && !G.NativeMods.binding() && await G.NativeMods.switchWorld({codeMount},'',digest,expires)) return;
             sessionStorage.setItem('planet-reselect-world',JSON.stringify({digest,expires}));
-            toastMain('已切换运行环境，请重新导入刚才的世界文件以核对摘要。',12000);
+            worldNotice('已切换运行环境，请重新导入刚才的世界文件以核对摘要。');
         } catch (error) {
             clearReselectWorld();
-            toastMain('无法继续切换组合，请重新选择文件。' + String(error), 12000);
+            worldNotice('无法继续切换组合，请重新选择文件。' + String(error));
         }
         if (G.BuiltinEarth.matches(requestedHash.slice(1))) {
             const rec: any = recordOf(G.BuiltinEarth.record.key);

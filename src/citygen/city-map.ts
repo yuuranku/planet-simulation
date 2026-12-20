@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711overlay9', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711overlay10', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
@@ -1084,7 +1084,7 @@ interface CityMapCreateOptions {
                     if (payload.schema !== 'world-atlas-city-map-v1' || payload.recipe?.id !== place.sourceId || payload.gridDigest !== gridDigest)
                         throw new Error('城市数据与当前世界不一致');
                     notify(`正在生成${place.name}…`);
-                    await new Promise<any>(resolve => requestAnimationFrame(resolve));
+                    await new Promise<number>(resolve => requestAnimationFrame(resolve));
                     if (current !== request)
                         return null;
                     let nextSeed = payload.recipe.seed;
@@ -1130,7 +1130,7 @@ interface CityMapCreateOptions {
             refreshUpdateButton();
             notify('正在更新城市布局…');
             try {
-                await new Promise<any>(resolve => requestAnimationFrame(resolve));
+                await new Promise<number>(resolve => requestAnimationFrame(resolve));
                 if (current !== request)
                     return null;
                 value.cityPlan = WorldAtlasCities.plan(value.recipe, { grid: value.grid });

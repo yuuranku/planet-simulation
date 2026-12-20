@@ -296,7 +296,7 @@ test("planDeletion：同一世界多版本记录合并为一个删除计划", ()
 
 test("collectAssetHashes/collectPhotoIds：递归收集，摘要与照片编号不串扰", () => {
     const repo = loadRepo();
-    const r = rec("x", { nested: [{ h: HASH_A }, HASH_B, "not-a-hash"] }, {
+    const r = rec("x", { nested: [{ h: HASH_A }, HASH_B, "not-a-hash"],codeMount:{codeKey:"e".repeat(64),packages:[{content:"d".repeat(64)}]} }, {
         evidence: { pins: [{ photo: { id: "ph1" } }], blocks: [{ photo: "ph2" }] }
     });
     assert.deepEqual(plain(repo.collectAssetHashes(r)), [HASH_A, HASH_B].sort());

@@ -324,19 +324,23 @@
             return copy;
         });
     }
-    async function lookup(content: string) {
-        check(digest(content), '包摘要无效');
+    async function lookupMany(contents: string[]) {
+        check(contents.every(digest), '包摘要无效');
         return transaction('readonly', false, async (s) => {
             const data = await current(s);
-            const p =
-                data.codePackages?.find((p) => p.ref.content === content) ??
-                (await get<CodePackage>(s, 'archive/' + content));
-            if (p) {
-                validateCode(p);
-                check(p.ref.content === content, invalid);
-            }
-            return p;
+            const index = new Map(data.codePackages?.map(p => [p.ref.content,p]));
+            return Promise.all(contents.map(async content => {
+                const p = index.get(content) ?? await get<CodePackage>(s, 'archive/' + content);
+                if (p) {
+                    validateCode(p);
+                    check(p.ref.content === content, invalid);
+                }
+                return p;
+            }));
         });
+    }
+    async function lookup(content: string) {
+        return (await lookupMany([content]))[0];
     }
     async function receipt(mountId: string) {
         check(digest(mountId), '挂载编号无效');
@@ -473,7 +477,7 @@
             version,
             checkVersions,
             commit,
-            lookup,
+            lookup, lookupMany,
             stage,
             abort,
             getBlob,

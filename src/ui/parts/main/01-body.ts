@@ -368,7 +368,7 @@
     function startWorker() {
         const mount = G.__modMount;
         const challenge = mount ? crypto.randomUUID() : '';
-        worker = new Worker('core/worker.js?build=1711overlay9', mount ? { name: challenge } : undefined);
+        worker = new Worker('core/worker.js?build=1711overlay10', mount ? { name: challenge } : undefined);
         const current = worker;
         const queue: unknown[] = [];
         let receiptReady = false;
@@ -1357,7 +1357,8 @@
         spinGlobe(pendingGeneration);
         postMain({ type: 'soloReroll', topic, count, cfg });
     }
-    appMain.rerollTopic = (topic: any, delta: any = 1, scope: any = 'related') => {
+    appMain.rerollTopic = (topic: string, delta = 1, scope = 'related') => {
+        if (appMain.importReadOnly) return toastMain('导入未提交，请重新打开存档后再重摇');
         if (!appMain.state || !appMain.data)
             return;
         const g = appMain.rollGroupOf(topic);
@@ -1424,7 +1425,8 @@
         }
         generate(st, null, undefined, { reroll: baseMeta });
     };
-    function rollDialog(topic: any) {
+    function rollDialog(topic: string) {
+        if (appMain.importReadOnly) return toastMain('导入未提交，请重新打开存档后再重摇');
         const g = appMain.rollGroupOf(topic);
         if (!g) {
             const s = appMain.rollStates()[topic];

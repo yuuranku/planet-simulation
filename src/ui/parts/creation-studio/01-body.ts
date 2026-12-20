@@ -57,7 +57,7 @@
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
     function gzipDraft(doc: { [key: string]: unknown }): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> {
         return new Promise((resolve, reject) => {
-            const worker = new Worker('app/creation-save-worker.js?build=1711overlay9');
+            const worker = new Worker('app/creation-save-worker.js?build=1711overlay10');
             const done = <T>(fn: (v: T) => void, value: T) => { worker.terminate(); fn(value); };
             worker.onmessage = e => e.data?.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land });
             worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败'));
@@ -88,7 +88,7 @@
         const id = doc.id, name = doc.name, W = doc.W;
         const countries = doc.countries.length, cities = doc.cities.length;
         const { bytes, land } = await gzipDraft(doc);
-        await tx('readwrite', (s: any) => s.put(new Blob([bytes], { type: 'application/octet-stream' }), id));
+        await tx('readwrite', s => s.put(new Blob([bytes], { type: 'application/octet-stream' }), id));
         const list = listDrafts().filter(d => d.id !== id);
         list.unshift({ id, name, updated: Date.now(), W, thumb: thumb || '', summary: `${countries} 国 · ${cities} 城 · 陆地 ${(land * 100).toFixed(0)}%` });
         storeList(list);

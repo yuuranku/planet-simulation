@@ -9,7 +9,7 @@
         ModArchive:{parseJSON(text:string):unknown;inspect(blob:Blob):Promise<Index>;readEntry(index:Index,path:string):Promise<Uint8Array>};
         ModOverlay:{read(blob:Blob,stage?:(digest:string,data:Blob)=>Promise<void>):Promise<CodePackage>;hash(value:unknown):Promise<string>};
         ModLibrary:{raw():Promise<unknown>;version():Promise<number>;checkVersions(refs:Ref[]):Promise<void>;holdAndroidSession():Promise<void>;load():Promise<ModState>;commit(state:ModState,revision:number,job?:string,blocks?:ReadonlyMap<string,Blob>):Promise<ModState>;
-            lookup(digest:string):Promise<CodePackage|undefined>;receipt(mountId:string):Promise<Receipt|undefined>;
+            lookupMany(contents:string[]):Promise<(CodePackage|undefined)[]>;receipt(mountId:string):Promise<Receipt|undefined>;
             getBlob(digest:string):Promise<Blob>;
             collect(protectedDigests:string[],confirm:boolean,revision?:number):Promise<{bytes:number;count:number}>};
         ModLaunch:{preview(items:CodePackage[],blocks?:ReadonlyMap<string,Blob>):Promise<{catalog:{build:string};codeKey:string;plan:{packages:Ref[];targets:{path:string;owner:string;original?:string}[];entries:{context:string;path:string}[]}}>;
@@ -123,8 +123,9 @@
     const vanilla=()=> (parent as Window & {__modVanilla:()=>void|Promise<void>}).__modVanilla();
     async function requireInstalled(required:Binding){
         const found:CodePackage[]=[],missing:Ref[]=[];
-        for(const ref of required.packages){
-            const item=await L.lookup(ref.content);
+        const packages=await L.lookupMany(required.packages.map(ref=>ref.content));
+        for(const [i,ref] of required.packages.entries()){
+            const item=packages[i];
             if(!item||key(item.ref)!==key(ref)||item.ref.content!==ref.content||
                 await G.ModOverlay.hash({manifest:item.manifest,files:item.files})!==ref.content)missing.push(ref);
             else found.push(item);
@@ -450,7 +451,7 @@
             }
         }
         await backup(plain,code,active());
-        message('组合已导出。世界文件需单独备份。'+warning);
+        message('已请求下载组合，请核对保存结果。世界文件需单独备份。'+warning);
     }
     el('#mcReport').onclick=()=>{
         try {
@@ -620,7 +621,7 @@
     async function pendingPreview(){await previewResult?.catch(()=>undefined);}
     function render(change=true) {
         if(change){dirty=true;selectionCache=undefined;lastPlan=undefined;}
-        try{draw();}catch(e){error(e);el('#mcSave').disabled=el('#mcStart').disabled=true;}
+        try{draw();}catch(e){error(e);el('#mcRaw').hidden=false;el('#mcSave').disabled=el('#mcStart').disabled=true;}
     }
     function draw(){
         el('#mcTotal').textContent=String(active().length);
@@ -756,13 +757,27 @@
     });
     el('#mcMerge').onclick=()=>perform('将当前草稿组合另存为副本…',async()=>{
         const latest=await L.load(), merged=structuredClone(latest);
-        for(const p of state.packages)addPlain(merged,p,true);
-        for(const p of codes())addCode(merged,p);
+        const selected=new Set(active());
+        const recovered=new Map<string,Blob>();
+        for(const p of state.packages)
+            if(selected.has(key(p))||!baseline.packages.some(old=>key(old)===key(p)))addPlain(merged,p,true);
+        for(const p of codes()){
+            const id=key(p.ref);
+            if(!selected.has(id)&&codeFor(id,baseline))continue;
+            if(!codeFor(id,latest))for(const file of p.files){
+                if(draftBlocks.has(file.digest)||recovered.has(file.digest))continue;
+                const blob=await L.getBlob(file.digest);
+                if(blob.size!==file.size)throw Error('请重新导入 '+id);
+                recovered.set(file.digest,blob);
+            }
+            addCode(merged,p);
+        }
         await L.checkVersions(codes(merged).map(p=>p.ref));
         let n=1;
         while(merged.profiles.some(p=>p.name==='草稿副本 '+n))n++;
         merged.profiles.push({name:'草稿副本 '+n,order:[...active()]});
         merged.current=merged.profiles.length-1;
+        for(const [hash,blob] of recovered)draftBlocks.set(hash,blob);
         baseline=latest;state=merged;revision=latest.revision;
         backupRevision=undefined;el('#mcMerge').hidden=true;el('#mcBackup').hidden=true;
         render();

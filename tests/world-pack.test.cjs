@@ -63,6 +63,8 @@ const OVERLAYS = {
 test("数据包往返：引用同一性、大数组、内嵌小数组、日期与 BigInt、军事实体日志、覆盖层全量", async () => {
     const sb = loadPack();
     const WP = sb.WorldPackage;
+    const labels = Array(501).fill(OVERLAYS.customLabels[0]);
+    await assert.rejects(WP.encodeFull(sampleWorld(),META,CITIES,sb.WorldSnapshot,{...OVERLAYS,customLabels:labels}),/500/);
     assert.equal(typeof WP.encodeFull, "function");
     assert.equal(typeof WP.decodeFull, "function");
     const blob = await WP.encodeFull(sampleWorld(), META, CITIES, sb.WorldSnapshot, OVERLAYS);

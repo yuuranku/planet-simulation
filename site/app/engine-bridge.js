@@ -353,7 +353,7 @@
             publishProgress();
             if (!app.importStatus?.active) {
                 publishWorlds();
-                if (app.importStatus?.error && importCommand) send('import-failed',{importCommand,message:app.importStatus.error});
+                if (app.importStatus?.error && importCommand) send('import-failed',{importCommand,message:app.importStatus.error,readOnly:!!app.importReadOnly});
                 else publishCurrentWorld(true);
                 importCommand = undefined;
             }
@@ -408,6 +408,11 @@
         controlChanges.observe(document.body, { attributes: true, attributeFilter: ['class', 'hidden'], subtree: true });
         byId('wizClose').addEventListener('click', () => send('cancel', { action: 'create' }));
         send('ready');
+        app.onNotice = message => send('notice', {message});
+        if (app.pendingNotice) {
+            app.onNotice(app.pendingNotice);
+            delete app.pendingNotice;
+        }
         publishWorlds();
         publishProgress();
         publishMode();
@@ -579,6 +584,9 @@
         }
         if (['open', 'create', 'import', 'mode', 'overview', 'topic', 'step', 'dismiss'].includes(action))
             closeSheets();
+        if (parent.__modExpired && ['open','create','retry','roll'].includes(action)) throw Error('模组会话失效，请备份后返回原版重新启动');
+        if (app.importReadOnly && (action === 'roll' || (action === 'mode' && command.mode === 'edit')))
+            throw Error('当前地图只读，请重新打开存档后再编辑或重摇');
         if (app.importStatus?.active && ['open','create','import','record','sheet','retry'].includes(action)) throw Error('请先等待世界导入完成');
         if (action === 'list') {
             publishWorlds();

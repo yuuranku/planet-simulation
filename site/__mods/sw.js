@@ -245,9 +245,18 @@ async function session(id, force = false) {
 async function authorize(id, mountId, refresh = false) {
     const lease = await session(id, refresh);
     check(lease.mountId === mountId);
-    const data = await mount(mountId, refresh);
-    check(data.manifestDigest === lease.manifestDigest);
-    return { lease, data };
+    try {
+        const data = await mount(mountId, refresh);
+        check(data.manifestDigest === lease.manifestDigest);
+        return { lease, data };
+    } catch (error) {
+        await notifyInvalid(lease.rootId);
+        throw error;
+    }
+}
+
+async function notifyInvalid(root) {
+    if (root) (await self.clients.get(root))?.postMessage({ type: 'mod-invalid' });
 }
 
 async function message({ source, data }) {
@@ -528,8 +537,7 @@ async function serve(event, url) {
         if (!Object.hasOwn(data.index.files, path)) return new Response(null, { status: 404 });
         return await original(request, path, data.index.files[path]);
     } catch (error) {
-        const root = leases.get(clientId)?.rootId;
-        if (root) (await self.clients.get(root))?.postMessage({ type: 'mod-invalid' });
+        await notifyInvalid(leases.get(clientId)?.rootId);
         throw error;
     }
 }

@@ -372,7 +372,18 @@ test("真实 Go 服务跨端口实测：首次搬运+逐项校验 -> 存世界/�
         created: 2000,
         state: { seed: 88, mapAsset: sharedHash, extraAsset: putMeta.hash },
     };
+    // 两个浏览器都已读完旧列表，另一端在普通保存的 PUT 前插入新世界。
+    const put = repo.nativePutKV;
+    const peer = {key:'peer',name:'独立窗口'};
+    repo.nativePutKV = async (...args) => {
+        repo.nativePutKV = put;
+        await other.WorldRepository.withPackImport(peer.key,()=>other.WorldStore.save([peer,...other.WorldStore.list()]));
+        return put(...args);
+    };
     await pageA.WorldStore.save([newWorld, ...pageA.WorldStore.list()]);
+    assert.ok(pageA.WorldStore.list().some(w=>w.key===peer.key));
+    await pageA.WorldStore.save(pageA.WorldStore.list().filter(w=>w.key!==peer.key));
+    await assert.rejects(other.WorldStore.save(other.WorldStore.list().map(w=>w.key===peer.key?{...w,name:'旧页改名'}:w)),/其他窗口/);
     await pageA.WorldRepository.mirrorRecords(pageA.WorldStore.list(), "save");
 
     const bigArr = new Float32Array(20000);

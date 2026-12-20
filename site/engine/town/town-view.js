@@ -4861,7 +4861,7 @@
     }
     return worker;
   }
-  var BUILD = "1711-town4";
+  var BUILD = "1711-town8";
   let syncOnlyJob = -1;
   function onWorker(m) {
     if (m.job !== job) return;

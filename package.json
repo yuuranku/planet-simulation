@@ -10,7 +10,7 @@
     "build:ui-parts": "node scripts/build-ui-parts.cjs",
     "build:society-parts": "node scripts/build-society-parts.cjs",
     "build:sim-parts": "node scripts/build-sim-parts.cjs",
-    "build:all": "npm run build:ts && npm run build:town-worker && npm run build:town-lab && npm run build:ui-parts && npm run build:society-parts && npm run build:globe && npm run build:world-package && npm run build:sim-parts",
+    "build:all": "npm run build:ts && npm run build:town-worker && npm run build:town-lab && npm run build:ui-parts && npm run build:society-parts && npm run build:globe && npm run build:world-package && npm run build:sim-parts && node scripts/mod-catalog.cjs",
     "build:ts": "node scripts/build-ts.cjs",
     "check:types": "tsc --noEmit",
     "check:type-safety": "node scripts/check-type-safety.cjs",
@@ -26,6 +26,7 @@
   },
   "devDependencies": {
     "esbuild": "0.25.12",
+    "fake-indexeddb": "^6.2.9",
     "prettier": "^3.10.3",
     "typescript": "^7.0.2"
   },

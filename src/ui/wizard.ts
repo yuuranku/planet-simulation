@@ -49,13 +49,23 @@ interface WizardScope {
       <input id="wizWorldName" class="wz-namein" data-wname type="text" maxlength="40" autocomplete="off" spellcheck="false" placeholder="留空则由推演自动起名" value="${esc(st.worldName || '')}">
       <button type="button" class="btn ghost wz-namedice" data-act="wname-dice" title="从文化库的地名里随机抽一个">随机</button></div></div>`;
     const chosenName = () => String(st.worldName || '').trim().slice(0, 40);
-    function preparing(value: any) {
+    function applyModSelection(candidate: unknown): boolean {
+        try {
+            selectMods?.(candidate);
+            return true;
+        } catch (error) {
+            const reason = error instanceof Error ? error.message : String(error);
+            $('wizSub').textContent = reason + '。请重新选择来源并取消预设，或返回模组管理调整组合。';
+            return false;
+        }
+    }
+    function preparing(value: boolean) {
         $('wizBody').inert = value;
         $('wizSteps').inert = value;
         for (const id of ['wizNext', 'wizPrev', 'wizRandom', 'wizSaved'])
             $(id).disabled = value;
     }
-    function open(state: any, done: any, _closable: unknown, resume: any, chooseMods?: typeof selectMods) {
+    function open(state: any, done: any, _closable: unknown, resume: boolean, chooseMods?: typeof selectMods) {
         selectMods = chooseMods;
         G.MapImport.cancel(st);
         blankState = null;
@@ -442,7 +452,8 @@ interface WizardScope {
             st.worldName = e.target.value; });
         document.addEventListener('pointerdown', (e: any) => { if (tipFor && !e.target.closest('.hint'))
             hideTip(); });
-        $('wizBody').addEventListener('click', (e: any) => {
+        $('wizBody').addEventListener('click', (e: MouseEvent) => {
+            if (!(e.target instanceof Element)) return;
             if (e.target.closest('[data-act="wname-dice"]')) {
                 st.worldName = randomWorldName();
                 const box = $('wizWorldName');
@@ -450,31 +461,32 @@ interface WizardScope {
                     box.value = st.worldName;
                 return;
             }
-            const source = e.target.closest('[data-world-source]');
+            const source = e.target.closest<HTMLElement>('[data-world-source]');
             if (source) {
-                if (source.dataset.worldSource === 'blank') {
+                if (source.dataset['worldSource'] === 'blank') {
                     if (!blankState) {
-                        blankState = G.Config.defaults();
-                        selectMods?.(blankState);
+                        const candidate: unknown = G.Config.defaults();
+                        if (!applyModSelection(candidate)) return;
+                        blankState = candidate;
                     }
                     page = BLANK_SIZE;
                     draw();
                     $('wizBody').scrollTop = 0;
                     return;
                 }
-                if (source.dataset.worldSource === 'studio') {
+                if (source.dataset['worldSource'] === 'studio') {
                     close();
                     G.Studio.startDialog();
                     return;
                 }
-                mapMode = source.dataset.worldSource === 'upload';
+                if (!applyModSelection(st)) return;
+                mapMode = source.dataset['worldSource'] === 'upload';
                 if (!mapMode) {
                     G.MapImport.cancel(st);
                     st = { ...st };
                     delete st.terrainInput;
                     delete st.creation;
                 }
-                selectMods?.(st);
                 page = mapMode ? -1 : 0;
                 draw();
                 $('wizBody').scrollTop = 0;
@@ -487,9 +499,9 @@ interface WizardScope {
                 $('wizBody').scrollTop = 0;
                 return;
             }
-            const jump = e.target.closest('.summary [data-p]');
+            const jump = e.target.closest<HTMLElement>('.summary [data-p]');
             if (jump) {
-                page = +jump.dataset.p;
+                page = Number(jump.dataset['p']);
                 draw();
                 $('wizBody').scrollTop = 0;
                 return;

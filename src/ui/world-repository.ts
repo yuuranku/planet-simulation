@@ -131,6 +131,13 @@ interface WorldRepositoryApi {
     cityWorldIdForKey(worldKey: string): string;
     listCityLayouts(worldId: string): Promise<{ worldId: string; cityId: string; record: unknown }[]>;
     putCityLayouts(items: { worldId: string; cityId: string; record: unknown }[]): Promise<number>;
+    assertWritable(): Promise<void>;
+    captureDirectory(): Promise<void>;
+    strictNativeKV(store:string,key:string):Promise<string|null>;
+    pendingLayout(key:string):boolean;
+    withStorageLease<T>(run: () => Promise<T>): Promise<T>;
+    stagePackImport(key: string, personal: boolean, layouts: {worldId?: string; cityId: string; record: unknown}[]): Promise<string | undefined>;
+    resumePackImports(requireId?: string, worldKey?: string): Promise<void>;
     openDb(): Promise<IDBDatabase>;
     stats(): Promise<{ entities: number; versions: number; contents: number; photos: number; cityLayouts: number }>;
 }
@@ -156,7 +163,7 @@ interface WorldRepositoryScope {
     btoa?: (data: string) => string;
     atob?: (data: string) => string;
     AndroidWorldData?: unknown;
-    WorldStore?: { openDb(name: string, version: number, store: string): Promise<IDBDatabase> };
+    WorldStore?: { isNative?():boolean; openDb(name: string, version: number, store: string): Promise<IDBDatabase> };
     WorldAssets?: { get(hash: string): Promise<Blob> };
     WorldRepository?: WorldRepositoryApi;
 }
@@ -413,12 +420,13 @@ interface WorldRepositoryScope {
             const raw = G.localStorage?.getItem('planet-creation-list-v1');
             if (!raw) return ids;
             const parsed: unknown = JSON.parse(raw);
-            if (!Array.isArray(parsed)) return ids;
+            if (!Array.isArray(parsed)) throw Error('无效草稿清单');
             for (const item of parsed) {
                 if (typeof item === 'string' && item) ids.push(item);
                 else if (isRecord(item) && typeof item['id'] === 'string' && item['id']) ids.push(item['id']);
+                else throw Error('无效草稿条目');
             }
-        } catch { /* 无 localStorage 或列表格式异常时跳过 */ }
+        } catch { throw Error('无法核实创作草稿清单，已停止清理'); }
         return ids;
     }
 
@@ -728,22 +736,42 @@ interface WorldRepositoryScope {
         });
     }
 
+    // Cleanup may only infer absence from an intact inventory. Browsing remains best effort.
+    async function referenceRows(store: 'snapshots' | 'drafts' | 'versions') {
+        const rows = await nativeListKVWithValues(store, true);
+        for (const { key, value } of rows) {
+            const row: unknown = JSON.parse(value);
+            const hash = (v: unknown) => typeof v === 'string' && HASH_RE.test(v);
+            if (!isRecord(row) ||
+                (store === 'snapshots' && (!hash(row['bodyHash']) ||
+                    (row['packed'] !== undefined && (!Array.isArray(row['packed']) ||
+                        !row['packed'].every((item: unknown) => isRecord(item) && hash(item['hash'])))) ||
+                    (row['archives'] !== undefined && (!isRecord(row['archives']) ||
+                        !Object.values(row['archives']).every(items => Array.isArray(items) && items.every(hash)))))) ||
+                (store === 'drafts' && !hash(row['hash'])) ||
+                (store === 'versions' && (!Array.isArray(row['assets']) || !row['assets'].every(hash))))
+                throw Error('无法核实资源引用，已停止清理：' + store + '/' + key);
+        }
+        return rows;
+    }
+
     async function collectNativeProtectedBlobs(excludeSnapKeys?: Set<string>, excludeDraftIds?: Set<string>): Promise<Set<string>> {
         const keep = new Set<string>();
-        const earthRef = await nativeGetKV('world-store', 'earth-reference-hash').catch(() => null);
-        if (earthRef && HASH_RE.test(earthRef)) keep.add(earthRef);
-        const snapItems = await nativeListKVWithValues('snapshots').catch(() => []);
+        const earthRef = await strictNativeKV('world-store', 'earth-reference-hash');
+        if (earthRef !== null && !HASH_RE.test(earthRef)) throw Error('地球档案引用无效，已停止清理');
+        if (earthRef) keep.add(earthRef);
+        const snapItems = await referenceRows('snapshots');
         for (const item of snapItems) {
             if (excludeSnapKeys && excludeSnapKeys.has(item.key)) continue;
             for (const hash of collectSnapshotBlobHashes(item.value)) keep.add(hash);
         }
-        const draftItems = await nativeListKVWithValues('drafts').catch(() => []);
+        const draftItems = await referenceRows('drafts');
         for (const item of draftItems) {
             if (excludeDraftIds && excludeDraftIds.has(item.key)) continue;
             const hash = collectDraftHashFromJson(item.value);
             if (hash) keep.add(hash);
         }
-        const versionItems = await nativeListKVWithValues('versions').catch(() => []);
+        const versionItems = await referenceRows('versions');
         for (const item of versionItems) {
             try {
                 const parsed: unknown = JSON.parse(item.value);
@@ -807,7 +835,7 @@ interface WorldRepositoryScope {
         const liveCityWorldIds = new Set<string>();
         const doomedIdentitySet = new Set<string>(legacyIdentities);
         if (nativeActive) {
-            const liveVersionKeys = await nativeListKV('versions').catch(() => []);
+            const liveVersionKeys = await strictNativeKeys('versions');
             for (const vk of liveVersionKeys) {
                 if (doomedIdentitySet.has(vk)) continue;
                 const cwid = cityWorldIdOfIdentity(vk);
@@ -815,7 +843,7 @@ interface WorldRepositoryScope {
             }
         }
         if (G.indexedDB) {
-            const liveRepoVersions = (await getAllKeys('versions').catch(() => [])).map(String);
+            const liveRepoVersions = (await getAllKeys('versions')).map(String);
             for (const vk of liveRepoVersions) {
                 if (doomedIdentitySet.has(vk)) continue;
                 const cwid = cityWorldIdOfIdentity(vk);
@@ -858,7 +886,7 @@ interface WorldRepositoryScope {
             await track(deleteFromLegacyDb('world-atlas-city-layouts-v3', 'layouts', composite));
             if (nativeActive) mark(await nativeDeleteKV('city-layouts', composite).catch(() => false));
         }
-        const nativeSnapKeys = nativeActive ? await nativeListKV('snapshots').catch(() => []) : [];
+        const nativeSnapKeys = nativeActive ? await strictNativeKeys('snapshots') : [];
         const doomedSnapKeys = new Set<string>();
         for (const identity of legacyIdentities) {
             if (G.indexedDB) await track(deleteKeys('snapshots', [identity]));
@@ -947,13 +975,14 @@ interface WorldRepositoryScope {
         const draftSet = new Set<string>();
         if (await detectNative()) {
             // 原生 contents/ 混合存放原图、快照分块、地球档案和草稿内容块；清理前必须将三类索引全部纳入引用保护集合。
-            const earthRef = await nativeGetKV('world-store', 'earth-reference-hash').catch(() => null);
-            if (earthRef && HASH_RE.test(earthRef)) usedAssets.add(earthRef);
-            const snapItems = await nativeListKVWithValues('snapshots').catch(() => []);
+            const earthRef = await strictNativeKV('world-store', 'earth-reference-hash');
+            if (earthRef !== null && !HASH_RE.test(earthRef)) throw Error('地球档案引用无效，已停止清理');
+            if (earthRef) usedAssets.add(earthRef);
+            const snapItems = await referenceRows('snapshots');
             for (const item of snapItems) {
                 for (const hash of collectSnapshotBlobHashes(item.value)) usedAssets.add(hash);
             }
-            const draftItems = await nativeListKVWithValues('drafts').catch(() => []);
+            const draftItems = await referenceRows('drafts');
             for (const item of draftItems) {
                 if (usedDrafts.has(item.key)) {
                     const hash = collectDraftHashFromJson(item.value);
@@ -962,7 +991,7 @@ interface WorldRepositoryScope {
                     draftSet.add(item.key);
                 }
             }
-            const versionItems = await nativeListKVWithValues('versions').catch(() => []);
+            const versionItems = await referenceRows('versions');
             for (const item of versionItems) {
                 try {
                     const parsed: unknown = JSON.parse(item.value);
@@ -1381,32 +1410,39 @@ interface WorldRepositoryScope {
         } catch { return []; }
     }
 
-    async function nativeListKVWithValues(store: string): Promise<NativeKVListItem[]> {
+    async function nativeListKVWithValues(store: string, strict = false): Promise<NativeKVListItem[]> {
         const mode = await detectBackend();
+        const failure = () => Error('无法读取原生资源索引：' + store);
         if (mode === 'android') {
-            const keys = await nativeListKV(store);
+            const keys = strict ? await strictNativeKeys(store) : await nativeListKV(store);
             const items: NativeKVListItem[] = [];
             for (const key of keys) {
                 const value = await nativeGetKV(store, key);
-                if (typeof value === 'string') {
+                if (strict && (value === null || value === '!kv-read-error')) throw failure();
+                if (typeof value === 'string' && value !== '!kv-read-error') {
                     items.push({ key, value, sha256: await sha256Hex(value) });
                 }
             }
             return items;
         }
-        if (mode !== 'http') return [];
-        const resp = await nativeFetch('/__planet_data__/kv/' + store + '?values=1', { cache: 'no-store' });
-        if (!resp || !resp.ok) return [];
         try {
+            if (mode !== 'http') throw failure();
+            const resp = await nativeFetch('/__planet_data__/kv/' + store + '?values=1', { cache: 'no-store' });
+            if (!resp?.ok || (strict && resp.headers?.get('X-Planet-Incomplete') === '1')) throw failure();
             const data: unknown = await resp.json();
-            if (!Array.isArray(data)) return [];
-            return data.filter((item): item is NativeKVListItem => (
+            if (!Array.isArray(data)) throw failure();
+            const items = data.filter((item): item is NativeKVListItem => (
                 isRecord(item) &&
                 typeof item['key'] === 'string' &&
                 typeof item['value'] === 'string' &&
                 typeof item['sha256'] === 'string'
             ));
-        } catch { return []; }
+            if (strict && items.length !== data.length) throw failure();
+            return items;
+        } catch (error) {
+            if (strict) throw error;
+            return [];
+        }
     }
 
     function emptyCounts(): NativeSwitchCounts {
@@ -1422,7 +1458,7 @@ interface WorldRepositoryScope {
     }
 
     // 首次切换真源：单飞锁 + 增量合并（绝不以空浏览器库覆盖原生已有数据）+ 逐项校验（数量 + SHA-256 摘要）。
-    // 校验通过前绝不删除浏览器库，也不落盘完成标记；任何失败均安全返回 active:false 以便静默回退浏览器库。
+    // 校验通过前绝不删除浏览器库，也不落盘完成标记；只有确认尚无完成标记，首次迁移失败时才能回退浏览器库。
     function ensureNativePrimary(browserState: NativeSwitchBrowserState = {}): Promise<NativeSwitchResult> {
         if (nativeSwitchInFlight) return nativeSwitchInFlight;
         const job = (async (): Promise<NativeSwitchResult> => {
@@ -1430,16 +1466,18 @@ interface WorldRepositoryScope {
             if (!await detectNative()) {
                 return { active: false, migrated: false, verified: false, counts };
             }
+            // 未能读出真源标记或原生清单时，不能把浏览器备份误当成可写真源。
+            const existingMarker = await strictNativeKV('meta', NATIVE_SOURCE_KEY);
+            const rawWorlds = await strictNativeKV('world-store', 'worlds');
+            if (existingMarker !== null) {
+                counts.worlds = parseJsonArray<RepoRecord>(rawWorlds).length;
+                return { active: true, migrated: false, verified: true, counts };
+            }
             try {
-                const existingMarker = await nativeGetKV('meta', NATIVE_SOURCE_KEY);
-                // 原生真源已完成首次切换后，绝不再从只读旧浏览器库回灌合并，避免已删/已重摇世界在刷新后复活。
-                if (existingMarker) {
-                    const existingNativeWorlds = parseJsonArray<RepoRecord>(await nativeGetKV('world-store', 'worlds'));
-                    counts.worlds = existingNativeWorlds.length;
-                    return { active: true, migrated: false, verified: true, counts };
-                }
-                const existingNativeWorlds = parseJsonArray<RepoRecord>(await nativeGetKV('world-store', 'worlds'));
-                const existingNativeEarth = await nativeGetKV('world-store', 'earth-world');
+                const rows: unknown = rawWorlds === null ? [] : JSON.parse(rawWorlds);
+                if (!Array.isArray(rows) || !rows.every(isRecord)) throw Error('原生世界列表损坏，已取消迁移');
+                const existingNativeWorlds = rows as RepoRecord[];
+                const existingNativeEarth = await strictNativeKV('world-store', 'earth-world');
                 const existingNativeSeed = await nativeGetKV('world-store', 'earth-seed');
                 const existingNativeEarthRef = await nativeGetKV('world-store', 'earth-reference-hash');
                 const existingBlobs = new Set(await nativeListBlobs());
@@ -1804,7 +1842,275 @@ interface WorldRepositoryScope {
         return normalized.length;
     }
 
+    // 目录切换广播只用于及时提醒；写入前还要核对代次和服务端真实目录。
+    const generationKey = 'planet-storage-generation';
+    const directoryGeneration = G.localStorage?.getItem(generationKey);
+    let directory: string | undefined;
+    let verifyLease: (() => Promise<void>) | undefined;
+    async function currentDirectory() {
+        const response = await nativeFetch('/__planet_data__/location', {cache:'no-store'});
+        if (response?.status === 404) return '';
+        if (!response?.ok) throw Error('无法复核存档目录，请重新打开游戏');
+        const data: unknown = await response.json();
+        if (!isRecord(data) || typeof data['currentDir'] !== 'string') throw Error('存档目录标识无效');
+        return data['currentDir'];
+    }
+    async function captureDirectory() {
+        if (directory === undefined && await detectBackend() === 'http') directory = await currentDirectory();
+    }
+    async function assertWritable() {
+        if (directory !== undefined && directory !== await currentDirectory()) throw Error('存档位置已改变，已停止写入，请重新打开游戏');
+        if (directoryGeneration !== G.localStorage?.getItem(generationKey)) throw Error('其他窗口已切换存档目录，请重新打开游戏');
+        await verifyLease?.();
+    }
+    async function strictNativeKV(store:string, key:string) {
+        const text = await nativeGetKV(store, key);
+        if (text === '!kv-read-error' || (text === null && (await strictNativeKeys(store)).includes(key))) throw Error('原生记录读取失败：' + key);
+        return text;
+    }
+
+    // 没有 Web Locks 的宿主共用同一个 IDB 写事务抢占租约，旧任务不能释放新代次。
+    async function withStorageLease<T>(run: () => Promise<T>): Promise<T> {
+        const db = await openDb(), owner = crypto.randomUUID(), key = 'lock/planet-storage';
+        const renew = (mode: 'enter' | 'refresh' | 'exit') => new Promise<boolean>((resolve, reject) => {
+            const tx = db.transaction('meta', 'readwrite');
+            const store = tx.objectStore('meta');
+            const request = store.get(key);
+            let held = false;
+            request.onsuccess = () => {
+                const previous = request.result as {owner: string; expires: number} | undefined;
+                if (mode === 'enter' ? previous && previous.expires > Date.now() : previous?.owner !== owner) return;
+                if (mode === 'refresh' && (!previous || previous.expires <= Date.now())) return;
+                if (mode === 'exit') store.delete(key);
+                else store.put({owner, expires: Date.now() + 120000}, key);
+                held = true;
+            };
+            tx.oncomplete = () => resolve(held);
+            tx.onabort = () => reject(tx.error);
+        });
+        if (!await renew('enter')) throw Error('其他窗口正在保存或切换目录，请稍后重试');
+        let lost = false;
+        verifyLease = async () => {
+            if (lost || !await renew('refresh')) { lost = true; throw Error('目录租约已失效，已停止写入'); }
+        };
+        const timer = setInterval(() => {
+            void renew('refresh').then(held => { if (!held) lost = true; }, () => { lost = true; });
+        }, 30000);
+        try {
+            const result = await run();
+            if (lost || !await renew('refresh')) throw Error('目录租约已失效，请重新打开存档');
+            return result;
+        } finally {
+            verifyLease = undefined;
+            clearInterval(timer);
+            await renew('exit');
+        }
+    }
+
+    // 单向导入日志。只有主存档中的 importId 能证明本次世界已提交。
+    type Layout = { worldId: string; cityId: string; record: Record<string, unknown> };
+    type LayoutDelta = { target: Layout; original: string[] };
+    type ImportJournal = { id: string; backend: NativeBackend; directory?: string; prior?: string; key: string; personal: boolean; hashes: string[] };
+    const importPrefix = 'pack-import/';
+    const blockedWorlds = new Set<string>();
+    function pendingLayout(key: string) { return blockedWorlds.has(key); }
+    async function primaryBackend(): Promise<NativeBackend> {
+        return G.WorldStore?.isNative?.() === false ? 'none' : detectBackend();
+    }
+
+    async function strictNativeKeys(store: string): Promise<string[]> {
+        let value: unknown;
+        if (await detectBackend() === 'android') {
+            const raw = getAndroidBridge()?.listKV(store);
+            if (raw) value = JSON.parse(raw);
+        } else {
+            const res = await nativeFetch('/__planet_data__/kv/' + store, { cache: 'no-store' });
+            if (res?.ok && res.headers?.get('X-Planet-Incomplete') !== '1') value = await res.json();
+        }
+        if (!Array.isArray(value) || !value.every(k => typeof k === 'string')) throw Error('无法核实原生存储目录');
+        return value;
+    }
+
+    async function readJournal(key: string, native: boolean): Promise<string> {
+        const raw = native ? await nativeGetKV('meta', key) : await getOne<unknown>('meta', key);
+        if (typeof raw !== 'string') throw Error('无法读取导入恢复记录，请保留原文件');
+        return raw;
+    }
+    async function writeJournal(key: string, text: string, native: boolean) {
+        if (native) {
+            if (!await nativePutKV('meta', key, text)) throw Error('无法保存导入恢复记录');
+        } else await putAll('meta', [[key, text]]);
+        if (await readJournal(key, native) !== text) throw Error('导入恢复记录写入校验失败');
+    }
+    async function removeJournal(keys: string[], native: boolean) {
+        if (!native) return deleteKeys('meta', keys);
+        for (const key of keys) if (!await nativeDeleteKV('meta', key)) throw Error('无法清理导入恢复记录');
+    }
+
+    // 同一批只打开一次旧城图库，原生键表也只读一次。每个副本单独比对和提交。
+    async function layoutBatch(native: boolean) {
+        const keys = native ? new Set(await strictNativeKeys('city-layouts')) : undefined;
+        const live = G.indexedDB ? await openLegacyCityDb() : null;
+        const repo = G.indexedDB ? await openDb() : null;
+        const stores: [IDBDatabase,string][] = live && repo ? [[live,'layouts'], [repo,'cityLayouts']] : [];
+        if (!stores.length && !native) throw Error('当前后端无法保存城市布局');
+        const nativeValue = async (key:string) => {
+            const value = await nativeGetKV('city-layouts', key);
+            if (value === null && keys?.has(key)) throw Error('无法读取原城图副本');
+            return value === null ? undefined : JSON.stringify(JSON.parse(value));
+        };
+        const digest = (raw: string | undefined) => raw === undefined ? '-' : sha256Hex(raw);
+        async function read(key:string) {
+            const raw: (string|undefined)[] = await Promise.all(stores.map(async ([db,name]) =>
+                JSON.stringify(await req(db.transaction(name).objectStore(name).get(key)))));
+            if (native) raw.push(await nativeValue(key));
+            return {raw, hashes: await Promise.all(raw.map(digest))};
+        }
+        async function apply({target,original}: LayoutDelta) {
+            const key = JSON.stringify([target.worldId,target.cityId]);
+            const expected = await sha256Hex(JSON.stringify(target.record));
+            const {raw,hashes} = await read(key);
+            if (hashes.every(h => h === expected)) return;
+            const conflict = () => Error('正在恢复布局，城图已被其他窗口修改，已保留现场');
+            if (hashes.length !== original.length || hashes.some((h,n) => h !== expected && h !== original[n])) throw conflict();
+            await assertWritable();
+            for (const [n,[db,name]] of stores.entries()) {
+                if (hashes[n] === expected) continue;
+                await new Promise<void>((resolve,reject) => {
+                    const tx = db.transaction(name,'readwrite'), store = tx.objectStore(name), get = store.get(key);
+                    get.onsuccess = () => {
+                        if (JSON.stringify(get.result) !== raw[n]) { tx.abort(); return; }
+                        store.put(target.record,key);
+                    };
+                    tx.onabort = () => reject(tx.error ?? conflict());
+                    tx.oncomplete = () => resolve();
+                });
+            }
+            if (native && hashes[stores.length] !== expected) {
+                if (await nativeValue(key) !== raw[stores.length]) throw conflict();
+                if (!await nativePutKV('city-layouts',key,JSON.stringify(target.record))) throw Error('原生城图副本写入失败');
+                keys?.add(key);
+            }
+            if (!(await read(key)).hashes.every(h => h === expected)) throw Error('正在恢复布局，部分副本尚未成功写入');
+        }
+        return {read,apply,close:() => live?.close()};
+    }
+
+    async function readProof(key: string, personal: boolean, backend: NativeBackend) {
+        const storeKey = personal ? 'earth-world' : 'worlds';
+        let data: unknown;
+        if (backend !== 'none') {
+            const text = await strictNativeKV('world-store',storeKey);
+            if (text !== null) data = JSON.parse(text);
+        } else {
+            const db = await openExistingLegacyDb('planet-worlds-1.4.3');
+            if (!db) throw Error('无法复核存档凭据');
+            try { data = await req(db.transaction('state').objectStore('state').get(storeKey)); }
+            finally { db.close(); }
+        }
+        const rows = data === undefined ? [] : personal ? [data] : data;
+        if (!Array.isArray(rows) || !rows.every(isRecord)) throw Error('存档凭据不可读，已保留恢复记录');
+        const matches = rows.filter(row => row['key'] === key);
+        return {digest: await sha256Hex(JSON.stringify(matches)), ids:matches.map(row => row['importId'])};
+    }
+
+    async function stagePackImport(key: string, personal: boolean, layouts: {worldId?: string; cityId: string; record: unknown}[]) {
+        if (!layouts.length) return undefined;
+        const backend = await primaryBackend(), native = backend !== 'none';
+        const id = crypto.randomUUID(), worldId = cityWorldIdForKey(key);
+        const hashes: string[] = [], ids = new Set<string>();
+        const prefix = importPrefix + id + '/';
+        const batch = await layoutBatch(native);
+        try {
+            for (const item of layouts) {
+                if (!isRecord(item.record) || typeof item.cityId !== 'string' || !item.cityId || ids.has(item.cityId) ||
+                    (item.worldId !== undefined && item.worldId !== worldId) ||
+                    (item.record['worldId'] !== undefined && item.record['worldId'] !== worldId) ||
+                    (item.record['cityId'] !== undefined && item.record['cityId'] !== item.cityId)) throw Error('城图布局无效、归属不符或重复');
+                ids.add(item.cityId);
+                const target = {worldId, cityId: item.cityId, record: {...item.record, worldId, cityId: item.cityId}};
+                const original = (await batch.read(JSON.stringify([worldId,item.cityId]))).hashes;
+                const expected = await sha256Hex(JSON.stringify(target.record));
+                if (original.every(hash => hash === expected)) continue;
+                const text = JSON.stringify({target, original});
+                await writeJournal(prefix + hashes.length, text, native);
+                hashes.push(await sha256Hex(text));
+            }
+            if (!hashes.length) return undefined;
+            const prior = (await readProof(key, personal, backend)).digest;
+            await assertWritable();
+            await writeJournal(prefix + 'manifest', JSON.stringify({id, backend, directory, key, personal, hashes,prior}), native);
+            return id;
+        } finally { batch.close(); }
+    }
+
+    async function resumePackImports(requireId?: string, worldKey?: string) {
+        await assertWritable();
+        const backend = await primaryBackend(), native = backend !== 'none';
+        let verified = false;
+        const failures: string[] = [];
+        const sources = !native && await detectNative() ? [false,true] : [native];
+        for (const source of sources) {
+            const keys = source ? await strictNativeKeys('meta') : await getAllKeys('meta');
+            const staged = keys.filter((key): key is string => typeof key === 'string' && key.startsWith(importPrefix));
+            // 调用方持有世界写锁。清单在最后写入、最先移除，因此无清单的编号块
+            // 只可能来自中断的暂存或清理。保留所有仍有清单的块（包括清单损坏时）。
+            const listed = new Set(staged);
+            const abandoned = staged.filter(key => {
+                if (!/^pack-import\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/\d+$/.test(key)) return false;
+                return !listed.has(key.slice(0, key.lastIndexOf('/') + 1) + 'manifest');
+            });
+            if (abandoned.length) {
+                await assertWritable();
+                await removeJournal(abandoned, source);
+            }
+            for (const key of staged) {
+                if (!key.endsWith('/manifest')) continue;
+                let affected: string | undefined;
+                try {
+                    const j = JSON.parse(await readJournal(key,source)) as ImportJournal;
+                    if (worldKey && j.key !== worldKey) continue;
+                    affected = j.key;
+                    const prefix = importPrefix + j.id + '/';
+                    if (key !== prefix + 'manifest' || !j.key || !Array.isArray(j.hashes) || !j.hashes.length ||
+                        !j.hashes.every(hash => HASH_RE.test(hash))) throw Error('导入恢复清单损坏');
+                    if (j.directory !== undefined && j.directory !== directory) throw Error('存档位置不符，已保留布局日志');
+                    const proof = await readProof(j.key,j.personal,backend);
+                    const saved = proof.ids.includes(j.id);
+                    if (!saved && (j.id === requireId || j.backend !== backend || !j.prior || proof.digest !== j.prior))
+                        throw Error('存档凭据已变更或无法确认，已保留日志');
+                    if (saved) {
+                        const batch = await layoutBatch(source);
+                        try {
+                            for (const [i,hash] of j.hashes.entries()) {
+                                const text = await readJournal(prefix + i,source);
+                                if (await sha256Hex(text) !== hash) throw Error('城图恢复块损坏');
+                                const delta = JSON.parse(text) as LayoutDelta;
+                                const {target} = delta;
+                                if (target.worldId !== cityWorldIdForKey(j.key) || target.record['worldId'] !== target.worldId ||
+                                    target.record['cityId'] !== target.cityId) throw Error('城图归属错误');
+                                await batch.apply(delta);
+                            }
+                        } finally { batch.close(); }
+                    }
+                    await assertWritable();
+                    await removeJournal([key], source);
+                    await removeJournal(j.hashes.map((_,i)=>prefix+i),source);
+                    if (j.id === requireId) verified = saved;
+                    blockedWorlds.delete(j.key);
+                } catch (error) {
+                    if (affected) blockedWorlds.add(affected);
+                    failures.push(error instanceof Error ? error.message : String(error));
+                }
+            }
+        }
+        if (failures.length) throw Error(failures.join('；'));
+        if (requireId && !verified) throw Error('存档未提交或目录已改变，未写入布局');
+    }
+
     const api: WorldRepositoryApi = {
+        assertWritable, captureDirectory, strictNativeKV, pendingLayout,
+        withStorageLease, stagePackImport, resumePackImports,
         DB_NAME, HASH_RE,
         worldIdFor, legacyIdentity, collectAssetHashes, collectPhotoIds, collectDraftIds,
         buildEntityIndex, planDeletion, mirrorRecords, migrateLegacy, ensureNativePrimary, executeDeletion,

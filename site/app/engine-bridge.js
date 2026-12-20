@@ -23,6 +23,7 @@
     let editorView = null;
     let generationError = '';
     let importDialog;
+    let importCommand;
     let commandQueue = Promise.resolve();
     function summary(record) {
         const { key, name, updated, thumb, summary, builtin } = record;
@@ -32,7 +33,9 @@
             try { theme = window.ModManifest.pick(window.ModManifest.restore(snapshot),'ui'); }
             catch { /* Keep incompatible worlds visible in the library. */ }
         }
-        return { key, name, updated, thumb, summary, builtin, theme, mods: Array.isArray(record.state?.modSnapshot) ? record.state.modSnapshot.map(m => m?.id+'@'+m?.version) : [], seed: record.state?.seed };
+        const code = record.state?.codeMount;
+        const mods = [snapshot,code?.packages].flatMap(list => Array.isArray(list) ? list.map(m=>m?.id+'@'+m?.version) : []);
+        return { key, name, updated, thumb, summary, builtin, theme, mods, code:!!code, recovery:!!window.WorldRepository?.pendingLayout?.(key),seed:record.state?.seed };
     }
     function publishWorlds() {
         send('worlds', { worlds: WorldStore.list().map(summary) });
@@ -46,7 +49,7 @@
         publishCurrentWorld(); });
     let previewTries = 0;
     function publishCurrentWorld(force = false) {
-        if (!app.data || !app.state || !byId('progress').hidden || Studio.isOpen && !Studio._S().follow)
+        if (app.importReadOnly || app.importStatus?.active || !app.data || !app.state || !byId('progress').hidden || Studio.isOpen && !Studio._S().follow)
             return;
         const name = byId('worldName').textContent;
         const key = app.state === lastWorldState ? lastWorldKey : Config.encode(app.state);
@@ -84,7 +87,7 @@
         let theme = null;
         try { theme = app.state.modSnapshot?.length ? window.ModManifest.pick(window.ModManifest.restore(app.state.modSnapshot),'ui') : null; }
         catch (err) { console.warn('无法读取模组主题', err); }
-        send('world', { world: { preview, realms, key, name, theme, builtin: app.isBuiltinEarth(), summary: byId('worldStats').textContent, seed: app.state.seed,
+        send('world', { importCommand, world: { preview, realms, key, name, theme, usesEarthBase: app.isBuiltinEarth(), builtin: app.isBuiltinEarth() && !app.state.codeMount, summary: byId('worldStats').textContent, seed: app.state.seed,
                 width: app.data.W, height: app.data.H, countries: stats.countries, provinces: stats.provinces,
                 settlements: stats.settlements, population: stats.population } });
     }
@@ -206,6 +209,12 @@
     function recordAction(op, key) {
         if (window.BuiltinEarth.matches(key) && op === 'delete')
             throw new Error('默认地球固定保留。');
+        if (op === 'recover') return app.retryWorldLayouts(key);
+        if (op === 'profile') {
+            const record = WorldStore.list().find(row=>row.key===key);
+            if (!record?.state) throw Error('找不到本机世界');
+            return NativeMods.exportWorldProfile(record.state);
+        }
         const card = recordCard(key);
         if (op === 'export')
             card.querySelector('[data-export]').click();
@@ -277,19 +286,19 @@
         const failed = active && byId('generationErrorActions') && !byId('generationErrorActions').hidden;
         const stage = active ? byId('progStage').textContent : '';
         const percent = active ? parseInt(byId('progBar').style.width, 10) || 0 : 0;
-        const state = { active: active && !failed, stage, percent };
+        const task = app.importStatus;
+        const state = {active: !!task?.active || active && !failed, stage: task?.active && (!active || failed) ? task.stage : stage, percent, importCommand};
         const serial = JSON.stringify(state);
         if (lastProgress !== serial) {
             lastProgress = serial;
             send('progress', state);
         }
         const error = failed ? byId('progNote').textContent || '推演失败' : '';
-        if (error && error !== generationError) {
+        if (!importCommand && error && error !== generationError) {
             send('error', { message: error, context: 'generation' });
         }
         generationError = error;
-        if (!active)
-            publishCurrentWorld();
+        if (!active && !importCommand) publishCurrentWorld();
     }
     // The native lineage chart paints its chrome as pixels, outside the CSS cascade; its colours follow the current theme.
     const chartTokens = { '#e4ddc8': '--raised', '#f4f1ea': '--console', '#7a6e58': '--type',
@@ -340,6 +349,15 @@
         bootObserver.disconnect();
         themeTimelineCharts();
         app.onDeepChange = publishControls;
+        window.addEventListener('world-import-state', () => {
+            publishProgress();
+            if (!app.importStatus?.active) {
+                publishWorlds();
+                if (app.importStatus?.error && importCommand) send('import-failed',{importCommand,message:app.importStatus.error});
+                else publishCurrentWorld(true);
+                importCommand = undefined;
+            }
+        });
         const saveEarth = WorldStore.saveEarth;
         WorldStore.saveEarth = async (record, archive) => { const saved = await saveEarth(record, archive); publishWorlds(); publishCurrentWorld(); return saved; };
         const save = WorldStore.save;
@@ -363,7 +381,7 @@
         byId('stName')?.addEventListener('change', publishMode);
         const errors = new MutationObserver(() => {
             const message = byId('toast').textContent;
-            if (!byId('toast').hidden && /失败|无法导入|未能保存/.test(message)) {
+            if (!importCommand && !byId('toast').hidden && /失败|无法导入|未能保存/.test(message)) {
                 send('error', { message });
             }
         });
@@ -523,8 +541,10 @@
                 picker.value = '';
             });
             importDialog.addEventListener('close', () => {
-                if (importDialog.returnValue !== 'file')
-                    send('cancel', { action: 'import' });
+                if (importDialog.returnValue !== 'file') {
+                    send('cancel',{action:'import',importCommand});
+                    importCommand = undefined;
+                }
             });
             document.body.append(importDialog);
         }
@@ -559,6 +579,7 @@
         }
         if (['open', 'create', 'import', 'mode', 'overview', 'topic', 'step', 'dismiss'].includes(action))
             closeSheets();
+        if (app.importStatus?.active && ['open','create','import','record','sheet','retry'].includes(action)) throw Error('请先等待世界导入完成');
         if (action === 'list') {
             publishWorlds();
             return;
@@ -623,7 +644,7 @@
             return;
         }
         if (action === 'record') {
-            recordAction(command.op, command.key);
+            await recordAction(command.op, command.key);
             return;
         }
         if (action === 'tool') {
@@ -742,6 +763,7 @@
                 byId('wizBody').querySelector(`[data-world-source="${command.source}"]`)?.click();
         }
         else if (action === 'import') {
+            importCommand = command.requestId;
             requestImport(command.file);
         }
         publishMode();

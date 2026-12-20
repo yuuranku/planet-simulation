@@ -57,7 +57,7 @@
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
     function gzipDraft(doc: { [key: string]: unknown }): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> {
         return new Promise((resolve, reject) => {
-            const worker = new Worker('app/creation-save-worker.js?build=1711mods4');
+            const worker = new Worker('app/creation-save-worker.js?build=1711overlay4');
             const done = <T>(fn: (v: T) => void, value: T) => { worker.terminate(); fn(value); };
             worker.onmessage = e => e.data?.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land });
             worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败'));
@@ -152,7 +152,7 @@
             return true;
         if (d.generatedElevation !== baseline?.generatedElevation && (d.generatedElevation || baseline?.generatedElevation))
             return true;
-        if (!terrain || d.terrain.length !== terrain.length || d.terrain.some((v: any, i: any) => Math.abs(v - terrain[i]) > tolerance))
+        if (!terrain || d.terrain.length !== terrain.length || d.terrain.some((v: number, i: number) => Math.abs(v - terrain[i]) > tolerance))
             return true;
         const a = d.preciseOutline, b = baseline?.preciseOutline, n = Math.max(a?.length || 0, b?.length || 0);
         for (let i = 0; i < n; i++)

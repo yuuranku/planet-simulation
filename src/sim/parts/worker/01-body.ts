@@ -1,5 +1,5 @@
     const inWorker = typeof document === 'undefined' && typeof importScripts === 'function';
-    const RESOURCE_BUILD = '1711mods4';
+    const RESOURCE_BUILD = '1711overlay4';
     if (inWorker)
         importScripts(...['../data/naturals.js', '../data/works.js', '../data/wonders.js', 'noise-core.js', 'noise.js', 'edges.js', 'libraries.js', 'culture-ext.js', 'naming.js', 'admin.js', 'religions.js', 'human-rules.js', 'human-anchors.js', 'human-population.js', 'human-economy.js', 'human-fortifications.js', 'holy-war.js', 'history/date.js', 'military.js', 'terrain-coast.js', 'terrain-import.js', 'planet.js', 'ancient-sea.js', 'ancient-fault.js', 'ancient-uplands.js', 'world-tree.js', 'ancient-placement.js', 'climate-normals.js', 'climate.js', 'hydro.js', 'soil.js', 'navigation-overland.js', 'navigation.js', 'history/query.js', 'life-paths.js', 'life-story.js', 'life.js', 'life-text.js', 'ice-refuge.js', 'society.js', 'road-display.js', 'borders.js', 'citysite.js', 'city-input.js', 'magic.js', 'magic-relief.js', 'render.js', 'naturals.js', 'history/regions.js', 'history/dawn.js', 'history/cities.js', 'history/domestic-roads.js', 'history/administration.js', 'history/province-regime.js', 'history/territory.js', 'history/works-sim.js', 'history/works-geo.js', 'history/magic-civil.js', 'history/wonders.js', 'history/peoples.js', 'history/polity.js', 'history/outline.js', 'history/heritage.js', 'history/dejure.js', 'history/church.js', 'history/apply.js', 'history/index.js', 'coast-noise.js', 'coast-field.js', 'creation.js', 'creation-human.js', 'creation-bridge.js', 'creation-current.js', 'creation-finalize.js', 'earth-cache.js', 'world-snapshot.js', '../app/world-package.js'].map(src => src + '?build=' + RESOURCE_BUILD));
     const GWor: any = self;
@@ -7,10 +7,11 @@
     interface StagedWorldPack {
         token: number;
         world: Record<string, unknown>;
-        manifest: unknown;
+        codeKey: unknown;
     }
     let stagedPack: StagedWorldPack | null = null;
-    let stagedPackSeq = 0;
+    let activeDecodeId: number | null = null;
+    let pendingPackCache: {token:number; publish:()=>void} | null = null;
     let packSnapshotTimer: ReturnType<typeof setTimeout> | null = null;
     let genEpoch = 0, worldGen = 0;
     const terrainPreviews = new Map();
@@ -657,7 +658,7 @@
       lane.push(side);
     }
     // 从主流两侧的独立海格出发，按相同的速度场积分。遇海岸、汇合或分流即结束伴线。
-    function companion(path: any, pivot: number, side: number, separation: number) {
+    function companion(path: number[][], pivot: number, side: number, separation: number) {
       const before = path[pivot - 1], center = path[pivot], after = path[pivot + 1];
       const dx = after[0] - before[0], dy = after[1] - before[1], norm = Math.hypot(dx, dy);
       if (norm < 0.001) return null;

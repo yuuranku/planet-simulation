@@ -42,6 +42,9 @@ if (!existsSync(built)) {
   process.exit(1);
 }
 copyFileSync(built, target);
+if (existsSync(path.join(root, "site/mod-catalog.json"))) {
+  require("node:child_process").execFileSync(process.execPath, [path.join(root,"scripts/mod-catalog.cjs")], {stdio:"inherit"});
+}
 const bytes = statSync(target).size;
 const sha256 = createHash("sha256").update(require("node:fs").readFileSync(target)).digest("hex");
 console.log(`terrain-analysis.wasm: ${bytes} bytes sha256=${sha256}`);

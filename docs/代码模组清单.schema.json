@@ -1,0 +1,226 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "星球推演 · Schema 3 代码与资源包",
+  "description": "供编辑器校验清单。包路径、入口归属、兼容版本、摘要和冲突必须再用 check-mod.cjs 验证。",
+  "$defs": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$",
+      "maxLength": 64
+    },
+    "version": {
+      "type": "string",
+      "pattern": "^(?:0|[1-9][0-9]{0,8})(?:\\.(?:0|[1-9][0-9]{0,8})){2}$",
+      "maxLength": 64
+    },
+    "digest": {
+      "type": "string",
+      "pattern": "^[0-9a-f]{64}$",
+      "maxLength": 64
+    },
+    "path": {
+      "type": "string",
+      "pattern": "^(?!(?:.*\\/)?\\.{1,2}(?:\\/|$))[^\\\\%?#:/\\u0000-\\u001f\\u007f-\\u009f\\ufeff]+(?:/[^\\\\%?#:/\\u0000-\\u001f\\u007f-\\u009f\\ufeff]+)*$"
+    }
+  },
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema",
+    "apiVersion",
+    "id",
+    "name",
+    "version",
+    "gameVersions"
+  ],
+  "properties": {
+    "schema": {
+      "const": 3
+    },
+    "apiVersion": {
+      "const": "3.0.0"
+    },
+    "id": {
+      "$ref": "#/$defs/id"
+    },
+    "name": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "\\S",
+      "not": {
+        "pattern": "[\\u0000-\\u001f\\u007f]"
+      }
+    },
+    "version": {
+      "$ref": "#/$defs/version"
+    },
+    "gameVersions": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[0-9]{1,9}\\.[0-9]{1,9}\\.(?:\\*|[0-9]{1,9}(?:\\.(?:\\*|[0-9]{1,9}))?)$",
+        "maxLength": 64
+      },
+      "uniqueItems": true,
+      "maxItems": 256,
+      "minItems": 1
+    },
+    "author": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "\\S",
+      "not": {
+        "pattern": "[\\u0000-\\u001f\\u007f]"
+      }
+    },
+    "license": {
+      "type": "string",
+      "maxLength": 100,
+      "pattern": "\\S",
+      "not": {
+        "pattern": "[\\u0000-\\u001f\\u007f]"
+      }
+    },
+    "description": {
+      "type": "string",
+      "maxLength": 500,
+      "pattern": "\\S",
+      "not": {
+        "pattern": "[\\u0000-\\u001f\\u007f]"
+      }
+    },
+    "homepage": {
+      "type": "string",
+      "maxLength": 512,
+      "pattern": "^[Hh][Tt][Tt][Pp][Ss]?://(?![^/?#]*@)",
+      "not": {
+        "pattern": "[\\u0000-\\u001f\\u007f]"
+      },
+      "format": "uri"
+    },
+    "requires": {
+      "type": "object",
+      "propertyNames": {
+        "$ref": "#/$defs/id"
+      },
+      "additionalProperties": {
+        "anyOf": [
+          {
+            "$ref": "#/$defs/version"
+          },
+          {
+            "const": "*"
+          }
+        ]
+      },
+      "maxProperties": 256
+    },
+    "loadAfter": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      },
+      "uniqueItems": true,
+      "maxItems": 256
+    },
+    "conflicts": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/id"
+      },
+      "uniqueItems": true,
+      "maxItems": 256
+    },
+    "add": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/path"
+      },
+      "uniqueItems": true,
+      "maxItems": 4096
+    },
+    "replace": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "target",
+          "baseSha256"
+        ],
+        "properties": {
+          "target": {
+            "$ref": "#/$defs/path"
+          },
+          "baseSha256": {
+            "$ref": "#/$defs/digest"
+          },
+          "supersedes": {
+            "type": "object",
+            "propertyNames": {
+              "$ref": "#/$defs/id"
+            },
+            "additionalProperties": {
+              "$ref": "#/$defs/digest"
+            },
+            "maxProperties": 256
+          }
+        }
+      },
+      "uniqueItems": true,
+      "maxItems": 4096
+    },
+    "entries": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "context",
+          "path"
+        ],
+        "properties": {
+          "context": {
+            "enum": [
+              "shell",
+              "engine",
+              "world",
+              "city",
+              "town",
+              "globe",
+              "export"
+            ]
+          },
+          "path": {
+            "$ref": "#/$defs/path",
+            "pattern": "\\.js$"
+          }
+        }
+      },
+      "uniqueItems": true,
+      "maxItems": 128
+    }
+  },
+  "anyOf": [
+    {
+      "required": [
+        "add"
+      ],
+      "properties": {
+        "add": {
+          "minItems": 1
+        }
+      }
+    },
+    {
+      "required": [
+        "replace"
+      ],
+      "properties": {
+        "replace": {
+          "minItems": 1
+        }
+      }
+    }
+  ]
+}

@@ -271,7 +271,7 @@
                 continue;
             if (r.k !== 'draw' || !Array.isArray(r.j) || r.j.length < 2 || r.j.length > 400 || r.j[0] !== 0 || r.j[r.j.length - 1] !== r.p.length / 2 - 1 ||
                 r.j.some((v: number, i: number) => !Number.isInteger(v) || i && v <= r.j[i - 1]) ||
-                !Array.isArray(r.w) || r.w.length !== r.j.length - 1 || r.w.some((v: any) => !Number.isFinite(v) || (v !== 0 && v < 0.1) || v > 50000) || (!r.w[0] && !r.channel))
+                !Array.isArray(r.w) || r.w.length !== r.j.length - 1 || r.w.some((v: number) => !Number.isFinite(v) || (v !== 0 && v < 0.1) || v > 50000) || (!r.w[0] && !r.channel))
                 throw new Error('手绘河流记录无效');
         }
         const byId = new Map(list.map(r => [r.id,r])), done = new Set();
@@ -287,7 +287,29 @@
         return list;
     }
     // 世界文件必须包含可复现的完整设定；缺项或无效值明确报错，不重写用户的数据。
+    function isPersonalEarthSlot(st: { earthReference?: boolean; codeMount?: unknown }) {
+        return st.earthReference === true && st.codeMount === undefined;
+    }
+    // A share URL is a lookup hint. Only a validated local record supplies package identities.
+    function validateCodeMount(value: unknown) {
+        const record = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
+        const sha = (v: unknown) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v);
+        if (!record(value) || Object.keys(value).length !== 2 || !sha(value['codeKey'])) throw Error('代码组合标识无效');
+        const refs = value['packages'];
+        if (!Array.isArray(refs) || !refs.length || refs.length > 256) throw Error('代码包清单无效');
+        const ids = new Set<string>();
+        for (const ref of refs) {
+            if (!record(ref) || Object.keys(ref).length !== 3 || !sha(ref['content']) ||
+                typeof ref['id'] !== 'string' || ref['id'].length > 64 || !/^[a-z][a-z0-9]*(?:[.-][a-z0-9]+)*$/.test(ref['id']) ||
+                typeof ref['version'] !== 'string' || !/^(?:0|[1-9]\d{0,8})(?:\.(?:0|[1-9]\d{0,8})){2}$/.test(ref['version']) ||
+                ids.has(ref['id'])) throw Error('代码包标识无效或重复');
+            ids.add(ref['id']);
+        }
+    }
     function validateState(st: any) {
+        if (st?.earthReference !== undefined && typeof st.earthReference !== 'boolean') throw Error('地球底图标记必须为布尔值');
+        if (st?.requiresCode !== undefined) throw Error('请使用对应的本机世界记录打开代码世界');
+        if (st?.codeMount !== undefined) validateCodeMount(st.codeMount);
         if (!st || typeof st !== 'object' || !st.a || typeof st.a !== 'object')
             throw new Error('世界设置缺失');
         // Presets only seed the wizard. The saved answers below are authoritative.
@@ -484,6 +506,7 @@
             ...normalizePoi(st.poi)
         };
         if (st.earthReference === true) out.earthReference = true;
+        if (st.codeMount) out.codeKey = st.codeMount.codeKey;
         if (!st.earthReference && Array.isArray(st.rivers) && st.rivers.length)
             out.riverEdits = st.rivers;
         // 文化库快照（所选内置库 id + 自定义库内容）
@@ -597,7 +620,7 @@
         return [lo, hi];
     }
     function encode(st: any) {
-        if (st.earthReference === true) return G.BuiltinEarth.record.key;
+        if (isPersonalEarthSlot(st)) return G.BuiltinEarth.record.key;
         const ans = Q.map(q => q.o.findIndex(o => o[0] === st.a[q.id])).join('');
         const cj = (Object.entries(st.custom || {}) as [string, { on?: boolean; v?: Record<string, unknown> }][]).filter(([, o]) => o.on).map(([q, o]) => q + ':' + Object.entries(o.v || {}).map(([k, v]) => k + '=' + v).join(',')).join(';');
         const poiP = normalizePoi(st.poi);
@@ -621,6 +644,10 @@
         if (st.magic)
             q.set('m', G.MagicSettings.encode(st.magic));
         q.set('h', libraryDigest(st));
+        if (st.codeMount) {
+            if (st.earthReference) q.set('earth', '1');
+            q.set('code', 'v1.' + st.codeMount.codeKey);
+        }
         return q.toString();
     }
     function decode(hash: string) {
@@ -674,6 +701,15 @@
             st.res = r;
         }
         st.requiresLibraries = digest;
+        if (q.has('code')) {
+            const code = q.get('code')!;
+            if (!/^v1\.[0-9a-f]{64}$/.test(code) || q.getAll('code').length !== 1) return null;
+            st.requiresCode = code.slice(3);
+        }
+        if (q.has('earth')) {
+            if (!st.requiresCode || q.get('earth') !== '1' || q.getAll('earth').length !== 1) return null;
+            st.earthReference = true;
+        }
         if (q.has('m')) {
             try {
                 st.magic = G.MagicSettings.decode(q.get('m'));
@@ -755,5 +791,5 @@
     // 选项查找：含只为旧存档保留的档位（问卷只显示 q.o）
     function optOf(q: {o:string[][]}, v: string) { return q.o.find((x: string[]) => x[0] === v) || null; }
     // 用旧存档的设置重新打开问卷时，把旧档位换成新问卷里对应的档位（重新推演会生成新世界，原存档不变）
-    G.Config = { TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, tileKey, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
+    G.Config = { isPersonalEarthSlot, validateCodeMount, TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, tileKey, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
 })(window);

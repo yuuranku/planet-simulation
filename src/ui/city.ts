@@ -94,7 +94,7 @@ interface Window {
                 religion: mix('religion', id => groups.find((g: any) => g.religion === id)?.religionName || (d.religions[id] && d.religions[id].name) || '未归属宗教'),
             }, mixNote: `按城所在地区（${p.human.year < 0 ? '公元前' + -p.human.year : p.human.year} 年快照）的人口比例推算。` };
     }
-    function fact(label: string, value: any, extra?: boolean) { return `<div${extra ? ' class="x"' : ''}><dt>${label}</dt><dd>${value}</dd></div>`; }
+    function fact(label: string, value: unknown, extra?: boolean) { return `<div${extra ? ' class="x"' : ''}><dt>${label}</dt><dd>${value}</dd></div>`; }
     const fmtPop = (n: number) => n >= 1e4 ? (n / 1e4).toFixed(n >= 1e5 ? 0 : 1) + ' 万' : n.toLocaleString('zh-CN');
     function openEmptySite(idx: number) {
         const d = app.data, c = d.cities[idx];
@@ -135,13 +135,26 @@ interface Window {
         box.id = 'cityGenBox';
         box.className = 'citygen-box';
         box.hidden = true;
-        box.innerHTML = '<div class="citygen-bar"><b id="cityGenTitle">城市</b><span id="cityGenSub"></span><span class="sp"></span><button class="btn ghost" id="cityGenRegen" title="换一个布局种子重新生成">重新生成</button><button class="btn ghost" id="cityGenLocate">在地图中定位</button><button class="city-x" id="cityGenClose" title="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><iframe id="cityGenFrame" title="关塞布局" src="citygen/index.html?embed=1"></iframe>';
+        box.innerHTML = '<div class="citygen-bar"><b id="cityGenTitle">城市</b><span id="cityGenSub"></span><span class="sp"></span><button class="btn ghost" id="cityGenRegen" title="换一个布局种子重新生成">重新生成</button><button class="btn ghost" id="cityGenLocate">在地图中定位</button><button class="city-x" id="cityGenClose" title="关闭"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></svg></button></div><iframe id="cityGenFrame" title="关塞布局"></iframe>';
         frame = box.querySelector('#cityGenFrame');
-        frameReady = new Promise<void>(res => { const on = (e: any) => { if (e.source === frame.contentWindow && e.origin === location.origin && e.data && e.data.type === 'citygen-ready') {
-            window.removeEventListener('message', on);
-            res();
-        } }; window.addEventListener('message', on); });
         document.body.appendChild(box);
+        const target: HTMLIFrameElement = frame;
+        frameReady = new Promise<void>((res,reject) => {
+            let done=false;
+            const timer=setTimeout(()=>finish(Error('关塞布局加载超时')),45000);
+            function finish(error?:unknown) {
+                if(done)return;
+                done=true; clearTimeout(timer);window.removeEventListener('message',on);
+                if(error){box.remove();frame=frameReady=null;reject(error);}
+                else res();
+            }
+            function on(e:MessageEvent) {
+                if(e.source===target.contentWindow&&e.origin===location.origin&&e.data?.type==='citygen-ready')finish();
+            }
+            window.addEventListener('message',on);
+            if(G.__modMount)void G.__modNavigate(G.__modMount,'citygen',target).catch(finish);
+            else target.src='citygen/index.html?embed=1';
+        });
         $('cityGenClose').onclick = close;
         $('cityGenRegen').onclick = () => { const b = frame.contentWindow.document.getElementById('regenerate'); if (b)
             b.click(); };
@@ -240,6 +253,7 @@ interface Window {
         return app.map.detail.inspect(target);
     }
     function open(idx: number, extraOpts?: any) {
+        if (app.packImportPending) { app.toast('世界存档仍在导入，请稍后打开实景'); return; }
         const d = app.data, c = d && d.cities[idx];
         if (!c) return;
         if (extraOpts?.wonder) {
@@ -285,6 +299,7 @@ interface Window {
     }
     // 独立奇观实景入口（城外奇观、遗迹/要塞独立奇观、已荒废奇观城）
     function openWonderSite(w: any, year = Infinity) {
+        if (app.packImportPending) { app.toast('世界存档仍在导入，请稍后打开实景'); return; }
         if (!w) return;
         G.Person?.hide();
         G.MilitaryMap?.hide();
@@ -321,6 +336,7 @@ interface Window {
         app.map.draw();
     }
     function openWonder(w: any, year = Infinity) {
+        if (app.packImportPending) { app.toast('世界存档仍在导入，请稍后打开实景'); return; }
         if (!w || inspect({kind:'wonder',id:w.id},year)) return;
         const d = app.data;
         if (w.proto !== "fort-sea" && w.city >= 0 && d && d.cities && d.cities[w.city] && d.cities[w.city].pop > 0 && (!w.host || w.host.kind !== 'wild')) {
@@ -331,6 +347,7 @@ interface Window {
     }
     // 重大工程微观测绘实景入口（全部 22 种重大工程均可打开）
     function openWorkSite(work: any, segIndex = 0, year = Infinity) {
+        if (app.packImportPending) { app.toast('世界存档仍在导入，请稍后打开实景'); return; }
         if (!work || inspect({kind:'work',id:work.id,segIndex},year)) return;
         if (work.proto === 'work-railway') {
             const leg = work.segs[segIndex] || work.segs[0];
@@ -391,6 +408,7 @@ interface Window {
     }
     // 世界地图内连续放大，独立场景入口保留本身的编辑和测绘功能。
     function openNaturalSite(nat: any) {
+        if (app.packImportPending) { app.toast('世界存档仍在导入，请稍后打开实景'); return; }
         if (!nat) return;
         const DN0 = G.DataNaturals || { BY_ID: {} };
         const proto0 = DN0.BY_ID[nat.proto];
@@ -478,6 +496,7 @@ interface Window {
         app.map.draw();
     }
     async function openFort(fort: any, year = Infinity, showGrounds = false) {
+        if (app.packImportPending) { app.toast('世界存档仍在导入，请稍后打开实景'); return; }
         if (Number.isInteger(fort?.refugeIndex)) {
             const idx = fort.refugeIndex, c = app.data.cities[idx];
             if (!c?.pop || c.refuge?.rows?.length !== 12 || Number.isFinite(year)) return;

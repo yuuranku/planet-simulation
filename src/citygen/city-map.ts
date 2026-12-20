@@ -74,7 +74,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711mods4', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711overlay4', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
@@ -233,7 +233,7 @@ interface CityMapCreateOptions {
             const metric = recipe.urban.gridCellKilometres;
             const terrainDetail = Math.max(0, Math.min(1, (recipe.localSite.radiusKm * 2 * scale / (recipe.localSite.surface.rows - 1) - 3) / 8));
             for (const node of container.querySelectorAll<SVGElement>('.city-tree-shadows,.city-tree-canopies,.city-tree-highlights'))
-                (node.style as any).opacity = Math.max(.3, Math.min(1, scale / 120));
+                node.style.opacity = String(Math.max(.3, Math.min(1, scale / 120)));
             for (const node of container.querySelectorAll<SVGElement>('.city-local-rocks'))
                 node.style.display = scale >= 120 ? '' : 'none';
             // Roof construction becomes legible once a typical home spans several pixels.

@@ -16,11 +16,17 @@ function makeMinimalSite(dir, version) {
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, content, "utf8");
     };
+    for(const script of ["__mods/sw.js","app/mod-navigation.js","app/mod-runtime.js","engine/core/mod-archive.js","engine/core/mod-manifest.js","engine/core/mod-overlay.js","engine/app/mod-library.js","engine/app/mod-launch.js","engine/app/mod-manager.js"]) write(script, "// ok");
     const stamp = "1705-fix7";
     const townStamp = "1705-town6";
-    write("index.html", `<title>星球推演 ${version}</title>`);
+    const head = '<!doctype html><html lang="zh-CN"><head>';
+    const entry = '<script src="entry-init.js"></script>';
+    write("entry-init.js", "// ok");
+    write("engine/entry-init.js", "// ok");
+    write("app/globe-shell.js", "// ok");
+    write("index.html", head + `<title>星球推演 ${version}</title>` + entry);
     write("engine/index.html", [
-        `<title>星球推演 ${version}</title>`,
+        head + `<title>星球推演 ${version}</title>` + entry,
         `<script src="app/config.js?build=${stamp}"></script>`,
         `<script src="app/main.js?build=${stamp}"></script>`,
         `<script src="app/terrain-analysis.js?build=${stamp}"></script>`,
@@ -33,14 +39,14 @@ function makeMinimalSite(dir, version) {
         `<script src="town/institution-art.js?build=${townStamp}"></script>`,
         `<script src="town/town-view.js?build=${townStamp}"></script>`,
     ].join("\n"));
-    write("engine/globe/globe.html", `<script type="module" src="globe-bundle.js?build=1705-globe5"></script>`);
+    write("engine/globe/globe.html", head + `<script src="../../app/globe-shell.js"></script><script type="module" src="globe-bundle.js?build=1705-globe5"></script>`);
     write("engine/globe/globe-bundle.js", "export {};");
     write("engine/town/lab.html", `<script src="institution-placement.js?build=${townStamp}"></script><script src="institution-grounds.js?build=${townStamp}"></script><script src="institution-art.js?build=${townStamp}"></script><script src="bridge-water.js?build=${townStamp}"></script><script src="town-lab.js?build=${townStamp}"></script>`);
     write("engine/town/town-lab.js", "// ok");
     write("engine/citygen/index.html", `<script src="assets/city-map.js?build=${stamp}"></script><script src="app.js?v=${stamp}"></script>`);
     write("engine/citygen/app.js", "// ok");
     write("engine/citygen/assets/city-map.js", `new Worker(new URL('assets/city-worker.js?build=${stamp}', document.baseURI));`);
-    write("engine/citygen/assets/city-worker.js", "// ok");
+    write("engine/citygen/assets/city-worker.js", "'use strict'; // ok");
     write("engine/app/config.js", "// ok");
     write("engine/app/main.js", `new Worker('core/worker.js?build=${stamp}');`);
     write("engine/app/world-package.js", "// ok");
@@ -52,7 +58,7 @@ function makeMinimalSite(dir, version) {
     write("engine/app/creation-save-worker.js", "// ok");
     write("engine/app/creation-analysis-worker.js", "// ok");
     write("engine/app/export-studio.js", `new Worker('app/export-worker.js?build=${stamp}');`);
-    write("engine/app/export-worker.js", "// ok");
+    write("engine/app/export-worker.js", "'use strict'; // ok");
     write("engine/app/map-import.js", `new Worker('app/image-import-worker.js?build=${stamp}');`);
     write("engine/app/image-import-worker.js", `importScripts('assets/png-decoder-libs.js?build=${stamp}', 'png-decoder.js?build=${stamp}');`);
     write("engine/app/assets/png-decoder-libs.js", "// ok");
@@ -60,7 +66,7 @@ function makeMinimalSite(dir, version) {
     write("engine/core/noise.js", "// ok");
     write("engine/core/deep-atlas.js", "// ok");
     write("engine/core/history/polity.js", "// ok");
-    write("engine/core/worker.js", `const RESOURCE_BUILD = "${stamp}"; importScripts(...['noise.js'].map(s => s)); importScripts('deep-atlas.js?build='+RESOURCE_BUILD);`);
+    write("engine/core/worker.js", `/* world */ (function(){ "use strict"; const RESOURCE_BUILD = "${stamp}"; importScripts(...['noise.js'].map(s => s)); importScripts('deep-atlas.js?build='+RESOURCE_BUILD); })();`);
     write("engine/town/town-view.js", `var BUILD = "${townStamp}";`);
     write("engine/town/town-worker.js", `importScripts("institution-placement.js?build=${townStamp}", "institution-grounds.js?build=${townStamp}", "bridge-water.js?build=${townStamp}");\nimportScripts("site.js?build=${townStamp}", "skeleton.js?build=${townStamp}", "landform.js?build=${townStamp}", "graph.js?build=${townStamp}", "worker-entry.js?build=${townStamp}");`);
     write("engine/town/institution-placement.js", "// ok");
@@ -75,6 +81,9 @@ function makeMinimalSite(dir, version) {
     // 放入编译期分段碎片目录，确认 payload-info 自动排除它们
     write("engine/app/parts/main/01-body.js", "// fragment");
     write("engine/town/lab/lab.js", "// fragment");
+    const catalog = require("../scripts/mod-catalog.cjs").buildCatalog(dir);
+    assert.equal(catalog.files["engine/app/parts/main/01-body.js"], undefined);
+    write("mod-catalog.json", JSON.stringify(catalog));
 }
 
 function runVerify(args) {

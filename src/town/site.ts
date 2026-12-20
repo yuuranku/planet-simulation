@@ -36,7 +36,7 @@
       this.kind = input.waterKind;
       this.fine = input.fine || null;
       this.hasSnow = (this.fine?.dem || this.elev).some((h: number) => h > input.climate.snowLineM);
-      this.rivers = input.rivers.map((r: any, k: number) => r.shaped ? Float64Array.from(r.pts) : this.meander(r.pts, hash32("river", input.key.worldSeed, input.key.cityIndex, k)));
+      this.rivers = input.rivers.map((r: {shaped?: boolean; pts: ArrayLike<number>}, k: number) => r.shaped ? Float64Array.from(r.pts) : this.meander(r.pts, hash32("river", input.key.worldSeed, input.key.cityIndex, k)));
       const segs: number[] = [];
       for (const p of this.rivers) {
         for (let i = 3; i < p.length; i += 3) {
@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711mods4', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711overlay4', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;

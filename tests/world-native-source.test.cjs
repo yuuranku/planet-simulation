@@ -181,6 +181,8 @@ function loadPageRuntime({ indexedDB, fetchImpl }) {
         Error,
         setTimeout,
         clearTimeout,
+        setInterval,
+        clearInterval,
         queueMicrotask,
     };
     vm.createContext(sandbox);
@@ -485,6 +487,11 @@ test("首次切换校验失败（摘要不匹配）时不落完成标记、不�
     const page = loadPageRuntime({ indexedDB: idb, fetchImpl: tamperedFetch });
     await page.WorldStore.init();
     assert.equal(page.WorldStore.isNative(), false, "校验不通过时必须回退浏览器库");
+    const importId = await page.WorldRepository.stagePackImport("w-corrupt-check",false,[{cityId:"1",record:{title:"回退布局"}}]);
+    await page.WorldStore.save(page.WorldStore.list().map(item => item.key === "w-corrupt-check" ? {...item,importId} : item));
+    await page.WorldRepository.resumePackImports(importId);
+    const layouts = idb.dbs.get("world-atlas-city-layouts-v3").get("layouts");
+    assert.equal([...layouts.values()][0].title, "回退布局");
     assert.equal(kvs.has("meta/native-source-v1"), false, "校验不通过时绝不能写入完成标记");
     assert.equal(idb.dbs.get("planet-worlds-1.4.3").get("state").get("worlds").length, 1, "浏览器库数据必须完好保留");
 });
@@ -537,4 +544,30 @@ test("并发调用 ensureNativePrimary 受单飞锁保护，不产生重复搬�
     assert.strictEqual(r1, r2, "并发调用应共享单飞结果");
     assert.strictEqual(r2, r3);
     assert.equal(putCount, 4, "仅写入 worlds + entity + version + meta 标记各一次，无重复并发写");
+});
+
+test("目录切换或租约被接替后旧窗口不可继续写入或释放新租约", async () => {
+    const indexedDB = createFakeIndexedDB({});
+    let currentDir = "first";
+    const fetchImpl = async url => {
+        if (url.endsWith("/ping")) return new Response("ok");
+        if (url.endsWith("/location")) return Response.json({currentDir});
+        return new Response(null, {status:404});
+    };
+    const repo = loadPageRuntime({indexedDB, fetchImpl}).WorldRepository;
+    await repo.captureDirectory();
+    await repo.assertWritable();
+    currentDir = "second";
+    await assert.rejects(repo.assertWritable(), /位置已改变/);
+    currentDir = "first";
+    const replacement = {owner:"other",expires:Date.now()+120000};
+    const key = "lock/planet-storage";
+    let meta;
+    await assert.rejects(repo.withStorageLease(async () => {
+        await repo.assertWritable();
+        meta = indexedDB.dbs.get("planet-world-repository-v1").get("meta");
+        meta.set(key, replacement);
+        await assert.rejects(repo.assertWritable(), /租约已失效/);
+    }), /租约已失效/);
+    assert.equal(meta.get(key), replacement);
 });

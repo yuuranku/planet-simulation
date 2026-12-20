@@ -254,6 +254,7 @@ test("world-repository: collectOrphans 保护原生 versions 仓 assets", async 
             const u = new URL(url, "http://127.0.0.1");
             if (u.pathname === "/__planet_data__/ping") return new Response("ok", { status: 200 });
             if (u.pathname === "/__planet_data__/blob") return new Response(JSON.stringify([verAsset, orphan]), { status: 200 });
+            if (u.pathname === "/__planet_data__/kv/world-store") return Response.json([]);
             if (u.pathname === "/__planet_data__/kv/photos") return new Response("[]", { status: 200 });
             if (u.pathname === "/__planet_data__/kv/drafts") return new Response("[]", { status: 200 });
             if (u.pathname === "/__planet_data__/kv/snapshots") return new Response("[]", { status: 200 });
@@ -269,6 +270,11 @@ test("world-repository: collectOrphans 保护原生 versions 仓 assets", async 
     vm.runInNewContext(repoSrc, ctx, { filename: "world-repository.js" });
     const orphans = await ctx.WorldRepository.scanOrphans([], {});
     assert.deepEqual([...orphans.contents], [orphan]);
+    const previous = ctx.fetch;
+    ctx.fetch = (url, init) => url.endsWith("snapshots?values=1")
+        ? Response.json([], { headers: { "X-Planet-Incomplete": "1" } })
+        : previous(url, init);
+    await assert.rejects(ctx.WorldRepository.purgeOrphans([], {}), /原生资源索引/);
 });
 
 test("world-repository: ensureNativePrimary 在原生原图块写入失败时中止切换", async () => {

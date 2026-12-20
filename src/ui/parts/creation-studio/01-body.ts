@@ -57,7 +57,7 @@
         return bytes; const s = new Blob([bytes]).stream().pipeThrough(new CompressionStream('gzip')); return new Uint8Array(await new Response(s).arrayBuffer()); }
     function gzipDraft(doc: { [key: string]: unknown }): Promise<{ bytes: Uint8Array<ArrayBuffer>; land: number }> {
         return new Promise((resolve, reject) => {
-            const worker = new Worker('app/creation-save-worker.js?build=1711overlay4');
+            const worker = new Worker('app/creation-save-worker.js?build=1711overlay9');
             const done = <T>(fn: (v: T) => void, value: T) => { worker.terminate(); fn(value); };
             worker.onmessage = e => e.data?.error ? done(reject, new Error(e.data.error)) : done(resolve, { bytes: new Uint8Array(e.data.bytes), land: e.data.land });
             worker.onerror = e => done(reject, new Error(e.message || '草稿压缩失败'));
@@ -94,13 +94,14 @@
         storeList(list);
         return bytes.length;
     }
-    async function loadDraft(id: string) {
-        const blob = await tx('readonly', (s: any) => s.get(id));
+    async function loadDraft(id: string, metadataOnly = false) {
+        const blob = await tx('readonly', s => s.get(id));
         if (blob === undefined)
             return null;
         if (!(blob instanceof Blob))
             throw new Error('草稿数据格式无效');
-        return C.validate(C.unpack(await gunzip(new Uint8Array(await blob.arrayBuffer()))));
+        const draft = C.unpack(await gunzip(new Uint8Array(await blob.arrayBuffer())), metadataOnly);
+        return metadataOnly ? draft : C.validate(draft);
     }
     async function deleteDraft(id: any) {
         const list = listDrafts(), entry = list.find(d => d.id === id);

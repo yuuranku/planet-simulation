@@ -220,6 +220,12 @@ test('导入持锁到写入回调，错误后可重试，过期持久化回调�
             }
         }
     });
+    box.sessionStorage = { getItem:()=>'{', removeItem(){} };
+    assert.equal(box.reselectWorld(), undefined);
+    Object.defineProperty(box,'sessionStorage',{get(){throw Error('denied');}});
+    assert.equal(box.reselectWorld(), undefined);
+    box.clearReselectWorld();
+    box.setTimeout = () => assert.fail('发布世界后不能靠定时器释放锁');
     const rec = { key: 'world' };
     const work = () => box.withWorldLocks(() => box.awaitImportedSave(rec, async () => {}));
     const fail = work();
@@ -336,7 +342,8 @@ test('原生引用列表或内容不可读时，清理必须在第一次删除�
 });
 
 test('世界清单写入同步配额异常保留原始错误、回滚并允许重试', async (t) => {
-    const store = bootStore(undefined, new IDBFactory(), { seed: 1, record: { key: 'earth' } });
+    const repo = { detectNative:async()=>false, assertWritable:async()=>{}, withStorageLease:run=>run() };
+    const store = bootStore(repo, new IDBFactory(), { seed: 1, record: { key: 'earth' } });
     await store.init();
     await store.save([{ key: 'before' }]);
     const put = IDBObjectStore.prototype.put;
@@ -346,6 +353,7 @@ test('世界清单写入同步配额异常保留原始错误、回滚并允许�
     });
     await assert.rejects(store.save([{ key: 'after' }]), { name: 'QuotaExceededError' });
     assert.equal(store.list()[1].key, 'before');
+    assert.equal(await store.withWorldSnapshot(rows=>rows[0].key), 'before');
     mock.mock.restore();
     await store.save([{ key: 'after' }]);
     assert.equal(store.list()[1].key, 'after');
@@ -575,4 +583,29 @@ test('释放租约失败保留成功结果及操作本身的错误', async (t) =
     const make = () => repository({indexedDB:new IDBFactory()}).api;
     assert.equal(await make().withStorageLease(async () => { remaining=2; return 7; }), 7);
     await assert.rejects(make().withStorageLease(async () => { remaining=1; throw Error('original'); }), /original/);
+});
+
+test('纯原生 Android 无浏览器库时仍可保存、恢复，按复合键字节数拒绝过长编号', async () => {
+    const f = repository();
+    f.rows.set('meta/native-source-v1','{}');
+    const store = bootStore(f.api, undefined);
+    await store.init();
+    assert.ok(store.isNative());
+    await f.api.withStorageLease(async () => {
+        await assert.rejects(f.api.stagePackImport(f.key,false,[{cityId:'城'.repeat(1365),record:{}}]), /编号过长/);
+        assert.equal(f.rows.has('world-store/worlds'), false);
+        const importId = await f.api.stagePackImport(f.key,false,f.layouts);
+        await store.save([{key:f.key,importId}]);
+        await f.api.resumePackImports(importId);
+    });
+    assert.equal(JSON.parse(f.rows.get(f.cityKey)).v,2);
+});
+
+test('导入已结束时只接收当前世界的延迟图层', () => {
+    const env = { appMain:{data:{},_worldGen:2,topic:()=>''}, importReading:false,
+        map:{buildPaths(){},draw(){},scheduleFrame(){}}, window:{dispatchEvent(){}}, Event };
+    uiFragment('function onOverlays(', '// ---------- 地图', env, 'main/01-body.ts');
+    uiFragment('function onMsg(', 'appMain.render =', env, 'main/01-body.ts');
+    for (const worldGen of [2,1]) env.onMsg({type:'overlays',importTask:7,worldGen,data:{worldGen}});
+    assert.equal(env.appMain.data.worldGen,2);
 });

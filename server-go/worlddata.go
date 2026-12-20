@@ -149,6 +149,23 @@ func (h *handler) serveWorldData(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	switch {
+	case rest == "import-lock":
+		// 各浏览器不共享 Web Locks。响应存续期间独占导入日志，页面关闭也会释放。
+		if r.Method != http.MethodPost || !isAllowedLoopbackOrigin(r) {
+			http.Error(w, "仅允许本机导入", http.StatusForbidden)
+			return
+		}
+		if !h.importMu.TryLock() {
+			http.Error(w, "正在处理其他导入", http.StatusConflict)
+			return
+		}
+		defer h.importMu.Unlock()
+		w.Header().Set("Content-Type", "application/octet-stream")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = io.WriteString(w, "1")
+		if http.NewResponseController(w).Flush() == nil {
+			<-r.Context().Done()
+		}
 	case rest == "ping":
 		if r.Method != http.MethodGet {
 			http.Error(w, "方法不允许", http.StatusMethodNotAllowed)
@@ -385,13 +402,13 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		final := filepath.Join(h.dataDir, store, fileName)
 		data, err := os.ReadFile(final)
 		h.dataMu.RUnlock()
-		if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
 			http.NotFound(w, r)
 			return
 		}
 		var env kvEnvelope
-		if json.Unmarshal(data, &env) != nil || env.Key != key {
-			http.NotFound(w, r)
+		if err != nil || json.Unmarshal(data, &env) != nil || env.Key != key {
+			http.Error(w, "记录读取失败", http.StatusInternalServerError)
 			return
 		}
 		raw, err := base64.StdEncoding.DecodeString(env.Value)

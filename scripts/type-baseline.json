@@ -168,7 +168,7 @@
       "arrayAny": 5
     },
     "src/sim/parts/creation/04-body.ts": {
-      "colonAny": 97,
+      "colonAny": 96,
       "genericAny": 8,
       "arrayAny": 1
     },
@@ -1070,7 +1070,7 @@
       "asAny": 3
     },
     "src/ui/parts/creation-studio/01-body.ts": {
-      "colonAny": 151,
+      "colonAny": 150,
       "asAny": 2
     },
     "src/ui/parts/creation-studio/02-body.ts": {
@@ -1089,12 +1089,12 @@
       "asAny": 2
     },
     "src/ui/parts/creation-studio/06-body.ts": {
-      "colonAny": 128,
+      "colonAny": 127,
       "asAny": 7,
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 173,
+      "colonAny": 172,
       "asAny": 5,
       "genericAny": 1
     },
@@ -1103,7 +1103,7 @@
       "asAny": 3
     },
     "src/ui/parts/main/03-body.ts": {
-      "colonAny": 177,
+      "colonAny": 176,
       "arrayAny": 1,
       "asAny": 1
     },

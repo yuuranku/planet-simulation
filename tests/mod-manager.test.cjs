@@ -428,6 +428,15 @@ test('旧世界精确导出归档包和过期声明快照，导入保留为非�
         codeMount: { codeKey: 'a'.repeat(64), packages: [ref] }
     };
     await lib.commit({ ...saved, codePackages: [], profiles: [{ name: 'A', order: [] }] }, saved.revision);
+    const cleaner = workspace(a.indexedDB);
+    cleaner.g.WorldStore = {...cleaner.g.WorldStore,init:async()=>{},withWorldSnapshot:fn=>fn([])};
+    cleaner.g.Studio = {async *draftStates(){yield state;}};
+    await cleaner.g.NativeMods.open();
+    await cleaner.nodes.get('#mcCleanup').onclick();
+    assert.match(cleaner.nodes.get('footer').textContent,/已移除/);
+    assert.ok(await lib.lookup(ref.content));
+    const large = Array.from({length:256},(_,i)=>({...saved.packages[0],id:'mod'+i}));
+    await assert.rejects(a.g.NativeMods.exportWorldProfile({...state,modSnapshot:large}),/256/);
     await a.g.NativeMods.exportWorldProfile(state);
     const b = workspace();
     await b.g.NativeMods.open();

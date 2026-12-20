@@ -86,6 +86,9 @@ test('entries do not execute during inspection', async () => {
             })
         ])
     );
+    const entry = path => M.validate({...pkg.manifest,add:[path],entries:[{context:'world',path}]});
+    for (const path of ['.js','dir/.js']) assert.throws(()=>entry(path));
+    assert.doesNotThrow(()=>entry('a\u2028b.js'));
     const { plan } = await M.plan([pkg], catalog, game);
     assert.equal(plan.entries[0].path, 'mods/abc/abc.js');
     assert.equal(plan.targets[0].path, plan.entries[0].path);

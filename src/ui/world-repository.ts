@@ -138,6 +138,7 @@ interface WorldRepositoryApi {
     pendingLayout(key:string):boolean;
     withStorageLease<T>(run: () => Promise<T>): Promise<T>;
     withNativeInitLock<T>(run: () => Promise<T>): Promise<T>;
+    withPackImport(key: string, run: () => Promise<void>): Promise<void>;
     stagePackImport(key: string, personal: boolean, layouts: {worldId?: string; cityId: string; record: unknown}[]): Promise<string | undefined>;
     resumePackImports(requireId?: string, worldKey?: string): Promise<void>;
     openDb(): Promise<IDBDatabase>;
@@ -1377,7 +1378,9 @@ interface WorldRepositoryScope {
         }
         if (mode !== 'http') return null;
         const resp = await nativeFetch('/__planet_data__/kv/' + store + '/' + encodeURIComponent(key), { cache: 'no-store' });
-        return resp && resp.ok ? resp.text() : null;
+        if (resp?.status === 404) return null;
+        if (!resp?.ok) throw Error('无法读取本机存档，请检查存档位置后重试');
+        return resp.text();
     }
 
     async function nativeDeleteKV(store: string, key: string): Promise<boolean> {
@@ -1860,7 +1863,7 @@ interface WorldRepositoryScope {
     let directory: string | undefined;
     let verifyLease: (() => Promise<void>) | undefined;
     async function currentDirectory() {
-        const response = await nativeFetch('/__planet_data__/location', {cache:'no-store'});
+        const response = await nativeFetch('/__planet_data__/location', {cache:'no-store',headers:{'X-Planet-Directory-Only':'1'}});
         if (response?.status === 404) return '';
         if (!response?.ok) throw Error('无法复核存档目录，请重新打开游戏');
         const data: unknown = await response.json();
@@ -1894,12 +1897,21 @@ interface WorldRepositoryScope {
     async function withNativeInitLock<T>(run: () => Promise<T>): Promise<T> {
         if (typeof navigator !== 'undefined' && navigator.locks)
             return navigator.locks.request('planet-storage', run);
-        // 纯原生 Android WebView 没有浏览器库和可切换的桌面目录。
-        if (!G.indexedDB && await detectBackend() === 'android') return run();
         return withStorageLease(run);
     }
 
+    // 同页只允许一个持有者，旧任务即使挂起过期也不能借用下一次的校验函数。
+    let leaseBusy = false;
     async function withStorageLease<T>(run: () => Promise<T>): Promise<T> {
+        if (leaseBusy) throw Error('当前页面或其他窗口正在保存，请稍后重试');
+        leaseBusy = true;
+        try {
+            if (!G.indexedDB && await detectBackend() === 'android') return await run();
+            return await runLeased(run);
+        } finally { leaseBusy = false; }
+    }
+
+    async function runLeased<T>(run: () => Promise<T>): Promise<T> {
         const db = await openDb(), owner = storageUUID(), key = 'lock/planet-storage';
         const renew = (mode: 'enter' | 'refresh' | 'exit') => new Promise<boolean>((resolve, reject) => {
             const tx = db.transaction('meta', 'readwrite');
@@ -2057,7 +2069,7 @@ interface WorldRepositoryScope {
         const id = storageUUID(), worldId = cityWorldIdForKey(key);
         const hashes: string[] = [], ids = new Set<string>();
         const prefix = importPrefix + id + '/';
-        const batch = await layoutBatch(native);
+        const batch = await layoutBatch(native), encoder = new TextEncoder();
         try {
             for (const item of layouts) {
                 if (!isRecord(item.record) || typeof item.cityId !== 'string' || !item.cityId || ids.has(item.cityId) ||
@@ -2066,7 +2078,9 @@ interface WorldRepositoryScope {
                     (item.record['cityId'] !== undefined && item.record['cityId'] !== item.cityId)) throw Error('城图布局无效、归属不符或重复');
                 ids.add(item.cityId);
                 const target = {worldId, cityId: item.cityId, record: {...item.record, worldId, cityId: item.cityId}};
-                const {hashes: before} = await batch.read(JSON.stringify([worldId,item.cityId]));
+                const layoutKey = JSON.stringify([worldId,item.cityId]);
+                if (encoder.encode(layoutKey).length > 4096) throw Error('城市布局编号过长，请缩短编号后重新导入');
+                const {hashes: before} = await batch.read(layoutKey);
                 const expected = await sha256Hex(JSON.stringify(target.record));
                 if (before.every(hash => hash === expected)) continue;
                 const original:LayoutHashes = native ? {native: before[before.length-1]} : {live: before[0], repo: before[1]};
@@ -2082,11 +2096,34 @@ interface WorldRepositoryScope {
         } finally { batch.close(); }
     }
 
-    async function resumePackImports(requireId?: string, worldKey?: string) {
+    async function withImportLock<T>(run: () => Promise<T>): Promise<T> {
+        const lock = await nativeFetch('/__planet_data__/import-lock', {method:'POST'});
+        if (lock?.status === 409) throw Error('其他窗口正在导入或恢复存档，请稍后重试');
+        if (!lock?.ok || !lock.body) throw Error('无法锁定本机存档，请更新并重启本机服务');
+        try { return await run(); }
+        finally { await lock.body.cancel().catch(() => {}); }
+    }
+
+    async function withPackImport(key:string, run: () => Promise<void>) {
+        return resumePackImports(undefined, key, run);
+    }
+
+    async function resumePackImports(requireId?: string, worldKey?: string, startImport?: () => Promise<void>) {
         await assertWritable();
         const backend = await primaryBackend(), native = backend !== 'none';
         const sources = !native && await detectNative() ? [false,true] : [native];
-        return resumeSources(backend, sources, requireId, worldKey);
+        const process = async () => {
+            await resumeSources(backend, sources, requireId, worldKey);
+            await startImport?.();
+        };
+        // 提交回调已在导入锁内。普通恢复只在有日志时取锁，锁内重新盘点。
+        if (!requireId && sources.includes(true) && await detectBackend() === 'http') {
+            if (startImport || (await strictNativeKeys('meta')).some(k => k.startsWith(importPrefix)))
+                return withImportLock(process);
+            if (native) return;
+            return resumeSources(backend,[false],undefined,worldKey);
+        }
+        return process();
     }
 
     async function resumeSources(backend: NativeBackend, sources: boolean[], requireId?: string, worldKey?: string) {
@@ -2157,7 +2194,7 @@ interface WorldRepositoryScope {
 
     const api: WorldRepositoryApi = {
         assertWritable, captureDirectory, strictNativeKV, pendingLayout,
-        withNativeInitLock, withStorageLease, stagePackImport, resumePackImports,
+        withNativeInitLock, withStorageLease, withPackImport, stagePackImport, resumePackImports,
         DB_NAME, HASH_RE,
         worldIdFor, legacyIdentity, collectAssetHashes, collectPhotoIds, collectDraftIds,
         buildEntityIndex, planDeletion, mirrorRecords, migrateLegacy, ensureNativePrimary, executeDeletion,

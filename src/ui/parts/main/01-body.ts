@@ -368,7 +368,7 @@
     function startWorker() {
         const mount = G.__modMount;
         const challenge = mount ? crypto.randomUUID() : '';
-        worker = new Worker('core/worker.js?build=1711overlay4', mount ? { name: challenge } : undefined);
+        worker = new Worker('core/worker.js?build=1711overlay9', mount ? { name: challenge } : undefined);
         const current = worker;
         const queue: unknown[] = [];
         let receiptReady = false;
@@ -453,6 +453,8 @@
         return G.Life.validateRecord(response.data, worldKey);
     };
     function onMsg(m: any) {
+        if (m.type === 'overlays')
+            return onOverlays(m);
         if (m.importTask != null && (!importReading || m.importTask !== importSequence)) return;
         if ((m.type === 'ready' || m.type === 'progress') && pendingGeneration?.opts?.importedRecord && m.importTask !== importSequence) return;
         if (m.type === 'aborted') {
@@ -519,8 +521,6 @@
                 else toastMain('世界载入失败：' + String(error), 9000);
             });
         }
-        if (m.type === 'overlays')
-            return onOverlays(m);
         if (m.type === 'strip' || m.type === 'stripEnd' || m.type === 'frame') {
             const tile = pending.get(m.id);
             if (tile?.onPixels) {
@@ -1071,7 +1071,7 @@
             G.Studio.editWorld(appMain.state, mainDollar('worldName').textContent);
     }
     // 覆盖层（等高线 / 气象场 / 国界省界 / 专题注记）在 ready 之后补算完成，合并进数据并重画
-    function onOverlays(m: any) {
+    function onOverlays(m: {worldGen?:number;data:unknown}) {
         if (!appMain.data)
             return;
         if (m.worldGen !== undefined && m.worldGen !== appMain._worldGen)

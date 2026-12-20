@@ -1174,11 +1174,20 @@
         (flushSave as any) = G.PlayTrace.measure('studio.save', flushSave);
         (applyToMap as any) = G.PlayTrace.measure('studio.apply', applyToMap);
     }
-    function progressStudio(m: any) {
+    function progressStudio(m: {stage?: string}) {
         if (S?.busy && m.stage)
             ui.busy.querySelector('span').textContent = m.stage;
     }
-    G.Studio = { get hasDrafts() { return listDrafts().length > 0; }, linkWorld: (from: any, to: any, keepOld: any) => { const id = worldDrafts()[from]; if (id == null || !to || from === to)
+    // 草稿目录只是展示缓存。逐份读取实际底稿，不同时保留多份地图。
+    async function* draftStates() {
+        const ids = await tx('readonly', store => store.getAllKeys()) as IDBValidKey[];
+        for (const id of ids) {
+            if (typeof id !== 'string') throw Error('无法识别创作草稿，请先检查草稿再清理');
+            const draft = await loadDraft(id, true);
+            if (draft) yield draft.baseState;
+        }
+    }
+    G.Studio = { draftStates, get hasDrafts() { return listDrafts().length > 0; }, linkWorld: (from: any, to: any, keepOld: any) => { const id = worldDrafts()[from]; if (id == null || !to || from === to)
             return; if (keepOld) {
             const links = worldDrafts();
             links[to] = id;

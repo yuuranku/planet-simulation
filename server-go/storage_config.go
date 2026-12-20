@@ -647,6 +647,10 @@ func (h *handler) serveDataLocation(w http.ResponseWriter, r *http.Request, sub 
 			http.Error(w, "方法不允许", http.StatusMethodNotAllowed)
 			return
 		}
+		if r.Header.Get("X-Planet-Directory-Only") == "1" {
+			writeJSON(w, http.StatusOK, map[string]string{"currentDir": h.currentDataDir()})
+			return
+		}
 		h.dataMu.RLock()
 		snap := h.buildLocationSnapshotLocked()
 		h.dataMu.RUnlock()
@@ -710,6 +714,11 @@ func (h *handler) serveDataLocation(w http.ResponseWriter, r *http.Request, sub 
 			http.Error(w, "请求格式不正确", http.StatusBadRequest)
 			return
 		}
+		if !h.importMu.TryLock() {
+			http.Error(w, "请等待存档导入或恢复完成后再更换目录", http.StatusConflict)
+			return
+		}
+		defer h.importMu.Unlock()
 		h.handleLocationSet(w, req)
 	default:
 		http.NotFound(w, r)

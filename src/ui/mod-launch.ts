@@ -150,7 +150,7 @@
             while (cursor < plan.targets.length) {
                 const t = plan.targets[cursor++];
                 const data = await checked(t.output);
-                const ext = /^.+\.([^.]+)$/.exec(t.path.split('/').pop()!)?.[1].toLowerCase() ?? '';
+                const ext = /^[\s\S]+\.([^.]+)$/.exec(t.path.split('/').pop()!)?.[1].toLowerCase() ?? '';
                 const mime = t.original
                     ? catalog.files[t.path].mime
                     : Object.hasOwn(types, ext)

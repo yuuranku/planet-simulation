@@ -103,6 +103,7 @@ type handler struct {
 	configPath     string
 	lockReason     string
 	dataMu         sync.RWMutex
+	importMu       sync.Mutex
 	saveLock       *os.File
 }
 

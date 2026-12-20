@@ -146,7 +146,7 @@ async function loadMount(id, index) {
         if (source === 'add') {
             const parts = path.split('/');
             check(parts.length >= 3 && parts[0] === 'mods' && owners.has(parts[1]));
-            const ext = /^.+\.([^.]+)$/.exec(parts.at(-1))?.[1].toLowerCase();
+            const ext = /^[\s\S]+\.([^.]+)$/.exec(parts.at(-1))?.[1].toLowerCase();
             check(mime === (types.get(ext) ?? 'application/octet-stream'));
         } else {
             check(

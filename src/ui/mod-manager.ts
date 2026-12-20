@@ -3,6 +3,7 @@
     type ModRules = Record<string,string>;
     const G = hostGlobal as typeof globalThis & {
         Config:{APP_VERSION:string;Q:unknown;validateCodeMount(v:unknown):void};
+        Studio:{draftStates():AsyncIterable<unknown>};
         WorldStore:{init():Promise<void>;withWorldSnapshot<T>(fn:(list:{state?:unknown}[])=>Promise<T>):Promise<T>};
         WorldPackage:{zipModFilesAsync(files:Record<string,Uint8Array>):Promise<Uint8Array>};
         ModArchive:{parseJSON(text:string):unknown;inspect(blob:Blob):Promise<Index>;readEntry(index:Index,path:string):Promise<Uint8Array>};
@@ -55,7 +56,9 @@
         return item;
     }), version);
     // 实际运行的代码可能与编辑中的组合不同。恢复、创建和保存均核对两个域的元数据。
-    function checkDomains(plain:readonly ModItem[],code:readonly CodePackage[]){
+    function checkDomains(plain:readonly ModItem[],code:readonly CodePackage[],existingWorld=false){
+        // 旧世界仍可按原样打开，但不能再生成无法导回的组合。
+        if(!existingWorld && plain.length+code.length>256)throw Error('组合最多允许 256 个模组，请将代码包和声明式模组分开备份');
         const pids=new Set(plain.map(p=>p.id)), cids=new Set(code.map(p=>p.ref.id));
         if(pids.size!==plain.length||cids.size!==code.length)throw Error('同一组合只能启用一个版本');
         function checkSide(items:readonly Pick<ModItem,'id'|'requires'|'loadAfter'|'conflicts'>[],other:Set<string>){
@@ -69,7 +72,6 @@
         checkSide(plain,cids);checkSide(code.map(p=>p.manifest),pids);
     }
     function validateSelection(s=state){
-        if(s.profiles[s.current].order.length>256)throw Error('组合最多允许 256 个模组');
         const code=chosen(s), raw=s.profiles[s.current].order.flatMap(k=>s.packages.find(p=>key(p)===k)??[]);
         checkDomains(raw,code);
         const plain=resolve(s),overrides:ModOverride[]=[];
@@ -140,7 +142,7 @@
     }
     async function verifyActual(st:unknown,required:Binding|undefined){
         if(!required)return;
-        checkDomains(worldPlain(st),same(required)?runningCode:await requireInstalled(required));
+        checkDomains(worldPlain(st),same(required)?runningCode:await requireInstalled(required),true);
     }
     async function assertWorld(st:unknown){
         await ready;
@@ -465,12 +467,14 @@
         await G.WorldStore.init();
         return G.WorldStore.withWorldSnapshot(async list=>{
             const keep=new Set<string>();
-            for(const world of list)for(const ref of worldBinding(world.state)?.packages??[])keep.add(ref.content);
+            const retain=(state:unknown)=>{for(const ref of worldBinding(state)?.packages??[])keep.add(ref.content);};
+            for(const world of list)retain(world.state);
+            for await(const state of G.Studio.draftStates())retain(state);
             if(mount)keep.add(mount);
             return fn([...keep].sort());
         });
     }
-    el('#mcCleanup').onclick=()=>perform('正在核对世界、组合和运行窗口…',async()=>{
+    el('#mcCleanup').onclick=()=>perform('正在核对世界、草稿、组合和运行窗口…',async()=>{
         const {refs,stats}=await withReferences(async refs=>({refs,stats:await L.collect(refs,false,revision)}));
         const size=(n:number)=>(n/1048576).toFixed(2)+' MiB';
         const usage=new Map<string,{n:number;size:number}>();
@@ -554,7 +558,7 @@
         const remove=document.createElement('button');
         remove.textContent='卸载';
         remove.onclick=()=>perform('正在检查引用…',async()=>{
-            if(pkg&&await withReferences(async refs=>refs.includes(pkg.ref.content)))throw Error('已有世界引用此版本，请保留或先按世界备份');
+            if(pkg&&await withReferences(async refs=>refs.includes(pkg.ref.content)))throw Error('世界或创作草稿仍在使用此版本，请保留');
             if(pkg&&running?.packages.some(ref=>ref.content===pkg.ref.content))throw Error('当前正在运行此包，请先返回原版');
             const updates=state.profiles.map(profile=>{
                 const removed=new Set<string>();

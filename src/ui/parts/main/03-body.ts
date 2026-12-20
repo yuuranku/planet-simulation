@@ -839,20 +839,27 @@ interface Window {
     function worldThumb() { const c = planetCurrent() ? appMain.planetCanvas : null; if (!c)
         return ''; const t = document.createElement('canvas'); t.width = 224; t.height = 112; t.getContext('2d')!.drawImage(c, 0, 0, 224, 112); return t.toDataURL('image/jpeg', 0.72); }
     // 外层导入持有目录锁直到对应 onReady 写入完成，避免 saveWorld 再申请同一把锁。
-    let importingWorld: { saving?: boolean; record: unknown; done(error?: unknown): void } | undefined;
+    let importingWorld: { record: unknown; done(error?: unknown): void } | undefined;
     let importReading = false;
     let importSequence = 0;
     function importStatus(stage:string, error = '') {
         appMain.importStatus = {id:importSequence, active:importReading, stage, error};
         window.dispatchEvent(new Event('world-import-state'));
     }
+    function clearReselectWorld() {
+        try { sessionStorage.removeItem('planet-reselect-world'); } catch { /* 临时存储不可用 */ }
+    }
+    function reselectWorld(): {expires:number;digest:string} | undefined {
+        try {
+            const value = JSON.parse(sessionStorage.getItem('planet-reselect-world') || 'null');
+            if (typeof value?.expires === 'number' && typeof value.digest === 'string') return value;
+        } catch { /* 无有效交接记录，仍可直接导入 */ }
+        return undefined;
+    }
     function waitForImport<T>(promise: Promise<T>, label: string): Promise<T> {
         let timer: ReturnType<typeof setTimeout>;
         const timeout = new Promise<never>((_, reject) => {
-            timer = setTimeout(() => {
-                // 仅等待线程回调时允许超时。存储事务开始后须等待真实提交结果。
-                if (!importingWorld?.saving) reject(Error(label + '超时，请重新选择原始文件'));
-            }, 300000);
+            timer = setTimeout(() => reject(Error(label + '超时，请重新选择原始文件')), 300000);
         });
         return Promise.race([promise,timeout]).finally(() => clearTimeout(timer));
     }
@@ -894,7 +901,8 @@ interface Window {
             importingWorld = {record, done(reason) { error = reason; resolve(); }};
         });
         try {
-            await waitForImport(Promise.all([start(),saved]), '导入提交');
+            // 只有解码可丢弃。发布开始后须等线程和存储都返回，避免界面与线程指向不同世界。
+            await Promise.all([start(),saved]);
             if (error) throw error;
         } finally {
             settleWorldImport(record);
@@ -927,7 +935,6 @@ interface Window {
             return persist();
         });
         try {
-            importingWorld.saving = true;
             importStatus('正在保存世界和恢复布局');
             const rec = await persist();
             if (!rec) throw Error('导入的世界尚未成功保存，请保留原文件');
@@ -1526,9 +1533,8 @@ interface Window {
             }
 
             if (pendingGeneration !== importJob) throw Error('当前导入任务已取消');
-            await withWorldLocks(async () => {
+            await withWorldLocks(() => G.WorldRepository.withPackImport(key, async () => {
                 if (pendingGeneration !== importJob) throw Error('当前导入任务已取消');
-                await recoverWorld(key);
                 const importId = await G.WorldRepository.stagePackImport(key, G.Config.isPersonalEarthSlot(st), decoded.cityLayouts);
                 layoutsStaged = !!importId;
                 importJob.state = st;
@@ -1596,7 +1602,7 @@ interface Window {
                 }));
                 postMain({type:'confirmWorldPack',token:tokenToCommit});
                 stagedToken = 0;
-            });
+            }));
         } catch (err: unknown) {
             if (stagedToken) {
                 call('discardWorldPack', { token: stagedToken }).catch(() => {});
@@ -1632,14 +1638,10 @@ interface Window {
         try {
             const info = await G.WorldPackage.inspectWorldFile(fileObj);
             const target = info?.state ?? {};
-            const prior = sessionStorage.getItem('planet-reselect-world');
-            if (prior) {
-                const pending = JSON.parse(prior) as {expires:number;digest:string};
-                if (pending.expires > Date.now() && pending.digest !== await G.WorldAssets.digest(fileObj)) {
-                    if (!parent.confirm('这不是切换前的文件。是否放弃上次导入，改为检查本次选择？')) throw Error('请重新选择切换前的原始文件');
-                }
-                sessionStorage.removeItem('planet-reselect-world');
-            }
+            const pending = reselectWorld();
+            if (pending && pending.expires > Date.now() && pending.digest !== await G.WorldAssets.digest(fileObj) &&
+                !parent.confirm('这不是切换前的文件。是否放弃上次导入，改为检查本次选择？')) throw Error('请重新选择切换前的原始文件');
+            clearReselectWorld();
             await G.NativeMods?.ready;
             if (target.codeMount !== undefined) G.Config.validateCodeMount(target.codeMount);
             if (G.NativeMods?.switchWorld && (target.codeMount || G.NativeMods.binding?.())) {
@@ -1987,7 +1989,7 @@ interface Window {
     // 创作台接口：生成历史、打开某一版历史、关闭后回到地图或首页
     appMain.loadSaved = () => loadSaved();
     appMain.recordOf = recordOf;
-    let applyingHuman: any = false;
+    let applyingHuman = false;
     appMain.applyCreationCurrent = async (st: any, input: any, worldName: any) => {
         if (appMain.importReadOnly || applyingHuman || pendingGeneration || importReading || !appMain.data)
             throw new Error('当前无法应用人文修改');
@@ -2166,7 +2168,7 @@ interface Window {
             sessionStorage.setItem('planet-reselect-world',JSON.stringify({digest,expires}));
             toastMain('已切换运行环境，请重新导入刚才的世界文件以核对摘要。',12000);
         } catch (error) {
-            sessionStorage.removeItem('planet-reselect-world');
+            clearReselectWorld();
             toastMain('无法继续切换组合，请重新选择文件。' + String(error), 12000);
         }
         if (G.BuiltinEarth.matches(requestedHash.slice(1))) {

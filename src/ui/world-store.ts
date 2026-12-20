@@ -430,7 +430,7 @@ interface WorldStoreScope {
         const delta = computeDelta(prevSnapshot, value);
         cache = value;
         pendingWorldsWrites++;
-        const op = writes.catch(() => { }).then(async (): Promise<WorldRec[]> => {
+        const op = writes.then(async (): Promise<WorldRec[]> => {
             if (useNative && G.WorldRepository) {
                 const latest = await nativeRows(G.WorldRepository);
                 const committedMap = new Map<string, string>(committed.map(w => [recId(w), JSON.stringify(w)]));
@@ -477,7 +477,7 @@ interface WorldStoreScope {
                 cache = copy(committed);
             throw error;
         });
-        writes = op;
+        writes = op.then(() => { }, () => { });
         return op;
     }
 
@@ -486,7 +486,7 @@ interface WorldStoreScope {
             return Promise.reject(new Error('世界存储尚未初始化'));
         const value = copy({ ...rec, builtin: true, key: builtinEarth().record.key });
         pendingEarthWrites++;
-        const op = writes.catch(() => { }).then(async (): Promise<boolean> => {
+        const op = writes.then(async (): Promise<boolean> => {
             if (useNative && G.WorldRepository) {
                 await G.WorldRepository.assertWritable?.();
                 const ok = await G.WorldRepository.nativePutKV('world-store', 'earth-world', JSON.stringify(value));

@@ -147,7 +147,7 @@
             const context = e['context'],
                 path = pathOf(e['path']);
             check(
-                typeof context === 'string' && contexts.includes(context) && add.includes(path) && path.endsWith('.js'),
+                typeof context === 'string' && contexts.includes(context) && add.includes(path) && path.endsWith('.js') && path.split('/').pop() !== '.js',
                 meta.id + ' 入口须是 add 中的 .js 文件，且上下文受支持 ' + path
             );
             const key = context + ':' + path;

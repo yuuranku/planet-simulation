@@ -246,7 +246,7 @@ final class ModFiles implements Closeable {
             JSONObject entry = list.getJSONObject(i);
             String path = text(entry, "path"), context = text(entry, "context");
             check(catalog.getJSONObject("entries").has(context) && byPath.containsKey(path)
-                    && path.startsWith("mods/" + text(entry, "owner") + "/") && path.endsWith(".js"), "入口引用错误 " + path);
+                    && path.startsWith("mods/" + text(entry, "owner") + "/") && path.endsWith(".js") && !path.endsWith("/.js"), "入口引用错误 " + path);
             summary.append(context).append(" → ").append(path).append('\n');
         }
         return list.length() == 0 ? "无显式入口；替换内容也可能执行代码。" : summary.toString();

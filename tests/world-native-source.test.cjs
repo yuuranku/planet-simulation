@@ -332,6 +332,26 @@ test("真实 Go 服务跨端口实测：首次搬运+逐项校验 -> 存世界/�
     await pageA.WorldStore.init();
     assert.equal(pageA.WorldStore.isNative(), true, "探测到真实 Go 服务后应切入原生真源");
 
+    const other = loadPageRuntime({ indexedDB: createFakeIndexedDB({}), fetchImpl: createBaseFetch(urlA) });
+    await other.WorldStore.init();
+    const repo = pageA.WorldRepository;
+    const dir = await fetch(urlA + "/__planet_data__/location", { headers: { "X-Planet-Directory-Only": "1" } });
+    assert.deepEqual(Object.keys(await dir.json()), ["currentDir"]);
+    await assert.rejects(repo.nativeGetKV("city-layouts", "x".repeat(4097)), /无法读取/);
+    await repo.withPackImport("pending", async () => {
+        const id = await repo.stagePackImport("pending", false, [{cityId:"a",record:{v:1}}]);
+        const prefix = "pack-import/" + id + "/";
+        await assert.rejects(other.WorldRepository.resumePackImports(), /其他窗口/);
+        assert.ok(await repo.nativeGetKV("meta", prefix+"manifest"));
+        const change = await fetch(urlA+"/__planet_data__/location/set",{method:"POST",body:"{}"});
+        assert.match(await change.text(),/导入或恢复/);
+        await repo.nativeDeleteKV("meta", prefix+"manifest");
+        await assert.rejects(other.WorldRepository.resumePackImports(), /其他窗口/);
+        assert.ok(await repo.nativeGetKV("meta", prefix+"0"));
+    });
+    await other.WorldRepository.resumePackImports();
+    assert.ok(!(await repo.nativeListKV("meta")).some(k => k.startsWith("pack-import/")));
+
     // 校验通过后原生落盘完成标记，且浏览器旧库保留（绝不删除）
     const markerRaw = await pageA.WorldRepository.nativeGetKV("meta", "native-source-v1");
     assert.ok(markerRaw, "首次切换校验通过后应写入 native-source-v1 标记");
@@ -566,6 +586,8 @@ test("目录切换或租约被接替后旧窗口不可继续写入或释放新�
     await assert.rejects(repo.withStorageLease(async () => {
         await repo.assertWritable();
         meta = indexedDB.dbs.get("planet-world-repository-v1").get("meta");
+        meta.get(key).expires = 0;
+        await assert.rejects(repo.withStorageLease(async () => {}), /其他窗口/);
         meta.set(key, replacement);
         await assert.rejects(repo.assertWritable(), /租约已失效/);
     }), /租约已失效/);

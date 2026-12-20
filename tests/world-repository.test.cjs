@@ -632,7 +632,7 @@ function loadRepoWithStorage(extra = {}) {
             }
             if (url === "/__planet_data__/kv/world-store" ||
                 /^\/__planet_data__\/kv\/(versions|snapshots|drafts)\?values=1$/.test(url)) return Response.json([]);
-            return { ok: false };
+            return new Response(null, {status:404});
         },
         ...extra
     };

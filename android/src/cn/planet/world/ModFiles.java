@@ -262,42 +262,79 @@ final class ModFiles implements Closeable {
     }
 
     private static final Pattern PREFIX = Pattern.compile(
-            "(?is)^\\s*<!doctype html>\\s*<html lang=\"zh-CN\">\\s*<head><script src=\"/native-download\\.js\"></script>");
+            "(?i)^[\\s\\uFEFF]*<!doctype html>\\s*<html(?:\\s+lang=\"[a-z0-9_-]+\")?>\\s*<head>");
+    private static final String BRIDGE = "<script src=\"/native-download.js\"></script>";
     private static final Pattern HEAD = Pattern.compile("(?i)^<head(?=[\\s/>])");
-    private static final Pattern SCRIPT = Pattern.compile(
-            "(?is)<script\\b[^>]*?\\ssrc\\s*=\\s*['\"]?/native-download\\.js(?=['\"\\s>?#])");
+    private static final Pattern ATTR = Pattern.compile(
+            "(?i)\"[^\"]*\"|'[^']*'|[\\s/](src)\\s*=\\s*['\"]?/native-download\\.js(?=['\"\\s>?#])");
+    private static final Pattern RAW = Pattern.compile("(?i)^<(script|style|title|textarea)(?=[\\s/>])");
+
+    private static void skipText(BufferedReader in, String name) throws IOException {
+        String end = "</" + name;
+        int ch;
+        while ((ch = in.read()) != -1) {
+            if (ch != '<') continue;
+            in.mark(end.length() + 1);
+            int i = 1;
+            while (i < end.length() && Character.toLowerCase(in.read()) == end.charAt(i)) i++;
+            if (i == end.length()) {
+                int next = in.read();
+                if (next == '>' || next == '/' || Character.isWhitespace(next)) return;
+            }
+            in.reset();
+        }
+    }
 
     private void checkSlot(Item item, File file) throws IOException {
         if (!templates.contains(item.path)) return;
-        // Only the canonical head may own the bridge. Text, comments and namespaced author scripts do not count.
         try (BufferedReader in = Files.newBufferedReader(file.toPath(), StandardCharsets.UTF_8)) {
+            in.mark(4097);
             StringBuilder prefix = new StringBuilder();
-            int ch, count = 0, heads = 0;
+            int ch;
+            while (prefix.length() < 4096 && (ch = in.read()) != -1) prefix.append((char)ch);
+            java.util.regex.Matcher head = PREFIX.matcher(prefix);
+            check(head.find() && head.end() <= 4000 && prefix.indexOf(BRIDGE, head.end()) == head.end(), "下载桥缺失或重复");
+            in.reset();
+            in.skip(head.end() + BRIDGE.length());
+            // The required bridge is consumed. Scan for additional tags without buffering script bodies.
             while ((ch = in.read()) != -1) {
-                if (prefix.length() < 4096) prefix.append((char)ch);
                 if (ch != '<') continue;
+                in.mark(4);
+                int first = in.read();
+                if (first == '!' && in.read() == '-' && in.read() == '-') {
+                    int a = 0, b = 0;
+                    while ((ch = in.read()) != -1) {
+                        if (a == '-' && b == '-' && ch == '>') break;
+                        a = b; b = ch;
+                    }
+                    continue;
+                }
+                in.reset();
+                if (!(first >= 'a' && first <= 'z' || first >= 'A' && first <= 'Z')) continue;
                 StringBuilder tag = new StringBuilder("<");
                 int quote = 0;
+                boolean value = false;
                 while ((ch = in.read()) != -1) {
-                    if (prefix.length() < 4096) prefix.append((char)ch);
                     tag.append((char)ch);
                     check(tag.length() <= 65536, "HTML 标记过长");
-                    if (tag.length() == 4 && tag.toString().equals("<!--")) {
-                        int a = 0, b = 0;
-                        while ((ch = in.read()) != -1) {
-                            if (a == '-' && b == '-' && ch == '>') break;
-                            a = b; b = ch;
-                        }
-                        break;
+                    if (quote != 0) {
+                        if (quote == ch) quote = 0;
+                    } else if (ch == '>') break;
+                    else if (!Character.isWhitespace(ch)) {
+                        if (value && (ch == '"' || ch == '\'')) quote = ch;
+                        value = ch == '=';
                     }
-                    if (quote != 0) { if (quote == ch) quote = 0; }
-                    else if (ch == '"' || ch == '\'') quote = ch;
-                    else if (ch == '>') break;
                 }
-                if (HEAD.matcher(tag).find()) heads++;
-                if (SCRIPT.matcher(tag).find()) count++;
+                check(!HEAD.matcher(tag).find(), "下载桥缺失或重复");
+                java.util.regex.Matcher raw = RAW.matcher(tag);
+                if (!raw.find()) continue;
+                String name = raw.group(1).toLowerCase(Locale.ROOT);
+                if ("script".equals(name)) {
+                    java.util.regex.Matcher attr = ATTR.matcher(tag);
+                    while (attr.find()) check(attr.group(1) == null, "下载桥缺失或重复");
+                }
+                skipText(in, name);
             }
-            check(PREFIX.matcher(prefix).find() && heads == 1 && count == 1, "下载桥缺失或重复");
         }
     }
 

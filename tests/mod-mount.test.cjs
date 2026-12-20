@@ -256,6 +256,13 @@ test('HEAD 不读正文，Range 支持首尾及越界，差分丢失绝不回源
     const head = await f.get(path, 's', { method: 'HEAD' });
     assert.equal(head.headers.get('Content-Length'), '10');
     assert.equal(head.body, null);
+    for (const range of ['bytes=0-1', 'bytes=80-90']) {
+        const r = await f.get(path, 's', { method: 'HEAD', headers: { Range: range } });
+        assert.equal(r.status, 200);
+        assert.equal(r.headers.get('Content-Length'), '10');
+        assert.equal(r.headers.get('Content-Range'), null);
+        assert.equal(r.body, null);
+    }
     assert.equal(f.reads.length, 0);
     for (const [range, text] of [
         ['0-1', '01'],
@@ -270,6 +277,7 @@ test('HEAD 不读正文，Range 支持首尾及越界，差分丢失绝不回源
     for (const range of ['-0', '8-3', '10-', '1-2,4-5', '-']) {
         const r = await f.get(path, 's', { headers: { Range: 'bytes=' + range } });
         assert.equal(r.status, 416);
+        assert.equal(r.headers.get('Content-Length'), '0');
         assert.equal(r.headers.get('Content-Range'), 'bytes */10');
     }
     f.records.delete('blob/' + f.files[2].digest);

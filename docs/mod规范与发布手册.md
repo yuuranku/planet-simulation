@@ -164,7 +164,7 @@ node docs/check-mod.cjs docs/examples/theme/mod.json docs/examples/oasis/oasis.z
 - 单 ZIP 至多 128 MiB，展开合计至多 256 MiB，单项至多 64 MiB，清单至多 1 MiB。使用 Store 或 Deflate，避免加密、注释、流式数据描述符和重复 JSON 键。优先用仓库打包器。
 - 替换路径相对 `site/`。在目标构建的 `site/mod-catalog.json` 中找 `files[target]`，须为 `replaceable: true`。把其 `sha256` 填入 `baseSha256`，不要使用 APK 注入后的摘要。发布 ZIP 不包含完整游戏或构建目录。
 - 两包替换同一路径且字节不同，调顺序不能解决。兼容包要对被覆盖包声明精确 `requires`，并在这一项的 `supersedes` 中将每个被覆盖包 ID 映射到它提供的替换文件 SHA-256。全部摘要为 64 位小写十六进制。缺少对应提供者或摘要变化时，需更新兼容包并重新验收。
-- 当替换某个入口且组合还要向该入口加载脚本时，替换文件须在正确位置保留唯一 `<!--planet-mod-entry-->`（HTML）或 `/*planet-mod-entry*/`（Worker）。替换世界 Worker 时，即使不声明入口也必须使用 UTF-8 编码。Android 五个下载页面还要求前 4000 个字符从 `<!doctype html><html lang="zh-CN"><head>` 开始，允许标签之间和开头有空白，大小写不敏感。必须只有一个 `<head>`，不要自行嵌入下载桥。CLI 不检查 Android 专用模板，请在目标客户端预览。页面清单见[加载架构](模组加载架构.md)。
+- 当替换某个入口且组合还要向该入口加载脚本时，替换文件须在正确位置保留唯一 `<!--planet-mod-entry-->`（HTML）或 `/*planet-mod-entry*/`（Worker）。替换世界 Worker 时，即使不声明入口也必须使用 UTF-8 编码。Android 五个下载页面还要求前 4000 个字符从 `<!doctype html><html lang="zh-CN"><head>` 开始，可省略 lang 属性或使用其他双引号语言标识（如 zh-Hans，限英文字母、数字、下划线和连字符），允许标签之间和开头有空白，大小写不敏感。必须只有一个 `<head>`，不要自行嵌入下载桥。CLI 不检查 Android 专用模板，请在目标客户端预览。页面清单见[加载架构](模组加载架构.md)。
 
 ### 校验和兼容性记录
 

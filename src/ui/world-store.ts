@@ -221,14 +221,10 @@ interface WorldStoreScope {
                 }
                 request.result.createObjectStore('state');
             };
-            request.onerror = () => {
-                if (allowMissing) resolve(null);
-                else reject(request.error || new Error('无法打开世界存储'));
-            };
+            request.onerror = () => reject(request.error || new Error('无法打开世界存储'));
             request.onblocked = () => {
                 rejectedByBlock = true;
-                if (allowMissing) resolve(null);
-                else reject(new Error('世界存储被其他页面占用'));
+                reject(new Error('世界存储被其他页面占用'));
             };
             request.onsuccess = () => {
                 const opened = request.result;
@@ -267,12 +263,12 @@ interface WorldStoreScope {
                 get.onsuccess = () => { snap.worlds = Array.isArray(get.result) ? userRecords(get.result as WorldRec[]) : []; };
                 tx.oncomplete = () => { if (allowMissing) opened.close(); resolve(snap); };
                 tx.onerror = () => {
-                    if (allowMissing) { opened.close(); resolve(null); }
-                    else reject(tx.error || new Error('无法读取世界记录'));
+                    if (allowMissing) opened.close();
+                    reject(tx.error || new Error('无法读取世界记录'));
                 };
                 tx.onabort = () => {
-                    if (allowMissing) { opened.close(); resolve(null); }
-                    else reject(new Error('读取世界记录中断'));
+                    if (allowMissing) opened.close();
+                    reject(new Error('读取世界记录中断'));
                 };
             };
         });
@@ -287,10 +283,17 @@ interface WorldStoreScope {
             const nativeDetected = !!(repo && await repo.detectNative());
             if (!nativeDetected && usedNative()) throw Error('原生存储暂不可用，已暂停读取旧备份，请检查服务后重新打开游戏');
             if (nativeDetected) await repo?.captureDirectory?.();
-            const idbSnap = await openBrowserStore(nativeDetected, ref);
+            // 旧库不存在可以首次迁移，读取失败则只允许打开已确认的原生真源。
+            let unreadable = false;
+            const idbSnap = await openBrowserStore(nativeDetected, ref).catch((error: unknown) => {
+                if (!nativeDetected) throw error;
+                unreadable = true;
+                return null;
+            });
 
             if (nativeDetected && repo) {
                 const switched = await repo.ensureNativePrimary({
+                    unreadable,
                     worlds: idbSnap?.worlds ?? [],
                     earth: idbSnap?.earth ?? null,
                     earthSeed: idbSnap?.seed ?? null,

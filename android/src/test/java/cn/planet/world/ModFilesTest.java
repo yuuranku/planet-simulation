@@ -44,7 +44,8 @@ public final class ModFilesTest {
     }
     private static void send(ModFiles mount, byte[] data) throws Exception {
         try (ModFiles.Upload writer = mount.new Upload(mount.files.get(0))) {
-            if (data.length > 0) writer.write(0, data);
+            for (int i = 0; i < data.length; i += ModFiles.BLOCK)
+                writer.write(i, java.util.Arrays.copyOfRange(data, i, Math.min(data.length, i + ModFiles.BLOCK)));
             writer.finish(data.length);
         }
     }
@@ -88,6 +89,21 @@ public final class ModFilesTest {
             }
             m.close();
             assertThrows(IOException.class, m::publish);
+        }
+    }
+
+    @Test public void rawTextAndLanguageVariantsDoNotHideDuplicateSlots() throws Exception {
+        String body = "<script data-doc='example src=/native-download.js '>for(let i=0; i<n; i++){} // don't <head>" + new String(new char[70000]).replace('\0','x')
+                + "</SCRIPT><style>/* <head> */</style>人口 < 100 don't <'";
+        for (String prefix : new String[]{SLOT.replace(" lang=\"zh-CN\"", ""), "\uFEFF" + SLOT.replace("zh-CN","zh-Hans")}) {
+            byte[] data = (prefix + body).getBytes(StandardCharsets.UTF_8);
+            try (ModFiles m = read(receipt("index.html", data))) { send(m, data); }
+        }
+        for (String extra : new String[]{"<head>", "<script src='/native-download.js'></script>"}) {
+            byte[] data = (SLOT + body + extra).getBytes(StandardCharsets.UTF_8);
+            try (ModFiles m = read(receipt("index.html", data))) {
+                assertThrows(IOException.class, () -> send(m, data));
+            }
         }
     }
 
@@ -181,6 +197,13 @@ public final class ModFilesTest {
         assertEquals(200, head.status);
         assertEquals("4", head.headers.get("Content-Length"));
         assertEquals(-1, head.body.read());
+        for (String range : new String[]{"bytes=0-1", "bytes=80-90"}) {
+            ModResponse rangedHead = response(true, range);
+            assertEquals(200, rangedHead.status);
+            assertEquals("4", rangedHead.headers.get("Content-Length"));
+            assertFalse(rangedHead.headers.containsKey("Content-Range"));
+            assertEquals(-1, rangedHead.body.read());
+        }
         ModResponse partial = response(false, "bytes=1-2");
         assertEquals(206, partial.status);
         assertEquals("bytes 1-2/4", partial.headers.get("Content-Range"));

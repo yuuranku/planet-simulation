@@ -81,7 +81,7 @@ function htmlOffset(source, script) {
     const start = candidates[0].index;
     // 只接受当前三个页面的静态 head 前缀，防止命中注释、模板、属性或原生平台已注入的脚本。
     const prefix = source.slice(0, start);
-    return /^\s*<!doctype html>\s*<html lang="zh-CN">\s*<head>\s*(?:(?:<(?:meta|link)\s[^<>]*>|<title>[^<>]*<\/title>)\s*)*$/i.test(
+    return /^\s*<!doctype html>\s*<html(?:\s+lang="[\w-]+")?>\s*<head>\s*(?:(?:<(?:meta|link)\s[^<>]*>|<title>[^<>]*<\/title>)\s*)*$/i.test(
         prefix
     )
         ? start

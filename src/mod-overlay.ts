@@ -280,6 +280,52 @@
         const result: Plan = { resolver: 1, runtime: 3, packages, entries, targets };
         return { plan: result, codeKey: await hash(result) };
     }
+    // Shared by APK packaging and runtime injection. Skip comments and raw text before counting tags.
+    function nativeHead(text: string, path: string): string {
+        const head = /^\s*<!doctype html>\s*<html(?:\s+lang="[\w-]+")?>\s*<head>/i.exec(text.slice(0, 4000))?.[0];
+        const error = '原生下载槽无效 ' + path;
+        check(head, error);
+        const rawEnd = /<\/(script|style|title|textarea)(?=[\s/>])/gi;
+        for (let i = head.length; i < text.length;) {
+            const start = text.indexOf('<', i);
+            if (start < 0) break;
+            i = start + 1;
+            if (text.startsWith('<!--', start)) {
+                const end = text.indexOf('-->', start + 4);
+                if (end < 0) break;
+                i = end + 3;
+                continue;
+            }
+            if (!/[a-z]/i.test(text.charAt(i))) continue;
+            let quote = '', value = false;
+            while (i < text.length) {
+                const ch = text.charAt(i++);
+                check(i - start <= 65536, 'HTML 标记过长');
+                if (quote) {
+                    if (ch === quote) quote = '';
+                } else if (ch === '>') break;
+                else if (!/\s/.test(ch)) {
+                    if (value && (ch === '"' || ch === "'")) quote = ch;
+                    value = ch === '=';
+                }
+            }
+            const tag = text.slice(start, i);
+            check(!/^<head(?=[\s/>])/i.test(tag), error);
+            if (/^<script(?=[\s/>])/i.test(tag)) {
+                // Consume quoted values before looking for another attribute.
+                const attrs = /"[^"]*"|'[^']*'|[\s/](src)\s*=\s*['"]?\/native-download\.js(?=['"\s>?#])/gi;
+                for (const match of tag.matchAll(attrs)) check(!match[1], error);
+            }
+            const raw = /^<(script|style|title|textarea)(?=[\s/>])/i.exec(tag);
+            if (!raw) continue;
+            rawEnd.lastIndex = i;
+            let end;
+            do { end = rawEnd.exec(text); } while (end && end[1].toLowerCase() !== raw[1].toLowerCase());
+            if (!end) break;
+            i = rawEnd.lastIndex;
+        }
+        return head;
+    }
     function entrySlot(path: string, text: string) {
         const html = path.endsWith('.html');
         const marker = html ? '<!--planet-mod-entry-->' : '/*planet-mod-entry*/';
@@ -296,5 +342,5 @@
         );
         return marker;
     }
-    Object.assign(root, { ModOverlay: Object.freeze({ entrySlot, plan, read, validate, digest, hash, canonical }) });
+    Object.assign(root, { ModOverlay: Object.freeze({ nativeHead, entrySlot, plan, read, validate, digest, hash, canonical }) });
 })(globalThis);

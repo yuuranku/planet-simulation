@@ -7,7 +7,7 @@ const path = require('node:path');
 const vm = require('node:vm');
 const esbuild = require('esbuild');
 
-function repository() {
+function repository(env = {}) {
     const rows = new Map();
     const bridge = {
         ping: () => 'ok',
@@ -31,13 +31,14 @@ function repository() {
         }
     };
     function restart() {
-        const window = { AndroidWorldData: bridge };
+        const window = { AndroidWorldData: bridge, indexedDB: env.indexedDB, localStorage: env.localStorage };
         const text = fs.readFileSync(path.resolve(__dirname, '../src/ui/world-repository.ts'), 'utf8');
         vm.runInNewContext(esbuild.transformSync(text, { loader: 'ts' }).code, {
             window,
             crypto,
             TextEncoder,
             Blob,
+            setInterval, clearInterval, ...env,
             console
         });
         return window.WorldRepository;
@@ -350,4 +351,87 @@ test('世界清单写入同步配额异常保留原始错误、回滚并允许�
     mock.mock.restore();
     await store.save([{ key: 'after' }]);
     assert.equal(store.list()[1].key, 'after');
+});
+
+test('缺少 randomUUID 时可取得目录租约并使用标准 UUID 恢复导入', async () => {
+    const f = repository({
+        indexedDB: new (require('fake-indexeddb').IDBFactory)(),
+        crypto: { getRandomValues: crypto.getRandomValues.bind(crypto), subtle: crypto.subtle }
+    });
+    await f.api.withStorageLease(async () => {
+        await assert.rejects(f.api.withStorageLease(async () => {}), /其他窗口/);
+        const id = await f.api.stagePackImport(f.key, false, f.layouts);
+        assert.match(id, /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/);
+        f.save(id);
+        await f.api.resumePackImports(id);
+    });
+    assert.equal(JSON.parse(f.rows.get(f.cityKey)).v, 2);
+});
+
+test('Android 部分目录可浏览健康记录，禁止据此清理或恢复', async () => {
+    const { api, bridge } = repository();
+    bridge.listKV = () => JSON.stringify({ incomplete: true, keys: ['healthy'] });
+    assert.deepEqual([...await api.nativeListKV('snapshots')], ['healthy']);
+    await assert.rejects(api.nativeListKVWithValues('snapshots', true), /原生存储目录/);
+    await assert.rejects(api.resumePackImports(), /原生存储目录/);
+});
+
+test('首次迁移不把残缺目录、旧库占用或摘要能力缺失当成空库', async () => {
+    const f = repository();
+    const list = f.bridge.listKV;
+    const state = { worlds: [{ key: f.key }] };
+    for (const store of ['city-layouts', 'photos', 'versions', 'drafts', 'entities']) {
+        f.bridge.listKV = name => name === store ? JSON.stringify({ incomplete: true, keys: [] }) : list(name);
+        assert.equal((await f.api.ensureNativePrimary(state)).active, false);
+        assert.equal(f.rows.size, 0);
+    }
+    f.bridge.listKV = list;
+    assert.equal((await f.api.ensureNativePrimary(state)).verified, true);
+
+    const noDigest = repository({ crypto: { getRandomValues: crypto.getRandomValues.bind(crypto) } });
+    assert.match((await noDigest.api.ensureNativePrimary(state)).error, /SHA-256/);
+    assert.equal(noDigest.rows.size, 0);
+
+    const blocked = repository({ indexedDB: {
+        databases: async () => [{ name: 'planet-evidence-1' }],
+        open() {
+            const request = {};
+            queueMicrotask(() => request.onblocked());
+            return request;
+        }
+    } });
+    assert.match((await blocked.api.ensureNativePrimary(state)).error, /planet-evidence-1/);
+    assert.equal(blocked.rows.size, 0);
+});
+
+test('旧世界库无法打开时不确认首次迁移，已切换的原生库仍可使用', async () => {
+    const f = repository();
+    const window = {
+        WorldRepository: f.api,
+        indexedDB: { open() { throw Error('offline'); } },
+        BuiltinEarth: { matches: () => false, newSeed: () => 1, record: {}, state: () => ({}) }
+    };
+    const text = fs.readFileSync(path.resolve(__dirname, '../src/ui/world-store.ts'), 'utf8');
+    vm.runInNewContext(esbuild.transformSync(text, { loader: 'ts' }).code, { window, console });
+    await assert.rejects(window.WorldStore.init(), /暂停首次迁移/);
+    assert.equal(f.rows.size, 0);
+    f.rows.set('meta/native-source-v1', '{"verified":true}');
+    f.save('current');
+    await window.WorldStore.init();
+    assert.equal(window.WorldStore.list()[1].key, f.key);
+});
+
+test('storage generation tolerates denied access at startup but stops writes on a change', async () => {
+    let denied = true;
+    const localStorage = { getItem() {
+        if (denied) throw new Error('SecurityError');
+        return null;
+    } };
+    const { api, restart } = repository({ localStorage });
+    await api.assertWritable();
+    denied = false;
+    await assert.rejects(api.assertWritable(), /切换存档目录/);
+    const reopened = restart();
+    denied = true;
+    await assert.rejects(reopened.assertWritable(), /切换存档目录/);
 });

@@ -28,6 +28,7 @@
         Config
     } = G as typeof globalThis & {
         ModOverlay: {
+            nativeHead(text: string, path: string): string;
             entrySlot(path: string, text: string): string;
             digest(bytes: Uint8Array): Promise<string>;
             hash(v: unknown): Promise<string>;
@@ -100,7 +101,7 @@
             'if(__modBoot.error||__modBoot.count!==' +
             urls.length +
             '||window.PlanetMods?.mountId!==__modBoot.mountId){' +
-            'window.stop();document.documentElement.replaceChildren(document.createElement("head"),document.createElement("body"));document.title="模组启动中止";document.body.textContent="模组入口加载失败 "+__modBoot.error;' +
+            'window.stop();document.documentElement.replaceChildren(document.createElement("head"),document.createElement("body"));document.title="模组启动中止";document.body.textContent="模组未能启动。请返回原版，停用最近添加的模组后重试。";const info=document.createElement("details"),label=document.createElement("summary");label.textContent="技术详情";info.append(label,__modBoot.error||"模组未完成初始化");document.body.append(info);' +
             'const back=document.createElement("a");back.textContent=" 返回原版";back.target="_top";back.href=window.AndroidDownload?"planetmods://vanilla":location.pathname.split("/__mods/")[0]+"/";document.documentElement.append(back);' +
             '}else __modBoot.ready=true;</script>';
         return open + tags + close;
@@ -202,15 +203,7 @@
             if (context === 'world')
                 text += '\n;self.postMessage({type:"planet-mod-world-ready",protocol:2,mount:"' + mountId + '",id:self.name});\n';
             if (native) {
-                const head = /^\s*<!doctype html>\s*<html lang="zh-CN">\s*<head>/i.exec(text.slice(0, 4000))?.[0];
-                if (
-                    !head ||
-                    /<head(?=[\s/>])/i.test(text.slice(head.length).replace(/<!--[\s\S]*?-->/g, '')) ||
-                    /<script\b[^>]*?\ssrc\s*=\s*['"]?\/native-download\.js(?=['"\s>?#])/i.test(
-                        text.replace(/<!--[\s\S]*?-->/g, '')
-                    )
-                )
-                    throw Error('原生下载槽无效 ' + path);
+                const head = M.nativeHead(text, path);
                 text = head + '<script src="/native-download.js"></script>' + text.slice(head.length);
             }
             const output = new TextEncoder().encode(text),

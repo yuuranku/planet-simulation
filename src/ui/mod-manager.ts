@@ -128,7 +128,7 @@
             else found.push(item);
         }
         missingRefs=missing;
-        if(missing.length)throw Error('缺少或损坏 '+missing.map(r=>key(r)+' '+r.content).join('、')+'，请导入对应原包或组合备份');
+        if(missing.length)throw Error('缺少或损坏 '+missing.map(r=>key(r)).join('、')+'，请导入对应原包或组合备份');
         return found;
     }
     function worldPlain(st:unknown){
@@ -251,8 +251,72 @@
         if (!guide.hidden && host.defaultView?.matchMedia?.('(max-width:680px),(max-height:540px)').matches) guide.scrollIntoView({block:'nearest'});
         else el('aside').scrollTop=0;
     };
-    const message = (text:string) => { el('footer').textContent = text; };
-    const error = (e:unknown) => message('操作失败 · ' + (e instanceof Error ? e.message : String(e)));
+    const message = (text:string) => {
+        const footer=el('footer');
+        footer.textContent=text;
+        footer.scrollTop=0;
+    };
+    const detailOf=(e:unknown)=>record(e)&&typeof e['message']==='string'?e['message']:String(e);
+    // 只在界面转换提示。保留底层诊断，供制作工具和排错使用。
+    function explain(e:unknown, importing=false):string {
+        const text=detailOf(e);
+        const name=record(e)?e['name']:undefined;
+        if(name==='QuotaExceededError'||/QuotaExceededError|配额不足/.test(text))
+            return '存储空间不足。请先备份模组和世界，再腾出空间重试。';
+        if(name==='SecurityError'||name==='NotAllowedError'||/SecurityError|NotAllowedError/.test(text))
+            return '浏览器拒绝了访问请求。请检查网站权限和本地存储设置后重试。';
+        if(/其他窗口已保存|组合库已在其他窗口变更/.test(text))return '其他窗口已保存新的组合。请先导出当前草稿，再重新载入或合并修改。';
+        if(/^(已取消|已保存，未启动|未确认备份|请先|文件为空|无法识别此模组|这看起来是世界存档|模组配置文件藏在|压缩包最外层)/.test(text))return text;
+        if(/仅支持组合格式 1/.test(text))return '当前游戏的 JSON 文件仅支持组合格式 1。请更新游戏，或选择原来的组合 ZIP 备份。';
+        if(/schema|不支持的组合版本/.test(text)&&!/容量|文件名|内嵌/.test(text))
+            return '游戏无法识别此模组或组合的格式。请确认选对了文件，或向作者索取适用于当前游戏版本的包。';
+        if(/不支持游戏版本|无效向导选项|构建不支持入口|入口已更新/.test(text))
+            return '此模组与当前游戏版本不兼容。请更新游戏或换用兼容的模组版本。';
+        if(/UTF-8|Unicode/.test(text))return '文件中的文字无法识别。请重新下载，或请作者使用 UTF-8 编码保存文件。';
+        if(/非法路径|路径重复|路径大小写|目录冲突|特殊文件|根目录文件名/.test(text))
+            return '压缩包中有重名文件或不支持的文件名、链接。请让作者检查文件名和目录后重新打包。';
+        if(/压缩方式/.test(text))return '无法解压这个文件。请使用普通 ZIP 格式重新压缩，不要设置密码。';
+        if(/超限|超过|不能超过|最多允许/.test(text)){
+            if(/请|最多允许|不能超过/.test(text))return text;
+            const limit=text.match(/\d+ (?:KiB|MiB)/)?.[0];
+            return limit?'文件太大，允许的上限为 '+limit+'。请减小文件或分开打包。':'文件过大或数量过多。请减少文件数量或分开打包。';
+        }
+        if(/CRC|解压|ZIP 目录|ZIP 文件|ZIP 数据|ZIP 路径|ZIP 项数|区间异常/.test(text))
+            return '无法完整读取压缩包。请确认下载已完成，并选择未经修改的 ZIP 文件。';
+        if(/JSON 清单语法错误|JSON 清单重复键/.test(text))return '配置文件写法有误。请重新下载原包，或请作者检查括号、引号和重复的设置。';
+        if(/同版本内容不同/.test(text))return '已安装同名同版本的模组，但文件内容不同。请先核对来源，或请作者更改版本号再发布。';
+        if(/缺少依赖/.test(text))return '请先安装并启用所需的前置模组。'+text.replace(/ 缺少依赖 (\S+) \*/g,' 缺少依赖 $1（任意版本）');
+        if(/循环依赖/.test(text))return '这些模组互相要求对方先加载。请停用其中一项，并联系作者调整加载顺序。';
+        if(/跨类型 ID 冲突/.test(text))return '两个不同类型的模组用了同一个标识，无法一起安装。请联系作者更换模组标识。';
+        if(/跨类型依赖或排序/.test(text))return '外观预设包和代码包不能互相指定加载顺序（跨类型依赖）。请联系作者调整组合。';
+        if(/文件冲突/.test(text))return '多个模组要替换同一个游戏文件。请查看技术详情，停用冲突的模组后再试。';
+        if(/互斥|ID 冲突|同一组合只能/.test(text))return '这些模组不能同时启用，请在当前组合中只保留其中一个。'+text;
+        if(/身份不符/.test(text))return '模组与备份中记录的版本或内容不一致（身份不符）。请重新导入原始模组包。';
+        if(/未声明|缺少已声明|资源必须位于/.test(text))return '模组包里的文件与配置不一致，可能有未声明或缺失的文件。请让作者检查后重新打包。';
+        if(/第 \d+ 个代码包引用无效/.test(text))return text.split('，')[0].replace('代码包引用无效','模组的信息不完整或有误')+'。请重新导出组合备份。';
+        if(/未知字段|不支持的.*字段/.test(text))return '文件包含游戏无法识别的未知设置。请检查是否需要更新游戏或模组。';
+        if(/收据|挂载路径|未完成初始化/.test(text))return '当前模组没有正确启动。请返回原版，重新打开模组管理并启动组合。';
+        if(/摘要|文件缺失|长度错误|缺少发布资源/.test(text))return '所需文件缺失或内容有变化。请重新导入原包，如果仍无法启动，请检查游戏文件是否完整。';
+        if(/Failed to fetch|NetworkError|Load failed/.test(text))return '游戏资源暂时无法读取。请检查网络或本机启动器是否正常，再试一次。';
+        if(/模组库|组合库|IndexedDB|InvalidStateError|AbortError/.test(text))return '无法正常读写模组库。请保留现有数据，关闭其他游戏窗口后重试。';
+        if(/缺少模组 |，请|，当前为|，已保留|，保留草稿|请返回原版|请保留|请重新|正在准备/.test(text)&&!/[a-f0-9]{64}/.test(text))return text;
+        if(importing||/JSON|清单|规则|字段|格式|无效的模组/.test(text))
+            return '无法读取模组配置。请确认选中了本游戏的模组或组合备份，或联系作者检查配置文件。';
+        return '操作未完成。请检查当前组合后重试。如果仍然失败，请联系作者。';
+    }
+    function error(e:unknown, importing=false){
+        const hint=explain(e,importing),raw=detailOf(e);
+        message(hint);
+        if(hint!==raw)showDetails(raw);
+    }
+    function showDetails(raw:string){
+        const details=document.createElement('details'),summary=document.createElement('summary');
+        summary.textContent='技术详情';
+        const body=document.createElement('div');
+        body.textContent=raw;
+        details.append(summary,body);
+        el('footer').append(details);
+    }
     const draftBlocks=new Map<string,Blob>();
     const getFile=async(hash:string)=>draftBlocks.get(hash)??await L.getBlob(hash);
     let lastPlan:Awaited<ReturnType<typeof G.ModLaunch.preview>>|undefined;
@@ -263,11 +327,11 @@
         return p;
     }
     function discard(){draftBlocks.clear();lastPlan=undefined;previewResult=undefined;}
-    async function perform(label:string,fn:()=>Promise<void>){
+    async function perform(label:string,fn:()=>Promise<void>,importing=false){
         if(panel.inert)return;
         panel.inert=true;message(label);
         try{await fn();}
-        catch(e){if(/其他窗口/.test(String(e)))el('#mcMerge').hidden=false;error(e);}
+        catch(e){if(/其他窗口/.test(String(e)))el('#mcMerge').hidden=false;error(e,importing);}
         finally{panel.inert=false;}
     }
     function compile(mods:readonly ModItem[], report?:ModOverride[]) {
@@ -366,7 +430,7 @@
         if(code.length){
             try{await preview(code);}
             catch(e){
-                warning='未通过启动校验 · '+String(e);
+                warning='暂时无法启动 · '+explain(e);
                 if(!confirm(warning+'。仅导出备份，不保证能够启动，继续？'))return message('已取消导出');
             }
         }
@@ -625,13 +689,13 @@
         button.title='';
         saved=[];
         try{ saved=validateSelection().plain; }
-        catch(e){button.title=e instanceof Error?e.message:String(e);}
+        catch(e){button.title=explain(e);}
         const launcher=host.getElementById('openNativeMods');
         if(launcher)launcher.title=button.title;
         count();
     }
     const ready=loadReceipt().catch(e=>{receiptError=e;}).then(refresh).catch(e=>{
-        button.title=e.message;
+        button.title=explain(e);
         const launcher=host.getElementById('openNativeMods');
         if(launcher)launcher.title=button.title;
         count();
@@ -738,7 +802,7 @@
         catch(e){
             if(!/不支持游戏版本|无效向导选项/.test(String(e)))throw e;
             draft.current=previous;
-            return ' · 当前游戏不兼容，已保留为未启用备份：'+String(e);
+            return ' · 当前游戏不兼容，已保留为未启用备份。'+explain(e);
         }
         return '';
     }
@@ -794,7 +858,7 @@
     }
     async function importFile(f:File){
         const draft=structuredClone(state);
-        let focus:string|null=null,warning='';
+        let focus:string|null=null,warning='',diagnostic='';
         const blocks=new Map<string,Blob>();
         const stage=async(hash:string,data:Blob)=>{blocks.set(hash,data);};
         if(!f.size)throw Error('文件为空，请选择 JSON 或 ZIP');
@@ -842,7 +906,8 @@
             }
             try{await G.ModLaunch.preview(check,next);}
             catch(e){
-                warning+=' · 未通过启动校验：'+String(e);
+                warning+=' · 暂时无法启动 · '+explain(e);
+                diagnostic=detailOf(e);
                 if(!focus)draft.current=state.current;
             }
             for(const [hash,blob] of blocks)draftBlocks.set(hash,blob);
@@ -856,12 +921,13 @@
         render();
         const note=!focus?'已导入组合 '+state.profiles[state.profiles.length-1].name+(state.current!==state.profiles.length-1?' · 未启用':''):'已导入 '+focus+(active().includes(focus)?' · 已启用':' · 尚未启用');
         message(note+(el('#mcSave').disabled?' · 请先修复组合':' · 请点击保存组合')+' ｜ '+el('footer').textContent+warning);
+        if(diagnostic)showDetails(diagnostic);
     }
     el('[type=file]').onchange=async()=>{
         const f=el('[type=file]').files?.[0];
         el('[type=file]').value='';
         if(!f)return;
-        await perform('正在检查文件与摘要…',()=>importFile(f));
+        await perform('正在检查模组文件…',()=>importFile(f),true);
     };
     function downloadUpgrade(){
         const data={library:1,data:baseline};
@@ -876,7 +942,7 @@
         const {plain,code}=validateSelection();
         if(start&&!code.length&&!mount)throw Error('请选择代码组合');
         if(code.length)try{checkBudget(plain,code,active());}catch(e){
-            if(!confirm(String(e)+'。组合将无法完整导出。请保留原始 ZIP 并下载诊断中的精确包清单，仍要保存？'))throw Error('已取消保存，草稿仍保留');
+            if(!confirm(explain(e)+' 组合将无法完整导出。请保留原始 ZIP 并下载诊断中的精确包清单，仍要保存？'))throw Error('已取消保存，草稿仍保留');
         }
         const plan=code.length?await preview(code):undefined;
         if(codes().length&&!baseline.format&&await L.version()===1){

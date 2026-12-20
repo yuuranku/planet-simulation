@@ -400,12 +400,13 @@ async function changed(request, file, verified) {
     )
         return new Response(null, { status: 304, headers });
     const validator = request.headers.get('If-Range');
-    const range = validator && validator !== etag ? null : request.headers.get('Range');
+    const range = request.method === 'HEAD' || (validator && validator !== etag) ? null : request.headers.get('Range');
     let span;
     if (range !== null) {
         span = partial(range, size);
         if (!span) {
             headers.set('Content-Range', 'bytes */' + size);
+            headers.set('Content-Length', '0');
             return new Response(null, { status: 416, headers });
         }
         headers.set('Content-Range', 'bytes ' + span.start + '-' + span.end + '/' + size);
@@ -487,6 +488,7 @@ async function original(request, path, file) {
     }
     const headers = new Headers();
     for (const key of ['Range', 'If-Range', 'If-Modified-Since', 'If-None-Match', 'Accept']) {
+        if (request.method === 'HEAD' && (key === 'Range' || key === 'If-Range')) continue;
         if (request.headers.has(key)) headers.set(key, request.headers.get(key));
     }
     const method = request.method === 'HEAD' ? 'HEAD' : 'GET';

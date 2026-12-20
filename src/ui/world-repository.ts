@@ -57,6 +57,7 @@ interface NativeKVListItem {
 }
 
 interface NativeSwitchBrowserState {
+    unreadable?: boolean;
     worlds?: RepoRecord[];
     earth?: RepoRecord | null;
     earthSeed?: number | null;
@@ -530,14 +531,15 @@ interface WorldRepositoryScope {
         return !probe.supported || probe.names.includes(name);
     }
 
-    async function openExistingLegacyDb(name: string): Promise<IDBDatabase | null> {
+    async function openExistingLegacyDb(name: string, strict = false): Promise<IDBDatabase | null> {
         if (!G.indexedDB) return null;
         if (!(await legacyDbExists(name))) return null;
-        return new Promise<IDBDatabase | null>((resolve) => {
+        return new Promise<IDBDatabase | null>((resolve, reject) => {
             let blocked = false;
             const request = G.indexedDB!.open(name);
-            request.onerror = () => resolve(null);
-            request.onblocked = () => { blocked = true; resolve(null); };
+            const failed = () => strict ? reject(new Error('无法读取旧存储：' + name)) : resolve(null);
+            request.onerror = failed;
+            request.onblocked = () => { blocked = true; failed(); };
             request.onsuccess = () => {
                 const opened = request.result;
                 if (blocked) { opened.close(); return; }
@@ -629,10 +631,10 @@ interface WorldRepositoryScope {
         return records.length;
     }
 
-    async function readLegacyDb(name: string, storeName: string): Promise<Map<IDBValidKey, unknown>> {
+    async function readLegacyDb(name: string, storeName: string, strict = false): Promise<Map<IDBValidKey, unknown>> {
         const out = new Map<IDBValidKey, unknown>();
         if (!G.indexedDB) return out;
-        const db = await openExistingLegacyDb(name);
+        const db = await openExistingLegacyDb(name, strict);
         if (!db) return out;
         try {
             if (!db.objectStoreNames.contains(storeName)) return out;
@@ -875,7 +877,7 @@ interface WorldRepositoryScope {
             }
         }
         if (nativeActive) {
-            const nativeCityKeys = await nativeListKV('city-layouts').catch(() => []);
+            const nativeCityKeys = await strictNativeKeys('city-layouts');
             for (const key of nativeCityKeys) {
                 const wid = parseCityLayoutWorldId(key);
                 if (wid && targetCityWorldIds.has(wid)) cityCompositeKeys.add(key);
@@ -1397,7 +1399,10 @@ interface WorldRepositoryScope {
             try {
                 const raw = bridge.listKV(store);
                 if (typeof raw !== 'string') return [];
-                const data: unknown = JSON.parse(raw);
+                // Partial lists are for browsing only. strictNativeKeys requires a complete array.
+                const result: unknown = JSON.parse(raw);
+                const data = result && typeof result === 'object' && 'incomplete' in result &&
+                    result.incomplete === true && 'keys' in result ? result.keys : result;
                 return Array.isArray(data) ? data.filter((v): v is string => typeof v === 'string') : [];
             } catch { return []; }
         }
@@ -1473,29 +1478,30 @@ interface WorldRepositoryScope {
                 counts.worlds = parseJsonArray<RepoRecord>(rawWorlds).length;
                 return { active: true, migrated: false, verified: true, counts };
             }
+            if (browserState.unreadable) throw Error('无法读取浏览器世界存档，已暂停首次迁移，请关闭占用页面后重试');
             try {
                 const rows: unknown = rawWorlds === null ? [] : JSON.parse(rawWorlds);
                 if (!Array.isArray(rows) || !rows.every(isRecord)) throw Error('原生世界列表损坏，已取消迁移');
                 const existingNativeWorlds = rows as RepoRecord[];
                 const existingNativeEarth = await strictNativeKV('world-store', 'earth-world');
-                const existingNativeSeed = await nativeGetKV('world-store', 'earth-seed');
-                const existingNativeEarthRef = await nativeGetKV('world-store', 'earth-reference-hash');
+                const existingNativeSeed = await strictNativeKV('world-store', 'earth-seed');
+                const existingNativeEarthRef = await strictNativeKV('world-store', 'earth-reference-hash');
                 const existingBlobs = new Set(await nativeListBlobs());
-                const existingEntities = new Set(await nativeListKV('entities'));
-                const existingVersions = new Set(await nativeListKV('versions'));
-                const existingCities = new Set(await nativeListKV('city-layouts'));
-                const existingPhotos = new Set(await nativeListKV('photos'));
-                const existingDrafts = new Set(await nativeListKV('drafts'));
+                const existingEntities = new Set(await strictNativeKeys('entities'));
+                const existingVersions = new Set(await strictNativeKeys('versions'));
+                const existingCities = new Set(await strictNativeKeys('city-layouts'));
+                const existingPhotos = new Set(await strictNativeKeys('photos'));
+                const existingDrafts = new Set(await strictNativeKeys('drafts'));
 
                 const browserWorlds = Array.isArray(browserState.worlds) ? browserState.worlds : [];
                 const browserEarth = browserState.earth ?? null;
                 const browserSeed = typeof browserState.earthSeed === 'number' ? browserState.earthSeed : null;
                 const browserEarthRef = isBlob(browserState.earthReference) ? browserState.earthReference : null;
 
-                const assetDb = await readLegacyDb('planet-world-assets-1.4.3', 'assets').catch(() => new Map<IDBValidKey, unknown>());
-                const cityDb = await readLegacyDb('world-atlas-city-layouts-v3', 'layouts').catch(() => new Map<IDBValidKey, unknown>());
-                const photoDb = await readLegacyDb('planet-evidence-1', 'photos').catch(() => new Map<IDBValidKey, unknown>());
-                const draftDb = await readLegacyDb('planet-creation-1', 'drafts').catch(() => new Map<IDBValidKey, unknown>());
+                const assetDb = await readLegacyDb('planet-world-assets-1.4.3', 'assets', true);
+                const cityDb = await readLegacyDb('world-atlas-city-layouts-v3', 'layouts', true);
+                const photoDb = await readLegacyDb('planet-evidence-1', 'photos', true);
+                const draftDb = await readLegacyDb('planet-creation-1', 'drafts', true);
 
                 // 增量合并世界列表：保留原生全部已有项，按 legacyIdentity 补入浏览器库中原生缺失项。
                 const nativeWorldIds = new Set(existingNativeWorlds.map(legacyIdentity));
@@ -1504,11 +1510,12 @@ interface WorldRepositoryScope {
 
                 const expectedKV = new Map<string, Map<string, string>>(); // store -> key -> sha256(value)
                 const recordKV = async (store: string, key: string, value: string): Promise<boolean> => {
+                    const digest = await sha256Hex(value);
                     const ok = await nativePutKV(store, key, value);
                     if (!ok) return false;
                     let bucket = expectedKV.get(store);
                     if (!bucket) { bucket = new Map<string, string>(); expectedKV.set(store, bucket); }
-                    bucket.set(key, await sha256Hex(value));
+                    bucket.set(key, digest);
                     return true;
                 };
 
@@ -1601,13 +1608,7 @@ interface WorldRepositoryScope {
                 for (const [hashKey, value] of assetDb) {
                     const hash = String(hashKey);
                     if (HASH_RE.test(hash) && isBlob(value)) {
-                        let actual: string;
-                        try {
-                            actual = await sha256Hex(value);
-                        } catch (err: unknown) {
-                            console.warn('[WorldRepository] 读取旧原图块异常，已跳过：', hash, err);
-                            continue;
-                        }
+                        const actual = await sha256Hex(value);
                         if (actual !== hash) {
                             console.warn('[WorldRepository] 旧原图块摘要不匹配，已跳过：', hash);
                             continue;
@@ -1641,13 +1642,13 @@ interface WorldRepositoryScope {
                 for (const [idKey, value] of photoDb) {
                     const key = String(idKey);
                     if (!existingPhotos.has(key) && (typeof value === 'string' || isRecord(value))) {
-                        try {
-                            const serialized = JSON.stringify(value);
-                            if (serialized && !await recordKV('photos', key, serialized)) {
-                                return { active: false, migrated: false, verified: false, counts, error: '写入原生照片记录失败' };
-                            }
-                            counts.photos++;
-                        } catch { /* 非 JSON 照片保留在旧库 */ }
+                        let serialized: string;
+                        try { serialized = JSON.stringify(value); }
+                        catch { continue; } // 非 JSON 照片保留在旧库。写入或摘要失败必须中止迁移。
+                        if (serialized && !await recordKV('photos', key, serialized)) {
+                            return { active: false, migrated: false, verified: false, counts, error: '写入原生照片记录失败' };
+                        }
+                        counts.photos++;
                     }
                 }
 
@@ -1690,7 +1691,7 @@ interface WorldRepositoryScope {
                     }
                 }
                 for (const [store, expectedMap] of expectedKV) {
-                    const listed = await nativeListKVWithValues(store);
+                    const listed = await nativeListKVWithValues(store, true);
                     const actualMap = new Map<string, string>();
                     for (const item of listed) actualMap.set(item.key, item.sha256);
                     if (actualMap.size < expectedMap.size) {
@@ -1844,7 +1845,11 @@ interface WorldRepositoryScope {
 
     // 目录切换广播只用于及时提醒；写入前还要核对代次和服务端真实目录。
     const generationKey = 'planet-storage-generation';
-    const directoryGeneration = G.localStorage?.getItem(generationKey);
+    function readGeneration() {
+        try { return G.localStorage?.getItem(generationKey); }
+        catch { return undefined; }
+    }
+    const directoryGeneration = readGeneration();
     let directory: string | undefined;
     let verifyLease: (() => Promise<void>) | undefined;
     async function currentDirectory() {
@@ -1860,7 +1865,7 @@ interface WorldRepositoryScope {
     }
     async function assertWritable() {
         if (directory !== undefined && directory !== await currentDirectory()) throw Error('存档位置已改变，已停止写入，请重新打开游戏');
-        if (directoryGeneration !== G.localStorage?.getItem(generationKey)) throw Error('其他窗口已切换存档目录，请重新打开游戏');
+        if (directoryGeneration !== readGeneration()) throw Error('其他窗口已切换存档目录，请重新打开游戏');
         await verifyLease?.();
     }
     async function strictNativeKV(store:string, key:string) {
@@ -1869,9 +1874,18 @@ interface WorldRepositoryScope {
         return text;
     }
 
+    function storageUUID(): string {
+        if (crypto.randomUUID) return crypto.randomUUID();
+        const bytes = crypto.getRandomValues(new Uint8Array(16));
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('');
+        return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+    }
+
     // 没有 Web Locks 的宿主共用同一个 IDB 写事务抢占租约，旧任务不能释放新代次。
     async function withStorageLease<T>(run: () => Promise<T>): Promise<T> {
-        const db = await openDb(), owner = crypto.randomUUID(), key = 'lock/planet-storage';
+        const db = await openDb(), owner = storageUUID(), key = 'lock/planet-storage';
         const renew = (mode: 'enter' | 'refresh' | 'exit') => new Promise<boolean>((resolve, reject) => {
             const tx = db.transaction('meta', 'readwrite');
             const store = tx.objectStore('meta');
@@ -2017,7 +2031,7 @@ interface WorldRepositoryScope {
     async function stagePackImport(key: string, personal: boolean, layouts: {worldId?: string; cityId: string; record: unknown}[]) {
         if (!layouts.length) return undefined;
         const backend = await primaryBackend(), native = backend !== 'none';
-        const id = crypto.randomUUID(), worldId = cityWorldIdForKey(key);
+        const id = storageUUID(), worldId = cityWorldIdForKey(key);
         const hashes: string[] = [], ids = new Set<string>();
         const prefix = importPrefix + id + '/';
         const batch = await layoutBatch(native);

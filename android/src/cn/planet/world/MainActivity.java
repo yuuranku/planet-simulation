@@ -308,17 +308,27 @@ public final class MainActivity extends Activity {
             String path = url.getPath().substring(mounted ? prefix.length() : template ? "/__mods/base/".length() : 1);
             if (path.isEmpty() && !template) path = "index.html";
             if (!ModFiles.validPath(path) || path.indexOf('\uFFFD') >= 0 || path.startsWith("__mods/")) return missing();
+            InputStream stream = null;
             try {
                 ModFiles.Item item = mounted ? session.lookup(path) : null;
                 String range = null;
                 for (java.util.Map.Entry<String,String> header : request.getRequestHeaders().entrySet())
                     if ("range".equalsIgnoreCase(header.getKey())) range = header.getValue();
-                InputStream stream;
                 String type;
                 int size;
                 if (item != null) {
                     type = item.mime;
-                    stream = session.open(item);
+                    try {
+                        stream = session.open(item);
+                    } catch (IOException corrupt) {
+                        if (!session.revoked()) view.post(() -> {
+                            if (webView == view && !isDestroyed()) {
+                                Toast.makeText(MainActivity.this, "模组缓存损坏，请返回原版重试", Toast.LENGTH_LONG).show();
+                                openPage(null);
+                            }
+                        });
+                        return missing();
+                    }
                     size = item.size;
                 } else {
                     String asset;
@@ -342,12 +352,7 @@ public final class MainActivity extends Activity {
                 String reason = reply.status == 206 ? "Partial Content" : reply.status == 416 ? "Range Not Satisfiable" : "OK";
                 return new WebResourceResponse(type, null, reply.status, reason, reply.headers, reply.body);
             } catch (Exception lost) {
-                if (mounted && !session.revoked()) view.post(() -> {
-                    if (webView == view && !isDestroyed()) {
-                        Toast.makeText(MainActivity.this, "模组缓存损坏，请返回原版重试", Toast.LENGTH_LONG).show();
-                        openPage(null);
-                    }
-                });
+                if (stream != null) try { stream.close(); } catch (IOException ignored) {}
                 return missing();
             }
         }
@@ -725,14 +730,24 @@ public final class MainActivity extends Activity {
                     File[] files = dir.listFiles();
                     if (files == null) return null;
                     JSONArray keys = new JSONArray();
+                    boolean incomplete = false;
                     for (File f : files) {
-                        if (!f.isFile() || !f.getName().endsWith(".json")) continue;
-                        byte[] envBytes = readFileBytes(f, MAX_KV_BYTES * 2L);
-                        JSONObject env = new JSONObject(new String(envBytes, StandardCharsets.UTF_8));
-                        String k = env.getString("k");
-                        if (!isValidKey(k) || !f.getName().equals(kvFileName(k)) || env.isNull("v")) return null;
-                        keys.put(k);
+                        if (!f.getName().endsWith(".json")) continue;
+                        try {
+                            if (!f.isFile()) { incomplete = true; continue; }
+                            byte[] envBytes = readFileBytes(f, MAX_KV_BYTES * 2L);
+                            JSONObject env = new JSONObject(new String(envBytes, StandardCharsets.UTF_8));
+                            String k = env.opt("k") instanceof String ? env.getString("k") : null;
+                            if (k == null || !isValidKey(k) || !f.getName().equals(kvFileName(k)) || !(env.opt("v") instanceof String)) {
+                                incomplete = true;
+                                continue;
+                            }
+                            keys.put(k);
+                        } catch (Exception badRecord) {
+                            incomplete = true;
+                        }
                     }
+                    if (incomplete) return new JSONObject().put("incomplete", true).put("keys", keys).toString();
                     return keys.toString();
                 }
             } catch (Throwable ignored) {

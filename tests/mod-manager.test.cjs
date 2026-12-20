@@ -175,7 +175,7 @@ test('单包预检沿用当前启用的代码依赖，不提前启用新包', as
     files['mod.json'] = strToU8(JSON.stringify({ ...meta, id: 'dependent', requires: { code: '*' } }));
     const status = await upload(new Blob([zipSync(files)]));
     assert.match(status, /已导入 dependent/);
-    assert.doesNotMatch(status, /缺少依赖|未通过启动校验/);
+    assert.doesNotMatch(status, /缺少依赖|暂时无法启动/);
     await nodes.get('#mcSave').onclick();
     const saved = await g.ModLibrary.load();
     assert.deepEqual([...saved.profiles[saved.current].order], ['code@1.0.0']);
@@ -234,7 +234,7 @@ for (const direct of [true, false])
         files['mod.json'] = strToU8(JSON.stringify(meta));
         const digest = await g.ModOverlay.digest(files[direct ? 'override/' + path : 'add/test.js']);
         const result = await upload(new Blob([zipSync(files)]));
-        assert.doesNotMatch(result, /未通过启动校验/);
+        assert.doesNotMatch(result, /暂时无法启动/);
         nodes.get('main').children[0].children[0].onclick();
         await nodes.get('#mcStart').onclick();
         assert.equal(navigations.length, 1, nodes.get('footer').textContent);
@@ -496,4 +496,43 @@ test('包装后的外壳和引擎入口必须分别确认同一挂载和协议',
     await ok.NativeMods.ready;
     assert.equal(ok.NativeMods.binding().codeKey, receipt.codeKey);
     assert.equal(ok.NativeMods.requiresWorldBoot(), true);
+});
+
+test('选错 ZIP、存档、嵌套目录和损坏文件时给出不同操作建议，草稿和已保存组合不变', async () => {
+    const { g, upload, nodes } = workspace();
+    await g.NativeMods.open();
+    await upload(sample(g).plain);
+    const previous = await g.ModLibrary.load();
+    const count = nodes.get('main').children.length;
+    for (const [path, expected] of [
+        ['photo.jpg', /无法识别此模组.*mod.json/],
+        ['world.json', /首页.*导入存档/],
+        ['folder/mod.json', /子文件夹.*不要压缩外层文件夹/],
+        ['folder/profile.json', /子文件夹/]
+    ]) {
+        assert.match(await upload(new Blob([zipSync({ [path]: strToU8('{}') })])), expected);
+    }
+    assert.match(await upload(new Blob(['PK'])), /下载已完成/);
+    assert.match(await upload(new Blob(['{"bad":'])), /配置文件写法有误/);
+    const details = nodes.get('footer').children.at(-1);
+    assert.equal(details.children[0].textContent, '技术详情');
+    assert.match(details.children[1].textContent, /JSON 清单语法错误/);
+    assert.equal(nodes.get('main').children.length, count);
+    assert.deepEqual(await g.ModLibrary.load(), previous);
+    assert.match(await upload(sample(g).code), /已导入 code/);
+});
+
+test('保存遇到空间不足时保留草稿，浏览器原始报错仅放在详情', async (t) => {
+    const { g, nodes, upload } = workspace();
+    await g.NativeMods.open();
+    await upload(sample(g).plain);
+    t.mock.method(require('fake-indexeddb').IDBObjectStore.prototype, 'put', () => {
+        throw new DOMException('disk error', 'QuotaExceededError');
+    });
+    await nodes.get('#mcSave').onclick();
+    const footer = nodes.get('footer');
+    assert.match(footer.textContent, /存储空间不足.*备份/);
+    assert.doesNotMatch(footer.textContent, /disk error|QuotaExceededError/);
+    assert.match(footer.children.at(-1).children[1].textContent, /disk error/);
+    assert.equal(nodes.get('main').children.length, 1);
 });

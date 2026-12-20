@@ -17,17 +17,9 @@ const pages = [
 const sha = (bytes) => createHash('sha256').update(bytes).digest('hex');
 
 function inject(html, page) {
-    const prefix = /^\s*<!doctype html>\s*<html lang="zh-CN">\s*<head>/i.exec(html);
-    const tags = html.replace(/<!--[\s\S]*?-->/g, '');
-    if (
-        !prefix ||
-        prefix[0].length > 4000 ||
-        /<head(?=[\s/>])/i.test(tags.slice(prefix[0].length)) ||
-        /<script\b[^>]*?\ssrc\s*=\s*['"]?\/native-download\.js(?=['"\s>?#])/i.test(tags)
-    ) {
-        throw Error('下载桥必须有唯一空槽 ' + page);
-    }
-    return prefix[0] + slot + html.slice(prefix[0].length);
+    require('../site/engine/core/mod-overlay.js');
+    const head = globalThis.ModOverlay.nativeHead(html, page);
+    return head + slot + html.slice(head.length);
 }
 
 function prepare(root) {

@@ -116,3 +116,16 @@ test('template injection requires a real head and allows namespaced scripts and 
     const body = '<!--' + slot + '--><script src="mods/demo/native-download.js"></script>native-download.js';
     assert.equal(inject(prefix + body), prefix + slot + body);
 });
+
+test('Android accepts optional language and ignores raw text without masking a second bridge', () => {
+    const slot = '<script src="/native-download.js"></script>';
+    const body = "<script data-doc='example src=/native-download.js '>if(a<b){} // don't <head>" + 'x'.repeat(70000) + "</SCRIPT><style>/* <head> */</style>人口 < 100 don't <'";
+    for (const prefix of ['<!doctype html><html><head>', '\uFEFF<!doctype html><html lang="zh-Hans"><head>']) {
+        assert.equal(inject(prefix + body), prefix + slot + body);
+        assert.throws(() => inject(prefix + body + '<head>'));
+        assert.throws(() => inject(prefix + body + slot));
+        assert.throws(() => inject(prefix + "<'<script data-x='>' src='/native-download.js'></script>"));
+    }
+    assert.throws(() => inject('<!doctype html><html lang=""><head>'));
+    assert.throws(() => inject(' '.repeat(4000) + '<!doctype html><html><head>'));
+});

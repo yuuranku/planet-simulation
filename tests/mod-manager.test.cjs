@@ -150,30 +150,24 @@ function workspace(indexedDB = new IDBFactory(), mount = '') {
     }
     return { g, upload, downloads, prompts, navigations, nodes, indexedDB };
 }
-function sample(g) {
+function sample(g, overrides = {}, extraFiles = {}) {
     const meta = { version: '1.0.0', gameVersions: [g.Config.APP_VERSION] };
     const plain = { ...meta, id: 'plain', name: 'Plain', schema: 1 };
-    const code = { ...meta, id: 'code', name: 'Code', schema: 3, apiVersion: '3.0.0', add: ['test.js'] };
-    return {
-        plain: new Blob([JSON.stringify(plain)]),
-        code: new Blob([
-            zipSync({
-                'mod.json': strToU8(JSON.stringify(code)),
-                'add/test.js': strToU8('throw Error("author script")')
-            })
-        ])
+    const code = { ...meta, id: 'code', name: 'Code', schema: 3, apiVersion: '3.0.0', add: ['test.js'], ...overrides };
+    const files = {
+        'mod.json': strToU8(JSON.stringify(code)),
+        'add/test.js': strToU8('throw Error("author script")'),
+        ...extraFiles
     };
+    return { plain: new Blob([JSON.stringify(plain)]), code: new Blob([zipSync(files)]), files };
 }
+
 test('单包预检沿用当前启用的代码依赖，不提前启用新包', async () => {
     const { g, upload, nodes } = workspace();
     await g.NativeMods.open();
-    const blob = sample(g).code;
-    await upload(blob);
+    await upload(sample(g).code);
     nodes.get('main').children[0].children[0].onclick();
-    const files = unzipSync(new Uint8Array(await blob.arrayBuffer()));
-    const meta = JSON.parse(new TextDecoder().decode(files['mod.json']));
-    files['mod.json'] = strToU8(JSON.stringify({ ...meta, id: 'dependent', requires: { code: '*' } }));
-    const status = await upload(new Blob([zipSync(files)]));
+    const status = await upload(sample(g, { id: 'dependent', requires: { code: '*' } }).code);
     assert.match(status, /已导入 dependent/);
     assert.doesNotMatch(status, /缺少依赖|暂时无法启动/);
     await nodes.get('#mcSave').onclick();
@@ -225,15 +219,11 @@ for (const direct of [true, false])
                 ? { ok: true, json: async () => catalog }
                 : { ok: true, blob: async () => new Blob([original]) };
         await g.NativeMods.open();
-        const files = unzipSync(new Uint8Array(await sample(g).code.arrayBuffer()));
-        const meta = JSON.parse(new TextDecoder().decode(files['mod.json']));
-        if (direct) {
-            meta.replace = [{ target: path, baseSha256: sha256 }];
-            files['override/' + path] = strToU8('/* replacement */');
-        } else meta.entries = [{ context: 'world', path: 'test.js' }];
-        files['mod.json'] = strToU8(JSON.stringify(meta));
+        const { code, files } = direct
+            ? sample(g, { replace: [{ target: path, baseSha256: sha256 }] }, { ['override/' + path]: strToU8('/* replacement */') })
+            : sample(g, { entries: [{ context: 'world', path: 'test.js' }] });
         const digest = await g.ModOverlay.digest(files[direct ? 'override/' + path : 'add/test.js']);
-        const result = await upload(new Blob([zipSync(files)]));
+        const result = await upload(code);
         assert.doesNotMatch(result, /暂时无法启动/);
         nodes.get('main').children[0].children[0].onclick();
         await nodes.get('#mcStart').onclick();
@@ -247,6 +237,16 @@ for (const direct of [true, false])
         await api.ready;
         assert.equal(api.requiresWorldBoot(), true);
     });
+async function overwriteLibrary(g, key, value) {
+    const db = await g.WorldStore.openDb('planet-native-mods-1', 0, 'library');
+    await new Promise((resolve, reject) => {
+        const tx = db.transaction('library', 'readwrite');
+        tx.objectStore('library').put(value, key);
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+    });
+}
+
 async function mixed() {
     const ctx = workspace(),
         { g, nodes, upload } = ctx;
@@ -370,9 +370,8 @@ test('首次导入代码前确认升级，取消保留原库，确认时备份�
 test('错误代码包不升级、不备份、不写入暂存块，拒绝未知组合字段与无效引用', async () => {
     const { g, upload, downloads } = workspace();
     await g.NativeMods.open();
-    const files = unzipSync(new Uint8Array(await sample(g).code.arrayBuffer()));
-    files['add/unlisted.js'] = strToU8('x');
-    assert.match(await upload(new Blob([zipSync(files)])), /未声明/);
+    const invalid = sample(g, {}, { 'add/unlisted.js': strToU8('x') });
+    assert.match(await upload(invalid.code), /未声明/);
     const profile = (value) => upload(new Blob([zipSync({ 'profile.json': strToU8(JSON.stringify(value)) })]));
     assert.match(await profile({ profile: 2, order: [], packages: [], codePackages: [null] }), /第 1 个/);
     assert.match(await profile({ profile: 2, order: [], packages: [], codePackages: [], extra: 1 }), /未知/);
@@ -395,10 +394,8 @@ test('实际收据与声明式互斥时向导和恢复均拒绝；挂载中保�
     assert.throws(() => g.NativeMods.selection()({ a: {} }), /互斥/);
     await g.NativeMods.open();
     nodes.get('#mcReset').onclick();
-    const files = unzipSync(new Uint8Array(await sample(g).code.arrayBuffer()));
-    const meta = JSON.parse(new TextDecoder().decode(files['mod.json']));
-    files['mod.json'] = strToU8(JSON.stringify({ ...meta, id: 'othercode', requires: { missing: '*' } }));
-    assert.match(await upload(new Blob([zipSync(files)])), /缺少依赖/);
+    const other = sample(g, { id: 'othercode', requires: { missing: '*' } });
+    assert.match(await upload(other.code), /缺少依赖/);
     nodes.get('main').children.at(-1).children[0].onclick();
     const revision = (await g.ModLibrary.load()).revision;
     await nodes.get('#mcSave').onclick();
@@ -451,13 +448,7 @@ test('导出复验重建包内容，篡改清单不生成错误备份', async ()
     const lib = a.g.ModLibrary,
         data = await lib.load();
     data.codePackages[0].manifest.name = 'changed';
-    const db = await a.g.WorldStore.openDb('planet-native-mods-1', 0, 'library');
-    await new Promise((resolve, reject) => {
-        const tx = db.transaction('library', 'readwrite');
-        tx.objectStore('library').put(data, 'data');
-        tx.oncomplete = resolve;
-        tx.onabort = () => reject(tx.error);
-    });
+    await overwriteLibrary(a.g, 'data', data);
     await a.g.NativeMods.open();
     const count = a.downloads.length;
     await a.nodes.get('#mcExport').onclick();
@@ -476,13 +467,7 @@ test('包装后的外壳和引擎入口必须分别确认同一挂载和协议',
         source: 'wrapped'
     }));
     const amended = { ...body, manifestDigest: await a.g.ModOverlay.hash(body) };
-    const db = await a.g.WorldStore.openDb('planet-native-mods-1', 0, 'library');
-    await new Promise((resolve, reject) => {
-        const tx = db.transaction('library', 'readwrite');
-        tx.objectStore('library').put(amended, 'mount/' + mount);
-        tx.oncomplete = resolve;
-        tx.onabort = () => reject(tx.error);
-    });
+    await overwriteLibrary(a.g, 'mount/' + mount, amended);
     const missing = workspace(a.indexedDB, mount).g;
     await assert.rejects(missing.NativeMods.assertWorld({}), /index.html.*未完成/);
     const boot = { ready: true, protocol: 2, mountId: mount };
@@ -535,4 +520,36 @@ test('保存遇到空间不足时保留草稿，浏览器原始报错仅放在�
     assert.doesNotMatch(footer.textContent, /disk error|QuotaExceededError/);
     assert.match(footer.children.at(-1).children[1].textContent, /disk error/);
     assert.equal(nodes.get('main').children.length, 1);
+});
+
+test('受损挂载重新载入不能解锁，仍可安全导出诊断', async () => {
+    const { g, nodes, downloads, upload } = workspace(new IDBFactory(), 'a'.repeat(64));
+    await g.NativeMods.open();
+    const revision = (await g.ModLibrary.load()).revision;
+    assert.equal(nodes.get('#mcReload').disabled, true);
+    await nodes.get('#mcReload').onclick();
+    assert.equal(nodes.get('#mcRaw').hidden, false);
+    assert.doesNotMatch(await upload(sample(g).plain), /已导入/);
+    for (const id of ['#mcSave','#mcStart']) await nodes.get(id).onclick();
+    assert.equal((await g.ModLibrary.load()).revision, revision);
+    nodes.get('#mcReport').onclick();
+    assert.match(JSON.parse(await downloads[0].text()).error, /收据/);
+});
+
+test('异步返回原版失败撤回交接，失效记录和被禁存储不阻止普通启动', async () => {
+    const a = await mixed();
+    await a.nodes.get('#mcStart').onclick();
+    const { g } = workspace(a.indexedDB, a.navigations[0][0]);
+    const key = 'planet-world-transfer';
+    g.parent.__modVanilla = async () => { throw Error('navigation failed'); };
+    await assert.rejects(g.NativeMods.switchWorld({}, '#w=123'), /navigation failed/);
+    assert.equal(g.sessionStorage.getItem(key), null);
+    g.sessionStorage.setItem(key,'{');
+    assert.equal(await g.NativeMods.consumeWorld(), undefined);
+    assert.equal(g.sessionStorage.getItem(key), null);
+    g.sessionStorage.getItem = () => { throw Error('denied'); };
+    assert.equal(await g.NativeMods.consumeWorld(), undefined);
+    Object.defineProperty(g.parent,'AndroidDownload',{get(){throw Error('cross-origin');}});
+    assert.equal(await g.NativeMods.consumeWorld(), undefined);
+    await assert.rejects(g.NativeMods.switchWorld({}, '#w=123'), /存储/);
 });

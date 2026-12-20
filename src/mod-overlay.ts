@@ -291,9 +291,16 @@
             if (start < 0) break;
             i = start + 1;
             if (text.startsWith('<!--', start)) {
-                const end = text.indexOf('-->', start + 4);
-                if (end < 0) break;
-                i = end + 3;
+                // HTML also closes abrupt empty comments and the --!> form.
+                i = start + 4;
+                if (text[i] === '>') i++;
+                else if (text.startsWith('->', i)) i += 2;
+                else {
+                    const end = /--!?>/g;
+                    end.lastIndex = i;
+                    if (!end.test(text)) break;
+                    i = end.lastIndex;
+                }
                 continue;
             }
             if (!/[a-z]/i.test(text.charAt(i))) continue;

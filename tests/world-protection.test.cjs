@@ -7,6 +7,25 @@ const path = require('node:path');
 const vm = require('node:vm');
 const esbuild = require('esbuild');
 
+const { IDBFactory, IDBDatabase, IDBObjectStore } = require('fake-indexeddb');
+
+// 只复用编译结果，每次启动仍创建全新的窗口和模块状态。
+function uiScript(name) {
+    const filename = path.resolve(__dirname, '../src/ui', name + '.ts');
+    return new vm.Script(esbuild.transformSync(fs.readFileSync(filename, 'utf8'), { loader: 'ts' }).code, { filename });
+}
+const repositoryScript = uiScript('world-repository');
+const storeScript = uiScript('world-store');
+
+function bootStore(WorldRepository, indexedDB, { localStorage, navigator = {}, seed = 7, record = {} } = {}) {
+    const window = {
+        WorldRepository, indexedDB, localStorage,
+        BuiltinEarth: { matches: () => false, newSeed: () => seed, record, state: () => ({}) }
+    };
+    storeScript.runInNewContext({ window, console, navigator, Blob, structuredClone });
+    return window.WorldStore;
+}
+
 function repository(env = {}) {
     const rows = new Map();
     const bridge = {
@@ -30,17 +49,9 @@ function repository(env = {}) {
             );
         }
     };
-    function restart() {
-        const window = { AndroidWorldData: bridge, indexedDB: env.indexedDB, localStorage: env.localStorage, WorldStore: env.WorldStore };
-        const text = fs.readFileSync(path.resolve(__dirname, '../src/ui/world-repository.ts'), 'utf8');
-        vm.runInNewContext(esbuild.transformSync(text, { loader: 'ts' }).code, {
-            window,
-            crypto,
-            TextEncoder,
-            Blob,
-            setInterval, clearInterval, ...env,
-            console
-        });
+    function restart(indexedDB = env.indexedDB, WorldStore = env.WorldStore) {
+        const window = { AndroidWorldData: bridge, indexedDB, localStorage: env.localStorage, WorldStore };
+        repositoryScript.runInNewContext({ window, crypto, TextEncoder, Blob, setInterval, clearInterval, console, ...env });
         return window.WorldRepository;
     }
     const api = restart();
@@ -50,7 +61,13 @@ function repository(env = {}) {
         rows.set('world-store/worlds', JSON.stringify([{ key, importId }]));
     }
     const layouts = [{ cityId: 'a', record: { v: 2 } }];
-    return { rows, key, cityKey, save, api, restart, layouts, bridge };
+    async function commitImport(items = layouts) {
+        const id = await api.stagePackImport(key, false, items);
+        assert.ok(id);
+        save(id);
+        return id;
+    }
+    return { rows, key, cityKey, save, api, restart, layouts, bridge, commitImport };
 }
 
 test('布局日志只凭主存档 importId 向前提交，未提交时保留旧布局', async () => {
@@ -64,8 +81,7 @@ test('布局日志只凭主存档 importId 向前提交，未提交时保留旧�
     await f.restart().resumePackImports();
     assert.equal(f.rows.get(f.cityKey), old);
     assert.ok(![...f.rows.keys()].some((k) => k.startsWith('meta/pack-import/')));
-    const second = await f.api.stagePackImport(f.key, false, f.layouts);
-    f.save(second);
+    const second = await f.commitImport();
     await f.restart().resumePackImports(second);
     assert.equal(JSON.parse(f.rows.get(f.cityKey)).v, 2);
     assert.equal(await f.api.stagePackImport(f.key, false, f.layouts), undefined);
@@ -74,8 +90,7 @@ test('布局日志只凭主存档 importId 向前提交，未提交时保留旧�
 
 test('恢复时拒绝第三个值与损坏的暂存块，保留恢复凭据', async () => {
     const f = repository();
-    const id = await f.api.stagePackImport(f.key, false, f.layouts);
-    f.save(id);
+    const id = await f.commitImport();
     f.rows.set(f.cityKey, '{"v":3}');
     await assert.rejects(f.restart().resumePackImports(), /其他窗口/);
     assert.equal(f.rows.get(f.cityKey), '{"v":3}');
@@ -87,8 +102,7 @@ test('恢复时拒绝第三个值与损坏的暂存块，保留恢复凭据', as
 
 test('原生城图写入失败后重启补完，不能只凭 put 返回值报成功', async () => {
     const f = repository();
-    const id = await f.api.stagePackImport(f.key, false, f.layouts);
-    f.save(id);
+    const id = await f.commitImport();
     const write = f.bridge.putKV;
     f.bridge.putKV = () => true;
     await assert.rejects(f.restart().resumePackImports(id), /副本/);
@@ -264,8 +278,7 @@ test('中断暂存和中断清理留下的编号块可回收，损坏清单的�
     await assert.rejects(f.restart().resumePackImports(), /清单损坏/);
     assert.deepEqual([...f.rows.keys()], [pending + 'manifest', pending + '0']);
     f.rows.clear();
-    const id = await f.api.stagePackImport(f.key, false, f.layouts);
-    f.save(id);
+    const id = await f.commitImport();
     const remove = f.bridge.deleteKV;
     f.bridge.deleteKV = (store, key) => !key.endsWith('/0') && remove(store, key);
     await assert.rejects(f.restart().resumePackImports(id), /清理/);
@@ -283,16 +296,8 @@ test('原生真源标记不可读时拒绝回退，恢复后重试，后续探�
     const get = f.bridge.getKV;
     f.bridge.getKV = (store, key) => (store === 'meta' ? null : get(store, key));
     const hints = new Map();
-    function boot() {
-        const window = {
-            WorldRepository: f.restart(),
-            localStorage: { getItem: (k) => hints.get(k), setItem: (k, v) => hints.set(k, v) },
-            BuiltinEarth: { matches: () => false, newSeed: () => 1, record: {}, state: () => ({}) }
-        };
-        const text = fs.readFileSync(path.resolve(__dirname, '../src/ui/world-store.ts'), 'utf8');
-        vm.runInNewContext(esbuild.transformSync(text, { loader: 'ts' }).code, { window, console });
-        return window.WorldStore;
-    }
+    const localStorage = { getItem: (k) => hints.get(k), setItem: (k, v) => hints.set(k, v) };
+    const boot = () => bootStore(f.restart(), undefined, { localStorage, seed: 1 });
     const store = boot();
     await assert.rejects(store.init(), /原生记录读取失败/);
     await assert.rejects(store.save([]), /尚未初始化/);
@@ -331,14 +336,7 @@ test('原生引用列表或内容不可读时，清理必须在第一次删除�
 });
 
 test('世界清单写入同步配额异常保留原始错误、回滚并允许重试', async (t) => {
-    const { IDBFactory, IDBObjectStore } = require('fake-indexeddb');
-    const window = {
-        indexedDB: new IDBFactory(),
-        BuiltinEarth: { matches: () => false, newSeed: () => 1, state: () => ({}), record: { key: 'earth' } }
-    };
-    const text = fs.readFileSync(path.resolve(__dirname, '../src/ui/world-store.ts'), 'utf8');
-    vm.runInNewContext(esbuild.transformSync(text, { loader: 'ts' }).code, { window, console, structuredClone });
-    const store = window.WorldStore;
+    const store = bootStore(undefined, new IDBFactory(), { seed: 1, record: { key: 'earth' } });
     await store.init();
     await store.save([{ key: 'before' }]);
     const put = IDBObjectStore.prototype.put;
@@ -355,7 +353,7 @@ test('世界清单写入同步配额异常保留原始错误、回滚并允许�
 
 test('缺少 randomUUID 时可取得目录租约并使用标准 UUID 恢复导入', async () => {
     const f = repository({
-        indexedDB: new (require('fake-indexeddb').IDBFactory)(),
+        indexedDB: new IDBFactory(),
         crypto: { getRandomValues: crypto.getRandomValues.bind(crypto), subtle: crypto.subtle }
     });
     await f.api.withStorageLease(async () => {
@@ -406,19 +404,13 @@ test('首次迁移不把残缺目录、旧库占用或摘要能力缺失当成�
 
 test('旧世界库无法打开时不确认首次迁移，已切换的原生库仍可使用', async () => {
     const f = repository();
-    const window = {
-        WorldRepository: f.api,
-        indexedDB: { open() { throw Error('offline'); } },
-        BuiltinEarth: { matches: () => false, newSeed: () => 1, record: {}, state: () => ({}) }
-    };
-    const text = fs.readFileSync(path.resolve(__dirname, '../src/ui/world-store.ts'), 'utf8');
-    vm.runInNewContext(esbuild.transformSync(text, { loader: 'ts' }).code, { window, console });
-    await assert.rejects(window.WorldStore.init(), /暂停首次迁移/);
+    const store = bootStore(f.api, { open() { throw Error('offline'); } }, { seed: 1 });
+    await assert.rejects(store.init(), /暂停首次迁移/);
     assert.equal(f.rows.size, 0);
     f.rows.set('meta/native-source-v1', '{"verified":true}');
     f.save('current');
-    await window.WorldStore.init();
-    assert.equal(window.WorldStore.list()[1].key, f.key);
+    await store.init();
+    assert.equal(store.list()[1].key, f.key);
 });
 
 test('storage generation tolerates denied access at startup but stops writes on a change', async () => {
@@ -436,26 +428,16 @@ test('storage generation tolerates denied access at startup but stops writes on 
     await assert.rejects(reopened.assertWritable(), /切换存档目录/);
 });
 
-function bootStore(f, indexedDB, navigator = {}) {
-    const window = {
-        WorldRepository: f.restart(), indexedDB,
-        BuiltinEarth: { matches: () => false, newSeed: () => 7, record: {}, state: () => ({}) }
-    };
-    const text = fs.readFileSync(path.resolve(__dirname, '../src/ui/world-store.ts'), 'utf8');
-    vm.runInNewContext(esbuild.transformSync(text, { loader: 'ts' }).code, { window, console, navigator, Blob });
-    return window.WorldStore;
-}
-
 test('首次原生迁移先恢复浏览器中主世界已提交、城图未落盘的导入', async () => {
-    const indexedDB = new (require('fake-indexeddb').IDBFactory)();
+    const indexedDB = new IDBFactory();
     const f = repository({ indexedDB, WorldStore: { isNative: () => false } });
     f.bridge.ping = () => 'offline';
-    const browser = bootStore(f, indexedDB);
+    const browser = bootStore(f.restart(), indexedDB);
     await browser.init();
     const importId = await f.api.stagePackImport(f.key, false, f.layouts);
     await browser.save([{ key: f.key, importId }]);
     f.bridge.ping = () => 'ok';
-    const native = bootStore(f, indexedDB);
+    const native = bootStore(f.restart(), indexedDB);
     await native.init();
     assert.equal(native.isNative(), true);
     assert.equal(JSON.parse(f.rows.get(f.cityKey) ?? 'null')?.v, 2);
@@ -463,9 +445,9 @@ test('首次原生迁移先恢复浏览器中主世界已提交、城图未落�
 });
 
 test('另一个窗口持有目录租约时首次迁移不写入，释放后重试', async () => {
-    const indexedDB = new (require('fake-indexeddb').IDBFactory)();
+    const indexedDB = new IDBFactory();
     const f = repository({ indexedDB });
-    const store = bootStore(f, indexedDB);
+    const store = bootStore(f.restart(), indexedDB);
     await f.api.withStorageLease(async () => {
         await assert.rejects(store.init(), /其他窗口/);
         assert.equal(f.rows.size, 0);
@@ -475,7 +457,7 @@ test('另一个窗口持有目录租约时首次迁移不写入，释放后重�
 });
 
 test('首次迁移读取目录和写入完成标记都在同一把独占锁内', async () => {
-    const indexedDB = new (require('fake-indexeddb').IDBFactory)();
+    const indexedDB = new IDBFactory();
     const navigator = {};
     const f = repository({ indexedDB, navigator });
     let held = false;
@@ -492,7 +474,7 @@ test('首次迁移读取目录和写入完成标记都在同一把独占锁内',
         held = true;
         try { return await run(); } finally { held = false; }
     } };
-    const store = bootStore(f, indexedDB, navigator);
+    const store = bootStore(f.restart(), indexedDB, { navigator });
     await store.init();
     assert.ok(events.some(([op,key]) => op === 'putKV' && key === 'native-source-v1'));
     assert.ok(events.every(([, , locked]) => locked));
@@ -505,8 +487,7 @@ test('搬迁目录前在独占锁内恢复城图，恢复失败不发出复制�
     assert.ok(start > 0 && end > start);
     for (const webLocks of [true, false]) {
         const f = repository();
-        const id = await f.api.stagePackImport(f.key, false, f.layouts);
-        f.save(id);
+        const id = await f.commitImport();
         const part = 'meta/pack-import/' + id + '/0';
         const original = f.rows.get(part);
         f.rows.delete(part);
@@ -547,4 +528,51 @@ test('搬迁目录前在独占锁内恢复城图，恢复失败不发出复制�
         await run();
         assert.deepEqual(events, ['resume', 'resume', 'copy']);
     }
+});
+
+test('原生导入中断后可换浏览器、无 IDB 或仅有新 IDB 恢复，新旧日志都支持', async () => {
+    for (const legacy of [false, true]) for (const target of [null, new IDBFactory()]) {
+        const f = repository({ indexedDB: new IDBFactory() });
+        const first = await f.commitImport([{cityId:'a',record:{v:1}}]);
+        await f.api.resumePackImports(first);
+        const id = await f.commitImport();
+        const prefix = 'meta/pack-import/' + id + '/';
+        const delta = JSON.parse(f.rows.get(prefix + '0'));
+        assert.ok(delta.original.native);
+        if (legacy) {
+            const body = JSON.stringify({...delta, original: Array(3).fill(delta.original.native)});
+            const manifest = JSON.parse(f.rows.get(prefix + 'manifest'));
+            manifest.hashes[0] = require('node:crypto').createHash('sha256').update(body).digest('hex');
+            f.rows.set(prefix + '0', body);
+            f.rows.set(prefix + 'manifest', JSON.stringify(manifest));
+        }
+        const api = f.restart(target);
+        await api.resumePackImports(id);
+        assert.equal(JSON.parse(f.rows.get(f.cityKey)).v, 2);
+        assert.ok(!f.rows.has(prefix + 'manifest'));
+        assert.equal(await api.stagePackImport(f.key, false, f.layouts), undefined);
+    }
+});
+
+test('浏览器回退时按原生世界凭据恢复原生日志，不写入浏览器城图', async () => {
+    const f = repository();
+    const id = await f.commitImport();
+    const db = new IDBFactory();
+    const api = f.restart(db, {isNative: () => false});
+    await api.resumePackImports(id);
+    assert.equal(JSON.parse(f.rows.get(f.cityKey)).v, 2);
+    assert.ok(!(await db.databases()).some(x => x.name === 'world-atlas-city-layouts-v3'));
+    assert.equal(api.pendingLayout(f.key), false);
+});
+
+test('释放租约失败保留成功结果及操作本身的错误', async (t) => {
+    const transaction = IDBDatabase.prototype.transaction;
+    let remaining = Infinity;
+    t.mock.method(IDBDatabase.prototype, 'transaction', function (...args) {
+        if (--remaining === 0) throw Error('connection closed');
+        return transaction.apply(this,args);
+    });
+    const make = () => repository({indexedDB:new IDBFactory()}).api;
+    assert.equal(await make().withStorageLease(async () => { remaining=2; return 7; }), 7);
+    await assert.rejects(make().withStorageLease(async () => { remaining=1; throw Error('original'); }), /original/);
 });

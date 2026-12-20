@@ -210,8 +210,7 @@ test('发布包装文件随任务提交，失败重试可复用，读取不会�
     assert.equal((await lib.collect([], true)).bytes, 7);
 });
 
-test('Android 无 Web Locks 时保守保留超出导航期限的收据', async () => {
-    const { lib, open } = page();
+async function publishAndroid(lib) {
     const a = pkg();
     await stage(lib);
     await lib.commit(data(await lib.load(), a), 0, 'a');
@@ -223,6 +222,12 @@ test('Android 无 Web Locks 时保守保留超出导航期限的收据', async (
         files: a.files
     };
     await lib.publish(item, 1, 'launch');
+    return item;
+}
+
+test('Android 无 Web Locks 时保守保留超出导航期限的收据', async () => {
+    const { lib, open } = page();
+    const item = await publishAndroid(lib);
     await put(await open(), 'lease/navigation/' + item.mountId, { mountId: item.mountId, expires: 0 });
     await lib.collect([], true);
     assert.equal((await lib.receipt(item.mountId)).manifestDigest, item.manifestDigest);
@@ -258,17 +263,7 @@ for (const [label, locks] of [['跨版本替身', sharedLocks()], ...(nativeLock
             }
         });
         const other = page(indexedDB, { navigator: { locks } }).lib;
-        const a = pkg();
-        await stage(lib);
-        await lib.commit(data(await lib.load(), a), 0, 'a');
-        const item = {
-            platform: 'android',
-            mountId: sha('android'),
-            manifestDigest: sha('receipt'),
-            packages: [a.ref],
-            files: a.files
-        };
-        await lib.publish(item, 1, 'launch');
+        const item = await publishAndroid(lib);
         await lib.holdAndroidSession();
         await put(await open(), 'lease/navigation/' + item.mountId, { mountId: item.mountId, expires: 0 });
         await other.collect([], true);

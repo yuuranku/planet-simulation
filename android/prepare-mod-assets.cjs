@@ -23,7 +23,8 @@ function inject(html, page) {
 }
 
 function prepare(root) {
-    if (!path.resolve(root).startsWith(path.resolve(__dirname, 'build') + path.sep))
+    const relative = path.relative(path.resolve(__dirname, 'build'), path.resolve(root));
+    if (!relative || relative === '..' || relative.startsWith('..' + path.sep) || path.isAbsolute(relative))
         throw Error('需要 Android 构建副本');
     const catalog = buildCatalog(root);
     const source = JSON.parse(fs.readFileSync(path.join(root, 'mod-catalog.json'), 'utf8'));

@@ -47,7 +47,7 @@ final class ModResponse {
         try {
             while (first > 0) {
                 long count = in.skip(first);
-                if (count == 0) {
+                if (count <= 0) {
                     if (in.read() < 0) throw new EOFException();
                     count = 1;
                 }
@@ -70,6 +70,7 @@ final class ModResponse {
                 return count;
             }
             @Override public long skip(long count) throws IOException {
+                if (count <= 0 || left == 0) return 0;
                 long skipped = super.skip(Math.min(left, count));
                 left -= skipped;
                 return skipped;

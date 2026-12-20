@@ -843,7 +843,7 @@ public final class MainActivity extends Activity {
                     .setOnDismissListener(d -> handlingBack = false).show();
         };
         current.evaluateJavascript("typeof window.__androidBack === 'function' && window.__androidBack() === true", callback);
-        if (mount != null) current.postDelayed(() -> callback.onReceiveValue("false"), 1500);
+        current.postDelayed(() -> callback.onReceiveValue("false"), 1500);
     }
     @Override protected void onDestroy() {
         stopTransfer(false);

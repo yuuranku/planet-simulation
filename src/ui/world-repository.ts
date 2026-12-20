@@ -1932,13 +1932,14 @@ interface WorldRepositoryScope {
         } finally {
             verifyLease = undefined;
             clearInterval(timer);
-            await renew('exit');
+            try { await renew('exit'); } catch { /* 连接关闭时等待租约自然过期，不覆盖操作结果。 */ }
         }
     }
 
     // 单向导入日志。只有主存档中的 importId 能证明本次世界已提交。
     type Layout = { worldId: string; cityId: string; record: Record<string, unknown> };
-    type LayoutDelta = { target: Layout; original: string[] };
+    type LayoutHashes = { native?: string; live?: string; repo?: string };
+    type LayoutDelta = { target: Layout; original: LayoutHashes | string[] };
     type ImportJournal = { id: string; backend: NativeBackend; directory?: string; prior?: string; key: string; personal: boolean; hashes: string[] };
     const importPrefix = 'pack-import/';
     const blockedWorlds = new Set<string>();
@@ -1977,10 +1978,10 @@ interface WorldRepositoryScope {
     }
 
     // 同一批只打开一次旧城图库，原生键表也只读一次。每个副本单独比对和提交。
-    async function layoutBatch(native: boolean) {
+    async function layoutBatch(native: boolean, mirror = true) {
         const keys = native ? new Set(await strictNativeKeys('city-layouts')) : undefined;
-        const live = G.indexedDB ? await openLegacyCityDb() : null;
-        const repo = G.indexedDB ? await openDb() : null;
+        const live = mirror && G.indexedDB ? await openLegacyCityDb() : null;
+        const repo = mirror && G.indexedDB ? await openDb() : null;
         const stores: [IDBDatabase,string][] = live && repo ? [[live,'layouts'], [repo,'cityLayouts']] : [];
         if (!stores.length && !native) throw Error('当前后端无法保存城市布局');
         const nativeValue = async (key:string) => {
@@ -2001,7 +2002,14 @@ interface WorldRepositoryScope {
             const {raw,hashes} = await read(key);
             if (hashes.every(h => h === expected)) return;
             const conflict = () => Error('正在恢复布局，城图已被其他窗口修改，已保留现场');
-            if (hashes.length !== original.length || hashes.some((h,n) => h !== expected && h !== original[n])) throw conflict();
+            // 旧日志按 live、repo、native 排列。原生导入只以原生记录判定冲突，
+            // 不同浏览器的镜像可能不存在或尚未同步。写镜像时仍逐项复核本次读取的值。
+            const prior = Array.isArray(original)
+                ? native ? {native: original[original.length-1]} : {live: original[0], repo: original[1]}
+                : original;
+            const changed = (hash:string, before?:string) => hash !== expected && hash !== before;
+            if (native ? changed(hashes[stores.length], prior.native)
+                : changed(hashes[0], prior.live) || changed(hashes[1], prior.repo)) throw conflict();
             await assertWritable();
             for (const [n,[db,name]] of stores.entries()) {
                 if (hashes[n] === expected) continue;
@@ -2058,9 +2066,10 @@ interface WorldRepositoryScope {
                     (item.record['cityId'] !== undefined && item.record['cityId'] !== item.cityId)) throw Error('城图布局无效、归属不符或重复');
                 ids.add(item.cityId);
                 const target = {worldId, cityId: item.cityId, record: {...item.record, worldId, cityId: item.cityId}};
-                const original = (await batch.read(JSON.stringify([worldId,item.cityId]))).hashes;
+                const {hashes: before} = await batch.read(JSON.stringify([worldId,item.cityId]));
                 const expected = await sha256Hex(JSON.stringify(target.record));
-                if (original.every(hash => hash === expected)) continue;
+                if (before.every(hash => hash === expected)) continue;
+                const original:LayoutHashes = native ? {native: before[before.length-1]} : {live: before[0], repo: before[1]};
                 const text = JSON.stringify({target, original});
                 await writeJournal(prefix + hashes.length, text, native);
                 hashes.push(await sha256Hex(text));
@@ -2083,7 +2092,10 @@ interface WorldRepositoryScope {
     async function resumeSources(backend: NativeBackend, sources: boolean[], requireId?: string, worldKey?: string) {
         let verified = false;
         const failures: string[] = [];
+        const failedKeys = new Set<string>();
         for (const source of sources) {
+            const sourceBackend = source ? await detectBackend() : 'none';
+            if (source && sourceBackend === 'none') throw Error('无法确认原生存储，请重新打开游戏');
             const keys = source ? await strictNativeKeys('meta') : await getAllKeys('meta');
             const staged = keys.filter((key): key is string => typeof key === 'string' && key.startsWith(importPrefix));
             // 调用方持有世界写锁。清单在最后写入、最先移除，因此无清单的编号块
@@ -2108,12 +2120,13 @@ interface WorldRepositoryScope {
                     if (key !== prefix + 'manifest' || !j.key || !Array.isArray(j.hashes) || !j.hashes.length ||
                         !j.hashes.every(hash => HASH_RE.test(hash))) throw Error('导入恢复清单损坏');
                     if (j.directory !== undefined && j.directory !== directory) throw Error('存档位置不符，已保留布局日志');
-                    const proof = await readProof(j.key,j.personal,backend);
+                    const proof = await readProof(j.key,j.personal,sourceBackend);
                     const saved = proof.ids.includes(j.id);
-                    if (!saved && (j.id === requireId || j.backend !== backend || !j.prior || proof.digest !== j.prior))
+                    if (!saved && (j.id === requireId || j.backend !== sourceBackend || !j.prior || proof.digest !== j.prior))
                         throw Error('存档凭据已变更或无法确认，已保留日志');
                     if (saved) {
-                        const batch = await layoutBatch(source);
+                        // 浏览器回退时，本地城图属于浏览器主库，不用原生日志覆盖它。
+                        const batch = await layoutBatch(source, !source || backend !== 'none');
                         try {
                             for (const [i,hash] of j.hashes.entries()) {
                                 const text = await readJournal(prefix + i,source);
@@ -2130,9 +2143,9 @@ interface WorldRepositoryScope {
                     await removeJournal([key], source);
                     await removeJournal(j.hashes.map((_,i)=>prefix+i),source);
                     if (j.id === requireId) verified = saved;
-                    blockedWorlds.delete(j.key);
+                    if (!failedKeys.has(j.key)) blockedWorlds.delete(j.key);
                 } catch (error) {
-                    if (affected) blockedWorlds.add(affected);
+                    if (affected) { failedKeys.add(affected); blockedWorlds.add(affected); }
                     const reason = error instanceof Error ? error.message : String(error);
                     failures.push(affected ? '世界 ' + affected + '：' + reason : reason);
                 }

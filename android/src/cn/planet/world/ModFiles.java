@@ -329,10 +329,12 @@ final class ModFiles implements Closeable {
                 in.mark(4);
                 int first = in.read();
                 if (first == '!' && in.read() == '-' && in.read() == '-') {
-                    int a = 0, b = 0;
+                    // Match the same abrupt empty and --!> endings as nativeHead.
+                    int a = 0, b = 0, c = 0, length = 0;
                     while ((ch = in.read()) != -1) {
-                        if (a == '-' && b == '-' && ch == '>') break;
-                        a = b; b = ch;
+                        if (ch == '>' && (length == 0 || length == 1 && c == '-'
+                                || b == '-' && c == '-' || a == '-' && b == '-' && c == '!')) break;
+                        a = b; b = c; c = ch; length++;
                     }
                     continue;
                 }

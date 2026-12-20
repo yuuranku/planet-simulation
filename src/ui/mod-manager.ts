@@ -118,7 +118,7 @@
     }
     const same=(b:Binding|undefined)=>b?.codeKey===running?.codeKey&&b?.packages.length===running?.packages.length&&
         (!b||b.packages.every((p,i)=>p.content===running?.packages[i].content&&key(p)===key(running.packages[i])));
-    const vanilla=()=> (parent as Window & {__modVanilla:()=>void}).__modVanilla();
+    const vanilla=()=> (parent as Window & {__modVanilla:()=>void|Promise<void>}).__modVanilla();
     async function requireInstalled(required:Binding){
         const found:CodePackage[]=[],missing:Ref[]=[];
         for(const ref of required.packages){
@@ -153,21 +153,28 @@
     }
     // Android 每次导航重建 WebView。只交接短时定位信息，不能以此代替启动授权或复核文件。
     const transferKey='planet-world-transfer';
-    const transferStore=()=> (parent as Window & {AndroidDownload?:unknown}).AndroidDownload?localStorage:sessionStorage;
+    function transferStore(){
+        try { return (parent as Window & {AndroidDownload?:unknown}).AndroidDownload?localStorage:sessionStorage; }
+        catch { return undefined; }
+    }
     const transferTTL=600000;
     async function consumeWorld(){
-        const storage=transferStore(), raw=storage.getItem(transferKey);
-        if(!raw)return;
-        storage.removeItem(transferKey);
+        let item:unknown;
+        try {
+            const storage=transferStore(), raw=storage?.getItem(transferKey);
+            if(!storage||!raw)return;
+            storage.removeItem(transferKey);
+            item=JSON.parse(raw);
+        } catch { return; }
         await ready;
-        const item:unknown=JSON.parse(raw);
         if(!record(item))return;
         const expires=item['expires'],hash=item['hash'],digest=item['digest'];
         if(typeof expires!=='number'||expires<=Date.now()||expires>Date.now()+transferTTL||
             item['next']!==(binding()?.codeKey??''))return;
         if(typeof hash==='string'&&/^#[^#\r\n]+$/.test(hash)&&!mount)return {hash};
         if(typeof digest!=='string'||!/^[a-f0-9]{64}$/.test(digest))return;
-        const codeMount=worldBinding(item);
+        let codeMount:Binding|undefined;
+        try { codeMount=worldBinding(item); } catch { return; }
         if(mount&&!same(codeMount))return;
         return {digest,expires,codeMount};
     }
@@ -180,13 +187,19 @@
         if(running&&!parent.confirm('当前正在运行代码模组。是否返回原版继续切换？'))throw Error('已取消切换');
         if(!running&&!required)throw Error('世界引用无效');
         const pending=digest||running&&hash?JSON.stringify({hash,digest,expires,codeMount:required,next:running?'':required?.codeKey}):'';
-        if(pending)transferStore().setItem(transferKey,pending);
+        const storage=pending?transferStore():undefined;
+        if(pending){
+            if(!storage)throw Error('无法暂存世界信息，请允许本地存储后重试');
+            try { storage.setItem(transferKey,pending); }
+            catch { throw Error('无法暂存世界信息，请检查存储权限和剩余空间后重试'); }
+        }
         try{
-            if(running)vanilla();
+            if(running)await vanilla();
             else await G.ModLaunch.restore(required!,hash);
             return true;
         }catch(error){
-            if(pending&&transferStore().getItem(transferKey)===pending)transferStore().removeItem(transferKey);
+            try { if(storage&&storage.getItem(transferKey)===pending)storage.removeItem(transferKey); }
+            catch { /* 保留原始导航错误，交接记录将在到期后失效。 */ }
             throw error;
         }
     }
@@ -437,11 +450,16 @@
         await backup(plain,code,active());
         message('组合已导出。世界文件需单独备份。'+warning);
     }
-    el('#mcReport').onclick=()=>download('mod-report',{
-        game:version,build:lastPlan?.catalog.build??runningBuild,selected:active(),installed:[...state.packages.map(key),...codes().map(p=>key(p.ref))],
-        codePackages:codes().map(p=>p.ref),running:binding(),missingRefs,plan:lastPlan?.plan,
-        candidates:chosen().map(p=>({ref:p.ref,requires:p.manifest.requires,replace:p.manifest.replace})),status:el('footer').textContent
-    });
+    el('#mcReport').onclick=()=>{
+        try {
+            if(receiptError)return download('mod-report',{game:version,error:detailOf(receiptError)});
+            download('mod-report',{
+                game:version,build:lastPlan?.catalog.build??runningBuild,selected:active(),installed:[...state.packages.map(key),...codes().map(p=>key(p.ref))],
+                codePackages:codes().map(p=>p.ref),running:binding(),missingRefs,plan:lastPlan?.plan,
+                candidates:chosen().map(p=>({ref:p.ref,requires:p.manifest.requires,replace:p.manifest.replace})),status:el('footer').textContent
+            });
+        } catch(e){error(e);}
+    };
     el('#mcExport').onclick=()=>perform('正在构建组合备份…',exportProfile);
     async function withReferences<T>(fn:(refs:string[])=>Promise<T>){
         await G.WorldStore.init();
@@ -466,7 +484,7 @@
         });
         message('已移除 '+result.count+' 个文件，释放 '+size(result.bytes));
     });
-    el('#mcExit').onclick=vanilla;
+    el('#mcExit').onclick=async()=>{try{await vanilla();}catch(e){error(e);}};
     el('#mcPreview').onclick=()=>perform('正在核对依赖和发布目录…',async()=>{
         const {plain,code}=validateSelection();
         const lines=['声明式加载顺序 · '+(plain.map(key).join(' → ')||'无')];
@@ -717,8 +735,10 @@
             if(!panel.open)panel.showModal();
             error(e);
             el('#mcRaw').hidden=false;
+            el('#mcReload').disabled=!!receiptError;
+            el('#mcReport').disabled=false;
             el('#mcExit').hidden=!mount;
-            panel.querySelectorAll?.<HTMLInputElement>('button:not(#mcClose):not(#mcHelp):not(#mcExit):not(#mcRaw):not(#mcReload),input,select').forEach(b=>b.disabled=true);
+            panel.querySelectorAll?.<HTMLInputElement>('button:not(#mcClose):not(#mcHelp):not(#mcExit):not(#mcRaw):not(#mcReload):not(#mcReport),input,select').forEach(b=>b.disabled=true);
         }finally{opening=false;}
     };
     panel.addEventListener('cancel',e=>{if(panel.inert){cancelExport=true;e.preventDefault();}});
@@ -745,6 +765,7 @@
         message('已合并当前组合与模组包。其他窗口的组合均保留，请检查副本后保存。');
     });
     el('#mcReload').onclick=()=>perform('重新读取组合…',async()=>{
+        if(receiptError)throw receiptError;
         if(dirty&&!confirm('重新载入将丢弃草稿。请先用“导出组合”备份当前选择，确定重新载入？'))return message('已保留草稿');
         await refresh();
         discard();
@@ -857,6 +878,7 @@
         return addProfile(draft,profile.order);
     }
     async function importFile(f:File){
+        if(receiptError)throw receiptError;
         const draft=structuredClone(state);
         let focus:string|null=null,warning='',diagnostic='';
         const blocks=new Map<string,Blob>();
@@ -939,6 +961,7 @@
     }
     el('#mcBackup').onclick=()=>perform('准备备份…',async()=>downloadUpgrade());
     async function save(start:boolean){
+        if(receiptError)throw receiptError;
         const {plain,code}=validateSelection();
         if(start&&!code.length&&!mount)throw Error('请选择代码组合');
         if(code.length)try{checkBudget(plain,code,active());}catch(e){
@@ -966,7 +989,7 @@
         count();
         if(start&&mount){
             message('已保存，正在返回原版。新组合需在原版页面确认启动。');
-            vanilla();
+            await vanilla();
         }else if(start&&plan){
             render(false);
             message('已保存，正在准备启动…');

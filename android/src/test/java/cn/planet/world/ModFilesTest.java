@@ -101,6 +101,13 @@ public final class ModFilesTest {
         }
     }
 
+    private void assertRejectedPage(String html) throws Exception {
+        byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
+        try (ModFiles m = read(receipt("index.html", bytes))) {
+            assertThrows(IOException.class, () -> send(m, bytes));
+        }
+    }
+
     @Test public void rawTextAndLanguageVariantsDoNotHideDuplicateSlots() throws Exception {
         String body = "<script data-doc='example src=/native-download.js '>for(let i=0; i<n; i++){} // don't <head>" + new String(new char[70000]).replace('\0','x')
                 + "</SCRIPT><style>/* <head> */</style>人口 < 100 don't <'";
@@ -109,19 +116,13 @@ public final class ModFilesTest {
             try (ModFiles m = read(receipt("index.html", data))) { send(m, data); }
         }
         for (String extra : new String[]{"<head>", "<script src='/native-download.js'></script>"}) {
-            byte[] data = (SLOT + body + extra).getBytes(StandardCharsets.UTF_8);
-            try (ModFiles m = read(receipt("index.html", data))) {
-                assertThrows(IOException.class, () -> send(m, data));
-            }
+            assertRejectedPage(SLOT + body + extra);
         }
     }
 
     @Test public void originalDownloadSlotRequiredExactlyOnce() throws Exception {
         for (String html : new String[]{"<head>", SLOT + SLOT, SLOT + "<head>", SLOT + "<script src='/native-download.js'></script>"}) {
-            byte[] bytes = html.getBytes(StandardCharsets.UTF_8);
-            try (ModFiles m = read(receipt("index.html", bytes))) {
-                assertThrows(IOException.class, () -> send(m, bytes));
-            }
+            assertRejectedPage(html);
         }
         byte[] valid = (SLOT + "<!--<head><script src='/native-download.js'></script>-->"
                 + "<script src='mods/demo/native-download.js'></script>native-download.js").getBytes(StandardCharsets.UTF_8);
@@ -191,6 +192,33 @@ public final class ModFilesTest {
             assertTrue(b.cached(b.files.get(0)));
             b.discard();
             assertFalse(new File(folder.getRoot(), ModFiles.sha(data)).exists());
+        }
+    }
+
+    @Test public void commentEndingsCannotHideAdditionalTags() throws Exception {
+        for (String end : new String[]{"<!-->", "<!--->", "<!-- note --!>", "<!---->"}) {
+            for (String tag : new String[]{"<head>", "<script src='/native-download.js'></script>"}) {
+                assertRejectedPage(SLOT + end + tag);
+            }
+        }
+    }
+
+    @Test public void negativeSkipCannotEscapeRange() throws Exception {
+        File file = folder.newFile();
+        Files.write(file.toPath(), new byte[]{1,2,3,4});
+        try (InputStream in = new ModResponse(new FileInputStream(file), 4, false, "bytes=1-2").body) {
+            assertEquals(0, in.skip(-1));
+            assertEquals(2, in.read());
+            assertEquals(1, in.skip(8));
+            assertEquals(0, in.skip(-2));
+            assertEquals(-1, in.read());
+        }
+        InputStream broken = new ByteArrayInputStream(new byte[]{1,2,3,4}) {
+            @Override public long skip(long n) { return -1; }
+        };
+        try (InputStream in = new ModResponse(broken, 4, false, "bytes=2-2").body) {
+            assertEquals(3, in.read());
+            assertEquals(-1, in.read());
         }
     }
 

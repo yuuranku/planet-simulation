@@ -203,6 +203,12 @@ function fixture() {
     };
 }
 
+async function launched() {
+    const f = fixture();
+    await f.launch();
+    return f;
+}
+
 test('子路径下的顶层、具名 iframe 和嵌套地球仅凭一次性 POST 启动', async () => {
     const f = fixture();
     const { get, message, network, post } = f;
@@ -230,8 +236,7 @@ test('子路径下的顶层、具名 iframe 和嵌套地球仅凭一次性 POST 
 });
 
 test('Worker 派生授权，冷恢复必须复核父链，不能复制票据或跨挂载使用', async () => {
-    const f = fixture();
-    await f.launch();
+    const f = await launched();
     const path = 'engine/worker.js';
     assert.equal((await f.get(path, 'unknown')).status, 403);
     assert.equal((await f.get(path, 's', { destination: 'worker' })).status, 403);
@@ -249,8 +254,7 @@ test('Worker 派生授权，冷恢复必须复核父链，不能复制票据或�
 });
 
 test('HEAD 不读正文，Range 支持首尾及越界，差分丢失绝不回源', async () => {
-    const f = fixture();
-    await f.launch();
+    const f = await launched();
     const path = 'mods/demo/data.txt';
     f.reads.length = 0;
     const head = await f.get(path, 's', { method: 'HEAD' });
@@ -286,8 +290,7 @@ test('HEAD 不读正文，Range 支持首尾及越界，差分丢失绝不回源
 });
 
 test('回源保持虚拟基址、查询串和条件头，忽略解压前长度，拒绝未登记路径', async () => {
-    const f = fixture();
-    await f.launch();
+    const f = await launched();
     const r = await f.get('engine/图.css?v=2', 's', { headers: { 'If-None-Match': '"tag"' } });
     assert.equal(r.url, '');
     assert.equal(r.headers.get('X-Tag'), 'ok');
@@ -329,8 +332,7 @@ test('恢复时拒绝目录或收据漂移、篡改脚本和越权路径', async
 });
 
 test('长时间无请求时仅根窗口能续期，已过期的授权不能复活', async () => {
-    const f = fixture();
-    await f.launch();
+    const f = await launched();
     const { ticket } = await f.message('s', 'engine');
     await f.post('engine/index.html', ticket, 'e', 'iframe');
     const lease = 'lease/client/e';
@@ -345,8 +347,7 @@ test('长时间无请求时仅根窗口能续期，已过期的授权不能复�
 });
 
 test('BFCache 复核与根窗口撤销令关联窗口失效', async () => {
-    const f = fixture();
-    await f.launch();
+    const f = await launched();
     assert.ok((await f.message('s', null, 'mod-resume')).ok);
     const { ticket } = await f.message('s', 'engine');
     await f.post('engine/index.html', ticket, 'e', 'iframe');
@@ -358,8 +359,7 @@ test('BFCache 复核与根窗口撤销令关联窗口失效', async () => {
 });
 
 test('旧 If-Range、列表条件请求、等长损坏和失败的另一窗口均有明确结果', async () => {
-    const f = fixture();
-    await f.launch();
+    const f = await launched();
     const file = f.files[2];
     assert.equal((await f.get(file.path, 's', { headers: { Range: 'bytes=0-1', 'If-Range': '"old"' } })).status, 200);
     for (const value of ['*', '"old", W/"' + file.digest + '"']) {
@@ -372,16 +372,14 @@ test('旧 If-Range、列表条件请求、等长损坏和失败的另一窗口�
     assert.equal((await f.get(file.path)).status, 403);
 });
 test('票据核销必须保持签发窗口存活', async () => {
-    const f = fixture();
-    await f.launch();
+    const f = await launched();
     const { ticket } = await f.message('s', 'engine');
     f.clients.delete('s');
     assert.equal((await f.post('engine/index.html', ticket, 'e', 'iframe')).status, 403);
 });
 
 test('原版分块复用已验证字节和同一 ETag', async () => {
-    const f = fixture();
-    await f.launch();
+    const f = await launched();
     const etag = (await f.get('earth.bin')).headers.get('ETag');
     assert.equal(etag, '"' + hash('original') + '"');
     for (const start of [0, 2, 4]) {
@@ -393,8 +391,7 @@ test('原版分块复用已验证字节和同一 ETag', async () => {
 });
 
 test('冷恢复并发只校验一轮，小范围读取仍能发现内容损坏', async () => {
-    const f = fixture();
-    await f.launch();
+    const f = await launched();
     f.restart();
     f.reads.length = f.network.length = 0;
     const responses = await Promise.all(Array.from({ length: 12 }, () => f.get('engine/worker.js')));
@@ -409,4 +406,36 @@ test('冷恢复并发只校验一轮，小范围读取仍能发现内容损坏',
     assert.deepEqual(f.digests, [10]);
     f.records.set('blob/' + file.digest, new Blob(['9876543210']));
     assert.equal((await read()).status, 403);
+});
+
+test('旧服务仍激活时等待新版本安装，只有持续等待才提示关闭其他窗口', async () => {
+    const nav = readFileSync(join(__dirname, '../site/app/mod-navigation.js'), 'utf8');
+    const location = new URL(base);
+    const active = new Function('location','URL','window','navigator','setTimeout','clearTimeout',
+        nav.slice(nav.indexOf('    const match'),nav.indexOf('    async function request(')) + '\nreturn active;');
+    for (const state of ['activated','installed','redundant']) {
+        const sw = new EventTarget();
+        sw.state = 'installing';
+        const reg = { active:{state:'activated'}, installing:sw };
+        const serviceWorker = { register:async()=>reg };
+        const timers = new Map();
+        const pending = active(location, URL, {}, {serviceWorker}, (fn,n)=>{timers.set(n,fn);return n;}, n=>timers.delete(n))();
+        await Promise.resolve();
+        assert.equal(timers.has(1500), false);
+        reg.installing = null;
+        reg.waiting = sw;
+        sw.state = 'installed';
+        sw.dispatchEvent(new Event('statechange'));
+        if (state === 'installed') {
+            timers.get(1500)();
+            await assert.rejects(pending,/关闭其他模组窗口/);
+        } else {
+            reg.waiting = null;
+            sw.state = state;
+            sw.dispatchEvent(new Event('statechange'));
+            if (state === 'activated') assert.equal(await pending,sw);
+            else await assert.rejects(pending,/不支持/);
+        }
+        assert.equal(timers.size,0);
+    }
 });

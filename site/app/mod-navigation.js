@@ -21,19 +21,29 @@
             return worker;
         }
         const reg = await navigator.serviceWorker.register(new URL('__mods/sw.js', base), { updateViaCache: 'none' });
-        if (reg.active && (reg.installing || reg.waiting))
-            throw Error('模组服务正在升级，请关闭其他模组窗口后重新启动');
-        const sw = reg.active || reg.installing || reg.waiting;
+        // 更新时旧 worker 仍可用。先等新版本自动激活，避免误用旧协议。
+        const sw = reg.installing || reg.waiting || reg.active;
         if (!sw) throw Error(unavailable);
         if (sw.state !== 'activated')
             await new Promise((resolve, reject) => {
-                const timer = setTimeout(() => reject(Error('模组挂载服务启动超时')), 15000);
-                function check() {
-                    if (!['activated', 'redundant'].includes(sw.state)) return;
+                let waiting;
+                const timer = setTimeout(() => finish(Error('模组挂载服务启动超时')), 15000);
+                function finish(error) {
                     sw.removeEventListener('statechange', check);
                     clearTimeout(timer);
-                    if (sw.state === 'activated') resolve();
-                    else reject(Error(unavailable));
+                    clearTimeout(waiting);
+                    if (error) reject(error);
+                    else resolve();
+                }
+                function check() {
+                    if (sw.state === 'activated') return finish();
+                    if (sw.state === 'redundant') return finish(Error(unavailable));
+                    if (sw.state === 'installed' && !waiting) {
+                        waiting = setTimeout(() => {
+                            if (reg.waiting === sw && reg.active && reg.active !== sw && sw.state === 'installed')
+                                finish(Error('模组服务正在升级，请关闭其他模组窗口后重新启动'));
+                        }, 1500);
+                    }
                 }
                 sw.addEventListener('statechange', check);
                 check();

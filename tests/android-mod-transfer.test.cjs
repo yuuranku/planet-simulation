@@ -129,3 +129,24 @@ test('Android accepts optional language and ignores raw text without masking a s
     assert.throws(() => inject('<!doctype html><html lang=""><head>'));
     assert.throws(() => inject(' '.repeat(4000) + '<!doctype html><html><head>'));
 });
+
+test('短注释和异常结束符不能隐藏重复下载桥或 head', () => {
+    const head = '<!doctype html><html><head>';
+    for (const end of ['<!-->', '<!--->', '<!-- note --!>', '<!---->']) {
+        for (const tag of ['<head>', '<script src="/native-download.js"></script>'])
+            assert.throws(() => inject(head + end + tag), /下载槽/);
+    }
+    assert.doesNotThrow(() => inject(head + '<!-- <head> --!><title>test</title>'));
+});
+
+test('Android 构建只允许 build 子目录，Windows 盘符大小写不影响检查', () => {
+    const { prepare } = require('../android/prepare-mod-assets.cjs');
+    const root = path.resolve(__dirname, '../android/build');
+    for (const outside of [root, path.dirname(root), root + '-other', path.join(root,'../site')])
+        assert.throws(() => prepare(outside), /构建副本/);
+    if (process.platform === 'win32' && /^[A-Za-z]:/.test(root)) {
+        const drive = root[0] === root[0].toLowerCase() ? root[0].toUpperCase() : root[0].toLowerCase();
+        const missing = path.join(drive + root.slice(1), 'missing-' + process.pid + '-' + Date.now());
+        assert.throws(() => prepare(missing), { code: 'ENOENT' });
+    }
+});

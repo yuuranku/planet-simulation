@@ -2,6 +2,10 @@
 
 星球推演是一款可以离线使用的架空世界生成器。给它一颗随机种子，或亲手画出第一块陆地，就能从山脉和河流开始，推演气候、居民、文明与国家的历史。你可以在三维地球上看四季变化，沿时间轴追溯一座城的兴衰，再放大到街区，看河道、桥梁和院落。
 
+## 模组管理与开发
+
+在支持模组的版本中，从首页「模组管理」导入组合。参阅[制作规范与发布手册](docs/mod规范与发布手册.md)、[玩家指南](docs/mod管理器使用指南.md)、[制作教程](docs/mod制作入门教程.md)和[字段与预设速查](docs/mod接口与字段速查.md)。
+
 ## 当前版本
 
 **[星球推演 1.7.11 · 地图缩放瓦片加载与海岸等高线清晰度优化](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11)**
@@ -50,9 +54,9 @@
 
 | 平台 | 使用方法 |
 | --- | --- |
-| [Windows / macOS / Linux 单文件版（主线）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10) | 下载单个 `planet-server-<版本>-<系统>-<架构>[.exe]` 直接运行（macOS 未签名首次需右键「打开」），自动释放资源并打开浏览器。 |
-| [Windows / macOS / Linux 完整包 ZIP（备用）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.10) | 完整解压 `planet-simulation-<版本>-<系统>-<架构>.zip`，直接运行目录内的 `planet-server[.exe]`，使用期间保留启动窗口。 |
-| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/download/v1.7.10/planet-simulation-1.7.10-android.apk) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
+| [Windows / macOS / Linux 单文件版（主线）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11) | 下载单个 `planet-server-<版本>-<系统>-<架构>[.exe]` 直接运行（macOS 未签名首次需右键「打开」），自动释放资源并打开浏览器。 |
+| [Windows / macOS / Linux 完整包 ZIP（备用）](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11) | 完整解压 `planet-simulation-<版本>-<系统>-<架构>.zip`，直接运行目录内的 `planet-server[.exe]`，使用期间保留启动窗口。 |
+| [Android 8.0 及以上](https://github.com/yuuranku/planet-simulation/releases/tag/v1.7.11) | 安装 APK。默认横屏，支持左右翻转。首页右上角打开「摄像头条」可在挖孔一侧留黑边，关闭后恢复全屏。 |
 
 **更新前请先导出重要存档和资料库。** Windows 版默认端口从 `18860` 改为 `18971`，旧版世界不会自动出现在新端口的列表中。请在旧版导出世界文件，再到新版总览选择「导入存档」。Android 版沿用上一版的包名和签名，建议直接覆盖安装，避免卸载时清除本地数据。
 

@@ -52,6 +52,7 @@ site/engine/core/military.js
 site/engine/core/history/wonders.js
 site/engine/core/history/apply.js
 site/engine/core/naming.js
+site/engine/core/mod-manifest.js
 site/engine/core/noise-core.js
 site/engine/globe/globe-bundle.js
 site/engine/town/archipelago-shelf.js
@@ -139,6 +140,7 @@ site/engine/app/parts/
 site/engine/app/compo-map.js
 site/engine/app/icons.js
 site/engine/app/config.js
+site/engine/app/mod-manager.js
 site/engine/app/home.js
 site/engine/app/military-panel.js
 site/engine/app/military-map.js

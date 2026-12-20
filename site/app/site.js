@@ -115,11 +115,18 @@
             bootReject = reject;
             bootTimer = setTimeout(() => failBoot('地图引擎未响应，请重试。'), 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1711r8' + worldHash;
+            engine.src = 'engine/index.html?v=1711mods4' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
     }
+    $('openNativeMods').onclick = async () => {
+        if (job || progress.active) return toast('请等本次推演完成。');
+        try {
+            await ensureEngine();
+            if (!job && !progress.active && !sheet) await engine.contentWindow.NativeMods.open();
+        } catch(e) { toast('模组中心暂不可用 · '+e.message); }
+    };
     function failBoot(message) {
         if (ready || !bootPromise)
             return;
@@ -185,7 +192,20 @@
         $('sbCode').textContent = info.code + '·' + (mode === 'map' ? codeOf(topicGroups, topic) : mode === 'edit' ? codeOf(editGroups, step) : 'T');
         $('worldStats').textContent = draft ? draft.name : world?.summary || '';
     }
+    function syncWorldTheme(theme) {
+        for (const [element, property, color] of [
+            [document.documentElement, '--accent', theme?.accent],
+            [$('currentName'), 'color', theme?.titleColor],
+            [$('drawerWorld'), 'color', theme?.titleColor],
+            [$('worldStats'), 'color', theme?.statsColor]
+        ]) {
+            if (typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color))
+                element.style.setProperty(property, color, 'important');
+            else element.style.removeProperty(property);
+        }
+    }
     function render() {
+        syncWorldTheme(draft ? null : (world || latestRecord())?.theme);
         const state = phase();
         shell.dataset.mode = mode;
         shell.dataset.engine = state;
@@ -492,7 +512,7 @@
         }
         box.replaceChildren(...rows.map((r, i) => {
             const date = r.updated ? new Date(r.updated).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-            const meta = [r.seed != null ? 'SEED ' + r.seed : '', date, r.summary || ''].filter(Boolean).join(' · ');
+            const meta = [r.seed != null ? 'SEED ' + r.seed : '', date, r.mods?.join(' / '), r.summary || ''].filter(Boolean).join(' · ');
             const thumb = withThumb ? el('span', { class: 'thumb', 'aria-hidden': 'true' }) : null;
             if (thumb && r.thumb)
                 thumb.style.backgroundImage = `url("${r.thumb}")`;
@@ -1542,6 +1562,12 @@
                 if (!storageBusy) stDlg.close();
                 return true;
             }
+            const dialog = document.querySelector('dialog[open]');
+            if (dialog) {
+                if (dialog.dispatchEvent(new Event('cancel', {cancelable:true})) && dialog.open)
+                    dialog.close();
+                return true;
+            }
             if (uiHidden) {
                 setUiHidden(false);
                 return true;
@@ -1576,6 +1602,7 @@
         if (event.isComposing)
             return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+            if (document.querySelector('dialog[open]')) return;
             event.preventDefault();
             shortcuts('search');
             return;

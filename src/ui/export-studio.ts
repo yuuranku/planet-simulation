@@ -150,7 +150,7 @@
             central.push(ch, name);
             offset += 30 + name.length + f.size;
         }
-        const cdSize = central.reduce((s: number, p: any) => s + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+        const cdSize = central.reduce((s: number, p: { byteLength: number }) => s + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
         end.setUint32(0, 0x06054b50, true);
         end.setUint16(8, files.length, true);
         end.setUint16(10, files.length, true);
@@ -927,7 +927,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711r8');
+        const worker = new Worker('app/export-worker.js?build=1711mods4');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {

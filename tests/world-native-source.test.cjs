@@ -283,6 +283,15 @@ test("真实 Go 服务跨端口实测：首次搬运+逐项校验 -> 存世界/�
     });
     await waitForPing(urlA);
 
+    // A second process must not be able to commit stale data through another origin.
+    fs.writeFileSync(portFile, String(portB), "utf8");
+    const blocked = require("node:child_process").spawnSync(binPath, ["-site", path.join(root, "site"), "-no-browser"], {
+        env: { ...process.env, PLANET_WORLD_DATA: dataDir }, encoding: "utf8", timeout: 8000
+    });
+    assert.equal(blocked.status, 1, String(blocked.error || blocked.stdout));
+    assert.match(blocked.stdout, /存档目录正在使用或不可写/);
+    assert.equal(fs.readFileSync(portFile, "utf8"), String(portB));
+
     // 预置端口 A 的浏览器旧库数据（世界 + 原图 + 城市布局）
     const sharedBytes = Buffer.from("shared-map-png-bytes-123456");
     const sharedHash = sha256(sharedBytes);

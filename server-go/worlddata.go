@@ -298,17 +298,20 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 			if e.IsDir() || !strings.HasSuffix(e.Name(), ".json") {
 				continue
 			}
+			// Keep healthy records visible, but never let cleanup mistake a partial inventory for a complete one.
 			data, err := os.ReadFile(filepath.Join(dir, e.Name()))
-			if err != nil {
-				continue
+			var env struct {
+				Key   string  `json:"k"`
+				Value *string `json:"v"`
 			}
-			var env kvEnvelope
-			if json.Unmarshal(data, &env) != nil || env.Key == "" {
+			if err != nil || json.Unmarshal(data, &env) != nil || env.Key == "" || env.Value == nil || kvFileName(env.Key) != e.Name() {
+				w.Header().Set("X-Planet-Incomplete", "1")
 				continue
 			}
 			if includeValues {
-				raw, err := base64.StdEncoding.DecodeString(env.Value)
+				raw, err := base64.StdEncoding.DecodeString(*env.Value)
 				if err != nil {
+					w.Header().Set("X-Planet-Incomplete", "1")
 					continue
 				}
 				sum := sha256.Sum256(raw)

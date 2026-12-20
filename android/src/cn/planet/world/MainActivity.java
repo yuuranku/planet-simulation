@@ -305,9 +305,10 @@ public final class MainActivity extends Activity {
                     || !encoded.startsWith("/") || encoded.matches("(?i).*%(?:2f|5c|2e|25).*")) return missing();
             boolean mounted = session != null && encoded.startsWith(prefix);
             boolean template = encoded.startsWith("/__mods/base/");
-            String path = url.getPath().substring(mounted ? prefix.length() : template ? "/__mods/base/".length() : 1);
+            String path = ModFiles.decodePath(encoded.substring(mounted ? prefix.length() : template ? "/__mods/base/".length() : 1));
+            if (path == null) return missing();
             if (path.isEmpty() && !template) path = "index.html";
-            if (!ModFiles.validPath(path) || path.indexOf('\uFFFD') >= 0 || path.startsWith("__mods/")) return missing();
+            if (!ModFiles.validPath(path) || path.startsWith("__mods/")) return missing();
             InputStream stream = null;
             try {
                 ModFiles.Item item = mounted ? session.lookup(path) : null;

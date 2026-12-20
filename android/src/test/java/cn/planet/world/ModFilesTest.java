@@ -64,6 +64,15 @@ public final class ModFilesTest {
         assertThrows(IOException.class, () -> read(receipt(ADD, new byte[0]).put("platform", "web")));
     }
 
+    @Test public void resourcePathsDistinguishReplacementCharacterFromInvalidBytes() {
+        String path = ModFiles.decodePath("mods/demo/%EF%BF%BD+%e5%9f%8e.js");
+        assertEquals("mods/demo/\uFFFD+城.js", path);
+        assertTrue(ModFiles.validPath(path));
+        assertEquals("x\uFFFD.js", ModFiles.decodePath("x\uFFFD.js"));
+        for (String invalid : new String[]{"%", "%2", "%GG", "%ff", "%C0%AF", "%ED%A0%80", "%EF%BF", "%E2x%82%AC"})
+            assertNull(invalid, ModFiles.decodePath(invalid));
+    }
+
     @Test public void noPathAliases() {
         for (String path : new String[] {"", "/a", "x/", "x//a", "../x", "x/./z", "C:x", "x\\y", "%2F",
                 "a#b", "a?b", "x\ny", "e\u0301", "\uD800"}) assertFalse(path, ModFiles.validPath(path));

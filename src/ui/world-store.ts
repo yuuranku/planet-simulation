@@ -278,11 +278,12 @@ interface WorldStoreScope {
         if (initPromise)
             return initPromise;
         const ref: { p: Promise<void> | null } = { p: null };
-        const p = (async () => {
-            const repo = G.WorldRepository;
-            const nativeDetected = !!(repo && await repo.detectNative());
-            if (!nativeDetected && usedNative()) throw Error('原生存储暂不可用，已暂停读取旧备份，请检查服务后重新打开游戏');
-            if (nativeDetected) await repo?.captureDirectory?.();
+        const repo = G.WorldRepository;
+        async function initialize(nativeDetected: boolean) {
+            if (nativeDetected && repo) {
+                await repo.captureDirectory();
+                await repo.assertWritable();
+            }
             // 旧库不存在可以首次迁移，读取失败则只允许打开已确认的原生真源。
             let unreadable = false;
             const idbSnap = await openBrowserStore(nativeDetected, ref).catch((error: unknown) => {
@@ -299,6 +300,7 @@ interface WorldStoreScope {
                     earthSeed: idbSnap?.seed ?? null,
                     earthReference: idbSnap?.earthRef ?? null
                 });
+                await repo.assertWritable();
                 if (switched.active && switched.verified) {
                     const [rawWorlds, rawEarth, rawSeed] = await Promise.all([
                         (repo.strictNativeKV ?? repo.nativeGetKV)('world-store', 'worlds'),
@@ -317,9 +319,11 @@ interface WorldStoreScope {
                         initialSeed = parsedSeed;
                     } else {
                         initialSeed = idbSnap?.seed ?? builtinEarth().newSeed();
+                        await repo.assertWritable();
                         const seedOk = await repo.nativePutKV('world-store', 'earth-seed', JSON.stringify(initialSeed));
                         if (!seedOk) console.warn('[WorldStore] 原生地球种子写入失败，本次暂用内存值');
                     }
+                    await repo.assertWritable();
                     try { G.localStorage?.setItem(nativeHint, '1'); }
                     catch { /* 存储配额不足不影响已核验的原生存档 */ }
                     useNative = true;
@@ -339,6 +343,13 @@ interface WorldStoreScope {
             cache = fallbackSnap.worlds;
             committed = copy(cache);
             initialized = true;
+        }
+        const p = (async () => {
+            const nativeDetected = !!(repo && await repo.detectNative());
+            if (!nativeDetected && usedNative()) throw Error('原生存储暂不可用，已暂停读取旧备份，请检查服务后重新打开游戏');
+            // 在同一把目录锁内读取源库、迁移并初始化缓存，不能在等待锁前取快照。
+            if (nativeDetected && repo) return repo.withNativeInitLock(() => initialize(true));
+            return initialize(false);
         })();
         ref.p = p;
         p.catch(() => { if (initPromise === p) initPromise = null; });

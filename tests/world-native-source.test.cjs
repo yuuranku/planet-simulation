@@ -571,3 +571,30 @@ test("目录切换或租约被接替后旧窗口不可继续写入或释放新�
     }), /租约已失效/);
     assert.equal(meta.get(key), replacement);
 });
+
+test("首次迁移在盘点资源期间切换目录，不能将旧列表写入新目录", async () => {
+    const indexedDB = createFakeIndexedDB({
+        "planet-worlds-1.4.3": { state: [["worlds", [{ key: "browser-only" }]]] },
+    });
+    let currentDir = "A";
+    const writes = [];
+    const fetchImpl = async (url, init = {}) => {
+        if (url.endsWith("/ping")) return new Response("ok");
+        if (url.endsWith("/location")) return Response.json({ currentDir });
+        if (init.method === "PUT") {
+            writes.push([currentDir, url]);
+            return new Response(null, { status: 201 });
+        }
+        if (url.endsWith("/world-store/worlds")) return Response.json([{ key: currentDir }]);
+        if (url.endsWith("/blob")) {
+            currentDir = "B";
+            return Response.json([]);
+        }
+        if (/\/kv\/[^/]+$/.test(url)) return Response.json([]);
+        return new Response(null, { status: 404 });
+    };
+    const page = loadPageRuntime({ indexedDB, fetchImpl });
+    await assert.rejects(page.WorldStore.init(), /位置已改变/);
+    assert.equal(currentDir, "B");
+    assert.deepEqual(writes, []);
+});

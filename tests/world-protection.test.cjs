@@ -31,7 +31,7 @@ function repository(env = {}) {
         }
     };
     function restart() {
-        const window = { AndroidWorldData: bridge, indexedDB: env.indexedDB, localStorage: env.localStorage };
+        const window = { AndroidWorldData: bridge, indexedDB: env.indexedDB, localStorage: env.localStorage, WorldStore: env.WorldStore };
         const text = fs.readFileSync(path.resolve(__dirname, '../src/ui/world-repository.ts'), 'utf8');
         vm.runInNewContext(esbuild.transformSync(text, { loader: 'ts' }).code, {
             window,
@@ -434,4 +434,117 @@ test('storage generation tolerates denied access at startup but stops writes on 
     const reopened = restart();
     denied = true;
     await assert.rejects(reopened.assertWritable(), /切换存档目录/);
+});
+
+function bootStore(f, indexedDB, navigator = {}) {
+    const window = {
+        WorldRepository: f.restart(), indexedDB,
+        BuiltinEarth: { matches: () => false, newSeed: () => 7, record: {}, state: () => ({}) }
+    };
+    const text = fs.readFileSync(path.resolve(__dirname, '../src/ui/world-store.ts'), 'utf8');
+    vm.runInNewContext(esbuild.transformSync(text, { loader: 'ts' }).code, { window, console, navigator, Blob });
+    return window.WorldStore;
+}
+
+test('首次原生迁移先恢复浏览器中主世界已提交、城图未落盘的导入', async () => {
+    const indexedDB = new (require('fake-indexeddb').IDBFactory)();
+    const f = repository({ indexedDB, WorldStore: { isNative: () => false } });
+    f.bridge.ping = () => 'offline';
+    const browser = bootStore(f, indexedDB);
+    await browser.init();
+    const importId = await f.api.stagePackImport(f.key, false, f.layouts);
+    await browser.save([{ key: f.key, importId }]);
+    f.bridge.ping = () => 'ok';
+    const native = bootStore(f, indexedDB);
+    await native.init();
+    assert.equal(native.isNative(), true);
+    assert.equal(JSON.parse(f.rows.get(f.cityKey) ?? 'null')?.v, 2);
+    assert.ok(f.rows.has('meta/native-source-v1'));
+});
+
+test('另一个窗口持有目录租约时首次迁移不写入，释放后重试', async () => {
+    const indexedDB = new (require('fake-indexeddb').IDBFactory)();
+    const f = repository({ indexedDB });
+    const store = bootStore(f, indexedDB);
+    await f.api.withStorageLease(async () => {
+        await assert.rejects(store.init(), /其他窗口/);
+        assert.equal(f.rows.size, 0);
+    });
+    await store.init();
+    assert.equal(store.isNative(), true);
+});
+
+test('首次迁移读取目录和写入完成标记都在同一把独占锁内', async () => {
+    const indexedDB = new (require('fake-indexeddb').IDBFactory)();
+    const navigator = {};
+    const f = repository({ indexedDB, navigator });
+    let held = false;
+    const events = [];
+    for (const name of ['getKV','putKV']) {
+        const original = f.bridge[name];
+        f.bridge[name] = (...args) => {
+            events.push([name, args[1], held]);
+            return original(...args);
+        };
+    }
+    navigator.locks = { async request(name, run) {
+        assert.equal(name, 'planet-storage');
+        held = true;
+        try { return await run(); } finally { held = false; }
+    } };
+    const store = bootStore(f, indexedDB, navigator);
+    await store.init();
+    assert.ok(events.some(([op,key]) => op === 'putKV' && key === 'native-source-v1'));
+    assert.ok(events.every(([, , locked]) => locked));
+});
+
+test('搬迁目录前在独占锁内恢复城图，恢复失败不发出复制或清理请求', async () => {
+    const source = fs.readFileSync(path.resolve(__dirname, '../site/app/site.js'), 'utf8');
+    const start = source.indexOf('const change = async () => {', source.indexOf('const cleanupOld = modeVal'));
+    const end = source.indexOf('const res = await lockedChange();', start);
+    assert.ok(start > 0 && end > start);
+    for (const webLocks of [true, false]) {
+        const f = repository();
+        const id = await f.api.stagePackImport(f.key, false, f.layouts);
+        f.save(id);
+        const part = 'meta/pack-import/' + id + '/0';
+        const original = f.rows.get(part);
+        f.rows.delete(part);
+        const events = [];
+        let held = false;
+        async function lock(run) {
+            assert.equal(held, false);
+            held = true;
+            try { return await run(); } finally { held = false; }
+        }
+        const repositoryApi = {
+            ...f.api, withStorageLease: lock,
+            resumePackImports: async () => {
+                assert.ok(held);
+                events.push('resume');
+                await f.api.resumePackImports();
+            }
+        };
+        const run = vm.runInNewContext('(async () => {' + source.slice(start,end) + 'return lockedChange();})', {
+            modeVal: 'migrate', targetPath: 'B', cleanupOld: true, storageInfo: { currentDir: 'A' },
+            engine: { contentWindow: { WorldRepository: repositoryApi } },
+            ensureEngine: async () => { assert.equal(held, false); },
+            navigator: webLocks ? { locks: { request: (name, fn) => { assert.equal(name,'planet-storage'); return lock(fn); } } } : {},
+            localStorage: { setItem() {} }, crypto,
+            fetch: async url => {
+                assert.ok(held);
+                if (url.endsWith('/location')) return Response.json({ currentDir: 'A' });
+                assert.ok(url.endsWith('/location/set'));
+                assert.equal(JSON.parse(f.rows.get(f.cityKey)).v, 2);
+                assert.ok(![...f.rows.keys()].some(k => k.startsWith('meta/pack-import/')));
+                events.push('copy');
+                return Response.json({});
+            }
+        });
+        await assert.rejects(run(), err => err.message.includes('搬迁目录') && err.message.includes(f.key));
+        assert.deepEqual(events, ['resume']);
+        f.rows.set(part, original);
+        await run();
+        assert.deepEqual(events, ['resume', 'resume', 'copy']);
+    }
 });

@@ -137,6 +137,7 @@ interface WorldRepositoryApi {
     strictNativeKV(store:string,key:string):Promise<string|null>;
     pendingLayout(key:string):boolean;
     withStorageLease<T>(run: () => Promise<T>): Promise<T>;
+    withNativeInitLock<T>(run: () => Promise<T>): Promise<T>;
     stagePackImport(key: string, personal: boolean, layouts: {worldId?: string; cityId: string; record: unknown}[]): Promise<string | undefined>;
     resumePackImports(requireId?: string, worldKey?: string): Promise<void>;
     openDb(): Promise<IDBDatabase>;
@@ -1479,6 +1480,8 @@ interface WorldRepositoryScope {
                 return { active: true, migrated: false, verified: true, counts };
             }
             if (browserState.unreadable) throw Error('无法读取浏览器世界存档，已暂停首次迁移，请关闭占用页面后重试');
+            // 日志中的提交凭据仍属于浏览器库，必须在盘点城图、写原生标记之前恢复。
+            if (G.indexedDB && await legacyDbExists(DB_NAME)) await resumeSources('none', [false]);
             try {
                 const rows: unknown = rawWorlds === null ? [] : JSON.parse(rawWorlds);
                 if (!Array.isArray(rows) || !rows.every(isRecord)) throw Error('原生世界列表损坏，已取消迁移');
@@ -1511,6 +1514,7 @@ interface WorldRepositoryScope {
                 const expectedKV = new Map<string, Map<string, string>>(); // store -> key -> sha256(value)
                 const recordKV = async (store: string, key: string, value: string): Promise<boolean> => {
                     const digest = await sha256Hex(value);
+                    await assertWritable();
                     const ok = await nativePutKV(store, key, value);
                     if (!ok) return false;
                     let bucket = expectedKV.get(store);
@@ -1525,6 +1529,7 @@ interface WorldRepositoryScope {
                     const actual = await sha256Hex(blob);
                     if (actual !== hash) return false;
                     if (!existingBlobs.has(hash)) {
+                        await assertWritable();
                         const ok = await nativePutBlob(hash, blob);
                         if (!ok) return false;
                         existingBlobs.add(hash);
@@ -1614,6 +1619,7 @@ interface WorldRepositoryScope {
                             continue;
                         }
                         if (!existingBlobs.has(hash)) {
+                            await assertWritable();
                             const ok = await nativePutBlob(hash, value);
                             if (!ok) {
                                 return { active: false, migrated: false, verified: false, counts, error: '写入原生原图块失败：' + hash };
@@ -1705,6 +1711,7 @@ interface WorldRepositoryScope {
                 }
 
                 const marker = { version: 1, migratedAt: Date.now(), verified: true, counts };
+                await assertWritable();
                 if (!await nativePutKV('meta', NATIVE_SOURCE_KEY, JSON.stringify(marker))) {
                     return { active: false, migrated: false, verified: false, counts, error: '写入原生真源完成标记失败' };
                 }
@@ -1884,6 +1891,14 @@ interface WorldRepositoryScope {
     }
 
     // 没有 Web Locks 的宿主共用同一个 IDB 写事务抢占租约，旧任务不能释放新代次。
+    async function withNativeInitLock<T>(run: () => Promise<T>): Promise<T> {
+        if (typeof navigator !== 'undefined' && navigator.locks)
+            return navigator.locks.request('planet-storage', run);
+        // 纯原生 Android WebView 没有浏览器库和可切换的桌面目录。
+        if (!G.indexedDB && await detectBackend() === 'android') return run();
+        return withStorageLease(run);
+    }
+
     async function withStorageLease<T>(run: () => Promise<T>): Promise<T> {
         const db = await openDb(), owner = storageUUID(), key = 'lock/planet-storage';
         const renew = (mode: 'enter' | 'refresh' | 'exit') => new Promise<boolean>((resolve, reject) => {
@@ -2061,9 +2076,13 @@ interface WorldRepositoryScope {
     async function resumePackImports(requireId?: string, worldKey?: string) {
         await assertWritable();
         const backend = await primaryBackend(), native = backend !== 'none';
+        const sources = !native && await detectNative() ? [false,true] : [native];
+        return resumeSources(backend, sources, requireId, worldKey);
+    }
+
+    async function resumeSources(backend: NativeBackend, sources: boolean[], requireId?: string, worldKey?: string) {
         let verified = false;
         const failures: string[] = [];
-        const sources = !native && await detectNative() ? [false,true] : [native];
         for (const source of sources) {
             const keys = source ? await strictNativeKeys('meta') : await getAllKeys('meta');
             const staged = keys.filter((key): key is string => typeof key === 'string' && key.startsWith(importPrefix));
@@ -2114,7 +2133,8 @@ interface WorldRepositoryScope {
                     blockedWorlds.delete(j.key);
                 } catch (error) {
                     if (affected) blockedWorlds.add(affected);
-                    failures.push(error instanceof Error ? error.message : String(error));
+                    const reason = error instanceof Error ? error.message : String(error);
+                    failures.push(affected ? '世界 ' + affected + '：' + reason : reason);
                 }
             }
         }
@@ -2124,7 +2144,7 @@ interface WorldRepositoryScope {
 
     const api: WorldRepositoryApi = {
         assertWritable, captureDirectory, strictNativeKV, pendingLayout,
-        withStorageLease, stagePackImport, resumePackImports,
+        withNativeInitLock, withStorageLease, stagePackImport, resumePackImports,
         DB_NAME, HASH_RE,
         worldIdFor, legacyIdentity, collectAssetHashes, collectPhotoIds, collectDraftIds,
         buildEntityIndex, planDeletion, mirrorRecords, migrateLegacy, ensureNativePrimary, executeDeletion,

@@ -120,7 +120,7 @@
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
             if (window.__modMount)
                 window.__modNavigate(window.__modMount, 'engine', engine, worldHash).catch(e => fail(e.message));
-            else engine.src = 'engine/index.html?v=1711overlay4' + worldHash;
+            else engine.src = 'engine/index.html?v=1711overlay7' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -2042,6 +2042,16 @@
                 const current = await fetch('/__planet_data__/location', {cache:'no-store'});
                 if (!current.ok || (await current.json()).currentDir !== storageInfo.currentDir)
                     throw Error('目录已被其他窗口更改，请重新打开游戏');
+                if (modeVal === 'migrate') {
+                    const repo = engine.contentWindow.WorldRepository;
+                    try {
+                        if (!await repo.detectNative()) throw Error('暂时无法访问原存档目录，请重新打开游戏');
+                        await repo.resumePackImports();
+                        await repo.assertWritable();
+                    } catch (err) {
+                        throw Error('请先完成存档导入恢复，再搬迁目录。' + (err?.message || String(err)));
+                    }
+                }
                 const generation = crypto.randomUUID?.() || String(Date.now());
                 // 先确认通知通道可写，防止迁移后旧标签仍通过原代次保存。
                 localStorage.setItem('planet-storage-probe', generation);
@@ -2054,8 +2064,9 @@
                 return response;
             };
             const lockedChange = async () => {
+                // 引擎初始化也会申请目录锁，必须在进入独占区前完成。
+                if (modeVal === 'migrate' || !navigator.locks) await ensureEngine();
                 if (navigator.locks) return navigator.locks.request('planet-storage', change);
-                await ensureEngine();
                 const repository = engine.contentWindow.WorldRepository;
                 if (!repository?.withStorageLease) throw Error('无法锁定存储目录，请重新打开游戏');
                 return repository.withStorageLease(change);

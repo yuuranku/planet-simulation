@@ -45,6 +45,33 @@ final class ModFiles implements Closeable {
         if (!ok) throw new IOException(message);
     }
 
+    // Decode percent escapes exactly once. A literal U+FFFD is valid, malformed UTF-8 is not.
+    static String decodePath(String encoded) {
+        if (encoded.indexOf('%') < 0) return encoded;
+        StringBuilder result = new StringBuilder();
+        java.nio.ByteBuffer bytes = java.nio.ByteBuffer.allocate(encoded.length() / 3);
+        java.nio.charset.CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder();
+        for (int i = 0; i < encoded.length();) {
+            if (encoded.charAt(i) != '%') {
+                result.append(encoded.charAt(i++));
+                continue;
+            }
+            bytes.clear();
+            while (i < encoded.length() && encoded.charAt(i) == '%') {
+                if (i + 2 >= encoded.length()) return null;
+                char a = encoded.charAt(i + 1), b = encoded.charAt(i + 2);
+                int hi = Character.digit(a, 16), lo = Character.digit(b, 16);
+                if (a > 127 || b > 127 || hi < 0 || lo < 0) return null;
+                bytes.put((byte) ((hi << 4) | lo));
+                i += 3;
+            }
+            bytes.flip();
+            try { result.append(decoder.decode(bytes)); }
+            catch (java.nio.charset.CharacterCodingException invalid) { return null; }
+        }
+        return result.toString();
+    }
+
     static boolean validPath(String path) {
         if (path == null || path.length() > 4096 || BAD.matcher(path).find()
                 || !Normalizer.isNormalized(path, Normalizer.Form.NFC)) return false;

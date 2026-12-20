@@ -19,6 +19,7 @@ android {
         main {
             manifest.srcFile 'AndroidManifest.xml'
             java.srcDirs = ['src']
+            java.exclude 'test/**'
             res.srcDirs = ['res']
             assets.srcDirs = ['assets', layout.buildDirectory.dir('generated/site-assets')]
         }
@@ -30,30 +31,35 @@ android {
 }
 
 dependencies {
+    testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
     implementation 'androidx.webkit:webkit:1.12.1'
 }
 
 // WebViewAssetLoader expects the shared site under assets/site in the APK.
 def copySite = tasks.register('copySite', Sync) {
-    from '../site'
-    into layout.buildDirectory.dir('generated/site-assets/site')
-    exclude 'engine/app/parts/**', 'engine/core/parts/**', 'engine/core/history/parts/**', 'engine/town/lab/**'
-    filteringCharset = 'UTF-8'
-    filesMatching(["engine/citygen/index.html","engine/globe/globe.html"]) {
-        filter { String line -> line.replace('<head>', '<head><script src="/native-download.js"></script>') }
+    from('../site') {
+        into 'site'
+        exclude 'engine/app/parts/**', 'engine/core/parts/**', 'engine/core/history/parts/**', 'engine/town/lab/**'
     }
-    filesMatching(["engine/index.html","engine/town/lab.html","index.html"]) {
-        filter { String line -> line.replace('<head>', '<head>\n<script src="/native-download.js"></script>') }
+    into layout.buildDirectory.dir('generated/site-assets')
+    inputs.files('prepare-mod-assets.cjs', '../scripts/mod-catalog.cjs', '../scripts/payload-info.cjs', 'assets/native-download.js')
+    doLast {
+        def siteRoot = new File(destinationDir, 'site').absolutePath
+        project.exec {
+            commandLine 'node', 'prepare-mod-assets.cjs', siteRoot
+        }
     }
-    // 世界导出不再在此按缩进注入：源码里的 download() 创建带 download 属性的 blob 链接，
-    // 由随包注入的 /native-download.js 统一拦截走 AndroidDownload 桥接（保存成功/取消提示见 MainActivity）。
     doFirst {
         // 关键文件齐全才打包：生成产物不入库，干净检出须先在仓库根目录执行
         // npm run build:all 与 npm run build:wasm（Rust 目标 wasm32-unknown-unknown）再构建 APK，
         // 只查首页会把缺核心 JS/WASM 的半成品打进包里。
         def required = ['index.html', 'engine/index.html', 'engine/core/worker.js',
                         'engine/core/history/polity.js', 'engine/globe/globe-bundle.js',
-                        'engine/app/world-package.js', 'engine/app/terrain-analysis.wasm']
+                        'engine/app/world-package.js', 'engine/app/terrain-analysis.wasm',
+                        'engine/app/mod-manager.js', 'engine/app/mod-library.js', 'engine/app/mod-launch.js',
+                        'engine/core/mod-manifest.js', 'engine/core/mod-archive.js', 'engine/core/mod-overlay.js',
+                        'app/mod-runtime.js', 'app/mod-navigation.js', 'mod-catalog.json']
         def missing = required.findAll { !file('../site/' + it).isFile() || file('../site/' + it).length() == 0 }
         if (!missing.isEmpty()) {
             throw new GradleException('Shared site is incomplete, missing or empty: ' + missing.join(', ') +

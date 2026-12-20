@@ -458,15 +458,15 @@ interface Window {
             $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`;
             G.RelLib.load().then(() => { $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`; });
         }
-        $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; name?: string; state: { seed: number; modSnapshot?: {id:string;version:string}[] }; ms?: number; summary?: string; key?: string }, i: number) => {
+        $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; name?: string; state: { seed: number; codeMount?:{packages:{id:string;version:string}[]}; modSnapshot?: {id:string;version:string}[] }; ms?: number; summary?: string; key?: string }, i: number) => {
             const isCurrent = !!(w.builtin || hooks.currentRecord(w));
             const wThumb = safeThumb(w.thumb, !!w.builtin);
             return `<div class="wcard"${isCurrent ? '' : ' data-old-ver="1"'}><div class="wthumb">${wThumb ? `<img src="${wThumb}" alt="">` : '<div class="wthumb-ph"></div>'}</div><div class="wcap">地形与水系</div>
       <div class="wbody"><span class="badge">${w.builtin ? (w.updated ? '个人地球 · 已保存' : '地球 · 待推演') : hooks.currentRecord(w) ? (w.engineVersion !== G.Config.VERSION ? '已保存 · 1.4.5 规则' : '已保存') : '旧规则 · 请用原版本打开'}</span><h4><span data-wname="${i}" title="双击改名">${esc(w.name)}</span> <code>${w.state.seed}</code></h4>
-      <p class="wmeta">${Array.isArray(w.state.modSnapshot) && w.state.modSnapshot.length ? '模组 · ' + esc(w.state.modSnapshot.map((m) => m?.id + '@' + m?.version).join(' / ')) + '<br>' : ''}${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
+      <p class="wmeta">${Array.isArray(w.state.codeMount?.packages) ? '代码组合 · ' + esc(w.state.codeMount.packages.map(m=>m?.id+'@'+m?.version).join(' / '))+'<br>' : ''}${Array.isArray(w.state.modSnapshot) && w.state.modSnapshot.length ? '模组 · ' + esc(w.state.modSnapshot.map((m) => m?.id + '@' + m?.version).join(' / ')) + '<br>' : ''}${w.ms ? '用时 ' + (w.ms / 1000).toFixed(1) + ' 秒 · ' : ''}${!w.updated ? '' : new Date(w.updated).toLocaleString('zh-CN', { hour12: false })}${w.summary ? '<br>' + esc(w.summary) : ''}</p>
       <p class="wfile" data-fileinfo="${esc(w.key)}" hidden>世界文件：<b></b></p>
       <button class="wlink" data-open="${i}">打开世界地图 ↗</button></div>
-      <div class="wfoot"><button data-settings="${i}">查看生成设置</button><button data-export="${i}">${w.builtin ? "导出地球存档" : "保存到文件"}</button>${w.builtin ? '' : `<button class="danger" data-delete="${i}">删除世界</button>`}</div></div>`;
+      <div class="wfoot">${w.state.codeMount ? `<button data-profile="${i}">备份模组组合</button>` : ''}<button data-settings="${i}">查看生成设置</button><button data-export="${i}">${w.builtin ? "导出地球存档" : "保存到文件"}</button>${w.builtin ? '' : `<button class="danger" data-delete="${i}">删除世界</button>`}</div></div>`;
         }).join('')
             : `<div class="home-empty-card"><span class="hec-ico">${G.UIIcons ? G.UIIcons.logo : ''}</span><h3>还没有保存的世界</h3><p>推演完成后会自动保存在这里；<br>也可以导入之前导出的世界文件。</p><button class="btn primary hec-go" data-home-create="1">＋ 创建你的第一个世界</button><button class="link hec-imp" data-home-import="1"><svg viewBox="0 0 24 24"><path d="M12 4v11m0 0-4-4m4 4 4-4M5 19h14"/></svg>导入世界文件 · ${list.length} 个世界</button></div>`;
         if (hooks.fileInfo)
@@ -521,7 +521,7 @@ interface Window {
         <div class="lact"><button data-view="${esc(l.id)}">查看</button><button data-edit="${esc(l.id)}">编辑</button><button data-copy="${esc(l.id)}">复制为自定义</button>${l.builtin ? (l.edited ? `<button data-reset="${esc(l.id)}">恢复默认</button>` : '') : `<button class="danger" data-del="${esc(l.id)}">删除</button>`}</div></div></div>`;
         }).join('');
     }
-    function viewLib(l: any) { modal(esc(l.label), viewHtml(l)); }
+    function viewLib(l: { label: string }) { modal(esc(l.label), viewHtml(l)); }
     function viewHtml(l: any) {
         const n = l.n || {}, t = l.t || {};
         return (`<p class="lm-note">${CAT_LABEL[l.cat] || ''} · ${l.builtin ? MODE_LABEL[l.mode] || '' : '自定义'}库。名称用尽后按本库的组合词根生成新名称；没填组合词根时，拆分本库已有的名称重新组合，不借用其他文化的字词。</p>`
@@ -620,15 +620,20 @@ interface Window {
                 return;
             }
             const list = hooks.loadSaved();
-            const i = +(b.dataset.open ?? b.dataset.settings ?? b.dataset.export ?? b.dataset.delete), w = list[i];
+            const i = +(b.dataset.open ?? b.dataset.settings ?? b.dataset.export ?? b.dataset.profile ?? b.dataset.delete), w = list[i];
             if (!w)
                 return;
+            if (b.dataset.profile !== undefined) {
+                try { await G.NativeMods.exportWorldProfile(w.state); } catch (error) { alert(String(error)); }
+                return;
+            }
             if (b.dataset.open !== undefined && hooks.openWorld(w))
                 hide();
             if (b.dataset.settings !== undefined && hooks.checkWorld(w)) {
                 if (w.builtin) {
                     const state = JSON.parse(JSON.stringify(w.state));
-                    modal('地球生成设置', '<p>板块、地形地貌、河流和湖泊沿用实测底图。修改以下设置可重新推演个人地球。</p><div id="earthQuestions" class="wiz"></div>',
+                    const notice = G.NativeMods?.binding?.() ? '将用当前组合和已选预设推演地球副本，保留个人地球。相同副本已存在时可打开或换种子。' : '修改以下设置可重新推演个人地球。';
+                    modal('地球生成设置', '<p>板块、地形地貌、河流和湖泊沿用实测底图。' + notice + '</p><div id="earthQuestions" class="wiz"></div>',
                         '<button class="btn ghost" data-lm-close>关闭</button><button class="btn ghost" id="earthReseed">换种子推演</button><button class="btn primary" id="earthApplySettings">应用设置并推演</button>');
                     G.Wizard.editEarth($('earthQuestions'), state);
                     const apply = (changeSeed: boolean) => {

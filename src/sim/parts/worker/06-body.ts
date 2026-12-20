@@ -1,4 +1,8 @@
     function handle(m: any, post: any) {
+        if (m.importTask !== undefined) {
+            const send = post;
+            post = (message:Record<string,unknown>, transfers?:Transferable[]) => send({...message,importTask:m.importTask},transfers);
+        }
         let prevCoastVersion: number | undefined;
         try {
             if (m.natureKey != null && (!boundNature || boundNature.key !== m.natureKey || boundNature.world !== world ||
@@ -324,10 +328,16 @@
             else if (m.type === 'decodeWorldPack') {
                 if (!GWor.WorldPackage?.decodeFull || !GWor.WorldSnapshot) throw Error('完整世界数据包核心未加载');
                 const reqId = m.id;
+                if (!Number.isSafeInteger(reqId) || reqId < 1) throw Error('解码请求号无效');
+                if (activeDecodeId !== null && !stagedPack) {
+                    post({ type: 'error', id: activeDecodeId, requestType: 'decodeWorldPack', message: '解码已被新请求取代' });
+                }
+                stagedPack = null;
+                activeDecodeId = reqId;
                 Promise.resolve(GWor.WorldPackage.decodeFull(m.file, GWor.WorldSnapshot, {
                     engineVersion: typeof m.engineVersion === 'string' ? m.engineVersion : undefined,
                     rulesVersion: typeof m.rulesVersion === 'string' ? m.rulesVersion : undefined,
-                    onProgress: (stage: string, f: number) => post({ type: 'packProgress', id: reqId, stage, f }),
+                    onProgress: (stage: string, f: number) => { if (reqId === activeDecodeId) post({ type: 'packProgress', id: reqId, stage, f }); },
                 })).then((decoded: {
                     world: Record<string, unknown>;
                     cityLayouts: unknown[];
@@ -337,8 +347,10 @@
                     assets: unknown[];
                     record: unknown;
                 }) => {
-                    const token = ++stagedPackSeq;
-                    stagedPack = { token, world: decoded.world, manifest: decoded.manifest };
+                    if (activeDecodeId !== reqId) return;
+                    const token = reqId;
+                    const state = decoded.state as { codeMount?: { codeKey?: unknown } } | null;
+                    stagedPack = { token, world: decoded.world, codeKey: state?.codeMount?.codeKey };
                     post({
                         type: 'decodeWorldPack',
                         id: reqId,
@@ -351,6 +363,8 @@
                         assets: decoded.assets,
                     });
                 }, (error: unknown) => {
+                    if (activeDecodeId !== reqId) return;
+                    activeDecodeId = null;
                     post({
                         type: 'error', id: reqId, requestType: 'decodeWorldPack',
                         message: error instanceof Error ? error.message : String(error),
@@ -359,7 +373,8 @@
                 });
             }
             else if (m.type === 'commitWorldPack') {
-                if (!stagedPack || stagedPack.token !== m.token) throw Error('待装载的世界数据包已过期，请重新导入');
+                if (!stagedPack || activeDecodeId !== m.token || stagedPack.token !== m.token || stagedPack.codeKey !== m.cfg?.codeKey) throw Error('待装载的世界数据包已过期，请重新导入');
+                activeDecodeId = null;
                 const packedWorld = stagedPack.world;
                 stagedPack = null;
                 const cfg = m.cfg as Record<string, unknown>;
@@ -408,7 +423,7 @@
                                 runSave().catch(() => {});
                             }, delayMs);
                         };
-                        scheduleSnapshotSave(2000);
+                        pendingPackCache = {token:m.token,publish:()=>scheduleSnapshotSave(2000)};
                     }
                 } finally {
                     if (!packPublished && prevPackCoastV !== undefined) {
@@ -416,8 +431,17 @@
                     }
                 }
             }
+            else if (m.type === 'confirmWorldPack') {
+                if (pendingPackCache && pendingPackCache.token === m.token) {
+                    pendingPackCache.publish();
+                    pendingPackCache = null;
+                }
+            }
             else if (m.type === 'discardWorldPack') {
-                if (stagedPack && (m.token === undefined || stagedPack.token === m.token)) {
+                if (pendingPackCache?.token === m.token) pendingPackCache = null;
+                if (activeDecodeId !== null && m.token === activeDecodeId) {
+                    if (!stagedPack) post({ type: 'error', id: activeDecodeId, requestType: 'decodeWorldPack', message: '解码已取消' });
+                    activeDecodeId = null;
                     stagedPack = null;
                 }
                 post({ type: 'discardWorldPack', id: m.id });
@@ -438,9 +462,9 @@
                 GWor.Noise.setCoastVersion(prevCoastVersion);
             if (m.type === 'history' || m.type === 'historyNext')
                 historyJobs.delete(m.id);
-            const failure: any = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: err instanceof Error ? err.message : String(err && (err as { message?: unknown }).message || err), stack: err instanceof Error ? String(err.stack || err.message) : String(err && (err as { stack?: unknown }).stack || err) };
+            const failure: Record<string, unknown> = { type: 'error', id: m.id, requestType: m.type === 'historyNext' ? 'history' : m.type, message: err instanceof Error ? err.message : String(err && (err as { message?: unknown }).message || err), stack: err instanceof Error ? String(err.stack || err.message) : String(err && (err as { stack?: unknown }).stack || err) };
             if (typeof err === 'object' && err && 'provinceSeat' in err && err.provinceSeat)
-                failure.provinceSeat = err.provinceSeat;
+                failure['provinceSeat'] = err.provinceSeat;
             post(failure);
         }
     }

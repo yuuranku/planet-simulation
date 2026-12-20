@@ -90,10 +90,15 @@
             requires: Object.freeze({ ...deps } as ModRules), loadAfter: refs('loadAfter'), conflicts: refs('conflicts')
         });
     }
+    function json(text:string) {
+        const archive = (G as typeof globalThis & { ModArchive?: {parseJSON(value:string):unknown} }).ModArchive;
+        if (!archive) throw Error('缺少模组解析器，请更新游戏客户端');
+        return archive.parseJSON(text);
+    }
     function parse(text:string) {
         check(typeof text === 'string' && text.length <= 65536 &&
             new TextEncoder().encode(text).length <= 65536, '模组清单须为不超过 64 KiB 的文本');
-        return validate(JSON.parse(text.replace(/^\uFEFF/, '')));
+        return validate(json(text.replace(/^\uFEFF/, '')));
     }
     // Only already embedded schema-1 snapshots can skip the installation version gate.
     const snapshot = Symbol('stored snapshot');
@@ -107,17 +112,19 @@
             if (game !== snapshot) check(m.gameVersions.some(v => v.endsWith('*') ? game.startsWith(v.slice(0,-1)) : game===v), m.id + ' 不支持游戏版本 ' + game);
             byId.set(m.id, m);
         }
+        const conflicts:string[]=[];
         for (const m of byId.values()) {
             for (const other of m.conflicts)
-                check(!byId.has(other), m.id + ' 与 ' + other + ' 互斥');
+                if(byId.has(other)) conflicts.push(m.id + ' 与 ' + other + ' 互斥');
             for (const [dep, wanted] of Object.entries(m.requires)) {
                 const found = byId.get(dep);
-                check(found, m.id + ' 缺少依赖 ' + dep + ' ' + wanted);
-                check(wanted === '*' || wanted === found.version,
+                if(!found)conflicts.push(m.id + ' 缺少依赖 ' + dep + ' ' + wanted);
+                else if(wanted!=='*' && wanted!==found.version)conflicts.push(
                     m.id + ' 需要 ' + dep + ' ' + wanted + '，当前为 ' + found.version);
             }
             pending.set(m.id, new Set([...Object.keys(m.requires), ...m.loadAfter.filter(k => byId.has(k))]));
         }
+        check(!conflicts.length,conflicts.join('\n'));
         while (pending.size) {
             // Map insertion order breaks ties between currently eligible packages.
             let next;
@@ -217,12 +224,12 @@
         ranges.sort((a,b)=>a[0]-b[0]);
         check(c===end && ranges.every(([start],i)=>start===(i?ranges[i-1][1]:0)) &&
             ranges[count-1][1]===directory && files.has('mod.json'),'ZIP 缺少 mod.json 或区间异常');
-        const manifest=JSON.parse(files.get('mod.json')!);
+        const manifest=json(files.get('mod.json')!);
         check(record(manifest),'清单须为对象');
         // Schema 1 reserves subdirectories for future formats. Only root JSON rule fragments are accepted.
         const combined=Object.create(null);
         for(const [name,text] of files){
-            const fragment=name==='mod.json' ? (manifest['rules']===undefined ? {} : manifest['rules']) : JSON.parse(text);
+            const fragment=name==='mod.json' ? (manifest['rules']===undefined ? {} : manifest['rules']) : json(text);
             check(record(fragment),name+' 需要对象');
             for(const [key,value] of Object.entries(fragment)){
                 check(!Object.hasOwn(combined,key),name+' 重复定义 '+key);

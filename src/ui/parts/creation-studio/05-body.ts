@@ -188,7 +188,16 @@
             busy(null);
         }
     }
-    function cfgFor(d: any) { const st = baseState(d); return G.Config.toCfg(st); }
+    async function assertDraftBinding(d: {baseState?: unknown}, linked: boolean) {
+        const manager = G.NativeMods;
+        const states = linked ? [d.baseState, app.state] : [d.baseState];
+        for (const state of states) {
+            if (manager) await manager.assertWorld(state || {});
+            else if (state && typeof state === 'object' && 'codeMount' in state && state.codeMount)
+                throw Error('当前环境无法验证草稿所需的代码模组');
+        }
+    }
+    function cfgFor(d: unknown) { const st = baseState(d); return G.Config.toCfg(st); }
     function baseState(d: any) {
         const current = S?.follow ? app.state : null;
         const st = JSON.parse(JSON.stringify(d.baseState || current || G.Config.defaults()));
@@ -887,6 +896,7 @@
         busy(terrainChanged ? '正在保存地形…' : '正在应用人文修改…');
         renderTools();
         try {
+            await assertDraftBinding(d, true);
             let currentElevation = S.baseDoc?.currentElevation, currentLakes = S.baseDoc?.currentLakes;
             let surface = null;
             if (terrainChanged) {
@@ -1203,6 +1213,9 @@
         if (!ui.modal.hidden || S.busy)
             return;
         const d = doc(), editor = S, hasModes = !S.follow || !!d.buildMode;
+        try { await assertDraftBinding(d, !!editor.follow); }
+        catch (err) { toast(String(err)); return; }
+        if (!on || S !== editor) return;
         const choice: any = hasModes ? await publicationDialog(d) : null;
         if ((hasModes && !choice) || !on || S !== editor)
             return;

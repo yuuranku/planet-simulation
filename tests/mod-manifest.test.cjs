@@ -4,7 +4,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 const env = { URL, TextEncoder, TextDecoder, Blob, DecompressionStream };
-vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../site/engine/core/mod-manifest.js'), 'utf8'), env);
+for (const name of ['mod-manifest', 'mod-archive'])
+    vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../site/engine/core/' + name + '.js'), 'utf8'), env);
 const { parse, resolve } = env.ModManifest;
 const game = '1.7.0.4';
 const mod = (id, extra = {}) => ({ schema: 1, id, name: id, version: '1.0.0', gameVersions: [game], ...extra });
@@ -223,13 +224,12 @@ test('real world package round trip retains a validated mod snapshot', async () 
 test('wizard shallow copy keeps manual answers and a separate blank state gets presets once',async()=>{
     const pkg=mod('days',{rules:{'preset.day':'20'}});
     const result={current:0,profiles:[{name:'demo',order:['days@1.0.0']}],packages:[pkg],revision:0};
-    const get=()=>{const request={result:structuredClone(result)};queueMicrotask(()=>request.onsuccess());return request;};
-    const db={transaction:()=>({objectStore:()=>({get})})};
+
     const element=()=>({before(){},addEventListener(){},querySelector:()=>({})});
     let prompts=0;
     const G={ModManifest:env.ModManifest,Config:{APP_VERSION:game,Q:[{id:'day',o:[['20']]}]},
         document:{createElement:element,getElementById:id=>id==='homeCreate'?element():null,body:{append(){}}},
-        WorldStore:{openDb:async()=>db},structuredClone,confirm:()=>{prompts++;return true;}};
+        ModLibrary:{load:async()=>structuredClone(result)},structuredClone,confirm:()=>{prompts++;return true;}};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/mod-manager.js'),'utf8'),G);
     await G.NativeMods.ready;
     const choose=G.NativeMods.selection(),st={a:{}},blank={a:{}};
@@ -269,16 +269,19 @@ test('import reveals disabled packages and distinguishes future profile versions
             querySelector(s){if(!nodes.has(s))nodes.set(s,node());return nodes.get(s);}};
     }
     const result={current:0,profiles:[{name:'demo',order:[]}],packages:[],revision:0};
-    const get=()=>{const request={result:structuredClone(result)};queueMicrotask(()=>request.onsuccess());return request;};
     let written, panel;
     const launcher=node();
-    const db={transaction:()=>{
-        const tx={abort(){tx.onabort();},addEventListener(){},objectStore:()=>({get,put(value){written=value;queueMicrotask(()=>tx.oncomplete());}})};
-        return tx;
-    }};
+    const ModLibrary={
+        load:async()=>structuredClone(result),
+        async commit(value,revision){
+            if(revision!==result.revision)throw Error('其他窗口已保存');
+            written={...structuredClone(value),revision:revision+1};
+            return written;
+        }
+    };
     const G={ModManifest:env.ModManifest,Config:{APP_VERSION:game,Q:[]},TextDecoder,Uint8Array,
         Option:function(){},document:{createElement:node,getElementById:id=>id==='homeCreate'?node():id==='openNativeMods'?launcher:null,body:{append(n){panel=n;}}},
-        WorldStore:{openDb:async()=>db},structuredClone};
+        ModLibrary,ModArchive:{parseJSON:JSON.parse},structuredClone};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/mod-manager.js'),'utf8'),G);
     await G.NativeMods.open();
     const input=nodes.get('[type=file]');

@@ -53,3 +53,18 @@
 - 只提交源码与文档改动；生成产物保持不入库状态（若误带入 `.gitignore` 外的新生成文件，先登记进 `.gitignore`）。
 - PR 说明构建命令、类型检查与测试结果；拼装文件改动附运行时冒烟结果；改 Rust 附 JS/WASM 双路径对照结果。
 - 不要把 `node_modules/`、临时目录、调试日志或本地 APK 提交到仓库。
+
+## 模组加载与平台构建
+
+| 源码 | 运行位置与用途 |
+|---|---|
+| `src/mod-archive.ts`、`src/mod-manifest.ts`、`src/mod-overlay.ts` | `site/engine/core/mod-*.js`，包读取、旧规则和代码计划，CLI 复用同一批产物 |
+| `src/ui/mod-library.ts`、`src/ui/mod-launch.ts`、`src/ui/mod-manager.ts` | `site/engine/app/mod-*.js`，存储、准备启动和管理器 |
+| `src/mod-runtime.ts` | `site/app/mod-runtime.js`，在显式入口之前装入 |
+| `scripts/mod-catalog.cjs` | 生成 `site/mod-catalog.json`，网页资源变化后重算 |
+| `site/app/mod-navigation.js` | 手写的页面导航、授权请求和返回原版逻辑 |
+| `site/__mods/sw.js` | 手写并跟踪的 Service Worker，不经 TS 构建 |
+| `android/prepare-mod-assets.cjs` | 由 Gradle 处理 APK 构建副本，保留 `assets/templates/` 与 `assets/site/mod-catalog.json` |
+| `android/src/cn/planet/world/{MainActivity,ModFiles,ModTransfer}.java` | 原生页面切换、差分读取和拉取传输 |
+
+脚本编译产物、生成目录与 APK 私有副本均不入库。开发约定见[模组加载架构](模组加载架构.md)。

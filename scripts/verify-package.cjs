@@ -36,6 +36,15 @@ console.log(`verify-package: site=${path.relative(root, siteDir) || "."}`);
 
 // 1. 关键文件
 const KEY_FILES = [
+  "__mods/sw.js",
+  "app/mod-navigation.js",
+  "app/mod-runtime.js",
+  "engine/core/mod-archive.js",
+  "engine/core/mod-manifest.js",
+  "engine/core/mod-overlay.js",
+  "engine/app/mod-library.js",
+  "engine/app/mod-launch.js",
+  "engine/app/mod-manager.js",
   "index.html",
   "engine/index.html",
   "engine/core/worker.js",
@@ -485,6 +494,14 @@ if (isDefaultRepoSite) {
   }
 }
 
+if (!skipSourceGates) try {
+  const expected = require("./mod-catalog.cjs").buildCatalog(siteDir);
+  const actual = JSON.parse(readIf("mod-catalog.json") || "null");
+  if (!require("node:util").isDeepStrictEqual(actual, JSON.parse(JSON.stringify(expected)))) fail("模组目录与发布资源不一致，请重建");
+  else ok("模组目录与发布资源一致");
+} catch (error) {
+  fail(`模组目录无法验证：${error.message}`);
+}
 if (fails.length > 0) {
   console.error(`verify-package: ${fails.length} 项失败`);
   process.exit(1);

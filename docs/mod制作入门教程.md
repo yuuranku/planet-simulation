@@ -1,6 +1,6 @@
-# Mod 制作教程 · 从零制作配色包
+# Mod 制作教程 · 配色包与代码入口
 
-[制作规范与发布手册](mod规范与发布手册.md) · 原生模组管理器 / Schema 1
+[制作规范与发布手册](mod规范与发布手册.md) · 原生模组管理器 / Schema 1 与 3
 
 准备一个文本编辑器，文件按 UTF-8 保存。先做单文件版本，再扩充为多文件 ZIP。
 
@@ -66,3 +66,53 @@ node docs/check-mod.cjs docs/examples/theme/mod.json docs/examples/oasis/oasis.z
 ```
 
 应显示两个包及 accent 覆盖关系。校验自己的单包可运行 `node docs/check-mod.cjs 路径/mod.json`，有前置包时一并传入。校验失败会显示原因并以非零状态退出。游戏中需分别导入青玉 JSON 和绿洲 ZIP，启用两者再保存。
+
+## 5. 制作第一个代码包（Schema 3）
+
+这份练习只在外壳页面的根元素上写入测试标记，不修改世界。与前面独立进行。建议在专用浏览器配置中使用本地开发版。
+
+在仓库根目录准备 `signal/mod.json`，内容如下。
+
+```json
+{
+  "schema": 3,
+  "apiVersion": "3.0.0",
+  "id": "demo.signal",
+  "name": "入口标记测试",
+  "version": "1.0.0",
+  "gameVersions": [
+    "1.7.11"
+  ],
+  "add": [
+    "signal.js"
+  ],
+  "entries": [
+    {
+      "context": "shell",
+      "path": "signal.js"
+    }
+  ]
+}
+```
+
+创建 `signal/add/signal.js`。入口在页面早期加载，示例只访问已经存在的根元素。
+
+```js
+document.documentElement.dataset.planetSignal = 'ready';
+```
+
+在仓库根目录使用 Node.js 24，先执行 `npm ci` 和 `npm run build:all`。完整运行游戏时还应构建 WASM。打包和检查用以下命令。
+
+```sh
+node docs/check-mod.cjs pack signal signal-1.0.0.zip
+node docs/check-mod.cjs validate signal-1.0.0.zip
+node docs/check-mod.cjs conflicts signal-1.0.0.zip
+```
+
+1. 通过本机启动器或 HTTPS 从首页进入「模组管理」，点「导入 JSON / ZIP」选择 `signal-1.0.0.zip`。用「代码与资源」筛选找到「入口标记测试」并启用。
+2. 点「启动前检查」，核对加载顺序、包 ID、`shell` 入口和新增文件。如果只启用此包，可比较页面的组合摘要和 CLI 输出的 `codeKey`。检查过程不会执行示例脚本。
+3. 先尝试「仅保存」。首次保存代码包时，如提示下载升级备份，请等待文件落盘，再次点击保存并确认。重新打开模组管理，选择「保存并启动」，核对本次运行的包身份和权限。
+4. 在浏览器开发者工具选顶层页面，运行 `document.documentElement.dataset.planetSignal`，预期得到 `"ready"`。点「返回原版」后同一表达式应得到 `undefined`。请先保存游戏进度。
+5. 回到管理器，禁用或卸载练习包并保存。卸载前核对受影响的组合和世界。若只想清空当前草稿，使用「清空组合」。
+
+**反例练习**　在源目录额外加入未声明的 `add/spare.js`，打包到新的输出名，预期报告未声明文件。删除测试文件后再继续。打包器不会覆盖已有 ZIP。改变正式包内容后请提升版本号，并保留旧世界仍需要的包。更多恢复方法见[玩家指南](mod管理器使用指南.md)。

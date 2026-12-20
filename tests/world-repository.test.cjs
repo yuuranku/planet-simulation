@@ -630,7 +630,9 @@ function loadRepoWithStorage(extra = {}) {
                 nativeDeletes.push(url);
                 return { ok: true };
             }
-            return { ok: false };
+            if (url === "/__planet_data__/kv/world-store" ||
+                /^\/__planet_data__\/kv\/(versions|snapshots|drafts)\?values=1$/.test(url)) return Response.json([]);
+            return new Response(null, {status:404});
         },
         ...extra
     };
@@ -764,6 +766,7 @@ test("collectOrphans：原生模式下保护快照分块、地球档案与活跃
             if (url === "/__planet_data__/kv/world-store/earth-reference-hash") {
                 return new Response(kv.get("world-store/earth-reference-hash"), { status: 200 });
             }
+            if (url === "/__planet_data__/kv/versions?values=1") return Response.json([]);
             if (url === "/__planet_data__/kv/snapshots?values=1") {
                 return new Response(JSON.stringify([{ key: "w1\x001.4.11\x00hv1|sig", value: kv.get("snapshots/w1\x001.4.11\x00hv1|sig"), sha256: "0".repeat(64) }]), { status: 200 });
             }

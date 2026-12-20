@@ -11,7 +11,7 @@ function section(start, end) {
     assert.ok(i >= 0 && j > i, start);
     return main.slice(i, j);
 }
-async function exercise(android) {
+async function exercise(android, current = true) {
     const calls = [];
     const cancel = async () => {
         calls.push('picker');
@@ -21,7 +21,8 @@ async function exercise(android) {
         window: { showOpenFilePicker: cancel, showSaveFilePicker: cancel },
         G: { BuiltinEarth: { matches: () => false } },
         worldFile: async () => ({ blob: {}, markers: [], names: {} }),
-        files: { get: async () => null },
+        currentRecord: () => current,
+        files: { get: async () => { calls.push('lookup'); return null; } },
         safeWorldFileName: () => 'test',
         download: () => calls.push('save'),
         mainDollar: (id) => ({ click: () => calls.push(id) })
@@ -38,8 +39,12 @@ async function exercise(android) {
     return calls;
 }
 test('Android WebView uses native world file flows even when browser pickers are exposed', async () => {
-    assert.deepEqual(await exercise(true), ['save', 'importFile']);
+    assert.deepEqual(await exercise(true), ['lookup', 'save', 'importFile']);
 });
 test('desktop cancellation never triggers a second picker or download', async () => {
-    assert.deepEqual(await exercise(false), ['picker', 'picker']);
+    assert.deepEqual(await exercise(false), ['lookup', 'picker', 'picker']);
+});
+test('legacy backups always choose a separate destination without looking up the linked file', async () => {
+    assert.deepEqual(await exercise(false, false), ['picker', 'picker']);
+    assert.deepEqual(await exercise(true, false), ['save', 'importFile']);
 });

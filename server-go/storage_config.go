@@ -647,6 +647,10 @@ func (h *handler) serveDataLocation(w http.ResponseWriter, r *http.Request, sub 
 			http.Error(w, "方法不允许", http.StatusMethodNotAllowed)
 			return
 		}
+		if r.Header.Get("X-Planet-Directory-Only") == "1" {
+			writeJSON(w, http.StatusOK, map[string]string{"currentDir": h.currentDataDir()})
+			return
+		}
 		h.dataMu.RLock()
 		snap := h.buildLocationSnapshotLocked()
 		h.dataMu.RUnlock()
@@ -710,6 +714,11 @@ func (h *handler) serveDataLocation(w http.ResponseWriter, r *http.Request, sub 
 			http.Error(w, "请求格式不正确", http.StatusBadRequest)
 			return
 		}
+		if !h.importMu.TryLock() {
+			http.Error(w, "请等待存档导入或恢复完成后再更换目录", http.StatusConflict)
+			return
+		}
+		defer h.importMu.Unlock()
 		h.handleLocationSet(w, req)
 	default:
 		http.NotFound(w, r)
@@ -771,6 +780,23 @@ func (h *handler) handleLocationSet(w http.ResponseWriter, req storageSetRequest
 		return
 	}
 
+	// Hold both directories during transfer. Failed copies release only the target.
+	nextLock, err := claimSaveDirectory(newDir)
+	if err != nil {
+		http.Error(w, "目标存档目录正在使用或不可写，请关闭占用它的启动器后重试", http.StatusConflict)
+		return
+	}
+	defer func() {
+		if nextLock != nil {
+			nextLock.Close()
+		}
+	}()
+	if mode == "migrate" {
+		if _, stats := listManagedFiles(newDir); stats.Files > 0 {
+			http.Error(w, "目标存档目录已变更，请重新检查后再迁移", http.StatusConflict)
+			return
+		}
+	}
 	copiedFiles := 0
 	skippedFiles := 0
 	var copiedBytes int64
@@ -800,6 +826,10 @@ func (h *handler) handleLocationSet(w http.ResponseWriter, req storageSetRequest
 		return
 	}
 	h.dataDir = newDir
+	if h.saveLock != nil {
+		defer h.saveLock.Close()
+	}
+	h.saveLock, nextLock = nextLock, nil
 
 	cleanedOld := false
 	cleanupWarn := ""

@@ -1,8 +1,8 @@
-# Mod API 开发文档 · Schema 1
+# Mod API 开发文档 · Schema 1 与 3
 
-[制作规范与发布手册](mod规范与发布手册.md) · 原生模组管理器 / Schema 1
+[制作规范与发布手册](mod规范与发布手册.md) · 原生模组管理器 / Schema 1 与 3
 
-本页描述 Schema 1 声明式 JSON。该格式没有第三方脚本执行入口。原本独立加载器的 scripts、任意 CSS、二进制贴图和自定义推演算法不能直接导入。
+下文先描述 Schema 1 声明式 JSON。代码包见文末的 Schema 3 专节。Schema 1 没有第三方脚本执行入口。原本独立加载器的 scripts、任意 CSS、二进制贴图和自定义推演算法不能直接导入。
 
 ## 清单
 
@@ -102,4 +102,39 @@ ZIP 只读入内存。根目录含 mod.json，其余 JSON 文件直接写规则�
 
 ## 推演边界
 
-Schema 1 仅提供外观和向导预填。外观仅用于显示。预填选项可由玩家修改，最终选择与手动选择相同参数的作用一致。推演算法不读取 modSnapshot。当前不接受公式、脚本或自定义推演逻辑。
+Schema 1 仅提供外观和向导预填。外观仅用于显示。预填选项可由玩家修改，最终选择与手动选择相同参数的作用一致。推演算法不读取 modSnapshot。Schema 1 不接受公式、脚本或自定义推演逻辑。
+
+## Schema 3 代码与资源 ZIP
+
+参阅[编辑器 JSON Schema](代码模组清单.schema.json)和[可运行的最小示例](mod制作入门教程.md#5-制作第一个代码包schema-3)。清单不要加入编辑器自定义字段。客户端以 ZIP 中的 `mod.json` 为准。
+
+| 字段 | 约束 |
+|---|---|
+| `schema`、`apiVersion` | 数字 `3` 和字符串 `"3.0.0"`，均必填 |
+| `id`、`name`、`version`、`gameVersions` | 必填，沿用 Schema 1 格式。每个可选的 `author`、`license`、`homepage`、`description` 也沿用相同限制 |
+| `requires`、`loadAfter`、`conflicts` | 精确三段版本或 `*` 的前置映射、可选排序 ID 列表、互斥 ID 列表。依赖和排序按类型独立解析，勿跨类型声明前置或顺序 |
+| `add` | 相对于 `add/` 的文件路径数组，映射到挂载根的 `mods/<id>/` |
+| `replace` | 数组项为 `{target,baseSha256,supersedes?}`，源固定为 `override/<target>`。两个摘要字段的值格式见[发布手册](mod规范与发布手册.md) |
+| `entries` | 最多 128 项，每项 `{context,path}`。path 必须是 add 中的小写 `.js` 后缀路径，不能重复同一上下文和路径 |
+
+可选集合省略时为空。禁止 `rules`。新增和替换合计 1 至 4096 个文件。未在 entries 中列出的新增文件不会自动执行。按依赖与玩家顺序解出包顺序，同一包内按清单顺序加载。
+
+| context | 运行位置 | 入口文件 |
+|---|---|---|
+| shell | 外壳页面 | index.html |
+| engine | 引擎页面 | engine/index.html |
+| globe | 三维页面 | engine/globe/globe.html |
+| world | 世界 Worker | engine/core/worker.js |
+| city | 城市 Worker | engine/citygen/assets/city-worker.js |
+| town | 城镇 Worker | engine/town/town-worker.js |
+| export | 导出 Worker | engine/app/export-worker.js |
+
+只有相应页面或 Worker 实际加载时才执行入口。页面与 Worker 各有独立的全局环境，Worker 中没有 DOM。入口是经典脚本。自动装载的 `PlanetMods` 提供 `apiVersion`、当前平台的 `mountId` 和 `resolveAsset(id, path)`。例如 `PlanetMods.resolveAsset('demo.signal', 'signal.js')` 返回挂载内资源 URL。这里的 path 不带 `add/`。没有通用生命周期订阅或自定义状态迁移 API。
+
+CLI 成功退出码为 0，失败为 1，诊断使用文字。出现「原始文件版本不匹配」时核对源构建，出现「文件冲突」时核对各包目标和覆盖授权，出现「兼容声明已过期」时重算被覆盖文件的摘要并重新测试。
+
+## 校验与运行差异
+
+编辑器 Schema 做静态形状检查。运行时长度以 JavaScript UTF-16 代码单元计，部分罕见字符或表情占两个单元。homepage 不接受含账号或密码的网址。add 与 replace 合计最多 4096 项，最终虚拟路径不超过 4096 字符。还要用 CLI 检查 ZIP 正文、重复键、组合依赖和宿主文件摘要。Android 同时限制单项 64 MiB、总计 256 MiB、最终收据 4 MiB 及 65536 项，长路径会更早耗尽收据空间。
+
+覆盖并同时注入入口时，HTML 标记须在标准文档 head 内首个脚本之前，前面只保留字符集、样式链接、元信息和标题。Worker 标记放在严格模式声明之后、业务语句之前。不要把标记写在字符串或另一条注释中。世界 Worker 有入口或被整体替换时，宿主会在脚本末尾追加就绪应答，推演前核对请求号、协议和挂载身份。世界线程的 `self.name` 用作请求号，`planet-mod-world-ready` 为宿主保留消息。网页脚本的同步加载或执行错误会阻断启动，作者自行启动的异步工作仍要自行处理失败。不要在使用中的部署目录内热替换发行文件，更新前应退出所有模组窗口。

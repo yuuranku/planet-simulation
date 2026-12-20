@@ -66,3 +66,50 @@ html[data-theme="light"] #modCenter{color-scheme:light}
   .ob-foot .libs:has(#openNativeMods) :is(.g,span){display:none}
   .ob-foot .libs:has(#openNativeMods) b{letter-spacing:0}
 }
+#modCenter #mcStatus{padding:8px 0 12px;margin-bottom:10px;border-bottom:1px solid var(--mc-line);overflow-wrap:anywhere;white-space:pre-line;font-weight:600}
+#modCenter #mcStart{background:var(--mc-key);color:var(--mc-bg);font-weight:700}
+#modCenter #mcExit{border-color:var(--mc-key)}
+#modCenter header button{white-space:nowrap}
+#modCenter[inert] footer{opacity:.82}
+@media(max-width:930px){#modCenter #mcStatus{display:block;margin:0 0 6px;padding:0 0 6px;white-space:normal}}
+#modCenter #mcSave:has(+ #mcStart:not([hidden])){background:var(--mc-panel);color:var(--mc-fg);font-weight:400}
+#mcScope{white-space:pre-line;margin:6px 0}
+#mcExportProgress{margin:auto;padding:20px;max-width:min(92vw,460px);overflow-wrap:anywhere;background:var(--coal,#18191c);color:var(--type,#eee);border:1px solid var(--soft-rule,#666)}
+#mcExportProgress::backdrop{background:rgb(0 0 0/.48)}
+#mcExportProgress button{padding:9px 16px;font:inherit;cursor:pointer}
+
+dialog.mod-launch-review {
+    box-sizing: border-box;
+    width: min(94vw, 48rem);
+    max-height: 92dvh;
+    padding: 1.2rem;
+    border: 1px solid #517c89;
+    border-radius: 14px;
+    background: #102532;
+    color: #e4f3f6;
+}
+dialog.mod-launch-review::backdrop { background: #020b13b8; }
+.mod-launch-review textarea {
+    display: block;
+    width: 100%;
+    height: clamp(8rem, 48dvh, 32rem);
+    box-sizing: border-box;
+    margin: .8rem 0;
+    padding: .65rem;
+    color: inherit;
+    background: #091c28;
+    border: 1px solid #517c89;
+    font: 13px/1.6 monospace;
+    overflow-wrap: anywhere;
+    user-select: text;
+}
+.mod-launch-review button {
+    padding: .6rem .9rem;
+    margin: .25rem .5rem .25rem 0;
+    border-radius: .5rem;
+    border: 1px solid #78cbbb;
+    background: transparent;
+    color: inherit;
+    cursor: pointer;
+}
+.mod-launch-review button:last-child { background: #91e4d2; color: #12313b; }

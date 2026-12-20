@@ -1,7 +1,7 @@
 declare let auxOpen: any;
     appMain.rollDialog = rollDialog;
     // ---------- 图层面板 ----------
-    function toggleMain(key: any, label: any, on: any, group: any) { return `<button class="tg${on ? ' on' : ''}" data-${group}="${key}"><span>${label}</span><i class="sw-ui"></i></button>`; }
+    function toggleMain(key: string, label: string, on: any, group: any) { return `<button class="tg${on ? ' on' : ''}" data-${group}="${key}"><span>${label}</span><i class="sw-ui"></i></button>`; }
     appMain.seasonOverlays = () => SEASON_OVERLAYS
       .filter(([key]: any) => allowsWeatherOverlay(appMain.topic(), key))
       .map(([key, label]: any) => ({ key, label, on: appMain.sx[key] }));
@@ -936,19 +936,28 @@ declare let auxOpen: any;
         }
         if (!mainDollar('tip').hidden)
             mainDollar('tip').hidden = true;
+        const session = window as Window & { __modMount?: string; __modNavigate?(id:string, context:string, target:HTMLIFrameElement): Promise<void> };
+        const loadGlobe = (target: HTMLIFrameElement) => {
+            if (session.__modMount && session.__modNavigate) void session.__modNavigate(session.__modMount, 'globe', target).catch((e: Error) => {
+                target.remove();
+                toastMain(e.message, 8000);
+            });
+            else target.src = 'globe/globe.html';
+        };
         if (!frame) {
             frame = document.createElement('iframe');
             frame.id = 'globeFrame';
-            frame.src = 'globe/globe.html';
             frame.title = '球体';
             wrap.appendChild(frame);
+            loadGlobe(frame);
         }
         else if (!globeSent && globeLoaded) {
             if (globeHadWorld) {
                 globeLoaded = false;
                 globeHadWorld = false;
                 globeGen++;
-                frame.contentWindow?.location.reload();
+                if (session.__modMount) loadGlobe(frame);
+                else frame.contentWindow?.location.reload();
             } else if (frame.contentWindow) {
                 frame.contentWindow.postMessage({ type: 'globe-visibility', visible: true }, location.origin);
                 sendGlobe(frame.contentWindow).catch((err: Error) => {

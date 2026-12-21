@@ -3,6 +3,14 @@
 // 改为本脚本用 esbuild JS API 批量执行；npm 入口不变：npm run build:ts）。
 // 新增 TS 模块时在本清单末尾加一行 [src, outfile]。
 const esbuild = require("esbuild");
+const fs = require("node:fs");
+
+function compatibilityBundle() {
+  // Keep the licenses in the offline artifact, including the two AST traversal dependencies.
+  const notices = ["diff/LICENSE", "acorn/LICENSE", "eslint-scope/LICENSE", "estraverse/LICENSE.BSD", "esrecurse/README.md"]
+    .map(file => fs.readFileSync("node_modules/" + file, "utf8").split("### License").pop().trim());
+  return { bundle: true, format: "iife", minify: true, banner: { js: "/*!\n" + notices.join("\n\n") + "\n*/" } };
+}
 
 const entries = [
   ["src/coast-field.ts", "site/engine/core/coast-field.js"],
@@ -92,6 +100,7 @@ const entries = [
   ["src/naming.ts", "site/engine/core/naming.js"],
   ["src/mod-archive.ts", "site/engine/core/mod-archive.js"],
   ["src/mod-overlay.ts", "site/engine/core/mod-overlay.js"],
+  ["src/mod-compat-worker.ts", "site/engine/core/mod-compat-worker.js"],
   ["src/mod-manifest.ts", "site/engine/core/mod-manifest.js"],
   ["src/life-story.ts", "site/engine/core/life-story.js"],
   ["src/kernels/noise-core.ts", "site/engine/core/noise-core.js"],
@@ -347,6 +356,7 @@ async function main() {
     try {
       await esbuild.build({
         entryPoints: [src],
+        ...(src === "src/mod-compat-worker.ts" ? compatibilityBundle() : {}),
         outfile,
         charset: "utf8",
         logLevel: "warning",

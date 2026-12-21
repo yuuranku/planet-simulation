@@ -1,7 +1,7 @@
 'use strict';
 
 const fs = require('node:fs');
-const { isPayloadExcluded } = require('./payload-info.cjs');
+const { isPayloadExcluded, readVersion } = require('./payload-info.cjs');
 const path = require('node:path');
 const { createHash } = require('node:crypto');
 const { isUtf8 } = require('node:buffer');
@@ -139,6 +139,8 @@ function buildCatalog(siteRoot) {
         const bytes = fs.readFileSync(path.join(siteRoot, file));
         const mime = mimeTypes.get(path.extname(file).toLowerCase()) ?? 'application/octet-stream';
         files[file] = { sha256: sha256(bytes), size: bytes.length, mime, replaceable: replaceable(file.toLowerCase()) };
+        // Keep the game version inside the existing hashed file index, including Android builds.
+        if (file === 'engine/app/config.js') files[file].gameVersion = readVersion(path.resolve(__dirname, '..'));
         const slot = slots.get(file);
         if (slot) entries[slot.context] = { path: file, kind: slot.kind, offset: entryOffset(file, bytes, slot.rule) };
     }

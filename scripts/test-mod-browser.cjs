@@ -144,7 +144,26 @@ const chrome =
                 }));
                 const css = 'app/home.css';
                 const catalog = JSON.parse(fs.readFileSync(path.join(SITE, 'mod-catalog.json')));
-                const pack = zipSync({
+                const date = 'engine/core/history/date.js';
+                const original = fs.readFileSync(path.join(SITE, date), 'utf8');
+                const first = original.replace('第 ', '公历 ');
+                const second = original.replace('同月', '当月');
+                const expectedDate = first.replace('同月', '当月');
+                if (first === original || second === original) throw Error('date sample no longer matches');
+                const rule = { target: date, baseSha256: catalog.files[date].sha256 };
+                const other = zipSync({
+                    'mod.json': strToU8(JSON.stringify({
+                        schema: 3,
+                        apiVersion: '3.0.0',
+                        id: 'sample.month',
+                        name: 'Month',
+                        version: '1.0.0',
+                        gameVersions: ['1.7.*'],
+                        replace: [rule]
+                    })),
+                    ['override/' + date]: strToU8(second)
+                });
+                const firstPack = zipSync({
                     'mod.json': strToU8(
                         JSON.stringify({
                             schema: 3,
@@ -155,9 +174,10 @@ const chrome =
                             gameVersions: ['1.7.*'],
                             add: ['run.js', 'data.txt'],
                             entries,
-                            replace: [{ target: css, baseSha256: catalog.files[css].sha256 }]
+                            replace: [{ target: css, baseSha256: catalog.files[css].sha256 }, rule]
                         })
                     ),
+                    ['override/' + date]: strToU8(first),
                     'override/app/home.css': strToU8(
                         fs.readFileSync(path.join(SITE, css), 'utf8') + '\n:root{--overlay-test:passed;}'
                     ),
@@ -167,18 +187,25 @@ const chrome =
                     'add/data.txt': strToU8('yes')
                 });
                 await until("document.querySelector('#modCenter')?.open");
-                await evaluate(
+                if (await evaluate(`document.querySelector('#engine').contentWindow.performance.getEntriesByType('resource')
+                    .some(item=>item.name.includes('mod-compat-worker.js'))`)) throw Error('eager compatibility worker');
+                for (const pack of [firstPack, other]) await evaluate(
                     `(async()=>{const f=document.querySelector('#engine').contentWindow;window.confirm=f.confirm=()=>true;const file=document.querySelector('#modCenter [type=file]');const data=new DataTransfer();data.items.add(new File([new Uint8Array([${pack}])],'test.zip',{type:'application/zip'}));file.files=data.files;await file.onchange();const action=[...document.querySelectorAll('#modCenter article button')].find(b=>b.innerText==='启用');if(!action)throw Error(document.querySelector('#modCenter footer').textContent);action.click();})()`
                 );
                 console.log('ui', await evaluate("document.querySelector('#mcStatus').innerText"));
                 await click('#mcStart');
                 await until("document.querySelector('.mod-launch-review[open] textarea')?.value.includes('run.js')");
+                if (!(await evaluate("document.querySelector('.mod-launch-review textarea').value.includes('自动合成')")))
+                    throw Error('missing merged contributors');
                 await click('.mod-launch-review button:last-child');
                 await wait(1100);
                 console.log('after', await evaluate("document.querySelector('#modCenter footer')?.textContent"));
                 await until('window.smoked');
                 await until(`getComputedStyle(document.documentElement).getPropertyValue('--overlay-test')==='passed'`);
                 console.log('css replacement ok');
+                if ((await evaluate(`fetch("${date}").then(r=>r.text())`)) !== expectedDate)
+                    throw Error('mounted JS differs from the two original edits');
+                console.log('code merge and mounted bytes ok');
                 console.log('shell', await evaluate('fetch(smoked).then(r=>r.text())'));
                 await evaluate("document.querySelector('#openNativeMods').click()");
                 await until(

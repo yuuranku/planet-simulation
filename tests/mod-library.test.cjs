@@ -314,3 +314,58 @@ test('缺失的禁用包不阻塞改名，历史版本提前拒绝，清理复�
     await lib.commit(data(saved), 2);
     await assert.rejects(lib.checkVersions([pkg('1.0.0', 'changed').ref]), /历史内容/);
 });
+
+test('大批恢复资料查缺限制并发且保留键顺序', async (t) => {
+    const { lib } = page();
+    const count = IDBObjectStore.prototype.count;
+    let active = 0, peak = 0;
+    t.mock.method(IDBObjectStore.prototype, 'count', function (key) {
+        const request = count.call(this, key);
+        peak = Math.max(peak, ++active);
+        request.addEventListener('success', () => active--);
+        return request;
+    });
+    const keys = new Set(Array.from({ length: 128 }, (_, i) => sha(String(i)) + '/' + sha('original')));
+    assert.deepEqual([...await lib.missingUndo(keys)], [...keys]);
+    assert.ok(peak > 0 && peak <= 8);
+});
+
+test('恢复资料与原包原子写入，重复安装只补资料，世界归档与在途任务保留最后的引用', async (t) => {
+    const { lib } = page();
+    const input = sha('hello'), base = sha('original'), pair = input + '/' + base;
+    const a = pkg();
+    a.files[0].path = 'override/a.js';
+    a.manifest.replace = [{ target: 'a.js', baseSha256: base }];
+    const draft = data(await lib.load(), a);
+    const blocks = new Map([[input, new Blob(['hello'])]]);
+    const undo = { input, base, edits: [[0, 1, 'original']] };
+    const records = new Map([[pair, undo], [input + '/' + input, { input, base: input, edits: [] }]]);
+    assert.deepEqual([...lib.undoKeys([a, a])], [pair]);
+    assert.deepEqual([...(await lib.missingUndo(lib.undoKeys([a])))], [pair]);
+    const put = IDBObjectStore.prototype.put;
+    const spy = t.mock.method(IDBObjectStore.prototype, 'put', function (value, k) {
+        if (k === 'data') throw new DOMException('quota', 'QuotaExceededError');
+        return put.call(this, value, k);
+    });
+    await assert.rejects(lib.commit(draft, 0, undefined, blocks, records), { name: 'QuotaExceededError' });
+    spy.mock.restore();
+    assert.equal(await lib.getUndo(input, base), undefined);
+    await assert.rejects(lib.getBlob(input), /缺失/);
+    const saved = await lib.commit(draft, 0, undefined, blocks);
+    const restored = await lib.commit(saved, 1, undefined, undefined, records);
+    assert.equal((await lib.missingUndo(lib.undoKeys([a]))).size, 0);
+    assert.equal(await lib.getUndo(input, input), undefined);
+    assert.deepEqual(await lib.getUndo(input, base), undo);
+    await lib.commit(data(restored), 2);
+    assert.equal((await lib.collect([a.ref.content], true)).undoCount, 0);
+    assert.deepEqual(await lib.getUndo(input, base), undo);
+    await stage(lib);
+    assert.equal((await lib.collect([], true)).undoCount, 0);
+    assert.deepEqual(await lib.getUndo(input, base), undo);
+    await lib.abort('a');
+    assert.equal((await lib.collect([], false)).undoCount, 1);
+    assert.deepEqual(await lib.getUndo(input, base), undo);
+    assert.equal((await lib.collect([], true)).undoCount, 1);
+    assert.equal((await lib.collect([], false)).undoCount, 0);
+    assert.equal(await lib.getUndo(input, base), undefined);
+});

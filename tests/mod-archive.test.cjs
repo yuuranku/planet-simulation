@@ -126,3 +126,13 @@ test('组合只允许一层按摘要命名的 schema 3 ZIP', async () => {
     const nested = await inspect(blob(zip({ ...profile, [path]: outer })));
     await assert.rejects(readEntry(nested, path), /一层/);
 });
+test('恢复资料只能放入新版组合清单，数量受限且 ZIP 不接受额外附件', async () => {
+    const profile = (version, undo, extras = {}) =>
+        inspect(blob(zip({ 'profile.json': JSON.stringify({ profile: version, undo }), ...extras })));
+    const r = { input: 'a'.repeat(64), base: 'b'.repeat(64), edits: [[1, 0, 'text']] };
+    assert.equal((await profile(3, [r])).kind, 'profile');
+    await assert.rejects(profile(2, [r]), /不支持恢复资料/);
+    await assert.rejects(profile(4, [r]), /不支持的组合版本/);
+    for (const records of [undefined, [], Array(257).fill(r)]) await assert.rejects(profile(3, records), /恢复资料数量/);
+    await assert.rejects(profile(3, [r], { 'undo.json': '[]' }), /digest/);
+});

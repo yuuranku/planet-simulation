@@ -42,6 +42,7 @@ const KEY_FILES = [
   "engine/core/mod-archive.js",
   "engine/core/mod-manifest.js",
   "engine/core/mod-overlay.js",
+  "engine/core/mod-compat-worker.js",
   "engine/app/mod-library.js",
   "engine/app/mod-launch.js",
   "engine/app/mod-manager.js",
@@ -390,7 +391,8 @@ if (isDefaultRepoSite) {
   const buildTsSrc = fs.readFileSync(path.join(root, "scripts/build-ts.cjs"), "utf8");
   const registeredPairs = [...buildTsSrc.matchAll(/\[\s*"([^"]+\.ts)"\s*,\s*"([^"]+\.js)"\s*\]/g)];
   const registeredTs = new Set(registeredPairs.map((m) => m[1]));
-  const TS_WHITELIST = new Set(["src/world-package.ts", "src/rust-kernel/kernel-abi.ts"]);
+  // Private imports of the registered compatibility worker are bundled, never loaded as classic scripts.
+  const TS_WHITELIST = new Set(["src/world-package.ts", "src/rust-kernel/kernel-abi.ts", "src/mod-compat.ts", "src/mod-js-check.ts"]);
   const unregisteredTs = tsFiles.filter((f) => !registeredTs.has(f) && !TS_WHITELIST.has(f));
   if (unregisteredTs.length === 0) ok(`三表守门: 全部 ${tsFiles.length} 个 src/**/*.ts 均已登记构建`);
   else fail(`发现未登记进 scripts/build-ts.cjs 的 TS 文件: ${unregisteredTs.join(", ")}`);

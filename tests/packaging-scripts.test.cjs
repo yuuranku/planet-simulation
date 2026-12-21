@@ -16,7 +16,7 @@ function makeMinimalSite(dir, version) {
         fs.mkdirSync(path.dirname(p), { recursive: true });
         fs.writeFileSync(p, content, "utf8");
     };
-    for(const script of ["__mods/sw.js","app/mod-navigation.js","app/mod-runtime.js","engine/core/mod-archive.js","engine/core/mod-manifest.js","engine/core/mod-overlay.js","engine/app/mod-library.js","engine/app/mod-launch.js","engine/app/mod-manager.js"]) write(script, "// ok");
+    for(const script of ["__mods/sw.js","app/mod-navigation.js","app/mod-runtime.js","engine/core/mod-archive.js","engine/core/mod-manifest.js","engine/core/mod-overlay.js","engine/core/mod-compat-worker.js","engine/app/mod-library.js","engine/app/mod-launch.js","engine/app/mod-manager.js"]) write(script, "// ok");
     const stamp = "1705-fix7";
     const townStamp = "1705-town6";
     const head = '<!doctype html><html lang="zh-CN"><head>';

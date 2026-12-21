@@ -16,7 +16,7 @@
     type Catalog = {
         version: 1;
         build: string;
-        files: Record<string, { sha256: string; size: number; mime: string; replaceable: boolean }>;
+        files: Record<string, { sha256: string; size: number; mime: string; replaceable: boolean; gameVersion?: string }>;
         entries: Record<string, { path: string; kind: 'html' | 'worker'; offset: number }>;
     };
     type Rule = { target: string; baseSha256: string; supersedes: Record<string, string> };
@@ -30,9 +30,12 @@
     type FileInfo = { path: string; size: number; digest: string };
     type CodePackage = { manifest: Manifest; ref: Ref; files: FileInfo[] };
     type Target = { path: string; owner: string; output: string; original?: string };
-    type Candidate = { target: Target; grants: Record<string, string> };
+    type Candidate = { target: Target; grants: Record<string, string>; base?: string; size: number };
+    type Source = { owner: string; base: string; output: string };
+    type Merge = (path: string, original: string, sources: Source[]) => Promise<string>;
+    type Derived = { path: string; original: string; output: string; contributors: string[] };
     type Entry = { context: string; owner: string; path: string };
-    type Plan = { resolver: 1; runtime: 3; packages: Ref[]; targets: Target[]; entries: Entry[] };
+    type Plan = { resolver: 1 | 2; runtime: 3; packages: Ref[]; targets: (Target | Derived)[]; entries: Entry[] };
     const G = root as typeof globalThis & {
         ModManifest: { validate(m: unknown): Meta; resolve(items: unknown[], game: string): readonly Meta[] };
         ModArchive: {
@@ -147,7 +150,11 @@
             const context = e['context'],
                 path = pathOf(e['path']);
             check(
-                typeof context === 'string' && contexts.includes(context) && add.includes(path) && path.endsWith('.js') && path.split('/').pop() !== '.js',
+                typeof context === 'string' &&
+                    contexts.includes(context) &&
+                    add.includes(path) &&
+                    path.endsWith('.js') &&
+                    path.split('/').pop() !== '.js',
                 meta.id + ' 入口须是 add 中的 .js 文件，且上下文受支持 ' + path
             );
             const key = context + ':' + path;
@@ -178,8 +185,10 @@
         const content = await hash({ manifest, files });
         return { manifest, files, ref: { id: manifest.id, version: manifest.version, content } };
     }
-    async function plan(items: readonly CodePackage[], catalog: Catalog, game: string) {
+    async function plan(items: readonly CodePackage[], catalog: Catalog, game: string, merge?: Merge) {
         check(catalog?.version === 1 && object(catalog.files) && object(catalog.entries), '资源目录缺失或版本错误');
+        const published = catalog.files['engine/app/config.js']?.gameVersion;
+        check(published === undefined || published === game, '游戏资源已更新，请刷新页面或重启游戏后再检查组合');
         check(Array.isArray(items) && items.length > 0 && items.length <= 256, '请选择 1 至 256 个代码包');
         const selected = new Map<string, CodePackage>();
         for (const item of items as readonly CodePackage[]) {
@@ -221,30 +230,35 @@
         const groups = new Map<string, Candidate[]>(),
             entries: Entry[] = [],
             packages: Ref[] = [];
-        const addTarget = (target: Target, grants: Record<string, string>) => {
+        const addTarget = (target: Target, grants: Record<string, string>, size = 0, base?: string) => {
             let group = groups.get(target.path);
             if (!group) {
                 group = [];
                 groups.set(target.path, group);
             }
-            group.push({ target, grants });
+            group.push({ target, grants, size, ...(base && { base }) });
         };
         for (const { id } of order) {
             const { manifest: m, files, ref } = selected.get(id)!;
             packages.push(ref);
-            const byPath = new Map(files.map((f) => [f.path, f.digest]));
+            const byPath = new Map(files.map((f) => [f.path, f]));
             for (const path of m.add)
-                addTarget({ path: 'mods/' + id + '/' + path, owner: id, output: byPath.get('add/' + path)! }, {});
+                addTarget(
+                    { path: 'mods/' + id + '/' + path, owner: id, output: byPath.get('add/' + path)!.digest },
+                    {}
+                );
             for (const r of m.replace) {
                 const f = Object.hasOwn(catalog.files, r.target) ? catalog.files[r.target] : undefined;
                 if (!f?.replaceable) {
                     problems.push(id + ' 不允许替换或原文件不存在 ' + r.target);
                     continue;
                 }
-                if (f.sha256 !== r.baseSha256) problems.push(id + ' 原始文件版本不匹配 ' + r.target);
+                const file = byPath.get('override/' + r.target)!;
                 addTarget(
-                    { path: r.target, owner: id, output: byPath.get('override/' + r.target)!, original: f.sha256 },
-                    r.supersedes
+                    { path: r.target, owner: id, output: file.digest, original: f.sha256 },
+                    r.supersedes,
+                    file.size,
+                    r.baseSha256
                 );
             }
             for (const e of m.entries) {
@@ -253,7 +267,10 @@
             }
         }
         check(groups.size <= 65536, '组合最终文件数量超过 65536');
-        const targets: Target[] = [];
+        const targets: Plan['targets'] = [];
+        const pending: { path: string; original: string; sources: Source[] }[] = [];
+        let inputs = 0,
+            bytes = 0;
         for (const [path, candidates] of groups) {
             try {
                 check(path.length <= 4096, '最终路径超过 4096 字符 ' + path);
@@ -261,6 +278,35 @@
                 for (const c of candidates)
                     for (const [other, wanted] of Object.entries(c.grants))
                         check(byOwner.get(other) === wanted, path + ' 兼容声明已过期 ' + other);
+                const original = candidates[0].target.original;
+                const stale = candidates.find((c) => c.base !== original);
+                const explicit = candidates.some((c) => Object.keys(c.grants).length > 0);
+                if (
+                    original &&
+                    merge &&
+                    !explicit &&
+                    path.endsWith('.js') &&
+                    (stale || new Set(byOwner.values()).size > 1)
+                ) {
+                    const sizes = [catalog.files[path].size, ...candidates.map((c) => c.size)];
+                    inputs += candidates.length;
+                    bytes += sizes.reduce((a, b) => a + b, 0);
+                    check(
+                        sizes.every((n) => Number.isSafeInteger(n) && n >= 0 && n <= 524288) &&
+                            candidates.length <= 16 &&
+                            inputs <= 128 &&
+                            bytes <= 16 * 2 ** 20,
+                        '超出自动合并容量，请拆分组合或使用兼容补丁 ' + path
+                    );
+                    const sources = candidates.map(({ target, base }) => ({
+                        owner: target.owner,
+                        base: base!,
+                        output: target.output
+                    }));
+                    pending.push({ path, original, sources });
+                    continue;
+                }
+                if (stale) throw Error(stale.target.owner + ' 原始文件版本不匹配 ' + path);
                 const winners = candidates.filter((c) =>
                     candidates.every(
                         (b) => b.target.output === c.target.output || c.grants[b.target.owner] === b.target.output
@@ -276,8 +322,26 @@
             }
         }
         check(!problems.length, problems.join('\n'));
+        // All metadata and explicit grants must pass before reading any merge input.
+        for (const { path, original, sources } of pending) {
+            const contributors = sources.map((s) => s.owner);
+            try {
+                const output = await merge!(path, original, sources);
+                check(hashPattern.test(output), '合并结果摘要无效');
+                targets.push({ path, original, output, contributors });
+            } catch (error) {
+                throw Error(
+                    '文件冲突 ' +
+                        path +
+                        '（' +
+                        contributors.join(' / ') +
+                        '）：' +
+                        (error instanceof Error ? error.message : String(error))
+                );
+            }
+        }
         targets.sort((x, y) => compare(x.path, y.path));
-        const result: Plan = { resolver: 1, runtime: 3, packages, entries, targets };
+        const result: Plan = { resolver: pending.length ? 2 : 1, runtime: 3, packages, entries, targets };
         return { plan: result, codeKey: await hash(result) };
     }
     // Shared by APK packaging and runtime injection. Skip comments and raw text before counting tags.
@@ -304,7 +368,8 @@
                 continue;
             }
             if (!/[a-z]/i.test(text.charAt(i))) continue;
-            let quote = '', value = false;
+            let quote = '',
+                value = false;
             while (i < text.length) {
                 const ch = text.charAt(i++);
                 check(i - start <= 65536, 'HTML 标记过长');
@@ -327,7 +392,9 @@
             if (!raw) continue;
             rawEnd.lastIndex = i;
             let end;
-            do { end = rawEnd.exec(text); } while (end && end[1].toLowerCase() !== raw[1].toLowerCase());
+            do {
+                end = rawEnd.exec(text);
+            } while (end && end[1].toLowerCase() !== raw[1].toLowerCase());
             if (!end) break;
             i = rawEnd.lastIndex;
         }
@@ -342,12 +409,16 @@
                   before
               )
             : /^\s*(?:\/\*[^*]*\*\/\s*)?(?:\(function\s*\(\)\s*\{\s*)?(?:(['"])use strict\1;\s*)?$/.test(before) &&
-              !/^(['"])use strict\1/.test((after || '').replace(/^(?:\s|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)*/, ''));
+              !/^(['"])use strict\1/.test(
+                  (after || '').replace(/^(?:\s|\/\/[^\r\n\u2028\u2029]*|\/\*[\s\S]*?\*\/)*/, '')
+              );
         check(
             valid && after !== undefined && extra.length === 0,
             path + ' 须在 head 首个脚本前或 Worker 严格模式声明后保留唯一标记 ' + marker
         );
         return marker;
     }
-    Object.assign(root, { ModOverlay: Object.freeze({ nativeHead, entrySlot, plan, read, validate, digest, hash, canonical }) });
+    Object.assign(root, {
+        ModOverlay: Object.freeze({ nativeHead, entrySlot, plan, read, validate, digest, hash, canonical })
+    });
 })(globalThis);

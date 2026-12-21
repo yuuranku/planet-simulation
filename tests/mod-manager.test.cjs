@@ -131,6 +131,7 @@ function workspace(indexedDB = new IDBFactory(), mount = '') {
         confirm: host.confirm,
         Option: function () {},
         queueMicrotask,
+        clearTimeout,
         setTimeout(fn, delay) {
             if (delay < 30000 || delay === undefined) return setTimeout(fn, delay);
         },
@@ -288,6 +289,53 @@ test('混合 ZIP 导入、导出、保存和版本锁往返；伪造引用整批
     assert.equal(b.navigations.length, 0);
     assert.equal(b.g.NativeMods.binding(), undefined);
 });
+test('挂载页首次核对目录失败后手动重试成功，筛选不会重用过期失败', async () => {
+    const a = await mixed();
+    await a.nodes.get('#mcStart').onclick();
+    const { g, nodes } = workspace(a.indexedDB, a.navigations[0][0]);
+    const fetch = g.fetch;
+    let reads = 0;
+    g.fetch = async (url) => {
+        if (++reads === 1) throw Error('Failed to fetch');
+        return fetch(url);
+    };
+    await g.NativeMods.open();
+    assert.match(nodes.get('#mcStatus').textContent, /未能核对/);
+    assert.equal(nodes.get('#mcStart').hidden, true);
+    await nodes.get('#mcPreview').onclick();
+    assert.match(nodes.get('footer').textContent, /检查通过/);
+    assert.doesNotMatch(nodes.get('#mcStatus').textContent, /未能核对|待启动/);
+    nodes.get('#mcFilter').onchange();
+    await Promise.resolve();
+    assert.equal(reads, 2);
+    assert.equal(nodes.get('#mcStart').hidden, true);
+    assert.doesNotMatch(nodes.get('#mcStatus').textContent, /未能核对|待启动/);
+});
+
+test('清空组合后迟到的预览不会覆盖按钮或写入诊断', async () => {
+    const a = await mixed();
+    await a.nodes.get('#mcStart').onclick();
+    const { g, nodes, downloads } = workspace(a.indexedDB, a.navigations[0][0]);
+    await g.NativeMods.ready;
+    const { preview } = g.ModLaunch;
+    let release, started;
+    const waiting = new Promise((resolve) => { started = resolve; });
+    g.ModLaunch = { ...g.ModLaunch, async preview(...args) {
+        await new Promise((resolve) => { release = resolve; started(); });
+        return preview(...args);
+    }};
+    const opening = g.NativeMods.open();
+    await waiting;
+    nodes.get('#mcReset').onclick();
+    release();
+    await opening;
+    nodes.get('#mcReport').onclick();
+    const report = JSON.parse(await downloads.at(-1).text());
+    assert.deepEqual(report.selected, []);
+    assert.equal(report.plan, undefined);
+    assert.equal(nodes.get('#mcStart').hidden, false);
+});
+
 test('取消启动保留保存结果；运行收据绑定向导，关闭预设仍绑定；跨组合切换只导航一次', async () => {
     const a = await mixed();
     const { g, nodes, navigations } = a;
@@ -586,4 +634,217 @@ test('停用包缺少规则导致首次绘制失败时，仍可导出原始记�
     assert.equal(nodes.get('#mcRaw').hidden,false);
     await nodes.get('#mcRaw').onclick();
     assert.equal(JSON.parse(await downloads.at(-1).text()).raw.packages[0].id,'damaged');
+});
+
+// Each test workspace runs the real worker bundle in memory, without a prior build or a third-party script.
+const workerBundle = new vm.Script(
+    buildSync({
+        entryPoints: [join(root, 'mod-compat-worker.ts')],
+        bundle: true,
+        write: false,
+        format: 'iife'
+    }).outputFiles[0].text
+);
+async function migrationWorkspace(updated, indexedDB) {
+    const ctx = workspace(indexedDB);
+    const path = 'engine/core/test.js';
+    const source = 'let population = 10;\nlet a = 0;\nlet b = 1;\nlet c = 2;\nlet road = 1;\n';
+    const current = strToU8(updated ? source.replace('road = 1', 'road = 2') : source);
+    const sha256 = await ctx.g.ModOverlay.digest(current);
+    const files = { [path]: { sha256, size: current.length, mime: 'text/javascript', replaceable: true } };
+    const tasks = [];
+    ctx.g.Worker = class {
+        constructor() {
+            this.env = vm.createContext({
+                crypto, TextEncoder, TextDecoder, Uint8Array,
+                postMessage: (data) => this.onmessage({ data })
+            });
+            workerBundle.runInContext(this.env);
+        }
+        postMessage(task) {
+            tasks.push(task.kind);
+            this.env.onmessage({ data: structuredClone(task) });
+        }
+        terminate() {}
+    };
+    ctx.g.fetch = async (url) => {
+        const catalog = { version: 1, build: updated ? 'new' : 'old', files, entries: {} };
+        if (String(url).endsWith('mod-catalog.json')) return { ok: true, json: async () => catalog };
+        assert.ok(String(url).endsWith(path));
+        return { ok: true, arrayBuffer: async () => current.buffer };
+    };
+    await ctx.g.NativeMods.open();
+    const modified = strToU8(source.replace('population = 10', 'population = 20'));
+    const { code } = sample(ctx.g, { replace: [{ target: path, baseSha256: sha256 }] }, { ['override/' + path]: modified });
+    return { ...ctx, tasks, code, path };
+}
+test('旧库禁用包每页只查缺一次，首次保存补建缺少的恢复资料', async (t) => {
+    const { g, nodes, upload, code, indexedDB } = await migrationWorkspace(false);
+    await upload(code);
+    await nodes.get('#mcSave').onclick();
+    const [pkg] = (await g.ModLibrary.load()).codePackages;
+    const [pair] = g.ModLibrary.undoKeys([pkg]);
+    const db = await g.WorldStore.openDb('planet-native-mods-1', 0, 'library');
+    await new Promise((resolve, reject) => {
+        const tx = db.transaction('library', 'readwrite');
+        tx.objectStore('library').delete('undo/1/' + pair);
+        tx.oncomplete = resolve;
+        tx.onabort = () => reject(tx.error);
+    });
+    const proto = require('fake-indexeddb').IDBObjectStore.prototype;
+    const count = t.mock.method(proto, 'count');
+    const next = await migrationWorkspace(false, indexedDB);
+    await next.nodes.get('#mcSave').onclick();
+    await next.g.NativeMods.open();
+    await next.nodes.get('#mcSave').onclick();
+    assert.deepEqual(next.tasks, ['capture']);
+    assert.equal(count.mock.calls.filter(c => c.arguments[0] === 'undo/1/' + pair).length, 1);
+});
+
+test('禁用包重装和重新打开后保存启用包均能修复损坏的本地资料', async () => {
+    const { g, nodes, upload, code, tasks } = await migrationWorkspace(false);
+    await upload(code);
+    await nodes.get('#mcSave').onclick();
+    assert.deepEqual(tasks, ['capture']);
+    const [pkg] = (await g.ModLibrary.load()).codePackages;
+    const [pair] = g.ModLibrary.undoKeys([pkg]);
+    const [input, base] = pair.split('/');
+    const expected = await g.ModLibrary.getUndo(input, base);
+    await g.NativeMods.open();
+    await nodes.get('#mcSave').onclick();
+    assert.deepEqual(tasks, ['capture']);
+    for (const action of ['reinstall', 'enable', 'reopen']) {
+        await overwriteLibrary(g, 'undo/1/' + pair, { input, base, edits: [] });
+        await g.NativeMods.open();
+        if (action === 'reinstall') await upload(code);
+        if (action === 'enable') nodes.get('main').children[0].children[0].onclick();
+        await nodes.get('#mcSave').onclick();
+        assert.deepEqual(await g.ModLibrary.getUndo(input, base), expected, action);
+        assert.deepEqual(tasks.slice(-2), ['restore', 'capture']);
+    }
+    await g.NativeMods.open();
+    const state = { codeMount: { codeKey: 'a'.repeat(64), packages: [pkg.ref] } };
+    g.WorldStore = { ...g.WorldStore, init: async () => {}, withWorldSnapshot: (fn) => fn([{ state }]) };
+    g.Studio = { async *draftStates() {} };
+    await nodes.get('#mcDetail').children.find((el) => el.textContent === '卸载').onclick();
+    assert.match(nodes.get('footer').textContent, /保留旧版.*同时安装/);
+});
+
+test('合并时 Worker 或原文读取故障不会被提示成需要兼容补丁', async () => {
+    const { g, nodes, upload, code, path } = await migrationWorkspace(false);
+    await upload(code);
+    nodes.get('main').children[0].children[0].onclick();
+    const { files } = await (await g.fetch('mod-catalog.json')).json();
+    const original = new TextDecoder().decode(await (await g.fetch(path)).arrayBuffer());
+    const other = sample(g, {
+        id: 'other',
+        replace: [{ target: path, baseSha256: files[path].sha256 }]
+    }, { ['override/' + path]: strToU8(original.replace('road = 1', 'road = 2')) });
+    const Worker = g.Worker;
+    g.Worker = class { constructor() { throw Error('unavailable'); } };
+    assert.match(await upload(other.code), /兼容检查未完成/);
+    nodes.get('main').children[1].children[0].onclick();
+    const fetch = g.fetch;
+    g.fetch = async (url) => {
+        if (String(url).endsWith(path)) throw Error('Failed to fetch');
+        return fetch(url);
+    };
+    await nodes.get('#mcPreview').onclick();
+    assert.match(nodes.get('footer').textContent, /资源暂时无法读取/);
+    for (const reason of ['原版摘要不匹配', '暂存摘要不匹配', '文件缺失或损坏']) {
+        g.fetch = async (url) => {
+            if (String(url).endsWith(path)) throw Error(reason);
+            return fetch(url);
+        };
+        await nodes.get('#mcPreview').onclick();
+        assert.match(nodes.get('footer').textContent, /所需文件缺失或内容有变化/);
+    }
+    g.Worker = Worker;
+    g.fetch = fetch;
+    await nodes.get('#mcPreview').onclick();
+    assert.match(nodes.get('footer').textContent, /检查通过/);
+});
+
+test('旧世界原包未变但新构建合成身份变化，导出前可取消或保留备份', async () => {
+    const old = await migrationWorkspace(false);
+    await old.upload(old.code);
+    old.nodes.get('main').children[0].children[0].onclick();
+    await old.nodes.get('#mcStart').onclick();
+    const receipt = await old.g.ModLibrary.receipt(old.navigations[0][0]);
+    const state = { codeMount: { codeKey: receipt.codeKey, packages: receipt.packages } };
+    const next = await migrationWorkspace(true);
+    old.g.fetch = next.g.fetch;
+    let notice;
+    old.g.confirm = (message) => { notice = message; return false; };
+    await assert.rejects(old.g.NativeMods.exportWorldProfile(state), /已取消导出/);
+    assert.match(notice, /旧世界绑定的组合不同/);
+    assert.equal(old.downloads.length, 0);
+    old.g.confirm = () => true;
+    await old.g.NativeMods.exportWorldProfile(state);
+    assert.equal(old.downloads.length, 1);
+    assert.equal(old.tasks.filter((t) => t === 'merge').length, 1);
+});
+
+test('profile 3 换机先按草稿还原再预览，取消不写入，保存后新原版与作者修改共同生效', async () => {
+    const old = await migrationWorkspace(false);
+    await old.upload(old.code);
+    old.nodes.get('main').children[0].children[0].onclick();
+    await old.nodes.get('#mcSave').onclick();
+    assert.deepEqual(old.tasks, ['capture']);
+    await old.g.NativeMods.open();
+    await old.nodes.get('#mcSave').onclick();
+    assert.deepEqual(old.tasks, ['capture', 'restore'], '重新打开后首次保存只验证完好的资料，无需重新捕获');
+    await old.g.NativeMods.open();
+    await old.nodes.get('#mcExport').onclick();
+    const blob = old.downloads.at(-1);
+    assert.ok(blob, old.nodes.get('footer').textContent);
+    const zip = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+    const profile = JSON.parse(new TextDecoder().decode(zip['profile.json']));
+    assert.equal(profile.profile, 3);
+    const [undo] = profile.undo;
+    const { g, tasks, upload, nodes, navigations, path } = await migrationWorkspace(true);
+    const lib = g.ModLibrary;
+    for (const bad of [[undo, undo], [{ ...undo, base: '0'.repeat(64) }], [{ ...undo, edits: [] }]]) {
+        zip['profile.json'] = strToU8(JSON.stringify({ ...profile, undo: bad }));
+        assert.doesNotMatch(await upload(new Blob([zipSync(zip)])), /已导入/);
+        assert.equal(nodes.get('main').children.length, 0);
+    }
+    assert.doesNotMatch(await upload(blob), /暂时无法启动/);
+    assert.ok(tasks.includes('merge'));
+    assert.equal(await lib.getUndo(undo.input, undo.base), undefined);
+    nodes.get('#mcClose').onclick();
+    await g.NativeMods.open();
+    assert.equal(nodes.get('main').children.length, 0);
+    assert.match(await upload(blob), /已导入组合/);
+    await nodes.get('#mcStart').onclick();
+    assert.equal(navigations.length, 1, nodes.get('footer').textContent);
+    assert.deepEqual(await lib.getUndo(undo.input, undo.base), undo);
+    const receipt = await lib.receipt(navigations[0][0]);
+    const result = await (await lib.getBlob(receipt.files.find((f) => f.path === path).digest)).text();
+    assert.match(result, /population = 20/);
+    assert.match(result, /road = 2/);
+});
+
+test('仅在明确同意后跳过可选恢复资料，配额不足不得丢弃导入备份所需记录', async (t) => {
+    const { g, nodes, upload, code, downloads } = await migrationWorkspace(false);
+    await upload(code);
+    nodes.get('main').children[0].children[0].onclick();
+    await nodes.get('#mcExport').onclick();
+    const proto = require('fake-indexeddb').IDBObjectStore.prototype;
+    const put = proto.put;
+    t.mock.method(proto, 'put', function (value, k) {
+        if (k.startsWith('undo/')) throw new DOMException('quota', 'QuotaExceededError');
+        return put.call(this, value, k);
+    });
+    const other = await migrationWorkspace(true);
+    await other.upload(downloads.at(-1));
+    await other.nodes.get('#mcSave').onclick();
+    assert.equal((await other.g.ModLibrary.load()).revision, 0);
+    assert.match(other.nodes.get('footer').textContent, /存储空间不足/);
+    g.confirm = (notice) => !notice.includes('跳过本次补建');
+    await nodes.get('#mcSave').onclick();
+    assert.equal((await g.ModLibrary.load()).revision, 0);
+    g.confirm = () => true;
+    await nodes.get('#mcSave').onclick();
+    assert.equal((await g.ModLibrary.load()).revision, 1);
 });

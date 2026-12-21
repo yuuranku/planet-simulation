@@ -20,11 +20,15 @@
     "verify:package": "node scripts/verify-package.cjs"
   },
   "dependencies": {
+    "acorn": "8.16.0",
+    "diff": "8.0.4",
+    "eslint-scope": "8.4.0",
     "fast-png": "8.0.0",
     "fflate": "0.8.3",
     "three": "0.186.1"
   },
   "devDependencies": {
+    "@types/eslint-scope": "8.4.0",
     "esbuild": "0.25.12",
     "fake-indexeddb": "^6.2.9",
     "prettier": "^3.10.3",

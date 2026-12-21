@@ -105,14 +105,32 @@ async function checkCode(files, details) {
             );
         }
     if (errors.length) throw Error(errors.join('\n'));
-    const { plan, codeKey } = await ModOverlay.plan(packages, catalog, Config.APP_VERSION);
+    const derived = new Map();
+    async function replacement(owner, target) {
+        const index = await ModArchive.inspect(sources.get(owner));
+        return ModArchive.readEntry(index, 'override/' + target);
+    }
+    // CLI ZIP inputs do not carry the library's recovery records. Never infer an old base from a stale override.
+    async function merge(target, original, candidates) {
+        const stale = candidates.find((c) => c.base !== original);
+        if (stale)
+            throw Error(stale.owner + ' 缺少原版恢复资料 ' + stale.base + '，请在游戏内导入带恢复资料的组合备份或更新模组');
+        require(artifact('engine/core/mod-compat-worker.js'));
+        const inputs = [];
+        for (const candidate of candidates)
+            inputs.push({ ...candidate, modified: await replacement(candidate.owner, target) });
+        const current = new Uint8Array(await fs.readFile(artifact(target)));
+        const bytes = await ModCompat.run({ kind: 'merge', original, current, sources: inputs });
+        derived.set(target, bytes);
+        return ModOverlay.digest(bytes);
+    }
+    const { plan, codeKey } = await ModOverlay.plan(packages, catalog, Config.APP_VERSION, merge);
     const contexts = new Set(plan.entries.map((e) => e.context));
     for (const context of new Set([...contexts, 'world'])) {
         const path = catalog.entries[context].path;
         const winner = plan.targets.find((t) => t.path === path);
         if (winner) {
-            const index = await ModArchive.inspect(sources.get(winner.owner));
-            const bytes = await ModArchive.readEntry(index, 'override/' + path);
+            const bytes = derived.get(path) ?? (await replacement(winner.owner, path));
             let text;
             try {
                 text = new TextDecoder('utf-8', { fatal: true }).decode(bytes);
@@ -129,7 +147,7 @@ async function checkCode(files, details) {
             if (target.original) {
                 const candidates = packages.filter((p) => p.manifest.replace.some((r) => r.target === target.path));
                 console.log(
-                    target.owner,
+                    target.contributors?.join(' + ') ?? target.owner,
                     '覆盖',
                     target.path,
                     target.output,

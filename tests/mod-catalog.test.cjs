@@ -33,6 +33,12 @@ function fixture(t) {
     return { root, write, build: () => buildCatalog(root) };
 }
 
+test('配置脚本的版本号来自游戏版本源，纳入现有构建摘要', (t) => {
+    const { write, build } = fixture(t);
+    write('engine/app/config.js', '// fixture');
+    const { readVersion } = require('../scripts/payload-info.cjs');
+    assert.equal(build().files['engine/app/config.js'].gameVersion, readVersion(path.resolve(__dirname, '..')));
+});
 test('七个共同源入口的 UTF-8 插入点、原始字节和严格模式', (t) => {
     const { root, build } = fixture(t);
     const { entries, files, version } = build();

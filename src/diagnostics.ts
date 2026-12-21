@@ -257,7 +257,11 @@ declare global {
     let selected: Session | undefined,
         history: Session[] = [];
     const frequencies = new Map<string, Row>();
-    const activeOperations = new Map<number, Code>();
+    // All open views remain interruption evidence; only generation has a progress heartbeat.
+    const activeOperations = new Map<number, { code: Code; watch: { lastProgress: number; slow: boolean } | undefined }>();
+    function resetWatchdogClocks(at: number) {
+        for (const { watch } of activeOperations.values()) if (watch) watch.lastProgress = at;
+    }
     const starts = new Set<Code>([
         'GENERATION_STARTED', 'WORLD_SAVE_STARTED', 'IMPORT_STARTED', 'GLOBE_INIT',
         'GLOBE_RUNNING', 'DRAFT_STARTED', 'MAP_LOAD_STARTED', 'IMAGE_EXPORT_STARTED',
@@ -282,8 +286,6 @@ declare global {
         dirty++;
         schedule();
     }
-    let lastProgress = 0,
-        slowOperation = 0;
     function attach(source: string): Recorder {
         const contextId = (['shell', 'engine', 'globe', 'worker'].includes(source) ? source : 'engine') + '-' + uid();
         let seq = 0;
@@ -298,8 +300,9 @@ declare global {
                 op > operation
             )
                 return;
-            if (slowOperation && slowOperation === op && ['GENERATION_READY', 'GENERATION_PROGRESS'].includes(code)) {
-                slowOperation = 0;
+            const watch = activeOperations.get(op)?.watch;
+            if (watch?.slow && (code === 'GENERATION_READY' || code === 'GENERATION_PROGRESS')) {
+                watch.slow = false;
                 log('STALL_RECOVERED', op);
             }
             busy = true;
@@ -370,13 +373,15 @@ declare global {
                 if (fingerprint) frequencies.set(fingerprint, r);
                 list.push(r);
                 if (op && starts.has(code)) {
-                    activeOperations.set(op, code);
+                    activeOperations.set(op, {
+                        code,
+                        watch: code === 'GENERATION_STARTED' ? { lastProgress: Date.now(), slow: false } : undefined
+                    });
                     current.active = op;
-                    slowOperation = 0;
                 }
-                const activeCode = activeOperations.get(op);
+                const activeCode = activeOperations.get(op)?.code;
                 if (activeCode && ends[activeCode]?.includes(code)) finish(op);
-                if (code === 'GENERATION_STARTED' || code === 'GENERATION_PROGRESS') lastProgress = Date.now();
+                if (code === 'GENERATION_PROGRESS' && watch) watch.lastProgress = Date.now();
                 if (
                     ['GENERATION_FAILED', 'GENERATION_CANCELLED', 'GENERATION_READY'].includes(code) &&
                     current.active === op
@@ -384,7 +389,6 @@ declare global {
                     finish(op);
                 dirty++;
                 if (r.level === 'error') {
-                    if (selected?.incident === 'error' && !panel?.open) selected = undefined;
                     current.incident = 'error';
                     if (
                         [
@@ -511,7 +515,6 @@ declare global {
     }
     function reset() {
         current.rows = [];
-        slowOperation = 0;
         current.incident = 'none';
         current.active = 0;
         activeOperations.clear();
@@ -569,12 +572,14 @@ declare global {
                         paused = pending.paused;
                     }
                     history = previous.sort((a, b) => b.touched - a.touched);
-                    if (!selected && history.length && current.incident === 'none') selected = history[0];
+                    // A healthy previous run is available on request, not the default feedback target.
+                    if (!selected && history[0] && history[0].incident !== 'none' && current.incident === 'none')
+                        selected = history[0];
                     if (recovered && !paused) {
                         selected = recovered;
                         notify('上次运行可能意外中断，已保留本机记录', recovered);
                     }
-                    if (panel?.open) show(selected);
+                    if (panel?.open) show();
                 }
                 refreshStatus();
                 if (dirty >= 20) schedule();
@@ -814,7 +819,8 @@ declare global {
     let lastTick = Date.now();
     function state(value: State, code: Code) {
         current.state = value;
-        lastProgress = lastTick = Date.now();
+        lastTick = Date.now();
+        resetWatchdogClocks(lastTick);
         api.log(code);
         flush();
     }
@@ -854,10 +860,13 @@ declare global {
         if (!paused && current.state === 'visible') {
             // Large timer gaps can indicate sleep. Only flag lack of Worker progress
             // while the main thread is regularly ticking, focused and unobstructed.
-            if (gap > 5000 || !document.hasFocus() || document.querySelector('dialog[open]')) lastProgress = Date.now();
-            if (current.active && slowOperation !== current.active && Date.now() - lastProgress > 120000) {
-                slowOperation = current.active;
-                api.log('WORKER_SLOW', current.active);
+            const at = Date.now();
+            if (gap > 5000 || !document.hasFocus() || document.querySelector('dialog[open]')) resetWatchdogClocks(at);
+            else for (const [op, { watch }] of activeOperations) {
+                if (watch && !watch.slow && at - watch.lastProgress > 120000) {
+                    watch.slow = true;
+                    api.log('WORKER_SLOW', op);
+                }
             }
             if (Date.now() - current.touched >= 15000) dirty++;
         }
@@ -1034,7 +1043,9 @@ declare global {
                 show(selected || current);
             };
         }
-        const choice = source || selected || current;
+        // Explicit history/recovery/frozen choices win for this view. Opening Help afresh
+        // after a current incident should never export a previously selected archive by default.
+        const choice = source || (current.incident === 'error' ? current : selected || current);
         panel.querySelector<HTMLButtonElement>('#diag-previous')!.disabled = !history.length;
         const select = panel.querySelector('select')!;
         select.replaceChildren(new Option('本次运行', 'current'));

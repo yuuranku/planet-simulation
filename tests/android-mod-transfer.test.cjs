@@ -139,6 +139,12 @@ test('短注释和异常结束符不能隐藏重复下载桥或 head', () => {
     assert.doesNotThrow(() => inject(head + '<!-- <head> --!><title>test</title>'));
 });
 
+test('Android 在复制网页前检查兼容 Worker', () => {
+    const gradle = fs.readFileSync(path.join(__dirname, '../android/build.gradle'), 'utf8');
+    const required = gradle.slice(gradle.indexOf('def required ='), gradle.indexOf('def missing = required'));
+    assert.ok(required.includes("'engine/core/mod-compat-worker.js'"));
+});
+
 test('Android 构建只允许 build 子目录，Windows 盘符大小写不影响检查', () => {
     const { prepare } = require('../android/prepare-mod-assets.cjs');
     const root = path.resolve(__dirname, '../android/build');

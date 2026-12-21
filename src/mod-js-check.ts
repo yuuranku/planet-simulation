@@ -71,7 +71,7 @@ function parseScript(text: string, after: boolean, lexical?: (start: number, end
     }
 }
 
-function inspect(text: string, spans: readonly Span[], changes: readonly Span[], after: boolean) {
+function inspect(text: string, spans: readonly Span[], changes: readonly Span[], after: boolean, upstream: boolean) {
     const keep = intervals(spans, after);
     const other = intervals(changes, after);
     function fail(at: number, reason: string): never {
@@ -216,6 +216,21 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
         ancestors.push(node);
         function child(value: unknown) {
             if (!isNode(value)) return;
+            // A verified override already saw the surrounding upstream code.
+            // Descend through unchanged wrappers, never through a changed guard,
+            // signature or block delimiter. Mod-vs-mod checks stay symmetric.
+            if (shared && upstream && !other.hits(start, value.start) && !other.hits(value.end, end)) {
+                if (
+                    (value.type === 'BlockStatement' &&
+                        (isFunction(node) || type === 'IfStatement') &&
+                        !other.hits(value.start, value.start + 1) &&
+                        !other.hits(value.end - 1, value.end)) ||
+                    (type === 'VariableDeclaration' && value.type === 'VariableDeclarator') ||
+                    (type === 'VariableDeclarator' && value.type === 'ObjectExpression') ||
+                    (type === 'ObjectExpression' && value.type === 'Property')
+                )
+                    shared = false;
+            }
             if (
                 shared &&
                 both(value.start, value.end) &&
@@ -256,14 +271,22 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
             const functions = variable.defs.filter(
                 (d) => d.type === 'FunctionName' && d.node.type === 'FunctionDeclaration'
             );
-            if (!functions.length) continue;
             if (functions.length > 1) {
                 const bodies = functions.map((d) => position(d.node));
                 if (bodies.some((d) => keep.hits(d.start, d.end)))
                     duplicates.push(variable.name + '@' + bodies.map((d) => other.project(d.start)).join(','));
                 continue;
             }
-            const at = position(functions[0].node).start;
+            const def = variable.defs[0];
+            const init = def?.type === 'Variable' && def.node.id.type === 'Identifier' ? def.node.init : undefined;
+            const fn =
+                functions[0]?.node ??
+                (init?.type === 'ArrowFunctionExpression' || init?.type === 'FunctionExpression' ? init : undefined);
+            if (!fn) continue;
+            const at = position(fn).start;
+            // An unused declaration has no execution point yet. For callbacks
+            // and untracked expressions retain the conservative source-order check.
+            if (!variable.references.some((ref) => ref.isRead())) earliest.set(at, Infinity);
             for (const ref of variable.references) {
                 const call = position(ref.identifier).start;
                 if (calls.has(call) && ref.from.variableScope === scope.variableScope)
@@ -273,7 +296,9 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
     }
     for (const scope of scopes.scopes) {
         const fn = scope.variableScope.block;
-        const call = fn.type === 'FunctionDeclaration' ? earliest.get(position(fn).start) : undefined;
+        const call = fn.type === 'Program' ? undefined : earliest.get(position(fn).start);
+        const parent = scope.variableScope.upper;
+        const enclosing = parent?.type === 'function-expression-name' ? parent.upper : parent;
         for (const ref of scope.references) {
             const id = position(ref.identifier);
             if (other.hits(id.start, id.end)) continue;
@@ -281,14 +306,11 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
             lookups += ref.resolved?.identifiers.length ?? 0;
             if (lookups > 524288) fail(id.start, '变量声明关系过于复杂，请使用兼容补丁');
             const defs = ref.resolved?.identifiers.map(position) ?? [];
-            const indirect =
-                call !== undefined &&
-                ref.resolved &&
-                ref.resolved.scope.variableScope === scope.variableScope.upper?.variableScope;
+            const captured = ref.resolved && ref.resolved.scope.variableScope === enclosing?.variableScope;
             if (
                 !keep.hits(id.start, id.end) &&
                 !defs.some((d) => keep.hits(d.start, d.end)) &&
-                !(indirect && keep.hits(call, call + 1))
+                !(captured && call !== undefined && call !== Infinity && keep.hits(call, call + 1))
             )
                 continue;
             if (defs.some((d) => other.hits(d.start, d.end)))
@@ -300,8 +322,9 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
                           const at = other.project(position(d.name).start);
                           if (d.type !== 'Variable') return at + ':' + d.type;
                           if (ref.isWrite() && d.parent.kind === 'const') return at + ':readonly';
-                          if ((indirect ? call : id.start) < position(d.node).end && d.parent.kind !== 'var')
-                              return at + ':lexical';
+                          // A closure's textual position is not an execution point.
+                          const access = captured && call !== undefined ? call : id.start;
+                          if (access < position(d.node).end && d.parent.kind !== 'var') return at + ':lexical';
                           return at;
                       })
                       .join(',')
@@ -316,7 +339,8 @@ export function checkJavaScript(
     source: string,
     result: string,
     spans: readonly Span[],
-    changes: readonly Span[]
+    changes: readonly Span[],
+    upstream = false
 ): void {
     if (!spans.length || source === result) {
         parseScript(result, true);
@@ -360,8 +384,8 @@ export function checkJavaScript(
         }
         if (start !== end || afterStart !== afterEnd) narrowed.push({ start, end, afterStart, afterEnd });
     }
-    const before = inspect(source, spans, narrowed, false);
-    const after = inspect(result, spans, narrowed, true);
+    const before = inspect(source, spans, narrowed, false, upstream);
+    const after = inspect(result, spans, narrowed, true, upstream);
     const previous = new Set(before.duplicates);
     for (const signature of after.duplicates) {
         if (!previous.has(signature)) throw Error('同一作用域重复声明函数 ' + signature.split('@')[0]);

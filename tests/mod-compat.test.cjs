@@ -24,7 +24,11 @@ async function merge(n, ...sources) {
 }
 
 const base = Array.from({ length: 22 }, (_, i) => 'work(' + i + ');\n').join('');
-const replace = (s, i, v) => s.replace('work(' + i + ');', 'work(' + v + ');');
+function replace(s, i, v) {
+    const updated = s.replace('work(' + i + ');', 'work(' + v + ');');
+    assert.notEqual(updated, s, 'expected to replace work(' + i + ')');
+    return updated;
+}
 
 test('one diff reverses inserts, deletions, BOM, mixed endings, unicode and missing final newline', async () => {
     for (const [old, mod] of [
@@ -84,6 +88,121 @@ test('old and current packages use one coordinate system, keep upstream fixes, n
     assert.equal(await merge(v3, c, d, a), expected);
     assert.equal(await merge(v3, a, c, d), expected);
     assert.equal(await merge(base, a), replace(base, 6, 60));
+});
+test('mixed versions preserve current overrides and untouched parts of an upstream edit', async () => {
+    const current = replace(replace(base, 0, 100), 1, 101);
+    const old = await historical('old', base, replace(base, 9, 900));
+    const second = await historical('second', base, replace(base, 16, 800));
+    const single = replace(base, 0, 100);
+    const patched = replace(single, 100, 200);
+    assert.equal(await merge(single, old, source('fresh', single, patched)), replace(patched, 9, 900));
+    for (const text of [replace(current, 100, 200), current.replace('work(100);\n', ''), 'init();\n' + current]) {
+        const fresh = source('fresh', current, text);
+        const expected = replace(text, 9, 900);
+        assert.equal(await merge(current, old, fresh), expected);
+        assert.equal(await merge(current, fresh, old), expected);
+        assert.equal(await merge(current, second, fresh, old), replace(expected, 16, 800));
+    }
+    const stale = await historical('stale', base, replace(base, 0, 200));
+    await assert.rejects(merge(current, stale, source('fresh', current, replace(current, 100, 200))), /本体/);
+});
+test('a verified v2 edit remains valid alongside v1 edits after an unrelated v3 update', async () => {
+    const v2 = replace(base, 0, 100),
+        v3 = replace(v2, 21, 221);
+    const a = await historical('a', base, replace(base, 9, 900));
+    const b = await historical('b', v2, replace(v2, 100, 200));
+    const c = source('c', v3, replace(v3, 14, 1400));
+    const expected = replace(replace(v3, 100, 200), 9, 900);
+    assert.equal(await merge(v3, a, b), expected);
+    for (const order of [
+        [a, b, c],
+        [a, c, b],
+        [b, a, c],
+        [b, c, a],
+        [c, a, b],
+        [c, b, a]
+    ])
+        assert.equal(await merge(v3, ...order), replace(expected, 14, 1400));
+    await assert.rejects(merge(replace(v3, 100, 300), a, b), /本体/);
+    await assert.rejects(merge(v3, a, b, source('x', v3, replace(v3, 100, 300))), /冲突/);
+});
+test('a current author can tune a value inside newly added upstream code', async () => {
+    const old = await historical('old', base, replace(base, 9, 900));
+    for (const head of [
+        'function price(){\nreturn 1;\n}\n',
+        'const obj={\nx:1,\ny:2\n};\n',
+        'if(test){\nwork(1);\n}\n'
+    ]) {
+        const current = head + base,
+            updated = current.replace('1', '3');
+        const fresh = source('fresh', current, updated);
+        assert.equal(await merge(current, old, fresh), replace(updated, 9, 900));
+        assert.equal(await merge(current, fresh, old), replace(updated, 9, 900));
+    }
+});
+test('upstream wrappers still protect guards, exits and untouched statements', async () => {
+    const old = await historical('old', base, replace(base, 9, 900));
+    const current = 'function price(){\nwork(45);\nsave();\n}\n' + base;
+    const early = current.replace('work(45);', 'return;');
+    const wrapped = current.replace('work(45);', 'if(ok){').replace('save();', 'save();\n}');
+    await assert.rejects(merge(current, old, source('fresh', current, early)), /提前退出/);
+    await assert.rejects(merge(current, old, source('fresh', current, wrapped)), /条件分支/);
+    const guarded = 'if(ok){\n' + base + '}\n';
+    const edit = await historical('edit', guarded, replace(guarded, 9, 900));
+    await assert.rejects(merge(guarded.replace('if(ok)', 'if(no)'), edit), /条件分支/);
+});
+test('a current override cannot remove protection from the rest of an upstream block', async () => {
+    const original = 'function f(){\n' + base + '}\n';
+    const current = replace(original, 19, 119).replace('work(20);', 'save();');
+    const fresh = source('fresh', current, replace(current, 119, 219));
+    const early = await historical('old', original, original.replace('work(2);', 'return;'));
+    await assert.rejects(merge(current, early, fresh), /提前退出/);
+    const old = await historical('old', original, replace(original, 2, 102));
+    const unsafe = source('fresh', current, current.replace('work(119);', 'return;'));
+    await assert.rejects(merge(current, old, unsafe), /新版原文.*提前退出/);
+    const inserted = source('fresh', current, current.replace('save();', 'prepare();\nsave();'));
+    assert.equal(await merge(current, old, inserted), replace(decode(inserted.modified), 2, 102));
+});
+test('deduplication keeps every possible conflict range in all six orders', () => {
+    // Inject normalized writes directly to isolate ambiguous ranges from the diff engine's choice of alignment.
+    const dir = require('node:path').join(__dirname, '../src');
+    const contents = require('node:fs').readFileSync(dir + '/mod-compat.ts', 'utf8') + '\nexport { combine, split };';
+    const { outputFiles } = require('esbuild').buildSync({
+        stdin: { contents, resolveDir: dir, loader: 'ts' },
+        bundle: true,
+        write: false,
+        format: 'iife',
+        globalName: 'compat'
+    });
+    const { combine, split } = require('node:vm').runInNewContext(outputFiles[0].text + ';compat', {
+        TextEncoder,
+        TextDecoder
+    });
+    const write = (owner, start, end, right) => ({
+        owner,
+        start,
+        end,
+        possible: { start, end: right },
+        text: '',
+        satisfied: false
+    });
+    const a = write('a', 1, 2, 5),
+        b = write('b', 1, 2, 7),
+        c = write('c', 6, 7, 7);
+    const file = split(base);
+    for (const order of [
+        [a, b, c],
+        [a, c, b],
+        [b, a, c],
+        [b, c, a],
+        [c, a, b],
+        [c, b, a]
+    ])
+        assert.throws(() => combine(file, order), /冲突/);
+    assert.equal(
+        combine(file, [a, b, write('d', 8, 9, 9)]).text,
+        base.replace('work(1);\n', '').replace('work(8);\n', '')
+    );
 });
 test('same historical base, upstream fulfillment and protected deletion gaps', async () => {
     const n = replace(base, 9, 90);
@@ -180,6 +299,29 @@ test('a closure can read a newly lexical variable before its declaration despite
     await conflict(original, lexical, early.replace('step()', 'save(cap)'), /cap/);
     const unrelated = await historical('other', original, early.replace('step()', 'save(0)'));
     assert.equal(await merge(lexical, unrelated), lexical.replace('prep()', 'read()').replace('step()', 'save(0)'));
+});
+test('direct calls before lexical initialization are unsafe even for earlier function bodies', async () => {
+    for (const fn of [
+        'function read(){return 0;}',
+        'const read = () => 0;',
+        'const read = function(){return 0;};',
+        'const read = function inner(){return 0;};'
+    ]) {
+        const original = 'function run(){\n' + fn + '\n' + base + 'const cap=1;\ntick();\n}\n';
+        const read = original.replace(' 0;', ' cap;');
+        await conflict(original, original.replace('work(10)', 'read()'), read, /cap/);
+        const prior = read.replace('const cap', 'var cap');
+        await conflict(prior, prior.replace('work(10)', 'read()'), read, /cap/);
+        const late = original.replace('tick()', 'read()');
+        assert.equal(
+            await merge(original, source('a', original, late), source('b', original, read)),
+            read.replace('tick()', 'read()')
+        );
+    }
+});
+test('immediately invoked expressions retain initialization checks', async () => {
+    const original = 'function run(){\n(()=>{save(0);})();\n' + base + 'var cap=1;\n}\n';
+    await conflict(original, original.replace('var cap', 'let cap'), original.replace('save(0)', 'save(cap)'), /cap/);
 });
 test('fixed line and edit budgets apply only to automatic processing', async () => {
     const capture = (s) => historical('a', '', s);

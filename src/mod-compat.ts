@@ -187,10 +187,11 @@ function combine(current: FileText, writes: Write[]) {
     const pieces: string[] = [];
     let cursor = 0,
         length = current.text.length;
-    const accepted: Write[] = [];
-    for (const w of writes) {
+    for (const [i, w] of writes.entries()) {
         let duplicate = false;
-        for (const other of accepted) {
+        // Deduplicate output only. Each source retains its own ambiguity range and owner.
+        for (let j = 0; j < i; j++) {
+            const other = writes[j];
             if (same(w, other) && w.text === other.text && w.satisfied === other.satisfied) {
                 duplicate = true;
                 continue;
@@ -201,7 +202,6 @@ function combine(current: FileText, writes: Write[]) {
                     w.owner + ' 与 ' + other.owner + ' 在当前第 ' + (w.start + 1) + ' 行修改冲突或位置不唯一'
                 );
         }
-        if (!duplicate) accepted.push(w);
         if (duplicate || w.satisfied) continue;
         check(w.start >= cursor, '修改顺序不明确');
         length += w.text.length - (current.offsets[w.end] - current.offsets[w.start]);
@@ -215,7 +215,31 @@ function combine(current: FileText, writes: Write[]) {
     return split(text);
 }
 
-function verify(source: FileText, result: FileText, edits: Span[], owner: string) {
+// locate already checked each write against its own baseline. An older baseline
+// must not veto a line another author verified against the current file.
+// An insertion splits the range without consuming a line.
+function remainingUpstream(upstream: Span[], overrides: Write[]) {
+    if (!overrides.length) return upstream;
+    const protectedLines: Span[] = [];
+    for (const edit of upstream) {
+        let start = edit.afterStart;
+        const end = edit.afterEnd;
+        if (start === end) {
+            if (!overrides.some((w) => overlap(w, { start, end }))) protectedLines.push(edit);
+            continue;
+        }
+        for (const w of overrides) {
+            if (w.start >= end) break;
+            if (w.end <= start) continue;
+            if (start < w.start) protectedLines.push({ ...edit, afterStart: start, afterEnd: w.start });
+            start = w.end;
+        }
+        if (start < end) protectedLines.push({ ...edit, afterStart: start });
+    }
+    return protectedLines;
+}
+
+function verify(source: FileText, result: FileText, edits: Span[], owner: string, insertions?: Set<number>) {
     try {
         const changes = diff(source, result);
         const offsets = (s: Span) => ({
@@ -227,7 +251,12 @@ function verify(source: FileText, result: FileText, edits: Span[], owner: string
         const spans = edits.map((s) => {
             const start = s.afterStart,
                 end = s.afterEnd;
-            check(!changes.some((c) => overlap(c, { start, end })), '第 ' + (start + 1) + ' 行的修改未保留');
+            const lost = changes.some((c) => {
+                if (c.start === c.end && (c.start === start || c.start === end) && insertions?.has(c.start))
+                    return false;
+                return overlap(c, { start, end });
+            });
+            check(!lost, '第 ' + (start + 1) + ' 行的修改未保留');
             const afterStart = shift(start, changes),
                 afterEnd = afterStart + end - start;
             check(
@@ -236,7 +265,7 @@ function verify(source: FileText, result: FileText, edits: Span[], owner: string
             );
             return offsets({ start, end, afterStart, afterEnd });
         });
-        checkJavaScript(source.text, result.text, spans, changes.map(offsets));
+        checkJavaScript(source.text, result.text, spans, changes.map(offsets), insertions !== undefined);
     } catch (error) {
         throw Error(owner + '：' + (error instanceof Error ? error.message : String(error)));
     }
@@ -286,6 +315,11 @@ export async function run(task: Task): Promise<Undo | Uint8Array> {
     }
     const result = combine(current, writes);
     for (const { mod, edits, owner } of views) verify(mod, result, edits, owner);
-    for (const { upstream } of history.values()) verify(current, result, upstream, '新版原文');
+    if (history.size) {
+        const overrides = writes.filter((w) => !w.satisfied);
+        const insertions = new Set(overrides.filter((w) => w.start === w.end).map((w) => w.start));
+        for (const { upstream } of history.values())
+            verify(current, result, remainingUpstream(upstream, overrides), '新版原文', insertions);
+    }
     return encoder.encode(result.text);
 }

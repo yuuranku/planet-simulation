@@ -751,6 +751,14 @@ test('合并时 Worker 或原文读取故障不会被提示成需要兼容补丁
     };
     await nodes.get('#mcPreview').onclick();
     assert.match(nodes.get('footer').textContent, /资源暂时无法读取/);
+    for (const reason of ['原版摘要不匹配', '暂存摘要不匹配', '文件缺失或损坏']) {
+        g.fetch = async (url) => {
+            if (String(url).endsWith(path)) throw Error(reason);
+            return fetch(url);
+        };
+        await nodes.get('#mcPreview').onclick();
+        assert.match(nodes.get('footer').textContent, /所需文件缺失或内容有变化/);
+    }
     g.Worker = Worker;
     g.fetch = fetch;
     await nodes.get('#mcPreview').onclick();

@@ -59,7 +59,7 @@ def copySite = tasks.register('copySite', Sync) {
                         'engine/app/world-package.js', 'engine/app/terrain-analysis.wasm',
                         'engine/app/mod-manager.js', 'engine/app/mod-library.js', 'engine/app/mod-launch.js',
                         'engine/core/mod-manifest.js', 'engine/core/mod-archive.js', 'engine/core/mod-overlay.js',
-                        'app/mod-runtime.js', 'app/mod-navigation.js', 'mod-catalog.json']
+                        'engine/core/mod-compat-worker.js', 'app/mod-runtime.js', 'app/mod-navigation.js', 'mod-catalog.json']
         def missing = required.findAll { !file('../site/' + it).isFile() || file('../site/' + it).length() == 0 }
         if (!missing.isEmpty()) {
             throw new GradleException('Shared site is incomplete, missing or empty: ' + missing.join(', ') +

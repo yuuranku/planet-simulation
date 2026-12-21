@@ -23,6 +23,12 @@ function build(id, options = {}, content = id, level = 0) {
         zipSync({ 'mod.json': strToU8(JSON.stringify(manifest)), ['override/' + path]: strToU8(content) }, { level })
     ]);
 }
+test('旧页面不能用旧版本号为新版发布目录规划代码组合', async () => {
+    const pkg = await M.read(build('alpha', { gameVersions: [game] }));
+    const files = { ...catalog.files, 'engine/app/config.js': { gameVersion: '1.7.12' } };
+    await assert.rejects(M.plan([pkg], { ...catalog, files }, game), /刷新页面/);
+    await assert.rejects(M.plan([pkg], { ...catalog, files }, '1.7.12'), /不支持游戏版本/);
+});
 test('explicit compatibility patch, stale base and changes to parent bytes', async () => {
     const a = await M.read(build('alpha')),
         b = await M.read(build('beta'));
@@ -64,6 +70,59 @@ test('loop detected, altered stored content rejected', async () => {
     await assert.rejects(M.plan([a, b], catalog, game), /循环/);
     a.files[0].digest = base;
     await assert.rejects(M.plan([a], catalog, game), /摘要/);
+});
+
+test('automatic plans preserve legacy identity and never override explicit compatibility contracts', async () => {
+    const a = await M.read(build('a')),
+        b = await M.read(build('b'));
+    const c = { ...catalog, files: { [path]: { ...catalog.files[path], size: 12 } } };
+    let calls = 0;
+    const output = 'f'.repeat(64);
+    async function merge(target, original, sources) {
+        calls++;
+        assert.equal(target, path);
+        assert.equal(original, base);
+        assert.deepEqual(
+            sources.map((s) => s.base),
+            [base, base]
+        );
+        return output;
+    }
+    const plan = (items) => M.plan(items, c, game, merge);
+    const old = await plan([a]);
+    assert.equal(old.plan.resolver, 1);
+    assert.deepEqual(old, await M.plan([a], c, game));
+    const patch = await M.read(
+        build('patch', {
+            requires: { a: '1.0.0', b: '1.0.0' },
+            replace: [{ target: path, baseSha256: base, supersedes: { a: a.files[0].digest, b: b.files[0].digest } }]
+        })
+    );
+    assert.equal((await plan([a, b, patch])).plan.targets[0].owner, 'patch');
+    await assert.rejects(plan([a, await M.read(build('b', {}, 'a')), patch]), /过期/);
+    await assert.rejects(M.plan([a, b], c, '2.0.0', merge), /版本/);
+    await assert.rejects(
+        M.plan([a, b], { ...c, files: { [path]: { ...c.files[path], size: 524289 } } }, game, merge),
+        /容量/
+    );
+    assert.equal(calls, 0);
+    const merged = await plan([a, b]);
+    assert.equal(merged.plan.resolver, 2);
+    assert.deepEqual(merged.plan.targets, [{ path, original: base, output, contributors: ['a', 'b'] }]);
+    assert.equal(merged.codeKey, (await plan([a, b])).codeKey);
+    assert.notEqual(merged.codeKey, (await M.plan([a, b], c, game, async () => base)).codeKey);
+    const changed = { ...c, files: { [path]: { ...c.files[path], sha256: output } } };
+    await assert.rejects(M.plan([a, b, patch], changed, game, merge), /不匹配/);
+    assert.equal(calls, 2);
+    const migrated = await M.plan([a, b], changed, game, async (_, current, sources) => {
+        assert.equal(current, output);
+        assert.deepEqual(
+            sources.map((s) => s.base),
+            [base, base]
+        );
+        return output;
+    });
+    assert.notEqual(merged.codeKey, migrated.codeKey);
 });
 test('entries do not execute during inspection', async () => {
     const filename = 'abc.js';

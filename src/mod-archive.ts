@@ -280,7 +280,12 @@
         check(roots.length === 1 || manifest['schema'] === 1, '压缩包最外层（根目录）同时有 mod.json 和 profile.json。请将模组和组合备份分开打包。');
         let kind: ArchiveIndex['kind'];
         if (root.path === 'profile.json') {
-            check(manifest['profile'] === 2, 'profile.json 不支持的组合版本');
+            const profile = manifest['profile'];
+            check(profile === 2 || profile === 3, 'profile.json 不支持的组合版本');
+            if (profile === 3) {
+                const undo: unknown = manifest['undo'];
+                check(Array.isArray(undo) && undo.length > 0 && undo.length <= 256, '组合恢复资料数量须为 1 至 256 份');
+            } else check(!Object.hasOwn(manifest, 'undo'), '组合格式 2 不支持恢复资料');
             kind = 'profile';
         } else {
             check(manifest['schema'] === 1 || manifest['schema'] === 3, 'mod.json 不支持的 schema 版本');

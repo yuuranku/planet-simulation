@@ -55,6 +55,7 @@ site/engine/core/naming.js
 site/mod-catalog.json
 site/engine/core/mod-archive.js
 site/engine/core/mod-overlay.js
+site/engine/core/mod-compat-worker.js
 site/engine/core/mod-manifest.js
 site/engine/core/noise-core.js
 site/engine/globe/globe-bundle.js

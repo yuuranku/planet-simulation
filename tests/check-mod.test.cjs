@@ -117,6 +117,32 @@ test('conflicts reports the replacement owner and rejects competing writes again
     assert.match(error, /first.*second/);
 });
 
+test('conflicts reports the actual merged digest and refuses a stale ZIP without recovery data', (t) => {
+    const { run, local, source } = setup(t);
+    const target = 'engine/core/history/date.js';
+    const baseSha256 = require('../site/mod-catalog.json').files[target].sha256;
+    const original = fs.readFileSync(path.join(__dirname, '../site', target), 'utf8');
+    const first = original.replace('第 ', '公历 ');
+    const second = original.replace('同月', '当月');
+    assert.notEqual(first, original);
+    assert.notEqual(second, original);
+    for (const [id, bytes, base] of [
+        ['first', first, baseSha256],
+        ['second', second, baseSha256],
+        ['stale', first, '1'.repeat(64)]
+    ]) {
+        source(id, { replace: [{ target, baseSha256: base }] });
+        const file = local(id, 'override', target);
+        fs.mkdirSync(path.dirname(file), { recursive: true });
+        fs.writeFileSync(file, bytes);
+        run(0, 'pack', id, id + '.zip');
+    }
+    const expected = require('node:crypto').createHash('sha256').update(first.replace('同月', '当月')).digest('hex');
+    const report = run(0, 'conflicts', 'first.zip', 'second.zip');
+    assert.ok(report.includes('first + second 覆盖 ' + target + ' ' + expected), report);
+    assert.match(run(1, 'validate', 'stale.zip'), /stale.*恢复资料.*111111/);
+});
+
 test('无显式入口的世界 Worker 也需要有效 UTF-8', (t) => {
     const { run, local, source } = setup(t);
     const target = 'engine/core/worker.js';

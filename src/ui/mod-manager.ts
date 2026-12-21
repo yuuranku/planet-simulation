@@ -8,11 +8,15 @@
         WorldPackage:{zipModFilesAsync(files:Record<string,Uint8Array>):Promise<Uint8Array>};
         ModArchive:{parseJSON(text:string):unknown;inspect(blob:Blob):Promise<Index>;readEntry(index:Index,path:string):Promise<Uint8Array>};
         ModOverlay:{read(blob:Blob,stage?:(digest:string,data:Blob)=>Promise<void>):Promise<CodePackage>;hash(value:unknown):Promise<string>};
-        ModLibrary:{raw():Promise<unknown>;version():Promise<number>;checkVersions(refs:Ref[]):Promise<void>;holdAndroidSession():Promise<void>;load():Promise<ModState>;commit(state:ModState,revision:number,job?:string,blocks?:ReadonlyMap<string,Blob>):Promise<ModState>;
+        ModLibrary:{raw():Promise<unknown>;version():Promise<number>;checkVersions(refs:Ref[]):Promise<void>;holdAndroidSession():Promise<void>;load():Promise<ModState>;commit(state:ModState,revision:number,job?:string,blocks?:ReadonlyMap<string,Blob>,undo?:UndoMap):Promise<ModState>;
+            undoKeys(items:CodePackage[]):Set<string>;
+            missingUndo(keys:ReadonlySet<string>):Promise<Set<string>>;
             lookupMany(contents:string[]):Promise<(CodePackage|undefined)[]>;receipt(mountId:string):Promise<Receipt|undefined>;
             getBlob(digest:string):Promise<Blob>;
-            collect(protectedDigests:string[],confirm:boolean,revision?:number):Promise<{bytes:number;count:number}>};
-        ModLaunch:{preview(items:CodePackage[],blocks?:ReadonlyMap<string,Blob>):Promise<{catalog:{build:string};codeKey:string;plan:{packages:Ref[];targets:{path:string;owner:string;original?:string}[];entries:{context:string;path:string}[]}}>;
+            collect(protectedDigests:string[],confirm:boolean,revision?:number):Promise<{bytes:number;count:number;undoCount:number}>};
+        ModLaunch:{preview(items:CodePackage[],blocks?:ReadonlyMap<string,Blob>,undo?:UndoMap):Promise<{catalog:{build:string};codeKey:string;plan:{packages:Ref[];targets:{path:string;owner?:string;contributors?:string[];original?:string}[];entries:{context:string;path:string}[]}}>;
+            collectUndo(items:CodePackage[],blocks?:ReadonlyMap<string,Blob>,undo?:UndoMap,include?:ReadonlySet<string>):Promise<{records:Map<string,Undo>;missing:string[]}>;
+            verifyUndo(items:CodePackage[],blocks:ReadonlyMap<string,Blob>,records:UndoMap):Promise<void>;
             start(items:CodePackage[],revision:number,expected?:Binding):Promise<void>;restore(binding:Binding,hash:string):Promise<void>};
         NativeMods:unknown;
         ModManifest:{
@@ -33,9 +37,11 @@
     type Binding={codeKey:string;packages:Ref[]};
     type Receipt=Binding & {files:{path:string;source:string}[];platform:string;build:string;mountId:string;manifestDigest:string};
     type Index={kind:'schema1'|'schema3'|'profile';manifest:unknown;entries:{path:string}[]};
-    type CodePackage={ref:Ref;manifest:Omit<ModItem,'rules'>&{schema:3;add:string[];replace:{target:string}[];entries:{context:string;path:string}[]};files:{path:string;digest:string;size:number}[]};
+    type CodePackage={ref:Ref;manifest:Omit<ModItem,'rules'>&{schema:3;add:string[];replace:{target:string;baseSha256:string}[];entries:{context:string;path:string}[]};files:{path:string;digest:string;size:number}[]};
     type Profile={name:string;order:string[];pins?:Record<string,string>};
-    type Mixed={profile:2;packages:unknown;order:string[];codePackages:Ref[]};
+    type Undo={input:string;base:string;edits:[number,number,string][]};
+    type UndoMap=ReadonlyMap<string,Undo>;
+    type Mixed={packages:unknown;order:string[];codePackages:Ref[]}&({profile:2}|{profile:3;undo:Undo[]});
     type ModItem = {id:string; name:string; version:string; rules:Record<string,string>;
         requires:Record<string,string>; gameVersions:readonly string[]; conflicts:readonly string[]; loadAfter:readonly string[];
         author?:string; description?:string; license?:string; homepage?:string};
@@ -230,6 +236,7 @@
           <li>导入 JSON、模组 ZIP 或组合备份。导入不会运行脚本。</li>
           <li>↑↓ 调整编辑顺序，依赖可能改变实际执行顺序。点“启动前检查”核对。保存组合或仅保存都不执行代码；保存并启动会另行确认，保存并回原版会退出当前代码会话。</li>
           <li>代码包可读写游戏数据。检查替换文件和入口，仅启动可信来源。运行后，新世界会绑定代码组合。</li>
+          <li>保存时会尝试保留 JS 升级资料。换设备前请导出组合。自动合成仅通过静态检查，无法保证玩法兼容。</li>
         </ol>
         <p>同一模组只启用一个版本。缺少前置包时先安装并启用它。只有直接声明前置关系才能覆盖同名规则。↑↓ 调整同等条件下的加载顺序。</p>
         <p>“清空组合”只清除当前草稿的启用项。退出代码会话请点“返回原版”。换设备前导出组合，并另外导出世界文件。反馈问题可使用导出诊断。</p>
@@ -282,6 +289,9 @@
         if(name==='SecurityError'||name==='NotAllowedError'||/SecurityError|NotAllowedError/.test(text))
             return '浏览器拒绝了访问请求。请检查网站权限和本地存储设置后重试。';
         if(/其他窗口已保存|组合库已在其他窗口变更/.test(text))return '其他窗口已保存新的组合。请先导出当前草稿，再重新载入或合并修改。';
+        // 合并时底层异常会带有文件冲突前缀，先区分环境故障与代码冲突。
+        if(/兼容线程未能完成检查/.test(text))return '兼容检查未完成。请重试「启动前检查」，如果仍然失败请刷新游戏。';
+        if(/Failed to fetch|NetworkError|Load failed|缺少发布资源/.test(text))return '游戏资源暂时无法读取。请检查网络或本机启动器是否正常，再试一次。';
         if(/^(已取消|已保存，未启动|未确认备份|请先|文件为空|无法识别此模组|这看起来是世界存档|模组配置文件藏在|压缩包最外层)/.test(text))return text;
         if(/仅支持组合格式 1/.test(text))return '当前游戏的 JSON 文件仅支持组合格式 1。请更新游戏，或选择原来的组合 ZIP 备份。';
         if(/schema|不支持的组合版本/.test(text)&&!/容量|文件名|内嵌/.test(text))
@@ -305,15 +315,15 @@
         if(/循环依赖/.test(text))return '这些模组互相要求对方先加载。请停用其中一项，并联系作者调整加载顺序。';
         if(/跨类型 ID 冲突/.test(text))return '两个不同类型的模组用了同一个标识，无法一起安装。请联系作者更换模组标识。';
         if(/跨类型依赖或排序/.test(text))return '外观预设包和代码包不能互相指定加载顺序（跨类型依赖）。请联系作者调整组合。';
-        if(/文件冲突/.test(text))return '多个模组要替换同一个游戏文件。请查看技术详情，停用冲突的模组后再试。';
+        if(/恢复资料|恢复记录|历史原文/.test(text))return '无法核实模组制作时的原版文件。请导入带恢复资料的组合备份，或使用支持本版的模组。';
+        if(/文件冲突|无法自动合并/.test(text))return '这些修改无法可靠合并。请查看技术详情，停用冲突的模组或使用兼容补丁。';
         if(/互斥|ID 冲突|同一组合只能/.test(text))return '这些模组不能同时启用，请在当前组合中只保留其中一个。'+text;
         if(/身份不符/.test(text))return '模组与备份中记录的版本或内容不一致（身份不符）。请重新导入原始模组包。';
         if(/未声明|缺少已声明|资源必须位于/.test(text))return '模组包里的文件与配置不一致，可能有未声明或缺失的文件。请让作者检查后重新打包。';
         if(/第 \d+ 个代码包引用无效/.test(text))return text.split('，')[0].replace('代码包引用无效','模组的信息不完整或有误')+'。请重新导出组合备份。';
         if(/未知字段|不支持的.*字段/.test(text))return '文件包含游戏无法识别的未知设置。请检查是否需要更新游戏或模组。';
         if(/收据|挂载路径|未完成初始化/.test(text))return '当前模组没有正确启动。请返回原版，重新打开模组管理并启动组合。';
-        if(/摘要|文件缺失|长度错误|缺少发布资源/.test(text))return '所需文件缺失或内容有变化。请重新导入原包，如果仍无法启动，请检查游戏文件是否完整。';
-        if(/Failed to fetch|NetworkError|Load failed/.test(text))return '游戏资源暂时无法读取。请检查网络或本机启动器是否正常，再试一次。';
+        if(/摘要|文件缺失|长度错误/.test(text))return '所需文件缺失或内容有变化。请重新导入原包，如果仍无法启动，请检查游戏文件是否完整。';
         if(/模组库|组合库|IndexedDB|InvalidStateError|AbortError/.test(text))return '无法正常读写模组库。请保留现有数据，关闭其他游戏窗口后重试。';
         if(/缺少模组 |，请|，当前为|，已保留|，保留草稿|请返回原版|请保留|请重新|正在准备/.test(text)&&!/[a-f0-9]{64}/.test(text))return text;
         if(importing||/JSON|清单|规则|字段|格式|无效的模组/.test(text))
@@ -334,15 +344,21 @@
         el('footer').append(details);
     }
     const draftBlocks=new Map<string,Blob>();
+    const draftUndo=new Map<string,Undo>();
+    const draftImports=new Set<string>();
     const getFile=async(hash:string)=>draftBlocks.get(hash)??await L.getBlob(hash);
     let lastPlan:Awaited<ReturnType<typeof G.ModLaunch.preview>>|undefined;
-    async function preview(items:CodePackage[]){
+    let checkNumber=0, previewResult:ReturnType<typeof G.ModLaunch.preview>|undefined;
+    function invalidatePreview(){lastPlan=undefined;previewResult=undefined;checkNumber++;}
+    function preview(items:CodePackage[]){
         lastPlan=undefined;
-        const p=await G.ModLaunch.preview(items,draftBlocks);
-        lastPlan=p;
-        return p;
+        const task=previewResult=G.ModLaunch.preview(items,draftBlocks,draftUndo);
+        void task.then(plan=>{if(task===previewResult)lastPlan=plan;},()=>{
+            if(task===previewResult)previewResult=undefined;
+        });
+        return task;
     }
-    function discard(){draftBlocks.clear();lastPlan=undefined;previewResult=undefined;}
+    function discard(){draftBlocks.clear();draftUndo.clear();draftImports.clear();invalidatePreview();}
     async function perform(label:string,fn:()=>Promise<void>,importing=false){
         if(panel.inert)return;
         panel.inert=true;message(label);
@@ -373,8 +389,10 @@
     function checkExport(){
         if(cancelExport)throw Error('已取消导出，原组合未改变');
     }
-    function checkBudget(plain:readonly ModItem[],code:CodePackage[],order:string[]){
-        const profile=code.length?{profile:2,packages:plain,order,codePackages:code.map(p=>p.ref)}:{profile:1,packages:plain};
+    function checkBudget(plain:readonly ModItem[],code:CodePackage[],order:string[],records?:UndoMap){
+        const profile=code.length?{
+            ...(records?.size?{profile:3,undo:[...records.values()]}:{profile:2}),packages:plain,order,codePackages:code.map(p=>p.ref)
+        }:{profile:1,packages:plain};
         const manifest=encode(profile);
         if(manifest.length>MiB)throw Error('组合清单超过 1 MiB');
         let total=manifest.length;
@@ -386,7 +404,7 @@
         if(total>256*MiB)throw Error('组合展开超过 256 MiB，请导出诊断中的精确版本清单并按包备份');
         return {manifest,total,profile};
     }
-    async function backup(plain:readonly ModItem[],code:CodePackage[],order:string[]){
+    async function backup(plain:readonly ModItem[],code:CodePackage[],order:string[],world?:Binding){
         if(!code.length)return buildBackup(plain,code,order);
         // 单独的顶层对话框在工作台锁定时仍可由触屏取消。
         const progress=host.createElement('dialog'),label=host.createElement('p'),stop=host.createElement('button');
@@ -398,12 +416,34 @@
         progress.append(label,stop);host.body.append(progress);
         try{
             progress.showModal();
+            // 旧世界可能仍有全部原包，但本体更新会改变合成结果。已在运行的精确组合无需重复预览。
+            if(world&&!same(world)&&code.some(p=>p.manifest.replace.length)){
+                label.textContent='核对旧世界组合…';
+                let warning='';
+                try{
+                    const plan=await G.ModLaunch.preview(code);
+                    if(plan.codeKey!==world.codeKey)warning='当前构建生成的代码组合与旧世界绑定的组合不同。';
+                }catch(e){warning='无法核对旧世界的代码组合。'+explain(e);}
+                checkExport();
+                if(warning&&!confirm(warning+'备份会保留原包，不能保证在当前构建打开旧世界。仍要导出？'))throw Error('已取消导出');
+            }
             await buildBackup(plain,code,order,label);
         }finally{progress.close();progress.remove?.();}
     }
     async function buildBackup(plain:readonly ModItem[],code:CodePackage[],order:string[],label?:HTMLElement){
-        const {manifest,profile}=checkBudget(plain,code,order);
-        if(!code.length){download('planet-mod-profile',profile);return;}
+        const ordinary=checkBudget(plain,code,order);
+        if(!code.length){download('planet-mod-profile',ordinary.profile);return;}
+        if(label)label.textContent='核对跨版本恢复资料…';
+        let manifest=ordinary.manifest,warning='';
+        try{
+            const {records,missing}=await G.ModLaunch.collectUndo(code,draftBlocks,draftUndo);
+            if(records.size)manifest=checkBudget(plain,code,order,records).manifest;
+            if(missing.length)warning='以下替换缺少升级资料，换机后可能无法适配。仍要导出？\n'+missing.slice(0,6).join('\n');
+        }catch(e){
+            warning=explain(e)+' 无法导出完整升级资料。仅导出普通备份？换机后可能无法启动。';
+        }
+        checkExport();
+        if(warning&&!confirm(warning))throw Error('已取消导出');
         const files:Record<string,Uint8Array>={'profile.json':manifest};
         let packed=0;
         for(const [i,p] of code.entries()){
@@ -425,6 +465,7 @@
         if(zip.length>128*MiB)throw Error('组合 ZIP 超过 128 MiB，请按诊断中的精确版本分开备份');
         checkExport();
         const index=await G.ModArchive.inspect(new Blob([new Uint8Array(zip)]));
+        if(new TextDecoder().decode(manifest)!==JSON.stringify(index.manifest))throw Error('重建组合清单与恢复资料不符');
         for(const p of code){
             checkExport();
             const bytes=await G.ModArchive.readEntry(index,'packages/'+p.ref.content+'.zip');
@@ -437,7 +478,7 @@
         cancelExport=false;
         const binding=worldBinding(st),plain=worldPlain(st),code=binding?await requireInstalled(binding):[];
         checkDomains(plain,code);
-        await backup(plain,code,[...plain.map(key),...code.map(p=>key(p.ref))]);
+        await backup(plain,code,[...plain.map(key),...code.map(p=>key(p.ref))],binding);
     }
     async function exportProfile(){
         cancelExport=false;
@@ -482,31 +523,33 @@
         for(const p of codes(baseline))for(const f of p.files)usage.set(f.digest,{size:f.size,n:(usage.get(f.digest)?.n??0)+1});
         let shared=0,unique=0;
         for(const row of usage.values())if(row.n>1)shared+=row.size;else unique+=row.size;
-        if(!confirm('已安装文件独占 '+size(unique)+'，共享 '+size(shared)+'。\n清理过期挂载、任务及 '+stats.count+' 个无引用文件（'+size(stats.bytes)+'）？仅核对当前目录的世界，其他目录或外部备份所需的包请先单独导出。'))return message('未清理');
+        if(!confirm('已安装文件独占 '+size(unique)+'，共享 '+size(shared)+'。\n清理过期挂载、任务、'+stats.count+' 个无引用文件（正文 '+size(stats.bytes)+'）和 '+stats.undoCount+' 份恢复资料？仅核对当前目录的世界，其他目录或外部备份所需的包请先单独导出。'))return message('未清理');
         const result=await withReferences(async latest=>{
             if(latest.join()!==refs.join())throw Error('世界已变化，请重新检查');
             return L.collect(latest,true,revision);
         });
-        message('已移除 '+result.count+' 个文件，释放 '+size(result.bytes));
+        message('已移除 '+result.count+' 个文件（正文 '+size(result.bytes)+'）和 '+result.undoCount+' 份恢复资料');
     });
     el('#mcExit').onclick=async()=>{try{await vanilla();}catch(e){error(e);}};
     el('#mcPreview').onclick=()=>perform('正在核对依赖和发布目录…',async()=>{
         const {plain,code}=validateSelection();
         const lines=['声明式加载顺序 · '+(plain.map(key).join(' → ')||'无')];
         if(code.length){
-            const {plan,codeKey}=await preview(code);
+            const task=preview(code);
+            if(running)controls(state.packages.length+codes().length,code);
+            const {plan,codeKey}=await task;
             const {total}=checkBudget(plain,code,active());
-            lines.push('代码编辑顺序 · '+code.map(p=>key(p.ref)).join(' → '),'备份展开 '+total+' 字节，压缩后上限 128 MiB');
+            lines.push('代码编辑顺序 · '+code.map(p=>key(p.ref)).join(' → '),'普通备份展开 '+total+' 字节，压缩后上限 128 MiB');
             lines.push('代码加载顺序 · '+plan.packages.map(key).join(' → '),'组合摘要 '+codeKey,
                 '第三方脚本可读写本机游戏数据。仅启动可信来源。',
                 ...plan.entries.map(e=>'入口 '+e.context+' · '+e.path),
-                ...plan.targets.map(t=>(t.original?'替换 ':'新增 ')+t.path+' · '+t.owner));
+                ...plan.targets.map(t=>t.contributors?'自动合成 '+t.path+' · '+t.contributors.join('、'):(t.original?'替换 ':'新增 ')+t.path+' · '+t.owner));
         }
         if(!el('#mcGuide').hidden)el('#mcHelp').click();
         const detail=el('#mcDetail');
         detail.replaceChildren(...lines.slice(0,128).map(text=>{const p=document.createElement('p');p.textContent=text;return p;}));
         if(lines.length>128)detail.append('其余 '+(lines.length-128)+' 项见诊断文件');
-        message('检查通过 · '+lines.slice(0,code.length?4:1).join(' ｜ ')+'。仅核对当前组合的资源、入口与宿主限制，未运行脚本。');
+        message('检查通过 · '+lines.slice(0,code.length?4:1).join(' ｜ ')+'。未运行脚本，静态检查无法保证玩法兼容。');
     });
     el('#mcDelete').onclick=()=>{
         if(state.profiles.length===1)return message('请保留至少一套组合');
@@ -559,7 +602,7 @@
         const remove=document.createElement('button');
         remove.textContent='卸载';
         remove.onclick=()=>perform('正在检查引用…',async()=>{
-            if(pkg&&await withReferences(async refs=>refs.includes(pkg.ref.content)))throw Error('世界或创作草稿仍在使用此版本，请保留');
+            if(pkg&&await withReferences(async refs=>refs.includes(pkg.ref.content)))throw Error('世界或创作草稿仍在使用此版本，请保留旧版。新旧版本可同时安装，每个组合只启用一个版本。请直接导入新版，点「复制组合」，在副本中禁用旧版并启用新版。');
             if(pkg&&running?.packages.some(ref=>ref.content===pkg.ref.content))throw Error('当前正在运行此包，请先返回原版');
             const updates=state.profiles.map(profile=>{
                 const removed=new Set<string>();
@@ -577,7 +620,7 @@
                 return {profile,removed};
             });
             const affected=updates.filter(x=>x.removed.size).map(x=>x.profile.name+' · '+[...x.removed].join('、'));
-            const note=pkg?'摘要 '+pkg.ref.content+'。其他存档目录与外部世界也可能需要它。清理后无法恢复，请先备份。':'已有世界保留声明式规则副本。';
+            const note=pkg?'新旧版本可同时安装，每个组合只启用一个版本。摘要 '+pkg.ref.content+'。其他存档目录与外部世界也可能需要它。清理后无法恢复，请先备份。':'已有世界保留声明式规则副本。';
             if(!confirm('卸载 '+key(m)+'？'+note+'\n同时禁用下列组合中的依赖项：\n'+affected.join('\n')))return render(false);
             if(pkg)state.codePackages=codes().filter(p=>p!==pkg);
             else state.packages=state.packages.filter(item=>key(item)!==key(m));
@@ -588,18 +631,17 @@
     }
     let backupRevision:number|undefined;
     let dirty=false,selectionCache:ReturnType<typeof validateSelection>|undefined;
-    let checkNumber=0, previewKey='', previewResult:ReturnType<typeof G.ModLaunch.preview>|undefined;
     function controls(installed:number,code:CodePackage[]){
         const turn=++checkNumber;
 
         const save=el('#mcSave'),start=el('#mcStart');
         const dir=host.getElementById('storagePathNote');
         el('#mcScope').textContent='世界存档 · '+(dir?.title||dir?.textContent||'浏览器本地')+'\n模组库 · '+(hostGlobal.location?.origin??'当前来源')+'（同来源共享）';
-        const update=(matches:boolean)=>{
+        const update=(matches:boolean|undefined)=>{
             if(turn!==checkNumber)return;
-            const change=!!(running||code.length)&&!matches;
+            const change=!!(running||code.length)&&matches===false;
             el('#mcStatus').textContent=(dirty?'未保存':'已保存')+' · 已安装 '+installed+'\n'+(running?'运行中 · '+running.packages.map(key).join('、'):'当前运行原版')+
-              (change&&code.length?'\n待启动 · '+code.length+' 个代码包':'');
+              (matches===undefined?'\n未能核对组合，请重试启动前检查':change&&code.length?'\n待启动 · '+code.length+' 个代码包':'');
             el('#mcExit').hidden=!mount;
             start.hidden=!change;
             start.textContent=running?'保存并回原版':'保存并启动';
@@ -609,18 +651,12 @@
         update(false);
         if(!running||!code.length)return;
         start.hidden=true;
-        const sequence=code.map(p=>p.ref.content).join();
-        if(!previewResult||sequence!==previewKey){
-            previewKey=sequence;
-            previewResult=preview(code);
-        }
-        void previewResult.then(plan=>update(plan.codeKey===running?.codeKey&&plan.catalog.build===runningBuild),()=>{
-            if(turn===checkNumber)update(false);
-        });
+        const task=previewResult??preview(code);
+        void task.then(plan=>update(plan.codeKey===running?.codeKey&&plan.catalog.build===runningBuild),()=>update(undefined));
     }
     async function pendingPreview(){await previewResult?.catch(()=>undefined);}
     function render(change=true) {
-        if(change){dirty=true;selectionCache=undefined;lastPlan=undefined;}
+        if(change){dirty=true;selectionCache=undefined;invalidatePreview();}
         try{draw();}catch(e){error(e);el('#mcRaw').hidden=false;el('#mcSave').disabled=el('#mcStart').disabled=true;}
     }
     function draw(){
@@ -731,7 +767,8 @@
             if(receiptError)throw receiptError;
             el('#mcRaw').hidden=true;
             await refresh();
-            previewResult=undefined;
+            invalidatePreview();
+            verifiedUndo.clear();
             panel.querySelectorAll?.<HTMLInputElement>('button,input,select').forEach(b=>b.disabled=false);
             panel.showModal();
             render(false);
@@ -868,8 +905,10 @@
         }
         draft.current=offset+data['current'];
     }
-    async function importProfile(index:Index,draft:ModState,stage:(hash:string,data:Blob)=>Promise<void>){
-        fields(index.manifest,['profile','packages','order','codePackages'],'混合组合');
+    async function importProfile(index:Index,draft:ModState,stage:(hash:string,data:Blob)=>Promise<void>,undo:Map<string,Undo>){
+        const required=['profile','packages','order','codePackages'];
+        if(record(index.manifest)&&index.manifest['profile']===3)required.push('undo');
+        fields(index.manifest,required,'混合组合');
         const profile=index.manifest as Mixed;
         if(!Array.isArray(profile.order)||!Array.isArray(profile.codePackages)||!profile.codePackages.length||profile.codePackages.length>256)throw Error('组合引用无效');
         for(const [i,ref] of profile.codePackages.entries()){
@@ -888,11 +927,24 @@
         }
         if(paths.size||profile.order.length!==ids.size||!profile.order.every(k=>ids.delete(k)))throw Error('组合顺序与文件不符');
 
+        const imported:CodePackage[]=[];
         for(const ref of profile.codePackages){
             const bytes=await G.ModArchive.readEntry(index,'packages/'+ref.content+'.zip');
             const item=await G.ModOverlay.read(new Blob([new Uint8Array(bytes)]),stage);
             if(key(item.ref)!==key(ref)||item.ref.content!==ref.content)throw Error('组合内嵌包身份不符 '+key(ref));
             addCode(draft,item);
+            imported.push(item);
+        }
+        if(profile.profile===3){
+            // 只匹配本次备份携带的包，不能借用库里的同名文件。具体编辑由 Worker 有界还原并核验摘要。
+            const available=L.undoKeys(imported);
+            for(const r of profile.undo){
+                fields(r,['input','base','edits'],'恢复资料');
+                if(typeof r.input!=='string'||typeof r.base!=='string'||!Array.isArray(r.edits))throw Error('恢复资料格式错误');
+                const pair=r.input+'/'+r.base;
+                if(!available.delete(pair))throw Error('恢复资料重复或不属于组合内的文件');
+                undo.set(pair,r);
+            }
         }
         return addProfile(draft,profile.order);
     }
@@ -901,6 +953,7 @@
         const draft=structuredClone(state);
         let focus:string|null=null,warning='',diagnostic='';
         const blocks=new Map<string,Blob>();
+        const undo=new Map<string,Undo>();
         const stage=async(hash:string,data:Blob)=>{blocks.set(hash,data);};
         if(!f.size)throw Error('文件为空，请选择 JSON 或 ZIP');
         if((await f.slice(0,1).text())==='P'){
@@ -911,7 +964,7 @@
             }else if(index.kind==='schema3'){
                 const item=await G.ModOverlay.read(f,stage);
                 addCode(draft,item);focus=key(item.ref);
-            }else warning=await importProfile(index,draft,stage);
+            }else warning=await importProfile(index,draft,stage,undo);
         }else{
             if(f.size>32*MiB)throw Error('声明式备份超过 32 MiB');
             let text:string;
@@ -945,14 +998,19 @@
                 if(pos<0)check.push(item);
                 else check[pos]=item;
             }
-            try{await G.ModLaunch.preview(check,next);}
+            // 导入与保存都先预览，验证完成前不污染已有草稿。损坏的恢复资料不能降级为未启用备份。
+            if(undo.size)await G.ModLaunch.verifyUndo(check,blocks,undo);
+            const combined=new Map([...draftUndo,...undo]);
+            if(combined.size>256||encode([...combined.values()]).length>16*MiB)throw Error('待保存恢复资料过多，请先保存已有草稿');
+            try{await G.ModLaunch.preview(check,next,combined);}
             catch(e){
                 warning+=' · 暂时无法启动 · '+explain(e);
                 diagnostic=detailOf(e);
                 if(!focus)draft.current=state.current;
             }
             for(const [hash,blob] of blocks)draftBlocks.set(hash,blob);
-            previewResult=undefined;
+            for(const [pair,r] of undo)draftUndo.set(pair,r);
+            for(const p of check)if(!focus||key(p.ref)===focus)draftImports.add(p.ref.content);
         }
         if(!panel.open)return discard();
         state=draft;selected=focus;
@@ -979,6 +1037,33 @@
         message('已请求下载单份模组库备份。请等待保存完成并核对文件，再次点击保存以确认升级。');
     }
     el('#mcBackup').onclick=()=>perform('准备备份…',async()=>downloadUpgrade());
+    // 禁用的旧包每页查缺一次。每次打开后首次保存启用包或重装时，即使记录存在也要核验，便于修复损坏。
+    let checkedUndo=new Set<string>();
+    const verifiedUndo=new Set<string>();
+    async function savePackages(code:CodePackage[]){
+        const installed=codes(), required=draftUndo;
+        if(!installed.length)return L.commit(state,revision,undefined,draftBlocks);
+        const imported=installed.filter(p=>draftImports.has(p.ref.content));
+        const priority=new Set([...imported,...code.filter(p=>!verifiedUndo.has(p.ref.content))]);
+        const others=installed.filter(p=>!priority.has(p)&&!checkedUndo.has(p.ref.content));
+        const needed=L.undoKeys([...priority]), unchecked=L.undoKeys(others);
+        for(const pair of needed)unchecked.delete(pair);
+        for(const pair of required.keys()){needed.delete(pair);unchecked.delete(pair);}
+        for(const pair of await L.missingUndo(unchecked))needed.add(pair);
+        const commit=(records:UndoMap)=>L.commit(state,revision,undefined,draftBlocks,records);
+        if(!needed.size)return commit(required);
+        // 包首次保存或旧库升级时补建。导入的恢复资料是必需数据，任何重试均保留。
+        const {records,missing}=await G.ModLaunch.collectUndo([...priority,...others],draftBlocks,draftUndo,needed)
+            .catch((e:unknown)=>({records:new Map<string,Undo>(),missing:[detailOf(e)]}));
+        if(missing.length&&!confirm('部分包未能保留升级资料，游戏更新后可能需重新适配。仍要保存？\n'+missing.slice(0,6).join('\n')))
+            throw Error('已取消保存，草稿仍保留');
+        if(!records.size)return commit(required);
+        try{return await commit(new Map([...required,...records]));}
+        catch(e){
+            if(!record(e)||e['name']!=='QuotaExceededError'||!confirm('存储空间不足。跳过本次补建的升级资料，仍保存原包与导入资料？'))throw e;
+            return commit(required);
+        }
+    }
     async function save(start:boolean){
         if(receiptError)throw receiptError;
         const {plain,code}=validateSelection();
@@ -998,7 +1083,9 @@
                 if(!confirm('已核对本次升级备份文件保存成功？确认后旧客户端将无法打开模组库。'))throw Error('未确认备份，已保留草稿，可重新下载');
             }else if(!confirm('首次保存代码包会升级本机模组库，旧版本将无法打开。继续？'))throw Error('已取消升级，保留草稿');
         }
-        const next=await L.commit(state,revision,undefined,draftBlocks);
+        const next=await savePackages(code);
+        checkedUndo=new Set(codes(next).map(p=>p.ref.content));
+        for(const p of code)verifiedUndo.add(p.ref.content);
         discard();dirty=false;selectionCache=undefined;backupRevision=undefined;el('#mcBackup').hidden=true;el('#mcMerge').hidden=true;
         baseline=structuredClone(next);
         state=next;revision=next.revision;saved=plain;

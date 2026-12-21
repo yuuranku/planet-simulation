@@ -59,6 +59,7 @@
 | 源码 | 运行位置与用途 |
 |---|---|
 | `src/mod-archive.ts`、`src/mod-manifest.ts`、`src/mod-overlay.ts` | `site/engine/core/mod-*.js`，包读取、旧规则和代码计划，CLI 复用同一批产物 |
+| `src/mod-compat-worker.ts`、`src/mod-compat.ts`、`src/mod-js-check.ts` | `scripts/build-ts.cjs` 打包成 `site/engine/core/mod-compat-worker.js`，游戏按需使用，CLI 复用同一文件 |
 | `src/ui/mod-library.ts`、`src/ui/mod-launch.ts`、`src/ui/mod-manager.ts` | `site/engine/app/mod-*.js`，存储、准备启动和管理器 |
 | `src/mod-runtime.ts` | `site/app/mod-runtime.js`，在显式入口之前装入 |
 | `scripts/mod-catalog.cjs` | 生成 `site/mod-catalog.json`，网页资源变化后重算 |

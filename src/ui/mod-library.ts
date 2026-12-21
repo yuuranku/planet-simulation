@@ -4,7 +4,12 @@
     type Item = { id: string; version: string };
     type Ref = Item & { content: string };
     type FileInfo = { digest: string; size: number; path: string };
-    type CodePackage = { manifest: Item & { schema: 3 }; ref: Ref; files: FileInfo[] };
+    type CodePackage = {
+        manifest: Item & { schema: 3; replace?: { target: string; baseSha256: string }[] };
+        ref: Ref;
+        files: FileInfo[];
+    };
+    type Undo = { input: string; base: string; edits: [number, number, string][] };
     type Profile = { name: string; order: string[]; pins?: Record<string, string> };
     type LibraryState = {
         revision: number;
@@ -270,11 +275,60 @@
     }
     const installed = (data: LibraryState) =>
         new Set((data.codePackages ?? []).flatMap((p) => p.files.map((f) => f.digest)));
-    async function commit(next: LibraryState, revision: number, job?: string, draftBlocks?: ReadonlyMap<string, Blob>) {
+    // 恢复记录只依赖包内文件及声明原版的摘要对。不同包可共享，最后一个引用释放后才能清理。
+    const undoPrefix = 'undo/1/';
+    function undoKeys(packages: CodePackage[], keys = new Set<string>()) {
+        for (const p of packages) {
+            if (!p.manifest.replace?.length) continue;
+            const files = new Map(p.files.map((f) => [f.path, f.digest]));
+            for (const { target, baseSha256 } of p.manifest.replace) {
+                if (!target.endsWith('.js')) continue;
+                const input = files.get('override/' + target);
+                if (input && digest(baseSha256)) keys.add(input + '/' + baseSha256);
+            }
+        }
+        return keys;
+    }
+    async function getUndo(input: string, base: string) {
+        check(digest(input) && digest(base), '恢复资料摘要无效');
+        const value = await transaction('readonly', false, (s) => get<Undo>(s, undoPrefix + input + '/' + base));
+        if (value !== undefined) check(value?.input === input && value.base === base, '恢复资料与文件不符');
+        return value;
+    }
+    async function missingUndo(keys: ReadonlySet<string>) {
+        if (!keys.size) return new Set<string>();
+        return transaction('readonly', false, async (s) => {
+            const missing = new Set(keys);
+            const queue = keys.values();
+            async function scan() {
+                for (const pair of queue) {
+                    if (await request(s.count(undoPrefix + pair))) missing.delete(pair);
+                }
+            }
+            await Promise.all(Array.from({ length: Math.min(keys.size, 8) }, scan));
+            return missing;
+        });
+    }
+    async function commit(
+        next: LibraryState,
+        revision: number,
+        job?: string,
+        draftBlocks?: ReadonlyMap<string, Blob>,
+        records?: ReadonlyMap<string, Undo>
+    ) {
         const copy = validate(structuredClone(next), true);
         check(copy.revision === revision && Number.isSafeInteger(revision + 1), stale);
         // 仅保留新导入且仍在草稿中的文件。在最终事务中批量写入，取消或配额失败不会遗留孤儿块。
         const blocks = new Map<string, Blob>();
+        const undo = new Map<string, Undo>();
+        if (records?.size) {
+            const refs = undoKeys(copy.codePackages ?? []);
+            for (const [k, record] of records) {
+                if (!refs.has(k)) continue;
+                check(k === record.input + '/' + record.base, '恢复资料与文件不符');
+                undo.set(k, structuredClone(record));
+            }
+        }
         if (draftBlocks?.size) {
             const refs = installed(copy);
             for (const [hash, blob] of draftBlocks) {
@@ -305,6 +359,7 @@
                 if (!content) s.add(p.ref.content, k);
             }
             for (const [hash, blob] of blocks) s.put(blob, 'blob/' + hash);
+            for (const [k, record] of undo) s.put(record, undoPrefix + k);
             if (changed.length || job !== undefined) {
                 const known = installed(old);
                 for (const hash of blocks.keys()) known.add(hash);
@@ -410,8 +465,10 @@
     async function scan(protectedDigests: string[], confirm: boolean, keepAndroid: boolean, revision?: number) {
         const protect = new Set(protectedDigests);
         return transaction(confirm ? 'readwrite' : 'readonly', false, async (s) => {
-            const live = installed(await current(s, revision));
-            const mounts = new Set<string>();
+            const state = await current(s, revision);
+            const live = installed(state);
+            const retained = undoKeys(state.codePackages ?? []);
+            const mounts = new Set<string>(), pending = new Set<string>();
             const keys = (await request(s.getAllKeys())).filter((k): k is string => typeof k === 'string');
             const expired: string[] = [];
             const now = Date.now();
@@ -420,7 +477,10 @@
                     const task = await get<Job>(s, k);
                     check(task && Number.isFinite(task.expires) && Array.isArray(task.digests), invalid);
                     if (task.expires <= now) expired.push(k);
-                    else for (const hash of task.digests) live.add(hash);
+                    else for (const hash of task.digests) {
+                        live.add(hash);
+                        pending.add(hash);
+                    }
                 } else if (k.startsWith('lease/client/') || k.startsWith('lease/navigation/')) {
                     const lease = await get<Lease>(s, k);
                     check(lease && digest(lease.mountId) && Number.isFinite(lease.expires), invalid);
@@ -453,13 +513,22 @@
                     const p = await get<CodePackage>(s, k);
                     check(p && k === 'archive/' + p.ref.content, invalid);
                     validateCode(p);
+                    undoKeys([p], retained);
                     for (const f of p.files) live.add(f.digest);
                 }
             }
             let bytes = 0,
-                count = 0;
+                count = 0,
+                undoCount = 0;
             if (confirm) for (const k of expired) s.delete(k);
             for (const k of keys) {
+                if (k.startsWith(undoPrefix)) {
+                    const pair = k.slice(undoPrefix.length);
+                    if (retained.has(pair) || pending.has(pair.slice(0, 64))) continue;
+                    undoCount++;
+                    if (confirm) s.delete(k);
+                    continue;
+                }
                 if (!k.startsWith('blob/') || live.has(k.slice(5)) || protect.has(k.slice(5))) continue;
                 const blob = await get<Blob>(s, k);
                 check(blob instanceof Blob, invalid);
@@ -467,7 +536,7 @@
                 bytes += blob.size;
                 if (confirm) s.delete(k);
             }
-            return { bytes, count };
+            return { bytes, count, undoCount };
         });
     }
     Object.assign(G, {
@@ -481,6 +550,9 @@
             stage,
             abort,
             getBlob,
+            getUndo,
+            undoKeys,
+            missingUndo,
             publish,
             receipt,
             collect,

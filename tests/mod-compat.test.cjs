@@ -1,0 +1,189 @@
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
+require('../site/engine/core/mod-compat-worker.js');
+const { run } = globalThis.ModCompat;
+const bytes = (s) => new TextEncoder().encode(s);
+const hash = (s) => createHash('sha256').update(s).digest('hex');
+const decode = (b) => new TextDecoder('utf8', { fatal: true, ignoreBOM: true }).decode(b);
+function source(owner, original, modified, undo) {
+    return { owner, base: hash(original), output: hash(modified), modified: bytes(modified), undo };
+}
+async function historical(owner, base, mod) {
+    const undo = await run({
+        kind: 'capture',
+        input: hash(mod),
+        base: hash(base),
+        current: bytes(base),
+        modified: bytes(mod)
+    });
+    return source(owner, base, mod, undo);
+}
+async function merge(n, ...sources) {
+    return decode(await run({ kind: 'merge', original: hash(n), current: bytes(n), sources }));
+}
+
+const base = Array.from({ length: 22 }, (_, i) => 'work(' + i + ');\n').join('');
+const replace = (s, i, v) => s.replace('work(' + i + ');', 'work(' + v + ');');
+
+test('one diff reverses inserts, deletions, BOM, mixed endings, unicode and missing final newline', async () => {
+    for (const [old, mod] of [
+        ['', 'a();'],
+        ['abc();', ''],
+        ['\uFEFFx();\r\ny();\rz();\n😀', '\uFEFFy();\rnewCall();\nz();\n😀\n'],
+        [base, replace(base, 7, 400)]
+    ]) {
+        const p = await historical('a', old, mod);
+        assert.equal(decode(await run({ kind: 'restore', record: p.undo, modified: p.modified })), old);
+    }
+});
+test('malformed, forged, oversized and missing recovery inputs never authorize a stale override', async () => {
+    const p = await historical('a', base, replace(base, 8, 80));
+    const n = 'extra();\n' + base;
+    const fake = (edits) => merge(n, { ...p, undo: { ...p.undo, edits } });
+    await assert.rejects(fake([[8, 1, 'bad']]), /摘要/);
+    for (const bad of [
+        [[0, 0, '']],
+        [[23, 1, '']],
+        [
+            [1, 1, ''],
+            [1, 2, '']
+        ],
+        [
+            [3, 1, ''],
+            [0, 2, '']
+        ],
+        [[0, 0, 'x'.repeat(524289)]]
+    ])
+        await assert.rejects(fake(bad), /越界|重叠/);
+    await assert.rejects(merge(n, { ...p, undo: undefined }), /缺少/);
+    await assert.rejects(merge(n, { ...p, modified: bytes('other') }), /摘要/);
+    await assert.rejects(merge(n, { ...p, modified: new Uint8Array(524289) }), /512/);
+    const bad = new Uint8Array([0xc0, 0x80]);
+    await assert.rejects(merge(base, { ...p, modified: bad, output: hash(bad) }), /utf-8/i);
+});
+
+test('three mods share a function, all six permutations preserve the same output once', async () => {
+    const b = 'function run(){\n' + base + '}\n';
+    const mods = [2, 9, 17].map((i) => source('m' + i, b, replace(b, i, i + 100)));
+    const expected = [2, 9, 17].reduce((s, i) => replace(s, i, i + 100), b);
+    for (const i of [0, 1, 2])
+        for (const j of [0, 1, 2])
+            if (i !== j) assert.equal(await merge(b, mods[i], mods[j], mods[3 - i - j]), expected);
+    assert.equal(await merge(b, ...mods, { ...mods[1], owner: 'copy' }), expected);
+});
+test('old and current packages use one coordinate system, keep upstream fixes, never reuse a prior merge', async () => {
+    const b = 'removed();\n' + base;
+    const v2 = 'v2();\n' + base;
+    const v3 = 'v3();\n' + base + 'roadFix();\n';
+    const a = await historical('a', b, replace(b, 6, 60)),
+        c = await historical('c', v2, replace(v2, 14, 140));
+    assert.equal(await merge(v2, a), replace(v2, 6, 60));
+    const d = source('d', v3, replace(v3, 18, 180));
+    const expected = replace(replace(replace(v3, 6, 60), 14, 140), 18, 180);
+    assert.equal(await merge(v3, c, d, a), expected);
+    assert.equal(await merge(v3, a, c, d), expected);
+    assert.equal(await merge(base, a), replace(base, 6, 60));
+});
+test('same historical base, upstream fulfillment and protected deletion gaps', async () => {
+    const n = replace(base, 9, 90);
+    const a = await historical('a', base, n);
+    const b = await historical('b', base, replace(base, 17, 170));
+    assert.equal(await merge(n, a, b), replace(n, 17, 170));
+    await assert.rejects(merge(n, a, { ...b, undo: { ...b.undo, edits: [] } }), /摘要/);
+    await assert.rejects(merge(n, a, source('c', n, replace(n, 90, 900))), /冲突/);
+    const deleted = base.replace('work(7);\n', '');
+    const p = await historical('p', base, deleted);
+    await assert.rejects(merge(deleted, p, source('q', deleted, base)), /冲突/);
+});
+test('same-line, same-gap, delete vs edit, ambiguous copies and upstream collisions stop', async () => {
+    const a = source('a', base, replace(base, 9, 900));
+    await assert.rejects(merge(base, a, source('b', base, replace(base, 9, 909))), /冲突/);
+    await assert.rejects(merge(base, a, source('b', base, base.replace('work(9);\n', ''))), /冲突/);
+    await assert.rejects(merge(base, source('c', base, 'a();\n' + base), source('d', base, 'b();\n' + base)), /冲突/);
+    const repeat = 'tick();\ntick();\n';
+    for (const change of ['a();\ntick();\n', 'tick();\na();\n'])
+        await assert.rejects(
+            merge(repeat, source('a', repeat, 'tick();\n'), source('b', repeat, change)),
+            /冲突|不唯一/
+        );
+    const old = await historical('a', base, replace(base, 9, 90));
+    await assert.rejects(merge(replace(base, 9, 900), old), /本体/);
+    await assert.rejects(merge(base + base, old), /唯一/);
+    await assert.rejects(merge(replace(base, 7, 70), old), /唯一/);
+});
+test('same insertion deduplicates but wrapping, exit, invalid syntax and lost binding fail closed', async () => {
+    const b = 'function run(){\nfunction unit(){}\n' + base + '}\n';
+    const insert = (s, line, text) => s.replace('work(' + line + ');', text + '\nwork(' + line + ');');
+    const unit = insert(b, 14, 'unit();');
+    const a = source('a', b, unit);
+    assert.equal(await merge(b, a, { ...a, owner: 'copy' }), unit);
+    for (const [mod, reason] of [
+        [insert(insert(b, 5, 'if(active){'), 18, '}'), /分支|边界/],
+        [insert(b, 5, 'if(active)return;'), /退出/],
+        [insert(b, 5, 'if('), /语法/],
+        [insert(insert(b, 5, '/*'), 18, '*/'), /注释|词法/]
+    ]) {
+        await assert.rejects(merge(b, a, source('b', b, mod)), reason);
+    }
+    await assert.rejects(merge(b.replace('unit', 'clampUnit'), await historical('old', b, unit)), /变量|绑定|声明/);
+});
+// Exercise both load orders and either edit arriving from a game update.
+async function conflict(original, left, right, reason) {
+    for (const [first, second] of [
+        [left, right],
+        [right, left]
+    ]) {
+        const mod = await historical('mod', original, second);
+        await assert.rejects(merge(original, source('first', original, first), mod), reason);
+        await assert.rejects(merge(first, mod), reason);
+    }
+}
+test('both orders reject competing functions, writes to new constants and reads before initialization', async () => {
+    const b = 'function run(){\nlet cap=0;\n' + base + 'tick();\nreturn cap;\n}\n';
+    const v = 'function run(){\nsetup();\n' + base + 'var cap=0;\n}\n';
+    await conflict(b, b.replace('let', 'const'), b.replace('tick();', 'cap++;'), /cap.*常量/);
+    await conflict(v, v.replace('var', 'let'), v.replace('setup()', 'use(cap)'), /cap.*初始化/);
+    await conflict(
+        base,
+        'function calculate(){return 1;}\n' + base,
+        base + 'function calculate(){return 2;}\n',
+        /calculate/
+    );
+    const read = b.replace('tick()', 'use(cap)');
+    assert.equal(
+        await merge(b, source('a', b, b.replace('let', 'const')), source('b', b, read)),
+        read.replace('let', 'const')
+    );
+});
+test('suffix removal and a shadowed function body cannot silently lose an edit', async () => {
+    const names = 'function calcA(){return 1;}\n' + base + 'function calcB(){return 2;}\n';
+    const renamed = names.replace('calcA', 'calc');
+    await conflict(names, renamed, names.replace('calcB', 'calc'), /calc/);
+    const body = 'function calc(){\nreturn 1;\n}\n' + base;
+    await conflict(body, body.replace('1;', '3;'), body + 'function calc(){return 4;}\n', /calc/);
+    const distinct = await historical('other', names, names.replace('calcB', 'score'));
+    assert.equal(await merge(renamed, distinct), renamed.replace('calcB', 'score'));
+});
+test('moving only the closing brace can make a guarded return unconditional', async () => {
+    const original = 'function run(flag){\nif(flag){\nprep();\nmid();\nreturn;\n}\n' + base + 'step();\n}\n';
+    const moved = original.replace('prep();', 'prep();\n}').replace('return;\n}', 'return;');
+    const later = original.replace('step()', 'after()');
+    await conflict(original, moved, later, /提前退出/);
+    const ordinary = await historical('other', original, original.replace('prep()', 'prepare()'));
+    assert.equal(await merge(later, ordinary), later.replace('prep()', 'prepare()'));
+});
+test('a closure can read a newly lexical variable before its declaration despite a later function body', async () => {
+    const original = 'function run(){\nprep();\n' + base + 'var cap=1;\nfunction read(){\na();\nb();\nstep();\n}\n}\n';
+    const lexical = original.replace('var', 'let');
+    const early = original.replace('prep()', 'read()');
+    await conflict(original, lexical, early.replace('step()', 'save(cap)'), /cap/);
+    const unrelated = await historical('other', original, early.replace('step()', 'save(0)'));
+    assert.equal(await merge(lexical, unrelated), lexical.replace('prep()', 'read()').replace('step()', 'save(0)'));
+});
+test('fixed line and edit budgets apply only to automatic processing', async () => {
+    const capture = (s) => historical('a', '', s);
+    await assert.rejects(capture('x'.repeat(16385)), /行宽/);
+    await assert.rejects(capture('\n'.repeat(16385)), /行数/);
+    await assert.rejects(capture('a();\n'.repeat(1025)), /1024/);
+});

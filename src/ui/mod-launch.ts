@@ -14,12 +14,30 @@
     type Catalog = {
         build: string;
         nativePages?: string[];
-        files: Record<string, { sha256: string; mime: string }>;
+        files: Record<string, { sha256: string; mime: string; size: number; replaceable: boolean }>;
         entries: Record<string, { path: string; kind: string; offset: number }>;
     };
+    type Source = { owner: string; base: string; output: string };
+    type Merge = (path: string, original: string, sources: Source[]) => Promise<string>;
+    type Undo = { input: string; base: string; edits: [number, number, string][] };
+    type Records = ReadonlyMap<string, Undo>;
+    type Blocks = ReadonlyMap<string, Blob>;
+    type Package = {
+        manifest: { replace: readonly { target: string; baseSha256: string }[] };
+        files: readonly { path: string; digest: string; size: number }[];
+    };
+    type Task =
+        | { kind: 'capture'; input: string; base: string; current: Uint8Array; modified: Uint8Array }
+        | { kind: 'restore'; record: Undo; modified: Uint8Array }
+        | {
+              kind: 'merge';
+              original: string;
+              current: Uint8Array;
+              sources: (Source & { modified: Uint8Array; undo?: Undo })[];
+          };
     type Plan = {
         packages: Ref[];
-        targets: { path: string; owner: string; output: string; original?: string }[];
+        targets: { path: string; owner?: string; contributors?: string[]; output: string; original?: string }[];
         entries: { path: string; context: string; owner: string }[];
     };
     const {
@@ -32,11 +50,17 @@
             entrySlot(path: string, text: string): string;
             digest(bytes: Uint8Array): Promise<string>;
             hash(v: unknown): Promise<string>;
-            plan(items: unknown[], catalog: Catalog, game: string): Promise<{ plan: Plan; codeKey: string }>;
+            plan(
+                items: unknown[],
+                catalog: Catalog,
+                game: string,
+                merge: Merge
+            ): Promise<{ plan: Plan; codeKey: string }>;
         };
         ModLibrary: {
             stage(job: string, digest: string, b: Blob): Promise<void>;
             getBlob(digest: string): Promise<Blob>;
+            getUndo(input: string, base: string): Promise<Undo | undefined>;
             publish(receipt: Receipt, revision: number, job: string): Promise<void>;
             abort(job: string): Promise<void>;
             load(): Promise<{ revision: number }>;
@@ -106,18 +130,254 @@
             '}else __modBoot.ready=true;</script>';
         return open + tags + close;
     }
-    async function resolve(items: unknown[]) {
-        const catalog: Catalog = await (await load('mod-catalog.json')).json();
-        const { plan, codeKey } = await M.plan(items, catalog, Config.APP_VERSION);
-        return { catalog, plan, codeKey };
+    const limit = 512 * 1024;
+    const undoLimit = 16 * 1024 * 1024;
+
+    class WorkerFailure extends Error {}
+    function captureReply(value: unknown, task: Extract<Task, { kind: 'capture' }>): value is Undo {
+        return (
+            !!value &&
+            typeof value === 'object' &&
+            'input' in value &&
+            value.input === task.input &&
+            'base' in value &&
+            value.base === task.base &&
+            'edits' in value &&
+            Array.isArray(value.edits) &&
+            value.edits.length <= 1024 &&
+            value.edits.every(
+                (edit) =>
+                    Array.isArray(edit) &&
+                    edit.length === 3 &&
+                    Number.isSafeInteger(edit[0]) &&
+                    Number.isSafeInteger(edit[1]) &&
+                    edit[0] >= 0 &&
+                    edit[1] >= 0 &&
+                    typeof edit[2] === 'string'
+            )
+        );
     }
-    async function preview(items: unknown[], blobs?: ReadonlyMap<string, Blob>) {
-        const p = await resolve(items);
+    // Each batch is sequential. The first actual task starts the worker, and no preview keeps it alive.
+    async function withWorker<T>(build: string, work: (run: (task: Task) => Promise<Undo | Uint8Array>) => Promise<T>) {
+        let worker: Worker | undefined;
+        const run = (task: Task) =>
+            new Promise<Undo | Uint8Array>((ok, fail) => {
+                const stop = () => {
+                    clearTimeout(timer);
+                    fail(new WorkerFailure('兼容线程未能完成检查，请重试'));
+                };
+                const timer = setTimeout(stop, 30000);
+                try {
+                    worker ??= new Worker(
+                        new URL('engine/core/mod-compat-worker.js?build=' + encodeURIComponent(build), base)
+                    );
+                    worker.onmessageerror = worker.onerror = stop;
+                    worker.onmessage = ({ data }: MessageEvent<unknown>) => {
+                        clearTimeout(timer);
+                        if (!data || typeof data !== 'object' || !('ok' in data)) return stop();
+                        if (data.ok === false && 'error' in data && typeof data.error === 'string')
+                            return fail(Error(data.error));
+                        if (data.ok !== true || !('value' in data)) return stop();
+                        const value = data.value;
+                        if (task.kind === 'capture') {
+                            if (captureReply(value, task)) return ok(value);
+                        } else if (value instanceof Uint8Array && value.length <= limit) return ok(value);
+                        stop();
+                    };
+                    worker.postMessage(task);
+                } catch {
+                    stop();
+                }
+            });
+        try {
+            return await work(run);
+        } finally {
+            worker?.terminate();
+        }
+    }
+    async function originalBytes(path: string, file: Catalog['files'][string]) {
+        if (!file.replaceable || file.size > limit) throw Error('原版文件不支持自动处理 ' + path);
+        const bytes = new Uint8Array(await (await load(encode(path))).arrayBuffer());
+        if (bytes.length !== file.size || (await M.digest(bytes)) !== file.sha256)
+            throw Error('原版摘要不匹配，请刷新 ' + path);
+        return bytes;
+    }
+    async function modifiedBytes(input: string, blobs?: Blocks) {
+        const staged = blobs?.get(input);
+        const blob = staged ?? (await L.getBlob(input));
+        if (blob.size > limit) throw Error('自动处理仅支持 512 KiB 以内的文件');
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        if (staged && (await M.digest(bytes)) !== input) throw Error('暂存摘要不匹配 ' + input);
+        return bytes;
+    }
+    async function verifyUndo(items: readonly Package[], blobs: Blocks, records: Records) {
+        if (!records.size) return;
+        if (records.size > 256) throw Error('恢复资料超过 256 条');
+        const sizes = new Map(items.flatMap((p) => p.files.map((f) => [f.digest, f.size] as const)));
+        const catalog: Catalog = await (await load('mod-catalog.json')).json();
+        await withWorker(catalog.build, async (run) => {
+            let total = 0;
+            for (const [key, record] of records) {
+                const size = sizes.get(record.input);
+                if (size === undefined || key !== record.input + '/' + record.base) throw Error('恢复资料与文件不符');
+                if (size > limit || (total += size) > undoLimit) throw Error('恢复资料文件超过容量限制');
+                await run({ kind: 'restore', record, modified: await modifiedBytes(record.input, blobs) });
+            }
+        });
+    }
+    async function collectUndo(
+        items: readonly Package[],
+        blobs?: Blocks,
+        undo?: Records,
+        include?: ReadonlySet<string>
+    ) {
+        const records = new Map<string, Undo>();
+        const encoder = new TextEncoder();
+        let recordBytes = 2;
+        function keep(key: string, record: Undo) {
+            const size = encoder.encode(JSON.stringify(record)).length + (records.size ? 1 : 0);
+            if (recordBytes + size > undoLimit) throw Error('恢复记录总量超过 16 MiB');
+            recordBytes += size;
+            records.set(key, record);
+        }
+        const missing: string[] = [];
+        let total = 0;
+        const candidates = new Map<string, { paths: string[]; input: string; original: string }>();
+        for (const item of items) {
+            const files = new Map(item.files.map((f) => [f.path, f]));
+            for (const { target: path, baseSha256: original } of item.manifest.replace) {
+                if (!path.endsWith('.js')) continue;
+                const file = files.get('override/' + path);
+                if (!file) throw Error('缺少覆盖文件 ' + path);
+                const input = file.digest,
+                    key = input + '/' + original;
+                if (include && !include.has(key)) continue;
+                const shared = candidates.get(key);
+                if (shared) {
+                    shared.paths.push(path);
+                    continue;
+                }
+                if (file.size > limit || candidates.size >= 256 || total + file.size > undoLimit) {
+                    missing.push(path + ' 超过适配资料预算');
+                    continue;
+                }
+                total += file.size;
+                candidates.set(key, { paths: [path], input, original });
+            }
+        }
+        if (!candidates.size) return { records, missing };
+        let catalog: Catalog;
+        try {
+            catalog = await (await load('mod-catalog.json')).json();
+        } catch (error) {
+            missing.push('适配资料未保存 ' + String(error));
+            return { records, missing };
+        }
+        await withWorker(catalog.build, async (run) => {
+            for (const [key, { paths, input, original }] of candidates) {
+                // Shared edits need one verified original. The first declared path may already have changed.
+                const path =
+                    paths.find((name) => {
+                        const file = catalog.files[name];
+                        return file?.replaceable && file.size <= limit && file.sha256 === original;
+                    }) ?? paths[0];
+                try {
+                    const modified = await modifiedBytes(input, blobs);
+                    const file = catalog.files[path];
+                    const imported = undo?.get(key);
+                    let record: Undo | undefined;
+                    try {
+                        record = imported ?? (await L.getUndo(input, original));
+                        if (record !== undefined) {
+                            if (record.input !== input || record.base !== original) throw Error('恢复记录摘要不匹配');
+                            await run({ kind: 'restore', record, modified });
+                        }
+                    } catch (error) {
+                        // Only local evidence can be rebuilt. Never mask a bad import, stale base or worker outage.
+                        if (error instanceof WorkerFailure || imported !== undefined || file?.sha256 !== original)
+                            throw error;
+                        record = undefined;
+                    }
+                    if (record) {
+                        // A targeted save needs only new or repaired records. Exports need every record.
+                        if (!imported && Object.keys(record).length !== 3)
+                            keep(key, { input, base: original, edits: record.edits });
+                        else if (!include || imported) keep(key, record);
+                        continue;
+                    }
+                    if (file?.sha256 !== original) throw Error('缺少匹配的原版文件 ' + original);
+                    const result = await run({
+                        kind: 'capture',
+                        input,
+                        base: original,
+                        current: await originalBytes(path, file),
+                        modified
+                    });
+                    if (result instanceof Uint8Array) throw Error('无法生成恢复资料');
+                    keep(key, result);
+                } catch (error) {
+                    if (error instanceof WorkerFailure) {
+                        missing.push(path + ' ' + error.message + '。已停止本批升级资料处理。');
+                        break;
+                    }
+                    missing.push(path + ' ' + String(error));
+                }
+            }
+        });
+        return { records, missing };
+    }
+    // Page-local only. Re-read and verify current bytes, package bodies and exact recovery inputs before reuse.
+    type Derived = { output: string; blob: Blob };
+    let recent = new Map<string, Derived>();
+    let sequence = 0;
+    async function resolve(items: unknown[], blobs?: Blocks, undo?: Records) {
+        const turn = ++sequence;
+        const catalog: Catalog = await (await load('mod-catalog.json')).json();
+        const derived = new Map<string, Blob>();
+        const fresh = new Map<string, Derived>();
+        const prior = recent;
+        return withWorker(catalog.build, async (run) => {
+            const merge: Merge = async (path, original, sources) => {
+                const current = await originalBytes(path, catalog.files[path]);
+                const inputs = [];
+                const keys = [];
+                for (const source of sources) {
+                    const { output, base: old } = source;
+                    const modified = await modifiedBytes(output, blobs);
+                    let record: Undo | undefined;
+                    if (old !== original) {
+                        record = undo?.get(output + '/' + old) ?? (await L.getUndo(output, old));
+                        if (!record || record.input !== output || record.base !== old)
+                            throw Error(
+                                source.owner + ' 缺少原版恢复资料 ' + old + '，请导入带恢复资料的组合备份或更新模组'
+                            );
+                    }
+                    inputs.push({ ...source, modified, ...(record ? { undo: record } : {}) });
+                    keys.push([source, record ? await M.hash(record) : null]);
+                }
+                const key = await M.hash([catalog.build, Config.APP_VERSION, path, original, keys]);
+                let result = prior.get(key);
+                if (!result) {
+                    const value = await run({ kind: 'merge', original, current, sources: inputs });
+                    if (!(value instanceof Uint8Array) || value.length > limit) throw Error('兼容结果无效');
+                    result = { output: await M.digest(value), blob: new Blob([new Uint8Array(value)]) };
+                }
+                fresh.set(key, result);
+                derived.set(result.output, result.blob);
+                return result.output;
+            };
+            const { plan, codeKey } = await M.plan(items, catalog, Config.APP_VERSION, merge);
+            if (turn === sequence) recent = fresh;
+            return { catalog, plan, codeKey, derived };
+        });
+    }
+    async function preview(items: unknown[], blobs?: Blocks, undo?: Records) {
+        const p = await resolve(items, blobs, undo);
         if (!android && (typeof host.__modCheck !== 'function' || typeof host.__modNavigate !== 'function'))
             throw Error('缺少模组导航服务，请重新构建或修复客户端');
         if (!android && typeof navigator !== 'undefined' && !navigator.serviceWorker)
             throw Error('浏览器未提供挂载服务，请使用本机启动器或 HTTPS');
-        return { ...p, receipt: await prepare(p, undefined, blobs) };
+        return { catalog: p.catalog, plan: p.plan, codeKey: p.codeKey, receipt: await prepare(p, undefined, blobs) };
     }
     async function prepare(
         p: Awaited<ReturnType<typeof resolve>>,
@@ -133,7 +393,7 @@
         function checked(hash: string) {
             let task = pending.get(hash);
             if (!task) {
-                const staged = blobs?.get(hash);
+                const staged = p.derived.get(hash) ?? blobs?.get(hash);
                 task = staged
                     ? Promise.resolve().then(async () => {
                           if ((await M.digest(new Uint8Array(await staged.arrayBuffer()))) !== hash)
@@ -189,9 +449,7 @@
                 );
                 const injection = html
                     ? guardedScripts(urls, mountId, context!)
-                    : '\nimportScripts(' +
-                      urls.map((url) => JSON.stringify(url)).join(',') +
-                      ');\n';
+                    : '\nimportScripts(' + urls.map((url) => JSON.stringify(url)).join(',') + ');\n';
                 if (row) {
                     const marker = M.entrySlot(path, original);
                     text = original.replace(marker, () => injection);
@@ -201,7 +459,10 @@
             }
             // Append only after the entire synchronous Worker bootstrap, including full replacements.
             if (context === 'world')
-                text += '\n;self.postMessage({type:"planet-mod-world-ready",protocol:2,mount:"' + mountId + '",id:self.name});\n';
+                text +=
+                    '\n;self.postMessage({type:"planet-mod-world-ready",protocol:2,mount:"' +
+                    mountId +
+                    '",id:self.name});\n';
             if (native) {
                 const head = M.nativeHead(text, path);
                 text = head + '<script src="/native-download.js"></script>' + text.slice(head.length);
@@ -222,13 +483,20 @@
             for (const path of nativePages)
                 if (!Object.values(catalog.entries).some((e) => e.path === path)) await wrap(path);
         const files = Array.from(table.values()).sort((a, b) => compare(a.path, b.path));
+        // Wrapped targets were already staged by wrap(). Only publish final, unwrapped derived bytes here.
+        if (job)
+            for (const file of files) {
+                const blob = p.derived.get(file.digest);
+                if (blob && file.source === 'override') await L.stage(job, file.digest, blob);
+            }
         const body = { codeKey, mountId, build, platform, templateVersion, files, packages: plan.packages };
         const receipt = { ...body, manifestDigest: await M.hash(body) };
         if (files.length > 65536) throw Error('最终文件超过 65536 项');
         if (android) {
             if (files.some((f) => f.size > 64 * 2 ** 20) || files.reduce((n, f) => n + f.size, 0) > 256 * 2 ** 20)
                 throw Error('Android 最终资源超出单文件 64 MiB 或总量 256 MiB 限制');
-            if (JSON.stringify(plan.entries).length >= 4 * 2 ** 20) throw Error('Android 执行入口列表过长，请减少入口或缩短路径');
+            if (JSON.stringify(plan.entries).length >= 4 * 2 ** 20)
+                throw Error('Android 执行入口列表过长，请减少入口或缩短路径');
             const size = new TextEncoder().encode(JSON.stringify(receipt)).length;
             if (size > 4 * 2 ** 20) throw Error('Android 收据大小 ' + size + ' 字节，超过 4 MiB');
         }
@@ -382,7 +650,13 @@
     function confirmLaunch(receipt: Receipt, plan: Plan) {
         const byPath = new Map(plan.targets.map((t) => [t.path, t]));
         const changes = plan.targets.map((t) =>
-            [t.original ? '替换' : '新增', t.owner, t.path, 'SHA-256', t.output].join(' ')
+            [
+                t.contributors ? '自动合成' : t.original ? '替换' : '新增',
+                t.contributors?.join(' / ') ?? t.owner,
+                t.path,
+                'SHA-256',
+                t.output
+            ].join(' ')
         );
         const entries = plan.entries.map((e) =>
             [e.context, e.owner, e.path, 'SHA-256', byPath.get(e.path)!.output].join(' ')
@@ -394,7 +668,9 @@
         const title = doc.createElement('strong');
         title.textContent = '确认启动代码组合？';
         const warning = doc.createElement('p');
-        warning.textContent = '脚本可读写本机游戏数据。请核对来源和摘要，仅运行可信代码。';
+        warning.textContent =
+            '脚本可读写本机游戏数据。请核对来源和摘要，仅运行可信代码。' +
+            (plan.targets.some((t) => t.contributors) ? '组合含自动合成代码，静态检查无法保证玩法兼容。' : '');
         const details = doc.createElement('textarea');
         details.readOnly = true;
         details.spellcheck = false;
@@ -447,20 +723,22 @@
         busy = true;
         try {
             if (!android) {
-                if (typeof host.__modCheck !== 'function' || typeof host.__modNavigate !== 'function') throw Error('缺少模组导航服务，请重新构建或修复客户端');
+                if (typeof host.__modCheck !== 'function' || typeof host.__modNavigate !== 'function')
+                    throw Error('缺少模组导航服务，请重新构建或修复客户端');
                 await host.__modCheck();
             }
             const p = await resolve(items);
             if (
                 expected &&
-                (p.codeKey !== expected.codeKey ||
-                    expected.packages.length !== p.plan.packages.length ||
+                (expected.packages.length !== p.plan.packages.length ||
                     expected.packages.some(({ id, version, content }, i) => {
                         const r = p.plan.packages[i];
                         return id !== r.id || version !== r.version || content !== r.content;
                     }))
             )
                 throw Error('世界要求的组合与本地内容不一致');
+            if (expected && p.codeKey !== expected.codeKey)
+                throw Error('模组包和顺序相同，但当前游戏生成的组合与原组合不一致，请使用保存世界时的游戏构建和模组组合。');
             const receipt = await prepare(p, job);
             if (!(await confirmLaunch(receipt, p.plan))) throw Error('已保存，未启动');
             const publish = () => L.publish(receipt, revision, job);
@@ -479,11 +757,11 @@
     }
     async function restore(binding: Binding, worldHash = '') {
         const { revision } = await L.load();
-        const items = await L.lookupMany(binding.packages.map(ref=>ref.content));
-        binding.packages.forEach((ref,i) => {
+        const items = await L.lookupMany(binding.packages.map((ref) => ref.content));
+        binding.packages.forEach((ref, i) => {
             if (!items[i]) throw Error('缺少 ' + ref.id + '@' + ref.version + ' ' + ref.content);
         });
         return start(items, revision, binding, worldHash);
     }
-    Object.assign(G, { ModLaunch: Object.freeze({ preview, start, restore }) });
+    Object.assign(G, { ModLaunch: Object.freeze({ preview, start, restore, collectUndo, verifyUndo }) });
 })(globalThis);

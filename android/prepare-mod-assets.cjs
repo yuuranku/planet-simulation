@@ -35,6 +35,7 @@ function prepare(root) {
         'engine/core/mod-manifest.js',
         'engine/core/mod-archive.js',
         'engine/core/mod-overlay.js',
+        'engine/core/mod-compat-worker.js',
         'app/mod-runtime.js',
         'app/mod-navigation.js'
     ]) {

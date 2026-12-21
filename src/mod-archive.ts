@@ -274,10 +274,10 @@
                 throw Error('模组配置文件藏在子文件夹里。请打开该文件夹，选中里面的所有文件和文件夹一起压缩，不要压缩外层文件夹。');
             throw Error('无法识别此模组。请选择本游戏的模组或组合备份，打开压缩包后应直接看到 mod.json 或 profile.json。');
         }
-        check(roots.length === 1, '压缩包最外层（根目录）同时有 mod.json 和 profile.json。请将模组和组合备份分开打包。');
-        const root = roots[0];
+        const root = roots.find(e => e.path === 'mod.json') ?? roots[0];
         check(root.size <= MiB, root.path + ' 清单超过 1 MiB');
         const manifest = manifestOf(await extract(blob, root), root.path);
+        check(roots.length === 1 || manifest['schema'] === 1, '压缩包最外层（根目录）同时有 mod.json 和 profile.json。请将模组和组合备份分开打包。');
         let kind: ArchiveIndex['kind'];
         if (root.path === 'profile.json') {
             check(manifest['profile'] === 2, 'profile.json 不支持的组合版本');

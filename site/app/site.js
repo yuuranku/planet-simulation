@@ -120,7 +120,7 @@
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
             if (window.__modMount)
                 window.__modNavigate(window.__modMount, 'engine', engine, worldHash).catch(e => fail(e.message));
-            else engine.src = 'engine/index.html?v=1711overlay9' + worldHash;
+            else engine.src = 'engine/index.html?v=1711overlay10' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
@@ -460,6 +460,14 @@
         $('savedCount').textContent = String(n);
         $('worldTally').textContent = '本机 ' + n + ' 颗星球';
     }
+    function worldActions(r) {
+        const acts = el('span', { class: 'acts' });
+        acts.append(actBtn('settings', r.key, 'i-gear', r.builtin ? '编辑地球生成设置' : '查看生成设置'), actBtn('export', r.key, 'i-export', r.builtin ? '导出地球存档' : '保存到文件'));
+        if (r.code) acts.append(actBtn('profile', r.key, 'i-layers', '备份此世界的模组组合'));
+        if (r.recovery) acts.append(actBtn('recover', r.key, 'i-route', '重试恢复城市布局'));
+        if (!r.builtin && !r.recovery) acts.append(actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
+        return acts;
+    }
     function renderCatalog() {
         const box = $('savedWorlds');
         const busy = !!job || progress.active;
@@ -471,7 +479,7 @@
             return;
         }
         const rows = records;
-        const sig = JSON.stringify([rows.map(r => [r.key, r.name, r.updated, (r.thumb || '').length]), world?.key, busy]);
+        const sig = JSON.stringify([rows.map(r => [r.key, r.name, r.updated, r.recovery, r.code, r.builtin, r.mods, r.seed, (r.thumb || '').length]), world?.key, busy]);
         if (sig === box.dataset.sig)
             return;
         const arriving = box.dataset.sig === 'wait' || !box.dataset.sig;
@@ -487,11 +495,7 @@
             const sph = el('span', { class: 'sph', 'aria-hidden': 'true' });
             const cv = el('canvas');
             sph.append(cv);
-            const acts = el('span', { class: 'acts' });
-            acts.append(actBtn('settings', r.key, 'i-gear', r.builtin ? '编辑地球生成设置' : '查看生成设置'), actBtn('export', r.key, 'i-export', r.builtin ? '导出地球存档' : '保存到文件'));
-            if (r.code) acts.append(actBtn('profile', r.key, 'i-export', '备份此世界的模组组合'));
-            if (r.recovery) acts.append(actBtn('recover', r.key, 'i-gear', '重试恢复城市布局'));
-            if (!r.builtin && !r.recovery) acts.append(actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
+            const acts = worldActions(r);
             const current = world ? world.key : latestRecord()?.key;
             const card = el('div', { class: 'orb', style: '--i:' + i, role: 'listitem', 'aria-current': String(r.key === current), title: [r.name, r.mods?.join(' / '), r.recovery ? '布局待恢复' : '', r.seed != null ? '种子 ' + r.seed : '', date].filter(Boolean).join(' · ') }, sph, el('b', { text: r.name }), el('small', { text: r.seed != null ? String(r.seed) : '—' }), acts, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, 'aria-label': '打开「' + r.name + '」' }));
             if (window.AtlasPlanet)
@@ -524,11 +528,7 @@
             const thumb = withThumb ? el('span', { class: 'thumb', 'aria-hidden': 'true' }) : null;
             if (thumb && r.thumb)
                 thumb.style.backgroundImage = `url("${r.thumb}")`;
-            const acts = el('span', { class: 'acts' });
-            acts.append(actBtn('settings', r.key, 'i-gear', r.builtin ? '编辑地球生成设置' : '查看生成设置'), actBtn('export', r.key, 'i-export', r.builtin ? '导出地球存档' : '保存到文件'));
-            if (r.code) acts.append(actBtn('profile', r.key, 'i-export', '备份此世界的模组组合'));
-            if (r.recovery) acts.append(actBtn('recover', r.key, 'i-gear', '重试恢复城市布局'));
-            if (!r.builtin && !r.recovery) acts.append(actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
+            const acts = worldActions(r);
             return el('div', { class: 'wrow', role: 'listitem', 'aria-current': String(r.key === world?.key) }, el('span', { class: 'idx', text: pad(i + 1) }), thumb, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, title: '打开「' + r.name + '」' }, el('b', { text: r.name }), el('small', { text: meta })), acts);
         }));
     }
@@ -1271,7 +1271,12 @@
             if (!msg.open)
                 closeSheet();
         }
+        else if (msg.type === 'notice') toast(msg.message);
         else if (msg.type === 'import-failed') {
+            if (msg.readOnly) {
+                world = null;
+                if (job?.action === 'import') job.previous = 'overview';
+            }
             if (job?.action === 'import') jobFailure(job,msg.message,'command');
             else toast(msg.message);
         }

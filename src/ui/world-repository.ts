@@ -112,7 +112,7 @@ interface WorldRepositoryApi {
     migrateLegacy(records: RepoRecord[]): Promise<{ worlds: number; assets: number; photos: number; cityLayouts: number; drafts: number }>;
     ensureNativePrimary(browserState?: NativeSwitchBrowserState): Promise<NativeSwitchResult>;
     executeDeletion(plan: RepoDeletionPlan): Promise<void>;
-    resumeDeletions(): Promise<number>;
+    resumeDeletions(records: RepoRecord[], links: Record<string,string>): Promise<number>;
     collectOrphans(records: RepoRecord[], draftLinks?: Record<string, string>): Promise<{ contents: string[]; photos: string[]; drafts: string[] }>;
     estimateValueBytes(value: unknown): number;
     scanOrphans(records: RepoRecord[], draftLinks?: Record<string, string>): Promise<RepoOrphanReport>;
@@ -124,7 +124,7 @@ interface WorldRepositoryApi {
     nativeHeadBlob(hash: string): Promise<boolean>;
     nativeDeleteBlob(hash: string): Promise<boolean>;
     nativeListBlobs(): Promise<string[]>;
-    nativePutKV(store: string, key: string, value: string): Promise<boolean>;
+    nativePutKV(store: string, key: string, value: string, prior?: string | null): Promise<boolean>;
     nativeGetKV(store: string, key: string): Promise<string | null>;
     nativeDeleteKV(store: string, key: string): Promise<boolean>;
     nativeListKV(store: string): Promise<string[]>;
@@ -230,7 +230,8 @@ interface WorldRepositoryScope {
             if (Array.isArray(value)) { for (const item of value) visit(item); return; }
             for (const item of Object.values(value as Record<string, unknown>)) visit(item);
         };
-        visit(rec.state ?? {});
+        // 代码包摘要属于模组库，不在世界原图仓。
+        for (const [key, value] of Object.entries(rec.state ?? {})) if (key !== 'codeMount') visit(value);
         return [...found].sort();
     }
 
@@ -934,33 +935,36 @@ interface WorldRepositoryScope {
         if (nativeActive) await nativeDeleteKV('deletions', plan.worldId).catch(() => false);
     }
 
-    async function resumeDeletions(): Promise<number> {
-        const seen = new Set<string>();
-        let count = 0;
-        if (await detectNative()) {
-            const nativeRows = await nativeListKVWithValues('deletions');
-            for (const item of nativeRows) {
-                try {
-                    const row = JSON.parse(item.value) as RepoDeletionRow;
-                    if (row && row.plan && typeof row.plan.worldId === 'string' && !seen.has(row.plan.worldId)) {
-                        seen.add(row.plan.worldId);
-                        await executeDeletion(row.plan);
-                        count++;
-                    }
-                } catch { /* 跳过损坏的删除计划 */ }
-            }
+    async function resumeDeletions(records: RepoRecord[], links: Record<string,string>): Promise<number> {
+        const native = await detectNative();
+        const pending = new Map<string,RepoDeletionPlan>();
+        if (G.indexedDB) for (const row of await getAll<RepoDeletionRow>('deletions')) {
+            if (row?.plan?.worldId) pending.set(row.plan.worldId,row.plan);
         }
-        if (G.indexedDB) {
-            const rows = await getAll<RepoDeletionRow>('deletions').catch(() => []);
-            for (const row of rows) {
-                try {
-                    if (row && row.plan && typeof row.plan.worldId === 'string' && !seen.has(row.plan.worldId)) {
-                        seen.add(row.plan.worldId);
-                        await executeDeletion(row.plan);
-                        count++;
-                    }
-                } catch { /* 跳过损坏的删除计划 */ }
+        if (native) for (const item of await nativeListKVWithValues('deletions')) {
+            try {
+                const row = JSON.parse(item.value) as RepoDeletionRow;
+                if (row?.plan?.worldId === item.key) pending.set(item.key,row.plan);
+            } catch { /* 保留无法读取的计划 */ }
+        }
+        if (!pending.size) return 0;
+        const worlds = new Set(records.map(worldIdFor));
+        const assets = new Set(records.flatMap(collectAssetHashes));
+        const photos = new Set(records.flatMap(collectPhotoIds));
+        const drafts = new Set(records.flatMap(rec=>collectDraftIds(rec,links)));
+        let count = 0;
+        for (const [id,plan] of pending) {
+            if (worlds.has(id)) {
+                if (G.indexedDB) await deleteKeys('deletions',[id]);
+                if (native) await nativeDeleteKV('deletions',id);
+                continue;
             }
+            await executeDeletion({...plan,
+                assetHashes: plan.assetHashes?.filter(h=>!assets.has(h)),
+                photoIds: plan.photoIds?.filter(k=>!photos.has(k)),
+                draftIds: plan.draftIds?.filter(k=>!drafts.has(k))
+            });
+            count++;
         }
         return count;
     }
@@ -1354,7 +1358,7 @@ interface WorldRepositoryScope {
         } catch { return []; }
     }
 
-    async function nativePutKV(store: string, key: string, value: string): Promise<boolean> {
+    async function nativePutKV(store: string, key: string, value: string, prior?: string | null): Promise<boolean> {
         const mode = await detectBackend();
         if (mode === 'android') {
             const bridge = getAndroidBridge();
@@ -1362,7 +1366,12 @@ interface WorldRepositoryScope {
             try { return bridge.putKV(store, key, value) === true; } catch { return false; }
         }
         if (mode !== 'http') return false;
-        const resp = await nativeFetch('/__planet_data__/kv/' + store + '/' + encodeURIComponent(key), { method: 'PUT', body: value });
+        const headers: Record<string,string> = {};
+        if (prior !== undefined) headers['X-Planet-Prior'] = prior === null ? '-' : await sha256Hex(prior);
+        if (directory) headers['X-Planet-Directory'] = encodeURIComponent(directory);
+        const resp = await nativeFetch('/__planet_data__/kv/' + store + '/' + encodeURIComponent(key), { method: 'PUT', body: value, headers });
+        if (resp?.status === 409) throw Error('存档目录已切换，请重新打开游戏');
+        if (prior !== undefined && !resp?.ok && resp?.status !== 412) throw Error('本机存档写入失败');
         return !!resp && resp.ok;
     }
 
@@ -1518,7 +1527,7 @@ interface WorldRepositoryScope {
                 const recordKV = async (store: string, key: string, value: string): Promise<boolean> => {
                     const digest = await sha256Hex(value);
                     await assertWritable();
-                    const ok = await nativePutKV(store, key, value);
+                    const ok = await nativePutKV(store, key, value, store === 'world-store' && key === 'worlds' ? rawWorlds : undefined);
                     if (!ok) return false;
                     let bucket = expectedKV.get(store);
                     if (!bucket) { bucket = new Map<string, string>(); expectedKV.set(store, bucket); }
@@ -1950,7 +1959,7 @@ interface WorldRepositoryScope {
 
     // 单向导入日志。只有主存档中的 importId 能证明本次世界已提交。
     type Layout = { worldId: string; cityId: string; record: Record<string, unknown> };
-    type LayoutHashes = { native?: string; live?: string; repo?: string };
+    type LayoutHashes = { native?: string; live?: string | undefined; repo?: string };
     type LayoutDelta = { target: Layout; original: LayoutHashes | string[] };
     type ImportJournal = { id: string; backend: NativeBackend; directory?: string; prior?: string; key: string; personal: boolean; hashes: string[] };
     const importPrefix = 'pack-import/';
@@ -2014,12 +2023,12 @@ interface WorldRepositoryScope {
             const {raw,hashes} = await read(key);
             if (hashes.every(h => h === expected)) return;
             const conflict = () => Error('正在恢复布局，城图已被其他窗口修改，已保留现场');
-            // 旧日志按 live、repo、native 排列。原生导入只以原生记录判定冲突，
-            // 不同浏览器的镜像可能不存在或尚未同步。写镜像时仍逐项复核本次读取的值。
-            const prior = Array.isArray(original)
-                ? native ? {native: original[original.length-1]} : {live: original[0], repo: original[1]}
+            // 旧日志按 live、repo、native 排列。换浏览器可补齐空库，但不能覆盖编辑器里后写入的布局。
+            const prior: LayoutHashes = Array.isArray(original)
+                ? native ? {native: original[original.length-1], live: original.length === 3 ? original[0] : undefined} : {live: original[0], repo: original[1]}
                 : original;
             const changed = (hash:string, before?:string) => hash !== expected && hash !== before;
+            if (native && stores.length && hashes[0] !== '-' && changed(hashes[0], prior.live ?? prior.native)) throw conflict();
             if (native ? changed(hashes[stores.length], prior.native)
                 : changed(hashes[0], prior.live) || changed(hashes[1], prior.repo)) throw conflict();
             await assertWritable();
@@ -2083,7 +2092,7 @@ interface WorldRepositoryScope {
                 const {hashes: before} = await batch.read(layoutKey);
                 const expected = await sha256Hex(JSON.stringify(target.record));
                 if (before.every(hash => hash === expected)) continue;
-                const original:LayoutHashes = native ? {native: before[before.length-1]} : {live: before[0], repo: before[1]};
+                const original:LayoutHashes = native ? {native: before[before.length-1], live: before.length > 1 ? before[0] : undefined} : {live: before[0], repo: before[1]};
                 const text = JSON.stringify({target, original});
                 await writeJournal(prefix + hashes.length, text, native);
                 hashes.push(await sha256Hex(text));
@@ -2112,16 +2121,18 @@ interface WorldRepositoryScope {
         await assertWritable();
         const backend = await primaryBackend(), native = backend !== 'none';
         const sources = !native && await detectNative() ? [false,true] : [native];
+        const clearRecovered = () => { if (worldKey) blockedWorlds.delete(worldKey); else if (!requireId) blockedWorlds.clear(); };
         const process = async () => {
             await resumeSources(backend, sources, requireId, worldKey);
+            clearRecovered();
             await startImport?.();
         };
         // 提交回调已在导入锁内。普通恢复只在有日志时取锁，锁内重新盘点。
         if (!requireId && sources.includes(true) && await detectBackend() === 'http') {
             if (startImport || (await strictNativeKeys('meta')).some(k => k.startsWith(importPrefix)))
                 return withImportLock(process);
-            if (native) return;
-            return resumeSources(backend,[false],undefined,worldKey);
+            if (!native) await resumeSources(backend,[false],undefined,worldKey);
+            return clearRecovered();
         }
         return process();
     }

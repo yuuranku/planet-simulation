@@ -260,7 +260,7 @@ async function mixed() {
     await nodes.get('#mcPreview').onclick();
     assert.match(nodes.get('footer').textContent, /检查通过/);
     await nodes.get('#mcExport').onclick();
-    assert.match(nodes.get('footer').textContent, /已导出/);
+    assert.match(nodes.get('footer').textContent, /已请求下载组合/);
     return ctx;
 }
 test('混合 ZIP 导入、导出、保存和版本锁往返；伪造引用整批撤销', async () => {
@@ -561,4 +561,29 @@ test('异步返回原版失败撤回交接，失效记录和被禁存储不阻�
     Object.defineProperty(g.parent,'AndroidDownload',{get(){throw Error('cross-origin');}});
     assert.equal(await g.NativeMods.consumeWorld(), undefined);
     await assert.rejects(g.NativeMods.switchWorld({}, '#w=123'), /存储/);
+});
+
+test('另一窗口卸载包后合并当前组合，按归档正文重新保存',async()=>{
+    const a=await mixed(), lib=a.g.ModLibrary;
+    await a.nodes.get('#mcSave').onclick();
+    const saved=await lib.load();
+    await lib.commit({...saved,codePackages:[],profiles:[{name:'other',order:[]}]},saved.revision);
+    await a.nodes.get('#mcMerge').onclick();
+    assert.match(a.nodes.get('footer').textContent,/已合并/);
+    await a.nodes.get('#mcSave').onclick();
+    const merged=await lib.load();
+    assert.equal(merged.codePackages[0]?.ref.content,saved.codePackages[0].ref.content);
+    assert.equal(merged.profiles[0].name,'other');
+});
+
+test('停用包缺少规则导致首次绘制失败时，仍可导出原始记录',async()=>{
+    const {g,nodes,downloads}=workspace();
+    await g.NativeMods.ready;
+    const state=await g.ModLibrary.load();
+    state.packages.push({id:'damaged',version:'1.0.0'});
+    await overwriteLibrary(g,'data',state);
+    await g.NativeMods.open();
+    assert.equal(nodes.get('#mcRaw').hidden,false);
+    await nodes.get('#mcRaw').onclick();
+    assert.equal(JSON.parse(await downloads.at(-1).text()).raw.packages[0].id,'damaged');
 });

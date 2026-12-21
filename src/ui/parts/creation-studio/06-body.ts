@@ -687,9 +687,9 @@
                     m.hidden = true;
                     await openDraft(d, drafts.find((entry: any) => entry.id === d.id)?.updated);
                 }
-                catch (err: any) {
+                catch (err: unknown) {
                     m.hidden = false;
-                    toast('草稿读取失败：' + err.message);
+                    app.worldNotice('草稿读取失败：' + (err instanceof Error ? err.message : String(err)));
                 }
                 return;
             }
@@ -769,12 +769,12 @@
             d.standalone = true;
             delete d.terrainBinding;
         }
-        await open(d, { follow: false, savedAt });
+        await open(d, { follow: false, savedAt, fromDraft: true });
     }
     async function open(d: any, opt: any) {
         const sequence = opt?.sequence ?? ++openSequence;
         try { await assertDraftBinding(d, !!opt?.follow); }
-        catch (err) { toast(String(err)); return false; }
+        catch (err) { if (opt?.fromDraft) throw err; toast(String(err)); return false; }
         await TerrainAnalysis.ready();
         if (sequence !== openSequence || (opt?.source && opt.source !== app.data))
             return false;

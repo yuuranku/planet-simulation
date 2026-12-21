@@ -205,6 +205,7 @@ function unpack(bytes: Uint8Array, allowed: RegExp = /^(world\.json|assets\/[a-f
 }
 
 export async function encode(record: WorldRecord, assets: Pick<Assets, "get" | "digest">, earthArchive?: Blob) {
+    checkLabelCount(record.customLabels);
     checkEarthFlag(record.state);
     const manifest: Manifest = {
         ...record, schema: SCHEMA, format: FORMAT, markers: record.markers || [],
@@ -237,12 +238,19 @@ export async function encode(record: WorldRecord, assets: Pick<Assets, "get" | "
     return new Blob([bytes as BlobPart], { type: "application/zip" });
 }
 
+export const MAX_CUSTOM_LABELS = 500;
+function checkLabelCount(labels: unknown) {
+    if (Array.isArray(labels) && labels.length > MAX_CUSTOM_LABELS)
+        throw Error('地图嵌字最多支持 ' + MAX_CUSTOM_LABELS + ' 项，请减少后再试');
+}
+
 function validateLayers(world: Pick<WorldRecord, "markers" | "customLabels" | "names" | "evidence">) {
     if (!Array.isArray(world.markers) || world.markers.length > 10000
         || world.markers.some(m => !m || !Number.isFinite(m.x) || !Number.isFinite(m.y) || typeof m.n !== "string" || m.n.length > 1000)) {
         throw new Error("地图标记无效");
     }
-    if (world.customLabels !== undefined && (!Array.isArray(world.customLabels) || world.customLabels.length > 500
+    checkLabelCount(world.customLabels);
+    if (world.customLabels !== undefined && (!Array.isArray(world.customLabels)
         || world.customLabels.some(label => !label || typeof label.text !== "string" || label.text.length > 200
             || !Array.isArray(label.pts) || label.pts.length > 64 || label.pts.some(point => !Array.isArray(point)
                 || point.length < 2 || typeof point[0] !== "number" || typeof point[1] !== "number"
@@ -704,6 +712,7 @@ export async function encodeFull(
             if (typeof photoMime === "string" && photoMime) ref.mime = photoMime;
             photoRefs.push(ref);
         }
+        checkLabelCount(overlays.customLabels);
         const overlaysDoc = {
             people: overlays.people ?? [],
             markers: overlays.markers ?? [],

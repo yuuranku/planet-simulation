@@ -40,7 +40,7 @@
             publish(receipt: Receipt, revision: number, job: string): Promise<void>;
             abort(job: string): Promise<void>;
             load(): Promise<{ revision: number }>;
-            lookup(content: string): Promise<unknown>;
+            lookupMany(contents: string[]): Promise<unknown[]>;
         };
         Config: { APP_VERSION: string };
     };
@@ -228,6 +228,7 @@
         if (android) {
             if (files.some((f) => f.size > 64 * 2 ** 20) || files.reduce((n, f) => n + f.size, 0) > 256 * 2 ** 20)
                 throw Error('Android 最终资源超出单文件 64 MiB 或总量 256 MiB 限制');
+            if (JSON.stringify(plan.entries).length >= 4 * 2 ** 20) throw Error('Android 执行入口列表过长，请减少入口或缩短路径');
             const size = new TextEncoder().encode(JSON.stringify(receipt)).length;
             if (size > 4 * 2 ** 20) throw Error('Android 收据大小 ' + size + ' 字节，超过 4 MiB');
         }
@@ -478,13 +479,10 @@
     }
     async function restore(binding: Binding, worldHash = '') {
         const { revision } = await L.load();
-        const items = await Promise.all(
-            binding.packages.map(async (ref) => {
-                const item = await L.lookup(ref.content);
-                if (!item) throw Error('缺少 ' + ref.id + '@' + ref.version + ' ' + ref.content);
-                return item;
-            })
-        );
+        const items = await L.lookupMany(binding.packages.map(ref=>ref.content));
+        binding.packages.forEach((ref,i) => {
+            if (!items[i]) throw Error('缺少 ' + ref.id + '@' + ref.version + ' ' + ref.content);
+        });
         return start(items, revision, binding, worldHash);
     }
     Object.assign(G, { ModLaunch: Object.freeze({ preview, start, restore }) });

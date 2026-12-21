@@ -297,7 +297,7 @@ const chrome =
                 await click('#mcStart');
                 await until("document.querySelector('.mod-launch-review[open]')");
                 await click('.mod-launch-review button:last-child');
-                await until('document.title==="模组启动中止" && document.body.textContent.includes("模组入口加载失败")');
+                await until('document.title==="模组启动中止" && !window.__modBoot?.ready && !!document.querySelector("a[target=_top][href]")');
                 await wait(300);
                 if (await evaluate('!!window.smoked || !!document.querySelector("#engine")')) throw Error('failed script let game start');
                 const expected = errors.findIndex((e) => e.includes('test-entry-failure'));

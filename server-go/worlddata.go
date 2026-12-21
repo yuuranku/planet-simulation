@@ -390,8 +390,28 @@ func (h *handler) serveDataKV(w http.ResponseWriter, r *http.Request, rest strin
 		raw, _ := json.Marshal(env)
 		h.dataMu.Lock()
 		dir := filepath.Join(h.dataDir, store)
+		defer h.dataMu.Unlock()
+		if path := r.Header.Get("X-Planet-Directory"); path != "" {
+			if expected, e := url.PathUnescape(path); e != nil || expected != h.dataDir {
+				http.Error(w, "存档目录已切换", http.StatusConflict)
+				return
+			}
+		}
+		if prior := r.Header.Get("X-Planet-Prior"); prior != "" {
+			old, e := os.ReadFile(filepath.Join(dir, fileName))
+			var saved kvEnvelope
+			match := errors.Is(e, os.ErrNotExist) && prior == "-"
+			if e == nil && json.Unmarshal(old, &saved) == nil && saved.Key == key {
+				body, decodeErr := base64.StdEncoding.DecodeString(saved.Value)
+				sum := sha256.Sum256(body)
+				match = decodeErr == nil && hex.EncodeToString(sum[:]) == prior
+			}
+			if !match {
+				http.Error(w, "存档已更改", http.StatusPreconditionFailed)
+				return
+			}
+		}
 		err = writeFileAtomic(dir, fileName, raw, false)
-		h.dataMu.Unlock()
 		if err != nil {
 			http.Error(w, "写入失败", http.StatusInternalServerError)
 			return

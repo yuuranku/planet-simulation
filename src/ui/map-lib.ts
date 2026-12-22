@@ -123,6 +123,11 @@ interface MapLibScope {
         validateInput(v: unknown): MapLibHeightmapInput;
         grayElevation(gray: number, m: MapLibHeightmapInput): number;
         inlandLakes(mask: Uint8Array, w: number, h: number): Uint8Array;
+        inspectPNG?(bytes: Uint8Array): { width: number; height: number; bitDepth: number; colorType: number; profiles: string[] };
+        decodePixels?(rgba: Uint8Array | Uint16Array, input: unknown): { width: number; height: number; gray: Uint8Array | Uint16Array };
+    };
+    PngDecoder?: {
+        decode(bytes: Uint8Array): { width: number; height: number; depth: number; data: Uint8Array | Uint16Array };
     };
     MapImport: {
         processFile(
@@ -137,6 +142,12 @@ interface MapLibScope {
         get(hash: string): Promise<Blob>;
         digest(blob: Blob): Promise<string>;
     };
+    WorldRepository?: {
+        detectNative(): Promise<boolean>;
+        assertWritable(): Promise<void>;
+        nativeGetKV(store: string, key: string): Promise<string | null>;
+        nativePutKV(store: string, key: string, value: string): Promise<boolean>;
+    };
     WorldPackage: {
         packRaw(entries: Record<string, Uint8Array | [Uint8Array, { level: number }]>): Promise<Blob>;
         unpackRaw(file: Blob): Promise<Record<string, Uint8Array>>;
@@ -149,7 +160,7 @@ interface MapLibScope {
         load(bundled?: boolean): Promise<MapLibSurveyedData>;
         decode(manifest: unknown, files: Record<string, Uint8Array>): Promise<MapLibSurveyedData>;
     };
-    WorldStore?: { list(): MapLibSavedWorld[] };
+    WorldStore?: { list(): MapLibSavedWorld[]; isNative?(): boolean };
     LibDesk?: { open(kind: string): void };
     app?: { call(type: string, payload: Record<string, unknown>): Promise<{ data: Record<string, unknown> }> };
     MapLib?: unknown;
@@ -163,6 +174,13 @@ interface MapLibScope {
         String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] || c));
     const CUS = 'planet-map-templates-custom-v1';
     const SEL = 'planet-map-templates-selection-v1';
+    const NATIVE_STORE = 'world-store';
+    const NATIVE_CUS_KEY = 'map-templates';
+    const NATIVE_SEL_KEY = 'map-templates-selection';
+    const BUILTIN_EARTH_THUMB = 'data/earth/earth-thumb.png';
+    const MAX_THUMB_CHARS = 48 * 1024;
+    const DATA_THUMB_RE = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+    const HASH64_RE = /^[a-f0-9]{64}$/;
     const KIND_LABEL: Record<string, string> = { surveyed: '实测底图', heightmap: '图纸模板', procedural: '种子地形' };
     const EXT: Record<string, string> = {
         'image/png': 'png',
@@ -190,6 +208,21 @@ interface MapLibScope {
         lakes: 'B'
     };
 
+    let useNative = false;
+    let nativeCustomCache: MapLibTemplate[] = [];
+    let nativeSelCache: string[] | null = null;
+    let initPromise: Promise<void> | null = null;
+    let nativeWriteChain: Promise<void> = Promise.resolve();
+
+    function isPlainObj(v: unknown): v is Record<string, unknown> {
+        return !!v && typeof v === 'object' && !Array.isArray(v);
+    }
+    function sanitizeThumb(raw: unknown): string {
+        if (typeof raw !== 'string' || !raw) return '';
+        if (raw === BUILTIN_EARTH_THUMB) return raw;
+        if (raw.length <= MAX_THUMB_CHARS && DATA_THUMB_RE.test(raw)) return raw;
+        return '';
+    }
     function getStore<T>(key: string, fallback: T): T {
         try {
             const raw = localStorage.getItem(key);
@@ -200,8 +233,80 @@ interface MapLibScope {
             return fallback;
         }
     }
-    function putStore(key: string, value: unknown): void {
-        localStorage.setItem(key, JSON.stringify(value));
+    function putStore(key: string, value: unknown, silent = false): boolean {
+        try {
+            localStorage.setItem(key, JSON.stringify(value));
+            return true;
+        } catch {
+            if (silent) return false;
+            throw new Error('本地存储空间不足，无法保存地图模板，请先删除部分模板后重试');
+        }
+    }
+    function parseNormalizedList(raw: unknown): MapLibTemplate[] {
+        if (!Array.isArray(raw)) return [];
+        const out: MapLibTemplate[] = [];
+        const seen = new Set(Object.keys(G.Config.MAP_TEMPLATES));
+        for (const item of raw) {
+            if (!isPlainObj(item)) continue;
+            const tpl = normalizeTemplate({ ...(item as Partial<MapLibTemplate>), builtin: false });
+            if (tpl && !seen.has(tpl.id)) {
+                seen.add(tpl.id);
+                out.push(tpl);
+            }
+        }
+        return out;
+    }
+    function queueNativeWrite(nextCustom?: MapLibTemplate[], nextSel?: string[]): Promise<void> {
+        const repo = G.WorldRepository;
+        if (!useNative || !repo) return Promise.resolve();
+        const task = nativeWriteChain.then(async () => {
+            await repo.assertWritable();
+            if (nextCustom !== undefined) {
+                const ok = await repo.nativePutKV(NATIVE_STORE, NATIVE_CUS_KEY, JSON.stringify(nextCustom));
+                if (!ok) throw new Error('写入原生地图模板清单失败');
+            }
+            if (nextSel !== undefined) {
+                const ok = await repo.nativePutKV(NATIVE_STORE, NATIVE_SEL_KEY, JSON.stringify(nextSel));
+                if (!ok) throw new Error('写入原生地图模板启用列表失败');
+            }
+        });
+        nativeWriteChain = task.catch(() => { /* keep chain usable */ });
+        return task;
+    }
+    async function init(): Promise<void> {
+        if (initPromise) return initPromise;
+        const job = (async () => {
+            const repo = G.WorldRepository;
+            const storeNative = G.WorldStore?.isNative?.();
+            const native = storeNative === true || (storeNative === undefined && !!(repo && await repo.detectNative()));
+            if (!native || !repo) {
+                useNative = false;
+                updateHomeCount();
+                return;
+            }
+            const [rawCus, rawSel] = await Promise.all([
+                repo.nativeGetKV(NATIVE_STORE, NATIVE_CUS_KEY),
+                repo.nativeGetKV(NATIVE_STORE, NATIVE_SEL_KEY)
+            ]);
+            if (rawCus === '!kv-read-error' || rawSel === '!kv-read-error') {
+                throw new Error('读取原生地图模板清单失败');
+            }
+            let parsedCus: unknown = [];
+            if (rawCus !== null) {
+                try { parsedCus = JSON.parse(rawCus); } catch { parsedCus = []; }
+            }
+            let parsedSel: unknown = null;
+            if (rawSel !== null) {
+                try { parsedSel = JSON.parse(rawSel); } catch { parsedSel = null; }
+            }
+            nativeCustomCache = parseNormalizedList(parsedCus);
+            nativeSelCache = Array.isArray(parsedSel) ? parsedSel.filter((x): x is string => typeof x === 'string') : null;
+            useNative = true;
+            notifyChange();
+        })();
+        initPromise = job;
+        job.catch(() => { if (initPromise === job) initPromise = null; });
+        return job;
     }
     function newId(): string {
         const rand = Array.from(crypto.getRandomValues(new Uint8Array(4)), n => n.toString(16).padStart(2, '0')).join('');
@@ -243,10 +348,7 @@ interface MapLibScope {
             builtin: !!raw.builtin,
             created: Number(raw.created) || Date.now(),
             updated: Number(raw.updated) || Date.now(),
-            thumb:
-                typeof raw.thumb === 'string' && /^(data:image\/(png|jpeg|webp);base64,|data\/earth\/)/.test(raw.thumb)
-                    ? raw.thumb
-                    : '',
+            thumb: sanitizeThumb(raw.thumb),
             res,
             fixed: normalizeFixed(raw.fixed, raw.kind !== 'surveyed' || raw.hasAmericas === false)
         };
@@ -258,7 +360,7 @@ interface MapLibScope {
                 tpl.fixed['newWorld'] = tpl.fixed['newWorld'] || 'no';
             }
             if (!tpl.builtin) {
-                if (!raw.surveyedAsset || !/^[a-f0-9]{64}$/.test(raw.surveyedAsset.hash || '')) return null;
+                if (!raw.surveyedAsset || !HASH64_RE.test(raw.surveyedAsset.hash || '')) return null;
                 tpl.surveyedAsset = {
                     hash: raw.surveyedAsset.hash,
                     name: String(raw.surveyedAsset.name || 'map.planet.zip').slice(0, 200),
@@ -273,6 +375,7 @@ interface MapLibScope {
             } catch {
                 return null;
             }
+            if (tpl.terrainInput.width > res || tpl.terrainInput.height > res / 2) return null;
             tpl.fixed['newWorld'] = 'no';
             tpl.terrainSeed = typeof raw.terrainSeed === 'number' && Number.isInteger(raw.terrainSeed) ? raw.terrainSeed | 0 : 1337;
         } else {
@@ -315,19 +418,8 @@ interface MapLibScope {
     }
 
     function customList(): MapLibTemplate[] {
-        const raw = getStore<unknown[]>(CUS, []);
-        if (!Array.isArray(raw)) return [];
-        const out: MapLibTemplate[] = [];
-        const seen = new Set(Object.keys(G.Config.MAP_TEMPLATES));
-        for (const item of raw) {
-            if (!item || typeof item !== 'object') continue;
-            const tpl = normalizeTemplate({ ...(item as Partial<MapLibTemplate>), builtin: false });
-            if (tpl && !seen.has(tpl.id)) {
-                seen.add(tpl.id);
-                out.push(tpl);
-            }
-        }
-        return out;
+        if (useNative) return clone(nativeCustomCache);
+        return parseNormalizedList(getStore<unknown[]>(CUS, []));
     }
     function list(): MapLibTemplate[] {
         const builtins: MapLibTemplate[] = [];
@@ -338,12 +430,15 @@ interface MapLibScope {
         return builtins.concat(customList());
     }
     function selection(all: MapLibTemplate[] = list()): string[] {
-        const stored = getStore<unknown>(SEL, null);
+        const stored: unknown = useNative ? nativeSelCache : getStore<unknown>(SEL, null);
         const ids = new Set(all.map(t => t.id));
         if (!Array.isArray(stored)) return all.map(t => t.id);
         const filtered = [...new Set(stored.filter((id): id is string => typeof id === 'string' && ids.has(id)))];
         if (!filtered.length && all.length) filtered.push(all[0].id);
-        if (JSON.stringify(stored) !== JSON.stringify(filtered)) putStore(SEL, filtered);
+        if (JSON.stringify(stored) !== JSON.stringify(filtered)) {
+            if (useNative) nativeSelCache = filtered;
+            else putStore(SEL, filtered, true);
+        }
         return filtered;
     }
     function enabledList(): MapLibTemplate[] {
@@ -381,34 +476,74 @@ interface MapLibScope {
             /* ignore headless */
         }
     }
-    function saveCustomTemplate(rawTpl: Partial<MapLibTemplate>, autoEnable = true): MapLibTemplate {
+    function prepareSaveCustom(rawTpl: Partial<MapLibTemplate>, autoEnable: boolean): { tpl: MapLibTemplate; nextCur: MapLibTemplate[]; nextSel?: string[]; isNew: boolean } {
         const tpl = normalizeTemplate({ ...rawTpl, builtin: false, updated: Date.now() });
         if (!tpl) throw new Error('地图模板参数不完整或校验失败');
         if (Object.hasOwn(G.Config.MAP_TEMPLATES, tpl.id)) throw new Error('不能覆盖内置地图模板');
         const cur = customList();
         const idx = cur.findIndex(x => x.id === tpl.id);
-        if (idx >= 0) cur[idx] = tpl;
-        else cur.push(tpl);
-        putStore(CUS, cur);
+        const nextCur = cur.slice();
+        if (idx >= 0) nextCur[idx] = tpl;
+        else nextCur.push(tpl);
+        const builtins = Object.values(G.Config.MAP_TEMPLATES).map(t => normalizeTemplate({ ...t, builtin: true })).filter((t): t is MapLibTemplate => !!t);
+        const allNext = builtins.concat(nextCur);
+        let nextSel: string[] | undefined;
         if (autoEnable) {
-            const sel = selection();
+            const sel = selection(allNext);
             if (!sel.includes(tpl.id)) {
-                sel.push(tpl.id);
-                putStore(SEL, sel);
+                nextSel = [...sel, tpl.id];
+            } else if (useNative && nativeSelCache !== null) {
+                nextSel = sel;
             }
         }
-        notifyChange(idx < 0 ? tpl.id : undefined);
+        return { tpl, nextCur, ...(nextSel ? { nextSel } : {}), isNew: idx < 0 };
+    }
+    function saveCustomTemplate(rawTpl: Partial<MapLibTemplate>, autoEnable = true): MapLibTemplate {
+        const { tpl, nextCur, nextSel, isNew } = prepareSaveCustom(rawTpl, autoEnable);
+        if (useNative) {
+            nativeCustomCache = nextCur;
+            if (nextSel) nativeSelCache = nextSel;
+            void queueNativeWrite(nextCur, nextSel).catch((err: unknown) => {
+                toast('保存原生地图模板失败：' + (err instanceof Error ? err.message : String(err)));
+            });
+        } else {
+            putStore(CUS, nextCur, false);
+            if (nextSel) putStore(SEL, nextSel, true);
+        }
+        notifyChange(isNew ? tpl.id : undefined);
+        return tpl;
+    }
+    async function saveCustomTemplateAsync(rawTpl: Partial<MapLibTemplate>, autoEnable = true): Promise<MapLibTemplate> {
+        const { tpl, nextCur, nextSel, isNew } = prepareSaveCustom(rawTpl, autoEnable);
+        if (useNative) {
+            await queueNativeWrite(nextCur, nextSel);
+            nativeCustomCache = nextCur;
+            if (nextSel) nativeSelCache = nextSel;
+        } else {
+            putStore(CUS, nextCur, false);
+            if (nextSel) putStore(SEL, nextSel, true);
+        }
+        notifyChange(isNew ? tpl.id : undefined);
         return tpl;
     }
     function removeCustomTemplate(id: string): boolean {
         const cur = customList();
         const next = cur.filter(x => x.id !== id);
         if (next.length === cur.length) return false;
-        putStore(CUS, next);
-        const allNext = list();
+        const builtins = Object.values(G.Config.MAP_TEMPLATES).map(t => normalizeTemplate({ ...t, builtin: true })).filter((t): t is MapLibTemplate => !!t);
+        const allNext = builtins.concat(next);
         let sel = selection(allNext).filter(x => x !== id);
         if (!sel.length && allNext.length) sel = [allNext[0].id];
-        putStore(SEL, sel);
+        if (useNative) {
+            nativeCustomCache = next;
+            nativeSelCache = sel;
+            void queueNativeWrite(next, sel).catch((err: unknown) => {
+                toast('删除原生地图模板失败：' + (err instanceof Error ? err.message : String(err)));
+            });
+        } else {
+            putStore(CUS, next, false);
+            putStore(SEL, sel, true);
+        }
         notifyChange();
         return true;
     }
@@ -516,7 +651,12 @@ interface MapLibScope {
     }
     function shrinkThumb(src: string | undefined): Promise<string> {
         if (!src || typeof src !== 'string') return Promise.resolve('');
-        if (src.startsWith('data/earth/')) return Promise.resolve(src);
+        if (src === BUILTIN_EARTH_THUMB) return Promise.resolve(src);
+        const sameOrigin = typeof location !== 'undefined' && typeof location.origin === 'string' && location.origin !== 'null' && src.startsWith(location.origin + '/');
+        if (!DATA_THUMB_RE.test(src) && !sameOrigin) return Promise.resolve('');
+        if (typeof Image === 'undefined' || typeof document === 'undefined' || typeof document.createElement !== 'function') {
+            return Promise.resolve(sanitizeThumb(src));
+        }
         return new Promise(resolve => {
             const img = new Image();
             img.onload = () => {
@@ -524,7 +664,9 @@ interface MapLibScope {
                     const cv = document.createElement('canvas');
                     cv.width = 320; cv.height = 160;
                     cv.getContext('2d')?.drawImage(img, 0, 0, 320, 160);
-                    resolve(cv.toDataURL('image/jpeg', 0.76));
+                    let out = cv.toDataURL('image/jpeg', 0.74);
+                    if (out.length > MAX_THUMB_CHARS) out = cv.toDataURL('image/jpeg', 0.5);
+                    resolve(sanitizeThumb(out));
                 } catch {
                     resolve('');
                 }
@@ -652,37 +794,178 @@ interface MapLibScope {
         return out;
     }
 
+    function hasImageMagic(bytes: Uint8Array, mime: string): boolean {
+        if (mime === 'image/png') {
+            return bytes.length >= 8 && bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47 &&
+                bytes[4] === 0x0d && bytes[5] === 0x0a && bytes[6] === 0x1a && bytes[7] === 0x0a;
+        }
+        if (mime === 'image/jpeg') {
+            return bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+        }
+        if (mime === 'image/webp') {
+            return bytes.length >= 12 && bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+                bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50;
+        }
+        if (mime === 'image/bmp') {
+            return bytes.length >= 2 && bytes[0] === 0x42 && bytes[1] === 0x4d;
+        }
+        return false;
+    }
+    function lockedTerrainParamsOf(st: MapLibWorldState): { terrainSeed: number; terrainRoll: number } {
+        const prevTpl = G.Config.templateOf(st);
+        const terrainSeed = prevTpl && typeof prevTpl.terrainSeed === 'number' && Number.isInteger(prevTpl.terrainSeed)
+            ? prevTpl.terrainSeed | 0
+            : (typeof st.seed === 'number' && Number.isInteger(st.seed) ? st.seed | 0 : 1337);
+        const terrainRoll = prevTpl && typeof prevTpl.terrainRoll === 'number' && Number.isInteger(prevTpl.terrainRoll) && prevTpl.terrainRoll > 0
+            ? prevTpl.terrainRoll
+            : (st.rolls && st.rolls['t'] > 0 ? st.rolls['t'] : 0);
+        return { terrainSeed, terrainRoll };
+    }
+
     async function parseZipForTemplate(file: File): Promise<{ direct: boolean; template: Partial<MapLibTemplate>; gray?: Uint8Array | Uint16Array }> {
         const files = await G.WorldPackage.unpackRaw(file);
-        if (!files['world.json']) throw new Error('压缩包中缺少 world.json 清单');
-        let world: Record<string, unknown>;
+        if (!Object.hasOwn(files, 'world.json')) throw new Error('压缩包中缺少 world.json 清单');
+        let world: unknown;
         try {
-            world = JSON.parse(G.WorldPackage.strFromU8(files['world.json'])) as Record<string, unknown>;
+            world = JSON.parse(G.WorldPackage.strFromU8(files['world.json']));
         } catch {
             throw new Error('压缩包清单 JSON 无法读取');
         }
+        if (!isPlainObj(world)) throw new Error('压缩包清单 JSON 结构无效');
         if (world['schema'] === 'planet-forge-map-template') {
             const resources = world['resources'];
             const tplObj = world['template'];
-            if (world['version'] !== 1 || !tplObj || typeof tplObj !== 'object' || !Array.isArray(resources))
+            if (world['version'] !== 1 || !isPlainObj(tplObj) || !Array.isArray(resources))
                 throw new Error('地图模板包版本或结构无效');
-            for (const rawMeta of resources) {
-                const meta = rawMeta as MapLibAssetRef & { path: string };
-                const bytes = files[meta.path];
-                if (!bytes || bytes.byteLength !== meta.byteLength)
-                    throw new Error('地图模板包缺少资源文件：' + meta.path);
-                const blob = new Blob([bytes as BlobPart], { type: meta.mime });
-                const hash = await G.WorldAssets.digest(blob);
-                if (hash !== meta.hash) throw new Error('地图模板资源校验失败：' + meta.name);
-                await G.WorldAssets.put(new File([blob], meta.name || 'asset', { type: meta.mime }), meta.hash);
-            }
             const raw = clone(tplObj as Partial<MapLibTemplate>);
+            const rawThumb = typeof raw.thumb === 'string' ? raw.thumb : '';
+            raw.thumb = '';
             const existing = new Set(list().map(t => t.id));
-            if (!raw.id || existing.has(raw.id)) raw.id = newId();
-            return { direct: true, template: raw };
+            if (typeof raw.id !== 'string' || !/^[a-z0-9_-]{1,48}$/.test(raw.id) || existing.has(raw.id)) {
+                raw.id = newId();
+            }
+            const normTpl = normalizeTemplate({ ...raw, builtin: false });
+            if (!normTpl) throw new Error('地图模板参数无效或缺少必填项');
+
+            const expectedRefs = new Map<string, { hash: string; mime: string; byteLength: number; path: string; name: string }>();
+            const addExpectedRef = (ref: MapLibAssetRef): void => {
+                if (!Object.hasOwn(EXT, ref.mime) || !HASH64_RE.test(ref.hash) || !Number.isInteger(ref.byteLength) || ref.byteLength < 1 || ref.byteLength > 128 * 1024 * 1024) {
+                    throw new Error('地图模板资源引用无效');
+                }
+                const prev = expectedRefs.get(ref.hash);
+                if (prev && (prev.mime !== ref.mime || prev.byteLength !== ref.byteLength)) {
+                    throw new Error('地图模板同一资源引用不一致');
+                }
+                if (!prev) {
+                    expectedRefs.set(ref.hash, {
+                        hash: ref.hash,
+                        mime: ref.mime,
+                        byteLength: ref.byteLength,
+                        path: `assets/${ref.hash}.${EXT[ref.mime]}`,
+                        name: ref.name || 'asset'
+                    });
+                }
+            };
+            if (normTpl.kind === 'surveyed') {
+                if (!normTpl.surveyedAsset) throw new Error('实测底图模板缺少底图资源引用');
+                addExpectedRef(normTpl.surveyedAsset);
+            } else if (normTpl.kind === 'heightmap') {
+                if (!normTpl.terrainInput) throw new Error('图纸模板缺少高度图资源引用');
+                addExpectedRef(normTpl.terrainInput.asset);
+                if (normTpl.terrainInput.source?.asset) addExpectedRef(normTpl.terrainInput.source.asset);
+            }
+            if (resources.length !== expectedRefs.size) {
+                throw new Error('地图模板包资源清单与模板引用不一致');
+            }
+
+            const seenPaths = new Set<string>(['world.json']);
+            const seenHashes = new Set<string>();
+            const stagedByHash = new Map<string, { file: File; blob: Blob; bytes: Uint8Array; hash: string; mime: string }>();
+            for (const rawMeta of resources) {
+                if (!isPlainObj(rawMeta)) throw new Error('地图模板资源条目格式无效');
+                const hashVal = rawMeta['hash'];
+                const mimeVal = rawMeta['mime'];
+                const byteLen = rawMeta['byteLength'];
+                const pathVal = rawMeta['path'];
+                const nameVal = rawMeta['name'];
+                if (typeof hashVal !== 'string' || !HASH64_RE.test(hashVal) || seenHashes.has(hashVal))
+                    throw new Error('地图模板资源哈希无效或重复');
+                if (typeof mimeVal !== 'string' || !Object.hasOwn(EXT, mimeVal))
+                    throw new Error('地图模板资源类型不支持');
+                if (typeof byteLen !== 'number' || !Number.isInteger(byteLen) || byteLen < 1 || byteLen > 128 * 1024 * 1024)
+                    throw new Error('地图模板资源大小无效');
+                const expectedPath = `assets/${hashVal}.${EXT[mimeVal]}`;
+                if (typeof pathVal !== 'string' || pathVal !== expectedPath)
+                    throw new Error('地图模板资源路径无效');
+                const exp = expectedRefs.get(hashVal);
+                if (!exp || exp.mime !== mimeVal || exp.byteLength !== byteLen)
+                    throw new Error('地图模板包资源与模板声明不匹配');
+                if (!Object.hasOwn(files, pathVal))
+                    throw new Error('地图模板包缺少资源文件：' + pathVal);
+                const bytes = files[pathVal];
+                if (!(bytes instanceof Uint8Array) || bytes.byteLength !== byteLen)
+                    throw new Error('地图模板包资源长度不符：' + pathVal);
+                const blob = new Blob([bytes as BlobPart], { type: mimeVal });
+                const actualHash = await G.WorldAssets.digest(blob);
+                if (actualHash !== hashVal)
+                    throw new Error('地图模板资源校验失败：' + String(nameVal || pathVal));
+                seenHashes.add(hashVal);
+                seenPaths.add(pathVal);
+                const safeName = typeof nameVal === 'string' && nameVal.trim() ? nameVal.slice(0, 200) : exp.name;
+                stagedByHash.set(hashVal, {
+                    file: new File([blob], safeName, { type: mimeVal }),
+                    blob,
+                    bytes,
+                    hash: hashVal,
+                    mime: mimeVal
+                });
+            }
+            for (const key of Object.keys(files)) {
+                if (!seenPaths.has(key)) throw new Error('地图模板包包含未声明的多余文件：' + key);
+            }
+
+            if (normTpl.kind === 'surveyed' && normTpl.surveyedAsset) {
+                const staged = stagedByHash.get(normTpl.surveyedAsset.hash);
+                if (!staged) throw new Error('实测底图资源缺失');
+                const decoded = await G.WorldPackage.decode(staged.blob, { decodeEarth: G.BuiltinEarth.decode });
+                const ref = decoded.earthReference;
+                if (!ref || ref.width !== normTpl.res || ref.height !== normTpl.res / 2)
+                    throw new Error('实测底图解码失败或与模板网格不匹配');
+            } else if (normTpl.kind === 'heightmap' && normTpl.terrainInput) {
+                const hmStaged = stagedByHash.get(normTpl.terrainInput.asset.hash);
+                if (!hmStaged) throw new Error('高度图资源缺失');
+                if (G.TerrainImport.inspectPNG) {
+                    const info = G.TerrainImport.inspectPNG(hmStaged.bytes);
+                    if (info.width !== normTpl.terrainInput.width || info.height !== normTpl.terrainInput.height || info.bitDepth !== normTpl.terrainInput.bitDepth)
+                        throw new Error('高度图尺寸或位深与模板清单不匹配');
+                } else if (!hasImageMagic(hmStaged.bytes, 'image/png')) {
+                    throw new Error('高度图不是有效的 PNG 图片');
+                }
+                if (G.PngDecoder?.decode && G.TerrainImport.decodePixels) {
+                    const png = G.PngDecoder.decode(hmStaged.bytes);
+                    G.TerrainImport.decodePixels(png.data, normTpl.terrainInput);
+                }
+                if (normTpl.terrainInput.source?.asset) {
+                    const srcStaged = stagedByHash.get(normTpl.terrainInput.source.asset.hash);
+                    if (!srcStaged || !hasImageMagic(srcStaged.bytes, srcStaged.mime))
+                        throw new Error('高度图源图片格式无效');
+                }
+            }
+
+            if (rawThumb) {
+                normTpl.thumb = await shrinkThumb(rawThumb);
+            }
+            if (stagedByHash.size) {
+                if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
+                for (const item of stagedByHash.values()) {
+                    await G.WorldAssets.put(item.file, item.hash);
+                }
+            }
+            return { direct: true, template: normTpl };
         }
         if (world['schema'] === 'planet-forge-earth') {
             const decoded = await G.BuiltinEarth.decode(world, files);
+            if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
             const stored = await G.WorldAssets.put(new File([file], file.name || 'surveyed.planet.zip', { type: 'application/octet-stream' }));
             const thumb = thumbFromElev(decoded.elev, decoded.outlineLakes, decoded.width, decoded.height);
             const baseName = stripExt(file.name);
@@ -703,18 +986,26 @@ interface MapLibScope {
             };
         }
         if (world['schema'] === 'planet-forge-world') {
-            const st = world['state'] as MapLibWorldState | undefined;
-            if (!st || !st.a) throw new Error('世界存档缺少有效的生成设置');
+            const rawSt = world['state'];
+            if (!isPlainObj(rawSt) || !isPlainObj(rawSt['a'])) throw new Error('世界存档缺少有效的生成设置');
+            const st = rawSt as MapLibWorldState;
             const baseName = String(world['name'] || stripExt(file.name)).slice(0, 40);
             const earthBase = world['earthBase'] as MapLibAssetRef | undefined;
             if (earthBase) {
-                const bytes = files[`assets/${earthBase.hash}.bin`];
-                if (!bytes || bytes.byteLength !== earthBase.byteLength)
+                if (!isPlainObj(earthBase) || typeof earthBase.hash !== 'string' || !HASH64_RE.test(earthBase.hash) || !Number.isInteger(earthBase.byteLength) || earthBase.byteLength < 64)
+                    throw new Error('世界存档实测底图清单无效');
+                const p = `assets/${earthBase.hash}.bin`;
+                if (!Object.hasOwn(files, p)) throw new Error('世界存档缺少实测底图资源');
+                const bytes = files[p];
+                if (!(bytes instanceof Uint8Array) || bytes.byteLength !== earthBase.byteLength)
                     throw new Error('世界存档缺少实测底图资源');
                 const blob = new Blob([bytes as BlobPart], { type: 'application/octet-stream' });
+                if (await G.WorldAssets.digest(blob) !== earthBase.hash)
+                    throw new Error('实测底图校验失败');
                 const decoded = await G.WorldPackage.decode(blob, { decodeEarth: G.BuiltinEarth.decode });
                 const ref = decoded.earthReference;
                 if (!ref) throw new Error('实测底图校验失败');
+                if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
                 const stored = await G.WorldAssets.put(new File([blob], `${baseName}.planet.zip`, { type: 'application/octet-stream' }), earthBase.hash);
                 const geo = extractFixedFromState(st, false);
                 return {
@@ -737,18 +1028,44 @@ interface MapLibScope {
                 const input = G.TerrainImport.validateInput(st.terrainInput);
                 const refs: MapLibAssetRef[] = [input.asset];
                 if (input.source?.asset) refs.push(input.source.asset);
+                const staged: Array<{ file: File; hash: string }> = [];
+                const seen = new Set<string>();
                 for (const ref of refs) {
-                    const p = `assets/${ref.hash}.${EXT[ref.mime] || 'png'}`;
+                    if (seen.has(ref.hash)) continue;
+                    seen.add(ref.hash);
+                    if (!Object.hasOwn(EXT, ref.mime)) throw new Error('世界存档地形资源类型无效');
+                    const p = `assets/${ref.hash}.${EXT[ref.mime]}`;
+                    if (!Object.hasOwn(files, p)) throw new Error('世界存档缺少地形高度图资源');
                     const bytes = files[p];
-                    if (!bytes || bytes.byteLength !== ref.byteLength) throw new Error('世界存档缺少地形高度图资源');
+                    if (!(bytes instanceof Uint8Array) || bytes.byteLength !== ref.byteLength) throw new Error('世界存档缺少地形高度图资源');
                     const blob = new Blob([bytes as BlobPart], { type: ref.mime });
                     if (await G.WorldAssets.digest(blob) !== ref.hash) throw new Error('地形高度图资源校验失败');
-                    await G.WorldAssets.put(new File([blob], ref.name || 'map.png', { type: ref.mime }), ref.hash);
+                    if (ref.hash === input.asset.hash) {
+                        if (G.TerrainImport.inspectPNG) {
+                            const info = G.TerrainImport.inspectPNG(bytes);
+                            if (info.width !== input.width || info.height !== input.height || info.bitDepth !== input.bitDepth)
+                                throw new Error('世界存档高度图尺寸或位深不符');
+                        } else if (!hasImageMagic(bytes, 'image/png')) {
+                            throw new Error('世界存档高度图格式无效');
+                        }
+                        if (G.PngDecoder?.decode && G.TerrainImport.decodePixels) {
+                            const png = G.PngDecoder.decode(bytes);
+                            G.TerrainImport.decodePixels(png.data, input);
+                        }
+                    } else if (!hasImageMagic(bytes, ref.mime)) {
+                        throw new Error('世界存档原图格式无效');
+                    }
+                    staged.push({ file: new File([blob], ref.name || 'map.png', { type: ref.mime }), hash: ref.hash });
+                }
+                if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
+                for (const item of staged) {
+                    await G.WorldAssets.put(item.file, item.hash);
                 }
                 const raster = await G.MapImport.prepare(input);
                 const geo = extractFixedFromState(st, true);
                 if (geo.fixed) geo.fixed['newWorld'] = 'no';
                 const gridW = G.Config.gridOf(st).W;
+                const { terrainSeed } = lockedTerrainParamsOf(st);
                 return {
                     direct: false,
                     gray: raster.gray,
@@ -761,28 +1078,29 @@ interface MapLibScope {
                         res: G.Config.GRID_WIDTHS.includes(gridW) ? gridW : input.width,
                         ...geo,
                         terrainInput: input,
-                        terrainSeed: typeof st.seed === 'number' && Number.isInteger(st.seed) ? st.seed | 0 : 1337,
+                        terrainSeed,
                         thumb: thumbFromHeightmap(raster.gray, input)
                     }
                 };
             }
             const gridW = G.Config.gridOf(st).W;
             const geo = extractFixedFromState(st, true);
+            const { terrainSeed, terrainRoll } = lockedTerrainParamsOf(st);
             return {
                 direct: false,
                 template: {
                     id: newId(),
                     name: baseName,
                     label: baseName,
-                    desc: `提取自程序生成存档「${baseName}」（锁定地形种子 ${st.seed ?? 0}）`,
+                    desc: `提取自程序生成存档「${baseName}」（锁定地形种子 ${terrainSeed}）`,
                     kind: 'procedural',
                     res: G.Config.GRID_WIDTHS.includes(gridW) ? gridW : 2176,
                     ...geo,
-                    terrainSeed: typeof st.seed === 'number' && Number.isInteger(st.seed) ? st.seed | 0 : 1337,
+                    terrainSeed,
                     tv: st.tv || G.Config.TERRAIN_V,
                     sv: st.sv || G.Config.SOIL_V,
                     cv: st.cv || G.Config.CLIMATE_V,
-                    terrainRoll: st.rolls && st.rolls['t'] > 0 ? st.rolls['t'] : 0,
+                    terrainRoll,
                     ...(Array.isArray(st.rivers) && st.rivers.length ? { rivers: clone(st.rivers) } : {}),
                     thumb: ''
                 }
@@ -799,6 +1117,7 @@ interface MapLibScope {
         if (G.Config.usesSurveyed(st)) {
             const blob = await archiveSurveyed(st);
             if (!blob) throw new Error('无法读取实测底图档案');
+            if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
             const stored = await G.WorldAssets.put(new File([blob], `${name}.planet.zip`, { type: 'application/octet-stream' }));
             const geo = extractFixedFromState(st, false);
             return {
@@ -812,7 +1131,7 @@ interface MapLibScope {
                     res: st.res || 2176,
                     ...geo,
                     surveyedAsset: { hash: stored.hash, name: stored.name, mime: 'application/octet-stream', byteLength: stored.byteLength },
-                    thumb: thumb || 'data/earth/earth-thumb.png'
+                    thumb: thumb || BUILTIN_EARTH_THUMB
                 }
             };
         }
@@ -822,6 +1141,7 @@ interface MapLibScope {
             const geo = extractFixedFromState(st, true);
             if (geo.fixed) geo.fixed['newWorld'] = 'no';
             const gridW = G.Config.gridOf(st).W;
+            const { terrainSeed } = lockedTerrainParamsOf(st);
             return {
                 gray: raster.gray,
                 template: {
@@ -833,27 +1153,28 @@ interface MapLibScope {
                     res: G.Config.GRID_WIDTHS.includes(gridW) ? gridW : input.width,
                     ...geo,
                     terrainInput: input,
-                    terrainSeed: typeof st.seed === 'number' && Number.isInteger(st.seed) ? st.seed | 0 : 1337,
+                    terrainSeed,
                     thumb: thumb || thumbFromHeightmap(raster.gray, input)
                 }
             };
         }
         const gridW = G.Config.gridOf(st).W;
         const geo = extractFixedFromState(st, true);
+        const { terrainSeed, terrainRoll } = lockedTerrainParamsOf(st);
         return {
             template: {
                 id: newId(),
                 name,
                 label: name,
-                desc: `提取自已保存世界「${name}」（锁定地形种子 ${st.seed ?? 0}）`,
+                desc: `提取自已保存世界「${name}」（锁定地形种子 ${terrainSeed}）`,
                 kind: 'procedural',
                 res: G.Config.GRID_WIDTHS.includes(gridW) ? gridW : 2176,
                 ...geo,
-                terrainSeed: typeof st.seed === 'number' && Number.isInteger(st.seed) ? st.seed | 0 : 1337,
+                terrainSeed,
                 tv: st.tv || G.Config.TERRAIN_V,
                 sv: st.sv || G.Config.SOIL_V,
                 cv: st.cv || G.Config.CLIMATE_V,
-                terrainRoll: st.rolls && st.rolls['t'] > 0 ? st.rolls['t'] : 0,
+                terrainRoll,
                 ...(Array.isArray(st.rivers) && st.rivers.length ? { rivers: clone(st.rivers) } : {}),
                 thumb
             }
@@ -862,6 +1183,24 @@ interface MapLibScope {
 
     /* ---------- UI 模态窗（导入 & 编辑地图模板） ---------- */
     let toastTimer = 0;
+    let modalSession = 0;
+    let activeModalCancel: (() => void) | null = null;
+    function cancelModalSession(): number {
+        modalSession++;
+        const fn = activeModalCancel;
+        activeModalCancel = null;
+        try { fn?.(); } catch { /* ignore */ }
+        return modalSession;
+    }
+    function beginModalSession(onCancel?: () => void): number {
+        const token = cancelModalSession();
+        activeModalCancel = onCancel || null;
+        return token;
+    }
+    function isSessionAlive(token: number): boolean {
+        const host = $('libModal');
+        return token === modalSession && (!host || !host.hidden);
+    }
     function toast(msg: string): void {
         const t = $('toast');
         if (!t) {
@@ -900,12 +1239,18 @@ interface MapLibScope {
         let curGray: Uint8Array | Uint16Array | null = opts.gray || null;
         let processing = false;
         let controller: AbortController | null = null;
+        let opSeq = 0;
 
         function cancelWork(): void {
+            opSeq++;
             controller?.abort();
             controller = null;
         }
+        const formToken = beginModalSession(cancelWork);
+        const formAlive = (op?: number): boolean => isSessionAlive(formToken) && (op === undefined || op === opSeq);
+
         function paintPreviews(): void {
+            if (!formAlive()) return;
             if (tpl.kind !== 'heightmap' || !tpl.terrainInput || !curGray) return;
             const cv1 = $('mlPrevTerrain') as HTMLCanvasElement | null;
             const cv2 = $('mlPrevGray') as HTMLCanvasElement | null;
@@ -918,6 +1263,7 @@ interface MapLibScope {
         }
 
         function renderForm(): void {
+            if (formToken !== modalSession) return;
             const isHm = tpl.kind === 'heightmap';
             const isProc = tpl.kind === 'procedural';
             const isSurv = tpl.kind === 'surveyed';
@@ -950,7 +1296,7 @@ interface MapLibScope {
             const geoDetails = `<details class="ml-geo-details" ${isHm ? 'open' : ''}>
                 <summary><span>固定地理与自然参数（使用此模板时全部锁定）</span><small>${lockGeoReadonly ? '种子地形已锁定原始参数' : '展开/编辑'}</small></summary>
                 <div class="lform ml-geo-grid">
-                    <label>绘图网格<select id="mlRes" ${isSurv || isProc ? 'disabled' : ''}>${G.Config.GRID_WIDTHS.map(w => {
+                    <label>绘图网格<select id="mlRes" ${isSurv || isProc || processing ? 'disabled' : ''}>${G.Config.GRID_WIDTHS.map(w => {
                         const tooSmall = isHm && !!m && !m.source && m.width > w;
                         return `<option value="${w}" ${tpl.res === w ? 'selected' : ''} ${tooSmall ? 'disabled' : ''}>${w} × ${w / 2}${tooSmall ? '（小于源图）' : ''}</option>`;
                     }).join('')}</select></label>
@@ -986,10 +1332,13 @@ interface MapLibScope {
             );
 
             if (isHm && tpl.terrainInput && !curGray) {
+                const prepOp = opSeq;
                 G.MapImport.prepare(tpl.terrainInput).then(r => {
+                    if (!formAlive(prepOp)) return;
                     curGray = r.gray;
                     paintPreviews();
                 }).catch((err: unknown) => {
+                    if (!formAlive(prepOp)) return;
                     const msg = $('mlImgMsg');
                     if (msg) msg.textContent = '高度图载入失败：' + (err instanceof Error ? err.message : String(err));
                 });
@@ -1009,6 +1358,7 @@ interface MapLibScope {
                     imgPick.value = '';
                     if (!file) return;
                     cancelWork();
+                    const myOp = opSeq;
                     processing = true;
                     if (!tpl.name) { tpl.name = stripExt(file.name); tpl.label = tpl.name; }
                     renderForm();
@@ -1017,14 +1367,16 @@ interface MapLibScope {
                     try {
                         const result = await G.MapImport.processFile(file, { W: tpl.res, H: tpl.res / 2 }, {
                             signal: controller.signal,
-                            onProgress: text => { if (msg) msg.textContent = text; }
+                            onProgress: text => { if (formAlive(myOp) && msg) msg.textContent = text; }
                         });
+                        if (!formAlive(myOp)) return;
                         tpl.terrainInput = result.input;
                         curGray = result.gray;
                         tpl.thumb = thumbFromHeightmap(curGray, tpl.terrainInput);
                         processing = false;
                         renderForm();
                     } catch (err: unknown) {
+                        if (!formAlive(myOp)) return;
                         processing = false;
                         renderForm();
                         if (!(err instanceof DOMException && err.name === 'AbortError')) {
@@ -1040,17 +1392,20 @@ interface MapLibScope {
                 methodSel.onchange = async () => {
                     const method = methodSel.value;
                     cancelWork();
+                    const myOp = opSeq;
                     processing = true;
                     renderForm();
                     controller = new AbortController();
                     try {
                         const m0 = tpl.terrainInput!;
                         const blob = await G.WorldAssets.get(m0.source!.asset.hash);
+                        if (!formAlive(myOp)) return;
                         const res = await G.MapImport.processFile(
                             new File([blob], m0.source!.asset.name, { type: m0.source!.asset.mime }),
                             { W: tpl.res, H: tpl.res / 2 },
-                            { method, signal: controller.signal, onProgress: text => { const el = $('mlImgMsg'); if (el) el.textContent = text; } }
+                            { method, signal: controller.signal, onProgress: text => { if (formAlive(myOp)) { const el = $('mlImgMsg'); if (el) el.textContent = text; } } }
                         );
+                        if (!formAlive(myOp)) return;
                         tpl.terrainInput = G.TerrainImport.validateInput({
                             ...res.input,
                             seaGray: clamp(Math.round((seaPercent(m0) * (2 ** res.input.bitDepth - 1)) / 100), 1, 2 ** res.input.bitDepth - 2),
@@ -1063,6 +1418,7 @@ interface MapLibScope {
                         processing = false;
                         renderForm();
                     } catch (err: unknown) {
+                        if (!formAlive(myOp)) return;
                         processing = false;
                         renderForm();
                         if (!(err instanceof DOMException && err.name === 'AbortError'))
@@ -1074,38 +1430,56 @@ interface MapLibScope {
             const resSel = $('mlRes') as HTMLSelectElement | null;
             if (resSel && isHm) {
                 resSel.onchange = async () => {
+                    const prevRes = tpl.res;
                     const nextRes = Number(resSel.value);
-                    tpl.res = nextRes;
                     const m0 = tpl.terrainInput;
                     const src0 = m0?.source;
+                    if (m0 && !src0 && (m0.width > nextRes || m0.height > nextRes / 2)) {
+                        resSel.value = String(prevRes);
+                        toast('目标网格小于当前高度图尺寸，请选择更大网格');
+                        return;
+                    }
                     if (m0 && src0 && (m0.width !== nextRes || m0.height !== nextRes / 2)) {
                         cancelWork();
+                        const myOp = opSeq;
                         processing = true;
                         renderForm();
                         controller = new AbortController();
                         try {
                             const blob = await G.WorldAssets.get(src0.asset.hash);
+                            if (!formAlive(myOp)) return;
                             const res = await G.MapImport.processFile(
                                 new File([blob], src0.asset.name, { type: src0.asset.mime }),
                                 { W: nextRes, H: nextRes / 2 },
-                                { method: m0.processing?.method || 'auto', signal: controller.signal, onProgress: text => { const el = $('mlImgMsg'); if (el) el.textContent = text; } }
+                                { method: m0.processing?.method || 'auto', signal: controller.signal, onProgress: text => { if (formAlive(myOp)) { const el = $('mlImgMsg'); if (el) el.textContent = text; } } }
                             );
-                            tpl.terrainInput = G.TerrainImport.validateInput({
+                            if (!formAlive(myOp)) return;
+                            const nextInput = G.TerrainImport.validateInput({
                                 ...res.input,
                                 seaGray: clamp(Math.round((seaPercent(m0) * (2 ** res.input.bitDepth - 1)) / 100), 1, 2 ** res.input.bitDepth - 2),
                                 minElevation: m0.minElevation,
                                 maxElevation: m0.maxElevation,
                                 intervention: m0.intervention
                             });
+                            if (nextInput.width > nextRes || nextInput.height > nextRes / 2) {
+                                throw new Error('重算后的高度图尺寸超过所选网格');
+                            }
+                            tpl.res = nextRes;
+                            tpl.terrainInput = nextInput;
                             curGray = res.gray;
                             tpl.thumb = thumbFromHeightmap(curGray, tpl.terrainInput);
                         } catch (err: unknown) {
-                            if (!(err instanceof DOMException && err.name === 'AbortError'))
+                            tpl.res = prevRes;
+                            if (formAlive(myOp) && !(err instanceof DOMException && err.name === 'AbortError'))
                                 toast('调整网格失败：' + (err instanceof Error ? err.message : String(err)));
                         } finally {
-                            processing = false;
-                            renderForm();
+                            if (formAlive(myOp)) {
+                                processing = false;
+                                renderForm();
+                            }
                         }
+                    } else {
+                        tpl.res = nextRes;
                     }
                 };
             }
@@ -1156,11 +1530,13 @@ interface MapLibScope {
             }
 
             const cancelBtn = $('mlCancel');
-            if (cancelBtn) cancelBtn.onclick = () => cancelWork();
+            if (cancelBtn) cancelBtn.onclick = () => cancelModalSession();
 
-            const saveBtn = $('mlSave');
+            const saveBtn = $('mlSave') as HTMLButtonElement | null;
             if (saveBtn) {
-                saveBtn.onclick = () => {
+                saveBtn.onclick = async () => {
+                    if (processing || saveBtn.disabled) return;
+                    saveBtn.disabled = true;
                     try {
                         const nameVal = String(($('mlName') as HTMLInputElement | null)?.value || '').trim();
                         if (!nameVal) throw new Error('请填写地图模板名称');
@@ -1169,6 +1545,8 @@ interface MapLibScope {
                         tpl.desc = String(($('mlDesc') as HTMLTextAreaElement | null)?.value || '').trim().slice(0, 300);
                         if (isHm) {
                             if (!tpl.terrainInput) throw new Error('请先上传一张世界地图图片');
+                            if (tpl.terrainInput.width > tpl.res || tpl.terrainInput.height > tpl.res / 2)
+                                throw new Error('高度图尺寸超过所选绘图网格，请先调整网格');
                             if (curGray) {
                                 const prev = paintHeightmapToCanvas(document.createElement('canvas'), curGray, tpl.terrainInput, false);
                                 if (prev.landFraction <= 0 || prev.landFraction >= 1)
@@ -1176,11 +1554,16 @@ interface MapLibScope {
                                 tpl.thumb = thumbFromHeightmap(curGray, tpl.terrainInput);
                             }
                         }
-                        const saved = saveCustomTemplate(tpl, true);
-                        const host = $('libModal');
-                        if (host) host.hidden = true;
+                        if (tpl.thumb) tpl.thumb = await shrinkThumb(tpl.thumb);
+                        const saved = await saveCustomTemplateAsync(tpl, true);
+                        if (formAlive()) {
+                            cancelModalSession();
+                            const host = $('libModal');
+                            if (host) host.hidden = true;
+                        }
                         toast(`已保存到地图库：「${saved.name}」，现在可在固定模板中选择`);
                     } catch (err: unknown) {
+                        if (formAlive()) saveBtn.disabled = false;
                         alert('保存失败：' + (err instanceof Error ? err.message : String(err)));
                     }
                 };
@@ -1193,6 +1576,7 @@ interface MapLibScope {
     function openImportDialog(initialTab = 'image'): void {
         let tab = initialTab;
         function renderTabs(): void {
+            const tabToken = beginModalSession();
             const worlds: MapLibSavedWorld[] = (() => {
                 try {
                     return (G.WorldStore?.list() || []).filter(w => !w.builtin || Boolean(w.updated));
@@ -1259,9 +1643,11 @@ interface MapLibScope {
                     const msg = $('mlZipMsg');
                     if (msg) msg.textContent = '正在解析并校验压缩包…';
                     try {
-                        await importZipFile(file);
+                        await importZipFile(file, tabToken);
                     } catch (err: unknown) {
-                        if (msg) msg.textContent = '导入失败：' + (err instanceof Error ? err.message : String(err));
+                        if (isSessionAlive(tabToken) && msg) {
+                            msg.textContent = '导入失败：' + (err instanceof Error ? err.message : String(err));
+                        }
                     }
                 };
             }
@@ -1273,9 +1659,12 @@ interface MapLibScope {
                     if (msg) msg.textContent = '正在提取地图模板…';
                     try {
                         const res = await extractFromSavedWorld(rec);
+                        if (!isSessionAlive(tabToken)) return;
                         openTemplateForm(res.template, { isNew: true, gray: res.gray || null });
                     } catch (err: unknown) {
-                        if (msg) msg.textContent = '提取失败：' + (err instanceof Error ? err.message : String(err));
+                        if (isSessionAlive(tabToken) && msg) {
+                            msg.textContent = '提取失败：' + (err instanceof Error ? err.message : String(err));
+                        }
                     }
                 };
             }
@@ -1283,16 +1672,27 @@ interface MapLibScope {
         renderTabs();
     }
 
-    async function importZipFile(file: File): Promise<void> {
+    async function importZipFile(file: File, sessionToken?: number): Promise<MapLibTemplate | null> {
+        const hasSession = sessionToken !== undefined;
         const parsed = await parseZipForTemplate(file);
+        if (hasSession && !isSessionAlive(sessionToken)) return null;
         if (parsed.direct) {
-            const saved = saveCustomTemplate(parsed.template, true);
-            const host = $('libModal');
-            if (host) host.hidden = true;
+            const saved = await saveCustomTemplateAsync(parsed.template, true);
+            if (hasSession) {
+                if (isSessionAlive(sessionToken)) {
+                    cancelModalSession();
+                    const host = $('libModal');
+                    if (host) host.hidden = true;
+                }
+            } else {
+                const host = $('libModal');
+                if (host) host.hidden = true;
+            }
             toast(`已导入地图模板：「${saved.name}」`);
-            return;
+            return saved;
         }
         openTemplateForm(parsed.template, { isNew: true, gray: parsed.gray || null });
+        return null;
     }
 
     async function importImageFile(file: File): Promise<void> {
@@ -1308,21 +1708,30 @@ interface MapLibScope {
             fixed: { ...DEFAULT_FIXED, newWorld: 'no' },
             terrainSeed: (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff) || 1337
         };
+        const controller = new AbortController();
+        const token = beginModalSession(() => controller.abort());
         modal('导入地图图片', `<p class="ml-msg">正在分析图片「${esc(file.name)}」并生成高度图…</p>`, `<button type="button" class="btn ghost" data-lm-close>取消</button>`);
         try {
             const result = await G.MapImport.processFile(file, { W: defaultRes, H: defaultRes / 2 }, {
+                signal: controller.signal,
                 onProgress: text => {
+                    if (!isSessionAlive(token)) return;
                     const el = $('libModalBody')?.querySelector('.ml-msg');
                     if (el) el.textContent = text;
                 }
             });
+            if (!isSessionAlive(token)) return;
             draft.terrainInput = result.input;
             draft.thumb = thumbFromHeightmap(result.gray, result.input);
             openTemplateForm(draft, { isNew: true, gray: result.gray });
         } catch (err: unknown) {
+            if (!isSessionAlive(token)) return;
+            cancelModalSession();
             const host = $('libModal');
             if (host) host.hidden = true;
-            alert('导入地图图片失败：' + (err instanceof Error ? err.message : String(err)));
+            if (!(err instanceof DOMException && err.name === 'AbortError')) {
+                alert('导入地图图片失败：' + (err instanceof Error ? err.message : String(err)));
+            }
         }
     }
 
@@ -1332,9 +1741,15 @@ interface MapLibScope {
             await importImageFile(file);
             return;
         }
+        const token = beginModalSession();
+        modal('导入地图模板包', `<p class="ml-msg">正在解析并校验「${esc(file.name)}」…</p>`, `<button type="button" class="btn ghost" data-lm-close>取消</button>`);
         try {
-            await importZipFile(file);
+            await importZipFile(file, token);
         } catch (err: unknown) {
+            if (!isSessionAlive(token)) return;
+            cancelModalSession();
+            const host = $('libModal');
+            if (host) host.hidden = true;
             alert('导入失败：' + (err instanceof Error ? err.message : String(err)));
         }
     }
@@ -1384,6 +1799,20 @@ interface MapLibScope {
                 if (f) await importAnyFile(f);
             };
         }
+        const host = $('libModal');
+        if (host && typeof MutationObserver !== 'undefined') {
+            new MutationObserver(() => {
+                if (host.hidden) cancelModalSession();
+            }).observe(host, { attributes: true, attributeFilter: ['hidden'] });
+        }
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('library-close', () => { cancelModalSession(); });
+            window.addEventListener('storage', (ev: StorageEvent) => {
+                if (!useNative && (ev.key === CUS || ev.key === SEL || ev.key === null)) {
+                    notifyChange();
+                }
+            });
+        }
         updateHomeCount();
     }
     document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', bind) : bind();
@@ -1397,7 +1826,7 @@ interface MapLibScope {
         exportLabel: '导出当前',
         createLabel: '＋ 导入地图模板',
         note: '固定地图模板会在「程序生成」和「空世界」中锁定全部地理与自然参数，人文、军事、历史与魔法仍可自由编辑。支持导入地图图片（PNG/JPG/WebP/BMP）、.planet.zip 存档、实测底图档案或地图模板包。',
-        load: () => Promise.resolve(),
+        load: () => init(),
         list: () => list(),
         enabled: () => selection(),
         setEnabled(id: string, on: boolean): string {
@@ -1409,12 +1838,31 @@ interface MapLibScope {
                 if (sel.length <= 1 && sel.includes(id)) return '至少保留一个已启用的地图模板。';
                 sel = sel.filter(x => x !== id);
             }
-            putStore(SEL, sel);
+            if (useNative) {
+                nativeSelCache = sel;
+                void queueNativeWrite(undefined, sel).catch((err: unknown) => {
+                    toast('更新原生地图模板启用状态失败：' + (err instanceof Error ? err.message : String(err)));
+                });
+            } else {
+                try {
+                    putStore(SEL, sel, false);
+                } catch (err: unknown) {
+                    return err instanceof Error ? err.message : String(err);
+                }
+            }
             notifyChange();
             return '';
         },
         enableAll(): void {
-            putStore(SEL, list().map(t => t.id));
+            const sel = list().map(t => t.id);
+            if (useNative) {
+                nativeSelCache = sel;
+                void queueNativeWrite(undefined, sel).catch((err: unknown) => {
+                    toast('更新原生地图模板启用状态失败：' + (err instanceof Error ? err.message : String(err)));
+                });
+            } else {
+                putStore(SEL, sel, true);
+            }
             notifyChange();
         },
         filters: (): Array<[string, string]> => [['surveyed', '实测底图'], ['heightmap', '图纸模板'], ['procedural', '种子地形']],
@@ -1466,6 +1914,7 @@ interface MapLibScope {
     };
 
     G.MapLib = {
+        init,
         list,
         customList,
         enabledList,
@@ -1475,11 +1924,14 @@ interface MapLibScope {
         show,
         openImportDialog,
         importAnyFile,
+        importZipFile,
+        parseZipForTemplate,
         exportTemplate,
         archiveSurveyed,
         loadSurveyed,
         loadBlankGeography,
         saveCustomTemplate,
+        saveCustomTemplateAsync,
         removeCustomTemplate,
         desk: deskApi
     };

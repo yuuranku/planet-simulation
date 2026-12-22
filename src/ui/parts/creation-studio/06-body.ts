@@ -645,7 +645,7 @@
     }
     // ---------- 入口 ----------
     // 创作世界：板块推演 / 继续草稿；空世界：直接从一片汪洋开始。都在世界地图上编辑。
-    function startDialog(draftsOnly = false) {
+    function startDialog(draftsOnly = false, restoreTpl?: { mode?: string; id?: string }) {
         app.leaveGlobe?.();
         buildStudio();
         const drafts = listDrafts(), m = ui.modal;
@@ -654,8 +654,11 @@
             $('wizard').hidden = true;
         m.hidden = false;
         const tplList: Array<{ id: string; name: string; kind: string; res: number; thumb?: string }> = G.Config.enabledTemplates();
-        let stTplMode = 'none';
-        let stTplId = '';
+        let stTplMode = restoreTpl?.mode === 'fixed' && tplList.length ? 'fixed' : 'none';
+        let stTplId = stTplMode === 'fixed' ? (restoreTpl?.id && tplList.some(t => t.id === restoreTpl.id) ? restoreTpl.id : tplList[0].id) : '';
+        let priorRadius = '6400';
+        let priorRes = '';
+        let startingTpl = false;
         const tplKindName: Record<string, string> = { surveyed: '实测底图', heightmap: '图纸模板', procedural: '种子地形' };
         const createOptions = `<h3>创作世界</h3><p>选择固定地图模板锁定地理直接编辑人文，或用板块推演生成大陆、从空白海洋自由画起，也可以继续之前的草稿。</p>
       <div class="st-tpl-box">
@@ -694,23 +697,44 @@
                 blkBtn.querySelector('b').textContent = `进入空世界（${tpl.name}模板）`;
                 blkBtn.querySelector('small').textContent = '地理已按模板锁定，直接编辑人文图层';
             } else {
+                rSel.value = priorRadius;
+                resSel.value = priorRes;
                 rSel.disabled = resSel.disabled = tecBtn.disabled = false;
                 tecBtn.style.opacity = '';
                 blkBtn.querySelector('b').textContent = '空世界';
                 blkBtn.querySelector('small').textContent = '一片汪洋，从画大陆开始';
             }
         };
+        const rSelEl = $('stRadius'), resSelEl = $('stRes');
+        if (rSelEl) rSelEl.onchange = () => { if (stTplMode === 'none') priorRadius = rSelEl.value; };
+        if (resSelEl) resSelEl.onchange = () => { if (stTplMode === 'none') priorRes = resSelEl.value; };
+        if (stTplMode === 'fixed') syncStartTplUI();
         const openMapLibBtn = $('stOpenMapLib');
         if (openMapLibBtn) {
             openMapLibBtn.onclick = () => {
-                window.addEventListener('library-close', () => startDialog(false), { once: true });
+                let addedId: string | null = null;
+                const onMapChange = (ev: Event) => {
+                    const detail = (ev as CustomEvent<{ addedId?: string }>).detail;
+                    if (detail?.addedId) addedId = detail.addedId;
+                };
+                window.addEventListener('maplib-change', onMapChange);
+                window.addEventListener('library-close', () => {
+                    window.removeEventListener('maplib-change', onMapChange);
+                    startDialog(false, { mode: 'fixed', id: addedId || stTplId });
+                }, { once: true });
+                m.hidden = true;
                 G.MapLib?.show();
             };
         }
         m.onclick = async (e: any) => {
             const mb = e.target.closest('[data-st-tpl-mode]');
             if (mb) {
-                stTplMode = mb.dataset.stTplMode;
+                const nextMode = mb.dataset.stTplMode;
+                if (stTplMode === 'none' && nextMode === 'fixed' && rSelEl && resSelEl) {
+                    priorRadius = rSelEl.value;
+                    priorRes = resSelEl.value;
+                }
+                stTplMode = nextMode;
                 if (stTplMode === 'fixed' && !stTplId && tplList.length) stTplId = tplList[0].id;
                 if (stTplMode === 'none') stTplId = '';
                 syncStartTplUI();
@@ -718,6 +742,10 @@
             }
             const tb = e.target.closest('[data-st-tpl]');
             if (tb) {
+                if (stTplMode === 'none' && rSelEl && resSelEl) {
+                    priorRadius = rSelEl.value;
+                    priorRes = resSelEl.value;
+                }
                 stTplMode = 'fixed';
                 stTplId = tb.dataset.stTpl;
                 syncStartTplUI();
@@ -766,18 +794,25 @@
             const chosenTpl = stTplMode === 'fixed' ? stTplId : '';
             settings.seed = parseInt($('stSeed').value, 10) | 0;
             if (chosenTpl) {
-                if (k === 'tectonic')
+                if (k === 'tectonic' || startingTpl)
                     return;
                 const tpl = G.Config.getTemplate(chosenTpl);
                 if (!tpl) return;
+                startingTpl = true;
                 G.Config.applyTemplate(settings, chosenTpl);
                 m.hidden = true;
+                busy('正在校验并载入地图模板底图…');
                 try {
-                    const geo = await G.MapLib.loadBlankGeography(settings);
+                    const geo = await G.MapLib.loadBlankGeography(settings, (msg: string) => busy(msg));
+                    busy(null);
                     await newWorld('blank', settings, `${tpl.name}空世界`, geo);
                 } catch (err: unknown) {
-                    if (!on) app.studioClosed();
+                    busy(null);
+                    m.hidden = false;
                     toast('模板载入失败：' + (err instanceof Error ? err.message : String(err)));
+                } finally {
+                    startingTpl = false;
+                    busy(null);
                 }
                 return;
             }

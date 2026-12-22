@@ -276,7 +276,7 @@
         const mode = getMode();
         const editor = mode === 'edit' ? Studio._S() : null;
         const step = editor?.magicOpen ? 'magic' : editor?.step === 'people' ? editor.sub : editor?.step;
-        const draft = editor && !editor.follow ? { name: editor.doc.name, seed: editor.doc.seed, mapTemplate: editor.doc.baseState?.mapTemplate || null } : null;
+        const draft = editor && !editor.follow ? { name: editor.doc.name, seed: editor.doc.seed, mapTemplate: editor.doc.baseState?.mapTemplate || null, fixedGeo: !!window.Config?.isFixedGeo?.(editor.doc.baseState) } : null;
         const state = { mode, step, draft, topicKey: app.topic(), season: app.season, overview: document.body.classList.contains('atlas-overview') };
         document.documentElement.dataset.shellMode = mode;
         const serial = JSON.stringify(state);

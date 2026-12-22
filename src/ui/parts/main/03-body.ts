@@ -1671,6 +1671,9 @@ interface Window {
         importStatus('正在检查世界文件');
         try {
             const info = await G.WorldPackage.inspectWorldFile(fileObj);
+            if (info?.schema === 'planet-forge-map-template') {
+                throw Error('这是固定地图模板包（.planet-template.zip），请在首页或向导的「地图库」中导入');
+            }
             const target = info?.state ?? {};
             const pending = reselectWorld();
             if (pending && pending.expires > Date.now() && pending.digest !== await G.WorldAssets.digest(fileObj) &&
@@ -2172,7 +2175,7 @@ interface Window {
     function toastMain(s: string, ms?: number): void { const t = mainDollar('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || 3200); }
     // ---------- 启动 ----------
     async function boot() {
-        await Promise.all([G.WorldStore.init(), G.Home.loadBuiltin(), G.RelLib.load()]);
+        await Promise.all([G.WorldStore.init().then(() => G.MapLib?.init?.()), G.Home.loadBuiltin(), G.RelLib.load()]);
         if (G.WorldRepository) {
             try { await withWorldLocks(() => G.WorldRepository.resumePackImports()); }
             catch (error) {

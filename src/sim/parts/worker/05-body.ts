@@ -245,12 +245,13 @@
         return fields;
     }
     function prepareCurrentWorld(base: any, input: any, progress: any = () => { }) {
-        const elev = base.cfg.earthReference ? null : input.currentElevation;
+        const geoLocked = !!(base.cfg.earthReference || base.cfg.fixedTemplate);
+        const elev = geoLocked ? null : input.currentElevation;
         let physical = base;
         if (elev && (!(elev instanceof Float32Array) || elev.length !== base.P.W * base.P.H || input.W * 2 !== base.P.W || input.H * 2 !== base.P.H || input.seed !== base.cfg.seed))
             throw Error('当前地图与地形草稿不一致');
         // 手绘河流（1.6.3）：草稿带来的河流与当前世界不同，也要重算水系
-        const rivers = base.cfg.earthReference ? null : input.riverEdits !== undefined ? (input.riverEdits.length ? input.riverEdits : null) : (base.cfg.riverEdits || null);
+        const rivers = geoLocked ? (base.cfg.riverEdits || null) : input.riverEdits !== undefined ? (input.riverEdits.length ? input.riverEdits : null) : (base.cfg.riverEdits || null);
         const riversChanged = JSON.stringify(rivers) !== JSON.stringify(base.cfg.riverEdits || null);
         const cfg = riversChanged ? { ...base.cfg } : base.cfg;
         if (riversChanged) {
@@ -483,7 +484,7 @@
             const ref = m.earthReference;
             if (!cfg.earthReference || !ref || cfg.W !== ref.width || cfg.H !== ref.height || cfg.magic?.terrain)
                 throw Error('地图模板底图或网格与创作设置不一致');
-            const key2 = JSON.stringify(['blankEarth', natureConfigKey(cfg), ref.identity]);
+            const key2 = JSON.stringify(['blankEarth', natureConfigKey(cfg), ref.identity, cfg.earthAmericas !== false]);
             if (editorNature && editorNature.key === key2)
                 return { ...editorNature.fields, cfg };
             GWor.Noise.setCoastVersion(1);

@@ -37,6 +37,9 @@ interface WizardScope {
     }
     interface WizardPriorGeo {
         res?: unknown;
+        tv?: unknown;
+        sv?: unknown;
+        cv?: unknown;
         a: Record<string, string>;
         custom?: Record<string, unknown>;
         climateCustom?: unknown;
@@ -83,6 +86,9 @@ interface WizardScope {
             if (!cur) {
                 priorGeography = {
                     res: st.res,
+                    tv: st.tv,
+                    sv: st.sv,
+                    cv: st.cv,
                     a: { ...st.a },
                     custom: JSON.parse(JSON.stringify(st.custom || {})),
                     climateCustom: st.climateCustom,
@@ -107,6 +113,9 @@ interface WizardScope {
             procFixedOpen = false;
             if (priorGeography) {
                 st.res = priorGeography.res;
+                st.tv = priorGeography.tv;
+                st.sv = priorGeography.sv;
+                st.cv = priorGeography.cv;
                 for (const k of [...G.Config.GEO_KEYS, 'newWorld']) {
                     if (k in priorGeography.a)
                         st.a[k] = priorGeography.a[k];
@@ -146,6 +155,9 @@ interface WizardScope {
                     tempBias: blankState.tempBias,
                     moisture: blankState.moisture,
                     res: blankState.res,
+                    tv: blankState.tv,
+                    sv: blankState.sv,
+                    cv: blankState.cv,
                     magicTerrain: blankState.magic?.terrain,
                     magicPlaces: blankState.magic?.places ? JSON.parse(JSON.stringify(blankState.magic.places)) : undefined
                 };
@@ -174,6 +186,9 @@ interface WizardScope {
                 blankState.tempBias = blankPrior.tempBias;
                 blankState.moisture = blankPrior.moisture;
                 blankState.res = blankPrior.res;
+                blankState.tv = blankPrior.tv;
+                blankState.sv = blankPrior.sv;
+                blankState.cv = blankPrior.cv;
                 if (blankState.magic) {
                     blankState.magic.terrain = blankPrior.magicTerrain ?? true;
                     if (blankPrior.magicPlaces)
@@ -199,9 +214,9 @@ interface WizardScope {
             const o = summaryChoice(st2, q);
             return `<div class="tpl-lock-item"><span>${esc(q.t)}</span><b>${esc(o[1])}</b></div>`;
         }).join('') : '';
-        const kindDesc = !tpl ? '' : tpl.kind === 'surveyed' ? '52 块实测板块与完整实测山河湖海' : tpl.kind === 'heightmap' ? `固定高度图底图（算法介入 ${tpl.terrainInput?.intervention ?? 0}/100）` : `固定程序地形（地形种子 ${tpl.terrainSeed}）`;
+        const kindDesc = !tpl ? '' : tpl.kind === 'surveyed' ? '52 块实测板块与完整实测山河湖海' : tpl.kind === 'heightmap' ? `固定高度图底图（算法介入 ${Number(tpl.terrainInput?.intervention ?? 0)}/100）` : `固定程序地形（地形种子 ${Number(tpl.terrainSeed ?? 0)}）`;
         const lockedSummary = !tpl ? '' : isBlank
-            ? `<div class="tpl-lock-note"><b>已按「${esc(tpl.name)}」模板锁定全部地理选项</b><span>星球半径 ${esc(st2.a.radius)} 公里 · 固定网格 ${grid.W} × ${grid.H}（赤道每格约 ${grid.km.toFixed(1)} 公里）· ${kindDesc}已固定。进入空世界后地理图层不可修改，文明、语言、宗教、国家、省份与城市可自由绘制或自动补全。</span></div>`
+            ? `<div class="tpl-lock-note"><b>已按「${esc(tpl.name)}」模板锁定全部地理选项</b><span>星球半径 ${esc(st2.a.radius)} 公里 · 固定网格 ${grid.W} × ${grid.H}（赤道每格约 ${grid.km.toFixed(1)} 公里）· ${esc(kindDesc)}已固定。进入空世界后地理图层不可修改，文明、语言、宗教、国家、省份与城市可自由绘制或自动补全。</span></div>`
             : `<details class="tpl-locked-details"><summary><span>已按「${esc(tpl.name)}」模板锁定 ${Object.keys(tpl.fixed).length} 项地理与自然参数（网格 ${grid.W} × ${grid.H} · 只读）</span><small>展开查看</small></summary><div class="tpl-lock-grid">${lockedItems}</div></details>`;
         const drawer = !fixedOn ? '' : `<div class="tpl-drawer" role="region" aria-label="已导入的固定地图模板">
       <div class="tpl-drawer-head">
@@ -262,6 +277,9 @@ interface WizardScope {
     function applyModSelection(candidate: unknown): boolean {
         try {
             selectMods?.(candidate);
+            if (G.Config.usesTemplate(candidate)) {
+                G.Config.pinTemplateGeography(candidate);
+            }
             return true;
         } catch (error) {
             const reason = error instanceof Error ? error.message : String(error);
@@ -283,7 +301,8 @@ interface WizardScope {
         priorGeography = null;
         geographyOnly = false;
         st = JSON.parse(JSON.stringify(state));
-        if (st.mapTemplate && !G.Config.getTemplate(st.mapTemplate)) {
+        const enabledIds = new Set<string>(G.Config.enabledTemplates().map((t: { id: string }) => t.id));
+        if (st.mapTemplate && (!G.Config.getTemplate(st.mapTemplate) || !enabledIds.has(st.mapTemplate))) {
             G.Config.applyTemplate(st, null);
         }
         else if (!resume && st.mapTemplate) {
@@ -329,7 +348,7 @@ interface WizardScope {
         };
         const lv = (v: number): [string, string, string] => v >= 1.6 ? ['↑↑', 'up', '明显偏多'] : v >= 0.6 ? ['↑', 'up', '偏多'] : v <= -1.6 ? ['↓↓', 'dn', '明显偏少'] : v <= -0.6 ? ['↓', 'dn', '偏少'] : ['·', 'mid', '接近类地'];
         const row = (k: string, v: number, note?: string) => { const [ar, cls, t] = lv(v); return `<div><span>${k}</span><i class="ar ${cls}">${ar}</i><b>${t}</b>${note ? `<small>${note}</small>` : ''}</div>`; };
-        const fact = (k: string, ar: string, cls: string, t: string, note?: string) => `<div><span>${k}</span><i class="ar ${cls}">${ar}</i><b>${t}</b>${note ? `<small>${note}</small>` : ''}</div>`;
+        const fact = (k: string, ar: string, cls: string, t: string, note?: string) => `<div><span>${esc(k)}</span><i class="ar ${esc(cls)}">${esc(ar)}</i><b>${esc(t)}</b>${note ? `<small>${esc(note)}</small>` : ''}</div>`;
         const t1 = Math.abs(dT) < 1 ? fact('温度', '·', 'mid', '接近类地', `约 ${dT >= 0 ? '+' : '−'}${Math.abs(dT).toFixed(1)} °C`) : fact('温度', dT > 0 ? (dT >= 4 ? '↑↑' : '↑') : (dT <= -4 ? '↓↓' : '↓'), dT > 0 ? 'up' : 'dn', dT > 0 ? '整体偏热' : '整体偏冷', `约 ${dT > 0 ? '+' : '−'}${Math.abs(dT).toFixed(1)} °C（恒星 + 气候调节）`);
         const w1 = Math.abs(m - 1) < 0.03 ? fact('水汽', '·', 'mid', '接近类地', `${m.toFixed(2)}×`) : fact('水汽', m > 1 ? '↑' : '↓', m > 1 ? 'up' : 'dn', m > 1 ? '偏湿润' : '偏干燥', `相对类地水汽 ${m.toFixed(2)}×`);
         const s1 = c.tilt < 15 ? fact('季节', '↓', 'dn', '四季平缓', `轴倾角 ${c.tilt}°`) : c.tilt > 24 ? fact('季节', '↑', 'up', '季节强烈', `轴倾角 ${c.tilt}°`) : fact('季节', '·', 'mid', '接近类地', `轴倾角 ${c.tilt}°${ring ? ' · 星环让低纬冬季更冷' : ''}`);
@@ -352,11 +371,12 @@ interface WizardScope {
         const geoSection = (() => {
             const tpl2 = G.Config.templateOf(st);
             if (tpl2) {
-                const baseDesc = tpl2.kind === 'surveyed' ? '海岸、高程与河湖水系按实测底图锁定' : tpl2.kind === 'heightmap' ? `固定高度图底图（算法介入 ${tpl2.terrainInput?.intervention ?? 0} / 100）` : `锁定地形种子 ${tpl2.terrainSeed} 与原始地质设置`;
-                const plateVal = tpl2.kind === 'surveyed' ? '52 块实测板块' : tpl2.kind === 'heightmap' ? ((tpl2.terrainInput?.intervention ?? 0) > 50 ? '受图纸约束的假想构造' : '依固定图纸地形') : '模板固定板块';
+                const intVal = Number(tpl2.terrainInput?.intervention ?? 0);
+                const baseDesc = tpl2.kind === 'surveyed' ? '海岸、高程与河湖水系按实测底图锁定' : tpl2.kind === 'heightmap' ? `固定高度图底图（算法介入 ${intVal} / 100）` : `锁定地形种子 ${Number(tpl2.terrainSeed ?? 0)} 与原始地质设置`;
+                const plateVal = tpl2.kind === 'surveyed' ? '52 块实测板块' : tpl2.kind === 'heightmap' ? (intVal > 50 ? '受图纸约束的假想构造' : '依固定图纸地形') : '模板固定板块';
                 return fact('底图', '·', 'mid', tpl2.label || tpl2.name, baseDesc) + fact('板块', '·', 'mid', plateVal, tpl2.kind === 'surveyed' ? '含微板块，PB2002' : '不可单独重摇') + row('冰盖苔原', sc.cold) + row('热带雨林', sc.tropic);
             }
-            return st.terrainInput ? fact('地形', '·', 'mid', '以导入图纸为准', `介入 ${st.terrainInput.intervention} / 100，保护规则优先`) + fact('板块', '·', 'mid', st.terrainInput.intervention > 50 ? '受图纸约束的假想构造' : '未生成') : row('冰盖苔原', sc.cold) + row('热带雨林', sc.tropic) + row('荒漠草原', sc.arid) + row('山地高原', sc.mount) + row('海岸与群岛', sc.coast) + fact('河口', '·', 'mid', tide) + fact('湖泊', ...lakes);
+            return st.terrainInput ? fact('地形', '·', 'mid', '以导入图纸为准', `介入 ${Number(st.terrainInput.intervention)} / 100，保护规则优先`) + fact('板块', '·', 'mid', Number(st.terrainInput.intervention) > 50 ? '受图纸约束的假想构造' : '未生成') : row('冰盖苔原', sc.cold) + row('热带雨林', sc.tropic) + row('荒漠草原', sc.arid) + row('山地高原', sc.mount) + row('海岸与群岛', sc.coast) + fact('河口', '·', 'mid', tide) + fact('湖泊', ...lakes);
         })();
         return `<div class="q"><h4><em>≈</em>世界总结 <small class="trend-sub">这些选择叠加出的整体倾向</small></h4><div class="trend">
       <section><h6>气候</h6>${t1}${w1}${s1}${b1}</section>
@@ -661,8 +681,8 @@ interface WizardScope {
         if (P.final) {
             html += trends(st);
             html += tpl
-                ? `<div class="q"><h4><em>▧</em>地图来源</h4><p>固定地图模板：<b>${esc(tpl.label)}</b>（地理参数已全部锁定）</p><div class="extra" style="margin-top:6px"><button type="button" class="btn ghost" data-act="tpl-settings">更换地图模板</button><button type="button" class="btn ghost" data-act="map-source">改用上传地图</button></div><p data-map-message role="status"></p></div>`
-                : `<div class="q"><h4><em>▧</em>地图来源</h4><p>${st.terrainInput ? esc((st.terrainInput.source?.asset || st.terrainInput.asset).name) + ' · 介入 ' + st.terrainInput.intervention + ' / 100' : '按生成设置推演海陆与地形'}</p><div class="extra" style="margin-top:6px"><button type="button" class="btn ghost" data-act="tpl-settings">选用固定地图模板</button><button type="button" class="btn ghost" data-act="map-source">${st.terrainInput ? '修改上传图纸' : '改用上传地图'}</button></div><p data-map-message role="status"></p></div>`;
+                ? `<div class="q"><h4><em>▧</em>地图来源</h4><p>固定地图模板：<b>${esc(tpl.label || tpl.name)}</b>（地理参数已全部锁定）</p><div class="extra" style="margin-top:6px"><button type="button" class="btn ghost" data-act="tpl-settings">更换地图模板</button><button type="button" class="btn ghost" data-act="map-source">改用上传地图</button></div><p data-map-message role="status"></p></div>`
+                : `<div class="q"><h4><em>▧</em>地图来源</h4><p>${st.terrainInput ? esc((st.terrainInput.source?.asset || st.terrainInput.asset).name) + ' · 介入 ' + Number(st.terrainInput.intervention) + ' / 100' : '按生成设置推演海陆与地形'}</p><div class="extra" style="margin-top:6px"><button type="button" class="btn ghost" data-act="tpl-settings">选用固定地图模板</button><button type="button" class="btn ghost" data-act="map-source">${st.terrainInput ? '修改上传图纸' : '改用上传地图'}</button></div><p data-map-message role="status"></p></div>`;
             html += `<div class="q"><h4><em>⚙</em>推演参数</h4><div class="extra" style="margin-top:0">
         <label>种子 <input class="seedin" style="width:130px" data-f="seed" value="${st.seed}"></label>
         <button class="btn ghost" data-act="dice" style="height:32px;font-size:12px">换个种子</button>
@@ -777,12 +797,16 @@ interface WizardScope {
                             setBlankTemplate(addedId);
                         else if (blankState.mapTemplate && !enabled.some(t => t.id === blankState.mapTemplate))
                             setBlankTemplate(blankFixedOpen ? pickDefaultTemplate('') : '');
+                        else if (blankState.mapTemplate && G.Config.getTemplate(blankState.mapTemplate))
+                            G.Config.applyTemplate(blankState, blankState.mapTemplate);
                     }
                     else if (st) {
                         if (addedId && procFixedOpen && enabled.some(t => t.id === addedId))
                             setProceduralTemplate(addedId);
                         else if (st.mapTemplate && !enabled.some(t => t.id === st.mapTemplate))
                             setProceduralTemplate(procFixedOpen ? pickDefaultTemplate('') : '');
+                        else if (st.mapTemplate && G.Config.getTemplate(st.mapTemplate))
+                            G.Config.applyTemplate(st, st.mapTemplate);
                     }
                     draw();
                 }, { once: true });

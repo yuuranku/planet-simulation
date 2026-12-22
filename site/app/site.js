@@ -705,7 +705,7 @@
             el('p', { class: 'd-note', style: 'padding:0 12px', text: '播放与拖动年份在画布底部的时间轴上进行。' }),
         ];
     }
-    const lockedEditor = () => draft ? !!draft.mapTemplate : !!(world?.usesEarthBase || world?.mapTemplate);
+    const lockedEditor = () => draft ? !!(draft.fixedGeo || draft.mapTemplate) : !!(world?.usesEarthBase || world?.mapTemplate);
     const editorGroups = () => lockedEditor() ? editGroups.filter(([g]) => g !== '1') : editGroups;
     function drawSteps() {
         const dots = controls?.strips || {};

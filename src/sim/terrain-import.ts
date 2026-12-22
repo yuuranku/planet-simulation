@@ -552,12 +552,12 @@
         const P: any = { W, H, F, C, cW, cH, elev, maxE, minE, plate: tectonic ? tectonic.plate : new Int16Array(cW * cH).fill(-1), crust: tectonic ? tectonic.crust : new Float32Array(cW * cH), coreOf: new Uint8Array(cW * cH), cores: [], plates: tectonic ? tectonic.plates : [], polar: { N: 'imported', S: 'imported' }, newWorld: false, bSegs: tectonic ? tectonic.bSegs : [new Float32Array(), new Float32Array(), new Float32Array()], bMarks: tectonic ? tectonic.bMarks : new Float32Array(), volcanoes: [], upsample: G.Planet.upsample, downsample: G.Planet.downsample,
             terrainImport: { editor: !!cfg.creationTerrain, surveyed, version: VERSION, sourceHash: m.source ? m.source.asset.hash : m.asset.hash, heightmapHash: m.asset.hash, intervention: m.intervention, geology: tectonic ? 'hypothetical' : 'not-generated', elevationSource: surveyed ? 'earth-float32' : authored ? 'editor-float32' : m.processing ? `estimated-${m.processing.method}` : `calibrated-${m.bitDepth}bit`, lock: base.lock, lakes: base.lakes, coast: base.coast, protectLakes: m.protectLakes, faithful: m.intervention === 0 } };
         if (surveyed) {
-            if (cfg.newWorld === true) markAmericanContinents(P);
+            if (cfg.newWorld === true && cfg.earthAmericas !== false) markAmericanContinents(P);
             const size = raster.shoreSubdivisions || 32;
             const stride = 4 + size * size / 8;
             const records = new DataView(raster.shoreline.buffer,raster.shoreline.byteOffset,raster.shoreline.byteLength);
             P.shoreCells = Int32Array.from({length: records.byteLength / stride}, (_,i) => records.getUint32(i*stride,true));
-            P.surveyedShore = surveyedMask(W,H,size,raster.shoreline,(i: any): any => elev[i] > 0 || !!base.lakes[i]);
+            P.surveyedShore = surveyedMask(W,H,size,raster.shoreline,(i: number): boolean => elev[i] > 0 || !!base.lakes[i]);
             if (raster.lakeShore) P.surveyedLake = surveyedMask(W,H,size,raster.lakeShore,(i: any): any => !!base.lakes[i]);
             if (raster.relief) P.surveyedRelief = reliefSampler(raster.relief, 4320, 2160, W, H);
             P.surveyedAnchor = shoreAnchor(W,H,elev,base.lakes,P.surveyedShore,P.surveyedLake);

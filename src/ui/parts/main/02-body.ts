@@ -533,25 +533,33 @@ declare let auxOpen: any;
         if (!d)
             return;
         const c = d.cfg, s = d.stats, st = appMain.state;
-        const q = (id: any) => { const qq = G.Config.Q.find((x: any) => x.id === id); const o = G.Config.optOf(qq, st.a[id]) || qq.o[0]; return o[1] + (o[2] ? ' · ' + o[2] : ''); };
-        const polarName: any = { land: '有大陆', ocean: '以海洋为主', separate: '单独大陆', imported: '按导入图纸' };
-        const kv = (a: any) => `<dl class="kv">${a.map(([k, v]: any) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
+        const q = (id: string) => { const qq = G.Config.Q.find((x: { id: string }) => x.id === id); const o = G.Config.optOf(qq, st.a[id]) || qq.o[0]; return o[1] + (o[2] ? ' · ' + o[2] : ''); };
+        const polarName: Record<string, string> = { land: '有大陆', ocean: '以海洋为主', separate: '单独大陆', imported: '按导入图纸' };
+        const kv = (a: Array<unknown[]>) => `<dl class="kv">${a.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
         const pal = d.pal;
         const missing=(d.info.ancientSelection||[]).filter((k: any)=>!d.naturals.some((n: any)=>n.proto==='magic-'+G.DataNaturals.ancientKeys[k]));
         const ranked = d.countries.map((k: any,i: any) => [k,i]).sort((a: any,b: any) => b[0].pop - a[0].pop);
-        const group = (kind: any,i: any,k: any,sub: any = '') => `<button data-fly="${kind}:${i}" ${kind !== 'species' && !d.cfg.soloRolls?.[kind] ? 'data-name-id="' + kind + ':' + i + '"' : ''}><i style="background:${palColor(pal[kind], i)}"></i><em>${escMain(k.name)}</em><small>${escMain(sub)}</small></button>`;
+        const group = (kind: string, i: number, k: { name: string }, sub = '') => `<button data-fly="${kind}:${i}" ${kind !== 'species' && !d.cfg.soloRolls?.[kind] ? 'data-name-id="' + kind + ':' + i + '"' : ''}><i style="background:${palColor(pal[kind], i)}"></i><em>${escMain(k.name)}</em><small>${escMain(sub)}</small></button>`;
+        const tplInfoBlock = (() => {
+            const tplInfo = G.Config.templateOf(st);
+            if (tplInfo) {
+                const kindText = tplInfo.kind === 'surveyed' ? '实测板块、地形、河流与湖泊' : tplInfo.kind === 'heightmap' ? '固定图纸底图（地理参数锁定）' : `固定程序地形（地形种子 ${tplInfo.terrainSeed}）`;
+                return kv([['地图模板', escMain(tplInfo.name) + ' · ' + kindText], ['其余图层', '按当前引擎推演']]);
+            }
+            return appMain.usesEarth() ? kv([['底图', '实测板块、地形、河流与湖泊'], ['其余图层', '按当前引擎推演']]) : '';
+        })();
         mainDollar('infoBody').innerHTML = `
       <h3>${escMain(appMain.names.world || s.worldName + '星')}</h3>
       ${kv([['种子', c.seed], ['网格', `${d.W} × ${d.H}`], ['推演用时', (d.info.ms / 1000).toFixed(1) + ' 秒']])}
       <h3>天文</h3>
       ${kv([['恒星', q('star')], ['半径', c.radius + ' km'], ['一天', c.day + ' 小时'], ['自转', c.retro ? '逆行' : '顺行'], ['公转', `${c.yearDays} 日 · 轴倾角 ${c.tilt}°`], ['卫星与星环', q('moons')], ['环流带', `哈德来 ${d.info.hE}° · 费雷尔 ${d.info.fE}°`]])}
       <h3>地质</h3>
-      ${c.magic?.terrain && (c.magic.ancient!=='none' || d.naturals.some((n: any)=>n.metrics?.ancient)) ? kv([['远古地貌',d.naturals.filter((n: any)=>n.metrics.ancient).map((n: any)=>escMain(n.name)+' · '+n.metrics.spanKm+' km').join('、') || ((d.info.terrain && !st.creation) || appMain.isBuiltinEarth() ? '保留底图原始岸线' : c.magic.ancient==='rare' ? '本次没有形成远古地貌' : '未找到符合地形要求的地点')]]) : ''}
+      ${c.magic?.terrain && (c.magic.ancient!=='none' || d.naturals.some((n: any)=>n.metrics?.ancient)) ? kv([['远古地貌',d.naturals.filter((n: any)=>n.metrics.ancient).map((n: any)=>escMain(n.name)+' · '+n.metrics.spanKm+' km').join('、') || ((d.info.terrain && !st.creation) || appMain.usesEarth() ? '保留底图原始岸线' : c.magic.ancient==='rare' ? '本次没有形成远古地貌' : '未找到符合地形要求的地点')]]) : ''}
       ${missing.length ? kv([['未形成', (c.magic.ancient==='mixed' ? '目标 '+d.info.ancientTarget+' 种，剩余候选 ' : '')+missing.map((k: any)=>G.DataNaturals.ancientNames[k]).join('、')+'（没有足够的适宜海岸或连续陆地）']]) : ''}
       ${d.info.terrainEdited ? kv([['当前地形', '按编辑后的高程更新气候与水系']]) : ''}
-      ${appMain.isBuiltinEarth() ? kv([['底图', '实测板块、地形、河流与湖泊'], ['其余图层', '按当前引擎推演']]) : ''}
+      ${tplInfoBlock}
       ${d.info.terrain && st.terrainInput ? kv([['原始图纸', escMain((st.terrainInput.source?.asset || st.terrainInput.asset).name)], ['算法介入', d.info.terrain.intervention + ' / 100'], ['高程依据', st.terrainInput.processing ? '根据上传图片自动估算' : '原始灰度高度图']]) : ''}
-      ${kv([['板块', appMain.isBuiltinEarth() ? d.info.plates + ' 块 · 实测' : d.info.geologyStatus === 'not-generated' ? '图纸未提供构造信息' : d.info.geologyStatus === 'hypothetical' ? `${d.info.plates} 块 · 假想构造` : `${d.info.plates} 块 · ${q('plates').split(' · ')[1]}`], ['初始陆地占比', appMain.isBuiltinEarth() ? '依实测地形' : c.terrainInput ? '依导入图纸及介入设置' : Math.round(c.land * 100) + '%'], ['湖面占陆域（含湖）', (d.info.lakeLandShare * 100).toFixed(2) + '%'], ['北极', polarName[d.info.polar.N]], ['南极', polarName[d.info.polar.S]], ['新大陆', d.info.newWorld ? (appMain.isBuiltinEarth() ? '北美洲、南美洲及其附属岛屿' : '有') : '无'], ['最高峰', Math.round(d.info.maxE) + ' m'], ['最深海沟', Math.round(-d.info.minE) + ' m']])}
+      ${kv([['板块', appMain.usesEarth() ? d.info.plates + ' 块 · 实测' : d.info.geologyStatus === 'not-generated' ? '图纸未提供构造信息' : d.info.geologyStatus === 'hypothetical' ? `${d.info.plates} 块 · 假想构造` : `${d.info.plates} 块 · ${q('plates').split(' · ')[1]}`], ['初始陆地占比', appMain.usesEarth() ? '依实测地形' : c.terrainInput ? '依导入图纸及介入设置' : Math.round(c.land * 100) + '%'], ['湖面占陆域（含湖）', (d.info.lakeLandShare * 100).toFixed(2) + '%'], ['北极', polarName[d.info.polar.N]], ['南极', polarName[d.info.polar.S]], ['新大陆', d.info.newWorld ? (appMain.usesEarth() ? '北美洲、南美洲及其附属岛屿' : '有') : '无'], ['最高峰', Math.round(d.info.maxE) + ' m'], ['最深海沟', Math.round(-d.info.minE) + ' m']])}
       <h3>文明</h3>
       ${kv([['时代', !d.info.hasHistory ? '当前编辑地图 · 尚未推演历史' : s.endYear ? `文明纪元第 ${s.endYear} 年 · ${G.Config.ageLabel(s.endYear)}` : q('era')], ...(d.travel?.maritime ? [['航海能力', `${d.travel.maritime.shipName} · ${d.travel.maritime.label}（单程约 ${d.travel.maritime.maxKm.toLocaleString()} km）`]] : []), ['人口规模', q('era')], ['总人口', fmtPopMain(s.population)], ['环境承载区间', fmtPopMain(s.supportRange[0]) + ' – ' + fmtPopMain(s.supportRange[1])], ['道路 / 海运航线 / 桥梁', `${s.roads} / ${s.seaRoutes} / ${s.bridges}`], ['边疆部族', s.tribes], ['国家', s.countries], ...(s.looseCountries !== undefined ? [['其中游牧、部落等松散政体', s.looseCountries]] : []), ['省份', s.provinces], ['聚落', s.settlements], ['种族 / 文明 / 语言 / 宗教', `${d.species.length} / ${s.cultures} / ${s.languages} / ${s.religions}`], ['无国家管辖陆地（含无人区）', Math.round(s.tribalShare * 100) + '%'], ['有人陆地中的无国家管辖区', (s.independentInhabitedShare * 100).toFixed(1) + '%']])}
       <h3>国家档案</h3>

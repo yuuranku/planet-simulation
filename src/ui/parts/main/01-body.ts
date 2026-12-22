@@ -244,8 +244,8 @@
             G.Timeline.prefixChanged();
         toastMain(appMain.noPrefix ? '已关闭国号前缀：后唐帝国显示为唐帝国' : '已恢复国号前缀', 2200);
     };
-    const fixedEarthName = (id: any) => appMain.isBuiltinEarth() && /^(plate|river|label|lake):/.test(id);
-    function setName(id: any, value: any) {
+    const fixedEarthName = (id: string) => appMain.usesEarth() && /^(plate|river|label|lake):/.test(id);
+    function setName(id: string, value: string) {
         if (fixedEarthName(id)) return;
         value = (value || '').trim();
         if (id === 'world') {
@@ -294,6 +294,8 @@
     appMain.worldKey = () => G.Config.encode(appMain.state);
     appMain.tileKey = () => G.Config.tileKey ? G.Config.tileKey(appMain.state) : G.Config.encode(appMain.state);
     appMain.isBuiltinEarth = () => appMain.state?.earthReference === true;
+    appMain.usesEarth = () => G.Config.usesSurveyed(appMain.state);
+    appMain.isGeoLocked = () => G.Config.isFixedGeo(appMain.state);
     appMain.setRaw = (id: any, v: any) => { if (!fixedEarthName(id)) { appMain.names[id] = v; saveWorld(); } };
     appMain.editName = (current: string, cx: number, cy: number, onSave: (v: string) => void) => {
         if (nameEditor) {
@@ -368,7 +370,7 @@
     function startWorker() {
         const mount = G.__modMount;
         const challenge = mount ? crypto.randomUUID() : '';
-        worker = new Worker('core/worker.js?build=1711overlay10', mount ? { name: challenge } : undefined);
+        worker = new Worker('core/worker.js?build=1711maptpl1', mount ? { name: challenge } : undefined);
         const current = worker;
         const queue: unknown[] = [];
         let receiptReady = false;
@@ -785,7 +787,7 @@
                 st.rlibs = G.RelLib.snapshot();
             if (!st.slibs)
                 st.slibs = G.SpeciesLib.snapshot();
-            if (!restore)
+            if (!restore && !G.Config.usesTemplate(st))
                 await G.MapImport.ensureGrid(st);
             G.Config.validateState(st);
             // 世界创作底稿：读出玩家确认的人文设定，随推演请求一起交给引擎（底稿本身只读，推演失败也不受影响）
@@ -799,16 +801,16 @@
                 creation.recomputeAutoHuman = recompute;
                 if (partial)
                     delete creation.buildMode;
-                if (!st.earthReference && editRef && !st.terrainInput && creationFull?.currentElevation)
+                if (!G.Config.isFixedGeo(st) && editRef && !st.terrainInput && creationFull?.currentElevation)
                     creation.overlayTerrain = true; // 原地改过地势的程序世界：在程序地形上叠回编辑后的高程
             }
             let terrainRaster: any;
             if (st.terrainInput) {
-                terrainRaster = creationFull?.currentElevation
+                terrainRaster = creationFull?.currentElevation && !G.Config.usesTemplate(st)
                     ? { width: st.terrainInput.width, height: st.terrainInput.height, elev: creationFull.currentElevation, outlineLakes: creationFull.outlineLakes }
                     : preparedTerrain || await G.MapImport.prepare(st.terrainInput);
             }
-            const earthReference = st.earthReference ? opts?.earthReference ?? await G.BuiltinEarth.load() : undefined;
+            const earthReference = G.Config.usesSurveyed(st) ? opts?.earthReference ?? await G.MapLib.loadSurveyed(st) : undefined;
             const current = st.humanEdit && !editRef ? G.Studio.engineInputFor(await G.Studio.docFromAsset(st.humanEdit.pack), { current: true }) : undefined;
             delete st.requiresLibraries;
             G.Home.hide();
@@ -843,7 +845,7 @@
             const earthCacheKey = st.earthReference ? G.Config.encode({ ...st, earthReference: false, soloRolls: {}, humanEdit: editRef || undefined }) : undefined;
             // 普通世界完整快照签名：前段与仓库 legacyIdentity 同构（删世界时按此前缀回收快照），
             // 后段是阶段规则版本与重摇计数；带创作底稿/手绘地形/个人地球的世界不走这条路（见 Worker 守卫）。
-            const snapshotSignature = st.earthReference || st.creation || st.humanEdit || st.terrainInput ? undefined
+            const snapshotSignature = st.earthReference || st.creation || st.humanEdit || st.terrainInput || G.Config.usesTemplate(st) ? undefined
                 : [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|' + [genCfg.terrainV, genCfg.soilV, genCfg.climateV, genCfg.histV, JSON.stringify(genCfg.rolls || {})].join('|');
             const importTask = opts?.importedRecord ? importSequence : undefined;
             postMain({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current, earthReference, importTask,
@@ -1246,15 +1248,15 @@
         window.dispatchEvent(new Event('planet-rolls'));
         return appMain.editInfo;
     };
-    appMain.rollLock = (t: any) => {
+    appMain.rollLock = (t: string) => {
         const info = appMain.editInfo, layer = EDIT_LAYER[t];
         return info && layer && info.edited.has(layer) ? LAYER_LABEL[layer] : '';
     };
-    appMain.rollGroupOf = (t: any) => {
+    appMain.rollGroupOf = (t: string) => {
         const g = ROLL_GROUP[t] || null, st = appMain.state;
         if (t === 'magic' && !appMain.data?.magic) return null;
-        if (appMain.isBuiltinEarth() && (t === 'terrain' || t === 'plates')) return null;
-        if (appMain.isBuiltinEarth() && t === 'basin') return 'c';
+        if (appMain.isGeoLocked() && (t === 'terrain' || t === 'plates')) return null;
+        if (appMain.isGeoLocked() && t === 'basin') return 'c';
         if (!g || !st)
             return g;
         if (g === 't' && st.humanEdit)
@@ -1278,8 +1280,8 @@
             const g = appMain.rollGroupOf(k), lock = appMain.rollLock(k);
             if (g)
                 out[k] = { ver: appMain.rollVersion(k) };
-            else if (appMain.isBuiltinEarth() && (k === 'terrain' || k === 'plates'))
-                out[k] = { locked: true, note: k === 'plates' ? '固定的实测板块' : '固定的实测地形地貌、河流和湖泊' };
+            else if (appMain.isGeoLocked() && (k === 'terrain' || k === 'plates'))
+                out[k] = { locked: true, note: appMain.usesEarth() ? (k === 'plates' ? '固定的实测板块' : '固定的实测地形地貌、河流和湖泊') : '已按固定地图模板锁定地理与地形' };
             else if (lock)
                 out[k] = { locked: true, note: `「${lock}」是你编辑过的图：重摇其他专题图时保留不动` };
             else if (ROLL_GROUP[k] === 't')
@@ -1319,9 +1321,9 @@
         heritage: '遗迹来自历史上真实发生过的建城、战争与朝圣，没有自己的随机成分；要换，只能让列国历史一起重摇。'
     };
     const GROUP_ORDER = ['t', 'c', 'm', 's', 'h'];
-    appMain.groupRollVersion = (t: any) => { const g = appMain.isBuiltinEarth() && t === 'basin' ? 'c' : ROLL_GROUP[t]; return g && appMain.state ? (G.Config.rollsOf(appMain.state)[g] || 0) + 1 : 1; };
-    appMain.soloRollVersion = (t: any) => appMain.state && G.Config.soloRollsOf ? (G.Config.soloRollsOf(appMain.state)[t] || 0) + 1 : 1;
-    appMain.rollVersion = (t: any) => {
+    appMain.groupRollVersion = (t: string) => { const g = appMain.isGeoLocked() && t === 'basin' ? 'c' : ROLL_GROUP[t]; return g && appMain.state ? (G.Config.rollsOf(appMain.state)[g] || 0) + 1 : 1; };
+    appMain.soloRollVersion = (t: string) => appMain.state && G.Config.soloRollsOf ? (G.Config.soloRollsOf(appMain.state)[t] || 0) + 1 : 1;
+    appMain.rollVersion = (t: string) => {
         const gv = appMain.groupRollVersion(t), sv = appMain.soloRollVersion(t);
         return gv + (sv - 1);
     };
@@ -1494,7 +1496,7 @@
               <p>${escMain(ROLL_INFO[g][1])}</p>
               ${same.length ? `<p class="roll-same">一起变化：${same.map(escMain).join('、')}</p>` : ''}
               <div class="roll-opt-acts">
-                ${g === 'c' && !appMain.state.earthReference && (appMain.state.cv || 1) < G.Config.CLIMATE_V ? '<button class="btn primary" data-roll-act="upgrade-climate">同种子重算新版气候</button>' : ''}
+                ${g === 'c' && !appMain.isGeoLocked() && (appMain.state.cv || 1) < G.Config.CLIMATE_V ? '<button class="btn primary" data-roll-act="upgrade-climate">同种子重算新版气候</button>' : ''}
                 <button class="btn ${soloOk ? 'ghost' : 'primary'} roll-rel-btn" data-roll-act="group-go">相关图一起重摇</button>
                 ${groupVer > 1 ? '<button class="btn ghost" data-roll-act="group-back">回到上一版</button>' : ''}
               </div>

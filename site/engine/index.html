@@ -5,7 +5,7 @@
   <script src="entry-init.js"></script>
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
   <title>星球推演 1.7.11</title>
-  <link rel="stylesheet" href="style.css?build=1703r1">
+  <link rel="stylesheet" href="style.css?build=1711maptpl1">
   <link rel="stylesheet" href="app/timeline.css?build=1703r1">
   <link rel="stylesheet" href="app/power-rank.css?build=1703r1">
   <link rel="stylesheet" href="app/military-map.css?build=1703r1">
@@ -15,13 +15,13 @@
   <link rel="stylesheet" href="app/sheet.css?build=1703r1">
   <link rel="stylesheet" href="app/depth.css?build=1703r1">
   <link rel="stylesheet" href="app/left-dock.css?build=1703r1">
-  <link rel="stylesheet" href="app/creation-studio.css?build=1711overlay10">
-  <link rel="stylesheet" href="app/export-studio.css?build=1711overlay10">
+  <link rel="stylesheet" href="app/creation-studio.css?build=1711maptpl1">
+  <link rel="stylesheet" href="app/export-studio.css?build=1711maptpl1">
   <link rel="stylesheet" href="town/town.css?build=1703r1">
   <script src="../app/viewport.js?v=1703r2"></script>
-  <script src="app/mobile.js?build=1711overlay10"></script>
+  <script src="app/mobile.js?build=1711maptpl1"></script>
   <script src="app/sheet.js?build=1703r1"></script>
-  <link rel="stylesheet" href="../app/engine-theme.css?v=1703r1">
+  <link rel="stylesheet" href="../app/engine-theme.css?v=1711maptpl1">
   <link rel="stylesheet" href="app/poi.css?build=1703r1">
   <link rel="stylesheet" href="app/map-detail.css?build=1703r1">
   <link rel="stylesheet" href="app/android.css?build=1703r1">
@@ -148,6 +148,7 @@
     <button data-act="library">文化库</button>
     <button data-act="religions">宗教库</button>
     <button data-act="species">种族库</button>
+    <button data-act="maps">地图库</button>
     <button data-act="wizard">创建世界…</button>
     <button data-act="studio">编辑地图<small>切到哪张图就改哪张：地形、国家、省份、文化、城市、道路</small></button>
     <button data-act="reseed">同样设定，换一颗星球</button>
@@ -197,7 +198,7 @@
     <div class="home-inner">
       <header class="home-head">
         <div class="home-logo"><span data-ui-icon="logo"></span><b>世界生成器</b></div>
-        <div class="home-actions"><button class="hbtn" id="homeLib"><svg viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2V19a1.6 1.6 0 0 0-1.6-1.6H4zM20 5.5h-6.5a2 2 0 0 0-2 2V19a1.6 1.6 0 0 1 1.6-1.6H20z"/></svg>文化库 <small id="homeLibCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeRel"><svg viewBox="0 0 24 24"><path d="M12 4c2.2 2.6 2.2 5.4 0 8-2.2-2.6-2.2-5.4 0-8zM12 12c3.2-1.6 6-1 8 1.6-3 1.8-5.8 1.2-8-1.6zM12 12c-3.2-1.6-6-1-8 1.6 3 1.8 5.8 1.2 8-1.6zM12 12v8M8 20h8"/></svg>宗教库 <small id="homeRelCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeSpecies"><svg viewBox="0 0 24 24"><circle cx="7" cy="9" r="1.9"/><circle cx="12" cy="6.6" r="1.9"/><circle cx="17" cy="9" r="1.9"/><path d="M12 12.5c3.3 0 5 3.6 3.6 5.6-1 1.4-2.4.6-3.6.6s-2.6.8-3.6-.6C7 16.1 8.7 12.5 12 12.5z"/></svg>种族库 <small id="homeSpeciesCount"></small></button><button class="btn primary" id="homeCreate">＋ 创建世界</button></div>
+        <div class="home-actions"><button class="hbtn" id="homeLib"><svg viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2V19a1.6 1.6 0 0 0-1.6-1.6H4zM20 5.5h-6.5a2 2 0 0 0-2 2V19a1.6 1.6 0 0 1 1.6-1.6H20z"/></svg>文化库 <small id="homeLibCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeRel"><svg viewBox="0 0 24 24"><path d="M12 4c2.2 2.6 2.2 5.4 0 8-2.2-2.6-2.2-5.4 0-8zM12 12c3.2-1.6 6-1 8 1.6-3 1.8-5.8 1.2-8-1.6zM12 12c-3.2-1.6-6-1-8 1.6 3 1.8 5.8 1.2 8-1.6zM12 12v8M8 20h8"/></svg>宗教库 <small id="homeRelCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeSpecies"><svg viewBox="0 0 24 24"><circle cx="7" cy="9" r="1.9"/><circle cx="12" cy="6.6" r="1.9"/><circle cx="17" cy="9" r="1.9"/><path d="M12 12.5c3.3 0 5 3.6 3.6 5.6-1 1.4-2.4.6-3.6.6s-2.6.8-3.6-.6C7 16.1 8.7 12.5 12 12.5z"/></svg>种族库 <small id="homeSpeciesCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeMaps"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/></svg>地图库 <small id="homeMapsCount"></small></button><button class="btn primary" id="homeCreate">＋ 创建世界</button></div>
       </header>
       <div id="homeJobSec" hidden><h2>正在推演</h2><div class="home-sub"><span>推演完成后会出现在下方“已保存的世界”。</span><span id="homeJobCount"></span></div>
       <div class="wgrid" id="homeJobs"></div>
@@ -242,6 +243,7 @@
       <p class="home-sub" id="speciesSummary"></p><div class="lgrid" id="speciesGrid"></div>
     </div><input type="file" id="speciesFile" accept=".json,application/json" hidden>
   </section>
+  <input type="file" id="mapLibFile" accept=".zip,.png,.jpg,.jpeg,.webp,.bmp,application/zip,image/*" hidden>
   <div class="overlay" id="libModal" hidden><div class="card libmodal" id="libModalBody"></div></div>
 
   <div class="card style-panel" id="stylePanel" hidden>
@@ -253,54 +255,54 @@
   <div class="toast" id="toast" hidden></div>
 
   <script src="app/ui-icons.js?build=1703r1"></script>
-  <script src="core/admin.js?build=1711overlay10"></script>
-  <script src="core/noise-core.js?build=1711overlay10"></script>
-  <script src="core/noise.js?build=1711overlay10"></script>
-<script src="core/world-tree.js?build=1711overlay10"></script>
-  <script src="core/libraries.js?build=1711overlay10"></script>
+  <script src="core/admin.js?build=1711maptpl1"></script>
+  <script src="core/noise-core.js?build=1711maptpl1"></script>
+  <script src="core/noise.js?build=1711maptpl1"></script>
+<script src="core/world-tree.js?build=1711maptpl1"></script>
+  <script src="core/libraries.js?build=1711maptpl1"></script>
   <script src="city/city-libraries.js?build=1703r1"></script>
-  <script src="core/culture-ext.js?build=1711overlay10"></script>
-  <script src="core/naming.js?build=1711overlay10"></script>
-  <script src="core/human-rules.js?build=1711overlay10"></script>
-  <script src="core/history/date.js?build=1711overlay10"></script>
-  <script src="core/military.js?build=1711overlay10"></script>
-  <script src="core/terrain-coast.js?build=1711overlay10"></script>
-  <script src="core/terrain-import.js?build=1711overlay10"></script>
-  <script src="core/hydro.js?build=1711overlay10"></script>
-  <script src="core/soil.js?build=1711overlay10"></script>
+  <script src="core/culture-ext.js?build=1711maptpl1"></script>
+  <script src="core/naming.js?build=1711maptpl1"></script>
+  <script src="core/human-rules.js?build=1711maptpl1"></script>
+  <script src="core/history/date.js?build=1711maptpl1"></script>
+  <script src="core/military.js?build=1711maptpl1"></script>
+  <script src="core/terrain-coast.js?build=1711maptpl1"></script>
+  <script src="core/terrain-import.js?build=1711maptpl1"></script>
+  <script src="core/hydro.js?build=1711maptpl1"></script>
+  <script src="core/soil.js?build=1711maptpl1"></script>
   <script src="app/world-assets.js?build=1711r3"></script>
-  <script src="app/world-package.js?build=1711overlay10"></script>
-  <script src="app/assets/png-decoder-libs.js?build=1711overlay10"></script>
-  <script src="app/png-decoder.js?build=1711overlay10"></script>
-  <script src="app/map-import.js?build=1711overlay10"></script>
+  <script src="app/world-package.js?build=1711maptpl1"></script>
+  <script src="app/assets/png-decoder-libs.js?build=1711maptpl1"></script>
+  <script src="app/png-decoder.js?build=1711maptpl1"></script>
+  <script src="app/map-import.js?build=1711maptpl1"></script>
   <link rel="stylesheet" href="app/magic-settings.css?build=1703r1">
-<script src="app/magic-settings.js?build=1703r1"></script>
-<link rel="stylesheet" href="app/mod-manager.css?build=1711overlay10">
-<script src="core/mod-manifest.js?build=1711overlay10"></script>
+<script src="app/magic-settings.js?build=1711maptpl1"></script>
+<link rel="stylesheet" href="app/mod-manager.css?build=1711maptpl1">
+<script src="core/mod-manifest.js?build=1711maptpl1"></script>
 <script src="../app/mod-navigation.js?v=1711overlay8"></script>
 <script src="core/mod-archive.js?build=1711compat1"></script>
 <script src="core/mod-overlay.js?build=1711compat3"></script>
-<script src="app/config.js?build=1711overlay10"></script>
+<script src="app/config.js?build=1711maptpl1"></script>
   <script src="app/military-settings.js?build=1703r1"></script>
   <script src="app/trait-editor.js?build=1703r1"></script>
-  <script src="app/wizard.js?build=1711overlay10"></script>
-  <script src="data/naturals.js?build=1711overlay10"></script>
-  <script src="data/works.js?build=1711overlay10"></script>
-  <script src="data/wonders.js?build=1711overlay10"></script>
+  <script src="app/wizard.js?build=1711maptpl1"></script>
+  <script src="data/naturals.js?build=1711maptpl1"></script>
+  <script src="data/works.js?build=1711maptpl1"></script>
+  <script src="data/wonders.js?build=1711maptpl1"></script>
   <script src="app/icons.js?build=1703r1"></script>
-  <script src="app/poi-render.js?build=1711overlay10"></script>
+  <script src="app/poi-render.js?build=1711maptpl1"></script>
   <script src="app/poi-ui.js?build=1703r1"></script>
   <script src="app/fort-lifecycle.js?build=1703r1"></script>
-  <script src="app/tile-store.js?build=1711overlay10"></script>
-  <script src="app/map.js?build=1711overlay10"></script>
+  <script src="app/tile-store.js?build=1711maptpl1"></script>
+  <script src="app/map.js?build=1711maptpl1"></script>
 <link rel="stylesheet" href="app/deep-map.css?build=1703r1">
 <script src="app/deep-relief.js?build=1703r1"></script>
-<script src="app/deep-map.js?build=1711overlay10"></script>
+<script src="app/deep-map.js?build=1711maptpl1"></script>
   <script src="app/compo-map.js?build=1703r3"></script>
-  <script src="app/home.js?build=1711overlay10"></script>
-  <script src="app/religion-lib.js?build=1711overlay10"></script>
+  <script src="app/home.js?build=1711maptpl1"></script>
+  <script src="app/religion-lib.js?build=1711maptpl1"></script>
   <script src="app/species-lib.js?build=1703r2"></script>
-  <script src="app/library-desk.js?build=1703r1"></script>
+  <script src="app/library-desk.js?build=1711maptpl1"></script>
   <script src="town/institution-art.js?build=1711-town10"></script>
   <script src="town/prefab-kit.js?build=1703r1"></script>
   <script src="town/civic-prefabs.js?build=1703r1"></script>
@@ -311,59 +313,60 @@
   <script src="town/region-works.js?build=1703r1"></script>
   <script src="town/hollow-city.js?build=1703r1"></script>
   <script src="town/town-view.js?build=1711-town10"></script>
-  <script src="app/city.js?build=1711overlay10"></script>
-  <script src="core/history/query.js?build=1711overlay10"></script>
-  <script src="core/history/dejure.js?build=1711overlay10"></script>
-  <script src="core/navigation-overland.js?build=1711overlay10"></script>
-  <script src="core/navigation.js?build=1711overlay10"></script>
-  <script src="core/life-paths.js?build=1711overlay10"></script>
-  <script src="core/life-story.js?build=1711overlay10"></script>
-  <script src="core/life.js?build=1711overlay10"></script>
-  <script src="core/life-text.js?build=1711overlay10"></script>
-  <script src="app/person.js?build=1711overlay10"></script>
-  <script src="app/military-panel.js?build=1711overlay10"></script>
-  <script src="app/military-map.js?build=1711overlay10"></script>
-  <script src="app/ruler-life.js?build=1711overlay10"></script>
-  <script src="app/power-rank.js?build=1711overlay10"></script>
-  <script src="app/religion-card.js?build=1711overlay10"></script>
-  <script src="app/pontiff-life.js?build=1711overlay10"></script>
-  <script src="app/history-alliances.js?build=1711overlay10"></script>
+  <script src="app/city.js?build=1711maptpl1"></script>
+  <script src="core/history/query.js?build=1711maptpl1"></script>
+  <script src="core/history/dejure.js?build=1711maptpl1"></script>
+  <script src="core/navigation-overland.js?build=1711maptpl1"></script>
+  <script src="core/navigation.js?build=1711maptpl1"></script>
+  <script src="core/life-paths.js?build=1711maptpl1"></script>
+  <script src="core/life-story.js?build=1711maptpl1"></script>
+  <script src="core/life.js?build=1711maptpl1"></script>
+  <script src="core/life-text.js?build=1711maptpl1"></script>
+  <script src="app/person.js?build=1711maptpl1"></script>
+  <script src="app/military-panel.js?build=1711maptpl1"></script>
+  <script src="app/military-map.js?build=1711maptpl1"></script>
+  <script src="app/ruler-life.js?build=1711maptpl1"></script>
+  <script src="app/power-rank.js?build=1711maptpl1"></script>
+  <script src="app/religion-card.js?build=1711maptpl1"></script>
+  <script src="app/pontiff-life.js?build=1711maptpl1"></script>
+  <script src="app/history-alliances.js?build=1711maptpl1"></script>
   <script src="app/timeline.js?build=1711r7"></script>
-  <script src="app/builtin-earth.js?build=1703r1"></script>
-  <script src="app/world-store.js?build=1711overlay10"></script>
-  <script src="app/world-repository.js?build=1711overlay10"></script>
-  <script src="core/render.js?build=1711overlay10"></script>
-  <script src="core/coast-noise.js?build=1711overlay10"></script>
-<script src="core/coast-field.js?build=1711overlay10"></script>
-<script src="core/creation.js?build=1711overlay10"></script>
-  <script src="core/borders.js?build=1711overlay10"></script>
-  <script src="core/creation-human.js?build=1711overlay10"></script>
-  <script src="core/edges.js?build=1711overlay10"></script>
+  <script src="app/builtin-earth.js?build=1711maptpl1"></script>
+  <script src="app/map-lib.js?build=1711maptpl1"></script>
+  <script src="app/world-store.js?build=1711maptpl1"></script>
+  <script src="app/world-repository.js?build=1711maptpl1"></script>
+  <script src="core/render.js?build=1711maptpl1"></script>
+  <script src="core/coast-noise.js?build=1711maptpl1"></script>
+<script src="core/coast-field.js?build=1711maptpl1"></script>
+<script src="core/creation.js?build=1711maptpl1"></script>
+  <script src="core/borders.js?build=1711maptpl1"></script>
+  <script src="core/creation-human.js?build=1711maptpl1"></script>
+  <script src="core/edges.js?build=1711maptpl1"></script>
   <script src="app/creation-human-preview.js?build=1703r1"></script>
-  <script src="app/terrain-analysis.js?build=1711overlay10"></script>
-  <script src="core/ancient-placement.js?build=1711overlay10"></script>
-    <script src="app/magic-editor.js?build=1711overlay10"></script>
+  <script src="app/terrain-analysis.js?build=1711maptpl1"></script>
+  <script src="core/ancient-placement.js?build=1711maptpl1"></script>
+    <script src="app/magic-editor.js?build=1711maptpl1"></script>
     <link rel="stylesheet" href="app/magic-editor.css?build=1703r1">
     <script src="app/play-trace.js?build=1705"></script>
-    <script src="app/creation-studio.js?build=1711overlay10"></script>
+    <script src="app/creation-studio.js?build=1711maptpl1"></script>
   <link rel="stylesheet" href="evidence/evidence-fonts.css?build=1703r1">
   <link rel="stylesheet" href="evidence/evidence.css?build=1703r1">
-  <script src="evidence/evidence.js?build=1711overlay10"></script>
-  <script src="app/inscribe.js?build=1711overlay10"></script>
-  <script src="app/magic-map.js?build=1711overlay10"></script>
+  <script src="evidence/evidence.js?build=1711maptpl1"></script>
+  <script src="app/inscribe.js?build=1711maptpl1"></script>
+  <script src="app/magic-map.js?build=1711maptpl1"></script>
   <script src="app/zoom-sites.js?build=1703r1"></script>
   <script src="app/detail-labels.js?build=1703r1"></script>
   <script src="app/detail-info.js?build=1703r1"></script>
   <script src="app/detail-inspector.js?build=1703r1"></script>
-  <script src="app/map-detail.js?build=1711overlay10"></script>
+  <script src="app/map-detail.js?build=1711maptpl1"></script>
   <script src="app/mod-library.js?build=1711compat2"></script>
   <script src="app/mod-launch.js?build=1711compat3"></script>
   <script src="app/mod-manager.js?build=1711compat4"></script>
-  <script src="app/main.js?build=1711overlay10"></script>
+  <script src="app/main.js?build=1711maptpl1"></script>
   <script src="app/map-image-export.js?build=1703r1"></script>
   <script src="app/map-layer-export.js?build=1703r1"></script>
-  <script src="app/export-studio.js?build=1711overlay10"></script>
+  <script src="app/export-studio.js?build=1711maptpl1"></script>
   <script src="app/left-dock.js?build=1703r1"></script>
-<script src="../app/engine-bridge.js?v=1711overlay10"></script>
+<script src="../app/engine-bridge.js?v=1711maptpl1"></script>
 </body>
 </html>

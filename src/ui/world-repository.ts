@@ -168,6 +168,7 @@ interface WorldRepositoryScope {
     AndroidWorldData?: unknown;
     WorldStore?: { isNative?():boolean; openDb(name: string, version: number, store: string): Promise<IDBDatabase> };
     WorldAssets?: { get(hash: string): Promise<Blob> };
+    MapLib?: { assetHashes?(): string[] };
     WorldRepository?: WorldRepositoryApi;
 }
 
@@ -299,6 +300,9 @@ interface WorldRepositoryScope {
         for (const rec of otherRecords) {
             for (const h of collectAssetHashes(rec)) assetUse.set(h, (assetUse.get(h) ?? 0) + 1);
             for (const id of collectPhotoIds(rec)) photoUse.set(id, (photoUse.get(id) ?? 0) + 1);
+        }
+        if (G.MapLib && typeof G.MapLib.assetHashes === 'function') {
+            for (const h of G.MapLib.assetHashes()) assetUse.set(h, (assetUse.get(h) ?? 0) + 1);
         }
         const assets = new Set<string>();
         const photos = new Set<string>();
@@ -977,6 +981,9 @@ interface WorldRepositoryScope {
             for (const h of collectAssetHashes(rec)) usedAssets.add(h);
             for (const id of collectPhotoIds(rec)) usedPhotos.add(id);
             for (const id of collectDraftIds(rec, draftLinks)) usedDrafts.add(id);
+        }
+        if (G.MapLib && typeof G.MapLib.assetHashes === 'function') {
+            for (const h of G.MapLib.assetHashes()) usedAssets.add(h);
         }
         const contentSet = new Set<string>();
         const photoSet = new Set<string>();

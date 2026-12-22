@@ -205,14 +205,248 @@
         wonderSurvival: [['low', '多毁于历史', '劫难频繁，遗址众多'], ['normal', '默认', '约半数留存至今（默认）'], ['high', '多数留存', '更多古构完好传世']],
         wonderMyth:     [['realistic', '写实', '纯史实考据句式'], ['legend', '传说', '写实原型配民间志异传说（默认）'], ['fantasy', '奇幻', '开放浮空城与神异词条']]
     };
-    function normalizePoi(p: any) {
+    interface MapTemplateCustomEntry {
+        on?: boolean;
+        v?: Record<string, number>;
+    }
+    interface MapTemplateAssetRef {
+        hash: string;
+        name: string;
+        mime: string;
+        byteLength: number;
+    }
+    interface MapTemplateDef {
+        id: string;
+        name: string;
+        label?: string;
+        desc?: string;
+        kind: 'surveyed' | 'heightmap' | 'procedural';
+        builtin?: boolean;
+        hasAmericas?: boolean;
+        thumb?: string;
+        res: number;
+        fixed: Record<string, string>;
+        custom?: Record<string, MapTemplateCustomEntry>;
+        climateCustom?: boolean;
+        tempBias?: number;
+        moisture?: number;
+        surveyedAsset?: MapTemplateAssetRef;
+        terrainInput?: Record<string, unknown>;
+        terrainSeed?: number;
+        tv?: number;
+        sv?: number;
+        cv?: number;
+        terrainRoll?: number;
+        rivers?: unknown[];
+    }
+    function normalizePoi(p: Record<string, unknown> | null | undefined) {
         const o = { ...POI_DEFAULTS };
         if (p && typeof p === 'object') {
             for (const k of Object.keys(POI_DEFAULTS)) {
-                if (POI_OPTS[k].some(x => x[0] === p[k])) o[k] = p[k];
+                const v = p[k];
+                if (typeof v === 'string' && POI_OPTS[k].some(x => x[0] === v)) o[k] = v;
             }
         }
         return o;
+    }
+    const GEO_KEYS: readonly string[] = ['north', 'south', 'star', 'radius', 'day', 'spin', 'orbit', 'moons', 'plates', 'land', 'structure', 'coast', 'interior', 'climate', 'lakes'];
+    const MAP_TEMPLATES: Record<string, MapTemplateDef> = {
+        earth: {
+            id: 'earth',
+            name: '地球',
+            label: '地球（预制实测底图）',
+            desc: '锁定地球实测海陆轮廓、高程、52 块板块、河湖水系及类地天文气候参数；人文、军事、历史与魔法正常编辑。',
+            kind: 'surveyed',
+            builtin: true,
+            hasAmericas: true,
+            thumb: 'data/earth/earth-thumb.png',
+            res: 2176,
+            fixed: {
+                north: 'ocean',
+                south: 'separate',
+                star: '1361',
+                radius: '6371',
+                day: '24',
+                spin: 'pro',
+                orbit: 'earth',
+                moons: 'one',
+                plates: 'earth',
+                land: '0.29',
+                structure: 'B',
+                coast: 'B',
+                interior: 'B',
+                climate: 'A',
+                lakes: 'B'
+            }
+        }
+    };
+    const TPL_KINDS: readonly string[] = ['surveyed', 'heightmap', 'procedural'];
+    const TPL_ID_RE = /^[a-z0-9_-]{1,48}$/;
+    const cloneJson = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+    function getTemplate(id: unknown): MapTemplateDef | null {
+        if (typeof id !== 'string' || !id) return null;
+        if (Object.hasOwn(MAP_TEMPLATES, id)) return MAP_TEMPLATES[id];
+        return (G.MapLib?.get?.(id) as MapTemplateDef | null | undefined) || null;
+    }
+    function allTemplates(): MapTemplateDef[] {
+        if (G.MapLib?.list) return G.MapLib.list() as MapTemplateDef[];
+        return Object.values(MAP_TEMPLATES);
+    }
+    function enabledTemplates(): MapTemplateDef[] {
+        if (G.MapLib?.enabledList) return G.MapLib.enabledList() as MapTemplateDef[];
+        return Object.values(MAP_TEMPLATES);
+    }
+    function validateTemplateMeta(meta: unknown): MapTemplateDef | null {
+        if (!meta || typeof meta !== 'object' || Array.isArray(meta)) return null;
+        const m = meta as Partial<MapTemplateDef>;
+        if (!TPL_ID_RE.test(m.id || '') || typeof m.name !== 'string' || !m.name.trim() || m.name.length > 60) return null;
+        if (typeof m.kind !== 'string' || !TPL_KINDS.includes(m.kind) || typeof m.res !== 'number' || !GRID_WIDTHS.includes(m.res)) return null;
+        if (!m.fixed || typeof m.fixed !== 'object' || Array.isArray(m.fixed)) return null;
+        for (const [k, v] of Object.entries(m.fixed)) {
+            const q = Q.find(x => x.id === k);
+            if (!q || (!GEO_KEYS.includes(k) && k !== 'newWorld') || !q.o.some(x => x[0] === v)) return null;
+        }
+        if (m.kind === 'surveyed' && m.id !== 'earth') {
+            const a = m.surveyedAsset;
+            if (!a || !/^[a-f0-9]{64}$/.test(a.hash || '') || a.mime !== 'application/octet-stream' || !Number.isInteger(a.byteLength) || a.byteLength < 64 || a.byteLength > 128 * 1024 * 1024) return null;
+        }
+        if (m.kind === 'procedural') {
+            if (typeof m.terrainSeed !== 'number' || !Number.isInteger(m.terrainSeed) || m.terrainSeed < -2147483648 || m.terrainSeed > 2147483647) return null;
+        }
+        if (m.kind === 'heightmap' && m.terrainSeed !== undefined) {
+            if (typeof m.terrainSeed !== 'number' || !Number.isInteger(m.terrainSeed) || m.terrainSeed < -2147483648 || m.terrainSeed > 2147483647) return null;
+        }
+        if (m.terrainRoll !== undefined && (typeof m.terrainRoll !== 'number' || !Number.isInteger(m.terrainRoll) || m.terrainRoll < 0 || m.terrainRoll > 9999)) return null;
+        if (m.climateCustom && (!Number.isFinite(Number(m.tempBias)) || Number(m.tempBias) < -15 || Number(m.tempBias) > 15 || !Number.isFinite(Number(m.moisture)) || Number(m.moisture) < 0.2 || Number(m.moisture) > 3)) return null;
+        if (m.rivers !== undefined) {
+            try { validateRivers(m.rivers); } catch { return null; }
+        }
+        return m as MapTemplateDef;
+    }
+    function templateSnapshot(tpl: MapTemplateDef | null | undefined): MapTemplateDef | undefined {
+        if (!tpl || tpl.builtin) return undefined;
+        const snap: MapTemplateDef = {
+            id: tpl.id,
+            name: tpl.name,
+            label: tpl.label || tpl.name,
+            desc: tpl.desc || '',
+            kind: tpl.kind,
+            res: tpl.res,
+            fixed: cloneJson(tpl.fixed)
+        };
+        if (tpl.hasAmericas) snap.hasAmericas = true;
+        if (tpl.custom && Object.keys(tpl.custom).length) snap.custom = cloneJson(tpl.custom);
+        if (tpl.climateCustom) {
+            snap.climateCustom = true;
+            snap.tempBias = Number(tpl.tempBias);
+            snap.moisture = Number(tpl.moisture);
+        }
+        if (tpl.kind === 'surveyed' && tpl.surveyedAsset) snap.surveyedAsset = cloneJson(tpl.surveyedAsset);
+        if (tpl.kind === 'heightmap') {
+            if (typeof tpl.terrainSeed === 'number' && Number.isInteger(tpl.terrainSeed)) snap.terrainSeed = tpl.terrainSeed;
+            if (tpl.terrainInput) snap.terrainInput = cloneJson(tpl.terrainInput);
+        }
+        if (tpl.kind === 'procedural') {
+            if (typeof tpl.terrainSeed === 'number' && Number.isInteger(tpl.terrainSeed)) snap.terrainSeed = tpl.terrainSeed;
+            if (tpl.tv) snap.tv = tpl.tv;
+            if (tpl.sv) snap.sv = tpl.sv;
+            if (tpl.cv) snap.cv = tpl.cv;
+            if (tpl.terrainRoll && tpl.terrainRoll > 0) snap.terrainRoll = tpl.terrainRoll;
+            if (tpl.rivers?.length) snap.rivers = cloneJson(tpl.rivers);
+        }
+        return snap;
+    }
+    function templateOf(st: { mapTemplate?: unknown; mapTemplateMeta?: unknown } | null | undefined): MapTemplateDef | null {
+        if (!st || typeof st.mapTemplate !== 'string') return null;
+        const live = getTemplate(st.mapTemplate);
+        if (live) return live;
+        if (st.mapTemplateMeta && typeof st.mapTemplateMeta === 'object' && (st.mapTemplateMeta as { id?: unknown }).id === st.mapTemplate)
+            return validateTemplateMeta(st.mapTemplateMeta);
+        return null;
+    }
+    const usesTemplate = (st: { mapTemplate?: unknown; mapTemplateMeta?: unknown } | null | undefined): boolean => !!templateOf(st);
+    const usesSurveyed = (st: { earthReference?: unknown; mapTemplate?: unknown; mapTemplateMeta?: unknown } | null | undefined): boolean => st?.earthReference === true || templateOf(st)?.kind === 'surveyed';
+    const usesEarth = (st: { earthReference?: unknown; mapTemplate?: unknown; mapTemplateMeta?: unknown } | null | undefined): boolean => usesSurveyed(st);
+    const usesAmericas = (st: { earthReference?: unknown; mapTemplate?: unknown; mapTemplateMeta?: unknown } | null | undefined): boolean => st?.earthReference === true || templateOf(st)?.hasAmericas === true;
+    const isFixedGeo = (st: { earthReference?: unknown; mapTemplate?: unknown; mapTemplateMeta?: unknown } | null | undefined): boolean => st?.earthReference === true || usesTemplate(st);
+    const templateFields = (st: { mapTemplate?: unknown; mapTemplateMeta?: unknown } | null | undefined): Set<string> => new Set(Object.keys(templateOf(st)?.fixed || {}));
+    function sameCustomEntry(a: MapTemplateCustomEntry | undefined, b: MapTemplateCustomEntry | undefined): boolean {
+        const aOn = !!a?.on, bOn = !!b?.on;
+        if (aOn !== bOn) return false;
+        if (!aOn) return true;
+        const av = a?.v || {}, bv = b?.v || {}, keys = new Set([...Object.keys(av), ...Object.keys(bv)]);
+        for (const k of keys) if (Number(av[k]) !== Number(bv[k])) return false;
+        return true;
+    }
+    function pinTemplateGeography<T extends Record<string, unknown>>(st: T): T {
+        const tpl = templateOf(st);
+        if (!tpl) return st;
+        const s: Record<string, unknown> = st;
+        s['res'] = tpl.res;
+        const aObj = (s['a'] || (s['a'] = {})) as Record<string, string>;
+        const cuObj = (s['custom'] || (s['custom'] = {})) as Record<string, MapTemplateCustomEntry>;
+        for (const [k, v] of Object.entries(tpl.fixed)) {
+            aObj[k] = v;
+            if (tpl.custom?.[k]?.on) cuObj[k] = cloneJson(tpl.custom[k]);
+            else delete cuObj[k];
+        }
+        if ('climate' in tpl.fixed) {
+            s['climateCustom'] = !!tpl.climateCustom;
+            if (tpl.climateCustom) {
+                s['tempBias'] = Number(tpl.tempBias);
+                s['moisture'] = Number(tpl.moisture);
+            } else {
+                const [tb, mo] = CLIMATE[tpl.fixed['climate']];
+                s['tempBias'] = tb;
+                s['moisture'] = mo;
+            }
+        }
+        if (tpl.kind === 'heightmap') {
+            if (tpl.terrainInput) s['terrainInput'] = cloneJson(tpl.terrainInput);
+            delete s['rivers'];
+        } else if (tpl.kind === 'procedural') {
+            delete s['terrainInput'];
+            if (tpl.tv) s['tv'] = tpl.tv;
+            if (tpl.sv) s['sv'] = tpl.sv;
+            if (tpl.cv) s['cv'] = tpl.cv;
+            if (tpl.rivers?.length) s['rivers'] = cloneJson(tpl.rivers);
+            else delete s['rivers'];
+        } else {
+            delete s['terrainInput'];
+            delete s['rivers'];
+        }
+        if (tpl.builtin) delete s['mapTemplateMeta'];
+        else s['mapTemplateMeta'] = templateSnapshot(tpl);
+        const rolls = s['rolls'] as Record<string, unknown> | undefined;
+        if (rolls) delete rolls['t'];
+        const solo = s['soloRolls'] as Record<string, unknown> | undefined;
+        if (solo) delete solo['plates'];
+        const magic = s['magic'] as Record<string, unknown> | undefined;
+        if (magic) {
+            magic['terrain'] = false;
+            delete magic['places'];
+        }
+        return st;
+    }
+    function applyTemplate<T extends Record<string, unknown>>(st: T, id: string | null | undefined): T {
+        const s: Record<string, unknown> = st;
+        if (!id) {
+            if (s['mapTemplate']) {
+                delete s['terrainInput'];
+                delete s['rivers'];
+            }
+            delete s['mapTemplate'];
+            delete s['templateId'];
+            delete s['mapTemplateMeta'];
+            return st;
+        }
+        const tpl = getTemplate(id);
+        if (!tpl) throw new Error('未知地图模板：' + id);
+        s['mapTemplate'] = tpl.id;
+        if (typeof s['templateId'] !== 'string' || !/^[a-f0-9]{16}$/.test(s['templateId'])) {
+            s['templateId'] = Array.from(crypto.getRandomValues(new Uint8Array(8)), n => n.toString(16).padStart(2, '0')).join('');
+        }
+        return pinTemplateGeography(st);
     }
     function defaults() {
         const a: Record<string, string> = {};
@@ -329,8 +563,19 @@
             throw new Error('气候规则版本无效');
         if (st.hv !== undefined && (!Number.isInteger(st.hv) || st.hv < HISTORY_V_MIN || st.hv > HISTORY_V))
             throw new Error('历史规则版本无效');
-        if (st.earthReference === true && (st.res !== 2176 || st.terrainInput || st.rivers?.length || st.soloRolls?.plates))
-            throw new Error('个人地球必须使用完整的实测地形、板块和河湖');
+        if (st.mapTemplate !== undefined) {
+            const tpl = templateOf(st);
+            if (!tpl || typeof st.templateId !== 'string' || !/^[a-f0-9]{16}$/.test(st.templateId) || st.res !== tpl.res || st.earthReference || st.rolls?.t || st.soloRolls?.plates || st.magic?.terrain ||
+                ('climate' in tpl.fixed && (!!st.climateCustom !== !!tpl.climateCustom || (tpl.climateCustom && (Number(st.tempBias) !== Number(tpl.tempBias) || Number(st.moisture) !== Number(tpl.moisture))))) ||
+                Object.entries(tpl.fixed).some(([k, v]) => st.a[k] !== v || !sameCustomEntry(st.custom?.[k], tpl.custom?.[k])))
+                throw new Error('固定地图模板设置与地理参数冲突');
+            if (tpl.kind === 'heightmap' && !st.terrainInput)
+                throw new Error('图纸地图模板缺少高度图底图');
+            if (tpl.kind === 'procedural' && st.terrainInput)
+                throw new Error('程序地形模板不能附带图纸输入');
+        }
+        if (usesSurveyed(st) && (st.res !== (templateOf(st)?.res || 2176) || st.terrainInput || st.rivers?.length || st.soloRolls?.plates))
+            throw new Error('实测底图必须使用完整的实测地形、板块和河湖');
         if (st.rivers !== undefined)
             validateRivers(st.rivers);
         if (st.climateCustom !== undefined && typeof st.climateCustom !== 'boolean')
@@ -403,7 +648,7 @@
                 throw new Error('世界创作重算设置无效');
             if (c.partial !== undefined && c.partial !== true)
                 throw new Error('世界创作重摇设置无效');
-            if (!st.terrainInput && st.earthReference !== true)
+            if (!st.terrainInput && !usesSurveyed(st) && !usesTemplate(st))
                 throw new Error('世界创作底稿缺少地形');
         }
         if (st.humanEdit !== undefined) {
@@ -464,9 +709,13 @@
             G.MilitarySettings.randomize(st);
         if (st.magic)
             G.MagicSettings.randomize(st);
+        if (usesTemplate(st))
+            pinTemplateGeography(st);
         return st;
     }
     function toCfg(st: any) {
+        if (usesTemplate(st))
+            pinTemplateGeography(st);
         const a = st.a, rnd = mulberry(st.seed ^ 0x5bd1e995);
         const idx = (id: string) => ({ A: 0, B: 1, C: 2, D: 3, E: 4 } as Record<string, number>)[a[id]];
         const era = idx('era');
@@ -490,7 +739,7 @@
             flux: +a.star, radius: +a.radius, day: +a.day,
             retro: a.spin === 'retro' || (a.spin === 'random' && rnd() < 0.5),
             yearDays: orbit[0], tilt: orbit[1], moons: a.moons,
-            plates: a.plates === 'earth' ? (st.earthReference ? 52 : 14) : +a.plates,
+            plates: a.plates === 'earth' ? (usesSurveyed(st) ? 52 : 14) : +a.plates,
             activity: ({ 8: 0.78, 14: 1, 20: 1.25, earth: 1 } as Record<string, number>)[a.plates],
             land: +a.land, cores: ({ A: [3, 5], B: [6, 8], C: [9, 12] } as Record<string, number[]>)[a.structure], coreSpread: ({ A: 62, B: 100, C: 160 } as Record<string, number>)[a.structure],
             coast: idx('coast'), interior: idx('interior'), structIdx: idx('structure'),
@@ -502,12 +751,21 @@
             tempBias: st.climateCustom ? +st.tempBias : cl[0], moisture: st.climateCustom ? +st.moisture : cl[1],
             lakeFactor: ({ A: 0.45, B: 1, C: 2.2 } as Record<string, number>)[a.lakes || 'B'],
             newWorld: a.newWorld === 'yes' ? true : a.newWorld === 'no' ? false : 'random',
-            rolls: rollsOf(st), soloRolls: soloRollsOf(st), soilV: st.sv >= 1 ? st.sv : 0, climateV: st.cv || 1, histV: st.earthReference === true ? HISTORY_V : st.hv >= 2 ? st.hv : 0,
+            rolls: rollsOf(st), soloRolls: soloRollsOf(st), soilV: st.sv >= 1 ? st.sv : 0, climateV: st.cv || 1, histV: usesSurveyed(st) ? HISTORY_V : st.hv >= 2 ? st.hv : 0,
             ...normalizePoi(st.poi)
         };
-        if (st.earthReference === true) out.earthReference = true;
+        const tpl = templateOf(st);
+        const surveyed = usesSurveyed(st);
+        if (tpl) out.fixedTemplate = true;
+        if (surveyed) out.earthReference = true;
+        if (surveyed) out.earthAmericas = usesAmericas(st);
+        if (tpl && typeof tpl.terrainSeed === 'number' && Number.isInteger(tpl.terrainSeed)) {
+            out.terrainSeed = tpl.terrainSeed;
+            if (tpl.terrainRoll && tpl.terrainRoll > 0) out.terrainRoll = tpl.terrainRoll;
+        }
+        if (usesAmericas(st) && !st.earthReference && out.newWorld === 'random') out.newWorld = mulberry(st.seed ^ 413825291)() < 0.5;
         if (st.codeMount) out.codeKey = st.codeMount.codeKey;
-        if (!st.earthReference && Array.isArray(st.rivers) && st.rivers.length)
+        if (!surveyed && Array.isArray(st.rivers) && st.rivers.length)
             out.riverEdits = st.rivers;
         // 文化库快照（所选内置库 id + 自定义库内容）
         if (st.libs) {
@@ -532,7 +790,7 @@
         out.flux = pick(cu('star', 'solarConstantWm2'), out.flux);
         out.radius = pick(cu('radius', 'radiusKm'), out.radius);
         // 网格精度由星球大小决定：每格约 18.5 km（与原版类地星球 2176 格一致），宽度取 544 的整数倍
-        out.creationTerrain = !!(st.creation && st.terrainInput); // 地形来自世界编辑器：水系按程序地形的规则处理小洼（不留断头河）
+        out.creationTerrain = !!(st.creation && st.terrainInput && !usesTemplate(st)); // 地形来自世界编辑器：水系按程序地形的规则处理小洼（不留断头河）
         out.W = st.res || gridFor(out.radius);
         out.H = out.W / 2;
         out.day = pick(cu('day', 'rotationPeriodHours'), out.day);
@@ -588,14 +846,25 @@
     function libraryDigest(st: any) {
         if (!st.libs && !st.rlibs && !st.slibs && st.requiresLibraries)
             return st.requiresLibraries;
-        function stable(value: any): string {
+        function stable(value: unknown): string {
             if (Array.isArray(value))
                 return '[' + value.map(stable).join(',') + ']';
-            if (value && typeof value === 'object')
-                return '{' + Object.keys(value).sort().filter(k => value[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(value[k])).join(',') + '}';
+            if (value && typeof value === 'object') {
+                const rec = value as Record<string, unknown>;
+                return '{' + Object.keys(rec).sort().filter(k => rec[k] !== undefined).map(k => JSON.stringify(k) + ':' + stable(rec[k])).join(',') + '}';
+            }
             return JSON.stringify(value === undefined ? null : value);
         }
-        const data = stable({ ...(st.modSnapshot?.length ? { modSnapshot: st.modSnapshot } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
+        const tpl = templateOf(st);
+        const tplDigest = tpl ? {
+            id: tpl.id,
+            kind: tpl.kind,
+            res: tpl.res,
+            ...(tpl.surveyedAsset ? { surveyed: tpl.surveyedAsset.hash } : {}),
+            ...(typeof tpl.terrainSeed === 'number' && Number.isInteger(tpl.terrainSeed) ? { terrainSeed: tpl.terrainSeed } : {}),
+            ...(tpl.terrainRoll && tpl.terrainRoll > 0 ? { terrainRoll: tpl.terrainRoll } : {})
+        } : null;
+        const data = stable({ ...(st.modSnapshot?.length ? { modSnapshot: st.modSnapshot } : {}), ...(tplDigest ? { mapTemplate: tplDigest } : {}), engine: VERSION, rules: G.HumanRules.VERSION, libs: st.libs || null, rlibs: st.rlibs || null, slibs: st.slibs || null, ...(st.rivers?.length ? { rivers: st.rivers } : {}), terrain: st.terrainInput || null, creation: st.creation ? { pack: st.creation.pack.hash, rev: st.creation.rev, ...(st.creation.recomputeAutoHuman ? { recomputeAutoHuman: true } : {}), ...(st.creation.partial ? { partial: true } : {}) } : null, ...(st.humanEdit ? { humanEdit: { pack: st.humanEdit.pack.hash, rev: st.humanEdit.rev, ...(st.humanEdit.partial ? { partial: true } : {}) } } : {}), military: G.Military.validateRules(st.militaryRules) });
         let a = 2166136261, b = 2246822519;
         for (let i = 0; i < data.length; i++) {
             const n = data.charCodeAt(i);
@@ -629,6 +898,8 @@
         const popTag = st.popMode === 'range' ? (() => { const [lo, hi] = popRangeBounds(st); return `p${lo}-${hi}`; })() : '';
         const x = [cj ? 'u' + encodeURIComponent(cj) : '', popTag, st.climateCustom ? `c${st.tempBias}_${st.moisture}` : '', (r => Object.keys(r).length ? 'g' + ROLL_KEYS.filter(k => k !== 'm' || r['m']).map(k => r[k] || 0).join('-') : '')(rollsOf(st)), (sr => Object.keys(sr).length ? 'm' + Object.entries(sr).map(([k, v]) => k + ':' + v).join(',') : '')(soloRollsOf(st)), poiTag].filter(Boolean).join('~');
         const q = new URLSearchParams({ w: ans, s: st.seed });
+        if (st.mapTemplate)
+            q.set('tpl', st.templateId ? `${st.mapTemplate}.${st.templateId}` : st.mapTemplate);
         if (st.res)
             q.set('r', st.res);
         if (st.tv >= 2)
@@ -699,6 +970,14 @@
             if (!GRID_WIDTHS.includes(r))
                 return null;
             st.res = r;
+        }
+        if (q.has('tpl')) {
+            const [tplId, lockId] = String(q.get('tpl') || '').split('.');
+            const tpl = getTemplate(tplId);
+            if (!tpl || st.res !== tpl.res || !/^[a-f0-9]{16}$/.test(lockId || ''))
+                return null;
+            st.mapTemplate = tpl.id;
+            st.templateId = lockId;
         }
         st.requiresLibraries = digest;
         if (q.has('code')) {
@@ -786,10 +1065,21 @@
                 st.poi = normalizePoi({ workScale: ws, wonderDensity: wd, wonderSurvival: wsv, wonderMyth: wm });
             }
         }
+        if (st.mapTemplate) {
+            const tpl = templateOf(st);
+            if (!tpl || st.rolls?.t || st.soloRolls?.plates || st.magic?.terrain ||
+                ('climate' in tpl.fixed && (!!st.climateCustom !== !!tpl.climateCustom || (tpl.climateCustom && (Number(st.tempBias) !== Number(tpl.tempBias) || Number(st.moisture) !== Number(tpl.moisture))))) ||
+                Object.entries(tpl.fixed).some(([k, v]) => st.a[k] !== v || !sameCustomEntry(st.custom?.[k], tpl.custom?.[k])))
+                return null;
+            if (tpl.kind === 'heightmap' && tpl.terrainInput)
+                st.terrainInput = cloneJson(tpl.terrainInput);
+            if (!tpl.builtin)
+                st.mapTemplateMeta = templateSnapshot(tpl);
+        }
         return st;
     }
     // 选项查找：含只为旧存档保留的档位（问卷只显示 q.o）
     function optOf(q: {o:string[][]}, v: string) { return q.o.find((x: string[]) => x[0] === v) || null; }
     // 用旧存档的设置重新打开问卷时，把旧档位换成新问卷里对应的档位（重新推演会生成新世界，原存档不变）
-    G.Config = { isPersonalEarthSlot, validateCodeMount, TERRAIN_V, SOIL_V, CLIMATE_V, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, tileKey, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
+    G.Config = { GEO_KEYS, MAP_TEMPLATES, getTemplate, allTemplates, enabledTemplates, validateTemplateMeta, templateSnapshot, templateOf, usesTemplate, usesSurveyed, usesEarth, usesAmericas, isFixedGeo, templateFields, applyTemplate, pinTemplateGeography, isPersonalEarthSlot, validateCodeMount, TERRAIN_V, TERRAIN_VERSIONS, SOIL_V, SOIL_VERSIONS, CLIMATE_V, CLIMATE_VERSIONS, HISTORY_V, HISTORY_V_MIN, POI_DEFAULTS, POI_OPTS, normalizePoi, validateRivers, optOf, ROLL_KEYS, SOLO_ROLL_TOPICS, rollsOf, soloRollsOf, Q, PAGES, CUSTOM, HINTS, hintOf, VERSION, APP_VERSION, verOf, verCmp, validateState, defaults, randomize, toCfg, encode, decode, tileKey, ERA_RANGE, AGE, ageLabel, CLIMATE, GRID_WIDTHS, gridFor, gridOf };
 })(window);

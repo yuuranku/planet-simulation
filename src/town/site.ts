@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711overlay10', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711maptpl1', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
@@ -564,7 +564,7 @@
   function bindCostKernelFallback() {
     costKernel = null;
   }
-  function buildCost(site: any, p: any, forBuild: any) {
+  function buildCost(site: any, p: any, forBuild?: boolean) {
     if (costKernel && typeof costKernel.cost_prepare === 'function') {
       const n = site.n, N = n * n, fine = site.fine;
       const isU8 = (a: unknown) => ArrayBuffer.isView(a) && (a as { BYTES_PER_ELEMENT?: unknown }).BYTES_PER_ELEMENT === 1;

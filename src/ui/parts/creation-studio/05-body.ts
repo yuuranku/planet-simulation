@@ -284,33 +284,43 @@
             busy(null);
         }
     }
-    async function callWithNature(type: any, payload: any) {
+    async function callWithNature(type: string, payload: any) {
         const state = S, d = state.doc, rev = d.terrainRev, config = C.natureConfigKey(payload.cfg);
         const assertCurrent = () => {
             if (!on || S !== state || d.terrainRev !== rev || C.natureConfigKey(cfgFor(d)) !== config)
                 throw Error('地形或世界设置已变化，请按当前地图重新操作');
         };
-        let response = await app.call(type, payload);
+        const send = async (input: any) => {
+            if (input.blankEarth) {
+                const earthReference = state.earthSurvey || await G.MapLib.loadSurveyed(d.baseState);
+                assertCurrent();
+                return app.call(type, { ...input, earthReference });
+            }
+            return app.call(type, input);
+        };
+        let response = await send(payload);
         assertCurrent();
         if (response.needsTerrain) {
             // A worker restart or a world commit can retire a reference. Rebind once
             // using this session's validated original world or authored physical grid.
             state.natureBinding = null;
             const { natureKey, useCurrentNature, ...request } = payload;
-            response = await app.call(type, { ...request, ...humanTerrainInput(d, true) });
+            response = await send({ ...request, ...humanTerrainInput(d, true) });
             assertCurrent();
         }
         if (response.natureRef)
             state.natureBinding = { ...response.natureRef, rev, config, rivers: riverKey(d), base: state.baseDoc, full: state.full?.full };
         return response;
     }
-    function humanTerrainInput(d: any, fullInput: any = false) {
-        if(magicChanged(d))return {bindNature:true,heightmap:publicationTerrain(d)};
+    function humanTerrainInput(d: any, fullInput = false) {
+        if (magicChanged(d) && !geoLocked()) return { bindNature: true, heightmap: publicationTerrain(d) };
         const ref = S.natureBinding;
         // 绑定的水系是按当时的手绘河流算的：河流改了（加河、拖节点、改段宽）就要重算，不能沿用
         if (!fullInput && ref && d.terrain === S.doc.terrain && ref.rev === d.terrainRev && ref.rivers === riverKey(d) && ref.base === S.baseDoc &&
             ref.full === S.full?.full && ref.config === C.natureConfigKey(cfgFor(d)))
             return { bindNature: true, natureKey: ref.key, useCurrentNature: ref.current };
+        if (G.Config.usesSurveyed(d.baseState) && !d.baseState?.earthReference && (!S.follow || magicChanged(d)))
+            return { bindNature: true, blankEarth: true };
         const base = S.baseDoc;
         if (S.follow && base && S.full && !terrainDiffers(d, S.baseT, base) &&
             !d.coastStrength.some((v: any, i: any) => v !== base.coastStrength[i] || d.reliefStrength[i] !== base.reliefStrength[i] ||
@@ -891,7 +901,7 @@
             return;
         }
         const terrainChanged = terrainDiffers(d, S.baseT, S.baseDoc);
-        if (terrainChanged && app.isBuiltinEarth()) { toast('地球存档只接受人文修改'); return; }
+        if (terrainChanged && geoLocked()) { toast('固定地图模板存档只接受人文修改'); return; }
         S.applying = true;
         busy(terrainChanged ? '正在保存地形…' : '正在应用人文修改…');
         renderTools();
@@ -1157,11 +1167,11 @@
         <div class="st-publish-body"><fieldset class="st-build-modes"><legend>生成方式</legend>
           <label><input type="radio" name="stBuildMode" value="authored" ${d.buildMode === 'authored' ? 'checked' : ''}><span><b>按当前编辑生成</b><small>保留已画的湖岸、人文范围、城市和道路。未画的人文区域保持空白，历史年表从空白开始。</small></span></label>
           <label><input type="radio" name="stBuildMode" value="complete" ${d.buildMode !== 'authored' ? 'checked' : ''}><span><b>填充所有细节</b><small>保留手绘设定，在适宜的空白地区补全国家、省份、城市与交通，再推演完整历史。</small></span></label>
-        </fieldset><p>两种方式都按当前地形计算气候、河流和湖泊。开启魔法地貌可能改变海陆轮廓。${rebuilding ? '生成成功后更新这张地图。' : ''}</p>
+        </fieldset><p>${G.Config.isFixedGeo(state) ? '地图模板地理已锁定：两种方式都会保留模板的海陆、地形、板块与河湖水系。' : '两种方式都按当前地形计算气候、河流和湖泊。开启魔法地貌可能改变海陆轮廓。'}${rebuilding ? '生成成功后更新这张地图。' : ''}</p>
         <details><summary>文明、军事与魔法设置</summary><div class="st-civilization wiz"></div></details></div>
         <div class="st-row"><button type="button" class="btn ghost" data-r="0">取消</button><button type="button" class="btn primary" data-r="1">${rebuilding ? '重新推演并保存' : '生成世界'}</button></div></div>`;
             G.Wizard.editCivilization(modal.querySelector('.st-civilization'), state);
-            const finish = (apply: any) => {
+            const finish = (apply: boolean) => {
                 const result = apply ? { state, mode: modal.querySelector('input[name="stBuildMode"]:checked').value } : null;
                 modal.hidden = true;
                 modal.onclick = null;
@@ -1276,13 +1286,18 @@
                 throw new Error('仍有失效路线，请先重算自动交通或删除失效路线。');
             busy('正在保存创作底稿…');
             const st = baseState(d), rev = (S.follow && app.state?.creation?.rev || 0) + 1;
-            const hm = st.earthReference ? null : publicationTerrain(d);
+            if (G.Config.usesTemplate(st))
+                G.Config.pinTemplateGeography(st);
+            const isTpl = G.Config.usesTemplate(st);
+            const isSurveyed = G.Config.usesSurveyed(st);
+            const hm = (isSurveyed || isTpl) ? null : publicationTerrain(d);
             if (hm) {
                 const png = G.PngDecoder.encodeHeightmap(hm.width, hm.height, hm.gray);
                 const asset = await G.WorldAssets.put(new File([png], `${d.name}·地形.png`, { type: 'image/png' }));
                 st.terrainInput = C.heightmapManifest(hm, asset);
             }
-            const packBytes = await gzip(C.pack(publication, hm?.elev, hm?.outlineLakes)), pack = await G.WorldAssets.put(new File([packBytes], `${d.name}.creation`, { type: 'application/octet-stream' }));
+            const publishedDoc = (isSurveyed || isTpl) && !st.earthReference ? { ...publication, generatedElevation: undefined, generatedLakes: undefined } : publication;
+            const packBytes = await gzip(C.pack(publishedDoc, hm?.elev, hm?.outlineLakes)), pack = await G.WorldAssets.put(new File([packBytes], `${d.name}.creation`, { type: 'application/octet-stream' }));
             delete st.humanEdit;
             st.sv = G.Config.SOIL_V; st.hv = G.Config.HISTORY_V; // 重新推演历史的世界用最新的土壤与历史规则
             st.creation = { version: 1, draft: d.id, name: d.name, rev, at: Date.now(), ...(d.buildMode ? { buildMode: d.buildMode } : {}), recomputeAutoHuman, pack: { hash: pack.hash, name: pack.name, mime: pack.mime, byteLength: pack.byteLength } };

@@ -35,11 +35,13 @@
         }
         const code = record.state?.codeMount;
         const mods = [snapshot,code?.packages].flatMap(list => Array.isArray(list) ? list.map(m=>m?.id+'@'+m?.version) : []);
-        return { key, name, updated, thumb, summary, builtin, theme, mods, code:!!code, recovery:!!window.WorldRepository?.pendingLayout?.(key),seed:record.state?.seed };
+        const tpl = window.Config?.templateOf?.(record.state);
+        return { key, name, updated, thumb, summary, builtin, theme, mods, code:!!code, recovery:!!window.WorldRepository?.pendingLayout?.(key), mapTemplate: record.state?.mapTemplate || null, mapTemplateName: tpl?.name || record.state?.mapTemplate || null, seed:record.state?.seed };
     }
     function publishWorlds() {
         send('worlds', { worlds: WorldStore.list().map(summary) });
     }
+    window.addEventListener('maplib-change', () => { if (initialized) { publishHomeInfo(); publishWorlds(); } });
     // 按默认地形风格补渲的星球纹理到了：把首页星球换上
     window.addEventListener('planet-rolls', () => { if (initialized)
         publishControls(); });
@@ -87,7 +89,7 @@
         let theme = null;
         try { theme = app.state.modSnapshot?.length ? window.ModManifest.pick(window.ModManifest.restore(app.state.modSnapshot),'ui') : null; }
         catch (err) { console.warn('无法读取模组主题', err); }
-        send('world', { importCommand, world: { preview, realms, key, name, theme, usesEarthBase: app.isBuiltinEarth(), builtin: app.isBuiltinEarth() && !app.state.codeMount, summary: byId('worldStats').textContent, seed: app.state.seed,
+        send('world', { importCommand, world: { preview, realms, key, name, theme, usesEarthBase: app.isBuiltinEarth(), builtin: app.isBuiltinEarth() && !app.state.codeMount, mapTemplate: app.state?.mapTemplate || null, mapTemplateName: window.Config?.templateOf?.(app.state)?.name || app.state?.mapTemplate || null, summary: byId('worldStats').textContent, seed: app.state.seed,
                 width: app.data.W, height: app.data.H, countries: stats.countries, provinces: stats.provinces,
                 settlements: stats.settlements, population: stats.population } });
     }
@@ -160,7 +162,7 @@
         const text = id => (byId(id)?.textContent || '').trim();
         send('homeinfo', { info: {
                 drafts: !!window.Studio?.hasDrafts,
-                counts: { library: text('homeLibCount'), religions: text('homeRelCount'), species: text('homeSpeciesCount') },
+                counts: { library: text('homeLibCount'), religions: text('homeRelCount'), species: text('homeSpeciesCount'), maps: text('homeMapsCount') },
             } });
     }
     // 库页与对话框以整页方式在首页展开；全部收起时通知外壳
@@ -187,6 +189,8 @@
             await window.RelLib.show();
         else if (target === 'species')
             window.SpeciesLib.show();
+        else if (target === 'maps')
+            window.MapLib.show();
         else if (target === 'notes')
             byId('homeNotes').click();
         else if (target === 'drafts')
@@ -272,7 +276,7 @@
         const mode = getMode();
         const editor = mode === 'edit' ? Studio._S() : null;
         const step = editor?.magicOpen ? 'magic' : editor?.step === 'people' ? editor.sub : editor?.step;
-        const draft = editor && !editor.follow ? { name: editor.doc.name, seed: editor.doc.seed } : null;
+        const draft = editor && !editor.follow ? { name: editor.doc.name, seed: editor.doc.seed, mapTemplate: editor.doc.baseState?.mapTemplate || null } : null;
         const state = { mode, step, draft, topicKey: app.topic(), season: app.season, overview: document.body.classList.contains('atlas-overview') };
         document.documentElement.dataset.shellMode = mode;
         const serial = JSON.stringify(state);

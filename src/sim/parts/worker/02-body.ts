@@ -495,7 +495,17 @@
         return joinRiverWraps({ ...R, pts: Float32Array.from(out), cells: Int32Array.from(cells), offs: Int32Array.from(no) }, Hy.riverWraps, W);
     }
     const SALT: Record<string, number> = { t: 0x51ed27, c: 0x2c9277, w: 0x6a09e6, s: 0x3c6ef3, d: 0x1f83d9, h: 0x5be0cd };
-    function stageConfig(cfg: any, k: any) {
+    function stageConfig(cfg: any, k: string) {
+        if (Number.isInteger(cfg.terrainSeed)) {
+            if (k === 't') {
+                const tRoll = cfg.terrainRoll || 0;
+                const tSeed = tRoll > 0 ? (((cfg.terrainSeed | 0) + Math.imul(tRoll | 0, 0x9e3779b1) + SALT['t']) | 0) : (cfg.terrainSeed | 0);
+                return { ...cfg, seed: tSeed };
+            }
+            if (k === 'c' && !(cfg.rolls?.c > 0)) {
+                return { ...cfg, seed: cfg.terrainSeed | 0 };
+            }
+        }
         const roll = cfg.rolls?.[k];
         if (!(roll > 0))
             return cfg;
@@ -516,7 +526,7 @@
         const countryDraft = creation?.layers.country && !creation.layers.province && creation.countries?.length
             ? { countries: creation.countries.map((c: any) => ({ creation: c.id, name: c.name })),
                 land: creation.human.land, country: creation.human.layers.country, cities: fixedCities || [] } : null;
-        const district = (k: any) => {
+        const district = (k: string) => {
             if (!creation?.layers[k])
                 return null;
             const W = P.W / 2, H = P.H / 2, src = creation.layers[k];

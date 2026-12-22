@@ -14,17 +14,17 @@
     summary: '首次推演个人地球 · 实测板块、地形与河湖',
     thumb: new URL('data/earth/earth-thumb.png', document.baseURI).href
   };
-  const matches = (value: any) => value === key;
-  async function archive() {
-    const saved = await G.WorldStore.earthArchive();
+  const matches = (value: unknown) => value === key;
+  async function archive(bundled = false) {
+    const saved = !bundled && await G.WorldStore.earthArchive();
     if (saved) return saved;
     const response = await fetch('data/earth/earth.planet.zip?build=1703r1');
     if (!response.ok) throw new Error('地球档案读取失败');
     return response.blob();
   }
   const text = (s: any) => typeof s === 'string' && s.length > 0 && s.length <= 120 && !/[<>&\u0000-\u001f]/.test(s);
-  const location = (lon: any, lat: any) => Number.isFinite(lon) && Math.abs(lon) <= 180 && Number.isFinite(lat) && Math.abs(lat) <= 90;
-  const range = (n: any, min: any, max: any) => Number.isInteger(n) && n >= min && n <= max;
+  const location = (lon: number, lat: number) => Number.isFinite(lon) && Math.abs(lon) <= 180 && Number.isFinite(lat) && Math.abs(lat) <= 90;
+  const range = (n: number, min: number, max: number) => Number.isInteger(n) && n >= min && n <= max;
   function vector(coords: any, stride: any, n = stride) {
     return Array.isArray(coords) && coords.length >= n && coords.length % stride === 0 &&
       coords.every((v, i) => Number.isFinite(v) && (i % stride > 1 || Math.abs(v) <= (i % stride ? 90 : 180)));
@@ -88,8 +88,8 @@
     delete plate.plate;
     return { width, height, identity: Object.keys(manifest.layers).sort().map(id => manifest.layers[id]).join('.'), elev, outlineLakes: lakes, shoreSubdivisions: fine, shoreline, lakeShore, relief, sourceHash: manifest.layers.elevation, plate, geo };
   }
-  async function load() {
-    const result = await G.WorldPackage.decode(await archive(), { decodeEarth: decode });
+  async function load(bundled = false) {
+    const result = await G.WorldPackage.decode(await archive(bundled), { decodeEarth: decode });
     if (!result.earthReference) throw new Error('文件不是地球基准档案');
     return result.earthReference;
   }

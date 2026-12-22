@@ -400,7 +400,7 @@
     }
     // 保留生成或导入的原始物理格，编辑用的粗格从该高程派生。
     function creationTerrain(m: any, post: any) {
-        const progress = (stage: any, f: any) => post({ type: 'creationProgress', id: m.id, stage, f });
+        const progress = (stage: string, f: number) => post({ type: 'creationProgress', id: m.id, stage, f });
         const P = GWor.Planet.build(stageConfig(m.cfg, 't'), progress, m.terrainRaster);
         const data: any = { full: P.elev, fullW: P.W, fullH: P.H };
         const buffers = [data.full.buffer];
@@ -412,7 +412,7 @@
     }
     // 自然预演：按玩家的地形跑真实的气候与水文——河流、湖泊、年均温、年降水、生态群系都由计算得出
     function creationNature(m: any, post: any) {
-        const progress = (stage: any, f: any) => post({ type: 'creationProgress', id: m.id, stage, f });
+        const progress = (stage: string, f: number) => post({ type: 'creationProgress', id: m.id, stage, f });
         const preview = terrainPreviews.get(m.previewKey);
         if (m.previewKey && (preview?.base !== world || natureConfigKey(m.cfg) !== natureConfigKey(world.cfg)))
             throw Error('地形预览已更新');
@@ -420,7 +420,7 @@
             throw Error('河流已改动，请重新预览');
         const fields = requestedNature(m, progress, preview?.fields), { P, Cl, Hy } = fields;
         const { W, H } = P, rv = Hy.riversView ||= riversForView(P, Hy);
-        const land = Uint8Array.from(P.elev, (z: any, i: any) => +(z > 0 && !Hy.lake[i]));
+        const land = Uint8Array.from(P.elev, (z: number, i: number) => +(z > 0 && !Hy.lake[i]));
         const potential = geographicFields(fields, m.cfg, progress);
         const data = { W, H, land, rivers: { ...rv, qth: Hy.qth }, rejectedRiverEdits: Hy.rejectedRiverEdits,
             tann: Cl.Tann, pann: Cl.Pann, biome: Cl.biome, lake: Hy.lake, lakeSurface: Hy.dispElev,
@@ -470,7 +470,7 @@
         post({ type: m.type, id: m.id, data: { full: P.elev, lakes: P.lakeSeed, fullW: P.W, fullH: P.H } }, [P.elev.buffer, P.lakeSeed.buffer]);
     }
     // 编辑器的自然阶段读取当前世界，或在草稿的物理高程上运行世界生成器。
-    function editorNatureFields(m: any, progress: any) {
+    function editorNatureFields(m: any, progress: (stage: string, f: number) => void) {
         const cfg = m.cfg;
         if (m.useCurrentNature) {
             if (!world || natureConfigKey(cfg) !== natureConfigKey(world.cfg))
@@ -478,6 +478,22 @@
             if (!equalRaster(m.referenceElev, world.P.elev))
                 throw Error('当前世界地形已变化，请重新打开编辑器');
             return { P: world.P, K: world.K, Cl: world.Cl, Hy: world.Hy, M: world.M, cfg };
+        }
+        if (m.blankEarth) {
+            const ref = m.earthReference;
+            if (!cfg.earthReference || !ref || cfg.W !== ref.width || cfg.H !== ref.height || cfg.magic?.terrain)
+                throw Error('地图模板底图或网格与创作设置不一致');
+            const key2 = JSON.stringify(['blankEarth', natureConfigKey(cfg), ref.identity]);
+            if (editorNature && editorNature.key === key2)
+                return { ...editorNature.fields, cfg };
+            GWor.Noise.setCoastVersion(1);
+            const P2 = GWor.TerrainImport.build(stageConfig(cfg, 't'), { ...ref, surveyed: true }, progress);
+            applyEarthPlates(P2, ref.plate);
+            const { fields: fields2 } = naturalWorld(P2, cfg, progress, ref, false);
+            fields2.Hy.riversView = fields2.Hy.rivers;
+            fields2.Cl.Ts = fields2.Cl.Ps = null;
+            editorNature = { key: key2, fields: fields2 };
+            return { ...fields2, cfg };
         }
         const hm = m.heightmap, source = m.baseWorld || world?.terrainBase || world?.historySource || world;
         const base = m.physicalElev ? source?.P : null;

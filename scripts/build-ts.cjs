@@ -145,6 +145,7 @@ const entries = [
   ["src/ui/religion-card.ts", "site/engine/app/religion-card.js"],
   ["src/ui/pontiff-life.ts", "site/engine/app/pontiff-life.js"],
   ["src/ui/species-lib.ts", "site/engine/app/species-lib.js"],
+  ["src/ui/map-lib.ts", "site/engine/app/map-lib.js"],
   ["src/ui/ruler-life.ts", "site/engine/app/ruler-life.js"],
   ["src/ui/military-settings.ts", "site/engine/app/military-settings.js"],
   ["src/ui/mobile.ts", "site/engine/app/mobile.js"],

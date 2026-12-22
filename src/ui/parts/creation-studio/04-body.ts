@@ -572,7 +572,7 @@
     }
     // ---------- 右侧面板 ----------
     const chip = (m: any) => { const c = CHIP[m] || CHIP['empty']; return `<i class="chip ${c[1]}">${c[0]}</i>`; };
-    const sec = (title: any, body: any, extra?: any) => `<section class="st-sec"><h4>${title}${extra || ''}</h4>${body}</section>`;
+    const sec = (title: string, body: string, extra?: string) => `<section class="st-sec"><h4>${title}${extra || ''}</h4>${body}</section>`;
     const numStudio: any = (key: any, label: any, v: any, min: any, max: any, step: any) => `<label class="st-num"><span>${label}</span><input type="number" data-opt="${key}" value="${v}" min="${min}" max="${max}" step="${step || 1}"></label>`;
     function renderPanel() {
         const d = doc(), P = $('stPanel'), step = S.step;
@@ -581,7 +581,7 @@
             $('stName').value = d.name;
         const head: any = STEPS.find((s: any) => s.id === step);
         if (S.ro) {
-            P.innerHTML = `<div class="st-phead"><h3>${esc(S.ro)}</h3><p>这张图由历史推演得出，不能直接画</p></div>` + sec('可以改的图', `<p class="st-p">切到下面任意一张图，地图会换成那张专题图，工具也随之换成改它的工具。</p><div class="st-row">${STRIP.filter((it: any) => !it.sep && !['check', 'history'].includes(it.id) && !(S.follow && app.isBuiltinEarth() && it.id === 'terrain')).map((it: any) => `<button class="btn ghost" data-strip="${it.id}">${it.t}</button>`).join('')}</div>`);
+            P.innerHTML = `<div class="st-phead"><h3>${esc(S.ro)}</h3><p>这张图由历史推演得出，不能直接画</p></div>` + sec('可以改的图', `<p class="st-p">切到下面任意一张图，地图会换成那张专题图，工具也随之换成改它的工具。</p><div class="st-row">${STRIP.filter((it: any) => !it.sep && !['check', 'history'].includes(it.id) && !(geoLocked() && it.id === 'terrain')).map((it: any) => `<button class="btn ghost" data-strip="${it.id}">${it.t}</button>`).join('')}</div>`);
             return;
         }
         const geo = GEO_STEPS.includes(step);
@@ -1056,8 +1056,8 @@
         for (const k of worldLayers)
             rows.push([k,C.LAYER_NAME[k],d.modes[k],d[C.TABLE[k]].length+' 个']);
         rows.push(['province','城市',d.modes.cities,sm.cities+' 座'],['roads','陆路',d.modes.roads,sm.roads+' 条'],['roads','水路',d.modes.waterways,sm.waterways+' 条']);
-        const entry=(step: any,title: any)=>{
-            if (S.follow && app.isBuiltinEarth() && (GEO_STEPS.includes(step) || step==='magic')) return title;
+        const entry=(step: string,title: string)=>{
+            if (geoLocked() && (GEO_STEPS.includes(step) || step==='magic')) return title;
             const target=step==='magic'?'data-act="editMagic"':`data-step="${step}"`;
             return `<button type="button" class="st-link" ${target}>${title} ›</button>`;
         };
@@ -1420,7 +1420,7 @@
     }
     function buildCoast(box?: number[] | null) {
         const st = S, d = doc(), rev = d.terrainRev, job = st.coastJob, B = terrainBase().T;
-        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711overlay10');
+        const worker = st.coastWorker = new Worker('app/creation-coast-worker.js?build=1711maptpl1');
         worker.onmessage = (e: MessageEvent) => {
             worker.terminate();
             if (st.coastWorker === worker)

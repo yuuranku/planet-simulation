@@ -279,7 +279,7 @@ test('import reveals disabled packages and distinguishes future profile versions
             return written;
         }
     };
-    const G={ModManifest:env.ModManifest,Config:{APP_VERSION:game,Q:[]},TextDecoder,Uint8Array,
+    const G={ModManifest:env.ModManifest,Config:{APP_VERSION:game,Q:[]},TextDecoder,Uint8Array,confirm:()=>true,
         Option:function(){},document:{createElement:node,getElementById:id=>id==='homeCreate'?node():id==='openNativeMods'?launcher:null,body:{append(n){panel=n;}}},
         ModLibrary,ModArchive:{parseJSON:JSON.parse},structuredClone};
     vm.runInNewContext(fs.readFileSync(path.join(__dirname,'../site/engine/app/mod-manager.js'),'utf8'),G);

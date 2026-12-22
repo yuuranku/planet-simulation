@@ -41,7 +41,7 @@
     function publishWorlds() {
         send('worlds', { worlds: WorldStore.list().map(summary) });
     }
-    window.addEventListener('maplib-change', () => { if (initialized) { publishHomeInfo(); publishWorlds(); } });
+    window.addEventListener('maplib-change', () => { if (initialized) { publishWorlds(); } });
     // 按默认地形风格补渲的星球纹理到了：把首页星球换上
     window.addEventListener('planet-rolls', () => { if (initialized)
         publishControls(); });
@@ -162,16 +162,16 @@
         const text = id => (byId(id)?.textContent || '').trim();
         send('homeinfo', { info: {
                 drafts: !!window.Studio?.hasDrafts,
-                counts: { library: text('homeLibCount'), religions: text('homeRelCount'), species: text('homeSpeciesCount'), maps: text('homeMapsCount') },
+                counts: { library: text('homeLibCount'), religions: text('homeRelCount'), species: text('homeSpeciesCount') },
             } });
     }
     // 库页与对话框以整页方式在首页展开；全部收起时通知外壳
-    const sheetIds = ['libDesk', 'libPage', 'relPage', 'speciesPage', 'libModal', 'stModal'];
+    const sheetIds = ['libDesk', 'libPage', 'relPage', 'speciesPage', 'libModal', 'stModal', 'mapLibOverlay'];
     let sheetOpen = false;
     function sheetVisible() { return sheetIds.some(id => byId(id) && !byId(id).hidden); }
     let nestedLibrary=false;
     function watchSheet() {
-        const nested=!byId('wizard').hidden && !!window.LibDesk?.isOpen();
+        const nested=!byId('wizard').hidden && (!!window.LibDesk?.isOpen() || !!window.MapLib?.isOpen?.() || !byId('libModal')?.hidden);
         if (nested!==nestedLibrary) {
             nestedLibrary=nested;
             send('wizard-library',{open:nested});
@@ -189,8 +189,6 @@
             await window.RelLib.show();
         else if (target === 'species')
             window.SpeciesLib.show();
-        else if (target === 'maps')
-            window.MapLib.show();
         else if (target === 'notes')
             byId('homeNotes').click();
         else if (target === 'drafts')
@@ -569,6 +567,7 @@
         }
         catch (_) { }
         if(window.LibDesk?.isOpen()) window.LibDesk.close();
+        if(window.MapLib?.isOpen?.()) window.MapLib.close();
         const stModal = byId('stModal');
         if (stModal && !stModal.hidden) {
             const cancelBtn = stModal.querySelector('[data-r="0"], [data-close], .x');
@@ -697,6 +696,11 @@
             return;
         }
         if (action === 'cancel') {
+            if (!byId('libModal')?.hidden && (window.MapLib?.isOpen?.() || !byId('wizard').hidden)) {
+                byId('libModal').hidden = true;
+                return;
+            }
+            if(window.MapLib?.isOpen?.()) return window.MapLib.close();
             if(window.LibDesk?.isOpen()) return window.LibDesk.close();
             if (importDialog?.open)
                 importDialog.close('cancel');

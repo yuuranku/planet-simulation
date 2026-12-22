@@ -230,6 +230,7 @@ interface MapImportScope {
         holder.innerHTML = html(st);
         root.replaceWith(holder.firstElementChild);
         bind(d.container, st);
+        d.container?.dispatchEvent(new CustomEvent('mapinputstate', { detail: { hasInput: !!st.terrainInput, pending: !!d.pending } }));
     }
     function cancel(st: { [key: string]: unknown } | null | undefined) {
         if (!st) return;

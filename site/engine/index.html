@@ -148,7 +148,6 @@
     <button data-act="library">文化库</button>
     <button data-act="religions">宗教库</button>
     <button data-act="species">种族库</button>
-    <button data-act="maps">地图库</button>
     <button data-act="wizard">创建世界…</button>
     <button data-act="studio">编辑地图<small>切到哪张图就改哪张：地形、国家、省份、文化、城市、道路</small></button>
     <button data-act="reseed">同样设定，换一颗星球</button>
@@ -198,7 +197,7 @@
     <div class="home-inner">
       <header class="home-head">
         <div class="home-logo"><span data-ui-icon="logo"></span><b>世界生成器</b></div>
-        <div class="home-actions"><button class="hbtn" id="homeLib"><svg viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2V19a1.6 1.6 0 0 0-1.6-1.6H4zM20 5.5h-6.5a2 2 0 0 0-2 2V19a1.6 1.6 0 0 1 1.6-1.6H20z"/></svg>文化库 <small id="homeLibCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeRel"><svg viewBox="0 0 24 24"><path d="M12 4c2.2 2.6 2.2 5.4 0 8-2.2-2.6-2.2-5.4 0-8zM12 12c3.2-1.6 6-1 8 1.6-3 1.8-5.8 1.2-8-1.6zM12 12c-3.2-1.6-6-1-8 1.6 3 1.8 5.8 1.2 8-1.6zM12 12v8M8 20h8"/></svg>宗教库 <small id="homeRelCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeSpecies"><svg viewBox="0 0 24 24"><circle cx="7" cy="9" r="1.9"/><circle cx="12" cy="6.6" r="1.9"/><circle cx="17" cy="9" r="1.9"/><path d="M12 12.5c3.3 0 5 3.6 3.6 5.6-1 1.4-2.4.6-3.6.6s-2.6.8-3.6-.6C7 16.1 8.7 12.5 12 12.5z"/></svg>种族库 <small id="homeSpeciesCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeMaps"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.6 3.8 5.6 3.8 9s-1.2 6.4-3.8 9c-2.6-2.6-3.8-5.6-3.8-9S9.4 5.6 12 3z"/></svg>地图库 <small id="homeMapsCount"></small></button><button class="btn primary" id="homeCreate">＋ 创建世界</button></div>
+        <div class="home-actions"><button class="hbtn" id="homeLib"><svg viewBox="0 0 24 24"><path d="M4 5.5h6.5a2 2 0 0 1 2 2V19a1.6 1.6 0 0 0-1.6-1.6H4zM20 5.5h-6.5a2 2 0 0 0-2 2V19a1.6 1.6 0 0 1 1.6-1.6H20z"/></svg>文化库 <small id="homeLibCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeRel"><svg viewBox="0 0 24 24"><path d="M12 4c2.2 2.6 2.2 5.4 0 8-2.2-2.6-2.2-5.4 0-8zM12 12c3.2-1.6 6-1 8 1.6-3 1.8-5.8 1.2-8-1.6zM12 12c-3.2-1.6-6-1-8 1.6 3 1.8 5.8 1.2 8-1.6zM12 12v8M8 20h8"/></svg>宗教库 <small id="homeRelCount"></small></button><i class="hsep"></i><button class="hbtn" id="homeSpecies"><svg viewBox="0 0 24 24"><circle cx="7" cy="9" r="1.9"/><circle cx="12" cy="6.6" r="1.9"/><circle cx="17" cy="9" r="1.9"/><path d="M12 12.5c3.3 0 5 3.6 3.6 5.6-1 1.4-2.4.6-3.6.6s-2.6.8-3.6-.6C7 16.1 8.7 12.5 12 12.5z"/></svg>种族库 <small id="homeSpeciesCount"></small></button><button class="btn primary" id="homeCreate">＋ 创建世界</button></div>
       </header>
       <div id="homeJobSec" hidden><h2>正在推演</h2><div class="home-sub"><span>推演完成后会出现在下方“已保存的世界”。</span><span id="homeJobCount"></span></div>
       <div class="wgrid" id="homeJobs"></div>

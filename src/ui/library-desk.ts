@@ -4,13 +4,12 @@
 (function (G: any) {
     'use strict';
     const $ = (id: any): any => document.getElementById(id);
-    const KINDS: Array<[string, string, string, string, () => any]> = [
+    const KINDS: any[] = [
         ['culture', 'L1', '文化库', 'Cultures', () => G.Home?.desk],
         ['religion', 'L2', '宗教库', 'Faiths', () => G.RelLib?.desk],
         ['species', 'L3', '种族库', 'Species', () => G.SpeciesLib?.desk],
-        ['map', 'L4', '地图库', 'Maps', () => G.MapLib?.desk],
     ];
-    const state: any = { kind: 'culture', filter: { culture: 'all', religion: 'all', species: 'all', map: 'all' }, current: {}, query: '' };
+    const state: any = { kind: 'culture', filter: { culture: 'all', religion: 'all', species: 'all' }, current: {}, query: '' };
     let root: any, built = false, opener: any = null;
     const el = (tag: any, props: any = {}, ...kids: any[]) => {
         const node = document.createElement(tag);
@@ -31,9 +30,9 @@
         node.append(...kids.filter(k => k != null && k !== false));
         return node;
     };
-    const api = (kind: string) => KINDS.find(k => k[0] === kind)?.[4]();
-    const pad = (n: number | undefined) => String(n ?? 0).padStart(2, '0');
-    const rgb = (c: unknown) => Array.isArray(c) ? `rgb(${c.join(',')})` : '';
+    const api = (kind: any) => KINDS.find(k => k[0] === kind)[4]();
+    const pad = (n: any) => String(n).padStart(2, '0');
+    const rgb = (c: any) => Array.isArray(c) ? `rgb(${c.join(',')})` : '';
     function build() {
         if (built)
             return;
@@ -72,15 +71,8 @@
                 watch.observe($(id), { childList: true });
         new MutationObserver(() => { if (!root.hidden && $('libModal').hidden)
             render(); }).observe($('libModal'), { attributes: true, attributeFilter: ['hidden'] });
-        window.addEventListener('maplib-change', (event: Event) => {
-            const detail = (event as CustomEvent<{ addedId?: string }>).detail;
-            if (detail?.addedId)
-                state.current.map = detail.addedId;
-            if (!root.hidden)
-                render();
-        });
     }
-    async function open(kind: string) {
+    async function open(kind: any) {
         build();
         if (G.LibNav)
             G.LibNav(null);
@@ -124,30 +116,22 @@
         renderDetail();
     }
     function renderKinds() {
-        const curApi = api(state.kind);
-        const impBtn = root.querySelector('[data-ld="import"]');
-        const expBtn = root.querySelector('[data-ld="export"]');
-        const newBtn = root.querySelector('[data-ld="create"]');
-        if (impBtn) impBtn.textContent = curApi?.importLabel || '导入';
-        if (expBtn) expBtn.textContent = curApi?.exportLabel || '导出已启用';
-        if (newBtn) newBtn.textContent = curApi?.createLabel || '＋ 新建';
         root.querySelector('.ld-kinds').replaceChildren(...KINDS.map(([k, code, name, en, get]) => {
             const a = get();
-            if (!a) return null;
             let on = '—', all = '—';
             try {
                 on = a.enabled().length;
                 all = a.list().length;
             }
-            catch (_: unknown) { }
+            catch (_: any) { }
             return el('button', { type: 'button', role: 'tab', 'aria-selected': String(k === state.kind), data: { kind: k } }, el('span', { class: 'code', text: code }), el('b', { text: name }), el('span', { class: 'en', text: en }), el('span', { class: 'cnt', text: on + '/' + all }));
-        }).filter(Boolean));
+        }));
     }
     function renderSide() {
         const a = api(state.kind), libs = list(), en = new Set(a.enabled());
         const n = libs.filter((l: any) => en.has(l.id)).length;
         const usage = root.querySelector('.ld-usage');
-        usage.replaceChildren(el('p', { class: 'ld-big' }, el('b', { text: pad(n) }), el('span', { text: '/ ' + pad(libs.length) })), el('p', { class: 'ld-cap', text: a.cap || '已启用，参与下一次推演' }), el('div', { class: 'ld-meter', 'aria-hidden': 'true' }, el('i', { style: `width:${libs.length ? n / libs.length * 100 : 0}%` })), el('div', { class: 'ld-side-acts' }, el('button', { type: 'button', class: 'ld-key', data: { ld: 'all' }, disabled: n === libs.length }, '全部启用'), a.hiddenCount && a.hiddenCount() ? el('button', { type: 'button', class: 'ld-key', data: { ld: 'restore' } }, '找回已删 ' + a.hiddenCount()) : null));
+        usage.replaceChildren(el('p', { class: 'ld-big' }, el('b', { text: pad(n) }), el('span', { text: '/ ' + pad(libs.length) })), el('p', { class: 'ld-cap', text: '已启用，参与下一次推演' }), el('div', { class: 'ld-meter', 'aria-hidden': 'true' }, el('i', { style: `width:${libs.length ? n / libs.length * 100 : 0}%` })), el('div', { class: 'ld-side-acts' }, el('button', { type: 'button', class: 'ld-key', data: { ld: 'all' }, disabled: n === libs.length }, '全部启用'), a.hiddenCount && a.hiddenCount() ? el('button', { type: 'button', class: 'ld-key', data: { ld: 'restore' } }, '找回已删 ' + a.hiddenCount()) : null));
         const filters = a.filters();
         const sec = root.querySelector('.ld-filter-sec');
         sec.hidden = !filters.length;
@@ -170,10 +154,10 @@
             renderDetail();
             return;
         }
-        const order = new Map<string, number>(list().map((x: { id: string }, i: number) => [x.id, i + 1]));
+        const order = new Map(list().map((x: any, i: any) => [x.id, i + 1]));
         box.replaceChildren(...rows.map((l: any) => {
             const r = a.row(l), on = en.has(l.id), cur = l.id === state.current[state.kind];
-            const swatch = r.thumb ? el('img', { class: 'ld-thumb', src: r.thumb, alt: '' }) : r.symbol ? el('i', { class: 'ld-sym', style: r.color ? `color:${rgb(r.color)}` : null, text: r.symbol }) : r.color ? el('i', { class: 'ld-chip', style: `background:${rgb(r.color)}` }) : null;
+            const swatch = r.symbol ? el('i', { class: 'ld-sym', style: r.color ? `color:${rgb(r.color)}` : null, text: r.symbol }) : r.color ? el('i', { class: 'ld-chip', style: `background:${rgb(r.color)}` }) : null;
             return el('div', { class: 'ld-row', role: 'option', tabindex: cur ? '0' : '-1', 'aria-selected': String(cur), data: { id: l.id, on: String(on) } }, el('button', { type: 'button', class: 'ld-switch', role: 'switch', 'aria-checked': String(on), 'aria-label': (on ? '停用 ' : '启用 ') + l.label, data: { toggle: l.id } }, el('i')), el('span', { class: 'no', text: pad(order.get(l.id)) }), el('span', { class: 'nm' }, swatch, el('b', { text: l.label }), el('small', { text: r.sample || '' })), el('span', { class: 'c-tag', text: r.tag }), el('span', { class: 'c-org', text: r.origin }), el('span', { class: 'c-size', text: r.size }));
         }));
     }
@@ -185,16 +169,14 @@
             return;
         }
         const on = a.enabled().includes(l.id), r = a.row(l);
-        const canEdit = a.canEdit ? a.canEdit(l) : true;
-        const canCopy = a.canCopy ? a.canCopy(l) : true;
-        const head = el('header', { class: 'ld-dhead' }, el('div', { class: 'ld-dtitle' }, r.symbol ? el('i', { class: 'ld-sym', style: r.color ? `color:${rgb(r.color)}` : null, text: r.symbol }) : r.color ? el('i', { class: 'ld-chip', style: `background:${rgb(r.color)}` }) : null, el('h2', { text: l.label })), el('p', { class: 'ld-dmeta', text: a.meta(l) }), el('div', { class: 'ld-dacts' }, el('button', { type: 'button', class: 'ld-use', role: 'switch', 'aria-checked': String(on), data: { toggle: l.id } }, el('i'), on ? '已启用' : '未启用'), el('span', { class: 'gap' }), canEdit ? el('button', { type: 'button', class: 'ld-key ld-primary', data: { ld: 'edit' } }, '编辑') : null, canCopy ? el('button', { type: 'button', class: 'ld-key', data: { ld: 'copy' } }, '复制') : null, a.canReset(l) ? el('button', { type: 'button', class: 'ld-key', data: { ld: 'reset' } }, '恢复默认') : null, a.canDelete(l) ? el('button', { type: 'button', class: 'ld-key danger', data: { ld: 'delete' } }, '删除') : null));
+        const head = el('header', { class: 'ld-dhead' }, el('div', { class: 'ld-dtitle' }, r.symbol ? el('i', { class: 'ld-sym', style: r.color ? `color:${rgb(r.color)}` : null, text: r.symbol }) : r.color ? el('i', { class: 'ld-chip', style: `background:${rgb(r.color)}` }) : null, el('h2', { text: l.label })), el('p', { class: 'ld-dmeta', text: a.meta(l) }), el('div', { class: 'ld-dacts' }, el('button', { type: 'button', class: 'ld-use', role: 'switch', 'aria-checked': String(on), data: { toggle: l.id } }, el('i'), on ? '已启用' : '未启用'), el('span', { class: 'gap' }), el('button', { type: 'button', class: 'ld-key ld-primary', data: { ld: 'edit' } }, '编辑'), el('button', { type: 'button', class: 'ld-key', data: { ld: 'copy' } }, '复制'), a.canReset(l) ? el('button', { type: 'button', class: 'ld-key', data: { ld: 'reset' } }, '恢复默认') : null, a.canDelete(l) ? el('button', { type: 'button', class: 'ld-key danger', data: { ld: 'delete' } }, '删除') : null));
         const body = el('div', { class: 'ld-dbody', html: a.detail(l) });
         box.replaceChildren(head, body);
         body.scrollTop = 0;
     }
     function current() { return list().find((x: any) => x.id === state.current[state.kind]); }
     let toastTimer: any;
-    function toast(message: string) { const t = $('toast'); if (!t) {
+    function toast(message: any) { const t = $('toast'); if (!t) {
         alert(message);
         return;
     } t.textContent = message; t.hidden = false; clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.hidden = true; }, 2600); }
@@ -235,7 +217,7 @@
             else if (op === 'import')
                 a.importFile();
             else if (op === 'export')
-                a.exportEnabled(l);
+                a.exportEnabled();
             else if (op === 'create')
                 a.create();
             else if (op === 'all') {
@@ -268,7 +250,7 @@
         if (row)
             select(row.dataset.id);
     }
-    function select(id: string) {
+    function select(id: any) {
         if (!$('libModal').hidden)
             $('libModal').hidden = true;
         state.current[state.kind] = id;
@@ -312,8 +294,6 @@
         G.Home.showLibrary = () => open('culture');
         G.RelLib.show = () => open('religion');
         G.SpeciesLib.show = () => open('species');
-        if (G.MapLib)
-            G.MapLib.show = () => open('map');
         G.LibDesk = { open, close, isOpen: () => !!root && !root.hidden };
     }
     document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', install) : install();

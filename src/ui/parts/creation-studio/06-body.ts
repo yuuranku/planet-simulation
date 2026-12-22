@@ -667,7 +667,7 @@
           <button type="button" class="st-tpl-mode" data-st-tpl-mode="fixed"><b>B. 固定模板（${tplList.length}）</b><small>点选展开所有可用地图模板</small></button>
         </div>
         <div class="st-tpl-drawer" id="stTplDrawer" hidden>
-          <div class="st-tpl-drawer-head"><span>选择固定地图模板</span><button type="button" class="btn ghost" id="stOpenMapLib">＋ 导入 / 管理地图库</button></div>
+          <div class="st-tpl-drawer-head"><span>选择固定地图模板</span><button type="button" class="btn ghost" id="stOpenMapLib">＋ 导入 / 管理地图模板</button></div>
           <div class="st-tpl-list">${tplList.map(t => `<button type="button" class="st-tpl-item" data-st-tpl="${esc(t.id)}">${t.thumb ? `<img src="${esc(t.thumb)}" alt="">` : '<i></i>'}<span><b>${esc(t.name)}</b><small>${esc(tplKindName[t.kind] || '模板')} · ${t.res}×${t.res / 2}</small></span></button>`).join('')}</div>
         </div>
       </div>
@@ -713,17 +713,26 @@
         if (openMapLibBtn) {
             openMapLibBtn.onclick = () => {
                 let addedId: string | null = null;
+                let finished = false;
                 const onMapChange = (ev: Event) => {
                     const detail = (ev as CustomEvent<{ addedId?: string }>).detail;
                     if (detail?.addedId) addedId = detail.addedId;
                 };
-                window.addEventListener('maplib-change', onMapChange);
-                window.addEventListener('library-close', () => {
+                const finish = (info?: { addedId?: string | null; pickedId?: string | null }) => {
+                    if (finished) return;
+                    finished = true;
                     window.removeEventListener('maplib-change', onMapChange);
-                    startDialog(false, { mode: 'fixed', id: addedId || stTplId });
-                }, { once: true });
+                    window.removeEventListener('maplib-close', onMapClose);
+                    startDialog(false, { mode: 'fixed', id: info?.pickedId || info?.addedId || addedId || stTplId });
+                };
+                const onMapClose = (ev: Event) => {
+                    const detail = (ev as CustomEvent<{ addedId?: string | null; pickedId?: string | null }>).detail;
+                    finish(detail);
+                };
+                window.addEventListener('maplib-change', onMapChange);
+                window.addEventListener('maplib-close', onMapClose, { once: true });
                 m.hidden = true;
-                G.MapLib?.show();
+                G.MapLib?.show({ selectedId: stTplId, allowPick: true, onClose: finish });
             };
         }
         m.onclick = async (e: any) => {

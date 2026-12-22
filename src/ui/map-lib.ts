@@ -117,6 +117,22 @@ interface MapLibConfigApi {
     pinTemplateGeography<T>(st: T): T;
 }
 
+interface MapLibManagerOptions {
+    mode?: 'upload' | 'manage';
+    selectedId?: string;
+    onSelect?: (tpl: MapLibTemplate | null) => void;
+    onUseProcedural?: (tpl: MapLibTemplate) => void;
+    onUseBlank?: (tpl: MapLibTemplate) => void;
+    onPick?: (tpl: MapLibTemplate) => void;
+}
+
+interface MapLibShowOptions {
+    selectedId?: string;
+    allowPick?: boolean;
+    onPick?: (tpl: MapLibTemplate) => void;
+    onClose?: (info: { addedId: string | null; pickedId: string | null }) => void;
+}
+
 interface MapLibScope {
     Config: MapLibConfigApi;
     TerrainImport: {
@@ -313,7 +329,6 @@ interface MapLibScope {
             if (!native || !repo) {
                 useNative = false;
                 nativeCorrupt = false;
-                updateHomeCount();
                 return;
             }
             const readKV = repo.strictNativeKV ? repo.strictNativeKV : repo.nativeGetKV;
@@ -523,12 +538,7 @@ interface MapLibScope {
         }
         return [...new Set(out)];
     }
-    function updateHomeCount(): void {
-        const el = $('homeMapsCount');
-        if (el) el.textContent = `已启用 ${selectedCount()} 个模板`;
-    }
     function notifyChange(addedId?: string): void {
-        updateHomeCount();
         try {
             window.dispatchEvent(new CustomEvent('maplib-change', { detail: { addedId: addedId || null } }));
         } catch {
@@ -1323,9 +1333,11 @@ interface MapLibScope {
     /* ---------- UI 模态窗（导入 & 编辑地图模板） ---------- */
     let toastTimer = 0;
     let modalSession = 0;
+    let modalOwned = false;
     let activeModalCancel: (() => void) | null = null;
     function cancelModalSession(): number {
         modalSession++;
+        modalOwned = false;
         const fn = activeModalCancel;
         activeModalCancel = null;
         try { fn?.(); } catch { /* ignore */ }
@@ -1355,6 +1367,7 @@ interface MapLibScope {
         const bodyEl = $('libModalBody');
         const host = $('libModal');
         if (!bodyEl || !host) return;
+        modalOwned = true;
         bodyEl.innerHTML = `<header class="lm-head"><h3>${esc(title)}</h3><button class="x" data-lm-close aria-label="关闭">×</button></header><div class="lm-body">${body}</div>${foot ? `<footer class="lm-foot">${foot}</footer>` : ''}`;
         host.hidden = false;
     }
@@ -1467,7 +1480,7 @@ interface MapLibScope {
                     </div>
                     ${geoDetails}
                 </div>`,
-                `<button type="button" class="btn ghost" id="mlCancel" data-lm-close>取消</button><button type="button" class="btn primary" id="mlSave" ${processing || (isHm && !tpl.terrainInput) ? 'disabled' : ''}>保存到地图库</button>`
+                `<button type="button" class="btn ghost" id="mlCancel" data-lm-close>取消</button><button type="button" class="btn primary" id="mlSave" ${processing || (isHm && !tpl.terrainInput) ? 'disabled' : ''}>保存到模板库</button>`
             );
 
             if (isHm && tpl.terrainInput && !curGray) {
@@ -1700,7 +1713,7 @@ interface MapLibScope {
                         cancelModalSession();
                         const host = $('libModal');
                         if (host) host.hidden = true;
-                        toast(`已保存到地图库：「${saved.name}」，现在可在固定模板中选择`);
+                        toast(`已保存到固定地图模板库：「${saved.name}」，现在可在固定模板中选择`);
                     } catch (err: unknown) {
                         if (!formAlive()) return;
                         saveBtn.disabled = false;
@@ -1740,7 +1753,7 @@ interface MapLibScope {
                 </div>` : tab === 'zip' ? `<div class="ml-tab-pane">
                     <p class="ml-intro">支持以下三类 ZIP 文件导入为固定地图模板：</p>
                     <ul class="ml-bullets">
-                        <li><b>地图模板包（.planet-template.zip）</b>：从地图库导出的可分享模板包，一键还原全部底图与锁定参数。</li>
+                        <li><b>地图模板包（.planet-template.zip）</b>：从固定地图模板库导出的可分享模板包，一键还原全部底图与锁定参数。</li>
                         <li><b>实测底图档案（.planet.zip）</b>：与地球基准档案（<code>planet-forge-earth</code>）同格式的自定义实测星球底图。</li>
                         <li><b>世界存档（.planet.zip）</b>：将任意已导出的世界存档的地形、水系和地理参数提取为可重复使用的固定地图模板。</li>
                     </ul>
@@ -1909,8 +1922,457 @@ interface MapLibScope {
         }
     }
 
-    function show(): void {
-        G.LibDesk?.open('map');
+    function randomSeed31(): number {
+        if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+            return (crypto.getRandomValues(new Uint32Array(1))[0] & 0x7fffffff) || 1337;
+        }
+        return ((Math.random() * 0x7fffffff) | 0) || 1337;
+    }
+
+    function openSaveFromImport(terrainInput: MapLibHeightmapInput, worldName = '', radius = '6400'): void {
+        const cloned = G.TerrainImport.validateInput(clone(terrainInput));
+        const res = G.Config.GRID_WIDTHS.find(w => w >= cloned.width && w / 2 >= cloned.height) || 2176;
+        const baseName = String(worldName || '').trim().slice(0, 60) || stripExt((cloned.source?.asset || cloned.asset).name);
+        const draft: Partial<MapLibTemplate> = {
+            id: newId(),
+            name: baseName,
+            label: baseName,
+            desc: '',
+            kind: 'heightmap',
+            res,
+            fixed: normalizeFixed({ ...DEFAULT_FIXED, radius: radius || '6400', newWorld: 'no' }, true),
+            terrainInput: cloned,
+            terrainSeed: randomSeed31()
+        };
+        openTemplateForm(draft, { isNew: true });
+    }
+
+    function ensureEnabledForUse(tpl: MapLibTemplate): boolean {
+        if (selection().includes(tpl.id)) return true;
+        const err = deskApi.setEnabled(tpl.id, true);
+        if (err) {
+            toast(err);
+            return false;
+        }
+        return true;
+    }
+
+    function mountManager(container: Element | null, options: MapLibManagerOptions = {}): () => void {
+        if (!container) return () => {};
+        const mode = options.mode || 'manage';
+        const filterKinds: Array<[string, string]> = [
+            ['all', '全部'],
+            ['surveyed', '实测底图'],
+            ['heightmap', '图纸模板'],
+            ['procedural', '种子地形']
+        ];
+        let activeFilter = 'all';
+        let query = '';
+        let currentId = options.selectedId || '';
+        let alive = true;
+
+        container.innerHTML = `<div class="ml-mgr" data-ml-mgr>
+            <div class="ml-mgr-bar">
+                <div class="ml-mgr-summary">
+                    <span class="ml-mgr-count" data-ml-count></span>
+                    <button type="button" class="btn ghost ml-mgr-sm" data-ml-op="all">全部启用</button>
+                </div>
+                <div class="ml-mgr-actions">
+                    <button type="button" class="btn ghost ml-mgr-sm" data-ml-op="import-file">导入文件</button>
+                    <button type="button" class="btn primary ml-mgr-sm" data-ml-op="import-dlg">＋ 导入地图模板</button>
+                </div>
+            </div>
+            <div class="ml-mgr-tools">
+                <div class="ml-mgr-filters" data-ml-filters role="group" aria-label="按模板类型筛选"></div>
+                <label class="ml-mgr-search">
+                    <input type="search" data-ml-search placeholder="按名称筛选地图模板" aria-label="按名称筛选地图模板">
+                </label>
+            </div>
+            <div class="ml-mgr-split">
+                <div class="ml-mgr-list" data-ml-list role="listbox" aria-label="固定地图模板列表"></div>
+                <div class="ml-mgr-detail" data-ml-detail aria-live="polite"></div>
+            </div>
+        </div>`;
+
+        const root = container.querySelector('[data-ml-mgr]') as HTMLElement | null;
+        if (!root) return () => {};
+        const countEl = root.querySelector('[data-ml-count]') as HTMLElement | null;
+        const allBtn = root.querySelector('[data-ml-op="all"]') as HTMLButtonElement | null;
+        const filtersEl = root.querySelector('[data-ml-filters]') as HTMLElement | null;
+        const searchEl = root.querySelector('[data-ml-search]') as HTMLInputElement | null;
+        const listEl = root.querySelector('[data-ml-list]') as HTMLElement | null;
+        const detailEl = root.querySelector('[data-ml-detail]') as HTMLElement | null;
+
+        function filteredRows(all: MapLibTemplate[]): MapLibTemplate[] {
+            const q = query.trim().toLowerCase();
+            return all.filter(t => (activeFilter === 'all' || t.kind === activeFilter) && (!q || t.name.toLowerCase().includes(q)));
+        }
+
+        function renderDetailPanel(all: MapLibTemplate[], en: Set<string>): void {
+            if (!detailEl) return;
+            const cur = all.find(t => t.id === currentId) || null;
+            options.onSelect?.(cur);
+            if (!cur) {
+                detailEl.innerHTML = `<p class="ml-mgr-empty">从左侧选择一个地图模板查看详情，或点击上方「＋ 导入地图模板」添加新底图。</p>`;
+                return;
+            }
+            const on = en.has(cur.id);
+            const canEdit = !cur.builtin;
+            const canDelete = !cur.builtin;
+            const useBar = mode === 'upload'
+                ? `<div class="ml-mgr-use">
+                    <button type="button" class="btn primary ml-mgr-sm" data-ml-op="use-proc">${on ? '用此模板程序生成' : '启用并用于程序生成'}</button>
+                    <button type="button" class="btn ghost ml-mgr-sm" data-ml-op="use-blank">${on ? '用此模板进入空世界' : '启用并进入空世界'}</button>
+                </div>`
+                : options.onPick
+                    ? `<div class="ml-mgr-use">
+                        <button type="button" class="btn primary ml-mgr-sm" data-ml-op="pick">${on ? '选用此模板' : '启用并选用此模板'}</button>
+                    </div>`
+                    : '';
+            detailEl.innerHTML = `<header class="ml-mgr-dhead">
+                <div class="ml-mgr-dtitle">
+                    <h4>${esc(cur.name)}</h4>
+                    <span class="ml-mgr-badge">${esc(KIND_LABEL[cur.kind] || cur.kind)} · ${cur.builtin ? '内置基准' : '已导入'}</span>
+                </div>
+                <p class="ml-mgr-dmeta">${esc(deskApi.meta(cur))}</p>
+                <div class="ml-mgr-dacts">
+                    <button type="button" class="ml-mgr-use-toggle" role="switch" aria-checked="${String(on)}" data-ml-toggle="${esc(cur.id)}"><i></i>${on ? '已启用' : '未启用'}</button>
+                    <span class="ml-mgr-gap"></span>
+                    ${canEdit ? `<button type="button" class="btn ghost ml-mgr-sm" data-ml-op="edit">编辑</button>` : ''}
+                    <button type="button" class="btn ghost ml-mgr-sm" data-ml-op="export">导出模板包</button>
+                    ${canDelete ? `<button type="button" class="btn ghost danger ml-mgr-sm" data-ml-op="delete">删除</button>` : ''}
+                </div>
+                ${useBar}
+            </header>
+            <div class="ml-mgr-dbody">${detailHtml(cur)}</div>`;
+        }
+
+        function render(): void {
+            if (!alive || !root) return;
+            const all = list();
+            const en = new Set(selection(all));
+            const enabledCount = all.filter(t => en.has(t.id)).length;
+            if (countEl) countEl.innerHTML = `已启用 <b>${enabledCount}</b> / ${all.length} 个模板`;
+            if (allBtn) allBtn.disabled = enabledCount === all.length;
+
+            if (filtersEl) {
+                filtersEl.innerHTML = filterKinds.map(([k, label]) => {
+                    const items = k === 'all' ? all : all.filter(t => t.kind === k);
+                    const onCnt = items.filter(t => en.has(t.id)).length;
+                    return `<button type="button" class="ml-mgr-fbtn${activeFilter === k ? ' on' : ''}" aria-pressed="${String(activeFilter === k)}" data-ml-filter="${esc(k)}">${esc(label)} <small>${onCnt}/${items.length}</small></button>`;
+                }).join('');
+            }
+
+            const rows = filteredRows(all);
+            if (!rows.some(t => t.id === currentId)) {
+                currentId = rows[0]?.id || '';
+            }
+            if (listEl) {
+                if (!rows.length) {
+                    listEl.innerHTML = `<p class="ml-mgr-empty">${query.trim() ? `没有名称含「${esc(query.trim())}」的地图模板。` : '这一分类下还没有地图模板。'}</p>`;
+                } else {
+                    listEl.innerHTML = rows.map(t => {
+                        const on = en.has(t.id);
+                        const cur = t.id === currentId;
+                        const media = t.thumb
+                            ? `<img class="ml-mgr-thumb" src="${esc(t.thumb)}" alt="">`
+                            : `<span class="ml-mgr-thumb ml-mgr-thumb-ph">${esc(KIND_LABEL[t.kind] || '模板')}</span>`;
+                        return `<div class="ml-mgr-row${cur ? ' on' : ''}${on ? '' : ' is-off'}" role="option" tabindex="${cur ? '0' : '-1'}" aria-selected="${String(cur)}" data-ml-row="${esc(t.id)}">
+                            <button type="button" class="ml-mgr-switch" role="switch" aria-checked="${String(on)}" aria-label="${esc((on ? '停用 ' : '启用 ') + t.name)}" data-ml-toggle="${esc(t.id)}"><i></i></button>
+                            ${media}
+                            <span class="ml-mgr-row-txt">
+                                <b>${esc(t.name)}</b>
+                                <small>${esc(KIND_LABEL[t.kind] || t.kind)} · ${t.builtin ? '内置' : '已导入'} · ${t.res}×${t.res / 2}</small>
+                            </span>
+                        </div>`;
+                    }).join('');
+                }
+            }
+            renderDetailPanel(all, en);
+        }
+
+        function currentTemplate(): MapLibTemplate | null {
+            return list().find(t => t.id === currentId) || null;
+        }
+
+        function selectRow(id: string): void {
+            currentId = id;
+            const all = list();
+            const en = new Set(selection(all));
+            if (listEl) {
+                for (const r of Array.from(listEl.querySelectorAll<HTMLElement>('[data-ml-row]'))) {
+                    const isCur = r.dataset['mlRow'] === id;
+                    r.classList.toggle('on', isCur);
+                    r.setAttribute('aria-selected', String(isCur));
+                    r.tabIndex = isCur ? 0 : -1;
+                }
+            }
+            renderDetailPanel(all, en);
+        }
+
+        const onClick = (ev: Event): void => {
+            const target = ev.target;
+            if (!(target instanceof Element)) return;
+            const filterBtn = target.closest<HTMLElement>('[data-ml-filter]');
+            if (filterBtn) {
+                activeFilter = filterBtn.dataset['mlFilter'] || 'all';
+                render();
+                return;
+            }
+            const toggleBtn = target.closest<HTMLElement>('[data-ml-toggle]');
+            if (toggleBtn) {
+                ev.stopPropagation();
+                const id = toggleBtn.dataset['mlToggle'] || '';
+                const on = !selection().includes(id);
+                const err = deskApi.setEnabled(id, on);
+                if (err) toast(err);
+                render();
+                return;
+            }
+            const opBtn = target.closest<HTMLElement>('[data-ml-op]');
+            if (opBtn) {
+                const op = opBtn.dataset['mlOp'];
+                if (op === 'all') {
+                    deskApi.enableAll();
+                    render();
+                } else if (op === 'import-file') {
+                    deskApi.importFile();
+                } else if (op === 'import-dlg') {
+                    openImportDialog('image');
+                } else {
+                    const cur = currentTemplate();
+                    if (!cur) return;
+                    if (op === 'edit') {
+                        deskApi.edit(cur);
+                    } else if (op === 'export') {
+                        void deskApi.exportEnabled(cur);
+                    } else if (op === 'delete') {
+                        if (deskApi.remove(cur)) {
+                            currentId = '';
+                            render();
+                        }
+                    } else if (op === 'use-proc') {
+                        if (ensureEnabledForUse(cur)) options.onUseProcedural?.(cur);
+                    } else if (op === 'use-blank') {
+                        if (ensureEnabledForUse(cur)) options.onUseBlank?.(cur);
+                    } else if (op === 'pick') {
+                        if (ensureEnabledForUse(cur)) options.onPick?.(cur);
+                    }
+                }
+                return;
+            }
+            const row = target.closest<HTMLElement>('[data-ml-row]');
+            if (row) {
+                selectRow(row.dataset['mlRow'] || '');
+            }
+        };
+
+        const onKey = (ev: KeyboardEvent): void => {
+            const target = ev.target;
+            if (!(target instanceof HTMLElement)) return;
+            const row = target.closest<HTMLElement>('[data-ml-row]');
+            if (!row || target !== row) return;
+            if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+                ev.preventDefault();
+                const next = ev.key === 'ArrowDown' ? row.nextElementSibling : row.previousElementSibling;
+                if (next instanceof HTMLElement && next.dataset['mlRow']) {
+                    selectRow(next.dataset['mlRow']);
+                    next.focus();
+                    next.scrollIntoView({ block: 'nearest' });
+                }
+            } else if (ev.key === ' ' || ev.key === 'Enter') {
+                ev.preventDefault();
+                const sw = row.querySelector<HTMLElement>('[data-ml-toggle]');
+                sw?.click();
+            }
+        };
+
+        const onSearch = (): void => {
+            query = searchEl ? searchEl.value : '';
+            render();
+        };
+
+        const onMapChange = (ev: Event): void => {
+            if (!alive || !root.isConnected) {
+                destroy();
+                return;
+            }
+            const detail = (ev as CustomEvent<{ addedId?: string }>).detail;
+            if (detail?.addedId) {
+                currentId = detail.addedId;
+                activeFilter = 'all';
+                if (query) {
+                    query = '';
+                    if (searchEl) searchEl.value = '';
+                }
+            }
+            render();
+        };
+
+        root.addEventListener('click', onClick);
+        root.addEventListener('keydown', onKey);
+        searchEl?.addEventListener('input', onSearch);
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('maplib-change', onMapChange);
+        }
+
+        function destroy(): void {
+            if (!alive) return;
+            alive = false;
+            root?.removeEventListener('click', onClick);
+            root?.removeEventListener('keydown', onKey);
+            searchEl?.removeEventListener('input', onSearch);
+            if (typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+                window.removeEventListener('maplib-change', onMapChange);
+            }
+        }
+
+        render();
+        void init().then(() => {
+            if (alive && root.isConnected) render();
+        }).catch(() => {});
+
+        return destroy;
+    }
+
+    let overlayEl: HTMLElement | null = null;
+    let overlayUnmount: (() => void) | null = null;
+    let overlayOptions: MapLibShowOptions | null = null;
+    let overlayAddedId: string | null = null;
+    let overlaySelectedTpl: MapLibTemplate | null = null;
+    let overlayOpener: HTMLElement | null = null;
+    let overlayOnChange: ((ev: Event) => void) | null = null;
+
+    function isOpen(): boolean {
+        return !!overlayEl && !overlayEl.hidden;
+    }
+
+    function syncOverlayPick(): void {
+        if (!overlayEl) return;
+        const pickBtn = overlayEl.querySelector('#mlOvPick') as HTMLButtonElement | null;
+        if (!pickBtn) return;
+        const canPick = Boolean(overlayOptions?.allowPick || overlayOptions?.onPick);
+        pickBtn.hidden = !canPick;
+        if (!canPick) return;
+        const tpl = overlaySelectedTpl;
+        pickBtn.disabled = !tpl;
+        if (tpl) {
+            const on = selection().includes(tpl.id);
+            pickBtn.textContent = on ? `选用「${tpl.name}」` : `启用并选用「${tpl.name}」`;
+        } else {
+            pickBtn.textContent = '选用此模板';
+        }
+    }
+
+    function pickAndClose(tpl: MapLibTemplate): void {
+        if (!ensureEnabledForUse(tpl)) return;
+        const onPick = overlayOptions?.onPick;
+        close(tpl.id);
+        onPick?.(tpl);
+    }
+
+    function ensureOverlay(): HTMLElement | null {
+        if (overlayEl && overlayEl.isConnected) return overlayEl;
+        if (typeof document === 'undefined' || !document.body) return null;
+        const ov = document.createElement('div');
+        ov.className = 'overlay ml-mgr-overlay';
+        ov.id = 'mapLibOverlay';
+        ov.hidden = true;
+        ov.innerHTML = `<div class="card wiz ml-mgr-card" role="dialog" aria-modal="true" aria-labelledby="mlOvTitle">
+            <header class="wiz-head ml-ov-head">
+                <div>
+                    <h2 id="mlOvTitle">固定地图模板库</h2>
+                    <p>浏览、启停、编辑、导入（图片 / 模板包 / 本机世界提取）或导出固定地图模板</p>
+                </div>
+                <button type="button" class="x" id="mlOvClose" aria-label="关闭">×</button>
+            </header>
+            <div class="wiz-body ml-ov-body" id="mlOvBody"></div>
+            <footer class="wiz-foot ml-ov-foot">
+                <button type="button" class="btn ghost" id="mlOvBack">← 返回</button>
+                <button type="button" class="btn primary" id="mlOvPick" hidden>选用此模板</button>
+            </footer>
+        </div>`;
+        document.body.appendChild(ov);
+        ov.addEventListener('click', (ev: Event) => {
+            if (ev.target === ov) close();
+        });
+        ov.querySelector('#mlOvClose')?.addEventListener('click', () => close());
+        ov.querySelector('#mlOvBack')?.addEventListener('click', () => close());
+        ov.querySelector('#mlOvPick')?.addEventListener('click', () => {
+            if (overlaySelectedTpl) pickAndClose(overlaySelectedTpl);
+        });
+        overlayEl = ov;
+        return ov;
+    }
+
+    function close(pickedId?: string | null): void {
+        if (!overlayEl || overlayEl.hidden) return;
+        const host = $('libModal');
+        if (host && !host.hidden && modalOwned) {
+            cancelModalSession();
+            host.hidden = true;
+        }
+        overlayUnmount?.();
+        overlayUnmount = null;
+        if (overlayOnChange && typeof window !== 'undefined' && typeof window.removeEventListener === 'function') {
+            window.removeEventListener('maplib-change', overlayOnChange);
+        }
+        overlayOnChange = null;
+        const opts = overlayOptions;
+        const addedId = overlayAddedId;
+        const finalPicked = pickedId || null;
+        overlayOptions = null;
+        overlayAddedId = null;
+        overlaySelectedTpl = null;
+        overlayEl.hidden = true;
+        try {
+            window.dispatchEvent(new CustomEvent('maplib-close', { detail: { addedId, pickedId: finalPicked } }));
+        } catch {
+            /* ignore headless */
+        }
+        opts?.onClose?.({ addedId, pickedId: finalPicked });
+        try {
+            overlayOpener?.focus?.({ preventScroll: true });
+        } catch {
+            /* ignore */
+        }
+        overlayOpener = null;
+    }
+
+    function show(options: MapLibShowOptions = {}): void {
+        if (isOpen()) close(null);
+        const ov = ensureOverlay();
+        if (!ov) return;
+        overlayOpener = typeof document !== 'undefined' && document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        overlayOptions = options;
+        overlayAddedId = null;
+        overlaySelectedTpl = null;
+        overlayOnChange = (ev: Event) => {
+            const detail = (ev as CustomEvent<{ addedId?: string }>).detail;
+            if (detail?.addedId) overlayAddedId = detail.addedId;
+            syncOverlayPick();
+        };
+        if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+            window.addEventListener('maplib-change', overlayOnChange);
+        }
+        const body = ov.querySelector('#mlOvBody');
+        const allowPick = Boolean(options.allowPick || options.onPick);
+        overlayUnmount = mountManager(body, {
+            mode: 'manage',
+            ...(options.selectedId ? { selectedId: options.selectedId } : {}),
+            onSelect: tpl => {
+                overlaySelectedTpl = tpl;
+                syncOverlayPick();
+            },
+            ...(allowPick ? { onPick: pickAndClose } : {})
+        });
+        ov.hidden = false;
+        syncOverlayPick();
+        try {
+            (ov.querySelector('#mlOvBack') as HTMLElement | null)?.focus?.({ preventScroll: true });
+        } catch {
+            /* ignore */
+        }
     }
 
     function detailHtml(l: MapLibTemplate): string {
@@ -1967,8 +2429,23 @@ interface MapLibScope {
                     notifyChange();
                 }
             });
+            window.addEventListener('keydown', (ev: KeyboardEvent) => {
+                if (ev.key !== 'Escape') return;
+                const modalHost = $('libModal');
+                if (modalHost && !modalHost.hidden && modalOwned) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    cancelModalSession();
+                    modalHost.hidden = true;
+                    return;
+                }
+                if (isOpen()) {
+                    ev.preventDefault();
+                    ev.stopPropagation();
+                    close();
+                }
+            }, true);
         }
-        updateHomeCount();
     }
     document.readyState === 'loading' ? document.addEventListener('DOMContentLoaded', bind) : bind();
 
@@ -2079,7 +2556,7 @@ interface MapLibScope {
                 alert('至少保留一个已启用的地图模板');
                 return false;
             }
-            if (!confirm(`从地图库中删除「${l.name}」？已使用该模板推演并保存的世界不受影响。`)) return false;
+            if (!confirm(`从固定地图模板库中删除「${l.name}」？已使用该模板推演并保存的世界不受影响。`)) return false;
             return removeCustomTemplate(l.id);
         },
         importFile(): void {
@@ -2107,6 +2584,10 @@ interface MapLibScope {
         selectedCount,
         assetHashes,
         show,
+        close,
+        isOpen,
+        mountManager,
+        openSaveFromImport,
         openImportDialog,
         importAnyFile,
         importZipFile,

@@ -422,6 +422,28 @@ body .wiz .tpl-pick-check { border-radius: 0; background: var(--build); color: v
 body .wiz .tpl-mode-cnt { border-radius: 0; border-color: var(--rule); color: var(--secondary); font-family: var(--mono); }
 body .st-tpl-mode, body .st-tpl-drawer, body .st-tpl-item { border-radius: 0 !important; border-color: var(--soft-rule); background: var(--console); }
 body .st-tpl-mode.on, body .st-tpl-item.on { border-color: var(--build) !important; background: var(--selected) !important; }
+body .mu-tabs button { border-radius: 0 !important; background: var(--console); border-color: var(--soft-rule); color: var(--type); }
+body .mu-tabs button:hover { border-color: var(--build); }
+body .mu-tabs button[aria-selected="true"] { border-color: var(--build); background: var(--selected); box-shadow: inset 3px 0 var(--build); }
+body .mu-tab-cnt { border-radius: 0; border-color: var(--rule); font-family: var(--mono); color: var(--secondary); }
+body .ml-mgr-bar, body .ml-mgr-detail { border-radius: 0 !important; background: var(--coal); border-color: var(--rule); }
+body .ml-mgr-fbtn { border-radius: 0 !important; border-color: var(--soft-rule); background: var(--console); color: var(--secondary); }
+body .ml-mgr-fbtn:hover { border-color: var(--type); color: var(--type); }
+body .ml-mgr-fbtn.on { border-color: var(--chrono); background: var(--chrono); color: var(--on-blue); font-weight: 700; }
+body .ml-mgr-search input { border-radius: 0 !important; border-color: var(--rule); background: var(--inset); color: var(--type); }
+body .ml-mgr-row { border-radius: 0 !important; border-color: var(--soft-rule); background: var(--console); }
+body .ml-mgr-row:hover { border-color: var(--build); }
+body .ml-mgr-row.on { border-color: var(--build); background: var(--selected); box-shadow: inset 2px 0 var(--build); }
+body .ml-mgr-switch, body .ml-mgr-switch i, body .ml-mgr-use-toggle i, body .ml-mgr-use-toggle i::after, body .ml-mgr-thumb, body .ml-mgr-badge { border-radius: 0 !important; }
+body .ml-mgr-switch[aria-checked="true"], body .ml-mgr-use-toggle[aria-checked="true"] i { background: var(--chrono) !important; border-color: var(--chrono) !important; }
+body .ml-mgr-switch[aria-checked="true"] i, body .ml-mgr-use-toggle[aria-checked="true"] i::after { background: var(--on-blue) !important; }
+body .ml-mgr-dbody .lm-note { border-radius: 0; background: var(--inset); border-left: 2px solid var(--chrono); color: var(--secondary); }
+body .ml-mgr-dbody .ld-stats { gap: 0; border-top: 1px solid var(--soft-rule); border-left: 1px solid var(--soft-rule); }
+body .ml-mgr-dbody .ld-stats div { border-radius: 0; border: 0; border-right: 1px solid var(--soft-rule); border-bottom: 1px solid var(--soft-rule); background: var(--inset); min-width: 0; }
+body .ml-mgr-dbody .ld-stats dd { font: 500 13px/1.25 var(--mono); color: var(--type); overflow-wrap: anywhere; }
+body .ml-mgr-dbody .dview li { border-bottom-color: var(--soft-rule); }
+body .ml-mgr-dbody .dview li b em { font-family: var(--mono); color: var(--muted); }
+body .ml-mgr-overlay .ml-mgr-card { border-top: 2px solid var(--chrono) !important; }
 body .wiz .wiz-foot .btn { min-height: 36px; }
 
 /* 推演进度卡（引擎内部偶尔出现时） */
@@ -645,11 +667,10 @@ body .tchip .ttxt small { color: var(--muted) !important; }
 body .tbox { border-radius: 0; background: var(--inset); box-shadow: inset 0 0 0 1px var(--rule); }
 body .tchip:has(input:checked) .tbox::after { border-color: var(--inset); }
 body .tchips span { border-radius: 0 !important; }
-/* 库表：有色块或缩略图时名称在第二列，没有时独占一列 */
+/* 库表：有色块时名称在第二列，没有时独占一列 */
 .ld-row .nm { grid-template-columns: minmax(0, 1fr); }
-.ld-row .nm:has(> :is(.ld-sym, .ld-chip, .ld-thumb)) { grid-template-columns: auto minmax(0, 1fr); }
-.ld-row .nm > :is(.ld-sym, .ld-chip, .ld-thumb) { grid-row: 1 / 3; }
-.ld-thumb { width: 44px; height: 22px; object-fit: cover; border: 1px solid var(--rule); background: var(--coal); display: block; }
+.ld-row .nm:has(> :is(.ld-sym, .ld-chip)) { grid-template-columns: auto minmax(0, 1fr); }
+.ld-row .nm > :is(.ld-sym, .ld-chip) { grid-row: 1 / 3; }
 .ml-detail-fig { margin: 14px 0 10px; border: 1px solid var(--rule); background: var(--inset); overflow: hidden; }
 .ml-detail-fig img { display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; }
 .ml-detail-ph, .ml-preview-ph { margin: 14px 0 10px; aspect-ratio: 2 / 1; display: grid; place-items: center; border: 1px dashed var(--rule); background: var(--inset); color: var(--muted); font: 400 12px/1.4 var(--mono); }

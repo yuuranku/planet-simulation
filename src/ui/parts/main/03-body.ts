@@ -1672,7 +1672,7 @@ interface Window {
         try {
             const info = await G.WorldPackage.inspectWorldFile(fileObj);
             if (info?.schema === 'planet-forge-map-template') {
-                throw Error('这是固定地图模板包（.planet-template.zip），请在首页或向导的「地图库」中导入');
+                throw Error('这是固定地图模板包（.planet-template.zip），请在「上传世界地图」→「固定地图模板库」中导入');
             }
             const target = info?.state ?? {};
             const pending = reselectWorld();
@@ -1982,8 +1982,6 @@ interface Window {
             G.RelLib.show();
         if (act === 'species')
             G.SpeciesLib.show();
-        if (act === 'maps')
-            G.MapLib?.show();
         if ((act === 'export' || act === 'saveAs') && appMain.data) {
             const rec: any = await saveWorld();
             if (rec)

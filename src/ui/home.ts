@@ -458,8 +458,6 @@ interface Window {
             $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`;
             G.RelLib.load().then(() => { $('homeRelCount').textContent = `已选 ${G.RelLib.selectedCount()} 个宗教库`; });
         }
-        if ($('homeMapsCount') && G.MapLib)
-            $('homeMapsCount').textContent = `已启用 ${G.MapLib.selectedCount()} 个模板`;
         $('homeSaved').innerHTML = list.length ? list.map((w: { builtin?: boolean; thumb?: string; updated?: number; engineVersion?: string; name?: string; state: { seed: number; codeMount?:{packages:{id:string;version:string}[]}; modSnapshot?: {id:string;version:string}[] }; ms?: number; summary?: string; key?: string }, i: number) => {
             const isCurrent = !!(w.builtin || hooks.currentRecord(w));
             const wThumb = safeThumb(w.thumb, !!w.builtin);
@@ -606,12 +604,6 @@ interface Window {
             $('homeSpecies').onclick = () => G.SpeciesLib && G.SpeciesLib.show();
         if ($('homeRel'))
             $('homeRel').onclick = () => G.RelLib && G.RelLib.show();
-        if ($('homeMaps'))
-            $('homeMaps').onclick = () => G.MapLib && G.MapLib.show();
-        window.addEventListener('maplib-change', () => {
-            if ($('homeMapsCount') && G.MapLib)
-                $('homeMapsCount').textContent = `已启用 ${G.MapLib.selectedCount()} 个模板`;
-        });
         if ($('homeNotes'))
             $('homeNotes').onclick = (e: MouseEvent) => {
                 e.preventDefault();

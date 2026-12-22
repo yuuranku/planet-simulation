@@ -1314,8 +1314,9 @@ test("Round2 High #1: Studio.startDialog(false) with S===null enters fixed templ
         if (shouldFailLoad) throw new Error("模拟底图读取失败");
         return { templateEarth: { width: 2176, height: 1088 } };
     };
+    let mapLibShowOpts = null;
     let mapLibShowCount = 0;
-    ctx.MapLib.show = () => { mapLibShowCount++; };
+    ctx.MapLib.show = opts => { mapLibShowCount++; mapLibShowOpts = opts || null; };
 
     const studioSrc = fs.readFileSync(path.join(ROOT, "site/engine/app/creation-studio.js"), "utf8");
     vm.runInContext(studioSrc, ctx, { filename: "site/engine/app/creation-studio.js" });
@@ -1329,11 +1330,12 @@ test("Round2 High #1: Studio.startDialog(false) with S===null enters fixed templ
     const busyEl = byId.get("stBusy");
     assert.equal(modal.hidden, false);
 
-    // 1) Click open MapLib -> modal hides immediately before MapLib.show()
+    // 1) Click open MapLib -> modal hides immediately before MapLib.show({ allowPick: true, onClose })
     stOpenMapLib.onclick();
     assert.equal(modal.hidden, true);
     assert.equal(mapLibShowCount, 1);
-    ctx.dispatchEvent(new ctx.Event("library-close"));
+    assert.equal(mapLibShowOpts?.allowPick, true);
+    ctx.dispatchEvent(new ctx.CustomEvent("maplib-close", { detail: { addedId: null, pickedId: "earth" } }));
     assert.equal(modal.hidden, false);
 
     // 2) Switch B -> A restores radius/res, then switch back to B (earth)
@@ -1370,4 +1372,238 @@ test("Round2 High #1: Studio.startDialog(false) with S===null enters fixed templ
     assert.equal(capturedSettings?.a?.day, "24", "locked template geography must be re-pinned after NativeMods.selection");
     assert.equal(capturedSettings?.mapTemplate, "earth");
     assert.ok(stage && stName && stTplDrawer && stTectonicBtn && stBlankBtn);
+});
+
+test("12. Entry consolidation: no outer L4 map library, unified MapLib overlay + upload flow integration", () => {
+    // 1) Structural guard: outer standalone map library buttons/tabs are removed across shell, engine home, menu, LibraryDesk, and Wizard summary
+    const siteHtml = fs.readFileSync(path.join(ROOT, "site/index.html"), "utf8");
+    const engineHtml = fs.readFileSync(path.join(ROOT, "site/engine/index.html"), "utf8");
+    const libDeskSrc = fs.readFileSync(path.join(ROOT, "src/ui/library-desk.ts"), "utf8");
+    const homeSrc = fs.readFileSync(path.join(ROOT, "src/ui/home.ts"), "utf8");
+    const wizardSrc = fs.readFileSync(path.join(ROOT, "src/ui/wizard.ts"), "utf8");
+    const mainBodySrc = fs.readFileSync(path.join(ROOT, "src/ui/parts/main/03-body.ts"), "utf8");
+    const bridgeSrc = fs.readFileSync(path.join(ROOT, "site/app/engine-bridge.js"), "utf8");
+
+    assert.equal(siteHtml.includes('data-sheet="maps"'), false, "shell bottom bar must not expose standalone maps sheet");
+    assert.equal(engineHtml.includes('id="homeMaps"'), false, "engine home header must not expose standalone homeMaps button");
+    assert.equal(engineHtml.includes('data-act="maps"'), false, "engine top menu must not expose standalone maps item");
+    assert.equal(libDeskSrc.includes("L4"), false, "LibraryDesk must not expose L4 map library tab");
+    assert.equal(homeSrc.includes("homeMaps"), false, "home.ts must not bind removed homeMaps controls");
+    assert.equal(mainBodySrc.includes("act === 'maps'"), false, "main menu must not handle removed maps action");
+    assert.equal(bridgeSrc.includes("target === 'maps'"), false, "engine-bridge must not expose standalone maps sheet");
+    assert.ok(bridgeSrc.includes("'mapLibOverlay'"), "engine-bridge sheetIds must track mapLibOverlay");
+    assert.ok(wizardSrc.includes('data-upload-tab="templates"'), "upload world map step must integrate fixed map template library tab");
+    assert.ok(wizardSrc.includes('＋ 导入 / 管理地图模板'), "B. fixed template drawer must preserve direct jump to template manager");
+    assert.equal(/<div class="wz-libs">[\s\S]*?data-act="maplib"[\s\S]*?<\/div>/.test(wizardSrc), false, "wizard summary .wz-libs must only contain human libraries");
+
+    // 2) Functional test of MapLib.show / close / isOpen / Escape handling + Wizard upload tab switching
+    const { ctx } = loadConfigAndMapLib();
+    const { Config } = ctx;
+    const byId = new Map();
+    const winListeners = new Map();
+    const mkEl = (tag, id) => {
+        const listeners = new Map();
+        const children = [];
+        const node = {
+            tagName: tag.toUpperCase(),
+            id: id || "",
+            hidden: false,
+            disabled: false,
+            inert: false,
+            value: "",
+            textContent: "",
+            isConnected: true,
+            dataset: {},
+            style: {},
+            children,
+            classList: {
+                _set: new Set(),
+                toggle(c, f) { if (f === undefined) { this._set.has(c) ? this._set.delete(c) : this._set.add(c); } else if (f) this._set.add(c); else this._set.delete(c); },
+                contains(c) { return this._set.has(c); },
+            },
+            setAttribute(k, v) { this[k] = v; },
+            focus() {},
+            appendChild(c) { children.push(c); return c; },
+            addEventListener(t, fn) { if (!listeners.has(t)) listeners.set(t, []); listeners.get(t).push(fn); },
+            removeEventListener(t, fn) { if (listeners.has(t)) listeners.set(t, listeners.get(t).filter(x => x !== fn)); },
+            dispatchEvent(ev) { for (const fn of (listeners.get(ev.type) || []).slice()) fn(ev); },
+            querySelector(sel) {
+                if (sel.startsWith("#")) return byId.get(sel.slice(1)) || null;
+                if (sel === "[data-ml-mgr]") return this._mgr || null;
+                if (sel === "[data-ml-count]") return this._count || null;
+                if (sel === "[data-ml-op=\"all\"]") return this._allBtn || null;
+                if (sel === "[data-ml-filters]") return this._filters || null;
+                if (sel === "[data-ml-search]") return this._search || null;
+                if (sel === "[data-ml-list]") return this._list || null;
+                if (sel === "[data-ml-detail]") return this._detail || null;
+                if (sel === "[data-act=\"save-upload-tpl\"]") return byId.get("saveUploadTpl") || null;
+                return null;
+            },
+            querySelectorAll() { return []; },
+            set innerHTML(v) {
+                this._html = v;
+                if (v.includes('id="mlOvBody"')) {
+                    const ovBody = mkEl("div", "mlOvBody");
+                    const ovClose = mkEl("button", "mlOvClose");
+                    const ovBack = mkEl("button", "mlOvBack");
+                    const ovPick = mkEl("button", "mlOvPick");
+                    ovPick.hidden = true;
+                    children.push(ovBody, ovClose, ovBack, ovPick);
+                }
+                if (v.includes("data-ml-mgr")) {
+                    const mgr = mkEl("div");
+                    mgr._count = mkEl("span");
+                    mgr._allBtn = mkEl("button");
+                    mgr._filters = mkEl("div");
+                    mgr._search = mkEl("input");
+                    mgr._list = mkEl("div");
+                    mgr._detail = mkEl("div");
+                    this._mgr = mgr;
+                }
+                if (v.includes('id="wizMapMgr"')) {
+                    mkEl("div", "wizMapMgr");
+                }
+            },
+            get innerHTML() { return this._html || ""; },
+        };
+        if (id) byId.set(id, node);
+        return node;
+    };
+
+    const body = mkEl("body");
+    const libModal = mkEl("div", "libModal"); libModal.hidden = true;
+    const libModalBody = mkEl("div", "libModalBody");
+    const toastEl = mkEl("div", "toast"); toastEl.hidden = true;
+    const wizardEl = mkEl("div", "wizard"); wizardEl.hidden = true;
+    for (const id of ["wizSteps", "wizDots", "wizRandom", "wizPrev", "wizNext", "wizTitle", "wizSub", "wizBody", "wizClose", "wizSaved"]) mkEl("div", id);
+
+    ctx.document = {
+        readyState: "complete",
+        body,
+        activeElement: null,
+        createElement: tag => mkEl(tag),
+        getElementById: id => byId.get(id) || null,
+        addEventListener(type, fn) { if (type === "DOMContentLoaded") fn(); },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+    };
+    ctx.Element = class {};
+    ctx.HTMLElement = class extends ctx.Element {};
+    ctx.addEventListener = (type, fn, opts) => {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push({ fn, once: !!(opts && typeof opts === "object" && opts.once) });
+    };
+    ctx.removeEventListener = (type, fn) => {
+        const list = winListeners.get(type);
+        if (list) winListeners.set(type, list.filter(x => x.fn !== fn));
+    };
+    ctx.dispatchEvent = ev => {
+        const list = (winListeners.get(ev.type) || []).slice();
+        for (const item of list) {
+            if (item.once) ctx.removeEventListener(ev.type, item.fn);
+            item.fn(ev);
+        }
+    };
+
+    // Re-run map-lib.js in this DOM-enabled context so bind() attaches keydown and overlay works cleanly
+    const mapLibSrc = fs.readFileSync(path.join(ROOT, "site/engine/app/map-lib.js"), "utf8");
+    vm.runInContext(mapLibSrc, ctx, { filename: "site/engine/app/map-lib.js" });
+    const LiveMapLib = ctx.MapLib;
+
+    assert.equal(LiveMapLib.isOpen(), false);
+    let closeInfo = null;
+    LiveMapLib.show({ allowPick: true, selectedId: "earth", onClose: info => { closeInfo = info; } });
+    assert.equal(LiveMapLib.isOpen(), true);
+    const ovPick = byId.get("mlOvPick");
+    assert.equal(ovPick.hidden, false);
+    assert.ok(ovPick.textContent.includes("地球"), "overlay pick button should display selected template name");
+
+    // Clicking pick closes overlay and returns pickedId='earth'
+    ovPick.dispatchEvent(new ctx.Event("click"));
+    assert.equal(LiveMapLib.isOpen(), false);
+    assert.deepEqual({ ...closeInfo }, { addedId: null, pickedId: "earth" });
+
+    // Re-open overlay and press Escape -> closes overlay and prevents propagation
+    closeInfo = null;
+    LiveMapLib.show({ selectedId: "earth", onClose: info => { closeInfo = info; } });
+    assert.equal(LiveMapLib.isOpen(), true);
+    let prevented = false;
+    ctx.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() { prevented = true; }, stopPropagation() {} });
+    assert.equal(prevented, true);
+    assert.equal(LiveMapLib.isOpen(), false);
+    assert.deepEqual({ ...closeInfo }, { addedId: null, pickedId: null });
+
+    ctx.MapImport = {
+        html: () => '<div data-map-import></div>',
+        bind() {},
+        cancel() {},
+        validateForGenerate: () => true,
+        ensureGrid: async () => {},
+        prepare: async () => ({ gray: new Uint16Array(4) }),
+    };
+
+    // Test openSaveFromImport opens #libModal with pre-filled heightmap template editor
+    const sampleHm = ctx.TerrainImport.validateInput({
+        version: 1, kind: "heightmap-png", bitDepth: 16,
+        asset: { hash: "a".repeat(64), name: "custom.png", mime: "image/png", byteLength: 128 },
+        width: 512, height: 256, projection: "equirectangular", seaGray: 32768,
+        minElevation: -4000, maxElevation: 5000, invert: false, intervention: 15,
+        protectCoast: true, protectIslands: true, protectLakes: true, regions: [],
+    });
+    LiveMapLib.openSaveFromImport(sampleHm, "幻想大陆", "6400");
+    assert.equal(libModal.hidden, false, "openSaveFromImport must open template editor modal");
+    assert.ok(libModalBody.innerHTML.includes("幻想大陆"), "editor modal must pre-fill world name");
+    // Escape closes owned #libModal cleanly
+    let modalPrevented = false;
+    ctx.dispatchEvent({ type: "keydown", key: "Escape", preventDefault() { modalPrevented = true; }, stopPropagation() {} });
+    assert.equal(modalPrevented, true);
+    assert.equal(libModal.hidden, true);
+
+    // 3) Test Wizard page === -1 two-tab integration (single upload <-> template library -> procedural/blank)
+    ctx.NameGen = { libraries: () => [] };
+    ctx.CULTURE_LIBRARIES = [];
+    ctx.MagicSettings = { html: () => "", summary: () => [], click: () => false };
+    ctx.Home = { selectedCount: () => 1, show() {}, showLibrary() {} };
+    ctx.RelLib = { selectedCount: () => 1, show() {} };
+    ctx.SpeciesLib = { selectedCount: () => 1, snapshot: () => ({ libraries: [] }), show() {} };
+    ctx.Studio = { isOpen: false, blank() {}, startDialog() {} };
+
+    const wizSrc = fs.readFileSync(path.join(ROOT, "site/engine/app/wizard.js"), "utf8");
+    vm.runInContext(wizSrc, ctx, { filename: "site/engine/app/wizard.js" });
+
+    ctx.Wizard.open(Config.defaults(), () => {}, true, false);
+    const wizBody = byId.get("wizBody");
+    const wizTitle = byId.get("wizTitle");
+    const wizNext = byId.get("wizNext");
+
+    // Helper to dispatch synthetic Element click to wizBody
+    const clickWiz = (dataset) => {
+        const el = new ctx.Element();
+        el.dataset = dataset;
+        el.closest = sel => {
+            if (sel.includes("data-world-source") && "worldSource" in dataset) return el;
+            if (sel.includes("data-upload-tab") && "uploadTab" in dataset) return el;
+            if (sel.includes('data-act="maplib"') && dataset.act === "maplib") return el;
+            return null;
+        };
+        wizBody.dispatchEvent({ type: "click", target: el });
+    };
+
+    // Enter 'upload' -> defaults to single upload tab with two-tab bar
+    clickWiz({ worldSource: "upload" });
+    assert.equal(wizTitle.textContent, "上传世界地图");
+    assert.ok(wizBody.innerHTML.includes('data-upload-tab="single"'));
+    assert.ok(wizBody.innerHTML.includes('data-upload-tab="templates"'));
+    assert.ok(wizBody.innerHTML.includes("data-map-import"));
+
+    // Switch to 'templates' tab -> mounts MapLib manager and updates #wizNext to use Earth template
+    clickWiz({ uploadTab: "templates" });
+    assert.ok(wizBody.innerHTML.includes('id="wizMapMgr"'));
+    assert.equal(wizNext.disabled, false);
+    assert.ok(wizNext.textContent.includes("地球"), "wizNext should offer continuing with selected template");
+
+    // Clicking #wizNext enters procedural generation with Earth template locked!
+    wizNext.dispatchEvent(new ctx.Event("click"));
+    assert.ok(wizTitle.textContent.includes("地球模板"), "continuing from template tab must apply template into procedural wizard");
+    assert.ok(wizBody.innerHTML.includes("＋ 导入 / 管理地图模板"));
 });

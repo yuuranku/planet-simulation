@@ -242,7 +242,10 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
                         !other.hits(value.end - 1, value.end)) ||
                     (type === 'VariableDeclaration' && value.type === 'VariableDeclarator') ||
                     (type === 'VariableDeclarator' && value.type === 'ObjectExpression') ||
-                    (type === 'ObjectExpression' && value.type === 'Property')
+                    (type === 'ObjectExpression' &&
+                        value.type === 'Property' &&
+                        !value.shorthand &&
+                        !other.hits(value.start, value.value.start))
                 )
                     shared = false;
             }
@@ -300,10 +303,31 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
     // Only direct calls in the declaring function. Do not guess callback execution order.
     const earliest = new Map<number, number>();
     const spreads = new Map<number, AnyNode>();
+    const links = new Map<number, { kept: boolean; changed: boolean }>();
     const duplicates: string[] = [];
     for (const scope of scopes.scopes) {
         // Classic scripts permit duplicate functions even without a local call site.
         for (const variable of scope.variables) {
+            // Keep call provenance even when reassignment, duplicate definitions or
+            // unfamiliar return shapes prevent us from proving the spread's keys.
+            if (objects.size && variable.references.some((r) => calls.has(position(r.identifier).start))) {
+                const link = { kept: false, changed: false };
+                const mark = ({ start, end }: Range) => {
+                    spend(start);
+                    link.kept ||= keep.hits(start, end);
+                    link.changed ||= other.hits(start, end);
+                };
+                // A parameter's definition node is the whole enclosing function.
+                for (const d of variable.defs) mark(position(d.type === 'Parameter' ? d.name : d.node));
+                for (const ref of variable.references) {
+                    const id = position(ref.identifier);
+                    if (calls.has(id.start)) links.set(id.start, link);
+                    if (ref.isWrite()) {
+                        mark(id);
+                        if (ref.writeExpr) mark(position(ref.writeExpr));
+                    }
+                }
+            }
             const functions = variable.defs.filter(
                 (d) => d.type === 'FunctionName' && d.node.type === 'FunctionDeclaration'
             );
@@ -341,14 +365,16 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
         function linked(node: AnyNode): boolean {
             spend(node.start);
             if (node.type === 'ConditionalExpression') return linked(node.consequent) || linked(node.alternate);
+            if (node.type === 'LogicalExpression') return linked(node.left) || linked(node.right);
+            if (node.type === 'ChainExpression') return linked(node.expression);
             if (node.type === 'ObjectExpression')
                 return node.properties.some((p) => p.type === 'SpreadElement' && linked(p.argument));
             if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier') return false;
-            const result = spreads.get(node.callee.start);
+            const link = links.get(node.callee.start);
             return (
-                !!result &&
-                ((keep.hits(object.start, object.end) && other.hits(result.start, result.end)) ||
-                    (other.hits(object.start, object.end) && keep.hits(result.start, result.end)))
+                !!link &&
+                ((link.changed && keep.hits(object.start, object.end)) ||
+                    (link.kept && other.hits(object.start, object.end)))
             );
         }
         const indirect = linked(object);

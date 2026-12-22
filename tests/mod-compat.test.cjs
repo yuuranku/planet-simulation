@@ -274,6 +274,49 @@ test('a spread helper cannot silently overwrite another edit, even when the call
         a.replace('weather:1', 'weather:1, cloud:20')
     );
 });
+test('changing a spread helper still triggers checks when its return keys become unknown', async () => {
+    const fn = 'function details(){\nreturn {weather:1};\n}';
+    const replacement = '{weather:1,ranks:20}';
+    const cases = [
+        [fn, fn.replace('return', 'if(flag) return ' + replacement + ';\nreturn')],
+        [
+            'function details(){\nconst out={};\nreturn out;\n}',
+            'function details(){\nconst out={};\nout.ranks=20;\nreturn out;\n}'
+        ],
+        [fn, fn + '\ndetails=()=>(' + replacement + ');'],
+        ['let details;\ndetails=()=>{\nreturn {};\n};', 'let details;\ndetails=()=>{\nreturn ' + replacement + ';\n};'],
+        [fn, fn + '\nfunction details(){return ' + replacement + ';}']
+    ];
+    for (const helper of ['const details=()=>({weather:1});', 'const details=function(){return {weather:1};};'])
+        cases.push([helper, helper.replace('{weather:1}', replacement)]);
+    const changed = fn.replace('{weather:1}', replacement);
+    for (const call of ['flag && details()', 'details() || {}', 'details() ?? {}', 'details?.()'])
+        cases.push([fn, changed, call]);
+    for (const [before, after, call = 'details()'] of cases) {
+        const original = before + '\n' + base + 'send({\nid:5,\n...(' + call + ')\n});\n';
+        await conflict(
+            original,
+            original.replace('id:5,', 'id:5,\nranks:10,'),
+            original.replace(before, after),
+            /字段|重复声明/
+        );
+    }
+    const original =
+        'function run(external){\nfunction tick(){return 1;}\n' + base + 'send({\nid:5,\n...external()\n});\n}\n';
+    const a = original.replace('id:5,', 'id:5,\nranks:10,');
+    const b = original.replace('return 1', 'return 2');
+    assert.equal(
+        await merge(original, source('a', original, a), source('b', original, b)),
+        a.replace('return 1', 'return 2')
+    );
+});
+test('upstream value edits do not authorize renaming a key beside an unknown spread', async () => {
+    const original = 'send({\na:1,\nb:2,\nc:3,\nd:4,\n...external(),\ne:5\n});\n';
+    const current = original.replace('a:1', 'a:10');
+    await conflict(original, current, original.replace('e:5', 'ranks:5'), /字段/);
+    const old = await historical('old', original, original.replace('e:5', 'e:50'));
+    assert.equal(await merge(current, old), current.replace('e:5', 'e:50'));
+});
 test('both orders reject competing functions, writes to new constants and reads before initialization', async () => {
     const b = 'function run(){\nlet cap=0;\n' + base + 'tick();\nreturn cap;\n}\n';
     const v = 'function run(){\nsetup();\n' + base + 'var cap=0;\n}\n';

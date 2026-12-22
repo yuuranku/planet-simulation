@@ -726,8 +726,22 @@ test('禁用包重装和重新打开后保存启用包均能修复损坏的本�
     const state = { codeMount: { codeKey: 'a'.repeat(64), packages: [pkg.ref] } };
     g.WorldStore = { ...g.WorldStore, init: async () => {}, withWorldSnapshot: (fn) => fn([{ state }]) };
     g.Studio = { async *draftStates() {} };
-    await nodes.get('#mcDetail').children.find((el) => el.textContent === '卸载').onclick();
-    assert.match(nodes.get('footer').textContent, /保留旧版.*同时安装/);
+    const uninstall = () => nodes.get('#mcDetail').children.find((el) => el.textContent === '卸载').onclick();
+    let warning;
+    g.confirm = (text) => { warning = text; return false; };
+    await uninstall();
+    assert.match(warning, /存档或创作草稿仍在使用/);
+    assert.equal(nodes.get('#mcTotal').textContent, '1');
+    g.confirm = () => true;
+    await uninstall();
+    assert.equal(nodes.get('#mcTotal').textContent, '0');
+    await nodes.get('#mcSave').onclick();
+    assert.equal((await g.ModLibrary.load()).codePackages.length, 0);
+    await g.NativeMods.open();
+    await nodes.get('#mcCleanup').onclick();
+    assert.match(nodes.get('footer').textContent, /已移除/);
+    assert.ok(await g.ModLibrary.lookup(pkg.ref.content));
+    await g.NativeMods.exportWorldProfile(state);
 });
 
 test('合并时 Worker 或原文读取故障不会被提示成需要兼容补丁', async () => {
@@ -847,4 +861,55 @@ test('仅在明确同意后跳过可选恢复资料，配额不足不得丢弃�
     g.confirm = () => true;
     await nodes.get('#mcSave').onclick();
     assert.equal((await g.ModLibrary.load()).revision, 1);
+});
+
+test('播放集独立保存，复制后禁用、排序和移出不影响原集', async () => {
+    const { g, nodes, upload } = workspace();
+    await g.NativeMods.open();
+    const click = (id) => nodes.get('#mc' + id).onclick();
+    const row = (i, j = 0) => nodes.get('main').children[i].children[j].onclick();
+    const plain = JSON.parse(await sample(g).plain.text());
+    await upload(new Blob([JSON.stringify({ profile: 1, packages: [plain, { ...plain, id: 'second' }] })]));
+    g.prompt = () => '空白';
+    click('New');
+    assert.equal(nodes.get('#mcTotal').textContent, '0');
+    row(0);
+    row(1);
+    g.prompt = () => '副本';
+    click('Copy');
+    row(0);
+    row(0, 3);
+    await click('Save');
+    await g.NativeMods.open();
+    const { profiles, current } = await g.ModLibrary.load();
+    const [a, b] = ['plain@1.0.0', 'second@1.0.0'];
+    assert.equal(profiles[current].name, '副本');
+    assert.deepEqual(profiles[current].order, [b]);
+    assert.deepEqual(profiles[current].members, [b, a]);
+    click('Playset');
+    row(1);
+    row(0, 4);
+    nodes.get('#mcSets').children[current - 1].onclick();
+    assert.equal(nodes.get('#mcTotal').textContent, '2');
+    await click('Save');
+    const saved = await g.ModLibrary.load();
+    assert.deepEqual(saved.profiles[current].order, [a]);
+    assert.deepEqual(saved.profiles[current - 1].order, [a, b]);
+});
+
+test('卸载前置包只停用依赖项，并提示声明式存档和草稿引用', async () => {
+    const { g, nodes, upload, prompts } = workspace();
+    await g.NativeMods.open();
+    const p = JSON.parse(await sample(g).plain.text());
+    const dependent = { ...p, id: 'other', requires: { plain: '*' } };
+    await upload(new Blob([JSON.stringify({ profile: 1, packages: [p, dependent] })]));
+    const state = { modSnapshot: [p] };
+    g.WorldStore = { ...g.WorldStore, init: async () => {}, withWorldSnapshot: (fn) => fn([{ state }]) };
+    g.Studio = { async *draftStates() { yield state; } };
+    await nodes.get('#mcDetail').children.find((el) => el.textContent === '卸载').onclick();
+    assert.match(prompts.at(-1), /2 份存档或创作草稿.*[\s\S]*同时禁用 other/);
+    await nodes.get('#mcSave').onclick();
+    const saved = await g.ModLibrary.load();
+    assert.deepEqual(saved.profiles[saved.current].order, []);
+    assert.deepEqual(saved.profiles[saved.current].members, ['other@1.0.0']);
 });

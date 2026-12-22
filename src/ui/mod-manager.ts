@@ -38,7 +38,7 @@
     type Receipt=Binding & {files:{path:string;source:string}[];platform:string;build:string;mountId:string;manifestDigest:string};
     type Index={kind:'schema1'|'schema3'|'profile';manifest:unknown;entries:{path:string}[]};
     type CodePackage={ref:Ref;manifest:Omit<ModItem,'rules'>&{schema:3;add:string[];replace:{target:string;baseSha256:string}[];entries:{context:string;path:string}[]};files:{path:string;digest:string;size:number}[]};
-    type Profile={name:string;order:string[];pins?:Record<string,string>};
+    type Profile={name:string;order:string[];members?:string[];pins?:Record<string,string>};
     type Undo={input:string;base:string;edits:[number,number,string][]};
     type UndoMap=ReadonlyMap<string,Undo>;
     type Mixed={packages:unknown;order:string[];codePackages:Ref[]}&({profile:2}|{profile:3;undo:Undo[]});
@@ -49,7 +49,21 @@
     type ModOverride = {from:string;to:string;name:string};
     let state:ModState, revision:number;
     const key = (m:{id:string;version:string}) => m.id + '@' + m.version;
-    const active = () => state.profiles[state.current].order;
+    const currentSet=()=>state.profiles[state.current];
+    const active=()=>currentSet().order;
+    // order 始终只含启用项。旧版编辑后若顺序已变，以实际启用项为准。
+    function members(profile=currentSet()){
+        const {members,order}=profile;
+        if(!Array.isArray(members)||members.some(k=>typeof k!=='string'))return order;
+        const enabled=new Set(order);
+        const on=members.filter(k=>enabled.has(k));
+        return on.length===order.length&&on.every((k,i)=>k===order[i])?members:order;
+    }
+    function updateSet(profile:Profile,items:string[],enabled:Set<string>){
+        profile.order=items.filter(k=>enabled.has(k));
+        if(profile.order.length===items.length)delete profile.members;
+        else profile.members=items;
+    }
     const codes=(s=state)=>s.codePackages??[];
     const codeFor=(k:string,s=state)=>codes(s).find(p=>key(p.ref)===k);
     function chosen(s=state){
@@ -220,29 +234,40 @@
     panel.id = 'modCenter';
     panel.innerHTML = `
       <header><button id="mcClose">← 返回</button><strong>模组管理</strong>
-        <button id="mcImport">导入 JSON / ZIP</button><button id="mcExport">导出组合</button>
-        <button id="mcReport">导出诊断</button><button id="mcSave">保存组合</button><button id="mcStart">保存并启动</button><button id="mcExit" hidden>返回原版</button></header>
+        <button id="mcImport">导入 JSON / ZIP</button><input type="file" hidden accept=".json,.zip,application/json,application/zip">
+        <button id="mcHelp" aria-controls="mcGuide" aria-expanded="false">使用帮助</button>
+        <details id="mcTools"><summary>工具 ▾</summary><div>
+          <button id="mcExport">导出组合</button><button id="mcReport">导出诊断</button>
+          <button id="mcReload">重新载入</button><button id="mcCleanup">清理空间</button><small id="mcScope"></small>
+        </div></details>
+      </header>
       <div class="mc-grid">
-        <section><div id="mcStatus" role="status"></div><small id="mcScope"></small><small>已启用</small><b id="mcTotal"></b><select aria-label="当前组合"></select>
-        <button id="mcRename">改名</button><button id="mcNew">复制组合</button>
-        <button id="mcDelete">删除组合</button><button id="mcReset">清空组合</button><input type="file" hidden accept=".json,.zip,application/json,application/zip"><select id="mcFilter" aria-label="筛选模组"><option value="all">全部</option><option value="on">已启用</option><option value="off">已禁用</option><option value="code">代码与资源</option><option value="theme">外观</option><option value="preset">向导预设</option></select>
-        <button id="mcPreview">启动前检查</button><button id="mcCleanup">清理空间</button><button id="mcReload">重新载入</button><button id="mcBackup" hidden>重新下载升级备份</button><button id="mcMerge" hidden>合并草稿副本</button><button id="mcRaw" hidden>导出原始元数据</button><p>关闭将放弃未保存的更改。代码包须单独启动，旧世界按原组合打开。</p></section>
-        <div class="mc-index"><input type="search" aria-label="搜索模组" placeholder="搜索名称或 ID">
-        <small>状态　位次　名称与版本　／　排序</small><main></main></div>
-        <aside><button id="mcHelp" aria-controls="mcGuide" aria-expanded="false">使用帮助</button>
-        <div id="mcDetail"></div>      <div id="mcGuide" hidden>
+        <section><div class="mc-heading">播放集<button id="mcNew">＋ 新建</button></div>
+          <select aria-label="当前播放集"></select><div id="mcSets"></div>
+          <div class="mc-manage"><button id="mcCopy">复制</button><button id="mcRename">改名</button>
+          <button id="mcReset">清空</button><button id="mcDelete">删除</button></div>
+        </section>
+        <div class="mc-index">
+          <div class="mc-tabs"><button id="mcLibrary">全部模组</button><button id="mcPlayset">当前播放集</button></div>
+          <div class="mc-search"><input type="search" aria-label="搜索模组" placeholder="搜索名称或 ID">
+          <select id="mcFilter" aria-label="筛选模组"><option value="all">全部类型</option><option value="on">已启用</option><option value="off">未启用</option><option value="code">代码与资源</option><option value="theme">外观</option><option value="preset">向导预设</option></select></div>
+          <main></main><div id="mcEmpty" class="mc-empty" hidden></div></div>
+        <aside><div id="mcDetail"></div><div id="mcGuide" hidden>
         <strong>第一次使用</strong>
         <ol>
-          <li>导入 JSON、模组 ZIP 或组合备份。导入不会运行脚本。</li>
-          <li>↑↓ 调整编辑顺序，依赖可能改变实际执行顺序。点“启动前检查”核对。保存组合或仅保存都不执行代码；保存并启动会另行确认，保存并回原版会退出当前代码会话。</li>
+          <li>新建或选择播放集，在「全部模组」里加入模组。可导入 JSON、模组 ZIP 或组合备份。导入不会运行脚本。</li>
+          <li>在「当前播放集」中用开关启用或禁用模组，用 ↑↓ 排序。禁用保留位置，移出只影响这个播放集。依赖可能改变实际执行顺序。点“启动前检查”核对。保存组合或仅保存都不执行代码；保存并启动会另行确认，保存并回原版会退出当前代码会话。</li>
           <li>代码包可读写游戏数据。检查替换文件和入口，仅启动可信来源。运行后，新世界会绑定代码组合。</li>
           <li>保存时会尝试保留 JS 升级资料。换设备前请导出组合。自动合成仅通过静态检查，无法保证玩法兼容。</li>
         </ol>
         <p>同一模组只启用一个版本。缺少前置包时先安装并启用它。只有直接声明前置关系才能覆盖同名规则。↑↓ 调整同等条件下的加载顺序。</p>
-        <p>“清空组合”只清除当前草稿的启用项。退出代码会话请点“返回原版”。换设备前导出组合，并另外导出世界文件。反馈问题可使用导出诊断。</p>
+        <p>清空会移出当前播放集的所有成员。关闭前记得保存。工具里的「导出组合」只备份启用项。退出代码会话请点“返回原版”。换设备前导出组合，并另外导出世界文件。反馈问题可使用导出诊断。</p>
       </div>
 </aside>
-      </div><footer aria-live="polite"></footer>`;
+      </div>
+      <div class="mc-notices"><button id="mcBackup" hidden>重新下载升级备份</button><button id="mcMerge" hidden>合并草稿副本</button><button id="mcRaw" hidden>导出原始元数据</button><footer aria-live="polite"></footer></div>
+      <div class="mc-bar"><div><b id="mcTotal"></b> 已启用　<span id="mcStatus" role="status"></span></div>
+        <button id="mcExit" hidden>返回原版</button><button id="mcPreview">启动前检查</button><button id="mcSave">保存组合</button><button id="mcStart">保存并启动</button></div>`;
     // The visible home page belongs to the shell. Keep storage and the
     // world lifecycle in the engine, with the dialog in the active document.
     let host = document;
@@ -266,6 +291,10 @@
         if (!node) throw Error('缺少模组控件 '+s);
         return node;
     }
+    panel.addEventListener('click',event=>{
+        const tools=panel.querySelector<HTMLDetailsElement>('#mcTools');
+        if(tools && !(event.target as Element).closest('#mcTools summary'))tools.open=false;
+    });
     el('#mcHelp').onclick = () => {
         const guide = el('#mcGuide');
         guide.hidden = !guide.hidden;
@@ -316,7 +345,7 @@
         if(/跨类型 ID 冲突/.test(text))return '两个不同类型的模组用了同一个标识，无法一起安装。请联系作者更换模组标识。';
         if(/跨类型依赖或排序/.test(text))return '外观预设包和代码包不能互相指定加载顺序（跨类型依赖）。请联系作者调整组合。';
         if(/恢复资料|恢复记录|历史原文/.test(text))return '无法核实模组制作时的原版文件。请导入带恢复资料的组合备份，或使用支持本版的模组。';
-        if(/互斥|ID 冲突|同一组合只能/.test(text))return '这些模组不能同时启用，请在当前组合中只保留其中一个。'+text;
+        if(/互斥|ID 冲突|同一组合只能|重复定义规则|组合中存在重复模组/.test(text))return '这些模组不能同时启用，请在当前播放集中禁用其中一个。'+text;
         if(/身份不符/.test(text))return '模组与备份中记录的版本或内容不一致（身份不符）。请重新导入原始模组包。';
         if(/未声明|缺少已声明|资源必须位于/.test(text))return '模组包里的文件与配置不一致，可能有未声明或缺失的文件。请让作者检查后重新打包。';
         if(/第 \d+ 个代码包引用无效/.test(text))return text.split('，')[0].replace('代码包引用无效','模组的信息不完整或有误')+'。请重新导出组合备份。';
@@ -505,16 +534,20 @@
         } catch(e){error(e);}
     };
     el('#mcExport').onclick=()=>perform('正在构建组合备份…',exportProfile);
-    async function withReferences<T>(fn:(refs:string[])=>Promise<T>){
+    async function scanStates<T>(visit:(st:unknown)=>void,finish:()=>Promise<T>){
         await G.WorldStore.init();
         return G.WorldStore.withWorldSnapshot(async list=>{
-            const keep=new Set<string>();
-            const retain=(state:unknown)=>{for(const ref of worldBinding(state)?.packages??[])keep.add(ref.content);};
-            for(const world of list)retain(world.state);
-            for await(const state of G.Studio.draftStates())retain(state);
-            if(mount)keep.add(mount);
-            return fn([...keep].sort());
+            for(const world of list)visit(world.state);
+            for await(const state of G.Studio.draftStates())visit(state);
+            return finish();
         });
+    }
+    function withReferences<T>(fn:(refs:string[])=>Promise<T>){
+        const keep=new Set<string>();
+        if(mount)keep.add(mount);
+        return scanStates(st=>{
+            for(const ref of worldBinding(st)?.packages??[])keep.add(ref.content);
+        },()=>fn([...keep].sort()));
     }
     el('#mcCleanup').onclick=()=>perform('正在核对世界、草稿、组合和运行窗口…',async()=>{
         const {refs,stats}=await withReferences(async refs=>({refs,stats:await L.collect(refs,false,revision)}));
@@ -552,11 +585,10 @@
         message('检查通过 · '+lines.slice(0,code.length?4:1).join(' ｜ ')+'。未运行脚本，静态检查无法保证玩法兼容。');
     });
     el('#mcDelete').onclick=()=>{
-        if(state.profiles.length===1)return message('请保留至少一套组合');
-        if(confirm('删除组合？已安装的模组将保留。')){
+        if(state.profiles.length===1)return message('请保留至少一个播放集');
+        if(confirm('删除当前播放集？已安装的模组将保留。')){
             state.profiles.splice(state.current,1);
-            state.current=0;
-            render();
+            state.current=0;resetView(true);render();
         }
     };
     function details(m:ModItem){
@@ -602,7 +634,6 @@
         const remove=document.createElement('button');
         remove.textContent='卸载';
         remove.onclick=()=>perform('正在检查引用…',async()=>{
-            if(pkg&&await withReferences(async refs=>refs.includes(pkg.ref.content)))throw Error('世界或创作草稿仍在使用此版本，请保留旧版。新旧版本可同时安装，每个组合只启用一个版本。请直接导入新版，点「复制组合」，在副本中禁用旧版并启用新版。');
             if(pkg&&running?.packages.some(ref=>ref.content===pkg.ref.content))throw Error('当前正在运行此包，请先返回原版');
             const updates=state.profiles.map(profile=>{
                 const removed=new Set<string>();
@@ -619,13 +650,25 @@
                 }
                 return {profile,removed};
             });
-            const affected=updates.filter(x=>x.removed.size).map(x=>x.profile.name+' · '+[...x.removed].join('、'));
-            const note=pkg?'新旧版本可同时安装，每个组合只启用一个版本。摘要 '+pkg.ref.content+'。其他存档目录与外部世界也可能需要它。清理后无法恢复，请先备份。':'已有世界保留声明式规则副本。';
-            if(!confirm('卸载 '+key(m)+'？'+note+'\n同时禁用下列组合中的依赖项：\n'+affected.join('\n')))return render(false);
+            const affected=updates.filter(x=>members(x.profile).includes(key(m))).map(x=>
+                x.profile.name+([...x.removed].length>1?'（同时禁用 '+[...x.removed].slice(1).join('、')+'）':''));
+            let count=0;
+            const usage=await scanStates(st=>{
+                const used=pkg?worldBinding(st)?.packages.some(ref=>ref.content===pkg.ref.content)
+                    :worldPlain(st).some(item=>key(item)===key(m));
+                if(used)count++;
+            },async()=>count?count+' 份存档或创作草稿仍在使用此版本。':'').catch(()=>'无法核对存档和草稿引用。');
+            const note=usage+(pkg?'卸载后保留本地归档，可能不会立即释放空间。其他目录或外部存档可能仍需原始 ZIP，请先备份。':'已有世界保留声明式规则副本。');
+            if(!confirm('卸载 '+key(m)+'？保存后生效，不会删除存档。\n'+note+
+                (affected.length?'\n将从以下播放集移出：\n'+affected.join('\n'):'')))return render(false);
             if(pkg)state.codePackages=codes().filter(p=>p!==pkg);
             else state.packages=state.packages.filter(item=>key(item)!==key(m));
-            for(const {profile,removed} of updates)profile.order=profile.order.filter(id=>!removed.has(id.split('@')[0]));
+            for(const {profile,removed} of updates){
+                const enabled=profile.order.filter(id=>!removed.has(id.split('@')[0]));
+                updateSet(profile,members(profile).filter(k=>k!==key(m)),new Set(enabled));
+            }
             render();
+            if(!el('#mcSave').disabled)message('已从草稿移除 '+key(m)+'，保存后完成卸载。');
         });
         detail.append(remove);
     }
@@ -640,8 +683,10 @@
         const update=(matches:boolean|undefined)=>{
             if(turn!==checkNumber)return;
             const change=!!(running||code.length)&&matches===false;
-            el('#mcStatus').textContent=(dirty?'未保存':'已保存')+' · 已安装 '+installed+'\n'+(running?'运行中 · '+running.packages.map(key).join('、'):'当前运行原版')+
-              (matches===undefined?'\n未能核对组合，请重试启动前检查':change&&code.length?'\n待启动 · '+code.length+' 个代码包':'');
+            el('#mcStatus').title=running?.packages.map(key).join('、')??'';
+            el('#mcStatus').textContent=(dirty?'未保存':'已保存')+' · '+(running?'运行中 '+running.packages.length+' 个代码包':'当前运行原版')+
+              (matches===undefined?' · 未能核对组合，请重试启动前检查':change&&code.length?' · 待启动 '+code.length+' 个代码包':'');
+            el('#mcLibrary').textContent='全部模组 · '+installed;
             el('#mcExit').hidden=!mount;
             start.hidden=!change;
             start.textContent=running?'保存并回原版':'保存并启动';
@@ -659,70 +704,137 @@
         if(change){dirty=true;selectionCache=undefined;invalidatePreview();}
         try{draw();}catch(e){error(e);el('#mcRaw').hidden=false;el('#mcSave').disabled=el('#mcStart').disabled=true;}
     }
+    let playset=false;
+    function resetView(showSet:boolean){
+        playset=showSet;
+        selected=null;
+        el('#mcFilter').value='all';
+        el('[type=search]').value='';
+        el('main').scrollTop=0;
+        if(!el('#mcGuide').hidden)el('#mcHelp').click();
+    }
+    function switchSet(index:number){
+        const change=state.current!==index;
+        state.current=index;
+        resetView(true);
+        render(change);
+    }
+    el('#mcLibrary').onclick=()=>{resetView(false);render(false);};
+    el('#mcPlayset').onclick=()=>{resetView(true);render(false);};
     function draw(){
         el('#mcTotal').textContent=String(active().length);
         const visible:ModItem[]=[];
         const code=chosen(), installed=[...state.packages,...codes().map(p=>({...p.manifest,rules:{}}))];
         controls(installed.length,code);
         el('select').replaceChildren(...state.profiles.map((p,i) => new Option(p.name,String(i),false,i===state.current)));
+        el('#mcSets').replaceChildren(...state.profiles.map((p,i)=>{
+            const b=document.createElement('button'),count=document.createElement('small');
+            b.textContent=p.name;
+            count.textContent=String(p.order.length);
+            b.append(count);
+            b.setAttribute('aria-pressed',String(i===state.current));
+            b.onclick=()=>switchSet(i);
+            return b;
+        }));
+        el('#mcDelete').disabled=state.profiles.length===1;
+        el('#mcLibrary').setAttribute('aria-pressed',String(!playset));
+        el('#mcPlayset').setAttribute('aria-pressed',String(playset));
+        el('#mcPlayset').textContent='当前播放集 · '+currentSet().name;
         const list = el('main'), q = el('[type=search]').value.toLowerCase();
         list.replaceChildren();
-        const ids = [...new Set([...active(),...installed.map(key)])];
+        const items=members(),enabled=new Set(active());
+        const ids = playset?items:[...new Set([...items,...installed.map(key)])];
+        const remove=(id:string)=>updateSet(currentSet(),items.filter(k=>k!==id),enabled);
         const indexed = new Map(installed.map(m => [key(m),m]));
         for (const id of ids) {
             const m = indexed.get(id);
             if (!m) {
                 const missing = document.createElement('button');
                 missing.textContent = '移除缺失项 '+id;
-                missing.onclick = () => { active().splice(active().indexOf(id),1); render(); };
+                missing.onclick = () => { remove(id); render(); };
                 list.append(missing);
                 continue;
             }
             const filter=el('#mcFilter').value;
-            if(filter==='on' && !active().includes(id) || filter==='off' && active().includes(id)) continue;
+            if(filter==='on' && !enabled.has(id) || filter==='off' && enabled.has(id)) continue;
             if(filter==='code'&&!codeFor(id))continue;
             if(filter==='preset' && !Object.keys(M.pick(m.rules,'wizard')).length) continue;
             if(filter==='theme' && !Object.keys(M.pick(m.rules,'ui','map','town')).length) continue;
             if (!(m.name + id).toLowerCase().includes(q)) continue;
             const row = document.createElement('article'), name = document.createElement('button');
-            const i = active().indexOf(id);
+            const i = items.indexOf(id),on=enabled.has(id);
             const action = (title:string, fn:()=>void, disabled=false) => {
                 const b = document.createElement('button');
                 b.textContent = title;
+                b.setAttribute('aria-label',(title==='↑'?'上移':title==='↓'?'下移':title)+' '+m.name);
+                if(playset&&(title==='启用'||title==='禁用')){
+                    b.className='mc-toggle';
+                    b.title=title;
+                    b.setAttribute('role','switch');
+                    b.setAttribute('aria-checked',String(on));
+                    b.setAttribute('aria-label','启用 '+m.name);
+                }
                 b.disabled = disabled;
                 b.onclick = () => {
-                    if(title==='启用'&&active().length>=256)return message('组合最多允许 256 个模组');
+                    if((title==='启用'||title==='加入')&&active().length>=256)return message('组合最多允许 256 个模组');
                     selected=id;
                     fn();
-                    if((filter==='on'&&title==='禁用')||(filter==='off'&&title==='启用'))el('#mcFilter').value='all';
+                    if(filter==='on'||filter==='off')el('#mcFilter').value='all';
                     render();
                 };
                 row.append(b);
             };
             visible.push(m);
             const tags=[codeFor(id)?'代码 / 资源':'',Object.keys(M.pick(m.rules,'wizard')).length?'预设':'',Object.keys(M.pick(m.rules,'town','map','ui')).length?'外观':''].filter(Boolean);
-            name.textContent=(i<0?'—':String(i+1))+'　'+m.name;
+            row.className=on?'mc-on':'';
+            name.textContent=(playset?String(i+1).padStart(2,'0')+'　':'')+m.name;
             name.className='mc-name';
             name.onclick=()=>{
                 selected=id;
                 if(!el('#mcGuide').hidden)el('#mcHelp').click();
                 render(false);
-                if(host.defaultView?.matchMedia?.('(max-width:680px),(max-height:540px)').matches)el('#mcDetail').scrollIntoView();
+                el('aside').scrollTop=0;
+                if(host.defaultView?.matchMedia?.('(max-width:680px)').matches)el('#mcDetail').scrollIntoView({block:'nearest'});
             };
             const info=document.createElement('small');
-            info.textContent=id+'　'+tags.join(' / ');
+            info.textContent=(!playset&&i>=0?(on?'已启用 · ':'已禁用 · '):'')+id+'　'+tags.join(' / ');
             name.append(info);
-            action(i<0?'启用':'禁用',()=> i<0 ? active().push(id) : active().splice(i,1));
+            if(playset)action(on?'禁用':'启用',()=>{
+                if(on)enabled.delete(id);else enabled.add(id);
+                updateSet(currentSet(),items,enabled);
+            });
+            else if(i>=0)action('移出',()=>remove(id));
+            else action('加入',()=>updateSet(currentSet(),[...items,id],enabled.add(id)));
             row.append(name);
-            for(const n of [-1,1]) action(n<0?'↑':'↓',()=>active().splice(i+n,0,active().splice(i,1)[0]),i<0||i+n<0||i+n>=active().length);
+            if(playset){
+                for(const n of [-1,1])action(n<0?'↑':'↓',()=>{
+                    const next=[...items];
+                    next.splice(i+n,0,...next.splice(i,1));
+                    updateSet(currentSet(),next,enabled);
+                },i+n<0||i+n>=items.length);
+                action('移出',()=>remove(id));
+            }
             list.append(row);
         }
         const item=visible.find(m=>key(m)===selected)??visible[0];
         selected=item?key(item):null;
         if(item)details(item);
-        else el('#mcDetail').replaceChildren();
+        else {
+            const hint=document.createElement('p');
+            hint.textContent=installed.length?'选择模组查看详情':'开始使用';
+            el('#mcDetail').replaceChildren(hint,installed.length?'点击列表中的名称，查看版本、依赖和卸载选项。':'导入模组文件，在「全部模组」中点加入。保存前可切换播放集继续编辑。');
+        }
         list.querySelectorAll?.('.mc-name').forEach((node,i)=>node.setAttribute('aria-pressed',String(visible[i]===item)));
-        if (!list.children.length) list.textContent = installed.length?'没有匹配结果':'尚未安装模组。可导入 JSON 或含 mod.json 的 ZIP。';
+        const empty=el('#mcEmpty');
+        empty.hidden=!!list.children.length;
+        list.hidden=!empty.hidden;
+        if(!empty.hidden){
+            empty.textContent=!installed.length?'尚未安装模组':playset&&!items.length?'这个播放集还是空的':'没有匹配结果';
+            const link=document.createElement('button');
+            link.textContent=!installed.length?'导入第一个模组':playset&&!items.length?'从全部模组添加':'清除筛选';
+            link.onclick=()=>{if(!installed.length)el('#mcImport').click();else{resetView(playset&&!!items.length);render(false);}};
+            empty.append(link);
+        }
         try {
             const {plain:mods,overrides}=selectionCache??=validateSelection();
             if(item){
@@ -767,6 +879,7 @@
             if(receiptError)throw receiptError;
             el('#mcRaw').hidden=true;
             await refresh();
+            resetView(false);
             invalidatePreview();
             verifiedUndo.clear();
             panel.querySelectorAll?.<HTMLInputElement>('button,input,select').forEach(b=>b.disabled=false);
@@ -794,7 +907,7 @@
     });
     el('#mcMerge').onclick=()=>perform('将当前草稿组合另存为副本…',async()=>{
         const latest=await L.load(), merged=structuredClone(latest);
-        const selected=new Set(active());
+        const selected=new Set(members());
         const recovered=new Map<string,Blob>();
         for(const p of state.packages)
             if(selected.has(key(p))||!baseline.packages.some(old=>key(old)===key(p)))addPlain(merged,p,true);
@@ -812,7 +925,7 @@
         await L.checkVersions(codes(merged).map(p=>p.ref));
         let n=1;
         while(merged.profiles.some(p=>p.name==='草稿副本 '+n))n++;
-        merged.profiles.push({name:'草稿副本 '+n,order:[...active()]});
+        merged.profiles.push({...structuredClone(currentSet()),name:'草稿副本 '+n});
         merged.current=merged.profiles.length-1;
         for(const [hash,blob] of recovered)draftBlocks.set(hash,blob);
         baseline=latest;state=merged;revision=latest.revision;
@@ -831,24 +944,30 @@
     });
     el('#mcFilter').onchange=()=>render(false);
     el('[type=search]').oninput=()=>render(false);
-    el('select').onchange=()=>{state.current=Number(el('select').value);render();};
-    el('#mcRename').onclick=()=>{
-        const current=state.profiles[state.current];
-        const name=prompt('组合名称',current.name)?.trim();
-        if(!name || name===current.name)return;
-        if(name.length>48 || state.profiles.some(p=>p.name===name))return message('名称过长或已有同名组合');
-        current.name=name;
+    el('select').onchange=()=>switchSet(Number(el('select').value));
+    function editSet(mode:'new'|'copy'|'rename'){
+        const current=currentSet();
+        const name=prompt(mode==='rename'?'修改播放集名称':mode==='copy'?'副本名称':'新播放集名称',
+            mode==='new'?'':current.name+(mode==='copy'?' 副本':''))?.trim();
+        if(!name||mode==='rename'&&name===current.name)return;
+        if(name.length>48||state.profiles.some(p=>p.name===name))return message('播放集名称不能重复，最多 48 个字符');
+        if(mode==='rename')current.name=name;
+        else{
+            state.profiles.push(mode==='copy'?{...structuredClone(current),name}:{name,order:[]});
+            state.current=state.profiles.length-1;
+            resetView(mode==='copy');
+        }
         render();
+        if(mode!=='rename')el('#mcSets').lastElementChild?.scrollIntoView?.({block:'nearest'});
+    }
+    el('#mcRename').onclick=()=>editSet('rename');
+    el('#mcNew').onclick=()=>editSet('new');
+    el('#mcCopy').onclick=()=>editSet('copy');
+    el('#mcReset').onclick=()=>{
+        if(members().length&&!confirm('清空「'+currentSet().name+'」中的所有成员？已安装的模组将保留。'))return;
+        updateSet(currentSet(),[],new Set());
+        resetView(false);render();
     };
-    el('#mcNew').onclick=()=>{
-        const name=prompt('新组合名称')?.trim();
-        if(!name) return;
-        if(name.length>48 || state.profiles.some(p=>p.name===name)) return message('名称过长或已有同名组合');
-        state.profiles.push({name,order:[...active()]});
-        state.current=state.profiles.length-1;
-        render();
-    };
-    el('#mcReset').onclick=()=>{active().length=0;if(el('#mcFilter').value==='on')el('#mcFilter').value='all';render();};
     el('#mcImport').onclick=()=>el('[type=file]').click();
     function addPlain(draft:ModState,item:ModItem,archive=false){
         if(!archive)M.presets(item.rules,G.Config.Q);
@@ -897,11 +1016,18 @@
         for(const item of packages)addPlain(draft,item,true);
         const offset=draft.profiles.length;
         for(const profile of data['profiles']){
-            fields(profile,['name','order'],'备份组合');
+            fields(profile,record(profile)&&Object.hasOwn(profile,'members')?['name','order','members']:['name','order'],'备份组合');
             if(typeof profile['name']!=='string'||!profile['name'].trim()||!Array.isArray(profile['order'])||profile['order'].some(k=>!keys.has(k)))throw Error('备份组合名称或顺序无效');
             let name=profile['name'],n=1;
             while(draft.profiles.some(p=>p.name===name))name=profile['name']+' '+n++;
-            draft.profiles.push({name,order:profile['order']});
+            const next:Profile={name,order:profile['order']};
+            const all=profile['members'];
+            if(all!==undefined){
+                if(!Array.isArray(all)||all.some(k=>!keys.has(k))||new Set(all).size!==all.length)throw Error('播放集成员无效');
+                next.members=all;
+                if(members(next)!==all)throw Error('播放集顺序无效');
+            }
+            draft.profiles.push(next);
         }
         draft.current=offset+data['current'];
     }
@@ -1013,12 +1139,10 @@
             for(const p of check)if(!focus||key(p.ref)===focus)draftImports.add(p.ref.content);
         }
         if(!panel.open)return discard();
-        state=draft;selected=focus;
-        el('#mcFilter').value='all';
-        el('[type=search]').value='';
-        if(!el('#mcGuide').hidden)el('#mcHelp').click();
+        state=draft;resetView(false);selected=focus;
         render();
-        const note=!focus?'已导入组合 '+state.profiles[state.profiles.length-1].name+(state.current!==state.profiles.length-1?' · 未启用':''):'已导入 '+focus+(active().includes(focus)?' · 已启用':' · 尚未启用');
+        if(focus)el('main').querySelector?.('[aria-pressed=true]')?.scrollIntoView?.({block:'nearest'});
+        const note=!focus?'已导入组合 '+state.profiles[state.profiles.length-1].name+(state.current!==state.profiles.length-1?' · 未启用':''):'已导入 '+focus+(active().includes(focus)?' · 已启用':' · 尚未启用，点「加入」添加到播放集');
         message(note+(el('#mcSave').disabled?' · 请先修复组合':' · 请点击保存组合')+' ｜ '+el('footer').textContent+warning);
         if(diagnostic)showDetails(diagnostic);
     }

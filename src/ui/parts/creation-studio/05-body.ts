@@ -171,12 +171,14 @@
     } }
     // ---------- 推演服务（Worker） ----------
     function busy(text: any) {
-        S.busy = text;
+        if (S) S.busy = text;
         for (const node of [ui.panel, ui.strip, ui.bar, ui.tab])
-            node.inert = !!text;
-        ui.busy.hidden = !text;
-        if (text)
-            ui.busy.querySelector('span').textContent = text;
+            if (node) node.inert = !!text;
+        if (ui.busy) {
+            ui.busy.hidden = !text;
+            if (text)
+                ui.busy.querySelector('span').textContent = text;
+        }
     }
     async function work(label: any, type: any, payload: any) {
         busy(label);

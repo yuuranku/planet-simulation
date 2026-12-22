@@ -2175,7 +2175,13 @@ interface Window {
     function toastMain(s: string, ms?: number): void { const t = mainDollar('toast'); t.textContent = s; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => t.hidden = true, ms || 3200); }
     // ---------- 启动 ----------
     async function boot() {
-        await Promise.all([G.WorldStore.init().then(() => G.MapLib?.init?.()), G.Home.loadBuiltin(), G.RelLib.load()]);
+        await Promise.all([
+            G.WorldStore.init().then(() => G.MapLib?.init?.().catch((err: unknown) => {
+                worldNotice('地图库初始化异常，已暂停写入以保护原数据：' + (err instanceof Error ? err.message : String(err)));
+            })),
+            G.Home.loadBuiltin(),
+            G.RelLib.load()
+        ]);
         if (G.WorldRepository) {
             try { await withWorldLocks(() => G.WorldRepository.resumePackImports()); }
             catch (error) {

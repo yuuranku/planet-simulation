@@ -783,7 +783,9 @@
         if (usesTemplate(st))
             pinTemplateGeography(st);
         const tpl = templateOf(st);
-        const geoSeed = tpl && typeof tpl.terrainSeed === 'number' && Number.isInteger(tpl.terrainSeed) ? tpl.terrainSeed : st.seed;
+        const geoSeed = tpl
+            ? (typeof tpl.terrainSeed === 'number' && Number.isInteger(tpl.terrainSeed) ? tpl.terrainSeed : hashString32(tpl.id))
+            : st.seed;
         const a = st.a, rnd = mulberry(geoSeed ^ 0x5bd1e995);
         const idx = (id: string) => ({ A: 0, B: 1, C: 2, D: 3, E: 4 } as Record<string, number>)[a[id]];
         const era = idx('era');
@@ -908,6 +910,7 @@
     }
     function gridFor(radiusKm: number) { const k = Math.round(2 * Math.PI * radiusKm / 18.48 / 544); return 544 * Math.max(2, Math.min(5, k)); }
     function gridOf(st: any) { const r = st.custom && st.custom.radius && st.custom.radius.on && isFinite(+st.custom.radius.v.radiusKm) ? +st.custom.radius.v.radiusKm : +st.a.radius; const W = st.res || gridFor(r); return { W, H: W / 2, km: 2 * Math.PI * r / W }; }
+    function hashString32(s: string): number { let h = 2166136261; for (let i = 0; i < s.length; i++) h = Math.imul(h ^ s.charCodeAt(i), 16777619); return h | 0; }
     function mulberry(a: number) { return function () { a |= 0; a = (a + 0x6d2b79f5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
     // 对库快照做稳定摘要；对象键顺序不影响结果，数组顺序仍然有意义。
     function libraryDigest(st: any) {

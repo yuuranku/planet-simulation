@@ -799,10 +799,10 @@
                 const tpl = G.Config.getTemplate(chosenTpl);
                 if (!tpl) return;
                 startingTpl = true;
-                G.Config.applyTemplate(settings, chosenTpl);
                 m.hidden = true;
-                busy('正在校验并载入地图模板底图…');
                 try {
+                    G.Config.applyTemplate(settings, chosenTpl);
+                    busy('正在校验并载入地图模板底图…');
                     const geo = await G.MapLib.loadBlankGeography(settings, (msg: string) => busy(msg));
                     busy(null);
                     await newWorld('blank', settings, `${tpl.name}空世界`, geo);
@@ -828,6 +828,7 @@
         try {
             await G.NativeMods?.ready;
             if (!settings.codeMount && G.NativeMods?.binding?.()) G.NativeMods.selection()(settings);
+            if (G.Config.usesTemplate(settings)) G.Config.pinTemplateGeography(settings);
             await assertDraftBinding({baseState: settings}, false);
         } catch (err) { toast(String(err)); return; }
         const cfg = G.Config.toCfg(settings);

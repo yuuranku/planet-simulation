@@ -1662,7 +1662,7 @@ interface WorldRepositoryScope {
                     const existingSel = parseJsonArray<string>(existingNativeMapSel).filter(x => typeof x === 'string');
                     const migratedIds = new Set(missingMapTpls.map(x => String(x['id'])));
                     const mergedSel = existingNativeMapSel === null
-                        ? [...new Set(browserMapSel)]
+                        ? [...new Set([...nativeMapTpls.map(x => String(x['id'])), ...browserMapSel])]
                         : [...new Set([...existingSel, ...browserMapSel.filter(id => migratedIds.has(id))])];
                     if (!await recordKV('world-store', 'map-templates-selection', JSON.stringify(mergedSel))) {
                         return { active: false, migrated: false, verified: false, counts, error: '写入原生地图模板启用列表失败' };

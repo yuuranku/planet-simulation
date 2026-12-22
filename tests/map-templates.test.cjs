@@ -34,6 +34,8 @@ function loadConfigAndMapLib() {
         Boolean,
         Error,
         TypeError,
+        DOMException,
+        alert: () => {},
         Uint8Array,
         Uint16Array,
         Int32Array,
@@ -72,6 +74,8 @@ function loadConfigAndMapLib() {
     load("site/engine/core/human-rules.js");
     load("site/engine/core/military.js");
     load("site/engine/core/terrain-import.js");
+    load("site/engine/app/assets/png-decoder-libs.js");
+    load("site/engine/app/png-decoder.js");
     load("site/engine/app/magic-settings.js");
     load("site/engine/app/config.js");
     load("site/engine/app/builtin-earth.js");
@@ -944,4 +948,426 @@ test("H1/L3/L5/M6: Wizard escapes template names in trends/summary, clears disab
     Config.applyTemplate(stDisabled, xssTpl.id);
     ctx.Wizard.open(stDisabled, () => {}, true, true);
     assert.ok(!els.get("wizBody").innerHTML.includes("已按「"));
+
+    // 4) Low #1: clicking highlighted custom template card in Wizard refreshes stale mapTemplateMeta to latest live edit
+    assert.equal(MapLib.desk.setEnabled(xssTpl.id, true), "");
+    const stStale = withLibs(Config.defaults());
+    Config.applyTemplate(stStale, xssTpl.id);
+    assert.equal(stStale.res, 1632);
+    MapLib.saveCustomTemplate({
+        id: xssTpl.id,
+        name: "刷新后的模板",
+        label: "刷新后的模板",
+        kind: "procedural",
+        res: 2176,
+        terrainSeed: 654,
+        tv: Config.TERRAIN_V,
+        sv: Config.SOIL_V,
+        cv: Config.CLIMATE_V,
+        fixed: baseFixed,
+    });
+    ctx.Wizard.open(stStale, () => {}, true, true);
+    assert.ok(els.get("wizBody").innerHTML.includes("1632 × 816"), "resumed world starts with frozen snapshot res");
+    const tplCard = Object.assign(new ctx.Element(), {
+        dataset: { mapTemplate: xssTpl.id },
+        closest(sel) { return sel === "[data-map-template]" ? this : null; },
+    });
+    for (const fn of els.get("wizBody").listeners.get("click") || []) fn({ target: tplCard });
+    assert.ok(els.get("wizBody").innerHTML.includes("2176 × 1088"), "clicking highlighted card refreshes stale snapshot to live res");
+});
+
+test("Round2 High #2 & Medium #5: MapLib verifies PNG pixels via PngDecoder.rgba (rejecting corrupt IDAT & RGB) and honors isAlive before put", async () => {
+    const { ctx } = loadConfigAndMapLib();
+    const { Config, MapLib, WorldPackage, PngDecoder, PngLibs } = ctx;
+    const baseFixed = Object.fromEntries(Config.GEO_KEYS.map(k => [k, Config.defaults().a[k]]));
+    const digest = async blob => crypto.createHash("sha256").update(Buffer.from(await blob.arrayBuffer())).digest("hex");
+
+    const puts = [];
+    ctx.WorldAssets = {
+        digest,
+        put: async (file, expectedHash) => {
+            const h = expectedHash || await digest(file);
+            puts.push(h);
+            return { hash: h, name: file.name || "asset", mime: file.type || "image/png", byteLength: file.size };
+        },
+        get: async () => { throw new Error("missing"); },
+    };
+    ctx.WorldRepository = {
+        detectNative: async () => false,
+        assertWritable: async () => {},
+        nativeGetKV: async () => null,
+        nativePutKV: async () => false,
+    };
+    ctx.File = class File extends Blob {
+        constructor(parts, name, opts) { super(parts, opts); this.name = name; }
+    };
+
+    const makeHmZip = async (pngBytes, bitDepth) => {
+        const hash = await digest(new Blob([pngBytes], { type: "image/png" }));
+        return WorldPackage.packRaw({
+            "world.json": WorldPackage.strToU8(JSON.stringify({
+                schema: "planet-forge-map-template",
+                version: 1,
+                template: {
+                    id: "hm-png-check",
+                    name: "PNG真解码校验",
+                    kind: "heightmap",
+                    res: 1088,
+                    fixed: baseFixed,
+                    terrainInput: {
+                        version: 1,
+                        kind: "heightmap-png",
+                        bitDepth,
+                        asset: { hash, name: "hm.png", mime: "image/png", byteLength: pngBytes.byteLength },
+                        width: 8,
+                        height: 4,
+                        projection: "equirectangular",
+                        seaGray: bitDepth === 16 ? 32768 : 128,
+                        minElevation: -6000,
+                        maxElevation: 6000,
+                        invert: false,
+                        intervention: 0,
+                        protectCoast: true,
+                        protectIslands: true,
+                        protectLakes: true,
+                        regions: [],
+                    },
+                },
+                resources: [{ hash, name: "hm.png", mime: "image/png", byteLength: pngBytes.byteLength, path: `assets/${hash}.png` }],
+            })),
+            [`assets/${hash}.png`]: pngBytes,
+        });
+    };
+
+    // 1) Valid 16-bit grayscale heightmap PNG passes full inspectPNG + PngDecoder.rgba + decodePixels
+    const gray = new Uint16Array(8 * 4);
+    for (let i = 0; i < gray.length; i++) gray[i] = i < 16 ? 10000 : 50000;
+    const validPng = new Uint8Array(PngDecoder.encodeHeightmap(8, 4, gray));
+    const validZip = await makeHmZip(validPng, 16);
+
+    // Medium #5: cancelled before put throws AbortError and writes ZERO blobs
+    await assert.rejects(
+        () => MapLib.parseZipForTemplate(validZip, { isAlive: () => false }),
+        err => err && err.name === "AbortError"
+    );
+    assert.equal(puts.length, 0);
+
+    // Valid live import succeeds and writes the blob
+    const okParsed = await MapLib.parseZipForTemplate(validZip, { isAlive: () => true });
+    assert.equal(okParsed.direct, true);
+    assert.equal(puts.length, 1);
+
+    // 2) Valid IHDR + corrupt IDAT bytes (CRC/zlib corruption) rejected by PngDecoder.rgba before put
+    puts.length = 0;
+    const corruptPng = validPng.slice();
+    // Flip a byte inside IDAT chunk (after 8-byte sig + 25-byte IHDR = offset 33, header 8 bytes -> offset 43)
+    corruptPng[43] ^= 0xff;
+    const corruptZip = await makeHmZip(corruptPng, 16);
+    await assert.rejects(() => MapLib.parseZipForTemplate(corruptZip));
+    assert.equal(puts.length, 0);
+
+    // 3) Valid 8-bit non-grayscale RGB PNG rejected by decodePixels before put
+    const rgb = new Uint8Array(8 * 4 * 3);
+    rgb[0] = 255; rgb[1] = 0; rgb[2] = 0;
+    const rgbPng = new Uint8Array(PngLibs.encodePng({ width: 8, height: 4, depth: 8, channels: 3, data: rgb }));
+    const rgbZip = await makeHmZip(rgbPng, 8);
+    await assert.rejects(() => MapLib.parseZipForTemplate(rgbZip), /不是灰度/);
+    assert.equal(puts.length, 0);
+});
+
+test("Round2 Medium #3, Medium #4 & Low #2: Native KV corrupt-guard, serialized concurrent writes, write-failure rollback, selection merge, and surveyed random spin", async () => {
+    const { ctx } = loadConfigAndMapLib();
+    const { Config, MapLib } = ctx;
+    const baseFixed = Object.fromEntries(Config.GEO_KEYS.map(k => [k, Config.defaults().a[k]]));
+
+    // Low #2: custom surveyed template with spin='random' (no terrainSeed) has deterministic retro across human seeds
+    const survTpl = {
+        id: "custom-surveyed-spin",
+        name: "自定义实测星球",
+        kind: "surveyed",
+        res: 2176,
+        fixed: { ...baseFixed, spin: "random" },
+        surveyedAsset: { hash: "c".repeat(64), name: "mars.planet.zip", mime: "application/octet-stream", byteLength: 512 },
+    };
+    const retroVals = new Set();
+    for (let i = 1; i <= 30; i++) {
+        const st = Config.defaults();
+        st.seed = i * 7919;
+        st.mapTemplate = survTpl.id;
+        st.mapTemplateMeta = survTpl;
+        Config.pinTemplateGeography(st);
+        retroVals.add(Config.toCfg(st).retro);
+    }
+    assert.equal(retroVals.size, 1);
+
+    // Set up native KV mock for Medium #3 and Medium #4
+    const kv = new Map();
+    let writableFail = false;
+    ctx.Response = Response;
+    ctx.AbortController = AbortController;
+    ctx.setTimeout = setTimeout;
+    ctx.clearTimeout = clearTimeout;
+    ctx.fetch = async (url, init = {}) => {
+        const method = (init.method || "GET").toUpperCase();
+        if (url === "/__planet_data__/ping") return new Response("ok", { status: 200 });
+        if (url === "/__planet_data__/location") {
+            if (writableFail) return new Response(null, { status: 500 });
+            return Response.json({ currentDir: "/mock-native-dir" });
+        }
+        if (url === "/__planet_data__/blob") return Response.json([]);
+        if (url.startsWith("/__planet_data__/kv/")) {
+            const rawPath = url.slice("/__planet_data__/kv/".length);
+            const qIdx = rawPath.indexOf("?");
+            const pathOnly = qIdx >= 0 ? rawPath.slice(0, qIdx) : rawPath;
+            const slash = pathOnly.indexOf("/");
+            if (slash < 0) {
+                const store = pathOnly;
+                const items = [];
+                for (const [k, v] of kv.entries()) {
+                    if (k.startsWith(store + "/")) {
+                        const key = k.slice(store.length + 1);
+                        const sha256 = crypto.createHash("sha256").update(v).digest("hex");
+                        items.push({ key, value: v, sha256 });
+                    }
+                }
+                if (rawPath.includes("values=1")) return Response.json(items);
+                return Response.json(items.map(x => x.key));
+            }
+            const store = pathOnly.slice(0, slash);
+            const key = decodeURIComponent(pathOnly.slice(slash + 1));
+            const fullKey = store + "/" + key;
+            if (method === "PUT") {
+                if (writableFail) return new Response(null, { status: 500 });
+                kv.set(fullKey, String(init.body ?? ""));
+                return new Response(null, { status: 201 });
+            }
+            if (method === "DELETE") {
+                kv.delete(fullKey);
+                return new Response(null, { status: 204 });
+            }
+            return kv.has(fullKey) ? new Response(kv.get(fullKey), { status: 200 }) : new Response(null, { status: 404 });
+        }
+        return new Response(null, { status: 404 });
+    };
+    const repoSrc = fs.readFileSync(path.join(ROOT, "site/engine/app/world-repository.js"), "utf8");
+    vm.runInContext(repoSrc, ctx, { filename: "site/engine/app/world-repository.js" });
+
+    // Medium #4: ensureNativePrimary preserves native custom template IDs when existingNativeMapSel === null
+    kv.set("world-store/map-templates", JSON.stringify([{
+        id: "native-existing-1",
+        name: "原生已有模板",
+        kind: "procedural",
+        res: 1632,
+        terrainSeed: 10,
+        fixed: baseFixed,
+    }]));
+    ctx.localStorage.setItem("planet-map-templates-selection-v1", JSON.stringify(["earth"]));
+    const mig = await ctx.WorldRepository.ensureNativePrimary({ worlds: [] });
+    assert.equal(mig.active, true);
+    const mergedSel = JSON.parse(kv.get("world-store/map-templates-selection"));
+    assert.ok(mergedSel.includes("native-existing-1"), "existing native template must stay enabled");
+    assert.ok(mergedSel.includes("earth"));
+
+    // Medium #3a: corrupt native manifest rejects init and refuses overwrite
+    const savedValid = kv.get("world-store/map-templates");
+    kv.set("world-store/map-templates", "{not-valid-json");
+    await assert.rejects(() => MapLib.init(), /损坏/);
+    await assert.rejects(() => MapLib.saveCustomTemplateAsync({
+        id: "should-not-overwrite",
+        name: "禁止覆写",
+        kind: "procedural",
+        res: 1632,
+        terrainSeed: 1,
+        fixed: baseFixed,
+    }), /禁止覆写/);
+    assert.equal(kv.get("world-store/map-templates"), "{not-valid-json");
+
+    // Medium #3b: restore valid manifest -> concurrent saveCustomTemplateAsync serializes cleanly without losing updates
+    kv.set("world-store/map-templates", savedValid);
+    await MapLib.init();
+    await Promise.all([
+        MapLib.saveCustomTemplateAsync({ id: "conc-a", name: "并发甲", kind: "procedural", res: 1632, terrainSeed: 101, fixed: baseFixed }),
+        MapLib.saveCustomTemplateAsync({ id: "conc-b", name: "并发乙", kind: "procedural", res: 1632, terrainSeed: 102, fixed: baseFixed }),
+    ]);
+    const persistedIds = JSON.parse(kv.get("world-store/map-templates")).map(t => t.id);
+    assert.ok(persistedIds.includes("native-existing-1"));
+    assert.ok(persistedIds.includes("conc-a"));
+    assert.ok(persistedIds.includes("conc-b"));
+
+    // Medium #3c: failed native write rolls back optimistic cache back to committed disk truth
+    writableFail = true;
+    await ctx.WorldRepository.captureDirectory().catch(() => {});
+    MapLib.saveCustomTemplate({ id: "rollback-tpl", name: "失败回滚", kind: "procedural", res: 1632, terrainSeed: 999, fixed: baseFixed });
+    await new Promise(r => setTimeout(r, 40));
+    assert.equal(MapLib.get("rollback-tpl"), null, "failed sync save must roll back cache to committed state");
+    writableFail = false;
+});
+
+test("Round2 High #1: Studio.startDialog(false) with S===null enters fixed template without TypeError, shows busy, and recovers modal on failure", async () => {
+    const { ctx } = loadConfigAndMapLib();
+
+    // Minimal DOM stub for creation-studio.js buildStudio() + startDialog()
+    const byId = new Map();
+    const mkNode = (tag, id = "") => {
+        const node = {
+            tagName: String(tag).toUpperCase(),
+            id,
+            className: "",
+            hidden: false,
+            disabled: false,
+            inert: false,
+            value: "",
+            textContent: "",
+            style: {},
+            dataset: {},
+            children: [],
+            listeners: new Map(),
+            classList: { toggle() {}, add() {}, remove() {} },
+            appendChild(c) { this.children.push(c); if (c.id) byId.set(c.id, c); return c; },
+            addEventListener(type, fn) {
+                if (!this.listeners.has(type)) this.listeners.set(type, []);
+                this.listeners.get(type).push(fn);
+            },
+            querySelector(sel) {
+                if (sel === "span" || sel === "b" || sel === "small") {
+                    if (!this._sub) this._sub = {};
+                    if (!this._sub[sel]) this._sub[sel] = mkNode(sel);
+                    return this._sub[sel];
+                }
+                return null;
+            },
+            querySelectorAll() { return []; },
+            closest() { return null; },
+            getContext() { return { clearRect() {}, save() {}, restore() {}, drawImage() {}, putImageData() {}, createImageData: () => ({ data: new Uint8ClampedArray(16) }) }; },
+            getBoundingClientRect() { return { width: 800, height: 400, left: 0, top: 0 }; },
+            set innerHTML(v) { this._html = v; },
+            get innerHTML() { return this._html || ""; },
+        };
+        if (id) byId.set(id, node);
+        return node;
+    };
+
+    const stage = mkNode("div", "stage");
+    const toastEl = mkNode("div", "toast");
+    const stName = mkNode("input", "stName");
+    const stTplDrawer = mkNode("div", "stTplDrawer");
+    const stRadius = mkNode("select", "stRadius"); stRadius.value = "6400";
+    const stRes = mkNode("select", "stRes"); stRes.value = "";
+    const stSeed = mkNode("input", "stSeed"); stSeed.value = "12345";
+    const stTectonicBtn = mkNode("button", "stTectonicBtn");
+    const stBlankBtn = mkNode("button", "stBlankBtn");
+    const stOpenMapLib = mkNode("button", "stOpenMapLib");
+    const winListeners = new Map();
+
+    ctx.document = {
+        baseURI: "http://127.0.0.1/engine/index.html",
+        body: mkNode("body"),
+        createElement: tag => mkNode(tag),
+        getElementById: id => byId.get(id) || null,
+        addEventListener() {},
+        querySelector: () => null,
+        querySelectorAll: () => [],
+    };
+    ctx.addEventListener = (type, fn, opts) => {
+        if (!winListeners.has(type)) winListeners.set(type, []);
+        winListeners.get(type).push({ fn, once: !!opts?.once });
+    };
+    ctx.removeEventListener = (type, fn) => {
+        const list = winListeners.get(type);
+        if (list) winListeners.set(type, list.filter(x => x.fn !== fn));
+    };
+    ctx.dispatchEvent = ev => {
+        const list = (winListeners.get(ev.type) || []).slice();
+        for (const item of list) {
+            if (item.once) ctx.removeEventListener(ev.type, item.fn);
+            item.fn(ev);
+        }
+    };
+    ctx.setTimeout = setTimeout;
+    ctx.clearTimeout = clearTimeout;
+    ctx.setInterval = () => 0;
+    ctx.clearInterval = () => {};
+    ctx.ResizeObserver = class { observe() {} disconnect() {} };
+    ctx.requestAnimationFrame = () => 0;
+    ctx.Home = { hide() {}, show() {} };
+    ctx.AtlasViewport = { pixelRatio: () => 1, oncePerFrame: fn => fn };
+    ctx.Render = { contourLevels: () => [] };
+    ctx.Creation = {
+        newDoc: o => ({ id: "doc-1", ...o, modes: {}, layers: {}, human: {}, countries: [], roads: [] }),
+        newId: () => "doc-2",
+    };
+    ctx.TerrainAnalysis = { ready: async () => { throw new Error("STOP_AFTER_NEWWORLD_SETUP"); } };
+
+    let capturedSettings = null;
+    ctx.NativeMods = {
+        ready: Promise.resolve(),
+        binding: () => ({ id: "demo-mod" }),
+        selection: () => st => { st.a.day = "20"; capturedSettings = st; },
+        assertWorld: async () => {},
+    };
+
+    const busySeen = [];
+    let shouldFailLoad = true;
+    ctx.MapLib.loadBlankGeography = async (_settings, onStatus) => {
+        onStatus?.("正在校验并载入实测地图模板底图…");
+        busySeen.push(byId.get("stBusy").querySelector("span").textContent);
+        if (shouldFailLoad) throw new Error("模拟底图读取失败");
+        return { templateEarth: { width: 2176, height: 1088 } };
+    };
+    let mapLibShowCount = 0;
+    ctx.MapLib.show = () => { mapLibShowCount++; };
+
+    const studioSrc = fs.readFileSync(path.join(ROOT, "site/engine/app/creation-studio.js"), "utf8");
+    vm.runInContext(studioSrc, ctx, { filename: "site/engine/app/creation-studio.js" });
+
+    const toasts = [];
+    const app = { leaveGlobe() {}, studioClosed() {}, toast: m => toasts.push(m), data: null, state: null };
+    ctx.Studio.init(app);
+    ctx.Studio.startDialog(false);
+
+    const modal = byId.get("stModal");
+    const busyEl = byId.get("stBusy");
+    assert.equal(modal.hidden, false);
+
+    // 1) Click open MapLib -> modal hides immediately before MapLib.show()
+    stOpenMapLib.onclick();
+    assert.equal(modal.hidden, true);
+    assert.equal(mapLibShowCount, 1);
+    ctx.dispatchEvent(new ctx.Event("library-close"));
+    assert.equal(modal.hidden, false);
+
+    // 2) Switch B -> A restores radius/res, then switch back to B (earth)
+    const clickTarget = dataset => ({
+        dataset,
+        closest(sel) {
+            if (sel.includes("data-st-tpl-mode") && "stTplMode" in dataset) return this;
+            if (sel.includes("data-start") && "start" in dataset) return this;
+            return null;
+        },
+    });
+    await modal.onclick({ target: clickTarget({ stTplMode: "none" }) });
+    stRadius.value = "8000"; stRadius.onchange();
+    stRes.value = "1632"; stRes.onchange();
+    await modal.onclick({ target: clickTarget({ stTplMode: "fixed" }) });
+    assert.equal(stRadius.value, "6371");
+    assert.equal(stRes.value, "2176");
+    await modal.onclick({ target: clickTarget({ stTplMode: "none" }) });
+    assert.equal(stRadius.value, "8000");
+    assert.equal(stRes.value, "1632");
+    await modal.onclick({ target: clickTarget({ stTplMode: "fixed" }) });
+
+    // 3) Click enter blank world with S === null while loadBlankGeography fails -> NO TypeError, modal & busy recover
+    await modal.onclick({ target: clickTarget({ start: "blank" }) });
+    assert.equal(modal.hidden, false, "modal must reopen on template load failure");
+    assert.equal(busyEl.hidden, true, "busy indicator must hide in finally");
+    assert.ok(busySeen.includes("正在校验并载入实测地图模板底图…"));
+    assert.ok(toasts.some(t => t.includes("模拟底图读取失败")));
+
+    // 4) Retry succeeds -> re-entrancy cleared, NativeMods mutation re-pinned to earth's day='24', zero TypeError
+    shouldFailLoad = false;
+    await modal.onclick({ target: clickTarget({ start: "blank" }) });
+    assert.equal(busyEl.hidden, true);
+    assert.equal(capturedSettings?.a?.day, "24", "locked template geography must be re-pinned after NativeMods.selection");
+    assert.equal(capturedSettings?.mapTemplate, "earth");
+    assert.ok(stage && stName && stTplDrawer && stTectonicBtn && stBlankBtn);
 });

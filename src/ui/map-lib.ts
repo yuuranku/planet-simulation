@@ -127,7 +127,7 @@ interface MapLibScope {
         decodePixels?(rgba: Uint8Array | Uint16Array, input: unknown): { width: number; height: number; gray: Uint8Array | Uint16Array };
     };
     PngDecoder?: {
-        decode(bytes: Uint8Array): { width: number; height: number; depth: number; data: Uint8Array | Uint16Array };
+        rgba(bytes: Uint8Array): { width: number; height: number; bitDepth: number; data: Uint8Array | Uint16Array };
     };
     MapImport: {
         processFile(
@@ -145,6 +145,7 @@ interface MapLibScope {
     WorldRepository?: {
         detectNative(): Promise<boolean>;
         assertWritable(): Promise<void>;
+        strictNativeKV?(store: string, key: string): Promise<string | null>;
         nativeGetKV(store: string, key: string): Promise<string | null>;
         nativePutKV(store: string, key: string, value: string): Promise<boolean>;
     };
@@ -209,8 +210,11 @@ interface MapLibScope {
     };
 
     let useNative = false;
+    let nativeCorrupt = false;
     let nativeCustomCache: MapLibTemplate[] = [];
     let nativeSelCache: string[] | null = null;
+    let nativeCommittedCustom: MapLibTemplate[] = [];
+    let nativeCommittedSel: string[] | null = null;
     let initPromise: Promise<void> | null = null;
     let nativeWriteChain: Promise<void> = Promise.resolve();
 
@@ -256,10 +260,33 @@ interface MapLibScope {
         }
         return out;
     }
-    function queueNativeWrite(nextCustom?: MapLibTemplate[], nextSel?: string[]): Promise<void> {
+    function builtinList(): MapLibTemplate[] {
+        const builtins: MapLibTemplate[] = [];
+        for (const t of Object.values(G.Config.MAP_TEMPLATES)) {
+            const norm = normalizeTemplate({ ...t, builtin: true });
+            if (norm) builtins.push(norm);
+        }
+        return builtins;
+    }
+    function selectionFrom(all: MapLibTemplate[], stored: unknown): string[] {
+        const ids = new Set(all.map(t => t.id));
+        if (!Array.isArray(stored)) return all.map(t => t.id);
+        const filtered = [...new Set(stored.filter((id): id is string => typeof id === 'string' && ids.has(id)))];
+        if (!filtered.length && all.length) filtered.push(all[0].id);
+        return filtered;
+    }
+    function syncNativeCacheToCommitted(): void {
+        nativeCustomCache = clone(nativeCommittedCustom);
+        nativeSelCache = nativeCommittedSel ? [...nativeCommittedSel] : null;
+    }
+    function runNativeMutation<T>(
+        compute: (curCustom: MapLibTemplate[], curSel: string[] | null) => { result: T; nextCustom?: MapLibTemplate[]; nextSel?: string[] }
+    ): Promise<T> {
         const repo = G.WorldRepository;
-        if (!useNative || !repo) return Promise.resolve();
+        if (!useNative || !repo) return Promise.reject(new Error('原生存储尚未就绪'));
         const task = nativeWriteChain.then(async () => {
+            if (nativeCorrupt) throw new Error('原生地图模板清单损坏，已禁止覆写以保护原数据');
+            const { result, nextCustom, nextSel } = compute(clone(nativeCommittedCustom), nativeCommittedSel ? [...nativeCommittedSel] : null);
             await repo.assertWritable();
             if (nextCustom !== undefined) {
                 const ok = await repo.nativePutKV(NATIVE_STORE, NATIVE_CUS_KEY, JSON.stringify(nextCustom));
@@ -269,8 +296,12 @@ interface MapLibScope {
                 const ok = await repo.nativePutKV(NATIVE_STORE, NATIVE_SEL_KEY, JSON.stringify(nextSel));
                 if (!ok) throw new Error('写入原生地图模板启用列表失败');
             }
+            if (nextCustom !== undefined) nativeCommittedCustom = clone(nextCustom);
+            if (nextSel !== undefined) nativeCommittedSel = [...nextSel];
+            syncNativeCacheToCommitted();
+            return result;
         });
-        nativeWriteChain = task.catch(() => { /* keep chain usable */ });
+        nativeWriteChain = task.then(() => undefined, () => undefined);
         return task;
     }
     async function init(): Promise<void> {
@@ -281,26 +312,54 @@ interface MapLibScope {
             const native = storeNative === true || (storeNative === undefined && !!(repo && await repo.detectNative()));
             if (!native || !repo) {
                 useNative = false;
+                nativeCorrupt = false;
                 updateHomeCount();
                 return;
             }
+            const readKV = repo.strictNativeKV ? repo.strictNativeKV : repo.nativeGetKV;
             const [rawCus, rawSel] = await Promise.all([
-                repo.nativeGetKV(NATIVE_STORE, NATIVE_CUS_KEY),
-                repo.nativeGetKV(NATIVE_STORE, NATIVE_SEL_KEY)
+                readKV(NATIVE_STORE, NATIVE_CUS_KEY),
+                readKV(NATIVE_STORE, NATIVE_SEL_KEY)
             ]);
             if (rawCus === '!kv-read-error' || rawSel === '!kv-read-error') {
+                useNative = true;
+                nativeCorrupt = true;
                 throw new Error('读取原生地图模板清单失败');
             }
             let parsedCus: unknown = [];
             if (rawCus !== null) {
-                try { parsedCus = JSON.parse(rawCus); } catch { parsedCus = []; }
+                try {
+                    parsedCus = JSON.parse(rawCus);
+                } catch {
+                    useNative = true;
+                    nativeCorrupt = true;
+                    throw new Error('原生地图模板清单损坏，已暂停写入以保护原数据');
+                }
+                if (!Array.isArray(parsedCus)) {
+                    useNative = true;
+                    nativeCorrupt = true;
+                    throw new Error('原生地图模板清单结构无效，已暂停写入以保护原数据');
+                }
             }
             let parsedSel: unknown = null;
             if (rawSel !== null) {
-                try { parsedSel = JSON.parse(rawSel); } catch { parsedSel = null; }
+                try {
+                    parsedSel = JSON.parse(rawSel);
+                } catch {
+                    useNative = true;
+                    nativeCorrupt = true;
+                    throw new Error('原生地图模板启用列表损坏，已暂停写入以保护原数据');
+                }
+                if (!Array.isArray(parsedSel)) {
+                    useNative = true;
+                    nativeCorrupt = true;
+                    throw new Error('原生地图模板启用列表结构无效，已暂停写入以保护原数据');
+                }
             }
-            nativeCustomCache = parseNormalizedList(parsedCus);
-            nativeSelCache = Array.isArray(parsedSel) ? parsedSel.filter((x): x is string => typeof x === 'string') : null;
+            nativeCorrupt = false;
+            nativeCommittedCustom = parseNormalizedList(parsedCus);
+            nativeCommittedSel = Array.isArray(parsedSel) ? parsedSel.filter((x): x is string => typeof x === 'string') : null;
+            syncNativeCacheToCommitted();
             useNative = true;
             notifyChange();
         })();
@@ -476,74 +535,117 @@ interface MapLibScope {
             /* ignore headless */
         }
     }
-    function prepareSaveCustom(rawTpl: Partial<MapLibTemplate>, autoEnable: boolean): { tpl: MapLibTemplate; nextCur: MapLibTemplate[]; nextSel?: string[]; isNew: boolean } {
-        const tpl = normalizeTemplate({ ...rawTpl, builtin: false, updated: Date.now() });
-        if (!tpl) throw new Error('地图模板参数不完整或校验失败');
-        if (Object.hasOwn(G.Config.MAP_TEMPLATES, tpl.id)) throw new Error('不能覆盖内置地图模板');
-        const cur = customList();
+    function prepareSaveInto(
+        tpl: MapLibTemplate,
+        cur: MapLibTemplate[],
+        curSel: string[] | null,
+        autoEnable: boolean
+    ): { nextCur: MapLibTemplate[]; nextSel?: string[]; isNew: boolean } {
         const idx = cur.findIndex(x => x.id === tpl.id);
         const nextCur = cur.slice();
         if (idx >= 0) nextCur[idx] = tpl;
         else nextCur.push(tpl);
-        const builtins = Object.values(G.Config.MAP_TEMPLATES).map(t => normalizeTemplate({ ...t, builtin: true })).filter((t): t is MapLibTemplate => !!t);
-        const allNext = builtins.concat(nextCur);
+        const allNext = builtinList().concat(nextCur);
         let nextSel: string[] | undefined;
         if (autoEnable) {
-            const sel = selection(allNext);
+            const sel = selectionFrom(allNext, curSel);
             if (!sel.includes(tpl.id)) {
                 nextSel = [...sel, tpl.id];
-            } else if (useNative && nativeSelCache !== null) {
+            } else if (curSel !== null) {
                 nextSel = sel;
             }
         }
-        return { tpl, nextCur, ...(nextSel ? { nextSel } : {}), isNew: idx < 0 };
+        return { nextCur, ...(nextSel ? { nextSel } : {}), isNew: idx < 0 };
+    }
+    function validateCustomForSave(rawTpl: Partial<MapLibTemplate>): MapLibTemplate {
+        const tpl = normalizeTemplate({ ...rawTpl, builtin: false, updated: Date.now() });
+        if (!tpl) throw new Error('地图模板参数不完整或校验失败');
+        if (Object.hasOwn(G.Config.MAP_TEMPLATES, tpl.id)) throw new Error('不能覆盖内置地图模板');
+        return tpl;
     }
     function saveCustomTemplate(rawTpl: Partial<MapLibTemplate>, autoEnable = true): MapLibTemplate {
-        const { tpl, nextCur, nextSel, isNew } = prepareSaveCustom(rawTpl, autoEnable);
+        if (useNative && nativeCorrupt) throw new Error('原生地图模板清单损坏，已禁止覆写以保护原数据');
+        const tpl = validateCustomForSave(rawTpl);
         if (useNative) {
-            nativeCustomCache = nextCur;
-            if (nextSel) nativeSelCache = nextSel;
-            void queueNativeWrite(nextCur, nextSel).catch((err: unknown) => {
-                toast('保存原生地图模板失败：' + (err instanceof Error ? err.message : String(err)));
-            });
-        } else {
-            putStore(CUS, nextCur, false);
-            if (nextSel) putStore(SEL, nextSel, true);
+            const opt = prepareSaveInto(tpl, customList(), nativeSelCache, autoEnable);
+            nativeCustomCache = opt.nextCur;
+            if (opt.nextSel) nativeSelCache = opt.nextSel;
+            notifyChange(opt.isNew ? tpl.id : undefined);
+            void runNativeMutation((curCustom, curSel) => {
+                const next = prepareSaveInto(tpl, curCustom, curSel, autoEnable);
+                return { result: tpl, nextCustom: next.nextCur, ...(next.nextSel ? { nextSel: next.nextSel } : {}) };
+            }).then(
+                () => notifyChange(),
+                (err: unknown) => {
+                    syncNativeCacheToCommitted();
+                    notifyChange();
+                    toast('保存原生地图模板失败：' + (err instanceof Error ? err.message : String(err)));
+                }
+            );
+            return tpl;
         }
+        const { nextCur, nextSel, isNew } = prepareSaveInto(tpl, customList(), getStore<string[] | null>(SEL, null), autoEnable);
+        putStore(CUS, nextCur, false);
+        if (nextSel) putStore(SEL, nextSel, true);
         notifyChange(isNew ? tpl.id : undefined);
         return tpl;
     }
     async function saveCustomTemplateAsync(rawTpl: Partial<MapLibTemplate>, autoEnable = true): Promise<MapLibTemplate> {
-        const { tpl, nextCur, nextSel, isNew } = prepareSaveCustom(rawTpl, autoEnable);
+        if (useNative && nativeCorrupt) throw new Error('原生地图模板清单损坏，已禁止覆写以保护原数据');
+        const tpl = validateCustomForSave(rawTpl);
         if (useNative) {
-            await queueNativeWrite(nextCur, nextSel);
-            nativeCustomCache = nextCur;
-            if (nextSel) nativeSelCache = nextSel;
-        } else {
-            putStore(CUS, nextCur, false);
-            if (nextSel) putStore(SEL, nextSel, true);
+            let isNew = false;
+            await runNativeMutation((curCustom, curSel) => {
+                const next = prepareSaveInto(tpl, curCustom, curSel, autoEnable);
+                isNew = next.isNew;
+                return { result: tpl, nextCustom: next.nextCur, ...(next.nextSel ? { nextSel: next.nextSel } : {}) };
+            });
+            notifyChange(isNew ? tpl.id : undefined);
+            return tpl;
         }
+        const { nextCur, nextSel, isNew } = prepareSaveInto(tpl, customList(), getStore<string[] | null>(SEL, null), autoEnable);
+        putStore(CUS, nextCur, false);
+        if (nextSel) putStore(SEL, nextSel, true);
         notifyChange(isNew ? tpl.id : undefined);
         return tpl;
     }
-    function removeCustomTemplate(id: string): boolean {
-        const cur = customList();
-        const next = cur.filter(x => x.id !== id);
-        if (next.length === cur.length) return false;
-        const builtins = Object.values(G.Config.MAP_TEMPLATES).map(t => normalizeTemplate({ ...t, builtin: true })).filter((t): t is MapLibTemplate => !!t);
-        const allNext = builtins.concat(next);
-        let sel = selection(allNext).filter(x => x !== id);
+    function prepareRemoveFrom(id: string, cur: MapLibTemplate[], curSel: string[] | null): { removed: boolean; nextCur: MapLibTemplate[]; nextSel: string[] } {
+        const nextCur = cur.filter(x => x.id !== id);
+        if (nextCur.length === cur.length) return { removed: false, nextCur: cur, nextSel: selectionFrom(builtinList().concat(cur), curSel) };
+        const allNext = builtinList().concat(nextCur);
+        let sel = selectionFrom(allNext, curSel).filter(x => x !== id);
         if (!sel.length && allNext.length) sel = [allNext[0].id];
-        if (useNative) {
-            nativeCustomCache = next;
-            nativeSelCache = sel;
-            void queueNativeWrite(next, sel).catch((err: unknown) => {
-                toast('删除原生地图模板失败：' + (err instanceof Error ? err.message : String(err)));
-            });
-        } else {
-            putStore(CUS, next, false);
-            putStore(SEL, sel, true);
+        return { removed: true, nextCur, nextSel: sel };
+    }
+    function removeCustomTemplate(id: string): boolean {
+        if (useNative && nativeCorrupt) {
+            toast('原生地图模板清单损坏，已禁止覆写以保护原数据');
+            return false;
         }
+        if (useNative) {
+            const opt = prepareRemoveFrom(id, customList(), nativeSelCache);
+            if (!opt.removed) return false;
+            nativeCustomCache = opt.nextCur;
+            nativeSelCache = opt.nextSel;
+            notifyChange();
+            void runNativeMutation((curCustom, curSel) => {
+                const next = prepareRemoveFrom(id, curCustom, curSel);
+                if (!next.removed) return { result: false };
+                return { result: true, nextCustom: next.nextCur, nextSel: next.nextSel };
+            }).then(
+                () => notifyChange(),
+                (err: unknown) => {
+                    syncNativeCacheToCommitted();
+                    notifyChange();
+                    toast('删除原生地图模板失败：' + (err instanceof Error ? err.message : String(err)));
+                }
+            );
+            return true;
+        }
+        const res = prepareRemoveFrom(id, customList(), getStore<string[] | null>(SEL, null));
+        if (!res.removed) return false;
+        putStore(CUS, res.nextCur, false);
+        putStore(SEL, res.nextSel, true);
         notifyChange();
         return true;
     }
@@ -822,8 +924,40 @@ interface MapLibScope {
         return { terrainSeed, terrainRoll };
     }
 
-    async function parseZipForTemplate(file: File): Promise<{ direct: boolean; template: Partial<MapLibTemplate>; gray?: Uint8Array | Uint16Array }> {
+    function verifyHeightmapPng(bytes: Uint8Array, input: MapLibHeightmapInput): void {
+        if (G.TerrainImport.inspectPNG) {
+            const info = G.TerrainImport.inspectPNG(bytes);
+            if (info.width !== input.width || info.height !== input.height || info.bitDepth !== input.bitDepth)
+                throw new Error('高度图尺寸或位深与模板清单不匹配');
+        } else if (!hasImageMagic(bytes, 'image/png')) {
+            throw new Error('高度图不是有效的 PNG 图片');
+        }
+        if (G.PngDecoder?.rgba && G.TerrainImport.decodePixels) {
+            const png = G.PngDecoder.rgba(bytes);
+            if (png.width !== input.width || png.height !== input.height || png.bitDepth !== input.bitDepth)
+                throw new Error('高度图解码尺寸或位深与模板清单不匹配');
+            G.TerrainImport.decodePixels(png.data, input);
+        }
+    }
+
+    function makeAbortError(msg: string): Error {
+        if (typeof DOMException !== 'undefined') return new DOMException(msg, 'AbortError');
+        const err = new Error(msg);
+        err.name = 'AbortError';
+        return err;
+    }
+    function isAbortError(err: unknown): boolean {
+        return !!err && typeof err === 'object' && (err as { name?: unknown }).name === 'AbortError';
+    }
+    async function parseZipForTemplate(
+        file: File,
+        opts?: { isAlive?: () => boolean }
+    ): Promise<{ direct: boolean; template: Partial<MapLibTemplate>; gray?: Uint8Array | Uint16Array }> {
+        const assertAlive = (): void => {
+            if (opts?.isAlive && !opts.isAlive()) throw makeAbortError('导入已取消');
+        };
         const files = await G.WorldPackage.unpackRaw(file);
+        assertAlive();
         if (!Object.hasOwn(files, 'world.json')) throw new Error('压缩包中缺少 world.json 清单');
         let world: unknown;
         try {
@@ -934,17 +1068,7 @@ interface MapLibScope {
             } else if (normTpl.kind === 'heightmap' && normTpl.terrainInput) {
                 const hmStaged = stagedByHash.get(normTpl.terrainInput.asset.hash);
                 if (!hmStaged) throw new Error('高度图资源缺失');
-                if (G.TerrainImport.inspectPNG) {
-                    const info = G.TerrainImport.inspectPNG(hmStaged.bytes);
-                    if (info.width !== normTpl.terrainInput.width || info.height !== normTpl.terrainInput.height || info.bitDepth !== normTpl.terrainInput.bitDepth)
-                        throw new Error('高度图尺寸或位深与模板清单不匹配');
-                } else if (!hasImageMagic(hmStaged.bytes, 'image/png')) {
-                    throw new Error('高度图不是有效的 PNG 图片');
-                }
-                if (G.PngDecoder?.decode && G.TerrainImport.decodePixels) {
-                    const png = G.PngDecoder.decode(hmStaged.bytes);
-                    G.TerrainImport.decodePixels(png.data, normTpl.terrainInput);
-                }
+                verifyHeightmapPng(hmStaged.bytes, normTpl.terrainInput);
                 if (normTpl.terrainInput.source?.asset) {
                     const srcStaged = stagedByHash.get(normTpl.terrainInput.source.asset.hash);
                     if (!srcStaged || !hasImageMagic(srcStaged.bytes, srcStaged.mime))
@@ -955,18 +1079,25 @@ interface MapLibScope {
             if (rawThumb) {
                 normTpl.thumb = await shrinkThumb(rawThumb);
             }
+            assertAlive();
             if (stagedByHash.size) {
                 if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
+                assertAlive();
                 for (const item of stagedByHash.values()) {
+                    assertAlive();
                     await G.WorldAssets.put(item.file, item.hash);
                 }
             }
+            assertAlive();
             return { direct: true, template: normTpl };
         }
         if (world['schema'] === 'planet-forge-earth') {
             const decoded = await G.BuiltinEarth.decode(world, files);
+            assertAlive();
             if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
+            assertAlive();
             const stored = await G.WorldAssets.put(new File([file], file.name || 'surveyed.planet.zip', { type: 'application/octet-stream' }));
+            assertAlive();
             const thumb = thumbFromElev(decoded.elev, decoded.outlineLakes, decoded.width, decoded.height);
             const baseName = stripExt(file.name);
             return {
@@ -1005,8 +1136,11 @@ interface MapLibScope {
                 const decoded = await G.WorldPackage.decode(blob, { decodeEarth: G.BuiltinEarth.decode });
                 const ref = decoded.earthReference;
                 if (!ref) throw new Error('实测底图校验失败');
+                assertAlive();
                 if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
+                assertAlive();
                 const stored = await G.WorldAssets.put(new File([blob], `${baseName}.planet.zip`, { type: 'application/octet-stream' }), earthBase.hash);
+                assertAlive();
                 const geo = extractFixedFromState(st, false);
                 return {
                     direct: false,
@@ -1041,27 +1175,22 @@ interface MapLibScope {
                     const blob = new Blob([bytes as BlobPart], { type: ref.mime });
                     if (await G.WorldAssets.digest(blob) !== ref.hash) throw new Error('地形高度图资源校验失败');
                     if (ref.hash === input.asset.hash) {
-                        if (G.TerrainImport.inspectPNG) {
-                            const info = G.TerrainImport.inspectPNG(bytes);
-                            if (info.width !== input.width || info.height !== input.height || info.bitDepth !== input.bitDepth)
-                                throw new Error('世界存档高度图尺寸或位深不符');
-                        } else if (!hasImageMagic(bytes, 'image/png')) {
-                            throw new Error('世界存档高度图格式无效');
-                        }
-                        if (G.PngDecoder?.decode && G.TerrainImport.decodePixels) {
-                            const png = G.PngDecoder.decode(bytes);
-                            G.TerrainImport.decodePixels(png.data, input);
-                        }
+                        verifyHeightmapPng(bytes, input);
                     } else if (!hasImageMagic(bytes, ref.mime)) {
                         throw new Error('世界存档原图格式无效');
                     }
                     staged.push({ file: new File([blob], ref.name || 'map.png', { type: ref.mime }), hash: ref.hash });
                 }
+                assertAlive();
                 if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
+                assertAlive();
                 for (const item of staged) {
+                    assertAlive();
                     await G.WorldAssets.put(item.file, item.hash);
                 }
+                assertAlive();
                 const raster = await G.MapImport.prepare(input);
+                assertAlive();
                 const geo = extractFixedFromState(st, true);
                 if (geo.fixed) geo.fixed['newWorld'] = 'no';
                 const gridW = G.Config.gridOf(st).W;
@@ -1109,16 +1238,26 @@ interface MapLibScope {
         throw new Error('无法识别的 ZIP 格式；支持地图模板包、实测底图档案或 .planet.zip 世界存档');
     }
 
-    async function extractFromSavedWorld(rec: MapLibSavedWorld): Promise<{ template: Partial<MapLibTemplate>; gray?: Uint8Array | Uint16Array }> {
+    async function extractFromSavedWorld(
+        rec: MapLibSavedWorld,
+        opts?: { isAlive?: () => boolean }
+    ): Promise<{ template: Partial<MapLibTemplate>; gray?: Uint8Array | Uint16Array }> {
+        const assertAlive = (): void => {
+            if (opts?.isAlive && !opts.isAlive()) throw makeAbortError('提取已取消');
+        };
         if (!rec || !rec.state) throw new Error('世界存档数据无效');
         const st = clone(rec.state);
         const name = String(rec.name || '提取的地图').slice(0, 40);
         const thumb = await shrinkThumb(rec.thumb);
+        assertAlive();
         if (G.Config.usesSurveyed(st)) {
             const blob = await archiveSurveyed(st);
+            assertAlive();
             if (!blob) throw new Error('无法读取实测底图档案');
             if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
+            assertAlive();
             const stored = await G.WorldAssets.put(new File([blob], `${name}.planet.zip`, { type: 'application/octet-stream' }));
+            assertAlive();
             const geo = extractFixedFromState(st, false);
             return {
                 template: {
@@ -1204,7 +1343,7 @@ interface MapLibScope {
     function toast(msg: string): void {
         const t = $('toast');
         if (!t) {
-            alert(msg);
+            if (typeof alert === 'function') alert(msg);
             return;
         }
         t.textContent = msg;
@@ -1555,15 +1694,16 @@ interface MapLibScope {
                             }
                         }
                         if (tpl.thumb) tpl.thumb = await shrinkThumb(tpl.thumb);
+                        if (!formAlive()) return;
                         const saved = await saveCustomTemplateAsync(tpl, true);
-                        if (formAlive()) {
-                            cancelModalSession();
-                            const host = $('libModal');
-                            if (host) host.hidden = true;
-                        }
+                        if (!formAlive()) return;
+                        cancelModalSession();
+                        const host = $('libModal');
+                        if (host) host.hidden = true;
                         toast(`已保存到地图库：「${saved.name}」，现在可在固定模板中选择`);
                     } catch (err: unknown) {
-                        if (formAlive()) saveBtn.disabled = false;
+                        if (!formAlive()) return;
+                        saveBtn.disabled = false;
                         alert('保存失败：' + (err instanceof Error ? err.message : String(err)));
                     }
                 };
@@ -1577,6 +1717,7 @@ interface MapLibScope {
         let tab = initialTab;
         function renderTabs(): void {
             const tabToken = beginModalSession();
+            let tabOp = 0;
             const worlds: MapLibSavedWorld[] = (() => {
                 try {
                     return (G.WorldStore?.list() || []).filter(w => !w.builtin || Boolean(w.updated));
@@ -1640,12 +1781,14 @@ interface MapLibScope {
                     const file = qz.files?.[0];
                     qz.value = '';
                     if (!file) return;
+                    const myOp = ++tabOp;
+                    const stillAlive = (): boolean => isSessionAlive(tabToken) && myOp === tabOp;
                     const msg = $('mlZipMsg');
                     if (msg) msg.textContent = '正在解析并校验压缩包…';
                     try {
-                        await importZipFile(file, tabToken);
+                        await importZipFile(file, stillAlive);
                     } catch (err: unknown) {
-                        if (isSessionAlive(tabToken) && msg) {
+                        if (stillAlive() && !isAbortError(err) && msg) {
                             msg.textContent = '导入失败：' + (err instanceof Error ? err.message : String(err));
                         }
                     }
@@ -1655,14 +1798,16 @@ interface MapLibScope {
                 wb.onclick = async () => {
                     const rec = worlds[Number(wb.dataset['mlWorld'])];
                     if (!rec) return;
+                    const myOp = ++tabOp;
+                    const stillAlive = (): boolean => isSessionAlive(tabToken) && myOp === tabOp;
                     const msg = $('mlSavedMsg');
                     if (msg) msg.textContent = '正在提取地图模板…';
                     try {
-                        const res = await extractFromSavedWorld(rec);
-                        if (!isSessionAlive(tabToken)) return;
+                        const res = await extractFromSavedWorld(rec, { isAlive: stillAlive });
+                        if (!stillAlive()) return;
                         openTemplateForm(res.template, { isNew: true, gray: res.gray || null });
                     } catch (err: unknown) {
-                        if (isSessionAlive(tabToken) && msg) {
+                        if (stillAlive() && !isAbortError(err) && msg) {
                             msg.textContent = '提取失败：' + (err instanceof Error ? err.message : String(err));
                         }
                     }
@@ -1672,14 +1817,24 @@ interface MapLibScope {
         renderTabs();
     }
 
-    async function importZipFile(file: File, sessionToken?: number): Promise<MapLibTemplate | null> {
-        const hasSession = sessionToken !== undefined;
-        const parsed = await parseZipForTemplate(file);
-        if (hasSession && !isSessionAlive(sessionToken)) return null;
+    async function importZipFile(file: File, sessionGuard?: number | (() => boolean)): Promise<MapLibTemplate | null> {
+        const isAlive = typeof sessionGuard === 'function'
+            ? sessionGuard
+            : typeof sessionGuard === 'number'
+                ? () => isSessionAlive(sessionGuard)
+                : undefined;
+        let parsed: { direct: boolean; template: Partial<MapLibTemplate>; gray?: Uint8Array | Uint16Array };
+        try {
+            parsed = await parseZipForTemplate(file, isAlive ? { isAlive } : undefined);
+        } catch (err: unknown) {
+            if (isAbortError(err)) return null;
+            throw err;
+        }
+        if (isAlive && !isAlive()) return null;
         if (parsed.direct) {
             const saved = await saveCustomTemplateAsync(parsed.template, true);
-            if (hasSession) {
-                if (isSessionAlive(sessionToken)) {
+            if (isAlive) {
+                if (isAlive()) {
                     cancelModalSession();
                     const host = $('libModal');
                     if (host) host.hidden = true;
@@ -1830,6 +1985,7 @@ interface MapLibScope {
         list: () => list(),
         enabled: () => selection(),
         setEnabled(id: string, on: boolean): string {
+            if (useNative && nativeCorrupt) return '原生地图模板清单损坏，已禁止覆写以保护原数据';
             const all = list();
             let sel = selection(all);
             if (on) {
@@ -1840,29 +1996,58 @@ interface MapLibScope {
             }
             if (useNative) {
                 nativeSelCache = sel;
-                void queueNativeWrite(undefined, sel).catch((err: unknown) => {
-                    toast('更新原生地图模板启用状态失败：' + (err instanceof Error ? err.message : String(err)));
-                });
-            } else {
-                try {
-                    putStore(SEL, sel, false);
-                } catch (err: unknown) {
-                    return err instanceof Error ? err.message : String(err);
-                }
+                notifyChange();
+                void runNativeMutation((curCustom, curSel) => {
+                    const allCommitted = builtinList().concat(curCustom);
+                    let nextSel = selectionFrom(allCommitted, curSel);
+                    if (on) {
+                        if (!nextSel.includes(id)) nextSel.push(id);
+                    } else {
+                        if (nextSel.length <= 1 && nextSel.includes(id)) throw new Error('至少保留一个已启用的地图模板。');
+                        nextSel = nextSel.filter(x => x !== id);
+                    }
+                    return { result: nextSel, nextSel };
+                }).then(
+                    () => notifyChange(),
+                    (err: unknown) => {
+                        syncNativeCacheToCommitted();
+                        notifyChange();
+                        toast('更新原生地图模板启用状态失败：' + (err instanceof Error ? err.message : String(err)));
+                    }
+                );
+                return '';
+            }
+            try {
+                putStore(SEL, sel, false);
+            } catch (err: unknown) {
+                return err instanceof Error ? err.message : String(err);
             }
             notifyChange();
             return '';
         },
         enableAll(): void {
+            if (useNative && nativeCorrupt) {
+                toast('原生地图模板清单损坏，已禁止覆写以保护原数据');
+                return;
+            }
             const sel = list().map(t => t.id);
             if (useNative) {
                 nativeSelCache = sel;
-                void queueNativeWrite(undefined, sel).catch((err: unknown) => {
-                    toast('更新原生地图模板启用状态失败：' + (err instanceof Error ? err.message : String(err)));
-                });
-            } else {
-                putStore(SEL, sel, true);
+                notifyChange();
+                void runNativeMutation(curCustom => {
+                    const nextSel = builtinList().concat(curCustom).map(t => t.id);
+                    return { result: nextSel, nextSel };
+                }).then(
+                    () => notifyChange(),
+                    (err: unknown) => {
+                        syncNativeCacheToCommitted();
+                        notifyChange();
+                        toast('更新原生地图模板启用状态失败：' + (err instanceof Error ? err.message : String(err)));
+                    }
+                );
+                return;
             }
+            putStore(SEL, sel, true);
             notifyChange();
         },
         filters: (): Array<[string, string]> => [['surveyed', '实测底图'], ['heightmap', '图纸模板'], ['procedural', '种子地形']],

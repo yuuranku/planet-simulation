@@ -77,10 +77,17 @@ interface WizardScope {
         }
         return out;
     }
+    function templateDiffersFromLive(stateObj: unknown, id: string): boolean {
+        if (!id) return false;
+        const live = G.Config.getTemplate(id);
+        const curTpl = G.Config.templateOf(stateObj);
+        if (!live || !curTpl || live.builtin) return false;
+        return JSON.stringify(G.Config.templateSnapshot(curTpl)) !== JSON.stringify(G.Config.templateSnapshot(live));
+    }
     function setProceduralTemplate(tplId: string) {
         const cur = st.mapTemplate || '';
         const next = tplId || '';
-        if (cur === next)
+        if (cur === next && !templateDiffersFromLive(st, next))
             return;
         if (next) {
             if (!cur) {
@@ -144,7 +151,7 @@ interface WizardScope {
     function setBlankTemplate(tplId: string) {
         const cur = blankState.mapTemplate || '';
         const next = tplId || '';
-        if (cur === next)
+        if (cur === next && !templateDiffersFromLive(blankState, next))
             return;
         if (next) {
             if (!cur) {

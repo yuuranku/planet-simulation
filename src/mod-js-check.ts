@@ -86,6 +86,8 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
     const directives: number[] = [];
     const exits: string[] = [];
     const calls = new Set<number>();
+    const objects = new Map<Extract<AnyNode, { type: 'ObjectExpression' }>, boolean>();
+    const returns = new Map<number, AnyNode | null>();
 
     function exit(
         node: Extract<AnyNode, { type: 'ReturnStatement' | 'ThrowStatement' | 'BreakStatement' | 'ContinueStatement' }>
@@ -103,7 +105,20 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
         for (let i = ancestors.length - 1; i >= 0; i--) {
             const outer = ancestors[i];
             limit = outer.end;
-            if (isFunction(outer)) break;
+            if (isFunction(outer)) {
+                // Only a single, unconditional final return can describe a spread.
+                if (
+                    node.type === 'ReturnStatement' &&
+                    outer.type === 'FunctionDeclaration' &&
+                    !outer.async &&
+                    !outer.generator
+                )
+                    returns.set(
+                        outer.start,
+                        !returns.has(outer.start) && outer.body.body.at(-1) === node ? (node.argument ?? null) : null
+                    );
+                break;
+            }
             const child = ancestors[i + 1] ?? node;
             // A new condition or an else around an old exit changes reachability
             // even when the return line itself is identical.
@@ -248,7 +263,23 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
             } else child(value);
         }
         ancestors.pop();
+        if (
+            shared &&
+            node.type === 'ObjectExpression' &&
+            untouched(start, start + 1) &&
+            untouched(end - 1, end) &&
+            !node.properties.some((p) => both(p.start, p.end))
+        ) {
+            objects.set(node, true);
+            return;
+        }
         if (shared) fail(start, '不同修改涉及同一语句、条件分支或函数边界');
+        if (
+            node.type === 'ObjectExpression' &&
+            !untouched(start, end) &&
+            node.properties.some((p) => p.type === 'SpreadElement')
+        )
+            objects.set(node, false);
     }
     const isolated = new Set<Node>();
     visit(ast);
@@ -261,9 +292,14 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
         if (!id.range) throw Error('无法定位变量声明');
         return { start: id.range[0], end: id.range[1] };
     }
-    let lookups = 0;
+    let remaining = 524288;
+    function spend(at: number, count = 1) {
+        remaining -= count;
+        if (remaining < 0) fail(at, '字段或变量声明关系过于复杂，请使用兼容补丁');
+    }
     // Only direct calls in the declaring function. Do not guess callback execution order.
     const earliest = new Map<number, number>();
+    const spreads = new Map<number, AnyNode>();
     const duplicates: string[] = [];
     for (const scope of scopes.scopes) {
         // Classic scripts permit duplicate functions even without a local call site.
@@ -284,15 +320,89 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
                 (init?.type === 'ArrowFunctionExpression' || init?.type === 'FunctionExpression' ? init : undefined);
             if (!fn) continue;
             const at = position(fn).start;
+            const result = returns.get(at);
+            const fixed =
+                objects.size && result && variable.defs.length === 1 && !variable.references.some((r) => r.isWrite());
             // An unused declaration has no execution point yet. For callbacks
             // and untracked expressions retain the conservative source-order check.
             if (!variable.references.some((ref) => ref.isRead())) earliest.set(at, Infinity);
             for (const ref of variable.references) {
                 const call = position(ref.identifier).start;
+                if (fixed && calls.has(call)) spreads.set(call, result);
                 if (calls.has(call) && ref.from.variableScope === scope.variableScope)
                     earliest.set(at, Math.min(call, earliest.get(at) ?? Infinity));
             }
         }
+    }
+    // Compare keys on both sides of the merge. Follow at most one local call,
+    // so recursive helpers and unknown spreads cannot hide an overwrite.
+    for (const [object, shared] of objects) {
+        // An unchanged ...helper() can still introduce keys from the other edit.
+        function linked(node: AnyNode): boolean {
+            spend(node.start);
+            if (node.type === 'ConditionalExpression') return linked(node.consequent) || linked(node.alternate);
+            if (node.type === 'ObjectExpression')
+                return node.properties.some((p) => p.type === 'SpreadElement' && linked(p.argument));
+            if (node.type !== 'CallExpression' || node.callee.type !== 'Identifier') return false;
+            const result = spreads.get(node.callee.start);
+            return (
+                !!result &&
+                ((keep.hits(object.start, object.end) && other.hits(result.start, result.end)) ||
+                    (other.hits(object.start, object.end) && keep.hits(result.start, result.end)))
+            );
+        }
+        const indirect = linked(object);
+        if (!shared && !indirect) continue;
+        // A value-only edit cannot introduce a key collision with an unchanged
+        // spread. Check the object skeleton before and after, including commas.
+        let from = object.start;
+        const valuesOnly =
+            !indirect &&
+            object.properties.every((p) => {
+                if (p.type === 'SpreadElement') return untouched(p.start, p.end);
+                if (p.shorthand || p.method) return !other.hits(p.start, p.end);
+                if (other.hits(from, p.value.start)) return false;
+                from = p.value.end;
+                return true;
+            }) &&
+            !other.hits(from, object.end);
+        function independent(node: AnyNode, follow: boolean, keys: Set<string>): boolean {
+            spend(node.start);
+            if (node.type === 'ConditionalExpression') {
+                const left = new Set<string>(),
+                    right = new Set<string>();
+                if (!independent(node.consequent, follow, left) || !independent(node.alternate, follow, right))
+                    return false;
+                // Only one branch runs. Reserve the union for surrounding fields.
+                spend(node.start, left.size + right.size);
+                for (const key of right) left.add(key);
+                for (const key of left) {
+                    if (keys.has(key)) return false;
+                    keys.add(key);
+                }
+                return true;
+            }
+            if (follow && node.type === 'CallExpression' && node.callee.type === 'Identifier') {
+                const result = spreads.get(node.callee.start);
+                return !!result && independent(result, false, keys);
+            }
+            if (node.type !== 'ObjectExpression') return false;
+            for (const p of node.properties) {
+                spend(p.start);
+                if (p.type === 'SpreadElement') {
+                    if (node === object && valuesOnly) continue;
+                    if (!independent(p.argument, follow, keys)) return false;
+                } else {
+                    if (p.computed || p.kind !== 'init') return false;
+                    const key =
+                        p.key.type === 'Identifier' ? p.key.name : p.key.type === 'Literal' ? p.key.value : null;
+                    if (typeof key !== 'string' || key === '__proto__' || keys.has(key)) return false;
+                    keys.add(key);
+                }
+            }
+            return true;
+        }
+        if (!independent(object, true, new Set())) fail(object.start, '对象字段可能重复或无法确定展开内容');
     }
     for (const scope of scopes.scopes) {
         const fn = scope.variableScope.block;
@@ -303,8 +413,7 @@ function inspect(text: string, spans: readonly Span[], changes: readonly Span[],
             const id = position(ref.identifier);
             if (other.hits(id.start, id.end)) continue;
             // Repeated var declarations may attach thousands of declarations to every reference.
-            lookups += ref.resolved?.identifiers.length ?? 0;
-            if (lookups > 524288) fail(id.start, '变量声明关系过于复杂，请使用兼容补丁');
+            spend(id.start, ref.resolved?.identifiers.length ?? 0);
             const defs = ref.resolved?.identifiers.map(position) ?? [];
             const captured = ref.resolved && ref.resolved.scope.variableScope === enclosing?.variableScope;
             if (

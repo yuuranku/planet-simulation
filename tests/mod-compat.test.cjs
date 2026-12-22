@@ -258,6 +258,22 @@ async function conflict(original, left, right, reason) {
         await assert.rejects(merge(first, mod), reason);
     }
 }
+test('a spread helper cannot silently overwrite another edit, even when the call stays unchanged', async () => {
+    const original =
+        'function details(){\nreturn {weather:1};\n}\n' +
+        base +
+        'send({\nid:5,\na:1,\nb:2,\nc:3,\nd:4,\n...details()\n});\n';
+    const a = original.replace('id:5,', 'id:5,\nranks:10,');
+    const b = original.replace('weather:1', 'weather:1, ranks:20');
+    await conflict(original, a, b, /字段/);
+    const prior = original.replace('id:5,', 'id:5,\nranks:0,');
+    await conflict(prior, a, prior.replace('weather:1', 'weather:1, ranks:20').replace('d:4', 'd:6'), /字段/);
+    const safe = b.replace('ranks:20', 'cloud:20');
+    assert.equal(
+        await merge(original, source('a', original, a), source('b', original, safe)),
+        a.replace('weather:1', 'weather:1, cloud:20')
+    );
+});
 test('both orders reject competing functions, writes to new constants and reads before initialization', async () => {
     const b = 'function run(){\nlet cap=0;\n' + base + 'tick();\nreturn cap;\n}\n';
     const v = 'function run(){\nsetup();\n' + base + 'var cap=0;\n}\n';

@@ -84,6 +84,7 @@ func TestStorageLocationInspectAndValidation(t *testing.T) {
 		handler:        http.NotFoundHandler(),
 	}
 	srv := httptest.NewServer(h)
+	defer h.releaseSaveDirectory()
 	defer srv.Close()
 
 	// 1. 相对路径拒绝
@@ -155,6 +156,7 @@ func TestStorageLocationMigrateKeepBackupAndCleanup(t *testing.T) {
 		handler:        http.NotFoundHandler(),
 	}
 	srv := httptest.NewServer(h)
+	defer h.releaseSaveDirectory()
 	defer srv.Close()
 
 	blobA := putTestBlob(t, srv.URL, []byte("planet-terrain-chunk-A"))
@@ -273,6 +275,7 @@ func TestStorageLocationSwitchResetAndGuards(t *testing.T) {
 		handler:        http.NotFoundHandler(),
 	}
 	srv := httptest.NewServer(h)
+	defer h.releaseSaveDirectory()
 	defer srv.Close()
 
 	// 1. 跨源 Origin 应被 403 拦截
@@ -321,4 +324,52 @@ func TestStorageLocationSwitchResetAndGuards(t *testing.T) {
 	if code != http.StatusConflict {
 		t.Fatalf("锁定状态下 set 应返回 409，实际 %d", code)
 	}
+}
+
+func TestDirectoryClaimsAcrossSwitch(t *testing.T) {
+	a, b := t.TempDir(), t.TempDir()
+	first, err := claimSaveDirectory(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := &handler{dataDir: a, saveLock: first, defaultDataDir: a, configPath: filepath.Join(t.TempDir(), "settings.json")}
+	defer h.releaseSaveDirectory()
+	second, err := claimSaveDirectory(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer second.Close()
+	attempt := func(mode string, status int) {
+		w := httptest.NewRecorder()
+		h.handleLocationSet(w, storageSetRequest{Path: b, Mode: mode})
+		if w.Code != status {
+			t.Fatalf("%s: %d %s", mode, w.Code, w.Body.String())
+		}
+	}
+	attempt("migrate", 409)
+	attempt("switch", 409)
+	if h.dataDir != a {
+		t.Fatal("changed despite busy target")
+	}
+	if f, e := claimSaveDirectory(a); e == nil {
+		f.Close()
+		t.Fatal("lost original lock")
+	}
+	second.Close()
+	attempt("migrate", 200)
+	if f, e := claimSaveDirectory(b); e == nil {
+		f.Close()
+		t.Fatal("target not locked")
+	}
+	old, err := claimSaveDirectory(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	old.Close()
+	h.releaseSaveDirectory()
+	reopened, err := claimSaveDirectory(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened.Close()
 }

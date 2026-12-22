@@ -105,6 +105,7 @@
         toastTimer = setTimeout(() => $('toast').classList.remove('visible'), 3600);
     }
     /* ---------- 引擎通讯 ---------- */
+    let engineAttempt = 0;
     function ensureEngine() {
         if (ready)
             return Promise.resolve();
@@ -113,13 +114,24 @@
         bootPromise = new Promise((resolve, reject) => {
             bootResolve = resolve;
             bootReject = reject;
-            bootTimer = setTimeout(() => { window.PlanetDiagnostics?.log('ENGINE_TIMEOUT'); failBoot('地图引擎未响应，请重试。'); }, 30000);
+            const attempt = ++engineAttempt;
+            const fail = message => { if (attempt === engineAttempt) { window.PlanetDiagnostics?.log('ENGINE_TIMEOUT'); failBoot(message); }; };
+            bootTimer = setTimeout(() => fail('地图引擎未响应，请重试。'), window.__modMount ? 80000 : 30000);
             const worldHash = location.hash.startsWith('#w=') ? location.hash : '';
-            engine.src = 'engine/index.html?v=1711r11' + worldHash;
+            if (window.__modMount)
+                window.__modNavigate(window.__modMount, 'engine', engine, worldHash).catch(e => fail(e.message));
+            else engine.src = 'engine/index.html?v=1711overlay11' + worldHash;
         });
         bootPromise.catch(() => { });
         return bootPromise;
     }
+    $('openNativeMods').onclick = async () => {
+        if (job || progress.active) return toast('请等本次推演完成。');
+        try {
+            await ensureEngine();
+            if (!job && !progress.active && !sheet) await engine.contentWindow.NativeMods.open();
+        } catch(e) { toast('模组中心暂不可用 · '+e.message); }
+    };
     function failBoot(message) {
         if (ready || !bootPromise)
             return;
@@ -134,6 +146,7 @@
             : fields.action === 'import' ? 'IMPORT_WORLD' : 'COMMAND_STARTED';
         const operation = window.PlanetDiagnostics?.begin(code);
         const requestId = ++sequence;
+        if (fields.action === 'import' && job) job.importCommand = requestId;
         return new Promise((resolve, reject) => {
             requests.set(requestId, {
                 resolve(value) { window.PlanetDiagnostics?.log('COMMAND_DONE', operation); resolve(value); },
@@ -191,7 +204,20 @@
         $('sbCode').textContent = info.code + '·' + (mode === 'map' ? codeOf(topicGroups, topic) : mode === 'edit' ? codeOf(editGroups, step) : 'T');
         $('worldStats').textContent = draft ? draft.name : world?.summary || '';
     }
+    function syncWorldTheme(theme) {
+        for (const [element, property, color] of [
+            [document.documentElement, '--accent', theme?.accent],
+            [$('currentName'), 'color', theme?.titleColor],
+            [$('drawerWorld'), 'color', theme?.titleColor],
+            [$('worldStats'), 'color', theme?.statsColor]
+        ]) {
+            if (typeof color === 'string' && /^#[a-f0-9]{6}$/i.test(color))
+                element.style.setProperty(property, color, 'important');
+            else element.style.removeProperty(property);
+        }
+    }
     function render() {
+        syncWorldTheme(draft ? null : (world || latestRecord())?.theme);
         const state = phase();
         shell.dataset.mode = mode;
         shell.dataset.engine = state;
@@ -440,6 +466,14 @@
         $('savedCount').textContent = String(n);
         $('worldTally').textContent = '本机 ' + n + ' 颗星球';
     }
+    function worldActions(r) {
+        const acts = el('span', { class: 'acts' });
+        acts.append(actBtn('settings', r.key, 'i-gear', r.builtin ? '编辑地球生成设置' : '查看生成设置'), actBtn('export', r.key, 'i-export', r.builtin ? '导出地球存档' : '保存到文件'));
+        if (r.code) acts.append(actBtn('profile', r.key, 'i-layers', '备份此世界的模组组合'));
+        if (r.recovery) acts.append(actBtn('recover', r.key, 'i-route', '重试恢复城市布局'));
+        if (!r.builtin && !r.recovery) acts.append(actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
+        return acts;
+    }
     function renderCatalog() {
         const box = $('savedWorlds');
         const busy = !!job || progress.active;
@@ -451,7 +485,7 @@
             return;
         }
         const rows = records;
-        const sig = JSON.stringify([rows.map(r => [r.key, r.name, r.updated, (r.thumb || '').length]), world?.key, busy]);
+        const sig = JSON.stringify([rows.map(r => [r.key, r.name, r.updated, r.recovery, r.code, r.builtin, r.mods, r.seed, (r.thumb || '').length]), world?.key, busy]);
         if (sig === box.dataset.sig)
             return;
         const arriving = box.dataset.sig === 'wait' || !box.dataset.sig;
@@ -467,11 +501,9 @@
             const sph = el('span', { class: 'sph', 'aria-hidden': 'true' });
             const cv = el('canvas');
             sph.append(cv);
-            const acts = el('span', { class: 'acts' });
-            acts.append(actBtn('settings', r.key, 'i-gear', r.builtin ? '编辑地球生成设置' : '查看生成设置'), actBtn('export', r.key, 'i-export', r.builtin ? '导出地球存档' : '保存到文件'));
-            if (!r.builtin) acts.append(actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
+            const acts = worldActions(r);
             const current = world ? world.key : latestRecord()?.key;
-            const card = el('div', { class: 'orb', style: '--i:' + i, role: 'listitem', 'aria-current': String(r.key === current), title: [r.name, r.seed != null ? '种子 ' + r.seed : '', date].filter(Boolean).join(' · ') }, sph, el('b', { text: r.name }), el('small', { text: r.seed != null ? String(r.seed) : '—' }), acts, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, 'aria-label': '打开「' + r.name + '」' }));
+            const card = el('div', { class: 'orb', style: '--i:' + i, role: 'listitem', 'aria-current': String(r.key === current), title: [r.name, r.mods?.join(' / '), r.recovery ? '布局待恢复' : '', r.seed != null ? '种子 ' + r.seed : '', date].filter(Boolean).join(' · ') }, sph, el('b', { text: r.name }), el('small', { text: r.seed != null ? String(r.seed) : '—' }), acts, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, 'aria-label': '打开「' + r.name + '」' }));
             if (window.AtlasPlanet)
                 AtlasPlanet.mini(cv, r.thumb || '', { size: 64, host: card, rot: 120 + i * 47, onDemand: android });
             return card;
@@ -498,13 +530,11 @@
         }
         box.replaceChildren(...rows.map((r, i) => {
             const date = r.updated ? new Date(r.updated).toLocaleString('zh-CN', { hour12: false, month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' }) : '';
-            const meta = [r.seed != null ? 'SEED ' + r.seed : '', date, r.summary || ''].filter(Boolean).join(' · ');
+            const meta = [r.seed != null ? 'SEED ' + r.seed : '', date, r.mods?.join(' / '), r.recovery ? '布局待恢复' : '', r.summary || ''].filter(Boolean).join(' · ');
             const thumb = withThumb ? el('span', { class: 'thumb', 'aria-hidden': 'true' }) : null;
             if (thumb && r.thumb)
                 thumb.style.backgroundImage = `url("${r.thumb}")`;
-            const acts = el('span', { class: 'acts' });
-            acts.append(actBtn('settings', r.key, 'i-gear', r.builtin ? '编辑地球生成设置' : '查看生成设置'), actBtn('export', r.key, 'i-export', r.builtin ? '导出地球存档' : '保存到文件'));
-            if (!r.builtin) acts.append(actBtn('delete', r.key, 'i-trash', '删除世界', 'danger'));
+            const acts = worldActions(r);
             return el('div', { class: 'wrow', role: 'listitem', 'aria-current': String(r.key === world?.key) }, el('span', { class: 'idx', text: pad(i + 1) }), thumb, el('button', { type: 'button', class: 'open', data: { world: r.key }, disabled: busy, title: '打开「' + r.name + '」' }, el('b', { text: r.name }), el('small', { text: meta })), acts);
         }));
     }
@@ -663,11 +693,11 @@
     function drawTools() {
         const on = controls?.tools || {};
         const tiles = mapTools.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile', 'aria-pressed': String(!!on[k]), data: { tool: k } }, label); b.prepend(glyph(ic)); return b; });
-        const acts = worldActs.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile act', data: { act: k } }, world?.builtin && k === 'reseed' ? '保留底图，重掷地球' : label); b.prepend(glyph(ic)); return b; });
+        const acts = worldActs.map(([k, label, ic]) => { const b = el('button', { type: 'button', class: 'd-tile act', data: { act: k } }, world?.usesEarthBase && k === 'reseed' ? '保留底图，重掷地球' : label); b.prepend(glyph(ic)); return b; });
         if (world?.builtin) { const settings = el('button', { type: 'button', class: 'd-tile act', data: { op: 'settings', key: world.key } }, '编辑地球生成设置'); settings.prepend(icon('i-gear')); acts.unshift(settings); }
         return [
             sec('T1', '地图工具', el('div', { class: 'd-tiles' }, ...tiles), el('p', { class: 'd-note', text: '路线、测距、标记、嵌字在地图上点选；再次点击同一工具即可关闭。' })),
-            sec('T2', '当前世界', el('div', { class: 'd-tiles' }, ...acts), el('p', { class: 'd-note', text: world?.builtin ? '重掷会沿用实测底图和已编辑的人文图层。' : '「换一颗星球」沿用同样设定、换一个种子重新推演。' })),
+            sec('T2', '当前世界', el('div', { class: 'd-tiles' }, ...acts), el('p', { class: 'd-note', text: world?.usesEarthBase ? '重掷会沿用实测底图和已编辑的人文图层。' : '「换一颗星球」沿用同样设定、换一个种子重新推演。' })),
         ];
     }
     function drawHistory() {
@@ -693,13 +723,13 @@
     function renderStrip() {
         const box = $('stepStrip');
         const dots = controls?.strips || {};
-        const sig = JSON.stringify([step, dots, !!world?.builtin]);
+        const sig = JSON.stringify([step, dots, !!world?.usesEarthBase]);
         if (sig === stripSig)
             return;
         stripSig = sig;
         const kids = [el('span', { class: 'ss-head', 'aria-hidden': 'true' }, el('b', { class: 'x-ext', text: 'E' }))];
         for (const [g, title, list] of editGroups) {
-            if (world?.builtin && g === '1') continue;
+            if (world?.usesEarthBase && g === '1') continue;
             kids.push(el('span', { class: 'ss-group', title, 'aria-hidden': 'true', text: 'E' + g }));
             list.forEach(([k, label], i) => {
                 const state = dots[k];
@@ -1160,6 +1190,7 @@
         const msg = event.data;
         if (event.origin !== location.origin || event.source !== engine.contentWindow || msg?.channel !== channel)
             return;
+        if (msg.importCommand && msg.importCommand !== job?.importCommand) return;
         if (msg.type === 'ready') {
             window.PlanetDiagnostics?.log('ENGINE_READY');
             ready = true;
@@ -1251,6 +1282,15 @@
         else if (msg.type === 'sheet') {
             if (!msg.open)
                 closeSheet();
+        }
+        else if (msg.type === 'notice') toast(msg.message);
+        else if (msg.type === 'import-failed') {
+            if (msg.readOnly) {
+                world = null;
+                if (job?.action === 'import') job.previous = 'overview';
+            }
+            if (job?.action === 'import') jobFailure(job,msg.message,'command');
+            else toast(msg.message);
         }
         else if (msg.type === 'world') {
             if (progress.active && job)
@@ -1554,6 +1594,12 @@
                 if (!storageBusy) stDlg.close();
                 return true;
             }
+            const dialog = document.querySelector('dialog.mod-launch-review[open]') || document.querySelector('dialog[open]');
+            if (dialog) {
+                if (dialog.dispatchEvent(new Event('cancel', {cancelable:true})) && dialog.open)
+                    dialog.close();
+                return true;
+            }
             if (uiHidden) {
                 setUiHidden(false);
                 return true;
@@ -1588,6 +1634,7 @@
         if (event.isComposing)
             return;
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
+            if (document.querySelector('dialog[open]')) return;
             event.preventDefault();
             shortcuts('search');
             return;
@@ -1641,6 +1688,17 @@
     let storageInfo = null;
     let storageInspect = null;
     let storageBusy = false;
+    const leaveStorage = () => {
+        storageBusy = true;
+        if (typeof window.__modVanilla === 'function') void window.__modVanilla();
+        else location.replace(new URL('./',document.baseURI).href);
+    };
+    window.addEventListener('storage', event => {
+        if (event.key === 'planet-storage-generation') {
+            storageBusy = true;
+            toast('其他窗口已更换存档目录。当前页面已停止写入，请先备份打开的世界，再返回原版。');
+        }
+    });
     let storageInspectSeq = 0;
     let storageInspectTimer = 0;
     let storageModeTouched = false;
@@ -1997,11 +2055,40 @@
         updateStorageControls();
         setStorageStatus(modeVal === 'migrate' ? '正在复制并逐文件校验存档，请勿关闭页面…' : '正在切换存档目录…', 'info');
         try {
-            const res = await fetch('/__planet_data__/location/set', {
+            const change = async () => {
+                const current = await fetch('/__planet_data__/location', {cache:'no-store'});
+                if (!current.ok || (await current.json()).currentDir !== storageInfo.currentDir)
+                    throw Error('目录已被其他窗口更改，请重新打开游戏');
+                if (modeVal === 'migrate') {
+                    const repo = engine.contentWindow.WorldRepository;
+                    try {
+                        if (!await repo.detectNative()) throw Error('暂时无法访问原存档目录，请重新打开游戏');
+                        await repo.resumePackImports();
+                        await repo.assertWritable();
+                    } catch (err) {
+                        throw Error('请先完成存档导入恢复，再搬迁目录。' + (err?.message || String(err)));
+                    }
+                }
+                const generation = crypto.randomUUID?.() || String(Date.now());
+                // 先确认通知通道可写，防止迁移后旧标签仍通过原代次保存。
+                localStorage.setItem('planet-storage-probe', generation);
+                const response = await fetch('/__planet_data__/location/set', {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
                 body: JSON.stringify({ path: targetPath, mode: modeVal, cleanupOld }),
-            });
+                });
+                if (response.ok) localStorage.setItem('planet-storage-generation', generation);
+                return response;
+            };
+            const lockedChange = async () => {
+                // 引擎初始化也会申请目录锁，必须在进入独占区前完成。
+                if (modeVal === 'migrate' || !navigator.locks) await ensureEngine();
+                if (navigator.locks) return navigator.locks.request('planet-storage', change);
+                const repository = engine.contentWindow.WorldRepository;
+                if (!repository?.withStorageLease) throw Error('无法锁定存储目录，请重新打开游戏');
+                return repository.withStorageLease(change);
+            };
+            const res = await lockedChange();
             if (!res.ok)
                 throw new Error((await res.text()).trim() || ('操作失败（HTTP ' + res.status + '）'));
             const result = await res.json();
@@ -2013,7 +2100,7 @@
                 : '已切换至目标存档文件夹';
             const warnPart = result.cleanupWarn ? '；提示：' + result.cleanupWarn : '';
             setStorageStatus(summary + warnPart + '，正在重新加载世界列表…', 'info');
-            setTimeout(() => location.reload(), 900);
+            leaveStorage();
         }
         catch (err) {
             storageBusy = false;

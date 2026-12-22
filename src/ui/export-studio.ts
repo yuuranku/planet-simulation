@@ -9,7 +9,7 @@
         ['season', '季节与板块', [...[0, 1, 2, 3].map(s => ['sprecip:' + s, '降水 · ' + SEASONS[s]]), ...[0, 1, 2, 3].map(s => ['stemp:' + s, '气温 · ' + SEASONS[s]]), ...[0, 1, 2, 3].map(s => ['smonsoon:' + s, '季风风场 · ' + SEASONS[s]]), ['scurrent', '洋流与沿岸气温 · 全年'], ['plates', '板块构造']]]
     ];
     const available = ([key]: string[]) => key !== 'magic' || !!app().data?.magic;
-    const TOPIC_NAME: Record<string, string> = Object.fromEntries(TOPICS.flatMap((g) => g[2]));
+    const TOPIC_NAME: Record<string, string> = Object.fromEntries(TOPICS.flatMap(g => g[2]));
     const LAND: [number, string][] = [[0, '#a9d18a'], [150, '#bcd98f'], [450, '#dfe29c'], [900, '#efd796'], [1500, '#e6b878'], [2200, '#d09062'], [3000, '#ae7452'], [3900, '#94705e'], [4800, '#d9d2cc'], [5600, '#f7f5f2']];
     const SEA: [number, string][] = [[-7000, '#86bcdc'], [-4500, '#93c6e2'], [-2500, '#a6d2ea'], [-900, '#b9ddee'], [-180, '#cbe7f3'], [0, '#d7eef6']];
     const PREFS = 'planet-export-prefs';
@@ -150,7 +150,7 @@
             central.push(ch, name);
             offset += 30 + name.length + f.size;
         }
-        const cdSize = central.reduce((s: number, p: any) => s + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
+        const cdSize = central.reduce((s: number, p: { byteLength: number }) => s + p.byteLength, 0), end = new DataView(new ArrayBuffer(22));
         end.setUint32(0, 0x06054b50, true);
         end.setUint16(8, files.length, true);
         end.setUint16(10, files.length, true);
@@ -864,6 +864,7 @@
                 await exportLayers(j, w);
             else
                 await exportTopics(j, w);
+            diag?.log('IMAGE_EXPORT_DONE', op);
         }
         catch (error) {
             if (error !== CANCEL) diag?.log('IMAGE_EXPORT_FAILED', op, error);
@@ -877,11 +878,11 @@
             }
         }
         finally {
-            if (op) { diag?.log('IMAGE_EXPORT_DONE', op); diag?.finish(op); }
+            if (op) diag?.finish(op);
             endJob(j);
         }
     }
-    function eta(j: any, done: number, _total?: any): string {
+    function eta(j: any, done: number, _total?: number): string {
         const el = (performance.now() - j.t0) / 1000;
         return done > 0.02 && el > 1.5 ? ` · 还需约 ${fmtTime(el * (1 - done) / done)}` : '';
     }
@@ -931,7 +932,7 @@
             rivers: o.rivers && d.rivers ? { pts: d.rivers.pts, offs: d.rivers.offs, tiers: d.rivers.tiers, widths: d.rivers.widths, measuredStrokes, qth: d.qth, maxTier: m > 1 ? 3 : 2 } : null,
             riverW: Math.max(0.5, ow / 2600)
         };
-        const worker = new Worker('app/export-worker.js?build=1711r11');
+        const worker = new Worker('app/export-worker.js?build=1711overlay11');
         const blob = await new Promise<Blob>((resolve, reject) => {
             j.cancel = function () { this.cancelled = true; reject(CANCEL); };
             worker.onmessage = ({ data }: MessageEvent) => {

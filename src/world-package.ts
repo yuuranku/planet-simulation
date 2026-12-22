@@ -1,5 +1,5 @@
 /* 世界输入包包含推演设置、原始图纸和人物记录。 */
-import { zip, zipSync, Inflate, inflateSync, Unzip, UnzipInflate, strToU8, strFromU8, type Zippable, type Unzipped } from "fflate";
+import { zip, zipSync, Inflate, Unzip, UnzipInflate, strToU8, strFromU8, type Zippable, type Unzipped } from "fflate";
 
 const LIMIT = 160 * 1024 * 1024;
 const FORMAT = 5;
@@ -25,6 +25,8 @@ interface Resource extends Asset {
 }
 
 interface WorldState {
+    codeMount?: unknown;
+    modSnapshot?: unknown[];
     earthReference?: boolean;
     engine?: string;
     terrainInput?: { asset: Asset; source?: { asset: Asset } };
@@ -62,6 +64,7 @@ interface DecodeOptions {
     validateState(state: WorldState): unknown;
     validatePeople(people: unknown[], state: WorldState, upgradedFrom: string | null): void;
     assets: Assets;
+    validateEarth?(earth: unknown): Promise<void>;
     decodeEarth?(manifest: unknown, files: Unzipped): Promise<unknown>;
 }
 
@@ -93,6 +96,14 @@ function imageResources(state: WorldState, earthBase?: Asset) {
         if (!previous) byHash.set(meta.hash, { ...meta, path: `assets/${meta.hash}.${extensions[meta.mime]}` });
     }
     return byHash;
+}
+
+export function zipModFiles(files: Record<string, Uint8Array>): Uint8Array {
+    return zipSync(files, { level: 1 });
+}
+
+export function zipModFilesAsync(files: Record<string, Uint8Array>): Promise<Uint8Array> {
+    return pack(files);
 }
 
 function pack(files: Zippable) {
@@ -194,10 +205,13 @@ function unpack(bytes: Uint8Array, allowed: RegExp = /^(world\.json|assets\/[a-f
 }
 
 export async function encode(record: WorldRecord, assets: Pick<Assets, "get" | "digest">, earthArchive?: Blob) {
+    checkLabelCount(record.customLabels);
+    checkEarthFlag(record.state);
     const manifest: Manifest = {
         ...record, schema: SCHEMA, format: FORMAT, markers: record.markers || [],
         customLabels: Array.isArray(record.customLabels) ? record.customLabels : [], names: record.names || {}, resources: [],
     };
+    Reflect.deleteProperty(manifest, "importId");
     if (earthArchive) {
         manifest.earthBase = { hash: await assets.digest(earthArchive), name: "earth.planet.zip",
             mime: "application/octet-stream", byteLength: earthArchive.size };
@@ -224,45 +238,19 @@ export async function encode(record: WorldRecord, assets: Pick<Assets, "get" | "
     return new Blob([bytes as BlobPart], { type: "application/zip" });
 }
 
-export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOptions, "decodeEarth">): Promise<Decoded> {
-    if (!file.size || file.size > LIMIT) throw new Error("世界文件过大或为空");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    const header = new TextDecoder().decode(bytes.subarray(0, 256));
-    if (/^\s*\{\s*"schema"\s*:\s*"planet-forge-world-v1"/.test(header)) {
-        throw new Error("检测到早期 .planet.json 存档，请用保存该文件的版本打开");
-    }
-    const files = await unpack(bytes);
-    if (!files["world.json"]) throw new Error("压缩包里缺少世界清单，请选择程序导出的 .planet.zip 存档");
+export const MAX_CUSTOM_LABELS = 500;
+function checkLabelCount(labels: unknown) {
+    if (Array.isArray(labels) && labels.length > MAX_CUSTOM_LABELS)
+        throw Error('地图嵌字最多支持 ' + MAX_CUSTOM_LABELS + ' 项，请减少后再试');
+}
 
-    let world: Manifest;
-    try {
-        world = JSON.parse(strFromU8(files["world.json"]));
-    } catch {
-        throw new Error("世界存档清单无法读取");
-    }
-    if (world?.schema === "planet-forge-earth" && options.decodeEarth) {
-        return { earthReference: await options.decodeEarth(world, files) };
-    }
-    if (!("assets" in options)) throw new Error("个人地球存档的实测底图无效");
-    const { engineVersion, rulesVersion, validateState, validatePeople, assets, decodeEarth } = options;
-    if (!world || world.schema !== SCHEMA || world.format !== FORMAT) throw new Error("此世界存档格式需要用对应版本打开");
-    const upgradedFrom = world.engineVersion === engineVersion ? null : world.engineVersion;
-    if (world.rulesVersion !== rulesVersion || (world.engineVersion !== engineVersion && !LEGACY_ENGINES.has(world.engineVersion))) {
-        throw new Error("此文件使用其他规则版本，请用对应版本打开");
-    }
-
-    // 旧档沿用保存的地图输入与设置，导入后的世界使用当前推演规则。
-    const state = world.state;
-    if (!state || typeof state !== "object" || Array.isArray(state)) throw new Error("世界设置无效");
-    if (upgradedFrom) delete state.engine;
-    validateState(state);
-    if (!Array.isArray(world.people) || !Array.isArray(world.resources)) throw new Error("人物或资源清单无效");
-    validatePeople(world.people, state, upgradedFrom);
+function validateLayers(world: Pick<WorldRecord, "markers" | "customLabels" | "names" | "evidence">) {
     if (!Array.isArray(world.markers) || world.markers.length > 10000
         || world.markers.some(m => !m || !Number.isFinite(m.x) || !Number.isFinite(m.y) || typeof m.n !== "string" || m.n.length > 1000)) {
         throw new Error("地图标记无效");
     }
-    if (world.customLabels !== undefined && (!Array.isArray(world.customLabels) || world.customLabels.length > 500
+    checkLabelCount(world.customLabels);
+    if (world.customLabels !== undefined && (!Array.isArray(world.customLabels)
         || world.customLabels.some(label => !label || typeof label.text !== "string" || label.text.length > 200
             || !Array.isArray(label.pts) || label.pts.length > 64 || label.pts.some(point => !Array.isArray(point)
                 || point.length < 2 || typeof point[0] !== "number" || typeof point[1] !== "number"
@@ -323,7 +311,69 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
     if (world.evidence !== undefined && world.evidence !== null && !isValidEvidenceDoc(world.evidence, true)) {
         throw new Error("地图标签数据无效");
     }
+}
 
+function validatePhotoRefs(evidence: unknown, ids: Set<string>) {
+    if (!evidence) return;
+    const doc = evidence as { items?: unknown[]; towns?: Record<string, { items?: unknown[] }> };
+    function requireId(id: unknown) {
+        if (typeof id !== "string" || !ids.has(id)) throw Error("地图笔记缺少照片：" + String(id));
+    }
+    for (const page of [doc, ...Object.values(doc.towns ?? {})]) {
+        for (const item of page.items ?? []) {
+            if (!item || typeof item !== "object") throw Error("笔记条目无效");
+            const entry = item as {photo?: {id?: unknown}; blocks?: {type?: string;photo?: unknown}[]};
+            if (entry.photo) requireId(entry.photo.id);
+            for (const block of entry.blocks ?? []) if (block.type === "photo") requireId(block.photo);
+        }
+    }
+}
+
+function checkEarthFlag(state: WorldState) {
+    if (state.earthReference !== undefined && typeof state.earthReference !== "boolean") throw Error("地球底图标记必须为布尔值");
+}
+
+export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOptions, "decodeEarth">): Promise<Decoded> {
+    if (!file.size || file.size > LIMIT) throw new Error("世界文件过大或为空");
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    const header = new TextDecoder().decode(bytes.subarray(0, 256));
+    if (/^\s*\{\s*"schema"\s*:\s*"planet-forge-world-v1"/.test(header)) {
+        throw new Error("检测到早期 .planet.json 存档，请用保存该文件的版本打开");
+    }
+    const files = await unpack(bytes);
+    if (!files["world.json"]) throw new Error("压缩包里缺少世界清单，请选择程序导出的 .planet.zip 存档");
+
+    let world: Manifest;
+    try {
+        world = JSON.parse(strFromU8(files["world.json"]));
+    } catch {
+        throw new Error("世界存档清单无法读取");
+    }
+    if (world?.schema === "planet-forge-earth" && options.decodeEarth) {
+        const earthReference = await options.decodeEarth(world, files);
+        if ("assets" in options) await options.validateEarth?.(earthReference);
+        return { earthReference };
+    }
+    if (!("assets" in options)) throw new Error("个人地球存档的实测底图无效");
+    const { engineVersion, rulesVersion, validateState, validatePeople, assets, decodeEarth } = options;
+    if (!world || world.schema !== SCHEMA || world.format !== FORMAT) throw new Error("此世界存档格式需要用对应版本打开");
+    const upgradedFrom = world.engineVersion === engineVersion ? null : world.engineVersion;
+    if (world.rulesVersion !== rulesVersion || (world.engineVersion !== engineVersion && !LEGACY_ENGINES.has(world.engineVersion))) {
+        throw new Error("此文件使用其他规则版本，请用对应版本打开");
+    }
+
+    // 旧档沿用保存的地图输入与设置，导入后的世界使用当前推演规则。
+    const state = world.state;
+    if (!state || typeof state !== "object" || Array.isArray(state)) throw new Error("世界设置无效");
+    checkEarthFlag(state);
+    if (upgradedFrom) delete state.engine;
+    if (typeof validateState !== "function") throw new Error("缺少世界状态校验器");
+    await validateState(state);
+    if (!Array.isArray(world.people) || !Array.isArray(world.resources)) throw new Error("人物或资源清单无效");
+    validatePeople(world.people, state, upgradedFrom);
+    validateLayers(world);
+    const pictures = (world as Manifest & {evidencePhotos?: Record<string, unknown>}).evidencePhotos;
+    validatePhotoRefs(world.evidence, new Set(Object.keys(pictures ?? {})));
     if (Boolean(world.earthBase) !== (state.earthReference === true)) throw new Error("个人地球存档缺少实测底图或设置不匹配");
     const expected = imageResources(state, world.earthBase);
     if (world.resources.length !== expected.size) throw new Error("图纸资源数量不一致");
@@ -350,6 +400,7 @@ export async function decode(file: Blob, options: DecodeOptions | Pick<DecodeOpt
         const decoded = await decode(earthArchive, decodeEarth ? { decodeEarth } : {});
         if (!("earthReference" in decoded) || !decoded.earthReference) throw new Error("个人地球存档的实测底图无效");
         earthData = decoded.earthReference;
+        await options.validateEarth?.(earthData);
     }
     for (const [blob, hash] of validated) {
         if (hash !== world.earthBase?.hash) await assets.put(blob, hash);
@@ -408,6 +459,7 @@ export interface PackRecordMeta {
     ms?: number | null;
     builtin?: boolean;
     worldKey?: string;
+    earthIdentity?: string;
 }
 
 export interface PackOverlays {
@@ -490,77 +542,84 @@ function readU32LE(view: Uint8Array, offset: number): number {
     return (view[offset] | (view[offset + 1] << 8) | (view[offset + 2] << 16) | (view[offset + 3] << 24)) >>> 0;
 }
 
-// 极速探测 ZIP 清单中的 schema，只读取尾部的中央目录与清单 JSON（几 KB），避免在分流判断时把百兆数据包整文件读入内存。
-export async function peekSchema(file: Blob): Promise<string | null> {
-    try {
-        if (!file || file.size < 22) return null;
-        const tailLen = Math.min(file.size, 65557);
-        const tailStart = file.size - tailLen;
-        const tail = new Uint8Array(await file.slice(tailStart, file.size).arrayBuffer());
-        let eocdPos = -1;
-        for (let i = tail.byteLength - 22; i >= 0; i--) {
-            if (tail[i] === 0x50 && tail[i + 1] === 0x4b && tail[i + 2] === 0x05 && tail[i + 3] === 0x06) {
-                const commentLen = readU16LE(tail, i + 20);
-                if (i + 22 + commentLen === tail.byteLength) {
-                    eocdPos = i;
-                    break;
-                }
-            }
-        }
-        if (eocdPos < 0) return null;
-        const cdSize = readU32LE(tail, eocdPos + 12);
-        const cdOffset = readU32LE(tail, eocdPos + 16);
-        // 超过 32 位 ZIP64 或中央目录过大（异常文件）则回退
-        if (cdSize === 0xffffffff || cdOffset === 0xffffffff || cdSize === 0 || cdSize > 16 * 1024 * 1024 || cdOffset + cdSize > file.size) {
-            return null;
-        }
-        const cd = new Uint8Array(await file.slice(cdOffset, cdOffset + cdSize).arrayBuffer());
-        let target: { name: string; method: number; compSize: number; uncompSize: number; localOffset: number } | null = null;
-        let hasWorldJson = false;
-        let pos = 0;
-        while (pos + 46 <= cd.byteLength) {
-            if (readU32LE(cd, pos) !== 0x02014b50) break;
-            const method = readU16LE(cd, pos + 10);
-            const compSize = readU32LE(cd, pos + 20);
-            const uncompSize = readU32LE(cd, pos + 24);
-            const nameLen = readU16LE(cd, pos + 28);
-            const extraLen = readU16LE(cd, pos + 30);
-            const commentLen = readU16LE(cd, pos + 32);
-            const localOffset = readU32LE(cd, pos + 42);
-            if (pos + 46 + nameLen > cd.byteLength) break;
-            const name = strFromU8(cd.subarray(pos + 46, pos + 46 + nameLen));
-            if (name === "manifest.json") {
-                target = { name, method, compSize, uncompSize, localOffset };
-                break;
-            }
-            if (name === "world.json") hasWorldJson = true;
-            pos += 46 + nameLen + extraLen + commentLen;
-        }
-        if (!target) return hasWorldJson ? SCHEMA : null;
-        // 仅允许合理大小的 manifest.json（16 MB 上限）
-        if (target.compSize > 16 * 1024 * 1024 || target.uncompSize > 32 * 1024 * 1024 || target.localOffset + 30 > file.size) {
-            return null;
-        }
-        const localHead = new Uint8Array(await file.slice(target.localOffset, target.localOffset + 30).arrayBuffer());
-        if (readU32LE(localHead, 0) !== 0x04034b50) return null;
-        const lhNameLen = readU16LE(localHead, 26);
-        const lhExtraLen = readU16LE(localHead, 28);
-        const dataStart = target.localOffset + 30 + lhNameLen + lhExtraLen;
-        if (dataStart + target.compSize > file.size) return null;
-        const raw = new Uint8Array(await file.slice(dataStart, dataStart + target.compSize).arrayBuffer());
-        let plain: Uint8Array;
-        if (target.method === 0) {
-            plain = raw;
-        } else if (target.method === 8) {
-            plain = inflateSync(raw);
-        } else {
-            return null;
-        }
-        const parsed = JSON.parse(strFromU8(plain)) as { schema?: unknown };
-        return typeof parsed?.schema === "string" ? parsed.schema : null;
-    } catch {
-        return null;
+// 分流只读取中央目录、清单和声明的状态项。预判不能替代正式导入校验。
+export async function inspectWorldFile(file: Blob): Promise<{ schema: string; state?: unknown } | null> {
+    if (!file || file.size < 22) return null;
+    const invalid = () => new Error("世界文件 ZIP 目录或状态项无效");
+    if (file.size > PACK_LIMIT) throw invalid();
+    const tailStart = Math.max(0, file.size - 65557);
+    const tail = new Uint8Array(await file.slice(tailStart).arrayBuffer());
+    let end = tail.length - 22;
+    while (end >= 0 && (readU32LE(tail, end) !== 0x06054b50 || end + 22 + readU16LE(tail, end + 20) !== tail.length)) end--;
+    if (end < 0) return null;
+    const count = readU16LE(tail, end + 10);
+    const size = readU32LE(tail, end + 12);
+    const start = readU32LE(tail, end + 16);
+    if (readU32LE(tail, end + 4) || count !== readU16LE(tail, end + 8) || !count || count >= 65535 ||
+        size > 16 * 1024 * 1024 || start + size !== tailStart + end) throw invalid();
+    const cd = new Uint8Array(await file.slice(start, start + size).arrayBuffer());
+    const entries = new Map<string, number>();
+    let pos = 0;
+    for (let n = 0; n < count; n++) {
+        if (pos + 46 > size || readU32LE(cd, pos) !== 0x02014b50) throw invalid();
+        const len = readU16LE(cd, pos + 28);
+        const name = strFromU8(cd.subarray(pos + 46, pos + 46 + len));
+        if (!name || entries.has(name)) throw invalid();
+        entries.set(name, pos);
+        pos += 46 + len + readU16LE(cd, pos + 30) + readU16LE(cd, pos + 32);
     }
+    if (pos !== size || (entries.has("manifest.json") && entries.has("world.json"))) throw invalid();
+
+    async function readJSON(name: string, expected?: { size: number; hash: string }) {
+        const p = entries.get(name);
+        if (p === undefined) throw invalid();
+        const compressed = readU32LE(cd, p + 20), length = readU32LE(cd, p + 24);
+        const offset = readU32LE(cd, p + 42), method = readU16LE(cd, p + 10);
+        const budget = name === "world.json" ? LIMIT : PACK_LIMIT;
+        if (compressed > budget || length > budget ||
+            offset + 30 > start || (method !== 0 && method !== 8) || (readU16LE(cd, p + 8) & 1)) throw invalid();
+        const header = new Uint8Array(await file.slice(offset, offset + 30 + name.length).arrayBuffer());
+        if (readU32LE(header, 0) !== 0x04034b50 || readU16LE(header, 8) !== method ||
+            readU16LE(header, 26) !== name.length || strFromU8(header.subarray(30)) !== name) throw invalid();
+        const at = offset + 30 + name.length + readU16LE(header, 28);
+        if (at + compressed > start) throw invalid();
+        const bytes = new Uint8Array(await file.slice(at, at + compressed).arrayBuffer());
+        let plain = bytes;
+        if (method === 8) {
+            // 不按尚未经核验的目录大小一次性预分配。
+            const parts: Uint8Array[] = [];
+            let cursor = 0, done = false;
+            const inflater = new Inflate((chunk, final) => {
+                if (cursor + chunk.length > length) throw invalid();
+                parts.push(chunk);
+                cursor += chunk.length;
+                done = final;
+            });
+            for (let i = 0; i < bytes.length; i += 8192) inflater.push(bytes.subarray(i, i + 8192), i + 8192 >= bytes.length);
+            if (!done || cursor !== length) throw invalid();
+            plain = new Uint8Array(length);
+            let at = 0;
+            for (const chunk of parts) { plain.set(chunk, at); at += chunk.length; }
+        }
+        if (plain.length !== length || (expected && (length !== expected.size || await sha256Hex(plain) !== expected.hash))) throw invalid();
+        return JSON.parse(strFromU8(plain)) as unknown;
+    }
+    if (entries.has("world.json")) {
+        const world = await readJSON("world.json") as Manifest;
+        return { schema: world.schema, state: world.state };
+    }
+    if (!entries.has("manifest.json")) return null;
+    const manifest = await readJSON("manifest.json") as PackManifest;
+    if (manifest.schema !== PACK_SCHEMA || !manifest.statePath) return { schema: manifest.schema };
+    if (manifest.statePath !== "state.json") throw invalid();
+    const chunk = manifest.chunks.find(c => c.path === manifest.statePath);
+    if (!chunk) throw invalid();
+    return { schema: manifest.schema, state: await readJSON(manifest.statePath, chunk) };
+}
+
+export async function peekSchema(file: Blob): Promise<string | null> {
+    try { return (await inspectWorldFile(file))?.schema ?? null; }
+    catch { return null; }
 }
 
 export async function encodeFull(
@@ -585,7 +644,16 @@ export async function encodeFull(
         entries[path] = [bytes, { level: store ? 0 : 1 }];
         chunks.push({ path, hash: await sha256Hex(bytes), size: bytes.byteLength });
     };
-    await addFile("body.json", strToU8(JSON.stringify(parts.bodyEncoded)), false);
+    const state = meta.state as (WorldState & {seed?:number; codeMount?:{codeKey:string}}) | undefined;
+    if (state) checkEarthFlag(state);
+    const cfg = world["cfg"] as {codeKey?: string; seed?: number} | undefined;
+    // 快照编码器会剥离 cfg。代码世界将实际运行身份同快照正文一起校验，不能只信任外部 state。
+    if (state?.codeMount && (!meta.signature || !meta.worldKey || cfg?.codeKey !== state.codeMount.codeKey || cfg?.seed !== state.seed))
+        throw Error("代码世界与实际运行快照不一致");
+    const body = state?.codeMount ? {snapshot: parts.bodyEncoded, binding: {
+        codeKey: cfg?.codeKey, seed: cfg?.seed, worldKey: meta.worldKey, signature: meta.signature
+    }} : parts.bodyEncoded;
+    await addFile("body.json", strToU8(JSON.stringify(body)), false);
     let statePath: string | null = null;
     if (meta.state !== undefined) {
         statePath = "state.json";
@@ -644,6 +712,7 @@ export async function encodeFull(
             if (typeof photoMime === "string" && photoMime) ref.mime = photoMime;
             photoRefs.push(ref);
         }
+        checkLabelCount(overlays.customLabels);
         const overlaysDoc = {
             people: overlays.people ?? [],
             markers: overlays.markers ?? [],
@@ -662,6 +731,7 @@ export async function encodeFull(
     if (meta.ms !== undefined) recordMeta.ms = meta.ms;
     if (meta.builtin !== undefined) recordMeta.builtin = !!meta.builtin;
     if (typeof meta.worldKey === "string" && meta.worldKey) recordMeta.worldKey = meta.worldKey;
+    if (meta.earthIdentity) recordMeta.earthIdentity = meta.earthIdentity;
     const hasRecordMeta = Object.keys(recordMeta).length > 0;
     const manifest: PackManifest = {
         schema: PACK_SCHEMA, format: PACK_FORMAT,
@@ -672,7 +742,10 @@ export async function encodeFull(
         ...(assetRefs.length ? { assets: assetRefs } : {}),
         ...(hasRecordMeta ? { record: recordMeta, exported: Date.now() } : {}),
     };
-    entries["manifest.json"] = [strToU8(JSON.stringify(manifest)), { level: 1 }];
+    const header = strToU8(JSON.stringify(manifest));
+    if (chunks.length >= 65534 || chunks.reduce((total, chunk) => total + chunk.size, header.length) > PACK_LIMIT)
+        throw Error("世界数据包条目过多或展开后超过 1 GB 上限");
+    entries["manifest.json"] = [header, { level: 1 }];
     report("数据包 · 封装 ZIP 归档", 0.85);
     // 完整数据包本身在推演 Worker 中打包，使用 zipSync 避免在 Safari / Android WebView / 无嵌套 Worker 环境下触发 fflate 创建子 Worker 失败。
     const bytes = zipSync(entries, { level: 1 });
@@ -886,6 +959,27 @@ export async function decodeFull(
             assets.push({ hash: ref.hash, mime: ref.mime, blob: new Blob([content as BlobPart], { type: ref.mime }) });
         }
     }
+    const settings = state as (WorldState & {seed?: number; codeMount?: {codeKey?: string}}) | null;
+    if (settings) {
+        checkEarthFlag(settings);
+        if (manifest.record?.builtin !== undefined && manifest.record.builtin !== (settings.earthReference === true && !settings.codeMount))
+            throw Error("地球存档类型与世界设定不符");
+        const actual = new Map(assets.map(asset => [asset.hash, asset]));
+        if (actual.size !== assets.length) throw Error("完整包原图重复");
+        for (const meta of imageResources(settings).values()) {
+            const resource = actual.get(meta.hash);
+            if (!resource || resource.mime !== meta.mime || resource.blob.size !== meta.byteLength) throw Error("完整包缺少匹配的世界资源：" + meta.hash);
+        }
+    }
+    const envelope = bodyEncoded as {binding?:{codeKey?:string;seed?:number;worldKey?:string;signature?:string};snapshot?:unknown};
+    if (settings?.codeMount || (envelope?.binding && Object.hasOwn(envelope, "snapshot"))) {
+        const identity = envelope?.binding;
+        if (!identity || !settings?.codeMount || !HASH64.test(identity.codeKey ?? "") || !identity.worldKey || !identity.signature ||
+            identity.codeKey !== settings.codeMount.codeKey || identity.worldKey !== manifest.record?.worldKey ||
+            identity.signature !== manifest.signature || identity.seed !== settings.seed || manifest.record.builtin !== false)
+            throw Error("代码快照归属与世界记录不一致");
+        bodyEncoded = envelope.snapshot;
+    }
     const packed: SnapshotSerializedLike["packed"] = manifest.packedTypes.map((type, i) => {
         const content = files[`packed/${i}.bin`];
         if (!content) throw new Error(`数据包缺少大数组分块：packed/${i}.bin`);
@@ -902,12 +996,19 @@ export async function decodeFull(
         archives[name] = blobs;
     }
     const cityLayouts: PackCityLayout[] = [];
+    const cityIds = new Set<string>();
     for (const ref of manifest.cityLayouts) {
         if (!ref || typeof ref.worldId !== "string" || typeof ref.cityId !== "string" || typeof ref.path !== "string" || !expected.has(ref.path)) {
             throw new Error("数据包城图布局引用无效");
         }
         try {
-            cityLayouts.push({ worldId: ref.worldId, cityId: ref.cityId, record: JSON.parse(strFromU8(files[ref.path])) as unknown });
+            const row = JSON.parse(strFromU8(files[ref.path])) as { worldId?: string; cityId?: string };
+            if (!row || typeof row !== "object" || Array.isArray(row) || !ref.cityId || cityIds.has(ref.cityId) ||
+                (manifest.record?.worldKey && ref.worldId !== "planet-" + manifest.record.worldKey.replace(/[^\w-]/g, "_")) ||
+                (row.worldId !== undefined && row.worldId !== ref.worldId) || (row.cityId !== undefined && row.cityId !== ref.cityId))
+                throw Error("城图归属无效");
+            cityIds.add(ref.cityId);
+            cityLayouts.push({worldId: ref.worldId, cityId: ref.cityId, record: row});
         } catch {
             throw new Error("数据包城图布局无法读取：" + ref.path);
         }
@@ -928,6 +1029,11 @@ export async function decodeFull(
             throw new Error("数据包覆盖层无法读取");
         }
         if (!doc || typeof doc !== "object" || Array.isArray(doc)) throw new Error("数据包覆盖层无法读取");
+        const ids = new Set(overlaysRef.photos.map(ref => ref.id));
+        if (ids.size !== overlaysRef.photos.length || ids.has("")) throw Error("照片编号为空或重复");
+        if (!Array.isArray(doc["people"])) throw Error("覆盖层人物无效");
+        validateLayers(doc as Pick<WorldRecord, "markers" | "customLabels" | "names" | "evidence">);
+        validatePhotoRefs(doc["evidence"], ids);
         const photos: PackPhoto[] = overlaysRef.photos.map(ref => {
             const content = files[ref.path];
             if (!content) throw new Error("数据包缺少照片分块：" + ref.path);

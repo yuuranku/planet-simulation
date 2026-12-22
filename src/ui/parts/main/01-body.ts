@@ -1,6 +1,6 @@
     'use strict';
     const mainDollar = (id: string): any => document.getElementById(id);
-    const escMain = (x: any) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
+    const escMain = (x: unknown) => String(x ?? '').replace(/[&<>"]/g, (c: any) => (({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' } as any)[c]));
     const fmtPopMain = (n: number) => n >= 1e8 ? (n / 1e8).toFixed(2).replace(/\.?0+$/, '') + ' 亿' : n >= 1e4 ? Math.round(n / 1e4) + ' 万' : String(Math.round(n));
     const SEASONS = ['春分', '夏至', '秋分', '冬至'];
     const SEASON_OVERLAYS = [['wind', '风向'], ['pressure', '气压'], ['currents', '冷暖洋流'], ['srivers', '季节河流']];
@@ -367,26 +367,62 @@
         else
             toastMain(error.message, 9000);
     }
+    let enqueue: (message: unknown) => void;
     function startWorker(operation?: number) {
         const log = workerLog = diagnosticsMain?.worker();
-        try {
-            worker = new Worker('core/worker.js?build=1711r11');
-            log?.log('WORKER_CREATED');
-        } catch (error) {
-            log?.log('WORKER_ERROR', operation, error);
-            throw error;
+        const mount = G.__modMount;
+        const challenge = mount ? crypto.randomUUID() : '';
+        worker = new Worker('core/worker.js?build=1711overlay11', mount ? { name: challenge } : undefined);
+        log?.log('WORKER_CREATED', operation);
+        const current = worker;
+        const queue: unknown[] = [];
+        let receiptReady = false;
+        let workerReady = false;
+        let failed = false;
+        let timer = 0;
+        const send = (value: unknown) => current.postMessage(value);
+        function stop(error: Error) {
+            log?.log('WORKER_ERROR', pendingGeneration?.operation, error);
+            if (failed || current !== worker) return;
+            if (!mount) return failWorkerPending(error);
+            failed = true;
+            clearTimeout(timer);
+            current.terminate();
+            queue.length = 0;
+            enqueue = () => { throw error; };
+            failWorkerPending(error);
         }
-        worker.onmessage = (e: MessageEvent) => onMsg(e.data);
-        worker.onerror = (e: ErrorEvent) => {
-            log?.log('WORKER_ERROR', pendingGeneration?.operation, e);
-            failWorkerPending(new Error('推演线程失败：' + (e.message || '未知错误')));
+        function release() {
+            if (failed || current !== worker) return;
+            clearTimeout(timer);
+            enqueue = send;
+            for (const item of queue.splice(0)) send(item);
+        }
+        current.onmessage = (e: MessageEvent) => {
+            if (current !== worker || failed) return;
+            if (mount && e.data?.type === 'planet-mod-world-ready') {
+                if (workerReady || e.data.id !== challenge || e.data.mount !== mount || e.data.protocol !== 2)
+                    return stop(Error('代码推演入口身份不符，请返回原版'));
+                workerReady = true;
+                if (receiptReady) release();
+                return;
+            }
+            onMsg(e.data);
         };
-        worker.onmessageerror = () => {
-            log?.log('WORKER_MESSAGE_ERROR', pendingGeneration?.operation);
-            failWorkerPending(new Error('推演线程消息反序列化失败'));
-        };
+        current.onerror = (e: ErrorEvent) => stop(Error('推演线程失败：' + (e.message || '未知错误')));
+        current.onmessageerror = () => { log?.log('WORKER_MESSAGE_ERROR', pendingGeneration?.operation); stop(Error('推演线程消息反序列化失败')); };
+        enqueue = send;
+        if (!mount) return;
+        enqueue = value => queue.push(value);
+        timer = window.setTimeout(() => stop(Error('推演入口未响应，请核对代码组合')), 45000);
+        void Promise.resolve(G.NativeMods?.ready).then(() => {
+            if (failed || current !== worker) return;
+            if (!G.NativeMods?.binding?.()) throw Error('组合收据不可用，请返回原版');
+            receiptReady = true;
+            if (!G.NativeMods.requiresWorldBoot() || workerReady) release();
+        }).catch(error => stop(error instanceof Error ? error : Error(String(error))));
     }
-    function postMain(m: unknown) { worker.postMessage(m); }
+    function postMain(m: unknown) { enqueue(m); }
     function call(type: string, payload: Record<string, unknown>, onProgressCb?: (stage: string, fraction: number) => void): any {
         const id = ++seq;
         const promise = new Promise((resolve: (v: unknown) => void, reject: (e: unknown) => void) => { pending.set(id, { resolve, reject, type, onProgress: onProgressCb }); try {
@@ -423,6 +459,10 @@
         return G.Life.validateRecord(response.data, worldKey);
     };
     function onMsg(m: any) {
+        if (m.type === 'overlays')
+            return onOverlays(m);
+        if (m.importTask != null && (!importReading || m.importTask !== importSequence)) return;
+        if ((m.type === 'ready' || m.type === 'progress') && pendingGeneration?.opts?.importedRecord && m.importTask !== importSequence) return;
         if (m.type === 'aborted') {
             const request = pending.get(m.id);
             pending.delete(m.id);
@@ -479,10 +519,14 @@
             }
             return;
         }
-        if (m.type === 'ready')
-            return onReady(m);
-        if (m.type === 'overlays')
-            return onOverlays(m);
+        if (m.type === 'ready') {
+            const task = pendingGeneration;
+            return onReady(m).catch((error: unknown) => {
+                if (task?.opts?.importedRecord) settleWorldImport(task.opts.importedRecord, error);
+                if (task && pendingGeneration === task) generationFailed(error instanceof Error ? error : new Error(String(error)));
+                else toastMain('世界载入失败：' + String(error), 9000);
+            });
+        }
         if (m.type === 'strip' || m.type === 'stripEnd' || m.type === 'frame') {
             const tile = pending.get(m.id);
             if (tile?.onPixels) {
@@ -623,8 +667,9 @@
     ];
     let funKey: any = '';
     let genCfg: any = null, pendingGeneration: any = null, spinT: any = 0, progMax: any = 0;
-    function generationFailed(error: Error, restartWorker = false) {
+    function generationFailed(error: any, restartWorker = false) {
         const failed = pendingGeneration;
+        if (failed?.opts?.importedRecord) settleWorldImport(failed.opts.importedRecord, error);
         if (!failed)
             return;
         diagnosticsMain?.log(error.name === 'AbortError' ? 'GENERATION_CANCELLED' : 'GENERATION_FAILED', failed.operation, error);
@@ -659,7 +704,7 @@
             button.onclick = action;
             actions.append(button);
         };
-        add('重试', () => {
+        if (!failed.opts?.importedRecord) add('重试', () => {
             mainDollar('progress').hidden = true;
             if (restartWorker) {
                 worker.terminate();
@@ -673,7 +718,8 @@
                 diagnosticsMain?.log('IMPORT_DECODED', retryOptions.importOperation);
             generate(failed.state, failed.restore, failed.preparedTerrain, retryOptions);
         }, true);
-        add('修改设置', () => {
+        if (failed.opts?.importedRecord) add('重新选择文件', () => { mainDollar('progress').hidden = true; void pickImport(); }, true);
+        else add('修改设置', () => {
             mainDollar('progress').hidden = true;
             if (restartWorker) {
                 worker.terminate();
@@ -724,7 +770,14 @@
     }
     // restore：从存档 / 世界文件打开时传入 { name, ms }，进度卡说明这是按存档设置重新推演
     async function generate(st: any, restore?: any, preparedTerrain?: any, opts?: any) {
-        if (pendingGeneration) {
+        if (G.parent?.__modExpired) {
+            const reason = '模组会话失效，请备份后返回原版重新启动';
+            if (opts?.importedRecord) throw Error(reason);
+            toastMain(reason);
+            return;
+        }
+        if (pendingGeneration || (importReading && !opts?.importedRecord)) {
+            if (opts?.importedRecord) throw Error('当前世界仍在推演，请等待完成');
             toastMain('当前世界仍在推演，请等待完成');
             return;
         }
@@ -733,6 +786,17 @@
             G.Evidence.flush();
         pendingGeneration = { state: st, restore, preparedTerrain, opts, operation: diagnosticsMain?.begin('GENERATION_STARTED') };
         try {
+            if (G.NativeMods) {
+                await G.NativeMods.ready;
+                if (!restore && !opts?.creationBuild && !opts?.importedRecord && !opts?.reroll && st.codeMount === undefined && G.NativeMods.binding?.())
+                    st.codeMount = G.NativeMods.binding();
+                if (st.codeMount !== undefined) G.Config.validateCodeMount(st.codeMount);
+                if (restore && !opts?.importedRecord && await G.NativeMods.switchWorld?.(st, '#' + G.Config.encode(st))) {
+                    pendingGeneration = null;
+                    return;
+                }
+                await G.NativeMods.assertWorld?.(st);
+            } else if (st.codeMount) throw Error('代码组合不可用');
             await Promise.all([G.Home.loadBuiltin(), G.RelLib.load()]);
             if (G.City)
                 G.City.close();
@@ -783,7 +847,7 @@
             mainDollar('progBar').style.width = '0%';
             mainDollar('progStage').textContent = '准备推演…';
             funKey = '';
-            mainDollar('progTitle').textContent = st.earthReference && restore && !recordOf(G.BuiltinEarth.record.key)?.updated && !opts?.importedRecord ? '首次推演个人地球' : restore ? `正在还原「${restore.name}」` : opts && opts.reroll ? `正在重摇「${opts.reroll.label}」` : opts && opts.creationBuild ? (draft?.buildMode === 'authored' ? `正在按当前编辑生成「${opts.creationBuild.name}」` : `正在根据「${opts.creationBuild.name}」推演历史`) : '正在构思一颗新的星球';
+            mainDollar('progTitle').textContent = G.Config.isPersonalEarthSlot(st) && restore && !recordOf(G.BuiltinEarth.record.key)?.updated && !opts?.importedRecord ? '首次推演个人地球' : restore ? `正在还原「${restore.name}」` : opts && opts.reroll ? `正在重摇「${opts.reroll.label}」` : opts && opts.creationBuild ? (draft?.buildMode === 'authored' ? `正在按当前编辑生成「${opts.creationBuild.name}」` : `正在根据「${opts.creationBuild.name}」推演历史`) : '正在构思一颗新的星球';
             const actions = mainDollar('generationErrorActions');
             if (actions) {
                 actions.hidden = true;
@@ -803,7 +867,9 @@
             // 后段是阶段规则版本与重摇计数；带创作底稿/手绘地形/个人地球的世界不走这条路（见 Worker 守卫）。
             const snapshotSignature = st.earthReference || st.creation || st.humanEdit || st.terrainInput ? undefined
                 : [G.Config.encode(st), VER, G.HumanRules.VERSION].join('\0') + '|' + [genCfg.terrainV, genCfg.soilV, genCfg.climateV, genCfg.histV, JSON.stringify(genCfg.rolls || {})].join('|');
-            postMain({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current, earthReference, earthCacheKey, snapshotSignature });
+            const importTask = opts?.importedRecord ? importSequence : undefined;
+            postMain({ type: 'generate', cfg: genCfg, terrainRaster, creation, creationFull, current, earthReference, importTask,
+                earthCacheKey: importTask ? undefined : earthCacheKey, snapshotSignature: importTask ? undefined : snapshotSignature });
         }
         catch (error: unknown) {
             generationFailed(error instanceof Error ? error : new Error(String(error)));
@@ -869,6 +935,10 @@
             appMain._worldGen = m.worldGen;
         const { reroll, creationBuild, editAfterLoad, importedRecord, importHandle, importRevision, importOperation, earthArchive } = pendingGeneration.opts || {};
         appMain.state = pendingGeneration.state;
+        appMain.importReadOnly = !!importedRecord;
+        if (importedRecord) appMain._lastSaveSucceeded = false;
+        appMain.packImportPending = !!importedRecord || !!G.WorldRepository?.pendingLayout?.(G.Config.encode(appMain.state));
+        G.NativeMods?.apply(appMain.state);
         const reference = pendingGeneration.earthGeography;
         appMain.earthGeography = reference && typeof reference === 'object' ? reference : null;
         appMain.historyShore = appMain.earthGeography ? (() => {
@@ -888,7 +958,7 @@
         pendingGeneration = null;
         const newKey = G.Config.encode(appMain.state);
         const previous = importedRecord || recordOf(creationBuild?.replacesKey || newKey);
-        const stored = appMain.isBuiltinEarth() && reroll ? null : previous;
+        const stored = G.Config.isPersonalEarthSlot(appMain.state) && reroll ? null : previous;
         // 只重置本图：国家、城市与历史都没变，当前重摇前的人物、改名与标注始终优先带过来（即使目标版本此前因含人物留在库中也以最新编辑为准）
         const isSoloOnly = reroll?.scope === 'only';
         const soloKeep = isSoloOnly ? reroll.keep : null;
@@ -920,7 +990,7 @@
             if (picked && !creationBuild && !reroll)
                 appMain.names = { ...appMain.names, world: picked };
         }
-        mainDollar('progress').hidden = true;
+        if (!importedRecord) mainDollar('progress').hidden = true;
         const s = m.stats;
         if (stored?.name && !appMain.names.world && stored.name !== s.worldName + '星')
             appMain.names.world = stored.name;
@@ -975,6 +1045,7 @@
             diagnosticsMain?.log(appMain._lastSaveSucceeded ? 'IMPORT_DONE' : 'IMPORT_FAILED', importOperation);
             diagnosticsMain?.finish(importOperation);
         }
+        if (importedRecord) mainDollar('progress').hidden = true;
         if (myReadySeq !== readySeq)
             return;
         if (importHandle && savedRec && appMain._lastSaveSucceeded)
@@ -1014,7 +1085,7 @@
             if (m.info.cacheWarning) return '已保存个人设置。浏览器空间不足或写入失败，下次打开需重新推演：' + m.info.cacheWarning;
             if (creationNotice) return appMain._lastSaveSucceeded ? creationNotice : '地图已生成，但未能保存到本机';
             if (!reroll && m.info.fromWorldPack) return `已从完整世界数据包载入（免推演） · 网格 ${m.W}×${m.H}`;
-            if (!reroll && m.info.fromEarthCache) return '已打开本机保存的个人地球';
+            if (!reroll && m.info.fromEarthCache) return G.Config.isPersonalEarthSlot(appMain.state) ? '已打开本机保存的个人地球' : '已打开本机保存的地球副本';
             if (!reroll && m.info.fromSnapshot) return '已打开本机保存的世界快照';
             if (!reroll)
                 return `推演完成 · 用时 ${(m.info.ms / 1000).toFixed(1)} 秒 · 网格 ${m.W}×${m.H}`;
@@ -1032,7 +1103,7 @@
             G.Studio.editWorld(appMain.state, mainDollar('worldName').textContent);
     }
     // 覆盖层（等高线 / 气象场 / 国界省界 / 专题注记）在 ready 之后补算完成，合并进数据并重画
-    function onOverlays(m: any) {
+    function onOverlays(m: {worldGen?:number;data:unknown}) {
         if (!appMain.data)
             return;
         if (m.worldGen !== undefined && m.worldGen !== appMain._worldGen)
@@ -1061,15 +1132,16 @@
         appMain.planetTerrain = G.Studio?.terrainPreview?.key || '';
         if (appMain.state) {
             // 旧存档的缩略图是按当时的地图风格截的，换成这张
-            const key = G.Config.encode(appMain.state), list: any = loadSaved(), rec = list.find((w: any) => w.key === key && currentRecord(w));
-            if (rec && rec.thumbV !== PLANET_THUMB_V) {
-                rec.thumb = worldThumb() || rec.thumb;
+            const key = G.Config.encode(appMain.state), thumb = worldThumb();
+            if (!importReading && thumb && recordOf(key)?.thumbV !== PLANET_THUMB_V) void withWorldLocks(async () => {
+                await recoverWorld(key);
+                const list = loadSaved(), rec = recordOf(key,list);
+                if (!rec || rec.thumbV === PLANET_THUMB_V) return;
+                rec.thumb = thumb;
                 rec.thumbV = PLANET_THUMB_V;
-                if (rec.builtin)
-                    G.WorldStore.saveEarth(rec).catch(() => {});
-                else
-                    storeSaved(list);
-            }
+                if (rec.builtin) await G.WorldStore.saveEarth(rec);
+                else await storeSaved(list);
+            }).catch((error:unknown) => console.warn('缩略图未更新',error));
         }
         window.dispatchEvent(new Event('planet-texture'));
     }
@@ -1286,7 +1358,7 @@
         return gv + (sv - 1);
     };
     function soloRerollActive(st: any, topic: any, count: any, rerollMeta: any) {
-        if (pendingGeneration) {
+        if (pendingGeneration || importReading) {
             toastMain('当前世界仍在推演，请等待完成');
             return;
         }
@@ -1317,7 +1389,8 @@
         spinGlobe(pendingGeneration);
         postMain({ type: 'soloReroll', topic, count, cfg });
     }
-    appMain.rerollTopic = (topic: any, delta: any = 1, scope: any = 'related') => {
+    appMain.rerollTopic = (topic: string, delta = 1, scope = 'related') => {
+        if (appMain.importReadOnly) return toastMain('导入未提交，请重新打开存档后再重摇');
         if (!appMain.state || !appMain.data)
             return;
         const g = appMain.rollGroupOf(topic);
@@ -1384,7 +1457,8 @@
         }
         generate(st, null, undefined, { reroll: baseMeta });
     };
-    function rollDialog(topic: any) {
+    function rollDialog(topic: string) {
+        if (appMain.importReadOnly) return toastMain('导入未提交，请重新打开存档后再重摇');
         const g = appMain.rollGroupOf(topic);
         if (!g) {
             const s = appMain.rollStates()[topic];

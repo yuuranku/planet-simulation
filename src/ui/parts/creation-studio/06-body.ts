@@ -687,9 +687,9 @@
                     m.hidden = true;
                     await openDraft(d, drafts.find((entry: any) => entry.id === d.id)?.updated);
                 }
-                catch (err: any) {
+                catch (err: unknown) {
                     m.hidden = false;
-                    toast('草稿读取失败：' + err.message);
+                    app.worldNotice('草稿读取失败：' + (err instanceof Error ? err.message : String(err)));
                 }
                 return;
             }
@@ -713,6 +713,11 @@
     async function newWorld(kind: any, settings: any, name?: any, geography?: any) {
         if (settings)
             delete settings.worldName;
+        try {
+            await G.NativeMods?.ready;
+            if (!settings.codeMount && G.NativeMods?.binding?.()) G.NativeMods.selection()(settings);
+            await assertDraftBinding({baseState: settings}, false);
+        } catch (err) { toast(String(err)); return; }
         const cfg = G.Config.toCfg(settings);
         const d = C.newDoc({ W: cfg.W / 2, H: cfg.H / 2, radius: cfg.radius, seed: cfg.seed, name: (name && String(name).trim().slice(0, 40)) || (kind === 'blank' ? '空白世界' : '新的世界') });
         d.baseState = settings;
@@ -764,10 +769,12 @@
             d.standalone = true;
             delete d.terrainBinding;
         }
-        await open(d, { follow: false, savedAt });
+        await open(d, { follow: false, savedAt, fromDraft: true });
     }
     async function open(d: any, opt: any) {
         const sequence = opt?.sequence ?? ++openSequence;
+        try { await assertDraftBinding(d, !!opt?.follow); }
+        catch (err) { if (opt?.fromDraft) throw err; toast(String(err)); return false; }
         await TerrainAnalysis.ready();
         if (sequence !== openSequence || (opt?.source && opt.source !== app.data))
             return false;
@@ -825,7 +832,7 @@
         return true;
     }
     // 草稿与这张地图是否不同（上次没应用的改动）
-    function differsFromBase(includeName: any = true) {
+    function differsFromBase(includeName = true) {
         const d = doc();
         if (!S.baseT)
             return true;
@@ -1055,6 +1062,7 @@
         ui.busy.querySelector('span').textContent = '正在打开编辑…';
         const source = app.data;
         try {
+            await assertDraftBinding({baseState: state}, true);
             const creation = state && (state.humanEdit || state.creation), r = await app.call('creationExport', { elevOnly: false }), x = r.data;
             if (sequence !== openSequence || source !== app.data) return;
             if (!x)
@@ -1166,11 +1174,20 @@
         (flushSave as any) = G.PlayTrace.measure('studio.save', flushSave);
         (applyToMap as any) = G.PlayTrace.measure('studio.apply', applyToMap);
     }
-    function progressStudio(m: any) {
+    function progressStudio(m: {stage?: string}) {
         if (S?.busy && m.stage)
             ui.busy.querySelector('span').textContent = m.stage;
     }
-    G.Studio = { get hasDrafts() { return listDrafts().length > 0; }, linkWorld: (from: any, to: any, keepOld: any) => { const id = worldDrafts()[from]; if (id == null || !to || from === to)
+    // 草稿目录只是展示缓存。逐份读取实际底稿，不同时保留多份地图。
+    async function* draftStates() {
+        const ids = await tx('readonly', store => store.getAllKeys()) as IDBValidKey[];
+        for (const id of ids) {
+            if (typeof id !== 'string') throw Error('无法识别创作草稿，请先检查草稿再清理');
+            const draft = await loadDraft(id, true);
+            if (draft) yield draft.baseState;
+        }
+    }
+    G.Studio = { draftStates, get hasDrafts() { return listDrafts().length > 0; }, linkWorld: (from: any, to: any, keepOld: any) => { const id = worldDrafts()[from]; if (id == null || !to || from === to)
             return; if (keepOld) {
             const links = worldDrafts();
             links[to] = id;

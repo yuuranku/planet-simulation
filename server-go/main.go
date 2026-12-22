@@ -103,6 +103,24 @@ type handler struct {
 	configPath     string
 	lockReason     string
 	dataMu         sync.RWMutex
+	importMu       sync.Mutex
+	saveLock       *os.File
+}
+
+func claimSaveDirectory(dir string) (*os.File, error) {
+	if err := os.MkdirAll(dir, 0755); err != nil {
+		return nil, err
+	}
+	return openSaveLock(filepath.Join(dir, ".planet-save.lock"))
+}
+
+func (h *handler) releaseSaveDirectory() {
+	h.dataMu.Lock()
+	defer h.dataMu.Unlock()
+	if h.saveLock != nil {
+		h.saveLock.Close()
+		h.saveLock = nil
+	}
 }
 
 type cacheControlWriter struct {
@@ -333,6 +351,25 @@ func main() {
 		os.Exit(1)
 	}
 
+	// One writer per directory across browser origins. Claim before recording a port or opening a page.
+	var dataCfg worldDataResolution
+	var saveLock *os.File
+	if listener != nil {
+		dataCfg, err = resolveWorldDataConfig(*dataDirFlag)
+		if err != nil {
+			fmt.Printf("本机数据目录不可用（页面将回退浏览器存储）：%v\n", err)
+			dataCfg.dataDir = ""
+		} else if dataCfg.dataDir != "" {
+			saveLock, err = claimSaveDirectory(dataCfg.dataDir)
+			if err != nil {
+				listener.Close()
+				fmt.Printf("存档目录正在使用或不可写，请使用已打开的启动器或选择其他目录：%s (%v)\n", dataCfg.dataDir, err)
+				os.Exit(1)
+			}
+			fmt.Printf("存档目录：%s\n", dataCfg.dataDir)
+		}
+	}
+
 	// 与 Python 版一致：端口不是默认端口、或端口记录文件已存在时回写。
 	if _, serr := os.Stat(portFile); port != DefaultPort || serr == nil {
 		if werr := os.WriteFile(portFile, []byte(strconv.Itoa(port)), 0o644); werr != nil {
@@ -356,23 +393,19 @@ func main() {
 		return
 	}
 
-	dataCfg, derr := resolveWorldDataConfig(*dataDirFlag)
-	if derr != nil {
-		fmt.Printf("本机数据目录不可用（页面将回退浏览器存储）：%v\n", derr)
-		dataCfg.dataDir = ""
-	} else if dataCfg.dataDir != "" {
-		fmt.Printf("存档目录：%s\n", dataCfg.dataDir)
+	h := &handler{
+		saveLock:       saveLock,
+		site:           site,
+		build:          build,
+		handler:        http.FileServer(http.Dir(site)),
+		dataDir:        dataCfg.dataDir,
+		defaultDataDir: dataCfg.defaultDir,
+		configPath:     dataCfg.configPath,
+		lockReason:     dataCfg.lockReason,
 	}
+	defer h.releaseSaveDirectory()
 	srv := &http.Server{
-		Handler: &handler{
-			site:           site,
-			build:          build,
-			handler:        http.FileServer(http.Dir(site)),
-			dataDir:        dataCfg.dataDir,
-			defaultDataDir: dataCfg.defaultDir,
-			configPath:     dataCfg.configPath,
-			lockReason:     dataCfg.lockReason,
-		},
+		Handler:           h,
 		ReadHeaderTimeout: 10 * time.Second,
 	}
 	// 浏览器加载六十多个引擎脚本时复用长连接，Go 默认即支持 HTTP/1.1 keep-alive。

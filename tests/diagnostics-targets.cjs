@@ -37,7 +37,7 @@ async function tab(context) {
         const scope = {
             G: { HumanRules: { VERSION: 'r' }, WorldStore: { openDb: async () => db },
                 BuiltinEarth: { matches: () => false }, WorldPackage: { encode: async () => new Blob([value]) } },
-            VER: 'v', stateOf() {}, RESTORE_NOTE: '', APP_VER: '1.7.11',
+            VER: 'v', stateOf() {}, currentRecord: () => true, RESTORE_NOTE: '', APP_VER: '1.7.11',
             diagnosticsMain: { begin: () => 1, log() {}, finish() {} }, renderFileInfo() {}, toastMain() {},
             download: () => downloads.push(value)
         };

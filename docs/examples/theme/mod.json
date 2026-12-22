@@ -1,0 +1,17 @@
+{
+  "schema": 1,
+  "id": "example.jade",
+  "name": "青玉 · 界面配色",
+  "description": "调整强调色、标题色和统计文字颜色，无前置。启用并保存组合后新建世界，查看地图上的标题和统计文字。",
+  "version": "1.0.1",
+  "gameVersions": [
+    "1.7.0.4",
+    "1.7.0.5",
+    "1.7.11"
+  ],
+  "rules": {
+    "accent": "#118575",
+    "titleColor": "#64D6BB",
+    "statsColor": "#A4D7C5"
+  }
+}

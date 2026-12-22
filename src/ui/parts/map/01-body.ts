@@ -29,12 +29,12 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
     ];
     MapView.roadStrokes = (zr: number, light: boolean) => {
         const weight = Math.max(.74, Math.min(1.22, 1 + .14 * Math.log2(zr / 10)));
-        const beds: { key: string; color: string; width: number; alpha: number }[] = [], lines: { key: string; color: string; width: number; alpha: number }[] = [];
+        const beds: { key: string; color: string; width: number; alpha: number; bed?: boolean }[] = [], lines: { key: string; color: string; width: number; alpha: number; bed?: boolean }[] = [];
         for (const [key, min, size, color, amber] of roadInk) {
             if (zr < min) continue;
             const width = size * weight * (light ? .82 : 1);
             const alpha = Math.min(1, .58 + 1.6 * (zr / min - 1));
-            if (!light) beds.push({ key, color: 'rgba(255,250,226,.62)', width: width + .96, alpha });
+            if (!light) beds.push({ key, bed: true, color: 'rgba(255,250,226,.62)', width: width + .96, alpha });
             lines.push({ key, color: light ? amber : color, width, alpha });
         }
         // 路口处先画所有衬线，避免干道的浅边把支路截断。
@@ -78,7 +78,7 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         this.bindInput();
     }
     const MP = MapView.prototype;
-    MP.level = function (this: any) { return levelOf(this.zoomRel()); };
+    MP.level = function (this: { zoomRel(): number }) { return levelOf(this.zoomRel()); };
     // 三个空间共用同一套行政区划笔触。传入已按当前视口裁剪过的路径。
     MP.strokeProvinces = function (c: CanvasRenderingContext2D, px: number, province: Path2D) {
         c.setLineDash([3 * px, 2.5 * px]);
@@ -249,11 +249,13 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
     // One high-resolution sprite per appearance. Labels, selection and hit boxes
     // remain in screen coordinates. Unusual variants beyond the budget stay vector.
     class WorldSymbols {
+        visuals?: {marker?:string; markerColor?:string};
         images: any;
         wonders: any;
         naturals: any;
         constructor(d: any) {
             this.images = new Map();
+            this.visuals = d.modVisuals;
             this.wonders = (d.wonders || []).slice().sort(byPrestige);
             this.naturals = (d.naturals || []).slice().sort(byPrestige);
             for (const city of d.cities || []) {
@@ -283,7 +285,14 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
         }
         city(c: any, x: any, y: any, kind: any, r: any, port: any) {
             this.paint(c, x, y, 'city:' + kind + ':' + r + ':' + port,
-                (g: any, a: any, b: any) => G.MapIcons.drawCity(g, a, b, kind, { r, port }));
+                (g: CanvasRenderingContext2D, a: number, b: number) => {
+                    const glyph = this.visuals?.marker;
+                    if (!glyph || port || kind === 'site') return G.MapIcons.drawCity(g, a, b, kind, { r, port });
+                    const size = r * 2 / 9;
+                    g.fillStyle = this.visuals?.markerColor || '#173957';
+                    for (let i=0; i<81; i++) if (glyph[i] === '1')
+                        g.fillRect(a+(i%9-4.5)*size, b+(Math.floor(i/9)-4.5)*size, size+.06, size+.06);
+                });
         }
         wonder(c: any, x: any, y: any, w: any, r: any) {
             const glyph = G.DataWonders?.BASES?.[w.base]?.glyph || 'wPalace';
@@ -1769,9 +1778,9 @@ declare namespace MapView { let drawCurrentPaths: any; let drawWindArrows: any; 
                     c.stroke(V(RV));
                     c.setLineDash([]);
                 }
-                for (const { key, color, width, alpha } of strokes) {
+                for (const { key, color, width, alpha, bed } of strokes) {
                     c.globalAlpha = alpha;
-                    c.strokeStyle = color;
+                    c.strokeStyle = bed ? color : (this.d.modVisuals?.roadColor || color);
                     c.lineWidth = width * px;
                     c.stroke(V(land[key]));
                 }

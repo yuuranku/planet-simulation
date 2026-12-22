@@ -26,8 +26,13 @@ function archive(root, destination) {
             hash(read(path.join(site, script))) !== index.files[script])
             throw Error('源码映射或脚本摘要不匹配');
     }
+    if (require('node:fs').existsSync(path.join(site, 'mod-catalog.json'))) {
+        const expected = require('./mod-catalog.cjs').buildCatalog(site);
+        const actual = JSON.parse(read(path.join(site, 'mod-catalog.json')));
+        if (JSON.stringify(actual) !== JSON.stringify(expected)) throw Error('模组目录与发布资源不匹配');
+    }
     for (const file of listPayloadFiles(site)) {
-        if (file !== 'app/diagnostics-build.js' && hash(read(path.join(site, file))) !== index.files[file])
+        if (file !== 'app/diagnostics-build.js' && file !== 'mod-catalog.json' && hash(read(path.join(site, file))) !== index.files[file])
             throw Error('载荷文件已变化');
     }
     const dest = path.resolve(destination);

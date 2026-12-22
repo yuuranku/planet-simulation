@@ -12,7 +12,7 @@
 | 城市生成 | `src/town/*.ts`（含 `lab/`）；`src/citygen/*.ts` | `site/engine/town/*.js`、`site/engine/citygen/*.js` 与 `assets/*.js` | `npm run build:ts`；`town-worker.js` 头部与 `town-lab.js` 由 `build:town-worker` / `build:town-lab` 生成 |
 | 三维地球 | `src/globe/*.js`（ES 模块） | `site/engine/globe/globe-bundle.js` | `npm run build:globe` |
 | 世界存档打包 | `src/world-package.ts` | `site/engine/app/world-package.js`（IIFE） | `npm run build:world-package` |
-| 根目录小模块 | `src/naming.ts`、`src/life-text.ts`、`src/life-story.ts`、`src/viewport.ts`、`src/native-download.ts`、`src/coast-field.ts`、`src/coast-noise.ts`、`src/map-image-export.ts`、`src/map-layer-export.ts`、`src/kernels/noise-core.ts` | `site/engine/core/*.js`、`site/engine/app/*.js`、`site/app/viewport.js`、`android/assets/native-download.js` | `npm run build:ts` |
+| 根目录小模块 | `src/mod-manifest.ts`、`src/naming.ts`、`src/life-text.ts`、`src/life-story.ts`、`src/viewport.ts`、`src/native-download.ts`、`src/coast-field.ts`、`src/coast-noise.ts`、`src/map-image-export.ts`、`src/map-layer-export.ts`、`src/kernels/noise-core.ts` | `site/engine/core/*.js`、`site/engine/app/*.js`、`site/app/viewport.js`、`android/assets/native-download.js` | `npm run build:ts` |
 | Rust 内核 | `src/terrain-analysis/src/*.rs`（`cdylib`，目标 `wasm32-unknown-unknown`）；契约 `src/rust-kernel/kernel-abi.ts`（仅类型契约，无运行输出） | `site/engine/app/terrain-analysis.wasm` | `npm run build:wasm` |
 
 `npm run build:all` 一键执行上面除 WASM 外的全部构建（逐文件转译 + 三个分段拼装 + town 头部/lab + globe + world-package）。`npm run check:types` 对全部 TS 源码做严格模式类型检查。
@@ -54,3 +54,19 @@
 - 只提交源码与文档改动；生成产物保持不入库状态（若误带入 `.gitignore` 外的新生成文件，先登记进 `.gitignore`）。
 - PR 说明构建命令、类型检查与测试结果；拼装文件改动附运行时冒烟结果；改 Rust 附 JS/WASM 双路径对照结果。
 - 不要把 `node_modules/`、临时目录、调试日志或本地 APK 提交到仓库。
+
+## 模组加载与平台构建
+
+| 源码 | 运行位置与用途 |
+|---|---|
+| `src/mod-archive.ts`、`src/mod-manifest.ts`、`src/mod-overlay.ts` | `site/engine/core/mod-*.js`，包读取、旧规则和代码计划，CLI 复用同一批产物 |
+| `src/mod-compat-worker.ts`、`src/mod-compat.ts`、`src/mod-js-check.ts` | `scripts/build-ts.cjs` 打包成 `site/engine/core/mod-compat-worker.js`，游戏按需使用，CLI 复用同一文件 |
+| `src/ui/mod-library.ts`、`src/ui/mod-launch.ts`、`src/ui/mod-manager.ts` | `site/engine/app/mod-*.js`，存储、准备启动和管理器 |
+| `src/mod-runtime.ts` | `site/app/mod-runtime.js`，在显式入口之前装入 |
+| `scripts/mod-catalog.cjs` | 生成 `site/mod-catalog.json`，网页资源变化后重算 |
+| `site/app/mod-navigation.js` | 手写的页面导航、授权请求和返回原版逻辑 |
+| `site/__mods/sw.js` | 手写并跟踪的 Service Worker，不经 TS 构建 |
+| `android/prepare-mod-assets.cjs` | 由 Gradle 处理 APK 构建副本，保留 `assets/templates/` 与 `assets/site/mod-catalog.json` |
+| `android/src/cn/planet/world/{MainActivity,ModFiles,ModTransfer}.java` | 原生页面切换、差分读取和拉取传输 |
+
+脚本编译产物、生成目录与 APK 私有副本均不入库。开发约定见[模组加载架构](模组加载架构.md)。

@@ -27,7 +27,7 @@ function setup() {
     const scope = {
         G: { HumanRules: { VERSION: 'r' }, WorldStore: { openDb: async () => db },
             BuiltinEarth: { matches: () => false }, WorldPackage: { encode: async () => new Blob(['world']) } },
-        VER: 'v', stateOf() {}, RESTORE_NOTE: '', APP_VER: '1.7.11',
+        VER: 'v', stateOf() {}, currentRecord: () => true, RESTORE_NOTE: '', APP_VER: '1.7.11',
         navigator: { locks: { request: async (_, fn) => fn() } }, crypto: require('node:crypto').webcrypto,
         diagnosticsMain: { begin: () => 1, log: c => events.push(c), finish() {} },
         window: { showSaveFilePicker: () => picker() }, renderFileInfo() {}, toastMain() {},

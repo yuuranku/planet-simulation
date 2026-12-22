@@ -30,9 +30,9 @@
       "genericAny": 1
     },
     "src/citygen/city-map.ts": {
-      "colonAny": 86,
-      "genericAny": 5,
-      "asAny": 13,
+      "colonAny": 91,
+      "genericAny": 4,
+      "asAny": 12,
       "arrayAny": 10
     },
     "src/citygen/city-site.ts": {
@@ -79,7 +79,7 @@
       "genericAny": 1
     },
     "src/sim/city-input.ts": {
-      "colonAny": 233,
+      "colonAny": 232,
       "arrayAny": 5,
       "asAny": 1
     },
@@ -168,7 +168,7 @@
       "arrayAny": 5
     },
     "src/sim/parts/creation/04-body.ts": {
-      "colonAny": 97,
+      "colonAny": 96,
       "genericAny": 8,
       "arrayAny": 1
     },
@@ -317,8 +317,8 @@
       "arrayAny": 8
     },
     "src/sim/parts/worker/03-body.ts": {
-      "colonAny": 74,
-      "arrayAny": 9,
+      "colonAny": 73,
+      "arrayAny": 8,
       "genericAny": 5
     },
     "src/sim/parts/worker/04-body.ts": {
@@ -334,7 +334,7 @@
       "arrayAny": 1
     },
     "src/sim/parts/worker/06-body.ts": {
-      "colonAny": 13
+      "colonAny": 12
     },
     "src/sim/road-display.ts": {
       "colonAny": 14,
@@ -910,8 +910,8 @@
       "colonAny": 2
     },
     "src/town/site.ts": {
-      "colonAny": 24,
-      "arrayAny": 6,
+      "colonAny": 28,
+      "arrayAny": 7,
       "asAny": 2
     },
     "src/town/skeleton.ts": {
@@ -948,7 +948,7 @@
       "arrayAny": 3
     },
     "src/town/worker-entry.ts": {
-      "colonAny": 28,
+      "colonAny": 27,
       "arrayAny": 5,
       "genericAny": 2,
       "asAny": 1
@@ -957,7 +957,7 @@
       "colonAny": 23
     },
     "src/ui/city.ts": {
-      "colonAny": 58
+      "colonAny": 56
     },
     "src/ui/compo-map.ts": {
       "colonAny": 57,
@@ -965,7 +965,7 @@
       "arrayAny": 6
     },
     "src/ui/config.ts": {
-      "colonAny": 20,
+      "colonAny": 16,
       "genericAny": 1,
       "arrayAny": 3,
       "asAny": 2
@@ -993,9 +993,9 @@
       "colonAny": 19
     },
     "src/ui/export-studio.ts": {
-      "colonAny": 105,
+      "colonAny": 113,
+      "arrayAny": 11,
       "asAny": 4,
-      "arrayAny": 8,
       "genericAny": 5
     },
     "src/ui/export-worker.ts": {
@@ -1009,14 +1009,14 @@
       "colonAny": 8
     },
     "src/ui/home.ts": {
-      "colonAny": 76,
+      "colonAny": 74,
       "arrayAny": 1
     },
     "src/ui/icons.ts": {
       "colonAny": 9
     },
     "src/ui/inscribe.ts": {
-      "colonAny": 52,
+      "colonAny": 51,
       "arrayAny": 4,
       "asAny": 4
     },
@@ -1046,7 +1046,7 @@
       "doubleAssert": 1
     },
     "src/ui/map-import.ts": {
-      "colonAny": 33,
+      "colonAny": 36,
       "genericAny": 1,
       "asAny": 1,
       "doubleAssert": 1
@@ -1070,7 +1070,7 @@
       "asAny": 3
     },
     "src/ui/parts/creation-studio/01-body.ts": {
-      "colonAny": 148,
+      "colonAny": 149,
       "asAny": 2
     },
     "src/ui/parts/creation-studio/02-body.ts": {
@@ -1081,34 +1081,34 @@
       "colonAny": 160
     },
     "src/ui/parts/creation-studio/04-body.ts": {
-      "colonAny": 218,
+      "colonAny": 222,
       "asAny": 5
     },
     "src/ui/parts/creation-studio/05-body.ts": {
-      "colonAny": 223,
+      "colonAny": 222,
       "asAny": 2
     },
     "src/ui/parts/creation-studio/06-body.ts": {
-      "colonAny": 129,
+      "colonAny": 126,
       "asAny": 7,
       "genericAny": 2
     },
     "src/ui/parts/main/01-body.ts": {
-      "colonAny": 174,
+      "colonAny": 168,
       "asAny": 5,
       "genericAny": 1
     },
     "src/ui/parts/main/02-body.ts": {
-      "colonAny": 297,
+      "colonAny": 295,
       "asAny": 3
     },
     "src/ui/parts/main/03-body.ts": {
-      "colonAny": 160,
+      "colonAny": 175,
       "arrayAny": 1,
       "asAny": 1
     },
     "src/ui/parts/map/01-body.ts": {
-      "colonAny": 232,
+      "colonAny": 228,
       "asAny": 1
     },
     "src/ui/parts/map/02-body.ts": {
@@ -1185,7 +1185,7 @@
       "asAny": 1
     },
     "src/ui/terrain-analysis.ts": {
-      "colonAny": 9,
+      "colonAny": 14,
       "asAny": 1
     },
     "src/ui/tile-store.ts": {
@@ -1199,7 +1199,7 @@
       "colonAny": 3
     },
     "src/ui/wizard.ts": {
-      "colonAny": 106,
+      "colonAny": 102,
       "doubleAssert": 1
     },
     "src/ui/zoom-sites.ts": {

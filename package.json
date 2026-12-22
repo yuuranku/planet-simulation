@@ -10,7 +10,7 @@
     "build:ui-parts": "node scripts/build-ui-parts.cjs",
     "build:society-parts": "node scripts/build-society-parts.cjs",
     "build:sim-parts": "node scripts/build-sim-parts.cjs",
-    "build:all": "npm run build:ts && npm run build:town-worker && npm run build:town-lab && npm run build:ui-parts && npm run build:society-parts && npm run build:globe && npm run build:world-package && npm run build:sim-parts && node scripts/diagnostics-symbols.cjs index",
+    "build:all": "npm run build:ts && npm run build:town-worker && npm run build:town-lab && npm run build:ui-parts && npm run build:society-parts && npm run build:globe && npm run build:world-package && npm run build:sim-parts && node scripts/mod-catalog.cjs && node scripts/diagnostics-symbols.cjs index",
     "build:ts": "node scripts/build-ts.cjs",
     "check:types": "tsc --noEmit",
     "check:type-safety": "node scripts/check-type-safety.cjs",
@@ -20,12 +20,17 @@
     "verify:package": "node scripts/verify-package.cjs"
   },
   "dependencies": {
+    "acorn": "8.16.0",
+    "diff": "8.0.4",
+    "eslint-scope": "8.4.0",
     "fast-png": "8.0.0",
     "fflate": "0.8.3",
     "three": "0.186.1"
   },
   "devDependencies": {
+    "@types/eslint-scope": "8.4.0",
     "esbuild": "0.25.12",
+    "fake-indexeddb": "^6.2.9",
     "prettier": "^3.10.3",
     "typescript": "^7.0.2"
   },

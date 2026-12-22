@@ -596,13 +596,14 @@
         }
         return buf;
     };
-    CSim.unpack = (bytes: any) => {
+    CSim.unpack = (bytes: Uint8Array | ArrayBuffer, metadataOnly = false) => {
         const buf = bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes), dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
         if (dv.getUint32(0) !== 0x50464331)
             throw new Error('不是世界创作底稿文件');
         const hl0 = dv.getUint32(4), head = JSON.parse(new TextDecoder().decode(buf.subarray(8, 8 + hl0))), hl = (hl0 + 8 + 7) & ~7;
         if (head.magic !== 'planet-creation' || head.version > CSim.VERSION)
             throw new Error('创作底稿版本无效');
+        if (metadataOnly) return head.meta;
         const doc = Object.assign({}, head.meta, { layers: {} }), T: any = { Float32Array, Int16Array, Int32Array, Int8Array, Uint8Array, Uint16Array };
         for (const e of head.arrays) {
             const Ty: any = T[e.type];

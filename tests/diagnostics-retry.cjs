@@ -51,7 +51,8 @@ const output = path.resolve('.local/diagnostics-review', process.env.DIAG_RUN ||
             };
             window.showSaveFilePicker = async () => { throw new Error('Unexpected file picker'); };
             const data = new DataTransfer();
-            data.items.add(new File([zip], 'review.planet.zip', { type: 'application/zip' }));
+            window.reviewImportFile = new File([zip], 'review.planet.zip', { type: 'application/zip' });
+            data.items.add(window.reviewImportFile);
             const input = document.querySelector('#importFile');
             input.files = data.files;
             input.dispatchEvent(new Event('change', { bubbles: true }));
@@ -71,7 +72,14 @@ const output = path.resolve('.local/diagnostics-review', process.env.DIAG_RUN ||
             return rows.filter(r => r.module === 'import').map(r => [r.operationId, r.code]);
         });
         assert.ok(beforeRetry.some(r => r[1] === 'IMPORT_FAILED'));
-        await frame.evaluate(() => document.querySelector('#generationErrorActions button').click());
+        // Import retries must reacquire the world lock by selecting the original file again.
+        await frame.evaluate(() => {
+            const data = new DataTransfer();
+            data.items.add(window.reviewImportFile);
+            const input = document.querySelector('#importFile');
+            input.files = data.files;
+            input.dispatchEvent(new Event('change', { bubbles: true }));
+        });
         await frame.waitForFunction(() => {
             const actions = document.querySelector('#generationErrorActions');
             return actions?.style.display === 'none' || window.app?.data?.stats;

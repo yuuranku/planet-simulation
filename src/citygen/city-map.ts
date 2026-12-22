@@ -86,7 +86,7 @@ interface CityMapCreateOptions {
         if (!workerFailed && typeof Worker === 'function') {
             try {
                 if (!worker) {
-                    worker = new Worker(new URL('assets/city-worker.js?build=1711r11', document.baseURI));
+                    worker = new Worker(new URL('assets/city-worker.js?build=1711overlay11', document.baseURI));
                     worker.onmessage = event => {
                         if (!event.data || typeof event.data !== 'object') return;
                         workerCrashCount = 0;
@@ -245,7 +245,7 @@ interface CityMapCreateOptions {
             const metric = recipe.urban.gridCellKilometres;
             const terrainDetail = Math.max(0, Math.min(1, (recipe.localSite.radiusKm * 2 * scale / (recipe.localSite.surface.rows - 1) - 3) / 8));
             for (const node of container.querySelectorAll<SVGElement>('.city-tree-shadows,.city-tree-canopies,.city-tree-highlights'))
-                (node.style as any).opacity = Math.max(.3, Math.min(1, scale / 120));
+                node.style.opacity = String(Math.max(.3, Math.min(1, scale / 120)));
             for (const node of container.querySelectorAll<SVGElement>('.city-local-rocks'))
                 node.style.display = scale >= 120 ? '' : 'none';
             // Roof construction becomes legible once a typical home spans several pixels.
@@ -1096,7 +1096,7 @@ interface CityMapCreateOptions {
                     if (payload.schema !== 'world-atlas-city-map-v1' || payload.recipe?.id !== place.sourceId || payload.gridDigest !== gridDigest)
                         throw new Error('城市数据与当前世界不一致');
                     notify(`正在生成${place.name}…`);
-                    await new Promise<any>(resolve => requestAnimationFrame(resolve));
+                    await new Promise<number>(resolve => requestAnimationFrame(resolve));
                     if (current !== request)
                         return null;
                     let nextSeed = payload.recipe.seed;
@@ -1142,7 +1142,7 @@ interface CityMapCreateOptions {
             refreshUpdateButton();
             notify('正在更新城市布局…');
             try {
-                await new Promise<any>(resolve => requestAnimationFrame(resolve));
+                await new Promise<number>(resolve => requestAnimationFrame(resolve));
                 if (current !== request)
                     return null;
                 value.cityPlan = WorldAtlasCities.plan(value.recipe, { grid: value.grid });

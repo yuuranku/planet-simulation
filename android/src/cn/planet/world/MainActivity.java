@@ -10,7 +10,6 @@ import android.graphics.Insets;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.provider.DocumentsContract;
 import android.util.Base64;
 import android.webkit.JavascriptInterface;
 import android.webkit.JsPromptResult;
@@ -30,7 +29,7 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.window.OnBackInvokedDispatcher;
-import androidx.webkit.WebViewAssetLoader;
+import java.io.InputStream;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -60,27 +59,27 @@ public final class MainActivity extends Activity {
     private volatile String saveToken;
     private volatile OutputStream saveStream;
     private volatile Uri saveUri;
-    private WebViewAssetLoader assetLoader;
+    private volatile JSONObject apkCatalog;
+    private JSONObject catalog() throws Exception {
+        if (apkCatalog == null) apkCatalog = ModTransfer.catalog(this);
+        return apkCatalog;
+    }
+    private ModFiles mount;
+    private ModTransfer transfer;
+    private long navigation;
     private final DownloadBridge downloadBridge = new DownloadBridge();
     private final WorldDataBridge worldDataBridge = new WorldDataBridge();
 
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
         setRequestedOrientation(ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE);
-        WebViewAssetLoader.AssetsPathHandler assets = new WebViewAssetLoader.AssetsPathHandler(this);
-        assetLoader = new WebViewAssetLoader.Builder().addPathHandler("/", path -> {
-            if (path.contains("..") || path.contains("\\")) return missing();
-            if (path.isEmpty()) path = "index.html";
-            WebResourceResponse response = assets.handle(path.equals("native-download.js") ? path : "site/" + path);
-            if (response == null || response.getData() == null) return missing();
-            response.setMimeType(mime(path));
-            return response;
-        }).build();
+        new Thread(() -> {
+            try { ModFiles.sweep(new File(getFilesDir(), "mod-cache"), catalog(), null); }
+            catch (Exception e) { android.util.Log.w("Planet", "模组缓存巡检未完成", e); }
+        }, "Planet-ModCache").start();
         content = new LinearLayout(this);
         content.setOrientation(LinearLayout.VERTICAL);
         content.setBackgroundColor(0xff000000);
-        webView = new WebView(this);
-        webView.setBackgroundColor(0xff141619);
         Window window = getWindow();
         if (Build.VERSION.SDK_INT >= 28) {
             android.view.WindowManager.LayoutParams params = window.getAttributes();
@@ -112,10 +111,41 @@ public final class MainActivity extends Activity {
                         : insets.consumeDisplayCutout().consumeSystemWindowInsets();
             });
         }
-        content.addView(webView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         setContentView(content);
         applySystemBars();
         content.requestApplyInsets();
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+        openPage(null);
+    }
+
+    private void stopTransfer(boolean notify) {
+        if (transfer != null) transfer.cancel(notify);
+        transfer = null;
+    }
+
+    private void openPage(ModFiles next) { openPage(next, ""); }
+
+    private void openPage(ModFiles next, String worldHash) {
+        if (saveToken != null) {
+            if (next != null) next.close();
+            Toast.makeText(this, "请先完成当前文件保存，再切换组合", Toast.LENGTH_LONG).show();
+            return;
+        }
+        navigation++;
+        stopTransfer(false);
+        handlingBack = false;
+        if (webView != null) {
+            if (fileCallback != null) { fileCallback.onReceiveValue(null); fileCallback = null; }
+            content.removeView(webView);
+            webView.destroy();
+        }
+        if (mount != null) mount.close();
+        mount = next;
+        webView = new WebView(this);
+        webView.setBackgroundColor(0xff141619);
+        content.addView(webView, new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1));
         WebSettings settings = webView.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setSupportZoom(false);
@@ -125,12 +155,9 @@ public final class MainActivity extends Activity {
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         webView.addJavascriptInterface(downloadBridge, "AndroidDownload");
         webView.addJavascriptInterface(worldDataBridge, "AndroidWorldData");
-        webView.setWebViewClient(new LocalClient());
+        webView.setWebViewClient(new LocalClient(next));
         webView.setWebChromeClient(new ChromeClient());
-        if (Build.VERSION.SDK_INT >= 33) {
-            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
-        }
-        webView.loadUrl(ORIGIN + "/index.html");
+        webView.loadUrl(ORIGIN + (next == null ? "/" : "/__mods/" + next.mountId + "/") + "index.html" + worldHash);
     }
 
     @SuppressWarnings("deprecation")
@@ -179,6 +206,7 @@ public final class MainActivity extends Activity {
     }
 
     @Override protected void onStop() {
+        stopTransfer(true);
         // The app has one WebView. Leave it loaded so the current world survives a task switch.
         if (webView != null) {
             webView.pauseTimers();
@@ -215,16 +243,119 @@ public final class MainActivity extends Activity {
         if (lower.endsWith(".wasm")) return "application/wasm";
         return "application/octet-stream";
     }
+    private static boolean local(Uri url) {
+        return "https".equals(url.getScheme()) && HOST.equals(url.getEncodedAuthority());
+    }
+    private static boolean original(Uri url) {
+        return local(url) && ("/index.html".equals(url.getEncodedPath()) || "/".equals(url.getEncodedPath()));
+    }
+    private void launch(WebView view) {
+        if (view != webView || transfer != null || mount != null) return;
+        long epoch = navigation;
+        ModTransfer.Host host = new ModTransfer.Host() {
+            public boolean current() {
+                return view == webView && navigation == epoch && !isFinishing() && !isDestroyed()
+                        && view.getUrl() != null && original(Uri.parse(view.getUrl()));
+            }
+            public void done(ModFiles result, String error, String worldHash) {
+                transfer = null;
+                if (result != null) openPage(result, worldHash);
+                else Toast.makeText(MainActivity.this, error, Toast.LENGTH_LONG).show();
+            }
+        };
+        if (!host.current()) return;
+        transfer = new ModTransfer(this, view, host);
+        transfer.start();
+    }
+
     private final class LocalClient extends WebViewClient {
+        private final ModFiles session;
+        private final String prefix;
+        LocalClient(ModFiles files) {
+            session = files;
+            prefix = files == null ? null : "/__mods/" + files.mountId + "/";
+        }
+
+        @Override public void onPageStarted(WebView view, String url, android.graphics.Bitmap icon) {
+            if (webView == view) { navigation++; stopTransfer(false); }
+        }
+
         @Override public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
-            return !"https".equals(url.getScheme()) || !HOST.equals(url.getHost());
+            if (view != webView) return true;
+            if (request.isForMainFrame() && "planetmods://launch".equals(url.toString())) {
+                if (session == null) launch(view);
+                return true;
+            }
+            if (request.isForMainFrame() && session != null) {
+                if (original(url) || "planetmods://vanilla".equals(url.toString())) {
+                    view.post(() -> { if (webView == view) openPage(null); });
+                    return true;
+                }
+                return !local(url) || !url.getEncodedPath().startsWith(prefix);
+            }
+            return !local(url);
         }
+
         @Override public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
             Uri url = request.getUrl();
-            if (!"https".equals(url.getScheme()) || !HOST.equals(url.getHost())) return missing();
-            WebResourceResponse response = assetLoader.shouldInterceptRequest(url);
-            return response == null ? missing() : response;
+            String encoded = url.getEncodedPath();
+            boolean head = "HEAD".equals(request.getMethod());
+            if (!local(url) || !(head || "GET".equals(request.getMethod())) || encoded == null
+                    || !encoded.startsWith("/") || encoded.matches("(?i).*%(?:2f|5c|2e|25).*")) return missing();
+            boolean mounted = session != null && encoded.startsWith(prefix);
+            boolean template = encoded.startsWith("/__mods/base/");
+            String path = ModFiles.decodePath(encoded.substring(mounted ? prefix.length() : template ? "/__mods/base/".length() : 1));
+            if (path == null) return missing();
+            if (path.isEmpty() && !template) path = "index.html";
+            if (!ModFiles.validPath(path) || path.startsWith("__mods/")) return missing();
+            InputStream stream = null;
+            try {
+                ModFiles.Item item = mounted ? session.lookup(path) : null;
+                String range = null;
+                for (java.util.Map.Entry<String,String> header : request.getRequestHeaders().entrySet())
+                    if ("range".equalsIgnoreCase(header.getKey())) range = header.getValue();
+                String type;
+                int size;
+                if (item != null) {
+                    type = item.mime;
+                    try {
+                        stream = session.open(item);
+                    } catch (IOException corrupt) {
+                        if (!session.revoked()) view.post(() -> {
+                            if (webView == view && !isDestroyed()) {
+                                Toast.makeText(MainActivity.this, "模组缓存损坏，请返回原版重试", Toast.LENGTH_LONG).show();
+                                openPage(null);
+                            }
+                        });
+                        return missing();
+                    }
+                    size = item.size;
+                } else {
+                    String asset;
+                    if (template) {
+                        JSONArray pages = catalog().getJSONArray("nativePages");
+                        boolean allowed = false;
+                        for (int i = 0; i < pages.length(); i++) if (path.equals(pages.getString(i))) allowed = true;
+                        if (!allowed) return missing();
+                        asset = "templates/" + path;
+                    } else if (!mounted && path.equals("native-download.js")) asset = path;
+                    else {
+                        if (!path.equals("mod-catalog.json") && !catalog().getJSONObject("files").has(path)) return missing();
+                        asset = "site/" + path;
+                    }
+                    type = mime(path);
+                    stream = getAssets().open(asset);
+                    size = stream.available(); // AssetInputStream reports the remaining uncompressed APK bytes.
+                }
+                ModResponse reply = new ModResponse(stream, size, head, range);
+                if (session != null && session.revoked()) { reply.body.close(); return missing(); }
+                String reason = reply.status == 206 ? "Partial Content" : reply.status == 416 ? "Range Not Satisfiable" : "OK";
+                return new WebResourceResponse(type, null, reply.status, reason, reply.headers, reply.body);
+            } catch (Exception lost) {
+                if (stream != null) try { stream.close(); } catch (IOException ignored) {}
+                return missing();
+            }
         }
     }
 
@@ -326,11 +457,8 @@ public final class MainActivity extends Activity {
         @JavascriptInterface public synchronized void abort(String token) {
             if (token == null || !token.equals(saveToken)) return;
             try { if (saveStream != null) saveStream.close(); } catch (IOException ignored) {}
-            Uri emptyUri = saveUri;
             saveStream = null; saveToken = null; saveUri = null;
-            if (emptyUri != null) {
-                try { DocumentsContract.deleteDocument(getContentResolver(), emptyUri); } catch (Exception ignored) {}
-            }
+
         }
     }
 
@@ -553,24 +681,25 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface public String getKV(String store, String key) {
             try {
-                if (!isValidStore(store) || !isValidKey(key)) return null;
+                if (!isValidStore(store) || !isValidKey(key)) return "!kv-read-error";
                 File root = dataRoot();
-                if (root == null) return null;
+                if (root == null) return "!kv-read-error";
                 String name = kvFileName(key);
                 byte[] envBytes;
                 synchronized (dataLock) {
                     File target = new File(new File(root, store), name);
-                    if (!target.isFile()) return null;
+                    if (!target.exists()) return null;
+                    if (!target.isFile()) return "!kv-read-error";
                     envBytes = readFileBytes(target, MAX_KV_BYTES * 2L);
                 }
                 JSONObject env = new JSONObject(new String(envBytes, StandardCharsets.UTF_8));
-                if (env.isNull("k") || !key.equals(env.optString("k", ""))) return null;
-                if (!env.has("v") || env.isNull("v")) return null;
+                if (env.isNull("k") || !key.equals(env.optString("k", ""))) return "!kv-read-error";
+                if (!env.has("v") || env.isNull("v")) return "!kv-read-error";
                 String encoded = env.optString("v", "");
                 byte[] raw = Base64.decode(encoded, Base64.DEFAULT);
                 return new String(raw, StandardCharsets.UTF_8);
             } catch (Throwable ignored) {
-                return null;
+                return "!kv-read-error";
             }
         }
 
@@ -592,32 +721,38 @@ public final class MainActivity extends Activity {
 
         @JavascriptInterface public String listKV(String store) {
             try {
-                if (!isValidStore(store)) return "[]";
+                if (!isValidStore(store)) return null;
                 File root = dataRoot();
-                if (root == null) return "[]";
+                if (root == null) return null;
                 File dir = new File(root, store);
                 synchronized (dataLock) {
-                    if (!dir.isDirectory()) return "[]";
+                    if (!dir.exists()) return "[]";
+                    if (!dir.isDirectory()) return null;
                     File[] files = dir.listFiles();
-                    if (files == null) return "[]";
+                    if (files == null) return null;
                     JSONArray keys = new JSONArray();
+                    boolean incomplete = false;
                     for (File f : files) {
-                        if (!f.isFile() || !f.getName().endsWith(".json")) continue;
+                        if (!f.getName().endsWith(".json")) continue;
                         try {
+                            if (!f.isFile()) { incomplete = true; continue; }
                             byte[] envBytes = readFileBytes(f, MAX_KV_BYTES * 2L);
                             JSONObject env = new JSONObject(new String(envBytes, StandardCharsets.UTF_8));
-                            if (!env.isNull("k")) {
-                                String k = env.optString("k", "");
-                                if (!k.isEmpty()) keys.put(k);
+                            String k = env.opt("k") instanceof String ? env.getString("k") : null;
+                            if (k == null || !isValidKey(k) || !f.getName().equals(kvFileName(k)) || !(env.opt("v") instanceof String)) {
+                                incomplete = true;
+                                continue;
                             }
-                        } catch (Throwable ignoredItem) {
-                            // skip corrupted entry
+                            keys.put(k);
+                        } catch (Exception badRecord) {
+                            incomplete = true;
                         }
                     }
+                    if (incomplete) return new JSONObject().put("incomplete", true).put("keys", keys).toString();
                     return keys.toString();
                 }
             } catch (Throwable ignored) {
-                return "[]";
+                return null;
             }
         }
     }
@@ -632,7 +767,6 @@ public final class MainActivity extends Activity {
             }
             if (token == null) {
                 if (resultCode == RESULT_OK && data != null && data.getData() != null) {
-                    try { DocumentsContract.deleteDocument(getContentResolver(), data.getData()); } catch (Exception ignored) {}
                     Toast.makeText(this, "保存会话已失效，请重新保存", Toast.LENGTH_SHORT).show();
                 }
                 return;
@@ -682,18 +816,38 @@ public final class MainActivity extends Activity {
         handleBack();
     }
     private void handleBack() {
-        if (handlingBack || isFinishing()) return;
+        if (isFinishing()) return;
+        if (transfer != null) { stopTransfer(true); return; }
+        if (handlingBack) return;
         handlingBack = true;
-        webView.evaluateJavascript("typeof window.__androidBack === 'function' && window.__androidBack() === true", handled -> {
-            if (isFinishing() || isDestroyed()) return;
+        WebView current = webView;
+        AtomicBoolean answered = new AtomicBoolean();
+        ValueCallback<String> callback = handled -> {
+            if (isFinishing() || isDestroyed() || webView != current || !answered.compareAndSet(false, true)) return;
             if ("true".equals(handled)) { handlingBack = false; return; }
+            if (saveToken != null) {
+                Toast.makeText(this, "请等待文件保存完成", Toast.LENGTH_LONG).show();
+                handlingBack = false;
+                return;
+            }
+            if (mount != null) {
+                new AlertDialog.Builder(this).setMessage("返回原版？未保存的进度将丢失。")
+                        .setNegativeButton("继续使用", null)
+                        .setPositiveButton("返回原版", (d, w) -> openPage(null))
+                        .setOnDismissListener(d -> handlingBack = false).show();
+                return;
+            }
             if (webView.canGoBack()) { webView.goBack(); handlingBack = false; return; }
             new AlertDialog.Builder(this).setMessage("退出星球推演？正在推演的任务将中断。")
                     .setNegativeButton("继续使用", null).setPositiveButton("退出", (d, w) -> finish())
                     .setOnDismissListener(d -> handlingBack = false).show();
-        });
+        };
+        current.evaluateJavascript("typeof window.__androidBack === 'function' && window.__androidBack() === true", callback);
+        current.postDelayed(() -> callback.onReceiveValue("false"), 1500);
     }
     @Override protected void onDestroy() {
+        stopTransfer(false);
+        if (mount != null) mount.close();
         if (fileCallback != null) fileCallback.onReceiveValue(null);
         String pendingSave;
         synchronized (downloadBridge) {

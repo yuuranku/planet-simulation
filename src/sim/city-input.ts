@@ -24,7 +24,7 @@
             x: w.x, y: w.y, legend: w.legend || '', log: (w.log || []).slice(0, 12)
         };
     }
-    function collectCityPois(Cv: any, idx: any) {
+    function collectCityPois(Cv: any, idx: number) {
         const wonders: any[] = [], microWorks: any[] = [];
         let wonderCity: any = null;
         if (idx >= 0 && idx < 900000) {
@@ -931,7 +931,7 @@
         const input: any = {
             schema: 'town-input-v1',
             key: { worldSeed: cfg.seed >>> 0, gridW: W, gridH: H, worldKey: String(worldKey || ''), cityIndex: idx, year: ctx.year ?? 'present' },
-            city: { name: c.name, population: pop, tier: c.tier || 'town', type: c.type || '', capital: c.capital !== undefined, seat: c.seat !== undefined, era,
+            city: { townTint: cfg.modVisuals?.townTint, name: c.name, population: pop, tier: c.tier || 'town', type: c.type || '', capital: c.capital !== undefined, seat: c.seat !== undefined, era,
                 lib: { id: lib.id, label: lib.label || '', cat: lib.cat || '', style: lib.style | 0,
                     plan: lib.x?.city ? { ...lib.x.city, custom: lib.mode === 'custom' } : null }, naming, culture: pick(Cv.cultures, c.civ), religion: pick(Cv.religions, c.rel), country: c.countryName !== undefined ? c.countryName : pick(Cv.countries, c.country), realm,
                 wonders: poi.wonders, wonderCity: poi.wonderCity, microWorks: poi.microWorks, station,

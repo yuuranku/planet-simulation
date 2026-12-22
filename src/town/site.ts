@@ -36,7 +36,7 @@
       this.kind = input.waterKind;
       this.fine = input.fine || null;
       this.hasSnow = (this.fine?.dem || this.elev).some((h: number) => h > input.climate.snowLineM);
-      this.rivers = input.rivers.map((r: any, k: number) => r.shaped ? Float64Array.from(r.pts) : this.meander(r.pts, hash32("river", input.key.worldSeed, input.key.cityIndex, k)));
+      this.rivers = input.rivers.map((r: {shaped?: boolean; pts: ArrayLike<number>}, k: number) => r.shaped ? Float64Array.from(r.pts) : this.meander(r.pts, hash32("river", input.key.worldSeed, input.key.cityIndex, k)));
       const segs: number[] = [];
       for (const p of this.rivers) {
         for (let i = 3; i < p.length; i += 3) {
@@ -300,7 +300,7 @@
     }
     /** 河道段与线段的交点：返回 {t, x, y, nx, ny（河道法向）, w} */
     riverCrossings(ax: number, ay: number, bx: number, by: number) {
-      const out: any[] = [];
+      const out: { t: number; x: number; y: number; tx: number; ty: number; w: number }[] = [];
       if (!this.rseg.length) return out;
       const ids: number[] = [];
       this.rmark++;
@@ -351,7 +351,7 @@
   function ensureTownPathKernel() {
     townPathReady ??= (async () => {
       try {
-        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711r11', self.location.href);
+        const wasmUrl = new URL('../app/terrain-analysis.wasm?build=1711overlay11', self.location.href);
         const res = await fetch(wasmUrl);
         if (!res.ok) throw new Error('WASM HTTP ' + res.status);
         let loaded: WebAssembly.WebAssemblyInstantiatedSource | undefined;
@@ -494,7 +494,7 @@
     }
     return path.reverse();
   }
-  function dijkstraJs(n: number, cost: any, sources: any) {
+  function dijkstraJs(n: number, cost: ArrayLike<number>, sources: any) {
     const N = n * n, g = new Float32Array(N).fill(Infinity), heap: number[] = [], hf: number[] = [];
     const push = (k: number, f: number) => {
       heap.push(k);

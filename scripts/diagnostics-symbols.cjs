@@ -43,7 +43,7 @@ function assemble(parts, names) {
 function index() {
     const files = {};
     for (const name of listPayloadFiles(site)) {
-        if (name !== 'app/diagnostics-build.js') files[name] = hash(fs.readFileSync(path.join(site, name)));
+        if (name !== 'app/diagnostics-build.js' && name !== 'mod-catalog.json') files[name] = hash(fs.readFileSync(path.join(site, name)));
     }
     const maps = {};
     for (const [name, local] of [
@@ -82,6 +82,10 @@ function index() {
         path.join(site, 'app/diagnostics-build.js'),
         'globalThis.PlanetBuild=' + JSON.stringify({ ...meta, buildId }) + ';\n'
     );
+    // The catalog hashes diagnostics-build.js. Rebuild it after writing the build identity.
+    // Its derived bytes are covered by the final payload hash.
+    if (fs.existsSync(path.join(site, 'mod-catalog.json')))
+        execFileSync(process.execPath, [path.join(root, 'scripts/mod-catalog.cjs')], { cwd: root, stdio: 'inherit' });
     saveJson(path.join(dir, 'index.json'), { meta, buildId, files, maps, ...computePayloadInfo(site) });
     console.log('诊断符号目录', dir);
 }

@@ -15,7 +15,7 @@ function loadPack() {
         CompressionStream: globalThis.CompressionStream,
         DecompressionStream: globalThis.DecompressionStream,
         Response: globalThis.Response,
-        Blob: globalThis.Blob,
+        Blob: globalThis.Blob, TextDecoder, TextEncoder,
         crypto: globalThis.crypto,
         Float32Array, Uint8Array, Uint8ClampedArray, Int16Array, Int32Array, Float64Array,
         ArrayBuffer, DataView, Date, Map, Set, WeakMap, JSON, Promise, Error, console, setTimeout, clearTimeout,
@@ -47,14 +47,14 @@ function sampleWorld() {
 
 const META = { engineVersion: "1.4.11", rulesVersion: "hv-test", signature: "sig-1" };
 const CITIES = [
-    { worldId: "w-a", cityId: "city1", record: { schema: "world-atlas-city-layout-v3", plan: { blocks: [1, 2] } } },
-    { worldId: "w-a", cityId: "city2", record: { schema: "world-atlas-city-layout-v3", plan: { blocks: [3] } } }
+    { worldId: "planet-k-test", cityId: "city1", record: { schema: "world-atlas-city-layout-v3", plan: { blocks: [1, 2] } } },
+    { worldId: "planet-k-test", cityId: "city2", record: { schema: "world-atlas-city-layout-v3", plan: { blocks: [3] } } }
 ];
 
 const OVERLAYS = {
     people: [{ id: "p1", name: "沈砚" }],
     markers: [{ x: 10, y: 20, n: "起点" }],
-    names: { city1: "临渊" },
+    names: { "city:1": "临渊" },
     customLabels: [{ text: "雾海", pts: [[1, 2], [3, 4]] }],
     evidence: { items: [{ id: "ev1" }], pins: [{ id: "pin1", photo: "photo-9" }] },
     photos: [{ id: "photo-9", blob: new Blob(["fake-jpeg-bytes"]) }]
@@ -63,6 +63,8 @@ const OVERLAYS = {
 test("数据包往返：引用同一性、大数组、内嵌小数组、日期与 BigInt、军事实体日志、覆盖层全量", async () => {
     const sb = loadPack();
     const WP = sb.WorldPackage;
+    const labels = Array(501).fill(OVERLAYS.customLabels[0]);
+    await assert.rejects(WP.encodeFull(sampleWorld(),META,CITIES,sb.WorldSnapshot,{...OVERLAYS,customLabels:labels}),/500/);
     assert.equal(typeof WP.encodeFull, "function");
     assert.equal(typeof WP.decodeFull, "function");
     const blob = await WP.encodeFull(sampleWorld(), META, CITIES, sb.WorldSnapshot, OVERLAYS);
@@ -279,4 +281,87 @@ test("回归：大条目数（3000 分块）数据包采用零递归迭代解包
     await sb.WorldSnapshot.history(out.world.Hc.Pol.military);
     assert.equal(out.world.Hc.Pol.military.campaigns.length, 192000);
     assert.equal(out.world.Hc.Pol.military.campaigns[191999], 191999);
+});
+
+test("预判仅加载清单与状态，完整包状态损坏时在反序列化前拒绝", async () => {
+    const { WorldPackage, WorldSnapshot } = loadPack();
+    const { unzipSync, strToU8 } = require("fflate");
+    const state = { codeMount: { codeKey: "a".repeat(64), packages: [] } };
+    const file = await WorldPackage.encodeFull({ ...sampleWorld(), cfg: { codeKey: state.codeMount.codeKey } }, { ...META, state, worldKey: "key", builtin: false }, [], WorldSnapshot);
+    const wrapped = { size: file.size, slice: (...args) => file.slice(...args),
+        arrayBuffer: () => assert.fail("预判不得整包展开") };
+    const info = await WorldPackage.inspectWorldFile(wrapped);
+    assert.equal(info.schema, "planet-world-pack");
+    assert.equal(info.state.codeMount.codeKey, state.codeMount.codeKey);
+    const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
+    entries["state.json"] = strToU8("{}");
+    await assert.rejects(WorldPackage.inspectWorldFile(new Blob([WorldPackage.zipModFiles(entries)])), /状态项/);
+});
+
+test("普通存档等待异步组合判定，拒绝时零资源写入", async () => {
+    const { WorldPackage } = loadPack();
+    const { strToU8 } = require("fflate");
+    const world = { schema: "planet-forge-world", format: 5, engineVersion: "1", rulesVersion: "2",
+        state: { codeMount: {} }, people: [], markers: [], resources: [] };
+    const file = new Blob([WorldPackage.zipModFiles({"world.json":strToU8(JSON.stringify(world))})]);
+    let writes = 0;
+    const options = {engineVersion:"1",rulesVersion:"2",validatePeople(){},assets:{put(){writes++;}}};
+    await assert.rejects(WorldPackage.decode(file, options), /状态校验/);
+    await assert.rejects(WorldPackage.decode(file, {...options, async validateState(){
+        await Promise.resolve();
+        throw Error("组合不符");
+    }}), /组合不符/);
+    assert.equal(writes, 0);
+});
+
+test("超过 32 MiB 的普通世界清单通过预判和解码", async () => {
+    const { WorldPackage } = loadPack();
+    const { zipSync, strToU8 } = require("fflate");
+    const names = {};
+    const value = "x".repeat(1000);
+    for (let i = 0; i < 35000; i++) names["city:" + i] = value;
+    const world = {schema:"planet-forge-world", format:5, engineVersion:"1", rulesVersion:"2",
+        state:{seed:123}, names, people:[], markers:[], resources:[]};
+    const bytes = strToU8(JSON.stringify(world));
+    assert.ok(bytes.length > 32 * 1024 * 1024);
+    const file = new Blob([zipSync({"world.json": bytes},{level:1})]);
+    assert.equal((await WorldPackage.inspectWorldFile(file)).state.seed,123);
+    const decoded = await WorldPackage.decode(file,{engineVersion:"1",rulesVersion:"2",validateState(){},validatePeople(){},assets:{}});
+    assert.equal(Object.keys(decoded.names).length,35000);
+});
+
+test("完整包拒绝错配的城图、签名、世界键、地球槽和重复照片", async () => {
+    const { WorldPackage, WorldSnapshot } = loadPack();
+    const { unzipSync, strToU8, strFromU8 } = require("fflate");
+    const codeKey = "a".repeat(64);
+    const state = {seed:123, codeMount:{codeKey,packages:[]}};
+    const file = await WorldPackage.encodeFull({...sampleWorld(),cfg:{codeKey,seed:123}},
+        {...META,state,worldKey:"k-test",builtin:false}, CITIES, WorldSnapshot, OVERLAYS);
+    const entries = unzipSync(new Uint8Array(await file.arrayBuffer()));
+    const raw = strFromU8(entries["manifest.json"]);
+    for (const [change, pattern] of [
+        [m => m.cityLayouts[0].worldId = "other", /城图布局/],
+        [m => m.signature = "other", /代码快照/],
+        [m => m.record.worldKey = "other", /代码快照/],
+        [m => m.record.builtin = true, /地球存档类型/],
+        [m => m.overlays.photos.push(m.overlays.photos[0]), /照片编号/]
+    ]) {
+        const m = JSON.parse(raw);
+        change(m);
+        entries["manifest.json"] = strToU8(JSON.stringify(m));
+        await assert.rejects(WorldPackage.decodeFull(new Blob([WorldPackage.zipModFiles(entries)]), WorldSnapshot),pattern);
+    }
+});
+
+test("完整包在装载前拒绝缺失图纸、缺失照片及非法覆盖层", async () => {
+    const { WorldPackage, WorldSnapshot } = loadPack();
+    const asset = {hash:"7".repeat(64),mime:"image/png",byteLength:10};
+    for (const [state, layers, expected] of [
+        [{terrainInput:{asset}}, OVERLAYS, /缺少匹配的世界资源/],
+        [{}, {...OVERLAYS, evidence:{items:[{photo:{id:"missing"}}]}}, /缺少照片/],
+        [{}, {...OVERLAYS, markers:[{x:"1", y:1, n:"bad"}]}, /地图标记无效/]
+    ]) {
+        const file = await WorldPackage.encodeFull(sampleWorld(), {...META,state,worldKey:"k-test",builtin:false}, [], WorldSnapshot, layers);
+        await assert.rejects(WorldPackage.decodeFull(file, WorldSnapshot), expected);
+    }
 });

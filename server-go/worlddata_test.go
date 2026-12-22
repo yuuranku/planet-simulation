@@ -7,6 +7,8 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -84,6 +86,25 @@ func TestWorldDataPingAndBlob(t *testing.T) {
 	}
 	if code, body := doReq(t, "GET", srv.URL+"/__planet_data__/blob", ""); code != 200 || body != "[]" {
 		t.Fatalf("删除后 blob 列表应为空，got %d %q", code, body)
+	}
+}
+
+func TestPartialInventory(t *testing.T) {
+	dir := t.TempDir()
+	srv := httptest.NewServer(&handler{dataDir: dir, handler: http.NotFoundHandler()})
+	defer srv.Close()
+	url := srv.URL + "/__planet_data__/kv/snapshots"
+	if code, _ := doReq(t, "PUT", url+"/healthy", "{}"); code != 201 {
+		t.Fatal(code)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "snapshots", kvFileName("broken")), []byte("{"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	for _, query := range []string{"", "?values=1"} {
+		code, body, header := doReqWithHeaders(t, "GET", url+query, "")
+		if code != 200 || header.Get("X-Planet-Incomplete") != "1" || !strings.Contains(body, "healthy") {
+			t.Fatalf("missing partial inventory warning or healthy entry: %d %v %s", code, header, body)
+		}
 	}
 }
 

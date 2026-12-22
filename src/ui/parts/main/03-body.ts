@@ -83,7 +83,7 @@ interface Window {
         if (i === undefined)
             return;
         const v = e.target.value.trim(), d = appMain.data;
-        const ci = d.cities.findIndex((c: any) => c.name === v);
+        const ci = d.cities.findIndex((c: { name: string }) => c.name === v);
         if (ci < 0) {
             tools.route[+i] = null;
             invalidateRoute();
@@ -781,7 +781,12 @@ interface Window {
     }
     const requireCurrent = (w: any) => { if (!currentRecord(w))
         throw new Error('该世界使用旧版或未知规则，请用原版本打开；原记录已保留'); };
-    const stateOf = (w: any) => { requireCurrent(w); return w.builtin && !w.updated ? G.BuiltinEarth.state(w.state.seed) : G.Config.validateState(JSON.parse(JSON.stringify(w.state))); };
+    const stateOf = (w: {builtin?: boolean; updated?: number; key: string; state: { seed: number; codeMount?: unknown }}) => {
+        requireCurrent(w);
+        const st = w.builtin && !w.updated && w.state.codeMount === undefined ? G.BuiltinEarth.state(w.state.seed) : G.Config.validateState(JSON.parse(JSON.stringify(w.state)));
+        if (w.key !== G.Config.encode(st) || !!w.builtin !== G.Config.isPersonalEarthSlot(st)) throw Error('世界记录与本机存档键不符');
+        return st;
+    };
     const freshRules = (st: any) => { delete st.humanEdit; if (st.creation && !st.terrainInput)
         delete st.creation; if (!st.creation)
         delete st.rivers; st.tv = G.Config.TERRAIN_V; st.sv = G.Config.SOIL_V; st.cv = G.Config.CLIMATE_V; st.hv = G.Config.HISTORY_V; return st; }; // 新推演的世界用最新地形、土壤与气候规则；手绘河流只跟着编辑过的地形走
@@ -800,6 +805,32 @@ interface Window {
         return false;
     } };
     function rebuildEarth(record: any, state: any) {
+        // 从个人地球设置创建代码副本时，只复制问卷，不把个人存档当成重摇的来源。
+        const binding = G.NativeMods?.binding?.();
+        if (record.builtin && binding) {
+            const copy = G.BuiltinEarth.state(state.seed);
+            for (const field of ['a', 'custom', 'magic', 'poi', 'militaryRules', 'climateCustom', 'tempBias', 'moisture', 'popMode', 'popLo', 'popHi']) {
+                if (Object.hasOwn(state, field)) copy[field] = structuredClone(state[field]);
+            }
+            try { G.NativeMods.selection?.()?.(copy); }
+            catch (error) { toastMain(String(error), 12000); return; }
+            copy.codeMount = binding;
+            copy.libs = G.Home.snapshot();
+            copy.rlibs = G.RelLib.snapshot();
+            copy.slibs = G.SpeciesLib.snapshot();
+            const prior = recordOf(G.Config.encode(copy));
+            if (prior) {
+                if (parent.confirm('该种子和组合已有地球副本。确定打开已有记录，取消后可选择换种子。')) {
+                    generate(stateOf(prior), {name:prior.name, ms:prior.ms});
+                    return;
+                }
+                if (!parent.confirm('是否改用新种子另建地球副本？原副本将保留。')) { G.Home.show(); return; }
+                copy.seed = G.BuiltinEarth.newSeed();
+                if (recordOf(G.Config.encode(copy))) { toastMain('种子重复，请重试'); return; }
+            }
+            generate(copy);
+            return;
+        }
         const edited = state.humanEdit || state.creation;
         if (edited) edited.partial = true;
         delete state.rolls;
@@ -811,17 +842,152 @@ interface Window {
     }
     function worldThumb() { const c = planetCurrent() ? appMain.planetCanvas : null; if (!c)
         return ''; const t = document.createElement('canvas'); t.width = 224; t.height = 112; t.getContext('2d')!.drawImage(c, 0, 0, 224, 112); return t.toDataURL('image/jpeg', 0.72); }
+    let pendingSave = Promise.resolve();
+    function worldNotice(message: string) {
+        toastMain(message,12000);
+        if (appMain.onNotice) appMain.onNotice(message);
+        else appMain.pendingNotice = message;
+    }
+    appMain.worldNotice = worldNotice;
+    // 外层导入持有目录锁直到对应 onReady 写入完成，避免 saveWorld 再申请同一把锁。
+    let importingWorld: { record: unknown; done(error?: unknown): void } | undefined;
+    let importReading = false;
+    let importSequence = 0;
+    function importStatus(stage:string, error = '') {
+        appMain.importStatus = {id:importSequence, active:importReading, stage, error};
+        window.dispatchEvent(new Event('world-import-state'));
+    }
+    function clearReselectWorld() {
+        try { sessionStorage.removeItem('planet-reselect-world'); } catch { /* 临时存储不可用 */ }
+    }
+    function reselectWorld(): {expires:number;digest:string} | undefined {
+        try {
+            const value = JSON.parse(sessionStorage.getItem('planet-reselect-world') || 'null');
+            if (typeof value?.expires === 'number' && typeof value.digest === 'string') return value;
+        } catch { /* 无有效交接记录，仍可直接导入 */ }
+        return undefined;
+    }
+    function waitForImport<T>(promise: Promise<T>, label: string): Promise<T> {
+        let timer: ReturnType<typeof setTimeout>;
+        const timeout = new Promise<never>((_, reject) => {
+            timer = setTimeout(() => reject(Error(label + '超时，请重新选择原始文件')), 300000);
+        });
+        return Promise.race([promise,timeout]).finally(() => clearTimeout(timer));
+    }
+    function settleWorldImport(importedRecord: unknown, error?: unknown) {
+        if (!importingWorld || (importedRecord !== undefined && importingWorld.record !== importedRecord)) return;
+        importingWorld.done(error);
+        importingWorld = undefined;
+    }
+
+    async function withWorldLocks<T>(run: () => Promise<T>): Promise<T> {
+        const guarded = async () => {
+            if (G.WorldRepository?.assertWritable) await G.WorldRepository.assertWritable();
+            return run();
+        };
+        if (!navigator.locks) return G.WorldRepository.withStorageLease(guarded);
+        return navigator.locks.request('planet-storage', {mode:'shared'}, () =>
+            navigator.locks.request('planet-world-save', guarded));
+    }
+
+    async function recoverWorld(key:string) {
+        try {
+            await G.WorldRepository.resumePackImports(undefined,key);
+        } finally {
+            if (appMain.state && G.Config.encode(appMain.state) === key)
+                appMain.packImportPending = appMain.importReadOnly || G.WorldRepository.pendingLayout(key);
+        }
+    }
+    appMain.retryWorldLayouts = async (key:string) => {
+        try {
+            await withWorldLocks(() => recoverWorld(key));
+            worldNotice('布局已恢复');
+            window.dispatchEvent(new Event('world-import-state'));
+        } catch (error) { worldNotice('恢复尚未完成，可先备份存档。' + String(error)); }
+    };
+    async function awaitImportedSave(record: unknown, start: () => Promise<unknown>) {
+        if (importingWorld || (pendingGeneration && pendingGeneration.opts?.importedRecord !== record)) throw Error('已有导入或生成任务');
+        let error: unknown;
+        const saved = new Promise<void>(resolve => {
+            importingWorld = {record, done(reason) { error = reason; resolve(); }};
+        });
+        try {
+            // 只有解码可丢弃。发布开始后须等线程和存储都返回，避免界面与线程指向不同世界。
+            await Promise.all([start(),saved]);
+            if (error) throw error;
+        } finally {
+            settleWorldImport(record);
+        }
+    }
+
+    async function importIdentity(st: Record<string, unknown>) {
+        if (st['codeMount'] !== undefined) G.Config.validateCodeMount(st['codeMount']);
+        await G.NativeMods?.ready;
+        if (G.NativeMods?.assertWorld) await G.NativeMods.assertWorld(st);
+        else if (st['codeMount'] !== undefined) throw Error('请先启用存档要求的代码组合，再重新导入');
+        const binding = st['codeMount'] as {codeKey:string; packages:{id:string;version:string;content:string}[]} | undefined;
+        return binding ? JSON.stringify([binding.codeKey,binding.packages.map(p=>[p.id,p.version,p.content])]) : '';
+    }
+
     async function saveWorld(silent = true, replacesKey?: string, earthArchive?: Blob, importedRecord?: Record<string, unknown>, op?: number) {
+        if (appMain.importReadOnly && !importedRecord) {
+            toastMain('导入尚未提交，当前地图只读。请保留原文件，重新打开存档或重试导入。');
+            return;
+        }
+        if (importedRecord && importingWorld?.record !== importedRecord) throw Error('导入保存请求已过期');
+        if (importingWorld && importingWorld.record !== importedRecord) throw Error('正在提交导入记录，请稍后再保存');
+        const state = appMain.state;
+        const persist = () => {
+            if (state !== appMain.state) throw Error('保存时世界已切换');
+            return persistWorld(silent, replacesKey, earthArchive, importedRecord, op);
+        };
+        if (!importingWorld) {
+            const save = () => withWorldLocks(async () => {
+                if (state) await recoverWorld(G.Config.encode(state));
+                return persist();
+            });
+            const result = navigator.locks ? save() : pendingSave.then(save);
+            if (!navigator.locks) pendingSave = result.then(()=>{},()=>{});
+            return result.catch((error:unknown) => {
+                appMain._lastSaveSucceeded = false;
+                worldNotice('世界保存失败，请重试。' + String(error));
+                return undefined;
+            });
+        }
+        try {
+            importStatus('正在保存世界和恢复布局');
+            const rec = await persist();
+            if (!rec) throw Error('导入的世界尚未成功保存，请保留原文件');
+            if (typeof rec['importId'] === 'string') {
+                await G.WorldRepository.resumePackImports(rec['importId'],rec['key']);
+                appMain.packImportPending = false;
+            }
+            appMain.importReadOnly = false;
+            appMain.packImportPending = false;
+            settleWorldImport(importedRecord);
+            return rec;
+        } catch (error) {
+            settleWorldImport(importedRecord, error);
+            throw error;
+        }
+    }
+
+    async function persistWorld(silent: boolean, replacesKey?: string, earthArchive?: Blob, importedRecord?: Record<string, unknown>, op?: number) {
         if (!appMain.data || !appMain.state)
             return;
         const key = G.Config.encode(appMain.state), list = loadSaved(), s = appMain.data.stats;
+        if (appMain.state.codeMount && G.BuiltinEarth.matches(replacesKey)) replacesKey = undefined;
+        if (importedRecord && importedRecord['key'] !== key) throw Error('导入时世界标识发生变化');
         const existing = importedRecord || recordOf(replacesKey || key, list);
         const rec: Record<string, unknown> = { key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION, state: appMain.state, names: appMain.names, markers: G.Evidence ? G.Evidence.markers() : tools.markers, customLabels: appMain.customLabels || [], evidence: G.Evidence ? G.Evidence.snapshot() : existing?.evidence, people: appMain.people, name: appMain.names.world || existing?.name || s.worldName + '星', created: existing?.created || Date.now(), updated: Date.now(), ...(() => { const thumb = worldThumb(); return thumb ? { thumb, thumbV: PLANET_THUMB_V } : { thumb: existing?.thumb || '', thumbV: existing?.thumbV }; })(),
             summary: `${s.countries} 国 · ${s.provinces} 省 · ${s.settlements} 聚落 · ${fmtPopMain(s.population)}人 · ${appMain.data.W}×${appMain.data.H}`, ms: appMain.data.info.ms, ver: VER };
-        if (appMain.isBuiltinEarth()) rec['builtin'] = true;
+        if (G.Config.isPersonalEarthSlot(appMain.state)) rec['builtin'] = true;
+        if (importedRecord?.['importId']) rec['importId'] = importedRecord['importId'];
         const next = [rec, ...list.filter((w: { key?: string; engineVersion?: string; rulesVersion?: string | number }) => (w.key !== key && w.key !== replacesKey) || !currentRecord(w))];
-        appMain._lastSaveSucceeded = rec['builtin'] ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: Error) => { diagnosticsMain?.log('WORLD_LOCAL_FAILED', op, error); toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next, op);
-        if (appMain._lastSaveSucceeded && G.WorldRepository) {
+        const saved = rec['builtin'] ? await G.WorldStore.saveEarth(rec, earthArchive).catch((error: Error) => { diagnosticsMain?.log('WORLD_LOCAL_FAILED', op, error); toastMain('地球存档保存失败：' + error.message, 9000); return false; }) : await storeSaved(next, op);
+        appMain._lastSaveSucceeded = saved;
+        if (!saved && importedRecord) throw Error('导入的世界尚未成功保存，请保留原文件');
+        if (saved && G.WorldRepository) {
             try {
                 await G.WorldRepository.mirrorRecords(loadSaved(), 'save');
             } catch (e) { console.warn('世界保存镜像到统一仓库失败：', e); }
@@ -928,7 +1094,9 @@ interface Window {
             }
         };
     })();
-    const canPick = () => typeof window.showSaveFilePicker === 'function';
+    // Android WebView can expose the desktop pickers but abort before opening a dialog.
+    const nativeWorldFiles = () => Boolean((window as Window & { AndroidDownload?: unknown }).AndroidDownload);
+    const canPick = () => !nativeWorldFiles() && typeof window.showSaveFilePicker === 'function';
     const FILE_TYPES = [{ description: '星球推演世界文件', accept: { 'application/zip': ['.zip'] } }];
     function safeWorldFileName(name: string): string {
         const cleaned = String(name || '世界').replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').replace(/[. ]+$/g, '').trim();
@@ -953,17 +1121,17 @@ interface Window {
     interface ExportRecordMain {
         key?: string; builtin?: boolean; updated?: number; created?: number; ms?: number;
         engineVersion?: string; rulesVersion?: string; name?: string; summary?: string;
-        state?: { terrainInput?: unknown }; people?: unknown[]; markers?: unknown[];
+        state?: { terrainInput?: unknown; earthReference?: unknown; codeMount?: unknown }; people?: unknown[]; markers?: unknown[];
         customLabels?: unknown[]; names?: Record<string, unknown>; evidence?: unknown;
     }
     async function worldFile(rec: ExportRecordMain, extra: unknown, op?: number) {
-        if (rec.builtin && !rec.updated) return { blob: await G.BuiltinEarth.archive(), markers: [], names: {} };
-        stateOf(rec);
+        if (rec.builtin && !rec.updated && G.Config.isPersonalEarthSlot(rec.state)) return { blob: await G.BuiltinEarth.archive(), markers: [], names: {} };
+        if (!rec.state || typeof rec.state !== 'object') throw Error('此存档缺少可备份的世界设定');
         const markers = rec.markers || [], customLabels = rec.customLabels || [], names = rec.names || {};
         const file = Object.assign({ engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion, name: rec.name, note: RESTORE_NOTE, state: rec.state, people: rec.people || [], markers, customLabels, names, evidence: rec.evidence || null, evidencePhotos: G.Evidence ? await G.Evidence.photosFor(rec.evidence) : {}, summary: rec.summary, created: rec.created, exported: Date.now(), ms: rec.ms || null,
             engine: `星球推演 ${APP_VER} · 规则移植自世界生成器 1.4.0.dev164` }, extra || {}, { engineVersion: rec.engineVersion, rulesVersion: rec.rulesVersion });
         diagnosticsMain?.log('WORLD_ENCODING', op);
-        return { blob: await G.WorldPackage.encode(file, G.WorldAssets, rec.builtin ? await G.BuiltinEarth.archive() : null), markers, names };
+        return { blob: await G.WorldPackage.encode(file, G.WorldAssets, rec.state?.earthReference ? await G.BuiltinEarth.archive() : null), markers, names };
     }
     const secs = (ms: number): number => Math.max(1, Math.round(ms / 1000));
     // mode：undefined = 有关联文件就直接更新，否则选位置；'saveAs' = 总是重新选位置
@@ -992,8 +1160,9 @@ interface Window {
         }
         const { blob, markers, names } = data;
         const what = ['生成设置与种子', rec.state?.terrainInput ? '原始地图' : '', rec.people?.length ? `${rec.people.length} 位人物` : '', Object.keys(names).length ? '改名' : '', markers.length ? `${markers.length} 个标记` : ''].filter(Boolean).join('、');
-        const tail = G.BuiltinEarth.matches(rec.key) ? "已包含实测底图。个人档案同时保存推演设置、编辑和标注。" : `记录了${what}；打开时会按同样设置重新推演${rec.ms ? `（约 ${secs(rec.ms)} 秒）` : ''}。`;
-        const linked = mode === 'saveAs' ? null : await files.get(rec);
+        const tail = (rec.state?.earthReference ? '已包含实测底图。' : '') + (!currentRecord(rec) ? '旧版存档备份，请使用原版本打开。' :
+            rec.state?.codeMount ? '需另行备份相同版本的代码组合，存档未包含代码包。' : '记录了' + what + '，打开时需重新推演。');
+        const linked = mode === 'saveAs' || !currentRecord(rec) ? null : await files.get(rec);
         if (linked) {
             try {
                 await writeHandle(linked, blob, op);
@@ -1040,7 +1209,7 @@ interface Window {
             files.forget(rec);
             return downloadCopy();
         }
-        if (typeof window.showSaveFilePicker === 'function') {
+        if (canPick() && typeof window.showSaveFilePicker === 'function') {
             let picked = false, invalidated = false;
             try {
                 diagnosticsMain?.log('WORLD_PICK', op);
@@ -1331,7 +1500,8 @@ interface Window {
             summary: typeof savedRec?.['summary'] === 'string' ? savedRec['summary'] : '',
             created: typeof savedRec?.['created'] === 'number' ? savedRec['created'] : Date.now(),
             ms: appMain.data.info?.ms ?? null,
-            builtin: Boolean(appMain.isBuiltinEarth?.()),
+            builtin: G.Config.isPersonalEarthSlot(st),
+            earthIdentity: st['earthReference'] ? appMain.earthGeography?.identity : undefined,
             worldKey: key,
         };
         const overlays = {
@@ -1392,7 +1562,7 @@ interface Window {
     appMain.renderFileInfo = renderFileInfo;
     // 导入：能拿到文件句柄时（showOpenFilePicker）关联保存位置。
     async function pickImport() {
-        if (typeof window.showOpenFilePicker === 'function') {
+        if (!nativeWorldFiles() && typeof window.showOpenFilePicker === 'function') {
             try {
                 const [h] = await window.showOpenFilePicker({ types: FILE_TYPES, id: 'planet-world' });
                 if (h)
@@ -1409,14 +1579,12 @@ interface Window {
     function bindPersonToWorld(person: any, key: string) {
         return G.Life.validateRecord({ ...person, worldKey: key, request: person.request ? { ...person.request, worldKey: key } : person.request }, key);
     }
-    async function importWorldPack(fileObj: Blob & { name?: string }, op?: number): Promise<void> {
+    async function importWorldPack(fileObj: File, preview: string, op?: number): Promise<void> {
         if (pendingGeneration) {
-            diagnosticsMain?.log('IMPORT_FAILED', op);
-            if (op) diagnosticsMain?.finish(op);
             toastMain('当前世界仍在推演，请等待完成');
             return;
         }
-        let stagedToken = 0;
+        let stagedToken = 0, layoutsStaged = false;
         const importJob: { state: Record<string, unknown> | null; cfg: unknown; earthGeography: unknown; opts: unknown } = {
             state: { worldName: fileObj.name || '世界数据包' }, cfg: null, earthGeography: null, opts: null,
         };
@@ -1453,17 +1621,19 @@ interface Window {
             spinT = performance.now();
             spinGlobe(importJob);
 
-            const decoded = await call('decodeWorldPack', {
+            const decoding = call('decodeWorldPack', {
                 file: fileObj,
                 engineVersion: VER,
                 rulesVersion: String(G.HumanRules.VERSION),
             }, (stage, f) => {
                 onProgress({ stage, f: Math.min(0.75, (Number(f) || 0) * 0.75) });
-            }) as {
+            });
+            stagedToken = decoding.requestId;
+            const decoded = await waitForImport(decoding,'完整包解码') as {
                 token: number;
                 manifest: { engineVersion: string; rulesVersion: string; signature: string | null };
                 state: Record<string, unknown> | null;
-                record: { name?: string; summary?: string; created?: number; ms?: number | null; builtin?: boolean; worldKey?: string } | null;
+                record: { name?: string; summary?: string; created?: number; ms?: number | null; builtin?: boolean; worldKey?: string; earthIdentity?: string } | null;
                 cityLayouts: PackCityLayoutEntry[];
                 overlays: {
                     people: unknown[];
@@ -1475,7 +1645,7 @@ interface Window {
                 } | null;
                 assets: PackAssetEntry[];
             };
-            stagedToken = decoded.token;
+            if (stagedToken !== decoded.token || pendingGeneration !== importJob) throw Error('解码任务已失效');
             diagnosticsMain?.log('IMPORT_DECODED', op);
             if (!decoded.state || typeof decoded.state !== 'object' || Array.isArray(decoded.state)) {
                 throw new Error('此完整世界数据包缺少世界设定，无法导入');
@@ -1483,9 +1653,19 @@ interface Window {
             await Promise.all([G.Home.loadBuiltin(), G.RelLib.load()]);
             const st = decoded.state;
             G.Config.validateState(st);
+            if (preview !== await importIdentity(st)) throw Error('世界代码组合与预判不符');
             const key = String(G.Config.encode(st));
-            await files.prepareImport({ key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION });
-
+            const earthReference = st['earthReference'] ? await G.BuiltinEarth.load() : undefined;
+            if (st['earthReference'] && !decoded.record?.earthIdentity)
+                throw Error('旧数据包未记录地球底图标识。请在原版本导出普通地球存档，使用相同底图导入。');
+            if (st['earthReference'] && earthReference.identity !== decoded.record?.earthIdentity)
+                throw Error('本机底图与完整包不符，导入不能替换默认底图');
+            const cfg = G.Config.toCfg(st) as Record<string, unknown>;
+            const snapshotSignature = snapshotSignatureFor(st, cfg);
+            const expectedSignature = snapshotSignature ?? [key, VER, G.HumanRules.VERSION].join('\0');
+            if (st['codeMount'] && (!decoded.record?.worldKey || !decoded.manifest.signature)) throw Error('代码世界缺少记录键或签名');
+            if ((decoded.record?.worldKey !== undefined && decoded.record.worldKey !== key) ||
+                (decoded.manifest.signature != null && decoded.manifest.signature !== expectedSignature)) throw Error('完整包世界键或签名不符');
             const overlays = decoded.overlays;
             const rawPeople = Array.isArray(overlays?.people) ? [...overlays.people] : [];
             if (rawPeople.length > 10000) throw new Error('人物数量超过本版存档上限');
@@ -1497,163 +1677,217 @@ interface Window {
                 rawPeople[i] = validated;
             }
 
-            onProgress({ stage: '数据包 · 写入原图、照片与城图布局', f: 0.8 });
-            for (const asset of decoded.assets || []) {
-                if (asset && asset.blob instanceof Blob && typeof asset.hash === 'string') {
-                    await G.WorldAssets.put(asset.blob, asset.hash);
+            if (pendingGeneration !== importJob) throw Error('当前导入任务已取消');
+            await withWorldLocks(() => G.WorldRepository.withPackImport(key, async () => {
+                if (pendingGeneration !== importJob) throw Error('当前导入任务已取消');
+                await files.prepareImport({ key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION });
+                const importId = await G.WorldRepository.stagePackImport(key, G.Config.isPersonalEarthSlot(st), decoded.cityLayouts);
+                layoutsStaged = !!importId;
+                importJob.state = st;
+                if (layoutsStaged) appMain.packImportPending = true;
+                onProgress({ stage: '数据包 · 写入原图、照片与城图布局', f: 0.8 });
+                for (const asset of decoded.assets || []) {
+                    if (asset && asset.blob instanceof Blob && typeof asset.hash === 'string') {
+                        await G.WorldRepository.assertWritable();
+                        await G.WorldAssets.put(asset.blob, asset.hash);
+                    }
                 }
-            }
-            const evidenceDoc = overlays?.evidence && typeof overlays.evidence === 'object' && (overlays.evidence as Record<string, unknown>)['v'] === 1
-                ? overlays.evidence
-                : null;
-            if (G.Evidence && overlays) {
-                const photoMap: Record<string, string> = {};
-                for (const photo of overlays.photos || []) {
-                    photoMap[photo.id] = await packPhotoToDataUrl(photo);
-                }
-                if (Object.keys(photoMap).length > 0 || evidenceDoc) {
+                const evidenceDoc = overlays?.evidence && typeof overlays.evidence === 'object' && (overlays.evidence as Record<string, unknown>)['v'] === 1
+                    ? overlays.evidence
+                    : null;
+                if (G.Evidence && overlays) {
+                    const photoMap: Record<string, string> = {};
+                    for (const photo of overlays.photos || []) {
+                        photoMap[photo.id] = await packPhotoToDataUrl(photo);
+                    }
+                    if (Object.keys(photoMap).length > 0 || evidenceDoc) {
+                        await G.WorldRepository.assertWritable();
                     await G.Evidence.importPhotos(photoMap, evidenceDoc);
+                    }
                 }
-            }
-            if (decoded.cityLayouts?.length && G.WorldRepository?.putCityLayouts) {
-                const cityWorldId = G.WorldRepository.cityWorldIdForKey(key);
-                const normalizedLayouts = decoded.cityLayouts.map(item => ({
-                    worldId: cityWorldId,
-                    cityId: item.cityId,
-                    record: item.record,
+                const namesObj = overlays?.names && typeof overlays.names === 'object' && !Array.isArray(overlays.names)
+                    ? overlays.names
+                    : {};
+                const worldName = String(namesObj['world'] || decoded.record?.name || '导入的世界');
+                const importedRecord = {
+                    key, importId,
+                    engineVersion: decoded.manifest.engineVersion,
+                    rulesVersion: decoded.manifest.rulesVersion,
+                    state: st,
+                    names: namesObj,
+                    markers: Array.isArray(overlays?.markers) ? overlays.markers : [],
+                    customLabels: G.Inscribe ? G.Inscribe.normalizeList(overlays?.customLabels) : (Array.isArray(overlays?.customLabels) ? overlays.customLabels : []),
+                    evidence: evidenceDoc,
+                    people: rawPeople,
+                    name: worldName,
+                    created: typeof decoded.record?.created === 'number' ? decoded.record.created : Date.now(),
+                    updated: Date.now(),
+                    thumb: '',
+                    summary: typeof decoded.record?.summary === 'string' ? decoded.record.summary : '',
+                    ms: decoded.record?.ms ?? null,
+                    ver: decoded.manifest.engineVersion,
+                };
+                importJob.state = st;
+                importJob.cfg = cfg;
+                importJob.earthGeography = earthReference;
+                importJob.opts = { importedRecord, importOperation: op };
+                genCfg = cfg;
+                map.cancelTiles();
+
+                const editRef = (st['humanEdit'] as { partial?: boolean } | undefined)?.partial ? st['humanEdit'] : undefined;
+                const earthCacheKey = st['earthReference'] ? G.Config.encode({ ...st, earthReference: false, soloRolls: {}, humanEdit: editRef }) : undefined;
+                if (pendingGeneration !== importJob) throw Error('当前导入任务已取消');
+                onProgress({ stage: '数据包 · 免推演装载世界', f: 0.9 });
+                const tokenToCommit = stagedToken;
+                await awaitImportedSave(importedRecord, () => call('commitWorldPack', {
+                    token: tokenToCommit, importTask: importSequence,
+                    cfg,
+                    earthReference,
+                    earthCacheKey,
+                    snapshotSignature,
                 }));
-                await G.WorldRepository.putCityLayouts(normalizedLayouts);
-            }
-
-            const earthReference = st['earthReference'] ? await G.BuiltinEarth.load() : undefined;
-            const cfg = G.Config.toCfg(st) as Record<string, unknown>;
-            const namesObj = overlays?.names && typeof overlays.names === 'object' && !Array.isArray(overlays.names)
-                ? overlays.names
-                : {};
-            const worldName = String(namesObj['world'] || decoded.record?.name || '导入的世界');
-            const importedRecord = {
-                key,
-                engineVersion: decoded.manifest.engineVersion,
-                rulesVersion: decoded.manifest.rulesVersion,
-                state: st,
-                names: namesObj,
-                markers: Array.isArray(overlays?.markers) ? overlays.markers : [],
-                customLabels: G.Inscribe ? G.Inscribe.normalizeList(overlays?.customLabels) : (Array.isArray(overlays?.customLabels) ? overlays.customLabels : []),
-                evidence: evidenceDoc,
-                people: rawPeople,
-                name: worldName,
-                created: typeof decoded.record?.created === 'number' ? decoded.record.created : Date.now(),
-                updated: Date.now(),
-                thumb: '',
-                summary: typeof decoded.record?.summary === 'string' ? decoded.record.summary : '',
-                ms: decoded.record?.ms ?? null,
-                ver: decoded.manifest.engineVersion,
-            };
-            importJob.state = st;
-            importJob.cfg = cfg;
-            importJob.earthGeography = earthReference;
-            importJob.opts = { importedRecord, importOperation: op };
-            genCfg = cfg;
-            map.cancelTiles();
-
-            const editRef = (st['humanEdit'] as { partial?: boolean } | undefined)?.partial ? st['humanEdit'] : undefined;
-            const earthCacheKey = st['earthReference'] ? G.Config.encode({ ...st, earthReference: false, soloRolls: {}, humanEdit: editRef }) : undefined;
-            const snapshotSignature = snapshotSignatureFor(st, cfg);
-
-            onProgress({ stage: '数据包 · 免推演装载世界', f: 0.9 });
-            const tokenToCommit = stagedToken;
-            stagedToken = 0;
-            await call('commitWorldPack', {
-                token: tokenToCommit,
-                cfg,
-                earthReference,
-                earthCacheKey,
-                snapshotSignature,
-            });
+                postMain({type:'confirmWorldPack',token:tokenToCommit});
+                stagedToken = 0;
+            }));
         } catch (err: unknown) {
             if (stagedToken) {
                 call('discardWorldPack', { token: stagedToken }).catch(() => {});
                 stagedToken = 0;
             }
             if (pendingGeneration === importJob) pendingGeneration = null;
+            if (pendingGeneration && pendingGeneration !== importJob) return;
+            const reason = err instanceof Error ? err.message : String(err);
+            let message = '导入失败，请保留原文件。' + reason;
+            if (layoutsStaged && importJob.state) {
+                const target = String(G.Config.encode(importJob.state));
+                try {
+                    await withWorldLocks(() => recoverWorld(target));
+                    if (appMain.state && appMain.state !== importJob.state)
+                        appMain.packImportPending = appMain.importReadOnly || G.WorldRepository.pendingLayout(G.Config.encode(appMain.state));
+                    if (appMain._lastSaveSucceeded && appMain.state === importJob.state) message = '世界已提交，布局已补齐。请重新打开存档。';
+                } catch (recovery) {
+                    message = '布局待恢复，请从存档列表重试或备份。' + String(recovery);
+                }
+            }
             G.Home.setJob(null);
             mainDollar('progress').hidden = true;
             if (!appMain.data) G.Home.show();
-            diagnosticsMain?.log('IMPORT_FAILED', op, err);
-            if (op) diagnosticsMain?.finish(op);
-            toastMain('导入失败：' + (err instanceof Error ? err.message : String(err)), 9000);
+            throw Error(message);
         }
     }
-    async function importWorld(fileObj: Blob, handle?: unknown) {
+    async function importWorld(fileObj: File, handle?: unknown) {
+        if (pendingGeneration || importReading || importingWorld) return toastMain('当前世界仍在处理，请等待完成');
         const op = diagnosticsMain?.begin('IMPORT_STARTED');
+        importReading = true;
+        importSequence++;
+        let failure = '';
+        importStatus('正在检查世界文件');
         try {
-            const schema = typeof G.WorldPackage?.peekSchema === 'function'
-                ? await G.WorldPackage.peekSchema(fileObj)
-                : null;
-            if (schema === 'planet-world-pack') {
-                await importWorldPack(fileObj, op);
+            const info = await G.WorldPackage.inspectWorldFile(fileObj);
+            const target = info?.state ?? {};
+            const pending = reselectWorld();
+            if (pending && pending.expires > Date.now() && pending.digest !== await G.WorldAssets.digest(fileObj) &&
+                !parent.confirm('这不是切换前的文件。是否放弃上次导入，改为检查本次选择？')) throw Error('请重新选择切换前的原始文件');
+            clearReselectWorld();
+            await G.NativeMods?.ready;
+            if (target.codeMount !== undefined) G.Config.validateCodeMount(target.codeMount);
+            if (G.NativeMods?.switchWorld && (target.codeMount || G.NativeMods.binding?.())) {
+                try { await G.NativeMods.assertWorld(target); }
+                catch {
+                    if (!parent.confirm('此存档需要切换运行组合。切换后需重新选择同一个文件并核对摘要，是否继续？')) throw Error('已取消导入');
+                    const digest = await G.WorldAssets.digest(fileObj);
+                    if (await G.NativeMods.switchWorld(target,'',digest)) { if (op) diagnosticsMain?.finish(op); return; }
+                }
+            }
+            const preview = await importIdentity(info?.state ?? {});
+            if (info?.schema === 'planet-world-pack') {
+                await importWorldPack(fileObj, preview, op);
                 return;
             }
-            const f = await G.WorldPackage.decode(fileObj, { engineVersion: VER, rulesVersion: G.HumanRules.VERSION, validateState: G.Config.validateState, validatePeople: (people: any, state: any, upgradedFrom: any) => {
-                    if (people.length > 10000)
-                        throw new Error('人物数量超过本版存档上限');
-                    const ids = new Set(), key = G.Config.encode(state);
-                    const sourceKey = upgradedFrom ? people[0]?.worldKey : key;
-                    for (let i: any = 0; i < people.length; i++) {
-                        const person = people[i];
-                        if (upgradedFrom && (!sourceKey || person?.worldKey !== sourceKey))
-                            throw new Error('人物的世界归属与旧存档不一致');
-                        const validated = upgradedFrom ? bindPersonToWorld(person, key) : G.Life.validateRecord(person, key);
-                        if (ids.has(validated.id))
-                            throw new Error('人物编号重复');
-                        ids.add(validated.id);
-                        people[i] = validated;
-                    }
-                }, assets: G.WorldAssets, decodeEarth: G.BuiltinEarth.decode });
-            diagnosticsMain?.log('IMPORT_DECODED', op);
-            if (pendingGeneration) {
-                if (op) diagnosticsMain?.finish(op);
-                return toastMain('当前世界仍在推演，请等待完成');
-            }
-            if (f.earthReference) {
-                const earth = recordOf(G.BuiltinEarth.record.key);
+            await withWorldLocks(async () => {
+                if (pendingGeneration) throw Error('当前世界仍在处理，请等待完成');
+                const f = await G.WorldPackage.decode(fileObj, { engineVersion: VER, rulesVersion: G.HumanRules.VERSION,
+                    validateState: async (st: Record<string, unknown>) => {
+                        if (!st['libs'] || !st['rlibs'] || !st['slibs']) throw Error('旧存档缺少完整资料库，不能用当前资料库替代，请用原版本重新导出');
+                        G.Config.validateState(st);
+                        await recoverWorld(G.Config.encode(st));
+                        if (preview !== await importIdentity(st)) throw Error('存档组合与预判不一致');
+                    }, validatePeople: (people: {worldKey?: string}[], state: Record<string, unknown>, upgradedFrom: string | null) => {
+                        if (people.length > 10000)
+                            throw new Error('人物数量超过本版存档上限');
+                        const ids = new Set(), key = G.Config.encode(state);
+                        const sourceKey = upgradedFrom ? people[0]?.worldKey : key;
+                        for (let i = 0; i < people.length; i++) {
+                            const person = people[i];
+                            if (upgradedFrom && (!sourceKey || person?.worldKey !== sourceKey))
+                                throw new Error('人物的世界归属与旧存档不一致');
+                            const validated = upgradedFrom ? bindPersonToWorld(person, key) : G.Life.validateRecord(person, key);
+                            if (ids.has(validated.id))
+                                throw new Error('人物编号重复');
+                            ids.add(validated.id);
+                            people[i] = validated;
+                        }
+                    }, assets: {digest:G.WorldAssets.digest, put: async (blob:Blob, hash:string) => {
+                        await G.WorldRepository.assertWritable();
+                        return G.WorldAssets.put(blob,hash);
+                    }}, decodeEarth: G.BuiltinEarth.decode,
+                    validateEarth: async (earth: {identity?:string}) => {
+                        if (!earth.identity || earth.identity !== (await G.BuiltinEarth.load()).identity) throw Error('实测底图不一致，已保留个人地球');
+                    } });
+                if (pendingGeneration) return toastMain('当前世界仍在推演，请等待完成');
+                if (f.earthReference) {
+                    const earth = recordOf(G.BuiltinEarth.record.key);
+                    await recoverWorld(earth.key);
+                    delete earth.importId;
+                    mainDollar('savedPanel').hidden = true;
+                    G.Wizard.close();
+                    const st = stateOf(earth);
+                    if (preview !== await importIdentity(st)) throw Error('地球档案与当前会话不符');
+                    await awaitImportedSave(earth, () => generate(st, { name: earth.name }, undefined, { importedRecord: earth, earthReference: f.earthReference, importOperation: op }));
+                    return;
+                }
+                diagnosticsMain?.log('IMPORT_DECODED', op);
+                const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
+                const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
+                if (G.Evidence && f.evidencePhotos && typeof f.evidencePhotos === 'object' && !Array.isArray(f.evidencePhotos)) {
+                    await G.WorldRepository.assertWritable();
+                    await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
+                }
+                const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
+                // 推演未成功前，保留同键旧世界和原来的文件关联；失败重试复用此次导入参数。
+                const importRevision = await files.prepareImport({ key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION });
+                const options = { importedRecord, importHandle: f.upgradedFrom || st.codeMount ? null : handle, importRevision, importOperation: op };
+                if (st.earthReference) Object.assign(options, { earthReference: f.earthData });
                 mainDollar('savedPanel').hidden = true;
                 G.Wizard.close();
-                await generate(stateOf(earth), { name: earth.name }, undefined, { earthReference: f.earthReference, earthArchive: fileObj, importOperation: op });
-                return;
-            }
-            const st = f.state, key = G.Config.encode(st), name = f.name || '导入的世界';
-            const terrainRaster = st.terrainInput && !st.creation ? await G.MapImport.prepare(st.terrainInput) : undefined;
-            if (G.Evidence && f.evidencePhotos && typeof f.evidencePhotos === 'object' && !Array.isArray(f.evidencePhotos)) {
-                await G.Evidence.importPhotos(f.evidencePhotos, f.evidence);
-            }
-            const importedRecord = { key, engineVersion: f.engineVersion, rulesVersion: f.rulesVersion, state: st, names: f.names || {}, markers: f.markers || [], customLabels: G.Inscribe ? G.Inscribe.normalizeList(f.customLabels) : (f.customLabels || []), evidence: f.evidence && f.evidence.v === 1 ? f.evidence : null, people: f.people, name, created: f.created || Date.now(), updated: Date.now(), thumb: '', summary: f.summary || '', ms: f.ms || null, ver: f.engineVersion };
-            // 推演未成功前，保留同键旧世界和原来的文件关联；失败重试复用此次导入参数。
-            // Importing a replacement invalidates the old destination even without a file handle.
-            const importRevision = await files.prepareImport({ key, engineVersion: VER, rulesVersion: G.HumanRules.VERSION });
-            const options = { importedRecord, importHandle: f.upgradedFrom ? null : handle, importRevision, importOperation: op };
-            if (st.earthReference) Object.assign(options, { earthReference: f.earthData, earthArchive: f.earthArchive });
-            mainDollar('savedPanel').hidden = true;
-            G.Wizard.close();
-            await generate(st, { name, ms: f.ms, upgradedFrom: f.upgradedFrom }, terrainRaster, options);
-        }
-        catch (e: any) {
+                await awaitImportedSave(importedRecord, () => generate(st, { name, ms: f.ms, upgradedFrom: f.upgradedFrom }, terrainRaster, options));
+            });
+        } catch (e: unknown) {
             diagnosticsMain?.log('IMPORT_FAILED', op, e);
             if (op) diagnosticsMain?.finish(op);
-            toastMain('导入失败：' + e.message, 8000);
+            failure = e instanceof Error ? e.message : String(e);
+            if (pendingGeneration?.opts?.importedRecord) pendingGeneration = null;
+            mainDollar('progress').hidden = true;
+            G.Home.setJob(null);
+            toastMain(failure, 12000);
+            void scanOrphansQuietly();
+        } finally {
+            importReading = false;
+            importStatus('',failure);
         }
     }
     function readDraftLinksMain(): Record<string, string> {
         try {
             const raw: unknown = JSON.parse(localStorage.getItem('planet-creation-world-drafts-v1') || '{}');
-            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+            if (!raw || typeof raw !== 'object' || Array.isArray(raw)) throw Error('草稿关联清单无效');
             const out: Record<string, string> = {};
             for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
-                if (typeof v === 'string') out[k] = v;
+                if (typeof v !== 'string') throw Error('草稿关联无效');
+                out[k] = v;
             }
             return out;
         } catch {
-            return {};
+            throw Error('无法核实世界关联的草稿，已停止清理');
         }
     }
     function formatOrphanBytesMain(bytes: number): string {
@@ -1710,7 +1944,10 @@ interface Window {
             const ok = confirm(`检测到 ${preview.totalCount} 项无引用数据（${detail}），预计可释放约 ${formatOrphanBytesMain(preview.totalBytes)}。\n\n确认立即清理吗？清理前会按当前全部现存世界再次复核引用，共享资源不会被删除。`);
             if (!ok) return;
             // 删除前按当前全部现存世界重新读取并交由 purgeOrphans 再次复核引用。
-            const purged = await G.WorldRepository.purgeOrphans(loadSaved(), readDraftLinksMain());
+            const purged: {totalCount:number;freedBytes:number} = await G.WorldStore.withWorldSnapshot(async (rows: WorldStoreRecord[]) => {
+                await G.WorldRepository.resumePackImports();
+                return G.WorldRepository.purgeOrphans(rows, readDraftLinksMain());
+            });
             const after: OrphanSummaryMain = await G.WorldRepository.scanOrphans(loadSaved(), readDraftLinksMain());
             lastOrphanReportMain = after;
             G.Home?.setOrphanSummary?.(after);
@@ -1738,13 +1975,40 @@ interface Window {
         renderFileInfo();
     }
     function openSaved() { G.Home.show(); }
+    async function deleteWorldRecord(w: {key:string; builtin?:boolean; engineVersion?:string; rulesVersion?:string}) {
+        try {
+            return await withWorldLocks(async () => {
+                if (w.builtin) return false;
+                await recoverWorld(w.key);
+                const all = loadSaved();
+                const nextList = all.filter((x: {key:string; engineVersion?:string; rulesVersion?:string}) => !(x.key === w.key && x.engineVersion === w.engineVersion && (w.rulesVersion === undefined || x.rulesVersion === w.rulesVersion)));
+                const ok = await storeSaved(nextList);
+                if (!ok) return false;
+                await files.del(w, nextList.some((x: {key:string; engineVersion?:string; rulesVersion?:string}) => x.key === w.key));
+                if (G.WorldRepository) {
+                    try {
+                        const links = readDraftLinksMain();
+                        const plan = G.WorldRepository.planDeletion(all, w, links);
+                        await G.WorldRepository.executeDeletion(plan);
+                    } catch (e) { console.warn('世界关联数据清理不完整，已记录待续跑：', e); }
+                }
+                return ok;
+            });
+        } catch (error) { toastMain(String(error), 9000); return false; }
+    }
+
     async function renameSavedWorld(w: { key: string; engineVersion?: string; rulesVersion?: number }, name: string) {
+        return withWorldLocks(() => persistWorldName(w, name));
+    }
+    async function persistWorldName(w: {key:string; engineVersion?:string; rulesVersion?:number}, name: string) {
+        await recoverWorld(w.key);
         const list = loadSaved(), record = list.find((item: { key: string; engineVersion?: string; rulesVersion?: number }) => item.key === w.key && item.engineVersion === w.engineVersion && (w.rulesVersion === undefined || item.rulesVersion === w.rulesVersion));
         if (!record)
             return;
+        stateOf(record);
         record.name = name;
         record.names = { ...record.names, world: name };
-        if (record.builtin ? !await G.WorldStore.saveEarth(record) : !await storeSaved(list))
+        if (G.Config.isPersonalEarthSlot(record.state) ? !await G.WorldStore.saveEarth(record) : !await storeSaved(list))
             return;
         if (G.WorldRepository) {
             try {
@@ -1790,17 +2054,7 @@ interface Window {
         if (b.dataset['saveas'] !== undefined)
             exportWorld(w, 'saveAs');
         if (!w.builtin && b.dataset['delete'] !== undefined && confirm(`删除「${w.name}」？该世界关联的原图、草稿、照片和城市布局也会一并清理，共享资源会保留。`)) {
-            const nextList = list.filter((_: any, k: any) => k !== i);
-            const ok = await storeSaved(nextList);
-            if (ok) {
-                await files.del(w, nextList.some((x: any) => x.key === w.key));
-                if (G.WorldRepository) {
-                    try {
-                        const links = (() => { try { return JSON.parse(localStorage.getItem('planet-creation-world-drafts-v1') || '{}'); } catch { return {}; } })();
-                        await G.WorldRepository.executeDeletion(G.WorldRepository.planDeletion(list, w, links));
-                    } catch (e) { console.warn('世界关联数据清理不完整，已记录待续跑：', e); }
-                }
-            }
+            await deleteWorldRecord(w);
             renderSaved();
         }
     });
@@ -1842,10 +2096,10 @@ interface Window {
         if (act === 'import')
             pickImport();
         if (act === 'wizard')
-            G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true);
+            G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true, false, G.NativeMods?.selection?.());
         if (act === 'reseed' && appMain.state) {
             if (appMain.isBuiltinEarth()) {
-                const record = recordOf(G.BuiltinEarth.record.key);
+                const record = recordOf(G.Config.encode(appMain.state));
                 const st = stateOf(record);
                 st.seed = G.BuiltinEarth.newSeed();
                 rebuildEarth(record, st);
@@ -1888,11 +2142,13 @@ interface Window {
     // 创作台接口：生成历史、打开某一版历史、关闭后回到地图或首页
     appMain.loadSaved = () => loadSaved();
     appMain.recordOf = recordOf;
-    let applyingHuman: any = false;
+    let applyingHuman = false;
     appMain.applyCreationCurrent = async (st: any, input: any, worldName: any) => {
-        if (applyingHuman || pendingGeneration || !appMain.data)
+        if (appMain.importReadOnly || applyingHuman || pendingGeneration || importReading || !appMain.data)
             throw new Error('当前无法应用人文修改');
         G.Config.validateState(st);
+        await importIdentity(st);
+        if (await importIdentity(appMain.state) !== await importIdentity(st)) throw Error('草稿与当前世界的代码组合不一致');
         applyingHuman = true;
         const oldState = appMain.state, oldNames = appMain.names, oldPeople = appMain.people, oldData = appMain.data, oldView = { ...map.view };
         let committed: any = false;
@@ -1995,7 +2251,11 @@ interface Window {
     };
     appMain.startCreationBuild = (st: any, cb: any) => generate(st, null, null, { creationBuild: cb });
     appMain.openWorldKey = (key: any, opts: any) => {
-        const rec: any = recordOf(key);
+        if (G.parent?.__modExpired) {
+            toastMain('模组会话失效，请先备份并返回原版重新启动');
+            return false;
+        }
+        const rec = recordOf(key);
         if (!rec) {
             toastMain('找不到这版世界的存档');
             return false;
@@ -2017,16 +2277,26 @@ interface Window {
     async function boot() {
         await Promise.all([G.WorldStore.init(), G.Home.loadBuiltin(), G.RelLib.load()]);
         if (G.WorldRepository) {
+            try { await withWorldLocks(() => G.WorldRepository.resumePackImports()); }
+            catch (error) {
+                appMain.packImportPending = false;
+                worldNotice('正在恢复布局，已暂停写入。' + (error instanceof Error ? error.message : String(error)));
+            }
             try {
                 await G.WorldRepository.migrateLegacy(loadSaved());
             } catch (e) { console.warn('世界仓库迁移失败，旧库数据保持不变：', e); }
             try {
-                await G.WorldRepository.resumeDeletions();
+                await G.WorldStore.withWorldSnapshot((rows: WorldStoreRecord[]) =>
+                    G.WorldRepository.resumeDeletions(rows, readDraftLinksMain()));
             } catch (e) { console.warn('世界仓库删除续跑失败：', e); }
         }
         startWorker(engineOperation);
         map.resize();
-        const fromHash = G.Config.decode(location.hash);
+        let transfer;
+        try { transfer = await G.NativeMods?.consumeWorld?.(); }
+        catch (error) { toastMain('无法读取上次切换，请重新选择世界。' + String(error), 12000); }
+        const requestedHash = transfer?.hash || location.hash;
+        const fromHash = G.Config.decode(requestedHash);
         if (G.City)
             G.City.init(appMain);
         if (G.Person)
@@ -2044,33 +2314,29 @@ interface Window {
                 return false; generate(stateOf(w), { name: w.name, ms: w.ms }); return true; },
             recreate: (w: any) => { if (!checkWorld(w))
                 return false; const st = freshRules(stateOf(w)); st.seed = (Math.random() * 1e9) | 0; delete st.rolls; delete st.soloRolls; generate(st); return true; },
-            deleteWorld: async (w: any) => {
-                if (w.builtin) return false;
-                const all = loadSaved();
-                const nextList = all.filter((x: any) => !(x.key === w.key && x.engineVersion === w.engineVersion && (w.rulesVersion === undefined || x.rulesVersion === w.rulesVersion)));
-                const ok = await storeSaved(nextList);
-                if (!ok) return false;
-                await files.del(w, nextList.some((x: any) => x.key === w.key));
-                if (G.WorldRepository) {
-                    try {
-                        const links = readDraftLinksMain();
-                        const plan = G.WorldRepository.planDeletion(all, w, links);
-                        await G.WorldRepository.executeDeletion(plan);
-                    } catch (e) { console.warn('世界关联数据清理不完整，已记录待续跑：', e); }
-                }
-                return ok;
-            },
+            deleteWorld: deleteWorldRecord,
             renameWorld: renameSavedWorld,
-            createWorld: () => G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true)
+            createWorld: () => G.Wizard.open(wizardState(), (st: any) => { freshRules(st); st.libs = G.Home.snapshot(); st.rlibs = G.RelLib.snapshot(); st.slibs ||= G.SpeciesLib.snapshot(); generate(st); }, true, false, G.NativeMods?.selection?.())
         });
         // 启动后静默扫描孤儿数据（只统计不删除），不阻塞首屏。
         void scanOrphansQuietly();
-        if (G.BuiltinEarth.matches(location.hash.slice(1))) {
+        if (transfer?.digest) try {
+            const {codeMount,digest,expires} = transfer;
+            if (codeMount && !G.NativeMods.binding() && await G.NativeMods.switchWorld({codeMount},'',digest,expires)) return;
+            sessionStorage.setItem('planet-reselect-world',JSON.stringify({digest,expires}));
+            worldNotice('已切换运行环境，请重新导入刚才的世界文件以核对摘要。');
+        } catch (error) {
+            clearReselectWorld();
+            worldNotice('无法继续切换组合，请重新选择文件。' + String(error));
+        }
+        if (G.BuiltinEarth.matches(requestedHash.slice(1))) {
             const rec: any = recordOf(G.BuiltinEarth.record.key);
             await generate(stateOf(rec), { name: rec.name });
         }
         else if (fromHash) {
-            const records = loadSaved().filter((w: any) => w.key === G.Config.encode(fromHash));
+            const normalized = (key:string) => { const params = new URLSearchParams(key); params.sort(); return params.toString(); };
+            const fromKey = fromHash.requiresCode ? normalized(requestedHash.slice(1)) : G.Config.encode(fromHash);
+            const records = loadSaved().filter((w: {key:string}) => fromHash.requiresCode ? normalized(w.key) === fromKey : w.key === fromKey);
             const rec: any = records.find(currentRecord) || records[0];
             if (rec && checkWorld(rec))
                 await generate(stateOf(rec), { name: rec.name, ms: rec.ms });

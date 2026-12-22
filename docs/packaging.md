@@ -85,27 +85,28 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 
 ### 6.1 本机数据接口（统一世界仓库原生后端：桌面 Go 服务与 Android 桥）
 
-- **桌面 Go 服务**：默认数据目录为 `payloadAppDir()/world-data`（与版本 payload 目录、状态目录同级但独立，升级换 exe 或换端口重启均不动它）；支持在界面通过「存档位置」自定义任意目录，配置持久化至 `payloadAppDir()/state/storage-config.json`；优先级为命令行 `-data-dir` > 环境变量 `PLANET_WORLD_DATA` > `state/storage-config.json` > 默认 `world-data`（前两者会锁定界面修改）。目录不可用时服务照常启动，页面静默回退浏览器存储。
+- **桌面 Go 服务**：默认数据目录为 `payloadAppDir()/world-data`（与版本 payload 目录、状态目录同级但独立，升级换 exe 或换端口重启均不动它）；支持在界面通过「存档位置」自定义任意目录，配置持久化至 `payloadAppDir()/state/storage-config.json`；优先级为命令行 `-data-dir` > 环境变量 `PLANET_WORLD_DATA` > `state/storage-config.json` > 默认 `world-data`（前两者会锁定界面修改）。目录不可用时服务仍会启动，页面按下文的存储探测规则处理。
   - 端点（均在回环监听内，`no-cache`；`POST /__planet_data__/location/*` 额外校验同源回环 `Origin`）：
     - `GET /__planet_data__/ping` 返回 `ok`；
     - `GET /__planet_data__/blob` 列出全部内容块摘要（按字典序）；
     - `PUT/GET/HEAD/DELETE /__planet_data__/blob/<sha256>` 内容寻址二进制块（写入时校验摘要一致，不一致 422，落盘为同目录临时文件加改名；`HEAD` 返回 `Content-Length`）；
     - `PUT/GET/DELETE /__planet_data__/kv/<store>/<key>` 结构化记录（信封存原键，文件名是键的 SHA-256，每次写入均原子覆盖）；
-    - `GET /__planet_data__/kv/<store>` 列出全部原键（附 `?values=1` 时批量返回 `{key, value, sha256}` 用于启动加载与迁移校验）；
+    - `GET /__planet_data__/kv/<store>` 列出全部原键（附 `?values=1` 时批量返回 `{key, value, sha256}` 用于启动加载与迁移校验）。Go 服务跳过不可读条目时返回 `X-Planet-Incomplete: 1`，清理或恢复时不得将这种列表视为完整清单；
     - `GET /__planet_data__/location` 返回当前与默认存档路径、是否自定义/锁定及受管文件与世界体积统计；
     - `POST /__planet_data__/location/pick` 调用系统原生文件夹选择器（Windows/macOS/Linux）；
     - `POST /__planet_data__/location/open` 在系统文件管理器中打开当前存档目录；
     - `POST /__planet_data__/location/inspect` 预检目标目录（绝对路径、非盘符/系统根目录、非父子嵌套、可写权限与现存存档统计）；
     - `POST /__planet_data__/location/set` 执行安全迁移（`mode="migrate"`，逐文件流式复制 + 双端 SHA-256 校验，默认保留旧目录副本，可选 `cleanupOld` 仅删受管文件不碰无关文件，拒绝覆盖非空目标仓）或直接切库（`mode="switch"`）及恢复默认（`reset: true`），全量通过后原子写入 `storage-config.json` 并热切换活跃目录。
+- **并发存档保护**。使用同一存档目录时，请在同一个 Go 启动器里打开多个页面。新启动器在打开页面前独占目录中的 `.planet-save.lock`，第二个独立服务会拒绝使用已占用的目录。迁移或直接切换也会先锁定新目录，完成后再释放原目录。进程退出会释放锁，零字节锁文件可留在原处，请勿手动删除。旧版本启动器及不遵守文件锁的外部程序不受此保护。
 - **Android WebView 桥（`window.AndroidWorldData`）**：与桌面 Go 接口采用同一数据协议与存储结构，提供同步 `@JavascriptInterface` 方法 `ping()`、`putBlob(hash, base64)`、`getBlob(hash)`、`deleteBlob(hash)`、`putKV(store, key, valueJson)`、`getKV(store, key)`、`deleteKV(store, key)`、`listKV(store)`（所有方法吞异常返回安全失败值，不向页面抛 Java 异常；写入同样校验 64 位小写 hex 摘要并采用同目录临时文件原子改名，KV 信封 JSON 与 Go 版同构）。
   - 落盘根目录：应用私有目录 `getFilesDir()/world-data`，与 `AndroidDownload` 导出使用的系统文档/下载目录完全隔离。
   - **数据生命周期（重要）**：安卓应用私有目录内的数据在覆盖安装升级时保留，但**随卸载应用或系统“清除存储空间”一并永久删除**，不会自动随系统备份或跨设备同步（`AndroidManifest.xml` 中 `android:allowBackup="false"`）。正式的跨设备迁移与长期备份方式仍是导出 `.planet.zip`。
 - **真源切换与浏览器 IndexedDB 语义**：
-  - **探测顺序**：页面侧（`WorldRepository`）优先探测 `window.AndroidWorldData`，其次探测 `/__planet_data__/ping`，失败一律静默回退浏览器库不抛错。
+  - **探测顺序**：页面侧（`WorldRepository`）优先探测 `window.AndroidWorldData`，其次探测 `/__planet_data__/ping`，两者均不可用时检查本地的原生存储使用记录。
   - **原生真源（`detectNative() === true`）**：原生接口就绪时，世界列表、实体/版本账本、删除计划与快照清单走原生 KV（`world-store`、`entities`、`versions`、`deletions`、`city-layouts`、`photos`、`snapshots`、`meta`），原图、草稿、个人地球档案与完整世界快照分块走原生 Blob。桌面端换端口重启或升级换 exe 后，即使新端口的浏览器 IndexedDB 为空，页面仍直接从原生真源完整读回全部世界与原图。
   - **首次切换与并发防冲突**：首次探测到原生接口时，页面以单飞锁执行浏览器库到原生存储的增量搬运，只补原生缺失项（绝不用空浏览器库覆盖原生已有数据），并逐项校验数量与 SHA-256 摘要；**校验全部通过前不删除、不清空浏览器库**，校验通过后在原生 `kv/meta/native-source-v1` 落盘完成标记。
   - **浏览器 IndexedDB 角色**：在原生真源模式下，浏览器 IndexedDB 仅作只读历史备份与本地回退兜底（不再作为权威真源）；删除世界时仍执行统一仓库、原生存储、旧浏览器库三边清理以防回退复活，共享块按引用保留。
-  - **静默回退（`detectNative() === false`）**：Python 开发入口（`windows/server.py`）、静态托管或原生数据目录不可用时，探活失败自动静默回退浏览器 IndexedDB，不向用户报错，行为与原有浏览器版完全一致。
+  - **未检测到原生服务**：首次使用 Python 开发入口或静态托管时，游戏自动使用浏览器 IndexedDB。若当前站点已记录使用过原生存储，游戏会暂停读取旧备份。请检查原生服务和存档目录后重新打开游戏。
 
 ## 7. WebView2 实验渠道规则（冻结扩散）
 
@@ -137,3 +138,9 @@ Go 版（分发级）与 Python 版（开发级）都必须满足：
 | Go 单文件自解压（§5；`-tags payload` 构建，`server-go/selfextract.go`） | 已实现并配单元测试（按版本哈希专属目录共存、25 端口探测复用同版/更新版、SemVer 预发布比较、提取锁退避、开发模式旁路） |
 | 发布工作流产出单文件渠道、取消手工 Windows ZIP | 已实现（`release.yml` 双渠道打包 + linux/amd64 单文件冒烟步骤）；手工 Windows ZIP 仅文档口径取消，工作流从未产出过 |
 | WebView2 转化（§7 条件） | 冻结，待原型维护者决定 |
+
+## 模组加载资源
+
+在仓库根目录依次执行 `npm ci`、`npm run build:all` 和 `npm run build:wasm`。构建会生成或刷新 `site/mod-catalog.json`。如果单独更新了网页文件，在发布前用 `node scripts/mod-catalog.cjs` 重新生成。不要手改索引。发布时保证源文件与索引一致，静态站点先部署资源，再部署索引。确认 `site/__mods/sw.js` 以 JavaScript 类型提供，保留挂载范围，未授权的挂载请求不得回退为原版首页。
+
+Android Gradle 的 `copySite` 先复制实际发布资源，再调用 `android/prepare-mod-assets.cjs`。其中五个下载页面保留原始 HTML，原版副本注入一次下载桥，再计算平台构建身份。共同源摘要用于作者比对，不能替换成加工后 HTML 的摘要。生成的目录和模板不进 Git，不打包开发 CLI、测试或作者源目录。详见[模组加载架构](模组加载架构.md)。

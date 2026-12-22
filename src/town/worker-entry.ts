@@ -6,7 +6,7 @@ interface Window {
 }
   var state: any = null;
   var job: number = 0;
-  var textureJob: any = -1;
+  var textureJob: number = -1;
   var queue: any[] = [];
   var timer: number = 0;
   var cache: Map<any, any> = /* @__PURE__ */ new Map();
@@ -143,6 +143,15 @@ interface Window {
           cache.clear();
         }
         const sk = state.skeleton;
+        // Applied once per skeleton, before transferring the detached pixel buffer.
+        const tint = m.input.city.townTint;
+        if (tint && /^#[0-9a-f]{6}$/i.test(tint)) {
+          const rgb = [1,3,5].map(i => parseInt(tint.slice(i,i+2),16));
+          const pixels = sk.terrainImage.px;
+          for (let i=0;i<pixels.length;i+=4) {
+            for(let j=0;j<3;j++) pixels[i+j]=(pixels[i+j]*7+rgb[j])>>3;
+          }
+        }
         sk.timings.total = +(performance.now() - t0).toFixed(1);
         const out = { ...sk, terrainImage: { ...sk.terrainImage }, fields: { pts: sk.fields.pts.slice(), off: sk.fields.off.slice(), tone: sk.fields.tone.slice() }, furrows: sk.furrows.slice(), trees: sk.trees.slice() };
         // siteGeo shares the DEM and water-distance buffers with the worker's Site. Clone those arrays.

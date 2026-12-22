@@ -181,6 +181,8 @@ function loadPageRuntime({ indexedDB, fetchImpl }) {
         Error,
         setTimeout,
         clearTimeout,
+        setInterval,
+        clearInterval,
         queueMicrotask,
     };
     vm.createContext(sandbox);
@@ -283,6 +285,15 @@ test("真实 Go 服务跨端口实测：首次搬运+逐项校验 -> 存世界/�
     });
     await waitForPing(urlA);
 
+    // A second process must not be able to commit stale data through another origin.
+    fs.writeFileSync(portFile, String(portB), "utf8");
+    const blocked = require("node:child_process").spawnSync(binPath, ["-site", path.join(root, "site"), "-no-browser"], {
+        env: { ...process.env, PLANET_WORLD_DATA: dataDir }, encoding: "utf8", timeout: 8000
+    });
+    assert.equal(blocked.status, 1, String(blocked.error || blocked.stdout));
+    assert.match(blocked.stdout, /存档目录正在使用或不可写/);
+    assert.equal(fs.readFileSync(portFile, "utf8"), String(portB));
+
     // 预置端口 A 的浏览器旧库数据（世界 + 原图 + 城市布局）
     const sharedBytes = Buffer.from("shared-map-png-bytes-123456");
     const sharedHash = sha256(sharedBytes);
@@ -321,6 +332,26 @@ test("真实 Go 服务跨端口实测：首次搬运+逐项校验 -> 存世界/�
     await pageA.WorldStore.init();
     assert.equal(pageA.WorldStore.isNative(), true, "探测到真实 Go 服务后应切入原生真源");
 
+    const other = loadPageRuntime({ indexedDB: createFakeIndexedDB({}), fetchImpl: createBaseFetch(urlA) });
+    await other.WorldStore.init();
+    const repo = pageA.WorldRepository;
+    const dir = await fetch(urlA + "/__planet_data__/location", { headers: { "X-Planet-Directory-Only": "1" } });
+    assert.deepEqual(Object.keys(await dir.json()), ["currentDir"]);
+    await assert.rejects(repo.nativeGetKV("city-layouts", "x".repeat(4097)), /无法读取/);
+    await repo.withPackImport("pending", async () => {
+        const id = await repo.stagePackImport("pending", false, [{cityId:"a",record:{v:1}}]);
+        const prefix = "pack-import/" + id + "/";
+        await assert.rejects(other.WorldRepository.resumePackImports(), /其他窗口/);
+        assert.ok(await repo.nativeGetKV("meta", prefix+"manifest"));
+        const change = await fetch(urlA+"/__planet_data__/location/set",{method:"POST",body:"{}"});
+        assert.match(await change.text(),/导入或恢复/);
+        await repo.nativeDeleteKV("meta", prefix+"manifest");
+        await assert.rejects(other.WorldRepository.resumePackImports(), /其他窗口/);
+        assert.ok(await repo.nativeGetKV("meta", prefix+"0"));
+    });
+    await other.WorldRepository.resumePackImports();
+    assert.ok(!(await repo.nativeListKV("meta")).some(k => k.startsWith("pack-import/")));
+
     // 校验通过后原生落盘完成标记，且浏览器旧库保留（绝不删除）
     const markerRaw = await pageA.WorldRepository.nativeGetKV("meta", "native-source-v1");
     assert.ok(markerRaw, "首次切换校验通过后应写入 native-source-v1 标记");
@@ -341,7 +372,18 @@ test("真实 Go 服务跨端口实测：首次搬运+逐项校验 -> 存世界/�
         created: 2000,
         state: { seed: 88, mapAsset: sharedHash, extraAsset: putMeta.hash },
     };
+    // 两个浏览器都已读完旧列表，另一端在普通保存的 PUT 前插入新世界。
+    const put = repo.nativePutKV;
+    const peer = {key:'peer',name:'独立窗口'};
+    repo.nativePutKV = async (...args) => {
+        repo.nativePutKV = put;
+        await other.WorldRepository.withPackImport(peer.key,()=>other.WorldStore.save([peer,...other.WorldStore.list()]));
+        return put(...args);
+    };
     await pageA.WorldStore.save([newWorld, ...pageA.WorldStore.list()]);
+    assert.ok(pageA.WorldStore.list().some(w=>w.key===peer.key));
+    await pageA.WorldStore.save(pageA.WorldStore.list().filter(w=>w.key!==peer.key));
+    await assert.rejects(other.WorldStore.save(other.WorldStore.list().map(w=>w.key===peer.key?{...w,name:'旧页改名'}:w)),/其他窗口/);
     await pageA.WorldRepository.mirrorRecords(pageA.WorldStore.list(), "save");
 
     const bigArr = new Float32Array(20000);
@@ -476,6 +518,11 @@ test("首次切换校验失败（摘要不匹配）时不落完成标记、不�
     const page = loadPageRuntime({ indexedDB: idb, fetchImpl: tamperedFetch });
     await page.WorldStore.init();
     assert.equal(page.WorldStore.isNative(), false, "校验不通过时必须回退浏览器库");
+    const importId = await page.WorldRepository.stagePackImport("w-corrupt-check",false,[{cityId:"1",record:{title:"回退布局"}}]);
+    await page.WorldStore.save(page.WorldStore.list().map(item => item.key === "w-corrupt-check" ? {...item,importId} : item));
+    await page.WorldRepository.resumePackImports(importId);
+    const layouts = idb.dbs.get("world-atlas-city-layouts-v3").get("layouts");
+    assert.equal([...layouts.values()][0].title, "回退布局");
     assert.equal(kvs.has("meta/native-source-v1"), false, "校验不通过时绝不能写入完成标记");
     assert.equal(idb.dbs.get("planet-worlds-1.4.3").get("state").get("worlds").length, 1, "浏览器库数据必须完好保留");
 });
@@ -528,4 +575,59 @@ test("并发调用 ensureNativePrimary 受单飞锁保护，不产生重复搬�
     assert.strictEqual(r1, r2, "并发调用应共享单飞结果");
     assert.strictEqual(r2, r3);
     assert.equal(putCount, 4, "仅写入 worlds + entity + version + meta 标记各一次，无重复并发写");
+});
+
+test("目录切换或租约被接替后旧窗口不可继续写入或释放新租约", async () => {
+    const indexedDB = createFakeIndexedDB({});
+    let currentDir = "first";
+    const fetchImpl = async url => {
+        if (url.endsWith("/ping")) return new Response("ok");
+        if (url.endsWith("/location")) return Response.json({currentDir});
+        return new Response(null, {status:404});
+    };
+    const repo = loadPageRuntime({indexedDB, fetchImpl}).WorldRepository;
+    await repo.captureDirectory();
+    await repo.assertWritable();
+    currentDir = "second";
+    await assert.rejects(repo.assertWritable(), /位置已改变/);
+    currentDir = "first";
+    const replacement = {owner:"other",expires:Date.now()+120000};
+    const key = "lock/planet-storage";
+    let meta;
+    await assert.rejects(repo.withStorageLease(async () => {
+        await repo.assertWritable();
+        meta = indexedDB.dbs.get("planet-world-repository-v1").get("meta");
+        meta.get(key).expires = 0;
+        await assert.rejects(repo.withStorageLease(async () => {}), /其他窗口/);
+        meta.set(key, replacement);
+        await assert.rejects(repo.assertWritable(), /租约已失效/);
+    }), /租约已失效/);
+    assert.equal(meta.get(key), replacement);
+});
+
+test("首次迁移在盘点资源期间切换目录，不能将旧列表写入新目录", async () => {
+    const indexedDB = createFakeIndexedDB({
+        "planet-worlds-1.4.3": { state: [["worlds", [{ key: "browser-only" }]]] },
+    });
+    let currentDir = "A";
+    const writes = [];
+    const fetchImpl = async (url, init = {}) => {
+        if (url.endsWith("/ping")) return new Response("ok");
+        if (url.endsWith("/location")) return Response.json({ currentDir });
+        if (init.method === "PUT") {
+            writes.push([currentDir, url]);
+            return new Response(null, { status: 201 });
+        }
+        if (url.endsWith("/world-store/worlds")) return Response.json([{ key: currentDir }]);
+        if (url.endsWith("/blob")) {
+            currentDir = "B";
+            return Response.json([]);
+        }
+        if (/\/kv\/[^/]+$/.test(url)) return Response.json([]);
+        return new Response(null, { status: 404 });
+    };
+    const page = loadPageRuntime({ indexedDB, fetchImpl });
+    await assert.rejects(page.WorldStore.init(), /位置已改变/);
+    assert.equal(currentDir, "B");
+    assert.deepEqual(writes, []);
 });

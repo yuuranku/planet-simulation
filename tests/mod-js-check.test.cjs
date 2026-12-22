@@ -81,6 +81,48 @@ test('同一多行表达式、自动分号插入和注释吞语句均拒绝', ()
     assert.throws(() => check(['', '/*\n'], ['step();\n'], ['', '*/\n']), /注释/);
 });
 
+test('对象的独立字段和可确定字段名的条件展开可合并', () => {
+    check('send({\n', ['a:1,\n'], ['b:2,\n', 'b:3,\n'], '});');
+    const fields = ['...(enabled ? {ranks: read()} : {}),\n'];
+    const legend = ['...legend(data)\n', '...legend({...data, layer})\n'];
+    const wrap = (fn) => check(fn + '\nsend({\n', fields, '...reuse ? {cached:true} : {\n', legend, '}\n});');
+    wrap('function legend(d){return {labels:d.labels};}');
+    for (const fn of [
+        'function legend(d){return {ranks:d.labels};}',
+        'function legend(d){return {...d};}',
+        'function legend(d){if(d.layer)return {ranks:1};return {labels:2};}',
+        'function legend(){return {labels:1};} legend = other;',
+        ''
+    ])
+        assert.throws(() => wrap(fn), /字段|语句/);
+});
+
+test('静态字符串键按实际名称比较，条件展开只在同一路径上检查重名', () => {
+    const wrap = (field) => check('send({\n', ['"name":1,\n'], ['', field + ',\n'], '});');
+    wrap('"display-name":2');
+    wrap('...enabled ? {level:1} : {"level":0}');
+    for (const field of ['name:2', '...ok ? {x:1} : {name:2}', '...ok ? {x:1,x:2} : {}', '"__proto__":{}'])
+        assert.throws(() => wrap(field), /字段/);
+    assert.throws(() => wrap('...ok ? {level:1} : {level:0}, level:2'), /字段/);
+});
+
+test('重复键、动态键、未知展开和同一字段内的交叉编辑仍拦截', () => {
+    for (const field of ['a:2', '"a":2', '[key]:2', '...data', '...getData()', '...flag ? {a:2} : {}'])
+        assert.throws(() => check('send({\n', ['a:1,\n'], ['', field + ',\n'], '});'), /字段|语句/);
+    assert.throws(() => check('send({\n', ['a: left +\n'], ['right\n', 'other\n'], '});'), /语句/);
+});
+
+test('原有动态展开只允许两侧独立改值，不能借此增删或改名', () => {
+    const wrap = (change) => check('send({\n', ['a:1,\n'], '...external(),\n', change, '});');
+    wrap(['b:2,\n', 'b:3,\n']);
+    for (const change of [
+        ['b:2,\n', 'c:2,\n'],
+        ['', 'b:2,\n'],
+        ['b:2,\n', '']
+    ])
+        assert.throws(() => wrap(change), /字段|语句/);
+});
+
 test('原有声明被改名或遮蔽，语法正常也必须停止', () => {
     assert.throws(() => check(['function unit() {}\n', 'function clampUnit() {}\n'], ['unit();\n']), /unit/);
     assert.throws(

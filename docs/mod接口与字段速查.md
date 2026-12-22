@@ -17,7 +17,7 @@
 | loadAfter | 可选，ID 数组，仅在目标已启用时建立顺序约束 |
 | conflicts | 可选，互斥 ID 数组，任一侧声明即可 |
 | author、license | 可选，各限 100 字符 |
-| description | 可选，限 500 字符 |
+| description | 格式可选，发布必填。限 500 个 UTF-16 代码单元。声明包须包含操作步骤 |
 | homepage | 可选，限 512 字符，HTTP/HTTPS 网址，不含账号密码，仅以文本显示 |
 | rules | 可选，以下字段到字符串值的映射，marker 也接受行数组 |
 
@@ -30,9 +30,10 @@ author、license、description、homepage 提供时需非空，不含控制字�
   "schema": 1,
   "id": "demo.indigo.extra",
   "name": "靛蓝强调色",
-  "version": "1.0.0",
+  "description": "需要靛蓝地图 1.1.1。启用两包并保存组合，新建世界查看控件的靛蓝强调色。",
+  "version": "1.0.1",
   "gameVersions": ["1.7.11"],
-  "requires": {"demo.indigo": "1.1.0"},
+  "requires": {"demo.indigo": "1.1.1"},
   "loadAfter": ["demo.optional"],
   "conflicts": ["demo.other-accent"],
   "rules": {"accent": "#3366AA"}
@@ -111,7 +112,7 @@ Schema 1 仅提供外观和向导预填。外观仅用于显示。预填选项�
 | 字段 | 约束 |
 |---|---|
 | `schema`、`apiVersion` | 数字 `3` 和字符串 `"3.0.0"`，均必填 |
-| `id`、`name`、`version`、`gameVersions` | 必填，沿用 Schema 1 格式。每个可选的 `author`、`license`、`homepage`、`description` 也沿用相同限制 |
+| `id`、`name`、`version`、`gameVersions` | 必填，沿用 Schema 1 格式。元数据沿用 Schema 1 限制。发布时填写 `description`，并在 `add` 登记 `README.md` |
 | `requires`、`loadAfter`、`conflicts` | 精确三段版本或 `*` 的前置映射、可选排序 ID 列表、互斥 ID 列表。依赖和排序按类型独立解析，勿跨类型声明前置或顺序 |
 | `add` | 相对于 `add/` 的文件路径数组，映射到挂载根的 `mods/<id>/` |
 | `replace` | 数组项为 `{target,baseSha256,supersedes?}`，源固定为 `override/<target>`。两个摘要字段的值格式见[发布手册](mod规范与发布手册.md) |

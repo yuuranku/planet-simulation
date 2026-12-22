@@ -779,7 +779,7 @@
                     if((title==='启用'||title==='加入')&&active().length>=256)return message('组合最多允许 256 个模组');
                     selected=id;
                     fn();
-                    if(filter==='on'||filter==='off')el('#mcFilter').value='all';
+                    if((filter==='on'||filter==='off')&&title!=='↑'&&title!=='↓')el('#mcFilter').value='all';
                     render();
                 };
                 row.append(b);
@@ -1142,7 +1142,9 @@
         state=draft;resetView(false);selected=focus;
         render();
         if(focus)el('main').querySelector?.('[aria-pressed=true]')?.scrollIntoView?.({block:'nearest'});
-        const note=!focus?'已导入组合 '+state.profiles[state.profiles.length-1].name+(state.current!==state.profiles.length-1?' · 未启用':''):'已导入 '+focus+(active().includes(focus)?' · 已启用':' · 尚未启用，点「加入」添加到播放集');
+        const note=!focus?'已导入组合 '+state.profiles[state.profiles.length-1].name+(state.current!==state.profiles.length-1?' · 未启用':''):
+            '已导入 '+focus+(active().includes(focus)?' · 已启用':members().includes(focus)?
+                ' · 已在播放集中，切到「当前播放集」打开开关即可启用':' · 尚未启用，点「加入」添加到播放集');
         message(note+(el('#mcSave').disabled?' · 请先修复组合':' · 请点击保存组合')+' ｜ '+el('footer').textContent+warning);
         if(diagnostic)showDetails(diagnostic);
     }

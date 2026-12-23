@@ -3,14 +3,14 @@
   "id": "example.oasis",
   "name": "绿洲扩展",
   "author": "示例作者",
-  "description": "修改道路与城镇配色，预填日长",
-  "version": "1.0.0",
+  "description": "需要青玉 1.0.1。启用两包并保存组合，新建世界检查日长预设、道路、聚落标记和城镇配色。覆盖青玉的强调色。",
+  "version": "1.0.1",
   "gameVersions": [
     "1.7.0.*",
     "1.7.11"
   ],
   "requires": {
-    "example.jade": "1.0.0"
+    "example.jade": "1.0.1"
   },
   "rules": {
     "accent": "#347E74"

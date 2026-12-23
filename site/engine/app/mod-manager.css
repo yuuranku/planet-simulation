@@ -10,49 +10,95 @@
   font:14px/1.55 var(--font,var(--sans,system-ui));color-scheme:dark;
 }
 html[data-theme="light"] #modCenter{color-scheme:light}
-#modCenter[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto}
-#modCenter::backdrop{background:rgb(0 0 0/.58)}
+#modCenter[open]{display:grid;grid-template-rows:auto minmax(0,1fr) auto auto;overflow:hidden}
+#modCenter::backdrop{background:rgb(0 0 0/.62)}
 #modCenter *{box-sizing:border-box;min-width:0}
 #modCenter [hidden]{display:none}
-#modCenter header,#modCenter footer{position:static;display:flex;align-items:center;gap:6px;flex-wrap:wrap;padding:12px;border-bottom:1px solid var(--mc-line)}
-#modCenter footer{display:block;border-top:1px solid var(--mc-line);max-height:16vh;overflow:auto;overflow-wrap:anywhere}
-#modCenter header strong{font-size:18px;margin-right:auto}
-#modCenter :is(button,input,select){background:var(--raised,var(--plate-3,var(--mc-panel)));color:inherit;border:1px solid var(--rule-2,var(--mc-line));border-radius:0;font:inherit;padding:6px 9px;max-width:100%}
-#modCenter button{cursor:pointer}
-#modCenter button:hover,#modCenter button[aria-pressed=true]{border-color:var(--mc-key)}
-#modCenter button[aria-pressed=true]{box-shadow:inset 3px 0 var(--mc-key)}
-#modCenter button:disabled{opacity:.45;cursor:default}
-#modCenter #mcSave{background:var(--mc-fg);color:var(--mc-bg);font-weight:bold}
-#modCenter .mc-grid{display:grid;grid-template-columns:210px minmax(0,1fr) minmax(260px,31%);min-height:0}
-#modCenter :is(section,aside,.mc-index){display:block;position:static;background:var(--mc-panel);padding:14px;overflow:auto;border-right:1px solid var(--mc-line)}
-#modCenter section button{margin:4px 2px}
-#modCenter :is(select,input){display:inline-block;width:100%;margin:10px 0}
-#modCenter small,#modCenter section p{display:block;color:var(--secondary,var(--ink-2,currentColor));font:12px/1.6 var(--mono,monospace);overflow-wrap:anywhere}
-#mcTotal{display:block;font:44px/1.2 var(--mono,monospace)}
-#modCenter main{display:block;position:static;background:var(--inset,var(--ground,var(--mc-bg)));margin:10px 0;overflow:visible}
-#modCenter article{display:flex;align-items:center;gap:4px;padding:6px 0;border-bottom:1px solid var(--mc-line)}
-#modCenter .mc-name{flex:1;text-align:left;overflow-wrap:anywhere}
-#modCenter aside{overflow-wrap:anywhere}
-#modCenter aside p{margin:9px 0;padding-bottom:7px;border-bottom:1px solid var(--mc-line)}
+#modCenter :is(header,.mc-bar,.mc-heading,.mc-search,.mc-tabs,article){display:flex;align-items:center;gap:8px}
+#modCenter header,#modCenter .mc-bar{position:static;padding:14px 18px;background:var(--mc-panel);border-bottom:1px solid var(--mc-line)}
+#modCenter header strong{font-size:19px;margin-right:auto}
+#modCenter :is(button,input,select,summary){background:transparent;color:inherit;border:1px solid var(--mc-line);border-radius:4px;font:inherit;padding:7px 12px;max-width:100%}
+#modCenter :is(button,summary){cursor:pointer;white-space:nowrap}
+#modCenter :is(button,summary):hover{border-color:var(--mc-key);background:color-mix(in srgb,var(--mc-key) 8%,transparent)}
+#modCenter :is(button,summary,input,select):focus-visible{outline:2px solid var(--mc-key);outline-offset:-2px}
+#modCenter button:disabled{opacity:.4;cursor:default}
+#modCenter #mcImport,#modCenter #mcNew{border-color:var(--mc-key)}
+#mcTools{position:relative}
+#mcTools summary{list-style:none}
+#mcTools>div{position:absolute;z-index:5;top:100%;right:0;width:min(300px,85vw);max-height:65dvh;overflow:auto;padding:10px;background:var(--mc-panel);border:1px solid var(--mc-line);box-shadow:0 8px 28px #0005}
+#mcTools button{width:100%;text-align:left;border-color:transparent}
+#modCenter .mc-grid{display:grid;grid-template-columns:clamp(198px,19%,238px) minmax(0,1fr) minmax(240px,28%);min-height:0}
+#modCenter :is(section,aside,.mc-index,main){position:static;margin:0;min-height:0}
+#modCenter :is(section,aside){padding:16px;background:var(--mc-panel);overflow:auto;overflow-wrap:anywhere}
+#modCenter section{display:flex;flex-direction:column;gap:14px;border-right:1px solid var(--mc-line)}
+#modCenter .mc-heading{font-weight:bold;justify-content:space-between}
+#modCenter section select{display:none}
+#mcSets{overflow:auto;flex:1}
+#mcSets button{display:flex;justify-content:space-between;align-items:center;gap:6px;width:100%;text-align:left;white-space:normal;padding:12px;border-color:transparent}
+#mcSets small{flex:none}
+#mcSets button[aria-pressed=true],#modCenter article:has([aria-pressed=true]){background:color-mix(in srgb,var(--mc-key) 12%,transparent);box-shadow:inset 3px 0 var(--mc-key)}
+#modCenter .mc-manage{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+#modCenter .mc-index{display:grid;grid-template-rows:auto auto minmax(0,1fr);padding:0 18px}
+#modCenter .mc-tabs{border-bottom:1px solid var(--mc-line)}
+#modCenter .mc-tabs button{padding:16px 6px;border:0;border-radius:0;border-bottom:2px solid transparent;overflow:hidden;text-overflow:ellipsis}
+#modCenter .mc-tabs button:first-child{flex:none}
+#modCenter .mc-tabs button[aria-pressed=true]{border-color:var(--mc-key);font-weight:bold}
+#modCenter .mc-search{margin:14px 0}
+#modCenter input[type=search]{flex:1}
+#modCenter main{display:block;overflow:auto;background:transparent;padding:0}
+#modCenter article{padding:10px;border-bottom:1px solid var(--mc-line)}
+#modCenter article button{padding:6px 9px}
+#modCenter .mc-on button:first-child{border-color:var(--mc-key)}
+#modCenter article button.mc-toggle{display:grid;place-items:center;width:42px;min-height:36px;flex:none;border:0;background:none;font-size:0;padding:0}
+#modCenter .mc-toggle::before{content:"";width:36px;height:20px;border-radius:12px;background:var(--mc-fg);opacity:.36;grid-area:1/1}
+#modCenter .mc-toggle::after{content:"";width:14px;height:14px;border-radius:50%;background:var(--mc-bg);grid-area:1/1;transform:translateX(-8px)}
+#modCenter .mc-toggle[aria-checked=true]::before{background:var(--mc-key);opacity:1}
+#modCenter .mc-toggle[aria-checked=true]::after{transform:translateX(8px)}
+#modCenter .mc-name{flex:1;text-align:left;overflow-wrap:anywhere;white-space:normal;border-color:transparent;font-weight:600;font-size:15px}
+#modCenter small{display:block;color:var(--secondary,var(--ink-2,currentColor));font:12px/1.6 var(--mono,monospace);overflow-wrap:anywhere}
+#modCenter .mc-empty:not([hidden]){display:grid;justify-items:center;align-content:center;gap:16px;height:100%;min-height:94px;font-size:16px}
+#modCenter .mc-empty button{background:var(--mc-key);color:var(--mc-bg);font-size:14px}
+#modCenter aside{display:block;border-left:1px solid var(--mc-line)}
+#modCenter aside p{margin:0 0 10px;padding-bottom:10px;border-bottom:1px solid var(--mc-line)}
 #mcDetail p:first-child{font-weight:bold;font-size:16px}
+#modCenter .mc-notices{padding:8px 18px;border-top:1px solid var(--mc-line)}
+#modCenter footer{display:block;position:static;max-height:12dvh;overflow:auto;overflow-wrap:anywhere;font-size:13px}
+#modCenter .mc-bar{border-top:1px solid var(--mc-line);border-bottom:0}
+#modCenter .mc-bar>div{flex:1}
+#mcTotal{font-size:20px}
+#modCenter #mcSave,#modCenter #mcStart{background:var(--mc-key);color:var(--mc-bg);font-weight:bold}
 #mcDetail i{display:inline-block;vertical-align:middle;margin-left:6px;width:20px;height:20px;border:1px solid currentColor}
 #mcDetail .mc-marker{display:grid;width:90px;background:#e4e4e4;outline:1px solid var(--mc-line);grid-template-columns:repeat(9,10px);grid-auto-rows:10px}
 #modCenter option{background:var(--mc-panel);color:inherit}
-#modCenter footer{border-bottom:0}
-#modCenter .mc-grid aside{border-right:0}
 #mcGuide ol{padding-left:22px;list-style:decimal}
-@media(max-width:930px){
-  #modCenter .mc-grid{grid-template-columns:1fr 1fr;grid-template-rows:auto 1fr;overflow:auto}
-  #modCenter section{grid-column:1/-1;border-bottom:1px solid var(--mc-line)}
-  #modCenter section :is(b,small,select){display:inline-block;width:auto;font-size:14px;margin:0 4px}
-  #modCenter section p{margin:0}
-  #modCenter :is(section,aside,.mc-index){overflow:visible;padding:8px}
+@media(max-width:1000px),(max-height:540px){
+  #modCenter{width:100vw;height:100dvh;font-size:13px}
+  #modCenter .mc-grid{grid-template-columns:minmax(0,1fr) 33%;grid-template-rows:auto minmax(0,1fr)}
+  #modCenter section{grid-column:1/-1;align-items:center;flex-direction:row;gap:8px;border-bottom:1px solid var(--mc-line)}
+  #modCenter section select{display:block;flex:1}
+  #modCenter .mc-manage{display:flex}
+  #modCenter #mcSets{display:none}
+  #modCenter :is(header,section,aside,.mc-bar,.mc-notices,article){padding:5px 10px}
+  #modCenter .mc-index{padding:0 10px}
+  #modCenter .mc-index{grid-template-columns:minmax(0,1fr) 47%;grid-template-rows:auto minmax(0,1fr);gap:4px}
+  #modCenter .mc-search{margin:4px 0;gap:4px}
+  #modCenter .mc-tabs{gap:2px}
+  #modCenter :is(main,.mc-empty){grid-column:1/-1}
+  #modCenter :is(button,summary,select,input),#modCenter .mc-tabs button,#modCenter article button{padding:5px 8px;min-height:34px}
+  #modCenter article{gap:4px}
+  #modCenter .mc-name{font-size:14px}
+  #modCenter .mc-bar>div{line-height:1.3}
+  #mcTotal{font-size:14px}
 }
-@media(max-width:680px),(max-height:540px){
-  #modCenter[open],#modCenter .mc-grid{display:block;overflow:auto}
-  #modCenter header{padding:7px}
-  #modCenter button{min-height:36px;padding:5px}
-  #modCenter footer{position:sticky;bottom:0;background:var(--mc-bg)}
+@media(max-width:680px){
+  #modCenter[open]{display:block;overflow:auto}
+  #modCenter .mc-grid{display:block}
+  #modCenter :is(section,header,.mc-bar){flex-wrap:wrap}
+  #modCenter section select{min-width:110px}
+  #modCenter .mc-index{max-height:64dvh;grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr)}
+  #modCenter aside{max-height:42dvh}
+  #modCenter .mc-bar{position:sticky;bottom:0}
+  #modCenter .mc-bar>div{flex-basis:100%}
 }
 @media (max-width:820px) and (min-height:541px), (max-width:820px) and (orientation:portrait) {
   .ob-foot .libs:has(#openNativeMods){display:grid;grid-template-columns:repeat(auto-fit,minmax(104px,1fr));width:100%;gap:4px}
@@ -66,12 +112,6 @@ html[data-theme="light"] #modCenter{color-scheme:light}
   .ob-foot .libs:has(#openNativeMods) :is(.g,span){display:none}
   .ob-foot .libs:has(#openNativeMods) b{letter-spacing:0}
 }
-#modCenter #mcStatus{padding:8px 0 12px;margin-bottom:10px;border-bottom:1px solid var(--mc-line);overflow-wrap:anywhere;white-space:pre-line;font-weight:600}
-#modCenter #mcStart{background:var(--mc-key);color:var(--mc-bg);font-weight:700}
-#modCenter #mcExit{border-color:var(--mc-key)}
-#modCenter header button{white-space:nowrap}
-#modCenter[inert] footer{opacity:.82}
-@media(max-width:930px){#modCenter #mcStatus{display:block;margin:0 0 6px;padding:0 0 6px;white-space:normal}}
 #modCenter #mcSave:has(+ #mcStart:not([hidden])){background:var(--mc-panel);color:var(--mc-fg);font-weight:400}
 #mcScope{white-space:pre-line;margin:6px 0}
 #mcExportProgress{margin:auto;padding:20px;max-width:min(92vw,460px);overflow-wrap:anywhere;background:var(--coal,#18191c);color:var(--type,#eee);border:1px solid var(--soft-rule,#666)}

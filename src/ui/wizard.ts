@@ -664,7 +664,7 @@ interface WizardScope {
     function syncUploadTabMeta() {
         const cntEl = $('wizTplTabCnt');
         if (cntEl) {
-            const total = G.MapLib?.list ? G.MapLib.list().length : G.Config.listTemplates().length;
+            const total = G.MapLib?.list ? G.MapLib.list().length : G.Config.allTemplates().length;
             const enabled = G.MapLib ? G.MapLib.selectedCount() : G.Config.enabledTemplates().length;
             cntEl.textContent = `${enabled}/${total}`;
         }
@@ -745,7 +745,7 @@ interface WizardScope {
                 $('wizNext').textContent = '继续设置世界';
                 return;
             }
-            const totalTpl = G.MapLib?.list ? G.MapLib.list().length : G.Config.listTemplates().length;
+            const totalTpl = G.MapLib?.list ? G.MapLib.list().length : G.Config.allTemplates().length;
             const enabledTpl = G.MapLib ? G.MapLib.selectedCount() : G.Config.enabledTemplates().length;
             const tabsHtml = `<div class="mu-tabs" role="tablist" aria-label="上传世界地图方式">
               <button type="button" role="tab" aria-selected="${uploadTab === 'single'}" data-upload-tab="single"><b>单次上传底图</b><small>上传一次图纸，生成或编辑当前世界</small></button>

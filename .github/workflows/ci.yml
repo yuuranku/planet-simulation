@@ -220,5 +220,15 @@ jobs:
       - name: Build Go server on Windows
         run: go build -o planet-server.exe ./server-go
 
+      - name: Vet and build Go desktop window variant on Windows
+        shell: pwsh
+        run: |
+          go vet -tags window ./server-go
+          $env:CGO_ENABLED = "0"
+          go build -tags "window production" -ldflags "-H windowsgui" -o planet-app.exe ./server-go
+          if (-not (Test-Path planet-app.exe) -or (Get-Item planet-app.exe).Length -eq 0) {
+            throw "planet-app.exe was not produced"
+          }
+
       - name: Run tests
         run: node --test "tests/*.test.cjs"

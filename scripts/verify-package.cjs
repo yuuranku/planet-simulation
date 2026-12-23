@@ -215,6 +215,7 @@ for (const wRel of SUB_WORKERS) {
 
 // 5. manifest（如提供）
 const ALLOWED_OS = new Set(["windows", "macos", "linux", "android"]);
+const ALLOWED_CHANNELS = new Set(["desktop-single", "desktop-zip", "desktop-window", "android", "webview2-lab"]);
 if (manifestPath) {
   const mp = path.resolve(root, manifestPath);
   let m = null;
@@ -226,8 +227,15 @@ if (manifestPath) {
     else fail(`manifest version 与单一来源不一致 (${m.version} != ${version})`);
     if (m.build === expectBuild) ok(`manifest build=${expectBuild}`);
     else fail(`manifest build 不一致 (${m.build} != ${expectBuild})`);
-    if (m.entry === "index.html" && m.channel && ALLOWED_OS.has(m.os) && m.arch) ok(`manifest channel/os/arch/entry 齐全 (${m.channel} ${m.os}/${m.arch})`);
-    else fail(`manifest channel/os/arch/entry 无效或 os 不在枚举内 (${m.os})`);
+    if (m.entry === "index.html" && ALLOWED_CHANNELS.has(m.channel) && ALLOWED_OS.has(m.os) && m.arch) {
+      ok(`manifest channel/os/arch/entry 齐全 (${m.channel} ${m.os}/${m.arch})`);
+    } else if (!ALLOWED_OS.has(m.os)) {
+      fail(`manifest channel/os/arch/entry 无效或 os 不在枚举内 (${m.os})`);
+    } else if (!ALLOWED_CHANNELS.has(m.channel)) {
+      fail(`manifest channel 不在枚举内 (${m.channel})`);
+    } else {
+      fail(`manifest channel/os/arch/entry 无效 (channel=${m.channel}, os=${m.os}, arch=${m.arch}, entry=${m.entry})`);
+    }
     const info = computePayloadInfo(siteDir);
     if (m.payloadFiles === info.payloadFiles) ok(`manifest payloadFiles=${info.payloadFiles}`);
     else fail(`manifest payloadFiles 不一致 (${m.payloadFiles} != ${info.payloadFiles})`);

@@ -1,11 +1,13 @@
 name: Release desktop packages
 
-# 推送版本 tag（如 v1.7.0.5）时自动构建各桌面平台的单文件自解压版与免安装 ZIP 并挂到 Release。
-# 也可手动触发（workflow_dispatch）只试打包、不上传附件，用于验证打包流程。
+# 推送版本 tag（如 v1.7.0.5）时自动构建各桌面平台的单文件自解压版、免安装 ZIP 与
+# 桌面窗口版（planet-app），汇总生成唯一 sha256sums.txt 后统一挂到 Release。
+# 也可手动触发（workflow_dispatch）只试打包、不上传 Release 附件，用于验证打包流程。
 # 打包前先执行 npm ci + npm run build:all + npm run build:wasm：生成产物不入库，
 # 干净检出直接复制 site/ 会缺核心 JS 与 WASM。
-# 只用 GitHub 官方免费的 ubuntu runner 交叉编译 Go（无需各平台编译机、无需任何密钥）；
-# 二进制未签名，macOS 首次打开需右键选择「打开」绕过 Gatekeeper，见 README。
+# 桌面主线与 ZIP 由 Ubuntu runner 交叉编译 6 目标，payload 构建一次共享给桌面窗口版的
+# 6 个原生 runner（Windows / macOS / Linux）；二进制未签名，macOS 首次打开需右键选择
+# 「打开」绕过 Gatekeeper，见 README。
 # Android APK 仍按 docs/release-checklist.md 手工发布；手工 Windows 便携 ZIP 渠道已取消，桌面包统一由本工作流构建。
 
 on:
@@ -148,20 +150,19 @@ jobs:
           trap - EXIT
           echo "single-file smoke OK (build=$BUILD)"
 
-      - name: Attach packages to the GitHub Release
-        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
+      - name: Upload desktop packages for release assembly
+        uses: actions/upload-artifact@v4
         with:
-          fail_on_unmatched_files: true
-          files: |
+          name: release-desktop-packages
+          path: |
             dist/*.zip
             dist/planet-server-*
-            dist/sha256sums.txt
+          if-no-files-found: error
 
   # 桌面窗口版（docs/packaging.md §7 转化条件 a）：server-go 的 window 变体与 planet-server
-  # 同进程，窗口只换形态、来源与数据仓库同浏览器版。窗口库要调本系统原生库，不能像上面那样
-  # 在一台 Linux 机器上交叉编译 6 个目标，故每个目标用本系统 runner 原生构建（开源仓库免费额度）。
-  # 覆盖范围与 Go 版一致：windows/darwin(macos)/linux × amd64/arm64。
+  # 同进程，窗口只换形态、世界存档通过原生数据接口与浏览器版互通。窗口库要调本系统原生库，
+  # 不能像上面那样在一台 Linux 机器上交叉编译 6 个目标，故每个目标用本系统 runner 原生构建
+  # （开源仓库免费额度）。覆盖范围与 Go 版一致：windows/darwin(macos)/linux × amd64/arm64。
   desktop-window:
     name: Build desktop window (${{ matrix.goos }}/${{ matrix.goarch }})
     needs: desktop-packages
@@ -176,32 +177,38 @@ jobs:
             goarch: amd64
             mos: windows
             ext: .exe
+            cgo: "0"
           - runner: windows-11-arm
             goos: windows
             goarch: arm64
             mos: windows
             ext: .exe
+            cgo: "0"
           - runner: macos-latest
             goos: darwin
             goarch: arm64
             mos: macos
             ext: ""
+            cgo: "1"
           - runner: macos-latest
             goos: darwin
             goarch: amd64
             mos: macos
             ext: ""
+            cgo: "1"
             cgoarch: x86_64
           - runner: ubuntu-24.04
             goos: linux
             goarch: amd64
             mos: linux
             ext: ""
+            cgo: "1"
           - runner: ubuntu-24.04-arm
             goos: linux
             goarch: arm64
             mos: linux
             ext: ""
+            cgo: "1"
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
@@ -255,14 +262,14 @@ jobs:
           # payload-manifest.json 按目标生成（os/arch 不同），必须在本步先写出再以 payload 标签构建，
           # 否则 go:embed 找不到清单文件直接失败（第一轮试打包的红因即在于此）。
           mkdir -p dist-desktop
-          node scripts/write-manifest.cjs --channel desktop-single --os "${{ matrix.mos }}" --arch "${{ matrix.goarch }}" \
+          node scripts/write-manifest.cjs --channel desktop-window --os "${{ matrix.mos }}" --arch "${{ matrix.goarch }}" \
             --payload-info server-go/payload-info.json --out server-go/payload-manifest.json
           node scripts/verify-package.cjs --site server-go/payload --manifest server-go/payload-manifest.json
 
       - name: Build desktop window binary (server-go window variant)
         shell: bash
         env:
-          CGO_ENABLED: "1"
+          CGO_ENABLED: ${{ matrix.cgo }}
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
         run: |
@@ -273,25 +280,64 @@ jobs:
           if [ "${{ matrix.goos }}" = "windows" ]; then LDFLAGS="-H windowsgui $LDFLAGS"; fi
           if [ -n "${{ matrix.cgoarch }}" ]; then
             export CGO_CFLAGS="-arch ${{ matrix.cgoarch }}"
+            export CGO_CXXFLAGS="-arch ${{ matrix.cgoarch }}"
             export CGO_LDFLAGS="-arch ${{ matrix.cgoarch }}"
           fi
           go build -tags "$TAGS" -trimpath -ldflags "$LDFLAGS" \
             -o "dist-desktop/planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}" ./server-go
           test -s "dist-desktop/planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}"
-          (cd dist-desktop && sha256sum "planet-app-${VERSION}-${{ matrix.mos }}-${{ matrix.goarch }}${{ matrix.ext }}" > "sha256sums-desktop-window-${{ matrix.mos }}-${{ matrix.goarch }}.txt")
 
-      - name: Upload workflow artifact (manual-run verification)
+      - name: Upload desktop window binary for release assembly
         uses: actions/upload-artifact@v4
         with:
-          name: planet-app-${{ matrix.mos }}-${{ matrix.goarch }}
-          path: dist-desktop/*
+          name: release-planet-app-${{ matrix.mos }}-${{ matrix.goarch }}
+          path: dist-desktop/planet-app-*
           if-no-files-found: error
 
-      - name: Attach window package to the GitHub Release
+  # 汇总全部桌面产物、统一在 Linux 生成唯一一份 sha256sums.txt 并单次挂载 Release，
+  # 避免 macOS 缺少 sha256sum 命令、多个 matrix job 并发写 Release API 冲突及校验文件碎片化。
+  publish-release:
+    name: Assemble checksums and publish Release
+    needs: [desktop-packages, desktop-window]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Download all desktop release artifacts
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-*
+          merge-multiple: true
+          path: release-dist
+
+      - name: Verify artifacts and generate unified sha256sums.txt
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd release-dist
+          zip_count="$(find . -maxdepth 1 -type f -name '*.zip' | wc -l)"
+          server_count="$(find . -maxdepth 1 -type f -name 'planet-server-*' | wc -l)"
+          app_count="$(find . -maxdepth 1 -type f -name 'planet-app-*' | wc -l)"
+          echo "assembled artifacts: zip=${zip_count}, planet-server=${server_count}, planet-app=${app_count}"
+          test "$zip_count" -eq 6
+          test "$server_count" -eq 6
+          test "$app_count" -eq 6
+          LC_ALL=C sha256sum *.zip planet-server-* planet-app-* > sha256sums.txt
+          cat sha256sums.txt
+
+      - name: Upload unified sha256sums.txt
+        uses: actions/upload-artifact@v4
+        with:
+          name: sha256sums
+          path: release-dist/sha256sums.txt
+          if-no-files-found: error
+
+      - name: Attach all desktop packages to the GitHub Release
         if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/')
         uses: softprops/action-gh-release@v2
         with:
           fail_on_unmatched_files: true
           files: |
-            dist-desktop/planet-app-*
-            dist-desktop/sha256sums-desktop-window-*.txt
+            release-dist/*.zip
+            release-dist/planet-server-*
+            release-dist/planet-app-*
+            release-dist/sha256sums.txt

@@ -73,7 +73,7 @@ jobs:
           path: |
             server-go/payload
             server-go/payload-info.json
-          retention-days: 1
+          retention-days: 3
 
       - name: Build per-platform packages
         shell: bash

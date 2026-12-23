@@ -16,6 +16,7 @@ import (
 	"fmt"
 	"net/http"
 	"os"
+	"runtime"
 	"sync"
 
 	"github.com/wailsapp/wails/v2"
@@ -116,7 +117,9 @@ func runWindow() int {
 				ctx := appCtx
 				ctxMu.Unlock()
 				if ctx != nil {
-					wailsruntime.WindowUnminimise(ctx)
+					if runtime.GOOS == "linux" || wailsruntime.WindowIsMinimised(ctx) {
+						wailsruntime.WindowUnminimise(ctx)
+					}
 					wailsruntime.WindowShow(ctx)
 				}
 			},
